@@ -43,12 +43,19 @@ struct iigs_window {
 	uint32_t title, refcon, color, info_refcon, definition, info_draw, content_draw;
 	Rect other_place;          /* the content when zoomed, or before it was */
 	bool system, updating;
+	bool closed;               /* It is only here for the callers that still have it: see iigs_windows_enter. */
 	RgnHandle update;          /* what BeginUpdate took, in screen coordinates */
 	ControlRef bars[2];        /* the right one and the bottom one */
 	PixPatHandle back;         /* the background of the program's port, from these bytes; NULL while it is white */
 	uint8_t back_bytes[IIGS_PATTERN_BYTES];
 	RgnHandle erased;          /* the part of the update region that needs no erasing with it any more */
 };
+
+/* iigs_managers_enter for a call that opens or closes windows or follows the mouse. A routine of the program that runs inside such a call
+ * can close the window that the call works with, and Darling may be tracking the mouse in it. So its struct and its window stay, hidden
+ * and with closed set, until the next such call that is not inside a routine.
+ */
+struct iigs_managers *iigs_windows_enter(struct iigs_invocation *call);
 
 /* The window whose port is at the address, or NULL */
 struct iigs_window *iigs_window_at(struct iigs_managers *managers, uint32_t address);

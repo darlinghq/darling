@@ -488,6 +488,64 @@ static void information(void)
 	TOOL(0x0b0e, window);
 }
 
+/* Routines of the program that close their own window: the call that runs them, or follows the mouse in the window, goes on without it. */
+static void closing(void)
+{
+	enum { TARGET = DATA + 0x248, INFO_ROUTINE = ROUTINE + 0x80 };
+	static const uint8_t close[] = {0xaf, 0x4a, 0x12, 0x02, 0x48, 0xaf, 0x48, 0x12, 0x02, 0x48, 0xa2, 0x0e, 0x0b, 0x22, 0, 0, 0xe1,
+		0xaf, COUNTER & 0xff, COUNTER >> 8 & 0xff, COUNTER >> 16, 0x1a, 0x8f, COUNTER & 0xff, COUNTER >> 8 & 0xff, COUNTER >> 16};
+	static const uint8_t pull[] = {0xa3, 2, 0x83, 14, 0xa3, 1, 0x83, 13, 0x3b, 0x18, 0x69, 12, 0, 0x1b, 0x6b}, rtl[] = {0x6b};
+	iigs_guest_write(m.memory, ROUTINE, close, sizeof(close));
+	iigs_guest_write(m.memory, ROUTINE + sizeof(close), rtl, 1);
+	iigs_guest_write(m.memory, INFO_ROUTINE, close, sizeof(close));
+	iigs_guest_write(m.memory, INFO_ROUTINE + sizeof(close), pull, sizeof(pull));
+	/* With an information bar: BeginUpdate, TaskMaster's update, clicks in the content (the frame has fQContent) and in the scroll bar that
+	 * bring the window to the front, and DrawInfoBar. Without one: TaskMaster's update, and the arrow of the scroll bar.
+	 */
+	for (unsigned way = 0; way < 7; ++way) {
+		bool information = way < 5;
+		uint32_t list = list_for(information ? 0xddf0 : 0xdda0, 70, 20, 140, 180, 0xffffffff);
+		put(list + 28, 2, 400);
+		put(list + 30, 2, 600);
+		put(list + 36, 2, 10);
+		put(list + 38, 2, 10);
+		put(list + 48, 2, 12);
+		put(list + 54, 4, information ? INFO_ROUTINE : 0);
+		put(list + 58, 4, ROUTINE);
+		put(TARGET, 4, 0);
+		put(EVENT + 20, 4, 0x1fff);
+		uint32_t window = TOOL(0x090e, list), other = 0;
+		drain();
+		if (way == 2 || way == 3)
+			other = TOOL(0x090e, list_for(0xc0a0, 100, 200, 160, 300, 0xffffffff));
+		drain();
+		TOOL(0x1b04, window);
+		put(TARGET, 4, window);
+		put(COUNTER, 2, 0);
+		switch (way) {
+		case 0: TOOL(0x1e0e, window); break;
+		case 1:
+		case 5:
+			TOOL(0x3a0e, rectangle_at(0, 0, 10, 10));
+			for (unsigned i = 0; i < 6 && !get_word(COUNTER); ++i)
+				CHECK(task() == 0);
+			break;
+		case 2: CHECK(click(100, 90, 0) == 0); break;
+		case 3: CHECK(click(188, 90, 0) == 0); break;
+		case 4: TOOL(0x550e, window); break;
+		case 6: CHECK(click(188, 136, 0) == 0 && get_word(EVENT + 16) == 0x1b); break;
+		}
+		CHECK(get_word(COUNTER) == 1 && !tool_error);
+		CHECK(TOOL(0x150e) == other && TOOL(0x1c04) == TOOL(0x200e));
+		/* What still had the window is gone with the next call; new windows can have its memory. */
+		uint32_t again = TOOL(0x090e, list_for(0xc0a0, 60, 20, 130, 180, 0xffffffff));
+		CHECK(again && TOOL(0x150e) == again);
+		TOOL(0x0b0e, again);
+		TOOL(0x0b0e, other);
+		drain();
+	}
+}
+
 /* A desk accessory whose window is one of the program's memory: its events are the Desk Manager's. */
 static void accessories(void)
 {
@@ -580,12 +638,26 @@ static void queue(void)
 	TOOL(0x1c06, 0x0103);
 	CHECK(TOOL(0x1b06) == 3 && TOOL(0x0906) == 0x1100 && TOOL(0x1106) && TOOL(0x1206));
 	TOOL(0x1c06, 0);
+	/* what the hardware registers get */
+	uint8_t key = 0;
+	uint16_t x = 0xffff, y = 0xffff;
+	bool down = true;
+	TOOL(0x1506, 0xffff, 0);
+	CHECK(!iigs_event_key(&managers, &key));
+	TOOL(0x1406, 3, 0x01000042);
+	CHECK(iigs_event_key(&managers, &key) && key == 0x42);
+	/* With the limit of 0 set above, an auto-key event has to be alone in the queue. */
+	TOOL(0x1406, 5, 0x43);
+	CHECK(iigs_event_key(&managers, &key) && key == 0x43);
+	CHECK(!iigs_event_key(&managers, &key) && key == 0x43);
+	iigs_event_mouse(&managers, &x, &y, &down);
+	CHECK(x < desk_width && y < 200 && !down);
 }
 
 static void starts(void)
 {
 	check_rows(0x06, 24);
-	check_rows(0x0e, 84);
+	check_rows(0x0e, 85);
 	CHECK(TOOL(0x0606) == 0 && TOOL(0x0406) == 0x0300 && TOOL(0x040e) == 0x0302);
 	TOOL(0x0106);
 	TOOL(0x0506);
@@ -613,6 +685,7 @@ static void starts(void)
 	CHECK(tool_error == 0x0207 && TOOL(0x060e) == 0);
 	TOOL(0x020e, m.id);
 	CHECK(!tool_error && TOOL(0x060e) == 0xffff);
+	CHECK(TOOL(0x6b0e, 0xc000, 0) == 0 && !tool_error);
 }
 
 int main(int count, char **names)
@@ -627,6 +700,7 @@ int main(int count, char **names)
 	tasks();
 	clicks();
 	information();
+	closing();
 	accessories();
 	TOOL(0x030e);
 	CHECK(TOOL(0x060e) == 0 && !managers.windows.list);

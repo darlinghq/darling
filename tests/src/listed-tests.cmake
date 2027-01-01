@@ -138,6 +138,7 @@ darling_listed_test(augraph_legacy tests/src/augraph_legacy.c ARCHS x86_64 i386 
 darling_listed_test(auhal_output_sample_formats tests/src/auhal_output_sample_formats.c ARCHS x86_64 i386 LIBRARIES AudioToolbox)
 darling_listed_test(auhal_render_quality tests/src/auhal_render_quality.c ARCHS x86_64 i386 LIBRARIES AudioToolbox AudioUnit)
 darling_listed_test(sandbox_exec_command tests/src/sandbox_exec_command.c ARCHS x86_64 i386)
+darling_listed_test(sysv_shared_memory tests/src/sysv_shared_memory.c ARCHS x86_64 i386)
 darling_listed_test(voice_processing_unit tests/src/voice_processing_unit.c ARCHS x86_64 i386 LIBRARIES AudioToolbox AudioUnit CoreAudio)
 darling_listed_test(voice_processing_echo tests/src/voice_processing_echo.c ARCHS x86_64 i386 LIBRARIES AudioToolbox AudioUnit CoreAudio)
 darling_listed_test(avfoundation_camera_formats tests/src/avfoundation_camera_formats.m ARCHS x86_64 i386 LIBRARIES AVFAudio AVFoundation CoreMedia CoreVideo Foundation)

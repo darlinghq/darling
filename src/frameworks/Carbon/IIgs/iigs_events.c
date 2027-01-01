@@ -210,6 +210,23 @@ bool iigs_event_next(struct iigs_managers *managers, uint16_t mask, bool remove,
 	return false;
 }
 
+bool iigs_event_key(struct iigs_managers *managers, uint8_t *key)
+{
+	struct iigs_event event;
+	EventRecord record;
+	if (managers->events.started) {
+		if (!iigs_event_next(managers, keyDownMask | autoKeyMask, true, false, &event))
+			return false;
+	} else {
+		pass(managers);
+		if (!GetNextEvent(keyDownMask | autoKeyMask, &record))
+			return false;
+		event = from_record(managers, &record);
+	}
+	*key = (uint8_t)event.message;
+	return true;
+}
+
 static uint16_t start_up(struct iigs_invocation *call)
 {
 	struct iigs_managers *managers = managers_of(call);

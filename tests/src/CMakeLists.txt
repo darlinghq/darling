@@ -678,7 +678,7 @@ if (TARGET iigs_guest)
 		${DARLING_TEST_RUNNER} $<TARGET_FILE:iigs_host_audio_i386>)
 	set_tests_properties(iigs_host_audio_recording_i386 PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
 	# The managers, on the classic screen in both modes of the Super Hi-Res screen; needs a display
-	foreach (test IN ITEMS windows)
+	foreach (test IN ITEMS windows lineedit)
 		set(target iigs_${test}_i386)
 		add_darling_executable(${target} ARCHS i386 SOURCES "${CMAKE_SOURCE_DIR}/tests/iigs/check_${test}.c" $<TARGET_OBJECTS:iigs_guest>)
 		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/frameworks/Carbon/IIgs")
@@ -5697,6 +5697,18 @@ if (DARLING_PPC)
 	add_dependencies(mmap_shared_anon_ppc_build mmap_shared_anon_ppc_ppc)
 	add_test(NAME mmap_shared_anon_ppc COMMAND ${DARLING_TEST_RUNNER}
 		"$<TARGET_PROPERTY:mmap_shared_anon_ppc_ppc,PPC_FILE>")
+endif()
+
+# System V shared memory from a PowerPC program, whose Linux calls are translated (listed-tests.cmake has the other slices)
+if (DARLING_PPC)
+	darling_ppc_executable(sysv_shared_memory_ppc
+		SOURCES sysv_shared_memory.c
+		START_FILE crt1.10.5
+		LIBRARIES system)
+	add_custom_target(sysv_shared_memory_ppc_build ALL)
+	add_dependencies(sysv_shared_memory_ppc_build sysv_shared_memory_ppc_ppc)
+	add_test(NAME sysv_shared_memory_ppc COMMAND ${DARLING_TEST_RUNNER}
+		"$<TARGET_PROPERTY:sysv_shared_memory_ppc_ppc,PPC_FILE>")
 endif()
 
 # AVFoundation: sample buffer video renderer, and the source format hint of an asset writer input

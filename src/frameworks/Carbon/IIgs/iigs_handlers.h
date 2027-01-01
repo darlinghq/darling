@@ -92,8 +92,8 @@ void iigs_tool_invoke(struct iigs_invocation *call, uint16_t number, const struc
 bool iigs_guest_enter(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu, const struct iigs_guest_request *request);
 
 /* Run a routine of the guest until it returns, for native code that calls back while it works, such as the loop that follows the mouse in
- * a control. Where the handler can wait, guest.resume is the better way: heartbeat tasks do not run meanwhile here, and text input that
- * has to wait ends the program. The routine is entered in native mode with 16-bit registers, the direct page and the data bank of the
+ * a control. Where the handler can wait, guest.resume is the better way: heartbeat tasks do not run meanwhile here, and a call
+ * that has to wait (iigs_dispatch_waits) ends the program. The routine is entered in native mode with 16-bit registers, the direct page and the data bank of the
  * caller; the arguments are on the stack from the lowest address. False when the program cannot go on; the handler returns then.
  */
 bool iigs_guest_run(struct iigs_invocation *call, uint32_t target, const void *arguments, unsigned size);

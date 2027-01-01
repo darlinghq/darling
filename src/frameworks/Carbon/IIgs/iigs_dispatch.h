@@ -38,6 +38,8 @@ enum iigs_dispatch_stop {
 	IIGS_DISPATCH_FIRMWARE,       /* the program gives the machine back: to the Monitor or to BASIC, or for a restart */
 	IIGS_DISPATCH_RETURNED,       /* only inside iigs_guest_run: the routine is done */
 };
+/* Whether the program goes on once the embedder has done something: brought a character, or let time pass. A new reason has to be there. */
+bool iigs_dispatch_waits(enum iigs_dispatch_stop stop);
 
 /* The last call. After IIGS_STOP_TRAP, stop says why the processor cannot go on. */
 struct iigs_dispatch_result {
