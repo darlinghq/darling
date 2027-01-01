@@ -138,6 +138,9 @@ static void test_inject(void) {
 		b = I(t, 5, 0, kx, kx, 100); snprintf(nm, sizeof nm, "inject: test target queue, type %u", t); CHECK(nm, dhw_check_inject(&b, &drv) == (qok ? OK : INV));
 	}
 	dhw_inject_body b = I(DH_EV_MOUSE_MOVE, 0, 0, 1, 1, 0);
+	{ dhw_inject_body s0 = I(DH_EV_SCROLL, 0, 0, 5, 5, DH_SCROLL_CODE(0, 0)), s1 = I(DH_EV_SCROLL, 0, 0, 5, 5, DH_SCROLL_CODE(-3, 0)), s2 = I(DH_EV_SCROLL, 0, 0, 5, 5, DH_SCROLL_CODE(0, 1));
+	  CHECK("inject: a scroll of 0 and 0 is refused", dhw_check_inject(&s0, &win) == INV);
+	  CHECK("inject: a scroll with one amount is accepted", dhw_check_inject(&s1, &win) == OK && dhw_check_inject(&s2, &win) == OK); }
 	CHECK("inject: own window on a connection that is not offscreen", dhw_check_inject(&b, &off) == UNS && dhw_check_inject(&(dhw_inject_body){ .ev.type = DH_EV_APP_ACTIVATE }, &offq) == UNS);
 	b = I(DH_EV_MOUSE_MOVE, 5, 9, 1, 1, 0);
 	CHECK("inject: a target on a connection that is not DH_TEST", dhw_check_inject(&b, &win) == INV && dhw_check_inject(&b, &q) == INV);

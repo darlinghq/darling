@@ -17,7 +17,7 @@ enum { DHW_DISC_PRESENT_DONE_OVERFLOW = 1, DHW_DISC_BAD_RING_TAIL, DHW_DISC_QUEU
 // close() is called before the window object is freed, so win is valid for all of that time.
 typedef struct dhw_seam_cfg { dhw_region *r; uint32_t max_w, max_h, order, alpha, conn; void *win; void (*wake)(void *win); } dhw_seam_cfg;
 enum { DHW_DRAW_DONE = 0, DHW_DRAW_RETRY = 1 };
-// Called on the window's event queue, one call at a time per window, and never after close: the last release of the window calls close().
+// Called on the window's event queue, one call at a time per window, and never after close: the last release of the window calls close(), on the window's own queue.
 // open: a status other than DH_OK fails the window's open with it. frame: f is a frame dhw_take accepted (NULL: the retry of the damage
 // still pending). DHW_DRAW_RETRY: call again after *retry_ms (0: 8 ms).
 typedef struct dhw_seam {
@@ -27,4 +27,7 @@ typedef struct dhw_seam {
 } dhw_seam;
 // Before the first open; NULL restores the default. Windows already open keep the seam they were opened with.
 void dhw_set_seam(const dhw_seam *s);
+#ifdef DHW_TEST_HOOKS
+extern uint64_t (*dh_window_now)(void); // test build only: the clock of the draw gap and the event times (NULL: the real one)
+#endif
 #endif

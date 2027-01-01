@@ -41,6 +41,7 @@ typedef struct dh_win {
 	uint32_t backoff_ms, last_count, bad_frames, last_resize; // last_resize: ring index of the newest RESIZE pushed, valid if have_resize
 	int have_resize;
 	int draw_pending, draw_due; // a draw asked to be retried; its timer has fired
+	uint64_t next_draw_ns;      // q only: no draw starts before this (the end of the last draw + max(4 ms, its duration))
 	dhq evq;
 } dh_win;
 
@@ -76,10 +77,21 @@ static void queue_release(dh_win *w) {
 	os_unfair_lock_unlock(&qlock);
 }
 
-static uint64_t now_ns(void) { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
+#ifdef DHW_TEST_HOOKS
+uint64_t (*dh_window_now)(void);
+#endif
+static uint64_t now_ns(void) {
+#ifdef DHW_TEST_HOOKS
+	if (dh_window_now) return dh_window_now();
+#endif
+	return clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+}
+#define DHW_MIN_DRAW_GAP_NS (4ull * NSEC_PER_MSEC)
 static void hold(dh_win *w) { atomic_fetch_add(&w->refs, 1); }
-static void put(dh_win *w) {
-	if (atomic_fetch_sub(&w->refs, 1) != 1) return;
+// The last reference was given back: the window goes away on its own queue q, never on the control queue or on the thread that gave the last
+// reference (seam->close, the surface release and the unmap are the window's own work). q is released inside its own block, which it keeps alive.
+static void final_close(void *p) {
+	dh_win *w = p;
 	dh_chan *ch = w->ch;
 	if (w->seam->close) w->seam->close(w->draw);
 	dh_region_destroy(&w->region);
@@ -88,6 +100,10 @@ static void put(dh_win *w) {
 	free(w);
 	atomic_fetch_sub(&n_closing, 1);
 	dh_chan_closed(ch);
+}
+static void put(dh_win *w) {
+	if (atomic_fetch_sub(&w->refs, 1) != 1) return;
+	dispatch_async_f(w->q, w, final_close);
 }
 
 // The one place that ends the connection (N5). Any thread that holds a reference; once only.
@@ -116,7 +132,10 @@ static void arm_retry(dh_win *w, uint32_t ms) { // q only
 static void draw_frame(dh_win *w, const dhw_frame *f) {
 	uint32_t ms = 0;
 	if (!w->seam->frame) return;
+	uint64_t t0 = now_ns();
 	w->draw_pending = w->seam->frame(w->draw, f, &ms) == DHW_DRAW_RETRY;
+	uint64_t t1 = now_ns(), dur = t1 - t0; // one window never uses more than about half a core: the next draw starts max(4 ms, this one's duration) after this one ended
+	w->next_draw_ns = t1 + (dur > DHW_MIN_DRAW_GAP_NS ? dur : DHW_MIN_DRAW_GAP_NS);
 	if (w->draw_pending) arm_retry(w, ms ? ms : 8);
 }
 
@@ -150,8 +169,14 @@ static void pump(dh_win *w) {
 	os_unfair_lock_unlock(&w->lock);
 	if (stop || atomic_load(&w->dead)) return;
 	if (!w->is_queue) {
-		take_frame(w);
-		if (w->draw_due) { w->draw_due = 0; draw_frame(w, NULL); }
+		uint64_t now = now_ns();
+		if (now < w->next_draw_ns) { // too soon after the last draw: what comes meanwhile stays in the region (it joins into one frame), the timer looks again
+			uint64_t left = w->next_draw_ns - now;
+			arm_retry(w, (uint32_t)((left + NSEC_PER_MSEC - 1) / NSEC_PER_MSEC));
+		} else {
+			take_frame(w);
+			if (w->draw_due) { w->draw_due = 0; draw_frame(w, NULL); }
+		}
 	}
 	int32_t n = dhq_flush(&w->evq, push_one, w);
 	if (n < 0) { win_disconnect(w, DHW_DISC_BAD_RING_TAIL, "bad ring tail"); return; }
@@ -173,7 +198,7 @@ static void on_retry(void *p) {
 	os_unfair_lock_lock(&w->lock);
 	w->retry_armed = 0;
 	os_unfair_lock_unlock(&w->lock);
-	w->draw_due = w->draw_pending;
+	w->draw_due |= w->draw_pending; // a wake that came while the timer was armed stays
 	pump(w);
 	put(w);
 }
@@ -203,7 +228,8 @@ static int resize_unread(dh_win *w) {
 	uint32_t n;
 	if (!w->have_resize) return 0;
 	if (dh_ring_avail(&w->ring, &n) != DH_OK) return 1;
-	return (int32_t)(w->ring.seen - w->last_resize) <= 0;
+	if ((int32_t)(w->ring.seen - w->last_resize) > 0) { w->have_resize = 0; return 0; } // read: nothing is pending any more
+	return 1;
 }
 static void job_run(void *p) {
 	job *j = p; dh_win *w = j->w; int closing;

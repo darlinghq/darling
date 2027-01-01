@@ -173,6 +173,7 @@ static inline int32_t dhw_check_inject(const dhw_inject_body *b, const dhw_ctx *
 		if ((e->x && !dhw_scalar_ok((uint32_t)e->x)) || (e->y && !dhw_scalar_ok((uint32_t)e->y))) return DH_E_INVAL;
 	}
 	if (e->type == DH_EV_KEY_UP && (e->x || e->y)) return DH_E_INVAL;
+	if (e->type == DH_EV_SCROLL && DH_SCROLL_DX(e->code) == 0 && DH_SCROLL_DY(e->code) == 0) return DH_E_INVAL; // both 0 is never sent (darlinghost.h)
 	if (e->type == DH_EV_TEXT && !dhw_scalar_ok(e->code)) return DH_E_INVAL;
 	if (e->type == DH_EV_RESIZE) {
 		if (e->x < 1 || (uint32_t)e->x > c->max_w) return DH_E_INVAL;

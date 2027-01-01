@@ -193,7 +193,7 @@ for s in "${SECTIONS[@]}"; do
 		mut evq_test dh_evq.h "frame: a RESIZE waiting in the queue" '|| q->n_resize > 0 ||' '||'
 		;;
 	proto)
-		section proto proto_test 220
+		section proto proto_test 222
 		if clang++ -arch "$ARCH" -std=c++17 -Wall -Wextra -Werror -fsyntax-only -I"$D/include" -I"$D/provider/window" -x c++ - 2> "$RUN/cxx.log" <<< '#include "dh_window_shm.h"
 #include "dh_window_proto.h"
 #include "dh_evq.h"'; then echo "ok   c++: the headers compile as C++"; n=$((n + 1)); else echo "FAIL c++: $(head -3 "$RUN/cxx.log")"; bad=$((bad + 1)); fi
@@ -215,6 +215,7 @@ for s in "${SECTIONS[@]}"; do
 		del "create: x 1" 'if (d->x != 0 || d->y != 0) return DH_E_INVAL;'
 		del "create: a second queue" 'if (c->has_queue) return DH_E_INVAL;'
 		mut proto_test dh_window_proto.h "create: a window on a connection that is not offscreen" "if (!c->offscreen) return DH_E_UNSUPPORTED;"$'\n\t'"if (d->max_w" 'if (d->max_w'
+		mut proto_test dh_window_proto.h "inject: a scroll of 0 and 0 is refused" 'if (e->type == DH_EV_SCROLL && DH_SCROLL_DX(e->code) == 0 && DH_SCROLL_DY(e->code) == 0) return DH_E_INVAL;' ''
 		mut proto_test dh_window_proto.h "create: queue with desc word" 'for (uint32_t i = 0; i < sizeof *d / 4; i++) if (w[i]) return DH_E_INVAL;' '(void)w;'
 		del "set: title_len 513" 'if (b->title_len > DHW_TITLE_MAX) return DH_E_INVAL;'
 		del "set: FRAME x -1000001" 'if (b->x < -DHW_COORD_MAX || b->x > DHW_COORD_MAX) return DH_E_INVAL;'
@@ -252,7 +253,7 @@ for s in "${SECTIONS[@]}"; do
 	win)
 		XSRC=(dh_window.c dh_region.c region_wrap.c mock_core.c)
 		section win win_test 75
-		section life win_life 17
+		section life win_life 23
 		W=dh_window.c
 		mut win_test $W "bell: a port of our own as the doorbell is refused" '	if (!dh_bell_target_ok(q->ports[0])) return DH_E_INVAL;' '	(void)0;'
 		mut win_test $W "create: a window on a connection that is not offscreen" '.offscreen = !!(q->conn_flags & DH_OFFSCREEN)' '.offscreen = 1'
@@ -289,6 +290,9 @@ for s in "${SECTIONS[@]}"; do
 	pump(w);' '	pump(w);
 	usleep(3000);
 	dh_bell_wait(w->bell.rx, 0);'
+		mut win_life $W "seam: close() runs on the window's own queue" '	dispatch_async_f(w->q, w, final_close);' '	final_close(w);'
+		mut win_life $W "gap: a present 0 ms after a draw is not drawn yet" 'if (now < w->next_draw_ns) {' 'if (0) {'
+		mut win_life $W "gap: after a draw that took 20 ms" 'w->next_draw_ns = t0 + (dur > DHW_MIN_DRAW_GAP_NS ? dur : DHW_MIN_DRAW_GAP_NS);' 'w->next_draw_ns = t0 + DHW_MIN_DRAW_GAP_NS;'
 		mut win_life $W "seam: no draw starts after close" 'if (w->draw_due) {' 'if (w->draw_pending) {'
 		mut win_life $W "seam: a failing open gives its status" 'if ((st = w->seam->open(&sc, &w->draw))) goto fail;' 'w->seam->open(&sc, &w->draw);'
 		mut win_life $W "cycles: every cycle released" '	dh_region_destroy(&w->region);

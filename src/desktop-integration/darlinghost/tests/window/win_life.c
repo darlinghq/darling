@@ -4,7 +4,7 @@
 #include "win_helpers.h"
 
 static struct {
-	atomic_int opens, frames, nil_frames, closes, bad, returned, in_frame, block, retry_left;
+	atomic_int opens, frames, nil_frames, closes, bad, returned, in_frame, block, retry_left, off_queue; atomic_ullong fake_ns, draw_cost;
 	int32_t open_fail; dhw_seam_cfg cfg; dhw_frame last;
 	dispatch_semaphore_t entered, gate;
 } S;
@@ -14,7 +14,7 @@ static int32_t s_open(const dhw_seam_cfg *c, void **ctx) {
 }
 static int s_frame(void *ctx, const dhw_frame *f, uint32_t *ms) {
 	if (ctx != &S) atomic_fetch_add(&S.bad, 1);
-	atomic_fetch_add(&S.frames, 1); atomic_store(&S.in_frame, 1);
+	atomic_fetch_add(&S.frames, 1); atomic_store(&S.in_frame, 1); atomic_fetch_add(&S.fake_ns, atomic_load(&S.draw_cost));
 	if (f) S.last = *f; else atomic_fetch_add(&S.nil_frames, 1);
 	if (atomic_exchange(&S.block, 0)) { dispatch_semaphore_signal(S.entered); dispatch_semaphore_wait(S.gate, DISPATCH_TIME_FOREVER); }
 	atomic_store(&S.in_frame, 0); atomic_store(&S.returned, 1);
@@ -23,10 +23,11 @@ static int s_frame(void *ctx, const dhw_frame *f, uint32_t *ms) {
 }
 static void s_close(void *ctx) {
 	atomic_fetch_add(&S.closes, 1);
+	if (strcmp(dispatch_queue_get_label(DISPATCH_CURRENT_QUEUE_LABEL), "dh-window")) atomic_fetch_add(&S.off_queue, 1); // the final close is the window's own work
 	if (ctx != &S || atomic_load(&S.in_frame)) atomic_fetch_add(&S.bad, 1); // never while a draw runs
 }
 static const dhw_seam seam = { s_open, s_frame, s_close };
-static void seam_reset(void) { S.entered = dispatch_semaphore_create(0); S.gate = dispatch_semaphore_create(0); atomic_store(&S.opens, 0); atomic_store(&S.frames, 0); atomic_store(&S.nil_frames, 0); atomic_store(&S.closes, 0); atomic_store(&S.bad, 0); atomic_store(&S.returned, 0); atomic_store(&S.block, 0); atomic_store(&S.retry_left, 0); S.open_fail = 0; }
+static void seam_reset(void) { S.entered = dispatch_semaphore_create(0); S.gate = dispatch_semaphore_create(0); atomic_store(&S.opens, 0); atomic_store(&S.frames, 0); atomic_store(&S.nil_frames, 0); atomic_store(&S.closes, 0); atomic_store(&S.off_queue, 0); atomic_store(&S.bad, 0); atomic_store(&S.returned, 0); atomic_store(&S.block, 0); atomic_store(&S.retry_left, 0); S.open_fail = 0; }
 static int frames_ge(void *a) { return atomic_load(&S.frames) >= *(int *)a; }
 static int nil_ge1(void *a) { (void)a; return atomic_load(&S.nil_frames) >= 1; }
 
@@ -49,10 +50,32 @@ static void test_seam(void) {
 	CHECK("seam: dh_chan_closed comes after the draw returned; the seam is closed once, after it", rc == 0 && atomic_load(&S.returned) && atomic_load(&S.closes) == 1 && atomic_load(&S.bad) == 0);
 	usleep(100000); if (atomic_load(&S.frames) != f0 + 1) printf("  frames %d, before %d\n", atomic_load(&S.frames), f0);
 	CHECK("seam: no draw starts after close, a retry does not re-arm", atomic_load(&S.frames) == f0 + 1);
+	CHECK("seam: close() runs on the window's own queue", atomic_load(&S.off_queue) == 0);
 	gclose(&w, 1);
 	S.open_fail = DH_E_PROVIDER; G x; int32_t st = gopen(&x, 1, FOFF, 0, wb(64, 48, 64, 48)); gclose(&x, 1);
 	CHECK("seam: a failing open gives its status and leaves nothing", st == DH_E_PROVIDER && mc_reserved() == 0 && stat_of("win_open") == 0 && atomic_load(&S.closes) == 1);
 	dhw_set_seam(NULL); (void)p0;
+}
+
+// The shortest time between two draws is max(4 ms, the last draw's duration), read on a clock the test moves by hand: while the clock stands
+// still no second draw starts (what presents meanwhile joins into one), and when it has moved far enough the last frame is drawn.
+static uint64_t fake_now(void) { return atomic_load(&S.fake_ns); }
+static void test_gap(void) {
+	seam_reset(); dhw_set_seam(&seam); atomic_store(&S.fake_ns, 1000000000ull); dh_window_now = fake_now;
+	G w; gopen(&w, 1, FOFF, 0, wb(64, 48, 64, 48)); int n = 1;
+	present(&w, 32, 16, 0); wait_until(frames_ge, &n, 30000);
+	present(&w, 16, 16, 0); present(&w, 16, 8, 0); usleep(50000);
+	CHECK("gap: a present 0 ms after a draw is not drawn yet, two of them are one", atomic_load(&S.frames) == 1);
+	atomic_fetch_add(&S.fake_ns, 3ull * 1000000); usleep(50000);
+	CHECK("gap: 3 ms after the start of a draw it is still not drawn", atomic_load(&S.frames) == 1);
+	atomic_fetch_add(&S.fake_ns, 1ull * 1000000); n = 2; int got = wait_until(frames_ge, &n, 30000); usleep(50000);
+	CHECK("gap: at 4 ms the last frame is drawn, once, with the last size", got && atomic_load(&S.frames) == 2 && S.last.w == 16 && S.last.h == 8);
+	atomic_store(&S.draw_cost, 20ull * 1000000); present(&w, 8, 8, 0); atomic_fetch_add(&S.fake_ns, 4ull * 1000000); n = 3; wait_until(frames_ge, &n, 30000);
+	atomic_store(&S.draw_cost, 0); present(&w, 8, 4, 0); atomic_fetch_add(&S.fake_ns, 5ull * 1000000); usleep(50000);
+	CHECK("gap: after a draw that took 20 ms the next one waits 20 ms, not 4", atomic_load(&S.frames) == 3);
+	atomic_fetch_add(&S.fake_ns, 15ull * 1000000); n = 4; got = wait_until(frames_ge, &n, 30000);
+	CHECK("gap: and it is drawn when they have passed", got && S.last.h == 4);
+	dh_window_now = NULL; gclose(&w, 1); dhw_set_seam(NULL);
 }
 
 static void test_close_with_retry(void) {
@@ -123,6 +146,6 @@ static void test_cycles(void) {
 
 int main(void) {
 	{ G g; gopen(&g, 1, FOFF, 0, wb(8, 8, 8, 8)); inject(&g, ev(DH_EV_KEY_DOWN, 0, 0, 0)); gclose(&g, 1); } // the first window makes libdispatch's own ports
-	test_stream(); test_seam(); test_close_with_retry(); test_close_in_flush(); test_cycles();
+	test_stream(); test_seam(); test_gap(); test_close_with_retry(); test_close_in_flush(); test_cycles();
 	return fails ? 1 : 0;
 }
