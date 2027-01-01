@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -179,15 +180,41 @@ int guest_sys_open(struct guest_sys *gs, const char *path, int flags, int mode, 
 	return guest_sys_own_fd(gs, fd, ret);
 }
 
+/* A second descriptor of the file behind fd, above the guest's table where the descriptor limit allows it; -1 with none
+ * free. Closing it drops the process's record locks on that file: see the condition in fcntl_check_locked. */
+static int private_copy(int fd)
+{
+	const int table = (int)sizeof ((struct guest_sys *)0)->fds;
+	int copy = fcntl(fd, F_DUPFD_CLOEXEC, table);
+	struct rlimit r;
+	if (copy >= 0 || getrlimit(RLIMIT_NOFILE, &r) != 0) return copy;
+	/* the limit is no higher than the table: the highest free number, so that the lowest stays the next one handed out */
+	errno = 0;
+	for (int n = r.rlim_cur < (rlim_t)table ? (int)r.rlim_cur - 1 : table - 1; copy < 0 && n >= 3 && errno != EBADF; n--) copy = fcntl(fd, F_DUPFD_CLOEXEC, n);
+	return copy;
+}
+
 int guest_sys_openat(struct guest_sys *gs, uint64_t dirfd_arg, const char *path, int flags, int mode, uint64_t *ret)
 {
-	int dirfd = AT_FDCWD;
-	if (path[0] != '/' && (int32_t)dirfd_arg != AT_FDCWD && (dirfd = guest_sys_host_fd(gs, (uint32_t)dirfd_arg, 0)) < 0)
-		return EBADF;
-	if (guest_sys_opens_dev_fd(path, dirfd, 0)) return EACCES;
-	int fd = openat(dirfd, path, flags, (mode_t)mode);
-	if (fd < 0) return errno;
-	return guest_sys_own_fd(gs, fd, ret);
+	int dirfd = AT_FDCWD, copy = -1;
+	if (path[0] != '/' && (int32_t)dirfd_arg != AT_FDCWD) {
+		/* A copy, so that the directory tested for /dev/fd is the one opened from. No mark: an open can wait for long (a
+		 * FIFO), and a close of the directory must not wait with it. */
+		fd_lock();
+		/* While the kernel replaces a number in a dup2, a copy of it fails with EBADF: the mark says to wait. */
+		while ((dirfd = host_fd(gs, (uint32_t)dirfd_arg, 0)) >= 0 && (copy = private_copy(dirfd)) < 0 && g_fd_busy[dirfd])
+			fd_wait_free((uint64_t)dirfd);
+		fd_unlock();
+		if (dirfd < 0) return EBADF;
+		if (copy < 0) return EMFILE;
+		dirfd = copy;
+	}
+	int err = 0;
+	if (guest_sys_opens_dev_fd(path, dirfd, 0)) err = EACCES;
+	int fd = err ? -1 : openat(dirfd, path, flags, (mode_t)mode);
+	if (!err && fd < 0) err = errno;
+	if (copy >= 0) close(copy); /* of the directory */
+	return err ? err : guest_sys_own_fd(gs, fd, ret);
 }
 
 int guest_sys_close(struct guest_sys *gs, uint64_t fd_arg)
@@ -230,14 +257,6 @@ int guest_sys_dup(struct guest_sys *gs, uint64_t fd_arg, uint64_t *ret)
 	const int r = dup_locked(gs, fd_arg, ret);
 	fd_unlock();
 	return r;
-}
-
-/* A second descriptor of the file behind fd, above the guest's table where the descriptor limit allows it; -1 with none
- * free. Closing it drops the process's record locks on that file: none exist while fcntl_check refuses F_SETLK. */
-static int private_copy(int fd)
-{
-	const int copy = fcntl(fd, F_DUPFD_CLOEXEC, (int)sizeof ((struct guest_sys *)0)->fds);
-	return copy >= 0 ? copy : fcntl(fd, F_DUPFD_CLOEXEC, 3);
 }
 
 int guest_sys_dup2(struct guest_sys *gs, uint64_t old_arg, uint64_t new_arg, uint64_t *ret)
@@ -319,6 +338,9 @@ int guest_sys_kill(const struct guest_sys *gs, int32_t pid, int32_t sig, uint64_
 
 static int fcntl_check_locked(struct guest_sys *gs, uint64_t fd_arg, int cmd, uint64_t arg, const char *pc_name, uint64_t pc, int *out_fd, uint64_t *out_ret)
 {
+	/* Before F_SETLK or another record lock is allowed here: closing any descriptor of a file drops the process's locks on
+	 * it, so the copies private_copy makes must be replaced first. guest_sys_dup2 closes one of its source, and
+	 * guest_sys_openat one of its dirfd (a directory takes a read lock too). */
 	if (cmd != F_DUPFD && cmd != F_DUPFD_CLOEXEC && cmd != F_GETFD && cmd != F_SETFD && cmd != F_GETFL && cmd != F_SETFL && cmd != F_GETPATH) {
 		gs->die_fn("unsupported guest fcntl command %d at %s 0x%llx", cmd, pc_name, (unsigned long long)pc);
 		abort();

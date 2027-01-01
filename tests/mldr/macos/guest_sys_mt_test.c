@@ -14,7 +14,8 @@
  * table row can look at the busy marks.
  * guest_sys_mt_test mmap: no mmap leaves a descriptor behind, and one thread maps a number shared while another puts the
  * stdin file and an ordinary one on it in turn.
- * guest_sys_mt_test held, likewise for ftruncate, futimes, FIONBIO and getdirentries, and two of them on one number. */
+ * guest_sys_mt_test held, likewise for ftruncate, futimes, FIONBIO, getdirentries and openat
+ * with a dirfd, and two calls on one number. */
 #include "gmem.h"
 
 #include <errno.h>
@@ -86,15 +87,25 @@ static void park(void)
 }
 
 extern ssize_t __getdirentries64(int fd, void *buf, size_t nbytes, off_t *basep);
+static int t_openat(int dirfd, const char *path, int flags, mode_t mode)
+{
+	struct stat st;
+	if (atomic_load(&g_swapping)) swap_gap();
+	const int r = openat(dirfd, path, flags, mode);
+	if (atomic_load(&g_swapping) && r >= 0 && !fstat(r, &st) && st.st_ino == g_stdin_ino) g_hits++;
+	return r;
+}
 static int t_ftruncate(int fd, off_t len) { park(); seen(fd); return ftruncate(fd, len); }
 static int t_futimes(int fd, const struct timeval *tv) { seen(fd); return futimes(fd, tv); }
 static int t_ioctl(int fd, unsigned long cmd, void *arg) { seen(fd); return ioctl(fd, cmd, arg); }
 static ssize_t t_getdirentries(int fd, void *buf, size_t n, off_t *pos) { seen(fd); return __getdirentries64(fd, buf, n, pos); }
+#define openat(dirfd, path, flags, mode) t_openat(dirfd, path, flags, mode)
 #define ftruncate t_ftruncate
 #define futimes t_futimes
 #define ioctl(fd, cmd, arg) t_ioctl(fd, cmd, arg)
 #define __getdirentries64 t_getdirentries
 #include GUEST_SYS_SRC
+#undef openat
 #undef ftruncate
 #undef futimes
 #undef ioctl
@@ -526,6 +537,81 @@ static void race(const char *name, int (*call)(uint64_t), uint64_t plain)
 	CHECK(done && refused && !other, "the swap did not show both files, or a call failed otherwise");
 }
 
+static uint64_t g_dir;
+static int call_openat(uint64_t fd)
+{
+	uint64_t opened;
+	const int err = guest_sys_openat(&gs, fd, "fd/0", O_RDONLY, 0, &opened);
+	if (!err) CHECK(!guest_sys_close(&gs, opened), "close");
+	return err;
+}
+
+/* A directory of our own with a file fd/0, and /dev, where the same name is stdin. */
+static void openat_rows(void)
+{
+	char dir[1024], sub[1100], file[1100];
+	const char *tmp = getenv("TMPDIR");
+	uint64_t dev, c, opened, again;
+	snprintf(dir, sizeof dir, "%s/gsmt-dir.XXXXXX", tmp ? tmp : "/tmp");
+	CHECK(mkdtemp(dir), "temporary directory");
+	snprintf(sub, sizeof sub, "%s/fd", dir);
+	snprintf(file, sizeof file, "%s/0", sub);
+	CHECK(!mkdir(sub, 0700), "temporary directory");
+	const int made = open(file, O_CREAT | O_WRONLY, 0600);
+	CHECK(made >= 0 && !close(made), "temporary file");
+	CHECK(!guest_sys_open(&gs, dir, O_RDONLY, 0, &g_dir) && !guest_sys_open(&gs, "/dev", O_RDONLY, 0, &dev), "open");
+	const unsigned before = open_fds();
+	const struct { uint64_t fd; const char *path; int want; } way[] = {
+		{g_dir, "fd/0", 0}, {g_dir, "fd/none", ENOENT}, {dev, "fd/0", EACCES}, {g_alias, "fd/0", ENOTDIR},
+		{63, "fd/0", EBADF}, {0, "fd/0", EBADF}, {63, "/dev/null", 0},
+	};
+	for (unsigned i = 0; i < sizeof way / sizeof *way; i++) {
+		const int err = guest_sys_openat(&gs, way[i].fd, way[i].path, O_RDONLY, 0, &opened);
+		CHECK(err == way[i].want, "an openat ended differently");
+		if (!err) CHECK(!guest_sys_close(&gs, opened), "close");
+		CHECK(open_fds() == before && !marks(), "openat left a descriptor or a mark behind");
+	}
+	/* a limit below the table, where the copy takes a number the guest could get */
+	struct rlimit normal;
+	CHECK(!getrlimit(RLIMIT_NOFILE, &normal), "getrlimit");
+	limit(64);
+	CHECK(!guest_sys_open(&gs, "/dev/null", O_RDONLY, 0, &c) && !guest_sys_close(&gs, c), "open");
+	CHECK(!guest_sys_openat(&gs, g_dir, "fd/0", O_RDONLY, 0, &opened) && opened == c, "openat did not get the lowest free number");
+	CHECK(!guest_sys_close(&gs, opened), "close");
+	while (!guest_sys_open(&gs, "/dev/null", O_RDONLY, 0, &again)) c = again;
+	CHECK(guest_sys_openat(&gs, g_dir, "fd/0", O_RDONLY, 0, &opened) == EMFILE, "openat with no descriptor free");
+	CHECK(!guest_sys_close(&gs, c), "close");
+	CHECK(guest_sys_openat(&gs, g_dir, "fd/0", O_RDONLY, 0, &opened) == EMFILE, "openat with one descriptor free");
+	for (uint64_t fd = dev + 1; fd < 64; fd++) (void)guest_sys_close(&gs, fd);
+	limit(normal.rlim_cur);
+	const uint64_t alias = g_alias;
+	g_alias = dev; /* what the swapper puts on the number in turn with the directory */
+	g_plain = g_dir;
+	CHECK(!guest_sys_dup(&gs, g_dir, &g_swapped), "dup");
+	unsigned long done = 0, refused = 0, other = 0;
+	pthread_t t;
+	g_hits = 0;
+	atomic_store(&g_swapping, 1);
+	CHECK(!pthread_create(&t, 0, swapper, 0), "thread");
+	for (int i = 0; i < TRIES; i++) {
+		alarm(60);
+		const int err = call_openat(g_swapped);
+		if (!err) done++;
+		else if (err == EACCES) refused++;
+		else other++;
+		usleep(20); /* the swapper gets its turn */
+	}
+	atomic_store(&g_swapping, 0);
+	pthread_join(t, 0);
+	g_alias = alias;
+	unlink(file);
+	rmdir(sub);
+	rmdir(dir);
+	printf("openat against dup2: tries=%d hits=%lu done=%lu refused=%lu other=%lu\n", TRIES, g_hits, done, refused, other);
+	CHECK(!g_hits, "openat reached the stdin file");
+	CHECK(done && refused && !other, "the swap did not show both directories, or an openat failed otherwise");
+}
+
 static uint64_t g_twice;
 static int g_twice_err[3];
 static _Atomic int g_closed;
@@ -596,6 +682,7 @@ static int held(void)
 	for (unsigned i = 0; i < sizeof calls / sizeof *calls; i++) race(calls[i].name, calls[i].call, calls[i].plain);
 	g_plain = calls[0].plain;
 	two_holders();
+	openat_rows();
 	unlink(g_in_path);
 	unlink(g_path);
 	printf("ok guest_sys_mt held\n");

@@ -134,4 +134,10 @@ for c in "ftruncate|int guest_sys_ftruncate(" "futimes|int guest_sys_futimes(" "
 	fn_mutant "${c%%|*} keeps its mark" held "${c#*|}" 1 "a held call left its mark" '	fd_release(fd);' ''
 done
 fn_mutant "a second holder does not wait" held "static int fd_hold(" 1 "a second holder did not wait" '	fd_wait_free(fd);' ''
+OPENAT="int guest_sys_openat("
+fn_mutant "openat from the number" held "$OPENAT" 1 "openat reached the stdin file" '		dirfd = copy;' ''
+fn_mutant "openat keeps its copy" held "$OPENAT" 1 "openat left a descriptor or a mark behind" 'if (copy >= 0) close(copy); /* of the directory */' ''
+hang_mutant "copy on the lowest number" "held" 1 "openat did not get the lowest free number" \
+	'for (int n = r.rlim_cur < (rlim_t)table ? (int)r.rlim_cur - 1 : table - 1; copy < 0 && n >= 3 && errno != EBADF; n--) copy = fcntl(fd, F_DUPFD_CLOEXEC, n);' \
+	'copy = fcntl(fd, F_DUPFD_CLOEXEC, 3);'
 echo "guest_sys_mt: ok ($HOST_ARCH)"
