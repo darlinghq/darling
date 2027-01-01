@@ -30,10 +30,16 @@ the expected sizes; `Swift.Actor` was not found by name, as in the run made for 
 - `isMac`, `isPad`, `isTV` and `isTouch` are taken to be functions without arguments that return `BOOL`. If the app
   reads them as variables, it reads code.
 - The arguments of `CGRectCenterRectInRect`, `IMRectCenteredXInRectScale`, `IMRectCenteredYInRectScale` and
-  `IMRoundToPixel`, and what they do, are taken from their names.
+  `IMRoundToPixel`, and what they do, are taken from their names. A C name gives no signature: if a real one
+  differs, the function reads the wrong registers or leaves the caller's result unset, and nothing reports it.
 - The `kMTCollectionView...` constants are taken to be `CGFloat`, and the other constants to be `NSString *`.
 - `preconnect(objectGraph:)` is final because the app calls it directly and not through a dispatch thunk.
 - The generic types have no constraints on their parameters.
+
+## Open: layout of value types
+
+Some value types are probably of fixed layout on macOS, because the app imports no metadata accessor for them; ours
+are resilient, so calls that pass them by value can fail. Open.
 
 ## Our own cases, strings and values
 
@@ -47,13 +53,14 @@ enumerations in `PodcastsUIShims.h`. Some enum cases have one labelled value who
 
 - There is no Podcasts service, account, library or player behind this framework. With it the app's names resolve; it
   does not make the app work.
-- The Objective-C classes have no methods of their own: the names show none. A message to one of them beyond what its
-  superclass answers raises an exception, which names the selector to add.
+- The Objective-C classes are stubs: the names show no method. A message beyond what the superclass answers gives nil,
+  NO or 0 and is logged with its selector. A floating-point or structure result is not set by this.
 - The views (`AutoDownloadPicker`, `DownloadPickerLoadingOverlay`) show one line saying that Podcasts is not available.
 - `ModalSheetWrapper` shows its content controller and makes no buttons for its actions.
-- No artwork is loaded or cached, no episode has an id, no restriction is asked for, no dependency alias is resolved,
+- No artwork is loaded or cached, no episode has an id, no restriction is asked for, `inject(_:named:)` ignores the name,
   metrics events are values that nothing sends, and a `Promise` made with a signpost is never settled by this framework.
 - A stub logs its name once.
+- A dependency alias resolves the source type from the asking graph and applies the key path (GUESS).
 - Real: shelf ids, the content types, the text of a library episode, metrics values, dependency registration, the
   responder chain, view controller containment and presentation, and the rectangle functions.
 
