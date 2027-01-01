@@ -11,20 +11,35 @@
 	build with nothing to update gives.
 */
 
-#import <Foundation/Foundation.h>
-
-@interface SUSoftwareUpdateController : NSObject
-
-/* Whether an update is available. NO, and completion is called with nil. */
-- (void)checkForUpdatesWithCompletion:(void (^)(id update))completion;
-
-/* Apply an update the caller found. Reports NO: there is no updater here to hand
-   it to, which is a real answer rather than a silent success. */
-- (BOOL)applyUpdate:(id)update error:(NSError**)error;
-
-@end
+#import <SoftwareUpdate/SoftwareUpdate.h>
 
 @implementation SUSoftwareUpdateController
+
+- (instancetype)initWithDelegate:(id)delegate localizedProductName:(NSString*)productName
+{
+	if ((self = [super init]))
+	{
+		_delegate = delegate;
+		_localizedProductName = [productName copy];
+	}
+	return self;
+}
+
+- (void)dealloc
+{
+	NSString* productName = _localizedProductName;
+	_localizedProductName = nil;
+	_delegate = nil;
+	[productName release];
+	[super dealloc];
+}
+
+// SPI. GUESS: replyWhenDone: block signature is unverified; no-op rather than invoking with a guessed ABI.
+- (void)initiateBackgroundScanIfNecessary:(BOOL)necessary replyWhenDone:(id)reply
+{
+	(void)necessary;
+	(void)reply;
+}
 
 - (void)checkForUpdatesWithCompletion:(void (^)(id update))completion
 {
