@@ -1311,6 +1311,59 @@ static void test_fpu_slices(uint32_t model)
 	m68k_destroy(ctx);
 }
 
+// The JIT (base 0 only: a window has none) compiled something in `ctx`: it is what makes the two tests below worth their name. With
+// DARLING_M68K_JIT=0 there is none and nothing is asked
+static void check_compiled(m68k_ctx* ctx, const char* what)
+{
+#if defined(M68K_JIT) && !defined(M68K_TEST_WINDOW)
+	uint64_t blocks = 0, compiled = 0;
+	const char* env = getenv("DARLING_M68K_JIT");
+	if (!env || strcmp(env, "0") != 0)
+		check(m68k_jit_stats(ctx, &blocks, &compiled) && compiled > 400, what);
+#else
+	(void) ctx;
+	(void) what;
+#endif
+}
+
+// A hot loop of 400 rounds (800 instructions; compiled where the JIT is on) between the two ends of an exception that waits. D4 counts,
+// D3 is the result
+#define HOT_LOOP 0x383C, 0x018F, 0x5283, 0x51CC, 0xFFFC   // MOVE.W #399,D4; ADDQ.L #1,D3; DBRA D4,*-2
+
+// An FPU exception that is pending waits for the next FPU instruction of the block, whatever integer code runs before it: here a
+// compiled loop, in one run and in slices with another block between them
+static void test_jit_fpu_pending(uint32_t model)
+{
+	m68k_ctx* ctx = create(model);
+	if (!ctx)
+		return;
+	fpu_vectors();
+	PUT(CODE, RAISE_DZ);
+	PUT(RAISED, HOT_LOOP, FNOP, 0x7C01, TO_STUB(0));   // the loop, FNOP takes the exception; MOVEQ #1,D6; JMP stub 0
+	const uint32_t fnop = RAISED + 10;
+	PUT(CODE_B, FNOP, 0x60FE);                         // FNOP; BRA *: an engine that keeps the exception in the wrong place gives it to this block
+	for (uint32_t budget = 0; budget < 3; budget++)
+	{
+		char what[160];
+		uint32_t ev = POLL, slices = 0;
+		pending_init(REGS_A, CODE, STACK_A, 0x2000);
+		pending_init(REGS_B, CODE_B, STACK_B, 0x2000);
+		for (; ev == POLL && slices < 5000; slices++)
+		{
+			ev = m68k_run(ctx, REGS_A, budget ? 19 * budget : 5000);
+			if (budget)
+				m68k_run(ctx, REGS_B, 1);
+		}
+		snprintf(what, sizeof(what), "%s: the exception that waits is taken by the FNOP after a loop of 800 instructions, once",
+			budget ? "in slices" : "in one run");
+		fpu_check(ev == RETURN && d(REGS_A, 3) == 400 && d(REGS_A, 5) == 4 * DZ && d(REGS_A, 6) == 0 && fpu_frame(STACK_A, DZ, fnop)
+			&& PENDING(REGS_A) == 0 && (!budget || slices > 1), model, what);
+		if (budget == 0)
+			check_compiled(ctx, "the loop before the FNOP ran in compiled code");
+	}
+	m68k_destroy(ctx);
+}
+
 // A model without an FPU has no use for the vector
 static void test_no_fpu_pending(uint32_t model)
 {
@@ -1769,6 +1822,7 @@ int main(void)
 		{
 			test_fpu_pending(model);
 			test_fpu_slices(model);
+			test_jit_fpu_pending(model);
 		}
 		else
 			test_no_fpu_pending(model);
