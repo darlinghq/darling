@@ -266,17 +266,17 @@ static void held_rows(void) {
 	CHECK("held: a key code from 128 is not input", conv(key(NSEventTypeKeyDown, @"a", 200, NO, 0), 0, 0) == 0 && conv(key(NSEventTypeKeyUp, @"a", 200, NO, 0), 0, 0) == 0);
 	// input method: consumed
 	memset(&st, 0, sizeof st);
-	CHECK("im: a consumed key-down is not sent", dhi_event(&st, key(NSEventTypeKeyDown, @"a", 0, NO, 0), NSZeroPoint, V, 100, 0, 1, out) == 0 && !dhi_key_held(&st, 0));
+	CHECK("im: a consumed key-down is not sent", dhi_event(&st, key(NSEventTypeKeyDown, @"a", 0, NO, 0), NSZeroPoint, V, 100, 0, DHI_KEY_USED, out) == 0 && !dhi_key_held(&st, 0));
 	CHECK("im: and its key-up is not sent either, also after the composition ended", conv(key(NSEventTypeKeyUp, @"a", 0, NO, 0), 0, 0) == 0);
 	conv(key(NSEventTypeKeyDown, @"a", 0, NO, 0), 0, 0);
-	CHECK("im: a repeat that is consumed is not sent", dhi_event(&st, key(NSEventTypeKeyDown, @"a", 0, YES, 0), NSZeroPoint, V, 100, 0, 1, out) == 0);
-	CHECK("im: a key whose down was sent still gets its up, also while an input method is active", dhi_event(&st, key(NSEventTypeKeyUp, @"a", 0, NO, 0), NSZeroPoint, V, 100, 0, 1, out) == 1 && out[0].type == 7);
-	CHECK("im: modifier keys are reported during a composition", dhi_event(&st, key(NSEventTypeFlagsChanged, @"", 56, NO, LEFT_SHIFT), NSZeroPoint, V, 100, 0, 1, out) == 1 && out[0].type == 6 && out[0].code == 56);
-	n = dhi_text_insert(@"\u00e9\U0001F600", 0, NSEventModifierFlagShift, 9, o);
+	CHECK("im: a repeat that is consumed is not sent", dhi_event(&st, key(NSEventTypeKeyDown, @"a", 0, YES, 0), NSZeroPoint, V, 100, 0, DHI_KEY_USED, out) == 0);
+	CHECK("im: a key whose down was sent still gets its up, also while an input method is active", dhi_event(&st, key(NSEventTypeKeyUp, @"a", 0, NO, 0), NSZeroPoint, V, 100, 0, DHI_KEY_USED, out) == 1 && out[0].type == 7);
+	CHECK("im: modifier keys are reported during a composition", dhi_event(&st, key(NSEventTypeFlagsChanged, @"", 56, NO, LEFT_SHIFT), NSZeroPoint, V, 100, 0, DHI_KEY_USED, out) == 1 && out[0].type == 6 && out[0].code == 56);
+	n = dhi_text_insert(@"\u00e9\U0001F600", 0, NSEventModifierFlagShift, 9, NULL, o);
 	CHECK("im: dhi_text_insert gives one TEXT per scalar, with the mods and the time", n == 2 && o[0].type == 8 && o[0].code == 0xe9 && o[1].code == 0x1F600 && o[0].mods == 1 && o[0].time_lo == 9 && o[0].flags == 0 && o[0].x == 0);
-	CHECK("im: dhi_text_insert carries the repeat flag", dhi_text_insert(@"a", 1, 0, 0, o) == 1 && o[0].flags == 1);
-	unichar big[300]; for (int i = 0; i < 300; i++) big[i] = 'a';
-	CHECK("im: dhi_text_insert is cut at 200 scalars", dhi_text_insert([NSString stringWithCharacters:big length:300], 0, 0, 0, o) == 200);
+	CHECK("im: dhi_text_insert carries the repeat flag", dhi_text_insert(@"a", 1, 0, 0, NULL, o) == 1 && o[0].flags == 1);
+	int trunc = 0; unichar big[300]; for (int i = 0; i < 300; i++) big[i] = 'a';
+	CHECK("im: dhi_text_insert is cut at 200 scalars", dhi_text_insert([NSString stringWithCharacters:big length:300], 0, 0, 0, &trunc, o) == 200 && trunc);
 	CHECK("text: a key-down of 201 characters gives the key and 200 TEXT events", conv(key(NSEventTypeKeyDown, [NSString stringWithCharacters:big length:201], 0, NO, 0), 0, 0) == 201);
 	// contract rows of v2
 	conv(key2(NSEventTypeKeyDown, @"\0", @" ", 49, NO, NSEventModifierFlagControl), 0, 0);
@@ -340,7 +340,7 @@ static void random_run(void) {
 			case 0: case 1: n = dhi_event(&st, mb < 2 ? mouse(mb ? NSEventTypeRightMouseDown : NSEventTypeLeftMouseDown, x, y, fl) : omouse(kCGEventOtherMouseDown, mb, x, y), NSMakePoint(x, y), V, 100, 5, 0, o); break;
 			case 2: case 3: n = dhi_event(&st, mb < 2 ? mouse(mb ? NSEventTypeRightMouseUp : NSEventTypeLeftMouseUp, x, y, fl) : omouse(kCGEventOtherMouseUp, mb, x, y), NSMakePoint(x, y), rnd(8) ? V : CGSizeMake(0, 0), 100, 5, 0, o); break;
 			case 4: case 5: n = dhi_event(&st, mb < 2 ? mouse(mb ? NSEventTypeRightMouseDragged : NSEventTypeLeftMouseDragged, x, y, fl) : omouse(kCGEventOtherMouseDragged, mb, x, y), NSMakePoint(x, y), V, 100, 5, 0, o); break;
-			case 6: n = dhi_event(&st, key(NSEventTypeKeyDown, @"a", kcode, rnd(2), fl), NSZeroPoint, V, 100, 5, (int)rnd(3) == 0, o); break;
+			case 6: n = dhi_event(&st, key(NSEventTypeKeyDown, @"a", kcode, rnd(2), fl), NSZeroPoint, V, 100, 5, (int)rnd(3), o); break;
 			case 7: case 8: n = dhi_event(&st, key(NSEventTypeKeyUp, @"a", kcode, NO, fl), NSZeroPoint, V, 100, 5, 0, o); break;
 			case 9: { static const uint16_t mk[] = { 54, 55, 56, 57, 58, 59, 60, 61, 62, 63 }; static const uint32_t fv[] = { 0x100010, 0x100008, 0x20002, 0x10000, 0x80020, 0x40001, 0x20004, 0x80040, 0x42000, 0x800000 };
 				uint32_t a = rnd(10), b = rnd(10); fl = fv[a] | (rnd(2) ? fv[b] : 0); n = dhi_event(&st, key(NSEventTypeFlagsChanged, @"", mk[a], NO, fl), NSZeroPoint, V, 100, 5, (int)rnd(2), o); break; }
@@ -366,8 +366,112 @@ static void random_run(void) {
 	CHECK("random: 32000 steps: no UP or DRAG without its DOWN, no REPEAT on a first press, the state is what the guest has, nothing held after focus loss but Caps Lock", ok);
 }
 
+@interface ImView : NSView <NSTextInputClient>
+@property (nonatomic) NSMutableString *marked; @property (nonatomic) NSEvent *key; @property dhi_im im; @property (nonatomic) NSMutableArray *texts; @property BOOL script;
+@end
+@implementation ImView
+- (instancetype)init { self = [super initWithFrame:NSMakeRect(0, 0, 10, 10)]; _marked = [NSMutableString string]; _texts = [NSMutableArray array]; return self; }
+- (void)insertText:(id)s replacementRange:(NSRange)r { (void)r; NSString *t = [s isKindOfClass:[NSAttributedString class]] ? [s string] : s; dhi_im im = _im; dhi_im_insert(&im, t, _key); _im = im; [_texts addObject:t]; [_marked setString:@""]; }
+- (void)doCommandBySelector:(SEL)sel { (void)sel; dhi_im im = _im; dhi_im_command(&im); _im = im; }
+- (void)setMarkedText:(id)s selectedRange:(NSRange)sr replacementRange:(NSRange)rr { (void)sr; (void)rr; [_marked setString:[s isKindOfClass:[NSAttributedString class]] ? [s string] : s]; }
+- (void)unmarkText { [_marked setString:@""]; }
+- (NSRange)selectedRange { return NSMakeRange(0, 0); }
+- (NSRange)markedRange { return _marked.length ? NSMakeRange(0, _marked.length) : NSMakeRange(NSNotFound, 0); }
+- (BOOL)hasMarkedText { return _marked.length > 0; }
+- (NSAttributedString *)attributedSubstringForProposedRange:(NSRange)r actualRange:(NSRangePointer)a { (void)r; (void)a; return nil; }
+- (NSArray *)validAttributesForMarkedText { return @[]; }
+- (NSRect)firstRectForCharacterRange:(NSRange)r actualRange:(NSRangePointer)a { (void)r; (void)a; return NSZeroRect; }
+- (NSUInteger)characterIndexForPoint:(NSPoint)p { (void)p; return 0; }
+@end
+
+// One key-down through the flow the header describes. act: what a made-up input method does during the key (NULL: the real
+// NSTextInputContext handles the event). Returns the events sent, in o.
+typedef void (^Act)(ImView *v, NSEvent *e);
+static int flow(ImView *v, NSTextInputContext *c, NSEvent *e, Act act, dh_event *o, int *mode) {
+	v.key = e; [v.texts removeAllObjects]; v.im = (dhi_im){0};
+	int mb = [v hasMarkedText];
+	if (act) act(v, e); else (void)[c handleEvent:e];
+	*mode = dhi_key_mode(mb, [v hasMarkedText], &(dhi_im){ v.im.inserted, v.im.own, v.im.cmd }, e);
+	int n = dhi_event(&st, e, NSZeroPoint, V, 100, 0, *mode, o);
+	if (*mode != DHI_KEY_PLAIN) for (NSString *t in v.texts) n += dhi_text_insert(t, 0, e.modifierFlags, 0, NULL, o + n);
+	return n;
+}
+static void im_rows(void) {
+	ImView *v = [ImView new]; NSTextInputContext *c = [[NSTextInputContext alloc] initWithClient:v]; [c activate];
+	dh_event o[DHI_OUT_MAX]; int m, n; memset(&st, 0, sizeof st);
+	n = flow(v, c, key(NSEventTypeKeyDown, @"a", 0, NO, 0), NULL, o, &m);
+	CHECK("im (measured): plain a is PLAIN, one KEY_DOWN with x a", m == DHI_KEY_PLAIN && n == 1 && o[0].type == 6 && o[0].x == 'a');
+	n = flow(v, c, key(NSEventTypeKeyDown, @"\r", 36, NO, 0), NULL, o, &m);
+	CHECK("im (measured): Return without composition is PLAIN (a command was seen), x 13", m == DHI_KEY_PLAIN && n == 1 && o[0].x == 13);
+	n = flow(v, c, key(NSEventTypeKeyDown, @"\uF702", 123, NO, 0), NULL, o, &m);
+	CHECK("im (measured): an arrow is PLAIN, x 0", m == DHI_KEY_PLAIN && n == 1 && o[0].code == 123 && o[0].x == 0);
+	n = flow(v, c, key(NSEventTypeKeyDown, @"\x1b", 53, NO, 0), NULL, o, &m);
+	CHECK("im (measured): Escape without composition is PLAIN", m == DHI_KEY_PLAIN && n == 1 && o[0].x == 27);
+	n = flow(v, c, key(NSEventTypeKeyDown, @"a", 0, NO, NSEventModifierFlagCommand), NULL, o, &m);
+	CHECK("im (measured): Cmd A is PLAIN", m == DHI_KEY_PLAIN && n == 1 && o[0].x == 'a' && o[0].mods == 8);
+	n = flow(v, c, key2(NSEventTypeKeyDown, @"", @"e", 14, NO, NSEventModifierFlagOption), NULL, o, &m);
+	CHECK("im (measured): Option E as a synthetic event, nothing inserted, is PLAIN with x 0 and no TEXT", m == DHI_KEY_PLAIN && n == 1 && o[0].x == 0 && o[0].y == 'e');
+	n = flow(v, c, key2(NSEventTypeKeyDown, @"\u00e9", @"e", 14, NO, 0), NULL, o, &m);
+	CHECK("im (measured): a synthetic event that already carries e-acute is PLAIN, x 233", m == DHI_KEY_PLAIN && n == 1 && o[0].x == 0xe9);
+	// made-up input methods (reasoning: no real composition can be made without a window)
+	n = flow(v, c, key2(NSEventTypeKeyDown, @"", @"e", 14, NO, NSEventModifierFlagOption), ^(ImView *w, NSEvent *e) { (void)e; [w setMarkedText:@"\u00b4" selectedRange:NSMakeRange(0, 1) replacementRange:NSMakeRange(NSNotFound, 0)]; }, o, &m);
+	CHECK("im (reasoning): Option E that makes marked text is USED, nothing sent", m == DHI_KEY_USED && n == 0);
+	n = flow(v, c, key2(NSEventTypeKeyDown, @"e", @"e", 14, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; [w insertText:@"\u00e9" replacementRange:NSMakeRange(NSNotFound, 0)]; }, o, &m);
+	CHECK("im (reasoning): E that completes the dead key is TEXT_FOLLOWS: KEY_DOWN x 0 y e, then TEXT e-acute once", m == DHI_KEY_TEXT_FOLLOWS && n == 2 && o[0].type == 6 && o[0].x == 0 && o[0].y == 'e' && o[1].type == 8 && o[1].code == 0xe9);
+	n = flow(v, c, key2(NSEventTypeKeyDown, @"e", @"e", 14, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; [w insertText:@"\u00e9" replacementRange:NSMakeRange(NSNotFound, 0)]; }, o, &m);
+	CHECK("im (reasoning): a dead key completed without marked text: an insert other than the key's own is TEXT_FOLLOWS", m == DHI_KEY_TEXT_FOLLOWS && n == 2 && o[0].x == 0 && o[1].code == 0xe9);
+	[v setMarkedText:@"\u00b4" selectedRange:NSMakeRange(0, 1) replacementRange:NSMakeRange(NSNotFound, 0)];
+	n = flow(v, c, key2(NSEventTypeKeyDown, @"x", @"x", 7, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; [w insertText:@"\u00b4x" replacementRange:NSMakeRange(NSNotFound, 0)]; }, o, &m);
+	CHECK("im (reasoning): Option E then X is TEXT_FOLLOWS with two TEXT events", m == DHI_KEY_TEXT_FOLLOWS && n == 3 && o[0].x == 0 && o[1].code == 0xb4 && o[2].code == 'x');
+	n = flow(v, c, key2(NSEventTypeKeyDown, @"ab", @"a", 0, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; [w insertText:@"ab" replacementRange:NSMakeRange(NSNotFound, 0)]; }, o, &m);
+	CHECK("im (reasoning): several characters inserted by a key are sent once: the KEY_DOWN with x 0 and two TEXT", m == DHI_KEY_TEXT_FOLLOWS && n == 3 && o[0].x == 0 && o[1].code == 'a' && o[2].code == 'b');
+	n = flow(v, c, key2(NSEventTypeKeyDown, @"k", @"k", 40, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; [w setMarkedText:@"k" selectedRange:NSMakeRange(0, 1) replacementRange:NSMakeRange(NSNotFound, 0)]; }, o, &m);
+	CHECK("im (reasoning): a letter of a composition is USED", m == DHI_KEY_USED && n == 0 && !dhi_key_held(&st, 40));
+	n = flow(v, c, key(NSEventTypeKeyDown, @"\r", 36, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; [w insertText:@"\u6f22" replacementRange:NSMakeRange(NSNotFound, 0)]; }, o, &m);
+	CHECK("im (reasoning): Return that commits is USED and only the TEXT goes out", m == DHI_KEY_USED && n == 1 && o[0].type == 8 && o[0].code == 0x6f22);
+	[v setMarkedText:@"\u00b4" selectedRange:NSMakeRange(0, 1) replacementRange:NSMakeRange(NSNotFound, 0)];
+	n = flow(v, c, key2(NSEventTypeKeyDown, @"e", @"e", 14, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; [w insertText:@"\u00e9" replacementRange:NSMakeRange(NSNotFound, 0)]; dhi_im im = w.im; dhi_im_command(&im); w.im = im; }, o, &m);
+	CHECK("im (reasoning): a command seen while a composition ends makes the key USED, its text still goes out", m == DHI_KEY_USED && n == 1 && o[0].type == 8);
+	[v setMarkedText:@"k" selectedRange:NSMakeRange(0, 1) replacementRange:NSMakeRange(NSNotFound, 0)];
+	n = flow(v, c, key(NSEventTypeKeyDown, @" ", 49, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; [w insertText:@"\u65e5" replacementRange:NSMakeRange(NSNotFound, 0)]; }, o, &m);
+	CHECK("im (reasoning): Space that commits is USED, its TEXT goes out", m == DHI_KEY_USED && n == 1 && o[0].type == 8 && o[0].code == 0x65e5);
+	[v setMarkedText:@"k" selectedRange:NSMakeRange(0, 1) replacementRange:NSMakeRange(NSNotFound, 0)];
+	n = flow(v, c, key(NSEventTypeKeyDown, @"\x1b", 53, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; [w unmarkText]; dhi_im im = w.im; dhi_im_command(&im); w.im = im; }, o, &m);
+	CHECK("im (reasoning): Escape during a composition is USED, nothing sent", m == DHI_KEY_USED && n == 0);
+	CHECK("im: the UP of a used key is not sent", conv(key(NSEventTypeKeyUp, @"k", 40, NO, 0), 0, 0) == 0);
+	static const struct { int mb, ma; unsigned ins; int own, cmd, prn, want; const char *n; } t[] = {
+		{ 0, 0, 1, 1, 0, 1, 0, "plain typing" }, { 0, 0, 0, 0, 1, 0, 0, "Return, arrows, Escape" }, { 0, 0, 0, 0, 0, 0, 0, "a dead key itself" },
+		{ 0, 0, 1, 0, 0, 1, 2, "a character other than the key's own" }, { 0, 0, 3, 0, 0, 1, 2, "several characters" }, { 0, 0, 2, 1, 0, 1, 2, "two characters equal to the key's" },
+		{ 0, 1, 0, 0, 0, 1, 1, "composition starts" }, { 1, 1, 0, 0, 0, 1, 1, "composition goes on" }, { 1, 0, 1, 0, 0, 0, 1, "Return commits" },
+		{ 1, 0, 1, 0, 0, 1, 2, "a character key ends a composition with text" }, { 1, 0, 0, 0, 1, 0, 1, "Escape cancels, with a command" }, { 1, 0, 0, 0, 0, 0, 1, "cancel without command" },
+		{ 1, 0, 1, 0, 1, 1, 1, "a command with text ends a composition" }, { 1, 1, 1, 0, 0, 1, 1, "text and new marked text (Korean)" }, { 0, 1, 1, 0, 0, 1, 1, "marked text after an insert" }, { 0, 0, 2, 0, 1, 0, 0, "a command without composition beats inserted text" } };
+	for (unsigned i = 0; i < sizeof t / sizeof *t; i++) {
+		char nm[120]; snprintf(nm, sizeof nm, "im table: %s", t[i].n);
+		CHECK(nm, dhi_key_mode_of(t[i].mb, t[i].ma, t[i].ins, t[i].own, t[i].cmd, t[i].prn) == t[i].want);
+	}
+	dh_event x[DHI_OUT_MAX]; int tr = 1;
+	CHECK("text insert: NUL, control characters, DEL and U+F700 are not text", dhi_text_insert(@"a\0\x01\x7f\uF700\uF7FFb", 0, 0, 0, &tr, x) == 2 && !tr && x[0].code == 'a' && x[1].code == 'b');
+	CHECK("text insert: U+F8FF is text", dhi_text_insert(@"\uF8FF", 0, 0, 0, NULL, x) == 1 && x[0].code == 0xF8FF);
+	CHECK("text: U+F8FF in several characters is TEXT", conv(key(NSEventTypeKeyDown, @"a\uF8FFb", 0, NO, 0), 0, 0) == 4 && out[2].code == 0xF8FF);
+}
+
+static void survivor_rows(void) {
+	memset(&st, 0, sizeof st);
+	CHECK("mouse: the right edge is outside", conv(mouse(NSEventTypeMouseMoved, 256, 100, 0), 256, 100) == 1 && out[0].flags == 0 && out[0].x == 256);
+	CHECK("mouse: the last pixel column is inside", conv(mouse(NSEventTypeMouseMoved, 255.5, 100, 0), 255.5, 100) == 1 && out[0].flags == 2 && out[0].x == 255);
+	CHECK("button 32 is not input", conv(omouse(kCGEventOtherMouseDown, 32, 5, 5), 5, 5) == 0 && st.buttons == 0);
+	conv(mouse(NSEventTypeLeftMouseDown, 40, 150, 0), 40, 150); conv(mouse(NSEventTypeMouseMoved, 70, 90, 0), 70, 90);
+	dh_event o[DHI_OUT_MAX]; int n = dhi_focus_lost(&st, 0, o);
+	CHECK("focus lost: the release is where a plain move last was", n == 2 && o[0].x == 70 && o[0].y == 102);
+	memset(&st, 0, sizeof st); conv(mouse(NSEventTypeLeftMouseDown, 40, 150, 0), 40, 150);
+	n = dhi_event(&st, mouse(NSEventTypeLeftMouseUp, 1, 1, 0), NSMakePoint(1, 1), CGSizeMake(0, 0), 100, 0, 0, out);
+	CHECK("held: the up with an unusable view has INSIDE of the last pointer event", n == 1 && out[0].flags == 2);
+	dhi_event(&st, mouse(NSEventTypeMouseMoved, 2.2, 100.4, 0), NSMakePoint(2.2, 100.4), V, 125, 0, 0, out);
+	CHECK("mouse: 125 per cent rounds down (2.75 is 2, 114.5 is 114)", out[0].x == 2 && out[0].y == 114);
+}
+
 int main(void) {
-	@autoreleasepool { mouse_rows(); key_rows(); scroll_rows(); modifier_rows(); focus_rows(); misc_rows(); held_rows(); random_run(); }
+	@autoreleasepool { mouse_rows(); key_rows(); scroll_rows(); modifier_rows(); focus_rows(); misc_rows(); held_rows(); im_rows(); survivor_rows(); random_run(); }
 	puts(fails ? "input_test: FAILED" : "input_test: ok");
 	return fails != 0;
 }

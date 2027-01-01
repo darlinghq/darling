@@ -112,14 +112,58 @@ static inline uint32_t dhi_char(NSString *s, uint32_t code) {
 	return v[0];
 }
 
+// What the window code does with a key-down that went through the text input system (DHI_KEY_*), decided by dhi_key_mode from what the
+// view observed, never from the return value of [NSTextInputContext handleEvent:] (it is YES for plain typing, Return and arrows too).
+//   PLAIN         send KEY_DOWN as usual, x the character. A dead key itself (no characters, nothing inserted) is plain: x 0.
+//   USED          an input method took the key (composition keys, Return that commits, Escape that cancels): send neither DOWN nor UP.
+//   TEXT_FOLLOWS  the key completed a dead key or inserted other text than its own character: KEY_DOWN with x 0 and y, and the text
+//                 goes out as TEXT from insertText: (dhi_text_insert), never also in x.
+// W5's view does, for every key-down in the key window:
+//   1. marked_before = [view hasMarkedText]; dhi_im im = {0}; points the view's insertText:replacementRange: at dhi_im_insert(&im, str,
+//      event) and then at dhi_text_insert for the TEXT events, and doCommandBySelector: at dhi_im_command(&im) (no event to send for it);
+//   2. [[view inputContext] handleEvent:event], ignoring its result;
+//   3. mode = dhi_key_mode(marked_before, [view hasMarkedText], &im, event); dhi_event(..., mode, ...) for the KEY_DOWN;
+//   4. when the mode is not PLAIN, the text inserted in the callbacks goes out as TEXT (dhi_text_insert) after that KEY_DOWN, or alone
+//      when the mode is USED; when it is PLAIN the inserted text is the key itself (x) and nothing more is sent.
+// Table (mb: marked text before, ma: after, ins: scalars inserted, own: the inserted text is the key's own characters, cmd: a command
+// seen, prn: the key's character is printable). Rows measured with a real NSTextInputContext and synthetic events in this process, US
+// International layout, no input method active: plain a (0,0,1,own,0): PLAIN; Return, arrows, Tab, Escape, Backspace, Cmd A, Ctrl A
+// (cmd seen, nothing inserted): PLAIN; Option E as a synthetic event (an empty insert): PLAIN. The rows with marked text are reasoning
+// only: the system makes no marked text for synthetic events, so composition and the real dead-key state could not be measured.
+enum { DHI_KEY_PLAIN = 0, DHI_KEY_USED = 1, DHI_KEY_TEXT_FOLLOWS = 2 };
+static inline int dhi_key_mode_of(int mb, int ma, unsigned ins, int own, int cmd, int prn) {
+	if (mb || ma) { // a composition is or was active
+		if (ma) return DHI_KEY_USED;                                      // the input method keeps working on it
+		if (ins > 0 && !cmd && prn) return DHI_KEY_TEXT_FOLLOWS;          // a dead key or composition ended by a character key
+		return DHI_KEY_USED;                                              // Return that commits, Escape that cancels, arrows
+	}
+	if (cmd || ins == 0) return DHI_KEY_PLAIN;                            // Return, arrows, Escape, Cmd keys; a dead key itself
+	if (ins == 1 && own) return DHI_KEY_PLAIN;                            // plain typing
+	return DHI_KEY_TEXT_FOLLOWS;                                          // é after a dead key, several characters
+}
+// What the view saw during handleEvent:.
+typedef struct dhi_im { unsigned inserted; int own, cmd; } dhi_im;
+static inline void dhi_im_insert(dhi_im *im, NSString *str, NSEvent *key) {
+	uint32_t v[DHI_TEXT_MAX];
+	unsigned n = dhi_scalars(str, v, DHI_TEXT_MAX);
+	im->own = im->inserted == 0 && key && [str isEqualToString:key.characters];
+	im->inserted += n;
+}
+static inline void dhi_im_command(dhi_im *im) { im->cmd = 1; }
+static inline int dhi_key_mode(int marked_before, int marked_after, const dhi_im *im, NSEvent *key) {
+	uint32_t v[2]; unsigned n = dhi_scalars(key.characters, v, 2);
+	return dhi_key_mode_of(marked_before, marked_after, im->inserted, im->own, im->cmd, n == 1 && v[0] > 0x20 && v[0] != 0x7F && !(v[0] >= 0xF700 && v[0] <= 0xF7FF));
+}
+
 // A key-down: KEY_DOWN with x the character produced and y the one without modifiers but Shift (0 for none). Several characters are TEXT
 // events after a KEY_DOWN whose x is 0; never both, and none with Control or Command held. held: the guest already has this key down; if
-// not, a REPEAT flag is cleared (the key came back over a focus change), so the guest sees a first press.
-static inline int dhi_keydown(NSEvent *e, uint64_t ns, int held, dh_event *out) {
+// not, a REPEAT flag is cleared (the key came back over a focus change), so the guest sees a first press. text_follows: x is 0 and no TEXT
+// is made here, the caller sends it (dhi_text_insert).
+static inline int dhi_keydown(NSEvent *e, uint64_t ns, int held, int text_follows, dh_event *out) {
 	uint32_t code = e.keyCode, v[DHI_TEXT_MAX], mods = dhi_mods(e.modifierFlags), fl = e.isARepeat && held ? DH_EVF_REPEAT : 0;
 	NSString *chars = e.characters;
 	uint32_t x = code == 76 ? 3 : dhi_char(chars, code), y = code == 76 ? 3 : dhi_char(e.charactersIgnoringModifiers, code);
-	unsigned total = dhi_no_char(code) ? 0 : dhi_scalars(chars, v, DHI_TEXT_MAX), n = 0;
+	unsigned total = dhi_no_char(code) || text_follows ? 0 : dhi_scalars(chars, v, DHI_TEXT_MAX), n = 0;
 	if (code != 76 && total > 1 && !(e.modifierFlags & (NSEventModifierFlagControl | NSEventModifierFlagCommand))) {
 		dh_event *o = out + 1;
 		for (unsigned i = 0; i < total && i < DHI_TEXT_MAX; i++) {
@@ -127,18 +171,20 @@ static inline int dhi_keydown(NSEvent *e, uint64_t ns, int held, dh_event *out) 
 			o = dhi_put(o, DH_EV_TEXT, fl, 0, 0, v[i], mods, ns); n++;
 		}
 	}
-	dhi_put(out, DH_EV_KEY_DOWN, fl, (int32_t)x, (int32_t)y, code, mods, ns);
+	dhi_put(out, DH_EV_KEY_DOWN, fl, text_follows ? 0 : (int32_t)x, (int32_t)y, code, mods, ns);
 	return 1 + (int)n;
 }
 
-// TEXT for text that is not one key and one character: what an input method inserts. The window code must call this from its
-// NSTextInputClient insertText:replacementRange: (W5), with the flags of the key that is being handled, if any, and mods 0 otherwise.
-// Together with dhi_event's consumed argument: before dhi_event the window code offers a key-down to the input method
-// ([NSTextInputContext handleEvent:], or interpretKeyEvents:) and passes consumed = 1 if the method used the key, 0 if not. A dead
-// key itself is not consumed: it goes out with x 0. Returns the number of events written, at most DHI_TEXT_MAX.
-static inline int dhi_text_insert(NSString *str, int repeat, NSEventModifierFlags mods, uint64_t ns, dh_event *out) {
+// TEXT for text that is not one key and one character: what an input method inserts, from insertText:replacementRange: (see above).
+// repeat: the key being handled repeats; mods: its flags, or 0. NUL, control characters, DEL and U+F700 to U+F7FF are not text. Cut at
+// DHI_TEXT_MAX scalars; *truncated (may be NULL) says so. Returns the number of events written.
+static inline int dhi_text_insert(NSString *str, int repeat, NSEventModifierFlags mods, uint64_t ns, int *truncated, dh_event *out) {
 	uint32_t v[DHI_TEXT_MAX]; unsigned total = dhi_scalars(str, v, DHI_TEXT_MAX), n = 0;
-	for (unsigned i = 0; i < total && i < DHI_TEXT_MAX; i++) if (v[i]) dhi_put(&out[n++], DH_EV_TEXT, repeat ? DH_EVF_REPEAT : 0, 0, 0, v[i], dhi_mods(mods), ns);
+	if (truncated) *truncated = total > DHI_TEXT_MAX;
+	for (unsigned i = 0; i < total && i < DHI_TEXT_MAX; i++) {
+		if (v[i] < 0x20 || v[i] == 0x7F || (v[i] >= 0xF700 && v[i] <= 0xF7FF)) continue;
+		dhi_put(&out[n++], DH_EV_TEXT, repeat ? DH_EVF_REPEAT : 0, 0, 0, v[i], dhi_mods(mods), ns);
+	}
 	return (int)n;
 }
 
@@ -158,10 +204,10 @@ static inline int dhi_flags_changed(dhi_state *st, NSEvent *e, uint64_t ns, dh_e
 }
 
 // Converts one NSEvent; writes at most DHI_TEXT_MAX + 1 events, returns how many (0 for an event that is not input). pt is in view points.
-// consumed: an input method used this key-down (see dhi_text_insert); it is then not sent at all. Down and up stay a pair: a KEY_UP goes out
+// mode: DHI_KEY_* for a key-down, from dhi_key_mode (see above); USED sends nothing. Down and up stay a pair: a KEY_UP goes out
 // only for a key whose KEY_DOWN was sent, whatever happens in between, and a MOUSE_UP or MOUSE_DRAG only for a button that is held.
 // Modifier keys are always reported. Key codes from 128 and buttons from 32 are not input.
-static inline int dhi_event(dhi_state *st, NSEvent *e, NSPoint pt, CGSize view, uint32_t scale_pct, uint64_t ns, int consumed, dh_event *out) {
+static inline int dhi_event(dhi_state *st, NSEvent *e, NSPoint pt, CGSize view, uint32_t scale_pct, uint64_t ns, int mode, dh_event *out) {
 	uint32_t type = 0, code = 0, mods = dhi_mods(e.modifierFlags), fl = 0;
 	int32_t x = 0, y = 0;
 	switch (e.type) {
@@ -181,9 +227,9 @@ static inline int dhi_event(dhi_state *st, NSEvent *e, NSPoint pt, CGSize view, 
 		uint32_t kc = e.keyCode; int held = dhi_key_held(st, kc);
 		if (kc >= 128) return 0;
 		if (e.type == NSEventTypeKeyDown) {
-			if (consumed) return 0;
+			if (mode == DHI_KEY_USED) return 0;
 			dhi_key_set(st, kc, 1);
-			return dhi_keydown(e, ns, held, out);
+			return dhi_keydown(e, ns, held, mode == DHI_KEY_TEXT_FOLLOWS, out);
 		}
 		if (!held) return 0;
 		dhi_key_set(st, kc, 0);
