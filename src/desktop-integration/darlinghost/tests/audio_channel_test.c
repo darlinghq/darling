@@ -173,6 +173,11 @@ static int kid_main(const char *what, const char *arg)
 {
 	uint32_t v, md, h; dh_audio_desc d = { 2, DH_AFMT_S16LE, 0, 0, 4096 };
 	resolve("org.darlinghq.host.test", "test");
+	if (!strcmp(what, "startdie")) { // the launcher names this process the driver meanwhile: connect with DH_TEST, and die in the middle of a held start
+		usleep(400 * 1000);
+		if (dh_host_resolve() || dh_connect(DH_API_VERSION, DH_TEST, &CONN, &v, &md)) return 5;
+		return dh_audio_open_ex(CONN, &d, DHA_X_SLOW_START, &h) ? 6 : 0; // the parent kills it inside the open
+	}
 	if (dh_host_resolve() || dh_connect(DH_API_VERSION, 0, &CONN, &v, &md)) return 5;
 	if (dh_audio_open(CONN, &d, &h)) return 6;
 	if (!strcmp(what, "cache")) return hostile_cache_kid(h, (int)strtol(arg, 0, 10), strchr(arg, 'r') != NULL);
@@ -635,6 +640,14 @@ static void t_cache_mode(void)
 	}
 }
 
+// The client process dies while its start is held. The kid is the test driver of this provider (named once, before any connect), so that it may ask for the slow start.
+static void t_startdie(void)
+{
+	int held = wait_stat("astarts", 1) == 1; pause_ms(100); end_kid(0, 1);
+	expect("a client process killed while its start is held: the start ends, no channel, no entry, every open done", held && wait_stat("astarts", 0) == 0 && wait_stat("chans", 0) == 0 && wait_stat("aentries", 0) == 0 && stat1("aopens") == stat1("adone"), 1);
+	expect("  and the provider serves another client", dh_conn_check(CONN, 1) == 0, 1);
+}
+
 static void t_kill(void)
 {
 	uint32_t h, w = 0, v, md; dh_audio_desc d; static uint8_t z[256 * 4]; struct wt t = { 0, 1000, DH_WAIT_FOREVER }; pthread_t th;
@@ -761,6 +774,7 @@ int main(int argc, char **argv)
 	int dev = !strcmp(mode, "device") || !strcmp(mode, "devkill") || !strcmp(mode, "start");
 	if (dev) { memset(&B, 0, sizeof B); *(uint32_t *)(B.b + 24) = (uint32_t)getpid(); raw(svc, DH_MSG_TEST_DRIVER, sizeof(dh_msg_test_driver), 0, 0); pause_ms(200); } // the launcher names this process the driver
 	pthread_t pt; pthread_create(&pt, 0, pump, 0);
+	if (!strcmp(mode, "startdie") && !spawn_kid("startdie", "")) { memset(&B, 0, sizeof B); *(uint32_t *)(B.b + 24) = (uint32_t)kid; raw(svc, DH_MSG_TEST_DRIVER, sizeof(dh_msg_test_driver), 0, 0); pause_ms(200); }
 	uint32_t v, md;
 	int r = dh_host_resolve() || dh_connect(DH_API_VERSION, off ? DH_OFFSCREEN : dev ? DH_TEST : 0, &CONN, &v, &md);
 	expect("resolve and connect", r, 0);
@@ -776,6 +790,7 @@ int main(int argc, char **argv)
 	} else if (!strcmp(mode, "devkill")) t_devkill();
 	else if (!strcmp(mode, "seqlock")) { t_seqlock(); t_dead_stream(); }
 	else if (!strcmp(mode, "start")) t_start();
+	else if (!strcmp(mode, "startdie")) t_startdie();
 	else if (!strcmp(mode, "kill")) t_kill();
 	stop = 1; pthread_join(pt, 0);
 	if (strcmp(mode, "kill") && strcmp(mode, "devkill") && prov > 0) { int st = 0, alive = waitpid(prov, &st, WNOHANG) == 0; if (alive) { kill(prov, SIGKILL); waitpid(prov, &st, 0); } prov = 0; expect("the provider lived through everything", alive, 1); }
