@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include <system_error>
+#include <vector>
+#include "AudioHardwareStreamDH.h"
 #include "AudioHardwareImplDH.h"
 #include <CarbonCore/MacErrors.h>
 #include <algorithm>
@@ -200,12 +203,41 @@ bool DHTakeReturn()
 	return r;
 }
 
+// Jobs that could not get a thread and must not run on an IOProc's thread (they free the stream that this thread runs): they wait here
+// for the next call of the backend from a thread that is no IOProc.
+static std::mutex g_deferMu;
+static std::vector<std::function<void()>> g_deferred;
+
+void DHRunDeferred()
+{
+	if (AudioHardwareStreamDH::inIOThread())
+		return;
+	std::vector<std::function<void()>> jobs;
+	{ std::lock_guard<std::mutex> g(g_deferMu); jobs.swap(g_deferred); }
+	for (auto &j : jobs)
+		j();
+}
+
 void DHDetach(std::function<void()> job)
 {
 	Link &l = link();
 	l.jobs++;
-	try { std::thread([job, &l] { job(); l.jobs--; }).detach(); }
-	catch (...) { l.jobs--; job(); } // no thread to be had: run it here, with whatever the caller holds
+	try
+	{
+		if (DHGetHooks().failDetach)
+			throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again));
+		std::thread([job, &l] { job(); l.jobs--; }).detach();
+	}
+	catch (...)
+	{
+		if (AudioHardwareStreamDH::inIOThread()) // defer guard
+		{	// running it here would free the stream on its own thread: std::terminate
+			std::lock_guard<std::mutex> g(g_deferMu);
+			g_deferred.push_back([job, &l] { job(); l.jobs--; });
+		}
+		else
+		{ l.jobs--; job(); } // no thread to be had: run it here, with whatever the caller holds
+	}
 }
 
 void DHResetForTest()

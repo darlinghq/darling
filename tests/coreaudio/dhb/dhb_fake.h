@@ -33,6 +33,9 @@ struct Fake
 	std::atomic<bool> gone{false}, partialOk{false}, autoPlay{true}, record{false}, overCount{false}, starve{false};
 	const pid_t owner = getpid(); // a call from a forked child is a defect of the backend
 	std::deque<int32_t> openScript, writeScript, clockScript; // the next results, then the model
+	std::atomic<int> throwAtOpen{0}; // the open with this number (counted from 1) throws std::bad_alloc; if reuseOnThrow, a channel that is not ours has by then taken the number that was closed last
+	std::atomic<bool> reuseOnThrow{false};
+	std::map<uint32_t, int> closedN; uint32_t lastClosed = 0; // how often each number was closed, and the last one that was
 	std::atomic<int> getDevices{0}, connects{0}, opens{0}, closes{0}, writes{0}, clocks{0};
 	std::atomic<bool> quit{false};
 	std::thread player;
@@ -59,6 +62,11 @@ struct Fake
 	{
 		own();
 		opens++;
+		if (throwAtOpen && opens == throwAtOpen)
+		{
+			{ std::lock_guard<std::mutex> g(mu); if (reuseOnThrow && lastClosed) { Chan o; o.rate = rate; o.period = period; o.ring = 256; ch[lastClosed] = std::move(o); } }
+			throw std::bad_alloc();
+		}
 		if (openDelayMs) std::this_thread::sleep_for(std::chrono::milliseconds(openDelayMs));
 		std::lock_guard<std::mutex> g(mu);
 		if (!openScript.empty()) { int32_t rc = openScript.front(); openScript.pop_front(); if (rc) return rc; }
@@ -152,6 +160,7 @@ struct Fake
 		auto it = ch.find(c);
 		if (it == ch.end() || !it->second.open) return DH_E_HANDLE;
 		it->second.open = false; it->second.closedAt = std::chrono::steady_clock::now();
+		closedN[c]++; lastClosed = c;
 		cv.notify_all();
 		return DH_OK;
 	}

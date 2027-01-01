@@ -37,6 +37,7 @@ DH_HIDDEN bool DHMarkDead();                                  // no device any m
 DH_HIDDEN void DHStale();                                     // the format may have changed: the next DHEnsure asks the device again
 DH_HIDDEN bool DHTakeReturn();                                // the device came back after it was dead: true once
 DH_HIDDEN int32_t DHOpen(uint32_t conn, dh_audio_desc *d, uint32_t *ch); // DH_E_LIMIT is retried for a short time
+DH_HIDDEN void DHRunDeferred();                               // jobs that found no thread and could not run on an IOProc thread: run them now (not from an IOProc)
 DH_HIDDEN void DHDetach(std::function<void()> job);           // a thread for a job that must not run on the caller's
 DH_HIDDEN void DHResetForTest();                              // tests: forget the connection (the provider of the test is another)
 DH_HIDDEN void DHDrain();                                     // tests: wait for every detached job
@@ -64,7 +65,7 @@ public:
 	bool hasProperty(const AudioObjectPropertyAddress*) override;
 	Float64 nominalSampleRate() override { std::lock_guard<std::recursive_mutex> g(m_bsMu); return m_asbd.mSampleRate; }
 	bool validateFormat(const AudioStreamBasicDescription *f) const override;
-	OSStatus start(AudioDeviceIOProcID, AudioTimeStamp*, UInt32) override;
+	OSStatus start(AudioDeviceIOProcID, AudioTimeStamp*, UInt32) override; // gives up after DHTuning::startBudgetMs; no exception leaves these three
 	OSStatus stop(AudioDeviceIOProcID) override;
 	OSStatus destroyIOProcID(AudioDeviceIOProcID) override;
 	bool running();
@@ -94,6 +95,10 @@ private:
 	std::set<AudioDeviceIOProcID> m_dying;
 	uint64_t m_seq = 0; // the order of starts, under m_mu
 	uint64_t m_slotGen = 0; // the next Slot::gen, under m_mu
+	struct StartJob; // one start: its caller waits for it for the budget and may give up; the job then ends on its own
+	OSStatus startBody(AudioDeviceIOProcID, StartJob*);
+	OSStatus stopBody(AudioDeviceIOProcID);
+	OSStatus destroyBody(AudioDeviceIOProcID);
 	void finishSlot(AudioDeviceIOProcID id); // the slot is over: remove it, wake the waiters, end the time line if nothing runs
 	mutable std::recursive_mutex m_bsMu; // m_bufferSize and m_asbd.mSampleRate: the base class has no lock for them; taken around its reads too
 	std::mutex m_timeMu; // the time line and its epoch; a leaf, nothing is called with it held

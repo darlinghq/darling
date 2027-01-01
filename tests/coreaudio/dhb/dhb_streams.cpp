@@ -129,6 +129,30 @@ static void ringSizes()
 		CHECK("new period: its ring fits", fake->ch[3].ring, 16384);
 		w.dev()->stop(id);
 	}
+	{	// the second open throws after the first channel was closed, and that number is another stream's by then: the start fails and closes nothing of the other's
+		World w;
+		w.dev()->setBufferSize(8 * 128);
+		Io io;
+		const AudioDeviceIOProcID id = mk(w, io);
+		w.ensure();
+		fake->period = 4096;
+		fake->throwAtOpen = 3; fake->reuseOnThrow = true;
+		CHECK("a throw at the second open: the start fails, no exception reaches the caller", w.dev()->start(id, nullptr, 0), kAudioHardwareUnspecifiedError);
+		std::lock_guard<std::mutex> g(fake->mu);
+		CHECK("a throw at the second open: the first channel was closed once", fake->closedN[2], 1);
+		CHECK("a throw at the second open: the stream that has the number now is still open", fake->ch[2].open, 1);
+	}
+	{	// the same for the rate change: the asking again after the close throws
+		World w;
+		Io io;
+		const AudioDeviceIOProcID id = mk(w, io);
+		w.ensure();
+		fake->rate = 44100; fake->throwAtOpen = 3; fake->reuseOnThrow = true;
+		CHECK("a throw after a rate change: the start fails, no exception reaches the caller", w.dev()->start(id, nullptr, 0), kAudioHardwareUnspecifiedError);
+		std::lock_guard<std::mutex> g(fake->mu);
+		CHECK("a throw after a rate change: the first channel was closed once", fake->closedN[2], 1);
+		CHECK("a throw after a rate change: the stream that has the number now is still open", fake->ch[2].open, 1);
+	}
 	{	// and the device changed its rate between those two opens: the start fails, and both channels are closed
 		World w;
 		w.dev()->setBufferSize(8 * 128);

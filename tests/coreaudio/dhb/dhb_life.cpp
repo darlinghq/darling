@@ -2,6 +2,8 @@
 // The life of one IOProc ID: destroy and stop during the open of a start, a start against a destroy, the end of an old stream against a
 // new one of the same ID, and a stop from another stream's IOProc. Each of these was a defect that returned a call after "stopped".
 #include "dhb_io.h"
+#include <sys/wait.h>
+#include <unistd.h>
 
 static AudioDeviceIOProcID mk(World &w, Io &io)
 {
@@ -152,6 +154,84 @@ static void secondStop()
 	w.dev()->destroyIOProcID(id);
 }
 
+// No exception reaches the program. A start that runs out of memory after its slot is made returns an error and leaves nothing behind; a
+// stop from the IOProc when no thread can be had is not run on the IOProc's own thread (that would free the stream on it: terminate).
+static void noException()
+{
+	{
+		World w;
+		w.ensure();
+		Io io;
+		const AudioDeviceIOProcID id = mk(w, io);
+		DHGetHooks().throwInStart = true;
+		int threw = 0; OSStatus rc = 0;
+		try { rc = w.dev()->start(id, nullptr, 0); } catch (...) { threw = 1; }
+		DHGetHooks().throwInStart = false;
+		CHECK("bad_alloc in a start: no exception reaches the caller", threw, 0);
+		CHECK("bad_alloc in a start: an error", rc != 0, 1);
+		CHECK("bad_alloc in a start: the ID starts afterwards", w.dev()->start(id, nullptr, 0), 0);
+		w.dev()->stop(id);
+		w.dev()->destroyIOProcID(id);
+	}
+	fflush(stdout);
+	const pid_t pid = fork(); // the scenario in a child: a terminate ends it with a signal
+	if (pid == 0)
+	{
+		alarm(10);
+		World w;
+		Io io;
+		const AudioDeviceIOProcID id = mk(w, io);
+		int bad = 0;
+		io.onCall = [&](int call) { if (call == 3) { DHGetHooks().failDetach = true; w.dev()->stop(id); DHGetHooks().failDetach = false; } };
+		if (w.dev()->start(id, nullptr, 0) != 0) bad |= 1;
+		sleepMs(150);
+		w.dev()->stop(id); // from a thread that is no IOProc: the deferred join runs here
+		if (w.dev()->running() || liveNow()) bad |= 2;
+		if (w.dev()->start(id, nullptr, 0) != 0) bad |= 4;
+		w.dev()->stop(id);
+		_exit(bad);
+	}
+	int st = 0;
+	waitpid(pid, &st, 0);
+	CHECK("no thread for the end of a stream from its IOProc: no terminate, everything ends", WIFEXITED(st) ? WEXITSTATUS(st) : 255, 0);
+}
+
+// A provider that is there and silent: AudioDeviceStart as a whole has a budget (here 300 ms for the named 3 s). After it the start is an
+// error, the job that still hangs ends on its own and closes what it opened, nothing plays, and the program can try again.
+static void startBudget()
+{
+	using Clock = std::chrono::steady_clock;
+	auto since = [](Clock::time_point t) { return long(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - t).count()); };
+	World w;
+	w.ensure();
+	DHGetTuning().startBudgetMs = 300;
+	Io io;
+	const AudioDeviceIOProcID id = mk(w, io);
+	fake->openDelayMs = 900; // the open does not answer for 900 ms
+	auto t0 = Clock::now();
+	OSStatus rc = w.dev()->start(id, nullptr, 0);
+	long took = since(t0);
+	CHECK("silent provider: the start fails within the budget", rc != 0 && took >= 250 && took < 700, 1);
+	const int opens = fake->opens;
+	int slow = 0, ok = 0;
+	for (int i = 0; i < 10; i++) // ten more tries while it is silent: each fails at once (the ID is still being started), nothing piles up
+	{
+		t0 = Clock::now();
+		ok += w.dev()->start(id, nullptr, 0) == 0;
+		slow += since(t0) > 700;
+		beat();
+	}
+	CHECK("silent provider: ten more tries fail", ok, 0);
+	CHECK("silent provider: none of them takes longer than the budget", slow, 0);
+	CHECK("silent provider: no channel is opened for them", fake->opens - opens, 0);
+	sleepMs(1300); // the open answers, the job finds that nobody waits
+	CHECK("silent provider: after its answer nothing plays and no channel stays open", io.entered.load() + int(w.dev()->running()) + int(liveNow()), 0);
+	fake->openDelayMs = 0;
+	CHECK("silent provider: the program tries again and it plays", w.dev()->start(id, nullptr, 0) == 0 && waitFor([&] { return io.calls > 2; }), 1);
+	w.dev()->stop(id);
+	w.dev()->destroyIOProcID(id);
+}
+
 // No thread to be had: the start fails, and the channel is closed once (a second close would close another stream's handle).
 static void noThread()
 {
@@ -178,4 +258,6 @@ void life()
 	oldEndLate();
 	stopOther();
 	secondStop();
+	noException();
+	startBudget();
 }

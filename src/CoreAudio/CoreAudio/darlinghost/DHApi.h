@@ -31,6 +31,7 @@ struct DHTuning {
 	uint32_t stallMs = 10000;        // a device that takes no frame for this long, after the first, has stopped
 	uint32_t retryMs = 5000;         // no device or no provider: ask again after this long
 	uint32_t limitRetryMs = 500;     // a close is asynchronous: an open right after it can be DH_E_LIMIT
+	uint32_t startBudgetMs = 3000;   // AudioDeviceStart as a whole (connect, probe, open, thread): after this it returns an error; what still hangs ends on its own
 };
 DH_HIDDEN DHTuning &DHGetTuning();
 
@@ -42,6 +43,8 @@ struct DHHooks {
 	std::atomic<uint32_t> fmtGapMs{0};      // syncFormat holds the format lock this long after a new rate is written
 	std::atomic<uint32_t> wakeGapMs{0};     // a stop that waits for a join runs this long after its wake before it looks (a slow machine)
 	std::atomic<uint32_t> timeGapMs{0};     // getCurrentTime waits this long between reading the clock and answering
+	std::atomic<bool> failDetach{false};    // DHDetach cannot make a thread
+	std::atomic<bool> throwInStart{false};  // a start throws std::bad_alloc after its slot is made
 	std::atomic<bool> failThread{false};    // the thread of a stream cannot be made
 };
 DH_HIDDEN DHHooks &DHGetHooks();
