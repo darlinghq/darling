@@ -58,7 +58,7 @@ PROBES = [
     ("bplist reference size above 8 accepted", None, ("g.rsz > 8", "0"), "bundle.sh", "dmac_bundle.c"),
     ("bplist offset table outside the file accepted", None, ("g.tab < 8 || g.tab > n - 32", "0"), "bundle.sh", "dmac_bundle.c"),
     ("bplist object count not checked against the table", None, ("if (g.nobj == 0 || g.nobj > (n - 32 - g.tab) / (uint64_t)g.osz)", "if (0)"), "bundle.sh", "dmac_bundle.c"),
-    ("bplist top object not range checked", None, ("if (top >= g.nobj)", "if (0)"), "bundle.sh", "dmac_bundle.c"),
+    ("bplist top object not range checked (message only: bp_obj checks it too)", None, ("if (top >= g.nobj)", "if (0)"), "bundle.sh", "dmac_bundle.c"),
     ("bplist reference not range checked", None, ("if (idx >= g->nobj)", "if (0)"), "bundle.sh", "dmac_bundle.c"),
     ("bplist object offset not range checked", None, ("if (off < 8 || off >= g->tab)", "if (0)"), "bundle.sh", "dmac_bundle.c"),
     ("bplist extended count width not checked", None, ("c >> 4 != 1 || (c & 15) > 3", "0"), "bundle.sh", "dmac_bundle.c"),
@@ -73,7 +73,9 @@ PROBES = [
     ("bplist NUL in the name accepted", None, ("if (c == 0) {", "if (0) {"), "bundle.sh", "dmac_bundle.c"),
     ("bplist overlong name truncated silently", None, ("if (len + k >= outsz) return -2;", "if (len + k >= outsz) break;"), "bundle.sh", "dmac_bundle.c"),
     ("bplist ASCII byte above 0x7f accepted", None, ("if (s[i] >= 0x80)", "if (0)"), "bundle.sh", "dmac_bundle.c"),
-    ("bplist other versions accepted", None, ("memcmp(xml, \"bplist00\", 8) != 0", "0"), "bundle.sh", "dmac_bundle.c"),
+    ("bplist other versions accepted (message only: the reader checks the magic too)", None, ("memcmp(xml, \"bplist00\", 8) != 0", "0"), "bundle.sh", "dmac_bundle.c"),
+    ("C1 control byte of a name shown raw", None, ("d <= 0x9F", "d <= 0x8F"), "bundle.sh", "dmac_bundle.c"),
+    ("C0 control byte of a name shown raw", None, ("c < 0x20 || c == 0x7F ? '?' : s[0]", "s[0]"), "bundle.sh", "dmac_bundle.c"),
     ("bplist shorter than header and trailer accepted", None, ("n < 8 + 32 ||", ""), "bundle.sh", "dmac_bundle.c"),
 ]
 # a probe that cannot run here SKIPs, or FAILs when REQUIRE names its arch
@@ -132,7 +134,7 @@ def build(d, name="", old="", new="", src="dmac.c"):
 def run(script, need, dmac, out):
     """Runs SCRIPT with DMAC; returns its status and stdout."""
     # the bundle probes need no engine: only part 1 of bundle.sh, the plist and refusal rows
-    env = dict(ENV, DMAC=dmac, OUT=out, PART="plist")
+    env = dict(ENV, DMAC=dmac, OUT=out, PART="plist", DMAC_SRC=os.path.dirname(os.path.dirname(dmac))) # the unit test builds that source
     if need: env["D_ONLY"] = need[1][:-1] # the diff.sh scripts then run that case only
     r = subprocess.run([os.path.join(HERE, script)], env=env, capture_output=True, text=True, errors="replace")
     return r.returncode, r.stdout
