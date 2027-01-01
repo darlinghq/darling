@@ -103,9 +103,10 @@ extension AppIntent {
     }
 
     /// Asks for confirmation of an output.
-    // Deprecated by Apple in favour of the form with a dialog.
+    // Deprecated by Apple in favour of the form with a dialog. The error is the one of macOS 26 for a request outside an
+    // intent that the system runs, as no intent in Darling is: https://github.com/cristim/darling/actions/runs/53094177693
     public func requestConfirmation<Result>(output: Result, confirmationActionName: ConfirmationActionName = .`continue`,
                                             showPrompt: Bool = true) async throws where Result: IntentResult {
-        throw AppIntentError(kind: .unsupportedOnDevice)
+        throw NSError(domain: "LNContextErrorDomain", code: 2004)
     }
 }

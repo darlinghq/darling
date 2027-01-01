@@ -28,13 +28,15 @@ var failures = 0
 func check(_ ok: Bool, _ what: String) { if !ok { print("FAIL: \(what)"); failures += 1 } }
 
 // What an application does with an intent it only knows as one that opens something.
-func run<I: OpenIntent>(_ intent: I) async throws { _ = try await intent.perform() }
+func run<I: OpenIntent>(_ intent: I) async throws -> I.PerformResult { try await intent.perform() }
+
+func empty() -> some IntentResult { .result() }
 
 let identifier = Note(id: "n1").fullyQualifiedIdentifier
 check(identifier == EntityIdentifier(for: Note.self, identifier: "n1"), "the identifier of an entity")
 
-// On a Mac these may behave differently, so they are only checked where the binary runs in Darling, which has
-// /Volumes/SystemRoot.
+// What macOS 26 does for perform() and the request: https://github.com/cristim/darling/actions/runs/53094177693
+// They are only checked where the binary runs in Darling, which has /Volumes/SystemRoot, as lnAction is Darling's own.
 if FileManager.default.fileExists(atPath: "/Volumes/SystemRoot") {
 	let action = Mirror(reflecting: Open().lnAction)
 	check(action.displayStyle == .optional && action.children.isEmpty, "there is no action object")
@@ -42,16 +44,18 @@ if FileManager.default.fileExists(atPath: "/Volumes/SystemRoot") {
 	let sem = DispatchSemaphore(value: 0)
 	Task {
 		do {
-			try await run(Open())
-			check(false, "an item was opened by nothing")
+			let result = try await run(Open())
+			check(type(of: result as Any) == type(of: empty() as Any), "the type of the result of perform()")
+			if case .some = result.value { check(false, "perform() returned a value") }
 		} catch {
-			check(error as? AppIntentError == AppIntentError.Unrecoverable.unsupportedOnDevice, "the error of perform()")
+			check(false, "perform() threw")
 		}
 		do {
 			try await Open().requestConfirmation(output: .result(dialog: "Open?"))
 			check(false, "a request with an output was confirmed by nobody")
 		} catch {
-			check(error as? AppIntentError == AppIntentError.Unrecoverable.unsupportedOnDevice, "the error of a request with an output")
+			let e = error as NSError
+			check(e.domain == "LNContextErrorDomain" && e.code == 2004, "the error of a request with an output")
 		}
 		sem.signal()
 	}
