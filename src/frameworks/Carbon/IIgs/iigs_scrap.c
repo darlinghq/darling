@@ -94,6 +94,14 @@ static struct flavor_data *read_all(UInt32 *count)
 	return all;
 }
 
+/* Whether a flavor is only another form of the data of other flavors. Darling makes it from them again, and it must not stay as it was when text
+ * is added. */
+static bool is_other_form(const ScrapFlavorInfo *info, ScrapFlavorType added)
+{
+	const bool unicode = info->flavorType == 'utf8' || info->flavorType == 'ut16' || info->flavorType == kScrapFlavorTypeUnicode;
+	return (info->flavorFlags & kScrapFlavorMaskTranslated) || (unicode && added == kScrapFlavorTypeText);
+}
+
 /* This call adds to what there is, of the type and of all others. In Darling's clipboard only the program that has cleared it puts data, and
  * each flavor once. So it is cleared, and all is put again.
  */
@@ -125,7 +133,7 @@ static uint16_t put_scrap(struct iigs_invocation *call)
 		if (ClearCurrentScrap() != noErr || GetCurrentScrap(&scrap) != noErr)
 			error = NO_SUCH_SCRAP;
 		for (UInt32 i = 0; i < flavors && !error; ++i)
-			if (all[i].size >= 0)
+			if (all[i].size >= 0 && (i == at || !is_other_form(&all[i].info, type)))
 				PutScrapFlavor(scrap, all[i].info.flavorType, all[i].info.flavorFlags & kScrapFlavorMaskSenderOnly, all[i].size, all[i].bytes);
 		count_change(managers); /* Programmer's Reference for System 6.0.1, chapter 1 */
 	}

@@ -705,6 +705,13 @@ if ("x86_64" IN_LIST DARLING_ARCHS)
 	set_tests_properties(iigs_files_x86_64 PROPERTIES TIMEOUT 240)
 endif()
 
+# A ProDOS image and the copy of its files that ditto makes
+if (TARGET bash)
+	add_test(NAME iigs_disk_copy COMMAND python3 -I "${CMAKE_SOURCE_DIR}/tests/iigs/check_disk_copy.py" ${DARLING_TEST_RUNNER}
+		$<TARGET_FILE:bash>)
+	set_tests_properties(iigs_disk_copy PROPERTIES TIMEOUT 240)
+endif()
+
 # The tool sets of the Apple IIgs on Darling's own frameworks. The same tests run on the host, see src/frameworks/Carbon/IIgs.
 include("${CMAKE_SOURCE_DIR}/src/frameworks/Carbon/IIgs/guest.cmake")
 if (TARGET iigs_guest)
@@ -736,6 +743,11 @@ if (TARGET iigs_guest)
 	add_test(NAME iigs_launcher_i386 COMMAND python3 -I "${CMAKE_SOURCE_DIR}/tests/iigs/check_launcher.py"
 		${DARLING_TEST_RUNNER} $<TARGET_FILE:LaunchIIgsApp>)
 	set_tests_properties(iigs_launcher_i386 PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
+	if (TARGET bash)
+		add_test(NAME iigs_documents_i386 COMMAND python3 -I "${CMAKE_SOURCE_DIR}/tests/iigs/check_documents.py"
+			$<TARGET_FILE:LaunchIIgsApp> ${DARLING_TEST_RUNNER} $<TARGET_FILE:bash>)
+		set_tests_properties(iigs_documents_i386 PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+	endif()
 	# open and the applications of the Apple IIgs; needs a display
 	add_test(NAME iigs_open COMMAND python3 -I "${CMAKE_SOURCE_DIR}/tests/iigs/check_open.py" ${DARLING_TEST_RUNNER} $<TARGET_FILE:open>)
 	set_tests_properties(iigs_open PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
