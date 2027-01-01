@@ -17,6 +17,10 @@ static uint32_t next_at = REGION_AT;
 // What a guest whose mmap gives 4 KiB pieces does: the address is at `offset` bytes into the host's page, not at its start. The test
 // host has 16 KiB pages, so it maps a whole aligned extent (and more) and hands out an address inside it; it records what it gave.
 static uint32_t offset;
+static uint8_t* forced; // the memory given for force_at
+static size_t forced_size;
+static uint32_t force_at; // if not 0, the map is given at this guest address, on memory of its own, for maps that the open must refuse
+static uint64_t force_end; // if not 0, the map is given so that it ends exactly there (it may end at 4 GiB, past the window's last page)
 static struct { uint8_t* host; uint32_t address, length; } last_map, last_unmap;
 static unsigned unmapped;
 
@@ -28,6 +32,35 @@ static int host_map(void* ctx, uint32_t length, uint8_t** host, uint32_t* addres
 		printf("FAIL: the host is asked for a length of %u, not a multiple of the guest's page\n", length);
 		atomic_fetch_add(&failures, 1);
 		return 0;
+	}
+	if (force_at != 0)
+	{
+		// a map at a fixed guest address, on memory of its own (not the window): a defect that takes the map must not crash the test
+		forced_size = (size_t) length + 2 * HOST_PAGE;
+		forced = mmap(NULL, forced_size, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+		if (forced == MAP_FAILED)
+			return 0;
+		*host = forced + (force_at & (HOST_PAGE - 1u));
+		*address = force_at;
+		last_map.host = *host;
+		last_map.address = force_at;
+		last_map.length = length;
+		return 1;
+	}
+	if (force_end != 0)
+	{
+		const uint32_t at = (uint32_t) (force_end - length), base = at & ~(HOST_PAGE - 1u);
+		// the window's pages are the host's: map from the page that holds `at`, and for a map that reaches 4 GiB only up to the last whole
+		// host page (the open refuses it before it touches anything)
+		const uint32_t to = force_end == (uint64_t) 1 << 32 ? 0xFFFFC000u : (uint32_t) force_end;
+		if (force_end > (uint64_t) 1 << 32 || force_end < length || map(base, to - base) != G(base))
+			return 0;
+		*host = G(at);
+		*address = at;
+		last_map.host = *host;
+		last_map.address = at;
+		last_map.length = length;
+		return 1;
 	}
 	if (map(next_at, length + HOST_PAGE) != G(next_at))
 		return 0;
@@ -119,6 +152,45 @@ static void region_checks(void)
 		check(last_unmap.host == last_map.host && last_unmap.length == last_map.length, what);
 	}
 	offset = 0;
+	// the 4 GiB end: a map that ends at the last page below the limit is taken, one that reaches 4 GiB only because of the extra length is
+	// refused (the whole map must lie below it, or stack_top and the end of the region wrap), and is given back
+	{
+		struct cfm_m68k mm;
+		struct cfm_m68k_error e;
+		force_end = 0xFFFFF000u;
+		CHECK_CODE(cfm_m68k_open(&mm, &host, M68K_MODEL_68030, 0x10000, &e), CFM_M68K_OK, "a map that ends at the last page below 4 GiB");
+		if (mm.ctx != NULL)
+		{
+			check(mm.region_address + mm.region_length <= 0xFFFFF000u, "and its region lies below it");
+			cfm_m68k_close(&mm);
+		}
+		const unsigned before4 = unmapped;
+		force_end = (uint64_t) 1 << 32;
+		check(cfm_m68k_open(&mm, &host, M68K_MODEL_68030, 0x10000, &e) == CFM_M68K_ERR_MEMORY, "a map that ends at 4 GiB is refused, though the region in it may not");
+		check(unmapped == before4 + 1 && last_unmap.host == last_map.host && last_unmap.length == last_map.length, "and given back, whole");
+		force_end = 0;
+		// a map that starts in the last pages and reaches past 4 GiB, though the region in it, moved to the host's page, would wrap to a
+		// small address (a 32-bit sum): with the 16 KiB alignment, at 0xFFFFF000 the region starts at 0x100000000, which is 0 in 32 bits,
+		// and at 0xFFFFD000 too; with 4 KiB nothing is moved, and the rows show the end check only
+		static const uint32_t starts[] = { 0xFFFFF000u, 0xFFFFD000u };
+		for (unsigned i = 0; i < 2; i++)
+		{
+			char what[140];
+			const unsigned before5 = unmapped;
+			memset(&e, 0, sizeof e); // an open that succeeds must not pass on the error of an earlier one
+			force_at = starts[i];
+			snprintf(what, sizeof what, "a map at 0x%X, whose end is past 4 GiB, is refused", starts[i]);
+			check(cfm_m68k_open(&mm, &host, M68K_MODEL_68030, 0x10000, &e) == CFM_M68K_ERR_MEMORY, what);
+			snprintf(what, sizeof what, "the map at 0x%X is given back, whole", starts[i]);
+			check(unmapped == before5 + 1 && last_unmap.host == last_map.host && last_unmap.length == last_map.length, what);
+			force_at = 0;
+			if (mm.ctx != NULL)
+				cfm_m68k_close(&mm); // a host that takes such a map is a defect, reported by the row above
+			if (forced != NULL)
+				munmap(forced, forced_size);
+			forced = NULL;
+		}
+	}
 	// a host that does not give even its own 4 KiB pages: refused, with the address, and the map given back
 	struct cfm_m68k m;
 	struct cfm_m68k_error err;

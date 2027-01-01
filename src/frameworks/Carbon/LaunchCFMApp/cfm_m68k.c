@@ -155,11 +155,11 @@ enum cfm_m68k_status cfm_m68k_open_config(struct cfm_m68k *m, const struct cfm_h
 	}
 	m->region_map_length = length + extra;
 	/* The address and length are kept before the close, which clears m. */
-	if (extra != 0 && map_address % CFM_PAGE_SIZE != 0) {  /* the host's contract: its own pages, at least 4 KiB */
+	if (CFM_M68K_REGION_ALIGN > 1 && map_address % CFM_PAGE_SIZE != 0) {  /* the host's contract: its own pages, at least 4 KiB (also where the alignment is 4 KiB, when the map needs no extra) */
 		cfm_m68k_close(m);
 		return fail(err, CFM_M68K_ERR_MEMORY, 0, 0, map_address);
 	}
-	shift = extra != 0 ? (CFM_M68K_REGION_ALIGN - map_address % CFM_M68K_REGION_ALIGN) % CFM_M68K_REGION_ALIGN : 0;
+	shift = CFM_M68K_REGION_ALIGN > 1 ? (CFM_M68K_REGION_ALIGN - map_address % CFM_M68K_REGION_ALIGN) % CFM_M68K_REGION_ALIGN : 0;
 	m->region = m->region_map + shift;
 	m->region_address = map_address + shift;
 	/* the caller's own low memory and stubs are pinned by pages too: they are a check, the caller maps them (CFM_M68K_REGION_ALIGN) */
