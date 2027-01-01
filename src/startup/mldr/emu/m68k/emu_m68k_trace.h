@@ -41,7 +41,7 @@ struct m68k_trace_state
 	static constexpr uint32_t kOsSlots = 256;
 	static constexpr uint32_t kToolboxSlots = 1024;
 	static constexpr uint32_t kTotalSlots = kOsSlots + kToolboxSlots;
-	static constexpr uint32_t kMaxTraps = 16384;
+	static constexpr uint32_t kMaxTraps = M68K_TRACE_MAX_TRAPS;
 
 	uint64_t trap_counts[kNumOpcodes] {};
 	uint8_t lowmem_known[M68K_LOWMEM_SIZE / 8] {};

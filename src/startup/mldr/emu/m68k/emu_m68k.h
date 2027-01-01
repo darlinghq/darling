@@ -294,6 +294,8 @@ uint32_t m68k_set_stub(m68k_ctx* ctx, uint32_t stub, uint32_t kind);
 #define M68K_TRACE_TRAP_EXACT 1U
 // Big-endian descriptor in guest memory: uint16_t word (0), uint8_t status (2), uint8_t flags (3), uint32_t name_addr (4).
 #define M68K_TRACE_TRAP_SIZE  8U
+// The most descriptors the engine keeps; a table of more is refused (the engine prints a message and keeps the old table)
+#define M68K_TRACE_MAX_TRAPS  16384U
 
 // Returns M68K_TRACE_* flags active on ctx, or parsed from DARLING_M68K_TRACE when ctx is NULL.
 uint32_t m68k_trace_enabled(const m68k_ctx* ctx);

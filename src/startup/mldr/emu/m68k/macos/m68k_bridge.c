@@ -320,7 +320,7 @@ int32_t m68kb_trace_set_lowmem_map(uint32_t handle, uint32_t bitmap, uint32_t by
 int32_t m68kb_trace_set_traps(uint32_t handle, uint32_t entries, uint32_t count)
 {
 	WITH_HANDLE(s, handle, (uint32_t*) NULL);
-	if (count > 0 && (entries < M68K_LOWMEM_SIZE || !range_ok(entries, (uint64_t) count * M68K_TRACE_TRAP_SIZE, FOUR_GIB)))
+	if (count > M68K_TRACE_MAX_TRAPS || (count > 0 && (entries < M68K_LOWMEM_SIZE || !range_ok(entries, (uint64_t) count * M68K_TRACE_TRAP_SIZE, FOUR_GIB))))
 		error = M68KB_E_INVAL;
 	else
 	{

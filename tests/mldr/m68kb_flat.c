@@ -241,6 +241,14 @@ static void test_settings(void)
 	CHECK_CODE(m68kb_trace_set_traps(h, (uint32_t) (FOUR_GIB - 2 * M68K_TRACE_TRAP_SIZE) + 4, 2), M68KB_E_INVAL, "traps: past 4 GiB");
 	CHECK_CODE(m68kb_trace_set_traps(h, 0xFFFFFFF8u, 0x20000000u), M68KB_E_INVAL, "traps: count * 8 wraps 32 bits");
 	CHECK_CODE(m68kb_trace_set_traps(h, DATA, 0x20000000u), M68KB_E_INVAL, "traps: a table that does not fit");
+	// the engine keeps at most M68K_TRACE_MAX_TRAPS entries and only prints a message for more, so the shim must refuse such a table, and
+	// before it pins up to 4 GiB of the guest for nothing
+	{
+		const int before = atomic_load(&pin_calls);
+		CHECK_CODE(m68kb_trace_set_traps(h, DATA, M68K_TRACE_MAX_TRAPS + 1), M68KB_E_INVAL, "traps: one more than the engine keeps");
+		CHECK_CODE(m68kb_trace_set_traps(h, DATA, 16777216u), M68KB_E_INVAL, "traps: 16 million entries");
+		check(atomic_load(&pin_calls) == before, "traps: a table that is too long pins nothing");
+	}
 	// (with tracing off the engine does nothing with the tables; with it on, the valid calls above are the engine's)
 	wr32(LOWMEM + M68K_LM_TICKS, 0);
 	wr32(LOWMEM + M68K_LM_TIME, 0);
