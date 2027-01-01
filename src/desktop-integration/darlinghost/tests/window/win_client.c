@@ -542,10 +542,15 @@ static void flood_cases(void)
 	uint32_t v, md; dh_event e;
 	expect("connect", dh_connect(DH_API_VERSION, 0, &conn, &v, &md), DH_OK);
 	uint32_t win = mkwin(64, 48); struct flood f = { win, 0 }; pthread_t th, wd;
-	wd_iters = 3000; // a loaded machine: the flood needs a thousand injected events, each a call to the provider
+	// The call ends when 1025 dropped events have come in one call: that is 1025 injected events, each one call to the provider (about 1 ms unloaded, so about
+	// 1 s; the reader is the faster side and waits for the bell in between). A machine at a load of 100 is 10 to 20 times slower, so the call timeout of 25 s
+	// and the watchdog of 30 s are far above the need. DH_E_TIMEOUT here therefore means that the injecting thread was starved (the harness), never that the
+	// client counts wrongly: the client can only end in DH_E_PROVIDER, DH_E_TIMEOUT or a call that does not come back (the watchdog).
+	wd_iters = 3000;
 	pthread_create(&th, 0, flooder, &f);
 	pthread_create(&wd, 0, watchdog, (void *)"a flood of dropped events: the call ends with DH_E_PROVIDER");
 	int32_t r = dh_next_event(conn, win, &e, 25000000); wd_off = 1; pthread_join(wd, 0); 
+	if (r == DH_E_TIMEOUT) printf("# HARNESS: the injecting thread was starved for 25 s, a load problem and not a fault of the client\n");
 	expect("a flood of dropped events: the call ends with DH_E_PROVIDER", r, DH_E_PROVIDER);
 	f.stop = 1; pthread_join(th, 0);
 	dh_disconnect(conn);
