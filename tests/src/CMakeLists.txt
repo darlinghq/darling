@@ -3811,7 +3811,7 @@ if (TARGET ImagePlaygroundInternal AND TARGET swiftDarwin AND DARLING_ARCHS_64BI
 		foreach (module IN LISTS modules)
 			add_dependencies(${target} swift${module})
 		endforeach()
-		foreach (module IN ITEMS ObjectiveC Observation CoreTransferable SwiftUI)
+		foreach (module IN ITEMS Foundation ObjectiveC Observation CoreTransferable SwiftUI)
 			target_link_libraries(${target} "$<TARGET_FILE:swift${module}>")
 		endforeach()
 		target_link_options(${target} PRIVATE "$<TARGET_PROPERTY:swiftSwiftUI,INTERFACE_LINK_OPTIONS>")

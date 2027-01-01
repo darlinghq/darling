@@ -62,7 +62,7 @@ target_link_libraries(ImagePlaygroundInternal PRIVATE
 	"${DARLING_SWIFT_SOURCE_DIR}/libswiftCore.dylib" "${DARLING_SWIFT_SOURCE_DIR}/libswift_Concurrency.dylib")
 add_dependencies(ImagePlaygroundInternal ${ipi_targets})
 # By file: the targets would also link the libraries that they link themselves.
-foreach (module IN ITEMS os Observation UniformTypeIdentifiers CoreTransferable SwiftUI)
+foreach (module IN ITEMS Foundation os Observation UniformTypeIdentifiers CoreTransferable SwiftUI)
 	target_link_libraries(ImagePlaygroundInternal PRIVATE "$<TARGET_FILE:swift${module}>")
 endforeach()
 # Linked by file, SwiftUI does not pass on where the libraries that it re-exports are in the build directory.
