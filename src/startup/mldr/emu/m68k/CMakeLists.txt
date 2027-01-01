@@ -348,7 +348,7 @@ if (APPLE)
 	set_tests_properties(mldr_m68kb_guest PROPERTIES TIMEOUT 180)
 	# the time limit comes from a parent that kills (tests/mldr/with_limit.sh), not from the test; one probe loops on purpose and must be
 	# ended by it (exit 124)
-	add_test(NAME mldr_with_limit COMMAND sh -c "${M68K_ROOT}/tests/mldr/with_limit.sh 2 sh -c 'while :; do :; done' 2>&1 | grep -q 'ended by the time limit'")
+	add_test(NAME mldr_with_limit COMMAND ${M68K_ROOT}/tests/mldr/with_limit_test.sh ${M68K_ROOT}/tests/mldr/with_limit.sh)
 	set_tests_properties(mldr_with_limit PROPERTIES TIMEOUT 30)
 	# the wrapper's own time zone (no seam), against the host libc's
 	add_executable(mldr_m68kb_zone_real_test ${M68K_ROOT}/tests/mldr/m68kb_zone_real.c)
