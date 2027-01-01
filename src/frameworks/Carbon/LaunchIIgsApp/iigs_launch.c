@@ -263,13 +263,9 @@ static uint16_t mount_volume(void *context, const struct iigs_mount_prompt *prom
 	return item == 1 ? 1 : 2;
 }
 
-/* FixAppleMenu. No desk accessory is ever installed by a user here, so there is mostly nothing to add. */
 static uint16_t desk_menu(void *context, uint16_t menu, const struct iigs_desk_menu_entry *entries, size_t count)
 {
-	(void)context;
-	(void)menu;
-	(void)entries;
-	return count ? 0x0510 : 0;
+	return iigs_managers_desk_menu(&((struct iigs_session *)context)->managers, menu, entries, count);
 }
 
 static uint16_t desk_window(void *context, struct iigs_desk_window_request *request)
