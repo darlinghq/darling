@@ -822,6 +822,7 @@ darling_listed_test(cocotron_appkit_text_system_settings src/external/cocotron/t
 darling_listed_test(cocotron_appkit_text_tab src/external/cocotron/tests/appkit-text-tab.m ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_text_view_bound_nil_attributed_string src/external/cocotron/tests/appkit-text-view-bound-nil-attributed-string.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_textedit_api_declarations src/external/cocotron/tests/appkit-textedit-api-declarations.m ARCHS x86_64 i386 LIBRARIES AppKit)
+darling_listed_test(cocotron_appkit_textured_button_size src/external/cocotron/tests/appkit-textured-button-size.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_textfield_active_editor_values src/external/cocotron/tests/appkit-textfield-active-editor-values.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_textfield_aqua src/external/cocotron/tests/appkit-textfield-aqua.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_textfield_cell_value_binding src/external/cocotron/tests/appkit-textfield-cell-value-binding.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
