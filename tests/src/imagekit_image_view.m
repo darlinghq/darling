@@ -515,6 +515,15 @@ static void testPreview(CGImageRef image)
 	CHECK(![loose stickyZoomToFit]);
 	[loose release];
 
+	// The smallest zoom is larger than the fit: the middle of the picture shows, not a corner.
+	IKImageView2 *large = [[IKImageView2 alloc] initWithFrame: NSMakeRect(0, 0, 200, 100)];
+	[large setAutoresizes: NO];
+	[large setMinZoomFactor: 10];
+	[large setImageURL: url imageAtIndex: 0 withDisplayProperties:
+		[NSDictionary dictionaryWithObject: [NSNumber numberWithBool: YES] forKey: kIKZoomToFitOnStart]];
+	CHECK(near([large zoomFactor], 10) && isAt((IKImageView *)large, NSMakePoint(20, 10), NSMakePoint(100, 50)));
+	[large release];
+
 	NSURL *turned = writeTIFF([NSArray arrayWithObject: (id)image], 6);
 	IKImageView2 *tall = [[IKImageView2 alloc] initWithFrame: NSMakeRect(0, 0, 200, 100)];
 	[tall setImageURL: turned imageAtIndex: 0 withDisplayProperties: nil];

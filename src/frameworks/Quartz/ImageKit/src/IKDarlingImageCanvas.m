@@ -162,8 +162,15 @@ static const CGFloat IKDarlingMaximumZoom = 100;
     [self scrollClipToOrigin: NSMakePoint(point.x - visible.width / 2, point.y - visible.height / 2)];
 }
 
-// Follows the size of the host view, keeping the middle of the visible area.
-- (void)relayout
+- (void)centerPicture
+{
+    [self centerCanvasPoint: NSMakePoint(NSMidX([self bounds]), NSMidY([self bounds]))];
+}
+
+// Follows the size of the host view, keeping the middle of the visible area, or showing the middle of a new picture.
+- (void)relayout { [self relayoutCentered: NO]; }
+
+- (void)relayoutCentered:(BOOL)centered
 {
     NSRect visible = [[_scroll contentView] bounds];
     NSPoint keep = NSZeroPoint;
@@ -179,7 +186,9 @@ static const CGFloat IKDarlingMaximumZoom = 100;
         [self takeZoom: zoom];
     }
     [self tileDocument];
-    if (_image)
+    if (centered)
+        [self centerPicture];
+    else if (_image)
         [self centerCanvasPoint: [self canvasPointFromImagePoint: keep]];
     if (changes)
         [self didChangeZoom];
@@ -193,8 +202,7 @@ static const CGFloat IKDarlingMaximumZoom = 100;
     [_imageProperties autorelease];
     _imageProperties = [properties copy];
     _fits = _autoresizes;
-    [self relayout];
-    [self centerCanvasPoint: NSMakePoint(NSMidX([self bounds]), NSMidY([self bounds]))];
+    [self relayoutCentered: YES];
 }
 
 // GUESS: a URL that cannot be read leaves the view as it is.
@@ -293,6 +301,7 @@ static const CGFloat IKDarlingMaximumZoom = 100;
     BOOL changes = [self willChangeZoomTo: zoom];
     [self takeZoom: zoom];
     [self tileDocument];
+    [self centerPicture];
     if (changes)
         [self didChangeZoom];
 }
