@@ -306,6 +306,22 @@ static void t_churn(AVURLAsset *a, NSArray<ClipSample *> *smp, int reconnect)
 	free(v);
 }
 
+/* dh_take_reply() gives MACH_PORT_NULL when the guest's reply right was dead on arrival: START is then refused with DH_E_INVAL, the
+ * session is not marked as started, and a later START with a live right goes through. */
+static void t_start_dead_reply(AVURLAsset *a)
+{
+	dh_vdec_desc d = desc_of(a);
+	Sess s = { 0 };
+	open_fmt(&s, &d, 0);
+	atomic_store(&g_reply_dead, 1);
+	CHECK(core_control(&s, DH_MSG_VDEC_START, once_of(s.rr)) == DH_E_INVAL, @"START with a dead reply right was not refused");
+	CHECK(reply_status(&s, DH_MSG_VDEC_START, NULL) == DH_E_INVAL, @"the core's answer to a dead reply right");
+	atomic_store(&g_reply_dead, 0);
+	CHECK(!core_control(&s, DH_MSG_VDEC_START, once_of(s.rr)) && reply_status(&s, DH_MSG_VDEC_START, NULL) == 0,
+	    @"START after a dead one did not start");
+	sess_end(&s);
+}
+
 #if __has_feature(thread_sanitizer)
 /* START against close, in the order the scheduler picks (a short spin shifts it): the answer swap must be race-free. Only
  * TSan can see a race, so only that build runs it. */

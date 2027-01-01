@@ -314,6 +314,7 @@ static int32_t vdec_control(dh_chan *ch, void *state, const dh_req *q, dh_rsp *r
 	vsess *s = state;
 	/* START's row has no descriptors, but a kind must not depend on that: a right that came with the request is the core's to destroy
 	 * only while the reply right is not taken, so refuse before dh_take_reply(). */
+	/* At most one held reply per channel: a second START is refused here, before dh_take_reply, so the core needs no cap of its own. */
 	if (q->id != DH_MSG_VDEC_START || q->n_ports || s->started || !vdec_rings_has_record0(s->rings))
 		return DH_E_INVAL;
 	mach_port_t reply = dh_take_reply(ch);
