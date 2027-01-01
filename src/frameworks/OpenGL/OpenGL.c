@@ -822,6 +822,10 @@ struct _CGLContextObject {
     int front_dirty;
     // The back buffer was swapped out and nothing was drawn since, so it holds no frame.
     int back_undefined;
+    // Something was drawn into the drawable since its frame was last taken for the textures of it.
+    int surface_stale;
+    // How the frames are taken (enum surface_copy), found out on first use.
+    int surface_copy;
     // the program's draw framebuffer: drawing into a framebuffer object leaves the drawable as it was
     GLuint draw_framebuffer;
     int drawable_hidden;
@@ -1297,9 +1301,39 @@ static struct _CGLWindow *findWindow(EGLSurface surface, void *native_window) {
     return NULL;
 }
 
+// EGL_KHR_swap_buffers_with_damage or its EXT twin: the swap shows a frame that differs from the last one only in the
+// rectangles, x, y (from the bottom), width and height each. NULL when the display has neither.
+static PFNEGLSWAPBUFFERSWITHDAMAGEKHRPROC swapWithDamageFunction(EGLDisplay display) {
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    static EGLDisplay asked = EGL_NO_DISPLAY;
+    static PFNEGLSWAPBUFFERSWITHDAMAGEKHRPROC function;
+    pthread_mutex_lock(&lock);
+    if (asked != display) {
+        const char *extensions = p_eglQueryString(display, EGL_EXTENSIONS);
+        function = NULL;
+        if (extensionListHas(extensions, "EGL_KHR_swap_buffers_with_damage"))
+            function = (PFNEGLSWAPBUFFERSWITHDAMAGEKHRPROC) p_eglGetProcAddress("eglSwapBuffersWithDamageKHR");
+        else if (extensionListHas(extensions, "EGL_EXT_swap_buffers_with_damage"))
+            function = (PFNEGLSWAPBUFFERSWITHDAMAGEKHRPROC) p_eglGetProcAddress("eglSwapBuffersWithDamageEXT");
+        asked = display;
+    }
+    PFNEGLSWAPBUFFERSWITHDAMAGEKHRPROC result = function;
+    pthread_mutex_unlock(&lock);
+    return result;
+}
+
+static EGLBoolean swapSurface(EGLDisplay display, EGLSurface surface, const GLint *damage) {
+    PFNEGLSWAPBUFFERSWITHDAMAGEKHRPROC swapWithDamage = damage != NULL ? swapWithDamageFunction(display) : NULL;
+    if (swapWithDamage == NULL)
+        return p_eglSwapBuffers(display, surface);
+    EGLint rect[4];
+    memcpy(rect, damage, sizeof(rect));
+    return swapWithDamage(display, surface, rect, 1);
+}
+
 // Swaps the surface, not while the backend changes it (see _CGLBeginWindowSurfaceChange). The window is looked for again
-// after each wait and after the swap, as it may be destroyed meanwhile.
-static EGLBoolean swapWindowSurface(EGLDisplay owner, EGLSurface surface) {
+// after each wait and after the swap, as it may be destroyed meanwhile. damage is what changed in the frame, or NULL.
+static EGLBoolean swapWindowSurface(EGLDisplay owner, EGLSurface surface, const GLint *damage) {
     struct _CGLWindow *window;
     pthread_mutex_lock(&g_windowsMutex);
     while ((window = findWindow(surface, NULL)) != NULL && window->surface_changes > 0)
@@ -1308,7 +1342,7 @@ static EGLBoolean swapWindowSurface(EGLDisplay owner, EGLSurface surface) {
         window->swapping = 1;
     pthread_mutex_unlock(&g_windowsMutex);
 
-    EGLBoolean ok = p_eglSwapBuffers(owner, surface);
+    EGLBoolean ok = swapSurface(owner, surface, damage);
 
     pthread_mutex_lock(&g_windowsMutex);
     window = findWindow(surface, NULL);
@@ -3136,14 +3170,9 @@ static CGLError createContext(CGLPixelFormatObj pixelFormat, CGLContextObj share
         context_attribs[attr_idx++] = EGL_CONTEXT_CLIENT_VERSION;
         context_attribs[attr_idx++] = 3;
     } else if (pixelFormat && CGLDescribePixelFormat(pixelFormat, 0, kCGLPFAOpenGLProfile, &profile) == kCGLNoError) {
-        if (profile == kCGLOGLPVersion_3_2_Core) {
-            context_attribs[attr_idx++] = EGL_CONTEXT_MAJOR_VERSION;
-            context_attribs[attr_idx++] = 3;
-            context_attribs[attr_idx++] = EGL_CONTEXT_MINOR_VERSION;
-            context_attribs[attr_idx++] = 2;
-            context_attribs[attr_idx++] = EGL_CONTEXT_OPENGL_PROFILE_MASK;
-            context_attribs[attr_idx++] = EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT;
-        } else if (profile == kCGLOGLPVersion_GL4_Core) {
+        if (profile == kCGLOGLPVersion_3_2_Core || profile == kCGLOGLPVersion_GL4_Core) {
+            // A 3.2 core request gets a 4.1 context too, as it does on macOS (see makeProfileStrings()); not every
+            // driver gives a later version than the one asked for.
             context_attribs[attr_idx++] = EGL_CONTEXT_MAJOR_VERSION;
             context_attribs[attr_idx++] = 4;
             context_attribs[attr_idx++] = EGL_CONTEXT_MINOR_VERSION;
@@ -3160,6 +3189,13 @@ static CGLError createContext(CGLPixelFormatObj pixelFormat, CGLContextObj share
     // and a share context the new one cannot share with is an error.
     EGLContext egl_context = p_eglCreateContext(owner, contextsNeedNoConfig(owner) ? EGL_NO_CONFIG_KHR : owner_config,
                                                 egl_share, attr_idx > 0 ? context_attribs : NULL);
+    // a host without OpenGL 4.1 still serves a 3.2 core request
+    if (egl_context == EGL_NO_CONTEXT && profile == kCGLOGLPVersion_3_2_Core) {
+        context_attribs[1] = 3;
+        context_attribs[3] = 2;
+        egl_context = p_eglCreateContext(owner, contextsNeedNoConfig(owner) ? EGL_NO_CONFIG_KHR : owner_config,
+                                         egl_share, context_attribs);
+    }
     if (egl_context == EGL_NO_CONTEXT && cgl_gles_mode) {
         EGLint es2_attribs[] = { EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE };
         egl_context = p_eglCreateContext(owner, owner_config, egl_share, es2_attribs);
@@ -3245,6 +3281,8 @@ static CGLError createContext(CGLPixelFormatObj pixelFormat, CGLContextObj share
     context->share_group = share ? share->share_group : atomic_fetch_add(&lastShareGroup, 1) + 1;
     context->max_color_attachments = 0;
     context->surface_image = NULL;
+    context->surface_stale = 1;
+    context->surface_copy = 0;  // not known yet
 
     pthread_mutex_lock(&g_activeContextsMutex);
     context->prev_active = NULL;
@@ -3437,6 +3475,7 @@ CGLError CGLUnlockContext(CGLContextObj context) {
 }
 
 static int isBufferSurface(CGLContextObj context, EGLSurface surface);
+static int windowedDrawableSize(CGLContextObj context, EGLint *width, EGLint *height);
 static void presentSingleBuffered(CGLContextObj context);
 static void readBackOffScreen(CGLContextObj context);
 static void readBackCurrentOffScreen(void);
@@ -3461,7 +3500,24 @@ void _CGLEndUnpacedFlushes(void) {
     t_unpacedFlushes--;
 }
 
-static CGLError flushDrawable(CGLContextObj context) {
+GLint _CGLGetBackBufferAge(CGLContextObj context, GLint *width, GLint *height) {
+    *width = *height = 0;
+    if (context == NULL || context->single_buffered)
+        return 0;
+    pthread_mutex_lock(&g_bindingMutex);
+    int bound_here = threadHoldsBinding(context);
+    pthread_mutex_unlock(&g_bindingMutex);
+    EGLint age = 0;
+    // The age comes first: asking for it is what takes the buffer that the next frame is drawn in.
+    if (bound_here && extensionListHas(p_eglQueryString(context->egl_display, EGL_EXTENSIONS), "EGL_EXT_buffer_age")) {
+        EGLSurface surface = atomic_load_explicit(&context->egl_surface, memory_order_acquire);
+        if (surface == EGL_NO_SURFACE || !p_eglQuerySurface(context->egl_display, surface, EGL_BUFFER_AGE_EXT, &age))
+            age = 0;
+    }
+    return windowedDrawableSize(context, width, height) && age > 0 ? age : 0;
+}
+
+static CGLError flushDrawable(CGLContextObj context, const GLint *damage) {
     EGLSurface surf = atomic_load_explicit(&context->egl_surface, memory_order_acquire);
     if (surf == EGL_NO_SURFACE) {
         flushCurrent();
@@ -3493,7 +3549,13 @@ static CGLError flushDrawable(CGLContextObj context) {
     if (context->paced && t_unpacedFlushes == 0)
         cgl_swap_pace(&context->pacer, context->swap_interval);
     postWindowWillFirstSwap(surf);
-    EGLBoolean ok = swapWindowSurface(context->egl_display, surf);
+    // Where EGL paces the swaps itself, a flush that is not to be paced has to turn that off for its own swap.
+    int unpaced = !context->paced && context->swap_interval > 0 && t_unpacedFlushes != 0;
+    if (unpaced)
+        p_eglSwapInterval(context->egl_display, 0);
+    EGLBoolean ok = swapWindowSurface(context->egl_display, surf, damage);
+    if (unpaced)
+        p_eglSwapInterval(context->egl_display, context->swap_interval);
     if (ok) {
         context->back_undefined = 1;
         postWindowDidSwap(surf);
@@ -3502,6 +3564,10 @@ static CGLError flushDrawable(CGLContextObj context) {
 }
 
 CGLError CGLFlushDrawable(CGLContextObj context) {
+    return _CGLFlushDrawableWithDamage(context, NULL);
+}
+
+CGLError _CGLFlushDrawableWithDamage(CGLContextObj context, const GLint *damage) {
     if (context == NULL) {
         return kCGLBadContext;
     }
@@ -3511,7 +3577,7 @@ CGLError CGLFlushDrawable(CGLContextObj context) {
     int acquired = 1;
     if (!GL_BOUND_HERE() && CGLGetCurrentContext() == context)
         acquired = gl_acquire_binding();
-    CGLError error = flushDrawable(context);
+    CGLError error = flushDrawable(context, damage);
     if (CGLGetCurrentContext() == context)
         releaseWantedBindingUnlocked(context);
     if (acquired == 2)
@@ -4144,6 +4210,8 @@ static PFNEGLDESTROYIMAGEKHRPROC p_eglDestroyImageKHR;
 // do not declare.
 typedef void (*cgl_image_target_texture_proc)(GLenum target, void *image);
 static cgl_image_target_texture_proc p_glEGLImageTargetTexture2DOES;
+// eglWaitSyncKHR (EGL_KHR_wait_sync): makes the GPU, not the caller, wait for a fence of another context.
+static PFNEGLWAITSYNCKHRPROC p_eglWaitSyncKHR;
 // eglQueryDmaBufModifiersEXT (EGL_EXT_image_dma_buf_import_modifiers).
 typedef EGLBoolean (*cgl_query_modifiers_proc)(EGLDisplay display, EGLint format, EGLint maxModifiers,
                                                uint64_t *modifiers, EGLBoolean *externalOnly,
@@ -4182,6 +4250,7 @@ static void load_image_functions(void) {
     p_eglCreateSyncKHR = (PFNEGLCREATESYNCKHRPROC) p_eglGetProcAddress("eglCreateSyncKHR");
     p_eglDestroySyncKHR = (PFNEGLDESTROYSYNCKHRPROC) p_eglGetProcAddress("eglDestroySyncKHR");
     p_eglClientWaitSyncKHR = (PFNEGLCLIENTWAITSYNCKHRPROC) p_eglGetProcAddress("eglClientWaitSyncKHR");
+    p_eglWaitSyncKHR = (PFNEGLWAITSYNCKHRPROC) p_eglGetProcAddress("eglWaitSyncKHR");
     p_glEGLImageTargetTexture2DOES =
         (cgl_image_target_texture_proc) p_eglGetProcAddress("glEGLImageTargetTexture2DOES");
     p_eglQueryDmaBufModifiersEXT =
@@ -6303,6 +6372,18 @@ struct surface_image {
     GLsizei width, height;
     // Changes with each frame taken.
     uint64_t generation;
+    // The drawable that the frame was taken from.
+    EGLSurface surface;
+    // A context of another EGL display reads the frames, which an EGL image of this one cannot give it.
+    int cpu_only;
+    // Where the driver allows it, the frame stays on the GPU instead of in pixels: an EGL image, which every
+    // context of the display can read whether or not it shares objects with the source, and the fence of the copy
+    // into it. The image is kept from frame to frame and remade when the size changes.
+    int on_gpu;
+    EGLDisplay display;
+    EGLImageKHR gpu_image;
+    EGLSyncKHR gpu_fence;
+    GLsizei gpu_width, gpu_height;
 };
 
 struct surface_texture {
@@ -6326,6 +6407,12 @@ static void releaseSurfaceImage(struct surface_image *image) {
     if (image == NULL || atomic_fetch_sub(&image->references, 1) != 1)
         return;
     pthread_mutex_destroy(&image->lock);
+#ifndef __ppc__
+    if (image->gpu_fence != EGL_NO_SYNC_KHR)
+        p_eglDestroySyncKHR(image->display, image->gpu_fence);
+    if (image->gpu_image != EGL_NO_IMAGE_KHR)
+        p_eglDestroyImageKHR(image->display, image->gpu_image);
+#endif
     free(image->pixels);
     free(image);
 }
@@ -6443,7 +6530,165 @@ static int windowedDrawableSize(CGLContextObj context, EGLint *width, EGLint *he
         && *width <= CGL_MAX_BUFFER_SIZE && *height <= CGL_MAX_BUFFER_SIZE;
 }
 
-// Takes what the current context has drawn, if a texture is tied to it.
+// The frames of a surface stay on the GPU where a copy there is possible and cheaper than reading the pixels back,
+// which waits for the drawing to finish and moves them twice. The PowerPC slice reads them back.
+enum surface_copy {
+    SURFACE_COPY_UNKNOWN = 0,
+    SURFACE_COPY_CPU,
+    SURFACE_COPY_GPU,
+};
+
+#ifndef __ppc__
+static enum surface_copy surfaceCopyOf(CGLContextObj context) {
+    if (context->surface_copy != SURFACE_COPY_UNKNOWN)
+        return (enum surface_copy) context->surface_copy;
+    pthread_once(&image_functions_once, load_image_functions);
+    context->surface_copy = SURFACE_COPY_CPU;
+    const char *egl = p_eglQueryString(context->egl_display, EGL_EXTENSIONS);
+    const char *version = (const char *) host_glGetString(GL_VERSION);
+    int major = 0;
+    // A multisampled drawable cannot be copied upside down, which the row order of a surface texture needs. On a
+    // software renderer the copy through the image costs more than reading the pixels.
+    GLint samples = 0;
+    host_glGetIntegerv(GL_SAMPLE_BUFFERS, &samples);
+    if (!cgl_gles_mode && samples == 0 && version && sscanf(version, "%d", &major) == 1 && egl
+        && has_extension(egl, "EGL_KHR_gl_texture_2D_image") && has_extension(egl, "EGL_KHR_fence_sync")
+        && p_eglCreateImageKHR && p_eglDestroyImageKHR && p_eglCreateSyncKHR && p_eglDestroySyncKHR
+        && p_eglClientWaitSyncKHR && p_glBlitFramebuffer && p_glEGLImageTargetTexture2DOES
+        && (major >= 3 || has_gl_extension(major, "GL_EXT_framebuffer_blit"))
+        && has_gl_extension(major, "GL_OES_EGL_image") && !softwareRenderer(context))
+        context->surface_copy = SURFACE_COPY_GPU;
+    return (enum surface_copy) context->surface_copy;
+}
+
+// A texture of the current context with the storage of the image, for the time of one copy (deleting it leaves the
+// image as it is). Its framebuffer attachment is the read framebuffer on return; endImageTexture() undoes both.
+struct image_texture {
+    GLuint texture;
+    GLint read_framebuffer, draw_framebuffer;
+};
+
+static void beginImageTexture(CGLContextObj context, EGLImageKHR image, GLenum framebuffer,
+                              struct image_texture *use) {
+    GLint bound = 0;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
+    glGenTextures(1, &use->texture);
+    host_glBindTexture(GL_TEXTURE_2D, use->texture);
+    p_glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, image);
+    host_glBindTexture(GL_TEXTURE_2D, (GLuint) bound);
+    if (context->copy_framebuffers[0] == 0)
+        glGenFramebuffers(2, context->copy_framebuffers);
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &use->read_framebuffer);
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &use->draw_framebuffer);
+    host_glBindFramebuffer(framebuffer,
+                           context->copy_framebuffers[framebuffer == GL_READ_FRAMEBUFFER ? 0 : 1]);
+    glFramebufferTexture2D(framebuffer, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, use->texture, 0);
+}
+
+static void endImageTexture(GLenum framebuffer, const struct image_texture *use) {
+    // detached, so that the framebuffer keeps no texture alive
+    glFramebufferTexture2D(framebuffer, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
+    host_glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint) use->read_framebuffer);
+    host_glBindFramebuffer(GL_DRAW_FRAMEBUFFER, (GLuint) use->draw_framebuffer);
+    host_glDeleteTextures(1, &use->texture);
+}
+
+// Makes the image of a frame of this size, with the context current.
+static int makeSurfaceGPUImage(CGLContextObj context, struct surface_image *image, GLsizei width, GLsizei height) {
+    if (image->gpu_image != EGL_NO_IMAGE_KHR && image->display == context->egl_display
+        && image->gpu_width == width && image->gpu_height == height)
+        return 1;
+    if (image->gpu_image != EGL_NO_IMAGE_KHR) {
+        p_eglDestroyImageKHR(image->display, image->gpu_image);
+        image->gpu_image = EGL_NO_IMAGE_KHR;
+    }
+    GLint bound = 0;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
+    GLuint texture = 0;
+    glGenTextures(1, &texture);
+    host_glBindTexture(GL_TEXTURE_2D, texture);
+    struct pixel_store saved, plain = { 0, 0, 0, 0, 1 };
+    savePixelStore(0, &saved);
+    setPixelStore(0, &plain);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+    host_glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    setPixelStore(0, &saved);
+    const EGLint attributes[] = { EGL_IMAGE_PRESERVED_KHR, EGL_TRUE, EGL_NONE };
+    image->display = context->egl_display;
+    image->gpu_image = p_eglCreateImageKHR(context->egl_display, context->egl_context, EGL_GL_TEXTURE_2D_KHR,
+                                           (EGLClientBuffer) (uintptr_t) texture, attributes);
+    image->gpu_width = width;
+    image->gpu_height = height;
+    host_glBindTexture(GL_TEXTURE_2D, (GLuint) bound);
+    host_glDeleteTextures(1, &texture);
+    return image->gpu_image != EGL_NO_IMAGE_KHR;
+}
+
+// Copies the back buffer of the current context's drawable into the image, upside down: the row order of a surface
+// texture. Called with image->lock held.
+static int captureSurfaceOnGPU(CGLContextObj context, struct surface_image *image, GLsizei width, GLsizei height) {
+    struct gl_errors errors;
+    saveGLErrors(&errors);
+    int made = makeSurfaceGPUImage(context, image, width, height);
+    if (made) {
+        struct image_texture use;
+        beginImageTexture(context, image->gpu_image, GL_DRAW_FRAMEBUFFER, &use);
+        GLboolean scissor = glIsEnabled(GL_SCISSOR_TEST), srgb = glIsEnabled(GL_FRAMEBUFFER_SRGB);
+        glDisable(GL_SCISSOR_TEST);
+        if (srgb)
+            glDisable(GL_FRAMEBUFFER_SRGB);
+        GLint read_buffer = GL_BACK;
+        host_glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+        host_glGetIntegerv(GL_READ_BUFFER, &read_buffer);
+        host_glReadBuffer(GL_BACK);
+        GL_HOST_CALL(((cgl_blit_framebuffer_direct_proc) p_glBlitFramebuffer)(0, 0, width, height, 0, height, width, 0,
+                                                                              GL_COLOR_BUFFER_BIT, GL_NEAREST),
+                     p_glBlitFramebuffer(0, 0, width, height, 0, height, width, 0, GL_COLOR_BUFFER_BIT, GL_NEAREST));
+        host_glReadBuffer((GLenum) read_buffer);
+        endImageTexture(GL_DRAW_FRAMEBUFFER, &use);
+        if (scissor)
+            glEnable(GL_SCISSOR_TEST);
+        if (srgb)
+            glEnable(GL_FRAMEBUFFER_SRGB);
+        if (image->gpu_fence != EGL_NO_SYNC_KHR)
+            p_eglDestroySyncKHR(image->display, image->gpu_fence);
+        image->gpu_fence = p_eglCreateSyncKHR(image->display, EGL_SYNC_FENCE_KHR, NULL);
+        // another context can wait for the fence once it is submitted
+        host_glFlush();
+        if (image->gpu_fence == EGL_NO_SYNC_KHR)
+            host_glFinish();
+    }
+    restoreGLErrors(&errors);
+    return made;
+}
+
+// Gives level 0 of the texture bound to target in the current context the frame of the image. Called with
+// image->lock held.
+static void copySurfaceImageOnGPU(CGLContextObj context, struct surface_image *image, GLenum target,
+                                  GLint internal_format, int respecify) {
+    pthread_once(&image_functions_once, load_image_functions);
+    struct gl_errors errors;
+    saveGLErrors(&errors);
+    if (image->gpu_fence != EGL_NO_SYNC_KHR
+        && !(p_eglWaitSyncKHR && p_eglWaitSyncKHR(image->display, image->gpu_fence, 0) == EGL_TRUE))
+        p_eglClientWaitSyncKHR(image->display, image->gpu_fence, 0, EGL_FOREVER_KHR);
+    struct image_texture use;
+    beginImageTexture(context, image->gpu_image, GL_READ_FRAMEBUFFER, &use);
+    if (respecify) {
+        struct pixel_store saved, plain = { 0, 0, 0, 0, 1 };
+        savePixelStore(0, &saved);
+        setPixelStore(0, &plain);
+        host_glTexImage2D(target, 0, internal_format, image->width, image->height, 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                          NULL);
+        setPixelStore(0, &saved);
+    }
+    glCopyTexSubImage2D(target, 0, 0, 0, 0, 0, image->width, image->height);
+    endImageTexture(GL_READ_FRAMEBUFFER, &use);
+    restoreGLErrors(&errors);
+}
+#endif
+
+// Takes what the current context has drawn, if a texture is tied to it and something was drawn since the last time.
 static void captureSurfaceImage(CGLContextObj context) {
     struct surface_image *image = context->surface_image;
     EGLint width = 0, height = 0;
@@ -6451,8 +6696,29 @@ static void captureSurfaceImage(CGLContextObj context) {
     if (image == NULL || context->back_undefined || atomic_load(&image->references) < 2
         || !windowedDrawableSize(context, &width, &height))
         return;
+    EGLSurface surface = atomic_load_explicit(&context->egl_surface, memory_order_acquire);
     pthread_mutex_lock(&image->lock);
-    if (width != image->width || height != image->height) {
+    // a flush and leaving the context take the same frame, which is not to be copied twice
+    if (!context->surface_stale && surface == image->surface && width == image->width && height == image->height) {
+        pthread_mutex_unlock(&image->lock);
+        return;
+    }
+    context->surface_stale = 0;
+    image->surface = surface;
+#ifndef __ppc__
+    if (!image->cpu_only && surfaceCopyOf(context) == SURFACE_COPY_GPU && captureSurfaceOnGPU(context, image, width, height)) {
+        image->on_gpu = 1;
+        image->width = width;
+        image->height = height;
+        free(image->pixels);
+        image->pixels = NULL;
+        image->generation++;
+        pthread_mutex_unlock(&image->lock);
+        return;
+    }
+#endif
+    if (image->on_gpu || image->pixels == NULL || width != image->width || height != image->height) {
+        image->on_gpu = 0;
         unsigned char *pixels = realloc(image->pixels, (size_t) width * (size_t) height * 4);
         if (pixels == NULL) {
             pthread_mutex_unlock(&image->lock);
@@ -6479,8 +6745,19 @@ static void updateSurfaceTexture(struct surface_texture *tied) {
     struct surface_image *image = tied->image;
     pthread_mutex_lock(&image->lock);
     int power_of_two = (image->width & (image->width - 1)) == 0 && (image->height & (image->height - 1)) == 0;
-    if (image->generation != tied->generation && (tied->target != GL_TEXTURE_2D || power_of_two)
-        && (!isCubeFace(tied->target) || image->width == image->height)) {
+    int takes = image->generation != tied->generation && (tied->target != GL_TEXTURE_2D || power_of_two)
+        && (!isCubeFace(tied->target) || image->width == image->height);
+#ifndef __ppc__
+    CGLContextObj context = CGLGetCurrentContext();
+    if (takes && image->on_gpu && context->egl_display == image->display) {
+        copySurfaceImageOnGPU(context, image, tied->target, tied->internal_format,
+                              image->width != tied->width || image->height != tied->height);
+        tied->width = image->width;
+        tied->height = image->height;
+        tied->generation = image->generation;
+    }
+#endif
+    if (takes && !image->on_gpu) {
         struct pixel_store saved, plain = { 0, 0, 0, 0, 1 };
         savePixelStore(0, &saved);
         setPixelStore(0, &plain);
@@ -6571,9 +6848,14 @@ static void tieSurfaceTexture(CGLContextObj context, GLenum target, GLint intern
         pthread_mutex_lock(&image->lock);
         free(image->pixels);
         image->pixels = pixels;
+        image->on_gpu = 0;
         image->width = width;
         image->height = height;
         image->generation++;
+        source->surface_stale = 1;
+        // The contexts that share with this one are on its display.
+        if (context->egl_display != source->egl_display)
+            image->cpu_only = 1;
         atomic_fetch_add(&image->references, 1);
         g_surfaceTextures[count] = (struct surface_texture) {
             context->share_group, (GLuint) texture, target, internalFormat, image, image->generation, width, height
@@ -6832,6 +7114,7 @@ static void noteDrawing(void) {
     if (context->draw_framebuffer != 0)
         return;
     context->back_undefined = 0;
+    context->surface_stale = 1;
     if (context->single_buffered)
         context->front_dirty = 1;
 }
@@ -6992,7 +7275,7 @@ static void swapKeepingContents(CGLContextObj context, EGLSurface surface) {
     // never wait for the display: a program may flush many times a frame
     p_eglSwapInterval(context->egl_display, 0);
     postWindowWillFirstSwap(surface);
-    if (swapWindowSurface(context->egl_display, surface))
+    if (swapWindowSurface(context->egl_display, surface, NULL))
         postWindowDidSwap(surface);
     copyKept(context, mask, 1);
 
