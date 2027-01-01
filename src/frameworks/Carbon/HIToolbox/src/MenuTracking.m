@@ -1123,6 +1123,9 @@ static void drawClassicMenu(struct MenuWindow* win, MenuRef menu, const struct M
 			drawInkText(ctx, text, 4, mid, markInk, 1, false);
 			CFRelease(text);
 		}
+		// an icon with colors of its own is shown in them, also on a screen of 8 bits
+		if (itemIcon(&info).type >= kMenuColorIconType)
+			win->color = true;
 		CGContextSetRGBFillColor(ctx, textInk.red, textInk.green, textInk.blue, 1);
 		drawItemIcon(ctx, itemIcon(&info), 14 + info.indent * 12, mid, disabled || (info.attributes & kMenuItemAttrIconDisabled));
 		g_textFace = info.style;

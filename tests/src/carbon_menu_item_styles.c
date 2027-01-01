@@ -83,11 +83,20 @@ static void testPicture(void)
 		printf("the picture is not checked: no classic screen\n");
 		return;
 	}
+	// the bitmap system font of a classic application, which QuickDraw draws in any style
+	{
+		FSRef ref;
+		ResFileRefNum file;
+
+		CHECK(FSPathMakeRef((const UInt8*) "/System/Library/Frameworks/Carbon.framework/Versions/A/Resources/ClassicSystem.rsrc", &ref, NULL) == noErr
+			&& FSOpenResourceFile(&ref, 0, NULL, fsRdPerm, &file) == noErr);
+	}
 	CHECK(begin(640, 480, 1, "menu item styles", NULL, false) == noErr && SetDepth(GetMainDevice(), 8, 0, 0) == noErr);
 	g_black = (int) Color2Index(&black);
 	CHECK(widthOf("Wimmimmimmim<B") > widthOf("Wimmimmimmim"));
 	g_menu = NewMenu(101, "\pS");
 	AppendMenu(g_menu, "\pHill;Hill<B;Hill<I;Hill<U");
+	CalcMenuSize(g_menu);
 	InsertMenu(g_menu, kInsertHierarchicalMenu);
 	InstallEventLoopTimer(GetMainEventLoop(), 1, 0, NewEventLoopTimerUPP(look), NULL, &timer);
 	PopUpMenuSelect(g_menu, kTop, kLeft, 0);
