@@ -161,7 +161,7 @@ static long double toward_d(long double from, long double to)
 					? reference2(x[scalar ? 0 : i], y[i]) : reference1(x[i]); \
 				long double ulp = error_##suffix(out[(1 + interleaved) * i], expected); \
 				if (interleaved) \
-					ulp = fmaxl(ulp, error_##suffix(out[2 * i + 1], sinl(x[i]))); \
+					ulp = fmaxl(ulp, error_##suffix(out[2 * i + 1], sin((double)x[i]))); \
 				max_ulp = fmaxl(max_ulp, ulp); \
 				if (!(ulp <= 2)) \
 				{ \
@@ -193,6 +193,11 @@ MODEL(double, d, nextafter, DBL_TRUE_MIN)
 	model_d("vv" #stem, NULL, vv##stem, NULL, ref, 0, 0); \
 	model_f("vv" #stem "f", NULL, vv##stem##f, NULL, ref, 0, 0)
 
+/* The reference of the sweep is the double function: sinl, cosl and tanl reduce a large argument
+ * wrongly, on macOS too. The fixed points of test_huge_arguments() do not depend on our libm. */
+static long double sin_model(long double x) { return sin((double)x); }
+static long double cos_model(long double x) { return cos((double)x); }
+
 static void cosisin_d(double *out, const double *input, const int *count)
 {
 	vvcosisin((__double_complex_t *)(void *)out, input, count);
@@ -203,8 +208,45 @@ static void cosisin_f(float *out, const float *input, const int *count)
 	vvcosisinf((__float_complex_t *)(void *)out, input, count);
 }
 
+/* Sine, cosine and tangent of arguments above 2^63, calculated from the exact value of the argument in
+ * 500-digit decimal arithmetic (pi by Machin's formula, Taylor series) and rounded to double. */
+struct HugeArgument { double x, sine, cosine, tangent; };
+static const struct HugeArgument huge_floats[] = {
+	{0x1p64, 0x1.82a353118793dp-6, -0x1.ffdb7fa3fe34dp-1, -0x1.82bee572e2ac9p-6},
+	{0x1.8p80, -0x1.ffddab30c6c19p-1, 0x1.76f854ec63169p-6, -0x1.5d7631ce122ddp+5},
+	{0x1.fffffep127, -0x1.0b33665089575p-1, 0x1.b4bf2c79bdfcep-1, -0x1.393d94b4988c2p-1},
+	{-0x1.fap100, 0x1.0b73db3188782p-3, 0x1.fb9d861525e0ap-1, 0x1.0dc34456ad3b1p-3},
+};
+static const struct HugeArgument huge_doubles[] = {
+	{0x1p64, 0x1.82a353118793dp-6, -0x1.ffdb7fa3fe34dp-1, -0x1.82bee572e2ac9p-6},
+	{0x1.0f0cf064dd592p73, -0x1.b453ab76bf397p-1, 0x1.0be2cef01c8f4p-1, -0x1.a0f79c1b6b257p+0},
+	{0x1p1000, -0x1.460b8ae1c886ep-3, 0x1.f9785160c8815p-1, -0x1.4a41d560c08ccp-3},
+	{0x1.fffffffffffffp1023, 0x1.452fc98b34e97p-8, -0x1.fffe62ecfab75p-1, -0x1.4530cfe729484p-8},
+};
+
+static void test_huge_arguments(void)
+{
+	for (int i = 0; i < 4; ++i)
+	{
+		const int n = 1;
+		const double x = huge_doubles[i].x;
+		const float xf = (float)huge_floats[i].x;
+		double out[2];
+		float outf[2], sine;
+		vvcosisin((__double_complex_t *)(void *)out, &x, &n);
+		vvcosisinf((__float_complex_t *)(void *)outf, &xf, &n);
+		vvsinf(&sine, &xf, &n);
+		assert(error_d(out[0], huge_doubles[i].cosine) <= 2);
+		assert(error_d(out[1], huge_doubles[i].sine) <= 2);
+		assert(error_f(outf[0], huge_floats[i].cosine) <= 2);
+		assert(error_f(outf[1], huge_floats[i].sine) <= 2);
+		assert(error_f(sine, huge_floats[i].sine) <= 2);
+	}
+}
+
 int main(void)
 {
+	test_huge_arguments();
 	UNARY(cbrt, cbrtl);
 	UNARY(fabs, fabsl);
 	UNARY(log, logl);
@@ -216,9 +258,9 @@ int main(void)
 	model_f("vvnextafterf", NULL, vvnextafterf, NULL, toward_f, 0, 0);
 	model_d("vvpows", NULL, vvpows, NULL, power, 1, 0);
 	model_f("vvpowsf", NULL, vvpowsf, NULL, power, 1, 0);
-	model_d("vvcosisin", cosisin_d, NULL, cosl, NULL, 0, 1);
-	model_f("vvcosisinf", cosisin_f, NULL, cosl, NULL, 0, 1);
+	model_d("vvcosisin", cosisin_d, NULL, cos_model, NULL, 0, 1);
+	model_f("vvcosisinf", cosisin_f, NULL, cos_model, NULL, 0, 1);
 	model_f("vvexpf", vvexpf, NULL, expl, NULL, 0, 0);
-	model_f("vvsinf", vvsinf, NULL, sinl, NULL, 0, 0);
+	model_f("vvsinf", vvsinf, NULL, sin_model, NULL, 0, 0);
 	return 0;
 }

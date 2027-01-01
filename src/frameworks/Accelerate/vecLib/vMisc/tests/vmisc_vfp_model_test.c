@@ -69,6 +69,12 @@ static long double max_error(const char *name, float actual, long double expecte
 	return fmaxl(error, max);
 }
 
+/* The reference of the sweep is the double function: sinl, cosl and tanl reduce a large argument
+ * wrongly, on macOS too. The fixed points of test_huge_arguments() do not depend on our libm. */
+static long double sin_model(long double x) { return sin((double)x); }
+static long double cos_model(long double x) { return cos((double)x); }
+static long double tan_model(long double x) { return tan((double)x); }
+
 static long double reciprocal(long double x) { return 1 / x; }
 static long double rsqrtl_model(long double x) { return 1 / sqrtl(x); }
 static long double divide_model(long double x, long double y) { return x / y; }
@@ -105,7 +111,8 @@ static long double cospi_model(long double x)
 
 static long double tanpi_model(long double x)
 {
-	return sinpi_model(x) / cospi_model(x);
+	const long double t = sinpi_model(x) / cospi_model(x);
+	return t == 0 ? 0.0L : t;
 }
 
 struct Unary {
@@ -118,15 +125,15 @@ struct Unary {
 static struct Unary unary[] = {
 	UNARY(vacosf, acosl), UNARY(vacoshf, acoshl), UNARY(vasinf, asinl),
 	UNARY(vasinhf, asinhl), UNARY(vatanf, atanl), UNARY(vatanhf, atanhl),
-	UNARY(vceilf, ceill), UNARY(vcosf, cosl), UNARY(vcoshf, coshl),
+	UNARY(vceilf, ceill), UNARY(vcosf, cos_model), UNARY(vcoshf, coshl),
 	UNARY(vcospif, cospi_model), UNARY(vexp2f, exp2l), UNARY(vexpf, expl),
 	UNARY(vexpm1f, expm1l), UNARY(vfabf, fabsl), UNARY(vfabsf, fabsl),
 	UNARY(vfloorf, floorl), UNARY(vintf, truncl), UNARY(vlog10f, log10l),
 	UNARY(vlog1pf, log1pl), UNARY(vlog2f, log2l), UNARY(vlogbf, logbl),
 	UNARY(vlogf, logl), UNARY(vnintf, nearest_model), UNARY(vrecf, reciprocal),
-	UNARY(vrsqrtf, rsqrtl_model), UNARY(vsinf, sinl), UNARY(vsinhf, sinhl),
+	UNARY(vrsqrtf, rsqrtl_model), UNARY(vsinf, sin_model), UNARY(vsinhf, sinhl),
 	UNARY(vsinpif, vsinpif_model), UNARY(vsqrtf, sqrtl),
-	UNARY(vtanf, tanl), UNARY(vtanhf, tanhl), UNARY(vtanpif, tanpi_model),
+	UNARY(vtanf, tan_model), UNARY(vtanhf, tanhl), UNARY(vtanpif, tanpi_model),
 	UNARY(vtruncf, truncl),
 };
 
@@ -170,6 +177,31 @@ static void test_quirk_remquo_quotient(void)
 		exit(1);
 }
 
+/* Sine, cosine and tangent of arguments above 2^63, calculated from the exact value of the argument in
+ * 500-digit decimal arithmetic (pi by Machin's formula, Taylor series) and rounded to double. */
+static const struct { float x; double sine, cosine, tangent; } huge_arguments[] = {
+	{0x1p64, 0x1.82a353118793dp-6, -0x1.ffdb7fa3fe34dp-1, -0x1.82bee572e2ac9p-6},
+	{0x1.8p80, -0x1.ffddab30c6c19p-1, 0x1.76f854ec63169p-6, -0x1.5d7631ce122ddp+5},
+	{0x1.fffffep127, -0x1.0b33665089575p-1, 0x1.b4bf2c79bdfcep-1, -0x1.393d94b4988c2p-1},
+	{-0x1.fap100, 0x1.0b73db3188782p-3, 0x1.fb9d861525e0ap-1, 0x1.0dc34456ad3b1p-3},
+};
+
+static void test_huge_arguments(void)
+{
+	for (unsigned i = 0; i < sizeof(huge_arguments)/sizeof(huge_arguments[0]); ++i)
+	{
+		const float a = huge_arguments[i].x;
+		const vFloat x = {a, a, a, a};
+		vFloat cosine;
+		const vFloat sine = vsincosf(x, &cosine);
+		max_error("vsinf", vsinf(x)[0], huge_arguments[i].sine, 0);
+		max_error("vcosf", vcosf(x)[0], huge_arguments[i].cosine, 0);
+		max_error("vtanf", vtanf(x)[0], huge_arguments[i].tangent, 0);
+		max_error("vsincosf", sine[0], huge_arguments[i].sine, 0);
+		max_error("vsincosf", cosine[0], huge_arguments[i].cosine, 0);
+	}
+}
+
 int main(void)
 {
 	const float edges[] = { NAN, -NAN, INFINITY, -INFINITY, 0, -0.0f, FLT_TRUE_MIN,
@@ -180,6 +212,7 @@ int main(void)
 	uint32_t table[97];
 	test_atan2_operand_order();
 	test_quirk_remquo_quotient();
+	test_huge_arguments();
 	for (unsigned j = 0; j < sizeof(table)/sizeof(table[0]); ++j)
 		table[j] = random_word();
 	for (int trial = -edge_count; trial < random_cases; ++trial)
@@ -233,8 +266,8 @@ int main(void)
 			power_error = max_error("vipowf", power[lane], powl(x[lane], exponent[lane]), power_error);
 			scale_error = max_error("vscalbf", scale[lane], scalbnl(x[lane], exponent[lane]), scale_error);
 			rem_error = max_error("vremquof", rem[lane], remainder_ref, rem_error);
-			sincos_error = max_error("vsincosf", sine[lane], sinl(x[lane]), sincos_error);
-			sincos_error = max_error("vsincosf", cosine[lane], cosl(x[lane]), sincos_error);
+			sincos_error = max_error("vsincosf", sine[lane], sin_model(x[lane]), sincos_error);
+			sincos_error = max_error("vsincosf", cosine[lane], cos_model(x[lane]), sincos_error);
 			if (sign[lane] != (uint32_t)!!signbit(x[lane]) ||
 				classification[lane] != classify_model(x[lane]) ||
 				looked_up[lane] != table[indices[lane]] ||
