@@ -52,6 +52,7 @@ Each script prints `FAIL:` lines and exits non-zero on failure. Times are rough.
 | binder only | `tests/mldr/macos/binder_run.sh` | Binder tests and, with `python3 -I tests/mldr/macos/binder_probes.py`, the mutation probes. |
 | libsystem only | `tests/mldr/macos/libsystem_run.sh` | Builds `libsystem/` and runs a guest against it; `libsystem_probes.sh` holds mutation probes. |
 | guest thread table | `tests/mldr/macos/guest_thr_run.sh` | Plain clang, arm64 or x86_64 (`arch -x86_64 bash ...`). Builds `guest_thr.c` under ASan with three rows, and `guest_stop_probe.c`, which pins the frame order behind the `QUIRK:` in `host/ha_stop.h`; mutation probes with `python3 -I tests/mldr/macos/guest_thr_probes.py`. |
+| guest thread stop | `tests/mldr/macos/guest_stop_run.sh` | Plain clang, arm64 or x86_64 (`arch -x86_64 bash ...`). Builds `guest_stop.c` without test hooks and checks that it holds none and no weaker memory order. |
 | fd table under threads | `tests/mldr/macos/guest_sys_mt.sh` | Plain clang with ThreadSanitizer, arm64 or x86_64 (`arch -x86_64 /bin/bash ...`). Runs the fd calls of `guest_sys.c` from several threads, and takes the table lock out of one function at a time. |
 | gmem | `tests/mldr/macos/gmem_run.sh` | Builds `gmem.c` freestanding and runs randomized operation tests (`GMEM_OPS`, default 20000); mutation probes with `python3 -I tests/mldr/macos/gmem_probes.py`. |
 | m68k | `src/startup/mldr/emu/m68k/macos/run.sh` | Builds Moira from the submodule, builds `m68k_host`, runs the hand-assembled guests and mutation probes. |
@@ -96,7 +97,7 @@ The host's own facts live in `host/`, one header per seam, each selecting on `__
 | `ha_cpu.h` | CPU name (`HA_CPU_NAME`), spinlock pause, thread identity | `ppc_host.c`, `gmem.c` |
 | `ha_fault.h` | what a fault context says (status, pc, registers); arm64 only | `fex_host.cpp`, `fex_mt_test.cpp` |
 | `ha_emu.h` | the guest arch that runs natively (`HA_EMU_NATIVE_GUEST`); the engine matrix stays prose (plan 9.2) | `macho_map.c` (host row) |
-| `ha_stop.h` | the stop signal, the address wait, the registers of an interrupted context, the instruction barrier | `tests/mldr/macos/guest_stop_probe.c` |
+| `ha_stop.h` | the stop signal, the address wait, the registers of an interrupted context, the instruction barrier | `guest_stop.c`, `tests/mldr/macos/guest_stop_probe.c` |
 
 `ha_time.h` and `ha_tsd.h` do not exist yet: every timebase and TSD reader on this base is arm64 guest code (`libsystem`, `rt`), which is a guest fact and stays out of the seams. The first host-side reader adds the header.
 

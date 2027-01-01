@@ -827,3 +827,9 @@ Clean-room GPL-3.0-only work; zero APSL-2.0 source touched, zero Apple private S
 
 - Sources: POSIX (threads, signals) and the public SDK headers `<signal.h>`, `<sys/ucontext.h>` and `<sys/syscall.h>`. The address-wait syscall numbers are `SYS_ulock_wait` and `SYS_ulock_wake` of `<sys/syscall.h>`; the operation codes are those `dyld-port/ulock_obs.c` found by observation, with `ulock_wait2` on arm64. That `ulock_wait` accepts them, also on x86_64, is shown only by the tests.
 - Empirical observation on macOS 26.1 (`25B78`), arm64 and x86_64 under Rosetta (`tests/mldr/macos/guest_stop_probe.c`): with a thread-directed `SIGEMT` and a synchronous `SIGBUS` or `SIGSEGV` pending together, the fault handler's interrupted context was the entry of `_sigtramp` with the `SIGEMT` handler and signal number in the first and third argument registers. It is the `QUIRK:` in `host/ha_stop.h`.
+
+## Stopping guest threads (`guest_stop.c`, checked 2026-12-28)
+
+Clean-room GPL-3.0-only work; zero APSL-2.0 source touched, zero Apple private SDK headers, zero disassembly. Our own design and text.
+
+- Sources: POSIX (`pthread_kill`, `sigaction`, `pthread_sigmask`) and the public SDK headers (`clock_gettime_nsec_np`, `<sys/signal.h>`). No new host behaviour is assumed beyond what `host/ha_stop.h` records.
