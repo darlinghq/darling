@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+#include "private_sound_input.h"
 
 static int failures;
 #define CHECK(test) do { if (!(test)) { printf("FAIL %d: %s\n", __LINE__, #test); ++failures; } } while (0)
@@ -344,6 +345,7 @@ static AVCaptureDevice *testDevices(void)
 }
 
 // --camera: also add the default camera to the session. ctest runs the test without it.
+// --real-microphone: record from the default input of the user's sound server.
 static BOOL useCamera;
 
 static void testCapture(AVCaptureDevice *microphone)
@@ -533,13 +535,16 @@ int main(int argc, const char *argv[])
 	useCamera = argc == 2 && !strcmp(argv[1], "--camera");
 	testInvalidArguments();
 	AVCaptureDevice *device = testDevices();
-	if (device && argc == 2 && !strcmp(argv[1], "--cycles"))
+	BOOL skipped = NO;
+	if (device && !sound_input_allowed(argc, argv))
+		skipped = YES;
+	else if (device && argc == 2 && !strcmp(argv[1], "--cycles"))
 		testRepeatedStartStop(device);
 	else if (device)
 		testCapture(device);
 	else
 		puts("Capture part was not run (no input device).");
-	puts(failures ? "FAILED" : "PASS");
+	puts(failures ? "FAILED" : skipped ? "SKIPPED" : "PASS");
 	[pool drain];
-	return failures ? 1 : 0;
+	return failures ? 1 : skipped ? SOUND_INPUT_SKIP : 0;
 }
