@@ -1,8 +1,8 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
-# The stop core (macos/guest_stop.c, guest_thr.c): release build check. Plain clang, both
+# The stop core (macos/guest_stop.c, guest_thr.c) without an engine: release build check, unit rows. Plain clang, both
 # hosts (arch -x86_64 bash guest_stop_run.sh under Rosetta). Env: OUT (default build-macos/guest_stop), GS_SRC (directory of
-# guest_stop.c and guest_thr.c).
+# guest_stop.c and guest_thr.c, for mutants), GS_ONLY='U1 U2' (those rows only), GS_BUILD_ONLY=1.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
@@ -13,6 +13,9 @@ OUT="${OUT:-$REPO/build-macos/guest_stop}"
 OUT="$OUT/$HOST_ARCH"
 mkdir -p "$OUT"
 CC=(clang -arch "$HOST_ARCH" -O2 -Wall -Wextra -Werror -I"$SRC" -I"$MLDR" -I"$HERE")
+TEST=(-DGUEST_STOP_TEST "$HERE/guest_stop_unit.c" "$SRC/guest_stop.c" "$SRC/guest_thr.c")
+"${CC[@]}" "${TEST[@]}" -o "$OUT/guest_stop_unit"
+[ -z "${GS_BUILD_ONLY:-}" ] || exit 0
 
 if [ -z "${GS_ONLY:-}" ]; then
 	# the product build holds no hook
@@ -23,4 +26,22 @@ if [ -z "${GS_ONLY:-}" ]; then
 	# every access to the protocol's words is sequentially consistent
 	! grep -nE '_explicit|memory_order|__ATOMIC_|__c11_' "$SRC/guest_stop.c" "$SRC/guest_thr.c" "$SRC/guest_stop.h" "$SRC/guest_thr.h" || { echo "FAIL: a weaker memory order"; exit 1; }
 fi
-echo "guest_stop: release build OK ($HOST_ARCH)"
+
+RC=0
+N=0
+for r in ${GS_ONLY:-$("$OUT/guest_stop_unit" --rows)}; do
+	bin="$OUT/guest_stop_unit"
+	st=0
+	out="$(ASAN_OPTIONS=abort_on_error=0:exitcode=66 "$bin" "$r" 2>&1)" || st=$?
+	N=$((N + 1))
+	if [ "$st" = 0 ] && [[ "$out" =~ (^|$'\n')"ok $r checks="[1-9] ]]; then
+		echo "$out"
+	else
+		echo "FAIL $r (status $st)"
+		echo "$out" | head -20
+		RC=1
+	fi
+done
+[ "$N" -gt 0 ] || { echo "FAIL: no row ran"; exit 1; }
+[ "$RC" = 0 ] && echo "guest_stop: $N rows OK ($HOST_ARCH)"
+exit "$RC"
