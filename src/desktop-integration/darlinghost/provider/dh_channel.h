@@ -31,7 +31,8 @@ typedef struct dh_chan dh_chan;
 // alive after its death. A right can still die at any later moment.
 // Each entry of ports is one user reference: release it with one mach_port_deallocate. The same port sent twice, or the
 // client's own port, has one name with several references, some of them the core's or another channel's. So never destroy
-// such a name, and never request a notification on it: that would replace the core's.
+// such a name, and never request a notification on it: that would replace the core's. A right may be to any port the guest serves: never
+// make a call that waits with it, and send to it with MACH_SEND_TIMEOUT 0 only.
 typedef struct {
 	int32_t id;
 	uint32_t conn_id;          // stable for the life of the connection, never 0, not reused while the provider runs
@@ -61,7 +62,8 @@ typedef struct {
 	// Creates a channel. DH_OK: *state is set and the channel owns every right in q->ports. Any other status: the channel
 	// has released all it made, the core destroys q->ports, ignores *r, and sends the full-size reply with the status, handle 0 and every
 	// descriptor MACH_PORT_NULL. If the reply cannot be delivered after DH_OK, the core first releases every unsent
-	// MOVE_SEND right in r->ports and every right the kernel hands back, whatever its disposition, and then calls close().
+	// MOVE_SEND right in r->ports and every right the kernel hands back, whatever its disposition, and then calls close(). A reply right
+	// that dies after the core checked it is not noticed: the kernel takes the reply, and the channel lives until its connection ends.
 	// The channel must not release those again; a name it passed as COPY_SEND or MAKE_SEND is still its own.
 	int32_t (*open)(dh_chan *ch, const dh_req *q, dh_rsp *r, void **state);
 
@@ -70,13 +72,14 @@ typedef struct {
 	// q->ports. Otherwise, also when dh_take_reply() gave MACH_PORT_NULL, *r is sent with any status, and the status decides
 	// about the rights in q->ports as for open(). Not told to the kind: a reply that could not be delivered; its rights are
 	// released as for open() and the channel lives on. The client's dh_call drops the words of a reply with an error status.
+	// The core does not limit the replies a channel holds: the kind caps them per channel and answers DH_E_LIMIT above its cap.
 	int32_t (*control)(dh_chan *ch, void *state, const dh_req *q, dh_rsp *r);
 
 	// Called exactly once per opened channel: destroy request, disconnect or client death (also the exit or exec of the
 	// process that sent the CONNECT, whoever holds its ports). The handle is already invalid
 	// and no further call is made on the channel. Must only START the shutdown and return. When every thread but the
-	// caller is joined and all memory is freed, call dh_chan_closed(ch). A reply right still held is answered with
-	// DH_E_DISCONNECTED. Not called when the provider process exits.
+	// caller is joined and all memory is freed, call dh_chan_closed(ch). The kind itself answers every reply right it
+	// still holds, with dh_late_reply() and DH_E_DISCONNECTED; the core does not. Not called when the provider process exits.
 	void (*close)(dh_chan *ch, void *state);
 
 	// Optional, NULL for none. Called on the control queue for the provider's stats line, only with --test. Writes
@@ -92,7 +95,7 @@ typedef struct {
 // then: bytes reserved in a control() that then fails stay charged, so reserve last or reuse them.
 int32_t dh_chan_reserve(dh_chan *ch, uint64_t bytes);
 
-// Only inside control(). Gives the reply right once. MACH_PORT_NULL if the sender attached no send-once right: then nothing was taken,
+// Only inside control(). Gives the reply right once. MACH_PORT_NULL if the sender attached no send-once right, or the right was already dead when the request arrived: then nothing was taken,
 // and the return value of control() counts as usual. A second call also gives MACH_PORT_NULL and changes nothing.
 mach_port_t dh_take_reply(dh_chan *ch);
 
