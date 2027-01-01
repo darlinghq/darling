@@ -32,7 +32,7 @@ Darling's WeatherKit has neither `WeatherDataModel` nor `WeatherNetworkActivity`
 | Logger subsystem `com.apple.weather.maps`, categories `Map` and `MapNetwork` | GUESS |
 | Setting keys, default values, domain and access level | GUESS |
 | `windOverlayEnabled` is always true | GUESS |
-| `numberOfHoursWithPrecipitation`: an hour counts if it has not ended (3600 s after its date), starts within the window and has at least the given chance; a window of 0 or less counts none | GUESS |
+| `numberOfHoursWithPrecipitation`: an hour counts if it has not ended (3600 s after its date), starts before the window ends and has at least the given chance; a window of 0 or less counts none | GUESS |
 | `resetZoomLevelsPreset` sets the zoom override settings to 0 | GUESS |
 | Raw type `UInt8` and raw values of `WeatherMapPrecipitationOverlayKind` | GUESS |
 | `write(to:)` and `read(from:)` wire format, and that a failed read consumes nothing | GUESS |
@@ -42,9 +42,13 @@ Darling's WeatherKit has neither `WeatherDataModel` nor `WeatherNetworkActivity`
 | `WeatherMapPreviewProviderType`, `WeatherMapZoomControllerDelegate` and `WeatherMapZoomControllerType` are class-bound | GUESS (riskiest: it changes the calling convention) |
 | `WeatherMapOverlayMetaDataRefresherType` and `WeatherMapDelegate` are not class-bound | GUESS (riskiest, as above) |
 | Default implementations of `WeatherMapDelegate` return false or nil and ignore actions | GUESS |
+| `preferredMapSize` is nil by default | GUESS |
 | `WeatherMap.Options` cases and their order in the array initializer | GUESS |
-| `OverlayKind` of WeatherCore conforms to `TeaSettings.Settable` | inferred from the type of `defaultOverlayKind` |
+| `OverlayKind` of WeatherCore conforms to `TeaSettings.Settable` | confirmed by `WeatherCore.tbd` |
 | Dylib versions `1.0.0`, 64-bit only | GUESS |
 
 Public here but not imported by the application: the initializers of the statistics types and of
-`Settings.Maps`, `Requests` and `Overrides`.
+`Settings.Maps`, `Requests` and `Overrides`; the getters `WeatherMap.displayMode` and `overlayKind`,
+`ButtonGroup.alignment` and `buttons`, `Button.accessibilityLabelText`, and `location` and `zoomLevel` of the
+test conditions; and, for the test only (`@_spi(Testing)`), `numberOfHoursWithPrecipitation` with a `now`
+argument.

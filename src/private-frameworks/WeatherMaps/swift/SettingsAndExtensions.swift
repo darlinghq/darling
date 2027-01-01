@@ -34,12 +34,20 @@ extension WeatherKit.Forecast where Element == WeatherKit.HourWeather {
 		withinHoursFromNow hours: Int,
 		minimumChance: Double
 	) -> Int {
+		numberOfHoursWithPrecipitation(withinHoursFromNow: hours, minimumChance: minimumChance, now: Date())
+	}
+
+	// Ours: the clock is an argument so that the test can stand exactly on an hour.
+	@_spi(Testing) public func numberOfHoursWithPrecipitation(
+		withinHoursFromNow hours: Int,
+		minimumChance: Double,
+		now: Date
+	) -> Int {
 		guard hours > 0 else { return 0 }
-		let now = Date()
 		let cutoff = now.addingTimeInterval(TimeInterval(hours) * 3600)
 		var count = 0
 		for hour in self {
-			if hour.date.addingTimeInterval(3600) > now && hour.date <= cutoff && hour.precipitationChance >= minimumChance {
+			if hour.date.addingTimeInterval(3600) > now && hour.date < cutoff && hour.precipitationChance >= minimumChance {
 				count += 1
 			}
 		}

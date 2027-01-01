@@ -87,6 +87,7 @@ extension Array where Element == WeatherMap.Options {
 	}
 }
 
+// GUESS: no preferred size by default.
 private struct PreferredMapSizeKey: EnvironmentKey {
 	static let defaultValue: CGSize? = nil
 }

@@ -12,7 +12,7 @@ import TeaSettings
 import UIKit
 import WeatherCore
 import WeatherKit
-import WeatherMaps
+@_spi(Testing) import WeatherMaps
 
 private var passed = 0
 private var failed = 0
@@ -104,7 +104,8 @@ struct WeatherMapsAPITest {
 		checkSettings()
 
 		// 3. Forecast<HourWeather>.numberOfHoursWithPrecipitation
-		let now = Date()
+		// Whole seconds, so that a fixture can lie exactly on the end of a window.
+		let now = Date(timeIntervalSinceReferenceDate: Date().timeIntervalSinceReferenceDate.rounded(.down))
 		let meta = WeatherMetadata(date: now, expirationDate: now.addingTimeInterval(3600), latitude: 37.3, longitude: -122.0)
 		let makeHour: (TimeInterval, Double) -> HourWeather? = { offset, chance in
 			let t = now.addingTimeInterval(offset).timeIntervalSinceReferenceDate
@@ -140,6 +141,10 @@ struct WeatherMapsAPITest {
 		let forecast = Forecast<HourWeather>(hours, metadata: meta)
 		check(forecast.numberOfHoursWithPrecipitation(withinHoursFromNow: 2, minimumChance: 0.5) == 3, "numberOfHoursWithPrecipitation counts the hour in progress, not ended or later ones")
 		check(forecast.numberOfHoursWithPrecipitation(withinHoursFromNow: 0, minimumChance: 0.0) == 0 && forecast.numberOfHoursWithPrecipitation(withinHoursFromNow: -1, minimumChance: 0.0) == 0, "numberOfHoursWithPrecipitation non-positive window == 0")
+
+		let onTheHour = Forecast<HourWeather>([0, 3600, 7200].compactMap { makeHour($0, 0.9) }, metadata: meta)
+		check(onTheHour.numberOfHoursWithPrecipitation(withinHoursFromNow: 2, minimumChance: 0.5, now: now) == 2,
+			"numberOfHoursWithPrecipitation excludes the hour that starts as the window ends")
 
 		// 4. WeatherMapOverlayKind binary read/write, Codable, Equatable, Hashable, description, backgroundColor
 		let kinds: [WeatherMapOverlayKind] = [
