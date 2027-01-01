@@ -318,6 +318,7 @@ darling_listed_test(coreaudio_input_block_size tests/src/coreaudio_input_block_s
 darling_listed_test(coreaudio_no_server_default_device tests/src/coreaudio_no_server_default_device.c ARCHS x86_64 i386 LIBRARIES CoreAudio AudioToolbox Carbon)
 darling_listed_test(coreaudio_no_server_loop_lifetime tests/src/coreaudio_no_server_loop_lifetime.c ARCHS x86_64 i386 LIBRARIES CoreAudio)
 darling_listed_test(coreaudio_process_tap tests/src/coreaudio_process_tap.m ARC ARCHS x86_64 i386 LIBRARIES CoreAudio)
+darling_listed_test(coreaudio_io_size_limits tests/src/coreaudio_io_size_limits.c ARCHS x86_64 i386 LIBRARIES CoreAudio)
 darling_listed_test(corebluetooth_voiceover_constants tests/src/corebluetooth_voiceover_constants.m ARCHS x86_64 i386 LIBRARIES CoreBluetooth)
 darling_listed_test(coredata_merge_policy tests/src/coredata_merge_policy.m ARCHS x86_64 i386 LIBRARIES CoreData)
 darling_listed_test(coreentitlements tests/src/coreentitlements.c ARCHS x86_64 i386 LIBRARIES CoreEntitlements)

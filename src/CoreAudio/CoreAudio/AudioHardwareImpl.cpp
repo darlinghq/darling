@@ -28,6 +28,14 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 static const UInt32 kMinBufferFrames = 128, kMaxBufferFrames = 2048;
 
+// QUIRK: an IO size outside the device's range, in frames or in bytes, is no error: the nearest size in the range is set.
+// A number of bytes that is no whole number of frames is rounded down. Not documented. Evidence: black-box observation of
+// the default output device on macOS 27.3, arm64 (tier 2). Test: tests/src/coreaudio_io_size_limits.c
+static UInt32 allowedBufferFrames(UInt32 frames)
+{
+	return std::min(std::max(frames, kMinBufferFrames), kMaxBufferFrames);
+}
+
 AudioHardwareImpl::AudioHardwareImpl(AudioObjectID myId)
 : m_myId(myId)
 {
@@ -390,10 +398,9 @@ OSStatus AudioHardwareImpl::setPropertyData(const AudioObjectPropertyAddress* in
 			if (!inData || inDataSize != sizeof(UInt32))
 				return kAudioHardwareBadPropertySizeError;
 			const UInt32 bytes = *static_cast<const UInt32*>(inData);
-			if (!m_asbd.mBytesPerFrame || bytes < kMinBufferFrames * m_asbd.mBytesPerFrame
-				|| bytes > kMaxBufferFrames * m_asbd.mBytesPerFrame)
+			if (!m_asbd.mBytesPerFrame)
 				return paramErr;
-			m_bufferFrames = bytes / m_asbd.mBytesPerFrame;
+			m_bufferFrames = allowedBufferFrames(bytes / m_asbd.mBytesPerFrame);
 			return kAudioHardwareNoError;
 		}
 		case kAudioHardwarePropertyRunLoop:
@@ -410,9 +417,9 @@ OSStatus AudioHardwareImpl::setPropertyData(const AudioObjectPropertyAddress* in
 			if (!inData || inDataSize != sizeof(UInt32))
 				return kAudioHardwareBadPropertySizeError;
 			const UInt32 frames = *static_cast<const UInt32*>(inData);
-			if (frames < kMinBufferFrames || frames > kMaxBufferFrames || !m_asbd.mBytesPerFrame)
+			if (!m_asbd.mBytesPerFrame)
 				return paramErr;
-			m_bufferFrames = frames;
+			m_bufferFrames = allowedBufferFrames(frames);
 			return kAudioHardwareNoError;
 		}
 		case kAudioDevicePropertyVolumeScalar:
