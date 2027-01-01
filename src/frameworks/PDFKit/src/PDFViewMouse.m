@@ -380,9 +380,11 @@ static BOOL isLink(PDFAnnotation *annotation)
 
 - (void)viewWillMoveToWindow:(NSWindow *)window
 {
-    // no button release follows a view that has left its window
-    if (_darlingState != NULL && [self window] != nil)
+    // no button release follows a view that has left its window, nor does it see the pointer leave
+    if (_darlingState != NULL && [self window] != nil) {
         _darlingState->dragging = NO;
+        [self _darlingDropCursor];
+    }
     [self _darlingStopAutoscroll];
     [super viewWillMoveToWindow:window];
 }

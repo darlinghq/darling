@@ -64,6 +64,7 @@ struct DarlingPDFViewState {
     PDFAnnotation *pressed; // under the mouse down, retained
     BOOL selectedByDrag;    // or with shift, since then
     NSTrackingArea *tracking; // for the cursor
+    NSCursor *cursor;         // the one last set for the pointer, retained
     NSTimer *autoscroll;      // while a drag is outside the view
     NSPoint draggedTo;        // in the window
 };
@@ -118,6 +119,7 @@ extern unsigned DarlingPDFGeometryGeneration __attribute__((visibility("hidden")
 @interface PDFView (DarlingTracking)
 - (void)_darlingStartTracking;
 - (void)_darlingStopTracking;
+- (void)_darlingDropCursor;
 @end
 
 // PDFViewScrollView.m

@@ -1,6 +1,7 @@
 // CFLAGS: -fno-objc-arc -framework Foundation -framework AppKit -framework CoreGraphics -framework PDFKit -lobjc
 // What a PDFView finds under the pointer, the cursor it sets for it and how it scrolls while a
-// selection is dragged outside it, with made-up events. At size 10 a glyph is 5 by 10, from 2 below
+// selection is dragged outside it, with made-up events, through a window's tracking areas and with a
+// posted button press. At size 10 a glyph is 5 by 10, from 2 below
 // the baseline. Without a window server the cursors say SKIP.
 #import <AppKit/AppKit.h>
 #import <CoreGraphics/CoreGraphics.h>
@@ -8,6 +9,7 @@
 #import <PDFKit/PDFKit.h>
 #import "pdfkit_text_helpers.h"
 #include <math.h>
+#import <objc/runtime.h>
 #include <stdlib.h>
 #include <sys/resource.h>
 #include <unistd.h>
@@ -15,11 +17,15 @@
 static int gone;
 static BOOL released; // the button, which made-up events do not hold
 
+static int moves, cursorUpdates;
+
 @interface Counted : PDFView
 @end
 @implementation Counted
 - (void)dealloc { gone++; [super dealloc]; }
 - (BOOL)_darlingDragButtonIsDown { return !released; }
+- (void)mouseMoved:(NSEvent *)event { moves++; [super mouseMoved:event]; }
+- (void)cursorUpdate:(NSEvent *)event { cursorUpdates++; [super cursorUpdate:event]; }
 @end
 
 // "abc" from (10, 48) to (25, 58) on a page of 100 by 100, in the middle of a view of 300 by 200
@@ -59,11 +65,16 @@ static void testMoreAreas(void)
     PDFAnnotation *link = [[[PDFAnnotation alloc] initWithBounds:NSMakeRect(5, 40, 40, 30)
         forType:PDFAnnotationSubtypeLink withProperties:nil] autorelease];
     [page addAnnotation:link];
-    CHECK([view areaOfInterestForPoint:onPage(view, 17, 53)] == (kPDFPageArea | kPDFTextArea | kPDFLinkArea));
-    CHECK([view areaOfInterestForPoint:onPage(view, 40, 65)] == (kPDFPageArea | kPDFLinkArea));
+    CHECK([view areaOfInterestForPoint:onPage(view, 17, 53)] == (kPDFPageArea | kPDFTextArea | kPDFAnnotationArea | kPDFLinkArea));
+    CHECK([view areaOfInterestForPoint:onPage(view, 40, 65)] == (kPDFPageArea | kPDFAnnotationArea | kPDFLinkArea));
     CHECK([view areaOfInterestForPoint:onPage(view, 60, 20)] == kPDFPageArea);
+    PDFAnnotation *highlight = [[[PDFAnnotation alloc] initWithBounds:NSMakeRect(60, 10, 20, 20)
+        forType:PDFAnnotationSubtypeHighlight withProperties:nil] autorelease];
+    [page addAnnotation:highlight];
+    CHECK([view areaOfInterestForPoint:onPage(view, 70, 20)] == (kPDFPageArea | kPDFAnnotationArea));
     [page setDisplaysAnnotations:NO];
     CHECK([view areaOfInterestForPoint:onPage(view, 40, 65)] == kPDFPageArea);
+    CHECK([view areaOfInterestForPoint:onPage(view, 70, 20)] == kPDFPageArea);
 
     // twice the size, and a page turned by a quarter
     view = makeView();
@@ -93,6 +104,18 @@ static void move(PDFView *view, NSPoint at)
         windowNumber:0 context:nil eventNumber:0 clickCount:0 pressure:0]];
 }
 
+static void drag(PDFView *view, NSEventType type, NSPoint at)
+{
+    NSEvent *event = [NSEvent mouseEventWithType:type location:at modifierFlags:0 timestamp:0 windowNumber:0
+        context:nil eventNumber:0 clickCount:1 pressure:1];
+    if (type == NSLeftMouseDown)
+        [view mouseDown:event];
+    else if (type == NSLeftMouseDragged)
+        [view mouseDragged:event];
+    else
+        [view mouseUp:event];
+}
+
 static void testCursors(void)
 {
     PDFView *view = makeView();
@@ -113,6 +136,13 @@ static void testCursors(void)
     [[NSCursor crosshairCursor] set];
     move(view, text);
     CHECK([NSCursor currentCursor] == [NSCursor crosshairCursor]);
+    // but not the one this view set before the pointer got there
+    [own removeFromSuperview];
+    move(view, text);
+    CHECK([NSCursor currentCursor] == [NSCursor IBeamCursor]);
+    [view addSubview:own];
+    move(view, text);
+    CHECK([NSCursor currentCursor] == [NSCursor arrowCursor]);
 
     // and so does a view beside it in a window that lies over it
     [own removeFromSuperview];
@@ -132,6 +162,116 @@ static void testCursors(void)
     [view removeFromSuperview];
 }
 
+// The view goes from under the pointer: removed, hidden or below a hidden view.
+static void testCursorLeftBehind(void)
+{
+    NSWindow *window = [[[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 300, 200)
+        styleMask:NSTitledWindowMask backing:NSBackingStoreBuffered defer:NO] autorelease];
+    [window setReleasedWhenClosed:NO];
+    NSView *holder = [[[NSView alloc] initWithFrame:NSMakeRect(0, 0, 300, 200)] autorelease];
+    [[window contentView] addSubview:holder];
+    PDFView *view = makeView();
+    for (int way = 0; way < 3; way++) {
+        for (int since = 0; since < 2; since++) {
+            [holder addSubview:view];
+            move(view, onPage(view, 17, 53));
+            CHECK([NSCursor currentCursor] == [NSCursor IBeamCursor]);
+            if (since)
+                [[NSCursor crosshairCursor] set];
+            if (way == 0)
+                [view removeFromSuperview];
+            else
+                [(way == 1 ? view : holder) setHidden:YES];
+            CHECK([NSCursor currentCursor] == (since ? [NSCursor crosshairCursor] : [NSCursor arrowCursor]));
+            [view setHidden:NO];
+            [holder setHidden:NO];
+        }
+    }
+    [view removeFromSuperview];
+}
+
+// The cursor stays while a selection is dragged, until the button is up.
+static void testCursorWhileDragging(void)
+{
+    PDFView *view = makeView();
+    move(view, onPage(view, 17, 53));
+    drag(view, NSLeftMouseDown, onPage(view, 10.5, 53));
+    move(view, onPage(view, 60, 20));
+    CHECK([NSCursor currentCursor] == [NSCursor IBeamCursor]);
+    // a release that did not reach the view
+    released = YES;
+    move(view, onPage(view, 60, 20));
+    CHECK([NSCursor currentCursor] == [NSCursor arrowCursor]);
+    released = NO;
+    drag(view, NSLeftMouseUp, onPage(view, 60, 20));
+}
+
+// Over a scroller of its own the view shows the arrow, whatever was there.
+static void testCursorOverScroller(void)
+{
+    PDFView *view = makeView();
+    [view setScaleFactor:4];
+    NSScroller *scroller = [[[view documentView] enclosingScrollView] verticalScroller];
+    NSPoint at = [scroller convertPoint:NSMakePoint(NSMidX([scroller bounds]), NSMidY([scroller bounds]))
+                                 toView:nil];
+    CHECK(scroller != nil && [view hitTest:at] == scroller);
+    [[NSCursor crosshairCursor] set];
+    move(view, at);
+    CHECK([NSCursor currentCursor] == [NSCursor arrowCursor]);
+}
+
+// The window's own way to the view: its tracking areas, with a made-up pointer in a window that says it is key.
+@interface NSWindow (CursorTracking)
+- (BOOL)platformWindowSetCursorEvent:(id)window;
+@end
+
+@interface PointedWindow : NSWindow
+{
+@public
+    NSPoint pointer;
+}
+@end
+@implementation PointedWindow
+- (BOOL)isKeyWindow { return YES; }
+- (NSPoint)mouseLocationOutsideOfEventStream { return pointer; }
+@end
+
+static void testWindowTracking(void)
+{
+    PointedWindow *window = [[[PointedWindow alloc] initWithContentRect:NSMakeRect(0, 0, 300, 200)
+        styleMask:NSTitledWindowMask backing:NSBackingStoreBuffered defer:NO] autorelease];
+    [window setReleasedWhenClosed:NO];
+    PDFView *view = makeView();
+    [[window contentView] addSubview:view];
+    moves = cursorUpdates = 0;
+    window->pointer = onPage(view, 17, 53);
+    [window platformWindowSetCursorEvent:nil];
+    CHECK(moves == 1 && cursorUpdates == 1);
+    CHECK([NSCursor currentCursor] == [NSCursor IBeamCursor]);
+    window->pointer = onPage(view, 60, 20);
+    [window platformWindowSetCursorEvent:nil];
+    CHECK(moves == 2);
+    CHECK([NSCursor currentCursor] == [NSCursor arrowCursor]);
+    [view removeFromSuperview];
+}
+
+// The object the tracking area belongs to forgets a view that goes.
+static void testTrackerForgets(void)
+{
+    id tracker = nil;
+    @autoreleasepool {
+        PDFView *view = makeView();
+        for (NSTrackingArea *area in [view trackingAreas])
+            if (([area options] & NSTrackingCursorUpdate) != 0)
+                tracker = [[area owner] retain];
+        gone = 0;
+    }
+    CHECK(gone == 1 && tracker != nil);
+    Ivar ivar = class_getInstanceVariable([tracker class], "_view");
+    CHECK(ivar != NULL && object_getIvar(tracker, ivar) == nil);
+    [tracker release];
+}
+
 static void testTracking(void)
 {
     @autoreleasepool {
@@ -145,18 +285,6 @@ static void testTracking(void)
     }
     // the tracking area does not keep the view
     CHECK(gone == 1);
-}
-
-static void drag(PDFView *view, NSEventType type, NSPoint at)
-{
-    NSEvent *event = [NSEvent mouseEventWithType:type location:at modifierFlags:0 timestamp:0 windowNumber:0
-        context:nil eventNumber:0 clickCount:1 pressure:1];
-    if (type == NSLeftMouseDown)
-        [view mouseDown:event];
-    else if (type == NSLeftMouseDragged)
-        [view mouseDragged:event];
-    else
-        [view mouseUp:event];
 }
 
 static void spin(NSTimeInterval time)
@@ -330,11 +458,173 @@ static void testModesAndClosing(void)
     [view removeFromSuperview];
 }
 
+static NSArray *twelvePages(void)
+{
+    NSMutableArray *contents = [NSMutableArray array];
+    for (int i = 0; i < 12; i++)
+        [contents addObject:@"BT /F1 10 Tf 10 50 Td (abc) Tj ET"];
+    return contents;
+}
+
+static PDFView *makeSmallView(Class class)
+{
+    PDFView *view = [[[class alloc] initWithFrame:NSMakeRect(0, 0, 100, 100)] autorelease];
+    [view setDisplaysPageBreaks:NO];
+    [view setDocument:documentOf([PDFDocument class], twelvePages(), @"")];
+    return view;
+}
+
+static void pressFirst(PDFView *view)
+{
+    drag(view, NSLeftMouseDown, [view convertPoint:NSMakePoint(10.5, 53) fromPage:[[view document] pageAtIndex:0]]);
+}
+
+// At twice the size a point outside is half a point of the document, also upwards and sideways.
+static void testAutoscrollDirections(void)
+{
+    PDFView *view = makeSmallView([Counted class]);
+    [view setScaleFactor:2];
+    [view goToFirstPage:nil];
+    NSView *content = [view documentView];
+    pressFirst(view);
+    NSRect before = [content visibleRect];
+    drag(view, NSLeftMouseDragged, NSMakePoint(50, -10));
+    CHECK(fabs(NSMinY(before) - NSMinY([content visibleRect]) - 5) < 0.5);
+    before = [content visibleRect];
+    drag(view, NSLeftMouseDragged, NSMakePoint(50, 110));
+    CHECK(fabs(NSMinY([content visibleRect]) - NSMinY(before) - 5) < 0.5);
+    // to the left edge of the page first
+    drag(view, NSLeftMouseDragged, NSMakePoint(-1000, 50));
+    before = [content visibleRect];
+    drag(view, NSLeftMouseDragged, NSMakePoint(110, 50));
+    CHECK(fabs(NSMinX([content visibleRect]) - NSMinX(before) - 5) < 0.5);
+    before = [content visibleRect];
+    drag(view, NSLeftMouseDragged, NSMakePoint(-10, 50));
+    CHECK(fabs(NSMinX(before) - NSMinX([content visibleRect]) - 5) < 0.5);
+    drag(view, NSLeftMouseUp, NSMakePoint(-10, 50));
+}
+
+// A new press, leaving a window and joining one each end the scrolling.
+static void testAutoscrollEnds(void)
+{
+    NSWindow *window = [[[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 100, 100)
+        styleMask:NSTitledWindowMask backing:NSBackingStoreBuffered defer:NO] autorelease];
+    [window setReleasedWhenClosed:NO];
+    [window orderFront:nil];
+    NSWindow *other = [[[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 100, 100)
+        styleMask:NSTitledWindowMask backing:NSBackingStoreBuffered defer:NO] autorelease];
+    [other setReleasedWhenClosed:NO];
+    [other orderFront:nil];
+
+    // a press without the release of the last one
+    PDFView *view = makeSmallView([Counted class]);
+    pressFirst(view);
+    drag(view, NSLeftMouseDragged, NSMakePoint(50, -10));
+    drag(view, NSLeftMouseDown, NSMakePoint(50, 50));
+    CGFloat at = NSMinY([[view documentView] visibleRect]);
+    spin(0.3);
+    CHECK(NSMinY([[view documentView] visibleRect]) == at);
+    drag(view, NSLeftMouseUp, NSMakePoint(50, 50));
+
+    // into a window, from none
+    view = makeSmallView([Counted class]);
+    pressFirst(view);
+    drag(view, NSLeftMouseDragged, NSMakePoint(50, -10));
+    [[window contentView] addSubview:view];
+    at = NSMinY([[view documentView] visibleRect]);
+    spin(0.3);
+    CHECK(NSMinY([[view documentView] visibleRect]) == at);
+    [view removeFromSuperview];
+
+    // from one window to another, which also ends the drag
+    view = makeSmallView([Counted class]);
+    [[window contentView] addSubview:view];
+    move(view, [view convertPoint:[view convertPoint:NSMakePoint(17, 53) fromPage:[view currentPage]] toView:nil]);
+    CHECK([NSCursor currentCursor] == [NSCursor IBeamCursor]);
+    pressFirst(view);
+    [[other contentView] addSubview:view];
+    CHECK([NSCursor currentCursor] == [NSCursor arrowCursor]);
+    at = NSMinY([[view documentView] visibleRect]);
+    drag(view, NSLeftMouseDragged, NSMakePoint(50, -10));
+    CHECK(NSMinY([[view documentView] visibleRect]) == at);
+    [view removeFromSuperview];
+
+    // out of its window: no timer is left to keep the view
+    gone = 0;
+    @autoreleasepool {
+        view = makeSmallView([Counted class]);
+        [[window contentView] addSubview:view];
+        pressFirst(view);
+        drag(view, NSLeftMouseDragged, NSMakePoint(50, -10));
+        [view removeFromSuperview];
+    }
+    CHECK(gone == 1);
+}
+
+static void pump(NSTimeInterval seconds)
+{
+    NSDate *until = [NSDate dateWithTimeIntervalSinceNow:seconds];
+    while ([until timeIntervalSinceNow] > 0) {
+        NSEvent *event = [NSApp nextEventMatchingMask:NSAnyEventMask
+            untilDate:[NSDate dateWithTimeIntervalSinceNow:0.05] inMode:NSDefaultRunLoopMode dequeue:YES];
+        if (event != nil)
+            [NSApp sendEvent:event];
+    }
+}
+
+static void post(NSWindow *window, CGEventType type, NSPoint at)
+{
+    NSPoint screen = [window convertBaseToScreen:at];
+    CGPoint point = CGPointMake(screen.x, [[NSScreen mainScreen] frame].size.height - screen.y);
+    if (type == kCGEventMouseMoved) {
+        CGWarpMouseCursorPosition(point);
+        return;
+    }
+    CGEventRef event = CGEventCreateMouseEvent(NULL, type, point, kCGMouseButtonLeft);
+    CGEventPost(kCGHIDEventTap, event);
+    CFRelease(event);
+}
+
+// A press posted to the window server, with the view's own look at the button.
+static void testPostedDrag(void)
+{
+    NSWindow *window = [[[NSWindow alloc] initWithContentRect:NSMakeRect(300, 300, 300, 300)
+        styleMask:NSTitledWindowMask backing:NSBackingStoreBuffered defer:NO] autorelease];
+    [window setReleasedWhenClosed:NO];
+    [NSApp activateIgnoringOtherApps:YES];
+    [window makeKeyAndOrderFront:nil];
+    PDFView *view = makeSmallView([PDFView class]);
+    [view setFrameOrigin:NSMakePoint(100, 100)];
+    [[window contentView] addSubview:view];
+    pump(1);
+    NSPoint start = [view convertPoint:[view convertPoint:NSMakePoint(10.5, 53)
+        fromPage:[[view document] pageAtIndex:0]] toView:nil];
+    post(window, kCGEventMouseMoved, start);
+    pump(0.3);
+    post(window, kCGEventLeftMouseDown, start);
+    pump(0.5);
+    CHECK([NSEvent pressedMouseButtons] == 1);
+    // ten points below the view, and nothing more is done
+    post(window, kCGEventMouseMoved, [view convertPoint:NSMakePoint(50, -10) toView:nil]);
+    pump(0.3);
+    CGFloat once = NSMinY([[view documentView] visibleRect]);
+    pump(0.6);
+    CGFloat later = NSMinY([[view documentView] visibleRect]);
+    CHECK(later < once - 25);
+    post(window, kCGEventLeftMouseUp, [view convertPoint:NSMakePoint(50, -10) toView:nil]);
+    pump(0.5);
+    later = NSMinY([[view documentView] visibleRect]);
+    pump(0.3);
+    CHECK(NSMinY([[view documentView] visibleRect]) == later);
+    [view removeFromSuperview];
+    [window close];
+}
+
 int main(void)
 {
     struct rlimit rl = {0, 0};
     setrlimit(RLIMIT_CORE, &rl);
-    alarm(60);
+    alarm(90);
     int skipped = 0;
     @autoreleasepool {
         testAreas();
@@ -345,8 +635,16 @@ int main(void)
         @try {
             [NSApplication sharedApplication];
             testCursors();
+            testCursorLeftBehind();
+            testCursorWhileDragging();
+            testCursorOverScroller();
+            testWindowTracking();
+            testTrackerForgets();
+            testAutoscrollDirections();
+            testAutoscrollEnds();
             testRemovedWhileDragging();
             testModesAndClosing();
+            testPostedDrag();
         } @catch (NSException *exception) {
             if ([[NSScreen screens] count] > 0)
                 @throw;

@@ -53,7 +53,7 @@ typedef NS_ENUM(NSInteger, PDFDisplayDirection) {
     kPDFDisplayDirectionHorizontal = 1,
 };
 
-// What the pointer is over.
+// What the pointer is over. GUESS: the numeric values; the documentation gives the names only.
 typedef NS_OPTIONS(NSInteger, PDFAreaOfInterest) {
     kPDFNoArea = 0,
     kPDFPageArea = 1 << 0,
@@ -154,11 +154,13 @@ typedef NS_OPTIONS(NSInteger, PDFAreaOfInterest) {
 - (NSRect)convertRect:(NSRect)rect fromPage:(PDFPage *)page;
 - (PDFPage *)pageForPoint:(NSPoint)point nearest:(BOOL)nearest;
 
-// Of a point of the view. Annotations other than links are not told apart from the page.
+@end
+
+@interface PDFView (AreaOfInterest)
+// Of a point of the view.
 - (PDFAreaOfInterest)areaOfInterestForPoint:(NSPoint)point;
 - (PDFAreaOfInterest)areaOfInterestForMouse:(NSEvent *)event;
 - (void)setCursorForAreaOfInterest:(PDFAreaOfInterest)area;
-
 @end
 
 @interface PDFView (Selection)

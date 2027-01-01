@@ -55,6 +55,9 @@
 {
     if (_darlingState == NULL || _darlingState->tracking == nil)
         return;
+    // not through _darlingDropCursor: leaving the window has done that
+    [_darlingState->cursor release];
+    _darlingState->cursor = nil;
     ((DarlingPDFCursorTracker *)[_darlingState->tracking owner])->_view = nil;
     [self removeTrackingArea:_darlingState->tracking];
     [_darlingState->tracking release];
@@ -75,7 +78,11 @@
     PDFAreaOfInterest area = kPDFPageArea;
     if ([page characterIndexAtPoint:inPage] >= 0)
         area |= kPDFTextArea;
-    if ([[[self _darlingAnnotationAtPoint:point] type] isEqualToString:@"Link"])
+    // GUESS: a link is an annotation area too
+    PDFAnnotation *annotation = [self _darlingAnnotationAtPoint:point];
+    if (annotation != nil)
+        area |= kPDFAnnotationArea;
+    if ([[annotation type] isEqualToString:@"Link"])
         area |= kPDFLinkArea;
     return area;
 }
@@ -95,10 +102,24 @@
         [[NSCursor arrowCursor] set];
 }
 
+// Back to the arrow, unless somebody else has set a cursor since this view did.
+- (void)_darlingDropCursor
+{
+    if (_darlingState == NULL || _darlingState->cursor == nil)
+        return;
+    if ([NSCursor currentCursor] == _darlingState->cursor)
+        [[NSCursor arrowCursor] set];
+    [_darlingState->cursor release];
+    _darlingState->cursor = nil;
+}
+
 // A view an application has put on or over this one keeps its own cursor. Darling tells a tracking
 // area of the pointer whatever lies over it.
 - (void)_darlingShowCursorFor:(NSEvent *)event
 {
+    // the cursor stays as it is while a selection is dragged; the release may not have reached us
+    if (_darlingState != NULL && _darlingState->dragging && [self _darlingDragButtonIsDown])
+        return;
     // from the top of the window, where a toolbar may lie over this view; without a window, this view
     NSView *top = self;
     while ([top superview] != nil)
@@ -106,8 +127,22 @@
     NSPoint point = [event locationInWindow];
     NSView *hit = [top hitTest:point];
     if (hit != nil && hit != self && !([hit isKindOfClass:[NSScroller class]] && [hit isDescendantOf:self]))
+    {
+        [self _darlingDropCursor];
         return;
+    }
     [self setCursorForAreaOfInterest:[self areaOfInterestForMouse:event]];
+    if (_darlingState != NULL) {
+        [_darlingState->cursor release];
+        _darlingState->cursor = [[NSCursor currentCursor] retain];
+    }
+}
+
+// A hidden view, or one below a hidden view, is told of the pointer no more.
+- (void)viewDidHide
+{
+    [super viewDidHide];
+    [self _darlingDropCursor];
 }
 
 - (void)mouseMoved:(NSEvent *)event
