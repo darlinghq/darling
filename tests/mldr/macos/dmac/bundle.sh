@@ -27,6 +27,9 @@ mk() {
 	printf '%s%s</plist>\n' "$HEAD" "$2" > "$b/Contents/Info.plist"
 	[ -z "${3:-}" ] || cp "$OUT/x64" "$b/Contents/MacOS/$3"
 }
+# mkb NAME CASE [EXEC_NAME]: NAME.app whose Info.plist is bplist_gen.py's CASE (plistlib FMT_BINARY or hand-laid bytes)
+PYPL=python3; python3 -I -c 'import plistlib' 2> /dev/null || PYPL=/usr/bin/python3
+mkb() { mk "$1" "" "${3:-}"; "$PYPL" -I "$HERE/bplist_gen.py" "$2" "$OUT/$1.app/Contents/Info.plist" || { echo "FAIL: bplist_gen.py $2"; bad=1; }; }
 exe() { printf '<dict><key>CFBundleExecutable</key><string>%s</string></dict>' "$1"; }
 # ok LABEL BUNDLE_ARG WANT_EXEC_NAME: dmac resolves BUNDLE_ARG (trailing '/' dropped) to BUNDLE_ARG/Contents/MacOS/NAME,
 # the guest's argv[0], followed by the guest's own arguments
@@ -56,7 +59,43 @@ ok keys "$OUT/keys.app" tool
 mk entity "$(exe 'a&amp;b&#46;&#x41;')" 'a&b.A'; ok entity "$OUT/entity.app" 'a&b.A'
 
 mkdir -p "$OUT/noplist.app/Contents/MacOS"; no noplist "no Contents/Info.plist"
-mk binary "" tool; printf 'bplist00\x01\x02' > "$OUT/binary.app/Contents/Info.plist"; no binary "binary plist; convert it with plutil -convert xml1"
+# binary plists (bplist00)
+u16="$(printf 'caf\xc3\xa9-\xe2\x82\xac-\xf0\x9f\x98\x80')"
+mkb bplain plain tool; ok "binary plist" "$OUT/bplain.app" tool
+mkb butf16 utf16 "$u16"; ok "binary plist, UTF-16BE name with a surrogate pair" "$OUT/butf16.app" "$u16"
+mkb blong longname "$(printf 't%.0s' {1..20})"; ok "binary plist, extended string count (20)" "$OUT/blong.app" "$(printf 't%.0s' {1..20})"
+mkb blong2 longname2 "$(printf 'u%.0s' {1..200})"; ok "binary plist, 2-byte extended string count (200)" "$OUT/blong2.app" "$(printf 'u%.0s' {1..200})"
+mkb bdecoy decoy tool; ok "binary plist, decoy keys and nested values" "$OUT/bdecoy.app" tool
+mkb bmany manykeys tool; ok "binary plist, 301 keys, 2-byte references" "$OUT/bmany.app" tool
+mkb bkey16 utf16key tool; ok "binary plist, UTF-16BE key" "$OUT/bkey16.app" tool
+mkb btwice twice tool; no btwice "appears twice"
+mkb bmissing missing tool; no bmissing "CFBundleExecutable is missing"
+mkb bemptydict emptydict tool; no bemptydict "CFBundleExecutable is missing"
+mkb bnotstr notstring tool; no bnotstr "CFBundleExecutable is not a string"
+mkb bnotstr2 notstring2 tool; no bnotstr2 "CFBundleExecutable is not a string"
+mkb brootlist rootlist tool; no brootlist "top-level value is not a dict"
+mkb brootstr rootstr tool; no brootstr "top-level value is not a dict"
+mkb bkeyint keyint tool; no bkeyint "key in the top-level dict is not a string"
+mkb bempty empty; no bempty "'' is not a file name"
+mkb bdotdot dotdot; no bdotdot "'..' is not a file name"
+mkb bslash slash; no bslash "'a/b' is not a file name"
+mkb bnul nul; no bnul "holds a NUL"
+mkb bnul16 nul16; no bnul16 "holds a NUL"
+mkb bhigh high; no bhigh "byte above 0x7f"
+mkb blonehigh lonehigh; no blonehigh "lone high surrogate"
+mkb blonehigh2 lonehigh_end; no blonehigh2 "lone high surrogate"
+mkb blonelow lonelow; no blonelow "lone low surrogate"
+mkb btoolong toolong; no btoolong "CFBundleExecutable is too long"
+mkb bversion version; no bversion "unsupported binary plist version"
+mkb bmagic magic; no bmagic "unsupported binary plist version"
+for c in short short2 osz0 osz9 rsz0 rsz9 tab_low tab_high tab_wrap nobj0 nobj_big nobj_wrap top_big ref_big off_low off_high dict_count dict_count2 ext_bad ext_cut ext_big str_cut str16_cut; do
+	case "$c" in
+	short|short2) m="not a bplist00 file";; osz*) m="offset size in the trailer";; rsz*) m="reference size in the trailer";;
+	tab_*) m="offset table is outside the file";; nobj*) m="object count does not fit";; top_big) m="top object is out of range";;
+	ref_big) m="reference out of range";; off_*) m="object offset out of range";; dict_count*) m="dict runs past the offset table";;
+	ext_bad) m="bad extended count";; ext_cut|ext_big|str_cut|str16_cut) m="runs past the offset table";; esac
+	mkb "b$c" "$c" tool; no "b$c" "$m"
+done
 mk missing '<dict><key>CFBundleName</key><string>x</string></dict>' tool; no missing "CFBundleExecutable is missing"
 mk nestedonly '<dict><key>Sub</key><dict><key>CFBundleExecutable</key><string>tool</string></dict></dict>' tool; no nestedonly "CFBundleExecutable is missing"
 mk emptydict '<dict/>' tool; no emptydict "CFBundleExecutable is missing"

@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // .app bundle resolution for dmac run. Layout and key from Apple's public Bundle Programming Guide and
 // Information Property List Key Reference: Contents/Info.plist, CFBundleExecutable names a file in
-// Contents/MacOS. XML syntax per the XML 1.0 spec; only the subset an XML property list uses is accepted.
+// Contents/MacOS. XML syntax per the XML 1.0 spec; only the subset an XML property list uses is accepted. The
+// binary plist reader is written from the publicly documented bplist00 layout alone, no Apple or other source.
 #include "dmac_bundle.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -212,6 +214,124 @@ int dmac_plist_exec(const char *xml, size_t n, char *out, size_t outsz, const ch
 #undef FAIL
 }
 
+// Binary property list (bplist00), from the publicly documented layout: an 8-byte magic, the objects, an offset table
+// and a 32-byte trailer (6 bytes unused or sort version, offset size, reference size, object count, top object,
+// offset table offset; the last three are 8-byte big-endian). An object is a marker byte (type nibble, info nibble; info 0xF
+// on a counted type means the count follows as an integer object 0x10 | log2(size)). Types used: 0x5 ASCII string,
+// 0x6 UTF-16BE string, 0xD dictionary (count key references, then count value references). No recursion: only the
+// top-level dict is walked and its values are read in place, never followed.
+struct bp { const unsigned char *b; uint64_t nobj, tab; int osz, rsz; const char *why; };
+
+static uint64_t be(const unsigned char *p, int k)
+{
+	uint64_t v = 0;
+	while (k-- > 0) v = v << 8 | *p++;
+	return v;
+}
+
+// Object idx: its type, count (extended counts read) and the first byte after its header. Objects end at the table.
+static int bp_obj(struct bp *g, uint64_t idx, int *type, uint64_t *cnt, const unsigned char **data)
+{
+	if (idx >= g->nobj) { g->why = "object reference out of range"; return -1; }
+	uint64_t off = be(g->b + g->tab + idx * (uint64_t)g->osz, g->osz); // idx * osz is inside the table: nobj * osz was checked
+	if (off < 8 || off >= g->tab) { g->why = "object offset out of range"; return -1; }
+	const unsigned char *p = g->b + off, *end = g->b + g->tab;
+	int m = *p++;
+	*type = m >> 4; *cnt = (uint64_t)(m & 15);
+	if ((*type == 5 || *type == 6 || *type == 13) && *cnt == 15) {
+		if (p >= end) { g->why = "object runs past the offset table"; return -1; }
+		int c = *p++;
+		if (c >> 4 != 1 || (c & 15) > 3) { g->why = "bad extended count"; return -1; }
+		int k = 1 << (c & 15);
+		if (end - p < k) { g->why = "object runs past the offset table"; return -1; }
+		*cnt = be(p, k); p += k;
+	}
+	*data = p;
+	return 0;
+}
+
+// Object idx as a string: 0 with its unit size (1 ASCII, 2 UTF-16BE), count and bytes, 1 not a string, -1 bad (why set).
+static int bp_str(struct bp *g, uint64_t idx, int *unit, uint64_t *cnt, const unsigned char **data)
+{
+	int type;
+	if (bp_obj(g, idx, &type, cnt, data)) return -1;
+	if (type != 5 && type != 6) return 1;
+	*unit = type == 5 ? 1 : 2;
+	if (*cnt > (uint64_t)(g->b + g->tab - *data) / (uint64_t)*unit) { g->why = "string runs past the offset table"; return -1; }
+	return 0;
+}
+
+// The string as UTF-8 at out. -1: bad (why set); -2: does not fit.
+static int bp_utf8(struct bp *g, int unit, uint64_t cnt, const unsigned char *s, char *out, size_t outsz)
+{
+	size_t len = 0;
+	for (uint64_t i = 0; i < cnt; i++) {
+		unsigned long c; char buf[4]; size_t k;
+		if (unit == 1) {
+			if (s[i] >= 0x80) { g->why = "CFBundleExecutable has a byte above 0x7f in an ASCII string"; return -1; }
+			c = s[i];
+		} else {
+			c = (unsigned long)be(s + 2 * i, 2);
+			if (c >= 0xdc00 && c <= 0xdfff) { g->why = "CFBundleExecutable has a lone low surrogate"; return -1; }
+			if (c >= 0xd800 && c <= 0xdbff) {
+				unsigned long d = i + 1 < cnt ? (unsigned long)be(s + 2 * (i + 1), 2) : 0;
+				if (d < 0xdc00 || d > 0xdfff) { g->why = "CFBundleExecutable has a lone high surrogate"; return -1; }
+				c = 0x10000 + ((c - 0xd800) << 10) + (d - 0xdc00); i++;
+			}
+		}
+		if (c == 0) { g->why = "CFBundleExecutable holds a NUL"; return -1; }
+		k = utf8(c, buf);
+		if (len + k >= outsz) return -2;
+		memcpy(out + len, buf, k); len += k;
+	}
+	out[len] = 0;
+	return 0;
+}
+
+int dmac_bplist_exec(const unsigned char *b, size_t n, char *out, size_t outsz, const char **why)
+{
+	struct bp g = { b, 0, 0, 0, 0, NULL };
+	static const char key[] = "CFBundleExecutable";
+	const size_t kl = sizeof key - 1;
+	uint64_t top, vref = 0;
+	int found = 0;
+#define FAIL(w) do { *why = g.why ? g.why : (w); return -1; } while (0)
+	if (!outsz) FAIL("no room for the name");
+	if (n < 8 + 32 || memcmp(b, "bplist00", 8) != 0) FAIL("not a bplist00 file");
+	const unsigned char *t = b + n - 32;
+	g.osz = t[6]; g.rsz = t[7]; g.nobj = be(t + 8, 8); top = be(t + 16, 8); g.tab = be(t + 24, 8);
+	if (g.osz < 1 || g.osz > 8) FAIL("offset size in the trailer is not 1 to 8");
+	if (g.rsz < 1 || g.rsz > 8) FAIL("reference size in the trailer is not 1 to 8");
+	if (g.tab < 8 || g.tab > n - 32) FAIL("offset table is outside the file");
+	if (g.nobj == 0 || g.nobj > (n - 32 - g.tab) / (uint64_t)g.osz) FAIL("object count does not fit the offset table");
+	if (top >= g.nobj) FAIL("top object is out of range");
+	int type, unit; uint64_t cnt; const unsigned char *d;
+	if (bp_obj(&g, top, &type, &cnt, &d)) FAIL("bad top object");
+	if (type != 13) FAIL("the plist's top-level value is not a dict");
+	if (cnt > (uint64_t)(b + g.tab - d) / (2 * (uint64_t)g.rsz)) FAIL("dict runs past the offset table");
+	for (uint64_t i = 0; i < cnt; i++) {
+		const unsigned char *s;
+		uint64_t sc;
+		int r = bp_str(&g, be(d + i * (uint64_t)g.rsz, g.rsz), &unit, &sc, &s);
+		if (r < 0) FAIL("bad key");
+		if (r) FAIL("a key in the top-level dict is not a string");
+		int match = sc == kl;
+		for (size_t j = 0; match && j < kl; j++) match = s[j * (size_t)unit + (unit - 1)] == (unsigned char)key[j] && (unit == 1 || s[2 * j] == 0);
+		if (!match) continue;
+		if (found) FAIL("CFBundleExecutable appears twice");
+		found = 1; vref = be(d + (cnt + i) * (uint64_t)g.rsz, g.rsz);
+	}
+	if (!found) FAIL("CFBundleExecutable is missing");
+	int r = bp_str(&g, vref, &unit, &cnt, &d);
+	if (r < 0) FAIL("bad CFBundleExecutable value");
+	if (r) FAIL("CFBundleExecutable is not a string");
+	r = bp_utf8(&g, unit, cnt, d, out, outsz);
+	if (r == -2) FAIL("CFBundleExecutable is too long");
+	if (r) FAIL("bad CFBundleExecutable string");
+	return 0;
+#undef FAIL
+}
+
 int dmac_is_bundle(const char *path)
 {
 	struct stat st;
@@ -244,9 +364,12 @@ int dmac_bundle_resolve(const char *bundle, char *out, size_t outsz, char *msg, 
 	ssize_t got = xml ? read(fd, xml, (size_t)st.st_size) : -1;
 	close(fd);
 	if (got != st.st_size) { free(xml); MSG("%s: cannot read Contents/Info.plist", bundle); }
-	if (got >= 6 && memcmp(xml, "bplist", 6) == 0) { free(xml); MSG("%s: Contents/Info.plist is a binary plist; convert it with plutil -convert xml1", bundle); }
 	const char *why = NULL;
-	int r = dmac_plist_exec(xml, (size_t)got, name, sizeof name, &why);
+	int r;
+	if (got >= 6 && memcmp(xml, "bplist", 6) == 0) {
+		if (got < 8 || memcmp(xml, "bplist00", 8) != 0) { free(xml); MSG("%s: Contents/Info.plist: unsupported binary plist version (only bplist00)", bundle); }
+		r = dmac_bplist_exec((const unsigned char *)xml, (size_t)got, name, sizeof name, &why);
+	} else r = dmac_plist_exec(xml, (size_t)got, name, sizeof name, &why);
 	free(xml);
 	if (r) MSG("%s: Contents/Info.plist: %s", bundle, why);
 	if (!name[0] || strchr(name, '/') || strcmp(name, ".") == 0 || strcmp(name, "..") == 0)
