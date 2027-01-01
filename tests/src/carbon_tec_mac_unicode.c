@@ -72,13 +72,22 @@ int main(void)
 	convert("UTF-16 to MacRoman", unicode, macRoman, utf16, sizeof(utf16), roman, sizeof(roman));
 	convert("to the default base", unicode, other8, utf16, sizeof(utf16), utf8, sizeof(utf8));
 	convert("from the default base", other, unicode8, utf16, sizeof(utf16), utf8, sizeof(utf8));
-	convert("the decomposed variant", unicode, CreateTextEncoding(kTextEncodingMacUnicode, kUnicodeCanonicalDecompVariant, kUnicodeUTF8Format),
-		utf16, 4, decomposed, sizeof(decomposed));
-	convert("the HFS Plus decomposed variant", unicode,
-		CreateTextEncoding(kTextEncodingMacUnicode, kUnicodeHFSPlusDecompVariant, kUnicodeUTF8Format), utf16, 4, decomposed,
-		sizeof(decomposed));
-	convert("the composed variant", unicode, CreateTextEncoding(kTextEncodingMacUnicode, kUnicodeCanonicalCompVariant, kUnicodeUTF8Format),
-		utf16, 4, utf8, 3);
+	static const struct { const char *name; TextEncodingVariant variant; bool composes; } variants[] = {
+		{ "the decomposed variant", kUnicodeCanonicalDecompVariant, false },
+		{ "the HFS Plus decomposed variant", kUnicodeHFSPlusDecompVariant, false },
+		{ "the composed variant", kUnicodeCanonicalCompVariant, true },
+	};
+	for (unsigned i = 0; i < sizeof(variants) / sizeof(variants[0]); i++)
+	{
+		const void *want = variants[i].composes ? utf8 : decomposed;
+		const ByteCount length = variants[i].composes ? 3 : sizeof(decomposed);
+		const TextEncoding to = CreateTextEncoding(kTextEncodingMacUnicode, variants[i].variant, kUnicodeUTF8Format);
+		const TextEncoding otherTo = CreateTextEncoding(kTextEncodingUnicodeDefault, variants[i].variant, kUnicodeUTF8Format);
+		convert(variants[i].name, unicode, to, utf16, 4, want, length);
+		convert(variants[i].name, unicode8, to, decomposed, sizeof(decomposed), want, length);
+		convert(variants[i].name, other, otherTo, utf16, 4, want, length);
+		convert(variants[i].name, other8, otherTo, decomposed, sizeof(decomposed), want, length);
+	}
 
 	check("0x7D is refused", create(0x7D, other) == kTextUnsupportedEncodingErr && create(macRoman, 0x7D) == kTextUnsupportedEncodingErr);
 	check("0x7F is refused", create(0x7F, other) == kTextUnsupportedEncodingErr && create(macRoman, 0x7F) == kTextUnsupportedEncodingErr);
@@ -108,6 +117,19 @@ int main(void)
 		if (sniffer)
 			TECDisposeSniffer(sniffer);
 		check("TECCountDestinationTextEncodings", TECCountDestinationTextEncodings(encoding, &count) == noErr && count > 0);
+	}
+	static const TextEncodingFormat formats[] = { kUnicodeUTF16Format, kUnicodeUTF7Format, kUnicodeUTF8Format, kUnicodeUTF32Format };
+	for (unsigned i = 0; i < 2 * sizeof(formats) / sizeof(formats[0]); i++)
+	{
+		TextEncoding encoding = CreateTextEncoding(i % 2 ? kTextEncodingMacUnicode : kTextEncodingUnicodeDefault, 0, formats[i / 2]);
+		TECSnifferObjectRef sniffer = NULL;
+		ItemCount errors = 0, features = 0;
+		const ItemCount none = ~(ItemCount) 0;
+		check("a sniffer counts nothing for Unicode", TECCreateSniffer(&sniffer, &encoding, 1) == noErr
+			&& TECSniffTextEncoding(sniffer, (ConstTextPtr) "Hi", 2, &encoding, 1, &errors, 100, &features, 100) == noErr
+			&& errors == none && features == none);
+		if (sniffer)
+			TECDisposeSniffer(sniffer);
 	}
 	TextEncoding best = 0, alternate = 0;
 	check("NearestMacTextEncodings refuses it as it does Unicode", NearestMacTextEncodings(unicode, &best, &alternate) == paramErr
