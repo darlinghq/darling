@@ -130,8 +130,8 @@ void dh_late_reply(mach_port_t reply, int32_t reply_id, int32_t status, const ui
 	const dh_msg_schema *row = row_of(reply_id);
 	CHECK(row && n_extra < 8 && row->size == sizeof(mach_msg_header_t) + 4 * (1 + n_extra),
 	    @"late reply %d does not fit its schema row", reply_id);
+	atomic_fetch_add(&g_late, 1); /* before the send: whoever has the reply must find it counted */
 	send_once(reply, reply_id, status, extra, n_extra);
-	atomic_fetch_add(&g_late, 1);
 	wake();
 }
 
