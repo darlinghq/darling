@@ -449,10 +449,7 @@ CVReturn CVPixelBufferCreateWithBytes(CFAllocatorRef allocator, size_t width, si
 	const struct __CVFormat* format = formatForType(pixelFormatType);
 	if (format == NULL || format->planeCount != 0)
 		return kCVReturnInvalidPixelFormat;
-	size_t rowElements = bytesPerRow / format->bytesPerElement[0];
-	if (hasTwoPixelBlocks(pixelFormatType))
-		rowElements -= rowElements % 2;
-	if (width > rowElements)
+	if (width > bytesPerRow / format->bytesPerElement[0])
 		return kCVReturnInvalidArgument;
 
 	CVPixelBufferRef buffer = pixelBufferAllocate(allocator, width, height, pixelFormatType);
