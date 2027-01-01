@@ -88,6 +88,7 @@ if [ "$HOST_ARCH" != x86_64 ]; then
 		step white x86host-argv 120 bash -c "$COUNTED" x86host-argv "${X86HOST[@]}" "$HERE/argv_test.sh"
 	elif [ "$SET" != black ]; then echo "ci: SKIP white x86host: Rosetta 2 is not installed"; fi
 fi
+step white prefix-start 300 bash -c "$COUNTED" prefix-start bash "$HERE/prefix_start.sh"
 step white docs 60 bash "$HERE/docs_check.sh"
 step white diff-selftest 7200 bash "$HERE/diff_test.sh"
 step black bundle-plist 300 env PART=plist bash "$HERE/bundle.sh"

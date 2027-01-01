@@ -10,6 +10,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <pwd.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,7 +24,7 @@
 // the guest arch this host runs in-process; every other one needs an emulator host
 #define DMAC_NATIVE (HA_EMU_NATIVE_GUEST == HA_GUEST_ARM64 ? DMAC_ARM64 : DMAC_X86_64)
 
-enum { E_USAGE = 64, E_UNRUNNABLE = 65, E_MALFORMED = 66, E_NO_ENGINE = 67, E_NO_PROG = 68, E_EXEC = 69, E_BUNDLE = 71 }; // 70 is the engines' own fault status
+enum { E_USAGE = 64, E_UNRUNNABLE = 65, E_MALFORMED = 66, E_NO_ENGINE = 67, E_NO_PROG = 68, E_EXEC = 69, E_BUNDLE = 71, E_PREFIX = 72 }; // 70 is the engines' own fault status
 
 static int die(int code, const char *fmt, const char *a, const char *b)
 {
@@ -35,7 +36,7 @@ static int die(int code, const char *fmt, const char *a, const char *b)
 
 static int usage(const char *why)
 {
-	return die(E_USAGE, "%s\nusage: dmac run [--arch arm64|x86_64|i386|ppc] [--engines DIR] [--root DIR [--vchroot]] [--libsystem DYLIB] [--dylib GUEST_PATH=HOST_PATH]... [--alarm S] [--print-engine] PROG [ARG...]", why, "");
+	return die(E_USAGE, "%s\nusage: dmac run [--arch arm64|x86_64|i386|ppc] [--engines DIR] [--root DIR [--vchroot] | --prefix DIR [--vchroot]] [--libsystem DYLIB] [--dylib GUEST_PATH=HOST_PATH]... [--alarm S] [--print-engine] PROG [ARG...]", why, "");
 }
 
 static const char *not_found(const struct dmac_engine *e, char *buf, size_t n)
@@ -107,9 +108,46 @@ static int engine_file(const char *what, const char *file, enum dmac_arch want, 
 	return 0;
 }
 
+// 1 when DIR (resolved) is the folder HOME names, resolved too, or one that holds it, so no prefix can cover a home folder
+static int holds_home(const char *dir, const char *home)
+{
+	char real[PATH_MAX];
+	size_t n = strlen(dir);
+	if (!home || !*home || !realpath(home, real)) return 0;
+	if (strcmp(dir, "/") == 0) return 1;
+	return strncmp(real, dir, n) == 0 && (real[n] == '\0' || real[n] == '/');
+}
+
+// Resolves the --prefix folder GIVEN into REAL, which is what pfx_prepare and the engine get, so a link changed after this
+// check cannot lead elsewhere. Returns 0, or 1 with the reason in msg.
+static int check_prefix(const char *given, const char *root, char *real, char *msg, size_t sz)
+{
+	char other[PATH_MAX], buf[4096];
+	struct passwd pw, *res = NULL;
+	struct stat st;
+	if (!realpath(given, real)) return snprintf(msg, sz, "--prefix %s: %s", given, strerror(errno)), 1;
+	if (stat(real, &st) != 0 || !S_ISDIR(st.st_mode)) return snprintf(msg, sz, "--prefix %s is not a folder", real), 1;
+	if (holds_home(real, getenv("HOME")) || (getpwuid_r(getuid(), &pw, buf, sizeof buf, &res) == 0 && res && holds_home(real, res->pw_dir)))
+		return snprintf(msg, sz, "--prefix %s is a home folder or holds one; use a folder inside it", real), 1;
+	if (root && (!realpath(root, other) || strcmp(other, real) != 0))
+		return snprintf(msg, sz, "--prefix %s and --root %s are different folders", real, root), 1;
+	return 0;
+}
+
+struct launch { const char *path; char **av; };
+
+// What pfx_prepare calls once the prefix is ready; without --prefix dmac calls it directly.
+static int handoff(void *ctx)
+{
+	const struct launch *l = ctx;
+	// the registered ports are emptied right before the execv
+	execv(l->path, l->av);
+	return die(E_EXEC, "exec %s: %s", l->path, strerror(errno));
+}
+
 int main(int argc, char **argv)
 {
-	const char *engines = getenv("DMAC_ENGINES"), *root = NULL, *libsys = NULL, *alarm = NULL;
+	const char *engines = getenv("DMAC_ENGINES"), *root = NULL, *prefix = NULL, *libsys = NULL, *alarm = NULL;
 	enum dmac_arch forced = DMAC_AUTO;
 	int print = 0, vchroot = 0, ndylib = 0, i = 2;
 
@@ -123,6 +161,10 @@ int main(int argc, char **argv)
 		if (strcmp(o, "--vchroot") == 0) { vchroot = 1; continue; }
 		if (strcmp(o, "--engines") == 0) dst = &engines;
 		else if (strcmp(o, "--root") == 0) dst = &root;
+		else if (strcmp(o, "--prefix") == 0) {
+			if (prefix) return die(E_USAGE, "--prefix given twice%s%s", "", "");
+			dst = &prefix;
+		}
 		else if (strcmp(o, "--libsystem") == 0) dst = &libsys;
 		else if (strcmp(o, "--dylib") == 0) dst = &dylibs[ndylib++];
 		else if (strcmp(o, "--alarm") == 0) dst = &alarm;
@@ -173,9 +215,13 @@ int main(int argc, char **argv)
 	int native = e->dyld != NULL;
 	if (native && (libsys || alarm || ndylib)) return die(E_USAGE, "%s is not accepted for a native (%s) program", libsys ? "--libsystem" : alarm ? "--alarm" : "--dylib", dmac_arch_name(c.arch));
 	if (!native && root) return die(E_USAGE, "--root is only accepted for a native (%s) program, this one is %s", dmac_arch_name(DMAC_NATIVE), dmac_arch_name(c.arch));
+	if (!native && prefix) return die(E_USAGE, "--prefix is only accepted for a native (%s) program, this one is %s", dmac_arch_name(DMAC_NATIVE), dmac_arch_name(c.arch));
 	if (!native && vchroot) return die(E_USAGE, "--vchroot is only accepted for a native (%s) program, this one is %s", dmac_arch_name(DMAC_NATIVE), dmac_arch_name(c.arch));
 	if (!native && bad_dylibs(libsys, dylibs, ndylib, why, sizeof why)) return die(E_USAGE, "%s%s", why, "");
-	if (vchroot && !root) return die(E_USAGE, "--vchroot needs --root%s%s", "", "");
+	if (vchroot && !root && !prefix) return die(E_USAGE, "--vchroot needs --root or --prefix%s%s", "", "");
+	char prefix_dir[PATH_MAX];
+	if (prefix && check_prefix(prefix, root, prefix_dir, why, sizeof why)) return die(E_USAGE, "%s%s", why, "");
+	if (prefix) root = prefix_dir;
 
 	char **av = calloc((size_t)(argc + 16), sizeof *av), path[4096], dyld[4096]; // 16: what dmac adds; the rest is a part of argv
 	int n = 0;
@@ -204,6 +250,6 @@ int main(int argc, char **argv)
 	// the tool runs on this host; the guest dyld is of the guest's arch
 	if ((rc = engine_file("engine", path, DMAC_NATIVE, 0, e))) return rc;
 	if (native && (rc = engine_file("dyld", dyld, c.arch, 1, e))) return rc;
-	execv(path, av);
-	return die(E_EXEC, "exec %s: %s", path, strerror(errno));
+	struct launch l = { path, av };
+	return handoff(&l);
 }

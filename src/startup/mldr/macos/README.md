@@ -128,9 +128,9 @@ Scripts source `host/host_arch.sh`: it sets `HOST_ARCH` (arm64 or x86_64, fails 
 
 ## dmac: one front end for the engines
 
-`dmac run [--arch arm64|x86_64|i386|ppc] [--engines DIR] [--root DIR [--vchroot]] [--libsystem DYLIB] [--dylib GUEST_PATH=HOST_PATH]... [--alarm S] [--print-engine] PROG [ARG...]`
+`dmac run [--arch arm64|x86_64|i386|ppc] [--engines DIR] [--root DIR [--vchroot] | --prefix DIR [--vchroot]] [--libsystem DYLIB] [--dylib GUEST_PATH=HOST_PATH]... [--alarm S] [--print-engine] PROG [ARG...]`
 reads the Mach-O header (thin or fat) of PROG, picks the engine, and `execv`s it, so the PID and the engine's
-status are the status. Build it with `dmac/build.sh`; tests are `tests/mldr/macos/dmac/{pick.sh,argv_test.sh,run.sh,libsys.sh,multidylib.sh,bundle.sh,corpora.sh,diff_test.sh}`,
+status are the status. Build it with `dmac/build.sh`; tests are `tests/mldr/macos/dmac/{pick.sh,argv_test.sh,prefix_start.sh,run.sh,libsys.sh,multidylib.sh,bundle.sh,corpora.sh,diff_test.sh}`,
 all run by `ci.sh`.
 
 - Engines come from `--engines`, `$DMAC_ENGINES` or `build-macos`. A guest of the host's own arch runs in-process,
@@ -166,6 +166,11 @@ all run by `ci.sh`.
   inside DIR; the launcher does the work (`dyld-port/launch.c`). PROG is still a host path. When the caller's cwd is
   outside DIR the launcher changes it to DIR, so a relative path among the guest's arguments then means one under
   DIR; an absolute one always does, except `/dev/null` and the few other devices `libsystem_vchroot.c` passes through.
+- `--prefix DIR` (native guests only; the same folder as `--root DIR`, which it sets) is for a prefix dmac may write into. It
+  refuses with 64, naming the resolved path: a folder that is missing or no folder, the home folder (from `HOME` and from
+  the account database) and every folder that holds it, so `/Users` and `/` too (a folder inside it is fine), a second `--prefix`, a
+  `--root` that resolves to another folder, and an emulated guest. The resolved path is what the engine gets as `--root`.
+  Plain `--root` never writes into DIR.
 - `fex_host` and `ppcg_host` stop a guest after 10 s with status 70; `--alarm S` changes it and
   `--print-engine` shows the exact argv and the default: a line `arch A`, then one `arg X` line per engine argument
   (engine, its options, the guest path, the guest's arguments), then a `note:` line for the default alarm.
