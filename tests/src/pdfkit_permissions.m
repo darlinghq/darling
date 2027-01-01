@@ -87,6 +87,16 @@ int main(void)
             check_changes_forbidden(open_document(classes[i], r3File));
             check_changes_forbidden(open_document(classes[i], r6File));
 
+            // Opened with the empty password: a wrong one leaves it open, the owner's adds every right.
+            PDFDocument *open = open_document(classes[i], fixedFile);
+            CHECK([open unlockWithPassword: @"wrong"]);
+            CHECK(![open isLocked]);
+            check_changes_forbidden(open);
+            CHECK([open unlockWithPassword: @"owner"]);
+            check_all_permitted(open);
+            CHECK([open unlockWithPassword: @"wrong"]);
+            check_all_permitted(open);
+
             PDFDocument *broken = open_document(classes[i], badEncryptFile);
             CHECK(broken != nil && ![broken isEncrypted]);
             CHECK([broken accessPermissions] == 0);
