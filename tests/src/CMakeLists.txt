@@ -242,6 +242,7 @@ darling_guest_test(accessibility_observers LIBRARIES ApplicationServices CoreFou
 
 # HIToolbox: the classic launcher's wait for a new event
 darling_guest_test(carbon_wait_for_new_event LIBRARIES Carbon)
+darling_guest_test(carbon_window_dispose_events DISPLAY ARCHS i386 LIBRARIES Carbon)
 # The Text Encoding Converter and the Unicode bases of the versions of the standard
 darling_guest_test(carbon_tec_unicode_versions LIBRARIES Carbon)
 # Internet Config; registers a throw-away application for a URL scheme of its own
