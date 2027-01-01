@@ -4,6 +4,7 @@
 - Misaligned locked operations that split a cache line use FEX's dual CAS (`StrictInProcessSplitLocks` is not set), which is not
   atomic across threads. See PROVENANCE.md. The harness runs a single guest thread, so nothing observes it.
 - The descriptor and path rules prevent accidents; they are not a sandbox. A guest opens any host path the user may, /dev/tty included, and F_GETPATH on descriptors 0 to 2 returns host paths. The /dev/fd check runs before the open, so a rename in between can defeat it.
+- With the working directory in /dev/fd every relative name gives EACCES, `..` too; macOS resolves them.
 - A second devfs mount has its own fd directory, which the /dev/fd check does not know.
 - A relative symlink opened by inode (/.vol/<dev>/<inode>) is followed from the wrong directory, so one that leads to /dev/fd is not refused.
 - A symlink whose directory plus relative target reaches PATH_MAX, a chain of 8 or more links, and a link loop give EACCES; macOS opens the first two (up to its own limit) and gives ELOOP for the loop.
