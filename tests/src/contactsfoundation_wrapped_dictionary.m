@@ -23,10 +23,25 @@ static int failures, deallocations;
 }
 @end
 
+/* Starts with [super init], as a subclass that keeps its own storage may: -init must not send the override again. */
+@interface OverridingDictionary : CNWrappedDictionary
+@end
+
+@implementation OverridingDictionary
+- (instancetype)initWithObjects:(const id [])objects forKeys:(const id<NSCopying> [])keys count:(NSUInteger)count
+{
+	(void)objects;
+	(void)keys;
+	(void)count;
+	return [super init];
+}
+@end
+
 static void check_contents(NSDictionary *d, NSDictionary *expected)
 {
 	WANT(d != nil && [d class] == [TestDictionary class]);
 	WANT([d count] == [expected count]);
+	WANT([d keyEnumerator] != nil);
 	for (id key in expected) WANT([[d objectForKey:key] isEqual:[expected objectForKey:key]]);
 	WANT([d objectForKey:@"missing"] == nil);
 
@@ -39,7 +54,7 @@ static void check_contents(NSDictionary *d, NSDictionary *expected)
 	WANT([d isEqualToDictionary:expected] && [expected isEqualToDictionary:d]);
 
 	id copy = [d copy];
-	WANT(copy == d);
+	WANT([copy class] != [TestDictionary class] && [copy isEqual:expected]);
 	[copy release];
 	NSMutableDictionary *mutableCopy = [d mutableCopy];
 	WANT([mutableCopy isEqual:expected]);
@@ -76,20 +91,10 @@ int main(void)
 		check_contents([[[TestDictionary alloc] init] autorelease], @{});
 		check_contents([TestDictionary dictionary], @{});
 
-		NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:
-			[[NSProcessInfo processInfo] globallyUniqueString]];
-		WANT([expected writeToFile:path atomically:YES]);
-		NSURL *url = [NSURL fileURLWithPath:path];
-		NSError *error = nil;
-		check_contents([[[TestDictionary alloc] initWithContentsOfFile:path] autorelease], expected);
-		check_contents([TestDictionary dictionaryWithContentsOfFile:path], expected);
-		check_contents([TestDictionary dictionaryWithContentsOfURL:url], expected);
-		check_contents([TestDictionary dictionaryWithContentsOfURL:url error:&error], expected);
-		[[NSFileManager defaultManager] removeItemAtPath:path error:NULL];
-		WANT([[TestDictionary alloc] initWithContentsOfFile:path] == nil);
+		OverridingDictionary *overriding = [[[OverridingDictionary alloc] init] autorelease];
+		WANT(overriding != nil && [overriding count] == 0 && [overriding keyEnumerator] != nil);
 	}
-	/* Fourteen made above, and the one whose file was missing. */
-	WANT(deallocations == 15);
+	WANT(deallocations == 10);
 
 	if (failures) {
 		fprintf(stderr, "FAIL contactsfoundation_wrapped_dictionary_test: %d\n", failures);

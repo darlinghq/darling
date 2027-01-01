@@ -612,40 +612,12 @@ CONTACTSFOUNDATION_FWD_METHODS
 	return self;
 }
 
-/* Through the initialiser a subclass may override, which the compiler does not see as NSObject's designated one. */
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wobjc-designated-initializers"
 - (instancetype)init
 {
-	return [self initWithObjects:NULL forKeys:NULL count:0];
-}
-#pragma clang diagnostic pop
-
-/* NSDictionary's file initialisers release the receiver and answer a plain dictionary. */
-static id CNWrappedDictionaryInitWithContents(CNWrappedDictionary *self, NSDictionary *contents)
-{
-	if (contents == nil) {
-		[self release];
-		return nil;
+	if ((self = [super init])) {
+		_dictionary = [[NSDictionary alloc] init];
 	}
-	self = [self initWithDictionary:contents];
-	[contents release];
 	return self;
-}
-
-- (instancetype)initWithContentsOfFile:(NSString *)path
-{
-	return CNWrappedDictionaryInitWithContents(self, [[NSDictionary alloc] initWithContentsOfFile:path]);
-}
-
-- (instancetype)initWithContentsOfURL:(NSURL *)url
-{
-	return CNWrappedDictionaryInitWithContents(self, [[NSDictionary alloc] initWithContentsOfURL:url]);
-}
-
-- (instancetype)initWithContentsOfURL:(NSURL *)url error:(NSError **)error
-{
-	return CNWrappedDictionaryInitWithContents(self, [[NSDictionary alloc] initWithContentsOfURL:url error:error]);
 }
 
 - (void)dealloc
@@ -667,11 +639,6 @@ static id CNWrappedDictionaryInitWithContents(CNWrappedDictionary *self, NSDicti
 - (NSEnumerator *)keyEnumerator
 {
 	return [_dictionary keyEnumerator];
-}
-
-- (id)copyWithZone:(NSZone *)zone
-{
-	return [self retain];
 }
 @end
 CONTACTSFOUNDATION_FWD_CLASS(CNWrappingCancelableToken)
