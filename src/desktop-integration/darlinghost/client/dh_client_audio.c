@@ -12,6 +12,7 @@
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #define MAGIC 0x41554431u
 #define SPIN_NS 20000000ull /* a clock page whose writer stays in the middle of a write this long is a fault of the provider */
@@ -130,6 +131,9 @@ int32_t dh_audio_open_ex(uint32_t conn, dh_audio_desc *d, uint32_t xflags, uint3
 	return r;
 }
 
+#ifdef DHA_TEST_HOOKS
+void (*dha_test_after_wait)(void); // test builds only: called once right after the wait of a write ran out, before the last look at the ring
+#endif
 int32_t dh_audio_write(uint32_t conn, uint32_t ch, const void *frames, uint32_t buf_bytes, uint32_t timeout_us, uint32_t *frames_written)
 {
 	uint64_t end = timeout_us == DH_WAIT_FOREVER ? 0 : dh_bell_now_ns() + (uint64_t)timeout_us * 1000; // the one deadline, taken first
@@ -154,11 +158,12 @@ int32_t dh_audio_write(uint32_t conn, uint32_t ch, const void *frames, uint32_t 
 		uint64_t t = dh_bell_now_ns();
 		if (late || (timeout_us != DH_WAIT_FOREVER && t >= end)) { r = DH_E_TIMEOUT; break; }
 		r = dh_cchan_wait(c, 0, timeout_us == DH_WAIT_FOREVER ? DH_WAIT_FOREVER : (uint32_t)((end - t + 999) / 1000));
-		if (r == DH_E_TIMEOUT) { late = 1; r = DH_OK; } // one more look at the ring: space may have come at the last moment
-		else if (r) { // HANDLE from a wait that this process did not end is not proof that the provider lives (its ports go one by one): what the next request says
-			if (r == DH_E_HANDLE && !dh_cchan_closing(c)) { int32_t g = dh_conn_check(conn, 1); if (g) r = g; }
-			break;
-		}
+		if (r == DH_E_TIMEOUT) { // one more look at the ring: space may have come at the last moment
+			late = 1; r = DH_OK;
+#ifdef DHA_TEST_HOOKS
+			if (dha_test_after_wait) { void (*h)(void) = dha_test_after_wait; dha_test_after_wait = 0; h(); }
+#endif
+		} else if (r) break; // DH_E_HANDLE here means this process ended the channel or the connection; a provider that ends says so with the next request (dh_call), not through this wait
 	}
 	*frames_written = done;
 	dh_cchan_leave(c);
@@ -255,29 +260,22 @@ int32_t dh_audio_close(uint32_t conn, uint32_t ch)
 // The program never sees the handle. The entry ends with the channel: the record's free_kind (connection end, close) clears it, and a fork clears them all in the child.
 // A failed open leaves nothing and the next call tries again. A question that times out leaves the channel: the next question uses it.
 #define QMAGIC 0x41555131u
-struct qent { struct qent *next; int used, busy; uint32_t conn, ch; uint64_t qid, seq; int32_t rc; dh_audio_device_info res; };
+struct qent { struct qent *next; int used, busy; uint32_t conn, ch; pid_t pid; uint64_t qid, seq, gen; int32_t rc; dh_audio_device_info res; };
 struct qstate { uint32_t magic; struct qent *e; uint64_t qid; }; // the kind of the channel record; magic first, like struct au
 static pthread_mutex_t qmu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t qcv = PTHREAD_COND_INITIALIZER;
 static struct qent *qlist; // entries are never freed: one per connection that asked, reused when it is gone
 static uint64_t qserial;
-static pthread_once_t qatfork_once = PTHREAD_ONCE_INIT;
+static uint64_t qgen;
 
 static void qfree(void *p) // the record is gone (connection ended, or closed): its entry no longer names a channel
 {
 	struct qstate *st = p; if (!st) return;
-	pthread_mutex_lock(&qmu);
-	if (st->e->ch && st->e->qid == st->qid) { st->e->ch = 0; if (!st->e->busy) st->e->used = 0; }
+	pthread_mutex_lock(&qmu); // an entry of a parent process (after fork) is not ours: its rights are the parent's
+	if (st->e->pid == getpid() && st->e->ch && st->e->qid == st->qid) { st->e->ch = 0; if (!st->e->busy) st->e->used = 0; }
 	pthread_mutex_unlock(&qmu);
 	free(st);
 }
-static void qchild(void) // after a fork the connections of the parent are not ours: no entry, nothing waiting
-{
-	pthread_mutex_t m = PTHREAD_MUTEX_INITIALIZER; pthread_cond_t c = PTHREAD_COND_INITIALIZER; qmu = m; qcv = c;
-	for (struct qent *e = qlist; e; e = e->next) { e->used = 0; e->busy = 0; e->ch = 0; }
-}
-static void qatfork(void) { dh_fork_hook(qchild); }
-
 static int32_t query_open(struct qent *e, uint32_t conn, uint32_t *ch)
 {
 	dha_open q; dh_reply_buf m; mach_port_t rx, tx, none = MACH_PORT_NULL; int32_t r;
@@ -334,17 +332,20 @@ int32_t dh_audio_get_device(uint32_t conn, dh_audio_device_info *out)
 	int32_t r;
 	if (!out) return DH_E_INVAL;
 	if ((r = dh_conn_check(conn, 1))) return r;
-	pthread_once(&qatfork_once, qatfork);
 	pthread_mutex_lock(&qmu);
+	pid_t me = getpid(); // an entry that another process made (we are a child after fork) names rights that are not ours: it is free, and we never touch them
+	for (struct qent *p = qlist; p; p = p->next) if (p->used && p->pid != me) { p->used = 0; p->busy = 0; p->ch = 0; }
 	struct qent *e = NULL, *spare = NULL;
 	for (struct qent *p = qlist; p; p = p->next) { if (p->used && p->conn == conn) e = p; else if ((!p->used || (!p->busy && !p->ch)) && !spare) spare = p; } // free, or an entry with no channel that nobody waits on
 	if (!e) {
 		if (!spare) { spare = calloc(1, sizeof *spare); if (!spare) { pthread_mutex_unlock(&qmu); return DH_E_PROVIDER; } spare->next = qlist; qlist = spare; }
-		e = spare; e->used = 1; e->busy = 0; e->conn = conn; e->ch = 0; e->seq = 0;
+		e = spare; e->used = 1; e->busy = 0; e->conn = conn; e->ch = 0; e->pid = me; e->gen = ++qgen; e->seq++; // seq only rises; gen names this use of the entry
+		pthread_cond_broadcast(&qcv);
 	}
 	if (e->busy) { // a question of this connection is on its way: share its answer
-		uint64_t mine = e->seq;
-		while (e->busy && e->seq == mine) pthread_cond_wait(&qcv, &qmu);
+		uint64_t mine = e->seq, g = e->gen;
+		while (e->busy && e->seq == mine && e->gen == g) pthread_cond_wait(&qcv, &qmu);
+		if (e->gen != g || e->pid != me) { pthread_mutex_unlock(&qmu); return DH_E_HANDLE; } // the entry went to another connection meanwhile: not its answer
 		r = e->rc; if (!r) *out = e->res;
 		pthread_mutex_unlock(&qmu);
 		return r;
