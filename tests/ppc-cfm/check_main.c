@@ -5,6 +5,8 @@
    initialization block is read back from the memory the launcher gave it. */
 #define _GNU_SOURCE
 #include "cfm_host_posix.h"
+#include "cfm_fragments.h"
+#include "cfm_launch.h"
 #include "cfm_initblock.h"
 #include "cfm_low_probe.h"
 #include "cfm_main.h"
@@ -583,6 +585,24 @@ static void test_sysv(void)
 	CHECK("an application of StdCLib: 'sysv' is set once, to 0x0810, before it runs",
 		run(path, &h) == 0 && call_count == 1 && gestalt_calls == 1 && gestalt[0].selector == 0x73797376u
 		&& gestalt[0].value == 0x0810 && gestalt[0].guest_calls == 0);
+
+	/* an import library of the program's files: its initialization routine already sees the value */
+	{
+		static struct cfm_fragments table;
+		static struct cfm_fragment library;
+		static uint8_t image[FX_MAX];
+		struct cfm_error e;
+
+		new_host(&h);
+		h.set_gestalt = fake_set_gestalt;
+		len = fixture_build("lifecycle", image, sizeof image);
+		CHECK("a library waits for its initialization", cfm_fragments_init(&table, &h)
+			&& cfm_prepare(image, len, &h, &library, &e) == CFM_OK && cfm_fragments_add_library(&table, "Lib", &library) != NULL);
+		cfm_main_set_fragments(&table);
+		CHECK("'sysv' is set before it", run(path, &h) == 0 && call_count == 2 && calls[0].arg != 0 && gestalt_calls == 1 && gestalt[0].guest_calls == 0);
+		cfm_main_set_fragments(NULL);
+		cfm_posix_run_term();
+	}
 
 	new_host(&h);
 	h.set_gestalt = fake_set_gestalt;
