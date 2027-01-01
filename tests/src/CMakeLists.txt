@@ -3189,7 +3189,9 @@ if (TARGET Finder)
 	darling_guest_test(finder_window DISPLAY ARC ARCHS x86_64 LIBRARIES AppKit CoreServices ImageIO)
 	if (TARGET finder_window_x86_64)
 		set(folder_view_sources "${CMAKE_SOURCE_DIR}/src/Finder")
-		target_include_directories(finder_window_x86_64 PRIVATE "${folder_view_sources}")
+		# darling/commpage_caps.h, for LSUnsupportedReason.h
+		target_include_directories(finder_window_x86_64 PRIVATE "${folder_view_sources}"
+			"${CMAKE_SOURCE_DIR}/src/external/xnu/darling/include")
 		target_sources(finder_window_x86_64 PRIVATE
 			"${folder_view_sources}/FinderContextMenu.m"
 			"${folder_view_sources}/FinderDirectory.m"
