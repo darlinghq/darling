@@ -48,7 +48,7 @@ static void audit_reply(const mach_msg_header_t *h)
 	aud_rights += (int)d;
 	if (h->msgh_remote_port != MACH_PORT_NULL) aud_bad++; // the sender's own port would arrive here
 	if (h->msgh_id == DH_MSG_CONNECT_REPLY) { if (d > 1) aud_bad++; } else if (d || (h->msgh_bits & MACH_MSGH_BITS_COMPLEX)) aud_bad++;
-	if (h->msgh_id != DH_MSG_CONNECT_REPLY && h->msgh_id != DH_MSG_PING_REPLY) aud_bad++; // and no other reply id exists in H0
+	if (h->msgh_id != DH_MSG_CONNECT_REPLY && h->msgh_id != DH_MSG_PING_REPLY && h->msgh_id != DH_MSG_CONN_PING_REPLY) aud_bad++; // and no other reply id exists in H0
 }
 // Whatever ends this program (bound's TERM, a crash, ^C), the provider (SIGKILL ends a stopped one too) and the --client processes go with it.
 static void on_kill(int sig) { if (prov > 0) kill(prov, SIGKILL); for (int i = 0; i < nkids; i++) if (kids[i] > 0) kill(kids[i], SIGKILL); _exit(128 + sig); }
@@ -429,11 +429,11 @@ int main(int argc, char **argv)
 	  expect("caps: all released", conns, 0); }
 	expect("caps: refusals leave no port growth", quiet(0), 0);
 
-	rebase(); cp = newport(); connect_ex(svc, cp, DH_API_VERSION, 0, &r); conn = r.conn; // CONN_PING: dropped, no reply
+	rebase(); cp = newport(); connect_ex(svc, cp, DH_API_VERSION, 0, &r); conn = r.conn; // CONN_PING: answered by the core when it carries a reply right, else dropped
 	rebase(); memset(&B, 0, sizeof B);
-	int sent, seen = reply_seen(conn, DH_MSG_CONN_PING, 24, 0, &sent);
+	int sent, seen = reply_seen(conn, DH_MSG_CONN_PING, 24, 0, &sent) && B.h.msgh_id == DH_MSG_CONN_PING_REPLY && B.h.msgh_size == 24;
 	for (int i = 0; i < 20; i++) { memset(&B, 0, sizeof B); post(conn, DH_MSG_CONN_PING, 24, 0, 0); }
-	settle(); expect("conn ping: no reply", seen + sent, 0); expect("conn ping: connection alive, no port growth", quiet(1), 0);
+	settle(); expect("conn ping: with a reply right the core answers, id 1104 and 24 bytes", seen && !sent, 1); expect("conn ping: connection alive, no port growth", quiet(1), 0);
 	td = count("reason=disconnect"); drop(conn); wait_for("reason=disconnect", td + 1); freeport(cp);
 
 	rebase(); { // hostile messages: dropped, no reply, no connection, no port growth
