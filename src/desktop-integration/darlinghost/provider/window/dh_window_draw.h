@@ -9,6 +9,11 @@ extern const dhw_seam dh_window_draw_seam;
 // Tests only: a hook that sees the dh_draw trace points (DHD_T_*) on the window's event queue, and a switch for the CRC of each drawn surface.
 extern void (*dh_window_draw_hook)(int trace_point);
 extern int dh_window_draw_crc;
+#ifdef DHW_TEST_HOOKS // only in a test build (window.sh adds the define): the product build has neither
+#include <IOSurface/IOSurfaceRef.h>
+extern int (*dh_window_draw_fail)(void *ctx);      // handed to dhd_test_fail of each new window: while it returns nonzero, IOSurface creation fails
+extern void (*dh_window_draw_handed)(IOSurfaceRef s); // sees each surface at its hand-over (a test makes it look in use)
+#endif
 typedef struct dh_window_draw_last { uint32_t count, w, h, crc, busy, limit, idle_first, busy_ms_max; } dh_window_draw_last;
 // limit: how many draws answered LIMIT; idle_first: the idle calls that followed a hand-over (one each); busy_ms_max: the longest BUSY retry.
 void dh_window_draw_set_cap(uint64_t bytes); // the provider-wide limit of surface bytes, a policy; before the first window opens

@@ -32,7 +32,7 @@ export ASAN_OPTIONS="detect_leaks=0:symbolize=${DH_SYMBOLIZE:-0}${ASAN_OPTIONS:+
 export TSAN_OPTIONS="symbolize=${DH_SYMBOLIZE:-0}${TSAN_OPTIONS:+:$TSAN_OPTIONS}"
 export UBSAN_OPTIONS="symbolize=${DH_SYMBOLIZE:-0}${UBSAN_OPTIONS:+:$UBSAN_OPTIONS}"
 bad=0; n=0
-CF=(-arch "$ARCH" -std=c11 -O2 -Wall -Wextra -Werror)
+CF=(-arch "$ARCH" -std=c11 -O2 -Wall -Wextra -Werror -DDHW_TEST_HOOKS)
 bounded() { perl -e 'alarm shift; exec @ARGV' "$@"; }
 # case_expect: cases a section prints; a wrong count (a test that stopped early) fails the run
 XSRC=() # more files of the same directory for the test being built (the window kind and the stand-ins)
@@ -388,7 +388,7 @@ typedef struct { dh_win'
 		;;
 	wdraw)
 		XSRC=(dh_window.c dh_region.c region_wrap.c mock_core.c dh_window_draw.c dh_draw.c)
-		section wdraw win_draw 13
+		section wdraw win_draw 18
 		W=dh_window_draw.c
 		mut win_draw $W "draw: released with no doorbell, the retry draws the frame" '		*retry_ms = x->backoff_ms;
 		return DHW_DRAW_RETRY;' '		return DHW_DRAW_DONE;'
@@ -398,6 +398,9 @@ typedef struct { dh_win'
 		mut win_draw $W "draw: one idle call follows each hand-over" '	x->idle_due = 1; x->idle_tries = 0; x->idle_ms = 0;' '	x->idle_tries = 0; x->idle_ms = 0;'
 		mut win_draw $W "draw: a window at LIMIT draws when another window closes" '	if (lim_used() < before) lim_wake_all(NULL);' '	(void)before;'
 		mut win_draw $W "draw: a window at LIMIT draws when another window shrinks" '	if (lim_used() < before) lim_wake_all(x);' '	(void)before;'
+		mut win_draw $W "seam: IDLE retries double" 'x->idle_ms = x->idle_ms ? (x->idle_ms < 512 ? x->idle_ms * 2 : 512) : 16;' 'x->idle_ms = 16;'
+		mut win_draw $W "seam: IDLE stops after 6 tries" 'if (r.retry_ms && x->idle_tries < 6) {' 'if (r.retry_ms && x->idle_tries < 60) {'
+		mut win_draw $W "seam: ERR with no retry time waits for the next present" '		if (r.retry_ms) { *retry_ms = r.retry_ms; return DHW_DRAW_RETRY; }' '		{ *retry_ms = r.retry_ms ? r.retry_ms : 1000; return DHW_DRAW_RETRY; }'
 		mutasan win_draw dh_window.c "a retry timer without a reference (use after free)" 'if (go) { w->retry_armed = 1; hold(w); }' 'if (go) { w->retry_armed = 1; }' '	pump(w);
 	put(w);
 }

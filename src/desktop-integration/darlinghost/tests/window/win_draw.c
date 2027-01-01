@@ -2,6 +2,7 @@
 // win_draw: the window kind with the real draw engine behind the seam (dh_window_draw.c, dh_draw.c): a frame is drawn, a draw or a retry is
 // in flight at close. Same output rules as win_test.c.
 #include "win_helpers.h"
+#include <sys/mman.h>
 #include "dh_draw.h"
 #include "dh_window_draw.h"
 
@@ -27,6 +28,46 @@ static void hook(int ev) {
 	int m = atomic_load(&hook_mode);
 	if (m == 1 && ev == DHD_T_LOCKED && atomic_exchange(&hook_mode, 0)) { dispatch_semaphore_signal(entered); dispatch_semaphore_wait(gate, DISPATCH_TIME_FOREVER); }
 	if (m == 2 && ev == DHD_T_TOUCH && atomic_exchange(&hook_mode, 0)) { dhw_lock_try(hook_reg, DHW_LOCK_GUEST); dispatch_semaphore_signal(entered); } // someone else takes the lock
+}
+
+// The seam called directly, with no window: its answers (return code and retry time) can be read one by one. The hooks are test-build only.
+static IOSurfaceRef held[16]; static int nheld;
+static void on_handed(IOSurfaceRef s) { if (nheld < 16) { CFRetain(s); IOSurfaceIncrementUseCount(s); held[nheld++] = s; } } // every handed-over surface looks in use
+static atomic_int fail_on;
+static int failing(void *c) { (void)c; return atomic_load(&fail_on); }
+static void release_held(void) { for (int i = 0; i < nheld; i++) { IOSurfaceDecrementUseCount(held[i]); CFRelease(held[i]); } nheld = 0; }
+static int seam_frame(const dhw_seam *sm, void *ctx, dhw_region *r, int fresh, uint32_t *ms) { // one present and the take, then the seam's call
+	dh_present_desc d = { 32, 16, 32, 100, 0 }; dhw_wait wt = { 1000000, NULL, NULL }; dhw_frame f;
+	if (fresh) { dhw_publish(r, 64, 64, &d, pix, sizeof pix, NULL, 0, 0, &wt); dhw_take(r, 64, 64, &f); }
+	return sm->frame(ctx, fresh ? &f : NULL, ms);
+}
+static void test_seam_direct(void) {
+	const dhw_seam *sm = &dh_window_draw_seam; void *ctx = NULL; uint32_t ms = 0; int rc;
+	size_t bytes = dhw_region_bytes(64, 64);
+	dhw_region *r = mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+	dhw_seam_cfg c = { r, 64, 64, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, NULL, NULL };
+	dh_window_draw_handed = on_handed; dh_window_draw_fail = failing; atomic_store(&fail_on, 0);
+
+	// IDLE: the engine says 16 while a retired surface is still in use; the caller doubles it, 16 to 512, and stops after 6 tries.
+	sm->open(&c, &ctx); fill(32, 16, 50);
+	rc = seam_frame(sm, ctx, r, 1, &ms);
+	CHECK("seam: a first frame is drawn and nothing is retired", rc == DHW_DRAW_DONE);
+	fill(32, 16, 51); ms = 0; rc = seam_frame(sm, ctx, r, 1, &ms);
+	uint32_t seq[6] = { rc == DHW_DRAW_RETRY ? ms : 0 }; int ok = rc == DHW_DRAW_RETRY;
+	for (int k = 1; k < 6; k++) { ms = 0; rc = seam_frame(sm, ctx, r, 0, &ms); ok &= rc == DHW_DRAW_RETRY; seq[k] = ms; }
+	CHECK("seam: IDLE retries double, 16 32 64 128 256 512 ms", ok && seq[0] == 16 && seq[1] == 32 && seq[2] == 64 && seq[3] == 128 && seq[4] == 256 && seq[5] == 512);
+	ms = 0; rc = seam_frame(sm, ctx, r, 0, &ms);
+	CHECK("seam: IDLE stops after 6 tries", rc == DHW_DRAW_DONE);
+	sm->close(ctx); release_held();
+
+	// ERR without a retry time (the first surface cannot be made): nothing is retried, only a present tries again, and it draws.
+	atomic_store(&fail_on, 1); sm->open(&c, &ctx); fill(32, 16, 52); ms = 0;
+	rc = seam_frame(sm, ctx, r, 1, &ms); int rc2 = seam_frame(sm, ctx, r, 0, &ms);
+	CHECK("seam: ERR with no retry time waits for the next present", rc == DHW_DRAW_DONE && rc2 == DHW_DRAW_DONE);
+	atomic_store(&fail_on, 0); fill(32, 16, 53); uint32_t n0 = dh_window_draw_get().count; rc = seam_frame(sm, ctx, r, 1, &ms);
+	CHECK("seam: the next present draws after an ERR", dh_window_draw_get().count > n0);
+	sm->close(ctx); release_held();
+	dh_window_draw_handed = NULL; dh_window_draw_fail = NULL; munmap(r, bytes);
 }
 
 int main(void) {
@@ -73,6 +114,8 @@ int main(void) {
 	mc_close(w.ch); rc = mc_wait_closed(w.ch, 30000); w.ch = NULL;
 	CHECK("draw: close with a retry pending closes once and the timer lets go", rc == 0 && mc_closed() == cl0 + 1 && mc_violations() == 0);
 	dhw_unlock(w.reg, DHW_LOCK_GUEST); gclose(&w, 1);
+
+	test_seam_direct();
 
 	// One idle call follows each hand-over (the caller's rule for dhd_contents_set), on the draw queue, once.
 	{ dh_window_draw_last i0 = dh_window_draw_get();

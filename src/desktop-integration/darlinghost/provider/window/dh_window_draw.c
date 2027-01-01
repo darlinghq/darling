@@ -11,6 +11,10 @@
 
 void (*dh_window_draw_hook)(int trace_point);
 int dh_window_draw_crc;
+#ifdef DHW_TEST_HOOKS
+int (*dh_window_draw_fail)(void *ctx);
+void (*dh_window_draw_handed)(IOSurfaceRef s);
+#endif
 static atomic_uint n_drawn, n_busy, last_w, last_h, last_crc, n_limit, n_idle_first, n_idle_retry, busy_ms_max;
 dh_window_draw_last dh_window_draw_get(void) {
 	return (dh_window_draw_last){ atomic_load(&n_drawn), atomic_load(&last_w), atomic_load(&last_h), atomic_load(&last_crc), atomic_load(&n_busy), atomic_load(&n_limit), atomic_load(&n_idle_first), atomic_load(&busy_ms_max) };
@@ -66,6 +70,9 @@ static void lim_wake_all(wd *self) { // the counted bytes went down: one wake fo
 static void handover(void *ctx, IOSurfaceRef s, uint32_t w, uint32_t h, uint32_t scale_pct) {
 	wd *x = ctx; (void)w; (void)h; (void)scale_pct;
 	dhd_contents_set(x->d, s);
+#ifdef DHW_TEST_HOOKS
+	if (dh_window_draw_handed) dh_window_draw_handed(s);
+#endif
 	CFRelease(s);
 	x->idle_due = 1; x->idle_tries = 0; x->idle_ms = 0;
 }
@@ -80,6 +87,9 @@ static int32_t draw_open(const dhw_seam_cfg *c, void **ctx) {
 	               .host = { .ctx = x, .handover = handover, .now_ns = now_ns, .trace = trace }, .want_crc = dh_window_draw_crc };
 	x->d = dhd_new(&dc);
 	if (!x->d) { free(x); return DH_E_PROVIDER; }
+#ifdef DHW_TEST_HOOKS
+	if (dh_window_draw_fail) dhd_test_fail(x->d, dh_window_draw_fail);
+#endif
 	*ctx = x;
 	return DH_OK;
 }
