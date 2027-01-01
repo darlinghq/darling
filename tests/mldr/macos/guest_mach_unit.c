@@ -32,17 +32,26 @@ static const uint8_t ppcmsg[] = {
 	BE32(0x1103), BE32(0), 0, 0, 0x11, 0,
 	0x11, 0x22, 0x33, 0x44, BE32(0x2203), 0, 3, 0x11, 4, BODY };
 
+/* the AV trailer (type 7): the host's is 68 bytes with an 8-byte context, a 32-bit guest's is 64 with a 4-byte one */
+#define AUDIT(F) F(1), F(2), F(3), F(4), F(5), F(6), F(7), F(8)
+#define L(v) LE32(v)
+#define B(v) BE32(v)
+static const uint8_t trl_host[] = { L(0), L(68), L(5), L(0x1f5), L(0x14), AUDIT(L),
+	0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11, L(0x0a0b0c0d), L(0x0e0f1011) };
+static const uint8_t trl_i386[] = { L(0), L(64), L(5), L(0x1f5), L(0x14), AUDIT(L), 0x88, 0x77, 0x66, 0x55, L(0x0a0b0c0d), L(0x0e0f1011) };
+static const uint8_t trl_ppc[] = { B(0), B(64), B(5), B(0x1f5), B(0x14), AUDIT(B), 0x55, 0x66, 0x77, 0x88, B(0x0a0b0c0d), B(0x0e0f1011) };
+
 struct abi_case {
 	const char *name;
 	enum guest_mach_abi abi;
-	const uint8_t *guest, *host_of_guest, *host_recv;
-	uint32_t gsize, hsize;
+	const uint8_t *guest, *host_of_guest, *host_recv, *trl;
+	uint32_t gsize, hsize, trlsize;
 	bool be;
 };
 static const struct abi_case cases[] = {
-	{ "x86_64", GM_ABI_X86_64, host64, host64, host64, sizeof host64, sizeof host64, false },
-	{ "i386", GM_ABI_I386, i386msg, host32, host32, sizeof i386msg, sizeof host32, false },
-	{ "ppc", GM_ABI_PPC, ppcmsg, host32, host32, sizeof ppcmsg, sizeof host32, true },
+	{ "x86_64", GM_ABI_X86_64, host64, host64, host64, trl_host, sizeof host64, sizeof host64, sizeof trl_host, false },
+	{ "i386", GM_ABI_I386, i386msg, host32, host32, trl_i386, sizeof i386msg, sizeof host32, sizeof trl_i386, false },
+	{ "ppc", GM_ABI_PPC, ppcmsg, host32, host32, trl_ppc, sizeof ppcmsg, sizeof host32, sizeof trl_ppc, true },
 };
 
 static struct guest_mach mk(enum guest_mach_abi abi)
@@ -51,6 +60,8 @@ static struct guest_mach mk(enum guest_mach_abi abi)
 	return gm;
 }
 
+static void put32(uint8_t *p, uint32_t v, bool be) { for (int i = 0; i < 4; i++) p[be ? 3 - i : i] = (uint8_t)(v >> (8 * i)); }
+static uint32_t get32(const uint8_t *p, bool be) { uint32_t v = 0; for (int i = 0; i < 4; i++) v |= (uint32_t)p[be ? 3 - i : i] << (8 * i); return v; }
 
 static void fixed_inline(void)
 {
@@ -61,10 +72,22 @@ static void fixed_inline(void)
 		uint8_t h[256]; uint32_t hs = 0; struct guest_mach_send st;
 		kern_return_t kr = guest_mach_send_prepare(&gm, k->guest, k->gsize, h, sizeof h, &hs, &st);
 		CHECK(kr == MACH_MSG_SUCCESS && hs == k->hsize && !memcmp(h, k->host_of_guest, k->hsize), "%s to host kr=%#x size %u", k->name, kr, hs);
-		/* host to guest */
-		uint8_t gb[256]; uint32_t gt = 0;
-		kr = guest_mach_recv_convert(&gm, (uint8_t *)memcpy(h, k->host_recv, k->hsize), k->hsize, gb, sizeof gb, &gt);
-		CHECK(kr == MACH_MSG_SUCCESS && gt == k->gsize && !memcmp(gb, k->guest, gt), "%s from host kr=%#x total %u", k->name, kr, gt);
+		/* host to guest, every trailer size the kernel produces */
+		static const uint32_t tsz[] = { 8, 12, 20, 52, 60, 68 };
+		for (unsigned t = 0; t < 6; t++) {
+			uint8_t hb[256], gb[256], want[256];
+			memcpy(hb, k->host_recv, k->hsize);
+			memcpy(hb + k->hsize, trl_host, tsz[t]);
+			put32(hb + k->hsize + 4, tsz[t], false);
+			uint32_t gt = 0;
+			kr = guest_mach_recv_convert(&gm, hb, k->hsize + tsz[t], gb, sizeof gb, &gt);
+			/* the expected trailer: the 68-byte image cut where the kernel cuts, context narrowed for 32 bits */
+			uint32_t wt = k->abi == GM_ABI_X86_64 || tsz[t] < 60 ? tsz[t] : tsz[t] - 4;
+			memcpy(want, k->guest, k->gsize);
+			memcpy(want + k->gsize, k->trl, wt);
+			put32(want + k->gsize + 4, wt, k->be);
+			CHECK(kr == MACH_MSG_SUCCESS && gt == k->gsize + wt && !memcmp(gb, want, gt), "%s from host trailer %u kr=%#x total %u", k->name, tsz[t], kr, gt);
+		}
 	}
 }
 
@@ -80,10 +103,11 @@ static void sizes_and_errors(void)
 	CHECK(guest_mach_send_prepare(&gm, g, sizeof i386msg, h, sizeof h, &n, &st) == MACH_SEND_INVALID_TYPE, "unknown descriptor type");
 	memcpy(g, i386msg, sizeof i386msg); g[24] = 0xff;
 	CHECK(guest_mach_send_prepare(&gm, g, sizeof i386msg, h, sizeof h, &n, &st) == MACH_SEND_TOO_LARGE, "descriptor count");
-	memcpy(h, host32, sizeof host32);
+	memcpy(h, host32, sizeof host32); memcpy(h + sizeof host32, trl_host, 68); put32(h + sizeof host32 + 4, 68, false);
 	uint32_t gt = 0;
-	CHECK(guest_mach_recv_convert(&gm, h, sizeof host32, g, 50, &gt) == MACH_RCV_TOO_LARGE && gt == 60, "guest buffer too small: %u", gt);
-	CHECK(guest_mach_recv_convert(&gm, h, 40, g, sizeof g, &gt) == MACH_RCV_INVALID_DATA, "host size beyond the data");
+	CHECK(guest_mach_recv_convert(&gm, h, sizeof host32 + 68, g, 100, &gt) == MACH_RCV_TOO_LARGE && gt == 60 + 64, "guest buffer too small: %u", gt);
+	put32(h + sizeof host32 + 4, 40, false);
+	CHECK(guest_mach_recv_convert(&gm, h, sizeof host32 + 68, g, sizeof g, &gt) == MACH_RCV_INVALID_DATA, "trailer size the kernel never sends");
 }
 
 /* ---- random messages: a model, written out independently as a guest image and as a host image ---- */
@@ -117,6 +141,7 @@ static uint32_t render(const struct model *m, uint8_t *o, bool wide, bool be)
 
 static void random_inline(void)
 {
+	static const uint32_t tsz[] = { 8, 12, 20, 52, 60, 68 };
 	for (int iter = 0; iter < 3000; iter++) {
 		const struct abi_case *k = &cases[iter % 3];
 		struct guest_mach gm = mk(k->abi);
@@ -130,9 +155,19 @@ static void random_inline(void)
 		struct guest_mach_send st;
 		kern_return_t kr = guest_mach_send_prepare(&gm, g, gs, h, sizeof h, &hs, &st);
 		CHECK(kr == MACH_MSG_SUCCESS && hs == ws && !memcmp(h, want, ws), "random %d %s to host", iter, k->name);
-		uint32_t gt = 0;
-		kr = guest_mach_recv_convert(&gm, h, hs, back, sizeof back, &gt);
-		CHECK(kr == MACH_MSG_SUCCESS && gt == gs && !memcmp(back, g, gs), "random %d %s from host", iter, k->name);
+		uint32_t tz = tsz[rnd() % 6], wt = wide || tz < 60 ? tz : tz - 4, gt = 0;
+		memcpy(h + hs, trl_host, tz); put32(h + hs + 4, tz, false);
+		for (uint32_t i = 8; i < tz; i++) h[hs + i] = (uint8_t)rnd();
+		uint8_t hcopy[1200]; memcpy(hcopy, h, hs + tz);
+		kr = guest_mach_recv_convert(&gm, h, hs + tz, back, sizeof back, &gt);
+		CHECK(kr == MACH_MSG_SUCCESS && gt == gs + wt && !memcmp(back, g, gs), "random %d %s from host message", iter, k->name);
+		/* trailer word by word: words up to the audit token are byte-swapped, the context keeps its low 32 bits */
+		const uint8_t *ht = hcopy + hs, *gtp = back + gs;
+		bool ok = get32(gtp + 4, k->be) == wt && get32(gtp, k->be) == get32(ht, false);
+		for (uint32_t o = 8; o < (tz < 52 ? tz : 52); o += 4) ok &= get32(gtp + o, k->be) == get32(ht + o, false);
+		if (tz >= 60) ok &= wide ? !memcmp(gtp + 52, ht + 52, tz - 52) : get32(gtp + 52, k->be) == get32(ht + 52, false);
+		if (tz == 68 && !wide) ok &= get32(gtp + 56, k->be) == get32(ht + 60, false) && get32(gtp + 60, k->be) == get32(ht + 64, false);
+		CHECK(ok, "random %d %s trailer %u", iter, k->name, tz);
 	}
 }
 

@@ -29,7 +29,8 @@ struct guest_mach_send {
 kern_return_t guest_mach_send_prepare(const struct guest_mach *gm, const uint8_t *gmsg, uint32_t gsize,
     uint8_t *hmsg, uint32_t hcap, uint32_t *hsize, struct guest_mach_send *st);
 
-/* Host message received into hmsg (hlen bytes) to guest layout in gmsg (gcap bytes). *gtotal is the guest size.
+/* Host message received into hmsg (hlen bytes: message plus trailer) to guest layout in gmsg (gcap bytes), trailer included.
+ * A 32-bit guest's context and AV trailers are 4 bytes shorter than the host's (56 and 64, not 60 and 68). *gtotal is the guest size.
  * MACH_RCV_TOO_LARGE leaves hmsg untouched and says in *gtotal how much room the guest needs. */
 kern_return_t guest_mach_recv_convert(const struct guest_mach *gm, uint8_t *hmsg, uint32_t hlen, uint8_t *gmsg,
     uint32_t gcap, uint32_t *gtotal);

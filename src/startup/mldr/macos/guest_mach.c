@@ -6,6 +6,10 @@
 enum {
 	HDR = 24,          /* mach_msg_header_t is 24 bytes in every ABI */
 	DESC_TYPE_AT = 11, /* the descriptor type byte is at offset 11 in every descriptor of every ABI */
+	TRL_MIN = 8,       /* type and size */
+	TRL_AUDIT = 52,    /* end of the audit token: what both sides lay out alike */
+	TRL_CTX_HOST = 60, /* context trailer: adds an 8-byte context on the host, 4 bytes for a 32-bit guest */
+	TRL_AV_HOST = 68,  /* AV trailer: adds two words */
 };
 
 static bool be_of(const struct guest_mach *gm) { return gm->abi == GM_ABI_PPC; }
@@ -124,13 +128,42 @@ kern_return_t guest_mach_send_prepare(const struct guest_mach *gm, const uint8_t
 	return MACH_MSG_SUCCESS;
 }
 
+/* Host trailer to guest trailer; returns the guest trailer size or 0 for a size the kernel never produces. */
+static uint32_t trailer_from_host(const struct guest_mach *gm, const uint8_t *h, uint32_t hsz, uint8_t *g)
+{
+	const bool be = be_of(gm);
+	if (hsz != TRL_MIN && hsz != 12 && hsz != 20 && hsz != TRL_AUDIT && hsz != TRL_CTX_HOST && hsz != TRL_AV_HOST) return 0;
+	if (wide_of(gm)) {
+		memcpy(g, h, hsz);
+		return hsz;
+	}
+	uint32_t n = hsz < TRL_AUDIT ? hsz : TRL_AUDIT;
+	for (uint32_t i = 0; i < n; i += 4) wr32(g + i, rd32(h + i, false), be);
+	uint32_t gsz = hsz;
+	if (hsz >= TRL_CTX_HOST) {
+		wr32(g + 52, (uint32_t)rd64(h + 52, false), be);
+		gsz = hsz - 4;
+		if (hsz == TRL_AV_HOST) {
+			wr32(g + 56, rd32(h + 60, false), be);
+			wr32(g + 60, rd32(h + 64, false), be);
+		}
+	}
+	wr32(g + 4, gsz, be);
+	return gsz;
+}
+
 kern_return_t guest_mach_recv_convert(const struct guest_mach *gm, uint8_t *hmsg, uint32_t hlen, uint8_t *gmsg,
     uint32_t gcap, uint32_t *gtotal)
 {
 	const bool be = be_of(gm), wide = wide_of(gm);
 	if (hlen < HDR) return MACH_RCV_INVALID_DATA;
 	uint32_t hsize = rd32(hmsg + 4, false);
-	if (hsize < HDR || hsize > hlen) return MACH_RCV_INVALID_DATA;
+	if (hsize < HDR || hsize > hlen || hlen - hsize < TRL_MIN) return MACH_RCV_INVALID_DATA;
+	uint32_t hsz_trl = rd32(hmsg + hsize + 4, false);
+	if (hsz_trl > hlen - hsize) return MACH_RCV_INVALID_DATA;
+	uint8_t trl[TRL_AV_HOST];
+	uint32_t gtrl = trailer_from_host(gm, hmsg + hsize, hsz_trl, trl);
+	if (!gtrl) return MACH_RCV_INVALID_DATA;
 	/* size pass: the guest message is smaller by the descriptor difference */
 	uint32_t hi = HDR, gsz = HDR, n = 0;
 	const bool cplx = rd32(hmsg, false) & MACH_MSGH_BITS_COMPLEX;
@@ -148,7 +181,7 @@ kern_return_t guest_mach_recv_convert(const struct guest_mach *gm, uint8_t *hmsg
 			gsz += desc_size(type, wide);
 		}
 	}
-	uint32_t total = gsz + (hsize - hi);
+	uint32_t total = gsz + (hsize - hi) + gtrl;
 	*gtotal = total;
 	if (total > gcap) return MACH_RCV_TOO_LARGE;
 	hdr_copy(gmsg, be, hmsg, false);
@@ -167,5 +200,6 @@ kern_return_t guest_mach_recv_convert(const struct guest_mach *gm, uint8_t *hmsg
 	memcpy(gmsg + gsz, hmsg + hi, hsize - hi);
 	gsz += hsize - hi;
 	wr32(gmsg + 4, gsz, be);
+	memcpy(gmsg + gsz, trl, gtrl);
 	return MACH_MSG_SUCCESS;
 }

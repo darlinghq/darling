@@ -28,8 +28,10 @@ probe() { # NAME FILE SED_EXPR: the test must fail against the mutated module
 	echo "  ok: probe $1 caught ($(grep -m1 FAIL "$OUT/mt_$1.out" | sed "s|^FAIL [^ ]*/||" | cut -c1-70))"
 }
 echo "== planted defects (each must be caught)"
+probe trailer_size guest_mach.c 's/gsz = hsz - 4;/gsz = hsz;/'
 probe guarded_order guest_mach.c 's/d->name = rd32(p + (wide ? 12 : 4), be);/d->name = rd32(p + (wide ? 12 : 8), be);/'
 probe flags_order guest_mach.c 's/d->gflags = rd16(p + 8, be);/d->gflags = rd16(p + 8, false);/'
+probe audit_swap guest_mach.c 's/for (uint32_t i = 0; i < n; i += 4) wr32(g + i, rd32(h + i, false), be);/memcpy(g, h, n);/'
 probe ctx_zero guest_mach.c 's/else wr32(p, (uint32_t)d->ctx, be);/else wr32(p, 0, be);/'
 probe ctx_zero2 guest_mach.c 's/d->ctx = wide ? rd64(p, be) : rd32(p, be);/d->ctx = wide ? rd64(p, be) : rd32(p, be) \& 0xffff;/'
 echo "guest_mach_unit OK"
