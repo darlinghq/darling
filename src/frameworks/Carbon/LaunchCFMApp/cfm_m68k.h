@@ -28,6 +28,7 @@ enum cfm_m68k_status {
 	CFM_M68K_ERR_EVENT,   /* an event that a run with no budget cannot give */
 	CFM_M68K_ERR_DISPATCH, /* an imported native stub failed to dispatch or returned an error (m68k-classic C4) */
 	CFM_M68K_ERR_DEPTH,   /* CFM_M68K_MAX_DEPTH runs are under way already */
+	CFM_M68K_ERR_CPU_HALTED, /* the routine halted the CPU with a double bus fault: nothing runs after that */
 };
 
 #define CFM_M68K_MAX_ARGS 16u
@@ -142,6 +143,9 @@ struct cfm_m68k {
 	uint8_t *region;
 	uint32_t region_address, region_length, stubs, nstubs, vectors, entry, regs, stack_top;
 	struct cfm_m68k_hooks hooks;
+	int halted;               /* a run ended with POLL: the CPU is halted by a double bus fault, and the MMU it left is the context's, so no run
+	                             is started or goes on after it */
+	uint32_t halted_pc;       /* the pc of that halt, for the message of every later refusal */
 	unsigned depth;           /* the runs in progress: 0 outside cfm_m68k_exec and cfm_m68k_call */
 	uint32_t serving_sp[CFM_M68K_MAX_DEPTH];  /* A7 of each run, as of its last stop for a stub */
 	struct cfm_m68k_stub_entry *import_stubs;  /* stubs of CFM-68K imports, from CFM_M68K_FIRST_NATIVE: refused on an engine with a serve hook */

@@ -641,7 +641,11 @@ static enum cfm_m68k_status run_block(struct cfm_m68k *m, struct cfm_m68k_error 
 	unsigned depth = m->depth - 1;
 
 	for (;;) {
-		uint32_t event = m68k_run(m->ctx, regs_at(m, depth), 0);
+		uint32_t event;
+
+		if (m->halted)  /* a nested run of a serve hook halted the CPU, and the hook went on: the outer run does not */
+			return fail(err, CFM_M68K_ERR_CPU_HALTED, m->halted_pc, m->halted_pc, 0);
+		event = m68k_run(m->ctx, regs_at(m, depth), 0);
 		uint32_t pc = get32(guest(m, regs_at(m, depth)) + offsetof(struct m68k_regs, pc));
 
 		if (pc >= m->entry && pc < m->entry + ENTRY_BYTES)
@@ -681,6 +685,10 @@ static enum cfm_m68k_status run_block(struct cfm_m68k *m, struct cfm_m68k_error 
 		}
 		case M68K_EVENT_HALT:
 			return fail(err, CFM_M68K_ERR_HALT, pc, pc, 0);
+		case M68K_EVENT_POLL:  /* a run with no budget gives POLL only for a CPU that a double bus fault halted: it is never run again */
+			m->halted = 1;
+			m->halted_pc = pc;
+			return fail(err, CFM_M68K_ERR_CPU_HALTED, pc, pc, 0);
 		default:
 			return fail(err, CFM_M68K_ERR_EVENT, pc, 0, event);
 		}
@@ -701,6 +709,8 @@ enum cfm_m68k_status cfm_m68k_exec(struct cfm_m68k *m, struct cfm_m68k_cpu *cpu,
 		return fail(err, CFM_M68K_ERR_DEPTH, 0, 0, m->depth);
 	if (import_stubs_meet_hook(m))
 		return fail_dispatch(err, CFM_M68K_ERR_DISPATCH, 0, 0, 0, NULL, NULL, "import stubs and a serve hook on one engine");
+	if (m->halted)
+		return fail(err, CFM_M68K_ERR_CPU_HALTED, m->halted_pc, m->halted_pc, 0);
 	store_cpu(m, m->depth, cpu);
 	m->depth++;
 	st = run_block(m, err);
@@ -727,6 +737,8 @@ enum cfm_m68k_status cfm_m68k_call(struct cfm_m68k *m, uint32_t tvect, const uin
 		return fail(err, CFM_M68K_ERR_DEPTH, 0, 0, m->depth);
 	if (import_stubs_meet_hook(m))
 		return fail_dispatch(err, CFM_M68K_ERR_DISPATCH, 0, 0, 0, NULL, NULL, "import stubs and a serve hook on one engine");
+	if (m->halted)
+		return fail(err, CFM_M68K_ERR_CPU_HALTED, m->halted_pc, m->halted_pc, 0);
 	/* p. 5-5, 5-7: right to left, the hidden result pointer after every visible argument, the return address last */
 	for (i = nargs; i > 0; i--) {
 		sp -= 4;
@@ -797,6 +809,9 @@ int cfm_m68k_error_message(const struct cfm_m68k_error *e, char *buf, size_t cap
 			(unsigned)e->value);
 	case CFM_M68K_ERR_HALT:
 		return snprintf(buf, cap, "68k code executed STOP at 0x%08x and nothing can wake it", (unsigned)e->address);
+	case CFM_M68K_ERR_CPU_HALTED:
+		return snprintf(buf, cap, "68k code halted its CPU with a double bus fault at 0x%08x (the MMU was on); nothing can run after that",
+			(unsigned)e->address);
 	case CFM_M68K_ERR_STOPPED:
 		return snprintf(buf, cap, "68k code at 0x%08x: %s", (unsigned)e->pc, e->text);
 	case CFM_M68K_ERR_EVENT:
