@@ -178,7 +178,7 @@ static void errors()
 			Io io;
 			const AudioDeviceIOProcID id = mk(w, io);
 			w.ensure();
-			fake->openScript.push_back(rc);
+			fake->script(fake->openScript, rc);
 			char name[64]; snprintf(name, sizeof name, "open fails with %d", rc);
 			CHECK(std::string(name) + ": start fails", w.dev()->start(id, nullptr, 0) != 0, 1);
 			CHECK(std::string(name) + ": nothing runs or stays open", w.dev()->running() + liveNow() + io.calls, 0);
@@ -189,7 +189,7 @@ static void errors()
 		const AudioDeviceIOProcID id = mk(w, io);
 		w.ensure();
 		DHGetTuning().limitRetryMs = 30;
-		for (int i = 0; i < 500; i++) fake->openScript.push_back(DH_E_LIMIT);
+		for (int i = 0; i < 500; i++) fake->script(fake->openScript, DH_E_LIMIT);
 		CHECK("open stays LIMIT: start fails", w.dev()->start(id, nullptr, 0), kAudioHardwareNotRunningError);
 		CHECK("a start with no such ID", w.dev()->start(reinterpret_cast<AudioDeviceIOProcID>(99), nullptr, 0), paramErr);
 	}
@@ -212,7 +212,7 @@ static void errors()
 			const AudioDeviceIOProcID id = mk(w, io);
 			CHECK(std::string(c.name) + ": start", w.dev()->start(id, nullptr, 0), 0);
 			waitFor([&] { return io.calls >= 3; });
-			if (c.onWrite && !c.rc) fake->overCount = true; else (c.onWrite ? fake->writeScript : fake->clockScript).push_back(c.rc);
+			if (c.onWrite && !c.rc) fake->overCount = true; else fake->script(c.onWrite ? fake->writeScript : fake->clockScript, c.rc);
 			if (c.ends)
 			{
 				CHECK(std::string(c.name) + ": the client is told", waitFor([&] { return l.stopped == 1; }), 1);

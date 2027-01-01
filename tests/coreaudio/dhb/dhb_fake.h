@@ -3,6 +3,7 @@
 // (consumed <= frames; frames - consumed is the silence played before that frame; the pair is that of the START of the device block),
 // not from what the backend expects. A consumer thread plays a period every period of real time; offscreen, nothing plays until pull().
 #pragma once
+#include <unistd.h>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -20,9 +21,12 @@ struct Fake
 	std::mutex mu;
 	std::condition_variable cv;
 	std::map<uint32_t, Chan> ch;
-	uint32_t nextCh = 1, rate = 48000, period = 480, latencyUs = 20000, mode = 0;
-	int32_t connectRc = DH_OK, stickyWrite = DH_OK, stickyClock = DH_OK;
-	bool gone = false, partialOk = false, autoPlay = true, record = false, overCount = false;
+	uint32_t nextCh = 1, latencyUs = 20000;
+	// what a test changes while the backend's threads run
+	std::atomic<uint32_t> rate{48000}, period{480}, mode{0};
+	std::atomic<int32_t> connectRc{DH_OK}, stickyWrite{DH_OK}, stickyClock{DH_OK};
+	std::atomic<bool> gone{false}, partialOk{false}, autoPlay{true}, record{false}, overCount{false}, starve{false};
+	const pid_t owner = getpid(); // a call from a forked child is a defect of the backend
 	std::deque<int32_t> openScript, writeScript, clockScript; // the next results, then the model
 	std::atomic<int> connects{0}, opens{0}, closes{0}, writes{0}, clocks{0};
 	std::atomic<bool> quit{false};
@@ -35,8 +39,11 @@ struct Fake
 	static uint32_t pow2(uint32_t n) { uint32_t p = 256; while (p < n) p <<= 1; return p; }
 	uint32_t live() { uint32_t n = 0; for (auto &c : ch) if (c.second.open || std::chrono::steady_clock::now() < c.second.closedAt + std::chrono::milliseconds(20)) n++; return n; }
 
+	void script(std::deque<int32_t> &q, int32_t rc) { std::lock_guard<std::mutex> g(mu); q.push_back(rc); }
+	void own() { if (getpid() != owner) _exit(99); }
 	int32_t connect(uint32_t *conn, uint32_t *m)
 	{
+		own();
 		connects++;
 		std::lock_guard<std::mutex> g(mu);
 		if (connectRc != DH_OK) return connectRc;
@@ -45,6 +52,7 @@ struct Fake
 	}
 	int32_t open(uint32_t conn, dh_audio_desc *d, uint32_t *c)
 	{
+		own();
 		opens++;
 		std::lock_guard<std::mutex> g(mu);
 		if (!openScript.empty()) { int32_t rc = openScript.front(); openScript.pop_front(); if (rc) return rc; }
@@ -63,9 +71,11 @@ struct Fake
 	}
 	int32_t write(uint32_t, uint32_t c, const void *buf, uint32_t bytes, uint32_t timeout_us, uint32_t *done)
 	{
+		own();
 		writes++;
 		std::unique_lock<std::mutex> g(mu);
 		*done = 0;
+		if (starve) { g.unlock(); std::this_thread::sleep_for(std::chrono::milliseconds(2)); return DH_E_TIMEOUT; }
 		if (!writeScript.empty()) { int32_t rc = writeScript.front(); writeScript.pop_front(); if (rc) return rc; }
 		if (stickyWrite) return stickyWrite;
 		if (gone) return DH_E_PROVIDER_GONE;
@@ -95,6 +105,7 @@ struct Fake
 	}
 	int32_t clock(uint32_t, uint32_t c, dh_audio_clock_t *o)
 	{
+		own();
 		clocks++;
 		std::lock_guard<std::mutex> g(mu);
 		if (!clockScript.empty()) { int32_t rc = clockScript.front(); clockScript.pop_front(); if (rc) return rc; }
@@ -114,6 +125,7 @@ struct Fake
 	}
 	int32_t close(uint32_t, uint32_t c)
 	{
+		own();
 		closes++;
 		std::lock_guard<std::mutex> g(mu);
 		auto it = ch.find(c);

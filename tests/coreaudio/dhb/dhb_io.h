@@ -64,6 +64,8 @@ struct Listener
 	}
 };
 
+static inline void sleepMs(int ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
+
 static inline bool waitFor(const std::function<bool()> &f, int ms = 3000)
 {
 	for (int i = 0; i < ms; i++) { if (f()) return true; std::this_thread::sleep_for(std::chrono::milliseconds(1)); }

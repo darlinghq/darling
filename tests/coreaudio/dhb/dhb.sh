@@ -10,7 +10,7 @@ ONLY=; SAN=; ARCH=$(uname -m); MUT=0
 while [ $# -gt 0 ]; do case "$1" in --only) ONLY=$2; shift ;; --tsan) SAN="-fsanitize=thread" ;; --asan) SAN="-fsanitize=address,undefined -fno-sanitize-recover=all" ;; --arch) ARCH=$2; shift ;; --mutants) MUT=1 ;; *) echo "usage: dhb.sh [--only link] [--tsan|--asan] [--arch A] [--mutants]" >&2; exit 2 ;; esac; shift; done
 W=$(mktemp -d "${TMPDIR:-/tmp}/dhb.XXXXXX"); trap 'rm -rf "$W"' EXIT
 build() { # $1 output, $2 the CoreAudio source directory (the mutants use a copy)
-	local ca=$2 src=("$2/AudioHardwareImpl.cpp" "$2/AudioHardwareStream.cpp" "$2/AudioHardwareListenerRegistry.cpp" "$D/dhb_test.cpp" "$D/dhb_streams.cpp") f
+	local ca=$2 src=("$2/AudioHardwareImpl.cpp" "$2/AudioHardwareStream.cpp" "$2/AudioHardwareListenerRegistry.cpp" "$D/dhb_test.cpp" "$D/dhb_streams.cpp" "$D/dhb_deaths.cpp" "$D/dhb_races.cpp") f
 	for f in "$ca"/darlinghost/*.cpp; do case "$f" in */DHApiReal.cpp) ;; *) src+=("$f") ;; esac; done # the test has its own DHGetApi
 	clang++ -arch "$ARCH" -std=c++17 -O1 -g -Wall -Wextra -Wno-unused-parameter -Wno-error=unused-variable -Werror $SAN -I"$REPO/src/CoreAudio/include" \
 		-I"$REPO/src/frameworks/CoreServices/include" -I"$ca" -I"$ca/darlinghost" -I"$DH" -I"$D" -framework CoreFoundation "${src[@]}" -o "$1"
@@ -20,6 +20,7 @@ build "$W/t" "$CA" 2> "$W/build.log" || { echo "FAIL build"; head -20 "$W/build.
 if [ $MUT = 1 ]; then
 	# Each planted defect: a sed edit of one backend file, a build, and the named check must fail.
 	mutant() { # name, file, sed expression, the check that must be red, the section of dhb_test that has it
+		[ -z "${MUTNAME:-}" ] || case "$1" in *"$MUTNAME"*) ;; *) return 0;; esac # MUTNAME=stall: only defects with that word in the name
 		[ -z "${MUTSEC:-}" ] || [ "$5" = "$MUTSEC" ] || return 0 # MUTSEC=streams: only the defects of that section
 		rm -rf "$W/m"; cp -R "$CA" "$W/m"
 		sed "$3" "$W/m/darlinghost/$2" > "$W/m/darlinghost/$2.new" && mv "$W/m/darlinghost/$2.new" "$W/m/darlinghost/$2"

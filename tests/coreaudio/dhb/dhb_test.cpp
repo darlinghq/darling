@@ -51,7 +51,7 @@ void link()
 	}
 	{	// the first open fails because the Mac has no output: none, later yes
 		World w;
-		fake->openScript.push_back(DH_E_PROVIDER);
+		fake->script(fake->openScript, DH_E_PROVIDER);
 		CHECK("open fails with DH_E_PROVIDER: none", w.ensure(), kDHNone);
 		sleepMs(100);
 		CHECK("and then it works", w.ensure(), kDHReady);
@@ -68,7 +68,7 @@ void link()
 	}
 	{	// an open right after a close can be DH_E_LIMIT: tried again for a short time
 		World w;
-		for (int i = 0; i < 5; i++) fake->openScript.push_back(DH_E_LIMIT);
+		for (int i = 0; i < 5; i++) fake->script(fake->openScript, DH_E_LIMIT);
 		CHECK("LIMIT then ok", w.ensure(), kDHReady);
 		CHECK("five refused, one taken", fake->opens, 6);
 	}
@@ -174,6 +174,8 @@ int main(int argc, char **argv)
 	if (on("link")) link();
 	if (on("props")) props();
 	if (on("streams")) streams();
+	if (on("deaths")) deaths();
+	if (on("races")) races();
 	printf("%d checks, %d failed\n", ran, failed);
 	return failed ? 1 : 0;
 }

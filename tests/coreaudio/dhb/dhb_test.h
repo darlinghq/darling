@@ -46,3 +46,5 @@ static inline UInt32 getSize(AudioHardwareImpl *o, AudioObjectPropertySelector s
 void link();
 void props();
 void streams();
+void deaths();
+void races();

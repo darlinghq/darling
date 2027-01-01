@@ -26,3 +26,9 @@ mutant "a provider that over-counts is believed" AudioHardwareStreamDH.cpp 's/if
 mutant "a failed stream is not announced" AudioHardwareImplDHIO.cpp 's/notifyPropertyChanged(kAudioDevicePropertyIOStoppedAbnormally);//' "write INVAL: the client is told" streams
 mutant "the channel of a bad open stays open" AudioHardwareImplDHIO.cpp 's/auto fail = \[\&\](OSStatus status) { DHGetApi().close(h.conn, ch); return done(status); };/auto fail = [\&](OSStatus status) { return done(status); };/' "rate 1e6 at start: its channel is closed" streams
 mutant "the rate of a running channel is not watched" AudioHardwareStreamDH.cpp 's/if (raw.rate_hz != m_p.rate) {/if (false) {/' "rate of a running channel changes: it ends" streams
+mutant "no check after a disconnect" AudioHardwareImplDHIO.cpp 's/if (DHEnsure(&h) == kDHReady)/if (false)/' "cut and no device: told" deaths
+mutant "too many channels is a dead device" AudioHardwareImplDHIO.cpp 's/rc != DH_E_LIMIT \&\& rc != DH_E_TIMEOUT/true/' "cut and LIMIT: the device is not dead" deaths
+mutant "a stall is not detected" AudioHardwareStreamDH.cpp 's/!m_p.offscreen \&\& armed \&\&/!m_p.offscreen \&\& !armed \&\& armed \&\&/' "stall: the stream ends" deaths
+mutant "a slow start is a stall" AudioHardwareStreamDH.cpp 's/bool armed = false;/bool armed = true;/' "slow start: still running after five stall times" deaths
+mutant "an offscreen stream stalls" AudioHardwareStreamDH.cpp 's/!m_p.offscreen \&\& armed/armed/' "offscreen: no stall" deaths
+mutant "a forked child calls the provider" AudioHardwareImplDHIO.cpp 's/if (DHForked())/if (false)/' "fork while playing: the child's start, stop, property and destroy answer and call nothing" races
