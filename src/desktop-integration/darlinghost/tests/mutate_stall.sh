@@ -47,4 +47,6 @@ mut kept-close-not-sent client/dh_client.c 's/if (s->nkept \&\& !s->stalled \&\&
 mut close-send-timeout-lost client/dh_client.c 's/if (r != DH_E_TIMEOUT || sent) return/if (r != DH_E_TIMEOUT || 1) return/'
 mut close-size-from-reply client/dh_client.c 's/uint32_t qs = q->msgh_size;/uint32_t qs = size;/'
 mut ping-send-no-wait client/dh_client.c 's/MACH_PORT_NULL, PING_MS, MACH_PORT_NULL); \/\/ a full queue/MACH_PORT_NULL, 0, MACH_PORT_NULL); \/\/ a full queue/'
+mut request-overtakes-kept-close client/dh_client.c 's/now_ns() < until) { pthread_mutex_unlock/now_ns() < until \&\& 0) { pthread_mutex_unlock/'
+mut policy-end-marked-gives-gone client/dh_client.c 's/s->dead ? lost(s) : s->stalled ? DH_E_TIMEOUT/s->dead ? DH_E_PROVIDER_GONE : s->stalled ? DH_E_TIMEOUT/'
 exit $((bad != 0))

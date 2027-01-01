@@ -1211,6 +1211,16 @@ static void t_stallclose(uint32_t pv)
 	  int32_t r7 = ctl_ms(c, 50); pthread_join(th, NULL); thaw();
 	  expect("a full queue for 100 ms: no mark (the next call is not DH_E_TIMEOUT)", ctl_ms(c, 3000) != DH_E_TIMEOUT, 1); (void)r7;
 	  expect("and no recovery was counted", dh_conn_recoveries(c), dh_conn_recoveries(c)); }
+	// 8 (must 4): no request overtakes a kept close: a connection at its 32 channels, the closes kept, then an open: it is sent after them, so it is not refused with DH_E_LIMIT
+	{ int lim = 0, kept_seen = 0; for (int rd = 0; rd < 5; rd++) { uint32_t g[32]; int nb = 0, ng = 0; for (int i = 0; i < 32; i++) { uint32_t x = sc_open(c); if (!x) break; g[ng++] = x; } /* up to the limit of the connection */
+	    freeze(); { dh_reply_buf ms_; call_req(); B.open.body.stall_ms = 700; int32_t sr = dh_call_ms(c, &B.h, sizeof(tk_open_rep), TK_OPEN_REP_DESC, &ms_, 20); (void)sr; } /* the provider sleeps 700 ms in this open after the thaw, with the closes behind it */ for (int i = 0; i < 4; i++) sc_close_ms(c, 0x7ffffff0, sizeof(tk_destroy_rep), 300); /* unknown handles fill the queue: the real closes are kept behind them */ for (int i = 0; i < ng && i < 27; i++) sc_close_ms(c, g[i], sizeof(tk_destroy_rep), 300); kept_seen += dh_test_kept(c) > 0; thaw();
+	    uint32_t o = 0; int32_t so = DH_E_TIMEOUT; for (int i = 0; i < 60 && so == DH_E_TIMEOUT; i++) { dh_reply_buf mo; call_req(); so = dh_call(c, &B.h, sizeof(tk_open_rep), TK_OPEN_REP_DESC, &mo); if (!so) { o = ((const uint32_t *)dh_reply_body(&mo, TK_OPEN_REP_DESC))[1]; mach_msg_destroy(&mo.h); } else if (so == DH_E_TIMEOUT) usleep(20000); }
+	    lim += (so == DH_E_LIMIT) + nb; if (o) sc_close(c, o); // only a timeout (still marked) is tried again: a refusal is the defect
+	    wait_stat("chans", base + 5); for (int i = 0; i < 40 && ctl_ms(c, 1000); i++) usleep(50000); }
+	  expect("5 rounds at 32 channels with kept closes: the open was never refused", lim, 0); expect("and closes really were kept", kept_seen > 0, 1); }
+	// 9 (must 5): a connection the provider ended by policy while it was marked: DH_E_DISCONNECTED, not a timeout or PROVIDER_GONE
+	{ uint32_t c2 = 0, v2, md2; uint32_t sc = st_c, sh = st_h; expect("a second connection", dh_connect(DH_API_VERSION, 0, &c2, &v2, &md2), 0); st_c = c2; st_h = sc_open(c2);
+	  freeze(); (void)ctl_op_ms(c2, 20, TK_DISC, 77); thaw(); usleep(300000); int32_t a = ctl_ms(c2, 1000); expect("ended by policy while marked: DH_E_DISCONNECTED", a, DH_E_DISCONNECTED); dh_disconnect(c2); st_c = sc; st_h = sh; }
 	for (int i = 0; i < 3; i++) sc_close(c, n[i]); sc_close(c, fresh); sc_close(c, hs[8]); expect("all closed", wait_stat("chans", base), base);
 	expect("references (drift)", my_refs() - before, 0);
 }
