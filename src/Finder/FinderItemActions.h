@@ -53,6 +53,9 @@
 // The alert for an alias whose original can't be found
 + (NSAlert *)alertForMissingOriginalOf:(NSURL *)alias;
 
+// Opens an item with an application (nil: its own), and says why when the application cannot run on this computer
++ (void)openItem:(NSURL *)item withApplicationAtURL:(NSURL *)application;
+
 // The alert for an application that has no architecture this system can run
 + (NSAlert *)alertForUnsupportedApplication:(NSURL *)application;
 

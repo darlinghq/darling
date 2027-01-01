@@ -31,6 +31,8 @@
 #import <Foundation/NSURL.h>
 #import <AppKit/NSWorkspace.h>
 #include <CoreServices/CoreServices.h>
+#define LS_UNSUPPORTED_ALERT
+#import "../frameworks/CoreServices/src/LaunchServices/LSUnsupportedReason.h"
 
 static void usage(void);
 
@@ -296,7 +298,21 @@ int main(int argc, char *argv[])
 	if (result != noErr)
 	{
 		if (result == kLSExecutableIncorrectFormat)
-			fprintf(stderr, "The application cannot be opened: this system can run none of its architectures.\n");
+		{
+			// the application: the one named, or the file itself, or the one that opens it
+			NSURL* url = [urlsToOpen firstObject];
+			if (appname != NULL || bundle != NULL || useDefTextEditor)
+				url = nil;
+			else if (![[[url pathExtension] lowercaseString] isEqualToString: @"app"])
+				url = [[NSWorkspace sharedWorkspace] URLForApplicationToOpenURL: url];
+			NSString* name = url != nil ? [[[url path] lastPathComponent] stringByDeletingPathExtension]
+				: (appname != NULL ? [[[NSString stringWithUTF8String: appname] lastPathComponent] stringByDeletingPathExtension]
+					: @"for this item");
+			fprintf(stderr, "%s\n%s\n", [ls_unsupported_title(name) UTF8String], [ls_unsupported_reason() UTF8String]);
+			// started by the host desktop, there is no terminal to read that in
+			if (!isatty(STDERR_FILENO))
+				ls_show_unsupported_alert(name);
+		}
 		fprintf(stderr, "Failed to launch: %d\n", result);
 		return EXIT_FAILURE;
 	}

@@ -18,7 +18,6 @@
  */
 
 #import "FinderAppDelegate.h"
-#include <CoreServices/CoreServices.h>
 #import "FinderDirectory.h"
 #import "FinderItemActions.h"
 #import "FinderWindowController.h"
@@ -199,17 +198,7 @@ static NSString *FinderFolderKey(NSURL *url)
         [self reportNoApplicationForItem:item];
         return;
     }
-    if ([[item pathExtension] caseInsensitiveCompare:@"app"] != NSOrderedSame) {
-        [[NSWorkspace sharedWorkspace] openURL:item];
-        return;
-    }
-    NSError *error = nil;
-    if ([[NSWorkspace sharedWorkspace] launchApplicationAtURL:item options:NSWorkspaceLaunchDefault
-                                               configuration:@{} error:&error] == nil
-            && [[error userInfo][NSUnderlyingErrorKey] code] == kLSExecutableIncorrectFormat) {
-        [NSApp activateIgnoringOtherApps:YES];
-        [[FinderItemActions alertForUnsupportedApplication:item] runModal];
-    }
+    [FinderItemActions openItem:item withApplicationAtURL:nil];
 }
 
 // What macOS does for an item no application is set to open: an alert, which offers a search in the App Store and
@@ -235,7 +224,7 @@ static NSString *FinderFolderKey(NSURL *url)
         panel.message = [NSString stringWithFormat:@"Choose an application to open \u201c%@\u201d.",
                                                    [FinderDirectory displayNameForURL:item]];
         if ([panel runModal] == NSModalResponseOK && panel.URL != nil)
-            [[NSWorkspace sharedWorkspace] openFile:[item path] withApplication:[panel.URL path]];
+            [FinderItemActions openItem:item withApplicationAtURL:panel.URL];
     }
 }
 

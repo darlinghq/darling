@@ -220,7 +220,7 @@ void commpage_setup_arch(bool _64bit, bool emulated_x86)
 		uint8_t guests = 0;
 #if DARLING_EMU_GUEST_X86_64
 		if (!host_has_address(X86_64_COMM_PAGE_BASE_ADDRESS))
-			guests |= DARLING_COMMPAGE_ARM64_NO_X86_64;
+			guests |= DARLING_COMMPAGE_ARM64_NO_X86_64 | DARLING_COMMPAGE_ARM64_SMALL_ADDRESS_SPACE;
 #else
 		guests |= DARLING_COMMPAGE_ARM64_NO_X86_64;
 #endif
