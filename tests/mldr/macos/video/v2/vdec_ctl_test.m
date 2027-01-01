@@ -26,6 +26,7 @@ int main(int argc, char **argv)
 		t_decode(a, smp, DH_VPIX_BGRA, 0);
 		t_refuse(a);
 		t_limits(a);
+		t_same_port(a);
 		t_caps(a);
 		t_leaks(a);
 		t_undelivered(a);
