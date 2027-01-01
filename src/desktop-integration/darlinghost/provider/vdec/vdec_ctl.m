@@ -32,9 +32,15 @@ struct vsess {
 	atomic_int vt_up;
 };
 
-/* Sessions, not bytes: each one holds engine threads and a VideoToolbox session. Under the core's cap of 32 channels per connection. */
+/* Sessions, not bytes: each one holds engine threads and a VideoToolbox session. Under the core's cap of 32 channels per connection.
+ * A place is taken in open() and given back when the teardown has ended, just before dh_chan_closed: a guest that destroys and
+ * creates in a loop, or disconnects and reconnects (a new conn_id), cannot pass the caps while old sessions are still closing.
+ * A leaf mutex guards the places; a connection's entry is gone with its last session. */
 #define VDEC_MAX_PER_CONN 8u
 #define VDEC_MAX_TOTAL 32u
+static pthread_mutex_t g_places_lock = PTHREAD_MUTEX_INITIALIZER;
+static struct { uint32_t conn, n; } g_conns[VDEC_MAX_TOTAL];
+static uint32_t g_places;
 static vsess *g_live; /* control queue only */
 static atomic_int g_vt_sessions;
 static atomic_uint g_bad_releases;
@@ -93,6 +99,37 @@ static uint64_t slot_bytes_for(uint64_t w, uint64_t h, int bgra)
 {
 	uint64_t n = bgra ? align_up(w * 4, 64) * h : align_up(w, 64) * h + align_up((w + 1) / 2 * 2, 64) * ((h + 1) / 2);
 	return align_up(n, VDEC_REGION_GRANULE);
+}
+
+static int place_take(uint32_t conn)
+{
+	int ok = 0;
+	pthread_mutex_lock(&g_places_lock);
+	uint32_t i = 0, free_i = VDEC_MAX_TOTAL;
+	for (; i < VDEC_MAX_TOTAL && !(g_conns[i].n && g_conns[i].conn == conn); i++)
+		if (!g_conns[i].n && free_i == VDEC_MAX_TOTAL)
+			free_i = i;
+	if (g_places < VDEC_MAX_TOTAL && (i == VDEC_MAX_TOTAL ? free_i < VDEC_MAX_TOTAL : g_conns[i].n < VDEC_MAX_PER_CONN)) {
+		if (i == VDEC_MAX_TOTAL)
+			g_conns[i = free_i].conn = conn;
+		g_conns[i].n++;
+		g_places++;
+		ok = 1;
+	}
+	pthread_mutex_unlock(&g_places_lock);
+	return ok;
+}
+
+static void place_give(uint32_t conn)
+{
+	pthread_mutex_lock(&g_places_lock);
+	for (uint32_t i = 0; i < VDEC_MAX_TOTAL; i++)
+		if (g_conns[i].n && g_conns[i].conn == conn) {
+			g_conns[i].n--;
+			g_places--;
+			break;
+		}
+	pthread_mutex_unlock(&g_places_lock);
 }
 
 static void drop_rx(mach_port_t p)
@@ -194,19 +231,20 @@ static int32_t vdec_open(dh_chan *ch, const dh_req *q, dh_rsp *r, void **state)
 		return DH_E_INVAL;
 	if (slot_bytes > VDEC_SLOT_MAX)
 		return DH_E_LIMIT;
-	uint32_t per_conn = 0, total = 0;
-	for (vsess *l = g_live; l; l = l->next, total++)
-		per_conn += l->conn == q->conn_id;
-	if (per_conn >= VDEC_MAX_PER_CONN || total >= VDEC_MAX_TOTAL)
+	if (!place_take(q->conn_id))
 		return DH_E_LIMIT;
 	int32_t st = dh_chan_reserve(ch, ring_total + slot_bytes * slots); /* before anything is allocated */
-	if (st)
+	if (st) {
+		place_give(q->conn_id);
 		return st;
+	}
 
 	vsess *s = calloc(1, sizeof *s);
 	mach_port_t ent[VDEC_REPLY_PORTS] = { 0 }, parent = MACH_PORT_NULL;
-	if (!s)
+	if (!s) {
+		place_give(q->conn_id);
 		return DH_E_PROVIDER;
+	}
 	s->ch = ch;
 	s->conn = q->conn_id;
 	s->ring_total = ring_total;
@@ -254,6 +292,7 @@ fail:
 	if (s->rings)
 		vdec_rings_destroy(s->rings);
 	sess_free(s); /* the core destroys q->ports and gives the reserved bytes back */
+	place_give(q->conn_id);
 	return DH_E_PROVIDER;
 }
 
@@ -320,7 +359,9 @@ static void teardown(vsess *s)
 		atomic_fetch_sub(&g_vt_sessions, 1);
 	if (s->rings)
 		vdec_rings_destroy(s->rings);
+	uint32_t conn = s->conn;
 	sess_free(s);
+	place_give(conn); /* the last thing before the core hears of it */
 	dh_chan_closed(ch);
 }
 
@@ -363,9 +404,11 @@ static void vdec_close(dh_chan *ch, void *state)
 
 static int vdec_stats(char *buf, size_t n)
 {
-	unsigned sessions = 0, bad = atomic_load(&g_bad_releases);
+	unsigned sessions, bad = atomic_load(&g_bad_releases);
+	pthread_mutex_lock(&g_places_lock);
+	sessions = g_places; /* every session until its teardown has ended */
+	pthread_mutex_unlock(&g_places_lock);
 	for (vsess *s = g_live; s; s = s->next) {
-		sessions++;
 		if (s->engine) {
 			vdec_engine_stats st;
 			vdec_engine_stats_get(s->engine, &st);
