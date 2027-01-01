@@ -149,7 +149,7 @@ M = _nums() + [
  ("harness: /dev/fd symlink chain too long fails open", "gsys", "\tif (depth >= 8) return true;", "\tif (depth >= 8) return false;"),
  ("harness: relative symlink target taken from the cwd", "gsys", 'else snprintf(tgt, sizeof tgt, "%.*s%s", dlen, full, link);', 'else snprintf(tgt, sizeof tgt, "%.*s%s", dlen * 0, full, link);'),
  ("harness: directory fd not joined to the path", "gsys", 'snprintf(full, sizeof full, "%s/%s", dir, path);', 'snprintf(full, sizeof full, "%s", path);'),
- ("harness: FIOCLEX allowed on stdio", "gsys", "cmd == GS_FIOCLEX || cmd == GS_FIONCLEX ? 0 : 7", "7"),
+ ("harness: FIOCLEX allowed on stdio", "gsys", "cmd == GS_FIOCLEX || cmd == GS_FIONCLEX ? 0 : 7", "cmd == GS_FIOCLEX || cmd == GS_FIONCLEX ? 7 : 7"),
  ("libsystem: pipe carry ignored", "asm", "\tpopq %rcx\n\tjc Lseterr\n", "\tpopq %rcx\n"),
  ("libsystem: getcwd copies one byte too many", "asm", "\tcmpq %rcx, %rdx\n\tjb 3b\n", "\tcmpq %rcx, %rdx\n\tjbe 3b\n"),
  ("harness: dependency check accepts any name", "host", '|| !g_libsystem) die("no mapping', '&& 0) die("no mapping'),

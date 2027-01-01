@@ -126,7 +126,7 @@ M = _nums() + _st32() + [
  ("harness: /dev/fd symlinks not followed", "gsys", "\tconst ssize_t n = readlink(full, link, sizeof link - 1);", "\tconst ssize_t n = -1;"),
  ("harness: relative symlink target taken from the cwd", "gsys", 'else snprintf(tgt, sizeof tgt, "%.*s%s", dlen, full, link);', 'else snprintf(tgt, sizeof tgt, "%.*s%s", dlen * 0, full, link);'),
  ("harness: directory fd not joined to the path", "gsys", 'snprintf(full, sizeof full, "%s/%s", dir, path);', 'snprintf(full, sizeof full, "%s", path);'),
- ("harness: FIOCLEX allowed on stdio", "gsys", "cmd == GS_FIOCLEX || cmd == GS_FIONCLEX ? 0 : 7", "7"),
+ ("harness: FIOCLEX allowed on stdio", "gsys", "cmd == GS_FIOCLEX || cmd == GS_FIONCLEX ? 0 : 7", "cmd == GS_FIOCLEX || cmd == GS_FIONCLEX ? 7 : 7"),
  ("libsystem: pipe carry ignored", "asm", "\tint $0x80\n\tjc Lseterr\n\tmovl 4(%esp), %ecx\n", "\tint $0x80\n\tmovl 4(%esp), %ecx\n"),
  ("libsystem: getcwd copies one byte too many", "asm", "\tcmpl %ecx, %edx\n\tjb 3b\n", "\tcmpl %ecx, %edx\n\tjbe 3b\n"),
  ("harness: error does not set CF", "host", "set_carry(err != 0);", "set_carry(false);"),

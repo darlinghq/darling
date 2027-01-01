@@ -145,5 +145,6 @@ fn_mutant "a holder looks up before it waits" held "static int fd_hold(" 1 "a ho
 hang_mutant "one waiter woken, not all" "held" 1 "a waiter slept through the release of its number" \
 	'pthread_cond_broadcast(&g_fd_free)' 'pthread_cond_signal(&g_fd_free)'
 fn_mutant "FIOCLEX checks and calls in two holds" held "int guest_sys_fioclex(" 1 "a FIOCLEX changed a descriptor of the host" \
-	$'host_fd(gs, (uint32_t)fd_arg, 0);\n' $'host_fd(gs, (uint32_t)fd_arg, 0);\n\tfd_unlock();\n\tfd_lock();\n'
+	$'host_fd(gs, (uint32_t)fd_arg, ioctl_stdio(cmd));\n' $'host_fd(gs, (uint32_t)fd_arg, ioctl_stdio(cmd));\n\tfd_unlock();\n\tfd_lock();\n'
+fn_mutant "getdirentries drops the position" held "ssize_t guest_sys_getdirentries(" 1 "a held call failed" 'if (n >= 0) *pos = base;' '(void)pos;'
 echo "guest_sys_mt: ok ($HOST_ARCH)"

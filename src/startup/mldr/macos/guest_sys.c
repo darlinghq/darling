@@ -376,10 +376,14 @@ static bool stdio_refused(uint32_t cmd, bool alias)
 	return cmd == GS_FIONBIO && alias;
 }
 
+/* The stdio numbers an ioctl may name, for the check and for a call that looks the number up again. FIOCLEX and FIONCLEX
+ * change what F_SETFD changes, which stdio refuses. */
+static unsigned ioctl_stdio(uint32_t cmd) { return cmd == GS_FIOCLEX || cmd == GS_FIONCLEX ? 0 : 7; }
+
 int guest_sys_ioctl_check(const struct guest_sys *gs, uint64_t fd_arg, uint32_t cmd, const char *pc_name, uint64_t pc, int *out_fd)
 {
 	uint64_t a = (uint32_t)fd_arg;
-	int fd = guest_sys_host_fd(gs, a, cmd == GS_FIOCLEX || cmd == GS_FIONCLEX ? 0 : 7);
+	int fd = guest_sys_host_fd(gs, a, ioctl_stdio(cmd));
 	if (fd < 0 || stdio_refused(cmd, guest_sys_shares_stdio(gs, a))) return EBADF;
 	if (cmd != GS_FIONREAD && cmd != GS_FIONBIO && cmd != GS_FIOCLEX && cmd != GS_FIONCLEX &&
 	    cmd != GS_TIOCGWINSZ && cmd != GS_TIOCGETA_32 && cmd != GS_TIOCGETA_64) {
@@ -404,7 +408,7 @@ int guest_sys_fioclex(const struct guest_sys *gs, uint64_t fd_arg, uint32_t cmd)
 {
 	/* it cannot block, so the fd lock is kept over the call: no mark, and a number in a close is no longer listed */
 	fd_lock();
-	const int fd = host_fd(gs, (uint32_t)fd_arg, 0);
+	const int fd = host_fd(gs, (uint32_t)fd_arg, ioctl_stdio(cmd));
 	const int err = fd < 0 ? EBADF : ioctl(fd, cmd, NULL) != 0 ? errno : 0;
 	fd_unlock();
 	return err;

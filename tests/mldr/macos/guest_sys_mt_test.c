@@ -538,8 +538,8 @@ static int call_fionbio(uint64_t fd) { return guest_sys_fionbio(&gs, fd, 0); }
 static int call_getdirentries(uint64_t fd)
 {
 	char buf[4096];
-	int64_t pos;
-	return guest_sys_getdirentries(&gs, fd, buf, sizeof buf, &pos) < 0 ? errno : 0;
+	int64_t pos = -1;
+	return guest_sys_getdirentries(&gs, fd, buf, sizeof buf, &pos) < 0 ? errno : pos == -1 ? EIO : 0; /* the position is set */
 }
 
 static void race(const char *name, int (*call)(uint64_t), uint64_t plain)
