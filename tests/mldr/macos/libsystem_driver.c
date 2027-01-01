@@ -9,8 +9,9 @@
 #define LIBSYSTEM_INSTALL_NAME "/usr/lib/libSystem.B.dylib"
 #endif
 
-static struct macho_image exe, libs[MACHO_MAX_DEPS];
-static const struct macho_image *lib_ptrs[MACHO_MAX_DEPS];
+#define DRIVER_MAX_LIBS 8 /* an image is 256 KB; the guests of this driver name one */
+static struct macho_image exe, libs[DRIVER_MAX_LIBS];
+static const struct macho_image *lib_ptrs[DRIVER_MAX_LIBS];
 
 static int streq(const char *a, const char *b) { while (*a && *a == *b) { a++; b++; } return *a == *b; }
 
@@ -44,6 +45,7 @@ static long driver_main(long argc, char **argv)
 {
 	if (argc < 3) macho_die("usage: launcher EXE LIBSYSTEM_PATH [guest args...]");
 	macho_map_image(argv[1], &exe);
+	if (exe.ndeps > DRIVER_MAX_LIBS) macho_die("more dependencies than this driver takes");
 	for (int i = 0; i < exe.ndeps; i++) {
 		for (int j = 0; j < i; j++)
 			if (streq(exe.deps[i], exe.deps[j])) { macho_say("launcher: duplicate dependency "); macho_say(exe.deps[i]); macho_say("\n"); sys_exit(1); }
