@@ -58,6 +58,8 @@ check)
 	n=$(grep -c ' cb #' "$work/a.txt")
 	[ "$n" -gt 200 ] || fail "only $n callbacks were recorded"
 	[ "$(grep -c ' frames=' "$work/a.txt")" -eq 8 ] || fail "not all 8 clips were decoded"
+	# A format that Darling learns to produce must be replaced in seam.c, or this case tests nothing.
+	[ "$(grep -c '/unsupported create st=-' "$work/a.txt")" -eq 2 ] || fail "the unsupported format was accepted"
 	! grep ' live=' "$work/a.txt" | grep -qv ' live=0$' || fail "a frame outlives its session: $(grep ' live=' "$work/a.txt" | grep -v ' live=0$' | head -2)"
 	record "$frameworks" "$work/c.txt" sanitize && { cmp -s "$work/a.txt" "$work/c.txt" || fail "the sanitizer run prints something else"; }
 	echo "$(wc -l <"$work/a.txt") lines, $n callbacks"
