@@ -90,6 +90,7 @@ mutant "a deferred job waits for start and stop only" AudioHardwareImplDHIO.cpp 
 mutant "an entry has no child guard" AudioHardwareImplDHIO.cpp '/^	DH_CHILD_GUARD(false);$/d' "@forkguard" races
 mutant "stop waits for a start that gave up" AudioHardwareImplDHIO.cpp 's/if (!io \&\& !it->second.left)/if (!io)/' "stop and destroy do not wait for a start that gave up" life
 mutant "the deferred list is destroyed at exit" AudioHardwareImplDH.cpp 's/&g_deferMu = \*new std::mutex/ g_deferMu/' "@forkguard" races
+mutant "a waiting stop is not released by a start that gave up" AudioHardwareImplDHIO.cpp 's/ || i->second.left; });/; });/' "a stop that already waits is released when the start gives up" life
 mutant "the channel of the second open stays the job's after its close" AudioHardwareImplDHIO.cpp '/Open again, once/,/job->ch = 0;/{/job->ch = 0;/d;}' "a throw at the second open: the first channel was closed once" streams
 mutant "the channel of a rate change stays the job's after its close" AudioHardwareImplDHIO.cpp '/The default device changed since the probe/,/job->ch = 0;/{/job->ch = 0;/d;}' "a throw after a rate change: the first channel was closed once" streams
 mutant "a huge sample time of the guest is converted" AudioHardwareImplDHIO.cpp 's/if (sv \&\& !(in->mSampleTime > -9e18 \&\& in->mSampleTime < 9e18))/if (false)/' "offscreen: NaN, infinity and huge sample times are refused" times

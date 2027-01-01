@@ -293,7 +293,7 @@ OSStatus AudioHardwareImplDH::stopBody(AudioDeviceIOProcID id)
 			if (!io && !it->second.left) // an IOProc does not wait for an open; a start that gave up is not waited for either; the start sees the flag
 			{
 				const uint64_t gen = it->second.gen;
-				m_cv.wait(g, [&] { auto i = m_slots.find(id); return i == m_slots.end() || i->second.gen != gen || i->second.st != kStarting; });
+				m_cv.wait(g, [&] { auto i = m_slots.find(id); return i == m_slots.end() || i->second.gen != gen || i->second.st != kStarting || i->second.left; });
 			}
 			return kAudioHardwareNotRunningError;
 		}

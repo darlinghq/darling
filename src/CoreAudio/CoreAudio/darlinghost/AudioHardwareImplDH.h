@@ -52,7 +52,8 @@ DH_HIDDEN OSStatus DHStatus(int32_t rc);                      // an error of an 
 
 // KNOWN ISSUES (final review of T3; none stops the others, each has a cure that is not yet made)
 //  1. No thread to be had: a stop that already waits for an IOProc's stop is not woken; it waits until start, stop, destroy or running() runs the list.
-//  2. getCurrentTime and getPropertyData do not run the deferred list (they are called under a caller's lock and from audio threads).
+//  2. getCurrentTime and getPropertyData do not run the deferred list (they are called under a caller's lock and from audio threads); a read of
+//     DeviceIsRunning still does, through running().
 //  3. After a start gave up, a new start of the same ID gives paramErr until the old open has answered.
 //  4. Property reads have no budget before the device was ever seen (a connect of 2 s blocks the read; with the real client up to 10 s, once).
 //  5. A stop inside an IOProc may block the audio thread up to 50 ms if the close is slow (DHCloseBounded).

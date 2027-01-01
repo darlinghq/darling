@@ -330,6 +330,28 @@ static void hang()
 		sleepMs(1300); // the late open ends: its channel is closed
 		CHECK("the late open of a start that gave up is closed", liveNow(), 0);
 	}
+	for (int destroy = 0; destroy < 2; destroy++)
+	{	// M1, the waiting half: a stop or destroy from a second thread that already waits is released when the start gives up (open 2000 ms, budget 300 ms)
+		World w;
+		w.ensure();
+		DHGetTuning().startBudgetMs = 300;
+		Io io;
+		const AudioDeviceIOProcID id = mk(w, io);
+		fake->openDelayMs = 2000;
+		std::atomic<long> took{-1};
+		std::thread t([&] {
+			sleepMs(100);
+			const auto t0 = Clock::now();
+			if (destroy) w.dev()->destroyIOProcID(id); else w.dev()->stop(id);
+			took = msSince(t0);
+		});
+		w.dev()->start(id, nullptr, 0);
+		t.join();
+		fake->openDelayMs = 0;
+		CHECK(destroy ? "a destroy that already waits is released when the start gives up" : "a stop that already waits is released when the start gives up", took >= 0 && took < 500, 1);
+		sleepMs(2000);
+		w.dev()->destroyIOProcID(id);
+	}
 	{	// 5: a provider that is dead (not hanging) gives its error in milliseconds, for a start and for a read
 		World w;
 		w.ensure();
