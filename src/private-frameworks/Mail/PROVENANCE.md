@@ -26,3 +26,15 @@ Zero ivars, properties, protocols, or methods beyond forwarding and the ones abo
 The guest probe saw 16 of the classes conform to `NSCopying`, `NSMutableCopying`, `NSCoding` or `NSSecureCoding` (`MFAccount`, `MFCriterion`, `MFCriterionSearchContext`, `MFDeliveryAccount`, `MFIMAPAccount`, `MFLibraryIMAPStore`, `MFLibraryMessage`, `MFMailAccount`, `MFMailbox`, `MFMboxDocument`, `MFMessageRouter`, `MFMessageRule`, `MFMessageStore`, `MFPOPAccount`, `MFRemoteStoreAccount`, `MFSignature`); in this stub they do not.
 Internal layout, properties, protocols, methods of all 81 classes, and the meaning of the 14 other symbols remain unknown. The functions return `NULL`, so a caller that expects a structure or a floating-point result gets an undefined value.
 The stub has the names that the Mail app imports and the superclasses of its classes, not the rest of the `.tbd`. `MFCriterionSearchContext` is not in the `.tbd`; its name comes from the imports of the app, and the guest had it.
+
+## Mailbox and library model (`src/MFMailboxLibrary.m`)
+
+Messages that Mail sent in a Darling guest and that no class here answered. Signatures (argument and result types) are GUESS, from the names. There is no mail store. Each stub logs once that it is one.
+
+| Fact | Rung | Source |
+|---|---|---|
+| `+[MFLibrary isInitialized]` answers what `-setInitialized:` last set, and `+log` returns one log object | Rung 4 for the messages, GUESS for the behaviour | Our own implementation; the log subsystem name is ours |
+| Stubs: `+libraryStatusAsWriter:` (0), `-persistence` (`nil`), `-upgradeMessageDirectoriesIfNeeded` and `-updateDatabaseValuesIfNeeded` (nothing), `-messagesMatchingCriterion:options:searchType:` (empty) of `MFLibrary`, and `+[MFLibraryStore defaultLoadOptions]` (0) | Rung 4 for the messages, GUESS for the results | The meaning of the status codes and load options is unknown |
+| `+[MFMailbox smartMailboxes]` and `+setSmartMailboxes:` keep a copy of the list in memory; `+[MFSyncedSmartMailboxesFile syncedSmartMailboxesFile]` returns one object | Rung 4 for the messages, GUESS for the behaviour | Our own implementation; nothing is read from or written to disk |
+| `-[MFMailbox initWithDictionaryRepresentation:copyUUID:]` reads the name, identifier and children under `MFMailboxKeyName`, `MFSmartMailboxKeyID` and `MFMailboxChildrenKey` | Rung 4 for the key values (above), GUESS for their use here | The names of our constants. Criteria and mailbox type are not read |
+| Stubs: `+[MFMailbox _switchMailboxTypesFromPersistedTypesForMailboxDictionary:]` returns its argument, `-[MFSpecialMailbox criterion]` returns `nil`, `-[MFVIPSendersController VIPSendersMailboxes]` is empty | Rung 4 for the messages, GUESS for the results | The persisted and current mailbox type numbers are unknown; no number is assumed here |

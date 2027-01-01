@@ -416,4 +416,41 @@ MAIL_EXPORT @interface MFLibraryIMAPStore : MFRemoteStore @end
 + (MFVIPSendersController *)sharedInstance;
 @end
 
+@interface MFLibrary (Library)
++ (BOOL)isInitialized;
+- (void)setInitialized:(BOOL)initialized;
++ (id)log;
++ (NSInteger)libraryStatusAsWriter:(BOOL)writer;
+- (id)persistence;
+- (void)upgradeMessageDirectoriesIfNeeded;
+- (void)updateDatabaseValuesIfNeeded;
+- (NSArray *)messagesMatchingCriterion:(id)criterion options:(NSUInteger)options searchType:(NSInteger)searchType;
+@end
+
+@interface MFLibraryStore (Library)
++ (NSUInteger)defaultLoadOptions;
+@end
+
+@interface MFMailbox (Library)
++ (NSArray *)smartMailboxes;
++ (void)setSmartMailboxes:(NSArray *)mailboxes;
++ (NSDictionary *)_switchMailboxTypesFromPersistedTypesForMailboxDictionary:(NSDictionary *)dictionary;
+- (id)initWithDictionaryRepresentation:(NSDictionary *)dictionary copyUUID:(BOOL)copyUUID;
+- (NSString *)displayName;
+- (NSString *)persistentUIIdentifier;
+- (NSArray *)children;
+@end
+
+@interface MFSpecialMailbox (Library)
+- (MFMessageCriterion *)criterion;
+@end
+
+@interface MFSyncedSmartMailboxesFile (Library)
++ (MFSyncedSmartMailboxesFile *)syncedSmartMailboxesFile;
+@end
+
+@interface MFVIPSendersController (Library)
+- (NSArray *)VIPSendersMailboxes;
+@end
+
 #endif

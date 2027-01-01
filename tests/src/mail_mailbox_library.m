@@ -1,0 +1,84 @@
+// CFLAGS: -Isrc/private-frameworks/Mail/include -Isrc/private-frameworks/MailCore/include -Isrc/private-frameworks/EmailDaemon/include -Isrc/private-frameworks/Email/include -Isrc/private-frameworks/EmailFoundation/include -Isrc/private-frameworks/AppleAccount/include -fno-objc-arc -Wall -Wextra -Werror -framework Foundation -F/System/Library/PrivateFrameworks -framework Mail -framework Email -framework EmailDaemon -framework MailCore -lobjc
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Copyright (C) 2027 Darling Developers */
+
+/* The mailbox and library model of Darling's Mail.framework (MRC). */
+
+#import <Foundation/Foundation.h>
+#import <Mail/Mail.h>
+#include <objc/runtime.h>
+#include <stdio.h>
+
+static int failures;
+
+#define expect(condition) do { \
+	if (!(condition)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #condition); ++failures; } \
+} while (0)
+
+/* The forwarding stubs answer any message, so ask the class itself. */
+static BOOL has(id object, SEL selector) { return class_respondsToSelector(object_getClass(object), selector); }
+
+static void check_library(void)
+{
+	Class library = [MFLibrary class];
+	MFLibrary *shared = [MFLibrary defaultLibrary];
+	expect(has(library, @selector(isInitialized)) && has(shared, @selector(setInitialized:)));
+	expect(![MFLibrary isInitialized]);
+	[shared setInitialized:YES];
+	expect([MFLibrary isInitialized]);
+	[shared setInitialized:NO];
+	expect(![MFLibrary isInitialized]);
+	expect(has(library, @selector(log)) && [MFLibrary log] != nil && [MFLibrary log] == [MFLibrary log]);
+	expect(has(library, @selector(libraryStatusAsWriter:)) && [MFLibrary libraryStatusAsWriter:NO] == 0);
+	expect(has(shared, @selector(persistence)) && [shared persistence] == nil);
+	expect(has(shared, @selector(upgradeMessageDirectoriesIfNeeded)) && has(shared, @selector(updateDatabaseValuesIfNeeded)));
+	[shared upgradeMessageDirectoriesIfNeeded];
+	[shared updateDatabaseValuesIfNeeded];
+	NSArray *messages = [shared messagesMatchingCriterion:nil options:0 searchType:0];
+	expect([messages isKindOfClass:[NSArray class]] && messages.count == 0);
+	expect(has([MFLibraryStore class], @selector(defaultLoadOptions)) && [MFLibraryStore defaultLoadOptions] == 0);
+}
+
+static void check_mailboxes(void)
+{
+	NSArray *none = [MFMailbox smartMailboxes];
+	expect([none isKindOfClass:[NSArray class]] && none.count == 0);
+	MFMailbox *mailbox = [[[MFMailbox alloc] initWithDictionaryRepresentation:@{
+		MFMailboxKeyName: @"Projects",
+		MFSmartMailboxKeyID: @"projects-id",
+		MFMailboxChildrenKey: @[@{MFMailboxKeyName: @"Darling"}, @"not a dictionary"],
+	} copyUUID:YES] autorelease];
+	expect([[mailbox displayName] isEqual:@"Projects"]);
+	expect([[mailbox persistentUIIdentifier] isEqual:@"projects-id"]);
+	expect([mailbox children].count == 1 && [[[[mailbox children] firstObject] displayName] isEqual:@"Darling"]);
+	MFMailbox *fresh = [[[MFMailbox alloc] initWithDictionaryRepresentation:@{MFSmartMailboxKeyID: @"projects-id"} copyUUID:NO] autorelease];
+	expect([fresh persistentUIIdentifier].length && ![[fresh persistentUIIdentifier] isEqual:@"projects-id"]);
+	expect([fresh displayName] == nil && [fresh children].count == 0);
+	NSMutableArray *list = [NSMutableArray array];
+	if (mailbox) [list addObject:mailbox];
+	[MFMailbox setSmartMailboxes:list];
+	[list removeAllObjects];
+	expect([MFMailbox smartMailboxes].count == 1 && [[MFMailbox smartMailboxes] firstObject] == mailbox);
+	[MFMailbox setSmartMailboxes:nil];
+	expect([MFMailbox smartMailboxes] != nil && [MFMailbox smartMailboxes].count == 0);
+
+	NSDictionary *persisted = @{MFMailboxKeyName: @"Projects"};
+	expect([MFMailbox _switchMailboxTypesFromPersistedTypesForMailboxDictionary:persisted] == persisted);
+	MFSpecialMailbox *inbox = [MFSpecialMailbox inboxMailbox];
+	expect(has(inbox, @selector(criterion)) && [inbox criterion] == nil);
+	id file = [MFSyncedSmartMailboxesFile syncedSmartMailboxesFile];
+	expect([file isKindOfClass:[MFSyncedSmartMailboxesFile class]] && file == [MFSyncedSmartMailboxesFile syncedSmartMailboxesFile]);
+	NSArray *vips = [[MFVIPSendersController sharedInstance] VIPSendersMailboxes];
+	expect([vips isKindOfClass:[NSArray class]] && vips.count == 0);
+}
+
+int main(void)
+{
+	@autoreleasepool {
+		check_library();
+		check_mailboxes();
+	}
+	if (failures) { fprintf(stderr, "FAIL mail_mailbox_library: %d\n", failures); return 1; }
+	printf("PASS: mail_mailbox_library\n");
+	return 0;
+}
