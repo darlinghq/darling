@@ -12,6 +12,7 @@
 #include <DrawSprocket/DrawSprocket.h>
 #include <HIToolbox/Events.h>
 #include <HIToolbox/MacWindows.h>
+#include <HIToolbox/Menus.h>
 #include <QD/QD.h>
 #include <stdlib.h>
 
@@ -88,6 +89,47 @@ static OSStatus makeWindow(DSpContextReference context)
 	if (status != noErr)
 		return status;
 	return noErr;
+#endif
+}
+
+#ifndef __LP64__
+// The depth that the main display had before a context changed it; 0 when none did
+static short gDepthBefore;
+// Whether a context took the menu bar off the screen
+static Boolean gMenuBarHidden;
+
+static short displayDepth(GDHandle device)
+{
+	return device && *device && (*device)->gdPMap && *(*device)->gdPMap ? (*(*device)->gdPMap)->pixelSize : 0;
+}
+#endif
+
+// An active context's display has the depth that the context was asked for (Apple Game Sprockets Guide, "About DrawSprocket": activating a
+// context sets the display to it). There is no back buffer of its own, the program draws into the display, so it is the back buffer's depth,
+// which the program draws with.
+static void setContextDepth(DSpContextReference context)
+{
+#ifndef __LP64__
+	GDHandle device = GetMainDevice();
+	short depth = (short)context->attributes.backBufferBestDepth;
+	short now = displayDepth(device);
+
+	if (now && depth != now && HasDepth(device, depth, 0, 0) && SetDepth(device, depth, 0, 0) == noErr && !gDepthBefore)
+		gDepthBefore = now;
+#else
+	(void)context;
+#endif
+}
+
+static void restoreDisplay(void)
+{
+#ifndef __LP64__
+	if (gMenuBarHidden) {
+		gMenuBarHidden = false;
+		ShowMenuBar();
+	}
+	if (gDepthBefore && SetDepth(GetMainDevice(), gDepthBefore, 0, 0) == noErr)
+		gDepthBefore = 0;
 #endif
 }
 
@@ -238,6 +280,8 @@ FW_EXPORT OSStatus DSpContext_Release(DSpContextReference context)
 	if (!valid(context))
 		return paramErr;
 	context->reserved = false;
+	if (context->state == kDSpContextState_Active)
+		restoreDisplay();
 	context->state = kDSpContextState_Inactive;
 	if (context->window)
 		HideWindow(context->window);
@@ -255,6 +299,8 @@ FW_EXPORT OSStatus DSpContext_Dispose(DSpContextReference context)
 		link = &(*link)->next;
 	if (*link)
 		*link = context->next;
+	if (context->state == kDSpContextState_Active)
+		restoreDisplay();
 	if (gCurrent == context)
 		gCurrent = NULL;
 	if (context->window)
@@ -288,11 +334,22 @@ FW_EXPORT OSStatus DSpContext_SetState(DSpContextReference context, DSpContextSt
 		OSStatus status = makeWindow(context);
 		if (status != noErr)
 			return status;
-		if (context->state != kDSpContextState_Active)
+		if (context->state != kDSpContextState_Active) {
+			setContextDepth(context);
+#ifndef __LP64__
+			// the menu bar is hidden with the desktop while a context is active (Apple Game Sprockets Guide, "Play State")
+			if (IsMenuBarVisible()) {
+				gMenuBarHidden = true;
+				HideMenuBar();
+			}
+#endif
 			showWindow(context);
+		}
 		gCurrent = context;
 	} else if (context->window) {
 		HideWindow(context->window);
+		if (context->state == kDSpContextState_Active)
+			restoreDisplay();
 		if (gCurrent == context)
 			gCurrent = NULL;
 	}

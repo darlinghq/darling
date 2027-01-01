@@ -3,6 +3,7 @@
 // The outputs of an SCStream: a screen and an audio output are accepted, other
 // types are refused with an SCStreamError, and a stream with them starts and
 // stops. Darling delivers no audio samples. Needs a display.
+#import <CoreVideo/CoreVideo.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 #include <dispatch/dispatch.h>
 #include <stdio.h>
@@ -21,9 +22,10 @@ static int failures;
 @implementation Output
 - (void)stream:(SCStream *)stream didOutputSampleBuffer:(CMSampleBufferRef)sample ofType:(SCStreamOutputType)type
 {
-	if (type == SCStreamOutputTypeScreen)
-		__atomic_add_fetch(&screen, 1, __ATOMIC_RELAXED);
-	else
+	if (type == SCStreamOutputTypeScreen) {
+		if (CVPixelBufferGetIOSurface(CMSampleBufferGetImageBuffer(sample)) != NULL)
+			__atomic_add_fetch(&screen, 1, __ATOMIC_RELAXED);
+	} else
 		__atomic_add_fetch(&audio, 1, __ATOMIC_RELAXED);
 }
 @end
@@ -33,12 +35,15 @@ static long wait10(dispatch_semaphore_t sem)
 	return dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC));
 }
 
+static OSType pixelFormat = kCVPixelFormatType_32BGRA;
+
 static void run(SCContentFilter *filter, BOOL addScreen, BOOL addAudio)
 {
 	SCStreamConfiguration *config = [[SCStreamConfiguration alloc] init];
 	config.width = 320;
 	config.height = 240;
 	config.capturesAudio = addAudio;
+	config.pixelFormat = pixelFormat;
 	SCStream *stream = [[SCStream alloc] initWithFilter:filter configuration:config delegate:nil];
 	Output *output = [[Output alloc] init];
 	NSError *error = nil;
@@ -73,6 +78,9 @@ static void run(SCContentFilter *filter, BOOL addScreen, BOOL addAudio)
 		dispatch_semaphore_signal(sem);
 	}];
 	CHECK(wait10(sem) == 0);
+	// Both filters of this test ask for the whole display.
+	if (CGPreflightScreenCaptureAccess())
+		CHECK(startError == nil);
 	if (startError != nil) {
 		CHECK([[startError domain] isEqualToString:SCStreamErrorDomain]);
 		printf("note: capture did not start (%ld)\n", (long)[startError code]);
@@ -123,6 +131,14 @@ int main(void)
 			run(filter, YES, NO);
 			run(filter, NO, YES);
 			run(filter, YES, YES);
+			[filter release];
+			// Leaving out no application at all.
+			filter = [[SCContentFilter alloc] initWithDisplay:[content.displays objectAtIndex:0]
+				excludingApplications:[NSArray array] exceptingWindows:[NSArray array]];
+			run(filter, YES, NO);
+			// 10 bits a channel, which capture of a wide-gamut display asks for.
+			pixelFormat = kCVPixelFormatType_ARGB2101010LEPacked;
+			run(filter, YES, NO);
 			[filter release];
 		}
 		[content release];

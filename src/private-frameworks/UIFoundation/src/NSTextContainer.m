@@ -320,20 +320,24 @@ static const char textLayoutManagerKey;
 }
 
 - (void) setMaximumNumberOfLines: (NSUInteger) maximumNumberOfLines {
-    NS_EXTRA(NSTextContainer, self)->_maximumNumberOfLines = maximumNumberOfLines;
+    if ([self maximumNumberOfLines] != maximumNumberOfLines) {
+        NS_EXTRA(NSTextContainer, self)->_maximumNumberOfLines = maximumNumberOfLines;
+        [_layoutManager textContainerChangedGeometry: self];
+    }
 }
 
 static const char exclusionPathsKey, lineBreakModeKey;
 
-// Stored only: the last line is not truncated by it yet.
 - (NSLineBreakMode) lineBreakMode {
     return (NSLineBreakMode) [objc_getAssociatedObject(self, &lineBreakModeKey) unsignedIntegerValue];
 }
 
 - (void) setLineBreakMode: (NSLineBreakMode) mode {
-    objc_setAssociatedObject(self, &lineBreakModeKey, [NSNumber numberWithUnsignedInteger: mode],
-                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    [_layoutManager textContainerChangedGeometry: self];
+    if ([self lineBreakMode] != mode) {
+        objc_setAssociatedObject(self, &lineBreakModeKey, [NSNumber numberWithUnsignedInteger: mode],
+                                 OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [_layoutManager textContainerChangedGeometry: self];
+    }
 }
 
 - (NSArray *) exclusionPaths {

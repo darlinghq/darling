@@ -19,6 +19,32 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 #import <Foundation/Foundation.h>
 
+@interface NSString (AXAttributedString)
+@property (nonatomic, readonly) BOOL isAXAttributedString;
+@end
+
+@interface AXAttributedString : NSMutableString {
+	NSMutableAttributedString *_string;
+}
++ (instancetype)axAttributedStringWithString:(NSString *)string;
+- (instancetype)initWithString:(NSString *)string;
+- (instancetype)initWithCFAttributedString:(CFAttributedStringRef)string;
+- (void)setAttribute:(id)value forKey:(NSString *)key;
+- (void)setAttribute:(id)value forKey:(NSString *)key withRange:(NSRange)range;
+- (void)setAttributes:(NSDictionary *)attributes;
+- (void)setAttributes:(NSDictionary *)attributes withRange:(NSRange)range;
+- (void)removeAttributes:(id<NSFastEnumeration>)keys;
+- (BOOL)hasAttribute:(NSString *)key;
+- (id)attributeValueForKey:(NSString *)key;
+- (NSDictionary *)attributesAtIndex:(NSUInteger)index effectiveRange:(NSRange *)range;
+- (void)enumerateAttributesUsingBlock:(void (^)(NSDictionary *attributes, NSRange range, BOOL *stop))block;
+- (NSDictionary *)coalescedAttributes;
+- (void)appendAXAttributedString:(AXAttributedString *)string;
+- (NSString *)string;
+- (NSAttributedString *)attributedString;
+- (CFAttributedStringRef)cfAttributedString;
+@end
+
 
 FOUNDATION_EXPORT NSString * const kAXXCAttributeAbsoluteValue;
 FOUNDATION_EXPORT NSString * const kAXXCAttributeActiveKeyboard;

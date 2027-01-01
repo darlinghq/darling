@@ -68,10 +68,13 @@ int main(void)
 		NSString* first = makeApp(root, @"First Viewer", identifier, NO);
 		NSString* second = makeApp(root, @"Second Viewer", identifier, NO);
 		NSString* agent = makeApp(root, @"Agent", identifier, YES);
+		NSString* nested = makeApp([first stringByAppendingPathComponent:@"Contents/Applications"], @"Nested",
+			[identifier stringByAppendingString:@".nested"], NO);
 		NSDictionary* apps = desktopApps();
 		CHECK([[[apps objectForKey:first] objectForKey:@"name"] isEqual:@"First Viewer"]);
 		CHECK([[[apps objectForKey:second] objectForKey:@"bundle_id"] isEqual:identifier]);
 		CHECK([apps objectForKey:agent] == nil);
+		CHECK([apps objectForKey:nested] == nil);
 
 		NSFileManager* files = [NSFileManager defaultManager];
 		CHECK([files removeItemAtPath:first error:NULL]);

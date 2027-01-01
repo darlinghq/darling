@@ -71,7 +71,8 @@
 
 - (instancetype)initWithItems:(NSArray *)items
 {
-	if ((self = [self initWithFrame:CGRectZero])) {
+	if ((self = [super initWithFrame:CGRectZero])) {
+		[self _segmentedInit];
 		for (id item in items) {
 			if ([item isKindOfClass:[UIImage class]])
 				[self insertSegmentWithImage:item atIndex:[_segments count] animated:NO];

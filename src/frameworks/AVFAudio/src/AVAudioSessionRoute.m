@@ -19,6 +19,7 @@
 
 #import <AVFAudio/AVAudioSession.h>
 #import <CoreAudio/CoreAudio.h>
+#import "AVAudioSessionInternal.h"
 
 // The route is made from the default input and output devices of the system (Core Audio). A device's transport
 // gives the port type. Data sources and channel descriptions are not reported.
@@ -73,7 +74,7 @@ static NSString *portTypeForDevice(AudioObjectID device, BOOL input)
     }
 }
 
-static AudioObjectID defaultDevice(BOOL input)
+AudioObjectID DarlingAudioSessionDefaultDevice(BOOL input)
 {
     AudioObjectPropertyAddress address = {
         input ? kAudioHardwarePropertyDefaultInputDevice : kAudioHardwarePropertyDefaultOutputDevice,
@@ -88,7 +89,7 @@ static AudioObjectID defaultDevice(BOOL input)
 
 static NSArray *portsForDefaultDevice(BOOL input)
 {
-    AudioObjectID device = defaultDevice(input);
+    AudioObjectID device = DarlingAudioSessionDefaultDevice(input);
     if (device == kAudioObjectUnknown)
         return @[];
     AVAudioSessionPortDescription *port = [[AVAudioSessionPortDescription alloc] initWithDevice: device input: input];
@@ -121,6 +122,10 @@ static NSArray *portsForDefaultDevice(BOOL input)
 - (BOOL)hasHardwareVoiceCallProcessing { return NO; }
 - (BOOL)isSpatialAudioEnabled { return NO; }
 - (NSArray *)channels { return nil; }
+
+// Core Audio does not expose a Bluetooth microphone extension for the port.
+- (AVAudioSessionPortExtensionBluetoothMicrophone *)bluetoothMicrophoneExtension { return nil; }
+// GUESS: a port has no data sources, so this list and the ones of the session are empty.
 - (NSArray *)dataSources { return nil; }
 - (AVAudioSessionDataSourceDescription *)selectedDataSource { return nil; }
 - (AVAudioSessionDataSourceDescription *)preferredDataSource { return nil; }
@@ -144,6 +149,26 @@ static NSArray *portsForDefaultDevice(BOOL input)
 - (NSUInteger)hash
 {
     return [_UID hash];
+}
+
+@end
+
+// GUESS: there are no data sources, so nothing hands out an instance; the values of an application's own are empty.
+@implementation AVAudioSessionDataSourceDescription
+
+- (NSNumber *)dataSourceID { return @(0); }
+- (NSString *)dataSourceName { return @""; }
+- (NSString *)location { return nil; }
+- (NSString *)orientation { return nil; }
+- (NSArray<NSString *> *)supportedPolarPatterns { return nil; }
+- (NSString *)selectedPolarPattern { return nil; }
+- (NSString *)preferredPolarPattern { return nil; }
+
+- (BOOL)setPreferredPolarPattern:(NSString *)pattern error:(NSError **)outError
+{
+    (void)pattern;
+    if (outError) *outError = nil;
+    return YES;
 }
 
 @end
@@ -183,6 +208,11 @@ static AVAudioSessionPortDescription *g_preferredInput;
 - (NSArray *)availableInputs
 {
     return portsForDefaultDevice(YES);
+}
+
+- (BOOL)isInputAvailable
+{
+    return DarlingAudioSessionDefaultDevice(YES) != kAudioObjectUnknown;
 }
 
 - (AVAudioSessionPortDescription *)preferredInput

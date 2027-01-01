@@ -21,16 +21,15 @@
 #define _MKPitchControl_H_
 
 #import <Foundation/Foundation.h>
-// macOS only: these headers use AppKit types.
-#import <AppKit/NSView.h>
+#import <MapKit/MKPlatformTypes.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
 @class MKMapView;
 
-// Draws nothing and does not respond to clicks while MKMapView has no map. Its
+// Draws nothing and does not respond to clicks while MKMapView draws no map. Its
 // size is zero and it has no intrinsic content size.
-@interface MKPitchControl : NSView
+@interface MKPitchControl : MKPlatformView
 {
 @private
     MKMapView *_mapView;

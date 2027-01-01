@@ -40,6 +40,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <string.h>
 
 extern const struct emu_hl_library emu_hl_lib_FreeType;
+extern const struct emu_hl_library emu_hl_lib_EGL;
 
 static int guest_args(const struct emu_i386_state* st, uint32_t* w, size_t n)
 {
@@ -191,6 +192,10 @@ static int thunk_tiff_get_field(struct emu_i386_state* st, void* host_fn)
 	case 297: case 321: case 336: case 530: // PageNumber, HalftoneHints, DotRange, YCbCrSubsampling: two uint16_t*
 		kind[0] = kind[1] = TIFF_OUT_SCALAR;
 		size[0] = size[1] = 2;
+		break;
+	case 339: // SampleFormat: one uint16_t, although libtiff gives its count in the file as variable
+		kind[0] = TIFF_OUT_SCALAR;
+		size[0] = 2;
 		break;
 	default: {
 		const void* (*with_tag)(void*, uint32_t) = (const void* (*)(void*, uint32_t))sibling(host_fn, "TIFFFieldWithTag");
@@ -391,9 +396,79 @@ static int thunk_jpeg_create_compress(struct emu_i386_state* st, void* host_fn)
 	return jpeg_create(st, host_fn, "jpeg_CreateCompress", "struct jpeg_compress_struct");
 }
 
+// jpeg_start_compress: until this call a program may change the parameters in the comp_info array, which the library
+// allocates (libjpeg.txt, "Compression parameter selection").
+static int thunk_jpeg_start_compress(struct emu_i386_state* st, void* host_fn)
+{
+	uint32_t cinfo;
+	if (guest_args(st, &cinfo, 1) != 0)
+		return -EFAULT;
+	const struct emu_hl_library* lib = NULL;
+	const struct emu_hl_func* fn = emu_hl_find_provider("jpeg_start_compress", host_fn, &lib);
+	if (fn == NULL)
+		return -ENOSYS;
+	const uint32_t at = guest_field_offset(lib, "struct jpeg_compress_struct", "comp_info");
+	uint32_t comp_info;
+	if (cinfo == 0 || at == UINT32_MAX || emu_hostlib32_read_u32(cinfo + at, &comp_info) != 0)
+		return -EFAULT;
+	const int err = comp_info != 0 ? emu_hostlib32_push_guest_copy(lib, comp_info) : 0;
+	if (err != 0)
+		return err;
+	return emu_hostlib32_call(lib, fn->type, &lib->anns[fn->ann_first], fn->ann_count, "jpeg_start_compress", host_fn, st);
+}
+
 static int thunk_jpeg_create_decompress(struct emu_i386_state* st, void* host_fn)
 {
 	return jpeg_create(st, host_fn, "jpeg_CreateDecompress", "struct jpeg_decompress_struct");
+}
+
+// EGL's device handles are pointers. One above 4 GiB is given a guest address that stands for it, which the functions
+// taking a device turn back into the handle.
+static uint32_t guest_egl_device(const void* device)
+{
+	return (uintptr_t)device < EMU_GUEST32_TOP ? (uint32_t)(uintptr_t)device
+		: emu_hostlib32_host_object(&emu_hl_lib_EGL, "DarlingEGLDevice", (void*)device);
+}
+
+// eglQueryDevicesEXT: an array of device handles
+static int thunk_egl_query_devices(struct emu_i386_state* st, void* host_fn)
+{
+	enum { kMaxDevices = 64 };
+	uint32_t a[3]; // max_devices, devices, num_devices
+	if (guest_args(st, a, 3) != 0)
+		return -EFAULT;
+	unsigned (*query)(int, void**, int*) = (unsigned (*)(int, void**, int*))host_fn;
+	void* devices[kMaxDevices];
+	int max = (int)a[0], count = 0;
+	if (a[1] != 0 && max > kMaxDevices)
+		max = kMaxDevices;
+	st->eax = query(max, a[1] != 0 ? devices : NULL, a[2] != 0 ? &count : NULL);
+	if (st->eax == 0 || a[2] == 0)
+		return 0;
+	for (int i = 0; a[1] != 0 && i < count && i < max; i++)
+		if (emu_hostlib32_write_u32(a[1] + 4u * (uint32_t)i, guest_egl_device(devices[i])) != 0)
+			return -EFAULT;
+	return emu_hostlib32_write_u32(a[2], (uint32_t)count);
+}
+
+// eglQueryDisplayAttribEXT: the value is an EGLAttrib, as wide as a pointer, and for EGL_DEVICE_EXT it is one, a device
+// handle.
+static int thunk_egl_query_display_attrib(struct emu_i386_state* st, void* host_fn)
+{
+	enum { kDeviceAttrib = 0x322C };   // EGL_DEVICE_EXT
+	uint32_t a[3];
+	if (guest_args(st, a, 3) != 0)
+		return -EFAULT;
+	unsigned (*query)(void*, int, intptr_t*) = (unsigned (*)(void*, int, intptr_t*))host_fn;
+	void* display = a[0] != 0 ? emu_hostlib32_host_of(&emu_hl_lib_EGL, a[0]) : NULL;
+	intptr_t value = 0;
+	st->eax = query(display, (int)a[1], a[2] != 0 ? &value : NULL);
+	if (st->eax == 0 || a[2] == 0)
+		return 0;
+	uint32_t guest_value = (uint32_t)value;
+	if (a[1] == kDeviceAttrib)
+		guest_value = guest_egl_device((void*)value);
+	return emu_hostlib32_write_u32(a[2], guest_value);
 }
 
 static const struct emu_dlsym32_thunk g_thunks[] = {
@@ -401,9 +476,12 @@ static const struct emu_dlsym32_thunk g_thunks[] = {
 	{ "TIFFGetField", thunk_tiff_get_field, true },
 	{ "jpeg_CreateCompress", thunk_jpeg_create_compress, true },
 	{ "jpeg_CreateDecompress", thunk_jpeg_create_decompress, true },
+	{ "jpeg_start_compress", thunk_jpeg_start_compress, true },
 	{ "TIFFGetFieldDefaulted", thunk_tiff_get_field, true },
 	{ "TIFFSetWarningHandler", thunk_tiff_set_warning_handler, true },
 	{ "png_get_rows", thunk_png_get_rows, true },
+	{ "eglQueryDevicesEXT", thunk_egl_query_devices, true },
+	{ "eglQueryDisplayAttribEXT", thunk_egl_query_display_attrib, true },
 };
 
 extern const struct emu_dlsym32_thunk emu_hostlib32_x11_thunks[];

@@ -24,6 +24,7 @@
 #import <CoreImage/CIVector.h>
 #import <darling-stub-forwarding.h>
 #import "CIImageNode.h"
+#import "CIFilterSupport.h"
 
 @implementation CIRadialGradient
 
@@ -38,14 +39,14 @@
 - (NSDictionary *) _classAttributes {
     return [NSDictionary dictionaryWithObjectsAndKeys:
         @"Radial Gradient", kCIAttributeFilterDisplayName,
-        [NSArray arrayWithObjects: kCICategoryGradient, kCICategoryVideo, kCICategoryStillImage, kCICategoryBuiltIn, nil], kCIAttributeFilterCategories,
+        [NSArray arrayWithObjects: kCICategoryBuiltIn, kCICategoryGradient, kCICategoryHighDynamicRange, kCICategoryStillImage, kCICategoryVideo, nil], kCIAttributeFilterCategories,
         @"10.4", kCIAttributeFilterAvailable_Mac,
         @"5", kCIAttributeFilterAvailable_iOS,
-        [NSDictionary dictionaryWithObjectsAndKeys: @"CIVector", kCIAttributeClass, @"Center", kCIAttributeDisplayName, [CIVector vectorWithX: 150 Y: 150], kCIAttributeDefault, kCIAttributeTypePosition, kCIAttributeType, nil], @"inputCenter",
-        [NSDictionary dictionaryWithObjectsAndKeys: @"NSNumber", kCIAttributeClass, @"Radius 1", kCIAttributeDisplayName, [NSNumber numberWithDouble: 5], kCIAttributeDefault, kCIAttributeTypeDistance, kCIAttributeType, [NSNumber numberWithDouble: 0], kCIAttributeMin, [NSNumber numberWithDouble: 0], kCIAttributeSliderMin, [NSNumber numberWithDouble: 800], kCIAttributeSliderMax, nil], @"inputRadius0",
-        [NSDictionary dictionaryWithObjectsAndKeys: @"NSNumber", kCIAttributeClass, @"Radius 2", kCIAttributeDisplayName, [NSNumber numberWithDouble: 100], kCIAttributeDefault, kCIAttributeTypeDistance, kCIAttributeType, [NSNumber numberWithDouble: 0], kCIAttributeMin, [NSNumber numberWithDouble: 0], kCIAttributeSliderMin, [NSNumber numberWithDouble: 800], kCIAttributeSliderMax, nil], @"inputRadius1",
-        [NSDictionary dictionaryWithObjectsAndKeys: @"CIColor", kCIAttributeClass, @"Color 1", kCIAttributeDisplayName, [CIColor colorWithRed: 1 green: 1 blue: 1 alpha: 1], kCIAttributeDefault, kCIAttributeTypeColor, kCIAttributeType, nil], @"inputColor0",
-        [NSDictionary dictionaryWithObjectsAndKeys: @"CIColor", kCIAttributeClass, @"Color 2", kCIAttributeDisplayName, [CIColor colorWithRed: 0 green: 0 blue: 0 alpha: 1], kCIAttributeDefault, kCIAttributeTypeColor, kCIAttributeType, nil], @"inputColor1",
+        [NSDictionary dictionaryWithObjectsAndKeys: @"CIVector", kCIAttributeClass, [CIVector vectorWithX: 150 Y: 150], kCIAttributeDefault, @"Center", kCIAttributeDisplayName, kCIAttributeTypePosition, kCIAttributeType, nil], @"inputCenter",
+        [NSDictionary dictionaryWithObjectsAndKeys: @"CIColor", kCIAttributeClass, [CIColor colorWithRed: 1 green: 1 blue: 1 alpha: 1], kCIAttributeDefault, @"Color 0", kCIAttributeDisplayName, kCIAttributeTypeColor, kCIAttributeType, nil], @"inputColor0",
+        [NSDictionary dictionaryWithObjectsAndKeys: @"CIColor", kCIAttributeClass, [CIColor colorWithRed: 0 green: 0 blue: 0 alpha: 1], kCIAttributeDefault, @"Color 1", kCIAttributeDisplayName, kCIAttributeTypeColor, kCIAttributeType, nil], @"inputColor1",
+        [NSDictionary dictionaryWithObjectsAndKeys: @"NSNumber", kCIAttributeClass, [NSNumber numberWithDouble: 5], kCIAttributeDefault, @"Radius 1", kCIAttributeDisplayName, [NSNumber numberWithDouble: 0], kCIAttributeMin, [NSNumber numberWithDouble: 800], kCIAttributeSliderMax, [NSNumber numberWithDouble: 0], kCIAttributeSliderMin, kCIAttributeTypeDistance, kCIAttributeType, nil], @"inputRadius0",
+        [NSDictionary dictionaryWithObjectsAndKeys: @"NSNumber", kCIAttributeClass, [NSNumber numberWithDouble: 100], kCIAttributeDefault, @"Radius 2", kCIAttributeDisplayName, [NSNumber numberWithDouble: 0], kCIAttributeMin, [NSNumber numberWithDouble: 800], kCIAttributeSliderMax, [NSNumber numberWithDouble: 0], kCIAttributeSliderMin, kCIAttributeTypeDistance, kCIAttributeType, nil], @"inputRadius1",
         nil];
 }
 
@@ -55,6 +56,56 @@
     }
     return [[[CIImage alloc] _initWithNode: [CIImageNode radialGradientAt: CGPointMake([inputCenter X], [inputCenter Y])
         radius0: [inputRadius0 doubleValue] radius1: [inputRadius1 doubleValue] color0: inputColor0 color1: inputColor1]] autorelease];
+}
+
+- (CGPoint) center {
+    return CGPointMake([inputCenter X], [inputCenter Y]);
+}
+
+- (void) setCenter: (CGPoint) value {
+    id new = [[CIVector vectorWithX: value.x Y: value.y] retain];
+    [inputCenter release];
+    inputCenter = new;
+}
+
+- (float) radius0 {
+    return [inputRadius0 floatValue];
+}
+
+- (void) setRadius0: (float) value {
+    id new = [[NSNumber numberWithFloat: value] retain];
+    [inputRadius0 release];
+    inputRadius0 = new;
+}
+
+- (float) radius1 {
+    return [inputRadius1 floatValue];
+}
+
+- (void) setRadius1: (float) value {
+    id new = [[NSNumber numberWithFloat: value] retain];
+    [inputRadius1 release];
+    inputRadius1 = new;
+}
+
+- (CIColor *) color0 {
+    return (CIColor *) inputColor0;
+}
+
+- (void) setColor0: (CIColor *) value {
+    id new = [(id) value retain];
+    [(id) inputColor0 release];
+    inputColor0 = new;
+}
+
+- (CIColor *) color1 {
+    return (CIColor *) inputColor1;
+}
+
+- (void) setColor1: (CIColor *) value {
+    id new = [(id) value retain];
+    [(id) inputColor1 release];
+    inputColor1 = new;
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {

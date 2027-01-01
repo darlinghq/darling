@@ -17,10 +17,49 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#ifndef CONTACTS_CNCONTACTSTORE_H
+#define CONTACTS_CNCONTACTSTORE_H
 
-extern NSString * const CNContactStoreDidChangeNotification;
+#import <Contacts/CNContact.h>
+#import <Contacts/CNContact+Predicates.h>
 
+NS_ASSUME_NONNULL_BEGIN
+
+@class CNContactFetchRequest, CNSaveRequest, CNGroup, CNContainer;
+
+typedef NS_ENUM(NSInteger, CNEntityType) {
+	CNEntityTypeContacts,
+} API_AVAILABLE(macos(10.11));
+
+typedef NS_ENUM(NSInteger, CNAuthorizationStatus) {
+	CNAuthorizationStatusNotDetermined = 0,
+	CNAuthorizationStatusRestricted,
+	CNAuthorizationStatusDenied,
+	CNAuthorizationStatusAuthorized,
+} API_AVAILABLE(macos(10.11));
+
+extern NSString * const CNContactStoreDidChangeNotification API_AVAILABLE(macos(10.11));
+
+API_AVAILABLE(macos(10.11))
 @interface CNContactStore : NSObject
 
++ (CNAuthorizationStatus)authorizationStatusForEntityType:(CNEntityType)entityType;
+- (void)requestAccessForEntityType:(CNEntityType)entityType completionHandler:(void (^)(BOOL granted, NSError * _Nullable error))completionHandler;
+
+- (nullable NSArray<CNContact *> *)unifiedContactsMatchingPredicate:(NSPredicate *)predicate keysToFetch:(NSArray<id<CNKeyDescriptor>> *)keys error:(NSError **)error;
+- (nullable CNContact *)unifiedContactWithIdentifier:(NSString *)identifier keysToFetch:(NSArray<id<CNKeyDescriptor>> *)keys error:(NSError **)error;
+- (nullable CNContact *)unifiedMeContactWithKeysToFetch:(NSArray<id<CNKeyDescriptor>> *)keys error:(NSError **)error;
+- (BOOL)enumerateContactsWithFetchRequest:(CNContactFetchRequest *)fetchRequest error:(NSError **)error usingBlock:(void (NS_NOESCAPE ^)(CNContact *contact, BOOL *stop))block;
+
+// No predicate gives all of them.
+- (nullable NSArray<CNGroup *> *)groupsMatchingPredicate:(nullable NSPredicate *)predicate error:(NSError **)error;
+- (nullable NSArray<CNContainer *> *)containersMatchingPredicate:(nullable NSPredicate *)predicate error:(NSError **)error;
+
+- (BOOL)executeSaveRequest:(CNSaveRequest *)saveRequest error:(NSError **)error;
+- (NSString *)defaultContainerIdentifier;
+
 @end
+
+NS_ASSUME_NONNULL_END
+
+#endif

@@ -52,8 +52,8 @@
 
 - (NSString *)description
 {
-    return [NSString stringWithFormat:@"CLCircularRegion (identifier:'%@', center:<%+.8f,%+.8f>, radius:%.2fm)",
-            self.identifier, _center.latitude, _center.longitude, _radius];
+    return [NSString stringWithFormat:@"<CLCircularRegion %@: %.2f m around %.8f, %.8f>",
+            self.identifier, _radius, _center.latitude, _center.longitude];
 }
 
 // Needed in each class with its own -initWithCoder:.

@@ -9,7 +9,7 @@
 @public
 	NSMutableString *trace;
 	int moves;
-	CGFloat lowest, target, velocity;
+	CGFloat lowest, target, velocity, lifted;
 	BOOL draggingWhileDecelerating;
 	/* An animated change to measureTo, from the moment measureStart on. */
 	NSTimeInterval measureStart, took;
@@ -37,6 +37,7 @@
 {
 	velocity = v.y;
 	target = offset->y;
+	lifted = view.contentOffset.y;
 }
 - (void)scrollViewDidEndDragging:(UIScrollView *)view willDecelerate:(BOOL)decelerate { [trace appendFormat:@"end%d ", decelerate]; }
 - (void)scrollViewWillBeginDecelerating:(UIScrollView *)view { [trace appendString:@"decelerate "]; }
@@ -100,13 +101,16 @@ static void runTest(void)
 		EXPECT(scrolls->trace, @"begin end1 decelerate decelerated ");
 		M(CHECK(scrolls->velocity > 0); /* The finger moved 60 points: what follows goes further. */
 		  CHECK(scrolls->target > 90); CHECK(scroll.contentOffset.y == scrolls->target);
+		  /* The time constant of Mac Catalyst, 0.2 s; that of iOS is longer. */
+		  CHECK(fabs(scrolls->target - scrolls->lifted - scrolls->velocity * 200) < 1);
 		  CHECK(scrolls->draggingWhileDecelerating); CHECK(!scroll.dragging););
 
 		/* Scrolling past the top is resisted and springs back. */
 		M(scroll.contentOffset = CGPointZero; [scrolls->trace setString:@""]; scrolls->lowest = 0;);
 		drive(3.0, [NSString stringWithFormat:@"@finger %d %d -40", (int)middle.x, (int)middle.y]);
 		EXPECT(scrolls->trace, @"begin end1 decelerate decelerated ");
-		M(CHECK(scrolls->lowest < 0 && scrolls->lowest > -40); CHECK(scroll.contentOffset.y == 0););
+		M(/* The resistance is that of Mac Catalyst; iOS lets the content go further. */
+		  CHECK(scrolls->lowest < 0 && scrolls->lowest > -20); CHECK(scroll.contentOffset.y == 0););
 	}
 
 	/* The content is inset by the safe area, and content at the top stays there. */

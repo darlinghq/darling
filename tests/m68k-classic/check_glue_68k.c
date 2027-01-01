@@ -372,11 +372,12 @@ static void quickdraw_rows(struct sc *s)
 	check_rows(s, rows, sizeof rows / sizeof rows[0]);
 }
 
-/* Resource Manager: the calls on handles and resource files that Darling's Resources.cpp has with the classic signatures */
+/* Resource Manager: the calls on handles and resource files that Darling's Resources.cpp has with the classic signatures (CloseResFile is
+   classic_files.c's, which keeps the TopMapHndl chain: the topmap1 fixture) */
 static void resource_rows(struct sc *s)
 {
 	static const struct row rows[] = {
-		{ "AddResource", 0xA9AB, 'n', "PLWP" }, { "ChangedResource", 0xA9AA, 'n', "P" }, { "CloseResFile", 0xA99A, 'n', "W" },
+		{ "AddResource", 0xA9AB, 'n', "PLWP" }, { "ChangedResource", 0xA9AA, 'n', "P" },
 		{ "Count1Resources", 0xA80D, 'W', "L" }, { "Count1Types", 0xA81C, 'W', "" }, { "CountResources", 0xA99C, 'W', "L" },
 		{ "CountTypes", 0xA99E, 'W', "" }, { "CurResFile", 0xA994, 'W', "" }, { "DetachResource", 0xA992, 'n', "P" },
 		{ "Get1IndResource", 0xA80E, 'P', "LW" }, { "Get1IndType", 0xA80F, 'n', "PW" }, { "Get1NamedResource", 0xA820, 'P', "LP" },
@@ -526,7 +527,7 @@ static void file_traps(struct sc *s)
 static void event_rows(struct sc *s)
 {
 	static const struct row rows[] = {
-		{ "classic_GetNextEvent", 0xA970, 'B', "WP" }, { "EventAvail", 0xA971, 'B', "WP" }, { "classic_WaitNextEvent", 0xA860, 'B', "WPLP" },
+		{ "classic_GetNextEvent", 0xA970, 'B', "WP" }, { "classic_EventAvail", 0xA971, 'B', "WP" }, { "classic_WaitNextEvent", 0xA860, 'B', "WPLP" },
 	};
 
 	check_rows(s, rows, sizeof rows / sizeof rows[0]);

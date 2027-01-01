@@ -24,9 +24,12 @@ add_framework(CommerceKit
     VERSION ${FRAMEWORK_VERSION}
 
     SOURCES
+        src/Classes.m
         src/CommerceKit.c
 
     DEPENDENCIES
         system
+        objc
         CoreFoundation
+        Foundation
 )

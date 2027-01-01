@@ -23,6 +23,8 @@
 #import <Foundation/Foundation.h>
 #import <CoreLocation/CLLocation.h>
 
+NS_ASSUME_NONNULL_BEGIN
+
 @interface CLRegion : NSObject <NSCopying, NSSecureCoding>
 {
 @private
@@ -49,7 +51,9 @@
 
 // For the subclasses.
 @interface CLRegion (Darling)
-- (instancetype)_initWithIdentifier:(NSString *)identifier;
+- (instancetype)_initWithIdentifier:(nullable NSString *)identifier;
 @end
+
+NS_ASSUME_NONNULL_END
 
 #endif

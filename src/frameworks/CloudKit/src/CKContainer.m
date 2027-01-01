@@ -31,7 +31,7 @@ static dispatch_once_t containersOnce;
 + (CKContainer *)containerWithIdentifier:(NSString *)containerIdentifier
 {
     if (containerIdentifier == nil || containerIdentifier.length == 0)
-        CKRaiseInvalid(@"CKException", @"containerIdentifier can not be nil or empty");
+        CKRaiseInvalid(@"CKException", @"A container needs an identifier");
     dispatch_once(&containersOnce, ^{
         containers = [NSMutableDictionary dictionary];
     });
@@ -64,7 +64,7 @@ static dispatch_once_t containersOnce;
 {
     // GUESS: that a missing or empty identifier raises CKException, here and in CKContainerID.
     if (containerID == nil || ![containerID isKindOfClass:[CKContainerID class]] || containerID.containerIdentifier.length == 0)
-        CKRaiseInvalid(@"CKException", @"containerID can not be nil or empty");
+        CKRaiseInvalid(@"CKException", @"A container needs a CKContainerID that has an identifier");
     if ((self = [super init])) {
         _containerID = [containerID copy];
         _containerIdentifier = [_containerID.containerIdentifier copy];
@@ -118,7 +118,7 @@ static dispatch_once_t containersOnce;
         case CKDatabaseScopeShared:
             return _sharedCloudDatabase;
     }
-    CKRaiseInvalid(NSInvalidArgumentException, [NSString stringWithFormat:@"Unknown database scope %ld", (long)databaseScope]);
+    CKRaiseInvalid(NSInvalidArgumentException, [NSString stringWithFormat:@"There is no database with scope %ld", (long)databaseScope]);
     return nil;
 }
 

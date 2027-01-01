@@ -17,6 +17,9 @@
 	.set _BlockMove, 0xA02E
 	.set _StripAddress, 0xA055
 	.set _GetResource, 0xA9A0
+	.set _Get1Resource, 0xA81F
+	.set _SetResLoad, 0xA99B
+	.set _NewEmptyHandle, 0xA166
 	.set _ExitToShell, 0xA9F4
 	.set _HCreate, 0xA208
 	.set _HOpen, 0xA200
@@ -28,10 +31,10 @@
 	.set JT_LENGTH, JT_ENTRIES * 8
 	.set ENTRY_OFFSET, 0
 
-	.set G_RECORD, -176		| the result record, RECORD_SIZE bytes
-	.set G_PB, -320			| an HFS parameter block, 128 bytes
-	.set G_BIG, -324		| long: the handle of the request that purges
-	.set BELOW_A5, 324
+	.set G_RECORD, -180		| the result record, RECORD_SIZE bytes
+	.set G_PB, -324			| an HFS parameter block, 128 bytes
+	.set G_BIG, -328		| long: the handle of the request that purges
+	.set BELOW_A5, 328
 	.set ABOVE_A5, JT_OFFSET + JT_LENGTH
 
 | The result record, written big-endian to the file MEM24.result.
@@ -53,7 +56,8 @@
 	.set R_GROW, 40			| long: the first long after SetHandleSize grew the handle
 	.set R_FREE_OK, 44		| word: 1 when FreeMem is positive
 	.set R_PTRSIZE, 46		| word: GetPtrSize
-	.set RECORD_SIZE, 48
+	.set R_EMPTY_MEMERR, 48		| word: MemErr after a resource is got with SetResLoad(false)
+	.set RECORD_SIZE, 52
 	.set RECORD_MAGIC, 0x4D4D3234
 
 	.set PB_SIZE, 128

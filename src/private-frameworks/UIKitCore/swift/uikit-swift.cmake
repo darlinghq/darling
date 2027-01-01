@@ -12,6 +12,8 @@ file(GLOB UIKIT_SWIFT_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/swift/*.swift")
 add_darling_swift_object(UIKit
 	SOURCES ${UIKIT_SWIFT_SOURCES}
 	MODULES Foundation CoreGraphics Dispatch CoreFoundation ObjectiveC Darwin Symbols DeveloperToolsSupport
+		# UIKit's headers mention AppKit. The compile takes its overlay only if that is built by then.
+		AppKit
 	# iOSSupport's own directory: a macOS build that finds a UIKit module takes its UIKit code paths.
 	MODULE_SUBDIR iOSSupport
 	FLAGS -Xcc -fmodule-map-file=${uikit_overlays}/shims/overlay-shims.modulemap
@@ -45,6 +47,10 @@ set_property(TARGET UIKitCore APPEND_STRING PROPERTY LINK_FLAGS " '-Wl,-U,_$s7Sw
 target_link_libraries(UIKitCore PRIVATE "${DARLING_SWIFT_RUNTIME_DIR}/libswiftCore.dylib"
 	swiftFoundation swiftCoreGraphics swiftCoreFoundation swiftDispatch swiftObjectiveC swiftDarwin swiftSymbols swiftDeveloperToolsSupport)
 foreach(module Foundation CoreGraphics CoreFoundation Dispatch ObjectiveC Darwin Symbols DeveloperToolsSupport)
+	add_dependencies(UIKitCore swift${module})
+endforeach()
+# The headers of UIKit bring in the overlays of these too, and the objects autolink them.
+foreach(module AppKit CoreText QuartzCore UniformTypeIdentifiers)
 	add_dependencies(UIKitCore swift${module})
 endforeach()
 # UIKit imports QuartzCore, whose CAMetalLayer.h imports Metal, so the objects autolink the Metal overlay when it is built.

@@ -202,13 +202,13 @@ static void test_traps_and_lowmem(enum classic_model model)
 	run_until_stop(&s);
 	CHECK("main traced run returned to stub 0", returned(&s));
 
-	/* 2) Execute unimplemented / not-yet-done traps: DrvrInstall (0xA03D unmapped->todo x4), WackyQD32Trap (0xAB03 todo x1),
+	/* 2) Execute unimplemented / not-yet-done traps: SlotManager (0xA06E unmapped->todo x4), WackyQD32Trap (0xAB03 todo x1),
 	      and a slot no name has (0xA819, x1). Each stops at its reporting stub. */
 	for (i = 0; i < 4; i++) {
-		PUT(&s, APP(&s), 0xA03D, 0x4E75);
+		PUT(&s, APP(&s), 0xA06E, 0x4E75);
 		eng_start(&s, APP(&s), 0);
 		run_until_stop(&s);
-		CHECK("DrvrInstall stopped at reporting stub", !returned(&s) && s.e.stopped != 0);
+		CHECK("SlotManager stopped at reporting stub", !returned(&s) && s.e.stopped != 0);
 	}
 	PUT(&s, APP(&s), 0xAB03, 0x4E75);
 	eng_start(&s, APP(&s), 0);
@@ -247,7 +247,7 @@ static void test_traps_and_lowmem(enum classic_model model)
 	CHECK("traps header has total=17, unique=11", strstr(report, "m68k-trace: traps (total=17, unique=11)") != NULL);
 
 	/* Verify exact counts and names */
-	const char *p_hpurge = strstr(report, "0xA03D  todo      count=4  DrvrInstall");
+	const char *p_hpurge = strstr(report, "0xA06E  todo      count=4  SlotManager");
 	const char *p_pbopen = strstr(report, "0xA019  todo      count=1  InitZone68K");
 	const char *p_newgest = strstr(report, "0xA3AD  todo      count=1  NewGestalt");
 	const char *p_badget = strstr(report, "0xA546  todo      count=1  INVALID_GetTrapAddress");
@@ -258,7 +258,7 @@ static void test_traps_and_lowmem(enum classic_model model)
 	const char *p_getos = strstr(report, "0xA346  classic   count=1  GetOSTrapAddress");
 	const char *p_settool = strstr(report, "0xA647  classic   count=1  SetToolTrapAddress");
 
-	CHECK("DrvrInstall counted 4 times", p_hpurge != NULL);
+	CHECK("SlotManager counted 4 times", p_hpurge != NULL);
 	CHECK("InitZone68K classified as todo", p_pbopen != NULL);
 	CHECK("NewGestalt classified as todo", p_newgest != NULL);
 	CHECK("INVALID_GetTrapAddress classified as todo", p_badget != NULL);
@@ -270,7 +270,7 @@ static void test_traps_and_lowmem(enum classic_model model)
 	CHECK("SetToolTrapAddress classified as classic", p_settool != NULL);
 
 	/* Verify not-yet-done/unimplemented traps sort before implemented traps, and descending by count within each group */
-	CHECK("DrvrInstall (todo count=4) before WackyQD32Trap (todo count=1)", p_hpurge && p_newwin && p_hpurge < p_newwin);
+	CHECK("SlotManager (todo count=4) before WackyQD32Trap (todo count=1)", p_hpurge && p_newwin && p_hpurge < p_newwin);
 	CHECK("todo traps (WackyQD32Trap, InitZone68K, NewGestalt, INVALID_GetTrapAddress) before GetTrapAddress",
 		p_newwin && p_pbopen && p_newgest && p_badget && p_gettrap
 		&& p_newwin < p_gettrap && p_pbopen < p_gettrap && p_newgest < p_gettrap

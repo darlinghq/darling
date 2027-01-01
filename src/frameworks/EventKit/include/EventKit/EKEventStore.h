@@ -19,6 +19,16 @@
 
 #include <Foundation/Foundation.h>
 
+// A plain C enum on purpose: Swift imports it as a struct, which is how binaries name it (not NS_ENUM).
+typedef enum EKSpan : NSInteger {
+	EKSpanThisEvent = 0,
+	EKSpanFutureEvents = 1,
+} EKSpan;
+
+// The same two as members of the struct that Swift imports.
+static const EKSpan _EKSpanThisEvent __attribute__((swift_name("EKSpan.thisEvent"))) = EKSpanThisEvent;
+static const EKSpan _EKSpanFutureEvents __attribute__((swift_name("EKSpan.futureEvents"))) = EKSpanFutureEvents;
+
 extern NSString *const EKErrorDomain;
 extern NSString *const EKEventStoreChangedNotification;
 

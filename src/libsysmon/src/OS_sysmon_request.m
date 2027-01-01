@@ -18,9 +18,16 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #import <sysmon/sysmon.h>
+#include "private.h"
 #import <darling-stub-forwarding.h>
 
 @implementation OS_sysmon_request
+
+- (void)dealloc
+{
+	_sysmon_request_dispose(self);
+	[super dealloc];
+}
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);

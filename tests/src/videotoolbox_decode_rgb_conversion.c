@@ -11,10 +11,9 @@
 //     libswscale's, and an odd size has a chroma sample for fewer pixels). The colours are all inside the RGB
 //     gamut: outside it the two clip differently. The loop's coefficients have 8 fractional bits and libswscale
 //     converts through tables that round in each stage, so most channels are equal, some are 1 or 2 off and a few 3;
-//   - the alpha of every pixel is 255 and ARGB has it first;
-//   - on a 1080p frame the conversion is faster than the loop, by 3 times when this test is built without optimisation and
-//     by 2 times when it is optimised (the median of 7 runs of each; skipped with a note when the machine is loaded,
-//     because then the runs are not comparable).
+//   - the alpha of every pixel is 255 and ARGB has it first.
+// The time of both on a 1080p frame is printed, not checked: which is faster depends on the processor and on how the host's
+// libswscale was built.
 // Prints SKIP, and exits 77, when the host has no H.264 encoder or decoder.
 #include <VideoToolbox/VideoToolbox.h>
 #include <CoreMedia/CoreMedia.h>
@@ -221,16 +220,8 @@ static int testSize(int w, int h, int full, int *skipped)
 	return worst;
 }
 
-// The loop is compiled with this test: unoptimised it is slow (20 times behind libswscale on 1080p), optimised it is about
-// 4 times behind.
-#ifdef __OPTIMIZE__
-#define kSpeedup 2
-#else
-#define kSpeedup 3
-#endif
-
 // Whether the host has libswscale. The frameworks reach it through this wrapper library, whose availability function
-// says whether the host library could be loaded. Without it they convert with the loop, and the speed check would
+// says whether the host library could be loaded. Without it they convert with the loop, and the times would
 // compare the loop with itself.
 static int swscaleAvailable(void)
 {
@@ -242,7 +233,7 @@ static int swscaleAvailable(void)
 static void testSpeed(int *skipped)
 {
 	if (!swscaleAvailable()) {
-		printf("SKIP: the host has no libswscale, so the speed of its conversion cannot be checked\n");
+		printf("SKIP: the host has no libswscale, so its conversion is not timed\n");
 		return;
 	}
 	double load[1];
@@ -282,7 +273,6 @@ static void testSpeed(int *skipped)
 	double convertMs = median(bgraMs, kRuns) - median(planarMs, kRuns), loop = median(loopMs, kRuns);
 	printf("1080p to BGRA, median of %d: %.2f ms with libswscale (decode to RGB minus decode to planes), %.2f ms with the loop (%.1fx)\n",
 	       kRuns, convertMs, loop, loop / (convertMs > 0.01 ? convertMs : 0.01));
-	CHECK(convertMs * kSpeedup <= loop);
 	free(ref);
 	VTDecompressionSessionInvalidate(planar);
 	VTDecompressionSessionInvalidate(bgra);

@@ -109,6 +109,8 @@ enum {
     kAudioStreamPropertyPhysicalFormat = 'pft ',
     kAudioStreamPropertyAvailableVirtualFormats = 'sfma',
     kAudioStreamPropertyAvailablePhysicalFormats = 'pfta',
+    // Deprecated: the formats alone, without the ranges of their sample rates
+    kAudioStreamPropertyPhysicalFormats = 'pft#',
     kAudioStreamPropertyLatency = 'ltnc',
 };
 

@@ -20,6 +20,10 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 		LINK_FLAGS
 			"\"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\""
 	)
+	# The SDK's headers import Observation, whose module the compile takes only if it is built by then.
+	if (TARGET swiftObservation)
+		add_dependencies(swiftFoundationModels swiftObservation)
+	endif()
 
 	install(FILES Info.plist
 		DESTINATION libexec/darling/System/Library/Frameworks/FoundationModels.framework/Versions/A/Resources

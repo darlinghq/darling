@@ -29,12 +29,18 @@
     NSData *_contentData;
     NSString *_contentMIMEType;
     NSString *_contentEncodingName;
+#ifdef DARLING_WEBKIT_UIKIT
+    int _wkr_steps;
+    int _wkr_reload;
+#endif
 }
 
 @synthesize request = _request;
 @synthesize contentData = _contentData;
 @synthesize contentMIMEType = _contentMIMEType;
 @synthesize contentEncodingName = _contentEncodingName;
+@synthesize fileReadAccessURL = _fileReadAccessURL;
+@synthesize simulatedResponse = _simulatedResponse;
 
 - (instancetype)initWithRequest:(NSURLRequest *)request {
     return [self initWithRequest:request contentData:nil MIMEType:nil encodingName:nil];
@@ -50,7 +56,19 @@
     return self;
 }
 
-WK_FORWARD_UNIMPLEMENTED_SELECTORS
+#ifdef DARLING_WEBKIT_UIKIT
+- (int)wkr_steps { return _wkr_steps; }
+- (void)setWkr_steps:(int)steps { _wkr_steps = steps; }
+- (int)wkr_reload { return _wkr_reload; }
+- (void)setWkr_reload:(int)reload { _wkr_reload = reload; }
+- (NSURL *)wkr_readAccessURL { return self.fileReadAccessURL; }
+- (void)setWkr_readAccessURL:(NSURL *)URL { self.fileReadAccessURL = URL; }
+
+- (void)_setEffectiveContentMode:(WKContentMode)mode {
+    _effectiveContentMode = mode;
+}
+#endif
+
 
 @end
 
@@ -62,7 +80,7 @@ WK_FORWARD_UNIMPLEMENTED_SELECTORS
 #pragma clang diagnostic ignored "-Wincomplete-implementation"
 #import <objc/runtime.h>
 
-static char kRequest, kContentData, kMIMEType, kEncodingName, kSteps, kReload, kReadAccess;
+static char kRequest, kContentData, kMIMEType, kEncodingName, kSteps, kReload, kReadAccess, kSimulatedResponse;
 
 @implementation WKNavigation
 
@@ -84,6 +102,13 @@ static char kRequest, kContentData, kMIMEType, kEncodingName, kSteps, kReload, k
 - (NSData *)contentData { return objc_getAssociatedObject(self, &kContentData); }
 - (NSString *)contentMIMEType { return objc_getAssociatedObject(self, &kMIMEType); }
 - (NSString *)contentEncodingName { return objc_getAssociatedObject(self, &kEncodingName); }
+
+- (NSURL *)fileReadAccessURL { return self.wkr_readAccessURL; }
+- (void)setFileReadAccessURL:(NSURL *)URL { self.wkr_readAccessURL = URL; }
+- (NSURLResponse *)simulatedResponse { return objc_getAssociatedObject(self, &kSimulatedResponse); }
+- (void)setSimulatedResponse:(NSURLResponse *)response {
+    objc_setAssociatedObject(self, &kSimulatedResponse, response, OBJC_ASSOCIATION_COPY_NONATOMIC);
+}
 
 WK_FORWARD_UNIMPLEMENTED_SELECTORS
 

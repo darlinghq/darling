@@ -47,10 +47,11 @@ int main(void)
 	installed = 0;
 	CHECK("all accepted: nothing refused", cfm_gestalt_install(record_install) == 0 && installed == 3);
 
-	/* ssheven's safety_checks: 'cput' not 0 ('thds', 'otan' and 'otvr' are Gestalt.cpp's) */
+	/* 'cput', 'thds', 'otan' and 'otvr' are Gestalt.cpp's */
 	CHECK("'thds' is not installed here", value_of(0x74686473u, &found) == 0 && !found);
-	CHECK("'cput' is gestaltCPUG4", value_of(0x63707574u, &found) == 0x010C && found);
+	CHECK("'cput' is not installed here", value_of(0x63707574u, &found) == 0 && !found);
 	CHECK("'appr' says the Appearance Manager exists (gestaltAppearanceExists only)", value_of(0x61707072u, &found) == 1 && found);
+	CHECK("'mach' is gestaltPowerMacNewWorld", value_of(0x6D616368u, &found) == 406 && found);
 	CHECK("'proc' is gestalt68020, as under the 68LC040 emulator (Inside Macintosh: PowerPC System Software)", value_of(0x70726F63u, &found) == 3 && found);
 
 	memset(result_for, 0, sizeof result_for);

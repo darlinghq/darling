@@ -59,7 +59,7 @@ void WriteDecimal(const M68kSaneIO& io, uint32_t addr, bool negative, long exp, 
 	io.write8(io.ctx, addr, negative ? 1 : 0);
 	io.write8(io.ctx, addr + 1, 0);
 	io.write16(io.ctx, addr + 2, static_cast<uint16_t>(static_cast<int16_t>(std::max<long>(INT16_MIN, std::min<long>(INT16_MAX, exp)))));
-	const size_t length = std::min(sig.size(), kSigDigLen);
+	const size_t length = std::min<size_t>(sig.size(), kSigDigLen);
 	io.write8(io.ctx, addr + 4, static_cast<uint8_t>(length));
 	for (size_t i = 0; i < length; i++)
 		io.write8(io.ctx, addr + 5 + static_cast<uint32_t>(i), static_cast<uint8_t>(sig[i]));
@@ -478,7 +478,7 @@ void Format(Call& c)
 			out = "?";
 		}
 	}
-	const size_t length = std::min(out.size(), kDecStrLen);
+	const size_t length = std::min<size_t>(out.size(), kDecStrLen);
 	io.write8(io.ctx, str_addr, static_cast<uint8_t>(length));
 	for (size_t i = 0; i < length; i++)
 		io.write8(io.ctx, str_addr + 1 + static_cast<uint32_t>(i), static_cast<uint8_t>(out[i]));

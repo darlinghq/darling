@@ -29,6 +29,7 @@ add_framework(ContactsUI
         src/CNEditAuthorizationViewController.m
         src/CNDelegateRetainingEditAuthorizationViewController.m
         src/CNContactPicker.m
+        src/CNContactText.m
         src/CNUISavePanel.m
         src/CNAvatarImageLoadingOptions.m
         src/CNUserActionTouchBar.m
@@ -244,6 +245,7 @@ add_framework(ContactsUI
         objc
         Foundation
         AppKit
+        Contacts
 )
 
 # The Mac Catalyst framework of the same name: the classes that exist only on UIKit, over this framework.

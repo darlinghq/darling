@@ -69,6 +69,22 @@ static int rgb_eq(struct classic_qd_rgb a, struct classic_qd_rgb b)
 	} \
 } while (0)
 
+/* A color number the program stored goes to QuickDraw (where it takes one); QuickDraw's goes to the record when it has changed, so that
+   what a program stored itself stays until a call sets the color */
+#define SYNC_COLOR_INDEX(off, fld, qd, getter, setter) do { \
+	int32_t v = (int32_t)classic_get32(s + (off)); \
+	if (v != e->base.fld) { \
+		if (q->setter) q->setter(q->ctx, cp, v); \
+		e->base.fld = v; \
+	} else if (pull && q->getter) { \
+		v = q->getter(q->ctx, cp); \
+		if (v != e->base.qd) { \
+			classic_put32(s + (off), (uint32_t)v); \
+			e->base.fld = e->base.qd = v; \
+		} \
+	} \
+} while (0)
+
 #define SYNC_RGB(off, fld, getter, setter) do { \
 	struct classic_qd_rgb c = get_rgb(s + (off)); \
 	if (!rgb_eq(c, e->base.fld)) { \
@@ -169,6 +185,20 @@ void classic_grafport_take_bits(struct classic_grafport *gp, struct classic_graf
 	e->base.pix_bounds = b;
 }
 
+/* The visible and clip regions are the port's: a program may change them through the record with the region routines, which work on the
+   handles of the record (Inside Macintosh: Imaging With QuickDraw, "The CGrafPort Record") */
+static void take_region(struct classic_grafport *gp, void *cp, void *handle, uint32_t *taken,
+	void (*set)(void *ctx, void *port, void *region_handle))
+{
+	uint32_t sum = classic_grafport_region_sum(gp, handle);
+
+	if (sum == *taken || !set)
+		return;
+	*taken = sum;
+	if (sum)
+		set(gp->qd->ctx, cp, handle);
+}
+
 void classic_grafport_sync_entry(struct classic_grafport *gp, struct classic_grafport_entry *e, int pull)
 {
 	const struct classic_qd_host *q = gp->qd;
@@ -178,8 +208,9 @@ void classic_grafport_sync_entry(struct classic_grafport *gp, struct classic_gra
 	struct classic_qd_rect r = classic_gp_get_rect(s + CLASSIC_GP_PORTRECT);
 	uint8_t v8;
 	uint32_t u32;
-	int32_t v32;
 
+	take_region(gp, cp, e->vis_rgn, &e->vis_taken, q->set_vis_region);
+	take_region(gp, cp, e->clip_rgn, &e->clip_taken, q->set_clip_region);
 	if (!e->is_color)
 		classic_grafport_take_bits(gp, e);
 	else if (e->aux)
@@ -218,6 +249,7 @@ void classic_grafport_sync_entry(struct classic_grafport *gp, struct classic_gra
 				classic_grafport_set_region(gp, e->vis_rgn, (struct classic_qd_rect){
 					(int16_t)(vr.top + dv), (int16_t)(vr.left + dh),
 					(int16_t)(vr.bottom + dv), (int16_t)(vr.right + dh) });
+				e->vis_taken = classic_grafport_region_sum(gp, e->vis_rgn);
 			}
 		}
 	}
@@ -255,18 +287,10 @@ void classic_grafport_sync_entry(struct classic_grafport *gp, struct classic_gra
 			classic_put16(s + CLASSIC_CGP_CHEXTRA, (uint16_t)ce);
 			e->base.ch_extra = ce;
 		}
-	} else {
-		v32 = (int32_t)classic_get32(s + CLASSIC_GP_FGCOLOR);
-		if (v32 != e->base.fg_index) {
-			if (q->set_fg_color_index) q->set_fg_color_index(q->ctx, cp, v32);
-			e->base.fg_index = v32;
-		}
-		v32 = (int32_t)classic_get32(s + CLASSIC_GP_BKCOLOR);
-		if (v32 != e->base.bk_index) {
-			if (q->set_bk_color_index) q->set_bk_color_index(q->ctx, cp, v32);
-			e->base.bk_index = v32;
-		}
 	}
+	/* after the colors themselves, which give these their values */
+	SYNC_COLOR_INDEX(CLASSIC_GP_FGCOLOR, fg_index, fg_qd, get_fg_color_index, set_fg_color_index);
+	SYNC_COLOR_INDEX(CLASSIC_GP_BKCOLOR, bk_index, bk_qd, get_bk_color_index, set_bk_color_index);
 }
 
 /* qd.randSeed against Carbon's seed. Before a trap, a value the 68k stored in the slot goes to Carbon; after it, Carbon's seed (Random

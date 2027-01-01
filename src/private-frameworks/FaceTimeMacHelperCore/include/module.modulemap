@@ -1,0 +1,4 @@
+module FaceTimeMacHelperCore {
+	header "FaceTimeMacHelperCore.h"
+	export *
+}

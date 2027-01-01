@@ -20,7 +20,9 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <CarbonCore/CodeFragments.h>
 #include <CarbonCore/MacErrors.h>
 #include <CarbonCore/Files.h>
+#include <CoreFoundation/CoreFoundation.h>
 #include <stdlib.h>
+#include <string.h>
 
 #if defined(__ppc__)
 // The PowerPC slice follows the Mac OS X 10.5 contract (Mac OS Runtime Architectures, chapter 3, "Calling the Code
@@ -86,7 +88,8 @@ OSErr GetMemFragment(void* memAddr, UInt32 length, ConstStr63Param fragName, CFr
 }
 
 // The container is read from the data fork (length bytes from offset, or to the end of the file for kCFragGoesToEOF) and prepared like a
-// container in memory; the loader keeps its own copy, so the buffer is released again.
+// container in memory, except that its initialization routine gets the disk locator; the loader keeps its own copy, so the buffer is
+// released again.
 OSErr GetDiskFragment(const FSSpec* fileSpec, UInt32 offset, UInt32 length, ConstStr63Param fragName, CFragLoadOptions options,
 	CFragConnectionID* connID, Ptr* mainAddr, Str255 errMessage)
 {
@@ -130,7 +133,16 @@ OSErr GetDiskFragment(const FSSpec* fileSpec, UInt32 offset, UInt32 length, Cons
 		if (got != length)
 			err = eofErr;
 		else
-			err = GetMemFragment(buffer, length, fragName, options, connID, mainAddr, errMessage);
+		{
+			void* connection;
+			void* main;
+
+			err = __cfm_get_disk_fragment(buffer, length, fileSpec, offset, fragName, options, &connection, &main, errMessage);
+			if (connID)
+				*connID = static_cast<CFragConnectionID>(connection);
+			if (mainAddr)
+				*mainAddr = err == noErr && main ? static_cast<Ptr>(main) : reinterpret_cast<Ptr>(kUnresolvedCFragSymbolAddress);
+		}
 	}
 	free(buffer);
 	return err;
@@ -209,5 +221,33 @@ OSErr CountSymbols(CFragConnectionID connID, long* symCount)
 OSErr GetIndSymbol(CFragConnectionID connID, long symIndex, Str255 symName, Ptr* symAddr, CFragSymbolClass* symClass)
 {
 	return unimpErr;
+}
+#endif
+
+#if !__LP64__
+OSErr ConvertBundlePreLocator(CFragSystem7LocatorPtr initBlockLocator)
+{
+	if (!initBlockLocator || initBlockLocator->where != kCFBundlePreCFragLocator || !initBlockLocator->u.onDisk.fileSpec)
+		return paramErr;
+	// The pre-locator describes a bundle with the disk locator's file specification.
+	CFragSystem7DiskFlatLocator prior = initBlockLocator->u.onDisk;
+	FSRef ref;
+	OSErr error = FSpMakeFSRef(prior.fileSpec, &ref);
+	if (error)
+		return error;
+	UInt8 path[4096];
+	OSStatus pathError = FSRefMakePath(&ref, path, sizeof(path));
+	if (pathError != noErr)
+		return pathError;
+	CFURLRef url = CFURLCreateFromFileSystemRepresentation(nullptr, path, strlen((const char*) path), true);
+	if (!url)
+		return fnfErr;
+	CFBundleRef bundle = CFBundleCreate(nullptr, url);
+	CFRelease(url);
+	if (!bundle)
+		return cfragNoLibraryErr;
+	initBlockLocator->where = kCFBundleCFragLocator;
+	initBlockLocator->u.inBundle = {bundle, prior.offset, prior.length};
+	return noErr;
 }
 #endif

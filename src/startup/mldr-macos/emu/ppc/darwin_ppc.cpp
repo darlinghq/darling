@@ -47,7 +47,7 @@ extern "C" __attribute__((visibility("default"))) void darwin_ppc_run(uintptr_t 
 	PowerPC::PowerPCState& state = ctx.GetPPCState();
 	state.pc = FromCpu(*cpu, &state);
 
-	DarlingHost host(cpu, ops, &ctx);
+	DarlingHost host(cpu, ops, &ctx, base);
 	InstallHostFaultHandler();
 	ctx.Run(host);
 }

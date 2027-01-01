@@ -87,6 +87,21 @@ static void releasePattern(void *info)
 
 - (UIColor *)colorWithAlphaComponent:(CGFloat)alpha { return self; }
 
+- (Class)classForCoder { return [UIColor class]; }
+
+/* An archive that names this class itself gives a plain color. */
++ (BOOL)supportsSecureCoding { return YES; }
+- (instancetype)initWithCoder:(NSCoder *)coder { return (id)[[UIColor alloc] initWithCoder:coder]; }
+
+/* QUIRK: a pattern cannot be archived; the archiver reports
+ * NSCoderInvalidValueError.  Tier 2 (black-box), macOS 26.7.3:
+ * https://github.com/cristim/darling/actions/runs/52043068132, test
+ * uikit_color_archive. */
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+	[NSException raise:NSInvalidArgumentException format:@"A color made from a pattern image cannot be encoded"];
+}
+
 @end
 
 static void hsbFromRGB(CGFloat r, CGFloat g, CGFloat b, CGFloat *h, CGFloat *s, CGFloat *v)
