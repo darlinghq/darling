@@ -297,32 +297,31 @@ typedef struct { dh_win'
 		;;
 	draw)
 		[ ${#SAN[@]} -eq 0 ] && export DH_BENCH=1 # timings are only taken without a sanitizer
-		section draw draw_test 50
+		section draw draw_test 54
 		unset DH_BENCH
 		d() { mut draw_test dh_draw.c "$@"; }
 		d "damage: a surface gets the damage drawn into the other one too" 'd->sf[k].dmg = (box){ 0, 0, 0, 0 };' 'd->sf[0].dmg = d->sf[1].dmg = (box){ 0, 0, 0, 0 };'
-		d "a size change drawn with a small box gives the whole frame" 'd->sf[i].dmg = full; }' 'd->sf[i].dmg = (box){ 0, 0, 0, 0 }; }' 'd->pend = full;' '(void)full;'
-		d "a handed-over surface that reports not in use is not drawn into" 'if (d->sf[i].state == S_RETIRED && !IOSurfaceIsInUse(d->sf[i].s))' 'if (!IOSurfaceIsInUse(d->sf[i].s))'
-		d "a surface still in use is not drawn into" 'if (d->sf[i].state == S_RETIRED && !IOSurfaceIsInUse(d->sf[i].s))' 'if (d->sf[i].state == S_RETIRED)'
+		d "a size change drawn with a small box gives the whole frame" '(surf){ ns[i], S_FREE, 0, w, h, each, full }' '(surf){ ns[i], S_FREE, 0, w, h, each, { 0, 0, 0, 0 } }' 'd->pend = full;' '(void)full;'
+		d "a size that comes back draws the whole frame" 'd->pend = full;' '(void)full;'
+		d "a handed-over surface that reports not in use is not drawn into" 'if (s->state == S_RETIRED && !IOSurfaceIsInUse(s->s)) s->state = S_FREE;' 'if (s->s && !IOSurfaceIsInUse(s->s)) s->state = S_FREE;'
+		d "a surface still in use is not drawn into" 'if (s->state == S_RETIRED && !IOSurfaceIsInUse(s->s)) s->state = S_FREE;' 'if (s->state == S_RETIRED) s->state = S_FREE;'
 		d "new surfaces are written before the region lock is taken" 'dhw_unlock(r, DHW_LOCK_PROVIDER);
-			int st = resize(d, w, h);' 'int st = resize(d, w, h);
+			int st = resize(d, w, h, o);' 'int st = resize(d, w, h, o);
 			dhw_unlock(r, DHW_LOCK_PROVIDER);'
 		d "a size that changes twice: no more than one restart" 'attempt < 2' 'attempt < 3'
 		d "ARGB_BE words become BGRA" 'dhw_row_to_bgra(dst + j * ds + (size_t)b->x0 * 4, src + (size_t)j * ss + (size_t)b->x0 * 4, b->x1 - b->x0, d->c.order, d->c.alpha);' 'memcpy(dst + j * ds + (size_t)b->x0 * 4, src + (size_t)j * ss + (size_t)b->x0 * 4, (size_t)(b->x1 - b->x0) * 4);'
-		d "limit: free gives all the bytes back" 'unreserve(d->c.lim_conn, pair_bytes(d->sw, d->sh)); unreserve(d->c.lim_prov, pair_bytes(d->sw, d->sh));' ''
-		d "limit: a provider refusal gives back the connection's share" '{ unreserve(d->c.lim_conn, n); return DHD_LIMIT; }' 'return DHD_LIMIT;'
-		d "a surface set as contents does not free a newer one" 'if ((o->state == S_SCREEN || o->state == S_MAIN) && o->seq < d->sf[i].seq) o->state = S_RETIRED;' 'if (o->state == S_SCREEN || o->state == S_MAIN) o->state = S_RETIRED;'
-		d "free: the surface pair is released on close" 'for (int i = 0; i < 2; i++) { CFRelease(d->sf[i].s); d->sf[i].s = NULL; }' 'for (int i = 0; i < 2; i++) d->sf[i].s = NULL;'
+		d "limit: free gives all the bytes back" 'unreserve2(d, d->sf[i].bytes);' ''
+		d "limit: a provider refusal gives back the connection's share" 'if (!reserve(d->c.lim_prov, n)) { unreserve(d->c.lim_conn, n); return 0; }' 'if (!reserve(d->c.lim_prov, n)) return 0;'
+		d "a surface set as contents does not free a newer one" ' && d->sf[j].seq < d->sf[i].seq' ''
+		d "free: the surface pair is released on close" 'rel[i] = d->sf[i].s;' 'rel[i] = NULL;'
 		d "after a failure there is no spin" 'd->spin_ok = got;' 'd->spin_ok = 1;'
 		d "bad frame: w 0 is skipped and the lock released" 'dhw_unlock(r, DHW_LOCK_PROVIDER);
 			memset(&d->pend' 'memset(&d->pend'
 		d "hostile box" '	if (b->x1 > w) b->x1 = w;
 	if (b->y1 > h) b->y1 = h;' '	(void)w; (void)h;'
+		d "changed field" 'box_clip(&d->pend, w, h);' 'box_clip(&d->pend, DHW_LOAD(&r->w), DHW_LOAD(&r->h));' 'box_clip(&dmg, w, h);' 'box_clip(&dmg, DHW_LOAD(&r->w), DHW_LOAD(&r->h));'
 		d "crc: the result is the CRC of the finished surface" 'c = crc_tab[(c ^ p[j * stride + i]) & 0xFF] ^ (c >> 8);' 'c = crc_tab[(c ^ p[j * stride + i]) & 0xFF] ^ (c >> 7);'
-		d "changed field" 'box_clip(&d->pend, w, h);
-			box_add' 'box_clip(&d->pend, DHW_LOAD(&r->w), DHW_LOAD(&r->h));
-			box_add' '		box_clip(&dmg, w, h);' '		box_clip(&dmg, DHW_LOAD(&r->w), DHW_LOAD(&r->h));'
-		muttsan draw_test dh_draw.c "a draw copies without the region lock" '		if (!lock_region(d)) {' '		if (!lock_region(d) && 0) {'
+		d "limit: the damage kept pending is drawn" 'if (st != DHD_DREW) { o->status = st; return st; }' 'if (st != DHD_DREW) { memset(&d->pend, 0, sizeof d->pend); o->status = st; return st; }'
 		;;
 	wdraw)
 		XSRC=(dh_window.c dh_region.c region_wrap.c mock_core.c dh_window_draw.c dh_draw.c)

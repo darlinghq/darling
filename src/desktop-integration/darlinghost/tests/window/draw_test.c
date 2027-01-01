@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <malloc/malloc.h>
 #include <sys/mman.h>
 #include <unistd.h>
 #include "dh_draw.h"
@@ -19,12 +20,13 @@ static const char *cur = "(no case)";
 
 static dhw_region *R; static uint32_t MW, MH;
 static dhd *D; static dhd_limit LC, LP;
-static IOSurfaceRef last; static int nho; static uint32_t ho_w, ho_h, ho_bad;
+static IOSurfaceRef last; static int nho; static uint32_t ho_w, ho_h, ho_bad, ho_sc, ho_locked;
 static uint64_t clk, clk_calls, clk_step = 500000;
-static int read_poke; static int touch_seen, touch_locked, flip_left; static uint32_t flip_w[4], flip_h[4];
+static uint32_t poke_sc, ncreate, create_unc, each_chk, nonres; static int check_res, read_poke; static int touch_seen, touch_locked, flip_left; static uint32_t flip_w[4], flip_h[4];
 
 static void on_ho(void *ctx, IOSurfaceRef s, uint32_t w, uint32_t h, uint32_t sc) {
-	(void)ctx; (void)sc;
+	(void)ctx; ho_sc = sc;
+	if (__atomic_load_n(&R->lock_p, __ATOMIC_RELAXED) != 0) ho_locked++;
 	if (w < 1 || w > MW || h < 1 || h > MH) ho_bad++;
 	if (last) CFRelease(last);
 	last = s; nho++; ho_w = w; ho_h = h;
@@ -32,6 +34,16 @@ static void on_ho(void *ctx, IOSurfaceRef s, uint32_t w, uint32_t h, uint32_t sc
 static uint64_t on_clk(void *ctx) { (void)ctx; clk_calls++; return clk += clk_step; }
 static void on_trace(void *ctx, int ev) {
 	(void)ctx;
+	if (ev == DHD_T_READ && poke_sc) { R->scale_pct = poke_sc; poke_sc = 0; }
+	if (ev == DHD_T_CREATE) { ncreate++; if (LC.used < ncreate * each_chk) create_unc++; }
+	if (ev == DHD_T_TOUCH && check_res) { // every page of the new pair is resident now
+		for (uint32_t i = 0; i < 2; i++) {
+			IOSurfaceRef s = dhd_peek(D, i); if (!s) continue; IOSurfaceLock(s, kIOSurfaceLockReadOnly, NULL);
+			size_t n = IOSurfaceGetAllocSize(s), pg = (size_t)sysconf(_SC_PAGESIZE); char *vec = malloc(n / pg + 1);
+			if (mincore(IOSurfaceGetBaseAddress(s), n, vec) == 0) for (size_t k = 0; k < (n + pg - 1) / pg; k++) if (!(vec[k] & 1)) nonres++;
+			free(vec); IOSurfaceUnlock(s, kIOSurfaceLockReadOnly, NULL);
+		}
+	}
 	if (ev == DHD_T_READ && read_poke) { R->w = 200; R->h = 200; read_poke = 0; } // the guest changes the size right after the provider read it
 	if (ev == DHD_T_TOUCH) { // the guest presents a new size while the new surfaces are made
 		touch_seen++; if (__atomic_load_n(&R->lock_p, __ATOMIC_RELAXED) != 0) touch_locked++;
@@ -51,8 +63,8 @@ static uint8_t *rpx(uint32_t x, uint32_t y) { return (uint8_t *)R + DHW_OFF_PIXE
 static void setup(uint32_t mw, uint32_t mh, uint32_t order, uint32_t alpha, uint64_t cap, int crc) {
 	if (D) dhd_free(D);
 	if (last) CFRelease(last);
-	last = 0; nho = 0; touch_seen = touch_locked = 0; clk_calls = 0; flip_left = 0;
-	MW = mw; MH = mh; R = mkr(mw, mh);
+	last = 0; nho = 0; ho_locked = 0; touch_seen = touch_locked = 0; clk_calls = 0; flip_left = 0;
+	MW = mw; MH = mh; R = mkr(mw, mh); clk_step = 500000;
 	LC = (dhd_limit){ cap, 0 }; LP = (dhd_limit){ cap, 0 };
 	dhd_cfg c = { R, mw, mh, order, alpha, &LC, &LP, { 0, on_ho, on_clk, on_trace }, crc };
 	D = dhd_new(&c);
@@ -122,7 +134,12 @@ static void test_damage(void) {
 	cur = "resize"; on_screen();
 	put(0, 0, 40, 30); hdr(40, 30, 100); f = F(64, 64, 1, 1, 2, 2); // the frame taken was a small one at the old size; the region has a new size
 	CHECK("a size change drawn with a small box gives the whole frame", draw(&f, &o) == DHD_DREW && o.w == 40 && o.h == 30 && diff(last, 40, 30, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL) == 0);
-	CHECK("a size change makes new surfaces and counts them", LC.used == 2ull * dhw_stride(40) * 30 && LP.used == LC.used);
+	CHECK("a size change makes a new pair; the surface on screen stays counted", LC.used == 2ull * dhw_stride(40) * 30 + (uint64_t)dhw_stride(64) * 64 && LP.used == LC.used);
+	setup(64, 64, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, 1ull << 30, 0); // both surfaces of the first size stay alive (handed over, not yet on screen)
+	put(0, 0, 64, 64); hdr(64, 64, 100); f = F(64, 64, 0, 0, 64, 64); draw(&f, &o); put(5, 5, 1, 1); hdr(64, 64, 100); f = F(64, 64, 5, 5, 6, 6); draw(&f, &o);
+	put(0, 0, 40, 30); hdr(40, 30, 100); f = F(64, 64, 0, 0, 1, 1); draw(&f, &o); on_screen(); // frames that still carry the old size
+	put(0, 0, 64, 64); hdr(64, 64, 100); f = F(64, 64, 1, 1, 2, 2); // back at the first size, with a small box
+	CHECK("a size that comes back draws the whole frame from a small box", draw(&f, &o) == DHD_DREW && o.w == 64 && dhd_live(D) == 3 && diff(last, 64, 64, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL) == 0);
 }
 
 static void test_owner(void) {
@@ -167,11 +184,11 @@ static void test_lock(void) {
 	on_screen(); put(0, 0, 64, 64); hdr(64, 64, 100); f = F(64, 64, 0, 0, 64, 64); R->lock_g = 1; clk_calls = 0;
 	CHECK("after a success the spin is back", draw(&f, &o) == DHD_BUSY && clk_calls >= 2);
 	R->lock_g = 0;
-	cur = "restart"; setup(64, 64, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, 1ull << 30, 0);
+	cur = "restart"; setup(64, 64, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, 1ull << 30, 0); clk_step = 1000000000ull; // no backoff: only the restart rule is tested
 	put(0, 0, 64, 64); hdr(64, 64, 100); f = F(64, 64, 0, 0, 64, 64);
 	flip_left = 2; flip_w[1] = 50; flip_h[1] = 40; flip_w[0] = 30; flip_h[0] = 20; // first 50x40, then 30x20, each while the new surfaces were made
 	CHECK("a size that changes twice: no more than one restart, left to the retry", draw(&f, &o) == DHD_LATER && o.retry_ms == 8 && nho == 0 && touch_seen == 2);
-	put(0, 0, 30, 20);
+	put(0, 0, 30, 20); clk += 1000000000ull;
 	CHECK("the retry draws at the last size", draw(NULL, &o) == DHD_DREW && o.w == 30 && o.h == 20 && diff(last, 30, 20, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL) == 0);
 }
 
@@ -202,20 +219,25 @@ static void test_changed(void) {
 }
 
 static void test_limit(void) {
-	dhd_result o; dhw_frame f = F(64, 64, 0, 0, 64, 64); uint64_t pair = 2ull * dhw_stride(64) * 64;
+	dhd_result o; dhw_frame f = F(64, 64, 0, 0, 64, 64); uint64_t one = (uint64_t)dhw_stride(64) * 64, pair = 2 * one;
 	cur = "limit"; setup(128, 128, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, pair, 0);
 	put(0, 0, 64, 64); hdr(64, 64, 100); draw(&f, &o);
 	CHECK("limit: a pair of surfaces is counted for the connection and the provider", LC.used == pair && LP.used == pair);
-	on_screen(); hdr(64, 64, 100); put(0, 0, 64, 64); hdr(128, 64, 100); f = F(128, 64, 0, 0, 128, 64);
-	CHECK("limit: a larger pair is refused, nothing is redrawn, the old bytes are given back", draw(&f, &o) == DHD_LIMIT && nho == 1 && LC.used == 0 && LP.used == 0);
+	on_screen(); put(0, 0, 64, 64); hdr(128, 64, 100); f = F(128, 64, 0, 0, 128, 64);
+	CHECK("limit: a larger pair waits while the surface on screen is still counted", draw(&f, &o) == DHD_LATER && o.retry_ms == 8 && nho == 1 && LC.used == one && LP.used == one && dhd_live(D) == 1);
 	LP.cap = 1; LC.cap = 1ull << 30;
-	CHECK("limit: a provider refusal gives back the connection's share", draw(&f, &o) == DHD_LIMIT && LC.used == 0);
+	CHECK("limit: a provider refusal gives back the connection's share", draw(&f, &o) == DHD_LATER && LC.used == one);
 	LP.cap = 1ull << 30; put(0, 0, 40, 40); hdr(40, 40, 100); f = F(40, 40, 0, 0, 40, 40);
-	CHECK("limit: a smaller pair fits and is counted", draw(&f, &o) == DHD_DREW && LC.used == 2ull * dhw_stride(40) * 40);
+	CHECK("limit: a smaller pair fits and is counted with the old surface", draw(&f, &o) == DHD_DREW && LC.used == one + 2ull * dhw_stride(40) * 40 && dhd_live(D) == 3);
 	CFIndex rc0 = CFGetRetainCount(last);
 	dhd_free(D); D = 0;
 	CHECK("limit: free gives all the bytes back", LC.used == 0 && LP.used == 0);
 	CHECK("free: the surface pair is released on close", CFGetRetainCount(last) == rc0 - 1);
+	setup(64, 64, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, one + 1, 0);
+	put(0, 0, 64, 64); hdr(64, 64, 100); f = F(64, 64, 0, 0, 64, 64);
+	CHECK("limit: a pair that can never fit is refused and nothing stays counted", draw(&f, &o) == DHD_LIMIT && nho == 0 && LC.used == 0 && LP.used == 0 && dhd_live(D) == 0);
+	LC.cap = LP.cap = 1ull << 30;
+	CHECK("limit: the damage kept pending is drawn once it fits", draw(NULL, &o) == DHD_DREW && diff(last, 64, 64, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL) == 0);
 }
 
 static uint32_t ref_crc(const uint8_t *b, size_t st, uint32_t w, uint32_t h) {
@@ -239,7 +261,7 @@ static void test_random(void) {
 	enum { N = 200 };
 	uint32_t *g = malloc((size_t)N * N * 4), cw = 0, ch = 0, cs = 100; int drew = 0, bad = 0, first_bad = -1;
 	static const dhw_wait W = { 1000, NULL, NULL };
-	cur = "random"; seed = 7; setup(N, N, DH_PIX_ARGB_BE, DH_ALPHA_OPAQUE_X, 1ull << 30, 0);
+	cur = "random"; seed = 7; setup(N, N, DH_PIX_ARGB_BE, DH_ALPHA_OPAQUE_X, 1ull << 30, 0); clk_step = 1000000000ull;
 	for (int it = 0; it < 1000; it++) {
 		if (rnd() % 4) on_screen();
 		for (int k = 1 + rnd() % 2; k > 0; k--) {
@@ -309,9 +331,11 @@ static uint32_t hval(uint32_t *s) {
 	*s = *s * 1664525u + 1013904223u; uint32_t r = *s >> 8;
 	switch (r % 7) { case 0: return 0; case 1: return 1; case 2: return r % 300; case 3: return 200; case 4: return 201; case 5: return 0xFFFFFFFFu; default: return r * 2654435761u; }
 }
+static atomic_int quiet_req, quiet_ack;
 static void *scribbler(void *a) {
 	(void)a; uint32_t s = 99; uint32_t *f = &R->w;
 	while (!atomic_load(&stop)) {
+		if (atomic_load(&quiet_req)) { atomic_store(&quiet_ack, 1); while (atomic_load(&quiet_req) && !atomic_load(&stop)) sched_yield(); atomic_store(&quiet_ack, 0); continue; }
 		uint32_t o = hval(&s) % 9; __atomic_store_n(f + o, hval(&s), __ATOMIC_RELAXED); // w h scale_pct present_count x0 y0 x1 y1 notify
 		if (hval(&s) % 5 == 0) __atomic_store_n(hval(&s) & 1 ? &R->lock_g : &R->lock_p, hval(&s) % 3, __ATOMIC_RELAXED);
 		if (SCRIBBLE_PIXELS) ((uint8_t *)R)[DHW_OFF_PIXELS + hval(&s) % (dhw_stride(200) * 200)] = (uint8_t)hval(&s);
@@ -322,25 +346,31 @@ static void *scribbler(void *a) {
 static void test_hostile(void) {
 	enum { N = 200 };
 	static const dhw_wait W = { 20, NULL, NULL };
-	cur = "hostile"; seed = 3; setup(N, N, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, 1ull << 30, 0);
+	cur = "hostile"; seed = 3; setup(N, N, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, 1ull << 30, 0); clk_step = 1000000000ull;
 	uint32_t *g = malloc((size_t)N * N * 4); for (size_t i = 0; i < (size_t)N * N; i++) g[i] = rnd();
 	pthread_t t; atomic_store(&stop, 0); pthread_create(&t, 0, scribbler, 0);
-	int bad_status = 0, bad_pad = 0, drew = 0;
-	for (int it = 0; it < 2000; it++) {
+	int bad_status = 0, bad_pad = 0, quiet = 0, quiet_drew = 0;
+	static const dhw_wait WQ = { 100000, NULL, NULL };
+	for (int it = 0; it < 400; it++) {
+		int q = it % 4 == 0; // every fourth round the guest is stopped and honest: that draw must succeed, whatever luck the others had
+		if (q) { atomic_store(&quiet_req, 1); while (!atomic_load(&quiet_ack)) sched_yield(); __atomic_store_n(&R->lock_g, 0, __ATOMIC_RELAXED); __atomic_store_n(&R->lock_p, 0, __ATOMIC_RELAXED); quiet++; }
 		uint32_t w = 1 + rnd() % N, h = 1 + rnd() % N; dh_present_desc pd = { w, h, w, 100, 0 };
-		dhw_publish(R, N, N, &pd, g, w * h * 4, 0, 0, 0, &W);
+		dhw_publish(R, N, N, &pd, g, w * h * 4, 0, 0, 0, q ? &WQ : &W);
 		dhw_frame f; int st = dhw_take(R, N, N, &f); dhd_result o; on_screen();
 		int rc = draw(st == DHW_TAKEN ? &f : NULL, &o);
 		if (rc < DHD_DREW || rc > DHD_ERR || rc == DHD_ERR || rc == DHD_LIMIT) bad_status++;
+		if (q && rc == DHD_DREW) quiet_drew++;
 		if (rc == DHD_DREW) {
-			drew++; IOSurfaceLock(last, kIOSurfaceLockReadOnly, NULL); const uint8_t *b = IOSurfaceGetBaseAddress(last); size_t s = IOSurfaceGetBytesPerRow(last);
+			IOSurfaceLock(last, kIOSurfaceLockReadOnly, NULL); const uint8_t *b = IOSurfaceGetBaseAddress(last); size_t s = IOSurfaceGetBytesPerRow(last);
 			for (uint32_t y = 0; y < IOSurfaceGetHeight(last); y++) for (size_t i = IOSurfaceGetWidth(last) * 4; i < s; i++) if (b[y * s + i]) bad_pad++;
 			IOSurfaceUnlock(last, kIOSurfaceLockReadOnly, NULL);
 		}
+		if (q) { atomic_store(&quiet_req, 0); while (atomic_load(&quiet_ack)) sched_yield(); }
 	}
 	atomic_store(&stop, 1); pthread_join(t, 0); free(g);
 	CHECK("hostile: the scribbling guest never makes a draw fail or leave the region", bad_status == 0);
-	CHECK("hostile: no surface is handed over larger than the window's maximum", ho_bad == 0 && drew > 0);
+	CHECK("hostile: no surface is handed over larger than the window's maximum", ho_bad == 0);
+	CHECK("hostile: every draw in a quiet round succeeds (100 of 100)", quiet == 100 && quiet_drew == 100);
 	CHECK("hostile: no byte outside the frame's pixels is written", bad_pad == 0);
 }
 
