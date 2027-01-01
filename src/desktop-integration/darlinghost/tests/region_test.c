@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // region_test: regions, doorbells and the client's channel table (H1). Usage: region_test MODE
 //   region (provider helpers, one process)   cregion (the client's helper against the provider's)
+//   bell (doorbells in one process)
 // One line per case: "ok   NAME" or "FAIL NAME: got G, want W". Exit status 1 if a case failed.
 #include "dh_region.h"
+#include "dh_bell.h"
+#include "dh_pbell.h"
 #include "../client/dh_client_region.h"
+#include <dispatch/dispatch.h>
 #include <mach/mach_vm.h>
 #include <pthread.h>
 #include <signal.h>
@@ -24,6 +28,8 @@ static void expect(const char *name, long got, long want)
 	fflush(stdout);
 }
 
+static long now_ms(void) { return (long)(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 1000000); }
+
 // Memory entries of this task, counted by kernel object type (the region cases hold a positive control), and the sum of all user references
 // to every name that is not a kernel object: a leaked right shows in one of them.
 static int entries(void)
@@ -37,6 +43,13 @@ static int entries(void)
 	vm_deallocate(T, (vm_address_t)nm, nn * sizeof *nm); vm_deallocate(T, (vm_address_t)ty, nt * sizeof *ty);
 	return n;
 }
+#ifdef __x86_64__
+#define DISPATCH_WOBBLE 4 // Rosetta: libdispatch's own ports for the source's queue thread
+#define LAST_RIGHT MACH_PORT_RIGHT_SEND_ONCE // Rosetta frees the ports of dead threads late: their dead names would come and go (known-issues.md)
+#else
+#define DISPATCH_WOBBLE 0
+#define LAST_RIGHT MACH_PORT_RIGHT_DEAD_NAME
+#endif
 static int refs(void)
 {
 	mach_port_name_array_t nm; mach_port_type_array_t ty; mach_msg_type_number_t nn = 0, nt = 0; int n = 0;
@@ -44,7 +57,7 @@ static int refs(void)
 	for (unsigned i = 0; i < nn; i++) {
 		natural_t k = 0; mach_vm_address_t a; mach_port_urefs_t u = 0;
 		if (!(ty[i] & MACH_PORT_TYPE_DEAD_NAME) && !mach_port_kobject(T, nm[i], &k, &a) && k && k != IPC_OTYPE_UNKNOWN) continue; // threads and the like
-		for (mach_port_right_t r = MACH_PORT_RIGHT_SEND; r <= MACH_PORT_RIGHT_DEAD_NAME; r++) if (!mach_port_get_refs(T, nm[i], r, &u)) n += (int)u;
+		for (mach_port_right_t r = MACH_PORT_RIGHT_SEND; r <= LAST_RIGHT; r++) if (!mach_port_get_refs(T, nm[i], r, &u)) n += (int)u;
 	}
 	vm_deallocate(T, (vm_address_t)nm, nn * sizeof *nm); vm_deallocate(T, (vm_address_t)ty, nt * sizeof *ty);
 	return n;
@@ -196,13 +209,150 @@ static void cregion_cases(void)
 	expect("50 rounds: references back", refs(), r0);
 }
 
+// A message that is not a doorbell: with a right in it (a send right to `extra`, copied), or 1 KiB long. Like a guest that holds the send right.
+static int send_junk(mach_port_t to, int with_right, mach_port_t extra)
+{
+	struct { mach_msg_header_t h; mach_msg_body_t b; mach_msg_port_descriptor_t d; char pad[1024]; } m = { 0 };
+	m.h.msgh_remote_port = to; m.h.msgh_id = 4242;
+	if (with_right) { m.h.msgh_bits = MACH_MSGH_BITS_COMPLEX | MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, 0); m.h.msgh_size = offsetof(typeof(m), pad); m.b.msgh_descriptor_count = 1;
+		m.d = (mach_msg_port_descriptor_t){ .name = extra, .disposition = MACH_MSG_TYPE_COPY_SEND, .type = MACH_MSG_PORT_DESCRIPTOR }; }
+	else { m.h.msgh_bits = MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, 0); m.h.msgh_size = sizeof m - sizeof m.b - sizeof m.d; }
+	kern_return_t kr = mach_msg(&m.h, MACH_SEND_MSG | MACH_SEND_TIMEOUT, m.h.msgh_size, 0, MACH_PORT_NULL, 0, MACH_PORT_NULL);
+	if (kr) mach_msg_destroy(&m.h);
+	return kr;
+}
+static mach_port_t plain_port(mach_port_t *tx) // a receive right with the default queue limit, like the client's
+{
+	mach_port_t p = 0; mach_port_allocate(T, MACH_PORT_RIGHT_RECEIVE, &p); mach_port_insert_right(T, p, p, MACH_MSG_TYPE_MAKE_SEND); *tx = p; return p;
+}
+static int qlimit(mach_port_t p) { mach_port_status_t st; mach_msg_type_number_t c = MACH_PORT_RECEIVE_STATUS_COUNT; return mach_port_get_attributes(T, p, MACH_PORT_RECEIVE_STATUS, (mach_port_info_t)&st, &c) ? -1 : (int)st.mps_qlimit; }
+static int queued(mach_port_t p) { mach_port_status_t st; mach_msg_type_number_t c = MACH_PORT_RECEIVE_STATUS_COUNT; return mach_port_get_attributes(T, p, MACH_PORT_RECEIVE_STATUS, (mach_port_info_t)&st, &c) ? -1 : (int)st.mps_msgcount; }
+
+struct rd { mach_port_t rx; _Atomic int stop, done; };
+static void *reader(void *a)
+{
+	struct rd *r = a;
+	do dh_bell_wait(r->rx, DH_WAIT_FOREVER); while (!atomic_load_explicit(&r->stop, memory_order_acquire));
+	atomic_store(&r->done, 1);
+	return 0;
+}
+// The stop wake of dh_pbell.h, against a port that a guest has filled with `junk` before the reader looks: the reader must end.
+static int stop_with(int with_right, int flood)
+{
+	dh_pbell b; struct rd r = { 0 }; pthread_t t; mach_port_t x, xs; int ok = 0;
+	xs = plain_port(&x);
+	dh_pbell_open(&b); r.rx = b.rx;
+	send_junk(b.tx, with_right, xs);
+	atomic_store_explicit(&r.stop, 1, memory_order_release);
+	dh_pbell_wake(&b);
+	pthread_create(&t, 0, reader, &r);
+	for (int i = 0; i < 300 && !atomic_load(&r.done); i++) { usleep(10000); if (flood) send_junk(b.tx, with_right, xs); }
+	ok = atomic_load(&r.done);
+	if (!ok) { dh_bell_ring(b.tx); dh_bell_ring(b.tx); }
+	pthread_join(t, 0);
+	dh_pbell_close(&b);
+	mach_port_deallocate(T, xs); mach_port_mod_refs(T, x, MACH_PORT_RIGHT_RECEIVE, -1);
+	return ok;
+}
+static void on_usr1(int s) { (void)s; }
+struct kick { pthread_t to; _Atomic int stop; };
+static void *kicker(void *a) { struct kick *k = a; while (!atomic_load(&k->stop)) { pthread_kill(k->to, SIGUSR1); usleep(10000); } return 0; }
+
+static void bell_cases(void)
+{
+	{ // libdispatch makes a port of its own the first time a source is cancelled: do that before the baseline
+		dh_pbell w; dh_pbell_open(&w);
+		dispatch_queue_t wq = dispatch_queue_create("warm", 0); dispatch_semaphore_t ws = dispatch_semaphore_create(0);
+		dispatch_source_t wsrc = dispatch_source_create(DISPATCH_SOURCE_TYPE_MACH_RECV, w.rx, 0, wq);
+		dispatch_source_set_event_handler(wsrc, ^{});
+		dispatch_source_set_cancel_handler(wsrc, ^{ dispatch_semaphore_signal(ws); });
+		dispatch_resume(wsrc); dispatch_source_cancel(wsrc); dispatch_semaphore_wait(ws, DISPATCH_TIME_FOREVER);
+		dispatch_release(wsrc); dispatch_release(wq); dh_pbell_close(&w);
+	}
+	int r0 = refs(), e0 = entries();
+	dh_pbell b; mach_port_t cx, c;
+	expect("pbell: open", dh_pbell_open(&b), DH_OK);
+	expect("pbell: queue limit 1", qlimit(b.rx), 1);
+	c = plain_port(&cx);
+	expect("the default queue limit is not 1 (positive control)", qlimit(c) > 1, 1);
+	expect("wait: an empty queue polls DH_E_TIMEOUT", dh_bell_wait(b.rx, 0), DH_E_TIMEOUT);
+	long t0 = now_ms(); int w = dh_bell_wait(b.rx, 100000); long dt = now_ms() - t0;
+	expect("wait: 100 ms on an empty queue times out", w, DH_E_TIMEOUT);
+	expect("wait: and waited for the time (at least 95 ms)", dt >= 95 && dt < 2000, 1);
+	expect("ring: DH_OK", dh_bell_ring(b.tx), DH_OK);
+	expect("wait: takes it", dh_bell_wait(b.rx, 0), DH_OK);
+	expect("wait: and the queue is empty", dh_bell_wait(b.rx, 0), DH_E_TIMEOUT);
+	int bad = 0; long t1 = now_ms(); int rf = refs();
+	for (int i = 0; i < 1000; i++) bad += dh_bell_ring(b.tx) != DH_OK;
+	expect("full queue: 1000 rings into a port of limit 1 all give DH_OK", bad, 0);
+	expect("full queue: and none blocked", now_ms() - t1 < 3000, 1);
+	expect("full queue: one message is queued", queued(b.rx), 1);
+	expect("full queue: no reference leaked by 1000 timed-out sends", refs(), rf);
+	expect("full queue: one wait empties it", dh_bell_wait(b.rx, 0) + dh_bell_wait(b.rx, 0), DH_OK + DH_E_TIMEOUT);
+	bad = 0; rf = refs();
+	for (int i = 0; i < 1000; i++) bad += dh_bell_ring(cx) != DH_OK;
+	expect("full queue: 1000 rings into a default port all give DH_OK", bad, 0);
+	expect("full queue: the default queue holds its limit", queued(c), qlimit(c));
+	expect("full queue: one wait empties a queue of several", dh_bell_wait(c, 0) + dh_bell_wait(c, 0), DH_OK + DH_E_TIMEOUT);
+	expect("full queue: references back", refs(), rf);
+	// junk: it ends a wait, is destroyed unread, and its rights go with it
+	mach_port_t xs, x; xs = plain_port(&x); rf = refs();
+	expect("junk with a right: sent", send_junk(b.tx, 1, xs), 0);
+	expect("junk with a right: ends the wait", dh_bell_wait(b.rx, 0), DH_OK);
+	expect("junk with a right: destroyed with its right", refs(), rf);
+	expect("junk 1 KiB: sent", send_junk(b.tx, 0, 0), 0);
+	expect("junk 1 KiB: ends the wait (too large for the buffer)", dh_bell_wait(b.rx, 0), DH_OK);
+	expect("junk 1 KiB: not left in the queue", queued(b.rx), 0);
+	expect("stop wake: after a junk message with a right, the reader ends", stop_with(1, 0), 1);
+	expect("stop wake: after an oversized junk message, the reader ends", stop_with(0, 0), 1);
+	expect("stop wake: while a guest floods the port with rights, the reader ends", stop_with(1, 1), 1);
+	expect("stop wake: references back", refs(), rf);
+	// a signal does not shorten a wait
+	struct sigaction sa = { .sa_handler = on_usr1 }; sigaction(SIGUSR1, &sa, 0);
+	struct kick k = { pthread_self(), 0 }; pthread_t kt; pthread_create(&kt, 0, kicker, &k);
+	t0 = now_ms(); w = dh_bell_wait(b.rx, 300000); dt = now_ms() - t0;
+	atomic_store(&k.stop, 1); pthread_join(kt, 0);
+	expect("signals: a wait of 300 ms under signals times out", w, DH_E_TIMEOUT);
+	expect("signals: and took all the time", dt >= 290 && dt < 3000, 1);
+	// a dead peer
+	mach_port_t dead_rx, dead_tx; dead_rx = plain_port(&dead_tx);
+	mach_port_mod_refs(T, dead_rx, MACH_PORT_RIGHT_RECEIVE, -1);
+	rf = refs();
+	expect("ring: a dead port is DH_E_PROVIDER_GONE", dh_bell_ring(dead_tx), DH_E_PROVIDER_GONE);
+	expect("ring: without a reference taken", refs(), rf);
+	mach_port_deallocate(T, dead_tx);
+	expect("wait: a port that is gone is DH_E_HANDLE", dh_bell_wait(dead_rx, 0), DH_E_HANDLE);
+	// close is safe twice, and from the cancel handler of a dispatch source on a serial queue
+	dh_pbell_close(&b);
+	expect("close: the object is empty", b.rx + b.tx, 0);
+	dh_pbell_close(&b);
+	dh_pbell d; dh_pbell_open(&d);
+	dispatch_queue_t q = dispatch_queue_create("bell", 0); dispatch_semaphore_t done = dispatch_semaphore_create(0);
+	static _Atomic int got; __block dh_pbell *dp = &d;
+	dispatch_source_t src = dispatch_source_create(DISPATCH_SOURCE_TYPE_MACH_RECV, d.rx, 0, q);
+	dispatch_source_set_event_handler(src, ^{ if (!dh_bell_wait(dp->rx, 0)) atomic_fetch_add(&got, 1); });
+	dispatch_source_set_cancel_handler(src, ^{ dh_pbell_close(dp); dispatch_semaphore_signal(done); });
+	dispatch_resume(src);
+	dh_bell_ring(d.tx);
+	for (int i = 0; i < 300 && !atomic_load(&got); i++) usleep(10000);
+	expect("dispatch source: reads the doorbell on its queue", atomic_load(&got), 1);
+	dispatch_source_cancel(src);
+	expect("dispatch source: the cancel handler closed the bell", dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)), 0);
+	dispatch_release(src); dispatch_release(q);
+	mach_port_deallocate(T, cx); mach_port_mod_refs(T, c, MACH_PORT_RIGHT_RECEIVE, -1);
+	mach_port_deallocate(T, xs); mach_port_mod_refs(T, x, MACH_PORT_RIGHT_RECEIVE, -1);
+	expect("references back", refs() > r0 + DISPATCH_WOBBLE, 0);
+	expect("no memory entry involved", entries(), e0);
+}
+
 int main(int argc, char **argv)
 {
 	const char *m = argc > 1 ? argv[1] : "";
 	setvbuf(stdout, 0, _IOLBF, 0);
 	if (!strcmp(m, "region")) region_cases();
 	else if (!strcmp(m, "cregion")) cregion_cases();
-	else { fprintf(stderr, "usage: region_test region|cregion\n"); return 2; }
+	else if (!strcmp(m, "bell")) bell_cases();
+	else { fprintf(stderr, "usage: region_test region|cregion|bell\n"); return 2; }
 	printf("CASES %d\n", ncases);
 	return fails != 0;
 }

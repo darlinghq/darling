@@ -12,7 +12,7 @@
 //   connection (incl. ping, test driver)  1000-1099 / 1100-1199      window  1200-1299 / 1300-1399
 //   audio                                 1400-1499 / 1500-1599      vdec    1600-1699 / 1700-1799
 //   venc (reserved)                       1800-1899 / 1900-1999      2000 and up: reserved, in 200-id blocks, on request
-//   9600-9999: the channel tests' own kinds (tests/test_kind.h), never in a shipped provider
+//   9400-9999: the channel tests' own kinds (tests/test_kind.h), never in a shipped provider
 #define DH_ID_CONN_FIRST 1000
 #define DH_ID_CONN_LAST 1199
 #define DH_ID_WINDOW_FIRST 1200
@@ -29,6 +29,7 @@
 #define DH_MSG_TEST_DRIVER 1002    /* launcher to provider, once, only with --test */
 #define DH_MSG_PING 1003           /* empty; the launcher's check that the provider is up */
 #define DH_MSG_CONN_PING 1004      /* to the connection port, empty, no reply: the client's liveness probe, dropped */
+#define DH_MSG_DOORBELL 1005       /* to a doorbell port (dh_bell.h), either direction, empty, no reply; not a request: no schema row, no handler */
 #define DH_MSG_CONNECT_REPLY 1100  /* carries a send right to the new connection port */
 #define DH_MSG_PING_REPLY 1103
 
@@ -43,6 +44,7 @@ typedef struct { mach_msg_header_t h; } dh_msg_disconnect;
 typedef struct { mach_msg_header_t h; } dh_msg_ping;
 typedef struct { mach_msg_header_t h; } dh_msg_ping_reply;
 typedef struct { mach_msg_header_t h; } dh_msg_conn_ping;
+typedef struct { mach_msg_header_t h; } dh_msg_doorbell;
 typedef struct { mach_msg_header_t h; dh_test_driver_body body; } dh_msg_test_driver;
 #pragma pack(pop)
 
@@ -52,6 +54,7 @@ DH_STATIC_ASSERT(sizeof(dh_msg_connect_reply) == 52, msg_connect_reply);
 DH_STATIC_ASSERT(sizeof(dh_msg_disconnect) == 24, msg_disconnect);
 DH_STATIC_ASSERT(sizeof(dh_msg_test_driver) == 28, msg_test_driver);
 DH_STATIC_ASSERT(sizeof(dh_msg_ping) == 24 && sizeof(dh_msg_ping_reply) == 24 && sizeof(dh_msg_conn_ping) == 24, msg_ping);
+DH_STATIC_ASSERT(sizeof(dh_msg_doorbell) == 24, msg_doorbell);
 
 // The largest reply a channel kind can have: header, descriptor count, 24 port descriptors, 256 bytes of body.
 enum { DH_REPLY_MAX_DESC = 24, DH_REPLY_MAX_BODY = 256, DH_REPLY_MAX = 24 + 4 + 12 * DH_REPLY_MAX_DESC + DH_REPLY_MAX_BODY };

@@ -7,8 +7,8 @@
 set -uo pipefail
 D="$(cd "$(dirname "$0")/.." && pwd)"; REPO="$(cd "$D/../../.." && pwd)"; MLDR="$REPO/src/startup/mldr/macos"
 . "$MLDR/host/host_arch.sh"
-ARCH=$HOST_ARCH; SAN=(); MODES="region cregion"; ONLY=
-wantof() { case "$1" in region) echo 41 ;; cregion) echo 30 ;; *) echo 0 ;; esac; } # cases per mode
+ARCH=$HOST_ARCH; SAN=(); MODES="region cregion bell"; ONLY=
+wantof() { case "$1" in region) echo 41 ;; cregion) echo 30 ;; bell) echo 38 ;; *) echo 0 ;; esac; } # cases per mode
 usage() { echo 'usage: region.sh [--host arm64|x86_64] [--asan | --tsan] [--only "MODE..."]' >&2; exit 2; }
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -38,7 +38,7 @@ CF=(-arch "$ARCH" -g -O1 -Wall -Wextra -Werror -Wno-unused-parameter -I"$D/inclu
 SRC=("$D/provider/dh_region.c" "$D/client/dh_client_region.c")
 bound 300 "$RUN/build.log" clang "${CF[@]}" "$D/tests/region_test.c" "${SRC[@]}" -o "$RUN/region_test" || { echo "FAIL build (see $RUN/build.log)"; exit 1; }
 for m in $MODES; do
-	bound 600 "$RUN/out-$m" "$RUN/region_test" "$m"; rc=$?
+	bound ${REGION_BOUND:-600} "$RUN/out-$m" "$RUN/region_test" "$m"; rc=$?
 	echo "== $m"; grep -v '^CASES' "$RUN/out-$m"
 	c=$(grep -c '^ok  \|^FAIL ' "$RUN/out-$m"); n=$((n + c)); bad=$((bad + $(grep -c '^FAIL ' "$RUN/out-$m"))); want=$((want + $(wantof $m)))
 	[ "$(grep -c '^CASES' "$RUN/out-$m")" = 1 ] || { echo "FAIL $m: ended early, status $rc"; bad=$((bad + 1)); }

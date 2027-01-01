@@ -31,5 +31,14 @@ mut cmap-always-writable client/dh_client_region.c 's/vm_prot_t p = VM_PROT_READ
 mut cmap-no-arg-check client/dh_client_region.c 's/ || !size || size % (16u << 10) || !(prot \& DH_MAP_READ) || (prot \& ~(DH_MAP_READ | DH_MAP_WRITE))) return DH_E_INVAL;/) return DH_E_INVAL;/' cregion 'size 0|off the unit|prot 0|write without|unknown prot'
 mut cunmap-noop client/dh_client_region.c 's/if (addr \&\& size) mach_vm_deallocate/if (0) mach_vm_deallocate/' cregion 'unmap: the mapping'
 mut crelease-noop client/dh_client_region.c 's/if (MACH_PORT_VALID(entry)) mach_port_deallocate/if (0) mach_port_deallocate/' cregion 'release: the slice'
+export REGION_BOUND=${REGION_BOUND:-90} # a mutant that blocks is caught by the limit: the mode then ends early
+mut bell-junk-is-nothing include/dh_bell.h '/^\tmach_msg_destroy(&m.h);$/{n;s/return 1;/return 0;/;};s/if (kr == MACH_RCV_TOO_LARGE) return 1;/if (kr == MACH_RCV_TOO_LARGE) return 0;/' bell 'stop wake|junk'
+mut bell-ring-blocks include/dh_bell.h 's/MACH_SEND_MSG | MACH_SEND_TIMEOUT, sizeof h/MACH_SEND_MSG, sizeof h/' bell 'full queue'
+mut bell-ring-keeps-ref include/dh_bell.h 's/{ mach_port_deallocate(mach_task_self(), h.msgh_remote_port); return DH_OK; }/return DH_OK;/' bell 'full queue: (no reference|references back)'
+mut bell-signal-ends-wait include/dh_bell.h 's/if (timeout_us != DH_WAIT_FOREVER \&\& dh_bell_now_ns() >= end) return DH_E_TIMEOUT;/if (timeout_us != DH_WAIT_FOREVER) return DH_E_TIMEOUT;/' bell 'signals|wait: and waited'
+mut bell-no-drain include/dh_bell.h 's/for (int i = 0; i < DH_BELL_DRAIN; i++) {/for (int i = 0; i < 0; i++) {/' bell 'full queue: one wait empties'
+mut bell-dead-is-ok include/dh_bell.h 's/kr == MACH_SEND_INVALID_DEST ? DH_E_PROVIDER_GONE/kr == MACH_SEND_INVALID_DEST ? DH_OK/' bell 'ring: a dead port'
+mut pbell-limit-5 provider/dh_pbell.h 's/mach_port_limits_t l = { 1 };/mach_port_limits_t l = { 5 };/' bell 'pbell: queue limit 1'
+mut pbell-close-leaks provider/dh_pbell.h 's/if (b->rx) { mach_port_mod_refs(mach_task_self(), b->rx, MACH_PORT_RIGHT_SEND, -1); mach_port_mod_refs/if (b->rx) { mach_port_mod_refs/' bell 'references back'
 echo "== $bad not red"
 [ "$bad" -eq 0 ]
