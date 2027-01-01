@@ -138,6 +138,54 @@ int main(int argc, char **argv)
 		CHECK(pfx_write_account_files(fresh("null"), &z) == -1 && pfx_write_account_files(fresh("null2"), NULL) == -1);
 	}
 
+	/* resolv.conf: the two links, with the targets the plan gives */
+	{
+		const char *p = fresh("resolv"), *out = fresh("rout");
+		char lnk[256];
+		CHECK(pfx_write_resolv_links(p) == 0);
+		ssize_t n = readlink(P("%s/private/etc/resolv.conf", p), lnk, sizeof lnk - 1);
+		CHECK(n > 0 && !strncmp(lnk, "../var/run/resolv.conf", (size_t) n) && n == 22);
+		n = readlink(P("%s/private/var/run/resolv.conf", p), lnk, sizeof lnk - 1);
+		CHECK(n > 0 && n == 47 && !strncmp(lnk, "/Volumes/SystemRoot/private/var/run/resolv.conf", (size_t) n));
+		CHECK(pfx_write_resolv_links(p) == 0); /* a second run is success and changes nothing */
+
+		/* existing entries stay: a regular file, and a link that leads somewhere else */
+		const char *q = fresh("resolv_keep");
+		assert(mkdir(P("%s/private", q), 0755) == 0 && mkdir(P("%s/private/etc", q), 0755) == 0);
+		int fd = open(P("%s/private/etc/resolv.conf", q), O_WRONLY | O_CREAT, 0600);
+		assert(fd >= 0 && write(fd, "nameserver 192.0.2.1\n", 21) == 21);
+		close(fd);
+		assert(mkdir(P("%s/private/var", q), 0755) == 0 && mkdir(P("%s/private/var/run", q), 0755) == 0);
+		assert(symlink("/elsewhere", P("%s/private/var/run/resolv.conf", q)) == 0);
+		CHECK(pfx_write_resolv_links(q) == 0);
+		CHECK(!strcmp(slurp(P("%s/private/etc/resolv.conf", q)), "nameserver 192.0.2.1\n"));
+		n = readlink(P("%s/private/var/run/resolv.conf", q), lnk, sizeof lnk - 1);
+		CHECK(n == 10 && !strncmp(lnk, "/elsewhere", 10));
+
+		/* a directory that is a link out of the prefix is not followed */
+		const char *r = fresh("resolv_dirlink");
+		assert(mkdir(P("%s/run", out), 0755) == 0 && mkdir(P("%s/private", r), 0755) == 0 && mkdir(P("%s/private/var", r), 0755) == 0);
+		assert(symlink(P("%s/run", out), P("%s/private/var/run", r)) == 0);
+		CHECK(pfx_write_resolv_links(r) == -1);
+		CHECK(!exists(P("%s/run/resolv.conf", out)));
+		CHECK(readlink(P("%s/private/etc/resolv.conf", r), lnk, sizeof lnk - 1) > 0); /* the other link was still made */
+	}
+
+	/* the environment: each variable alone, and the others stay */
+	{
+		static const char *const v[] = { "LAUNCHD_SOCKET", "__LAUNCHD_FD", "__USE_SYSTEM_LAUNCHD", "SUDO_COMMAND" };
+		for (int i = 0; i < 4; i++) {
+			for (int j = 0; j < 4; j++) unsetenv(v[j]);
+			setenv("KEEP_ME", "1", 1);
+			setenv(v[i], "x", 1);
+			pfx_scrub_env();
+			CHECK(!getenv(v[i]) && getenv("KEEP_ME"));
+		}
+		for (int j = 0; j < 4; j++) setenv(v[j], "x", 1);
+		pfx_scrub_env();
+		CHECK(!getenv(v[0]) && !getenv(v[1]) && !getenv(v[2]) && !getenv(v[3]));
+	}
+
 	printf(failures ? "prefix_account_unit FAILED: %d\n" : "prefix_account_unit OK\n", failures);
 	return failures != 0;
 }

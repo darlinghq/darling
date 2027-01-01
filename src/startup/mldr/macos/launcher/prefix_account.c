@@ -4,6 +4,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -135,4 +136,35 @@ int pfx_write_account_files(const char *prefix, const struct pfx_account *acct)
 	close(etc);
 	close(root);
 	return rc;
+}
+
+/* Creates the link NAME in DIR; an entry of any kind that exists is success and stays. */
+static int create_link(int dir, const char *name, const char *target)
+{
+	return symlinkat(target, dir, name) == 0 || errno == EEXIST ? 0 : -1;
+}
+
+int pfx_write_resolv_links(const char *prefix)
+{
+	static const struct { const char *dir, *target; } links[] = {
+		{ "private/etc", "../var/run/resolv.conf" },
+		{ "private/var/run", "/Volumes/SystemRoot/private/var/run/resolv.conf" },
+	};
+	int rc = 0, root = open_prefix(prefix);
+
+	if (root < 0) return -1;
+	for (int i = 0; i < 2; i++) {
+		int dir = open_dir(root, links[i].dir);
+		if (dir < 0 || create_link(dir, "resolv.conf", links[i].target) != 0) rc = -1;
+		if (dir >= 0) close(dir);
+	}
+	close(root);
+	return rc;
+}
+
+void pfx_scrub_env(void)
+{
+	static const char *const names[] = { "LAUNCHD_SOCKET", "__LAUNCHD_FD", "__USE_SYSTEM_LAUNCHD", "SUDO_COMMAND" };
+	for (size_t i = 0; i < sizeof names / sizeof names[0]; i++)
+		unsetenv(names[i]);
 }

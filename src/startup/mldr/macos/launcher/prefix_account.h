@@ -20,4 +20,13 @@ struct pfx_account {
  * the account is refused or a file could not be written (the others are still tried). */
 int pfx_write_account_files(const char *prefix, const struct pfx_account *acct);
 
+/* Makes private/etc/resolv.conf a link to ../var/run/resolv.conf and private/var/run/resolv.conf a mount link to the host's
+ * file (/Volumes/SystemRoot/private/var/run/resolv.conf), so the guest follows network changes. Nothing is copied. An
+ * entry that exists is left as it is, and no link in the path is followed. Returns 0 or -1. */
+int pfx_write_resolv_links(const char *prefix);
+
+/* Removes the variables that would lead liblaunch to the host's launchd: LAUNCHD_SOCKET, __LAUNCHD_FD,
+ * __USE_SYSTEM_LAUNCHD and SUDO_COMMAND. */
+void pfx_scrub_env(void);
+
 #endif

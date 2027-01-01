@@ -36,4 +36,10 @@ probe colon prefix_account.c 's|":\\n\\r/"|"\\n\\r/"|'
 probe gecos prefix_account.c "s/name\[i\] == ':' || //"
 probe mode prefix_account.c 's/fchmod(fd, 0644)/fchmod(fd, 0600)/'
 probe noexcl prefix_account.c 's/ || errno == EEXIST//'
+probe resolvtarget prefix_account.c 's|"/Volumes/SystemRoot/private/var/run/resolv.conf" }|"/private/var/run/resolv.conf" }|'
+probe resolvrel prefix_account.c 's|"../var/run/resolv.conf"|"/private/var/run/resolv.conf"|'
+probe envsocket prefix_account.c 's/"LAUNCHD_SOCKET", //'
+probe envfd prefix_account.c 's/"__LAUNCHD_FD", //'
+probe envsystem prefix_account.c 's/"__USE_SYSTEM_LAUNCHD", //'
+probe envsudo prefix_account.c 's/, "SUDO_COMMAND"//'
 echo "prefix_account_unit OK"
