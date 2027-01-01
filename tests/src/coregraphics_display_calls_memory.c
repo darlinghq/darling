@@ -52,17 +52,25 @@ static size_t inUse(void) {
 }
 
 static int check(const char *name, void (*call)(void)) {
-    int i;
+    size_t grown[3];
+    size_t least = (size_t) -1;
+    int i, round;
     for (i = 0; i < 50; i++)
         call();
-    size_t before = inUse();
-    for (i = 0; i < CALLS; i++)
-        call();
-    size_t after = inUse();
-    long perCall = after > before ? (long) ((after - before) / CALLS) : 0;
-    /* an object lost at every call is 16 bytes or more, its place in an autorelease pool 4 or 8 */
-    printf("%s: %s, %ld bytes per call\n", perCall == 0 ? "ok" : "FAIL", name, perCall);
-    return perCall == 0 ? 0 : 1;
+    for (round = 0; round < 3; round++) {
+        size_t before = inUse();
+        for (i = 0; i < CALLS; i++)
+            call();
+        size_t after = inUse();
+        grown[round] = after > before ? after - before : 0;
+        if (grown[round] < least)
+            least = grown[round];
+    }
+    /* what stays behind at every call does so in every round; another thread of the process may allocate something in one of them.
+       An object lost at every call is 16 bytes or more, its place in an autorelease pool 4 or 8. */
+    printf("%s: %s, %lu, %lu and %lu bytes in %d calls\n", least / CALLS == 0 ? "ok" : "FAIL", name, (unsigned long) grown[0],
+           (unsigned long) grown[1], (unsigned long) grown[2], CALLS);
+    return least / CALLS == 0 ? 0 : 1;
 }
 
 int main(void) {
