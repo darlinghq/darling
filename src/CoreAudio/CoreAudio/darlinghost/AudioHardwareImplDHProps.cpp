@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include <thread>
+#include <chrono>
 #include "AudioHardwareImplDH.h"
 #include <algorithm>
 #include <CarbonCore/MacErrors.h>
@@ -111,6 +113,8 @@ void AudioHardwareImplDH::syncFormat(const DHHandle &h)
 		changed = m_asbd.mSampleRate != h.fmt.rate;
 		if (changed)
 			m_asbd.mSampleRate = h.fmt.rate;
+		if (changed && DHGetHooks().fmtGapMs) // the write takes its time, with the lock held (a test asks for the rate meanwhile)
+			std::this_thread::sleep_for(std::chrono::milliseconds(DHGetHooks().fmtGapMs));
 	}
 	if (changed)
 	{
@@ -132,10 +136,10 @@ bool AudioHardwareImplDH::hasProperty(const AudioObjectPropertyAddress *a)
 
 OSStatus AudioHardwareImplDH::setBufferSize(uint32_t bytes)
 {
+	std::lock_guard<std::recursive_mutex> g(m_bsMu); // the format is read under it too: syncFormat writes it
 	const uint32_t bpf = m_asbd.mBytesPerFrame;
 	if (!bpf || bytes % bpf || bytes / bpf < 128 || bytes / bpf > 2048)
 		return paramErr;
-	std::lock_guard<std::recursive_mutex> g(m_bsMu);
 	return AudioHardwareImpl::setBufferSize(bytes);
 }
 
@@ -146,7 +150,7 @@ OSStatus AudioHardwareImplDH::setPropertyData(const AudioObjectPropertyAddress *
 		if (!data || size != sizeof(Float64))
 			return kAudioHardwareBadPropertySizeError;
 		refreshFormat();
-		return *static_cast<const Float64*>(data) == m_asbd.mSampleRate ? kAudioHardwareNoError : kAudioHardwareUnsupportedOperationError;
+		return *static_cast<const Float64*>(data) == nominalSampleRate() ? kAudioHardwareNoError : kAudioHardwareUnsupportedOperationError;
 	}
 	std::lock_guard<std::recursive_mutex> g(m_bsMu); // the base class reads the rate and the buffer size
 	return AudioHardwareImpl::setPropertyData(a, qs, q, size, data);
@@ -183,7 +187,7 @@ OSStatus AudioHardwareImplDH::getPropertyData(const AudioObjectPropertyAddress *
 					return kAudioHardwareBadPropertySizeError;
 				list->mNumberBuffers = buffers;
 				if (buffers)
-					list->mBuffers[0] = { m_asbd.mChannelsPerFrame, 0, nullptr };
+				{ std::lock_guard<std::recursive_mutex> g(m_bsMu); list->mBuffers[0] = { m_asbd.mChannelsPerFrame, 0, nullptr }; }
 			}
 			*ioDataSize = size;
 			return kAudioHardwareNoError;

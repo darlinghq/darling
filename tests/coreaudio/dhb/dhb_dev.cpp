@@ -146,8 +146,32 @@ static void readsAgainstRate()
 	w.dev()->destroyIOProcID(ia);
 }
 
+// setBufferSize reads the format under its lock: while a new rate is being written (the lock is held for 150 ms), it waits. (The reads in
+// setPropertyData and StreamConfiguration come after a call that takes the lock, so timing cannot show them; only ThreadSanitizer can.)
+static void lockedReads()
+{
+	World w;
+	w.ensure();
+	using Clock = std::chrono::steady_clock;
+	auto took = [&](const std::function<void()> &f) {
+		fake->rate = fake->rate == 48000 ? 44100 : 48000;
+		DHStale();
+		DHGetHooks().fmtGapMs = 150;
+		std::thread t([&] { w.dev()->refreshFormat(); });
+		sleepMs(40); // the writer holds the lock now
+		const auto t0 = Clock::now();
+		f();
+		const long ms = long(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - t0).count());
+		t.join();
+		DHGetHooks().fmtGapMs = 0;
+		return ms;
+	};
+	CHECK("setBufferSize reads the format under the lock", took([&] { w.dev()->setBufferSize(8 * 256); }) >= 60, 1);
+}
+
 void devices()
 {
+	lockedReads();
 	returnAtNewRate(false);
 	returnAtNewRate(true);
 	latencyAfterRateChange();
