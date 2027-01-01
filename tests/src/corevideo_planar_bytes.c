@@ -11,6 +11,10 @@
 #include <stdio.h>
 #include <string.h>
 
+// Darling only: the room that a reader may use behind a plane. Apple's CoreVideo has no such call, so it is weak.
+extern size_t darling_cv_pixel_buffer_plane_storage(CVPixelBufferRef buffer, size_t plane, Boolean withLaterPlanes)
+	__attribute__((weak));
+
 static int g_failures = 0;
 
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL %d: %s\n", __LINE__, #cond); g_failures++; } } while (0)
@@ -307,6 +311,41 @@ static void test_extended_pixels(void)
 	CFRelease(attributes);
 }
 
+// Formats that a table of formats may lack are taken with their planes as given, and the room behind caller-owned
+// planes is zero: no reader may assume the padding or the next plane of a buffer that Darling allocated itself.
+static void test_formats_and_storage(void)
+{
+	static uint8_t a[64 * 16], b[64 * 16], c[64 * 16], whole[512];
+	static const struct { OSType format; size_t planes; } formats[] = {
+		{ 'f420', 3 }, { 'x420', 2 }, { '444v', 2 }, { kCVPixelFormatType_420YpCbCr8Planar, 3 },
+		{ kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, 2 },
+	};
+	for (size_t i = 0; i < sizeof formats / sizeof formats[0]; i++) {
+		void* bases[3] = { a, b, c };
+		size_t widths[3] = { 16, 8, 8 }, heights[3] = { 8, 4, 4 }, rows[3] = { 64, 64, 64 };
+		CVPixelBufferRef buffer = NULL;
+		CHECK(create(formats[i].format, 16, 8, whole, sizeof whole, formats[i].planes, bases, widths, heights, rows, NULL, &buffer)
+			== kCVReturnSuccess);
+		CHECK(buffer != NULL && CVPixelBufferGetPlaneCount(buffer) == formats[i].planes);
+		if (buffer != NULL && darling_cv_pixel_buffer_plane_storage != NULL) {
+			for (size_t plane = 0; plane < formats[i].planes; plane++)
+				CHECK(darling_cv_pixel_buffer_plane_storage(buffer, plane, true) == 0
+					&& darling_cv_pixel_buffer_plane_storage(buffer, plane, false) == 0);
+		}
+		CVPixelBufferRelease(buffer);
+	}
+	if (darling_cv_pixel_buffer_plane_storage != NULL) {
+		CVPixelBufferRef buffer = NULL;
+		CHECK(CVPixelBufferCreateWithBytes(NULL, 16, 8, kCVPixelFormatType_32BGRA, a, 64, NULL, NULL, NULL, &buffer) == kCVReturnSuccess);
+		CHECK(darling_cv_pixel_buffer_plane_storage(buffer, 0, true) == 0);
+		CVPixelBufferRelease(buffer);
+		// a buffer of Darling's own has room
+		CHECK(CVPixelBufferCreate(NULL, 16, 8, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, NULL, &buffer) == kCVReturnSuccess);
+		CHECK(darling_cv_pixel_buffer_plane_storage(buffer, 0, true) > 16 * 8);
+		CVPixelBufferRelease(buffer);
+	}
+}
+
 // Only the arguments are checked, before the format; a failure leaves the output alone (except for the format, which
 // sets it to NULL) and never runs the release callback.
 static void test_errors(void)
@@ -345,6 +384,7 @@ int main(void)
 	test_values_as_given();
 	test_callback_without_data();
 	test_extended_pixels();
+	test_formats_and_storage();
 	test_errors();
 	if (g_failures) {
 		printf("%d failures\n", g_failures);

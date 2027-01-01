@@ -34,7 +34,7 @@ for arch in $(host_archs); do
 		par "$cc" -arch "$arch" $cflags $includes "$root/tests/src/$t.c" "$objs"/*.o $frameworks_link $extra \
 			${COREMEDIA_BIND_APPLE:+-framework CoreMedia -framework CoreVideo} -o "$bins/$t.dar"
 		[ -z "$apple" ] || par "$cc" -arch "$arch" -O1 -w -I"$frameworks/CoreVideo/private" "$root/tests/src/$t.c" -framework CoreMedia \
-			-framework CoreVideo $frameworks_link $extra -o "$bins/$t.apple"
+			-framework CoreVideo $frameworks_link $extra -Wl,-U,_darling_cv_pixel_buffer_plane_storage -o "$bins/$t.apple"
 	done
 	par_wait || { fail "$arch: a test does not link"; continue; }
 
