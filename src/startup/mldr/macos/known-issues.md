@@ -80,10 +80,11 @@
   seen, and a guest that sets a time relative to now (an hour ago) fails against itself, since the value differs
   between two runs. A file or symlink from the fixture whose time changed without that is listed as "mtime changed"
   without a value, so a guest that should restore the old time (`cp -p`, `rsync -t`) and does not is a difference.
-  Every entry of the fixture copy is given its own fixed old time first (`difftree.py --age`: whole seconds from 2001,
-  files before directories), so a time a guest copies from one entry to another (`cp -p`, `mv`, a `utimes` with the
-  seconds of another file) is the same value in every run and is listed with it, and copying the time of the wrong entry
-  is a difference. A guest sees those times, not the fixture's own. The time of a
+  Every entry of the fixture copy is given its own fixed old time first (`difftree.py --age`: from 2001, a whole second plus
+  a fixed odd fraction, so a program that drops or rounds the fraction is seen; files before directories; a fixture entry with
+  `uchg` or `uappnd` stops the setup with a message, as its time cannot be set), so a time a guest copies from one entry to another (`cp -p`, `mv`, a `utimes` with the
+  seconds of another file) is the same value in every run and is listed with it, and copying the time of the wrong entry,
+  or only its whole seconds, is a difference. A guest sees those times, not the fixture's own. The time of a
   directory is compared only when set explicitly, like a file's, not when entries were added or removed (the entries show
   that). Access times, including one a guest sets with `utimes`, are never compared.
 - Not compared at all: ACLs (`chmod +a`; `listxattr` does not show them), owner and group, and the creation time.
@@ -105,7 +106,7 @@
   does not use); the next run then fails with "cannot remove the last run's work dir", and those few entries need
   `chflags nouchg` or `chmod -N` by hand. One gap is left: an unreadable directory gets its mode changed by name after its
   identity was checked, so a process that swaps another folder in within those two calls gets that folder's mode changed;
-  the guests are finished when the clean runs. A guest that replaces its work dir by a symlink makes every later case of
+  the guests are normally finished when the clean runs (diff.sh waits for the guest, not for a background process it left). A guest that replaces its work dir by a symlink makes every later case of
   the script fail at the wipe (loudly, and nothing outside changes).
 - `libsys.sh` runs `libc_misc`, `wcsort` and `printf_conf` of `dyld-port/libc.sh`'s six arm64 programs. It leaves out
   `tty_probe` (needs a pty), `strerr_probe` (checks our own table, not a host diff) and `malloc_stress` (libc.sh's own

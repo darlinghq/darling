@@ -208,7 +208,7 @@ all run by `ci.sh`.
   one a guest sets), ACLs, owner and group, creation times. The time of a directory is compared when a program set it explicitly, like a file's. Status >= 128,
   or 70 with an engine message, is reported as an engine fault. The
   reference must be built for the host CPU; the harness never picks one. `diff_test.sh` checks the harness itself
-  with shell-script guests and mutated copies (`DMAC_TEST_JOBS` caps the mutants run at once, `DMAC_TEST_CASE=NAME` runs one case). `corpora.sh` runs the x86_64, i386 and ppc CLI corpora
+  with shell-script guests and mutated copies (`DMAC_TEST_JOBS` caps the mutants run at once, `DMAC_TEST_CASE=NAME` runs one case; a run works in `OUT/diff_test.DATE.PID`, removes it when all passed and keeps it, with the logs and the folder of each mutant that was not killed, after a failure: remove those by hand; a mutant run below 1 GiB free fails with "disk full"). `corpora.sh` runs the x86_64, i386 and ppc CLI corpora
   (`*_cli_corpus.sh`) from their default output dirs, or `CORPUS_X86_64`, `CORPUS_I386` and `CORPUS_PPC`, with the
   engines under `ENGINES` (ppc under the interpreter and JIT cores).
 - `tests/mldr/macos/dmac/inputs.sh [ARCH]...` builds every engine, private libSystem, guest and reference the tests

@@ -15,10 +15,13 @@ wipe_guard() {
 	l="$(ls -A "$d" 2> /dev/null)" || return 1
 	[ -z "$l" ]
 }
+# free_kb DIR: KiB free where DIR is. low_disk DIR: true below MINKB (default 1 GiB), where a full disk would change a result.
+free_kb() { df -k "$1" | awk 'NR == 2 { print $4 }'; }
+low_disk() { [ "$(free_kb "$1")" -lt "${MINKB:-1048576}" ]; }
 wipe_dir() { # DIR
 	local d="$1" rc
 	[ -e "$d" ] || [ -L "$d" ] || return 0
 	python3 -I -B "$WIPE_HERE/difftree.py" --clean "$d"; rc=$? # it names on stderr what it could not make removable
 	case "$rc" in 0|3) ;; *) echo "wipe: not removing $d (clean status $rc)" >&2; return 1 ;; esac
-	rm -rf -x "${d%"${d##*[!/]}"}"
+	rm -rf -x -- "${d%"${d##*[!/]}"}"
 }
