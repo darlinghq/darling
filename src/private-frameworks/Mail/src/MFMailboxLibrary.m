@@ -87,10 +87,12 @@ static NSArray *smartMailboxes;
 		objc_setAssociatedObject(self, @selector(displayName), name, OBJC_ASSOCIATION_COPY);
 		LOG_STUB_ONCE();
 	} else {
-		// Keys only: the values are the user's data.
+		// No keys or values of the dictionary: either can be the user's data.
 		static dispatch_once_t once;
 		dispatch_once(&once, ^{
-			NSLog(@"Darling: %s is a stub; no name in the dictionary, its keys: %@", __func__, [[dictionary allKeys] componentsJoinedByString:@", "]);
+			NSLog(@"Darling: %s is a stub; no name in the dictionary (%lu keys; name %d, identifier %d, children %d)",
+				__func__, (unsigned long)dictionary.count, dictionary[MFMailboxKeyName] != nil,
+				dictionary[MFSmartMailboxKeyID] != nil, dictionary[MFMailboxChildrenKey] != nil);
 		});
 	}
 	id identifier = copyUUID ? dictionary[MFSmartMailboxKeyID] : nil;
