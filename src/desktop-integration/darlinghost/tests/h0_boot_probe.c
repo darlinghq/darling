@@ -6,6 +6,7 @@
 //   --clean [NAME=VALUE | +NAME=VALUE]... CMD...   clears the registered ports, sets the variables (+ adds another entry of the name: duplicates) (a launcher written in sh or perl would lose every DYLD_ one), then
 //                       execs CMD (a clean start for dh-run or dh-provider)
 //   --set-dead CMD...   the launcher's triple of a port that is dead, as when dh-run died before the provider checked in; runs CMD as a child, returns its exit status
+//   --starter PIDFILE CMD...   starts CMD suspended (it inherits the registered set), writes its pid to PIDFILE and exits at once: CMD then has no living parent
 //   --set CMD...        registers one fresh port of our own, then runs CMD as a child (it inherits the set; an exec would not) and waits
 //   --set-boot3 CMD...  the same with the Mac's own bootstrap port in all three slots (the provider must not take that for the launcher's triple)
 //   --set-boot CMD...   the same with the Mac's own bootstrap port in slot 0, as a shell has it: a look-up on it reaches launchd
@@ -21,6 +22,13 @@ extern char **environ;
 
 int main(int argc, char **argv)
 {
+	if (argc > 4 && !strcmp(argv[1], "--starter")) {
+		posix_spawnattr_t at; pid_t pid; FILE *f;
+		if (posix_spawnattr_init(&at) || posix_spawnattr_setflags(&at, POSIX_SPAWN_START_SUSPENDED) || posix_spawn(&pid, argv[3], NULL, &at, argv + 3, environ)) return 2;
+		if (!(f = fopen(argv[2], "w"))) return 2;
+		fprintf(f, "%d\n", pid); fclose(f);
+		return 0;
+	}
 	if (argc > 2 && (!strcmp(argv[1], "--clean") || !strcmp(argv[1], "--set") || !strcmp(argv[1], "--set-boot") || !strcmp(argv[1], "--set-boot3") || !strcmp(argv[1], "--set-dead"))) {
 		mach_port_t own = MACH_PORT_NULL;
 		char *extra[100]; int nx = 0;

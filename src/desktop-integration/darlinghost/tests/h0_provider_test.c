@@ -11,6 +11,7 @@
 #include "dh_hostile.h"
 #include "machsrv.h"
 #include "dh_test_spawn.h"
+#include <errno.h>
 #include <fcntl.h>
 #include <mach/notify.h>
 #include <signal.h>
@@ -212,6 +213,25 @@ static void bad_options(const char *p)
 	expect("options: bad sets exit 2 (wrong count)", wrong, 0);
 }
 
+// A provider whose starter exits before the provider's main (it is started suspended by h0_boot_probe --starter, which writes its pid and ends):
+// its parent is launchd then, and machsrv still lives, so only the parent check can end it.
+static int orphan_case(const char *prov, const char *probe)
+{
+	char pf[600]; snprintf(pf, sizeof pf, "%s.pid", logpath); unlink(pf);
+	char *sv[] = { (char *)probe, "--starter", pf, (char *)prov, "--offscreen", NULL };
+	pid_t ip; int w = 0, pid = 0;
+	if (dh_test_spawn_provider(&s, sv, &ip) || waitpid(ip, &w, 0) < 0) return 3;
+	FILE *f = fopen(pf, "r"); if (f) { if (fscanf(f, "%d", &pid) != 1) pid = 0; fclose(f); }
+	if (pid > 1) kill(pid, SIGCONT);
+	int up = 0; for (int i = 0; i < 1100 && !up && pid > 1; i++) { machsrv_step(&s, 10); up = s.table[0].kind == MS_CHECKED_IN; }
+	expect("orphan: a provider whose starter exited before its main checks in", up, 1);
+	int gone = 0; for (int i = 0; i < 300 && !gone && pid > 1; i++) { machsrv_step(&s, 10); gone = kill(pid, 0) && errno == ESRCH; }
+	expect("orphan: and ends by itself within 3 s though machsrv still lives", gone, 1);
+	if (pid > 1 && !gone) kill(pid, SIGKILL);
+	printf("CASES %d fails=%d\n", ncases, fails);
+	return fails != 0;
+}
+
 int main(int argc, char **argv)
 {
 	if (argc > 1 && !strcmp(argv[1], "--client")) return client_main(argv);
@@ -221,6 +241,7 @@ int main(int argc, char **argv)
 	int fd = open(logpath, O_WRONLY | O_CREAT | O_TRUNC, 0644); dup2(fd, 2); close(fd); setvbuf(stdout, 0, _IONBF, 0);
 	const char *svcname = test || test2 ? "org.darlinghq.host.test" : "org.darlinghq.host";
 	if (machsrv_init(&s) || (s.log = stderr, 0) || machsrv_declare(&s, svcname) == MACH_PORT_NULL) return 2;
+	if (!strcmp(mode, "orphan")) return argc > 4 ? orphan_case(p, argv[4]) : 2;
 	char *am[] = { (char *)p, "--offscreen", NULL }, *at[] = { (char *)p, "--test", "--test-mem-cap", "1048576", "--test-conn-mem-cap", "4096", NULL }, *a2[] = { (char *)p, "--test", NULL };
 	int sp = dh_test_spawn_provider(&s, test ? at : test2 ? a2 : am, &prov); // it checks in on the registered port (dh_regport.h)
 	if (sp) return 3;

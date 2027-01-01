@@ -33,3 +33,8 @@
   unmapped with mach_vm_deallocate, which TSan does not see: 17 of 84 runs of the window tests, none of 60 when the region is not unmapped. A
   small reproduction (a region created, written by two threads, destroyed, then callocs, 1600 rounds) did not die, so the unmapping was not
   changed. Run the client under TSan against a plain provider.
+- dh-run is a test host: it ends with its direct guest, returns that status, and reaps the provider. A program that the guest started and that
+  outlives it loses its provider: measured, dh-run returned the guest's status 7 after 0.4 s, and the survivor's PING and CONNECT then both got
+  DH_E_PROVIDER_GONE (-11), nothing was left running. That is the rule, not a fault: a program that outlives its launcher keeps the provider only
+  with the later launcher, whose machsrv outlives it (README.md, condition c). Cases: tests/h0_bootstrap.sh, two guests under one direct guest.
+

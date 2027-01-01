@@ -57,4 +57,5 @@ mut launcher-not-watched "$PV" 's/ dispatch_resume(launcher_src); }$/ }/' 'ends 
 mut launcher-gone-ends-at-once "$PV" 's/^\tif (!nconns()) { fprintf(stderr, "dh-provider: no connection left/\tif (1) { fprintf(stderr, "dh-provider: no connection left/' 'stays|answers the guest' # a connected guest loses its provider
 mut launcher-gone-takes-connects "$PV" 's/^\tif (launcher_gone) { refuse(h, DH_E_PROVIDER_GONE); return; }.*$//' 'PROVIDER_GONE' # a new connection after the launcher died
 mut launcher-gone-never-ends "$PV" 's/^\tif (launcher_gone \&\& !nconns()) {.*$//' 'after the guest' # the provider waits for ever after the last guest
+mut parent-1-not-gone "$PV" 's/^\tif (parent > 1) launcher_src = /\tlauncher_src = /' 'starter exited|ends by itself within 3 s' # a starter that is gone before main, so the parent is launchd
 echo "== $bad not red"; [ $bad -eq 0 ]

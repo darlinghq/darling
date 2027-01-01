@@ -28,6 +28,22 @@ channel uses them yet; shared regions (H1) and the audio channel (H2) follow.
 | `include/dh_ring.h` | The shared-memory ring between a guest and the provider (internal) |
 | `tests/` | `h0.sh`, `mutate_h0.py`; `ring.sh`, `mutate_ring.py`; `channel.sh`, with a kind of channel made for the tests; and their programs |
 
+## One launch, one machsrv, one provider
+
+One machsrv and one provider per launch, shared by everything inside that launch, also programs a guest starts itself: each program has its own
+connection (64 in all, 8 per pid). Two launches do not see each other, also in the same prefix. The rule that the provider's end depends on: the
+process that hosts machsrv starts the provider itself, after its own last fork, so that it is the provider's direct parent, and neither execs nor
+forks away afterwards. The provider watches that parent process: when it is gone, no new connection is taken (DH_E_PROVIDER_GONE) and the provider
+ends when the last connection is closed. A parent that is gone before the provider's main shows as pid 1 and counts as gone.
+
+For a later launcher that becomes the program itself, with machsrv as its grandchild:
+- (a) the provider keeps no send right to machsrv's service port after the check-in, otherwise machsrv never ends (it ends on no-senders). The
+  planted defect provider-keeps-bs-right (tests/mutate_bootstrap.sh) shows that the port baseline case sees it.
+- (b) the launcher gets the provider's pidversion from machsrv, in a second message after the service port (the provider needs the real bootstrap
+  port first), before it execs. A launch gets a provider only when it asks for one: without DH_PROVIDER_PIDVERSION dh_connect returns DH_E_PROVIDER at
+  once.
+- (c) a program that outlives the launcher keeps machsrv alive, and so the provider. This holds for that launcher only, not for dh-run (known-issues.md).
+
 ## Build and test
 
     tools/build_host.sh ARCH OUTDIR            # dh-provider and dh-run; ARCH: arm64, x86_64 or host

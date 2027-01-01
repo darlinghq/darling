@@ -71,7 +71,7 @@ bootstrap_cases()
 	pp=$(kid $rp "$pd/dh-provider"); gp=$(kid $rp h0_boot_client); kill -9 $rp; wait $rp 2> /dev/null; sleep 0.5
 	check "bootstrap: dh-run killed while a guest is connected: the provider stays" "$(kill -0 "$pp" 2> /dev/null && echo alive)" alive
 	touch "$RUN/kill-go"; for i in $(seq 100); do [ -s "$RUN/kill-out" ] && break; sleep 0.1; done
-	check "bootstrap: and answers the guest's PING, but a new CONNECT gets DH_E_PROVIDER_GONE (-11)" "$(cat "$RUN/kill-out" 2> /dev/null)" "ping=0 connect=-11"
+	check "bootstrap: and answers the guest's PING, but a new CONNECT gets DH_E_PROVIDER_GONE (-11)" "$(sed 's/ pv=.*//' "$RUN/kill-out" 2> /dev/null)" "ping=0 connect=-11"
 	check "bootstrap: the provider ends within 2 s after the guest's end" "$([ -n "$pp" ] && gone $pp && echo gone)" gone
 	[ -z "$gp" ] || kill $gp 2> /dev/null; [ -z "$pp" ] || kill $pp 2> /dev/null
 	# dh-run gone before the check-in: a registered port that is dead
@@ -86,6 +86,27 @@ bootstrap_cases()
 	check "bootstrap: 200 connects while dh-run is killed: 200 answers, each OK (0) or PROVIDER_GONE (-11), none later than 1 s" "$(wc -l < "$RUN/loop-out" | tr -d ' '):$(grep -cvE '^(0|-11)$' "$RUN/loop-out")" 200:0
 	check "bootstrap: and after the first PROVIDER_GONE never OK again" "$(awk '$1 == -11 { g = 1 } g && $1 == 0 { b++ } END { print b + 0 }' "$RUN/loop-out")" 0
 	[ -z "$pp" ] || { gone $pp || kill $pp 2> /dev/null; }
+	# Two guests of one dh-run (the direct guest starts them one after the other): one provider, the same pidversion, each its own connection; the first
+	# ends, the second goes on working, then the direct guest ends and the provider ends with it (dh-run is a test host: known-issues.md).
+	local R="$RUN/two"; rm -rf "$R"; mkdir "$R"
+	cat > "$R/guest.sh" <<EOS
+C="$B/h0_boot_client"; R="$R"
+"\$C" hold "\$R/r1" "\$R/g1" "\$R/o1" & A=\$!
+i=0; while [ ! -e "\$R/r1" ] && [ \$i -lt 100 ]; do sleep 0.1; i=\$((i + 1)); done
+"\$C" hold "\$R/r2" "\$R/g2" "\$R/o2" & Bp=\$!
+i=0; while [ ! -e "\$R/r2" ] && [ \$i -lt 100 ]; do sleep 0.1; i=\$((i + 1)); done
+touch "\$R/g1"; wait \$A
+touch "\$R/g2"; wait \$Bp
+exit 0
+EOS
+	"$B/dh-run" --provider "$B/dh-provider" -- /bin/sh "$R/guest.sh" > /dev/null 2> "$RUN/err-two"; rc=$?
+	check "bootstrap: a direct guest that starts two guests one after the other: dh-run ends with its status" "$rc" 0
+	check "bootstrap: both connected to the same provider (the same pidversion) and the first's end did not touch the second: PING and a new CONNECT work" "$(cat "$R/o1" "$R/o2" 2> /dev/null | sed 's/ pv=.*//' | tr '\n' ' ')$(cat "$R/o1" "$R/o2" 2> /dev/null | sed 's/.* pv=//' | sort -u | wc -l | tr -d ' ')" "ping=0 connect=0 ping=0 connect=0 1"
+	check "bootstrap: all four connections were closed when it went (the provider is reaped with dh-run: the last case shows nothing is left)" "$(grep -c 'dh-provider: teardown' "$RUN/err-two")" 4
+	# A provider whose starter exited before its main (started suspended by the probe, machsrv still alive): its parent is launchd, it ends by itself.
+	bound 60 "$RUN/out-orphan" "$B/h0_provider_test" "$B/dh-provider" "$RUN/orphan.log" orphan "$B/h0_boot_probe" 2> /dev/null
+	check "bootstrap: a provider whose starter exited before its main checks in" "$(grep -c '^ok   orphan: a provider whose starter' "$RUN/out-orphan")" 1
+	check "bootstrap: and ends by itself within 3 s (parent is launchd), though machsrv still lives" "$(grep -c '^ok   orphan: and ends by itself' "$RUN/out-orphan")" 1
 	# No program of this run's bin folder (provider, fake providers) is left: dh-run ends its provider on every path. Other runs' are not ours.
 	local left="" pids="" t
 	for t in 1 2 3 4 5 6; do
@@ -107,6 +128,8 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
 	clang -arch "$ARCH" -O1 -g -Wall -Wextra -Werror "$D/tests/h0_env_provider.c" -o "$B/h0_env_provider" > "$RUN/build-env.log" 2>&1 || { echo "FAIL build env provider"; exit 1; }
 	clang -arch "$ARCH" -O1 -g -Wall -Wextra -Werror -I"$D/provider" -I"$D/include" "$D/tests/h0_boot_client.c" "$D/provider/dh_bootstrap_raw.c" -o "$B/h0_boot_client" > "$RUN/build-client.log" 2>&1 || { echo "FAIL build boot client"; exit 1; }
 	ln -s /bin/sleep "$RUN/sleeper"
+	MS="$REPO/src/startup/mldr/macos/machsrv"
+	clang -arch "$ARCH" -O1 -g -Wall -Wextra -Wno-unused-parameter -Werror -I"$D/include" -I"$D/provider" -I"$MS" "$D/tests/h0_provider_test.c" "$D/provider/dh_bootstrap_raw.c" "$MS/machsrv.c" "$MS/xpc_lookup.c" "$MS/xpc_dict.c" "$MS/proxy.c" -o "$B/h0_provider_test" > "$RUN/build-ptest.log" 2>&1 || { echo "FAIL build provider test"; exit 1; }
 	bootstrap_cases
 	echo "== $n cases, $bad failed"; [ $bad -eq 0 ]
 fi

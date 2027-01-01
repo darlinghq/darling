@@ -390,7 +390,9 @@ int main(int argc, char **argv)
 	// Whoever started us (dh-run, or the test that hosts machsrv) may die without cleaning up (KILL, a crash). Its port is not the thing to watch:
 	// a guest can hold a send right to the same port, and one dead-name request on a name replaces the other (measured: a client that sent its own
 	// bootstrap port as its client port cancelled ours). The process is: we watch our parent. Gone already (reparented) counts as gone.
-	launcher_src = dispatch_source_create(DISPATCH_SOURCE_TYPE_PROC, (uintptr_t)parent, DISPATCH_PROC_EXIT, dispatch_get_main_queue());
+	// The rule that makes this work: the process that hosts machsrv starts the provider ITSELF, so it is the direct parent, and neither execs nor forks
+	// away afterwards. A parent that is gone before main shows as pid 1 (launchd), which never exits and is not a launcher: that is gone as well.
+	if (parent > 1) launcher_src = dispatch_source_create(DISPATCH_SOURCE_TYPE_PROC, (uintptr_t)parent, DISPATCH_PROC_EXIT, dispatch_get_main_queue());
 	if (launcher_src) { dispatch_source_set_event_handler(launcher_src, ^{ on_launcher_gone(); }); dispatch_resume(launcher_src); }
 	if (!launcher_src || getppid() != parent || (kill(parent, 0) && errno == ESRCH)) on_launcher_gone();
 	signal(SIGUSR1, SIG_IGN);
