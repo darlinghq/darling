@@ -1,0 +1,295 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Audio engine tests. Usage: audio_engine_test MODE...; modes: check, convert, offscreen, clock, hostile, wrap, life, device.
+// One line per case: "ok   name", "FAIL name: got X, want Y" or "SKIP name: why". Exits 1 if a case failed. audio_engine.sh runs it.
+// Nothing here plays sound: the device mode feeds digital silence only, and with DH_AENG_MUTE on top.
+#include <math.h>
+#include <mach/mach.h>
+#include <malloc/malloc.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <time.h>
+#include <unistd.h>
+#include "dh_audio_engine_int.h"
+
+static int bad;
+static void check(const char *name, long long got, long long want) {
+	if (got == want) printf("ok   %s\n", name); else { printf("FAIL %s: got %lld, want %lld\n", name, got, want); bad = 1; }
+	fflush(stdout);
+}
+static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec + (double)t.tv_nsec / 1e9; }
+
+// A ring as the guest would map it: the words on their own lines, the data after them, unmapped pages around all of it.
+typedef struct { uint8_t *base; size_t bytes; uint32_t *head, *tail; uint8_t *data; dh_ring prod; } mem;
+static size_t page;
+static void mem_new(mem *m, uint32_t frames, uint32_t fb) {
+	size_t data = (size_t)frames * fb, n = (256 + data + page - 1) / page * page;
+	uint8_t *p = mmap(0, n + 2 * page, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
+	if (p == MAP_FAILED || mprotect(p + page, n, PROT_READ | PROT_WRITE)) { perror("mmap"); exit(2); }
+	m->base = p; m->bytes = n + 2 * page;
+	m->head = (uint32_t *)(p + page); m->tail = (uint32_t *)(p + page + 128); m->data = p + page + 256;
+	if (256 + data < n) m->data = p + page + n - data; // the data ends at the guard page
+	if ((uintptr_t)m->data < (uintptr_t)m->tail + 128) m->data = p + page + 256;
+}
+static void mem_free(mem *m) { munmap(m->base, m->bytes); }
+
+static dh_audio_desc desc(uint32_t ch, uint32_t fmt, uint32_t ring) { return (dh_audio_desc){ .channels = ch, .format = fmt, .latency_us = 0, .ring_frames = ring }; }
+static int32_t open_eng(mem *m, dh_audio_desc *d, uint32_t sink, uint32_t flags, dh_aeng **e) {
+	uint32_t granted = dh_aeng_ring_frames(d->ring_frames), fb = d->channels * (d->format == DH_AFMT_S16LE || d->format == DH_AFMT_S16BE ? 2 : 4);
+	int32_t r;
+	mem_new(m, granted ? granted : 256, fb);
+	dh_aeng_cfg cfg = { sink, flags, m->head, m->tail, m->data, (uint64_t)(granted ? granted : 256) * fb, 0, 0 };
+	if ((r = dh_aeng_create(d, &cfg, e)) == DH_OK)
+		dh_ring_init(&m->prod, DH_RING_PRODUCER, m->head, m->tail, m->data, granted, fb);
+	return r;
+}
+static void wait_done(volatile int *flag) { for (int i = 0; i < 5000 && !*flag; i++) usleep(1000); }
+static volatile int closed;
+static void on_done(void *ctx) { (void)ctx; closed = 1; }
+static void finish(dh_aeng *e, mem *m) {
+	closed = 0;
+	dh_aeng_close(e, on_done, 0);
+	wait_done(&closed);
+	mem_free(m);
+}
+
+static dh_aeng_cfg vary(dh_aeng_cfg c, const char *field, uint64_t v) {
+	if (!strcmp(field, "sink")) c.sink = (uint32_t)v; else if (!strcmp(field, "flags")) c.flags = (uint32_t)v;
+	else if (!strcmp(field, "head")) c.head = (const uint32_t *)(uintptr_t)v; else if (!strcmp(field, "tail")) c.tail = (uint32_t *)(uintptr_t)v;
+	else if (!strcmp(field, "data")) c.data = (void *)(uintptr_t)v; else c.data_bytes = v;
+	return c;
+}
+static void t_check(void) {
+	dh_audio_desc d;
+	struct { const char *name; dh_audio_desc d; int32_t want; } t[] = {
+		{ "check: valid mono S16LE", desc(1, DH_AFMT_S16LE, 256), 0 },
+		{ "check: valid stereo F32BE", desc(2, DH_AFMT_F32BE, 1u << 20), 0 },
+		{ "check: valid odd ring size", desc(2, DH_AFMT_S16BE, 1000), 0 },
+		{ "check: channels 0", desc(0, DH_AFMT_S16LE, 256), DH_E_INVAL },
+		{ "check: channels 9", desc(9, DH_AFMT_S16LE, 256), DH_E_INVAL },
+		{ "check: channels 3", desc(3, DH_AFMT_S16LE, 256), DH_E_UNSUPPORTED },
+		{ "check: channels 8", desc(8, DH_AFMT_S16LE, 256), DH_E_UNSUPPORTED },
+		{ "check: format 0", desc(2, 0, 256), DH_E_UNSUPPORTED },
+		{ "check: format 5", desc(2, 5, 256), DH_E_UNSUPPORTED },
+		{ "check: format max", desc(2, 0xffffffffu, 256), DH_E_UNSUPPORTED },
+		{ "check: ring 255", desc(2, DH_AFMT_S16LE, 255), DH_E_INVAL },
+		{ "check: ring 0", desc(2, DH_AFMT_S16LE, 0), DH_E_INVAL },
+		{ "check: ring 2^20+1", desc(2, DH_AFMT_S16LE, (1u << 20) + 1), DH_E_INVAL },
+		{ "check: ring max uint", desc(2, DH_AFMT_S16LE, 0xffffffffu), DH_E_INVAL },
+	};
+	for (size_t i = 0; i < sizeof t / sizeof *t; i++) check(t[i].name, dh_aeng_check(&t[i].d), t[i].want);
+	d = desc(2, DH_AFMT_S16LE, 256); d.flags = 1; check("check: flags 1", dh_aeng_check(&d), DH_E_INVAL);
+	d = desc(2, DH_AFMT_S16LE, 256); d.flags = 0x80000000u; check("check: flags high bit", dh_aeng_check(&d), DH_E_INVAL);
+	d = desc(2, DH_AFMT_S16LE, 256); d.latency_us = 2000000; check("check: latency at the limit", dh_aeng_check(&d), 0);
+	d.latency_us = 2000001; check("check: latency over the limit", dh_aeng_check(&d), DH_E_INVAL);
+	check("check: null desc", dh_aeng_check(0), DH_E_INVAL);
+	check("granted 256", dh_aeng_ring_frames(256), 256);
+	check("granted 257", dh_aeng_ring_frames(257), 512);
+	check("granted 2^20", dh_aeng_ring_frames(1u << 20), 1u << 20);
+	check("granted 0", dh_aeng_ring_frames(0), 0);
+
+	// create: the out fields, and every cfg field
+	mem m; dh_aeng *e = 0;
+	d = desc(2, DH_AFMT_S16LE, 1000); d.latency_us = 5000; d.rate_hz = 7; d.period_frames = 9;
+	check("create: offscreen ok", open_eng(&m, &d, DH_AENG_OFFSCREEN, 0, &e), 0);
+	check("create: granted ring", d.ring_frames, 1024);
+	check("create: rate", d.rate_hz, DH_AENG_OFFSCREEN_RATE);
+	check("create: period", d.period_frames, DH_AENG_OFFSCREEN_PERIOD);
+	check("create: latency is the target", d.latency_us, 5000);
+	finish(e, &m);
+	dh_aeng_cfg ok = { DH_AENG_OFFSCREEN, 0, m.head, m.tail, m.data, 1024 * 4, 0, 0 };
+	mem_new(&m, 1024, 4); ok.head = m.head; ok.tail = m.tail; ok.data = m.data;
+	struct { const char *name; dh_aeng_cfg c; } cs[] = {
+		{ "create: bad sink", vary(ok, "sink", 2) },
+		{ "create: unknown flag", vary(ok, "flags", 2) },
+		{ "create: mute is device only", vary(ok, "flags", DH_AENG_MUTE) },
+		{ "create: null head", vary(ok, "head", 0) },
+		{ "create: null tail", vary(ok, "tail", 0) },
+		{ "create: null data", vary(ok, "data", 0) },
+		{ "create: data one byte short", vary(ok, "data_bytes", 1024 * 4 - 1) },
+		{ "create: device without space callback", vary(ok, "sink", DH_AENG_DEVICE) },
+	};
+	for (size_t i = 0; i < sizeof cs / sizeof *cs; i++) { d = desc(2, DH_AFMT_S16LE, 1000); e = (dh_aeng *)1; check(cs[i].name, dh_aeng_create(&d, &cs[i].c, &e), DH_E_INVAL); check("create: out stays NULL", e == 0, 1); }
+	d = desc(2, DH_AFMT_S16LE, 1000); d.latency_us = 100000; // 4800 frames do not fit 1024
+	check("create: target larger than the ring", dh_aeng_create(&d, &ok, &e), DH_E_INVAL);
+	d = desc(2, DH_AFMT_S16LE, 1000); d.flags = 1; check("create: flags", dh_aeng_create(&d, &ok, &e), DH_E_INVAL);
+	check("create: null arguments", dh_aeng_create(0, &ok, &e) + dh_aeng_create(&d, 0, &e) + dh_aeng_create(&d, &ok, 0), 3 * DH_E_INVAL);
+	mem_free(&m);
+}
+
+// The tone: a value for (frame, channel) that differs in every bit position over a run, with the extremes included.
+static int16_t tone16(uint64_t n, uint32_t c) { return n % 7 == 0 ? INT16_MIN : n % 7 == 1 ? INT16_MAX : (int16_t)(n * 2654435761u + c * 40503u); }
+static float tonef(uint64_t n, uint32_t c) { return n % 5 == 0 ? 1.0f : n % 5 == 1 ? -1.0f : (float)(int16_t)(n * 40503u + c * 7u) / 32768.0f * 0.999f; }
+static size_t put_frame(uint8_t *p, uint32_t fmt, uint64_t n, uint32_t ch) {
+	for (uint32_t c = 0; c < ch; c++) {
+		if (fmt == DH_AFMT_S16LE || fmt == DH_AFMT_S16BE) { uint16_t v = (uint16_t)tone16(n, c); if (fmt == DH_AFMT_S16BE) v = __builtin_bswap16(v); memcpy(p + 2 * c, &v, 2); }
+		else { float f = tonef(n, c); uint32_t v; memcpy(&v, &f, 4); if (fmt == DH_AFMT_F32BE) v = __builtin_bswap32(v); memcpy(p + 4 * c, &v, 4); }
+	}
+	return ch * (fmt == DH_AFMT_S16LE || fmt == DH_AFMT_S16BE ? 2 : 4);
+}
+static float want16(uint64_t n, uint32_t c) { return (float)tone16(n, c) / 32768.0f; }
+
+static uint32_t push_tone(mem *m, uint32_t fmt, uint32_t ch, uint64_t from, uint32_t n) {
+	uint8_t buf[512 * 8]; uint32_t done = 0, total = 0;
+	while (n) {
+		uint32_t k = n < 512 ? n : 512;
+		for (uint32_t i = 0; i < k; i++) put_frame(buf + (size_t)i * ch * (fmt <= DH_AFMT_S16LE || fmt == DH_AFMT_S16BE ? 2 : 4), fmt, from + i, ch);
+		if (dh_ring_push(&m->prod, buf, k, &done)) break;
+		total += done; from += done; n -= done;
+		if (done < k) break;
+	}
+	return total;
+}
+
+static void t_convert(void) {
+	static const uint32_t fmts[] = { DH_AFMT_S16LE, DH_AFMT_S16BE, DH_AFMT_F32LE, DH_AFMT_F32BE };
+	static const char *names[] = { "S16LE", "S16BE", "F32LE", "F32BE" };
+	for (int f = 0; f < 4; f++)
+		for (uint32_t ch = 1; ch <= 2; ch++) {
+			char name[96]; mem m; dh_aeng *e; float out[1000 * 2]; uint32_t took = 0, exact = 0, n = 1000;
+			dh_audio_desc d = desc(ch, fmts[f], 1024);
+			snprintf(name, sizeof name, "convert: %s %uch opens", names[f], ch);
+			check(name, open_eng(&m, &d, DH_AENG_OFFSCREEN, 0, &e), 0);
+			push_tone(&m, fmts[f], ch, 0, n);
+			check("convert: pull", dh_aeng_pull(e, out, n, &took), 0);
+			for (uint32_t i = 0; i < n * ch; i++) {
+				float w = f < 2 ? want16(i / ch, i % ch) : tonef(i / ch, i % ch), g = out[i];
+				exact += memcmp(&w, &g, 4) == 0;
+			}
+			snprintf(name, sizeof name, "convert: %s %uch bit-exact samples (%u frames)", names[f], ch, n);
+			check(name, exact, n * ch);
+			check("convert: all frames taken", took, n);
+			finish(e, &m);
+		}
+	// A hostile float is not a sample: NaN plays as 0, infinities and huge values are clamped.
+	{
+		mem m; dh_aeng *e; float out[8], in[8] = { NAN, INFINITY, -INFINITY, 1e30f, -1e30f, 1.0f, -0.0f, 0.5f }; uint32_t took, done;
+		dh_audio_desc d = desc(1, DH_AFMT_F32LE, 256);
+		open_eng(&m, &d, DH_AENG_OFFSCREEN, 0, &e);
+		dh_ring_push(&m.prod, in, 8, &done);
+		dh_aeng_pull(e, out, 8, &took);
+		float want[8] = { 0, 1, -1, 1, -1, 1, -0.0f, 0.5f }; uint32_t same = 0;
+		for (int i = 0; i < 8; i++) same += memcmp(&want[i], &out[i], 4) == 0;
+		check("convert: NaN, inf and huge floats", same, 8);
+		finish(e, &m);
+	}
+	// The sink's channels: dh_aeng_run with 2 output channels plays a mono stream on both.
+	{
+		mem m; dh_aeng *e; float out[16]; uint32_t done; dh_audio_desc d = desc(1, DH_AFMT_S16LE, 256);
+		open_eng(&m, &d, DH_AENG_OFFSCREEN, 0, &e);
+		int16_t s[4] = { 1, -2, 300, -32768 };
+		dh_ring_push(&m.prod, s, 4, &done);
+		check("convert: run took 4", dh_aeng_run(e, out, 4, 2, 0, 0), 4);
+		uint32_t same = 0;
+		for (int i = 0; i < 4; i++) same += out[2 * i] == (float)s[i] / 32768.0f && out[2 * i + 1] == out[2 * i];
+		check("convert: mono on two channels", same, 4);
+		finish(e, &m);
+	}
+}
+
+static void t_offscreen(void) {
+	mem m; dh_aeng *e; float out[1024 * 2]; uint32_t took; dh_aeng_clock c;
+	dh_audio_desc d = desc(2, DH_AFMT_S16LE, 1024);
+	open_eng(&m, &d, DH_AENG_OFFSCREEN, 0, &e);
+	check("underrun: empty pull takes 0", dh_aeng_pull(e, out, 300, &took) + (int)took, 0);
+	uint32_t zero = 0; for (int i = 0; i < 600; i++) zero += out[i] == 0.0f;
+	check("underrun: silence", zero, 600);
+	dh_aeng_clock_get(e, &c);
+	check("underrun: sample time goes on", c.frames, 300);
+	check("underrun: consumed stays", c.consumed, 0);
+	check("underrun: counted once", c.underruns, 1);
+	push_tone(&m, DH_AFMT_S16LE, 2, 0, 100);
+	dh_aeng_pull(e, out, 300, &took);
+	check("underrun: partial pull takes what there is", took, 100);
+	uint32_t ok = 0; for (int i = 0; i < 100; i++) ok += out[2 * i] == want16(i, 0) && out[2 * i + 1] == want16(i, 1);
+	check("underrun: the frames come first", ok, 100);
+	zero = 0; for (int i = 200; i < 600; i++) zero += out[i] == 0.0f;
+	check("underrun: then silence", zero, 400);
+	dh_aeng_clock_get(e, &c);
+	check("underrun: frames after partial", c.frames, 600);
+	check("underrun: consumed", c.consumed, 100);
+	check("underrun: counted twice", c.underruns, 2);
+	push_tone(&m, DH_AFMT_S16LE, 2, 100, 300);
+	dh_aeng_pull(e, out, 300, &took);
+	dh_aeng_clock_get(e, &c);
+	check("no underrun when the ring has enough", c.underruns, 2);
+	check("exact pull takes all", took, 300);
+	check("status ok", dh_aeng_status(e), 0);
+	check("pull of 0 frames", dh_aeng_pull(e, out, 0, &took) + (int)took, 0);
+	check("pull: null out", dh_aeng_pull(e, 0, 4, &took), DH_E_INVAL);
+	finish(e, &m);
+}
+
+static void t_clock(void) {
+	mem m; dh_aeng *e; float out[4800]; uint32_t took; dh_aeng_clock c;
+	dh_audio_desc d = desc(1, DH_AFMT_S16LE, 256);
+	open_eng(&m, &d, DH_AENG_OFFSCREEN, 0, &e);
+	dh_aeng_clock_get(e, &c);
+	check("clock: starts at 0", c.ticks + c.frames + c.consumed + c.underruns, 0);
+	check("clock: rate", c.rate_hz, 48000); check("clock: period", c.period_frames, 480); check("clock: latency", c.latency_frames, 0);
+	check("clock: timebase", c.timebase_numer * 100 + c.timebase_denom, 101);
+	dh_aeng_pull(e, out, 1, &took); dh_aeng_clock_get(e, &c);
+	check("clock: 1 frame is 20833 ns", c.ticks, 20833);
+	for (int i = 0; i < 10; i++) dh_aeng_pull(e, out, 4800, &took);
+	dh_aeng_clock_get(e, &c);
+	check("clock: 48001 frames", c.frames, 48001);
+	check("clock: 48001 frames in ns", c.ticks, 1000000000ull + 20833);
+	// the 32-bit halves
+	dh_aeng_clock big = { .ticks = 0x123456789abcdef0ull, .frames = 0x1122334455667788ull, .consumed = 0x0000000100000002ull, .underruns = 7, .rate_hz = 44100,
+		.period_frames = 512, .latency_frames = 100, .timebase_numer = 125, .timebase_denom = 3 };
+	dh_audio_clock_t p; dh_aeng_clock_pack(&big, &p);
+	check("pack: ticks", (uint64_t)p.ticks_hi << 32 | p.ticks_lo, (long long)big.ticks);
+	check("pack: frames", (uint64_t)p.frames_hi << 32 | p.frames_lo, (long long)big.frames);
+	check("pack: consumed", (uint64_t)p.consumed_hi << 32 | p.consumed_lo, (long long)big.consumed);
+	check("pack: the rest", p.rate_hz + p.period_frames + p.latency_frames + p.timebase_numer + p.timebase_denom + p.underruns, 44100 + 512 + 100 + 125 + 3 + 7);
+	finish(e, &m);
+}
+
+// A reader on another thread must never see ticks and frames of different moments.
+typedef struct { dh_aeng *e; volatile int stop; long reads, torn; } race;
+static void *reader(void *p) {
+	race *r = p; dh_aeng_clock c;
+	while (!r->stop) {
+		dh_aeng_clock_get(r->e, &c);
+		uint64_t want = c.frames / 48000 * 1000000000ull + c.frames % 48000 * 1000000000ull / 48000;
+		r->torn += c.ticks != want || c.consumed != c.frames || c.underruns != 0;
+		r->reads++;
+	}
+	return 0;
+}
+static void t_race(void) {
+	mem m; dh_aeng *e; race r[2] = { 0 }; pthread_t th[2]; float out[64]; uint32_t took, done;
+	dh_audio_desc d = desc(1, DH_AFMT_F32LE, 1u << 16);
+	open_eng(&m, &d, DH_AENG_OFFSCREEN, 0, &e);
+	for (int i = 0; i < 2; i++) { r[i].e = e; pthread_create(&th[i], 0, reader, &r[i]); }
+	float zeros[64] = { 0 };
+	double end = now() + 1.0; uint64_t fed = 0;
+	while (now() < end)
+		for (int i = 0; i < 1000; i++) { // the ring is always full enough, so consumed == frames
+			if (!dh_ring_push(&m.prod, zeros, 64, &done)) fed += done;
+			dh_aeng_pull(e, out, 64, &took);
+		}
+	for (int i = 0; i < 2; i++) { r[i].stop = 1; pthread_join(th[i], 0); }
+	check("clock race: the readers read", r[0].reads > 1000 && r[1].reads > 1000, 1);
+	check("clock race: no torn snapshot", r[0].torn + r[1].torn, 0);
+	(void)fed;
+	finish(e, &m);
+}
+
+
+
+int main(int argc, char **argv) {
+	page = (size_t)sysconf(_SC_PAGESIZE);
+	if (argc < 2) { fputs("usage: audio_engine_test MODE...\n", stderr); return 2; }
+	for (int i = 1; i < argc; i++) {
+		const char *a = argv[i];
+		if (!strcmp(a, "check")) t_check();
+		else if (!strcmp(a, "convert")) t_convert();
+		else if (!strcmp(a, "offscreen")) t_offscreen();
+		else if (!strcmp(a, "clock")) { t_clock(); t_race(); }
+		else { fprintf(stderr, "unknown mode %s\n", a); return 2; }
+	}
+	return bad;
+}
