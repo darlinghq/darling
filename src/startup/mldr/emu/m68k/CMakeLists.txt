@@ -171,6 +171,19 @@ if (NOT APPLE AND EXISTS ${SLJIT_DIR}/sljit_src/sljitLir.c)
 	m68k_add_jit_variants(mldr_m68k_engine_busfault_jit mldr_m68k_engine_busfault_jit_test)
 endif()
 
+# The reader of the JIT's guest code (m68k_guarded_copy) on Darwin: only an x86_64 process can have the guest at its own addresses (a small
+# __PAGEZERO), so this is registered for that case only. Not run while the Rosetta hold lasts.
+if (APPLE AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64" AND EXISTS ${SLJIT_DIR}/sljit_src/sljitLir.c)
+	add_executable(mldr_m68k_engine_jit_guard_test ${M68K_ROOT}/tests/mldr/m68k_engine_jit_guard.c)
+	target_include_directories(mldr_m68k_engine_jit_guard_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	target_compile_definitions(mldr_m68k_engine_jit_guard_test PRIVATE M68K_JIT=1)
+	target_link_options(mldr_m68k_engine_jit_guard_test PRIVATE -Wl,-pagezero_size,0x1000)
+	target_link_libraries(mldr_m68k_engine_jit_guard_test PRIVATE darling-m68k-elf)
+	add_test(NAME mldr_m68k_engine_jit_guard COMMAND mldr_m68k_engine_jit_guard_test)
+	set_tests_properties(mldr_m68k_engine_jit_guard PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 180)
+	m68k_add_jit_variants(mldr_m68k_engine_jit_guard mldr_m68k_engine_jit_guard_test)
+endif()
+
 add_executable(mldr_m68k_sane_test ${M68K_ROOT}/tests/mldr/m68k_sane.c)
 target_include_directories(mldr_m68k_sane_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(mldr_m68k_sane_test PRIVATE darling-m68k-elf)

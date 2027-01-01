@@ -274,9 +274,15 @@ void RemoveHandlers()
 bool m68k_guarded_copy(void* dst, const void* src, size_t n)
 {
 	Guard guard;
+#ifdef M68K_TEST_FILL_GUARD
+	// the host test build on macOS only (CMakeLists.txt): junk that is certain to be non-zero, so that a zeroing below that is missing is always seen
+	std::memset(&guard.jump, 0xFF, sizeof(guard.jump));
+#endif
 	guard.outer = CurrentGuard();
 	guard.base = 0;  // the JIT reads guest code as host addresses, which is right at base 0 only (a context with a base has no JIT)
-	const bool readable = sigsetjmp(guard.jump, 0) == 0;
+	// the reader of guest code that the JIT uses: a fault here leaves the signal handler by the same jump as the guards below do (see Guard)
+	std::memset(&guard.jump, 0, sizeof(guard.jump));
+	const bool readable = sigsetjmp(guard.jump, 1) == 0;
 	if (readable)
 	{
 		SetCurrentGuard(&guard);
