@@ -1,0 +1,11 @@
+--- a/proof_bridge.c
++++ b/proof_bridge.c
+@@ -29,7 +29,7 @@
+ 	uint32_t e = 0;
+ 	int32_t r = m68kb_run(handle, regs, budget, &e);
+ 
+-	OUT(event, e);
++	(void)e;  /* planted: the event is not written back */
+ 	return r;
+ }
+ 

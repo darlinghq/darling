@@ -1,0 +1,55 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-only
+# The proof (proof.c, proof_ppc.c) and the code it runs on (cfm_m68k.c, cfm_m68k_stub.c) as PowerPC objects, read only with the
+# toolchain at PPC_PREFIX (default $ROOT/build-macos/toolchain/prefix): each must compile with -Werror, and the names that the set
+# leaves undefined, less what the compiler supplies and the bridge's eleven calls, are compared with what the private libSystem
+# exports (src/startup/mldr/macos/libsystem/libSystem.tbd). Prints the names the guest needs that it does not export, and fails if
+# they are not exactly EXPECT_MISSING (time localtime_r). The headers are tests/mldr/ppc_check/*.h, hand-written, not the SDK's:
+# this shows that the set compiles for the guest's ABI and what it imports, not that it links.
+# OUT=dir for the objects (default the current directory). Exit 77: no compiler.
+set -u
+export LC_ALL=C
+HERE=$(cd "$(dirname "$0")" && pwd)
+ROOT=$(cd "$HERE/../../../.." && pwd)
+PPC_PREFIX=${PPC_PREFIX:-$ROOT/build-macos/toolchain/prefix}
+OUT=${OUT:-$PWD}
+GCC=$PPC_PREFIX/bin/powerpc-apple-darwin8-gcc
+NM=$PPC_PREFIX/bin/powerpc-apple-darwin8-nm
+EXPECT_MISSING=${EXPECT_MISSING:-"_localtime_r _time"}
+if [ ! -x "$GCC" ] || [ ! -x "$NM" ]; then
+	echo "SKIPPED: ppc_objects, no PowerPC compiler at $PPC_PREFIX (set PPC_PREFIX)"
+	exit 77
+fi
+L=$ROOT/src/frameworks/Carbon/LaunchCFMApp
+M=$ROOT/src/startup/mldr/emu/m68k
+# the alignment the bridged build asks of the region: one place, the CMake variable of the emu/m68k project
+ALIGN=${CFM_HOST_ALIGN:-$(sed -n 's/^.*set(CFM_HOST_ALIGN \([^)]*\)).*/\1/p' "$M/CMakeLists.txt")}
+[ -n "$ALIGN" ] || { echo "FAIL: no CFM_HOST_ALIGN"; exit 1; }
+TBD=$ROOT/src/startup/mldr/macos/libsystem/libSystem.tbd
+mkdir -p "$OUT"
+objs=()
+for src in "$HERE/proof.c" "$HERE/proof_ppc.c" "$L/cfm_m68k.c" "$L/cfm_m68k_stub.c"; do
+	o="$OUT/$(basename "$src" .c)_ppc.o"
+	"$GCC" -std=gnu11 -ffreestanding -O2 -Wall -Wextra -Werror -DCFM_M68K_REGION_ALIGN=$ALIGN \
+		-I"$ROOT/tests/mldr/ppc_check" -I"$HERE" -I"$L" -I"$M" -I"$M/macos" -I"$ROOT/src/frameworks/Carbon/Classic" \
+		-c "$src" -o "$o" || { echo "FAIL: $(basename "$src") does not compile for PowerPC"; exit 1; }
+	objs+=("$o")
+done
+undef=$("$NM" -u "${objs[@]}" 2> /dev/null | grep -v ':$' | tr -d ' ' | sort -u)
+defined=$("$NM" -g "${objs[@]}" 2> /dev/null | awk '$2 ~ /[TDBS]/ { print $3 }' | sort -u)
+need=$(comm -23 <(printf '%s\n' "$undef") <(printf '%s\n' "$defined") | grep -Ev '^(_m68kb_|saveGPR|restGPR|_cfm_|_classic_)')
+exports=$(python3 -I - "$TBD" << 'PY'
+import re, sys
+t = open(sys.argv[1]).read()
+print("\n".join(sorted(set(re.findall(r"[A-Za-z_][A-Za-z0-9_$.]*", t[t.index("symbols:"):])))))
+PY
+)
+missing=$(comm -23 <(printf '%s\n' "$need" | grep -v '^$') <(printf '%s\n' "$exports") | tr '\n' ' ' | sed 's/ $//')
+echo "needs from libSystem: $(printf '%s ' $need)"
+echo "not exported by the private libSystem: $missing"
+want=$(printf '%s\n' $EXPECT_MISSING | sort | tr '\n' ' ' | sed 's/ $//')
+if [ "$missing" != "$want" ]; then
+	echo "FAIL: the missing names are not the expected ones ($want)"
+	exit 1
+fi
+echo "PASS ppc_objects"
