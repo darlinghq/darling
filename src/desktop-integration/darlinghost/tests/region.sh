@@ -8,7 +8,7 @@ set -uo pipefail
 D="$(cd "$(dirname "$0")/.." && pwd)"; REPO="$(cd "$D/../../.." && pwd)"; MLDR="$REPO/src/startup/mldr/macos"
 . "$MLDR/host/host_arch.sh"
 ARCH=$HOST_ARCH; SAN=(); MODES="region cregion bell table cross kill policy"; ONLY=
-wantof() { case "$1" in region) echo 47 ;; cregion) echo 31 ;; bell) echo 48 ;; table) echo 50 ;; cross) echo 91 ;; kill) echo 10 ;; policy) echo 3 ;; *) echo 0 ;; esac; } # cases per mode
+wantof() { case "$1" in region) echo 47 ;; cregion) echo 31 ;; bell) echo 48 ;; table) echo 53 ;; cross) echo 91 ;; kill) echo 10 ;; policy) echo 3 ;; *) echo 0 ;; esac; } # cases per mode
 usage() { echo 'usage: region.sh [--host arm64|x86_64] [--asan | --tsan] [--only "MODE..."]' >&2; exit 2; }
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -37,10 +37,10 @@ echo "== region.sh host=$ARCH ${SAN[*]:-no sanitizer} run=$RUN"
 MS="$MLDR/machsrv"
 CF=(-arch "$ARCH" -g -O1 -Wall -Wextra -Werror -Wno-unused-parameter -I"$D/include" -I"$D/provider" -I"$D/tests" -I"$MS" ${SAN[@]+"${SAN[@]}"})
 build() { local name=$1; shift; bound 300 "$RUN/build-$name.log" "$@" || { echo "FAIL build $name (see $RUN/build-$name.log)"; exit 1; }; }
-build hostlib "$D/tools/build_client.sh" host "$ARCH" "$RUN/hostlib" ${SAN[@]+"${SAN[@]}"}
+build hostlib "$D/tools/build_client.sh" host "$ARCH" "$RUN/hostlib" -DDH_TEST_COUNTERS ${SAN[@]+"${SAN[@]}"}
 build provider clang "${CF[@]}" -DDH_TEST_KIND -Dmach_msg=dh_test_mach_msg -c "$D/provider/dh_provider.c" -o "$RUN/provider.o"
 build test-provider clang "${CF[@]}" "$RUN/provider.o" "$D/provider/dh_bootstrap_raw.c" "$D/tests/test_kind.c" "$D/tests/region_kind.c" "$D/provider/dh_region.c" -o "$RUN/dh-provider-test"
-build test clang "${CF[@]}" "$D/tests/region_test.c" "$D/tests/region_kind_client.c" "$D/provider/dh_region.c" "$RUN/hostlib/libdarlinghost_host.a" "$MS"/{machsrv,xpc_lookup,xpc_dict,proxy}.c -o "$RUN/region_test"
+build test clang "${CF[@]}" -DDH_TEST_COUNTERS "$D/tests/region_test.c" "$D/tests/region_kind_client.c" "$D/provider/dh_region.c" "$RUN/hostlib/libdarlinghost_host.a" "$MS"/{machsrv,xpc_lookup,xpc_dict,proxy}.c -o "$RUN/region_test"
 for m in $MODES; do
 	bound ${REGION_BOUND:-600} "$RUN/out-$m" "$RUN/region_test" "$m" "$RUN/dh-provider-test" "$RUN/$m-provider.log"; rc=$?
 	echo "== $m"; grep -v '^CASES' "$RUN/out-$m"

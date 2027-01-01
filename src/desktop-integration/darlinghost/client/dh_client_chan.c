@@ -21,6 +21,13 @@ struct dh_cchan {
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 static struct dh_cchan *head; // open records; a closed one is unlinked and lives on until its last call has left
 
+#ifdef DH_TEST_COUNTERS
+void (*dh_test_add_hook)(uint32_t conn); // test only: called by dh_cchan_add after the mappings, before the record is linked
+#define ADD_HOOK(conn) do { if (dh_test_add_hook) dh_test_add_hook(conn); } while (0)
+#else
+#define ADD_HOOK(conn) ((void)0)
+#endif
+
 static mach_port_t self(void) { return mach_task_self(); }
 static void drop_send(mach_port_t p) { if (p != MACH_PORT_NULL) mach_port_deallocate(self(), p); }
 
@@ -98,10 +105,14 @@ int32_t dh_cchan_add(uint32_t conn, uint32_t ch, const dh_cregion_desc *reg, uin
 		if (c->reg[i].internal) c->reg[i].addr = a; else dh_cregion_unmap(a, c->reg[i].size);
 	}
 	if (!r) {
+		ADD_HOOK(conn);
 		pthread_mutex_lock(&mu);
 		for (struct dh_cchan *o = head; o; o = o->next) if (o->conn == conn && o->ch == ch) r = DH_E_INVAL;
 		if (!r) { c->next = head; head = c; }
 		pthread_mutex_unlock(&mu);
+		// A dh_disconnect between the first check and the link found no record to drop: the connection is checked again now that the record is in the
+		// table, and if it has ended, the record goes the way every record of a closed connection goes.
+		if (!r && (r = dh_conn_check(conn, 0))) { dh_cchan_remove(conn, ch); return r; }
 	}
 	if (r) destroy(c);
 	return r;

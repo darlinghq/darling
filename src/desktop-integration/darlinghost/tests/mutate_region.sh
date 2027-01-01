@@ -64,5 +64,6 @@ mut chan-destroy-leaks-one-send client/dh_client_chan.c '/^static void destroy/,
 mut wait-gone-reads-handle client/dh_client.c '/^static int32_t lost/s/: DH_E_PROVIDER_GONE;/: DH_E_HANDLE;/' policy 'the provider dies'
 mut wait-own-close-reads-gone client/dh_client_chan.c 's/{ dh_bell_ring(c->rx\[which\]); return DH_E_HANDLE; }/{ dh_bell_ring(c->rx[which]); return DH_E_PROVIDER_GONE; }/' policy 'dh_disconnect: both end'
 mut wait-policy-reads-gone client/dh_client.c 's/return s->notice ? DH_E_DISCONNECTED : DH_E_PROVIDER_GONE;/return DH_E_PROVIDER_GONE;/' policy 'closes the connection by policy'
+mut add-no-recheck client/dh_client_chan.c 's/if (!r && (r = dh_conn_check(conn, 0))) { dh_cchan_remove(conn, ch); return r; }//' table 'add: (the connection ended|and no record)'
 echo "== $bad not red"
 [ "$bad" -eq 0 ]

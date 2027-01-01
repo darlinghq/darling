@@ -17,6 +17,9 @@
 #include "dh_client_call.h"
 
 enum { DH_CCHAN_BELLS = 2, DH_CCHAN_MAX_REGIONS = 32 };
+#ifdef DH_TEST_COUNTERS
+extern void (*dh_test_add_hook)(uint32_t conn); // test only: dh_cchan_add calls it after its mappings, before it links the record
+#endif
 typedef struct dh_cchan dh_cchan;
 // internal 0: dh_map offers the region. internal 1: the kind's own, dh_map and dh_sync say DH_E_UNSUPPORTED; it is mapped ONCE, in dh_cchan_add, with
 // prot, and dh_cchan_region gives its address until the last call has left.

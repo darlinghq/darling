@@ -693,6 +693,7 @@ static atomic_int freed;
 static void count_free(void *k) { atomic_fetch_add(&freed, 1); (void)k; }
 static mach_port_t extra_ref(mach_port_t e) { mach_port_mod_refs(T, e, MACH_PORT_RIGHT_SEND, 1); return e; } // the table takes a right of its own
 
+static void hook_disconnect(uint32_t c) { dh_disconnect(c); } // the other thread's dh_disconnect, at the one point where it matters
 static void table_cases(void)
 {
 	int e0 = entries(), r0 = refs(), marker = 0; mach_port_t rx[2] = { 0, 0 }, tx[2] = { 0, 0 }, none[2] = { 0, 0 };
@@ -812,6 +813,17 @@ static void table_cases(void)
 	}
 	tq[1] = MACH_PORT_NULL; dh_cchan_bell_free(&rq[1], &tq[1]);
 	expect("bell_free: a request to a dead port used the right up: the rest is the receive right", rf + (refs() - r0) * 10, 1);
+	{ // dh_cchan_add against a dh_disconnect of its connection between the check and the link: the record must not stay on a dead connection
+		uint32_t c2, v, md; mach_port_t ar[2] = { 0, 0 }, at[2] = { 0, 0 }; int f0 = atomic_load(&freed), e2 = entries(), rr = refs();
+		dh_cchan_bell_new(&ar[0], &at[0]); mach_port_deallocate(T, at[0]); dh_region_create(&s, DH_REGION_UNIT);
+		dh_cregion_desc dd = { 1, extra_ref(s.entry), s.size, DH_MAP_READ, 0 };
+		int32_t st = dh_connect(DH_API_VERSION, 0, &c2, &v, &md); dh_test_add_hook = hook_disconnect;
+		st |= dh_cchan_add(c2, 910, &dd, 1, ar, 0, &marker, count_free); dh_test_add_hook = 0;
+		expect("add: the connection ended between the check and the link: add fails", st == DH_E_HANDLE, 1);
+		dh_cchan *g = dh_cchan_enter(c2, 910); if (g) dh_cchan_leave(g);
+		expect("add: and no record is left, the kind's state is freed", (g != 0) + 10 * (atomic_load(&freed) - f0), 10);
+		dh_region_destroy(&s); expect("add: and nothing is left of its rights or entries", (entries() - e2) + (refs() - rr), 0);
+	}
 }
 
 // The provider is killed while threads wait: on a bell for ever, and with a time limit of 5 s.
