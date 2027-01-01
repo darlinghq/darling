@@ -58,7 +58,7 @@ static const struct iigs_firmware_entry entries[] = {
 	{0xffa7, "GETNUM", missing}, {0xffad, "NXTCHR", missing}, {0xffbe, "TOSUB", missing}, {0xffc7, "ZMODE", utility},
 	/* Appendix D. Those of the calls of tool sets and of the operating system are the dispatcher's. */
 	{0xe10010, "INTMGRV", missing}, {0xe10014, "COPMGRV", gone}, {0xe10018, "ABORTMGRV", gone}, {0xe1001c, "SYSDMGRV", system_failure},
-	{0xe10020, "IRQ.APTALK", unhandled}, {0xe10024, "IRQ.SERIAL", unhandled}, {0xe10028, "IRQ.SCAN", unhandled},
+	{0xe10020, "IRQ.APTALK", unhandled}, {0xe10024, "IRQ.SERIAL", unhandled}, {IIGS_VECTOR_SCAN, "IRQ.SCAN", unhandled},
 	{0xe1002c, "IRQ.SOUND", unhandled}, {IIGS_VECTOR_BLANK, "IRQ.VBL", unhandled}, {0xe10034, "IRQ.MOUSE", unhandled},
 	{0xe10038, "IRQ.QTR", unhandled}, {0xe1003c, "IRQ.KBD", unhandled}, {0xe10040, "IRQ.RESPONSE", unhandled},
 	{0xe10044, "IRQ.SRQ", unhandled}, {0xe10048, "IRQ.DSKACC", unhandled}, {0xe1004c, "IRQ.FLUSH", unhandled},
@@ -336,11 +336,10 @@ static enum iigs_firmware_done unhandled(struct iigs_dispatch *dispatch, struct 
 	return FW_DONE;
 }
 
-/* The flag is there for the Scheduler, which is not served, and nothing else looks at it. */
 static enum iigs_firmware_done busy_flag(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu, uint16_t address, bool resumed)
 {
-	(void)dispatch, (void)cpu, (void)address, (void)resumed;
-	return FW_DONE;
+	(void)resumed;
+	return iigs_scheduler_flag(dispatch, cpu, address == 0x64);
 }
 
 /* Above the return address are the address of the message and the number of the error. The carry flag means the usual message. */

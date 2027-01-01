@@ -498,6 +498,16 @@ were needed last are left out when it is full, and each process translates
 them for itself, as it does without the job. With several runtimes installed each
 has its own files, and a process maps those of the cache it runs with.
 
+Translations that a process makes are memory of its own; those in a file are
+shared, and the kernel can drop them. When many programs start at once with a
+cache that has no translations yet, each makes the same ones. So a process
+that translated 4096 blocks of a cache or more looks every ten seconds, when it
+makes a system call, whether the file is there or was replaced. If the file has
+at least four fifths of those blocks, the process stops its threads for a
+moment, empties its translation cache and loads the files again (20 to 100 ms).
+A process that does not run does not look. One whose shared cache code was
+changed or mapped over keeps what it has.
+
 The `mldr_aot_update` CTest runs updates with a small made-up cache: when they
 translate and when they do not, stopped updates, failed writes, little free space,
 two at once, another cache, and files of other backend builds.
