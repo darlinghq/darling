@@ -152,6 +152,22 @@ static void free_fixture(struct fixture *f)
 	free(f);
 }
 
+/* The Status call of a tool set that is not there, here the MIDI Synth ($23): an error and FALSE, through both vectors. */
+static void absent_tool_set(struct fixture *f)
+{
+	static const struct iigs_call status = {.result_bytes = 2};
+	static const struct iigs_call other = {.result_bytes = 2};
+	for (int alternate = 0; alternate < 2; ++alternate) {
+		f->c.alternate = alternate;
+		struct outcome out = execute(&f->c, IIGS_CALL_TOOL, 0x0623, &status, NULL);
+		error_impl(out, 0x0001);
+		CHECK(!iigs_read(out.bytes, 2));
+		/* What else such a tool set has cannot be answered, since the sizes of its parameters are not known. */
+		stopped_impl(execute(&f->c, IIGS_CALL_TOOL, 0x0923, &other, NULL), IIGS_DISPATCH_MISSING);
+	}
+	f->c.alternate = false;
+}
+
 static void registration(struct fixture *f)
 {
 	static const struct iigs_handler_table table;
@@ -761,6 +777,7 @@ int main(int argc, char **argv)
 	struct fixture *f = make_fixture();
 	if (!strcmp(argv[1], "locator")) {
 		locator(f);
+		absent_tool_set(f);
 		f->c.coverage[0x18][1] = f->c.coverage[0x19][1] = NORMAL | EDGE; /* check_desk.c tests them. */
 		check_coverage(&f->c, 1);
 	} else if (!strcmp(argv[1], "misc")) {

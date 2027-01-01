@@ -695,6 +695,17 @@ static bool dispatch_os(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu)
 	return complete_os(dispatch, cpu, report->error);
 }
 
+static bool absent_status(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu, bool second)
+{
+	uint8_t rtl[3];
+	const uint8_t inactive[2] = {0};
+	if (!stack_read(cpu, 1, rtl, 3) || !stack_write(cpu, (second ? 6u : 3u) + 1, inactive, 2))
+		return stop(dispatch, IIGS_DISPATCH_BAD_FRAME);
+	cpu->a = 0x0001; /* toolNotFoundErr */
+	cpu->p = (uint8_t)((cpu->p & ~IIGS_P_D) | IIGS_P_C);
+	return long_return(cpu, iigs_read(rtl, 3), 3);
+}
+
 bool iigs_dispatch_trap(void *context, struct iigs_cpu *cpu)
 {
 	struct iigs_dispatch *dispatch = context;
@@ -766,6 +777,12 @@ bool iigs_dispatch_trap(void *context, struct iigs_cpu *cpu)
 		if (entry && iigs_tool_target(cpu->memory, entry + 1))
 			return enter_tool(dispatch, cpu, slot, entry + 1, second);
 	}
+	/* A Status call is how a program asks whether a tool set is there, also one that it has not loaded. The Tool Locator answers that
+	 * there is none (Toolbox Reference 3, page 49-66), and the program finds FALSE in the room it has made for the result.
+	 */
+	if (!call && report->family == IIGS_CALL_TOOL && report->number >> 8 == 6 && dispatch->tools &&
+		!iigs_tool_present(dispatch, report->number & 0xff))
+		return absent_status(dispatch, cpu, second);
 	if (!call)
 		return stop(dispatch, IIGS_DISPATCH_MISSING);
 	unsigned header = second ? 6u : 3u;
