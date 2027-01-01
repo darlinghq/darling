@@ -3,7 +3,7 @@
  * Modes:
  *   main DIR SYMLINK_PATH  - exercises malloc/stdio/qsort/strtod/setjmp/getenv/getentropy/fs/iovec/atexit
  *   tty  PTY_SLAVE_PATH    - exercises isatty(fd) and TIOCGETA BE 44B <-> LE 72B termios translation
- *   tz                     - time, localtime_r, tzset, tzname, timezone, mktime and strftime in the zone TZ names */
+ *   tz                     - time, localtime(_r), gmtime(_r), difftime, tzset, tzname, timezone, mktime and strftime in the zone TZ names */
 #include <errno.h>
 #include <fcntl.h>
 #include <setjmp.h>
@@ -55,7 +55,9 @@ IMP(mkdir); IMP(rmdir); IMP(rename); IMP(readlink); IMP(ftruncate);
 IMP(umask); IMP(issetugid); IMP(readv); IMP(writev); IMP(getentropy); IMP(ioctl);
 IMP(__error);
 extern time_t mktime(struct tm *);
+extern struct tm *localtime(const time_t *);
 IMP(time); IMP(localtime_r); IMP(tzset); IMP(mktime); IMP(strftime);
+IMP(localtime); IMP(gmtime); IMP(gmtime_r); IMP(difftime);
 
 #define malloc malloc_imp
 #define calloc calloc_imp
@@ -109,6 +111,10 @@ IMP(time); IMP(localtime_r); IMP(tzset); IMP(mktime); IMP(strftime);
 #define tzset tzset_imp
 #define mktime mktime_imp
 #define strftime strftime_imp
+#define localtime localtime_imp
+#define gmtime gmtime_imp
+#define gmtime_r gmtime_r_imp
+#define difftime difftime_imp
 #define ERRNO (*__error())
 #else
 #include <sys/ioctl.h>
@@ -230,6 +236,13 @@ static int run_tty(const char *path)
 	return 0;
 }
 
+static void print_tm(const char *what, const struct tm *tm)
+{
+	if (!tm) { printf("  %s=NULL\n", what); return; }
+	printf("  %s=%d-%d-%d %d:%d:%d wday=%d yday=%d isdst=%d off=%ld zone=%s\n", what, tm->tm_year, tm->tm_mon, tm->tm_mday,
+		tm->tm_hour, tm->tm_min, tm->tm_sec, tm->tm_wday, tm->tm_yday, tm->tm_isdst, (long)tm->tm_gmtoff, tm->tm_zone);
+}
+
 /* All of one zone: the caller picks it with TZ. Values fit a 32-bit time_t, as the ppc one is. */
 static int run_tz(void)
 {
@@ -239,6 +252,8 @@ static int run_tz(void)
 		1743296399L, 1743296400L, 1761440399L, 1761440400L, /* Europe/Berlin */
 		1741503599L, 1741503600L, 1762063199L, 1762063200L, /* America/New_York */
 		1743865199L, 1743865200L, 1759591799L, 1759591800L, /* Australia/Lord_Howe */
+		951782400L, 1709164800L, 1709251199L,     /* leap days of 2000 and 2024 */
+		-2147483647L, 2147483646L,
 	};
 	printf("tzname_initial=[%s][%s]\n", tzname[0], tzname[1]);
 	for (unsigned i = 0; i < sizeof times / sizeof times[0]; i++) {
@@ -254,7 +269,17 @@ static int run_tz(void)
 		struct tm copy;
 		memcpy(&copy, &tm, sizeof copy); /* a struct assignment would call memcpy directly, which ppc cannot bind */
 		printf("  strftime=%u,%s mktime=%ld\n", (unsigned)n, n ? s : "", (long)mktime(&copy));
+		print_tm("localtime", localtime(&t));
+		print_tm("gmtime", gmtime(&t));
+		struct tm utc;
+		memset(&utc, 0xaa, sizeof utc);
+		struct tm *g = gmtime_r(&t, &utc);
+		print_tm("gmtime_r", g == &utc ? g : 0);
 	}
+	static const long pairs[][2] = { { 0, 100 }, { 100, 0 }, { 1, -1 }, { -5, -3 },
+		{ -2147483647L - 1, 2147483647L }, { 2147483647L, -2147483647L - 1 } };
+	for (unsigned i = 0; i < sizeof pairs / sizeof pairs[0]; i++)
+		printf("difftime(%ld,%ld)=%.1f\n", pairs[i][0], pairs[i][1], difftime((time_t)pairs[i][0], (time_t)pairs[i][1]));
 	tzset();
 	printf("tzname=[%s][%s] timezone=%ld\n", tzname[0], tzname[1], (long)timezone);
 	time_t stored = (time_t)-12345;

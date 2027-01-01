@@ -204,7 +204,7 @@ mut_host() { # NAME MODE(main|tty) SED_EXPR
 	else
 		run_main_pair "$HOST" "$LIB" "mut_$name" 2>/dev/null || mrc=$?
 	fi
-	[ "$mrc" = 3 ] || [ "$mrc" = 4 ] || fail "mutation $name unexpected rc=$mrc"
+	[ "$mrc" = 4 ] || fail "mutation $name not caught by a wrong value (rc=$mrc; 3 is a failed run)"
 	echo "  ok: mutation '$name' caught (rc=$mrc)"
 }
 
@@ -217,7 +217,7 @@ mut_lib() { # NAME REL_PATH SED_EXPR [RUNNER]
 	build_lib "$md" "$MLDR" "$OUT/mut_lib_$name" || fail "mutation $name did not build"
 	local mrc=0
 	"$run" "$HOST" "$OUT/mut_lib_$name/libSystem.B.dylib" "mut_$name" 2>/dev/null || mrc=$?
-	[ "$mrc" = 3 ] || [ "$mrc" = 4 ] || fail "mutation $name unexpected rc=$mrc"
+	[ "$mrc" = 4 ] || fail "mutation $name not caught by a wrong value (rc=$mrc; 3 is a failed run)"
 	echo "  ok: mutation '$name' caught (rc=$mrc)"
 }
 
@@ -231,5 +231,7 @@ mut_lib malloc_8byte_hdr libsystem_malloc.c 's/struct blk { size_t size, state, 
 mut_lib tm_field_offset libc/include/time.h 's/tm_yday, tm_isdst;/tm_isdst, tm_yday;/' run_tz_pair
 mut_lib tz_ignored libc/glue/tz.c 's/const char \*v = getenv(name);/const char *v = 0;/' run_tz_pair
 mut_lib time_pointer_unwritten libc/glue/time.c 's/if (out) \*out = s;/(void)out;/' run_tz_pair
+mut_lib difftime_swapped libc/glue/tz.c 's/(double)t1 - (double)t0/(double)t0 - (double)t1/' run_tz_pair
+mut_lib localtime_is_utc libc/glue/tz.c 's/return localtime_r(t, \&static_tm);/return __ls_tz_gmtime_r(t, \&static_tm);/' run_tz_pair
 
 echo "ppc_libc OK"
