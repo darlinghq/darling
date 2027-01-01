@@ -32,7 +32,14 @@ enum iigs_dispatch_stop {
 	IIGS_DISPATCH_QUIT,           /* the program has ended; see iigs_os_quit_result */
 	IIGS_DISPATCH_SHUTDOWN,       /* a program has shut the system down */
 	IIGS_DISPATCH_SYSTEM_FAILURE, /* the original stops with its failure screen; error has the number */
+	IIGS_DISPATCH_TEXT_INPUT,     /* the program waits for a character; go on with iigs_dispatch_resume_text */
+	IIGS_DISPATCH_MIDI_OUTPUT,    /* the program waits until its MIDI data are sent; let time pass, then run the processor again */
+	IIGS_DISPATCH_SPEECH,         /* the program waits until a text is spoken; go on as for MIDI_OUTPUT */
+	IIGS_DISPATCH_FIRMWARE,       /* the program gives the machine back: to the Monitor or to BASIC, or for a restart */
+	IIGS_DISPATCH_RETURNED,       /* only inside iigs_guest_run: the routine is done */
 };
+/* Whether the program goes on once the embedder has done something: brought a character, or let time pass. A new reason has to be there. */
+bool iigs_dispatch_waits(enum iigs_dispatch_stop stop);
 
 /* The last call. After IIGS_STOP_TRAP, stop says why the processor cannot go on. */
 struct iigs_dispatch_result {
@@ -44,6 +51,7 @@ struct iigs_dispatch_result {
 	uint16_t number, error;
 	uint8_t stack_bytes[128];     /* the parameters and the space for the result, from the lowest address */
 	size_t stack_size;
+	const char *firmware;         /* the name of an entry of the firmware, or NULL */
 };
 
 #define IIGS_GUEST_DEPTH 8u
@@ -65,23 +73,61 @@ struct iigs_guest_frame {
 	struct iigs_cpu cpu;
 	struct iigs_dispatch_result report;
 	iigs_handler resume;
+	uint32_t token;
 	uint16_t stack; /* of the processor when the routine returns */
 	unsigned result_size;
-	bool emulation;
+	bool emulation, jsr;
+};
+
+/* The line that GETLN reads, and what of it has to be printed */
+struct iigs_firmware_line {
+	unsigned count, echo_count, echo_next;
+	uint8_t echo[4];
+	bool cursor_follows, finished;
+};
+
+/* What the routines of the firmware for the screen and the keyboard remember besides their bytes in page zero */
+struct iigs_firmware_state {
+	bool waiting; /* for a key, in the entry at wait_entry */
+	uint16_t wait_stack;
+	uint32_t wait_entry;
+	bool enhanced;                          /* the 80-column firmware is on */
+	bool alternate_characters;              /* were on before it */
+	bool controls_off, mouse_text;
+	uint8_t escape;                         /* how far an escape code has come */
+	bool cursor_off, cursor_follows;        /* cursor_follows: the next character that is printed is the new cursor */
+	bool own_cursor, cursor_shown;
+	uint8_t cursor, shown_cursor, under_cursor;
+	uint32_t cursor_cell;
+	struct iigs_firmware_line line;
+	bool text_copy;                         /* TEXT2COPY is on */
 };
 
 struct iigs_os;
-/* The state of one machine. The embedder sets mm, and os and libraries if it has any, and the rest to zero. */
+struct iigs_tools;
+struct iigs_loader;
+/* The state of one machine. The embedder sets mm, and os, tools, libraries and unserved if it has any, and the rest to zero. Without tools
+ * (iigs_tools.h) the Memory Manager is the only tool set of its own.
+ */
 struct iigs_dispatch {
 	struct iigs_mm *mm;
 	struct iigs_os *os;
+	struct iigs_tools *tools;
+	/* A program has made an operating system call with a number that is not known. It gets an error and goes on. */
+	void (*unserved)(void *context, const struct iigs_dispatch_result *result);
+	void *unserved_context;
 	struct iigs_omf_libraries libraries;
-	struct iigs_omf_image *image;
+	struct iigs_omf_image *image; /* of the program; NULL once it is shut down */
+	struct iigs_loader *loader;   /* the other files that the System Loader has loaded; see iigs_loader_clear */
 	struct iigs_toolset toolsets[256]; /* see iigs_dispatch_register */
+	struct {
+		void (*run)(void *context);
+		void *context;
+	} midi_poll; /* what MidiInputPoll does, when there is a MIDI Tool Set */
 	struct iigs_dispatch_result result;
 	struct {
 		size_t next;
-		uint16_t stack;
+		uint16_t owner, stack;
 		bool emulation, active;
 	} launch;
 	struct {
@@ -90,8 +136,11 @@ struct iigs_dispatch {
 		unsigned stage;
 		bool active;
 	} oom;
+	struct iigs_firmware_state firmware;
 	struct iigs_guest_frame guest[IIGS_GUEST_DEPTH];
 	size_t guest_depth;
+	unsigned runs;    /* of iigs_guest_run that are not over */
+	size_t run_depth; /* what guest_depth was when the last of them began */
 };
 
 /* Add a tool set of the system. The handlers and the context stay the caller's. False if the set is there already or incomplete. */
@@ -106,5 +155,16 @@ bool iigs_dispatch_trap(void *context, struct iigs_cpu *cpu);
  */
 bool iigs_dispatch_launch(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu,
 	const struct iigs_omf *file, uint16_t owner, struct iigs_omf_image *image, struct iigs_omf_error *error);
+
+/* Forget what the calls of the System Loader have loaded. The embedder does it before it destroys mm or starts another program. */
+void iigs_loader_clear(struct iigs_dispatch *dispatch);
+
+/* The segment in memory, of the program or of a file that it has loaded, that an address is in. The name is good until it is unloaded. */
+bool iigs_dispatch_locate(const struct iigs_dispatch *dispatch, uint32_t address, const char **name, uint32_t *offset);
+
+/* Ask again for the character that a call of the Text Tool Set or an entry of the firmware waits for. False if there is still none, or for another reason that the
+ * result tells.
+ */
+bool iigs_dispatch_resume_text(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu);
 
 #endif

@@ -691,8 +691,7 @@ uint16_t iigs_mm_call(struct iigs_mm *mm, uint8_t function, uint32_t caller,
 	}
 	case 0x03: return 0;
 	case 0x04:
-		/* GUESS: the manuals do not give a version word for this Memory Manager. */
-		*result = 0x0300;
+		*result = IIGS_MM_VERSION;
 		return 0;
 	case 0x06: *result = 1; return 0;
 	case 0x09:

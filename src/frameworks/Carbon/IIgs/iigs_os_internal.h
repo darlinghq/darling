@@ -148,6 +148,8 @@ uint16_t os_path_arg(const struct os_call *call, unsigned field, char path[OS_PA
 uint16_t os_options(const struct os_call *call, unsigned field);
 
 /* iigs_os_path.c */
+/* The length of the character of UTF-8 at from, which has size bytes, at least one; 0 if there is none */
+size_t os_utf8(const uint8_t *from, size_t size, uint32_t *code);
 uint16_t os_errno(int error);
 unsigned os_find_volume(const struct iigs_os *os, const char *name);
 unsigned os_find_device(const struct iigs_os *os, const char *name);
@@ -185,6 +187,11 @@ uint16_t os_open_file(struct os_call *call);
 uint16_t os_directory_entry(struct os_call *call);
 uint16_t os_reference(struct os_call *call);
 uint16_t os_session(struct os_call *call);
+/* For the Resource Manager: an open resource fork by its reference number, or NULL */
+struct os_file *os_open_fork(struct iigs_os *os, uint16_t number);
+/* Put a file of our own with size bytes in the place of the fork's contents and give it to the host. It keeps fd, unless there is an
+ * error; then everything is as before. */
+uint16_t os_replace_fork(const struct iigs_os *os, struct os_file *file, int fd, uint32_t size);
 bool os_is_open(const struct iigs_os *os, const struct stat *identity);
 void os_close_all(struct iigs_os *os);
 

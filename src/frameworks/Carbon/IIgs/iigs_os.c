@@ -110,6 +110,17 @@ uint16_t iigs_os_set_prefix(struct iigs_os *os, unsigned number, const char *pat
 	return error;
 }
 
+int iigs_os_open_path(const struct iigs_os *os, const char *path)
+{
+	char expanded[OS_PATH];
+	struct os_location location;
+	if (!os || !path || os_expand(os, path, 0, true, expanded) || os_resolve(os, expanded, &location))
+		return -1;
+	int fd = location.exists ? os_open_subject(&location, O_RDONLY) : -1;
+	close(location.parent);
+	return fd;
+}
+
 uint16_t iigs_os_set_program(struct iigs_os *os, const char *path)
 {
 	if (!os || !path)
@@ -337,8 +348,7 @@ static uint16_t system_info(struct os_call *call)
 		return os_result_string(call, os_arg(call, 1), name);
 	}
 	case 0x2a:
-		/* GUESS: report a GS/OS version with the documented System 6 call surface. */
-		os_put(call, 1, 0x0402);
+		os_put(call, 1, IIGS_OS_VERSION);
 		return 0;
 	default: return 0;
 	}

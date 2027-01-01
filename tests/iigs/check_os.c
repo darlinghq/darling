@@ -582,6 +582,12 @@ static void system_calls(struct context *ctx)
 	CHECK(run(ctx, 0x200d) == 0);
 }
 
+static void unserved(void *context, const struct iigs_dispatch_result *result)
+{
+	CHECK(result->error == 1 && !result->call);
+	*(uint16_t *)context = result->number;
+}
+
 /* Parameter counts, addresses and call frames */
 static void bounds(struct context *ctx)
 {
@@ -617,15 +623,20 @@ static void bounds(struct context *ctx)
 	(void)block(ctx, 1);
 	CHECK(run(ctx, 0x2002) == 0x53);
 
-	/* A call that the table does not have stops the machine, and so does every call without a file system. */
+	/* A call that the table does not have gets an error, and the embedder hears of it. Without a file system every call stops the machine. */
 	static const uint8_t missing[] = {0x22, 0xa8, 0, 0xe1, 0xff, 0x20, 0, 0, 3, 0, 0xdb}, null[] = {0x22, 0xa8, 0, 0xe1, 0x0d, 0x20, 0, 0, 3, 0, 0xdb};
 	struct iigs_os *os = ctx->dispatch.os;
+	uint16_t told = 0;
 	for (unsigned i = 0; i < 2; ++i) {
 		CHECK(iigs_guest_write(ctx->memory, CODE, i ? null : missing, sizeof(null)));
 		ctx->cpu = (struct iigs_cpu){.pc = (uint16_t)CODE, .pbr = CODE >> 16, .s = STACK, .memory = ctx->memory};
 		iigs_dispatch_install(&ctx->dispatch, &ctx->cpu);
 		ctx->dispatch.os = i ? NULL : os;
-		CHECK(iigs_cpu_run(&ctx->cpu, 100) == IIGS_STOP_TRAP && ctx->dispatch.result.stop == IIGS_DISPATCH_MISSING);
+		ctx->dispatch.unserved = unserved;
+		ctx->dispatch.unserved_context = &told;
+		CHECK(iigs_cpu_run(&ctx->cpu, 100) == (i ? IIGS_STOP_TRAP : IIGS_STOP_STP) && told == 0x20ff);
+		CHECK(ctx->dispatch.result.stop == (i ? IIGS_DISPATCH_MISSING : IIGS_DISPATCH_NONE));
+		CHECK(i || (ctx->cpu.a == 1 && ctx->cpu.p & IIGS_P_C && !(ctx->cpu.p & IIGS_P_Z) && ctx->cpu.s == STACK));
 		CHECK(ctx->dispatch.result.family == IIGS_CALL_OS && ctx->dispatch.result.caller == CODE);
 		CHECK(ctx->dispatch.result.number == (i ? 0x200d : 0x20ff) && ctx->dispatch.result.parameter_block == BLOCK);
 	}
@@ -666,6 +677,9 @@ static void confinement(struct context *ctx, const char *directory)
 		CHECK(set_info(ctx, paths[i].path, 0xc3, 4, 0) == paths[i].error);
 		CHECK(one_path(ctx, 0x2002, paths[i].path) == paths[i].error);
 		CHECK(change_path(ctx, paths[i].path, ":Work:Elsewhere") == paths[i].error);
+		/* The last two are files of the volume, and only what goes with them is not. */
+		int fd = iigs_os_open_path(ctx->dispatch.os, paths[i].path);
+		CHECK((fd >= 0) == (i >= sizeof(paths) / sizeof(*paths) - 2) && (fd < 0 || close(fd) == 0));
 	}
 	CHECK(get_info(ctx, outside.file).error == 0x45);
 	CHECK(iigs_os_set_prefix(ctx->dispatch.os, 3, ":Work:LinkFolder:") == 0 && get_info(ctx, "3/Guard").error == 0x4e);
@@ -702,6 +716,11 @@ static void names(struct context *ctx)
 	host_file(ctx, "\xc3\xb6", "1");
 	CHECK(get_info(ctx, ":WORK:opened").eof == 5 && get_info(ctx, ".d1:OPENED").eof == 5);
 	CHECK(get_info(ctx, ":Work:\xcf\xf0\xe5\xee\xe5\xe4").eof == 5 && get_info(ctx, ":Work:\xc3\xb6").eof == 1);
+	int fd = iigs_os_open_path(ctx->dispatch.os, ":work:OPENED");
+	char bytes[8];
+	CHECK(fd >= 0 && read(fd, bytes, sizeof(bytes)) == 5 && write(fd, bytes, 1) < 0 && close(fd) == 0);
+	CHECK((fd = iigs_os_open_path(ctx->dispatch.os, ":Work:")) >= 0 && close(fd) == 0);
+	CHECK(iigs_os_open_path(ctx->dispatch.os, ":Work:Missing") < 0 && iigs_os_open_path(ctx->dispatch.os, ":None:File") < 0);
 	host_file(ctx, "OPENED", "1234567");
 	CHECK(get_info(ctx, ":Work:OPENED").eof == 7 && get_info(ctx, ":Work:Opened").eof == 5);
 	CHECK(get_info(ctx, ":Work:Missing").error == 0x46 && get_info(ctx, ":Work:Missing:File").error == 0x44);

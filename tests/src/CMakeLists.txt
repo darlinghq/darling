@@ -69,6 +69,8 @@ darling_guest_test(launchservices_open_relative_path LIBRARIES AppKit CoreServic
 # LaunchServices: items opened before launchservicesd has registered the applications, in a prefix of its own
 add_test(NAME launchservices_first_start COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/../launchservices-first-start.sh)
 set_tests_properties(launchservices_first_start PROPERTIES TIMEOUT 900 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+# LaunchServices: the applications inside an application, and the types they declare
+darling_guest_test(launchservices_nested_applications LIBRARIES CoreServices)
 # LaunchServices: the kind of a file without an extension follows its Finder type
 darling_guest_test(launchservices_kind_type_code ARC LIBRARIES Foundation CoreServices)
 # File Manager: the startup volume as a classic program sees it (the parameter block calls exist only in the 32-bit interfaces)
@@ -658,6 +660,31 @@ if ("x86_64" IN_LIST DARLING_ARCHS)
 	add_test(NAME iigs_files_x86_64 COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:iigs_files_x86_64>
 		"/Volumes/SystemRoot${CMAKE_SOURCE_DIR}/tests/iigs/file_types.tsv")
 	set_tests_properties(iigs_files_x86_64 PROPERTIES TIMEOUT 240)
+endif()
+
+# The tool sets of the Apple IIgs on Darling's own frameworks. The same tests run on the host, see src/frameworks/Carbon/IIgs.
+include("${CMAKE_SOURCE_DIR}/src/frameworks/Carbon/IIgs/guest.cmake")
+if (TARGET iigs_guest)
+	foreach (test IN ITEMS math sane quickdraw text)
+		set(target iigs_${test}_i386)
+		add_darling_executable(${target} ARCHS i386 SOURCES "${CMAKE_SOURCE_DIR}/tests/iigs/check_${test}.c" $<TARGET_OBJECTS:iigs_guest>)
+		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/frameworks/Carbon/IIgs")
+		target_link_libraries(${target} cxx CoreServices Carbon)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 240)
+	endforeach()
+	# The managers, on the classic screen in both modes of the Super Hi-Res screen; needs a display
+	foreach (test IN ITEMS windows lineedit)
+		set(target iigs_${test}_i386)
+		add_darling_executable(${target} ARCHS i386 SOURCES "${CMAKE_SOURCE_DIR}/tests/iigs/check_${test}.c" $<TARGET_OBJECTS:iigs_guest>)
+		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/frameworks/Carbon/IIgs")
+		target_link_libraries(${target} cxx CoreServices Carbon)
+		target_link_options(${target} PRIVATE -Wl,-sdk_version,10.5)
+		foreach (width IN ITEMS 320 640)
+			add_test(NAME iigs_${test}_${width}_i386 COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}> ${width})
+			set_tests_properties(iigs_${test}_${width}_i386 PROPERTIES TIMEOUT 240)
+		endforeach()
+	endforeach()
 endif()
 
 # libsystem_kernel: <file>/..namedfork/rsrc, also of files on a mounted MFS image
@@ -2472,7 +2499,7 @@ foreach (name IN ITEMS
 	uikit_documents_pickers_controllers uikit_documents_pickers_document uikit_documents_pickers_more
 	uikit_documents_pickers_printing uikit_documents_pickers_sharing uikit_font_scaled_value uikit_extended_launch_time uikit_font_symbolic_width uikit_geometry uikit_graphics_context uikit_hello_window uikit_image_empty uikit_image_flat_color uikit_image_thumbnail uikit_image_values uikit_input_gesture_recognizers
 	uikit_input_menus uikit_input_scroll_physics uikit_insets_offset uikit_key_command_repeat_behavior
-	uikit_keyboard_notifications uikit_label_layout uikit_label_system_font uikit_label_text uikit_label_size_to_fit uikit_layout_areas uikit_popover_click_outside uikit_bundle_version uikit_layout_margins uikit_layout_values uikit_legacy_size_with_font
+	uikit_keyboard_notifications uikit_label_layout uikit_label_system_font uikit_label_text uikit_label_size_to_fit uikit_layout_areas uikit_layout_passes_by_change uikit_layout_random_changes uikit_popover_click_outside uikit_bundle_version uikit_layout_margins uikit_layout_values uikit_legacy_size_with_font
 	uikit_lists-leftovers_models uikit_lists-leftovers_views uikit_mac_idiom_setting uikit_nav_clip_underlap uikit_navbar_background_effects uikit_navbar_hides_shadow uikit_nested_collection_view uikit_pasteboard_content_size uikit_label_truncation
 	uikit_presentation_window_resize uikit_private_classes uikit_private_constants uikit_private_functions
 	uikit_private_geometry uikit_private_methods uikit_private_symbols uikit_remainder_dynamics uikit_remainder_members uikit_scene_configuration uikit_screens
@@ -5227,6 +5254,12 @@ endif()
 add_test(NAME xnu_mount_table_host COMMAND /usr/bin/env bash ${CMAKE_SOURCE_DIR}/src/external/xnu/darling/tests/run-mount-table-host.sh)
 set_tests_properties(xnu_mount_table_host PROPERTIES TIMEOUT 300)
 
+# CoreAutoLayout: the layout engine built for the host, under the address and undefined behaviour sanitizers; skipped
+# without clang and GNUstep Base
+add_test(NAME coreautolayout_engine_host COMMAND /usr/bin/env bash
+	${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/coreautolayout-engine-host.sh)
+set_tests_properties(coreautolayout_engine_host PROPERTIES TIMEOUT 1200 SKIP_RETURN_CODE 77)
+
 # Foundation: tests of the foundation submodule
 foreach (name IN ITEMS nsxpc-custom-transport nsstring-resolve-symlinks-cache filecoordinator-non-file-url
 		nsfilecoordinator-error home-directory-override tilde-user-paths nsfilecoordinator-access-rules
@@ -5660,6 +5693,18 @@ if (DARLING_PPC)
 	add_dependencies(mmap_shared_anon_ppc_build mmap_shared_anon_ppc_ppc)
 	add_test(NAME mmap_shared_anon_ppc COMMAND ${DARLING_TEST_RUNNER}
 		"$<TARGET_PROPERTY:mmap_shared_anon_ppc_ppc,PPC_FILE>")
+endif()
+
+# System V shared memory from a PowerPC program, whose Linux calls are translated (listed-tests.cmake has the other slices)
+if (DARLING_PPC)
+	darling_ppc_executable(sysv_shared_memory_ppc
+		SOURCES sysv_shared_memory.c
+		START_FILE crt1.10.5
+		LIBRARIES system)
+	add_custom_target(sysv_shared_memory_ppc_build ALL)
+	add_dependencies(sysv_shared_memory_ppc_build sysv_shared_memory_ppc_ppc)
+	add_test(NAME sysv_shared_memory_ppc COMMAND ${DARLING_TEST_RUNNER}
+		"$<TARGET_PROPERTY:sysv_shared_memory_ppc_ppc,PPC_FILE>")
 endif()
 
 # AVFoundation: sample buffer video renderer, and the source format hint of an asset writer input
@@ -6773,6 +6818,21 @@ if (DARLING_PPC AND TARGET ApplicationServices_ppc)
 	add_dependencies(qd_cursor_image_ppc_build qd_cursor_image_ppc_ppc)
 	add_test(NAME qd_cursor_image_ppc COMMAND ${DARLING_TEST_RUNNER}
 		"$<TARGET_PROPERTY:qd_cursor_image_ppc_ppc,PPC_FILE>")
+endif()
+
+# Decoded PNG, TIFF and JPEG samples in a big-endian program, whose calls to the image libraries mldr/emu bridges
+if (DARLING_PPC AND TARGET ImageIO_ppc)
+	darling_ppc_executable(cocotron_coregraphics_image_source_depths
+		SOURCES ${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/coregraphics-image-source-depths.c
+		INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/src/external/cocotron/tests
+		COMPILE_OPTIONS -std=gnu99
+		START_FILE crt1.10.5
+		LIBRARIES ImageIO CoreGraphics CoreFoundation system)
+	add_custom_target(cocotron_coregraphics_image_source_depths_ppc_build ALL)
+	add_dependencies(cocotron_coregraphics_image_source_depths_ppc_build cocotron_coregraphics_image_source_depths_ppc)
+	add_test(NAME cocotron_coregraphics_image_source_depths_ppc COMMAND ${DARLING_TEST_RUNNER}
+		"$<TARGET_PROPERTY:cocotron_coregraphics_image_source_depths_ppc,PPC_FILE>")
+	set_tests_properties(cocotron_coregraphics_image_source_depths_ppc PROPERTIES TIMEOUT 240)
 endif()
 
 # OpenGL: single-buffered contexts on windows

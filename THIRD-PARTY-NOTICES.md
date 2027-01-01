@@ -252,6 +252,12 @@ organisation: `main` is the upstream history, `master` is upstream plus Darling'
 - Licence: `libsane` is GPL version 2 or later with the SANE exception; the API header `sane.h` is in the public domain.
 - Use: the scanner data source of TWAIN.framework loads the host distribution's `libsane.so.1` at run time through `libdarling-sane.so`. Its declarations of the interface were written from the SANE standard. Nothing of SANE is built into or shipped with Darling.
 
+## X.Org misc-fixed font 5x8, letters of the Apple IIgs text screen
+
+- Upstream: [font-misc-misc](https://gitlab.freedesktop.org/xorg/font/misc-misc), file `5x8.bdf`.
+- Licence: public domain. The notice in the font is "Public domain font.  Share and enjoy."
+- Use: `src/frameworks/Carbon/IIgs/iigs_text_font.h` has its 95 letters from space to tilde as a table.
+
 ## Dynarmic (optional ARM64 emulator backend)
 
 - Source: <https://github.com/x86sim/dynarmic>, commit
@@ -396,3 +402,16 @@ organisation: `main` is the upstream history, `master` is upstream plus Darling'
   The resource README records the publisher URLs, hashes and conversion changes.
 - Licence: Apache 2.0 (`src/frameworks/Vision/Resources/PersonSegmentation-LICENSE.txt`).
 - Use: packed weights installed as Vision framework resources for person segmentation.
+
+## Ark Pixel Font, `src/frameworks/Carbon/IIgs/iigs_system_font.h`
+
+- Copyright (c) 2021, TakWolf, <https://takwolf.com>.
+- Source: <https://github.com/TakWolf/ark-pixel-font>, release 2026.11.10, the 10px proportional latin font in BDF form
+  (`ark-pixel-font-10px-proportional-bdf-v2026.11.10.zip`, SHA-256
+  `4ff006d3c3566ecc744e5e89bbe3ba7ffbafd7aed7941c54970e47e767324ca5`). Modified: only the characters of Mac OS Roman, made
+  8 pixels high, in the form of a bitmap font resource. `make_system_font.py` next to it makes the file.
+- Licence: SIL Open Font License 1.1 (`src/frameworks/Carbon/Classic/resources/OFL-ArkPixel.txt`), which names no reserved font
+  name here.
+- Not part of it: ten characters that the font lacks are Darling's own work under the same licence, from
+  `src/frameworks/Carbon/Classic/resources/SystemFontSymbols.bdf`; the header of the file lists them.
+- Use: the system font that Apple IIgs programs find in their memory.

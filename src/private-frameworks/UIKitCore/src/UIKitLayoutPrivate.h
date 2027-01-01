@@ -27,8 +27,14 @@ NS_ASSUME_NONNULL_BEGIN
 
 #define UIKIT_HIDDEN __attribute__((visibility("hidden")))
 
-/* Frame, bounds, position, margins or visibility changed. */
+/* Something that the layout reads from the view changed; also its subviews. */
 FOUNDATION_EXPORT void _UIViewLayoutInputsDidChange(UIView *view) UIKIT_HIDDEN;
+/* The same for its frame or bounds, which each pass asks for. */
+FOUNDATION_EXPORT void _UIViewGeometryDidChange(UIView *view) UIKIT_HIDDEN;
+/* The bounds origin of a view whose contents are laid out without it changed. */
+FOUNDATION_EXPORT void _UIViewDidScrollLayout(UIView *view) UIKIT_HIDDEN;
+/* Has the next pass read the view again, without asking for one. */
+FOUNDATION_EXPORT void _UIViewLayoutListsDidChange(UIView *view) UIKIT_HIDDEN;
 FOUNDATION_EXPORT void _UIViewLayoutInsetsDidChange(UIView *view) UIKIT_HIDDEN;
 FOUNDATION_EXPORT CGRect _UIKitBoundsBelowToolbar(UIView *container) UIKIT_HIDDEN;
 FOUNDATION_EXPORT void _UIKitChangeSafeArea(UIView *view, void (^change)(void)) UIKIT_HIDDEN;
@@ -57,6 +63,7 @@ FOUNDATION_EXPORT void _UIViewSetUsesConstraints(void) UIKIT_HIDDEN;
 - (BOOL)_needsDoubleUpdateConstraintsPass;
 /* Whether the contents of a view of this kind have a layout pass of their own (cells, header and footer views). */
 - (BOOL)_mayBeLaidOutAlone;
+- (BOOL)_layoutIgnoresBoundsOrigin;
 - (void)_prepareForFirstIntrinsicContentSizeCalculation;
 - (void)_prepareForSecondIntrinsicContentSizeCalculationWithLayoutEngineBounds:(CGRect)bounds;
 @end
@@ -64,6 +71,11 @@ FOUNDATION_EXPORT void _UIViewSetUsesConstraints(void) UIKIT_HIDDEN;
 @interface UILabel (UIKitCoreLayoutPrivate)
 /* The font of the line that gives the first or last baseline, nil if there is none. */
 - (nullable UIFont *)_fontOfBaseline:(BOOL)last;
+@end
+
+@interface UIStackView (UIKitCoreLayoutPrivate)
+/* Whether the margins that the arrangement was made for are others now; it is made again then. */
+- (BOOL)_checkArrangementMargins;
 @end
 
 @interface UILayoutGuide (UIKitCorePrivate)
