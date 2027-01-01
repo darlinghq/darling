@@ -9,6 +9,9 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <pwd.h>
+#include <sys/wait.h>
+#include "ha_tsd.h"
 #include "prefix_account.h"
 
 static int failures;
@@ -47,10 +50,53 @@ static void mkdirs(const char *p) { assert(mkdir(P("%s/private", p), 0755) == 0 
 
 static const struct pfx_account ACCT = { "tester", "Test User,Room 1", 501, 20 };
 
+struct run { const char *prefix; int reads, handoffs, files_at_handoff, env_clean_at_handoff, reads_at_handoff; int fail; };
+static int rd(struct pfx_account *o, void *c) { struct run *r = c; r->reads++; if (r->fail) return -1; *o = ACCT; return 0; }
+static int ho(void *c)
+{
+	struct run *r = c;
+	r->handoffs++;
+	r->reads_at_handoff = r->reads;
+	r->files_at_handoff = exists(P("%s/private/etc/passwd", r->prefix)) && exists(P("%s/private/etc/resolv.conf", r->prefix)) &&
+		exists(P("%s/private/var/run/resolv.conf", r->prefix));
+	r->env_clean_at_handoff = !getenv("LAUNCHD_SOCKET") && !getenv("__LAUNCHD_FD");
+	return 42;
+}
+
+static int slot_in_handoff = -1;
+static int ho_slot(void *c) { (void) c; slot_in_handoff = ha_tsd_word(8) == 0; return 7; }
+
+/* Run alone, in a fresh process: host TSD slot 8 is 0 before, inside the handoff and after a whole pfx_prepare with the real
+ * reader. The positive control: the direct lookup in a separate process does make it non-zero. */
+static int slot8(void)
+{
+	int status = -1;
+	pid_t pid;
+
+	CHECK(ha_tsd_word(8) == 0);
+	if ((pid = fork()) == 0) {
+		struct passwd pw, *res;
+		char buf[4096];
+		getpwuid_r(getuid(), &pw, buf, sizeof buf, &res);
+		_exit(ha_tsd_word(8) != 0 ? 0 : 1);
+	}
+	assert(pid > 0 && waitpid(pid, &status, 0) == pid);
+	CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0); /* control: getpwuid_r sets slot 8 */
+	CHECK(ha_tsd_word(8) == 0); /* the control ran in a child */
+
+	struct pfx_ops ops = { pfx_read_host_account, ho_slot, NULL };
+	CHECK(pfx_prepare(fresh("slot8"), &ops) == 7);
+	CHECK(slot_in_handoff == 1);
+	CHECK(ha_tsd_word(8) == 0);
+	printf(failures ? "slot8 FAILED: %d\n" : "slot8 OK\n", failures);
+	return failures != 0;
+}
+
 int main(int argc, char **argv)
 {
-	assert(argc == 2 && strlen(argv[1]) < 900);
+	assert((argc == 2 || argc == 3) && strlen(argv[1]) < 900);
 	strcpy(tmp, argv[1]);
+	if (argc == 3) return slot8();
 
 	/* contents and modes in a new prefix */
 	const char *a = fresh("a");
@@ -184,6 +230,30 @@ int main(int argc, char **argv)
 		for (int j = 0; j < 4; j++) setenv(v[j], "x", 1);
 		pfx_scrub_env();
 		CHECK(!getenv(v[0]) && !getenv(v[1]) && !getenv(v[2]) && !getenv(v[3]));
+	}
+
+	/* the order: the account is read before the handoff, and at the handoff the files and links are there and the
+	 * environment is clean */
+	{
+		struct run s = { 0 };
+		struct pfx_ops ops;
+		ops = (struct pfx_ops) { rd, ho, &s };
+		s.prefix = fresh("order");
+		setenv("LAUNCHD_SOCKET", "/x", 1);
+		setenv("__LAUNCHD_FD", "3", 1);
+		CHECK(pfx_prepare(s.prefix, &ops) == 42);
+		CHECK(s.reads == 1 && s.handoffs == 1 && s.reads_at_handoff == 1);
+		CHECK(s.files_at_handoff && s.env_clean_at_handoff);
+		CHECK(strstr(slurp(P("%s/private/etc/passwd", s.prefix)), "tester:*:501:20:") != NULL);
+
+		/* no account: no handoff and nothing written */
+		struct run f = { fresh("noacct"), 0, 0, 0, 0, 0, 1 };
+		ops.ctx = &f;
+		CHECK(pfx_prepare(f.prefix, &ops) == -1 && f.handoffs == 0 && !exists(P("%s/private", f.prefix)));
+
+		/* the host reader gives the current user's ids (the name is not printed) */
+		struct pfx_account h;
+		CHECK(pfx_read_host_account(&h, NULL) == 0 && h.uid == getuid() && h.name && *h.name);
 	}
 
 	printf(failures ? "prefix_account_unit FAILED: %d\n" : "prefix_account_unit OK\n", failures);

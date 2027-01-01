@@ -29,4 +29,24 @@ int pfx_write_resolv_links(const char *prefix);
  * __USE_SYSTEM_LAUNCHD and SUDO_COMMAND. */
 void pfx_scrub_env(void);
 
+/* The launcher's whole preparation, in the one order that works: read the host account, write the files and links, scrub
+ * the environment, and only then hand over. Call it before any other thread exists, from the thread that hands over. Host
+ * account calls (getpwuid_r) set host TSD slot 8 on the calling thread, and the guest must find slot 8 at 0; the real reader
+ * therefore asks a forked child, and fork is only safe to rely on while this process is single-threaded. The handoff is the guest's first instruction; after it, host account calls
+ * fail (machsrv's bootstrap port rejects them), so the account is never read later. */
+struct pfx_ops {
+	int (*read_account)(struct pfx_account *out, void *ctx); /* 0 or -1 */
+	int (*handoff)(void *ctx);                               /* returns what pfx_prepare returns */
+	void *ctx;
+};
+
+/* Returns -1 without a handoff when the account cannot be read. A file that cannot be written is reported on stderr and
+ * the handoff still happens, as in the Linux launcher. Otherwise returns what handoff returns. */
+int pfx_prepare(const char *prefix, const struct pfx_ops *ops);
+
+/* read_account for the real launcher: the account of the current user from the host's database, asked in a forked child that
+ * returns it through a pipe, so the calling thread never touches the database and its TSD stays as it was. Returns -1 when
+ * the child fails, dies or sends a short answer. The strings are static. */
+int pfx_read_host_account(struct pfx_account *out, void *ctx);
+
 #endif

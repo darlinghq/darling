@@ -10,9 +10,11 @@ OUT="${OUT:-$REPO/build-macos/tests}/prefix_account"; SRC="$REPO/src/startup/mld
 rm -rf "$OUT"; mkdir -p "$OUT"
 run() { # SRC_DIR NAME ARCH: builds and runs; output in $OUT/NAME.ARCH.out. 99: did not build
 	local scratch; scratch="$(mktemp -d "$OUT/scratch.XXXXXX")"
-	clang -arch "$3" -O2 -Wall -Werror -I"$1" "$HERE/prefix_account_unit.c" "$1"/prefix_account.c -o "$OUT/$2.$3" || return 99
+	clang -arch "$3" -O2 -Wall -Werror -I"$1" -I"$REPO/src/startup/mldr/macos/host" "$HERE/prefix_account_unit.c" "$1"/prefix_account.c -o "$OUT/$2.$3" || return 99
 	local rc=0
 	perl -e 'alarm 60; exec @ARGV' "$OUT/$2.$3" "$scratch" > "$OUT/$2.$3.out" 2>&1 || rc=$?
+	# the TSD slot check needs a fresh process that has asked the account database for nothing
+	mkdir -p "$scratch/s8"; perl -e 'alarm 60; exec @ARGV' "$OUT/$2.$3" "$scratch/s8" slot8 >> "$OUT/$2.$3.out" 2>&1 || rc=$?
 	rm -rf "$scratch"; return $rc
 }
 for a in "$HOST_ARCH"; do
@@ -42,4 +44,7 @@ probe envsocket prefix_account.c 's/"LAUNCHD_SOCKET", //'
 probe envfd prefix_account.c 's/"__LAUNCHD_FD", //'
 probe envsystem prefix_account.c 's/"__USE_SYSTEM_LAUNCHD", //'
 probe envsudo prefix_account.c 's/, "SUDO_COMMAND"//'
+probe readlate prefix_account.c 's/^\tstruct pfx_account acct;$/\tstruct pfx_account acct = { "tester", NULL, 501, 20 };/;s/if (ops->read_account(&acct, ops->ctx) != 0) {/if (0) {/;s/^\treturn ops->handoff(ops->ctx);/\tint hr = ops->handoff(ops->ctx); ops->read_account(\&acct, ops->ctx); return hr;/'
+probe scrublate prefix_account.c 's/^\tpfx_scrub_env();$//;s/^\treturn ops->handoff(ops->ctx);/\tint hr = ops->handoff(ops->ctx); pfx_scrub_env(); return hr;/'
+probe directlookup prefix_account.c 's/read_via_child(&w) != 0/lookup(\&w) != 0/;s/^static int read_via_child/__attribute__((unused)) static int read_via_child/'
 echo "prefix_account_unit OK"

@@ -3,6 +3,8 @@
 #include "prefix_account.h"
 #include <errno.h>
 #include <fcntl.h>
+#include <pwd.h>
+#include <sys/wait.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -167,4 +169,77 @@ void pfx_scrub_env(void)
 	static const char *const names[] = { "LAUNCHD_SOCKET", "__LAUNCHD_FD", "__USE_SYSTEM_LAUNCHD", "SUDO_COMMAND" };
 	for (size_t i = 0; i < sizeof names / sizeof names[0]; i++)
 		unsetenv(names[i]);
+}
+
+/* What the child sends: fixed size, so a short read is detectable. */
+struct wire { unsigned uid, gid; char name[256], gecos[256]; };
+
+/* The lookup itself. It sets the calling thread's TSD slot 8, so only the child runs it. */
+static int lookup(struct wire *w)
+{
+	struct passwd pw, *res = NULL;
+	char buf[4096];
+
+	if (getpwuid_r(getuid(), &pw, buf, sizeof buf, &res) != 0 || !res) return -1;
+	if (strlen(res->pw_name) >= sizeof w->name) return -1;
+	memset(w, 0, sizeof *w);
+	w->uid = res->pw_uid;
+	w->gid = res->pw_gid;
+	strcpy(w->name, res->pw_name);
+	if (res->pw_gecos) strncpy(w->gecos, res->pw_gecos, sizeof w->gecos - 1);
+	return 0;
+}
+
+static int read_via_child(struct wire *w)
+{
+	int fds[2], rc = -1, status;
+	size_t got = 0;
+	pid_t pid;
+
+	if (pipe(fds) != 0) return -1;
+	fcntl(fds[0], F_SETFD, FD_CLOEXEC);
+	fcntl(fds[1], F_SETFD, FD_CLOEXEC);
+	if ((pid = fork()) < 0) { close(fds[0]); close(fds[1]); return -1; }
+	if (pid == 0) {
+		struct wire out;
+		close(fds[0]);
+		if (lookup(&out) == 0 && write(fds[1], &out, sizeof out) == (ssize_t) sizeof out) _exit(0);
+		_exit(1);
+	}
+	close(fds[1]);
+	while (got < sizeof *w) {
+		ssize_t n = read(fds[0], (char *) w + got, sizeof *w - got);
+		if (n < 0 && errno == EINTR) continue;
+		if (n <= 0) break;
+		got += n;
+	}
+	close(fds[0]);
+	while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+	if (got == sizeof *w && WIFEXITED(status) && WEXITSTATUS(status) == 0) rc = 0;
+	return rc;
+}
+
+int pfx_read_host_account(struct pfx_account *out, void *ctx)
+{
+	static struct wire w;
+
+	(void) ctx;
+	if (read_via_child(&w) != 0) return -1;
+	w.name[sizeof w.name - 1] = w.gecos[sizeof w.gecos - 1] = '\0';
+	*out = (struct pfx_account) { w.name, w.gecos, w.uid, w.gid };
+	return 0;
+}
+
+int pfx_prepare(const char *prefix, const struct pfx_ops *ops)
+{
+	struct pfx_account acct;
+
+	if (ops->read_account(&acct, ops->ctx) != 0) {
+		fprintf(stderr, "launcher: cannot read the host account\n");
+		return -1;
+	}
+	if (pfx_write_account_files(prefix, &acct) != 0) fprintf(stderr, "launcher: account files not written in the prefix\n");
+	if (pfx_write_resolv_links(prefix) != 0) fprintf(stderr, "launcher: resolv.conf links not made in the prefix\n");
+	pfx_scrub_env();
+	return ops->handoff(ops->ctx);
 }

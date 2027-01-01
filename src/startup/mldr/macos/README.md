@@ -116,9 +116,10 @@ The host's own facts live in `host/`, one header per seam, each selecting on `__
 | `ha_jit.h` | instruction-cache maintenance for written code | `gmem.c` |
 | `ha_abi.h` | the jump into a guest entry point | `dyld-port/launch.c` |
 | `ha_cpu.h` | CPU name (`HA_CPU_NAME`) | `ppc_host.c` |
+| `ha_tsd.h` | word N of the calling thread's host TSD block (slot 8 must be 0 at guest entry) | `launcher/prefix_account` test |
 | `ha_emu.h` | the guest arch that runs natively (`HA_EMU_NATIVE_GUEST`); the engine matrix stays prose (plan 9.2) | `macho_map.c` (host row) |
 
-`ha_time.h` and `ha_tsd.h` do not exist yet: every timebase and TSD reader on this base is arm64 guest code (`libsystem`, `rt`), which is a guest fact and stays out of the seams. The first host-side reader adds the header.
+`ha_time.h` does not exist yet: every timebase reader on this base is arm64 guest code (`libsystem`, `rt`), which is a guest fact and stays out of the seams. The first host-side timebase reader adds the header; `ha_tsd.h` is the host-side TSD reader.
 
 Scripts source `host/host_arch.sh`: it sets `HOST_ARCH` (arm64 or x86_64, fails loudly on anything else). Host tools (launcher, mapper objects, machsrv, host probes) build with `-arch "$HOST_ARCH"`; guest builds keep `-arch arm64`. A script that needs an arm64 host says why: `require_host_arch arm64 "FEX is arm64-host only"`.
 
