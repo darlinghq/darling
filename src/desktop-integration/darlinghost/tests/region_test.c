@@ -101,10 +101,7 @@ static int write_faults(void *p)
 	sigaction(SIGSEGV, &o1, 0); sigaction(SIGBUS, &o2, 0);
 	return f;
 }
-// A child that runs f and reports how it ended: its signal, or 1000 + exit status. Only ever signals itself. A sanitizer takes the signals of a
-// child itself, so the child ends with 200 + the signal from a handler of its own.
-static void child_sig(int s) { _exit(200 + s); }
-static void child_handlers(void) { struct sigaction sa = { .sa_handler = child_sig }; sigaction(SIGSEGV, &sa, 0); sigaction(SIGBUS, &sa, 0); }
+// A child that runs f and reports how it ended: its signal, or 1000 + exit status. Only ever signals itself.
 static int child(void (*f)(void *), void *arg)
 {
 	pid_t p = fork(); int st = 0;
@@ -113,11 +110,39 @@ static int child(void (*f)(void *), void *arg)
 	if (WIFEXITED(st) && WEXITSTATUS(st) >= 200) return WEXITSTATUS(st) - 200; // the child's own handler below
 	return WIFSIGNALED(st) ? WTERMSIG(st) : 1000 + WEXITSTATUS(st);
 }
-static volatile char psink2;
-static void check_unmapped(void *p) { _exit(mapped((mach_vm_address_t)(uintptr_t)p, 1) ? 1 : 0); }
-static int child_has_none(void *p) { return child(check_unmapped, p); }
-
-static void read_byte(void *p) { child_handlers(); psink2 = *(volatile char *)p; }
+static sigjmp_buf pjf;
+static void psig_fault(int sig) { (void)sig; siglongjmp(pjf, 1); }
+// What a forked child finds where the parent's region is. The region has a pattern nobody else has; the child reads every word of its range and ends with
+// 1000 + 0 (nothing readable: every page faults), 1 (mapped, but other bytes: a sanitizer or malloc may put something of its own in a hole) or 2 (OUR bytes).
+// Only 2 is a defect. The map row asks the same of the memory object (object_id), not only whether something is there.
+#if defined(__SANITIZE_THREAD__) || defined(__SANITIZE_ADDRESS__) || (defined(__has_feature) && (__has_feature(thread_sanitizer) || __has_feature(address_sanitizer)))
+#define HOLE_MAY_BE_FILLED 1 // the sanitizer's runtime may map something of its own in a hole
+#else
+#define HOLE_MAY_BE_FILLED 0
+#endif
+struct fprobe { volatile uint64_t *a; size_t n; mach_vm_address_t addr; uint32_t obj; };
+static uint64_t pat(size_t i) { return 0xd17a0c4e9b2f6a31ULL + i * 0x9e3779b97f4a7c15ULL; }
+static void pat_fill(void *a, size_t n) { for (size_t i = 0; i < n / 8; i++) ((volatile uint64_t *)a)[i] = pat(i); }
+static uint32_t obj_of(mach_vm_address_t a) // the identity of the memory object at a, 0 if nothing is mapped there
+{
+	mach_vm_address_t at = a; mach_vm_size_t sz = 0; natural_t depth = 0; vm_region_submap_info_data_64_t i; mach_msg_type_number_t c = VM_REGION_SUBMAP_INFO_COUNT_64;
+	if (mach_vm_region_recurse(T, &at, &sz, &depth, (vm_region_recurse_info_t)&i, &c) || at > a) return 0;
+	return i.object_id;
+}
+static void probe_words(void *arg)
+{
+	struct fprobe *f = arg; int ours = 0, other = 0; size_t pg = (size_t)getpagesize();
+	struct sigaction sa = { .sa_handler = psig_fault, .sa_flags = SA_NODEFER };
+	sigaction(SIGSEGV, &sa, 0); sigaction(SIGBUS, &sa, 0);
+	for (size_t pos = 0; pos < f->n; pos += pg) {
+		if (sigsetjmp(pjf, 1)) continue;
+		for (size_t i = pos / 8; i < (pos + pg) / 8 && i < f->n / 8; i++) { if (f->a[i] == pat(i)) ours = 1; else other = 1; }
+	}
+	_exit(ours ? 2 : other ? 1 : 0);
+}
+static void probe_map(void *arg) { struct fprobe *f = arg; uint32_t o = obj_of(f->addr); _exit(!o ? 0 : o == f->obj ? 2 : 1); }
+static struct fprobe fp;
+static int probe_of(void (*fn)(void *), void *a, size_t n) { fp.a = a; fp.n = n; fp.addr = (mach_vm_address_t)(uintptr_t)a; fp.obj = obj_of(fp.addr); return child(fn, &fp); }
 
 static sigjmp_buf pj;
 static void psig(int s) { siglongjmp(pj, s); }
@@ -195,11 +220,23 @@ static void region_cases(void)
 	expect("50 rounds of 150 MiB: every create worked", bad, 0);
 	expect("50 rounds: entries back", entries(), e0);
 	expect("50 rounds: references back", refs_settle(r0, 1), 0);
-	{ dh_region f; dh_region_create(&f, DH_REGION_UNIT); ((volatile char *)f.addr)[7] = 0x33; // the mapping is VM_INHERIT_NONE: a forked child has none
-		int sig = child(read_byte, f.addr), none = child_has_none(f.addr);
-		expect("fork: a child that reads the region's mapping gets SIGSEGV or SIGBUS, not the bytes", sig == SIGBUS || sig == SIGSEGV, 1);
-		expect("fork: the parent's mapping is intact", ((volatile char *)f.addr)[7], 0x33);
-		expect("fork: the child sees no region in its map", none, 1000);
+	{ dh_region f; dh_region_create(&f, DH_REGION_UNIT); pat_fill(f.addr, f.size); // the mapping is VM_INHERIT_NONE: a forked child does not get OUR memory
+		int rd = probe_of(probe_words, f.addr, f.size), mp = probe_of(probe_map, f.addr, f.size);
+		expect("fork: the region's object is known (its identity is not 0)", obj_of((mach_vm_address_t)(uintptr_t)f.addr) != 0, 1);
+		if (HOLE_MAY_BE_FILLED) {
+			expect("fork: a child never reads our bytes from the region's address", rd != 1002, 1);
+			expect("fork: a child never finds our memory object in the region's address", mp != 1002, 1);
+		} else {
+			expect("fork: a child that reads the region's address faults on every page", rd, 1000);
+			expect("fork: the child sees no region in its map", mp, 1000);
+		}
+		expect("fork: the parent's mapping is intact", ((volatile uint64_t *)f.addr)[1] == pat(1), 1);
+		// positive control: memory that is inherited as shared is found as ours, by the bytes and by the object, plain and under a sanitizer
+		mach_vm_address_t sh = 0; mach_vm_allocate(T, &sh, DH_REGION_UNIT, VM_FLAGS_ANYWHERE);
+		pat_fill((void *)(uintptr_t)sh, DH_REGION_UNIT); mach_vm_inherit(T, sh, DH_REGION_UNIT, VM_INHERIT_SHARE);
+		expect("fork: shared memory is read as ours (positive control)", probe_of(probe_words, (void *)(uintptr_t)sh, DH_REGION_UNIT), 1002);
+		expect("fork: shared memory is found as our object (positive control)", probe_of(probe_map, (void *)(uintptr_t)sh, DH_REGION_UNIT), 1002);
+		mach_vm_deallocate(T, sh, DH_REGION_UNIT);
 		dh_region_destroy(&f); }
 	// One region is one memory object: a guest that changes the cache mode through a WRITABLE entry changes it under a read-only slice too. The
 	// expected results are those of this Mac (macOS 26.1); separate regions are independent.
