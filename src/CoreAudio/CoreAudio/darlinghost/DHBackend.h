@@ -4,8 +4,7 @@
 #include <memory>
 #include <unordered_map>
 #include "../AudioHardwareImpl.h"
-
-#define DH_HIDDEN __attribute__((visibility("hidden")))
+#include "DHApi.h"
 
 // Fills the map, once. Whether an ID is one of the backend's stream objects.
 DH_HIDDEN void DHInitObjects(std::unordered_map<AudioObjectID, std::unique_ptr<AudioHardwareImpl>>& objects);
