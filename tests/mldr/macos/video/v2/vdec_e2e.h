@@ -13,9 +13,11 @@
 
 enum { E2E_SLOTS = 3, E2E_RING = 64 << 10, E2E_STALL_US = 30 * 1000000u }; /* nothing for 30 s is a lost wake-up or a stall */
 
+enum { E2E_JUNK_FLAG = 0x100, E2E_JUNK_TOKEN = 900001, E2E_JUNK_FORMAT_TOKEN = 900002 };
+
 static struct {
 	dh_ring bs, desc, rel;
-	mach_port_t bs_tx, rel_tx, space;
+	mach_port_t bs_tx, rel_tx, space, junk_right;
 	NSArray<NSArray<ClipSample *> *> *smp;
 	NSArray<NSData *> *avcc;
 	atomic_int done;
@@ -50,18 +52,36 @@ static void *e2e_writer(void *arg)
 		for (NSUInteger i = 0; i < g.smp[k].count; i++) {
 			ClipSample *s = g.smp[k][i];
 			e2e_submit(s.sync ? DH_VREC_KEYFRAME : 0, k * 1000 + i, s.pts, s.dts, s.data.bytes, (uint32_t)s.data.length);
+			if (!k && i == 5) { /* records with sound framing and flags that do not go together: each is dropped, the decode goes on */
+				e2e_submit(E2E_JUNK_FLAG, E2E_JUNK_TOKEN, kCMTimeInvalid, kCMTimeInvalid, "junk", 4);
+				e2e_submit(DH_VREC_FORMAT | DH_VREC_KEYFRAME, E2E_JUNK_FORMAT_TOKEN, kCMTimeInvalid, kCMTimeInvalid, g.avcc[0].bytes, (uint32_t)g.avcc[0].length);
+			}
 		}
 	}
 	e2e_submit(DH_VREC_BARRIER, 100000, kCMTimeInvalid, kCMTimeInvalid, NULL, 0);
 	return NULL;
 }
 
-static void *e2e_flood(void *arg) /* release doorbells as fast as they can be sent, for the whole decode */
+/* A message that is no doorbell: a right, and a body far too large for the provider's receive buffer. */
+static void e2e_junk(mach_port_t to)
+{
+	struct { mach_msg_header_t h; mach_msg_body_t b; mach_msg_port_descriptor_t d; char pad[1000]; } m;
+	memset(&m, 0, sizeof m);
+	m.h.msgh_bits = MACH_MSGH_BITS_COMPLEX | MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, 0);
+	m.h.msgh_size = sizeof m, m.h.msgh_remote_port = to, m.h.msgh_id = 77;
+	m.b.msgh_descriptor_count = 1;
+	m.d = (mach_msg_port_descriptor_t){ g.junk_right, 0, 0, MACH_MSG_TYPE_COPY_SEND, MACH_MSG_PORT_DESCRIPTOR };
+	if (mach_msg(&m.h, MACH_SEND_MSG | MACH_SEND_TIMEOUT, sizeof m, 0, MACH_PORT_NULL, 0, MACH_PORT_NULL))
+		mach_msg_destroy(&m.h); /* the queue holds one: the rest come back */
+}
+
+static void *e2e_flood(void *arg) /* release doorbells, and junk on both of the provider's bells, as fast as they can be sent, for the whole decode */
 {
 	(void)arg;
 	while (!atomic_load(&g.done)) {
 		for (int i = 0; i < 16; i++)
 			dh_bell_ring(g.rel_tx), atomic_fetch_add(&g.flood, 1);
+		e2e_junk(g.rel_tx), e2e_junk(g.bs_tx);
 		sched_yield();
 	}
 	return NULL;
@@ -158,11 +178,14 @@ static void e2e_run(void)
 	int32_t host = 0, st = e2e_start(handle, &host);
 	CHECK(st == DH_OK, @"START: status %d host %d", st, host);
 
+	g.junk_right = e2e_port();
+	mach_port_urefs_t junk0 = 0, junk1 = 0;
+	mach_port_get_refs(mach_task_self(), g.junk_right, MACH_PORT_RIGHT_SEND, &junk0);
 	pthread_t wt, ft;
 	pthread_create(&wt, NULL, e2e_writer, NULL);
 	pthread_create(&ft, NULL, e2e_flood, NULL);
 	uint8_t *copy = malloc(slot_bytes);
-	uint32_t gen[E2E_SLOTS] = { 0 }, held[E2E_SLOTS][2], n_held = 0, frames = 0, stalls = 0;
+	uint32_t gen[E2E_SLOTS] = { 0 }, held[E2E_SLOTS][2], n_held = 0, frames = 0, stalls = 0, dropped = 0;
 	for (int barrier = 0; !barrier;) {
 		uint8_t rec[128];
 		uint32_t done = 0;
@@ -177,6 +200,13 @@ static void e2e_run(void)
 		if (f.kind == DH_VFRAME_BARRIER) {
 			barrier = 1;
 			break;
+		}
+		if (f.kind == DH_VFRAME_DROPPED) {
+			uint64_t t = dh_u64(f.token_lo, f.token_hi);
+			CHECK((t == E2E_JUNK_TOKEN || t == E2E_JUNK_FORMAT_TOKEN) && f.status == DH_E_INVAL && !(f.flags & DH_VFF_TERMINAL),
+			    @"a dropped descriptor that is not one of the junk records: token %llu status %d flags %x", (unsigned long long)t, f.status, f.flags);
+			dropped++;
+			continue;
 		}
 		CHECK(f.kind == DH_VFRAME_FRAME && !f.status && !f.host_status && f.slot < E2E_SLOTS, @"descriptor kind %u slot %u status %d", f.kind, f.slot,
 		    f.status);
@@ -208,10 +238,16 @@ static void e2e_run(void)
 	pthread_join(ft, NULL);
 	uint32_t n = 0, wraps = g.bs.own / E2E_RING;
 	CHECK(frames == total && !dh_ring_avail(&g.desc, &n) && !n, @"%u frames of %u, %u descriptors left", frames, total, n);
+	CHECK(dropped == 2, @"%u junk records dropped", dropped);
 	CHECK(atomic_load(&g.ring_full) && wraps && stalls, @"not shown: ring full %u, wraps %u, slots used up %u", atomic_load(&g.ring_full), wraps, stalls);
 
 	CHECK(e2e_destroy(handle) == DH_OK, @"DESTROY");
 	e2e_closed();
+	for (int i = 0; i < 200 && junk1 != junk0; i++) { /* the junk still queued is destroyed with the provider's doorbells */
+		mach_port_get_refs(mach_task_self(), g.junk_right, MACH_PORT_RIGHT_SEND, &junk1);
+		usleep(10000);
+	}
+	CHECK(junk1 == junk0, @"%u references of the right in the junk, was %u: the provider did not release them", junk1, junk0);
 	printf("vdec_e2e OK %s: %u frames, ring full %u, wraps %u, slots used up %u, release doorbells %u\n", g_argv[1], frames,
 	    atomic_load(&g.ring_full), wraps, stalls, atomic_load(&g.flood));
 	exit(0);

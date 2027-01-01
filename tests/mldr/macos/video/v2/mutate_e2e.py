@@ -18,6 +18,8 @@ M = [
       "		d->slot = (uint32_t)((slot - e->io.slot_base(e->io.ctx, 0)) / e->cfg.slot_bytes); d->gen = e->gen[d->slot] + 1;\n"
       "		if (p == d->n_planes - 1 && e->io.publish(e->io.ctx, d)) usleep(30000);\n"
       "		for (size_t y = 0; y < rows; y++)\n#if __has_feature(thread_sanitizer)")),
+    ("an unknown flag ends the stream", "vdec_rings.c", r"a dropped descriptor that is not one of the junk records",
+     ("	if (len > r->buf_bytes || dh_ring_read(", "	if ((h.flags & ~0x1fu) || len > r->buf_bytes || dh_ring_read(")),
     ("a release that returns the wrong slot", "vdec_rings.c", r"handed out again while this guest still holds it",
      ("	*slot = rec[0];", "	*slot = (rec[0] + 1) % r->cfg.slots;")),
     ("no space doorbell", "vdec_rings.c", r"no space doorbell in 30 s", ("	dh_bell_ring(r->cfg.space_tx); /* after EVERY release */\n", "\n")),
