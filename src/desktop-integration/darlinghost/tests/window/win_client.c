@@ -200,12 +200,151 @@ static void api_cases(void)
 	expect("disconnect", dh_disconnect(conn), DH_OK);
 }
 
+static long now_ms(void) { return (long)(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 1000000); }
+static uint32_t px(dhw_region *r, uint32_t max_w, uint32_t x, uint32_t y) { return *(uint32_t *)((uint8_t *)r + DHW_OFF_PIXELS + (size_t)y * dhw_stride(max_w) + (size_t)x * 4); }
+static dh_present_desc pd(uint32_t w, uint32_t h, uint32_t sp, uint32_t flags) { return (dh_present_desc){ w, h, sp, 100, flags }; }
+static void present_cases(void)
+{
+	enum { W = 64, H = 48 };
+	static uint32_t a[W * H], bb[W * H], big[(W + 3) * H];
+	dh_event e; uint32_t win = mkwin(W, H);
+	expect("a window to present to", win != 0, 1);
+	dhw_region *r = regof(win);
+	for (int i = 0; i < W * H; i++) { a[i] = 0xff0000ff; bb[i] = 0xff00ff00; }
+	dh_present_desc p = pd(W, H, W, 0);
+	expect("present: the first frame, no rects", dh_present(conn, win, &p, a, sizeof a, NULL, 0), DH_OK);
+	expect("present: one present counted, the frame is in the region", r->present_count * 100 + (px(r, W, 0, 0) == 0xff0000ff) * 10 + (px(r, W, W - 1, H - 1) == 0xff0000ff), 111);
+	dh_rect rc[17]; for (int i = 0; i < 17; i++) rc[i] = (dh_rect){ i, i, 4, 4 };
+	dh_rect one = { 8, 8, 8, 8 };
+	expect("present: one rect", dh_present(conn, win, &p, bb, sizeof bb, &one, 1), DH_OK);
+	expect("present: only the rect was copied", (px(r, W, 8, 8) == 0xff00ff00) + 2 * (px(r, W, 7, 8) == 0xff0000ff) + 4 * (px(r, W, 16, 16) == 0xff0000ff) + 8 * (px(r, W, 0, 0) == 0xff0000ff), 15);
+	expect("present: 16 rects", dh_present(conn, win, &p, bb, sizeof bb, rc, 16), DH_OK);
+	expect("present: the 16th rect was copied", px(r, W, 16, 16) == 0xff00ff00, 1);
+	uint32_t n0 = r->present_count;
+#define NOTHING(name, want, call) expect("present: " name, (call), want); expect("present: " name ", nothing was presented", r->present_count, n0)
+	NOTHING("17 rects", DH_E_LIMIT, dh_present(conn, win, &p, a, sizeof a, rc, 17));
+	NOTHING("NULL rects with 1", DH_E_INVAL, dh_present(conn, win, &p, a, sizeof a, NULL, 1));
+	NOTHING("NULL rects with 17 is INVAL first", DH_E_INVAL, dh_present(conn, win, &p, a, sizeof a, NULL, 17));
+	dh_rect out = { 60, 0, 8, 8 }, empty = { 0, 0, 0, 5 }, neg = { -1, 0, 4, 4 }, wrap = { 2, 0, 0x7fffffff, 4 };
+	NOTHING("a rect past the frame", DH_E_INVAL, dh_present(conn, win, &p, a, sizeof a, &out, 1));
+	NOTHING("an empty rect", DH_E_INVAL, dh_present(conn, win, &p, a, sizeof a, &empty, 1));
+	NOTHING("a negative x", DH_E_INVAL, dh_present(conn, win, &p, a, sizeof a, &neg, 1));
+	NOTHING("x + w that wraps in 32 bits", DH_E_INVAL, dh_present(conn, win, &p, a, sizeof a, &wrap, 1));
+	dh_present_desc q = pd(W, H, W - 1, 0);
+	NOTHING("stride below w", DH_E_INVAL, dh_present(conn, win, &q, a, sizeof a, NULL, 0));
+	NOTHING("the buffer one byte short", DH_E_INVAL, dh_present(conn, win, &p, a, sizeof a - 1, NULL, 0));
+	q = pd(W, H, W + 3, 0);
+	for (int i = 0; i < (W + 3) * H; i++) big[i] = 0xff123456;
+	uint32_t exact = (uint32_t)((((uint64_t)(H - 1) * (W + 3) + W) * 4));
+	NOTHING("stride_px counts pixels: one byte short of ((h - 1) * stride + w) * 4", DH_E_INVAL, dh_present(conn, win, &q, big, exact - 1, NULL, 0));
+	expect("present: a stride of w + 3 in exactly ((h - 1) * stride + w) * 4 bytes", dh_present(conn, win, &q, big, exact, NULL, 0), DH_OK);
+	n0 = r->present_count;
+	q = pd(4, 5, 0x40000000u, 0);
+	NOTHING("a size that wraps in 32 bits", DH_E_INVAL, dh_present(conn, win, &q, a, 16, NULL, 0));
+	q = pd(W, H, W, 2); NOTHING("an unknown flag", DH_E_INVAL, dh_present(conn, win, &q, a, sizeof a, NULL, 0));
+	q = pd(W + 1, H, W + 1, 0); NOTHING("w above max_w", DH_E_INVAL, dh_present(conn, win, &q, a, sizeof a, NULL, 0));
+	q = pd(0, H, W, 0); NOTHING("w 0", DH_E_INVAL, dh_present(conn, win, &q, a, sizeof a, NULL, 0));
+	q = pd(W, H, W, 0); q.scale_pct = 49; NOTHING("scale 49", DH_E_INVAL, dh_present(conn, win, &q, a, sizeof a, NULL, 0));
+	NOTHING("no desc", DH_E_INVAL, dh_present(conn, win, NULL, a, sizeof a, NULL, 0));
+	NOTHING("no pixels", DH_E_INVAL, dh_present(conn, win, &p, NULL, sizeof a, NULL, 0));
+	NOTHING("win 0", DH_E_INVAL, dh_present(conn, 0, &p, a, sizeof a, NULL, 0));
+	NOTHING("no such window", DH_E_HANDLE, dh_present(conn, win + 1000, &p, a, sizeof a, NULL, 0));
+	q = pd(W, H, W, DH_PRESENT_NOTIFY);
+	expect("present: with NOTIFY", dh_present(conn, win, &q, a, sizeof a, NULL, 0), DH_OK);
+	expect("present: PRESENT_DONE arrives (the provider was rung) with the count", dh_next_event(conn, win, &e, 5000000) == DH_OK && e.type == DH_EV_PRESENT_DONE ? e.code : 0, n0 + 1);
+	q = pd(32, 24, 32, 0); q.scale_pct = 200;
+	expect("present: a new size and scale is a full frame", dh_present(conn, win, &q, bb, 32 * 24 * 4, &one, 1), DH_OK);
+	expect("present: so all of it was copied", (px(r, W, 0, 0) == 0xff00ff00) + 2 * (px(r, W, 31, 23) == 0xff00ff00) + 4 * (r->w == 32 && r->scale_pct == 200), 7);
+	expect("destroy", dh_window_destroy(conn, win), DH_OK);
+	expect("present after destroy", dh_present(conn, win, &p, a, sizeof a, NULL, 0), DH_E_HANDLE);
+	dh_disconnect(conn);
+}
+
+struct inj { uint32_t win, n; _Atomic int32_t r; };
+static void *injector(void *x)
+{
+	struct inj *j = x;
+	for (uint32_t i = 0; i < j->n; i++) { dh_event e = key(i); if ((j->r = dh_inject_event(conn, j->win, &e))) break; }
+	return x;
+}
+struct delay { uint32_t win, ms; };
+static void *late_inject(void *x) { struct delay *d = x; dh_event e = key(77); nap_ms((int)d->ms); dh_inject_event(conn, d->win, &e); return x; }
+
+static void events_cases(void)
+{
+	dh_event e; uint32_t win = mkwin(64, 48), p = 0; long t;
+	expect("a window", win != 0, 1);
+	t = now_ms(); expect("next_event: nothing waiting, timeout 0", dh_next_event(conn, win, &e, 0), DH_E_TIMEOUT);
+	expect("next_event: timeout 0 returns at once", now_ms() - t < 500, 1);
+	t = now_ms(); expect("next_event: 150 ms timeout", dh_next_event(conn, win, &e, 150000), DH_E_TIMEOUT);
+	expect("next_event: it waited the time, not much more", now_ms() - t >= 140 && now_ms() - t < 2000, 1);
+	expect("next_event: NULL event", dh_next_event(conn, win, NULL, 0), DH_E_INVAL);
+	e = key(7); e.x = 'a'; e.y = 'A'; e.mods = DH_MOD_SHIFT; dh_inject_event(conn, win, &e);
+	memset(&e, 0, sizeof e);
+	expect("next_event: an injected key", dh_next_event(conn, win, &e, 5000000), DH_OK);
+	expect("next_event: its fields", e.type == DH_EV_KEY_DOWN && e.code == 7 && e.x == 'a' && e.y == 'A' && e.mods == DH_MOD_SHIFT, 1);
+	for (uint32_t i = 0; i < 5; i++) { e = key(100 + i); dh_inject_event(conn, win, &e); }
+	uint32_t ok = 0;
+	for (uint32_t i = 0; i < 5; i++) ok += dh_next_event(conn, win, &e, 5000000) == DH_OK && e.code == 100 + i;
+	expect("next_event: five in order", ok, 5);
+	pthread_t th; struct delay dl = { win, 200 };
+	pthread_create(&th, 0, late_inject, &dl); t = now_ms();
+	expect("next_event: a wait for ever ends with the event", dh_next_event(conn, win, &e, DH_WAIT_FOREVER), DH_OK);
+	expect("next_event: it came from the late event", e.code == 77 && now_ms() - t >= 150, 1);
+	pthread_join(th, 0);
+	expect("doorbell port", dh_doorbell_port(conn, win, &p) + (p == 0), DH_OK);
+	union { mach_msg_header_t h; char b[128]; } m;
+	nap_ms(100);
+	while (!mach_msg(&m.h, MACH_RCV_MSG | MACH_RCV_TIMEOUT, 0, sizeof m, p, 0, 0)) {} // the doorbells of the reads so far
+	e = key(8); dh_inject_event(conn, win, &e);
+	expect("the doorbell rings for an event", mach_msg(&m.h, MACH_RCV_MSG | MACH_RCV_TIMEOUT, 0, sizeof m, p, 5000, 0), 0);
+	expect("then the event is there", dh_next_event(conn, win, &e, 0) + (e.code != 8), DH_OK);
+	expect("the queue is empty again", dh_next_event(conn, win, &e, 0), DH_E_TIMEOUT);
+	struct inj j = { win, 1000, 0 }; uint32_t got = 0;
+	pthread_create(&th, 0, injector, &j);
+	pthread_join(th, 0); // all of them first: 256 are in the ring, the rest wait in the provider until the reads make room
+	while (got < 1000 && dh_next_event(conn, win, &e, 10000000) == DH_OK && e.code == got) got++;
+	expect("1000 events through the 256 of the ring, all in order", got, 1000);
+	// the queue
+	e = (dh_event){ .type = DH_EV_APP_ACTIVATE, .code = 1 }; dh_inject_event(conn, 0, &e);
+	e = (dh_event){ .type = DH_EV_SCREEN_CHANGED }; dh_inject_event(conn, 0, &e);
+	uint32_t types = 0;
+	for (int i = 0; i < 2; i++) types = types * 100 + (dh_next_event(conn, 0, &e, 5000000) == DH_OK ? e.type : 0);
+	expect("the queue (win 0) delivers its events", types, 1013);
+	// a hostile provider: this process writes into the ring itself, on a window the provider never writes to
+	uint32_t hw = mkwin(64, 48); dhw_region *r = regof(hw);
+	dh_event bad[] = {
+		{ .type = DH_EV_KEY_DOWN, .code = 1, .x = 0xD800, .y = -5, .flags = 0xff, .mods = 0xffff },
+		{ .type = DH_EV_KEY_UP, .code = 2, .x = 65, .y = 66 },
+		{ .type = DH_EV_TEXT, .code = 0x110000 },
+		{ .type = DH_EV_KEY_DOWN, .code = 55, .x = 65, .y = 66, .flags = DH_EVF_REPEAT },
+		{ .type = 99 }, { .type = DH_EV_APP_ACTIVATE }, { .type = DH_EV_RESIZE, .x = 0, .y = 5, .code = 100 }, { .type = DH_EV_RESIZE, .x = 65, .y = 5, .code = 100 },
+		{ .type = DH_EV_RESIZE, .x = 10, .y = 5, .code = 49 }, { .type = DH_EV_TEXT, .code = 0x1f600, .flags = DH_EVF_REPEAT },
+	};
+	for (unsigned i = 0; i < sizeof bad / sizeof *bad; i++) r->events[i] = bad[i];
+	__atomic_store_n(&r->head, (uint32_t)(sizeof bad / sizeof *bad), __ATOMIC_RELEASE);
+	dh_event g[12]; int n = 0;
+	while (n < 12 && dh_next_event(conn, hw, &g[n], 0) == DH_OK) n++;
+	expect("hostile events: the unknown, misplaced and out of range ones are dropped", n, 5);
+	expect("hostile events: invalid characters count as 0, flags and mods are masked", g[0].x == 0 && g[0].y == 0 && g[0].flags == (DH_EVF_REPEAT | DH_EVF_INSIDE) && g[0].mods == 0x1f, 1);
+	expect("hostile events: KEY_UP carries no character", g[1].x == 0 && g[1].y == 0, 1);
+	expect("hostile events: TEXT that is no scalar is 0", g[2].type == DH_EV_TEXT && g[2].code == 0, 1);
+	expect("hostile events: a modifier key has no character and no REPEAT", g[3].code == 55 && g[3].x == 0 && g[3].y == 0 && !(g[3].flags & DH_EVF_REPEAT), 1);
+	expect("hostile events: the valid TEXT after them is delivered", g[4].type == DH_EV_TEXT && g[4].code == 0x1f600, 1);
+	__atomic_store_n(&r->head, 5000u, __ATOMIC_RELEASE);
+	expect("hostile ring: a head that runs away", dh_next_event(conn, hw, &e, 0), DH_E_PROVIDER);
+	expect("hostile ring: it stays broken", dh_next_event(conn, hw, &e, 0), DH_E_PROVIDER);
+	dh_disconnect(conn);
+}
+
 int main(int argc, char **argv)
 {
 	const char *m = argc > 1 ? argv[1] : "";
 	setvbuf(stdout, 0, _IOLBF, 0);
 	if (argc < 4 || start_provider(argv[2], argv[3])) { printf("FAIL the provider did not start\nCASES 1\n"); return 1; }
 	if (!strcmp(m, "api")) api_cases();
+	else if (!strcmp(m, "present")) present_cases();
+	else if (!strcmp(m, "events")) events_cases();
 	else { fprintf(stderr, "usage: win_client MODE PROVIDER LOG\n"); kill(prov, SIGKILL); return 2; }
 	if (prov > 0) kill_provider();
 	printf("CASES %d\n", ncases);

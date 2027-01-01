@@ -105,6 +105,32 @@ for s in "${SECTIONS[@]}"; do
 		mut api $W "destroy: win 0" '	if (!win) return DH_E_INVAL; // the queue' '	// the queue'
 		mut api $W "screen_info: index 0" 'q.body.handle = ((const wst *)dh_cchan_kind(c))->handle; q.body.index = index;' 'q.body.handle = 0; q.body.index = index;'
 		;;
+	present)
+		section present 52
+		mut present dh_window_shm.h "present: stride_px counts pixels" '> src_bytes) return DH_E_INVAL;' '> src_bytes * 4ull) return DH_E_INVAL;'
+		mut present dh_window_shm.h "present: a stride of w + 3" '((uint64_t)(h - 1) * sp + w) * 4' '((uint64_t)(h - 1) * sp * 4 + w) * 4'
+		mut present dh_window_shm.h "present: a size that wraps in 32 bits" '(((uint64_t)(h - 1) * sp + w) * 4)' '(uint64_t)(uint32_t)(((h - 1) * sp + w) * 4)'
+		mut present $W "present: an unknown flag" 'd.flags & ~DH_PRESENT_NOTIFY ? DH_E_INVAL : dh_conn_check(conn, 1)' 'dh_conn_check(conn, 1)'
+		mut present $W "present: PRESENT_DONE arrives" '		if (r == DH_OK) dh_cchan_ring(c, 0); // after the unlock; a dead provider shows at the next call' '		(void)0;'
+		mut present $W "present: NULL rects with 17 is INVAL first" '	if (!rects && n_rects) return DH_E_INVAL;
+	if (n_rects > DH_MAX_RECTS) return DH_E_LIMIT;' '	if (n_rects > DH_MAX_RECTS) return DH_E_LIMIT;
+	if (!rects && n_rects) return DH_E_INVAL;'
+		mut present $W "present: win 0" 'if (!pd || !pixels || !win) return DH_E_INVAL;' 'if (!pd || !pixels) return DH_E_INVAL;'
+		mut present dh_window_shm.h "present: only the rect was copied" 'int full = n_rects == 0 ||' 'int full = 1 ||'
+		;;
+	events)
+		section events 25
+		mut events $W "1000 events through the 256 of the ring" '			dh_cchan_ring(c, 0); // after every release of ring space, so a provider with events waiting learns of it' '			(void)0;'
+		mut events $W "next_event: nothing waiting, timeout 0" 'r = dh_cchan_wait(c, 0, !end' 'r = dh_cchan_wait(c, 1, !end'
+		mut events $W "hostile events: invalid characters count as 0" '		if (e->x && !dhw_scalar_ok((uint32_t)e->x)) e->x = 0;' ''
+		mut events $W "hostile events: KEY_UP carries no character" '} else if (t == DH_EV_KEY_UP) e->x = e->y = 0;' '} else if (t == DH_EV_KEY_UP) e->x = 0;'
+		mut events $W "hostile events: TEXT that is no scalar is 0" 'else if (t == DH_EV_TEXT && !dhw_scalar_ok(e->code)) e->code = 0;' ''
+		mut events $W "hostile events: a modifier key has no character and no REPEAT" '{ e->x = e->y = 0; e->flags &= ~DH_EVF_REPEAT; }' '{ e->x = e->y = 0; }'
+		mut events $W "hostile events: invalid characters count as 0" '	e->flags &= DH_EVF_REPEAT | DH_EVF_INSIDE;' ''
+		mut events $W "hostile events: the unknown, misplaced and out of range ones are dropped" 'if (s->is_queue ? !dhw_type_for_queue(t) : !(dhw_type_for_window(t) || t == DH_EV_PRESENT_DONE)) return 0;' ''
+		mut events $W "hostile events: the unknown, misplaced and out of range ones are dropped" '|| !dhw_scale_valid(e->code))) return 0;' '|| 0)) return 0;'
+		mut events $W "hostile ring: a head that runs away" 'return r ? DH_E_PROVIDER : n ?' 'return r ? 0 : n ?'
+		;;
 	guest)
 		LS="$MLDR/libsystem"
 		echo "== guest (native arm64 library)"
