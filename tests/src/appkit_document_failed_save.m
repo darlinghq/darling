@@ -566,6 +566,56 @@ static void windowCases(void)
     NSApp = application;
 }
 
+// A window controller of an application that ends text editing while its window closes.
+@interface FSController : NSWindowController {
+@public
+    FSWindow *shown;
+}
+@end
+
+@implementation FSController
+- (BOOL)isWindowLoaded { return shown != nil; }
+- (NSWindow *)window { return (NSWindow *) shown; }
+- (void)setDocumentEdited:(BOOL)edited {}
+- (void)showWindow:(id)sender {}
+- (void)close { [[self document] updateChangeCount: NSChangeDone]; }
+@end
+
+static void wait_(NSTimeInterval time)
+{
+    NSDate *limit = [NSDate dateWithTimeIntervalSinceNow: time];
+    while ([limit timeIntervalSinceNow] > 0)
+        [[NSRunLoop currentRunLoop] runUntilDate: [NSDate dateWithTimeIntervalSinceNow: 0.01]];
+}
+
+// Closed without saving: the edit an application commits while the window closes must not be autosaved afterwards. Shown
+// again, by either way, the document autosaves.
+static void closedCases(void)
+{
+    NSDocumentController *controller = [NSDocumentController sharedDocumentController];
+    NSTimeInterval delay = [controller autosavingDelay];
+    [controller setAutosavingDelay: 0.05];
+    for (int again = 0; again < 2; again++) {
+        NSString *what = again ? @"closed, a controller added" : @"closed, shown";
+        printf("step: %s\n", [what UTF8String]);
+        NSString *path = [folder stringByAppendingPathComponent: [NSString stringWithFormat: @"closed%d.txt", again]];
+        FSDocument *document = editedDocument([FSDocument class], path, NO);
+        [document addWindowController: [[[FSController alloc] initWithWindow: nil] autorelease]];
+        [document close];
+        wait_(0.5);
+        expect(holds(path, @"old"), [what stringByAppendingString: @": nothing is autosaved"]);
+        if (again)
+            [document addWindowController: [[[FSController alloc] initWithWindow: nil] autorelease]];
+        else
+            [document showWindows];
+        [document updateChangeCount: NSChangeDone];
+        wait_(0.5);
+        expect(holds(path, @"new"), [what stringByAppendingString: @": autosaves again"]);
+        [document close];
+    }
+    [controller setAutosavingDelay: delay];
+}
+
 // Quits as far as -terminate: does before it ends the process.
 static void closeAll(FSDocument *first, FSDocument *second, NSModalResponse response, FSQuit *quit)
 {
@@ -655,6 +705,7 @@ int main(void)
     editorCases();
     sheetCases();
     goneAndEmptyFields();
+    closedCases();
     windowCases();
 
     // A real failure that depends on no permission: the folder is gone.
