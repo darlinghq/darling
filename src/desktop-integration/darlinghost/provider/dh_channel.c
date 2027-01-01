@@ -50,6 +50,19 @@ const dh_msg_schema *dh_chan_schema(int32_t id)
 	return s;
 }
 
+// The largest size of a request: its row's, or what the kind says for the one request that has no fixed size.
+uint32_t dh_chan_max_size(const dh_msg_schema *s)
+{
+	for (int k = 0; kinds[k]; k++) if (kinds[k]->big_id && kinds[k]->big_id == s->id) return kinds[k]->big_max;
+	return s->size;
+}
+uint32_t dh_chan_big(void) // the largest of all requests
+{
+	uint32_t m = 0;
+	for (int k = 0; kinds[k]; k++) if (kinds[k]->big_id && kinds[k]->big_max > m) m = kinds[k]->big_max;
+	return m;
+}
+
 static uint32_t desc_bytes(const dh_msg_schema *s) { return s->complex ? (uint32_t)(sizeof(mach_msg_body_t) + s->n_desc * sizeof(mach_msg_port_descriptor_t)) : 0; }
 
 // A row the dispatcher can rely on: in its half of the block, whole words, room for what the core reads or writes in the body.
@@ -69,7 +82,7 @@ int dh_chan_init(uint32_t provider_mode, uint64_t mem, uint64_t conn_mem, uint64
 	mode = provider_mode; mem_cap = mem; conn_mem_cap = conn_mem; proc_mem_cap = proc_mem; proc_chan_cap = proc_chans;
 	for (int k = 0; kinds[k]; k++) {
 		const dh_channel_ops *o = kinds[k];
-		int bad = o->first_id <= DH_ID_CONN_LAST || o->last_id - o->first_id != 199 || o->open_id == o->destroy_id || !o->open || !o->control || !o->close;
+		int bad = o->first_id <= DH_ID_CONN_LAST || o->last_id - o->first_id != 199 || o->open_id == o->destroy_id || (o->big_id && (o->big_max % 4 || o->big_max > DH_BIG_MAX || !dh_chan_schema(o->big_id) || dh_chan_schema(o->big_id)->complex)) || !o->open || !o->control || !o->close;
 		for (int j = 0; j < k; j++) bad |= o->first_id <= kinds[j]->last_id && kinds[j]->first_id <= o->last_id;
 		int found = 0;
 		for (uint32_t i = 0; i < o->n_schema; i++) { bad |= !row_ok(o, &o->schema[i]); found += o->schema[i].id == o->open_id || o->schema[i].id == o->destroy_id; }
@@ -212,7 +225,7 @@ int dh_chan_request(dh_chan_owner *o, mach_msg_header_t *h)
 		bad |= !dh_foreign_right(d[i].name); ports[i] = d[i].name; // a port of ours, such as the sender's own connection port, would keep itself alive
 	}
 	uint32_t at = (uint32_t)sizeof *h + desc_bytes(s), handle = 0;
-	dh_req q = { h->msgh_id, o->id, o->flags | (mode & DH_MODE_OFFSCREEN ? DH_OFFSCREEN : 0), mode, (const char *)h + at, s->size - at, s->n_desc, ports };
+	dh_req q = { h->msgh_id, o->id, o->flags | (mode & DH_MODE_OFFSCREEN ? DH_OFFSCREEN : 0), mode, (const char *)h + at, h->msgh_size - at, s->n_desc, ports }; // the size was checked against the row
 	dh_rsp r = { .body = { (uint32_t)DH_E_INVAL } };
 	if (bad) { answer(h, &r); return 0; }
 	if (q.id == k->open_id) { open_chan(o, k, &q, h); return 0; }

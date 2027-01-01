@@ -7,6 +7,7 @@
 #include "dh_log.h"
 
 enum { DH_REQUEST_MAX = 4096 }; // the receive buffer, without the trailer
+enum { DH_BIG_MAX = 65536 };    // and the one for the requests that a kind declares as large (dh_channel_ops.big_id)
 
 // The channel side of one connection. n and bytes include channels that are still closing.
 // flags: as granted at CONNECT.
@@ -14,6 +15,8 @@ typedef struct { uint32_t id, flags, n; uint64_t bytes; uint32_t pidversion; int
 
 // dh_channel.c. All on the control queue.
 int dh_chan_init(uint32_t provider_mode, uint64_t mem_cap, uint64_t conn_mem_cap, uint64_t proc_mem_cap, uint32_t proc_chans); // 0, or -1 if a kind's rows are wrong (logged)
+uint32_t dh_chan_max_size(const dh_msg_schema *s);
+uint32_t dh_chan_big(void);                                  // 0: no kind has a large request
 const dh_msg_schema *dh_chan_schema(int32_t id);           // the core's rows and every kind's
 // A schema-checked request. What it used is cleared in h, the caller destroys the rest. -1: malformed after all (a descriptor of another
 // type), nothing was done and the caller ends the connection.

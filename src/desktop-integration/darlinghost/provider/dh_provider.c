@@ -87,7 +87,7 @@ static int sender(const mach_msg_header_t *h, int32_t *pid, int32_t *pv)
 static int schema_ok(const mach_msg_header_t *h, uint32_t port_class)
 {
 	const dh_msg_schema *s = dh_chan_schema(h->msgh_id);
-	if (!s || s->port_class != port_class || h->msgh_size != s->size || !(h->msgh_bits & MACH_MSGH_BITS_COMPLEX) != !s->complex) return 0;
+	if (!s || s->port_class != port_class || (port_class == DH_PORT_CONNECTION ? h->msgh_size < s->size || h->msgh_size > dh_chan_max_size(s) || h->msgh_size % 4 : h->msgh_size != s->size) || !(h->msgh_bits & MACH_MSGH_BITS_COMPLEX) != !s->complex) return 0;
 	return !s->n_desc || ((const mach_msg_body_t *)(h + 1))->msgh_descriptor_count == s->n_desc;
 }
 
@@ -207,14 +207,26 @@ void dh_conn_policy_disconnect(uint32_t id, int32_t reason)
 
 static void on_conn_msg(struct conn *c)
 {
-	rcv_t m; int big; mach_msg_header_t *h = receive(&m, c->port, &big);
-	if (big) { notify_disconnected(c); teardown(c, "malformed message"); }
-	if (!h || c->dying) { if (h) mach_msg_destroy(h); return; }
-	if (!schema_ok(h, DH_PORT_CONNECTION)) { mach_msg_destroy(h); notify_disconnected(c); teardown(c, "malformed message"); return; } // a flood of them would cost every client
+	rcv_t m; mach_msg_header_t *h; void *large = NULL;
+	kern_return_t kr = mach_msg(&m.h, MACH_RCV_MSG | MACH_RCV_TIMEOUT | MACH_RCV_LARGE | MACH_RCV_TRAILER_TYPE(MACH_MSG_TRAILER_FORMAT_0) | MACH_RCV_TRAILER_ELEMENTS(MACH_RCV_TRAILER_AUDIT),
+	                            0, sizeof m, c->port, 0, MACH_PORT_NULL);
+	h = kr ? NULL : &m.h;
+	if (kr == MACH_RCV_TOO_LARGE) { // it is still queued and m says how large it is: only the large request of a kind gets room, and only while it is handled
+		uint32_t room = dh_chan_big(), want = m.h.msgh_size; const dh_msg_schema *s;
+		if (want <= room && (large = malloc(room + sizeof(mach_msg_audit_trailer_t)))) {
+			h = large;
+			if (mach_msg(h, MACH_RCV_MSG | MACH_RCV_TIMEOUT | MACH_RCV_TRAILER_TYPE(MACH_MSG_TRAILER_FORMAT_0) | MACH_RCV_TRAILER_ELEMENTS(MACH_RCV_TRAILER_AUDIT), 0, room + sizeof(mach_msg_audit_trailer_t), c->port, 0, MACH_PORT_NULL)) h = NULL;
+			else if (!(s = dh_chan_schema(h->msgh_id)) || dh_chan_max_size(s) == s->size) { mach_msg_destroy(h); h = NULL; }
+		} else receive(&m, c->port, NULL); // the kernel destroys what does not fit
+		if (!h) { free(large); notify_disconnected(c); teardown(c, "malformed message"); return; }
+	}
+	if (!h || c->dying) { if (h) mach_msg_destroy(h); free(large); return; }
+	if (!schema_ok(h, DH_PORT_CONNECTION)) { mach_msg_destroy(h); free(large); notify_disconnected(c); teardown(c, "malformed message"); return; } // a flood of them would cost every client
 	int disconnect = h->msgh_id == DH_MSG_DISCONNECT; // CONN_PING is dropped, unless it carries a send-once reply right: the core answers that itself, here, never through a kind
 	if (h->msgh_id == DH_MSG_CONN_PING && MACH_MSGH_BITS_REMOTE(h->msgh_bits) == MACH_MSG_TYPE_PORT_SEND_ONCE) { dh_msg_conn_ping_reply r = { 0 }; dh_reply_to(&r.h, h, DH_MSG_CONN_PING_REPLY, sizeof r); }
 	int bad = h->msgh_id > DH_ID_CONN_LAST && dh_chan_request(&c->o, h);
 	mach_msg_destroy(h); // what is left; a reply right attached to a DISCONNECT or CONN_PING is destroyed, not answered
+	free(large);
 	if (bad) { notify_disconnected(c); teardown(c, "malformed message"); }
 	if (disconnect) teardown(c, "disconnect");
 }

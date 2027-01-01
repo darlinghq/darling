@@ -56,6 +56,7 @@ typedef struct {
 	const char *name;
 	int32_t first_id, last_id;       // the kind's id block
 	int32_t open_id, destroy_id;     // both handled by the core: open() and close() are called for them
+	int32_t big_id; uint32_t big_max; // 0, or the one request without a fixed size, no descriptors: its row has the smallest, big_max the largest (at most DH_BIG_MAX); control() checks the rest
 	const dh_msg_schema *schema;     // rows for requests and replies of this block
 	uint32_t n_schema;
 	// The most channels of this kind that one client process may hold, 0 for none beyond the general limits. The general limits per process
