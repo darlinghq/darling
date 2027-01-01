@@ -37,7 +37,7 @@ struct hl_table {
 };
 
 /* Looks for the stub's ___dh_abi_hash in img (a mapped dylib). The read raises no pages, so call it before
- * gmem_set_strict(1), right after binding. 0: it has none. 1: it matches hl_abi_hash(lib).
+ * gmem_set_strict(1), right after binding. 0: it has none. 1: it matches hl_abi_hash(t->lib, the base of t->index).
  * -1: it differs, or its bytes are not readable guest memory, or t is NULL (a stub of no table of this host). */
 int hl_stub_verify(const struct macho_image *img, const struct hl_table *t);
 

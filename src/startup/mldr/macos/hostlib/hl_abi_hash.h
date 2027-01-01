@@ -3,7 +3,8 @@
  * size, alignment, flag, field offset and annotation, parameter and Darwin arm64 layout of its gen/<lib>.c table.
  * hl_dump.c prints it for the stub generator; the host computes it again from the table it links and compares it
  * with the stub's ___dh_abi_hash, so a stub generated from another table is refused at start-up instead of calling
- * the wrong slot. Words are fed as little-endian bytes, so the value does not depend on the host or guest byte
+ * the wrong slot. It starts with the library's name and its first trap number (the base), so a stub of another library,
+ * or of the same functions at other numbers, is refused too. Words are fed as little-endian bytes, so the value does not depend on the host or guest byte
  * order. */
 #ifndef HL_ABI_HASH_H
 #define HL_ABI_HASH_H
@@ -15,9 +16,11 @@ static inline uint64_t hl_fnv(uint64_t h, uint32_t v)
 	return h;
 }
 
-static inline uint64_t hl_abi_hash(const struct emu_hl_library *l)
+static inline uint64_t hl_abi_hash(const struct emu_hl_library *l, uint32_t base)
 {
 	uint64_t h = 0xcbf29ce484222325ull;
+	for (const char *s = l->name; ; s++) { h = hl_fnv(h, (uint8_t)*s); if (!*s) break; }
+	h = hl_fnv(h, base);
 	for (size_t i = 0; i < l->nfuncs; i++) {
 		for (const char *s = emu_hl_name(l, l->funcs[i].name); ; s++) { h = hl_fnv(h, (uint8_t)*s); if (!*s) break; }
 		h = hl_fnv(h, l->funcs[i].type);

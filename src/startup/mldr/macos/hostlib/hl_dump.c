@@ -27,7 +27,7 @@ int main(void)
 			fprintf(stderr, "hl_dump: funcs[] is not strictly sorted at %zu: slots would not match the host's lookup\n", i);
 			return 1;
 		}
-	printf("hash %016llx\n", (unsigned long long)hl_abi_hash(l));
+	printf("hash %016llx\n", (unsigned long long)hl_abi_hash(l, HL_LIB_BASE(HL_LIB_INDEX)));
 	printf("base 0x%08x\n", HL_LIB_BASE(HL_LIB_INDEX));
 	for (size_t i = 0; i < l->nfuncs; i++) printf("func %zu %s\n", i, emu_hl_name(l, l->funcs[i].name));
 	return 0;

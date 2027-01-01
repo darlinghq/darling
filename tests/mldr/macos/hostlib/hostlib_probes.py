@@ -31,7 +31,7 @@ MUT = [
  ("the stub datum is read at the wrong base", M + "hl_bind.c", "img->host_base + at", "at", "host_legs.sh", "hl_stub_verify(&img, &TAB) == 1"),
  ("the stub datum check covers 1 byte", M + "hl_bind.c", "gmem_check(host, 8, HL_ACC_R)", "gmem_check(host, 1, HL_ACC_R)", "host_legs.sh", "hl_stub_verify(&img, &TAB) == 1"),
  ("the stub datum check asks for write", M + "hl_bind.c", "gmem_check(host, 8, HL_ACC_R)", "gmem_check(host, 8, HL_ACC_W)", "host_legs.sh", "hl_stub_verify(&img, &TAB) == 1"),
- ("only the low 32 hash bits are compared", M + "hl_bind.c", "v == hl_abi_hash(t->lib)", "(uint32_t)v == (uint32_t)hl_abi_hash(t->lib)", "host_legs.sh", "hl_stub_verify(&img, &TAB) == -1"),
+ ("only the low 32 hash bits are compared", M + "hl_bind.c", "v == hl_abi_hash(t->lib, HL_LIB_BASE(t->index))", "(uint32_t)v == (uint32_t)hl_abi_hash(t->lib, HL_LIB_BASE(t->index))", "host_legs.sh", "hl_stub_verify(&img, &TAB) == -1"),
  ("a NULL open step is accepted", M + "hl_bind.c", '\t\tif (!d->open) { snprintf(err, en, "%s: no provider open step", name); goto fail; }\n', "", "host_legs.sh", 'strstr(err, "no provider open step")'),
  ("the provider is looked up with RTLD_SELF", M + "hl_bind.c", "dlsym(RTLD_MAIN_ONLY, name))", "dlsym(RTLD_SELF, name))", "host_legs.sh", 'strstr(err, "write")'),
  ("the wrong ABI is stored for the table", M + "hl_bind.c", "t->abi = abi;", "t->abi = EMU_HL_ABI_X86_64;", "host_legs.sh", "f.mark == EMU_HL_ABI_I386 + 1"),
@@ -152,13 +152,17 @@ MUT = [
  ("a library under the install name without a hash is accepted", "tests/mldr/macos/ppcguest/ppcg_bridge.h", "\tif (own && r == 0) return -2;\n", "", "hostlib_run.sh", "ppc: library without a hash: status"),
  ("the main program is not verified", "tests/mldr/macos/ppcguest/ppcg_bridge.h", "#define PPCG_BRIDGE_VERIFY_MAIN(path, img) PPCG_BRIDGE_VERIFY_AS(path, img, 1)", "#define PPCG_BRIDGE_VERIFY_MAIN(path, img) ((void)0)", "hostlib_run.sh", "ppc: main program with the table's hash: status"),
  ("the table's hash under another install name is accepted", "tests/mldr/macos/ppcguest/ppcg_bridge.h", "\tif (!own && r == -1) {\n\t\tfor (size_t i = 0; i < PPCG_NTABLES; i++)\n\t\t\tif (hl_stub_verify(img, &g_tables[i]) == 1) return -3; /* the hash of a table, under the name of none */\n\t}\n", "", "hostlib_run.sh", "ppc: the table's stub under another name: status"),
+ # the hash covers the library name and the base
+ ("the hash ignores the slot base", M + "hl_abi_hash.h", "\th = hl_fnv(h, base);\n", "", "host_legs.sh", "hl_stub_verify(&img, &other_base) == -1"),
+ ("the hash ignores the library name", M + "hl_abi_hash.h", "\tfor (const char *s = l->name; ; s++) { h = hl_fnv(h, (uint8_t)*s); if (!*s) break; }\n", "", "host_legs.sh", "hl_stub_verify(&img, &other_name) == -1"),
+ ("verify takes the base of index 0", M + "hl_bind.c", "hl_abi_hash(t->lib, HL_LIB_BASE(t->index))", "hl_abi_hash(t->lib, HL_NR_BASE)", "host_legs.sh", "hl_stub_verify(&img, &TAB) == 1"),
  # the list of tables (slots, descriptors)
  ("two tables may have one index", M + "hl_bind.c", '\t\tif (t->lib[d->index]) { snprintf(err, en, "%s: index %u is taken by another table", name, d->index); goto fail; }\n', "", "host_legs.sh", 'strstr(err, "taken")'),
  ("library index 16 is accepted", M + "hl_bind.c", "if (d->index >= HL_LIB_COUNT)", "if (d->index > HL_LIB_COUNT)", "host_legs.sh", 'strstr(err, "past the last library")'),
  ("a table with 4097 functions is accepted", M + "hl_bind.c", "if (d->lib->nfuncs > HL_LIB_SLOTS)", "if (d->lib->nfuncs > HL_LIB_SLOTS + 1)", "host_legs.sh", 'strstr(err, "do not fit")'),
  ("the open step runs after the bind", M + "hl_bind.c", "int32_t st = d->open ? d->open(env) : 0;", "int32_t st = 0; (void)env;", "host_legs.sh", "nres == 1"),
  ("the stubs trap with the first library's numbers", M + "hostlib-stubgen.py", "        nr = base + slot", "        nr = BASE + slot", "host_legs.sh", "does not trap with its library's first number"),
- ("hl_dump gives every library the first base", M + "hl_dump.c", "HL_LIB_BASE(HL_LIB_INDEX)", "HL_NR_BASE", "host_legs.sh", "the test library (index 14) does not start"),
+ ("hl_dump gives every library the first base", M + "hl_dump.c", 'printf("base 0x%08x\\n", HL_LIB_BASE(HL_LIB_INDEX))', 'printf("base 0x%08x\\n", HL_NR_BASE)', "host_legs.sh", "the test library (index 14) does not start"),
  ("the checker accepts 4097 functions", T + "/hostlib_gen_check.py", "if len(names) > span:", "if len(names) > span + 1:", "gen_check_test.sh", "4097 functions were accepted"),
 ]
 

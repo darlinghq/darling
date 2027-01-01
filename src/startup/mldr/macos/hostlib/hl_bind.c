@@ -33,7 +33,7 @@ int hl_stub_verify(const struct macho_image *img, const struct hl_table *t)
 	const uint8_t *p = (const uint8_t *)(uintptr_t)host;
 	uint64_t v = 0;
 	for (int i = 0; i < 8; i++) v = v << 8 | p[i];
-	return v == hl_abi_hash(t->lib) ? 1 : -1;
+	return v == hl_abi_hash(t->lib, HL_LIB_BASE(t->index)) ? 1 : -1;
 }
 
 static const struct lib *bind_lib(const struct emu_hl_library *lib, int abi, char *err, size_t en)

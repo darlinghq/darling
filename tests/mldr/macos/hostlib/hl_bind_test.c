@@ -49,7 +49,7 @@ static void hash(void)
 	struct macho_image img;
 	memset(&img, 0, sizeof img);
 	img.host_base = BASE;
-	uint64_t h = hl_abi_hash(LIB);
+	uint64_t h = hl_abi_hash(LIB, HL_LIB_BASE(IDX));
 	for (int i = 0; i < 8; i++) datum[i] = (uint8_t)(h >> (56 - 8 * i));
 	absent = unreadable = 0;
 	CHECK(hl_stub_verify(&img, &TAB) == 1); /* most significant byte first */
@@ -64,6 +64,16 @@ static void hash(void)
 	unreadable = 0; absent = 1;
 	CHECK(hl_stub_verify(&img, &TAB) == 0);
 	absent = 0;
+
+	/* the same functions at another base, or under another name, are another library: the hash differs and verify refuses */
+	const struct hl_table other_base = { IDX - 1, LIB, 0 };
+	CHECK(hl_abi_hash(LIB, HL_LIB_BASE(IDX - 1)) != h && hl_stub_verify(&img, &other_base) == -1);
+	CHECK(hl_abi_hash(LIB, HL_LIB_BASE(IDX) + 1) != h && hl_abi_hash(LIB, HL_NR_BASE) != h);
+	struct emu_hl_library renamed = *LIB;
+	renamed.name = "trivial2";
+	const struct hl_table other_name = { IDX, &renamed, 0 };
+	CHECK(hl_abi_hash(&renamed, HL_LIB_BASE(IDX)) != h && hl_stub_verify(&img, &other_name) == -1);
+	CHECK(hl_stub_verify(&img, NULL) == -1); /* a stub datum, and no table at all */
 }
 
 /* The fake engine: eight 64-bit arguments and a result. */
