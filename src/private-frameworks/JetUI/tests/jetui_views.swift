@@ -251,17 +251,17 @@ func label(_ text: String) -> NSTextField {
         NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 100), styleMask: [.titled, .resizable],
                  backing: .buffered, defer: true)
     }
-    let sized = plainWindow(), other = plainWindow()
+    let sizedWindow = plainWindow(), otherWindow = plainWindow()
     let resizing = Watching(nibName: nil, bundle: nil)
     resizing.view = NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 10))
-    sized.contentView?.addSubview(resizing.view)
+    sizedWindow.contentView?.addSubview(resizing.view)
     resizing.viewDidAppear()
     check("traits on appearing", resizing.changes == [true])
-    sized.setContentSize(NSSize(width: 1000, height: 100))
+    sizedWindow.setContentSize(NSSize(width: 1000, height: 100))
     check("resize past 600 reports once", resizing.changes == [true, false])
-    sized.setContentSize(NSSize(width: 900, height: 100))
+    sizedWindow.setContentSize(NSSize(width: 900, height: 100))
     check("resize above 600 is quiet", resizing.changes == [true, false])
-    other.setContentSize(NSSize(width: 300, height: 100))
+    otherWindow.setContentSize(NSSize(width: 300, height: 100))
     check("another window is quiet", resizing.changes == [true, false])
 }
 
