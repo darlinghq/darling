@@ -141,21 +141,18 @@ static void scroll_to(struct iigs_managers *managers, struct iigs_control *contr
 	}
 }
 
-static short bar_width(const struct iigs_managers *managers)
-{
-	/* GUESS: use the same vertical scrollbar thickness as the other controls. */
-	return managers->qd->master_scb & IIGS_SCB_640 ? 16 : 8;
-}
+/* GUESS: the bar is as wide as the other scroll bars that Darling draws, in both modes; a narrower one has arrows cut off. */
+enum { LIST_BAR_WIDTH = 16 };
 
 static short coordinate(int value)
 {
 	return (short)(value < SHRT_MIN ? SHRT_MIN : value > SHRT_MAX ? SHRT_MAX : value);
 }
 
-static Rect bar_rect(const struct iigs_managers *managers, Rect rect)
+static Rect bar_rect(Rect rect)
 {
 	rect.left = coordinate((int)rect.right - 1);
-	rect.right = coordinate((int)rect.left + bar_width(managers));
+	rect.right = coordinate((int)rect.left + LIST_BAR_WIDTH);
 	return rect;
 }
 
@@ -175,7 +172,7 @@ void iigs_list_resize(struct iigs_managers *managers, struct iigs_control *contr
 	iigs_write(record + CTL_DATA, 2, view);
 	uint8_t *bar = iigs_control_record(managers, iigs_list_bar(managers, control));
 	if (bar) {
-		Rect adjusted = bar_rect(managers, rect);
+		Rect adjusted = bar_rect(rect);
 		iigs_pack_rect(bar + CTL_RECT, &adjusted);
 	}
 	scroll_to(managers, control, list_first(control, record));
@@ -221,7 +218,7 @@ uint16_t iigs_list_make(struct iigs_invocation *call, struct iigs_managers *mana
 		return IIGS_MM_HANDLE;
 	Rect rect = iigs_unpack_rect(record + CTL_RECT);
 	if (spec->type & IIGS_LIST_INSIDE)
-		rect.right = coordinate((int)rect.right - bar_width(managers) + 1);
+		rect.right = coordinate((int)rect.right - LIST_BAR_WIDTH + 1);
 	int height = rect.bottom - rect.top;
 	if (rect.right <= rect.left || height < 2)
 		return 0x0411;
@@ -242,7 +239,7 @@ uint16_t iigs_list_make(struct iigs_invocation *call, struct iigs_managers *mana
 	iigs_write(record + LIST_DRAW, 4, spec->draw);
 	iigs_write(record + LIST_HEIGHT, 2, spec->height);
 	iigs_write(record + LIST_STRIDE, 2, spec->stride);
-	struct iigs_control_spec bar = {.window = control->window, .proc = 0x06000000, .rect = bar_rect(managers, rect),
+	struct iigs_control_spec bar = {.window = control->window, .proc = 0x06000000, .rect = bar_rect(rect),
 		.color = spec->bar_color, .flag = (uint16_t)(record[CTL_FLAG] & CTL_INVISIBLE)};
 	uint32_t handle;
 	error = iigs_control_new(call, managers, &bar, &handle);
