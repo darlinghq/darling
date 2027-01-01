@@ -56,5 +56,6 @@ gmutate() { # name file sed-expression
 gmutate heap_lock_removed libsystem_malloc.c 's/^\tlibsystem_lock(&heap_lock);//;s/^\tlibsystem_unlock(&heap_lock);//'
 gmutate errno_shared libsystem_thread.c 's/^\treturn t ? &t->err : &fallback_errno;/\treturn \&fallback_errno;/'
 gmutate stdio_locks_off libc/glue/glue.c 's/^int __lockfile(FILE \*f)$/int __lockfile_unused(FILE *f)/;s/^void __unlockfile(FILE \*f)$/void __unlockfile_unused(FILE *f)/;s/^void __ofl_unlock(void) { libsystem_unlock(&ofl_lock_word); }/&\nint __lockfile(FILE *f) { (void)f; return 0; }\nvoid __unlockfile(FILE *f) { (void)f; }/'
-gmutate putc_thread_pointer libc/shim/pthread_impl.h 's/^#define __pthread_self.*/#include_next "pthread_impl.h"/'
+# build_libc.sh refuses objects that read the thread pointer; MUSL_UNPINNED=1 lets this copy through, so the guest shows the damage
+MUSL_UNPINNED=1 gmutate putc_thread_pointer libc/shim/pthread_impl.h 's/^#define __pthread_self.*/#include_next "pthread_impl.h"/'
 echo "libc_threads PASS"
