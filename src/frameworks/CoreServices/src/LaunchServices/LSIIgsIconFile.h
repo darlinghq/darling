@@ -39,10 +39,6 @@ struct IIgsIconFile {
 };
 
 __attribute__((visibility("hidden")))
-int LSIIgsMapFileType(uint32_t type, uint32_t creator, uint16_t *proType, uint16_t *aux);
-__attribute__((visibility("hidden")))
-size_t LSIIgsSuffixLength(const char *name, size_t length, uint16_t *type, uint16_t *aux);
-__attribute__((visibility("hidden")))
 int LSIIgsNameOrder(const char *a, const char *b);
 __attribute__((visibility("hidden")))
 uint32_t LSIIgsReadBE32(const uint8_t *bytes);
@@ -61,5 +57,8 @@ __attribute__((visibility("hidden")))
 uint8_t *LSIIgsMakeIconFamily(const struct IIgsIconRecord *record, size_t *length);
 __attribute__((visibility("hidden")))
 uint8_t *_LSCopyIIgsIconData(const char *path, uint32_t type, uint32_t creator, size_t *length);
+// The ProDOS type of an open file; 0 when nothing gives it one.
+__attribute__((visibility("hidden")))
+int _LSGetIIgsFileType(const char *path, int fd, uint16_t *type, uint16_t *aux);
 
 #endif
