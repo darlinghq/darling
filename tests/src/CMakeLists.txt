@@ -622,6 +622,7 @@ darling_guest_test(carbon_menu_look LIBRARIES Carbon)
 set(carbon_window_tests carbon_cgevent_stream carbon_popup_quick_click carbon_window_placement carbon_menus_same_id carbon_menu_keys_after carbon_key_events
 	carbon_window_focus carbon_menu_empty_bar_click carbon_window_screen_edge)
 darling_guest_test(carbon_cgevent_stream LIBRARIES Carbon ApplicationServices CoreFoundation)
+darling_guest_test(carbon_acquire_matching_cgevent ARCHS x86_64 i386 arm64 LIBRARIES Carbon)
 darling_guest_test(carbon_popup_quick_click DISPLAY LIBRARIES Carbon)
 darling_guest_test(carbon_window_placement DISPLAY LIBRARIES Carbon)
 darling_guest_test(carbon_menus_same_id DISPLAY LIBRARIES Carbon)
