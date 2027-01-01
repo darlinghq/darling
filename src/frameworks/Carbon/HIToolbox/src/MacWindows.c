@@ -9241,6 +9241,43 @@ __attribute__((constructor)) static void registerShownRegion(void)
 {
 	_QDSetPortShownRegionProc(windowShownRegion);
 }
+
+extern void _QDSetPaletteUpdateProc(void (*proc)(void));
+extern Boolean _QDPaletteWantsUpdate(WindowRef window, Boolean frontmost);
+
+// ActivatePalette changed the screen's colors: update events for the windows whose palettes ask for them
+static void paletteUpdates(void)
+{
+	WindowRef front = FrontWindow();
+	ItemCount count = 0, used = 0;
+
+	pthread_mutex_lock(&g_lock);
+	for (struct OpaqueWindowPtr* w = g_windows; w; w = w->next)
+		count++;
+	WindowRef* windows = calloc(count + 1, sizeof(*windows));
+	for (struct OpaqueWindowPtr* w = g_windows; windows && w; w = w->next)
+	{
+		if (w->port && w->visible && !w->collapsed && !w->appHidden)
+			windows[used++] = w;
+	}
+	pthread_mutex_unlock(&g_lock);
+
+	for (ItemCount i = 0; i < used; i++)
+	{
+		Rect bounds;
+
+		if (!_QDPaletteWantsUpdate(windows[i], windows[i] == front))
+			continue;
+		GetPortBounds(windows[i]->port, &bounds);
+		InvalWindowRect(windows[i], &bounds);
+	}
+	free(windows);
+}
+
+__attribute__((constructor)) static void registerPaletteUpdates(void)
+{
+	_QDSetPaletteUpdateProc(paletteUpdates);
+}
 #endif
 
 // CalcVisBehind: CalcVis for the window and every window behind it (clobbered, the part of the desktop that changed, in global
