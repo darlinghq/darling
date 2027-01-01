@@ -38,6 +38,8 @@
 // GUESS: limits far above what a real table of contents has.
 static const NSUInteger maximumDepth = 64;
 static const NSUInteger maximumItems = 100000;
+// Of the titles and addresses of one document: over 600 bytes for each of the most items there can be.
+static const size_t maximumTextBytes = 64 << 20;
 
 static char outlineRootKey;
 
@@ -67,6 +69,7 @@ static BOOL visit(CFMutableSetRef seen, const void *object)
     // Many items may share one string object: what it makes is made once and shared.
     CFMutableDictionaryRef _labels, _urls; // string -> NSString or NSURL, NSNull if it makes none
     NSMutableIndexSet *_unreadablePages;
+    size_t _textBytes; // of the file's text, how much may still be converted
     BOOL _raised;
 }
 - (instancetype)initWithDocument:(PDFDocument *)document;
@@ -79,6 +82,7 @@ static BOOL visit(CFMutableSetRef seen, const void *object)
 {
     if ((self = [super init])) {
         _document = document;
+        _textBytes = maximumTextBytes;
         _labels = CFDictionaryCreateMutable(NULL, 0, NULL, &kCFTypeDictionaryValueCallBacks);
         _urls = CFDictionaryCreateMutable(NULL, 0, NULL, &kCFTypeDictionaryValueCallBacks);
         _unreadablePages = [[NSMutableIndexSet alloc] init];
@@ -253,7 +257,7 @@ static BOOL visit(CFMutableSetRef seen, const void *object)
     if (isName || CGPDFObjectGetValue(object, kCGPDFObjectTypeString, &string)) {
         object = NULL;
         if (isName) {
-            if (CGPDFDictionaryGetDictionary(_catalog, "Dests", &dictionary))
+            if (DarlingPDFIsShortName(name) && CGPDFDictionaryGetDictionary(_catalog, "Dests", &dictionary))
                 CGPDFDictionaryGetObject(dictionary, name, &object);
         } else {
             if (!_namesRead)
@@ -273,10 +277,22 @@ static BOOL visit(CFMutableSetRef seen, const void *object)
     return nil;
 }
 
+// Counted against the document's limit.
+- (BOOL)takeTextOfString:(CGPDFStringRef)string
+{
+    size_t length = CGPDFStringGetLength(string);
+    if (length > _textBytes)
+        return NO;
+    _textBytes -= length;
+    return YES;
+}
+
 - (NSString *)labelFromString:(CGPDFStringRef)string
 {
     id label = (id)CFDictionaryGetValue(_labels, string);
     if (!label) {
+        if (![self takeTextOfString: string])
+            return nil;
         NSString *text = (NSString *)CGPDFStringCopyTextString(string);
         label = text ? (id)text : (id)[NSNull null];
         CFDictionaryAddValue(_labels, string, label);
@@ -289,6 +305,8 @@ static BOOL visit(CFMutableSetRef seen, const void *object)
 {
     id url = (id)CFDictionaryGetValue(_urls, string);
     if (!url) {
+        if (![self takeTextOfString: string])
+            return nil;
         NSString *text = [[NSString alloc] initWithData: stringBytes(string) encoding: NSUTF8StringEncoding];
         url = [text length] ? (id)[NSURL URLWithString: text] : nil;
         if (!url)
