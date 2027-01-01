@@ -248,7 +248,9 @@ typedef struct { dh_win' '	pump(w);
 typedef struct { dh_win'
 		;;
 	draw)
-		section draw draw_test 41
+		[ ${#SAN[@]} -eq 0 ] && export DH_BENCH=1 # timings are only taken without a sanitizer
+		section draw draw_test 47
+		unset DH_BENCH
 		d() { mut draw_test dh_draw.c "$@"; }
 		d "damage: a surface gets the damage drawn into the other one too" 'd->sf[k].dmg = (box){ 0, 0, 0, 0 };' 'd->sf[0].dmg = d->sf[1].dmg = (box){ 0, 0, 0, 0 };'
 		d "a size change drawn with a small box gives the whole frame" 'd->sf[i].dmg = full; }' 'd->sf[i].dmg = (box){ 0, 0, 0, 0 }; }' 'd->pend = full;' '(void)full;'
@@ -267,6 +269,10 @@ typedef struct { dh_win'
 		d "hostile box" '	if (b->x1 > w) b->x1 = w;
 	if (b->y1 > h) b->y1 = h;' '	(void)w; (void)h;'
 		d "crc: the result is the CRC of the finished surface" 'c = crc_tab[(c ^ p[j * stride + i]) & 0xFF] ^ (c >> 8);' 'c = crc_tab[(c ^ p[j * stride + i]) & 0xFF] ^ (c >> 7);'
+		d "changed field" 'box_clip(&d->pend, w, h);
+			box_add' 'box_clip(&d->pend, DHW_LOAD(&r->w), DHW_LOAD(&r->h));
+			box_add' '		box_clip(&dmg, w, h);' '		box_clip(&dmg, DHW_LOAD(&r->w), DHW_LOAD(&r->h));'
+		muttsan draw_test dh_draw.c "a draw copies without the region lock" '		if (!lock_region(d)) {' '		if (!lock_region(d) && 0) {'
 		;;
 	esac
 done

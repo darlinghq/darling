@@ -21,7 +21,7 @@ static dhw_region *R; static uint32_t MW, MH;
 static dhd *D; static dhd_limit LC, LP;
 static IOSurfaceRef last; static int nho; static uint32_t ho_w, ho_h, ho_bad;
 static uint64_t clk, clk_calls, clk_step = 500000;
-static int touch_seen, touch_locked, flip_left; static uint32_t flip_w[4], flip_h[4];
+static int read_poke; static int touch_seen, touch_locked, flip_left; static uint32_t flip_w[4], flip_h[4];
 
 static void on_ho(void *ctx, IOSurfaceRef s, uint32_t w, uint32_t h, uint32_t sc) {
 	(void)ctx; (void)sc;
@@ -32,8 +32,9 @@ static void on_ho(void *ctx, IOSurfaceRef s, uint32_t w, uint32_t h, uint32_t sc
 static uint64_t on_clk(void *ctx) { (void)ctx; clk_calls++; return clk += clk_step; }
 static void on_trace(void *ctx, int ev) {
 	(void)ctx;
+	if (ev == DHD_T_READ && read_poke) { R->w = 200; R->h = 200; read_poke = 0; } // the guest changes the size right after the provider read it
 	if (ev == DHD_T_TOUCH) { // the guest presents a new size while the new surfaces are made
-		touch_seen++; if (R->lock == DHW_LOCK_PROVIDER) touch_locked++;
+		touch_seen++; if (__atomic_load_n(&R->lock, __ATOMIC_RELAXED) == DHW_LOCK_PROVIDER) touch_locked++;
 		if (flip_left) { flip_left--; R->w = flip_w[flip_left]; R->h = flip_h[flip_left]; }
 	}
 }
@@ -178,6 +179,15 @@ static void test_bad(void) {
 	CHECK("an empty or inverted box draws nothing", draw(&h2, &o) == DHD_IDLE && draw(&h3, &o) == DHD_IDLE);
 }
 
+static void test_changed(void) {
+	dhd_result o; dhw_frame f = F(50, 50, 0, 0, 50, 50); cur = "changed field";
+	setup(200, 200, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, 1ull << 30, 0);
+	put(0, 0, 200, 200); hdr(50, 50, 100); draw(&f, &o); on_screen();
+	hdr(50, 50, 100); f = F(200, 200, 0, 0, 200, 200); read_poke = 1; draw(&f, &o);
+	R->w = 50; R->h = 50;
+	CHECK("a size field changed after it was read is not read again", o.status == DHD_DREW && o.w == 50 && diff(last, 50, 50, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL) == 0);
+}
+
 static void test_limit(void) {
 	dhd_result o; dhw_frame f = F(64, 64, 0, 0, 64, 64); uint64_t pair = 2ull * dhw_stride(64) * 64;
 	cur = "limit"; setup(128, 128, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, pair, 0);
@@ -209,9 +219,138 @@ static void test_crc(void) {
 	CHECK("crc: the result is the CRC of the finished surface, padding left out", ok && o.crc == rc && rc == dhd_surface_crc(last, 70, 33));
 }
 
+// 1,000 presents through the real publish function: same size, new size, new scale, merged presents, surfaces not put on screen in time.
+static void test_random(void) {
+	enum { N = 200 };
+	uint32_t *g = malloc((size_t)N * N * 4), cw = 0, ch = 0, cs = 100; int drew = 0, bad = 0, first_bad = -1;
+	static const dhw_wait W = { 1000, NULL, NULL };
+	cur = "random"; seed = 7; setup(N, N, DH_PIX_ARGB_BE, DH_ALPHA_OPAQUE_X, 1ull << 30, 0);
+	for (int it = 0; it < 1000; it++) {
+		if (rnd() % 4) on_screen();
+		for (int k = 1 + rnd() % 2; k > 0; k--) {
+			uint32_t w = cw, h = ch, sc = cs; dh_rect rc[3]; uint32_t n = rnd() % 4;
+			if (!cw || rnd() % 6 == 0) { w = 1 + rnd() % N; h = 1 + rnd() % N; n = 0; }
+			if (rnd() % 20 == 0) { sc = 50 + rnd() % 351; }
+			if (w != cw || h != ch || sc != cs) n = 0;
+			if (n == 0) for (size_t i = 0; i < (size_t)w * h; i++) g[i] = rnd();
+			for (uint32_t i = 0; i < n; i++) {
+				rc[i].x = rnd() % w; rc[i].y = rnd() % h; rc[i].w = 1 + rnd() % (w - rc[i].x); rc[i].h = 1 + rnd() % (h - rc[i].y);
+				for (int j = rc[i].y; j < rc[i].y + rc[i].h; j++) for (int x = rc[i].x; x < rc[i].x + rc[i].w; x++) g[(size_t)j * w + x] = rnd();
+			}
+			dh_present_desc pd = { w, h, w, sc, 0 };
+			if (dhw_publish(R, N, N, &pd, g, w * h * 4, rc, n, 0, &W) != DH_OK) { bad++; continue; }
+			cw = w; ch = h; cs = sc;
+		}
+		dhw_frame f; int st = dhw_take(R, N, N, &f); dhd_result o; int before = nho;
+		if (draw(st == DHW_TAKEN ? &f : NULL, &o) == DHD_DREW) { drew++; if (diff(last, R->w, R->h, DH_PIX_ARGB_BE, DH_ALPHA_OPAQUE_X) != 0 && first_bad < 0) first_bad = it; }
+		else if (nho != before) bad++;
+	}
+	on_screen(); dhd_result o;
+	while (draw(NULL, &o) == DHD_DREW) { on_screen(); if (diff(last, R->w, R->h, DH_PIX_ARGB_BE, DH_ALPHA_OPAQUE_X) != 0 && first_bad < 0) first_bad = 1000; }
+	CHECK("random: every surface drawn equals the region's pixels", drew > 300 && first_bad < 0 && bad == 0);
+	free(g);
+}
+
+// One thread presents one colour per frame as fast as it can; every surface drawn must have one colour.
+static atomic_int stop; static uint32_t T_N = 64;
+static void *presenter(void *a) {
+	(void)a; uint32_t *img = malloc((size_t)T_N * T_N * 4); static const dhw_wait W = { 1u << 28, NULL, NULL };
+	for (uint32_t c = 1; !atomic_load(&stop); c++) {
+		for (size_t i = 0; i < (size_t)T_N * T_N; i++) img[i] = c * 0x01010101u;
+		dh_present_desc pd = { T_N, T_N, T_N, 100, 0 };
+		dhw_publish(R, T_N, T_N, &pd, img, T_N * T_N * 4, 0, 0, 0, &W);
+		sched_yield();
+	}
+	free(img); return 0;
+}
+static int uniform(IOSurfaceRef s) {
+	IOSurfaceLock(s, kIOSurfaceLockReadOnly, NULL); const uint8_t *b = IOSurfaceGetBaseAddress(s); int ok = 1;
+	for (uint32_t y = 0; y < T_N && ok; y++) for (uint32_t x = 0; x < T_N; x++) if (memcmp(b + y * IOSurfaceGetBytesPerRow(s) + x * 4, b, 4)) { ok = 0; break; }
+	IOSurfaceUnlock(s, kIOSurfaceLockReadOnly, NULL); return ok;
+}
+static void test_threads(void) {
+	cur = "threads"; setup(T_N, T_N, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, 1ull << 30, 0);
+	pthread_t t; atomic_store(&stop, 0); pthread_create(&t, 0, presenter, 0);
+	int drew = 0, torn = 0;
+	for (int it = 0; it < 400000 && drew < 300; it++) {
+		on_screen(); dhw_frame f; dhd_result o; int st = dhw_take(R, T_N, T_N, &f);
+		if (draw(st == DHW_TAKEN ? &f : NULL, &o) == DHD_DREW) { drew++; if (!uniform(last)) torn++; }
+		sched_yield();
+	}
+	atomic_store(&stop, 1); pthread_join(t, 0);
+	CHECK("threads: every surface drawn while the guest presents has one colour", drew >= 300 && torn == 0);
+}
+
+// A guest thread writes random header fields, the lock word and (without ThreadSanitizer) pixels while the provider draws.
+#ifndef __has_feature
+#define __has_feature(x) 0
+#endif
+#if defined(__SANITIZE_THREAD__) || __has_feature(thread_sanitizer)
+#define SCRIBBLE_PIXELS 0
+#else
+#define SCRIBBLE_PIXELS 1
+#endif
+static uint32_t hval(uint32_t *s) {
+	*s = *s * 1664525u + 1013904223u; uint32_t r = *s >> 8;
+	switch (r % 7) { case 0: return 0; case 1: return 1; case 2: return r % 300; case 3: return 200; case 4: return 201; case 5: return 0xFFFFFFFFu; default: return r * 2654435761u; }
+}
+static void *scribbler(void *a) {
+	(void)a; uint32_t s = 99; uint32_t *f = &R->w;
+	while (!atomic_load(&stop)) {
+		uint32_t o = hval(&s) % 9; __atomic_store_n(f + o, hval(&s), __ATOMIC_RELAXED); // w h scale_pct present_count x0 y0 x1 y1 notify
+		if (hval(&s) % 5 == 0) __atomic_store_n(&R->lock, hval(&s) % 3, __ATOMIC_RELAXED);
+		if (SCRIBBLE_PIXELS) ((uint8_t *)R)[DHW_OFF_PIXELS + hval(&s) % (dhw_stride(200) * 200)] = (uint8_t)hval(&s);
+		if (hval(&s) % 16 == 0) sched_yield();
+	}
+	return 0;
+}
+static void test_hostile(void) {
+	enum { N = 200 };
+	static const dhw_wait W = { 20, NULL, NULL };
+	cur = "hostile"; seed = 3; setup(N, N, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, 1ull << 30, 0);
+	uint32_t *g = malloc((size_t)N * N * 4); for (size_t i = 0; i < (size_t)N * N; i++) g[i] = rnd();
+	pthread_t t; atomic_store(&stop, 0); pthread_create(&t, 0, scribbler, 0);
+	int bad_status = 0, bad_pad = 0, drew = 0;
+	for (int it = 0; it < 2000; it++) {
+		uint32_t w = 1 + rnd() % N, h = 1 + rnd() % N; dh_present_desc pd = { w, h, w, 100, 0 };
+		dhw_publish(R, N, N, &pd, g, w * h * 4, 0, 0, 0, &W);
+		dhw_frame f; int st = dhw_take(R, N, N, &f); dhd_result o; on_screen();
+		int rc = draw(st == DHW_TAKEN ? &f : NULL, &o);
+		if (rc < DHD_DREW || rc > DHD_ERR || rc == DHD_ERR || rc == DHD_LIMIT) bad_status++;
+		if (rc == DHD_DREW) {
+			drew++; IOSurfaceLock(last, kIOSurfaceLockReadOnly, NULL); const uint8_t *b = IOSurfaceGetBaseAddress(last); size_t s = IOSurfaceGetBytesPerRow(last);
+			for (uint32_t y = 0; y < IOSurfaceGetHeight(last); y++) for (size_t i = IOSurfaceGetWidth(last) * 4; i < s; i++) if (b[y * s + i]) bad_pad++;
+			IOSurfaceUnlock(last, kIOSurfaceLockReadOnly, NULL);
+		}
+	}
+	atomic_store(&stop, 1); pthread_join(t, 0); free(g);
+	CHECK("hostile: the scribbling guest never makes a draw fail or leave the region", bad_status == 0);
+	CHECK("hostile: no surface is handed over larger than the window's maximum", ho_bad == 0 && drew > 0);
+	CHECK("hostile: no byte outside the frame's pixels is written", bad_pad == 0);
+}
+
+static uint64_t tnow(void) { return clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW); }
+static uint64_t t_lock, t_hold;
+static void on_trace2(void *ctx, int ev) { on_trace(ctx, ev); if (ev == DHD_T_LOCKED) t_lock = tnow(); }
+static void on_ho2(void *ctx, IOSurfaceRef s, uint32_t w, uint32_t h, uint32_t sc) { t_hold = tnow() - t_lock; on_ho(ctx, s, w, h, sc); }
+// Reported, never asserted: the time of whole-frame and damage draws, and how long the region lock is held by the first and the later ones.
+static void bench(uint32_t w, uint32_t h, uint32_t dw, uint32_t dh, const char *what) {
+	setup(w, h, DH_PIX_ARGB_BE, DH_ALPHA_OPAQUE_X, 1ull << 34, 0);
+	dhd_cfg c = { R, w, h, DH_PIX_ARGB_BE, DH_ALPHA_OPAQUE_X, &LC, &LP, { 0, on_ho2, on_clk, on_trace2 }, 0 };
+	dhd_free(D); D = dhd_new(&c);
+	memset(rpx(0, 0), 0x55, (size_t)dhw_stride(w) * h); hdr(w, h, 100); dhw_frame f = F(w, h, 0, 0, w, h); dhd_result o;
+	uint64_t t0 = tnow(); draw(&f, &o); uint64_t first = tnow() - t0, hold1 = t_hold; on_screen();
+	uint64_t best = ~0ull, hold = 0; f = F(w, h, 0, 0, dw, dh);
+	for (int i = 0; i < 20; i++) {
+		hdr(w, h, 100); t0 = tnow(); draw(&f, &o); uint64_t d = tnow() - t0; if (d < best) { best = d; hold = t_hold; } on_screen();
+	}
+	printf("info %s: first draw %.2f ms (lock held %.2f ms), %ux%u draw best of 20 %.3f ms (lock held %.3f ms)\n", what, first / 1e6, hold1 / 1e6, dw, dh, best / 1e6, hold / 1e6);
+}
+
 int main(void) {
 	signal(SIGSEGV, on_segv); signal(SIGBUS, on_segv);
-	test_basic(); test_damage(); test_owner(); test_lock(); test_bad(); test_limit(); test_crc();
+	test_basic(); test_damage(); test_owner(); test_lock(); test_bad(); test_changed(); test_limit(); test_crc(); test_random(); test_threads(); test_hostile();
+	if (getenv("DH_BENCH")) { cur = "bench"; bench(1440, 900, 1440, 900, "1440x900 whole frame"); bench(1440, 900, 64, 64, "1440x900 window"); bench(4096, 4096, 4096, 4096, "4096x4096 whole frame"); }
 	if (D) dhd_free(D);
 	printf("draw_test: %s\n", fails ? "FAILED" : "ok");
 	return fails ? 1 : 0;
