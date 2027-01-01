@@ -2,26 +2,27 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # The window calls of the client library (client/dh_client_window.c), host side: tests/window/win_client.c against a dh-provider process that
 # has the window kind, and the native guest library build. One section per mode of win_client, each with its mutations.
-# Usage: client.sh [--host arm64|x86_64] [--san address|thread|undefined] [--no-mut] [api|present|events|thread|lock|two|overflow|kill|killwait|killlock|multi|fake|reap|foreign|fork|guest|plant]...
+# Usage: client.sh [--host arm64|x86_64] [--san address|thread|undefined] [--no-mut] [api|present|events|thread|lock|two|overflow|kill|killwait|killlock|multi|fake|reap|foreign|fork|shipped|guest|plant]...
 # One line per case (ok, or FAIL name), then one line per mutation (caught, or NOT CAUGHT). Exit 1 if a case failed, a case count differs from the
 # expected one, or a mutation was not caught. A mutation is caught only if the test exits 1 and prints "FAIL <case>": a signal is a harness error.
-# The provider is built here from copies: the window kind is added to kinds[] (the shipped dh_channel.c is not changed).
+# The provider is built here from copies: the window kind is added to kinds[] (the shipped dh_channel.c is not changed). Section shipped runs the api
+# cases against the provider as tools/build_host.sh makes it: a window kind that is missing there ends the connection.
 set -uo pipefail
 D="$(cd "$(dirname "$0")/../.." && pwd)"; REPO="$(cd "$D/../../.." && pwd)"; MLDR="$REPO/src/startup/mldr/macos"; MS="$MLDR/machsrv"
 . "$MLDR/host/host_arch.sh"
 ARCH=$HOST_ARCH; SAN=(); MUTS=1; SECTIONS=()
-usage() { echo "usage: client.sh [--host arm64|x86_64] [--san address|thread|undefined] [--no-mut] [api|present|events|thread|lock|two|overflow|kill|killwait|killlock|multi|fake|reap|foreign|fork|guest|plant]..." >&2; exit 2; }
+usage() { echo "usage: client.sh [--host arm64|x86_64] [--san address|thread|undefined] [--no-mut] [api|present|events|thread|lock|two|overflow|kill|killwait|killlock|multi|fake|reap|foreign|fork|shipped|guest|plant]..." >&2; exit 2; }
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--host) shift; ARCH=${1:-}; case "$ARCH" in arm64 | x86_64) ;; *) usage ;; esac ;;
 	--san) shift; case "${1:-}" in address | thread | undefined) SAN=(-fsanitize="$1") ;; *) usage ;; esac ;;
 	--no-mut) MUTS=0 ;;
-	api | present | events | thread | lock | two | overflow | kill | killwait | killlock | multi | fake | reap | foreign | fork | guest | plant) SECTIONS+=("$1") ;;
+	api | present | events | thread | lock | two | overflow | kill | killwait | killlock | multi | fake | reap | foreign | fork | shipped | guest | plant) SECTIONS+=("$1") ;;
 	*) usage ;;
 	esac
 	shift
 done
-[ ${#SECTIONS[@]} -gt 0 ] || { SECTIONS=(api present events thread lock two overflow kill killwait killlock multi fake reap guest); [ ${#SAN[@]} -eq 0 ] || SECTIONS+=(plant); }
+[ ${#SECTIONS[@]} -gt 0 ] || { SECTIONS=(api present events thread lock two overflow kill killwait killlock multi fake reap shipped guest); [ ${#SAN[@]} -eq 0 ] || SECTIONS+=(plant); }
 RUN="$(mktemp -d "${TMPDIR:-/tmp}/dh-client-$ARCH.XXXXXX")" || exit 2
 trap '[ -n "${DH_KEEP:-}" ] || rm -rf "$RUN"' EXIT
 SRC="$RUN/src"; mkdir "$SRC" || exit 2
@@ -305,6 +306,12 @@ int32_t dh_present('
 	{ volatile int big = 0x7fffffff; big = big + argc; }' ;;
 		*) echo "ok   nothing planted for this sanitizer" ;;
 		esac
+		;;
+	shipped)
+		[ -x "$SRC/win_client" ] || build "$SRC" || { echo "FAIL build: $(head -8 "$SRC/build.log")"; bad=$((bad + 1)); continue; }
+		mkdir "$RUN/shipped" && cp "$SRC/win_client" "$RUN/shipped/"
+		bash "$D/tools/build_host.sh" "$ARCH" "$RUN/shipped" > "$RUN/shipped/build.log" 2>&1 || { echo "FAIL shipped: $(head -8 "$RUN/shipped/build.log")"; bad=$((bad + 1)); continue; }
+		SD="$RUN/shipped" section api 60
 		;;
 	guest)
 		LS="$MLDR/libsystem"
