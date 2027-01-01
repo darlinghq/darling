@@ -3344,13 +3344,13 @@ if (TARGET AccountsUI AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
-# IOSurface shared by Metal and OpenGL
-if (TARGET Metal)
+# IOSurface shared by Metal and OpenGL. The target Metal comes later than these tests, so the condition is that of src/CMakeLists.txt.
+if (COMPONENT_dev_gui_common AND BUILD_METAL)
 	darling_guest_test(cgl_iosurface_metal_write ARCHS x86_64 i386 arm64 LIBRARIES Metal IOSurface OpenGL CoreFoundation)
 endif()
 
 # Draws and dispatches by the thousand, in consecutive frames and with command buffers in flight together
-if (TARGET Metal)
+if (COMPONENT_dev_gui_common AND BUILD_METAL)
 	darling_guest_test(metal_many_draws ARCHS x86_64 i386 arm64 LIBRARIES Metal Foundation)
 endif()
 
