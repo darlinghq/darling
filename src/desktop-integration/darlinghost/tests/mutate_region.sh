@@ -23,6 +23,7 @@ ONLY="$*"
 mut round-no-limit provider/dh_region.c 's/if (!bytes || bytes > DH_REGION_MAX) return 0;/if (!bytes) return 0;/' region 'round: (one byte over|2\^32|UINT64)'
 mut destroy-keeps-entry provider/dh_region.c 's/if (r->entry) mach_port_deallocate(TASK, r->entry);//' region 'destroy: no entry left'
 mut destroy-keeps-mapping provider/dh_region.c 's/if (r->addr) mach_vm_deallocate/if (0) mach_vm_deallocate/' region 'destroy: the mapping is gone'
+mut region-inherited provider/dh_region.c 's/VM_PROT_READ | VM_PROT_WRITE, VM_INHERIT_NONE)/VM_PROT_READ | VM_PROT_WRITE, VM_INHERIT_SHARE)/' region 'fork: '
 mut readonly-is-writable provider/dh_region.c 's/off, VM_PROT_READ, ro/off, VM_PROT_READ | VM_PROT_WRITE, ro/' region 'readonly: cannot'
 mut readonly-no-bounds provider/dh_region.c 's/ || n > r->size - off) return DH_E_INVAL;/) return DH_E_INVAL;/' region 'readonly: (past the end|off past)'
 mut create-not-zero-sized provider/dh_region.c 's/uint32_t n = dh_region_round(bytes);/uint32_t n = bytes % DH_REGION_UNIT ? (uint32_t)bytes : dh_region_round(bytes);/' region 'create: the size is rounded'

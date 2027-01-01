@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 
 #define SZ (16ul << 10)
 static sigjmp_buf J;
@@ -55,6 +56,34 @@ static int run(unsigned mode)
 	return 0;
 }
 
+// The shared bytes end exactly at the end of a mapping with nothing mapped behind it (and another window starts at the start of a mapping with
+// nothing before it): a read or write past the end of the n bytes, even of one byte, is a signal here. Ordinary memory; the private side is odd.
+static int edge(void)
+{
+	char *m = mmap(0, 3 * SZ, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+	if (m == MAP_FAILED || munmap(m, SZ) || munmap(m + 2 * SZ, SZ)) { printf("FAIL edge: no mapping\n"); return 1; }
+	volatile uint8_t *mid = (volatile uint8_t *)(m + SZ);
+	unsigned n = 0, pa = 0, end = 0; const char *bad = 0;
+	int s = sigsetjmp(J, 1);
+	if (s) { printf("FAIL edge: signal %d, %u bytes, %s of the mapping, private offset %u: an access past the bytes\n", s, n, end ? "at the end" : "at the start", pa); return 1; }
+	for (end = 0; end < 2 && !bad; end++) for (pa = 0; pa <= 16 && !bad; pa++) for (n = 0; n <= 64 && !bad; n++) {
+		volatile uint8_t *b = end ? mid + SZ - n : mid;
+		for (unsigned i = 0; i < n; i++) b[i] = pat(i);
+		memset(pv, 0xEE, sizeof pv);
+		dh_shared_out(pv + 64 + pa, (const void *)b, n);
+		for (unsigned i = 0; i < sizeof pv; i++) if (pv[i] != ((i >= 64 + pa && i < 64 + pa + n) ? pat(i - 64 - pa) : 0xEE)) bad = "out";
+		for (unsigned i = 0; i < n; i++) pv[64 + pa + i] = pat(i + 3);
+		dh_shared_in((void *)b, pv + 64 + pa, n);
+		for (unsigned i = 0; i < n; i++) if (b[i] != pat(i + 3)) bad = "in";
+		dh_shared_zero((void *)b, n);
+		for (unsigned i = 0; i < n; i++) if (b[i]) bad = "zero";
+	}
+	if (bad) { printf("FAIL edge: dh_shared_%s wrong at the edge of a mapping\n", bad); return 1; }
+	munmap(m + SZ, SZ);
+	printf("ok   edge of a mapping: every length 0 to 64, bytes ending at the end or starting at the start of a mapping with nothing behind\n");
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
 	unsigned def[] = { 0, 2, 4, 6, 7 }, n = 5, *m = def;
@@ -63,6 +92,7 @@ int main(int argc, char **argv)
 	unsigned *arg = argc > 1 ? calloc((size_t)argc, sizeof *arg) : 0;
 	if (arg) { for (int i = 1; i < argc; i++) arg[i - 1] = (unsigned)atoi(argv[i]); m = arg; n = (unsigned)argc - 1; }
 	for (unsigned i = 0; i < n; i++) { bad += run(m[i]); cases++; }
+	bad += edge(); cases++;
 	printf("== %d cases, %d failed\n", cases, bad);
 	return bad != 0;
 }

@@ -40,8 +40,8 @@ channel uses them yet; shared regions (H1) and the audio channel (H2) follow.
     tests/shared.sh  # dh_shared.h: every alignment, and the object code has no paired, vector or atomic access
     tests/region.sh  # regions, doorbells and the client mapping
     tests/cache_live.sh  # a second process changes the cache mode while the ring runs; two planted defects must die of a signal
-    python3 -I tests/mutate_shared.py .  # 13 planted defects in dh_shared.h against shared.sh (no-barrier stays green: nothing can see it)
-    tests/mutate_region.sh  # weakens region, doorbell and target checks one at a time (23); each must turn a case red
+    python3 -I tests/mutate_shared.py .  # 14 planted defects in dh_shared.h against shared.sh (no-barrier stays green: nothing can see it)
+    tests/mutate_region.sh  # weakens region, doorbell and target checks one at a time (24); each must turn a case red
     tests/channel.sh [--host arm64|x86_64] [--quick] [--asan|--tsan]  # the channel layer
 
 The native guest cases need an arm64 host, a built private libSystem (`DH_TEST_LIBSYSTEM`) and a guest dyld

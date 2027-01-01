@@ -38,6 +38,7 @@ DEFECTS = [  # name, header, the case that must be red (None: must stay green)
     ("in-align-private", sub(IN_PART, "(uintptr_t)d & (DH_SHARED_WORD", "(uintptr_t)s & (DH_SHARED_WORD"), RAN),
     ("out-half-align", sub(OUT_PART, "((uintptr_t)s & (DH_SHARED_WORD - 1))", "((uintptr_t)s & 3)"), RAN),
     ("out-tail-word", sub(OUT_PART, TAIL, "\tif (n) { size_t w = *(const volatile size_t *)s; __builtin_memcpy(d, &w, n); }\n"), OBJ),
+    ("out-read-one-past", sub(OUT_PART, TAIL, TAIL + "\t{ uint8_t x = *(const volatile uint8_t *)s; (void)x; }\n"), RAN), # only the edge case of shared_test sees it
     ("out-not-volatile", everywhere(H, ("const volatile", "const")), RAN),
     ("in-not-volatile", everywhere(H, ("(volatile", "("), ("\tvolatile", "\t")), RAN),
     ("out-no-tail", sub(OUT_PART, TAIL, ""), RAN),

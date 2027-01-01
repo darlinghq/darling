@@ -12,7 +12,7 @@ for a in "${ARCHS[@]}"; do
 	arch -"$a" /usr/bin/true 2> /dev/null || { echo "n/a: cannot run $a programs"; continue; }
 	clang -arch "$a" -O2 -g -Wall -Wextra -Werror -I"$D/include" -I"$D/tests" "$D/tests/shared_test.c" -o "$RUN/t-$a" 2> "$RUN/build-$a.log" || { check "$a: build" failed ok; continue; }
 	perl -e 'alarm 300; exec @ARGV' "$RUN/t-$a" > "$RUN/out-$a" 2>&1
-	check "$a: dh_shared_test ran and every case passed" "$(grep -c '^ok' "$RUN/out-$a"):$(grep -c '^FAIL' "$RUN/out-$a")" 5:0
+	check "$a: dh_shared_test ran and every case passed" "$(grep -c '^ok' "$RUN/out-$a"):$(grep -c '^FAIL' "$RUN/out-$a")" 6:0
 	grep '^FAIL' "$RUN/out-$a"
 	clang -arch "$a" -O2 -I"$D/include" -c "$D/tests/shared_obj.c" -o "$RUN/o-$a.o" || { check "$a: object" failed ok; continue; }
 	otool -arch "$a" -tv "$RUN/o-$a.o" > "$RUN/o-$a.s" 2> /dev/null

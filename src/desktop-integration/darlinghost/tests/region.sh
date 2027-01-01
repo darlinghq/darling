@@ -8,7 +8,7 @@ set -uo pipefail
 D="$(cd "$(dirname "$0")/.." && pwd)"; REPO="$(cd "$D/../../.." && pwd)"; MLDR="$REPO/src/startup/mldr/macos"
 . "$MLDR/host/host_arch.sh"
 ARCH=$HOST_ARCH; SAN=(); MODES="region cregion bell table cross kill policy killring"; ONLY=
-wantof() { case "$1" in region) echo 47 ;; cregion) echo 31 ;; bell) echo 49 ;; table) echo 59 ;; cross) echo 91 ;; kill) echo 10 ;; policy) echo 9 ;; killring) echo 1 ;; *) echo 0 ;; esac; } # cases per mode
+wantof() { case "$1" in region) echo 50 ;; cregion) echo 31 ;; bell) echo 49 ;; table) echo 59 ;; cross) echo 91 ;; kill) echo 10 ;; policy) echo 9 ;; killring) echo 1 ;; *) echo 0 ;; esac; } # cases per mode
 usage() { echo 'usage: region.sh [--host arm64|x86_64] [--asan | --tsan] [--only "MODE..."]' >&2; exit 2; }
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -22,7 +22,7 @@ while [ $# -gt 0 ]; do
 done
 RUN="$REPO/build-macos/darlinghost/region-$(date +%Y%m%d-%H%M%S)-$$-$ARCH"
 mkdir -p "$REPO/build-macos/darlinghost" && mkdir "$RUN" || { echo "FAIL cannot create $RUN" >&2; exit 2; }
-export ASAN_OPTIONS=detect_leaks=0:symbolize=0 TSAN_OPTIONS=symbolize=0
+export ASAN_OPTIONS=detect_leaks=0:symbolize=0 TSAN_OPTIONS=symbolize=0:handle_segv=0:handle_sigbus=0
 n=0; bad=0; want=0
 # bound SECS OUT CMD...: CMD with stdout and stderr in OUT and a time limit (TERM, then KILL 5 s later). Exit status 142 on the limit.
 bound() {

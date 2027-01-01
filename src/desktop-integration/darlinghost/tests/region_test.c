@@ -30,6 +30,7 @@
 #include <unistd.h>
 #include <sys/wait.h>
 
+
 #define T mach_task_self()
 static int fails, ncases;
 static void expect(const char *name, long got, long want)
@@ -100,6 +101,23 @@ static int write_faults(void *p)
 	sigaction(SIGSEGV, &o1, 0); sigaction(SIGBUS, &o2, 0);
 	return f;
 }
+// A child that runs f and reports how it ended: its signal, or 1000 + exit status. Only ever signals itself. A sanitizer takes the signals of a
+// child itself, so the child ends with 200 + the signal from a handler of its own.
+static void child_sig(int s) { _exit(200 + s); }
+static void child_handlers(void) { struct sigaction sa = { .sa_handler = child_sig }; sigaction(SIGSEGV, &sa, 0); sigaction(SIGBUS, &sa, 0); }
+static int child(void (*f)(void *), void *arg)
+{
+	pid_t p = fork(); int st = 0;
+	if (!p) { f(arg); _exit(0); }
+	if (p < 0 || waitpid(p, &st, 0) != p) return -1;
+	if (WIFEXITED(st) && WEXITSTATUS(st) >= 200) return WEXITSTATUS(st) - 200; // the child's own handler below
+	return WIFSIGNALED(st) ? WTERMSIG(st) : 1000 + WEXITSTATUS(st);
+}
+static volatile char psink2;
+static void check_unmapped(void *p) { _exit(mapped((mach_vm_address_t)(uintptr_t)p, 1) ? 1 : 0); }
+static int child_has_none(void *p) { return child(check_unmapped, p); }
+
+static void read_byte(void *p) { child_handlers(); psink2 = *(volatile char *)p; }
 
 static sigjmp_buf pj;
 static void psig(int s) { siglongjmp(pj, s); }
@@ -177,6 +195,12 @@ static void region_cases(void)
 	expect("50 rounds of 150 MiB: every create worked", bad, 0);
 	expect("50 rounds: entries back", entries(), e0);
 	expect("50 rounds: references back", refs_settle(r0, 1), 0);
+	{ dh_region f; dh_region_create(&f, DH_REGION_UNIT); ((volatile char *)f.addr)[7] = 0x33; // the mapping is VM_INHERIT_NONE: a forked child has none
+		int sig = child(read_byte, f.addr), none = child_has_none(f.addr);
+		expect("fork: a child that reads the region's mapping gets SIGSEGV or SIGBUS, not the bytes", sig == SIGBUS || sig == SIGSEGV, 1);
+		expect("fork: the parent's mapping is intact", ((volatile char *)f.addr)[7], 0x33);
+		expect("fork: the child sees no region in its map", none, 1000);
+		dh_region_destroy(&f); }
 	// One region is one memory object: a guest that changes the cache mode through a WRITABLE entry changes it under a read-only slice too. The
 	// expected results are those of this Mac (macOS 26.1); separate regions are independent.
 	{ dh_region a, b; mach_port_t ro = 0, rb = 0; char *ma = 0, *mb = 0;
