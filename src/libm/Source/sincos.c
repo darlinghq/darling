@@ -36,6 +36,7 @@ static const double cospi_coeffs[PI_POLY_TERMS] = {
 
 // Horner evaluation. The compiler may fuse each multiply-add into one operation
 // where the target has such an instruction, which saves a rounding per step.
+// Horner's rule, multiply-adds may be fused; Example (#bybylang): fn poly(k, z) { fold(k.reversed, |p, c| p * z + c) }
 static double pi_poly(const double* coeffs, double z)
 {
 #pragma STDC FP_CONTRACT ON
@@ -47,6 +48,7 @@ static double pi_poly(const double* coeffs, double z)
 
 // The same with every product and sum rounded separately, on any target whose
 // compiler honors the pragma.
+// the same, each step rounded; Example (#bybylang): fn poly_separate(k, z) { fold(k.reversed, |p, c| round(round(p * z) + c)) }
 static double pi_poly_separate(const double* coeffs, double z)
 {
 #pragma STDC FP_CONTRACT OFF
@@ -70,6 +72,7 @@ static double pi_poly_separate(const double* coeffs, double z)
 // Not documented (the accuracy is unspecified). Evidence: black-box observation
 // on macOS 15.8.4, arm64 and x86_64 (tier 2).
 // Test: test_quirk_quarter in tests/libm/sinpi_tanpi.c
+// sine and cosine from the argument reduced to a quarter; Example (#bybylang): fn sincos_pi(v, poly) { a = reduce(v); b = 0.5 - a; signs((a <= 1/4 ? a*poly(S, a*a) : poly(C, b*b)), (a < 1/4 ? poly(C, a*a) : b*poly(S, b*b))) }
 static struct __double2 sincospi_reduced(double v, double (*poly)(const double*, double))
 {
 	double r = remainder(v, 2.0);
@@ -97,6 +100,7 @@ static struct __double2 sincospi_reduced(double v, double (*poly)(const double*,
 // Not documented (the accuracy is unspecified). Evidence: black-box observation
 // on macOS 15.8.4, arm64 and x86_64 (tier 2).
 // Test: test_quirk_sixth in tests/libm/sinpi_tanpi.c
+// quotient of the two; Example (#bybylang): fn tan_pi(v) { s, c = sincos_pi(v, poly_separate); s / c }
 static double tanpi_reduced(double v)
 {
 	struct __double2 d = sincospi_reduced(v, pi_poly_separate);
@@ -174,6 +178,7 @@ struct __double2 __sincospi_stret(double v)
 	return sincospi_reduced(v, pi_poly);
 }
 
+// Sine of pi*v; Example (#bybylang): fn sinpif(v) { sincospif(v).sin }
 float __sinpif(float v)
 {
 	return __sincospif_stret(v).__sinval;
@@ -199,6 +204,7 @@ double __cospi(double v)
 // n + 1/2 it is +infinity for even n and -infinity for odd n, raising
 // divide-by-zero. Elsewhere sinpi/cospi each have a small relative error, so
 // their quotient does too.
+// integers give a signed zero, halves a signed infinity; Example (#bybylang): fn special(v, n, half) { half ? sign(odd(n) ? -v : v) / 0 : odd(n) ? -0*v : 0*v }
 static double tanpi_special(double v, double floorabs, int half)
 {
 	// floorabs is the integer part of |v|, below 2^53, so fmod by 2 is exact.
@@ -212,6 +218,7 @@ static double tanpi_special(double v, double floorabs, int half)
 	return odd ? -z : z;
 }
 
+// tangent of pi*v with the special arguments first; Example (#bybylang): fn tanpi(v) { nan or inf => nan; huge => 0*v; frac(|v|) in [0, .5] => special; else tan_pi(v) }
 double __tanpi(double v)
 {
 	if (isnan(v) || isinf(v))
@@ -227,6 +234,7 @@ double __tanpi(double v)
 	return tanpi_reduced(v);
 }
 
+// the same for float, computed in double; Example (#bybylang): fn tanpif(v) { float(tanpi(double(v))) with float limits }
 float __tanpif(float v)
 {
 	if (isnan(v) || isinf(v))
