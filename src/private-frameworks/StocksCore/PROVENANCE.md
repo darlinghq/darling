@@ -20,4 +20,5 @@ binary was inspected.
 
 There is no stock service: there is no data, the watchlist never changes and the intents' `perform()` throws.
 
-Missing: the conformance of `Assembly` to `TeaFoundation.BundleAssemblyType`, and the names that need `TeaDB`.
+Missing: `pollForChangesIfNeeded()` and the conformance of `Assembly` to `TeaFoundation.BundleAssemblyType`, which
+the change that registers the services adds, and the names that need `TeaDB`.

@@ -12,7 +12,7 @@ private struct UnregisteredService: Error, CustomStringConvertible {
 
 extension AppDependencyManager {
 	// GUESS: the intents here read no dependency, so which ones are meant is not known. These are the services
-	// above that an intent about symbols and watchlists can use. Each is resolved when an intent first reads it,
+	// of this framework that an intent about symbols and watchlists can use. Each is resolved when an intent first reads it,
 	// and one that the resolver does not have then stops the application.
 	public func addStocksDependencies(using resolver: @escaping () async -> any ResolverType) {
 		add((any StockMetadataManagerType).self, using: resolver)
