@@ -15,5 +15,6 @@ and `REMObjectID` are placeholders without data. Nothing here calls them or adds
 | `EKEvent.ReminderConvertable` | requirements unknown, so it has none. GUESS: not limited to classes. If macOS limits it, a caller's value has another shape, which `update` does not read |
 | Values of `reminderEventDeleted` and `reminderEventCompleted` | GUESS: the Swift names. Darling posts neither |
 | `CUIKITriggerReminderSync` | stub, logged once. The signature is not known; GUESS: no arguments, no result |
-| `CUIKIPendingReminderTracker`, `CUIKIReminderDragProvider`, `CUIKIReminderEditor` | stubs: only the class names are known |
+| `CUIKIReminderDragProvider` | stub: only the class name is known |
+| `-[CUIKIPendingReminderTracker initWithEventStore:]`, `-[CUIKIReminderEditor initWithEventStore:undoManager:alertDisplayer:pendingReminderTracker:]` | Rung 4 for the selectors and classes (observed in a Darling guest run); GUESS for ownership, readonly getters (`eventStore`, `undoManager`, `alertDisplayer`, `pendingReminderTracker`) and no-op behavior |
 | Install path and version 1.0.0 | GUESS |

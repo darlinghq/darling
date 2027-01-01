@@ -2937,6 +2937,7 @@ load_and_unload_cmd(int argc, char *const argv[])
 			launchctl_log(LOG_ERR, "Try running `launchctl %s` as root for richer errors.", lus.load ? "bootstrap" : "bootout");
 		}
 		launch_data_free(lus.pass1);
+		close(dbfd); // releases the lock: another load in this process would wait for it forever
 		return 0;
 	}
 

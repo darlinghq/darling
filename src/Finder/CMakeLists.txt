@@ -22,6 +22,7 @@ set(Finder_sources
 	FinderInfoPanelController.m
 	FinderItemActions.m
 	FinderListViewController.m
+	FinderTypeSelect.m
 	FinderOperationQueue.m
 	FinderSidebarController.m
 	FinderWindowController.m

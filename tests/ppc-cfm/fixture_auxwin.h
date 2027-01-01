@@ -4,7 +4,7 @@
    Boolean is FALSE when the window has no auxiliary window record of its own, and awHndl is then the handle of the default record, whose awCTable is
    the handle of a window color table) and writes the 24 bytes of results to file 1 with StdCLib's write (words of the guest's big-endian order):
      0 the result (the Boolean in the low byte)   1 awHndl   2 the master pointer of awHndl   3 awCTable (offset 8 of the record)
-     4 ctSize of that table (a halfword at offset 6)   5 the part code of its last entry (a halfword at offset 40)
+     4 ctSize of that table (a halfword at offset 6)   5 the part code of its last entry (a halfword at offset 104)
    It returns 0 if write wrote all of it. tests/ppc-cfm/check_auxwin_pef.sh checks the values. Built like fixture_drvq.h. */
 #ifndef FIXTURE_AUXWIN_H
 #define FIXTURE_AUXWIN_H
@@ -60,7 +60,7 @@ static size_t fx_auxwin(uint8_t *b)
 	fx_emit(&a, fx_d(FX_OP_LWZ, 30, 30, 0));                 /* r30 = the table */
 	fx_emit(&a, fx_d(FXAW_OP_LHZ, 5, 30, 6));
 	fxaw_out(&a, 5, 4);
-	fx_emit(&a, fx_d(FXAW_OP_LHZ, 5, 30, 40));
+	fx_emit(&a, fx_d(FXAW_OP_LHZ, 5, 30, 104));
 	fxaw_out(&a, 5, 5);
 	fx_emit(&a, fx_d(FX_OP_ADDI, 3, 0, 1));                  /* write(1, out, 24) */
 	fx_emit(&a, fx_d(FX_OP_ADDI, 4, 2, FXAW_OUT_AT));

@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/shm.h>
 #include <unistd.h>
 
 #ifndef MAP_FIXED_NOREPLACE
@@ -93,6 +94,11 @@ static struct range_list taken_ranges(struct emu_guest_space32* space)
 static struct range_list released_pieces(struct emu_guest_space32* space)
 {
 	return (struct range_list){ &space->released, &space->released_count, &space->released_cap };
+}
+
+static struct range_list attached_segments(struct emu_guest_space32* space)
+{
+	return (struct range_list){ &space->attached, &space->attached_count, &space->attached_cap };
 }
 
 static long range_reserve_slot(struct range_list list)
@@ -184,12 +190,29 @@ static long range_add(struct emu_guest_space32* space, uint64_t start, uint64_t 
 	return list_add(own_ranges(space), start, end);
 }
 
+// [start, end) no longer belongs to the segments attached there.
+static void cut_attached(struct emu_guest_space32* space, uint64_t start, uint64_t end)
+{
+	for (size_t i = 0; i < space->attached_count;) {
+		struct emu_guest_range* segment = &space->attached[i];
+		if (segment->start >= end || segment->end <= start) {
+			i++;
+		} else if (segment->start < start) {
+			segment->end = start;
+			i++;
+		} else {
+			*segment = space->attached[--space->attached_count];
+		}
+	}
+}
+
 // Forgets [start, end), which is free now.
 static void range_remove(struct emu_guest_space32* space, uint64_t start, uint64_t end)
 {
 	list_remove(own_ranges(space), start, end);
 	list_remove(taken_ranges(space), start, end);
 	list_remove(released_pieces(space), start, end);
+	cut_attached(space, start, end);
 }
 
 // A placement at [start, end) was refused because something the allocator does not own is there. Without this,
@@ -442,8 +465,10 @@ long emu_guest32_mmap(struct emu_guest_space32* space, uint32_t addr, uint32_t l
 			const int last_was_mapped = range_covered(space, addr + size - unit(), addr + size);
 			if (ret == 0)
 				ret = map_at(addr, size, prot, flags, fd, offset);
-			if (ret == 0)
+			if (ret == 0) {
+				cut_attached(space, addr, addr + size);
 				ret = range_add(space, addr, addr + size);
+			}
 			if (ret == 0) {
 				note_pieces(space, addr, addr + asked, addr + size, last_was_mapped);
 				ret = addr;
@@ -589,11 +614,70 @@ long emu_guest32_mremap(struct emu_guest_space32* space, uint32_t old_addr, uint
 		// A mapping that stays in place and does not shrink keeps its released pieces.
 		if (at != old_addr || new_size < old_size)
 			range_remove(space, old_addr, (uint64_t)old_addr + old_size);
+		if (at != old_addr)
+			cut_attached(space, at, at + new_size);
 		ret = range_add(space, at, at + new_size);
 	}
 	if (ret == 0) {
 		note_pieces(space, at, at + new_asked, at + new_size, last_was_mapped);
 		ret = (long)at;
+	}
+	pthread_mutex_unlock(&space->lock);
+	return ret;
+}
+
+long emu_guest32_shmat(struct emu_guest_space32* space, int shmid, uint32_t addr, int flags, uint32_t* size)
+{
+	struct shmid_ds info;
+	if (flags & SHM_REMAP)
+		return -EINVAL;
+	if (shmctl(shmid, IPC_STAT, &info) != 0)
+		return -errno;
+	const uint64_t len = align_up(info.shm_segsz, unit());
+	if (len >= EMU_GUEST32_TOP)
+		return -ENOMEM;
+	int place = MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE;
+	if (addr != 0) {
+		if (flags & SHM_RND)
+			addr &= ~(uint32_t)(unit() - 1);
+		if (addr == 0 || (addr & (unit() - 1)))
+			return -EINVAL;
+		place |= MAP_FIXED_NOREPLACE;
+	}
+
+	// Hold the place first: the segment then replaces only that.
+	const long at = emu_guest32_mmap(space, addr, (uint32_t)len, PROT_NONE, place, -1, 0);
+	if (at < 0)
+		return addr != 0 ? -EINVAL : at;
+	pthread_mutex_lock(&space->lock);
+	long ret = range_reserve_slot(attached_segments(space));
+	if (ret == 0 && shmat(shmid, (void*)(uintptr_t)at, (flags & (SHM_RDONLY | SHM_EXEC)) | SHM_REMAP) == (void*)-1)
+		ret = -errno;
+	if (ret == 0)
+		space->attached[space->attached_count++] = (struct emu_guest_range){ (uint64_t)at, (uint64_t)at + len };
+	pthread_mutex_unlock(&space->lock);
+	if (ret != 0) {
+		emu_guest32_munmap(space, (uint32_t)at, (uint32_t)len);
+		return ret;
+	}
+	*size = (uint32_t)len;
+	return at;
+}
+
+long emu_guest32_shmdt(struct emu_guest_space32* space, uint32_t addr, uint32_t* size)
+{
+	long ret = -EINVAL;
+	pthread_mutex_lock(&space->lock);
+	for (size_t i = 0; i < space->attached_count; i++) {
+		const struct emu_guest_range segment = space->attached[i];
+		if (segment.start != addr)
+			continue;
+		ret = shmdt((void*)(uintptr_t)addr) != 0 ? -errno : 0;
+		if (ret == 0) {
+			range_remove(space, segment.start, segment.end);
+			*size = (uint32_t)(segment.end - segment.start);
+		}
+		break;
 	}
 	pthread_mutex_unlock(&space->lock);
 	return ret;

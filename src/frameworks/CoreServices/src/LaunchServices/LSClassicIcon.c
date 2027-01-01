@@ -21,13 +21,17 @@
 // with a custom icon has it in the resources of ID -16455. Otherwise the bundle resource ('BNDL') whose signature is the
 // creator of the file pairs a file reference ('FREF') of the file's type with the local ID of an icon, and the local ID
 // with the resource ID of its 'ICN#', 'icl4', 'icl8', 'ics#', 'ics4' and 'ics8' resources. These are the elements of an
-// icon family ('icns') too, so they are put into one. Only the file's own resources are read: the icon that a document
-// gets from the application that made it is not looked up.
+// icon family ('icns') too, so they are put into one. A document without such an icon in its own resources gets the one
+// that the registered application with its creator gives to its type.
 
 #include <CoreServices/CoreServices.h>
 #include <LaunchServices/IconsCorePriv.h>
+#include "LSClassic.h"
+#include "LSIIgsIconFile.h"
+#include <limits.h>
 #include <pthread.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 
@@ -188,37 +192,162 @@ static CFDataRef copyBundleIcon(OSType creator, OSType fileType)
 	return family;
 }
 
+// One lock for the reading of resource files here: the current resource file is shared
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+
+// The types of the file references of the bundles with the creator as their signature, from the current resource file
+static void appendBundleTypes(OSType creator, CFMutableArrayRef types)
+{
+	ResourceCount count = Count1Resources('BNDL');
+
+	for (ResourceIndex i = 1; i <= count; i++)
+	{
+		Handle bundle = Get1IndResource('BNDL', i);
+		if (bundle == NULL)
+			continue;
+
+		Size size = GetHandleSize(bundle);
+		uint32_t references = 0;
+		const uint8_t *reference = size >= 4 && be32((const uint8_t *) *bundle) == creator
+				? bundleList((const uint8_t *) *bundle, size, 'FREF', &references) : NULL;
+
+		for (uint32_t j = 0; j < references; j++)
+		{
+			Handle resource = Get1Resource('FREF', (SInt16) be16(reference + 4 * j + 2));
+			if (resource == NULL)
+				continue;
+
+			int32_t type = GetHandleSize(resource) >= 4 ? (int32_t) be32((const uint8_t *) *resource) : 0;
+			ReleaseResource(resource);
+			// 'APPL' is the program itself
+			if (type == 0 || type == 'APPL')
+				continue;
+
+			CFNumberRef number = CFNumberCreate(NULL, kCFNumberSInt32Type, &type);
+			if (!CFArrayContainsValue(types, CFRangeMake(0, CFArrayGetCount(types)), number))
+				CFArrayAppendValue(types, number);
+			CFRelease(number);
+		}
+		ReleaseResource(bundle);
+	}
+}
+
+// The resource fork of the file, opened for reading; with the lock held
+static ResFileRefNum openResources(const FSRef *ref)
+{
+	HFSUniStr255 forkName;
+	ResFileRefNum file = kResFileNotOpened;
+
+	if (FSGetResourceForkName(&forkName) != noErr ||
+			FSOpenResourceFile(ref, forkName.length, forkName.unicode, fsRdPerm, &file) != noErr)
+		return kResFileNotOpened;
+	return file;
+}
+
+Boolean _LSCopyClassicRegistration(const char *path, OSType *creator, CFArrayRef *types)
+{
+	FSRef ref;
+	FSCatalogInfo info;
+	CFURLRef url;
+	Boolean classic;
+
+	if (path == NULL || FSPathMakeRef((const UInt8 *) path, &ref, NULL) != noErr ||
+			FSGetCatalogInfo(&ref, kFSCatInfoFinderInfo, &info, NULL, NULL, NULL) != noErr)
+		return FALSE;
+
+	url = CFURLCreateFromFileSystemRepresentation(NULL, (const UInt8 *) path, strlen(path), FALSE);
+	classic = url != NULL && _LSIsClassicApplicationURL(url);
+	if (url != NULL)
+		CFRelease(url);
+
+	memcpy(creator, info.finderInfo + 4, sizeof(*creator));
+	if (!classic || *creator == 0)
+		return FALSE;
+
+	CFMutableArrayRef list = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
+
+	pthread_mutex_lock(&lock);
+	ResFileRefNum previous = CurResFile();
+	ResFileRefNum file = openResources(&ref);
+	if (file != kResFileNotOpened)
+	{
+		appendBundleTypes(*creator, list);
+		CloseResFile(file);
+		UseResFile(previous);
+	}
+	pthread_mutex_unlock(&lock);
+
+	*types = list;
+	return TRUE;
+}
+
+// The icon that the application with the creator gives to files of the type
+static CFDataRef copyCreatorIcon(OSType creator, OSType fileType)
+{
+	CFStringRef application = _LSCopyClassicCreatorApplicationPath(creator);
+	char path[PATH_MAX];
+	FSRef ref;
+	CFDataRef family = NULL;
+
+	if (application == NULL)
+		return NULL;
+	if (CFStringGetFileSystemRepresentation(application, path, sizeof(path)) &&
+			FSPathMakeRef((const UInt8 *) path, &ref, NULL) == noErr)
+	{
+		pthread_mutex_lock(&lock);
+		ResFileRefNum previous = CurResFile();
+		ResFileRefNum file = openResources(&ref);
+		if (file != kResFileNotOpened)
+		{
+			family = copyBundleIcon(creator, fileType);
+			CloseResFile(file);
+			UseResFile(previous);
+		}
+		pthread_mutex_unlock(&lock);
+	}
+	CFRelease(application);
+	return family;
+}
+
 CFDataRef _LSCopyClassicIconData(const char *path)
 {
-	static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 	struct stat st;
 	FSRef ref;
 	FSCatalogInfo info;
 
 	if (path == NULL || stat(path, &st) != 0 || !S_ISREG(st.st_mode))
 		return NULL;
-	if (FSPathMakeRef((const UInt8 *) path, &ref, NULL) != noErr ||
-			FSGetCatalogInfo(&ref, kFSCatInfoFinderInfo, &info, NULL, NULL, NULL) != noErr)
-		return NULL;
-
-	OSType type, creator;
-	UInt16 flags;
-	memcpy(&type, info.finderInfo, sizeof(type));
-	memcpy(&creator, info.finderInfo + 4, sizeof(creator));
-	memcpy(&flags, info.finderInfo + 8, sizeof(flags));
+	Boolean haveInfo = FSPathMakeRef((const UInt8 *) path, &ref, NULL) == noErr &&
+		FSGetCatalogInfo(&ref, kFSCatInfoFinderInfo, &info, NULL, NULL, NULL) == noErr;
+	OSType type = 0, creator = 0;
+	UInt16 flags = 0;
+	if (haveInfo)
+	{
+		memcpy(&type, info.finderInfo, sizeof(type));
+		memcpy(&creator, info.finderInfo + 4, sizeof(creator));
+		memcpy(&flags, info.finderInfo + 8, sizeof(flags));
+	}
+	// A companion or a name suffix can identify the file when catalog information cannot.
+	size_t length;
+	uint8_t *bytes = _LSCopyIIgsIconData(path, type, creator, &length);
+	if (bytes != NULL)
+	{
+		CFDataRef family = CFDataCreate(NULL, bytes, (CFIndex) length);
+		free(bytes);
+		if (family != NULL)
+			return family;
+	}
 	// A file without a type and a custom icon is not of the classic Mac OS; its resources are not looked at
-	if (type == 0 && !(flags & kCustomIconFlag))
+	if (!haveInfo || (type == 0 && !(flags & kCustomIconFlag)))
 		return NULL;
 
-	HFSUniStr255 forkName;
-	ResFileRefNum file = kResFileNotOpened;
 	CFDataRef family = NULL;
 
 	pthread_mutex_lock(&lock);
 	ResFileRefNum previous = CurResFile();
 	// An access path of its own, which closing does not take away from a program that has the file open
-	if (FSGetResourceForkName(&forkName) == noErr &&
-			FSOpenResourceFile(&ref, forkName.length, forkName.unicode, fsRdPerm, &file) == noErr)
+	ResFileRefNum file = openResources(&ref);
+	if (file != kResFileNotOpened)
 	{
 		if (flags & kCustomIconFlag)
 		{
@@ -240,5 +369,8 @@ CFDataRef _LSCopyClassicIconData(const char *path)
 		UseResFile(previous);
 	}
 	pthread_mutex_unlock(&lock);
+	// A document without an icon of its own has the one that its application gives to its type
+	if (family == NULL && type != 0 && type != 'APPL' && creator != 0)
+		family = copyCreatorIcon(creator, type);
 	return family;
 }

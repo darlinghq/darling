@@ -221,6 +221,20 @@ Classes:
   - Name: identifier
     PropertyKind: Instance
     SwiftPrivate: true
+- Name: UITextView
+  Properties:
+  - Name: selectedRanges
+    PropertyKind: Instance
+    SwiftPrivate: true
+- Name: UITextItemMenuConfiguration
+  Methods:
+  - Selector: "configurationWithPreview:menu:"
+    MethodKind: Class
+    SwiftPrivate: true
+- Name: UIImageReader
+  SwiftName: __UIImageReader
+- Name: UIImageReaderConfiguration
+  SwiftName: __UIImageReaderConfiguration
 Protocols:
 - Name: UIShapeProvider
   SwiftName: __UIShapeProvider

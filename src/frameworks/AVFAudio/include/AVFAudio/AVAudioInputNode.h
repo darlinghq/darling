@@ -24,8 +24,11 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-@interface AVAudioInputNode : AVAudioIONode
+@class AVAudioFormat;
+typedef const AudioBufferList * _Nullable (^AVAudioIONodeInputBlock)(AVAudioFrameCount inNumberOfFrames);
 
+@interface AVAudioInputNode : AVAudioIONode
+- (BOOL)setManualRenderingInputPCMFormat:(AVAudioFormat *)format inputBlock:(AVAudioIONodeInputBlock)block;
 @end
 
 NS_ASSUME_NONNULL_END

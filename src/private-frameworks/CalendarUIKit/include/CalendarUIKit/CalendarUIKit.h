@@ -385,7 +385,13 @@ CALENDARUIKIT_EXPORT @interface CUIKCalendarModel : NSObject @end
 CALENDARUIKIT_EXPORT @interface CUIKCalendarModelSceneState : NSObject @end
 CALENDARUIKIT_EXPORT @interface CUIKCalendarSpecialDayData : NSObject @end
 CALENDARUIKIT_EXPORT @interface CUIKColorDeserializer : NSObject @end
-CALENDARUIKIT_EXPORT @interface CUIKCompositeEditor : NSObject @end
+CALENDARUIKIT_EXPORT @interface CUIKCompositeEditor : NSObject {
+@private
+	NSArray *_editors;
+}
+@property (nonatomic, readonly, copy) NSArray *editors;
+- (instancetype)initWithEditors:(NSArray *)editors;
+@end
 CALENDARUIKIT_EXPORT @interface CUIKConferenceUtils : NSObject @end
 CALENDARUIKIT_EXPORT @interface CUIKCreateFamilyCalendarFlowControllerManager : NSObject @end
 CALENDARUIKIT_EXPORT @interface CUIKDateFormatterCacheKey : NSObject @end
@@ -397,7 +403,13 @@ CALENDARUIKIT_EXPORT @interface CUIKDeleteCalendarsDecisionManager : NSObject @e
 CALENDARUIKIT_EXPORT @interface CUIKDescriptionGenerator : NSObject @end
 CALENDARUIKIT_EXPORT @interface CUIKEditingContext : NSObject @end
 CALENDARUIKIT_EXPORT @interface CUIKEditingContextGroup : NSObject @end
-CALENDARUIKIT_EXPORT @interface CUIKEditingManager : NSObject @end
+CALENDARUIKIT_EXPORT @interface CUIKEditingManager : NSObject {
+@private
+	id _eventStore;
+}
+@property (nonatomic, readonly, retain) id eventStore;
+- (instancetype)initWithEventStore:(id)eventStore;
+@end
 CALENDARUIKIT_EXPORT @interface CUIKEventEditViewControllerManager : NSObject @end
 CALENDARUIKIT_EXPORT @interface CUIKEventHeuristics : NSObject @end
 CALENDARUIKIT_EXPORT @interface CUIKEventLoader : NSObject @end
@@ -455,7 +467,13 @@ CALENDARUIKIT_EXPORT @interface CUIKTravelAdvisoryDescriptionUtilities : NSObjec
 CALENDARUIKIT_EXPORT @interface CUIKTravelAdvisoryUtilities : NSObject @end
 CALENDARUIKIT_EXPORT @interface CUIKUIAlarm : NSObject @end
 CALENDARUIKIT_EXPORT @interface CUIKUndeletedObjectRecord : NSObject @end
-CALENDARUIKIT_EXPORT @interface CUIKUndoableEditor : NSObject @end
+CALENDARUIKIT_EXPORT @interface CUIKUndoableEditor : NSObject {
+@private
+	id _editingManager;
+}
+@property (nonatomic, readonly, retain) id editingManager;
+- (instancetype)initWithEditingManager:(id)editingManager;
+@end
 CALENDARUIKIT_EXPORT @interface CUIKUpdatedEventProperties : NSObject @end
 CALENDARUIKIT_EXPORT @interface CUIKUserActivity : NSObject @end
 CALENDARUIKIT_EXPORT @interface CUIKUserOperation : NSObject @end
@@ -478,7 +496,20 @@ CALENDARUIKIT_EXPORT @interface CUIKPhoneNumberDescriptionGenerator : CUIKDescri
 CALENDARUIKIT_EXPORT @interface CUIKRecurrenceRuleDescriptionGenerator : CUIKDescriptionGenerator @end
 CALENDARUIKIT_EXPORT @interface CUIKRevertOperation : CUIKUserOperation @end
 CALENDARUIKIT_EXPORT @interface CUIKSaveOperation : CUIKUserOperation @end
-CALENDARUIKIT_EXPORT @interface CUIKUndoManager : NSUndoManager @end
+CALENDARUIKIT_EXPORT @interface CUIKUndoManager : NSUndoManager {
+@private
+	BOOL _disableUndoForOrganizerScheduling;
+	id _decisionDelegate;
+	id _commitDelegate;
+	id _editingManagerProvider;
+	BOOL _editingManagerProviderOwned;
+}
++ (instancetype)systemUndoManager;
+@property (nonatomic) BOOL disableUndoForOrganizerScheduling;
+@property (nonatomic, assign) id decisionDelegate;
+@property (nonatomic, assign) id commitDelegate;
+@property (nonatomic, assign) id editingManagerProvider;
+@end
 CALENDARUIKIT_EXPORT @interface CUIKUserActivityCalendarDate : CUIKUserActivity @end
 CALENDARUIKIT_EXPORT @interface CUIKUserActivityNewEvent : CUIKUserActivity @end
 CALENDARUIKIT_EXPORT @interface CUIKUserActivityRemindersListDate : CUIKUserActivity @end

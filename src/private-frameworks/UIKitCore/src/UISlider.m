@@ -22,7 +22,7 @@
 #import "UIKitCoreAppearancePrivate.h"
 #import "UIKitNibCoding.h"
 
-/* The thumb and track of a Mac Catalyst slider on macOS 27.3. */
+/* The thumb and track of a Mac Catalyst slider on macOS 27.3.  GUESS: on iOS the same; not measured. */
 static const CGSize thumbSize = { 37, 24 };
 static const CGFloat trackHeight = 6, sliderHeight = 34;
 

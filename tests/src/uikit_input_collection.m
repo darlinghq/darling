@@ -125,6 +125,7 @@ static void runTest(void)
 	M([trace setString:@""];);
 	click(item(5), 1, @"super");
 	EXPECT(taken(), @"shouldDe5 didDe5");
+	/* A plain click replaces the selection on a Mac; on iOS a tap would add to it. */
 	click(item(6), 1, @"-");
 	EXPECT(SELECTED, @"6");
 	click(item(2), 1, @"shift");

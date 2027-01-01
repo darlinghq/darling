@@ -5,3 +5,5 @@
 
 // Stubs: the methods of these classes are not known.
 DARLING_STUB_CLASS(LNAction)
+DARLING_STUB_CLASS(LNValue)
+DARLING_STUB_CLASS(LNValueType)

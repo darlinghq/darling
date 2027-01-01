@@ -25,11 +25,11 @@ path.section = 2
 check(path == [2, 3])
 check(IndexPath(item: 5, section: 0).item == 5)
 
-check(UIWindowLevel.normal < UIWindowLevel.alert)
-check((UIWindowLevel.alert + 1).rawValue == UIWindowLevel.alert.rawValue + 1)
-var level = UIWindowLevel.alert
+check(UIWindow.Level.normal < UIWindow.Level.alert)
+check((UIWindow.Level.alert + 1).rawValue == UIWindow.Level.alert.rawValue + 1)
+var level = UIWindow.Level.alert
 level -= 1
-check(level.rawValue == UIWindowLevel.alert.rawValue - 1)
+check(level.rawValue == UIWindow.Level.alert.rawValue - 1)
 
 check(!UIContentSizeCategory.large.isAccessibilityCategory)
 check(UIContentSizeCategory.accessibilityMedium.isAccessibilityCategory)

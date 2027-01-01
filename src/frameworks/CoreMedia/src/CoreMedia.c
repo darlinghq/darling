@@ -991,18 +991,8 @@ void* CMSampleBufferGetOutputSampleTimingInfoArray(void) {
     return NULL;
 }
 
-void* CMSampleBufferGetSampleSize(void) {
-    if (verbose) puts("STUB: CMSampleBufferGetSampleSize called");
-    return NULL;
-}
-
 void* CMSampleBufferGetSampleSizeArray(void) {
     if (verbose) puts("STUB: CMSampleBufferGetSampleSizeArray called");
-    return NULL;
-}
-
-void* CMSampleBufferGetSampleTimingInfo(void) {
-    if (verbose) puts("STUB: CMSampleBufferGetSampleTimingInfo called");
     return NULL;
 }
 

@@ -277,6 +277,62 @@ static int check_class(void *h, const void *fbase, const char *name, Class expec
 	return f;
 }
 
+static int check_parser(void)
+{
+	int f = 0;
+	if (![EAEmailAddressParser respondsToSelector:@selector(rawAddressFromFullAddress:)] ||
+	    ![EAEmailAddressParser respondsToSelector:@selector(addressDomainFromAddress:)]) {
+		fprintf(stderr, "FAIL parser selectors missing\n");
+		return 1;
+	}
+	if ([EAEmailAddressParser rawAddressFromFullAddress:nil] != nil ||
+	    [EAEmailAddressParser rawAddressFromFullAddress:@""] != nil ||
+	    [EAEmailAddressParser rawAddressFromFullAddress:@"   \t\n "] != nil ||
+	    [EAEmailAddressParser rawAddressFromFullAddress:@"Alice <>"] != nil ||
+	    [EAEmailAddressParser rawAddressFromFullAddress:@"(only comment)"] != nil) {
+		fprintf(stderr, "FAIL parser empty/nil rawAddress\n");
+		++f;
+	}
+	if (![[EAEmailAddressParser rawAddressFromFullAddress:@"user@example.com"] isEqualToString:@"user@example.com"] ||
+	    ![[EAEmailAddressParser rawAddressFromFullAddress:@"  <user@example.com>  "] isEqualToString:@"user@example.com"] ||
+	    ![[EAEmailAddressParser rawAddressFromFullAddress:@"Alice Smith <alice@example.com>"] isEqualToString:@"alice@example.com"] ||
+	    ![[EAEmailAddressParser rawAddressFromFullAddress:@"<alice@example.com> \"<fake@bad>\""] isEqualToString:@"alice@example.com"] ||
+	    ![[EAEmailAddressParser rawAddressFromFullAddress:@"<alice@example.com> (note <fake@bad>)"] isEqualToString:@"alice@example.com"] ||
+	    ![[EAEmailAddressParser rawAddressFromFullAddress:@"\"Alice \\\"\" <alice@example.com>"] isEqualToString:@"alice@example.com"] ||
+	    ![[EAEmailAddressParser rawAddressFromFullAddress:@"alice@example.com (Alice (Nested) Smith)"] isEqualToString:@"alice@example.com"] ||
+	    ![[EAEmailAddressParser rawAddressFromFullAddress:@"alice@example.com (escaped \\) paren)"] isEqualToString:@"alice@example.com"] ||
+	    ![[EAEmailAddressParser rawAddressFromFullAddress:@"\"a(b)\"@example.com"] isEqualToString:@"\"a(b)\"@example.com"] ||
+	    ![[EAEmailAddressParser rawAddressFromFullAddress:@"\"a\\\"(b)\"@example.com"] isEqualToString:@"\"a\\\"(b)\"@example.com"] ||
+	    ![[EAEmailAddressParser rawAddressFromFullAddress:@"\"a@b\"@sub.example.com"] isEqualToString:@"\"a@b\"@sub.example.com"] ||
+	    ![[EAEmailAddressParser rawAddressFromFullAddress:@"user-\U0001F4E7@example.com (note)"] isEqualToString:@"user-\U0001F4E7@example.com"]) {
+		fprintf(stderr, "FAIL parser rawAddress cases\n");
+		++f;
+	}
+	if (![[EAEmailAddressParser addressDomainFromAddress:@"user@example.com"] isEqualToString:@"example.com"] ||
+	    ![[EAEmailAddressParser addressDomainFromAddress:@"Alice <alice@sub.example.com>"] isEqualToString:@"sub.example.com"] ||
+	    ![[EAEmailAddressParser addressDomainFromAddress:@"\"a@b\"@example.org"] isEqualToString:@"example.org"] ||
+	    ![[EAEmailAddressParser addressDomainFromAddress:@"\"a\\\"@b\"@example.org"] isEqualToString:@"example.org"] ||
+	    ![[EAEmailAddressParser addressDomainFromAddress:@"\"a@b\" <user@mail.example.net>"] isEqualToString:@"mail.example.net"]) {
+		fprintf(stderr, "FAIL parser domain valid cases\n");
+		++f;
+	}
+	if ([EAEmailAddressParser addressDomainFromAddress:nil] != nil ||
+	    [EAEmailAddressParser addressDomainFromAddress:@""] != nil ||
+	    [EAEmailAddressParser addressDomainFromAddress:@"nodomain"] != nil ||
+	    [EAEmailAddressParser addressDomainFromAddress:@"@example.com"] != nil ||
+	    [EAEmailAddressParser addressDomainFromAddress:@"@@example.com"] != nil ||
+	    [EAEmailAddressParser addressDomainFromAddress:@"a@b@example.com"] != nil ||
+	    [EAEmailAddressParser addressDomainFromAddress:@"user@"] != nil ||
+	    [EAEmailAddressParser addressDomainFromAddress:@"user@   "] != nil ||
+	    [EAEmailAddressParser addressDomainFromAddress:@"user@foo bar.com"] != nil ||
+	    [EAEmailAddressParser addressDomainFromAddress:@"\"a@b\""] != nil ||
+	    [EAEmailAddressParser addressDomainFromAddress:@"\"a\\\"@b\""] != nil) {
+		fprintf(stderr, "FAIL parser domain invalid cases\n");
+		++f;
+	}
+	return f;
+}
+
 int main(void)
 {
 	@autoreleasepool {
@@ -304,6 +360,7 @@ int main(void)
 		f += check_class(h, hdr, "EAEmailAddressSet", [NSMutableSet class], 1);
 		f += check_class(h, hdr, "_EAEmailAddress", [NSObject class], 0);
 		f += check_class(h, hdr, "_EAEmailAddressSetEnumerator", [NSEnumerator class], 1);
+		f += check_parser();
 		dlclose(h);
 		if (f != 0) { fprintf(stderr, "FAIL emailaddressing_test: %d\n", f); return 1; }
 		printf("PASS: emailaddressing_test\n");

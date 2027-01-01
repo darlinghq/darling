@@ -2261,6 +2261,21 @@ struct cb_ret emu_hostlib32_callback(uint32_t index, const uint64_t* gp, const u
 }
 #endif
 
+int emu_hostlib32_push_guest_copy(const struct emu_hl_library* lib, uint32_t guest)
+{
+	struct conv c = { .lib = lib, .name = "a guest copy" };
+	pthread_once(&g_hook_once, register_hook);
+	lock();
+	g_inflight++;
+	++g_epoch;
+	struct twin* t = find_containing(guest, false);
+	if (t != NULL && t->owner == TWIN_HOST)
+		sync_g2h(&c, t);
+	finish(&c);
+	unlock();
+	return c.err;
+}
+
 uint32_t emu_hostlib32_host_object(const struct emu_hl_library* lib, const char* type_name, void* host)
 {
 	const int found = emu_hl_type_named(lib, type_name);

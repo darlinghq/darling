@@ -78,3 +78,23 @@ Each of these constants holds its own name, because the real value is not known:
 Types and signatures are read from the mangled names in Notes' import list. `CollaboratorStatus` keeps `participantID`; `collaboratorStatuses` is stored. The two `Bool` getters of `AuthorHighlightsUpdater` return `false`; every other member logs once and returns `nil` or nothing.
 
 GUESS: the classes are `final` with no superclass; `include/NotesEditor/NotesEditorSwiftTypes.h` declares `ICTTTextEditFilter` and `ICAuthorHighlightsController` as `NSObject` subclasses.
+
+## Methods
+
+Added from the list of methods that Notes was seen to call in a guest run. The names and the receiving classes come from that list; every argument and return type not spelled out by a name is a GUESS.
+
+| Method | Behaviour |
+|---|---|
+| `editorControllerWithIdentifier:options:` | GUESS: a new controller with an empty view, since `-view` raises without a nib; both arguments are ignored |
+| `dismissAutoCompleteUI` | GUESS: do nothing |
+| `textView` | GUESS: returns `nil` until an editor text view is wired |
+| `note`, `auxiliaryResponder` | GUESS: returns `nil` (no note or auxiliary responder loaded yet) |
+| `canStyleTextForFomatter:`, `isShowingPasswordScreen`, `canAddTable`, `isEditingTableCell`, `canAddPhoto` | GUESS: returns `NO` (note the observed selector spelling `canStyleTextForFomatter:`) |
+| `passwordViewController` (`ICMNoteEditorController`) | GUESS: returns `nil` (no password lock screen active) |
+| `sharedController` (`ICSharedWithYouController`) | GUESS: one instance, made on first use |
+| `setManagedObjectContext:` (`ICSharedWithYouController`) | GUESS: retains the managed object context and releases it on `dealloc` |
+| `validateUserInterfaceItem:`, `wantsNoteUndoManager`, `canZoomIn`, `canZoomOut`, `canZoomReset` (`ICMNoteEditorController`), `shouldResumeLastQuickNote` (`ICPaperCommonUtilities`) | GUESS: return `NO` |
+| `insertFile:`, `insertAudioAttachment:` (`ICMNoteEditorController`) | GUESS: do nothing (observed via AppKit supplemental target validation during Edit menu update) |
+| `pauseIfPlaying` (`ICMovieController`), `closeStylePopoverIfNecessary`, `scrollToFirstSearchMatchIfNecessaryForSearchResult:` (`ICMNoteEditorController`) | GUESS: do nothing |
+| `isSettingNote`, `invitation`, `searchRegexFinder` (`ICMNoteEditorController`) | GUESS: `NO`, `nil`, and `nil` |
+| `showStyleMenu:`, `highlightSearchMatchesForRegexFinder:` (`ICMNoteEditorController`) | GUESS: do nothing |

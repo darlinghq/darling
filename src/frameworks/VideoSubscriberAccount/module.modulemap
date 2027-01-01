@@ -1,0 +1,5 @@
+framework module VideoSubscriberAccount [system] {
+  umbrella header "VideoSubscriberAccount.h"
+  export *
+  module * { export * }
+}

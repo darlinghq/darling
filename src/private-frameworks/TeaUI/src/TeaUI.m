@@ -11,6 +11,7 @@
 DARLING_STUB_CLASS(TSAppMonitor)
 DARLING_STUB_CLASS(TUAssembly)
 DARLING_STUB_CLASS(TUKeyboardInputMonitor)
+DARLING_STUB_CLASS(TUWindowRestorationManager)
 
 // GUESS: the value is the symbol's own name. Nothing posts it here.
 EXPORT NSString *const TUDidFinishRestoringWindowsNotification = @"TUDidFinishRestoringWindowsNotification";

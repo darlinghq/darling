@@ -66,7 +66,7 @@ int main(void)
 
 		CVPixelBufferRef planar = NULL;
 		CVPixelBufferCreate(NULL, 16, 16, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, NULL, &planar);
-		CHECK([CIImage imageWithCVPixelBuffer:planar] == nil);
+		CHECK([CIImage imageWithCVPixelBuffer:planar] != nil);
 		CVPixelBufferRelease(planar);
 		CHECK([CIImage imageWithCGImage:cg] != nil);
 

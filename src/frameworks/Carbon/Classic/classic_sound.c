@@ -50,6 +50,12 @@ static const struct classic_glue_env *sound_env;
    queue full is dropped. A machine with no sound output gets no channel (the launcher asks for the Sound Manager's null output, so there is one). */
 enum { SAMPLED_SYNTH = 5, INIT_MONO = 0x0080, SND_HEADER_BYTES = 22, MIDDLE_C = 60 };
 
+/* The Sound Manager reads a sound's samples when it plays them, so each run stays in its buffer for as long as it may wait in the channel's
+   queue (of 128 commands) */
+enum { DRIVER_BUFFERS = 129 };
+
+static uint8_t driver_buffers[DRIVER_BUFFERS][SND_HEADER_BYTES + CLASSIC_SD_MAX_RUN];
+static int driver_buffer;
 static void *driver_channel;
 static int driver_channel_failed;
 
@@ -65,16 +71,18 @@ static void driver_sink(const uint8_t *samples, size_t count)
 		driver_channel_failed = 1;
 		return;
 	}
-	if (!(buf = calloc(1, SND_HEADER_BYTES + count)))
+	if (count > CLASSIC_SD_MAX_RUN)
 		return;
+	buf = driver_buffers[driver_buffer];
+	memset(buf, 0, SND_HEADER_BYTES);
 	classic_put32(buf + 4, (uint32_t) count);
 	classic_put32(buf + 8, (uint32_t) (CLASSIC_SD_RATE * 65536.0));  /* sampleRate, unsigned Fixed */
 	buf[20] = 0;  /* encode: stdSH */
 	buf[21] = MIDDLE_C;
 	memcpy(buf + SND_HEADER_BYTES, samples, count);
 	cmd.param2 = (int32_t) (uintptr_t) buf;
-	(void) SndDoCommand(driver_channel, &cmd, 1);
-	free(buf);  /* the Sound Manager has converted the samples when the command returns */
+	if (SndDoCommand(driver_channel, &cmd, 1) == 0)
+		driver_buffer = (driver_buffer + 1) % DRIVER_BUFFERS;
 }
 
 /* The completion routine of a write call: a register-based 68k routine, the result a word in D0 and the block's address in A0 (uppIOCompletionProcInfo,

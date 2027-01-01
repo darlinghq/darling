@@ -26,8 +26,7 @@ extern "C" {
 #endif
 
 // The Collection Manager (deprecated since Mac OS X 10.8): a collection holds items, each with a four-character tag, an ID
-// that is unique among the items of the tag, a block of data and attribute bits. The calls that flatten a collection
-// and the ones on handles are not implemented.
+// that is unique among the items of the tag, a block of data and attribute bits.
 
 enum {
 	kCollectionDontWantTag = 0,
@@ -57,6 +56,32 @@ enum {
 // in every Swift module that imports CoreServices headers (the Foundation overlay among them).
 typedef struct OpaqueCollection* Collection __attribute__((swift_name("CollectionRef")));
 typedef FourCharCode CollectionTag;
+
+#if !__LP64__
+typedef OSErr (*CollectionFlattenProcPtr)(SInt32 size, void* data, void* refCon);
+typedef OSErr (*CollectionExceptionProcPtr)(Collection c, OSErr status);
+typedef CollectionFlattenProcPtr CollectionFlattenUPP;
+typedef CollectionExceptionProcPtr CollectionExceptionUPP;
+CollectionFlattenUPP NewCollectionFlattenUPP(CollectionFlattenProcPtr userRoutine);
+CollectionExceptionUPP NewCollectionExceptionUPP(CollectionExceptionProcPtr userRoutine);
+void DisposeCollectionFlattenUPP(CollectionFlattenUPP userUPP);
+void DisposeCollectionExceptionUPP(CollectionExceptionUPP userUPP);
+OSErr InvokeCollectionFlattenUPP(SInt32 size, void* data, void* refCon, CollectionFlattenUPP userUPP);
+OSErr InvokeCollectionExceptionUPP(Collection c, OSErr status, CollectionExceptionUPP userUPP);
+CollectionExceptionUPP GetCollectionExceptionProc(Collection c);
+void SetCollectionExceptionProc(Collection c, CollectionExceptionUPP exceptionProc);
+OSErr AddCollectionItemHdl(Collection aCollection, CollectionTag tag, SInt32 id, Handle itemData);
+OSErr GetCollectionItemHdl(Collection aCollection, CollectionTag tag, SInt32 id, Handle itemData);
+OSErr ReplaceIndexedCollectionItemHdl(Collection aCollection, SInt32 index, Handle itemData);
+OSErr GetIndexedCollectionItemHdl(Collection aCollection, SInt32 index, Handle itemData);
+OSErr FlattenCollection(Collection c, CollectionFlattenUPP flattenProc, void* refCon);
+OSErr FlattenPartialCollection(Collection c, CollectionFlattenUPP flattenProc, void* refCon,
+	SInt32 whichAttributes, SInt32 matchingAttributes);
+OSErr UnflattenCollection(Collection c, CollectionFlattenUPP flattenProc, void* refCon);
+Collection GetNewCollection(SInt16 collectionID);
+OSErr FlattenCollectionToHdl(Collection aCollection, Handle flattened);
+OSErr UnflattenCollectionFromHdl(Collection aCollection, Handle flattened);
+#endif
 
 Collection NewCollection(void);
 void DisposeCollection(Collection c);

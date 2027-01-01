@@ -185,3 +185,82 @@ MAILSUPPORT_FWD_CLASS(MSJunkTriageAction)
 MAILSUPPORT_FWD_CLASS(MSReadTriageAction)
 
 #undef MAILSUPPORT_FWD_CLASS
+
+@implementation MSWebKitWebViewConfigurationFactory (Configuration)
+// Mail makes a WKWebView with the result, and WebKit raises for nil. A new object each time: WKWebView copies it, and Mail
+// changes what it gets. The class is looked up by name so that programs without a web view need not load WebKit.
++ (WKWebViewConfiguration *)commonWebViewConfiguration
+{
+	return [[[NSClassFromString(@"WKWebViewConfiguration") alloc] init] autorelease];
+}
+@end
+
+@protocol DarlingMSURLSchemeTask <NSObject>
+- (void)didFailWithError:(NSError *)error;
+@end
+
+@implementation MSCustomProtocolURLSchemeHandler (SchemeHandler)
++ (instancetype)sharedHandler
+{
+	return DarlingStubSharedObject(self);
+}
+- (void)webView:(WKWebView *)webView startURLSchemeTask:(id)urlSchemeTask
+{
+	(void)webView;
+	if ([urlSchemeTask respondsToSelector:@selector(didFailWithError:)]) {
+		[(id<DarlingMSURLSchemeTask>)urlSchemeTask didFailWithError:[NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorUnsupportedURL userInfo:nil]];
+	}
+}
+- (void)webView:(WKWebView *)webView stopURLSchemeTask:(id)urlSchemeTask
+{
+	(void)webView;
+	(void)urlSchemeTask;
+}
+@end
+
+@implementation MSRichLinkGenerator (Generator)
++ (instancetype)linkGenerator
+{
+	return DarlingStubSharedObject(self);
+}
+@end
+
+@implementation MSUserNotificationCenterAnalyticsLogger (Analytics)
+- (instancetype)initWithCoreAnalyticsCollector:(id)collector
+{
+	if ((self = [super init])) {
+		@synchronized (self) {
+			objc_setAssociatedObject(self, @selector(coreAnalyticsCollector), collector, OBJC_ASSOCIATION_RETAIN);
+		}
+	}
+	return self;
+}
+- (id)coreAnalyticsCollector
+{
+	id collector = nil;
+	@autoreleasepool {
+		@synchronized (self) {
+			collector = [objc_getAssociatedObject(self, @selector(coreAnalyticsCollector)) retain];
+		}
+	}
+	return [collector autorelease];
+}
+- (void)setGeneratedSummarySupported:(BOOL)supported
+{
+	@autoreleasepool {
+		@synchronized (self) {
+			objc_setAssociatedObject(self, @selector(isGeneratedSummarySupported), [NSNumber numberWithBool:supported], OBJC_ASSOCIATION_RETAIN);
+		}
+	}
+}
+- (BOOL)isGeneratedSummarySupported
+{
+	BOOL supported = NO;
+	@autoreleasepool {
+		@synchronized (self) {
+			supported = [objc_getAssociatedObject(self, @selector(isGeneratedSummarySupported)) boolValue];
+		}
+	}
+	return supported;
+}
+@end

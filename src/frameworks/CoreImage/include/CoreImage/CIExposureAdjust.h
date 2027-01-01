@@ -2,6 +2,7 @@
  This file is part of Darling.
 
  Copyright (C) 2017 Lubos Dolezel
+ Copyright (C) 2026 Lubos Dolezel
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -23,10 +24,9 @@
 @class CIImage;
 
 // The input parameters are instance variables named "input...", which is how CIFilter finds them.
-@interface CIExposureAdjust : CIFilter {
-@private
+@interface CIExposureAdjust : CIFilter
+{
     CIImage *inputImage;
     NSNumber *inputEV;
 }
-
 @end

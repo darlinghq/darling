@@ -1,7 +1,7 @@
 /*
  This file is part of Darling.
 
- Copyright (C) 2025 Darling Developers
+ Copyright (C) 2025-2026 Darling Developers
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -17,8 +17,40 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <Foundation/Foundation.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+typedef NS_ENUM(NSInteger, AVAudioUnitEQFilterType) {
+    AVAudioUnitEQFilterTypeParametric = 0,
+    AVAudioUnitEQFilterTypeLowPass = 1,
+    AVAudioUnitEQFilterTypeHighPass = 2,
+    AVAudioUnitEQFilterTypeResonantLowPass = 3,
+    AVAudioUnitEQFilterTypeResonantHighPass = 4,
+    AVAudioUnitEQFilterTypeBandPass = 5,
+    AVAudioUnitEQFilterTypeBandStop = 6,
+    AVAudioUnitEQFilterTypeLowShelf = 7,
+    AVAudioUnitEQFilterTypeHighShelf = 8,
+    AVAudioUnitEQFilterTypeResonantLowShelf = 9,
+    AVAudioUnitEQFilterTypeResonantHighShelf = 10,
+};
 
 @interface AVAudioUnitEQFilterParameters : NSObject
+{
+@private
+    AVAudioUnitEQFilterType _filterType;
+    float _frequency;
+    float _bandwidth;
+    float _gain;
+    BOOL _bypass;
+}
+
+@property (nonatomic) AVAudioUnitEQFilterType filterType;
+@property (nonatomic) float frequency;
+@property (nonatomic) float bandwidth;
+@property (nonatomic) float gain;
+@property (nonatomic) BOOL bypass;
 
 @end
+
+NS_ASSUME_NONNULL_END
