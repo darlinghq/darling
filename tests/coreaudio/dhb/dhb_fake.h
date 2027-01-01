@@ -26,10 +26,12 @@ struct Fake
 	std::atomic<uint32_t> rate{48000}, period{480}, mode{0};
 	std::atomic<int32_t> connectRc{DH_OK}, stickyWrite{DH_OK}, stickyClock{DH_OK};
 	std::atomic<int> openDelayMs{0}, clockDelayMs{0}; // a slow open, a slow clock call (no lock held while it sleeps)
+	std::atomic<bool> haveGetDevice{false}, noDevice{false}; // the provider has dh_audio_get_device; the default device is not there
+	std::atomic<uint32_t> deviceGen{1};
 	std::atomic<bool> gone{false}, partialOk{false}, autoPlay{true}, record{false}, overCount{false}, starve{false};
 	const pid_t owner = getpid(); // a call from a forked child is a defect of the backend
 	std::deque<int32_t> openScript, writeScript, clockScript; // the next results, then the model
-	std::atomic<int> connects{0}, opens{0}, closes{0}, writes{0}, clocks{0};
+	std::atomic<int> getDevices{0}, connects{0}, opens{0}, closes{0}, writes{0}, clocks{0};
 	std::atomic<bool> quit{false};
 	std::thread player;
 	mach_timebase_info_data_t tb{};
@@ -66,9 +68,22 @@ struct Fake
 		Chan n; n.channels = d->channels; n.ring = pow2(d->ring_frames); n.period = period; n.rate = rate;
 		n.data.reserve(1 << 16);
 		d->ring_frames = n.ring; d->rate_hz = rate; d->period_frames = period;
-		d->latency_us = std::max(d->latency_us, latencyUs);
+		d->latency_us += latencyUs; // the target plus the device and the stream
 		*c = nextCh++;
 		ch[*c] = std::move(n);
+		return DH_OK;
+	}
+	int32_t getDevice(uint32_t conn, DHApiDeviceInfo *o)
+	{
+		own();
+		getDevices++;
+		std::lock_guard<std::mutex> g(mu);
+		if (gone) return DH_E_PROVIDER_GONE;
+		if (conn != 7) return DH_E_HANDLE;
+		*o = {};
+		// no device: flags 0 (a hostile provider may leave the other fields as they were)
+		o->flags = noDevice ? 0 : DHA_DEVICE_PRESENT; o->rate_hz = rate; o->period_frames = period; o->latency_frames = uint32_t(uint64_t(latencyUs) * rate / 1000000u);
+		o->generation = deviceGen;
 		return DH_OK;
 	}
 	int32_t write(uint32_t, uint32_t c, const void *buf, uint32_t bytes, uint32_t timeout_us, uint32_t *done)

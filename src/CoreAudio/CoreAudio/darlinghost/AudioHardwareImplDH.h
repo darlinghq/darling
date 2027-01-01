@@ -25,7 +25,7 @@ class AudioHardwareStreamDH;
 
 // The connection of the process and what the device looks like. Probing is lazy (the first question, never inside a call_once)
 // and repeats after DHTuning::retryMs while there is no device. Only DH_E_PROVIDER_GONE is final.
-struct DHFormat { uint32_t rate = 0, period = 0, latencyUs = 0; };
+struct DHFormat { uint32_t rate = 0, period = 0, latencyFrames = 0, generation = 0; }; // latency: device plus stream, no target
 enum DHLink { kDHNone, kDHReady, kDHGone, kDHChild };
 struct DHHandle { uint32_t conn = 0; bool offscreen = false; DHFormat fmt; };
 
@@ -33,11 +33,13 @@ DH_HIDDEN DHLink DHEnsure(DHHandle *h);                       // may probe: one 
 DH_HIDDEN bool DHMarkGone();                                  // the provider is gone, for good; true for the first caller only
 DH_HIDDEN bool DHForked();                                    // this is a child of the process that connected
 DH_HIDDEN bool DHMarkDead();                                  // no device any more (this process asks again later); first caller only
-DH_HIDDEN void DHSetFormat(const DHFormat &fmt);              // a new open showed another rate or period
+DH_HIDDEN void DHStale();                                     // the format may have changed: the next DHEnsure asks the device again
+DH_HIDDEN bool DHTakeReturn();                                // the device came back after it was dead: true once
 DH_HIDDEN int32_t DHOpen(uint32_t conn, dh_audio_desc *d, uint32_t *ch); // DH_E_LIMIT is retried for a short time
 DH_HIDDEN void DHDetach(std::function<void()> job);           // a thread for a job that must not run on the caller's
 DH_HIDDEN void DHResetForTest();                              // tests: forget the connection (the provider of the test is another)
 DH_HIDDEN void DHDrain();                                     // tests: wait for every detached job
+DH_HIDDEN void DHAnnounceChange();                            // the device went or came back: DeviceIsAlive, Devices and the defaults changed
 DH_HIDDEN OSStatus DHStatus(int32_t rc);                      // an error of an open, as an OSStatus
 
 class AudioHardwareImplDHSystem : public AudioHardwareImpl
@@ -57,7 +59,9 @@ public:
 	OSStatus setPropertyData(const AudioObjectPropertyAddress*, UInt32, const void*, UInt32, const void*) override;
 	OSStatus setBufferSize(uint32_t bufferSize) override;
 	void refreshFormat() override;
-	Float64 nominalSampleRate() override { return m_asbd.mSampleRate; }
+	void syncFormat(const DHHandle &h); // adopts the rate of the device; a new rate is announced, and so is a return, before anybody uses them
+	bool hasProperty(const AudioObjectPropertyAddress*) override;
+	Float64 nominalSampleRate() override { std::lock_guard<std::recursive_mutex> g(m_bsMu); return m_asbd.mSampleRate; }
 	bool validateFormat(const AudioStreamBasicDescription *f) const override;
 	OSStatus start(AudioDeviceIOProcID, AudioTimeStamp*, UInt32) override;
 	OSStatus stop(AudioDeviceIOProcID) override;
@@ -89,7 +93,7 @@ private:
 	std::set<AudioDeviceIOProcID> m_dying;
 	uint64_t m_seq = 0; // the order of starts, under m_mu
 	void finishSlot(AudioDeviceIOProcID id); // the slot is over: remove it, wake the waiters, end the time line if nothing runs
-	std::mutex m_bsMu;  // m_bufferSize: the base class has no lock for it
+	mutable std::recursive_mutex m_bsMu; // m_bufferSize and m_asbd.mSampleRate: the base class has no lock for them; taken around its reads too
 	std::mutex m_timeMu; // the time line and its epoch; a leaf, nothing is called with it held
 	int64_t m_lastSample = INT64_MIN;
 	uint64_t m_epoch = 0; // counts the restarts of the line: an answer that was read before one is not committed after it

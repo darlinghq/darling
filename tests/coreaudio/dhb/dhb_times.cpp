@@ -192,11 +192,11 @@ static void line()
 		w.dev()->start(ia, nullptr, 0);
 		waitFor([&] { return hasTime(w); });
 		sleepMs(400);
-		DHGetTuning().timeGapMs = 150;
+		DHGetHooks().timeGapMs = 150;
 		OSStatus rc = 99;
 		std::thread t([&] { AudioTimeStamp x; rc = w.dev()->getCurrentTime(&x); });
 		sleepMs(30);
-		DHGetTuning().timeGapMs = 0;
+		DHGetHooks().timeGapMs = 0;
 		w.dev()->stop(ia);
 		w.dev()->start(ib, nullptr, 0);
 		t.join();

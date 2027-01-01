@@ -9,6 +9,6 @@ static int32_t dhConnect(uint32_t *conn, uint32_t *mode)
 
 const DHApi &DHGetApi()
 {
-	static const DHApi api = { dhConnect, dh_audio_open, dh_audio_write, dh_audio_clock, dh_audio_close };
+	static const DHApi api = { dhConnect, dh_audio_open, dh_audio_write, dh_audio_clock, dh_audio_close, nullptr };
 	return api;
 }

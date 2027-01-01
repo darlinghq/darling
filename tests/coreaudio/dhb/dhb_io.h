@@ -43,10 +43,13 @@ struct Listener
 {
 	std::atomic<int> stopped{0}, alive{0}, devices{0}, rate{0}, format{0}, defOut{0};
 	std::function<void()> onStopped;
+	std::mutex omu;
+	std::vector<AudioObjectPropertySelector> order; // every notification, in the order they came
 	static OSStatus proc(AudioObjectID, UInt32 n, const AudioObjectPropertyAddress *a, void *cd)
 	{
 		Listener *l = static_cast<Listener*>(cd);
 		for (UInt32 i = 0; i < n; i++)
+			{ { std::lock_guard<std::mutex> g(l->omu); l->order.push_back(a[i].mSelector); }
 			switch (a[i].mSelector)
 			{
 				case kAudioDevicePropertyIOStoppedAbnormally: l->stopped++; if (l->onStopped) l->onStopped(); break;
@@ -55,8 +58,16 @@ struct Listener
 				case kAudioDevicePropertyNominalSampleRate: l->rate++; break;
 				case kAudioDevicePropertyStreamFormat: l->format++; break;
 				case kAudioHardwarePropertyDefaultOutputDevice: l->defOut++; break;
-			}
+			} }
 		return 0;
+	}
+	long at(AudioObjectPropertySelector sel, int nth = 0) // the place of the nth notification of sel, -1 if none
+	{
+		std::lock_guard<std::mutex> g(omu);
+		for (size_t i = 0; i < order.size(); i++)
+			if (order[i] == sel && nth-- == 0)
+				return long(i);
+		return -1;
 	}
 	void listen(AudioHardwareImpl *o, AudioObjectPropertySelector s)
 	{

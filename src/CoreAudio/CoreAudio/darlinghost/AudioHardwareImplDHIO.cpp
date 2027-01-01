@@ -19,7 +19,7 @@ static uint32_t ringFor(uint32_t block, uint32_t period)
 	return ring;
 }
 
-static void announceDeath()
+void DHAnnounceChange()
 {
 	if (AudioHardwareImplDH *d = DHDevice())
 		d->notifyPropertyChanged(kAudioDevicePropertyDeviceIsAlive);
@@ -37,12 +37,12 @@ static OSStatus openFailed(int32_t rc)
 	if (rc == DH_E_PROVIDER_GONE)
 	{
 		if (DHMarkGone())
-			DHDetach(announceDeath);
+			DHDetach(DHAnnounceChange);
 	}
 	else if (rc == DH_E_PROVIDER)
 	{
 		if (DHMarkDead())
-			DHDetach(announceDeath);
+			DHDetach(DHAnnounceChange);
 	}
 	return DHStatus(rc);
 }
@@ -72,6 +72,7 @@ OSStatus AudioHardwareImplDH::start(AudioDeviceIOProcID id, AudioTimeStamp*, UIn
 	DHHandle h;
 	if (DHEnsure(&h) != kDHReady)
 		return kAudioHardwareBadDeviceError;
+	syncFormat(h); // a new rate and the return of the device are announced before a start can go on with them
 	AudioDeviceIOProc proc;
 	void *clientData;
 	{
@@ -97,12 +98,11 @@ OSStatus AudioHardwareImplDH::start(AudioDeviceIOProcID id, AudioTimeStamp*, UIn
 	auto done = [&](OSStatus status) { finishSlot(id); return status; };
 
 	// Block and channels are fixed for the run; a new buffer size takes effect at the next start.
-	const uint32_t bpf = m_asbd.mBytesPerFrame, channels = m_asbd.mChannelsPerFrame;
+	uint32_t bpf, channels, bytes, rate;
+	{ std::lock_guard<std::recursive_mutex> g(m_bsMu); bpf = m_asbd.mBytesPerFrame; channels = m_asbd.mChannelsPerFrame; bytes = m_bufferSize; rate = uint32_t(m_asbd.mSampleRate); }
 	if (!bpf || (channels != 1 && channels != 2))
 		return done(kAudioDeviceUnsupportedFormatError);
-	uint32_t bytes;
-	{ std::lock_guard<std::mutex> g(m_bsMu); bytes = m_bufferSize; }
-	const uint32_t rate = uint32_t(m_asbd.mSampleRate), block = std::min<uint32_t>(2048, std::max<uint32_t>(128, bytes / bpf));
+	const uint32_t block = std::min<uint32_t>(2048, std::max<uint32_t>(128, bytes / bpf));
 
 	dh_audio_desc d = {};
 	d.channels = channels;
@@ -121,12 +121,11 @@ OSStatus AudioHardwareImplDH::start(AudioDeviceIOProcID id, AudioTimeStamp*, UIn
 	{
 		// The default device changed since the probe: audio made for the old rate would play at the wrong speed. Fail this start.
 		DHGetApi().close(h.conn, ch);
-		DHFormat f; f.rate = d.rate_hz; f.period = d.period_frames; f.latencyUs = d.latency_us;
-		DHSetFormat(f);
-		m_asbd.mSampleRate = d.rate_hz;
 		done(noErr);
-		notifyPropertyChanged(kAudioDevicePropertyNominalSampleRate);
-		notifyPropertyChanged(kAudioDevicePropertyStreamFormat);
+		DHStale(); // ask the device again (its latency is the device's, not this open's with its target) and announce what it says
+		DHHandle again;
+		if (DHEnsure(&again) == kDHReady)
+			syncFormat(again);
 		return kAudioDeviceUnsupportedFormatError;
 	}
 	if (d.period_frames != h.fmt.period && d.ring_frames < ringFor(block, d.period_frames))
@@ -159,7 +158,7 @@ OSStatus AudioHardwareImplDH::start(AudioDeviceIOProcID id, AudioTimeStamp*, UIn
 	if (!any)
 		resetLine();
 	std::shared_ptr<AudioHardwareStreamDH> stream;
-	{ std::lock_guard<std::mutex> b(m_bsMu); stream = std::make_shared<AudioHardwareStreamDH>(this, p); } // its base class reads m_bufferSize
+	{ std::lock_guard<std::recursive_mutex> b(m_bsMu); stream = std::make_shared<AudioHardwareStreamDH>(this, p); } // its base class reads m_bufferSize
 	try { stream->begin(); }
 	catch (...)
 	{
@@ -223,8 +222,8 @@ OSStatus AudioHardwareImplDH::destroyIOProcID(AudioDeviceIOProcID id)
 {
 	{ std::lock_guard<std::mutex> g(m_mu); m_dying.insert(id); }
 	stop(id); // a running ID is stopped first, a starting one cancelled; "not running" is the normal answer
-	if (DHGetTuning().destroyGapMs)
-		std::this_thread::sleep_for(std::chrono::milliseconds(DHGetTuning().destroyGapMs));
+	if (DHGetHooks().destroyGapMs)
+		std::this_thread::sleep_for(std::chrono::milliseconds(DHGetHooks().destroyGapMs));
 	OSStatus rc = AudioHardwareImpl::destroyIOProcID(id);
 	{ std::lock_guard<std::mutex> g(m_mu); m_dying.erase(id); m_cv.notify_all(); }
 	return rc;
@@ -244,8 +243,8 @@ bool AudioHardwareImplDH::running()
 void AudioHardwareImplDH::streamEnded(uint64_t seq, int end)
 {
 	DHDetach([this, seq, end] {
-		if (DHGetTuning().endDelayMs)
-			std::this_thread::sleep_for(std::chrono::milliseconds(DHGetTuning().endDelayMs));
+		if (DHGetHooks().endDelayMs)
+			std::this_thread::sleep_for(std::chrono::milliseconds(DHGetHooks().endDelayMs));
 		std::shared_ptr<AudioHardwareStreamDH> s;
 		{
 			std::lock_guard<std::mutex> g(m_mu);
@@ -278,9 +277,17 @@ void AudioHardwareImplDH::streamEnded(uint64_t seq, int end)
 					dead = DHMarkDead();
 			}
 		}
+		else if (end == kDHEndAbnormal)
+		{
+			// The channel's rate is not the one this stream was made for: ask the device again now and announce the rate it says, as a start does.
+			DHStale();
+			DHHandle again;
+			if (DHEnsure(&again) == kDHReady)
+				syncFormat(again);
+		}
 		notifyPropertyChanged(kAudioDevicePropertyIOStoppedAbnormally);
 		if (dead)
-			announceDeath();
+			DHAnnounceChange();
 	});
 }
 
@@ -347,8 +354,8 @@ OSStatus AudioHardwareImplDH::getCurrentTime(AudioTimeStamp *out)
 	int64_t s;
 	if (dhclk_sample_at(&c, now, &s))
 		return kAudioHardwareUnspecifiedError;
-	if (DHGetTuning().timeGapMs)
-		std::this_thread::sleep_for(std::chrono::milliseconds(DHGetTuning().timeGapMs));
+	if (DHGetHooks().timeGapMs)
+		std::this_thread::sleep_for(std::chrono::milliseconds(DHGetHooks().timeGapMs));
 	{
 		std::lock_guard<std::mutex> t(m_timeMu);
 		if (epoch != m_epoch)

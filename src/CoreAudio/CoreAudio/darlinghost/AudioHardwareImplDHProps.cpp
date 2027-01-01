@@ -50,6 +50,8 @@ OSStatus AudioHardwareImplDHSystem::getPropertyData(const AudioObjectPropertyAdd
 {
 	DHHandle h;
 	const bool have = DHEnsure(&h) == kDHReady;
+	if (have && g_device)
+		g_device->syncFormat(h); // the system object is asked first after a return of the device: the rate and the return are announced here too
 	const AudioObjectID none = kAudioObjectUnknown, dev = kDHOutputObject;
 	switch (a->mSelector)
 	{
@@ -84,6 +86,7 @@ AudioHardwareImplDH::AudioHardwareImplDH() : AudioHardwareImpl(kDHOutputObject)
 
 bool AudioHardwareImplDH::validateFormat(const AudioStreamBasicDescription *f) const
 {
+	std::lock_guard<std::recursive_mutex> g(m_bsMu);
 	// Native float32, interleaved, one or two channels, and the rate of the device: a foreign rate would play at the wrong speed.
 	const bool native = (f->mFormatFlags & kAudioFormatFlagIsFloat) && !(f->mFormatFlags & kAudioFormatFlagIsNonInterleaved)
 		&& !!(f->mFormatFlags & kAudioFormatFlagIsBigEndian) == (kDHFormat == DH_AFMT_F32BE);
@@ -94,8 +97,37 @@ bool AudioHardwareImplDH::validateFormat(const AudioStreamBasicDescription *f) c
 void AudioHardwareImplDH::refreshFormat()
 {
 	DHHandle h;
-	if (DHEnsure(&h) == kDHReady && m_asbd.mSampleRate != h.fmt.rate)
-		m_asbd.mSampleRate = h.fmt.rate;
+	if (DHEnsure(&h) == kDHReady)
+		syncFormat(h);
+}
+
+// The rate of the device is the one of the object. A change is told to the listeners (rate, then format), and then, if the device had
+// been gone, its return (alive, devices, defaults): whoever learns of it first says it, before it uses the new values.
+void AudioHardwareImplDH::syncFormat(const DHHandle &h)
+{
+	bool changed;
+	{
+		std::lock_guard<std::recursive_mutex> g(m_bsMu);
+		changed = m_asbd.mSampleRate != h.fmt.rate;
+		if (changed)
+			m_asbd.mSampleRate = h.fmt.rate;
+	}
+	if (changed)
+	{
+		notifyPropertyChanged(kAudioDevicePropertyNominalSampleRate);
+		notifyPropertyChanged(kAudioDevicePropertyStreamFormat);
+	}
+	if (DHTakeReturn())
+		DHAnnounceChange();
+}
+
+// A device that is not there has one property that can be asked: whether it is alive.
+bool AudioHardwareImplDH::hasProperty(const AudioObjectPropertyAddress *a)
+{
+	DHHandle h;
+	if (DHEnsure(&h) != kDHReady)
+		return a->mSelector == kAudioDevicePropertyDeviceIsAlive;
+	return AudioHardwareImpl::hasProperty(a);
 }
 
 OSStatus AudioHardwareImplDH::setBufferSize(uint32_t bytes)
@@ -103,7 +135,7 @@ OSStatus AudioHardwareImplDH::setBufferSize(uint32_t bytes)
 	const uint32_t bpf = m_asbd.mBytesPerFrame;
 	if (!bpf || bytes % bpf || bytes / bpf < 128 || bytes / bpf > 2048)
 		return paramErr;
-	std::lock_guard<std::mutex> g(m_bsMu);
+	std::lock_guard<std::recursive_mutex> g(m_bsMu);
 	return AudioHardwareImpl::setBufferSize(bytes);
 }
 
@@ -116,6 +148,7 @@ OSStatus AudioHardwareImplDH::setPropertyData(const AudioObjectPropertyAddress *
 		refreshFormat();
 		return *static_cast<const Float64*>(data) == m_asbd.mSampleRate ? kAudioHardwareNoError : kAudioHardwareUnsupportedOperationError;
 	}
+	std::lock_guard<std::recursive_mutex> g(m_bsMu); // the base class reads the rate and the buffer size
 	return AudioHardwareImpl::setPropertyData(a, qs, q, size, data);
 }
 
@@ -129,8 +162,7 @@ OSStatus AudioHardwareImplDH::getPropertyData(const AudioObjectPropertyAddress *
 		const UInt32 dead = 0;
 		return reply(ioDataSize, outData, &dead, sizeof(dead));
 	}
-	if (m_asbd.mSampleRate != h.fmt.rate)
-		refreshFormat();
+	syncFormat(h);
 	const bool out = a->mScope == kAudioObjectPropertyScopeGlobal || a->mScope == kAudioObjectPropertyScopeOutput;
 	switch (a->mSelector)
 	{
@@ -159,7 +191,7 @@ OSStatus AudioHardwareImplDH::getPropertyData(const AudioObjectPropertyAddress *
 		case kAudioDevicePropertyLatency:
 		{
 			// The time stamps do not include it (plan, decision 2); the frame is heard this many frames later.
-			const UInt32 frames = UInt32(uint64_t(h.fmt.latencyUs) * h.fmt.rate / 1000000u);
+			const UInt32 frames = h.fmt.latencyFrames;
 			return reply(ioDataSize, outData, &frames, sizeof(frames));
 		}
 		case kAudioDevicePropertyDeviceIsAlive: { const UInt32 v = 1; return reply(ioDataSize, outData, &v, sizeof(v)); }
@@ -173,5 +205,6 @@ OSStatus AudioHardwareImplDH::getPropertyData(const AudioObjectPropertyAddress *
 		}
 		case kAudioDevicePropertyRelatedDevices: { const AudioObjectID v = id(); return reply(ioDataSize, outData, &v, sizeof(v)); }
 	}
+	std::lock_guard<std::recursive_mutex> g(m_bsMu); // the base class reads the rate and the buffer size
 	return AudioHardwareImpl::getPropertyData(a, qs, q, ioDataSize, outData);
 }

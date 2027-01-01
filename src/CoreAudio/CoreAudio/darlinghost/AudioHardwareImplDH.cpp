@@ -14,7 +14,8 @@ struct Link
 {
 	std::mutex mu;      // the state below; never held across a dh_ call
 	std::mutex probeMu; // one thread probes at a time; the others wait for its answer
-	bool connected = false, gone = false, haveFmt = false, offscreen = false, dead = false;
+	bool connected = false, gone = false, haveFmt = false, offscreen = false, dead = false, everFmt = false, returned = false;
+	uint32_t gen = 0; // counted here while the provider cannot tell a change of device itself (no get_device)
 	uint32_t conn = 0;
 	pid_t pid = 0;
 	DHFormat fmt;
@@ -26,6 +27,7 @@ Link &link() { static Link *l = new Link; return *l; } // never destroyed: detac
 }
 
 DHTuning &DHGetTuning() { static DHTuning *t = new DHTuning; return *t; }
+DHHooks &DHGetHooks() { static DHHooks *h = new DHHooks; return *h; }
 
 int32_t DHOpen(uint32_t conn, dh_audio_desc *d, uint32_t *ch)
 {
@@ -42,26 +44,43 @@ int32_t DHOpen(uint32_t conn, dh_audio_desc *d, uint32_t *ch)
 	}
 }
 
-// The lowest ring that the provider will grant, a request that cannot fail, for the probe.
+// The one function that asks the provider what the default device is: rate, period, latency (device plus stream, no target) and a
+// generation that changes with the device, its rate or its coming and going. With dh_audio_get_device it is one cheap call; without it
+// a channel of the lowest ring is opened and closed, and the generation is counted by the caller.
 static bool probe(uint32_t conn, DHFormat *out, int32_t *why)
 {
-	dh_audio_desc d = {};
-	d.channels = 2;
-	d.format = kDHFormat;
-	d.ring_frames = 256;
-	uint32_t ch = 0;
-	*why = DHOpen(conn, &d, &ch);
-	if (*why != DH_OK)
-		return false;
-	DHGetApi().close(conn, ch);
-	if (d.rate_hz < 8000 || d.rate_hz > 384000) // the provider's words are input
+	const DHApi &api = DHGetApi();
+	uint32_t rate, period, latencyFrames, generation = 0;
+	if (api.get_device)
+	{
+		DHApiDeviceInfo i = {};
+		*why = api.get_device(conn, &i);
+		if (*why != DH_OK)
+			return false;
+		if (!(i.flags & DHA_DEVICE_PRESENT)) // no device: the provider says so with DH_OK
+		{ *why = DH_E_PROVIDER; return false; }
+		rate = i.rate_hz; period = i.period_frames; latencyFrames = i.latency_frames; generation = i.generation;
+	}
+	else
+	{
+		dh_audio_desc d = {};
+		d.channels = 2;
+		d.format = kDHFormat;
+		d.ring_frames = 256;
+		uint32_t ch = 0;
+		*why = DHOpen(conn, &d, &ch);
+		if (*why != DH_OK)
+			return false;
+		api.close(conn, ch);
+		rate = d.rate_hz; period = d.period_frames; // no target was asked for: latency_us is the device's and the stream's
+		latencyFrames = uint32_t(std::min<uint64_t>(uint64_t(d.latency_us) * d.rate_hz / 1000000u, UINT32_MAX));
+	}
+	if (rate < 8000 || rate > 384000) // the provider's words are input
 	{
 		*why = DH_E_PROVIDER;
 		return false;
 	}
-	out->rate = d.rate_hz;
-	out->period = d.period_frames;
-	out->latencyUs = d.latency_us;
+	out->rate = rate; out->period = period; out->latencyFrames = latencyFrames; out->generation = generation;
 	return true;
 }
 
@@ -112,7 +131,15 @@ DHLink DHEnsure(DHHandle *h)
 	if (!probe(l.conn, &fmt, &why))
 		return fail(why);
 	std::lock_guard<std::mutex> g(l.mu);
-	l.fmt = fmt; l.haveFmt = true; l.dead = false;
+	if (!api.get_device)
+	{
+		if (!l.everFmt || l.dead || fmt.rate != l.fmt.rate || fmt.period != l.fmt.period || fmt.latencyFrames != l.fmt.latencyFrames)
+			l.gen++;
+		fmt.generation = l.gen;
+	}
+	if (l.dead)
+		l.returned = true; // the device is back: somebody announces it, once
+	l.fmt = fmt; l.haveFmt = true; l.dead = false; l.everFmt = true;
 	h->conn = l.conn; h->offscreen = l.offscreen; h->fmt = fmt;
 	return kDHReady;
 }
@@ -144,11 +171,21 @@ bool DHMarkDead()
 	return first;
 }
 
-void DHSetFormat(const DHFormat &fmt)
+void DHStale()
 {
 	Link &l = link();
 	std::lock_guard<std::mutex> g(l.mu);
-	l.fmt = fmt;
+	l.haveFmt = false;
+	l.nextTry = Clock::time_point();
+}
+
+bool DHTakeReturn()
+{
+	Link &l = link();
+	std::lock_guard<std::mutex> g(l.mu);
+	const bool r = l.returned;
+	l.returned = false;
+	return r;
 }
 
 void DHDetach(std::function<void()> job)
@@ -163,7 +200,8 @@ void DHResetForTest()
 {
 	Link &l = link();
 	std::lock_guard<std::mutex> g(l.mu);
-	l.connected = l.gone = l.haveFmt = l.offscreen = l.dead = false;
+	l.connected = l.gone = l.haveFmt = l.offscreen = l.dead = l.everFmt = l.returned = false;
+	l.gen = 0;
 	l.nextTry = Clock::time_point();
 }
 

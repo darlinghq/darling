@@ -16,7 +16,13 @@ static int32_t fOpen(uint32_t c, dh_audio_desc *d, uint32_t *ch) { return fake->
 static int32_t fWrite(uint32_t c, uint32_t ch, const void *b, uint32_t n, uint32_t t, uint32_t *w) { return fake->write(c, ch, b, n, t, w); }
 static int32_t fClock(uint32_t c, uint32_t ch, dh_audio_clock_t *o) { return fake->clock(c, ch, o); }
 static int32_t fClose(uint32_t c, uint32_t ch) { return fake->close(c, ch); }
-const DHApi &DHGetApi() { static const DHApi api = { fConnect, fOpen, fWrite, fClock, fClose }; return api; }
+static int32_t fGetDevice(uint32_t c, DHApiDeviceInfo *o) { return fake->getDevice(c, o); }
+// Two providers: one with the call dh_audio_get_device, and one without it (the backend then opens and closes a channel to ask).
+const DHApi &DHGetApi()
+{
+	static const DHApi without = { fConnect, fOpen, fWrite, fClock, fClose, nullptr }, with = { fConnect, fOpen, fWrite, fClock, fClose, fGetDevice };
+	return fake && fake->haveGetDevice ? with : without;
+}
 
 static void sleepMs(int ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
 
@@ -32,7 +38,7 @@ void link()
 		CHECK("and its close", fake->closes, 1);
 		CHECK("rate of the provider", h.fmt.rate, 48000);
 		CHECK("period of the provider", h.fmt.period, 480);
-		CHECK("latency of the provider", h.fmt.latencyUs, 20000);
+		CHECK("latency of the provider", h.fmt.latencyFrames, 960);
 		CHECK("not offscreen", h.offscreen, 0);
 		CHECK("ready again", w.ensure(), kDHReady);
 		CHECK("still one open", fake->opens, 1);
@@ -93,11 +99,12 @@ void link()
 		World w;
 		DHHandle h;
 		w.ensure(&h);
-		DHFormat f = h.fmt; f.rate = 44100;
-		DHSetFormat(f);
+		fake->rate = 44100;
+		DHStale();
 		DHHandle h2;
 		w.ensure(&h2);
-		CHECK("a new format is kept", h2.fmt.rate, 44100);
+		CHECK("a new format is asked for, and kept", h2.fmt.rate, 44100);
+		CHECK("a new rate is a new generation", h2.fmt.generation != h.fmt.generation, 1);
 	}
 	{	// no device any more: the next question asks after the retry time, and the first to say so is told
 		World w;

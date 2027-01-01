@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Sourced by dhb.sh --mutants. mutant NAME FILE SED-EXPRESSION CHECK-THAT-MUST-FAIL SECTION-TO-RUN
-mutant "rate of the provider unchecked" AudioHardwareImplDH.cpp 's/d.rate_hz < 8000 || d.rate_hz > 384000/false/' "rate 0: none" link
+mutant "rate of the provider unchecked" AudioHardwareImplDH.cpp 's/if (rate < 8000 || rate > 384000)/if (false)/' "rate 0: none" link
 mutant "retry time ignored" AudioHardwareImplDH.cpp 's/if (Clock::now() < l.nextTry)/if (false)/' "asked once" link
 mutant "provider gone is not final" AudioHardwareImplDH.cpp 's/if (rc == DH_E_PROVIDER_GONE)/if (false)/' "gone: not asked again" link
 mutant "LIMIT is not retried" AudioHardwareImplDH.cpp 's/if (rc != DH_E_LIMIT || Clock::now() >= end)/if (true)/' "LIMIT then ok" link
-mutant "the probe channel stays open" AudioHardwareImplDH.cpp 's/	DHGetApi().close(conn, ch);//' "and its close" link
+mutant "the probe channel stays open" AudioHardwareImplDH.cpp 's/^\t\tapi.close(conn, ch);//' "and its close" link
 mutant "dead is told twice" AudioHardwareImplDH.cpp 's/bool first = !l.dead \&\& !l.gone;/bool first = true;/' "dead: the second is not" link
 mutant "a new format is dropped" AudioHardwareImplDH.cpp '/^void DHSetFormat/,/^}/ s/l.fmt = fmt;//' "a new format is kept" link
 mutant "offscreen mode not read" AudioHardwareImplDH.cpp 's/l.offscreen = (mode \& DH_MODE_OFFSCREEN) != 0;/l.offscreen = false;/' "offscreen" link
@@ -52,4 +52,5 @@ mutant "the stamps of a later stream have no offset" AudioHardwareStreamDH.cpp '
 mutant "a younger stream does not wait for the older clock" AudioHardwareStreamDH.cpp 's/i < 200 \&\& !m_stop/i < 0 \&\& !m_stop/' "two streams, the older one's clock is late: the second stream's inNow is the device's time" times
 mutant "a reading across a restart is kept" AudioHardwareImplDHIO.cpp 's/if (epoch != m_epoch)/if (epoch != m_epoch \&\& false)/' "a reading across a stop and a start is not kept" times
 mutant "a start time is the request only" AudioHardwareImplDHIO.cpp 's/std::max(uint64_t(t.mSampleTime), uint64_t(std::max(0.0, now.mSampleTime)))/uint64_t(t.mSampleTime) + uint64_t(now.mSampleTime - now.mSampleTime)/' "nearest: a request in the past gives the next block from now, not the request" times
+mutant "the generation is not counted" AudioHardwareImplDH.cpp 's/l.gen++;/;/' "a new rate is a new generation" link
 mutant "a huge sample time of the guest is converted" AudioHardwareImplDHIO.cpp 's/if (sv \&\& !(in->mSampleTime > -9e18 \&\& in->mSampleTime < 9e18))/if (false)/' "offscreen: NaN, infinity and huge sample times are refused" times

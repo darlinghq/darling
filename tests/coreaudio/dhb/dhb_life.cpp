@@ -49,7 +49,7 @@ static void duringOpen(bool destroy)
 static void startAgainstDestroy()
 {
 	World w;
-	DHGetTuning().destroyGapMs = 60;
+	DHGetHooks().destroyGapMs = 60;
 	int bad = 0;
 	for (int i = 0; i < 4; i++)
 	{
@@ -63,7 +63,7 @@ static void startAgainstDestroy()
 		sleepMs(20);
 		if (w.dev()->running() || liveNow()) bad++;
 	}
-	DHGetTuning().destroyGapMs = 0;
+	DHGetHooks().destroyGapMs = 0;
 	CHECK("a start between the stop and the end of a destroy of the same ID is refused", bad, 0);
 }
 
@@ -76,7 +76,7 @@ static void oldEndLate()
 	{
 		Io a;
 		const AudioDeviceIOProcID id = mk(w, a);
-		DHGetTuning().endDelayMs = 150;
+		DHGetHooks().endDelayMs = 150;
 		w.dev()->start(id, nullptr, 0);
 		if (!waitFor([&] { return a.calls > 1; })) bad++;
 		uint32_t ch0 = 0;
@@ -88,7 +88,7 @@ static void oldEndLate()
 		const int n = a.calls;
 		sleepMs(250);                          // the old job has run
 		if (!w.dev()->running() || a.calls < n + 2) bad++;
-		DHGetTuning().endDelayMs = 0;
+		DHGetHooks().endDelayMs = 0;
 		w.dev()->stop(id);
 		w.dev()->destroyIOProcID(id);
 		DHDrain();
@@ -100,7 +100,7 @@ static void oldEndLate()
 static void stopOther()
 {
 	World w;
-	DHGetTuning().preCallMs = 30; // the threads spend their time just before the gate, which is where the stop finds B
+	DHGetHooks().preCallMs = 30; // the threads spend their time just before the gate, which is where the stop finds B
 	int bad = 0;
 	for (int i = 0; i < 15; i++)
 	{
@@ -115,7 +115,7 @@ static void stopOther()
 		if (b.entered != at) bad++; // a call that had begun is counted in `at`; none may begin after the stop returned
 		w.dev()->destroyIOProcID(ia); w.dev()->destroyIOProcID(ib);
 	}
-	DHGetTuning().preCallMs = 0;
+	DHGetHooks().preCallMs = 0;
 	CHECK("stop of another stream from an IOProc: no call begins after it returned", bad, 0);
 }
 
@@ -126,12 +126,12 @@ static void noThread()
 	w.ensure();
 	Io io;
 	const AudioDeviceIOProcID id = mk(w, io);
-	DHGetTuning().failThread = true;
+	DHGetHooks().failThread = true;
 	const int closes = fake->closes;
 	CHECK("no thread for the stream: the start fails", w.dev()->start(id, nullptr, 0) != 0, 1);
 	DHDrain();
 	CHECK("no thread for the stream: its channel is closed once", fake->closes - closes, 1);
-	DHGetTuning().failThread = false;
+	DHGetHooks().failThread = false;
 	CHECK("no thread for the stream: nothing runs, and the ID starts later", w.dev()->start(id, nullptr, 0), 0);
 	w.dev()->destroyIOProcID(id);
 }
