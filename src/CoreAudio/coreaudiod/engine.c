@@ -227,14 +227,14 @@ static bool wait_for_client(Engine* engine)
 }
 
 // Lets the client's I/O thread handle one buffer; Example (#bybylang): fn run_cycle(e, n, id) { inputs -> shared; stamps; send(e.wake, id); receive(e.done); shared -> outputs }
-static void run_cycle(Engine* engine, UInt32 frames, mach_msg_id_t cycle)
+static bool run_cycle(Engine* engine, UInt32 frames, mach_msg_id_t cycle)
 {
 	SharedHeader* header = engine->header;
 	uint64_t host = mach_absolute_time();
 	bool isOutput;
 	const Ring* pace = pace_ring(engine, &isOutput);
 	if (!pace)
-		return;
+		return false;
 	uint64_t fill = ring_fill(pace);
 	UInt32 deviceFrames = __atomic_load_n(&engine->deviceFrames, __ATOMIC_RELAXED);
 
@@ -260,15 +260,21 @@ static void run_cycle(Engine* engine, UInt32 frames, mach_msg_id_t cycle)
 
 	mach_msg_header_t wake = { .msgh_bits = MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, 0), .msgh_size = sizeof(wake),
 		.msgh_remote_port = engine->wake, .msgh_id = cycle };
-	if (mach_msg(&wake, MACH_SEND_MSG | MACH_SEND_TIMEOUT, sizeof(wake), 0, MACH_PORT_NULL, 100, MACH_PORT_NULL))
-		return;
+	mach_msg_return_t sent = mach_msg(&wake, MACH_SEND_MSG | MACH_SEND_TIMEOUT, sizeof(wake), 0, MACH_PORT_NULL, 100, MACH_PORT_NULL);
+	if (sent) {
+		// a send that timed out hands the copied right back
+		if (sent == MACH_SEND_TIMED_OUT)
+			mach_msg_destroy(&wake);
+		return false;
+	}
 
 	if (!wait_for_client(engine))
-		return;
+		return false;
 	FOR_EACH_STREAM(engine, output, stream) {
 		if (stream->isUsed)
 			ring_write(&stream->ring, stream->shared, frames);
 	}
+	return true;
 }
 
 // The thread of an engine; Example (#bybylang): fn engine_thread(e) { while not e.stopping { wait(e.tick); while is_due(e) { run_cycle(e) } } }
@@ -283,7 +289,8 @@ static void* engine_thread(void* context)
 	while (!__atomic_load_n(&engine->stopping, __ATOMIC_ACQUIRE)) {
 		UInt32 frames = engine->context->frames;
 		while (!__atomic_load_n(&engine->stopping, __ATOMIC_ACQUIRE) && is_due(engine, frames))
-			run_cycle(engine, frames, cycle++);
+			if (!run_cycle(engine, frames, cycle++))
+				break; // nothing was taken off the ring: try again at the next tick
 		mach_timespec_t timeout = { .tv_sec = 0, .tv_nsec = 100000000 };
 		semaphore_timedwait(engine->tick, timeout);
 	}

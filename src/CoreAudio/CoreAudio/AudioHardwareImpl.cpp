@@ -387,6 +387,8 @@ OSStatus AudioHardwareImpl::setPropertyData(const AudioObjectPropertyAddress* in
 	{
 		case kAudioDevicePropertyBufferSize:
 		{
+			if (!inData || inDataSize != sizeof(UInt32))
+				return kAudioHardwareBadPropertySizeError;
 			return setBufferSize(*static_cast<const uint32_t*>(inData));
 		}
 		case kAudioHardwarePropertyRunLoop:
@@ -419,7 +421,7 @@ OSStatus AudioHardwareImpl::setPropertyData(const AudioObjectPropertyAddress* in
 		}
 		case kAudioDevicePropertyStreamFormat:
 		{
-			if (inDataSize != sizeof(m_asbd))
+			if (!inData || inDataSize != sizeof(m_asbd))
 				return kAudioHardwareBadPropertySizeError;
 
 			const AudioStreamBasicDescription* setting = static_cast<const AudioStreamBasicDescription*>(inData);

@@ -164,32 +164,6 @@ typedef struct Client {
 
 static Client* firstClient;
 static mach_port_t servicePort;
-static bool isDebugging;
-
-// Prints a line if COREAUDIOD_DEBUG is set; Example (#bybylang): fn debug(text) { if env("COREAUDIOD_DEBUG") { eprint(text) } }
-void debug(const char* format, ...)
-{
-	if (!isDebugging)
-		return;
-	va_list arguments;
-	va_start(arguments, format);
-	vfprintf(stderr, format, arguments);
-	va_end(arguments);
-}
-
-// A selector or an error as text; Example (#bybylang): fn text_of(v) { chars(v >> 24, v >> 16, v >> 8, v) }
-static const char* text_of(UInt32 value)
-{
-	static char texts[4][5];
-	static unsigned next;
-	char* text = texts[next++ % 4];
-	for (int i = 0; i < 4; i++) {
-		unsigned char c = value >> (24 - 8 * i);
-		text[i] = c >= ' ' && c < 127 ? c : '.';
-	}
-	return text;
-}
-
 // Adds bytes to a reply; Example (#bybylang): fn put(r, b) { r.bytes += b }
 static void put(Reply* reply, const void* bytes, size_t size)
 {
@@ -284,8 +258,6 @@ static OSStatus open_client(mach_port_t port, pid_t pid)
 	mach_port_t previous = MACH_PORT_NULL;
 	kern_return_t result = mach_port_request_notification(mach_task_self(), port, MACH_NOTIFY_DEAD_NAME, 1, servicePort,
 		MACH_MSG_TYPE_MAKE_SEND_ONCE, &previous);
-	if (result)
-		debug("no notification for client %d: %x\n", pid, result);
 	if (previous)
 		mach_port_deallocate(mach_task_self(), previous);
 	return kAudioHardwareNoError;
@@ -298,7 +270,6 @@ static void close_client(mach_port_t port)
 		Client* client = *link;
 		if (client->port != port)
 			continue;
-		debug("client %d is gone\n", client->pid);
 		*link = client->next;
 		objects_remove_of_client(client->pid);
 
@@ -616,7 +587,6 @@ static OSStatus handle(Request* request, pid_t pid, Reply* reply)
 // Receives requests for ever; Example (#bybylang): fn main() { port = check_in(SERVICE); loop { q = receive(port); send(handle(q)) } }
 int main(void)
 {
-	isDebugging = getenv("COREAUDIOD_DEBUG") != NULL;
 	kern_return_t result = bootstrap_check_in(bootstrap_port, SERVICE_NAME, &servicePort);
 	if (result) {
 		fprintf(stderr, "coreaudiod: cannot check in as " SERVICE_NAME ": %s\n", bootstrap_strerror(result));
@@ -653,16 +623,6 @@ int main(void)
 		reply.header.msgh_id = request.header.msgh_id + kReplyOffset;
 
 		OSStatus status = handle(&request, pid, &reply);
-		if (isDebugging) {
-			bool isProperty = !(request.header.msgh_bits & MACH_MSGH_BITS_COMPLEX) && request.header.msgh_size >= sizeof(PropertyRequest);
-			bool hasMemory = is_valid(&request, sizeof(PropertyMemoryRequest), 1, kOneMemory);
-			const AudioObjectPropertyAddress* address = hasMemory ? &request.propertyMemory.address : &request.property.address;
-			debug("[%d] %d", pid, request.header.msgh_id);
-			if (isProperty || hasMemory)
-				debug(" object %x '%s' '%s' %x", hasMemory ? request.propertyMemory.object : request.property.object,
-					text_of(address->mSelector), text_of(address->mScope), address->mElement);
-			debug(" -> %d '%s'\n", (int)status, status > 0 ? text_of(status) : "");
-		}
 		if (status) {
 			reply.used = 0;
 			reply.header.msgh_bits &= ~MACH_MSGH_BITS_COMPLEX;

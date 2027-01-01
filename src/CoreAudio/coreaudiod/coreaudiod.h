@@ -127,6 +127,5 @@ void engine_stop(Object* context);
 OSStatus engine_usage_changed(Object* context);
 
 // main.c
-void debug(const char* format, ...) __attribute__((format(printf, 1, 2)));
 
 #endif

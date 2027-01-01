@@ -273,6 +273,12 @@ int main(int argc, char** argv)
 	result = WithMemory(&m, 1010015, &pointer, sizeof(pointer), translate, 5);
 	CHECK(!result && Code(&m) == kAudioHardwareIllegalOperationError, "a pointer as the qualifier: %x %d", result, (int)Code(&m));
 
+	// a value that is shorter than the property's is refused, and the service lives on
+	UInt32 none[5] = { device, kAudioDevicePropertyBufferSize, kGlobal, 0, 0 };
+	result = WithMemory(&m, 1010046, NULL, 0, none, 5);
+	CHECK(!result && Code(&m) == kAudioHardwareBadPropertySizeError, "an empty buffer size: %x %d", result, (int)Code(&m));
+	CHECK(Lists(device), "the service is gone");
+
 	// an aggregate is a device that only its maker sees if it is private
 	AudioObjectID aggregate = MakeAggregate(uid, 1);
 	CHECK(aggregate != 0, "no aggregate");
