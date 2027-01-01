@@ -59,6 +59,11 @@ prog fdump "$B; chflags nodump \"\$1/out.txt\"; exit 0"
 prog fuchg "$B; chflags uchg \"\$1/out.txt\"; exit 0"
 prog fappnd "$B; chflags uappnd \"\$1/out.txt\"; exit 0"
 prog fopq "$B; mkdir \"\$1/d\"; chflags opaque \"\$1/d\"; exit 0"
+prog rdonly 'echo hello; cat "$1/f" > /dev/null'
+prog rrest 'echo hello; printf new > "$1/f"; touch -t 200101010101 "$1/f"'
+prog rlost 'echo hello; printf new > "$1/f"'
+prog rdir 'echo hello; : > "$1/d/x"'
+mkdir -p "$T/fx/d"; printf old > "$T/fx/f"; touch -t 200101010101 "$T/fx/f" # a fixture file dated 2001, and a directory
 prog mt1 "$B; touch -t 200101010101 \"\$1/out.txt\"; exit 0"
 prog mt2 "$B; touch -t 200202020202 \"\$1/out.txt\"; exit 0"
 # 64 MiB: APFS keeps a hole in a file only from about that size on (a smaller truncated file reads as all data)
@@ -146,6 +151,8 @@ selftest() (
 	c flags_uchg_same 0 fuchg fuchg; c flags_uchg_missing 0 fuchg same; c flags_after_uchg 0 ref same
 	c flags_uappnd_same 0 fappnd fappnd; c flags_uappnd_missing 0 fappnd same
 	c flags_opaque_same 0 fopq fopq; c flags_opaque_missing 0 fopq nodir
+	D_FIXTURE="$T/fx"; c changed_read 0 rdonly rdonly; D_FIXTURE="$T/fx"; c changed_restored 0 rrest rrest
+	D_FIXTURE="$T/fx"; c changed_lost 0 rrest rlost; D_FIXTURE="$T/fx"; c changed_written 0 rlost rlost; D_FIXTURE="$T/fx"; c changed_dir 0 rdir rdir
 	c mtime_same 0 mt1 mt1; c mtime_value 0 mt1 mt2; c mtime_set 0 mt1 same
 	c sparse_same 0 sp sp; c sparse_dense 0 sp spdense; c sparse_moved 0 sp spmove; c sparse_block 0 sp spblock; c sparse_size 0 sp spsize
 	# fixture files the run did not touch have no mtime line, however old; one it touched does
@@ -154,7 +161,7 @@ selftest() (
 	# the attribute macOS adds to every file is not listed, whatever its value
 	: > "$f/prov"; xattr -w com.apple.provenance x "$f/prov" 2> /dev/null
 	sel system_xattrs && echo "system_xattrs: $(python3 -I "$1/difftree.py" "$f" | grep -c 'xattr')"
-	sel fixture_times && echo "fixture_times: $(python3 -I "$1/difftree.py" "$f" "$f.snap" | awk -F'\t' '$2 == "mtime" { print $1 }' | tr '\n' ' ')"
+	sel fixture_times && echo "fixture_times: $(python3 -I "$1/difftree.py" "$f" "$f.snap" | awk -F'\t' '$2 == "mtime" { print $1 }' | tr '\n' ' ' | sed 's/ $//')"
 	# the 5 s window, on both ends, from fixed start and end values (nothing depends on the load); SEEK_DATA and the dense fallback
 	wipe "$f/clean"; sel clean && echo "clean: $(python3 -I -B "$T/clean.py" "$1" "$f/clean")"
 	sel window && echo "window: $(python3 -I -B "$T/window.py" "$1")"
@@ -211,6 +218,11 @@ flags_uappnd_same: ok
 flags_uappnd_missing: FAIL files left by
 flags_opaque_same: ok
 flags_opaque_missing: FAIL files left by
+changed_read: ok
+changed_restored: ok
+changed_lost: FAIL files left by
+changed_written: ok
+changed_dir: ok
 mtime_same: ok
 mtime_value: FAIL files left by
 mtime_set: FAIL files left by
@@ -220,7 +232,7 @@ sparse_moved: FAIL files left by
 sparse_block: FAIL files left by
 sparse_size: FAIL files left by
 system_xattrs: 0
-fixture_times: changed 
+fixture_times: changed
 clean: hardlinked_kept symlink_target_kept tree_cleared
 window: start-3s no start-9s yes end+3s no end+9s yes inside no unchanged no
 seek_data: holes_skipped dense_same dense_reads_all
@@ -300,6 +312,7 @@ mut "uchg and uappnd not listed" difftree.py 'FLAGS_MASK = 0x800F' 'FLAGS_MASK =
 mut "opaque flag not listed" difftree.py 'FLAGS_MASK = 0x800F' 'FLAGS_MASK = 0x8007'
 mut "clean flags a file with names outside" difftree.py 'if flags and nlink == len(names):' 'if flags:'
 mut "clean follows symlinks" difftree.py 'os.chflags(p, 0, follow_symlinks=False)' 'os.chflags(p, 0)'
+mut "changed times not listed" difftree.py 'elif snap and not stat.S_ISDIR(st.st_mode) and rel in before and' 'elif False and'
 mut "mtimes not listed" difftree.py 'rows.append("%s\tmtime\t%d" % (rel, st.st_mtime_ns))' 'pass'
 mut "every mtime listed" difftree.py ' and not (start - SLACK_NS <= mtime_ns <= end + SLACK_NS)' ''
 mut "fixture times not kept apart" difftree.py 'before_ns != mtime_ns and ' ''

@@ -79,12 +79,22 @@
   snapshot taken after the fixture copy: an entry the run changed whose time lies more than 5 s outside the run's span
   (start of the run to its end) is listed with its time in nanoseconds. A guest that sets a time within 5 s of that
   span, at either end (for example `touch` with no argument, or a `utimes` call naming the current time), is not
-  seen. Access times, including one a guest sets with `utimes`, are never compared.
+  seen, and a guest that sets a time relative to now (an hour ago) fails against itself, since the value differs
+  between two runs. A file or symlink from the fixture whose time changed without that is listed as "mtime changed"
+  without a value, so a guest that should restore the old time (`cp -p`, `rsync -t`) and does not is a difference.
+  The time of a directory is never compared: its entries show what changed in it. Access times, including one a
+  guest sets with `utimes`, are never compared.
+- Not compared at all: ACLs (`chmod +a`; `listxattr` does not show them), owner and group, and the creation time.
 - Hardlinks are compared per group inside the tree, and the number of names a file has outside the tree (its link
   count minus the names inside) is listed when above 0, so a guest that links a file out of the tree, or fails to,
-  is a difference; where the outside name points is not compared. A fixture copy has one name per file.
+  is a difference; where the outside name points is not compared. A fixture copy has one name per file. Only the
+  `work` dir is removed between runs, so a name a guest links outside it (`ln x ../o`) still exists in the next run
+  and a guest that does not remove it first fails there with "File exists", on both sides.
 - A file the tool cannot read (mode 000) is listed with its size and mode, and its content and attributes as
   "unreadable": two trees that differ only in those compare equal.
+- The harness removes what a run left, including `uchg` and `uappnd` files, but not a file of that kind that also has
+  a name outside the work dir (that would change the flags of the outside name too): the next run then fails with
+  "cannot remove the last run's work dir".
 - `libsys.sh` runs `libc_misc`, `wcsort` and `printf_conf` of `dyld-port/libc.sh`'s six arm64 programs. It leaves out
   `tty_probe` (needs a pty), `strerr_probe` (checks our own table, not a host diff) and `malloc_stress` (libc.sh's own
   row covers it).
