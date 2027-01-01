@@ -279,6 +279,82 @@ static void t_race(void) {
 }
 
 
+static void poke(uint32_t *w, uint32_t v) { __atomic_store_n(w, v, __ATOMIC_RELEASE); }
+static int silent(const float *o, int n) { for (int i = 0; i < n; i++) if (o[i] != 0.0f) return 0; return 1; }
+// The producer is hostile: each case breaks one rule of the ring, and the engine ends the stream with silence.
+static void one_hostile(const char *name, uint32_t first_head, uint32_t bad_head) {
+	char n[128]; mem m; dh_aeng *e; float out[512]; uint32_t took; dh_aeng_clock c;
+	dh_audio_desc d = desc(1, DH_AFMT_S16LE, 256);
+	open_eng(&m, &d, DH_AENG_OFFSCREEN, 0, &e);
+	memset(m.data, 0x55, 256 * 2);
+	poke(m.head, first_head);
+	snprintf(n, sizeof n, "hostile %s: a good index is played", name);
+	dh_aeng_pull(e, out, 256, &took);
+	check(n, took, first_head);
+	poke(m.head, bad_head);
+	for (int i = 0; i < 512; i++) out[i] = 1.0f;
+	snprintf(n, sizeof n, "hostile %s: the bad index ends the stream", name);
+	check(n, dh_aeng_pull(e, out, 200, &took), DH_E_DISCONNECTED);
+	snprintf(n, sizeof n, "hostile %s: silence, nothing taken", name);
+	check(n, silent(out, 200) && took == 0, 1);
+	snprintf(n, sizeof n, "hostile %s: status", name);
+	check(n, dh_aeng_status(e), DH_E_DISCONNECTED);
+	poke(m.head, first_head + 100); // an honest value later does not revive it
+	for (int i = 0; i < 512; i++) out[i] = 1.0f;
+	dh_aeng_pull(e, out, 300, &took);
+	snprintf(n, sizeof n, "hostile %s: for good", name);
+	check(n, silent(out, 300) && took == 0, 1);
+	dh_aeng_clock_get(e, &c);
+	snprintf(n, sizeof n, "hostile %s: sample time goes on", name);
+	check(n, c.frames, 756);
+	snprintf(n, sizeof n, "hostile %s: consumed stays", name);
+	check(n, c.consumed, first_head);
+	finish(e, &m);
+}
+static void t_hostile(void) {
+	one_hostile("more than a ring ahead", 10, 10 + 256 + 1);
+	one_hostile("behind the consumer", 10, 5);
+	one_hostile("huge jump", 10, 0x80000000u);
+	one_hostile("all ones", 0, 0xffffffffu);
+	one_hostile("wrap backwards", 10, 0xfffffff0u);
+	// At full ring (256 ahead) the edge itself is honest.
+	mem m; dh_aeng *e; float out[512]; uint32_t took; dh_audio_desc d = desc(1, DH_AFMT_S16LE, 256);
+	open_eng(&m, &d, DH_AENG_OFFSCREEN, 0, &e);
+	poke(m.head, 256);
+	check("hostile: a full ring is honest", dh_aeng_pull(e, out, 512, &took) + (int)took, 256);
+	finish(e, &m);
+}
+
+// The indices run through 2^32. Both sides start just below it (as ring_test.c does: the product starts at 0, a test may start anywhere),
+// with the engine's 64-bit counters at the same place, and every sample is checked across the wrap.
+static void t_wrap(void) {
+	for (uint32_t ring = 256; ring <= 1024; ring *= 4) {
+		char name[96]; mem m; dh_aeng *e; float out[1024]; int16_t in[1024]; uint32_t took, done, start = 0u - 300;
+		dh_audio_desc d = desc(1, DH_AFMT_S16LE, ring);
+		open_eng(&m, &d, DH_AENG_OFFSCREEN, 0, &e);
+		poke(m.head, start); poke(m.tail, start);
+		m.prod.own = m.prod.seen = start; e->ring.own = e->ring.seen = start;
+		e->consumed = e->frames = start;
+		uint64_t n = start, errs = 0; uint32_t step = 1;
+		while (n < (1ull << 32) + 5 * ring) {
+			uint32_t k = ring / 2 + (step++ * 40503u) % (ring / 2);
+			for (uint32_t i = 0; i < k; i++) in[i] = tone16(n + i, 0);
+			dh_ring_push(&m.prod, in, k, &done);
+			if (done != k || dh_aeng_pull(e, out, k, &took) || took != k) { errs++; break; }
+			for (uint32_t i = 0; i < k; i++) errs += out[i] != want16(n + i, 0);
+			n += k;
+		}
+		snprintf(name, sizeof name, "wrap: ring %u, every sample right across 2^32", ring);
+		check(name, errs, 0);
+		check("wrap: the tail index passed 2^32", n > (1ull << 32) && *m.tail == (uint32_t)n, 1);
+		dh_aeng_clock c; dh_aeng_clock_get(e, &c);
+		check("wrap: consumed counts past 32 bits", c.consumed, (long long)n);
+		check("wrap: frames too", c.frames, (long long)n);
+		check("wrap: no underrun", c.underruns, 0);
+		finish(e, &m);
+	}
+}
+
 
 int main(int argc, char **argv) {
 	page = (size_t)sysconf(_SC_PAGESIZE);
@@ -289,6 +365,8 @@ int main(int argc, char **argv) {
 		else if (!strcmp(a, "convert")) t_convert();
 		else if (!strcmp(a, "offscreen")) t_offscreen();
 		else if (!strcmp(a, "clock")) { t_clock(); t_race(); }
+		else if (!strcmp(a, "hostile")) t_hostile();
+		else if (!strcmp(a, "wrap")) t_wrap();
 		else { fprintf(stderr, "unknown mode %s\n", a); return 2; }
 	}
 	return bad;
