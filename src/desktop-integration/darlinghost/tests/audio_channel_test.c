@@ -524,6 +524,60 @@ static void t_dead_stream(void)
 	dh_audio_close(CONN, h);
 }
 
+// The start of a device channel (DHA_X_SLOW_START makes every channel a pending one and the start wait 500 ms): the engine is made on the start queue, with the
+// reply held, so the control queue answers other clients meanwhile.
+static int start_send(mach_port_t conn, uint32_t h, mach_port_t rp)
+{
+	dha_start m; memset(&m, 0, sizeof m);
+	m.h.msgh_bits = MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, MACH_MSG_TYPE_MAKE_SEND_ONCE); m.h.msgh_size = sizeof m; m.h.msgh_remote_port = conn; m.h.msgh_local_port = rp; m.h.msgh_id = DHA_START; m.handle = h;
+	return mach_msg(&m.h, MACH_SEND_MSG | MACH_SEND_TIMEOUT, sizeof m, 0, 0, 20000, 0);
+}
+static int start_recv(mach_port_t rp, int ms, int32_t *st, uint32_t x[3]) // 0, or -1: nothing came in ms
+{
+	struct { dha_start_rep r; uint8_t pad[128]; } m; memset(&m, 0, sizeof m);
+	if (mach_msg(&m.r.h, MACH_RCV_MSG | MACH_RCV_TIMEOUT, 0, sizeof m, rp, ms, 0)) return -1;
+	*st = m.r.body.status; x[0] = m.r.body.rate_hz; x[1] = m.r.body.period_frames; x[2] = m.r.body.latency_us; return 0;
+}
+static void t_start(void)
+{
+	dh_audio_desc d = { 2, DH_AFMT_S16LE, 0, 0, 256 }, dd; mach_port_t cp, conn = raw_conn(DH_TEST, &cp), bell = newport(), rp1 = recv_right(), rp2 = recv_right(); struct rawch c1, c2, c3;
+	int32_t st = 0; uint32_t x[3] = { 0 }, ho;
+	expect("a connection with DH_TEST", conn != 0, 1);
+	expect("  open with a slow start: pending", raw_open(conn, bell, d, DHA_X_SLOW_START, &c1) == DH_OK && B.orep.body.pending == 1 && B.orep.body.rate_hz == 0, 1);
+	long t0 = now_ms(); expect("  the start is held", start_send(conn, c1.h, rp1), 0);
+	long t1 = now_ms(); int pg = dh_conn_check(CONN, 1); long ping_ms = now_ms() - t1;
+	t1 = now_ms(); dd = d; int o = dh_audio_open(CONN, &dd, &ho); long open_ms = now_ms() - t1; if (!o) dh_audio_close(CONN, ho);
+	printf("#   while a start is held: ping %ld ms, offscreen open %ld ms\n", ping_ms, open_ms);
+	expect("  while the start is held a ping and an open of another client are answered within 50 ms", pg == 0 && o == 0 && ping_ms < 50 && open_ms < 50, 1);
+	int g = start_recv(rp1, 3000, &st, x); printf("#   first start: got %d st %d x %u %u %u after %ld ms\n", g, st, x[0], x[1], x[2], now_ms() - t0);
+	expect("  the start is answered after 500 ms with the granted values", g == 0 && st == DH_OK && x[0] == 48000 && x[1] == 480 && now_ms() - t0 >= 450, 1);
+	expect("  a second start of the channel is refused", start_send(conn, c1.h, rp2) == 0 && start_recv(rp2, 2000, &st, x) == 0 && st == DH_E_INVAL, 1);
+	expect("  an open without a slow start is not pending, and its start is refused", raw_open(conn, bell, d, 0, &c2) == DH_OK && B.orep.body.pending == 0 && start_send(conn, c2.h, rp2) == 0 && start_recv(rp2, 2000, &st, x) == 0 && st == DH_E_INVAL, 1);
+	expect("  the channels close", raw_destroy(conn, c1.h) == DH_OK && raw_destroy(conn, c2.h) == DH_OK, 1);
+	// a start that waits behind another is cancelled by its close before it begins: no second 500 ms
+	raw_open(conn, bell, d, DHA_X_SLOW_START, &c1); raw_open(conn, bell, d, DHA_X_SLOW_START, &c2);
+	t0 = now_ms(); start_send(conn, c1.h, rp1); start_send(conn, c2.h, rp2); pause_ms(50);
+	expect("  the waiting channel closes at once", raw_destroy(conn, c2.h) == DH_OK && now_ms() - t0 < 200, 1);
+	int g1 = start_recv(rp1, 3000, &st, x), s1 = st, g2 = start_recv(rp2, 3000, &st, x), s2 = st; long both = now_ms() - t0;
+	expect("  the first start is answered, the cancelled one DH_E_DISCONNECTED, and the second 500 ms did not happen", g1 == 0 && s1 == DH_OK && g2 == 0 && s2 == DH_E_DISCONNECTED && both < 800, 1);
+	raw_destroy(conn, c1.h);
+	// close while the start runs
+	raw_open(conn, bell, d, DHA_X_SLOW_START, &c1); start_send(conn, c1.h, rp1); pause_ms(100); t1 = now_ms();
+	expect("  close while the start runs: at once, and the start is answered DH_E_DISCONNECTED", raw_destroy(conn, c1.h) == DH_OK && now_ms() - t1 < 100 && start_recv(rp1, 3000, &st, x) == 0 && st == DH_E_DISCONNECTED, 1);
+	// disconnect while the start runs
+	mach_port_t cp2, conn2 = raw_conn(DH_TEST, &cp2); raw_open(conn2, bell, d, DHA_X_SLOW_START, &c3); start_send(conn2, c3.h, rp2); pause_ms(100); hangup(conn2, cp2);
+	expect("  disconnect while the start runs: the channel ends and no start is left", wait_stat("chans", 0) == 0 && wait_stat("astarts", 0) == 0, 1);
+	// a failed start leaves nothing, and the library closes the channel
+	dd = d; expect("  a failed start: the library call returns the error", dh_audio_open_ex(CONN, &dd, DHA_X_FAIL_START, &ho), DH_E_PROVIDER);
+	expect("  nothing is left of it", wait_stat("chans", 0) == 0 && wait_stat("astarts", 0) == 0, 1);
+	// the library opens through the start, and the channel works
+	dd = d; t0 = now_ms(); int32_t r = dh_audio_open_ex(CONN, &dd, DHA_X_SLOW_START, &ho); long lib_ms = now_ms() - t0; uint32_t w = 0; static uint8_t z[100 * 4]; dh_audio_clock_t ck;
+	expect("  dh_audio_open with a slow start returns after it, and the channel works", r == DH_OK && lib_ms >= 450 && dd.rate_hz == 48000 && dd.period_frames == 480 && wr(ho, z, 100, 4, 0, &w) == DH_OK && w == 100 && dh_audio_clock(CONN, ho, &ck) == DH_OK, 1);
+	dh_audio_close(CONN, ho);
+	hangup(conn, cp); freeport(bell); freeport(rp1); freeport(rp2);
+	expect("  back to the start: no channel, no start", wait_stat("chans", 0) == 0 && wait_stat("astarts", 0) == 0, 1);
+}
+
 static void t_kill(void)
 {
 	uint32_t h, w = 0, v, md; dh_audio_desc d; static uint8_t z[256 * 4]; struct wt t = { 0, 1000, DH_WAIT_FOREVER }; pthread_t th;
@@ -599,6 +653,7 @@ static void t_device(void)
 	mach_port_t bell = newport(), cp, conn = raw_conn(DH_TEST, &cp); struct rawch c; dh_audio_desc rd_ = { 2, DH_AFMT_S16LE, 0, 0, 4096 };
 	for (int i = 0; i < 20; i++) dh_bell_ring(bell);
 	expect("  a client that never drains its doorbell: open", raw_open(conn, bell, rd_, DHA_X_SILENT_DEVICE, &c), DH_OK);
+	{ mach_port_t srp = recv_right(); int32_t sst = -1; uint32_t sx[3]; int pend = B.orep.body.pending; start_send(conn, c.h, srp); expect("  its start is answered", pend == 1 && start_recv(srp, 5000, &sst, sx) == 0 && sst == DH_OK, 1); freeport(srp); }
 	volatile uint32_t *head = (volatile uint32_t *)(c.rw + DHA_HEAD_OFF); const volatile uint32_t *frames = (const volatile uint32_t *)(c.ro + DHA_CLOCK_OFF + 16);
 	for (int i = 0; i < 20; i++) { *head += 400; pause_ms(50); }
 	expect("  the provider plays on (the clock moves) and closes it", *frames > 5000 && raw_destroy(conn, c.h) == DH_OK, 1);
@@ -635,7 +690,7 @@ int main(int argc, char **argv)
 	if (!pv) on_kill(0);
 	char e[16]; snprintf(e, sizeof e, "%u", pv); setenv("DH_PROVIDER_PIDVERSION", e, 1);
 	resolve(name, off ? NULL : "test");
-	int dev = !strcmp(mode, "device") || !strcmp(mode, "devkill");
+	int dev = !strcmp(mode, "device") || !strcmp(mode, "devkill") || !strcmp(mode, "start");
 	if (dev) { memset(&B, 0, sizeof B); *(uint32_t *)(B.b + 24) = (uint32_t)getpid(); raw(svc, DH_MSG_TEST_DRIVER, sizeof(dh_msg_test_driver), 0, 0); pause_ms(200); } // the launcher names this process the driver
 	pthread_t pt; pthread_create(&pt, 0, pump, 0);
 	uint32_t v, md;
@@ -652,6 +707,7 @@ int main(int argc, char **argv)
 		dh_audio_close(CONN, h);
 	} else if (!strcmp(mode, "devkill")) t_devkill();
 	else if (!strcmp(mode, "seqlock")) { t_seqlock(); t_dead_stream(); }
+	else if (!strcmp(mode, "start")) t_start();
 	else if (!strcmp(mode, "kill")) t_kill();
 	stop = 1; pthread_join(pt, 0);
 	if (strcmp(mode, "kill") && strcmp(mode, "devkill") && prov > 0) { int st = 0, alive = waitpid(prov, &st, WNOHANG) == 0; if (alive) { kill(prov, SIGKILL); waitpid(prov, &st, 0); } prov = 0; expect("the provider lived through everything", alive, 1); }
