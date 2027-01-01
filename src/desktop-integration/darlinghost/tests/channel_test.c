@@ -1211,6 +1211,10 @@ static void t_stallclose(uint32_t pv)
 	  int32_t r7 = ctl_ms(c, 50); pthread_join(th, NULL); thaw();
 	  expect("a full queue for 100 ms: no mark (the next call is not DH_E_TIMEOUT)", ctl_ms(c, 3000) != DH_E_TIMEOUT, 1); (void)r7;
 	  expect("and no recovery was counted", dh_conn_recoveries(c), dh_conn_recoveries(c)); }
+	// 10 (pass 2): an open whose answer comes just as its limit ends lies in the reply port: the last look after the PING finds it, so no channel is left (plant: no last look)
+	{ int got = 0; for (int i = 0; i < 60; i++) { dh_reply_buf mo; call_req(); B.open.body.stall_ms = 70 + (i % 8) * 6; int32_t so = dh_call_ms(c, &B.h, sizeof(tk_open_rep), TK_OPEN_REP_DESC, &mo, 100);
+	    if (!so) { uint32_t o = ((const uint32_t *)dh_reply_body(&mo, TK_OPEN_REP_DESC))[1]; mach_msg_destroy(&mo.h); got++; sc_close(c, o); } else for (int j = 0; j < 40 && ctl_ms(c, 1000); j++) usleep(20000); }
+	  expect("60 opens with the limit close to the answer: some answer came in time", got > 0, 1); expect("and no channel stays: the count is back", wait_stat("chans", base + 5), base + 5); }
 	// 8 (must 4): no request overtakes a kept close: a connection at its 32 channels, the closes kept, then an open: it is sent after them, so it is not refused with DH_E_LIMIT
 	{ int lim = 0, kept_seen = 0; for (int rd = 0; rd < 5; rd++) { uint32_t g[32]; int nb = 0, ng = 0; for (int i = 0; i < 32; i++) { uint32_t x = sc_open(c); if (!x) break; g[ng++] = x; } /* up to the limit of the connection */
 	    freeze(); { dh_reply_buf ms_; call_req(); B.open.body.stall_ms = 700; int32_t sr = dh_call_ms(c, &B.h, sizeof(tk_open_rep), TK_OPEN_REP_DESC, &ms_, 20); (void)sr; } /* the provider sleeps 700 ms in this open after the thaw, with the closes behind it */ for (int i = 0; i < 4; i++) sc_close_ms(c, 0x7ffffff0, sizeof(tk_destroy_rep), 300); /* unknown handles fill the queue: the real closes are kept behind them */ for (int i = 0; i < ng && i < 27; i++) sc_close_ms(c, g[i], sizeof(tk_destroy_rep), 300); kept_seen += dh_test_kept(c) > 0; thaw();

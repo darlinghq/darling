@@ -6,6 +6,7 @@
 #include "darlinghost.h"
 #include "dh_client_call.h"
 #include "dh_client_chan.h"
+#include "dh_channel.h" // DH_CHAN_MAX_PER_CONN, for a static assert only
 #include <mach/mach_time.h>
 #include <pthread.h>
 #include <sched.h>
@@ -28,7 +29,7 @@ extern mach_port_t bootstrap_port;
 // kernel's default limit of a port), so a close is kept only when the provider is behind by that much.
 #define KEPT_MAX 32
 #define KEPT_BYTES 64
-_Static_assert(KEPT_MAX >= 32, "a connection has at most DH_CHAN_MAX_PER_CONN (32) channels and each needs one close: the kept closes must cover them");
+_Static_assert(KEPT_MAX >= DH_CHAN_MAX_PER_CONN, "each channel of a connection needs one close: the kept closes must cover them");
 enum { S_FREE, S_RESERVED, S_LIVE };
 static struct slot { uint32_t gen, state, pidversion; int dead, notice; mach_port_t port, client; int stalled; mach_port_t probe; uint32_t nkept; uint8_t kept_len[KEPT_MAX]; uint8_t kept[KEPT_MAX][KEPT_BYTES]; } tab[SLOTS]; // notice: the provider said it ended the connection; stalled: see dh_call_ms, probe: the reply port of the PING that is waiting for its answer
 // Mirror of the slot for dh_conn_recoveries, which takes no lock while the connection is not marked: g_handle the live handle (0: none), g_stalled the mark, g_recov the count of recoveries.
@@ -252,7 +253,7 @@ static uint64_t now_ns(void) { mach_timebase_info_data_t tb; mach_timebase_info(
 static mach_msg_timeout_t left_ms(uint64_t end) { uint64_t t = now_ns(); return t >= end ? 0 : (mach_msg_timeout_t)((end - t + 999999) / 1000000); }
 
 // sent: NULL, or set to 1 when the request was delivered to the port (a timeout after that may still have run; before that it did not).
-static int32_t call_port_ms(mach_port_t port, uint32_t pidversion, mach_msg_header_t *q, uint32_t size, uint32_t n_desc, dh_reply_buf *m, uint32_t ms, int *sent)
+static int32_t call_port_ms(mach_port_t port, uint32_t pidversion, mach_msg_header_t *q, uint32_t size, uint32_t n_desc, dh_reply_buf *m, uint32_t ms, int *sent, mach_port_t *keep) // keep: gets the reply port when only the answer did not come in time
 {
 	mach_port_t rp = MACH_PORT_NULL;
 	int32_t r = DH_E_PROVIDER;
@@ -280,6 +281,7 @@ static int32_t call_port_ms(mach_port_t port, uint32_t pidversion, mach_msg_head
 		if (sent) *sent = 1;
 		while ((kr = mach_msg(&m->h, MACH_RCV_MSG | MACH_RCV_TIMEOUT | MACH_RCV_INTERRUPT | MACH_RCV_TRAILER_TYPE(MACH_MSG_TRAILER_FORMAT_0) | MACH_RCV_TRAILER_ELEMENTS(MACH_RCV_TRAILER_AUDIT),
 		                      0, sizeof *m, rp, left_ms(end), MACH_PORT_NULL)) == MACH_RCV_INTERRUPTED) ;
+		if (kr == MACH_RCV_TIMED_OUT && keep) { *keep = rp; rp = MACH_PORT_NULL; }
 		if (kr) r = kr == MACH_RCV_TIMED_OUT ? DH_E_TIMEOUT : DH_E_PROVIDER;
 		// Send-once and dead-name notifications on the reply right are unauthenticated: a squatter holding the service receive right can turn
 		// DH_E_PROVIDER into DH_E_PROVIDER_GONE. No connection results, so trust holds.
@@ -295,7 +297,7 @@ static int32_t call_port_ms(mach_port_t port, uint32_t pidversion, mach_msg_head
 	return r;
 }
 
-int32_t dh_call_port(mach_port_t port, uint32_t pidversion, mach_msg_header_t *q, uint32_t size, uint32_t n_desc, dh_reply_buf *m) { return call_port_ms(port, pidversion, q, size, n_desc, m, CALL_MS, NULL); }
+int32_t dh_call_port(mach_port_t port, uint32_t pidversion, mach_msg_header_t *q, uint32_t size, uint32_t n_desc, dh_reply_buf *m) { return call_port_ms(port, pidversion, q, size, n_desc, m, CALL_MS, NULL, NULL); }
 
 // What a call returns whose connection ended under it: DH_E_HANDLE if this process closed it, as darlinghost.h promises, otherwise r.
 static int32_t ended(uint32_t conn, int32_t r, int dead)
@@ -441,8 +443,19 @@ static int32_t call_conn(uint32_t conn, mach_msg_header_t *q, uint32_t size, uin
 		for (uint32_t i = 0; i < n; i++) if (d[i].disposition == MACH_MSG_TYPE_MOVE_SEND && MACH_PORT_VALID(d[i].name)) drop_send(d[i].name);
 		return r;
 	}
-	r = call_port_ms(port, pv, q, size, n_desc, m, ms, sent);
-	if (r == DH_E_TIMEOUT) { int a = ask_provider(conn, port); if (a < 0) r = DH_CALL_DEAD_PORT; } // the PING first: slow is not hanging
+	mach_port_t keep = MACH_PORT_NULL; int32_t id = q->msgh_id + 100;
+	r = call_port_ms(port, pv, q, size, n_desc, m, ms, sent, &keep);
+	if (r == DH_E_TIMEOUT) { // the PING first: slow is not hanging
+		int a = ask_provider(conn, port);
+		if (a < 0) r = DH_CALL_DEAD_PORT;
+		// The PING went into the same queue behind the request, so once it is answered the core has run the request, and an answer it gave at once is here: a last look.
+		// An open's answer is never lost that way. Without an answer to the PING the port goes, and an open that runs later finds the reply right dead: the provider sees the error and closes the channel itself.
+		if (!a && keep != MACH_PORT_NULL && !mach_msg(&m->h, MACH_RCV_MSG | MACH_RCV_TIMEOUT | MACH_RCV_TRAILER_TYPE(MACH_MSG_TRAILER_FORMAT_0) | MACH_RCV_TRAILER_ELEMENTS(MACH_RCV_TRAILER_AUDIT), 0, sizeof *m, keep, 0, MACH_PORT_NULL)) {
+			if (m->h.msgh_id == MACH_NOTIFY_SEND_ONCE || m->h.msgh_id == MACH_NOTIFY_DEAD_NAME || !reply_ok(m, pv, id, size, n_desc)) { mach_msg_destroy(&m->h); r = DH_E_PROVIDER; }
+			else { if (MACH_PORT_VALID(m->h.msgh_remote_port)) drop_send(m->h.msgh_remote_port); m->h.msgh_remote_port = MACH_PORT_NULL; r = DH_OK; }
+		}
+	}
+	drop_recv(keep);
 	drop_send(port);
 	if (r == DH_CALL_DEAD_PORT || r == DH_E_PROVIDER_GONE) return ended(conn, DH_E_PROVIDER_GONE, r == DH_CALL_DEAD_PORT);
 	if (r) return r == DH_E_TIMEOUT ? ended(conn, r, 0) : r;
