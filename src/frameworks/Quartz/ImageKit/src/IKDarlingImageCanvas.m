@@ -297,10 +297,12 @@ static const CGFloat IKDarlingMaximumZoom = 100;
         [self didChangeZoom];
 }
 
+// Our choice: not limited, so that a minimum taken from it can go down again for a larger picture.
+// The limits apply when the zoom is set.
 - (CGFloat)fittingZoom
 {
     CGFloat zoom = _image ? [self zoomFittingSize: [self imageBounds].size] : 0;
-    return zoom > 0 ? [self limitZoom: zoom] : _zoom;
+    return zoom > 0 ? zoom : _zoom;
 }
 
 - (void)setMinimumZoom:(CGFloat)minimum maximumZoom:(CGFloat)maximum

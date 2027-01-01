@@ -525,8 +525,9 @@ static void testPreview(CGImageRef image)
 	CHECK([view scrollView] != nil && [[view scrollView] superview] == view);
 
 	CHECK([view minZoomFactor] > 0 && near([view maxZoomFactor], 100));
+	// The limits hold for the zoom, not for what would fit: a minimum taken from that can go down again.
 	[view setMaxZoomFactor: 3];
-	CHECK(near([view zoomFactor], 3) && near([view zoomToFitScaleFactor], 3));
+	CHECK(near([view zoomFactor], 3) && near([view zoomToFitScaleFactor], 5));
 	[view setZoomFactor: 10];
 	CHECK(near([view zoomFactor], 3));
 	[view setMinZoomFactor: 2];
