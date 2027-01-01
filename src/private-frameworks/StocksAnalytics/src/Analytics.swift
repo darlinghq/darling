@@ -123,7 +123,7 @@ public final class SessionObserver {
 	public weak var window: UIWindow?
 }
 
-// Its conformance to TeaFoundation.BundleAssemblyType is missing with that protocol.
+// Its conformance to TeaFoundation.BundleAssemblyType is not here yet.
 public final class Assembly {
 	public init() {}
 }
