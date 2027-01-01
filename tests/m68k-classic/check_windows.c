@@ -52,16 +52,19 @@ static uint8_t event_got;
 #ifdef __APPLE__
 #define __wrap_realloc realloc
 #define __wrap_gettimeofday gettimeofday
+#define __wrap_clock_gettime clock_gettime
 #define __wrap_pthread_mutex_lock pthread_mutex_lock
 #define __wrap_pthread_mutex_unlock pthread_mutex_unlock
 #define NEXT(name, ...) (((__typeof__(&name))dlsym(RTLD_NEXT, #name))(__VA_ARGS__))
 #define __real_realloc(p, size) NEXT(realloc, p, size)
 #define __real_gettimeofday(tv, tz) NEXT(gettimeofday, tv, tz)
+#define __real_clock_gettime(clock, ts) NEXT(clock_gettime, clock, ts)
 #define __real_pthread_mutex_lock(m) NEXT(pthread_mutex_lock, m)
 #define __real_pthread_mutex_unlock(m) NEXT(pthread_mutex_unlock, m)
 #else
 void *__real_realloc(void *p, size_t size);
 int __real_gettimeofday(struct timeval *tv, void *tz);
+int __real_clock_gettime(clockid_t clock, struct timespec *ts);
 int __real_pthread_mutex_lock(pthread_mutex_t *m);
 int __real_pthread_mutex_unlock(pthread_mutex_t *m);
 #endif
@@ -81,8 +84,6 @@ static int fake_clock;
 static uint64_t fake_time_us, fake_asleep_us;  /* the thread's CPU time is the clock less what it spent waiting */
 enum { CPU_CLOCK_WORKS, CPU_CLOCK_FAILS, CPU_CLOCK_STUCK };
 static int cpu_clock;
-
-int __real_clock_gettime(clockid_t clock, struct timespec *ts);
 
 int __wrap_clock_gettime(clockid_t clock, struct timespec *ts)
 {
@@ -728,7 +729,13 @@ static void test_idle_trace(uint8_t *event)
 	classic_idle_trace_init();
 
 	fflush(stderr);
-	log_fd = memfd_create("classic-idle", 0);
+	{
+		FILE *tf = tmpfile();  /* memfd_create is Linux only */
+
+		log_fd = tf != NULL ? dup(fileno(tf)) : -1;
+		if (tf != NULL)
+			fclose(tf);
+	}
 	real_stderr = dup(2);
 	dup2(log_fd, 2);
 

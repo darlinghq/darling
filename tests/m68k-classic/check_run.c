@@ -863,7 +863,13 @@ static void check_idle_trace(enum classic_model model, const char *label)
 		PUT(&s, APP(&s), 0x598F, 0xA975, 0x588F, 0x598F, 0xA975, 0x588F, 0x4E75);
 		setenv("DARLING_CLASSIC_IDLE_TRACE", "1", 1);
 		fflush(stderr);
-		fd = memfd_create("classic-idle", 0);
+		{
+			FILE *tf = tmpfile();  /* memfd_create is Linux only */
+
+			fd = tf != NULL ? dup(fileno(tf)) : -1;
+			if (tf != NULL)
+				fclose(tf);
+		}
 		real_stderr = dup(2);
 		dup2(fd, 2);
 		rc = run_at(&s, APP(&s));
