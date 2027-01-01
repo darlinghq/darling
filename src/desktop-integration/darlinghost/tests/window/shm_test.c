@@ -426,6 +426,35 @@ static void test_acquire_data(void) {
 	munmap(aq_r, dhw_region_bytes(16, 16));
 }
 
+// What the provider does with a frame: it takes the lock and then reads the pixels as plain memory. Only this shows ThreadSanitizer the lock as what
+// keeps the two apart (dhw_readback reads beside the lock on purpose, and is not watched): a release or a present without it is a race here.
+enum { LPR = 3000 };
+static dhw_region *lp_r; static _Atomic uint32_t lp_bad, lp_done, lp_seen;
+static void *lp_guest(void *a) {
+	(void)a; uint32_t px[16 * 16]; dhw_wait wt = { 20000000u, NULL, NULL };
+	for (uint32_t i = 1; i <= LPR; i++) {
+		for (int k = 0; k < 16 * 16; k++) px[k] = 0xFF000000u | i;
+		dh_present_desc d = D(16, 16, 16, 100); if (dhw_publish(lp_r, 16, 16, &d, px, sizeof px, NULL, 0, 0, &wt) != DH_OK) { atomic_store(&lp_bad, 1); break; }
+	}
+	atomic_store(&lp_done, 1); return 0;
+}
+static void *lp_provider(void *a) {
+	(void)a; const uint8_t *base = (const uint8_t *)lp_r + DHW_OFF_PIXELS; size_t st = dhw_stride(16);
+	while (!atomic_load(&lp_done)) {
+		if (!dhw_lock_try(lp_r, DHW_LOCK_PROVIDER)) continue;
+		uint32_t x, y; memcpy(&x, base, 4); memcpy(&y, base + 15 * st + 15 * 4, 4);
+		dhw_unlock(lp_r, DHW_LOCK_PROVIDER);
+		if (x != y) atomic_store(&lp_bad, 1); else if (x) atomic_fetch_add(&lp_seen, 1);
+	}
+	return 0;
+}
+static void test_locked_pixels(void) {
+	lp_r = mk(16, 16); pthread_t a, b; atomic_store(&lp_bad, 0); atomic_store(&lp_done, 0);
+	pthread_create(&b, 0, lp_provider, 0); pthread_create(&a, 0, lp_guest, 0); pthread_join(a, 0); pthread_join(b, 0);
+	CHECK("lock: pixels read under the lock are of one present", !atomic_load(&lp_bad) && atomic_load(&lp_seen));
+	munmap(lp_r, dhw_region_bytes(16, 16));
+}
+
 static void test_threads(void) {
 	sr = mk(SW, SW); pthread_t a, b, b2, b3; atomic_store(&done, 0);
 	pthread_create(&a, 0, presenter, 0); pthread_create(&b, 0, reader, 0); pthread_create(&b2, 0, reader, 0); pthread_create(&b3, 0, reader, 0);
@@ -436,7 +465,7 @@ static void test_threads(void) {
 }
 
 int main(void) {
-	test_layout(); test_rects(); test_hostile_present(); test_late_change(); test_guard_page(); test_none_and_wait(); test_take(); test_lock(); test_exclusion(); test_litmus(); test_acquire_data(); test_readback_seq(); test_readback(); test_readback_stride(); test_threads();
+	test_layout(); test_rects(); test_hostile_present(); test_late_change(); test_guard_page(); test_none_and_wait(); test_take(); test_lock(); test_exclusion(); test_litmus(); test_acquire_data(); test_locked_pixels(); test_readback_seq(); test_readback(); test_readback_stride(); test_threads();
 	puts(fails ? "shm_test: FAILED" : "shm_test: ok");
 	return fails != 0;
 }

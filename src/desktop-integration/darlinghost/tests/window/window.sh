@@ -101,7 +101,7 @@ for s in "${SECTIONS[@]}"; do
 	XSRC=(); mn=0 # mn: the number of the mutation inside its section, printed with each result; --mut-from N skips the ones before N
 	case $s in
 	shm)
-		section shm shm_test 96
+		section shm shm_test 97
 		mut shm_test dh_window_shm.h "16 rects: those pixels" 'int full = n_rects == 0 ||' 'int full = 1 ||'
 		mut shm_test dh_window_shm.h "a new width alone" '|| cw != w || ch != h ||' '|| ch != h ||'
 		mut shm_test dh_window_shm.h "a new height alone" '|| cw != w || ch != h ||' '|| cw != w || ch == 12345u ||'
@@ -226,7 +226,7 @@ for s in "${SECTIONS[@]}"; do
 		del "create: style unknown bit" 'if (d->style & ~DHW_STYLE_ALL) return DH_E_INVAL;'
 		del "create: x 1" 'if (d->x != 0 || d->y != 0) return DH_E_INVAL;'
 		del "create: a second queue" 'if (c->has_queue) return DH_E_INVAL;'
-		mut proto_test dh_window_proto.h "create: a window on a connection that is not offscreen" "if (!c->offscreen) return DH_E_UNSUPPORTED;"$'\n\t'"if (d->max_w" 'if (d->max_w'
+		mut proto_test dh_window_proto.h "create: a window on a connection that is not offscreen" "if (!c->offscreen && !c->can_show) return DH_E_UNSUPPORTED;"$'\n\t'"if (d->max_w" 'if (d->max_w'
 		mut proto_test dh_window_proto.h "inject: a scroll of 0 and 0 is refused" 'if (e->type == DH_EV_SCROLL && DH_SCROLL_DX(e->code) == 0 && DH_SCROLL_DY(e->code) == 0) return DH_E_INVAL;' ''
 		mut proto_test dh_window_proto.h "create: queue with desc word" 'for (uint32_t i = 0; i < sizeof *d / 4; i++) if (w[i]) return DH_E_INVAL;' '(void)w;'
 		del "set: title_len 513" 'if (b->title_len > DHW_TITLE_MAX) return DH_E_INVAL;'
@@ -245,7 +245,7 @@ for s in "${SECTIONS[@]}"; do
 		mut proto_test dh_window_proto.h "utf8: a 2-byte form cut by one byte" 'if (n - i <= need) return 0;' 'if (n - i < need) return 0;'
 		mut proto_test dh_window_proto.h "set: what 3 on a queue handle" '	if (c->is_queue) return DH_E_INVAL;
 ' ''
-		mut proto_test dh_window_proto.h "inject: own window, type 10" ' && t != DH_EV_APP_ACTIVATE;' ';'
+		mut proto_test dh_window_proto.h "inject: own window, type 10" ' && t != DH_EV_APP_ACTIVATE)' ')'
 		mut proto_test dh_window_proto.h "set: bad UTF-8 after title_len is not looked at" 'dhw_utf8_ok(b->title, b->title_len)' 'dhw_utf8_ok(b->title, DHW_TITLE_MAX)'
 		mut proto_test dh_window_proto.h "key down: x past U+10FFFF" 'v <= 0x10FFFFu' 'v <= 0x110000u'
 		mut proto_test dh_window_proto.h "key down: x a surrogate" '&& !(v >= 0xD800u && v <= 0xDFFFu)' ''
