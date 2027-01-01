@@ -3,6 +3,8 @@
 // One line per check: "ok   name" or "FAIL name: got X, want Y". Host program; dhb.sh builds and runs it.
 #pragma once
 #include <stdio.h>
+#include <atomic>
+#include <mutex>
 #include <string>
 #include <CarbonCore/MacErrors.h>
 #include <memory>
@@ -11,7 +13,12 @@
 
 extern Fake *fake;
 extern int failed, ran;
-#define CHECK(name, got, want) do { long long g_ = (long long)(got), w_ = (long long)(want); const std::string n_ = (name); ran++; \
+extern std::atomic<long> beats; // progress for the watchdog: a check, or beat() inside a long loop
+extern std::mutex lastMu;
+extern std::string lastName;
+static inline void beat() { beats++; }
+static inline void note(const std::string &n) { { std::lock_guard<std::mutex> g(lastMu); lastName = n; } beat(); }
+#define CHECK(name, got, want) do { long long g_ = (long long)(got), w_ = (long long)(want); const std::string n_ = (name); ran++; note(n_); \
 	if (g_ == w_) printf("ok   %s\n", n_.c_str()); else { failed++; printf("FAIL %s: got %lld, want %lld\n", n_.c_str(), g_, w_); } } while (0)
 
 // A new provider, short retry times.
@@ -48,3 +55,4 @@ void props();
 void streams();
 void deaths();
 void races();
+void timesSection();

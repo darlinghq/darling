@@ -1,8 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "dhb_test.h"
 #include <string.h>
+#include <unistd.h>
+#include <thread>
+#include <chrono>
 
 Fake *fake;
+std::atomic<long> beats{0};
+std::mutex lastMu;
+std::string lastName;
 int failed, ran;
 
 static int32_t fConnect(uint32_t *c, uint32_t *m) { return fake->connect(c, m); }
@@ -166,9 +172,27 @@ void props()
 	}
 }
 
+// A hang is a failure that names the last check that passed: no lock of the backend may be held across what a client can call.
+static void watchdog()
+{
+	long last = -1; int still = 0;
+	for (;;)
+	{
+		std::this_thread::sleep_for(std::chrono::milliseconds(500));
+		const long b = beats;
+		if (b != last) { last = b; still = 0; continue; }
+		if (++still < 60) continue;
+		std::lock_guard<std::mutex> g(lastMu);
+		printf("FAIL hang: no progress for 30 s after '%s'\n", lastName.c_str());
+		fflush(stdout);
+		_exit(3);
+	}
+}
+
 int main(int argc, char **argv)
 {
 	setvbuf(stdout, nullptr, _IOLBF, 0); // a crash must not eat the lines before it
+	std::thread(watchdog).detach();
 	const char *only = argc > 1 ? argv[1] : "";
 	auto on = [&](const char *n) { return !*only || !strcmp(only, n); };
 	if (on("link")) link();
@@ -176,6 +200,7 @@ int main(int argc, char **argv)
 	if (on("streams")) streams();
 	if (on("deaths")) deaths();
 	if (on("races")) races();
+	if (on("times")) timesSection();
 	printf("%d checks, %d failed\n", ran, failed);
 	return failed ? 1 : 0;
 }

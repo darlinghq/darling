@@ -1,0 +1,156 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// The time of the device: what getCurrentTime, translateTime and getNearestStartTime say, before, while and offscreen.
+#include "dhb_io.h"
+#include <mach/mach_time.h>
+
+static AudioDeviceIOProcID mk(World &w, Io &io)
+{
+	AudioDeviceIOProcID id = nullptr;
+	w.dev()->createIOProcID(Io::proc, &io, &id);
+	return id;
+}
+
+static double hostToNs(uint64_t t) { mach_timebase_info_data_t tb; mach_timebase_info(&tb); return double(t) * tb.numer / tb.denom; }
+
+static AudioTimeStamp cur(World &w, OSStatus *rc = nullptr)
+{
+	AudioTimeStamp t;
+	OSStatus r = w.dev()->getCurrentTime(&t);
+	if (rc) *rc = r;
+	return t;
+}
+
+static bool hasTime(World &w) { OSStatus rc; cur(w, &rc); return rc == 0; }
+
+static void times()
+{
+	{	// nothing runs: no time
+		World w;
+		AudioTimeStamp t = {}, o;
+		t.mSampleTime = 100; t.mFlags = kAudioTimeStampSampleTimeValid;
+		OSStatus rc;
+		cur(w, &rc);
+		CHECK("not running: no current time", rc, kAudioHardwareNotRunningError);
+		CHECK("not running: no translation", w.dev()->translateTime(&t, &o), kAudioHardwareNotRunningError);
+		CHECK("not running: no start time", w.dev()->getNearestStartTime(&t, 0), kAudioHardwareNotRunningError);
+		CHECK("not running: DeviceIsRunning 0", getU32(w.dev(), kAudioDevicePropertyDeviceIsRunning), 0);
+	}
+	{	// started, but the provider has published nothing: ticks are 0, and the time of frame 0 is not known
+		World w;
+		fake->autoPlay = false;
+		Io io;
+		const AudioDeviceIOProcID id = mk(w, io);
+		w.dev()->start(id, nullptr, 0);
+		CHECK("before the first device callback: the IOProc runs", waitFor([&] { return io.calls > 2; }), 1);
+		CHECK("before the first device callback: DeviceIsRunning 1", getU32(w.dev(), kAudioDevicePropertyDeviceIsRunning), 1);
+		OSStatus rc;
+		cur(w, &rc);
+		CHECK("before the first device callback: no current time", rc, kAudioHardwareNotRunningError);
+		w.dev()->stop(id);
+	}
+	{	// playing on a device
+		World w;
+		w.dev()->setBufferSize(8 * 128);
+		Io io;
+		const AudioDeviceIOProcID id = mk(w, io);
+		w.dev()->start(id, nullptr, 0);
+		CHECK("playing: a time appears", waitFor([&] { return hasTime(w); }), 1);
+		CHECK("playing: DeviceIsRunning 1", getU32(w.dev(), kAudioDevicePropertyDeviceIsRunning), 1);
+		OSStatus rc;
+		AudioTimeStamp a = cur(w, &rc), b = a;
+		CHECK("playing: sample, host and rate scalar are valid", a.mFlags == (kAudioTimeStampSampleTimeValid | kAudioTimeStampHostTimeValid | kAudioTimeStampRateScalarValid) && a.mRateScalar == 1.0, 1);
+		CHECK("playing: the host time is now", std::abs(hostToNs(mach_absolute_time()) - hostToNs(a.mHostTime)) < 100e6, 1);
+		bool mono = true;
+		for (int i = 0; i < 10; i++) { sleepMs(10); AudioTimeStamp n = cur(w); mono = mono && n.mSampleTime >= b.mSampleTime && n.mHostTime >= b.mHostTime; b = n; }
+		CHECK("playing: time moves on and never goes back", mono && b.mSampleTime > a.mSampleTime, 1);
+		const double frames = b.mSampleTime - a.mSampleTime, ns = hostToNs(b.mHostTime - a.mHostTime);
+		CHECK("playing: the sample time runs about as fast as the host time (the fake's device is paced by sleeps)", frames > 0 && frames < 2 * ns * 48000 / 1e9 + 480, 1);
+		AudioTimeStamp in = {}, out;
+		in.mSampleTime = b.mSampleTime + 4800; in.mFlags = kAudioTimeStampSampleTimeValid;
+		CHECK("translate: sample to host", w.dev()->translateTime(&in, &out), 0);
+		CHECK("translate: 100 ms on is 100 ms later", std::abs(hostToNs(out.mHostTime) - hostToNs(b.mHostTime) - 100e6) < 5e6, 1);
+		CHECK("translate: the sample stays", out.mSampleTime, in.mSampleTime);
+		AudioTimeStamp back = {};
+		back.mHostTime = out.mHostTime; back.mFlags = kAudioTimeStampHostTimeValid;
+		AudioTimeStamp out2;
+		CHECK("translate: host to sample", w.dev()->translateTime(&back, &out2), 0);
+		CHECK("translate: and back is the same frame", std::abs(out2.mSampleTime - in.mSampleTime) <= 1, 1);
+		AudioTimeStamp none = {};
+		CHECK("translate: neither valid", w.dev()->translateTime(&none, &out), kAudioHardwareIllegalOperationError);
+		{	// a guest's double that no integer can hold: an error, never a conversion (NaN, infinity, huge, and a host time so far ahead that its sample does not fit)
+			const double bad[] = { NAN, INFINITY, -INFINITY, 1e30, -1e30, 9.5e18 };
+			int rejected = 0, rejectedNearest = 0;
+			for (double v : bad)
+			{
+				AudioTimeStamp x = {}, o2 = {};
+				x.mSampleTime = v; x.mFlags = kAudioTimeStampSampleTimeValid;
+				rejected += w.dev()->translateTime(&x, &o2) != 0;
+				AudioTimeStamp y = x;
+				rejectedNearest += w.dev()->getNearestStartTime(&y, 0) != 0;
+			}
+			CHECK("translate: NaN, infinity and huge sample times are errors", rejected, 6);
+			CHECK("nearest: NaN, infinity and huge sample times are errors", rejectedNearest, 6);
+			AudioTimeStamp h = {}, o3 = {};
+			h.mHostTime = ~0ull; h.mFlags = kAudioTimeStampHostTimeValid;
+			OSStatus hrc = w.dev()->translateTime(&h, &o3);
+			CHECK("translate: a host time at the end of the range gives a sample time that fits, or an error", hrc != 0 || (o3.mSampleTime > -9e18 && o3.mSampleTime < 9e18), 1);
+		}
+		AudioTimeStamp q = {};
+		q.mSampleTime = 1000; q.mFlags = kAudioTimeStampSampleTimeValid;
+		CHECK("nearest: a block on", w.dev()->getNearestStartTime(&q, 0), 0);
+		CHECK("nearest: rounded up to a block", q.mSampleTime, 1024);
+		CHECK("nearest: with a host time", q.mFlags & kAudioTimeStampHostTimeValid, kAudioTimeStampHostTimeValid);
+		CHECK("nearest: a block boundary stays", w.dev()->getNearestStartTime(&q, 0) + q.mSampleTime, 1024);
+		CHECK("nearest: an input start is refused", w.dev()->getNearestStartTime(&q, 1), kAudioHardwareUnsupportedOperationError);
+		w.dev()->stop(id);
+		cur(w, &rc);
+		CHECK("stopped: no time", rc, kAudioHardwareNotRunningError);
+	}
+	{	// offscreen: the clock is virtual and only moves when the reader moves it
+		World w;
+		fake->mode = DH_MODE_OFFSCREEN;
+		w.dev()->setBufferSize(8 * 128);
+		Io io;
+		const AudioDeviceIOProcID id = mk(w, io);
+		w.dev()->start(id, nullptr, 0);
+		CHECK("offscreen: a time at once", waitFor([&] { return hasTime(w); }), 1);
+		AudioTimeStamp a = cur(w);
+		CHECK("offscreen: frame 0 at virtual time 0", a.mSampleTime == 0 && a.mHostTime == 0, 1);
+		sleepMs(60);
+		AudioTimeStamp b = cur(w);
+		CHECK("offscreen: real time passes, the time does not", b.mSampleTime == 0 && b.mHostTime == 0, 1);
+		waitFor([&] { int c = io.calls; sleepMs(40); return c == io.calls; });
+		fake->pull(2, 4800);
+		CHECK("offscreen: a pull of 4800 frames moves it by 4800", waitFor([&] { return cur(w).mSampleTime == 4800; }), 1);
+		sleepMs(30);
+		AudioTimeStamp c = cur(w);
+		CHECK("offscreen: the host time is 100 ms of virtual nanoseconds", c.mHostTime, 100000000);
+		{	// and a guest's double that no integer can hold is refused here too
+			const double bad[] = { NAN, INFINITY, -INFINITY, 1e30, -1e30, 9.5e18 };
+			int rejected = 0;
+			for (double v : bad) { AudioTimeStamp x = {}, o2 = {}; x.mSampleTime = v; x.mFlags = kAudioTimeStampSampleTimeValid; rejected += w.dev()->translateTime(&x, &o2) == kAudioHardwareIllegalOperationError; }
+			CHECK("offscreen: NaN, infinity and huge sample times are refused", rejected, 6);
+		}
+		w.dev()->stop(id);
+	}
+	{	// two streams: the time is the oldest's, and does not jump when that one stops
+		World w;
+		w.dev()->setBufferSize(8 * 128);
+		Io a, b;
+		const AudioDeviceIOProcID ia = mk(w, a), ib = mk(w, b);
+		w.dev()->start(ia, nullptr, 0);
+		waitFor([&] { return hasTime(w); });
+		sleepMs(300); // the channel of the second starts with frame 0 much later
+		w.dev()->start(ib, nullptr, 0);
+		waitFor([&] { return b.calls > 3; });
+		sleepMs(50);
+		const AudioTimeStamp before = cur(w);
+		w.dev()->stop(ia);
+		const AudioTimeStamp after = cur(w);
+		CHECK("two streams: the time goes on when the older stops", after.mSampleTime >= before.mSampleTime && after.mSampleTime - before.mSampleTime < 48000 * 0.05, 1);
+		CHECK("two streams: it is still the time since the first start", after.mSampleTime > 48000 * 0.15, 1);
+		w.dev()->stop(ib);
+	}
+}
+
+void timesSection() { times(); }

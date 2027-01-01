@@ -149,6 +149,7 @@ static void cycles(int n, int threads)
 			{
 				if (w.dev()->start(id, nullptr, 0) != 0) bad++;
 				if (i % 7 == 0) std::this_thread::yield();
+				beat();
 				if (w.dev()->stop(id) != 0) bad++;
 			}
 			w.dev()->destroyIOProcID(id);
@@ -190,8 +191,67 @@ static void forked()
 	w.dev()->stop(id);
 }
 
+// Every public path, from several threads, from the IOProc and from the listener that is told about an end. If the backend holds a
+// lock of its own across an IOProc or a notification, something here takes it again and the watchdog calls the hang.
+static void everyPath()
+{
+	World w;
+	w.dev()->setBufferSize(8 * 128);
+	DHGetTuning().writeTimeoutUs = 2000;
+	const int kIds = 3;
+	Io io[kIds];
+	AudioDeviceIOProcID id[kIds];
+	for (int i = 0; i < kIds; i++) id[i] = mk(w, io[i]);
+	std::atomic<bool> quiet{false};
+	auto touch = [&](int self) {
+		if (quiet) return;
+		AudioTimeStamp t, o, q = {};
+		q.mSampleTime = 500; q.mFlags = kAudioTimeStampSampleTimeValid;
+		w.dev()->getCurrentTime(&t);
+		w.dev()->translateTime(&q, &o);
+		w.dev()->getNearestStartTime(&q, 0);
+		getU32(w.dev(), kAudioDevicePropertyDeviceIsRunning);
+		getSize(w.sys(), kAudioHardwarePropertyDevices);
+		w.dev()->stop(id[(self + 1) % kIds]);
+		w.dev()->start(id[(self + 2) % kIds], nullptr, 0);
+	};
+	std::atomic<int> told{0};
+	Listener l;
+	l.onStopped = [&] {
+		told++;
+		touch(0);
+		AudioObjectPropertyAddress a = { kAudioDevicePropertyLatency, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMaster };
+		w.dev()->addPropertyListener(&a, Listener::proc, &l);
+		w.dev()->removePropertyListener(&a, Listener::proc, &l);
+	};
+	l.listen(w.dev(), kAudioDevicePropertyIOStoppedAbnormally);
+	for (int i = 0; i < kIds; i++)
+		io[i].onCall = [&, i](int call) { if (call % 3 == 0) touch(i); };
+	std::vector<std::thread> ts;
+	for (int t = 0; t < 3; t++)
+		ts.emplace_back([&, t] {
+			for (int i = 0; i < 150; i++)
+			{
+				touch(t);
+				w.dev()->start(id[t], nullptr, 0);
+				if (i % 10 == 0) fake->script(fake->writeScript, DH_E_INVAL); // an abnormal end: the listener runs
+				w.dev()->setBufferSize(8 * (128 << (i % 3)));
+				w.dev()->stop(id[t]);
+				beat();
+			}
+		});
+	for (auto &t : ts) t.join();
+	quiet = true; // an IOProc or the listener may still be inside touch() and start another ID: let them leave, then stop for good
+	for (int k = 0; k < 3; k++) { sleepMs(30); DHDrain(); for (int i = 0; i < kIds; i++) w.dev()->stop(id[i]); }
+	CHECK("every path from three threads, the IOProcs and a listener: no hang", 1, 1);
+	CHECK("every path: the listener was called", told > 0, 1);
+	CHECK("every path: nothing left running", w.dev()->running() + liveNow(), 0);
+	DHDrain();
+}
+
 void races()
 {
+	everyPath();
 	stopFromIOProc();
 	twoStoppers();
 	fromListener();

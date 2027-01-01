@@ -32,3 +32,14 @@ mutant "a stall is not detected" AudioHardwareStreamDH.cpp 's/!m_p.offscreen \&\
 mutant "a slow start is a stall" AudioHardwareStreamDH.cpp 's/bool armed = false;/bool armed = true;/' "slow start: still running after five stall times" deaths
 mutant "an offscreen stream stalls" AudioHardwareStreamDH.cpp 's/!m_p.offscreen \&\& armed/armed/' "offscreen: no stall" deaths
 mutant "a forked child calls the provider" AudioHardwareImplDHIO.cpp 's/if (DHForked())/if (false)/' "fork while playing: the child's start, stop, property and destroy answer and call nothing" races
+mutant "a stopped device has a time" AudioHardwareImplDHIO.cpp 's/return kAudioHardwareNotRunningError;/return noErr;/' "not running: no current time" times
+mutant "the time is known before the first callback" AudioHardwareStreamDH.cpp 's/if (started == 0) publish/if (started >= 0) publish/' "before the first device callback: no current time" times
+mutant "an offscreen time is extrapolated" AudioHardwareImplDHIO.cpp 's/const uint64_t now = offs ? c.ticks : mach_absolute_time();/const uint64_t now = mach_absolute_time();/' "offscreen: real time passes, the time does not" times
+mutant "a later stream has its own time" AudioHardwareImplDHIO.cpp 's/return s + oo - ownSample;/return (s + oo - ownSample) * 0;/' "two streams: it is still the time since the first start" times
+mutant "a start time is not rounded" AudioHardwareImplDHIO.cpp 's/(s + p - 1) \/ p \* p/s/' "nearest: rounded up to a block" times
+mutant "an input start is accepted" AudioHardwareImplDHIO.cpp 's/if (flags \& kDHStartTimeIsInput)/if (false)/' "nearest: an input start is refused" times
+mutant "the device always runs" AudioHardwareImplDHProps.cpp 's/running() ? 1 : 0/1/' "not running: DeviceIsRunning 0" times
+mutant "a lock is held across the IOProc" AudioHardwareStreamDH.cpp 's/^\(\t*\)memset(buf.data(), 0, blockBytes);/\1std::lock_guard<std::mutex> hold(m_tmu); memset(buf.data(), 0, blockBytes);/' "hang" races
+mutant "a lock is held across a notification" AudioHardwareImplDHIO.cpp 's/^\(\t*\)notifyPropertyChanged(kAudioDevicePropertyIOStoppedAbnormally);/\1{ std::lock_guard<std::mutex> hold(m_mu); notifyPropertyChanged(kAudioDevicePropertyIOStoppedAbnormally); }/' "hang" races
+mutant "a stop from an IOProc joins at once" AudioHardwareImplDHIO.cpp 's/if (s->onOwnThread() || AudioHardwareStreamDH::inIOThread())/if (false)/' "hang" races
+mutant "a huge sample time of the guest is converted" AudioHardwareImplDHIO.cpp 's/if (sv \&\& !(in->mSampleTime > -9e18 \&\& in->mSampleTime < 9e18))/if (false)/' "offscreen: NaN, infinity and huge sample times are refused" times
