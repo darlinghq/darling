@@ -255,7 +255,7 @@ MAIL_EXPORT @interface MFLibrary : NSObject @end
 MAIL_EXPORT @interface MFLibraryMessageWriter : NSObject @end
 MAIL_EXPORT @interface MFLibraryUpgrader : NSObject @end
 MAIL_EXPORT @interface MFMailDropPreferencesManager : NSObject @end
-MAIL_EXPORT @interface MFMailbox : NSObject <NSCopying> @end
+MAIL_EXPORT @interface MFMailbox : NSObject @end
 MAIL_EXPORT @interface MFMailboxCountUpdater : NSObject @end
 MAIL_EXPORT @interface MFMailboxDirectoryScanner : NSObject @end
 MAIL_EXPORT @interface MFMailboxPredictor : NSObject @end
@@ -457,7 +457,7 @@ MAIL_EXPORT @interface MFLibraryIMAPStore : MFRemoteStore @end
 + (NSUInteger)defaultLoadOptions;
 @end
 
-@interface MFMailbox (Library)
+@interface MFMailbox (Library) <NSCopying>
 + (NSArray *)smartMailboxes;
 + (void)setSmartMailboxes:(NSArray *)mailboxes;
 + (NSDictionary *)_switchMailboxTypesFromPersistedTypesForMailboxDictionary:(NSDictionary *)dictionary;
