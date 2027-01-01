@@ -69,6 +69,12 @@ TICKS = [word(0), word(0), tool(0x1006), "68 fa"] # TickCount, its low word in A
 SEARCH = [*TICKS, "85 0c", ("here", "again"), TRY_DISK, word(0), word(0x000a), ("push", "event"), tool(0x0a06), "68", *TICKS,
 	"38 e5 0c c9 60 09", ("less", "again")]
 
+# Line 100 asks for an interrupt; the program goes on until the routine has run 60 times. The routine adds one to the byte behind it: PHB, PHK, PLB,
+# PER, LDY #0, LDA (1,S),Y, INC, STA (1,S),Y, PLX twice, PLB, CLC, RTL
+LINES = [word(0x0a), ("push", "line"), tool(0x1003), word(100), word(0xc0), tool(0x1204), word(0x0c), tool(0x2303),
+	("push", "times"), "68 85 10 68 85 12", ("here", "more"), "a7 10 29 ff 00 c9 3c 00", ("less", "more"), word(0x0d), tool(0x2303)]
+ROUTINE = [("line", bytes.fromhex("8b 4b ab 62 0c 00 a0 00 b3 01 1a 93 01 fa fa ab 18 6b")), ("times", bytes(2))]
+
 
 def write(out):
 	out.mkdir(exist_ok=True)
@@ -82,6 +88,7 @@ def write(out):
 	program(out, "Tries the disk and waits", [TRY_DISK, *MANAGERS, *SAY, *WAIT, *QUIT], WORDS)
 	program(out, "Reads the disk and looks for events", [*MANAGERS, *SAY, *SEARCH, *QUIT], WORDS)
 	program(out, "Reads the disk", ["e2 20 af e9 c0 00 af ec c0 00 c9 d5 d0 f8 db"])
+	program(out, "Waits for a line of the screen", [*MANAGERS, *LINES, *QUIT], ROUTINE)
 	program(out, "Breaks", ["00 00"])
 	# Quit with the path of a program that is to be started next
 	program(out, "Starts another", ["22 a8 00 e1 29 20", ("long", "next"), "00 00"], [("path", b"\6\0Breaks"), ("next", b"\1\0\0\0\0\0")],
