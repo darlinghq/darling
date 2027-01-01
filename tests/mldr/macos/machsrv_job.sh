@@ -1,15 +1,21 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
 # machsrv and the launchd job calls of upstream liblaunch (MIG ids 402 to 404), tested through the in-tree libbootstrap.c and the
-# stubs that mig makes from the in-tree job.defs, never the Mac's liblaunch. Each test runs for the host's arm64 and, under Rosetta,
-# for x86_64, at -O2. Planted defects: each must be caught by the test that names it. Usage: machsrv_job.sh [ARCH...]
+# stubs that mig makes from the in-tree job.defs, never the Mac's liblaunch. Each test runs for the host's architecture and, where Rosetta
+# can run it, for x86_64, at -O2. Planted defects: each must be caught by the test that names it. Usage: machsrv_job.sh [ARCH...]
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
 OUT="${OUT:-$REPO/build-macos/tests}/machsrv_job"; SRC="${MACHSRV_DIR:-$REPO/src/startup/mldr/macos/machsrv}"
 LL="${LIBLAUNCH_DIR:-$REPO/src/launchd/liblaunch}"; LD_SRC="$REPO/src/launchd/src"
 mkdir -p "$OUT"
-ARCHS=("$@"); [ "${#ARCHS[@]}" -gt 0 ] || ARCHS=(arm64 x86_64)
+. "$REPO/src/startup/mldr/macos/host/host_arch.sh"
+# the host's own architecture, and x86_64 as well where Rosetta can run it (an Intel Mac has only its own)
+ARCHS=("$@")
+if [ "${#ARCHS[@]}" = 0 ]; then
+	ARCHS=("$HOST_ARCH")
+	case "$HOST_ARCH" in x86_64) ;; *) ! arch -x86_64 /usr/bin/true 2> /dev/null || ARCHS+=(x86_64) ;; esac
+fi
 bound() { perl -e 'alarm 60; exec @ARGV' -- "$@"; }
 fail=0; check() { echo "FAIL: $*"; fail=1; }
 # The client without its check is dangerous outside a decoy: it is built in a folder of its own that goes away on every way out
