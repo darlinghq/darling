@@ -7,7 +7,9 @@
  * guest_sys_mt_test dup|fcntl|pipe|shares_stdio: likewise for the writers that copy a stdio descriptor or make a pipe, and
  * for the reader of the stdio mark.
  * guest_sys_mt_test hang fifo|pty close|dup2|stdin, built without ThreadSanitizer: a close or dup2 of a descriptor with a
- * read in progress, which macOS makes wait for the read, and what other threads must still be able to do meanwhile. */
+ * read in progress, which macOS makes wait for the read, and what other threads must still be able to do meanwhile.
+ * guest_sys_mt_test table, built the same way: what dup2 onto an open descriptor leaves behind, when it works, when it
+ * fails and when no descriptor is free. */
 #include "guest_sys.h"
 #include "gmem.h"
 
@@ -21,6 +23,7 @@
 #include <stdlib.h>
 #include <stdatomic.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -226,6 +229,51 @@ static int hang(const char *kind, const char *op)
 	return 0;
 }
 
+/* descriptors the kernel has open, below and above the guest's table */
+static unsigned open_fds(void)
+{
+	unsigned n = 0;
+	for (int fd = 0; fd < 1024; fd++) n += fcntl(fd, F_GETFD) != -1;
+	return n;
+}
+
+static void limit(rlim_t n)
+{
+	struct rlimit r;
+	CHECK(!getrlimit(RLIMIT_NOFILE, &r), "getrlimit");
+	r.rlim_cur = n;
+	CHECK(!setrlimit(RLIMIT_NOFILE, &r), "setrlimit");
+}
+
+static int table(void)
+{
+	uint64_t a, b, c, out;
+	signal(SIGALRM, on_alarm);
+	alarm(20);
+	limit(1024);
+	CHECK(!guest_sys_open(&gs, "/dev/null", O_RDONLY, 0, &a) && !guest_sys_open(&gs, "/dev/null", O_RDONLY, 0, &b), "open");
+	unsigned before = open_fds();
+	CHECK(!guest_sys_dup2(&gs, a, b, &out), "dup2 onto an open descriptor");
+	CHECK(open_fds() == before, "a private copy was left open");
+	/* a dup2 that fails: its target is above the limit by now */
+	CHECK(!guest_sys_dup2(&gs, a, TARGET, &out), "dup2 to a free number");
+	limit(TARGET / 2);
+	before = open_fds();
+	CHECK(guest_sys_dup2(&gs, a, TARGET, &out) == EBADF, "a dup2 above the limit did not fail");
+	CHECK(open_fds() == before && gs.fds[TARGET] && !gs.stdio_dup[TARGET], "a failed dup2 left something behind");
+	CHECK(!guest_sys_close(&gs, TARGET), "close after a failed dup2");
+	/* the limit of a normal shell, and every number taken */
+	limit(256);
+	while (!guest_sys_open(&gs, "/dev/null", O_RDONLY, 0, &c)) {}
+	CHECK(fcntl((int)a, F_DUPFD, 3) == -1 && errno == EMFILE, "the table is not full");
+	before = open_fds();
+	CHECK(!guest_sys_dup2(&gs, a, b, &out), "dup2 with a full table");
+	CHECK(open_fds() == before, "a dup2 with a full table changed the number of descriptors");
+	CHECK(!guest_sys_close(&gs, a) && !guest_sys_close(&gs, b), "close after a dup2 with a full table");
+	printf("ok guest_sys_mt table\n");
+	return 0;
+}
+
 static void *worker(void *arg)
 {
 	const uint64_t to = TARGET + (uintptr_t)arg % (THREADS / 2);
@@ -252,6 +300,7 @@ int main(int argc, char **argv)
 	int open_before[sizeof gs.fds];
 	alarm(120);
 	if (argc == 4 && !strcmp(argv[1], "hang")) return hang(argv[2], argv[3]);
+	if (argc == 2 && !strcmp(argv[1], "table")) return table();
 	if (argc > 1) {
 		g_storm = argv[1];
 		return storm();

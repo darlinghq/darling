@@ -30,6 +30,7 @@ build "$MLDR/guest_sys.c" "$D/t"
 for s in "" dup2 close own_fd host_fd dup fcntl pipe shares_stdio; do passes "$D/t" $s; done
 plain "$MLDR/guest_sys.c" "$D/h"
 for c in "${HANG[@]}"; do passes "$D/h" hang $c; done
+passes "$D/h" table
 [ "${MUT:-1}" = 1 ] || exit 0
 
 # name|function: every fd_lock and fd_unlock in it is removed, and the storm of that name must report the race
@@ -55,7 +56,7 @@ PY
 	echo "  caught 5/5 (rc=66): $name"
 done
 
-# name|row|status|text|old|new: one edit of guest_sys.c each, for the hang rows
+# name|row|status|text|old|new: one edit of guest_sys.c each, for the hang and table rows
 hang_mutant() {
 	python3 -I - "$MLDR/guest_sys.c" "$D/m.c" "$5" "$6" <<'PY'
 import sys
@@ -65,17 +66,21 @@ open(sys.argv[2], "w").write(s.replace(sys.argv[3], sys.argv[4]))
 PY
 	plain "$D/m.c" "$D/m" || { echo "FAIL: mutant '$1' does not compile"; exit 1; }
 	for _ in 1 2 3 4 5; do
-		rc=0; "$D/m" hang $2 > "$D/out" 2>&1 || rc=$?
+		rc=0; "$D/m" $2 < /dev/null > "$D/out" 2>&1 || rc=$?
 		{ [ "$rc" = "$3" ] && grep -qF "FAIL: $4" "$D/out"; } || { echo "FAIL: mutant '$1' (rc=$rc)"; head -20 "$D/out"; exit 1; }
 	done
 	echo "  caught 5/5 (rc=$3): $1"
 }
 for k in fifo pty; do
-	hang_mutant "close under the lock ($k)" "$k close" 3 "hang: a call that must not wait did" \
+	hang_mutant "close under the lock ($k)" "hang $k close" 3 "hang: a call that must not wait did" \
 		$'\tfd_unlock();\n\tconst int r = close(fd) != 0 ? errno : 0;\n\tfd_lock();\n' $'\tconst int r = close(fd) != 0 ? errno : 0;\n'
-	hang_mutant "dup2 under the lock ($k)" "$k dup2" 3 "hang: a call that must not wait did" \
-		$'\t\t\tfd_unlock();\n\t\t\tif (dup2(copy, (int)to) < 0) err = errno;\n\t\t\tclose(copy);\n\t\t\tfd_lock();\n' $'\t\t\tif (dup2(copy, (int)to) < 0) err = errno;\n\t\t\tclose(copy);\n'
+	hang_mutant "dup2 under the lock ($k)" "hang $k dup2" 3 "hang: a call that must not wait did" \
+		$'\t\tfd_unlock();\n\t\tif (dup2(copy < 0 ? fd : copy, (int)to) < 0) err = errno;\n\t\tif (copy >= 0) close(copy);\n\t\tfd_lock();\n' $'\t\tif (dup2(copy < 0 ? fd : copy, (int)to) < 0) err = errno;\n\t\tif (copy >= 0) close(copy);\n'
 done
-hang_mutant "dup2 does not wait for a number in use" "fifo close" 3 "hang: a call that must not wait did" $'\tfd_wait_free(to);\n' ''
-hang_mutant "alias not listed in flight" "fifo stdin" 1 "an alias of stdio in flight" $'\t\t\tgs->stdio_dup[to] = was || alias;' $'\t\t\t(void)alias;'
+hang_mutant "dup2 does not wait for a number in use" "hang fifo close" 3 "hang: a call that must not wait did" $'\tfd_wait_free(to);\n' $'\t;\n'
+hang_mutant "alias not listed in flight" "hang fifo stdin" 1 "an alias of stdio in flight" $'\t\tgs->stdio_dup[to] = was || alias;' $'\t\t(void)alias;'
+hang_mutant "private copy never closed" "table" 1 "a private copy was left open" $'\t\tif (copy >= 0) close(copy);\n' ''
+hang_mutant "no dup2 when no copy can be made" "table" 1 "dup2 with a full table" $'\t\tif (mark_from && g_fd_busy[from]) {' $'\t\tif (copy < 0) { fd_unlock(); return EMFILE; }\n\t\tif (mark_from && g_fd_busy[from]) {'
+hang_mutant "mark kept after a failed dup2" "table" 3 "hang: a call that must not wait did" $'\t\tfd_done(to);\n' $'\t\tif (!err) fd_done(to);\n'
+hang_mutant "source mark kept" "table" 3 "hang: a call that must not wait did" $'\t\tif (mark_from) fd_done(from);\n' ''
 echo "guest_sys_mt: ok ($HOST_ARCH)"

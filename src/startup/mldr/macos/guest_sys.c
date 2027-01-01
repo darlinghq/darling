@@ -210,6 +210,7 @@ int guest_sys_dup2(struct guest_sys *gs, uint64_t old_arg, uint64_t new_arg, uin
 	uint64_t from = (uint32_t)old_arg, to = (uint32_t)new_arg;
 	int err = 0;
 	fd_lock();
+again:
 	fd_wait_free(to);
 	int fd = host_fd(gs, from, 7);
 	if (fd < 0 || to < 3 || to >= sizeof gs->fds || (!gs->fds[to] && fcntl((int)to, F_GETFD) != -1)) {
@@ -224,19 +225,24 @@ int guest_sys_dup2(struct guest_sys *gs, uint64_t old_arg, uint64_t new_arg, uin
 		 * dup2 the other way round, goes on. It keeps that file open as long. */
 		int copy = fcntl(fd, F_DUPFD_CLOEXEC, (int)sizeof gs->fds);
 		if (copy < 0) copy = fcntl(fd, F_DUPFD_CLOEXEC, 3); /* the descriptor limit is no higher than the table */
-		if (copy < 0) {
-			err = errno;
-		} else {
-			const bool was = gs->stdio_dup[to];
-			gs->stdio_dup[to] = was || alias; /* the stricter of the two while it may be either */
-			g_fd_busy[to] = true;
-			fd_unlock();
-			if (dup2(copy, (int)to) < 0) err = errno;
-			close(copy);
-			fd_lock();
-			gs->stdio_dup[to] = was;
-			fd_done(to);
+		/* With no number free for a copy the source is marked too, both marks in one step, and a close of it waits.
+		 * stdio cannot be closed or replaced by the guest. */
+		const bool mark_from = copy < 0 && from >= 3;
+		if (mark_from && g_fd_busy[from]) {
+			fd_wait_free(from);
+			goto again;
 		}
+		const bool was = gs->stdio_dup[to];
+		gs->stdio_dup[to] = was || alias; /* the stricter of the two while it may be either */
+		g_fd_busy[to] = true;
+		if (mark_from) g_fd_busy[from] = true;
+		fd_unlock();
+		if (dup2(copy < 0 ? fd : copy, (int)to) < 0) err = errno;
+		if (copy >= 0) close(copy);
+		fd_lock();
+		gs->stdio_dup[to] = was;
+		fd_done(to);
+		if (mark_from) fd_done(from);
 	}
 	if (err) {
 		fd_unlock();
