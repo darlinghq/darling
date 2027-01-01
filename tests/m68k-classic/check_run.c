@@ -645,6 +645,8 @@ void SysBeep(int16_t n)
 			usleep(100000);
 		}
 	}
+	if (n == 22)  /* halt_scenario: the VBL task that halts the CPU */
+		(void)classic_VInstall(vbl.task);
 	if (n == 15)
 		nm_notify();
 	if (n == 13) {  /* the service thread fires the task in tmfire.rec; 100 ms for it to run or to wait */
@@ -792,16 +794,21 @@ static const char *fake_call68k(void *ctx, uint32_t proc, uint32_t proc_info, co
 	return "not an engine";
 }
 
+/* A scenario of a process of its own sets this: what the run says goes to it (stderr) and not to s->msg, which stays empty, for a run that ends
+   with exit() before the memory stream could be read */
+static FILE *run_err;
+
 /* Runs the routine at `pc` to its end and returns classic_run's status; what it said is in s->msg. */
 static int run_at(struct sc *s, uint32_t pc)
 {
 	struct classic_host h = { .ctx = &s->e.host, .map = real_map, .warn = real_warn };
-	FILE *f = open_memstream(&s->msg, &s->msglen);
+	FILE *f = run_err != NULL ? run_err : open_memstream(&s->msg, &s->msglen);
 	int rc;
 
 	s->l.img.pc = pc;
 	rc = classic_run(&s->l, &h, "app", f);
-	fclose(f);
+	if (f != run_err)
+		fclose(f);
 	return rc;
 }
 
@@ -2704,6 +2711,11 @@ static void check_scenario(const char *what, int started, int st, int code, int 
 	size_t n = strlen(msg);
 
 	CHECK(what, started && WIFEXITED(st) && WEXITSTATUS(st) == code && extra);
+	if (failures > f0) {
+		char txt[40];
+
+		printf("  the child: %s\n", status_text(st, txt, sizeof txt));
+	}
 	if (failures > f0 && n > 0) {
 		while (n > 0 && (msg[n - 1] == '\n' || msg[n - 1] == ' '))
 			n--;
@@ -2737,6 +2749,64 @@ static int snd_thunk_scenario(enum classic_model model)
 	CHECK("a thunk called after the run returns refuses and runs nothing", classic_cb_invoke(&snd.slot, 0xA0, &arg, NULL, 0) == 0);
 	fflush(stdout);
 	return failures > f0 ? 100 : 0;
+}
+
+/* A program that halts its own CPU (a double bus fault with the MMU of a 68030 on) must end the run with a message: the engine then ends every
+   run of the block with POLL and the same registers, which the loop of pump polled for ever. Three places: the entry point, a routine that the
+   Toolbox calls back (SysBeep(5) runs the one at CB_A: a nested run), and a VBL task that the tick thread runs. The routine is the same: it
+   turns the MMU on with a transparent window for instructions only, and then reads, which has no translation table to go by (the second fault,
+   in the fault's own frame, halts the CPU). The scenario runs in a process of its own: the run ends with exit(), and without the change it
+   never ends (the alarm kills it). */
+#define HALT_ARG "--halt-scenario"
+
+static void put_halt_code(struct sc *s, uint32_t at, uint32_t out)
+{
+	PUT(s, out, 0x00FF, 0x8160, 0x80C0, 0xAA00);                                       /* TT0: FC 6 to all of memory; TC: on, 4 KiB pages */
+	PUT(s, at, 0x207C, HI(out), LO(out), 0x227C, HI(out + 4), LO(out + 4),               /* MOVEA.L #out,A0; MOVEA.L #out+4,A1 */
+		0xF010, 0x0800, 0xF011, 0x4000, 0x2010, 0x4E75);                                /* PMOVE (A0),TT0; PMOVE (A1),TC; MOVE.L (A0),D0; RTS */
+}
+
+static int halt_scenario(enum classic_model model, int where)
+{
+	static struct sc s;
+	int rc = -1;
+
+	alarm(10);
+	run_err = stderr;
+	if (!setup(&s, model))
+		return 100;
+	if (where == 0) {
+		put_halt_code(&s, APP(&s), OUT(&s));
+	} else if (where == 1) {
+		PUT(&s, APP(&s), 0x3F3C, 5, 0xA9C8, 0x4E75);  /* SysBeep(5); RTS */
+		put_halt_code(&s, CB_A(&s), OUT(&s));
+	} else {
+		vbl.task = OUT(&s) + 0x40;
+		memset(eng_must_at(&s.e, vbl.task, 16), 0, 16);
+		wr16(&s, vbl.task + 4, 1);
+		wr32(&s, vbl.task + 6, CB_B(&s));
+		wr16(&s, vbl.task + 10, 1);
+		put_halt_code(&s, CB_B(&s), OUT(&s));
+		PUT(&s, APP(&s), 0x3F3C, 22, 0xA9C8, 0x60FE);  /* SysBeep(22); BRA.S * */
+		classic_vbl_bind(&s.l.env);
+	}
+	rc = run_at(&s, APP(&s));
+	/* the run of the entry point returns its status (1); a routine called back and a VBL task end the process with exit(1) inside classic_run, so
+	   a return from it is the wrong end (100: the run went on) */
+	return where == 0 ? rc : 100;
+}
+
+static void check_halt(enum classic_model model, const char *label)
+{
+	static const char *const places[] = { "the entry point", "a routine the Toolbox called back", "a VBL task" };
+	char what[160], msg[512], txt[40];
+	int where, st, started;
+
+	for (where = 0; where < 3; where++) {
+		started = run_self_scenario(HALT_ARG, (int)model, where, &st, msg, sizeof msg);
+		snprintf(what, sizeof what, "%s: a CPU that halts in %s ends the run with a message (%s)", label, places[where], status_text(st, txt, sizeof txt));
+		check_scenario(what, started, st, CLASSIC_EXIT_FAILURE, strstr(msg, "halted its CPU") != NULL && strstr(msg, "double bus fault") != NULL, msg);
+	}
 }
 
 static void check_snd_thunk_after_run(enum classic_model model, const char *label)
@@ -3236,6 +3306,8 @@ int main(int argc, char **argv)
 
 		if (strcmp(argv[1], SND_ARG) == 0)
 			return snd_thunk_scenario(model);
+		if (strcmp(argv[1], HALT_ARG) == 0)
+			return halt_scenario(model, atoi(argv[3]));
 		if (strcmp(argv[1], TM_ARG) == 0)
 			return tm_scenario(model, atoi(argv[3]));
 		if (strcmp(argv[1], NM_ARG) == 0)
@@ -3301,6 +3373,7 @@ int main(int argc, char **argv)
 	check_tstate_lifetime(CLASSIC_MODEL_68030, "68030", 2);
 	check_call_after_end(CLASSIC_MODEL_68030, "68030");
 	check_snd_thunk_after_run(CLASSIC_MODEL_68030, "68030");
+	check_halt(CLASSIC_MODEL_68030, "68030");
 	printf("%s: %d checks, %d failures\n", failures ? "FAIL" : "PASS", checks, failures);
 	return failures != 0;
 }
