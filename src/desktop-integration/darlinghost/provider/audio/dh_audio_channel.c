@@ -320,4 +320,5 @@ static int au_stats(char *buf, size_t n)
 
 static const dh_msg_schema rows[] = DHA_ROWS;
 const dh_channel_ops dh_audio_kind = { .name = "audio", .first_id = DH_ID_AUDIO_FIRST, .last_id = DH_ID_AUDIO_LAST, .open_id = DHA_OPEN, .destroy_id = DHA_DESTROY,
-	.schema = rows, .n_schema = sizeof rows / sizeof *rows, .open = au_open, .control = au_control, .close = au_close, .stats = au_stats };
+	.schema = rows, .n_schema = sizeof rows / sizeof *rows, .open = au_open, .control = au_control, .close = au_close, .stats = au_stats,
+	.max_per_process = 16 }; // 16 of the 64 channels of a process: a program with many windows keeps room for sound, and the query channel of dh_audio_get_device counts too (DH_E_LIMIT can pass by itself: dh_channel.h)

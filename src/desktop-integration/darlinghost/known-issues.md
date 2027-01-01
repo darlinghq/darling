@@ -54,7 +54,6 @@
   seen; if the device changed and the ring is too small, the client opens once more.
 - Audio: a provider killed while a device channel plays is noticed by a blocked dh_audio_write within 97 to 109 ms (one 100 ms slice of dh_cchan_wait,
   offscreen 11 to 20 ms); under heavy load it took up to 400 ms, which is the bound the tests use.
-- Audio: a per-process limit of audio channels is not there yet; one process may take all 32 of a connection and 8 connections.
 
 ## A kernel object of a kind without a name passes the port checks
 

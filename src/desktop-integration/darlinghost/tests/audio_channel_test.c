@@ -523,9 +523,10 @@ static void t_rounds(int n)
 static void t_limits(void)
 {
 	uint32_t h[40], n = 0; dh_audio_desc d; int32_t r = 0, tries = 0;
-	while (n < 32 && !(r = open_a(1, DH_AFMT_S16LE, 256, &h[n], &d))) n++;
-	expect("32 channels on a connection", n, 32);
-	expect("the 33rd is DH_E_LIMIT", open_a(1, DH_AFMT_S16LE, 256, &h[32], &d), DH_E_LIMIT);
+	// the audio kind holds 16 channels a process (max_per_process): this test is one process, so it is the limit that acts before the 32 of a connection
+	while (n < 16 && !(r = open_a(1, DH_AFMT_S16LE, 256, &h[n], &d))) n++;
+	expect("16 channels in this process", n, 16);
+	expect("the 17th is DH_E_LIMIT (16 a process)", open_a(1, DH_AFMT_S16LE, 256, &h[16], &d), DH_E_LIMIT);
 	for (uint32_t i = 0; i < n; i++) dh_audio_close(CONN, h[i]);
 	while ((r = open_a(1, DH_AFMT_S16LE, 256, &h[0], &d)) == DH_E_LIMIT && tries++ < 400) pause_ms(10);
 	expect("after the closes a channel can be opened again", r, DH_OK);
@@ -735,17 +736,19 @@ static void t_small_rings(int offscreen_flag)
 	wait_stat("chans", 0);
 }
 
-// At most 64 starts are held at once (three connections of 22 channels: 66 starts, the last two are refused with DH_E_LIMIT).
+// One process holds at most 16 audio channels (max_per_process), so 16 starts are held at once by it and the 17th open is refused with DH_E_LIMIT before it has a start. The cap of 64
+// held starts (START_CAP) is the total over processes: one process can no longer reach it, and this suite has no second process that holds a slow start (see known-issues.md).
 static void t_startcap(void)
 {
-	mach_port_t cp[3], conn[3], bell = newport(), rp[66]; struct rawch c[66]; dh_audio_desc d = { 2, DH_AFMT_S16LE, 0, 0, 256 }; int ok = 1, limit = 0, held = 0, done = 0;
+	mach_port_t cp[3], conn[3], bell = newport(), rp[16]; struct rawch c[17]; dh_audio_desc d = { 2, DH_AFMT_S16LE, 0, 0, 256 }; int ok = 1, held = 0, done = 0;
 	for (int k = 0; k < 3; k++) conn[k] = raw_conn(DH_TEST, &cp[k]);
-	for (int i = 0; i < 66; i++) { rp[i] = recv_right(); ok &= raw_open(conn[i / 22], bell, d, DHA_X_SLOW_START, &c[i]) == DH_OK; }
-	for (int i = 0; i < 66; i++) ok &= start_send(conn[i / 22], c[i].h, rp[i]) == 0;
-	for (int i = 0; i < 66; i++) { int32_t st = 0; uint32_t x[3]; if (start_recv(rp[i], 6000, &st, x) == 0) { done++; if (st == DH_E_LIMIT) limit++; else if (st == DH_OK) held++; } }
-	expect("66 starts at once on three connections: 64 are held and answered, two get DH_E_LIMIT", ok && done == 66 && held == 64 && limit == 2, 1);
+	for (int i = 0; i < 16; i++) { rp[i] = recv_right(); ok &= raw_open(conn[i / 6], bell, d, DHA_X_SLOW_START, &c[i]) == DH_OK; }
+	int32_t seventeen = raw_open(conn[2], bell, d, DHA_X_SLOW_START, &c[16]);
+	for (int i = 0; i < 16; i++) ok &= start_send(conn[i / 6], c[i].h, rp[i]) == 0;
+	for (int i = 0; i < 16; i++) { int32_t st = 0; uint32_t x[3]; if (start_recv(rp[i], 6000, &st, x) == 0) { done++; if (st == DH_OK) held++; } }
+	expect("16 starts at once on three connections of one process: all are held and answered, the 17th open is DH_E_LIMIT", ok && done == 16 && held == 16 && seventeen == DH_E_LIMIT, 1);
 	for (int k = 0; k < 3; k++) hangup(conn[k], cp[k]);
-	for (int i = 0; i < 66; i++) freeport(rp[i]);
+	for (int i = 0; i < 16; i++) freeport(rp[i]);
 	freeport(bell);
 	expect("  and every channel and start is gone after the connections end", wait_stat("chans", 0) == 0 && wait_stat("astarts", 0) == 0, 1);
 }
