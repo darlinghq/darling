@@ -520,6 +520,11 @@ if (TARGET classic_screen_disabled_title_i386)
 	# the screen has a base address for a program linked against an SDK before 10.6
 	target_link_options(classic_screen_disabled_title_i386 PRIVATE -Wl,-sdk_version,10.5)
 endif()
+# HIToolbox: the icons of menu items
+darling_guest_test(carbon_menu_item_icons DISPLAY ARCHS i386 LIBRARIES Carbon)
+if (TARGET carbon_menu_item_icons_i386)
+	target_link_options(carbon_menu_item_icons_i386 PRIVATE -Wl,-sdk_version,10.5)
+endif()
 # HIToolbox: a menu that a definition procedure of the application draws hides what is under it
 darling_guest_test(classic_screen_menu_definition_pixels DISPLAY ARCHS i386 LIBRARIES Carbon)
 if (TARGET classic_screen_menu_definition_pixels_i386)
