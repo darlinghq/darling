@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Darling Developers
 //
-// Names, texts and functions of the private Home framework that the Home application imports, as on macOS 26.
+// Names, texts and functions of the private Home framework that the Home application imports, as on macOS 26,
+// and the stubs of ours for methods that it sends.
 // On a Mac: clang -fno-objc-arc -target x86_64-apple-ios26.0-macabi -isysroot "$(xcrun --show-sdk-path)"
 // home_framework.m -framework Foundation
+//
+// CFLAGS: -framework Foundation
 
 #import <Foundation/Foundation.h>
 #include <dlfcn.h>
+#include <objc/message.h>
 #include <objc/runtime.h>
 #include <stdio.h>
 
@@ -197,6 +201,52 @@ static void testFunctions(void)
 	for (NSUInteger state = 0; describe && state < 10; state++) expect([describe(state) length] > 0, "NSStringFromHMHomeManagerDataSyncState");
 }
 
+#ifdef DARLING
+// Stubs of ours: macOS answers these with objects that work.
+static void testStubMethods(void)
+{
+	static const char *const shared[][2] = {
+		{ "HFCharacteristicNotificationManager", "sharedManager" },
+		{ "HFExecutionEnvironment", "sharedInstance" },
+		{ "HFHomeKitDispatcher", "sharedDispatcher" },
+		{ "HFMediaAccessoryUtility", "sharedInstance" },
+		{ "HFOpenURLRouter", "sharedInstance" },
+		{ "HFUserNotificationCenter", "sharedInstance" },
+		{ "HFWallpaperManager", "sharedInstance" },
+	};
+	// Forwarding would answer the calls below with 0 as well, so look for the methods themselves.
+	static const char *const methods[][2] = {
+		{ "HFAccessoryTypeGroup", "warmUp" },
+		{ "HFStoreLocaleAvailability", "getAvailabilityDictionary" },
+		{ "HFUtilities", "isInternalInstall" },
+		{ "HFUtilities", "warmUpStaticPreferences" },
+	};
+	for (size_t i = 0; i < sizeof(methods) / sizeof(*methods); i++)
+		expect(class_getClassMethod(objc_getClass(methods[i][0]), sel_registerName(methods[i][1])) != NULL, methods[i][1]);
+	expect(class_getInstanceMethod(objc_getClass("HFWiFiExecutionEnvironmentObserver"),
+		sel_registerName("initWithExecutionEnvironment:dispatcher:")) != NULL, "initWithExecutionEnvironment:dispatcher:");
+	for (size_t i = 0; i < sizeof(shared) / sizeof(*shared); i++) {
+		Class class = objc_getClass(shared[i][0]);
+		SEL selector = sel_registerName(shared[i][1]);
+		expect(class_getClassMethod(class, selector) != NULL, shared[i][0]);
+		id object = [class performSelector:selector];
+		expect([object isMemberOfClass:class] && [class performSelector:selector] == object, shared[i][0]);
+		// A message that nobody implements gives nil and does not raise.
+		expect(![object performSelector:@selector(darlingTestMessage)], shared[i][0]);
+	}
+	[objc_getClass("HFAccessoryTypeGroup") performSelector:@selector(warmUp)];
+	[objc_getClass("HFUtilities") performSelector:@selector(warmUpStaticPreferences)];
+	BOOL (*isInternal)(Class, SEL) = (BOOL (*)(Class, SEL))objc_msgSend;
+	expect(!isInternal(objc_getClass("HFUtilities"), sel_registerName("isInternalInstall")), "isInternalInstall");
+	NSDictionary *available = [objc_getClass("HFStoreLocaleAvailability") performSelector:sel_registerName("getAvailabilityDictionary")];
+	expect([available isKindOfClass:[NSDictionary class]] && available.count == 0, "getAvailabilityDictionary");
+	Class observer = objc_getClass("HFWiFiExecutionEnvironmentObserver");
+	id made = [[observer alloc] performSelector:sel_registerName("initWithExecutionEnvironment:dispatcher:") withObject:nil withObject:nil];
+	expect([made isMemberOfClass:observer], "initWithExecutionEnvironment:dispatcher:");
+	[made release];
+}
+#endif
+
 int main(void)
 {
 	setvbuf(stdout, NULL, _IONBF, 0);
@@ -208,6 +258,9 @@ int main(void)
 		}
 		testNames();
 		testFunctions();
+#ifdef DARLING
+		testStubMethods();
+#endif
 	}
 	puts(failures ? "FAILED" : "PASS");
 	return failures != 0;
