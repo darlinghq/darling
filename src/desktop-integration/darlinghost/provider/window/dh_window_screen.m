@@ -13,7 +13,9 @@
 	dhd *d; void *win; void (*event)(void *, const dh_event *); void (*wake)(void *);
 	dhw_set_body todo[DH_WSET_HIDE + 1]; uint32_t asked; // the newest request of each kind that main has not done yet (bits 1 << what), so a guest cannot pile up work
 	NSWindow *nsw; NSView *view; // main only from here on
+	uint32_t conn; int popup; // of which connection; a menu window
 	uint32_t w, h, scale, max_w, max_h, buttons;
+	int32_t px, py; int placed, setting, moved; // the corner the program knows; it has set one; its frame is being set; MOVE was sent since
 	uint64_t down[4]; // the keys whose KEY_DOWN was sent
 }
 @end
@@ -21,6 +23,22 @@
 @end
 
 static int activates = 1; // set once, before the loop runs
+static NSMutableArray<DHSWindow *> *all; // main only: every window that has its NSWindow
+
+// A menu window may be seen only while its connection also shows an ordinary window and has the keyboard, and only on a screen that it is not
+// larger than: no program can lay a window over the others. Without activation (test runs) no window ever has the keyboard, and that is not asked for.
+static BOOL popup_ok(DHSWindow *p) {
+	BOOL parent = NO, key = !activates;
+	for (DHSWindow *o in all) if (!o->popup && o->conn == p->conn && o->nsw.visible) { parent = YES; if (NSApp.active && o->nsw.keyWindow) key = YES; }
+	if (!parent || !key) return NO;
+	NSRect f = p->nsw.frame;
+	for (NSScreen *s in NSScreen.screens) if (NSIntersectsRect(f, s.frame)) return f.size.width <= s.frame.size.width && f.size.height <= s.frame.size.height;
+	return NO;
+}
+static void popups_check(void) { // the ones that may not stay go, and their program is told
+	for (DHSWindow *o in [all copy]) if (o->popup && o->nsw.visible && !popup_ok(o)) { [o->nsw orderOut:nil]; [o windowShouldClose:o->nsw]; }
+}
+static void popups_check_soon(void) { dispatch_async(dispatch_get_main_queue(), ^{ popups_check(); }); } // after the next window has the keyboard
 static uint32_t mods_of(NSEventModifierFlags f) {
 	return (f & NSEventModifierFlagShift ? DH_MOD_SHIFT : 0) | (f & NSEventModifierFlagControl ? DH_MOD_CTRL : 0) | (f & NSEventModifierFlagOption ? DH_MOD_ALT : 0)
 	     | (f & NSEventModifierFlagCommand ? DH_MOD_CMD : 0) | (f & NSEventModifierFlagCapsLock ? DH_MOD_CAPS : 0);
@@ -60,14 +78,27 @@ static int32_t scalar_of(NSString *s) { // the first scalar; 0 for none and for 
 	(void)n; NSTimeInterval t = NSProcessInfo.processInfo.systemUptime;
 	for (uint32_t k = 0; k < 256; k++) [self key:k down:0 x:0 y:0 flags:0 event:0 at:t];
 	[self send:(dh_event){ .type = DH_EV_FOCUS } at:t];
+	popups_check_soon();
 }
+- (void)windowDidMiniaturize:(NSNotification *)n { (void)n; popups_check(); }
 - (void)windowDidResize:(NSNotification *)n { // by the user; size: has stored the size it sets, so its own change is not sent
 	(void)n; NSSize c = view.bounds.size;
 	uint32_t nw = (uint32_t)fmin(fmax(lround(c.width * scale / 100.0), 1), max_w), nh = (uint32_t)fmin(fmax(lround(c.height * scale / 100.0), 1), max_h);
-	if (!scale || (nw == w && nh == h)) return;
-	w = nw; h = nh;
-	[self send:(dh_event){ .type = DH_EV_RESIZE, .x = (int32_t)w, .y = (int32_t)h, .code = scale } at:NSProcessInfo.processInfo.systemUptime];
+	if (scale && (nw != w || nh != h)) {
+		w = nw; h = nh;
+		[self send:(dh_event){ .type = DH_EV_RESIZE, .x = (int32_t)w, .y = (int32_t)h, .code = scale } at:NSProcessInfo.processInfo.systemUptime];
+	}
+	[self windowDidMove:n]; // the left and the top edge move the corner
 }
+- (void)windowDidMove:(NSNotification *)n {
+	(void)n; if (!placed || setting) return;
+	NSRect c = [nsw contentRectForFrameRect:nsw.frame];
+	int32_t x = (int32_t)lround(c.origin.x), y = (int32_t)lround(NSMaxY(NSScreen.screens.firstObject.frame) - NSMaxY(c));
+	if (x == px && y == py) return;
+	px = x; py = y; moved = 1;
+	[self tellPlace];
+}
+- (void)tellPlace { [self send:(dh_event){ .type = DH_EV_MOVE, .x = px, .y = py } at:NSProcessInfo.processInfo.systemUptime]; }
 - (void)size:(uint32_t)nw h:(uint32_t)nh scale:(uint32_t)s {
 	w = nw; h = nh; scale = s;
 	nsw.contentMaxSize = NSMakeSize(floor(max_w * 100.0 / s), floor(max_h * 100.0 / s)); // the shared pixels end there
@@ -120,6 +151,7 @@ void dhs_main(int activate) {
 			return e;
 		}];
 #endif
+		(void)[NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidResignActiveNotification object:nil queue:nil usingBlock:^(NSNotification *n) { (void)n; popups_check(); }];
 		[NSApp run];
 	}
 	exit(0);
@@ -129,14 +161,17 @@ dhs_win *dhs_open(const dhw_seam_cfg *c, dhd *d) {
 	DHSWindow *o = [DHSWindow new];
 	if (!o) return NULL;
 	o->lock = OS_UNFAIR_LOCK_INIT; o->d = d; o->win = c->win; o->event = c->event; o->wake = c->wake;
-	uint32_t w = c->w, h = c->h, scale = c->scale_pct, st = c->style, mw = c->max_w, mh = c->max_h; BOOL clear = (st & DH_STYLE_POPUP) && c->alpha == DH_ALPHA_PREMUL;
+	uint32_t w = c->w, h = c->h, scale = c->scale_pct, st = c->style, conn = c->conn, mw = c->max_w, mh = c->max_h; BOOL clear = (st & DH_STYLE_POPUP) && c->alpha == DH_ALPHA_PREMUL;
 	dispatch_async(dispatch_get_main_queue(), ^{
 		if (!o->win) return; // closed before main came here (a stale read only makes a window that the close block takes away)
 		NSWindowStyleMask m = NSWindowStyleMaskBorderless;
 		if (!(st & DH_STYLE_BORDERLESS)) m = (st & DH_STYLE_TITLED ? NSWindowStyleMaskTitled : 0) | (st & DH_STYLE_CLOSABLE ? NSWindowStyleMaskClosable : 0) | (st & DH_STYLE_MINIATURIZABLE ? NSWindowStyleMaskMiniaturizable : 0) | (st & DH_STYLE_RESIZABLE ? NSWindowStyleMaskResizable : 0);
 		NSRect r = NSMakeRect(0, 0, w * 100.0 / scale, h * 100.0 / scale);
 		o->nsw = [[NSWindow alloc] initWithContentRect:r styleMask:m backing:NSBackingStoreBuffered defer:NO];
-		if (st & DH_STYLE_POPUP) { o->nsw.level = NSPopUpMenuWindowLevel; o->nsw.hasShadow = YES; }
+		o->conn = conn; o->popup = !!(st & DH_STYLE_POPUP);
+		if (!all) all = [NSMutableArray new];
+		[all addObject:o];
+		if (o->popup) { o->nsw.level = NSPopUpMenuWindowLevel; o->nsw.hasShadow = YES; }
 		if (clear) { o->nsw.opaque = NO; o->nsw.backgroundColor = NSColor.clearColor; }
 		o->nsw.releasedWhenClosed = NO; o->nsw.delegate = o; o->nsw.acceptsMouseMovedEvents = YES;
 		DHSView *v = [[DHSView alloc] initWithFrame:r]; v->o = o;
@@ -170,14 +205,19 @@ static void apply(DHSWindow *o, const dhw_set_body *b) {
 	switch (b->what) {
 	case DH_WSET_TITLE: o->nsw.title = [[NSString alloc] initWithBytes:b->title length:b->title_len encoding:NSUTF8StringEncoding] ?: @""; break;
 	case DH_WSET_SHOW:
-		if (!activates || o->nsw.level != NSNormalWindowLevel) { [o->nsw orderFrontRegardless]; break; }
+		if (o->popup) { if (popup_ok(o)) [o->nsw orderFrontRegardless]; else [o windowShouldClose:o->nsw]; break; }
+		if (!activates) { [o->nsw orderFrontRegardless]; break; }
 		[o->nsw makeKeyAndOrderFront:nil]; [NSApp activateIgnoringOtherApps:YES]; break;
-	case DH_WSET_HIDE: [o->nsw orderOut:nil]; break;
+	case DH_WSET_HIDE: [o->nsw orderOut:nil]; popups_check(); break;
 	case DH_WSET_FRAME: {
+		o->setting = 1;
 		[o size:b->w h:b->h scale:b->scale_pct];
 		NSRect c = [o->nsw contentRectForFrameRect:o->nsw.frame];
 		c.origin = NSMakePoint(b->x, NSMaxY(NSScreen.screens.firstObject.frame) - b->y - c.size.height); // x, y: the top-left corner of the content
 		[o->nsw setFrameOrigin:[o->nsw frameRectForContentRect:c].origin];
+		o->setting = 0; o->placed = 1; o->px = b->x; o->py = b->y;
+		if (o->popup) popups_check();
+		if (o->moved) { o->moved = 0; [o tellPlace]; } // the program may still read an older place after this frame
 	}
 	}
 }
@@ -205,7 +245,7 @@ void dhs_close(dhs_win *p) {
 	os_unfair_lock_lock(&o->lock);
 	o->win = NULL; o->d = NULL;
 	os_unfair_lock_unlock(&o->lock);
-	dispatch_async(dispatch_get_main_queue(), ^{ o->nsw.delegate = nil; [o->nsw close]; o->nsw = nil; o->view = nil; });
+	dispatch_async(dispatch_get_main_queue(), ^{ o->nsw.delegate = nil; [o->nsw close]; o->nsw = nil; o->view = nil; [all removeObjectIdenticalTo:o]; popups_check(); });
 }
 
 uint32_t dhs_screens(uint32_t i, dh_screen_info_t *out) {

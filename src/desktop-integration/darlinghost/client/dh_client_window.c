@@ -280,6 +280,8 @@ static int sane(wst *s, dh_event *e)
 		int32_t mx = (int32_t)(s->max_w - 1), my = (int32_t)(s->max_h - 1);
 		e->x = e->x < 0 ? 0 : e->x > mx ? mx : e->x;
 		e->y = e->y < 0 ? 0 : e->y > my ? my : e->y;
+	} else if (t == DH_EV_MOVE) {
+		if (!dhw_coord_ok(e->x) || !dhw_coord_ok(e->y)) return 0;
 	} else if (t == DH_EV_FOCUS && e->code > 1) return 0;
 	return 1;
 }

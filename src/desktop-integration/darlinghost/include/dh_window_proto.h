@@ -150,9 +150,10 @@ static inline int dhw_target_zero(const dh_test_target *t) { return !(t->pidvers
 // One Unicode scalar: 1 to 0x10FFFF, no surrogate.
 static inline int dhw_scalar_ok(uint32_t v) { return v >= 1 && v <= 0x10FFFFu && !(v >= 0xD800u && v <= 0xDFFFu); }
 static inline int dhw_type_for_queue(uint32_t t) { return t == DH_EV_APP_ACTIVATE || t == DH_EV_SCREEN_CHANGED; }
-static inline int dhw_type_for_window(uint32_t t) { return t >= DH_EV_MOUSE_MOVE && t <= DH_EV_RESIZE && t != DH_EV_APP_ACTIVATE; }
+static inline int dhw_type_for_window(uint32_t t) { return (t >= DH_EV_MOUSE_MOVE && t <= DH_EV_RESIZE && t != DH_EV_APP_ACTIVATE) || t == DH_EV_MOVE; }
+static inline int dhw_coord_ok(int32_t v) { return v >= -DHW_COORD_MAX && v <= DHW_COORD_MAX; }
 
-// INJECT. A zero target is the connection's own (c->offscreen needed): a window takes types 1-9, 11 and 12, the queue 10 and 13.
+// INJECT. A zero target is the connection's own (c->offscreen needed): a window takes types 1-9, 11, 12 and 16, the queue 10 and 13.
 // A target names another process's window or, with win 0, its queue; that needs a DH_TEST connection and the queue handle. PRESENT_DONE
 // and unknown types are never accepted. Key events follow the text in darlinghost.h: KEY_DOWN x and y are 0 or a scalar, KEY_UP has none, modifier
 // keys (codes 54 to 63) have none and no REPEAT, TEXT's code is a scalar. A RESIZE must fit the window's maximum, which the caller has resolved into c->max_w and c->max_h.
@@ -181,6 +182,8 @@ static inline int32_t dhw_check_inject(const dhw_inject_body *b, const dhw_ctx *
 		if (e->y < 1 || (uint32_t)e->y > c->max_h) return DH_E_INVAL;
 		if (!dhw_scale_valid(e->code)) return DH_E_INVAL;
 	}
+	if (e->type == DH_EV_SCROLL && e->code == 0) return DH_E_INVAL;
+	if (e->type == DH_EV_MOVE && (!dhw_coord_ok(e->x) || !dhw_coord_ok(e->y))) return DH_E_INVAL;
 	return DH_OK;
 }
 

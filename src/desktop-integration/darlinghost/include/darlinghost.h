@@ -74,6 +74,8 @@ extern "C" {
 #define DH_EV_RESIZE 12u /* resize or scale changed */
 #define DH_EV_SCREEN_CHANGED 13u /* connection queue (win 0) */
 #define DH_EV_PRESENT_DONE 14u /* code = present_count */
+/* 15 is kept for the return of a lost provider */
+#define DH_EV_MOVE 16u /* the user moved the window */
 /* dh_event.code of DH_EV_SCROLL: whole lines, dx in the high and dy in the low 16 bits, both signed. The sender limits them to that range. */
 #define DH_SCROLL_CODE(dx, dy) (((uint32_t)(uint16_t)(dx) << 16) | (uint16_t)(dy))
 #define DH_SCROLL_DX(code) ((int32_t)(int16_t)((uint32_t)(code) >> 16))
@@ -99,7 +101,8 @@ extern "C" {
 #define DH_STYLE_RESIZABLE 0x4u
 #define DH_STYLE_MINIATURIZABLE 0x8u
 #define DH_STYLE_BORDERLESS 0x10u
-#define DH_STYLE_POPUP 0x20u /* only with BORDERLESS: a menu, above the other windows, never with the keyboard focus */
+#define DH_STYLE_POPUP 0x20u /* only with BORDERLESS: a menu, above the other windows, never with the keyboard focus. Shown only while the
+   connection shows an ordinary window too and has the focus, and on a screen that it fits; otherwise it is hidden and gets DH_EV_CLOSE_REQUEST */
 /* dh_window_set what */
 #define DH_WSET_TITLE 1u /* utf8 */
 #define DH_WSET_FRAME 2u /* d->x, y, w, h, scale_pct */
@@ -177,6 +180,8 @@ typedef struct dh_screen_info_s {
    to the window's largest size (max_w, max_h) only; the exact clamp to the current size is the provider's.
    DH_EV_SCROLL: signs as in NSEvent deltaX and deltaY: dy above 0 scrolls up, dx above 0 left. Both 0 is never sent.
    DH_EV_RESIZE: x, y the new size in pixels, code the new scale_pct.
+   DH_EV_MOVE: x, y the new top-left corner of the content, global points as for DH_WSET_FRAME. Comes after the first DH_WSET_FRAME only, and once
+   more after a DH_WSET_FRAME that crossed it. Of those that wait only the newest is kept.
    DH_EV_PRESENT_DONE comes only for a present with DH_PRESENT_NOTIFY, and to an attached test driver.
    DH_EV_APP_ACTIVATE and DH_EV_SCREEN_CHANGED come only on the connection queue (win 0), all others only on a window. */
 /* Key events. code is the Mac virtual key code (kVK_*). x and y are not a position.

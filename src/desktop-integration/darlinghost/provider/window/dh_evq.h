@@ -77,6 +77,15 @@ static inline int dhq_put_resize(dhq *q, const dh_event *e) {
 	q->n_resize++;
 	return DHQ_OK;
 }
+// P2: of the waiting MOVEs only one is kept, with the newest position, wherever it waits: resizing at the left edge sends RESIZE and MOVE in turn.
+static inline int dhq_move_joins(dhq *q, const dh_event *e) {
+	if (!q->blocked || e->type != DH_EV_MOVE) return 0;
+	for (uint32_t i = 0; i < q->count; i++) {
+		dh_event *w = &q->ev[(q->head + i) % DHQ_MAX];
+		if (w->type == DH_EV_MOVE) { *w = *e; return 1; }
+	}
+	return 0;
+}
 // A size or scale to tell the guest. Clamped to the maximum; no event if it is what the guest was already told.
 static inline int dhq_resize(dhq *q, uint32_t w, uint32_t h, uint32_t scale_pct, uint64_t time_ns) {
 	dhq_geom g = { dhq_clampd(w, q->max_w), dhq_clampd(h, q->max_h), scale_pct };
@@ -93,6 +102,7 @@ static inline int dhq_push(dhq *q, const dh_event *ev) {
 	dhq_clamp(&e, &q->told);
 	if (dhq_drops(q, &e)) return DHQ_OK;
 	if (dhq_scroll_joins(q, &e)) return DHQ_OK;
+	if (dhq_move_joins(q, &e)) return DHQ_OK;
 	if (dhq_joins(q, &e)) { q->ev[(q->head + q->count - 1) % DHQ_MAX] = e; return DHQ_OK; }
 	return dhq_append(q, &e);
 }
