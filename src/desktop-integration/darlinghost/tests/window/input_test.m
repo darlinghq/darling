@@ -612,6 +612,7 @@ static int seq_child(int ac, char **av) {
 		printf("END %d\n", ac - 2); child_line();
 		if (!strcmp(fault, "after")) abort();
 		if (!strcmp(fault, "extra")) puts("EXTRA");
+		if (!strcmp(fault, "sanitizer")) for (int i = 0; i < 200; i++) fputs("2027-01-01 some system framework noise before the report\n", stderr);
 		if (!strcmp(fault, "sanitizer")) fputs("==1==ERROR: AddressSanitizer: planted report\n", stderr);
 		if (!strcmp(fault, "noise")) fputs("2027-01-01 some system framework noise\n", stderr);
 	}
@@ -638,11 +639,16 @@ static int seq_exec(const char *keys, const char *fault, char *last, size_t cap,
 	}
 	int st_ = pclose(f);
 	// stderr is kept apart: only a sanitizer report in it is a failure (other lines of system frameworks are noise)
-	char eb[4096] = ""; FILE *ef = fopen(errf, "r"); if (ef) { size_t en = fread(eb, 1, sizeof eb - 1, ef); eb[en] = 0; fclose(ef); } unlink(errf);
-	int san = strstr(eb, "Sanitizer") || strstr(eb, "runtime error");
+	// All of it, line by line: UBSan does not end the child, so its report can come after any amount of noise.
+	int san = 0; char rep[121] = "", *el = NULL; size_t ec = 0; FILE *ef = fopen(errf, "r");
+	if (ef) {
+		while (!san && getline(&el, &ec, ef) > 0) if (strstr(el, "Sanitizer") || strstr(el, "runtime error")) { san = 1; snprintf(rep, sizeof rep, "%s", el); }
+		free(el); fclose(ef);
+	}
+	unlink(errf);
 	char prev[200]; snprintf(prev, sizeof prev, "%s", why);
 	if (!WIFEXITED(st_) || WEXITSTATUS(st_) != 0) { snprintf(why, wcap, "child ended with status %d (signal %d)%s%s", WIFEXITED(st_) ? WEXITSTATUS(st_) : -1, WIFSIGNALED(st_) ? WTERMSIG(st_) : 0, bad ? ", " : "", bad ? prev : ""); return RUN_FAIL; }
-	if (san) { snprintf(why, wcap, "sanitizer report in the child: %.120s", eb); return RUN_FAIL; }
+	if (san) { snprintf(why, wcap, "sanitizer report in the child: %s", rep); return RUN_FAIL; }
 	if (bad) return RUN_FAIL;
 	if (*layout < 0 || ends != 1 || slines != nk) { snprintf(why, wcap, "child output has the wrong shape (%d key lines for %d keys, end %d)", slines, nk, ends); return RUN_FAIL; }
 	return RUN_OK;
