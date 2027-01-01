@@ -178,6 +178,7 @@ static uint64_t call_nr(const char *op, const char *p1, const char *p2)
 	else if (streq(op, "fault_rename_dst")) r = bsd_call(128, g1, 0xfffffffffffffffeull, 0, &cf);
 	else if (streq(op, "fault_mkdir_oob")) r = bsd_call(136, 1ull << 36, 0700, 0, &cf);
 	else if (streq(op, "fault_rmdir_oob")) r = bsd_call(137, 1ull << 36, 0, 0, &cf);
+	else if (streq(op, "fault_readlink_buf")) r = bsd_call(58, g1, 1ull << 36, 64, &cf);
 	else if (streq(op, "fault_readlink_oob")) r = bsd_call(58, 1ull << 36, (uint64_t)(uintptr_t)buf, sizeof buf, &cf);
 	else if (streq(op, "fault_access_oob")) r = bsd_call(33, 1ull << 36, 0, 0, &cf);
 	else if (streq(op, "fault_chdir_oob")) r = bsd_call(12, 1ull << 36, 0, 0, &cf);
@@ -374,4 +375,58 @@ check_fex_mut devfd_readlink \
 	'    if (!a2)' \
 	readlink /dev/fd/0
 
+echo "== 7. readlink() into a buffer outside the window"
+run_case "$HOST" 14 fault_readlink_buf "$BENIGN_LINK"
+mkdir -p "$MUT_ROOT/mut_readlink_buf"
+mutate_file "$FEX_DIR/fex_host.cpp" "$MUT_ROOT/mut_readlink_buf/fex_host.cpp" \
+	'n = readlink(path, nullptr, 0);
+    } else if (!a1 || !in_window(a1, a2) || ' \
+	'n = readlink(path, nullptr, 0);
+    } else if (!a1 || '
+build_host "$MLDR" "$MUT_ROOT/mut_readlink_buf/fex_host.cpp" "$HOST_OUT" "$MUT_ROOT/fex_host_readlink_buf" 1 || fail "mutation readlink_buf build failed"
+run_case "$MUT_ROOT/fex_host_readlink_buf" 70 fault_readlink_buf "$BENIGN_LINK"
+echo "  ok: EFAULT (14); mutation 'readlink_no_window_check' aborts the host instead (70)"
+
+echo "== 8. a load command count that runs past sizeofcmds"
+python3 -I - "$FEX_DIR/mkguest.py" "$OUT" <<'PY'
+import pathlib, struct, sys
+ns = {}
+exec(pathlib.Path(sys.argv[1]).read_text().rsplit("\nmain()", 1)[0], ns)
+for fmt in ("i386", "x86_64"):
+    img = bytearray(ns["build_macho"](fmt, "hello"))
+    struct.pack_into("<I", img, 16, struct.unpack_from("<I", img, 16)[0] + 1)
+    pathlib.Path(sys.argv[2], f"ncmds_{fmt}.bin").write_bytes(img)
+PY
+# The mapper refuses such a file first; only a mapper without that check shows fex_host's own.
+TM="$MUT_ROOT/trusting_mapper"
+mkdir -p "$TM"
+cp "$MLDR"/*.c "$MLDR"/*.h "$TM/"
+cp -R "$MLDR/host" "$TM/host"
+mutate_file "$MLDR/macho_map.c" "$TM/macho_map.c" \
+	'if ((uint64_t)(end - p) < sizeof(struct lc)) macho_die("truncated load command");' \
+	'if ((uint64_t)(end - p) < sizeof(struct lc)) break;'
+build_host "$TM" "$FEX_DIR/fex_host.cpp" "$MUT_ROOT/trusting_obj" "$MUT_ROOT/fex_host_trusting" || fail "trusting mapper build failed"
+load() { # BIN FMT WANT_MESSAGE
+	local rc=0
+	perl -e 'alarm 20; exec @ARGV' "$1" --mode "$2" "$OUT/ncmds_$2.bin" >"$OUT/m.out" 2>"$OUT/m.err" || rc=$?
+	{ [ "$rc" = 70 ] && grep -qE "^(fex_host|launcher): .*$3" "$OUT/m.err"; } || fail "ncmds $2: rc=$rc, want '$3': $(tail -3 "$OUT/m.err")"
+}
+for fmt in i386 x86_64; do
+	load "$HOST" "$fmt" 'truncated load command'
+	load "$MUT_ROOT/fex_host_trusting" "$fmt" 'truncated Mach-O load command'
+done
+# both widths carry the line: drop it from each
+mkdir -p "$MUT_ROOT/mut_lc_room"
+python3 -I - "$FEX_DIR/fex_host.cpp" "$MUT_ROOT/mut_lc_room/fex_host.cpp" <<'PY'
+import pathlib, sys
+s = pathlib.Path(sys.argv[1]).read_text()
+old = 'if (sizeofcmds - off < 8) die("truncated Mach-O load command");'
+assert s.count(old) == 2, f"anchor matched {s.count(old)} times"
+pathlib.Path(sys.argv[2]).write_text(s.replace(old, ""))
+PY
+build_host "$TM" "$MUT_ROOT/mut_lc_room/fex_host.cpp" "$MUT_ROOT/trusting_obj" "$MUT_ROOT/fex_host_lc_room" 1 || fail "mutation lc_room build failed"
+for fmt in i386 x86_64; do
+	load "$MUT_ROOT/fex_host_lc_room" "$fmt" 'bad Mach-O cmdsize'
+done
+echo "  ok: refused by the mapper and, behind a trusting one, by fex_host; mutation 'lc_room_unchecked' caught"
 echo "fex_harden OK"
