@@ -24,17 +24,20 @@
 #     --network       the guest may use the network
 #     --memory MB     the guest is ended when it holds more (4096)
 #     --no-window     a guest without a window: no dh-run and no provider, the same walls; the guest's output and status are this script's
-#     --limit S       with --no-window: the guest is ended after S seconds, status 142 (60; 0: no limit, for an emulated one an hour)
+#     --limit S       with --no-window or --offscreen: the guest is ended after S seconds, status 142 (60; 0: no limit, for an emulated one an hour)
 #     --env NAME=VALUE  one more variable for the guest; it gets a short list named here and nothing of the caller's environment
 #     --emulated      --no-window for a small x86_64, i386 or ppc program of our own, no app, that lies in the root; --engines needs the
 #                     emulators; they have no --vchroot, so its paths are the Mac's, which the sandbox refuses
-#     --libsystem FILE, --dylib GUEST_PATH=FILE   with --emulated: handed on to dmac; FILE must lie in the root or in the engines folder
+#     --emulated-window   the same kind of program with a window, through dh-run and the provider; the engine ends it after an hour
+#     --offscreen     a dry run: the provider draws, nothing comes on the screen and no window is looked for; output and status are the guest's,
+#                     --limit counts
+#     --libsystem FILE, --dylib GUEST_PATH=FILE   with one of the two: handed on to dmac; FILE must lie in the root or in the engines folder
 #     --out DIR       logs and picture (a new folder by default)
-# Exit: 0 all asked-for things happened, 1 no, 2 usage.
+# Exit: 0 all asked-for things happened, 1 no, 2 usage; with --no-window or --offscreen the guest's own status.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
-BIN="$HERE/../bin" ROOT="" DMAC="$HERE/dmac" ENG="${ENGINES:-$HERE/../../../../build-macos}" WAIT=120 KEEP=5 COLOUR="" CLICK=0 CLOSE=0 VCH=1 SBX=1 NET=0 MEM=4096 EMU=0 NOWIN=0 LIMIT=60 OUT="" FRONT=(--no-activate) LIBS=() ENVS=()
-usage() { echo "first_window: $1" >&2; sed -n '6,35s/^# *//p' "$0" >&2; exit 2; }
+BIN="$HERE/../bin" ROOT="" DMAC="$HERE/dmac" ENG="${ENGINES:-$HERE/../../../../build-macos}" WAIT=120 KEEP=5 COLOUR="" CLICK=0 CLOSE=0 VCH=1 SBX=1 NET=0 MEM=4096 EMU=0 NOWIN=0 OFF=0 LIMIT=60 OUT="" FRONT=(--no-activate) LIBS=() ENVS=()
+usage() { echo "first_window: $1" >&2; sed -n '6,36s/^# *//p' "$0" >&2; exit 2; }
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--click) CLICK=1; shift; continue ;;
@@ -43,6 +46,8 @@ while [ $# -gt 0 ]; do
 	--no-sandbox) SBX=0; shift; continue ;;
 	--no-window) NOWIN=1; shift; continue ;;
 	--emulated) EMU=1 NOWIN=1 VCH=0; shift; continue ;;
+	--emulated-window) EMU=1 NOWIN=0 VCH=0; shift; continue ;;
+	--offscreen) OFF=1; shift; continue ;;
 	--network) NET=1; shift; continue ;;
 	--activate) FRONT=(); shift; continue ;;
 	--bin|--dmac|--engines|--root|--wait|--keep|--colour|--memory|--limit|--libsystem|--dylib|--env|--out) [ $# -ge 2 ] || usage "$1 needs a value" ;;
@@ -56,6 +61,10 @@ done
 [ $# -ge 1 ] || usage "no guest"
 case "$WAIT$KEEP$MEM$LIMIT" in *[!0-9]*) usage "--wait, --keep, --memory and --limit take whole numbers" ;; esac
 [ "${MEM:-0}" -gt 0 ] || usage "--memory must be above 0"
+if [ "$OFF" = 1 ]; then
+	[ "$NOWIN$CLICK$CLOSE$COLOUR" = 000 ] && [ ${#FRONT[@]} != 0 ] || usage "--offscreen has no window: not with --no-window, --emulated, --click, --close, --colour or --activate"
+	FRONT=(--offscreen)
+fi
 [ "$NOWIN" = 1 ] || { [ -x "$BIN/dh-run" ] && [ -x "$BIN/dh-provider" ]; } || usage "--bin: no dh-run and dh-provider in '$BIN'"
 [ -n "$ROOT" ] || usage "--root is missing: a guest writes in its root, so make one for it with make_root.sh"
 [ -d "$ROOT" ] || usage "--root: no folder '$ROOT'"
@@ -102,13 +111,13 @@ GUEST="$(/usr/bin/perl -MCwd -e '
 	my $rest = below($p); exit 3 if $in && !defined $rest; exit 1 if defined $rest && $rest eq ""; print defined $rest ? "$root$rest" : $p' "$ROOT" "$1")"
 case $? in 0) ;; 3) echo "first_window: STOP: '$1' leads out of the root over a link, a guest may have planted it; nothing was copied" >&2; exit 2 ;; *) usage "no guest '$1'" ;; esac
 shift; case "$GUEST" in "$ROOT"/*) INROOT=1 ;; *) INROOT=0 ;; esac
-[ ${#LIBS[@]} = 0 ] || [ "$EMU" = 1 ] || usage "--libsystem and --dylib go with --emulated"
+[ ${#LIBS[@]} = 0 ] || [ "$EMU" = 1 ] || usage "--libsystem and --dylib go with --emulated or --emulated-window"
 for ((i = 1; i < ${#LIBS[@]}; i += 2)); do
 	f="${LIBS[i]}"; [ "${LIBS[i - 1]}" = --libsystem ] || f="${f#*=}"
 	case "$(/usr/bin/perl -MCwd -e 'print Cwd::realpath(shift) // ""' "$f")" in "$ROOT"/*|"$ENG"/*) ;; *) usage "${LIBS[i - 1]}: '$f' lies neither in the root nor in the engines folder" ;; esac
 done
 START+=(${LIBS[@]+"${LIBS[@]}"})
-[ "$EMU$SBX" != 10 ] && [ "$EMU$INROOT" != 10 ] || usage "--emulated runs in the sandbox only, and the program must lie in the root"
+[ "$EMU$SBX" != 10 ] && [ "$EMU$INROOT" != 10 ] || usage "an emulated program runs in the sandbox only, and the program must lie in the root"
 [ -n "$OUT" ] || OUT="$(mktemp -d "${TMPDIR:-/tmp}/first-window.XXXXXX")"
 mkdir -p "$OUT" && OUT="$(cd "$OUT" && pwd -P)" || exit 2
 if below "$OUT" "$ROOT"; then usage "--out must not lie in the root, the guest could write there"; fi
@@ -180,11 +189,12 @@ if [ "$SBX" = 1 ] && [ "$EMU" = 0 ] && [ -f "$ROOT/usr/lib/libSystem.B.dylib" ];
 	fi
 	MACH=(GUEST_DARLING_MACH_MSG_MODE=raw "DARLING_MACH_MSG_TESTED=$build")
 fi
+[ "$NOWIN$OFF" != 00 ] || LIMIT=0 # a window stays for --keep
+[ "$EMU" = 0 ] || START+=(--alarm $((LIMIT > 0 && LIMIT < 3590 ? LIMIT + 10 : 3600))) # the engines' own limit, after ours
 if [ "$NOWIN" = 1 ]; then
 	# the guest writes into pipes: with the terminal as its output it could also read from it
 	rm -f "$OUT/o" "$OUT/e"; mkfifo "$OUT/o" "$OUT/e" || exit 2; cat < "$OUT/o" & C1=$!; cat < "$OUT/e" >&2 & C2=$!
 	quit() { [ -z "$RUN" ] || "$W" end "$RUN" 0; for p in "$MP" "$C1" "$C2"; do [ -z "$p" ] || kill -KILL "$p" 2> /dev/null; done; }
-	[ "$EMU" = 0 ] || START+=(--alarm $((LIMIT > 0 && LIMIT < 3590 ? LIMIT + 10 : 3600))) # the engines' own limit, after ours
 	trap quit EXIT; trap 'exit 130' INT TERM HUP; cd "$ROOT" || exit 2
 	own_session "${START[@]}" "$GUEST" "$@" < /dev/null > "$OUT/o" 2> "$OUT/e" & RUN=$!
 	watch 0 "$MEM" "$LIMIT"
@@ -194,10 +204,17 @@ if [ "$NOWIN" = 1 ]; then
 fi
 own_session "$BIN/dh-run" ${FRONT[@]+"${FRONT[@]}"} --provider "$BIN/dh-provider" -- "${START[@]}" "$GUEST" "$@" > "$OUT/guest.out" 2> "$OUT/run.err" < /dev/null &
 RUN=$!
-watch "$RUN" "$MEM" 0 # guest and provider together; dh-run itself then ends by itself
+watch "$RUN" "$MEM" "$LIMIT" # guest and provider together; dh-run itself then ends by itself
 for _ in $(seq 100); do PROV="$(sed -n 's/^dh-run: provider pid=\([0-9]*\) .*/\1/p' "$OUT/run.err" | head -1)"; [ -n "$PROV" ] && break; alive "$RUN" || break; sleep 0.1; done
 show() { tail -5 "$OUT/run.err" "$OUT/guest.out"; }
 [ -n "$PROV" ] || { echo "FAIL: no provider came up"; show; exit 1; }
+if [ "$OFF" = 1 ]; then
+	{ wait "$RUN"; } 2> /dev/null; rc=$?; "$W" end "$RUN" 0; RUN=""; wait "$MP"; MP=""; cat "$OUT/guest.out"
+	[ ! -s "$OUT/memory" ] || { cat "$OUT/memory" >&2; [ $rc != 0 ] || rc=1; }
+	! grep -q '^FAIL: LIMIT' "$OUT/memory" || rc=142
+	sleep 0.3; ! alive "$PROV" || { echo "FAIL: the provider $PROV is still there, left alone" >&2; rc=1; }
+	trap - EXIT; echo "logs: $OUT" >&2; exit "$rc"
+fi
 echo "provider $PROV is up"
 "$W" wait "$PROV" "$WAIT" > "$OUT/win" & WP=$!; wait "$WP"; rc=$?; WP="" # in the background, so that Ctrl-C is heard at once
 win="$(cat "$OUT/win")"

@@ -102,6 +102,14 @@ def main():
         q = script("f", "--no-window"); left = subprocess.run(["ps", "-axo", "command"], capture_output=True, text=True).stdout.count(R + "/app/")
         row(q.returncode == 0 and "REACHED" not in q.stdout and not left, "a guest that tries to leave a child behind leaves none", q.stdout + q.stderr + str(left))
         if a.emulators: q = script("z", "--emulated", "--limit", "12", "--engines", a.emulators, prog=R + "/app/escape64"); row(q.returncode == 142, "--limit counts for an emulated guest, not the engine's 10 s", q.stdout + q.stderr)
+        # a dry run through dh-run and the provider: no window, and the guest's output and status are the script's ('?' is no try: status 2)
+        dry = [("arm64", "--offscreen", a.engines, "escape")] + ([("x86_64", "--emulated-window", a.emulators, "escape64")] if a.emulators else [])
+        for arch, opt, eng, prog in dry:
+            k = dict(prog=R + "/app/" + prog); o = ("--bin", a.bin, "--engines", eng, opt, "--offscreen")
+            for tries, want in (("r", 0), ("r?", 2)): q = script(tries, *o, **k); row(q.returncode == want and q.stdout.startswith("read: refused") and "ok:" not in q.stdout, "--offscreen, %s: the guest's output and status %d" % (arch, want), "%d %s" % (q.returncode, q.stdout + q.stderr))
+            q = script("z", *o, "--limit", "12", **k); left = subprocess.run(["ps", "-axo", "command"], capture_output=True, text=True).stdout.count(R + "/app/")
+            row(q.returncode == 142 and "FAIL: LIMIT" in q.stderr and "still there" not in q.stderr and not left, "--offscreen, %s: ended after --limit, nothing is left" % arch, "%d %d %s" % (q.returncode, left, q.stdout + q.stderr))
+        for o in ("--no-window", "--click", "--close", "--activate"): q = script("r", "--bin", a.bin, "--offscreen", o); row(q.returncode == 2 and "has no window" in q.stderr, "--offscreen is refused with " + o, q.stderr[:300])
         fd = os.open(O + "/read", os.O_RDONLY); os.dup2(fd, 200); os.set_inheritable(200, True)
         for free in (True, False):
             c = [dmac, "run", "--engines", a.engines, "--root", R, "--vchroot", R + "/app/escape"] if free else [a.script, "--no-window", "--dmac", dmac, "--engines", a.engines, "--root", R, "--out", T + "/script", R + "/app/escape"]
