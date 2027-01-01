@@ -173,7 +173,7 @@ static void directed_24bit(void)
 
 	// code at the top of the 24-bit address space goes on at address 0, not at what the host has above it
 	const uint32_t top = 0x1000000u - page;
-	if (mmap(at(top), 2 * page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) != at(top))
+	if (map_exact(at(top), 2 * page) != at(top))
 	{
 		check(0, "cannot map the pages around 16 MiB");
 		return;

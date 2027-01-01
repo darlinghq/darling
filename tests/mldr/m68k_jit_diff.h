@@ -13,9 +13,27 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
+#include <errno.h>
 #include <sys/mman.h>
 #include "emu_m68k.h"
 #include "emu_m68k_test.h"
+
+// Linux only: where it is missing the address of mmap is a hint, and map_exact refuses a map that the kernel put elsewhere
+#ifndef MAP_FIXED_NOREPLACE
+#define MAP_FIXED_NOREPLACE 0
+#endif
+
+// N bytes of zeroed memory at exactly A, or MAP_FAILED. A place that is taken is EEXIST on both systems: with the flag the kernel says so; without it
+// (macOS) the block lands elsewhere, and that one is given back at once. Never MAP_FIXED, so that nothing is overwritten.
+static inline void* map_exact(void* a, size_t n)
+{
+	void* p = mmap(a, n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+	if (p == MAP_FAILED || p == a)
+		return p;
+	munmap(p, n);
+	errno = EEXIST;
+	return MAP_FAILED;
+}
 
 // below 16 MiB, so that 24-bit addresses reach it: the block of low memory, then a window for everything else
 #define GUEST_SIZE 0x20000u
