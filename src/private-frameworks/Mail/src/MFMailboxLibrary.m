@@ -9,12 +9,6 @@
 #error "MFMailboxLibrary.m must be compiled with MRC (-fno-objc-arc)"
 #endif
 
-#define LOG_STUB_ONCE_WITH(note) do { \
-	static dispatch_once_t once; \
-	dispatch_once(&once, ^{ NSLog(@"Darling: %s is a stub" note, __func__); }); \
-} while (0)
-#define LOG_STUB_ONCE() LOG_STUB_ONCE_WITH("")
-
 // There is no mail store: nothing is kept between processes.
 static _Atomic _Bool libraryInitialized;
 
@@ -31,29 +25,32 @@ static _Atomic _Bool libraryInitialized;
 }
 
 // GUESS: the meaning of the status codes is unknown.
-+ (NSInteger)libraryStatusAsWriter:(BOOL)writer { (void)writer; LOG_STUB_ONCE(); return 0; }
-- (id)persistence { LOG_STUB_ONCE(); return nil; }
-- (void)upgradeMessageDirectoriesIfNeeded { LOG_STUB_ONCE(); }
-- (void)updateDatabaseValuesIfNeeded { LOG_STUB_ONCE(); }
++ (NSInteger)libraryStatusAsWriter:(BOOL)writer { (void)writer; DARLING_NOT_IMPLEMENTED(); return 0; }
+- (id)persistence { DARLING_NOT_IMPLEMENTED(); return nil; }
+- (void)upgradeMessageDirectoriesIfNeeded { DARLING_NOT_IMPLEMENTED(); }
+- (void)updateDatabaseValuesIfNeeded { DARLING_NOT_IMPLEMENTED(); }
 
 - (NSArray *)messagesMatchingCriterion:(id)criterion options:(NSUInteger)options searchType:(NSInteger)searchType
 {
 	(void)criterion;
 	(void)options;
 	(void)searchType;
-	LOG_STUB_ONCE();
+	DARLING_NOT_IMPLEMENTED();
 	return @[];
 }
 @end
 
 @implementation MFLibraryStore (Library)
 // GUESS: which of the MFLibraryLoad flags are the default is unknown.
-+ (NSUInteger)defaultLoadOptions { LOG_STUB_ONCE(); return 0; }
++ (NSUInteger)defaultLoadOptions { DARLING_NOT_IMPLEMENTED(); return 0; }
 @end
 
 static NSArray *smartMailboxes;
 
 @implementation MFMailbox (Library)
+// A mailbox is its own copy: Mail uses mailboxes as dictionary keys.
+- (id)copyWithZone:(NSZone *)zone { (void)zone; return [self retain]; }
+
 + (NSArray *)smartMailboxes
 {
 	@synchronized ([MFMailbox class]) {
@@ -68,13 +65,16 @@ static NSArray *smartMailboxes;
 		[smartMailboxes release];
 		smartMailboxes = copy;
 	}
-	LOG_STUB_ONCE_WITH("; the list is not written to disk");
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		NSLog(@"Darling: +[MFMailbox setSmartMailboxes:] is a stub; the list is not written to disk");
+	});
 }
 
 // GUESS: the mapping of persisted mailbox types is unknown; the dictionary is returned unchanged.
 + (NSDictionary *)_switchMailboxTypesFromPersistedTypesForMailboxDictionary:(NSDictionary *)dictionary
 {
-	LOG_STUB_ONCE();
+	DARLING_NOT_IMPLEMENTED();
 	return dictionary;
 }
 
@@ -87,7 +87,7 @@ static NSArray *smartMailboxes;
 	id name = dictionary[MFMailboxKeyName];
 	if ([name isKindOfClass:[NSString class]]) {
 		objc_setAssociatedObject(self, @selector(displayName), name, OBJC_ASSOCIATION_COPY);
-		LOG_STUB_ONCE();
+		DARLING_NOT_IMPLEMENTED();
 	} else {
 		// No keys or values of the dictionary: either can be the user's data.
 		static dispatch_once_t once;
@@ -149,7 +149,7 @@ static NSArray *smartMailboxes;
 
 @implementation MFSpecialMailbox (Library)
 // GUESS: what the criterion of a special mailbox selects is unknown.
-- (MFMessageCriterion *)criterion { LOG_STUB_ONCE(); return nil; }
+- (MFMessageCriterion *)criterion { DARLING_NOT_IMPLEMENTED(); return nil; }
 @end
 
 @implementation MFSyncedSmartMailboxesFile (Library)
@@ -158,7 +158,7 @@ static NSArray *smartMailboxes;
 
 @implementation MFVIPSendersController (Library)
 // There is no VIP store, so there are no VIP mailboxes.
-- (NSArray *)VIPSendersMailboxes { LOG_STUB_ONCE(); return @[]; }
+- (NSArray *)VIPSendersMailboxes { DARLING_NOT_IMPLEMENTED(); return @[]; }
 @end
 
 // A number that a caller set earlier; 0 before that.
@@ -189,7 +189,7 @@ static void setNumber(id object, SEL key, NSInteger value) { objc_setAssociatedO
 	(void)sortOrders;
 	(void)include;
 	(void)delegate;
-	LOG_STUB_ONCE();
+	DARLING_NOT_IMPLEMENTED();
 	return nil;
 }
 @end
@@ -198,7 +198,7 @@ static void setNumber(id object, SEL key, NSInteger value) { objc_setAssociatedO
 // Threads are not expanded: every element is returned as it is.
 + (NSArray *)messagesByExpandingThreads:(id<NSFastEnumeration>)messages
 {
-	LOG_STUB_ONCE();
+	DARLING_NOT_IMPLEMENTED();
 	NSMutableArray *result = [NSMutableArray array];
 	for (id message in messages) [result addObject:message];
 	return result;

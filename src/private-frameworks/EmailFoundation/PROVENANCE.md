@@ -37,3 +37,9 @@ Zero ivars, properties, protocols, or methods beyond forwarding, the methods abo
 The guest probe saw 8 of the classes conform to `NSCopying`, `NSMutableCopying`, `NSCoding` or `NSSecureCoding` (`EFBloomFilter`, `EFByteSet`, `EFInt64Set`, `EFOrderedDictionary`, `EFPair`, `EFPathComponent`, `EFSandboxedURLWrapper`, `EFStringHash`); in this stub they do not.
 Internal layout, properties, protocols, other methods of all 133 classes, and the meaning of the symbols that are not described above remain unknown. The other functions return `NULL`, so a caller that expects a structure or a floating-point result gets an undefined value.
 Left out: the 7 instance variable offsets and the 97 Swift names of the `.tbd`, and `EFPerformSyncWithProtectedDataAvailability`, which the guest did not have.
+
+Messages that stock Mail sends at start:
+
+- `-[NSArray ef_firstObjectPassingTest:]` returns the first element for which the block answers `YES`, or `nil`: Rung 4 for the message, GUESS for the behaviour (from the name).
+- `EFDebouncer` (`initWithTimeInterval:scheduler:startAfter:block:`, `debounceResult:`) runs the block with the last result, on the scheduler, after the interval without a newer one: Rung 4 for the messages, GUESS for the argument types and the behaviour. `startAfter` is taken as a flag and ignored: in a cache-free run the argument was always 0 or 1 and the block a block, so the type `BOOL` stays a GUESS (an integer would look the same).
+- `-[_EFManualObservable replay:]` is a stub that logs that it is not implemented: it returns the observable itself and replays nothing. Rung 4 for the message, GUESS for the types.

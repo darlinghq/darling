@@ -585,6 +585,25 @@ static int check_class(void *h, const void *fbase, const char *name)
 	return f;
 }
 
+static int check_mail_start(void)
+{
+	int f = 0;
+	MEAppExtensionsController *controller = [NSClassFromString(@"MEAppExtensionsController") sharedInstance];
+	if (![controller respondsToSelector:@selector(registerMailAppExtensionsObserver:capabilities:includeDisabled:completion:)]) {
+		fprintf(stderr, "FAIL no registerMailAppExtensionsObserver:\n"); return 1;
+	}
+	dispatch_semaphore_t called = dispatch_semaphore_create(0);
+	__block NSError *failure = nil;
+	void (^completion)(NSError *) = ^(NSError *error) { failure = [error retain]; dispatch_semaphore_signal(called); };
+	if ([controller registerMailAppExtensionsObserver:nil capabilities:0 includeDisabled:NO completion:completion] != nil ||
+	    dispatch_semaphore_wait(called, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) != 0 ||
+	    dispatch_semaphore_wait(called, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2)) == 0 || ![failure isKindOfClass:NSError.class]) {
+		fprintf(stderr, "FAIL completion of registerMailAppExtensionsObserver:\n"); ++f;
+	}
+	[failure release];
+	return f;
+}
+
 int main(void)
 {
 	@autoreleasepool {
@@ -623,6 +642,7 @@ int main(void)
 		if (check_reload_handlers()) { fprintf(stderr, "FAIL completion handlers\n"); return 1; }
 		if (check_email_address_and_recipients()) { fprintf(stderr, "FAIL email/recipients\n"); return 1; }
 		if (check_compose_models()) { fprintf(stderr, "FAIL compose models\n"); return 1; }
+		if (check_mail_start()) return 1;
 		printf("PASS: mailkit_test\n");
 		return 0;
 	}
