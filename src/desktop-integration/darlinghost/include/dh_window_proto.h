@@ -193,7 +193,6 @@ static inline int32_t dhw_check_inject(const dhw_inject_body *b, const dhw_ctx *
 		if (e->y < 1 || (uint32_t)e->y > c->max_h) return DH_E_INVAL;
 		if (!dhw_scale_valid(e->code)) return DH_E_INVAL;
 	}
-	if (e->type == DH_EV_SCROLL && e->code == 0) return DH_E_INVAL;
 	if (e->type == DH_EV_MOVE && (!dhw_coord_ok(e->x) || !dhw_coord_ok(e->y))) return DH_E_INVAL;
 	return DH_OK;
 }
