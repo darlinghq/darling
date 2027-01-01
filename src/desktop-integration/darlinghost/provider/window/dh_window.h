@@ -1,0 +1,27 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// dh_window: the window kind of the provider (ids 1200-1399), phase 1 (offscreen). Provider-internal.
+// The drawing sits behind a seam: dhw_seam is what dh_draw needs from a window, and the default does nothing. Phase 2 sets its own
+// before the first connection.
+#ifndef DH_WINDOW_H
+#define DH_WINDOW_H
+#include "dh_channel.h"
+#include "dh_window_shm.h"
+
+extern const dh_channel_ops dh_window_ops;
+
+// The reasons the window kind gives to dh_chan_disconnect (the core logs the number; the kind logs the words too).
+enum { DHW_DISC_PRESENT_DONE_OVERFLOW = 1, DHW_DISC_BAD_RING_TAIL, DHW_DISC_QUEUE_OVERFLOW, DHW_DISC_TOO_MANY_REQUESTS };
+
+typedef struct dhw_seam_cfg { dhw_region *r; uint32_t max_w, max_h, order, alpha; } dhw_seam_cfg;
+enum { DHW_DRAW_DONE = 0, DHW_DRAW_RETRY = 1 };
+// Called on the window's event queue, one call at a time per window, and never after close: the last release of the window calls close().
+// open: a status other than DH_OK fails the window's open with it. frame: f is a frame dhw_take accepted (NULL: the retry of the damage
+// still pending). DHW_DRAW_RETRY: call again after *retry_ms (0: 8 ms).
+typedef struct dhw_seam {
+	int32_t (*open)(const dhw_seam_cfg *c, void **ctx);
+	int (*frame)(void *ctx, const dhw_frame *f, uint32_t *retry_ms);
+	void (*close)(void *ctx);
+} dhw_seam;
+// Before the first open; NULL restores the default. Windows already open keep the seam they were opened with.
+void dhw_set_seam(const dhw_seam *s);
+#endif

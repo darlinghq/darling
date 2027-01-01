@@ -1,0 +1,316 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// dh_window: the window kind, phase 1. One object per channel, a window or the connection's queue (win 0). The control queue runs open,
+// control and close and never waits. Everything else runs on the window's own serial queue (q): the doorbell source, the flush, the
+// retry timer, and the only writer of the event queue (evq) and of the ring. The object is reference counted: the channel, the
+// doorbell source until its cancel handler has run, and every queued block and armed timer hold one. The last release calls dh_chan_closed().
+#include "dh_window.h"
+#include <dispatch/dispatch.h>
+#include <os/lock.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include "dh_evq.h"
+#include "dh_pbell.h"
+#include "dh_region.h"
+#include "dh_ring.h"
+#include "dh_window_proto.h"
+
+// Not in dh_channel.h yet (chan-more, and N5 of the audio lane): the handle, known from open() on, and the end of the connection.
+
+typedef struct dh_win {
+	atomic_uint refs;
+	dh_chan *ch;
+	uint32_t conn_id, handle, provider_mode, max_w, max_h;
+	int is_queue, offscreen, test;
+	dh_region region;
+	dhw_region *reg;
+	mach_port_t guest_bell; // the guest's doorbell, a send right the channel owns
+	dh_pbell bell;
+	dispatch_queue_t q;
+	dispatch_source_t src;
+	const dhw_seam *seam;
+	void *draw;
+	os_unfair_lock lock; // closing, retry_armed, pending
+	int closing, retry_armed;
+	uint32_t pending; // queued jobs; a flood of requests ends the connection, as a flood of events does
+	atomic_int dead;  // the connection was ended (or is being): no more work
+	// q only from here on
+	dh_ring ring;
+	uint32_t backoff_ms, last_count, bad_frames;
+	int draw_pending, draw_due; // a draw asked to be retried; its timer has fired
+	dhq evq;
+} dh_win;
+
+static atomic_int n_open, n_closing, n_busy; // windows open and closing; takes that found the region lock held
+static _Atomic(const dhw_seam *) cur_seam;
+static const dhw_seam no_seam;
+void dhw_set_seam(const dhw_seam *s) { atomic_store(&cur_seam, s); }
+
+// The connections' queues: one each, found by connection id.
+static struct { uint32_t conn; dh_win *w; } queues[DH_CHAN_MAX_TOTAL];
+static os_unfair_lock qlock = OS_UNFAIR_LOCK_INIT;
+static int queue_exists(uint32_t conn) {
+	int f = 0;
+	os_unfair_lock_lock(&qlock);
+	for (int i = 0; i < DH_CHAN_MAX_TOTAL; i++) f |= queues[i].w && queues[i].conn == conn;
+	os_unfair_lock_unlock(&qlock);
+	return f;
+}
+static int queue_claim(uint32_t conn, dh_win *w) {
+	int at = -1;
+	os_unfair_lock_lock(&qlock);
+	for (int i = 0; i < DH_CHAN_MAX_TOTAL; i++) {
+		if (queues[i].w && queues[i].conn == conn) { at = -2; break; }
+		if (!queues[i].w && at < 0) at = i;
+	}
+	if (at >= 0) { queues[at].conn = conn; queues[at].w = w; }
+	os_unfair_lock_unlock(&qlock);
+	return at >= 0;
+}
+static void queue_release(dh_win *w) {
+	os_unfair_lock_lock(&qlock);
+	for (int i = 0; i < DH_CHAN_MAX_TOTAL; i++) if (queues[i].w == w) queues[i].w = NULL;
+	os_unfair_lock_unlock(&qlock);
+}
+
+static uint64_t now_ns(void) { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
+static void hold(dh_win *w) { atomic_fetch_add(&w->refs, 1); }
+static void put(dh_win *w) {
+	if (atomic_fetch_sub(&w->refs, 1) != 1) return;
+	dh_chan *ch = w->ch;
+	if (w->seam->close) w->seam->close(w->draw);
+	dh_region_destroy(&w->region);
+	mach_port_deallocate(mach_task_self(), w->guest_bell);
+	dispatch_release(w->src); dispatch_release(w->q); // the bell's rights went in the cancel handler, which has run: it held a reference
+	free(w);
+	atomic_fetch_sub(&n_closing, 1);
+	dh_chan_closed(ch);
+}
+
+// The one place that ends the connection (N5). Any thread that holds a reference; once only.
+static void win_disconnect(dh_win *w, int32_t code, const char *why) {
+	if (atomic_exchange(&w->dead, 1)) return;
+	fprintf(stderr, "dh-window: conn=%u win=%u: %s\n", w->conn_id, w->handle, why);
+	dh_chan_disconnect(w->ch, code);
+}
+
+static int push_one(void *ctx, const dh_event *ev) {
+	dh_win *w = ctx; uint32_t done = 0;
+	int32_t r = dh_ring_push(&w->ring, ev, 1, &done);
+	return r < 0 ? (int)r : (int)done;
+}
+
+static void on_retry(void *p);
+static void arm_retry(dh_win *w, uint32_t ms) { // q only
+	os_unfair_lock_lock(&w->lock);
+	int go = !w->closing && !w->retry_armed;
+	if (go) { w->retry_armed = 1; hold(w); }
+	os_unfair_lock_unlock(&w->lock);
+	if (go) dispatch_after_f(dispatch_time(DISPATCH_TIME_NOW, (int64_t)ms * NSEC_PER_MSEC), w->q, w, on_retry);
+}
+
+static void draw_frame(dh_win *w, const dhw_frame *f) {
+	uint32_t ms = 0;
+	if (!w->seam->frame) return;
+	w->draw_pending = w->seam->frame(w->draw, f, &ms) == DHW_DRAW_RETRY;
+	if (w->draw_pending) arm_retry(w, ms ? ms : 8);
+}
+
+static void take_frame(dh_win *w) {
+	dhw_frame f;
+	switch (dhw_take(w->reg, w->max_w, w->max_h, &f)) {
+	case DHW_BUSY: // a guest or a driver holds the lock, and may let go without a doorbell
+		atomic_fetch_add(&n_busy, 1);
+		w->backoff_ms = w->backoff_ms ? (w->backoff_ms < 64 ? w->backoff_ms * 2 : 64) : 1;
+		arm_retry(w, w->backoff_ms);
+		return;
+	case DHW_BAD: // the box is consumed; the guest wrote a size or scale it may not
+		w->backoff_ms = 0;
+		if (!(++w->bad_frames & (w->bad_frames - 1))) fprintf(stderr, "dh-window: conn=%u win=%u: bad frame (%u so far)\n", w->conn_id, w->handle, w->bad_frames);
+		return;
+	case DHW_TAKEN: break;
+	default: w->backoff_ms = 0; return;
+	}
+	w->backoff_ms = 0;
+	int changed = f.count != w->last_count;
+	if (changed && (w->provider_mode & DH_MODE_TEST)) fprintf(stderr, "dh-window: frame win=%u n=%u %ux%u@%u\n", w->handle, f.count, f.w, f.h, f.scale_pct);
+	w->last_count = f.count;
+	if (changed || f.x1 > f.x0) draw_frame(w, &f);
+	if (f.notify && dhq_done(&w->evq, f.count, 0, now_ns()) == DHQ_OVERFLOW) win_disconnect(w, DHW_DISC_PRESENT_DONE_OVERFLOW, "present-done overflow");
+}
+
+// q only. The doorbell message is already taken by whoever calls this, and the region and the ring are read only now.
+static void pump(dh_win *w) {
+	os_unfair_lock_lock(&w->lock);
+	int stop = w->closing;
+	os_unfair_lock_unlock(&w->lock);
+	if (stop || atomic_load(&w->dead)) return;
+	if (!w->is_queue) {
+		take_frame(w);
+		if (w->draw_due) { w->draw_due = 0; draw_frame(w, NULL); }
+	}
+	int32_t n = dhq_flush(&w->evq, push_one, w);
+	if (n < 0) { win_disconnect(w, DHW_DISC_BAD_RING_TAIL, "bad ring tail"); return; }
+	if (n > 0) dh_bell_ring(w->guest_bell); // after every publish; a full queue counts as rung
+}
+
+static void on_bell(void *p) {
+	dh_win *w = p;
+	dh_bell_wait(w->bell.rx, 0); // take the message first. Whatever it says, look again: DH_OK only means something came
+	pump(w);
+}
+static void on_cancel(void *p) {
+	dh_win *w = p;
+	dh_pbell_close(&w->bell);
+	put(w); // the source's reference
+}
+static void on_retry(void *p) {
+	dh_win *w = p;
+	os_unfair_lock_lock(&w->lock);
+	w->retry_armed = 0;
+	os_unfair_lock_unlock(&w->lock);
+	w->draw_due = w->draw_pending;
+	pump(w);
+	put(w);
+}
+
+typedef struct { dh_win *w; int frame; dh_event ev; uint32_t fw, fh; } job;
+static void job_run(void *p) {
+	job *j = p; dh_win *w = j->w; int closing;
+	os_unfair_lock_lock(&w->lock);
+	w->pending--; closing = w->closing;
+	os_unfair_lock_unlock(&w->lock);
+	if (!closing && !atomic_load(&w->dead)) {
+		if (j->frame) dhq_frame(&w->evq, j->fw, j->fh);
+		else if (dhq_push(&w->evq, &j->ev) == DHQ_OVERFLOW) win_disconnect(w, DHW_DISC_QUEUE_OVERFLOW, "event queue overflow");
+		pump(w);
+	}
+	free(j); put(w);
+}
+static int32_t submit(dh_win *w, const job *src) {
+	job *j = malloc(sizeof *j);
+	if (!j) return DH_E_PROVIDER;
+	*j = *src; j->w = w;
+	os_unfair_lock_lock(&w->lock);
+	int ok = !w->closing && w->pending < 2 * DHQ_MAX; // more than a full queue and a ring can wait for, so a lagging queue is not mistaken for a flood
+	if (ok) { w->pending++; hold(w); }
+	os_unfair_lock_unlock(&w->lock);
+	if (!ok) { free(j); win_disconnect(w, DHW_DISC_TOO_MANY_REQUESTS, "too many requests waiting"); return DH_E_LIMIT; }
+	dispatch_async_f(w->q, j, job_run);
+	return DH_OK;
+}
+
+static int32_t win_open(dh_chan *ch, const dh_req *q, dh_rsp *r, void **state) {
+	dhw_create_body b; int32_t st; uint64_t bytes;
+	if (q->body_size < sizeof b) return DH_E_INVAL;
+	memcpy(&b, q->body, sizeof b);
+	dhw_ctx c = { .offscreen = !!(q->conn_flags & DH_OFFSCREEN), .test = !!(q->conn_flags & DH_TEST), .has_queue = queue_exists(q->conn_id) };
+	if ((st = dhw_check_create(&b, &c))) return st;
+	int is_queue = b.kind == DHW_KIND_QUEUE;
+	bytes = is_queue ? DHW_OFF_PIXELS : dhw_region_bytes(b.desc.max_w, b.desc.max_h);
+	if (!bytes || !dh_region_round(bytes)) return DH_E_INVAL;
+	if ((st = dh_chan_reserve(ch, dh_region_round(bytes)))) return st; // the core takes it back when this open fails
+	dh_win *w = calloc(1, sizeof *w);
+	if (!w) return DH_E_PROVIDER;
+	w->refs = 2; // the channel and the doorbell source
+	w->ch = ch; w->conn_id = q->conn_id; w->handle = dh_chan_handle(ch); w->provider_mode = q->provider_mode;
+	w->is_queue = is_queue; w->offscreen = c.offscreen; w->test = c.test; w->lock = OS_UNFAIR_LOCK_INIT;
+	w->max_w = is_queue ? 1 : b.desc.max_w; w->max_h = is_queue ? 1 : b.desc.max_h;
+	w->seam = is_queue || !atomic_load(&cur_seam) ? &no_seam : atomic_load(&cur_seam);
+	int registered = 0, seamed = 0;
+	if (is_queue && !(registered = queue_claim(q->conn_id, w))) { st = DH_E_LIMIT; goto fail; }
+	if ((st = dh_region_create(&w->region, bytes))) goto fail;
+	w->reg = w->region.addr;
+	if ((st = dh_pbell_open(&w->bell))) goto fail;
+	if ((st = dh_ring_init(&w->ring, DH_RING_PRODUCER, &w->reg->head, &w->reg->tail, w->reg->events, DHW_RING_N, sizeof(dh_event)))) goto fail;
+	dhq_init(&w->evq, is_queue ? 1 : b.desc.w, is_queue ? 1 : b.desc.h, is_queue ? 100 : b.desc.scale_pct, w->max_w, w->max_h);
+	if (w->seam->open) {
+		dhw_seam_cfg sc = { w->reg, w->max_w, w->max_h, b.desc.pixel_order, b.desc.alpha };
+		if ((st = w->seam->open(&sc, &w->draw))) goto fail;
+		seamed = 1;
+	}
+	w->q = dispatch_queue_create("dh-window", DISPATCH_QUEUE_SERIAL);
+	w->src = w->q ? dispatch_source_create(DISPATCH_SOURCE_TYPE_MACH_RECV, w->bell.rx, 0, w->q) : NULL;
+	if (!w->src) { st = DH_E_PROVIDER; goto fail; }
+	w->guest_bell = q->ports[0]; // the channel owns it from here on
+	dispatch_set_context(w->src, w);
+	dispatch_source_set_event_handler_f(w->src, on_bell);
+	dispatch_source_set_cancel_handler_f(w->src, on_cancel);
+	dispatch_resume(w->src);
+	r->body[2] = w->region.size;
+	r->ports[0].name = w->region.entry; r->ports[0].disposition = MACH_MSG_TYPE_COPY_SEND;
+	r->ports[1].name = w->bell.tx; r->ports[1].disposition = MACH_MSG_TYPE_COPY_SEND;
+	atomic_fetch_add(&n_open, 1);
+	if (w->provider_mode & DH_MODE_TEST) fprintf(stderr, "dh-window: open conn=%u win=%u\n", w->conn_id, w->handle);
+	*state = w;
+	return DH_OK;
+fail:
+	if (seamed && w->seam->close) w->seam->close(w->draw);
+	if (w->q) dispatch_release(w->q);
+	dh_pbell_close(&w->bell);
+	dh_region_destroy(&w->region);
+	if (registered) queue_release(w);
+	free(w);
+	return st;
+}
+
+static int32_t win_control(dh_chan *ch, void *state, const dh_req *q, dh_rsp *r) {
+	dh_win *w = state; (void)ch;
+	dhw_ctx c = { .offscreen = w->offscreen, .test = w->test, .is_queue = w->is_queue, .has_queue = 1, .n_screens = 1, .max_w = w->max_w, .max_h = w->max_h };
+	int32_t st;
+	switch (q->id) {
+	case DH_MSG_WIN_SET: {
+		dhw_set_body b;
+		if (q->body_size < sizeof b) return DH_E_INVAL;
+		memcpy(&b, q->body, sizeof b);
+		if ((st = dhw_check_set(&b, &c))) return st;
+		if (b.what != DH_WSET_FRAME) return DH_OK; // title, show and hide have nothing to show offscreen
+		return submit(w, &(job){ .frame = 1, .fw = b.w, .fh = b.h });
+	}
+	case DH_MSG_WIN_SCREEN: {
+		dhw_screen_body b;
+		if (q->body_size < sizeof b) return DH_E_INVAL;
+		memcpy(&b, q->body, sizeof b);
+		if ((st = dhw_check_screen(&b, &c))) return st;
+		const dh_screen_info_t info = { 0, 0, 1440, 900, 100, 60000, 0, 0, 1440, 900 }; // one fixed screen offscreen
+		memcpy(r->body + 1, &info, sizeof info);
+		return DH_OK;
+	}
+	case DH_MSG_WIN_INJECT: {
+		dhw_inject_body b;
+		if (q->body_size < sizeof b) return DH_E_INVAL;
+		memcpy(&b, q->body, sizeof b);
+		if ((st = dhw_check_inject(&b, &c))) return st;
+		if (!dhw_target_zero(&b.target)) return DH_E_UNSUPPORTED; // another process's window: W8
+		return submit(w, &(job){ .ev = b.ev });
+	}
+	case DH_MSG_WIN_ATTACH: {
+		dhw_attach_body b;
+		if (q->body_size < sizeof b) return DH_E_INVAL;
+		memcpy(&b, q->body, sizeof b);
+		if ((st = dhw_check_attach(&b, &c))) return st;
+		return DH_E_UNSUPPORTED; // W8
+	}
+	default: return DH_E_INVAL;
+	}
+}
+
+static void win_close(dh_chan *ch, void *state) {
+	dh_win *w = state; (void)ch;
+	os_unfair_lock_lock(&w->lock);
+	w->closing = 1;
+	os_unfair_lock_unlock(&w->lock);
+	if (w->is_queue) queue_release(w);
+	atomic_fetch_sub(&n_open, 1); atomic_fetch_add(&n_closing, 1);
+	dispatch_source_cancel(w->src);
+	put(w); // the channel's reference
+}
+
+static int win_stats(char *buf, size_t n) { return snprintf(buf, n, "win_open=%d win_closing=%d win_busy=%d", atomic_load(&n_open), atomic_load(&n_closing), atomic_load(&n_busy)); }
+
+const dh_channel_ops dh_window_ops = {
+	.name = "window", .first_id = DH_ID_WINDOW_FIRST, .last_id = DH_ID_WINDOW_LAST, .open_id = DH_MSG_WIN_CREATE, .destroy_id = DH_MSG_WIN_DESTROY,
+	.schema = dh_window_schema, .n_schema = DH_WINDOW_N_SCHEMA, .open = win_open, .control = win_control, .close = win_close, .stats = win_stats,
+};
