@@ -2530,6 +2530,37 @@ foreach (arch IN LISTS word_order_variants)
 	set_tests_properties(appkit_x11_word_order_${arch} PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
 endforeach()
 
+# CoreGraphics: processes of every architecture share the window server's state
+set(shared_state_programs "")
+set(shared_state_variants "")
+foreach (arch IN ITEMS x86_64 i386)
+	if (arch IN_LIST DARLING_ARCHS)
+		add_darling_executable(coregraphics_shared_state_${arch} ARCHS ${arch}
+			SOURCES ${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/coregraphics-shared-state-architectures.c)
+		target_link_libraries(coregraphics_shared_state_${arch} system CoreFoundation CoreGraphics)
+		list(APPEND shared_state_variants ${arch})
+		list(APPEND shared_state_programs $<TARGET_FILE:coregraphics_shared_state_${arch}>)
+	endif()
+endforeach()
+if (DARLING_PPC AND TARGET CoreGraphics_ppc)
+	darling_ppc_executable(coregraphics_shared_state_ppc
+		SOURCES ${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/coregraphics-shared-state-architectures.c
+		START_FILE crt1.10.5
+		LIBRARIES CoreGraphics CoreFoundation system)
+	add_custom_target(coregraphics_shared_state_ppc_build ALL)
+	add_dependencies(coregraphics_shared_state_ppc_build coregraphics_shared_state_ppc_ppc)
+	list(APPEND shared_state_variants ppc)
+	list(APPEND shared_state_programs "$<TARGET_PROPERTY:coregraphics_shared_state_ppc_ppc,PPC_FILE>")
+endif()
+# the programs that it starts, by the paths they have in the prefix
+list(TRANSFORM shared_state_programs PREPEND /Volumes/SystemRoot OUTPUT_VARIABLE shared_state_guest_programs)
+foreach (arch program IN ZIP_LISTS shared_state_variants shared_state_programs)
+	add_test(NAME coregraphics_shared_state_${arch} COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh ${DARLING_TEST_RUNNER}
+		${program} ${shared_state_guest_programs})
+	# it sets the pointer size and holds the display fade reservation, which every program shares
+	set_tests_properties(coregraphics_shared_state_${arch} PROPERTIES RUN_SERIAL TRUE TIMEOUT 400 SKIP_RETURN_CODE 77)
+endforeach()
+
 # AppKit: a Cocoa window's WindowRef works with AGL
 darling_guest_test(appkit_window_ref DISPLAY LIBRARIES Cocoa Carbon AGL OpenGL CoreGraphics)
 # CoreGraphics: windows that own each other do not end the connection to the window system
