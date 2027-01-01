@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Mach message conversion between guest ABIs and the host's. See guest_mach.h. */
 #include "guest_mach.h"
+#include <mach/mach_vm.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -239,6 +240,62 @@ static uint32_t trailer_from_host(const struct guest_mach *gm, const uint8_t *h,
 	return gsz;
 }
 
+/* Destroy a received host message: its rights and its out-of-line memory. mach_msg_destroy leaves port arrays mapped, so the
+ * out-of-line parts are released here and their descriptors emptied before it handles the inline rights. */
+static void destroy_host(uint8_t *hmsg, uint32_t n)
+{
+	uint32_t at = HDR + 4;
+	for (uint32_t i = 0; i < n; i++) {
+		struct gm_desc d;
+		desc_get(hmsg + at, true, false, &d);
+		if (is_ool(d.type) && d.addr && d.size) {
+			const uint32_t *names = (const uint32_t *)(uintptr_t)d.addr;
+			if (d.type == MACH_MSG_OOL_PORTS_DESCRIPTOR) {
+				for (uint32_t w = 0; w < d.size; w++) {
+					if (!names[w]) continue;
+					if (d.disp == MACH_MSG_TYPE_MOVE_RECEIVE) mach_port_mod_refs(mach_task_self(), names[w], MACH_PORT_RIGHT_RECEIVE, -1);
+					else mach_port_deallocate(mach_task_self(), names[w]);
+				}
+			}
+			mach_vm_deallocate(mach_task_self(), d.addr, d.type == MACH_MSG_OOL_PORTS_DESCRIPTOR ? (uint64_t)d.size * 4 : d.size);
+			d.addr = d.size = 0;
+			desc_put(hmsg + at, true, false, &d);
+		}
+		at += desc_size(d.type, true);
+	}
+	mach_msg_destroy((mach_msg_header_t *)hmsg);
+}
+
+struct gm_region {
+	uint64_t gaddr, glen;          /* the guest's fresh copy */
+	mach_vm_address_t haddr, hlen; /* the host's, to free once the message is converted */
+};
+
+/* Copy what the host's descriptor points at into a fresh guest region and aim the descriptor at it. The region is recorded
+ * in *r before anything can fail, so the caller can give it back. */
+static bool ool_to_guest(const struct guest_mach *gm, struct gm_desc *d, struct gm_region *r)
+{
+	const bool ports = d->type == MACH_MSG_OOL_PORTS_DESCRIPTOR;
+	const uint64_t len = ports ? (uint64_t)d->size * 4 : d->size;
+	if (len == 0) {
+		d->addr = 0;
+		return true;
+	}
+	r->haddr = d->addr;
+	r->hlen = len;
+	if (!d->addr || gm->ops.map(gm->ops.arg, len, &r->gaddr)) return false;
+	r->glen = (len + GUEST_PAGE - 1) & ~(uint64_t)(GUEST_PAGE - 1);
+	if (!wide_of(gm) && r->gaddr > UINT32_MAX - len) return false;
+	uint8_t *p = gm->ops.pin(gm->ops.arg, r->gaddr, len, true);
+	if (!p) return false;
+	const uint8_t *src = (const uint8_t *)(uintptr_t)d->addr;
+	if (ports && be_of(gm)) for (uint32_t w = 0; w < d->size; w++) wr32(p + 4 * w, rd32(src + 4 * w, false), true);
+	else memcpy(p, src, len);
+	gm->ops.unpin(gm->ops.arg, r->gaddr, len);
+	d->addr = r->gaddr;
+	return true;
+}
+
 kern_return_t guest_mach_recv_convert(const struct guest_mach *gm, uint8_t *hmsg, uint32_t hlen, uint8_t *gmsg,
     uint32_t gcap, uint32_t *gtotal)
 {
@@ -262,7 +319,7 @@ kern_return_t guest_mach_recv_convert(const struct guest_mach *gm, uint8_t *hmsg
 		for (uint32_t i = 0; i < n; i++) {
 			if (hi + 12 > hsize) return MACH_RCV_INVALID_DATA;
 			uint8_t type = hmsg[hi + DESC_TYPE_AT];
-			if (type != MACH_MSG_PORT_DESCRIPTOR && type != MACH_MSG_GUARDED_PORT_DESCRIPTOR) return MACH_RCV_INVALID_TYPE;
+			if (type > MACH_MSG_DESCRIPTOR_MAX) return MACH_RCV_INVALID_TYPE;
 			if (hi + desc_size(type, true) > hsize) return MACH_RCV_INVALID_DATA;
 			hi += desc_size(type, true);
 			gsz += desc_size(type, wide);
@@ -272,6 +329,8 @@ kern_return_t guest_mach_recv_convert(const struct guest_mach *gm, uint8_t *hmsg
 	*gtotal = total;
 	if (total > gcap) return MACH_RCV_TOO_LARGE;
 	hdr_copy(gmsg, be, hmsg, false);
+	struct gm_region reg[GM_MAX_DESC];
+	memset(reg, 0, sizeof reg);
 	hi = gsz = HDR;
 	if (cplx) {
 		wr32(gmsg + HDR, n, be);
@@ -279,6 +338,13 @@ kern_return_t guest_mach_recv_convert(const struct guest_mach *gm, uint8_t *hmsg
 		for (uint32_t i = 0; i < n; i++) {
 			struct gm_desc d;
 			desc_get(hmsg + hi, true, false, &d);
+			if (is_ool(d.type) && !ool_to_guest(gm, &d, &reg[i])) {
+				/* window full: give the guest regions back and destroy the message with its rights and host memory */
+				for (uint32_t j = 0; j <= i; j++)
+					if (reg[j].glen) gm->ops.unmap(gm->ops.arg, reg[j].gaddr, reg[j].glen);
+				destroy_host(hmsg, n);
+				return MACH_RCV_BODY_ERROR | MACH_MSG_VM_SPACE;
+			}
 			desc_put(gmsg + gsz, wide, be, &d);
 			hi += desc_size(d.type, true);
 			gsz += desc_size(d.type, wide);
@@ -288,5 +354,7 @@ kern_return_t guest_mach_recv_convert(const struct guest_mach *gm, uint8_t *hmsg
 	gsz += hsize - hi;
 	wr32(gmsg + 4, gsz, be);
 	memcpy(gmsg + gsz, trl, gtrl);
+	for (uint32_t i = 0; i < n; i++)
+		if (reg[i].hlen) mach_vm_deallocate(mach_task_self(), reg[i].haddr, reg[i].hlen);
 	return MACH_MSG_SUCCESS;
 }

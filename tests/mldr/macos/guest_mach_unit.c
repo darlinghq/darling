@@ -157,16 +157,27 @@ static const struct { const uint8_t *img; uint32_t size; uint32_t at2; } ool_cas
 static const uint32_t names[3] = { 0x1103, 0x2203, 0x3303 };
 
 static uint64_t get_n(const uint8_t *p, int width, bool be) { uint64_t v = 0; for (int i = 0; i < width; i++) v |= (uint64_t)p[be ? width - 1 - i : i] << (8 * i); return v; }
+static bool gone(uint64_t a) { char c; vm_size_t n; return vm_read_overwrite(mach_task_self(), (vm_address_t)a, 1, (vm_address_t)&c, &n) != KERN_SUCCESS; }
+static uint8_t *host_region(uint32_t len, int seed, bool ports)
+{
+	mach_vm_address_t a = 0;
+	if (mach_vm_allocate(mach_task_self(), &a, len, VM_FLAGS_ANYWHERE)) { puts("FAIL: host allocation"); exit(2); }
+	for (uint32_t i = 0; i < len; i++) ((uint8_t *)a)[i] = (uint8_t)(i * 7 + seed);
+	if (ports) for (int i = 0; i < 3; i++) put_n((uint8_t *)a + 4 * i, names[i], 4, false);
+	return (uint8_t *)a;
+}
+
 static void fixed_ool(void)
 {
 	for (unsigned c = 0; c < 3; c++) {
 		const struct abi_case *k = &cases[c];
 		struct guest_mach gm = mk(k->abi);
-		const uint32_t size = ool_cases[c].size;
+		const uint32_t size = ool_cases[c].size, at2 = ool_cases[c].at2;
+		const bool wide = k->abi == GM_ABI_X86_64;
 		reset_ctx();
 		for (int i = 0; i < 0x30; i++) win[0x2000 + i] = (uint8_t)(i * 7 + 1);
 		for (int i = 0; i < 3; i++) put_n(win + 0x3000 + 4 * i, names[i], 4, k->be);
-		uint8_t h[256], want[256]; uint32_t hs = 0; struct guest_mach_send st;
+		uint8_t h[256], want[256], g[256]; uint32_t hs = 0; struct guest_mach_send st;
 		kern_return_t kr = guest_mach_send_prepare(&gm, ool_cases[c].img, size, h, sizeof h, &hs, &st);
 		uint64_t a1 = get_n(h + 28, 8, false), a2 = get_n(h + 44, 8, false);
 		memcpy(want, ool_host, sizeof ool_host); put_n(want + 28, a1, 8, false); put_n(want + 44, a2, 8, false);
@@ -176,6 +187,32 @@ static void fixed_ool(void)
 		for (int i = 0; i < 3; i++) CHECK(get_n((uint8_t *)(uintptr_t)a2 + 4 * i, 4, false) == names[i], "%s name %d reaches the kernel little endian", k->name, i);
 		kr = guest_mach_send_finish(&gm, &st, MACH_MSG_SUCCESS);
 		CHECK(kr == MACH_MSG_SUCCESS && pins == 0 && nunmapped == 1 && unmapped[0].a == 0x2000 && unmapped[0].l == 0x1000, "%s finish: pins %d unmaps %d", k->name, pins, nunmapped);
+		/* host to guest: the kernel's copies arrive as fresh regions; the guest gets its own, the host's are freed */
+		reset_ctx();
+		uint8_t *r1 = host_region(0x30, 1, false), *r2 = host_region(0x30, 0, true);
+		memcpy(h, ool_host, sizeof ool_host); put_n(h + 28, (uintptr_t)r1, 8, false); put_n(h + 44, (uintptr_t)r2, 8, false);
+		h[36] = 1; h[37] = 0; put_n(h + 60, 0, 4, false); put_n(h + 64, 8, 4, false);
+		memcpy(want, ool_cases[c].img, size);
+		put_n(want + 28, MAP_LO, wide ? 8 : 4, k->be); put_n(want + at2, MAP_LO + 0x1000, wide ? 8 : 4, k->be);
+		want[37] = 0; /* the host's flags pass through: deallocate set, copy clear */
+		put_n(want + size, 0, 4, k->be); put_n(want + size + 4, 8, 4, k->be);
+		uint32_t gt = 0;
+		kr = guest_mach_recv_convert(&gm, h, 68, g, sizeof g, &gt);
+		CHECK(kr == MACH_MSG_SUCCESS && gt == size + 8 && !memcmp(g, want, gt), "%s ool from host kr=%#x", k->name, kr);
+		int bad = 0;
+		for (int i = 0; i < 0x30; i++) bad += win[MAP_LO + i] != (uint8_t)(i * 7 + 1);
+		for (int i = 0; i < 3; i++) bad += get_n(win + MAP_LO + 0x1000 + 4 * i, 4, k->be) != names[i];
+		CHECK(!bad && gone((uintptr_t)r1) && gone((uintptr_t)r2) && pins == 0, "%s received contents %d, host copies freed, pins %d", k->name, bad, pins);
+		/* too small: nothing is consumed */
+		reset_ctx();
+		r1 = host_region(0x30, 1, false); r2 = host_region(0x30, 0, true);
+		put_n(h + 28, (uintptr_t)r1, 8, false); put_n(h + 44, (uintptr_t)r2, 8, false);
+		CHECK(guest_mach_recv_convert(&gm, h, 68, g, size, &gt) == MACH_RCV_TOO_LARGE && gt == size + 8 && !gone((uintptr_t)r1) && map_next == MAP_LO, "%s too small leaves the message alone", k->name);
+		/* window full: the first region is given back, both host regions and the rights are destroyed */
+		map_limit = MAP_LO + 0x1000;
+		kr = guest_mach_recv_convert(&gm, h, 68, g, sizeof g, &gt);
+		CHECK(kr == (MACH_RCV_BODY_ERROR | MACH_MSG_VM_SPACE) && nunmapped == 1 && unmapped[0].a == MAP_LO && unmapped[0].l == 0x1000 && gone((uintptr_t)r1) && gone((uintptr_t)r2) && pins == 0,
+		    "%s window full kr=%#x unmaps %d %#llx %#llx gone %d %d pins %d", k->name, kr, nunmapped, unmapped[0].a, unmapped[0].l, gone((uintptr_t)r1), gone((uintptr_t)r2), pins);
 	}
 }
 
@@ -258,7 +295,7 @@ static void random_msgs(void)
 			}
 		}
 		for (uint32_t i = 0; i < m.blen; i++) m.body[i] = (uint8_t)rnd();
-		uint8_t g[1024], want[1024], h[1024];
+		uint8_t g[1024], want[1024], h[1024], back[1100];
 		uint32_t goff[8], hoff[8], gs = render(&m, g, wide, k->be, NULL, false, goff), hs = 0;
 		struct guest_mach_send st;
 		kern_return_t kr = guest_mach_send_prepare(&gm, g, gs, h, sizeof h, &hs, &st);
@@ -287,6 +324,31 @@ static void random_msgs(void)
 		}
 		CHECK(uok && nu == (uint32_t)nunmapped && pins == 0, "random %d %s finish: %d unmaps for %u, pins %d", iter, k->name, nunmapped, nu, pins);
 		if (bad) continue;
+		/* host to guest: the kernel's copies (pattern data) land in fresh guest regions and are freed */
+		uint8_t r[1100], exp[8][220]; uint64_t hr[8] = { 0 };
+		for (uint32_t i = 0; i < m.nd; i++) {
+			if (!len[i]) continue;
+			uint8_t *s = host_region((uint32_t)len[i], (int)i + 1, false);
+			memcpy(exp[i], s, len[i]);
+			hr[i] = (uintptr_t)s;
+		}
+		render(&m, r, true, false, hr, false, hoff);
+		put_n(r + hs2, 0, 4, false); put_n(r + hs2 + 4, 8, 4, false);
+		uint32_t gt = 0;
+		kr = guest_mach_recv_convert(&gm, r, hs2 + 8, back, sizeof back, &gt);
+		uint64_t ga[8] = { 0 };
+		for (uint32_t i = 0; kr == MACH_MSG_SUCCESS && i < m.nd; i++)
+			if (len[i]) ga[i] = get_n(back + goff[i], wide ? 8 : 4, k->be);
+		uint32_t gs2 = render(&m, want, wide, k->be, ga, false, goff);
+		put_n(want + gs2, 0, 4, k->be); put_n(want + gs2 + 4, 8, 4, k->be);
+		ok = kr == MACH_MSG_SUCCESS && gs2 == gs && gt == gs + 8 && !memcmp(back, want, gt);
+		for (uint32_t i = 0; ok && i < m.nd; i++) {
+			if (!len[i]) continue;
+			ok &= ga[i] >= MAP_LO && ga[i] < map_next && gone(hr[i]);
+			for (uint32_t j = 0; ok && j < len[i]; j += m.d[i].kind == 3 ? 4 : 1)
+				ok &= m.d[i].kind == 3 ? get_n(win + ga[i] + j, 4, k->be) == get_n(exp[i] + j, 4, false) : win[ga[i] + j] == exp[i][j];
+		}
+		CHECK(ok && pins == 0, "random %d %s from host kr=%#x", iter, k->name, kr);
 	}
 }
 

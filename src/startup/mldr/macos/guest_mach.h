@@ -56,8 +56,9 @@ kern_return_t guest_mach_send_finish(const struct guest_mach *gm, struct guest_m
 
 /* Host message received into hmsg (hlen bytes: message plus trailer) to guest layout in gmsg (gcap bytes), trailer included.
  * A 32-bit guest's context and AV trailers are 4 bytes shorter than the host's (56 and 64, not 60 and 68). *gtotal is the guest size.
- * MACH_RCV_TOO_LARGE leaves hmsg untouched and says in *gtotal how much room the guest needs. Messages
- * with out-of-line descriptors are refused with MACH_RCV_INVALID_TYPE. */
+ * MACH_RCV_TOO_LARGE leaves hmsg untouched and says in *gtotal how much room the guest needs. Out-of-line memory and port
+ * arrays are copied into fresh guest regions and the host's copies are freed. If the window is full everything is
+ * released, the message's rights are destroyed and MACH_RCV_BODY_ERROR | MACH_MSG_VM_SPACE is returned. */
 kern_return_t guest_mach_recv_convert(const struct guest_mach *gm, uint8_t *hmsg, uint32_t hlen, uint8_t *gmsg,
     uint32_t gcap, uint32_t *gtotal);
 
