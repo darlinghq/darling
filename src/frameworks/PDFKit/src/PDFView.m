@@ -99,6 +99,7 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
     _maxScaleFactor = 20.0;
     _backgroundColor = [[NSColor grayColor] retain];
     _darlingState = calloc(1, sizeof *_darlingState);
+    [self _darlingStartTracking];
     // of every document: the one shown may change. dealloc takes the view off again.
     for (NSString *name in [NSArray arrayWithObjects:PDFPageAnnotationAddedNotification,
             PDFPageAnnotationRemovedNotification, PDFAnnotationPropertiesChangedNotification, nil]) {
@@ -354,6 +355,7 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
     _documentView = nil;
     [documentView _darlingSetPDFView:nil];
     [documentView release];
+    [self _darlingStopTracking];
     struct DarlingPDFViewState *state = _darlingState;
     _darlingState = NULL;
     if (state != NULL) {

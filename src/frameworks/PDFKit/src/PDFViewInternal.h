@@ -63,6 +63,7 @@ struct DarlingPDFViewState {
     BOOL dragging;
     PDFAnnotation *pressed; // under the mouse down, retained
     BOOL selectedByDrag;    // or with shift, since then
+    NSTrackingArea *tracking; // for the cursor
 };
 
 // Raised when a page is turned or a document unlocked, which a view does not have to be told to redisplay.
@@ -102,6 +103,12 @@ extern unsigned DarlingPDFGeometryGeneration __attribute__((visibility("hidden")
 @interface PDFView (DarlingSelecting)
 - (void)_darlingPlaceIfStale;
 - (void)_postNotification:(NSNotificationName)name;
+@end
+
+// PDFViewCursor.m
+@interface PDFView (DarlingTracking)
+- (void)_darlingStartTracking;
+- (void)_darlingStopTracking;
 @end
 
 // PDFViewScrollView.m

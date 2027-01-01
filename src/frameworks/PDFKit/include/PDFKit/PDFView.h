@@ -53,6 +53,20 @@ typedef NS_ENUM(NSInteger, PDFDisplayDirection) {
     kPDFDisplayDirectionHorizontal = 1,
 };
 
+// What the pointer is over.
+typedef NS_OPTIONS(NSInteger, PDFAreaOfInterest) {
+    kPDFNoArea = 0,
+    kPDFPageArea = 1 << 0,
+    kPDFTextArea = 1 << 1,
+    kPDFAnnotationArea = 1 << 2,
+    kPDFLinkArea = 1 << 3,
+    kPDFControlArea = 1 << 4,
+    kPDFTextFieldArea = 1 << 5,
+    kPDFIconArea = 1 << 6,
+    kPDFPopupArea = 1 << 7,
+    kPDFImageArea = 1 << 8,
+};
+
 @protocol PDFViewDelegate <NSObject>
 @optional
 - (void)PDFViewWillClickOnLink:(PDFView *)sender withURL:(NSURL *)url;
@@ -139,6 +153,11 @@ typedef NS_ENUM(NSInteger, PDFDisplayDirection) {
 - (NSRect)convertRect:(NSRect)rect toPage:(PDFPage *)page;
 - (NSRect)convertRect:(NSRect)rect fromPage:(PDFPage *)page;
 - (PDFPage *)pageForPoint:(NSPoint)point nearest:(BOOL)nearest;
+
+// Of a point of the view. Annotations and links are not told apart from the page yet.
+- (PDFAreaOfInterest)areaOfInterestForPoint:(NSPoint)point;
+- (PDFAreaOfInterest)areaOfInterestForMouse:(NSEvent *)event;
+- (void)setCursorForAreaOfInterest:(PDFAreaOfInterest)area;
 
 @end
 
