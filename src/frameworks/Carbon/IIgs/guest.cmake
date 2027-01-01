@@ -2,7 +2,10 @@
 # Copyright (C) 2026 Lubos Dolezel
 #
 # iigs_guest: the Apple IIgs support as code of the guest, with the tool sets that are built on Darling's Carbon. It is for i386 only, since
-# QuickDraw and the managers of HIToolbox are. Included where a program is made of it, after the frameworks.
+# QuickDraw and the managers of HIToolbox are. Included where a program is made of it; the first time makes it.
+if (TARGET iigs_guest)
+	return()
+endif()
 get_filename_component(iigs_moira ${CMAKE_CURRENT_LIST_DIR}/../../../external/moira/Moira ABSOLUTE)
 get_filename_component(iigs_m68k ${CMAKE_CURRENT_LIST_DIR}/../../../startup/mldr/emu/m68k ABSOLUTE)
 if (NOT "i386" IN_LIST DARLING_ARCHS)
