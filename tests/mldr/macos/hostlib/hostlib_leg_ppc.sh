@@ -72,7 +72,9 @@ ppc_build_host() { # OUT [extra cc flags for trivial.c] [extra -D for ppcg_host.
 
 # The classic lane's header, when there is one (M68K_BRIDGE_INC, or the tree's own): the stand-in is then built against it.
 M68K_FLAT_FLAGS=() M68K_INC=""
-if [ -n "${M68K_BRIDGE_INC:-}" ] && [ -f "$M68K_BRIDGE_INC/m68k_bridge_flat.h" ]; then M68K_INC="$M68K_BRIDGE_INC"
+if [ -n "${M68K_BRIDGE_INC:-}" ]; then # named on purpose: both headers must be there, or there is no quiet fall-back to the tree's own
+	for h in m68k_bridge.h m68k_bridge_flat.h; do [ -f "$M68K_BRIDGE_INC/$h" ] || { echo "FAIL: no $h in M68K_BRIDGE_INC=$M68K_BRIDGE_INC" >&2; exit 2; }; done
+	M68K_INC="$M68K_BRIDGE_INC"
 elif [ -f "$ROOT/src/startup/mldr/emu/m68k/macos/m68k_bridge_flat.h" ]; then M68K_INC="$ROOT/src/startup/mldr/emu/m68k/macos"; fi
 [ -z "$M68K_INC" ] || M68K_FLAT_FLAGS=(-DM68K_FLAT_H -I"$M68K_INC")
 
@@ -86,6 +88,29 @@ leg_ppc_m68k() {
 	cc_host -DHG_ARCH_H='"hostlib_guest_native.h"' -I"$HERE" -o "$o/guest_native" "$HERE/m68k_guest.c" "$o/libm68k_bridge.dylib"
 	M68K_FAKE_LOG="$o/calls.golden" "$o/guest_native" > "$o/golden.txt"
 	[ "$(cat "$o/golden.txt" "$o/calls.golden" | wc -l | tr -d " ")" = 44 ] || { bad "m68k: the native golden has the wrong size"; return; }
+	if [ -n "$M68K_INC" ]; then
+		# Both commands refuse an OUTDIR inside classic's sources, and create nothing there. The folder is the test's own: two copies
+		# of the headers, so that a defect that does write (a planted one) never writes into classic's sources.
+		local dummy="$o/classic_dummy/macos" up
+		mkdir -p "$dummy"; cp "$M68K_INC/m68k_bridge.h" "$M68K_INC/m68k_bridge_flat.h" "$dummy/"
+		ln -sfn "$dummy" "$o/classic_link"
+		refuse_inside() { # LABEL OUTDIR [CWD]: one command per script; OUTDIR is relative to CWD
+			local label="$1" out="$2" cwd="${3:-$o}" sc st chk="$2"
+			case "$out" in /*) ;; *) chk="$cwd/$out" ;; esac
+			for sc in m68k_stub m68k_host; do
+				st=0
+				(cd "$cwd" && LD64="$T-ld" M68K_BRIDGE_INC="$dummy" M68K_PROVIDER_OBJS=x bash "$HERE/$sc.sh" "$out") > /dev/null 2>&1 || st=$?
+				if [ "$st" = 2 ] && [ ! -e "$chk" ]; then ok "$sc.sh refuses an OUTDIR inside classic's sources ($label)"
+				else bad "$sc.sh: OUTDIR inside classic's sources ($label): status $st"; fi
+			done
+		}
+		refuse_inside "under the folder" "$dummy/out_of_bounds"
+		refuse_inside "under its parent" "$dummy/../out_of_bounds"
+		refuse_inside "through a link" "$o/classic_link/out_of_bounds"
+		refuse_inside "a relative path" "out_of_bounds" "$dummy"
+		up="$(printf '%s' "$dummy" | tr 'a-z' 'A-Z')" # the same folder, spelled in another case (on a disk that does not tell them apart)
+		if [ -d "$up" ] && [ "$up" != "$dummy" ]; then refuse_inside "another spelling in upper case" "$up/out_of_bounds"; fi
+	fi
 	local stub; stub="$(LD64="$T-ld" bash "$HERE/m68k_stub.sh" "$o/stub")"
 	"$T-gcc" -O2 -fPIC -fno-common -fno-stack-protector -ffreestanding -fno-builtin -nostdinc -Wall -Wextra -Werror \
 		-DHG_ARCH_H='"hostlib_guest_ppc.h"' -I"$HERE" -c -o "$o/guest.o" "$HERE/m68k_guest.c"
@@ -108,6 +133,19 @@ leg_ppc_m68k() {
 	else
 		ppc_build_host "$o/real" "" "-DHL_BRIDGE_TEST" 1
 		{ echo "m68kb_open window-ok"; cat "$o/want_calls.txt"; } > "$o/want_calls_real.txt"
+		# the same through the command a caller runs (m68k_host.sh): a host with the m68k_bridge table only, the stand-in as its provider
+		local fo="$o/m68k_fake_open.o" cmdhost
+		cc -arch "$HOST_ARCH" -O2 -Wall -Wextra "${M68K_FLAT_FLAGS[@]}" -DM68K_FAKE_OPEN -I"$M68K_INC" -I"$M68K_INC/.." -c -o "$fo" "$HERE/m68k_fake.c"
+		if cmdhost="$(M68K_BRIDGE_INC="$M68K_INC" M68K_PROVIDER_OBJS="$fo" bash "$HERE/m68k_host.sh" "$o/cmdhost")"; then
+			for core in ${CORES:-interpreter cached jit}; do
+				local st=0
+				rm -f "$o/calls.cmd.$core"
+				M68K_FAKE_LOG="$o/calls.cmd.$core" DARLING_PPC_CORE=$core bound "$cmdhost" --dylib /usr/lib/libm68k_bridge.dylib="$stub" "$o/guest" > "$o/out.cmd.$core" 2> "$o/err.cmd.$core" || st=$?
+				if [ "$st" = 0 ] && cmp -s "$o/out.cmd.$core" "$o/want.txt" && cmp -s "$o/calls.cmd.$core" "$o/want_calls_real.txt"; then
+					ok "m68k_bridge $core (m68k_host.sh host): a host with this table only gives the guest the same answers"
+				else bad "m68k_bridge $core (m68k_host.sh host): status $st; $(errwhy "$o/err.cmd.$core"); $(diff "$o/want.txt" "$o/out.cmd.$core" 2>&1 | head -4 | tr '\n' '|')"; fi
+			done
+		else bad "m68k_bridge (m68k_host.sh host): the command did not build a host"; fi
 		for core in ${CORES:-interpreter cached jit}; do
 			local st=0
 			rm -f "$o/calls.real.$core"

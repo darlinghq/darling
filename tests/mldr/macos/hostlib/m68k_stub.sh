@@ -12,6 +12,9 @@ OUT="${1:?usage: m68k_stub.sh OUTDIR}"
 LD64="${LD64:-$REPO/build-macos/toolchain/prefix/bin/powerpc-apple-darwin8-ld}"
 [ -x "$LD64" ] || { echo "FAIL: no cctools-port ld64 at $LD64 (run tests/mldr/macos/probes/toolchain/run.sh or set LD64)" >&2; exit 2; }
 T="${LD64%-ld}"
+if [ -n "${M68K_BRIDGE_INC:-}" ]; then # the stub needs none of classic's files, but nothing of ours belongs in their folder
+	python3 -I "$HERE/outdir_guard.py" "$OUT" "$M68K_BRIDGE_INC" "$M68K_BRIDGE_INC/.." || { echo "FAIL: OUTDIR $OUT is inside classic's sources ($M68K_BRIDGE_INC)" >&2; exit 2; }
+fi
 mkdir -p "$OUT"
 clang -Wall -Werror -DHL_LIB=m68k_bridge -DHL_LIB_INDEX=HL_LIB_M68K_BRIDGE "$MH/hl_dump.c" "$REPO/src/startup/mldr/emu/hostlib/gen/m68k_bridge.c" -o "$OUT/hl_dump_m68k_bridge"
 "$OUT/hl_dump_m68k_bridge" > "$OUT/m68k_bridge.dump"
