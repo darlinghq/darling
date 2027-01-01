@@ -46,6 +46,7 @@ add_framework(MagnifierSupport
 		Foundation
 		AppKit
 		AVFoundation
+		AVFAudio # re-exported by AVFoundation
 )
 target_compile_options(MagnifierSupport PRIVATE -fvisibility=hidden -fno-objc-arc)
 set_target_properties(MagnifierSupport PROPERTIES LINKER_LANGUAGE C)
