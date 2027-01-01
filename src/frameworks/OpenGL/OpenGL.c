@@ -3499,7 +3499,13 @@ static CGLError flushDrawable(CGLContextObj context) {
     if (context->paced && t_unpacedFlushes == 0)
         cgl_swap_pace(&context->pacer, context->swap_interval);
     postWindowWillFirstSwap(surf);
+    // Where EGL paces the swaps itself, a flush that is not to be paced has to turn that off for its own swap.
+    int unpaced = !context->paced && context->swap_interval > 0 && t_unpacedFlushes != 0;
+    if (unpaced)
+        p_eglSwapInterval(context->egl_display, 0);
     EGLBoolean ok = swapWindowSurface(context->egl_display, surf);
+    if (unpaced)
+        p_eglSwapInterval(context->egl_display, context->swap_interval);
     if (ok) {
         context->back_undefined = 1;
         postWindowDidSwap(surf);
