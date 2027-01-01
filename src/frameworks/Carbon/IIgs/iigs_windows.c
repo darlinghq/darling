@@ -144,7 +144,7 @@ short iigs_window_room(const struct iigs_window *window, char side)
 {
 	if (side == 't')
 		return window->frame & INFO ? (short)window->info_height : 0;
-	return window->frame & (GROW_BOX | (side == 'r' ? RIGHT_BAR : BOTTOM_BAR)) ? BAR_ROOM : 0;
+	return window->frame & (GROW_BOX | (side == 'r' ? RIGHT_BAR : BOTTOM_BAR)) ? BAR : 0;
 }
 
 /* The content the program has */
@@ -841,8 +841,8 @@ static void put_window(struct iigs_window *window, Rect place)
 	short width = (short)(whole.right - whole.left), height = (short)(whole.bottom - whole.top);
 	bool sized = width != before.right - before.left || height != before.bottom - before.top;
 	/* What the bars covered or will cover is drawn again. */
-	Rect right = {0, (short)(before.right - before.left - BAR_ROOM), 4096, 4096};
-	Rect bottom = {(short)(before.bottom - before.top - BAR_ROOM), 0, 4096, 4096};
+	Rect right = {0, (short)(before.right - before.left - BAR), 4096, 4096};
+	Rect bottom = {(short)(before.bottom - before.top - BAR), 0, 4096, 4096};
 	if (sized && iigs_window_room(window, 'r')) {
 		EraseRect(&right);
 		InvalWindowRect(window->window, &right);
