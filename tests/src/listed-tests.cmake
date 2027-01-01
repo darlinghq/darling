@@ -1204,3 +1204,5 @@ darling_listed_test(xpc_framework_services tests/src/xpc_framework_services.c AR
 darling_listed_test(xpc_type_constants tests/src/xpc_type_constants.c ARCHS x86_64 i386)
 darling_listed_test(zoneinfo_link tests/src/zoneinfo_link.c ARCHS x86_64 i386)
 darling_listed_test(permissions_by_uid src/external/xnu/darling/tests/permissions-by-uid.c ARCHS x86_64 i386)
+
+darling_listed_test(coreimage_image_color_apis tests/src/coreimage_image_color_apis.m ARCHS x86_64 i386 arm64 LIBRARIES CoreImage CoreGraphics CoreVideo ImageIO IOSurface)
