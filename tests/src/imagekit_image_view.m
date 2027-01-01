@@ -373,6 +373,34 @@ static void testView2(CGImageRef image)
 }
 @end
 
+// A file with two pictures of different sizes and colours: the one asked for is drawn.
+static void testIndex(CGImageRef image)
+{
+	CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+	CGContextRef context = CGBitmapContextCreate(NULL, 60, 30, 8, 240, space,
+		(CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+	CGContextSetRGBFillColor(context, 1, 0, 1, 1);
+	CGContextFillRect(context, CGRectMake(0, 0, 60, 30));
+	CGImageRef second = CGBitmapContextCreateImage(context);
+	CGContextRelease(context);
+	CGColorSpaceRelease(space);
+	NSURL *url = writeTIFF([NSArray arrayWithObjects: (id)image, (id)second, nil], 1);
+	CGImageRelease(second);
+
+	IKImageView2 *view = [[IKImageView2 alloc] initWithFrame: NSMakeRect(0, 0, 200, 100)];
+	[view setImageURL: url imageAtIndex: 1 withDisplayProperties: nil];
+	CHECK(NSEqualSizes([view imageSize], NSMakeSize(60, 30)));
+	CHECK(colorAt((IKImageView *)view, 15, 7) == (RED | BLUE));
+	CHECK(colorAt((IKImageView *)view, 45, 22) == (RED | BLUE));
+	[view setImageURL: url imageAtIndex: 0 withDisplayProperties: nil];
+	CHECK(NSEqualSizes([view imageSize], NSMakeSize(40, 20)));
+	checkColors((IKImageView *)view);
+	[view setImageURL: url imageAtIndex: 2 withDisplayProperties: nil];
+	CHECK(NSEqualSizes([view imageSize], NSMakeSize(40, 20)));
+	[[NSFileManager defaultManager] removeItemAtURL: url error: NULL];
+	[view release];
+}
+
 static void testPreview(CGImageRef image)
 {
 	CHECK(kIKInitialZoomFactor != nil && kIKInitialCenter != nil && kIKZoomToFitOnStart != nil);
@@ -400,6 +428,7 @@ static void testPreview(CGImageRef image)
 	[view setImageURL: url imageAtIndex: 0 withDisplayProperties: fit];
 	CHECK(NSEqualSizes([view imageSize], NSMakeSize(40, 20)) && observer->count == 1);
 	CHECK(near([view zoomFactor], 5) && [view stickyZoomToFit]);
+	checkColors((IKImageView *)view);
 	[view setFrameSize: NSMakeSize(120, 100)];
 	CHECK(near([view zoomFactor], 3));
 	[view setFrameSize: NSMakeSize(200, 100)];
@@ -535,6 +564,7 @@ int main(void)
 #if __has_include(<ImageKit/IKImageViewAPI.h>)
 		testView2(image);
 		testPreview(image);
+		testIndex(image);
 #else
 		printf("SKIP: IKImageView2, built without Darling's ImageKit headers\n");
 #endif
