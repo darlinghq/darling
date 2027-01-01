@@ -12,25 +12,43 @@ func expect(_ passed: Bool, _ what: String) {
 }
 
 let locale = Locale.current
+// The registered runs that pass -AppleLocale must really be in that locale.
+let arguments = CommandLine.arguments
+let pinned = arguments.firstIndex(of: "-AppleLocale").map { arguments[$0 + 1] }
 print("locale", locale.identifier)
-let fahrenheit = !locale.usesMetricSystem
-let unit: UnitTemperature = fahrenheit ? .fahrenheit : .celsius
+if let pinned { expect(locale.identifier == pinned, "locale \(locale.identifier), wanted \(pinned)") }
+
 func localized(_ value: Int) -> String {
 	let formatter = NumberFormatter()
 	formatter.locale = locale
 	return formatter.string(from: NSNumber(value: value))!
 }
-func check(_ temperature: Measurement<UnitTemperature>, _ degrees: Int) {
+func check(_ temperature: Measurement<UnitTemperature>, _ degrees: Int, _ symbol: String) {
 	let digits = temperature.formattedDigitsOnlyString()
 	let text = temperature.formattedString()
 	expect(digits == localized(degrees), "digits of \(temperature): \(digits)")
-	expect(text == localized(degrees) + (fahrenheit ? "°F" : "°C"), "text of \(temperature): \(text)")
+	expect(text.hasPrefix(localized(degrees)) && text.hasSuffix(symbol), "text of \(temperature): \(text)")
 }
-check(Measurement(value: 72.4, unit: unit), 72)
-check(Measurement(value: -12.6, unit: unit), -13)
-check(Measurement(value: -0.4, unit: unit), 0)
-check(Measurement(value: -40, unit: .celsius), -40)
-check(Measurement(value: 373.15, unit: .kelvin), fahrenheit ? 212 : 100)
+
+let defaults = UserDefaults.standard
+for (setting, unit, symbol, boiling) in [("Celsius", UnitTemperature.celsius, "°C", 100), ("Fahrenheit", .fahrenheit, "°F", 212)] {
+	defaults.set(setting, forKey: "AppleTemperatureUnit")
+	check(Measurement(value: 72.4, unit: unit), 72, symbol)
+	check(Measurement(value: -12.6, unit: unit), -13, symbol)
+	check(Measurement(value: -0.4, unit: unit), 0, symbol)
+	check(Measurement(value: 373.15, unit: .kelvin), boiling, symbol)
+}
+defaults.removeObject(forKey: "AppleTemperatureUnit")
+
+// Without a setting of the user's the region decides.
+if defaults.string(forKey: "AppleTemperatureUnit") == nil {
+	let literal = ["de_DE": "22 °C", "en_GB": "22°C", "en_BS": "72°F"]
+	if let pinned, let text = literal[pinned] {
+		let temperature = Measurement(value: 22.2, unit: UnitTemperature.celsius)
+		expect(temperature.formattedString() == text, "text in \(pinned): \(temperature.formattedString())")
+		expect(temperature.formattedDigitsOnlyString() == String(text.prefix(2)), "digits in \(pinned)")
+	}
+}
 
 let bold = AttributedString(markdown: "**bold**  text\nnext", fallback: "fallback")
 expect(String(bold.characters) == "bold  text\nnext", "markdown text: \(String(bold.characters))")
@@ -46,7 +64,7 @@ expect(start == Calendar.current.startOfDay(for: lastSecond) && start <= lastSec
 let utc = lastSecond.formattedMonthDayYear(timeZone: TimeZone(secondsFromGMT: 0)!)
 let east = lastSecond.formattedMonthDayYear(timeZone: TimeZone(secondsFromGMT: 3600)!)
 expect(utc != east, "the time zone decides the day: \(utc), \(east)")
-if locale.calendar.identifier == .gregorian, localized(2026) == "2,026" || localized(2026) == "2.026" {
+if locale.calendar.identifier == .gregorian, localized(2026) == "2026" {
 	expect(utc.contains("2026") && east.contains("2027"), "the year across midnight: \(utc), \(east)")
 }
 
@@ -70,12 +88,12 @@ func components(_ hex: String) -> [Int] {
 	expect(UIColor(hex: hex).getRed(&red, green: &green, blue: &blue, alpha: &alpha), "components of \(hex)")
 	return [red, green, blue, alpha].map { Int(($0 * 255).rounded()) }
 }
-for hex in ["#FF8800", "ff8800", "0xFF8800", " #F80 ", "#FF8800FF"] {
+for hex in ["#FF8800", "ff8800", " #F80 ", "#F80F", "#FF8800FF"] {
 	expect(components(hex) == [255, 136, 0, 255], "color \(hex)")
 }
 expect(components("#FF880080") == [255, 136, 0, 128], "alpha")
-for hex in ["", "#", "#12", "#12345", "#1234567", "zzzzzz", "+12345", "#123456789"] {
-	expect(components(hex) == [0, 0, 0, 0], "bad color \(hex)")
+for hex in ["", "#", "#12", "#12345", "#1234567", "zzzzzz", "+12345", "0xFF8800", "#123456789"] {
+	expect(components(hex) == [0, 0, 0, 255], "bad color \(hex)")
 }
 
 print(failures == 0 ? "PASS" : "\(failures) failures")

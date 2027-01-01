@@ -5,29 +5,37 @@ import Foundation
 import os
 import UIKit
 
-private func wholeDegrees(_ temperature: Measurement<UnitTemperature>) -> (number: String, unit: String) {
-	let locale = Locale.current
-	let fahrenheit = !locale.usesMetricSystem
-	let value = temperature.converted(to: fahrenheit ? .fahrenheit : .celsius).value.rounded()
-	let formatter = NumberFormatter()
-	formatter.locale = locale
-	formatter.numberStyle = .decimal
-	formatter.maximumFractionDigits = 0
+// The user's AppleTemperatureUnit comes first, then the region's unit, with the regions of Foundation's MeasurementFormatter.
+private func shownTemperature(_ temperature: Measurement<UnitTemperature>) -> Measurement<UnitTemperature> {
+	let unit: UnitTemperature
+	switch UserDefaults.standard.string(forKey: "AppleTemperatureUnit") {
+	case "Celsius": unit = .celsius
+	case "Fahrenheit": unit = .fahrenheit
+	default: unit = ["US", "PR", "BS", "KY", "PW"].contains(Locale.current.regionCode ?? "") ? .fahrenheit : .celsius
+	}
 	// Adding zero turns -0 into 0.
-	let number = formatter.string(from: NSNumber(value: value + 0)) ?? String(value + 0)
-	return (number, fahrenheit ? "°F" : "°C")
+	return Measurement(value: temperature.converted(to: unit).value.rounded() + 0, unit: unit)
 }
 
 extension Measurement where UnitType == UnitTemperature {
-	// GUESS: whole degrees Fahrenheit where the locale does not use the metric system, as in "72°F".
+	// GUESS: whole degrees with the unit, in the locale's short pattern.
 	public func formattedString() -> String {
-		let degrees = wholeDegrees(self)
-		return degrees.number + degrees.unit
+		let formatter = MeasurementFormatter()
+		formatter.locale = Locale.current
+		formatter.unitOptions = .providedUnit
+		formatter.unitStyle = .short
+		formatter.numberFormatter.maximumFractionDigits = 0
+		return formatter.string(from: shownTemperature(self))
 	}
 
 	// GUESS: the same number with neither degree sign nor unit.
 	public func formattedDigitsOnlyString() -> String {
-		wholeDegrees(self).number
+		let formatter = NumberFormatter()
+		formatter.locale = Locale.current
+		formatter.numberStyle = .decimal
+		formatter.maximumFractionDigits = 0
+		let value = shownTemperature(self).value
+		return formatter.string(from: NSNumber(value: value)) ?? String(value)
 	}
 }
 
@@ -44,6 +52,7 @@ extension AttributedString {
 }
 
 extension Date {
+	// GUESS: the day of the current calendar and its time zone.
 	public var startOfDay: Date {
 		Calendar.current.startOfDay(for: self)
 	}
@@ -65,25 +74,28 @@ extension Logger {
 	}
 }
 
+private enum Logged {
+	static let badHex: Void = NSLog("WeatherUI: UIColor(hex:) was given no color, using black")
+}
+
 extension UIColor {
-	// GUESS: RGB, RRGGBB or RRGGBBAA, with an optional "#" or "0x". Anything else gives a fully transparent black.
+	// GUESS: RGB, RGBA, RRGGBB or RRGGBBAA with an optional "#". Anything else gives opaque black.
 	public convenience init(hex: String) {
-		var digits = Substring(hex.trimmingCharacters(in: .whitespacesAndNewlines))
+		var digits = hex.trimmingCharacters(in: .whitespacesAndNewlines)
 		if digits.hasPrefix("#") {
-			digits = digits.dropFirst()
-		} else if digits.lowercased().hasPrefix("0x") {
-			digits = digits.dropFirst(2)
+			digits.removeFirst()
 		}
-		var full = String(digits)
-		if full.count == 3 {
-			full = String(full.flatMap { [$0, $0] })
+		if digits.count == 3 || digits.count == 4 {
+			digits = String(digits.flatMap { [$0, $0] })
 		}
-		if full.count == 6 {
-			full += "ff"
+		if digits.count == 6 {
+			digits += "ff"
 		}
-		var rgba: UInt32 = 0
-		if full.count == 8 && full.allSatisfy(\.isHexDigit) {
-			rgba = UInt32(full, radix: 16) ?? 0
+		var rgba: UInt32 = 0x0000_00ff
+		if digits.count == 8, digits.allSatisfy({ $0.isASCII && $0.isHexDigit }), let value = UInt32(digits, radix: 16) {
+			rgba = value
+		} else {
+			_ = Logged.badHex
 		}
 		func component(_ shift: UInt32) -> CGFloat {
 			CGFloat((rgba >> shift) & 0xff) / 255

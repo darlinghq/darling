@@ -6,7 +6,7 @@ import WeatherKit
 
 public struct WeatherConditionIcon {
 	public let name: String
-	// GUESS: one colour for each layer of the symbol, in the order of the parts of its name.
+	// GUESS: colours for the parts of the weather the symbol shows, not necessarily one for each of its layers.
 	public let palette: [UIColor]
 }
 
