@@ -135,8 +135,11 @@ static int copy_box(dhd *d, int k, const box *b) {
 	size_t ds = IOSurfaceGetBytesPerRow(s);
 	const uint8_t *src = (const uint8_t *)d->c.r + DHW_OFF_PIXELS;
 	uint32_t ss = dhw_stride(d->c.max_w);
-	for (uint32_t j = b->y0; j < b->y1; j++)
-		dhw_row_to_bgra(dst + j * ds + (size_t)b->x0 * 4, src + (size_t)j * ss + (size_t)b->x0 * 4, b->x1 - b->x0, d->c.order, d->c.alpha);
+	uint8_t row[DHW_MAX_DIM * 4]; // the region is read only through dh_shared_out, into this private row
+	for (uint32_t j = b->y0; j < b->y1; j++) {
+		dh_shared_out(row, src + (size_t)j * ss + (size_t)b->x0 * 4, (size_t)(b->x1 - b->x0) * 4);
+		dhw_row_to_bgra(dst + j * ds + (size_t)b->x0 * 4, row, b->x1 - b->x0, d->c.order, d->c.alpha);
+	}
 	IOSurfaceUnlock(s, 0, NULL);
 	return 1;
 }
