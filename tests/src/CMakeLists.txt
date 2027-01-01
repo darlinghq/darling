@@ -5371,6 +5371,10 @@ set_tests_properties(xnu_mount_table_host PROPERTIES TIMEOUT 300)
 add_test(NAME coreautolayout_engine_host COMMAND /usr/bin/env bash
 	${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/coreautolayout-engine-host.sh)
 set_tests_properties(coreautolayout_engine_host PROPERTIES TIMEOUT 1200 SKIP_RETURN_CODE 77)
+# The same engine changing what it solved against one that solves everything again
+add_test(NAME coreautolayout_solve_compare COMMAND /usr/bin/env bash
+	${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/coreautolayout-solve-compare.sh)
+set_tests_properties(coreautolayout_solve_compare PROPERTIES TIMEOUT 1200 SKIP_RETURN_CODE 77)
 
 # Foundation: tests of the foundation submodule
 foreach (name IN ITEMS nsxpc-custom-transport nsstring-resolve-symlinks-cache filecoordinator-non-file-url
