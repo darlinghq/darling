@@ -35,7 +35,8 @@ mut region-inherited provider/dh_region.c 's/VM_PROT_READ | VM_PROT_WRITE, VM_IN
 mut readonly-is-writable provider/dh_region.c 's/off, VM_PROT_READ, ro/off, VM_PROT_READ | VM_PROT_WRITE, ro/' region 'readonly: cannot'
 mut readonly-no-bounds provider/dh_region.c 's/ || n > r->size - off) return DH_E_INVAL;/) return DH_E_INVAL;/' region 'readonly: (past the end|off past)'
 mut create-not-zero-sized provider/dh_region.c 's/uint32_t n = dh_region_round(bytes);/uint32_t n = bytes % DH_REGION_UNIT ? (uint32_t)bytes : dh_region_round(bytes);/' region 'create: the size is rounded'
-mut cmap-ignores-size client/dh_client_region.c 's/&a, size, 0, VM_FLAGS_ANYWHERE/\&a, size - (16u << 10), 0, VM_FLAGS_ANYWHERE/' cregion 'a shorter entry'
+# the mapping is one 16 KiB unit short: the first case writes the region to its end and the program ends with SIGSEGV
+mut cmap-ignores-size client/dh_client_region.c 's/&a, size, 0, VM_FLAGS_ANYWHERE/\&a, size - (16u << 10), 0, VM_FLAGS_ANYWHERE/' cregion 'a shorter entry|ended early'
 mut cmap-max-prot-write client/dh_client_region.c 's/FALSE, p, p, VM_INHERIT_NONE/FALSE, p, VM_PROT_READ | VM_PROT_WRITE, VM_INHERIT_NONE/' cregion 'a read-only (mapping|entry)|a slice maps read-only'
 mut cmap-always-writable client/dh_client_region.c 's/vm_prot_t p = VM_PROT_READ | (prot \& DH_MAP_WRITE ? VM_PROT_WRITE : 0);/vm_prot_t p = VM_PROT_READ | VM_PROT_WRITE;/' cregion 'a read-only|a slice'
 mut cmap-no-arg-check client/dh_client_region.c 's/ || !size || size % (16u << 10) || !(prot \& DH_MAP_READ) || (prot \& ~(DH_MAP_READ | DH_MAP_WRITE))) return DH_E_INVAL;/) return DH_E_INVAL;/' cregion 'size 0|off the unit|prot 0|write without|unknown prot'
@@ -59,7 +60,8 @@ mut chan-leave-keeps client/dh_client_chan.c '/^void dh_cchan_leave/,/^}/s/if (l
 mut chan-remove-keeps client/dh_client_chan.c '/^void dh_cchan_remove/,/^}/s/if (last) destroy(c);/(void)last;/' cross '40 rounds|close: the client.s mapping|close: the provider gives'
 mut chan-map-no-refcount client/dh_client_chan.c 's/else if (g->maps) g->maps++;/else if (g->maps) r = DH_E_LIMIT;/' cross 'map: a second map'
 mut chan-unmap-probes client/dh_client_chan.c '/^int32_t dh_unmap/,/^}/s/dh_conn_check(conn, 0)/dh_conn_check(conn, 1)/' kill 'unmap still works'
-mut chan-add-no-probe client/dh_client_chan.c 's/if ((r = dh_cregion_map(c->reg\[i\].entry, c->reg\[i\].size, c->reg\[i\].prot, \&a))) break;/if (0) break;/' table 'add: an entry shorter|add: a read-only entry'
+# nothing is mapped and the address is given out all the same: the first use of it is a SIGSEGV
+mut chan-add-no-probe client/dh_client_chan.c 's/if ((r = dh_cregion_map(c->reg\[i\].entry, c->reg\[i\].size, c->reg\[i\].prot, \&a))) break;/if (0) break;/' table 'add: an entry shorter|add: a read-only entry|ended early'
 mut chan-sync-no-bounds client/dh_client_chan.c 's/ || offset > g->size || bytes > g->size - offset) r = DH_E_INVAL;/) r = DH_E_INVAL;/' cross 'sync: (past|an offset)'
 mut chan-internal-visible client/dh_client_chan.c '/^int32_t dh_map/,/^}/s/if (!g || g->internal)/if (!g)/' table 'internal: dh_map'
 mut chan-free-kind-twice client/dh_client_chan.c 's/if (c->free_kind) c->free_kind(c->kind);/if (c->free_kind) { c->free_kind(c->kind); c->free_kind(c->kind); }/' table 'free_kind|leave: the last|add: a failed'
@@ -80,11 +82,13 @@ mut table-duplicate-ignores-conn client/dh_client_chan.c 's/if (o->conn == conn 
 mut ring-no-conn-check client/dh_client_chan.c 's/if (r == DH_E_PROVIDER_GONE) { int32_t g = dh_conn_check(c->conn, 1); return g ? g : DH_E_HANDLE; }/if (r == DH_E_PROVIDER_GONE) return r;/' policy 'ring'
 mut ring-closing-unchecked client/dh_client_chan.c '/^int32_t dh_cchan_ring/,/^}/s/if (dh_cchan_closing(c)) return DH_E_HANDLE;//' policy 'ring: after this process closed'
 mut wait-no-pass-on client/dh_client_chan.c 's/if (dh_cchan_closing(c)) { dh_bell_ring(c->rx\[which\]); return DH_E_HANDLE; }/if (dh_cchan_closing(c)) return DH_E_HANDLE;/' policy 'two waiters on one bell'
-mut wait-no-probe-at-zero client/dh_client_chan.c 's/if ((r = dh_conn_check(c->conn, 1))) return r;//' policy 'timeout 0'
+# this check is also the only one that ends a wait for ever on a dead provider: the mode runs into its time limit
+mut wait-no-probe-at-zero client/dh_client_chan.c 's/if ((r = dh_conn_check(c->conn, 1))) return r;//' policy 'timeout 0|ended early'
 mut disconnect-no-notice-poll client/dh_client.c '/^int32_t dh_disconnect/,/^}/s/^\tpoll_notice(s);.*$//' policy 'dh_disconnect as the first call'
 mut bell-free-dead-tx client/dh_client_chan.c 's/^\tdrop_send(\*tx); \/\/ before the receive right.*$/\tif (*tx != MACH_PORT_NULL) mach_port_mod_refs(self(), *tx, MACH_PORT_RIGHT_SEND, -1);/' table 'dead name'
 # the ring of a killed provider: a dead bell must end in HANDLE (then PROVIDER_GONE on the next request with a reply) or PROVIDER_GONE, and never in a result that lets the caller ring on
-mut ring-dead-bell-says-ok client/dh_client_chan.c 's/return g ? g : DH_E_HANDLE;/(void)g; return DH_OK;/' killring "200 kills"
+# the ringer never learns that the bell is dead and rings on in each of the 200 kills: the mode runs into its time limit
+mut ring-dead-bell-says-ok client/dh_client_chan.c 's/return g ? g : DH_E_HANDLE;/(void)g; return DH_OK;/' killring "200 kills|ended early"
 # a guest port (the client's bell) the provider never releases: it is a dead name once the client is gone, and arm64 counts dead names exactly
 mut provider-guest-port-kept tests/region_kind.c 's/^\tmach_port_deallocate(self(), s->cb\[0\]); mach_port_deallocate(self(), s->cb\[1\]);/\tmach_port_deallocate(self(), s->cb[1]);/' cross "provider's references are back"
 # the closing flag as a plain store, which only TSan can see; its report also proves that region.sh finds a report in the log the test writes to
