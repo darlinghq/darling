@@ -47,7 +47,7 @@ record() {
 	) || { fail "seam does not build for $tree"; return 1; }
 	run_test 900 "$dir.exe" "$clips" >"$out" 2>"$out.err"
 	local rc=$?
-	[ $rc -eq 0 ] || { fail "seam exited $rc: $(grep -E 'missing|unreadable' "$out" | head -3) $(tail -3 "$out.err")"; return 1; }
+	[ $rc -eq 0 ] || { fail "seam exited $rc: $(grep -E 'missing|unreadable' "$out" | head -3) $(grep -m1 Sanitizer "$out.err") $(tail -3 "$out.err")"; return 1; }
 }
 
 [ -d "$clips" ] && [ -n "$VT_CLIPS" ] || make_clips "$clips"
@@ -62,7 +62,7 @@ check)
 	record "$frameworks" "$work/c.txt" sanitize && { cmp -s "$work/a.txt" "$work/c.txt" || fail "the sanitizer run prints something else"; }
 	echo "$(wc -l <"$work/a.txt") lines, $n callbacks"
 	finish seam ;;
-run) record "$frameworks" "$2" || exit 1 ;;
+run) record "$frameworks" "$2" "$VT_SEAM_SANITIZE" || exit 1 ;;
 diff)
 	record "$2" "$work/a.txt" && record "$3" "$work/b.txt" || exit 1
 	diff "$work/a.txt" "$work/b.txt" && echo "same: $(wc -l <"$work/a.txt") lines" ;;
