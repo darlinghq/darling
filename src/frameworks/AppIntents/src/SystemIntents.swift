@@ -45,8 +45,8 @@ public protocol DeleteIntent: SystemIntent {
     var entities: [Entity] { get }
 }
 
-// The protocols and enumerations from here to IntentSystemContext are not in the public SDK; the names are those Notes
-// imports.
+// The protocols and enumerations from here to ChangeBinarySettingIntent are not in the public SDK; the names are those
+// Notes imports.
 // GUESS: their versions, what their members mean, the order of the cases, and their raw values and display texts.
 
 /// An intent that creates an entity.
