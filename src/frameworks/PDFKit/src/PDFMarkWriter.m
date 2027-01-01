@@ -20,6 +20,8 @@
 
 // GUESS: far deeper than a real page tree is.
 static const int maximumTreeDepth = 64;
+// GUESS: far more annotations than a real file has.
+static const NSUInteger maximumEntriesWritten = 1000000;
 
 @implementation DarlingPDFMark
 
@@ -65,8 +67,9 @@ static BOOL allowsAnnotations(O2PDFDictionary *catalog)
     return level == 3;
 }
 
-// The references to the pages, in order. NO for a tree that is not sound.
-static BOOL collectPages(O2PDFObject *node, NSMutableArray *pages, NSUInteger limit, int depth)
+// The references to the pages, in order. NO for a tree that is not sound; malformed input is bounded.
+static BOOL collectPages(O2PDFObject *node, NSMutableArray *pages, NSUInteger limit, NSMutableIndexSet *nodes,
+                         int depth)
 {
     if (depth > maximumTreeDepth || [node objectTypeNoParsing] != O2PDFObjectType_R)
         return NO;
@@ -82,8 +85,12 @@ static BOOL collectPages(O2PDFObject *node, NSMutableArray *pages, NSUInteger li
         [pages addObject: node];
         return YES;
     }
+    NSUInteger number = [(O2PDFObject_R *) node objectNumber];
+    if ([nodes containsIndex: number])
+        return NO;
+    [nodes addIndex: number];
     for (NSUInteger i = 0; i < [kids count]; i++) {
-        if (!collectPages([kids objectAtIndex: i], pages, limit, depth + 1))
+        if (!collectPages([kids objectAtIndex: i], pages, limit, nodes, depth + 1))
             return NO;
     }
     return YES;
@@ -236,7 +243,7 @@ static O2PDFArray *annotationsOfPage(O2PDFDictionary *page)
 
 // Adds the marks of one page to the update. Returns how many entries /Annots had before, or -1 with the reason.
 static long addToPage(O2PDFDocument *document, O2PDFUpdate *update, O2PDFObject_R *pageReference, NSArray *marks,
-                      NSString **reason)
+                      NSUInteger *room, NSString **reason)
 {
     O2PDFDictionary *page = (O2PDFDictionary *) [pageReference realObject];
     O2PDFArray *before = annotationsOfPage(page);
@@ -244,6 +251,12 @@ static long addToPage(O2PDFDocument *document, O2PDFUpdate *update, O2PDFObject_
         *reason = @"a page of the file is damaged (/Annots)";
         return -1;
     }
+    // malformed input is bounded
+    if ([before count] > *room) {
+        *reason = @"the file has too many annotations to be saved";
+        return -1;
+    }
+    *room -= [before count];
     O2PDFArray *annotations = [O2PDFArray pdfArray];
     for (NSUInteger i = 0; i < [before count]; i++)
         [annotations addObject: [before objectAtIndex: i]];
@@ -306,7 +319,7 @@ NSData *DarlingPDFWriteMarks(O2PDFDocument *document, NSArray *marks, NSString *
 
     NSMutableArray *pages = [NSMutableArray array];
     NSUInteger count = [document pageCount];
-    if (!collectPages([[document catalog] rawObjectForKey: "Pages"], pages, count, 0) || [pages count] != count)
+    if (!collectPages([[document catalog] rawObjectForKey: "Pages"], pages, count, [NSMutableIndexSet indexSet], 0) || [pages count] != count)
         return fail(reason, @"the file's page tree is damaged");
 
     // by page index, in the order the marks were given
@@ -326,6 +339,7 @@ NSData *DarlingPDFWriteMarks(O2PDFDocument *document, NSArray *marks, NSString *
     }
 
     NSMutableArray *had = [NSMutableArray array];
+    NSUInteger room = maximumEntriesWritten;
     for (NSNumber *key in marked) {
         NSUInteger index = [key unsignedIntegerValue];
         O2PDFObject_R *reference = [pages objectAtIndex: index];
@@ -335,7 +349,7 @@ NSData *DarlingPDFWriteMarks(O2PDFDocument *document, NSArray *marks, NSString *
         // the page that is shown, and no other one
         if (uses != 1 || [reference realObject] != (O2PDFObject *) [[document pageAtNumber: index + 1] dictionary])
             return fail(reason, @"the file's page tree is damaged");
-        long before = addToPage(document, update, reference, [byPage objectForKey: key], reason);
+        long before = addToPage(document, update, reference, [byPage objectForKey: key], &room, reason);
         if (before < 0)
             return nil;
         [had addObject: [NSNumber numberWithLong: before]];

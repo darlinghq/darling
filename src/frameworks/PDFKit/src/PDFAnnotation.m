@@ -872,7 +872,8 @@ static NSArray *dashPattern(id value)
                 changed = YES;
             }
         }
-        if ([changes objectForKey: PDFAnnotationKeyAppearanceDictionary] && _darlingState->appearance)
+        if ([changes objectForKey: PDFAnnotationKeyAppearanceDictionary]
+                && (_darlingState->appearance || _darlingState->states))
             _darlingState->touched = YES;
         if (drops && _darlingState->appearance) {
             _darlingState->appearance = NULL;

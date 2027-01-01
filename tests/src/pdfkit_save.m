@@ -337,6 +337,57 @@ static void testFiles(NSData *base)
     [files removeItemAtPath: folder error: NULL];
 }
 
+// A file of `pages` pages; `more` goes into the /Kids of the node above them and may refer to object 5.
+static NSData *largeFile(int pages, int entries, NSString *more)
+{
+    NSMutableString *kids = [NSMutableString string], *annotations = [NSMutableString stringWithString: @"["];
+    for (int i = 0; i < pages; i++)
+        [kids appendFormat: @"%d 0 R ", 6 + i];
+    for (int i = 0; i < entries; i++)
+        [annotations appendString: @"4 0 R "];
+    [annotations appendString: @"]"];
+    NSMutableArray *bodies = [NSMutableArray arrayWithObjects: @"<< /Type /Catalog /Pages 2 0 R >>",
+        [NSString stringWithFormat: @"<< /Type /Pages /Kids [%@ %@] /Count %d >>", kids, more, pages], annotations,
+        SQUARE, @"<< /Type /Pages /Parent 2 0 R /Kids [] /Count 0 >>", nil];
+    for (int i = 0; i < pages; i++)
+        [bodies addObject: @"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Annots 3 0 R >>"];
+    NSMutableData *data = [NSMutableData dataWithBytes: "%PDF-1.6\n" length: 9];
+    NSMutableString *table = [NSMutableString stringWithFormat: @"xref\n0 %lu\n0000000000 65535 f \n",
+        (unsigned long) [bodies count] + 1];
+    for (NSUInteger i = 0; i < [bodies count]; i++) {
+        [table appendFormat: @"%010lu 00000 n \n", (unsigned long) [data length]];
+        [data appendData: [[NSString stringWithFormat: @"%lu 0 obj\n%@\nendobj\n", (unsigned long) i + 1,
+            [bodies objectAtIndex: i]] dataUsingEncoding: NSASCIIStringEncoding]];
+    }
+    size_t xref = [data length];
+    [data appendData: [[NSString stringWithFormat: @"%@trailer\n<< /Size %lu /Root 1 0 R >>\nstartxref\n%zu\n%%%%EOF\n",
+        table, (unsigned long) [bodies count] + 1, xref] dataUsingEncoding: NSASCIIStringEncoding]];
+    return data;
+}
+
+// Malformed input is bounded, and a page with very many annotations is still saved.
+static void testBounds(void)
+{
+    PDFDocument *document = open_(largeFile(1, 10000, @""));
+    addMark(document, @"Highlight", 10, 50);
+    NSData *saved = [document dataRepresentation];
+    expect("a large page is saved with the mark", saved != nil
+        && [[[open_(saved) pageAtIndex: 0] annotations] count] == 2);
+
+    // malformed input is bounded
+    document = open_(largeFile(101, 10000, @""));
+    for (int i = 0; i < 101; i++) {
+        PDFAnnotation *mark = addMark(document, @"Highlight", 10, 50);
+        [[document pageAtIndex: 0] removeAnnotation: mark];
+        [[document pageAtIndex: i] addAnnotation: mark];
+    }
+    expect("a save beyond the limit is refused", [document dataRepresentation] == nil);
+
+    document = open_(largeFile(1, 1, @"5 0 R 5 0 R"));
+    addMark(document, @"Highlight", 10, 50);
+    expect("a page tree that is not sound is refused", [document dataRepresentation] == nil);
+}
+
 int main(void)
 {
     NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
@@ -346,6 +397,7 @@ int main(void)
     testShapes(base);
     testActions(base);
     testLocked();
+    testBounds();
     testFiles(base);
     printf("%s (%d failed)\n", failures == 0 ? "PASSED" : "FAILED", failures);
     [pool drain];
