@@ -107,7 +107,7 @@ REQ = set(a for a in os.environ.get("REQUIRE", "").split(",") if a)
 HOST = subprocess.run(["/bin/bash", "-c", '. "$1"; echo "$HOST_ARCH"', "-", os.path.join(REPO, "src/startup/mldr/macos/host/host_arch.sh")],
                       capture_output=True, text=True, check=True).stdout.strip()
 # the test scripts must not fail on a skip of their own, nor run another selection of rows
-ENV = {k: v for k, v in os.environ.items() if k not in ("REQUIRE", "D_ONLY")}
+ENV = {k: v for k, v in os.environ.items() if k not in ("REQUIRE", "D_ONLY", "DMAC_TEST_CASE")}
 
 # a run hit the test's own alarm (142) or the engine's: a slow machine, not the mutation
 TIMEOUT = re.compile(r"(status |exited |rc=)142|ran too long")
@@ -186,6 +186,9 @@ with ThreadPoolExecutor(JOBS) as pool: # each run has its own dir; DMAC_TEST_JOB
     rows = list(dict.fromkeys((p[3], p[1]) for p in PROBES if not (p[1] and missing(p[1]))))
     good = build(os.path.join(scratch, "base"))
     broken = dict(zip(rows, pool.map(lambda k: baseline_error(*rows[k], *run(*rows[k], good, os.path.join(scratch, "base%d" % k))), range(len(rows)))))
+    killed = skipped = 0
     for failed, line in pool.map(probe, range(len(PROBES))):
         print(line, flush=True); fails += failed
+        killed += line.startswith("probe killed"); skipped += line.startswith("SKIP")
+print("probes: %d killed, %d skipped, %d failed of %d" % (killed, skipped, fails, len(PROBES)))  # ci.sh shows this last line
 sys.exit(1 if fails else 0)
