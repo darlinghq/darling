@@ -735,6 +735,9 @@ if (TARGET iigs_guest)
 	add_test(NAME iigs_launcher_i386 COMMAND python3 -I "${CMAKE_SOURCE_DIR}/tests/iigs/check_launcher.py"
 		${DARLING_TEST_RUNNER} $<TARGET_FILE:LaunchIIgsApp>)
 	set_tests_properties(iigs_launcher_i386 PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
+	# open and the applications of the Apple IIgs; needs a display
+	add_test(NAME iigs_open COMMAND python3 -I "${CMAKE_SOURCE_DIR}/tests/iigs/check_open.py" ${DARLING_TEST_RUNNER} $<TARGET_FILE:open>)
+	set_tests_properties(iigs_open PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
 endif()
 
 # libsystem_kernel: <file>/..namedfork/rsrc, also of files on a mounted MFS image
@@ -8743,6 +8746,8 @@ darling_guest_test(avfaudio_unit_nodes LIBRARIES Foundation AVFAudio CoreAudio)
 
 # LaunchServices: the single-file applications of the classic system and their documents
 darling_guest_test(launchservices_classic_documents ARC ARCHS x86_64 LIBRARIES CoreServices)
+# and those of the Apple IIgs
+darling_guest_test(launchservices_iigs_applications ARC ARCHS x86_64 LIBRARIES CoreServices)
 
 # the CPU counts in the commpage are those of the sysctls
 darling_guest_test(commpage_cpu_count ARCHS x86_64 i386 arm64)

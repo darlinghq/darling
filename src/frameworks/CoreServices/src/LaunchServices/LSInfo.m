@@ -21,6 +21,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <LaunchServices/LaunchServices.h>
 #include <CarbonCore/MacErrors.h>
 #include "LSClassic.h"
+#include "LSIIgs.h"
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -648,8 +649,8 @@ OSStatus LSGetApplicationForURL(CFURLRef inURL, LSRolesMask inRoleMask, FSRef *o
 	NSNumber* isDirectory = nil;
 	NSString* type = nil;
 	// A single-file application of the classic system is its own application too (macOS 10.14.4: a file of Finder type
-	// 'APPL' without an extension; tested by tests/launchservices-application-bundle-handler.m).
-	if ([url isFileURL] && _LSIsClassicApplicationURL(inURL))
+	// 'APPL' without an extension; tested by tests/launchservices-application-bundle-handler.m), and so is one of the Apple IIgs.
+	if ([url isFileURL] && _LSIsSingleFileApplicationURL(inURL))
 	{
 		if (outAppURL)
 			*outAppURL = (CFURLRef) CFRetain(inURL);
@@ -1575,6 +1576,8 @@ OSStatus LSCopyItemInfoForURL(CFURLRef inURL, LSRequestedInfo inWhichInfo, LSIte
 			// A single-file application of the classic system (Finder type 'APPL').
 			if (_LSIsClassicApplicationURL(inURL))
 				outItemInfo->flags |= kLSItemInfoIsApplication | kLSItemInfoIsClassicApp;
+			else if (_LSIsIIgsApplicationURL(inURL))
+				outItemInfo->flags |= kLSItemInfoIsApplication;
 		}
 		const char *slash = strrchr((const char *) path, '/');
 		if ((slash ? slash[1] : path[0]) == '.')
