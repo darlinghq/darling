@@ -105,6 +105,8 @@ defaults and the host libSystem are the D0 reference (stdout, stderr and exit st
   - A changed zone file: the platform is told by notifyd and reads it again; we are not. With TZ unset, a new `/etc/localtime` (its modification time) is noticed. With TZ set, the loaded copy stays until TZ names something else. Truncating or rewriting the file cannot fault, since it was read into memory, not mapped.
   - A `tm_zone` points into the loaded zone's abbreviation table, which the next zone overwrites: no fault, but an old `struct tm` then shows other letters. The platform's `tm_zone` also changes after `tzset` (it shows the new zone's name), but not necessarily to the same text.
   - A TZ rule whose name has 511 letters and whose DST name is empty indexes one byte past the abbreviation table upstream. `libc/darling-patches/0002` gives the DST name the empty string instead. The platform has the same read: it shows the same empty name, unless a zone file with leap entries was loaded before, when it shows their bytes and we do not.
+  - A successful `tzset` for a TZ value that names no zone file can leave `errno` 2 (upstream code).
+  - `tzload` leaks the open zone file when its buffer allocation fails (upstream code).
   - A TZ value of more than 255 bytes is parsed again on every call, so `localtime_r` is slow with one (the platform too).
   - `tzset` and `localtime_r` share one lock that is not a reader/writer lock: concurrent `localtime_r` calls wait for each other.
   - `strftime` reads `tzname`, `timezone` and the name table after `tzset` without that lock, so a concurrent `TZ` change can mix two zones.
