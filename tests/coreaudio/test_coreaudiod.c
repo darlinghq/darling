@@ -1,4 +1,4 @@
-// Copyright (C) 2027 Lê Đình Quốc Hưng (@bobbyshop-vui)
+// Made by Lê Đình Quốc Hưng @bobbyshop-vui
 //
 // Talks to coreaudiod like the CoreAudio of a simulator runtime does (src/CoreAudio/coreaudiod/PROTOCOL.md): objects and
 // their properties, an aggregate device, and the I/O of a context. It plays silence on the default device.

@@ -1,7 +1,7 @@
 /*
  This file is part of Darling.
 
- Copyright (C) 2027 Lê Đình Quốc Hưng (@bobbyshop-vui)
+ Made by Lê Đình Quốc Hưng @bobbyshop-vui
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by

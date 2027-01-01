@@ -1,6 +1,6 @@
 # The protocol of com.apple.audio.audiohald
 
-Copyright (C) 2027 Lê Đình Quốc Hưng (@bobbyshop-vui)
+Made by Lê Đình Quốc Hưng @bobbyshop-vui
 
 On macOS, programs reach audio devices through a service, `com.apple.audio.audiohald`. Darling's own CoreAudio does not
 need one: it talks to the sound server of Linux inside each program. The CoreAudio of a simulator runtime does, because it
