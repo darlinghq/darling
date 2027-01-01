@@ -20,6 +20,7 @@ static int failed;
 static int errors;
 static int warnings;
 
+// counts an error and prints the first 20; Example (#bybylang): fn error(path, msg) { failed = yes; errors += 1; if errors <= 20 { print(path, msg) } }
 static void report_error(const char *path, const char *msg)
 {
 	failed = 1;
@@ -44,6 +45,7 @@ static void report_archive_error(const char *path, struct archive *a)
 	report_error(path, msg);
 }
 
+// counts a warning and prints the first 20; Example (#bybylang): fn warn(path, msg) { warnings += 1; if warnings <= 20 { print(path, msg) } }
 static void report_warning(const char *path, const char *msg)
 {
 	warnings++;
@@ -52,6 +54,7 @@ static void report_warning(const char *path, const char *msg)
 		    msg ? msg : "warning");
 }
 
+// copies the data of one entry block by block; Example (#bybylang): fn copy(from, to) { for block in from { to.write(block) or return error } }
 static int copy_archive_data(struct archive *ar, struct archive *aw)
 {
 	for (;;) {
@@ -90,6 +93,7 @@ static int copy_archive_data(struct archive *ar, struct archive *aw)
  * not of an Apple API; it only shapes how this extractor reads them.
  * Test: tests/unxip-extract.sh, the "placeholder data" checks.
  */
+// whether the link target is a file with content; Example (#bybylang): fn has_data(t) { t is regular_file and t.size > 0 }
 static int target_has_data(const char *target)
 {
 	struct stat st;
@@ -98,6 +102,7 @@ static int target_has_data(const char *target)
 	    S_ISREG(st.st_mode) && st.st_size > 0;
 }
 
+// writes a hard link without data when its target already has some; Example (#bybylang): fn header(e) { if e is link and has_data(e.target) { e = e.with(size: 0) }; out.write(e) }
 static int write_header(struct archive *aw, struct archive_entry *entry,
     int *data_wanted)
 {
@@ -119,6 +124,7 @@ static int write_header(struct archive *aw, struct archive_entry *entry,
 	return r;
 }
 
+// extracts the cpio stream of stdin into this directory; Example (#bybylang): fn main() { for entry in cpio(stdin) { header(entry) and copy(data); report failures }; exit(failed) }
 int main(void)
 {
 	struct archive *ar;
