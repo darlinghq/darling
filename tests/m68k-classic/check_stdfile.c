@@ -991,7 +991,7 @@ static void dialog_tests(void)
 		begin((struct step[]){ { S_ITEM, 3 } }, 1);
 		classic_sf_SFGetFile(0, NULL, NULL, -1, types, (void *)dhook, sf);
 		CHECK("scroll bar: a control over item 8 of the open dialog, inactive for a short list", scroll_bar.made && scroll_bar.max == 0
-			&& scroll_bar.drawn > 0 && !memcmp(scroll_bar.box, dlgs[0].item[7].box, 8));
+			&& !memcmp(scroll_bar.box, dlgs[0].item[7].box, 8));
 		v = (int16_t)classic_get16(dlgs[0].item[7].box) + 5;
 		h = (int16_t)classic_get16(dlgs[0].item[7].box + 2) + 5;
 		cat_many = 20;
