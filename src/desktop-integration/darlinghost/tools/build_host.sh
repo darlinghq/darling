@@ -15,7 +15,7 @@ mkdir -p "$OUT"
 CF=(-arch "$ARCH" -O2 -Wall -Wextra -Werror -I"$HERE/include" -I"$HERE/provider" -I"$MS" "$@")
 W="$HERE/provider/window"
 clang "${CF[@]}" -DDH_ONSCREEN -I"$W" -fobjc-arc "$HERE/provider/dh_provider.c" "$HERE/provider/dh_bootstrap_raw.c" "$HERE/provider/dh_region.c" \
-	"$W/dh_window.c" "$W/dh_window_draw.c" "$W/dh_draw.c" "$W/dh_window_screen.m" "$W/dh_window_menu.m" -framework AppKit -framework QuartzCore -framework IOSurface -o "$OUT/dh-provider"
+	"$W/dh_window.c" "$W/dh_window_draw.c" "$W/dh_draw.c" "$W/dh_window_screen.m" "$W/dh_window_menu.m" -framework AppKit -framework Carbon -framework QuartzCore -framework IOSurface -o "$OUT/dh-provider"
 clang "${CF[@]}" "$HERE/provider/dh_run.c" "$HERE/provider/dh_bootstrap_raw.c" \
 	"$MS/machsrv.c" "$MS/xpc_lookup.c" "$MS/xpc_dict.c" "$MS/proxy.c" -o "$OUT/dh-run"
 for b in dh-provider dh-run; do codesign -s - -f "$OUT/$b"; done

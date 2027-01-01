@@ -1,27 +1,31 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // dh_window_screen: see dh_window_screen.h. ARC. One DHSWindow per window; lock guards what belongs to the dh_window (win, d), which dhs_close
-// clears: a block that main runs later finds them gone. Not done yet: input methods (DH_EV_TEXT), a move to another screen.
+// clears: a block that main runs later finds them gone. Input is dh_host_input.h (pointer, keys, scroll, input methods through NSTextInputClient). Not done
+// yet: a move to another screen.
 #import <AppKit/AppKit.h>
 #import <QuartzCore/QuartzCore.h>
 #include <math.h>
 #include <os/lock.h>
 #include "dh_log.h"
+#include "dh_host_input.h"
 #include "dh_window_menu.h"
 #include "dh_window_screen.h"
 
+@class DHSView;
 @interface DHSWindow : NSObject <NSWindowDelegate> {
 @public
 	os_unfair_lock lock;
 	dhd *d; void *win; void (*event)(void *, const dh_event *); void (*wake)(void *);
 	dhw_set_body todo[DH_WSET_HIDE + 1]; uint32_t asked; // the newest request of each kind that main has not done yet (bits 1 << what), so a guest cannot pile up work
-	NSWindow *nsw; NSView *view; // main only from here on
+	NSWindow *nsw; DHSView *view; // main only from here on
 	uint32_t conn; int popup; // of which connection; a menu window
-	uint32_t w, h, scale, max_w, max_h, buttons;
+	uint32_t w, h, scale, max_w, max_h;
 	int32_t px, py; int placed, setting, moved, resized; // the corner the program knows; it has set one; its frame is being set; MOVE, RESIZE was sent since
-	uint64_t down[4]; // the keys whose KEY_DOWN was sent
+	dhi_state st; int dropText; // main only: what the guest has of the input; a hidden window takes no more text
 }
 @end
-@interface DHSView : NSView { @public __weak DHSWindow *o; }
+@interface DHSView : NSView <NSTextInputClient> { @public __weak DHSWindow *o; NSMutableString *marked; NSMutableArray<NSString *> *texts; dhi_im im; NSEvent *curKey; BOOL inKey; }
+- (void)commitText; // the input method commits what it has, then what is left is discarded
 @end
 
 static int activates = 1; // set once, before the loop runs
@@ -43,16 +47,7 @@ static void popups_check(void) { // the ones that may not stay go, and their pro
 	for (DHSWindow *o in [all copy]) if (o->popup && o->nsw.visible && !popup_ok(o)) { [o->nsw orderOut:nil]; [o windowShouldClose:o->nsw]; }
 }
 static void popups_check_soon(void) { dispatch_async(dispatch_get_main_queue(), ^{ popups_check(); }); } // after the next window has the keyboard
-static uint32_t mods_of(NSEventModifierFlags f) {
-	return (f & NSEventModifierFlagShift ? DH_MOD_SHIFT : 0) | (f & NSEventModifierFlagControl ? DH_MOD_CTRL : 0) | (f & NSEventModifierFlagOption ? DH_MOD_ALT : 0)
-	     | (f & NSEventModifierFlagCommand ? DH_MOD_CMD : 0) | (f & NSEventModifierFlagCapsLock ? DH_MOD_CAPS : 0);
-}
-static int32_t scalar_of(NSString *s) { // the first scalar; 0 for none and for AppKit's function key range
-	if (!s.length) return 0;
-	uint32_t c = [s characterAtIndex:0];
-	if (c >= 0xD800 && c < 0xDC00 && s.length > 1) c = 0x10000 + ((c - 0xD800) << 10) + ([s characterAtIndex:1] - 0xDC00u);
-	return c > 0x10FFFF || (c >= 0xD800 && c < 0xE000) || (c >= 0xF700 && c <= 0xF8FF) ? 0 : (int32_t)c;
-}
+static CGSize view_size(DHSView *v) { return v.bounds.size; }
 
 @implementation DHSWindow
 - (void)send:(dh_event)e at:(NSTimeInterval)t {
@@ -61,27 +56,31 @@ static int32_t scalar_of(NSString *s) { // the first scalar; 0 for none and for 
 	if (win) event(win, &e);
 	os_unfair_lock_unlock(&lock);
 }
-- (void)mouse:(NSEvent *)ev type:(uint32_t)type code:(uint32_t)code {
-	NSPoint p = [view convertPoint:ev.locationInWindow fromView:nil]; NSSize sz = view.bounds.size;
-	if (sz.width <= 0 || sz.height <= 0) return;
-	double x = floor(p.x * w / sz.width), y = floor((sz.height - p.y) * h / sz.height);
-	int inside = x >= 0 && y >= 0 && x < w && y < h;
-	dh_event e = { .type = type, .flags = inside ? DH_EVF_INSIDE : 0, .x = (int32_t)fmin(fmax(x, 0), w - 1.0), .y = (int32_t)fmin(fmax(y, 0), h - 1.0), .code = code, .mods = mods_of(ev.modifierFlags) };
-	[self send:e at:ev.timestamp];
+- (void)sendEvents:(const dh_event *)ev count:(int)n {
+	os_unfair_lock_lock(&lock);
+	if (win) for (int i = 0; i < n; i++) event(win, &ev[i]);
+	os_unfair_lock_unlock(&lock);
 }
-- (void)key:(uint32_t)code down:(int)dn x:(int32_t)x y:(int32_t)y flags:(uint32_t)fl event:(NSEventModifierFlags)m at:(NSTimeInterval)t {
-	if (code > 255) return;
-	uint64_t bit = 1ull << (code & 63); int had = !!(down[code >> 6] & bit);
-	if (!dn && !had) return;
-	if (dn) down[code >> 6] |= bit; else down[code >> 6] &= ~bit;
-	[self send:(dh_event){ .type = dn ? DH_EV_KEY_DOWN : DH_EV_KEY_UP, .flags = fl, .x = x, .y = y, .code = code, .mods = mods_of(m) } at:t];
+- (void)input:(NSEvent *)ev { // a pointer event or a scroll: dh_host_input.h decides what the guest sees
+	NSPoint p = [view convertPoint:ev.locationInWindow fromView:nil];
+	dh_event o[DHI_OUT_MAX]; int n = dhi_event(&st, ev, p, view.bounds.size, scale, (uint64_t)(ev.timestamp * 1e9), DHI_KEY_PLAIN, o);
+	[self sendEvents:o count:n];
 }
-- (BOOL)windowShouldClose:(NSWindow *)s { (void)s; [self send:(dh_event){ .type = DH_EV_CLOSE_REQUEST } at:NSProcessInfo.processInfo.systemUptime]; return NO; } // the program decides
-- (void)windowDidBecomeKey:(NSNotification *)n { (void)n; [self send:(dh_event){ .type = DH_EV_FOCUS, .code = 1, .mods = mods_of(NSEvent.modifierFlags) } at:NSProcessInfo.processInfo.systemUptime]; }
+- (BOOL)windowShouldClose:(NSWindow *)s { // the program decides: the method commits first, and the window may go on living and typing
+	(void)s; [view commitText];
+	[self send:(dh_event){ .type = DH_EV_CLOSE_REQUEST } at:NSProcessInfo.processInfo.systemUptime];
+	if (nsw.keyWindow && activates) [view.inputContext activate];
+	return NO;
+}
+- (void)windowDidBecomeKey:(NSNotification *)n {
+	(void)n; if (activates) [view.inputContext activate];
+	dh_event o[DHI_OUT_MAX]; int k = dhi_focus_gained(&st, NSEvent.modifierFlags, (uint64_t)(NSProcessInfo.processInfo.systemUptime * 1e9), o);
+	[self sendEvents:o count:k];
+}
 - (void)windowDidResignKey:(NSNotification *)n {
-	(void)n; NSTimeInterval t = NSProcessInfo.processInfo.systemUptime;
-	for (uint32_t k = 0; k < 256; k++) [self key:k down:0 x:0 y:0 flags:0 event:0 at:t];
-	[self send:(dh_event){ .type = DH_EV_FOCUS } at:t];
+	(void)n; [view commitText]; // the text of a method goes out before FOCUS 0
+	dh_event o[DHI_OUT_MAX]; int k = dhi_focus_lost(&st, (uint64_t)(NSProcessInfo.processInfo.systemUptime * 1e9), o);
+	[self sendEvents:o count:k];
 	popups_check_soon();
 }
 - (void)windowDidMiniaturize:(NSNotification *)n { (void)n; popups_check(); }
@@ -115,33 +114,75 @@ static int32_t scalar_of(NSString *s) { // the first scalar; 0 for none and for 
 @implementation DHSView
 - (BOOL)acceptsFirstResponder { return YES; }
 - (BOOL)acceptsFirstMouse:(NSEvent *)e { (void)e; return YES; }
-- (void)press:(NSEvent *)e code:(uint32_t)c { DHSWindow *s = o; if (!s || c > 31) return; s->buttons |= 1u << c; if (!s->popup) typed_to = s; [s mouse:e type:DH_EV_MOUSE_DOWN code:c]; }
-- (void)lift:(NSEvent *)e code:(uint32_t)c { DHSWindow *s = o; if (!s || c > 31 || !(s->buttons & 1u << c)) return; s->buttons &= ~(1u << c); [s mouse:e type:DH_EV_MOUSE_UP code:c]; }
-- (void)drag:(NSEvent *)e code:(uint32_t)c { DHSWindow *s = o; if (s && c <= 31 && (s->buttons & 1u << c)) [s mouse:e type:DH_EV_MOUSE_DRAG code:c]; }
+- (void)press:(NSEvent *)e code:(uint32_t)c { DHSWindow *s = o; if (!s || c > 31) return; if (!s->popup) typed_to = s; [s input:e]; }
 - (void)mouseDown:(NSEvent *)e { [self press:e code:0]; }
-- (void)mouseUp:(NSEvent *)e { [self lift:e code:0]; }
-- (void)mouseDragged:(NSEvent *)e { [self drag:e code:0]; }
+- (void)mouseUp:(NSEvent *)e { [o input:e]; }
+- (void)mouseDragged:(NSEvent *)e { [o input:e]; }
 - (void)rightMouseDown:(NSEvent *)e { [self press:e code:1]; }
-- (void)rightMouseUp:(NSEvent *)e { [self lift:e code:1]; }
-- (void)rightMouseDragged:(NSEvent *)e { [self drag:e code:1]; }
+- (void)rightMouseUp:(NSEvent *)e { [o input:e]; }
+- (void)rightMouseDragged:(NSEvent *)e { [o input:e]; }
 - (void)otherMouseDown:(NSEvent *)e { [self press:e code:(uint32_t)e.buttonNumber]; }
-- (void)otherMouseUp:(NSEvent *)e { [self lift:e code:(uint32_t)e.buttonNumber]; }
-- (void)otherMouseDragged:(NSEvent *)e { [self drag:e code:(uint32_t)e.buttonNumber]; }
-- (void)mouseMoved:(NSEvent *)e { [o mouse:e type:DH_EV_MOUSE_MOVE code:0]; }
-- (void)scrollWheel:(NSEvent *)e {
-	int dx = (int)fmin(fmax(rint(e.deltaX), -32767), 32767), dy = (int)fmin(fmax(rint(e.deltaY), -32767), 32767);
-	if (dx || dy) [o mouse:e type:DH_EV_SCROLL code:DH_SCROLL_CODE(dx, dy)];
+- (void)otherMouseUp:(NSEvent *)e { [o input:e]; }
+- (void)otherMouseDragged:(NSEvent *)e { [o input:e]; }
+- (void)mouseMoved:(NSEvent *)e { [o input:e]; }
+- (void)scrollWheel:(NSEvent *)e { [o input:e]; }
+
+// Keys: dh_host_input.h, with the text input system in between (see its header, steps 1 to 6). Without activation (test runs) no window is key and
+// AppKit makes no callbacks, so a key is sent as it is.
+- (void)sendTexts:(NSEvent *)e {
+	DHSWindow *s = o; uint64_t ns = (uint64_t)(e.timestamp * 1e9);
+	for (NSString *t in texts) { dh_event b[DHI_TEXT_MAX]; int n = dhi_text_insert(t, e.isARepeat, e.modifierFlags, ns, NULL, b); [s sendEvents:b count:n]; }
 }
 - (void)keyDown:(NSEvent *)e {
-	[o key:e.keyCode down:1 x:scalar_of(e.characters) y:scalar_of(e.charactersIgnoringModifiers) flags:e.isARepeat ? DH_EVF_REPEAT : 0 event:e.modifierFlags at:e.timestamp];
+	DHSWindow *s = o; if (!s) return;
+	int mode = DHI_KEY_PLAIN; NSTextInputContext *c = activates && !s->dropText ? self.inputContext : nil;
+	if (c) {
+		int layout = dhi_input_source_is_layout(), mb = marked.length > 0;
+		im = (dhi_im){ 0 }; [texts removeAllObjects]; curKey = e; inKey = YES;
+		(void)[c handleEvent:e]; // its answer is not used: the view saw what happened
+		inKey = NO; curKey = nil;
+		mode = dhi_key_mode(mb, marked.length > 0, &im, layout);
+	}
+	dh_event out[DHI_OUT_MAX];
+	if (mode == DHI_KEY_TEXT_THEN_KEY) [self sendTexts:e];
+	int n = dhi_event(&s->st, e, NSZeroPoint, view_size(self), s->scale, (uint64_t)(e.timestamp * 1e9), mode, out);
+	[s sendEvents:out count:n];
+	if (mode == DHI_KEY_TEXT_FOLLOWS || mode == DHI_KEY_USED) [self sendTexts:e];
 }
-- (void)keyUp:(NSEvent *)e { [o key:e.keyCode down:0 x:0 y:0 flags:0 event:e.modifierFlags at:e.timestamp]; }
-- (void)flagsChanged:(NSEvent *)e {
-	DHSWindow *s = o; uint32_t c = e.keyCode;
-	if (!s || c < 54 || c > 63) return;
-	int dn = c == 57 ? !!(e.modifierFlags & NSEventModifierFlagCapsLock) : !(s->down[c >> 6] & 1ull << (c & 63));
-	[s key:c down:dn x:0 y:0 flags:0 event:e.modifierFlags at:e.timestamp];
+- (void)keyUp:(NSEvent *)e { dh_event out[DHI_OUT_MAX]; DHSWindow *s = o; if (!s) return; [s sendEvents:out count:dhi_event(&s->st, e, NSZeroPoint, view_size(self), s->scale, (uint64_t)(e.timestamp * 1e9), DHI_KEY_PLAIN, out)]; }
+- (void)flagsChanged:(NSEvent *)e { [self keyUp:e]; } // dhi_event tells a modifier key's press from its release
+// A window hides or closes, or loses the key: the method commits what it has (text that arrives now goes out at once, rule 4), and what is
+// still marked after that is discarded.
+- (void)commitText {
+	if (!activates) return;
+	NSTextInputContext *c = self.inputContext; [c deactivate];
+	if (marked.length) { [c discardMarkedText]; [marked setString:@""]; }
 }
+- (void)putText:(NSString *)t { // text without a key (an input method's answer, dictation, the emoji panel), or the text of the key being handled
+	DHSWindow *s = o; if (!s || !t.length) return;
+	if (inKey) { dhi_im_insert(&im, t, curKey); [texts addObject:t]; return; }
+	if (s->dropText) return; // a hidden window: the guest would give the text to the key window
+	dh_event b[DHI_TEXT_MAX]; int n = dhi_text_insert(t, 0, 0, (uint64_t)(NSProcessInfo.processInfo.systemUptime * 1e9), NULL, b);
+	[s sendEvents:b count:n];
+}
+- (void)insertText:(id)str replacementRange:(NSRange)r { (void)r; // a copy: AppKit may pass its own marked string, which is cleared next
+	NSString *t = [NSString stringWithString:[str isKindOfClass:NSAttributedString.class] ? [(NSAttributedString *)str string] : (NSString *)str];
+	[marked setString:@""]; [self putText:t];
+}
+- (void)setMarkedText:(id)str selectedRange:(NSRange)sr replacementRange:(NSRange)rr { (void)sr; (void)rr;
+	[marked setString:[str isKindOfClass:NSAttributedString.class] ? [(NSAttributedString *)str string] : (NSString *)str];
+}
+- (void)unmarkText { // Apple: the marked text stays as if inserted, so it is text, once
+	NSString *t = marked.length ? [NSString stringWithString:marked] : nil; [marked setString:@""]; if (t) [self putText:t];
+}
+- (BOOL)hasMarkedText { return marked.length > 0; }
+- (NSRange)markedRange { return marked.length ? NSMakeRange(0, marked.length) : NSMakeRange(NSNotFound, 0); }
+- (NSRange)selectedRange { return NSMakeRange(0, 0); }
+- (NSAttributedString *)attributedSubstringForProposedRange:(NSRange)r actualRange:(NSRangePointer)a { (void)r; (void)a; return nil; }
+- (NSArray<NSAttributedStringKey> *)validAttributesForMarkedText { return @[]; }
+- (NSRect)firstRectForCharacterRange:(NSRange)r actualRange:(NSRangePointer)a { (void)r; (void)a; return [self.window convertRectToScreen:[self convertRect:NSMakeRect(0, 0, 1, 1) toView:nil]]; }
+- (NSUInteger)characterIndexForPoint:(NSPoint)p { (void)p; return 0; }
+- (void)doCommandBySelector:(SEL)sel { (void)sel; if (inKey) dhi_im_command(&im); } // the key was not used: it goes on as a key
 @end
 
 // Without activation (test runs on a Mac in use) a window must leave the keyboard where it is, when it is clicked too: an ordinary window activates
@@ -206,7 +247,7 @@ dhs_win *dhs_open(const dhw_seam_cfg *c, dhd *d) {
 		if (o->popup) { o->nsw.level = NSPopUpMenuWindowLevel; o->nsw.hasShadow = YES; }
 		if (clear) { o->nsw.opaque = NO; o->nsw.backgroundColor = NSColor.clearColor; }
 		o->nsw.releasedWhenClosed = NO; o->nsw.delegate = o; o->nsw.acceptsMouseMovedEvents = YES;
-		DHSView *v = [[DHSView alloc] initWithFrame:r]; v->o = o;
+		DHSView *v = [[DHSView alloc] initWithFrame:r]; v->o = o; v->marked = [NSMutableString new]; v->texts = [NSMutableArray new];
 		CALayer *l = [CALayer layer]; l.contentsGravity = kCAGravityResize; if (!clear) l.backgroundColor = CGColorGetConstantColor(kCGColorWhite);
 		v.layer = l; v.wantsLayer = YES; // a layer of our own: AppKit draws nothing into it
 		o->view = v; o->nsw.contentView = v; [o->nsw makeFirstResponder:v];
@@ -237,6 +278,7 @@ static void apply(DHSWindow *o, const dhw_set_body *b) {
 	switch (b->what) {
 	case DH_WSET_TITLE: o->nsw.title = [[NSString alloc] initWithBytes:b->title length:b->title_len encoding:NSUTF8StringEncoding] ?: @""; break;
 	case DH_WSET_SHOW:
+		o->dropText = 0;
 		if (o->popup) { if (popup_ok(o)) [o->nsw orderFrontRegardless]; else [o windowShouldClose:o->nsw]; break; }
 		if (!activates) { typed_to = o; [o->nsw orderFrontRegardless]; break; }
 		// The program takes the front once, for its first window. After that only the user brings it back: a program that shows a window while
@@ -245,7 +287,7 @@ static void apply(DHSWindow *o, const dhw_set_body *b) {
 		[o->nsw makeKeyAndOrderFront:nil];
 		if (!entered) { entered = 1; [NSApp activateIgnoringOtherApps:YES]; }
 		break;
-	case DH_WSET_HIDE: [o->nsw orderOut:nil]; popups_check(); break;
+	case DH_WSET_HIDE: o->dropText = 1; [o->view commitText]; [o->nsw orderOut:nil]; popups_check(); break; // the guest has hidden it: late text would land in its key window
 	case DH_WSET_FRAME: {
 		o->setting = 1;
 		[o size:b->w h:b->h scale:b->scale_pct];
