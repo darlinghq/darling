@@ -445,18 +445,22 @@ const struct classic_qd_host *classic_qd_carbon_host(void)
 static void bits24(void (*run)(void **, void **, int16_t), void *srcp, void *dstp, int16_t count)
 {
 	uint8_t *sv = srcp, *dv = dstp;
-	uint32_t src = classic_get32(sv), dst = classic_get32(dv), mask = classic_mem_addr_mask();
+	const struct classic_glue_env *env = classic_mem_env();
+	uint32_t src, dst, mask = classic_mem_addr_mask();
 	void *s, *d;
 
 	if (!sv || !dv)
 		return;
+	src = classic_get32(sv);
+	dst = classic_get32(dv);
 	if (mask == 0)
 		mask = 0xFFFFFFFFu;
-	s = (void *)(uintptr_t)(src & mask);
-	d = (void *)(uintptr_t)(dst & mask);
+	/* the variables hold guest addresses: Darling's routine takes host pointers, which are the guest address past the base of a window */
+	s = (src & mask) == 0 ? NULL : env != NULL ? (void *)cg_host(env, src & mask) : (void *)(uintptr_t)(src & mask);
+	d = (dst & mask) == 0 ? NULL : env != NULL ? (void *)cg_host(env, dst & mask) : (void *)(uintptr_t)(dst & mask);
 	run(&s, &d, count);
-	classic_put32(sv, (src & ~mask) | ((uint32_t)(uintptr_t)s & mask));
-	classic_put32(dv, (dst & ~mask) | ((uint32_t)(uintptr_t)d & mask));
+	classic_put32(sv, (src & ~mask) | ((env != NULL ? cg_guest(env, s) : (uint32_t)(uintptr_t)s) & mask));
+	classic_put32(dv, (dst & ~mask) | ((env != NULL ? cg_guest(env, d) : (uint32_t)(uintptr_t)d) & mask));
 }
 
 void classic24_PackBits(void *srcp, void *dstp, int16_t count)
