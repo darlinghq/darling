@@ -13,6 +13,8 @@ says so; no player is signed in and nothing navigates. Navigation items, buttons
 model are plain AppKit code. JetUI's `FlankedHorizontalLayout` is made `Measurable` here: its parts are private to
 JetUI, so measuring it places them and then puts back the frame of every view object it holds.
 
+Stubs: the achievements presenter and the three view controllers. Each logs once that it is a stub when it is first made.
+
 ## Own values and words (no public source gives them)
 The card metrics (240 by 80, corner radius 12, inset 12, line spacing 4), the shadow, the card colours, the size of
 the view controllers' view and the text "Game Center is not available on this system."

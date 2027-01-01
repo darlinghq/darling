@@ -100,13 +100,22 @@ open class AchievementCard: NSView {
     }
 }
 
+private let presenterStub: Void =
+    NSLog("GameCenterUI: GameLayerAchievementsPresenter is a stub, Darling has no Game Center: no achievements are read")
+
+private let achievementsStub: Void =
+    NSLog("GameCenterUI: GameLayerAchievementsViewController is a stub, Darling has no Game Center: no achievements are shown")
+
 open class GameLayerAchievementsPresenter {
     // Without Game Center a record has no achievements to present.
-    public init(gameRecord: GKGameRecord?) {}
+    public init(gameRecord: GKGameRecord?) {
+        _ = presenterStub
+    }
 }
 
 public final class GameLayerAchievementsViewController: BaseViewController {
     public init(presenter: GameLayerAchievementsPresenter, navigationProxy: (any GameCenterNavigationProxy)?) {
+        _ = achievementsStub
         super.init(nibName: nil, bundle: nil)
     }
 
