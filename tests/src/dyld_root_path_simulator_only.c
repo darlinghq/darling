@@ -28,7 +28,8 @@
  *
  * QUIRK test (black-box observation on macOS 26.7.3 x86_64 for the macOS
  * program; the simulator hand-over is dyld's documented behaviour, checked
- * here with a copy of this program marked as an iOS simulator program).
+ * here with copies of this program marked as iOS, tvOS, watchOS and visionOS
+ * simulator programs). Build for macOS 10.14 or later (LC_BUILD_VERSION).
  *
  * Prints PASS and exits 0.
  */
@@ -79,11 +80,18 @@ static int child(void)
 	return failures ? 1 : 0;
 }
 
-static int run(const char *program, char **env)
+// Runs the program as the child; its standard error goes to "errors" when that is given.
+static int run_to(const char *program, char **env, const char *errors)
 {
 	pid_t pid;
 	char *args[] = { (char *) program, "child", NULL };
-	int rc = posix_spawn(&pid, program, NULL, NULL, args, env);
+	posix_spawn_file_actions_t actions;
+	posix_spawn_file_actions_init(&actions);
+	if (errors != NULL)
+		// the child's standard error goes to the file
+		posix_spawn_file_actions_addopen(&actions, 2, errors, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+	int rc = posix_spawn(&pid, program, &actions, NULL, args, env);
+	posix_spawn_file_actions_destroy(&actions);
 	if (rc != 0) {
 		printf("FAIL posix_spawn %s: %s\n", program, strerror(rc));
 		failures++;
@@ -94,8 +102,26 @@ static int run(const char *program, char **env)
 	return status;
 }
 
-// Copies the program and marks the copy as an iOS simulator program.
-static int make_simulator_copy(const char *self, const char *copy)
+static int run(const char *program, char **env)
+{
+	return run_to(program, env, NULL);
+}
+
+// Whether the start of the file contains the word
+static int file_mentions(const char *path, const char *word)
+{
+	char text[4096];
+	FILE *f = fopen(path, "r");
+	if (f == NULL)
+		return 0;
+	size_t length = fread(text, 1, sizeof(text) - 1, f);
+	text[length] = 0;
+	fclose(f);
+	return strstr(text, word) != NULL;
+}
+
+// Copies the program and marks the copy as a program of a simulator platform.
+static int make_simulator_copy(const char *self, const char *copy, uint32_t platform)
 {
 	int in = open(self, O_RDONLY);
 	struct stat st;
@@ -112,9 +138,9 @@ static int make_simulator_copy(const char *self, const char *copy)
 	for (uint32_t i = 0; i < mh->ncmds; i++) {
 		struct load_command *lc = (struct load_command *) (data + offset);
 		if (lc->cmd == LC_BUILD_VERSION) {
-			((struct build_version_command *) lc)->platform = PLATFORM_IOSSIMULATOR;
+			((struct build_version_command *) lc)->platform = platform;
 			marked = 1;
-		} else if (lc->cmd == LC_VERSION_MIN_MACOSX) {
+		} else if (lc->cmd == LC_VERSION_MIN_MACOSX && platform == PLATFORM_IOSSIMULATOR) {
 			lc->cmd = LC_VERSION_MIN_IPHONEOS;
 			marked = 1;
 		}
@@ -164,21 +190,30 @@ int main(int argc, char **argv)
 	CHECK(status == 0, "macOS program with DYLD_ROOT_PATH: status 0x%x", status);
 
 	// A simulator program is handed over to the root's dyld_sim (which is
-	// junk here, so it does not get to run)
+	// junk here, so it does not get to run), whatever its simulator platform
+	static const uint32_t platforms[] = { PLATFORM_IOSSIMULATOR,
+		PLATFORM_TVOSSIMULATOR, PLATFORM_WATCHOSSIMULATOR, PLATFORM_VISIONOSSIMULATOR };
 	snprintf(simulator, sizeof(simulator), "%s/simulator-program", base);
-	if (make_simulator_copy(self, simulator) != 0) {
-		printf("FAIL cannot make the simulator copy\n");
-		failures++;
-	} else {
-		snprintf(path, sizeof(path), "%s/usr/lib/libz.1.dylib", root);
+	snprintf(path, sizeof(path), "%s/usr/lib/libz.1.dylib", root);
+	unlink(path);
+	for (size_t i = 0; i < sizeof(platforms) / sizeof(platforms[0]); i++) {
+		if (make_simulator_copy(self, simulator, platforms[i]) != 0) {
+			printf("FAIL cannot make the simulator copy\n");
+			failures++;
+			continue;
+		}
+		setenv("DYLD_ROOT_PATH", root, 1);
+		snprintf(path, sizeof(path), "%s/errors", base);
+		status = run_to(simulator, environ, path);
+		CHECK(status != 0, "platform %u program with DYLD_ROOT_PATH ran without dyld_sim (status 0x%x)", platforms[i], status);
+		// what stopped it has to be the junk dyld_sim, not a library of the real root
+		CHECK(file_mentions(path, "dyld_sim"), "platform %u program was not handed over to dyld_sim", platforms[i]);
 		unlink(path);
-		status = run(simulator, environ);
-		CHECK(status != 0, "simulator program with DYLD_ROOT_PATH ran without dyld_sim (status 0x%x)", status);
 
 		// and without a root it may not run at all
 		unsetenv("DYLD_ROOT_PATH");
 		status = run(simulator, environ);
-		CHECK(status != 0, "simulator program without DYLD_ROOT_PATH ran (status 0x%x)", status);
+		CHECK(status != 0, "platform %u program without DYLD_ROOT_PATH ran (status 0x%x)", platforms[i], status);
 		unlink(simulator);
 	}
 

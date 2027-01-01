@@ -18,9 +18,28 @@
 */
 
 #import <Automator/AMLibraryViewController.h>
+#import <AppKit/NSView.h>
 #import <darling-stub-forwarding.h>
 
 @implementation AMLibraryViewController
+
+// SPI. GUESS: Darling's Automator.framework does not ship Apple's AMLibraryView.nib,
+// so loadView falls back to an empty container NSView only when AMLibraryView is absent.
+- (void)loadView
+{
+    NSString *nibName = [self nibName];
+    NSBundle *bundle = [self nibBundle] ?: [NSBundle mainBundle];
+    if ([self storyboard] == nil &&
+        [nibName isEqualToString: @"AMLibraryView"] &&
+        [bundle pathForResource: nibName ofType: @"nib"] == nil) {
+        NSView *view = [[NSView alloc] initWithFrame: NSMakeRect(0, 0, 260, 400)];
+        [view setAutoresizingMask: NSViewWidthSizable | NSViewHeightSizable];
+        [self setView: view];
+        [view release];
+        return;
+    }
+    [super loadView];
+}
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {

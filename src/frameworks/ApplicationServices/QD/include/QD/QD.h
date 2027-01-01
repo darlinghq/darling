@@ -1191,4 +1191,21 @@ void QDLocalToGlobalRect(CGrafPtr port, Rect *bounds);
 }
 #endif
 
+#ifndef __cplusplus
+#include <QD/ATSUnicodeTypes.h>
+#include <QD/ATSUnicodeGlyphs.h>
+#include <QD/ATSUnicodeDrawing.h>
+#include <QD/ATSUnicodeFlattening.h>
+#include <QD/ATSUnicodeDirectAccess.h>
+#include <QD/ATSUnicodeFonts.h>
+#include <QD/ATSUnicodeObjects.h>
+#endif
+#include <QD/Quickdraw.h>
+#include <QD/QuickdrawText.h>
+#include <QD/Palettes.h>
+#include <QD/Fonts.h>
+#include <QD/Displays.h>
+#include <QD/PictUtils.h>
+#include <QD/QDPictToCGContext.h>
+
 #endif

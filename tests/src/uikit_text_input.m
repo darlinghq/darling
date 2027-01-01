@@ -8,6 +8,88 @@
 
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #c); return 1; } } while (0)
 
+/* Every UITextInputTraits member is answered and kept by all four classes. */
+static int checkTraits(id<UITextInputTraits> t, BOOL searchBar)
+{
+	CHECK(t.autocapitalizationType == UITextAutocapitalizationTypeSentences);
+	CHECK(t.autocorrectionType == (searchBar ? UITextAutocorrectionTypeNo : UITextAutocorrectionTypeDefault));
+	CHECK(t.spellCheckingType == UITextSpellCheckingTypeDefault);
+	CHECK(t.smartQuotesType == UITextSmartQuotesTypeDefault);
+	CHECK(t.smartDashesType == UITextSmartDashesTypeDefault);
+	CHECK(t.smartInsertDeleteType == UITextSmartInsertDeleteTypeDefault);
+	CHECK(t.inlinePredictionType == UITextInlinePredictionTypeDefault);
+	CHECK(t.mathExpressionCompletionType == UITextMathExpressionCompletionTypeDefault);
+	CHECK(t.keyboardType == UIKeyboardTypeDefault);
+	CHECK(t.keyboardAppearance == UIKeyboardAppearanceDefault);
+	CHECK(t.returnKeyType == (searchBar ? UIReturnKeySearch : UIReturnKeyDefault));
+	CHECK(t.enablesReturnKeyAutomatically == searchBar);
+	CHECK(!t.secureTextEntry);
+	CHECK(t.textContentType == nil);
+	CHECK(t.passwordRules == nil);
+	CHECK(t.writingToolsBehavior == UIWritingToolsBehaviorDefault);
+	CHECK(t.allowedWritingToolsResultOptions == UIWritingToolsResultDefault);
+	CHECK(t.allowsNumberPadPopover);
+
+	t.autocapitalizationType = UITextAutocapitalizationTypeWords;
+	t.autocorrectionType = UITextAutocorrectionTypeYes;
+	t.spellCheckingType = UITextSpellCheckingTypeNo;
+	t.smartQuotesType = UITextSmartQuotesTypeNo;
+	t.smartDashesType = UITextSmartDashesTypeYes;
+	t.smartInsertDeleteType = UITextSmartInsertDeleteTypeNo;
+	t.inlinePredictionType = UITextInlinePredictionTypeNo;
+	t.mathExpressionCompletionType = UITextMathExpressionCompletionTypeYes;
+	t.keyboardType = UIKeyboardTypePhonePad;
+	t.keyboardAppearance = UIKeyboardAppearanceLight;
+	t.returnKeyType = UIReturnKeyDone;
+	t.enablesReturnKeyAutomatically = !searchBar;
+	t.textContentType = UITextContentTypeTelephoneNumber;
+	t.passwordRules = [UITextInputPasswordRules passwordRulesWithDescriptor:@"minlength: 8;"];
+	t.writingToolsBehavior = UIWritingToolsBehaviorNone;
+	t.allowedWritingToolsResultOptions = UIWritingToolsResultPlainText;
+	t.allowsNumberPadPopover = NO;
+
+	CHECK(t.autocapitalizationType == UITextAutocapitalizationTypeWords);
+	CHECK(t.autocorrectionType == UITextAutocorrectionTypeYes);
+	CHECK(t.spellCheckingType == UITextSpellCheckingTypeNo);
+	CHECK(t.smartQuotesType == UITextSmartQuotesTypeNo);
+	CHECK(t.smartDashesType == UITextSmartDashesTypeYes);
+	CHECK(t.smartInsertDeleteType == UITextSmartInsertDeleteTypeNo);
+	CHECK(t.inlinePredictionType == UITextInlinePredictionTypeNo);
+	CHECK(t.mathExpressionCompletionType == UITextMathExpressionCompletionTypeYes);
+	CHECK(t.keyboardType == UIKeyboardTypePhonePad);
+	CHECK(t.keyboardAppearance == UIKeyboardAppearanceLight);
+	CHECK(t.returnKeyType == UIReturnKeyDone);
+	CHECK(t.enablesReturnKeyAutomatically == !searchBar);
+	CHECK([t.textContentType isEqualToString:UITextContentTypeTelephoneNumber]);
+	CHECK([t.passwordRules.passwordRulesDescriptor isEqualToString:@"minlength: 8;"]);
+	CHECK(t.writingToolsBehavior == UIWritingToolsBehaviorNone);
+	CHECK(t.allowedWritingToolsResultOptions == UIWritingToolsResultPlainText);
+	CHECK(!t.allowsNumberPadPopover);
+	/* Not in the public Mac Catalyst headers, but answered there. */
+	CHECK([(id)t respondsToSelector:NSSelectorFromString(@"conversationContext")]);
+	CHECK([(id)t respondsToSelector:NSSelectorFromString(@"setConversationContext:")]);
+
+	/* QUIRK: secure entry turns the typing aids off, and leaving it restores none. */
+	t.smartQuotesType = UITextSmartQuotesTypeYes;
+	t.allowsNumberPadPopover = YES;
+	t.secureTextEntry = YES;
+	t.secureTextEntry = NO;
+	CHECK(t.autocapitalizationType == UITextAutocapitalizationTypeNone);
+	CHECK(t.autocorrectionType == UITextAutocorrectionTypeNo);
+	CHECK(t.spellCheckingType == UITextSpellCheckingTypeNo);
+	CHECK(t.smartQuotesType == UITextSmartQuotesTypeNo);
+	CHECK(t.smartDashesType == UITextSmartDashesTypeNo);
+	CHECK(t.smartInsertDeleteType == UITextSmartInsertDeleteTypeNo);
+	CHECK(t.inlinePredictionType == UITextInlinePredictionTypeNo);
+	CHECK(t.mathExpressionCompletionType == UITextMathExpressionCompletionTypeNo);
+	CHECK(!t.allowsNumberPadPopover);
+	CHECK(t.writingToolsBehavior == UIWritingToolsBehaviorNone);
+	CHECK(t.keyboardType == UIKeyboardTypePhonePad);
+	t.autocorrectionType = UITextAutocorrectionTypeYes;
+	CHECK(t.autocorrectionType == UITextAutocorrectionTypeYes);
+	return 0;
+}
+
 @interface Delegate : NSObject <UITextFieldDelegate>
 @property (nonatomic) int changes, begins, ends, returns;
 @end
@@ -89,6 +171,13 @@ int main(void)
 		CHECK([bar.searchTextField isKindOfClass:[UITextField class]]);
 		bar.text = @"find";
 		CHECK([bar.searchTextField.text isEqualToString:@"find"]);
+
+		for (UIView<UITextDraggable, UITextDroppable> *text in @[ [[UITextField alloc] init], [[UITextView alloc] init] ])
+			CHECK(!text.textDragActive && !text.textDropActive && text.textDragDelegate == nil && text.textDropDelegate == nil);
+
+		if (checkTraits([[UITextField alloc] init], NO) || checkTraits([[UITextView alloc] init], NO)
+		    || checkTraits([[UISearchTextField alloc] init], NO) || checkTraits([[UISearchBar alloc] init], YES))
+			return 1;
 	}
 	puts("PASS");
 	return 0;

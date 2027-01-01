@@ -46,8 +46,8 @@ target_include_directories(CoreSpotlight_obj PRIVATE "${CMAKE_CURRENT_SOURCE_DIR
 
 # The query results API is Swift; the Swift runtime and overlays exist for 64-bit slices only.
 if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
-    if (NOT TARGET swiftFoundation)
-        message(FATAL_ERROR "CoreSpotlight requires swiftFoundation")
+    if (NOT TARGET swiftFoundation OR NOT TARGET swiftUniformTypeIdentifiers)
+        message(FATAL_ERROR "CoreSpotlight requires swiftFoundation and swiftUniformTypeIdentifiers")
     endif ()
     _darling_swift_resource_dir(swift_resource_dir)
     file(MAKE_DIRECTORY "${DARLING_SWIFT_MODULE_CACHE}")
@@ -69,6 +69,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
             MODULE "${module_dir}/CoreSpotlight.swiftmodule"
             SOURCES "${swift_src}"
             DEPENDS swiftFoundation "${module_dir}/Foundation.swiftmodule"
+                swiftUniformTypeIdentifiers "${module_dir}/UniformTypeIdentifiers.swiftmodule"
             COMMON
                 -target "${arch}-apple-macosx${DARLING_SWIFT_DEPLOYMENT_TARGET}"
                 -sdk "${DARLING_SWIFT_SDK}"
@@ -92,6 +93,6 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
             " -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${DARLING_SWIFT_SOURCE_DIR}\"")
         target_link_libraries(CoreSpotlight_${arch} PRIVATE
             "${DARLING_SWIFT_SOURCE_DIR}/libswiftCore.dylib"
-            swiftFoundation)
+            swiftFoundation swiftUniformTypeIdentifiers)
     endforeach ()
 endif ()

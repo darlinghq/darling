@@ -654,15 +654,16 @@ AGL_EXPORT GLboolean aglGetCGLContext(AGLContext ctx, void **cgl_ctx)
 // frame of the view for an HIView drawable, or the rectangle that AGL_BUFFER_RECT gives.
 //
 // The area of the surface in the coordinates of the window, whose origin is at the top left of its content.
-static CGRect surfaceArea(AGLContext ctx)
+// view is the HIView the surface covers, or NULL.
+static CGRect surfaceArea(AGLContext ctx, WindowRef window, HIViewRef view)
 {
 	Rect content;
-	if (GetWindowBounds(ctx->window, kWindowContentRgn, &content) != noErr)
+	if (GetWindowBounds(window, kWindowContentRgn, &content) != noErr)
 		return CGRectNull;
 	CGRect area = CGRectMake(0, 0, content.right - content.left, content.bottom - content.top);
-	if (ctx->view) {
+	if (view) {
 		Rect frame;
-		GetControlBounds(ctx->view, &frame);
+		GetControlBounds(view, &frame);
 		area = CGRectMake(frame.left, frame.top, frame.right - frame.left, frame.bottom - frame.top);
 	}
 	if (ctx->enabled[kEnableBufferRect]) {
@@ -672,7 +673,7 @@ static CGRect surfaceArea(AGLContext ctx)
 			ctx->bufferRect[2], ctx->bufferRect[3]);
 		area = CGRectIntersection(buffer, area);
 	}
-	CGPoint origin = _HIWindowGetSurfaceOrigin(ctx->window);
+	CGPoint origin = _HIWindowGetSurfaceOrigin(window);
 	return CGRectIsNull(area) ? area : CGRectOffset(area, origin.x, origin.y);
 }
 
@@ -682,7 +683,7 @@ static void sizeSurface(AGLContext ctx)
 {
 	if (!ctx->surface)
 		return;
-	CGRect area = surfaceArea(ctx);
+	CGRect area = surfaceArea(ctx, ctx->window, ctx->view);
 	int shown = !CGRectIsNull(area) && area.size.width >= 1 && area.size.height >= 1
 		&& (!ctx->view || HIViewIsVisible(ctx->view));
 	CGSConnectionID connection = CGSMainConnectionID();
@@ -809,6 +810,11 @@ static GLboolean attachWindow(AGLContext ctx, WindowRef window, HIViewRef view)
 		failed(AGL_BAD_WINDOW);
 		return GL_FALSE;
 	}
+	// The surface has the size of the drawable before the context takes it: not every OpenGL follows a later change
+	// of size before the next swap.
+	CGRect area = surfaceArea(ctx, window, view);
+	if (!CGRectIsNull(area) && area.size.width >= 1 && area.size.height >= 1)
+		CGSSetSurfaceBounds(CGSMainConnectionID(), wid, surface, area);
 	if (CGLSetSurface(ctx->cgl, CGSMainConnectionID(), wid, surface) != kCGLNoError) {
 		CGSRemoveSurface(CGSMainConnectionID(), wid, surface);
 		failed(AGL_BAD_WINDOW);
@@ -831,7 +837,7 @@ static GLboolean attachWindow(AGLContext ctx, WindowRef window, HIViewRef view)
 	// the viewport is the whole drawable when the context is first attached to it, and is left alone when it is
 	// attached to the same one again
 	if (window != previousWindow || view != previousView) {
-		CGRect area = surfaceArea(ctx);
+		CGRect area = surfaceArea(ctx, ctx->window, ctx->view);
 		if (!CGRectIsNull(area) && area.size.width >= 1 && area.size.height >= 1)
 			_CGLSetViewport(ctx->cgl, (GLsizei) area.size.width, (GLsizei) area.size.height);
 	}

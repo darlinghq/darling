@@ -5,6 +5,7 @@
 
 @implementation ACAccountStore (AppleMediaServices)
 
+// GUESS: one store for each media type, holding what the process itself puts in it.
 + (ACAccountStore *)ams_sharedAccountStore
 {
 	return [self ams_sharedAccountStoreForMediaType:nil];

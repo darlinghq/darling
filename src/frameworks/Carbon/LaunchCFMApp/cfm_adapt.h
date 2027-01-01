@@ -19,6 +19,8 @@ enum cfm_adapt_flags {
 	CFM_ADAPT_PLAIN = 0,
 	/* signal: 0 (SIG_DFL), 1 (SIG_IGN) and -1 (SIG_ERR) are not procedure pointers and go through as they are */
 	CFM_ADAPT_SIGNAL_VALUES = 1,
+	/* A low-memory accessor stores the routine address for its matching getter. */
+	CFM_ADAPT_STORE_ADDRESS = 2,
 };
 
 struct cfm_adapter {

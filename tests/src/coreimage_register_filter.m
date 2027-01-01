@@ -62,6 +62,11 @@ int main(void) {
     [CIFilter registerFilterName: @"No filter" constructor: constructor classAttributes: attributes];
     CHECK(constructor->calls == 0);
 
+    // the categories of a registration put its name into the lists of filters
+    CHECK([[CIFilter filterNamesInCategory: kCICategoryStillImage] containsObject: @"Own name"]);
+    CHECK(![[CIFilter filterNamesInCategory: kCICategoryBuiltIn] containsObject: @"Own name"]);
+    CHECK([[CIFilter filterNamesInCategory: nil] containsObject: @"Composed name"]);
+
     CIFilter *filter = [CIFilter filterWithName: @"Own name"];
     CHECK([filter isKindOfClass: [OwnFilter class]] && constructor->calls == 1);
     CHECK([[filter valueForKey: @"inputAmount"] intValue] == 3);

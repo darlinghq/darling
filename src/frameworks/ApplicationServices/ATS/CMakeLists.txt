@@ -19,11 +19,27 @@ add_framework(ATS
     PARENT ApplicationServices
 
     SOURCES
+        include/ATS/ATSTypes.h
+        include/ATS/ATSLayoutTypes.h
+        include/ATS/ATSFont.h
+        src/ATSUAccess.inc
+        src/ATSUFlatten.inc
+        src/ATSUGlyphPaths.c
+        src/ATSUGlyphMetrics.c
+        src/ATSUFontTracking.c
+        src/ATSUCallbacks.c
+        src/ATSCallbacks.c
+        src/ATSFontActivation.c
+        src/ATSFontQuery.c
+        src/ATSFontTables.c
+        src/ATSFontSync.c
+        src/ATSFontLegacy.c
     	src/ATS.c
     	src/ATSFonts.c
     	src/ATSUI.c
 
     DEPENDENCIES
+	CarbonCore
 	CoreFoundation
 	CoreGraphics
 	CoreText
@@ -41,7 +57,7 @@ set_property(TARGET FontRegistry PROPERTY DYLIB_INSTALL_NAME ${DYLIB_INSTALL_NAM
 install(TARGETS FontRegistry DESTINATION libexec/darling/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ATS.framework/Versions/A/Resources)
 
 if (DARLING_PPC)
-	darling_ppc_framework(ATS PARENT ApplicationServices SOURCES src/ATS.c src/ATSFonts.c src/ATSUI.c LIBRARIES CoreFoundation CoreGraphics CoreText QD)
+	darling_ppc_framework(ATS PARENT ApplicationServices SOURCES src/ATSFontSync.c src/ATSUGlyphMetrics.c src/ATSUFontTracking.c src/ATSUGlyphPaths.c src/ATSUCallbacks.c src/ATSCallbacks.c src/ATSFontActivation.c src/ATSFontQuery.c src/ATSFontTables.c src/ATSFontLegacy.c src/ATS.c src/ATSFonts.c src/ATSUI.c LIBRARIES CarbonCore CoreFoundation CoreGraphics CoreText QD)
 endif ()
 
 if (ENABLE_TESTS)

@@ -72,6 +72,29 @@
 		</dict>
 		<dict>
 			<key>description</key>
+			<string>Input and output unit for calls</string>
+			<key>factoryFunction</key>
+			<string>VoiceProcessingAUFactory</string>
+			<key>manufacturer</key>
+			<string>appl</string>
+			<key>name</key>
+			<string>Darling: VoiceProcessingUnit</string>
+			<key>sandboxSafe</key>
+			<true/>
+			<key>subtype</key>
+			<string>vpio</string>
+			<key>tags</key>
+			<array>
+				<string>Input</string>
+				<string>Output</string>
+			</array>
+			<key>type</key>
+			<string>auou</string>
+			<key>version</key>
+			<integer>1</integer>
+		</dict>
+		<dict>
+			<key>description</key>
 			<string>Output unit without a device, rendered by pulling its output bus</string>
 			<key>factoryFunction</key>
 			<string>GenericOutputAUFactory</string>

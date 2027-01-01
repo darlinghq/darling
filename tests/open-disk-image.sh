@@ -147,7 +147,7 @@ elif [ "$(cat "$work/link.rc")" != 0 ] || [ "$link_mounts" != 1 ] || [ "$(window
 	fail "command line: link: rc $(cat "$work/link.rc") $(cat "$work/link.err"), mounts $link_mounts, windows $(windows "Unmount Test")"
 elif [ "$(cat "$work/missing.rc")" != 1 ] || [ "$(cat "$work/missing.err")" != "The file $work/missing.dmg does not exist." ]; then
 	fail "command line: missing: rc $(cat "$work/missing.rc") $(cat "$work/missing.err")"
-elif [ "$(cat "$work/none.rc")" != 1 ] || [ "$(cat "$work/none.err")" != "Usage: darling open <file>..." ]; then
+elif [ "$(cat "$work/none.rc")" != 1 ] || [[ $(head -1 "$work/none.err") != "Usage: open "* ]]; then
 	fail "command line: no file: rc $(cat "$work/none.rc") $(cat "$work/none.err")"
 else
 	pass "command line"

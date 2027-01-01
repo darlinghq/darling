@@ -132,8 +132,25 @@ static void fixed(void)
 	CHECK(FracSqrt(0x40000000) == 0x40000000);  /* sqrt(1) = 1 */
 	CHECK(FracSqrt(0x10000000) == 0x20000000);  /* sqrt(0.25) = 0.5 */
 	CHECK(FracSqrt(0) == 0);
-	CHECK(FracSqrt((Fract)0x80000000u) == 0x5A827999 || FracSqrt((Fract)0x80000000u) == 0x5A82799A);  /* the argument is unsigned: 2.0 gives about 1.41421356 */
-	CHECK((uint32_t)FracSqrt((Fract)0xFFFFFFFFu) == 0x7FFFFFFFu);  /* 4 - 2^-30: the root just under 2 */
+	/* The argument is unsigned, and the root is the nearest Fract: the values of macOS 10.14.4 (i386) and 26.7.3 (x86_64) */
+	{
+		static const struct { uint32_t x, root; } roots[] = { { 1, 0x8000 }, { 2, 0xB505 }, { 3, 0xDDB4 }, { 0x20000000, 0x2D413CCD },
+			{ 0x80000000u, 0x5A82799A }, { 0xFFFFFFFFu, 0x80000000u } };
+		for (unsigned i = 0; i < sizeof roots / sizeof roots[0]; i++)
+			CHECK((uint32_t)FracSqrt((Fract)roots[i].x) == roots[i].root);
+	}
+
+	/* FixATan2(x, y) is the angle of the point (x, y). The angles are those of macOS 10.14.4 (i386) and 26.7.3 (x86_64), which are off by one
+	   from the nearest Fixed in some places. */
+	{
+		static const struct { int32_t x, y; Fixed angle; } angles[] = { { 65536, 0, 0 }, { 0, 65536, 102944 }, { 65536, 131072, 72558 },
+			{ -65536, 65536, 154416 }, { -65536, -65536, -154416 }, { -65536, 0, 205888 }, { 1, 3, 81858 }, { 1, -3, -81858 }, { 0, 0, 0 },
+			{ 1000000, 3, 0 } };
+		for (unsigned i = 0; i < sizeof angles / sizeof angles[0]; i++) {
+			long off = (long)FixATan2(angles[i].x, angles[i].y) - (long)angles[i].angle;
+			CHECK(off >= -1 && off <= 1);
+		}
+	}
 
 	/* the angle is a Fixed number of radians: sin(pi/2) is 1.0, cos(pi) is -1.0 (a Fract: 1.0 is $40000000) */
 	{

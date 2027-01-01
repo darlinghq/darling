@@ -90,6 +90,13 @@ UIApplication *UIApp;
 	return UIApp;
 }
 
+/* Private method queried during window setup; Darling does not snapshot a
+ * launch-screen default PNG.  GUESS: returns NO (not yet measured on macOS). */
++ (BOOL)shouldMakeUIForDefaultPNG
+{
+	return NO;
+}
+
 - (instancetype)init
 {
 	if ((self = [super init])) {

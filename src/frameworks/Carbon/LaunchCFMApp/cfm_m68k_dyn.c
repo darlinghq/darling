@@ -32,10 +32,13 @@ m68k_ctx *m68k_create(uint32_t model, uint32_t lowmem, uint32_t stubs, uint32_t 
 	run_fn = (uint32_t (*)(m68k_ctx *, uint32_t, uint32_t))dlsym(h, "m68k_run");
 	destroy_fn = (void (*)(m68k_ctx *))dlsym(h, "m68k_destroy");
 	fault_address_fn = (uint32_t (*)(const m68k_ctx *))dlsym(h, "m68k_fault_address");
-	address_bits_fn = (uint32_t (*)(m68k_ctx *, uint32_t))dlsym(h, "m68k_set_address_bits");  /* optional: only a 24-bit application needs it */
-	set_stub_fn = (uint32_t (*)(m68k_ctx *, uint32_t, uint32_t))dlsym(h, "m68k_set_stub");  /* optional: an engine without it serves no SANE package */
-	instructions_fn = (uint32_t (*)(const m68k_ctx *))dlsym(h, "m68k_instructions");  /* optional: without it, waits are limited by CPU time only */
-	/* optional: the runtime trap trace (DARLING_M68K_TRACE=traps) */
+	/* Optional only if libdarling-m68k.dylib predates the symbol (dlsym returns NULL): once the
+	   wrapper dylib exports a stub, calling it resolves via mldr's dlsym_fatal and aborts if the
+	   host libdarling-m68k.so lacks it. */
+	address_bits_fn = (uint32_t (*)(m68k_ctx *, uint32_t))dlsym(h, "m68k_set_address_bits");  /* 24-bit applications */
+	set_stub_fn = (uint32_t (*)(m68k_ctx *, uint32_t, uint32_t))dlsym(h, "m68k_set_stub");  /* SANE packages */
+	instructions_fn = (uint32_t (*)(const m68k_ctx *))dlsym(h, "m68k_instructions");  /* without it, waits use CPU time only */
+	/* runtime trap trace (DARLING_M68K_TRACE=traps) */
 	trace_enabled_fn = (uint32_t (*)(const m68k_ctx *))dlsym(h, "m68k_trace_enabled");
 	trace_lowmem_fn = (void (*)(m68k_ctx *, uint32_t, uint32_t))dlsym(h, "m68k_trace_set_lowmem_map");
 	trace_traps_fn = (void (*)(m68k_ctx *, uint32_t, uint32_t))dlsym(h, "m68k_trace_set_traps");

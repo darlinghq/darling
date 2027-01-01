@@ -26,19 +26,19 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-UIKIT_EXTERN NSNotificationName const UIScreenDidConnectNotification;
-UIKIT_EXTERN NSNotificationName const UIScreenDidDisconnectNotification;
-UIKIT_EXTERN NSNotificationName const UIScreenModeDidChangeNotification;
-UIKIT_EXTERN NSNotificationName const UIScreenBrightnessDidChangeNotification;
-UIKIT_EXTERN NSNotificationName const UIScreenCapturedDidChangeNotification;
+UIKIT_EXTERN NSNotificationName const UIScreenDidConnectNotification NS_SWIFT_NAME(UIScreen.didConnectNotification);
+UIKIT_EXTERN NSNotificationName const UIScreenDidDisconnectNotification NS_SWIFT_NAME(UIScreen.didDisconnectNotification);
+UIKIT_EXTERN NSNotificationName const UIScreenModeDidChangeNotification NS_SWIFT_NAME(UIScreen.modeDidChangeNotification);
+UIKIT_EXTERN NSNotificationName const UIScreenBrightnessDidChangeNotification NS_SWIFT_NAME(UIScreen.brightnessDidChangeNotification);
+UIKIT_EXTERN NSNotificationName const UIScreenCapturedDidChangeNotification NS_SWIFT_NAME(UIScreen.capturedDidChangeNotification);
 
 @protocol UICoordinateSpace;
 @class CADisplayLink, UIView;
 
 @interface UIScreen : NSObject
-+ (UIScreen *)mainScreen;
+@property (class, nonatomic, readonly) UIScreen *mainScreen;
 /* The main screen first, then one UIScreen per other attached display. */
-+ (NSArray<UIScreen *> *)screens;
+@property (class, nonatomic, readonly) NSArray<UIScreen *> *screens;
 @property (nonatomic, readonly) CGRect bounds;
 @property (nonatomic, readonly) CGFloat scale;
 @property (nonatomic, readonly) CGRect nativeBounds;

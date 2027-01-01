@@ -40,6 +40,10 @@ typedef enum {
 	kAXOperationActionDescription,
 	kAXOperationPerformAction,
 	kAXOperationElementAtPosition, // argument: the AXValue of a CGPoint
+	kAXOperationObserverAdd,
+	kAXOperationObserverRemove,
+	kAXOperationObserverRead,
+	kAXOperationObserverClose,
 } AXOperation;
 
 enum {
@@ -62,5 +66,10 @@ typedef struct {
 // Makes a request to the process of the element. *result is set on success, and NULL for an operation without a result.
 AX_HIDDEN AXError axRequest(AXUIElementRef element, AXOperation operation, CFStringRef name, CFTypeRef argument,
 	CFTypeRef *result);
+
+// Whether an answer can hold the value in an array, where it takes at most that many bytes
+AX_HIDDEN Boolean axCanBeListed(CFTypeRef value, size_t length);
+AX_HIDDEN AXError axObserverRequest(AXOperation operation, pid_t pid, UInt32 pidVersion, uint64_t token,
+	CFStringRef name, CFTypeRef argument, CFTypeRef *result);
 
 #endif
