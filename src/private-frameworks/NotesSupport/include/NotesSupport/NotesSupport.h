@@ -110,6 +110,7 @@ typedef NS_ENUM(NSInteger, ICIndexState) {
 
 @interface ICMutableBool : NSObject
 @property (nonatomic) BOOL boolValue;
+- (BOOL)value;
 - (void)setValue:(BOOL)value;
 @end
 
