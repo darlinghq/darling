@@ -127,8 +127,17 @@ for A in "${ARCHS[@]}"; do
 		calls "$A" "m_$n" "m_$n" && { echo "FAIL: probe $n was not caught"; exit 6; }
 		echo "  ok: $A: probe $n caught ($( (grep -m1 '^FAIL' "$OUT/$A/m_$n.out" || head -1 "$OUT/$A/m_$n.out") | cut -c1-90))"
 	}
+	pprobe() { # NAME PERL: like probe, with a perl substitution. These spare the sentinel names, so that the named rows catch them
+		mutate "$OUT/$A/mut_$1" machsrv.c "$2"
+		service "$A" "m_$1" "$OUT/$A/mut_$1" || { echo "FAIL: probe $1 did not build"; exit 6; }
+		calls "$A" "m_$1" "m_$1" && { echo "FAIL: probe $1 was not caught"; exit 6; }
+		grep -q '^FAIL' "$OUT/$A/m_$1.out" || { echo "FAIL: probe $1 was caught by the client's check, not by a named row: $(head -1 "$OUT/$A/m_$1.out")"; exit 6; }
+		echo "  ok: $A: probe $1 caught ($(grep -m1 '^FAIL' "$OUT/$A/m_$1.out" | cut -c1-90))"
+	}
+	pprobe nolookup 's/\ti = find\(s, name\);/\tif (id == JOB_LOOK_UP2 && strncmp(name, "machsrv.test.", 13)) { job_error(s, m, MACHSRV_BAD_NAME); return 1; }\n\ti = find(s, name);/'
+	pprobe replyid404 's/h->msgh_id = req->msgh_id \+ 100;/h->msgh_id = req->msgh_id + 100 + (req->msgh_id == 404 && strncmp(((struct jq_look *)req)->name, "machsrv.test.", 13) != 0);/'
+	pprobe size404 's/instance \? sizeof r : sizeof r\.p/(instance || (req->msgh_id == 404 && strncmp(((struct jq_look *)req)->name, "machsrv.test.", 13))) ? sizeof r : sizeof r.p/'
 	probe replyid402 machsrv.c 's/h->msgh_id = req->msgh_id + 100;/h->msgh_id = req->msgh_id + 100 + (req->msgh_id == 402);/'
-	probe nolookup machsrv.c 's/JOB_LOOK_UP2 = 404/JOB_LOOK_UP2 = 498/'
 	probe unknown402 machsrv.c 's/else if (i < 0 \&\& (flags \& JOB_STRICT_CHECKIN))/else if (i < 0)/'
 	probe perpid machsrv.c 's/ || (flags \& JOB_PER_PID)//' 's/else if (flags \& JOB_PER_PID) {/else if (0) {/'
 	probe badid machsrv.c 's/MIG_BAD_ARGUMENTS : MIG_BAD_ID)/MIG_BAD_ARGUMENTS : MIG_BAD_ARGUMENTS)/'
