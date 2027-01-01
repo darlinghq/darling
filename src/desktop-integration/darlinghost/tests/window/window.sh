@@ -249,7 +249,7 @@ typedef struct { dh_win'
 		;;
 	draw)
 		[ ${#SAN[@]} -eq 0 ] && export DH_BENCH=1 # timings are only taken without a sanitizer
-		section draw draw_test 47
+		section draw draw_test 50
 		unset DH_BENCH
 		d() { mut draw_test dh_draw.c "$@"; }
 		d "damage: a surface gets the damage drawn into the other one too" 'd->sf[k].dmg = (box){ 0, 0, 0, 0 };' 'd->sf[0].dmg = d->sf[1].dmg = (box){ 0, 0, 0, 0 };'
@@ -263,6 +263,8 @@ typedef struct { dh_win'
 		d "ARGB_BE words become BGRA" 'dhw_row_to_bgra(dst + j * ds + (size_t)b->x0 * 4, src + (size_t)j * ss + (size_t)b->x0 * 4, b->x1 - b->x0, d->c.order, d->c.alpha);' 'memcpy(dst + j * ds + (size_t)b->x0 * 4, src + (size_t)j * ss + (size_t)b->x0 * 4, (size_t)(b->x1 - b->x0) * 4);'
 		d "limit: free gives all the bytes back" 'unreserve(d->c.lim_conn, pair_bytes(d->sw, d->sh)); unreserve(d->c.lim_prov, pair_bytes(d->sw, d->sh));' ''
 		d "limit: a provider refusal gives back the connection's share" '{ unreserve(d->c.lim_conn, n); return DHD_LIMIT; }' 'return DHD_LIMIT;'
+		d "a surface set as contents does not free a newer one" 'if ((o->state == S_SCREEN || o->state == S_MAIN) && o->seq < d->sf[i].seq) o->state = S_RETIRED;' 'if (o->state == S_SCREEN || o->state == S_MAIN) o->state = S_RETIRED;'
+		d "free: the surface pair is released on close" 'for (int i = 0; i < 2; i++) { CFRelease(d->sf[i].s); d->sf[i].s = NULL; }' 'for (int i = 0; i < 2; i++) d->sf[i].s = NULL;'
 		d "after a failure there is no spin" 'd->spin_ok = got;' 'd->spin_ok = 1;'
 		d "bad frame: w 0 is skipped and the lock released" 'dhw_unlock(r, DHW_LOCK_PROVIDER);
 			memset(&d->pend' 'memset(&d->pend'

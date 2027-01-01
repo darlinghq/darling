@@ -142,6 +142,19 @@ static void test_owner(void) {
 	CFRelease(a); CFRelease(b);
 }
 
+static void test_order(void) {
+	dhd_result o; dhw_frame f = F(64, 64, 0, 0, 64, 64);
+	cur = "order"; setup(64, 64, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, 1ull << 30, 0);
+	put(0, 0, 64, 64); hdr(64, 64, 100); draw(&f, &o); IOSurfaceRef a = last; CFRetain(a);
+	put(0, 0, 64, 64); hdr(64, 64, 100); draw(&f, &o); IOSurfaceRef b = last; CFRetain(b);
+	dhd_contents_set(D, a); // main applies the older surface after the newer one was handed over
+	hdr(64, 64, 100);
+	CHECK("a surface set as contents does not free a newer one still on its way to main", draw(&f, &o) == DHD_LATER && nho == 2);
+	dhd_contents_set(D, b);
+	CHECK("once the newer one is set, the older is drawn into again", draw(NULL, &o) == DHD_DREW && last == a);
+	CFRelease(a); CFRelease(b);
+}
+
 static void test_lock(void) {
 	dhd_result o; dhw_frame f = F(64, 64, 0, 0, 64, 64);
 	cur = "lock"; setup(64, 64, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, 1ull << 30, 0);
@@ -199,8 +212,10 @@ static void test_limit(void) {
 	CHECK("limit: a provider refusal gives back the connection's share", draw(&f, &o) == DHD_LIMIT && LC.used == 0);
 	LP.cap = 1ull << 30; put(0, 0, 40, 40); hdr(40, 40, 100); f = F(40, 40, 0, 0, 40, 40);
 	CHECK("limit: a smaller pair fits and is counted", draw(&f, &o) == DHD_DREW && LC.used == 2ull * dhw_stride(40) * 40);
+	CFIndex rc0 = CFGetRetainCount(last);
 	dhd_free(D); D = 0;
 	CHECK("limit: free gives all the bytes back", LC.used == 0 && LP.used == 0);
+	CHECK("free: the surface pair is released on close", CFGetRetainCount(last) == rc0 - 1);
 }
 
 static uint32_t ref_crc(const uint8_t *b, size_t st, uint32_t w, uint32_t h) {
@@ -340,16 +355,17 @@ static void bench(uint32_t w, uint32_t h, uint32_t dw, uint32_t dh, const char *
 	dhd_free(D); D = dhd_new(&c);
 	memset(rpx(0, 0), 0x55, (size_t)dhw_stride(w) * h); hdr(w, h, 100); dhw_frame f = F(w, h, 0, 0, w, h); dhd_result o;
 	uint64_t t0 = tnow(); draw(&f, &o); uint64_t first = tnow() - t0, hold1 = t_hold; on_screen();
-	uint64_t best = ~0ull, hold = 0; f = F(w, h, 0, 0, dw, dh);
+	uint64_t best = ~0ull, hold = 0, hs[20]; f = F(w, h, 0, 0, dw, dh);
 	for (int i = 0; i < 20; i++) {
-		hdr(w, h, 100); t0 = tnow(); draw(&f, &o); uint64_t d = tnow() - t0; if (d < best) { best = d; hold = t_hold; } on_screen();
+		hdr(w, h, 100); t0 = tnow(); draw(&f, &o); uint64_t d = tnow() - t0; if (d < best) { best = d; hold = t_hold; } hs[i] = t_hold; on_screen();
 	}
-	printf("info %s: first draw %.2f ms (lock held %.2f ms), %ux%u draw best of 20 %.3f ms (lock held %.3f ms)\n", what, first / 1e6, hold1 / 1e6, dw, dh, best / 1e6, hold / 1e6);
+	for (int i = 1; i < 20; i++) for (int j = i; j > 0 && hs[j] < hs[j - 1]; j--) { uint64_t x = hs[j]; hs[j] = hs[j - 1]; hs[j - 1] = x; }
+	printf("info %s: first draw %.2f ms (lock held %.2f ms), %ux%u draw best of 20 %.3f ms (lock held %.3f ms, median %.3f ms)\n", what, first / 1e6, hold1 / 1e6, dw, dh, best / 1e6, hold / 1e6, hs[10] / 1e6);
 }
 
 int main(void) {
 	signal(SIGSEGV, on_segv); signal(SIGBUS, on_segv);
-	test_basic(); test_damage(); test_owner(); test_lock(); test_bad(); test_changed(); test_limit(); test_crc(); test_random(); test_threads(); test_hostile();
+	test_basic(); test_damage(); test_owner(); test_order(); test_lock(); test_bad(); test_changed(); test_limit(); test_crc(); test_random(); test_threads(); test_hostile();
 	if (getenv("DH_BENCH")) { cur = "bench"; bench(1440, 900, 1440, 900, "1440x900 whole frame"); bench(1440, 900, 64, 64, "1440x900 window"); bench(4096, 4096, 4096, 4096, "4096x4096 whole frame"); }
 	if (D) dhd_free(D);
 	printf("draw_test: %s\n", fails ? "FAILED" : "ok");
