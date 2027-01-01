@@ -1,0 +1,52 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+# Planted bugs that only the end-to-end path (e2e.sh: the real rings, engine and VideoToolbox behind the real channel core, with a guest that
+# copies every frame) can see. Each is built into a scratch copy of provider/vdec and must make e2e.sh fail with the text that names the
+# reason. Usage: mutate_e2e.py ARCH CLIPDIR VREF [substring of a name]. Exit 0 if every mutant was killed for its reason.
+import os, re, shutil, subprocess, sys, tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SRC = os.path.join(HERE, "../../../../../src/desktop-integration/darlinghost/provider/vdec")
+ARCH, CLIPS, VREF = sys.argv[1:4]
+ONLY = sys.argv[4] if len(sys.argv) > 4 else ""
+
+# name, file, expected text (a regex) in the failure, (old, new)
+M = [
+    ("descriptor published before the frame copy has ended", "vdec_deliver.m", r"frame \d+ \(token \d+\).*want",
+     ("		for (size_t y = 0; y < rows; y++)\n#if __has_feature(thread_sanitizer)",
+      "		d->plane_offset[p] = (uint32_t)off; d->plane_bpr[p] = (uint32_t)bpr; d->plane_height[p] = (uint32_t)rows;\n"
+      "		d->slot = (uint32_t)((slot - e->io.slot_base(e->io.ctx, 0)) / e->cfg.slot_bytes); d->gen = e->gen[d->slot] + 1;\n"
+      "		if (p == d->n_planes - 1 && e->io.publish(e->io.ctx, d)) usleep(30000);\n"
+      "		for (size_t y = 0; y < rows; y++)\n#if __has_feature(thread_sanitizer)")),
+    ("a release that returns the wrong slot", "vdec_rings.c", r"handed out again while this guest still holds it",
+     ("	*slot = rec[0];", "	*slot = (rec[0] + 1) % r->cfg.slots;")),
+    ("no space doorbell", "vdec_rings.c", r"no space doorbell in 30 s", ("	dh_bell_ring(r->cfg.space_tx); /* after EVERY release */\n", "\n")),
+]
+
+bad = 0
+T = tempfile.mkdtemp(prefix="mutate_e2e.")
+try:
+    for name, f, why, (old, new) in M:
+        if ONLY not in name:
+            continue
+        d = os.path.join(T, "src")
+        shutil.rmtree(d, ignore_errors=True)
+        shutil.copytree(SRC, d)
+        text = open(os.path.join(d, f)).read()
+        if old not in text:
+            print("%s: DID NOT APPLY" % name)
+            bad += 1
+            continue
+        open(os.path.join(d, f), "w").write(text.replace(old, new, 1))
+        try:
+            r = subprocess.run([os.path.join(HERE, "e2e.sh"), ARCH, CLIPS, VREF], capture_output=True, text=True, timeout=600,
+                               env=dict(os.environ, VDEC_SRC=d, TMPDIR=T))
+            out, rc = r.stderr.strip(), r.returncode
+        except subprocess.TimeoutExpired:
+            out, rc = "timeout", 1
+        ok = rc != 0 and re.search(why, out) is not None
+        print("%s: %s: %s" % (name, "killed" if ok else "NOT KILLED FOR THE EXPECTED REASON", out.splitlines()[0][-200:] if out else "passed"))
+        bad += not ok
+finally:
+    shutil.rmtree(T, ignore_errors=True)
+sys.exit(1 if bad else 0)
