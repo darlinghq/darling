@@ -61,9 +61,6 @@ all	D	format 0x79343230.Planes[1].BitsPerComponent: 8
 all	D	format 0x79343230.Planes[1]: dictionary of 6
 all	D	format 0x79343230.Planes[2].BitsPerComponent: 8
 all	D	format 0x79343230.Planes[2]: dictionary of 6
-all	D	planar create: -6680 out=0
-all	D	planar non-planar format: -6680 out=0
-all	D	planar wrong plane count: -6680 out=0
 all	D	sbuf samples: 1 total size: 0
 all	K	format 0x00000020.ComponentRange
 all	K	format 0x32767579.HorizontalSubsampling
@@ -79,10 +76,6 @@ all	K	format 0x52476841.ComponentRange
 all	K	format 0x79343230.BitsPerComponent
 all	K	format 0x79757673.HorizontalSubsampling
 all	K	format 0x79757673.VerticalSubsampling
-all	K	planar layout
-all	K	planar plane 0
-all	K	planar plane 1
-all	K	planar size
 x86_64	D	created 2vuy 34x5 data size: 640
 x86_64	D	created 2vuy 34x5 plane 0 row: 128
 x86_64	D	created BGRA 33x7 data size: 1344

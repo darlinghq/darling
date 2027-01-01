@@ -33,6 +33,10 @@ guard-null-base-allowed	tests	CoreVideo/private/CVPixelBufferGuard.h	s/base == N
 guard-width-claim-ignored	tests	CoreVideo/private/CVPixelBufferGuard.h	s/CVPixelBufferGetWidthOfPlane\(buffer, plane\) < width/0/	FAIL: @ARCH@ corevideo_pixel_buffer_guard: Darling rc=	no
 guard-short-stride-allowed	tests	CoreVideo/private/CVPixelBufferGuard.h	s/stride < width \* bytesPerPixel/0/	FAIL: @ARCH@ corevideo_pixel_buffer_guard: Darling rc=	no
 guard-pixel-size-overflow-allowed	tests	CoreVideo/private/CVPixelBufferGuard.h	s/width > \(size_t\) PTRDIFF_MAX \/ bytesPerPixel \|\| //	FAIL: @ARCH@ corevideo_pixel_buffer_guard: Darling rc=	no
+planar-planes-reversed	tests	CoreVideo/src/CVPixelBuffer.c	s/\.address = planeBaseAddress\[i\]/.address = planeBaseAddress[numberOfPlanes - 1 - i]/	FAIL: @ARCH@ corevideo_planar_bytes: Darling rc=	no
+planar-release-never-runs	tests	CoreVideo/src/CVPixelBuffer.c	s/else if \(buffer->planarReleaseCallback\)/else if (0)/	FAIL: @ARCH@ corevideo_planar_bytes: Darling rc=	no
+planar-count-bound-one-short	tests	CoreVideo/src/CVPixelBuffer.c	s/numberOfPlanes > kMaxPlanes/numberOfPlanes >= kMaxPlanes/	FAIL: @ARCH@ corevideo_planar_bytes: Darling rc=	no
+planar-row-from-plane-stride	tests	CoreVideo/src/CVPixelBuffer.c	s/return buffer->dataSize \/ buffer->height;/return buffer->planes[0].bytesPerRow;/	FAIL: @ARCH@ corevideo_planar_bytes: Darling rc=	no
 LIST
 }
 

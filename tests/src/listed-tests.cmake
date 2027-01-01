@@ -376,6 +376,7 @@ darling_listed_test(corevideo_iosurface_cross_process tests/src/corevideo_iosurf
 darling_listed_test(corevideo_opengl_buffer_release tests/src/corevideo_opengl_buffer_release.c ARCHS x86_64 i386 LIBRARIES CoreVideo CoreFoundation)
 darling_listed_test(corevideo_opengl_texture_cache tests/src/corevideo_opengl_texture_cache.c DISPLAY ARCHS x86_64 i386 LIBRARIES CoreFoundation CoreVideo IOSurface OpenGL)
 darling_listed_test(corevideo_pixel_format_description tests/src/corevideo_pixel_format_description.c ARCHS x86_64 i386 LIBRARIES CoreFoundation CoreVideo)
+darling_listed_test(corevideo_planar_bytes tests/src/corevideo_planar_bytes.c ARCHS x86_64 i386 LIBRARIES CoreFoundation CoreVideo)
 darling_listed_test(corevideo_plane_alignment_key tests/src/corevideo_plane_alignment_key.c ARCHS x86_64 i386 LIBRARIES CoreFoundation CoreVideo)
 darling_listed_test(corevideo_ycbcr_texture tests/src/corevideo_ycbcr_texture.c DISPLAY ARCHS x86_64 i386 LIBRARIES CoreFoundation CoreVideo OpenGL)
 darling_listed_test(corewlan_constants tests/src/corewlan_constants.m ARCHS x86_64 i386 LIBRARIES CoreWLAN)

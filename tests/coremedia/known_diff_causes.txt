@@ -7,7 +7,6 @@ created * row | Intel only: Apple aligns rows less there (BGRA 33x7: 160, planes
 sbuf samples | CMSampleBufferGetTotalSampleSize of an image-buffer sample is 0 in Darling, the buffer's data size in Apple's
 bytes short stride | CVPixelBufferCreateWithBytes with a stride below the row length: Darling refuses (-6661), Apple accepts
 bytes planar format | CVPixelBufferCreateWithBytes with a planar format: Darling refuses (-6680), Apple accepts
-planar * | CVPixelBufferCreateWithPlanarBytes is a stub in Darling (-6680 for every call)
 format 0x5231306b* | R10k: Darling has no description
 format 0x62363461* | b64a: Darling has no description
 format 0x76323130* | v210: Darling has no description

@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
 # run-tests.sh [--sanitize] [--no-apple] [--archs "arm64 x86_64"]
-# Builds Darling's CoreMedia and CoreVideo sources on this Mac against Apple's CoreFoundation, links the 17 tests of
+# Builds Darling's CoreMedia and CoreVideo sources on this Mac against Apple's CoreFoundation, links the tests of
 # tests/src listed below against them, and runs them on the host architecture and on x86_64 through Rosetta 2. The
 # same tests are also linked against Apple's own CoreMedia and CoreVideo, as the oracle. A test passes when it exits
 # 0 (their last lines differ: PASS, OK, FAILED). A pass only counts when the binary holds Darling's CM and CV code,
@@ -12,7 +12,7 @@ tests="coremedia_attachments coremedia_block_buffer_ranges coremedia_block_buffe
 	coremedia_format_extension_keys coremedia_h264_parameter_sets coremedia_memorypool coremedia_objects
 	coremedia_sample_buffer_data coremedia_simplequeue coremedia_time_dictionary coremedia_time
 	corevideo_attachment_value_release corevideo_has_attachment corevideo_image_buffer_color_space
-	corevideo_iosurface_pixel_buffer corevideo_pixel_buffer corevideo_pixel_buffer_guard"
+	corevideo_iosurface_pixel_buffer corevideo_pixel_buffer corevideo_pixel_buffer_guard corevideo_planar_bytes"
 apple=1
 while [ $# -gt 0 ]; do
 	case $1 in
