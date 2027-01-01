@@ -3136,14 +3136,9 @@ static CGLError createContext(CGLPixelFormatObj pixelFormat, CGLContextObj share
         context_attribs[attr_idx++] = EGL_CONTEXT_CLIENT_VERSION;
         context_attribs[attr_idx++] = 3;
     } else if (pixelFormat && CGLDescribePixelFormat(pixelFormat, 0, kCGLPFAOpenGLProfile, &profile) == kCGLNoError) {
-        if (profile == kCGLOGLPVersion_3_2_Core) {
-            context_attribs[attr_idx++] = EGL_CONTEXT_MAJOR_VERSION;
-            context_attribs[attr_idx++] = 3;
-            context_attribs[attr_idx++] = EGL_CONTEXT_MINOR_VERSION;
-            context_attribs[attr_idx++] = 2;
-            context_attribs[attr_idx++] = EGL_CONTEXT_OPENGL_PROFILE_MASK;
-            context_attribs[attr_idx++] = EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT;
-        } else if (profile == kCGLOGLPVersion_GL4_Core) {
+        if (profile == kCGLOGLPVersion_3_2_Core || profile == kCGLOGLPVersion_GL4_Core) {
+            // A 3.2 core request gets a 4.1 context too, as it does on macOS (see makeProfileStrings()); not every
+            // driver gives a later version than the one asked for.
             context_attribs[attr_idx++] = EGL_CONTEXT_MAJOR_VERSION;
             context_attribs[attr_idx++] = 4;
             context_attribs[attr_idx++] = EGL_CONTEXT_MINOR_VERSION;
@@ -3160,6 +3155,13 @@ static CGLError createContext(CGLPixelFormatObj pixelFormat, CGLContextObj share
     // and a share context the new one cannot share with is an error.
     EGLContext egl_context = p_eglCreateContext(owner, contextsNeedNoConfig(owner) ? EGL_NO_CONFIG_KHR : owner_config,
                                                 egl_share, attr_idx > 0 ? context_attribs : NULL);
+    // a host without OpenGL 4.1 still serves a 3.2 core request
+    if (egl_context == EGL_NO_CONTEXT && profile == kCGLOGLPVersion_3_2_Core) {
+        context_attribs[1] = 3;
+        context_attribs[3] = 2;
+        egl_context = p_eglCreateContext(owner, contextsNeedNoConfig(owner) ? EGL_NO_CONFIG_KHR : owner_config,
+                                         egl_share, context_attribs);
+    }
     if (egl_context == EGL_NO_CONTEXT && cgl_gles_mode) {
         EGLint es2_attribs[] = { EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE };
         egl_context = p_eglCreateContext(owner, owner_config, egl_share, es2_attribs);
