@@ -51,6 +51,7 @@ Each script prints `FAIL:` lines and exits non-zero on failure. Times are rough.
 | mapper `QUIRK` | included in the above (`quirk_exec_mmap.c`) | Pins the host behaviour behind the one `QUIRK:` in `macho_map.c`. |
 | binder only | `tests/mldr/macos/binder_run.sh` | Binder tests and, with `python3 -I tests/mldr/macos/binder_probes.py`, the mutation probes. |
 | libsystem only | `tests/mldr/macos/libsystem_run.sh` | Builds `libsystem/` and runs a guest against it; `libsystem_probes.sh` holds mutation probes. |
+| fd table under threads | `tests/mldr/macos/guest_sys_mt.sh` | Plain clang with ThreadSanitizer, arm64 or x86_64 (`arch -x86_64 /bin/bash ...`). Runs the fd calls of `guest_sys.c` from several threads, and takes the table lock out of one function at a time. |
 | gmem | `tests/mldr/macos/gmem_run.sh` | Builds `gmem.c` freestanding and runs randomized operation tests (`GMEM_OPS`, default 20000); mutation probes with `python3 -I tests/mldr/macos/gmem_probes.py`. |
 | m68k | `src/startup/mldr/emu/m68k/macos/run.sh` | Builds Moira from the submodule, builds `m68k_host`, runs the hand-assembled guests and mutation probes. |
 | ppc | `src/startup/mldr/emu/ppc/macos/run.sh` | Clones darling-dolphin-ppc at the pinned commit, applies `dolphin-ppc-darwin.patch`, builds `ppc_host` with CMake and Ninja, runs the guests on the interpreter, cached and JIT cores (`CORES="interpreter"` to limit). Set `DOLPHIN_PPC_SRC` to reuse a local clone (it is copied). A few minutes. |
