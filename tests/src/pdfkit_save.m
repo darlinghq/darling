@@ -5,6 +5,7 @@
 #import <PDFKit/PDFKit.h>
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -224,11 +225,22 @@ static void testShapes(NSData *base)
     data = [document dataRepresentation];
     expect("a page turned in the file", data && startsWith(data, turned) && count(data, @"Highlight") == 1);
 
-    NSData *dangling = fixtureWith(SQUARE, @"/Annots 9 0 R", @"", @"", @"null");
-    document = open_(dangling);
+    // a mark that replaced it would take the annotations with it that another reader finds there
+    document = open_(fixtureWith(SQUARE, @"/Annots 9 0 R", @"", @"", @"null"));
     addMark(document, @"Highlight", 10, 50);
-    data = [document dataRepresentation];
-    expect("an /Annots that leads nowhere", data && count(data, @"Highlight") == 1);
+    expect("an /Annots that leads nowhere", [document dataRepresentation] == nil);
+
+    // the table gives the array, object 6, the offset of the header
+    NSMutableData *broken = [NSMutableData dataWithData:
+        fixtureWith(SQUARE, @"/Annots 6 0 R", @"", @"", @"[4 0 R]")];
+    const char *last = "00000 n \ntrailer";
+    for (NSUInteger i = 10; i + strlen(last) <= [broken length]; i++) {
+        if (memcmp((char *) [broken mutableBytes] + i, last, strlen(last)) == 0)
+            memcpy((char *) [broken mutableBytes] + i - 11, "0000000000", 10);
+    }
+    document = open_(broken);
+    addMark(document, @"Highlight", 10, 50);
+    expect("an /Annots behind a wrong offset", document && [document dataRepresentation] == nil);
 }
 
 // An action can be changed where it is.

@@ -227,9 +227,9 @@ static O2PDFArray *annotationsOfPage(O2PDFDictionary *page)
 {
     O2PDFArray *annotations;
     O2PDFObject *raw = [page rawObjectForKey: "Annots"];
-    // a reference that leads nowhere is null (7.3.10)
-    O2PDFObject *object = [raw realObject];
-    if (object == nil || [object objectType] == kO2PDFObjectTypeNull)
+    // A reference that our parser cannot resolve is not taken for null: with a wrong offset in the table other readers
+    // find the array, and the annotations in it would be gone after a save.
+    if (raw == nil || [raw objectTypeNoParsing] == kO2PDFObjectTypeNull)
         return [O2PDFArray pdfArray];
     return [page getArrayForKey: "Annots" value: &annotations] ? annotations : nil;
 }
