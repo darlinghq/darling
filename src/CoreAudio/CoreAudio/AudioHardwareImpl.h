@@ -54,7 +54,7 @@ public:
 	
 	OSStatus createIOProcID(AudioDeviceIOProc inProc, void* inClientData,
 		AudioDeviceIOProcID* outIOProcID);
-	OSStatus destroyIOProcID(AudioDeviceIOProcID inIOProcID);
+	virtual OSStatus destroyIOProcID(AudioDeviceIOProcID inIOProcID);
 	
 	virtual OSStatus start(AudioDeviceIOProcID inProcID,
 		AudioTimeStamp* ioRequestedStartTime, UInt32 inFlags);
