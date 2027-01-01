@@ -7,6 +7,7 @@
 #include <dispatch/dispatch.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <unistd.h>
 
 static int g_failures;
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL line %d: %s\n", __LINE__, #cond); g_failures++; } } while (0)
@@ -45,7 +46,60 @@ static int g_tries;
 }
 @end
 
+// A session in which the camera works for one of the outputs.
+@interface AVCaptureSession (DarlingStart)
+- (AVError)darling_startEngineForConnection:(AVCaptureConnection *)connection;
+- (void)darling_postRuntimeError:(AVError)code;
+@end
+
+@interface AVCaptureConnection (DarlingOutput)
+- (AVCaptureOutput *)darling_output;
+@end
+
+@interface TestSession : AVCaptureSession
+{
+@public
+	AVCaptureOutput *working;
+}
+@end
+
+@implementation TestSession
+- (AVError)darling_startEngineForConnection:(AVCaptureConnection *)connection
+{
+	return working && [connection darling_output] == working ? 0 : [super darling_startEngineForConnection: connection];
+}
+@end
+
 static __thread int g_depth;
+
+// Counts the handlers that run at the same time and keeps the order of the errors.
+@interface SlowObserver : NSObject
+{
+@public
+	int inside, most, count;
+	NSInteger codes[4];
+	dispatch_semaphore_t posted;
+}
+@end
+
+@implementation SlowObserver
+- (void)failed:(NSNotification *)notification
+{
+	@synchronized (self)
+	{
+		if (++inside > most)
+			most = inside;
+		if (count < 4)
+			codes[count++] = [[notification.userInfo objectForKey: AVCaptureSessionErrorKey] code];
+	}
+	usleep(50000);
+	@synchronized (self)
+	{
+		inside--;
+	}
+	dispatch_semaphore_signal(posted);
+}
+@end
 
 @interface Observer : NSObject
 {
@@ -104,7 +158,7 @@ int main(void)
 
 		AVCaptureDevice *device = [[[StandInCamera alloc] init] autorelease];
 		AVCaptureDeviceInput *input = [AVCaptureDeviceInput deviceInputWithDevice: device error: NULL];
-		AVCaptureSession *session = [[[AVCaptureSession alloc] init] autorelease];
+		TestSession *session = [[[TestSession alloc] init] autorelease];
 		AVCaptureVideoDataOutput *output = [[[AVCaptureVideoDataOutput alloc] init] autorelease];
 		CHECK(input && [session canAddInput: input]);
 		[session addInput: input];
@@ -148,6 +202,9 @@ int main(void)
 
 		// A session that runs before the camera gets a connection: it stays running and tries the camera once.
 		[session removeOutput: output];
+		AVCaptureVideoDataOutput *working = [[[AVCaptureVideoDataOutput alloc] init] autorelease];
+		session->working = working;
+		[session addOutput: working];
 		[session startRunning];
 		CHECK(session.isRunning);
 		g_tries = 0;
@@ -165,10 +222,26 @@ int main(void)
 		CHECK(observer->errors == 1);
 
 		[session stopRunning];
+		[session removeOutput: working];
 		[session startRunning];
 		CHECK(g_tries == 2);
 		CHECK(!session.isRunning);
 		CHECK(waitForError(observer));
+
+		// Errors that follow each other closely.
+		SlowObserver *slow = [[[SlowObserver alloc] init] autorelease];
+		slow->posted = dispatch_semaphore_create(0);
+		AVCaptureSession *busy = [[[AVCaptureSession alloc] init] autorelease];
+		[center addObserver: slow selector: @selector(failed:) name: AVCaptureSessionRuntimeErrorNotification object: busy];
+		for (int i = 1; i <= 4; i++)
+			[busy darling_postRuntimeError: -i];
+		for (int i = 0; i < 4; i++)
+			CHECK(dispatch_semaphore_wait(slow->posted, dispatch_time(DISPATCH_TIME_NOW, 30 * NSEC_PER_SEC)) == 0);
+		CHECK(slow->most == 1);
+		for (int i = 0; i < 4; i++)
+			CHECK(slow->codes[i] == -(i + 1));
+		[center removeObserver: slow];
+		dispatch_release(slow->posted);
 
 		[session removeObserver: observer forKeyPath: @"running"];
 		[center removeObserver: observer];

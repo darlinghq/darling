@@ -42,6 +42,8 @@ __attribute__((visibility("hidden")))
 	NSMutableDictionary *engines;
 	// Keys as in engines, of connections whose engine did not start.
 	NSMutableSet *failedConnections;
+	// Runtime errors are posted here, one after another.
+	dispatch_queue_t errorQueue;
 	AVCaptureSessionPreset sessionPreset;
 	id disconnectObserver;
 	NSUInteger configurationDepth;
@@ -66,6 +68,8 @@ DARLING_PRIVATE_CAPTURE_CLASS(DarlingCaptureSessionState);
 	[manualOutputs release];
 	[engines release];
 	[failedConnections release];
+	if (errorQueue)
+		dispatch_release(errorQueue);
 	[sessionPreset release];
 	[disconnectObserver release];
 	[super dealloc];
@@ -103,6 +107,7 @@ static NSValue *engineKey(AVCaptureConnection *connection)
 		state->manualOutputs = [[NSMutableSet alloc] init];
 		state->engines = [[NSMutableDictionary alloc] init];
 		state->failedConnections = [[NSMutableSet alloc] init];
+		state->errorQueue = dispatch_queue_create("AVCaptureSession.errors", DISPATCH_QUEUE_SERIAL);
 		state->sessionPreset = [AVCaptureSessionPresetHigh copy];
 		state->automaticallyConfiguresCaptureDeviceForWideColor = YES;
 		state->usesApplicationAudioSession = YES;
@@ -336,11 +341,11 @@ static NSValue *engineKey(AVCaptureConnection *connection)
 }
 
 // GUESS: posted later from another thread, so that a handler which starts the session again neither recurses nor finds
-// it locked.
+// it locked. The errors of a session come in their order, and never two at once.
 - (void)darling_postRuntimeError:(AVError)code
 {
 	NSError *error = [NSError errorWithDomain: AVFoundationErrorDomain code: code userInfo: nil];
-	dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+	dispatch_async(STATE(self)->errorQueue, ^{
 		[[NSNotificationCenter defaultCenter] postNotificationName: AVCaptureSessionRuntimeErrorNotification object: self
 			userInfo: [NSDictionary dictionaryWithObject: error forKey: AVCaptureSessionErrorKey]];
 	});
