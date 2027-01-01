@@ -37,6 +37,13 @@ planar-planes-reversed	tests	CoreVideo/src/CVPixelBuffer.c	s/\.address = planeBa
 planar-release-never-runs	tests	CoreVideo/src/CVPixelBuffer.c	s/else if \(buffer->planarReleaseCallback\)/else if (0)/	FAIL: @ARCH@ corevideo_planar_bytes: Darling rc=	no
 planar-count-bound-one-short	tests	CoreVideo/src/CVPixelBuffer.c	s/numberOfPlanes > kMaxPlanes/numberOfPlanes >= kMaxPlanes/	FAIL: @ARCH@ corevideo_planar_bytes: Darling rc=	no
 planar-row-from-plane-stride	tests	CoreVideo/src/CVPixelBuffer.c	s/return buffer->dataSize \/ buffer->height;/return buffer->planes[0].bytesPerRow;/	FAIL: @ARCH@ corevideo_planar_bytes: Darling rc=	no
+planar-callback-needs-data-pointer	tests	CoreVideo/src/CVPixelBuffer.c	s/\} else if \(buffer->planarReleaseCallback\) \{/} else if (buffer->planarReleaseCallback \&\& buffer->memory) {/	FAIL: @ARCH@ corevideo_planar_bytes: Darling rc=	no
+planar-third-address-lost	tests	CoreVideo/src/CVPixelBuffer.c	s/planeAddresses\[i\] = buffer->planes\[i\]\.address;/planeAddresses[i] = i < 2 ? buffer->planes[i].address : NULL;/	FAIL: @ARCH@ corevideo_planar_bytes: Darling rc=	no
+planar-data-size-32-bits	tests	CoreVideo/src/CVPixelBuffer.c	s/buffer->dataSize = dataSize;/buffer->dataSize = (uint32_t) dataSize;/	FAIL: @ARCH@ corevideo_planar_bytes: Darling rc=	no
+planar-callback-after-attachments	tests	CoreVideo/src/CVPixelBuffer.c	s/(\} else if \(buffer->planarReleaseCallback\) \{\n)/$1\t\tif (buffer->localAttachments) { CFRelease(buffer->localAttachments); buffer->localAttachments = NULL; }\n/	FAIL: @ARCH@ corevideo_planar_bytes: Darling rc=	no
+planar-fill-never-known	tests	CoreVideo/src/CVPixelBuffer.c	s/Boolean known = format->planeCount == numberOfPlanes;/Boolean known = 0;/	FAIL: @ARCH@ corevideo_planar_bytes: Darling rc=	no
+planar-chroma-margin-not-cut	tests	CoreVideo/src/CVPixelBuffer.c	s/extended\[0\] \/ horizontal;/extended[0];/	FAIL: @ARCH@ corevideo_planar_bytes: Darling rc=	no
+planar-chroma-margin-rounds-up	tests	CoreVideo/src/CVPixelBuffer.c	s/buffer->planes\[i\]\.extendedBottom = extended\[3\] \/ vertical;/buffer->planes[i].extendedBottom = (extended[3] + vertical - 1) \/ vertical;/	FAIL: @ARCH@ corevideo_planar_bytes: Darling rc=	no
 LIST
 }
 

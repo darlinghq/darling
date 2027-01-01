@@ -20,6 +20,8 @@ static void* g_refcon;
 static const void* g_data;
 static size_t g_size, g_count;
 static const void* g_planes[4];
+static CFTypeRef g_watched;
+static CFIndex g_watchedCount;
 
 static void releasePlanes(void* refCon, const void* dataPtr, size_t dataSize, size_t numberOfPlanes, const void* planeAddresses[])
 {
@@ -28,6 +30,8 @@ static void releasePlanes(void* refCon, const void* dataPtr, size_t dataSize, si
 	g_data = dataPtr;
 	g_size = dataSize;
 	g_count = numberOfPlanes;
+	if (g_watched)
+		g_watchedCount = CFGetRetainCount(g_watched);
 	for (size_t i = 0; i < numberOfPlanes && i < 4; i++)
 		g_planes[i] = planeAddresses[i];
 }
@@ -169,6 +173,140 @@ static void test_values_as_given(void)
 	CFRelease(empty);
 }
 
+// One create with three planes, no dataPtr, a data size that needs more than 32 bits and a callback: the callback
+// runs without a dataPtr, gets the size and all three addresses, and runs before the attachments of the buffer go.
+static void test_callback_without_data(void)
+{
+	uint8_t a[64], b[16], c[16];
+	void* bases[3] = { a, b, c };
+	size_t widths[3] = { 8, 4, 4 }, heights[3] = { 8, 4, 4 }, rows[3] = { 8, 4, 4 };
+	// over 32 bits where size_t has them; with a 32-bit size_t the value only has to be large
+	const size_t big = (size_t) (sizeof(size_t) > 4 ? 0x10000000005ULL : 0x10005UL);
+	CVPixelBufferRef buffer = NULL;
+	g_calls = 0;
+	g_data = (void*) 1;
+	CHECK(create(kCVPixelFormatType_420YpCbCr8Planar, 8, 8, NULL, big, 3, bases, widths, heights, rows, releasePlanes, &buffer)
+		== kCVReturnSuccess);
+	CHECK(CVPixelBufferGetDataSize(buffer) == big);
+	g_watched = CFDataCreate(NULL, (const UInt8*) "x", 1);
+	CVBufferSetAttachment(buffer, CFSTR("planar-bytes-test"), g_watched, kCVAttachmentMode_ShouldNotPropagate);
+	CVPixelBufferRelease(buffer);
+	CHECK(g_calls == 1);
+	CHECK(g_data == NULL && g_size == big && g_count == 3);
+	CHECK(g_planes[0] == (void*) a && g_planes[1] == (void*) b && g_planes[2] == (void*) c);
+	// the attachments still held the value: ours and theirs
+	CHECK(g_watchedCount == 2);
+	CHECK(CFGetRetainCount(g_watched) == 1);
+	CFRelease(g_watched);
+	g_watched = NULL;
+}
+
+// The attributes for extended pixels: the buffer reports them and the fill repeats the edge pixels into that margin of
+// the caller's planes, with the margin of a subsampled plane cut down by its subsampling; nothing else is written. A
+// plane without an image is not a reason to fail. Not compared here, as Apple differs: an attribute below 0 or above
+// 0xffffff makes Darling drop all four values where Apple keeps each one, and Darling's fill skips a plane without an
+// image where Apple writes into its margin (tests/coremedia/diff_cases.c pins both). (The fill trusts the caller that the margin is in its memory, as
+// Apple does: a margin that is not there is a write outside the plane.)
+static uint8_t g_lumaBlock[64 * 24], g_chromaBlock[64 * 24];
+#define ORIGIN_ROW 6
+#define ORIGIN_COL 16
+
+static long floorDiv(long a, long b)
+{
+	return a >= 0 ? a / b : -((-a + b - 1) / b);
+}
+
+static long clampTo(long v, long low, long high)
+{
+	return v < low ? low : v > high ? high : v;
+}
+
+// Every byte of a block: the margin holds the repeated edge, the rest the sentinel.
+static int wrongBytes(const uint8_t* block, const uint8_t* image, long widthBytes, long height, long element, long left,
+	long right, long top, long bottom)
+{
+	int wrong = 0;
+	long width = widthBytes / element;
+	for (long row = 0; row < 24; row++) {
+		for (long col = 0; col < 64; col++) {
+			long y = row - ORIGIN_ROW, x = col - ORIGIN_COL, sample = floorDiv(x, element);
+			Boolean inside = y >= -top && y < height + bottom && sample >= -left && sample < width + right;
+			uint8_t expected = inside ? image[clampTo(y, 0, height - 1) * widthBytes + clampTo(sample, 0, width - 1) * element
+				+ (x - sample * element)] : 0xEE;
+			wrong += block[row * 64 + col] != expected;
+		}
+	}
+	return wrong;
+}
+
+static CFDictionaryRef extendedAttributes(int left, int right, int top, int bottom)
+{
+	const void* keys[4] = { kCVPixelBufferExtendedPixelsLeftKey, kCVPixelBufferExtendedPixelsRightKey,
+		kCVPixelBufferExtendedPixelsTopKey, kCVPixelBufferExtendedPixelsBottomKey };
+	int values[4] = { left, right, top, bottom };
+	CFNumberRef numbers[4];
+	for (int i = 0; i < 4; i++)
+		numbers[i] = CFNumberCreate(NULL, kCFNumberIntType, &values[i]);
+	CFDictionaryRef attributes = CFDictionaryCreate(NULL, keys, (const void**) numbers, 4, &kCFTypeDictionaryKeyCallBacks,
+		&kCFTypeDictionaryValueCallBacks);
+	for (int i = 0; i < 4; i++)
+		CFRelease(numbers[i]);
+	return attributes;
+}
+
+// A 10 x 6 buffer of 420v with the image at ORIGIN_ROW, ORIGIN_COL of each block. withChroma false gives the chroma plane no image.
+static void extendedCase(int left, int right, int top, int bottom, Boolean withChroma)
+{
+	uint8_t lumaImage[6 * 10], chromaImage[3 * 10];
+	memset(g_lumaBlock, 0xEE, sizeof g_lumaBlock);
+	memset(g_chromaBlock, 0xEE, sizeof g_chromaBlock);
+	for (int y = 0; y < 6; y++)
+		for (int x = 0; x < 10; x++)
+			g_lumaBlock[(ORIGIN_ROW + y) * 64 + ORIGIN_COL + x] = lumaImage[y * 10 + x] = (uint8_t) (1 + y * 10 + x);
+	for (int y = 0; y < 3; y++)
+		for (int x = 0; x < 10; x++)
+			g_chromaBlock[(ORIGIN_ROW + y) * 64 + ORIGIN_COL + x] = chromaImage[y * 10 + x] = (uint8_t) (100 + y * 10 + x);
+
+	void* bases[2] = { g_lumaBlock + ORIGIN_ROW * 64 + ORIGIN_COL, g_chromaBlock + ORIGIN_ROW * 64 + ORIGIN_COL };
+	size_t widths[2] = { 10, withChroma ? 5 : 0 }, heights[2] = { 6, withChroma ? 3 : 0 }, rows[2] = { 64, 64 };
+	CFDictionaryRef attributes = extendedAttributes(left, right, top, bottom);
+	CVPixelBufferRef buffer = NULL;
+	CHECK(CVPixelBufferCreateWithPlanarBytes(NULL, 10, 6, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, NULL, 0, 2, bases,
+		widths, heights, rows, NULL, NULL, attributes, &buffer) == kCVReturnSuccess);
+	CFRelease(attributes);
+	size_t l = 9, r = 9, t = 9, b = 9;
+	CVPixelBufferGetExtendedPixels(buffer, &l, &r, &t, &b);
+	CHECK(l == (size_t) left && r == (size_t) right && t == (size_t) top && b == (size_t) bottom);
+	CHECK(CVPixelBufferFillExtendedPixels(buffer) == kCVReturnSuccess);
+	CHECK(CVPixelBufferGetBaseAddressOfPlane(buffer, 0) == NULL);
+	CHECK(wrongBytes(g_lumaBlock, lumaImage, 10, 6, 1, left, right, top, bottom) == 0);
+	if (withChroma)
+		CHECK(wrongBytes(g_chromaBlock, chromaImage, 10, 3, 2, left / 2, right / 2, top / 2, bottom / 2) == 0);
+	CVPixelBufferRelease(buffer);
+}
+
+static void test_extended_pixels(void)
+{
+	extendedCase(3, 5, 2, 4, true);
+	extendedCase(1, 1, 1, 1, true); // nothing is left for the chroma plane
+	extendedCase(0, 0, 0, 0, true);
+	extendedCase(3, 5, 2, 4, false);
+
+	// a packed format reports the values; the fill is not compared, as Apple's follows the dataPtr
+	uint8_t pixels[64];
+	void* base[1] = { pixels };
+	size_t w = 4, h = 2, row = 16;
+	CFDictionaryRef attributes = extendedAttributes(3, 5, 2, 4);
+	CVPixelBufferRef buffer = NULL;
+	size_t l = 9, r = 9, t = 9, b = 9;
+	CHECK(CVPixelBufferCreateWithPlanarBytes(NULL, 4, 2, kCVPixelFormatType_32BGRA, pixels, sizeof pixels, 1, base, &w, &h, &row,
+		NULL, NULL, attributes, &buffer) == kCVReturnSuccess);
+	CVPixelBufferGetExtendedPixels(buffer, &l, &r, &t, &b);
+	CHECK(l == 3 && r == 5 && t == 2 && b == 4);
+	CVPixelBufferRelease(buffer);
+	CFRelease(attributes);
+}
+
 // Only the arguments are checked, before the format; a failure leaves the output alone (except for the format, which
 // sets it to NULL) and never runs the release callback.
 static void test_errors(void)
@@ -205,6 +343,8 @@ int main(void)
 	test_two_planes();
 	test_three_planes_and_packed();
 	test_values_as_given();
+	test_callback_without_data();
+	test_extended_pixels();
 	test_errors();
 	if (g_failures) {
 		printf("%d failures\n", g_failures);
