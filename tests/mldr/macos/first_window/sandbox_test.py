@@ -124,11 +124,11 @@ def main():
         # what an earlier guest may have left in the root, before first_window.sh works there outside the sandbox
         def start(root, *more): return subprocess.run([a.script, "--no-window", "--dmac", dmac, "--engines", a.engines, "--root", root, "--out", T + "/start", *more, T + "/prog", "x"], capture_output=True, text=True, timeout=120)
         shutil.copy(R + "/app/escape", T + "/prog"); V = T + "/victim"
-        for name in ("Applications", "Users", "Users/guest", "Users/guest/Library", "tmp"):
-            p = R + "/" + name; shutil.rmtree(p, ignore_errors=True); os.makedirs(os.path.dirname(p), exist_ok=True)
+        for n in ("Applications", "Users", "Users/guest", "Users/guest/Library", "tmp"):
+            p = R + "/" + n; shutil.rmtree(p, ignore_errors=True); os.makedirs(os.path.dirname(p), exist_ok=True)
             os.makedirs(V + "/prog"); open(V + "/prog/keep", "w").write("keep"); os.symlink(V, p); q = start(R)
             left = sorted(os.path.relpath(os.path.join(d, n), V) for d, ds, fs in os.walk(V) for n in ds + fs)
-            row(q.returncode != 0 and "is a link" in q.stderr and left == ["prog", "prog/keep"], "a planted link at %s stops the start, nothing behind it changes" % name, q.stderr + str(left))
+            row(q.returncode != 0 and "is a link" in q.stderr and left == ["prog", "prog/keep"], "a planted link at %s stops the start, nothing behind it changes" % n, q.stderr + str(left))
             os.unlink(p); shutil.rmtree(V)
         # the walls behind the look at links: a copy of the script without it must still write nowhere else
         os.mkdir(T + "/blind"); d = os.path.dirname(a.script)
