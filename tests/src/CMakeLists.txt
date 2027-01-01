@@ -2530,6 +2530,11 @@ foreach (arch IN LISTS word_order_variants)
 	set_tests_properties(appkit_x11_word_order_${arch} PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
 endforeach()
 
+<<<<<<< q34
+# CoreGraphics: the display calls leave nothing on the heap of a program without an autorelease pool
+darling_guest_test(coregraphics_display_calls_memory DISPLAY LIBRARIES ApplicationServices)
+||||||| 5cc4794d0
+=======
 # CoreGraphics: processes of every architecture share the window server's state
 set(shared_state_programs "")
 set(shared_state_variants "")
@@ -2561,6 +2566,7 @@ foreach (arch program IN ZIP_LISTS shared_state_variants shared_state_programs)
 	set_tests_properties(coregraphics_shared_state_${arch} PROPERTIES RUN_SERIAL TRUE TIMEOUT 400 SKIP_RETURN_CODE 77)
 endforeach()
 
+>>>>>>> m2
 # AppKit: a Cocoa window's WindowRef works with AGL
 darling_guest_test(appkit_window_ref DISPLAY LIBRARIES Cocoa Carbon AGL OpenGL CoreGraphics)
 # CoreGraphics: windows that own each other do not end the connection to the window system
