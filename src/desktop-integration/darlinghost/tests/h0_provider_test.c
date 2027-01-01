@@ -9,6 +9,7 @@
 #include "dh_bootstrap_raw.h"
 #include "dh_proto.h"
 #include "machsrv.h"
+#include "dh_test_spawn.h"
 #include <fcntl.h>
 #include <mach/notify.h>
 #include <signal.h>
@@ -33,6 +34,20 @@ static const char *logpath;
 static pid_t prov, kids[80]; static int nkids;
 static int ncases, fails, conns, ports, base_ports;
 static buf_t B;
+// The provider has the Mac's own bootstrap port now: no reply may carry a right other than the one connection port of a connect reply (so never its
+// bootstrap port, its task port or a right from a Mac service). Every reply received goes through here: aud_bad counts what breaks that rule.
+static int aud_replies, aud_rights, aud_bad;
+static void audit_reply(const mach_msg_header_t *h)
+{
+	if (h->msgh_id == MACH_NOTIFY_SEND_ONCE) return;
+	aud_replies++;
+	unsigned d = 0;
+	if (h->msgh_bits & MACH_MSGH_BITS_COMPLEX) d = ((const mach_msg_body_t *)(h + 1))->msgh_descriptor_count;
+	aud_rights += (int)d;
+	if (h->msgh_remote_port != MACH_PORT_NULL) aud_bad++; // the sender's own port would arrive here
+	if (h->msgh_id == DH_MSG_CONNECT_REPLY) { if (d > 1) aud_bad++; } else if (d || (h->msgh_bits & MACH_MSGH_BITS_COMPLEX)) aud_bad++;
+	if (h->msgh_id != DH_MSG_CONNECT_REPLY && h->msgh_id != DH_MSG_PING_REPLY) aud_bad++; // and no other reply id exists in H0
+}
 // Whatever ends this program (bound's TERM, a crash, ^C), the provider (SIGKILL ends a stopped one too) and the --client processes go with it.
 static void on_kill(int sig) { if (prov > 0) kill(prov, SIGKILL); for (int i = 0; i < nkids; i++) if (kids[i] > 0) kill(kids[i], SIGKILL); _exit(128 + sig); }
 
@@ -92,6 +107,7 @@ static kern_return_t call(mach_port_t to, int32_t id, uint32_t size, uint32_t bi
 	mach_port_t rp; mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &rp);
 	kern_return_t kr = post(to, id, size, bits, rp);
 	if (!kr) kr = mach_msg(&B.h, MACH_RCV_MSG | MACH_RCV_TIMEOUT, 0, sizeof B, rp, 2000, 0);
+	if (!kr) audit_reply(&B.h);
 	mach_port_mod_refs(mach_task_self(), rp, MACH_PORT_RIGHT_RECEIVE, -1);
 	return kr;
 }
@@ -102,6 +118,7 @@ static int reply_seen(mach_port_t to, int32_t id, uint32_t size, uint32_t bits, 
 	*sent = post(to, id, size, bits, rp);
 	kern_return_t kr = mach_msg(&B.h, MACH_RCV_MSG | MACH_RCV_TIMEOUT, 0, sizeof B, rp, 400, 0);
 	int seen = kr == KERN_SUCCESS && B.h.msgh_id != MACH_NOTIFY_SEND_ONCE;
+	if (kr == KERN_SUCCESS) audit_reply(&B.h);
 	mach_port_mod_refs(mach_task_self(), rp, MACH_PORT_RIGHT_RECEIVE, -1);
 	return seen;
 }
@@ -204,7 +221,8 @@ int main(int argc, char **argv)
 	const char *svcname = test || test2 ? "org.darlinghq.host.test" : "org.darlinghq.host";
 	if (machsrv_init(&s) || (s.log = stderr, 0) || machsrv_declare(&s, svcname) == MACH_PORT_NULL) return 2;
 	char *am[] = { (char *)p, "--offscreen", NULL }, *at[] = { (char *)p, "--test", "--test-mem-cap", "1048576", "--test-conn-mem-cap", "4096", NULL }, *a2[] = { (char *)p, "--test", NULL };
-	if (machsrv_spawn(&s, test ? at : test2 ? a2 : am, &prov)) return 3;
+	int sp = dh_test_spawn_provider(&s, test ? at : test2 ? a2 : am, &prov); // it checks in on the registered port (dh_regport.h)
+	if (sp) return 3;
 	int up = 0; for (int i = 0; i < 1100 && !up; i++) { machsrv_step(&s, 10); up = s.table[0].kind == MS_CHECKED_IN; } // the provider's own check-in limit is 10 s
 	expect("provider checks in", up && wait_for("dh-provider: up", 1), 1);
 	mach_port_t svc = s.table[0].port, cp, conn; rep_t r; int td;
@@ -372,6 +390,10 @@ done: { // the provider must have lived through everything, and end on our SIGTE
 	int st = 0, alive = waitpid(prov, &st, WNOHANG) == 0; pid_t w = 0; if (alive) kill(prov, SIGTERM);
 	for (int i = 0; i < 300 && !(w = waitpid(prov, &st, WNOHANG)); i++) pump(10);
 	expect("provider alive at the end, and ended by SIGTERM", alive && w == prov && (WIFSIGNALED(st) ? WTERMSIG(st) == SIGTERM : WEXITSTATUS(st) == 0), 1); if (w == prov) prov = 0; }
+	if (main_mode) {
+		expect("replies: the audit saw replies and connect replies carried rights (positive control)", aud_replies > 20 && aud_rights > 0, 1);
+		expect("replies: no reply carried a right but the connection port of a connect reply (never a bootstrap, task or Mac service port)", aud_bad, 0);
+	}
 	printf("CASES %d fails=%d\n", ncases, fails);
 	return fails != 0;
 }

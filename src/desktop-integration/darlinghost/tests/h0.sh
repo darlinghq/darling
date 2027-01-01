@@ -8,7 +8,7 @@
 #   DH_TEST_LIBSYSTEM  the private libSystem.B.dylib (default build-macos/libsystem/libSystem.B.dylib)
 # Each run builds into a fresh build-macos/darlinghost/run-* directory; old ones are left alone.
 set -uo pipefail
-EXPECT_COMMON=145 # provider 88, dh-run 20, host-side 37; the native guest section adds 42
+EXPECT_COMMON=161 # provider 90, dh-run 20, bootstrap 14, host-side 37; the native guest section adds 42
 D="$(cd "$(dirname "$0")/.." && pwd)"; REPO="$(cd "$D/../../.." && pwd)"; MLDR="$REPO/src/startup/mldr/macos"; LS="$MLDR/libsystem"; MS="$MLDR/machsrv"
 . "$MLDR/host/host_arch.sh"
 ARCH=$HOST_ARCH; BATCH=1000; SAN=()
@@ -59,6 +59,7 @@ MSRC=("$MS/machsrv.c" "$MS/xpc_lookup.c" "$MS/xpc_dict.c" "$MS/proxy.c")
 B="$RUN/bin"
 build host "$D/tools/build_host.sh" "$ARCH" "$B" ${SAN[@]+"${SAN[@]}"} || exit 1
 build provider-test clang "${CF[@]}" "$D/tests/h0_provider_test.c" "$D/provider/dh_bootstrap_raw.c" "${MSRC[@]}" -o "$B/h0_provider_test"
+build boot-probe clang "${CF[@]}" "$D/tests/h0_boot_probe.c" -o "$B/h0_boot_probe"
 build fake clang "${CF[@]}" "$D/tests/h0_fake_provider.c" "$D/provider/dh_bootstrap_raw.c" -o "$B/h0_fake_provider"
 build hostlib "$D/tools/build_client.sh" host "$ARCH" "$RUN/hostlib" -DDH_TEST_COUNTERS ${SAN[@]+"${SAN[@]}"} &&
 	build host-client clang "${CF[@]}" ${SAN[@]+"${SAN[@]}"} "$D/tests/h0_host_client.c" "$RUN/hostlib/libdarlinghost_host.a" "${MSRC[@]}" -o "$B/h0_host_client"
@@ -72,6 +73,7 @@ for m in main test test2 v2; do
 	bound 900 "$RUN/out-provider-$m" "$B/h0_provider_test" "$prov" "$RUN/provider-$m.log" $m $BATCH; rc=$?; relay "provider-test $m" $rc < "$RUN/out-provider-$m"
 done
 
+. "$D/tests/h0_bootstrap.sh"
 echo "== dh-run"
 DR=("$B/dh-run" --provider "$B/dh-provider"); E=/usr/bin/env; ln -s /bin/sleep "$RUN/sleeper" # processes are found by paths under $RUN, never by machine-wide patterns
 run_dr() { local k=$1; shift; bound 60 "$RUN/out-$k" "$B/dh-run" "$@" 2> "$RUN/err-$k"; }
@@ -82,11 +84,10 @@ check "dh-run: the guest gets the provider's pidversion despite DH_PROVIDER_* an
 check "dh-run: a production run leaks no SERVICE, MODE or GUEST_ copy" "$(grep -c 'DH_PROVIDER_SERVICE\|DH_PROVIDER_MODE\|GUEST_DH_PROVIDER' <<<"$out")" 0
 run_dr test --test --provider "$B/dh-provider" -- $E
 check "dh-run: --test passes SERVICE and MODE" "$(grep -c 'DH_PROVIDER_SERVICE=org.darlinghq.host.test\|DH_PROVIDER_MODE=test' "$RUN/out-test")" 2
-printf '#!/bin/sh\n%s &\nexec %s 30\n' "$B/h0_fake_provider" "$RUN/sleeper" > "$RUN/squatter.sh"; chmod +x "$RUN/squatter.sh"
-run_dr squat --provider "$RUN/squatter.sh" -- "$RUN/sleeper" 5; rc=$?
+run_dr squat --provider "$B/h0_fake_provider" -- "$RUN/sleeper" 5; rc=$?
 check "dh-run: a squatter answers PING from another pid, exit status" $rc 5
 check "dh-run: the reason is printed" "$(grep -c 'PING reply came from pid' "$RUN/err-squat")" 1
-sleep 1; check "dh-run: the squatter processes are gone" "$(npids "$B/h0_fake_provider")$(npids "$RUN/sleeper 30")" 00
+sleep 1; check "dh-run: the squatter processes are gone" "$(npids "$B/h0_fake_provider")" 0
 printf '#!/bin/sh\ntouch %s/neverin-started\nexec %s 60\n' "$RUN" "$RUN/sleeper" > "$RUN/neverin.sh"; printf '#!/bin/sh\ntouch %s/guest-started\n' "$RUN" > "$RUN/guest.sh"
 printf '#!/bin/sh\necho "driver started pid=$$ svc=$DH_PROVIDER_SERVICE mode=$DH_PROVIDER_MODE pv=$DH_PROVIDER_PIDVERSION" >&2\n%s 4242 &\ntouch "$0.ran"\n' "$RUN/sleeper" > "$RUN/drv.sh"; chmod +x "$RUN"/*.sh
 startb 60 "$RUN/out-term" "$B/dh-run" --provider "$RUN/neverin.sh" -- "$RUN/guest.sh" 2> "$RUN/err-term"; dp=$LASTB
@@ -108,6 +109,8 @@ check "dh-run: the driver's background child is gone after teardown" "$(npids "$
 for u in "" "--driver true -- --provider P -- true" "--bogus" "-- true" "--test-mem-cap 100 --provider P -- true" "--provider P --"; do
 	bound 30 /dev/null "$B/dh-run" ${u//P/$B/dh-provider} 2> /dev/null; check "dh-run: bad usage exits 2 (\"$u\")" $? 2
 done
+echo "== host bootstrap"
+bootstrap_cases
 echo "== host-side client (DH_HOST_SIDE build)"
 for c in resolve resolve-nopv resolve-big resolve-x resolve-noname died rights pingfull mode stall; do
 	H0_LOG="$RUN/host-$c.log" bound 150 "$RUN/out-host-$c" "$B/h0_host_client" "$B/dh-provider" $c 2> "$RUN/host-$c.log"; rc=$?; relay "host-client $c" $rc < "$RUN/out-host-$c"

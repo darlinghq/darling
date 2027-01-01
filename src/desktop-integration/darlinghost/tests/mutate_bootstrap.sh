@@ -1,0 +1,41 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-only
+# Red proofs for the host bootstrap: each probe plants one defect in a scratch copy (outside the worktree; the copy has its own machsrv) and
+# h0_bootstrap.sh must then print a FAIL line. Usage: mutate_bootstrap.sh [--host ARCH] [NAME...]. Ends 1 if a defect stayed green.
+set -uo pipefail
+D="$(cd "$(dirname "$0")/.." && pwd)"; REPO="$(cd "$D/../../.." && pwd)"; ARCHARG=(); [ "${1:-}" = --host ] && { ARCHARG=(--host "$2"); shift 2; }
+bad=0
+T="${TMPDIR:-/tmp}"
+# mut NAME FILE-under-src SED-EXPR CASE-REGEX: the expression must change the file, and the case whose FAIL line matches CASE-REGEX must go red
+mut() {
+	local name=$1 file=$2 expr=$3 want=$4 S
+	[ -z "${ONLY:-}" ] || case " $ONLY " in *" $name "*) ;; *) return ;; esac
+	S=$(mktemp -d "$T/mutbs.XXXXXX") || exit 2
+	mkdir -p "$S/src/startup/mldr/macos" "$S/src/desktop-integration" "$S/build-macos"
+	cp -R "$REPO/src/startup/mldr/macos/machsrv" "$REPO/src/startup/mldr/macos/host" "$S/src/startup/mldr/macos/"
+	cp -R "$D" "$S/src/desktop-integration/darlinghost"
+	sed -i '' -e "$expr" "$S/src/$file"
+	if cmp -s "$S/src/$file" "$REPO/src/$file"; then echo "BROKEN $name: the expression changed nothing"; bad=$((bad + 1)); rm -rf "$S"; return; fi
+	local out; out=$("$S/src/desktop-integration/darlinghost/tests/h0_bootstrap.sh" ${ARCHARG[@]+"${ARCHARG[@]}"} 2>&1)
+	if grep -q '^FAIL build' <<<"$out"; then echo "BROKEN $name: the mutant does not build"; bad=$((bad + 1))
+	elif grep -qE "^FAIL bootstrap: .*($want)" <<<"$out"; then echo "red   $name: $(grep -c '^FAIL bootstrap' <<<"$out") cases, the expected one among them"; else echo "GREEN $name (no FAIL line matching $want)"; bad=$((bad + 1)); fi
+	rm -rf "$S"
+}
+ONLY="$*"
+# the unchanged tree first: a broken or overloaded machine must not make every defect look caught
+if [ -z "$ONLY" ]; then
+	out=$("$D/tests/h0_bootstrap.sh" ${ARCHARG[@]+"${ARCHARG[@]}"} 2>&1); if grep -q '^FAIL' <<<"$out" || ! grep -q ' 0 failed' <<<"$out"; then echo "the unchanged tree is not green:"; grep '^FAIL\|cases' <<<"$out"; exit 1; fi
+fi
+DR=desktop-integration/darlinghost/provider/dh_run.c PV=desktop-integration/darlinghost/provider/dh_provider.c RP=desktop-integration/darlinghost/provider/dh_regport.h
+mut run-keeps-triple-after-spawn "$DR" 's/^\tif (as_provider \&\& dh_regport_clear()) return rc ? -1 : -2;.*$//' 'guest|driver'
+# Not a probe: dh-run's first emptying at its start. The provider's triple replaces the whole set and is emptied after the spawn, before any guest or driver,
+# so removing the first one changes nothing anybody can see; it stays as the defence should a spawn ever come before the provider's.
+mut driver-gets-host-bootstrap "$DR" 's/spawn_grp(dv, &dpid, 1, 0)/spawn_grp(dv, \&dpid, 1, 1)/' 'driver'
+mut guest-gets-host-bootstrap startup/mldr/macos/machsrv/machsrv.c 's/posix_spawnattr_setspecialport_np(&at, s->service, TASK_BOOTSTRAP_PORT)/posix_spawnattr_setspecialport_np(\&at, bootstrap_port + 0 * s->service, TASK_BOOTSTRAP_PORT)/' 'guest'
+mut provider-keeps-bs-right "$PV" 's/^\tmach_port_deallocate(mach_task_self(), bs);$//' 'port baseline'
+mut provider-keeps-registration "$RP" 's/if (ok \&\& dh_regport_clear())/if (ok \&\& 0)/' 'registration is cleared'
+mut provider-takes-inherited-port "$RP" 's/ok = n == 3 \&\& MACH_PORT_VALID(a\[0\]) \&\& a\[0\] == a\[1\] \&\& a\[0\] == a\[2\] \&\& a\[0\] != bootstrap_port;/ok = n >= 1 \&\& MACH_PORT_VALID(a[0]);/' 'only inherited'
+mut provider-keeps-extra-rights "$RP" 's/for (mach_msg_type_number_t i = ok ? 1 : 0; i < n; i++) if (MACH_PORT_VALID(a\[i\])) mach_port_deallocate(mach_task_self(), a\[i\]);/;/' 'port baseline'
+mut provider-takes-mac-bootstrap "$RP" 's/ \&\& a\[0\] != bootstrap_port;/;/' 'only inherited'
+# Not reachable by a test: a failing mach_ports_register(NULL, 0). The mutant above (the clearing skipped) is what a failed clearing would look like.
+echo "== $bad not red"; [ $bad -eq 0 ]

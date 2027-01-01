@@ -29,6 +29,7 @@
 //   6 provider exited early, 128+sig after SIGTERM/SIGINT/SIGHUP, else the guest's status: guest codes 2-6 collide with these.
 // Host arch independent: no arm64 constants.
 #include "dh_bootstrap_raw.h"
+#include "dh_regport.h"
 #include "dh_proto.h"
 #include "machsrv.h"
 #include <errno.h>
@@ -116,15 +117,20 @@ static int rebuild_env(char *const extra[])
 	return 0;
 }
 
-// Own process group, bootstrap port = machsrv; suspended only when asked.
-static int spawn_grp(char *const argv[], pid_t *pid, int suspended)
+// Own process group; suspended only when asked. The guest and the driver get machsrv as their bootstrap port. The provider (as_provider)
+// keeps the Mac's own bootstrap port, which VideoToolbox, AppKit and CoreAudio need, and gets machsrv's port as a registered triple instead,
+// for the spawn only: every child would inherit it. Returns 0, -1 (not spawned) or -2 (spawned, but the registered set could not be emptied).
+static int spawn_grp(char *const argv[], pid_t *pid, int suspended, int as_provider)
 {
 	posix_spawnattr_t at;
 	if (posix_spawnattr_init(&at)) return -1;
-	int rc = posix_spawnattr_setspecialport_np(&at, S.service, TASK_BOOTSTRAP_PORT);
+	int rc = 0;
+	if (!as_provider) rc = posix_spawnattr_setspecialport_np(&at, S.service, TASK_BOOTSTRAP_PORT);
 	if (!rc) rc = posix_spawnattr_setflags(&at, POSIX_SPAWN_SETPGROUP | (suspended ? POSIX_SPAWN_START_SUSPENDED : 0));
+	if (!rc && as_provider) rc = dh_regport_triple(S.service); // last, so that nothing but the spawn itself runs while the triple is registered
 	if (!rc) rc = posix_spawn(pid, argv[0], NULL, &at, argv, environ);
 	posix_spawnattr_destroy(&at);
+	if (as_provider && dh_regport_clear()) return rc ? -1 : -2; // on every path, before anything else is started
 	return rc ? -1 : 0;
 }
 
@@ -160,14 +166,16 @@ int main(int argc, char **argv)
 	char **guest = argv + i + 1;
 	if ((drv || mem || conn) && !test) return usage("--driver and the caps need --test");
 	const char *name = test ? "org.darlinghq.host.test" : "org.darlinghq.host";
-	char *pargv[10]; int pn = 0; // provider + --test + 2 caps (4 words) + --offscreen + NULL
+	char *pargv[10]; int pn = 0; // provider + --test + 2 caps (4 words) + --offscreen + --host-check + NULL
 	pargv[pn++] = prov;
 	if (test) pargv[pn++] = "--test";
 	if (mem) { pargv[pn++] = "--test-mem-cap"; pargv[pn++] = mem; }
 	if (conn) { pargv[pn++] = "--test-conn-mem-cap"; pargv[pn++] = conn; }
 	if (offscreen) pargv[pn++] = offscreen;
+	if (test) pargv[pn++] = "--host-check"; // the look-up leaves 3 ports of libxpc in the provider, so only the test run has it
 	pargv[pn] = 0;
 
+	if (dh_regport_clear()) { fprintf(stderr, "dh-run: cannot empty the registered ports\n"); return 3; } // what a shell registered must not reach a guest
 	struct sigaction sa = { .sa_handler = on_sig }; // no SA_RESTART: a blocked wait or sleep returns and sees got_sig
 	sigemptyset(&sa.sa_mask);
 	if (rebuild_env(0)) { fprintf(stderr, "dh-run: out of memory\n"); return 3; } // no inherited DH_PROVIDER_* in any child
@@ -181,7 +189,9 @@ int main(int argc, char **argv)
 	int rc = 3, status = 0;
 	mach_port_t svc = MACH_PORT_NULL;
 	int32_t apid = 0; uint32_t pv = 0;
-	if (spawn_grp(pargv, &ppid_, 0)) { fprintf(stderr, "dh-run: cannot start the provider %s\n", prov); stop_pump = 1; pthread_join(th, 0); return 3; }
+	int sr = spawn_grp(pargv, &ppid_, 0, 1);
+	if (sr == -1) { fprintf(stderr, "dh-run: cannot start the provider %s\n", prov); stop_pump = 1; pthread_join(th, 0); return 3; }
+	if (sr) { fprintf(stderr, "dh-run: cannot empty the registered ports\n"); goto out; } // no driver and no guest
 	// S.table is read here without a lock: machsrv has none, the entry for name is created before the pump starts and never moved,
 	// and only its kind changes (one aligned word, read through a volatile).
 	for (int t = 0; t < 200 && !checked_in(name) && !got_sig; t++) { if (waitpid(ppid_, NULL, WNOHANG) == ppid_) { pdead = 1; break; } usleep(50000); }
@@ -204,7 +214,7 @@ int main(int argc, char **argv)
 		char **dv = calloc((size_t)ndrv + 1, sizeof *dv);
 		if (!dv) { fprintf(stderr, "dh-run: out of memory\n"); goto out; }
 		memcpy(dv, drv, (size_t)ndrv * sizeof *dv);
-		if (spawn_grp(dv, &dpid, 1)) { fprintf(stderr, "dh-run: cannot start the driver\n"); dpid = 0; goto out; }
+		if (spawn_grp(dv, &dpid, 1, 0)) { fprintf(stderr, "dh-run: cannot start the driver\n"); dpid = 0; goto out; }
 		int32_t p2; uint32_t v2;
 		if (send_driver(svc, dpid) || ping(svc, &p2, &v2)) { fprintf(stderr, "dh-run: naming the driver failed\n"); rc = 4; goto out; }
 		fprintf(stderr, "dh-run: driver pid=%d named, resuming\n", dpid);

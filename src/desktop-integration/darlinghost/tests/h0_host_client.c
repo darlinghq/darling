@@ -9,6 +9,7 @@
 #include "dh_bootstrap_raw.h"
 #include "dh_proto.h"
 #include "machsrv.h"
+#include "dh_test_spawn.h"
 #include <pthread.h>
 #include <signal.h>
 #include <stdlib.h>
@@ -61,7 +62,7 @@ static int start(const char *p, int test) {
 	pthread_create(&th, 0, pump, 0);
 	if (test) { setenv("DH_PROVIDER_SERVICE", svc, 1); setenv("DH_PROVIDER_MODE", "test", 1); }
 	if (p) {
-		if (machsrv_spawn(&S, argv, &prov)) return -1;
+		if (dh_test_spawn_provider(&S, argv, &prov)) return -1; // the provider checks in on the registered port (dh_regport.h)
 		for (int i = 0; i < 200 && *(volatile enum machsrv_kind *)&S.table[0].kind != MS_CHECKED_IN; i++) usleep(50000);
 		if (pidversion(svc, &pv)) return -1;
 		snprintf(e, sizeof e, "%d", prov); setenv("DH_TEST_PROVIDER_PID", e, 1);

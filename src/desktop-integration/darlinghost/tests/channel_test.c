@@ -8,6 +8,7 @@
 #include "darlinghost_host.h"
 #include "dh_bootstrap_raw.h"
 #include "machsrv.h"
+#include "dh_test_spawn.h"
 #include "test_kind.h"
 #include <fcntl.h>
 #include <libproc.h>
@@ -738,7 +739,8 @@ int main(int argc, char **argv)
 	int prod = !strcmp(mode, "plain") || !strcmp(mode, "offscreen");
 	if (machsrv_init(&S) || machsrv_declare(&S, prod ? "org.darlinghq.host" : "org.darlinghq.host.test") == MACH_PORT_NULL) return 2;
 	char *plain[] = { argv[1], "--test", NULL }, *mem[] = { argv[1], "--test", "--test-mem-cap", "163840", "--test-conn-mem-cap", "100000", NULL }, *off[] = { argv[1], "--offscreen", NULL }, *bare[] = { argv[1], NULL };
-	if (machsrv_spawn(&S, !strcmp(mode, "mem") ? mem : !strcmp(mode, "plain") ? bare : prod ? off : plain, &prov) || prov <= 0) { prov = 0; return 3; }
+	int sp = dh_test_spawn_provider(&S, !strcmp(mode, "mem") ? mem : !strcmp(mode, "plain") ? bare : prod ? off : plain, &prov); // it checks in on the registered port (dh_regport.h)
+	if (sp || prov <= 0) { prov = 0; return 3; }
 	for (int i = 0; i < 1100 && S.table[0].kind != MS_CHECKED_IN; i++) machsrv_step(&S, 10);
 	svc = S.table[0].port; R1 = newport(); R2 = newport();
 	uint32_t pv = provider_pidversion(); expect("the test provider is up", pv != 0 && stats(), 1);

@@ -9,7 +9,13 @@
   test/seed_service.c pattern), because plain machsrv refuses check-in for an undeclared name.
 - The host libSystem's bootstrap_check_in/bootstrap_look_up get kr 22 back from machsrv (src/startup/mldr/macos
   known-issues). The provider and the host-side client therefore use the raw messages in provider/dh_bootstrap_raw.c.
-- A provider restart invalidates every running guest. Once the provider links AppKit, every host service it needs must
-  be on machsrv's allowlist.
+- A provider restart invalidates every running guest.
+- The provider runs with the Mac's own bootstrap port (VideoToolbox, AppKit and CoreAudio do not work behind machsrv, and an allowlist does not
+  help: their bootstrap client does not accept machsrv's replies). So it has the rights of any program of the user: it can reach every service
+  the user can, and a guest that takes the provider over through a bug gets more than it had when machsrv held the provider in. The guest is
+  unchanged: it has machsrv only. machsrv's port reaches the provider as a registered port, only around its spawn (dh-run) and until its
+  check-in (dh_regport.h). A sandbox profile for the provider is later work. The provider parses data a guest controls, which is why this counts. When dh-run itself is started as a command of machsrv, its provider gets that machsrv's port as its bootstrap port, not the Mac's, as before (dh-run's own service port is another port, so the provider accepts it); VideoToolbox, AppKit and CoreAudio then do not work in it.
+- The provider's port names at its start are 12 on arm64 and 19 under Rosetta (16 before the change): Rosetta gives every program 3 more with
+  the Mac's bootstrap port.
 - A guest that floods the provider with malformed messages loses its connection, but it can connect again, and it can flood the service port,
   where there is no connection to end. Both slow down other guests' calls and, more so, their connects; nothing stops them.

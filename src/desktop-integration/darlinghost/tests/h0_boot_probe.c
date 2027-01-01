@@ -1,0 +1,51 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// h0_boot_probe, for h0.sh:
+//   (no argument)       prints what a guest or a driver of dh-run sees of the Mac's bootstrap: regs = usable registered ports of this process,
+//                       host = 1 if a look-up of a Mac service reaches launchd, on the bootstrap port or on ANY registered port taken as a bootstrap
+//                       port (0 with machsrv as the bootstrap port and nothing registered)
+//   --clean CMD...      clears the registered ports, then execs CMD (a clean start for dh-run or dh-provider)
+//   --set CMD...        registers one fresh port of our own, then runs CMD as a child (it inherits the set; an exec would not) and waits
+//   --set-boot3 CMD...  the same with the Mac's own bootstrap port in all three slots (the provider must not take that for the launcher's triple)
+//   --set-boot CMD...   the same with the Mac's own bootstrap port in slot 0, as a shell has it: a look-up on it reaches launchd
+#include "dh_regport.h"
+#include <servers/bootstrap.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <spawn.h>
+#include <sys/wait.h>
+#include <unistd.h>
+extern char **environ;
+
+int main(int argc, char **argv)
+{
+	if (argc > 2 && (!strcmp(argv[1], "--clean") || !strcmp(argv[1], "--set") || !strcmp(argv[1], "--set-boot") || !strcmp(argv[1], "--set-boot3"))) {
+		mach_port_t own = MACH_PORT_NULL;
+		int a = 2;
+		if (!strcmp(argv[1], "--set")) {
+			if (mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &own) || mach_port_insert_right(mach_task_self(), own, own, MACH_MSG_TYPE_MAKE_SEND)) return 2;
+			if (mach_ports_register(mach_task_self(), &own, 1)) return 2;
+		} else if (!strcmp(argv[1], "--set-boot") || !strcmp(argv[1], "--set-boot3")) {
+			int three = !strcmp(argv[1], "--set-boot3");
+			mach_port_t t[3] = { bootstrap_port, three ? bootstrap_port : MACH_PORT_NULL, three ? bootstrap_port : MACH_PORT_NULL };
+			own = bootstrap_port;
+			if (mach_ports_register(mach_task_self(), t, 3)) return 2;
+		} else if (mach_ports_register(mach_task_self(), NULL, 0)) return 2;
+		if (own != MACH_PORT_NULL) { // a set for the child to inherit (an exec would drop it)
+			pid_t pid; int st = 0;
+			if (posix_spawn(&pid, argv[2], NULL, NULL, argv + 2, environ) || waitpid(pid, &st, 0) < 0) return 2;
+			return WIFEXITED(st) ? WEXITSTATUS(st) : 2;
+		}
+		execv(argv[a], argv + a);
+		return 2;
+	}
+	mach_port_t p = MACH_PORT_NULL;
+	mach_port_array_t a = 0; mach_msg_type_number_t n = 0;
+	int host = bootstrap_look_up(bootstrap_port, "com.apple.system.notification_center", &p) == KERN_SUCCESS;
+	if (!mach_ports_lookup(mach_task_self(), &a, &n)) {
+		for (mach_msg_type_number_t i = 0; i < n; i++) if (MACH_PORT_VALID(a[i]) && bootstrap_look_up(a[i], "com.apple.system.notification_center", &p) == KERN_SUCCESS) host = 1;
+		dh_regport_release(a, n);
+	}
+	printf("regs=%d host=%d\n", dh_regport_count(), host);
+	return 0;
+}

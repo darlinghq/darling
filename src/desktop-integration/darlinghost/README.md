@@ -21,6 +21,7 @@ channel uses them yet; shared regions (H1) and the audio channel (H2) follow.
 | `provider/dh_provider.c` | The provider: connections, identity, teardown |
 | `provider/dh_channel.h` | What a kind of channel (window, audio, video) implements, and what it may call |
 | `provider/dh_channel.c` | The core side of it: handles, dispatch, limits, replies |
+| `provider/dh_regport.h` | The registered-port handover from dh-run to the provider (internal) |
 | `provider/dh_run.c` | `dh-run`, the interim launcher: starts the provider, checks its identity, runs a guest |
 | `provider/dh_bootstrap_raw.c` | Raw bootstrap check-in and lookup, because the host's own calls are refused by machsrv |
 | `tools/` | Build scripts and `check_api.py`, which keeps the API within what the emulated-guest bridge can pass |

@@ -2,6 +2,8 @@
 // dh-provider: check-in, service and connection ports, notifications and teardown, version, caps and the DH_TEST gate. Channels: dh_channel.c.
 // Host code: no arch assumptions, one serial queue, so no locks.
 #include "dh_bootstrap_raw.h"
+#include "dh_regport.h"
+#include <servers/bootstrap.h>
 #include "dh_channel_core.h"
 #include "dh_proto.h"
 #include <dispatch/dispatch.h>
@@ -317,14 +319,14 @@ static int parse_cap(const char *s, uint64_t *out)
 
 int main(int argc, char **argv)
 {
-	int test = 0, offscreen = 0, bad = 0;
+	int test = 0, offscreen = 0, bad = 0, hostcheck = 0;
 	uint64_t memsize = 0, want_mem = 0, want_conn = 0, mem_cap, conn_mem_cap; size_t sz = sizeof memsize;
 	if (sysctlbyname("hw.memsize", &memsize, &sz, NULL, 0) || sz != sizeof memsize) return 3;
 	mem_cap = memsize / 4 < (4ull << 30) ? memsize / 4 : (4ull << 30); // provider-wide: min(physical memory / 4, 4 GiB)
 	conn_mem_cap = 512ull << 20;
 	int have_mem = 0, have_conn = 0;
 	for (int i = 1; i < argc; i++) {
-		if (!strcmp(argv[i], "--test")) test = 1; else if (!strcmp(argv[i], "--offscreen")) offscreen = 1;
+		if (!strcmp(argv[i], "--test")) test = 1; else if (!strcmp(argv[i], "--offscreen")) offscreen = 1; else if (!strcmp(argv[i], "--host-check")) hostcheck = 1;
 		else if (!strcmp(argv[i], "--test-mem-cap") && i + 1 < argc) { have_mem = 1; bad |= !parse_cap(argv[++i], &want_mem); }
 		else if (!strcmp(argv[i], "--test-conn-mem-cap") && i + 1 < argc) { have_conn = 1; bad |= !parse_cap(argv[++i], &want_conn); }
 		else bad = 1;
@@ -333,17 +335,24 @@ int main(int argc, char **argv)
 	if (!bad && (have_mem || have_conn) && !test) bad = 1;
 	if (!bad && have_mem && want_mem >= mem_cap) bad = 1;
 	if (!bad && have_conn && want_conn >= conn_mem_cap) bad = 1;
-	if (bad) { fprintf(stderr, "usage: dh-provider [--test [--test-mem-cap BYTES] [--test-conn-mem-cap BYTES]] [--offscreen]\n"); return 2; }
+	if (bad) { fprintf(stderr, "usage: dh-provider [--test [--test-mem-cap BYTES] [--test-conn-mem-cap BYTES]] [--offscreen] [--host-check]\n"); return 2; }
 	if (have_mem) mem_cap = want_mem;
 	if (have_conn) conn_mem_cap = want_conn;
 	test_mode = test;
 	// The client library must refuse any mode bit it did not ask for (task 3), so a production client never attaches to a test provider.
 	provider_mode = (test ? DH_MODE_TEST | DH_MODE_OFFSCREEN : 0) | (offscreen ? DH_MODE_OFFSCREEN : 0);
 	if (dh_chan_init(provider_mode, mem_cap, conn_mem_cap)) return 3;
+	// The bootstrap port of this process is the Mac's own. The port to check in on (machsrv's) comes as the launcher's registered port; without
+	// it we end here and never check in at launchd in its place.
 	mach_port_t bs;
-	if (task_get_special_port(mach_task_self(), TASK_BOOTSTRAP_PORT, &bs)) return 3;
+	if (dh_regport_take(&bs)) { fprintf(stderr, "dh-provider: no registered service port, start it with dh-run\n"); return 3; }
 	int32_t rc = dh_bs_check_in(bs, test ? "org.darlinghq.host.test" : "org.darlinghq.host", &service);
+	mach_port_deallocate(mach_task_self(), bs);
 	if (rc) { fprintf(stderr, "dh-provider: check-in failed rc=%d\n", rc); return 3; }
+	// --host-check (dh-run passes it): one look-up of a Mac service that machsrv does not offer shows that this process has the Mac's own bootstrap port.
+	// Nothing is registered there and the right we get is released at once.
+	int host = -1;
+	if (hostcheck) { mach_port_t hp = MACH_PORT_NULL; host = bootstrap_look_up(bootstrap_port, "com.apple.system.notification_center", &hp) == KERN_SUCCESS; if (host) mach_port_deallocate(mach_task_self(), hp); }
 	signal(SIGUSR1, SIG_IGN);
 	signal_src = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, SIGUSR1, 0, dispatch_get_main_queue());
 	dispatch_source_set_event_handler(signal_src, ^{
@@ -354,7 +363,7 @@ int main(int argc, char **argv)
 	service_src = dispatch_source_create(DISPATCH_SOURCE_TYPE_MACH_RECV, service, 0, dispatch_get_main_queue());
 	dispatch_source_set_event_handler(service_src, ^{ on_service_msg(); });
 	dispatch_resume(service_src);
-	fprintf(stderr, "dh-provider: up mode=%u ports=%d mem_cap=%llu conn_mem_cap=%llu\n", provider_mode, nports(), mem_cap, conn_mem_cap);
+	fprintf(stderr, "dh-provider: up mode=%u ports=%d registered=%d host=%d mem_cap=%llu conn_mem_cap=%llu\n", provider_mode, nports(), dh_regport_count(), host, mem_cap, conn_mem_cap);
 	dispatch_main();
 }
 
