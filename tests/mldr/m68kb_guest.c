@@ -5,7 +5,7 @@
 // rest, here as stub_m68k_*) must give what the shim's own calls give. A run in slices (DARLING_M68K_SLICE) ends as one run
 // does, with the same event, registers and memory; a budget N ends with POLL after exactly N instructions and is never
 // swallowed; a budget of 0 runs to an event that is not POLL and is never passed on to the shim; a refusal is a FAULT of size 0;
-// and the time zone comes from the guest (tested in the next commit).
+// and the time zone comes from the guest once a minute.
 #include <stdlib.h>
 #include "cfm_m68k_stub.h"
 #include "m68kb_test.h"
@@ -122,6 +122,87 @@ static void fault_and_refusal(void)
 	check(stub_m68k_fault_address(ctx) == 0, "and has no fault address");
 }
 
+static void optional_calls_and_errors(void)
+{
+	m68k_ctx* ctx = stub_create();
+	uint32_t h = (uint32_t) (uintptr_t) ctx, ok = 7;
+	check(stub_m68k_set_address_bits(ctx, 24) == 1, "24 address bits");
+	check(stub_m68k_set_address_bits(ctx, 16) == 0, "16 address bits are refused (0)");
+	CHECK_CODE(m68kb_set_stub(h, 1, M68K_STUB_SANE_HALT, &ok), M68KB_OK, "the shim's set_stub");
+	check(stub_m68k_set_stub(ctx, 1, M68K_STUB_SANE_HALT) == ok, "set_stub answers as the shim does");
+	check(stub_m68k_set_stub(ctx, 99, M68K_STUB_SANE_HALT) == 0, "an impossible stub is 0");
+	check(stub_m68k_trace_enabled(ctx) == 0, "no trace");
+	stub_m68k_destroy(ctx);
+	check(stub_m68k_set_address_bits(ctx, 24) == 0 && stub_m68k_trace_enabled(ctx) == 0, "a destroyed context answers 0");
+	check(stub_m68k_create(99, LOWMEM, STUBS, NSTUBS) == NULL, "a CPU model that does not exist is NULL");
+}
+
+// the zone, seconds east of UTC as the guest's libc gives it: a value east (+5:30) and one west (-8:00) of UTC, neither this
+// Mac's. The block of low memory has it after create and a run; a change comes with the next run; the guest's libc is asked
+// once a minute at most, by the clock of the seam (no waiting).
+static void run_once(m68k_ctx* ctx, uint32_t slice)
+{
+	char what[16];
+	snprintf(what, sizeof what, "%u", slice);
+	setenv("DARLING_M68K_SLICE", what, 1);
+	put_loop();
+	regs_init(REGS_A, CODE, STACK, 0x2700);
+	check(M68K_EVENT_KIND(stub_m68k_run(ctx, REGS_A, 0)) == M68K_EVENT_RETURN, "the loop returns");
+}
+static void zone_once_a_minute(void)
+{
+	static const int32_t east = 5 * 3600 + 1800, west = -8 * 3600;
+	test_time = 5000;
+	test_zone = (uint32_t) east;
+	zone_asked = 0;
+	m68k_ctx* ctx = stub_create();
+	check(zone_asked == 1, "create asks the guest's libc once");
+	run_once(ctx, 100000);
+	check(rd32(LOWMEM + M68K_LM_TIME_ZONE) == (uint32_t) east, "east of UTC: the guest's zone is in the block after create");
+	test_zone = (uint32_t) west;
+	test_time += 59;
+	run_once(ctx, 7); // a run of many calls within the minute
+	check(zone_asked == 1, "no second question within the minute, however many calls a run makes");
+	check(rd32(LOWMEM + M68K_LM_TIME_ZONE) == (uint32_t) east, "a new zone is not taken before the minute");
+	test_time += 1;
+	run_once(ctx, 7);
+	check(zone_asked == 2, "one question after the minute");
+	check(rd32(LOWMEM + M68K_LM_TIME_ZONE) == (uint32_t) west, "west of UTC: the change arrives with the next run, with its sign");
+	run_once(ctx, 7);
+	check(zone_asked == 2, "and not again");
+	test_zone = (uint32_t) east;
+	test_time -= 1000; // the clock went back
+	run_once(ctx, 100000);
+	check(rd32(LOWMEM + M68K_LM_TIME_ZONE) == (uint32_t) east, "a clock that went back is a reason to ask again");
+	stub_m68k_destroy(ctx);
+	// a zone west of UTC at create: the sign gets through the first call too
+	test_zone = (uint32_t) west;
+	ctx = stub_create();
+	run_once(ctx, 100000);
+	check(rd32(LOWMEM + M68K_LM_TIME_ZONE) == (uint32_t) west, "west of UTC at create: the guest's zone, with its sign");
+	stub_m68k_destroy(ctx);
+}
+
+// a handle is 32 bits wide: after thousands of creates its generation is in the high half, and it still finds its engine
+static void handle_width(void)
+{
+	m68k_ctx* ctx = NULL;
+	for (unsigned i = 0; i < 4200; i++)
+	{
+		ctx = stub_create();
+		if (!ctx || i == 4199)
+			break;
+		stub_m68k_destroy(ctx);
+	}
+	check(ctx && (uintptr_t) ctx > 0xffffu, "the generation of a handle is in its upper bits");
+	if (ctx)
+	{
+		run_once(ctx, 100000);
+		check(reg_d(REGS_A, 0) == 200, "a run on a handle over 16 bits");
+		stub_m68k_destroy(ctx);
+	}
+}
+
 int main(void)
 {
 	watchdog(170);
@@ -137,6 +218,9 @@ int main(void)
 	budget_n(1000, 50);
 	budget_zero_never_reaches_the_shim();
 	fault_and_refusal();
+	optional_calls_and_errors();
+	zone_once_a_minute();
+	handle_width();
 	check(pins_balanced(), "every unpin matches a pin, and nothing is left pinned");
 	if (atomic_load(&failures))
 	{
