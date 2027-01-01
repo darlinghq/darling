@@ -293,7 +293,13 @@ static NSValue *engineKey(AVCaptureConnection *connection)
 #if defined(HAVE_PIPEWIRE) && HAVE_PIPEWIRE
 			[cameraEngine setDevice: device];
 #endif
-			[cameraEngine start];
+			// A build without a camera backend has no engine.
+			AVError error = cameraEngine ? [cameraEngine start] : AVErrorUnknown;
+			if (error)
+			{
+				[cameraEngine release];
+				return error;
+			}
 			engine = cameraEngine;
 		}
 	}
@@ -318,11 +324,14 @@ static NSValue *engineKey(AVCaptureConnection *connection)
 	return result;
 }
 
+// Posted later from another thread: a handler that starts the session again neither recurses nor finds it locked.
 - (void)darling_postRuntimeError:(AVError)code
 {
 	NSError *error = [NSError errorWithDomain: AVFoundationErrorDomain code: code userInfo: nil];
-	[[NSNotificationCenter defaultCenter] postNotificationName: AVCaptureSessionRuntimeErrorNotification object: self
-		userInfo: [NSDictionary dictionaryWithObject: error forKey: AVCaptureSessionErrorKey]];
+	dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+		[[NSNotificationCenter defaultCenter] postNotificationName: AVCaptureSessionRuntimeErrorNotification object: self
+			userInfo: [NSDictionary dictionaryWithObject: error forKey: AVCaptureSessionErrorKey]];
+	});
 }
 
 - (void)darling_updateConnections
