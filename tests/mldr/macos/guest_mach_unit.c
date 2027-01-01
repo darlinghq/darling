@@ -185,7 +185,7 @@ static void fixed_ool(void)
 		CHECK(a1 == (uint64_t)(uintptr_t)win + 0x2000 && pins == (k->be ? 1 : 2), "%s ool address and pins %d", k->name, pins);
 		CHECK(k->be || a2 == (uint64_t)(uintptr_t)win + 0x3000, "%s ports array is sent from the window", k->name);
 		for (int i = 0; i < 3; i++) CHECK(get_n((uint8_t *)(uintptr_t)a2 + 4 * i, 4, false) == names[i], "%s name %d reaches the kernel little endian", k->name, i);
-		kr = guest_mach_send_finish(&gm, &st, MACH_MSG_SUCCESS);
+		kr = guest_mach_send_finish(&gm, &st, MACH_MSG_SUCCESS, NULL, NULL);
 		CHECK(kr == MACH_MSG_SUCCESS && pins == 0 && nunmapped == 1 && unmapped[0].a == 0x2000 && unmapped[0].l == 0x1000, "%s finish: pins %d unmaps %d", k->name, pins, nunmapped);
 		/* host to guest: the kernel's copies arrive as fresh regions; the guest gets its own, the host's are freed */
 		reset_ctx();
@@ -224,18 +224,18 @@ static void ool_edges(void)
 	reset_ctx();
 	memcpy(m, ool_i386, sizeof ool_i386); put_n(m + 28, 0xdead0000u, 4, false); put_n(m + 32, 0, 4, false);
 	CHECK(guest_mach_send_prepare(&gm, m, sizeof ool_i386, h, sizeof h, &hs, &st) == MACH_MSG_SUCCESS && get_n(h + 28, 8, false) == 0 && pins == 1, "empty range");
-	guest_mach_send_finish(&gm, &st, MACH_MSG_SUCCESS);
+	guest_mach_send_finish(&gm, &st, MACH_MSG_SUCCESS, NULL, NULL);
 	/* a range in the hole: sent from the guard so the kernel fails the send and consumes the rights */
 	reset_ctx();
 	memcpy(m, ool_i386, sizeof ool_i386); put_n(m + 28, HOLE_LO + 8, 4, false);
 	CHECK(guest_mach_send_prepare(&gm, m, sizeof ool_i386, h, sizeof h, &hs, &st) == MACH_MSG_SUCCESS && get_n(h + 28, 8, false) == (uintptr_t)guard && pins == 1, "unreadable range goes to the guard");
-	guest_mach_send_finish(&gm, &st, MACH_SEND_INVALID_MEMORY);
+	guest_mach_send_finish(&gm, &st, MACH_SEND_INVALID_MEMORY, NULL, NULL);
 	CHECK(pins == 0 && nunmapped == 0, "nothing unmapped after a refused send");
 	/* PPC: a port array too long for the kernel is not copied; it reaches the kernel as it is and is refused there */
 	gm = mk(GM_ABI_PPC);
 	memcpy(m, ool_ppc, sizeof ool_ppc); put_n(m + 44, 0x10000 / 4, 4, true); /* names */
 	CHECK(guest_mach_send_prepare(&gm, m, sizeof ool_ppc, h, sizeof h, &hs, &st) == MACH_MSG_SUCCESS && get_n(h + 44, 8, false) == (uintptr_t)guard, "long port array");
-	guest_mach_send_finish(&gm, &st, MACH_SEND_TOO_LARGE);
+	guest_mach_send_finish(&gm, &st, MACH_SEND_TOO_LARGE, NULL, NULL);
 	/* an OOL descriptor cut off */
 	CHECK(guest_mach_send_prepare(&gm, ool_ppc, 44, h, sizeof h, &hs, &st) == MACH_SEND_MSG_TOO_SMALL && pins == 0, "cut-off OOL descriptor");
 }
@@ -314,7 +314,7 @@ static void random_msgs(void)
 		uint32_t hs2 = render(&m, want, true, false, ha, true, hoff);
 		CHECK(ok && hs == hs2 && !memcmp(h, want, hs), "random %d %s to host kr=%#x", iter, k->name, kr);
 		if (kr != MACH_MSG_SUCCESS) continue;
-		kr = guest_mach_send_finish(&gm, &st, bad ? MACH_SEND_INVALID_MEMORY : MACH_MSG_SUCCESS);
+		kr = guest_mach_send_finish(&gm, &st, bad ? MACH_SEND_INVALID_MEMORY : MACH_MSG_SUCCESS, NULL, NULL);
 		uint32_t nu = 0; bool uok = true;
 		for (uint32_t i = 0; i < m.nd; i++) {
 			if (m.d[i].kind < 2 || bad || !len[i] || !m.d[i].dealloc) continue;
@@ -352,6 +352,88 @@ static void random_msgs(void)
 	}
 }
 
+/* ---- failed sends, on real ports of this task ---- */
+static bool has_receive(uint32_t name)
+{
+	mach_port_type_t ty = 0;
+	return mach_port_type(mach_task_self(), name, &ty) == KERN_SUCCESS && (ty & MACH_PORT_TYPE_RECEIVE);
+}
+
+/* a port whose queue is full (limit 1), with a send right to itself */
+static mach_port_t full_port(void)
+{
+	mach_port_t q; mach_port_limits_t lim = { .mpl_qlimit = 1 };
+	mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &q);
+	mach_port_insert_right(mach_task_self(), q, q, MACH_MSG_TYPE_MAKE_SEND);
+	mach_port_set_attributes(mach_task_self(), q, MACH_PORT_LIMITS_INFO, (mach_port_info_t)&lim, MACH_PORT_LIMITS_INFO_COUNT);
+	mach_msg_header_t f = { .msgh_bits = MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, 0), .msgh_size = sizeof f, .msgh_remote_port = q };
+	mach_msg(&f, MACH_SEND_MSG, sizeof f, 0, MACH_PORT_NULL, MACH_MSG_TIMEOUT_NONE, MACH_PORT_NULL);
+	return q;
+}
+
+static void failed_sends(void)
+{
+	for (unsigned c = 0; c < 3; c++) {
+		const struct abi_case *k = &cases[c];
+		struct guest_mach gm = mk(k->abi);
+		const bool wide = k->abi == GM_ABI_X86_64;
+		reset_ctx();
+		mach_port_t q = full_port(), a[3], x;
+		for (int i = 0; i < 3; i++) mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &a[i]);
+		mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &x);
+		/* a port array of three receive rights, an inline receive right, and 0x30 bytes to deallocate */
+		struct model m = { .bits = MACH_MSGH_BITS_COMPLEX | MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, 0), .rp = q, .id = 7, .nd = 3 };
+		m.d[0] = (typeof(m.d[0])){ 3, 0, MACH_MSG_TYPE_MOVE_RECEIVE, 0, 3, 0, 0x3000, 0, 1 };
+		m.d[1] = (typeof(m.d[1])){ 0, x, MACH_MSG_TYPE_MOVE_RECEIVE, 0, 0, 0, 0, 0, 0 };
+		m.d[2] = (typeof(m.d[2])){ 2, 0, 0, 0, 0x30, 0, 0x2000, 1, 1 };
+		for (int i = 0; i < 0x30; i++) win[0x2000 + i] = (uint8_t)(i + 3);
+		for (int i = 0; i < 3; i++) put_n(win + 0x3000 + 4 * i, a[i], 4, k->be);
+		uint8_t g[256], h[256], back[256], want[256]; uint32_t goff[3], hoff[3], gs = render(&m, g, wide, k->be, NULL, false, goff), hs = 0;
+		struct guest_mach_send st;
+		kern_return_t kr = guest_mach_send_prepare(&gm, g, gs, h, sizeof h, &hs, &st);
+		CHECK(kr == MACH_MSG_SUCCESS, "%s prepare", k->name);
+		kr = mach_msg((mach_msg_header_t *)h, MACH_SEND_MSG | MACH_SEND_TIMEOUT, hs, 0, MACH_PORT_NULL, 20, MACH_PORT_NULL);
+		CHECK(kr == MACH_SEND_TIMED_OUT, "%s host send kr=%#x", k->name, kr);
+		uint64_t hcopy[3] = { 0 };
+		uint64_t dummy[8] = { 0 };
+		render(&m, want, true, false, dummy, true, hoff);
+		for (int i = 0; i < 3; i += 2) hcopy[i] = get_n(h + hoff[i], 8, false);
+		uint32_t newx = (uint32_t)get_n(h + hoff[1], 4, false);
+		memcpy(back, g, gs);
+		kr = guest_mach_send_finish(&gm, &st, kr, h, back);
+		CHECK(kr == MACH_SEND_TIMED_OUT && pins == 0 && nunmapped == 0, "%s finish: unmaps %d pins %d", k->name, nunmapped, pins);
+		/* the guest sees its own addresses and flags, and the new names of the rights the kernel moved back */
+		uint32_t bad = 0;
+		for (int i = 0; i < 3; i++) {
+			uint32_t n = (uint32_t)get_n(win + 0x3000 + 4 * i, 4, k->be);
+			bad += !has_receive(n);
+		}
+		uint64_t ga = get_n(back + goff[0], wide ? 8 : 4, k->be), gb = get_n(back + goff[2], wide ? 8 : 4, k->be);
+		uint32_t gx = (uint32_t)get_n(back + goff[1], 4, k->be);
+		CHECK(bad == 0, "%s port array holds %u names that are not receive rights (old names restored?)", k->name, bad);
+		CHECK(ga == 0x3000 && gb == 0x2000 && gx == newx && has_receive(gx) && back[goff[2] + 8] == 1 && back[goff[0] + 8] == 0, "%s returned message: %#llx %#llx inline %#x", k->name, ga, gb, gx);
+		CHECK(gone(hcopy[0]) && gone(hcopy[2]), "%s host copies are freed", k->name);
+		uint32_t same = 0;
+		for (int i = 0; i < 0x30; i++) same += win[0x2000 + i] == (uint8_t)(i + 3);
+		CHECK(same == 0x30, "%s the guest's memory is untouched", k->name);
+		/* an unreadable range after a deallocate range: the kernel fails the send at the second, taking the first */
+		reset_ctx();
+		m.nd = 2;
+		m.d[0] = (typeof(m.d[0])){ 2, 0, 0, 0, 0x30, 0, 0x2000, 1, 1 };
+		m.d[1] = (typeof(m.d[1])){ 2, 0, 0, 0, 0x30, 0, HOLE_LO + 8, 1, 1 };
+		m.rp = q;
+		mach_port_t fresh; mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &fresh);
+		mach_port_insert_right(mach_task_self(), fresh, fresh, MACH_MSG_TYPE_MAKE_SEND);
+		m.rp = fresh;
+		gs = render(&m, g, wide, k->be, NULL, false, goff);
+		kr = guest_mach_send_prepare(&gm, g, gs, h, sizeof h, &hs, &st);
+		kr = kr ? kr : mach_msg((mach_msg_header_t *)h, MACH_SEND_MSG | MACH_SEND_TIMEOUT, hs, 0, MACH_PORT_NULL, 20, MACH_PORT_NULL);
+		CHECK(kr == MACH_SEND_INVALID_MEMORY, "%s send from the guard kr=%#x", k->name, kr);
+		guest_mach_send_finish(&gm, &st, kr, h, back);
+		CHECK(nunmapped == 1 && unmapped[0].a == 0x2000 && unmapped[0].l == 0x1000 && pins == 0, "%s first range is gone: %d unmaps", k->name, nunmapped);
+	}
+}
+
 int main(void)
 {
 	win = mmap(NULL, WIN, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
@@ -362,6 +444,7 @@ int main(void)
 	fixed_ool();
 	ool_edges();
 	random_msgs();
+	failed_sends();
 	printf("%s: %d checks, %d failed\n", fails ? "FAIL" : "ok", checks, fails);
 	return fails ? 1 : 0;
 }

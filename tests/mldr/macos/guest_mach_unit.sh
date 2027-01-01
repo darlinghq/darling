@@ -37,5 +37,9 @@ probe ctx_zero2 guest_mach.c 's/d->ctx = wide ? rd64(p, be) : rd32(p, be);/d->ct
 probe ool12 guest_mach.c 's/return type == MACH_MSG_PORT_DESCRIPTOR || !wide ? 12 : 16;/return type == MACH_MSG_PORT_DESCRIPTOR || !wide || is_ool(type) ? 12 : 16;/'
 probe dealloc guest_mach.c 's/^\td->dealloc = 0;$/\t(void)0;/'
 probe hostfree guest_mach.c 's/^\t\tif (reg\[i\].hlen) mach_vm_deallocate(.*$/\t\t(void)reg[i];/'
-probe noguard guest_mach.c 's/if (!p) p = gm->ops.guard;/if (!p) p = (void *)0x10;/'
+probe noguard guest_mach.c 's/p = gm->ops.guard;/p = (void *)0x10;/'
+probe oldnames guest_mach.c 's/wr32(p + 4 \* w, names\[w\], be);/wr32(p + 4 * w, rd32(p + 4 * w, be), be);/'
+probe hostcopy guest_mach.c 's/if ((const void \*)names != o->sent) mach_vm_deallocate/if (0) mach_vm_deallocate/'
+probe earlier guest_mach.c 's/(int)i < st->first_bad/(int)i <= st->first_bad/'
+probe restoreaddr guest_mach.c 's/^\t\t\t\td.addr = o->gaddr;$/\t\t\t\t(void)o->gaddr;/'
 echo "guest_mach_unit OK"

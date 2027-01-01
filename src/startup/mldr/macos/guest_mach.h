@@ -38,11 +38,13 @@ struct guest_mach {
 /* What a send remembers about its message and its out-of-line ranges, until guest_mach_send_finish. */
 struct guest_mach_send {
 	uint32_t ndesc, gsize, hsize;
+	int first_bad; /* index of the first descriptor whose range could not be pinned, or -1 */
 	struct gm_ool {
 		bool active, pinned, dealloc;
 		uint8_t type, copy;
 		uint64_t gaddr, len;
-		void *copy_buf; /* PPC port arrays: the byte-swapped host copy */
+		const void *sent; /* the host address the kernel was given */
+		void *copy_buf;   /* PPC port arrays: the byte-swapped host copy */
 	} ool[GM_MAX_DESC];
 };
 
@@ -51,8 +53,13 @@ struct guest_mach_send {
 kern_return_t guest_mach_send_prepare(const struct guest_mach *gm, const uint8_t *gmsg, uint32_t gsize,
     uint8_t *hmsg, uint32_t hcap, uint32_t *hsize, struct guest_mach_send *st);
 
-/* After the host send returned kr: unpin, and after a success unmap the ranges the guest sent with deallocate. */
-kern_return_t guest_mach_send_finish(const struct guest_mach *gm, struct guest_mach_send *st, kern_return_t kr);
+/* After the host send returned kr: unpin, and unmap the ranges the guest sent with deallocate that the kernel has taken: all
+ * of them after a success, those before the unreadable one after MACH_SEND_INVALID_MEMORY. After MACH_SEND_TIMED_OUT or
+ * MACH_SEND_INTERRUPTED the kernel hands the message back in hmsg; it is converted into gmsg (the guest's original size), with
+ * the guest's own OOL addresses and deallocate flags, the returned port names written into the guest's port arrays (or into a
+ * new array if that one is gone), and the host's new copies freed. Rights were moved back under new names: the guest must see them. */
+kern_return_t guest_mach_send_finish(const struct guest_mach *gm, struct guest_mach_send *st, kern_return_t kr,
+    uint8_t *hmsg, uint8_t *gmsg);
 
 /* Host message received into hmsg (hlen bytes: message plus trailer) to guest layout in gmsg (gcap bytes), trailer included.
  * A 32-bit guest's context and AV trailers are 4 bytes shorter than the host's (56 and 64, not 60 and 68). *gtotal is the guest size.

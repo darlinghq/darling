@@ -149,7 +149,11 @@ static kern_return_t ool_to_host(const struct guest_mach *gm, struct guest_mach_
 	} else if (p) {
 		o->pinned = true;
 	}
-	if (!p) p = gm->ops.guard;
+	if (!p) {
+		p = gm->ops.guard;
+		if (st->first_bad < 0) st->first_bad = (int)i;
+	}
+	o->sent = p;
 	d->addr = (uintptr_t)p;
 	return MACH_MSG_SUCCESS;
 }
@@ -159,6 +163,7 @@ static kern_return_t prepare(const struct guest_mach *gm, const uint8_t *gmsg, u
 {
 	const bool be = be_of(gm), wide = wide_of(gm);
 	memset(st, 0, sizeof *st);
+	st->first_bad = -1;
 	if (gsize < HDR || (gsize & 3)) return MACH_SEND_MSG_TOO_SMALL;
 	if (hcap < HDR) return MACH_SEND_TOO_LARGE;
 	hdr_copy(hmsg, false, gmsg, be);
@@ -204,14 +209,60 @@ kern_return_t guest_mach_send_prepare(const struct guest_mach *gm, const uint8_t
 	return kr;
 }
 
-kern_return_t guest_mach_send_finish(const struct guest_mach *gm, struct guest_mach_send *st, kern_return_t kr)
+static void unmap_guest(const struct guest_mach *gm, uint64_t addr, uint64_t len)
+{
+	uint64_t lo = addr & ~(uint64_t)(GUEST_PAGE - 1), hi = (addr + len + GUEST_PAGE - 1) & ~(uint64_t)(GUEST_PAGE - 1);
+	gm->ops.unmap(gm->ops.arg, lo, hi - lo);
+}
+
+/* The kernel handed a timed-out or interrupted send back in hmsg: rebuild the guest's message from it. */
+static void restore(const struct guest_mach *gm, const struct guest_mach_send *st, uint8_t *hmsg, uint8_t *gmsg)
+{
+	const bool be = be_of(gm), wide = wide_of(gm);
+	hdr_copy(gmsg, be, hmsg, false);
+	uint32_t hi = HDR, gi = HDR;
+	if (st->ndesc || (rd32(hmsg, false) & MACH_MSGH_BITS_COMPLEX)) {
+		wr32(gmsg + HDR, st->ndesc, be);
+		hi = gi = HDR + 4;
+		for (uint32_t i = 0; i < st->ndesc; i++) {
+			struct gm_desc d;
+			const struct gm_ool *o = &st->ool[i];
+			desc_get(hmsg + hi, true, false, &d);
+			if (o->active && o->len) {
+				const uint32_t *names = (const uint32_t *)(uintptr_t)d.addr;
+				const bool ports = o->type == MACH_MSG_OOL_PORTS_DESCRIPTOR;
+				d.addr = o->gaddr;
+				d.dealloc = o->dealloc;
+				if (ports) { /* the rights came back under new names: the guest's array must say so */
+					uint8_t *p = gm->ops.pin(gm->ops.arg, o->gaddr, o->len, true);
+					uint64_t ga = o->gaddr, len = o->len;
+					if (!p && !gm->ops.map(gm->ops.arg, len, &ga)) {
+						p = gm->ops.pin(gm->ops.arg, ga, len, true);
+						d.addr = ga;
+					}
+					for (uint32_t w = 0; p && w < d.size; w++) wr32(p + 4 * w, names[w], be);
+					if (p) gm->ops.unpin(gm->ops.arg, ga, len);
+				}
+				if ((const void *)names != o->sent) mach_vm_deallocate(mach_task_self(), (mach_vm_address_t)names, o->len);
+			}
+			desc_put(gmsg + gi, wide, be, &d);
+			hi += desc_size(d.type, true);
+			gi += desc_size(d.type, wide);
+		}
+	}
+	memcpy(gmsg + gi, hmsg + hi, st->hsize - hi);
+	wr32(gmsg + 4, st->gsize, be);
+}
+
+kern_return_t guest_mach_send_finish(const struct guest_mach *gm, struct guest_mach_send *st, kern_return_t kr,
+    uint8_t *hmsg, uint8_t *gmsg)
 {
 	release(gm, st);
-	for (uint32_t i = 0; kr == MACH_MSG_SUCCESS && i < st->ndesc; i++) {
+	if (kr == MACH_SEND_TIMED_OUT || kr == MACH_SEND_INTERRUPTED) restore(gm, st, hmsg, gmsg);
+	for (uint32_t i = 0; i < st->ndesc; i++) {
 		const struct gm_ool *o = &st->ool[i];
-		if (!o->active || !o->dealloc || o->len == 0) continue;
-		uint64_t lo = o->gaddr & ~(uint64_t)(GUEST_PAGE - 1), hi = (o->gaddr + o->len + GUEST_PAGE - 1) & ~(uint64_t)(GUEST_PAGE - 1);
-		gm->ops.unmap(gm->ops.arg, lo, hi - lo);
+		bool taken = kr == MACH_MSG_SUCCESS || (kr == MACH_SEND_INVALID_MEMORY && (int)i < st->first_bad);
+		if (taken && o->active && o->dealloc && o->len) unmap_guest(gm, o->gaddr, o->len);
 	}
 	return kr;
 }
