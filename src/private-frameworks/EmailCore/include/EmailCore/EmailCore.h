@@ -381,4 +381,15 @@ EMAILCORE_EXPORT @interface ECMessageBodyHTMLParser : ECMessageBodyParser @end
 EMAILCORE_EXPORT @interface ECMessageBodyOriginalTextSubparser : ECMessageBodySubparser @end
 EMAILCORE_EXPORT @interface ECTransferActionIMAPReplayer : ECTransferActionReplayer @end
 
+// GUESS: the types and the parsing (see PROVENANCE.md).
+@interface ECEmailAddress (Parsing) <NSCopying>
+- (NSString *)simpleAddress;
+- (NSString *)displayName;
+- (ECEmailAddress *)emailAddressValue;
+@end
+
+@interface NSString (DarlingEmailAddress)
+- (ECEmailAddress *)emailAddressValue;
+@end
+
 #endif

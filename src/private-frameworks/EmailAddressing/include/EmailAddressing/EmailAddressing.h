@@ -27,6 +27,8 @@ EMAILADDRESSING_EXPORT
 
 @interface EAEmailAddressParser (Parsing)
 + (NSString *)rawAddressFromFullAddress:(NSString *)fullAddress;
+// Darling's own method, not one of Apple's: the "<...>" that holds the address, outside quotes and comments; {NSNotFound, 0} without one.
++ (NSRange)angleRangeInFullAddress:(NSString *)fullAddress;
 + (NSString *)addressDomainFromAddress:(NSString *)address;
 @end
 

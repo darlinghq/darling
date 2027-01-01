@@ -366,7 +366,7 @@ static int check_macho(const uint8_t *base, size_t sz)
 	const struct mach_header_64 *mh = (const struct mach_header_64 *)base;
 	if (sz < sizeof(*mh) || mh->magic != MH_MAGIC_64 || mh->sizeofcmds > sz - sizeof(*mh)) { fprintf(stderr, "FAIL macho: header\n"); return 1; }
 	uint32_t off = 0, id_n = 0, load_n = 0, extra_n = 0, sym_n = 0, dysym_n = 0, csig_n = 0, csig_ok = 0;
-	uint32_t has_sys = 0, has_objc = 0, has_fnd = 0, has_ext = 0, nextdef = 0;
+	uint32_t has_sys = 0, has_objc = 0, has_fnd = 0, has_ext = 0, has_ea = 0, nextdef = 0;
 	struct symtab_command st = {0};
 	const uint8_t *cmds = base + sizeof(*mh);
 	int f = 0;
@@ -390,6 +390,7 @@ static int check_macho(const uint8_t *base, size_t sz)
 				else if (ends_with(nm, "/libobjc.A.dylib") || strcmp(nm, "libobjc.A.dylib") == 0) ++has_objc;
 				else if (strstr(nm, "/Foundation.framework/") && ends_with(nm, "/Foundation")) ++has_fnd;
 				else if (strstr(nm, "/EmailFoundation.framework/") && ends_with(nm, "/EmailFoundation")) ++has_ext;
+				else if (strstr(nm, "/EmailAddressing.framework/") && ends_with(nm, "/EmailAddressing")) ++has_ea;
 				else { fprintf(stderr, "FAIL macho: unexpected dep %s\n", nm); ++f; }
 			}
 		} else if (lc->cmd == LC_SYMTAB && lc->cmdsize >= sizeof(st)) { ++sym_n; memcpy(&st, lc, sizeof(st)); }
@@ -403,7 +404,7 @@ static int check_macho(const uint8_t *base, size_t sz)
 		}
 		off += lc->cmdsize;
 	}
-	if (off != mh->sizeofcmds || id_n != 1 || extra_n != 0 || load_n != 4 || has_sys != 1 || has_objc != 1 ||
+	if (off != mh->sizeofcmds || id_n != 1 || extra_n != 0 || load_n != 5 || has_ea != 1 || has_sys != 1 || has_objc != 1 ||
 	    has_fnd != 1 || has_ext != 1 || sym_n != 1 || dysym_n != 1 || nextdef != kExpectedCount || csig_n != 1 || csig_ok != 1) {
 		fprintf(stderr, "FAIL macho: id=%u load=%u(%u,%u,%u,%u) extra=%u nextdef=%u csig=%u/%u\n",
 		        id_n, load_n, has_sys, has_objc, has_fnd, has_ext, extra_n, nextdef, csig_ok, csig_n);
@@ -594,9 +595,50 @@ static int check_class(void *h, const void *fbase, const char *name)
 	return f;
 }
 
+static int check_address_values(void)
+{
+	static NSString *const cases[][3] = {
+		{@"a@example.org", @"a@example.org", nil},
+		{@"Ann Example <a@example.org>", @"a@example.org", @"Ann Example"},
+		{@"\"Example, Ann\" <a@example.org>", @"a@example.org", @"Example, Ann"},
+		{@"no address here", nil, nil},
+		{@"", nil, nil},
+		{@"a+b@x.org", @"a+b@x.org", nil},
+		{@"a@b\u00fccher.example", @"a@b\u00fccher.example", nil},
+		{@"a@[192.0.2.1]", @"a@[192.0.2.1]", nil},
+		{@"Ann\u200dBo <a@example.org>", @"a@example.org", @"Ann\u200dBo"},
+		{@"<a@b.c\r\nBcc: x@y>", nil, nil},
+		{@"Team: a@x, b@y;", nil, nil},
+		{@"a@x, b@y", nil, nil},
+		{@"@", nil, nil},
+		{@"a@", nil, nil},
+		{@"\"a@b", nil, nil},
+		{@"\"a b\"@example.org", @"\"a b\"@example.org", nil},
+		{@"a@b.c (see <x>)", @"a@b.c", nil},
+		{@"Ann\r\nExample <a@example.org>", @"a@example.org", @"Ann  Example"},
+	};
+	if (![@"" respondsToSelector:@selector(emailAddressValue)]) { fprintf(stderr, "FAIL no emailAddressValue\n"); return 1; }
+	int f = 0;
+	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+		ECEmailAddress *value = [cases[i][0] emailAddressValue];
+		NSString *address = [value simpleAddress], *name = [value displayName];
+		if ((value != nil) != (cases[i][1] != nil) || (cases[i][1] && ![address isEqual:cases[i][1]]) ||
+		    (cases[i][2] ? ![name isEqual:cases[i][2]] : name != nil) || [value emailAddressValue] != value) {
+			fprintf(stderr, "FAIL emailAddressValue case %zu\n", i); ++f;
+		}
+	}
+	ECEmailAddress *one = [@"Ann <A@Example.org>" emailAddressValue], *two = [@"Ann <a@example.org>" emailAddressValue];
+	if (![one conformsToProtocol:@protocol(NSCopying)] || ![one isEqual:two] || [one hash] != [two hash] ||
+	    ![[@{one: @"Ann"} objectForKey:two] isEqual:@"Ann"] || [one isEqual:[@"a@example.org" emailAddressValue]]) {
+		fprintf(stderr, "FAIL an address as a dictionary key\n"); ++f;
+	}
+	return f;
+}
+
 int main(void)
 {
 	@autoreleasepool {
+		if (check_address_values()) return 1;
 		const char *path = NULL; const struct mach_header_64 *hdr = NULL;
 		for (uint32_t i = 0; i < _dyld_image_count(); ++i) {
 			const char *nm = _dyld_get_image_name(i);

@@ -101,11 +101,8 @@ static NSString *stripRFC5322Comments(NSString *input)
 
 /* GUESS: RFC 5322 addr-spec and domain extraction; PROVENANCE.md says why. */
 @implementation EAEmailAddressParser (Parsing)
-+ (NSString *)rawAddressFromFullAddress:(NSString *)fullAddress
++ (NSRange)angleRangeInFullAddress:(NSString *)fullAddress
 {
-	if (fullAddress == nil) {
-		return nil;
-	}
 	NSUInteger len = [fullAddress length];
 	BOOL inQuote = NO;
 	BOOL escaped = NO;
@@ -149,8 +146,17 @@ static NSString *stripRFC5322Comments(NSString *input)
 		}
 	}
 
-	NSString *candidate = (lastStart != NSNotFound)
-		? [fullAddress substringWithRange:NSMakeRange(lastStart, lastEnd - lastStart)]
+	return lastStart != NSNotFound ? NSMakeRange(lastStart - 1, lastEnd - lastStart + 2) : NSMakeRange(NSNotFound, 0);
+}
+
++ (NSString *)rawAddressFromFullAddress:(NSString *)fullAddress
+{
+	if (fullAddress == nil) {
+		return nil;
+	}
+	NSRange angle = [self angleRangeInFullAddress:fullAddress];
+	NSString *candidate = (angle.location != NSNotFound)
+		? [fullAddress substringWithRange:NSMakeRange(angle.location + 1, angle.length - 2)]
 		: fullAddress;
 	NSString *uncommented = stripRFC5322Comments(candidate);
 	NSString *trimmed = [uncommented stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
