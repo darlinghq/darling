@@ -598,7 +598,7 @@ void AudioHardwareImplPW::serverLost()
 	}
 	if (streams.empty())
 		return;
-	// Stopping joins the thread of the IOProc, which may be calling into the device.
+	// Stopping waits for the last callback of the IOProc, which may be calling into the device.
 	for (auto& entry : streams)
 		retire(entry.first, std::static_pointer_cast<AudioHardwareStreamPW>(entry.second));
 	streams.clear();
