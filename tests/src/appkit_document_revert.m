@@ -44,6 +44,10 @@ static id standInAlloc(id self, SEL _cmd)
     BOOL fails;
     int told;
     int oldCalls;
+    int newCalls;
+    int readCalls;
+    NSString *shown; // the presented error's text
+    NSInteger shownCode;
 }
 @end
 
@@ -55,6 +59,8 @@ static id standInAlloc(id self, SEL _cmd)
 - (BOOL)presentError:(NSError *)error
 {
     told++;
+    shown = [[error localizedDescription] copy];
+    shownCode = [error code];
     return NO;
 }
 @end
@@ -93,6 +99,90 @@ static id standInAlloc(id self, SEL _cmd)
     oldCalls++;
     return [super revertToSavedFromFile: path ofType: type];
 }
+@end
+
+// Both revert methods: the documented one is the one used.
+@interface RVBothReverter : RVOldReverter
+@end
+
+@implementation RVBothReverter
+- (BOOL)revertToContentsOfURL:(NSURL *)url ofType:(NSString *)type error:(NSError **)error
+{
+    newCalls++;
+    return [super revertToContentsOfURL: url ofType: type error: error];
+}
+@end
+
+// An old override that reads by itself, without super.
+@interface RVOwnReverter : RVDataReader
+@end
+
+@implementation RVOwnReverter
+- (BOOL)revertToSavedFromFile:(NSString *)path ofType:(NSString *)type
+{
+    oldCalls++;
+    text = [[NSString alloc] initWithContentsOfFile: path encoding: NSUTF8StringEncoding error: NULL];
+    [self updateChangeCount: NSChangeCleared];
+    return text != nil;
+}
+@end
+
+@interface RVFileReader : RVDocument
+@end
+
+@implementation RVFileReader
+- (BOOL)readFromFile:(NSString *)path ofType:(NSString *)type
+{
+    readCalls++;
+    text = [[NSString alloc] initWithContentsOfFile: path encoding: NSUTF8StringEncoding error: NULL];
+    return text != nil;
+}
+@end
+
+@interface RVRepresentationReader : RVDocument
+@end
+
+@implementation RVRepresentationReader
+- (BOOL)loadDataRepresentation:(NSData *)data ofType:(NSString *)type
+{
+    readCalls++;
+    text = [[NSString alloc] initWithData: data encoding: NSUTF8StringEncoding];
+    return YES;
+}
+@end
+
+@interface RVCanceller : RVDocument
+@end
+
+@implementation RVCanceller
+- (BOOL)readFromData:(NSData *)data ofType:(NSString *)type error:(NSError **)error
+{
+    readCalls++;
+    *error = [NSError errorWithDomain: NSCocoaErrorDomain code: NSUserCancelledError userInfo: nil];
+    return NO;
+}
+@end
+
+@interface RVPackageReader : RVDocument
+@end
+
+@implementation RVPackageReader
+- (BOOL)readFromFileWrapper:(NSFileWrapper *)wrapper ofType:(NSString *)type error:(NSError **)error
+{
+    text = [[NSString alloc] initWithData: [[[wrapper fileWrappers] objectForKey: @"text"] regularFileContents]
+        encoding: NSUTF8StringEncoding];
+    return YES;
+}
+@end
+
+// A regular file that could not be read.
+@interface RVUnreadable : NSFileWrapper
+@end
+
+@implementation RVUnreadable
+- (BOOL)isRegularFile { return YES; }
+- (BOOL)isDirectory { return NO; }
+- (NSData *)regularFileContents { return nil; }
 @end
 
 static void revert(RVDocument *document, NSString *name)
@@ -143,16 +233,27 @@ int main(void)
 
     struct { NSString *name; Class kind; int oldCalls; } cases[] = {
         { @"data reader", [RVDataReader class], 0 }, { @"URL reader", [RVURLReader class], 0 },
-        { @"old override", [RVOldReverter class], 1 },
+        { @"old override", [RVOldReverter class], 1 }, { @"both overridden", [RVBothReverter class], 0 },
+        { @"own old override", [RVOwnReverter class], 1 }, { @"file reader", [RVFileReader class], 0 },
+        { @"representation reader", [RVRepresentationReader class], 0 },
     };
     answer = NSAlertDefaultReturn;
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < (int) (sizeof(cases) / sizeof(cases[0])); i++) {
         printf("step: %s\n", [cases[i].name UTF8String]);
         RVDocument *document = changed(cases[i].kind, path);
+        [[NSFileManager defaultManager] changeFileAttributes:
+            [NSDictionary dictionaryWithObject: [NSDate dateWithTimeIntervalSince1970: 1000000] forKey: NSFileModificationDate]
+            atPath: path];
         revert(document, cases[i].name);
         expect([document->text isEqualToString: @"saved"] && ![document isDocumentEdited] && document->told == 0,
             [cases[i].name stringByAppendingString: @": reverted"]);
         expect(document->oldCalls == cases[i].oldCalls, [cases[i].name stringByAppendingString: @": the old method"]);
+        if (cases[i].kind == [RVBothReverter class])
+            expect(document->newCalls == 1, @"both overridden: the documented method");
+        if (cases[i].kind == [RVFileReader class] || cases[i].kind == [RVRepresentationReader class])
+            expect(document->readCalls == 1, [cases[i].name stringByAppendingString: @": read once"]);
+        expect([[document fileModificationDate] timeIntervalSince1970] == 1000000,
+            [cases[i].name stringByAppendingString: @": the file's date"]);
     }
 
     printf("step: %s\n", "a read that fails");
@@ -161,6 +262,58 @@ int main(void)
     revert(document, @"failing read");
     expect(document->told == 1 && [document isDocumentEdited] && [document->text isEqualToString: @"typed"],
         @"failing read: presented, document kept");
+    expect([document->shown isEqualToString: @"The document could not be reverted."], @"failing read: the text");
+
+    printf("step: %s\n", "contents that cannot be read");
+    document = changed([RVDataReader class], path);
+    NSError *error = nil;
+    BOOL read = [document readFromFileWrapper: [[[RVUnreadable alloc] init] autorelease] ofType: @"public.plain-text"
+        error: &error];
+    expect(!read && [document->text isEqualToString: @"typed"]
+        && [[error localizedDescription] isEqualToString: @"The file could not be read."],
+        @"nil contents: an error, document kept");
+
+    printf("step: %s\n", "a missing file");
+    document = changed([RVDataReader class], path);
+    [[NSFileManager defaultManager] removeItemAtPath: path error: NULL];
+    revert(document, @"missing file");
+    expect(document->told == 1 && document->shownCode == NSFileReadNoSuchFileError && [document isDocumentEdited]
+        && [document->text isEqualToString: @"typed"], @"missing file: presented, document kept");
+
+    printf("step: %s\n", "a cancelled read");
+    document = changed([RVCanceller class], path);
+    revert(document, @"cancelled read");
+    expect(document->readCalls == 1 && document->told == 0 && [document isDocumentEdited],
+        @"cancelled read: nothing presented");
+
+    printf("step: %s\n", "untitled");
+    document = [[[RVDataReader alloc] init] autorelease];
+    document->text = @"typed";
+    [document updateChangeCount: NSChangeDone];
+    revert(document, @"untitled");
+    BOOL reverted = YES;
+    @try {
+        reverted = [document revertToSavedFromFile: nil ofType: @"public.plain-text"];
+    } @catch (NSException *exception) {
+        expect(NO, @"nil path: no exception");
+    }
+    expect(!reverted && document->told == 0 && [document isDocumentEdited] && [document->text isEqualToString: @"typed"],
+        @"untitled: nothing happens");
+
+    printf("step: %s\n", "a package");
+    NSString *package = [folder stringByAppendingPathComponent: @"doc.rtfd"];
+    NSString *inside = [package stringByAppendingPathComponent: @"text"];
+    [[NSFileManager defaultManager] createDirectoryAtPath: package withIntermediateDirectories: NO attributes: nil
+        error: NULL];
+    [@"saved" writeToFile: inside atomically: NO encoding: NSUTF8StringEncoding error: NULL];
+    document = [[[RVPackageReader alloc] init] autorelease];
+    [document setFileURL: [NSURL fileURLWithPath: package]];
+    [document setFileType: @"com.apple.rtfd"];
+    document->text = @"typed";
+    [document updateChangeCount: NSChangeDone];
+    revert(document, @"package");
+    expect(document->told == 0 && [document->text isEqualToString: @"saved"] && ![document isDocumentEdited],
+        @"package: reverted");
 
     printf("step: %s\n", "Cancel");
     answer = NSAlertAlternateReturn;
