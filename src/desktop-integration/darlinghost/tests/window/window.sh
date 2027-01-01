@@ -161,7 +161,7 @@ for s in "${SECTIONS[@]}"; do
 	uint8_t *px'
 		;;
 	evq)
-		section evq evq_test 70
+		section evq evq_test 72
 		mut evq_test dh_evq.h "a drag of another button does not join" 'return l->type == e->type && l->code == e->code;' 'return l->type == e->type;'
 		mut evq_test dh_evq.h "two moves with nothing waiting stay two" 'if (!q->blocked || q->count == 0 || (e->type' 'if (q->count == 0 || (e->type'
 		mut evq_test dh_evq.h "keys and button downs never join" '(e->type != DH_EV_MOUSE_MOVE && e->type != DH_EV_MOUSE_DRAG)) return 0;' '0) return 0;'
@@ -205,7 +205,7 @@ for s in "${SECTIONS[@]}"; do
 		mut evq_test dh_evq.h "frame: a RESIZE waiting in the queue" '|| q->n_resize > 0 ||' '||'
 		;;
 	proto)
-		section proto proto_test 222
+		section proto proto_test 241
 		if clang++ -arch "$ARCH" -std=c++17 -Wall -Wextra -Werror -fsyntax-only -I"$D/include" -I"$D/provider/window" -x c++ - 2> "$RUN/cxx.log" <<< '#include "dh_window_shm.h"
 #include "dh_window_proto.h"
 #include "dh_evq.h"'; then echo "ok   c++: the headers compile as C++"; n=$((n + 1)); else echo "FAIL c++: $(head -3 "$RUN/cxx.log")"; bad=$((bad + 1)); fi

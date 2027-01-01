@@ -91,12 +91,12 @@ static void test_control(void) {
 	sc = (dhw_screen_body){ w.handle, 0 }; CHECK("screen: a window handle is refused", ctl(&w, DH_MSG_WIN_SCREEN, &sc, sizeof sc) == DH_E_INVAL);
 	sc = (dhw_screen_body){ q2.handle, 0 }; CHECK("screen: on a connection that is not offscreen is DH_E_UNSUPPORTED", ctl(&q2, DH_MSG_WIN_SCREEN, &sc, sizeof sc) == DH_E_UNSUPPORTED);
 	int good = 1;
-	for (uint32_t t = 0; t <= 16; t++) {
+	for (uint32_t t = 0; t <= 19; t++) {
 		int32_t on_w = inject(&w, ev(t, t == DH_EV_KEY_DOWN || t == DH_EV_KEY_UP ? 0 : 1, t == DH_EV_KEY_DOWN || t == DH_EV_KEY_UP ? 0 : 1, 100)), on_q = inject(&q, ev(t, 1, 1, 100));
-		int wok = t >= 1 && t <= 12 && t != 10, qok = t == 10 || t == 13;
+		int wok = (t >= 1 && t <= 12 && t != 10) || t == DH_EV_MOVE, qok = t == 10 || t == 13 || t == DH_EV_MENU || t == DH_EV_QUIT;
 		if ((on_w == DH_OK) != wok || (on_q == DH_OK) != qok || (!wok && on_w != DH_E_INVAL) || (!qok && on_q != DH_E_INVAL)) { good = 0; printf("  type %u: window %d queue %d\n", t, on_w, on_q); }
 	}
-	CHECK("inject: window types 1-9, 11, 12 and queue types 10, 13 only; PRESENT_DONE cannot be forged", good);
+	CHECK("inject: window types 1-9, 11, 12, 16 and queue types 10, 13, 17, 18 only; PRESENT_DONE cannot be forged", good);
 	dh_event e2[32]; int got = read_events(&w, e2, 11, 30000);
 	CHECK("inject: exactly the accepted events come, in order", got == 11 && e2[0].type == 1 && e2[8].type == 9 && e2[9].type == 11 && e2[10].type == 12);
 	dh_test_target tg = { 1, 0, 3 };

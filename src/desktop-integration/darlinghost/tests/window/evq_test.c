@@ -38,9 +38,9 @@ static void test_joins(void) {
 	CHECK("keys and button downs never join", q->count == 4);
 	free(q); q = mk(); push(q, E(DH_EV_MOVE, 1, 1, 0)); push(q, E(DH_EV_MOVE, 2, 2, 0)); CHECK("two places with nothing waiting stay two", q->count == 2);
 	free(q); q = mk(); push(q, E(DH_EV_MOUSE_MOVE, 1, 1, 0)); block(q); { int bad = 0;
-	for (int i = 0; i < 4 * DHQ_MAX; i++) { dh_event r = E(DH_EV_RESIZE, 100 + i % 500, 50, 100), m = E(DH_EV_MOVE, -i, i, 0); bad |= dhq_push(q, &r) != DHQ_OK || dhq_push(q, &m) != DHQ_OK; }
+	for (int i = 0; i < 4 * (int)DHQ_MAX; i++) { dh_event r = E(DH_EV_RESIZE, 100 + i % 500, 50, 100), m = E(DH_EV_MOVE, -i, i, 0); bad |= dhq_push(q, &r) != DHQ_OK || dhq_push(q, &m) != DHQ_OK; }
 	uint32_t n = 0; int32_t x = 0; for (uint32_t i = 0; i < q->count; i++) { dh_event *w = &q->ev[(q->head + i) % DHQ_MAX]; if (w->type == DH_EV_MOVE) { n++; x = w->x; } }
-	CHECK("waiting: resizing at the left edge without end does not overflow and keeps the newest place", !bad && q->count <= 4 && n == 1 && x == -(4 * DHQ_MAX - 1)); }
+	CHECK("waiting: resizing at the left edge without end does not overflow and keeps the newest place", !bad && q->count <= 4 && n == 1 && x == -(4 * (int)DHQ_MAX - 1)); }
 	free(q); q = mk(); push(q, E(DH_EV_MOUSE_MOVE, 1, 1, 0)); block(q); dhq_flush(q, take, &s); push(q, E(DH_EV_MOUSE_MOVE, 2, 2, 0)); push(q, E(DH_EV_MOUSE_MOVE, 3, 3, 0));
 	CHECK("after the ring took everything, moves no longer join", q->count == 2 && !q->blocked);
 	free(q);

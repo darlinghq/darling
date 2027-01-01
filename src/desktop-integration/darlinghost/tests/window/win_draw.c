@@ -45,7 +45,7 @@ static void test_seam_direct(void) {
 	const dhw_seam *sm = &dh_window_draw_seam; void *ctx = NULL; uint32_t ms = 0; int rc;
 	size_t bytes = dhw_region_bytes(64, 64);
 	dhw_region *r = mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
-	dhw_seam_cfg c = { r, 64, 64, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, 1, NULL, NULL };
+	dhw_seam_cfg c = { r, 64, 64, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, 1, NULL, NULL, .offscreen = 1 };
 	dh_window_draw_handed = on_handed; dh_window_draw_fail = failing; atomic_store(&fail_on, 0);
 
 	// IDLE: the engine says 16 while a retired surface is still in use; the caller doubles it, 16 to 512, and stops after 6 tries.
