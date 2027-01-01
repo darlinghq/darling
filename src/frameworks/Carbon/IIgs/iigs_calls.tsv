@@ -731,6 +731,8 @@ tool	0313	PMShutDown	0	-	Toolbox Ref. 1, ch. 15
 tool	0413	PMVersion	2	-	Toolbox Ref. 1, ch. 15
 tool	0513	PMReset	0	-	Toolbox Ref. 1, ch. 15
 tool	0613	PMStatus	2	-	Toolbox Ref. 1, ch. 15
+tool	0913	PrDefault	0	4	Toolbox Ref. 1, ch. 15; Technical Note 35
+tool	0A13	PrValidate	2	4	Toolbox Ref. 1, ch. 15; Technical Note 35
 tool	0114	LEBootInit	0	-	Toolbox Ref. 1, ch. 10
 tool	0214	LEStartUp	0	2,2	Toolbox Ref. 1, ch. 10
 tool	0314	LEShutDown	0	-	Toolbox Ref. 1, ch. 10
