@@ -348,6 +348,7 @@ int main(void)
     NSString *folder = [NSString stringWithUTF8String: name];
     NSString *path = [folder stringByAppendingPathComponent: @"doc.txt"];
     RVDocument *document = nil;
+    NSUndoManager *manager = nil;
 
     struct { NSString *name; Class kind; int oldCalls; } cases[] = {
         { @"data reader", [RVDataReader class], 0 }, { @"URL reader", [RVURLReader class], 0 },
@@ -482,157 +483,189 @@ int main(void)
         threw(exception);
     }
 
-    printf("step: %s\n", "a package");
-    NSString *package = [folder stringByAppendingPathComponent: @"doc.rtfd"];
-    NSString *inside = [package stringByAppendingPathComponent: @"text"];
-    [[NSFileManager defaultManager] createDirectoryAtPath: package withIntermediateDirectories: NO attributes: nil
-        error: NULL];
-    [@"saved" writeToFile: inside atomically: NO encoding: NSUTF8StringEncoding error: NULL];
-    document = [[[RVPackageReader alloc] init] autorelease];
-    [document setFileURL: [NSURL fileURLWithPath: package]];
-    [document setFileType: @"com.apple.rtfd"];
-    document->text = @"typed";
-    [document updateChangeCount: NSChangeDone];
-    revert(document, @"package");
-    expect(document->told == 0 && [document->text isEqualToString: @"saved"] && ![document isDocumentEdited],
-        @"package: reverted");
-
-    printf("step: %s\n", "reverted from inside an undo action");
-    RVDocument *undoing = changed([RVDataReader class], path);
-    NSUndoManager *manager = [undoing undoManager];
-    // Darling's -removeAllActions keeps open groups, so they are closed first.
-    while ([manager groupingLevel] > 0)
-        [manager endUndoGrouping];
-    [manager removeAllActions];
-    [manager registerUndoWithTarget: undoing selector: @selector(revertFrom:) object: path];
+    begin(@"a package");
     @try {
-        [manager undo];
-    } @catch (NSException *exception) {
-        expect(NO, @"in undo: no exception");
+        NSString *package = [folder stringByAppendingPathComponent: @"doc.rtfd"];
+        NSString *inside = [package stringByAppendingPathComponent: @"text"];
+        [[NSFileManager defaultManager] createDirectoryAtPath: package withIntermediateDirectories: NO attributes: nil
+            error: NULL];
+        [@"saved" writeToFile: inside atomically: NO encoding: NSUTF8StringEncoding error: NULL];
+        document = [[[RVPackageReader alloc] init] autorelease];
+        [document setFileURL: [NSURL fileURLWithPath: package]];
+        [document setFileType: @"com.apple.rtfd"];
+        document->text = @"typed";
+        [document updateChangeCount: NSChangeDone];
+        revert(document, @"package");
+        expect(document->told == 0 && [document->text isEqualToString: @"saved"] && ![document isDocumentEdited],
+            @"package: reverted");
+    } @catch (id exception) {
+        threw(exception);
     }
-    expect(![manager isUndoing], @"in undo: the undo finished");
-    expectNothingToUndo(undoing, manager, @"in undo");
-    [manager registerUndoWithTarget: undoing selector: @selector(bringBack:) object: @"saved"];
-    while ([manager groupingLevel] > 0)
-        [manager endUndoGrouping];
-    expect([undoing isDocumentEdited], @"in undo: a later edit counts");
 
-    printf("step: %s\n", "reverted from inside a redo action");
-    RVDocument *redoing = changed([RVDataReader class], path);
-    manager = [redoing undoManager];
-    while ([manager groupingLevel] > 0)
-        [manager endUndoGrouping];
-    [manager removeAllActions];
-    [manager registerUndoWithTarget: redoing selector: @selector(planRevert:) object: path];
+    begin(@"reverted from inside an undo action");
     @try {
-        [manager undo];
-        [manager redo];
-    } @catch (NSException *exception) {
-        expect(NO, @"in redo: no exception");
-    }
-    expect(![manager isRedoing], @"in redo: the redo finished");
-    expectNothingToUndo(redoing, manager, @"in redo");
-
-    printf("step: %s\n", "reverted after an undo that raised");
-    RVDocument *unfinished = changed([RVDataReader class], path);
-    manager = [unfinished undoManager];
-    while ([manager groupingLevel] > 0)
-        [manager endUndoGrouping];
-    [manager removeAllActions];
-    [manager registerUndoWithTarget: unfinished selector: @selector(failUndo:) object: nil];
-    while ([manager groupingLevel] > 0)
-        [manager endUndoGrouping];
-    BOOL undoRaised = NO;
-    @try {
-        [manager undo];
-    } @catch (NSException *exception) {
-        undoRaised = YES;
-    }
-    expect(undoRaised, @"unfinished undo: the exception reaches the caller");
-    expect([unfinished revertToContentsOfURL: [NSURL fileURLWithPath: path] ofType: @"public.plain-text" error: NULL],
-        @"unfinished undo: reverted");
-    // -removeAllActions ends the unfinished undo on macOS and with darling-foundation#617. Without that change the
-    // manager stays undoing after it, and there is no next undo to check.
-    if ([manager isUndoing]) {
-        printf("skipped: the manager is still undoing\n");
-    } else {
-        [unfinished updateChangeCount: NSChangeCleared];
-        [manager registerUndoWithTarget: unfinished selector: @selector(swapText:) object: @"earlier"];
+        RVDocument *undoing = changed([RVDataReader class], path);
+        manager = [undoing undoManager];
+        // Darling's -removeAllActions keeps open groups, so they are closed first.
         while ([manager groupingLevel] > 0)
             [manager endUndoGrouping];
-        expect([unfinished isDocumentEdited], @"unfinished undo: a later edit counts");
-        [manager undo];
-        expect(![unfinished isDocumentEdited] && [manager canRedo], @"unfinished undo: a later undo counts");
+        [manager removeAllActions];
+        [manager registerUndoWithTarget: undoing selector: @selector(revertFrom:) object: path];
+        @try {
+            [manager undo];
+        } @catch (NSException *exception) {
+            expect(NO, @"in undo: no exception");
+        }
+        expect(![manager isUndoing], @"in undo: the undo finished");
+        expectNothingToUndo(undoing, manager, @"in undo");
+        [manager registerUndoWithTarget: undoing selector: @selector(bringBack:) object: @"saved"];
+        while ([manager groupingLevel] > 0)
+            [manager endUndoGrouping];
+        expect([undoing isDocumentEdited], @"in undo: a later edit counts");
+    } @catch (id exception) {
+        threw(exception);
     }
 
-    printf("step: %s\n", "an overridden -undoManager, reverted in two managers");
-    RVOverrider *overrider = [[[RVOverrider alloc] init] autorelease];
-    overrider->mine = [[[NSUndoManager alloc] init] autorelease];
-    overrider->other = [[[NSUndoManager alloc] init] autorelease];
-    overrider->text = @"first";
-    expect([overrider saveToURL: [NSURL fileURLWithPath: path] ofType: @"public.plain-text"
-        forSaveOperation: NSSaveOperation error: NULL], @"overridden: first save");
-    [@"saved" writeToFile: path atomically: NO encoding: NSUTF8StringEncoding error: NULL];
-    manager = overrider->mine;
-    [manager registerUndoWithTarget: overrider selector: @selector(revertTwice:) object: path];
+    begin(@"reverted from inside a redo action");
     @try {
-        [manager undo];
-    } @catch (NSException *exception) {
-        expect(NO, @"overridden: no exception");
+        RVDocument *redoing = changed([RVDataReader class], path);
+        manager = [redoing undoManager];
+        while ([manager groupingLevel] > 0)
+            [manager endUndoGrouping];
+        [manager removeAllActions];
+        [manager registerUndoWithTarget: redoing selector: @selector(planRevert:) object: path];
+        @try {
+            [manager undo];
+            [manager redo];
+        } @catch (NSException *exception) {
+            expect(NO, @"in redo: no exception");
+        }
+        expect(![manager isRedoing], @"in redo: the redo finished");
+        expectNothingToUndo(redoing, manager, @"in redo");
+    } @catch (id exception) {
+        threw(exception);
     }
-    expect([overrider->text isEqualToString: @"saved"] && ![overrider isDocumentEdited],
-        @"overridden: the fresh contents stay, unedited");
 
-    printf("step: %s\n", "a manager replaced during the undo");
-    RVReplacer *replacer = (RVReplacer *) changed([RVReplacer class], path);
-    manager = [[[replacer undoManager] retain] autorelease];
-    replacer->next = [[[NSUndoManager alloc] init] autorelease];
-    while ([manager groupingLevel] > 0)
-        [manager endUndoGrouping];
-    [manager removeAllActions];
-    [manager registerUndoWithTarget: replacer selector: @selector(revertFrom:) object: path];
-    [manager undo];
-    // The first manager comes back: its next undo counts as any other.
-    [replacer setUndoManager: manager];
-    [manager removeAllActions];
-    [manager registerUndoWithTarget: replacer selector: @selector(bringBack:) object: @"earlier"];
-    while ([manager groupingLevel] > 0)
-        [manager endUndoGrouping];
-    [replacer updateChangeCount: NSChangeCleared];
-    [manager undo];
-    expect([replacer isDocumentEdited], @"replaced: a later undo counts");
-
-    printf("step: %s\n", "an observer that raises");
-    RVDocument *observed = changed([RVDataReader class], path);
-    manager = [observed undoManager];
-    RVRaiser *raiser = [[[RVRaiser alloc] init] autorelease];
-    [[NSNotificationCenter defaultCenter] addObserver: raiser selector: @selector(closing:)
-        name: NSUndoManagerWillCloseUndoGroupNotification object: manager];
-    BOOL raised = NO;
+    begin(@"reverted after an undo that raised");
     @try {
-        [observed revertToContentsOfURL: [NSURL fileURLWithPath: path] ofType: @"public.plain-text" error: NULL];
-    } @catch (NSException *exception) {
-        raised = YES;
+        RVDocument *unfinished = changed([RVDataReader class], path);
+        manager = [unfinished undoManager];
+        while ([manager groupingLevel] > 0)
+            [manager endUndoGrouping];
+        [manager removeAllActions];
+        [manager registerUndoWithTarget: unfinished selector: @selector(failUndo:) object: nil];
+        while ([manager groupingLevel] > 0)
+            [manager endUndoGrouping];
+        BOOL undoRaised = NO;
+        @try {
+            [manager undo];
+        } @catch (NSException *exception) {
+            undoRaised = YES;
+        }
+        expect(undoRaised, @"unfinished undo: the exception reaches the caller");
+        expect([unfinished revertToContentsOfURL: [NSURL fileURLWithPath: path] ofType: @"public.plain-text" error: NULL],
+            @"unfinished undo: reverted");
+        // -removeAllActions ends the unfinished undo on macOS and with darling-foundation#617. Without that change the
+        // manager stays undoing after it, and there is no next undo to check.
+        if ([manager isUndoing]) {
+            printf("skipped: without darling-foundation#617 the manager is still undoing\n");
+        } else {
+            [unfinished updateChangeCount: NSChangeCleared];
+            [manager registerUndoWithTarget: unfinished selector: @selector(swapText:) object: @"earlier"];
+            while ([manager groupingLevel] > 0)
+                [manager endUndoGrouping];
+            expect([unfinished isDocumentEdited], @"unfinished undo: a later edit counts");
+            [manager undo];
+            expect(![unfinished isDocumentEdited] && [manager canRedo], @"unfinished undo: a later undo counts");
+        }
+    } @catch (id exception) {
+        threw(exception);
     }
-    expect(raised, @"raising observer: the exception reaches the caller");
-    [[NSNotificationCenter defaultCenter] removeObserver: raiser];
-    while ([manager groupingLevel] > 0)
-        [manager endUndoGrouping];
-    [observed updateChangeCount: NSChangeCleared];
-    [manager registerUndoWithTarget: observed selector: @selector(bringBack:) object: @"saved"];
-    while ([manager groupingLevel] > 0)
-        [manager endUndoGrouping];
-    expect([observed isDocumentEdited], @"raising observer: a later edit counts");
 
-    printf("step: %s\n", "a group that stays open");
-    RVDocument *stuck = changed([RVDataReader class], path);
-    RVStuckManager *stays = [[[RVStuckManager alloc] init] autorelease];
-    [stuck setUndoManager: stays];
-    [stays beginUndoGrouping];
-    NSInteger level = [stays groupingLevel];
-    expect([stuck revertToContentsOfURL: [NSURL fileURLWithPath: path] ofType: @"public.plain-text" error: NULL],
-        @"open group: reverted");
-    expect(stays->ends <= level, @"open group: no more tries than groups");
+    begin(@"an overridden -undoManager, reverted in two managers");
+    @try {
+        RVOverrider *overrider = [[[RVOverrider alloc] init] autorelease];
+        overrider->mine = [[[NSUndoManager alloc] init] autorelease];
+        overrider->other = [[[NSUndoManager alloc] init] autorelease];
+        overrider->text = @"first";
+        expect([overrider saveToURL: [NSURL fileURLWithPath: path] ofType: @"public.plain-text"
+            forSaveOperation: NSSaveOperation error: NULL], @"overridden: first save");
+        [@"saved" writeToFile: path atomically: NO encoding: NSUTF8StringEncoding error: NULL];
+        manager = overrider->mine;
+        [manager registerUndoWithTarget: overrider selector: @selector(revertTwice:) object: path];
+        @try {
+            [manager undo];
+        } @catch (NSException *exception) {
+            expect(NO, @"overridden: no exception");
+        }
+        expect([overrider->text isEqualToString: @"saved"] && ![overrider isDocumentEdited],
+            @"overridden: the fresh contents stay, unedited");
+    } @catch (id exception) {
+        threw(exception);
+    }
+
+    begin(@"a manager replaced during the undo");
+    @try {
+        RVReplacer *replacer = (RVReplacer *) changed([RVReplacer class], path);
+        manager = [[[replacer undoManager] retain] autorelease];
+        replacer->next = [[[NSUndoManager alloc] init] autorelease];
+        while ([manager groupingLevel] > 0)
+            [manager endUndoGrouping];
+        [manager removeAllActions];
+        [manager registerUndoWithTarget: replacer selector: @selector(revertFrom:) object: path];
+        [manager undo];
+        // The first manager comes back: its next undo counts as any other.
+        [replacer setUndoManager: manager];
+        [manager removeAllActions];
+        [manager registerUndoWithTarget: replacer selector: @selector(bringBack:) object: @"earlier"];
+        while ([manager groupingLevel] > 0)
+            [manager endUndoGrouping];
+        [replacer updateChangeCount: NSChangeCleared];
+        [manager undo];
+        expect([replacer isDocumentEdited], @"replaced: a later undo counts");
+    } @catch (id exception) {
+        threw(exception);
+    }
+
+    begin(@"an observer that raises");
+    @try {
+        RVDocument *observed = changed([RVDataReader class], path);
+        manager = [observed undoManager];
+        RVRaiser *raiser = [[[RVRaiser alloc] init] autorelease];
+        [[NSNotificationCenter defaultCenter] addObserver: raiser selector: @selector(closing:)
+            name: NSUndoManagerWillCloseUndoGroupNotification object: manager];
+        BOOL raised = NO;
+        @try {
+            [observed revertToContentsOfURL: [NSURL fileURLWithPath: path] ofType: @"public.plain-text" error: NULL];
+        } @catch (NSException *exception) {
+            raised = YES;
+        }
+        expect(raised, @"raising observer: the exception reaches the caller");
+        [[NSNotificationCenter defaultCenter] removeObserver: raiser];
+        while ([manager groupingLevel] > 0)
+            [manager endUndoGrouping];
+        [observed updateChangeCount: NSChangeCleared];
+        [manager registerUndoWithTarget: observed selector: @selector(bringBack:) object: @"saved"];
+        while ([manager groupingLevel] > 0)
+            [manager endUndoGrouping];
+        expect([observed isDocumentEdited], @"raising observer: a later edit counts");
+    } @catch (id exception) {
+        threw(exception);
+    }
+
+    begin(@"a group that stays open");
+    @try {
+        RVDocument *stuck = changed([RVDataReader class], path);
+        RVStuckManager *stays = [[[RVStuckManager alloc] init] autorelease];
+        [stuck setUndoManager: stays];
+        [stays beginUndoGrouping];
+        NSInteger level = [stays groupingLevel];
+        expect([stuck revertToContentsOfURL: [NSURL fileURLWithPath: path] ofType: @"public.plain-text" error: NULL],
+            @"open group: reverted");
+        expect(stays->ends <= level, @"open group: no more tries than groups");
+    } @catch (id exception) {
+        threw(exception);
+    }
 
     // A reader that takes data follows a link, as on macOS (hosted run 53105258827).
     struct { NSString *name; Class kind; } linked[] = {
@@ -642,25 +675,33 @@ int main(void)
     NSString *link = [folder stringByAppendingPathComponent: @"link.txt"];
     symlink([path fileSystemRepresentation], [link fileSystemRepresentation]);
     for (int i = 0; i < 2; i++) {
-        printf("step: %s\n", [linked[i].name UTF8String]);
-        [@"saved" writeToFile: path atomically: NO encoding: NSUTF8StringEncoding error: NULL];
-        document = [[[linked[i].kind alloc] init] autorelease];
-        [document setFileURL: [NSURL fileURLWithPath: link]];
-        [document setFileType: @"public.plain-text"];
-        document->text = @"typed";
-        [document updateChangeCount: NSChangeDone];
-        revert(document, linked[i].name);
-        expect(document->told == 0 && [document->text isEqualToString: @"saved"] && ![document isDocumentEdited],
-            [linked[i].name stringByAppendingString: @": reverted"]);
+        begin(linked[i].name);
+        @try {
+            [@"saved" writeToFile: path atomically: NO encoding: NSUTF8StringEncoding error: NULL];
+            document = [[[linked[i].kind alloc] init] autorelease];
+            [document setFileURL: [NSURL fileURLWithPath: link]];
+            [document setFileType: @"public.plain-text"];
+            document->text = @"typed";
+            [document updateChangeCount: NSChangeDone];
+            revert(document, linked[i].name);
+            expect(document->told == 0 && [document->text isEqualToString: @"saved"] && ![document isDocumentEdited],
+                [linked[i].name stringByAppendingString: @": reverted"]);
+        } @catch (id exception) {
+            threw(exception);
+        }
     }
 
-    printf("step: %s\n", "Cancel");
-    answer = NSAlertAlternateReturn;
-    document = changed([RVDataReader class], path);
-    revert(document, @"cancel");
-    expect(document->told == 0 && [document isDocumentEdited] && [document->text isEqualToString: @"typed"],
-        @"cancel: nothing read");
-    expect([[document undoManager] canUndo], @"cancel: the undo actions kept");
+    begin(@"Cancel");
+    @try {
+        answer = NSAlertAlternateReturn;
+        document = changed([RVDataReader class], path);
+        revert(document, @"cancel");
+        expect(document->told == 0 && [document isDocumentEdited] && [document->text isEqualToString: @"typed"],
+            @"cancel: nothing read");
+        expect([[document undoManager] canUndo], @"cancel: the undo actions kept");
+    } @catch (id exception) {
+        threw(exception);
+    }
 
     [[NSFileManager defaultManager] removeItemAtPath: folder error: NULL];
     printf("%s\n", failures ? "FAILED" : "PASSED");
