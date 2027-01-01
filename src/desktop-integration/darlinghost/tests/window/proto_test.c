@@ -20,12 +20,12 @@ static void test_schema(void) {
 		blocks &= s->id >= DH_ID_WINDOW_FIRST && s->id <= DH_ID_WINDOW_LAST;
 		classes &= s->port_class == (s->id < 1300 ? DH_PORT_CONNECTION : DH_PORT_REPLY);
 	}
-	for (int id = DH_MSG_WIN_CREATE; id <= DH_MSG_WIN_ATTACH; id++) {
+	for (int id = DH_MSG_WIN_CREATE; id <= DH_MSG_WIN_QUIT; id++) {
 		const dh_msg_schema *q = 0, *r = 0;
 		for (uint32_t i = 0; i < DH_WINDOW_N_SCHEMA; i++) { if (dh_window_schema[i].id == id) q = &dh_window_schema[i]; if (dh_window_schema[i].id == DH_MSG_WIN_REPLY(id)) r = &dh_window_schema[i]; }
 		replies &= q && r;
 	}
-	CHECK("schema: twelve rows, ids unique", DH_WINDOW_N_SCHEMA == 12 && ids);
+	CHECK("schema: sixteen rows, ids unique", DH_WINDOW_N_SCHEMA == 16 && ids);
 	CHECK("schema: ids inside the window block, requests on the connection port, replies on the reply port", blocks && classes);
 	CHECK("schema: every request has a reply row, sizes are sane", replies && sizes);
 	const dh_msg_schema *c = &dh_window_schema[0], *cr = &dh_window_schema[6], *ar = &dh_window_schema[11];
@@ -130,8 +130,8 @@ static dhw_inject_body I(uint32_t type, uint32_t pvlo, uint32_t win, int32_t x, 
 static void test_inject(void) {
 	dhw_ctx win = { .offscreen = 1, .max_w = 800, .max_h = 600 }, q = { .offscreen = 1, .is_queue = 1 }, drv = { .test = 1, .is_queue = 1, .max_w = 800, .max_h = 600 };
 	dhw_ctx off = { .max_w = 800, .max_h = 600 }, offq = { .is_queue = 1 }, tw = { .test = 1, .max_w = 800, .max_h = 600 };
-	for (uint32_t t = 0; t <= 17; t++) {
-		int kx = (t == DH_EV_KEY_UP) ? 0 : 5; dhw_inject_body b = I(t, 0, 0, kx, kx, 100); int wok = (t >= 1 && t <= 12 && t != 10) || t == 16, qok = t == 10 || t == 13;
+	for (uint32_t t = 0; t <= 19; t++) {
+		int kx = (t == DH_EV_KEY_UP) ? 0 : 5; dhw_inject_body b = I(t, 0, 0, kx, kx, 100); int wok = (t >= 1 && t <= 12 && t != 10) || t == 16, qok = t == 10 || t == 13 || t == 17 || t == 18;
 		char nm[80]; snprintf(nm, sizeof nm, "inject: own window, type %u", t); CHECK(nm, dhw_check_inject(&b, &win) == (wok ? OK : INV));
 		snprintf(nm, sizeof nm, "inject: own queue, type %u", t); CHECK(nm, dhw_check_inject(&b, &q) == (qok ? OK : INV));
 		b = I(t, 5, 9, kx, kx, 100); snprintf(nm, sizeof nm, "inject: test target window, type %u", t); CHECK(nm, dhw_check_inject(&b, &drv) == (wok ? OK : INV));

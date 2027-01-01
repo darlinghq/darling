@@ -12,19 +12,18 @@
 #define DHW_MENU_BAR 32u      // titles in the bar
 #define DHW_MENU_TITLE 256u   // bytes of one title
 #define DHW_MENU_TEXT 32768u  // bytes of all titles
-#define DHW_MENU_MSG 65536u   // bytes of the whole message
 
-#define DHW_MK_ITEM 1u
-#define DHW_MK_SUBMENU 2u
-#define DHW_MK_SEPARATOR 3u
-#define DHW_MS_ENABLED 1u
-#define DHW_MS_CHECKED 2u
-#define DHW_MS_MIXED 4u /* not together with CHECKED */
+#define DHW_MK_ITEM DH_MENU_ITEM
+#define DHW_MK_SUBMENU DH_MENU_SUBMENU
+#define DHW_MK_SEPARATOR DH_MENU_SEPARATOR
+#define DHW_MS_ENABLED DH_MENU_ENABLED
+#define DHW_MS_CHECKED DH_MENU_CHECKED
+#define DHW_MS_MIXED DH_MENU_MIXED // not together with CHECKED
 #define DHW_MENU_MODS (DH_MOD_SHIFT | DH_MOD_CTRL | DH_MOD_ALT | DH_MOD_CMD)
 
 typedef struct { uint32_t handle, count, text_len; } dhw_menu_body; // handle: the connection's queue
 // number: the guest's name for the item, not 0, unique in the menu. parent: 1 + the index of an EARLIER submenu entry, 0 for the bar. key: 0 or a shortcut.
-typedef struct { uint32_t number, parent, kind, state, key, mods, title_off, title_len; } dhw_menu_item;
+typedef dh_menu_item dhw_menu_item;
 typedef struct { int32_t status; uint32_t serial; } dhw_menu_reply_body;
 
 static inline uint32_t dhw_menu_size(uint32_t count, uint32_t text_len) { // of the body; the caller has checked both limits
@@ -113,5 +112,6 @@ static inline int32_t dhw_check_menu(const void *body, uint32_t size, const dhw_
 	}
 	return DH_OK;
 }
+DH_STATIC_ASSERT(sizeof(mach_msg_header_t) + sizeof(dhw_menu_body) == DHW_MENU_MIN && DHW_MENU_MIN + DHW_MENU_ITEMS * 32 + DHW_MENU_TEXT >= DHW_MENU_MSG, menu_message);
 DH_STATIC_ASSERT(sizeof(dhw_menu_body) == 12 && sizeof(dhw_menu_item) == 32 && sizeof(dhw_menu_reply_body) == 8, menu_sizes);
 #endif

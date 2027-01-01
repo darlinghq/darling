@@ -76,6 +76,8 @@ extern "C" {
 #define DH_EV_PRESENT_DONE 14u /* code = present_count */
 /* 15 is kept for the return of a lost provider */
 #define DH_EV_MOVE 16u /* the user moved the window */
+#define DH_EV_MENU 17u /* connection queue (win 0): an item of the menu bar was chosen. code: its number, x: the serial of its menu, as dh_menu_set gave it */
+#define DH_EV_QUIT 18u /* connection queue (win 0): the user wants the program to quit. Answer with dh_quit_answer, or end */
 /* dh_event.code of DH_EV_SCROLL: whole lines, dx in the high and dy in the low 16 bits, both signed. The sender limits them to that range. */
 #define DH_SCROLL_CODE(dx, dy) (((uint32_t)(uint16_t)(dx) << 16) | (uint16_t)(dy))
 #define DH_SCROLL_DX(code) ((int32_t)(int16_t)((uint32_t)(code) >> 16))
@@ -306,6 +308,23 @@ int32_t dh_window_create(uint32_t conn, const dh_window_desc *d, uint32_t *win);
    a DH_EV_RESIZE. DH_WSET_TITLE: buf_bytes bytes of UTF-8 without a NUL; more than 512 is DH_E_TOO_BIG, invalid UTF-8 DH_E_INVAL.
    d may be NULL for TITLE, SHOW and HIDE; SHOW and HIDE read no other argument. */
 int32_t dh_window_set(uint32_t conn, uint32_t win, uint32_t what, const dh_window_desc *d, const void *utf8, uint32_t buf_bytes);
+/* The program's menu in the Mac's menu bar, whole, in place of the one before. items: an item's parent is 1 + the index of an EARLIER submenu entry, or 0
+   for a title of the bar, which is a submenu. number: yours, not 0, unique. key: 0, or a character (AppKit's numbers for keys without one) with DH_MOD_CMD in
+   mods. Title: title_len bytes of UTF-8 without control characters at title_off of text. Limits: 1024 items, 6 levels, 32 titles in the bar, 256 bytes a title, 32768
+   bytes of text. DH_E_INVAL: anything else, the old menu stays. DH_E_LIMIT: another connection of this provider owns the menu bar, until it ends. DH_E_UNSUPPORTED: no
+   screen. *serial is never 0; drop a DH_EV_MENU with any other x than the newest one. The items of the FIRST title are shown in the provider's own first menu, which has
+   the program's name, Hide and Quit; leave yours out. Invisible characters are taken out of titles, Cmd-Q, Cmd-H and Cmd-Option-H out of your items. */
+typedef struct dh_menu_item { uint32_t number, parent, kind, state, key, mods, title_off, title_len; } dh_menu_item;
+#define DH_MENU_ITEM 1u
+#define DH_MENU_SUBMENU 2u
+#define DH_MENU_SEPARATOR 3u
+#define DH_MENU_ENABLED 1u /* state */
+#define DH_MENU_CHECKED 2u
+#define DH_MENU_MIXED 4u
+int32_t dh_menu_set(uint32_t conn, const dh_menu_item *items, uint32_t count, const void *text, uint32_t text_len, uint32_t *serial);
+/* After DH_EV_QUIT, from the connection that set the menu. asking 1: the program lives and asks the user, take your time. 0: it does not quit. Without an
+   answer or an end within 5 seconds the provider ends the program. DH_E_INVAL: nobody asked. */
+int32_t dh_quit_answer(uint32_t conn, uint32_t asking);
 /* The window's doorbell port goes with it: a run loop source made from the port must be invalidated BEFORE this call. Pending events are dropped. */
 int32_t dh_window_destroy(uint32_t conn, uint32_t win);
 /* index 0, 1, ...; past the last screen: DH_E_INVAL. x, y are global points as for DH_WSET_FRAME. The first call opens the connection queue. */

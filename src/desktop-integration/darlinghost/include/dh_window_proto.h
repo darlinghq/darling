@@ -15,6 +15,10 @@
 #define DH_MSG_WIN_SCREEN 1203
 #define DH_MSG_WIN_INJECT 1204
 #define DH_MSG_WIN_ATTACH 1205
+#define DH_MSG_WIN_MENU 1206 // dh_menu_proto.h; the one request without a fixed size
+#define DH_MSG_WIN_QUIT 1207
+#define DHW_MENU_MIN 36u     // bytes of the smallest menu message
+#define DHW_MENU_MSG 65536u  // and of the largest
 #define DH_MSG_WIN_REPLY(id) ((id) + 100)
 #define DHW_KIND_WINDOW 0u
 #define DHW_KIND_QUEUE 1u
@@ -32,6 +36,7 @@ typedef struct { uint32_t handle; dh_test_target target; dh_event ev; } dhw_inje
 typedef struct { uint32_t handle; dh_test_target target; } dhw_attach_body;
 typedef struct { int32_t status; uint32_t region_bytes, max_w, max_h, pixel_order, alpha; } dhw_attach_reply_body;
 typedef struct { int32_t status; } dhw_status_body;
+typedef struct { uint32_t handle, asking; } dhw_quit_body;
 
 #pragma pack(push, 4)
 typedef struct { mach_msg_header_t h; mach_msg_body_t b; mach_msg_port_descriptor_t doorbell; dhw_create_body body; } dhw_msg_create;
@@ -43,6 +48,8 @@ typedef struct { mach_msg_header_t h; dhw_screen_body body; } dhw_msg_screen;
 typedef struct { mach_msg_header_t h; dhw_screen_reply_body body; } dhw_msg_screen_reply;
 typedef struct { mach_msg_header_t h; dhw_inject_body body; } dhw_msg_inject;
 typedef struct { mach_msg_header_t h; dhw_attach_body body; } dhw_msg_attach;
+typedef struct { mach_msg_header_t h; dhw_quit_body body; } dhw_msg_quit;
+typedef struct { mach_msg_header_t h; int32_t status; uint32_t serial; } dhw_msg_menu_reply;
 typedef struct { mach_msg_header_t h; mach_msg_body_t b; mach_msg_port_descriptor_t region; dhw_attach_reply_body body; } dhw_msg_attach_reply;
 #pragma pack(pop)
 
@@ -68,6 +75,10 @@ static const dh_msg_schema dh_window_schema[] = {
 	{ DH_MSG_WIN_REPLY(DH_MSG_WIN_SCREEN), DH_PORT_REPLY, sizeof(dhw_msg_screen_reply), 0, 0 },
 	{ DH_MSG_WIN_REPLY(DH_MSG_WIN_INJECT), DH_PORT_REPLY, sizeof(dhw_msg_status_reply), 0, 0 },
 	{ DH_MSG_WIN_REPLY(DH_MSG_WIN_ATTACH), DH_PORT_REPLY, sizeof(dhw_msg_attach_reply), 1, 1 },
+	{ DH_MSG_WIN_MENU, DH_PORT_CONNECTION, DHW_MENU_MIN, 0, 0 }, // at least; up to DHW_MENU_MSG (dh_channel_ops.big_id)
+	{ DH_MSG_WIN_QUIT, DH_PORT_CONNECTION, sizeof(dhw_msg_quit), 0, 0 },
+	{ DH_MSG_WIN_REPLY(DH_MSG_WIN_MENU), DH_PORT_REPLY, sizeof(dhw_msg_menu_reply), 0, 0 },
+	{ DH_MSG_WIN_REPLY(DH_MSG_WIN_QUIT), DH_PORT_REPLY, sizeof(dhw_msg_status_reply), 0, 0 },
 };
 #define DH_WINDOW_N_SCHEMA ((uint32_t)(sizeof(dh_window_schema) / sizeof(dh_window_schema[0])))
 
@@ -149,11 +160,11 @@ static inline int32_t dhw_check_screen(const dhw_screen_body *b, const dhw_ctx *
 static inline int dhw_target_zero(const dh_test_target *t) { return !(t->pidversion_lo | t->pidversion_hi | t->win); }
 // One Unicode scalar: 1 to 0x10FFFF, no surrogate.
 static inline int dhw_scalar_ok(uint32_t v) { return v >= 1 && v <= 0x10FFFFu && !(v >= 0xD800u && v <= 0xDFFFu); }
-static inline int dhw_type_for_queue(uint32_t t) { return t == DH_EV_APP_ACTIVATE || t == DH_EV_SCREEN_CHANGED; }
+static inline int dhw_type_for_queue(uint32_t t) { return t == DH_EV_APP_ACTIVATE || t == DH_EV_SCREEN_CHANGED || t == DH_EV_MENU || t == DH_EV_QUIT; }
 static inline int dhw_type_for_window(uint32_t t) { return (t >= DH_EV_MOUSE_MOVE && t <= DH_EV_RESIZE && t != DH_EV_APP_ACTIVATE) || t == DH_EV_MOVE; }
 static inline int dhw_coord_ok(int32_t v) { return v >= -DHW_COORD_MAX && v <= DHW_COORD_MAX; }
 
-// INJECT. A zero target is the connection's own (c->offscreen needed): a window takes types 1-9, 11, 12 and 16, the queue 10 and 13.
+// INJECT. A zero target is the connection's own (c->offscreen needed): a window takes types 1-9, 11, 12 and 16, the queue 10, 13, 17 and 18.
 // A target names another process's window or, with win 0, its queue; that needs a DH_TEST connection and the queue handle. PRESENT_DONE
 // and unknown types are never accepted. Key events follow the text in darlinghost.h: KEY_DOWN x and y are 0 or a scalar, KEY_UP has none, modifier
 // keys (codes 54 to 63) have none and no REPEAT, TEXT's code is a scalar. A RESIZE must fit the window's maximum, which the caller has resolved into c->max_w and c->max_h.
