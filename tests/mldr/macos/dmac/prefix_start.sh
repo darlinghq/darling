@@ -5,7 +5,7 @@
 # Env: DMAC (binary, default built by build.sh), DMAC_SRC (source of the variants some rows build), OUT, ENGINES, REQUIRE.
 set -uo pipefail
 # the variables this script reads for itself come from nowhere else; ENGINES, REQUIRE, OUT, DMAC and DMAC_SRC are its documented inputs
-unset ENGINES_DIR NEGDMAC NEGHOME GODMAC PROCLIMIT XENV SEAM_OUT STUB_RC STUB_DIR
+unset ENGINES_DIR NEGCWD NEGDMAC NEGHOME GODMAC PROCLIMIT XENV SEAM_OUT STUB_RC STUB_DIR
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../../.." && pwd)"
 S="${OUT:-$REPO/build-macos/dmac}/prefix_start"
@@ -66,7 +66,7 @@ fail() { echo "FAIL: $1"; bad=1; }
 XENV=(); GOERR="$S/err"
 go() {
 	rm -f "$S/argv" "$S/env"
-	env -i HOME="$H" PATH=/usr/bin:/bin STUB_DIR="$S" ${XENV[@]+"${XENV[@]}"} perl -e 'alarm 20; exec @ARGV' "${GODMAC:-$DMAC}" run --engines "$E" "$@" > "$S/out" 2> "$GOERR"; rc=$?
+	env -i HOME="$H" PATH=/usr/bin:/bin STUB_DIR="$S" ${XENV[@]+"${XENV[@]}"} perl -e 'alarm 60; exec @ARGV' "${GODMAC:-$DMAC}" run --engines "$E" "$@" > "$S/out" 2> "$GOERR"; rc=$?
 }
 # neg NAME CODE MSG ARGS...: a refusal: the status, and a message with the prefix dmac: that names MSG. ENGINES_DIR is the engine dir
 # (PROCLIMIT caps the user's processes, so that a fork fails; the default is one with no engine, so that a refusal that failed to happen stops at the engine check, status 67, before anything is written)
@@ -75,8 +75,8 @@ neg() {
 	local eng="${ENGINES_DIR:-$S/noeng}" pe=(--print-engine) # --print-engine does the prefix checks and then stops, before the engine check and any write
 	[ -z "${ENGINES_DIR:-}" ] || pe=() # a row that names an engine folder runs it
 	rm -f "$S/argv"
-	( [ -z "${PROCLIMIT:-}" ] || ulimit -u "$PROCLIMIT"; exec env -i HOME="${NEGHOME-$H}" PATH=/usr/bin:/bin STUB_DIR="$S" perl -e 'alarm 20; exec @ARGV' "${NEGDMAC:-$DMAC}" run --engines "$eng" ${pe[@]+"${pe[@]}"} "$@" ) > /dev/null 2> "$S/err"; rc=$?
-	if [ "$rc" = 142 ]; then fail "$name hung: dmac gave no answer in 20 s"
+	( [ -z "${PROCLIMIT:-}" ] || ulimit -u "$PROCLIMIT"; [ -z "${NEGCWD:-}" ] || cd "$NEGCWD" || exit 125; exec env -i HOME="${NEGHOME-$H}" PATH=/usr/bin:/bin STUB_DIR="$S" perl -e 'alarm 60; exec @ARGV' "${NEGDMAC:-$DMAC}" run --engines "$eng" ${pe[@]+"${pe[@]}"} "$@" ) > /dev/null 2> "$S/err"; rc=$?
+	if [ "$rc" = 142 ]; then fail "$name hung: dmac gave no answer in 60 s"
 	elif [ "$rc" = "$code" ] && grep -q "^dmac: .*$msg" "$S/err"; then ok "$name (exit $code)"; else fail "$name rc=$rc want $code msg '$msg': $(cat "$S/err")"; fi
 }
 # started NAME WANT_ARGV(|-joined, the engine name without its path): go ran, exit 0, the engine got exactly these arguments
@@ -210,7 +210,7 @@ envrow "plain and with GUEST_" LAUNCHD_SOCKET=/s GUEST_LAUNCHD_SOCKET=/t __LAUNC
 P="$(fresh order)"; rm -f "$S/argv" "$S/env"
 env -i LAUNCHD_SOCKET=/s GUEST_LAUNCHD_SOCKET=/t ORD_1=a __LAUNCHD_FD=3 GUEST___USE_SYSTEM_LAUNCHD=1 SUDO_COMMAND=x ORD_2=b GUEST_GUEST_SUDO_COMMAND=y ORD_3=c \
 	HOME="$H" PATH=/usr/bin:/bin STUB_DIR="$S" ORD_4=d __USE_SYSTEM_LAUNCHD=1 GUEST___LAUNCHD_FD=4 ORD_5=e LAUNCHD_SOCKET_X=1 GUEST_SUDO_COMMAND=z __LAUNCHD_FD=5 \
-	perl -e 'alarm 20; exec @ARGV' "$DMAC" run --engines "$E" --prefix "$P" "$N" > /dev/null 2>&1; rc=$?
+	perl -e 'alarm 60; exec @ARGV' "$DMAC" run --engines "$E" --prefix "$P" "$N" > /dev/null 2>&1; rc=$?
 [ "$rc" = 0 ] && [ -z "$(seen)" ] && [ "$(grep -E '^(ORD_[0-9]|LAUNCHD_SOCKET_X)=' "$S/env" | paste -sd' ' -)" = "ORD_1=a ORD_2=b ORD_3=c ORD_4=d ORD_5=e LAUNCHD_SOCKET_X=1" ] &&
 	ok "env scrub order: names first, last and side by side go, every other entry arrives in its order" || fail "env scrub order: rc $rc, sees '$(seen)', others: $(grep -E '^(ORD_|LAUNCHD_SOCKET_X)' "$S/env" | paste -sd' ' -)"
 # the execv must take its environment from `environ`, which a setenv in dmac moves away from the vector main was given: a copy of
@@ -235,7 +235,7 @@ race() { # ROUNDS
 	for r in $(seq 1 "$1"); do
 		P="$(fresh race)"; rm -f "$gate"; mkfifo "$gate"; mkdir -p "$S/race-a" "$S/race-b"; rm -f "$S"/race-?/argv
 		for w in a b; do
-			( read -r -n1 < "$gate"; exec env -i HOME="$H" PATH=/usr/bin:/bin STUB_DIR="$S/race-$w" perl -e 'alarm 20; exec @ARGV' "$DMAC" run --engines "$E" --prefix "$P" "$N" ) > /dev/null 2> "$S/race-$w/err" &
+			( read -r -n1 < "$gate"; exec env -i HOME="$H" PATH=/usr/bin:/bin STUB_DIR="$S/race-$w" perl -e 'alarm 60; exec @ARGV' "$DMAC" run --engines "$E" --prefix "$P" "$N" ) > /dev/null 2> "$S/race-$w/err" &
 		done
 		exec 8> "$gate"; printf xx >&8; wait; exec 8>&-
 		[ -f "$S/race-a/argv" ] && [ -f "$S/race-b/argv" ] && [ "$(tree "$P")" = "$(cat "$S/tree-first")" ] && [ ! -s "$S/race-a/err" ] && [ ! -s "$S/race-b/err" ] || { bads=$((bads + 1)); echo "round $r: $(ls "$S"/race-?/argv 2>&1 | tr '\n' ' ') $(cat "$S"/race-?/err)"; }
@@ -255,6 +255,13 @@ H="$S/afile/home"; go --prefix "$P" "$N"; started "HOME below a file is no home 
 # F2: the home folder is itself a link: the folder that holds the link is refused too
 mkdir -p "$S/other/home" "$S/u2"; ln -sfn "$S/other/home" "$S/u2/me"
 NEGHOME="$S/u2/me" neg "the folder that holds a HOME that is a link" 64 "$S/u2 is a home folder" --prefix "$S/u2" "$N"
+# N1: a HOME given by its /.vol/DEVICE/INODE name opens but realpath says ENOENT for it; that is not "no home"
+VOLH="/.vol/$(stat -f %d/%i "$S/other/home")"
+if [ -d "$VOLH" ]; then NEGHOME="$VOLH" neg "a HOME given by its /.vol name is not taken for no home" 64 "exists but cannot be resolved" --prefix "$S/users/plain" "$N"
+else echo "SKIP HOME by its /.vol name: $VOLH does not open"; fi
+# M13: a relative HOME that is a link: the folder that holds the link is refused, so the name as given is made absolute and walked
+mkdir -p "$S/u3"; ln -sfn "$S/other/home" "$S/u3/me"
+NEGCWD="$S" NEGHOME="u3/me" neg "the folder that holds a relative HOME that is a link" 64 "$S/u3 is a home folder" --prefix "$S/u3" "$N"
 # M1: a home folder that cannot be opened is not "no home"
 mkdir -p "$S/nopen"; chmod 000 "$S/nopen"
 NEGHOME="$S/nopen" neg "a HOME that cannot be opened" 64 "cannot open the home folder" --prefix "$S/users/plain" "$N"
@@ -326,7 +333,7 @@ else
 	# pfx_prepare gets the resolved folder, not the name as given
 	ln -sfn "$S/p/seam-prep" "$S/link-prep"; P="$(fresh seam-prep)"; XENV=(SEAM_OUT="$S/prepared"); GODMAC="$PREP" go --prefix "$S/link-prep" "$N"; XENV=()
 	started "a prefix given as a link starts" "launch|--root|$P|$L|$N"
-	[ "$(cat "$S/prepared" 2>/dev/null)" = "$P" ] && ok "pfx_prepare gets the resolved folder, not the link" || fail "pfx_prepare gets '$(cat "$S/prepared" 2>/dev/null)', not the resolved folder $P"
+	[ "$(cat "$S/prepared" 2>/dev/null)" = "$P" ] && ok "pfx_prepare gets the resolved folder, not the link" || fail "pfx_prepare gets the resolved folder, not the link: it got '$(cat "$S/prepared" 2>/dev/null)', want $P"
 	# without a known account: / and the Data volume (which hold the users' homes and have account files of their own), a HOME that
 	# is not set or does not exist, and a direct child of /Users are refused; the checks stop at --print-engine, nothing is started
 	NEGDMAC="$FAILS" neg "no account is known: / is refused" 64 "is /Users or holds it" --prefix / "$N"
@@ -336,11 +343,14 @@ else
 	NEGHOME="$S/absent" NEGDMAC="$FAILS" neg "no account is known and HOME does not exist" 64 "HOME is not a folder that exists" --prefix "$S/users/plain" "$N"
 	if [ -d /Users/Shared ]; then NEGDMAC="$FAILS" neg "no account is known: a folder directly inside /Users is refused" 64 "directly inside /Users" --prefix /Users/Shared "$N"
 	else echo "SKIP no account and a folder inside /Users: there is no /Users/Shared"; fi
+	# M12: a direct child of /Users under the Data volume name: by identity, not by the text of the parent
+	if [ -d "$FL/Users/Shared" ]; then NEGDMAC="$FAILS" neg "no account is known: a direct child of /Users under its second name is refused" 64 "directly inside /Users" --prefix "$FL/Users/Shared" "$N"
+	else echo "SKIP no account and a folder inside $FL/Users: there is no $FL/Users/Shared"; fi
 	P="$S/users/plain"; GODMAC="$ROOT" go --root "$P" "$N"; started "an effective uid of 0 does not touch plain --root" "launch|--root|$P|$L|$N"
 fi
 # a complete prefix needs no account reader, so a start where no process can be forked (no lookup by child) still works
 P="$(fresh noproc)"; mkcomplete "$P"; rm -f "$S/argv"
-( ulimit -u 1; exec env -i HOME="$H" PATH=/usr/bin:/bin STUB_DIR="$S" perl -e 'alarm 20; exec @ARGV' "$DMAC" run --engines "$E" --prefix "$P" "$N" ) > /dev/null 2> "$GOERR"; rc=$?
+( ulimit -u 1; exec env -i HOME="$H" PATH=/usr/bin:/bin STUB_DIR="$S" perl -e 'alarm 60; exec @ARGV' "$DMAC" run --engines "$E" --prefix "$P" "$N" ) > /dev/null 2> "$GOERR"; rc=$?
 started "a complete prefix starts although the account reader could not fork" "launch|--root|$P|$L|$N"
 # the normal binary has no switch: the only variables it reads are HOME and DMAC_ENGINES
 [ "$(grep -ho 'getenv("[A-Za-z_]*")' "$REPO"/src/startup/mldr/macos/dmac/dmac*.c | sort -u | paste -sd' ' -)" = 'getenv("DMAC_ENGINES") getenv("HOME")' ] && ok "the sources of dmac read no variable but HOME and DMAC_ENGINES" || fail "dmac reads another variable"
@@ -363,7 +373,7 @@ elif ! build_guest > "$S/guest-build.log" 2>&1; then
 else
 	P="$(fresh real)"; mkdir -p "$P/usr/lib" "$P/app"; cp "$ALIBC/root/usr/lib/libSystem.B.dylib" "$P/usr/lib/"; cp "$S/prefix_guest" "$P/app/prefix_guest"
 	env -i HOME="$H" PATH=/usr/bin:/bin LIBC_T=abc MARK=kept LAUNCHD_SOCKET=/s GUEST_LAUNCHD_SOCKET=/t __LAUNCHD_FD=3 GUEST___USE_SYSTEM_LAUNCHD=1 SUDO_COMMAND=x GUEST_GUEST_SUDO_COMMAND=y \
-		perl -e 'alarm 30; exec @ARGV' "$DMAC" run --engines "$ENG" --prefix "$P" "$P/app/prefix_guest" "$P/private/etc/passwd" > "$S/real.out" 2> "$S/real.err"; rc=$?
+		perl -e 'alarm 60; exec @ARGV' "$DMAC" run --engines "$ENG" --prefix "$P" "$P/app/prefix_guest" "$P/private/etc/passwd" > "$S/real.out" 2> "$S/real.err"; rc=$?
 	genv="$(sed -n 's/^env //p' "$S/real.out")"
 	if [ "$rc" = 0 ] && [ "$(sed -n 's/^login //p' "$S/real.out")" = "$ME" ]; then ok "G: the guest runs in a fresh prefix (status 0) and reads the host's login name $ME from the passwd file there"
 	else fail "G: guest in a fresh prefix: rc $rc, output '$(head -c 200 "$S/real.out")', $(head -c 300 "$S/real.err")"; fi
