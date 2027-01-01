@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # The window calls of the client library (client/dh_client_window.c), host side: tests/window/win_client.c against a dh-provider process that
 # has the window kind, and the native guest library build. One section per mode of win_client, each with its mutations.
-# Usage: client.sh [--host arm64|x86_64] [--san address|thread|undefined] [--no-mut] [api|present|events|thread|lock|overflow|kill|killwait|killlock|multi|fake|reap|guest]...
+# Usage: client.sh [--host arm64|x86_64] [--san address|thread|undefined] [--no-mut] [api|present|events|thread|lock|overflow|kill|killwait|killlock|multi|fake|reap|foreign|fork|guest]...
 # One line per case (ok, or FAIL name), then one line per mutation (caught, or NOT CAUGHT). Exit 1 if a case failed, a case count differs from the
 # expected one, or a mutation was not caught. A mutation is caught only if the test exits 1 and prints "FAIL <case>": a signal is a harness error.
 # The provider is built here from copies: the window kind is added to kinds[] (the shipped dh_channel.c is not changed).
@@ -10,13 +10,13 @@ set -uo pipefail
 D="$(cd "$(dirname "$0")/../.." && pwd)"; REPO="$(cd "$D/../../.." && pwd)"; MLDR="$REPO/src/startup/mldr/macos"; MS="$MLDR/machsrv"
 . "$MLDR/host/host_arch.sh"
 ARCH=$HOST_ARCH; SAN=(); MUTS=1; SECTIONS=()
-usage() { echo "usage: client.sh [--host arm64|x86_64] [--san address|thread|undefined] [--no-mut] [api|present|events|thread|lock|overflow|kill|killwait|killlock|multi|fake|reap|guest]..." >&2; exit 2; }
+usage() { echo "usage: client.sh [--host arm64|x86_64] [--san address|thread|undefined] [--no-mut] [api|present|events|thread|lock|overflow|kill|killwait|killlock|multi|fake|reap|foreign|fork|guest]..." >&2; exit 2; }
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--host) shift; ARCH=${1:-}; case "$ARCH" in arm64 | x86_64) ;; *) usage ;; esac ;;
 	--san) shift; case "${1:-}" in address | thread | undefined) SAN=(-fsanitize="$1") ;; *) usage ;; esac ;;
 	--no-mut) MUTS=0 ;;
-	api | present | events | thread | lock | overflow | kill | killwait | killlock | multi | fake | reap | guest) SECTIONS+=("$1") ;;
+	api | present | events | thread | lock | overflow | kill | killwait | killlock | multi | fake | reap | foreign | fork | guest) SECTIONS+=("$1") ;;
 	*) usage ;;
 	esac
 	shift
@@ -237,6 +237,14 @@ int32_t dh_present('
 			fi
 			pkill -KILL -f "$SRC/(win_client reap|dh-provider)" 2>/dev/null
 		done
+		;;
+	foreign)
+		# red until the common client files tag a channel with its kind (audio's M1); the mutation is the missing check itself
+		section foreign 8
+		;;
+	fork)
+		# red until the channel table has an owner pid (audio's M2)
+		section fork 7
 		;;
 	guest)
 		LS="$MLDR/libsystem"

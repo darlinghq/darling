@@ -617,6 +617,66 @@ static void reap_cases(void)
 	for (;;) pause();
 }
 
+// M1 (red until the common client files tag a channel with its kind): a window call on the channel of another kind is DH_E_HANDLE and touches nothing.
+// A record of a foreign kind is registered by hand: its state is a block of bytes that no window call may read or write.
+struct foreign { uint64_t words[64]; };
+static void foreign_cases(void)
+{
+	enum { CH = 0x7700 };
+	struct foreign *f = calloc(1, sizeof *f), snap; dh_event e = key(1); static uint32_t a[64 * 48]; dh_present_desc p = pd(64, 48, 64, 0);
+	for (int i = 0; i < 64; i++) f->words[i] = 0x1111111111111111ull * (uint64_t)(i % 15 + 1);
+	snap = *f;
+	expect("a record of another kind is registered", dh_cchan_add(conn, CH, NULL, 0, NULL, NULL, f, free), DH_OK);
+	expect("foreign: dh_window_set is DH_E_HANDLE", dh_window_set(conn, CH, DH_WSET_SHOW, NULL, NULL, 0), DH_E_HANDLE);
+	expect("foreign: dh_inject_event is DH_E_HANDLE", dh_inject_event(conn, CH, &e), DH_E_HANDLE);
+	expect("foreign: dh_present is DH_E_HANDLE", dh_present(conn, CH, &p, a, sizeof a, NULL, 0), DH_E_HANDLE);
+	expect("foreign: dh_next_event is DH_E_HANDLE", dh_next_event(conn, CH, &e, 0), DH_E_HANDLE);
+	expect("foreign: its state is unchanged", !memcmp(f, &snap, sizeof snap), 1);
+	expect("foreign: dh_window_destroy is DH_E_HANDLE", dh_window_destroy(conn, CH), DH_E_HANDLE);
+	dh_cchan *c = dh_cchan_enter(conn, CH);
+	expect("foreign: the record is still registered after all of it", c != NULL, 1);
+	if (c) dh_cchan_leave(c);
+	dh_disconnect(conn);
+}
+
+// M2 (red until the channel table has an owner pid): a forked child that uses the parent's window gets DH_E_HANDLE, also when it exits normally or with
+// _exit, and the parent goes on with the same window; a child may connect anew and open its own.
+static int child_calls(uint32_t win)
+{
+	dh_event e; static uint32_t a[64 * 48]; dh_present_desc p = pd(64, 48, 64, 0); int bad = 0;
+	bad += dh_present(conn, win, &p, a, sizeof a, NULL, 0) != DH_E_HANDLE;
+	bad += dh_next_event(conn, win, &e, 0) != DH_E_HANDLE;
+	bad += dh_window_destroy(conn, win) != DH_E_HANDLE;
+	return bad;
+}
+static int run_child(uint32_t win, int how)
+{
+	pid_t k = fork(); int st = 0;
+	if (k == 0) { int bad = child_calls(win); if (how == 0) exit(bad); if (how == 1) _exit(bad); _exit(0); }
+	if (k < 0 || waitpid(k, &st, 0) != k) return -1;
+	return WIFEXITED(st) ? WEXITSTATUS(st) : 100 + WTERMSIG(st);
+}
+static void fork_cases(void)
+{
+	static uint32_t a[64 * 48]; dh_present_desc p = pd(64, 48, 64, 0); dh_event e, k = key(9);
+	uint32_t win = mkwin(64, 48); a[0] = 0xff123456u;
+	expect("a window to present to", win != 0 && dh_present(conn, win, &p, a, sizeof a, NULL, 0) == DH_OK, 1);
+	expect("fork: the child's present, next_event and destroy on the parent's window are DH_E_HANDLE, exit()", run_child(win, 0), 0);
+	expect("fork: the same with _exit()", run_child(win, 1), 0);
+	expect("fork: the parent still presents on the same window", dh_present(conn, win, &p, a, sizeof a, NULL, 0), DH_OK);
+	expect("fork: the parent still gets its events on the same window", dh_inject_event(conn, win, &k) + dh_next_event(conn, win, &e, 2000000) + (e.code != 9), DH_OK);
+	pid_t c = fork(); int st = 0;
+	if (c == 0) { // the child connects anew and opens its own window
+		uint32_t cc, v, md, w2 = 0; dh_window_desc d = desc(64, 48); int bad = 0;
+		bad += dh_host_resolve() != DH_OK; bad += dh_connect(DH_API_VERSION, 0, &cc, &v, &md) != DH_OK;
+		bad += dh_window_create(cc, &d, &w2) != DH_OK; bad += dh_present(cc, w2, &p, a, sizeof a, NULL, 0) != DH_OK; bad += dh_disconnect(cc) != DH_OK;
+		_exit(bad);
+	}
+	expect("fork: a child connects anew, opens its own window and presents", c > 0 && waitpid(c, &st, 0) == c && WIFEXITED(st) ? WEXITSTATUS(st) : 99, 0);
+	expect("fork: the parent's window still works after the children", dh_present(conn, win, &p, a, sizeof a, NULL, 0), DH_OK);
+	dh_disconnect(conn);
+}
+
 int main(int argc, char **argv)
 {
 	const char *m = argc > 1 ? argv[1] : "";
@@ -633,6 +693,8 @@ int main(int argc, char **argv)
 	else if (!strcmp(m, "killlock")) killlock_cases();
 	else if (!strcmp(m, "multi")) multi_cases();
 	else if (!strcmp(m, "reap")) reap_cases();
+	else if (!strcmp(m, "foreign")) foreign_cases();
+	else if (!strcmp(m, "fork")) fork_cases();
 	else if (!strcmp(m, "fake")) fake_cases(argc > 4 ? argv[4] : "?");
 	else { fprintf(stderr, "usage: win_client MODE PROVIDER LOG\n"); kill(prov, SIGKILL); return 2; }
 	if (prov > 0) kill_provider();
