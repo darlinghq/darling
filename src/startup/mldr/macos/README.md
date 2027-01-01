@@ -51,7 +51,7 @@ Each script prints `FAIL:` lines and exits non-zero on failure. Times are rough.
 | mapper `QUIRK` | included in the above (`quirk_exec_mmap.c`) | Pins the host behaviour behind the one `QUIRK:` in `macho_map.c`. |
 | binder only | `tests/mldr/macos/binder_run.sh` | Binder tests and, with `python3 -I tests/mldr/macos/binder_probes.py`, the mutation probes. |
 | libsystem only | `tests/mldr/macos/libsystem_run.sh` | Builds `libsystem/` and runs a guest against it; `libsystem_probes.sh` holds mutation probes. |
-| guest thread table | `tests/mldr/macos/guest_thr_run.sh` | Plain clang, arm64 or x86_64 (`arch -x86_64 bash ...`). Builds and runs `guest_stop_probe.c`, which pins the frame order behind the `QUIRK:` in `host/ha_stop.h`. |
+| guest thread table | `tests/mldr/macos/guest_thr_run.sh` | Plain clang, arm64 or x86_64 (`arch -x86_64 bash ...`). Builds `guest_thr.c` under ASan with three rows, and `guest_stop_probe.c`, which pins the frame order behind the `QUIRK:` in `host/ha_stop.h`; mutation probes with `python3 -I tests/mldr/macos/guest_thr_probes.py`. |
 | fd table under threads | `tests/mldr/macos/guest_sys_mt.sh` | Plain clang with ThreadSanitizer, arm64 or x86_64 (`arch -x86_64 /bin/bash ...`). Runs the fd calls of `guest_sys.c` from several threads, and takes the table lock out of one function at a time. |
 | gmem | `tests/mldr/macos/gmem_run.sh` | Builds `gmem.c` freestanding and runs randomized operation tests (`GMEM_OPS`, default 20000); mutation probes with `python3 -I tests/mldr/macos/gmem_probes.py`. |
 | m68k | `src/startup/mldr/emu/m68k/macos/run.sh` | Builds Moira from the submodule, builds `m68k_host`, runs the hand-assembled guests and mutation probes. |

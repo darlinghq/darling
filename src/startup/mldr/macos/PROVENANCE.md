@@ -821,7 +821,7 @@ Clean-room GPL-3.0-only work; zero APSL-2.0 source touched, zero private SDK hea
 
 Clean-room GPL-3.0-only work; zero APSL-2.0 source touched, zero Apple private SDK headers, zero disassembly. Our own design and text. Sources: POSIX (`pthread_mutex_lock`, `dup2`, `open`) and the public header `<pthread.h>` (`PTHREAD_RECURSIVE_MUTEX_INITIALIZER`). Tested on macOS 26.1 (`25B78`), arm64 and x86_64 under Rosetta.
 
-## Stop signal host seam (`host/ha_stop.h`, checked 2026-12-28)
+## Guest thread table and stop seam (`guest_thr.*`, `guest_stop.h`, `host/ha_stop.h`, checked 2026-12-28)
 
 Clean-room GPL-3.0-only work; zero APSL-2.0 source touched, zero Apple private SDK headers, zero disassembly. Our own text.
 

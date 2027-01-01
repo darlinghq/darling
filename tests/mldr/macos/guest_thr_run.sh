@@ -1,15 +1,20 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
-# The signal frame probe guest_stop relies on (guest_stop_probe.c). Plain clang, both hosts.
-# Env: OUT (default build-macos/guest_thr).
+# The guest thread table (macos/guest_thr.c) and the signal frame probe guest_stop relies on. Plain clang, both hosts.
+# Env: OUT (default build-macos/guest_thr), GS_SRC (directory of guest_thr.c, for mutants), GS_BUILD_ONLY=1.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
 MLDR="$REPO/src/startup/mldr/macos"
+SRC="${GS_SRC:-$MLDR}"
 OUT="${OUT:-$REPO/build-macos/guest_thr}"
 . "$MLDR/host/host_arch.sh"
 OUT="$OUT/$HOST_ARCH"
 mkdir -p "$OUT"
+clang -arch "$HOST_ARCH" -O2 -g -fsanitize=address -Wall -Wextra -Werror -I"$SRC" -I"$MLDR" "$HERE/guest_thr_unit.c" \
+	-o "$OUT/guest_thr_unit"
+[ -z "${GS_BUILD_ONLY:-}" ] || exit 0
+
 # the frame order the QUIRK comment in host/ha_stop.h states
 clang -arch "$HOST_ARCH" -O2 -Wall -Wextra -Werror -Wno-unused-parameter -I"$MLDR" "$HERE/guest_stop_probe.c" -o "$OUT/guest_stop_probe"
 for mode in none unmapped ill; do
@@ -33,4 +38,9 @@ for mode in none unmapped ill; do
 	[[ "$P" == *"=_sigtramp+0" ]] || { echo "FAIL: $mode: the interrupted pc is not the trampoline's entry"; exit 1; }
 done
 
-echo "guest_thr: probe OK ($HOST_ARCH)"
+for r in C1 C2 C3; do
+	out="$(ASAN_OPTIONS=abort_on_error=0:exitcode=66 "$OUT/guest_thr_unit" "$r" 2>&1)" || { echo "FAIL $r"; echo "$out" | head -20; exit 1; }
+	[[ "$out" =~ "ok $r checks="[1-9] ]] || { echo "FAIL $r: $out"; exit 1; }
+	echo "$out"
+done
+echo "guest_thr: probe and 3 rows OK ($HOST_ARCH)"
