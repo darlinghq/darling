@@ -6,7 +6,7 @@
 # Prints one line per case (ok, or FAIL name: got, want), keeps going after a failure, and exits 1 if a case failed or the number of
 # cases run is not the expected one. Builds into a fresh build-macos/darlinghost/ring-* directory; old ones are left alone.
 set -uo pipefail
-FULL=143 HEADER=10 CROSS=4 TSAN=16 # cases per configuration
+FULL=151 HEADER=10 CROSS=4 TSAN=16 # cases per configuration
 D="$(cd "$(dirname "$0")/.." && pwd)"; REPO="$(cd "$D/../../.." && pwd)"; . "$REPO/src/startup/mldr/macos/host/host_arch.sh"
 ONLY=
 case "${1:-}" in "") ;; --only) ONLY=${2:-}; case "$ONLY" in header | arm64 | x86_64 | cross | asan | tsan) ;; *) ONLY=bad ;; esac ;; *) ONLY=bad ;; esac
@@ -40,7 +40,7 @@ relay() { # $1: configuration, $2: program (a name in $RUN, or a path), $3...: i
 on() { [ -z "$ONLY" ] || [ "$ONLY" = "$1" ]; }
 full() { # $1: configuration, $2...: compiler flags
 	want=$((want + FULL)); echo "== $1"
-	build "$1" "${@:2}" && relay "$1" "$1" unit hostile guard attack threads procs
+	build "$1" "${@:2}" && relay "$1" "$1" unit hostile guard cache attack threads procs
 	build "$1-script" "${@:2}" -DSCRIPT && relay "$1" "$1-script" script
 }
 echo "== ring.sh host=$HOST_ARCH run=$RUN"
@@ -49,7 +49,7 @@ if on header; then
 	printf '#include "dh_ring.h"\nint32_t a(dh_ring *r, const void *b, uint32_t n, uint32_t *k) { return dh_ring_push(r, b, n, k); }\nint32_t b(dh_ring *r, void *b, uint32_t n, uint32_t *k) { return dh_ring_pop(r, b, n, k); }\nint32_t c(dh_ring *r, const void *b, uint32_t n, uint32_t *k) { return dh_ring_write(r, b, b, n, k); }\nint32_t d(dh_ring *r, void *b, uint32_t *n, uint32_t *k) { return dh_ring_peek(r, b, n, k) + dh_ring_read(r, b, *n); }\nint32_t e(dh_ring *r, dh_slots *s, uint32_t *v, uint32_t *k) { return dh_ring_pop_slot(r, s, v, k) + dh_slots_init(s, 3) + dh_slots_lend(s, 1); }\nint32_t f(dh_ring *r, uint32_t *h, uint32_t *t, void *d) { return dh_ring_init(r, 1, h, t, d, 8, 8) + dh_ring_init_bytes(r, 2, h, t, d, 64, 40); }\n' > "$RUN/use.c"
 	for a in arm64 x86_64 i386; do for o in 0 2; do
 		bound 60 "$RUN/use-$a-$o.log" clang -arch $a -std=c11 -O$o -ffreestanding -fno-builtin -fno-stack-protector -nostdinc -isystem "$(clang -print-resource-dir)/include" -Wall -Wextra -Wpedantic -Werror -I"$D/include" -c "$RUN/use.c" -o "$RUN/use.o"
-		check "header: freestanding $a -O$o needs only" "$? $(nm -u "$RUN/use.o" 2> /dev/null | xargs)" "0 _memcpy"; rm -f "$RUN/use.o"
+		check "header: freestanding $a -O$o needs only" "$? $(nm -u "$RUN/use.o" 2> /dev/null | xargs)" "0 "; rm -f "$RUN/use.o"
 	done; done
 	for x in objective-c c; do bound 60 "$RUN/use-$x.log" clang -x $x -std=gnu11 -Wall -Wextra -Werror -I"$D/include" -fsyntax-only "$RUN/use.c"; check "header: compiles as $x gnu11" $? 0; done
 	relay header "$D/tests/ring_barrier.sh" "$D/include"
@@ -67,12 +67,12 @@ if ! can arm64; then echo "n/a on $HOST_ARCH: the cross-architecture cases need 
 fi
 on asan && full asan -arch "$HOST_ARCH" -O1 -fsanitize=address,undefined -fno-sanitize-recover=all
 if on tsan; then
-	# Without the first four cases a clean run would prove nothing: this ThreadSanitizer does not see memcpy (see dh_ring_copy).
+	# Without the first four cases a clean run would prove nothing: this ThreadSanitizer does not see memcpy, which dh_shared.h does not use.
 	want=$((want + TSAN)); echo "== tsan"; export TSAN_OPTIONS="halt_on_error=0 abort_on_error=0 exitcode=66"
-	# -fno-inline: the reports name the function whose code raced, and an inlined dh_ring_copy would appear under its caller's name.
+	# -fno-inline: the reports name the function whose code raced, and an inlined dh_shared_in would appear under its caller's name.
 	T=(-arch "$HOST_ARCH" -O1 -fno-inline -fsanitize=thread)
 	raced() { awk -v now="$2" -v was="$3" '/^WARNING: ThreadSanitizer: data race/ { inrep = 1; part = 0; a = b = "" } # $1: output, $2: "OP FUNCTIONS" of the access, $3: of the earlier one
-		function hit(w, s, q) { split(w, q, " "); return s ~ ("^" q[1]) && s ~ /#0 dh_ring_copy / && s ~ (" (" q[2] ") ") }
+		function hit(w, s, q) { split(w, q, " "); return s ~ ("^" q[1]) && s ~ /#0 dh_shared_(in|out) / && s ~ (" (" q[2] ") ") }
 		inrep && /^  (Read|Write|Previous read|Previous write) of size/ { part = /Previous/ ? 2 : 1; $1 = $1; sub(/^Previous /, ""); s = toupper(substr($0, 1, 1)) substr($0, 2); if (part == 1) a = s; else b = s; next }
 		inrep && /^$/ { part = 0 } part == 1 { a = a " " $0 " " } part == 2 { b = b " " $0 " " }
 		inrep && /^SUMMARY/ { inrep = 0; if (hit(now, a) && hit(was, b)) n++ } END { print n ? "yes" : "no" }' "$1"; }

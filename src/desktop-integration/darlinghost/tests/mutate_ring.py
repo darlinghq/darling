@@ -6,11 +6,10 @@ Per probe: one exact text replacement in a private copy of the header (the ancho
 mode of ring_test that covers it, which must print the expected FAIL line(s). Outcomes: caught; survived (the tests stayed green: a gap
 in the tests, reported); error (anchor, build, or a different failure).
 Kinds: plain is ring_test; script is the -DSCRIPT build, which sees each shared access and its memory order, so it catches ordering
-mutants on every arch; tsan is ThreadSanitizer, which must report a race inside dh_ring_copy; ir is ring_barrier.sh, which reads what
+mutants on every arch; tsan is ThreadSanitizer, which must report a race inside dh_shared_in or dh_shared_out; ir is ring_barrier.sh, which reads what
 clang makes of the header and executes nothing.
-Not probed: the barrier inside the ThreadSanitizer byte loop of dh_ring_copy. With the flags used here (-O1 -fno-inline) clang keeps the
-loop without it too. It matters to programs that inline the copy: there clang turns some of the loops into memcpy, which this
-ThreadSanitizer does not see.
+Not probed: the compiler barrier at the end of dh_shared_out and dh_shared_in. The shared side is volatile, which clang neither repeats nor merges,
+so without the barrier the tests stay green too; it only keeps the peer's writes out of the optimizer's view of the private copy.
 Every child runs in its own process group with a time limit; only those groups are signalled, never a pid <= 1."""
 import argparse, concurrent.futures as cf, fnmatch, os, shutil, signal, subprocess, sys, tempfile, threading, time
 from pathlib import Path
@@ -21,7 +20,7 @@ ARCH = subprocess.run(["bash", "-c", '. "$1/src/startup/mldr/macos/host/host_arc
 if not ARCH: sys.exit("mutate_ring: host_arch.sh gave no HOST_ARCH")
 LIVE, STARTED, LK, STOPPING = set(), set(), threading.Lock(), False  # only worker threads call run(), so the signal handler, which runs in the main thread, can wait for LK
 ROOT = SRC = TEST = None  # one scratch directory, and one copy of the sources taken at the start
-FLAGS = {"plain": ["-O2"], "script": ["-O2", "-DSCRIPT"], "tsan": ["-O1", "-fno-inline", "-fsanitize=thread"]}  # no inlining: a report must name dh_ring_copy itself
+FLAGS = {"plain": ["-O2"], "script": ["-O2", "-DSCRIPT"], "tsan": ["-O1", "-fno-inline", "-fsanitize=thread"]}  # no inlining: a report must name dh_shared_in or dh_shared_out itself
 
 class Err(Exception): pass
 
@@ -57,7 +56,7 @@ def leftovers():  # processes that still run in one of our groups; a group numbe
     return [l.strip() for l in ps.splitlines() if int(l.split()[0]) in STARTED and str(ROOT) in l]
 
 def build(header, kind, w):
-    (w / "include").mkdir(parents=True); shutil.copy2(SRC / "darlinghost.h", w / "include"); (w / "include/dh_ring.h").write_text(header)
+    (w / "include").mkdir(parents=True); shutil.copy2(SRC / "darlinghost.h", w / "include"); shutil.copy2(SRC / "dh_shared.h", w / "include"); (w / "include/dh_ring.h").write_text(header)
     if kind == "ir": return
     cmd = ["clang", "-arch", ARCH, "-std=c11", "-g", "-D_DARWIN_C_SOURCE", *FLAGS[kind], f"-I{w}/include", TEST, "-o", w / "ring_test"]
     if run(cmd, w / "build.log", 300): raise Err("build failed: " + (w / "build.log").read_text(errors="replace")[:300])
@@ -65,23 +64,24 @@ def build(header, kind, w):
 def execute(kind, mode, w):  # the program's FAIL lines; a crash or a race becomes one too
     rc = run(["bash", TEST.parent / "ring_barrier.sh", w / "include"] if kind == "ir" else [w / "ring_test", mode], w / "out", 200); text = (w / "out").read_text(errors="replace"); lines = text.splitlines()
     fails = [l for l in lines if l.startswith("FAIL ")]
-    if any("WARNING: ThreadSanitizer: data race" in l and any("#0 dh_ring_copy " in x for x in lines[i:i + 5]) for i, l in enumerate(lines)): fails.append("FAIL tsan: race in dh_ring_copy")
+    if any("WARNING: ThreadSanitizer: data race" in l and any("#0 dh_shared_in " in x or "#0 dh_shared_out " in x for x in lines[i:i + 5]) for i, l in enumerate(lines)): fails.append("FAIL tsan: race in dh_shared")
     if rc and not fails: fails.append(f"FAIL {mode}: exit status {rc}")
     return fails
 
 I, S, H, U = ("ir", "barrier"), ("script", "script"), ("plain", "hostile"), ("plain", "unit")
+C = ("plain", "cache")
 G, A, T, TS = ("plain", "guard"), ("plain", "attack"), ("plain", "threads"), ("tsan", "threads")
-RACE = ["FAIL tsan: race in dh_ring_copy"]
+RACE = ["FAIL tsan: race in dh_shared"]
 PUSH = "\tdh_ring_in(r, r->own, recs, n);\n\tr->own += n;\n\tdh_ring_store(r->mine, r->own);\n"
 POP = "\tdh_ring_out(r, r->own, recs, n);\n\tr->own += n;\n\tdh_ring_store(r->mine, r->own);\n"
 EARLY = "\tdh_ring_store(r->mine, r->own + n);\n"
 WR = "\tdh_ring_in(r, r->own, &len, 4);\n"
 RD = "\tdh_ring_out(r, r->own + r->fixed, payload, len);\n"
 LIMIT = "limit = r->side == DH_RING_PRODUCER ? r->own - r->seen : r->cap - (r->seen - r->own);"
-OUT2 = "\tif (n > first) dh_ring_copy((uint8_t *)dst + (size_t)first * r->unit, r->data, (size_t)(n - first) * r->unit);\n"
-IN2 = "\tif (n > first) dh_ring_copy(r->data, (const uint8_t *)src + (size_t)first * r->unit, (size_t)(n - first) * r->unit);\n"
-CLAMP_IN = "\tif (first > n) first = n;\n\tdh_ring_copy(r->data"
-CLAMP_OUT = "\tif (first > n) first = n;\n\tdh_ring_copy(dst"
+OUT2 = "\tif (n > first) dh_shared_out((uint8_t *)dst + (size_t)first * r->unit, r->data, (size_t)(n - first) * r->unit);\n"
+IN2 = "\tif (n > first) dh_shared_in(r->data, (const uint8_t *)src + (size_t)first * r->unit, (size_t)(n - first) * r->unit);\n"
+CLAMP_IN = "\tif (first > n) first = n;\n\tdh_shared_in(r->data"
+CLAMP_OUT = "\tif (first > n) first = n;\n\tdh_shared_out(dst"
 def init(want): return [f"FAIL init: {want}: got 0, want -1"]
 
 # name, anchor, replacement, (kind, mode), expected FAIL lines (fnmatch), what is weakened
@@ -99,7 +99,6 @@ PROBES = [
  ("write-early-tsan", WR, "\tdh_ring_store(r->mine, r->own + r->fixed + len);\n" + WR, TS, RACE, "the same, by ThreadSanitizer"),
  ("read-early", RD, "\tdh_ring_store(r->mine, r->own + r->cur);\n" + RD, S, ["FAIL order: read: got store-release out store-release, want out store-release"], "tail stored before the payload is read"),
  ("read-early-tsan", RD, "\tdh_ring_store(r->mine, r->own + r->cur);\n" + RD, TS, RACE, "the same, by ThreadSanitizer"),
- ("copy-barrier", "(tests/ring_barrier.sh).\n\t__asm__ volatile(\"\" : : : \"memory\");\n", "(tests/ring_barrier.sh).\n", I, ["FAIL barrier: copies from shared memory in dh_ring_copy, inlined: got 2, want 1", "FAIL barrier: the record passed on after dh_ring_peek comes from its copy: got shared, want private"], "the compiler may read shared memory again after the check"),
  # the peer's index
  ("producer-any-tail", LIMIT, LIMIT.replace("r->own - r->seen :", "UINT32_MAX :"), H, ["FAIL hostile: bad tail accepted by the producer (times): got *, want 0"], "producer's index check"),
  ("consumer-any-head", LIMIT, LIMIT.replace("r->cap - (r->seen - r->own)", "UINT32_MAX"), H, ["FAIL hostile: bad head accepted by the consumer (times): got *, want 0"], "consumer's index check"),
@@ -125,6 +124,9 @@ PROBES = [
  ("in-no-split-region", CLAMP_IN, CLAMP_IN.replace("if (first > n) first = n;", "first = n;"), U, ["FAIL records: bytes outside the ring (misses): got *, want 0", "FAIL bytes: bytes outside the ring (misses): got *, want 0"], "the same, inside a larger region"),
  ("in-no-second-piece", IN2, "", U, ["FAIL records: contents (misses): got *, want 0", "FAIL bytes: contents (misses): got *, want 0"], "the piece after the wrap is not written"),
  ("out-no-second-piece", OUT2, "", U, ["FAIL records: contents (misses): got *, want 0", "FAIL bytes: contents (misses): got *, want 0"], "the piece after the wrap is not read"),
+ # memory whose cache mode a guest changed
+ ("cache-in-memcpy", "\tdh_shared_in(r->data + (size_t)pos * r->unit, src, (size_t)first * r->unit);", "\t__builtin_memcpy(r->data + (size_t)pos * r->unit, src, (size_t)first * r->unit);", C, ["FAIL cache: * ring in memory of cache mode 2, odd addresses and sizes: got 10, want 0"], "a memcpy into the data area"),
+ ("cache-out-memcpy", "\tdh_shared_out(dst, r->data + (size_t)pos * r->unit, (size_t)first * r->unit);", "\t__builtin_memcpy(dst, r->data + (size_t)pos * r->unit, (size_t)first * r->unit);", C, ["FAIL cache: * ring in memory of cache mode 2, odd addresses and sizes: got 10, want 0"], "a memcpy out of the data area"),
  # lengths
  ("write-no-max", "if (len > r->cap / 2 - r->fixed) return DH_E_TOO_BIG;", "", U, ["FAIL limits: one byte more: got 0, want -5", "FAIL limits: length 2^32 - 1: got *, want 0"], "a record over capacity/2 is written"),
  ("write-max-off-by-one", "if (len > r->cap / 2 - r->fixed) return DH_E_TOO_BIG;", "if (len > r->cap / 2 - r->fixed + 1) return DH_E_TOO_BIG;", U, ["FAIL limits: one byte more: got 0, want -5"], "one byte over capacity/2"),
@@ -177,7 +179,7 @@ PROBES = [
  ("peek-flavour", "if (r->side != DH_RING_CONSUMER || !r->fixed || ", "if (r->side != DH_RING_CONSUMER || ", U, ["FAIL misuse: peek on a record ring: got 0, want -1"], "peek on a record ring"),
  ("read-without-peek", "\tif (!r->cur) return DH_E_INVAL;\n", "", U, ["FAIL misuse: read without peek: got *, want -1"], "read without a checked record"),
 ]
-EXPECTED = 83  # the number of probes above; a full run must match
+EXPECTED = 84  # the number of probes above; a full run must match
 
 def probe(p):
     name, anchor, repl, (kind, mode), want, _ = p; t0 = time.time(); w = ROOT / name; src = (SRC / "dh_ring.h").read_text()
@@ -208,8 +210,8 @@ def main(argv):
     ROOT = Path(tempfile.mkdtemp(prefix="mutate_ring.")); signal.pthread_sigmask(signal.SIG_UNBLOCK, sigs)
     t0 = time.time(); res = []; red = {}
     try:
-        SRC = ROOT / "src"; SRC.mkdir(); (ROOT / "test").mkdir(); TEST = ROOT / "test/ring_test.c"; shutil.copy2(D / "tests/ring_test.c", TEST); shutil.copy2(D / "tests/ring_barrier.sh", TEST.parent)  # not beside the headers: #include "" would find the unchanged one
-        for h in ("dh_ring.h", "darlinghost.h"): shutil.copy2(D / "include" / h, SRC)
+        SRC = ROOT / "src"; SRC.mkdir(); (ROOT / "test").mkdir(); TEST = ROOT / "test/ring_test.c"; shutil.copy2(D / "tests/ring_test.c", TEST); shutil.copy2(D / "tests/dh_hostile.h", TEST.parent); shutil.copy2(D / "tests/ring_barrier.sh", TEST.parent)  # not beside the headers: #include "" would find the unchanged one
+        for h in ("dh_ring.h", "darlinghost.h", "dh_shared.h"): shutil.copy2(D / "include" / h, SRC)
         with cf.ThreadPoolExecutor(a.jobs) as ex:
             for key, fails in ex.map(control, sorted({p[3] for p in sel})):  # the unchanged header must be green first
                 print(f"control {':'.join(key)}: {fails[:3] or 'green'}", flush=True)

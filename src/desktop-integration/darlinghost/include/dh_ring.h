@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // dh_ring: ring v1, the shared-memory ring between a guest program and dh-provider. Internal, not installed. Header-only and
-// freestanding: it allocates and maps nothing and calls nothing but memcpy. The caller says where the ring lies, so a ring can sit
+// freestanding: it allocates and maps nothing and calls nothing. The data area may be memory that the peer can write, so every access to it goes through dh_shared.h (aligned accesses only, whatever the peer does to the cache mode). The caller says where the ring lies, so a ring can sit
 // anywhere inside a larger region.
 //
 // Shared memory holds two index words (uint32, little-endian, free-running, each on its own 128-byte line) and a data area. The
@@ -31,6 +31,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "darlinghost.h"
+#include "dh_shared.h"
 
 #if !defined(__BYTE_ORDER__) || __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
 #error "dh_ring.h: little-endian only; for a big-endian guest the bridge runs the ring on the host side"
@@ -57,39 +58,20 @@ typedef struct dh_ring {
 static inline uint32_t dh_ring_load(const uint32_t *p) { return __atomic_load_n(p, __ATOMIC_ACQUIRE); }
 static inline void dh_ring_store(uint32_t *p, uint32_t v) { __atomic_store_n(p, v, __ATOMIC_RELEASE); }
 
-#if defined(__has_feature)
-#if __has_feature(thread_sanitizer)
-#define DH_RING_BYTE_COPY 1
-#endif
-#endif
-static inline void dh_ring_copy(void *dst, const void *src, size_t n) {
-#ifdef DH_RING_BYTE_COPY
-	// ThreadSanitizer (Xcode, clang 17) does not see what memcpy touches. The barrier stops clang from making a memcpy of the loop.
-	uint8_t *d = (uint8_t *)dst;
-	const uint8_t *s = (const uint8_t *)src;
-	for (size_t i = 0; i < n; i++) { d[i] = s[i]; __asm__ volatile("" : : : "memory"); }
-#else
-	if (n) __builtin_memcpy(dst, src, n);
-#endif
-	// The peer may write src at any time. Without this clang does read it again after the caller's check, when the checked copy is
-	// passed on by value (tests/ring_barrier.sh).
-	__asm__ volatile("" : : : "memory");
-}
-
 static inline int32_t dh_ring_fail(dh_ring *r) { return r->err = DH_E_DISCONNECTED; }
 
 // n index steps starting at index `at`, in at most two pieces.
 static inline void dh_ring_in(dh_ring *r, uint32_t at, const void *src, uint32_t n) {
 	uint32_t pos = at & (r->cap - 1), first = r->cap - pos;
 	if (first > n) first = n;
-	dh_ring_copy(r->data + (size_t)pos * r->unit, src, (size_t)first * r->unit);
-	if (n > first) dh_ring_copy(r->data, (const uint8_t *)src + (size_t)first * r->unit, (size_t)(n - first) * r->unit);
+	dh_shared_in(r->data + (size_t)pos * r->unit, src, (size_t)first * r->unit);
+	if (n > first) dh_shared_in(r->data, (const uint8_t *)src + (size_t)first * r->unit, (size_t)(n - first) * r->unit);
 }
 static inline void dh_ring_out(const dh_ring *r, uint32_t at, void *dst, uint32_t n) {
 	uint32_t pos = at & (r->cap - 1), first = r->cap - pos;
 	if (first > n) first = n;
-	dh_ring_copy(dst, r->data + (size_t)pos * r->unit, (size_t)first * r->unit);
-	if (n > first) dh_ring_copy((uint8_t *)dst + (size_t)first * r->unit, r->data, (size_t)(n - first) * r->unit);
+	dh_shared_out(dst, r->data + (size_t)pos * r->unit, (size_t)first * r->unit);
+	if (n > first) dh_shared_out((uint8_t *)dst + (size_t)first * r->unit, r->data, (size_t)(n - first) * r->unit);
 }
 
 // Whether an index word's line and the data have no byte in common. No sum, so it also holds at the end of the address space.

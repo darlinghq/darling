@@ -3,6 +3,7 @@
 // or ring_test cross FILE p|c rec|byte.
 // One line per case: "ok   name" or "FAIL name: got X, want Y". Exits 1 if a case failed. ring.sh and mutate_ring.py run it.
 #include <errno.h>
+#include <setjmp.h>
 #include <fcntl.h>
 #include <pthread.h>
 #include <sched.h>
@@ -37,7 +38,9 @@ static void sc_copy(void *d, const void *s, size_t n) {
 }
 #define __atomic_load_n(p, o) sc_load(p, o)
 #define __atomic_store_n(p, v, o) sc_store(p, v, o)
-#define __builtin_memcpy(d, s, n) sc_copy(d, s, n)
+#include "dh_shared.h" // the functions first; then the ring's calls of them are replaced
+#define dh_shared_in(d, s, n) sc_copy(d, s, n)
+#define dh_shared_out(d, s, n) sc_copy(d, s, n)
 #elif defined(RELAX_ACQUIRE) // proves that this ThreadSanitizer run would report a missing acquire or release
 #define __atomic_load_n(p, o) __atomic_load_n(p, __ATOMIC_RELAXED)
 #elif defined(RELAX_RELEASE)
@@ -46,9 +49,10 @@ static void sc_copy(void *d, const void *s, size_t n) {
 #include "dh_ring.h"
 #undef __atomic_load_n
 #undef __atomic_store_n
-#undef __builtin_memcpy
+#undef dh_shared_in
+#undef dh_shared_out
 
-#ifdef DH_RING_BYTE_COPY
+#if defined(__has_feature) && __has_feature(thread_sanitizer)
 #define TSAN 1
 #else
 #define TSAN 0
@@ -492,6 +496,44 @@ static void t_script(void) {
 }
 #endif
 
+// A guest that holds the writable entry of the memory sets its cache mode (tests/dh_hostile.h): there an unaligned access ends the process in SIGBUS
+// and an atomic read-modify-write in SIGBUS or SIGILL. The whole ring, index words and data, lies in such memory, at an odd address, with records
+// of odd sizes. Any signal is a failure.
+#ifndef SCRIPT
+#include <mach/mach.h>
+#include <mach/mach_vm.h>
+#include "dh_hostile.h"
+static sigjmp_buf cache_jmp;
+static void cache_sig(int s) { siglongjmp(cache_jmp, s); }
+static int cache_run(unsigned mode, int bytes) { // 0 ok, 1 wrong data or status, or the number of the signal
+	mach_port_t e = dh_hostile_port(DH_HOSTILE_ENTRY); mach_vm_address_t a = 0; uint8_t pat[600], got[600]; int sg = 0, rc = 0;
+	if (e == MACH_PORT_NULL || dh_hostile_cache(e, 16384, mode, 0) || mach_vm_map(mach_task_self(), &a, 16384, 0, VM_FLAGS_ANYWHERE, e, 0, 0, 3, 3, VM_INHERIT_NONE)) return 1;
+	uint32_t *h = (uint32_t *)a, *t = (uint32_t *)(a + 128); uint8_t *data = (uint8_t *)a + 256 + 3;
+	struct sigaction sa = { .sa_handler = cache_sig }, ob, oi, os; sigaction(SIGBUS, &sa, &ob); sigaction(SIGILL, &sa, &oi); sigaction(SIGSEGV, &sa, &os);
+	if ((sg = sigsetjmp(cache_jmp, 1))) rc = sg;
+	else {
+		dh_ring p, c; uint32_t d, len, ready;
+		if (bytes ? dh_ring_init_bytes(&p, P, h, t, data, 1024, 7) || dh_ring_init_bytes(&c, C, h, t, data, 1024, 7) : dh_ring_init(&p, P, h, t, data, 16, 12) || dh_ring_init(&c, C, h, t, data, 16, 12)) rc = 1;
+		for (int i = 0; i < 300 && !rc; i++) {
+			uint32_t n = bytes ? (uint32_t)(i * 53) % 300 : 1;
+			for (uint32_t j = 0; j < 600; j++) pat[j] = (uint8_t)(i * 31 + j);
+			memset(got, 0, sizeof got);
+			if (bytes) { if (dh_ring_write(&p, pat + 1, pat + 8, n, &d) || d != 1) rc = 1; else if (dh_ring_peek(&c, got, &len, &ready) || !ready || len != n || memcmp(got, pat + 1, 7) || dh_ring_read(&c, got + 8, n) || memcmp(got + 8, pat + 8, n)) rc = 1; }
+			else if (dh_ring_push(&p, pat + 1, 1, &d) || d != 1 || dh_ring_pop(&c, got, 1, &d) || d != 1 || memcmp(got, pat + 1, 12)) rc = 1;
+		}
+	}
+	sigaction(SIGBUS, &ob, 0); sigaction(SIGILL, &oi, 0); sigaction(SIGSEGV, &os, 0);
+	return rc;
+}
+static void t_cache(void) {
+	static const unsigned modes[] = { DH_HOSTILE_SIGBUS, DH_HOSTILE_SIGILL, 6, 7 }; char name[96];
+	for (unsigned i = 0; i < 4; i++) for (int bytes = 0; bytes < 2; bytes++) {
+		snprintf(name, sizeof name, "cache: %s ring in memory of cache mode %u, odd addresses and sizes", bytes ? "byte" : "record", modes[i]);
+		check(name, cache_run(modes[i], bytes), 0);
+	}
+}
+#endif
+
 int main(int argc, char **argv) {
 	page = (size_t)getpagesize();
 	if (argc == 5 && !strcmp(argv[1], "cross")) return cross(argv + 2);
@@ -500,6 +542,9 @@ int main(int argc, char **argv) {
 		if (!strcmp(m, "unit")) t_unit();
 		else if (!strcmp(m, "hostile")) t_hostile();
 		else if (!strcmp(m, "guard")) t_guard();
+#ifndef SCRIPT
+		else if (!strcmp(m, "cache")) t_cache();
+#endif
 		else if (!strcmp(m, "attack")) t_attack();
 		else if (!strcmp(m, "threads")) { stress("threads: records (wrong)", 0, 0); stress("threads: bytes (wrong)", 1, 0); }
 		else if (!strcmp(m, "procs")) { stress("procs: records (wrong)", 0, 1); stress("procs: bytes (wrong)", 1, 1); }
