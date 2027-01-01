@@ -218,7 +218,12 @@ enum cfm_m68k_stub_status cfm_m68k_alloc_stub(struct cfm_m68k *m, const char *li
 enum cfm_m68k_stub_status cfm_m68k_host_stub(void *ctx, const char *library, const char *symbol,
 	uint32_t target, const struct cfm_bridge_routine *routine, uint32_t *stub_out);
 
-/* Safely reads/writes [addr, addr + len) in guest address space, returning CFM_M68K_ERR_FAULT on bad addresses. */
+/* Safely reads/writes [addr, addr + len) in guest address space, returning CFM_M68K_ERR_FAULT on bad addresses.
+   What it reaches: the engine's own stack (below the top of its stack) and, for any other address outside the region, the guest's memory as a
+   HOST POINTER: it probes the page and copies through the address itself, so it is right only where a guest address is a host address (a
+   PowerPC guest, the engine in the process). Where guest memory is a window (a host test), such a range is not reached: the caller uses the
+   host pointer that its own map gave. The register page and the read-only tables of the region are not reached at all (ERR_FAULT); use
+   the host pointer of the region, m->region + (address - m->region_address). */
 enum cfm_m68k_status cfm_m68k_read_guest(struct cfm_m68k *m, uint32_t addr, void *dst, uint32_t len,
 	struct cfm_m68k_error *err);
 enum cfm_m68k_status cfm_m68k_write_guest(struct cfm_m68k *m, uint32_t addr, const void *src, uint32_t len,

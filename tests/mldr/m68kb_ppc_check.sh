@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # The guest wrapper (LaunchCFMApp/cfm_m68k_stub.c) as a PowerPC object: it must compile with -Werror for the guest's 32-bit
 # big-endian ABI (its static asserts on the handle and the register block's offsets hold there), and the symbols it leaves undefined
-# must be exactly the eleven flat calls of m68k_bridge.h (the bridge table's rows) and the libc names it is meant to use, and
+# must be exactly ten of the eleven flat calls of m68k_bridge_flat.h (m68kb_clock_sync is not called by the wrapper) and the libc names it is meant to use, and
 # nothing else. The libc headers are tests/mldr/ppc_check/*.h, hand-written declarations of what the file uses, NOT the SDK's (the
 # sysroot stage of tools/ppc-toolchain needs the libc and xnu submodules, which are not checked out): so this shows that the wrapper
 # compiles for the guest's ABI and what it imports, not that it links on the private libSystem (time, localtime_r and sysconf are
