@@ -1,0 +1,8 @@
+# test<TAB>exit<TAB>status<TAB>reason, test<TAB>fail<TAB>count<TAB>FAIL line<TAB>reason, test<TAB>skip<TAB>count<TAB>SKIP line<TAB>reason. run-tests.sh compares all but the reason.
+ffmpeg_decode	exit	0	passes, with Darling's own encoder
+sessions	exit	0	passes, with Darling's own encoder
+decode_threads	exit	0	passes, with Darling's own encoder
+decode_rgb_conversion	exit	0	passes, with Darling's own encoder
+decode_iosurface_fallback	exit	0	passes, with Darling's own encoder
+decode_order	exit	0	passes, with Darling's own encoder
+decode_rgb_conversion	skip	1	SKIP: the host has no libswscale, so its conversion is not timed	Darling's wrapper library /usr/lib/native/libswscale.dylib does not exist on a Mac, so the timing of the swscale path is never run here
