@@ -2,7 +2,8 @@
 /* Release -O2 C program run on both native arm64 and ppc/Dolphin for D0 differential comparison.
  * Modes:
  *   main DIR SYMLINK_PATH  - exercises malloc/stdio/qsort/strtod/setjmp/getenv/getentropy/fs/iovec/atexit
- *   tty  PTY_SLAVE_PATH    - exercises isatty(fd) and TIOCGETA BE 44B <-> LE 72B termios translation */
+ *   tty  PTY_SLAVE_PATH    - exercises isatty(fd) and TIOCGETA BE 44B <-> LE 72B termios translation
+ *   tz                     - time, localtime_r, tzset, tzname, timezone, mktime and strftime in the zone TZ names */
 #include <errno.h>
 #include <fcntl.h>
 #include <setjmp.h>
@@ -10,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #if !defined(__ppc__) && !defined(__powerpc__)
@@ -48,10 +50,12 @@ IMP(fseek); IMP(fseeko); IMP(ftell); IMP(ftello); IMP(fclose);
 IMP(qsort); IMP(bsearch); IMP(strtol); IMP(strtoul); IMP(strtoll); IMP(strtod);
 IMP(setjmp); IMP(longjmp); IMP(getenv); IMP(isatty); IMP(atexit);
 IMP(strcmp); IMP(strlen); IMP(memcmp); IMP(memset); IMP(memcpy);
-IMP(open); IMP(close); IMP(lseek); IMP(unlink);
+IMP(open); IMP(close); IMP(lseek); IMP(unlink); IMP(write);
 IMP(mkdir); IMP(rmdir); IMP(rename); IMP(readlink); IMP(ftruncate);
 IMP(umask); IMP(issetugid); IMP(readv); IMP(writev); IMP(getentropy); IMP(ioctl);
 IMP(__error);
+extern time_t mktime(struct tm *);
+IMP(time); IMP(localtime_r); IMP(tzset); IMP(mktime); IMP(strftime);
 
 #define malloc malloc_imp
 #define calloc calloc_imp
@@ -87,6 +91,7 @@ IMP(__error);
 #define close close_imp
 #define lseek lseek_imp
 #define unlink unlink_imp
+#define write write_imp
 #define mkdir mkdir_imp
 #define rmdir rmdir_imp
 #define rename rename_imp
@@ -99,6 +104,11 @@ IMP(__error);
 #define getentropy getentropy_imp
 #define ioctl ioctl_imp
 #define __error __error_imp
+#define time time_imp
+#define localtime_r localtime_r_imp
+#define tzset tzset_imp
+#define mktime mktime_imp
+#define strftime strftime_imp
 #define ERRNO (*__error())
 #else
 #include <sys/ioctl.h>
@@ -217,6 +227,43 @@ static int run_tty(const char *path)
 	printf("tty_ispeed=%u\n", (unsigned int)t.c_ispeed);
 	printf("tty_ospeed=%u\n", (unsigned int)t.c_ospeed);
 	close(fd);
+	return 0;
+}
+
+/* All of one zone: the caller picks it with TZ. Values fit a 32-bit time_t, as the ppc one is. */
+static int run_tz(void)
+{
+	static const long times[] = {
+		0, -1, -1000000000L, -2147483647L - 1, 2147483647L,
+		1736942400L, 1752580800L,                 /* January and July 2025 */
+		1743296399L, 1743296400L, 1761440399L, 1761440400L, /* Europe/Berlin */
+		1741503599L, 1741503600L, 1762063199L, 1762063200L, /* America/New_York */
+		1743865199L, 1743865200L, 1759591799L, 1759591800L, /* Australia/Lord_Howe */
+	};
+	printf("tzname_initial=[%s][%s]\n", tzname[0], tzname[1]);
+	for (unsigned i = 0; i < sizeof times / sizeof times[0]; i++) {
+		time_t t = (time_t)times[i];
+		struct tm tm;
+		memset(&tm, 0xaa, sizeof tm);
+		struct tm *r = localtime_r(&t, &tm);
+		if (r != &tm) { printf("t=%ld localtime_r failed\n", times[i]); continue; }
+		printf("t=%ld %d-%d-%d %d:%d:%d wday=%d yday=%d isdst=%d off=%ld zone=%s\n", times[i], tm.tm_year, tm.tm_mon, tm.tm_mday,
+			tm.tm_hour, tm.tm_min, tm.tm_sec, tm.tm_wday, tm.tm_yday, tm.tm_isdst, (long)tm.tm_gmtoff, tm.tm_zone);
+		char s[128];
+		size_t n = strftime(s, sizeof s, "%Y-%m-%d %H:%M:%S %z %Z %s %a %b %j %V", &tm);
+		struct tm copy;
+		memcpy(&copy, &tm, sizeof copy); /* a struct assignment would call memcpy directly, which ppc cannot bind */
+		printf("  strftime=%u,%s mktime=%ld\n", (unsigned)n, n ? s : "", (long)mktime(&copy));
+	}
+	tzset();
+	printf("tzname=[%s][%s] timezone=%ld\n", tzname[0], tzname[1], (long)timezone);
+	time_t stored = (time_t)-12345;
+	time_t now = time(&stored), plain = time(0);
+	printf("time_stored=%d time_null=%d\n", stored == now, plain >= now && plain - now < 5);
+	/* the clock differs from run to run, so it goes to stderr for the script to judge */
+	char line[96];
+	int len = snprintf(line, sizeof line, "now=%ld stored=%ld\n", (long)now, (long)stored);
+	write(2, line, (size_t)len);
 	return 0;
 }
 
@@ -377,6 +424,7 @@ static int run_main(const char *dir, const char *sympath)
 
 int main(int argc, char **argv)
 {
+	if (argc == 2 && strcmp(argv[1], "tz") == 0) return run_tz();
 	if (argc == 3 && strcmp(argv[1], "tty") == 0) return run_tty(argv[2]);
 	if (argc == 4 && strcmp(argv[1], "main") == 0) return run_main(argv[2], argv[3]);
 	return 2;

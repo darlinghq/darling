@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
 # PR #70: musl-based ppc libc + 32-bit libsystem_malloc + Release -O2 C guest on Dolphin (interpreter, cached, jit)
-# with D0 differential comparison against native arm64, pty TIOCGETA translation test, and mutation probes.
+# with D0 differential comparison against native arm64, pty TIOCGETA translation test, time zone test, and mutation probes.
 # Env: OUT, MUSL, PPC_OUT, PPC_PREFIX, JOBS, CORES.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -30,7 +30,10 @@ cleanup() {
 }
 trap cleanup EXIT
 fail() { echo "FAIL: $*"; exit 4; }
-bound() { perl -e 'alarm 30; exec @ARGV' -- "$@"; }
+# A guest without a window cannot go through first_window.sh, so every run gets its own home and temp folder here.
+GUEST_ENV=(env HOME="$OUT/guest_home" CFFIXED_USER_HOME="$OUT/guest_home" TMPDIR="$OUT/guest_tmp")
+mkdir -p "$OUT/guest_home" "$OUT/guest_tmp"
+bound() { "${GUEST_ENV[@]}" perl -e 'alarm 30; exec @ARGV' -- "$@"; }
 
 echo "== 1. build ppcg_host (copying cached dolphin-ppc under lock so cached PPC_OUT is never mutated)"
 LOCAL_PPC="$OUT/ppc"
@@ -97,7 +100,7 @@ run_main_pair() { # HOST_BIN LIB_BIN TAG
 
 run_tty_pair() { # HOST_BIN LIB_BIN TAG
 	local hbin="$1" lbin="$2" tag="$3"
-	python3 -I - "$OUT/g/libc_test_ref" "$hbin" "$lbin" "$OUT/g/libc_test" "$OUT/${tag}_ref.out" "$OUT/${tag}_gst.out" "$OUT/${tag}_gst.err" <<'EOF'
+	"${GUEST_ENV[@]}" python3 -I - "$OUT/g/libc_test_ref" "$hbin" "$lbin" "$OUT/g/libc_test" "$OUT/${tag}_ref.out" "$OUT/${tag}_gst.out" "$OUT/${tag}_gst.err" <<'EOF'
 import os, pty, subprocess, sys
 ref, hbin, lbin, gst, rout, gout, gerr = sys.argv[1:]
 m, s = pty.openpty()
@@ -122,6 +125,29 @@ finally:
 EOF
 }
 
+# TZ reaches the guest through the environment; "-" runs with TZ unset. The zone files are the host's.
+TZS="Europe/Berlin America/New_York Asia/Kolkata UTC Australia/Lord_Howe -"
+run_tz_pair() { # HOST_BIN LIB_BIN TAG
+	local hbin="$1" lbin="$2" tag="$3" z rc before after now stored
+	: > "$OUT/${tag}_ref.out"; : > "$OUT/${tag}_gst.out"
+	for z in $TZS; do
+		local tzenv=(TZ="$z"); [ "$z" != - ] || tzenv=(-u TZ)
+		echo "== TZ=$z" >> "$OUT/${tag}_ref.out"; echo "== TZ=$z" >> "$OUT/${tag}_gst.out"
+		rc=0
+		bound env "${tzenv[@]}" "$OUT/g/libc_test_ref" tz >> "$OUT/${tag}_ref.out" 2> "$OUT/${tag}_ref.err" || rc=$?
+		[ "$rc" = 0 ] || return 2
+		before="$(date +%s)"
+		bound env "${tzenv[@]}" "$hbin" --libsystem "$lbin" "$OUT/g/libc_test" tz >> "$OUT/${tag}_gst.out" 2> "$OUT/${tag}_gst.err" || rc=$?
+		after="$(date +%s)"
+		if [ "$rc" = 70 ] || [ "$rc" = 124 ] || [ "$rc" = 142 ]; then return 5; fi
+		[ "$rc" = 0 ] || return 3
+		now="$(sed -n 's/^now=\([0-9-]*\) stored=.*/\1/p' "$OUT/${tag}_gst.err")"
+		stored="$(sed -n 's/^now=.* stored=\([0-9-]*\)$/\1/p' "$OUT/${tag}_gst.err")"
+		[ -n "$now" ] && [ "$now" = "$stored" ] && [ "$now" -ge $((before - 3)) ] && [ "$now" -le $((after + 3)) ] || return 4
+	done
+	cmp -s "$OUT/${tag}_ref.out" "$OUT/${tag}_gst.out" || return 4
+}
+
 echo "== 3. D0 differential run across cores ($CORES)"
 for core in $CORES; do
 	export DARLING_PPC_CORE="$core" DARWIN_PPC_INTERPRETED_HITS=0
@@ -143,7 +169,13 @@ for core in $CORES; do
 		tail -20 "$OUT/tty_${core}_gst.err" || true
 		exit 4
 	}
-	echo "  ok: core $core exact D0 match (main + pty TIOCGETA)"
+	run_tz_pair "$HOST" "$LIB" "tz_$core" || {
+		echo "FAIL: core $core time zone diff (rc=$?)";
+		diff -u "$OUT/tz_${core}_ref.out" "$OUT/tz_${core}_gst.out" | head -40 || true
+		tail -20 "$OUT/tz_${core}_gst.err" || true
+		exit 4
+	}
+	echo "  ok: core $core exact D0 match (main + pty TIOCGETA + $(grep -c '^t=' "$OUT/tz_${core}_gst.out") localtime_r rows, time() near the host clock)"
 done
 echo "--- main stdout ---"
 first_core=""
@@ -176,15 +208,15 @@ mut_host() { # NAME MODE(main|tty) SED_EXPR
 	echo "  ok: mutation '$name' caught (rc=$mrc)"
 }
 
-mut_lib() { # NAME REL_PATH SED_EXPR
-	local name="$1" rel="$2" expr="$3"
+mut_lib() { # NAME REL_PATH SED_EXPR [RUNNER]
+	local name="$1" rel="$2" expr="$3" run="${4:-run_main_pair}"
 	local md="$OUT/mut_ls_$name"
 	rm -rf "$md"; cp -R "$LIBSYS" "$md"
 	sed -i '' -e "$expr" "$md/$rel"
 	cmp -s "$LIBSYS/$rel" "$md/$rel" && fail "mutation $name changed nothing"
 	build_lib "$md" "$MLDR" "$OUT/mut_lib_$name" || fail "mutation $name did not build"
 	local mrc=0
-	run_main_pair "$HOST" "$OUT/mut_lib_$name/libSystem.B.dylib" "mut_$name" 2>/dev/null || mrc=$?
+	"$run" "$HOST" "$OUT/mut_lib_$name/libSystem.B.dylib" "mut_$name" 2>/dev/null || mrc=$?
 	[ "$mrc" = 3 ] || [ "$mrc" = 4 ] || fail "mutation $name unexpected rc=$mrc"
 	echo "  ok: mutation '$name' caught (rc=$mrc)"
 }
@@ -196,5 +228,8 @@ mut_host iovec_no_swap main 's/uint32_t len = be32(p + (size_t)k \* 8 + 4);/uint
 build_ppcg "$MLDR" "$PG/ppcg_host.c" || fail "restore clean ppcg_host"
 mut_lib setjmp_drop_r14 libc/glue/setjmp_ppc.s '/stw r14, 16(r3)/d'
 mut_lib malloc_8byte_hdr libsystem_malloc.c 's/struct blk { size_t size, state, pad\[2\]; };/struct blk { size_t size, state; };/;/_Static_assert/d'
+mut_lib tm_field_offset libc/include/time.h 's/tm_yday, tm_isdst;/tm_isdst, tm_yday;/' run_tz_pair
+mut_lib tz_ignored libc/glue/tz.c 's/const char \*v = getenv(name);/const char *v = 0;/' run_tz_pair
+mut_lib time_pointer_unwritten libc/glue/time.c 's/if (out) \*out = s;/(void)out;/' run_tz_pair
 
 echo "ppc_libc OK"
