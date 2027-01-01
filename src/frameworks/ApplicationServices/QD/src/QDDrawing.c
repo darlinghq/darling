@@ -1606,13 +1606,14 @@ static Boolean sample_source(struct QDPort *rs, const Rect *srcRect, const struc
 	return true;
 }
 
-// Whether the pixel values of the two maps mean the same colors: both are 8-bit indexed and their color tables are the same table or
-// carry the same seed. QuickDraw copies the pixel values as they are then, without a trip through colors (Imaging With QuickDraw,
+// Whether the pixel values of the two maps mean the same colors: both are indexed, of the same depth of 2, 4 or 8 bits, and their color
+// tables are the same table or carry the same seed. QuickDraw copies the pixel values as they are then, without a trip through colors (Imaging With QuickDraw,
 // "Color Tables" and the table seed). A trip through colors would give an index that has the same color as the pixel's, which is a
 // different pixel when the program gives entries of equal colors different meanings later (palette changes).
 static Boolean same_indexes(const struct QDPort *s, const struct QDPort *d)
 {
-	if (s->pixMap.pixelSize != 8 || d->pixMap.pixelSize != 8 || !s->pixMap.pmTable || !d->pixMap.pmTable ||
+	const int depth = s->pixMap.pixelSize;
+	if ((depth != 2 && depth != 4 && depth != 8) || d->pixMap.pixelSize != depth || !s->pixMap.pmTable || !d->pixMap.pmTable ||
 			!*s->pixMap.pmTable || !*d->pixMap.pmTable)
 		return false;
 	return s->pixMap.pmTable == d->pixMap.pmTable || (*s->pixMap.pmTable)->ctSeed == (*d->pixMap.pmTable)->ctSeed;
@@ -1711,7 +1712,8 @@ static Boolean copy_rows(struct QDPort *s, struct QDPort *d, const Rect *dstRect
 		RgnHandle maskRgn, Boolean useClip)
 {
 	int size = d->pixMap.pixelSize;
-	if (s->pixMap.pixelSize != size
+	// (the rows of the maps of fewer than 8 bits per pixel do not start on byte boundaries everywhere)
+	if (s->pixMap.pixelSize != size || size < 8
 			|| !(indexes || ((size == 16 || size == 32) && s->pixMap.pixelFormat == d->pixMap.pixelFormat)))
 		return false;
 	RgnHandle regions[3] = { maskRgn, useClip ? d->visRgn : NULL, useClip ? d->clipRgn : NULL };
@@ -2171,11 +2173,17 @@ static void copy_pixels(const BitMap *srcBits, const BitMap *dstBits, const Rect
 			int dx = dstRect->left + x, sx = srcRect->left + cols[x].src.nearest;
 			RGBColor o;
 			if (raw || keep) {
-				int shift_;
-				uint8_t *da = pixel_at(d, dx, dy, &shift_);
+				int from_, to_;
+				uint8_t *da = pixel_at(d, dx, dy, &to_);
 				if (!da) continue;
-				uint8_t *sa = pixel_at(rs, sx, sy, &shift_);
+				uint8_t *sa = pixel_at(rs, sx, sy, &from_);
 				if (!sa) continue;
+				if (raw && d->pixMap.pixelSize < 8) {
+					uint8_t v = (uint8_t) ((*sa >> from_) & ((1u << d->pixMap.pixelSize) - 1));
+					copyRawPixel(da, to_, &v, 0, d->pixMap.pixelSize);
+					d->changed = true;
+					continue;
+				}
 				if (raw || same_color_at(rs, d, *sa)) {
 					*da = *sa;
 					d->changed = true;
