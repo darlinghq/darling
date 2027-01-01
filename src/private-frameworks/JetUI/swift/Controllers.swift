@@ -65,17 +65,19 @@ open class JUContentUnavailableViewController: NSViewController {
             parts.append(label)
         }
         if retry != nil {
-            let button = NSButton(frame: .zero)
-            button.title = "Retry"
-            button.bezelStyle = .rounded
-            button.target = self
-            button.action = #selector(retryRequested(_:))
-            parts.append(button)
+            parts.append(NSButton(title: "Retry", target: self, action: #selector(retryRequested(_:))))
         }
         // From the middle of the view downwards, in a view that is not flipped.
         for (index, part) in parts.enumerated() {
-            part.frame = NSRect(x: 20, y: 170 - CGFloat(index) * 32, width: 360, height: 24)
-            part.autoresizingMask = [.width, .minYMargin, .maxYMargin]
+            let row = NSRect(x: 20, y: 170 - CGFloat(index) * 32, width: 360, height: 24)
+            if let button = part as? NSButton {
+                button.setFrameOrigin(NSPoint(x: (row.midX - button.frame.width / 2).rounded(),
+                                              y: (row.midY - button.frame.height / 2).rounded()))
+                button.autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin, .maxYMargin]
+            } else {
+                part.frame = row
+                part.autoresizingMask = [.width, .minYMargin, .maxYMargin]
+            }
             root.addSubview(part)
         }
         view = root

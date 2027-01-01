@@ -211,6 +211,14 @@ func label(_ text: String) -> NSTextField {
     if let button, let action { _ = (button.target as? NSObject)?.perform(action, with: button) }
     check("content unavailable", shown.count == 3 && (shown[1] as? NSTextField)?.stringValue == "No network."
         && retried == 1)
+    let narrowFrame = button?.frame
+    let buttonWidth = narrowFrame?.width ?? 0
+    unavailable.view.frame = CGRect(x: 0, y: 0, width: 1000, height: 600)
+    check("retry button in a wide pane", buttonWidth > 0 && buttonWidth < 200 && button?.frame.width == buttonWidth
+        && abs((button?.frame.midX ?? 0) - 500) <= 1
+        && shown.compactMap { $0 as? NSTextField }.allSatisfy { $0.frame.minX == 20 && $0.frame.width == 960 })
+    unavailable.view.frame = CGRect(x: 0, y: 0, width: 400, height: 300)
+    check("retry button back in a narrow pane", button?.frame == narrowFrame)
     check("nothing to retry", JUContentUnavailableViewController(
         error: error, presentationContext: .placeholder, retry: nil).view.subviews.count == 2)
 
