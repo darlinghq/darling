@@ -732,6 +732,8 @@ def unit_buildtree_names(build, description, dirs, u):
         names += buildtree_names(build, PACK_EXCLUDE, [], os.path.join(build, d))
     for p in u.get("build_paths", []):
         path = os.path.join(build, p)
+        if not os.path.exists(path):
+            print("%s: no build path %s" % (description, p))
         names += [p] if os.path.isfile(path) else buildtree_names(build, [], [], path)
     return names
 

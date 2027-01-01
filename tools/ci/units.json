@@ -882,6 +882,9 @@
     },
     "fw-Accessibility": {
       "dir": "src/frameworks/Accessibility",
+      "extra_paths": [
+        "src/external/swift"
+      ],
       "group": "fw",
       "arches": [
         "x86_64",
