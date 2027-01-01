@@ -123,7 +123,7 @@ static uint32_t mkwin(uint32_t w, uint32_t h) { dh_window_desc d = desc(w, h); u
 // The provider's region of a window, as the client mapped it (the record's internal region 1); valid until the window is closed.
 static dhw_region *regof(uint32_t win)
 {
-	dh_cchan *c = dh_cchan_enter(conn, win); uint64_t a = 0;
+	dh_cchan *c = dh_cchan_enter(conn, win, DH_CK_WINDOW); uint64_t a = 0;
 	if (c) { dh_cchan_region(c, 1, &a); dh_cchan_leave(c); }
 	return (dhw_region *)(uintptr_t)a;
 }
@@ -147,7 +147,7 @@ static void api_cases(void)
 	expect("screen_info: index 0", dh_screen_info(conn, 0, &si), DH_OK);
 	expect("screen_info: 1440x900 at 100 %, 60 Hz", si.w == 1440 && si.h == 900 && si.scale_pct == 100 && si.refresh_mhz == 60000, 1);
 	expect("screen_info: index 1 is past the last", dh_screen_info(conn, 1, &si), DH_E_INVAL);
-	dh_cchan *qc = dh_cchan_enter(conn, 0);
+	dh_cchan *qc = dh_cchan_enter(conn, 0, DH_CK_WINDOW);
 	expect("the queue is registered as channel 0", qc != NULL, 1);
 	if (qc) dh_cchan_leave(qc);
 	expect("doorbell port of the queue", dh_doorbell_port(conn, 0, &q) + (q == 0), DH_OK);
@@ -677,14 +677,14 @@ static void foreign_cases(void)
 	struct foreign *f = calloc(1, sizeof *f), snap; dh_event e = key(1); static uint32_t a[64 * 48]; dh_present_desc p = pd(64, 48, 64, 0);
 	for (int i = 0; i < 64; i++) f->words[i] = 0x1111111111111111ull * (uint64_t)(i % 15 + 1);
 	snap = *f;
-	expect("a record of another kind is registered", dh_cchan_add(conn, CH, NULL, 0, NULL, NULL, f, free), DH_OK);
+	expect("a record of another kind is registered", dh_cchan_add(conn, CH, DH_CK_AUDIO, NULL, 0, NULL, NULL, f, free), DH_OK);
 	expect("foreign: dh_window_set is DH_E_HANDLE", dh_window_set(conn, CH, DH_WSET_SHOW, NULL, NULL, 0), DH_E_HANDLE);
 	expect("foreign: dh_inject_event is DH_E_HANDLE", dh_inject_event(conn, CH, &e), DH_E_HANDLE);
 	expect("foreign: dh_present is DH_E_HANDLE", dh_present(conn, CH, &p, a, sizeof a, NULL, 0), DH_E_HANDLE);
 	expect("foreign: dh_next_event is DH_E_HANDLE", dh_next_event(conn, CH, &e, 0), DH_E_HANDLE);
 	expect("foreign: its state is unchanged", !memcmp(f, &snap, sizeof snap), 1);
 	expect("foreign: dh_window_destroy is DH_E_HANDLE", dh_window_destroy(conn, CH), DH_E_HANDLE);
-	dh_cchan *c = dh_cchan_enter(conn, CH);
+	dh_cchan *c = dh_cchan_enter(conn, CH, DH_CK_WINDOW);
 	expect("foreign: the record is still registered after all of it", c != NULL, 1);
 	if (c) dh_cchan_leave(c);
 	dh_disconnect(conn);
@@ -707,6 +707,9 @@ static int run_child(uint32_t win, int how)
 	if (k < 0 || waitpid(k, &st, 0) != k) return -1;
 	return WIFEXITED(st) ? WEXITSTATUS(st) : 100 + WTERMSIG(st);
 }
+void dh_test_qlock(int hold); // in the test build of dh_client_window.c
+static _Atomic int qh_state; // 0 start, 1 the stripe locks are held, 2 let go
+static void *qholder(void *x) { dh_test_qlock(1); qh_state = 1; while (qh_state != 2) nap_ms(1); dh_test_qlock(0); return x; }
 static void fork_cases(void)
 {
 	static uint32_t a[64 * 48]; dh_present_desc p = pd(64, 48, 64, 0); dh_event e, k = key(9);
@@ -725,6 +728,19 @@ static void fork_cases(void)
 	}
 	expect("fork: a child connects anew, opens its own window and presents", c > 0 && waitpid(c, &st, 0) == c && WIFEXITED(st) ? WEXITSTATUS(st) : 99, 0);
 	expect("fork: the parent's window still works after the children", dh_present(conn, win, &p, a, sizeof a, NULL, 0), DH_OK);
+	// another thread of the parent holds the locks of the queue's open while it forks: the child must not inherit them locked
+	dh_screen_info_t si; expect("fork: the queue is open in the parent", dh_screen_info(conn, 0, &si), DH_OK);
+	pthread_t th; qh_state = 0; pthread_create(&th, 0, qholder, 0); while (qh_state != 1) nap_ms(1);
+	c = fork(); st = 0;
+	if (c == 0) {
+		uint32_t cc, v, md; int bad = 0; alarm(20); // a hang ends the child, and the case is red
+		bad += dh_host_resolve() != DH_OK; bad += dh_connect(DH_API_VERSION, 0, &cc, &v, &md) != DH_OK;
+		bad += dh_screen_info(cc, 0, &si) != DH_OK; bad += dh_disconnect(cc) != DH_OK;
+		_exit(bad);
+	}
+	int cr = c > 0 && waitpid(c, &st, 0) == c && WIFEXITED(st) ? WEXITSTATUS(st) : 99;
+	qh_state = 2; pthread_join(th, 0);
+	expect("fork: a child opens its queue although another thread held a stripe lock at the fork", cr, 0);
 	dh_disconnect(conn);
 }
 

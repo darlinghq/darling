@@ -27,6 +27,11 @@ static void wst_free(void *p) { wst *s = p; pthread_mutex_destroy(&s->rmu); pthr
 // still on one connection must not hold up another. Two connections on one stripe still share a lock.
 #define QSTRIPES 64
 static pthread_mutex_t qmu[QSTRIPES] = { [0 ... QSTRIPES - 1] = PTHREAD_MUTEX_INITIALIZER };
+// The child of a fork has no connection: the stripe locks that another thread of the parent held are set back. Only this, and it never calls the client.
+static void qmu_reset(void) { for (int i = 0; i < QSTRIPES; i++) pthread_mutex_init(&qmu[i], NULL); }
+#ifdef DH_TEST_QLOCK
+void dh_test_qlock(int hold) { for (int i = 0; i < QSTRIPES; i++) hold ? pthread_mutex_lock(&qmu[i]) : pthread_mutex_unlock(&qmu[i]); } // test only
+#endif
 
 static int32_t destroy_remote(uint32_t conn, uint32_t handle)
 {
@@ -40,7 +45,7 @@ static int32_t destroy_remote(uint32_t conn, uint32_t handle)
 static int32_t ring_init(uint32_t conn, uint32_t ch, wst *s)
 {
 	uint64_t a; int32_t r;
-	dh_cchan *c = dh_cchan_enter(conn, ch);
+	dh_cchan *c = dh_cchan_enter(conn, ch, DH_CK_WINDOW);
 	if (!c) return DH_E_HANDLE;
 	if ((r = dh_cchan_region(c, 1, &a)) == DH_OK) {
 		dhw_region *g = (dhw_region *)(uintptr_t)a;
@@ -74,7 +79,7 @@ static int32_t open_chan(uint32_t conn, uint32_t kind, const dh_window_desc *d, 
 	wst *s = NULL;
 	r = DH_E_PROVIDER;
 	// A handle that is already ours is a lie: refuse it, and do not destroy the window that really has that handle.
-	dh_cchan *x = handle ? dh_cchan_enter(conn, ch) : NULL;
+	dh_cchan *x = handle ? dh_cchan_enter(conn, ch, DH_CK_WINDOW) : NULL;
 	int dup = x != NULL;
 	if (x) dh_cchan_leave(x);
 	if (!dup && handle && body[2] == want && MACH_PORT_VALID(entry) && MACH_PORT_VALID(pbell) && (s = calloc(1, sizeof *s))) {
@@ -82,7 +87,7 @@ static int32_t open_chan(uint32_t conn, uint32_t kind, const dh_window_desc *d, 
 		pthread_mutex_init(&s->rmu, NULL); pthread_mutex_init(&s->pmu, NULL);
 		dh_cregion_desc reg = { 1, entry, (uint32_t)want, DH_MAP_READ | DH_MAP_WRITE, 1 };
 		mach_port_t brx[DH_CCHAN_BELLS] = { rx, MACH_PORT_NULL }, btx[DH_CCHAN_BELLS] = { pbell, MACH_PORT_NULL };
-		r = dh_cchan_add(conn, ch, &reg, 1, brx, btx, s, wst_free); // takes every right and s, also when it fails
+		r = dh_cchan_add(conn, ch, DH_CK_WINDOW, &reg, 1, brx, btx, s, wst_free); // takes every right and s, also when it fails
 		if (r == DH_OK && (r = ring_init(conn, ch, s))) dh_cchan_remove(conn, ch);
 		if (r == DH_OK) { *out = handle; return DH_OK; }
 		if (r != DH_E_HANDLE) r = DH_E_PROVIDER;
@@ -100,14 +105,15 @@ static int32_t open_chan(uint32_t conn, uint32_t kind, const dh_window_desc *d, 
 static dh_cchan *enter_win(uint32_t conn, uint32_t win, int32_t *err)
 {
 	uint32_t h;
-	dh_cchan *c = dh_cchan_enter(conn, win);
+	dh_cchan *c = dh_cchan_enter(conn, win, DH_CK_WINDOW);
 	*err = c ? DH_OK : DH_E_HANDLE;
 	if (c || win) return c;
 	pthread_mutex_t *qm = &qmu[conn % QSTRIPES];
+	if (dh_fork_hook(qmu_reset)) { *err = DH_E_LIMIT; return NULL; } // before the lock, every time: a fork after the lock but before this would leave the child a locked stripe
 	pthread_mutex_lock(qm); // two threads that are first: one opens, the other finds it
-	if (!(c = dh_cchan_enter(conn, 0))) {
+	if (!(c = dh_cchan_enter(conn, 0, DH_CK_WINDOW))) {
 		*err = open_chan(conn, DHW_KIND_QUEUE, NULL, &h);
-		if (!*err && !(c = dh_cchan_enter(conn, 0))) *err = DH_E_HANDLE;
+		if (!*err && !(c = dh_cchan_enter(conn, 0, DH_CK_WINDOW))) *err = DH_E_HANDLE;
 	}
 	pthread_mutex_unlock(qm);
 	if (c) *err = DH_OK;
@@ -136,7 +142,7 @@ int32_t dh_window_create(uint32_t conn, const dh_window_desc *d, uint32_t *win)
 int32_t dh_window_destroy(uint32_t conn, uint32_t win)
 {
 	if (!win) return DH_E_INVAL; // the queue lives as long as the connection
-	dh_cchan *c = dh_cchan_enter(conn, win);
+	dh_cchan *c = dh_cchan_enter(conn, win, DH_CK_WINDOW);
 	if (!c) return DH_E_HANDLE;
 	dh_cchan_leave(c);
 	dh_cchan_remove(conn, win); // first: waiters wake, calls that are inside finish
@@ -148,7 +154,7 @@ int32_t dh_window_set(uint32_t conn, uint32_t win, uint32_t what, const dh_windo
 	dhw_msg_set q; dh_reply_buf m;
 	if (!win || what < DH_WSET_TITLE || what > DH_WSET_HIDE || (what == DH_WSET_FRAME && !d)) return DH_E_INVAL;
 	if (what == DH_WSET_TITLE && (buf_bytes > DHW_TITLE_MAX || (buf_bytes && !utf8))) return buf_bytes > DHW_TITLE_MAX ? DH_E_TOO_BIG : DH_E_INVAL;
-	dh_cchan *c = dh_cchan_enter(conn, win);
+	dh_cchan *c = dh_cchan_enter(conn, win, DH_CK_WINDOW);
 	if (!c) return DH_E_HANDLE;
 	const wst *s = dh_cchan_kind(c);
 	memset(&q, 0, sizeof q);
@@ -232,7 +238,7 @@ int32_t dh_present(uint32_t conn, uint32_t win, const dh_present_desc *pd, const
 	if (!pd || !pixels || !win) return DH_E_INVAL;
 	if (!rects && n_rects) return DH_E_INVAL;
 	if (n_rects > DH_MAX_RECTS) return DH_E_LIMIT;
-	dh_cchan *c = dh_cchan_enter(conn, win);
+	dh_cchan *c = dh_cchan_enter(conn, win, DH_CK_WINDOW);
 	if (!c) return DH_E_HANDLE;
 	wst *s = dh_cchan_kind(c);
 	dh_present_desc d = *pd; // one read: the flags here and the sizes in dhw_publish are the same values

@@ -60,7 +60,7 @@ build() { # dir: the provider and the test, from the sources in dir
 	clang "${CF[@]}" ${PSAN[@]+"${PSAN[@]}"} -I"$d" "$d/dh_provider.c" "$d/dh_bootstrap_raw.c" "$d/dh_window.c" "$d/dh_region.c" -o "$d/dh-provider" > "$d/build.log" 2>&1 || return 1
 	# dh_client_chan.c without DH_HOST_SIDE: the test needs dh_doorbell_port, which the host build refuses (the library's native guest build has it)
 	clang "${CF[@]}" ${SAN[@]+"${SAN[@]}"} -I"$d" -c "$d/dh_client_chan.c" -o "$d/chan_native.o" >> "$d/build.log" 2>&1 || return 1
-	clang "${CF[@]}" ${SAN[@]+"${SAN[@]}"} -DDH_HOST_SIDE -I"$d" "$d/win_client.c" "$d"/dh_client{,_region,_window}.c "$d/dh_bootstrap_raw.c" "$d/chan_native.o" \
+	clang "${CF[@]}" ${SAN[@]+"${SAN[@]}"} -DDH_HOST_SIDE -DDH_TEST_QLOCK -I"$d" "$d/win_client.c" "$d"/dh_client{,_region,_window}.c "$d/dh_bootstrap_raw.c" "$d/chan_native.o" \
 		"$d"/{machsrv,xpc_lookup,xpc_dict,proxy}.c -lpthread -o "$d/win_client" >> "$d/build.log" 2>&1 || return 1
 	codesign -s - -f "$d/dh-provider" "$d/win_client" > /dev/null 2>&1
 }
@@ -271,7 +271,9 @@ int32_t dh_present('
 		;;
 	fork)
 		# red until the channel table has an owner pid (audio's M2)
-		section fork 7
+		section fork 9
+		mut fork $W "fork: a child opens its queue although another thread held a stripe lock at the fork" '	if (dh_fork_hook(qmu_reset)) { *err = DH_E_LIMIT; return NULL; } // before the lock, every time: a fork after the lock but before this would leave the child a locked stripe
+' ''
 		;;
 	plant)
 		echo "== plant (${SAN[*]:-no sanitizer})"
