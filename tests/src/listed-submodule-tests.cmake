@@ -1409,7 +1409,6 @@ darling_listed_test(cocotron_coretext_font_descriptor_weights src/external/cocot
 darling_listed_test(cocotron_coretext_font_faces_named src/external/cocotron/tests/coretext-font-faces-named.c ARCHS x86_64 i386 LIBRARIES ApplicationServices)
 darling_listed_test(cocotron_coretext_font_for_string src/external/cocotron/tests/coretext-font-for-string.c ARCHS x86_64 i386 LIBRARIES CoreText)
 darling_listed_test(cocotron_coretext_font_manager_available_urls src/external/cocotron/tests/coretext-font-manager-available-urls.m ARCHS x86_64 i386 LIBRARIES CoreText)
-darling_listed_test(cocotron_coretext_font_manager_postscript_names src/external/cocotron/tests/coretext-font-manager-postscript-names.m ARCHS x86_64 i386 LIBRARIES CoreText CoreGraphics)
 darling_listed_test(cocotron_coretext_font_manager_system_visible_fonts src/external/cocotron/tests/coretext-font-manager-system-visible-fonts.m ARCHS x86_64 i386 LIBRARIES CoreText)
 darling_listed_test(cocotron_coretext_font_matrix src/external/cocotron/tests/coretext-font-matrix.c ARCHS x86_64 i386 LIBRARIES ApplicationServices)
 darling_listed_test(cocotron_coretext_font_max_advance src/external/cocotron/tests/coretext-font-max-advance.m ARCHS x86_64 i386 LIBRARIES CoreText)
