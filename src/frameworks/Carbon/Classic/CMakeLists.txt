@@ -505,6 +505,15 @@ target_link_libraries(test_classic_qd_screen PRIVATE classic_mem classic_glue cl
 add_test(NAME classic_qd_screen COMMAND test_classic_qd_screen)
 set_tests_properties(classic_qd_screen PROPERTIES TIMEOUT 120)
 classic_window_test(qd_screen)
+# The offsets of classic_qd_native.h against the real QD.h (the 64-bit half: the Mac types are stubbed where the framework headers are not built;
+# the 32-bit half is classic_qd_native_check in LaunchCFMApp).
+if (CMAKE_SIZEOF_VOID_P EQUAL 8)  # the stub of the Mac types (qd_stub) is for 64-bit hosts
+add_executable(test_classic_qd_native ${CMAKE_CURRENT_SOURCE_DIR}/classic_qd_native_check.c)
+target_compile_definitions(test_classic_qd_native PRIVATE CLASSIC_QD_CHECK_MAIN)
+target_compile_options(test_classic_qd_native PRIVATE -std=c11 -Wall -Wextra)
+target_include_directories(test_classic_qd_native PRIVATE ${CLASSIC_TESTS}/qd_stub ${CMAKE_CURRENT_SOURCE_DIR}/../../ApplicationServices/QD/include ${CMAKE_CURRENT_SOURCE_DIR})
+add_test(NAME classic_qd_native COMMAND test_classic_qd_native)
+endif ()
 
 # The classic 68k launcher back end (plan task L5, first half).
 # The host adapter that prepares a CFM-68K container over a classic image (plan task C3).
