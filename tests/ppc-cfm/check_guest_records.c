@@ -19,7 +19,7 @@ enum {
 	/* the places in guest memory: the program's records, the host's, and what stands for the heap and the screen */
 	PB = 0, REC = 0x100, SPECS = 0x200, TABLE = 0x400, OUT = 0x800, RECORDS = 0x900, FCBS = 0xA00, SCREEN = 0xB00, GAMMA = 0x1000,
 	HEAP = GAMMA + CLASSIC_VIDEO_GAMMA_BLOCK, LONG_TABLE = 0x30000, MEMORY = 0x50000,
-	REF = -6, CONTROL_ERR = -17, STATUS_ERR = -18, POST_EVENT = 0x111,
+	TASKS = 0x42000, REF = -6, CONTROL_ERR = -17, STATUS_ERR = -18, POST_EVENT = 0x111,
 };
 
 static struct cfm_posix posix_state;
@@ -151,13 +151,13 @@ static uint32_t records(void *ctx)
 
 /* ---- the calls ---- */
 
-static int refused, windowed, no_records;
+static int refused, windowed, no_records, no_guest_address;
 static uint32_t rec_at = REC;
 
 static uint32_t call(const char *name, uint32_t a0, uint32_t a1, uint32_t a2)
 {
 	const struct cfm_toolbox_source tb = { .carbon = carbon, .records = windowed && !no_records ? records : NULL };
-	const struct cfm_bridge_env env = { .guest = guest, .guest_address = windowed ? guest_address : NULL, .call = invoke, .tb = &tb,
+	const struct cfm_bridge_env env = { .guest = guest, .guest_address = windowed && !no_guest_address ? guest_address : NULL, .call = invoke, .tb = &tb,
 		.classic = classic_tb_process(), .host = &host };
 	const struct cfm_bridge_routine *r = cfm_bridge_find("InterfaceLib", name);
 	uint32_t args[CFM_BRIDGE_ARGS] = { a0, a1, a2 }, result = a0;
@@ -351,6 +351,72 @@ static void system_records(void)
 	no_records = 0;
 }
 
+/* The bytes at a guest address of the queue's records: in guest memory in a window, as they are at base 0 */
+static const uint8_t *view(uint32_t address, uint32_t length)
+{
+	return windowed ? guest(NULL, address, length) : (const uint8_t *)(uintptr_t)address;
+}
+
+/* The elements of the queue that GetVBLQHdr gives, as a program walks them (qHead, then qLink), as a list of guest addresses; -1 if a link is
+   not readable */
+static int walk(uint32_t header, uint32_t *list, int max)
+{
+	const uint8_t *h = view(header, 10), *e;
+	uint32_t at;
+	int n = 0;
+
+	if (h == NULL)
+		return -1;
+	for (at = classic_get32(h + 2); at != 0 && n < max; n++) {
+		list[n] = at;
+		if ((e = view(at, 14)) == NULL)
+			return -1;
+		at = classic_get32(e);
+	}
+	return n;
+}
+
+/* A program that installs a task, asks for the queue and walks it finds its own tasks, in a window too, whether the task went in before the
+   first GetVBLQHdr or after it */
+static void vbl_queue(void)
+{
+	uint32_t first = base + TASKS, second = base + TASKS + 16, header, list[4];
+	const uint8_t *tail;
+
+	if (windowed) {
+		classic_tb_init(classic_tb_process());
+		no_records = 1;
+		call("GetVBLQHdr", 0, 0, 0);
+		CHECK_IN("GetVBLQHdr without a block of the host's is refused in a window", refused);
+		no_records = 0;
+		classic_tb_init(classic_tb_process());
+		no_guest_address = 1;
+		header = call("GetVBLQHdr", 0, 0, 0);
+		CHECK_IN("with the block and no guest_address the header is in the block", !refused && header == base + RECORDS + CFM_TB_VBL_QUEUE);
+		no_guest_address = 0;
+	}
+	classic_tb_init(classic_tb_process());
+	memset(memory + TASKS, 0, 32);
+	classic_put16(memory + TASKS + 4, 1);
+	classic_put16(memory + TASKS + 16 + 4, 1);
+	call("VInstall", first, 0, 0);
+	CHECK_IN("VInstall takes a task", !refused);
+	header = call("GetVBLQHdr", 0, 0, 0);
+	CHECK_IN("GetVBLQHdr gives a header in guest memory", !refused && view(header, 10) != NULL);
+	CHECK_IN("whose queue holds the task installed before", walk(header, list, 4) == 1 && list[0] == first
+		&& classic_get32(view(header, 10) + 6) == first);
+	CHECK_IN("and is the same header again", call("GetVBLQHdr", 0, 0, 0) == header);
+	call("VInstall", second, 0, 0);
+	CHECK_IN("a second task follows the first", walk(header, list, 4) == 2 && list[0] == first && list[1] == second
+		&& classic_get32(view(header, 10) + 6) == second);
+	call("VRemove", first, 0, 0);
+	CHECK_IN("VRemove takes the first out", walk(header, list, 4) == 1 && list[0] == second);
+	call("VRemove", second, 0, 0);
+	tail = view(header, 10);
+	CHECK_IN("and the last one leaves it empty", walk(header, list, 4) == 0 && tail != NULL && classic_get32(tail + 6) == 0);
+	classic_tb_init(classic_tb_process());  /* the header that was in the window is not there any more */
+}
+
 /* One run of all checks: at base 0 with guest memory at low, or in a window (low is 0). 0 if there is no such memory */
 static int run(uintptr_t low)
 {
@@ -372,6 +438,7 @@ static int run(uintptr_t low)
 	gamma_tables();
 	modes();
 	system_records();
+	vbl_queue();
 	CHECK_IN("LMGetFCBSPtr gives the address of the table", call("LMGetFCBSPtr", 0, 0, 0) == base + FCBS);
 	CHECK_IN("a table outside a window is NIL", call("GetVCBQHdr", 0, 0, 0) == (windowed ? 0 : (uint32_t)(uintptr_t)outside)
 		&& call("GetDrvQHdr", 0, 0, 0) == (windowed ? 0 : (uint32_t)(uintptr_t)outside));
