@@ -141,6 +141,14 @@ os.chmod(P("o5"), 0o700); os.chmod(P("tree6/sub/inner"), 0o700)
 for n in ("o5/keep", "tree6/sub/keep"): os.chflags(P(n), 0)
 print(*res)
 PY
+cat > "$T/times.py" <<'PY'
+import sys; sys.path.insert(0, sys.argv[1]); import difftree as d
+S, E, s = 10**18, 10**18 + 10**10, 10**9; F = S - 100 * s  # a fixture time far before the run; no clock is read
+known = {F, S - 7 * s}
+f = lambda m, b=None, dr=False: d.time_row(m, b, known, dr, S, E) or "-"
+print("unchanged", f(F, F), "kept", f(F), "kept_when_young", f(S - 7 * s), "explicit", f(S - 50 * s), "written", f(S + s), "changed", f(S + s, F),
+      "dir_written", f(S + s, F, True), "dir_explicit", f(S - 50 * s, F, True) != "-")
+PY
 cat > "$T/seek.py" <<'PY'
 import errno, os, sys; sys.path.insert(0, sys.argv[1]); import difftree as d
 GiB = 2**30
@@ -215,6 +223,7 @@ selftest() (
 	wipe_dir "$w/lnk/" 2> /dev/null; local r1=$?; wipe_dir "$w/d" 2> /dev/null; local r2=$?
 	sel wipe && echo "wipe: $([ $r1 = 1 ] && [ -L "$w/lnk" ] && echo link_refused || echo link_removed) $([ $r2 = 0 ] && [ ! -e "$w/d" ] && echo dir_removed || echo dir_left) $([ "$(stat -f %Lp "$w/o/w")" = 444 ] && [ "$(cat "$w/o/w")" = keep ] && echo outside_kept || echo outside_changed)"
 	wipe "$f/clean"; sel clean && echo "clean: $(python3 -I -B "$T/clean.py" "$1" "$f/clean" 2> /dev/null)"
+	sel times && echo "times: $(python3 -I -B "$T/times.py" "$1")"
 	sel window && echo "window: $(python3 -I -B "$T/window.py" "$1")"
 	sel seek_data && echo "seek_data: $(python3 -I -B "$T/seek.py" "$1" "$f")"
 	only() { # NAME: cases a and b with D_ONLY=NAME, then the totals
@@ -289,6 +298,7 @@ fixture_times: changed
 recursive_chmod: 0
 wipe: link_refused dir_removed outside_kept
 clean: hardlinked_kept symlink_target_kept tree_cleared outside_link_reported other_flags_kept outside_file_kept root_refused swap_link_kept swap_dir_not_entered
+times: unchanged - kept kept from the fixture kept_when_young kept from the fixture explicit 999999950000000000 written - changed changed dir_written - dir_explicit True
 window: start-3s no start-9s yes end+3s no end+9s yes inside no unchanged no
 seek_data: holes_skipped dense_same dense_reads_all
 only b: ok: b;diff: 1 ok, 0 fail (0 engine fault), 0 skip (only b);rc=0;
@@ -367,6 +377,8 @@ mut "uchg and uappnd not listed" difftree.py 'FLAGS_MASK = 0x800F' 'FLAGS_MASK =
 mut "opaque flag not listed" difftree.py 'FLAGS_MASK = 0x800F' 'FLAGS_MASK = 0x8007'
 mut "clean flags a file with names outside" difftree.py 'if st.st_nlink != self.seen.get((st.st_dev, st.st_ino), [0])[0]:' 'if False:'
 mut "clean opens links as files" difftree.py '(os.O_SYMLINK if stat.S_ISLNK(st.st_mode) else os.O_NOFOLLOW)' 'os.O_NOFOLLOW'
+mut "changed times not listed" difftree.py 'if before is not None and not is_dir:' 'if False:'
+mut "times kept from the fixture listed with their value" difftree.py 'if mtime in known:' 'if False:'
 mut "clean enters a link as root" difftree.py 'if not stat.S_ISDIR(st.st_mode):  # a link is refused' 'if False:  # a link is refused'
 mut "clean takes a swapped directory" difftree.py 'if (now.st_dev, now.st_ino) != (st.st_dev, st.st_ino):
                 self.err(path, "is not the directory the scan saw' 'if False:
@@ -375,8 +387,7 @@ mut "clean pass 2 enters new directories" difftree.py 'elif self.dirs.get(path) 
 mut "clean clears every flag" difftree.py 'BLOCKING = 0x6 ' 'BLOCKING = 0xFFFF '
 mut "wipe changes modes of files" wipe.sh 'rm -rf "${d%' 'chmod -R u+rwx "$d" 2> /dev/null; rm -rf "${d%'
 mut "wipe removes a refused root" wipe.sh '[ "$rc" != 2 ] ||' 'true ||'
-mut "changed times not listed" difftree.py 'elif snap and not stat.S_ISDIR(st.st_mode) and rel in before and' 'elif False and'
-mut "mtimes not listed" difftree.py 'rows.append("%s\tmtime\t%d" % (rel, st.st_mtime_ns))' 'pass'
+mut "mtimes not listed" difftree.py 'return str(mtime)' 'return None'
 mut "every mtime listed" difftree.py ' and not (start - SLACK_NS <= mtime_ns <= end + SLACK_NS)' ''
 mut "fixture times not kept apart" difftree.py 'before_ns != mtime_ns and ' ''
 mut "snapshot not passed" diff.sh '"$w" "$D_OUT/$tag.snap" >' '"$w" >'

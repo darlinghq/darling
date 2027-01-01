@@ -82,8 +82,10 @@
   seen, and a guest that sets a time relative to now (an hour ago) fails against itself, since the value differs
   between two runs. A file or symlink from the fixture whose time changed without that is listed as "mtime changed"
   without a value, so a guest that should restore the old time (`cp -p`, `rsync -t`) and does not is a difference.
-  The time of a directory is never compared: its entries show what changed in it. Access times, including one a
-  guest sets with `utimes`, are never compared.
+  A time that an entry of the snapshot has (a file moved or copied with its time, `cp -p`) is listed as "mtime kept from
+  the fixture" without its value, since whether it lies inside the window depends on how long ago the fixture was made. The time of a
+  directory is compared only when set explicitly, like a file's, not when entries were added or removed (the entries show
+  that). Access times, including one a guest sets with `utimes`, are never compared.
 - Not compared at all: ACLs (`chmod +a`; `listxattr` does not show them), owner and group, and the creation time.
 - Hardlinks are compared per group inside the tree, and the number of names a file has outside the tree (its link
   count minus the names inside) is listed when above 0, so a guest that links a file out of the tree, or fails to,
