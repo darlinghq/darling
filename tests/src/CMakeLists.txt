@@ -495,6 +495,11 @@ endif()
 
 # HIToolbox: a window that comes in front on the classic screen has its own background
 darling_guest_test(classic_screen_dialog DISPLAY ARCHS i386 LIBRARIES Carbon)
+# HIToolbox: the lines of DrawGrowIcon are where the scroll bars have their border
+darling_guest_test(classic_screen_grow_icon_lines DISPLAY ARCHS i386 LIBRARIES Carbon)
+if (TARGET classic_screen_grow_icon_lines_i386)
+	target_link_options(classic_screen_grow_icon_lines_i386 PRIVATE -Wl,-sdk_version,10.5)
+endif()
 # HIToolbox: the title of a disabled menu is dimmed on the classic screen
 darling_guest_test(classic_screen_disabled_title DISPLAY ARCHS i386 LIBRARIES Carbon)
 if (TARGET classic_screen_disabled_title_i386)
