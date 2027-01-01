@@ -157,13 +157,15 @@ static void rateChange()
 	}
 	{	// the provider changes the rate of a running channel: that stream ends
 		World w3;
-		Listener l3; l3.listen(w3.dev(), kAudioDevicePropertyIOStoppedAbnormally);
+		Listener l3; l3.listen(w3.dev(), kAudioDevicePropertyIOStoppedAbnormally); l3.listen(w3.dev(), kAudioDevicePropertyNominalSampleRate);
 		Io io3;
 		const AudioDeviceIOProcID id3 = mk(w3, io3);
 		w3.dev()->start(id3, nullptr, 0);
 		waitFor([&] { return io3.calls > 2; });
-		{ std::lock_guard<std::mutex> g(fake->mu); fake->ch[2].rate = 44100; }
+		{ std::lock_guard<std::mutex> g(fake->mu); fake->ch[2].rate = 44100; fake->rate = 44100; }
 		CHECK("rate of a running channel changes: it ends", waitFor([&] { return l3.stopped == 1 && !w3.dev()->running(); }), 1);
+		CHECK("rate of a running channel changes: the new rate is told at once, with no query", waitFor([&] { return l3.rate == 1; }), 1);
+		CHECK("rate of a running channel changes: the device has it", w3.dev()->asbd().mSampleRate, 44100);
 		w3.dev()->stop(id3);
 	}
 }

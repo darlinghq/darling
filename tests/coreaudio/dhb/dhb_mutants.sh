@@ -53,4 +53,12 @@ mutant "a younger stream does not wait for the older clock" AudioHardwareStreamD
 mutant "a reading across a restart is kept" AudioHardwareImplDHIO.cpp 's/if (epoch != m_epoch)/if (epoch != m_epoch \&\& false)/' "a reading across a stop and a start is not kept" times
 mutant "a start time is the request only" AudioHardwareImplDHIO.cpp 's/std::max(uint64_t(t.mSampleTime), uint64_t(std::max(0.0, now.mSampleTime)))/uint64_t(t.mSampleTime) + uint64_t(now.mSampleTime - now.mSampleTime)/' "nearest: a request in the past gives the next block from now, not the request" times
 mutant "the generation is not counted" AudioHardwareImplDH.cpp 's/l.gen++;/;/' "a new rate is a new generation" link
+mutant "a new rate is not announced" AudioHardwareImplDHProps.cpp 's/^\tif (changed)$/\tif (false)/' "property read after a return at another rate: the rate was announced by then" devices
+mutant "a return is not announced" AudioHardwareImplDHProps.cpp 's/if (DHTakeReturn())/if (false)/' "property read after a return at another rate: the return was announced by then" devices
+mutant "a start does not adopt the rate first" AudioHardwareImplDHIO.cpp 's/^\tsyncFormat(h); \/\/ a new rate/\t\/\/ a new rate/' "start after a return at another rate: the start works" devices
+mutant "the latency after a rate change is not asked again" AudioHardwareImplDHIO.cpp 's/DHStale(); \/\/ ask the device again/; \/\/ ask the device again/' "rate change: the latency is the device's at the new rate, without the target" devices
+mutant "a missing device has every property" AudioHardwareImplDHProps.cpp 's/return a->mSelector == kAudioDevicePropertyDeviceIsAlive;/return true;/' "no device: no latency property" devices
+mutant "no device from get_device is a device" AudioHardwareImplDH.cpp 's/if (!(i.flags \& DHA_DEVICE_PRESENT))/if (false)/' "get_device: no device (DH_OK, flags 0) is no device" devices
+mutant "get_device is not used" AudioHardwareImplDH.cpp 's/^\tif (api.get_device)$/\tif (false)/' "get_device: asked once, no channel opened" devices
 mutant "a huge sample time of the guest is converted" AudioHardwareImplDHIO.cpp 's/if (sv \&\& !(in->mSampleTime > -9e18 \&\& in->mSampleTime < 9e18))/if (false)/' "offscreen: NaN, infinity and huge sample times are refused" times
+mutant "a rate change of a running channel is not told" AudioHardwareImplDHIO.cpp 's/else if (end == kDHEndAbnormal)/else if (false)/' "rate of a running channel changes: the new rate is told at once" streams

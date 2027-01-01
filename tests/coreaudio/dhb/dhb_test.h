@@ -57,3 +57,4 @@ void deaths();
 void races();
 void timesSection();
 void life();
+void devices();

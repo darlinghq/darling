@@ -209,6 +209,7 @@ int main(int argc, char **argv)
 	if (on("races")) races();
 	if (on("times")) timesSection();
 	if (on("life")) life();
+	if (on("devices")) devices();
 	printf("%d checks, %d failed\n", ran, failed);
 	return failed ? 1 : 0;
 }
