@@ -1192,3 +1192,8 @@ darling_listed_test(permissions_by_uid src/external/xnu/darling/tests/permission
 darling_listed_test(vdsp_contract src/frameworks/Accelerate/vecLib/vDSP/tests/vDSPContractTest.c ARCHS x86_64 i386 LIBRARIES Accelerate vDSP)
 darling_listed_test(vdsp_extended src/frameworks/Accelerate/vecLib/vDSP/tests/vDSPExtendedTest.c ARCHS x86_64 i386 LIBRARIES Accelerate vDSP)
 darling_listed_test(vdsp_model src/frameworks/Accelerate/vecLib/vDSP/tests/vdsp_model_test.c ARCHS x86_64 i386 LIBRARIES Accelerate vDSP)
+darling_listed_test(vmisc_arrays src/frameworks/Accelerate/vecLib/vMisc/tests/vMiscTest.c ARCHS x86_64 i386 LIBRARIES vMisc OPTIONS "-I${CMAKE_SOURCE_DIR}/src/frameworks/Accelerate/vecLib/vMisc/include")
+darling_listed_test(vmisc_integer_model src/frameworks/Accelerate/vecLib/vMisc/tests/vmisc_integer_model_test.c ARCHS x86_64 i386 LIBRARIES vMisc OPTIONS "-I${CMAKE_SOURCE_DIR}/src/frameworks/Accelerate/vecLib/vMisc/include")
+darling_listed_test(vmisc_model src/frameworks/Accelerate/vecLib/vMisc/tests/vmisc_model_test.c ARCHS x86_64 i386 LIBRARIES vMisc OPTIONS "-I${CMAKE_SOURCE_DIR}/src/frameworks/Accelerate/vecLib/vMisc/include")
+darling_listed_test(vmisc_vector_model src/frameworks/Accelerate/vecLib/vMisc/tests/vmisc_vector_model_test.c ARCHS x86_64 i386 LIBRARIES vMisc OPTIONS "-I${CMAKE_SOURCE_DIR}/src/frameworks/Accelerate/vecLib/vMisc/include")
+darling_listed_test(vmisc_vfp_model src/frameworks/Accelerate/vecLib/vMisc/tests/vmisc_vfp_model_test.c ARCHS x86_64 i386 LIBRARIES vMisc OPTIONS "-I${CMAKE_SOURCE_DIR}/src/frameworks/Accelerate/vecLib/vMisc/include")
