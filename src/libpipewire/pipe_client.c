@@ -1459,8 +1459,8 @@ static const char* request_rtkit(int pid, int tid, int realtime)
 	return result < 0 ? strerror(-result) : NULL;
 }
 
-/* One request at a time: after a failure the process does not ask for that kind again. The wait for another request is short, so
- * that a stream's destruction stays bounded and a child forked during a request, which inherits the locked mutex,
+/* One request at a time: after a failure the process does not ask for that kind again. The wait for another request
+ * is short, so that a stream's destruction stays bounded and a child forked during a request, which inherits the locked mutex,
  * does not hang; a thread whose wait runs out stays at normal priority. Returns 1 when rtkit did it. */
 static int ask_rtkit(struct rt_budget* budget, int pid, int tid, int realtime)
 {

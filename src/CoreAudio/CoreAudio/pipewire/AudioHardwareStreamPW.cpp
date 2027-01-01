@@ -251,6 +251,7 @@ void AudioHardwareStreamPW::pump()
 			}
 		}
 	}
+	darling_pw_stream_release_thread(m_stream);
 }
 
 void AudioHardwareStreamPW::queueBuffer(const darling_pw_buffer& buffer, size_t bytes)

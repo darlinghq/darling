@@ -107,11 +107,13 @@ int darling_pw_stream_lent_queue(struct darling_pw_stream* s, const void* d, uin
 out = Path(sys.argv[1]).resolve()
 build(out)
 failed = 0
-for scenario in ('unlocked', 'stop', 'destroy', 'self-stop', 'resize', 'two', 'gone', 'short', 'locked'):
+# 'quick' goes first: rtkit counts a user's requests over 20 s, which the later scenarios use up.
+for scenario in ('quick', 'unlocked', 'stop', 'destroy', 'self-stop', 'resize', 'two', 'gone', 'short', 'locked'):
     try:
         p = subprocess.run([out / 'stream_host', scenario], capture_output=True, text=True, timeout=20,
             env=dict(os.environ, ASAN_OPTIONS='detect_leaks=0'))
-        result = 'PASS' if p.returncode == 0 and 'PASS' in p.stdout else f'FAIL rc {p.returncode} ' + \
+        ok = p.returncode == 0 and 'PASS' in p.stdout and not (scenario == 'quick' and 'priority for audio' in p.stderr)
+        result = 'PASS' if ok else f'FAIL rc {p.returncode} ' + \
             next((l for l in p.stderr.splitlines() if 'ERROR' in l or 'ssert' in l), '')[:150]
     except subprocess.TimeoutExpired:
         result = 'FAIL hung'

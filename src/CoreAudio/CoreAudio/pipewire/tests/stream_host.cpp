@@ -2,6 +2,9 @@
 // the stream lock. Built and run by stream_host.py; one scenario per process.
 #include "AudioHardwareImplPW.h"
 #include "AudioHardwareStreamPWOutput.h"
+#include <sys/resource.h>
+#include <sys/syscall.h>
+#include <unistd.h>
 #include <pipe_client.h>
 #undef NDEBUG
 #include <cassert>
@@ -87,7 +90,22 @@ int main(int, char** argv)
 	const std::string scenario = argv[1];
 	Client* c = new Client;
 	Stream* s = nullptr;
-	if (scenario == "unlocked")
+	if (scenario == "quick")
+	{
+		// A stream that stops at once leaves the next pump the priority that a stream before it got.
+		int nice = 0;
+		c->act = [&] { nice = getpriority(PRIO_PROCESS, syscall(SYS_gettid)); };
+		s = play(*c);
+		running(*c, 50);
+		delete s;
+		const int control = nice;
+		delete play(*c);
+		s = play(*c);
+		running(*c, 50);
+		delete s;
+		assert(nice == control);
+	}
+	else if (scenario == "unlocked")
 	{
 		std::atomic<int> free{0};
 		c->act = [&] {
