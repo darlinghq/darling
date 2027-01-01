@@ -47,6 +47,16 @@
 - (void)start;
 @end
 
+@interface NSImage (CSKSidebarIcons)
++ (NSImage *)csk_sidebarGenericFolderIcon;
++ (NSImage *)csk_sidebarGenericFileIcon;
++ (NSImage *)csk_sidebarCrashReportIcon;
++ (NSImage *)csk_sidebarSpinReportIcon;
++ (NSImage *)csk_sidebarLogReportIcon;
++ (NSImage *)csk_sidebarMiscReportIcon;
++ (NSImage *)csk_sidebarMacAnalyticsReportIcon;
+@end
+
 static int failures;
 #define CHECK(cond, ...) do { int ok_ = (cond); printf("%s: ", ok_ ? "PASS" : "FAIL"); printf(__VA_ARGS__); printf("\n"); failures += !ok_; } while (0)
 
@@ -59,6 +69,26 @@ static BOOL raises(void (^block)(void))
 	}
 	return NO;
 }
+
+#ifdef DARLING
+// Pixels clearly darker than the white they are drawn on, with the image drawn at its own size.
+static NSInteger inkPixels(NSImage *image)
+{
+	NSInteger width = image.size.width, height = image.size.height, ink = 0;
+	NSBitmapImageRep *bitmap = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:width pixelsHigh:height
+		bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+	[NSGraphicsContext saveGraphicsState];
+	[NSGraphicsContext setCurrentContext:[NSGraphicsContext graphicsContextWithBitmapImageRep:bitmap]];
+	[[NSColor whiteColor] set];
+	NSRectFill(NSMakeRect(0, 0, width, height));
+	[image drawInRect:NSMakeRect(0, 0, width, height) fromRect:NSZeroRect operation:NSCompositeSourceOver fraction:1.0];
+	[NSGraphicsContext restoreGraphicsState];
+	for (NSInteger y = 0; y < height; y++)
+		for (NSInteger x = 0; x < width; x++)
+			ink += [[bitmap colorAtX:x y:y] redComponent] < 0.7;
+	return ink;
+}
+#endif
 
 int main(void)
 {
@@ -293,6 +323,19 @@ int main(void)
 			NSArray *devMsgsNullErr = [devSrc loadMessagesWithLimit:0 error:NULL];
 			CHECK(devMsgsNullErr != nil && devMsgsNullErr.count == 0,
 				"CSKStreamDeviceSource loadMessagesWithLimit:0 error:NULL returns empty array");
+		}
+#endif
+#ifdef DARLING
+		// Unmeasured on macOS: these pictures and their size are Darling's own choice.
+		NSArray *iconNames = @[ @"GenericFolder", @"GenericFile", @"CrashReport", @"SpinReport", @"LogReport",
+			@"MiscReport", @"MacAnalyticsReport" ];
+		for (NSString *name in iconNames) {
+			SEL sel = NSSelectorFromString([NSString stringWithFormat:@"csk_sidebar%@Icon", name]);
+			NSImage *icon = [NSImage respondsToSelector:sel] ? [NSImage performSelector:sel] : nil;
+			CHECK(icon != nil && icon.isTemplate && NSEqualSizes(icon.size, NSMakeSize(16, 16)),
+				"%s sidebar icon is a 16x16 template image", name.UTF8String);
+			NSInteger ink = icon != nil ? inkPixels(icon) : 0;
+			CHECK(ink >= 16, "%s sidebar icon draws visible ink (%ld pixels)", name.UTF8String, (long)ink);
 		}
 #endif
 		printf("failures=%d\n", failures);
