@@ -646,6 +646,8 @@ if (COMPONENT_gui)
 		add_subdirectory(SPShared)
 		add_subdirectory(GameServices)
 		add_subdirectory(ShimGameServices)
+		# After GameServices and JetEngine, whose targets it asks for.
+		add_subdirectory(GameStoreKit)
 
 		add_subdirectory(UniversalDrag)
 	endif()

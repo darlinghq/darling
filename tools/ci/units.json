@@ -904,6 +904,30 @@
         "swift-overlay-modules/JetUI"
       ]
     },
+    "pfw-_JetEngine_SwiftUI": {
+      "dir": "src/private-frameworks/_JetEngine_SwiftUI",
+      "group": "fw",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ],
+      "build_paths": [
+        "swift-overlay-modules/JetEngine"
+      ]
+    },
+    "pfw-AppleMediaServices": {
+      "dir": "src/private-frameworks/AppleMediaServices",
+      "group": "fw",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ],
+      "build_paths": [
+        "swift-overlay-modules/AppleMediaServices"
+      ]
+    },
     "rest": {
       "arches": [
         "x86_64",
