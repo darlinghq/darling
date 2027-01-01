@@ -1,7 +1,8 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
 # guest_sys_mt_test under ThreadSanitizer on the host arch (arch -x86_64 /bin/bash guest_sys_mt.sh under Rosetta), and the hand
-# mutations that take the fd lock away from one function: each must end in a ThreadSanitizer race report, exit 66.
+# mutations that take the fd lock away from one function: each must end in a ThreadSanitizer race report, exit 66. Then the
+# hang rows, built without it, and the mutations they catch.
 # Scratch dir under $TMPDIR, removed on exit. Env: MUT=0 skips the mutations.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -10,6 +11,10 @@ MLDR="$HERE/../../../src/startup/mldr/macos"
 D="$(mktemp -d "${TMPDIR:-/tmp}/gsmt.XXXXXX")"
 trap 'rm -rf "$D"' EXIT
 
+HANG=("fifo close" "fifo dup2" "pty close" "pty dup2" "fifo stdin")
+plain() { # GUEST_SYS_SRC OUT: the hang rows; ThreadSanitizer would report the read against the close
+	clang -arch "$HOST_ARCH" -O2 -g -Wall -Wextra -Werror -I"$MLDR" -o "$2" "$HERE/guest_sys_mt_test.c" "$1" "$MLDR/winalloc.c"
+}
 build() { # GUEST_SYS_SRC OUT
 	clang -arch "$HOST_ARCH" -O2 -g -fsanitize=thread -Wall -Wextra -Werror -I"$MLDR" -o "$2" "$HERE/guest_sys_mt_test.c" "$1" "$MLDR/winalloc.c"
 }
@@ -23,9 +28,11 @@ passes() { # BINARY [STORM]
 
 build "$MLDR/guest_sys.c" "$D/t"
 for s in "" dup2 close own_fd host_fd; do passes "$D/t" $s; done
+plain "$MLDR/guest_sys.c" "$D/h"
+for c in "${HANG[@]}"; do passes "$D/h" hang $c; done
 [ "${MUT:-1}" = 1 ] || exit 0
 
-# name|function: its fd_lock and fd_unlock are removed, and the storm of that name must report the race
+# name|function: every fd_lock and fd_unlock in it is removed, and the storm of that name must report the race
 for m in "dup2|int guest_sys_dup2(" "close|int guest_sys_close(" "own_fd|int guest_sys_own_fd(" "host_fd|int guest_sys_host_fd("; do
 	name="${m%%|*}"
 	python3 -I - "$MLDR/guest_sys.c" "$D/m.c" "${m#*|}" <<'PY'
@@ -36,7 +43,7 @@ assert s.count(head) == 1, "function not unique: " + sys.argv[3]
 i = s.index(head)
 j = s.index("\n}\n", i)
 body = s[i:j]
-assert body.count("fd_lock();") == 1 and body.count("fd_unlock();") == 1, "no lock to remove"
+assert body.count("fd_lock();") and body.count("fd_unlock();"), "no lock to remove"
 open(sys.argv[2], "w").write(s[:i] + body.replace("fd_lock();", "").replace("fd_unlock();", "") + s[j:])
 PY
 	build "$D/m.c" "$D/m" || { echo "FAIL: mutant '$name' does not compile"; exit 1; }
@@ -46,4 +53,28 @@ PY
 	done
 	echo "  caught 5/5 (rc=66): $name"
 done
+
+# name|row|status|text|old|new: one edit of guest_sys.c each, for the hang rows
+hang_mutant() {
+	python3 -I - "$MLDR/guest_sys.c" "$D/m.c" "$5" "$6" <<'PY'
+import sys
+s = open(sys.argv[1]).read()
+assert s.count(sys.argv[3]) == 1, "pattern not unique: " + sys.argv[3]
+open(sys.argv[2], "w").write(s.replace(sys.argv[3], sys.argv[4]))
+PY
+	plain "$D/m.c" "$D/m" || { echo "FAIL: mutant '$1' does not compile"; exit 1; }
+	for _ in 1 2 3 4 5; do
+		rc=0; "$D/m" hang $2 > "$D/out" 2>&1 || rc=$?
+		{ [ "$rc" = "$3" ] && grep -qF "FAIL: $4" "$D/out"; } || { echo "FAIL: mutant '$1' (rc=$rc)"; head -20 "$D/out"; exit 1; }
+	done
+	echo "  caught 5/5 (rc=$3): $1"
+}
+for k in fifo pty; do
+	hang_mutant "close under the lock ($k)" "$k close" 3 "hang: a call that must not wait did" \
+		$'\tfd_unlock();\n\tconst int r = close(fd) != 0 ? errno : 0;\n\tfd_lock();\n' $'\tconst int r = close(fd) != 0 ? errno : 0;\n'
+	hang_mutant "dup2 under the lock ($k)" "$k dup2" 3 "hang: a call that must not wait did" \
+		$'\t\t\tfd_unlock();\n\t\t\tif (dup2(copy, (int)to) < 0) err = errno;\n\t\t\tclose(copy);\n\t\t\tfd_lock();\n' $'\t\t\tif (dup2(copy, (int)to) < 0) err = errno;\n\t\t\tclose(copy);\n'
+done
+hang_mutant "dup2 does not wait for a number in use" "fifo close" 3 "hang: a call that must not wait did" $'\tfd_wait_free(to);\n' ''
+hang_mutant "alias not listed in flight" "fifo stdin" 1 "an alias of stdio in flight" $'\t\t\tgs->stdio_dup[to] = was || alias;' $'\t\t\t(void)alias;'
 echo "guest_sys_mt: ok ($HOST_ARCH)"

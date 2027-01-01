@@ -15,12 +15,19 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-/* The fd table: one lock for every read and write of fds and stdio_dup, held over the host call that has to match the
- * table and never over one that can block for long (open). Recursive: a locked operation calls the lookups. */
-static pthread_mutex_t g_fd_lock = PTHREAD_RECURSIVE_MUTEX_INITIALIZER;
+/* The fd table: one lock for every read and write of fds and stdio_dup, held over no host call that can block. open can
+ * (a FIFO), and so can close and a dup2 onto an open descriptor: macOS makes them wait for a read in progress on a
+ * terminal or FIFO, which another guest thread may have to end through this table. Those two mark the number busy instead,
+ * and only a close or dup2 of the same number waits for it. */
+static pthread_mutex_t g_fd_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_fd_free = PTHREAD_COND_INITIALIZER;
+static bool g_fd_busy[256];
 
 static void fd_lock(void) { if (pthread_mutex_lock(&g_fd_lock)) abort(); }
 static void fd_unlock(void) { if (pthread_mutex_unlock(&g_fd_lock)) abort(); }
+/* both with the lock held */
+static void fd_wait_free(uint64_t fd) { while (fd < sizeof g_fd_busy && g_fd_busy[fd]) if (pthread_cond_wait(&g_fd_free, &g_fd_lock)) abort(); }
+static void fd_done(uint64_t fd) { g_fd_busy[fd] = false; if (pthread_cond_broadcast(&g_fd_free)) abort(); }
 
 bool guest_sys_in_window(const struct guest_sys *gs, uint64_t g, uint64_t len)
 {
@@ -42,11 +49,16 @@ bool guest_sys_ok(const struct guest_sys *gs, uint64_t g, uint64_t len, unsigned
 	return !gs->use_gmem || len == 0 || gmem_check((uint64_t)p, len, access) == 0;
 }
 
-int guest_sys_host_fd(const struct guest_sys *gs, uint64_t fd, unsigned stdio)
+static int host_fd(const struct guest_sys *gs, uint64_t fd, unsigned stdio)
 {
 	if (fd < 3) return ((stdio >> fd) & 1u) ? (int)fd : -1;
+	return fd < sizeof gs->fds && gs->fds[fd] ? (int)fd : -1;
+}
+
+int guest_sys_host_fd(const struct guest_sys *gs, uint64_t fd, unsigned stdio)
+{
 	fd_lock();
-	const int r = fd < sizeof gs->fds && gs->fds[fd] ? (int)fd : -1;
+	const int r = host_fd(gs, fd, stdio);
 	fd_unlock();
 	return r;
 }
@@ -64,18 +76,24 @@ bool guest_sys_shares_stdio(const struct guest_sys *gs, uint64_t fd)
 	return r;
 }
 
-int guest_sys_own_fd(struct guest_sys *gs, int hfd, uint64_t *ret)
+static int own_fd(struct guest_sys *gs, int hfd, uint64_t *ret)
 {
 	if (hfd < 0 || (size_t)hfd >= sizeof gs->fds) {
 		if (hfd >= 0) close(hfd);
 		return EMFILE;
 	}
-	fd_lock();
 	gs->fds[hfd] = true;
 	gs->stdio_dup[hfd] = false;
-	fd_unlock();
 	*ret = (uint64_t)hfd;
 	return 0;
+}
+
+int guest_sys_own_fd(struct guest_sys *gs, int hfd, uint64_t *ret)
+{
+	fd_lock();
+	const int r = own_fd(gs, hfd, ret);
+	fd_unlock();
+	return r;
 }
 
 static bool is_dev_fd_path(const char *p)
@@ -145,19 +163,23 @@ int guest_sys_openat(struct guest_sys *gs, uint64_t dirfd_arg, const char *path,
 	return guest_sys_own_fd(gs, fd, ret);
 }
 
-static int close_locked(struct guest_sys *gs, uint64_t fd_arg)
-{
-	int fd = guest_sys_host_fd(gs, fd_arg, 0);
-	if (fd < 0) return EBADF;
-	gs->fds[fd] = false;
-	gs->stdio_dup[fd] = false;
-	return close(fd) != 0 ? errno : 0;
-}
-
 int guest_sys_close(struct guest_sys *gs, uint64_t fd_arg)
 {
 	fd_lock();
-	const int r = close_locked(gs, fd_arg);
+	fd_wait_free(fd_arg);
+	int fd = host_fd(gs, fd_arg, 0);
+	if (fd < 0) {
+		fd_unlock();
+		return EBADF;
+	}
+	/* gone from the table first: nothing may use a number that is being closed */
+	gs->fds[fd] = false;
+	gs->stdio_dup[fd] = false;
+	g_fd_busy[fd] = true;
+	fd_unlock();
+	const int r = close(fd) != 0 ? errno : 0;
+	fd_lock();
+	fd_done((uint64_t)fd);
 	fd_unlock();
 	return r;
 }
@@ -165,12 +187,12 @@ int guest_sys_close(struct guest_sys *gs, uint64_t fd_arg)
 static int dup_locked(struct guest_sys *gs, uint64_t fd_arg, uint64_t *ret)
 {
 	uint64_t a = (uint32_t)fd_arg;
-	int fd = guest_sys_host_fd(gs, a, 7);
+	int fd = host_fd(gs, a, 7);
 	if (fd < 0) return EBADF;
-	bool alias = guest_sys_shares_stdio(gs, a);
+	bool alias = shares_stdio(gs, a);
 	fd = dup(fd);
 	if (fd < 0) return errno;
-	int err = guest_sys_own_fd(gs, fd, ret);
+	int err = own_fd(gs, fd, ret);
 	if (!err) gs->stdio_dup[fd] = alias;
 	return err;
 }
@@ -183,33 +205,56 @@ int guest_sys_dup(struct guest_sys *gs, uint64_t fd_arg, uint64_t *ret)
 	return r;
 }
 
-static int dup2_locked(struct guest_sys *gs, uint64_t old_arg, uint64_t new_arg, uint64_t *ret)
+int guest_sys_dup2(struct guest_sys *gs, uint64_t old_arg, uint64_t new_arg, uint64_t *ret)
 {
 	uint64_t from = (uint32_t)old_arg, to = (uint32_t)new_arg;
-	int fd = guest_sys_host_fd(gs, from, 7);
-	if (fd < 0 || to < 3 || to >= sizeof gs->fds || (!gs->fds[to] && fcntl((int)to, F_GETFD) != -1)) return EBADF;
-	bool alias = guest_sys_shares_stdio(gs, from);
-	if (dup2(fd, (int)to) < 0) return errno;
+	int err = 0;
+	fd_lock();
+	fd_wait_free(to);
+	int fd = host_fd(gs, from, 7);
+	if (fd < 0 || to < 3 || to >= sizeof gs->fds || (!gs->fds[to] && fcntl((int)to, F_GETFD) != -1)) {
+		fd_unlock();
+		return EBADF;
+	}
+	bool alias = shares_stdio(gs, from);
+	if (from != to && fcntl((int)to, F_GETFD) == -1) { /* nothing to close, so nothing to wait for */
+		if (dup2(fd, (int)to) < 0) err = errno;
+	} else if (from != to) {
+		/* A private copy of the source, so that only the target is held while dup2 waits: a close of the source, or a
+		 * dup2 the other way round, goes on. It keeps that file open as long. */
+		int copy = fcntl(fd, F_DUPFD_CLOEXEC, (int)sizeof gs->fds);
+		if (copy < 0) copy = fcntl(fd, F_DUPFD_CLOEXEC, 3); /* the descriptor limit is no higher than the table */
+		if (copy < 0) {
+			err = errno;
+		} else {
+			const bool was = gs->stdio_dup[to];
+			gs->stdio_dup[to] = was || alias; /* the stricter of the two while it may be either */
+			g_fd_busy[to] = true;
+			fd_unlock();
+			if (dup2(copy, (int)to) < 0) err = errno;
+			close(copy);
+			fd_lock();
+			gs->stdio_dup[to] = was;
+			fd_done(to);
+		}
+	}
+	if (err) {
+		fd_unlock();
+		return err;
+	}
 	gs->fds[to] = true;
 	gs->stdio_dup[to] = alias;
 	*ret = to;
-	return 0;
-}
-
-int guest_sys_dup2(struct guest_sys *gs, uint64_t old_arg, uint64_t new_arg, uint64_t *ret)
-{
-	fd_lock();
-	const int r = dup2_locked(gs, old_arg, new_arg, ret);
 	fd_unlock();
-	return r;
+	return 0;
 }
 
 static int pipe_locked(struct guest_sys *gs, uint64_t *r0, uint64_t *r1)
 {
 	int p[2], err;
 	if (pipe(p) != 0) return errno;
-	if ((err = guest_sys_own_fd(gs, p[0], r0))) { close(p[1]); return err; }
-	if ((err = guest_sys_own_fd(gs, p[1], r1))) { gs->fds[p[0]] = false; close(p[0]); return err; }
+	if ((err = own_fd(gs, p[0], r0))) { close(p[1]); return err; }
+	if ((err = own_fd(gs, p[1], r1))) { gs->fds[p[0]] = false; close(p[0]); return err; }
 	return 0;
 }
 
@@ -239,15 +284,15 @@ static int fcntl_check_locked(struct guest_sys *gs, uint64_t fd_arg, int cmd, ui
 		abort();
 	}
 	uint64_t a = (uint32_t)fd_arg;
-	int fd = guest_sys_host_fd(gs, a, cmd == F_SETFD || cmd == F_SETFL ? 0 : 7);
-	if (fd < 0 || (cmd == F_SETFL && guest_sys_shares_stdio(gs, a))) return EBADF;
+	int fd = host_fd(gs, a, cmd == F_SETFD || cmd == F_SETFL ? 0 : 7);
+	if (fd < 0 || (cmd == F_SETFL && shares_stdio(gs, a))) return EBADF;
 	*out_fd = fd;
 	if (cmd == F_GETPATH) return 0;
 	int r = fcntl(fd, cmd, (int)arg);
 	if (r < 0) return errno;
 	if (cmd == F_DUPFD || cmd == F_DUPFD_CLOEXEC) {
-		bool alias = guest_sys_shares_stdio(gs, a);
-		int err = guest_sys_own_fd(gs, r, out_ret);
+		bool alias = shares_stdio(gs, a);
+		int err = own_fd(gs, r, out_ret);
 		if (!err) gs->stdio_dup[r] = alias;
 		return err;
 	}

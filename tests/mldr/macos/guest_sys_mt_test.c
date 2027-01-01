@@ -3,17 +3,23 @@
  * dup2, fcntl, pipe and close at once, the threads meeting on the same dup2 targets; afterwards the table lists what the
  * kernel has open. guest_sys_mt_test dup2|close|own_fd|host_fd: one writer of the table against a reader of it. After each
  * change the writer waits, through relaxed atomics, which order nothing, until the reader has looked; a lock missing from
- * that function is then a race in every run. */
+ * that function is then a race in every run.
+ * guest_sys_mt_test hang fifo|pty close|dup2|stdin, built without ThreadSanitizer: a close or dup2 of a descriptor with a
+ * read in progress, which macOS makes wait for the read, and what other threads must still be able to do meanwhile. */
 #include "guest_sys.h"
 #include "gmem.h"
 
+#include <errno.h>
 #include <fcntl.h>
+#include <mach/mach.h>
 #include <pthread.h>
+#include <signal.h>
 #include <sched.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdatomic.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #define THREADS 8
@@ -80,6 +86,124 @@ static int storm(void)
 	return 0;
 }
 
+#define CHECK(c, what) do { if (!(c)) { printf("FAIL: %s\n", what); fflush(stdout); _exit(1); } } while (0)
+
+static uint64_t g_r, g_w, g_src, g_null;
+static const char *g_op;
+static _Atomic int g_got, g_op_done, g_late_done;
+static int g_op_err, g_late_err;
+
+static void on_alarm(int sig)
+{
+	(void)sig;
+	static const char m[] = "FAIL: hang: a call that must not wait did\n";
+	(void)!write(1, m, sizeof m - 1);
+	_exit(3);
+}
+
+/* returns once the thread waits in the kernel or has set done */
+static void settle(pthread_t p, _Atomic int *done)
+{
+	for (int seen = 0; seen < 50 && !(done && atomic_load(done));) {
+		thread_basic_info_data_t info;
+		mach_msg_type_number_t n = THREAD_BASIC_INFO_COUNT;
+		usleep(1000);
+		/* a close that waits for a read is not interruptible */
+		const int waiting = !thread_info(pthread_mach_thread_np(p), THREAD_BASIC_INFO, (thread_info_t)&info, &n) &&
+		                    (info.run_state == TH_STATE_WAITING || info.run_state == TH_STATE_UNINTERRUPTIBLE);
+		seen = waiting ? seen + 1 : 0;
+	}
+}
+
+static void *blocked_reader(void *arg)
+{
+	char b[4];
+	(void)arg;
+	g_got = read((int)g_r, b, sizeof b) > 0;
+	return 0;
+}
+
+static void *blocked_op(void *arg)
+{
+	uint64_t out;
+	(void)arg;
+	g_op_err = strcmp(g_op, "close") ? guest_sys_dup2(&gs, g_src, g_r, &out) : guest_sys_close(&gs, g_r);
+	g_op_done = 1;
+	return 0;
+}
+
+static void *late_dup2(void *arg)
+{
+	uint64_t out;
+	(void)arg;
+	g_late_err = guest_sys_dup2(&gs, g_null, g_r, &out);
+	g_late_done = 1;
+	return 0;
+}
+
+static void open_pair(const char *kind)
+{
+	if (!strcmp(kind, "pty")) {
+		const int m = posix_openpt(O_RDWR | O_NOCTTY);
+		CHECK(m >= 0 && !grantpt(m) && !unlockpt(m), "no pty");
+		CHECK(!guest_sys_own_fd(&gs, m, &g_w), "own the master");
+		CHECK(!guest_sys_open(&gs, ptsname(m), O_RDWR | O_NOCTTY, 0, &g_r), "open the slave");
+	} else {
+		char path[1024];
+		const char *dir = getenv("TMPDIR");
+		snprintf(path, sizeof path, "%s/gsmt-fifo.%d", dir ? dir : "/tmp", (int)getpid());
+		CHECK(!mkfifo(path, 0600), "mkfifo");
+		const int w = open(path, O_RDWR);
+		CHECK(w >= 0 && !guest_sys_own_fd(&gs, w, &g_w), "open the fifo to write");
+		CHECK(!guest_sys_open(&gs, path, O_RDONLY, 0, &g_r), "open the fifo to read");
+		unlink(path);
+	}
+}
+
+static int hang(const char *kind, const char *op)
+{
+	pthread_t reader_t, op_t, late_t;
+	uint64_t a, b, out;
+	int hfd;
+	g_op = op;
+	signal(SIGALRM, on_alarm);
+	alarm(20);
+	open_pair(kind);
+	CHECK(!guest_sys_open(&gs, "/dev/null", O_RDONLY, 0, &g_null), "open");
+	CHECK(!guest_sys_open(&gs, "/dev/null", O_RDONLY, 0, &g_src), "open");
+	if (!strcmp(op, "stdin")) g_src = 0;
+	CHECK(!pthread_create(&reader_t, 0, blocked_reader, 0), "thread");
+	settle(reader_t, 0);
+	CHECK(!pthread_create(&op_t, 0, blocked_op, 0), "thread");
+	settle(op_t, &g_op_done);
+	CHECK(!g_op_done, "the close or dup2 did not wait for the read: nothing was tested");
+	/* everything here must return with the read still in progress */
+	CHECK(guest_sys_host_fd(&gs, g_w, 0) == (int)g_w, "look-up");
+	CHECK(!strcmp(op, "stdin") ? guest_sys_shares_stdio(&gs, g_r) : !guest_sys_shares_stdio(&gs, g_w),
+	      "an alias of stdio in flight passes as ordinary");
+	CHECK(!guest_sys_dup(&gs, g_w, &a) && !guest_sys_close(&gs, a), "dup");
+	CHECK(!guest_sys_fcntl_check(&gs, g_w, F_DUPFD, 3, "pc", 0, &hfd, &a) && !guest_sys_close(&gs, a), "F_DUPFD");
+	CHECK(!guest_sys_fcntl_check(&gs, g_w, F_GETFL, 0, "pc", 0, &hfd, &a), "F_GETFL");
+	CHECK(!guest_sys_fcntl_check(&gs, g_w, F_SETFL, a, "pc", 0, &hfd, &b), "F_SETFL");
+	CHECK(!guest_sys_fcntl_check(&gs, g_w, F_SETFD, FD_CLOEXEC, "pc", 0, &hfd, &a), "F_SETFD");
+	CHECK(!guest_sys_pipe(&gs, &a, &b) && !guest_sys_close(&gs, a) && !guest_sys_close(&gs, b), "pipe");
+	CHECK(!guest_sys_dup2(&gs, g_w, TARGET, &out) && !guest_sys_close(&gs, TARGET), "dup2 to another number");
+	if (strcmp(op, "stdin")) CHECK(!guest_sys_close(&gs, g_src), "close of the source");
+	CHECK(!pthread_create(&late_t, 0, late_dup2, 0), "thread");
+	settle(late_t, &g_late_done);
+	CHECK(guest_sys_host_fd(&gs, g_w, 0) == (int)g_w, "look-up"); /* the late dup2 holds nothing while it waits */
+	CHECK(write((int)g_w, "x\n", 2) == 2, "write");
+	pthread_join(reader_t, 0);
+	pthread_join(op_t, 0);
+	pthread_join(late_t, 0);
+	CHECK(g_got, "the read got nothing");
+	CHECK(!g_op_err, "the waiting close or dup2 failed");
+	CHECK(!g_late_err, "the dup2 onto a number that was being closed failed");
+	CHECK(gs.fds[g_r] && fcntl((int)g_r, F_GETFD) != -1 && !guest_sys_shares_stdio(&gs, g_r), "table after");
+	printf("ok guest_sys_mt hang %s %s\n", kind, op);
+	return 0;
+}
+
 static void *worker(void *arg)
 {
 	const uint64_t to = TARGET + (uintptr_t)arg % (THREADS / 2);
@@ -105,6 +229,7 @@ int main(int argc, char **argv)
 	pthread_t p[THREADS];
 	int open_before[sizeof gs.fds];
 	alarm(120);
+	if (argc == 4 && !strcmp(argv[1], "hang")) return hang(argv[2], argv[3]);
 	if (argc > 1) {
 		g_storm = argv[1];
 		return storm();
