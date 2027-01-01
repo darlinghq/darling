@@ -751,7 +751,7 @@ if (TARGET iigs_guest)
 		${DARLING_TEST_RUNNER} $<TARGET_FILE:iigs_host_audio_i386>)
 	set_tests_properties(iigs_host_audio_recording_i386 PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
 	# The managers, on the classic screen in both modes of the Super Hi-Res screen; needs a display
-	foreach (test IN ITEMS windows lineedit controls menus dialogs alert_window scrap standard_file)
+	foreach (test IN ITEMS windows lineedit controls menus dialogs alert_window scrap standard_file print)
 		set(target iigs_${test}_i386)
 		add_darling_executable(${target} ARCHS i386 SOURCES "${CMAKE_SOURCE_DIR}/tests/iigs/check_${test}.c" $<TARGET_OBJECTS:iigs_guest>)
 		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/frameworks/Carbon/IIgs")
@@ -2219,6 +2219,14 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET CloudKit_x86_64 AND TARGET swiftCloudKit AN
 	add_test(NAME cloudkitcode_swift_x86_64
 		COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:cloudkitcode_swift_x86_64>)
 	set_tests_properties(cloudkitcode_swift_x86_64 PROPERTIES TIMEOUT 120)
+endif()
+
+# The functions of GeoServicesCore
+if (TARGET GeoServicesCore AND DARLING_ARCHS_64BIT)
+	darling_guest_test(geoservicescore ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(geoservicescore_${arch} GeoServicesCore)
+	endforeach()
 endif()
 
 # The Swift API of DeviceRegulatoryInfo
@@ -6119,6 +6127,20 @@ if (TARGET Mail AND DARLING_ARCHS_64BIT)
 		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
 	endforeach()
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target mail_mailbox_library_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/mail_mailbox_library.m)
+		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/private-frameworks/Mail/include"
+			"${CMAKE_SOURCE_DIR}/src/private-frameworks/MailCore/include"
+			"${CMAKE_SOURCE_DIR}/src/private-frameworks/EmailDaemon/include"
+			"${CMAKE_SOURCE_DIR}/src/private-frameworks/Email/include"
+			"${CMAKE_SOURCE_DIR}/src/private-frameworks/EmailFoundation/include"
+			"${CMAKE_SOURCE_DIR}/src/private-frameworks/AppleAccount/include")
+		target_compile_options(${target} PRIVATE -fno-objc-arc)
+		target_link_libraries(${target} system objc Foundation MailCore EmailDaemon Email Mail)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
 endif()
 # AppAnalytics: when events are sent and what is in them
 if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftAppAnalytics)
@@ -9736,3 +9758,12 @@ endif()
 if (TARGET qd_window_screen_rewrite_i386)
 	set_property(TARGET qd_window_screen_rewrite_i386 APPEND_STRING PROPERTY LINK_FLAGS " -Wl,-sdk_version,10.5")
 endif()
+
+# These tests empty and fill the general pasteboard, which all programs of a session share, so they run one at a time. This is last, after
+# all tests of this directory.
+get_property(clipboard_tests DIRECTORY PROPERTY TESTS)
+foreach (test IN LISTS clipboard_tests)
+	if (test MATCHES "^(iigs_scrap|iigs_documents|iigs_launcher|classic_scrap[0-9a-z_]*|classic_foreign_scrap|classic_text_edit|carbon_load_scrap|carbonlib_legacy_calls|pasteboard_interop|pasteboard_nspasteboard_interop|pboard_nodisplay|pdfkit_view_selection|finder_commands|finder_context_menu|uikit_input_text)(_.*)?$")
+		set_property(TEST ${test} APPEND PROPERTY RESOURCE_LOCK clipboard)
+	endif()
+endforeach()

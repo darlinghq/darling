@@ -233,7 +233,7 @@ static uint16_t mount_volume(void *context, const struct iigs_mount_prompt *prom
 		}
 		at[12] = kinds[i];
 		memcpy(at + 13, text, text[0] + 1u);
-		at += 14 + (text[0] | 1u);
+		at += 14 + ((text[0] + 1u) & ~1u); /* the next item begins at an even place */
 	}
 	Handle items = NewHandle(at - list);
 	if (!items)

@@ -976,13 +976,27 @@ static void clear_screen(struct iigs_qd *qd, uint16_t color)
 		iigs_guest_write(qd->memory, IIGS_SCREEN + y * IIGS_SCREEN_ROW, row, sizeof(row));
 }
 
+/* GrafOn and GrafOff (Toolbox Reference 2, chapter 16) move the switch of the Super Hi-Res display, which a program may use without
+ * QDStartUp: bit 7 of the New-Video register, with bit 6 for the picture in one piece of memory (Hardware Reference).
+ */
+static void show_screen(struct iigs_qd *qd, bool on)
+{
+	struct iigs_memory *memory = qd->memory;
+	const uint32_t NEW_VIDEO = 0xe0c029;
+	qd->shown = on;
+	if (!memory->io_read || !memory->io_write)
+		return;
+	uint8_t value = memory->io_read(memory->context, NEW_VIDEO);
+	memory->io_write(memory->context, NEW_VIDEO, on ? value | 0xc0 : value & ~0x80);
+}
+
 static uint16_t screen(struct iigs_invocation *call)
 {
 	struct iigs_qd *qd = qd_of(call);
 	if (function(call) == 0x15)
 		clear_screen(qd, (uint16_t)call->arguments[0]);
 	else
-		qd->shown = function(call) == 0x0a;
+		show_screen(qd, function(call) == 0x0a);
 	return 0;
 }
 
@@ -1080,7 +1094,10 @@ static uint16_t shut_down(struct iigs_invocation *call)
 	release(qd);
 	qd->started = false;
 	/* System 6.0.1 Reference, "Clarifications of Previous QuickDraw II Documentation": bit 8 leaves the screen on. */
-	qd->shown = (qd->master_scb & 0x100) != 0;
+	if (qd->master_scb & 0x100)
+		qd->shown = true;
+	else
+		show_screen(qd, false);
 	return 0;
 }
 
