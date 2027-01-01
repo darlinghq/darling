@@ -65,5 +65,13 @@ mut wait-gone-reads-handle client/dh_client.c '/^static int32_t lost/s/: DH_E_PR
 mut wait-own-close-reads-gone client/dh_client_chan.c 's/{ dh_bell_ring(c->rx\[which\]); return DH_E_HANDLE; }/{ dh_bell_ring(c->rx[which]); return DH_E_PROVIDER_GONE; }/' policy 'dh_disconnect: both end'
 mut wait-policy-reads-gone client/dh_client.c 's/return s->notice ? DH_E_DISCONNECTED : DH_E_PROVIDER_GONE;/return DH_E_PROVIDER_GONE;/' policy 'closes the connection by policy'
 mut add-no-recheck client/dh_client_chan.c 's/if (!r && (r = dh_conn_check(conn, 0))) { dh_cchan_remove(conn, ch); return r; }//' table 'add: (the connection ended|and no record)'
+mut table-drop-conn-first-only client/dh_client_chan.c '/^void dh_cchan_drop_conn/,/^}/s/^\tfor (;;) {$/\tfor (int once = 0; !once; once = 1) {/' table 'dh_disconnect closes every record'
+mut table-enter-ignores-conn client/dh_client_chan.c '/^dh_cchan \*dh_cchan_enter/,/^}/s/c->conn == conn && c->ch == ch/c->ch == ch/' table 'each is found by its own connection|two records'
+mut table-duplicate-ignores-conn client/dh_client_chan.c 's/if (o->conn == conn && o->ch == ch) r = DH_E_INVAL;/if (o->ch == ch) r = DH_E_INVAL;/' table 'same channel number on two connections'
+mut ring-no-conn-check client/dh_client_chan.c 's/if (r == DH_E_PROVIDER_GONE) { int32_t g = dh_conn_check(c->conn, 1); return g ? g : DH_E_HANDLE; }/if (r == DH_E_PROVIDER_GONE) return r;/' policy 'ring'
+mut ring-closing-unchecked client/dh_client_chan.c '/^int32_t dh_cchan_ring/,/^}/s/if (dh_cchan_closing(c)) return DH_E_HANDLE;//' policy 'ring: after this process closed'
+mut wait-no-pass-on client/dh_client_chan.c 's/if (dh_cchan_closing(c)) { dh_bell_ring(c->rx\[which\]); return DH_E_HANDLE; }/if (dh_cchan_closing(c)) return DH_E_HANDLE;/' policy 'two waiters on one bell'
+mut wait-no-probe-at-zero client/dh_client_chan.c 's/if ((r = dh_conn_check(c->conn, 1))) return r;//' policy 'timeout 0'
+mut disconnect-no-notice-poll client/dh_client.c '/^int32_t dh_disconnect/,/^}/s/^\tpoll_notice(s);.*$//' policy 'dh_disconnect as the first call'
 echo "== $bad not red"
 [ "$bad" -eq 0 ]

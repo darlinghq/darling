@@ -830,6 +830,17 @@ static void table_cases(void)
 	}
 	tq[1] = MACH_PORT_NULL; dh_cchan_bell_free(&rq[1], &tq[1]);
 	expect("bell_free: a request to a dead port used the right up: the rest is the receive right", rf + (refs() - r0) * 10, 1);
+	{ // two connections, and two channels on one connection, in the table at once
+		uint32_t c2, v, md; int m1 = 0, m2 = 0, m3 = 0, f0 = atomic_load(&freed); dh_connect(DH_API_VERSION, 0, &c2, &v, &md);
+		int32_t st = dh_cchan_add(conn, 950, 0, 0, 0, 0, &m1, count_free) | dh_cchan_add(c2, 950, 0, 0, 0, 0, &m2, count_free) | dh_cchan_add(c2, 951, 0, 0, 0, 0, &m3, count_free);
+		dh_cchan *x = dh_cchan_enter(conn, 950), *y = dh_cchan_enter(c2, 950), *z = dh_cchan_enter(c2, 951);
+		expect("table: the same channel number on two connections is two records", st + (x && y && x != y) * 10, 10);
+		expect("table: each is found by its own connection", (x && dh_cchan_kind(x) == &m1) + 2 * (y && dh_cchan_kind(y) == &m2) + 4 * (z && dh_cchan_kind(z) == &m3), 7);
+		dh_cchan_leave(x); dh_cchan_leave(y); dh_cchan_leave(z);
+		dh_disconnect(c2); dh_cchan *w = dh_cchan_enter(conn, 950), *u = dh_cchan_enter(c2, 950), *t = dh_cchan_enter(c2, 951);
+		expect("table: dh_disconnect closes every record of its connection and none of another", (w != 0) + 2 * (u != 0) + 4 * (t != 0) + 10 * (atomic_load(&freed) - f0), 21);
+		if (w) dh_cchan_leave(w); dh_cchan_remove(conn, 950);
+	}
 	{ // dh_cchan_add against a dh_disconnect of its connection between the check and the link: the record must not stay on a dead connection
 		uint32_t c2, v, md; mach_port_t ar[2] = { 0, 0 }, at[2] = { 0, 0 }; int f0 = atomic_load(&freed), e2 = entries(), rr = refs();
 		dh_cchan_bell_new(&ar[0], &at[0]); mach_port_deallocate(T, at[0]); dh_region_create(&s, DH_REGION_UNIT);
@@ -887,12 +898,39 @@ static void policy_cases(void)
 		}
 		expect(way ? "two waiters, dh_disconnect: both end with DH_E_HANDLE" : "two waiters, the provider closes the connection by policy: both end with DH_E_DISCONNECTED", bad, 0);
 	}
-	bad = dh_test_rk_open(conn, RK_PROBE, 0, 0, 0, &ch) != DH_OK;
+	{ // a ring gives the reasons a wait gives
+		dh_reply_buf m; rk_destroy dd = { .h = { .msgh_size = sizeof dd, .msgh_id = RK_BASE + RK_DESTROY } }; uint32_t c2; dh_cchan *c;
+		bad = dh_test_rk_open(conn, 0, 1 << 20, 0, 0, &ch) != DH_OK; c = dh_cchan_enter(conn, ch); dd.handle = ch;
+		dh_call(conn, &dd.h, sizeof(rk_destroy_rep), 0, &m); nap_ms(200); // the provider closes this channel alone
+		int32_t g = dh_cchan_ring(c, 0), k = dh_conn_check(conn, 1);
+		expect("ring: the provider closed this channel alone: DH_E_HANDLE, the connection is fine", (g == DH_E_HANDLE) + 2 * (k == 0), 3);
+		dh_cchan_leave(c); dh_cchan_remove(conn, ch);
+		bad = dh_test_rk_open(conn, 0, 1 << 20, 0, 0, &ch) != DH_OK; c = dh_cchan_enter(conn, ch); dh_cchan_remove(conn, ch);
+		expect("ring: after this process closed the channel: DH_E_HANDLE", bad + 2 * (dh_cchan_ring(c, 0) == DH_E_HANDLE), 2); dh_cchan_leave(c);
+		int gone = 0, disc = 0, rg = 0, rd = 0; dh_disconnect(conn);
+		for (int i = 0; i < 50; i++) { // a policy disconnect, then a ring or a dh_disconnect as the first call
+			dh_connect(DH_API_VERSION, 0, &c2, &v, &md); conn = c2; dh_test_rk_open(conn, 0, 1 << 20, 0, 0, &ch); c = dh_cchan_enter(conn, ch); dh_test_rk_ctl(conn, ch, RK_DISC, 7, 0, 0);
+			if (i & 1) { int32_t r; for (long e = now_ms() + 2000; !(r = dh_cchan_ring(c, 0)) && now_ms() < e;) {} rg += r == DH_E_PROVIDER_GONE; rd += r == DH_E_DISCONNECTED; }
+			else nap_ms(60);
+			dh_cchan_leave(c); int32_t r = dh_disconnect(conn); if (!(i & 1)) { gone += r == DH_E_PROVIDER_GONE; disc += r == DH_E_DISCONNECTED; }
+		}
+		expect("ring as the first call after a policy disconnect: DH_E_DISCONNECTED every time", rg * 1000 + (rd != 25), 0);
+		expect("dh_disconnect as the first call after a policy disconnect: DH_E_DISCONNECTED every time", gone * 1000 + (disc != 25), 0);
+		dh_connect(DH_API_VERSION, 0, &conn, &v, &md);
+		bad = dh_test_rk_open(conn, RK_PROBE, 0, 0, 0, &ch) != DH_OK; // two waiters on one bell: the close wakes both at once, the second by the first's pass-on
+		struct wt p = WT(ch, 0, DH_WAIT_FOREVER), q = WT(ch, 0, DH_WAIT_FOREVER);
+		pthread_create(&p.th, 0, waiter, &p); pthread_create(&q.th, 0, waiter, &q); nap_ms(50); dh_cchan_remove(conn, ch);
+		bad += !(wait_done(&p, 20) && wait_done(&q, 15)); pthread_join(p.th, 0); pthread_join(q.th, 0);
+		expect("close: two waiters on one bell both end at once with DH_E_HANDLE", bad + (atomic_load(&p.r) != DH_E_HANDLE) + (atomic_load(&q.r) != DH_E_HANDLE), 0);
+	}
+	bad = dh_test_rk_open(conn, RK_PROBE, 0, 0, 0, &ch) != DH_OK; dh_cchan *dc = dh_cchan_enter(conn, ch); uint32_t ch2; bad += dh_test_rk_open(conn, 0, 1 << 20, 0, 0, &ch2) != DH_OK; dh_cchan *dc2 = dh_cchan_enter(conn, ch2);
 	struct wt a = WT(ch, 0, DH_WAIT_FOREVER), b = WT(ch, 1, 5000000);
 	pthread_create(&a.th, 0, waiter, &a); pthread_create(&b.th, 0, waiter, &b); nap_ms(50); kill(prov, SIGKILL);
 	bad += !(wait_done(&a, 5000) && atomic_load(&a.r) == DH_E_PROVIDER_GONE) + !(wait_done(&b, 5000) && atomic_load(&b.r) == DH_E_PROVIDER_GONE);
 	pthread_join(a.th, 0); pthread_join(b.th, 0);
 	expect("two waiters, the provider dies: both end with DH_E_PROVIDER_GONE, not DH_E_DISCONNECTED", bad, 0);
+	expect("the provider is dead: a wait with timeout 0 and a ring say DH_E_PROVIDER_GONE", (dh_cchan_wait(dc, 0, 0) == DH_E_PROVIDER_GONE) + 2 * (dh_cchan_ring(dc2, 0) == DH_E_PROVIDER_GONE), 3);
+	dh_cchan_leave(dc); dh_cchan_leave(dc2);
 }
 
 int main(int argc, char **argv)
