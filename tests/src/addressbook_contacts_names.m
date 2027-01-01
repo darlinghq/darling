@@ -342,8 +342,14 @@ static void checkStateSaving(void)
 	CHECK(proto != NULL);
 	if (!proto)
 		return;
-	Class cls = objc_getClass("ABGroupListController");
-	CHECK(cls != Nil && [cls conformsToProtocol: proto]);
+	const char *const names[] = { "ABGroupListController", "ABPersonListController" };
+	for (size_t i = 0; i < sizeof(names) / sizeof(*names); i++) {
+		Class cls = objc_getClass(names[i]);
+		if (cls == Nil || ![cls conformsToProtocol: proto]) {
+			printf("FAIL %s: does not conform to ABBookStateSaving\n", names[i]);
+			failures++;
+		}
+	}
 }
 
 int main(void)
