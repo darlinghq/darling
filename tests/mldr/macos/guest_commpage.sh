@@ -83,4 +83,5 @@ mutate "no check of the boot time at start" 'return "the commpage boot time does
 mutate "time of day and absolute time read apart" 'if (GUEST_COMMPAGE_TICKS() - a <= c->freq / 50000 || i == 999) {' 'if (GUEST_COMMPAGE_TICKS() >= a || i == 999) {'
 [ "$HOST_ARCH" = x86_64 ] || mutate "the zone read on the guest thread" 'return pthread_create(&t, NULL, guest_zone_thread, tz) || pthread_join(t, &failed) || failed;' '(void)t; (void)failed; return guest_zone_thread(tz) != NULL;' guest_zone.h
 [ "$HOST_ARCH" = x86_64 ] || mutate "gettimeofday with a zone for the time" 'return gettimeofday(tv, NULL);' 'struct timezone z; return gettimeofday(tv, &z);' guest_zone.h
+mutate "the zone never read" 'return gettimeofday(&tv, (struct timezone *)tz) ? tz : NULL;' 'return gettimeofday(&tv, NULL) ? tz : NULL;' guest_zone.h
 echo "guest_commpage: ok"

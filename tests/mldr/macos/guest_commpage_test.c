@@ -27,6 +27,7 @@ static int t_tod(struct timeval *tv);
 #include "host/ha_clock.h"
 #include "host/ha_page.h"
 #include "host/ha_cpu.h"
+#include <stdlib.h>
 #include <sys/wait.h>
 
 static uint64_t t_ticks(void) { return faked ? fake_abs + fake_skew : ha_clock_ticks(); }
@@ -215,9 +216,30 @@ static void *slot8_thread(void *mode)
 
 static int slot8_child(char *mode)
 {
+	if (!strcmp(mode, "value")) { /* the TZ rule set by zone_row is the source: 3 h 30 min east of Greenwich, no summer time */
+		struct timezone z = { 7, 7 };
+		if (guest_zone_read(&z)) return 4;
+		if (z.tz_minuteswest == -210 && z.tz_dsttime == 0) return 0;
+		printf("zone read: %d %d, TZ says -210 0\n", z.tz_minuteswest, z.tz_dsttime);
+		return 1;
+	}
 	pthread_t t;
 	void *r = (void *)4;
 	return pthread_create(&t, NULL, slot8_thread, mode) || pthread_join(t, &r) ? 4 : (int)(uintptr_t)r;
+}
+
+/* The zone's value, under a zone of the test's own, so that a host in UTC proves as much as any other. */
+static void zone_row(const char *self)
+{
+	int status = -1;
+	fflush(stdout);
+	const pid_t pid = fork();
+	if (pid == 0) {
+		setenv("TZ", "XYZ-3:30", 1);
+		execl(self, self, "value", (char *)NULL);
+		_exit(5);
+	}
+	CHECK(pid > 0 && waitpid(pid, &status, 0) == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0);
 }
 
 static void slot8_rows(const char *self)
@@ -302,6 +324,7 @@ int main(int argc, char **argv)
 	clock_rows();
 	static _Alignas(16) uint8_t start[4096];
 	start_rows(start);
+	zone_row(argv[0]);
 	slot8_rows(argv[0]);
 
 	if (g_fail) { printf("guest_commpage_test: %d failures\n", g_fail); return 1; }

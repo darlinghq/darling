@@ -22,14 +22,14 @@ fi
 echo "  ok: production fex_host built without SANDBOX_BREACH"
 
 B="$FEX_OUT/build"
-link_canary() { # BUILD_DIR OUT_BIN
-	local bd="$1" bin="$2" flags libs
+link_canary() { # BUILD_DIR OUT_BIN [HOST_SOURCE]
+	local bd="$1" bin="$2" src="${3:-$FEX_DIR/fex_host.cpp}" flags libs
 	flags="$(ninja -C "$bd" -t commands FEXCore | grep 'Interface/Core/Core.cpp$' | sed -e 's|^[^ ]* ||' -e 's| -MD .*||' || true)"
 	[ -n "$flags" ] || { echo "FAIL: cannot read FEXCore compile flags from $bd"; exit 2; }
 	libs="$(find "$bd" -name '*.a' ! -name 'libJemallocLibs.a' | sort | tr '\n' ' ')"
 	# shellcheck disable=SC2086
-	eval c++ "$flags" -DFEX_SANDBOX_CANARY_TEST -I'"$MLDR"' -Wno-unused-parameter -fno-color-diagnostics \
-		-o '"$bin"' '"$FEX_DIR/fex_host.cpp"' '"$FEX_OUT/macho_map.o"' '"$FEX_OUT/gmem.o"' \
+	eval c++ "$flags" -DFEX_SANDBOX_CANARY_TEST -I'"$MLDR"' -I'"$FEX_DIR"' -Wno-unused-parameter -fno-color-diagnostics \
+		-o '"$bin"' '"$src"' '"$FEX_OUT/macho_map.o"' '"$FEX_OUT/gmem.o"' \
 		'"$FEX_OUT/binder.o"' '"$FEX_OUT/guest_sys.o"' '"$FEX_OUT/winalloc.o"' $libs 2>"$bin.log" || { cat "$bin.log"; exit 2; }
 	codesign -s - -f "$bin" 2>/dev/null
 }
@@ -108,22 +108,39 @@ echo "  ok: mutation 'redirect_removed' faulted at the commpage (rc=70)"
 
 
 # 5. The host's timebase offset left out of patch 0004: the guest's clock leaves the host's (a host that has slept).
-cp "$FEX_OUT/fex-src-patched/$MEM" "$MSRC/$MEM"
-ALU="FEXCore/Source/Interface/Core/JIT/ALUOps.cpp"
-sed -i '' -e 's|add(ARMEmitter::Size::i64Bit, GetReg(Node), GetReg(Node), TMP2);|// mutated|' "$MSRC/$ALU"
-cmp -s "$FEX_OUT/fex-src-patched/$ALU" "$MSRC/$ALU" && { echo "FAIL: mutation offset_left_out changed nothing"; exit 6; }
-ninja -C "$MB" -j"${JOBS:-4}" >"$SB/mut-offset.build" 2>&1 || { tail -30 "$SB/mut-offset.build"; exit 6; }
-link_canary "$MB" "$SB/fex_canary_offset"
-rc=0
-perl -e 'alarm 25; exec @ARGV' "$SB/fex_canary_offset" --libsystem "$X86/lib/libSystem.B.dylib" "$X86/g/commpage" clock >"$SB/m_offset.out" 2>"$SB/m_offset.err" || rc=$?
-cp "$FEX_OUT/fex-src-patched/$ALU" "$MSRC/$ALU"
-[ "$rc" = 52 ] || { echo "FAIL: the clock row passes without the offset (rc=$rc): $(cat "$SB/m_offset.err")"; exit 6; }
-echo "  ok: mutation 'offset_left_out' failed the guest's clock row (rc=52)"
+# On a host that has not slept since it booted the offset is 0, and leaving it out changes nothing.
+printf '%s\n' '#include <stdio.h>' '#include "host/ha_clock.h"' \
+	'int main(void) { printf("%llu\n", *(const volatile unsigned long long *)HA_CLOCK_OFFSET_ADDR); return 0; }' >"$SB/offset.c"
+cc -I"$MLDR" -o "$SB/offset" "$SB/offset.c"
+offset="$("$SB/offset")"
+if [ "$offset" = 0 ]; then
+	echo "  SKIPPED: mutation 'offset_left_out': this host's timebase offset is 0 (it has not slept since it booted)"
+else
+	cp "$FEX_OUT/fex-src-patched/$MEM" "$MSRC/$MEM"
+	ALU="FEXCore/Source/Interface/Core/JIT/ALUOps.cpp"
+	sed -i '' -e 's|add(ARMEmitter::Size::i64Bit, GetReg(Node), GetReg(Node), TMP2);|// mutated|' "$MSRC/$ALU"
+	cmp -s "$FEX_OUT/fex-src-patched/$ALU" "$MSRC/$ALU" && { echo "FAIL: mutation offset_left_out changed nothing"; exit 6; }
+	ninja -C "$MB" -j"${JOBS:-4}" >"$SB/mut-offset.build" 2>&1 || { tail -30 "$SB/mut-offset.build"; exit 6; }
+	link_canary "$MB" "$SB/fex_canary_offset"
+	rc=0
+	perl -e 'alarm 25; exec @ARGV' "$SB/fex_canary_offset" --libsystem "$X86/lib/libSystem.B.dylib" "$X86/g/commpage" clock >"$SB/m_offset.out" 2>"$SB/m_offset.err" || rc=$?
+	cp "$FEX_OUT/fex-src-patched/$ALU" "$MSRC/$ALU"
+	[ "$rc" = 52 ] || { echo "FAIL: the clock row passes without the offset (rc=$rc): $(cat "$SB/m_offset.err")"; exit 6; }
+	echo "  ok: mutation 'offset_left_out' failed the guest's clock row (rc=52)"
+fi
 
 # 6. The production sources again: the guest reads and sets its clock, and its thread's TSD slot 8 stays 0.
 rc=0
 perl -e 'alarm 25; exec @ARGV' "$SB/fex_host_canary" --libsystem "$X86/lib/libSystem.B.dylib" "$X86/g/commpage" clock >"$SB/clock.out" 2>"$SB/clock.err" || rc=$?
 { [ "$rc" = 12 ] && grep -qxF 'fex_host: guest thread slot 8 = 0x0' "$SB/clock.err"; } || { echo "FAIL: clock rows or slot 8 (rc=$rc): $(cat "$SB/clock.err")"; exit 4; }
 grep -F 'slot 8' "$SB/clock.err"
+# The planted defect of that row: the zone read on the guest's own thread, as the first zone call of the process.
+sed 's/if (guest_zone_read(&g_zone)) die/if (guest_zone_thread(\&g_zone)) die/' "$FEX_DIR/fex_host.cpp" >"$SB/fex_host_zone.cpp"
+! cmp -s "$FEX_DIR/fex_host.cpp" "$SB/fex_host_zone.cpp" || { echo "FAIL: mutation zone_on_guest_thread changed nothing"; exit 6; }
+link_canary "$B" "$SB/fex_canary_zone" "$SB/fex_host_zone.cpp"
+rc=0
+perl -e 'alarm 25; exec @ARGV' "$SB/fex_canary_zone" --libsystem "$X86/lib/libSystem.B.dylib" "$X86/g/commpage" clock >"$SB/m_zone.out" 2>"$SB/m_zone.err" || rc=$?
+{ [ "$rc" = 12 ] && grep -qE '^fex_host: guest thread slot 8 = 0x[1-9a-f][0-9a-f]*$' "$SB/m_zone.err"; } || { echo "FAIL: mutation zone_on_guest_thread left slot 8 at 0 (rc=$rc): $(cat "$SB/m_zone.err")"; exit 6; }
+echo "  ok: mutation 'zone_on_guest_thread' wrote slot 8: $(grep -F 'slot 8' "$SB/m_zone.err")"
 
 echo "fex_sandbox OK"
