@@ -2592,6 +2592,8 @@ static const struct sys32_entry g_table[EMU_SYSCALL32_MAX] = {
 	CUSTOM(180, "pread64", sys_pread64),
 	CUSTOM(181, "pwrite64", sys_pwrite64),
 	DIRECT_BUF(183, "getcwd", SYS_getcwd, 0, 1),
+	DIRECT(184, "capget", SYS_capget),
+	DIRECT(185, "capset", SYS_capset),
 	CUSTOM(191, "ugetrlimit", sys_ugetrlimit),
 	CUSTOM(187, "sendfile", sys_sendfile),
 	CUSTOM(239, "sendfile64", sys_sendfile64),
