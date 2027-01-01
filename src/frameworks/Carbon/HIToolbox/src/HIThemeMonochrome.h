@@ -32,6 +32,11 @@
 // track call (drawing, parts, hit testing, thumb positions) takes it, so that what is drawn is what is hit.
 #define kHIThemeMonochromeScrollBar ((ThemeTrackKind) 0x7F00)
 
+// An attribute of HIThemeTrackDrawInfo that only the Control Manager passes, for a port with a colour table (8 bits or less): the
+// body of the scroll bar is the lightest gray of the standard colour table, EEEEEE. Its gradient would become bands of the
+// nearest colours of the table, among them colours that the program animates.
+#define kHIThemeTrackIndexedColors ((ThemeTrackAttributes) 0x8000)
+
 // Draws a push button, check box, radio button or pop-up button of the monochrome form in its bounds and gives the
 // rectangle of its title. paramErr for the other kinds.
 OSStatus _HIThemeDrawMonochromeButton(const HIRect *inBounds, const HIThemeButtonDrawInfo *inDrawInfo, CGContextRef inContext, HIRect *outLabelRect);

@@ -3224,6 +3224,14 @@ static bool monochromeOf(ControlRef c)
 #endif
 }
 
+// Whether the pixels of the window's port are indexes into a colour table
+static bool hasIndexedColors(ControlRef c)
+{
+	SInt16 depth = c->window ? _HIWindowPortDepth(c->window) : 0;
+
+	return depth > 0 && depth <= 8;
+}
+
 static ThemeDrawState drawStateOf(ControlRef c, bool pressed)
 {
 	bool active = c->activated && windowIsActive(c) && !hiliteInactive(c);
@@ -4041,6 +4049,8 @@ static void trackInfoOf(ControlRef c, HIThemeTrackDrawInfo* info)
 			info->kind = kHIThemeMonochromeScrollBar;
 		else if (!c->showsArrows)
 			info->attributes |= kThemeTrackNoScrollBarArrows;
+		if (!mono && hasIndexedColors(c))
+			info->attributes |= kHIThemeTrackIndexedColors;
 		info->trackInfo.scrollbar.viewsize = c->viewSize;
 		switch (c->hilite)
 		{
