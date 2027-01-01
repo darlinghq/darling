@@ -11,6 +11,7 @@
 #include <string.h>
 #include <malloc/malloc.h>
 #include <sys/mman.h>
+#include <sys/sysctl.h>
 #include <unistd.h>
 #include "dh_draw.h"
 
@@ -375,15 +376,23 @@ static void test_hostile(void) {
 }
 
 // ---- surfaces held across resizes, several windows, main stalled or running on another thread ----
-typedef struct win { dhw_region *r; dhd *d; IOSurfaceRef last; uint32_t seed; } win;
+typedef struct win { dhw_region *r; dhd *d; IOSurfaceRef last; IOSurfaceRef q[128]; int nq, keep, failn, failskip; } win;
 static uint64_t wo_clk(void *c) { (void)c; static uint64_t n; return __atomic_add_fetch(&n, 1000000000ull, __ATOMIC_RELAXED); } // thread safe: several windows on several threads
-static void wo_ho(void *c, IOSurfaceRef s, uint32_t w, uint32_t h, uint32_t sc) { (void)w; (void)h; (void)sc; win *x = c; if (x->last) CFRelease(x->last); x->last = s; }
+static void wo_ho(void *c, IOSurfaceRef s, uint32_t w, uint32_t h, uint32_t sc) {
+	(void)w; (void)h; (void)sc; win *x = c;
+	if (x->keep && x->nq < 128) x->q[x->nq++] = s; else if (x->last) CFRelease(x->last); // keep: every hand-over waits for wset, as with a slow main
+	x->last = s;
+	if (dhd_mu_held(x->d)) ho_bad++; // never inside the private lock
+}
+static int wfail(void *c) { win *x = c; if (x->failskip > 0) { x->failskip--; return 0; } if (x->failn > 0) { x->failn--; return 1; } return 0; }
+static uint32_t nwcreate, nwrelease_locked;
+static void wtrace(void *c, int ev) { win *x = c; if (ev == DHD_T_CREATE) __atomic_fetch_add(&nwcreate, 1, __ATOMIC_RELAXED); if (ev == DHD_T_RELEASE && dhd_mu_held(x->d)) __atomic_fetch_add(&nwrelease_locked, 1, __ATOMIC_RELAXED); }
 static win *wnew(uint32_t max, dhd_limit *lc, dhd_limit *lp, uint64_t (*clkfn)(void *)) {
 	win *x = calloc(1, sizeof *x); x->r = mkr(max, max);
-	dhd_cfg c = { x->r, max, max, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, lc, lp, { x, wo_ho, clkfn, 0 }, 0 };
-	x->d = dhd_new(&c); return x;
+	dhd_cfg c = { x->r, max, max, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, lc, lp, { x, wo_ho, clkfn, wtrace }, 0 };
+	x->d = dhd_new(&c); dhd_test_fail(x->d, wfail); return x;
 }
-static void wfree(win *x) { dhd_free(x->d); if (x->last) CFRelease(x->last); free(x); }
+static void wfree(win *x) { dhd_free(x->d); if (x->keep) for (int i = 0; i < x->nq; i++) CFRelease(x->q[i]); else if (x->last) CFRelease(x->last); free(x); }
 static int wpresent(win *x, uint32_t w, uint32_t h) {
 	dhd_result o; dhw_frame f = F(w, h, 0, 0, w, h);
 	x->r->w = w; x->r->h = h; x->r->scale_pct = 100; x->r->present_count++;
@@ -492,13 +501,16 @@ static void test_leak(void) { // blocks in use after 5 spans of 200 window lifet
 		if (i >= 200 && (i - 200) % 200 == 0) at[(i - 200) / 200] = (int64_t)blocks();
 		dhd_limit lc = { 1ull << 30, 0 }, tight = { one + one / 2, 0 }; win *x = wnew(64, &lc, 0, wo_clk), *y = wnew(64, &tight, 0, wo_clk);
 		wpresent(x, 64, 64); dhd_contents_set(x->d, x->last); wpresent(x, 64, 63); wpresent(y, 64, 64); // the second: a pair that does not fit
-		wfree(x); wfree(y);
+		win *z = wnew(64, &lc, 0, wo_clk); z->failskip = 1; z->failn = 1; wpresent(z, 64, 64); // the second surface of a pair fails: the first is given back
+		wfree(x); wfree(y); wfree(z);
 	}
 	at[5] = (int64_t)blocks(); int64_t least = at[1] - at[0];
 	for (int i = 1; i < 5; i++) if (at[i + 1] - at[i] < least) least = at[i + 1] - at[i];
 #if defined(__SANITIZE_ADDRESS__) || __has_feature(address_sanitizer)
 	least = 0; // the sanitizer's allocator does not report blocks in use
 #endif
+	int translated = 0; size_t tl = sizeof translated; sysctlbyname("sysctl.proc_translated", &translated, &tl, 0, 0);
+	if (translated == 1) least = 0; // Rosetta's translator allocates all the time; the native run checks this
 	CHECK("leak: 1,000 windows created, resized, refused and closed leave no blocks behind", least < 100);
 }
 static void test_misc(void) {
@@ -529,6 +541,80 @@ static void test_misc(void) {
 	R->lock_g = 0; clk_step = 500000;
 }
 
+// ---- progress: a window recovers when memory or main frees up, with nothing created on a refused retry ----
+static void wset(win *x, int i) { dhd_contents_set(x->d, x->q[i]); }
+static void wdrain(win *x) { for (int i = 0; i < x->nq; i++) { dhd_contents_set(x->d, x->q[i]); CFRelease(x->q[i]); } x->nq = 0; }
+static void wset_all(win *x) { if (x->keep) for (int i = 0; i < x->nq; i++) wset(x, i); else if (x->last) dhd_contents_set(x->d, x->last); }
+static int wretry(win *x, int n, int *tries) { // the caller's retry: dhd_draw(NULL) again and again (the clock is far ahead)
+	dhd_result o; int st = DHD_LATER;
+	for (*tries = 0; *tries < n; ) { st = dhd_draw(x->d, NULL, &o); (*tries)++; if (st == DHD_DREW) break; }
+	return st;
+}
+static int count_size(win *x, uint32_t w, uint32_t h) { int n = 0; for (uint32_t i = 0; i < 4; i++) { IOSurfaceRef s = dhd_peek(x->d, i); n += s && IOSurfaceGetWidth(s) == w && IOSurfaceGetHeight(s) == h; } return n; }
+static void test_progress(void) {
+	cur = "progress"; clk_step = 1000000000ull; int tries;
+	uint64_t a = (uint64_t)dhw_stride(64) * 64; dhd_limit lc = { 1ull << 40, 0 };
+	win *x = wnew(128, &lc, 0, wo_clk); x->keep = 1; // main lags: nothing is set until wset
+	wpresent(x, 64, 64); wset(x, 0); wpresent(x, 64, 64); wpresent(x, 80, 80); wpresent(x, 100, 100); wpresent(x, 80, 80);
+	for (int i = 1; i < x->nq; i++) wset(x, i);
+	int st = wretry(x, 1000, &tries);
+	CHECK("progress: going back to a size whose surfaces were let go draws within 5 retries", st == DHD_DREW && tries <= 5);
+	wfree(x);
+	x = wnew(64, 0, 0, wo_clk); x->keep = 1; wpresent(x, 64, 64); wpresent(x, 64, 64); // both surfaces handed over, main stalled
+	uint32_t ms[5] = { 0 }, wantms[5] = { 8, 16, 32, 64, 64 };
+	for (int i = 0; i < 5; i++) { dhd_result o; dhw_frame f = F(64, 64, 0, 0, 64, 64); x->r->present_count++; dhd_draw(x->d, &f, &o); ms[i] = o.status == DHD_LATER ? o.retry_ms : 0; }
+	CHECK("progress: the retry time of a stalled window grows 8, 16, 32, 64, 64 ms", !memcmp(ms, wantms, sizeof ms));
+	wfree(x);
+	uint64_t bytes = 0; dhd_limit lp = { 5 * a / 2, 0 }; x = wnew(128, 0, &lp, wo_clk); x->keep = 1;
+	wpresent(x, 64, 64); wset(x, 0); wpresent(x, 64, 64); wset(x, 1); wset_all(x);
+	uint32_t c0 = nwcreate; st = wpresent(x, 64, 63); // the new pair does not fit beside the old one: it starts on one surface
+	CHECK("progress: a pair that does not fit starts on one surface", st == DHD_DREW && lp.used <= lp.cap && dhd_live(x->d) >= 2);
+	int later = 0; for (int i = 0; i < 6; i++) { wset_all(x); later += wpresent(x, 64, 63) == DHD_LATER; }
+	CHECK("progress: main running again, the window gets its second surface and draws on", count_size(x, 64, 63) == 2 && wpresent(x, 64, 63) != DHD_LIMIT && lp.used <= lp.cap);
+	wfree(x); (void)bytes; (void)later; (void)c0;
+	lp = (dhd_limit){ 2 * a, 0 }; x = wnew(128, 0, &lp, wo_clk); // main idle, the cap is one pair
+	wpresent(x, 64, 64); wset_all(x); st = wpresent(x, 64, 63); c0 = nwcreate; int st2 = wretry(x, 1000, &tries);
+	CHECK("progress: a refused retry creates and throws away nothing", nwcreate - c0 <= 1 && (st == DHD_DREW || st == DHD_LATER) && st2 != DHD_ERR);
+	wfree(x);
+	// four windows fill the limit; one resizes. Its surface on screen stays counted, so it first makes one surface, then the second.
+	uint64_t u = (uint64_t)dhw_stride(128) * 128; lp = (dhd_limit){ 8 * u, 0 }; win *w[5];
+	for (int i = 0; i < 4; i++) { w[i] = wnew(128, 0, &lp, wo_clk); wpresent(w[i], 128, 128); wset_all(w[i]); wpresent(w[i], 128, 128); wset_all(w[i]); }
+	st = wpresent(w[0], 128, 120); wset_all(w[0]);
+	int ok = st == DHD_DREW; for (int i = 0; i < 6; i++) { wset_all(w[0]); ok += wpresent(w[0], 128, 120) == DHD_DREW; }
+	CHECK("progress: a window at a full limit resizes through one surface (4 windows, limit 8 surfaces)", ok >= 6 && lp.used <= lp.cap && dhd_live(w[0]->d) == 2);
+	w[4] = wnew(128, 0, &lp, wo_clk);
+	CHECK("progress: a window holding nothing while others hold the limit gets LIMIT", wpresent(w[4], 128, 128) == DHD_LIMIT);
+	wfree(w[1]);
+	CHECK("progress: it draws after another window closes", wretry(w[4], 1, &tries) == DHD_DREW || wpresent(w[4], 128, 128) == DHD_DREW);
+	for (int i = 0; i < 5; i++) if (i != 1) wfree(w[i]);
+	CHECK("progress: closing all gives every byte back", lp.used == 0);
+	// a creation that fails leaves no size without surfaces and no bytes counted
+	lc = (dhd_limit){ 1ull << 40, 0 }; x = wnew(128, &lc, 0, wo_clk); x->keep = 1;
+	wpresent(x, 64, 64); wset_all(x); wpresent(x, 64, 64); wset_all(x);
+	x->failn = 1; st = wpresent(x, 80, 80);
+	CHECK("progress: a failed creation is ERR and leaves the counted bytes as they were", st == DHD_ERR && lc.used == live_bytes(x));
+	wset_all(x);
+	CHECK("progress: the window draws again after a failed creation, at the new size and the old one", wretry(x, 5, &tries) == DHD_DREW && wpresent(x, 64, 64) != DHD_ERR);
+	wfree(x);
+	// a random walk over sizes, slow main and injected failures; afterwards every window draws again
+	lp = (dhd_limit){ 12 * a, 0 }; seed = 5; int bad = 0, drew_after = 0; uint32_t sz[4][2] = { { 64, 64 }, { 64, 62 }, { 64, 60 }, { 48, 48 } };
+	for (int i = 0; i < 4; i++) { w[i] = wnew(64, 0, &lp, wo_clk); w[i]->keep = 1; }
+	for (int s = 0; s < 600; s++) {
+		win *y = w[rnd() % 4]; uint32_t k = rnd() % 4;
+		if (rnd() % 2) wdrain(y); // main runs and takes what was handed over
+		y->failn = rnd() % 10 == 0;
+		wpresent(y, sz[k][0], sz[k][1]);
+		uint64_t sum = 0; for (int i = 0; i < 4; i++) { sum += live_bytes(w[i]); if (dhd_live(w[i]->d) > 4) bad++; }
+		if (lp.used != sum || lp.used > lp.cap) bad++;
+	}
+	for (int i = 0; i < 4; i++) { w[i]->failn = 0; wdrain(w[i]); }
+	for (int i = 0; i < 4; i++) { int r = DHD_LATER; for (int n = 0; n < 8 && r != DHD_DREW; n++) { wdrain(w[i]); r = wpresent(w[i], 64, 64 - (int)(i & 1)); } drew_after += r == DHD_DREW; }
+	CHECK("progress: random walk, counted bytes always equal the surfaces that exist and stay under the limit", bad == 0);
+	CHECK("progress: random walk, once the pressure ends every window draws again within 8 presents", drew_after == 4);
+	for (int i = 0; i < 4; i++) wfree(w[i]);
+	CHECK("progress: random walk, closing gives every byte back and no private lock was held in a callback or a release", lp.used == 0 && ho_bad == 0 && nwrelease_locked == 0);
+}
+
 static uint64_t tnow(void) { return clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW); }
 static uint64_t t_lock, t_hold;
 static void on_trace2(void *ctx, int ev) { on_trace(ctx, ev); if (ev == DHD_T_LOCKED) t_lock = tnow(); }
@@ -550,7 +636,7 @@ static void bench(uint32_t w, uint32_t h, uint32_t dw, uint32_t dh, const char *
 
 int main(void) {
 	signal(SIGSEGV, on_segv); signal(SIGBUS, on_segv);
-	test_basic(); test_damage(); test_owner(); test_order(); test_lock(); test_bad(); test_changed(); test_limit(); test_crc(); test_random(); test_threads(); test_hostile(); test_stall(); test_windows(); test_backoff(); test_main_thread(); test_counter(); test_leak(); test_misc();
+	test_basic(); test_damage(); test_owner(); test_order(); test_lock(); test_bad(); test_changed(); test_limit(); test_crc(); test_random(); test_threads(); test_hostile(); test_stall(); test_windows(); test_backoff(); test_main_thread(); test_counter(); test_leak(); test_misc(); test_progress();
 	if (getenv("DH_BENCH")) { cur = "bench"; bench(1440, 900, 1440, 900, "1440x900 whole frame"); bench(1440, 900, 64, 64, "1440x900 window"); bench(4096, 4096, 4096, 4096, "4096x4096 whole frame"); }
 	if (D) dhd_free(D);
 	printf("draw_test: %s\n", fails ? "FAILED" : "ok");

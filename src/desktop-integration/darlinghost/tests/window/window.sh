@@ -297,7 +297,7 @@ typedef struct { dh_win'
 		;;
 	draw)
 		[ ${#SAN[@]} -eq 0 ] && export DH_BENCH=1 # timings are only taken without a sanitizer
-		section draw draw_test 76
+		section draw draw_test 90
 		unset DH_BENCH
 		d() { mut draw_test dh_draw.c "$@"; }
 		d "damage: a surface gets the damage drawn into the other one too" 'd->sf[k].dmg = (box){ 0, 0, 0, 0 };' 'd->sf[0].dmg = d->sf[1].dmg = (box){ 0, 0, 0, 0 };'
@@ -333,10 +333,21 @@ typedef struct { dh_win'
 		d "limit: the damage kept pending is drawn" 'if (st != DHD_DREW) { o->status = st; return st; }' 'if (st != DHD_DREW) { memset(&d->pend, 0, sizeof d->pend); o->status = st; return st; }'
 		d "backoff: a guest that only resizes waits" 'if (d->streak >= 2 && now && now < d->next_resize)' 'if (0)'
 		d "stall: main never runs, alternating sizes: at most 4 surfaces live" '#define NS 4' '#define NS 8'
+		d "progress: a failed creation is ERR and leaves" '		unreserve2(d, n * each);
+		return st;' '		return st;'
+		d "progress: random walk, closing gives every byte back and no private lock" 'os_unfair_lock_unlock(&d->mu);
+	release_all(d, rel);
+	int st = grow(d, w, h);' 'release_all(d, rel);
+	os_unfair_lock_unlock(&d->mu);
+	int st = grow(d, w, h);'
+		d "progress: a window holding nothing while others hold the limit gets LIMIT" 'int why = live > have ? DHD_LATER : DHD_LIMIT;' 'int why = DHD_LATER;'
 		d "limit: a larger pair waits while the surface on screen is still counted" 'int why = live > have ? DHD_LATER : DHD_LIMIT;' 'int why = DHD_LIMIT;'
 		d "limit: a pair that can never fit is refused" '&& !have && live && reserve2' '&& !have && reserve2'
+		d "progress: main running again, the window gets its second surface" 'if (d->sw) grow(d, d->sw, d->sh);' ''
+		d "progress: the retry time of a stalled window grows" 'return 8u << s; }' 'return 8u + 0 * s; }'
 		d "stall: main never runs, alternating sizes: at most 4 surfaces live" 'if (s->state == S_FREE && (s->w != w || s->h != h)) empty_slot(d, i, rel);' 'if (s->s && (s->w != w || s->h != h)) empty_slot(d, i, rel);'
 		d "leak: 1,000 windows" 'if (dict) { s = IOSurfaceCreate(dict); CFRelease(dict); }' 'if (dict) { s = IOSurfaceCreate(dict); }'
+		d "leak: 1,000 windows" 'for (int i = 0; i < n; i++) if (ns[i]) CFRelease(ns[i]);' ''
 		muttsan draw_test dh_draw.c "a draw copies without the region lock" '		if (!lock_region(d)) {' '		if (!lock_region(d) && 0) {'
 		muttsan draw_test dh_draw.c "contents are set without the private lock" 'void dhd_contents_set(dhd *d, IOSurfaceRef s) {
 	os_unfair_lock_lock(&d->mu);' 'void dhd_contents_set(dhd *d, IOSurfaceRef s) {' '		break;
@@ -347,7 +358,6 @@ typedef struct { dh_win'
 }'
 		muttsan draw_test dh_draw.c "the limit counter is not atomic in reserve" '	do { if (n > l->cap || u > l->cap - n) return 0; } while (!__atomic_compare_exchange_n(&l->used, &u, u + n, 1, __ATOMIC_RELAXED, __ATOMIC_RELAXED));' '	if (n > l->cap || u > l->cap - n) return 0; l->used = u + n;'
 		muttsan draw_test dh_draw.c "the limit counter is not atomic" 'static void unreserve(dhd_limit *l, uint64_t n) { if (l) __atomic_fetch_sub(&l->used, n, __ATOMIC_RELAXED); }' 'static void unreserve(dhd_limit *l, uint64_t n) { if (l) l->used -= n; }'
-
 		;;
 	wdraw)
 		XSRC=(dh_window.c dh_region.c region_wrap.c mock_core.c dh_window_draw.c dh_draw.c)
