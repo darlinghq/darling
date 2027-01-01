@@ -14,7 +14,7 @@ its size and content digest, for a symlink its target. Extra lines follow an ent
 Directory sizes and atimes/ctimes are left out: they differ between two runs that did the same thing (an access time
 a guest sets is therefore not checked).
 Usage: difftree.py DIR [SNAPSHOT]   or   difftree.py --snapshot DIR   (prints the snapshot)
-   or  difftree.py --age DIR   (gives each entry its own fixed old time, whole seconds, the fixture copy of a run)
+   or  difftree.py --age DIR   (gives each entry its own fixed old time with a fraction of a second, the fixture copy of a run)
    or  difftree.py --clean DIR   (makes DIR removable by rm -rf, see Cleaner; exit 2: refused, nothing may be removed; 3: done, but entries are named on stderr; run as python3 -I -B)"""
 import ctypes, errno, hashlib, os, stat, struct, sys, time
 
@@ -118,11 +118,12 @@ def time_row(mtime, before, is_dir, start, end):
 AGE_BASE = 1000000000  # 2001-09-09 01:46:40 UTC: the first of the fixed old times of age()
 
 def age(root):
-    """Gives every entry under ROOT its own fixed old time, whole seconds, by the order of its path: files and links first, then
+    """Gives every entry under ROOT its own fixed old time, a whole second plus a fraction (odd nanoseconds, so no multiple
+    of a microsecond: a program that drops or rounds the fraction is seen), by the order of its path: files and links first, then
     directories from the deepest, so a directory's time is the last thing set. The same fixture always gets the same times,
     however long ago it was made, so a time a guest copies from one entry to another is the same value in every run."""
     entries = sorted(walk(root), key=lambda e: e[1])
-    times = {rel: (AGE_BASE + i) * 10**9 for i, (p, rel, st) in enumerate(entries)}
+    times = {rel: (AGE_BASE + i) * 10**9 + 123456701 + 2 * i for i, (p, rel, st) in enumerate(entries)}
     isdir = lambda e: stat.S_ISDIR(e[2].st_mode)
     for p, rel, st in sorted(entries, key=lambda e: (isdir(e), -e[1].count("/"))):
         os.utime(p, ns=(times[rel], times[rel]), follow_symlinks=False)
@@ -211,8 +212,8 @@ class Cleaner:
     saw, and changed with fchmod/fchflags on that descriptor; scandir reads the descriptor. Nothing is followed, so a
     directory swapped for a link, or for another directory, between the scan and the open is not entered. Files are
     never opened unless they carry uchg or uappnd (O_NOFOLLOW|O_NONBLOCK, O_SYMLINK for a link); the modes of files are
-    never changed, as a hard link shares them with names outside (the one exception: a mode-000 file with uappnd, all
-    of whose names are inside, has its flags cleared by name from inside its directory, as it cannot be opened). A directory on another
+    never changed, as a hard link shares them with names outside; a file that cannot be opened (mode 000) has its flags
+    cleared by name from inside its directory, and so has a directory that cannot be opened and has such flags. A directory on another
     device is a mount point: the clean exits 2 (refused) before it has changed anything it could see, and again when it meets one
     later, so that rm -rf is never run over another volume. A directory whose ACL denies its owner is reported, not changed."""
     def __init__(self):
@@ -250,6 +251,8 @@ class Cleaner:
             if (cur.st_dev, cur.st_ino) != (st.st_dev, st.st_ino):
                 self.err(path, "is not the directory the scan saw (swapped while cleaning), not entered, mode not changed")
                 return None
+            if cur.st_flags & BLOCKING:  # uchg or uappnd on it forbids the chmod: cleared by name from inside the parent
+                self.flags_by_name(pfd, name, st)
             os.chmod(name, 0o700, dir_fd=pfd, follow_symlinks=False)
             return os.open(name, DIR_OPEN, dir_fd=pfd)
     def enter(self, pfd, name, path, st, dev, first):
@@ -325,6 +328,11 @@ class Cleaner:
             os.chflags(name, now.st_flags & ~BLOCKING, follow_symlinks=False)
         finally:
             os.fchdir(here); os.close(here)
+    def repair_root(self, root, st):
+        if st.st_flags & BLOCKING:
+            os.chflags(root, st.st_flags & ~BLOCKING, follow_symlinks=False)
+        if stat.S_IMODE(st.st_mode) & 0o700 != 0o700:
+            os.chmod(root, stat.S_IMODE(st.st_mode) | 0o700, follow_symlinks=False)
     def run(self, root):
         root = root.rstrip("/")
         if not root or os.path.basename(root) in (".", ".."):
@@ -332,16 +340,17 @@ class Cleaner:
         st = os.lstat(root)
         if not stat.S_ISDIR(st.st_mode):  # a link is refused, with or without a slash (which is removed above)
             raise CleanRefused("%s: not a real directory (a symlink or a file)" % root)
-        fd = os.open(root, DIR_OPEN)
+        try:
+            fd = os.open(root, DIR_OPEN)
+        except PermissionError:  # the search needs to read the root: repair it first (it is a real directory, see above)
+            self.repair_root(root, st)
+            fd = os.open(root, DIR_OPEN)
         try:
             self.find_mounts(fd, root, devof(st))
         finally:
             os.close(fd)
         for first in (True, False):  # pass 1 counts each inode's names inside the tree and fixes directories, pass 2 files
-            if st.st_flags & BLOCKING:
-                os.chflags(root, st.st_flags & ~BLOCKING, follow_symlinks=False)
-            if stat.S_IMODE(st.st_mode) & 0o700 != 0o700:
-                os.chmod(root, stat.S_IMODE(st.st_mode) | 0o700, follow_symlinks=False)
+            self.repair_root(root, st)
             fd = os.open(root, DIR_OPEN)
             try:
                 now = os.fstat(fd)

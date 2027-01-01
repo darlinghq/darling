@@ -89,7 +89,7 @@ if [ "$HOST_ARCH" != x86_64 ]; then
 	elif [ "$SET" != black ]; then echo "ci: SKIP white x86host: Rosetta 2 is not installed"; fi
 fi
 step white docs 60 bash "$HERE/docs_check.sh"
-step white diff-selftest 3600 bash "$HERE/diff_test.sh"
+step white diff-selftest 7200 bash "$HERE/diff_test.sh"
 step black bundle-plist 300 env PART=plist bash "$HERE/bundle.sh"
 step black run 300 bash "$HERE/run.sh"
 step black libsys 600 bash "$HERE/libsys.sh"

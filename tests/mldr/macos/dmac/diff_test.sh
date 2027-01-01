@@ -81,7 +81,8 @@ prog sp "$(printf "$SP" 33554432)"
 prog spmove "$(printf "$SP" 33554433)"
 prog spblock "$(printf "$SP" 34603008)"
 prog spsize "$(printf "$SP" 33554432); truncate -s 67108865 \"\$1/a\""
-prog spdense 'echo hello; { head -c 33554432 /dev/zero; printf Z; head -c 33554431 /dev/zero; } > "$1/a"'
+# the same content with two 1 MiB blocks of written zeros, so 2 MiB on disk instead of 64: the hole and the zeros must compare equal
+prog spdense "$(printf "$SP" 33554432); dd if=/dev/zero of=\"\$1/a\" bs=1048576 count=2 conv=notrunc 2> /dev/null"
 
 # selftest DIR RUN: runs every case with DIR's diff.sh in the work dir RUN; prints one line per case, "name: ok" or "name: FAIL <reason prefix>"
 sel() { [ -z "${DMAC_TEST_CASE:-}" ] || [ "$DMAC_TEST_CASE" = "$1" ]; } # is self-test case NAME to run?
@@ -192,6 +193,19 @@ def hook(fd, name):
         os.rename(name, "old", src_dir_fd=fd, dst_dir_fd=fd); os.rename(P("decoy"), P("sw/sub"))
 d.HOOK = hook; bad = d.clean(P("sw")); d.HOOK = None
 res.append("swapped_mode_kept" if bad >= 1 and os.lstat(P("sw/sub")).st_mode & 0o777 == 0o200 else "swapped_mode_%o" % (os.lstat(P("sw/sub")).st_mode & 0o777))
+# 6 a root without read permission (mode 000 or 300) is repaired before the search, and is cleaned; a mount below it still refuses
+for n, m in (("r0", 0), ("r3", 0o300)):
+    os.makedirs(P(n, "x")); os.chmod(P(n), m)
+    bad = d.clean(P(n)); os.chmod(P(n), 0o700) if bad else None
+    res.append("root%03o_cleaned" % m if bad == 0 and os.lstat(P(n)).st_mode & 0o777 == 0o700 else "root%03o_%d" % (m, bad))
+os.makedirs(P("r0m/mnt")); rino = os.lstat(P("r0m/mnt")).st_ino; os.chmod(P("r0m"), 0)
+d.DEV_HOOK = lambda st: st.st_dev + 1 if st.st_ino == rino else st.st_dev
+rc = d.clean_status(P("r0m")); d.DEV_HOOK = None
+res.append("root_mount_refused" if rc == 2 else "root_mount_%d" % rc)
+# 7 an unreadable directory with uchg (the chmod is refused while it is set): flags cleared by name, then the mode
+os.makedirs(P("uc/sub")); mk("uc/sub/f"); os.chmod(P("uc/sub"), 0); os.chflags(P("uc/sub"), 2)
+bad = d.clean(P("uc"))
+res.append("unreadable_uchg_cleaned" if bad == 0 and os.lstat(P("uc/sub")).st_flags == 0 and os.lstat(P("uc/sub")).st_mode & 0o700 == 0o700 else "unreadable_uchg_%d" % bad)
 print(*res)
 PY
 cat > "$T/times.py" <<'PY'
@@ -211,7 +225,7 @@ def tree(n):  # the same tree, made at different moments
 for n in ("t1", "t2"): tree(n); d.age(P(n))
 rows = lambda n: [(rel, st.st_mtime_ns) for p, rel, st in sorted(d.walk(P(n)), key=lambda e: e[1])]
 a, b = rows("t1"), rows("t2")
-print("same" if a == b else "differ", "distinct" if len({t for _, t in a}) == len(a) else "equal", "whole" if all(t % 10**9 == 0 for _, t in a) else "fraction",
+print("same" if a == b else "differ", "distinct" if len({t for _, t in a}) == len(a) else "equal", "frac" if all(t % 10**9 != 0 and t % 1000 != 0 for _, t in a) else "whole",
       "old" if all(t < 11 * 10**17 and t >= d.AGE_BASE * 10**9 for _, t in a) else "young")
 PY
 cat > "$T/seek.py" <<'PY'
@@ -276,6 +290,7 @@ selftest() (
 	c mtime_same 0 mt1 mt1; c mtime_value 0 mt1 mt2; c mtime_set 0 mt1 same
 	D_FIXTURE="$T/fx2"; c time_cp_same 0 tcpa tcpa; D_FIXTURE="$T/fx2"; c time_cp_other 0 tcpa tcpb; D_FIXTURE="$T/fx2"; c time_mv_same 0 tmv tmv
 	D_FIXTURE="$T/fx2"; c time_secs_same 0 tsec tsec; D_FIXTURE="$T/fx2"; c time_secs_other 0 tsec tsecb
+	D_FIXTURE="$T/fx2"; c time_secs_lost 0 tcpa tsec
 	c sparse_same 0 sp sp; c sparse_dense 0 sp spdense; c sparse_moved 0 sp spmove; c sparse_block 0 sp spblock; c sparse_size 0 sp spsize
 	# fixture files the run did not touch have no mtime line, however old; one it touched does
 	local f="$2.ft"; mkdir -p "$f"; : > "$f/old"; touch -t 200101010101 "$f/old"; : > "$f/changed"
@@ -303,7 +318,8 @@ selftest() (
 	for k in nothere empty marked file m300 m000; do (. "$ws/wipe.sh"; wipe_guard "$g/$k" .m); gr="$gr $k:$?"; done; chmod 700 "$g/m300" "$g/m000"
 	sel guard && echo "guard:$gr"
 	sel ppc_override && echo "ppc_override: $(PPC=/guest ENGINES=/E bash -c ". '$1/paths.sh'; bash -c '. \"$1/paths.sh\"; echo \$PPCG \$PPC_ENGINE'; echo \$PPC" | tr '\n' ' ' | sed 's/ $//')"
-	sel wipe2 && echo "wipe2:$wr $([ ! -e "$ws/lnk" ] && [ -e "$ws/tgt/keep" ] && echo slash_link_only || echo slash_link_followed) $([ $rr != 0 ] && [ "$(cat "$ws/rm.args" 2> /dev/null)" = "-rf -x $ws/t6" ] && echo rm_x_failed_returns || echo rm_x_$rr)"
+	sel wipe2 && echo "wipe2:$wr $([ ! -e "$ws/lnk" ] && [ -e "$ws/tgt/keep" ] && echo slash_link_only || echo slash_link_followed) $([ $rr != 0 ] && [ "$(cat "$ws/rm.args" 2> /dev/null)" = "-rf -x -- $ws/t6" ] && echo rm_x_failed_returns || echo rm_x_$rr)"
+	sel disk && echo "disk: $(. "$1/wipe.sh"; MINKB=1 low_disk "$f" && echo low || echo ok) $(. "$1/wipe.sh"; MINKB=999999999999 low_disk "$f" && echo low || echo ok)"
 	sel age && echo "age: $(python3 -I -B "$T/age.py" "$1" "$f/age")"
 	sel times && echo "times: $(python3 -I -B "$T/times.py" "$1")"
 	sel window && echo "window: $(python3 -I -B "$T/window.py" "$1")"
@@ -375,6 +391,7 @@ time_cp_other: FAIL files left by
 time_mv_same: ok
 time_secs_same: ok
 time_secs_other: FAIL files left by
+time_secs_lost: FAIL files left by
 sparse_same: ok
 sparse_dense: ok
 sparse_moved: FAIL files left by
@@ -385,11 +402,12 @@ fixture_times: changed
 recursive_chmod: 0
 wipe: link_refused dir_removed outside_kept
 clean: hardlinked_kept symlink_target_kept tree_cleared outside_link_reported other_flags_kept outside_file_kept root_refused swap_link_kept swap_dir_not_entered
-clean2: device_refused device_late_refused acl_reported_rest_cleaned newline_cleaned mode000_flags_cleared swapped_mode_kept
+clean2: device_refused device_late_refused acl_reported_rest_cleaned newline_cleaned mode000_flags_cleared swapped_mode_kept root000_cleaned root300_cleaned root_mount_refused unreadable_uchg_cleaned
 guard: nothere:0 empty:0 marked:0 file:1 m300:1 m000:1
 ppc_override: /guest /E/ppc/build/ppcg_host /guest
 wipe2: 0:gone 1:kept 2:kept 3:gone 5:kept slash_link_only rm_x_failed_returns
-age: same distinct whole old
+disk: ok low
+age: same distinct frac old
 times: unchanged - copied 999999899000000000 explicit 999999950000000000 written - changed changed dir_written - dir_explicit True
 window: start-3s no start-9s yes end+3s no end+9s yes inside no unchanged no
 seek_data: holes_skipped dense_same dense_reads_all
@@ -408,6 +426,7 @@ else echo "FAIL: diff.sh self-test"; diff <(echo "$WANT") <(echo "$got"); exit 1
 
 # mutation probes: each edits a scratch copy and some case must change; up to 8 (no more than the CPUs) run at a
 # time, each in its own dir, and the results print in order. A mutation that leaves no result line fails.
+MINKB="${DMAC_TEST_MIN_FREE_KB:-1048576}" # below 1 GiB free a mutant's verdict is FAIL (disk full), never killed
 nmut=0; JOBS="${DMAC_TEST_JOBS:-$(sysctl -n hw.ncpu)}"; [ "$JOBS" -ge 1 ] 2> /dev/null || JOBS=1; [ "$JOBS" -le 8 ] || JOBS=8
 mut() { # NAME FILE OLD NEW
 	nmut=$((nmut + 1)); mut1 "$T/mut$nmut" "$@" > "$T/mut$nmut.log" 2>&1 &
@@ -422,11 +441,15 @@ s = open(p).read()
 assert s.count(old) == 1
 open(p, "w").write(s.replace(old, new))
 PY
-	local m; m="$(selftest "$d" "$d.run")"
+	local m f0; f0="$(free_kb "$T")"; m="$(selftest "$d" "$d.run")"
+	# a full disk in the middle of a run changes lines and would read as killed: it is a failure, whatever the lines say
+	if low_disk "$T" || [ "$f0" -lt "$MINKB" ]; then echo "FAIL: mutation $1: disk full (free before $f0 KiB, after $(free_kb "$T") KiB, below $MINKB)"; return; fi
 	if [ "$m" = "$WANT" ]; then echo "PROBE SURVIVED: $1"
-	elif [ "$(echo "$m" | wc -l)" != "$(echo "$WANT" | wc -l)" ]; then echo "FAIL: mutation $1: the self-test did not run every case"; echo "$m" | head -12 | cut -c1-200
-	else echo "probe killed: $1 ($(diff <(echo "$WANT") <(echo "$m") | grep '^>' | head -1))"; fi
-	wipe "$d"; wipe "$d.run"; wipe "$d.run.ft" # the verdict is in the log: the mutant's folders go at once (peak: two at a time)
+	elif [ "$(echo "$m" | wc -l)" != "$(echo "$WANT" | wc -l)" ]; then echo "FAIL: mutation $1: the self-test did not run every case"; diff <(echo "$WANT") <(echo "$m") | cut -c1-200
+	else echo "probe killed: $1 ($(diff <(echo "$WANT") <(echo "$m") | grep '^>' | head -1))"
+		# the verdict is in the log: a killed mutant's folders go at once (at most one set per job); a survivor's or a failed one's stay to be looked at
+		wipe "$d"; wipe "$d.run"; wipe "$d.run.ft"
+	fi
 }
 mut "file contents not hashed" difftree.py 'h.hexdigest()' '"-"'
 mut "permission bits not listed" difftree.py 'perm = "%04o" % stat.S_IMODE(st.st_mode)' 'perm = "-"'
@@ -472,25 +495,34 @@ mut "clean flags a file with names outside" difftree.py 'if st.st_nlink != self.
 mut "clean opens links as files" difftree.py '(os.O_SYMLINK if stat.S_ISLNK(st.st_mode) else os.O_NOFOLLOW)' 'os.O_NOFOLLOW'
 mut "changed times not listed" difftree.py 'if before is not None and not is_dir:' 'if False:'
 mut "the fixture copy keeps its own times" diff.sh 'python3 -I -B "$D_HERE/difftree.py" --age "$w"' 'true'
-mut "fixture times equal" difftree.py '(AGE_BASE + i) * 10**9' 'AGE_BASE * 10**9'
+mut "fixture times whole seconds only" difftree.py '(AGE_BASE + i) * 10**9 + 123456701 + 2 * i' '(AGE_BASE + i) * 10**9'
+mut "fixture times equal" difftree.py '(AGE_BASE + i) * 10**9 + 123456701 + 2 * i' 'AGE_BASE * 10**9 + 123456701'
 mut "clean enters a link as root" difftree.py 'if not stat.S_ISDIR(st.st_mode):  # a link is refused' 'if False:  # a link is refused'
 mut "clean takes a swapped directory" difftree.py 'if (now.st_dev, now.st_ino) != (st.st_dev, st.st_ino):
                 self.err(path, "is not the directory the scan saw' 'if False:
                 self.err(path, "is not the directory the scan saw'
 mut "clean pass 2 enters new directories" difftree.py 'elif self.dirs.get(path) != (st.st_dev, st.st_ino):' 'elif False:'
 mut "clean clears every flag" difftree.py 'BLOCKING = 0x6 ' 'BLOCKING = 0xFFFF '
-mut "wipe changes modes of files" wipe.sh 'rm -rf -x "${d%' 'chmod -R u+rwx "$d" 2> /dev/null; rm -rf -x "${d%'
+mut "wipe changes modes of files" wipe.sh 'rm -rf -x -- "${d%' 'chmod -R u+rwx "$d" 2> /dev/null; rm -rf -x -- "${d%'
 mut "device check skipped before the changes" difftree.py 'self.find_mounts(fd, root, devof(st))' 'pass'
 mut "another device met late is only reported" difftree.py 'raise CleanRefused("%s: on another device (a mount point): nothing is removed" % path)' 'self.err(path, "on another device, not entered"); return'
 mut "clean stops at the first error" difftree.py 'self.bad += 1' 'raise SystemExit(3)'
 mut "mode changed before the swap is looked at" difftree.py 'if (cur.st_dev, cur.st_ino) != (st.st_dev, st.st_ino):' 'if False:'
+mut "a full disk is not a failure" wipe.sh '-lt "${MINKB:-1048576}" ]; }' '-lt 0 ]; }'
 mut "flags of a mode-000 file not cleared" difftree.py 'os.chflags(name, now.st_flags & ~BLOCKING, follow_symlinks=False)' 'pass'
 mut "a directory that cannot be listed passes the guard" wipe.sh 'l="$(ls -A "$d" 2> /dev/null)" || return 1' 'l="$(ls -A "$d" 2> /dev/null)"'
 mut "ppc engine takes the guest dir's name" paths.sh 'PPC_ENGINE="$ENGINES/ppc/build/ppcg_host"' 'PPC="$ENGINES/ppc/build/ppcg_host"; PPC_ENGINE="$PPC"'
+mut "root not repaired before the search" difftree.py 'self.repair_root(root, st)
+            fd = os.open(root, DIR_OPEN)
+        try:
+            self.find_mounts' 'raise
+        try:
+            self.find_mounts'
+mut "unreadable uchg directory not cleared" difftree.py 'self.flags_by_name(pfd, name, st)' 'pass'
 mut "wipe goes on after status 1" wipe.sh 'case "$rc" in 0|3) ;;' 'case "$rc" in 0|1|3) ;;'
-mut "wipe follows a link with a slash" wipe.sh 'rm -rf -x "${d%"${d##*[!/]}"}"' 'rm -rf -x "$d"'
-mut "wipe without rm -x" wipe.sh 'rm -rf -x "${d%' 'rm -rf "${d%'
-mut "wipe falls back to a plain rm" wipe.sh 'rm -rf -x "${d%"${d##*[!/]}"}"' 'rm -rf -x "${d%"${d##*[!/]}"}" || rm -rf "${d%"${d##*[!/]}"}"'
+mut "wipe follows a link with a slash" wipe.sh 'rm -rf -x -- "${d%"${d##*[!/]}"}"' 'rm -rf -x -- "$d"'
+mut "wipe without rm -x" wipe.sh 'rm -rf -x -- "${d%' 'rm -rf -- "${d%'
+mut "wipe falls back to a plain rm" wipe.sh 'rm -rf -x -- "${d%"${d##*[!/]}"}"' 'rm -rf -x -- "${d%"${d##*[!/]}"}" || rm -rf -- "${d%"${d##*[!/]}"}"'
 mut "wipe removes a refused root" wipe.sh 'case "$rc" in 0|3) ;;' 'case "$rc" in 0|2|3) ;;'
 mut "mtimes not listed" difftree.py 'return str(mtime)' 'return None'
 mut "every mtime listed" difftree.py ' and not (start - SLACK_NS <= mtime_ns <= end + SLACK_NS)' ''
