@@ -5,7 +5,7 @@
 # One line per case; exits 1 if a case failed or, without --only, if the number of cases is not the expected one. The device case feeds the
 # output device digital silence (DH_AENG_MUTE, offered to a --test provider and a DH_TEST driver only); a host without a device prints SKIP.
 set -uo pipefail
-want_of() { case "$1" in main) echo 106 ;; mem) echo 7 ;; device) echo 28 ;; devkill) echo 6 ;; killmany) echo $((6 * ${AUDIO_KILLS:-20})) ;; seqlock) echo 9 ;; start) echo 27 ;; startdie) echo 5 ;; devquery) echo 21 ;; devthreads) echo 12 ;; ringhostile) echo 5 ;; offscreen) echo 6 ;; kill) echo 6 ;; *) echo 0 ;; esac; } # cases per mode; a host with no device runs 3 of the 12 device cases
+want_of() { case "$1" in main) echo 106 ;; mem) echo 7 ;; device) echo 28 ;; devkill) echo 6 ;; killmany) echo $((6 * ${AUDIO_KILLS:-20})) ;; seqlock) echo 17 ;; start) echo 27 ;; startdie) echo 5 ;; devquery) echo 21 ;; devthreads) echo 12 ;; ringhostile) echo 5 ;; offscreen) echo 6 ;; kill) echo 6 ;; *) echo 0 ;; esac; } # cases per mode; a host with no device runs 3 of the 12 device cases
 D="$(cd "$(dirname "$0")/.." && pwd)"; REPO="$(cd "$D/../../.." && pwd)"; MLDR="$REPO/src/startup/mldr/macos"; MS="$MLDR/machsrv"
 . "$MLDR/host/host_arch.sh"
 ARCH=$HOST_ARCH; SAN=(); PSAN=(); MODES="main mem device offscreen kill devkill seqlock start startdie devquery devthreads ringhostile killmany"; ONLY=
@@ -36,7 +36,7 @@ echo "== audio_channel.sh host=$ARCH ${SAN[*]:-no sanitizer} run=$RUN"
 W=(-I"$D/client" -arch "$ARCH" -g -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Werror -I"$D/include" -I"$D/provider" -I"$D/tests" -I"$MS")
 b() { local name=$1; shift; "$@" > "$RUN/build-$name.log" 2>&1 || { echo "FAIL build $name (see $RUN/build-$name.log)"; exit 1; }; }
 b provider "$D/tools/build_host.sh" "$ARCH" "$RUN/ship" ${PSAN[@]+"${PSAN[@]}"}
-b hostlib "$D/tools/build_client.sh" host "$ARCH" "$RUN/hostlib" -DDHA_TEST_HOOKS ${SAN[@]+"${SAN[@]}"}
+b hostlib "$D/tools/build_client.sh" host "$ARCH" "$RUN/hostlib" -DDHA_TEST_HOOKS -DDH_TEST_COUNTERS ${SAN[@]+"${SAN[@]}"}
 b test clang "${W[@]}" -O1 ${SAN[@]+"${SAN[@]}"} "$D/tests/audio_channel_test.c" "$RUN/hostlib/libdarlinghost_host.a" "$MS"/{machsrv,xpc_lookup,xpc_dict,proxy}.c -o "$RUN/audio_channel_test"
 # the guest form of the library (private libSystem headers and tbd, every import in the tbd): a host-only call such as pthread_atfork fails here
 echo "== guest"; n=$((n + 1)); want=$((want + 1))

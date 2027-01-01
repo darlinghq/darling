@@ -605,6 +605,29 @@ static void t_dead_stream(void)
 	dh_audio_close(CONN, h);
 }
 
+// A close while the provider hangs (SIGSTOP by its pid): the client marks the connection at the first request that runs into its limit, and every close after
+// that returns DH_OK at once; the DESTROY lies in the provider's queue (or is kept by the client) and runs after SIGCONT: the 16 streams of this process are free again.
+extern uint32_t dh_test_call_ms;
+static void t_close_hang(void)
+{
+	uint32_t h[16], n = 0, got = 0; dh_audio_desc d; static float o[64 * 2]; int st = 0;
+	rebase();
+	while (n < 16 && !open_a(1, DH_AFMT_S16LE, 256, &h[n], &d)) n++;
+	expect("  16 streams open", n, 16);
+	dh_test_call_ms = 600; kill(prov, SIGSTOP); waitpid(prov, &st, WUNTRACED);
+	expect("  a request to the stopped provider: DH_E_TIMEOUT, the connection is marked", dh_audio_read_offscreen(CONN, h[0], o, sizeof o, &got), DH_E_TIMEOUT);
+	long t0 = now_ms(); int okn = 0; for (uint32_t i = 0; i < n; i++) okn += dh_audio_close(CONN, h[i]) == DH_OK; long dt = now_ms() - t0;
+	expect("  16 closes while it hangs: all DH_OK", okn, 16);
+	expect("  and at once (under 300 ms in all)", dt < 300, 1);
+	kill(prov, SIGCONT);
+	{ int left = -1; for (int i = 0; i < 200 && left; i++) { dh_conn_check(CONN, 1); left = stat1("chans"); if (left) pause_ms(50); } // a close the client kept (the queue holds 5) goes out at the next call
+	  expect("  after SIGCONT the provider closes the 16 streams (the queued ones at once, the kept ones at the next call of the client)", left, 0); }
+	int32_t r = DH_E_TIMEOUT; for (int i = 0; i < 100 && r; i++) { r = open_a(1, DH_AFMT_S16LE, 256, &h[0], &d); if (r) pause_ms(50); }
+	expect("  a stream can be opened again (the count of 16 is free)", r, DH_OK);
+	dh_test_call_ms = 10000; dh_audio_close(CONN, h[0]);
+	expect("  back to the baseline", back(1), 0);
+}
+
 // The start of a device channel (DHA_X_SLOW_START makes every channel a pending one and the start wait 500 ms): the engine is made on the start queue, with the
 // reply held, so the control queue answers other clients meanwhile.
 static int start_send(mach_port_t conn, uint32_t h, mach_port_t rp)
@@ -1105,7 +1128,7 @@ int main(int argc, char **argv)
 		  for (int i = 0; i < 200; i++) bad += dh_audio_get_device(CONN, &di) != DH_OK; pause_ms(200); stats();
 		  expect("  200 questions offscreen: all answered, and the provider's references are exact (at most 2 more, no more receive rights, entries and threads)", bad == 0 && val("arefs") <= refs0 + 2 && val("arecv") <= recv0 && val("aentries") <= ent0 && val("athreads") <= thr0, 1); }
 	} else if (!strcmp(mode, "devkill")) t_devkill();
-	else if (!strcmp(mode, "seqlock")) { t_seqlock(); t_dead_stream(); }
+	else if (!strcmp(mode, "seqlock")) { t_seqlock(); t_dead_stream(); t_close_hang(); }
 	else if (!strcmp(mode, "devquery")) t_devquery();
 	else if (!strcmp(mode, "devthreads")) { t_devthreads(); t_devquery_reconnects(); t_share_reuse(); t_qfork(); }
 	else if (!strcmp(mode, "ringhostile")) t_ring_hostile();
