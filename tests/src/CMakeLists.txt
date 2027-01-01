@@ -219,6 +219,7 @@ darling_guest_test(accessibility_system_wide_position DISPLAY LIBRARIES AppKit A
 darling_guest_test(appkit_document_external_change ARCHS x86_64 i386 arm64 LIBRARIES AppKit)
 darling_guest_test(appkit_document_failed_save ARCHS x86_64 i386 arm64 LIBRARIES AppKit)
 darling_guest_test(appkit_document_revert ARCHS x86_64 i386 arm64 LIBRARIES AppKit)
+darling_guest_test(appkit_document_undo_manager_ownership ARCHS x86_64 i386 arm64 LIBRARIES AppKit)
 
 # LaunchServices: the accessibility ports that launchservicesd keeps
 darling_guest_test(launchservices_accessibility_ports LIBRARIES CoreServices CoreFoundation)
