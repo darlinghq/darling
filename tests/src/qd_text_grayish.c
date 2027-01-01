@@ -70,6 +70,19 @@ static void draw(int depth, const RGBColor* fg, const RGBColor* bg, const RGBCol
 	DisposeGWorld(world);
 }
 
+// Each component within one step: Quartz fills round a component of the port's color either way
+static Boolean near(UInt32 a, UInt32 b)
+{
+	for (int shift = 0; shift < 24; shift += 8)
+	{
+		int difference = (int) (a >> shift & 0xff) - (int) (b >> shift & 0xff);
+
+		if (difference < -1 || difference > 1)
+			return false;
+	}
+	return true;
+}
+
 static void color(const char* what, const RGBColor* fg, const RGBColor* bg, const RGBColor* paint, UInt32 back, UInt32 ink, UInt32 dim)
 {
 	UInt32 plain[kHeight][kWidth], gray[kHeight][kWidth];
@@ -81,8 +94,11 @@ static void color(const char* what, const RGBColor* fg, const RGBColor* bg, cons
 	for (int y = 0; y < kHeight; y++)
 		for (int x = 0; x < kWidth; x++)
 		{
-			pixels += plain[y][x] == ink;
-			wrong += gray[y][x] != (plain[y][x] == ink ? dim : plain[y][x] == back ? back : gray[y][x]);
+			pixels += near(plain[y][x], ink);
+			if (near(plain[y][x], ink))
+				wrong += !near(gray[y][x], dim);
+			else if (plain[y][x] == back)
+				wrong += gray[y][x] != back;
 		}
 	if (pixels == 0 || wrong != 0)
 		printf("%s: %d glyph pixels, %d wrong\n", what, pixels, wrong);
