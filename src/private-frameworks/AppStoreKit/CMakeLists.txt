@@ -76,6 +76,7 @@ add_framework(AppStoreKit
 		CoreFoundation
 		CoreGraphics
 		AppKit
+		QuartzCore
 )
 set_target_properties(AppStoreKit PROPERTIES LINKER_LANGUAGE C)
 set_property(TARGET AppStoreKit APPEND_STRING PROPERTY LINK_FLAGS " \"-Wl,-alias_list,${generator}/aliases.txt\"")
@@ -84,7 +85,7 @@ set_property(TARGET AppStoreKit APPEND_STRING PROPERTY LINK_FLAGS
 	" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${DARLING_SWIFT_SOURCE_DIR}\"")
 # By file: the targets would also link the libraries that the overlays link.
 set(swift_libraries)
-foreach(overlay Foundation CoreGraphics ObjectiveC AppKit AVFoundation QuartzCore SwiftUI Combine AppState FeatureFlags)
+foreach(overlay Foundation CoreGraphics ObjectiveC Dispatch AppKit AVFoundation QuartzCore SwiftUI Combine AppState FeatureFlags)
 	list(APPEND swift_libraries "$<TARGET_FILE:swift${overlay}>")
 	add_dependencies(AppStoreKit swift${overlay})
 endforeach()
@@ -94,7 +95,7 @@ target_link_libraries(AppStoreKit PRIVATE
 	${swift_libraries}
 	"$<TARGET_FILE:JetEngine>" "$<TARGET_FILE:JetUI>" "$<TARGET_FILE:GameCenterUI>" "$<TARGET_FILE:AppleMediaServicesUI>")
 target_link_options(AppStoreKit PRIVATE "$<TARGET_PROPERTY:swiftSwiftUI,INTERFACE_LINK_OPTIONS>")
-add_dependencies(AppStoreKit AppStoreKit_generated swiftDispatch JetEngine JetUI GameCenterUI AppleMediaServicesUI)
+add_dependencies(AppStoreKit AppStoreKit_generated JetEngine JetUI GameCenterUI AppleMediaServicesUI)
 
 # A later edit must not drop a name unseen.
 find_program(AppStoreKit_NM NAMES llvm-nm HINTS "${SWIFT_TOOLCHAIN_USR}/bin")
