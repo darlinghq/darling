@@ -541,14 +541,14 @@ static void t_mem(void)
 }
 
 // One absolute deadline: a reader that makes room every 350 ms wakes the writer again and again, and the write still ends at its own timeout, not one timeout after the last wake.
-struct slow { uint32_t h; volatile int go; };
-static void *slow_reader(void *a) { struct slow *t = a; static float o[100 * 2]; uint32_t n; while (t->go) { pause_ms(350); dh_audio_read_offscreen(CONN, t->h, o, sizeof o, &n); } return 0; }
+struct slow { uint32_t h; _Atomic int go; };
+static void *slow_reader(void *a) { struct slow *t = a; static float o[100 * 2]; uint32_t n; while (atomic_load(&t->go)) { pause_ms(350); dh_audio_read_offscreen(CONN, t->h, o, sizeof o, &n); } return 0; }
 static void t_deadline(void)
 {
 	uint32_t h, w = 0; dh_audio_desc d; static uint8_t z[2000 * 4]; struct slow t; pthread_t th;
-	open_a(2, DH_AFMT_S16LE, 256, &h, &d); t.h = h; t.go = 1; pthread_create(&th, 0, slow_reader, &t);
+	open_a(2, DH_AFMT_S16LE, 256, &h, &d); t.h = h; atomic_store(&t.go, 1); pthread_create(&th, 0, slow_reader, &t);
 	long t0 = now_ms(); int32_t r = dh_audio_write(CONN, h, z, sizeof z, 400000, &w); long ms = now_ms() - t0;
-	t.go = 0; pthread_join(th, 0);
+	atomic_store(&t.go, 0); pthread_join(th, 0);
 	expect("a write with a 400 ms timeout while room comes every 350 ms: DH_E_TIMEOUT at 400 ms, not later", r == DH_E_TIMEOUT && ms >= 380 && ms < 600 && w >= 256 && w < 2000, 1);
 	dh_audio_close(CONN, h);
 }
@@ -774,7 +774,7 @@ static void t_kill(void)
 }
 
 // A writer that plays on a muted device sink until a write fails: r is that error, ms the time it ended at.
-struct dw { uint32_t h; volatile int r; volatile long end, frames; };
+struct dw { uint32_t h; _Atomic int r; _Atomic long end, frames; };
 static int32_t dw_last;
 static void *devwriter2(void *a) { struct dw *t = a; static float z[1024 * 2]; uint32_t w; int32_t r; while ((r = dh_audio_write(CONN, t->h, z, sizeof z, 2000000, &w)) == DH_OK) t->frames += w; dw_last = r; t->r = 1; t->end = now_ms(); return 0; }
 static void t_devkill(void)
