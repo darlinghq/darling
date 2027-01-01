@@ -15,29 +15,38 @@ SCRATCH = os.path.join(OUT, "mldr")
 PPC_OUT = os.environ.get("PPC_OUT", os.path.join(REPO, "build-macos", "ppc"))
 FEX_OUT = os.environ.get("FEX_OUT", os.path.join(REPO, "build-macos", "fex"))
 
-# Text that a host prints when the guest goes wrong (status 70), for the probes whose defect shows only as a guest fault. Derived from the code of the hosts
-# (ppcg_host.c die("guest exception %d ..."), fex_host.cpp die("guest exception: trap ...")), NOT SEEN YET in a run of such a probe: a probe that ends
-# with another text is named as such and is not a kill.
-GE_PPC = "guest exception"
-GE_I386 = "guest exception"
+# A defect that the positive runs show is shown by the guests themselves: each guest compares a bound or slid value with one that came another way
+# (its pc, or another binder path) BEFORE it uses it, and on a difference writes "CLASSIC_BAD <place> got=<hex> want=<hex>" and ends with status 0
+# (classic_binder_report_*.s), so the run fails with that line and the crash never comes. A probe names the place it expects; a run that fails with
+# another text, or by a signal, is named and is not a kill. The places were derived from the code and are NOT SEEN YET in a run.
+CB = "CLASSIC_BAD "
 # Entries: (file, code, defect, target[, expected text of the host's refusal[, why a crash is the expected outcome]]). A defect that removes a check whose
 # row in classic_binder_run.sh wants the refusal with its own text is killed by that row, and needs no expected text here.
 MUTS = [
-    ("binder.c", "if (img->arch->big_endian) {", "if (!img->arch->big_endian) {", "i386", GE_I386),
-    ("binder.c", "classic_local_relocs(img);", "if (0) classic_local_relocs(img);", "i386", GE_I386),
-    ("binder.c", "classic_ext_relocs(img, libs, nlibs);", "if (0) classic_ext_relocs(img, libs, nlibs);", "ppc", GE_PPC),
-    ("binder.c", "classic_indirect_ptrs(img, libs, nlibs);", "if (0) classic_indirect_ptrs(img, libs, nlibs);", "i386", GE_I386),
+    ("binder.c", "if (img->arch->big_endian) {", "if (!img->arch->big_endian) {", "i386", CB),
+    # no row reaches it (the rows are refusals); which guest value goes wrong first is not derived, so any place of the guests counts
+    ("binder.c", "classic_local_relocs(img);", "if (0) classic_local_relocs(img);", "i386", CB + "lib_loc_ptr"),
+    # rows loc_*, bad_loc, scattered_loc, locrel_trunc reach classic_local_relocs too; the defect is shown by the library's own pointer
+    ("binder.c", "classic_ext_relocs(img, libs, nlibs);", "if (0) classic_ext_relocs(img, libs, nlibs);", "ppc", CB + "indirect_vs_ext_pairptr"),
+    # the rows scattered_ext, bad_ext, ext_* reach classic_ext_relocs as well; the defect is shown by a pointer bound by the indirect path against one bound as external
+    ("binder.c", "classic_indirect_ptrs(img, libs, nlibs);", "if (0) classic_indirect_ptrs(img, libs, nlibs);", "i386", CB + "jump_stub_opcode"),
+    # the 5-byte jump stubs are bound in classic_indirect_ptrs, so the jump guest shows it first; rows ind_* reach the function
     ("binder.c", "if (is_stub) die_kind(\"bind\", \"local indirect stub unsupported\");\n\t\t\t\tif (img->slide) rebase32(img, where, img->slide);",
-     "if (is_stub) die_kind(\"bind\", \"local indirect stub unsupported\");", "i386", GE_I386),
-    ("binder.c", "where[0] = 0xe9;", "where[0] = 0xf4;", "i386", GE_I386),
+     "if (is_stub) die_kind(\"bind\", \"local indirect stub unsupported\");", "i386", CB + "nl_loc"),
+    # no row reaches it: the row stub_local_ind is the refusal of a local stub, not the slide of a local pointer; the library's nl_loc shows it
+    ("binder.c", "where[0] = 0xe9;", "where[0] = 0xf4;", "i386", CB + "jump_stub_opcode"),
+    # no row reaches it, the jump guest reads the opcode of the stub before the call
     ("binder.c", 'if (nl[4] & 0xe0u) die_kind("bind", "unsupported relocation symbol type");', ";", "ppc"),
     ("binder.c", 'if (img->mh_flags & MH_SPLIT_SEGS) die_kind("bind", "split segments unsupported");', ";", "ppc"),
     ("binder.c", 'if (!(img->mh_flags & MH_TWOLEVEL)) die_kind("bind", "flat namespace unsupported");', ";", "ppc"),
     ("binder.c", 'if (r_addr & R_SCATTERED) die_kind("bind", "scattered relocations unsupported");', ";", "ppc"),
     ("binder.c", 'if (r_addr & R_SCATTERED) die_kind("rebase", "scattered relocations unsupported");', ";", "i386"),
     ("binder.c", "if (!s->mapped || slid < s->vmaddr || slid - s->vmaddr >= s->vmsize) continue;\n\t\tif (s->vmsize - (slid - s->vmaddr) < 4) continue;",
-     "if (!s->mapped || slid < s->vmaddr || slid - s->vmaddr > s->vmsize) continue;\n\t\tif (s->vmsize - (slid - s->vmaddr) < 4) break;", "ppc", GE_PPC),
-    ("binder.c", "uint64_t slid = img->reloc_base + r_addr + img->slide;", "uint64_t slid = r_addr + img->slide;", "ppc", GE_PPC),
+     "if (!s->mapped || slid < s->vmaddr || slid - s->vmaddr > s->vmsize) continue;\n\t\tif (s->vmsize - (slid - s->vmaddr) < 4) break;", "ppc", "rebase relocation outside mapped segment"),
+    # the rows ext_oob and ext_straddle end in the same text with and without the defect; only a valid relocation at the start of the segment behind
+    # another one shows it: the first word of the library's __XDATA, which starts where __DATA ends, so the host refuses a valid library
+    ("binder.c", "uint64_t slid = img->reloc_base + r_addr + img->slide;", "uint64_t slid = r_addr + img->slide;", "ppc", "rebase relocation outside mapped segment"),
+    # no row reaches it (every row refuses anyway): the valid library, whose first segment starts at 0x10000, is refused, with the text of a relocation outside
     ("binder.c", 'if (is_stub && !jump5) die_kind("bind", "unsupported writable stub section");', ";", "i386"),
     ("binder.c", 'if (is_stub) die_kind("bind", "local indirect stub unsupported");', ";", "i386"),
     ("binder.c", 'if (!ext || pcrel || len != 2 || rtype != 0) die_kind("bind", "unsupported external relocation");', ";", "ppc"),
@@ -74,8 +83,11 @@ def judge(rc, out, expect=None, crash_note=None, timed_out=False):
                 return None
             return "NOT A KILL: the host ended by signal %d ('%s')" % (hrc - 128 if hrc >= 128 else -hrc, text)
         return "NOT A KILL: the host ended with status %d ('%s')" % (hrc, text)
-    if re.search(r"^FAIL: ", out, re.M):
-        return None          # a check of the run named the defect (a wrong result, or a row that wants a refusal with its text)
+    fm = re.search(r"^FAIL: .*$", out, re.M)
+    if fm:
+        if expect and expect not in fm.group(0):
+            return "NOT A KILL: the run failed with another text: '%s' (expected '%s')" % (fm.group(0)[:160], expect)
+        return None          # a check of the run named the defect (a wrong result with its own text, or a row that wants a refusal with its text)
     return "ENDED WITHOUT A FAIL LINE (rc=%d): %s" % (rc, lines[-1][:120] if lines else "no output")
 
 def selftest():
@@ -91,6 +103,8 @@ def selftest():
         ("the time limit is not", judge(0, "", "x", None, True), "NOT A KILL"),
         ("no output at all is not", judge(70, "", "x"), "ENDED WITHOUT"),
         ("a wrong result named by a check is a kill", judge(4, "FAIL: ppc jit hello", None), None),
+        ("a guest's own line with the expected place is a kill", judge(4, "FAIL: ppc jit pie: 'CLASSIC_BAD ext_plus4 got=00000004 want=00013f18'", "CLASSIC_BAD ext_plus4"), None),
+        ("a guest's own line with another place is not", judge(4, "FAIL: ppc jit pie: 'CLASSIC_BAD nl_loc got=0 want=1'", "CLASSIC_BAD ext_plus4"), "NOT A KILL"),
         ("a green run is a survivor", judge(0, ok), "SURVIVED"),
     ]
     bad = 0

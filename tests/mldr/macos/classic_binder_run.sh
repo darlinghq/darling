@@ -41,6 +41,11 @@ _lib_loc: .ascii "LIB_SLID\n"
 _lib_loc_ptr: .long _lib_loc
 .globl _lib_pair
 _lib_pair: .long 0x11223344, 0x55667788
+.globl _lib_pair_ptr
+_lib_pair_ptr: .long _lib_pair
+; a segment of its own behind __DATA: its first word is a relocation that starts exactly where __DATA ends
+.section __XDATA,__xptr
+_lib_xptr: .long _lib_loc
 .section __DATA,__nl_symbol_ptr,non_lazy_symbol_pointers
 L_nl_loc: .indirect_symbol _lib_loc
 	.long 0
@@ -52,19 +57,36 @@ _ppc_slid_msg:
 Lpb:
 	mflr r6
 	mtlr r0
+	; the wanted address of _lib_loc comes from the pc, not from a binding: each pointer is compared with it before it is used
+	addis r8, r6, ha16(_lib_loc-Lpb)
+	addi r8, r8, lo16(_lib_loc-Lpb)
 	addis r4, r6, ha16(L_nl_loc-Lpb)
 	lwz r4, lo16(L_nl_loc-Lpb)(r4)
-	addis r7, r6, ha16(_lib_loc_ptr-Lpb)
-	lwz r7, lo16(_lib_loc_ptr-Lpb)(r7)
-	cmpw r4, r7
-	beq Lok
-	li r3, 72
-	b _exit
-Lok:
+	addis r3, r6, ha16(Lnm_nl-Lpb)
+	addi r3, r3, lo16(Lnm_nl-Lpb)
+	mr r5, r8
+	cmpw r4, r8
+	bne _classic_report
+	addis r4, r6, ha16(_lib_loc_ptr-Lpb)
+	lwz r4, lo16(_lib_loc_ptr-Lpb)(r4)
+	addis r3, r6, ha16(Lnm_ptr-Lpb)
+	addi r3, r3, lo16(Lnm_ptr-Lpb)
+	cmpw r4, r8
+	bne _classic_report
+	addis r4, r6, ha16(_lib_xptr-Lpb)
+	lwz r4, lo16(_lib_xptr-Lpb)(r4)
+	addis r3, r6, ha16(Lnm_xp-Lpb)
+	addi r3, r3, lo16(Lnm_xp-Lpb)
+	cmpw r4, r8
+	bne _classic_report
 	li r3, 1
 	li r5, 9
 	b _write
+Lnm_xp: .asciz "CLASSIC_BAD lib_xptr got=@ want=@\n"
+Lnm_nl: .asciz "CLASSIC_BAD nl_loc got=@ want=@\n"
+Lnm_ptr: .asciz "CLASSIC_BAD lib_loc_ptr got=@ want=@\n"
 ASM
+cat "$HERE/classic_binder_report_ppc.s" >>"$OUT/g/ppc_lib_extra.s"
 PPC_CC=("$PPC_TOOL-gcc" -O2 -ffreestanding -fno-builtin -fno-stack-protector -I"$MP")
 "${PPC_CC[@]}" -fPIC -c "$MP/libsystem_ppc.s" -o "$OUT/lib/libsys_ppc.o"
 "${PPC_CC[@]}" -fPIC -c "$OUT/g/ppc_lib_extra.s" -o "$OUT/lib/libext_ppc.o"
@@ -84,10 +106,13 @@ cat >"$OUT/g/pie_ppc.s" <<'ASM'
 _loc_str: .ascii "PIE_LOC!\n"
 .align 2
 _ext_plus4: .long _lib_pair + 4
+_ext_pairptr: .long _lib_pair_ptr
 .section __DATA,__nl_symbol_ptr,non_lazy_symbol_pointers
 L_nl_loc: .indirect_symbol _loc_str
 	.long 0
 L_nl_ext: .indirect_symbol _ppc_slid_msg
+	.long 0
+L_nl_pairptr: .indirect_symbol _lib_pair_ptr
 	.long 0
 .text
 .globl dyld_stub_binding_helper
@@ -99,8 +124,30 @@ _main:
 	bcl 20, 31, L1
 L1:
 	mflr r30
+	; each bound value is compared with one that came by another way BEFORE it is used; a difference ends in _classic_report
+	addis r4, r30, ha16(L_nl_pairptr-L1)
+	lwz r4, lo16(L_nl_pairptr-L1)(r4)
+	addis r5, r30, ha16(_ext_pairptr-L1)
+	lwz r5, lo16(_ext_pairptr-L1)(r5)
+	addis r3, r30, ha16(Lnm_pp-L1)
+	addi r3, r3, lo16(Lnm_pp-L1)
+	cmpw r4, r5
+	bne _classic_report
+	mr r29, r4
+	addis r3, r30, ha16(L_nl_ext-L1)
+	lwz r3, lo16(L_nl_ext-L1)(r3)
+	mtctr r3
+	bctrl
 	addis r7, r30, ha16(_ext_plus4-L1)
 	lwz r7, lo16(_ext_plus4-L1)(r7)
+	lwz r9, 0(r29)
+	addi r9, r9, 4
+	addis r3, r30, ha16(Lnm_ext-L1)
+	addi r3, r3, lo16(Lnm_ext-L1)
+	mr r4, r7
+	mr r5, r9
+	cmpw r4, r5
+	bne _classic_report
 	lwz r7, 0(r7)
 	lis r8, 0x5566
 	ori r8, r8, 0x7788
@@ -109,18 +156,24 @@ L1:
 	li r3, 73
 	bl _exit
 Lpair_ok:
-	addis r3, r30, ha16(L_nl_ext-L1)
-	lwz r3, lo16(L_nl_ext-L1)(r3)
-	mtctr r3
-	bctrl
 	addis r4, r30, ha16(L_nl_loc-L1)
 	lwz r4, lo16(L_nl_loc-L1)(r4)
+	addis r5, r30, ha16(_loc_str-L1)
+	addi r5, r5, lo16(_loc_str-L1)
+	addis r3, r30, ha16(Lnm_ls-L1)
+	addi r3, r3, lo16(Lnm_ls-L1)
+	cmpw r4, r5
+	bne _classic_report
 	li r3, 1
 	li r5, 9
 	bl _write
 	li r3, 0
 	bl _exit
+Lnm_pp: .asciz "CLASSIC_BAD indirect_vs_ext_pairptr got=@ want=@\n"
+Lnm_ext: .asciz "CLASSIC_BAD ext_plus4 got=@ want=@\n"
+Lnm_ls: .asciz "CLASSIC_BAD nl_loc_str got=@ want=@\n"
 ASM
+cat "$HERE/classic_binder_report_ppc.s" >>"$OUT/g/pie_ppc.s"
 "${PPC_CC[@]}" -fPIC -c "$OUT/g/pie_ppc.s" -o "$OUT/g/pie_ppc.o"
 "$LD64" -arch ppc -pie -macosx_version_min 10.5 -e start -o "$OUT/g/pie_ppc" "$OUT/g/crt_ppc.o" "$OUT/g/pie_ppc.o" "$OUT/lib/libSystem_ppc.dylib"
 
@@ -135,6 +188,8 @@ _lib_loc: .ascii "I386SLID\n"
 _lib_loc_ptr: .long _lib_loc
 .globl _lib_pair
 _lib_pair: .long 0x11223344, 0x55667788
+.globl _lib_pair_ptr
+_lib_pair_ptr: .long _lib_pair
 .section __DATA,__nl_symbol_ptr,non_lazy_symbol_pointers
 L_nl_loc: .indirect_symbol _lib_loc
 	.long 0
@@ -147,11 +202,25 @@ _i386_slid_msg:
 	call L1
 L1:
 	pop %eax
+	# the wanted address of _lib_loc comes from the pc, not from a binding: each pointer is compared with it before it is used
+	lea _lib_loc-L1(%eax), %ecx
 	mov L_nl_loc-L1(%eax), %edx
-	cmp _lib_loc_ptr-L1(%eax), %edx
+	cmp %ecx, %edx
+	je Lnl_ok
+	push %ecx
+	push %edx
+	lea Lnm_nl-L1(%eax), %eax
+	push %eax
+	call _classic_report
+Lnl_ok:
+	mov _lib_loc_ptr-L1(%eax), %edx
+	cmp %ecx, %edx
 	je Lok
-	push $72
-	call _exit
+	push %ecx
+	push %edx
+	lea Lnm_ptr-L1(%eax), %eax
+	push %eax
+	call _classic_report
 Lok:
 	push $9
 	push %edx
@@ -159,7 +228,10 @@ Lok:
 	call _write
 	add $12, %esp
 	ret
+Lnm_nl: .asciz "CLASSIC_BAD nl_loc got=@ want=@\n"
+Lnm_ptr: .asciz "CLASSIC_BAD lib_loc_ptr got=@ want=@\n"
 ASM
+cat "$HERE/classic_binder_report_i386.s" >>"$OUT/g/i386_lib_extra.s"
 clang -target i386-apple-macos10.4 -c "$LS/libsystem_i386.s" -o "$OUT/lib/libsys_i386.o"
 clang -target i386-apple-macos10.4 -c "$OUT/g/i386_lib_extra.s" -o "$OUT/lib/libext_i386.o"
 "$LD64" -arch i386 -dylib -macosx_version_min 10.4 -seg1addr 0x10000 -install_name /usr/lib/libSystem.B.dylib \
@@ -179,10 +251,13 @@ cat >"$OUT/g/pie_i386.s" <<'ASM'
 _loc_str: .ascii "I386_PIE\n"
 .align 2
 _ext_plus4: .long _lib_pair + 4
+_ext_pairptr: .long _lib_pair_ptr
 .section __DATA,__nl_symbol_ptr,non_lazy_symbol_pointers
 L_nl_loc: .indirect_symbol _loc_str
 	.long 0
 L_nl_ext: .indirect_symbol _i386_slid_msg
+	.long 0
+L_nl_pairptr: .indirect_symbol _lib_pair_ptr
 	.long 0
 .text
 .globl dyld_stub_binding_helper
@@ -194,15 +269,45 @@ _main:
 	call L1
 L1:
 	pop %ebx
+	# each bound value is compared with one that came by another way BEFORE it is used; a difference ends in _classic_report
+	mov L_nl_pairptr-L1(%ebx), %esi
+	mov _ext_pairptr-L1(%ebx), %eax
+	cmp %eax, %esi
+	je Lpp_ok
+	push %eax
+	push %esi
+	lea Lnm_pp-L1(%ebx), %eax
+	push %eax
+	call _classic_report
+Lpp_ok:
+	mov L_nl_ext-L1(%ebx), %eax
+	call *%eax
 	mov _ext_plus4-L1(%ebx), %eax
+	mov (%esi), %ecx
+	add $4, %ecx
+	cmp %ecx, %eax
+	je Lext_ok
+	push %ecx
+	push %eax
+	lea Lnm_ext-L1(%ebx), %eax
+	push %eax
+	call _classic_report
+Lext_ok:
 	cmpl $0x55667788, (%eax)
 	je Lpair_ok
 	push $73
 	call _exit
 Lpair_ok:
-	mov L_nl_ext-L1(%ebx), %eax
-	call *%eax
 	mov L_nl_loc-L1(%ebx), %edx
+	lea _loc_str-L1(%ebx), %ecx
+	cmp %ecx, %edx
+	je Lls_ok
+	push %ecx
+	push %edx
+	lea Lnm_ls-L1(%ebx), %eax
+	push %eax
+	call _classic_report
+Lls_ok:
 	push $9
 	push %edx
 	push $1
@@ -210,7 +315,11 @@ Lpair_ok:
 	add $12, %esp
 	push $0
 	call _exit
+Lnm_pp: .asciz "CLASSIC_BAD indirect_vs_ext_pairptr got=@ want=@\n"
+Lnm_ext: .asciz "CLASSIC_BAD ext_plus4 got=@ want=@\n"
+Lnm_ls: .asciz "CLASSIC_BAD nl_loc_str got=@ want=@\n"
 ASM
+cat "$HERE/classic_binder_report_i386.s" >>"$OUT/g/pie_i386.s"
 clang -target i386-apple-macos10.5 -c "$OUT/g/pie_i386.s" -o "$OUT/g/pie_i386.o"
 "$LD64" -arch i386 -pie -macosx_version_min 10.5 -e _main -o "$OUT/g/pie_i386" "$OUT/g/pie_i386.o" "$OUT/lib/libSystem_i386.dylib"
 
@@ -222,21 +331,52 @@ L_je: .indirect_symbol _exit
 	hlt; hlt; hlt; hlt; hlt
 .data
 _jmsg: .ascii "JUMP5_OK\n"
+.section __DATA,__nl_symbol_ptr,non_lazy_symbol_pointers
+L_nl_w: .indirect_symbol _write
+	.long 0
 .text
 .globl _main
 _main:
 	call L1
 L1:
 	pop %ebx
+	# the stub (found from the operand of the call below) must hold a jump (0xe9) BEFORE it is called: a defect that leaves the filler (hlt) shows here, not as a crash at the stub
+	lea Lcw-L1(%ebx), %ecx
+	add -4(%ecx), %ecx
+	movzbl (%ecx), %eax
+	cmp $0xe9, %eax
+	je Lj_op
+	push $0xe9
+	push %eax
+	lea Lnm_jw-L1(%ebx), %eax
+	push %eax
+	call _classic_report
+Lj_op:
+	# and the jump must lead where the indirect pointer of the same symbol leads (two binder paths)
+	mov 1(%ecx), %eax
+	lea 5(%ecx,%eax), %eax
+	mov L_nl_w-L1(%ebx), %edx
+	cmp %edx, %eax
+	je Lj_ok
+	push %edx
+	push %eax
+	lea Lnm_jt-L1(%ebx), %eax
+	push %eax
+	call _classic_report
+Lj_ok:
 	lea _jmsg-L1(%ebx), %edx
 	push $9
 	push %edx
 	push $1
 	call L_jw
+Lcw:
 	add $12, %esp
 	push $0
 	call L_je
+Lnm_jw: .asciz "CLASSIC_BAD jump_stub_opcode got=@ want=@\n"
+Lnm_jt: .asciz "CLASSIC_BAD jump_stub_target got=@ want=@\n"
 ASM
+cat "$HERE/classic_binder_report_i386.s" >>"$OUT/g/jmp_i386.s"
 clang -target i386-apple-macos10.4 -c "$OUT/g/jmp_i386.s" -o "$OUT/g/jmp_i386.o"
 "$LD64" -arch i386 -macosx_version_min 10.4 -e _main -o "$OUT/g/jmp_i386" "$OUT/g/jmp_i386.o" "$OUT/g/stub_help.o" "$OUT/lib/libSystem_i386.dylib"
 
@@ -249,13 +389,13 @@ done
 printf 'file content\n' >"$OUT/in.txt"
 for core in $CORES; do
 	export DARLING_PPC_CORE="$core" DARWIN_PPC_INTERPRETED_HITS=0
+	out="$("$PPC_HOST" --libsystem "$OUT/lib/libSystem_ppc.dylib" "$OUT/g/pie_ppc" 2>"$OUT/e")" || { hrc=$?; fail "host run: rc=$hrc: $(tail -1 "$OUT/e")"; }
+	[ "$out" = "$(printf 'LIB_SLID\nPIE_LOC!')" ] || fail "ppc $core pie: '$out'"
 	out="$("$PPC_HOST" --libsystem "$OUT/lib/libSystem_ppc.dylib" "$OUT/g/hello_ppc" 0 2>"$OUT/e")" || { hrc=$?; fail "host run: rc=$hrc: $(tail -1 "$OUT/e")"; }
 	[ "$out" = "hello from the ppc guest" ] && grep -q "rosetta_translated=0" "$OUT/e" || fail "ppc $core hello"
 	rm -f "$OUT/p.out"
 	out="$("$PPC_HOST" --libsystem "$OUT/lib/libSystem_ppc.dylib" "$OUT/g/io_ppc" "$OUT/in.txt" "$OUT/p.out" 2>"$OUT/e")" || { hrc=$?; fail "host run: rc=$hrc: $(tail -1 "$OUT/e")"; }
 	[ "$out" = "$(printf 'table-0 table-1\nfile content\nio ok')" ] || fail "ppc $core io"
-	out="$("$PPC_HOST" --libsystem "$OUT/lib/libSystem_ppc.dylib" "$OUT/g/pie_ppc" 2>"$OUT/e")" || { hrc=$?; fail "host run: rc=$hrc: $(tail -1 "$OUT/e")"; }
-	[ "$out" = "$(printf 'LIB_SLID\nPIE_LOC!')" ] || fail "ppc $core pie: '$out'"
 done
 
 if [ -z "${SKIP_I386:-}" ]; then
@@ -265,12 +405,13 @@ expect_i386() {
 	out="$("$FEX_HOST" --mode i386 --libsystem "$OUT/lib/libSystem_i386.dylib" "$@" 2>"$OUT/e")" || { hrc=$?; fail "host run: rc=$hrc: $(tail -1 "$OUT/e")"; }
 	[ "$out" = "$want" ] && grep -q "rosetta_translated=0" "$OUT/e" || fail "i386 $* got '$out'"
 }
+# the guests that compare bound values before they use them (the jump stub, then the library and pointers) run first: a defect shows there with a line of its own
+python3 -I "$HERE/classic_binder_craft.py" make_jump5 "$OUT/g/jmp_i386" "$OUT/g/jmp5_i386"
+expect_i386 "JUMP5_OK" "$OUT/g/jmp5_i386"
+expect_i386 "$(printf 'I386SLID\nI386_PIE')" "$OUT/g/pie_i386"
 expect_i386 "hello from the guest" "$OUT/g/hello_i386" 0 0
 rm -f "$OUT/i.out"
 expect_i386 "$(printf 'table-0 table-1\nfile content\nio ok')" "$OUT/g/io_i386" "$OUT/in.txt" "$OUT/i.out"
-expect_i386 "$(printf 'I386SLID\nI386_PIE')" "$OUT/g/pie_i386"
-python3 -I "$HERE/classic_binder_craft.py" make_jump5 "$OUT/g/jmp_i386" "$OUT/g/jmp5_i386"
-expect_i386 "JUMP5_OK" "$OUT/g/jmp5_i386"
 fi
 
 expect_bad() {
