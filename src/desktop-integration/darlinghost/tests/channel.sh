@@ -4,7 +4,7 @@
 # Usage: channel.sh [--host arm64|x86_64] [--asan | --tsan] [--quick] [--only "MODE..."]   modes: core caps mem call plain offscreen last disc find; --quick: 10 repetitions, not 20
 # One line per case; exits 1 if a case failed or, without --only, if the number of cases is not the expected one.
 set -uo pipefail
-EXPECT=286
+EXPECT=288
 D="$(cd "$(dirname "$0")/.." && pwd)"; REPO="$(cd "$D/../../.." && pwd)"; MLDR="$REPO/src/startup/mldr/macos"; MS="$MLDR/machsrv"
 . "$MLDR/host/host_arch.sh"
 ARCH=$HOST_ARCH; SAN=(); ROUNDS=20; MODES="core caps mem call plain offscreen last disc find"; ONLY=
@@ -15,7 +15,7 @@ while [ $# -gt 0 ]; do
 	--asan) SAN=(-fsanitize=address) ;;
 	--tsan) SAN=(-fsanitize=thread) ;;
 	--quick) ROUNDS=10 ;;
-	--only) shift; [ -n "${1:-}" ] || usage; MODES=$1; ONLY=1 ;;
+	--only) shift; [ -n "${1:-}" ] || usage; MODES=$1; ONLY=1; case " $MODES " in *" orphan "*) ORPHAN=1; MODES=${MODES//orphan/} ;; esac ;;
 	*) usage ;;
 	esac
 	shift
@@ -69,6 +69,12 @@ for m in $MODES; do
 	n=$((n + $(grep -c '^ok  \|^FAIL ' "$RUN/out-$m"))); bad=$((bad + $(grep -c '^FAIL ' "$RUN/out-$m")))
 	[ "$(grep -c '^CASES' "$RUN/out-$m")" = 1 ] || { echo "FAIL $m: ended early, status $rc"; bad=$((bad + 1)); }
 done
+if [ -z "$ONLY" ] || [ -n "$ORPHAN" ]; then # the launcher dies while a connection lives: its channels go on, a new CONNECT is refused, the provider ends with the last connection
+	# not through bound: its group kill after dh-run ends would take the guest, which is meant to outlive dh-run for a second
+	perl -e 'alarm 60; exec @ARGV' "$RUN/ship/dh-run" --provider "$RUN/dh-provider-test" -- "$RUN/channel_test" --orphan org.darlinghq.host > "$RUN/out-orphan" 2> "$RUN/orphan.log"; sleep 3
+	check "the launcher killed: the last channel closes and a new one opens on the living connection" "$(grep -c '^orphan: opened=[1-9][0-9]* reopened=[1-9][0-9]* ' "$RUN/out-orphan")" 1
+	check "and a new CONNECT gets DH_E_PROVIDER_GONE (-11)" "$(grep -c 'refused=-11 ' "$RUN/out-orphan")" 1
+fi
 want=$EXPECT
 if [ ${#SAN[@]} -gt 0 ]; then
 	reports() { cat "$@" | grep -c 'Sanitizer: '; }

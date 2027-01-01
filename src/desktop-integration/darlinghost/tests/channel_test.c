@@ -905,6 +905,25 @@ static int die_main(const char *name, uint32_t stall)
 	kill(getpid(), SIGKILL); return 6;
 }
 
+// A guest of dh-run (the test provider as --provider): opens a channel, kills its launcher (its parent), closes the last channel and opens a new one on
+// the same, living connection; a new CONNECT then gets DH_E_PROVIDER_GONE. Prints one line: opened=H reopened=H refused=ST closed=ST.
+static int orphan_main(const char *name)
+{
+	mach_port_t bs; task_get_special_port(T, TASK_BOOTSTRAP_PORT, &bs);
+	if (dh_bs_look_up(bs, name, &svc)) return 5;
+	R1 = newport(); R2 = newport();
+	conn_t c = dial(); if (c.st) return 6;
+	uint32_t h1 = open1(c.conn, 0);
+	kill(getppid(), SIGKILL); usleep(1000000); // the provider has seen it
+	int closed = destroy(c.conn, h1);
+	uint32_t h2 = open1(c.conn, 0);
+	conn_t d = dial();
+	printf("orphan: opened=%u reopened=%u refused=%d closed=%d\n", h1, h2, d.st, closed);
+	if (h2) destroy(c.conn, h2);
+	hangup(&c);
+	return h1 && h2 ? 0 : 7;
+}
+
 static uint32_t provider_pidversion(void)
 {
 	mach_port_t rp = recv_right(); memset(&B, 0, sizeof B); uint32_t pv = 0;
@@ -916,6 +935,7 @@ static uint32_t provider_pidversion(void)
 int main(int argc, char **argv)
 {
 	if (argc == 4 && !strcmp(argv[1], "--die")) return die_main(argv[2], (uint32_t)atoi(argv[3]));
+	if (argc == 3 && !strcmp(argv[1], "--orphan")) return orphan_main(argv[2]);
 	if (argc == 4 && !strcmp(argv[1], "--pin")) return pin_main(argv[2]);
 	if (argc == 4 && !strcmp(argv[1], "--proxy")) return proxy_main(argv[2], argv[3]);
 	if (argc < 4) return 2;
