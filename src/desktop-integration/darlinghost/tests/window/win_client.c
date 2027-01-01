@@ -684,7 +684,7 @@ static void foreign_cases(void)
 	expect("foreign: dh_next_event is DH_E_HANDLE", dh_next_event(conn, CH, &e, 0), DH_E_HANDLE);
 	expect("foreign: its state is unchanged", !memcmp(f, &snap, sizeof snap), 1);
 	expect("foreign: dh_window_destroy is DH_E_HANDLE", dh_window_destroy(conn, CH), DH_E_HANDLE);
-	dh_cchan *c = dh_cchan_enter(conn, CH, DH_CK_WINDOW);
+	dh_cchan *c = dh_cchan_enter(conn, CH, DH_CK_AUDIO);
 	expect("foreign: the record is still registered after all of it", c != NULL, 1);
 	if (c) dh_cchan_leave(c);
 	dh_disconnect(conn);
@@ -722,7 +722,8 @@ static void fork_cases(void)
 	pid_t c = fork(); int st = 0;
 	if (c == 0) { // the child connects anew and opens its own window
 		uint32_t cc, v, md, w2 = 0; dh_window_desc d = desc(64, 48); int bad = 0;
-		bad += dh_host_resolve() != DH_OK; bad += dh_connect(DH_API_VERSION, 0, &cc, &v, &md) != DH_OK;
+		int32_t r1 = dh_host_resolve(), r2 = dh_connect(DH_API_VERSION, 0, &cc, &v, &md); bad += r1 != DH_OK; bad += r2 != DH_OK;
+		printf("# child: resolve %d connect %d\n", r1, r2); fflush(stdout);
 		bad += dh_window_create(cc, &d, &w2) != DH_OK; bad += dh_present(cc, w2, &p, a, sizeof a, NULL, 0) != DH_OK; bad += dh_disconnect(cc) != DH_OK;
 		_exit(bad);
 	}

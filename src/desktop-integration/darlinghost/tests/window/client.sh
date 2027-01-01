@@ -277,14 +277,15 @@ int32_t dh_present('
 		# red until the channel table has an owner pid (audio's M2)
 		section fork 9
 		mut fork $W "fork: a child opens its queue although another thread held a stripe lock at the fork" '	if (dh_fork_hook(qmu_reset)) { *err = DH_E_LIMIT; return NULL; } // before the lock, every time: a fork after the lock but before this would leave the child a locked stripe
-' ''
+' '	(void)qmu_reset;
+'
 		;;
 	plant)
 		echo "== plant (${SAN[*]:-no sanitizer})"
 		case "${SAN[*]:-}" in
 		-fsanitize=thread)
 			plant api dh_provider.c "a data race in the provider only" '	int test = 0, offscreen = 0, bad = 0, hostcheck = 0;' '	int test = 0, offscreen = 0, bad = 0, hostcheck = 0;
-	{ static int racy; dispatch_group_t g = dispatch_group_create(); for (int i = 0; i < 2; i++) dispatch_group_async(g, dispatch_get_global_queue(0, 0), ^{ for (int j = 0; j < 100000; j++) racy++; }); dispatch_group_wait(g, DISPATCH_TIME_FOREVER); }' ;;
+	{ static volatile int racy; dispatch_group_t g = dispatch_group_create(); for (int i = 0; i < 2; i++) dispatch_group_async(g, dispatch_get_global_queue(0, 0), ^{ for (int j = 0; j < 100000; j++) racy++; }); dispatch_group_wait(g, DISPATCH_TIME_FOREVER); }' ;;
 		-fsanitize=undefined)
 			plant api dh_provider.c "a signed overflow in the provider only" '	int test = 0, offscreen = 0, bad = 0, hostcheck = 0;' '	int test = 0, offscreen = 0, bad = 0, hostcheck = 0;
 	{ volatile int big = 0x7fffffff; big = big + argc; }'
