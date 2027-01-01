@@ -86,6 +86,20 @@ static void park(void)
 	while (atomic_load(&g_go) < me) usleep(10000); /* asleep whenever settle looks */
 }
 
+/* For the row with a late holder: this thread, once woken, stays off the fd lock until it is let go. */
+static _Thread_local int t_late;
+static _Atomic int g_let;
+static int t_cond_wait(pthread_cond_t *cond, pthread_mutex_t *lock)
+{
+	const int r = pthread_cond_wait(cond, lock);
+	if (t_late) {
+		pthread_mutex_unlock(lock);
+		while (!atomic_load(&g_let)) usleep(1000);
+		pthread_mutex_lock(lock);
+	}
+	return r;
+}
+
 extern ssize_t __getdirentries64(int fd, void *buf, size_t nbytes, off_t *basep);
 static int t_openat(int dirfd, const char *path, int flags, mode_t mode)
 {
@@ -99,12 +113,14 @@ static int t_ftruncate(int fd, off_t len) { park(); seen(fd); return ftruncate(f
 static int t_futimes(int fd, const struct timeval *tv) { seen(fd); return futimes(fd, tv); }
 static int t_ioctl(int fd, unsigned long cmd, void *arg) { seen(fd); return ioctl(fd, cmd, arg); }
 static ssize_t t_getdirentries(int fd, void *buf, size_t n, off_t *pos) { seen(fd); return __getdirentries64(fd, buf, n, pos); }
+#define pthread_cond_wait t_cond_wait
 #define openat(dirfd, path, flags, mode) t_openat(dirfd, path, flags, mode)
 #define ftruncate t_ftruncate
 #define futimes t_futimes
 #define ioctl(fd, cmd, arg) t_ioctl(fd, cmd, arg)
 #define __getdirentries64 t_getdirentries
 #include GUEST_SYS_SRC
+#undef pthread_cond_wait
 #undef openat
 #undef ftruncate
 #undef futimes
@@ -654,6 +670,91 @@ static void two_holders(void)
 	CHECK(!g_twice_err[0] && !g_twice_err[1] && !g_twice_err[2] && !marks(), "two holders and a close");
 }
 
+static void *late_holder(void *arg)
+{
+	t_late = 1;
+	return holder(arg);
+}
+
+/* A holder that waits while its number is closed must not use it: the host may have the number by then. */
+static void late_after_close(void)
+{
+	pthread_t a, b, c;
+	CHECK(!guest_sys_dup(&gs, g_plain, &g_twice), "dup");
+	atomic_store(&g_inside, 0);
+	atomic_store(&g_go, 0);
+	atomic_store(&g_parking, 1);
+	CHECK(!pthread_create(&a, 0, holder, 0), "thread");
+	while (atomic_load(&g_inside) < 1) usleep(100);
+	CHECK(!pthread_create(&b, 0, late_holder, (void *)1), "thread");
+	settle(b, 0);
+	g_closed = 0;
+	CHECK(!pthread_create(&c, 0, closer, 0), "thread");
+	settle(c, &g_closed);
+	atomic_store(&g_go, 100);
+	pthread_join(a, 0);
+	pthread_join(c, 0);
+	const int host = open(g_path, O_RDWR);
+	CHECK(host == (int)g_twice, "the host did not get the closed number");
+	atomic_store(&g_let, 1);
+	pthread_join(b, 0);
+	atomic_store(&g_parking, 0);
+	CHECK(!close(host), "close");
+	CHECK(!g_twice_err[0] && !g_twice_err[2], "a holder and a close");
+	CHECK(g_twice_err[1] == EBADF, "a holder that waited out a close used the number");
+	CHECK(!marks(), "a held call left its mark");
+}
+
+static uint64_t g_pair[2];
+static int g_pair_err[4];
+static _Atomic int g_pair_done[4];
+static void *pair_holder(void *arg)
+{
+	const uintptr_t i = (uintptr_t)arg;
+	g_pair_err[i] = guest_sys_ftruncate(&gs, g_pair[i], GMEM_HOST_PAGE);
+	return 0;
+}
+static void *pair_closer(void *arg)
+{
+	const uintptr_t i = (uintptr_t)arg;
+	g_pair_err[2 + i] = guest_sys_close(&gs, g_pair[i]);
+	g_pair_done[2 + i] = 1;
+	return 0;
+}
+
+/* Two numbers held, a close waiting for each: whichever one is released, its close goes on. The closes queue in both
+ * orders, so that a wake-up of one waiter alone picks the wrong one in one of them. */
+static void two_numbers(void)
+{
+	for (int first = 0; first < 2; first++) {
+		pthread_t h[2], c[2];
+		atomic_store(&g_inside, 0);
+		atomic_store(&g_go, 0);
+		atomic_store(&g_parking, 1);
+		for (uintptr_t i = 0; i < 2; i++) {
+			CHECK(!guest_sys_dup(&gs, g_plain, &g_pair[i]), "dup");
+			CHECK(!pthread_create(&h[i], 0, pair_holder, (void *)i), "thread");
+			while (atomic_load(&g_inside) < (int)i + 1) usleep(100);
+		}
+		for (int k = 0; k < 2; k++) {
+			const uintptr_t i = (uintptr_t)(first ^ k);
+			g_pair_done[2 + i] = 0;
+			CHECK(!pthread_create(&c[i], 0, pair_closer, (void *)i), "thread");
+			settle(c[i], &g_pair_done[2 + i]);
+		}
+		CHECK(!g_pair_done[2] && !g_pair_done[3], "a close did not wait for a holder");
+		for (int i = 0; i < 2; i++) {
+			atomic_store(&g_go, i + 1);
+			pthread_join(h[i], 0);
+			settle(c[i], &g_pair_done[2 + i]);
+			CHECK(g_pair_done[2 + i], "a waiter slept through the release of its number");
+			pthread_join(c[i], 0);
+		}
+		atomic_store(&g_parking, 0);
+		CHECK(!g_pair_err[0] && !g_pair_err[1] && !g_pair_err[2] && !g_pair_err[3] && !marks(), "two numbers held and closed");
+	}
+}
+
 static int held(void)
 {
 	uint64_t dir, c;
@@ -682,6 +783,8 @@ static int held(void)
 	for (unsigned i = 0; i < sizeof calls / sizeof *calls; i++) race(calls[i].name, calls[i].call, calls[i].plain);
 	g_plain = calls[0].plain;
 	two_holders();
+	two_numbers(); /* before the next row, which needs every waiter woken */
+	late_after_close();
 	openat_rows();
 	unlink(g_in_path);
 	unlink(g_path);

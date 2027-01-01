@@ -140,4 +140,8 @@ fn_mutant "openat keeps its copy" held "$OPENAT" 1 "openat left a descriptor or 
 hang_mutant "copy on the lowest number" "held" 1 "openat did not get the lowest free number" \
 	'for (int n = r.rlim_cur < (rlim_t)table ? (int)r.rlim_cur - 1 : table - 1; copy < 0 && n >= 3 && errno != EBADF; n--) copy = fcntl(fd, F_DUPFD_CLOEXEC, n);' \
 	'copy = fcntl(fd, F_DUPFD_CLOEXEC, 3);'
+fn_mutant "a holder looks up before it waits" held "static int fd_hold(" 1 "a holder that waited out a close used the number" \
+	$'\tfd_wait_free(fd);\n\tconst int r = host_fd(gs, fd, 0);\n' $'\tconst int r = host_fd(gs, fd, 0);\n\tfd_wait_free(fd);\n'
+hang_mutant "one waiter woken, not all" "held" 1 "a waiter slept through the release of its number" \
+	'pthread_cond_broadcast(&g_fd_free)' 'pthread_cond_signal(&g_fd_free)'
 echo "guest_sys_mt: ok ($HOST_ARCH)"
