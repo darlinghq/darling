@@ -67,8 +67,18 @@
   arch FAILs. It does not run their `gdir_guards` mode, which has no host reference, and does
   not check that the ppc JIT rows translated a block, as `ppc_cli_corpus.sh` does.
 - `inputs.sh` runs whole harnesses, mutation probes included, one after the other: allow tens of minutes on a first run.
-- `diff.sh` does not compare stderr beyond the engine banner (engines print run-specific lines), directory sizes or
-  times, hardlinks, extended attributes or file flags; a guest that differs only there passes.
+- `diff.sh` does not compare stderr beyond the engine banner (engines print run-specific lines), directory sizes,
+  access or change times, or the attribute `com.apple.provenance` (macOS adds it to every file a process creates, and
+  re-adds it when it is removed; the other attributes appear only if a program sets them); a guest that differs only
+  there passes. Flags are compared only when user-settable (`nodump`, `uchg`, `uappnd`, `opaque`, `hidden`): the
+  system sets `compressed`, `tracked`, `datavault` and every `SF_*` flag on its own. A file's content digest covers its
+  non-zero 1 MiB blocks, so a hole and written zeros compare equal, as they read equal.
+- Modification times are compared only where a program set them explicitly, which `difftree.py` decides by a
+  snapshot taken after the fixture copy: an entry the run changed whose time lies outside the run's span (5 s slack
+  on each side) is listed with its time in nanoseconds. A guest that sets a time inside that span (for example
+  `touch` with no argument, or a `utimes` call naming the current time) is not seen; a file's time that the run
+  changed is not seen if the run ends within the same span. Hardlinks are compared per group inside the tree; a link
+  count that reaches outside the tree is not a difference.
 - `libsys.sh` runs `libc_misc`, `wcsort` and `printf_conf` of `dyld-port/libc.sh`'s six arm64 programs. It leaves out
   `tty_probe` (needs a pty), `strerr_probe` (checks our own table, not a host diff) and `malloc_stress` (libc.sh's own
   row covers it).

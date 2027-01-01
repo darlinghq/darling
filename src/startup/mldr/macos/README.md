@@ -202,7 +202,8 @@ all run by `ci.sh`.
   runs a guest through `dmac run`, optionally straight through its engine, and a host build of the same source (or
   a fixed text), each with `env -i`, `umask 022` and a fresh copy of a fixture dir as its cwd at the same path, and
   compares exit status, stdout and the file tree left behind (paths, types, permission bits, file sizes and
-  sha256, symlink targets). Status >= 128, or 70 with an engine message, is reported as an engine fault. The
+  content digests, symlink targets, hardlink groups inside the tree, extended attributes with sizes and sha256,
+  user-settable file flags, and modification times a program set explicitly; `known-issues.md` lists what is left out). Status >= 128, or 70 with an engine message, is reported as an engine fault. The
   reference must be built for the host CPU; the harness never picks one. `diff_test.sh` checks the harness itself
   with shell-script guests and mutated copies. `corpora.sh` runs the x86_64, i386 and ppc CLI corpora
   (`*_cli_corpus.sh`) from their default output dirs, or `CORPUS_X86_64`, `CORPUS_I386` and `CORPUS_PPC`, with the

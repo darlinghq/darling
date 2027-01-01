@@ -56,7 +56,7 @@ else guestrows ppc "$PPCG" "hello from the ppc guest" "$PPC"; fi
 
 # libc_test (malloc, stdio, qsort, strtod, setjmp, stat, dirent, iovec, atexit): the musl-based libSystem, one source
 # per arch. The fixture holds the symlink the program reads; each script passes its own environment probe. The x86_64
-# and i386 programs leave a sparse file just over 4 GiB, which difftree.py hashes after each run (a few seconds each).
+# and i386 programs leave a sparse file just over 4 GiB, which difftree.py digests by its data blocks alone (SEEK_DATA), not in full.
 libcrow() { # ARCH OUT PROG_DIR ENV_NAME=VALUE STDIN ARGS(comma list) ENGINE_PREFIX...
 	local arch="$1" d="$2" g="$3" ev="$4" in="$5" args="$6" why; shift 6
 	if why="$(no_engine "$arch")"; then dskip "$arch" "$why"; return
