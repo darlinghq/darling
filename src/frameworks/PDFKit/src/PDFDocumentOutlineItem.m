@@ -41,7 +41,8 @@
             continue;
         NSUInteger index = [target _pageIndex];
         CGFloat y = [destination point].y;
-        if (index > selected || (index == selected && !(y >= bottom)))
+        // an earlier page than the found one cannot win, and needs no page box
+        if (index < foundPage || index > selected || (index == selected && !(y >= bottom)))
             continue;
         // no vertical point (a huge value) is the top of the page
         y = fmin(y, CGRectGetMaxY([target boundsForBox:kPDFDisplayBoxCropBox]));
