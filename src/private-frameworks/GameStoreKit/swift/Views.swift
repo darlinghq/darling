@@ -52,7 +52,10 @@ public struct BootstrapView<Content, Loading, Failure>: View {
 		NotAvailable(name: "BootstrapView").onAppear { isBootstrapping.wrappedValue = false }
 	}
 
-	public func with(rootViewController: NSViewController?) -> BootstrapView<Content, Loading, Failure> { self }
+	public func with(rootViewController: NSViewController?) -> BootstrapView<Content, Loading, Failure> {
+		logStub("BootstrapView.with")
+		return self
+	}
 
 	public init(
 		bootstrap: Bootstrap, contentBuilder: @escaping (BootstrapResult) -> Content, isBootstrapping: Binding<Bool>
