@@ -1859,6 +1859,7 @@ darling_listed_test(foundation_nsbundle_completions src/external/foundation/test
 darling_listed_test(foundation_nsbundle_load_already_loaded src/external/foundation/tests/nsbundle-load-already-loaded.m ARCHS x86_64 i386)
 darling_listed_test(foundation_nsbundle_localized_strings_for_table src/external/foundation/tests/nsbundle-localized-strings-for-table.m ARCHS x86_64 i386)
 darling_listed_test(foundation_nsbundle_perf_and_bugs src/external/foundation/tests/nsbundle-perf-and-bugs.m ARCHS x86_64 i386)
+darling_listed_test(foundation_nscache_type_arguments src/external/foundation/tests/nscache-type-arguments.m ARCHS x86_64)
 darling_listed_test(foundation_nscalendar_calendarwithidentifier src/external/foundation/tests/nscalendar-calendarwithidentifier.m ARCHS x86_64 i386)
 darling_listed_test(foundation_nscalendar_convenience src/external/foundation/tests/nscalendar-convenience.m ARCHS x86_64 i386)
 darling_listed_test(foundation_nscalendar_date_with_era src/external/foundation/tests/nscalendar-date-with-era.m ARCHS x86_64 i386)
