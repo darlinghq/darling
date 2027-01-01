@@ -18,6 +18,7 @@ struct Link
 	uint32_t gen = 0; // counted here while the provider cannot tell a change of device itself (no get_device)
 	uint32_t conn = 0;
 	pid_t pid = 0;
+	std::atomic<pid_t> atomPid{0}; // pid of the connecting process, 0 when none: read with no lock, because a fork can leave mu locked in the child
 	DHFormat fmt;
 	Clock::time_point nextTry;
 	std::atomic<int> jobs{0};
@@ -88,9 +89,9 @@ DHLink DHEnsure(DHHandle *h)
 {
 	Link &l = link();
 	auto ready = [&](DHLink *r) {
+		if (DHForked())
+			return *r = kDHChild, true; // no dh_ call in a forked child: its port names can belong to other ports; and no lock either
 		std::lock_guard<std::mutex> g(l.mu);
-		if (l.connected && getpid() != l.pid)
-			return *r = kDHChild, true; // no dh_ call in a forked child: its port names can belong to other ports
 		if (l.gone)
 			return *r = kDHGone, true;
 		if (l.connected && l.haveFmt && !l.dead)
@@ -124,7 +125,7 @@ DHLink DHEnsure(DHHandle *h)
 		if (rc != DH_OK)
 			return fail(rc);
 		std::lock_guard<std::mutex> g(l.mu);
-		l.conn = conn; l.offscreen = (mode & DH_MODE_OFFSCREEN) != 0; l.pid = getpid(); l.connected = true;
+		l.conn = conn; l.offscreen = (mode & DH_MODE_OFFSCREEN) != 0; l.pid = getpid(); l.atomPid = l.pid; l.connected = true;
 	}
 	DHFormat fmt;
 	int32_t why = 0;
@@ -155,9 +156,8 @@ bool DHMarkGone()
 
 bool DHForked()
 {
-	Link &l = link();
-	std::lock_guard<std::mutex> g(l.mu);
-	return l.connected && getpid() != l.pid;
+	const pid_t p = link().atomPid.load(); // no lock: in a child, a thread of the parent may have held it at the fork
+	return p && getpid() != p;
 }
 
 bool DHMarkDead()
@@ -200,6 +200,7 @@ void DHResetForTest()
 {
 	Link &l = link();
 	std::lock_guard<std::mutex> g(l.mu);
+	l.atomPid = 0;
 	l.connected = l.gone = l.haveFmt = l.offscreen = l.dead = l.everFmt = l.returned = false;
 	l.gen = 0;
 	l.nextTry = Clock::time_point();

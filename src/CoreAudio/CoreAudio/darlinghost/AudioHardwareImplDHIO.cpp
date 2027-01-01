@@ -69,6 +69,7 @@ void AudioHardwareImplDH::resetLine()
 
 OSStatus AudioHardwareImplDH::start(AudioDeviceIOProcID id, AudioTimeStamp*, UInt32)
 {
+	if (DHForked()) return kAudioHardwareBadDeviceError; // fork guard start: the pid first, before any lock; a child starts nothing
 	DHHandle h;
 	if (DHEnsure(&h) != kDHReady)
 		return kAudioHardwareBadDeviceError;
@@ -179,6 +180,7 @@ OSStatus AudioHardwareImplDH::start(AudioDeviceIOProcID id, AudioTimeStamp*, UIn
 // join is over. Not running: the error. Waits for a start that is in its open, and for a stop that is being joined, unless this is an IOProc.
 OSStatus AudioHardwareImplDH::stop(AudioDeviceIOProcID id)
 {
+	if (DHForked()) return kAudioHardwareNotRunningError; // fork guard stop: a slot of the parent may be Starting for good here, and m_mu may be held
 	std::shared_ptr<AudioHardwareStreamDH> s;
 	const bool io = AudioHardwareStreamDH::inIOThread();
 	{
@@ -216,13 +218,6 @@ OSStatus AudioHardwareImplDH::stop(AudioDeviceIOProcID id)
 		s = it->second.s;
 		it->second.st = kStopping;
 	}
-	if (DHForked())
-	{
-		// A copy of the parent's stream: its thread does not exist here and its channel is not ours. Leak it, call nothing.
-		new std::shared_ptr<AudioHardwareStreamDH>(s);
-		finishSlot(id);
-		return noErr;
-	}
 	s->requestStop();
 	if (s->onOwnThread() || io)
 	{
@@ -237,6 +232,7 @@ OSStatus AudioHardwareImplDH::stop(AudioDeviceIOProcID id)
 
 OSStatus AudioHardwareImplDH::destroyIOProcID(AudioDeviceIOProcID id)
 {
+	if (DHForked()) return AudioHardwareImpl::destroyIOProcID(id); // fork guard destroy: none of our locks, no waiting for the parent's threads
 	{ std::lock_guard<std::mutex> g(m_mu); m_dying.insert(id); }
 	stop(id); // a running ID is stopped first, a starting one cancelled; "not running" is the normal answer
 	if (DHGetHooks().destroyGapMs)

@@ -196,6 +196,39 @@ static void forked()
 	w.dev()->stop(id);
 }
 
+// The parent is inside a start (its open takes 400 ms) when it forks: the slot of that ID stays Starting for good in the child, and the
+// child's stop and destroy must not wait for it.
+static void forkDuringStart()
+{
+	World w;
+	w.ensure();
+	Io io;
+	const AudioDeviceIOProcID id = mk(w, io);
+	fake->openDelayMs = 400;
+	const int opens = fake->opens;
+	std::thread t([&] { w.dev()->start(id, nullptr, 0); });
+	waitFor([&] { return fake->opens > opens; });
+	sleepMs(20);
+	fflush(stdout);
+	const pid_t pid = fork();
+	if (pid == 0)
+	{
+		alarm(3); // a hang is a 255 here
+		int bad = 0;
+		if (w.dev()->stop(id) != kAudioHardwareNotRunningError) bad |= 1;
+		if (w.dev()->start(id, nullptr, 0) != kAudioHardwareBadDeviceError) bad |= 2;
+		if (w.dev()->destroyIOProcID(id) != 0) bad |= 4;
+		_exit(bad);
+	}
+	int st = 0;
+	waitpid(pid, &st, 0);
+	t.join();
+	fake->openDelayMs = 0;
+	CHECK("fork during a start: the child's stop, start and destroy return at once", WIFEXITED(st) ? WEXITSTATUS(st) : 255, 0);
+	w.dev()->stop(id);
+	w.dev()->destroyIOProcID(id);
+}
+
 // Every public path, from several threads, from the IOProc and from the listener that is told about an end. If the backend holds a
 // lock of its own across an IOProc or a notification, something here takes it again and the watchdog calls the hang.
 static void everyPath()
@@ -266,4 +299,5 @@ void races()
 	cycles(1000, 1);
 	cycles(150, 4);
 	forked();
+	forkDuringStart();
 }
