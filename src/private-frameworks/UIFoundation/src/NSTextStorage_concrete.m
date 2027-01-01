@@ -18,7 +18,44 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import "NSTextStorage_concrete.h"
+#import <Foundation/NSData.h>
 #import <Foundation/NSKeyedArchiver.h>
+
+static BOOL readRunNumber(const uint8_t *bytes, NSUInteger count, NSUInteger *offset, NSUInteger *value) {
+    *value = 0;
+    for (unsigned shift = 0; *offset < count && shift + 7 < 8 * sizeof(NSUInteger); shift += 7) {
+        uint8_t byte = bytes[(*offset)++];
+        *value |= (NSUInteger) (byte & 127) << shift;
+        if (byte < 128)
+            return YES;
+    }
+    return NO;
+}
+
+// Reads the attributes in the form -[NSTextStorage encodeWithCoder:] describes.
+static void decodeAttributes(NSRangeEntries *entries, NSUInteger length, NSCoder *coder) {
+    id attributes = length > 0 ? [coder decodeObjectForKey: @"NSAttributes"] : nil;
+    NSData *runs = attributes != nil ? [coder decodeObjectForKey: @"NSAttributeInfo"] : nil;
+
+    if (runs == nil) {
+        NSRangeEntryInsert(entries, NSMakeRange(0, length), attributes ?: [NSDictionary dictionary]);
+        return;
+    }
+
+    const uint8_t *bytes = [runs bytes];
+    NSUInteger offset = 0, location = 0;
+    while (location < length) {
+        NSUInteger runLength, slot;
+        if (!readRunNumber(bytes, [runs length], &offset, &runLength) ||
+            !readRunNumber(bytes, [runs length], &offset, &slot) || runLength == 0 || runLength > length - location ||
+            slot >= [attributes count])
+            [NSException raise: NSInvalidArgumentException
+                        format: @"-[NSTextStorage initWithCoder:]: bad attribute run at %lu of %lu",
+                                (unsigned long) location, (unsigned long) length];
+        NSRangeEntryInsert(entries, NSMakeRange(location, runLength), [attributes objectAtIndex: slot]);
+        location += runLength;
+    }
+}
 
 @implementation NSTextStorage_concrete
 
@@ -32,13 +69,13 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     if ([coder allowsKeyedCoding]) {
         NSKeyedUnarchiver *keyed = (NSKeyedUnarchiver *) coder;
 
-        _delegate = [keyed decodeObjectForKey: @"NSDelegate"];
         // A mutable copy, as -initWithString: keeps: the decoded string is immutable, and edits change it in place.
         NSString *decoded = [keyed decodeObjectForKey: @"NSString"];
         _string = decoded ? [decoded mutableCopy] : [NSMutableString new];
         _rangeToAttributes = NSCreateRangeToCopiedObjectEntries(0);
-        NSRangeEntryInsert(_rangeToAttributes, NSMakeRange(0, [_string length]),
-                           [NSDictionary dictionary]);
+        decodeAttributes(_rangeToAttributes, [_string length], coder);
+        // Last: the delegate can lead back to this storage, which then has its text.
+        _delegate = [keyed decodeObjectForKey: @"NSDelegate"];
     } else {
         // QUIRK: NSArchiver (typedstream) layout of a text storage: the string,
         // then "iI" runs of (1-based attribute dictionary number, length)
