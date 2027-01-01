@@ -82,7 +82,8 @@ uint64_t (*dh_window_now)(void);
 #endif
 static uint64_t now_ns(void) {
 #ifdef DHW_TEST_HOOKS
-	if (dh_window_now) return dh_window_now();
+	uint64_t (*f)(void) = __atomic_load_n(&dh_window_now, __ATOMIC_ACQUIRE);
+	if (f) return f();
 #endif
 	return clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
 }

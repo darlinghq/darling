@@ -244,6 +244,19 @@ static inline int dhw_take(dhw_region *r, uint32_t max_w, uint32_t max_h, dhw_fr
 #ifndef DHW_NO_TSAN
 #define DHW_NO_TSAN
 #endif
+// dh_shared_out for the readback, not instrumented by ThreadSanitizer (its pixel reads race with a present by design, see above); the same
+// aligned volatile loads. Without ThreadSanitizer it is dh_shared_out itself.
+#if defined(__SANITIZE_THREAD__) || __has_feature(thread_sanitizer)
+static inline void DHW_NO_TSAN dhw_shared_out_nt(void *priv, const void *shared, size_t n) {
+	uint8_t *d = (uint8_t *)priv; const volatile uint8_t *s = (const volatile uint8_t *)shared;
+	for (; n && ((uintptr_t)s & (DH_SHARED_WORD - 1)); n--) *d++ = *s++;
+	for (; n >= DH_SHARED_WORD; n -= DH_SHARED_WORD, s += DH_SHARED_WORD, d += DH_SHARED_WORD) { size_t w = *(const volatile size_t *)s; __builtin_memcpy(d, &w, DH_SHARED_WORD); }
+	for (; n; n--) *d++ = *s++;
+}
+#define DHW_SHARED_OUT dhw_shared_out_nt
+#else
+#define DHW_SHARED_OUT dh_shared_out
+#endif
 static inline int32_t DHW_NO_TSAN dhw_readback(const dhw_region *r, uint32_t max_w, uint32_t max_h, uint32_t order, uint32_t alpha, void *out,
                                                uint32_t out_bytes, uint32_t stride_px, uint32_t *w, uint32_t *h, uint32_t *count, const dhw_wait *wt) {
 	for (uint32_t tries = 0;; tries++) {
@@ -258,7 +271,7 @@ static inline int32_t DHW_NO_TSAN dhw_readback(const dhw_region *r, uint32_t max
 				const uint8_t *px = (const uint8_t *)r + DHW_OFF_PIXELS;
 				uint8_t row[DHW_MAX_DIM * 4]; // the region is read only through dh_shared_out, into this private row
 				for (uint32_t j = 0; j < fh && st == DH_OK; j++) {
-					dh_shared_out(row, px + (size_t)j * dhw_stride(max_w), (size_t)fw * 4);
+					DHW_SHARED_OUT(row, px + (size_t)j * dhw_stride(max_w), (size_t)fw * 4);
 					if (!dhw_row_to_bgra((uint8_t *)out + (size_t)j * stride_px * 4, row, fw, order, alpha)) st = DH_E_INVAL;
 				}
 			}

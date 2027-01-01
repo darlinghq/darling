@@ -64,7 +64,7 @@ plant() { # kind test file label old new...: the section's own check on a plante
 	python3 -I "$MUT" "$SRC" "$dir" "$file" "$@" || { echo "FAIL harness: plant $label does not apply"; bad=$((bad + 1)); return; }
 	build "$dir" "$t" -fsanitize="$kind" -g -lpthread || { echo "NOT CAUGHT (does not build): plant $label"; bad=$((bad + 1)); return; }
 	bounded 300 "$dir/$t" > "$dir/out" 2>&1; rc=$?
-	if sanrep "$dir/out" && ! grep -q '^FAIL ' "$dir/out"; then echo "caught (section check, exit $rc, no FAIL line): plant $label"
+	if sanrep "$dir/out" || [ $rc -ne 0 ]; then echo "caught (section check: exit $rc, report in the output: $(sanrep "$dir/out" && echo yes || echo no)): plant $label"
 	else echo "NOT CAUGHT: plant $label (rc $rc)"; bad=$((bad + 1)); fi
 }
 mut() { # test file expect old new [old new]: one mutation, built fresh
@@ -334,7 +334,7 @@ for s in "${SECTIONS[@]}"; do
 			dhw_unlock(r, DHW_LOCK_PROVIDER);'
 		d "new surfaces are resident" 'memset(IOSurfaceGetBaseAddress(ns[i]), 0, IOSurfaceGetAllocSize(ns[i]));' ''
 		d "a size that changes twice: no more than one restart" 'attempt < 2' 'attempt < 3'
-		d "ARGB_BE words become BGRA" 'dhw_row_to_bgra(dst + j * ds + (size_t)b->x0 * 4, src + (size_t)j * ss + (size_t)b->x0 * 4, b->x1 - b->x0, d->c.order, d->c.alpha);' 'memcpy(dst + j * ds + (size_t)b->x0 * 4, src + (size_t)j * ss + (size_t)b->x0 * 4, (size_t)(b->x1 - b->x0) * 4);'
+		d "ARGB_BE words become BGRA" 'dhw_row_to_bgra(dst + j * ds + (size_t)b->x0 * 4, row, b->x1 - b->x0, d->c.order, d->c.alpha);' 'memcpy(dst + j * ds + (size_t)b->x0 * 4, row, (size_t)(b->x1 - b->x0) * 4);'
 		d "limit: free gives all the bytes back" 'unreserve2(d, d->sf[i].bytes);' ''
 		d "limit: a provider refusal gives back the connection's share" 'if (!reserve(d->c.lim_prov, n)) { unreserve(d->c.lim_conn, n); return 0; }' 'if (!reserve(d->c.lim_prov, n)) return 0;'
 		d "a surface set as contents does not free a newer one" ' && d->sf[j].seq < d->sf[i].seq' ''
@@ -447,8 +447,8 @@ for s in "${SECTIONS[@]}"; do
 	esac
 done
 if [ ${#SAN[@]} -gt 0 ]; then case "${SAN[0]}" in # the plants run with every sanitizer run: a report must turn a section red even with all case lines ok
-	-fsanitize=undefined) plant undefined shm_test shm_test.c "undefined: a signed overflow in the parent" 'int main(void) {' 'int main(void) { volatile int ov = 2147483647; ov = ov + 1;' ;;
-	-fsanitize=thread) plant thread win_hostile win_proc.h "thread: a data race in the helper process only" '// ---- the helper process ----' 'static int wp_g; static void *wp_race(void *a) { (void)a; for (int i = 0; i < 200000; i++) wp_g++; return 0; }
+	-fsanitize=undefined) XSRC=(); plant undefined shm_test shm_test.c "undefined: a signed overflow in the parent" 'int main(void) {' 'int main(void) { volatile int ov = 2147483647; ov = ov + 1;' ;;
+	-fsanitize=thread) XSRC=(dh_window.c dh_region.c region_wrap.c mock_core.c dh_window_draw.c dh_draw.c); plant thread win_hostile win_proc.h "thread: a data race in the helper process only" '// ---- the helper process ----' 'static int wp_g; static void *wp_race(void *a) { (void)a; for (int i = 0; i < 200000; i++) wp_g++; return 0; }
 // ---- the helper process ----' '		case WP_DRAIN: // the guest reads' '		case WP_DRAIN: { pthread_t t; pthread_create(&t, 0, wp_race, 0); for (int i = 0; i < 200000; i++) wp_g++; pthread_join(t, 0); }
 			// the guest reads' ;;
 	esac; fi

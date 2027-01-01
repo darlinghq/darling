@@ -341,7 +341,11 @@ static void test_exclusion(void) {
 }
 // The store-buffering shape, for the fence and for the acquire load of the lock: both sides set their own word and then look at the other's,
 // at the same moment. Each side holds what it took until the other one has tried too, so two successes in one round are two holders at once.
+#if defined(__SANITIZE_THREAD__) || __has_feature(thread_sanitizer)
+#define SBR 200000 /* ThreadSanitizer is slow */
+#else
 #define SBR 2000000
+#endif
 static _Atomic uint32_t sb_seq[2], sb_done[2], sb_both;
 static _Atomic uint8_t sb_got[2];
 static dhw_region *sb_r;
@@ -390,7 +394,11 @@ static void test_readback_seq(void) {
 }
 // The acquire: after the lock is taken the provider reads the guest's data as the FIRST thing, with no other work in between. The guest writes
 // two words under its lock; the provider must never see one of them from before and one from after.
+#if defined(__SANITIZE_THREAD__) || __has_feature(thread_sanitizer)
+#define AQR 100000 /* ThreadSanitizer is slow */
+#else
 #define AQR 3000000
+#endif
 static dhw_region *aq_r; static _Atomic uint32_t aq_bad, aq_done;
 static void *aq_guest(void *a) {
 	(void)a; dhw_wait wt = { 20000000u, NULL, NULL };

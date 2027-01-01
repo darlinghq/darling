@@ -61,7 +61,7 @@ static void test_seam(void) {
 // still no second draw starts (what presents meanwhile joins into one), and when it has moved far enough the last frame is drawn.
 static uint64_t fake_now(void) { return atomic_load(&S.fake_ns); }
 static void test_gap(void) {
-	seam_reset(); dhw_set_seam(&seam); atomic_store(&S.fake_ns, 1000000000ull); dh_window_now = fake_now;
+	seam_reset(); dhw_set_seam(&seam); atomic_store(&S.fake_ns, 1000000000ull); __atomic_store_n(&dh_window_now, fake_now, __ATOMIC_RELEASE);
 	G w; gopen(&w, 1, FOFF, 0, wb(64, 48, 64, 48)); int n = 1;
 	present(&w, 32, 16, 0); wait_until(frames_ge, &n, 30000);
 	present(&w, 16, 16, 0); present(&w, 16, 8, 0); usleep(50000);
@@ -75,7 +75,7 @@ static void test_gap(void) {
 	CHECK("gap: after a draw that took 20 ms the next one waits 20 ms, not 4", atomic_load(&S.frames) == 3);
 	atomic_fetch_add(&S.fake_ns, 15ull * 1000000); n = 4; got = wait_until(frames_ge, &n, 30000);
 	CHECK("gap: and it is drawn when they have passed", got && S.last.h == 4);
-	dh_window_now = NULL; gclose(&w, 1); dhw_set_seam(NULL);
+	__atomic_store_n(&dh_window_now, (uint64_t (*)(void))NULL, __ATOMIC_RELEASE); gclose(&w, 1); dhw_set_seam(NULL);
 }
 
 static void test_close_with_retry(void) {
