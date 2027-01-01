@@ -46,7 +46,8 @@ static void (*g_window)(void *const *engines, unsigned n); /* runs inside the ne
 static void (*g_hook)(enum gs_point p, struct guest_thr *t);
 static int (*g_kill)(struct guest_thr *t);
 /* what the hooks and the threads of a row tell each other */
-static _Atomic int n_flush, n_park, n_send;
+static _Atomic int f_go, f_release, f_spun, f_about, f_saw, f_in_second;
+static _Atomic int n_flush, n_park, n_deliver, n_done, n_send, n_req, n_round;
 static int g_pipe[2];
 
 static void fail(const char *what)
@@ -84,6 +85,17 @@ int gs_kill(struct guest_thr *t)
 	n_send++;
 	return r;
 }
+
+/* is the thread blocked in the kernel? The one observation of it that needs no cooperation */
+static int blocked(pthread_t p)
+{
+	thread_basic_info_data_t info;
+	mach_msg_type_number_t cnt = THREAD_BASIC_INFO_COUNT;
+	if (thread_info(pthread_mach_thread_np(p), THREAD_BASIC_INFO, (thread_info_t)&info, &cnt)) return 0;
+	return info.run_state == TH_STATE_WAITING;
+}
+
+static uint32_t state_of(const struct worker *w) { return atomic_load(&w->t->stop.state); }
 
 static void *thread_main(void *arg)
 {
@@ -127,6 +139,8 @@ static void window_check(unsigned ms)
 	for (unsigned i = 0; i < g_nw; i++) if (atomic_load(&g_w[i]->counter) != before[i]) fail("counter moved during stop");
 	g_checks++;
 }
+static void window_quick(void *const *e, unsigned n) { (void)e, (void)n; window_check(2); }
+
 /* ---- guest code ---- */
 
 TRANSLATED static void run_translated(struct worker *w)
@@ -178,6 +192,303 @@ static void u1(void)
 	stop_all(), join(a), join(b);
 }
 
+/* ---- U2: a thread blocked in the host is not waited for ---- */
+
+static void b_blocked(struct worker *w)
+{
+	char c;
+	guest_stop_start(w->t);
+	guest_stop_enter_host();
+	atomic_store(&w->ready, 1);
+	CHECK(read(g_pipe[0], &c, 1) == 1);
+	guest_stop_leave_host();
+}
+
+static void u2(void)
+{
+	struct worker *a = spawn(b_blocked);
+	WAIT(atomic_load(&a->ready) && blocked(a->pthread));
+	g_window = window_quick;
+	for (int i = 0; i < 5; i++) guest_stop_code_change(CHANGE_AT, CHANGE_LEN);
+	CHECK(n_flush == 5);
+	CHECK(n_send == 0);
+	CHECK(write(g_pipe[1], "x", 1) == 1);
+	join(a);
+}
+
+/* ---- U3, U8: coming back from the host, or starting, during a stop ---- */
+
+static void b_from_host(struct worker *w)
+{
+	guest_stop_start(w->t);
+	guest_stop_enter_host();
+	atomic_store(&w->ready, 1);
+	WAIT(atomic_load(&f_go));
+	guest_stop_leave_host();
+	run_translated(w);
+}
+
+static void b_new(struct worker *w)
+{
+	atomic_store(&w->ready, 1);
+	WAIT(atomic_load(&f_go));
+	guest_stop_start(w->t);
+	run_translated(w);
+}
+
+static void w_arrives(void *const *e, unsigned n)
+{
+	struct worker *a = g_w[0];
+	(void)e, (void)n;
+	atomic_store(&f_go, 1);
+	WAIT(state_of(a) == GUEST_STOP_GATE || atomic_load(&a->counter));
+	window_check(2);
+	CHECK(state_of(a) == GUEST_STOP_GATE);
+}
+
+static void gated_arrival(void (*body)(struct worker *))
+{
+	struct worker *a = spawn(body);
+	WAIT(atomic_load(&a->ready));
+	g_window = w_arrives;
+	guest_stop_code_change(CHANGE_AT, CHANGE_LEN);
+	CHECK(n_flush == 1);
+	advances(a);
+	stop_all(), join(a);
+}
+static void u3(void) { gated_arrival(b_from_host); }
+static void u8(void) { gated_arrival(b_new); }
+
+/* ---- U4: a thread that only ever reaches the compile gate ---- */
+
+static void b_gates(struct worker *w)
+{
+	guest_stop_start(w->t);
+	while (!atomic_load(&w->leave)) {
+		guest_stop_gate();
+		atomic_fetch_add(&w->counter, 1);
+	}
+}
+
+static void u4(void)
+{
+	struct worker *a = spawn(b_gates);
+	advances(a);
+	g_window = window_quick;
+	for (int i = 0; i < 50; i++) {
+		guest_stop_code_change(CHANGE_AT, CHANGE_LEN);
+		advances(a);
+	}
+	CHECK(n_flush == 50);
+	CHECK(n_park == 0);
+	stop_all(), join(a);
+}
+
+/* ---- U5: a second stopper ---- */
+
+static void b_second(struct worker *w)
+{
+	guest_stop_start(w->t);
+	atomic_store(&w->ready, 1);
+	WAIT(atomic_load(&f_go));
+	guest_stop_code_change(CHANGE_AT, CHANGE_LEN);
+}
+static void h_u5(enum gs_point p, struct guest_thr *t)
+{
+	(void)t;
+	if (p == GS_BEFORE_KILL) atomic_store(&f_go, 1);
+}
+static void u5(void)
+{
+	struct worker *a = spawn(b_second);
+	WAIT(atomic_load(&a->ready)); /* a thread still NEW is not signalled */
+	g_hook = h_u5;
+	guest_stop_code_change(CHANGE_AT, CHANGE_LEN);
+	join(a);
+	CHECK(n_flush == 2);
+}
+
+/* ---- U6: a missed signal is sent again ---- */
+
+static void b_after_miss(struct worker *w)
+{
+	guest_stop_start(w->t);
+	atomic_store(&w->ready, 1);
+	WAIT(atomic_load(&n_done));
+	run_translated(w);
+}
+static void h_done(enum gs_point p, struct guest_thr *t)
+{
+	(void)t;
+	if (p == GS_HANDLER_DONE) n_done++;
+}
+static void u6(void)
+{
+	struct worker *a = spawn(b_after_miss);
+	WAIT(atomic_load(&a->ready));
+	g_hook = h_done;
+	g_window = window_quick;
+	guest_stop_code_change(CHANGE_AT, CHANGE_LEN);
+	CHECK(n_send >= 2);
+	CHECK(n_park == 1);
+	advances(a);
+	stop_all(), join(a);
+}
+
+/* ---- U7, U12: no signal of ours reaches a later blocking call ---- */
+
+static void block_in_select(struct worker *w)
+{
+	fd_set r;
+	char c;
+	int n;
+	guest_stop_enter_host();
+	atomic_store(&f_about, 1);
+	FD_ZERO(&r);
+	FD_SET(g_pipe[0], &r);
+	n = select(g_pipe[0] + 1, &r, 0, 0, 0); /* never restarted, so a signal shows */
+	if (n < 0 && errno == EINTR) fail("EINTR");
+	CHECK(n == 1 && read(g_pipe[0], &c, 1) == 1);
+	guest_stop_leave_host();
+	(void)w;
+}
+static void w_feed(void *const *e, unsigned n)
+{
+	(void)e, (void)n;
+	WAIT(!atomic_load(&g_w[0]->t->stop.pending));
+	CHECK(write(g_pipe[1], "x", 1) == 1);
+}
+static void b_u7(struct worker *w)
+{
+	guest_stop_start(w->t);
+	atomic_store(&w->ready, 1);
+	WAIT(atomic_load(&f_go));
+	block_in_select(w);
+}
+static int blocked_or_waiting_for_it(void)
+{
+	return atomic_load(&f_spun) || (atomic_load(&f_about) && blocked(g_w[0]->pthread));
+}
+static void h_u7(enum gs_point p, struct guest_thr *t)
+{
+	(void)t;
+	if (p == GS_LEAVE_RUN_SPIN) atomic_store(&f_spun, 1);
+	if (p == GS_BEFORE_KILL && !n_req++) {
+		atomic_store(&f_go, 1); /* the thread leaves RUN before the signal is sent */
+		WAIT(blocked_or_waiting_for_it());
+	}
+}
+static void h_u12(enum gs_point p, struct guest_thr *t)
+{
+	(void)t;
+	if (p == GS_LEAVE_RUN_SPIN) atomic_store(&f_spun, 1);
+	if (p == GS_HANDLER_CLEARED && !n_deliver++) WAIT(atomic_load(&n_req) >= 2); /* the stopper acts in between */
+	if (p == GS_HANDLER_DONE && !n_done++) atomic_store(&f_go, 1);
+	if (p == GS_BEFORE_KILL && ++n_req == 2) WAIT(blocked_or_waiting_for_it());
+	if (p == GS_ROUND && atomic_load(&n_req) == 1) WAIT(atomic_load(&n_deliver)); /* no second pass before it is in there */
+	if (p == GS_FOREIGN) fail("late signal treated as foreign");
+}
+static void late_signal(void (*hook)(enum gs_point, struct guest_thr *))
+{
+	struct worker *a = spawn(b_u7);
+	WAIT(atomic_load(&a->ready));
+	g_hook = hook;
+	g_window = w_feed;
+	guest_stop_code_change(CHANGE_AT, CHANGE_LEN);
+	join(a);
+	CHECK(n_flush == 1);
+	CHECK(f_spun);
+}
+static void u7(void) { late_signal(h_u7); }
+static void u12(void)
+{
+	late_signal(h_u12);
+	CHECK(n_req >= 2);
+}
+
+/* ---- U13: one signal of ours outstanding at a time ---- */
+
+static _Atomic int f_held, n_held_from;
+static void b_miss_then_gate(struct worker *w)
+{
+	guest_stop_start(w->t);
+	atomic_store(&w->ready, 1);
+	WAIT(atomic_load(&n_done));
+	while (!atomic_load(&w->leave)) guest_stop_gate();
+}
+static void h_u13(enum gs_point p, struct guest_thr *t)
+{
+	(void)t;
+	if (p == GS_FOREIGN) fail("own signal treated as foreign");
+	if (p == GS_HANDLER_DONE) n_done++;
+	if (p == GS_HANDLER_TESTED) {
+		if (++n_deliver == 1) {
+			n_held_from = n_round;
+			atomic_store(&f_held, 1);
+			WAIT(atomic_load(&f_release));
+		} else {
+			atomic_store(&f_in_second, 1);
+		}
+	}
+	if (p == GS_ROUND) {
+		n_round++;
+		/* three passes of the stopper with the handler held before it clears pending */
+		if (atomic_load(&f_held) && !atomic_load(&f_release) && n_round >= n_held_from + 3) {
+			const int sent_again = n_send > 1;
+			atomic_store(&f_release, 1);
+			if (sent_again) WAIT(atomic_load(&f_in_second));
+		}
+	}
+}
+static void u13(void)
+{
+	struct worker *a = spawn(b_miss_then_gate);
+	WAIT(atomic_load(&a->ready));
+	g_hook = h_u13;
+	guest_stop_code_change(CHANGE_AT, CHANGE_LEN);
+	CHECK(f_held && f_release);
+	CHECK(n_flush == 1);
+	stop_all(), join(a);
+}
+
+/* ---- U15: marked SIG with no signal on the way, just after the handler read RUN ---- */
+
+static void h_u15(enum gs_point p, struct guest_thr *t)
+{
+	static _Atomic int unparked;
+	(void)t;
+	if (p == GS_HANDLER_UNPARKED && !unparked++) {
+		atomic_store(&f_go, 1);
+		WAIT(atomic_load(&n_send) >= 2); /* the second stop signals a thread that is momentarily RUN */
+	}
+	if (p == GS_HANDLER_TESTED && ++n_deliver == 2) {
+		atomic_store(&f_in_second, 1);
+		WAIT(atomic_load(&f_saw));
+	}
+	if (p == GS_SAW_PENDING && atomic_load(&f_in_second) && !atomic_load(&f_saw)) {
+		atomic_store(&f_saw, 1);
+		WAIT(atomic_load(&n_done) >= 2);
+	}
+	if (p == GS_HANDLER_DONE) n_done++;
+}
+static void u15(void)
+{
+	struct worker *a = spawn(b_translated);
+	advances(a);
+	g_hook = h_u15;
+	g_window = window_quick;
+	guest_stop_code_change(CHANGE_AT, CHANGE_LEN);
+	WAIT(atomic_load(&f_go));
+	guest_stop_code_change(CHANGE_AT, CHANGE_LEN);
+	WAIT(atomic_load(&f_in_second));
+	guest_stop_code_change(CHANGE_AT, CHANGE_LEN);
+	CHECK(f_saw);
+	CHECK(n_send >= 3);
+	CHECK(n_flush == 3);
+	advances(a);
+	stop_all(), join(a);
+}
+
 static void on_alarm(int sig)
 {
 	(void)sig;
@@ -187,7 +498,8 @@ static void on_alarm(int sig)
 }
 
 static const struct { const char *name; void (*fn)(void); } rows[] = {
-	{ "U1", u1 },
+	{ "U1", u1 }, { "U2", u2 }, { "U3", u3 }, { "U4", u4 }, { "U5", u5 }, { "U6", u6 }, { "U7", u7 },
+	{ "U8", u8 }, { "U12", u12 }, { "U13", u13 }, { "U15", u15 },
 };
 
 int main(int argc, char **argv)

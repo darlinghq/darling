@@ -13,6 +13,7 @@ RUN = os.path.join(HERE, "guest_stop_run.sh")
 RUNS = int(os.environ.get("GS_RUNS", "5"))
 S, T = "guest_stop.c", "guest_thr.c"
 
+TIMEOUT = (70, r"fex_host: stop-the-world: guest thread \d+ did not stop")
 
 
 def says(row, what):
@@ -24,10 +25,43 @@ def moved(row):
 
 
 STATES = "if (s != GUEST_STOP_RUN && s != GUEST_STOP_SIG) continue;"
+SEND_IF = "if (!atomic_load(&t->stop.pending)) {"
+SPIN = "while (atomic_load(&t->stop.pending)) {"
+LOOP_SIG = "if (atomic_load(&t->stop.state) != GUEST_STOP_SIG) return; /* never CAS on a state read later */"
+CLEAR = "atomic_store(&t->stop.pending, 0); /* first, before any state change */\n\tGS_HOOK(GS_HANDLER_CLEARED, t);\n"
+MISSED = "atomic_compare_exchange_strong(&t->stop.state, &sig, GUEST_STOP_RUN); /* missed: the stopper signals again */"
+PREV = "const uint32_t prev = self ? leave_run(self, GUEST_STOP_STOPPER) : GUEST_STOP_HOST;\n"
+NESTED = "\tif (prev == GUEST_STOP_STOPPER) die(self->id, \"started a stop inside a stop\"); /* it would wait for its own lock */\n"
 
 # (name, row, expected, file, [(old, new)...]); every old must occur exactly once
 M = [
     ("stopper does not wait for running threads", "U1", moved("U1"), S, [(STATES, "continue;")]),
+    ("PARK required of a thread in the host", "U2", TIMEOUT, S,
+     [(STATES, "if (s != GUEST_STOP_RUN && s != GUEST_STOP_SIG && s != GUEST_STOP_HOST) continue;")]),
+    ("no gate in leave_host", "U3", moved("U3"), S,
+     [("if (t) leave_host(t);", "if (t) atomic_store(&t->stop.state, GUEST_STOP_RUN);")]),
+    ("compile gate empty", "U4", TIMEOUT, S, [("if (t) gate(t);\n}", "(void)t;\n}")]),
+    ("lock taken before leave_run", "U5", TIMEOUT, S,
+     [(PREV + NESTED + "\tguest_thr_lock();\n", "guest_thr_lock();\n\t" + PREV + NESTED)]),
+    ("signalled once only", "U6", TIMEOUT, S,
+     [(SEND_IF, "static uint32_t sent[GUEST_THR_MAX];\n\t\t\tif (!atomic_load(&t->stop.pending) && sent[i] != atomic_load(&g_epoch)) {\n\t\t\t\tsent[i] = atomic_load(&g_epoch);")]),
+    ("resend only from RUN", "U15", TIMEOUT, S,
+     [(SEND_IF, "if (!atomic_load(&t->stop.pending) && s == GUEST_STOP_RUN) {")]),
+    ("leave_run does not wait", "U7", says("U7", "EINTR"), S, [(SPIN, "while (0) {")]),
+    ("late signal: CAS before clear, send while pending, wait only from SIG", "U12", says("U12", "late signal treated as foreign"), S,
+     [(CLEAR, ""),
+      (LOOP_SIG, "if (atomic_load(&t->stop.state) != GUEST_STOP_SIG) { atomic_store(&t->stop.pending, 0); return; }"),
+      (MISSED, MISSED + "\n\t\tGS_HOOK(GS_HANDLER_CLEARED, t);\n\t\tatomic_store(&t->stop.pending, 0);"),
+      (SEND_IF, "if (1) {"),
+      (SPIN, "while (old == GUEST_STOP_SIG && atomic_load(&t->stop.pending)) {")]),
+    ("leave_run waits only if old was SIG", "U12", says("U12", "EINTR"), S,
+     [(SPIN, "while (old == GUEST_STOP_SIG && atomic_load(&t->stop.pending)) {")]),
+    ("stopper sends while pending", "U13", says("U13", "own signal treated as foreign"), S, [(SEND_IF, "if (1) {")]),
+    ("new thread skips the gate", "U8", moved("U8"), S,
+     [("\tleave_host(t);\n}", "\tatomic_store(&t->stop.state, GUEST_STOP_RUN);\n}")]),
+    ("pending set after the mark", "U7", says("U7", "EINTR"), S,
+     [("\t\t\t\tatomic_store(&t->stop.pending, 1);\n", ""),
+      ("GS_HOOK(GS_BEFORE_KILL, t);\n", "GS_HOOK(GS_BEFORE_KILL, t);\n\t\t\t\t\tatomic_store(&t->stop.pending, 1);\n")]),
     ("flush gets another range", "U1", says("U1", "flush got another range"), S,
      [("g_engine.flush(engines, n, addr, len);", "g_engine.flush(engines, n, addr + 4096, len);")]),
 ]
