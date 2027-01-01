@@ -5,10 +5,10 @@
 # One line per case; exits 1 if a case failed or, without --only, if the number of cases is not the expected one. The device case feeds the
 # output device digital silence (DH_AENG_MUTE, offered to a --test provider and a DH_TEST driver only); a host without a device prints SKIP.
 set -uo pipefail
-want_of() { case "$1" in main) echo 106 ;; mem) echo 7 ;; device) echo 17 ;; devkill) echo 6 ;; seqlock) echo 7 ;; start) echo 19 ;; startdie) echo 5 ;; devquery) echo 18 ;; ringhostile) echo 5 ;; offscreen) echo 5 ;; kill) echo 6 ;; *) echo 0 ;; esac; } # cases per mode; a host with no device runs 3 of the 12 device cases
+want_of() { case "$1" in main) echo 106 ;; mem) echo 7 ;; device) echo 28 ;; devkill) echo 6 ;; killmany) echo $((6 * ${AUDIO_KILLS:-20})) ;; seqlock) echo 8 ;; start) echo 27 ;; startdie) echo 5 ;; devquery) echo 20 ;; devthreads) echo 9 ;; ringhostile) echo 5 ;; offscreen) echo 5 ;; kill) echo 6 ;; *) echo 0 ;; esac; } # cases per mode; a host with no device runs 3 of the 12 device cases
 D="$(cd "$(dirname "$0")/.." && pwd)"; REPO="$(cd "$D/../../.." && pwd)"; MLDR="$REPO/src/startup/mldr/macos"; MS="$MLDR/machsrv"
 . "$MLDR/host/host_arch.sh"
-ARCH=$HOST_ARCH; SAN=(); MODES="main mem device offscreen kill devkill seqlock start startdie devquery ringhostile"; ONLY=
+ARCH=$HOST_ARCH; SAN=(); MODES="main mem device offscreen kill devkill seqlock start startdie devquery devthreads ringhostile killmany"; ONLY=
 usage() { echo 'usage: audio_channel.sh [--host arm64|x86_64] [--asan | --tsan] [--only "MODE..."]' >&2; exit 2; }
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -38,8 +38,18 @@ b() { local name=$1; shift; "$@" > "$RUN/build-$name.log" 2>&1 || { echo "FAIL b
 b provider "$D/tools/build_host.sh" "$ARCH" "$RUN/ship" ${SAN[@]+"${SAN[@]}"}
 b hostlib "$D/tools/build_client.sh" host "$ARCH" "$RUN/hostlib" -DDHA_TEST_HOOKS ${SAN[@]+"${SAN[@]}"}
 b test clang "${W[@]}" -O1 ${SAN[@]+"${SAN[@]}"} "$D/tests/audio_channel_test.c" "$RUN/hostlib/libdarlinghost_host.a" "$MS"/{machsrv,xpc_lookup,xpc_dict,proxy}.c -o "$RUN/audio_channel_test"
+KILLS=${AUDIO_KILLS:-20}
 for m in $MODES; do
+	if [ "$m" = killmany ]; then # the kill mode again and again, each time with a fresh provider: a provider that is taken down port by port must never look alive
+		: > "$RUN/out-$m"; ends=0; rc=0
+		for i in $(seq 1 "$KILLS"); do
+			bound ${AUDIO_CHAN_BOUND:-900} "$RUN/out-$m-$i" "$RUN/audio_channel_test" "$RUN/ship/dh-provider" "$RUN/$m-$i.log" kill; r=$?; [ $r = 0 ] || rc=$r
+			ends=$((ends + $(grep -c '^CASES' "$RUN/out-$m-$i"))); grep -v '^CASES' "$RUN/out-$m-$i" >> "$RUN/out-$m"
+		done
+		[ "$ends" = "$KILLS" ] && echo "CASES $ends" >> "$RUN/out-$m"
+	else
 	bound ${AUDIO_CHAN_BOUND:-900} "$RUN/out-$m" "$RUN/audio_channel_test" "$RUN/ship/dh-provider" "$RUN/$m.log" "$m"; rc=$?
+	fi
 	echo "== $m"; grep -v '^CASES' "$RUN/out-$m"
 	c=$(grep -c '^ok  \|^FAIL \|^WAIT ' "$RUN/out-$m"); sk=$(grep -c '^SKIP' "$RUN/out-$m"); n=$((n + c)); bad=$((bad + $(grep -c '^FAIL ' "$RUN/out-$m")))
 	w=$(want_of "$m"); want=$((want + w))
