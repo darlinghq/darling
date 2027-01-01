@@ -174,6 +174,8 @@ combined dylib is distributable under GPL-3.0-only with musl's notice (added to 
 `COPYRIGHT` lists code in other directories under other permissive licences (BSD-2-Clause TRE, msun-derived math, Arm
 optimized-routines); none of it is compiled here, and adding such a file means reading its header first.
 
+The zone files under `dyld-port/libc/tzf/` are test inputs, not sources. Most are a Central European file of the IANA time zone database (public domain) with a few bytes changed by hand; `leap`, `hugecount`, `trunc60`, `ruleonly` and `leapff` are short files built for one check each.
+
 ## Cross toolchain probe (`tests/mldr/macos/probes/toolchain/`)
 
 Nothing is vendored. `toolchain/run.sh` fetches and builds into `build-macos/toolchain/`; the GCC leg runs only with `BUILD_GCC=1` (or a supplied `PPC_GCC`), otherwise ppc C falls back to a non-ABI LLVM smoke path. Guests are hand-written assembly stubs plus `int main(void) { return 7; }`.

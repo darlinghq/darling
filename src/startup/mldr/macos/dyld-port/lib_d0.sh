@@ -94,22 +94,30 @@ same() { # root label prog args...: ours and the host reference agree on stdout,
 # the programs' own sizes: a 'missing' result would also compare equal, so each run must have produced output
 nonempty() { [ -s "$D/ours.out" ] || [ -s "$D/ours.err" ] || { echo "FAIL: $1 produced no output at all"; return 1; }; }
 
-mutate() { # name where file sed-expression expected-text: where is ours (this repo's libsystem dir) or musl (the fetched tree);
+mutate() { # name where file sed-expression expected-text: where is ours (this repo's libsystem dir), musl or darling (the fetched trees);
 	# the suite must fail with the expected text, so another row failing (a loaded machine) catches nothing
 	local name="$1" where="$2" file="$3" expr="$4" want="${5:?mutate needs the expected text}" M="$D/mut/$RUN/$1"
 	mkdir -p "$M/root/usr/lib" "$M/root/app"
-	local src="$M/src" mus="$MUSL"
+	local src="$M/src" mus="$MUSL" dl
+	dl="$(darling_dir "$MUSL" "$REPO")"
 	mkdir -p "$src"; cp -R "$LS/." "$src/"
 	if [ "$where" = musl ]; then
 		mus="$M/musl"; mkdir -p "$mus"; cp -R "$MUSL/src" "$MUSL/include" "$MUSL/arch" "$MUSL/tools" "$mus/"
 		cp "$mus/$file" "$mus/$file.orig"; sed -i '' -e "$expr" "$mus/$file"
 		cmp -s "$mus/$file" "$mus/$file.orig" && { echo "FAIL: mutation $name changed nothing"; exit 1; }
+	elif [ "$where" = darling ]; then # the fetched tree stays pristine (its pin is checked): the mutant build edits its own copy
+		sed -e "$expr" "$dl/$file" | cmp -s - "$dl/$file" && { echo "FAIL: mutation $name changed nothing"; exit 1; }
+		printf '%s\n' "$expr" > "$src/libc/mutate.sed"
+		sed -i '' -e '/darling-patches.*; done$/a\
+sed -i "" -f "$HERE/mutate.sed" "$T/'"$file"'"
+' "$src/libc/build_libc.sh"
+		grep -q mutate.sed "$src/libc/build_libc.sh" || { echo "FAIL: mutation $name: build_libc.sh has no place for it"; exit 1; }
 	else
 		cp "$src/$file" "$src/$file.orig"; sed -i '' -e "$expr" "$src/$file"
 		cmp -s "$src/$file" "$src/$file.orig" && { echo "FAIL: mutation $name changed nothing"; exit 1; }
 	fi
 	rm -f "$src/$file.orig" 2> /dev/null || true # a copy this function made
-	DARLING_LIBC="$(darling_dir "$MUSL" "$REPO")" MUSL="$mus" MUSL_UNPINNED=1 "$src/build.sh" "$src" "$M/out" > "$M/build.log" 2>&1 || { echo "FAIL: mutation $name does not build (a probe error, not a catch)"; tail -5 "$M/build.log"; exit 1; }
+	DARLING_LIBC="$dl" MUSL="$mus" MUSL_UNPINNED=1 "$src/build.sh" "$src" "$M/out" > "$M/build.log" 2>&1 || { echo "FAIL: mutation $name does not build (a probe error, not a catch)"; tail -5 "$M/build.log"; exit 1; }
 	cp "$M/out/libSystem.B.dylib" "$M/root/usr/lib/"
 	cp -R "$R/app/." "$M/root/app/"
 	case "$file" in libc/include/*) declare -F rebuild_guests > /dev/null && rebuild_guests "$M/root/app" "$src/libc/include" ;; esac # a header mutation needs guests built with it
@@ -120,5 +128,6 @@ mutate() { # name where file sed-expression expected-text: where is ours (this r
 	[ ! -e "$REFC/bad" ] || { echo "FAIL: mutation '$name' has no verdict: $(grep -m1 -e '^TEST ERROR' -e 'harness error' "$M.log")"; exit 1; }
 	[ "$caught" = 1 ] || { echo "FAIL: mutation '$name' survived the suite"; exit 1; }
 	grep -qF -- "$want" "$M.log" || { echo "FAIL: mutation '$name' failed for another reason than '$want':"; head -20 "$M.log"; exit 1; }
+	rm -rf -- "$M/src" "$M/musl" "$M/out" "$M/root" # a run's trees are about 0.4 GB; the logs stay
 	echo "ok: mutation '$name' is caught ($(head -1 "$M.log" | cut -c1-200))"
 }

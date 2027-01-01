@@ -15,6 +15,7 @@ static const long long stamps[] = {
 	1793512799, 1793512800, 1793512801, /* US fall back 2026-11-01 06:00 UTC */
 	1774749599, 1774749600, 1774749601, /* EU spring 2026-03-29 01:00 UTC */
 	1792112399, 1792112400, 1792112401, /* EU fall 2026-10-25 01:00 UTC */
+	1483228826LL, 870000000LL, /* a leap second in a file with a leap table; July 1997, which a file with two transitions of 1996 and 1997 swapped gets wrong */
 	1775330399, 1775330400, 1791000000, /* southern hemisphere: Sydney ends DST 2026-04-05 */
 	-1262304000LL, -631152000LL, 1000000000, 1700000000, 2000000000,
 	-772000000LL, -315619200LL, -157766400LL, /* 1945, 1960 and 1965: before 1970, where a zone file's history ends and a rule starts */
@@ -33,13 +34,14 @@ static void initial(void)
 /* one instant in the current zone, with the zone's offset and name for either isdst on a hand-built tm */
 static void at(long long stamp)
 {
-	time_t t = (time_t)stamp; struct tm tm; static char f[600], d0[600], d1[600]; /* names run to 511 letters */
+	time_t t = (time_t)stamp; struct tm tm; static char f[600], d0[600], d1[600], dm[600]; /* names run to 511 letters */
 	if (!localtime_r(&t, &tm)) { printf(" null"); return; }
 	strftime(f, sizeof f, "%z %Z", &tm);
 	struct tm h = tm; h.tm_zone = 0; h.tm_gmtoff = 99999;
 	h.tm_isdst = 0; strftime(d0, sizeof d0, "%z %Z", &h);
 	h.tm_isdst = 1; strftime(d1, sizeof d1, "%z %Z", &h);
-	printf(" [%04d-%02d-%02d %02d:%02d %s | %s | %s]", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, f, d0, d1);
+	h.tm_isdst = -1; strftime(dm, sizeof dm, "%z %Z", &h);
+	printf(" [%04d-%02d-%02d %02d:%02d %s | %s | %s | %s]", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, f, d0, d1, dm);
 }
 
 /* %s of a tm filled by hand, and of one moved across a DST change: the zone decides, not tm_gmtoff */

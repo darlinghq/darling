@@ -87,7 +87,7 @@ check_all() { # root: the positive suite against one libSystem root; nonzero on 
 		/usr/share/zoneinfo/Pacific/Kiritimati :/usr/share/zoneinfo/Pacific/Kiritimati ../zoneinfo/Pacific/Kiritimati; do
 		same "$root" "tz probe TZ=$z" tz_probe "$z" || return 1; nonempty "tz probe $z" || return 1
 	done
-	for f in hugecount trunc60 badidx nofooter ver0 ruleonly int64min; do
+	for f in hugecount trunc60 badidx nofooter ver0 ruleonly int64min leap isdst2 type200 unsorted abbrchar; do
 		same "$root" "tz probe crafted file $f" tz_probe "$W/tzf/$f" || return 1; nonempty "tz probe $f" || return 1
 	done
 	same "$root" "tz probe seconds of a hand-filled tm" tz_probe -seconds || return 1; nonempty "tz probe seconds" || return 1
@@ -236,6 +236,12 @@ mutate tz_env_read_unlocked ours libc/glue/tz.c 's/^\tlibsystem_[unlock]*(&__env
 mutate tz_env_writes_unlocked ours libc/patches/0004-env-one-rm-add.patch 's/^+\(\t\)libsystem_[unlock]*(&__env_lock_word);/+\1(void)0;/' 'FAIL: tz probe setenv races differs'
 mutate tz_unsetenv_unlocked ours libc/patches/0004-env-one-rm-add.patch '/^+++ b\/src\/env\/unsetenv.c/,$s/^+\(\t\)libsystem_[unlock]*(&__env_lock_word);/+\1(void)0;/' 'FAIL: tz probe setenv races differs'
 mutate tz_long_name_index ours libc/darling-patches/0002-tzparse-empty-dst-index.patch 's/stdlen + 1 == sizeof sp->chars/stdlen + 1 == 0/' 'long name after a leap table: rc 0 name of 511: tzname lengths 255 255, timezone 18000'
+mutate tz_leap_dropped darling stdtime/FreeBSD/localtime.c 's/^\t\t\tcorr = lp->ls_corr;$/\t\t\tcorr = 0;/' 'FAIL: tz probe crafted file leap differs'
+mutate tz_second_60_dropped darling stdtime/FreeBSD/localtime.c 's/(rem % SECSPERMIN) + hit;/(rem % SECSPERMIN);/' 'FAIL: tz probe crafted file leap differs'
+mutate tz_isdst_unchecked darling stdtime/FreeBSD/localtime.c 's/if (ttisp->tt_isdst != 0 \&\& ttisp->tt_isdst != 1)$/if (0)/' 'FAIL: tz probe crafted file isdst2 differs'
+mutate tz_type_index_unchecked darling stdtime/FreeBSD/localtime.c 's/if (sp->types\[i\] >= sp->typecnt)$/if (0)/' 'FAIL: tz probe crafted file type200 differs'
+mutate tz_unsorted_accepted darling stdtime/FreeBSD/localtime.c 's/if (sp->ats\[i\] > sp->ats\[i + 1\]) {/if (0) {/' 'FAIL: tz probe crafted file unsorted differs'
+mutate tz_abbr_not_scrubbed darling stdtime/FreeBSD/localtime.c 's/sp->chars\[i\] = TZ_ABBR_ERR_CHAR;/(void)0;/' 'FAIL: tz probe crafted file abbrchar differs'
 # variants: builds with one thing changed on purpose, for behaviour no normal process shows
 variant() { # name [file sed-expression]...: builds it and sets VR to its root
 	local M="$D/mut/$RUN/$1" n="$1" f; shift
