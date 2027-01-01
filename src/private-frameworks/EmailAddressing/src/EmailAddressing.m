@@ -104,11 +104,12 @@ static NSString *uncommentedAndTrimmed(NSString *text)
 	return [stripRFC5322Comments(text) stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
 }
 
-// Full-width and small "," ";" ":", the ideographic comma, and characters of no width. In a name they are only text.
+// Full-width and small "," ";" ":", the ideographic comma, and characters of no width or that reorder text. In a name
+// they are only text.
 static BOOL isHiddenOrLookalikeSeparator(unichar c)
 {
 	return c == 0xff0c || c == 0xff1b || c == 0xff1a || c == 0x3001 || (c >= 0xfe50 && c <= 0xfe55) ||
-		(c >= 0x200b && c <= 0x200d) || c == 0x2060 || c == 0xfeff;
+		c == 0x00ad || c == 0x061c || (c >= 0x200b && c <= 0x200f) || (c >= 0x202a && c <= 0x202e) || (c >= 0x2060 && c <= 0x206f) || c == 0xfeff;
 }
 
 // Where a comment may stand in an address without joining what is on its two sides.
@@ -168,7 +169,7 @@ static BOOL isAloneInText(NSString *full, NSRange angle, NSUInteger *separator)
 			if (after || angle.location == NSNotFound) *separator = i;
 		} else if (before) {
 			if (c == '<' || c == '>') return NO;
-			if (c == '@') atBefore = YES;
+			if (c == '@' || c == 0xff20) atBefore = YES;
 		} else if (after && !space) {
 			return NO;
 		}
