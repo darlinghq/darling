@@ -37,17 +37,26 @@ For the 14 AppStoreKit protocols that were not asked, `generator/tables.py` give
 
 The imported names give the class that declares each member, and for seven classes, through an imported Objective-C
 metaclass, that there is an Objective-C ancestor. We found nothing in them that shows one class of AppStoreKit to
-inherit from another. So no such relation is declared, and the Objective-C superclasses in `generator/tables.py` are
-guesses.
+inherit from another. One such relation is declared all the same, a guess from the two names:
+`EventIgnoringBackgroundView` from `BackgroundView`. The Objective-C superclasses in `generator/tables.py` are guesses
+too.
 
 Where macOS has a relation that is missing here, the application calls a member of one class on an object of another.
 The compiled member would use that object's method table and fields as its own. `generator/guard.py` therefore makes
-every exported function of a class that takes an object or a class check it, and stop with the function's name unless
-it is of the declaring class or a subclass. The check does not cover:
+every exported function of a class that takes an object or a class as self check it, and stop with the function's name
+unless it is of the declaring class or a subclass. The witnesses of a class's protocol conformances check the class the
+conformance is used for. The framework is compiled without the merging of equal functions, which would send a correct
+call of one class to the check of another; `guard.py` fails the build on such a jump, and on an imported member of a
+class that takes self and has no check.
 
-- an application class that overrides a method of an ancestor we don't declare. The Swift runtime puts the override
-  into the method table at the ancestor's position, where another method of the declared superclass may be: calling
-  that one then runs the override, with no message. A test on two small libraries showed this;
+Several cases are not caught (the first four seen on small test libraries):
+
+- overrides. An application class that overrides a method of an ancestor we don't declare can have its override run,
+  with no message, when another method is called: one of the declared superclass, or one the application class adds;
+- `super` calls to an ancestor we don't declare, which can crash or run another method;
+- protocol witnesses used on an object that the caller holds as the declared class: the witness is given that class,
+  not the object's;
+- objects passed as arguments, which are not checked;
 - casts (`as?`, `is`), which answer no without a message.
 
 ## What we chose

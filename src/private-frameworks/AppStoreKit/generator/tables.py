@@ -27,7 +27,9 @@ GUESSED_CLASS_BOUND = {("AppStoreKit", n) for n in (
     "LayoutSectionProvider", "PageFacetsMetricsProvider", "PageRenderAssetLoader", "PaginatedPagePresenter",
     "ReloadableItemPagePresenter", "SubscriptionEntitlementsInterface", "TodayCardMediaWithArtwork", "UpdatablePresenter")}
 
-# Superclasses are our guesses (PROVENANCE.md says what a wrong one does). The 7 first have an imported Objective-C metaclass, so they have an Objective-C ancestor.
+# Superclasses are our guesses (PROVENANCE.md says what a wrong one does). The 7 first have an imported Objective-C
+# metaclass, so they have an Objective-C ancestor. One relation between classes of AppStoreKit is declared, from the names
+# alone: EventIgnoringBackgroundView from BackgroundView. guard.py reads it here.
 SUPERCLASS = {("AppStoreKit", n): s for n, s in (
     ("BaseView", "NSView"), ("ButtonView", "NSView"), ("ClickableView", "NSView"), ("BackgroundView", "NSView"),
     ("ImageButtonView", "NSView"), ("BaseCollectionViewCell", "NSView"), ("ShelfContextMenu", "NSObject"),
