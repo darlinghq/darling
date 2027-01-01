@@ -21,9 +21,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #define _CARBONSOUND_SOUND_H
 
 #include <CoreServices/MacTypes.h>
-#include <CarbonCore/MacErrors.h>
-#include <CarbonCore/Components.h>
-#include <CarbonCore/FixMath.h>
+#include <CoreServices/CoreServices.h>
 #include <HIToolbox/Dialogs.h>
 
 #ifdef __cplusplus
@@ -524,6 +522,20 @@ struct SndDoubleBufferHeader {
 typedef struct SndDoubleBufferHeader SndDoubleBufferHeader;
 typedef SndDoubleBufferHeader* SndDoubleBufferHeaderPtr;
 
+// The header of Sound Manager 3.0 and later for a dbhCompressionID of fixedCompression (or variableCompression)
+struct SndDoubleBufferHeader2 {
+	short dbhNumChannels;
+	short dbhSampleSize;
+	short dbhCompressionID;
+	short dbhPacketSize;
+	UnsignedFixed dbhSampleRate;
+	SndDoubleBufferPtr dbhBufferPtr[2];
+	SndDoubleBackUPP dbhDoubleBack;
+	OSType dbhFormat;
+};
+typedef struct SndDoubleBufferHeader2 SndDoubleBufferHeader2;
+typedef SndDoubleBufferHeader2* SndDoubleBufferHeader2Ptr;
+
 struct SndCommand {
 	unsigned short cmd;
 	short param1;
@@ -865,6 +877,18 @@ OSErr SoundManagerSetInfo(OSType selector, const void* infoPtr);
 OSErr SndGetInfo(SndChannelPtr chan, OSType selector, void* infoPtr);
 OSErr SndSetInfo(SndChannelPtr chan, OSType selector, const void* infoPtr);
 OSErr SndPlay(SndChannelPtr chan, SndListHandle sndHandle, Boolean async);
+
+// Play from disk (Inside Macintosh: Sound, "Playing From Disk")
+typedef void (*FilePlayCompletionProcPtr)(SndChannelPtr chan);
+typedef FilePlayCompletionProcPtr FilePlayCompletionUPP;
+FilePlayCompletionUPP NewFilePlayCompletionUPP(FilePlayCompletionProcPtr userRoutine);
+void DisposeFilePlayCompletionUPP(FilePlayCompletionUPP userUPP);
+void InvokeFilePlayCompletionUPP(SndChannelPtr chan, FilePlayCompletionUPP userUPP);
+OSErr SndStartFilePlay(SndChannelPtr chan, short fRefNum, short resNum, long bufferSize, void* theBuffer, AudioSelectionPtr theSelection, FilePlayCompletionUPP theCompletion, Boolean async);
+OSErr SndPauseFilePlay(SndChannelPtr chan);
+OSErr SndStopFilePlay(SndChannelPtr chan, Boolean quietNow);
+OSErr SndControl(short id, SndCommand* cmd);
+OSErr SndAddModifier(SndChannelPtr chan, void* modifier, short id, long init);
 OSErr GetSoundHeaderOffset(SndListHandle sndHandle, long* offset);
 // Expansion of MACE 3:1 and 6:1 packets to 8-bit offset binary samples (cnt packets of the chosen channel give cnt * 6 bytes);
 // the 128-byte state blocks are zeroed to start, may be NULL and inState may equal outState.
@@ -914,6 +938,8 @@ OSErr SPBGetIndexedDevice(short count, Str255 deviceName, Handle* deviceIconHand
 OSErr SPBOpenDevice(ConstStr255Param deviceName, short permission, long* inRefNum);
 OSErr SPBCloseDevice(long inRefNum);
 OSErr SPBRecord(SPBPtr inParamPtr, Boolean asynchFlag);
+OSErr SPBRecordToFile(short fRefNum, SPBPtr inParamPtr, Boolean asynchFlag);
+OSErr SndRecordToFile(ModalFilterUPP filterProc, Point corner, OSType quality, short fRefNum);
 OSErr SPBPauseRecording(long inRefNum);
 OSErr SPBResumeRecording(long inRefNum);
 OSErr SPBStopRecording(long inRefNum);

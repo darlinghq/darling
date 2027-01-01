@@ -17,29 +17,56 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import <CoreUI/CUINamedVectorImage.h>
-#import <darling-stub-forwarding.h>
+#import "CUINamedPrivate.h"
 
 @implementation CUINamedVectorImage
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+- (id)_initWithName:(NSString *)name rendition:(_CUICarRendition *)rendition store:(_CUICarStore *)store
+           document:(NSData *)document
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    if ((self = [super _initWithName: name rendition: rendition store: store]) == nil)
+        return nil;
+    _document = [document retain];
+    _scale = [store scaleOfRendition: rendition];
+    _size = CGSizeMake([store pixelWidthOfRendition: rendition] / _scale, [store pixelHeightOfRendition: rendition] / _scale);
+    _template = [store isTemplateRendition: rendition];
+    return self;
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation
+- (void)dealloc
 {
-    DarlingStubForwardInvocation(self, anInvocation);
+    [_document release];
+    [super dealloc];
 }
 
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+- (NSData *)_document
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    return _document;
 }
 
-+ (void)forwardInvocation:(NSInvocation *)anInvocation
+- (double)scale
 {
-    DarlingStubForwardInvocation(self, anInvocation);
+    return _scale;
+}
+
+- (CGSize)size
+{
+    return _size;
+}
+
+- (BOOL)isTemplate
+{
+    return _template;
+}
+
+- (CUIRenderMode)templateRenderingMode
+{
+    return _template ? CUIRenderModeTemplate : CUIRenderModeDefault;
+}
+
+- (CGPDFDocumentRef)pdfDocument
+{
+    return NULL;
 }
 
 @end

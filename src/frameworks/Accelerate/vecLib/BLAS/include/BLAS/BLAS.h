@@ -385,11 +385,13 @@ void* cblas_ctrmv(void);
 void* cblas_ctrsm(void);
 void* cblas_ctrsv(void);
 void* cblas_dasum(void);
-void* cblas_daxpy(void);
+void cblas_daxpy(const int N, const double alpha, const double* X, const int incX, double* Y, const int incY);
 void* cblas_dcopy(void);
-void* cblas_ddot(void);
+double cblas_ddot(const int N, const double* X, const int incX, const double* Y, const int incY);
 void* cblas_dgbmv(void);
-void* cblas_dgemm(void);
+void cblas_dgemm(const enum CBLAS_ORDER Order, const enum CBLAS_TRANSPOSE TransA, const enum CBLAS_TRANSPOSE TransB,
+                 const int M, const int N, const int K, const double alpha, const double* A, const int lda,
+                 const double* B, const int ldb, const double beta, double* C, const int ldc);
 void* cblas_dgemv(void);
 void* cblas_dger(void);
 void* cblas_dnrm2(void);

@@ -94,6 +94,15 @@
     return copy;
 }
 
+// A copy updated from the provider (macOS 12). The notifications Darling shows look the same for communications,
+// so nothing of the provider is added: the copy has the same content.
+- (UNNotificationContent *)contentByUpdatingWithProvider:(id<UNNotificationContentProviding>)provider error:(NSError **)outError
+{
+    if (outError)
+        *outError = nil;
+    return [[self copy] autorelease];
+}
+
 - (id)mutableCopyWithZone:(NSZone *)zone
 {
     UNMutableNotificationContent *copy = [[UNMutableNotificationContent allocWithZone:zone] init];

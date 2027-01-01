@@ -21,4 +21,6 @@
 
 @protocol VNRequestRevisionProviding
 
+@property (nonatomic, assign, readonly) NSUInteger requestRevision;
+
 @end

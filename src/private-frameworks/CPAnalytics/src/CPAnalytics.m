@@ -23,6 +23,10 @@
 // header, and the include/ copy is the consumer-facing surface.
 extern NSString *const CPAnalyticsPayloadClassNameKey;
 extern NSString *const CPAnalyticsPayloadViewIDKey;
+extern NSString *const CPAnalyticsEventEditEntered;
+extern NSString *const CPAnalyticsPayloadAssetCollectionKey;
+extern NSString *const CPAnalyticsPayloadAssetCollectionLocalIdentifierKey;
+extern NSString *const CPAnalyticsPayloadAssetsKey;
 
 void CPAnalyticsEventViewDidAppear(id view, id payload);
 void CPAnalyticsEventViewDidDisappear(id view, id payload);
@@ -33,6 +37,12 @@ void CPAnalyticsEventViewDidDisappear(id view, id payload);
 
 NSString *const CPAnalyticsPayloadClassNameKey = @"CPAnalyticsPayloadClassNameKey";
 NSString *const CPAnalyticsPayloadViewIDKey = @"CPAnalyticsPayloadViewIDKey";
+
+// Read through the symbols on macOS 26.7.3. Test: tests/src/app_string_constants_6.m
+NSString *const CPAnalyticsEventEditEntered = @"com.apple.photos.CPAnalytics.editEntered";
+NSString *const CPAnalyticsPayloadAssetCollectionKey = @"assetCollection";
+NSString *const CPAnalyticsPayloadAssetCollectionLocalIdentifierKey = @"assetCollectionLocalIdentifier";
+NSString *const CPAnalyticsPayloadAssetsKey = @"assets";
 
 // The argument lists follow the usual shape of these calls; nothing here dereferences them, so a
 // caller that passes a different arity cannot be hurt by the mismatch.

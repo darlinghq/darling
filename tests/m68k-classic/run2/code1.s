@@ -36,7 +36,7 @@ main:
 	bne 3f
 	bset #1,G_RECORD + R_FLAGS + 1(a5)
 3:
-	| NewWindow(NIL, bounds, title, visible, documentProc, frontmost, no go-away, 0)
+	| NewCWindow(NIL, bounds, title, visible, documentProc, frontmost, no go-away, 0)
 	clr.l -(sp)			| the result
 	clr.l -(sp)			| wStorage
 	pea win_bounds(pc)
@@ -46,7 +46,7 @@ main:
 	move.l #-1,-(sp)		| in front
 	clr.w -(sp)			| no go-away box
 	clr.l -(sp)			| refCon
-	.word _NewWindow
+	.word _NewCWindow
 	move.l (sp)+,G_WINDOW(a5)
 	beq 4f
 	bset #2,G_RECORD + R_FLAGS + 1(a5)

@@ -32,6 +32,10 @@ set(libm_sources
 	Source/roundeven.c
 	Source/simd_invert.c
 	Source/simd_identity.c
+	Source/simd_orient.c
+	Source/simd_explog.c
+	Source/simd_sincos.c
+	Source/simd_round.c
 	#Source/nan.c
 	#Source/nanl.c
 	#Source/version_info.c
@@ -42,6 +46,8 @@ set_source_files_properties(Source/exp10.c PROPERTIES COMPILE_FLAGS "-fno-builti
 # without SSE4.1 the compiler expands round() and trunc() into arithmetic that
 # depends on the rounding direction; roundeven must not
 set_source_files_properties(Source/roundeven.c PROPERTIES COMPILE_FLAGS "-fno-builtin")
+# the same for the lanes of the simd round functions, which must call round()/roundf()
+set_source_files_properties(Source/simd_round.c PROPERTIES COMPILE_FLAGS "-fno-builtin")
 # Lower __builtin_fma/__builtin_rint/__builtin_round/__builtin_sqrt to
 # ARM64 hardware FP instructions without libcalls.
 set_source_files_properties(Source/ARM/arm64_float_math.c PROPERTIES COMPILE_FLAGS "-O2")
@@ -357,10 +363,10 @@ endforeach ()
 set(DYLIB_INSTALL_NAME "/usr/lib/system/libsystem_m.dylib")
 # The export aliases of each family
 darling_xarch_flags(LIBM_INTEL_ALIAS_FLAGS ARCHS ${libm_intel_archs} OPTIONS
-	"-Wl,-alias_list,${CMAKE_CURRENT_SOURCE_DIR}/Exports/libm_Intel.a.alias"
-	"-Wl,-alias_list,${CMAKE_CURRENT_SOURCE_DIR}/Exports/libmathCommonIntel.alias")
+	"-Wl,-alias_list,\"${CMAKE_CURRENT_SOURCE_DIR}/Exports/libm_Intel.a.alias\""
+	"-Wl,-alias_list,\"${CMAKE_CURRENT_SOURCE_DIR}/Exports/libmathCommonIntel.alias\"")
 darling_xarch_flags(LIBM_ARM_ALIAS_FLAGS ARCHS ${libm_arm_archs} OPTIONS
-	"-Wl,-alias_list,${CMAKE_CURRENT_SOURCE_DIR}/Exports/libm_arm_vfp.a.alias")
+	"-Wl,-alias_list,\"${CMAKE_CURRENT_SOURCE_DIR}/Exports/libm_arm_vfp.a.alias\"")
 set(LIBM_LINK_FLAGS "${LIBM_INTEL_ALIAS_FLAGS} ${LIBM_ARM_ALIAS_FLAGS}")
 list(LENGTH DARLING_ARCHS libm_arch_count)
 if (libm_arch_count GREATER 1)
@@ -407,6 +413,7 @@ set(libm_ppc_sources
 		Source/PowerPC/finite.c
 		Source/PowerPC/floating.c
 		Source/PowerPC/fpmacros.c
+		Source/PowerPC/fpmacros_legacy.c
 		Source/PowerPC/frexpldexp.c
 		Source/PowerPC/gamma.c
 		Source/PowerPC/gamma9.c
@@ -449,7 +456,8 @@ set_source_files_properties(Source/PowerPC/floating.c PROPERTIES COMPILE_FLAGS "
 # The same for sincos, made of a sin and a cos of the same argument: GCC turns the pair into a call of sincos
 set_source_files_properties(Source/PowerPC/sincos.c PROPERTIES COMPILE_FLAGS "-fno-builtin-sin -fno-builtin-cos")
 # the simd functions use vector extensions of clang
-list(REMOVE_ITEM libm_ppc_sources Source/simd_invert.c Source/simd_identity.c)
+list(REMOVE_ITEM libm_ppc_sources Source/simd_invert.c Source/simd_identity.c
+	Source/simd_orient.c Source/simd_explog.c Source/simd_sincos.c Source/simd_round.c)
 
 add_circular(system_m FAT PPC PPC_STRICT
 	PPC_SOURCES ${libm_ppc_sources}

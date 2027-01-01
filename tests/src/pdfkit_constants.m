@@ -52,6 +52,7 @@ int main(void)
 		CHECK_VALUE(PDFViewDocumentChangedNotification, @"PDFViewChangedDocument");
 		CHECK_VALUE(PDFViewPageChangedNotification, @"PDFViewChangedPage");
 		CHECK_VALUE(PDFViewSelectionChangedNotification, @"PDFViewSelectionChanged");
+		CHECK_VALUE(PDFViewVisiblePagesChangedNotification, @"PDFViewVisiblePagesChanged");
 		CHECK_VALUE(PDFDocumentCreatorAttribute, @"Creator");
 		CHECK_VALUE(PDFDocumentSubjectAttribute, @"Subject");
 		CHECK_VALUE(PDFDocumentModificationDateAttribute, @"ModDate");

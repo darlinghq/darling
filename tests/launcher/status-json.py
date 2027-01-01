@@ -21,6 +21,8 @@ ENUMS = {
 # Fields that hold one of a fixed set or null: a host without a display names no backend, and the
 # environment may say nothing at all.
 NULLABLE_ENUMS = {
+    # Only flatpak says so from inside a sandbox, and a launcher outside one has no sandbox.
+    ("sandbox", "type"): {"flatpak"},
     ("session", "display", "backend"): {"x11", "wayland"},
     ("session", "display", "source"): {"DARLING_APPKIT_BACKEND", "WAYLAND_DISPLAY", "DISPLAY"},
 }
@@ -33,6 +35,8 @@ BOOLEAN_PATHS = [
     ("host", "muvm"),
     ("host", "fuse_overlayfs"),
     ("host", "bwrap_available"),
+    ("sandbox", "runtime"),
+    ("sandbox", "multiarch"),
     ("session", "display", "x11"),
     ("session", "display", "wayland"),
     ("session", "pulse", "cookie_exists"),

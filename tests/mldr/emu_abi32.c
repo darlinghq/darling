@@ -357,6 +357,60 @@ static void test_statfs_and_siginfo(void)
 		"emu_siginfo_host_to_i386 places SIGCHLD pid, uid, status, utime and stime at offsets 12..28");
 }
 
+static void test_semid64(void)
+{
+	struct i386_semid64_ds gds = {
+		.sem_perm = {
+			.key = 0x12345678,
+			.uid = 1001,
+			.gid = 1002,
+			.cuid = 1003,
+			.cgid = 1004,
+			.mode = 0640,
+			.seq = 7,
+		},
+		.sem_otime = 0x89abcdefu,
+		.sem_otime_high = 0x00000002u,
+		.sem_ctime = 0x11223344u,
+		.sem_ctime_high = 0x00000003u,
+		.sem_nsems = 12,
+	};
+	struct semid64_ds hds;
+	emu_semid64_i386_to_host(&gds, &hds);
+	check(hds.sem_perm.key == 0x12345678 && hds.sem_perm.uid == 1001 && hds.sem_perm.gid == 1002 &&
+		hds.sem_perm.cuid == 1003 && hds.sem_perm.cgid == 1004 && hds.sem_perm.mode == 0640 &&
+		hds.sem_perm.seq == 7 && hds.sem_otime == (long)0x0000000289abcdefULL &&
+		hds.sem_ctime == (long)0x0000000311223344ULL && hds.sem_nsems == 12,
+		"emu_semid64_i386_to_host widens ipc64_perm and 64-bit timestamps (> 2038)");
+
+	struct i386_semid64_ds back;
+	memset(&back, 0xaa, sizeof(back));
+	emu_semid64_host_to_i386(&hds, &back);
+	check(back.sem_perm.key == gds.sem_perm.key && back.sem_perm.uid == gds.sem_perm.uid &&
+		back.sem_perm.gid == gds.sem_perm.gid && back.sem_perm.cuid == gds.sem_perm.cuid &&
+		back.sem_perm.cgid == gds.sem_perm.cgid && back.sem_perm.mode == gds.sem_perm.mode &&
+		back.sem_perm.seq == gds.sem_perm.seq && back.sem_perm.pad1 == 0 && back.sem_perm.pad2 == 0 &&
+		back.sem_otime == gds.sem_otime && back.sem_otime_high == gds.sem_otime_high &&
+		back.sem_ctime == gds.sem_ctime && back.sem_ctime_high == gds.sem_ctime_high &&
+		back.sem_nsems == gds.sem_nsems && back.unused3 == 0 && back.unused4 == 0,
+		"emu_semid64_host_to_i386 packs fields back and zeroes padding");
+
+	gds.sem_otime = 0xffffffffu;
+	gds.sem_otime_high = 0xffffffffu;
+	gds.sem_ctime = 0x00000000u;
+	gds.sem_ctime_high = 0x80000000u;
+	gds.sem_nsems = 0x90000001u;
+	emu_semid64_i386_to_host(&gds, &hds);
+	check(hds.sem_otime == -1L && hds.sem_ctime == INT64_MIN &&
+		hds.sem_nsems == 0x90000001UL,
+		"emu_semid64_i386_to_host preserves negative 64-bit timestamps and >INT32_MAX nsems");
+	emu_semid64_host_to_i386(&hds, &back);
+	check(back.sem_otime == 0xffffffffu && back.sem_otime_high == 0xffffffffu &&
+		back.sem_ctime == 0u && back.sem_ctime_high == 0x80000000u &&
+		back.sem_nsems == 0x90000001u,
+		"emu_semid64_host_to_i386 round-trips negative 64-bit timestamps and >INT32_MAX nsems");
+}
+
 int main(void)
 {
 	test_stat();
@@ -366,6 +420,7 @@ int main(void)
 	test_rusage();
 	test_epoll();
 	test_statfs_and_siginfo();
+	test_semid64();
 	if (failures) {
 		printf("%d check(s) failed\n", failures);
 		return 1;

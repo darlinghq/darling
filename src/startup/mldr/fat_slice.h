@@ -68,8 +68,22 @@ enum mldr_fat_result mldr_fat_select(const uint8_t* data, size_t len, uint64_t f
 		const uint32_t prefs[4], uint32_t forced, uint32_t native, uint32_t fallback,
 		struct mldr_fat_slice* out);
 
+// The PowerPC processors that mldr emulates, as CPU subtypes (CPU_SUBTYPE_POWERPC_750 and _7400)
+#define MLDR_PPC_SUBTYPE_750 9
+#define MLDR_PPC_SUBTYPE_7400 10
+
+/**
+ * mldr_fat_select() with several fallback architectures, in the order they are preferred. With `ppc_subtype` (one of
+ * the MLDR_PPC_SUBTYPE_ values) the best PowerPC slice for that processor is taken wherever a PowerPC slice is looked
+ * for, and one that cannot run on it is not seen; with 0 the PowerPC slices are like those of any other architecture.
+ */
 enum mldr_fat_result mldr_fat_select_chain(const uint8_t* data, size_t len, uint64_t file_size,
 		const uint32_t prefs[4], uint32_t forced, uint32_t native,
-		const uint32_t* fallbacks, size_t nfallbacks, struct mldr_fat_slice* out);
+		const uint32_t* fallbacks, size_t nfallbacks, uint32_t ppc_subtype, struct mldr_fat_slice* out);
+
+// The slice of the first of `fallbacks` that is in the file and that `runs` accepts
+enum mldr_fat_result mldr_fat_select_runnable(const uint8_t* data, size_t len, uint64_t file_size,
+		const uint32_t* fallbacks, size_t nfallbacks, uint32_t ppc_subtype,
+		int (*runs)(const struct mldr_fat_slice*, void*), void* context, struct mldr_fat_slice* out);
 
 #endif

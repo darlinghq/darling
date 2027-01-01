@@ -17,8 +17,22 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#ifndef _ICScannerFeatureRange_H_
+#define _ICScannerFeatureRange_H_
 
-@interface ICScannerFeatureRange : NSObject
+#import <ImageCaptureCore/ICScannerFeature.h>
+
+@interface ICScannerFeatureRange : ICScannerFeature {
+@private
+	CGFloat _currentValue, _defaultValue, _minValue, _maxValue, _stepSize;
+}
+
+@property(nonatomic) CGFloat currentValue;
+@property(readonly) CGFloat defaultValue;
+@property(readonly) CGFloat minValue;
+@property(readonly) CGFloat maxValue;
+@property(readonly) CGFloat stepSize;
 
 @end
+
+#endif

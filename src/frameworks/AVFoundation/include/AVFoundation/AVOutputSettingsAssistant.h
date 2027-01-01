@@ -19,6 +19,24 @@
 
 #include <Foundation/Foundation.h>
 
+typedef NSString * AVOutputSettingsPreset;
+
+extern AVOutputSettingsPreset const AVOutputSettingsPreset1280x720 API_AVAILABLE(macos(10.9));
+extern AVOutputSettingsPreset const AVOutputSettingsPreset1920x1080 API_AVAILABLE(macos(10.9));
+extern AVOutputSettingsPreset const AVOutputSettingsPreset3840x2160 API_AVAILABLE(macos(10.10));
+extern AVOutputSettingsPreset const AVOutputSettingsPreset640x480 API_AVAILABLE(macos(10.9));
+extern AVOutputSettingsPreset const AVOutputSettingsPreset960x540 API_AVAILABLE(macos(10.9));
+extern AVOutputSettingsPreset const AVOutputSettingsPresetHEVC1920x1080 API_AVAILABLE(macos(10.13));
+extern AVOutputSettingsPreset const AVOutputSettingsPresetHEVC1920x1080WithAlpha API_AVAILABLE(macos(10.15));
+extern AVOutputSettingsPreset const AVOutputSettingsPresetHEVC3840x2160 API_AVAILABLE(macos(10.13));
+extern AVOutputSettingsPreset const AVOutputSettingsPresetHEVC3840x2160WithAlpha API_AVAILABLE(macos(10.15));
+extern AVOutputSettingsPreset const AVOutputSettingsPresetHEVC4320x2160 API_AVAILABLE(macos(26.0));
+extern AVOutputSettingsPreset const AVOutputSettingsPresetHEVC7680x4320 API_AVAILABLE(macos(12.1));
+extern AVOutputSettingsPreset const AVOutputSettingsPresetMVHEVC1440x1440 API_AVAILABLE(macos(14.0));
+extern AVOutputSettingsPreset const AVOutputSettingsPresetMVHEVC4320x4320 API_AVAILABLE(macos(26.0));
+extern AVOutputSettingsPreset const AVOutputSettingsPresetMVHEVC7680x7680 API_AVAILABLE(macos(26.0));
+extern AVOutputSettingsPreset const AVOutputSettingsPresetMVHEVC960x960 API_AVAILABLE(macos(14.0));
+
 @interface AVOutputSettingsAssistant : NSObject
 
 @end

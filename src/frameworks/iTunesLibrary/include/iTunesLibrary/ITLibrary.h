@@ -23,19 +23,16 @@
 @class ITLibMediaItem;
 @class ITLibPlaylist;
 
-// Numbers as in Apple's public declaration.
+// Numbers as a public-API program saw them on macOS 26.7.3.
 typedef NS_ENUM(NSUInteger, ITLibInitOptions) {
     ITLibInitOptionNone = 0,
     ITLibInitOptionLazyLoadData = 1,
-} API_UNAVAILABLE(ios);
+} API_AVAILABLE(macos(10.13));
 
 extern NSNotificationName const ITLibraryDidChangeNotification;
 
 API_AVAILABLE(macos(10.13))
 @interface ITLibrary : NSObject
-
-// Unavailable as in Apple's public declaration.
-- (nonnull instancetype)init NS_UNAVAILABLE;
 
 + (nullable instancetype)libraryWithAPIVersion:(nonnull NSString *)requestedAPIVersion
     error:(NSError * _Nullable * _Nullable)error;

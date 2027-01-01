@@ -33,6 +33,18 @@ VT_EXPORT OSStatus VTSessionCopyProperty(VTSessionRef session, CFStringRef prope
 VT_EXPORT OSStatus VTSessionCopySupportedPropertyDictionary(VTSessionRef session,
 	CF_RETURNS_RETAINED CFDictionaryRef *supportedPropertyDictionaryOut);
 
+VT_EXPORT const CFStringRef kVTPropertyDocumentationKey API_AVAILABLE(macos(10.8));
+VT_EXPORT const CFStringRef kVTPropertyReadWriteStatusKey API_AVAILABLE(macos(10.8));
+VT_EXPORT const CFStringRef kVTPropertyReadWriteStatus_ReadOnly API_AVAILABLE(macos(10.8));
+VT_EXPORT const CFStringRef kVTPropertyReadWriteStatus_ReadWrite API_AVAILABLE(macos(10.8));
+VT_EXPORT const CFStringRef kVTPropertyShouldBeSerializedKey API_AVAILABLE(macos(10.8));
+VT_EXPORT const CFStringRef kVTPropertySupportedValueMaximumKey API_AVAILABLE(macos(10.8));
+VT_EXPORT const CFStringRef kVTPropertySupportedValueMinimumKey API_AVAILABLE(macos(10.8));
+VT_EXPORT const CFStringRef kVTPropertyTypeKey API_AVAILABLE(macos(10.8));
+VT_EXPORT const CFStringRef kVTPropertyType_Boolean API_AVAILABLE(macos(10.8));
+VT_EXPORT const CFStringRef kVTPropertyType_Enumeration API_AVAILABLE(macos(10.8));
+VT_EXPORT const CFStringRef kVTPropertyType_Number API_AVAILABLE(macos(10.8));
+
 CF_IMPLICIT_BRIDGING_DISABLED
 
 #endif

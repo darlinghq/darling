@@ -22,10 +22,12 @@ add_framework(AXRuntime
 	VERSION ${FRAMEWORK_VERSION}
 
 	SOURCES
+		src/AXAttributedString.m
 		src/AXRuntime.m
 
 	DEPENDENCIES
 		system
 		objc
+		CoreFoundation
 		Foundation
 )

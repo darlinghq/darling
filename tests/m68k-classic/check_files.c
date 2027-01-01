@@ -14,6 +14,7 @@
 #include <sys/stat.h>
 
 #include "classic_be.h"
+#include "classic_driver.h"
 #include "classic_files.h"
 #include "classic_glue.h"
 #include "classic_test.h"
@@ -30,6 +31,17 @@ static uint32_t mock_slot;          /* what a call answers in the slot (the file
 static int32_t default_dir = ROOT;  /* the default directory HGetVol and PBHGetVol answer */
 static int16_t spec_result;         /* FSMakeFSSpec's answer */
 static uint32_t hgetvol_name;       /* the name pointer HGetVol received */
+static int driver_open_calls;
+
+int classic_driver_open_named(const uint8_t *name, void *pb, int16_t *ref_num, int16_t *result)
+{
+	(void)name; (void)pb; (void)ref_num; (void)result;
+	driver_open_calls++;
+	return 0;
+}
+int classic_driver_has_ref(int16_t ref_num) { (void)ref_num; return 0; }
+int16_t classic_driver_close(int16_t ref_num) { (void)ref_num; return 0; }
+int16_t classic_driver_dispatch(void *pb, enum classic_driver_call call) { (void)pb; (void)call; return 0; }
 
 static int16_t record(const char *fn, void *block)
 {
@@ -57,17 +69,18 @@ MOCK(PBHSetFInfoSync) MOCK(PBHSetFLockSync) MOCK(PBHRstFLockSync) MOCK(PBHSetVol
 MOCK(PBSetCatInfoSync) MOCK(PBDirCreateSync) MOCK(PBCatMoveSync) MOCK(PBFlushVolSync)
 MOCK(PBUnmountVol) MOCK(PBHOpenDenySync) MOCK(PBHCopyFileSync) MOCK(PBHMoveRenameSync) MOCK(PBHGetDirAccessSync) MOCK(PBHSetDirAccessSync)
 MOCK(PBExchangeFilesSync) MOCK(PBHMapIDSync) MOCK(PBHMapNameSync) MOCK(PBGetFCBInfoSync)
+MOCK(PBHOpenRFDenySync) MOCK(PBAllocContigSync) MOCK(PBSetFPosSync)
 
 /* the catalog lookup that finds the directory ID of the user's classic System Folder (classic_files.c) answers mock_slot, as the file calls do */
 static int cat_answers;
-static int16_t vinfo_drive;         /* the drive number PBHGetVInfo answers in ioVDrvInfo (offset 72) */
+static int16_t vinfo_drive;         /* the drive number PBHGetVInfo answers in ioVDrvInfo (offset 66) */
 
 static int16_t mock_PBHGetVInfoSync(void *pb)
 {
 	int16_t r = record("PBHGetVInfoSync", pb);
 
 	memset((uint8_t *)pb + 64, 0x11, 58);  /* the H record is longer than the old one: its fields at 64 to 121 */
-	classic_put16((uint8_t *)pb + 72, (uint16_t)vinfo_drive);
+	classic_put16((uint8_t *)pb + 66, (uint16_t)vinfo_drive);
 	return r;
 }
 
@@ -79,6 +92,26 @@ static int16_t mock_PBGetCatInfoSync(void *pb)
 	if (cat_answers)
 		classic_put32((uint8_t *)pb + SLOT, mock_slot);
 	return r;
+}
+
+/* the System Folder's directory ID comes by way of its path (an FSRef, then the nodeID at offset 8 of its catalog information) */
+static int32_t mock_FSPathMakeRef(const uint8_t *path, void *ref, uint8_t *is_directory)
+{
+	(void)path;
+	(void)is_directory;
+	memset(ref, 0, 80);
+	return cat_answers ? 0 : -43;
+}
+
+static int16_t mock_FSGetCatalogInfo(const void *ref, uint32_t which, void *info, void *name, void *spec, void *parent)
+{
+	(void)ref;
+	(void)which;
+	(void)name;
+	(void)spec;
+	(void)parent;
+	memcpy((uint8_t *)info + 8, &mock_slot, sizeof mock_slot);
+	return 0;
 }
 
 static int16_t mock_PBHGetFInfoSync(void *pb)
@@ -203,6 +236,7 @@ void (*classic_glue_import(const char *name))(void)
 		E(PBSetCatInfoSync), E(PBDirCreateSync), E(PBCatMoveSync), E(PBHGetVInfoSync), E(PBFlushVolSync),
 		E(PBUnmountVol), E(HGetVol), E(FSMakeFSSpec), E(PBHOpenDenySync), E(PBHCopyFileSync), E(PBHMoveRenameSync),
 		E(PBHGetDirAccessSync), E(PBHSetDirAccessSync), E(PBExchangeFilesSync), E(PBHMapIDSync), E(PBHMapNameSync), E(PBGetFCBInfoSync),
+		E(PBHOpenRFDenySync), E(PBAllocContigSync), E(PBSetFPosSync), E(FSPathMakeRef), E(FSGetCatalogInfo),
 		E(FSpOpenDF), E(GetEOF), E(SetFPos), E(FSRead), E(FSClose) };
 	size_t i;
 
@@ -231,7 +265,7 @@ int main(void)
 	uint8_t *low = mmap((void *)(uintptr_t)LOW_AT, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
 	uint8_t pb[BLOCK];
 	struct classic_tb *tb = classic_tb_process();
-	uint32_t file, bare, path;
+	uint32_t file, driver, bare, path;
 	int16_t wd, wd2, vol, answer, ref;
 	int32_t dir, proc;
 
@@ -242,7 +276,9 @@ int main(void)
 	memcpy(low, "\4file", 5);
 	memcpy(low + 16, "\4Disk", 5);
 	memcpy(low + 32, "\12:sub:file2", 11);
+	memcpy(low + 48, "\4.dev", 5);
 	file = (uint32_t)(uintptr_t)low;
+	driver = (uint32_t)(uintptr_t)(low + 48);
 	bare = (uint32_t)(uintptr_t)(low + 16);
 	path = (uint32_t)(uintptr_t)(low + 32);
 	classic_tb_init(tb);
@@ -252,7 +288,11 @@ int main(void)
 	/* an old-style call: the directory ID goes into the slot for the call and the block is put back */
 	fresh(pb, 0, file, 0x11223344u);
 	CHECK("PBOpen: the default directory is directory 0", classic_PBOpenSync(pb) == 0 && !strcmp(seen.fn, "PBHOpenSync") && seen.vref == 0 && seen.dir == 0);
+	CHECK("PBOpen: an ordinary file name is never offered to the Device Manager", driver_open_calls == 0);
 	CHECK("PBOpen: the block is put back", classic_get16(pb + VREF) == 0 && classic_get32(pb + SLOT) == 0x11223344u && seen.name == file);
+	fresh(pb, 0, driver, 0);
+	CHECK("PBOpen: only a period-prefixed device name is offered to the Device Manager", classic_PBOpenSync(pb) == 0
+		&& driver_open_calls == 1 && !strcmp(seen.fn, "PBHOpenSync"));
 	fresh(pb, wd, file, 0x11223344u);
 	CHECK("PBOpen: a working directory reference number names its directory", classic_PBOpenSync(pb) == 0 && seen.vref == BOOT && seen.dir == 100);
 	CHECK("PBOpen: the working directory number and the slot are put back", (int16_t)classic_get16(pb + VREF) == wd && classic_get32(pb + SLOT) == 0x11223344u);
@@ -638,6 +678,32 @@ int main(void)
 		CHECK("fork read: a SetFPos error comes back and the fork is closed", classic_fork_read(spec, 0, 0, &buf, &got) == -40 && fk.closes == 1 && fk.reads == 0);
 		#undef NOCALLS
 	}
+
+	/* the calls that only the PowerPC bridge reaches: PBSetFVers, PBMakeFSSpec, PBHOpenRFDeny and the calls on an open file */
+	fresh(pb, wd, file, 0x33u);
+	CHECK("PBSetFVers: the file is only looked up", classic_PBSetFVersSync(pb) == 0 && seen.calls == 1 && !strcmp(seen.fn, "PBHGetFInfoSync")
+		&& seen.vref == BOOT && seen.dir == 100);
+	CHECK("PBSetFVers: the block is not changed but for ioResult", classic_get16(pb + RESULT) == 0 && classic_get32(pb + SLOT) == 0x33u
+		&& classic_get32(pb + NAME) == file && (int16_t)classic_get16(pb + VREF) == wd);
+	fresh(pb, wd, file, 0);
+	mock_result = FNF;
+	CHECK("PBSetFVers: a file that is not there is fnfErr", classic_PBSetFVersSync(pb) == FNF && (int16_t)classic_get16(pb + RESULT) == FNF);
+	fresh(pb, wd + 11, file, 0);
+	CHECK("PBSetFVers: a working directory number that is not open is nsvErr", classic_PBSetFVersSync(pb) == NSV && seen.calls == 0);
+	fresh(pb, wd, file, 0);
+	classic_put32(pb + MISC, (uint32_t)(uintptr_t)(low + 256));
+	spec_result = FNF;
+	CHECK("PBMakeFSSpec: FSMakeFSSpec of the working directory's directory", classic_PBMakeFSSpecSync(pb) == FNF && seen.vref == BOOT && seen.dir == 100
+		&& (int16_t)classic_get16(pb + RESULT) == FNF);
+	spec_result = 0;
+	fresh(pb, wd, file, 0);
+	classic_put32(pb + MISC, 0);
+	CHECK("PBMakeFSSpec with no place for the specification is paramErr", classic_PBMakeFSSpecSync(pb) == PARAM);
+	fresh(pb, wd, file, 0);
+	CHECK("PBHOpenRFDeny takes a working directory number", classic_PBHOpenRFDenySync(pb) == 0 && seen.vref == BOOT && seen.dir == 100);
+	fresh(pb, wd, file, 0x44u);
+	CHECK("a call on an open file passes its block as it is", classic_PBAllocContigSync(pb) == 0 && !strcmp(seen.fn, "PBAllocContigSync")
+		&& seen.dir == 0x44 && classic_PBSetFPosSync(pb) == 0 && !strcmp(seen.fn, "PBSetFPosSync"));
 
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;

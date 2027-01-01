@@ -1,7 +1,7 @@
 /*
  This file is part of Darling.
 
- Copyright (C) 2025 Darling Developers
+ Copyright (C) 2026 Lubos Dolezel
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -18,7 +18,18 @@
 */
 
 #import <Foundation/NSURLDownload.h>
-#import <AppKit/NSWindow.h>
 
-@interface WebDownload : NSURLDownload
+@class NSWindow;
+@class WebDownloadInternal;
+
+// An NSURLDownload. The downloads of a WebView are of this class; their delegate is the WebView's downloadDelegate.
+@interface WebDownload : NSURLDownload {
+@package
+    WebDownloadInternal *_webInternal;
+}
+@end
+
+@protocol WebDownloadDelegate <NSURLDownloadDelegate>
+@optional
+- (NSWindow *)downloadWindowForAuthenticationSheet:(WebDownload *)download;
 @end

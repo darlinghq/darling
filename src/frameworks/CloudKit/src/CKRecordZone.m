@@ -40,7 +40,7 @@
 - (instancetype)initWithZoneID:(CKRecordZoneID *)zoneID
 {
     if (zoneID == nil)
-        CKRaiseInvalid(@"CKException", @"zoneID can not be nil");
+        CKRaiseInvalid(@"CKException", @"A record zone needs an ID");
     if ((self = [super init]))
         _zoneID = [zoneID copy];
     return self;

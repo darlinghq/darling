@@ -3,7 +3,8 @@
 | 'CODE' 1 of the screen memory fixture screenbits1, an application of Mac OS before Color QuickDraw that has the screen to itself (a SIZE resource without
 | acceptSuspendResumeEvents). It makes a window, writes two pixels straight into the memory of the screen (qd.screenBits.baseAddr, as such programs do), one
 | where the window shows its content and one on the desk, goes through the event loop, and then takes the window off the screen and shows it again, which
-| the Window Manager paints from the window's port. The window must have taken the pixel it shows (GetPixel), and neither pixel may be lost.
+| the Window Manager paints from the window's port. The window must have taken the pixel it shows (GetPixel), and neither pixel may be lost. It then paints over the window through the Window Manager's port, whose bit image is the screen, and
+| hides and shows the window again: what it painted stays.
 | The results go to the file "SCREENBITS1.result".
 	.include "screenbits1.inc"
 	.text
@@ -115,7 +116,34 @@ main:
 	BITOF 10, 300, R_DESK_AFTER
 	PIXEL 60, 40, R_WIN_AFTER
 
+	| another pixel, once the screen has been looked at and painted: a later write is found like the first one
+	SCREENBIT 110, 100
+	bset d2,(a1)
+	PASSES 5
+	PIXEL 70, 40, R_WIN_AGAIN
+
+	| the program draws with QuickDraw through a port whose bit image is the screen, the Window Manager's (Inside Macintosh volume I, Window
+	| Manager: GetWMgrPort), over the window's content; that is in the screen's memory like a write, and the window keeps it when it is painted
 	move.w #5,G_RECORD + R_STAGE(a5)
+	pea G_WMGR(a5)
+	.word _GetWMgrPort
+	move.l G_WMGR(a5),-(sp)
+	.word _SetPort
+	pea rect_drawn(pc)
+	.word _PaintRect
+	move.l G_WIN(a5),-(sp)
+	.word _SetPort
+	PASSES 5
+	PIXEL 85, 55, R_DRAWN_BEFORE
+	move.l G_WIN(a5),-(sp)
+	.word _HideWindow
+	move.l G_WIN(a5),-(sp)
+	.word _ShowWindow
+	PASSES 5
+	BITOF 125, 115, R_DRAWN_BLOCK
+	PIXEL 85, 55, R_DRAWN_AFTER
+
+	move.w #6,G_RECORD + R_STAGE(a5)
 	bsr write_result
 	.word _ExitToShell
 
@@ -161,6 +189,7 @@ set_name:
 	.even
 rect_w:		.word 60, 40, 200, 240		| top, left, bottom, right (global)
 rect_all:	.word 0, 0, 140, 200		| the port, local
+rect_drawn:	.word 110, 120, 130, 140	| global, inside the window's content
 title_w:	.byte 4
 	.ascii "sbit"
 	.even

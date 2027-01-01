@@ -17,8 +17,20 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <AVFAudio/AVAudioUnit.h>
 
-@interface AVAudioUnitEffect : NSObject
+NS_ASSUME_NONNULL_BEGIN
+
+@interface AVAudioUnitEffect : AVAudioUnit
+{
+@private
+    BOOL _bypass;
+}
+
+- (instancetype)initWithAudioComponentDescription:(AudioComponentDescription)audioComponentDescription;
+
+@property (nonatomic) BOOL bypass;
 
 @end
+
+NS_ASSUME_NONNULL_END

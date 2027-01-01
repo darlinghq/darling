@@ -49,6 +49,9 @@ static BOOL isLocalDevice(id device)
     return !device || [device isKindOfClass:[DarlingMobileGestaltDevice class]];
 }
 
+// QUIRK: in spite of "copy" in their names, the MobileGestalt_copy_*_obj accessors return objects that the caller
+// does not own. Black-box observation of their retain counts on Intel macOS 26.7.3. Test:
+// tests/src/mobilegestalt_copy_ownership.m.
 static NSString *localString(id device, const char *name)
 {
     if (!isLocalDevice(device))
@@ -69,9 +72,9 @@ NSArray<NSString *> *MobileGestalt_copy_runnableArchitectures_obj(id device)
     if (!isLocalDevice(device))
         return nil;
 #if defined(__arm64__) || defined(__aarch64__)
-    return [@[@"arm64"] copy];
+    return @[@"arm64"];
 #else
-    return [@[@"x86_64", @"i386"] copy];
+    return @[@"x86_64", @"i386"];
 #endif
 }
 
@@ -201,6 +204,12 @@ int MobileGestalt_get_cpuType(id device)
 int MobileGestalt_get_cpuSubType(id device)
 {
     return localCPUValue(device, "hw.cpusubtype");
+}
+
+// WAPI is the Wi-Fi security standard of phones sold in China. False on a Mac with macOS 26.7.3 as well.
+Boolean MobileGestalt_get_wapiCapability(id device)
+{
+    return false;
 }
 
 static int verbose = 0;
@@ -403,3 +412,10 @@ void* _MGWriteCache(void)
     if (verbose) puts("STUB: _MGWriteCache called");
     return NULL;
 }
+
+// Read with dlsym on macOS 26.7.3. Test: tests/src/avf_mobilegestalt_ls_strings.m
+NSString *const kMGQDiskUsageTotalDataAvailable = @"TotalDataAvailable";
+NSString *const kMGQDiskUsageTotalDataCapacity = @"TotalDataCapacity";
+NSString *const kMGQDiskUsageTotalDiskCapacity = @"TotalDiskCapacity";
+NSString *const kMGQDiskUsageTotalSystemAvailable = @"TotalSystemAvailable";
+NSString *const kMGQDiskUsageTotalSystemCapacity = @"TotalSystemCapacity";

@@ -26,9 +26,13 @@
 extern bool CGFontRenderingGetFontSmoothingDisabled(void);
 
 @interface AppearanceWatcher : NSObject
+{
+	int _count;
+}
 @property int count;
 @end
 @implementation AppearanceWatcher
+@synthesize count = _count;
 - (void)observeValueForKeyPath:(NSString *)path ofObject:(id)object change:(NSDictionary *)change context:(void *)context { self.count++; }
 @end
 

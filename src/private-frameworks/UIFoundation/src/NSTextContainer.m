@@ -39,6 +39,14 @@ static NSString *const _NSTextContainerViewFrameDidChangeNotification =
 - (NSSize) _textContainerSizeForViewSize: (NSSize) size;
 @end
 
+@interface NSObject (UIFoundationContainerChanged)
+- (void) _darlingContainerChanged;
+@end
+
+@protocol _NSTextContainerExclusion
+- (CGRect) bounds;
+@end
+
 @implementation NSTextContainer
 
 - initWithCoder: (NSCoder *) coder {
@@ -312,10 +320,65 @@ static const char textLayoutManagerKey;
 }
 
 - (void) setMaximumNumberOfLines: (NSUInteger) maximumNumberOfLines {
-    NS_EXTRA(NSTextContainer, self)->_maximumNumberOfLines = maximumNumberOfLines;
+    if ([self maximumNumberOfLines] != maximumNumberOfLines) {
+        NS_EXTRA(NSTextContainer, self)->_maximumNumberOfLines = maximumNumberOfLines;
+        [_layoutManager textContainerChangedGeometry: self];
+    }
+}
+
+static const char exclusionPathsKey, lineBreakModeKey;
+
+- (NSLineBreakMode) lineBreakMode {
+    return (NSLineBreakMode) [objc_getAssociatedObject(self, &lineBreakModeKey) unsignedIntegerValue];
+}
+
+- (void) setLineBreakMode: (NSLineBreakMode) mode {
+    if ([self lineBreakMode] != mode) {
+        objc_setAssociatedObject(self, &lineBreakModeKey, [NSNumber numberWithUnsignedInteger: mode],
+                                 OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [_layoutManager textContainerChangedGeometry: self];
+    }
+}
+
+- (NSArray *) exclusionPaths {
+    return objc_getAssociatedObject(self, &exclusionPathsKey) ?: [NSArray array];
+}
+
+- (void) setExclusionPaths: (NSArray *) paths {
+    objc_setAssociatedObject(self, &exclusionPathsKey, [[paths copy] autorelease], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [_layoutManager textContainerChangedGeometry: self];
+    [[self textLayoutManager] _darlingContainerChanged];
+}
+
+// The part of the line rectangle left of the first exclusion that crosses it, and in *remaining the part right of that.
+// An excluded area is the bounding box of its path (NSBezierPath or UIBezierPath), not the path's shape.
+- (NSRect) _darlingRect: (NSRect) rect outsideExclusionsWithRemaining: (NSRectPointer) remaining {
+    NSRect right = NSZeroRect;
+    for (id path in [self exclusionPaths]) {
+        NSRect excluded = NSRectFromCGRect([(id<_NSTextContainerExclusion>) path bounds]);
+        if (!NSIntersectsRect(rect, excluded))
+            continue;
+        CGFloat before = NSMinX(excluded) - NSMinX(rect), after = NSMaxX(rect) - NSMaxX(excluded);
+        if (before > 0) {
+            if (after > 0 && after > right.size.width)
+                right = NSMakeRect(NSMaxX(excluded), rect.origin.y, after, rect.size.height);
+            rect.size.width = before;
+        } else if (after > 0) {
+            rect.origin.x = NSMaxX(excluded);
+            rect.size.width = after;
+        } else {
+            rect = NSZeroRect;
+            break;
+        }
+    }
+    if (remaining != NULL)
+        *remaining = right;
+    return rect;
 }
 
 - (BOOL) isSimpleRectangularTextContainer {
+    if ([[self exclusionPaths] count] > 0)
+        return NO;
     SEL modernSel = @selector(lineFragmentRectForProposedRect:atIndex:writingDirection:remainingRect:);
     SEL legacySel = @selector(lineFragmentRectForProposedRect:sweepDirection:movementDirection:remainingRect:);
     Class base = [NSTextContainer class];
@@ -333,14 +396,21 @@ static const char textLayoutManagerKey;
                          movementDirection: (NSLineMovementDirection) movement
                              remainingRect: (NSRectPointer) remaining
 {
-    NSRect r = {.origin = NSZeroPoint, .size = _size};
+    // A dimension of zero or less sets no limit. The fragments are then as long
+    // as those of the 10000000 point container of -init (macOS 26.7.3).
+    NSSize size = _size;
+    if (size.width <= 0)
+        size.width = 10000000;
+    if (size.height <= 0)
+        size.height = 10000000;
+    NSRect r = {.origin = NSZeroPoint, .size = size};
     NSRect result = NSIntersectionRect(r, proposed);
 
     if (sweep != NSLineSweepRight || movement != NSLineMovesDown)
         NSUnimplementedMethod();
 
-    if (result.origin.x + result.size.width > _size.width)
-        result.size.width = _size.width - result.origin.x;
+    if (result.origin.x + result.size.width > size.width)
+        result.size.width = size.width - result.origin.x;
 
     if (result.size.width <= 0)
         result = NSZeroRect;
@@ -350,6 +420,9 @@ static const char textLayoutManagerKey;
 
     if (remaining != NULL)
         *remaining = NSZeroRect;
+
+    if (!NSIsEmptyRect(result) && [[self exclusionPaths] count] > 0)
+        result = [self _darlingRect: result outsideExclusionsWithRemaining: remaining];
 
     return result;
 }

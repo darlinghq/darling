@@ -111,8 +111,7 @@ static ExtSoundHeader* make_tone(int frames, int rate, int channels, int bits)
 			double v = sin(i * 2 * M_PI * 440.0 / rate) * 0.2;
 			if (bits == 16) {
 				int16_t s = (int16_t) (v * 32767);
-				d[(i * channels + c) * 2] = (uint8_t) (s >> 8);
-				d[(i * channels + c) * 2 + 1] = (uint8_t) (s & 0xff);
+				memcpy(d + (i * channels + c) * 2, &s, 2); // in the byte order of the processor
 			} else {
 				d[i * channels + c] = (uint8_t) (128 + v * 127);
 			}

@@ -1,6 +1,7 @@
 #import <UIKit/UIDevice.h>
 #import <Foundation/NSObjCRuntime.h>
 #import <Foundation/NSProcessInfo.h>
+#import <Foundation/NSUUID.h>
 #include <dlfcn.h>
 #include <stdio.h>
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #c); return 1; } } while (0)
@@ -56,9 +57,10 @@ int main(void)
         CHECK(notification);
         CHECK([*(__unsafe_unretained NSString **)notification isEqualToString:@"UIDeviceOrientationDidChangeNotification"]);
 
-        // Not implemented: no value is invented for them.
-        CHECK(![device respondsToSelector:@selector(identifierForVendor)]);
-        CHECK(![device respondsToSelector:@selector(isBatteryMonitoringEnabled)]);
+        // The vendor identifier is the same for each call; battery monitoring is off until enabled.
+        NSUUID *vendor = [device identifierForVendor];
+        CHECK([vendor isKindOfClass:[NSUUID class]] && [vendor isEqual:[device identifierForVendor]]);
+        CHECK(![device isBatteryMonitoringEnabled]);
         puts("PASS UIKit UIDevice values");
     }
     return 0;

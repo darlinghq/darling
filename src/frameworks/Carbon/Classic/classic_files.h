@@ -36,6 +36,17 @@ int16_t classic_PBGetFInfoSync(void *pb);
 int16_t classic_PBSetFInfoSync(void *pb);
 int16_t classic_PBSetFLockSync(void *pb);
 int16_t classic_PBRstFLockSync(void *pb);
+int16_t classic_PBSetFVersSync(void *pb);
+int16_t classic_PBSetFPosSync(void *pb);
+int16_t classic_PBGetFPosSync(void *pb);
+int16_t classic_PBGetEOFSync(void *pb);
+int16_t classic_PBSetEOFSync(void *pb);
+int16_t classic_PBAllocateSync(void *pb);
+int16_t classic_PBAllocContigSync(void *pb);
+int16_t classic_PBFlushFileSync(void *pb);
+int16_t classic_PBLockRangeSync(void *pb);
+int16_t classic_PBUnlockRangeSync(void *pb);
+int16_t classic_PBMakeFSSpecSync(void *pb);
 int16_t classic_PBGetVolSync(void *pb);
 int16_t classic_PBHGetVolSync(void *pb);
 int16_t classic_PBGetFCBInfoSync(void *pb);
@@ -74,6 +85,9 @@ int16_t classic_FSpRename(const void *spec, const void *new_name);
 /* Reads length bytes (0: to the end) of the data fork of the file the specification names, from offset, into a malloc'd buffer the caller
    frees. eofErr if the range is not inside the fork, paramErr if it is empty, fragNoMem if malloc fails; File Manager errors as they are. */
 int16_t classic_fork_read(const void *spec, uint32_t offset, uint32_t length, uint8_t **buf, uint32_t *got);
+/* Publishes TopMapHndl for the application's resource file ref, a handle of the zone (classic_files.c) */
+struct classic_zone;
+void classic_files_publish_top_map(struct classic_zone *zone, const struct classic_glue_env *env, int16_t ref);
 
 int16_t classic_FSpSetFLock(const void *spec);
 int16_t classic_FSpRstFLock(const void *spec);
@@ -81,6 +95,7 @@ int16_t classic_FSpCatMove(const void *source, const void *dest);
 int16_t classic_FSpExchangeFiles(const void *source, const void *dest);
 /* the HFS calls that follow the file-sharing and copy parts of the book */
 int16_t classic_PBHOpenDenySync(void *pb);
+int16_t classic_PBHOpenRFDenySync(void *pb);
 int16_t classic_PBExchangeFilesSync(void *pb);
 int16_t classic_PBHMapIDSync(void *pb);
 int16_t classic_PBHMapNameSync(void *pb);
@@ -100,7 +115,7 @@ int16_t classic_PBSetVInfoSync(void *pb);
 int16_t classic_PBFlushVolSync(void *pb);
 int16_t classic_PBHGetVolParmsSync(void *pb);
 
-/* the Device Manager (no drivers) */
+/* the Device Manager: sound, video and open resource drivers */
 int16_t classic_PBControlSync(void *pb);
 int16_t classic_PBStatusSync(void *pb);
 int16_t classic_PBKillIOSync(void *pb);
@@ -109,6 +124,11 @@ int16_t classic_PBKillIOSync(void *pb);
 int16_t classic_OpenRFPerm(const void *name, int16_t vref, uint8_t permission);
 int16_t classic_OpenResFile(const void *name);
 void classic_CreateResFile(const void *name);
+/* HOpenResFile, FSpOpenResFile and CloseResFile, keeping the chain of resource maps that TopMapHndl heads */
+int16_t classic_HOpenResFile(int16_t volume, int32_t dir, const void *name, int8_t permission);
+int16_t classic_FSpOpenResFile(const void *spec, int8_t permission);
+void classic_CloseResFile(int16_t ref);
+void classic_update_resource_files(void);
 
 /* working directories */
 int16_t classic_PBOpenWDSync(void *pb);
@@ -153,6 +173,7 @@ int16_t classic_PBSetVInfoAsync(void *pb);
 int16_t classic_PBHRenameAsync(void *pb);
 int16_t classic_PBGetVolAsync(void *pb);
 int16_t classic_PBHGetVolAsync(void *pb);
+int16_t classic_PBCatSearchAsync(void *pb);
 int16_t classic_PBSetVolAsync(void *pb);
 int16_t classic_PBHSetVolAsync(void *pb);
 int16_t classic_PBSetFLockAsync(void *pb);

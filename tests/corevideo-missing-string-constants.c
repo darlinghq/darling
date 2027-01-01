@@ -1,3 +1,4 @@
+// CFLAGS: -framework CoreFoundation -framework CoreVideo
 // Copyright (C) 2026 Lubos Dolezel
 //
 // Regression test: CoreVideo exports string constants that the public SDK headers declare and that
@@ -54,7 +55,12 @@ extern const CFStringRef kCVPixelFormatBitsPerBlock;
 extern const CFStringRef kCVPixelFormatBitsPerComponent;
 extern const CFStringRef kCVPixelFormatBlackBlock;
 extern const CFStringRef kCVPixelFormatBlockHeight;
+extern const CFStringRef kCVPixelFormatBlockHorizontalAlignment;
+extern const CFStringRef kCVPixelFormatBlockVerticalAlignment;
 extern const CFStringRef kCVPixelFormatBlockWidth;
+extern const CFStringRef kCVPixelFormatCGBitmapContextCompatibility;
+extern const CFStringRef kCVPixelFormatCGBitmapInfo;
+extern const CFStringRef kCVPixelFormatCGImageCompatibility;
 extern const CFStringRef kCVPixelFormatCodecType;
 extern const CFStringRef kCVPixelFormatConstant;
 extern const CFStringRef kCVPixelFormatContainsAlpha;
@@ -62,8 +68,17 @@ extern const CFStringRef kCVPixelFormatContainsGrayscale;
 extern const CFStringRef kCVPixelFormatContainsRGB;
 extern const CFStringRef kCVPixelFormatContainsSenselArray;
 extern const CFStringRef kCVPixelFormatContainsYCbCr;
+extern const CFStringRef kCVPixelFormatFillExtendedPixelsCallback;
+extern const CFStringRef kCVPixelFormatFourCC;
 extern const CFStringRef kCVPixelFormatHorizontalSubsampling;
+extern const CFStringRef kCVPixelFormatName;
+extern const CFStringRef kCVPixelFormatOpenGLCompatibility;
+extern const CFStringRef kCVPixelFormatOpenGLESCompatibility;
+extern const CFStringRef kCVPixelFormatOpenGLFormat;
+extern const CFStringRef kCVPixelFormatOpenGLInternalFormat;
+extern const CFStringRef kCVPixelFormatOpenGLType;
 extern const CFStringRef kCVPixelFormatPlanes;
+extern const CFStringRef kCVPixelFormatQDCompatibility;
 extern const CFStringRef kCVPixelFormatVerticalSubsampling;
 
 static void checkValue(const char *name, CFStringRef actual, const char *expected)
@@ -120,7 +135,12 @@ int main(void)
 	checkValue("kCVPixelFormatBitsPerComponent", kCVPixelFormatBitsPerComponent, "BitsPerComponent");
 	checkValue("kCVPixelFormatBlackBlock", kCVPixelFormatBlackBlock, "BlackBlock");
 	checkValue("kCVPixelFormatBlockHeight", kCVPixelFormatBlockHeight, "BlockHeight");
+	checkValue("kCVPixelFormatBlockHorizontalAlignment", kCVPixelFormatBlockHorizontalAlignment, "BlockHorizontalAlignment");
+	checkValue("kCVPixelFormatBlockVerticalAlignment", kCVPixelFormatBlockVerticalAlignment, "BlockVerticalAlignment");
 	checkValue("kCVPixelFormatBlockWidth", kCVPixelFormatBlockWidth, "BlockWidth");
+	checkValue("kCVPixelFormatCGBitmapContextCompatibility", kCVPixelFormatCGBitmapContextCompatibility, "CGBitmapContextCompatibility");
+	checkValue("kCVPixelFormatCGBitmapInfo", kCVPixelFormatCGBitmapInfo, "CGBitmapInfo");
+	checkValue("kCVPixelFormatCGImageCompatibility", kCVPixelFormatCGImageCompatibility, "CGImageCompatibility");
 	checkValue("kCVPixelFormatCodecType", kCVPixelFormatCodecType, "CodecType");
 	checkValue("kCVPixelFormatConstant", kCVPixelFormatConstant, "PixelFormat");
 	checkValue("kCVPixelFormatContainsAlpha", kCVPixelFormatContainsAlpha, "ContainsAlpha");
@@ -128,8 +148,17 @@ int main(void)
 	checkValue("kCVPixelFormatContainsRGB", kCVPixelFormatContainsRGB, "ContainsRGB");
 	checkValue("kCVPixelFormatContainsSenselArray", kCVPixelFormatContainsSenselArray, "ContainsSenselArray");
 	checkValue("kCVPixelFormatContainsYCbCr", kCVPixelFormatContainsYCbCr, "ContainsYCbCr");
+	checkValue("kCVPixelFormatFillExtendedPixelsCallback", kCVPixelFormatFillExtendedPixelsCallback, "FillExtendedPixelsCallback");
+	checkValue("kCVPixelFormatFourCC", kCVPixelFormatFourCC, "FourCC");
 	checkValue("kCVPixelFormatHorizontalSubsampling", kCVPixelFormatHorizontalSubsampling, "HorizontalSubsampling");
+	checkValue("kCVPixelFormatName", kCVPixelFormatName, "Name");
+	checkValue("kCVPixelFormatOpenGLCompatibility", kCVPixelFormatOpenGLCompatibility, "OpenGLCompatibility");
+	checkValue("kCVPixelFormatOpenGLESCompatibility", kCVPixelFormatOpenGLESCompatibility, "OpenGLESCompatibility");
+	checkValue("kCVPixelFormatOpenGLFormat", kCVPixelFormatOpenGLFormat, "OpenGLFormat");
+	checkValue("kCVPixelFormatOpenGLInternalFormat", kCVPixelFormatOpenGLInternalFormat, "OpenGLInternalFormat");
+	checkValue("kCVPixelFormatOpenGLType", kCVPixelFormatOpenGLType, "OpenGLType");
 	checkValue("kCVPixelFormatPlanes", kCVPixelFormatPlanes, "Planes");
+	checkValue("kCVPixelFormatQDCompatibility", kCVPixelFormatQDCompatibility, "QDCompatibility");
 	checkValue("kCVPixelFormatVerticalSubsampling", kCVPixelFormatVerticalSubsampling, "VerticalSubsampling");
 	printf(failures ? "FAILED\n" : "PASSED\n");
 	return failures != 0;

@@ -24,10 +24,14 @@ add_framework(CoreMedia
         src/CMTimeMapping.c
         src/CMSampleBuffer.c
         src/CMCore.c
+        src/CMParameterSets.c
         src/CMAttachment.c
         src/CMTimebase.c
         src/CMSimpleQueue.c
         src/CMMemoryPool.c
+        src/CMTag.c
+        src/CMTagCollection.c
+        src/CMTaggedBufferGroup.c
 
     DEPENDENCIES
         system

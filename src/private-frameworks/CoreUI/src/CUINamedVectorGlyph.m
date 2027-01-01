@@ -17,29 +17,60 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import <CoreUI/CUINamedVectorGlyph.h>
-#import <darling-stub-forwarding.h>
+#import "CUINamedPrivate.h"
+
+// The font weights of glyph weights 1 (ultralight) to 9 (black), as the system fonts' weights go.
+static const double glyphWeights[9] = { -0.8, -0.6, -0.4, 0, 0.23, 0.3, 0.4, 0.56, 0.62 };
 
 @implementation CUINamedVectorGlyph
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+- (id)_initWithName:(NSString *)name rendition:(_CUICarRendition *)rendition store:(_CUICarStore *)store
+                svg:(NSData *)svg pointSize:(double)pointSize
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    if ((self = [super _initWithName: name rendition: rendition store: store]) == nil)
+        return nil;
+    _svgData = [svg retain];
+    _scale = [store scaleOfRendition: rendition];
+    _pointSize = pointSize;
+    _glyphWeight = [store attribute: CUIAttributeGlyphWeight ofRendition: rendition];
+    _glyphSize = [store attribute: CUIAttributeGlyphSize ofRendition: rendition];
+    return self;
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation
+- (void)dealloc
 {
-    DarlingStubForwardInvocation(self, anInvocation);
+    [_svgData release];
+    [super dealloc];
 }
 
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+- (double)scale
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    return _scale;
 }
 
-+ (void)forwardInvocation:(NSInvocation *)anInvocation
+- (double)pointSize
 {
-    DarlingStubForwardInvocation(self, anInvocation);
+    return _pointSize;
+}
+
+- (NSInteger)glyphWeight
+{
+    return _glyphWeight;
+}
+
+- (NSInteger)glyphSize
+{
+    return _glyphSize;
+}
+
+- (double)glyphContinuousWeight
+{
+    return _glyphWeight >= 1 && _glyphWeight <= 9 ? glyphWeights[_glyphWeight - 1] : 0;
+}
+
+- (NSData *)_svgData
+{
+    return _svgData;
 }
 
 @end

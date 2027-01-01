@@ -40,6 +40,19 @@ breaking a rule, stop and say so (see Section 10).
   guess silently.
 - Match documented error codes, return values, threading/reentrancy guarantees,
   and nullability contracts, not just the happy path.
+- **Do not report success for work that was not done.** A function that
+  cannot do its work yet returns a documented error. An application that is
+  told a call succeeded misbehaves later, far away from the cause, and that
+  is worse than a clear failure. This includes results that only look right,
+  such as returning a copy of the first path from an operation that combines
+  two. A stub that exists only so that programs can load must not return a
+  value that means success, and a comment says that it is a stub. A function
+  may do nothing if Darling has nothing for it to act on; say so in a comment.
+- **Describe the behavior in code comments, not the application.** State the
+  call and what the code has to provide, so that the comment holds for any
+  caller. The application that led to it belongs in the PR or the issue. Name
+  a program only where it is part of the evidence, such as the one that
+  defines a file format or wrote a test file.
 
 ## 2. Follow the macOS layering and dependency hierarchy
 
@@ -119,7 +132,8 @@ All of the following must hold:
 ### Never acceptable evidence
 
 - Disassembly, decompilation, or instruction-level inspection of Apple
-  binaries, and leaked or confidential Apple material. (Backtraces supplied
+  binaries (except Apple code shipped inside an application, inspected for
+  diagnosis as Section 7 allows), and leaked or confidential Apple material. (Backtraces supplied
   under Section 7 are not in this category; disassembly listings that
   accompany them are. Neither is inspection of a third-party application's own
   code, which is permitted for diagnosis under Section 7 — but what it yields
@@ -368,9 +382,32 @@ Darling, not a transcription of someone else's program.
   result in a general fix to the documented or quirk behavior of our API
   (Sections 1 and 3). The application is how the bug was *discovered*, never
   what the fix is keyed on.
-- Inspecting Apple frameworks that happen to be bundled or statically linked
-  into the application. Those are Apple binaries and remain off limits; the
-  permission here ends at the application's own code.
+- Inspecting Apple frameworks or libraries that the application merely
+  carries a copy of, where Darling provides (or intends to provide) its own
+  implementation of that framework. Those remain off limits; see "Apple code
+  shipped inside an application" below for the narrow exception.
+
+**Apple code shipped inside an application.** Some applications are built on
+an Apple runtime that ships inside them rather than with the OS (for example a
+classic title that is a HyperCard Player with its stack). When such an
+application fails under Darling, that bundled Apple code may be inspected,
+including by disassembly, under the same rules as the application's own code,
+for one purpose only: to find which Darling API call or result it checks and
+what it expects. The reason the general ban exists is to keep us from
+reimplementing Apple frameworks from their own disassembly; diagnosing a
+bundled runtime reimplements nothing. In addition:
+
+- Never reproduce, translate or paraphrase the bundled code, its structure or
+  its internal names, and never use it as a reference for reimplementing that
+  runtime or any Apple framework.
+- This does not extend to frameworks and libraries that are part of the OS
+  Darling implements, to the dyld shared cache, or to Apple standalone
+  applications run on their own; those stay under the general ban.
+- Record findings in neutral, API-facing terms in research notes, not in the
+  repository. The fix must be a general one grounded in the documented
+  contract or admissible evidence, pinned by a standalone test.
+- The Provenance note must say that bundled Apple code was inspected for
+  diagnosis, and which API behavior was identified.
 
 **Hygiene:**
 
@@ -396,6 +433,22 @@ Darling, not a transcription of someone else's program.
 - Test vectors must come from public, license-clean sources; cite them.
 - Never weaken or delete a failing test to make a change pass. Fix the cause or
   raise it.
+- **Run the test on macOS first.** A test that says how macOS behaves has to
+  pass natively on a real Mac, on a version that has the API, before Darling is
+  changed to match it. If it fails there, find out why first. Usually the test
+  is wrong. If macOS really differs from its documentation, or between
+  versions, follow Section 3. State the macOS versions in the PR. If you have
+  no Mac to run it on, say so in the PR, so that a maintainer knows it still
+  has to be done.
+- **Show that the test fails without the change.** For a fix or new behavior,
+  run the test on current master without your change as well as with it. A test
+  that passes both ways does not show that there was a bug or that the change
+  fixes it. A PR that only adds tests for existing behavior says so.
+- **Initial values are behavior too.** Do not assume that a property of a new
+  object starts at `0`, `nil` or the value of a similar property. Create the
+  object on a real Mac, read the property through the public API, and pin the
+  value in the test. If you could not check it, say in the PR which values are
+  unverified (Section 10 applies if applications depend on them).
 
 ## 9. Quality and security expectations
 
@@ -434,6 +487,8 @@ Stop and ask a maintainer instead of proceeding when:
 ## 11. PR checklist
 
 - [ ] Behavior follows public documentation/standards; no app-specific hacks
+- [ ] No function reports success for work it does not do; code comments
+      describe behavior, not the application that led to it (Section 1)
 - [ ] Implementation respects the macOS layering: built on the correct lower
       layer, fix placed at the right layer, no upward dependencies or cycles
 - [ ] Any undocumented behavior is isolated, marked with a self-contained
@@ -458,7 +513,14 @@ Stop and ask a maintainer instead of proceeding when:
       maintainer questions on this PR
 - [ ] No debugging/probe code left in the diff
 - [ ] Tests added from contract/standards/observation; vectors cited
+- [ ] Tests of macOS behavior pass natively on a Mac (version stated), or the
+      PR says that this was not checked; for a fix or new behavior, the tests
+      fail (or do not build) on current master without the change
 - [ ] Provenance note included
+- [ ] Not already on current master or in another pull request; rebased; no
+      unexplained submodule pin changes; one concern only (Section 15)
+- [ ] Public headers declare only what the macOS SDK declares, with its
+      availability; new SDK header links resolve (Section 16)
 - [ ] New dependencies' licenses checked
 - [ ] Required packages installed during this task are covered by the
       installation/build documentation for the relevant OS; missing entries
@@ -576,3 +638,58 @@ runtime:
   instead of adding instance variables.
 - Check this by building the i386 slice, and the ppc slice as well when the
   library has one.
+
+## 15. Before you open a pull request
+
+Darling is spread over many repositories and master moves quickly.
+
+- **Check that it is still missing.** Update to current master, including the
+  submodules, and search all of it for the symbol, class or behavior, not only
+  the framework you are working in. A class may be provided by another
+  framework or by the Swift overlays in `src/external/swift`. Do not add a
+  second copy. If it is in the wrong library, move or re-export it.
+- **Check the open and closed pull requests** of the repository that owns the
+  code. If one already covers the change, build on it. If one was closed, read
+  why.
+- **Rebase before you submit,** and read the diff against current master. It
+  must not undo work that was merged while you were developing.
+- **Leave the submodule pins alone** unless a maintainer asks. Send the change
+  to the submodule's own repository. The maintainer's "Update submodules"
+  action moves the pin after the change is merged. Exceptions are a submodule
+  that the action skips and a pin that breaks master. Then move only that pin,
+  to a commit that is already merged in the submodule's repository, on the
+  branch that `.gitmodules` names (the default branch if it names none), and
+  explain why.
+- **One concern per pull request.** Unrelated fixes go into separate pull
+  requests, so that a finished one does not wait for one that needs work.
+  Documentation required by Section 13 stays with the change.
+
+## 16. Public headers
+
+Applications, Darling's own frameworks and the Swift overlays are compiled
+against the headers of the SDK and the frameworks.
+
+- **Declare only what the macOS SDK declares,** with the same names, types and
+  argument order. Do not add helpers of our own, even if they look like they
+  belong there. Put them in a private header, or under `#ifdef DARLING` if
+  Darling's own code needs them there.
+- **Do not redeclare another framework's protocol.** Import the framework that
+  owns it, or, if that would be an upward or cyclic dependency (Section 2),
+  forward-declare it with `@protocol Name;`. Without modules, clang ignores
+  the second definition, and in SDK headers it does so without a warning. With
+  modules, and so in Swift, a copy that differs from the original, such as an
+  empty one, fails with "has different definitions in different modules" once
+  both frameworks are imported and the protocol is used.
+- **Give newer API its availability.** The default deployment target is macOS
+  11.0, but Foundation, CoreFoundation and most of Cocotron are compiled for
+  10.10. A declaration that uses a type from a later version needs its own
+  `API_AVAILABLE`, as in Apple's SDK. Without it, clang warns
+  (`-Wunguarded-availability-new`, for types from 10.13 on) in every file that
+  includes the header and is compiled for an older version.
+- **A header symlink in the SDK must resolve in the same change.** Most
+  headers in the SDK's `usr/include` are links into submodules. Add the link
+  only when the submodule pin already has the file. The build of the PowerPC
+  toolchain stops at a broken link there, and its workflow does not run for
+  PRs that only touch `Developer/`, so the failure shows up after the merge.
+  With the submodules checked out, `find -L <SDK>/usr/include -type l` must
+  not list a link that you added.

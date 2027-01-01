@@ -22,7 +22,7 @@
     NSProgressIndicator *_bar;
 }
 
-- (instancetype)initWithArchiveName:(NSString *)name
+- (instancetype)initWithMessage:(NSString *)message
 {
     const CGFloat width = 380, height = 104, margin = 20;
     NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, width, height)
@@ -36,7 +36,7 @@
         return nil;
 
     NSTextField *label = [[NSTextField alloc] initWithFrame:NSMakeRect(margin, height - margin - 18, width - 2 * margin, 18)];
-    label.stringValue = [NSString stringWithFormat:@"Expanding “%@”…", name];
+    label.stringValue = message;
     label.editable = NO;
     label.selectable = NO;
     label.bordered = NO;

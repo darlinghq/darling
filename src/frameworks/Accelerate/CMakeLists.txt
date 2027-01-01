@@ -5,6 +5,22 @@ set(DYLIB_CURRENT_VERSION "4.0.0")
 
 remove_sdk_framework(Accelerate)
 
+# The ppc slice (opt-in, see cmake/darling_ppc.cmake) of one of the dylibs of vecLib, linked with libSystem. Takes the sources, install name and versions of the calling directory.
+function(accelerate_ppc_dylib name)
+	cmake_parse_arguments(LIB "" "" "SOURCES" ${ARGN})
+	if (NOT DARLING_PPC)
+		return()
+	endif ()
+	darling_ppc_library(${name}
+		SOURCES ${LIB_SOURCES}
+		INSTALL_NAME ${DYLIB_INSTALL_NAME}
+		COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION}
+		CURRENT_VERSION ${DYLIB_CURRENT_VERSION}
+		LIBRARIES system
+		STATIC_LIBGCC)
+	darling_ppc_merge(${name} ${name})
+endfunction()
+
 add_subdirectory(vecLib)
 add_subdirectory(vImage)
 
@@ -28,6 +44,19 @@ add_framework(Accelerate
         vImage
         vecLib
 )
+
+# The ppc slice (opt-in, see cmake/darling_ppc.cmake)
+if (DARLING_PPC)
+	darling_ppc_library(Accelerate
+		SOURCES src/Accelerate.c
+		OUTPUT_NAME Accelerate
+		INSTALL_NAME /System/Library/Frameworks/Accelerate.framework/Versions/A/Accelerate
+		COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION}
+		CURRENT_VERSION ${DYLIB_CURRENT_VERSION}
+		LIBRARIES system
+		REEXPORT vImage vecLib)
+	darling_ppc_merge(Accelerate Accelerate)
+endif ()
 
 reexport(Accelerate vImage ${CMAKE_CURRENT_BINARY_DIR}/vImage/vImage)
 reexport(Accelerate vecLib ${CMAKE_CURRENT_BINARY_DIR}/vecLib/vecLib)

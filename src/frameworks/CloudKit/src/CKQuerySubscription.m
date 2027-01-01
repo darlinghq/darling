@@ -34,11 +34,11 @@
 - (instancetype)initWithRecordType:(CKRecordType)recordType predicate:(NSPredicate *)predicate subscriptionID:(CKSubscriptionID)subscriptionID options:(CKQuerySubscriptionOptions)options
 {
     if (recordType == nil || recordType.length == 0)
-        CKRaiseInvalid(@"CKException", @"recordType can not be nil or empty");
+        CKRaiseInvalid(@"CKException", @"A query subscription needs the type of its records");
     if (predicate == nil)
-        CKRaiseInvalid(@"CKException", @"predicate can not be nil");
+        CKRaiseInvalid(@"CKException", @"A query subscription needs a predicate");
     if (!(options & (CKQuerySubscriptionOptionsFiresOnRecordCreation | CKQuerySubscriptionOptionsFiresOnRecordUpdate | CKQuerySubscriptionOptionsFiresOnRecordDeletion)))
-        CKRaiseInvalid(NSInvalidArgumentException, @"Query subscriptions options must include at least one firing behavior");
+        CKRaiseInvalid(NSInvalidArgumentException, @"The options of a query subscription name no change that it reacts to");
     if ((self = [self _initWithSubscriptionID:subscriptionID])) {
         _recordType = [recordType copy];
         _predicate = [predicate copy];

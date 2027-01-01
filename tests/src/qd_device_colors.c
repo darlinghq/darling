@@ -41,6 +41,48 @@ static void expect(const char* what, int ok)
 
 #ifndef __LP64__
 
+static GWorldPtr equalWorld;
+
+// Sets count entries from start to the color, tells QuickDraw, then expects Color2Index and a fill of the color to give the index
+static void expectIndex(const char *what, int start, int count, RGBColor color, RGBColor asked, long want)
+{
+	static ColorSpec specs[256];
+	CTabHandle table = (*(*GetGDevice())->gdPMap)->pmTable;
+	CTabHandle standard = GetCTable(8);
+	SetEntries(0, 255, (*standard)->ctTable);
+	DisposeCTable(standard);
+	for (int i = 0; i < count; i++)
+		specs[i].rgb = color;
+	SetEntries((short) start, (short) (count - 1), specs);
+	CTabChanged(table);
+	Rect all = {0, 0, 8, 8};
+	RGBForeColor(&asked);
+	PaintRect(&all);
+	expect(what, Color2Index(&asked) == want && *(unsigned char *) GetPixBaseAddr(GetGWorldPixMap(equalWorld)) == want);
+}
+
+static void testEqualEntries(void)
+{
+	CGrafPtr savedPort;
+	GDHandle savedDevice;
+	GetGWorld(&savedPort, &savedDevice);
+	Rect bounds = {0, 0, 8, 8};
+	expect("an 8 bit world", NewGWorld(&equalWorld, 8, &bounds, NULL, NULL, 0) == noErr && equalWorld);
+	if (!equalWorld)
+		return;
+	SetGWorld(equalWorld, NULL);
+	LockPixels(GetGWorldPixMap(equalWorld));
+	RGBColor black = {0, 0, 0}, white = {0xFFFF, 0xFFFF, 0xFFFF}, green = {0, 0xFFFF, 0}, odd = {0x1234, 0x5678, 0x9ABC};
+	expectIndex("black with every other entry black is the last entry", 1, 244, black, black, 255);
+	expectIndex("black with a few black entries is the last entry", 10, 10, black, black, 255);
+	expectIndex("white when every entry is black is the last entry", 0, 255, black, white, 255);
+	expectIndex("of equal greens the first wins", 10, 10, green, green, 10);
+	expectIndex("of equal colors the first wins", 5, 2, odd, odd, 5);
+	UnlockPixels(GetGWorldPixMap(equalWorld));
+	SetGWorld(savedPort, savedDevice);
+	DisposeGWorld(equalWorld);
+}
+
 static int isColor(RGBColor c, unsigned short r, unsigned short g, unsigned short b)
 {
 	return c.red == r && c.green == g && c.blue == b;
@@ -244,6 +286,24 @@ static void testIndexedDevices(void)
 			isColor((*empty)->ctTable[0].rgb, 0xFFFF, 0xFFFF, 0xFFFF) && isColor((*empty)->ctTable[1].rgb, 0xFFFF, 0xCCCC, 0xCCCC));
 	DisposeHandle((Handle) empty);
 
+	// A table of the program's own with room for the request and ctSize 0: SaveEntries fills it, RestoreEntries takes it back
+	CTabHandle own = (CTabHandle) NewHandleClear(8 + 3 * 8);
+	CTabHandle restored = GetCTable(8);
+	struct { short size; short list[8]; } three = {2, {1, 7, 9}};
+	SaveEntries(NULL, own, (ReqListRec*) &three);
+	expect("SaveEntries fills a table with room for the request and ctSize 0",
+			QDError() == noErr && three.list[1] == 7 && three.list[2] == 9);
+	RGBColor none = {0, 0, 0};
+	(*restored)->ctTable[1].rgb = (*restored)->ctTable[7].rgb = (*restored)->ctTable[9].rgb = none;
+	RestoreEntries(own, restored, (ReqListRec*) &three);
+	expect("RestoreEntries from a table with room for the entries and ctSize 0 is not an error",
+			QDError() == noErr && three.list[1] == 7 && three.list[2] == 9);
+	expect("and restores every entry of the request", isColor((*restored)->ctTable[7].rgb, (*own)->ctTable[1].rgb.red,
+			(*own)->ctTable[1].rgb.green, (*own)->ctTable[1].rgb.blue) && isColor((*restored)->ctTable[9].rgb,
+			(*own)->ctTable[2].rgb.red, (*own)->ctTable[2].rgb.green, (*own)->ctTable[2].rgb.blue));
+	DisposeCTable(restored);
+	DisposeHandle((Handle) own);
+
 	// a 4 bit device: 16 entries
 	SetGDevice(main);
 	GDHandle gd4 = makeIndexedDevice(4, 4);
@@ -256,6 +316,10 @@ static void testIndexedDevices(void)
 	expect("the last two entries of 16", QDError() == noErr);
 	SetEntries(15, 1, two);
 	expect("one past the end of 16", QDError() == cRangeErr);
+
+	// quirk_black_is_the_last_entry, on the device of an 8 bit world, with the values observed on Mac OS X 10.14.4
+	SetGDevice(main);
+	testEqualEntries();
 
 	SetGDevice(main);
 	DisposeCTable(table);

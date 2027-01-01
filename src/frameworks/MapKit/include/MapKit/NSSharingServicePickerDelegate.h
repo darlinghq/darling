@@ -17,8 +17,4 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
-
-@protocol NSSharingServicePickerDelegate
-
-@end
+#import <AppKit/AppKit.h>

@@ -36,7 +36,53 @@ static void expect(const char* what, int ok)
 	}
 }
 
+extern void _ResourceManagerSetClassicLookupErrors(Boolean classic) __attribute__((weak_import));
+
 #ifndef __LP64__
+// A 'clut' resource whose ctSize is -1 is a table with no entries (ctSize is the number of entries minus one, Inside
+// Macintosh volume V, "Color QuickDraw"); GetCTable gives it like any other.
+static void emptyTableResource(void)
+{
+	static const unsigned char empty[8] = {0x12, 0x34, 0x56, 0x78, 0, 0, 0xFF, 0xFF};
+	const char* path = "/tmp/qd_color_tables.rsrc";
+	FSRef ref;
+	FSSpec spec;
+
+	fclose(fopen(path, "w"));
+	if (FSPathMakeRef((const UInt8*) path, &ref, NULL) != noErr
+			|| FSGetCatalogInfo(&ref, 0, NULL, NULL, &spec, NULL) != noErr) {
+		expect("a resource file for the empty table", 0);
+		return;
+	}
+	FSpCreateResFile(&spec, 'TEST', 'rsrc', 0);
+	short file = FSpOpenResFile(&spec, fsRdWrPerm);
+	Handle h = NewHandle(sizeof(empty));
+	memcpy(*h, empty, sizeof(empty));
+	AddResource(h, 'clut', 1000, "\p");
+	expect("the empty 'clut' is added", file != -1 && ResError() == noErr);
+
+	// For a classic program a lookup misses with resNotFound once a file has a resource of the type, which this one has now.
+	// That miss on the way to a standard table stays inside GetCTable. (The switch is Darling's, hence the weak import.)
+	if (_ResourceManagerSetClassicLookupErrors) {
+		_ResourceManagerSetClassicLookupErrors(true);
+		LMSetResErr(noErr);
+		CTabHandle std = GetCTable(8);
+		expect("classic program: GetCTable(8) leaves noErr", std != NULL && ResError() == noErr);
+		if (std)
+			DisposeCTable(std);
+		_ResourceManagerSetClassicLookupErrors(false);
+	}
+
+	CTabHandle t = GetCTable(1000);
+	expect("GetCTable of a table with no entries", t != NULL);
+	if (t) {
+		expect("the empty table has its seed and size", (*t)->ctSeed == 0x12345678 && (*t)->ctSize == -1);
+		DisposeCTable(t);
+	}
+	CloseResFile(file);
+	remove(path);
+}
+
 static unsigned int checksum(CTabHandle t)
 {
 	unsigned int h = 2166136261u;
@@ -83,6 +129,23 @@ int main(void)
 	expect("table 40 ramps down by one step", entryIs(t40, 1, 0xFEFE, 0xFEFE, 0xFEFE) && (*t40)->ctTable[1].value == 1);
 	expect("each call makes a new table", GetCTable(8) != t8);
 
+	// QUIRK: GetCTable of a standard table leaves ResError as it was, both ways (black-box observation on Mac OS X 10.14.4).
+	static const short standard[] = {1, 2, 4, 8, 33, 34, 36, 40};
+	static const OSErr stale[] = {noErr, resNotFound};
+	for (int i = 0; i < (int) (sizeof(standard) / sizeof(standard[0])); i++) {
+		for (int b = 0; b < 2; b++) {
+			LMSetResErr(stale[b]);
+			CTabHandle s = GetCTable(standard[i]);
+			OSErr after = ResError();
+			if (s == NULL || after != stale[b]) {
+				printf("FAIL: GetCTable(%d) with ResError %d: table %p, ResError %d\n", standard[i], stale[b], (void*) s, after);
+				failures++;
+			}
+			if (s)
+				DisposeCTable(s);
+		}
+	}
+
 	// The standard 4-color table (ID 2): white, two grays, black; ctFlags 0x8000, as observed on Mac OS X 10.14.4 (tier 2)
 	CTabHandle t2 = GetCTable(2);
 	expect("GetCTable(2)", t2 != NULL);
@@ -105,6 +168,7 @@ int main(void)
 		DisposeCTable(g4);
 	}
 	expect("an ID with no table", GetCTable(12345) == NULL);
+	emptyTableResource();
 
 	// The seed
 	SInt32 s1 = GetCTSeed(), s2 = GetCTSeed();

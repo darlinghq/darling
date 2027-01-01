@@ -20,7 +20,72 @@
 #import <Vision/VNRequest.h>
 #import <darling-stub-forwarding.h>
 
+// Value printed on macOS 26.7.3. Test: tests/src/single_app_constants.m
+VNComputeStage const VNComputeStageMain = @"VNComputeStageMain";
+
 @implementation VNRequest
+
+@synthesize completionHandler = _completionHandler;
+@synthesize preferBackgroundProcessing = _preferBackgroundProcessing;
+@synthesize revision = _revision;
+@synthesize usesCPUOnly = _usesCPUOnly;
+
+// GUESS: the abstract class has no algorithm, so it reports revision 0 and supports none.
++ (NSUInteger)currentRevision
+{
+    return 0;
+}
+
++ (NSUInteger)defaultRevision
+{
+    return [self currentRevision];
+}
+
++ (NSIndexSet *)supportedRevisions
+{
+    return [NSIndexSet indexSet];
+}
+
+- (instancetype)init
+{
+    return [self initWithCompletionHandler: nil];
+}
+
+- (instancetype)initWithCompletionHandler:(VNRequestCompletionHandler)completionHandler
+{
+    if ((self = [super init])) {
+        _completionHandler = [completionHandler copy];
+        _revision = [[self class] defaultRevision];
+    }
+    return self;
+}
+
+- (void)dealloc
+{
+    [_completionHandler release];
+    [super dealloc];
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+    VNRequest *copy = [[[self class] allocWithZone: zone] initWithCompletionHandler: _completionHandler];
+    if (copy) {
+        copy->_revision = _revision;
+        copy->_preferBackgroundProcessing = _preferBackgroundProcessing;
+        copy->_usesCPUOnly = _usesCPUOnly;
+    }
+    return copy;
+}
+
+// Every request fails, so there are never results or work to cancel.
+- (NSArray<__kindof VNObservation *> *)results
+{
+    return nil;
+}
+
+- (void)cancel
+{
+}
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {

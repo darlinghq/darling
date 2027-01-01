@@ -26,6 +26,16 @@ int main(int argc, const char *argv[])
         NSApplication *application = [NSApplication sharedApplication];
         AUAppDelegate *delegate = [[AUAppDelegate alloc] init];
         application.delegate = delegate;
+        // "--compress <path>…" (the Finder's Compress) archives the items; documents opened are expanded
+        NSArray<NSString *> *arguments = [[NSProcessInfo processInfo] arguments];
+        NSUInteger compress = [arguments indexOfObject:@"--compress"];
+        if (compress != NSNotFound) {
+            NSMutableArray<NSURL *> *items = [NSMutableArray array];
+            for (NSUInteger i = compress + 1; i < [arguments count]; i++)
+                [items addObject:[NSURL fileURLWithPath:arguments[i]]];
+            if ([items count] > 0)
+                [delegate compressItemsAtLaunch:items];
+        }
         [application run];
     }
     return 0;

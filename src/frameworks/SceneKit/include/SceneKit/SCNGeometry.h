@@ -18,15 +18,19 @@
 */
 
 #include <Foundation/Foundation.h>
+#import <SceneKit/SCNBoundingVolume.h>
 
 @class SCNGeometrySource, SCNGeometryElement, SCNMaterial;
 
-@interface SCNGeometry : NSObject
+@interface SCNGeometry : NSObject <SCNBoundingVolume>
 {
     NSString *_name;
     NSArray *_materials;
     NSArray *_geometrySources;
     NSArray *_elements;
+    BOOL _hasBoundingBoxOverride;
+    SCNVector3 _boundingBoxMin;
+    SCNVector3 _boundingBoxMax;
 }
 
 // Geometry is held as data only: it is never tessellated or drawn.

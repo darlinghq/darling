@@ -25,6 +25,11 @@
 // takes no drops (a file, a package, a symlink to either, a dangling symlink).
 NSURL *FinderDropFolderForItem(NSURL *item);
 
+// The operation of a drop of the items on an application that opens all of them, else none
+NSDragOperation FinderDropOnApplicationOperation(NSArray<NSURL *> *items, NSURL *application, NSDragOperation sourceMask);
+
+void FinderOpenDroppedItems(NSArray<NSURL *> *items, NSURL *application);
+
 // The file URLs on the pasteboard, or nil when there are none
 NSArray<NSURL *> *FinderDraggedFileURLs(NSPasteboard *pasteboard);
 

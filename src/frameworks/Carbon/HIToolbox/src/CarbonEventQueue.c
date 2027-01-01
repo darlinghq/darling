@@ -25,8 +25,10 @@
 #include <HIToolbox/CarbonEventsCore.h>
 #include "HIToolboxInternal.h"
 #include "HIToolboxPrivate.h"
+#include <CarbonCore/MixedModeCallable.h>
 #include <CarbonCore/MacErrors.h>
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -172,7 +174,9 @@ static OSStatus postEvent(EventQueueRef queue, EventRef event, int list, bool co
 			queue->head[list] = event;
 		queue->tail[list] = event;
 	}
+	_HINoteUserEvent(event);
 	queue->count++;
+	atomic_fetch_add(&queue->posted, 1);
 	pthread_mutex_unlock(&queue->lock);
 
 	if (wake)
@@ -412,4 +416,21 @@ void DisposeEventComparatorUPP(EventComparatorUPP userUPP)
 void _HIDiscardQueuedEvents(EventQueueRef queue)
 {
 	_HIFlushEventsMatching(queue, NULL, NULL, NULL);
+}
+
+
+Boolean InvokeEventComparatorUPP(EventRef inEvent, void* inCompareData, EventComparatorUPP userUPP)
+{
+	return userUPP && _MixedModeCallableProc(userUPP)(inEvent, inCompareData);
+}
+
+// TV and Music import this private function. Its arguments and result are
+// unknown, so it is a stub that never finds an event; the signature is a guess.
+void* _AcquireMatchingCGEvent(void)
+{
+	static int logged;
+
+	if (!__sync_lock_test_and_set(&logged, 1))
+		fprintf(stderr, "HIToolbox STUB: _AcquireMatchingCGEvent is not implemented\n");
+	return NULL;
 }

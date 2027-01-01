@@ -31,6 +31,9 @@
 
 extern struct elf_calls *_elfcalls;
 
+// Darling's package tooling (elfdep) reads this section to list the library in the package's dependencies.
+__attribute__((used, section("__TEXT,__elfoptional"))) static const char hostLibrarySoname[] = "libOpenCL.so.1";
+
 // name, return type, full parameter list, argument names, result when the host
 // loader is unavailable
 #define OPENCL_FORWARDED_FUNCTIONS(X) \
@@ -395,7 +398,7 @@ static void opencl_load(void)
     if (_elfcalls == NULL || _elfcalls->dlopen == NULL || _elfcalls->dlsym == NULL)
         return;
 
-    static const char *const names[] = { "libOpenCL.so.1", "libOpenCL.so", NULL };
+    static const char *const names[] = { hostLibrarySoname, "libOpenCL.so", NULL };
     for (const char *const *name = names; *name != NULL; name++) {
         opencl_host_library = _elfcalls->dlopen(*name);
         if (opencl_host_library != NULL)

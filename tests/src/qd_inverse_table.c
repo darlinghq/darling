@@ -54,8 +54,24 @@ int main(void)
 	CHECK(GetHandleSize((Handle) it) == 6 + 32768 && (*it)->iTabRes == 5);
 	MakeITable(table, it, 9);
 	CHECK((*it)->iTabRes == 4);
-	MakeITable(table, NULL, 4);
-	CHECK(QDError() == paramErr);
+
+	// NULL for the color table and the inverse table stands for those of the current device, and a resolution of 0 for the
+	// device's gdResPref (QuickDraw Reference, MakeITable)
+	GDHandle device = GetGWorldDevice(world);
+	ITabHandle deviceTable = (ITabHandle) (*device)->gdITable;
+	CHECK(deviceTable != NULL);
+	short pref = (*device)->gdResPref;
+	(*device)->gdResPref = 3;
+	MakeITable(NULL, NULL, 0);
+	CHECK(QDError() == noErr);
+	CHECK(*deviceTable && (*deviceTable)->iTabRes == 3 && GetHandleSize((Handle) deviceTable) == 6 + 512);
+	MakeITable(NULL, NULL, 5);
+	CHECK(QDError() == noErr);
+	CHECK((*deviceTable)->iTabRes == 5 && GetHandleSize((Handle) deviceTable) == 6 + 32768);
+	CHECK((*deviceTable)->iTTable[0] == 255 && (*deviceTable)->iTTable[32767] == 0);
+	(*device)->gdResPref = pref;
+	MakeITable(NULL, NULL, 0);
+	CHECK(QDError() == noErr && (*deviceTable)->iTabRes == pref);
 
 	// the cells of pure colors give the entries of those colors
 	MakeITable(table, it, 4);

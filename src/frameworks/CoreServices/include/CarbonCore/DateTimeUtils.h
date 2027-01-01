@@ -47,7 +47,7 @@ OSErr UCConvertCFAbsoluteTimeToLongDateTime(CFAbsoluteTime in, LongDateTime* out
 void GetDateTime(unsigned long* secs);
 UInt32 LMGetTime(void);
 
-#ifndef __LP64__
+#if !__LP64__ || defined(CARBONCORE_IMPLEMENTATION)
 // A date and time broken into fields; dayOfWeek is 1 for Sunday to 7 for Saturday.
 struct DateTimeRec {
 	short year;
@@ -62,6 +62,10 @@ typedef struct DateTimeRec DateTimeRec;
 
 OSErr ReadDateTime(unsigned long* time);
 void GetTime(DateTimeRec* d);
+#if !__LP64__
+OSErr SetDateTime(unsigned long time);
+void SetTime(const DateTimeRec* d);
+#endif
 void DateToSeconds(const DateTimeRec* d, unsigned long* secs);
 void SecondsToDate(unsigned long secs, DateTimeRec* d);
 
@@ -88,6 +92,14 @@ union LongDateRec {
 	short list[14];
 };
 typedef union LongDateRec LongDateRec;
+#if !__LP64__
+enum {
+	smallDateBit = 31, validDateFields = -1, maxDateField = 10,
+	eraMask = 1, yearMask = 2, monthMask = 4, dayMask = 8, hourMask = 16, minuteMask = 32,
+	secondMask = 64, dayOfWeekMask = 128, dayOfYearMask = 256, weekOfYearMask = 512, pmMask = 1024
+};
+short ValidDate(const LongDateRec* vDate, long flags, LongDateTime* newSecs);
+#endif
 
 // Dates and times as text, in the formats of intlHandle (an 'itl0' record for the short date and the time, an 'itl1' record
 // for the long and abbreviated dates), or with a NULL handle of resource 0 of that type, or of the United States
@@ -112,6 +124,34 @@ struct DateCacheRecord {
 typedef struct DateCacheRecord DateCacheRecord;
 typedef DateCacheRecord* DateCachePtr;
 OSErr InitDateCache(DateCachePtr theCache);
+
+// Parsing dates and times (Inside Macintosh: Text, chapter 5, "Converting Between Strings and Dates"). The result is a set of
+// the bits below; a result with the fatalDateTime bit set gave no date or time.
+typedef short String2DateStatus;
+enum {
+	fatalDateTime = 0x8000, longDateFound = 1, leftOverChars = 2, sepNotIntlSep = 4, fieldOrderNotIntl = 8,
+	extraneousStrings = 16, tooManySeps = 32, sepNotConsistent = 64, tokenErr = 0x8100, cantReadUtilities = 0x8200,
+	dateTimeNotFound = 0x8400, dateTimeInvalid = 0x8800
+};
+// lengthUsed receives the number of bytes of text read; StringToDate sets the date fields, StringToTime the time fields
+String2DateStatus StringToDate(Ptr textPtr, long textLen, DateCachePtr theCache, long* lengthUsed, LongDateRec* dateTime);
+String2DateStatus StringToTime(Ptr textPtr, long textLen, DateCachePtr theCache, long* lengthUsed, LongDateRec* dateTime);
+
+typedef SInt8 LongDateField;
+enum { eraField = 0, yearField = 1, monthField = 2, dayField = 3, hourField = 4, minuteField = 5, secondField = 6,
+	dayOfWeekField = 7, dayOfYearField = 8, weekOfYearField = 9, pmField = 10 };
+typedef SInt8 DateDelta;
+typedef short ToggleResults;
+enum { toggleUndefined = 0, toggleOK = 1, toggleBadField = 2, toggleBadDelta = 3, toggleBadChar = 4, toggleUnknown = 5,
+	toggleBadNum = 6, toggleOutOfRange = 7 };
+struct TogglePB {
+	long togFlags;
+	ResType amChars;
+	ResType pmChars;
+	long reserved[4];
+};
+typedef struct TogglePB TogglePB;
+ToggleResults ToggleDate(LongDateTime* lSecs, LongDateField field, DateDelta delta, short ch, const TogglePB* params);
 #endif
 
 #ifdef __cplusplus

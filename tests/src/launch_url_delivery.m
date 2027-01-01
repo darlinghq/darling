@@ -50,11 +50,14 @@ static void AppendLog(NSString *bundleID, NSString *line)
 
 // ---- app side ----
 
-@interface URLApp : NSObject <NSApplicationDelegate>
+@interface URLApp : NSObject <NSApplicationDelegate> {
+	NSString *_bundleID; // the i386 runtime does not synthesize instance variables
+}
 @property (copy) NSString *bundleID;
 @end
 
 @implementation URLApp
+@synthesize bundleID = _bundleID;
 - (void)applicationWillFinishLaunching:(NSNotification *)n
 {
 	AppendLog(self.bundleID, @"willFinishLaunching");

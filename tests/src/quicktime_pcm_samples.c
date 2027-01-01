@@ -181,7 +181,7 @@ static void exercise(const unsigned char *buf, size_t len,
 
     CHECK(GetMediaSample(
         media,h,0,NULL,-1,NULL,NULL,NULL,NULL,1,NULL,NULL)
-        ==timeNotInMedia);
+        ==invalidTime);
 
     CHECK(GetMediaSample(
         media,NULL,0,NULL,0,NULL,NULL,NULL,NULL,1,NULL,NULL)

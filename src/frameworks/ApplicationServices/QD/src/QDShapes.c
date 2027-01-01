@@ -224,18 +224,9 @@ void StdArc(GrafVerb verb, const Rect *r, short startAngle, short arcAngle)
 
 // ---------------------------------------------------------------- the calls
 
-static void shapeEntry(int kind, int verb, const Rect *r, short a, short b, const Pattern *pat)
+// The shape goes to the port's procedure for it, or to the standard one.
+static void callShape(struct QDPort *p, int kind, int verb, const Rect *r, short a, short b)
 {
-	struct QDPort *p = QDPortCurrent();
-	if (!p || !r)
-		return;
-	if (verb == kVerbFill && !pat)
-		return;
-	QDRecordShape(p, kind, verb, r, a, b, pat);
-	if (pat) {
-		p->fillPat = *pat;
-		QDPixPatRelease(&p->fillPix, NULL);
-	}
 	CQDProcsPtr procs = p->grafProcs;
 	switch (kind) {
 		case kKindOval:
@@ -258,6 +249,21 @@ static void shapeEntry(int kind, int verb, const Rect *r, short a, short b, cons
 	}
 }
 
+static void shapeEntry(int kind, int verb, const Rect *r, short a, short b, const Pattern *pat)
+{
+	struct QDPort *p = QDPortCurrent();
+	if (!p || !r)
+		return;
+	if (verb == kVerbFill && !pat)
+		return;
+	QDRecordShape(p, kind, verb, r, a, b, pat);
+	if (pat) {
+		p->fillPat = *pat;
+		QDPixPatRelease(&p->fillPix, NULL);
+	}
+	callShape(p, kind, verb, r, a, b);
+}
+
 void FrameOval(const Rect *r) { shapeEntry(kKindOval, kVerbFrame, r, 0, 0, NULL); }
 void PaintOval(const Rect *r) { shapeEntry(kKindOval, kVerbPaint, r, 0, 0, NULL); }
 void EraseOval(const Rect *r) { shapeEntry(kKindOval, kVerbErase, r, 0, 0, NULL); }
@@ -275,5 +281,26 @@ void PaintArc(const Rect *r, short startAngle, short arcAngle) { shapeEntry(kKin
 void EraseArc(const Rect *r, short startAngle, short arcAngle) { shapeEntry(kKindArc, kVerbErase, r, startAngle, arcAngle, NULL); }
 void InvertArc(const Rect *r, short startAngle, short arcAngle) { shapeEntry(kKindArc, kVerbInvert, r, startAngle, arcAngle, NULL); }
 void FillArc(const Rect *r, short startAngle, short arcAngle, const Pattern *pat) { shapeEntry(kKindArc, kVerbFill, r, startAngle, arcAngle, pat); }
+
+// FillCOval, FillCRoundRect and FillCArc fill the shape with a pixel pattern in pattern copy mode, as FillCRect and FillCRgn do (QDDrawing.c);
+// the pattern is kept as the fill pixel pattern of the port. Reference: Inside Macintosh: Imaging With QuickDraw, "Pixel Patterns".
+static void pixShapeEntry(int kind, const Rect *r, short a, short b, QDPixPatHandle pp)
+{
+	struct QDPort *p = QDPortCurrent();
+	if (!p || !r || !pp || !*pp)
+		return;
+	QDPixPatHandle copy = QDPixPatClone(pp);
+	if (!copy) {
+		gQDError = cNoMemErr;
+		return;
+	}
+	QDPixPatRelease(&p->fillPix, NULL);
+	p->fillPix = copy;
+	callShape(p, kind, kVerbFill, r, a, b);
+}
+
+void FillCOval(const Rect *r, QDPixPatHandle pp) { pixShapeEntry(kKindOval, r, 0, 0, pp); }
+void FillCRoundRect(const Rect *r, short ovalWidth, short ovalHeight, QDPixPatHandle pp) { pixShapeEntry(kKindRoundRect, r, ovalWidth, ovalHeight, pp); }
+void FillCArc(const Rect *r, short startAngle, short arcAngle, QDPixPatHandle pp) { pixShapeEntry(kKindArc, r, startAngle, arcAngle, pp); }
 
 #endif /* !__LP64__ */

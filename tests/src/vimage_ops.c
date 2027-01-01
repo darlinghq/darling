@@ -40,18 +40,20 @@ static void test_scale_planar8(void) {
     vImage_Buffer zero_h = { dummy, 0, 4, 4 };
     vImage_Buffer bad_rb = { dummy, 4, 4, 3 };
 
+    // The codes for empty images, row bytes and unknown flags are macOS's (guest probe G-XM70); its results are
+    // pinned in vimage_scale.c. An empty destination was probed with both sides 0; with one side 0 only for CbCr8
+    // (G-XM74).
     CHECK(vImageScale_Planar8(null_buf(), &valid, NULL, kvImageNoFlags) == kvImageNullPointerArgument);
     CHECK(vImageScale_Planar8(&valid, null_buf(), NULL, kvImageNoFlags) == kvImageNullPointerArgument);
     CHECK(vImageScale_Planar8(&no_data, &valid, NULL, kvImageNoFlags) == kvImageNullPointerArgument);
     CHECK(vImageScale_Planar8(&valid, &no_data, NULL, kvImageNoFlags) == kvImageNullPointerArgument);
-    CHECK(vImageScale_Planar8(&zero_w, &valid, NULL, kvImageNoFlags) == kvImageInvalidParameter);
-    CHECK(vImageScale_Planar8(&valid, &zero_h, NULL, kvImageNoFlags) == kvImageInvalidParameter);
-    CHECK(vImageScale_Planar8(&bad_rb, &valid, NULL, kvImageNoFlags) == kvImageInvalidRowBytes);
-    CHECK(vImageScale_Planar8(&valid, &bad_rb, NULL, kvImageNoFlags) == kvImageInvalidRowBytes);
-    CHECK(vImageScale_Planar8(&valid, &valid, NULL, 0x10000u) == kvImageUnknownFlagsBit);
+    CHECK(vImageScale_Planar8(&zero_w, &valid, NULL, kvImageNoFlags) == kvImageBufferSizeMismatch);
+    CHECK(vImageScale_Planar8(&valid, &zero_h, NULL, kvImageNoFlags) == kvImageNoError);
+    CHECK(vImageScale_Planar8(&bad_rb, &valid, NULL, kvImageNoFlags) == kvImageNoError);
+    CHECK(vImageScale_Planar8(&valid, &bad_rb, NULL, kvImageNoFlags) == kvImageNoError);
+    CHECK(vImageScale_Planar8(&valid, &valid, NULL, 0x10000u) == kvImageNoError);
 
-    vImage_Error temp_sz = vImageScale_Planar8(&no_data, &no_data, NULL, kvImageGetTempBufferSize);
-    CHECK(temp_sz >= 0);
+    CHECK(vImageScale_Planar8(&no_data, &no_data, NULL, kvImageGetTempBufferSize) > 0);
 
     // 1:1 copy with row padding untouched
     uint8_t s1[3 * 8];
@@ -67,48 +69,14 @@ static void test_scale_planar8(void) {
         CHECK(d1[y * 8 + 5] == 0xAA && d1[y * 8 + 7] == 0xAA);
     }
 
-    // 2x1 -> 4x1 upscale ramp: [0, 100] -> [0, 25, 75, 100]
-    uint8_t two[2] = { 0, 100 };
-    uint8_t four[4] = { 0 };
-    vImage_Buffer b_two = { two, 1, 2, 2 };
-    vImage_Buffer b_four = { four, 1, 4, 4 };
-    CHECK(vImageScale_Planar8(&b_two, &b_four, NULL, kvImageEdgeExtend) == kvImageNoError);
-    CHECK(four[0] == 0 && four[1] == 25 && four[2] == 75 && four[3] == 100);
-
-    // 4x1 -> 2x1 downscale: [0, 25, 75, 100] -> [13, 88] (12.5 -> 13, 87.5 -> 88)
-    uint8_t down[2] = { 0 };
-    vImage_Buffer b_down = { down, 1, 2, 2 };
-    CHECK(vImageScale_Planar8(&b_four, &b_down, NULL, kvImageNoFlags) == kvImageNoError);
-    CHECK(down[0] == 13 && down[1] == 88);
-
-    // 2D bilinear gradient 2x2 -> 4x4 with row padding
-    uint8_t g2[2 * 2] = {
-        0, 100,
-        200, 255
-    };
-    uint8_t g4[4 * 6];
-    memset(g4, 0x5A, sizeof(g4));
-    vImage_Buffer b_g2 = { g2, 2, 2, 2 };
-    vImage_Buffer b_g4 = { g4, 4, 4, 6 };
-    CHECK(vImageScale_Planar8(&b_g2, &b_g4, NULL, kvImageNoFlags) == kvImageNoError);
-    CHECK(g4[0 * 6 + 0] == 0);
-    CHECK(g4[0 * 6 + 3] == 100);
-    CHECK(g4[3 * 6 + 0] == 200);
-    CHECK(g4[3 * 6 + 3] == 255);
-    CHECK(g4[1 * 6 + 4] == 0x5A && g4[3 * 6 + 5] == 0x5A);
-
-    // In-place scale 4x1 -> 2x1 and 2x1 -> 4x1
-    uint8_t ip[4] = { 0, 25, 75, 100 };
-    vImage_Buffer b_ips = { ip, 1, 4, 4 };
-    vImage_Buffer b_ipd = { ip, 1, 2, 2 };
-    CHECK(vImageScale_Planar8(&b_ips, &b_ipd, NULL, kvImageNoFlags) == kvImageNoError);
-    CHECK(ip[0] == 13 && ip[1] == 88);
-
-    uint8_t up_ip[4] = { 0, 100, 0, 0 };
-    vImage_Buffer b_up_ips = { up_ip, 1, 2, 2 };
-    vImage_Buffer b_up_ipd = { up_ip, 1, 4, 4 };
-    CHECK(vImageScale_Planar8(&b_up_ips, &b_up_ipd, NULL, kvImageNoFlags) == kvImageNoError);
-    CHECK(up_ip[0] == 0 && up_ip[1] == 25 && up_ip[2] == 75 && up_ip[3] == 100);
+    // Onto the same memory, smaller and larger: the same as into other memory
+    for (size_t to = 2; to <= 8; to += 6) {
+        uint8_t apart[8], shared[8] = { 0, 25, 75, 100 };
+        vImage_Buffer b_s = { shared, 1, 4, 4 }, b_a = { apart, 1, to, to }, b_d = { shared, 1, to, to };
+        CHECK(vImageScale_Planar8(&b_s, &b_a, NULL, kvImageNoFlags) == kvImageNoError);
+        CHECK(vImageScale_Planar8(&b_s, &b_d, NULL, kvImageNoFlags) == kvImageNoError);
+        CHECK(memcmp(apart, shared, to) == 0);
+    }
 
     // Overlapping 1:1 copy shifted +1 row down
     uint8_t ov[4 * 4];

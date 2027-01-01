@@ -1,22 +1,18 @@
 // CFLAGS: -DDARLING=1 -framework Foundation -framework iTunesLibrary
 //
-// The iTunes library with no content: every initializer and factory gives an
-// empty library and leaves the error alone. The checks under DARLING describe
-// Darling, not a Mac with a music library; on a Mac no library is opened, so
-// that no privacy prompt appears.
+// Darling has no music library: every initializer and factory gives nil and an
+// error. The checks under DARLING describe Darling, not a Mac with a music
+// library; on a Mac no library is opened, so that no privacy prompt appears.
 
 #import <Foundation/Foundation.h>
 #import <iTunesLibrary/iTunesLibrary.h>
-#import <objc/runtime.h>
 #include <stdio.h>
 
 static int failures = 0;
 #define expect(cond) do { int ok_ = (cond) ? 1 : 0; printf("%s: %s\n", ok_ ? "PASS" : "FAIL", #cond); if (!ok_) failures++; } while (0)
 
 #ifdef DARLING
-static NSError *sentinel;
 static int designated = 0;
-static int bothDesignated = 0;
 
 @interface CountingLibrary : ITLibrary
 @end
@@ -29,44 +25,21 @@ static int bothDesignated = 0;
 }
 @end
 
-@interface InitLibrary : ITLibrary
-@end
-
-@implementation InitLibrary
-- (instancetype)init
-{
-	return [super initWithAPIVersion:@"1.0" error:NULL];
-}
-@end
-
-@interface BothLibrary : ITLibrary
+@interface BothLibrary : CountingLibrary
 @end
 
 @implementation BothLibrary
 - (instancetype)init
 {
-	// The header makes -init unavailable, so [super init] would not compile.
-	IMP base = class_getMethodImplementation([ITLibrary class], @selector(init));
-	return ((id (*)(id, SEL))base)(self, @selector(init));
-}
-
-- (instancetype)initWithAPIVersion:(NSString *)version options:(ITLibInitOptions)options error:(NSError **)error
-{
-	bothDesignated++;
-	return [super initWithAPIVersion:version options:options error:error];
+	return [super init];
 }
 @end
 
-static void expectEmpty(ITLibrary *library)
+// The error is the guess made in ITLibrary.m.
+static void expectNoLibrary(ITLibrary *library, NSError *error)
 {
-	expect([library isKindOfClass:[ITLibrary class]]);
-	expect([library allMediaItems] != nil && [[library allMediaItems] count] == 0);
-	expect([library allPlaylists] != nil && [[library allPlaylists] count] == 0);
-	expect([library mediaFolderLocation] == nil);
-	expect([library artworkForMediaFile:[NSURL fileURLWithPath:@"/no-such-file.mp3"]] == nil);
-	expect([library reloadData] == YES);
-	[library unloadData];
-	expect([[library allMediaItems] count] == 0);
+	expect(library == nil);
+	expect([[error domain] isEqualToString:NSCocoaErrorDomain] && [error code] == NSFileReadNoSuchFileError);
 }
 #endif
 
@@ -83,49 +56,27 @@ int main(void)
 		expect([item valueForProperty:@"no such property"] == nil);
 
 #ifdef DARLING
-		sentinel = [NSError errorWithDomain:@"sentinel" code:1 userInfo:nil];
-		NSError *error = sentinel;
+		NSError *error = nil;
 		ITLibrary *library = [ITLibrary libraryWithAPIVersion:@"1.0" error:&error];
-		expectEmpty(library);
-		expect(error == sentinel);
-		library = [ITLibrary libraryWithAPIVersion:@"1.0" options:0 error:&error];
-		expectEmpty(library);
-		expect(error == sentinel);
+		expectNoLibrary(library, error);
+		error = nil;
+		library = [ITLibrary libraryWithAPIVersion:@"1.0" options:ITLibInitOptionLazyLoadData error:&error];
+		expectNoLibrary(library, error);
+		error = nil;
 		library = [[[ITLibrary alloc] initWithAPIVersion:@"1.0" error:&error] autorelease];
-		expectEmpty(library);
-		expect(error == sentinel);
-		library = [[[ITLibrary alloc] initWithAPIVersion:@"1.0" options:0 error:&error] autorelease];
-		expectEmpty(library);
-		expect(error == sentinel);
-		expectEmpty([ITLibrary libraryWithAPIVersion:@"1.0" error:NULL]);
-		expectEmpty([[[ITLibrary alloc] performSelector:@selector(init)] autorelease]);
-		NSString *noVersion = nil;
-		library = [ITLibrary libraryWithAPIVersion:noVersion error:&error];
-		expectEmpty(library);
-		expect(error == sentinel);
-		library = [ITLibrary libraryWithAPIVersion:@"" error:&error];
-		expectEmpty(library);
-		expect(error == sentinel);
+		expectNoLibrary(library, error);
+		error = nil;
+		library = [[[ITLibrary alloc] initWithAPIVersion:@"1.0" options:ITLibInitOptionNone error:&error] autorelease];
+		expectNoLibrary(library, error);
+		expect([ITLibrary libraryWithAPIVersion:@"1.0" error:NULL] == nil);
+		expect([[[ITLibrary alloc] init] autorelease] == nil);
 
-		library = [[[CountingLibrary alloc] initWithAPIVersion:@"1.0" error:&error] autorelease];
-		expectEmpty(library);
-		expect(error == sentinel);
-		expect(designated == 1);
+		error = nil;
 		library = [CountingLibrary libraryWithAPIVersion:@"1.0" error:&error];
-		expectEmpty(library);
-		expect(error == sentinel);
-		expect([library isKindOfClass:[CountingLibrary class]] && designated == 2);
-		library = [CountingLibrary libraryWithAPIVersion:@"1.0" options:0 error:&error];
-		expectEmpty(library);
-		expect(error == sentinel);
-		expect([library isKindOfClass:[CountingLibrary class]] && designated == 3);
-		library = [[[CountingLibrary alloc] performSelector:@selector(init)] autorelease];
-		expectEmpty(library);
-		expect([library isKindOfClass:[CountingLibrary class]] && designated == 4);
-		library = [[[InitLibrary alloc] performSelector:@selector(init)] autorelease];
-		expect([library isKindOfClass:[InitLibrary class]]);
-		library = [[[BothLibrary alloc] performSelector:@selector(init)] autorelease];
-		expect([library isKindOfClass:[BothLibrary class]] && bothDesignated == 1);
+		expectNoLibrary(library, error);
+		expect(designated == 1);
+		expect([[[CountingLibrary alloc] init] autorelease] == nil && designated == 2);
+		expect([[[BothLibrary alloc] init] autorelease] == nil && designated == 3);
 
 		__block int calls = 0;
 		void (^count)(NSString *, id, BOOL *) = ^(NSString *property, id value, BOOL *stop) { calls++; };

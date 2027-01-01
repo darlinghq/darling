@@ -1,3 +1,4 @@
+// CFLAGS: -fobjc-arc -Isrc/frameworks/OpenGLES/include -F/System/iOSSupport/System/Library/Frameworks -framework Foundation -framework QuartzCore -framework CoreGraphics -framework OpenGLES
 /*
  This file is part of Darling.
 
@@ -23,6 +24,7 @@
 #import <OpenGLES/ES3/gl.h>
 
 #include <stdio.h>
+#include <string.h>
 
 static int failures;
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL: line %d: %s\n", __LINE__, #cond); failures++; } } while (0)
@@ -116,6 +118,35 @@ int main(void)
 		glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 		glReadPixels(0, 0, 8, 4, GL_RGBA, GL_UNSIGNED_BYTE, px);
 		CHECK(px[0] == 0 && px[1] == 255 && px[2] == 0 && px[3] == 255);
+
+		/* Calls with arguments on the stack: the mask and filter of a blit, and the format, type and pixels of a 3D upload. */
+		if ([context API] == kEAGLRenderingAPIOpenGLES3) {
+			GLuint copy_fbo, copy_rbo, texture;
+			make_target(&copy_fbo, &copy_rbo, 8, 4);
+			glClearColor(1, 0, 0, 1);
+			glClear(GL_COLOR_BUFFER_BIT);
+			glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
+			glBlitFramebuffer(0, 0, 4, 4, 4, 0, 8, 4, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+			CHECK(glGetError() == GL_NO_ERROR);
+			glBindFramebuffer(GL_FRAMEBUFFER, copy_fbo);
+			glReadPixels(0, 0, 8, 4, GL_RGBA, GL_UNSIGNED_BYTE, px);
+			CHECK(px[0] == 255 && px[1] == 0 && px[4 * 7] == 0 && px[4 * 7 + 1] == 255);
+
+			static const unsigned char texel[] = { 10, 20, 30, 40 };
+			glGenTextures(1, &texture);
+			glBindTexture(GL_TEXTURE_3D, texture);
+			glTexStorage3D(GL_TEXTURE_3D, 1, GL_RGBA8, 2, 2, 2);
+			glTexSubImage3D(GL_TEXTURE_3D, 0, 1, 1, 1, 1, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, texel);
+			CHECK(glGetError() == GL_NO_ERROR);
+			glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, texture, 0, 1);
+			glReadPixels(1, 1, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
+			CHECK(glGetError() == GL_NO_ERROR && memcmp(px, texel, sizeof(texel)) == 0);
+
+			glDeleteTextures(1, &texture);
+			glDeleteFramebuffers(1, &copy_fbo);
+			glDeleteRenderbuffers(1, &copy_rbo);
+			glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+		}
 
 		/* Errors are the host's: an invalid enum. */
 		glBindTexture(0x1234, 0);

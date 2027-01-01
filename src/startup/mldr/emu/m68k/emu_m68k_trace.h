@@ -24,6 +24,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 #include <cstddef>
 #include <cstdint>
+#include <time.h>
 #include <vector>
 
 struct m68k_lowmem_hit
@@ -53,6 +54,9 @@ struct m68k_trace_state
 	std::vector<int32_t> lowmem_buckets;
 	bool has_run = false;
 	bool dumped = false;
+	uint64_t traps_recorded = 0;
+	uint64_t traps_dumped = 0;
+	timespec last_dump {};
 
 	m68k_trace_state();
 
@@ -62,7 +66,10 @@ struct m68k_trace_state
 	void RecordTrap(uint16_t opcode)
 	{
 		if ((opcode & 0xF000u) == 0xA000u)
+		{
 			trap_counts[opcode & 0x0FFFu]++;
+			traps_recorded++;
+		}
 	}
 
 	bool IsKnownLowmem(uint32_t addr, size_t size) const
@@ -80,6 +87,9 @@ struct m68k_trace_state
 
 	void RecordLowmemRead(uint32_t addr, uint8_t size, uint32_t pc);
 	void Dump();
+	// Writes a snapshot when M68K_TRACE_SNAPSHOT_SECONDS have passed since the last one and traps were recorded since:
+	// a program that never quits (or is killed) leaves its trace. Snapshots are cumulative.
+	void DumpIfDue();
 
 private:
 	uint32_t InternGuestName(uint32_t name_addr);

@@ -25,6 +25,7 @@
 {
     OSALanguage *_language;
     NSAppleEventDescriptor *_defaultTarget;
+    ComponentInstance _componentInstance;
 }
 
 + (instancetype)languageInstanceWithLanguage:(OSALanguage *)language;

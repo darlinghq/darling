@@ -42,6 +42,8 @@ void classic_mirror_before_screen(struct classic_mirror *m, int screen)
 
 	if (screen && m->screen_before)
 		m->screen_before();
+	if (m->dialog_font_before)
+		m->dialog_font_before();
 	if (classic_alias_count)
 		classic_alias_before();
 	if (m->mem->zone)  /* the flag bytes the 68k stored into master pointers are the zone's now; the host sees plain addresses */
@@ -79,9 +81,6 @@ void classic_mirror_before(struct classic_mirror *m)
    Carbon ran that stored it directly): it is pushed to Carbon, not overwritten by Carbon's. */
 void classic_mirror_after_screen(struct classic_mirror *m, int screen)
 {
-	/* the records of the windows in the application's storage follow Darling's windows (classic_windows.h) */
-	if (classic_alias_count)
-		classic_alias_sync();
 	if (screen && m->screen_after)
 		m->screen_after();
 	const struct classic_carbon *c = m->carbon;
@@ -126,6 +125,10 @@ void classic_mirror_after_screen(struct classic_mirror *m, int screen)
 	}
 	if (m->qd)
 		classic_grafport_after(m->qd);
+	/* the records of the windows in the application's storage follow Darling's windows (classic_windows.h); after the port's bottleneck
+	   procedures are the program's again (classic_grafport_after), so that its grafProcs holds what the program stored there */
+	if (classic_alias_count)
+		classic_alias_sync();
 	if (m->mem->zone)  /* the 68k sees its master pointers with their flag bytes again */
 		classic_zone_publish(m->mem->zone);
 }

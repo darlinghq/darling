@@ -21,6 +21,30 @@
 #define _NetFS_H_
 
 #include <sys/types.h>
+#include <CoreFoundation/CoreFoundation.h>
+#include <dispatch/dispatch.h>
+
+__BEGIN_DECLS
+
+typedef SInt32 netfsError;
+typedef void *AsyncRequestID;
+
+// 0 is success, a positive value an errno, a negative value an OSStatus.
+int NetFSMountURLSync(CFURLRef url, CFURLRef mountpath, CFStringRef user, CFStringRef passwd,
+	CFMutableDictionaryRef open_options, CFMutableDictionaryRef mount_options,
+	CFArrayRef *mountpoints);
+
+#ifdef __BLOCKS__
+typedef void (^NetFSMountURLBlock)(int status, AsyncRequestID requestID, CFArrayRef mountpoints);
+
+int NetFSMountURLAsync(CFURLRef url, CFURLRef mountpath, CFStringRef user, CFStringRef passwd,
+	CFMutableDictionaryRef open_options, CFMutableDictionaryRef mount_options,
+	AsyncRequestID *requestID, dispatch_queue_t dispatchq, NetFSMountURLBlock mount_report);
+#endif
+
+int NetFSMountURLCancel(AsyncRequestID requestID);
+CFStringRef NetFSMountURLProbe(CFStringRef hostname);
+CFURLRef NetFSCopyURLForRemountingVolume(CFURLRef localPathURL);
 
 void* GetCompleteMountURL(void);
 void* GetURLFromURLRemountInfo(void);
@@ -29,26 +53,16 @@ void* GetURLRemountInfoSize(void);
 void* MountCompleteURL(void);
 void* MountServerURL(void);
 void* MountURLWithAuthentication(void);
-void* NetFSCFStringtoCString(void);
 void* NetFSClearAllURLApprovals(void);
 void* NetFSCopyHostAndPort(void);
 void* NetFSCopyNormalizedURLString(void);
-void* NetFSCopyURLForRemountingVolume(void);
 void* NetFSGetMountInfo(void);
 void* NetFSGetMountInfoByFSID(void);
 void* NetFSGetSupportedSchemes(void);
 void* NetFSGetURLApprovalState(void);
-void* NetFSInterface_AddRef(void);
-void* NetFSInterface_Release(void);
 void* NetFSLogToMessageTracer(void);
-void* NetFSMountURLAsync(void);
-void* NetFSMountURLCancel(void);
-void* NetFSMountURLProbe(void);
-void* NetFSMountURLSync(void);
 void* NetFSMountURLWithAuthenticationSync(void);
-void* NetFSQueryInterface(void);
 void* NetFSSetURLApprovalState(void);
-void* NetFS_CreateInterface(void);
 void* PremountHomeDirectoryWithAuthentication(void);
 void* RemountInfoQueryInterface(void);
 void* UnmountServerURL(void);
@@ -81,5 +95,7 @@ enum {
 	// no clue what the real value is
 	kNetFSAllowKerberos = 1,
 };
+
+__END_DECLS
 
 #endif

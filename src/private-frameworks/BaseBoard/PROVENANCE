@@ -1,0 +1,39 @@
+BaseBoard third-party sources
+
+Declarations of BSInvalidatable, BSSettings, BSMutableSettings, BSActionResponse, BSActionResponder,
+BSActionResponseHandler and BSAction (selectors, types, property attributes) come from:
+
+  WebKit/WebKit @ 2db97d61d769
+  Source/WebKit/Platform/spi/ios/BaseBoardSPI.h (non-internal-SDK branch)
+  Copyright (C) 2020 Apple Inc., BSD 2-clause licence
+  Use: declarations only; the implementation is original Darling code. No text was copied beyond
+  the declared names and types.
+
+Not used: class-dump derived headers and hand-written headers from third-party apps. No Apple binary,
+disassembly or private source was read.
+
+Not implemented although the same header declares them (not requested): BSServiceConnectionEndpointInjector,
+BSServiceConnectionEndpointInjectorConfiguring, and the BSAction (UIActionType, response) extension.
+
+Behaviour inferred from the declarations alone:
+  BSSettings: keyed object store; objectForSetting: returns nil for an unset key.
+  BSMutableSettings: setObject:forSetting: stores by key, last write wins.
+  BSAction: info is a copy (declared `copy`); canSendResponse is YES while a responder is attached and no
+    response has been sent; sendResponse: passes the response to the responder's handler.
+  BSActionResponse: +response has nil error; +responseForError: carries the error.
+
+Probe data needed (Mac black-box; ids continue the plan's P0-P13, see rbs-bb/plan.md)
+  P14 BSMutableSettings -setObject:nil forSetting: (we raise NSInvalidArgumentException).
+  P15 NSCopying/NSMutableCopying conformance of BSSettings and BSMutableSettings; class of a copy of a
+      BSMutableSettings (we return an immutable BSSettings); whether -init is public.
+  P16 -description, -isEqual:/-hash and NSCoding/NSSecureCoding of BSSettings, BSMutableSettings, BSActionResponse,
+      BSAction.
+  P17 BSAction -sendResponse: twice, and when -canSendResponse is NO (we define canSendResponse as responder
+      attached and not yet responded, and raise NSInternalInconsistencyException otherwise).
+  P18 Queue/thread the responder handler runs on (we call it synchronously on the caller's thread); thread safety
+      of -sendResponse: (we make the sent flag atomic, so the handler runs at most once).
+  P19 Nil handler in +responderWithHandler: (we raise); nil info or nil responder in -initWithInfo:responder:
+      (we accept both).
+  P20 -sendResponse:nil and +responseForError:nil (we pass nil through and store nil).
+  P21 Whether the handler is released after the response; behaviour when a BSAction deallocs unanswered.
+  P22 Error domains and codes of failed actions.

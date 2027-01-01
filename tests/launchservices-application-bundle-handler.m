@@ -7,8 +7,11 @@
 // Finder, and a *.bundle directory is not answered with itself.
 // Finder relies on this to decide whether an item can be opened before it launches an application by
 // double-click (tests/launchservices-application-bundle-handler.m).
+// A single-file classic application (Finder type 'APPL', no extension) is answered with itself too, as macOS
+// 10.14.4 does.
 #import <Cocoa/Cocoa.h>
 #import <CoreServices/CoreServices.h>
+#include <sys/xattr.h>
 
 static int failures;
 
@@ -73,6 +76,15 @@ int main(void)
 
         NSURL *opener = [[NSWorkspace sharedWorkspace] URLForApplicationToOpenURL:dirURL];
         report("a folder is still opened by Finder", [[opener lastPathComponent] isEqualToString:@"Finder.app"]);
+
+        // A data fork in PEF form is classic code.
+        NSString *classic = [root stringByAppendingPathComponent:@"Classic"];
+        [fm createFileAtPath:classic contents:[@"Joy!peffpwpc" dataUsingEncoding:NSASCIIStringEncoding] attributes:nil];
+        unsigned char finderInfo[32] = "APPLTEST";
+        report("set the Finder type",
+               setxattr([classic fileSystemRepresentation], "com.apple.FinderInfo", finderInfo, sizeof(finderInfo), 0, 0) == 0);
+        NSURL *classicURL = [NSURL fileURLWithPath:classic isDirectory:NO];
+        checkOpener(@"classic application", classicURL, classicURL);
 
         [fm removeItemAtPath:root error:NULL];
     }

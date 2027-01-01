@@ -151,18 +151,6 @@ struct OpaqueMusicSequence
 	std::vector<std::unique_ptr<OpaqueMusicTrack>> tracks;
 };
 
-// A player: the sequence it plays and a position in beats. A stopped player stays at its position.
-// A playing one advances from the anchor, the host time at which the position was last set: the
-// position is where the sequence is after the seconds that passed since then, scaled by the rate.
-struct OpaqueMusicPlayer
-{
-	OpaqueMusicSequence* sequence = nullptr;
-	bool playing = false;
-	MusicTimeStamp time = 0;
-	UInt64 anchorHostTime = 0;
-	Float64 rate = 1.0;
-};
-
 namespace musicimpl
 {
 

@@ -20,6 +20,22 @@
 #import <MediaLibrary/MLMediaObject.h>
 #import <darling-stub-forwarding.h>
 
+// The strings are the ones Apple's library holds, read with dlsym.
+// Test: tests/src/medialibrary_constants.m
+NSString * const MLMediaObjectAlbumKey = @"Album";
+NSString * const MLMediaObjectArtistKey = @"Artist";
+NSString * const MLMediaObjectBitRateKey = @"Bit Rate";
+NSString * const MLMediaObjectChannelCountKey = @"channel count";
+NSString * const MLMediaObjectCommentsKey = @"Comment";
+NSString * const MLMediaObjectDurationKey = @"Duration";
+NSString * const MLMediaObjectGenreKey = @"Genre";
+NSString * const MLMediaObjectKeywordsKey = @"ILMediaObjectKeywordsAttribute";
+NSString * const MLMediaObjectKindKey = @"Kind";
+NSString * const MLMediaObjectProtectedKey = @"Protected";
+NSString * const MLMediaObjectResolutionStringKey = @"resolutionString";
+NSString * const MLMediaObjectSampleRateKey = @"Sample Rate";
+NSString * const MLMediaObjectTrackNumberKey = @"Track Number";
+
 @implementation MLMediaObject
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector

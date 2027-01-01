@@ -20,6 +20,9 @@ struct classic_segio {
 	void *ctx;
 	/* The host pointer of [address, address + length) of the guest, as the 68k sees it; NULL if the range is not guest memory. */
 	uint8_t *(*at)(void *ctx, uint32_t address, uint32_t length);
+	/* Whether the 68k may go on at [address, address + length), which need not be memory the loader knows: a patch of a trap lies in a
+	   block of the program's heap. NULL: what at() knows. */
+	int (*runs)(void *ctx, uint32_t address, uint32_t length);
 	/* Loads the resource CODE id and locks it: guest memory holding its bytes, which does not move or get purged until
 	   release. The block lies at or above 64 KiB and below the model's address limit (the image's). Nonzero on success. */
 	int (*load)(void *ctx, int16_t id, uint8_t **host, uint32_t *address, uint32_t *length);
@@ -65,6 +68,23 @@ enum classic_native {
    AppParmHandle at it. */
 enum classic_status classic_segload_init(struct classic_segloader *sl, const struct classic_host *host, struct classic_image *img,
 	const struct classic_segio *io, struct classic_error *err);
+/* One document of the Finder information (an AppFile record, Inside Macintosh: Files, "Finder Information"): the volume, the file
+   type, the version number and the name as a Pascal string of at most 63 characters. */
+struct classic_app_file {
+	int16_t vref;
+	uint32_t type;
+	int16_t version;
+	uint8_t name[64];
+};
+
+/* The most documents the Finder information holds: classic_segload_init maps room for them. */
+#define CLASSIC_MAX_APP_FILES 64u
+
+/* Replaces the empty list of classic_segload_init with message appOpen (0) and count documents, as the Finder hands them to an
+   application that is opened with them; GetAppParms and the CountAppFiles and GetAppFiles glue read them from AppParmHandle.
+   Fails, leaving the list as it was, if count is over CLASSIC_MAX_APP_FILES or a name is over 63 characters. */
+enum classic_status classic_segload_set_files(struct classic_segloader *sl, const struct classic_app_file *files, unsigned count,
+	struct classic_error *err);
 void classic_segload_free(struct classic_segloader *sl);
 
 /* The loaded code segment that holds pc: 1 with its id and the routine offset of pc in *offset (counted as the jump table counts it: from

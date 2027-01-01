@@ -183,6 +183,51 @@ static void test_guest(void)
 	CHECK(!launcherGuestMayGet("="));
 }
 
+static void test_exported_bash_functions(void)
+{
+	// darlinghq/darling#1123: a host shell function shadowed the guest's which.
+	CHECK(!launcherGuestMayGet("BASH_FUNC_which%%=() { /usr/bin/which --tty-only \"$@\"; }"));
+	CHECK(!launcherGuestMayGet("BASH_FUNC_which()=() { :; }"));
+	CHECK(launcherGuestMayGet("BASH_FUNCTIONS=1"));
+	CHECK(launcherGuestMayGet("MY_BASH_FUNC_x=1"));
+}
+
+static void test_clean_environment(void)
+{
+	static const char* const kept[] = {
+		"TERM=xterm", "COLORTERM=truecolor", "COLORFGBG=15;0", "LANG=cs_CZ.UTF-8", "LANGUAGE=cs", "TZ=UTC",
+		"USER=u", "LOGNAME=u", "DISPLAY=:1", "WAYLAND_DISPLAY=wayland-0", "XAUTHORITY=/x", "XMODIFIERS=@im=none",
+		"DBUS_SESSION_BUS_ADDRESS=unix:path=/b", "DBUS_SYSTEM_BUS_ADDRESS=unix:path=/s", "KRB5_CONFIG=/etc/krb5.conf",
+		"GDK_SCALE=2", "DRI_PRIME=1", "LC_ALL=C", "DARLING_PPC_CORE=cached", "XTRACE_NO_COLOR=1",
+		"XDG_RUNTIME_DIR=/run/user/1000", "XKB_DEFAULT_LAYOUT=cz", "XCURSOR_SIZE=24", "PULSE_SERVER=unix:/p",
+		"PIPEWIRE_REMOTE=pipewire-0", "ALSA_CARD=1", "MESA_GL_VERSION_OVERRIDE=4.6", "LIBGL_ALWAYS_SOFTWARE=1",
+		"__GL_SYNC_TO_VBLANK=0", "__NV_PRIME_RENDER_OFFLOAD=1", "__EGL_VENDOR_LIBRARY_DIRS=/e",
+		"VK_DRIVER_FILES=/v", "STUB_VERBOSE=1",
+	};
+	static const char* const dropped[] = {
+		"HOME=/home/user", "PATH=/usr/bin", "SHELL=/usr/bin/fish", "TMPDIR=/tmp/x", "TERMINFO=/usr/share/terminfo",
+		"SSH_AUTH_SOCK=/run/agent", "BASH_ENV=/home/user/.evil", "DISPLAYS=:1", "LCX=1", "MY_LC_ALL=C",
+		"DYLD_LIBRARY_PATH=/usr/local/lib",
+	};
+
+	for (size_t i = 0; i < sizeof(kept) / sizeof(kept[0]); i++)
+	{
+		if (!launcherCleanEnvKeeps(kept[i]))
+		{
+			printf("FAIL: a clean environment drops %s\n", kept[i]);
+			g_failures++;
+		}
+	}
+	for (size_t i = 0; i < sizeof(dropped) / sizeof(dropped[0]); i++)
+	{
+		if (launcherCleanEnvKeeps(dropped[i]))
+		{
+			printf("FAIL: a clean environment keeps %s\n", dropped[i]);
+			g_failures++;
+		}
+	}
+}
+
 // Started by root itself: the environment is root's own and is kept, except
 // for malformed entries and the host loader's variables.
 static void test_unrestricted(void)
@@ -220,6 +265,8 @@ int main(void)
 	test_restricted_empty();
 	test_guest();
 	test_unrestricted();
+	test_exported_bash_functions();
+	test_clean_environment();
 
 	if (g_failures)
 	{

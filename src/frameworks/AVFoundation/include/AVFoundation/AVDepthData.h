@@ -19,6 +19,13 @@
 
 #include <Foundation/Foundation.h>
 
+typedef NSString * AVSemanticSegmentationMatteType;
+
+extern AVSemanticSegmentationMatteType const AVSemanticSegmentationMatteTypeGlasses API_AVAILABLE(macos(11.0));
+extern AVSemanticSegmentationMatteType const AVSemanticSegmentationMatteTypeHair API_AVAILABLE(macos(10.15));
+extern AVSemanticSegmentationMatteType const AVSemanticSegmentationMatteTypeSkin API_AVAILABLE(macos(10.15));
+extern AVSemanticSegmentationMatteType const AVSemanticSegmentationMatteTypeTeeth API_AVAILABLE(macos(10.15));
+
 @interface AVDepthData : NSObject
 
 @end

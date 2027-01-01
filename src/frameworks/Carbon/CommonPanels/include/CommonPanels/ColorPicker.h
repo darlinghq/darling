@@ -28,6 +28,7 @@ extern "C" {
 #endif
 
 #ifndef __LP64__
+#include <ColorSyncLegacy/CMApplication.h>
 
 #pragma pack(push, 2)
 
@@ -66,21 +67,6 @@ struct CMYColor { SmallFract cyan; SmallFract magenta; SmallFract yellow; };
 typedef struct CMYColor CMYColor;
 struct CMYKColor { UInt16 cyan; UInt16 magenta; UInt16 yellow; UInt16 black; };
 typedef struct CMYKColor CMYKColor;
-struct CMGrayColor { UInt16 gray; };
-typedef struct CMGrayColor CMGrayColor;
-
-// A colour in one of the colour models; RGB is the one of the colour picker
-union CMColor {
-	RGBColor rgb;
-	HSVColor hsv;
-	HSLColor hsl;
-	CMYKColor cmyk;
-	CMYColor cmy;
-	CMGrayColor gray;
-	UInt8 multichannel[8];
-};
-typedef union CMColor CMColor;
-
 struct NPMColor {
 	CMProfileRef profile;
 	CMColor color;
@@ -126,6 +112,46 @@ struct NColorPickerInfo {
 };
 typedef struct NColorPickerInfo NColorPickerInfo;
 
+// What PickColor() takes and returns (Color Picker 2.0): NColorPickerInfo with a profile handle
+typedef Handle CMProfileHandle;
+struct PMColor {
+	CMProfileHandle profile;
+	CMColor color;
+};
+typedef struct PMColor PMColor;
+typedef PMColor* PMColorPtr;
+typedef void (*ColorChangedProcPtr)(long userData, PMColor* newColor);
+typedef ColorChangedProcPtr ColorChangedUPP;
+ColorChangedUPP NewColorChangedUPP(ColorChangedProcPtr userRoutine);
+UserEventUPP NewUserEventUPP(UserEventProcPtr userRoutine);
+void DisposeColorChangedUPP(ColorChangedUPP userUPP);
+void DisposeUserEventUPP(UserEventUPP userUPP);
+void InvokeColorChangedUPP(long userData, PMColor* newColor, ColorChangedUPP userUPP);
+Boolean InvokeUserEventUPP(EventRecord* event, UserEventUPP userUPP);
+
+struct ColorPickerInfo {
+	PMColor theColor;
+	CMProfileHandle dstProfile;
+	UInt32 flags;
+	DialogPlacementSpec placeWhere;
+	Point dialogOrigin;
+	OSType pickerType;
+	UserEventUPP eventProc;
+	ColorChangedUPP colorProc;
+	UInt32 colorProcData;
+	Str255 prompt;
+	PickerMenuItemInfo mInfo;
+	Boolean newColorChosen;
+	SInt8 filler;
+};
+typedef struct ColorPickerInfo ColorPickerInfo;
+
+SmallFract Fix2SmallFract(Fixed f);
+Fixed SmallFract2Fix(SmallFract s);
+void CMY2RGB(const CMYColor *cColor, RGBColor *rColor);
+void RGB2CMY(const RGBColor *rColor, CMYColor *cColor);
+
+OSErr PickColor(ColorPickerInfo* theColorInfo);
 // Shows the colour picker (the colour panel) and returns what the user chose
 void HSV2RGB(const HSVColor *hColor, RGBColor *rColor);
 void RGB2HSV(const RGBColor *rColor, HSVColor *hColor);

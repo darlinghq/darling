@@ -17,8 +17,22 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <Foundation/Foundation.h>
 
-@interface CNContactProperty : NSObject
+@class CNContact;
+
+NS_ASSUME_NONNULL_BEGIN
+
+// One value of a contact: the contact, the key and the value, and for a labeled value its label and identifier.
+API_AVAILABLE(macos(10.11))
+@interface CNContactProperty : NSObject <NSCopying, NSSecureCoding>
+
+@property (readonly, copy, NS_NONATOMIC_IOSONLY) CNContact *contact;
+@property (readonly, copy, NS_NONATOMIC_IOSONLY) NSString *key;
+@property (readonly, nullable, NS_NONATOMIC_IOSONLY) id value;
+@property (readonly, copy, nullable, NS_NONATOMIC_IOSONLY) NSString *identifier;
+@property (readonly, copy, nullable, NS_NONATOMIC_IOSONLY) NSString *label;
 
 @end
+
+NS_ASSUME_NONNULL_END

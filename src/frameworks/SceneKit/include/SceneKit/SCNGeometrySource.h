@@ -40,18 +40,22 @@
                    componentsPerVector:(NSInteger)componentsPerVector
                      bytesPerComponent:(NSInteger)bytesPerComponent
                             dataOffset:(NSInteger)offset
-                            dataStride:(NSInteger)stride;
+                            dataStride:(NSInteger)stride
+    NS_SWIFT_NAME(init(data:semantic:vectorCount:usesFloatComponents:componentsPerVector:bytesPerComponent:dataOffset:dataStride:));
 
 // https://developer.apple.com/documentation/scenekit/scngeometrysource/init(vertices:)
 // The CGFloat components are converted to tightly packed 32-bit floats: 3 (vertex, normal) or 2 (texcoord) per vector.
-+ (instancetype)geometrySourceWithVertices:(const SCNVector3 *)vertices count:(NSInteger)count;
-+ (instancetype)geometrySourceWithNormals:(const SCNVector3 *)normals count:(NSInteger)count;
-+ (instancetype)geometrySourceWithTextureCoordinates:(const CGPoint *)texcoord count:(NSInteger)count;
++ (instancetype)geometrySourceWithVertices:(const SCNVector3 *)vertices count:(NSInteger)count
+    NS_SWIFT_NAME(init(__vertices:count:));
++ (instancetype)geometrySourceWithNormals:(const SCNVector3 *)normals count:(NSInteger)count
+    NS_SWIFT_NAME(init(__normals:count:));
++ (instancetype)geometrySourceWithTextureCoordinates:(const CGPoint *)texcoord count:(NSInteger)count
+    NS_SWIFT_NAME(init(__textureCoordinates:count:));
 
 @property (nonatomic, readonly, retain) NSData *data;
 @property (nonatomic, readonly, copy) NSString *semantic;
 @property (nonatomic, readonly) NSInteger vectorCount;
-@property (nonatomic, readonly) BOOL floatComponents;
+@property (nonatomic, readonly) BOOL floatComponents NS_SWIFT_NAME(usesFloatComponents);
 @property (nonatomic, readonly) NSInteger componentsPerVector;
 @property (nonatomic, readonly) NSInteger bytesPerComponent;
 @property (nonatomic, readonly) NSInteger dataOffset;

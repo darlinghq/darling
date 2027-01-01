@@ -68,7 +68,7 @@ class X11User:
         w = self.window()
         if w is None:
             return False
-        subprocess.run(["xdotool", "mousemove", str(w[0] + dx), str(w[1] + dy), "click", "1"], timeout=30, check=True)
+        subprocess.run(["xdotool", "mousemove", str(w[0] + dx), str(w[1] + dy), "mousedown", "1", "sleep", "0.12", "mouseup", "1"], timeout=30, check=True)
         return True
 
 

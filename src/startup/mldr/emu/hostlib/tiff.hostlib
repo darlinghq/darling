@@ -1,5 +1,6 @@
 # libtiff, through libtiff.dylib (src/native)
 library tiff
+darwin-arm64
 soname libtiff.so.6
 include <tiffio.h>
 

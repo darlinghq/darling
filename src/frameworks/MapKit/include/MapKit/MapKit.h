@@ -24,7 +24,19 @@
 #import <Foundation/Foundation.h>
 #import <MapKit/MKGeometry.h>
 #import <MapKit/MKMapConfiguration.h>
+#import <MapKit/MKPointOfInterestCategory.h>
+#import <MapKit/MKPointOfInterestFilter.h>
+#import <MapKit/MKStandardMapConfiguration.h>
+#import <MapKit/MKHybridMapConfiguration.h>
+#import <MapKit/MKImageryMapConfiguration.h>
 #import <MapKit/MKLookAroundViewController.h>
+#import <MapKit/MKFeatureVisibility.h>
+#import <MapKit/MKMarkerAnnotationView.h>
+#import <MapKit/MKPitchControl.h>
+#import <MapKit/MKIconStyle.h>
+#import <MapKit/MKMapFeatureAnnotation.h>
+#import <MapKit/MKZoomControl.h>
+#import <MapKit/MKCompassButton.h>
 
 #import <MapKit/CAAnimationDelegate.h>
 #import <MapKit/CALayerDelegate.h>
@@ -43,6 +55,7 @@
 #import <MapKit/MKActivityItemSocialSource.h>
 #import <MapKit/MKActivityItemSource.h>
 #import <MapKit/MKAnnotation.h>
+#import <MapKit/MKTypes.h>
 #import <MapKit/MKAnnotationContainerViewDelegate.h>
 #import <MapKit/MKAnnotationManagerDelegate.h>
 #import <MapKit/MKAnnotationMarkerContainer.h>
@@ -310,11 +323,14 @@
 #import <MapKit/_MKMapItemUserRatingSnippetReview.h>
 #import <MapKit/_MKMapItemUserRatingSnippetTip.h>
 #import <MapKit/MKMapItem.h>
+#import <MapKit/MKLocalPointsOfInterestRequest.h>
 #import <MapKit/MKMapView.h>
 #import <MapKit/_MKAnnotationDragGestureRecognizer.h>
 #import <MapKit/_MKMapViewSuspendedEffectsToken.h>
 #import <MapKit/MKPlaceSectionRowView.h>
 #import <MapKit/MKMapItemIdentifier.h>
+#import <MapKit/MKMapItemRequest.h>
+#import <MapKit/MKReverseGeocodingRequest.h>
 #import <MapKit/MKBlurBackingLayer.h>
 #import <MapKit/_MXExtensionHostContext.h>
 #import <MapKit/MKEmptyTextAttachmentCell.h>
@@ -338,6 +354,8 @@
 #import <MapKit/MKTransitLineIncidentsViewController.h>
 #import <MapKit/MKTransitDeparturesCell.h>
 #import <MapKit/MKMapCamera.h>
+#import <MapKit/MKMapCameraBoundary.h>
+#import <MapKit/MKMapCameraZoomRange.h>
 #import <MapKit/_MKLeadingAlignedButtonCell.h>
 #import <MapKit/_MKLeadingAlignedButton.h>
 #import <MapKit/_MKLabelMarkerItem.h>
@@ -388,6 +406,11 @@
 #import <MapKit/MKMultiPoint.h>
 #import <MapKit/MKAttributeUtils.h>
 #import <MapKit/MKPolygon.h>
+#import <MapKit/MKMultiPolygon.h>
+#import <MapKit/MKMultiPolyline.h>
+#import <MapKit/MKGeoJSONObject.h>
+#import <MapKit/MKGeoJSONDecoder.h>
+#import <MapKit/MKGeoJSONFeature.h>
 #import <MapKit/MKWalletMerchantLookupRequest.h>
 #import <MapKit/MKWalletMerchantStylingInfo.h>
 #import <MapKit/MKWalletMerchantResponse.h>
@@ -563,10 +586,7 @@ void* MKCalculateDistance(void);
 void* MKCenterWithLayerPosition(void);
 void* MKClosestMapPointInLineSegmentFromMapPoint(void);
 void* MKCompassPointFromLocationDirection(void);
-void* MKCoordinateForMapPoint(void);
 void* MKCoordinateForTilePoint(void);
-void* MKCoordinateRegionForMapRect(void);
-void* MKCoordinateRegionMakeWithDistance(void);
 void* MKCoordinateRegionMakeWithZoomLevel(void);
 void* MKCoordinatesForRegion(void);
 void* MKCurrentTransitConnectionFailureDiagnosis(void);
@@ -601,26 +621,12 @@ void* MKMapItemIdentifierFromGEOTransitLine(void);
 void* MKMapItemIdentifiersArrayFromGEOMapItemIdentifiersArray(void);
 void* MKMapItemIdentifiersArrayToGEOMapItemIdentifiersArray(void);
 void* MKMapItemIdentifiersToGEOMapItemIdentifier(void);
-void* MKMapPointForCoordinate(void);
-void* MKMapPointsPerMeterAtLatitude(void);
 void* MKMapRectBoundingMapPoints(void);
-void* MKMapRectContainsPoint(void);
-void* MKMapRectContainsRect(void);
 void* MKMapRectContainsRectWrappingMeridian(void);
-void* MKMapRectDivide(void);
 void* MKMapRectForCoordinateRegion(void);
-void* MKMapRectInset(void);
-void* MKMapRectIntersection(void);
 void* MKMapRectIntersectsMapRectWrappingMeridian(void);
-void* MKMapRectIntersectsRect(void);
 void* MKMapRectMakeWithRadialDistance(void);
-void* MKMapRectOffset(void);
-void* MKMapRectRemainder(void);
-void* MKMapRectSpans180thMeridian(void);
-void* MKMapRectUnion(void);
 void* MKMappedABCNDictionary(void);
-void* MKMetersBetweenMapPoints(void);
-void* MKMetersPerMapPointAtLatitude(void);
 void* MKNormalizedPointForLayer(void);
 void* MKPrepareMultiLineLabelContainerForWidth(void);
 void* MKRectToLineSegments(void);
@@ -670,5 +676,7 @@ void* mt_log_maps_shared_to(void);
 void* mt_log_maps_usemapkitmap(void);
 void* mt_log_usedirections(void);
 void* mt_signature_for_map_type(void);
+
+FOUNDATION_EXPORT NSString *MKErrorDomain;
 
 #endif

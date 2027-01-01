@@ -44,11 +44,17 @@ struct classic_res_ops {
 	int16_t (*home_file)(void *ctx, void *h);
 	int32_t (*size_on_disk)(void *ctx, void *h);
 	void *(*new_handle)(void *ctx, int32_t size);
+	int32_t (*map_entry)(void *ctx, void *h);
+	/* the Resource Manager's own lock, which its thread may take again */
+	void (*lock)(void *ctx);
+	void (*unlock)(void *ctx);
 };
 
 struct classic_res_pair {
 	uint32_t z;  /* the zone handle (a guest address) */
 	void *h;     /* the Carbon handle */
+	int changed; /* ChangedResource since the last WriteResource */
+	uint32_t serial; /* tells the pair from a later one of the same zone handle */
 };
 
 struct classic_reshandles {
@@ -62,6 +68,18 @@ void *classic_reshandles_carbon(const struct classic_reshandles *r, uint32_t z);
 /* The handle goes (DisposeHandle of a zone handle that was a resource): the pair is forgotten, nothing is released */
 void classic_reshandles_forget(struct classic_reshandles *r, uint32_t z);
 void classic_reshandles_free(struct classic_reshandles *r);
+/* Gives the purge warnings that are queued (classic_zone_take_warning), those of other threads too. To be called before the resources
+   are looked at, with no lock of the zone held. */
+struct classic_mem;
+void classic_reshandles_run_warnings(struct classic_mem *m);
+
+/* The bytes of each changed resource of a 24-bit program go to its Carbon handle, as they are now */
+void classic_reshandles_write_back(void);
+
+/* For the routine a program put in $A0FC: the zone handle of a Carbon handle that the Resource Manager is loading. *made says that the
+   program had none, so that it is taken back once the routine has run (the Toolbox's own loads hand the program no handle). */
+void *classic_reshandles_lend(void *h, int *made);
+void classic_reshandles_take_back(void *zh);
 
 /* The traps of a 24-bit application (the types are the glue's: handles are host pointers, ResType an int32_t) */
 void *classic24_GetResource(int32_t type, int16_t id);
@@ -88,5 +106,14 @@ void classic24_GetResInfo(void *h, void *id, void *type, void *name);
 void classic24_SetResInfo(void *h, int16_t id, void *name);
 int16_t classic24_HomeResFile(void *h);
 int32_t classic24_GetResourceSizeOnDisk(void *h);
+int32_t classic24_RsrcMapEntry(void *h);
+
+/* SetResPurge (Inside Macintosh: More Macintosh Toolbox, Resource Manager): while installed, a changed purgeable resource is written to its
+   file before the Memory Manager purges it. Only the zone of the classic layer purges; Carbon's heap never does. */
+void classic_SetResPurge(uint8_t install);
+/* InitResources returns the reference number of the System resource file and RsrcZoneInit does nothing: the launcher has set up the
+   resource files already (GUESS RM2). */
+int16_t classic_InitResources(void);
+void classic_RsrcZoneInit(void);
 
 #endif

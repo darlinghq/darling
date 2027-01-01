@@ -19,6 +19,8 @@
 
 #include <Foundation/Foundation.h>
 
+// Swift code gets the CKSyncEngine of src/CKSyncEngine.swift.
+NS_SWIFT_NAME(__CKSyncEngine)
 @interface CKSyncEngine : NSObject
 
 @end

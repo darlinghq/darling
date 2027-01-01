@@ -46,13 +46,13 @@ CV_EXPORT CVReturn CVPixelBufferPoolCreate(
 	CFAllocatorRef allocator,
 	CFDictionaryRef poolAttributes,
 	CFDictionaryRef pixelBufferAttributes,
-	CVPixelBufferPoolRef *poolOut
+	CV_RETURNS_RETAINED_PARAMETER CVPixelBufferPoolRef CV_NULLABLE * CV_NONNULL poolOut
 );
 
 CV_EXPORT CVReturn CVPixelBufferPoolCreatePixelBuffer(
 	CFAllocatorRef allocator,
 	CVPixelBufferPoolRef pixelBufferPool,
-	CVPixelBufferRef *pixelBufferOut
+	CV_RETURNS_RETAINED_PARAMETER CVPixelBufferRef CV_NULLABLE * CV_NONNULL pixelBufferOut
 );
 
 typedef CF_OPTIONS(CVOptionFlags, CVPixelBufferPoolFlushFlags) {
@@ -67,7 +67,7 @@ CV_EXPORT CVReturn CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(
 	CFAllocatorRef allocator,
 	CVPixelBufferPoolRef pixelBufferPool,
 	CFDictionaryRef auxAttributes,
-	CVPixelBufferRef *pixelBufferOut
+	CV_RETURNS_RETAINED_PARAMETER CVPixelBufferRef CV_NULLABLE * CV_NONNULL pixelBufferOut
 );
 
 __END_DECLS

@@ -28,6 +28,9 @@ Rootless cases: with DARLING_NONROOT or DARLING_ROOTLESS enabled and a
 non-root user, shutdown-user.sh must shut down the user's own container
 directly (no sudo, no su) and ignore other users' containers. Without those
 settings it must still re-exec itself through sudo.
+The script is given a fake installation prefix, and each container's parent is
+that installation's darlingserver. PIDs 9999xxxx are above the kernel's limit,
+so no real process is ever looked up for them.
 """
 
 import os
@@ -44,6 +47,7 @@ STUBS = {
     "sleep": ":\n",
     "timeout": 'echo "$1" >> "$TIMEOUTS"\nshift\nexec "$@"\n',
     # ps -eo pid=,stat=,args=   |   ps -o uname=|args=|ppid= -p PID
+    # a launchd without a listed parent belongs to PID 99999999, a darlingserver
     # (parents come from "$TABLE.parents", "child parent" per line)
     "ps": r'''
 if [ "$1" = "-eo" ]; then
@@ -51,8 +55,8 @@ if [ "$1" = "-eo" ]; then
 elif [ "$1" = "-o" ]; then
 	case "$2" in
 	uname=) while read -r pid st user args; do [ "$pid" = "$4" ] && echo "$user"; done < "$TABLE";;
-	args=) while read -r pid st user args; do [ "$pid" = "$4" ] && echo "$args"; done < "$TABLE";;
-	ppid=) [ -f "$TABLE.parents" ] && awk -v p="$4" '$1 == p { print $2 }' "$TABLE.parents";;
+	args=) [ "$4" = 99999999 ] && echo "$INST/bin/darlingserver"; while read -r pid st user args; do [ "$pid" = "$4" ] && echo "$args"; done < "$TABLE";;
+	ppid=) if [ -f "$TABLE.parents" ]; then awk -v p="$4" '$1 == p { print $2 }' "$TABLE.parents"; else echo 99999999; fi;;
 	esac
 fi
 exit 0
@@ -68,7 +72,7 @@ echo "$*" >> "$CALLS"
 if [ "$MODE" = stops ]; then grep -v ' /sbin/launchd$' "$TABLE" > "$TABLE.new"; mv "$TABLE.new" "$TABLE"; fi
 if [ "$MODE" = many ]; then awk -v u="$2" '$3 != u' "$TABLE" > "$TABLE.new"; mv "$TABLE.new" "$TABLE"; fi
 if [ "$MODE" = mixed ] && [ "$2" = bob ]; then awk -v u="$2" '$3 != u' "$TABLE" > "$TABLE.new"; mv "$TABLE.new" "$TABLE"; fi
-if [ "$MODE" = prefix ] && [ "$4" = "DPREFIX='/srv/dp' darling shutdown" ]; then grep -v ' /sbin/launchd$' "$TABLE" > "$TABLE.new"; mv "$TABLE.new" "$TABLE"; fi
+if [ "$MODE" = prefix ] && [ "$4" = "DPREFIX='/srv/dp' '$INST/bin/darling' shutdown" ]; then grep -v ' /sbin/launchd$' "$TABLE" > "$TABLE.new"; mv "$TABLE.new" "$TABLE"; fi
 if [ "$MODE" = flap ]; then
 	n=$(wc -l < "$CALLS")
 	if [ "$n" -gt 50 ]; then : > "$TABLE"; else awk -v n="$n" '{ $1 = 9000 + n } 1' "$TABLE" > "$TABLE.new"; mv "$TABLE.new" "$TABLE"; fi
@@ -93,19 +97,21 @@ CASES = [
     ("mixed", ["100 Ssl alice /sbin/launchd", "200 Ssl bob /sbin/launchd"], False, 6, ["bob"]),
     # a container in a non-default prefix: DPREFIX is taken from its darlingserver
     # parent, since su --login drops it; plain `darling shutdown` would not stop it
-    ("prefix", ["4259 Ssl alice darlingserver /srv/dp 0 0 4 0", "4260 Ssl alice /sbin/launchd"], True, 1, ["alice"]),
+    ("prefix", ["99994259 Ssl alice {INST}/bin/darlingserver /srv/dp 0 0 4 0", "4260 Ssl alice /sbin/launchd"], True, 1, ["alice"]),
     # a prefix that isn't a plain absolute path is not passed into su -c
-    ("badprefix", ["4269 Ssl alice darlingserver /srv/x';id;' 0 0 4 0", "4270 Ssl alice /sbin/launchd"], False, 5, []),
+    ("badprefix", ["99994269 Ssl alice {INST}/bin/darlingserver /srv/x';id;' 0 0 4 0", "4270 Ssl alice /sbin/launchd"], False, 5, []),
 ]
 
 # "child parent" pairs for the stub ps, and the su -c command each case must use
-PARENTS = {"prefix": ["4260 4259"], "badprefix": ["4270 4269"]}
+PARENTS = {"prefix": ["4260 99994259"], "badprefix": ["4270 99994269"]}
 SU_COMMAND = {"prefix": "DPREFIX='/srv/dp' darling shutdown"}
 
 failed = False
 with tempfile.TemporaryDirectory(prefix="shutdown-user-") as d:
+    d = os.path.realpath(d)  # the script resolves its prefix
     bindir = os.path.join(d, "bin")
     os.mkdir(bindir)
+    os.makedirs(os.path.join(d, "inst/bin"))
     for name, body in STUBS.items():
         path = os.path.join(bindir, name)
         with open(path, "w", encoding="utf-8") as f:
@@ -116,18 +122,18 @@ with tempfile.TemporaryDirectory(prefix="shutdown-user-") as d:
         table_path = os.path.join(d, name + ".table")
         calls_path = os.path.join(d, name + ".calls")
         with open(table_path, "w", encoding="utf-8") as f:
-            f.write("\n".join(table) + "\n")
+            f.write("\n".join(table).replace("{INST}", os.path.join(d, "inst")) + "\n")
         if name in PARENTS:
             with open(table_path + ".parents", "w", encoding="utf-8") as f:
                 f.write("\n".join(PARENTS[name]) + "\n")
-        su_command = SU_COMMAND.get(name, "darling shutdown")
+        su_command = SU_COMMAND.get(name, "darling shutdown").replace("darling shutdown", "'" + d + "/inst/bin/darling' shutdown")
         timeouts_path = os.path.join(d, name + ".timeouts")
         open(calls_path, "w").close()
         open(timeouts_path, "w").close()
         env = dict(os.environ, PATH=bindir + ":" + os.environ.get("PATH", "/usr/bin:/bin"),
-                   TABLE=table_path, CALLS=calls_path, MODE=name, TIMEOUTS=timeouts_path)
+                   TABLE=table_path, INST=os.path.join(d, "inst"), CALLS=calls_path, MODE=name, TIMEOUTS=timeouts_path)
         try:
-            res = subprocess.run(["/bin/sh", script], env=env, capture_output=True, text=True, timeout=20)
+            res = subprocess.run(["/bin/sh", script, os.path.join(d, "inst")], env=env, capture_output=True, text=True, timeout=20)
         except subprocess.TimeoutExpired:
             with open(calls_path, encoding="utf-8") as f:
                 n = sum(1 for _ in f)
@@ -166,11 +172,14 @@ with tempfile.TemporaryDirectory(prefix="uninstall-") as d:
     bindir = os.path.join(d, "bin")
     os.mkdir(tools)
     os.mkdir(bindir)
+    # what an uninstall script may look for before it takes d for an installation
+    os.makedirs(os.path.join(d, "libexec/darling"))
     log = os.path.join(d, "removed")
     open(log, "w").close()
+    asked = os.path.join(d, "asked")
     stubs = {
         os.path.join(tools, "uninstall"): open(uninstall, encoding="utf-8").read(),
-        os.path.join(tools, "shutdown-user.sh"): "#!/bin/sh\nexit 1\n",
+        os.path.join(tools, "shutdown-user.sh"): f'#!/bin/sh\n: > "{asked}"\nexit 1\n',
         os.path.join(bindir, "whoami"): "#!/bin/sh\necho root\n",
         os.path.join(bindir, "darling"): "#!/bin/sh\nexit 0\n",
     }
@@ -184,7 +193,10 @@ with tempfile.TemporaryDirectory(prefix="uninstall-") as d:
     res = subprocess.run(["/bin/sh", os.path.join(tools, "uninstall")], env=env,
                          capture_output=True, text=True, timeout=20)
     removed = open(log, encoding="utf-8").read().splitlines()
-    if res.returncode == 0 or removed:
+    if not os.path.exists(asked):
+        print(f"FAIL [uninstall]: shutdown-user.sh was not called: {res.stdout}{res.stderr}")
+        failed = True
+    elif res.returncode == 0 or removed:
         print(f"FAIL [uninstall]: exit {res.returncode} after a failed shutdown, {len(removed)} removals"
               + (f" ({removed[0]!r} ...)" if removed else ""))
         failed = True
@@ -210,14 +222,15 @@ ROOTLESS_CASES = [
     # name, table, parents, setting, expected exit is zero, expected darling
     # calls, expected number of sudo calls
     ("nonroot",
-     ["4261 Ssl alice darlingserver /srv/dp 0 0 4 0", "4262 Ssl alice /sbin/launchd"],
-     ["4262 4261"], "DARLING_NONROOT", True, ["/srv/dp|shutdown"], 0),
+     ["99994261 Ssl alice {INST}/bin/darlingserver /srv/dp 0 0 4 0", "4262 Ssl alice /sbin/launchd"],
+     ["4262 99994261"], "DARLING_NONROOT", True, ["/srv/dp|shutdown"], 0),
     ("rootless", ["4263 Ssl alice /sbin/launchd"], [], "DARLING_ROOTLESS", True,
      ["|shutdown"], 0),
     ("otheruser", ["4264 Ssl bob /sbin/launchd"], [], "DARLING_NONROOT", True, [], 0),
     ("escalate", ["4265 Ssl alice /sbin/launchd"], [], None, True, [], 1),
 ]
 with tempfile.TemporaryDirectory(prefix="shutdown-user-rootless-") as d:
+    d = os.path.realpath(d)  # the script resolves its prefix
     bindir = os.path.join(d, "bin")
     os.mkdir(bindir)
     for name, body in ROOTLESS_STUBS.items():
@@ -226,27 +239,30 @@ with tempfile.TemporaryDirectory(prefix="shutdown-user-rootless-") as d:
             f.write("#!/bin/sh\n" + body)
         os.chmod(path, stat.S_IRWXU)
 
+    os.makedirs(os.path.join(d, "inst/bin"))
+    os.symlink(os.path.join(bindir, "darling"), os.path.join(d, "inst/bin/darling"))
     for name, table, parents, setting, want_ok, want_calls, want_sudo in ROOTLESS_CASES:
         table_path = os.path.join(d, name + ".table")
         calls_path = os.path.join(d, name + ".calls")
         sudo_path = os.path.join(d, name + ".sudo")
         timeouts_path = os.path.join(d, name + ".timeouts")
         with open(table_path, "w", encoding="utf-8") as f:
-            f.write("\n".join(table) + "\n")
+            f.write("\n".join(table).replace("{INST}", os.path.join(d, "inst")) + "\n")
         if parents:
             with open(table_path + ".parents", "w", encoding="utf-8") as f:
                 f.write("\n".join(parents) + "\n")
         for path in (calls_path, sudo_path, timeouts_path):
             open(path, "w").close()
         env = dict(os.environ, PATH=bindir + ":" + os.environ.get("PATH", "/usr/bin:/bin"),
-                   TABLE=table_path, CALLS=calls_path, SUDO_CALLS=sudo_path,
+                   TABLE=table_path, INST=os.path.join(d, "inst"), CALLS=calls_path, SUDO_CALLS=sudo_path,
                    TIMEOUTS=timeouts_path)
+        env.pop("DPREFIX", None)
         env.pop("DARLING_NONROOT", None)
         env.pop("DARLING_ROOTLESS", None)
         if setting:
             env[setting] = "1"
         try:
-            res = subprocess.run(["/bin/sh", script], env=env, capture_output=True, text=True, timeout=20)
+            res = subprocess.run(["/bin/sh", script, os.path.join(d, "inst")], env=env, capture_output=True, text=True, timeout=20)
         except subprocess.TimeoutExpired:
             print(f"FAIL [{name}]: still looping after 20 s")
             failed = True
@@ -280,7 +296,7 @@ with tempfile.TemporaryDirectory(prefix="uninstall-rootless-") as d:
     bindir = os.path.join(d, "bin")
     os.mkdir(tools)
     os.mkdir(bindir)
-    os.mkdir(os.path.join(d, "libexec"))
+    os.makedirs(os.path.join(d, "libexec/darling"))
     log = os.path.join(d, "removed")
     sudo_log = os.path.join(d, "sudo")
     open(log, "w").close()

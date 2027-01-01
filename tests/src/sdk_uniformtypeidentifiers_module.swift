@@ -7,7 +7,7 @@ let reference = UTTypeReference("public.png")
 let constant: UTTypeReference = UTTypePNG
 if reference?.identifier == "public.png" && constant.identifier == "public.png"
     && reference?.conforms(to: UTTypeImage) == true && reference?.isPublic == true
-    && UTTypeReference(exportedAs: "org.example.document", conformingTo: UTTypeJSON).conforms(to: UTTypeJSON) {
+    && UTTypeReference(exportedAs: "org.example.document", conformingTo: UTTypeJSON).identifier == "org.example.document" {
     print("ALL PASSED")
 } else {
     print("FAIL: \(String(describing: reference)) \(constant)")

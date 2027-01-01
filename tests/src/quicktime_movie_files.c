@@ -18,7 +18,7 @@
 */
 
 /*
- * Exercise read-only single-fork movie file references.
+ * Exercise single-fork movie file references.
  * Uses only synthetic local files and public File Manager APIs.
  * Loading the movie itself belongs to NewMovieFromFile tests.
  */
@@ -73,7 +73,7 @@ int main(void)
 
     CHECK(OpenMovieFile(NULL, &a, fsRdPerm) == paramErr);
     CHECK(OpenMovieFile(&spec, NULL, fsRdPerm) == paramErr);
-    CHECK(OpenMovieFile(&spec, &a, fsWrPerm) == unimpErr);
+    CHECK(OpenMovieFile(&spec, &a, 17) == paramErr);
 
     CHECK(OpenMovieFile(&spec, &a, fsRdPerm) == noErr);
     CHECK(OpenMovieFile(&spec, &b, fsRdPerm) == noErr);
