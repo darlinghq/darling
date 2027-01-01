@@ -49,48 +49,59 @@ static void publish(struct au *s)
 
 static void space(void *ctx) { struct au *s = ctx; publish(s); dh_bell_ring(s->bell); }
 
-// The ring to ask the engine for. period 0 until the engine can tell the device's period at the client's rate before create; then
-// max(2 * block, 2 * period + block) through dh_aeng_ring_for, with the requested size as the block.
-static uint32_t ring_size(uint32_t requested, uint32_t period) { return period ? dh_aeng_ring_for(requested, period) > requested ? dh_aeng_ring_for(requested, period) : requested : requested; }
+// The ring to ask the engine for: the guest's request is two blocks, and a device ring must hold max(2 * block, 2 * period + block).
+// period 0: no device sink, or none found.
+static uint32_t ring_size(uint32_t requested, uint32_t period)
+{
+	uint32_t need = period ? dh_aeng_ring_for(requested / 2 ? requested / 2 : 1, period) : 0;
+	return need > requested ? need : requested;
+}
+// The device's period in frames at the rate the stream runs at, which is the device's; 0 without a device.
+static uint32_t device_period(void) { uint32_t rate, period; return dh_aeng_device_info(&rate, &period) ? 0 : period; }
 
 static int32_t au_open(dh_chan *ch, const dh_req *q, dh_rsp *r, void **state)
 {
 	const __typeof__(((dha_open *)0)->body) *b = q->body;
-	dh_audio_desc d; uint32_t x = b->xflags, fb, ring, rw, ro, off, silent = x & DHA_X_SILENT_DEVICE;
-	memcpy(&d, &b->d, sizeof d); // read once
+	dh_audio_desc d0, d; uint32_t x = b->xflags, fb, ring, rw, ro, off, silent = x & DHA_X_SILENT_DEVICE, reserved = 0;
+	memcpy(&d0, &b->d, sizeof d0); // read once
 	int32_t st;
 	if ((x & ~(uint32_t)DHA_X_SILENT_DEVICE) || (silent && (!(q->conn_flags & DH_TEST) || !(q->provider_mode & DH_MODE_TEST)))) return DH_E_INVAL;
-	if ((st = dh_aeng_check(&d))) return st;
+	if ((st = dh_aeng_check(&d0))) return st;
 	off = !silent && ((q->conn_flags & DH_OFFSCREEN) || (q->provider_mode & DH_MODE_OFFSCREEN));
-	d.ring_frames = ring_size(d.ring_frames, 0);
-	if (!dh_aeng_ring_frames(d.ring_frames)) return DH_E_INVAL;
-	ring = dh_aeng_ring_frames(d.ring_frames); fb = dha_frame_bytes(d.channels, d.format);
-	rw = dha_rw_bytes(ring, fb); ro = dha_ro_bytes(off);
-	if ((st = dh_chan_reserve(ch, (uint64_t)rw + ro))) return st;
-	struct au *s = calloc(1, sizeof *s);
-	mach_port_t ent = MACH_PORT_NULL;
-	dh_aeng *e = NULL;
-	if (!s) return DH_E_LIMIT;
-	pthread_mutex_init(&s->pub, 0);
-	if ((st = dh_region_create(&s->reg, (uint64_t)rw + ro)) || (st = dh_region_sub_readonly(&s->reg, rw, ro, &ent))) goto fail;
-	uint8_t *base = s->reg.addr;
-	s->bell = q->ports[0]; s->page = (dha_clock_page *)(base + rw + DHA_CLOCK_OFF);
-	if (off) { s->scratch = (float *)(base + rw + DHA_SCRATCH_OFF); s->scratch_frames = DHA_SCRATCH_BYTES / (d.channels * 4); }
-	dh_aeng_cfg cfg = { .sink = off ? DH_AENG_OFFSCREEN : DH_AENG_DEVICE, .flags = silent ? DH_AENG_MUTE : 0, .head = (const uint32_t *)(base + DHA_HEAD_OFF),
-		.tail = (uint32_t *)(base + rw + DHA_TAIL_OFF), .data = base + DHA_DATA_OFF, .data_bytes = (uint64_t)ring * fb, .space = off ? NULL : space, .ctx = s };
-	if ((st = dh_aeng_create(&d, &cfg, &e))) goto fail;
-	atomic_store_explicit(&s->e, e, memory_order_release);
-	publish(s);
-	r->ports[0].name = s->reg.entry; r->ports[0].disposition = MACH_MSG_TYPE_COPY_SEND;
-	r->ports[1].name = ent; r->ports[1].disposition = MACH_MSG_TYPE_MOVE_SEND;
-	r->body[2] = d.ring_frames; r->body[3] = d.rate_hz; r->body[4] = d.period_frames; r->body[5] = d.latency_us; r->body[6] = rw; r->body[7] = ro;
-	s->ch = ch; *state = s;
-	atomic_fetch_add(&n_open, 1);
-	return DH_OK;
+	uint32_t period = off ? 0 : device_period();
+	for (int tries = 0;; tries++) {
+		d = d0; d.ring_frames = ring_size(d0.ring_frames, period);
+		if (!(ring = dh_aeng_ring_frames(d.ring_frames))) return DH_E_INVAL;
+		fb = dha_frame_bytes(d.channels, d.format); rw = dha_rw_bytes(ring, fb); ro = dha_ro_bytes(off);
+		if ((uint64_t)rw + ro > reserved && (st = dh_chan_reserve(ch, (uint64_t)rw + ro - reserved))) return st; // only the growth of a second try is charged
+		reserved = rw + ro;
+		struct au *s = calloc(1, sizeof *s);
+		mach_port_t ent = MACH_PORT_NULL;
+		dh_aeng *e = NULL;
+		if (!s) return DH_E_LIMIT;
+		pthread_mutex_init(&s->pub, 0);
+		if ((st = dh_region_create(&s->reg, (uint64_t)rw + ro)) || (st = dh_region_sub_readonly(&s->reg, rw, ro, &ent))) goto fail;
+		uint8_t *base = s->reg.addr;
+		s->bell = q->ports[0]; s->page = (dha_clock_page *)(base + rw + DHA_CLOCK_OFF);
+		if (off) { s->scratch = (float *)(base + rw + DHA_SCRATCH_OFF); s->scratch_frames = DHA_SCRATCH_BYTES / (d.channels * 4); }
+		dh_aeng_cfg cfg = { .sink = off ? DH_AENG_OFFSCREEN : DH_AENG_DEVICE, .flags = silent ? DH_AENG_MUTE : 0, .head = (const uint32_t *)(base + DHA_HEAD_OFF),
+			.tail = (uint32_t *)(base + rw + DHA_TAIL_OFF), .data = base + DHA_DATA_OFF, .data_bytes = (uint64_t)ring * fb, .space = off ? NULL : space, .ctx = s,
+			.block_frames = d0.ring_frames / 2 ? d0.ring_frames / 2 : 1 };
+		if ((st = dh_aeng_create(&d, &cfg, &e))) goto fail;
+		atomic_store_explicit(&s->e, e, memory_order_release);
+		publish(s);
+		r->ports[0].name = s->reg.entry; r->ports[0].disposition = MACH_MSG_TYPE_COPY_SEND;
+		r->ports[1].name = ent; r->ports[1].disposition = MACH_MSG_TYPE_MOVE_SEND;
+		r->body[2] = d.ring_frames; r->body[3] = d.rate_hz; r->body[4] = d.period_frames; r->body[5] = d.latency_us; r->body[6] = rw; r->body[7] = ro;
+		s->ch = ch; *state = s;
+		atomic_fetch_add(&n_open, 1);
+		return DH_OK;
 fail:
-	if (ent != MACH_PORT_NULL) mach_port_deallocate(mach_task_self(), ent);
-	dh_region_destroy(&s->reg); pthread_mutex_destroy(&s->pub); free(s);
-	return st;
+		if (ent != MACH_PORT_NULL) mach_port_deallocate(mach_task_self(), ent);
+		dh_region_destroy(&s->reg); pthread_mutex_destroy(&s->pub); free(s);
+		if (st != DH_E_INVAL || off || tries) return st;
+		period = device_period(); // the default device may have changed since the first look: once more
+	}
 }
 
 // Offscreen only. One pull per request, at most the scratch area, so no request holds the control queue long.
