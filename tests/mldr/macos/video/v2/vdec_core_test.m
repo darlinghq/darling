@@ -24,7 +24,11 @@
 	} while (0)
 
 static dh_chan_owner g_owner = { .id = 1 };
-static atomic_int g_idle, g_rec0;
+static atomic_int g_idle;
+static int g_argc;
+static char **g_argv;
+#ifndef VDEC_E2E /* with it, the real vdec_rings.c, engine and VideoToolbox are linked, and vdec_e2e.h is the guest */
+static atomic_int g_rec0;
 static const char g_bad_avcc[3] = { 1, 2, 3 }; /* a record 0 that is no avcC: START answers DH_E_INVAL, no VideoToolbox session */
 
 /* ---- the rings: in process, only what START needs ---- */
@@ -61,9 +65,10 @@ static uint32_t io_tail(void *ctx) { (void)ctx; return 0; }
 static int io_pop_release(void *ctx, uint32_t *s, uint32_t *g) { (void)ctx, (void)s, (void)g; return 0; }
 static uint8_t *io_slot(void *ctx, uint32_t s) { vdec_rings *r = ctx; return r->cfg.slots_base + (uint64_t)s * r->cfg.slot_bytes; }
 void vdec_rings_io(vdec_rings *r, vdec_io *io) { *io = (vdec_io){ r, io_pop, io_wake, io_publish, io_tail, io_pop_release, io_slot }; }
+#endif
 
 /* ---- the guest ---- */
-static unsigned refs(mach_port_t n, mach_port_right_t k)
+__attribute__((unused)) static unsigned refs(mach_port_t n, mach_port_right_t k)
 {
 	mach_port_urefs_t r = 0;
 	mach_port_get_refs(mach_task_self(), n, k, &r);
@@ -141,6 +146,45 @@ static void stats(int *chans)
 	sscanf(b, "chans=%d", chans);
 }
 
+#ifdef VDEC_E2E
+static mach_port_t g_rr;
+static int32_t e2e_create(const dh_vdec_desc *d, mach_port_t sp, mach_port_t ds, dh_msg_vdec_create_reply *r)
+{
+	g_rr = rx_new(0);
+	return create(g_rr, d, sp, ds, r);
+}
+static int32_t e2e_start(uint32_t handle, int32_t *host)
+{
+	msg_buf m;
+	handle_call(g_rr, DH_MSG_VDEC_START, handle);
+	get_reply(g_rr, DH_MSG_VDEC_START_REPLY, sizeof(dh_msg_vdec_start_reply), &m);
+	*host = ((dh_msg_vdec_start_reply *)&m)->host_status;
+	return ((dh_msg_vdec_start_reply *)&m)->status;
+}
+static int32_t e2e_destroy(uint32_t handle)
+{
+	msg_buf m;
+	handle_call(g_rr, DH_MSG_VDEC_DESTROY, handle);
+	get_reply(g_rr, DH_MSG_VDEC_DESTROY_REPLY, sizeof(dh_msg_vdec_destroy_reply), &m);
+	return ((dh_msg_vdec_destroy_reply *)&m)->status;
+}
+static void e2e_closed(void) /* the channel and its bytes are given back at dh_chan_closed */
+{
+	int chans = 1;
+	for (int i = 0; i < 6000 && chans; i++) {
+		stats(&chans);
+		usleep(10000);
+	}
+	CHECK(!chans && !g_n && !g_bytes, @"the channel did not close: chans %d n %u bytes %llu", chans, g_n, (unsigned long long)g_bytes);
+}
+#include "vdec_e2e.h"
+static void *run(void *arg)
+{
+	(void)arg;
+	e2e_run();
+	return NULL;
+}
+#else
 static void *run(void *arg)
 {
 	(void)arg;
@@ -218,9 +262,11 @@ static void *run(void *arg)
 	puts("vdec_core_test OK");
 	exit(0);
 }
+#endif
 
-int main(void)
+int main(int argc, char **argv)
 {
+	g_argc = argc, g_argv = argv;
 	dispatch_async(dispatch_get_main_queue(), ^{
 		CHECK(!dh_chan_init(0, 1ull << 30, 1ull << 29), @"the core refused the vdec kind's schema");
 		pthread_t t;
