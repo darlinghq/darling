@@ -1,5 +1,6 @@
 # Guest tests of the submodules, registered with darling_listed_test() of listed-tests.cmake
 
+darling_listed_test(xnu_fcntl_getpath_nofirmlink src/external/xnu/darling/tests/fcntl-getpath-nofirmlink.c ARCHS x86_64)
 darling_listed_test(cfnetwork_cfhost_cancel_source src/external/cfnetwork/tests/cfhost-cancel-source.c ARCHS x86_64 i386 LIBRARIES CFNetwork CoreFoundation)
 darling_listed_test(cfnetwork_cfhost_names_of_address src/external/cfnetwork/tests/cfhost-names-of-address.c ARCHS x86_64 i386 LIBRARIES CFNetwork CoreFoundation)
 darling_listed_test(libinfo_getnameinfo_async src/external/Libinfo/tests/getnameinfo-async.c ARCHS x86_64 i386 LIBRARIES CoreFoundation)
