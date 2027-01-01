@@ -112,7 +112,7 @@ static void hdr_copy(uint8_t *dst, bool dbe, const uint8_t *src, bool sbe)
 
 static void release(const struct guest_mach *gm, struct guest_mach_send *st)
 {
-	for (uint32_t i = 0; i < st->ndesc; i++) {
+	for (uint32_t i = 0; i < st->nool; i++) {
 		struct gm_ool *o = &st->ool[i];
 		if (o->pinned) gm->ops.unpin(gm->ops.arg, o->gaddr, o->len);
 		free(o->copy_buf);
@@ -121,13 +121,27 @@ static void release(const struct guest_mach *gm, struct guest_mach_send *st)
 	}
 }
 
+static void free_state(struct guest_mach_send *st)
+{
+	free(st->ool);
+	st->ool = NULL;
+	st->nool = st->cap = 0;
+}
+
 /* Pin what an out-of-line descriptor points at and aim the host descriptor at it, with deallocate cleared: the kernel must
  * not unmap our window; we do that after the send, through the guest's own map. A range we cannot pin is sent from the guard. */
 static kern_return_t ool_to_host(const struct guest_mach *gm, struct guest_mach_send *st, uint32_t i, struct gm_desc *d)
 {
 	const bool ports = d->type == MACH_MSG_OOL_PORTS_DESCRIPTOR;
-	struct gm_ool *o = &st->ool[i];
-	*o = (struct gm_ool){ .active = true, .dealloc = d->dealloc, .type = d->type, .copy = d->copy, .gaddr = d->addr,
+	if (st->nool == st->cap) {
+		uint32_t cap = st->cap ? st->cap * 2 : 8;
+		struct gm_ool *n = realloc(st->ool, (size_t)cap * sizeof *n);
+		if (!n) return MACH_SEND_NO_BUFFER;
+		st->ool = n;
+		st->cap = cap;
+	}
+	struct gm_ool *o = &st->ool[st->nool++];
+	*o = (struct gm_ool){ .idx = i, .active = true, .dealloc = d->dealloc, .type = d->type, .copy = d->copy, .gaddr = d->addr,
 		.len = ports ? (uint64_t)d->size * 4 : d->size };
 	d->dealloc = 0;
 	/* A physical copy is charged to the kernel's per-message copy limit (fails from 8 MiB), a deallocating send never is:
@@ -174,7 +188,6 @@ static kern_return_t prepare(const struct guest_mach *gm, const uint8_t *gmsg, u
 	if (rd32(gmsg, be) & MACH_MSGH_BITS_COMPLEX) {
 		if (gsize < HDR + 4 || hcap < HDR + 4) return MACH_SEND_MSG_TOO_SMALL;
 		uint32_t n = rd32(gmsg + HDR, be);
-		if (n > GM_MAX_DESC) return MACH_SEND_TOO_LARGE;
 		wr32(hmsg + HDR, n, false);
 		gi = hi = HDR + 4;
 		st->ndesc = n;
@@ -213,7 +226,10 @@ kern_return_t guest_mach_send_prepare(const struct guest_mach *gm, const uint8_t
     uint8_t *hmsg, uint32_t hcap, uint32_t *hsize, struct guest_mach_send *st)
 {
 	kern_return_t kr = prepare(gm, gmsg, gsize, hmsg, hcap, hsize, st);
-	if (kr) release(gm, st);
+	if (kr) {
+		release(gm, st);
+		free_state(st);
+	}
 	return kr;
 }
 
@@ -232,11 +248,12 @@ static void restore(const struct guest_mach *gm, const struct guest_mach_send *s
 	if (st->ndesc || (rd32(hmsg, false) & MACH_MSGH_BITS_COMPLEX)) {
 		wr32(gmsg + HDR, st->ndesc, be);
 		hi = gi = HDR + 4;
+		uint32_t k = 0;
 		for (uint32_t i = 0; i < st->ndesc; i++) {
 			struct gm_desc d;
-			const struct gm_ool *o = &st->ool[i];
 			desc_get(hmsg + hi, true, false, &d);
-			if (o->active && o->len) {
+			const struct gm_ool *o = k < st->nool && st->ool[k].idx == i ? &st->ool[k++] : NULL;
+			if (o && o->len) {
 				const uint32_t *names = (const uint32_t *)(uintptr_t)d.addr;
 				const bool ports = o->type == MACH_MSG_OOL_PORTS_DESCRIPTOR;
 				d.addr = o->gaddr;
@@ -268,12 +285,14 @@ kern_return_t guest_mach_send_finish(const struct guest_mach *gm, struct guest_m
 {
 	release(gm, st);
 	if (kr == MACH_SEND_TIMED_OUT || kr == MACH_SEND_INTERRUPTED) restore(gm, st, hmsg, gmsg);
-	for (uint32_t i = 0; i < st->ndesc; i++) {
-		const struct gm_ool *o = &st->ool[i];
-		bool taken = kr == MACH_MSG_SUCCESS || (kr == MACH_SEND_INVALID_MEMORY && (int)i < st->first_bad) ||
-		    (kr == MACH_SEND_INVALID_RIGHT && ((int)i < st->first_rights || (st->nrights == 1 && (int)i == st->first_rights)));
+	for (uint32_t k = 0; k < st->nool; k++) {
+		const struct gm_ool *o = &st->ool[k];
+		const int i = (int)o->idx;
+		bool taken = kr == MACH_MSG_SUCCESS || (kr == MACH_SEND_INVALID_MEMORY && i < st->first_bad) ||
+		    (kr == MACH_SEND_INVALID_RIGHT && (i < st->first_rights || (st->nrights == 1 && i == st->first_rights)));
 		if (taken && o->active && o->dealloc && o->len) unmap_guest(gm, o->gaddr, o->len);
 	}
+	free_state(st);
 	return kr;
 }
 
@@ -370,13 +389,12 @@ kern_return_t guest_mach_recv_convert(const struct guest_mach *gm, uint8_t *hmsg
 	uint32_t gtrl = trailer_from_host(gm, hmsg + hsize, hsz_trl, trl);
 	if (!gtrl) return MACH_RCV_INVALID_DATA;
 	/* size pass: the guest message is smaller by the descriptor difference */
-	uint32_t hi = HDR, gsz = HDR, n = 0;
+	uint32_t hi = HDR, gsz = HDR, n = 0, nool = 0;
 	const bool cplx = rd32(hmsg, false) & MACH_MSGH_BITS_COMPLEX;
 	if (cplx) {
 		if (hsize < HDR + 4) return MACH_RCV_INVALID_DATA;
 		n = rd32(hmsg + HDR, false);
 		hi = gsz = HDR + 4;
-		if (n > GM_MAX_DESC) return MACH_RCV_INVALID_DATA;
 		for (uint32_t i = 0; i < n; i++) {
 			if (hsize - hi < 12) return MACH_RCV_INVALID_DATA;
 			uint8_t type = hmsg[hi + DESC_TYPE_AT];
@@ -384,6 +402,7 @@ kern_return_t guest_mach_recv_convert(const struct guest_mach *gm, uint8_t *hmsg
 			if (hsize - hi < desc_size(type, true)) return MACH_RCV_INVALID_DATA;
 			hi += desc_size(type, true);
 			gsz += desc_size(type, wide);
+			nool += is_ool(type);
 		}
 	}
 	uint64_t total = (uint64_t)gsz + (hsize - hi) + gtrl;
@@ -391,8 +410,12 @@ kern_return_t guest_mach_recv_convert(const struct guest_mach *gm, uint8_t *hmsg
 	*gtotal = (uint32_t)total;
 	if (total > gcap) return MACH_RCV_TOO_LARGE;
 	hdr_copy(gmsg, be, hmsg, false);
-	struct gm_region reg[GM_MAX_DESC];
-	memset(reg, 0, sizeof reg);
+	struct gm_region *reg = calloc(nool ? nool : 1, sizeof *reg);
+	if (!reg) { /* nothing is changed yet: same outcome as a full window */
+		destroy_host(hmsg, n);
+		return MACH_RCV_BODY_ERROR | MACH_MSG_VM_SPACE;
+	}
+	uint32_t ri = 0;
 	hi = gsz = HDR;
 	if (cplx) {
 		wr32(gmsg + HDR, n, be);
@@ -400,10 +423,11 @@ kern_return_t guest_mach_recv_convert(const struct guest_mach *gm, uint8_t *hmsg
 		for (uint32_t i = 0; i < n; i++) {
 			struct gm_desc d;
 			desc_get(hmsg + hi, true, false, &d);
-			if (is_ool(d.type) && !ool_to_guest(gm, &d, &reg[i])) {
+			if (is_ool(d.type) && !ool_to_guest(gm, &d, &reg[ri++])) {
 				/* window full: give the guest regions back and destroy the message with its rights and host memory */
-				for (uint32_t j = 0; j <= i; j++)
+				for (uint32_t j = 0; j < ri; j++)
 					if (reg[j].glen) gm->ops.unmap(gm->ops.arg, reg[j].gaddr, reg[j].glen);
+				free(reg);
 				destroy_host(hmsg, n);
 				return MACH_RCV_BODY_ERROR | MACH_MSG_VM_SPACE;
 			}
@@ -416,7 +440,8 @@ kern_return_t guest_mach_recv_convert(const struct guest_mach *gm, uint8_t *hmsg
 	gsz += hsize - hi;
 	wr32(gmsg + 4, gsz, be);
 	memcpy(gmsg + gsz, trl, gtrl);
-	for (uint32_t i = 0; i < n; i++)
+	for (uint32_t i = 0; i < ri; i++)
 		if (reg[i].hlen) mach_vm_deallocate(mach_task_self(), reg[i].haddr, reg[i].hlen);
+	free(reg);
 	return MACH_MSG_SUCCESS;
 }

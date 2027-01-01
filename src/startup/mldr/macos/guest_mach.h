@@ -15,8 +15,6 @@ enum guest_mach_abi {
 	GM_ABI_PPC,    /* big endian, 32-bit descriptors */
 };
 
-enum { GM_MAX_DESC = 64 };
-
 struct guest_mach_ops {
 	void *arg;
 	/* Host pointer for a guest range, or NULL when it is not mapped for that access. Stays valid until unpin. */
@@ -42,17 +40,20 @@ struct guest_mach_send {
 	int first_rights; /* index of the first descriptor that carries a right (port, guarded port, port array), or -1 */
 	uint32_t nrights; /* how many carry one */
 	struct gm_ool {
+		uint32_t idx; /* descriptor index */
 		bool active, pinned, dealloc;
 		uint8_t type, copy;
 		uint64_t gaddr, len;
 		const void *sent; /* the host address the kernel was given */
 		void *copy_buf;   /* PPC port arrays: the byte-swapped host copy */
-	} ool[GM_MAX_DESC];
+	} *ool;         /* one per out-of-line descriptor, in order; freed by guest_mach_send_finish */
+	uint32_t nool, cap;
 };
 
 /* Guest message (gsize bytes, a private copy) to host layout in hmsg (hcap bytes). Out-of-line ranges are pinned and the
  * host descriptors point at them with deallocate cleared. A range the guest sent with deallocate goes out as a virtual copy
- * (the kernel refuses a physical copy from 8 MiB), so a receiver sees copy 1 where the guest wrote 0. Returns MACH_MSG_SUCCESS or a MACH_SEND_* code (nothing pinned). */
+ * (the kernel refuses a physical copy from 8 MiB), so a receiver sees copy 1 where the guest wrote 0. Returns MACH_MSG_SUCCESS or a MACH_SEND_* code (nothing pinned, nothing to free).
+ * After a success guest_mach_send_finish must be called exactly once. There is no limit on descriptors but the message size. */
 kern_return_t guest_mach_send_prepare(const struct guest_mach *gm, const uint8_t *gmsg, uint32_t gsize,
     uint8_t *hmsg, uint32_t hcap, uint32_t *hsize, struct guest_mach_send *st);
 

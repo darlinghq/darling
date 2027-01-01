@@ -80,6 +80,7 @@ static int f_map(void *arg, uint64_t len, uint64_t *g)
 {
 	(void)arg;
 	len = (len + 0xfff) & ~0xfffull;
+	if (map_next < HOLE_HI && map_next + len > HOLE_LO) map_next = HOLE_HI;
 	if (map_next + len > map_limit) return 12;
 	*g = map_next;
 	map_next += len;
@@ -160,7 +161,7 @@ static void sizes_and_errors(void)
 	memcpy(g, i386msg, sizeof i386msg); g[28 + 11] = 7;
 	CHECK(guest_mach_send_prepare(&gm, g, sizeof i386msg, h, sizeof h, &n, &st) == MACH_SEND_INVALID_TYPE, "unknown descriptor type");
 	memcpy(g, i386msg, sizeof i386msg); g[24] = 0xff;
-	CHECK(guest_mach_send_prepare(&gm, g, sizeof i386msg, h, sizeof h, &n, &st) == MACH_SEND_TOO_LARGE, "descriptor count");
+	CHECK(guest_mach_send_prepare(&gm, g, sizeof i386msg, h, sizeof h, &n, &st) == MACH_SEND_MSG_TOO_SMALL, "descriptor count beyond the message");
 	memcpy(h, host32, sizeof host32); memcpy(h + sizeof host32, trl_host, 68); put32(h + sizeof host32 + 4, 68, false);
 	uint32_t gt = 0;
 	CHECK(guest_mach_recv_convert(&gm, h, sizeof host32 + 68, g, 100, &gt) == MACH_RCV_TOO_LARGE && gt == 60 + 64, "guest buffer too small: %u", gt);
@@ -268,9 +269,10 @@ static void ool_edges(void)
 static uint64_t rng = 0x9e3779b97f4a7c15ull;
 static uint32_t rnd(void) { rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17; return (uint32_t)(rng >> 16); }
 
+enum { MAXD = 256 };
 struct model {
 	uint32_t bits, rp, lp, vp, id, nd, blen;
-	struct { int kind; /* 0 port, 1 guarded port, 2 OOL memory, 3 OOL ports */ uint32_t name, disp, flags, size; uint64_t ctx, addr; uint8_t dealloc, copy; } d[8];
+	struct { int kind; /* 0 port, 1 guarded port, 2 OOL memory, 3 OOL ports */ uint32_t name, disp, flags, size; uint64_t ctx, addr; uint8_t dealloc, copy; } d[MAXD];
 	uint8_t body[64];
 };
 
@@ -307,8 +309,9 @@ static void random_msgs(void)
 		struct guest_mach gm = mk(k->abi);
 		const bool wide = k->abi == GM_ABI_X86_64, bad = rnd() % 16 == 0;
 		reset_ctx();
+		map_limit = WIN;
 		struct model m = { .bits = (rnd() & 0x1f1f) | ((rnd() & 1) ? MACH_MSGH_BITS_COMPLEX : 0), .rp = rnd(), .lp = rnd(), .vp = rnd(), .id = rnd(), .blen = (rnd() % 16) * 4 };
-		m.nd = m.bits & MACH_MSGH_BITS_COMPLEX ? rnd() % 9 : 0;
+		m.nd = m.bits & MACH_MSGH_BITS_COMPLEX ? (iter % 100 == 7 ? 150 + rnd() % 100 : rnd() % 9) : 0;
 		for (uint32_t i = 0; i < m.nd; i++) {
 			int kind = rnd() % 4;
 			m.d[i] = (typeof(m.d[0])){ kind, rnd(), rnd() & 0xff, rnd() & 0xffff, kind == 2 ? rnd() % 200 : rnd() % 6, wide ? ((uint64_t)rnd() << 32 | rnd()) : rnd(), 0, (uint8_t)(rnd() & 1), (uint8_t)(rnd() % 3) };
@@ -319,12 +322,12 @@ static void random_msgs(void)
 			}
 		}
 		for (uint32_t i = 0; i < m.blen; i++) m.body[i] = (uint8_t)rnd();
-		uint8_t g[1024], want[1024], h[1024], back[1100];
-		uint32_t goff[8], hoff[8], gs = render(&m, g, wide, k->be, NULL, false, goff), hs = 0;
+		static uint8_t g[8192], want[8192], h[8192], back[8200];
+		uint32_t goff[MAXD], hoff[MAXD], gs = render(&m, g, wide, k->be, NULL, false, goff), hs = 0;
 		struct guest_mach_send st;
 		kern_return_t kr = guest_mach_send_prepare(&gm, g, gs, h, sizeof h, &hs, &st);
 		/* what the kernel should be given: the window address, 0 for an empty range, the guard for an unreadable one */
-		uint64_t ha[8] = { 0 }, len[8] = { 0 };
+		uint64_t ha[MAXD] = { 0 }, len[MAXD] = { 0 };
 		render(&m, want, true, false, ha, true, hoff);
 		bool ok = kr == MACH_MSG_SUCCESS;
 		for (uint32_t i = 0; ok && i < m.nd; i++) {
@@ -349,7 +352,7 @@ static void random_msgs(void)
 		CHECK(uok && nu == (uint32_t)nunmapped && pins == 0, "random %d %s finish: %d unmaps for %u, pins %d", iter, k->name, nunmapped, nu, pins);
 		if (bad) continue;
 		/* host to guest: the kernel's copies (pattern data) land in fresh guest regions and are freed */
-		uint8_t r[1100], exp[8][220]; uint64_t hr[8] = { 0 };
+		static uint8_t r[8200], exp[MAXD][220]; uint64_t hr[MAXD] = { 0 };
 		for (uint32_t i = 0; i < m.nd; i++) {
 			if (!len[i]) continue;
 			uint8_t *s = host_region((uint32_t)len[i], (int)i + 1, false);
@@ -360,7 +363,7 @@ static void random_msgs(void)
 		put_n(r + hs2, 0, 4, false); put_n(r + hs2 + 4, 8, 4, false);
 		uint32_t gt = 0;
 		kr = guest_mach_recv_convert(&gm, r, hs2 + 8, back, sizeof back, &gt);
-		uint64_t ga[8] = { 0 };
+		uint64_t ga[MAXD] = { 0 };
 		for (uint32_t i = 0; kr == MACH_MSG_SUCCESS && i < m.nd; i++)
 			if (len[i]) ga[i] = get_n(back + goff[i], wide ? 8 : 4, k->be);
 		uint32_t gs2 = render(&m, want, wide, k->be, ga, false, goff);
@@ -522,6 +525,30 @@ static void invalid_right(void)
 	}
 }
 
+/* no fixed limit: 3000 port descriptors and then a range to deallocate, whose index is far above any small array */
+static void many_descriptors(void)
+{
+	enum { N = 3000 };
+	static uint8_t g[28 + N * 12 + 16], h[28 + N * 16 + 16];
+	for (unsigned c = 0; c < 3; c++) {
+		const struct abi_case *k = &cases[c];
+		struct guest_mach gm = mk(k->abi);
+		const bool wide = k->abi == GM_ABI_X86_64;
+		reset_ctx();
+		memset(g, 0, sizeof g);
+		put_n(g, MACH_MSGH_BITS_COMPLEX | 0x13, 4, k->be); put_n(g + 24, N + 1, 4, k->be);
+		for (int i = 0; i < N; i++) { put_n(g + 28 + 12 * i, 0x1103, 4, k->be); g[28 + 12 * i + 10] = 19; }
+		uint8_t *o = g + 28 + 12 * N;
+		put_n(o, 0x2000, wide ? 8 : 4, k->be); put_n(o + (wide ? 12 : 4), 0x30, 4, k->be); o[8] = 1; o[9] = 1; o[11] = 1;
+		uint32_t gs = 28 + 12 * N + (wide ? 16 : 12), hs = 0; struct guest_mach_send st;
+		put_n(g + 4, gs, 4, k->be);
+		kern_return_t kr = guest_mach_send_prepare(&gm, g, gs, h, sizeof h, &hs, &st);
+		CHECK(kr == MACH_MSG_SUCCESS && hs == 28 + 12 * N + 16 && st.nool == 1, "%s 3000 descriptors kr=%#x size %u", k->name, kr, hs);
+		guest_mach_send_finish(&gm, &st, MACH_MSG_SUCCESS, NULL, NULL);
+		CHECK(nunmapped == 1 && unmapped[0].a == 0x2000 && pins == 0 && st.ool == NULL, "%s the range after them is unmapped (%d)", k->name, nunmapped);
+	}
+}
+
 int main(void)
 {
 	win = mmap(NULL, WIN, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
@@ -535,6 +562,7 @@ int main(void)
 	failed_sends();
 	big_dealloc();
 	invalid_right();
+	many_descriptors();
 	printf("%s: %d checks, %d failed\n", fails ? "FAIL" : "ok", checks, fails);
 	return fails ? 1 : 0;
 }
