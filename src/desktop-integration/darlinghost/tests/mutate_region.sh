@@ -40,5 +40,8 @@ mut bell-no-drain include/dh_bell.h 's/for (int i = 0; i < DH_BELL_DRAIN; i++) {
 mut bell-dead-is-ok include/dh_bell.h 's/kr == MACH_SEND_INVALID_DEST ? DH_E_PROVIDER_GONE/kr == MACH_SEND_INVALID_DEST ? DH_OK/' bell 'ring: a dead port'
 mut pbell-limit-5 provider/dh_pbell.h 's/mach_port_limits_t l = { 1 };/mach_port_limits_t l = { 5 };/' bell 'pbell: queue limit 1'
 mut pbell-close-leaks provider/dh_pbell.h 's/if (b->rx) { mach_port_mod_refs(mach_task_self(), b->rx, MACH_PORT_RIGHT_SEND, -1); mach_port_mod_refs/if (b->rx) { mach_port_mod_refs/' bell 'references back'
+mut target-no-kobject provider/dh_pbell.h 's/ \&\& (kt == 0 || kt == (natural_t)-1);/;/' bell 'target: a'
+mut target-own-receive provider/dh_pbell.h 's/ | MACH_PORT_TYPE_RECEIVE)/)/' bell 'target: one of our own'
+mut target-releases provider/dh_pbell.h 's/^\tif (!MACH_PORT_VALID(p) || mach_port_type/\tmach_port_deallocate(mach_task_self(), p);\n\tif (!MACH_PORT_VALID(p) || mach_port_type/' bell 'target: asking changed no reference'
 echo "== $bad not red"
 [ "$bad" -eq 0 ]

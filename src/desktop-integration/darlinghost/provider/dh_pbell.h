@@ -31,6 +31,18 @@ static inline int32_t dh_pbell_open(dh_pbell *b)
 	b->tx = b->rx; // the same name: a port's send and receive rights share one
 	return DH_OK;
 }
+// Whether a port that a guest supplied may be rung: a send right to a port that is not one of ours and not dead, and not a kernel object (memory
+// entry, semaphore, host, task name, clock): a send to one of those ends the sender with EXC_GUARD, so one guest could end the provider for all.
+// Every kind calls this ONCE for every doorbell it takes from a request (open and control), before the first dh_bell_ring. It changes and releases
+// nothing: on 0 the kind returns DH_E_INVAL and does not release the right, because after any status but DH_OK the core destroys the ports of the
+// request (dh_channel.h); only after dh_take_reply does the kind own them. The same test as dh_foreign_right in the core, plus the send right and
+// the kernel object.
+static inline int dh_bell_target_ok(mach_port_t p)
+{
+	mach_port_type_t ty = 0; natural_t kt = 0; mach_vm_address_t ka = 0;
+	if (!MACH_PORT_VALID(p) || mach_port_type(mach_task_self(), p, &ty) || (ty & (MACH_PORT_TYPE_DEAD_NAME | MACH_PORT_TYPE_RECEIVE)) || !(ty & MACH_PORT_TYPE_SEND)) return 0;
+	return !mach_port_kobject(mach_task_self(), p, &kt, &ka) && (kt == 0 || kt == (natural_t)-1); // a plain port: IKOT_NONE, 0 or -1 by the kernel
+}
 static inline void dh_pbell_wake(const dh_pbell *b) { if (b->tx) dh_bell_ring(b->tx); }
 // Releases both rights; safe on a zeroed or closed object. The client's send rights then see a dead port.
 static inline void dh_pbell_close(dh_pbell *b)

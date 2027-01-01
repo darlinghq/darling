@@ -6,6 +6,7 @@
 #include "dh_region.h"
 #include "dh_bell.h"
 #include "dh_pbell.h"
+#include "dh_hostile.h"
 #include "../client/dh_client_region.h"
 #include <dispatch/dispatch.h>
 #include <mach/mach_vm.h>
@@ -322,6 +323,20 @@ static void bell_cases(void)
 	expect("ring: without a reference taken", refs(), rf);
 	mach_port_deallocate(T, dead_tx);
 	expect("wait: a port that is gone is DH_E_HANDLE", dh_bell_wait(dead_rx, 0), DH_E_HANDLE);
+	// a port that a guest supplies: a send to a kernel object kills the sender (EXC_GUARD), so each is refused, and nothing is changed by asking
+	{ const char *kn[] = { "memory entry", "semaphore", "host", "task name", "clock" }; mach_port_t kx[DH_HOSTILE_KINDS], bs = 0, dx, dtx; char nm[96];
+		for (int k = 0; k < DH_HOSTILE_KINDS; k++) kx[k] = dh_hostile_port(k);
+		task_get_special_port(T, TASK_BOOTSTRAP_PORT, &bs);
+		dx = plain_port(&dtx); mach_port_mod_refs(T, dx, MACH_PORT_RIGHT_RECEIVE, -1);
+		int r0 = refs();
+		for (int k = 0; k < DH_HOSTILE_KINDS; k++) { snprintf(nm, sizeof nm, "target: a %s is refused", kn[k]); expect(nm, dh_bell_target_ok(kx[k]), 0); }
+		expect("target: a send right to somebody else's plain port is accepted", dh_bell_target_ok(bs), 1);
+		expect("target: one of our own receive rights is refused", dh_bell_target_ok(b.rx), 0);
+		expect("target: MACH_PORT_NULL is refused", dh_bell_target_ok(MACH_PORT_NULL), 0);
+		expect("target: a dead name is refused", dh_bell_target_ok(dtx), 0);
+		expect("target: asking changed no reference and released nothing", refs(), r0);
+		for (int k = 0; k < DH_HOSTILE_KINDS; k++) mach_port_deallocate(T, kx[k]);
+		mach_port_deallocate(T, bs); mach_port_deallocate(T, dtx); }
 	// close is safe twice, and from the cancel handler of a dispatch source on a serial queue
 	dh_pbell_close(&b);
 	expect("close: the object is empty", b.rx + b.tx, 0);

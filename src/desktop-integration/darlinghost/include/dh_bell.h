@@ -22,7 +22,7 @@
 enum { DH_BELL_DRAIN = 64 }; // most messages one wait empties; a peer that floods the port cannot hold a waiter for ever
 
 // Sends one doorbell to `to`, a send right that stays the caller's (COPY_SEND: a right held, never made per ring). Any thread. DH_OK: rung, or the
-// queue was full (counts as rung). DH_E_PROVIDER_GONE: the port is dead, the peer is gone (on the provider side: the client). DH_E_PROVIDER: any other refusal.
+// queue was full (counts as rung). A port that a guest supplied must have passed dh_pbell.h's dh_bell_target_ok first: a send to a kernel object kills the sender. DH_E_PROVIDER_GONE: the port is dead, the peer is gone (on the provider side: the client). DH_E_PROVIDER: any other refusal.
 static inline int32_t dh_bell_ring(mach_port_t to)
 {
 	mach_msg_header_t h = { 0 };
