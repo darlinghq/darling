@@ -9,19 +9,19 @@ set -uo pipefail
 D="$(cd "$(dirname "$0")/../.." && pwd)"; REPO="$(cd "$D/../../.." && pwd)"
 . "$REPO/src/startup/mldr/macos/host/host_arch.sh"
 ARCH=$HOST_ARCH; SAN=(); MUTS=1; SECTIONS=(); MUTFROM=1; mn=0
-usage() { echo "usage: window.sh [--host arm64|x86_64] [--san address|thread|undefined] [--no-mut] [--mut-from N] [shm|evq|proto|win|draw|wdraw|hostile|menu]..." >&2; exit 2; }
+usage() { echo "usage: window.sh [--host arm64|x86_64] [--san address|thread|undefined] [--no-mut] [--mut-from N] [shm|evq|proto|win|draw|wdraw|hostile|menu|input]..." >&2; exit 2; }
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--host) shift; ARCH=${1:-}; case "$ARCH" in arm64 | x86_64) ;; *) usage ;; esac ;;
 	--san) shift; case "${1:-}" in address | thread | undefined) SAN=(-fsanitize="$1" -g); [ "$1" != undefined ] || SAN+=(-fno-sanitize-recover=undefined) ;; *) usage ;; esac ;;
 	--no-mut) MUTS=0 ;;
 	--mut-from) shift; MUTFROM=${1:-}; case "$MUTFROM" in '' | *[!0-9]* | 0) usage ;; esac ;;
-	shm | evq | proto | win | draw | wdraw | hostile | menu) SECTIONS+=("$1") ;;
+	shm | evq | proto | win | draw | wdraw | hostile | menu | input) SECTIONS+=("$1") ;;
 	*) usage ;;
 	esac
 	shift
 done
-[ ${#SECTIONS[@]} -gt 0 ] || SECTIONS=(shm evq proto win draw wdraw hostile menu)
+[ ${#SECTIONS[@]} -gt 0 ] || SECTIONS=(shm evq proto win draw wdraw hostile menu input)
 RUN="$(mktemp -d "${TMPDIR:-/tmp}/dh-window-$ARCH.XXXXXX")" || exit 2
 trap 'rm -rf "$RUN"' EXIT
 SRC="$RUN/src"; mkdir "$SRC" && cp "$D"/include/*.h "$D"/provider/window/*.[hcm] "$D"/provider/dh_channel.h "$D"/provider/dh_region.[ch] "$D"/provider/dh_pbell.h "$D"/provider/dh_log.[ch] "$D"/tests/dh_hostile.h "$D"/tests/window/*.[chm] "$D"/tests/window/standin/*.[ch] "$SRC/" 2> /dev/null
@@ -43,6 +43,7 @@ build() { # draw_test also needs the engine and the host frameworks
 	[ "$test" = draw_test ] && x=("$dir/dh_draw.c" -framework IOSurface -framework CoreFoundation)
 	{ [ "$test" = win_draw ] || [ "$test" = win_hostile ]; } && x+=(-framework IOSurface -framework CoreFoundation)
 	local src="$dir/$test.c"; [ "$test" = menu_app_test ] && { src="$dir/$test.m"; x=(-std=gnu11 -fobjc-arc "$dir/dh_log.c" -framework AppKit); }
+	[ "$test" = input_test ] && { src="$dir/$test.m"; x=(-fobjc-arc -framework AppKit -framework Carbon); }
 	clang "${CF[@]}" -I"$dir" "$@" "$src" ${x[@]+"${x[@]}"} -o "$dir/$test" 2> "$dir/build.log"
 }
 section() { # name test expected_cases
@@ -53,10 +54,11 @@ section() { # name test expected_cases
 	cat "$out" | grep -v '^ok ' | grep -v '_test: ok'
 	# a sanitizer report anywhere in the output (the test, or a helper process that writes into it) is a failure, whatever the exit status and the case lines say
 	if sanrep "$out"; then echo "FAIL $name: a sanitizer or runtime error report is in the output"; bad=$((bad + 1)); fi
-	local got; got=$(grep -c '^ok ' "$out"); n=$((n + got))
-	[ $rc -eq 0 ] && [ "$got" -eq "$want" ] || { echo "FAIL $name: exit $rc, $got ok cases, expected $want"; bad=$((bad + 1)); }
+	local got skip; got=$(grep -c '^ok ' "$out"); skip=$(grep -c '^skip ' "$out"); n=$((n + got)) # a "skip" line is a measured row that cannot run here, said out loud
+	grep '^skip ' "$out"
+	[ $rc -eq 0 ] && [ $((got + skip)) -eq "$want" ] || { echo "FAIL $name: exit $rc, $got ok cases, expected $want"; bad=$((bad + 1)); }
 	grep -q '^FAIL ' "$out" && bad=$((bad + 1))
-	echo "$name: $got cases ok"
+	echo "$name: $got cases ok, $skip skipped"
 }
 sanrep() { grep -v '^ok ' "$1" | grep -q 'Sanitizer\|runtime error:'; }
 nm=0
@@ -162,10 +164,10 @@ for s in "${SECTIONS[@]}"; do
 	uint8_t *px'
 		;;
 	evq)
-		section evq evq_test 72
-		mut evq_test dh_evq.h "a drag of another button does not join" 'return l->type == e->type && l->code == e->code;' 'return l->type == e->type;'
-		mut evq_test dh_evq.h "two moves with nothing waiting stay two" 'if (!q->blocked || q->count == 0 || (e->type' 'if (q->count == 0 || (e->type'
-		mut evq_test dh_evq.h "keys and button downs never join" '(e->type != DH_EV_MOUSE_MOVE && e->type != DH_EV_MOUSE_DRAG)) return 0;' '0) return 0;'
+		section evq evq_test 94
+		mut evq_test dh_evq.h "a drag of another button does not join" 'if (l->type == e->type && l->code == e->code) return (int32_t)idx;' 'if (l->type == e->type) return (int32_t)idx;'
+		mut evq_test dh_evq.h "two moves with nothing waiting stay two" 'if (!q->blocked || (!move' 'if ((!move'
+		mut evq_test dh_evq.h "keys and button downs never join" 'int move = e->type == DH_EV_MOUSE_MOVE || e->type == DH_EV_MOUSE_DRAG;' 'int move = e->type == DH_EV_MOUSE_MOVE || e->type == DH_EV_MOUSE_DRAG || e->type == DH_EV_MOUSE_DOWN;'
 		mut evq_test dh_evq.h "a scroll position is clamped" 'e->type > DH_EV_SCROLL) return;' 'e->type > DH_EV_MOUSE_DRAG) return;'
 		mut evq_test dh_evq.h "key events are not clamped" 'e->type > DH_EV_SCROLL) return;' 'e->type > DH_EV_KEY_DOWN) return;'
 		mut evq_test dh_evq.h "4096 events are accepted" 'if (q->count >= DHQ_MAX) return' 'if (q->count >= DHQ_MAX - 1) return'
@@ -177,7 +179,9 @@ for s in "${SECTIONS[@]}"; do
 		mut evq_test dh_evq.h "a push that returns -1 is reported" 'if (r <= 0) { q->blocked = 1; return r < 0 ? r : n; }' 'if (r <= 0) { q->blocked = 1; return n; }'
 		mut evq_test dh_evq.h "with no events, a report refused as invalid" 'if (r <= 0) return r < 0 ? r : n;' 'if (r == 0) return n;'
 		mut evq_test dh_evq.h "a RESIZE pushed like any event" 'if (e.type == DH_EV_RESIZE) return dhq_resize(' 'if (0) return dhq_resize('
-		mut evq_test dh_evq.h "a move that joins a waiting move is clamped too" '{ q->ev[(q->head + q->count - 1) % DHQ_MAX] = e; return DHQ_OK; }' '{ q->ev[(q->head + q->count - 1) % DHQ_MAX] = *ev; return DHQ_OK; }'
+		mut evq_test dh_evq.h "a move that joins a waiting move is clamped too" 'return dhq_append(q, &e);
+}' 'return dhq_append(q, ev);
+}'
 		mut evq_test dh_evq.h "a pushed RESIZE keeps the event's time stamp" 'dh_u64(e.time_lo, e.time_hi));' '0);'
 		mut evq_test dh_evq.h "a RESIZE on a full queue overflows" 'if (dhq_put_resize(q, &e) != DHQ_OK) return DHQ_OVERFLOW;
 	q->told = g;' 'q->told = g;
@@ -189,11 +193,29 @@ for s in "${SECTIONS[@]}"; do
 		mut evq_test dh_evq.h "a FRAME updates the told size" 'q->told.w = dhq_clampd(w, q->max_w); q->told.h = dhq_clampd(h, q->max_h); }' '(void)q; (void)w; (void)h; }'
 		mut evq_test dh_evq.h "the same size and scale again is no event" 'if (g.w == q->told.w &&' 'if (0 && g.w == q->told.w &&'
 		mut evq_test dh_evq.h "a RESIZE above the maximum is clamped" 'dhq_geom g = { dhq_clampd(w, q->max_w), dhq_clampd(h, q->max_h), scale_pct };' 'dhq_geom g = { w, h, scale_pct };'
-		mut evq_test dh_evq.h "scroll: a waiting scroll with the same mods takes" '*l = *e; l->code = DH_SCROLL_CODE(dx, dy);' '*l = *e;'
-		mut evq_test dh_evq.h "scroll: other mods do not join" 'l->mods != e->mods) return 0;' '0) return 0;'
-		mut evq_test dh_evq.h "scroll: nothing joins while the ring took everything" 'if (!q->blocked || q->count == 0 || e->type != DH_EV_SCROLL)' 'if (q->count == 0 || e->type != DH_EV_SCROLL)'
-		mut evq_test dh_evq.h "scroll: each axis is limited" 'int32_t dx = dhq_sat16(DH_SCROLL_DX(l->code) + DH_SCROLL_DX(e->code)), dy' 'int32_t dx = (DH_SCROLL_DX(l->code) + DH_SCROLL_DX(e->code)), dy'
-		mut evq_test dh_evq.h "scroll: amounts that cancel out" 'if (dx == 0 && dy == 0) { q->count--; return 1; }' ''
+		mut evq_test dh_evq.h "scroll: a waiting scroll with the same mods takes" 'e.code = DH_SCROLL_CODE(dx, dy);' '(void)dx; (void)dy;'
+		mut evq_test dh_evq.h "scroll: other mods do not join" 'return l->mods == e->mods ? (int32_t)idx : -1;' 'return (int32_t)idx;'
+		mut evq_test dh_evq.h "scroll: nothing joins while the ring took everything" 'if (!q->blocked || (!move' 'if ((!move'
+		mut evq_test dh_evq.h "scroll: each axis is limited" 'int32_t dx = dhq_sat16(DH_SCROLL_DX(l->code) + DH_SCROLL_DX(e.code)), dy' 'int32_t dx = (DH_SCROLL_DX(l->code) + DH_SCROLL_DX(e.code)), dy'
+		mut evq_test dh_evq.h "scroll: amounts that cancel out" 'if (dx == 0 && dy == 0) return DHQ_OK; // cancelled out: nothing to send' ''
+		mut evq_test dh_evq.h "cross: a move joins an earlier move across a scroll" 'if (l->type != DH_EV_SCROLL) return -1; }' 'return -1; }'
+		mut evq_test dh_evq.h "cross: a move joins an earlier move across a scroll" 'for (uint32_t i = idx; i + 1 < q->count; i++)' 'for (uint32_t i = idx; 0; i++)'
+		mut evq_test dh_evq.h "cross: a move never passes a key" 'if (l->type != DH_EV_SCROLL) return -1; }' 'if (l->type == DH_EV_MOUSE_DOWN || l->type == DH_EV_RESIZE) return -1; }'
+		mut evq_test dh_evq.h "cross: a move never passes a button" 'if (l->type != DH_EV_SCROLL) return -1; }' 'if (l->type == DH_EV_KEY_DOWN || l->type == DH_EV_RESIZE) return -1; }'
+		mut evq_test dh_evq.h "cross: a move never passes a RESIZE" 'if (l->type != DH_EV_SCROLL) return -1; }' 'if (l->type == DH_EV_MOUSE_DOWN || l->type == DH_EV_KEY_DOWN) return -1; }'
+		mut evq_test dh_evq.h "cross: a scroll joins an earlier scroll across moves" 'if (l->type != DH_EV_MOUSE_MOVE && l->type != DH_EV_MOUSE_DRAG) return -1; }' 'return -1; }'
+		mut evq_test dh_evq.h "cross: a scroll never passes a key" 'if (l->type != DH_EV_MOUSE_MOVE && l->type != DH_EV_MOUSE_DRAG) return -1; }' 'if (l->type == DH_EV_MOUSE_DOWN) return -1; }'
+		mut evq_test dh_evq.h "cross: a scroll with other mods stops at the scroll it finds" 'if (l->type == DH_EV_SCROLL) return l->mods == e->mods ? (int32_t)idx : -1;' 'if (l->type == DH_EV_SCROLL) { if (l->mods != e->mods) continue; return (int32_t)idx; }'
+		mut evq_test dh_evq.h "cross: a join looks back over at most 8 entries" 'DHQ_SCAN 8u' 'DHQ_SCAN 64u'
+		mut evq_test dh_evq.h "cross: a scroll never passes a RESIZE" 'if (l->type != DH_EV_MOUSE_MOVE && l->type != DH_EV_MOUSE_DRAG) return -1; }' 'if (l->type != DH_EV_MOUSE_MOVE && l->type != DH_EV_MOUSE_DRAG && l->type != DH_EV_RESIZE) return -1; }'
+		mut evq_test dh_evq.h "cross: a scroll never passes FOCUS" 'if (l->type != DH_EV_MOUSE_MOVE && l->type != DH_EV_MOUSE_DRAG) return -1; }' 'if (l->type != DH_EV_MOUSE_MOVE && l->type != DH_EV_MOUSE_DRAG && l->type != DH_EV_FOCUS) return -1; }'
+		mut evq_test dh_evq.h "cross: a scroll never passes a button up" 'if (l->type != DH_EV_MOUSE_MOVE && l->type != DH_EV_MOUSE_DRAG) return -1; }' 'if (l->type != DH_EV_MOUSE_MOVE && l->type != DH_EV_MOUSE_DRAG && l->type != DH_EV_MOUSE_UP) return -1; }'
+		mut evq_test dh_evq.h "cross: a move never passes TEXT" 'if (l->type != DH_EV_SCROLL) return -1; }' 'if (l->type != DH_EV_SCROLL && l->type != DH_EV_TEXT) return -1; }'
+		mut evq_test dh_evq.h "cross: a drag never passes a drag of another button" 'if (l->type != DH_EV_SCROLL) return -1; }' 'if (l->type != DH_EV_SCROLL && l->type != DH_EV_MOUSE_DRAG) return -1; }'
+		mut evq_test dh_evq.h "cross: removing across the end of the array" '% DHQ_MAX] = q->ev[(q->head + i + 1) % DHQ_MAX];' '% DHQ_MAX] = q->ev[(q->head + i + 1) % (DHQ_MAX - 1)];'
+		mut evq_test dh_evq.h "scroll: a joined scroll has the flags and the time of the newest" 'e.code = DH_SCROLL_CODE(dx, dy);' 'e = *l; e.code = DH_SCROLL_CODE(dx, dy);'
+		mut evq_test dh_evq.h "frame: a height that is not what was asked" '|| h != req_h ||' '|| 0 * req_h ||'
+		mut evq_test dh_evq.h "frame: a width above the maximum is clamped" 'dhq_geom g = { dhq_clampd(w, q->max_w), dhq_clampd(h, q->max_h), q->told.scale_pct };' 'dhq_geom g = { w, h, q->told.scale_pct };'
 		mut evq_test dh_evq.h "repeat: one minute of a held key" 'q->blocked && (e->type == DH_EV_KEY_DOWN || e->type == DH_EV_TEXT)' 'q->blocked && (e->type == DH_EV_KEY_DOWN)'
 		mut evq_test dh_evq.h "repeat: a first press and its text are never dropped" ' && (e->flags & DH_EVF_REPEAT);' ' && ((e->flags & DH_EVF_REPEAT) || e->type == DH_EV_TEXT);'
 		mut evq_test dh_evq.h "resize: a RESIZE that joins a waiting last RESIZE" 'if (q->blocked && q->count > 0 && dhq_last(q)->type == DH_EV_RESIZE)' 'if (0)'
@@ -450,6 +472,156 @@ for s in "${SECTIONS[@]}"; do
 	if (who == DHW_LOCK_PROVIDER) { uint32_t e = 0; return __atomic_compare_exchange_n(own, &e, 1u, 0, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED); }'
 		mut win_hostile win_proc.h "helper: ended by" 'case WP_QUIT: _exit(0);' 'case WP_QUIT: _exit(7);'
 		mut win_hostile dh_draw.c "hostile: the provider was ended" 'dh_shared_out(row, src + (size_t)j * ss + (size_t)b->x0 * 4, (size_t)(b->x1 - b->x0) * 4);' 'memcpy(row, src + (size_t)j * ss + (size_t)b->x0 * 4, (size_t)(b->x1 - b->x0) * 4);'
+		;;
+	input)
+		section input input_test 265
+		M() { mut input_test dh_host_input.h "$@"; }
+		M2() { mut input_test input_test.m "$@"; }
+		M "mouse: y is flipped" '(view.height - pt.y) * scale_pct' 'pt.y * scale_pct'
+		M "mouse: points times the told scale" '*x = dhi_sat(pt.x * scale_pct / 100.0);' '*x = dhi_sat(pt.x);'
+		M "mouse: INSIDE is decided before clamping" 'pt.x < view.width && pt.y > 0' 'pt.x < view.width * 2 && pt.y >= -1e9'
+		M "mouse: top edge is the first row" 'pt.y <= view.height ? DH_EVF_INSIDE : 0' 'pt.y < view.height ? DH_EVF_INSIDE : 0'
+		M "mouse: bottom edge is outside" 'pt.y > 0 &&' 'pt.y >= 0 &&'
+		M "mouse: the time stamp is split" '(uint32_t)(ns >> 32);' '0;'
+		M "time: dhi_now_ns is CLOCK_UPTIME_RAW" 'clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
+static inline int dhi_key_held' 'clock_gettime_nsec_np(CLOCK_REALTIME); }
+static inline int dhi_key_held'
+		M "close request is type 11" 'dhi_put(o, DH_EV_CLOSE_REQUEST,' 'dhi_put(o, DH_EV_APP_ACTIVATE,'
+		M "scroll: lines, dx high and dy low" 'code = DH_SCROLL_CODE(dx, dy);' 'code = DH_SCROLL_CODE(dy, dx);'
+		M "scroll: the int16 limit, direct" 'if (w > 32767.0) { w = 32767.0; *acc = 0; } else if (w < -32768.0) { w = -32768.0; *acc = 0; } else *acc = t - w;' '*acc = t - w;'
+		M "scroll: a fraction of a line sends nothing yet" 'if (dx == 0 && dy == 0) return 0;' ''
+		M "scroll: slow scrolling adds up" 'double t = *acc + d, w = trunc(t);' 'double t = d, w = trunc(t);'
+		M "scroll: a reversal drops the remainder" 'if (d * *acc < 0) *acc = 0;' ''
+		M "scroll: losing the key drops the remainder" '	st->acc_x = st->acc_y = 0;
+	o = dhi_put(o, DH_EV_FOCUS' '	o = dhi_put(o, DH_EV_FOCUS'
+		M "key: up while Command is held" '		if (!held) return 0;' '		if (!held || (e.modifierFlags & NSEventModifierFlagCommand)) return 0;'
+		M "key: Enter on the keypad (76) gives 3" 'uint32_t x = code == 76 ? 3 : dhi_char(chars, code)' 'uint32_t x = dhi_char(chars, code)'
+		M "key: arrows, function keys, Help" 'if (dhi_no_char(code) || dhi_scalars' '(void)code; if (dhi_scalars'
+		M "key: a function-key value (U+F700) gives 0" '(v[0] >= 0xF700 && v[0] <= 0xF7FF)) return 0;' '0) return 0;'
+		M "key: U+F8FF of Option Shift K is kept in x" '(v[0] >= 0xF700 && v[0] <= 0xF7FF)) return 0;' 'v[0] >= 0xF700) return 0;'
+		M "key: one scalar above the BMP is in x" '(v[0] >= 0xF700 && v[0] <= 0xF7FF)) return 0;' 'v[0] >= 0xF700) return 0;'
+		M "key: up has x and y 0" 'dhi_put(out, DH_EV_KEY_UP, 0, 0, 0, kc, mods, ns);' 'dhi_put(out, DH_EV_KEY_UP, 0, (int32_t)dhi_char(e.characters, kc), 0, kc, mods, ns);'
+		M "key: shift and repeat: x the produced character, y the one without" 'dhi_char(e.charactersIgnoringModifiers, code)' 'dhi_char(chars, code)'
+		M "text: several characters are TEXT events" 'dhi_scalars(s, v, 2) != 1 ||' 'dhi_scalars(s, v, 2) < 1 ||'
+		M "text: the TEXT carries the repeat flag" 'o = dhi_put(o, DH_EV_TEXT, fl, 0, 0, v[i]' 'o = dhi_put(o, DH_EV_TEXT, 0, 0, 0, v[i]'
+		M "text: none with command" 'if (code != 76 && total > 1 && !(e.modifierFlags & (NSEventModifierFlagControl | NSEventModifierFlagCommand))) {' 'if (code != 76 && total > 1 && !(e.modifierFlags & NSEventModifierFlagControl)) {'
+		M "modifier: left shift down" '	case NSEventTypeFlagsChanged: return dhi_flags_changed(st, e, ns, out);
+' ''
+		M "focus lost: the letter, the button and Command" 'if (st->buttons >> b & 1)' 'if (0)'
+		M "focus lost: the letter, the button and Command" 'if (dhi_key_held(st, c) && !dhi_modkey_of(c)) {' 'if (0) {'
+		M "focus lost: the letter, the button and Command" 'if (c != DHI_CAPS && dhi_key_held(st, c)) {' 'if (0) {'
+		M "focus gained with Shift down" 'if (want == dhi_key_held(st, k->code)) continue;' 'if (want) continue;'
+		M "im table: method: composition starts" 'if (!layout) return DHI_KEY_USED;' 'if (0) return DHI_KEY_USED;'
+		M "im table: method: other text with nothing composing" 'layout ? DHI_KEY_TEXT_FOLLOWS : DHI_KEY_USED' 'DHI_KEY_TEXT_FOLLOWS'
+		M "im table: method: plain typing" 'if (!mb && !ma) {' 'if (!mb && !ma && layout) {'
+		M "im table: method: a command with text keeps the text and the key" 'if (cmd) return ins > 0 && !(own && !mb && ins == 1) ? DHI_KEY_TEXT_THEN_KEY : DHI_KEY_PLAIN;' 'if (0 && cmd) return DHI_KEY_PLAIN;'
+		M "im table: layout: a command with inserted text and no composition keeps the text" 'if (cmd) return ins > 0 && !(own && !mb && ins == 1) ? DHI_KEY_TEXT_THEN_KEY : DHI_KEY_PLAIN;' 'if (cmd) return DHI_KEY_PLAIN;'
+		M "im table: layout: a command with the key's own text is plain" '!(own && !mb && ins == 1) ?' '1 ?'
+		M "im table: layout: Option E as an empty event" 'if (ins == 0) return DHI_KEY_PLAIN;' 'if (ins == 0 && 0) return DHI_KEY_PLAIN;'
+		M "im table: layout: plain typing" 'if (ins == 1 && own) return DHI_KEY_PLAIN;' 'if (ins == 1 && own && 0) return DHI_KEY_PLAIN;'
+		M "im table: layout: two characters equal to the key" 'if (ins == 1 && own)' 'if (own)'
+		M "im table: layout: a dead key itself" 'if (!mb) return ins > 0 ? DHI_KEY_TEXT_FOLLOWS : DHI_KEY_DEAD;' 'if (!mb) return DHI_KEY_USED;'
+		M "im table: layout: a second dead key with the first one" 'if (ma) return ins > 0 ? DHI_KEY_TEXT_FOLLOWS : DHI_KEY_DEAD;' 'if (ma) return DHI_KEY_DEAD;'
+		M "im table: layout: Backspace after a dead key" 'if (!ins) return DHI_KEY_PLAIN;' ''
+		M "im table: layout: a character after a dead key" 'if (!ins) return DHI_KEY_PLAIN;' 'if (!ins) return DHI_KEY_PLAIN; if (ins) return DHI_KEY_TEXT_THEN_KEY;'
+		M "dead (reasoning): Option E that makes marked text is DEAD" 'mode == DHI_KEY_TEXT_FOLLOWS || mode == DHI_KEY_DEAD ? DHI_X_ZERO' 'mode == DHI_KEY_TEXT_FOLLOWS ? DHI_X_ZERO'
+		M "dead key then Return, characters hold the accent and CR" 'mode == DHI_KEY_TEXT_THEN_KEY ? DHI_X_LAST : DHI_X_CHAR' 'mode == DHI_KEY_TEXT_THEN_KEY ? DHI_X_ZERO : DHI_X_CHAR'
+		M "dead key then a function-key value" 'x = l != 0 && !(l >= 0xF700 && l <= 0xF7FF) ?' 'x = l != 0 && !(0 && l >= 0xF700 && l <= 0xF7FF) ?'
+		M "dead key then Left with a letter" 'uint32_t l = dhi_no_char(code) ? 0 : dhi_last_scalar(chars);' 'uint32_t l = dhi_last_scalar(chars);'
+		M "dead key then Return, characters hold the accent and CR" '? l : 0;' '? 0 : 0;'
+		M "dead key then Return with a very long characters string" 'uint32_t c = [s characterAtIndex:n - 1];' 'uint32_t c = [s characterAtIndex:0];'
+		M "last scalar: a surrogate pair at the end" 'if (c >= 0xDC00 && c <= 0xDFFF && n >= 2)' 'if (0)'
+		M "dead key then Shift Tab" 'if (x == 9 && y == 25) x = 25;' ''
+		M "measured: dead key, then Shift Tab" 'if (x == 9 && y == 25) x = 25;' ''
+		M "im (measured): the input source of this process" 'int r = dhi_type_is_layout(t);' 'int r = dhi_type_is_layout(t) && 0;'
+		M "source type: an input mode is not" 'static inline int dhi_type_is_layout(CFStringRef t) { return t && CFEqual(t, kTISTypeKeyboardLayout); }' 'static inline int dhi_type_is_layout(CFStringRef t) { (void)t; return 1; }'
+		M "im insert: two inserts add up" 'im->inserted += n;' 'im->inserted = n;'
+		M "im insert: a later insert equal to the key" 'im->own = im->inserted == 0 && key &&' 'im->own = key &&'
+		M "im insert: two inserts add up" 'im->own = im->inserted == 0 && key && [str isEqualToString:key.characters];' 'im->own = im->own || (im->inserted == 0 && key && [str isEqualToString:key.characters]);'
+		M "im table: layout: text and a new dead key at once" 'if (!mb) return ins > 0 ? DHI_KEY_TEXT_FOLLOWS : DHI_KEY_DEAD;' 'if (!mb) return DHI_KEY_DEAD;'
+		M "im table: method: text with a new composition" 'if (!layout) return DHI_KEY_USED;' 'if (!layout && !(ins > 0 && !mb)) return DHI_KEY_USED;'
+		M "text insert: exactly 200 scalars" '*truncated = total > DHI_TEXT_MAX;' '*truncated = total >= DHI_TEXT_MAX;'
+		M "im table: layout: own text completing a dead key, with a command" '!(own && !mb && ins == 1) ?' '!(own && ins == 1) ?'
+		M "im table: layout: two characters equal to the key's, with a command" '!(own && !mb && ins == 1) ?' '!(own && !mb) ?'
+		M2 "measured harness: a child that crashes" 'if (!WIFEXITED(st_) || WEXITSTATUS(st_) != 0) {' 'if (0) {'
+		M2 "measured harness: a child that prints nothing" '*layout < 0 || ends != 1 || slines != nk' '0'
+		M2 "measured harness: a child that prints one line too many" 'else if (!bad) { bad = 1;' 'else if (0) { bad = 1;'
+		M2 "measured harness: no skips where Option E is a dead key" 'return sscanf(first_line, "S %d %d %d", &m, &mb, &ma) == 3 && ma == 0;' 'return sscanf(first_line, "S %d %d %d", &m, &mb, &ma) == 3 && ma >= 0;'
+		M2 "measured harness: skips are allowed where the source is not a layout" 'int m, mb, ma; if (!layout) return 1;' 'int m, mb, ma; if (!layout) return 0;'
+		M2 "measured harness: skips are allowed where Option E makes no marked text" 'first_line, "S %d %d %d", &m, &mb, &ma) == 3 && ma == 0;' 'first_line, "S %d %d %d", &m, &mb, &ma) == 3 && ma < 0;'
+		M2 "measured harness: no skip when marked text appears but the mode is not DEAD" 'first_line, "S %d %d %d", &m, &mb, &ma) == 3 && ma == 0;' 'first_line, "S %d %d %d", &m, &mb, &ma) == 3 && m != 3;'
+		M2 "measured harness: a child with a sanitizer report" 'if (san) {' 'if (0 && san) {'
+		M "dead key then keypad Enter with only the accent" 'if (xmode == DHI_X_LAST && code != 76)' 'if (xmode == DHI_X_LAST)'
+		M "held: a DEAD key is remembered" 'dhi_key_set(st, kc, 1);' 'if (mode != DHI_KEY_DEAD) dhi_key_set(st, kc, 1);'
+		M "held: a TEXT_THEN_KEY key is remembered" 'dhi_key_set(st, kc, 1);' 'if (mode != DHI_KEY_TEXT_THEN_KEY) dhi_key_set(st, kc, 1);'
+		M "held: a TEXT_FOLLOWS key is remembered" 'dhi_key_set(st, kc, 1);' 'if (mode != DHI_KEY_TEXT_FOLLOWS) dhi_key_set(st, kc, 1);'
+		M "held: a USED key is not remembered" 'if (mode == DHI_KEY_USED) return 0;' 'if (mode == DHI_KEY_USED) { dhi_key_set(st, kc, 1); return 0; }'
+		M "dead (reasoning): E that completes it is TEXT_FOLLOWS" 'xmode == DHI_X_ZERO ? 0 : (int32_t)x' '(int32_t)x'
+		M "dead (reasoning): several characters inserted by a key are sent once" 'dhi_no_char(code) || xmode ? 0' 'dhi_no_char(code) ? 0'
+		M "dead (reasoning): a dead key completed without marked text" 'im->own = im->inserted == 0 && key && [str isEqualToString:key.characters];' 'im->own = key != nil;'
+		M "input method (reasoning): Korean Return commits" 'static inline void dhi_im_command(dhi_im *im) { im->cmd = 1; }' 'static inline void dhi_im_command(dhi_im *im) { (void)im; }'
+		M "text insert: TAB, LF and CR are text" 'if ((v[i] < 0x20 && v[i] != 9 && v[i] != 10 && v[i] != 13) ||' 'if (v[i] < 0x20 ||'
+		M "text insert: NUL, control characters, DEL and U+F700" 'if ((v[i] < 0x20 && v[i] != 9 && v[i] != 10 && v[i] != 13) || v[i] == 0x7F || (v[i] >= 0xF700 && v[i] <= 0xF7FF)) continue;
+		dhi_put(&out[n++]' 'dhi_put(&out[n++]'
+		M "text insert: U+F8FF is text" 'v[i] <= 0xF7FF)) continue;
+		dhi_put(&out[n++]' 'v[i] <= 0xF8FF)) continue;
+		dhi_put(&out[n++]'
+		M "text: U+F8FF in several characters is TEXT" 'v[i] <= 0xF7FF)) continue;
+			o = dhi_put' 'v[i] <= 0xF8FF)) continue;
+			o = dhi_put'
+		M "im: dhi_text_insert is cut at 200 scalars" '*truncated = total > DHI_TEXT_MAX;' '*truncated = 0;'
+		M "mouse: the right edge is outside" 'pt.x < view.width && pt.y > 0 &&' 'pt.x <= view.width && pt.y > 0 &&'
+		M "button 32 is not input" 'if (button && (code >= 32 ||' 'if (button && (code > 32 ||'
+		M "focus lost: the release is where a plain move last was" 'st->last_x = x; st->last_y = y; st->last_fl = fl;' 'if (type != DH_EV_MOUSE_MOVE) { st->last_x = x; st->last_y = y; st->last_fl = fl; }'
+		M "held: the up with an unusable view has INSIDE" 'dhi_put(out, type, st->last_fl, st->last_x' 'dhi_put(out, type, 0, st->last_x'
+		M "mouse: pixels round down" '(int32_t)floor(v);' '(int32_t)ceil(v);'
+		M "held: a left up without a down is dropped" '(type != DH_EV_MOUSE_DOWN && !(st->buttons >> code & 1))' '0'
+		M "held: a drag without a down is dropped" '(type != DH_EV_MOUSE_DOWN && !(st->buttons >> code & 1))' '(type == DH_EV_MOUSE_UP && !(st->buttons >> code & 1))'
+		M "held: a drag of another button than the held one is dropped" '(type != DH_EV_MOUSE_DOWN && !(st->buttons >> code & 1))' '(type != DH_EV_MOUSE_DOWN && !st->buttons)'
+		M "held: after the up" '	else if (type == DH_EV_MOUSE_UP) st->buttons &= ~(1u << code);' ''
+		M "held: a key up without a down is dropped" '		if (!held) return 0;' ''
+		M "held: a second key up is dropped" '		dhi_key_set(st, kc, 0);
+		dhi_put(out, DH_EV_KEY_UP' '		dhi_put(out, DH_EV_KEY_UP'
+		M "held: a repeat of a key the guest does not have is a first press" 'fl = e.isARepeat && held ? ' 'fl = (e.isARepeat && held) || e.isARepeat ? '
+		M "held: a key code from 128 is not input" '		if (kc >= 128) return 0;' ''
+		M "button 40 is not input" 'if (button && (code >= 32 ||' 'if (button && (0 ||'
+		M "held: an up with an unusable view still releases" 'if (type != DH_EV_MOUSE_UP) return 0; // the release' 'return 0; // the release'
+		M "held: a down with an unusable view is not held" 'if (type != DH_EV_MOUSE_UP) return 0; // the release' 'if (0) return 0; // the release'
+		M "focus lost: the release is at the last pointer position" 'st->last_x = x; st->last_y = y; st->last_fl = fl;' 'if (type == DH_EV_MOUSE_DOWN) { st->last_x = x; st->last_y = y; st->last_fl = fl; }'
+		M "focus lost: the release is at the last pointer position, inside" 'st->last_x = x; st->last_y = y; st->last_fl = fl;' 'st->last_x = x; st->last_y = y;'
+		M "focus lost: the release is not inside when the pointer was not" 'o = dhi_put(o, DH_EV_MOUSE_UP, st->last_fl,' 'o = dhi_put(o, DH_EV_MOUSE_UP, DH_EVF_INSIDE,'
+		M "im: a consumed key-down is not sent" '			if (mode == DHI_KEY_USED) return 0;' '			if (mode == DHI_KEY_USED && 0) return 0;'
+		M "im: a key whose down was sent still gets its up" '		if (!held) return 0;' '		if (!held || mode == DHI_KEY_USED) return 0;'
+		M "im: modifier keys are reported during a composition" 'case NSEventTypeFlagsChanged: return dhi_flags_changed' 'case NSEventTypeFlagsChanged: if (mode == DHI_KEY_USED) return 0; return dhi_flags_changed'
+		M "im: dhi_text_insert gives one TEXT per scalar" 'v[i], dhi_mods(mods), ns);' 'v[i], 0 * mods, ns);'
+		M "im: dhi_text_insert carries the repeat flag" 'DH_EV_TEXT, repeat ? DH_EVF_REPEAT : 0,' 'DH_EV_TEXT, 0 * repeat,'
+		M "im: dhi_text_insert is cut at 200 scalars" '#define DHI_TEXT_MAX 200u' '#define DHI_TEXT_MAX 100u'
+		M "text: a key-down of 201 characters" '#define DHI_TEXT_MAX 200u' '#define DHI_TEXT_MAX 100u'
+		M "key: keypad Clear (71) gives 0 and 0" '113, 106, 64, 79, 80, 90, 71 };' '113, 106, 64, 79, 80, 90 };'
+		M "key: Shift and Tab gives 25 and 25" 'v[0] == 0 || (v[0]' 'v[0] < 0x20 || (v[0]'
+		M "text: with Option the text is sent" 'NSEventModifierFlagControl | NSEventModifierFlagCommand))) {' 'NSEventModifierFlagControl | NSEventModifierFlagCommand | NSEventModifierFlagOption))) {'
+		M "focus gained with fn down" '(!k->devs || ((flags & k->devs) ? (flags & k->dev) != 0 : i % 2 == 0))' '(k->mod && (!k->devs || ((flags & k->devs) ? (flags & k->dev) != 0 : i % 2 == 0)))'
+		M "focus lost releases fn" 'if (c != DHI_CAPS && dhi_key_held(st, c)) {' 'if (c != DHI_CAPS && dhi_modkeys[i].mod && dhi_key_held(st, c)) {'
+		M "focus gained: FOCUS 1 carries the mods" 'DH_EV_FOCUS, 0, 0, 0, 1, dhi_mods(flags), ns);' 'DH_EV_FOCUS, 0, 0, 0, 1, 0, ns);'
+		M "modifier: each of the 8 left and right keys" '{ 56, NSEventModifierFlagShift, 0x2, 0x6,' '{ 56, NSEventModifierFlagShift, 0x4, 0x6,'
+		M "modifier: each of the 8 left and right keys" '{ 60, NSEventModifierFlagShift, 0x4, 0x6,' '{ 60, NSEventModifierFlagShift, 0x2, 0x6,'
+		M "modifier: each of the 8 left and right keys" '{ 59, NSEventModifierFlagControl, 0x1, 0x2001,' '{ 59, NSEventModifierFlagControl, 0x2000, 0x2001,'
+		M "modifier: each of the 8 left and right keys" '{ 62, NSEventModifierFlagControl, 0x2000, 0x2001,' '{ 62, NSEventModifierFlagControl, 0x1, 0x2001,'
+		M "modifier: each of the 8 left and right keys" '{ 58, NSEventModifierFlagOption, 0x20, 0x60,' '{ 58, NSEventModifierFlagOption, 0x40, 0x60,'
+		M "modifier: each of the 8 left and right keys" '{ 61, NSEventModifierFlagOption, 0x40, 0x60,' '{ 61, NSEventModifierFlagOption, 0x20, 0x60,'
+		M "modifier: each of the 8 left and right keys" '{ 55, NSEventModifierFlagCommand, 0x8, 0x18,' '{ 55, NSEventModifierFlagCommand, 0x10, 0x18,'
+		M "modifier: each of the 8 left and right keys" '{ 54, NSEventModifierFlagCommand, 0x10, 0x18,' '{ 54, NSEventModifierFlagCommand, 0x8, 0x18,'
+		M "scroll: a gesture start drops the remainder" 'if (e.phase & (NSEventPhaseBegan | NSEventPhaseMayBegin)) st->acc_x = st->acc_y = 0;' ''
+		M "scroll: a gesture that may begin drops it too" '(NSEventPhaseBegan | NSEventPhaseMayBegin)' 'NSEventPhaseBegan'
+		M "scroll: dx and dy keep their own remainders" 'dhi_lines(&st->acc_y, e.deltaY)' 'dhi_lines(&st->acc_x, e.deltaY)'
+		M "mouse: pixels round down" '(int32_t)floor(v);' '(int32_t)lround(v);'
+		M "button 2: down, code 2" 'case NSEventTypeOtherMouseDown: type = DH_EV_MOUSE_DOWN; code = (uint32_t)e.buttonNumber;' 'case NSEventTypeOtherMouseDown: type = DH_EV_MOUSE_DOWN; code = 1;'
+		M "button 2: drag, code 2" 'case NSEventTypeOtherMouseDragged: type = DH_EV_MOUSE_DRAG; code = (uint32_t)e.buttonNumber;' 'case NSEventTypeOtherMouseDragged: type = DH_EV_MOUSE_DRAG; code = 1;'
+		M "button 2: up" 'case NSEventTypeOtherMouseUp: type = DH_EV_MOUSE_UP; code = (uint32_t)e.buttonNumber;' 'case NSEventTypeOtherMouseUp: type = DH_EV_MOUSE_UP; code = 1;'
+		M "random:" '		if (!held) return 0;' ''
+		M "random:" 'fl = e.isARepeat && held ? ' 'fl = (e.isARepeat && held) || e.isARepeat ? '
+		M "random:" '	else if (type == DH_EV_MOUSE_UP) st->buttons &= ~(1u << code);' ''
+		M "random:" '		if (c != DHI_CAPS && dhi_key_held(st, c)) {' '		if (0) {'
 		;;
 	esac
 done
