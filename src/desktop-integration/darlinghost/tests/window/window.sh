@@ -288,7 +288,7 @@ for s in "${SECTIONS[@]}"; do
 		mut win_test $W "frame: the size and scale asked for" '	if (!w->have_resize) return 0;
 ' ''
 		mut win_test $W "frame: a hostile tail counts as unread" 'if (dh_ring_avail(&w->ring, &n) != DH_OK) return 1;' '(void)dh_ring_avail(&w->ring, &n);'
-		mut win_test $W "frame: a RESIZE that is still unread" 'return (int32_t)(w->ring.seen - w->last_resize) <= 0;' 'return (int32_t)(w->ring.seen - w->last_resize) < 0;'
+		mut win_test $W "frame: a RESIZE that is still unread" 'if ((int32_t)(w->ring.seen - w->last_resize) > 0) {' 'if ((int32_t)(w->ring.seen - w->last_resize) >= 0) {'
 		mut win_test $W "frame: once the guest has read it" 'w->last_resize = at; w->have_resize = 1;' 'w->last_resize = at + 1; w->have_resize = 1;'
 		mut win_test $W "frame: a RESIZE that is still unread" 'done && ev->type == DH_EV_RESIZE' 'done && 0'
 		mut win_test $W "screen: the fixed offscreen screen" '1440, 900, 100, 60000,' '1440, 900, 100, 60,'
@@ -302,9 +302,9 @@ for s in "${SECTIONS[@]}"; do
 	pump(w);' '	pump(w);
 	usleep(3000);
 	dh_bell_wait(w->bell.rx, 0);'
-		mut win_life $W "seam: close() runs on the window's own queue" '	dispatch_async_f(w->q, w, final_close);' '	final_close(w);'
+		mut win_life $W "seam: close() runs on the window's own queue" '	dispatch_async_f(w->q, w, final_close);' '	dispatch_async_f(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), w, final_close);'
 		mut win_life $W "gap: a present 0 ms after a draw is not drawn yet" 'if (now < w->next_draw_ns) {' 'if (0) {'
-		mut win_life $W "gap: after a draw that took 20 ms" 'w->next_draw_ns = t0 + (dur > DHW_MIN_DRAW_GAP_NS ? dur : DHW_MIN_DRAW_GAP_NS);' 'w->next_draw_ns = t0 + DHW_MIN_DRAW_GAP_NS;'
+		mut win_life $W "gap: after a draw that took 20 ms" 'w->next_draw_ns = t1 + (dur > DHW_MIN_DRAW_GAP_NS ? dur : DHW_MIN_DRAW_GAP_NS);' 'w->next_draw_ns = t1 + DHW_MIN_DRAW_GAP_NS;'
 		mut win_life $W "seam: no draw starts after close" 'if (w->draw_due) {' 'if (w->draw_pending) {'
 		mut win_life $W "seam: a failing open gives its status" 'if ((st = w->seam->open(&sc, &w->draw))) goto fail;' 'w->seam->open(&sc, &w->draw);'
 		mut win_life $W "cycles: every cycle released" '	dh_region_destroy(&w->region);
@@ -314,10 +314,10 @@ for s in "${SECTIONS[@]}"; do
 	put(w);
 }
 
-typedef struct { dh_win' '	pump(w);
+// The window'"'"'s wake for a seam' '	pump(w);
 }
 
-typedef struct { dh_win'
+// The window'"'"'s wake for a seam'
 		;;
 	draw)
 		[ ${#SAN[@]} -eq 0 ] && export DH_BENCH=1 # timings are only taken without a sanitizer
@@ -428,10 +428,10 @@ typedef struct { dh_win'
 	put(w);
 }
 
-typedef struct { dh_win' '	pump(w);
+// The window'"'"'s wake for a seam' '	pump(w);
 }
 
-typedef struct { dh_win'
+// The window'"'"'s wake for a seam'
 		mutasan win_draw dh_window.c "the seam closed in close() under a draw (use after free)" '	dispatch_source_cancel(w->src);' '	if (w->seam->close) w->seam->close(w->draw); dispatch_source_cancel(w->src);'
 		;;
 	hostile)

@@ -217,8 +217,11 @@ static void test_frame_set(void) {
 	inject(&w, ev(DH_EV_RESIZE, 640, 480, 100)); n = read_events(&w, out, 1, 30000); // the RESIZE is the newest event, and the guest has read up to it
 	set_frame_s(&w, 640, 480, 100); inject(&w, ev(DH_EV_KEY_DOWN, 66, 0, 1)); n += read_events(&w, out + 1, 1, 30000);
 	CHECK("frame: once the guest has read it, none", n == 2 && out[0].type == DH_EV_RESIZE && out[1].type == DH_EV_KEY_DOWN);
+	gclose(&w, 1);
+	gopen(&w, 1, FOFF, 0, wb(800, 600, 1024, 768));
+	inject(&w, ev(DH_EV_RESIZE, 640, 480, 100)); n = read_events(&w, out, 1, 30000);
+	inject(&w, ev(DH_EV_KEY_DOWN, 66, 0, 1)); n += read_events(&w, out + 1, 1, 30000); // the provider has seen the guest's tail pass the RESIZE, and nobody has asked yet
 	int d0 = mc_disconnects();
-	inject(&w, ev(DH_EV_RESIZE, 320, 240, 100)); wait_until(head_ge3, &w, 30000); // a RESIZE in the ring that the guest has not read
 	w.reg->tail = 0x7fff0000u; // a tail that breaks the ring's rules counts as unread
 	set_frame_s(&w, 640, 480, 100);
 	uint64_t end = now_ms() + 30000; while (mc_disconnects() == d0 && now_ms() < end) usleep(500);
