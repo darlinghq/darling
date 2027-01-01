@@ -26,6 +26,21 @@ DH_HIDDEN int32_t dh_call_port(mach_port_t port, uint32_t pidversion, mach_msg_h
 // DH_E_HANDLE if this process closed the connection meanwhile. If it closed only the channel, a waiting call gets DH_E_DISCONNECTED: the
 // kind's client file must turn that into DH_E_HANDLE with its own count of the calls in a channel.
 DH_HIDDEN int32_t dh_call(uint32_t conn, mach_msg_header_t *q, uint32_t size, uint32_t n_desc, dh_reply_buf *m);
+// The same with a time limit of its own in milliseconds (dh_call is this with 10000; audio passes 3000, a kind whose request may honestly wait longer, vdec's START, more).
+//
+// A provider that HANGS (stopped, or stuck; not dead): a request with a reply that runs into its limit sends a CONN_PING with a reply right and waits for the answer 100 ms (the
+// core answers it itself, never behind a kind). Answered: the provider lives and only this request was slow: the caller gets DH_E_TIMEOUT for it alone, the connection is not marked.
+// Not answered: the connection is marked as NOT ANSWERING, and from then on every request with a reply, of every thread, returns DH_E_TIMEOUT at once, without a wait. The reply port
+// of the PING is kept; every later call first looks there without waiting. The answer has come: the mark is off, the call goes its normal way, and dh_conn_recoveries goes up by one.
+// A request that got DH_E_TIMEOUT may still have run (and what it created ends with the connection, or is destroyed when its late answer is seen). Only a request with a reply marks:
+// the timeout of a lock in shared memory, of a ring or of a wait with the caller's own time never does, and those calls go on while the connection is marked. A provider that is dead
+// gives DH_E_PROVIDER_GONE within milliseconds, also out of the marked state. No lock is held while waiting.
+DH_HIDDEN int32_t dh_call_ms(uint32_t conn, mach_msg_header_t *q, uint32_t size, uint32_t n_desc, dh_reply_buf *m, uint32_t ms);
+// How many times the connection has come back from the marked state (0 for an unknown or closed connection). Any thread, with or without locks of the caller, never waits and
+// never calls back into a kind: one atomic read when the connection is not marked; when it is, a short lock of the connection table's slot (never held while a lock of a kind is taken)
+// and a receive with timeout 0 that looks for the answered PING. Not for a real-time callback. A kind that must send its lost state again after a timeout asks this: a new value
+// says that the provider answers again.
+DH_HIDDEN uint32_t dh_conn_recoveries(uint32_t conn);
 
 // fork. A child has its parent's tables but none of its rights or mappings. Every entry point of the client files calls dh_fork_check BEFORE it takes any lock
 // (dh_client.c, dh_client_chan.c do; a kind's file that has locks of its own registers a reset with dh_fork_hook and its entry points reach dh_conn_check first). The first call

@@ -1,13 +1,13 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
 # Channel layer proof: channel_test.c against a provider with the test-only channel kinds, and a check that the shipped provider has none.
-# Usage: channel.sh [--host arm64|x86_64] [--asan | --tsan] [--quick] [--only "MODE..."]   modes: core caps mem call plain offscreen last disc find proc procq; --quick: 10 repetitions, not 20
+# Usage: channel.sh [--host arm64|x86_64] [--asan | --tsan] [--quick] [--only "MODE..."]   modes: core caps mem call plain offscreen last disc find proc procq stall stalldead; --quick: 10 repetitions, not 20
 # One line per case; exits 1 if a case failed or, without --only, if the number of cases is not the expected one.
 set -uo pipefail
-EXPECT=363 # --quick, no sanitizer; a sanitizer run adds 2
+EXPECT=412 # 363 + 49 of the stall modes (30 and 19): set by reading, not run
 D="$(cd "$(dirname "$0")/.." && pwd)"; REPO="$(cd "$D/../../.." && pwd)"; MLDR="$REPO/src/startup/mldr/macos"; MS="$MLDR/machsrv"
 . "$MLDR/host/host_arch.sh"
-ARCH=$HOST_ARCH; SAN=(); ROUNDS=20; MODES="core caps mem call plain offscreen last disc find proc procq"; ONLY=; ORPHAN=
+ARCH=$HOST_ARCH; SAN=(); ROUNDS=20; MODES="core caps mem call plain offscreen last disc find proc procq stall stalldead"; ONLY=; ORPHAN=
 usage() { echo 'usage: channel.sh [--host arm64|x86_64] [--asan | --tsan] [--quick] [--only "MODE..."]' >&2; exit 2; }
 while [ $# -gt 0 ]; do
 	case "$1" in

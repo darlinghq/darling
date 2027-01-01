@@ -6,7 +6,7 @@
 
 #define IN_CONN(id) ((id) >= DH_ID_CONN_FIRST && (id) <= DH_ID_CONN_LAST)
 DH_STATIC_ASSERT(IN_CONN(DH_MSG_CONNECT) && IN_CONN(DH_MSG_DISCONNECT) && IN_CONN(DH_MSG_TEST_DRIVER) && IN_CONN(DH_MSG_PING) && IN_CONN(DH_MSG_CONN_PING), conn_requests_in_block);
-DH_STATIC_ASSERT(IN_CONN(DH_MSG_CONNECT_REPLY) && IN_CONN(DH_MSG_PING_REPLY), conn_replies_in_block);
+DH_STATIC_ASSERT(IN_CONN(DH_MSG_CONNECT_REPLY) && IN_CONN(DH_MSG_PING_REPLY) && IN_CONN(DH_MSG_CONN_PING_REPLY), conn_replies_in_block);
 
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)

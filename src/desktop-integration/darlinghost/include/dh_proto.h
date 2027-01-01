@@ -28,11 +28,13 @@
 #define DH_MSG_DISCONNECT 1001     /* to the connection port */
 #define DH_MSG_TEST_DRIVER 1002    /* launcher to provider, once, only with --test */
 #define DH_MSG_PING 1003           /* empty; the launcher's check that the provider is up */
-#define DH_MSG_CONN_PING 1004      /* to the connection port, empty, no reply: the client's liveness probe, dropped */
+#define DH_MSG_CONN_PING 1004      /* to the connection port, empty: the client's liveness probe. Without a reply right it is dropped; with a send-once reply right the
+                                    * core answers it itself, at once, with DH_MSG_CONN_PING_REPLY, never behind a kind (the client's check that a slow provider still answers) */
 #define DH_MSG_DOORBELL 1005       /* to a doorbell port (dh_bell.h), either direction, empty, no reply; not a request: no schema row, no handler */
 #define DH_MSG_DISCONNECTED 1190   /* provider to the client's own port, header only: the provider ended the connection by policy */
 #define DH_MSG_CONNECT_REPLY 1100  /* carries a send right to the new connection port */
 #define DH_MSG_PING_REPLY 1103
+#define DH_MSG_CONN_PING_REPLY 1104 /* empty; the answer to a CONN_PING that carried a reply right */
 
 typedef struct { uint32_t api_version, flags; } dh_connect_body;
 typedef struct { int32_t status; uint32_t provider_version, provider_mode; } dh_connect_reply_body;
@@ -45,6 +47,7 @@ typedef struct { mach_msg_header_t h; } dh_msg_disconnect;
 typedef struct { mach_msg_header_t h; } dh_msg_ping;
 typedef struct { mach_msg_header_t h; } dh_msg_ping_reply;
 typedef struct { mach_msg_header_t h; } dh_msg_conn_ping;
+typedef struct { mach_msg_header_t h; } dh_msg_conn_ping_reply;
 typedef struct { mach_msg_header_t h; } dh_msg_doorbell;
 typedef struct { mach_msg_header_t h; } dh_msg_disconnected;
 typedef struct { mach_msg_header_t h; dh_test_driver_body body; } dh_msg_test_driver;
@@ -56,7 +59,7 @@ DH_STATIC_ASSERT(sizeof(dh_msg_connect_reply) == 52, msg_connect_reply);
 DH_STATIC_ASSERT(sizeof(dh_msg_disconnect) == 24, msg_disconnect);
 DH_STATIC_ASSERT(sizeof(dh_msg_test_driver) == 28, msg_test_driver);
 DH_STATIC_ASSERT(sizeof(dh_msg_disconnected) == 24, msg_disconnected);
-DH_STATIC_ASSERT(sizeof(dh_msg_ping) == 24 && sizeof(dh_msg_ping_reply) == 24 && sizeof(dh_msg_conn_ping) == 24, msg_ping);
+DH_STATIC_ASSERT(sizeof(dh_msg_ping) == 24 && sizeof(dh_msg_ping_reply) == 24 && sizeof(dh_msg_conn_ping) == 24 && sizeof(dh_msg_conn_ping_reply) == 24, msg_ping);
 DH_STATIC_ASSERT(sizeof(dh_msg_doorbell) == 24, msg_doorbell);
 
 // The largest reply a channel kind can have: header, descriptor count, 24 port descriptors, 256 bytes of body.
@@ -78,6 +81,7 @@ static const dh_msg_schema dh_schema[] = {
 	{ DH_MSG_CONN_PING, DH_PORT_CONNECTION, sizeof(dh_msg_conn_ping), 0, 0 },
 	{ DH_MSG_CONNECT_REPLY, DH_PORT_REPLY, sizeof(dh_msg_connect_reply), 1, 1 },
 	{ DH_MSG_PING_REPLY, DH_PORT_REPLY, sizeof(dh_msg_ping_reply), 0, 0 },
+	{ DH_MSG_CONN_PING_REPLY, DH_PORT_REPLY, sizeof(dh_msg_conn_ping_reply), 0, 0 },
 	{ DH_MSG_DISCONNECTED, DH_PORT_CLIENT, sizeof(dh_msg_disconnected), 0, 0 },
 };
 

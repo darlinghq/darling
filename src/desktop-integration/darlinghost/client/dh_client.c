@@ -24,7 +24,10 @@ extern mach_port_t bootstrap_port;
 #define CALL_MS 10000
 #define SLOT_BITS 8
 enum { S_FREE, S_RESERVED, S_LIVE };
-static struct slot { uint32_t gen, state, pidversion; int dead, notice; mach_port_t port, client; } tab[SLOTS]; // notice: the provider said it ended the connection
+static struct slot { uint32_t gen, state, pidversion; int dead, notice; mach_port_t port, client; int stalled; mach_port_t probe; } tab[SLOTS]; // notice: the provider said it ended the connection; stalled: see dh_call_ms, probe: the reply port of the PING that is waiting for its answer
+// Mirror of the slot for dh_conn_recoveries, which takes no lock while the connection is not marked: g_handle the live handle (0: none), g_stalled the mark, g_recov the count of recoveries.
+static uint32_t g_handle[SLOTS], g_stalled[SLOTS], g_recov[SLOTS];
+#define PING_MS 100 // how long a request that timed out waits for the answer to the PING
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 #ifdef DH_TEST_COUNTERS
 uint32_t dh_test_lookups; // test only: number of bootstrap lookups made
@@ -75,7 +78,7 @@ void dh_fork_check(void)
 			__atomic_fetch_add(&dh_test_fork_resets, 1, __ATOMIC_RELAXED);
 #endif
 			mu = fresh; // no other thread of this process exists that could hold it: a lock of the parent's copy may be held for ever
-			for (int i = 0; i < SLOTS; i++) { uint32_t g = tab[i].gen; tab[i] = (struct slot){ .gen = g }; } // the parent's ports are not released, the generation stays
+			for (int i = 0; i < SLOTS; i++) { uint32_t g = tab[i].gen; tab[i] = (struct slot){ .gen = g }; g_handle[i] = g_stalled[i] = g_recov[i] = 0; } // the parent's ports (the kept PING ports too) are not released, the generation stays
 #ifdef DH_HOST_SIDE
 			resolve_called = 0; host_svc = MACH_PORT_NULL;
 #endif
@@ -235,12 +238,12 @@ static int reply_ok(dh_reply_buf *m, uint32_t pidversion, int32_t id, uint32_t s
 static uint64_t now_ns(void) { mach_timebase_info_data_t tb; mach_timebase_info(&tb); return mach_absolute_time() * tb.numer / tb.denom; }
 static mach_msg_timeout_t left_ms(uint64_t end) { uint64_t t = now_ns(); return t >= end ? 0 : (mach_msg_timeout_t)((end - t + 999999) / 1000000); }
 
-int32_t dh_call_port(mach_port_t port, uint32_t pidversion, mach_msg_header_t *q, uint32_t size, uint32_t n_desc, dh_reply_buf *m)
+static int32_t call_port_ms(mach_port_t port, uint32_t pidversion, mach_msg_header_t *q, uint32_t size, uint32_t n_desc, dh_reply_buf *m, uint32_t ms)
 {
 	mach_port_t rp = MACH_PORT_NULL;
 	int32_t r = DH_E_PROVIDER;
 	uint32_t n, id = (uint32_t)q->msgh_id + 100;
-	uint64_t end = now_ns() + CALL_MS * 1000000ull;
+	uint64_t end = now_ns() + ms * 1000000ull;
 	mach_msg_port_descriptor_t *d = descs(q, &n);
 	kern_return_t kr = size + sizeof(mach_msg_audit_trailer_t) > sizeof *m || mach_port_allocate(self(), MACH_PORT_RIGHT_RECEIVE, &rp) ? KERN_RESOURCE_SHORTAGE : KERN_SUCCESS;
 	if (!kr) {
@@ -277,6 +280,8 @@ int32_t dh_call_port(mach_port_t port, uint32_t pidversion, mach_msg_header_t *q
 	return r;
 }
 
+int32_t dh_call_port(mach_port_t port, uint32_t pidversion, mach_msg_header_t *q, uint32_t size, uint32_t n_desc, dh_reply_buf *m) { return call_port_ms(port, pidversion, q, size, n_desc, m, CALL_MS); }
+
 // What a call returns whose connection ended under it: DH_E_HANDLE if this process closed it, as darlinghost.h promises, otherwise r.
 static int32_t ended(uint32_t conn, int32_t r, int dead)
 {
@@ -288,14 +293,93 @@ static int32_t ended(uint32_t conn, int32_t r, int dead)
 	return s ? r : DH_E_HANDLE;
 }
 
-int32_t dh_call(uint32_t conn, mach_msg_header_t *q, uint32_t size, uint32_t n_desc, dh_reply_buf *m)
+// Under mu: the answer to the PING of a marked connection, looked for without waiting. A valid one (id, size, sender) ends the mark and counts a recovery; the notification
+// that the send-once right died means the provider is dead (dead gets set, the next call says so); anything else is destroyed.
+static void probe_poll(struct slot *s)
+{
+	if (!s->stalled || s->probe == MACH_PORT_NULL) return;
+	dh_reply_buf m; uint32_t i = (uint32_t)(s - tab);
+	for (int k = 0; k < 64; k++) {
+		kern_return_t kr = mach_msg(&m.h, MACH_RCV_MSG | MACH_RCV_TIMEOUT | MACH_RCV_TRAILER_TYPE(MACH_MSG_TRAILER_FORMAT_0) | MACH_RCV_TRAILER_ELEMENTS(MACH_RCV_TRAILER_AUDIT), 0, sizeof m, s->probe, 0, MACH_PORT_NULL);
+		if (kr == MACH_RCV_TOO_LARGE) continue;
+		if (kr) return;
+		const mach_msg_audit_trailer_t *t = (const mach_msg_audit_trailer_t *)(m.b + ((m.h.msgh_size + 3) & ~3u));
+		int ok = m.h.msgh_id == DH_MSG_CONN_PING_REPLY && m.h.msgh_size == sizeof(dh_msg_conn_ping_reply) && !(m.h.msgh_bits & MACH_MSGH_BITS_COMPLEX) &&
+		         t->msgh_trailer_type == MACH_MSG_TRAILER_FORMAT_0 && t->msgh_trailer_size >= sizeof *t && t->msgh_audit.val[7] == s->pidversion;
+		if (m.h.msgh_id == MACH_NOTIFY_SEND_ONCE || m.h.msgh_id == MACH_NOTIFY_DEAD_NAME) s->dead = 1;
+		mach_msg_destroy(&m.h);
+		if (ok) {
+			drop_recv(s->probe); s->probe = MACH_PORT_NULL; s->stalled = 0;
+			__atomic_store_n(&g_stalled[i], 0, __ATOMIC_RELEASE); __atomic_fetch_add(&g_recov[i], 1, __ATOMIC_ACQ_REL);
+			return;
+		}
+	}
+}
+// Under mu: a marked connection without a PING in flight sends a new one, with timeout 0 (a full queue: the next call tries again).
+static void probe_send(struct slot *s)
+{
+	if (!s->stalled || s->probe != MACH_PORT_NULL || s->dead) return;
+	mach_port_t rp;
+	if (mach_port_allocate(self(), MACH_PORT_RIGHT_RECEIVE, &rp)) return;
+	mach_msg_header_t h = { 0 };
+	h.msgh_bits = MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, MACH_MSG_TYPE_MAKE_SEND_ONCE);
+	h.msgh_size = sizeof h; h.msgh_remote_port = s->port; h.msgh_local_port = rp; h.msgh_id = DH_MSG_CONN_PING;
+	kern_return_t kr = mach_msg(&h, MACH_SEND_MSG | MACH_SEND_TIMEOUT, sizeof h, 0, MACH_PORT_NULL, 0, MACH_PORT_NULL);
+	if (!kr) { s->probe = rp; return; }
+	if (kr == MACH_SEND_INVALID_DEST) s->dead = 1;
+	if (kr == MACH_SEND_TIMED_OUT) { drop_send(h.msgh_remote_port); if (MACH_MSGH_BITS_LOCAL(h.msgh_bits) == MACH_MSG_TYPE_MOVE_SEND_ONCE) drop_send(h.msgh_local_port); }
+	drop_recv(rp);
+}
+
+// A request with a reply timed out, no lock held: ask whether the provider answers at all (see dh_call_ms). 0: it does, only this request was slow. 1: it does not, the
+// connection is marked now (and keeps the PING's reply port for the later calls). -1: the port is dead.
+static int ask_provider(uint32_t conn, mach_port_t port)
+{
+	mach_port_t rp; dh_reply_buf m;
+	if (mach_port_allocate(self(), MACH_PORT_RIGHT_RECEIVE, &rp)) rp = MACH_PORT_NULL;
+	kern_return_t kr = KERN_FAILURE; int answered = 0;
+	if (rp != MACH_PORT_NULL) {
+		mach_msg_header_t h = { 0 };
+		h.msgh_bits = MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, MACH_MSG_TYPE_MAKE_SEND_ONCE);
+		h.msgh_size = sizeof h; h.msgh_remote_port = port; h.msgh_local_port = rp; h.msgh_id = DH_MSG_CONN_PING;
+		kr = mach_msg(&h, MACH_SEND_MSG | MACH_SEND_TIMEOUT, sizeof h, 0, MACH_PORT_NULL, 0, MACH_PORT_NULL);
+		if (kr == MACH_SEND_TIMED_OUT) { drop_send(h.msgh_remote_port); if (MACH_MSGH_BITS_LOCAL(h.msgh_bits) == MACH_MSG_TYPE_MOVE_SEND_ONCE) drop_send(h.msgh_local_port); }
+		if (kr == MACH_SEND_INVALID_DEST) { drop_recv(rp); return -1; }
+		if (!kr) {
+			uint64_t end = now_ns() + (uint64_t)PING_MS * 1000000ull;
+			kern_return_t rk;
+			while ((rk = mach_msg(&m.h, MACH_RCV_MSG | MACH_RCV_TIMEOUT | MACH_RCV_INTERRUPT | MACH_RCV_TRAILER_TYPE(MACH_MSG_TRAILER_FORMAT_0) | MACH_RCV_TRAILER_ELEMENTS(MACH_RCV_TRAILER_AUDIT),
+			                      0, sizeof m, rp, left_ms(end), MACH_PORT_NULL)) == MACH_RCV_INTERRUPTED) ;
+			if (!rk) {
+				const mach_msg_audit_trailer_t *t = (const mach_msg_audit_trailer_t *)(m.b + ((m.h.msgh_size + 3) & ~3u));
+				answered = m.h.msgh_id == DH_MSG_CONN_PING_REPLY && m.h.msgh_size == sizeof(dh_msg_conn_ping_reply) && t->msgh_trailer_type == MACH_MSG_TRAILER_FORMAT_0 && t->msgh_trailer_size >= sizeof *t;
+				int gone = m.h.msgh_id == MACH_NOTIFY_SEND_ONCE || m.h.msgh_id == MACH_NOTIFY_DEAD_NAME;
+				mach_msg_destroy(&m.h);
+				if (gone) { drop_recv(rp); return -1; }
+			}
+		}
+	}
+	pthread_mutex_lock(&mu);
+	struct slot *s = find(conn);
+	if (s && answered) { pthread_mutex_unlock(&mu); drop_recv(rp); return 0; }
+	if (s && !s->stalled) {
+		s->stalled = 1; __atomic_store_n(&g_stalled[s - tab], 1, __ATOMIC_RELEASE);
+		if (!kr && !answered && rp != MACH_PORT_NULL) { s->probe = rp; rp = MACH_PORT_NULL; } // the PING is in flight: its port is kept
+	}
+	pthread_mutex_unlock(&mu);
+	drop_recv(rp);
+	return answered ? 0 : 1;
+}
+
+int32_t dh_call_ms(uint32_t conn, mach_msg_header_t *q, uint32_t size, uint32_t n_desc, dh_reply_buf *m, uint32_t ms)
 {
 	dh_fork_check();
 	mach_port_t port = MACH_PORT_NULL;
 	uint32_t pv = 0;
 	pthread_mutex_lock(&mu);
 	struct slot *s = find(conn);
-	int32_t r = !s ? DH_E_HANDLE : s->notice ? DH_E_DISCONNECTED : s->dead ? DH_E_PROVIDER_GONE : DH_OK;
+	if (s && s->stalled && !s->dead && !s->notice) { probe_poll(s); if (s->stalled) probe_send(s); } // a marked connection: has the answer come?
+	int32_t r = !s ? DH_E_HANDLE : s->notice ? DH_E_DISCONNECTED : s->dead ? DH_E_PROVIDER_GONE : s->stalled ? DH_E_TIMEOUT : DH_OK;
 	if (!r) { // a reference of our own, so a dh_disconnect on another thread cannot free the name under us
 		if (mach_port_mod_refs(self(), s->port, MACH_PORT_RIGHT_SEND, 1)) { s->dead = 1; r = lost(s); } // the port has died
 		else { port = s->port; pv = s->pidversion; }
@@ -307,7 +391,8 @@ int32_t dh_call(uint32_t conn, mach_msg_header_t *q, uint32_t size, uint32_t n_d
 		for (uint32_t i = 0; i < n; i++) if (d[i].disposition == MACH_MSG_TYPE_MOVE_SEND && MACH_PORT_VALID(d[i].name)) drop_send(d[i].name);
 		return r;
 	}
-	r = dh_call_port(port, pv, q, size, n_desc, m);
+	r = call_port_ms(port, pv, q, size, n_desc, m, ms);
+	if (r == DH_E_TIMEOUT) { int a = ask_provider(conn, port); if (a < 0) r = DH_CALL_DEAD_PORT; } // the PING first: slow is not hanging
 	drop_send(port);
 	if (r == DH_CALL_DEAD_PORT || r == DH_E_PROVIDER_GONE) return ended(conn, DH_E_PROVIDER_GONE, r == DH_CALL_DEAD_PORT);
 	if (r) return r == DH_E_TIMEOUT ? ended(conn, r, 0) : r;
@@ -317,6 +402,22 @@ int32_t dh_call(uint32_t conn, mach_msg_header_t *q, uint32_t size, uint32_t n_d
 	mach_msg_destroy(&m->h);
 	if (st == DH_E_DISCONNECTED) return ended(conn, st, 0);
 	return st < 0 && st >= DH_E_PROVIDER_GONE ? st : DH_E_PROVIDER;
+}
+int32_t dh_call(uint32_t conn, mach_msg_header_t *q, uint32_t size, uint32_t n_desc, dh_reply_buf *m) { return dh_call_ms(conn, q, size, n_desc, m, CALL_MS); }
+
+uint32_t dh_conn_recoveries(uint32_t conn)
+{
+	uint32_t i = conn & ((1u << SLOT_BITS) - 1), n;
+	dh_fork_check();
+	if (i >= SLOTS || __atomic_load_n(&g_handle[i], __ATOMIC_ACQUIRE) != conn) return 0;
+	if (__atomic_load_n(&g_stalled[i], __ATOMIC_ACQUIRE)) {
+		pthread_mutex_lock(&mu);
+		struct slot *s = find(conn);
+		if (s) { probe_poll(s); if (s->stalled) probe_send(s); }
+		pthread_mutex_unlock(&mu);
+	}
+	n = __atomic_load_n(&g_recov[i], __ATOMIC_ACQUIRE);
+	return __atomic_load_n(&g_handle[i], __ATOMIC_ACQUIRE) == conn ? n : 0;
 }
 
 int32_t dh_connect(uint32_t api_version, uint32_t flags, uint32_t *conn, uint32_t *provider_version, uint32_t *provider_mode)
@@ -364,8 +465,9 @@ int32_t dh_connect(uint32_t api_version, uint32_t flags, uint32_t *conn, uint32_
 	*provider_version = rep->body.provider_version; *provider_mode = rep->body.provider_mode;
 	pthread_mutex_lock(&mu);
 	tab[idx].gen = (tab[idx].gen + 1) & 0xFFFFFFu ? (tab[idx].gen + 1) & 0xFFFFFFu : 1;
-	tab[idx].state = S_LIVE; tab[idx].dead = tab[idx].notice = 0; tab[idx].pidversion = pv; tab[idx].port = cport; tab[idx].client = client;
+	tab[idx].state = S_LIVE; tab[idx].dead = tab[idx].notice = tab[idx].stalled = 0; tab[idx].probe = MACH_PORT_NULL; tab[idx].pidversion = pv; tab[idx].port = cport; tab[idx].client = client;
 	*conn = handle_of(idx);
+	__atomic_store_n(&g_stalled[idx], 0, __ATOMIC_RELEASE); __atomic_store_n(&g_recov[idx], 0, __ATOMIC_RELEASE); __atomic_store_n(&g_handle[idx], *conn, __ATOMIC_RELEASE);
 	pthread_mutex_unlock(&mu);
 	idx = SLOTS; cport = client = MACH_PORT_NULL; r = DH_OK; // now owned by the table
 	goto out;
@@ -390,8 +492,11 @@ int32_t dh_disconnect(uint32_t conn)
 	poll_notice(s); // before the slot is freed: a connection the provider ended by policy is still told as that
 	mach_port_t port = s->port, client = s->client;
 	int dead = s->dead || s->notice, told = s->notice;
-	s->state = S_FREE; s->port = s->client = MACH_PORT_NULL; // the generation advances at the next connect, so this handle is stale at once
+	mach_port_t probe = s->probe;
+	__atomic_store_n(&g_handle[s - tab], 0, __ATOMIC_RELEASE);
+	s->state = S_FREE; s->port = s->client = s->probe = MACH_PORT_NULL; s->stalled = 0; // the generation advances at the next connect, so this handle is stale at once
 	pthread_mutex_unlock(&mu);
+	drop_recv(probe);
 	dh_cchan_drop_conn(conn);
 	kern_return_t kr = dead ? MACH_SEND_INVALID_DEST : send_simple(port, DH_MSG_DISCONNECT);
 	drop_send(port); drop_recv(client);

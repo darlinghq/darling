@@ -207,7 +207,8 @@ static void on_conn_msg(struct conn *c)
 	if (big) { notify_disconnected(c); teardown(c, "malformed message"); }
 	if (!h || c->dying) { if (h) mach_msg_destroy(h); return; }
 	if (!schema_ok(h, DH_PORT_CONNECTION)) { mach_msg_destroy(h); notify_disconnected(c); teardown(c, "malformed message"); return; } // a flood of them would cost every client
-	int disconnect = h->msgh_id == DH_MSG_DISCONNECT; // CONN_PING is dropped
+	int disconnect = h->msgh_id == DH_MSG_DISCONNECT; // CONN_PING is dropped, unless it carries a send-once reply right: the core answers that itself, here, never through a kind
+	if (h->msgh_id == DH_MSG_CONN_PING && MACH_MSGH_BITS_REMOTE(h->msgh_bits) == MACH_MSG_TYPE_PORT_SEND_ONCE) { dh_msg_conn_ping_reply r = { 0 }; dh_reply_to(&r.h, h, DH_MSG_CONN_PING_REPLY, sizeof r); }
 	int bad = h->msgh_id > DH_ID_CONN_LAST && dh_chan_request(&c->o, h);
 	mach_msg_destroy(h); // what is left; a reply right attached to a DISCONNECT or CONN_PING is destroyed, not answered
 	if (bad) { notify_disconnected(c); teardown(c, "malformed message"); }

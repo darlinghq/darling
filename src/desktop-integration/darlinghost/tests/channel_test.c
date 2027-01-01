@@ -1090,6 +1090,69 @@ static uint32_t provider_pidversion(void)
 	drop_recv(rp); return pv;
 }
 
+
+// A provider that HANGS (stopped with SIGSTOP by its pid, never a process of someone else): the first call runs into its limit, the next ones return at once, everything is back
+// after SIGCONT; a slow request does not mark the connection while the provider still answers the PING; a provider that is killed while stopped gives PROVIDER_GONE.
+static uint32_t st_c, st_h; static pthread_mutex_t st_lock = PTHREAD_MUTEX_INITIALIZER; static atomic_int st_bad, st_done;
+static int32_t ctl_op_ms(uint32_t c, uint32_t ms, uint32_t op, uint32_t a) { dh_reply_buf m; tk_ctl q = { .h = { .msgh_size = sizeof q, .msgh_id = TK_BASE + TK_CTL }, .body = { st_h, op, a, 0 } }; int32_t r = dh_call_ms(c, &q.h, sizeof(tk_ctl_rep), 0, &m, ms); if (!r) mach_msg_destroy(&m.h); return r; }
+static int32_t ctl_ms(uint32_t c, uint32_t ms) { return ctl_op_ms(c, ms, TK_ECHO, 7); }
+static void *st_timeouts(void *a) { long t0 = now_ms(); for (int i = 0; i < 50 && now_ms() - t0 < 3000; i++) if (ctl_ms(st_c, 1000) != DH_E_TIMEOUT) atomic_fetch_add(&st_bad, 1); if (now_ms() - t0 > 1000) atomic_fetch_add(&st_bad, 1); atomic_fetch_add(&st_done, 1); return a; }
+static void *st_locked(void *a) { for (int i = 0; i < 200; i++) { pthread_mutex_lock(&st_lock); (void)dh_conn_recoveries(st_c); pthread_mutex_unlock(&st_lock); } atomic_fetch_add(&st_done, 1); return a; }
+static void *st_locked2(void *a) { for (int i = 0; i < 200; i++) { pthread_mutex_lock(&st_lock); (void)ctl_ms(st_c, 1000); pthread_mutex_unlock(&st_lock); } atomic_fetch_add(&st_done, 1); return a; }
+static void t_stall(uint32_t pv, int killed)
+{
+	char e[16]; uint32_t v, md; dh_reply_buf m; long t;
+	bootstrap_port = S.service; snprintf(e, sizeof e, "%u", pv); setenv("DH_PROVIDER_PIDVERSION", e, 1); setenv("DH_PROVIDER_MODE", "test", 1); setenv("DH_PROVIDER_SERVICE", "org.darlinghq.host.test", 1);
+	pthread_t th; pthread_create(&th, 0, pump, 0); int r = dh_host_resolve(); stop = 1; pthread_join(th, 0);
+	expect("resolve and connect", r || dh_connect(DH_API_VERSION, 0, &st_c, &v, &md), 0);
+	uint32_t rs = sizeof(tk_open_rep), nd = TK_OPEN_REP_DESC;
+	call_req(); expect("a channel to call on", dh_call(st_c, &B.h, rs, nd, &m), DH_OK); st_h = ((const uint32_t *)dh_reply_body(&m, nd))[1]; mach_msg_destroy(&m.h);
+	expect("a healthy call", ctl_ms(st_c, 3000), DH_OK); expect("no recovery yet", dh_conn_recoveries(st_c), 0);
+	{ mach_port_t raw = dial().conn, rp = recv_right(); post(raw, DH_MSG_CONN_PING, 24, 0, rp); // a CONN_PING with a reply right: the core answers it itself
+	  kern_return_t kr = mach_msg(&B.h, MACH_RCV_MSG | MACH_RCV_TIMEOUT, 0, sizeof B, rp, 2000, 0);
+	  expect("a CONN_PING with a reply right is answered by the core (id 1104, 24 bytes)", kr ? -1 : B.h.msgh_id == DH_MSG_CONN_PING_REPLY && B.h.msgh_size == 24, 1); drop_recv(rp);
+	  rp = recv_right(); post(raw, DH_MSG_CONN_PING, 24, 0, MACH_PORT_NULL); // without one it is dropped, as before
+	  expect("a CONN_PING without a reply right is dropped, the connection lives", ctl(raw, 0, TK_ECHO, 0) != NONE, 1); drop_recv(rp); }
+	// a slow request, the provider still answers the PING: only this call gets DH_E_TIMEOUT, the connection is not marked
+	t = now_ms(); int32_t st = ctl_op_ms(st_c, 400, TK_LATE, 1200000); // the kind answers after 1.2 s, off the main queue
+	expect("a slow request: DH_E_TIMEOUT", st, DH_E_TIMEOUT); expect("a slow request: after its own limit", now_ms() - t >= 390 && now_ms() - t < 900, 1);
+	t = now_ms(); expect("a slow request: the next call is not marked, it goes through at once", ctl_ms(st_c, 3000), DH_OK); expect("a slow request: and at once", now_ms() - t < 600, 1);
+	expect("a slow request: no recovery counted", dh_conn_recoveries(st_c), 0);
+	usleep(1300000); // the late answer arrives and is dropped
+	int before = my_refs();
+	// the provider hangs
+	freeze(); t = now_ms(); expect("hanging: the first call runs into its limit", ctl_ms(st_c, 1000), DH_E_TIMEOUT);
+	long d = now_ms() - t; expect("hanging: the first call took its limit and the PING's wait", d >= 950 && d < 1700, 1);
+	t = now_ms(); int bad = 0; for (int i = 0; i < 1000; i++) { if (now_ms() - t > 3000) { bad += 1000 - i; break; } bad += ctl_ms(st_c, 1000) != DH_E_TIMEOUT; } d = now_ms() - t; // a call that waits ends the loop
+	expect("hanging: 1000 more calls all DH_E_TIMEOUT", bad, 0); expect("hanging: and together in well under a second", d < 1000, 1);
+	pthread_t ts[8]; atomic_store(&st_bad, 0); atomic_store(&st_done, 0); t = now_ms();
+	for (int i = 0; i < 8; i++) pthread_create(&ts[i], 0, st_timeouts, 0);
+	for (int i = 0; i < 8; i++) pthread_join(ts[i], 0);
+	expect("hanging: 8 threads at once, 50 calls each, none waits", atomic_load(&st_bad) + (now_ms() - t > 1500), 0);
+	expect("hanging: calls with a reply to another connection's handle still say DH_E_HANDLE at once", ctl_ms(st_c + 7, 1000), DH_E_HANDLE);
+	if (killed) { // killed while stopped
+		kill(prov, SIGKILL); int ws = 0; waitpid(prov, &ws, 0); prov = 0; t = now_ms(); int32_t gone = ctl_ms(st_c, 1000); d = now_ms() - t;
+		expect("killed while stopped: DH_E_PROVIDER_GONE", gone, DH_E_PROVIDER_GONE); expect("killed while stopped: in milliseconds", d < 300, 1);
+		expect("killed while stopped: and stays so", ctl_ms(st_c, 1000), DH_E_PROVIDER_GONE); return;
+	}
+	// fork while marked: the child has no connection of the parent's and no mark
+	pid_t f = fork();
+	if (!f) { t = now_ms(); int ok = ctl_ms(st_c, 1000) == DH_E_HANDLE && dh_conn_recoveries(st_c) == 0 && now_ms() - t < 300; _exit(ok ? 0 : 1); }
+	int ws = 0; waitpid(f, &ws, 0); expect("fork while marked: the child has no mark and no connection", WIFEXITED(ws) ? WEXITSTATUS(ws) : 99, 0);
+	// a lock of the caller's own around dh_conn_recoveries and around dh_call: no deadlock, marked or not
+	atomic_store(&st_done, 0); pthread_create(&ts[0], 0, st_locked, 0); pthread_create(&ts[1], 0, st_locked2, 0); pthread_join(ts[0], 0); pthread_join(ts[1], 0);
+	expect("a lock of the caller around dh_conn_recoveries and around dh_call: nobody waits for ever", atomic_load(&st_done), 2);
+	// a second connection is closed while marked: at once, nothing left
+	uint32_t c2 = 0; thaw(); usleep(200000); expect("second connection", dh_connect(DH_API_VERSION, 0, &c2, &v, &md), 0);
+	freeze(); (void)ctl_ms(c2, 300); expect("second connection hangs too", ctl_ms(c2, 300), DH_E_TIMEOUT);
+	t = now_ms(); expect("dh_disconnect while marked: DH_OK", dh_disconnect(c2), DH_OK); expect("dh_disconnect while marked: at once", now_ms() - t < 300, 1);
+	// back
+	thaw(); t = now_ms(); int back = -1; for (int i = 0; i < 300 && back; i++) { back = ctl_ms(st_c, 1000); if (back) usleep(10000); } d = now_ms() - t;
+	expect("after SIGCONT: the calls work again", back, 0); expect("after SIGCONT: within a second", d < 1000, 1);
+	expect("after SIGCONT: one recovery counted", dh_conn_recoveries(st_c), 1); expect("after SIGCONT: and it stays one", dh_conn_recoveries(st_c), 1);
+	expect("after SIGCONT: references (drift)", my_refs() - before, 0);
+}
+
 int main(int argc, char **argv)
 {
 	if (argc == 4 && !strcmp(argv[1], "--die")) return die_main(argv[2], (uint32_t)atoi(argv[3]));
@@ -1116,7 +1179,7 @@ int main(int argc, char **argv)
 	for (int i = 0; i < 20 && strcmp(mode, "last"); i++) { conn_t c = dial(); destroy(c.conn, open1(c.conn, 0)); hangup(&c); } // warm-up
 	if (!strcmp(mode, "core")) { t_flags("a --test", DH_MODE_TEST | DH_MODE_OFFSCREEN); t_basic(); t_late(); t_undelivered(); t_rights(); t_plain_reply(); t_odd(); t_pinned(); t_teardown(); }
 	else if (!strcmp(mode, "caps")) t_caps(); else if (!strcmp(mode, "mem")) t_mem(); else if (!strcmp(mode, "call")) t_call(pv); else if (!strcmp(mode, "last")) t_last(); else if (!strcmp(mode, "disc")) t_disc(); else if (!strcmp(mode, "find")) t_find(1); else if (!strcmp(mode, "proc")) t_proc(); else if (!strcmp(mode, "procq")) t_procq();
-	else if (!strcmp(mode, "plain")) { t_flags("a plain", 0); t_find(0); t_plain_proc(); } else if (!strcmp(mode, "offscreen")) t_flags("an --offscreen", DH_MODE_OFFSCREEN); else return on_kill(0), 2;
+	else if (!strcmp(mode, "stall")) t_stall(pv, 0); else if (!strcmp(mode, "stalldead")) t_stall(pv, 1); else if (!strcmp(mode, "plain")) { t_flags("a plain", 0); t_find(0); t_plain_proc(); } else if (!strcmp(mode, "offscreen")) t_flags("an --offscreen", DH_MODE_OFFSCREEN); else return on_kill(0), 2;
 	if (prov > 0) { int st = 0, alive = waitpid(prov, &st, WNOHANG) == 0; if (alive) { kill(prov, SIGKILL); waitpid(prov, &st, 0); } prov = 0; expect("the provider lived through everything", alive, 1); }
 	printf("CASES %d fails=%d\n", ncases, fails);
 	return fails != 0;
