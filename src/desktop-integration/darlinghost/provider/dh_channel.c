@@ -10,7 +10,13 @@
 #ifdef DH_TEST_KIND
 extern const dh_channel_ops dh_test_kind, dh_test_kind2, dh_region_kind;
 #endif
+#ifdef DH_KIND_AUDIO
+extern const dh_channel_ops dh_audio_kind;
+#endif
 static const dh_channel_ops *const kinds[] = {
+#ifdef DH_KIND_AUDIO
+	&dh_audio_kind,
+#endif
 #ifdef DH_TEST_KIND
 	&dh_test_kind, &dh_test_kind2, &dh_region_kind,
 #endif
