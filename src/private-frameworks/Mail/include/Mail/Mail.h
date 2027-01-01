@@ -255,7 +255,7 @@ MAIL_EXPORT @interface MFLibrary : NSObject @end
 MAIL_EXPORT @interface MFLibraryMessageWriter : NSObject @end
 MAIL_EXPORT @interface MFLibraryUpgrader : NSObject @end
 MAIL_EXPORT @interface MFMailDropPreferencesManager : NSObject @end
-MAIL_EXPORT @interface MFMailbox : NSObject <NSCopying> @end
+MAIL_EXPORT @interface MFMailbox : NSObject @end
 MAIL_EXPORT @interface MFMailboxCountUpdater : NSObject @end
 MAIL_EXPORT @interface MFMailboxDirectoryScanner : NSObject @end
 MAIL_EXPORT @interface MFMailboxPredictor : NSObject @end
@@ -464,7 +464,7 @@ MAIL_EXPORT @interface MFLibraryIMAPStore : MFRemoteStore @end
 + (NSUInteger)defaultLoadOptions;
 @end
 
-@interface MFMailbox (Library)
+@interface MFMailbox (Library) <NSCopying>
 + (NSArray *)smartMailboxes;
 + (void)setSmartMailboxes:(NSArray *)mailboxes;
 + (NSDictionary *)_switchMailboxTypesFromPersistedTypesForMailboxDictionary:(NSDictionary *)dictionary;
@@ -474,21 +474,11 @@ MAIL_EXPORT @interface MFLibraryIMAPStore : MFRemoteStore @end
 - (NSArray *)children;
 - (NSString *)displayNameUsingAccountNameIfSpecial:(BOOL)useAccountName allowOrphanedAlertString:(BOOL)allowAlert;
 - (BOOL)isSpecialMailbox;
-- (BOOL)isDraftsMailbox;
-- (BOOL)isOutbox;
-- (BOOL)isSentMailbox;
 - (MFMailbox *)selfOrOnlyVisibleChildHidingGmail:(BOOL)hidingGmail;
 - (id)account;
 - (NSMutableArray *)mutableCopyOfChildren;
 - (NSMutableArray *)mutableCopyOfChildrenIncludingHiddenChildren:(BOOL)includeHidden hidingGmail:(BOOL)hidingGmail;
-- (NSUInteger)displayCount;
-- (BOOL)hasMessages;
-- (BOOL)isPlaceholder;
-- (BOOL)isSpotlightMailbox;
-- (MFMailbox *)parent;
 - (NSString *)accountRelativePath;
-- (NSURL *)URL;
-- (id)userInfoObjectForKey:(id)key;
 - (void)enumerateVisibleChildrenHidingGmail:(BOOL)hidingGmail usingBlock:(void (^)(id child, NSUInteger idx, BOOL *stop))block;
 @end
 

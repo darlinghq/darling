@@ -67,6 +67,13 @@ static void check_mailboxes(void)
 
 	MFSpecialMailbox *made = [[[MFSpecialMailbox alloc] initWithDictionaryRepresentation:@{MFMailboxKeyName: @"Mine"} copyUUID:NO] autorelease];
 	expect([[made displayName] isEqual:@"Mine"] && ![made isSpecialMailbox]);
+	MFSpecialMailbox *parentMailbox = [[[MFSpecialMailbox alloc] initWithDictionaryRepresentation:@{
+		MFMailboxChildrenKey: @[@{MFMailboxKeyName: @"Child"}],
+	} copyUUID:NO] autorelease];
+	expect([parentMailbox children].count == 1 && [[[[parentMailbox children] firstObject] displayName] isEqual:@"Child"]);
+	NSMutableArray *ownChildren = [parentMailbox mutableCopyOfChildren];
+	expect(ownChildren.count == 1);
+	[ownChildren release];
 	MFMailbox *empty = [[[MFMailbox alloc] initWithDictionaryRepresentation:nil copyUUID:YES] autorelease];
 	expect([empty displayName] == nil && [empty persistentUIIdentifier].length && [empty children].count == 0);
 	MFMailbox *notADictionary = [[[MFMailbox alloc] initWithDictionaryRepresentation:(NSDictionary *)@"text" copyUUID:YES] autorelease];

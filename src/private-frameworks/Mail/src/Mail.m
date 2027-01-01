@@ -388,9 +388,6 @@ static MFSpecialMailbox *specialMailbox(Class cls, SEL selector, NSString *name)
 - (BOOL)isSentMailbox { return [self.persistentUIIdentifier isEqual:@"sentMessagesMailbox"]; }
 - (MFMailbox *)selfOrOnlyVisibleChildHidingGmail:(BOOL)hidingGmail { (void)hidingGmail; return self; }
 - (id)account { return [MFLocalAccount localAccount]; }
-- (NSArray *)children { return @[]; }
-- (NSMutableArray *)mutableCopyOfChildren { return [NSMutableArray new]; }
-- (NSMutableArray *)mutableCopyOfChildrenIncludingHiddenChildren:(BOOL)includeHidden hidingGmail:(BOOL)hidingGmail { (void)includeHidden; (void)hidingGmail; return [NSMutableArray new]; }
 - (NSUInteger)displayCount { return 0; }
 - (BOOL)hasMessages { return NO; }
 - (BOOL)isPlaceholder { return NO; }
@@ -399,7 +396,6 @@ static MFSpecialMailbox *specialMailbox(Class cls, SEL selector, NSString *name)
 - (NSString *)accountRelativePath { return @""; }
 - (NSURL *)URL { return nil; }
 - (id)userInfoObjectForKey:(id)key { (void)key; return nil; }
-- (void)enumerateVisibleChildrenHidingGmail:(BOOL)hidingGmail usingBlock:(void (^)(id child, NSUInteger idx, BOOL *stop))block { (void)hidingGmail; (void)block; }
 @end
 
 @implementation MailFramework (Framework)
