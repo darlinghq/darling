@@ -38,6 +38,10 @@
   DH_E_PROVIDER_GONE (-11), nothing was left running. That is the rule, not a fault: a program that outlives its launcher keeps the provider only
   with the later launcher, whose machsrv outlives it (README.md, condition c). Cases: tests/h0_bootstrap.sh, two guests under one direct guest.
 
+- fork: the library resets its tables in a child by pid (a pid cannot be compared with a parent's that is gone). A grandchild that gets the pid of the FIRST owner of the
+  tables, when the process between never used the library, is not reset and works on the old tables; that needs the first owner to be dead and the pid counter to wrap.
+  In a native guest the child can dh_connect anew only when libSystem's fork refreshes mach_task_self_ and bootstrap_port; the private libSystem has no fork yet (measured
+  with a raw system call: the parent's handles are DH_E_HANDLE in the child, dh_connect gives DH_E_PROVIDER until both names are the child's own).
 
 ## A kernel object of a kind without a name passes the port checks
 

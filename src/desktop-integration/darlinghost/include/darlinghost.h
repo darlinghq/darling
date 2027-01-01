@@ -266,8 +266,9 @@ static inline void dh_set_u64(uint32_t *lo, uint32_t *hi, uint64_t v) { *lo = (u
    A connection is offscreen if the client asked for it OR the provider runs offscreen, so a program launched in test mode is, with flags 0 too.
    A connection belongs to the process that made it and ends when that process exits or execs. A process that forks keeps none of it in
    the child: every handle of the parent (connection or channel) is DH_E_HANDLE there, for every call and for closing too (nothing is released, the parent's
-   rights and memory stay the parent's), and the child makes its own connection with dh_connect. A fork while another thread is inside a call does not hang the
-   child. vfork and posix_spawn are not affected.
+   rights and memory stay the parent's), and the child makes its own connection with dh_connect. That holds in a native guest once the guest libSystem's fork gives the child its own
+   mach_task_self_ and bootstrap_port (until then dh_connect in the child is DH_E_PROVIDER), and on the host build after a second dh_host_resolve. A fork while
+   another thread is inside a call does not hang the child. vfork (a child that calls the library would reset the parent's tables, which it shares) and posix_spawn are not affected.
    When the process that started the provider (dh-run) is gone, the provider takes no new connection and ends when the last one is closed: a
    dh_connect then returns DH_E_PROVIDER_GONE at once, also while other connections are alive, and one that was queued when the provider ended
    gets the same from the kernel's notice. It never waits for a provider that is ending, and there is no new provider without a new dh-run. What
