@@ -304,7 +304,7 @@ for s in "${SECTIONS[@]}"; do
 	dh_bell_wait(w->bell.rx, 0);'
 		mut win_life $W "seam: close() runs on the window's own queue" '	dispatch_async_f(w->q, w, final_close);' '	dispatch_async_f(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), w, final_close);'
 		mut win_life $W "gap: a present 0 ms after a draw is not drawn yet" 'if (now < w->next_draw_ns) {' 'if (0) {'
-		mut win_life $W "gap: after a draw that took 20 ms" 'w->next_draw_ns = t1 + (dur > DHW_MIN_DRAW_GAP_NS ? dur : DHW_MIN_DRAW_GAP_NS);' 'w->next_draw_ns = t1 + DHW_MIN_DRAW_GAP_NS;'
+		mut win_life $W "gap: after a draw that took 20 ms" 'w->next_draw_ns = t1 + (dur > DHW_MIN_DRAW_GAP_NS ? dur : DHW_MIN_DRAW_GAP_NS);' 'w->next_draw_ns = t1 + (dur > DHW_MIN_DRAW_GAP_NS ? 0 : DHW_MIN_DRAW_GAP_NS);'
 		mut win_life $W "seam: no draw starts after close" 'if (w->draw_due) {' 'if (w->draw_pending) {'
 		mut win_life $W "seam: a failing open gives its status" 'if ((st = w->seam->open(&sc, &w->draw))) goto fail;' 'w->seam->open(&sc, &w->draw);'
 		mut win_life $W "cycles: every cycle released" '	dh_region_destroy(&w->region);

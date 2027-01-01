@@ -393,9 +393,9 @@ static void test_readback_seq(void) {
 #define AQR 3000000
 static dhw_region *aq_r; static _Atomic uint32_t aq_bad, aq_done;
 static void *aq_guest(void *a) {
-	(void)a; dhw_wait wt = { 100000000u, NULL, NULL };
+	(void)a; dhw_wait wt = { 20000000u, NULL, NULL };
 	for (uint32_t i = 1; i <= AQR; i++) {
-		dhw_lock_wait(aq_r, DHW_LOCK_GUEST, &wt);
+		if (dhw_lock_wait(aq_r, DHW_LOCK_GUEST, &wt) != DH_OK) { atomic_store(&aq_bad, 1); break; } // a lock that is never free ends the case, it does not hang it
 		__atomic_store_n(&aq_r->x0, i, __ATOMIC_RELAXED); __atomic_store_n(&aq_r->x1, i, __ATOMIC_RELAXED);
 		dhw_unlock(aq_r, DHW_LOCK_GUEST);
 	}
