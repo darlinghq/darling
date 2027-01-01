@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // dh_client_audio: dh_audio_open, write, clock, read_offscreen and close on a dh_cchan. The record's kind is `struct au`: the client's
 // private view of the channel (layout and wire: dh_audio_proto.h) and the owner of the ring's producer side. Everything the provider sends
-// is checked against what this side asked for; the region's read-only part is where the provider's words are, and none is used unread.
+// is checked against what this side asked for; the read-only object is where the provider's words are, and none is used unread.
 #include "darlinghost.h"
 #include "dh_audio_proto.h"
 #include "dh_bell.h"
@@ -66,7 +66,7 @@ static int32_t open_once(uint32_t conn, dh_audio_desc *d, uint32_t xflags, uint3
 	memcpy(&b, dh_reply_body(&m, 2), sizeof b); // read once
 	uint32_t fb = dha_frame_bytes(in.channels, in.format), ring = b.ring_frames;
 	int off = b.ro_bytes == dha_ro_bytes(1);
-	if (!b.handle || ring < in.ring_frames || (ring & (ring - 1)) || (ring > 256 && ring / 2 >= in.ring_frames) || ring > (1u << 20) || b.pending > 1 ||
+	if (!b.handle || ring < in.ring_frames || (ring & (ring - 1)) || ring > (1u << 20) || b.pending > 1 ||
 	    (b.pending ? (b.rate_hz || b.period_frames || b.latency_us) : (b.rate_hz < 8000 || b.rate_hz > 384000 || !b.period_frames || b.period_frames > (1u << 20) || b.latency_us > 10000000u)) || b.rw_bytes != dha_rw_bytes(ring, fb) || (!off && b.ro_bytes != dha_ro_bytes(0)) ||
 	    !MACH_PORT_VALID(dh_reply_port(&m, 0)) || !MACH_PORT_VALID(dh_reply_port(&m, 1))) {
 		mach_msg_destroy(&m.h);
@@ -155,7 +155,10 @@ int32_t dh_audio_write(uint32_t conn, uint32_t ch, const void *frames, uint32_t 
 		if (late || (timeout_us != DH_WAIT_FOREVER && t >= end)) { r = DH_E_TIMEOUT; break; }
 		r = dh_cchan_wait(c, 0, timeout_us == DH_WAIT_FOREVER ? DH_WAIT_FOREVER : (uint32_t)((end - t + 999) / 1000));
 		if (r == DH_E_TIMEOUT) { late = 1; r = DH_OK; } // one more look at the ring: space may have come at the last moment
-		else if (r) break;
+		else if (r) { // HANDLE from a wait that this process did not end is not proof that the provider lives (its ports go one by one): what the next request says
+			if (r == DH_E_HANDLE && !dh_cchan_closing(c)) { int32_t g = dh_conn_check(conn, 1); if (g) r = g; }
+			break;
+		}
 	}
 	*frames_written = done;
 	dh_cchan_leave(c);
@@ -189,9 +192,10 @@ int32_t dh_audio_clock(uint32_t conn, uint32_t ch, dh_audio_clock_t *out)
 		__atomic_thread_fence(__ATOMIC_ACQUIRE);
 		ok = __atomic_load_n(&p->seq, __ATOMIC_RELAXED) == s1;
 	} while (!ok && dh_bell_now_ns() < end);
+	uint32_t rate = s->rate, period = s->period; // copied before the leave: the last call out frees the record of a closed channel
 	dh_cchan_leave(c);
 	uint64_t frames = dh_u64(w[2], w[3]), consumed = dh_u64(w[4], w[5]);
-	if (!ok || consumed > frames || w[6] != s->rate || w[7] != s->period || !w[10]) return DH_E_PROVIDER; // w: dh_audio_clock_t, rate at 6, period 7, timebase denominator 10
+	if (!ok || consumed > frames || w[6] != rate || w[7] != period || !w[10]) return DH_E_PROVIDER; // w: dh_audio_clock_t, rate at 6, period 7, timebase denominator 10
 	if (st) return DH_E_DISCONNECTED;
 	memcpy(out, w, sizeof w);
 	return DH_OK;
@@ -246,14 +250,35 @@ int32_t dh_audio_close(uint32_t conn, uint32_t ch)
 	return dh_call(conn, &q.h, sizeof(dha_destroy_rep), 0, &m);
 }
 
-// dh_audio_get_device: one query channel per connection, made by the first call and found again by the later ones (two threads that ask first together make one). The
-// program never sees its handle. It ends with the connection like any channel of the client table. A failed open leaves nothing, the next call tries again.
+// dh_audio_get_device: ONE query channel per connection, made by the first call; only one question per connection is on its way at a time, and a caller that comes while
+// it is shares its answer (so the provider's work is bounded by the number of connections, not of threads, and a hung CoreAudio holds one call, not one per thread).
+// The program never sees the handle. The entry ends with the channel: the record's free_kind (connection end, close) clears it, and a fork clears them all in the child.
+// A failed open leaves nothing and the next call tries again. A question that times out leaves the channel: the next question uses it.
 #define QMAGIC 0x41555131u
-#define QSLOTS 16
+struct qent { struct qent *next; int used, busy; uint32_t conn, ch; uint64_t qid, seq; int32_t rc; dh_audio_device_info res; };
+struct qstate { uint32_t magic; struct qent *e; uint64_t qid; }; // the kind of the channel record; magic first, like struct au
 static pthread_mutex_t qmu = PTHREAD_MUTEX_INITIALIZER;
-static struct { uint32_t conn, ch; } qtab[QSLOTS]; // the handle of each connection's query channel; a stale entry is found out by dh_cchan_enter and replaced
+static pthread_cond_t qcv = PTHREAD_COND_INITIALIZER;
+static struct qent *qlist; // entries are never freed: one per connection that asked, reused when it is gone
+static uint64_t qserial;
+static pthread_once_t qatfork_once = PTHREAD_ONCE_INIT;
 
-static int32_t query_open(uint32_t conn, uint32_t *ch)
+static void qfree(void *p) // the record is gone (connection ended, or closed): its entry no longer names a channel
+{
+	struct qstate *st = p; if (!st) return;
+	pthread_mutex_lock(&qmu);
+	if (st->e->ch && st->e->qid == st->qid) { st->e->ch = 0; if (!st->e->busy) st->e->used = 0; }
+	pthread_mutex_unlock(&qmu);
+	free(st);
+}
+static void qchild(void) // after a fork the connections of the parent are not ours: no entry, nothing waiting
+{
+	pthread_mutex_t m = PTHREAD_MUTEX_INITIALIZER; pthread_cond_t c = PTHREAD_COND_INITIALIZER; qmu = m; qcv = c;
+	for (struct qent *e = qlist; e; e = e->next) { e->used = 0; e->busy = 0; e->ch = 0; }
+}
+static void qatfork(void) { dh_fork_hook(qchild); }
+
+static int32_t query_open(struct qent *e, uint32_t conn, uint32_t *ch)
 {
 	dha_open q; dh_reply_buf m; mach_port_t rx, tx, none = MACH_PORT_NULL; int32_t r;
 	if ((r = dh_cchan_bell_new(&rx, &tx))) return r;
@@ -266,35 +291,41 @@ static int32_t query_open(uint32_t conn, uint32_t *ch)
 	if (r) return r;
 	uint32_t h; memcpy(&h, (const uint32_t *)dh_reply_body(&m, 2) + 1, sizeof h); // read once
 	mach_msg_destroy(&m.h);
-	struct au *s = calloc(1, sizeof *s);
-	if (s) s->magic = QMAGIC;
-	r = dh_cchan_add(conn, h, DH_CK_AUDIO, NULL, 0, NULL, NULL, s, free); // takes the state, also when it fails
-	if (r || !h) { destroy_at(conn, h); return r ? r : DH_E_PROVIDER; }
+	struct qstate *st = calloc(1, sizeof *st);
+	pthread_mutex_lock(&qmu); uint64_t id = ++qserial; pthread_mutex_unlock(&qmu);
+	if (st) { st->magic = QMAGIC; st->e = e; st->qid = id; }
+	if (!h) { free(st); return DH_E_PROVIDER; }
+	// the entry names the channel before the record can end (a connection that ends right now runs qfree, which must find it)
+	pthread_mutex_lock(&qmu); e->ch = h; e->qid = id; pthread_mutex_unlock(&qmu);
+	r = dh_cchan_add(conn, h, DH_CK_AUDIO, NULL, 0, NULL, NULL, st, qfree); // takes the state, also when it fails (qfree runs)
+	if (r) { pthread_mutex_lock(&qmu); if (e->qid == id) e->ch = 0; pthread_mutex_unlock(&qmu); destroy_at(conn, h); return r; }
 	*ch = h;
 	return DH_OK;
 }
 
-static int32_t query_handle(uint32_t conn, uint32_t *ch, int fresh)
+// One question on this connection's channel (made if there is none). The entry is busy: nobody else uses it.
+static int32_t query_once(struct qent *e, uint32_t conn, dh_audio_device_info *out)
 {
-	int32_t r = DH_OK; int slot = -1, freeslot = -1;
-	pthread_mutex_lock(&qmu);
-	for (int i = 0; i < QSLOTS; i++) { if (qtab[i].conn == conn + 1) slot = i; else if (!qtab[i].conn && freeslot < 0) freeslot = i; }
-	if (slot >= 0 && fresh) { qtab[slot].conn = 0; slot = -1; }
-	if (slot >= 0) { // still there? (the connection may have ended, and the record with it)
-		dh_cchan *c = dh_cchan_enter(conn, qtab[slot].ch, DH_CK_AUDIO);
-		struct au *s = c ? dh_cchan_kind(c) : NULL;
-		int ok = s && s->magic == QMAGIC;
-		if (c) dh_cchan_leave(c);
-		if (!ok) { qtab[slot].conn = 0; slot = -1; }
+	int32_t r = DH_OK;
+	for (int again = 0; again < 2; again++) {
+		uint32_t ch; dha_device q; dh_reply_buf m;
+		pthread_mutex_lock(&qmu); ch = e->ch; pthread_mutex_unlock(&qmu);
+		if (!ch && (r = query_open(e, conn, &ch))) return r;
+		memset(&q, 0, sizeof q);
+		q.h.msgh_size = sizeof q; q.h.msgh_id = DHA_DEVICE; q.body.handle = ch;
+		r = dh_call(conn, &q.h, sizeof(dha_device_rep), 0, &m);
+		if (r == DH_E_HANDLE || r == DH_E_DISCONNECTED || r == DH_E_INVAL) { // the channel is gone (or the provider lost it): once more with a new one, the old one ended
+			pthread_mutex_lock(&qmu); if (e->ch == ch) e->ch = 0; pthread_mutex_unlock(&qmu);
+			if (r == DH_E_INVAL) { dh_cchan_remove(conn, ch); destroy_at(conn, ch); }
+			continue;
+		}
+		if (r) return r; // also DH_E_TIMEOUT: the channel stays, the next question uses it
+		uint32_t w[5]; memcpy(w, (const uint32_t *)dh_reply_body(&m, 0) + 1, sizeof w); // read once
+		if (w[0] & ~DH_AUDIO_DEVICE_PRESENT) return DH_E_PROVIDER;
+		if (w[0] ? (w[1] < 8000 || w[1] > 384000 || !w[2] || w[2] > (1u << 20) || w[3] > (1u << 24)) : (w[1] || w[2] || w[3])) return DH_E_PROVIDER;
+		*out = (dh_audio_device_info){ w[0], w[1], w[2], w[3], w[4] };
+		return DH_OK;
 	}
-	if (slot < 0) {
-		for (int i = 0; freeslot < 0 && i < QSLOTS; i++) if (!qtab[i].conn) freeslot = i;
-		if (freeslot < 0) { qtab[0].conn = 0; freeslot = 0; } // more connections than slots: the oldest query channel stays open, a new one is made
-		r = query_open(conn, &qtab[freeslot].ch);
-		if (!r) { qtab[freeslot].conn = conn + 1; slot = freeslot; }
-	}
-	if (!r) *ch = qtab[slot].ch;
-	pthread_mutex_unlock(&qmu);
 	return r;
 }
 
@@ -303,19 +334,30 @@ int32_t dh_audio_get_device(uint32_t conn, dh_audio_device_info *out)
 	int32_t r;
 	if (!out) return DH_E_INVAL;
 	if ((r = dh_conn_check(conn, 1))) return r;
-	for (int again = 0; again < 2; again++) {
-		uint32_t ch = 0; dha_device q; dh_reply_buf m;
-		if ((r = query_handle(conn, &ch, again))) return r;
-		memset(&q, 0, sizeof q);
-		q.h.msgh_size = sizeof q; q.h.msgh_id = DHA_DEVICE; q.body.handle = ch;
-		r = dh_call(conn, &q.h, sizeof(dha_device_rep), 0, &m);
-		if (r == DH_E_HANDLE || r == DH_E_DISCONNECTED || r == DH_E_INVAL) continue; // the provider ended or lost the channel: make a new one, once
-		if (r) return r;
-		uint32_t w[5]; memcpy(w, (const uint32_t *)dh_reply_body(&m, 0) + 1, sizeof w); // read once
-		if (w[0] & ~DH_AUDIO_DEVICE_PRESENT) return DH_E_PROVIDER;
-		if (w[0] ? (w[1] < 8000 || w[1] > 384000 || !w[2] || w[2] > (1u << 20) || w[3] > (1u << 24)) : (w[1] || w[2] || w[3])) return DH_E_PROVIDER;
-		*out = (dh_audio_device_info){ w[0], w[1], w[2], w[3], w[4] };
-		return DH_OK;
+	pthread_once(&qatfork_once, qatfork);
+	pthread_mutex_lock(&qmu);
+	struct qent *e = NULL, *spare = NULL;
+	for (struct qent *p = qlist; p; p = p->next) { if (p->used && p->conn == conn) e = p; else if ((!p->used || (!p->busy && !p->ch)) && !spare) spare = p; } // free, or an entry with no channel that nobody waits on
+	if (!e) {
+		if (!spare) { spare = calloc(1, sizeof *spare); if (!spare) { pthread_mutex_unlock(&qmu); return DH_E_PROVIDER; } spare->next = qlist; qlist = spare; }
+		e = spare; e->used = 1; e->busy = 0; e->conn = conn; e->ch = 0; e->seq = 0;
 	}
+	if (e->busy) { // a question of this connection is on its way: share its answer
+		uint64_t mine = e->seq;
+		while (e->busy && e->seq == mine) pthread_cond_wait(&qcv, &qmu);
+		r = e->rc; if (!r) *out = e->res;
+		pthread_mutex_unlock(&qmu);
+		return r;
+	}
+	e->busy = 1;
+	pthread_mutex_unlock(&qmu);
+	dh_audio_device_info res; memset(&res, 0, sizeof res);
+	r = query_once(e, conn, &res);
+	pthread_mutex_lock(&qmu);
+	e->rc = r; if (!r) e->res = res;
+	e->seq++; e->busy = 0;
+	pthread_cond_broadcast(&qcv);
+	pthread_mutex_unlock(&qmu);
+	if (!r) *out = res;
 	return r;
 }

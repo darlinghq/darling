@@ -342,9 +342,16 @@ int32_t dh_audio_get_device(uint32_t conn, dh_audio_device_info *out);
    latency_us (the target plus the device and stream latency). A just closed channel still counts against the limits: DH_E_LIMIT, retry.
    dh_audio_write: buf_bytes is a whole number of frames (else DH_E_INVAL). It writes what fits, and waits for room until the one absolute deadline
    timeout_us (0 polls, a signal never shortens it); *frames_written, also after DH_E_TIMEOUT or another error, is what went into the ring. DH_E_HANDLE
-   after a close by another thread, DH_E_PROVIDER_GONE for a provider that died (within about 100 ms), DH_E_DISCONNECTED if the stream ended for good.
+   after a close by another thread, DH_E_PROVIDER_GONE for a provider that died (within about 100 ms), DH_E_DISCONNECTED if the stream ended for good. While the
+   provider dies its ports go one after another: a write in that moment reports what the next request would say (DH_E_PROVIDER_GONE), so DH_E_HANDLE from a
+   write still means that the channel was closed by this process, and is never a sign that the provider lives.
    One writer thread at a time; a second one is memory-safe but its frames may interleave with the first's.
-   dh_audio_clock: a consistent snapshot, with no message to the provider; see dh_audio_clock_t for the meaning of the fields.
+   dh_audio_clock: a consistent snapshot, with no message to the provider; see dh_audio_clock_t for the meaning of the fields. On a device channel the clock is
+   0 in every field but rate_hz, period_frames and latency_frames until the device has taken its first period; it then moves once per device period (the
+   provider refreshes it about once per period, also while the ring is empty), so frames and consumed are whole periods behind the device's own count by up to one
+   period. To wait for a drain: consumed == the number of frames you wrote means the provider has handed the last of them to the device; they are HEARD
+   latency_frames after the time stamp of that frame. consumed never passes what was written, and never goes back. On an offscreen channel the clock moves only
+   with dh_audio_read_offscreen.
    dh_audio_read_offscreen: only on an offscreen connection (else DH_E_UNSUPPORTED). Takes whole frames, as many as fit buf_bytes, out of the ring:
    float32, interleaved, in the channel's channels, silence where the ring is empty. *frames is out only: the frames written to out. The virtual
    clock advances by them. Several threads are memory-safe; each call is serialised.
@@ -353,7 +360,9 @@ int32_t dh_audio_get_device(uint32_t conn, dh_audio_device_info *out);
    Offscreen: always present, 48000 Hz, period 480, latency 0. generation changes whenever the device, its rate or its presence changes (compare it
    for equality; it may wrap). It starts no device and changes nothing. The first answer can take up to 150 ms (the provider asks CoreAudio once);
    then it answers from a cache the provider keeps fresh. It counts as one channel of the connection while the connection lives (DH_E_LIMIT if
-   there is none left), made by the first call; DH_E_TIMEOUT if CoreAudio hangs. */
+   there is none left), made by the first call, one per connection however many threads ask: threads that ask while a question of the connection is on its
+   way share its answer. DH_E_TIMEOUT if CoreAudio hangs: the channel stays, and the next question is answered when CoreAudio has answered. generation also
+   changes when the default device is another one with equal values. */
 
 /* video decode: VideoToolbox backend */
 int32_t dh_vdec_create(uint32_t conn, const dh_vdec_desc *d, const void *extradata, uint32_t buf_bytes, uint32_t *s);

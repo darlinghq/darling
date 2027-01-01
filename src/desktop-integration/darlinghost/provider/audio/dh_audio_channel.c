@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// dh_audio_channel: the audio kind of dh-provider (ids 1400 to 1599). Layout and wire: dh_audio_proto.h. One region per channel holds the ring (guest
-// is the producer), the provider's tail word, a seqlock copy of the engine's clock and, offscreen, the scratch area read_offscreen fills.
+// dh_audio_channel: the audio kind of dh-provider (ids 1400 to 1599). Layout and wire: dh_audio_proto.h. Two memory objects per channel: the ring (the guest is
+// the producer, the only memory it may write), and a second one the guest sees read-only, with the provider's tail word, a seqlock copy of the engine's clock and,
+// offscreen, the scratch area read_offscreen fills.
 // The engine is pulled by the device, so the guest never rings the provider and there is no provider doorbell: the reply carries two memory entries.
 #include "dh_audio_devinfo.h"
 #include "dh_audio_engine.h"
@@ -38,6 +39,7 @@ struct au {
 	mach_port_t reply;                 // the held reply of dha_start
 	dh_audio_desc d; dh_aeng_cfg cfg;  // what the start gives to dh_aeng_create
 	uint32_t ring, block, xflags;
+	uint32_t fill_delay_ms; // test only
 	int query, off;                    // a device query channel (no region, doorbell or engine); an offscreen connection
 };
 
@@ -91,16 +93,16 @@ static int32_t au_open_query(dh_chan *ch, const dh_req *q, dh_rsp *r, void **sta
 static int32_t au_open(dh_chan *ch, const dh_req *q, dh_rsp *r, void **state)
 {
 	const __typeof__(((dha_open *)0)->body) *b = q->body;
-	dh_audio_desc d0, d; uint32_t x = b->xflags, fb, ring, rw, ro, off, silent = x & DHA_X_SILENT_DEVICE, testonly = x & (DHA_X_SLOW_START | DHA_X_FAIL_START);
+	dh_audio_desc d0, d; uint32_t x = b->xflags, fb, ring, rw, ro, off, silent = x & DHA_X_SILENT_DEVICE, testonly = x & (DHA_X_SLOW_START | DHA_X_FAIL_START | DHA_X_SLOW_PUBLISH | DHA_X_BIG_PERIOD);
 	memcpy(&d0, &b->d, sizeof d0); // read once
 	int32_t st;
 	if (x & DHA_X_QUERY) return au_open_query(ch, q, r, state, x);
-	if ((x & ~(uint32_t)(DHA_X_SILENT_DEVICE | DHA_X_SLOW_START | DHA_X_FAIL_START)) || ((silent || testonly) && (!(q->conn_flags & DH_TEST) || !(q->provider_mode & DH_MODE_TEST)))) return DH_E_INVAL;
+	if ((x & ~(uint32_t)(DHA_X_SILENT_DEVICE | DHA_X_SLOW_START | DHA_X_FAIL_START | DHA_X_SLOW_PUBLISH | DHA_X_BIG_PERIOD)) || ((silent || testonly) && (!(q->conn_flags & DH_TEST) || !(q->provider_mode & DH_MODE_TEST)))) return DH_E_INVAL;
 	if ((st = dh_aeng_check(&d0))) return st;
 	if (!dh_bell_target_ok(q->ports[0])) return DH_E_INVAL; // the core destroys the ports of a refused request: not released here
-	off = !silent && ((q->conn_flags & DH_OFFSCREEN) || (q->provider_mode & DH_MODE_OFFSCREEN));
-	uint32_t pending = !off || testonly; // a device channel, or a test one: the engine comes with dha_start
-	d = d0; d.ring_frames = ring_size(d0.ring_frames, off ? 0 : atomic_load(&cached_period));
+	off = !silent && ((q->conn_flags & DH_OFFSCREEN) || (q->provider_mode & DH_MODE_OFFSCREEN) || (x & DHA_X_BIG_PERIOD)); // BIG_PERIOD (test only): an offscreen channel
+	uint32_t pending = !off || (testonly & ~(uint32_t)DHA_X_BIG_PERIOD); // a device channel, or a test one: the engine comes with dha_start
+	d = d0; d.ring_frames = ring_size(d0.ring_frames, off ? (x & DHA_X_BIG_PERIOD ? 2048 : 0) : atomic_load(&cached_period)); // BIG_PERIOD: its ring is sized as if the device period were 2048, so it is larger than asked
 	if (!(ring = dh_aeng_ring_frames(d.ring_frames))) return DH_E_INVAL;
 	fb = dha_frame_bytes(d.channels, d.format); rw = dha_rw_bytes(ring, fb); ro = dha_ro_bytes(off);
 	if ((st = dh_chan_reserve(ch, (uint64_t)rw + ro))) return st;
@@ -169,15 +171,19 @@ static void start_run(void *ctx)
 		}
 	}
 answer:
+	// One owner rule: from the moment au_start queued it until the last lock below, s belongs to this queue (close() sees ST_QUEUED and leaves the end to us).
+	// ST_DONE, set under lk as the LAST access to s, hands it back: after it a close may free s at once, so nothing below it touches s.
 	pthread_mutex_lock(&s->lk);
 	if (e) atomic_store_explicit(&s->e, e, memory_order_release);
 	mach_port_t reply = s->reply; s->reply = MACH_PORT_NULL;
-	int closing = s->closing; s->st = ST_DONE;
+	int closing = s->closing;
 	pthread_mutex_unlock(&s->lk);
+	if (s->xflags & DHA_X_SLOW_PUBLISH) usleep(400 * 1000); // test only: the window in which a close used to free s under this function
 	if (!st && e && !closing) { publish(s); extra[0] = s->d.rate_hz; extra[1] = s->d.period_frames; extra[2] = s->d.latency_us; }
 	dh_late_reply(reply, DHA_START + 100, closing ? DH_E_DISCONNECTED : st, extra, 3);
 	atomic_fetch_sub(&n_starts, 1);
-	if (closing) start_close(s); // close() left the end of the channel to us
+	pthread_mutex_lock(&s->lk); s->st = ST_DONE; closing = s->closing; pthread_mutex_unlock(&s->lk); // the last access to s
+	if (closing) start_close(s); // close() left the end of the channel to us (it saw ST_QUEUED)
 }
 // Control queue. The held reply: dh_take_reply, then the start queue answers it.
 static int32_t au_start(dh_chan *ch, struct au *s)
@@ -199,31 +205,34 @@ static int32_t au_start(dh_chan *ch, struct au *s)
 static void device_answer(const dh_devinfo *di, uint32_t out[5]) { out[0] = di->flags; out[1] = di->rate_hz; out[2] = di->period_frames; out[3] = di->latency_frames; out[4] = di->generation; }
 static void dev_run(void *ctx)
 {
-	struct au *s = ctx;
-	pthread_mutex_lock(&s->lk); int cancel = s->closing; pthread_mutex_unlock(&s->lk);
+	struct au *s = ctx; // the same owner rule as start_run: ours until the last lock
+	pthread_mutex_lock(&s->lk); int cancel = s->closing; uint32_t delay = s->fill_delay_ms; pthread_mutex_unlock(&s->lk);
+	if (delay) usleep(delay * 1000); // test only: a CoreAudio that answers late
 	if (!cancel) dh_devinfo_fill();
 	pthread_mutex_lock(&s->lk);
-	mach_port_t reply = s->reply; s->reply = MACH_PORT_NULL; int closing = s->closing; s->st = ST_DONE;
+	mach_port_t reply = s->reply; s->reply = MACH_PORT_NULL; int closing = s->closing;
 	pthread_mutex_unlock(&s->lk);
 	dh_devinfo di = { 0 }; uint32_t out[5] = { 0 };
 	dh_devinfo_get(&di); device_answer(&di, out);
 	dh_late_reply(reply, DHA_DEVICE + 100, closing ? DH_E_DISCONNECTED : DH_OK, out, 5);
 	atomic_fetch_sub(&n_starts, 1);
+	pthread_mutex_lock(&s->lk); s->st = ST_DONE; closing = s->closing; pthread_mutex_unlock(&s->lk); // the last access to s
 	if (closing) start_close(s);
 }
 static int32_t au_device(dh_chan *ch, struct au *s, const dh_req *q, dh_rsp *r)
 {
-	uint32_t w[6]; dh_devinfo di; mach_port_t rp;
+	uint32_t w[7]; dh_devinfo di; mach_port_t rp;
 	if (!s->query) return DH_E_INVAL;
-	memcpy(w, q->body, sizeof w); // handle, hook, flags, rate, period, latency: read once
-	if (w[1]) { // test only: as if a CoreAudio listener had been called
-		if (w[1] != 1 || !(q->conn_flags & DH_TEST) || !(q->provider_mode & DH_MODE_TEST)) return DH_E_INVAL;
-		dh_devinfo_set(w[2], w[3], w[4], w[5]);
+	memcpy(w, q->body, sizeof w); // handle, hook, flags, rate, period, latency, device id: read once
+	if (w[1]) { // test only. 1: as if a CoreAudio listener had been called. 2: the next fill of this channel waits `flags` ms first, as if CoreAudio were slow
+		if ((w[1] != 1 && w[1] != 2) || !(q->conn_flags & DH_TEST) || !(q->provider_mode & DH_MODE_TEST)) return DH_E_INVAL;
+		if (w[1] == 1) dh_devinfo_set(w[6], w[2], w[3], w[4], w[5]);
+		else { pthread_mutex_lock(&s->lk); s->fill_delay_ms = w[2] > 60000 ? 60000 : w[2]; pthread_mutex_unlock(&s->lk); }
 	}
 	if (s->off) { di = (dh_devinfo){ DH_AUDIO_DEVICE_PRESENT, 48000, 480, 0, 0 }; }
 	else if (!dh_devinfo_get(&di)) {
 		pthread_mutex_lock(&s->lk);
-		if (s->st == ST_QUEUED) { pthread_mutex_unlock(&s->lk); return DH_E_INVAL; } // one held reply per channel
+		if (s->st == ST_QUEUED) { pthread_mutex_unlock(&s->lk); return DH_E_TIMEOUT; } // one held reply per channel: an earlier question of this channel still waits for CoreAudio
 		rp = dh_take_reply(ch); // not inside MACH_PORT_VALID: the macro uses its argument twice
 		if (!MACH_PORT_VALID(rp)) { pthread_mutex_unlock(&s->lk); return DH_E_INVAL; }
 		if (atomic_load(&n_starts) >= START_CAP) { pthread_mutex_unlock(&s->lk); dh_late_reply(rp, DHA_DEVICE + 100, DH_E_LIMIT, (uint32_t[5]){ 0 }, 5); return DH_E_LIMIT; }
