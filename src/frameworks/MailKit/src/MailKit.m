@@ -379,6 +379,12 @@ MAILKIT_FWD_METHODS
 	return a != nil ? a : [NSArray array];
 }
 
+// GUESS: the recipients are To, Cc and Bcc, not Reply-To.
+- (NSArray<MEEmailAddress *> *)allRecipients
+{
+	return [[[self to] arrayByAddingObjectsFromArray:[self cc]] arrayByAddingObjectsFromArray:[self bcc]];
+}
+
 - (NSArray<MEEmailAddress *> *)replyTo
 {
 	NSArray *a = objc_getAssociatedObject(self, &kMERecipientsReplyToKey);

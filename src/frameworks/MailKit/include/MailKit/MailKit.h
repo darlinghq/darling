@@ -132,6 +132,7 @@ MAILKIT_EXPORT @interface MEMessageRecipients : NSObject
 - (NSArray<MEEmailAddress *> *)cc;
 - (NSArray<MEEmailAddress *> *)bcc;
 - (NSArray<MEEmailAddress *> *)replyTo;
+- (NSArray<MEEmailAddress *> *)allRecipients;
 @end
 MAILKIT_EXPORT @interface MEMessageSecurityInformation : NSObject @end
 MAILKIT_EXPORT @interface MEMessageSenderMetadata : NSObject @end

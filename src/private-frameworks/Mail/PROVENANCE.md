@@ -58,4 +58,5 @@ This replaces the last sentence of the `displayName` row above: a mailbox made w
 In a run of stock Mail that loaded nothing from the shared cache, on 2027-01-01, Mail sent `displayName` twice and `getDefaultEmailAliasDisplayName:emailAddress:` ten times to our local account (Rung 4 for the messages).
 
 - `-[MFLocalAccount displayName]` answers a name of our own (GUESS).
+- `-[MFLocalAccount username]` and `-[MFLocalAccount hostname]` answer the user of this computer and `localhost` (Rung 4 for the messages, sent in such a run; GUESS for the values).
 - Stub: `-[MFLocalAccount getDefaultEmailAliasDisplayName:emailAddress:]` sets both results to `nil` and answers `NO`. GUESS: the two arguments are `NSString **`, from the `get` convention of the name, and the result is a `BOOL`; the types were not observed.

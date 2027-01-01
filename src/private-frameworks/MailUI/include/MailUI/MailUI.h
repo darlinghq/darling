@@ -253,6 +253,11 @@ MAILUI_EXPORT @interface MUIiCloudMailCleanupService : NSObject @end
 MAILUI_EXPORT @interface MessageListCellLayoutValuesHelper : NSObject @end
 MAILUI_EXPORT @interface MUIAboutCategoriesViewController : NSViewController @end
 MAILUI_EXPORT @interface MUIAddressField : NSControl @end
+@interface MUIAddressField (Addresses)
+- (NSArray *)addresses;
+- (void)setAddresses:(NSArray *)addresses;
+- (BOOL)isEmpty;
+@end
 MAILUI_EXPORT @interface MUIAddressTokenAttachmentCell : NSTokenAttachmentCell @end
 MAILUI_EXPORT @interface MUIAppleIntelligenceOnboardingViewController : OBTemplateContainerViewController @end
 MAILUI_EXPORT @interface MUIAppleIntelligenceOnboardingWindowController : NSWindowController @end

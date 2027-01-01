@@ -28,3 +28,4 @@ Apple documents much of the public API of this framework (<https://developer.app
 The internal layout of all 30 classes and the meaning of the other symbol remain unknown. The function returns `NULL`, so a caller that expects a structure or a floating-point result gets an undefined value.
 
 - Stub that logs that it is not implemented: `-[MEAppExtensionsController registerMailAppExtensionsObserver:capabilities:includeDisabled:completion:]` returns `nil` and calls the completion once, later, with an `NSError` where its signature takes one and zero elsewhere (`darling-stub-completion.h`) (Rung 4 for the message, GUESS for the types and the result).
+- `-[MEMessageRecipients allRecipients]` is To, Cc and Bcc in that order, without Reply-To (Rung 4 for the message, sent while Mail made a compose window on 2027-01-01; GUESS for the result).

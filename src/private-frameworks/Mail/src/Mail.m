@@ -528,6 +528,9 @@ static MFSpecialMailbox *specialMailbox(Class cls, SEL selector, NSString *name)
 
 @implementation MFLocalAccount (Start)
 - (NSString *)displayName { return @"On This Computer"; }
+// GUESS: the user of this computer, on this computer.
+- (NSString *)username { return NSUserName(); }
+- (NSString *)hostname { return @"localhost"; }
 
 // There are no aliases: nothing is given and the answer is NO. GUESS: both arguments are out-arguments, as the
 // "get" in the name says by convention.

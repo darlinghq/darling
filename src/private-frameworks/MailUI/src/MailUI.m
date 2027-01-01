@@ -4,6 +4,7 @@
 #import <MailUI/MailUI.h>
 #import <WebKit/WKProcessPool.h>
 #import <darling-stub-forwarding.h>
+#import <objc/runtime.h>
 #import <dispatch/dispatch.h>
 #include <errno.h>
 
@@ -302,6 +303,19 @@ MAILUI_FWD_CLASS(RichMessageCellView)
 MAILUI_FWD_CLASS(RichMessageChildCellView)
 
 #undef MAILUI_FWD_CLASS
+
+// The field keeps what Mail puts in and shows nothing of it. GUESS: the value is an array, empty at first.
+static char kMUIAddressesKey;
+
+@implementation MUIAddressField (Addresses)
+- (NSArray *)addresses
+{
+	NSArray *addresses = objc_getAssociatedObject(self, &kMUIAddressesKey);
+	return addresses ? addresses : [NSArray array];
+}
+- (void)setAddresses:(NSArray *)addresses { objc_setAssociatedObject(self, &kMUIAddressesKey, addresses, OBJC_ASSOCIATION_COPY); }
+- (BOOL)isEmpty { return [[self addresses] count] == 0; }
+@end
 
 @implementation MUICollectionView (Layout)
 // GUESS: with NO, Mail raises an exception while it makes its first window. See PROVENANCE.md.

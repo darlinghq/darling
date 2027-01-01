@@ -428,6 +428,8 @@ MAIL_EXPORT @interface MFLibraryIMAPStore : MFRemoteStore @end
 
 @interface MFLocalAccount (Start)
 - (NSString *)displayName;
+- (NSString *)username;
+- (NSString *)hostname;
 - (BOOL)getDefaultEmailAliasDisplayName:(NSString **)displayName emailAddress:(NSString **)emailAddress;
 @end
 
