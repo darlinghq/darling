@@ -33,7 +33,7 @@ extern HERODATACLIENT_EXPORT void *ATXPBHeroAppPredictionReadFrom(void);
 extern HERODATACLIENT_EXPORT const double HeroDataClientVersionNumber;
 extern HERODATACLIENT_EXPORT const unsigned char HeroDataClientVersionString[];
 
-/* No exported ivars in upstream export metadata; do not fabricate padding ivars. */
+/* No ivars among the exported symbol names; do not fabricate padding ivars. */
 HERODATACLIENT_EXPORT
 @interface ATXHeroData : NSObject
 @end

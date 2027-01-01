@@ -24,7 +24,7 @@
 #define EXPECTED_CONSTS 185u
 #define EXPECTED_STUBS 33u
 #define EXPECTED_TOTAL (EXPECTED_CONSTS + EXPECTED_STUBS)
-#define EXPECTED_VER ((1002u << 16) | (101u << 8) | 0u)
+#define EXPECTED_VER (1u << 16)
 
 struct cva_const { const char *name; const char *val; };
 
@@ -403,6 +403,6 @@ int main(void)
 	}
 	dlclose(h);
 	if (f != 0) { printf("FAIL AppleCVA: %d failure(s)\n", f); return 1; }
-	printf("PASS AppleCVA: 218 exports (185 CFStringRef, 33 GUESS stubs), versions 1002.101.0/1002.101.0, 2 deps ok\n");
+	printf("PASS AppleCVA: 218 exports (185 CFStringRef, 33 GUESS stubs), versions 1.0.0/1.0.0, 2 deps ok\n");
 	return 0;
 }

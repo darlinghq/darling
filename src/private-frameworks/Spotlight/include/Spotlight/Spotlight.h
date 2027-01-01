@@ -21,10 +21,10 @@
 #ifndef _Spotlight_H_
 #define _Spotlight_H_
 
+#import <AppKit/AppKit.h>
 #import <Foundation/Foundation.h>
 
 #import <Spotlight/CKDAAPPurchaseHistoryObserver.h>
-#import <Spotlight/NSPasteboardWriting.h>
 #import <Spotlight/PRSBagFetchSuccessDelegate.h>
 #import <Spotlight/PRSBaseResult.h>
 #import <Spotlight/PRSGenericResult.h>

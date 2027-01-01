@@ -431,6 +431,80 @@ static int counted_table(struct span stbl, const char *type, size_t entry_size,
     return QT_MOV_LIST_OK;
 }
 
+/* An optional table (ctts, stss): absent leaves out->p NULL and the count 0.
+ * Two of them are refused. QUIRK: ctts flags, and the stss version and
+ * flags, are ignored. AVFoundation on macOS 26.1 plays a ctts with nonzero
+ * flags and an stss of version 1. Pinned by version_and_flags_ignored in
+ * tests/src/quicktime_mov_samples.c. */
+static int optional_table(struct span stbl, const char *type,
+                          size_t entry_size, struct span *out,
+                          uint32_t *entries)
+{
+    unsigned n;
+
+    out->p = NULL;
+    out->n = 0;
+    *entries = 0;
+    TRY(find_children(stbl, type, out, &n));
+    if (n == 0)
+        return QT_MOV_LIST_OK;
+    if (n > 1)
+        return QT_MOV_LIST_UNSUPPORTED;
+    if (out->n < 8)
+        return QT_MOV_LIST_BAD_MOVIE;
+    *entries = read_be32(out->p + 4);
+    if ((out->n - 8) / entry_size < *entries)
+        return QT_MOV_LIST_BAD_MOVIE;
+    return QT_MOV_LIST_OK;
+}
+
+/* Apply the ctts runs and stss entries to the finished sample array. */
+static int apply_composition_and_sync(struct qt_mov_sample *items,
+                                      uint32_t samples, struct span stbl)
+{
+    struct span ctts, stss;
+    uint32_t ctts_n, stss_n;
+
+    TRY(optional_table(stbl, "ctts", 8, &ctts, &ctts_n));
+    TRY(optional_table(stbl, "stss", 4, &stss, &stss_n));
+    if (ctts.p && read_be32(ctts.p) >> 24 > 1)
+        return QT_MOV_LIST_UNSUPPORTED;
+    uint32_t at = 0;
+    for (uint32_t i = 0; i < ctts_n && at < samples; ++i) {
+        uint32_t count = read_be32(ctts.p + 8 + (size_t)i * 8);
+        /* QUIRK: offsets are signed in both versions. AVFoundation on macOS
+         * 26.1 reads a version 0 offset of 0xfffffc00 as -1024, as Apple's
+         * encoder writes it (with a cslg box). Pinned by ctts_versions. */
+        int64_t offset = (int32_t)read_be32(ctts.p + 12 + (size_t)i * 8);
+        /* QUIRK: runs that cover more samples than the track has are cut at
+         * the sample count. AVFoundation on macOS 26.1 accepts them. Pinned
+         * by ctts_run_sum. */
+        if (count > samples - at)
+            count = samples - at;
+        for (uint32_t k = 0; k < count; ++k)
+            items[at++].composition_offset = offset;
+    }
+    if (!stss.p) {
+        for (uint32_t i = 0; i < samples; ++i)
+            items[i].sync = 1;
+        return QT_MOV_LIST_OK;
+    }
+    uint32_t last = 0;
+    for (uint32_t i = 0; i < stss_n; ++i) {
+        uint32_t number = read_be32(stss.p + 8 + (size_t)i * 4);
+        if (number < 1 || number > samples)
+            return QT_MOV_LIST_BAD_MOVIE;
+        /* QUIRK: an entry that is not greater than the one before is
+         * ignored. AVFoundation on macOS 26.1 does not mark sample 13 sync
+         * for [1, 25, 13]. Pinned by stss_unsorted. */
+        if (number <= last)
+            continue;
+        last = number;
+        items[number - 1].sync = 1;
+    }
+    return QT_MOV_LIST_OK;
+}
+
 static int sample_tables(struct span trak, struct qt_mov_samples *out)
 {
     struct span mdia, minf, stbl, stsd, stsz, stts, stsc, offsets;
@@ -492,9 +566,12 @@ static int sample_tables(struct span trak, struct qt_mov_samples *out)
             }
         }
     }
-    if (done != samples) {
+    int status = done == samples
+        ? apply_composition_and_sync(items, samples, stbl)
+        : QT_MOV_LIST_BAD_MOVIE;
+    if (status != QT_MOV_LIST_OK) {
         free(items);
-        return QT_MOV_LIST_BAD_MOVIE;
+        return status;
     }
     out->items = items;
     out->count = samples;

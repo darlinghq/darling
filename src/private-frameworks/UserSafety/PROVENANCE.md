@@ -4,11 +4,11 @@ Minimal Darling forwarding-stub implementation (`version A`, `compatibility_vers
 
 | Fact | Rung | Source |
 |---|---|---|
-| Framework name `UserSafety`, `LC_ID_DYLIB` `compatibility_version 1.0.0`, `current_version 1.0.0` | Rung 5 | Reference Mach-O metadata |
-| Bundle version `A` | GUESS | Standard framework layout convention (unrecorded in reference metadata) |
-| Linked `LC_LOAD_DYLIB` deps (`libSystem.B.dylib`, `libobjc.A.dylib`, `Foundation.framework`) | Rung 5 | Reference Mach-O load command list (minimized subset for stub scope) |
-| Omitted `BiomeLibrary`, `CoreFoundation`, `ManagedSettingsObjC`, `Security`, and `SensitiveContentAnalysis` direct load deps | Rung 5 / GUESS | Presence in reference metadata (Rung 5); omission rationale for minimal stub (`GUESS`) |
-| Exact 17 exported symbol names (5 Objective-C classes, 5 metaclasses, 2 string constants, 1 non-ObjC global, 2 stub globals, 2 version globals, 0 ivars) | Rung 5 | Reference Mach-O export metadata (names only) |
+| Framework name `UserSafety` | Rung 5 | The image whose exported symbol names are listed below |
+| `compatibility_version 1.0.0`, `current_version 1.0.0` | GUESS | Darling's default; not a claim about Apple's version |
+| Bundle version `A` | GUESS | Standard framework layout convention |
+| Linked libraries: `libSystem` (C library), `libobjc` (class runtime), `Foundation` (`NSObject`, `NSString`, `NSInvocation`, and the class of constant strings through its re-export of `CoreFoundation`) | Own code | What this stub's source uses |
+| Exact 17 exported symbol names (5 Objective-C classes, 5 metaclasses, 2 string constants, 1 non-ObjC global, 2 stub globals, 2 version globals, 0 ivars) | Rung 5 | Exported symbol names only |
 | Values of `USErrorDomain` (`@"com.apple.UserSafety"`) and `kUserSafetyServiceEntitlement` (`@"com.apple.usersafety.service"`) | Rung 4 | Darling guest black-box runtime probe (collected in a Darling guest) |
 | Kind and value of `kUSLogSubsystem` (`const void * const` initialized to `NULL`) | GUESS | Observed as `TAGGED_OR_NON_OBJC` (not `NSString`) in Darling guest black-box probe; exact type/value unknown |
 | Kinds, signatures, and behavior of `USError` and `USErrorCausedBy` (stubs returning `NULL`) | GUESS | Presence observed in Darling guest black-box probe (not dereferenced or called) |

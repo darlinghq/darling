@@ -29,6 +29,44 @@ static void initme(void) {
     verbose = getenv("STUB_VERBOSE") != NULL;
 }
 
+void* SecChooseIdentity(void)
+{
+    if (verbose) puts("STUB: SecChooseIdentity called");
+    return NULL;
+}
+
+void* SecChooseIdentityAsSheet(void)
+{
+    if (verbose) puts("STUB: SecChooseIdentityAsSheet called");
+    return NULL;
+}
+
+void* SecDisplayCertificate(void)
+{
+    if (verbose) puts("STUB: SecDisplayCertificate called");
+    return NULL;
+}
+
+void* SecDisplayCertificateGroup(void)
+{
+    if (verbose) puts("STUB: SecDisplayCertificateGroup called");
+    return NULL;
+}
+
+void* SecEditTrust(void)
+{
+    if (verbose) puts("STUB: SecEditTrust called");
+    return NULL;
+}
+
+void* SecEditTrustAsSheet(void)
+{
+    if (verbose) puts("STUB: SecEditTrustAsSheet called");
+    return NULL;
+}
+
+// The 32-bit calls are in KeychainHI.c. The 64-bit library keeps exporting the names.
+#if __LP64__
 void* KCAddAppleSharePassword(void)
 {
     if (verbose) puts("STUB: KCAddAppleSharePassword called");
@@ -77,42 +115,6 @@ void* KCUnlock(void)
     return NULL;
 }
 
-void* SecChooseIdentity(void)
-{
-    if (verbose) puts("STUB: SecChooseIdentity called");
-    return NULL;
-}
-
-void* SecChooseIdentityAsSheet(void)
-{
-    if (verbose) puts("STUB: SecChooseIdentityAsSheet called");
-    return NULL;
-}
-
-void* SecDisplayCertificate(void)
-{
-    if (verbose) puts("STUB: SecDisplayCertificate called");
-    return NULL;
-}
-
-void* SecDisplayCertificateGroup(void)
-{
-    if (verbose) puts("STUB: SecDisplayCertificateGroup called");
-    return NULL;
-}
-
-void* SecEditTrust(void)
-{
-    if (verbose) puts("STUB: SecEditTrust called");
-    return NULL;
-}
-
-void* SecEditTrustAsSheet(void)
-{
-    if (verbose) puts("STUB: SecEditTrustAsSheet called");
-    return NULL;
-}
-
 void* kcaddapplesharepassword(void)
 {
     if (verbose) puts("STUB: kcaddapplesharepassword called");
@@ -148,3 +150,4 @@ void* kcunlock(void)
     if (verbose) puts("STUB: kcunlock called");
     return NULL;
 }
+#endif

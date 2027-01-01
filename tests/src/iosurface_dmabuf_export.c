@@ -122,6 +122,25 @@ static long udmabufLimitMiB(void)
 	return limit;
 }
 
+// What the DMA-BUF of a whole surface holds: the allocation and, past it, room
+// for three more rows, up to a host page. A software rasterizer reads and writes
+// a render target in blocks of four rows, so the memory a GPU is given reaches
+// past the last row; that room is not part of the allocation size (see
+// IOSurfacePriv.h).
+static size_t exportedSize(IOSurfaceRef surface)
+{
+	size_t page = (size_t) getpagesize();
+	size_t planes = IOSurfaceGetPlaneCount(surface);
+	size_t widest = planes ? 0 : IOSurfaceGetBytesPerRow(surface);
+	for (size_t i = 0; i < planes; i++)
+	{
+		size_t bytesPerRow = IOSurfaceGetBytesPerRowOfPlane(surface, i);
+		if (bytesPerRow > widest)
+			widest = bytesPerRow;
+	}
+	return (IOSurfaceGetAllocSize(surface) + 3 * widest + page - 1) / page * page;
+}
+
 static void checkPlane(IOSurfaceRef surface, size_t plane, uint32_t salt)
 {
 	_IOSurfaceDMABuf buffer;
@@ -147,13 +166,17 @@ static void checkPlane(IOSurfaceRef surface, size_t plane, uint32_t salt)
 	if (own)
 	{
 		CHECK(buffer.offset == 0);
-		CHECK(buffer.size % page == 0 && buffer.size >= (uint64_t) bytesPerRow * rows);
-		CHECK(buffer.size <= IOSurfaceGetAllocSize(surface) - planeOffset);
+		// The plane's rows and three more, up to a page, as far as the
+		// surface's memory reaches.
+		size_t expected = ((uint64_t) bytesPerRow * (rows + 3) + page - 1) / page * page;
+		if (expected > exportedSize(surface) - planeOffset)
+			expected = exportedSize(surface) - planeOffset;
+		CHECK(buffer.size == expected);
 	}
 	else
 	{
 		CHECK(buffer.offset == planeOffset);
-		CHECK(buffer.size == IOSurfaceGetAllocSize(surface));
+		CHECK(buffer.size == exportedSize(surface));
 		CHECK(buffer.size >= buffer.offset + (uint64_t) bytesPerRow * rows);
 	}
 

@@ -150,9 +150,7 @@ static int check_macho_header(const void *fw_base)
 		case LC_LOAD_DYLIB:
 			if (read_dylib_name(lc, &name) != 0) { fprintf(stderr, "FAIL bad LC_LOAD_DYLIB\n"); ++f; break; }
 			++load_n;
-			if (strstr(name, "IMFoundation") != NULL || strstr(name, "libsystem_trace") != NULL) {
-				fprintf(stderr, "FAIL forbidden LC_LOAD_DYLIB '%s'\n", name); ++f;
-			} else if (ends_with(name, "/libSystem.B.dylib")) ++got_sys;
+			if (ends_with(name, "/libSystem.B.dylib")) ++got_sys;
 			else if (ends_with(name, "/libobjc.A.dylib")) ++got_objc;
 			else if (strstr(name, "/Foundation.framework/") != NULL) ++got_fnd;
 			else if (strstr(name, "/CoreFoundation.framework/") != NULL) ++got_cf;

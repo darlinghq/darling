@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Lubos Dolezel
+# A call of _SoundDispatch ($A800, the selector in D0) that the generated table does not have: the selector $00000004, which no Apple
+# document names. The declaration (a LONGINT function without parameters) is that of Multiversal's table, under our own name
+# (classic_sound.c has the reason and the evidence).
+
+- function:
+    name: SoundDispatchSelector4
+    return: LONGINT
+    dispatcher: SoundDispatch
+    selector: 0x00000004
+
+# The volume calls and GetSoundHeaderOffset by the selectors that Inside Macintosh: Sound lists, with the low word $0024. Multiversal
+# has the low word $0018 of the Universal Interfaces' inline definitions; programs may carry either, and no other call has these.
+
+- function:
+    name: GetSysBeepVolumeByBookSelector
+    return: OSErr
+    args:
+      - name: levelp
+        type: LONGINT*
+    dispatcher: SoundDispatch
+    selector: 0x02240024
+
+- function:
+    name: SetSysBeepVolumeByBookSelector
+    return: OSErr
+    args:
+      - name: level
+        type: LONGINT
+    dispatcher: SoundDispatch
+    selector: 0x02280024
+
+- function:
+    name: GetDefaultOutputVolumeByBookSelector
+    return: OSErr
+    args:
+      - name: levelp
+        type: LONGINT*
+    dispatcher: SoundDispatch
+    selector: 0x022C0024
+
+- function:
+    name: SetDefaultOutputVolumeByBookSelector
+    return: OSErr
+    args:
+      - name: level
+        type: LONGINT
+    dispatcher: SoundDispatch
+    selector: 0x02300024
+
+- function:
+    name: GetSoundHeaderOffsetByBookSelector
+    return: OSErr
+    args:
+      - name: hdl
+        type: Handle
+      - name: offset
+        type: LONGINT*
+    dispatcher: SoundDispatch
+    selector: 0x04040024
+

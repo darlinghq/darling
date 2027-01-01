@@ -14,11 +14,16 @@ WORK=$(realpath -m "${1:?usage: run.sh <scratch directory> [model]}")
 MODEL=${2:-68030}
 LAUNCH=/System/Library/Frameworks/Carbon.framework/Versions/A/Support/LaunchCFMApp
 mkdir -p "$WORK"
-"$HERE/build.sh" "$WORK" > /dev/null
-rm -f "$WORK/VBR1.result"
-cd "$WORK"
-set +e
-DARLING_M68K_MODEL=$MODEL timeout 180 darling shell "$LAUNCH" "/Volumes/SystemRoot$WORK/vblremove1" > "$WORK/run.log" 2>&1
-rc=$?
-set -e
-python3 -B -I "$HERE/check_result.py" "$WORK/VBR1.result" $rc "$WORK/run.log"
+failed=0
+for flags in 4000 4080; do  # 24-bit and 32-bit addressing (the SIZE resource's is32BitCompatible)
+	echo "SIZE flags $flags"
+	SIZE_FLAGS=$flags "$HERE/build.sh" "$WORK" > /dev/null
+	rm -f "$WORK/VBR1.result"
+	cd "$WORK"
+	set +e
+	DARLING_M68K_MODEL=$MODEL timeout 180 darling shell "$LAUNCH" "/Volumes/SystemRoot$WORK/vblremove1" > "$WORK/run.log" 2>&1
+	rc=$?
+	python3 -B -I "$HERE/check_result.py" "$WORK/VBR1.result" $rc "$WORK/run.log" || failed=1
+	set -e
+done
+exit $failed

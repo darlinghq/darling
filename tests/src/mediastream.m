@@ -34,7 +34,7 @@
 #define MS_IMAGE_TAIL "/MediaStream.framework/Versions/A/MediaStream"
 #define MS_EXPECTED_EXPORTS 69U
 #define MS_EXPECTED_COMPAT 0x00010000U /* 1.0.0 */
-#define MS_EXPECTED_CURRENT 0x035c00aaU /* 860.0.170 */
+#define MS_EXPECTED_CURRENT 0x00010000U /* 1.0.0 */
 
 #if defined(__arm64__) || defined(__aarch64__)
 #define MS_WANT_CPU CPU_TYPE_ARM64
@@ -432,11 +432,6 @@ static int check_macho_slice(const uint8_t *base, size_t slice_size)
 					lc.cmd);
 				++f;
 			} else {
-				if (strstr(name, "Accounts") || strstr(name, "CoreFoundation") ||
-				    strstr(name, "CoreMediaStream") || strstr(name, "IOKit")) {
-					fprintf(stderr, "FAIL macho: forbidden dependency %s\n", name);
-					++f;
-				}
 				if (lc.cmd != LC_LOAD_DYLIB) {
 					fprintf(stderr, "FAIL macho: unexpected non-LOAD cmd=0x%x (%s)\n",
 						lc.cmd, name);

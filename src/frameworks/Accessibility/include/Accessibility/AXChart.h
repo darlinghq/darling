@@ -32,11 +32,11 @@ API_AVAILABLE(ios(15.0), tvos(15.0), watchos(8.0), macos(12.0))
     NSString *_category;
 }
 
-+ (instancetype)valueWithNumber:(double)number;
-+ (instancetype)valueWithCategory:(NSString *)category;
++ (instancetype)valueWithNumber:(double)number NS_REFINED_FOR_SWIFT;
++ (instancetype)valueWithCategory:(NSString *)category NS_REFINED_FOR_SWIFT;
 
-@property (nonatomic, assign) double number;
-@property (nonatomic, copy) NSString *category;
+@property (nonatomic, assign) double number NS_REFINED_FOR_SWIFT;
+@property (nonatomic, copy) NSString *category NS_REFINED_FOR_SWIFT;
 
 - (instancetype)init NS_UNAVAILABLE;
 + (instancetype)new NS_UNAVAILABLE;
@@ -54,18 +54,18 @@ API_AVAILABLE(ios(15.0), tvos(15.0), watchos(8.0), macos(12.0))
     NSAttributedString *_attributedLabel;
 }
 
-- (instancetype)initWithX:(AXDataPointValue *)xValue y:(nullable AXDataPointValue *)yValue;
+- (instancetype)initWithX:(AXDataPointValue *)xValue y:(nullable AXDataPointValue *)yValue NS_REFINED_FOR_SWIFT;
 - (instancetype)initWithX:(AXDataPointValue *)xValue
                         y:(nullable AXDataPointValue *)yValue
-         additionalValues:(nullable NSArray<AXDataPointValue *> *)additionalValues;
+         additionalValues:(nullable NSArray<AXDataPointValue *> *)additionalValues NS_REFINED_FOR_SWIFT;
 - (instancetype)initWithX:(AXDataPointValue *)xValue
                         y:(nullable AXDataPointValue *)yValue
          additionalValues:(nullable NSArray<AXDataPointValue *> *)additionalValues
-                    label:(nullable NSString *)label;
+                    label:(nullable NSString *)label NS_REFINED_FOR_SWIFT;
 
 @property (nonatomic, copy) AXDataPointValue *xValue;
 @property (nonatomic, copy, nullable) AXDataPointValue *yValue;
-@property (nonatomic, copy) NSArray<AXDataPointValue *> *additionalValues;
+@property (nonatomic, copy) NSArray<AXDataPointValue *> *additionalValues NS_REFINED_FOR_SWIFT;
 @property (nonatomic, copy, nullable) NSString *label;
 @property (nonatomic, copy, nullable) NSAttributedString *attributedLabel;
 
@@ -131,18 +131,18 @@ API_AVAILABLE(ios(15.0), tvos(15.0), watchos(8.0), macos(12.0))
                    lowerBound:(double)lowerBound
                    upperBound:(double)upperBound
             gridlinePositions:(nullable NSArray<NSNumber *> *)gridlinePositions
-     valueDescriptionProvider:(NSString *(^)(double))valueDescriptionProvider;
+     valueDescriptionProvider:(NSString *(^)(double))valueDescriptionProvider NS_REFINED_FOR_SWIFT;
 - (instancetype)initWithAttributedTitle:(NSAttributedString *)attributedTitle
                              lowerBound:(double)lowerBound
                              upperBound:(double)upperBound
                       gridlinePositions:(nullable NSArray<NSNumber *> *)gridlinePositions
-               valueDescriptionProvider:(NSString *(^)(double))valueDescriptionProvider;
+               valueDescriptionProvider:(NSString *(^)(double))valueDescriptionProvider NS_REFINED_FOR_SWIFT;
 
 @property (nonatomic, copy) NSString *(^valueDescriptionProvider)(double);
 
-@property (nonatomic, assign) double lowerBound;
-@property (nonatomic, assign) double upperBound;
-@property (nonatomic, copy) NSArray<NSNumber *> *gridlinePositions;
+@property (nonatomic, assign) double lowerBound NS_REFINED_FOR_SWIFT;
+@property (nonatomic, assign) double upperBound NS_REFINED_FOR_SWIFT;
+@property (nonatomic, copy) NSArray<NSNumber *> *gridlinePositions NS_REFINED_FOR_SWIFT;
 @property (nonatomic, assign) AXNumericDataAxisDescriptorScale scaleType;
 
 - (instancetype)init NS_UNAVAILABLE;
@@ -199,31 +199,31 @@ API_AVAILABLE(ios(15.0), tvos(15.0), watchos(8.0), macos(12.0))
                       summary:(nullable NSString *)summary
               xAxisDescriptor:(id<AXDataAxisDescriptor>)xAxis
               yAxisDescriptor:(nullable AXNumericDataAxisDescriptor *)yAxis
-                       series:(NSArray<AXDataSeriesDescriptor *> *)series;
+                       series:(NSArray<AXDataSeriesDescriptor *> *)series NS_REFINED_FOR_SWIFT;
 - (instancetype)initWithAttributedTitle:(nullable NSAttributedString *)attributedTitle
                                 summary:(nullable NSString *)summary
                         xAxisDescriptor:(id<AXDataAxisDescriptor>)xAxis
                         yAxisDescriptor:(AXNumericDataAxisDescriptor *)yAxis
-                                 series:(NSArray<AXDataSeriesDescriptor *> *)series;
+                                 series:(NSArray<AXDataSeriesDescriptor *> *)series NS_REFINED_FOR_SWIFT;
 - (instancetype)initWithTitle:(nullable NSString *)title
                       summary:(nullable NSString *)summary
               xAxisDescriptor:(id<AXDataAxisDescriptor>)xAxis
               yAxisDescriptor:(nullable AXNumericDataAxisDescriptor *)yAxis
                additionalAxes:(nullable NSArray<id<AXDataAxisDescriptor>> *)additionalAxes
-                       series:(NSArray<AXDataSeriesDescriptor *> *)series;
+                       series:(NSArray<AXDataSeriesDescriptor *> *)series NS_REFINED_FOR_SWIFT;
 - (instancetype)initWithAttributedTitle:(nullable NSAttributedString *)attributedTitle
                                 summary:(nullable NSString *)summary
                         xAxisDescriptor:(id<AXDataAxisDescriptor>)xAxis
                         yAxisDescriptor:(nullable AXNumericDataAxisDescriptor *)yAxis
                          additionalAxes:(nullable NSArray<id<AXDataAxisDescriptor>> *)additionalAxes
-                                 series:(NSArray<AXDataSeriesDescriptor *> *)series;
+                                 series:(NSArray<AXDataSeriesDescriptor *> *)series NS_REFINED_FOR_SWIFT;
 
 @property (nonatomic, copy, nullable) NSString *title;
 @property (nonatomic, copy, nullable) NSAttributedString *attributedTitle;
 @property (nonatomic, copy, nullable) NSString *summary;
-@property (nonatomic, strong) id<AXDataAxisDescriptor> xAxis;
+@property (nonatomic, strong) id<AXDataAxisDescriptor> xAxis NS_REFINED_FOR_SWIFT;
 @property (nonatomic, strong, nullable) AXNumericDataAxisDescriptor *yAxis;
-@property (nonatomic, copy, nullable) NSArray<id<AXDataAxisDescriptor>> *additionalAxes;
+@property (nonatomic, copy, nullable) NSArray<id<AXDataAxisDescriptor>> *additionalAxes NS_REFINED_FOR_SWIFT;
 @property (nonatomic, copy) NSArray<AXDataSeriesDescriptor *> *series;
 @property (nonatomic, assign) AXChartDescriptorContentDirection contentDirection;
 @property (nonatomic, assign) CGRect contentFrame;

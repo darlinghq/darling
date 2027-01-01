@@ -21,8 +21,10 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // timers, task storage and the MP memory calls, on pthreads. Every ID is the address of a
 // heap object; the registry below is what tells a live ID from a stale or foreign one.
 
-#include <CarbonCore/Multiprocessing.h>
+#include <CarbonCore/MultiprocessingInfo.h>
 #include <CarbonCore/MacErrors.h>
+#include <CarbonCore/MixedModeCallable.h>
+#include <CarbonCore/OSUtils.h>
 #include <mach/mach_time.h>
 #include <malloc/malloc.h>
 #include <sched.h>
@@ -375,6 +377,8 @@ std::vector<bool>& storageSlots()
 const TaskStorageIndex kFirstStorageIndex = 264;
 const size_t kMaxStorageIndexes = 1024;
 
+pthread_key_t foreignTaskKey();
+
 MPTask* currentTask()
 {
 	if (t_currentTask)
@@ -384,6 +388,7 @@ MPTask* currentTask()
 	task->thread = pthread_self();
 	task->foreign = true;
 	registerObject(task);
+	pthread_setspecific(foreignTaskKey(), task.get());
 	t_currentTask = task.get();
 	return t_currentTask;
 }
@@ -408,6 +413,23 @@ void finishTask(MPTask* task)
 void taskCleanup(void* arg)
 {
 	finishTask(static_cast<MPTask*>(arg));
+}
+
+// Ends the task of a thread MP did not create when that thread exits: its ID must not name a dead thread.
+void foreignTaskExit(void* arg)
+{
+	t_currentTask = nullptr;
+	finishTask(static_cast<MPTask*>(arg));
+}
+
+pthread_key_t foreignTaskKey()
+{
+	static const pthread_key_t key = [] {
+		pthread_key_t k;
+		pthread_key_create(&k, foreignTaskExit);
+		return k;
+	}();
+	return key;
 }
 
 void* taskThread(void* arg)
@@ -1149,3 +1171,96 @@ void* MPRemoteCall(MPRemoteProcedure remoteProc, void* parameter, MPRemoteContex
 	// There is no separate "owning process" context to switch to: the procedure runs on the caller.
 	return remoteProc ? remoteProc(parameter) : nullptr;
 }
+
+#if !__LP64__
+void MPDataToCode(LogicalAddress address, ByteCount size) { MakeDataExecutable(address, size); }
+void* MPRemoteCallCFM(MPRemoteProcedure remoteProc, void* parameter, MPRemoteContext context)
+{
+	return remoteProc ? MPRemoteCall(_MixedModeCallableProc(remoteProc), parameter, context) : nullptr;
+}
+#endif
+
+#if !__LP64__
+namespace
+{
+MPProcessID ownProcessID()
+{
+	return reinterpret_cast<MPProcessID>(static_cast<uintptr_t>(getpid()));
+}
+}
+
+// QUIRK: tasks have no exception handlers and no debuggers: these calls fail for any argument, as on Mac OS X 10.14.4
+// (i386, observed through this API, tier 2). Test: carboncore_multiprocessing_info.
+OSStatus MPSetExceptionHandler(MPTaskID task, MPQueueID exceptionQ)
+{
+	return kMPInsufficientResourcesErr;
+}
+
+OSStatus MPDisposeTaskException(MPTaskID task, OptionBits action)
+{
+	return kMPInsufficientResourcesErr;
+}
+
+OSStatus MPExtractTaskState(MPTaskID task, MPTaskStateKind kind, void* info)
+{
+	return kMPInsufficientResourcesErr;
+}
+
+OSStatus MPSetTaskState(MPTaskID task, MPTaskStateKind kind, void* info)
+{
+	return kMPInsufficientResourcesErr;
+}
+
+OSStatus MPThrowException(MPTaskID task, MPExceptionKind kind)
+{
+	return unimpErr;
+}
+
+OSStatus MPRegisterDebugger(MPQueueID queue, MPDebuggerLevel level)
+{
+	return unimpErr;
+}
+
+OSStatus MPUnregisterDebugger(MPQueueID queue)
+{
+	return unimpErr;
+}
+
+OSStatus MPGetNextCpuID(MPCoherenceID owningCoherenceID, MPCpuID* cpuID)
+{
+	if (!cpuID)
+		return paramErr;
+	// The default coherence group contains the processors MPProcessors() counts.
+	if (owningCoherenceID)
+		return kMPInvalidIDErr;
+	uintptr_t index = reinterpret_cast<uintptr_t>(*cpuID);
+	if (index >= MPProcessors())
+	{
+		*cpuID = nullptr;
+		return kMPIterationEndErr;
+	}
+	*cpuID = reinterpret_cast<MPCpuID>(index + 1);
+	return noErr;
+}
+
+OSStatus MPGetNextTaskID(MPProcessID owningProcessID, MPTaskID* taskID)
+{
+	if (!taskID)
+		return paramErr;
+	// A null owner selects this process; there is no cross-process MP object registry.
+	if (owningProcessID && owningProcessID != ownProcessID())
+		return kMPInvalidIDErr;
+	currentTask();
+	std::lock_guard<std::mutex> lock(g_registryLock);
+	uintptr_t previous = reinterpret_cast<uintptr_t>(*taskID);
+	uintptr_t next = 0;
+	for (const auto& pair : objects())
+	{
+		uintptr_t id = reinterpret_cast<uintptr_t>(pair.first);
+		if (pair.second->kind == kOpaqueTaskID && id > previous && (!next || id < next))
+			next = id;
+	}
+	*taskID = reinterpret_cast<MPTaskID>(next);
+	return next ? noErr : (OSStatus) kMPIterationEndErr;
+}
+#endif

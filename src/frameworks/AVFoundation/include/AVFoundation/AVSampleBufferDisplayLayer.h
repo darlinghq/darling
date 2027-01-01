@@ -22,6 +22,7 @@
 #import <QuartzCore/CATransaction.h>
 #import <AVFoundation/AVAnimation.h>
 #import <AVFoundation/AVQueuedSampleBufferRendering.h>
+#import <AVFoundation/AVSampleBufferVideoRenderer.h>
 
 @interface AVSampleBufferDisplayLayer : CALayer <AVQueuedSampleBufferRendering> {
 @private
@@ -36,6 +37,7 @@
 @property (nonatomic) BOOL preventsCapture;
 @property (nonatomic) BOOL preventsDisplaySleepDuringVideoPlayback;
 - (void)flushAndRemoveImage;
+@property (nonatomic, readonly) AVSampleBufferVideoRenderer *sampleBufferRenderer API_AVAILABLE(macos(14.0));
 
 @end
 

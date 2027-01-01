@@ -20,6 +20,7 @@
 // Page formats: a paper, an orientation and a scale, and the rectangles that these make
 
 #include "PMInternal.h"
+#include <math.h>
 #include <string.h>
 
 // ---- the data that keeps a format and data of the application that is stored with it
@@ -95,6 +96,7 @@ static void makeValid(struct __PMPageFormat* format)
 	format->resolution = format->appliedResolution = 72;
 	format->hasResolution = true;
 	format->valid = true;
+	format->hasAdjustedPage = format->hasUnadjustedPaper = false;
 }
 
 OSStatus PMSessionDefaultPageFormat(PMPrintSession printSession, PMPageFormat pageFormat)
@@ -158,6 +160,10 @@ OSStatus PMCopyPageFormat(PMPageFormat formatSrc, PMPageFormat formatDest)
 		destination->paper = NULL;
 	}
 	destination->valid = source->valid;
+	destination->hasAdjustedPage = source->hasAdjustedPage;
+	destination->hasUnadjustedPaper = source->hasUnadjustedPaper;
+	destination->adjustedPage = source->adjustedPage;
+	destination->unadjustedPaper = source->unadjustedPaper;
 	destination->orientation = source->orientation;
 	destination->scale = source->scale;
 	destination->appliedOrientation = source->appliedOrientation;
@@ -227,8 +233,10 @@ void PMFormatOrientedPaper(const struct __PMPageFormat* format, double* width, d
 {
 	bool landscape = format->appliedOrientation == kPMLandscape || format->appliedOrientation == kPMReverseLandscape;
 
-	*width = landscape ? format->paper->height : format->paper->width;
-	*height = landscape ? format->paper->width : format->paper->height;
+	double w = format->hasUnadjustedPaper ? format->unadjustedPaper.right - format->unadjustedPaper.left : format->paper->width;
+	double h = format->hasUnadjustedPaper ? format->unadjustedPaper.bottom - format->unadjustedPaper.top : format->paper->height;
+	*width = landscape ? h : w;
+	*height = landscape ? w : h;
 }
 
 // The page and the paper in the units of the page: the page has its corner at the origin and the paper
@@ -258,8 +266,8 @@ static OSStatus formatRects(PMPageFormat pageFormat, PMRect* page, PMRect* paper
 	}
 	else
 	{
-		width = format->paper->width;
-		height = format->paper->height;
+		width = format->hasUnadjustedPaper ? format->unadjustedPaper.right - format->unadjustedPaper.left : format->paper->width;
+		height = format->hasUnadjustedPaper ? format->unadjustedPaper.bottom - format->unadjustedPaper.top : format->paper->height;
 	}
 	if (page)
 	{
@@ -274,6 +282,10 @@ static OSStatus formatRects(PMPageFormat pageFormat, PMRect* page, PMRect* paper
 		paperRect->bottom = (height - m.top) * factor;
 		paperRect->right = (width - m.left) * factor;
 	}
+	if (page && adjusted && format->hasAdjustedPage)
+		*page = format->adjustedPage;
+	if (paperRect && !adjusted && format->hasUnadjustedPaper)
+		*paperRect = format->unadjustedPaper;
 	return noErr;
 }
 
@@ -281,6 +293,44 @@ OSStatus PMGetAdjustedPageRect(PMPageFormat pageFormat, PMRect* pageRect) { retu
 OSStatus PMGetAdjustedPaperRect(PMPageFormat pageFormat, PMRect* paperRect) { return formatRects(pageFormat, NULL, paperRect, true); }
 OSStatus PMGetUnadjustedPageRect(PMPageFormat pageFormat, PMRect* pageRect) { return formatRects(pageFormat, pageRect, NULL, false); }
 OSStatus PMGetUnadjustedPaperRect(PMPageFormat pageFormat, PMRect* paperRect) { return formatRects(pageFormat, NULL, paperRect, false); }
+
+#ifndef __LP64__
+static Boolean validRectangle(const PMRect *rect)
+{
+	return rect && isfinite(rect->top) && isfinite(rect->left) &&
+		isfinite(rect->bottom) && isfinite(rect->right) &&
+		rect->left < rect->right && rect->top < rect->bottom;
+}
+
+OSStatus PMSetAdjustedPageRect(PMPageFormat pageFormat, const PMRect *pageRect)
+{
+	struct __PMPageFormat *format = PMAsPageFormat(pageFormat);
+	if (!format)
+		return kPMInvalidPageFormat;
+	if (!validRectangle(pageRect))
+		return kPMInvalidParameter;
+	format->adjustedPage = *pageRect;
+	format->hasAdjustedPage = true;
+	return noErr;
+}
+
+OSStatus PMSetUnadjustedPaperRect(PMPageFormat pageFormat, const PMRect *paperRect)
+{
+	struct __PMPageFormat *format = PMAsPageFormat(pageFormat);
+	if (!format)
+		return kPMInvalidPageFormat;
+	if (!validRectangle(paperRect))
+		return kPMInvalidParameter;
+	format->unadjustedPaper = *paperRect;
+	format->hasUnadjustedPaper = true;
+	return noErr;
+}
+
+OSStatus PMSetPhysicalPaperSize(PMPageFormat pageFormat, const PMRect *paperSize)
+{
+	return PMSetUnadjustedPaperRect(pageFormat, paperSize);
+}
+#endif
 
 OSStatus PMGetOrientation(PMPageFormat pageFormat, PMOrientation* orientation)
 {
@@ -396,6 +446,33 @@ static CFStringRef getString(CFDictionaryRef dictionary, CFStringRef key)
 	return s && CFGetTypeID(s) == CFStringGetTypeID() ? s : NULL;
 }
 
+#ifndef __LP64__
+static void setRectangle(CFMutableDictionaryRef dictionary, CFStringRef key, const PMRect *rect)
+{
+	CFMutableDictionaryRef values = CFDictionaryCreateMutable(NULL, 0,
+		&kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+	if (!values)
+		return;
+	setNumber(values, CFSTR("top"), kCFNumberDoubleType, &rect->top);
+	setNumber(values, CFSTR("left"), kCFNumberDoubleType, &rect->left);
+	setNumber(values, CFSTR("bottom"), kCFNumberDoubleType, &rect->bottom);
+	setNumber(values, CFSTR("right"), kCFNumberDoubleType, &rect->right);
+	CFDictionarySetValue(dictionary, key, values);
+	CFRelease(values);
+}
+
+static Boolean getRectangle(CFDictionaryRef dictionary, CFStringRef key, PMRect *rect)
+{
+	CFDictionaryRef values = CFDictionaryGetValue(dictionary, key);
+	return values && CFGetTypeID(values) == CFDictionaryGetTypeID() &&
+		getNumber(values, CFSTR("top"), kCFNumberDoubleType, &rect->top) &&
+		getNumber(values, CFSTR("left"), kCFNumberDoubleType, &rect->left) &&
+		getNumber(values, CFSTR("bottom"), kCFNumberDoubleType, &rect->bottom) &&
+		getNumber(values, CFSTR("right"), kCFNumberDoubleType, &rect->right) &&
+		validRectangle(rect);
+}
+#endif
+
 OSStatus PMPageFormatCreateDataRepresentation(PMPageFormat pageFormat, CFDataRef* data, PMDataFormat format)
 {
 	struct __PMPageFormat* f = PMAsPageFormat(pageFormat);
@@ -436,6 +513,12 @@ OSStatus PMPageFormatCreateDataRepresentation(PMPageFormat pageFormat, CFDataRef
 		setNumber(dictionary, CFSTR("resolution"), kCFNumberDoubleType, &f->resolution);
 		setNumber(dictionary, CFSTR("appliedResolution"), kCFNumberDoubleType, &f->appliedResolution);
 	}
+#ifndef __LP64__
+	if (f->hasAdjustedPage)
+		setRectangle(dictionary, CFSTR("adjustedPage"), &f->adjustedPage);
+	if (f->hasUnadjustedPaper)
+		setRectangle(dictionary, CFSTR("unadjustedPaper"), &f->unadjustedPaper);
+#endif
 	if (f->extended)
 		CFDictionarySetValue(dictionary, CFSTR("extended"), f->extended);
 	*data = CFPropertyListCreateData(NULL, dictionary, kCFPropertyListXMLFormat_v1_0, 0, NULL);
@@ -508,6 +591,10 @@ OSStatus PMPageFormatCreateWithDataRepresentation(CFDataRef data, PMPageFormat* 
 			format->appliedResolution = 72;
 			getNumber(dictionary, CFSTR("appliedResolution"), kCFNumberDoubleType, &format->appliedResolution);
 			format->valid = CFDictionaryGetValue(dictionary, CFSTR("valid")) == kCFBooleanTrue && format->paper && format->paper->width > 0 && format->appliedScale > 0;
+#ifndef __LP64__
+			format->hasAdjustedPage = getRectangle(dictionary, CFSTR("adjustedPage"), &format->adjustedPage);
+			format->hasUnadjustedPaper = getRectangle(dictionary, CFSTR("unadjustedPaper"), &format->unadjustedPaper);
+#endif
 			if (extended && CFGetTypeID(extended) == CFDictionaryGetTypeID())
 				format->extended = CFDictionaryCreateMutableCopy(NULL, 0, extended);
 			*pageFormat = (PMPageFormat) format;

@@ -2,6 +2,7 @@
  This file is part of Darling.
 
  Copyright (C) 2017 Lubos Dolezel
+ Copyright (C) 2026 Lubos Dolezel
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -19,8 +20,55 @@
 
 #import <CoreImage/CILightenBlendMode.h>
 #import <darling-stub-forwarding.h>
+#import "CIFilterSupport.h"
+
+// The blend function of the mode of the same name in the W3C Compositing and Blending specification.
+static float lightenBlendComponent(float cb, float cs)
+{
+    return fmaxf(cb, cs);
+}
+
+static void lightenBlend(CIPixel *top, const CIPixel *bottom, const CIPixel *unused, long count)
+{
+    CIFilterBlendSeparable(top, bottom, count, lightenBlendComponent);
+}
 
 @implementation CILightenBlendMode
+
+- (NSDictionary *) _classAttributes {
+    return [NSDictionary dictionaryWithObjectsAndKeys:
+        @"Lighten Blend Mode", kCIAttributeFilterDisplayName,
+        [NSArray arrayWithObjects: kCICategoryBuiltIn, kCICategoryCompositeOperation, kCICategoryInterlaced, kCICategoryNonSquarePixels, kCICategoryStillImage, kCICategoryVideo, nil], kCIAttributeFilterCategories,
+        @"10.4", kCIAttributeFilterAvailable_Mac,
+        @"5", kCIAttributeFilterAvailable_iOS,
+        [NSDictionary dictionaryWithObjectsAndKeys: @"CIImage", kCIAttributeClass, @"Background Image", kCIAttributeDisplayName, kCIAttributeTypeImage, kCIAttributeType, nil], @"inputBackgroundImage",
+        [NSDictionary dictionaryWithObjectsAndKeys: @"CIImage", kCIAttributeClass, @"Image", kCIAttributeDisplayName, kCIAttributeTypeImage, kCIAttributeType, nil], @"inputImage",
+        nil];
+}
+
+- (CIImage *) outputImage {
+    return CIFilterBlend(inputImage, inputBackgroundImage, lightenBlend);
+}
+
+- (CIImage *) inputImage {
+    return (CIImage *) inputImage;
+}
+
+- (void) setInputImage: (CIImage *) value {
+    id new = [(id) value retain];
+    [(id) inputImage release];
+    inputImage = new;
+}
+
+- (CIImage *) backgroundImage {
+    return (CIImage *) inputBackgroundImage;
+}
+
+- (void) setBackgroundImage: (CIImage *) value {
+    id new = [(id) value retain];
+    [(id) inputBackgroundImage release];
+    inputBackgroundImage = new;
+}
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);

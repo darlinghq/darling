@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "cfm_bridge.h"
+#include "cfm_records.h"
 #include "cfm_classic_files.h"
 #include "cfm_pkg1.h"
 #include "cfm_pkg2.h"
@@ -123,7 +124,7 @@ static const char *new_routine_descriptor(const struct cfm_bridge_env *env, cons
 	return st == CFM_MM_OK ? NULL : mm_refusal("NewRoutineDescriptor", st);
 }
 
-int cfm_bridge_call_named(const struct cfm_bridge_env *env, const char *name, const uint32_t args[CFM_BRIDGE_ARGS], uint32_t *r3,
+static int call_named(const struct cfm_bridge_env *env, const char *name, const uint32_t args[CFM_BRIDGE_ARGS], uint32_t *r3,
 	const char **message)
 {
 	const struct cfm_bridge_routine *routine = cfm_bridge_find("InterfaceLib", name);
@@ -142,6 +143,26 @@ int cfm_bridge_call_named(const struct cfm_bridge_env *env, const char *name, co
 		return 1;
 	}
 	return 0;
+}
+
+int cfm_bridge_call_named(const struct cfm_bridge_env *env, const char *name, const uint32_t args[CFM_BRIDGE_ARGS], uint32_t *r3,
+	const char **message)
+{
+	struct cfm_records_signature signature;
+	uint32_t a[CFM_BRIDGE_ARGS];
+	cfm_routine own = cfm_records_routine(name);
+	int status = 1;
+
+	memcpy(a, args, sizeof a);
+	*message = NULL;
+	cfm_records_before(&signature, name, a);
+	if (own != NULL && env->call != NULL)
+		*r3 = env->call(env->ctx, (uint32_t)(uintptr_t)own, a);
+	else
+		status = call_named(env, name, a, r3, message);
+	if (status == 1)
+		*r3 = cfm_records_after(&signature, a, *r3);
+	return status;
 }
 
 /* CallUniversalProc of the descriptor of a trap: the routine that serves the trap runs, with the parameters the procedure
@@ -490,11 +511,18 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "DisposeMCInfo", cfm_tb_dispose_mcinfo },
 	{ "InterfaceLib", "ApplicationZone", cfm_tb_application_zone },
 	{ "InterfaceLib", "LMGetApplLimit", cfm_tb_get_appl_limit },
+	{ "InterfaceLib", "FreeMem", cfm_tb_free_mem },
+	{ "InterfaceLib", "MaxBlock", cfm_tb_max_block },
+	{ "InterfaceLib", "MaxMem", cfm_tb_max_mem },
+	{ "InterfaceLib", "PurgeSpace", cfm_tb_purge_space },
+	{ "InterfaceLib", "CompactMem", cfm_tb_compact_mem },
 	{ "InterfaceLib", "LMGetCurApName", cfm_tb_get_cur_ap_name },
+	{ "CarbonLib", "LMGetCurApName", cfm_tb_get_cur_ap_name },
 	{ "InterfaceLib", "LMGetFinderName", cfm_tb_get_finder_name },
 	{ "InterfaceLib", "GetDefFontSize", cfm_tb_get_def_font_size },
+	{ "CarbonLib", "GetDefFontSize", cfm_tb_get_def_font_size },
 	{ "InterfaceLib", "MeasureText", cfm_tb_measure_text },
-	{ "InterfaceLib", "SystemTask", nothing_to_do },  /* no desk accessories (GUESS T5) */
+	{ "InterfaceLib", "SystemTask", cfm_tb_system_task },
 	{ "InterfaceLib", "SystemClick", nothing_to_do },
 	{ "InterfaceLib", "CloseDeskAcc", nothing_to_do },
 	{ "InterfaceLib", "SystemEdit", cfm_tb_system_edit },
@@ -502,6 +530,7 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "GetScrap", cfm_tb_get_scrap },
 	{ "InterfaceLib", "PutScrap", cfm_tb_put_scrap },
 	{ "InterfaceLib", "ZeroScrap", cfm_tb_zero_scrap },
+	{ "InterfaceLib", "InfoScrap", cfm_tb_info_scrap },
 	/* the classic-only calls of cfm_classic_calls.c */
 	{ "InterfaceLib", "NewPtrSysClear", cfm_tb_new_ptr_sys_clear },
 	{ "InterfaceLib", "LockMemory", cfm_tb_lock_memory },
@@ -516,7 +545,7 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "SetA5", cfm_tb_return_zero },
 	{ "InterfaceLib", "SetCurrentA5", cfm_tb_return_zero },
 	{ "InterfaceLib", "FlushFonts", cfm_tb_return_zero },
-	/* SystemEvent (Desk Manager): there are no desk accessories, so no event is one's; FALSE is 0 */
+	/* SystemEvent is not yet connected to the 68K Device Manager from a PowerPC process (GUESS T5). */
 	{ "InterfaceLib", "SystemEvent", cfm_tb_return_zero },
 	{ "InterfaceLib", "LMSetMBarHeight", cfm_tb_lm_set_mbar_height },
 	{ "InterfaceLib", "LMGetSysEvtMask", cfm_tb_lm_get_sys_evt_mask },
@@ -603,8 +632,9 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "GetOSDefault", cfm_tb_get_os_default },
 	{ "InterfaceLib", "ADBOp", cfm_tb_adb_op },
 	{ "InterfaceLib", "CountAppFiles", cfm_tb_count_app_files },
-	{ "InterfaceLib", "GetAppFiles", nothing_to_do },
-	{ "InterfaceLib", "ClrAppFiles", nothing_to_do },
+	{ "InterfaceLib", "GetAppFiles", cfm_tb_get_app_files },
+	{ "InterfaceLib", "ClrAppFiles", cfm_tb_clr_app_files },
+	{ "InterfaceLib", "PostEvent", cfm_tb_post_event },
 	{ "InterfaceLib", "PPostEvent", cfm_tb_ppost_event },
 	{ "InterfaceLib", "GetEvQHdr", cfm_tb_lm_get_event_queue },
 	{ "InterfaceLib", "GetVBLQHdr", cfm_tb_get_vbl_q_hdr },
@@ -642,6 +672,16 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "PCILib", "ExpMgrConfigWriteByte", cfm_tb_unimplemented },
 	{ "PCILib", "ExpMgrConfigWriteWord", cfm_tb_unimplemented },
 	{ "PCILib", "ExpMgrConfigWriteLong", cfm_tb_unimplemented },
+	/* the configuration file calls of the classic Internet Config: there is one configuration and it needs no file */
+	{ "InternetConfigLib", "ICFindConfigFile", cfm_tb_no_error },
+	{ "InternetConfigLib", "ICFindUserConfigFile", cfm_tb_no_error },
+	{ "InternetConfigLib", "ICGeneralFindConfigFile", cfm_tb_no_error },
+	{ "InternetConfigLib", "ICChooseConfig", cfm_tb_no_error },
+	{ "InternetConfigLib", "ICChooseNewConfig", cfm_tb_no_error },
+	{ "InternetConfigLib", "ICSpecifyConfigFile", cfm_tb_no_error },
+	{ "InternetConfigLib", "ICRefreshCaches", cfm_tb_no_error },
+	{ "InternetConfigLib", "ICSetConfigReference", cfm_tb_no_error },
+	{ "InternetConfigLib", "ICGetConfigReference", cfm_tb_unimplemented },
 	{ "InterfaceLib", "SetWinColor", cfm_tb_set_win_color },
 	{ "InterfaceLib", "GetAuxWin", cfm_tb_get_aux_win },
 	{ "InterfaceLib", "AngleFromSlope", cfm_tb_angle_from_slope },
@@ -742,6 +782,8 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "LMGetWindowList", cfm_tb_lm_get_window_list },
 	{ "InterfaceLib", "PBDeleteSync", cfm_tb_pb_delete },
 	{ "InterfaceLib", "PBGetWDInfoSync", cfm_tb_pb_get_wd_info },
+	{ "InterfaceLib", "ExitToShell", cfm_tb_exit_to_shell },
+	{ "CarbonLib", "ExitToShell", cfm_tb_exit_to_shell },
 	{ "InterfaceLib", "PBControlSync", cfm_tb_pb_control },
 	{ "InterfaceLib", "PBControlAsync", cfm_tb_pb_control_async },
 	{ "InterfaceLib", "PBOpenSync", cfm_tb_pb_open },
@@ -752,6 +794,30 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "FSOpen", cfm_tb_fs_open },
 	{ "InterfaceLib", "FSDelete", cfm_tb_fs_delete },
 	{ "InterfaceLib", "Create", cfm_tb_create },
+	{ "InterfaceLib", "create", cfm_tb_c_create },
+	{ "InterfaceLib", "setwtitle", cfm_tb_c_set_wtitle },
+	{ "InterfaceLib", "getwtitle", cfm_tb_c_get_wtitle },
+	{ "InterfaceLib", "newwindow", cfm_tb_c_new_window },
+	{ "InterfaceLib", "newcwindow", cfm_tb_c_new_c_window },
+	{ "InterfaceLib", "getnamedresource", cfm_tb_c_get_named_resource },
+	{ "InterfaceLib", "fsopen", cfm_tb_c_fs_open },
+	{ "InterfaceLib", "fsdelete", cfm_tb_c_fs_delete },
+	{ "InterfaceLib", "fsrename", cfm_tb_c_fs_rename },
+	{ "InterfaceLib", "getfinfo", cfm_tb_c_get_finfo },
+	{ "InterfaceLib", "setfinfo", cfm_tb_c_set_finfo },
+	{ "InterfaceLib", "setflock", cfm_tb_c_set_flock },
+	{ "InterfaceLib", "rstflock", cfm_tb_c_rst_flock },
+	{ "InterfaceLib", "PrOpen", cfm_tb_pr_open },
+	{ "InterfaceLib", "PrClose", cfm_tb_pr_nothing },
+	{ "InterfaceLib", "PrError", cfm_tb_pr_error },
+	{ "InterfaceLib", "PrSetError", cfm_tb_pr_set_error },
+	{ "InterfaceLib", "PrStlDialog", cfm_tb_pr_none },
+	{ "InterfaceLib", "PrJobDialog", cfm_tb_pr_none },
+	{ "InterfaceLib", "PrOpenDoc", cfm_tb_pr_none },
+	{ "InterfaceLib", "PrCloseDoc", cfm_tb_pr_nothing },
+	{ "InterfaceLib", "PrOpenPage", cfm_tb_pr_nothing },
+	{ "InterfaceLib", "PrClosePage", cfm_tb_pr_nothing },
+	{ "InterfaceLib", "PrPicFile", cfm_tb_pr_nothing },
 	{ "InterfaceLib", "GetFInfo", cfm_tb_get_finfo },
 	{ "InterfaceLib", "SetFInfo", cfm_tb_set_finfo },
 	{ "InterfaceLib", "SFGetFile", cfm_tb_sf_get_file },
@@ -847,6 +913,9 @@ const struct cfm_bridge_routine *cfm_bridge_find(const char *library, const char
 	const struct cfm_library_group *quicktime = cfm_library_group("QuickTimeLib");
 	const struct cfm_library_group *group;
 
+	/* one library, two fragment names (cfm_libmap.c) */
+	if (strcmp(library, "ICAp;InternetConfigLib") == 0)
+		library = "InternetConfigLib";
 	for (i = 0; i < sizeof routines / sizeof routines[0]; i++)
 		if (strcmp(library, routines[i].library) == 0 && strcmp(name, routines[i].name) == 0)
 			return &routines[i];
@@ -873,7 +942,7 @@ const char *cfm_bridge_call(const struct cfm_bridge_env *env, const struct cfm_b
 	the_port = env->guest(env->ctx, *env->the_port_at, 4);
 	if (the_port == NULL)
 		return "thePort is no longer guest memory, after a bridged call";
-	put32(the_port, env->qd->the_port(env->qd->ctx));
+	put32(the_port, cfm_records_guest(env->qd->the_port(env->qd->ctx)));
 	return NULL;
 }
 

@@ -33,6 +33,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "QDPortPrivate.h"
+#include <CarbonCore/LowMem.h>
 
 bool _QDFamilyName(short familyID, Str255 name);
 
@@ -374,6 +375,12 @@ Boolean RealFont(short fontNum, short size)
 // The Font Manager's generation count, which changes when fonts or font families are added, removed or changed (Font
 // Manager Reference). It starts at 0, which is what a process that changes no fonts gets on Mojave 10.14.4 i386 (observed).
 static FMGeneration g_generation;
+
+short GetDefFontSize(void)
+{
+	short size = LMGetSysFontSize();
+	return size ? size : 13; // Mac OS X 10.14.4 answers 13
+}
 
 FMGeneration FMGetGeneration(void)
 {

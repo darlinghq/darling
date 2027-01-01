@@ -85,7 +85,7 @@ static NSDictionary* desktopApplication(NSString* path, NSString* identifier, BO
 
 	id executable = [info objectForKey:@"CFBundleExecutable"];
 	if (![executable isKindOfClass:[NSString class]] || ![executable length] ||
-		[executable rangeOfString:@"/"].location != NSNotFound ||
+		[executable rangeOfString:@"/" options:NSLiteralSearch].location != NSNotFound ||
 		[executable rangeOfCharacterFromSet:[NSCharacterSet controlCharacterSet]].location != NSNotFound ||
 		[executable isEqualToString:@"."] || [executable isEqualToString:@".."])
 		return nil;

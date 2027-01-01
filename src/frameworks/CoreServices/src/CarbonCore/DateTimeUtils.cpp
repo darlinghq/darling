@@ -17,6 +17,9 @@ You should have received a copy of the GNU General Public License
 along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+// The headers hide from 64-bit programs much of what is implemented here and exported to them as well
+#define CARBONCORE_IMPLEMENTATION
+
 #include <CarbonCore/DateTimeUtils.h>
 #include <sys/time.h>
 #include <errno.h>
@@ -257,7 +260,6 @@ void GetTime(DateTimeRec* d)
 }
 #endif
 
-#if !__LP64__
 // The UTC calls of the 32-bit interfaces. A UTCDateTime is the seconds since 1 January 1904 (high and low
 // part) and a fraction of a second in 1/65536; the local time is UTC plus the zone's offset at that moment.
 static uint64_t utcToSeconds(const UTCDateTime* t)
@@ -370,7 +372,7 @@ OSStatus SetUTCDateTime(const UTCDateTime* utcDateTime, OptionBits options)
 	tv.tv_sec = (time_t) ((int64_t) utcToSeconds(utcDateTime) - UNIX_OFFSET);
 	tv.tv_usec = (suseconds_t) ((uint64_t) utcDateTime->fraction * 1000000 / 65536);
 	if (settimeofday(&tv, nullptr) != 0)
-		return errno == EPERM ? permErr : paramErr;
+		return errno == EPERM ? (OSStatus) permErr : paramErr;
 	return noErr;
 }
 
@@ -381,5 +383,46 @@ OSStatus SetLocalDateTime(const LocalDateTime* localDateTime, OptionBits options
 	if (err != noErr)
 		return err;
 	return SetUTCDateTime(&utc, options);
+}
+
+#if !__LP64__
+short ValidDate(const LongDateRec* vDate, long flags, LongDateTime* newSecs)
+{
+	if (!vDate || !newSecs)
+		return paramErr;
+	LongDateTime seconds;
+	LongDateToSeconds(vDate, &seconds);
+	LongDateRec normalized;
+	LongSecondsToDate(&seconds, &normalized);
+	// QUIRK: the highest requested field that normalization changes is returned, -1 when none does (also a year outside the
+	// small date range counts as yearField), and newSecs is stored in every case. Observed on Mac OS X 10.14.4 (i386,
+	// tier 2). Test: carboncore_classic_records.
+	*newSecs = seconds;
+	for (int field = maxDateField; field >= 0; --field)
+	{
+		if ((flags & (1UL << field)) && vDate->list[field] != normalized.list[field])
+			return (short) field;
+	}
+	if ((flags & (1UL << smallDateBit)) && (seconds < 0 || (UInt64) seconds > UINT32_MAX))
+		return yearField;
+	return validDateFields;
+}
+
+OSErr SetDateTime(unsigned long time)
+{
+	LocalDateTime local;
+	secondsToUTC(time, 0, &local);
+	// The older API reports a clock write error when the system rejects the change.
+	return SetLocalDateTime(&local, 0) == noErr ? (OSErr) noErr : (OSErr) clkWrErr;
+}
+
+void SetTime(const DateTimeRec* d)
+{
+	if (d)
+	{
+		unsigned long seconds;
+		DateToSeconds(d, &seconds);
+		SetDateTime(seconds);
+	}
 }
 #endif

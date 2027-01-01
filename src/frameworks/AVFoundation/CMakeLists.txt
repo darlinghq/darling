@@ -35,6 +35,7 @@ add_framework(AVFoundation
         src/AVPlayerLayerIntermediateLayer.m
         src/AVPlayerLayerInternal.m
         src/AVPlayerLayer.m
+        src/AVPlayerCaptionLayer.m
         src/AVPlaybackEngine.m
         src/CMTimeAsValue.m
         src/CMTimeRangeAsValue.m
@@ -62,7 +63,6 @@ add_framework(AVFoundation
         src/AVMetadataItemFilterForSharing.m
         src/AVMetadataItemFilterInternal.m
         src/AVMetadataItemFilter.m
-        src/AVFigEndpointOutputDeviceImpl.m
         src/AVAssetInternal.m
         src/AVAsset.m
         src/AVAssetPlaybackAssistant.m
@@ -181,7 +181,6 @@ add_framework(AVFoundation
         src/AVAssetExportSession.m
         src/AVSynchronizedLayerInternal.m
         src/AVSynchronizedLayer.m
-        src/AVExecutionEnvironment.m
         src/AVMetadataEnumerator.m
         src/AVAssetTrackSegment.m
         src/AVAssetReaderOutputCaptionAdaptorInternal.m
@@ -235,7 +234,6 @@ add_framework(AVFoundation
         src/AVFigRoutingContextCommandOutputDeviceConfiguration.m
         src/AVFigRoutingContextRouteChangeOperation.m
         src/AVRouteConfigUpdatedFigRoutingContextRouteChangeOperation.m
-        src/AVFigEndpointUIAgentOutputDeviceAuthorizationSessionImpl.m
         src/AVFigEndpointUIAgentOutputDeviceAuthorizationRequestImpl.m
         src/AVCaptionFormatConformer.m
         src/AVContentKeyRequestInternal.m
@@ -263,7 +261,6 @@ add_framework(AVFoundation
         src/AVCMNotificationDispatcherListenerKey.m
         src/AVAssetReaderOutputMetadataAdaptorInternal.m
         src/AVAssetReaderOutputMetadataAdaptor.m
-        src/AVFigRouteDescriptorOutputDeviceImpl.m
         src/AVAssetTrackGroupInternal.m
         src/AVAssetTrackGroup.m
         src/AVMetadataGroup.m
@@ -291,20 +288,14 @@ add_framework(AVFoundation
         src/AVCaptureConnectionInternal.m
         src/AVCaptureConnection.m
         src/AVOutputContextInternal.m
-        src/AVOutputContext.m
         src/AVOutputContextCommunicationChannelInternal.m
-        src/AVOutputContextCommunicationChannel.m
         src/AVOutputContextDestinationChangeInternal.m
-        src/AVOutputContextDestinationChange.m
         src/AVOutputContextManagerInternal.m
-        src/AVOutputContextManager.m
         src/AVCaptureDALDevice.m
         src/AVCaptureDeviceInternal.m
         src/AVCaptureDevice.m
         src/AVOutputDeviceAuthorizationSessionInternal.m
-        src/AVOutputDeviceAuthorizationSession.m
         src/AVOutputDeviceAuthorizationRequestInternal.m
-        src/AVOutputDeviceAuthorizationRequest.m
         src/AVMediaDataRequester.m
         src/AVCaptureDeviceFormatInternal.m
         src/AVCaptureDeviceFormat.m
@@ -315,8 +306,6 @@ add_framework(AVFoundation
         src/AVCaptureDeviceInputInternal.m
         src/AVCaptureDeviceInput.m
         src/AVFigRemoteRouteDiscovererFactory.m
-        src/AVFigRouteDiscovererOutputDeviceDiscoverySessionFactory.m
-        src/AVFigRouteDiscovererOutputDeviceDiscoverySessionImpl.m
         src/AVFigRouteDescriptorOutputDeviceDiscoverySessionAvailableOutputDevicesImpl.m
         src/AVSampleCursorInternal.m
         src/AVSampleCursor.m
@@ -348,10 +337,15 @@ add_framework(AVFoundation
         src/AVCaptureSessionInternal.m
         src/AVCaptureSessionInternalState.m
         src/AVCaptureSession.m
+        src/AVCaptureMultiCamSession.m
+        src/AVCaptureSystemPressure.m
+        src/AVCapturePhotoOutput.m
         src/AVCaptureVideoDataOutputCallbackData.m
         src/AVCaptureVideoDataOutputInternal.m
         src/AVCaptureVideoDataOutput.m
         src/camera/DarlingCameraBackend.m
+        src/audio/DarlingAudioCapture.m
+        src/audio/DarlingAudioSamples.c
         src/camera/DarlingCameraFrame.c
         src/screen/DarlingScreenCaptureBackend.m
         src/AVCaptureVideoPreviewLayerInternal.m
@@ -367,9 +361,7 @@ add_framework(AVFoundation
         src/AVAssetProxy.m
         src/AVOutputDeviceDiscoverySessionInternal.m
         src/AVOutputDeviceDiscoverySessionAvailableOutputDevicesInternal.m
-        src/AVOutputDeviceDiscoverySession.m
         src/AVEmptyOutputDeviceDiscoverySessionAvailableOutputDevices.m
-        src/AVOutputDeviceDiscoverySessionAvailableOutputDevices.m
         src/MediaIOGraphNodeList.m
         src/AVAsynchronousCIImageFilteringRequestInternal.m
         src/AVAsynchronousCIImageFilteringRequest.m
@@ -411,24 +403,17 @@ add_framework(AVFoundation
         src/AVMediaSelectionTrackOption.m
         src/AVMediaSelectionKeyValueOption.m
         src/AVFigObjectInspector.m
-        src/AVFigRoutingContextOutputContextImpl.m
         src/AVFigCommChannelUUIDCommunicationChannelManager.m
-        src/AVFigEndpointFigRoutingContextOutputDeviceTranslator.m
-        src/AVFigRouteDescriptorFigRoutingContextOutputDeviceTranslator.m
         src/AVFigCommChannelUUIDOutputContextCommunicationChannelImpl.m
-        src/AVFigEndpointUIAgentOutputContextManagerImpl.m
         src/AVDepthDataInternal.m
         src/AVDepthData.m
         src/AVAudioMixEffectParameters.m
         src/AVAudioMixSweepFilterEffectParameters.m
         src/AVAudioMixSweepFilterEffectParametersInternal.m
         src/AVOutputDeviceInternal.m
-        src/AVOutputDevice.m
         src/AVOutputDeviceFrecencyManager.m
         src/AVOutputDeviceAuthorizedPeerInternal.m
-        src/AVOutputDeviceAuthorizedPeer.m
         src/AVPairedDeviceInternal.m
-        src/AVPairedDevice.m
         src/AVLocalOutputDeviceImpl.m
         src/AVCaptionPositionInternal.m
         src/AVCaptionPosition.m
@@ -474,6 +459,8 @@ add_framework(AVFoundation
         src/AVAggregateAssetDownloadTask.m
         src/AVAssetDownloadSessionInternal.m
         src/AVAssetDownloadSession.m
+        src/AVAssetDownloadTask.m
+        src/AVAssetVariant.m
         src/AVPlayerItemOutputInternal.m
         src/AVPlayerItemOutput.m
         src/AVPlayerItemVideoOutputInternal.m
@@ -487,6 +474,8 @@ add_framework(AVFoundation
         src/AVSampleBufferDisplayLayerContentLayer.m
         src/AVSampleBufferDisplayLayerInternal.m
         src/AVSampleBufferDisplayLayer.m
+        src/DarlingVideoLayerImage.m
+        src/AVSampleBufferVideoRenderer.m
         src/AVVideoPerformanceMetricsInternal.m
         src/AVVideoPerformanceMetrics.m
         src/AVAssetCollectionInspector.m
@@ -561,9 +550,11 @@ add_framework(AVFoundation
         swscale
 )
 
-# The camera and screen capture backends are internal to AVFoundation, so their C functions are not exported.
+# The capture backends are internal to AVFoundation, so their C functions are not exported.
 set_source_files_properties(
     src/camera/DarlingCameraBackend.m
+    src/audio/DarlingAudioCapture.m
+    src/audio/DarlingAudioSamples.c
     src/camera/DarlingCameraFrame.c
     src/screen/DarlingScreenCaptureBackend.m
     PROPERTIES COMPILE_OPTIONS "-fvisibility=hidden"
@@ -583,4 +574,16 @@ endif ()
 # AVFoundation headers.
 if (TARGET AVFAudio)
     reexport(AVFoundation AVFAudio ${CMAKE_CURRENT_BINARY_DIR}/../AVFAudio/AVFAudio)
+endif()
+
+# AVRouting owns the output device and output context classes, which clients also import from AVFoundation.
+# The linker has to find a re-exported library when it links a client, so AVFoundation tells its clients
+# where the file is.
+if (TARGET AVRouting)
+    set(avrouting_binary "${CMAKE_CURRENT_BINARY_DIR}/../AVRouting/AVRouting")
+    reexport(AVFoundation AVRouting ${avrouting_binary})
+    # CMake does not quote an item that starts with "-"
+    string(REPLACE " " "\\ " avrouting_binary "${avrouting_binary}")
+    target_link_libraries(AVFoundation INTERFACE
+        "-Wl,-dylib_file,/System/Library/Frameworks/AVRouting.framework/Versions/A/AVRouting:${avrouting_binary}")
 endif()

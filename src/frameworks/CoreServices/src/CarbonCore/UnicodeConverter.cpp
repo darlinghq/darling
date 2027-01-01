@@ -22,8 +22,10 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // Behaviour that the documentation does not state was taken from black-box probes on macOS 10.14.4
 // (mac-probes/rl1204-host5/uc1.c, uc2.c, uc3.c, uc4.c); it is marked QUIRK: below.
 
+#include <CarbonCore/MixedModeCallable.h>
 #include <CarbonCore/UnicodeConverter.h>
 #include <CarbonCore/MacErrors.h>
+#include "TextEncodingInternal.h"
 #include <unicode/ucnv.h>
 #include <unicode/uchar.h>
 #include <unicode/utf16.h>
@@ -656,7 +658,7 @@ OSStatus InvokeUnicodeToTextFallbackUPP(UniChar* iSrcUniStr, ByteCount iSrcUniSt
 	TextPtr oDestStr, ByteCount iDestStrLen, ByteCount* oDestConvLen, LogicalAddress iInfoPtr,
 	ConstUnicodeMappingPtr iUnicodeMappingPtr, UnicodeToTextFallbackUPP userUPP)
 {
-	return userUPP(iSrcUniStr, iSrcUniStrLen, oSrcConvLen, oDestStr, iDestStrLen, oDestConvLen, iInfoPtr, iUnicodeMappingPtr);
+	return _MixedModeCallableProc(userUPP)(iSrcUniStr, iSrcUniStrLen, oSrcConvLen, oDestStr, iDestStrLen, oDestConvLen, iInfoPtr, iUnicodeMappingPtr);
 }
 
 // ---- creation and disposal
@@ -678,6 +680,17 @@ OSStatus CreateTextToUnicodeInfo(ConstUnicodeMappingPtr iUnicodeMapping, TextToU
 	registry().add(info, kKindTextToUnicode);
 	*oTextToUnicodeInfo = info;
 	return noErr;
+}
+
+const char* tableConverterName(TextEncodingBase base)
+{
+	const EncodingEntry* entry = entryFor(base);
+	return entry ? entry->icuName : nullptr;
+}
+
+const TextEncodingBase* tableEncodingAt(ItemCount index)
+{
+	return index < sizeof(g_encodings) / sizeof(*g_encodings) ? &g_encodings[index].base : nullptr;
 }
 
 OSStatus CreateTextToUnicodeInfoByEncoding(TextEncoding iEncoding, TextToUnicodeInfo* oTextToUnicodeInfo)

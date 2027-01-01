@@ -32,7 +32,7 @@
 
 static const char *const kTail = "/IDSKVStore.framework/Versions/A/IDSKVStore";
 static const uint32_t kCompatVer = 0x00010000U; /* 1.0.0 */
-static const uint32_t kCurVer = 0x03200000U;    /* 800.0.0 */
+static const uint32_t kCurVer = 0x00010000U;    /* 1.0.0 */
 static const char *const kExpectedSyms[] = {
 	"_OBJC_CLASS_$_IDSKVDeleteContext",
 	"_OBJC_CLASS_$_IDSKVStore",

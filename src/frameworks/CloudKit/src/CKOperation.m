@@ -89,7 +89,7 @@
 }
 
 // There is no iCloud account to authenticate a request with, so every operation fails with
-// CKErrorNotAuthenticated, or with CKErrorOperationCancelled when it was cancelled before it started.
+// CKErrorNotAuthenticated (unless it needs no account), or with CKErrorOperationCancelled when it was cancelled before it started.
 // The outcome reaches the completion blocks of the subclass through -_performWithError:.
 - (void)start
 {
@@ -99,7 +99,7 @@
     _executing = YES;
     [self didChangeValueForKey:@"isExecuting"];
 
-    NSError *error = [self isCancelled] ? CKCancelledError() : CKNotAuthenticatedError();
+    NSError *error = [self isCancelled] ? CKCancelledError() : [self _needsAccount] ? CKNotAuthenticatedError() : nil;
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
         [self _performWithError:error];
         [self willChangeValueForKey:@"isExecuting"];
@@ -109,6 +109,11 @@
         [self didChangeValueForKey:@"isExecuting"];
         [self didChangeValueForKey:@"isFinished"];
     });
+}
+
+- (BOOL)_needsAccount
+{
+    return YES;
 }
 
 // Subclasses call their completion blocks with no results and the error.

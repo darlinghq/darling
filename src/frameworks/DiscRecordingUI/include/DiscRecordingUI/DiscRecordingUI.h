@@ -21,10 +21,10 @@
 #ifndef _DiscRecordingUI_H_
 #define _DiscRecordingUI_H_
 
+#import <AppKit/AppKit.h>
 #import <Foundation/Foundation.h>
 
 #import <DiscRecordingUI/NSFileManagerDelegate.h>
-#import <DiscRecordingUI/NSWindowDelegate.h>
 #import <DiscRecordingUI/DRDeviceChooser.h>
 #import <DiscRecordingUI/DRDeviceChooserCell.h>
 #import <DiscRecordingUI/DRBurnProgressPanel.h>

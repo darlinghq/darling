@@ -4,10 +4,11 @@ Minimal Darling forwarding-stub implementation (`version A`, `compatibility_vers
 
 | Fact | Rung | Source |
 |---|---|---|
-| Framework name `InAppMessagesCore`, `LC_ID_DYLIB` `compatibility_version 1.0.0`, `current_version 1.0.0`, `0` re-exports | Rung 5 | Reference Mach-O metadata |
+| Framework name `InAppMessagesCore` | Rung 4 | Loaded by its path in the Darling guest probe |
+| `compatibility_version 1.0.0`, `current_version 1.0.0` | GUESS | Darling's default; not a claim about Apple's version |
 | Bundle version `A` | GUESS | Standard framework layout convention |
-| Minimal `LC_LOAD_DYLIB` deps (`libSystem.B.dylib`, `libobjc.A.dylib`, `Foundation.framework`) | Rung 5 / GUESS | Subset of reference load commands (`iTunesCloud`, `CoreFoundation` omitted for stub scope) |
-| Exact 31 exported symbol names (3 `NSString` constants, 4 presence-only globals, 12 classes, 12 metaclasses, 0 ivars) | Rung 5 | Reference Mach-O export metadata (names only) |
+| Linked libraries: `libSystem` (C library), `libobjc` (class runtime), `Foundation` (`NSObject`, `NSString`, `NSInvocation`) | Own code | What this stub's source uses |
+| Exact 31 exported symbol names (3 `NSString` constants, 4 presence-only globals, 12 classes, 12 metaclasses, 0 ivars) | Rung 5 | Exported symbol names only |
 | Values of 3 `NSString` constants (`IAMApplicationDidBecomeActiveEventName`, `IAMWebProcessShouldDismissPresentationBeforeOpen`, `IAMWebProcessShouldDismissPresentationBeforePerformingAction`) | Rung 4 | Darling guest black-box runtime probe (collected in a Darling guest) |
 | Types, constness, and placeholder values of 4 presence-only globals (`IAMLogCategoryDefault`, `IAMLogCategoryDefault_Oversize`, `InAppMessagesCoreVersionNumber`, `InAppMessagesCoreVersionString`) | GUESS | Presence observed in Darling guest black-box probe (not dereferenced) |
 | Direct superclasses of all 12 classes (incl. intra-framework `IAMCountableEvent : IAMEvent`, `IAMApplicationDidBecomeActiveEvent : IAMCountableEvent`, `IAMValueEvent : IAMEvent`) | Rung 4 | Darling guest black-box runtime probe (collected in a Darling guest) |

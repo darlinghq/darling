@@ -24,6 +24,7 @@
 #include <CoreFoundation/CoreFoundation.h>
 #include <LaunchServices/LaunchServicesPriv.h>
 #include <CoreGraphics/CoreGraphicsPrivate.h>
+#include <CoreGraphics/CGEvent.h>
 
 const CFStringRef kAXUIElementCopyHierarchyArrayAttributesKey = CFSTR("AXCHAA");
 const CFStringRef kAXUIElementCopyHierarchyMaxArrayCountKey = CFSTR("AXCHMAC");
@@ -67,35 +68,30 @@ Boolean GetApplicationIsDaemon(void)
     return g_isDaemon;
 }
 
-// The accessibility client functions are stubs: there is no accessibility server, so no element or
-// observer can be created. The public ones that return an AXError return a documented error.
-void* AXAPIEnabled(void)
+// The older name of the question that AXIsProcessTrusted() answers
+Boolean AXAPIEnabled(void)
 {
-    if (verbose) puts("STUB: AXAPIEnabled called");
-    return NULL;
+    return AXIsProcessTrusted();
 }
 
-void* AXIsProcessTrusted(void)
+// The accessibility right is what lets a program post input to others. There is no right to grant here, so
+// the answer is whether posting works (CGPreflightPostEventAccess), and there is nothing to prompt for.
+Boolean AXIsProcessTrusted(void)
 {
-    if (verbose) puts("STUB: AXIsProcessTrusted called");
-    return NULL;
+    return CGPreflightPostEventAccess();
 }
 
-void* AXIsProcessTrustedWithOptions(void)
+Boolean AXIsProcessTrustedWithOptions(CFDictionaryRef options)
 {
-    if (verbose) puts("STUB: AXIsProcessTrustedWithOptions called");
-    return NULL;
+    (void) options;
+    return CGPreflightPostEventAccess();
 }
 
+// These accessibility client functions are stubs. The public ones that return an AXError return a documented
+// error.
 AXError AXMakeProcessTrusted(void)
 {
     if (verbose) puts("STUB: AXMakeProcessTrusted called");
-    return kAXErrorFailure;
-}
-
-AXError AXObserverAddNotification(void)
-{
-    if (verbose) puts("STUB: AXObserverAddNotification called");
     return kAXErrorFailure;
 }
 
@@ -103,36 +99,6 @@ void* AXObserverAddNotificationAsync(void)
 {
     if (verbose) puts("STUB: AXObserverAddNotificationAsync called");
     return NULL;
-}
-
-AXError AXObserverCreate(void)
-{
-    if (verbose) puts("STUB: AXObserverCreate called");
-    return kAXErrorFailure;
-}
-
-AXError AXObserverCreateWithInfoCallback(void)
-{
-    if (verbose) puts("STUB: AXObserverCreateWithInfoCallback called");
-    return kAXErrorFailure;
-}
-
-void* AXObserverGetRunLoopSource(void)
-{
-    if (verbose) puts("STUB: AXObserverGetRunLoopSource called");
-    return NULL;
-}
-
-void* AXObserverGetTypeID(void)
-{
-    if (verbose) puts("STUB: AXObserverGetTypeID called");
-    return NULL;
-}
-
-AXError AXObserverRemoveNotification(void)
-{
-    if (verbose) puts("STUB: AXObserverRemoveNotification called");
-    return kAXErrorFailure;
 }
 
 void* AXObserverRemoveNotificationAsync(void)
@@ -153,106 +119,10 @@ void* AXTextMarkerRangeCreateWithBytes(void)
     return NULL;
 }
 
-AXError AXUIElementCopyActionDescription(void)
-{
-    if (verbose) puts("STUB: AXUIElementCopyActionDescription called");
-    return kAXErrorNotImplemented;
-}
-
-AXError AXUIElementCopyActionNames(void)
-{
-    if (verbose) puts("STUB: AXUIElementCopyActionNames called");
-    return kAXErrorNotImplemented;
-}
-
-AXError AXUIElementCopyAttributeNames(void)
-{
-    if (verbose) puts("STUB: AXUIElementCopyAttributeNames called");
-    return kAXErrorNotImplemented;
-}
-
-AXError AXUIElementCopyAttributeValue(void)
-{
-    if (verbose) puts("STUB: AXUIElementCopyAttributeValue called");
-    return kAXErrorNotImplemented;
-}
-
-AXError AXUIElementCopyAttributeValues(void)
-{
-    if (verbose) puts("STUB: AXUIElementCopyAttributeValues called");
-    return kAXErrorNotImplemented;
-}
-
-AXError AXUIElementCopyElementAtPosition(void)
-{
-    if (verbose) puts("STUB: AXUIElementCopyElementAtPosition called");
-    return kAXErrorNotImplemented;
-}
-
 void* AXUIElementCopyHierarchy(void)
 {
     if (verbose) puts("STUB: AXUIElementCopyHierarchy called");
     return NULL;
-}
-
-AXError AXUIElementCopyMultipleAttributeValues(void)
-{
-    if (verbose) puts("STUB: AXUIElementCopyMultipleAttributeValues called");
-    return kAXErrorNotImplemented;
-}
-
-AXError AXUIElementCopyParameterizedAttributeNames(void)
-{
-    if (verbose) puts("STUB: AXUIElementCopyParameterizedAttributeNames called");
-    return kAXErrorNotImplemented;
-}
-
-AXError AXUIElementCopyParameterizedAttributeValue(void)
-{
-    if (verbose) puts("STUB: AXUIElementCopyParameterizedAttributeValue called");
-    return kAXErrorNotImplemented;
-}
-
-void* AXUIElementCreateApplication(void)
-{
-    if (verbose) puts("STUB: AXUIElementCreateApplication called");
-    return NULL;
-}
-
-void* AXUIElementCreateSystemWide(void)
-{
-    if (verbose) puts("STUB: AXUIElementCreateSystemWide called");
-    return NULL;
-}
-
-AXError AXUIElementGetAttributeValueCount(void)
-{
-    if (verbose) puts("STUB: AXUIElementGetAttributeValueCount called");
-    return kAXErrorNotImplemented;
-}
-
-AXError AXUIElementGetPid(void)
-{
-    if (verbose) puts("STUB: AXUIElementGetPid called");
-    return kAXErrorInvalidUIElement;
-}
-
-void* AXUIElementGetTypeID(void)
-{
-    if (verbose) puts("STUB: AXUIElementGetTypeID called");
-    return NULL;
-}
-
-AXError AXUIElementIsAttributeSettable(void)
-{
-    if (verbose) puts("STUB: AXUIElementIsAttributeSettable called");
-    return kAXErrorNotImplemented;
-}
-
-AXError AXUIElementPerformAction(void)
-{
-    if (verbose) puts("STUB: AXUIElementPerformAction called");
-    return kAXErrorNotImplemented;
 }
 
 AXError AXUIElementPostKeyboardEvent(void)
@@ -261,45 +131,9 @@ AXError AXUIElementPostKeyboardEvent(void)
     return kAXErrorNotImplemented;
 }
 
-AXError AXUIElementSetAttributeValue(void)
-{
-    if (verbose) puts("STUB: AXUIElementSetAttributeValue called");
-    return kAXErrorNotImplemented;
-}
-
-AXError AXUIElementSetMessagingTimeout(void)
-{
-    if (verbose) puts("STUB: AXUIElementSetMessagingTimeout called");
-    return kAXErrorInvalidUIElement;
-}
-
 void* AXUnserializeCFType(void)
 {
     if (verbose) puts("STUB: AXUnserializeCFType called");
-    return NULL;
-}
-
-void* AXValueCreate(void)
-{
-    if (verbose) puts("STUB: AXValueCreate called");
-    return NULL;
-}
-
-void* AXValueGetType(void)
-{
-    if (verbose) puts("STUB: AXValueGetType called");
-    return NULL;
-}
-
-void* AXValueGetTypeID(void)
-{
-    if (verbose) puts("STUB: AXValueGetTypeID called");
-    return NULL;
-}
-
-void* AXValueGetValue(void)
-{
-    if (verbose) puts("STUB: AXValueGetValue called");
     return NULL;
 }
 
@@ -1581,246 +1415,6 @@ void* HIShapeCreateWithQDRgn(void)
     return NULL;
 }
 
-void* ICAddMapEntry(void)
-{
-    if (verbose) puts("STUB: ICAddMapEntry called");
-    return NULL;
-}
-
-void* ICAddProfile(void)
-{
-    if (verbose) puts("STUB: ICAddProfile called");
-    return NULL;
-}
-
-void* ICBegin(void)
-{
-    if (verbose) puts("STUB: ICBegin called");
-    return NULL;
-}
-
-void* ICCountMapEntries(void)
-{
-    if (verbose) puts("STUB: ICCountMapEntries called");
-    return NULL;
-}
-
-void* ICCountPref(void)
-{
-    if (verbose) puts("STUB: ICCountPref called");
-    return NULL;
-}
-
-void* ICCountProfiles(void)
-{
-    if (verbose) puts("STUB: ICCountProfiles called");
-    return NULL;
-}
-
-void* ICCreateGURLEvent(void)
-{
-    if (verbose) puts("STUB: ICCreateGURLEvent called");
-    return NULL;
-}
-
-void* ICDeleteMapEntry(void)
-{
-    if (verbose) puts("STUB: ICDeleteMapEntry called");
-    return NULL;
-}
-
-void* ICDeletePref(void)
-{
-    if (verbose) puts("STUB: ICDeletePref called");
-    return NULL;
-}
-
-void* ICDeleteProfile(void)
-{
-    if (verbose) puts("STUB: ICDeleteProfile called");
-    return NULL;
-}
-
-void* ICEditPreferences(void)
-{
-    if (verbose) puts("STUB: ICEditPreferences called");
-    return NULL;
-}
-
-void* ICEnd(void)
-{
-    if (verbose) puts("STUB: ICEnd called");
-    return NULL;
-}
-
-void* ICFindPrefHandle(void)
-{
-    if (verbose) puts("STUB: ICFindPrefHandle called");
-    return NULL;
-}
-
-void* ICGetConfigName(void)
-{
-    if (verbose) puts("STUB: ICGetConfigName called");
-    return NULL;
-}
-
-void* ICGetCurrentProfile(void)
-{
-    if (verbose) puts("STUB: ICGetCurrentProfile called");
-    return NULL;
-}
-
-void* ICGetDefaultPref(void)
-{
-    if (verbose) puts("STUB: ICGetDefaultPref called");
-    return NULL;
-}
-
-void* ICGetIndMapEntry(void)
-{
-    if (verbose) puts("STUB: ICGetIndMapEntry called");
-    return NULL;
-}
-
-void* ICGetIndPref(void)
-{
-    if (verbose) puts("STUB: ICGetIndPref called");
-    return NULL;
-}
-
-void* ICGetIndProfile(void)
-{
-    if (verbose) puts("STUB: ICGetIndProfile called");
-    return NULL;
-}
-
-void* ICGetMapEntry(void)
-{
-    if (verbose) puts("STUB: ICGetMapEntry called");
-    return NULL;
-}
-
-void* ICGetPerm(void)
-{
-    if (verbose) puts("STUB: ICGetPerm called");
-    return NULL;
-}
-
-void* ICGetPref(void)
-{
-    if (verbose) puts("STUB: ICGetPref called");
-    return NULL;
-}
-
-void* ICGetPrefHandle(void)
-{
-    if (verbose) puts("STUB: ICGetPrefHandle called");
-    return NULL;
-}
-
-void* ICGetProfileName(void)
-{
-    if (verbose) puts("STUB: ICGetProfileName called");
-    return NULL;
-}
-
-void* ICGetSeed(void)
-{
-    if (verbose) puts("STUB: ICGetSeed called");
-    return NULL;
-}
-
-void* ICGetVersion(void)
-{
-    if (verbose) puts("STUB: ICGetVersion called");
-    return NULL;
-}
-
-void* ICLaunchURL(void)
-{
-    if (verbose) puts("STUB: ICLaunchURL called");
-    return NULL;
-}
-
-void* ICMapEntriesFilename(void)
-{
-    if (verbose) puts("STUB: ICMapEntriesFilename called");
-    return NULL;
-}
-
-void* ICMapEntriesTypeCreator(void)
-{
-    if (verbose) puts("STUB: ICMapEntriesTypeCreator called");
-    return NULL;
-}
-
-void* ICMapFilename(void)
-{
-    if (verbose) puts("STUB: ICMapFilename called");
-    return NULL;
-}
-
-void* ICMapTypeCreator(void)
-{
-    if (verbose) puts("STUB: ICMapTypeCreator called");
-    return NULL;
-}
-
-void* ICParseURL(void)
-{
-    if (verbose) puts("STUB: ICParseURL called");
-    return NULL;
-}
-
-void* ICSendGURLEvent(void)
-{
-    if (verbose) puts("STUB: ICSendGURLEvent called");
-    return NULL;
-}
-
-void* ICSetCurrentProfile(void)
-{
-    if (verbose) puts("STUB: ICSetCurrentProfile called");
-    return NULL;
-}
-
-void* ICSetMapEntry(void)
-{
-    if (verbose) puts("STUB: ICSetMapEntry called");
-    return NULL;
-}
-
-void* ICSetPref(void)
-{
-    if (verbose) puts("STUB: ICSetPref called");
-    return NULL;
-}
-
-void* ICSetPrefHandle(void)
-{
-    if (verbose) puts("STUB: ICSetPrefHandle called");
-    return NULL;
-}
-
-void* ICSetProfileName(void)
-{
-    if (verbose) puts("STUB: ICSetProfileName called");
-    return NULL;
-}
-
-void* ICStart(void)
-{
-    if (verbose) puts("STUB: ICStart called");
-    return NULL;
-}
-
-void* ICStop(void)
-{
-    if (verbose) puts("STUB: ICStop called");
-    return NULL;
-}
-
 void* IconRefToHIShape(void)
 {
     if (verbose) puts("STUB: IconRefToHIShape called");
@@ -2211,10 +1805,10 @@ void* _AXUIElementGetIsProcessSuspended(void)
     return NULL;
 }
 
-void* _AXUIElementGetWindow(void)
+AXError _AXUIElementGetWindow(void)
 {
     if (verbose) puts("STUB: _AXUIElementGetWindow called");
-    return NULL;
+    return kAXErrorNotImplemented;
 }
 
 void* _AXUIElementNotifyProcessSuspendStatus(void)

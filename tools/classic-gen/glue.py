@@ -32,14 +32,16 @@ DISPATCHER_EXTRAS = {"SaveA1D1D2", "CCFromD0"}
 # not go through cg_ptr, which with 24-bit addressing keeps only the low 24 bits, nor through cg_guest as a result or a callback's parameter.
 OPAQUE_REFS = {"Movie", "TimeBase", "QTCallBack"}
 CB_POOL = 8  # native thunks per procedure pointer type: the 68k routines of that type in use at once
-# Handlers an application installs and keeps for the run (Apple event handlers, the Drag Manager's tracking and receive handlers, one per
-# window): a routine that is evicted from a pool is called no more, so these types have room for more of them.
-CB_POOL_REGISTERED = 32
-REGISTERED_UPPS = {"AEEventHandlerUPP", "AECoerceDescUPP", "AECoercePtrUPP", "DragTrackingHandlerUPP", "DragReceiveHandlerUPP"}
+# A routine that loses its thunk is replaced by another one wherever the thunk is still held, so the types whose pointer a manager keeps (a
+# dialog's user items, a control's action, the Apple event handlers, the Drag Manager's handlers of each window, the callbacks of sound
+# channels and of QuickTime) have room for as many routines as a program has.
+CB_POOL_STORED = 256
+STORED_UPPS = {"AEEventHandlerUPP", "AECoerceDescUPP", "AECoercePtrUPP", "ControlActionUPP", "DragReceiveHandlerUPP", "DragTrackingHandlerUPP",
+               "QTCallBackUPP", "SndCallbackUPP", "SndDoubleBackUPP", "UserItemUPP"}
 
 
 def pool_size(upp):
-    return CB_POOL_REGISTERED if upp in REGISTERED_UPPS else CB_POOL
+    return CB_POOL_STORED if upp in STORED_UPPS else CB_POOL
 SCALARS_PLAIN = {"INTEGER", "LONGINT", "Byte", "SignedByte", "Boolean", "char", "uint8_t", "int8_t", "uint16_t", "int16_t", "uint32_t",
                  "int32_t", "short", "long", "int"}
 IDENT = re.compile(r"[A-Za-z_]\w*")
@@ -186,6 +188,11 @@ class Glue:
         if "procif" in h and not procif:
             raise GlueError("%s: procif= names no argument" % name)
         used_procif = set()
+        # procraw=<arg>: a function of the classic layer also gets the 68k value of that procif= argument, as a last uint32_t: for a userItem it
+        # is the routine's address, which the thunk does not tell
+        raws = []
+        if "procraw" in h and (h["procraw"] not in procif or not is_own(h.get("fn", name))):
+            raise GlueError("%s: procraw= names a procif= argument of a function of the classic layer" % name)
         # procout=<arg>:<type argument>:<UPP>: <arg> points at the handle a function stores (GetDialogItem's item); when the item type that the
         # function stored through the pointer <type argument> says userItem it is the thunk of a 68k routine and the 68k side gets the routine
         procout = {}
@@ -335,6 +342,8 @@ class Glue:
                         raise GlueError("%s: procif=%s needs the earlier integer argument %s" % (name, aname, tname))
                     self.callback(name, upp)
                     used_procif.add(aname)
+                    if aname == h.get("procraw"):
+                        raws.append(value)
                     body.append("void *%s = (%s & 0x7F) == 0 ? cb_bind_%s(e, %s) : cg_ptr(e, %s);" % (v, argvar[tname], upp, value, value))
                 elif typ in OPAQUE_REFS:
                     body.append("void *%s = (void *)(uintptr_t)%s;" % (v, value))
@@ -360,6 +369,12 @@ class Glue:
             else:
                 body.append("%s %s = (%s)%s;" % (c, v, c, value))
             call.append(v)
+        for i, value in enumerate(raws):
+            protos.append("uint32_t")
+            chk["params"].append("uint32_t raw%d" % i)
+            chk["args"].append("raw%d" % i)
+            chk["zero"].append("0")
+            call.append(value)
         # procref=<arg>: <arg> points at a procedure pointer that a function stores (AEGetEventHandler): the thunk the application's routine
         # was bound to becomes the 68k routine again
         refs = [n for n in h.get("procref", "").split(",") if n]
@@ -442,8 +457,23 @@ class Glue:
         if not pascal and t["retreg"] and ret == "void":
             raise GlueError("%s: returnreg and no result" % name)
         out += self.extras(t)
+        post += self.quirk(name, h)
         return "static void cg%s_%s(const struct classic_glue_env *e, struct classic_regs *r)\n{\n\t%s\n}\n" % (
             "24" if variant24 else "", name, "\n\t".join(body + out + post + ["cg_rts(e, r, %d);" % (pop + pre)]))
+
+    def quirk(self, name, h):
+        """The statements of the trap's quirk= hint, run after the call and before the return."""
+        if "quirk" not in h:
+            return []
+        if h["quirk"] != "a1-past-rect" or name != "OffsetRect":
+            raise GlueError("%s: quirk=%s: the only quirk is a1-past-rect, of OffsetRect" % (name, h["quirk"]))
+        # QUIRK: after the 68k trap _OffsetRect, A1 points just past the rectangle that was moved (its address + 8).
+        # Inside Macintosh volume I ("Using Assembly Language", Register-Saving Conventions) promises nothing here: a
+        # stack-based trap preserves only A2-A6 and D3-D7. Evidence: inference, approved by the maintainer 2026-12-26: a
+        # program adds a long through A1 right after the call, expecting the word after the rectangle.
+        # Test: test_offset_rect_quirk_a1_past_rect (tests/m68k-classic/check_glue_68k.c).
+        return ["/* QUIRK: A1 = rectangle + 8, see quirk() in tools/classic-gen/glue.py */",
+                "cg_set_a(r, 1, classic_get32(cg_stack(e, r) + 8) + 8);"]
 
     def selector_of(self, t):
         """(location code, mask, stack bytes) of a selector-dispatched trap, from the dispatcher's selector-location (Multiversal):
@@ -465,8 +495,12 @@ class Glue:
         screen = self.hints.get(t["name"], {}).get("screen")
         if screen not in (None, "none"):
             raise GlueError("%s: screen=%s: the only value is none" % (t["name"], screen))
-        return '\t{"%s", 0x%04X, 0x%04X, %s, %d, %d, %d, 0x%XU, 0x%XU, %d},' % (
-            t["name"], t["word"], mask, fn, own, sel[0], sel[2], sel[1], (t["sel"] & sel[1]) if sel[0] else 0, screen == "none")
+        idle = self.hints.get(t["name"], {}).get("idle")
+        if idle not in (None, "neutral"):
+            raise GlueError("%s: idle=%s: the only value is neutral" % (t["name"], idle))
+        return '\t{"%s", 0x%04X, 0x%04X, %s, %d, %d, %d, 0x%XU, 0x%XU, %d, %d},' % (
+            t["name"], t["word"], mask, fn, own, sel[0], sel[2], sel[1], (t["sel"] & sel[1]) if sel[0] else 0, screen == "none",
+            idle == "neutral")
 
     def callback(self, trap, upp):
         """Registers the procedure pointer type upp (a Multiversal funptr) for emit_callbacks: the native signature, how each argument

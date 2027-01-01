@@ -27,3 +27,12 @@ add_framework(FontServices
     DEPENDENCIES
         system
 )
+
+set(DYLIB_INSTALL_NAME "/System/Library/PrivateFrameworks/FontServices.framework/libFontParser.dylib")
+add_darling_library(FontParser SHARED
+    src/FontParser.c
+)
+make_fat(FontParser)
+target_link_libraries(FontParser system CoreFoundation CoreGraphics)
+set_property(TARGET FontParser PROPERTY DYLIB_INSTALL_NAME ${DYLIB_INSTALL_NAME})
+install(TARGETS FontParser DESTINATION libexec/darling/System/Library/PrivateFrameworks/FontServices.framework)

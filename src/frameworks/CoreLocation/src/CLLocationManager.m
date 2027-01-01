@@ -29,6 +29,9 @@
 // How long -requestLocation waits for a fix before reporting kCLErrorLocationUnknown.
 #define REQUEST_LOCATION_TIMEOUT_SECONDS 10
 
+// Apple documents 500 metres or more as a significant change, found without precise positioning.
+#define SIGNIFICANT_CHANGE_METERS 500.0
+
 @class _CLLocationClient;
 
 /*
@@ -46,9 +49,11 @@
 	CFRunLoopRef runLoop;         // retained
 	BOOL updating;
 	BOOL requesting;
+	BOOL significant;             // -startMonitoringSignificantLocationChanges
 	CLLocationAccuracy desiredAccuracy;
 	CLLocationDistance distanceFilter;
 	CLLocation *location;         // last location delivered to the delegate
+	CLLocation *significantLocation; // the same, since significant changes were started
 	dispatch_source_t timer;      // -requestLocation timeout
 }
 - (id)initWithManager:(CLLocationManager *)mgr;
@@ -106,6 +111,7 @@
 {
 	[lock release];
 	[location release];
+	[significantLocation release];
 	[super dealloc];
 }
 
@@ -126,6 +132,7 @@
 	[self cancelTimerLocked];
 	updating = NO;
 	requesting = NO;
+	significant = NO;
 	if (runLoop)
 	{
 		CFRelease(runLoop);
@@ -375,16 +382,25 @@
 // Runs on the manager's run loop with the token's lock held.
 - (void)deliverLocation:(CLLocation *)loc toManager:(CLLocationManager *)mgr token:(_CLLocationClientToken *)token
 {
-	if (!token->updating && !token->requesting)
+	if (!token->updating && !token->requesting && !token->significant)
 		return;
 
 	BOOL wasRequest = token->requesting;
 	CLLocation *old = token->location;
 
-	if (!wasRequest && token->distanceFilter > 0.0 && old &&
+	BOOL significant = token->significant && (!token->significantLocation ||
+		[token->significantLocation distanceFromLocation:loc] >= SIGNIFICANT_CHANGE_METERS);
+	BOOL standard = token->updating && !(token->distanceFilter > 0.0 && old &&
 	    [old distanceFromLocation:loc] < token->distanceFilter &&
-	    loc.horizontalAccuracy >= old.horizontalAccuracy)
+	    loc.horizontalAccuracy >= old.horizontalAccuracy);
+	if (!wasRequest && !significant && !standard)
 		return;
+
+	if (token->significant)
+	{
+		[token->significantLocation release];
+		token->significantLocation = [loc retain];
+	}
 
 	if (wasRequest)
 	{
@@ -536,19 +552,25 @@
 		for (_CLLocationClientToken *token in tokens)
 		{
 			[token->lock lock];
-			if (token->updating || token->requesting)
+			BOOL standard = token->updating || token->requesting;
+			if (standard || token->significant)
 			{
+				// Significant changes ignore the manager's accuracy and filter. Their distance is measured in
+				// -deliverLocation:: the daemon has one filter per process and doesn't know what a manager reported.
+				CLLocationAccuracy accuracy = standard ? token->desiredAccuracy : kCLLocationAccuracyKilometer;
+				CLLocationDistance filter = token->significant ? kCLDistanceFilterNone : token->distanceFilter;
+
 				any = YES;
 				// Smaller accuracy values are better (Best and BestForNavigation are negative).
-				if (!haveAccuracy || token->desiredAccuracy < bestAccuracy)
-					bestAccuracy = token->desiredAccuracy;
+				if (!haveAccuracy || accuracy < bestAccuracy)
+					bestAccuracy = accuracy;
 				haveAccuracy = YES;
 
 				// A manager without a distance filter needs every update.
-				if (token->distanceFilter <= 0.0)
+				if (filter <= 0.0)
 					noFilter = YES;
-				else if (!haveFilter || token->distanceFilter < minDistance)
-					minDistance = token->distanceFilter;
+				else if (!haveFilter || filter < minDistance)
+					minDistance = filter;
 				haveFilter = YES;
 			}
 			[token->lock unlock];
@@ -631,6 +653,11 @@
 + (BOOL)locationServicesEnabled
 {
 	return [[_CLLocationClient sharedClient] locationServicesEnabled];
+}
+
++ (BOOL)significantLocationChangeMonitoringAvailable
+{
+	return YES;
 }
 
 - (instancetype)init
@@ -747,6 +774,27 @@
 	token->updating = NO;
 	token->requesting = NO;
 	[token cancelTimerLocked];
+	[token->lock unlock];
+	[[_CLLocationClient sharedClient] updateSubscription];
+}
+
+// Without permission this stays silent, as on macOS; -startUpdatingLocation reports kCLErrorDenied there.
+- (void)startMonitoringSignificantLocationChanges
+{
+	_CLLocationClientToken *token = _clientToken;
+	[token->lock lock];
+	token->significant = YES;
+	[token->lock unlock];
+	[[_CLLocationClient sharedClient] updateSubscription];
+}
+
+- (void)stopMonitoringSignificantLocationChanges
+{
+	_CLLocationClientToken *token = _clientToken;
+	[token->lock lock];
+	token->significant = NO;
+	[token->significantLocation release];
+	token->significantLocation = nil;
 	[token->lock unlock];
 	[[_CLLocationClient sharedClient] updateSubscription];
 }

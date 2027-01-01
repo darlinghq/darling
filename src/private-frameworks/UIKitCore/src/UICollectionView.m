@@ -77,6 +77,8 @@ static UICollectionView *collectionOf(UIView *view)
 	BOOL _inside;                 /* a Command or Shift click, not highlighted */
 }
 
+- (BOOL)_mayBeLaidOutAlone { return YES; }
+
 - (void)_cellInit
 {
 	_contentView = [[UIView alloc] initWithFrame:[self bounds]];
@@ -274,6 +276,7 @@ static NSArray *viewKey(UICollectionElementCategory category, NSString *kind, NS
 	BOOL _needsReload;
 	BOOL _needsPrepare;
 	BOOL _tiling;
+	BOOL _derivesVisibleBounds;
 
 	NSInteger _batch;
 	NSMutableArray<NSIndexPath *> *_deletedItems, *_insertedItems, *_movedFrom, *_movedTo;
@@ -283,6 +286,66 @@ static NSArray *viewKey(UICollectionElementCategory category, NSString *kind, NS
 @dynamic delegate;
 @synthesize allowsSelection = _allowsSelection;
 @synthesize allowsMultipleSelection = _allowsMultipleSelection;
+
+#pragma mark Visible part
+
+/* The collection views that show only what their containing scroll view shows. */
+static NSHashTable<UICollectionView *> *derivingViews;
+
+void UICollectionViewContainerBoundsChanged(UIScrollView *container)
+{
+	for (UICollectionView *view in [derivingViews allObjects])
+		if ([view _containingScrollView] == container)
+			[view setNeedsLayout];
+}
+
+- (UIScrollView *)_containingScrollView
+{
+	UIView *view = [self superview];
+	while (view != nil && ![view isKindOfClass:[UIScrollView class]])
+		view = [view superview];
+	return (UIScrollView *)view;
+}
+
+- (BOOL)_shouldDeriveVisibleBoundsFromContainingScrollView { return _derivesVisibleBounds; }
+
+- (void)_setShouldDeriveVisibleBoundsFromContainingScrollView:(BOOL)derives
+{
+	if (derives == _derivesVisibleBounds)
+		return;
+	_derivesVisibleBounds = derives;
+	if (derivingViews == nil)
+		derivingViews = [NSHashTable weakObjectsHashTable];
+	if (derives)
+		[derivingViews addObject:self];
+	else
+		[derivingViews removeObject:self];
+	[self setNeedsLayout];
+}
+
+- (void)setScrollEnabled:(BOOL)enabled
+{
+	[super setScrollEnabled:enabled];
+	if (_derivesVisibleBounds)
+		[self setNeedsLayout];
+}
+
+- (BOOL)_canDeriveVisibleBoundsFromContainingScrollView
+{
+	return _derivesVisibleBounds && ![self isScrollEnabled] && [self _containingScrollView] != nil;
+}
+
+/* The part of the bounds whose elements are loaded. */
+- (CGRect)_visibleBounds
+{
+	CGRect bounds = [self bounds];
+	if (![self _canDeriveVisibleBoundsFromContainingScrollView])
+		return bounds;
+	UIScrollView *container = [self _containingScrollView];
+	CGRect visible = CGRectIntersection(bounds, [self convertRect:[container bounds] fromView:container]);
+	/* Out of sight, a corner stays loaded, as in UIKit. */
+	return CGRectIsEmpty(visible) ? (CGRect){ bounds.origin, { 44, 44 } } : visible;
+}
 
 - (void)_collectionInit
 {
@@ -621,7 +684,7 @@ static NSArray *viewKey(UICollectionElementCategory category, NSString *kind, NS
 - (BOOL)_tile
 {
 	BOOL resized = NO;
-	NSArray<UICollectionViewLayoutAttributes *> *all = [_layout layoutAttributesForElementsInRect:[self bounds]];
+	NSArray<UICollectionViewLayoutAttributes *> *all = [_layout layoutAttributesForElementsInRect:[self _visibleBounds]];
 	NSMutableSet *keep = [NSMutableSet set];
 	id<UICollectionViewDelegate> delegate = [self delegate];
 	for (UICollectionViewLayoutAttributes *attributes in all) {
@@ -983,12 +1046,23 @@ static NSArray *viewKey(UICollectionElementCategory category, NSString *kind, NS
 		_anchor = _rangeEnd = path;
 		return;
 	}
-	if (![self _replaceSelection:path])
+	if (_UIKitIsIOS() && _allowsMultipleSelection) {
+		/* On iOS a tap adds the item to the selection or takes it away (documentation of allowsMultipleSelection). */
+		_anchor = _rangeEnd = path;
+		if ([_selected containsObject:path]) {
+			[self _userDeselect:path];
+			return;
+		}
+		if (![self _userSelect:path])
+			return;
+	} else if (![self _replaceSelection:path])
 		return;
 	if ([self selectionFollowsFocus])
 		[[UIFocusSystem focusSystemForEnvironment:self] requestFocusUpdateToEnvironment:cell];
 	[self _didSelect:path];
-	[self _primaryAction:path];
+	/* Extending a selection is no primary action. */
+	if (!_UIKitIsIOS() || [_selected count] == 1)
+		[self _primaryAction:path];
 	UINibPerformSelectionSegue(cell);
 }
 
@@ -1266,5 +1340,13 @@ static NSIndexSet *itemsOfSection(NSArray<NSIndexPath *> *paths, NSInteger secti
 	[NSException raise:NSInternalInconsistencyException format:@"a UICollectionViewController subclass must provide cells"];
 	return nil;
 }
+
+
+/* For a subclass to call super. */
+- (void)collectionView:(UICollectionView *)collectionView didBeginMultipleSelectionInteractionAtIndexPath:(NSIndexPath *)indexPath {}
+- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)recognizer { return YES; }
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)recognizer shouldReceiveTouch:(UITouch *)touch { return YES; }
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)recognizer
+	shouldRequireFailureOfGestureRecognizer:(UIGestureRecognizer *)other { return NO; }
 
 @end

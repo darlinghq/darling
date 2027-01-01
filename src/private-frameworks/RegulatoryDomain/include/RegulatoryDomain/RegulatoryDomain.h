@@ -41,7 +41,7 @@ extern REGULATORYDOMAIN_EXPORT void *RDUpdateCountryCodesFromPeer(void);
 extern REGULATORYDOMAIN_EXPORT void *RDUpdateCountryCodesFromServingCell(void);
 extern REGULATORYDOMAIN_EXPORT void *RDUpdateCountryCodesFromWiFiAPs(void);
 
-/* No exported ivars in upstream export metadata; do not fabricate padding ivars. */
+/* No ivars among the exported symbol names; do not fabricate padding ivars. */
 REGULATORYDOMAIN_EXPORT
 @interface RDCachedData : NSObject
 @end

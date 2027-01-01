@@ -212,7 +212,6 @@ seccomp                 = -ENOSYS a filter would apply to mldr's own host system
 rseq                    = -ENOSYS the host C library registers each thread's rseq area for mldr itself
 set_robust_list         = -ENOSYS the host C library keeps each thread's robust futex list for mldr itself
 get_robust_list         = -ENOSYS the host C library keeps each thread's robust futex list for mldr itself
-rt_sigtimedwait         = -ENOSYS ARM64 signal masks and pending signals are emulated, and waiting needs their queue
 remap_file_pages        = -ENOSYS it would rearrange mappings behind the ARM64 address-space table
 map_shadow_stack        = -EOPNOTSUPP the translated CPU has no guarded control stack
 futex_waitv             = -ENOSYS guest futexes are emulated in the ARM64 address space; futex(2) waits on them

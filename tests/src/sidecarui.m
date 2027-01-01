@@ -33,7 +33,7 @@ typedef void *(*scui_stub_fn_t)(void);
 
 static const char *const kTail = "/SidecarUI.framework/Versions/A/SidecarUI";
 static const uint32_t kCompatVer = 0x00010000U; /* 1.0.0 */
-static const uint32_t kCurVer = 0x01800100U;    /* 384.1.0 */
+static const uint32_t kCurVer = 0x00010000U;    /* 1.0.0 */
 static const char *const kExpectedSyms[] = {
 	"_OBJC_CLASS_$_SidecarAlertController",
 	"_OBJC_CLASS_$_SidecarDisplayMenuController",

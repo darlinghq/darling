@@ -23,6 +23,11 @@ if (COMPONENT_system AND COMPONENT_dev_gui_stubs_common AND SWIFT_TOOLCHAIN_FOUN
 	set(DARLING_BUILD_SWIFT_NATURALLANGUAGE ON)
 endif()
 
+# GeoToolbox is off by default in external/swift. It links CoreLocation, which is built with these components.
+if ((COMPONENT_cli OR COMPONENT_dev_gui_common) AND NOT "fw-CoreLocation" IN_LIST DARLING_SKIP_UNITS)
+	set(DARLING_BUILD_SWIFT_GEOTOOLBOX ON)
+endif()
+
 # SDK overlays that external/swift may build from source. The framework targets
 # are declared later. An overlay is listed once external/swift has its directory.
 # Prebuilt units count: they are imported as targets.
@@ -41,8 +46,8 @@ endif()
 if (COMPONENT_dev_gui_stubs_common)
 	darling_swift_sdk_overlay(Contacts)
 	darling_swift_sdk_overlay(GLKit)
-	# AVFoundation links AVFAudio, which is in fw-AVFAudio.
-	if (NOT "fw-AVFAudio" IN_LIST DARLING_SKIP_UNITS)
+	# AVFoundation links AVFAudio and AVRouting, which are in fw-AVFAudio and fw-AVRouting.
+	if (NOT "fw-AVFAudio" IN_LIST DARLING_SKIP_UNITS AND NOT "fw-AVRouting" IN_LIST DARLING_SKIP_UNITS)
 		darling_swift_sdk_overlay(AVFoundation)
 	endif()
 	darling_swift_sdk_overlay(SafariServices)
@@ -340,6 +345,7 @@ endif()
 
 # host tests of the ASTC decoder (src/libtexturecodec): plain C, they need no Darling build
 add_subdirectory(${CMAKE_SOURCE_DIR}/src/libtexturecodec/tests ${CMAKE_CURRENT_BINARY_DIR}/texturecodec-tests)
+add_subdirectory(${CMAKE_SOURCE_DIR}/src/libdarlinginference/tests ${CMAKE_CURRENT_BINARY_DIR}/inference-tests)
 
 # host tests of the libate codec (src/libate): they need no Darling build
 add_subdirectory(${CMAKE_SOURCE_DIR}/src/libate/tests ${CMAKE_CURRENT_BINARY_DIR}/ate-tests)
@@ -356,6 +362,11 @@ add_subdirectory(${CMAKE_SOURCE_DIR}/tools/macfork ${CMAKE_CURRENT_BINARY_DIR}/m
 
 # host tests of the classic 68k image builder (src/frameworks/Carbon/Classic): plain C, they need no Darling build
 add_subdirectory(${CMAKE_SOURCE_DIR}/src/frameworks/Carbon/Classic ${CMAKE_CURRENT_BINARY_DIR}/classic-image-tests)
+
+# host tests of the Apple IIgs support (src/frameworks/Carbon/IIgs): plain C, they need no Darling build
+if (ENABLE_TESTS)
+	add_subdirectory(${CMAKE_SOURCE_DIR}/src/frameworks/Carbon/IIgs ${CMAKE_CURRENT_BINARY_DIR}/iigs-tests)
+endif()
 
 # before startup, which builds a host library against libpipewire
 include(PipeWire)
@@ -379,8 +390,8 @@ if (HAVE_PIPEWIRE_LIBRARY)
 	include(wrap_elf)
 	wrap_elf(pipewire "${PIPEWIRE_ELF_LIBRARY}" OPTIONAL darling_pipewire_available)
 endif ()
-if (HAVE_PIPEWIRE_AUDIO)
-	# The PipeWire client of the CoreAudio backend, a host library of ours (src/startup/mldr/CMakeLists.txt):
+if (HAVE_PIPEWIRE_LIBRARY)
+	# The PipeWire client of the CoreAudio and capture backends, a host library of ours (src/startup/mldr/CMakeLists.txt):
 	# 32-bit code cannot call into libpipewire itself.
 	wrap_elf(darling-pwclient $<TARGET_FILE:darling-pwclient-elf> OPTIONAL darling_pwclient_available)
 endif ()
@@ -425,6 +436,8 @@ add_definitions(-target ${APPLE_TARGET_TRIPLET_PRIMARY})
 # instructions (and may check for them at run time), the CPU only gates what the
 # assembler accepts. With other slices next to arm64 the option goes to the arm64
 # compile only (-Xarch_arm64), so the Intel slices keep their own CPU.
+# A target without an arm64 slice does not use the option; that must not be an
+# error in the ones built with -Werror (clang can be told so since version 14).
 #
 # On an Intel host, arm64 code only ever runs in the Dynarmic translator, which
 # implements the Apple M1's instructions because applications built for Apple
@@ -444,6 +457,9 @@ if (TARGET_ARM64)
 		set(_darling_arm64_cpu_flag "-mcpu=${DARLING_ARM64_CPU}")
 	else()
 		set(_darling_arm64_cpu_flag "-Xarch_arm64 -mcpu=${DARLING_ARM64_CPU}")
+		if (NOT CMAKE_C_COMPILER_VERSION VERSION_LESS 14)
+			set(_darling_arm64_cpu_flag "--start-no-unused-arguments ${_darling_arm64_cpu_flag} --end-no-unused-arguments")
+		endif()
 	endif()
 	foreach(lang C CXX OBJC OBJCXX)
 		set(CMAKE_${lang}_FLAGS "${CMAKE_${lang}_FLAGS} ${_darling_arm64_cpu_flag}")
@@ -488,6 +504,7 @@ if (HAVE_PIPEWIRE_LIBRARY)
 endif ()
 # the texture decoder of ImageIO; static, so it has no components
 darling_add_unit(core libtexturecodec)
+darling_add_unit(core libdarlinginference)
 
 # add the Mach-O build of libsimple now
 darling_add_unit(core libsimple "${CMAKE_CURRENT_BINARY_DIR}/libsimple-darling")
@@ -529,7 +546,11 @@ darling_add_unit(core external/libclosure)
 darling_add_unit(core external/keymgr)
 darling_add_unit(core external/libunwind)
 darling_add_unit(core external/libmalloc)
+set(assert_short_names __ASSERT_MACROS_DEFINE_VERSIONS_WITHOUT_UNDERSCORES=1)
+# AssertMacros.h has require(), check() and verify() only on request for C++ and for targets from 10.12 on.
+add_compile_definitions(${assert_short_names})
 darling_add_unit(core external/coretls)
+remove_definitions(-D${assert_short_names})
 darling_add_unit(core libsystem_coreservices)
 darling_add_unit(core libsystem_featureflags)
 darling_add_unit(core libsystem_eligibility)
@@ -537,7 +558,9 @@ darling_add_unit(core external/removefile)
 darling_add_unit(core quarantine)
 darling_add_unit(core sandbox)
 darling_add_unit(core external/corecrypto)
+add_compile_definitions(${assert_short_names})
 darling_add_unit(core external/commoncrypto)
+remove_definitions(-D${assert_short_names})
 darling_add_unit(core networkextension)
 darling_add_unit(core libcache)
 darling_add_unit(core external/configd)
@@ -701,8 +724,12 @@ if (COMPONENT_cli OR COMPONENT_dev_gui_common)
 	darling_add_unit(sqlite external/sqlite)
 	darling_add_unit(security external/openpam)
 	darling_add_unit(energytrace external/energytrace)
+	add_compile_definitions(${assert_short_names})
 	darling_add_unit(libkxld external/xnu/libkern/kxld)
+	remove_definitions(-D${assert_short_names})
+	add_compile_definitions(${assert_short_names})
 	darling_add_unit(IOKitUser external/IOKitUser)
+	remove_definitions(-D${assert_short_names})
 	darling_add_unit(xar external/xar)
 	add_subdirectory(libpmenergy)
 	darling_add_unit(DirectoryService external/DirectoryService)
@@ -721,12 +748,15 @@ if (COMPONENT_cli OR COMPONENT_dev_gui_common)
 	add_subdirectory(libCRFSuite)
 	add_subdirectory(libIOReport)
 	add_subdirectory(libmis)
-	add_subdirectory(libCoreEntitlements)
+	darling_add_unit(security libCoreEntitlements)
 	add_subdirectory(libChineseTokenizer)
 	add_subdirectory(libCTGreenTeaLogger)
 	add_subdirectory(libspindump)
 	add_subdirectory(libLaunchServicesSupport)
+	add_subdirectory(libParallelCompression)
+	add_subdirectory(libAudioStatistics)
 	add_subdirectory(libSMC)
+	add_subdirectory(libtailspin)
 	add_subdirectory(libsystemstats)
 	add_subdirectory(cfprefsd)
 	add_subdirectory(runningboardd)
@@ -773,6 +803,8 @@ endif()
 if (COMPONENT_gui)
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "gui")
 
+	# HarfBuzz, linked statically into the frameworks that shape text
+	darling_add_unit(gui-cluster external/harfbuzz/darling)
 	darling_add_unit(gui-cluster external/cocotron)
 
 	# /System/Library/Fonts
@@ -888,7 +920,9 @@ if (COMPONENT_cli OR COMPONENT_dev_gui_common)
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "cli_gui_common")
 
 	darling_add_unit(security external/SmartCardServices)
+	add_compile_definitions(${assert_short_names})
 	darling_add_unit(security external/security)
+	remove_definitions(-D${assert_short_names})
 	darling_add_unit(security external/SecurityTokend)
 endif()
 
@@ -903,8 +937,6 @@ if (COMPONENT_dev_gui_common)
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "cli_dev_gui_common")
 
 	darling_add_unit(gui-cluster external/metal)
-	# Mac Catalyst binaries load MetalKit at its /System/iOSSupport path.
-	darling_iossupport_alias(MetalKit)
 
 	# Guest tests of Metal, built from the tests in the darling-metal submodule
 	if (ENABLE_TESTS AND BUILD_METAL)
@@ -919,6 +951,8 @@ if ((COMPONENT_jsc OR COMPONENT_webkit) AND (DARLING_ARCHS_64BIT OR NOT DARLING_
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "jsc")
 
 	darling_add_unit(jsc external/WebKit/darling)
+	# Mac Catalyst binaries, such as Books, load JavaScriptCore at its /System/iOSSupport path.
+	darling_iossupport_alias(JavaScriptCore)
 endif()
 
 # The WebKit runner, the helper through which the proxy slices of WebKit.framework (i386, ppc) show

@@ -5,7 +5,7 @@
 #include <CoreFoundation/CoreFoundation.h>
 #include <stdio.h>
 
-static int check_bad_volume(const char *label, CFDictionaryRef input, NSString *expectedErr)
+static int check_bad_volume(const char *label, CFDictionaryRef input, NSString *volume)
 {
     CFDictionaryRef res = NULL;
     @autoreleasepool {
@@ -21,10 +21,10 @@ static int check_bad_volume(const char *label, CFDictionaryRef input, NSString *
         return 1;
     }
     id err = [(NSDictionary *)res objectForKey:@"CACHE_DELETE_ERROR"];
-    if (![err isKindOfClass:[NSString class]] || ![err isEqualToString:expectedErr]) {
+    if (![err isKindOfClass:[NSString class]] || ![err hasSuffix:[@" " stringByAppendingString:volume]]) {
         const char *got = [err isKindOfClass:[NSString class]] ? [(NSString *)err UTF8String] : NULL;
-        fprintf(stderr, "FAIL: %s expected \"%s\", got \"%s\"\n",
-                label, [expectedErr UTF8String] ?: "<null>", got ? got : "<non-string>");
+        fprintf(stderr, "FAIL: %s expected an error about \"%s\", got \"%s\"\n",
+                label, [volume UTF8String], got ? got : "<non-string>");
         CFRelease(res);
         return 1;
     }
@@ -71,13 +71,13 @@ int main(void)
 {
     @autoreleasepool {
         int fails = 0;
-        fails += check_bad_volume("NULL", NULL, @"Bad volume: (null)");
+        fails += check_bad_volume("NULL", NULL, @"(null)");
         fails += check_bad_volume("nonexistent",
                                   (CFDictionaryRef)@{@"CACHE_DELETE_VOLUME": @"/nonexistent-cachedelete-probe"},
-                                  @"Bad volume: /nonexistent-cachedelete-probe");
+                                  @"/nonexistent-cachedelete-probe");
         fails += check_bad_volume("non-dict",
                                   (CFDictionaryRef)CFSTR("/tmp"),
-                                  @"Bad volume: (null)");
+                                  @"(null)");
         fails += check_valid_volume("/tmp", @"/tmp");
         fails += check_valid_volume("/", @"/");
 

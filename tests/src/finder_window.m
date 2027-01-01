@@ -1,13 +1,17 @@
-// CFLAGS: -framework Foundation -framework AppKit -framework ImageIO -framework CoreServices -fobjc-arc -Isrc/Finder src/Finder/FinderDirectory.m src/Finder/FinderDSStore.m src/Finder/FinderFolderStyle.m src/Finder/FinderFreeformLayout.m src/Finder/FinderDrop.m src/Finder/FinderIconViewController.m src/Finder/FinderListViewController.m src/Finder/FinderSidebarController.m src/Finder/FinderWindowController.m src/Finder/FinderInfoPanelController.m src/Finder/FinderFileOperation.m src/Finder/FinderItemActions.m src/Finder/FinderOperationQueue.m src/Finder/FinderContextMenu.m
+// CFLAGS: -framework Foundation -framework AppKit -framework ImageIO -framework CoreServices -fobjc-arc -Isrc/Finder src/Finder/FinderDirectory.m src/Finder/FinderDSStore.m src/Finder/FinderFolderStyle.m src/Finder/FinderFreeformLayout.m src/Finder/FinderDrop.m src/Finder/FinderIconViewController.m src/Finder/FinderListViewController.m src/Finder/FinderTypeSelect.m src/Finder/FinderSidebarController.m src/Finder/FinderWindowController.m src/Finder/FinderInfoPanelController.m src/Finder/FinderFileOperation.m src/Finder/FinderItemActions.m src/Finder/FinderOperationQueue.m src/Finder/FinderContextMenu.m src/Finder/FinderInfoResourceDecoder.c
 // ARGS: "$(mktemp -d)/w"
 // Copyright (C) 2026 Lubos Dolezel
 //
 // A Finder window (src/Finder/FinderWindowController), in process: its title, the items of its icon view and their
 // labels, selecting items, switching views, the history, a folder of 2000 items, and a folder that is removed. See tests/finder.md. Needs a display. Usage: finder_window <new directory>.
-// Prints PASS/FAIL lines; exits 1 on a failure.
+// With no argument, exercises keyboard type selection in both item views. Prints PASS/FAIL lines; exits 1 on a failure.
 #import <AppKit/AppKit.h>
 #import "FinderWindowController.h"
+#import "FinderIconViewController.h"
+#import "FinderListViewController.h"
 #import "FinderDirectory.h"
+#import "FinderFreeformLayout.h"
+#include <math.h>
 #include <stdio.h>
 
 static int failures;
@@ -82,8 +86,253 @@ static void spin(void)
     [[NSRunLoop currentRunLoop] runUntilDate: [NSDate dateWithTimeIntervalSinceNow: 0.2]];
 }
 
+static void key(NSWindow *window, NSString *text, NSString *unmodified, NSEventModifierFlags flags)
+{
+    [window sendEvent:[NSEvent keyEventWithType:NSKeyDown location:NSZeroPoint modifierFlags:flags
+        timestamp:0 windowNumber:window.windowNumber context:nil
+        characters:text charactersIgnoringModifiers:unmodified isARepeat:NO keyCode:0]];
+}
+
+static void type(NSWindow *window, NSString *text)
+{
+    key(window, text, text, 0);
+}
+
+// Separate independent cases without waiting for the timeout each time.
+static void resetTypeSelectInView(NSView *view)
+{
+    view.hidden = YES;
+    view.hidden = NO;
+    [view.window makeFirstResponder:view];
+}
+
+static void freshKey(NSView *view, NSString *text)
+{
+    resetTypeSelectInView(view);
+    type(view.window, text);
+}
+
+static void expectSelection(FinderWindowController *controller, NSString *name, NSString *message)
+{
+    // File names come back decomposed; compare composed.
+    NSArray<NSString *> *selection = [[controller.selectedItems valueForKey:@"lastPathComponent"]
+        valueForKey:@"precomposedStringWithCanonicalMapping"];
+    expect([selection isEqual:@[ name ]], [NSString stringWithFormat:@"%@ (%@)", message, selection]);
+}
+
+static BOOL populate(NSURL *folder, NSArray<NSString *> *names)
+{
+    NSFileManager *manager = [NSFileManager defaultManager];
+    if (![manager createDirectoryAtURL:folder withIntermediateDirectories:YES attributes:nil error:NULL])
+        return NO;
+    for (NSString *name in names)
+        if (![manager createFileAtPath:[[folder URLByAppendingPathComponent:name] path] contents:[NSData data] attributes:nil])
+            return NO;
+    return YES;
+}
+
+static NSRect itemFrame(FinderWindowController *controller, NSView *view, NSString *name)
+{
+    if (controller.viewStyle == FinderViewStyleIcons) {
+        FinderIconViewController *icons = controller.iconViewController;
+        NSUInteger index = [[icons.items valueForKey:@"lastPathComponent"] indexOfObject:name];
+        if (index != NSNotFound)
+            return [icons.collectionView layoutAttributesForItemAtIndexPath:[NSIndexPath indexPathForItem:index inSection:0]].frame;
+    } else {
+        NSOutlineView *outline = (NSOutlineView *) view;
+        for (NSInteger row = 0; row < outline.numberOfRows; ++row)
+            if ([[[outline itemAtRow:row] lastPathComponent] isEqual:name])
+                return [outline rectOfRow:row];
+    }
+    return NSZeroRect;
+}
+
+static void checkTypeSelectInView(FinderWindowController *controller, FinderViewStyle style, NSURL *folder, NSURL *other)
+{
+    puts(style == FinderViewStyleIcons ? "Icons" : "List");
+    controller.viewStyle = style;
+    [controller showFolder:folder];
+    NSWindow *window = controller.window;
+    NSView *view = style == FinderViewStyleIcons ? (NSView *) controller.iconViewController.collectionView
+                                                : controller.listViewController.outlineView;
+    [window.contentView layoutSubtreeIfNeeded];
+    expect([window makeFirstResponder:view], @"the item view takes the keyboard");
+
+    NSURL *documents = [folder URLByAppendingPathComponent:@"Documents"];
+    [controller selectItems:@[ documents ]];
+    type(window, @"d");
+    expectSelection(controller, @"Dahlia", @"a fresh prefix starts at the top even with a later matching item selected");
+
+    [controller selectItems:@[ [folder URLByAppendingPathComponent:@"Orange"], [folder URLByAppendingPathComponent:@"North"] ]];
+    freshKey(view, @"d");
+    expectSelection(controller, @"Dahlia", @"a prefix selects the first match and replaces a multiple selection");
+    type(window, @"o");
+    expectSelection(controller, @"Documents", @"a quick second letter extends the prefix");
+    type(window, @"x");
+    expectSelection(controller, @"Documents", @"an unmatched prefix keeps the selection");
+    [NSThread sleepForTimeInterval:1.1];
+    type(window, @"o");
+    expectSelection(controller, @"Orange", @"a pause starts a new prefix");
+
+    resetTypeSelectInView(view);
+    key(window, @"E", @"E", NSEventModifierFlagShift);
+    expectSelection(controller, @"\u00c9clair", @"Shift, case and diacritics");
+    freshKey(view, @"7");
+    expectSelection(controller, @"7-record", @"a digit can start a prefix");
+    freshKey(view, @"!");
+    expectSelection(controller, @"!alert", @"punctuation can start a prefix");
+    freshKey(view, @"/");
+    expectSelection(controller, @":visible", @"the displayed slash is searched instead of the filename colon");
+    freshKey(view, @"\u0436");
+    expectSelection(controller, @"\u0416-letter", @"non-Latin casing");
+    const unichar highSurrogate = 0xd801;
+    freshKey(view, [NSString stringWithCharacters:&highSurrogate length:1]);
+    expectSelection(controller, @"\u0416-letter", @"half a surrogate pair does not match");
+    freshKey(view, @"\U00010428");
+    expectSelection(controller, @"\U00010400-letter", @"supplementary letter casing");
+    resetTypeSelectInView(view);
+    key(window, @"\u00a9", @"g", NSEventModifierFlagOption);
+    expectSelection(controller, @"\u00a9-notice", @"Option uses the actual typed character");
+
+    freshKey(view, @"n");
+    expectSelection(controller, @"North", @"first space-related match");
+    type(window, @"o");
+    type(window, @"r");
+    type(window, @"t");
+    type(window, @"h");
+    type(window, @" ");
+    type(window, @"s");
+    expectSelection(controller, @"North Star", @"space extends an active search");
+    freshKey(view, @" ");
+    expectSelection(controller, @"North Star", @"idle space keeps the selection");
+
+    key(window, @"o", @"o", NSEventModifierFlagCommand);
+    key(window, @"o", @"o", NSEventModifierFlagControl);
+    expectSelection(controller, @"North Star", @"Command and Control bypass type selection");
+
+    NSRect target = itemFrame(controller, view, @"Zulu");
+    expect(!NSIsEmptyRect(target) && !NSIntersectsRect(view.visibleRect, target), @"the final item starts offscreen");
+    freshKey(view, @"z");
+    expectSelection(controller, @"Zulu", @"offscreen selection");
+    expect(NSIntersectsRect(view.visibleRect, target), @"typing scrolls the item into view");
+
+    NSString *up = [NSString stringWithFormat:@"%C", (unichar) NSUpArrowFunctionKey];
+    key(window, up, up, NSEventModifierFlagFunction);
+    expect(controller.selectedItems.count == 1 && ![[controller.selectedItems.firstObject lastPathComponent] isEqual:@"Zulu"],
+           @"Up still moves the selection");
+    const unichar functionKeys[] = { NSHomeFunctionKey, NSEndFunctionKey, NSPageUpFunctionKey, NSPageDownFunctionKey,
+                                   NSDeleteFunctionKey, NSTabCharacter, 0x1b };
+    NSArray<NSURL *> *selection = controller.selectedItems;
+    for (NSUInteger i = 0; i < sizeof(functionKeys) / sizeof(*functionKeys); ++i) {
+        NSString *text = [NSString stringWithFormat:@"%C", functionKeys[i]];
+        type(window, text);
+        expect([controller.selectedItems isEqual:selection] && controller.renamingItem == nil,
+               [NSString stringWithFormat:@"key U+%04X keeps the selection and does not start a rename",
+                                          (unsigned) functionKeys[i]]);
+    }
+    [window makeFirstResponder:view];
+
+    NSURL *orange = [folder URLByAppendingPathComponent:@"Orange"];
+    [controller selectItems:@[ orange ]];
+    freshKey(view, @"d");
+    type(window, @"o");
+    type(window, @"\r");
+    NSTextView *editor = [window.firstResponder isKindOfClass:[NSTextView class]] ? (NSTextView *) window.firstResponder : nil;
+    expect(editor.isFieldEditor && controller.renamingItem != nil, @"Return still starts renaming in the field editor");
+    type(window, @"o");
+    expect([editor.string isEqual:@"o"], @"typing during rename goes to the field editor");
+    expectSelection(controller, @"Documents", @"editing does not select an item");
+    if (style == FinderViewStyleIcons)
+        [controller.iconViewController cancelEditing];
+    else
+        [controller.listViewController cancelEditing];
+    [window makeFirstResponder:view];
+
+    [controller selectItems:@[ orange ]];
+    freshKey(view, @"d");
+    [controller reloadFolder];
+    type(window, @"o");
+    expectSelection(controller, @"Documents", @"reloading the same folder keeps the prefix");
+
+    [controller selectItems:@[ orange ]];
+    freshKey(view, @"d");
+    controller.viewStyle = style == FinderViewStyleIcons ? FinderViewStyleList : FinderViewStyleIcons;
+    controller.viewStyle = style;
+    type(window, @"o");
+    expectSelection(controller, @"Orange", @"switching away and back ends the search");
+
+    [controller selectItems:@[ orange ]];
+    freshKey(view, @"d");
+    [controller showFolder:other];
+    type(window, @"o");
+    expectSelection(controller, @"Only", @"changing folders starts a search on the new items");
+
+    if (style == FinderViewStyleList) {
+        [controller showFolder:folder];
+        FinderListViewController *list = controller.listViewController;
+        for (NSURL *item in list.items)
+            if ([[item lastPathComponent] isEqual:@"Aster"])
+                [list.outlineView expandItem:item];
+        [controller selectItems:@[ documents ]];
+        type(window, @"d");
+        expectSelection(controller, @"Daffodil", @"an expanded child participates in displayed row order");
+    }
+}
+
+static int checkTypeSelect(void)
+{
+    @autoreleasepool {
+        [NSApplication sharedApplication];
+        NSURL *temp = [[NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES]
+            URLByAppendingPathComponent:[[NSUUID UUID] UUIDString] isDirectory:YES];
+        NSURL *folder = [temp URLByAppendingPathComponent:@"main" isDirectory:YES];
+        NSURL *other = [temp URLByAppendingPathComponent:@"other" isDirectory:YES];
+        NSMutableArray<NSString *> *names = [NSMutableArray arrayWithArray:@[
+            @"Dahlia", @"Documents", @"Doodle", @"Orange", @"North", @"North Star", @"\u00c9clair", @"7-record",
+            @"!alert", @":visible", @"\u0416-letter", @"\U00010400-letter", @"\u00a9-notice", @"Zulu"
+        ]];
+        for (NSUInteger i = 0; i < 80; ++i)
+            [names addObject:[NSString stringWithFormat:@"Padding %02lu", (unsigned long) i]];
+        NSURL *childFolder = [folder URLByAppendingPathComponent:@"Aster" isDirectory:YES];
+        if (!populate(folder, names) || !populate(other, @[ @"Document Two", @"Only" ])
+            || !populate(childFolder, @[ @"Daffodil" ])) {
+            fprintf(stderr, "Could not create test folders\n");
+            return 1;
+        }
+        FinderWindowController *controller = [[FinderWindowController alloc] initWithFolderURL:folder];
+        [controller.window makeKeyAndOrderFront:nil];
+        checkTypeSelectInView(controller, FinderViewStyleIcons, folder, other);
+        checkTypeSelectInView(controller, FinderViewStyleList, folder, other);
+
+        [controller showFolder:folder];
+        controller.viewStyle = FinderViewStyleIcons;
+        FinderIconViewController *icons = controller.iconViewController;
+        FinderFreeformLayout *layout = [[FinderFreeformLayout alloc] initWithItemSize:NSMakeSize(100, 100)];
+        NSMutableArray<NSValue *> *positions = [NSMutableArray array];
+        for (NSURL *item in icons.items) {
+            NSPoint center = NSMakePoint(NAN, NAN);
+            if ([[item lastPathComponent] isEqual:@"Documents"])
+                center = NSMakePoint(80, 60);
+            else if ([[item lastPathComponent] isEqual:@"Dahlia"])
+                center = NSMakePoint(80, 180);
+            [positions addObject:[NSValue valueWithPoint:center]];
+        }
+        layout.centers = positions;
+        icons.collectionView.collectionViewLayout = layout;
+        freshKey(icons.collectionView, @"d");
+        expectSelection(controller, @"Documents", @"freeform icons are searched in visual order");
+
+        [controller.window close];
+        [[NSFileManager defaultManager] removeItemAtURL:temp error:NULL];
+    }
+    return failures != 0;
+}
+
 int main(int argc, char **argv)
 {
+    if (argc == 1)
+        return checkTypeSelect();
+
     @autoreleasepool {
         if (argc != 2) {
             fprintf(stderr, "usage: %s <new directory>\n", argv[0]);
@@ -195,6 +444,31 @@ int main(int argc, char **argv)
         [controller goBack: nil];
         spin();
         expect([[controller.folderURL path] isEqual: other], @"goBack: from there returns");
+
+        // Go to Folder: an absolute or a relative path of a folder is shown, a file is selected where it is
+        expect([controller goToPath: dir] && [[controller.folderURL path] isEqual: dir], @"goToPath: shows a folder");
+        spin();
+        expect([controller goToPath: @"Other"] && [[controller.folderURL path] isEqual: other],
+               @"goToPath: a relative path starts at the folder shown");
+        spin();
+        NSString *file = [other stringByAppendingPathComponent: @"file"];
+        [[NSData data] writeToFile: file atomically: NO];
+        expect([controller goToPath: file] && [[controller.folderURL path] isEqual: other],
+               @"goToPath: a file shows its folder");
+        spin();
+        [controller reloadFolder];
+        expect([controller goToPath: file] && [names(controller.selectedItems) isEqual: (@[ @"file" ])],
+               @"goToPath: and selects the file");
+        expect(![controller goToPath: [dir stringByAppendingPathComponent: @"nothing"]]
+               && [[controller.folderURL path] isEqual: other], @"goToPath: says NO for a path that is not there");
+        [[NSFileManager defaultManager] removeItemAtPath: file error: NULL];
+        [controller reloadFolder];
+        expect([controller goToPath: @"~"]
+               && [[controller.folderURL path] isEqual: [NSHomeDirectory() stringByStandardizingPath]],
+               @"goToPath: ~ is the home folder");
+        spin();
+        [controller goToPath: other];
+        spin();
 
         // Opening the selection: a folder is shown in the window
         [controller goToEnclosingFolder: nil];

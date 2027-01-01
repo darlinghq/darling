@@ -41,6 +41,49 @@ void cfm_gate_thunk_words(uint32_t entry, uint32_t index, uint32_t w[CFM_GATE_TH
 	w[4] = 0x4E800420u;                          /* bctr */
 }
 
+/* QUIRK: PEF code that calls a routine with a parameter area of fewer than 8 words is served: the routine gets a frame
+   of its own with a whole one. Mac OS Runtime Architectures, chapter 4, requires 8 words, and code built against that
+   (all of Darling) stores parameters there; some PEF programs reserve 4 words and keep their saved registers above them.
+   Evidence: tier 5 (inference): such a program was shipped for Mac OS 9 and Mac OS X and saves its registers where a
+   conforming callee may write, so it cannot have crashed there. Not observed on a Mac.
+   Test: cfm_shortframe_pef.
+
+   The parameters after the eighth word are in the caller's frame, from 56(r1) on. How many a routine takes is not known,
+   so what the caller's frame holds from there to its end is handed on, at most CFM_GATE_FRAME_STACK_WORDS words: all of
+   the parameters are within it, and nothing above the caller's frame is read. r3 to r10, the floating point and the vector
+   registers, r2 and the result registers are left as they are. */
+void cfm_gate_frame_words(uint32_t target, uint32_t w[CFM_GATE_FRAME_WORDS])
+{
+	unsigned n = 0;
+
+	w[n++] = 0x7C0802A6u;                              /* mflr r0 */
+	w[n++] = 0x90010008u;                              /* stw r0,8(r1) */
+	w[n++] = 0x7C2C0B78u;                              /* mr r12,r1 */
+	w[n++] = 0x94210000u | (0x10000u - CFM_GATE_FRAME_BYTES);  /* stwu r1,-320(r1) */
+	w[n++] = 0x816C0000u;                              /* lwz r11,0(r12): the back chain */
+	w[n++] = 0x7D6C5850u;                              /* subf r11,r12,r11 */
+	w[n++] = 0x396BFFC8u;                              /* addi r11,r11,-56 */
+	w[n++] = 0x7D6B1671u;                              /* srawi. r11,r11,2 */
+	w[n++] = 0x40810028u;                              /* ble call */
+	w[n++] = 0x2C0B0000u | CFM_GATE_FRAME_STACK_WORDS; /* cmpwi r11,64 */
+	w[n++] = 0x40810008u;                              /* ble .+8 */
+	w[n++] = 0x39600000u | CFM_GATE_FRAME_STACK_WORDS; /* li r11,64 */
+	w[n++] = 0x7D6903A6u;                              /* mtctr r11 */
+	w[n++] = 0x398C0034u;                              /* addi r12,r12,52 */
+	w[n++] = 0x39610034u;                              /* addi r11,r1,52 */
+	w[n++] = 0x840C0004u;                              /* lwzu r0,4(r12) */
+	w[n++] = 0x940B0004u;                              /* stwu r0,4(r11) */
+	w[n++] = 0x4200FFF8u;                              /* bdnz .-8 */
+	w[n++] = 0x3D800000u | (target >> 16);             /* call: lis r12,hi16(target) */
+	w[n++] = 0x618C0000u | (target & 0xFFFFu);         /* ori r12,r12,lo16(target) */
+	w[n++] = 0x7D8903A6u;                              /* mtctr r12 */
+	w[n++] = 0x4E800421u;                              /* bctrl */
+	w[n++] = 0x80210000u;                              /* lwz r1,0(r1) */
+	w[n++] = 0x80010008u;                              /* lwz r0,8(r1) */
+	w[n++] = 0x7C0803A6u;                              /* mtlr r0 */
+	w[n++] = 0x4E800020u;                              /* blr */
+}
+
 void cfm_gate_init(struct cfm_gate *g, const struct cfm_host *host, const struct cfm_bridge_env *env, uint32_t dispatch)
 {
 	cfm_codepool_init(&g->pool, host);

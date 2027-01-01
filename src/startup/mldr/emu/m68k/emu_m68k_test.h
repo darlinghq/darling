@@ -22,6 +22,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 #include <stdint.h>
 
+#include "emu_m68k.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -33,6 +35,12 @@ extern "C" {
 // loaded, for tests; the lowest address is 0 when there were none. A block below 4 GiB is a fatal error.
 uint64_t m68k_alloc_lowest(void);
 uint64_t m68k_alloc_count(void);
+
+// The blocks that the context's JIT has compiled and the guest instructions it has run in them; 0 is returned, and
+// nothing is stored, when the context has no JIT
+uint32_t m68k_jit_stats(const m68k_ctx* ctx, uint64_t* blocks, uint64_t* instructions);
+// The blocks that the context's JIT has entered from the block before them
+uint64_t m68k_jit_links(const m68k_ctx* ctx);
 
 #ifdef __cplusplus
 }

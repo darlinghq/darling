@@ -140,6 +140,33 @@ Manual checks in an installed Darling (not part of the automated tests):
 - `DARLING_NONROOT=1 darling shell true` likewise; the prefix's `/proc` is a link to `/Volumes/SystemRoot/proc`.
 - With the setuid `darling`, `DARLING_NONROOT=1 darling shell true` still runs in the root mode.
 
+For a cold NonRoot bootstrap check, use an unprivileged launcher as an ordinary
+user in a disposable Linux VM. Set `DPREFIX` to a fresh prefix before each run.
+Full `id` must finish with the caller's name resolved; numeric `id -u` alone
+can succeed while per-user bootstrap clients are still waiting. The `/proc`
+link check ensures that a privileged launcher did not select another mode.
+Run the same check before and after the change, using a fresh prefix each time.
+
+```sh
+(
+    set -eu
+    : "${DPREFIX:?set DPREFIX to a fresh test prefix}"
+    test ! -e "$DPREFIX"
+    test ! -L "$DPREFIX"
+    test "$(id -u)" != 0
+    export DPREFIX DARLING_NONROOT=1
+    output=$(mktemp)
+    trap 'status=$?
+          timeout -s KILL 35 darling shutdown </dev/null || status=1
+          if [ "$status" -ne 0 ]; then cat "$output" >&2; fi
+          rm -f "$output"
+          exit "$status"' EXIT
+    timeout -s KILL 100 darling shell /usr/bin/id </dev/null >"$output" 2>&1
+    test "$(readlink "$DPREFIX/proc")" = /Volumes/SystemRoot/proc
+    grep -F "uid=$(id -u)($(id -un)) gid=$(id -g)(" "$output"
+)
+```
+
 ## Default locale
 
 ```sh
@@ -149,6 +176,17 @@ cc -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -Isrc/startup tests/launcher/locale.c 
 
 covers the mapping from `LANGUAGE`, `LC_ALL`, `LC_MESSAGES`, `LC_TIME` and `LANG` to the `AppleLocale` and `AppleLanguages` a new prefix gets in its
 `/Library/Preferences/.GlobalPreferences.plist`, and that existing values there are never changed.
+
+## Time zone
+
+```sh
+cc -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -Isrc/startup tests/launcher/timezone.c src/startup/launcher-timezone.c -o /tmp/timezone-test
+/tmp/timezone-test
+```
+
+covers the zone name taken from the host's `/etc/localtime` and the link a prefix gets as its own
+(`/var/db/timezone/zoneinfo/<zone>`, as on macOS), also when the host's file names no zone, and that a time zone
+set in the prefix stays.
 
 ## Host paths in the guest
 
@@ -171,3 +209,12 @@ compiles `shellLoop()` with the launcher's signal handler and runs it between pi
 guest), with a socket in shellspawn's place. Nothing may be lost: output to a non-blocking stdout or across window size
 changes, input while the guest is busy or blocked on its own output, and output still queued in the pty when the exit
 status arrives. A process left running that keeps writing must not keep the launcher.
+
+## A launchd that exits during the start
+
+With Darling installed, check that `darling shell` names a launchd that exited
+instead of waiting for the shellspawn socket; the prefix must be a new one:
+
+```sh
+python3 tests/launcher/launchd-death.py /usr/local/bin/darling /tmp/launchd-death-prefix
+```

@@ -31,8 +31,8 @@
 #endif
 
 static const char *const kTail = "/CloudPhotoServices.framework/Versions/A/CloudPhotoServices";
-static const uint32_t kCompatVer = 0x00010000U;                       /* 1.0.0 */
-static const uint32_t kCurVer = (860U << 16) | (0U << 8) | 170U;      /* 860.0.170 */
+static const uint32_t kCompatVer = 0x00010000U; /* 1.0.0 */
+static const uint32_t kCurVer = 0x00010000U;    /* 1.0.0 */
 static const char *const kExpectedSyms[] = {
 	"_CloudPhotoServicesOptionAudioTrackGroupHandlingKey",
 	"_CloudPhotoServicesOptionBakeInOrientationKey",

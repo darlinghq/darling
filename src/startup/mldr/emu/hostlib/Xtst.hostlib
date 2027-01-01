@@ -1,0 +1,5 @@
+# libXtst (XTEST), loaded by the X11 backend of CoreGraphics with dlopen() to give posted events to the server
+library Xtst
+soname libXtst.so.6
+import X11-common.hostinc
+include <X11/extensions/XTest.h>

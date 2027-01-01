@@ -65,6 +65,8 @@ extern const CLLocationAccuracy kCLLocationAccuracyReduced;
 }
 #endif
 
+NS_ASSUME_NONNULL_BEGIN
+
 // The floor of a building a location is on (macOS 10.15).
 @interface CLFloor : NSObject <NSCopying, NSSecureCoding>
 {
@@ -148,14 +150,16 @@ extern const CLLocationAccuracy kCLLocationAccuracyReduced;
 @property(readonly, nonatomic) CLLocationSpeed speed;
 @property(readonly, nonatomic) CLLocationSpeedAccuracy speedAccuracy;
 @property(readonly, nonatomic, copy) NSDate *timestamp;
-@property(readonly, nonatomic) CLLocationSourceInformation *sourceInformation;
+@property(readonly, nonatomic, nullable) CLLocationSourceInformation *sourceInformation;
 // The floor of the building the location is on, or nil if that is unknown
 // (it always is: Darling has no indoor positioning).
-@property(readonly, nonatomic, copy) CLFloor *floor;
+@property(readonly, nonatomic, copy, nullable) CLFloor *floor;
 
 - (CLLocationDistance)distanceFromLocation:(const CLLocation *)location;
 - (CLLocationDistance)getDistanceFrom:(const CLLocation *)location;
 
 @end
+
+NS_ASSUME_NONNULL_END
 
 #endif

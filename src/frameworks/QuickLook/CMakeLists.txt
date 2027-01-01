@@ -19,6 +19,7 @@ add_framework(QuickLook
 
     SOURCES
         src/QuickLook.m
+        src/QLThumbnailImage.m
         src/QLTestingLog.m
         src/QLDebugController.m
         src/QLDebugServerController.m
@@ -31,7 +32,10 @@ add_framework(QuickLook
         system
         objc
         Foundation
-	CoreFoundation
+        CoreFoundation
+        CoreGraphics
+        ImageIO
+        UniformTypeIdentifiers
 )
 
 # The Mac Catalyst framework of the same name: the classes that exist only on UIKit, over this framework.

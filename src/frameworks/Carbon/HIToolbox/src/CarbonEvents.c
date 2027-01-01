@@ -242,37 +242,21 @@ OSStatus UnregisterEventHotKey(EventHotKeyRef inHotKey)
 	return noErr;
 }
 
-// Secure event input is a nesting count: every EnableSecureEventInput()
-// needs a matching DisableSecureEventInput(). On macOS the window server
-// combines the counts of all processes; Darling has no such server, so
-// IsSecureEventInputEnabled() only reflects the calling process, and
-// nothing restricts the delivery of keyboard events yet.
-static int g_secureEventInputCount;
-
+// Secure event input is that of CoreGraphics, which counts the calls of this process and tells whether any process of
+// the user has it on. Nothing restricts the delivery of keyboard events yet.
 OSStatus EnableSecureEventInput(void)
 {
-	__atomic_add_fetch(&g_secureEventInputCount, 1, __ATOMIC_SEQ_CST);
-	return noErr;
+	return _CGSEnableSecureEventInput() == kCGErrorSuccess ? noErr : internalComponentErr;
 }
 
 OSStatus DisableSecureEventInput(void)
 {
-	int count = __atomic_load_n(&g_secureEventInputCount, __ATOMIC_SEQ_CST);
-
-	// An unbalanced call must not leave the count negative, which would
-	// swallow the next EnableSecureEventInput().
-	while (count > 0)
-	{
-		if (__atomic_compare_exchange_n(&g_secureEventInputCount, &count, count - 1,
-				false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST))
-			break;
-	}
-	return noErr;
+	return _CGSDisableSecureEventInput() == kCGErrorSuccess ? noErr : internalComponentErr;
 }
 
 Boolean IsSecureEventInputEnabled(void)
 {
-	return __atomic_load_n(&g_secureEventInputCount, __ATOMIC_SEQ_CST) > 0;
+	return _CGSIsSecureEventInputEnabled();
 }
 
 // QUIRK: the numbers HIMouseTrackingGetParameters answers. The header documents which output each selector fills (the
@@ -313,6 +297,15 @@ OSStatus HIMouseTrackingGetParameters(OSType inSelector, EventTime* outTime, HIS
 		*outDistance = distance;
 	return noErr;
 }
+
+#ifndef __LP64__
+// The four characters of the code, in Mac OS Roman so that every byte has one; the string is the caller's
+CFStringRef CreateTypeStringWithOSType(OSType inType)
+{
+	const UInt8 bytes[4] = { inType >> 24, inType >> 16, inType >> 8, inType };
+	return CFStringCreateWithBytes(NULL, bytes, sizeof(bytes), kCFStringEncodingMacRoman, false);
+}
+#endif
 
 // A user cancel event is the Escape key or Command-period being pressed (Carbon Event Manager Reference)
 Boolean IsUserCancelEventRef(EventRef event)

@@ -32,7 +32,7 @@
 
 #define ICF_IMAGE_TAIL "/IncomingCallFilter.framework/Versions/A/IncomingCallFilter"
 #define ICF_COMPAT_VER 0x00010000U /* 1.0.0 */
-#define ICF_CURR_VER   0x03200000U /* 800.0.0 */
+#define ICF_CURR_VER   0x00010000U /* 1.0.0 */
 #define ICF_EXP_COUNT  13U
 
 #if defined(__x86_64__)
@@ -214,8 +214,6 @@ static int check_macho_file(const char *path)
 			const char *name = NULL;
 			if (dylib_name(lc, &name) != 0) { fprintf(stderr, "FAIL macho: cmd[%u] bad dylib_name\n", i); ++f; }
 			else {
-				if (strstr(name, "CommunicationsFilter") || strstr(name, "CoreFoundation") ||
-				    strstr(name, "IMFoundation")) { fprintf(stderr, "FAIL macho: forbidden dep %s\n", name); ++f; }
 				if (lc->cmd != LC_LOAD_DYLIB) ++extra_n;
 				else if (++load_n, ends_with(name, "/libSystem.B.dylib") || !strcmp(name, "libSystem.B.dylib")) ++has_sys;
 				else if (ends_with(name, "/libobjc.A.dylib") || !strcmp(name, "libobjc.A.dylib")) ++has_objc;

@@ -4,9 +4,10 @@ Minimal Darling stub implementation (`compatibility_version 1.0.0`, `current_ver
 
 | Fact | Rung | Source |
 |---|---|---|
-| Library name, `LC_ID_DYLIB` `1.0.0`/`1.0.0` | Rung 5 | Export trie / load command metadata |
-| 50 exported function symbol names (16 `_SSE*`, 2 `__sse*`, 32 Itanium-mangled overloads) | Rung 5 | Export trie (names only) |
-| `__Z35SSESetEffacementNotificationHandlerU13block_pointerFv19SSEEffacementReasonE` bound by Notes (`PassKitCore.framework`) | Rung 5 | dyld bind table |
+| Library name `libAppleSSE.dylib` | Rung 5 | The image whose exported symbol names are listed below |
+| `compatibility_version 1.0.0`, `current_version 1.0.0` | GUESS | Darling's default; not a claim about Apple's version |
+| Linked library: `libSystem` (C library) | Own code | What this stub's source uses |
+| 50 exported function symbol names (16 `_SSE*`, 2 `__sse*`, 32 Itanium-mangled overloads) | Rung 5 | Exported symbol names only |
 | Parameter types of the 32 overloaded exports | Rung 5 | Itanium C++ name mangling (`llvm-cxxfilt` / `c++filt`) |
 | Return types (`int`), return values (`0` query/version/flags/handlers, `-1` operational), enum widths, plain-C parameter lists | GUESS | Unknown at Rung 5; documented in specification |
 | Out-pointer zeroing (`NULL`/`0`), non-invocation of notification blocks, single-line `stderr` diagnostic | Rung 6 | Minimal stub safety contract |

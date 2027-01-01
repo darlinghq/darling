@@ -244,6 +244,12 @@ int main(void)
 	CHECK(CreateEvent(NULL, kEventClassAppleEvent, kEventAppleEvent, 0, kEventAttributeNone, &appleEvent) == noErr);
 	CHECK(AEProcessEvent(appleEvent) == eventParameterNotFoundErr);
 
+#ifndef __LP64__
+	CFStringRef type = CreateTypeStringWithOSType(0x61628A63); // the bytes above 0x7F are Mac OS Roman
+	CHECK(type != NULL && CFStringGetLength(type) == 4 && CFStringGetCharacterAtIndex(type, 2) == 0x00E4);
+	CFRelease(type);
+#endif
+
 	ReleaseEvent(appleEvent);
 	ReleaseEvent(eventB);
 	ReleaseEvent(event);

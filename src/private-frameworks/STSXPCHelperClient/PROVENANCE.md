@@ -4,10 +4,11 @@ Minimal Darling forwarding-stub implementation (`version A`, `compatibility_vers
 
 | Fact | Rung | Source |
 |---|---|---|
-| Framework name `STSXPCHelperClient.framework`, `LC_ID_DYLIB` `1.0.0`/`1.0.0` | Rung 5 | Static Mach-O metadata |
+| Framework name `STSXPCHelperClient` | Rung 5 | The image whose exported symbol names are listed below |
+| `compatibility_version 1.0.0`, `current_version 1.0.0` | GUESS | Darling's default; not a claim about Apple's version |
 | Bundle version `A` | GUESS | Standard framework layout convention |
-| 3 linked deps (`libSystem.B.dylib`, `libobjc.A.dylib`, `Foundation.framework`); omitted `CBORLibrary`, `CoreFoundation`, `Security`, and `libMobileGestalt.dylib` | Rung 5 / GUESS | 7 load deps listed in static Mach-O metadata (Rung 5); minimal stub omits unused deps (`GUESS`) |
-| Exact 35 exported symbol names (12 Objective-C classes, 12 metaclasses, 8 string constants, 3 `*ErrorDescriptions` globals, 0 ivars) | Rung 5 | Static Mach-O metadata (names only) |
+| Linked libraries: `libSystem` (C library), `libobjc` (class runtime), `Foundation` (`NSObject`, `NSString`, `NSInvocation`, and the class of constant strings through its re-export of `CoreFoundation`) | Own code | What this stub's source uses |
+| Exact 35 exported symbol names (12 Objective-C classes, 12 metaclasses, 8 string constants, 3 `*ErrorDescriptions` globals, 0 ivars) | Rung 5 | Exported symbol names only |
 | Direct superclass hierarchy (`STSCHAlternativeCarrier` parent of `STSCHBluetoothAlternativeCarrier`, `STSCHNfcAlternativeCarrier`, and `STSCHWiFiAwareAlternativeCarrier`; remaining 9 inherit from `NSObject`) | Rung 4 | Darling guest black-box runtime probe (observed in a Darling guest, not an independent macOS host observation) |
 | Observed LP64 `instanceSize` values (reference note only; not mimicked or padded in this stub) | Rung 4 | Darling guest black-box runtime probe |
 | 8 exact string constant values (preserving `XCP` spelling in `_STS_XCPHELPER_*`, `XPC` in `@"STSXPCHelperErrorDomain"`, `@"WifiDomain"`, `@"endpointIdentifier"`, `@"ProtocolVersion"`, and `@"sharedSecret"`) | Rung 4 | Darling guest black-box runtime probe |

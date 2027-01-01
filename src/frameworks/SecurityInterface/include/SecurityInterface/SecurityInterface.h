@@ -21,13 +21,12 @@
 #ifndef _SecurityInterface_H_
 #define _SecurityInterface_H_
 
+#import <AppKit/AppKit.h>
 #import <Foundation/Foundation.h>
 
 #import <SecurityInterface/AuthenticationHintsDelegate.h>
 #import <SecurityInterface/AuthenticationHintsProvider.h>
 #import <SecurityInterface/LAUIAuthenticationSheetDelegate.h>
-#import <SecurityInterface/NSOpenSavePanelDelegate.h>
-#import <SecurityInterface/NSSplitViewDelegate.h>
 #import <SecurityInterface/SFTokenHIPlugin.h>
 #import <SecurityInterface/SFButtonNotBecomeKey.h>
 #import <SecurityInterface/SFAuthorizationRights.h>

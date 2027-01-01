@@ -156,7 +156,7 @@ static int check_macho_header(const void *base)
 			if (lc.cmd == LC_ID_DYLIB) {
 				id_cnt++;
 				if (dc.dylib.compatibility_version != (1U << 16)) { fprintf(stderr, "FAIL: compat version 0x%x\n", dc.dylib.compatibility_version); failures++; }
-				if (dc.dylib.current_version != (800U << 16)) { fprintf(stderr, "FAIL: current version 0x%x\n", dc.dylib.current_version); failures++; }
+				if (dc.dylib.current_version != (1U << 16)) { fprintf(stderr, "FAIL: current version 0x%x\n", dc.dylib.current_version); failures++; }
 				if (!has_suffix(name, kIdSuffix)) { fprintf(stderr, "FAIL: install name %s\n", name); failures++; }
 			} else {
 				load_cnt++;

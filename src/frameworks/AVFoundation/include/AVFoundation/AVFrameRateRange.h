@@ -18,7 +18,15 @@
 */
 
 #include <Foundation/Foundation.h>
+#import <CoreMedia/CMTime.h>
 
+// Rates in frames per second. The durations are those of one frame at the opposite rate: the longest at the lowest rate.
 @interface AVFrameRateRange : NSObject
+{
+	CMTime _minFrameDuration, _maxFrameDuration;
+}
+
+@property (nonatomic, readonly) Float64 minFrameRate, maxFrameRate;
+@property (nonatomic, readonly) CMTime minFrameDuration, maxFrameDuration;
 
 @end

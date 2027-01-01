@@ -53,6 +53,23 @@ static id storedValue(id object, const void *key, NSString *slot)
 	return [objc_getAssociatedObject(object, key) objectForKey:slot];
 }
 
+/* Associated objects cannot be weak; store a block that captures the target weakly. */
+static id weakAssociatedObject(id object, const void *key)
+{
+	id (^box)(void) = objc_getAssociatedObject(object, key);
+	return box ? box() : nil;
+}
+
+static void setWeakAssociatedObject(id object, const void *key, id value)
+{
+	if (value == nil) {
+		objc_setAssociatedObject(object, key, nil, OBJC_ASSOCIATION_ASSIGN);
+		return;
+	}
+	__weak id weakValue = value;
+	objc_setAssociatedObject(object, key, ^id { return weakValue; }, COPY);
+}
+
 #define SLOT(a, b) [NSString stringWithFormat:@"%ld.%ld", (long)(a), (long)(b)]
 
 void _UIKitShowBarMenu(UIMenu *menu, UIView *view)
@@ -208,7 +225,7 @@ STRUCT(largeContentSizeImageInsets, setLargeContentSizeImageInsets, UIEdgeInsets
 	                                                   representativeItem:nil items:@[self]];
 }
 
-- (UIBarButtonItemGroup *)buttonGroup { return [objc_getAssociatedObject(self, KEY(buttonGroup)) nonretainedObjectValue]; }
+@dynamic buttonGroup;
 
 OBJECT(primaryAction, setPrimaryAction, UIAction *, RETAIN, CHANGED_ITEM)
 OBJECT(menu, setMenu, UIMenu *, COPY, CHANGED_ITEM)
@@ -327,7 +344,8 @@ OBJECT(badge, setBadge, UIBarButtonItemBadge *, COPY, CHANGED_ITEM)
 	NSDictionary *own = [self titleTextAttributesForState:UIControlStateNormal];
 	UIBarButtonItemStateAppearance *state = [self isEnabled] ? [appearance normal] : [appearance disabled];
 	NSDictionary *fromBar = [state titleTextAttributes];
-	UIColor *color = own[NSForegroundColorAttributeName] ?: [self tintColor] ?: fromBar[NSForegroundColorAttributeName];
+	UIColor *tint = _UIKitBarsHaveGlass() && [self style] == UIBarButtonItemStyleDone ? nil : [self tintColor];
+	UIColor *color = own[NSForegroundColorAttributeName] ?: tint ?: fromBar[NSForegroundColorAttributeName];
 	if (color != nil) {
 		[button setTitleColor:color forState:UIControlStateNormal];
 		[button setTintColor:color];
@@ -357,10 +375,7 @@ OBJECT(badge, setBadge, UIBarButtonItemBadge *, COPY, CHANGED_ITEM)
 
 + (instancetype)_groupWithItems:(NSArray<UIBarButtonItem *> *)items representative:(UIBarButtonItem *)representative
 {
-	UIBarButtonItemGroup *group = [[self alloc] initWithBarButtonItems:items representativeItem:representative];
-	for (UIBarButtonItem *item in items)
-		objc_setAssociatedObject(item, KEY(buttonGroup), [NSValue valueWithNonretainedObject:group], RETAIN);
-	return group;
+	return [[self alloc] initWithBarButtonItems:items representativeItem:representative];
 }
 
 + (instancetype)fixedGroupWithRepresentativeItem:(UIBarButtonItem *)representative items:(NSArray *)items
@@ -459,11 +474,11 @@ OBJECT(compactScrollEdgeAppearance, setCompactScrollEdgeAppearance, UINavigation
 
 - (id<UINavigationItemRenameDelegate>)renameDelegate
 {
-	return [objc_getAssociatedObject(self, KEY(renameDelegate)) nonretainedObjectValue];
+	return weakAssociatedObject(self, KEY(renameDelegate));
 }
 - (void)setRenameDelegate:(id<UINavigationItemRenameDelegate>)delegate
 {
-	objc_setAssociatedObject(self, KEY(renameDelegate), [NSValue valueWithNonretainedObject:delegate], RETAIN);
+	setWeakAssociatedObject(self, KEY(renameDelegate), delegate);
 	[self _changed];
 }
 
@@ -546,10 +561,10 @@ OBJECT(compactScrollEdgeAppearance, setCompactScrollEdgeAppearance, UINavigation
 @end
 
 @implementation UIToolbar (UIKitAdditions)
-- (id<UIToolbarDelegate>)delegate { return [objc_getAssociatedObject(self, KEY(delegate)) nonretainedObjectValue]; }
+- (id<UIToolbarDelegate>)delegate { return weakAssociatedObject(self, KEY(delegate)); }
 - (void)setDelegate:(id<UIToolbarDelegate>)delegate
 {
-	objc_setAssociatedObject(self, KEY(delegate), [NSValue valueWithNonretainedObject:delegate], RETAIN);
+	setWeakAssociatedObject(self, KEY(delegate), delegate);
 }
 - (UIBarPosition)barPosition
 {

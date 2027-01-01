@@ -16,7 +16,7 @@ void SetString(StringHandle handle, const Str255 str);
 void UpperString(Str255 str, Boolean diac);
 void upperstring(char* str, Boolean diac);
 
-#if !__LP64__
+#if !__LP64__ || defined(CARBONCORE_IMPLEMENTATION)
 StringHandle GetString(short stringID);
 void GetIndString(Str255 theString, short strListID, short itemIndex);
 void StripDiacritics(Ptr textPtr, short len, ScriptCode script);

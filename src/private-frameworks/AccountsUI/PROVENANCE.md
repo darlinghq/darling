@@ -1,6 +1,6 @@
 # AccountsUI.framework Clean-Room Provenance
 
-Minimal Darling forwarding-stub implementation (version `A`). Provides link/load compatibility and `<darling-stub-forwarding.h>` forwarding only, not AccountsUI behavior.
+Minimal Darling implementation (version `A`). Provides link/load compatibility, `<darling-stub-forwarding.h>` forwarding, and `ACUISetupManagerViewController` setup state accessors, not full AccountsUI behavior.
 
 | Fact | Source |
 |---|---|
@@ -14,4 +14,4 @@ Minimal Darling forwarding-stub implementation (version `A`). Provides link/load
 | Forwarding behavior | Darling repository convention |
 
 No Apple private headers, disassembly, decompilation, or class dumps were consulted.
-No ivars, methods, properties, or protocols beyond forwarding are declared; those of the real classes are unknown.
+Zero ivars are added. `ACUISetupManagerViewController` implements `setCancelWillQuit:`/`cancelWillQuit` and `setDataclassFilter:`/`dataclassFilter` (setter selectors observed in Darling guest Mail startup; associated-object state storage and getters are GUESS). No other methods, properties, or protocols beyond forwarding are declared.

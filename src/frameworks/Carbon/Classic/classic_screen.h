@@ -11,6 +11,11 @@
    screen with others (MultiFinder) and keeps the windows of the window system; one that does not, or has no SIZE resource,
    was written for a Mac that it had to itself and gets the classic screen.
 
+   A desk accessory's own file, which the built-in desk host runs, gets windows of the window system without a setting,
+   whatever its resources are: an accessory never had the Mac to itself (GUESS S4). The creator code of such a file is often
+   that of the tool that made it (DMOV for Font/DA Mover's suitcases), so a setting for that code covers every accessory
+   that carries it.
+
    The size of the main screen that the application sees (screenBits, the main device and its pixel map, the low-memory screen
    globals, the global coordinate space) is a setting of its own, the same in both modes. ClassicScreenSize.<creator> (a string:
    WIDTHxHEIGHT, at least 512x342) for the application whose creator code that is, then ClassicScreenSize for every application,
@@ -54,7 +59,15 @@
    colours, or a depth setting of 4 and more), 512x342 for one that gets 1 or 2 bits; ClassicScreenSize.<creator> and ClassicScreenSize win
    ("auto" for an application stops the lookup).
    The launcher then prints one line on the standard error output that says which depth the program got and why, and where the user
-   chooses another (classic_screen_depth_note); none when a setting decided. It says so when the depth is the remembered one.
+   chooses another (classic_screen_depth_note). It says so when the depth is the remembered one. When a setting decided the depth, the line is
+   printed only if Automatic would have given another one, and names the setting.
+
+   ClassicControlLook.<creator>, then ClassicControlLook ("auto", "classic" or "modern") is the look of the push buttons, check boxes,
+   radio buttons, pop-up menus and scroll bars, in both modes. A value that is none of these is ignored and the next one down decides;
+   "auto" for an application stops there, and no setting at all is Automatic too. Classic draws the classic, black and white controls at
+   every depth. Automatic and Modern draw the modern ones with more colours and the classic ones in a port of 1 bit, where the modern ones
+   cannot be read (their pale grays are white there). A program that embeds the launcher can ask for the classic look whatever the
+   settings say (classic_screen_require_classic_controls).
 
    The launcher records every application it starts in ClassicKnownPrograms (a dictionary: creator code to the name of the
    application's file), for System Settings to list the programs that can be given settings of their own. */
@@ -82,6 +95,10 @@
 #define CLASSIC_SCREEN_DEPTH_KEY "ClassicScreenDepth"
 #define CLASSIC_REMEMBERED_DEPTH_KEY "ClassicRememberedDepth"
 #define CLASSIC_KNOWN_PROGRAMS_KEY "ClassicKnownPrograms"
+#define CLASSIC_CONTROL_LOOK_KEY "ClassicControlLook"
+
+/* The look of the controls, the values that _HIClassicSetControlLook takes (HIToolboxPrivate.h) */
+enum classic_control_look { CLASSIC_LOOK_AUTOMATIC = 0, CLASSIC_LOOK_CLASSIC = 1, CLASSIC_LOOK_MODERN = 2 };
 #define CLASSIC_DEPTH_AUTOMATIC (-1)       /* the depth setting says Automatic */
 #define CLASSIC_AUTO_COLOUR_DEPTH 8        /* Automatic's depth for a program of colour's time: 256 colours */
 #define CLASSIC_DISPLAY_DEPTH 32           /* the depth of the main screen that nothing set: the display's (QuickDraw) */
@@ -95,8 +112,9 @@
 /* A setting the user made: unset, off or on */
 enum classic_setting { CLASSIC_SETTING_UNSET = -1, CLASSIC_SETTING_OFF = 0, CLASSIC_SETTING_ON = 1 };
 
-/* The decision: the application's setting, else the global one, else the SIZE rule. Nonzero for the classic screen. */
-int classic_screen_wanted(enum classic_setting app, enum classic_setting global, int has_size, uint16_t size_flags);
+/* The decision: the application's setting, else the global one, else not for a desk accessory's file (desk), else the SIZE
+   rule. Nonzero for the classic screen. */
+int classic_screen_wanted(enum classic_setting app, enum classic_setting global, int desk, int has_size, uint16_t size_flags);
 
 /* The size of ClassicScreenSize: 1 and *width, *height (0 and 0 for "display", the main display's own size) for a size it
    names, 0 for anything else (the caller then takes the display's size). A size below 512x342, the screen of the first Macs, is
@@ -139,11 +157,12 @@ int classic_screen_keeps_depth(int launch_depth, int depth);
 /* Whether the depth of programs with this creator code can be remembered: a printable code that is not '????' or blank */
 int classic_screen_creator_keeps(uint32_t creator);
 
-/* The line the launcher prints when Automatic chose the depth of a 68K application, or when the depth is a remembered one: the program's
+/* The line the launcher prints when Automatic chose the depth of a 68K application, when the depth is a remembered one, or when a setting
+   (its key in setting, else NULL) gives another depth than automatic: the program's
    name, its creator code, the depth, the reason (remembered, or evidence: the colour resources found, as text, or empty) and where to
    choose another. The length snprintf gives. */
 int classic_screen_depth_note(char *text, size_t size, const char *name, uint32_t creator, int depth, int remembered, const char *evidence,
-	int width, int height, int size_set);
+	int width, int height, int size_set, const char *setting, int automatic);
 
 /* Decides for the application whose resource file is the current one, and starts the classic screen (titled name) when it is
    wanted; otherwise gives the main screen its size (above) when that is not the host display's. Before the application runs and
@@ -153,8 +172,15 @@ int classic_screen_depth_note(char *text, size_t size, const char *name, uint32_
    the remembered one or Automatic's, whose line goes to log when log is not NULL), for a PowerPC application the setting's or the
    remembered one, which is set here, or 0 when the screen keeps the display's depth. The depths that the program switches to from
    then on are remembered. Nothing happens in a host without the routines (the host tests), and *depth_out is 0.
-   carbon is nonzero for a PowerPC program that imports CarbonLib (classic_screen_pick_size). */
+   desk is nonzero for a desk accessory's file. carbon is nonzero for a PowerPC program that imports CarbonLib (classic_screen_pick_size). */
 int classic_screen_choose(const char *path, const struct cfm_file *file, const struct cfm_host *host, const char *name,
-	uint8_t *lowmem, int powerpc, int carbon, FILE *log, int *depth_out);
+	uint8_t *lowmem, int powerpc, int carbon, int desk, FILE *log, int *depth_out);
+
+/* The text of a ClassicControlLook setting, or -1 for anything that is not one */
+int classic_screen_parse_control_look(const char *spec);
+
+/* The controls of the programs that this process launches from now on have the classic look, whatever the settings say. For a program that
+   embeds the launcher; call it once, before the launch. */
+void classic_screen_require_classic_controls(void);
 
 #endif

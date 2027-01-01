@@ -22,3 +22,24 @@ fn eglCreatePbufferSurface 3:upto=64
 fn eglCreatePixmapSurface 4:upto=64
 fn eglCreateWindowSurface 4:upto=64
 fn eglCreatePbufferFromClientBuffer 5:upto=64
+# extension functions, which libEGL gives out through eglGetProcAddress()
+cflags -DEGL_EGLEXT_PROTOTYPES
+proc eglClientWaitSyncKHR eglCreateImageKHR eglCreateSyncKHR eglDestroyImageKHR eglDestroySyncKHR eglWaitSyncKHR
+proc eglDupNativeFenceFDANDROID eglGetPlatformDisplayEXT
+proc eglQueryDevicesEXT eglQueryDeviceStringEXT eglQueryDisplayAttribEXT eglQueryDmaBufModifiersEXT
+proc eglSwapBuffersWithDamageKHR eglSwapBuffersWithDamageEXT
+fn eglCreateImageKHR 5:upto=64
+fn eglCreateSyncKHR 3:upto=64
+fn eglGetPlatformDisplayEXT 3:upto=64
+fn eglQueryDmaBufModifiersEXT 4:out 4:count=3 5:out 5:count=3 6:out
+# the OpenGL framework passes one rectangle
+fn eglSwapBuffersWithDamageKHR 3:in 3:n=4
+fn eglSwapBuffersWithDamageEXT 3:in 3:n=4
+# what a device handle points to, for the thunk that returns one as an EGLAttrib
+source typedef struct darling_egl_device DarlingEGLDevice;
+type DarlingEGLDevice
+# the GL function that reads an EGLImage: its argument is a handle the guest got from eglCreateImageKHR
+include <GLES2/gl2.h>
+include <GLES2/gl2ext.h>
+cflags -DGL_GLEXT_PROTOTYPES
+proc glEGLImageTargetTexture2DOES

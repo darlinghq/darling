@@ -23,6 +23,9 @@
 
 NSString *const CBManagerIsPrivilegedDaemonKey = @"kCBMsgArgIsPrivilegedDaemon";
 
+// Value printed on macOS 26.7.3. Test: tests/src/single_app_constants.m
+NSString *const CBManagerNeedsRestrictedStateOperation = @"kCBManagerNeedsRestrictedStateOperation";
+
 #if __LP64__
 
 @implementation CBManager

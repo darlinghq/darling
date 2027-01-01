@@ -18,6 +18,22 @@
 */
 
 #import <WebKit/WKOpenPanelParameters.h>
+#if __has_feature(objc_arc)
+
+@implementation WKOpenPanelParameters
+
+- (instancetype)_initWithMultipleSelection:(BOOL)multipleSelection allowsDirectories:(BOOL)allowsDirectories {
+    if ((self = [super init])) {
+        _allowsMultipleSelection = multipleSelection;
+        _allowsDirectories = allowsDirectories;
+    }
+    return self;
+}
+
+@end
+
+#else
+#pragma clang diagnostic ignored "-Wobjc-property-implementation"
 #import <darling-stub-forwarding.h>
 
 @implementation WKOpenPanelParameters
@@ -39,3 +55,5 @@
 }
 
 @end
+
+#endif

@@ -23,4 +23,10 @@ extern NSString * const ACAccountStoreDidChangeNotification;
 
 @interface ACAccountStore : NSObject
 
++ (ACAccountStore *)defaultStore;
+
+// Private; the parameters of the completion handler are a guess.
+- (void)accountsWithAccountTypeIdentifiers:(NSArray<NSString *> *)typeIdentifiers
+                                completion:(void (^)(NSArray *accounts, NSError *error))completion;
+
 @end

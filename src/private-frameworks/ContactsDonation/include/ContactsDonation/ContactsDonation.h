@@ -12,7 +12,7 @@
 extern "C" {
 #endif
 
-/* 39 exported NSString constants (names from Rung 5 metadata, values from Rung 4 Darling guest probe). */
+/* 39 exported NSString constants (exported symbol names, values from Rung 4 Darling guest probe). */
 CONTACTSDONATION_EXPORT extern NSString * const CNDDonationsEnabledNotificationName;
 CONTACTSDONATION_EXPORT extern NSString * const CNDDonationsEnabledPreferencesKey;
 CONTACTSDONATION_EXPORT extern NSString * const CNDonationAccountsBundleIdentifier;

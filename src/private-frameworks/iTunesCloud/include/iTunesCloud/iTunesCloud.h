@@ -1,0 +1,870 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Copyright (C) 2026 Darling Developers */
+
+#ifndef ITUNESCLOUD_H
+#define ITUNESCLOUD_H
+
+#import <Foundation/Foundation.h>
+#import <ProtocolBuffer/PBCodable.h>
+#import <ProtocolBuffer/PBRequest.h>
+
+#ifndef ITUNESCLOUD_EXPORT
+#define ITUNESCLOUD_EXPORT __attribute__((visibility("default")))
+#endif
+
+ITUNESCLOUD_EXPORT extern NSString * const ICActiveUserIdentityDidChangeNotification;
+ITUNESCLOUD_EXPORT extern NSString * const ICAgeVerificationStateDidChangeNotification;
+ITUNESCLOUD_EXPORT extern NSString * const ICArtworkInfoKeyArtworkDictionary;
+ITUNESCLOUD_EXPORT extern NSString * const ICArtworkInfoKeyArtworkDictionaryCoverArtworkJSON;
+ITUNESCLOUD_EXPORT extern NSString * const ICArtworkInfoKeyArtworkDictionaryCoverURL;
+ITUNESCLOUD_EXPORT extern NSString * const ICArtworkInfoKeyArtworkDictionaryFullToken;
+ITUNESCLOUD_EXPORT extern NSString * const ICArtworkInfoKeyArtworkDictionaryFullURL;
+ITUNESCLOUD_EXPORT extern NSString * const ICArtworkInfoKeyArtworkDictionaryFullURL3x4;
+ITUNESCLOUD_EXPORT extern NSString * const ICArtworkInfoKeyArtworkDictionaryOvalToken;
+ITUNESCLOUD_EXPORT extern NSString * const ICArtworkInfoKeyArtworkDictionaryOvalURL;
+ITUNESCLOUD_EXPORT extern NSString * const ICArtworkInfoKeyArtworkDictionaryTVCoverArtworkTemplateURL;
+ITUNESCLOUD_EXPORT extern NSString * const ICArtworkInfoKeyArtworkDictionaryTVCoverArtworkToken;
+ITUNESCLOUD_EXPORT extern NSString * const ICArtworkInfoKeyArtworkDictionaryTemplateJSON;
+ITUNESCLOUD_EXPORT extern NSString * const ICArtworkInfoKeyArtworkDictionaryTemplateSupportsLayeredImage;
+ITUNESCLOUD_EXPORT extern NSString * const ICArtworkInfoKeyArtworkDictionaryTemplateURL;
+ITUNESCLOUD_EXPORT extern NSString * const ICArtworkInfoKeyPurchaseHistoryID;
+ITUNESCLOUD_EXPORT extern NSString * const ICArtworkInfoKeySagaID;
+ITUNESCLOUD_EXPORT extern NSString * const ICArtworkInfoKeyStatus;
+ITUNESCLOUD_EXPORT extern NSString * const ICAuthorizeMachineRequestReasonFamily;
+ITUNESCLOUD_EXPORT extern NSString * const ICAuthorizeMachineRequestReasonRefetch;
+ITUNESCLOUD_EXPORT extern NSString * const ICAutomaticDownloadMediaKindMusicVideo;
+ITUNESCLOUD_EXPORT extern NSString * const ICAutomaticDownloadMediaKindSong;
+ITUNESCLOUD_EXPORT extern NSString * const ICClientInfoDefaultProfileName;
+ITUNESCLOUD_EXPORT extern NSString * const ICClientInfoDefaultProfileVersion;
+ITUNESCLOUD_EXPORT extern NSString * const ICCloudAvailabilityControllerCanShowCloudDownloadButtonsDidChangeNotification;
+ITUNESCLOUD_EXPORT extern NSString * const ICCloudAvailabilityControllerCanShowCloudTracksDidChangeNotification;
+ITUNESCLOUD_EXPORT extern NSString * const ICCloudAvailabilityControllerHasProperNetworkConditionsToShowCloudMediaDidChangeNotification;
+ITUNESCLOUD_EXPORT extern NSString * const ICCloudAvailabilityControllerIsCellularDataRestrictedDidChangeNotification;
+ITUNESCLOUD_EXPORT extern NSString * const ICCloudAvailabilityControllerNetworkReachabilityDidChangeNotification;
+ITUNESCLOUD_EXPORT extern NSString * const ICCloudClientActiveUserIdentityDidChangeNotification;
+ITUNESCLOUD_EXPORT extern NSString * const ICCloudClientArtworkDownloadsDidCompleteNotification;
+ITUNESCLOUD_EXPORT extern NSString * const ICCloudClientCloudAddToPlaylistBehaviorDidChangeNotification;
+ITUNESCLOUD_EXPORT extern NSString * const ICCloudClientCloudFavoriteSongAddToLibraryBehaviorDidChangeNotification;
+ITUNESCLOUD_EXPORT extern NSString * const ICCloudClientEnableCloudLibraryFailureTypeChangedNotification;
+ITUNESCLOUD_EXPORT extern NSString * const ICCloudClientErrorDomain;
+ITUNESCLOUD_EXPORT extern NSString * const ICCloudClientInitialCloudLibraryImportCompletedNotification;
+ITUNESCLOUD_EXPORT extern NSString * const ICCloudClientIsAuthenticatedDidChangeNotification;
+ITUNESCLOUD_EXPORT extern NSString * const ICCloudClientLibraryUploadErrorDomain;
+ITUNESCLOUD_EXPORT extern NSString * const ICCloudClientStartingInitialCloudLibraryImportNotification;
+ITUNESCLOUD_EXPORT extern NSString * const ICCloudServiceEntitlementStatusAccessExemptedFromUserConsentRequirement;
+ITUNESCLOUD_EXPORT extern NSString * const ICCloudServiceStatusActiveAccountDidChangeNotification;
+ITUNESCLOUD_EXPORT extern NSString * const ICCloudServiceStatusAuthorizationWasGrantedNotification;
+ITUNESCLOUD_EXPORT extern NSString * const ICCloudServiceStatusCapabilitiesDidChangeNotification;
+ITUNESCLOUD_EXPORT extern NSString * const ICCloudServiceStatusStorefrontCountryCodeDidChangeNotification;
+ITUNESCLOUD_EXPORT extern NSString * const ICCloudServiceStatusStorefrontIdentifierDidChangeNotification;
+ITUNESCLOUD_EXPORT extern NSString * const ICDelegateAccountStoreDidChangeNotification;
+ITUNESCLOUD_EXPORT extern NSString * const ICDelegateAccountStoreMetadataLastExpirationPruneDate;
+ITUNESCLOUD_EXPORT extern NSString * const ICDelegateAccountStoreServiceEntitlement;
+ITUNESCLOUD_EXPORT extern NSString * const ICDelegateAccountStoreServiceName;
+ITUNESCLOUD_EXPORT extern NSString * const ICDelegationProviderServiceXPCEntitlement;
+ITUNESCLOUD_EXPORT extern NSString * const ICDelegationProviderServiceXPCServiceName;
+ITUNESCLOUD_EXPORT extern NSString * const ICDeviceInfoStoreDemoModeDidChangeNotification;
+ITUNESCLOUD_EXPORT extern NSString * const ICDeviceSystemReleaseTypeCarrier;
+ITUNESCLOUD_EXPORT extern NSString * const ICDeviceSystemReleaseTypeDesense;
+ITUNESCLOUD_EXPORT extern NSString * const ICDeviceSystemReleaseTypeDeveloper;
+ITUNESCLOUD_EXPORT extern NSString * const ICDeviceSystemReleaseTypeInternal;
+ITUNESCLOUD_EXPORT extern NSString * const ICDeviceSystemReleaseTypeLiteInternal;
+ITUNESCLOUD_EXPORT extern NSString * const ICDeviceSystemReleaseTypeNonUI;
+ITUNESCLOUD_EXPORT extern NSString * const ICDeviceSystemReleaseTypeRestore;
+ITUNESCLOUD_EXPORT extern NSString * const ICDeviceSystemReleaseTypeVendor;
+ITUNESCLOUD_EXPORT extern NSString * const ICEnvironmentSignalStrengthBarsKey;
+ITUNESCLOUD_EXPORT extern NSString * const ICEnvironmentSignalStrengthMaxBarsKey;
+ITUNESCLOUD_EXPORT extern NSString * const ICErrorDomain;
+ITUNESCLOUD_EXPORT extern NSString * const ICFairPlayErrorDomain;
+ITUNESCLOUD_EXPORT extern NSString * const ICFileExtensionAppleProtectedAudio;
+ITUNESCLOUD_EXPORT extern NSString * const ICFileExtensionMPEG4Audio;
+ITUNESCLOUD_EXPORT extern NSString * const ICFileExtensionMoviePackage;
+ITUNESCLOUD_EXPORT extern NSString * const ICHTTPHeaderContentEncodingGZIP;
+ITUNESCLOUD_EXPORT extern NSString * const ICHTTPHeaderContentTypeJSON;
+ITUNESCLOUD_EXPORT extern NSString * const ICHTTPHeaderContentTypeXApplePlist;
+ITUNESCLOUD_EXPORT extern NSString * const ICHTTPHeaderContentTypeXMLWithCharsetUTF8;
+ITUNESCLOUD_EXPORT extern NSString * const ICHTTPHeaderContentTypeXProtobuf;
+ITUNESCLOUD_EXPORT extern NSString * const ICHTTPHeaderKeyAcceptLanguage;
+ITUNESCLOUD_EXPORT extern NSString * const ICHTTPHeaderKeyCacheControl;
+ITUNESCLOUD_EXPORT extern NSString * const ICHTTPHeaderKeyContentEncoding;
+ITUNESCLOUD_EXPORT extern NSString * const ICHTTPHeaderKeyContentRange;
+ITUNESCLOUD_EXPORT extern NSString * const ICHTTPHeaderKeyContentType;
+ITUNESCLOUD_EXPORT extern NSString * const ICHTTPHeaderKeyCookie;
+ITUNESCLOUD_EXPORT extern NSString * const ICHTTPHeaderKeyETag;
+ITUNESCLOUD_EXPORT extern NSString * const ICHTTPHeaderKeyExpires;
+ITUNESCLOUD_EXPORT extern NSString * const ICHTTPHeaderKeySetCookie;
+ITUNESCLOUD_EXPORT extern NSString * const ICHTTPHeaderKeyUserAgent;
+ITUNESCLOUD_EXPORT extern NSString * const ICHTTPHeaderParameterMaxAge;
+ITUNESCLOUD_EXPORT extern NSString * const ICHomeManagerPropertiesDidChangeNotification;
+ITUNESCLOUD_EXPORT extern NSString * const ICInAppMessageEntryResourceIdentifierTemplate;
+ITUNESCLOUD_EXPORT extern NSString * const ICInAppMessageEntryResourceIdentifierWebArchive;
+ITUNESCLOUD_EXPORT extern NSString * const ICInAppMessageManagerServiceXPCEntitlement;
+ITUNESCLOUD_EXPORT extern NSString * const ICInAppMessageStorePropertyKeyAccountDSID;
+ITUNESCLOUD_EXPORT extern NSString * const ICInAppMessageStorePropertyKeyLastSyncAttempt;
+ITUNESCLOUD_EXPORT extern NSString * const ICInAppMessageStorePropertyKeyLastSyncedOSVersion;
+ITUNESCLOUD_EXPORT extern NSString * const ICInAppMessageStorePropertyKeyServerRevision;
+ITUNESCLOUD_EXPORT extern NSString * const ICInAppMessageStorePropertyKeySyncPending;
+ITUNESCLOUD_EXPORT extern NSString * const ICInAppMessagesDidChangeNotification;
+ITUNESCLOUD_EXPORT extern NSString * const ICKeyServerErrorDomain;
+ITUNESCLOUD_EXPORT extern NSString * const ICLibraryAuthServiceClientTokenDidChangeNotification;
+ITUNESCLOUD_EXPORT extern NSString * const ICLiveLinkErrorDomain;
+ITUNESCLOUD_EXPORT extern NSString * const ICLiveLinkParticipantsDidChangeNotification;
+ITUNESCLOUD_EXPORT extern NSString * const ICLiveLinkServerErrorDomain;
+ITUNESCLOUD_EXPORT extern NSString * const ICMediaUserStateCenterEntitlementSiri;
+ITUNESCLOUD_EXPORT extern NSString * const ICMediaUserStateCenterServerStateUpdatedNotification;
+ITUNESCLOUD_EXPORT extern NSString * const ICMediaUserStateCenterUserStatesDidChangeNotification;
+ITUNESCLOUD_EXPORT extern NSString * const ICMediaUserStateErrorDomain;
+ITUNESCLOUD_EXPORT extern NSString * const ICMusicAccountNotificationsSettingsSwitchArtistsAndShows;
+ITUNESCLOUD_EXPORT extern NSString * const ICMusicAccountNotificationsSettingsSwitchIdentifierKey;
+ITUNESCLOUD_EXPORT extern NSString * const ICMusicAccountNotificationsSettingsSwitchIsToggledKey;
+ITUNESCLOUD_EXPORT extern NSString * const ICMusicAccountNotificationsSettingsSwitchShowInLibrary;
+ITUNESCLOUD_EXPORT extern NSString * const ICMusicKitServerErrorDomain;
+ITUNESCLOUD_EXPORT extern NSString * const ICMusicSubscriptionCarrierBundlingServerErrorDomain;
+ITUNESCLOUD_EXPORT extern NSString * const ICMusicSubscriptionFairPlayKeyStatusDidChangeNotification;
+ITUNESCLOUD_EXPORT extern NSString * const ICMusicSubscriptionLeaseSessionLeaseStatusDidChangeNotification;
+ITUNESCLOUD_EXPORT extern NSString * const ICMusicSubscriptionStatusCacheDidChangeNotification;
+ITUNESCLOUD_EXPORT extern NSString * const ICMusicSubscriptionStatusCacheUnderlyingCachingPropertiesDidChangeNotification;
+ITUNESCLOUD_EXPORT extern NSString * const ICMusicSubscriptionStatusDidChangeNotification;
+ITUNESCLOUD_EXPORT extern NSString * const ICMusicUserStateGroupSessionCapabilityChangedNotification;
+ITUNESCLOUD_EXPORT extern NSString * const ICNewStatusForMusicSubscriptionStatusDidChangeKey;
+ITUNESCLOUD_EXPORT extern NSString * const ICOldStatusForMusicSubscriptionStatusDidChangeKey;
+ITUNESCLOUD_EXPORT extern NSString * const ICPlayInfoRequestSubscriptionPlaybackTypeRenew;
+ITUNESCLOUD_EXPORT extern NSString * const ICPlayInfoRequestSubscriptionPlaybackTypeStart;
+ITUNESCLOUD_EXPORT extern NSString * const ICPlaybackPositionServiceDomainDefault;
+ITUNESCLOUD_EXPORT extern NSString * const ICPlaybackPositionServiceDomainExtras;
+ITUNESCLOUD_EXPORT extern NSString * const ICPrivacyIdentifierAppStore;
+ITUNESCLOUD_EXPORT extern NSString * const ICPrivacyIdentifierBooks;
+ITUNESCLOUD_EXPORT extern NSString * const ICPrivacyIdentifierFitnessPlus;
+ITUNESCLOUD_EXPORT extern NSString * const ICPrivacyIdentifierImproveFitnessPlus;
+ITUNESCLOUD_EXPORT extern NSString * const ICPrivacyIdentifierMusic;
+ITUNESCLOUD_EXPORT extern NSString * const ICPrivacyIdentifierPodcasts;
+ITUNESCLOUD_EXPORT extern NSString * const ICPrivacyIdentifierTV;
+ITUNESCLOUD_EXPORT extern NSString * const ICPushNotificationTypeBookkeeper;
+ITUNESCLOUD_EXPORT extern NSString * const ICPushNotificationTypePurchase;
+ITUNESCLOUD_EXPORT extern NSString * const ICRadioLibraryTrackKindMusicVideo;
+ITUNESCLOUD_EXPORT extern NSString * const ICRadioLibraryTrackKindSong;
+ITUNESCLOUD_EXPORT extern NSString * const ICRadioLibraryTrackKindUploadedAudio;
+ITUNESCLOUD_EXPORT extern NSString * const ICRadioLibraryTrackKindUploadedVideo;
+ITUNESCLOUD_EXPORT extern NSString * const ICRadioServerErrorDomain;
+ITUNESCLOUD_EXPORT extern NSString * const ICRecentlyPlayedDidChangeNotification;
+ITUNESCLOUD_EXPORT extern NSString * const ICSQLiteErrorDomain;
+ITUNESCLOUD_EXPORT extern NSString * const ICSecurityInfoFirstUnlockNotification;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreArtworkInfoColorKindBackground;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreArtworkInfoColorKindText1;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreArtworkInfoColorKindText2;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreArtworkInfoColorKindText3;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreArtworkInfoColorKindText4;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreArtworkInfoCropStyleBoundedBox;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreArtworkInfoCropStyleConstrainedHeight;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreArtworkInfoCropStyleConstrainedWidth;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreArtworkInfoCropStyleFCCrop170T100B;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreArtworkInfoCropStyleFCCrop270;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreArtworkInfoCropStyleFCCrop44;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreArtworkInfoCropStyleSourceSize;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreArtworkInfoCropStyleSpecificRectangle;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreArtworkInfoCropStyleSquareCenterCrop;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreArtworkInfoFlavorMotionDetailTall;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreArtworkInfoImageFormatHEIC;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreArtworkInfoImageFormatJPEG;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreArtworkInfoImageFormatPNG;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreDialogResponseKeyBiometricAuthAllowed;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreDialogResponseKeyButtonActionBuyParams;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreDialogResponseKeyButtonActionItemName;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreDialogResponseKeyButtonActionSubtarget;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreDialogResponseKeyButtonActionURL;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreDialogResponseKeyCancelButtonAction;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreDialogResponseKeyCancelButtonTitle;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreDialogResponseKeyDefaultButton;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreDialogResponseKeyExplanation;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreDialogResponseKeyInitialCheckboxValue;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreDialogResponseKeyIsFree;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreDialogResponseKeyKind;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreDialogResponseKeyMessage;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreDialogResponseKeyOKButtonAction;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreDialogResponseKeyOKButtonTitle;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreDialogResponseKeyOtherButtonAction;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreDialogResponseKeyOtherButtonTitle;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreDialogResponseValueAccount;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreDialogResponseValueAuthorization;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreDialogResponseValueBackground;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreDialogResponseValueBuy;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreDialogResponseValueCancel;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreDialogResponseValueGoto;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreDialogResponseValueOK;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreDialogResponseValueOther;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreFileAssetFairPlayInfoResponseKeyDPInfo;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreFileAssetFairPlayInfoResponseKeyIdentifier;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreFileAssetFairPlayInfoResponseKeyPinf;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreFileAssetFairPlayInfoResponseKeySinf;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreFileAssetFairPlayInfoResponseKeySinf2;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreFinanceItemMetadataMediaTypeFeatureMovie;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreFinanceItemMetadataMediaTypeMusicVideo;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreFinanceItemMetadataMediaTypeSong;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreFinanceItemMetadataMediaTypeTVEpisode;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHLSAssetInfoKeyProtocolTypeSimplified;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHLSAssetInfoKeyProtocolTypeStandard;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHTTPCookieNameITFE;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHTTPCookieNameITRE;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHTTPCookieNameITRV;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHTTPCookieNameITST;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHTTPHeaderKeyICloudDSID;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHTTPHeaderKeyXAppleAMD;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHTTPHeaderKeyXAppleAMDAction;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHTTPHeaderKeyXAppleAMDData;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHTTPHeaderKeyXAppleAMDM;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHTTPHeaderKeyXAppleAMDS;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHTTPHeaderKeyXAppleActionSignature;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHTTPHeaderKeyXAppleAllowAuthTypes;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHTTPHeaderKeyXAppleApplicationSite;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHTTPHeaderKeyXAppleCachePolicy;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHTTPHeaderKeyXAppleClientApplication;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHTTPHeaderKeyXAppleClientTime;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHTTPHeaderKeyXAppleCloudMediaLibraryID;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHTTPHeaderKeyXAppleConnectionType;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHTTPHeaderKeyXAppleDeviceModelKey;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHTTPHeaderKeyXAppleEnqueuerPrivateListening;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHTTPHeaderKeyXAppleEnqueuerStoreFront;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHTTPHeaderKeyXAppleIssuingProcess;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHTTPHeaderKeyXAppleJingleCorrelationKey;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHTTPHeaderKeyXAppleMD;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHTTPHeaderKeyXAppleMDAction;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHTTPHeaderKeyXAppleMDData;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHTTPHeaderKeyXAppleMDM;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHTTPHeaderKeyXAppleMDS;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHTTPHeaderKeyXApplePrivateListening;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHTTPHeaderKeyXAppleRequestStoreFront;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHTTPHeaderKeyXAppleRequestingBundleID;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHTTPHeaderKeyXAppleRequestingBundleVersion;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHTTPHeaderKeyXAppleRequestingProcess;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHTTPHeaderKeyXAppleSetCookie;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHTTPHeaderKeyXAppleSetUserCookie;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHTTPHeaderKeyXAppleStorefront;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHTTPHeaderKeyXAppleTimezoneOffset;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHTTPHeaderKeyXAppleTimingApp;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHTTPHeaderKeyXAppleUseAMD;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHTTPHeaderKeyXCache;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHTTPHeaderKeyXDAAPClientDebugFeatures;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHTTPHeaderKeyXDAAPClientFeaturesVersion;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHTTPHeaderKeyXDAAPSupportedFeatures;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHTTPHeaderKeyXDSID;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHTTPHeaderKeyXEnqueuerDSID;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHTTPHeaderKeyXGUID;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHTTPHeaderKeyXRequestTimestamp;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHTTPHeaderKeyXSecureInvalidationDSID;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHTTPHeaderKeyXSetAppleStoreFront;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreHTTPHeaderKeyXWHAToken;
+ITUNESCLOUD_EXPORT extern NSString * const ICStorePlatformAudioTraitAtmos;
+ITUNESCLOUD_EXPORT extern NSString * const ICStorePlatformAudioTraitHiResLossless;
+ITUNESCLOUD_EXPORT extern NSString * const ICStorePlatformAudioTraitLossless;
+ITUNESCLOUD_EXPORT extern NSString * const ICStorePlatformAudioTraitLossyStereo;
+ITUNESCLOUD_EXPORT extern NSString * const ICStorePlatformAudioTraitSpatial;
+ITUNESCLOUD_EXPORT extern NSString * const ICStorePlatformAudioTraitSurround;
+ITUNESCLOUD_EXPORT extern NSString * const ICStorePlatformKeyProfileLockup;
+ITUNESCLOUD_EXPORT extern NSString * const ICStorePlatformKeyProfilePlay;
+ITUNESCLOUD_EXPORT extern NSString * const ICStorePlatformKeyProfilePlaylistProduct;
+ITUNESCLOUD_EXPORT extern NSString * const ICStorePlatformKeyProfileProduct;
+ITUNESCLOUD_EXPORT extern NSString * const ICStorePlatformKeyProfileURL;
+ITUNESCLOUD_EXPORT extern NSString * const ICStorePlatformMetadataKindAlbum;
+ITUNESCLOUD_EXPORT extern NSString * const ICStorePlatformMetadataKindArtist;
+ITUNESCLOUD_EXPORT extern NSString * const ICStorePlatformMetadataKindMovie;
+ITUNESCLOUD_EXPORT extern NSString * const ICStorePlatformMetadataKindMusicVideo;
+ITUNESCLOUD_EXPORT extern NSString * const ICStorePlatformMetadataKindPlaylist;
+ITUNESCLOUD_EXPORT extern NSString * const ICStorePlatformMetadataKindRadioStation;
+ITUNESCLOUD_EXPORT extern NSString * const ICStorePlatformMetadataKindSong;
+ITUNESCLOUD_EXPORT extern NSString * const ICStorePlatformMetadataKindTVEpisode;
+ITUNESCLOUD_EXPORT extern NSString * const ICStorePlatformMetadataKindTVSeason;
+ITUNESCLOUD_EXPORT extern NSString * const ICStorePlatformMetadataKindUploadedAudio;
+ITUNESCLOUD_EXPORT extern NSString * const ICStorePlatformMetadataKindUploadedVideo;
+ITUNESCLOUD_EXPORT extern NSString * const ICStorePlatformOfferTypeBuy;
+ITUNESCLOUD_EXPORT extern NSString * const ICStorePlatformOfferTypeRadio;
+ITUNESCLOUD_EXPORT extern NSString * const ICStorePlatformOfferTypeRedownload;
+ITUNESCLOUD_EXPORT extern NSString * const ICStorePlatformOfferTypeSubscription;
+ITUNESCLOUD_EXPORT extern NSString * const ICStorePlatformPlatformIdentifierOmni;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreServerErrorDomain;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreURLQueryParameterKeyDeviceGUIDQueryParam;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreURLRequestHTTPStatusCodeUserInfoKey;
+ITUNESCLOUD_EXPORT extern NSString * const ICStoreURLRequestParsedBodyInfoKey;
+ITUNESCLOUD_EXPORT extern NSString * const ICSubscriptionStatusOfferTypeHardware1;
+ITUNESCLOUD_EXPORT extern NSString * const ICSubscriptionStatusOfferTypeHomePod;
+ITUNESCLOUD_EXPORT extern NSString * const ICSubscriptionStatusOfferTypeIntro;
+ITUNESCLOUD_EXPORT extern NSString * const ICSubscriptionStatusOfferTypeMintSpecial;
+ITUNESCLOUD_EXPORT extern NSString * const ICSubscriptionStatusOfferTypeNone;
+ITUNESCLOUD_EXPORT extern NSString * const ICSubscriptionStatusOfferTypeRetail;
+ITUNESCLOUD_EXPORT extern NSString * const ICSubscriptionStatusOfferTypeStudent1;
+ITUNESCLOUD_EXPORT extern NSString * const ICSubscriptionStatusOfferTypeWinback1;
+ITUNESCLOUD_EXPORT extern NSString * const ICSubscriptionStatusOfferTypeWinback2;
+ITUNESCLOUD_EXPORT extern NSString * const ICSubscriptionStatusOfferTypeWinback3;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyAMDDomains;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyAMPMusicAPIDomains;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyAMPMusicAPIRegexDomains;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyAMSUIJSURL;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyAMSUISources;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyAPSSamplingPercentage;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyAbsintheRequests;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyAddFundsURL;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyAddToSiriTagHistoryBaseURL;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyAddToTRHistoryBaseURL;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyAddToWishListURL;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyAppleMusicDeviceOfferDeepLink;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyArtistNewContent;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyAuthCanPost;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyAuthorizeMachine;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyAutoEnrollmentPercentage;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyBrowseGroupingURL;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyBuyProduct;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyClientIDDomains;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyCloudAddComputer;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyCloudAssetsUpdate;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyCloudLibraryOptOutUrl;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyCloudLibraryUpdateCheck;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyCloudLibraryUpdateRequest;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyCloudWelcome;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyCommerceApp;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyCommerceAppBaseUrl;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyCommerceAppFallbackUrl;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyCommerceUIURLs;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyCountryCode;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyDelegatePlayback;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyDisableSubscription;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyEnableSubscription;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyEnhancedAudio;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyExplicitContentAgeVerificationURL;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyExplicitContentRequiresAgeVerification;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyExplicitContentTreatment;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyFetchMiniSinfs;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyFinanceApp;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyForYouURL;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyFuseCarrierMccMncList;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyFuseHeaderEnrichment;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyFuseHeaderEnrichmentResponse;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyGUIDURLs;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyGetMusicSDKAuthorizationsSrv;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyGetPlayInfo;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyGetShareIdentifiers;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyGetSubscriptionOffersSrv;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyGetSubscriptionStatus;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyGetSubscriptionStatusSrvURL;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyGetWholeHouseAudioPlayInfo;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyHeifFormatRollout;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyIOSAppDownloadRetryCount;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyIOSAppURL;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyImagePreconnectURL;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyInAppMessages;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyIsExplicitMusicDisallowed;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyIsMatchServiceEnabled;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyJSAppURL;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyKVSRequestURLGet;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyKVSRequestURLGetAll;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyKVSRequestURLPut;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyKVSRequestURLPutAll;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyKVSRequestURLSync;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyLanguage;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyLanguageTag;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyLibraryAuthServiceTokenURL;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyLibraryDAAP;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyLibraryMatchRules;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyLyricsOnByDefaultDisabled;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyMDDomains;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyMachineDataFinishProvisioningURL_1_0;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyMachineDataFinishProvisioningURL_1_5;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyMachineDataSyncURL_1_0;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyMachineDataSyncURL_1_5;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyManageAddFundsURL;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyManageSubscriptionsURL;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyManageSubscriptionsV2URL;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyMarketingItemDynamicUIUrl;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyMarketingItemMediaAPIPath;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyMarketingItemMediaAPIRealmMappings;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyMatchRedownloadURL;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyMatchStatusURL;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyMaxMiniSinfBatchSize;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyMediaContentTastePostURL;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyMediaContentTasteRefreshIntervalInMins;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyMescalCertificateURL;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyMescalSetupURL;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyMetrics;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyMinArtistUpdatePollingFrequencySecs;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyMinimumCellularQualityForMediaDownloads;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyMobileNetworkConstraints;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyModifyAccount;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyMusicCommon;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyMusicConnect;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyMusicFriends;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyMusicMediaAPIHost;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyMusicSubscription;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyMusicSubscriptionOffersForStorefront;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyMusicTabs;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyMusicUserToken;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyPMFeedbackBaseURL;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyPastisCertificateURL;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyPastisKeyServerURL;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyPersonalizedStorePlatform;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyPlayActivityFeedRequestPostURL;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyPlayMoreLikeThisURL;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyPodcastsLicenseOfflineRenew;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyPodcastsLicenseOfflineStart;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyPodcastsLicenseOfflineStop;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyPodcastsLicenseOfflineStopNonce;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyPodcastsLicenseStreamingRenew;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyPodcastsLicenseStreamingStart;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyPodcastsLicenseStreamingStop;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyProcessRedirectURL;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyPurchaseDAAP;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyPurchaseRedownloadURL;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyPushNotificationTypes;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyPushNotifications;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyRadioDictionary;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyRadioGroupingURL;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyRadioStreamURL;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyRadioTab;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyRatingWarningText;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyRatingWarningThreshold;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyRatingWarningTitle;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyRedeemCodeLanding;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyRestoreConfiguration;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyRevokeMusicSDKAuthorizationSrv;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyRevokeMusicUserTokenURL;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeySetParentalControl;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeySharedControls;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeySignSAPRequest;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeySignSAPResponse;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeySignedActions;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeySongDownloadDoneURL;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyStoreFrontID;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyStorefrontHeaderSuffix;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeySubscriptionDownload;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeySubscriptionStatusRefreshIntervalSeconds;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeySubscriptionStorefrontHeaderSuffix;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeySuzeLeaseRenewURL;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeySuzeLeaseStartURL;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeySuzeLeaseStopURL;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyTFOSamplingPercentage;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyTFOSamplingSessionDuration;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyTLSSamplingPercentage;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyTLSSamplingSessionDuration;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyTrustedDomains;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyURLRegexMap;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyUnpersonalizedStorePlatform;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagKeyUseApplePayClassic;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagProviderDidUpdateBagNotification;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagProviderDidUpdateBagNotificationRequestContextUserInfoKey;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagProviderDidUpdateBagNotificationURLBagUserInfoKey;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagRadioKeyBaseURL;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLBagRadioKeyLikeEventURL;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLRequestDidStartNotification;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLRequestTaskDidCompleteNotification;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLRequestTaskDidReceiveResponseNotification;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLRequestTaskDidResumeNotification;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLResponseHandlingRetryReasonAuthenticationPerformed;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLResponseHandlingRetryReasonDialogProcessed;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLResponseHandlingRetryReasonMachineDataActionPerformed;
+ITUNESCLOUD_EXPORT extern NSString * const ICURLResponseHandlingRetryReasonOther;
+ITUNESCLOUD_EXPORT extern NSString * const ICUserIdentityForMusicSubscriptionStatusDidChangeKey;
+ITUNESCLOUD_EXPORT extern NSString * const ICUserIdentityStoreDelegateAccountStoreDidChangeNotification;
+ITUNESCLOUD_EXPORT extern NSString * const ICUserIdentityStoreDidChangeNotification;
+ITUNESCLOUD_EXPORT extern NSString * const ICUserIdentityStoreLocalStoreAccountPropertiesDidChangeNotification;
+ITUNESCLOUD_EXPORT extern NSString * const ICUserIdentityUnknownPersonID;
+ITUNESCLOUD_EXPORT extern NSString * const ICUserNotificationSettingsAreAuthorizedUserInfoKey;
+ITUNESCLOUD_EXPORT extern NSString * const ICUserNotificationSettingsDidChangeNotification;
+ITUNESCLOUD_EXPORT extern NSString * const ICWiFiManagerWiFiDidChangeNotification;
+
+/* GUESS: signatures unknown. */
+ITUNESCLOUD_EXPORT void *DAAPPinTypeFromICLibraryPinEntityType(void);
+ITUNESCLOUD_EXPORT void *ICBundleIdentifierForSystemApplicationType(void);
+ITUNESCLOUD_EXPORT void *ICCDelegationProviderServiceXPCGetInterface(void);
+ITUNESCLOUD_EXPORT void *ICCloudClientCreateArtworkInfoDictionary(void);
+ITUNESCLOUD_EXPORT void *ICCloudClientGetStringForAddToLibraryBehavior(void);
+ITUNESCLOUD_EXPORT void *ICCloudClientGetStringForAddToPlaylistBehavior(void);
+ITUNESCLOUD_EXPORT void *ICCloudClientGetStringForRequestReason(void);
+ITUNESCLOUD_EXPORT void *ICCloudClientIsSagaEnabledInURLBag(void);
+ITUNESCLOUD_EXPORT void *ICCloudClientMigrateAllowMatchOnCellularToAllowAutoDownloadOnCellular(void);
+ITUNESCLOUD_EXPORT void *ICCloudClientMigrateStoreAllowAutomaticDownloadsOnCellularToMusicAllowDownloadOnCellular(void);
+ITUNESCLOUD_EXPORT void *ICCloudServerSupportedServiceForName(void);
+ITUNESCLOUD_EXPORT void *ICCloudServerSupportedServiceGetName(void);
+ITUNESCLOUD_EXPORT void *ICCloudServiceCapabilitiesGetDescription(void);
+ITUNESCLOUD_EXPORT void *ICCreateLoggableValueForDSID(void);
+ITUNESCLOUD_EXPORT void *ICCreateLoggableValueForDSIDString(void);
+ITUNESCLOUD_EXPORT void *ICCurrentApplicationIsSystemApp(void);
+ITUNESCLOUD_EXPORT void *ICDAAPUtilitiesCreateData(void);
+ITUNESCLOUD_EXPORT void *ICDAAPUtilitiesCreateDataForContainer(void);
+ITUNESCLOUD_EXPORT void *ICDAAPUtilitiesCreateDataForItemKindContainer(void);
+ITUNESCLOUD_EXPORT void *ICDAAPUtilitiesWriteContainer(void);
+ITUNESCLOUD_EXPORT void *ICDAAPUtilitiesWriteProperty(void);
+ITUNESCLOUD_EXPORT void *ICDefaultCacheDirectory(void);
+ITUNESCLOUD_EXPORT void *ICDelegateAccountStorePrimaryKeyForUserIdentity(void);
+ITUNESCLOUD_EXPORT void *ICDelegateAccountStoreRaiseInvalidUserIdentityException(void);
+ITUNESCLOUD_EXPORT void *ICDelegateAccountStoreRaiseOutOfScopeException(void);
+ITUNESCLOUD_EXPORT void *ICDelegateAccountStoreServiceClientGetInterface(void);
+ITUNESCLOUD_EXPORT void *ICDelegateAccountStoreServiceGetInterface(void);
+ITUNESCLOUD_EXPORT void *ICDelegateTokenPersistentValueForTokenType(void);
+ITUNESCLOUD_EXPORT void *ICDelegateTokenTypeForPersistentValue(void);
+ITUNESCLOUD_EXPORT void *ICEnvironmentNetworkLinkQualityDescription(void);
+ITUNESCLOUD_EXPORT void *ICEnvironmentNetworkLinkQualityIsHigh(void);
+ITUNESCLOUD_EXPORT void *ICEnvironmentNetworkLinkQualityIsLow(void);
+ITUNESCLOUD_EXPORT void *ICEnvironmentNetworkTypeIsBluetooth(void);
+ITUNESCLOUD_EXPORT void *ICEnvironmentNetworkTypeIsCellular(void);
+ITUNESCLOUD_EXPORT void *ICEnvironmentNetworkTypeIsWiFi(void);
+ITUNESCLOUD_EXPORT void *ICEnvironmentNetworkTypeIsWifi(void);
+ITUNESCLOUD_EXPORT void *ICEnvironmentNetworkTypeIsWired(void);
+ITUNESCLOUD_EXPORT void *ICFairPlayCopyKeyBagSyncData(void);
+ITUNESCLOUD_EXPORT void *ICFairPlayCopyKeyBagSyncDataWithContextID(void);
+ITUNESCLOUD_EXPORT void *ICFairPlayGetContextIdentifier(void);
+ITUNESCLOUD_EXPORT void *ICFairPlayGetContextIdentifierForFolderPath(void);
+ITUNESCLOUD_EXPORT void *ICFairPlayGetHardwareInfo(void);
+ITUNESCLOUD_EXPORT void *ICFairPlayGetHardwareInfoFromDeviceUDID(void);
+ITUNESCLOUD_EXPORT void *ICFairPlayImportKeybagData(void);
+ITUNESCLOUD_EXPORT void *ICFairPlayImportKeybagDataWithContextID(void);
+ITUNESCLOUD_EXPORT void *ICFileURLIsLocalReadable(void);
+ITUNESCLOUD_EXPORT void *ICFileURLIsLocalWritable(void);
+ITUNESCLOUD_EXPORT void *ICGetCloudDAAPClientPrefix(void);
+ITUNESCLOUD_EXPORT void *ICIAMApplicationBadgeReadFrom(void);
+ITUNESCLOUD_EXPORT void *ICIAMApplicationMessageReadFrom(void);
+ITUNESCLOUD_EXPORT void *ICIAMApplicationMessageSyncCommandReadFrom(void);
+ITUNESCLOUD_EXPORT void *ICIAMApplicationMessageSyncResponseReadFrom(void);
+ITUNESCLOUD_EXPORT void *ICIAMImageReadFrom(void);
+ITUNESCLOUD_EXPORT void *ICIAMImpressionNodeReadFrom(void);
+ITUNESCLOUD_EXPORT void *ICIAMLocalNotificationReadFrom(void);
+ITUNESCLOUD_EXPORT void *ICIAMLogEventRequestReadFrom(void);
+ITUNESCLOUD_EXPORT void *ICIAMLogEventResponseReadFrom(void);
+ITUNESCLOUD_EXPORT void *ICIAMMessageActionReadFrom(void);
+ITUNESCLOUD_EXPORT void *ICIAMMessageContentReadFrom(void);
+ITUNESCLOUD_EXPORT void *ICIAMMessagePresentationTriggerReadFrom(void);
+ITUNESCLOUD_EXPORT void *ICIAMMessageRuleReadFrom(void);
+ITUNESCLOUD_EXPORT void *ICIAMMetricEventReadFrom(void);
+ITUNESCLOUD_EXPORT void *ICIAMParameterReadFrom(void);
+ITUNESCLOUD_EXPORT void *ICIAMSerialCheckRequestReadFrom(void);
+ITUNESCLOUD_EXPORT void *ICIAMSerialCheckResponseReadFrom(void);
+ITUNESCLOUD_EXPORT void *ICIAMSynchronizeMessagesRequestReadFrom(void);
+ITUNESCLOUD_EXPORT void *ICIAMSynchronizeMessagesResponseReadFrom(void);
+ITUNESCLOUD_EXPORT void *ICIAMTriggerConditionReadFrom(void);
+ITUNESCLOUD_EXPORT void *ICKnownClientVersionForSystemApplication(void);
+ITUNESCLOUD_EXPORT void *ICKnownProcessNameForSystemApplication(void);
+ITUNESCLOUD_EXPORT void *ICMusicSubscriptionStatusCapabilitiesGetDescription(void);
+ITUNESCLOUD_EXPORT void *ICMusicSubscriptionStatusReasonTypeGetDescription(void);
+ITUNESCLOUD_EXPORT void *ICMusicSubscriptionStatusTypeGetDescription(void);
+ITUNESCLOUD_EXPORT void *ICNSStringForICMediaContentTaste(void);
+ITUNESCLOUD_EXPORT void *ICNSStringForICMediaContentTasteItem(void);
+ITUNESCLOUD_EXPORT void *ICPlaybackPositionEntityIdentifierForProperties(void);
+ITUNESCLOUD_EXPORT void *ICSDelegationProviderServiceXPCGetInterface(void);
+ITUNESCLOUD_EXPORT void *ICSecureKeyDeliveryRequestSupportsAssetResourceLoadingRequest(void);
+ITUNESCLOUD_EXPORT void *ICSiriGetSharedUserIDs(void);
+ITUNESCLOUD_EXPORT void *ICSiriPostDynamiteClientStateChangedNotification(void);
+ITUNESCLOUD_EXPORT void *ICStoreArtworkInfoBestArtworkMatchingSize(void);
+ITUNESCLOUD_EXPORT void *ICStoreVideoArtworkInfoBestSizesForSize(void);
+ITUNESCLOUD_EXPORT void *ICSystemApplicationIsInstalled(void);
+ITUNESCLOUD_EXPORT void *ICSystemApplicationTypeForBundleIdentifier(void);
+ITUNESCLOUD_EXPORT void *ICURLResponseStatusCodeGetDebuggingDescription(void);
+ITUNESCLOUD_EXPORT void *ICURLResponseStatusCodeGetDescription(void);
+ITUNESCLOUD_EXPORT void *ICURLResponseStatusCodeGetExtendedDescription(void);
+ITUNESCLOUD_EXPORT void *ICUserIdentityTimestamp(void);
+ITUNESCLOUD_EXPORT void *ICUserNotificationGetResponseButton(void);
+ITUNESCLOUD_EXPORT void *ICUserVerificationInteractionLevelDescription(void);
+ITUNESCLOUD_EXPORT void *NSStringFromICErrorCode(void);
+ITUNESCLOUD_EXPORT void *NSStringFromICFairPlayErrorCode(void);
+ITUNESCLOUD_EXPORT void *NSStringFromICFavoriteMediaEntityType(void);
+ITUNESCLOUD_EXPORT void *NSStringFromICKeyServerErrorCode(void);
+ITUNESCLOUD_EXPORT void *NSStringFromICLibraryPinAction(void);
+ITUNESCLOUD_EXPORT void *NSStringFromICLibraryPinEntityType(void);
+ITUNESCLOUD_EXPORT void *NSStringFromICLiveLinkEventType(void);
+ITUNESCLOUD_EXPORT void *NSStringFromICMediaUserStateErrorCode(void);
+ITUNESCLOUD_EXPORT void *NSStringFromICMusicKitServerErrorCode(void);
+ITUNESCLOUD_EXPORT void *NSStringFromICMusicSubscriptionCarrierBundlingServerErrorCode(void);
+ITUNESCLOUD_EXPORT void *NSStringFromICRadioServerErrorCode(void);
+ITUNESCLOUD_EXPORT void *NSStringFromICSQLiteErrorCode(void);
+ITUNESCLOUD_EXPORT void *NSStringFromICStoreServerErrorCode(void);
+
+/* GUESS: data by their names, on an executable page like constants; type and value. */
+ITUNESCLOUD_EXPORT extern const void *ICDelegateAccountStoreExpiredTokenPruningInterval;
+ITUNESCLOUD_EXPORT extern const void *ICSAPVersionStore;
+ITUNESCLOUD_EXPORT extern const void *ICURLResponseHandlingRetryReasonNone;
+ITUNESCLOUD_EXPORT extern const void *kICStorePlatformRequestMaximumBatchSize;
+ITUNESCLOUD_EXPORT extern const void *kICStorePlatformRequestMaximumLargeProfileBatchSize;
+
+ITUNESCLOUD_EXPORT @interface ICADIProvisionSession : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICADIUtilities : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICAMSBagAdapter : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICAddToWishListResponse : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICAgeVerificationManager : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICAgeVerificationState : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICAgeVerifier : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICAuthServiceClientTokenProviderDebugConfiguration : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICAuthorizeMachineRequest : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICAuthorizeMachineResponse : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICBGTaskScheduler : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICBook : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICClientInfo : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICCloudAddReferral : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICCloudAvailabilityController : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICCloudClient : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICCloudClientAvailabilityService : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICCloudClientCollaborationEditParams : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICCloudContentTasteRequestListener : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICCloudItemIDList : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICCloudServiceStatusMonitor : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICCloudServiceStatusRemoteMonitoring : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICConnectionConfiguration : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICContentKeyNonceResponse : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICContentKeySession : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICContentKeyStoreEntry : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICDefaults : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICDelegateAccountStore : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICDelegateAccountStoreOptions : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICDelegateAccountStoreReader : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICDelegateAccountStoreSQLWriter : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICDelegateAccountStoreSchema : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICDelegateAccountStoreServiceListener : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICDelegateToken : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICDelegationConsumerService : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICDelegationConsumerServiceRequest : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICDelegationProviderService : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICDelegationProviderServiceAssertion : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICDeveloperTokenDefaultProvider : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICDeviceInfo : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICDeviceSetupStatusMonitor : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICDispatchOnce : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICEnvironmentMonitor : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICFileContentKeyStore : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICHTTPArchive : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICHTTPCookieStore : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICHomeManager : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICInAppMessageEntry : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICInAppMessageEventEntry : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICInAppMessageManager : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICInAppMessageMetadataEntry : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICInAppMessageStore : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICInAppMessageUserNotificationCoordinator : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICJSSign : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICJSSignConfiguration : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICKeyedSharedInstanceManager : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICLibraryAuthServiceBulkClientTokenResponse : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICLibraryAuthServiceClientTokenIdentifier : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICLibraryAuthServiceClientTokenProvider : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICLibraryAuthServiceClientTokenResponse : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICLibraryAuthServiceClientTokenResult : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICLibraryAuthServiceClientTokenStatus : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICLightweightMusicSubscriptionStatus : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICLightweightMusicSubscriptionStatusResponse : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICLiveLink : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICLiveLinkCustomEvent : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICLiveLinkEvent : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICLiveLinkIdentity : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICLiveLinkPlaybackEvent : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICLiveLinkQueueEvent : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICLiveLinkQueueEventContentAdded : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICLiveLinkQueueEventContentPlayedNow : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICLiveLinkQueueEventContentRemoved : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICLiveLinkQueueEventContentReordered : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICLiveLinkQueueEventContentReplaced : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICLiveLinkQueueEventContentUpdatedMessage : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICLiveLinkQueueEventPlaybackModeChanged : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICLiveLinkReactionEvent : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICLiveLinkSessionEvent : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICLocalStoreAccountProperties : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICMediaAPIURLMapping : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICMediaAPIURLMappingProvider : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICMediaAPIURLMappingSet : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICMediaRedownloadResponse : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICMediaUserState : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICMediaUserStateCenter : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICMemoryContentKeyStore : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICMonitoredAccountStore : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICMusicAccountNotificationsSettingsManager : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICMusicAccountNotificationsSettingsResponse : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICMusicAccountNotificationsSettingsSwitch : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICMusicKitTokensResponse : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICMusicLibraryAuthToken : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICMusicLibraryAuthTokenStatus : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICMusicRestoreRequestParameters : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICMusicSocialProfile : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICMusicSubscriptionAccountlessPlaybackRequest : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICMusicSubscriptionFairPlayController : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICMusicSubscriptionFairPlayKeyStatus : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICMusicSubscriptionLeaseController : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICMusicSubscriptionLeasePlaybackRequest : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICMusicSubscriptionLeaseSession : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICMusicSubscriptionLeaseStatus : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICMusicSubscriptionPlaybackResponse : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICMusicSubscriptionPlaybackResponseItem : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICMusicSubscriptionStatus : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICMusicSubscriptionStatusCache : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICMusicSubscriptionStatusController : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICMusicSubscriptionStatusMonitor : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICMusicSubscriptionStatusRemoteRequesting : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICMusicSubscriptionStatusRequest : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICMusicSubscriptionStatusResponse : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICMusicSubscriptionStatusTerms : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICMusicUserProfile : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICMusicUserState : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICMusicUserStateCookies : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICNanoPairedDeviceStatusMonitor : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICNetworkConstraints : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICPlayActivityAudioQualityProperties : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICPlayActivityCenter : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICPlayActivityEnqueuerProperties : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICPlayActivityEvent : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICPlayActivityEventContainerIDs : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICPlayActivityEventItemIDs : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICPlayActivityTable : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICPlayInfoResponse : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICPlaybackPositionClient : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICPlaybackPositionEntity : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICPrivacyInfo : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICPushNotificationMessage : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICPushNotificationsResponse : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICRadioContentReference : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICRadioFetchMetadataRequest : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICRadioGetTracksRequest : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICRadioResponse : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICRadioStationMetadata : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICRadioStationProviderResource : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICRadioStationTrack : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICRemoteRequestOperationExecuting : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICRemoteRequestOperationExecutionContext : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICRemoteRequestOperationExecutionResponse : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICRequestContext : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICSAPSession : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICSecureKeyDeliveryRequest : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICSecureKeyDeliveryResponse : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICSecurityInfo : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICSharedListeningContainer : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICSharedListeningItem : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICSharedListeningQueue : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICSharedTracklistPosition : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICStorageManager : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICStoreArtworkGradientInfo : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICStoreArtworkInfo : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICStoreArtworkSizeInfo : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICStoreDialogResponse : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICStoreDialogResponseButton : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICStoreDialogResponseButtonAction : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICStoreDialogResponseHandler : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICStoreDialogResponseHandlerConfiguration : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICStoreFileAssetFairPlayInfo : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICStoreFileAssetInfo : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICStoreFinanceItemMetadata : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICStoreHLSAssetInfo : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICStoreMediaResponseItem : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICStorePlatformMetadata : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICStorePlatformOffer : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICStorePlatformOfferAsset : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICStorePlatformRequest : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICStorePlatformResponse : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICStoreRadioStreamAssetInfo : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICStoreURLRequestBuilderProperties : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICStoreVideoArtworkInfo : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICSuzeLeaseSession : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICSuzeLeaseSessionConfiguration : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICTVUserState : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICURLAggregatedPerformanceMetrics : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICURLBag : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICURLBagEnhancedAudioConfiguration : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICURLBagLibraryDAAPConfiguration : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICURLBagMescalConfiguration : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICURLBagMonitor : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICURLBagProvider : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICURLBagRadioConfiguration : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICURLPerformanceMetrics : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICURLRequest : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICURLResponse : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICURLResponseAuthenticationProvider : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICURLResponseHandler : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICURLSession : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICURLSessionManager : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICUnfairLock : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICUserAuthenticationValidationRequest : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICUserCredentialProvider : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICUserCredentialRequest : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICUserCredentialResponse : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICUserIdentity : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICUserIdentityContext : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICUserIdentityProperties : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICUserIdentityStore : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICUserIdentityStoreACAccountBackend : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICUserIdentityStoreTestingBackend : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICUserNotificationBuilder : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICUserNotificationManager : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICUserVerificationContext : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICUserVerificationRequest : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICValueHistory : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICWiFiManager : NSObject @end
+ITUNESCLOUD_EXPORT @interface ICAVAssetDownloadURLSession : ICURLSession @end
+ITUNESCLOUD_EXPORT @interface ICAsyncOperation : NSOperation @end
+ITUNESCLOUD_EXPORT @interface ICIAMApplicationBadge : PBCodable @end
+ITUNESCLOUD_EXPORT @interface ICIAMApplicationMessage : PBCodable @end
+ITUNESCLOUD_EXPORT @interface ICIAMApplicationMessageSyncCommand : PBCodable @end
+ITUNESCLOUD_EXPORT @interface ICIAMApplicationMessageSyncResponse : PBCodable @end
+ITUNESCLOUD_EXPORT @interface ICIAMImage : PBCodable @end
+ITUNESCLOUD_EXPORT @interface ICIAMImpressionNode : PBCodable @end
+ITUNESCLOUD_EXPORT @interface ICIAMLocalNotification : PBCodable @end
+ITUNESCLOUD_EXPORT @interface ICIAMLogEventRequest : PBRequest @end
+ITUNESCLOUD_EXPORT @interface ICIAMLogEventResponse : PBCodable @end
+ITUNESCLOUD_EXPORT @interface ICIAMMessageAction : PBCodable @end
+ITUNESCLOUD_EXPORT @interface ICIAMMessageContent : PBCodable @end
+ITUNESCLOUD_EXPORT @interface ICIAMMessagePresentationTrigger : PBCodable @end
+ITUNESCLOUD_EXPORT @interface ICIAMMessageRule : PBCodable @end
+ITUNESCLOUD_EXPORT @interface ICIAMMetricEvent : PBCodable @end
+ITUNESCLOUD_EXPORT @interface ICIAMParameter : PBCodable @end
+ITUNESCLOUD_EXPORT @interface ICIAMSerialCheckRequest : PBRequest @end
+ITUNESCLOUD_EXPORT @interface ICIAMSerialCheckResponse : PBCodable @end
+ITUNESCLOUD_EXPORT @interface ICIAMSynchronizeMessagesRequest : PBRequest @end
+ITUNESCLOUD_EXPORT @interface ICIAMSynchronizeMessagesResponse : PBCodable @end
+ITUNESCLOUD_EXPORT @interface ICIAMTriggerCondition : PBCodable @end
+ITUNESCLOUD_EXPORT @interface ICMusicKitURLRequest : ICURLRequest @end
+ITUNESCLOUD_EXPORT @interface ICMusicKitURLResponse : ICURLResponse @end
+ITUNESCLOUD_EXPORT @interface ICMutableClientInfo : ICClientInfo @end
+ITUNESCLOUD_EXPORT @interface ICMutableLocalStoreAccountProperties : ICLocalStoreAccountProperties @end
+ITUNESCLOUD_EXPORT @interface ICMutableNetworkConstraints : ICNetworkConstraints @end
+ITUNESCLOUD_EXPORT @interface ICMutablePlayActivityAudioQualityProperties : ICPlayActivityAudioQualityProperties @end
+ITUNESCLOUD_EXPORT @interface ICMutablePlayActivityEnqueuerProperties : ICPlayActivityEnqueuerProperties @end
+ITUNESCLOUD_EXPORT @interface ICMutablePlayActivityEvent : ICPlayActivityEvent @end
+ITUNESCLOUD_EXPORT @interface ICMutablePlayActivityEventContainerIDs : ICPlayActivityEventContainerIDs @end
+ITUNESCLOUD_EXPORT @interface ICMutablePlayActivityEventItemIDs : ICPlayActivityEventItemIDs @end
+ITUNESCLOUD_EXPORT @interface ICMutableUserIdentityProperties : ICUserIdentityProperties @end
+ITUNESCLOUD_EXPORT @interface ICRadioFetchMetadataResponse : ICRadioResponse @end
+ITUNESCLOUD_EXPORT @interface ICRadioGetTracksResponse : ICRadioResponse @end
+ITUNESCLOUD_EXPORT @interface ICRadioLibraryAlbumContentReference : ICRadioContentReference @end
+ITUNESCLOUD_EXPORT @interface ICRadioLibraryArtistContentReference : ICRadioContentReference @end
+ITUNESCLOUD_EXPORT @interface ICRadioLibraryTrackContentReference : ICRadioContentReference @end
+ITUNESCLOUD_EXPORT @interface ICRadioStoreContentReference : ICRadioContentReference @end
+ITUNESCLOUD_EXPORT @interface ICStoreRequestContext : ICRequestContext @end
+ITUNESCLOUD_EXPORT @interface ICStoreURLRequest : ICURLRequest @end
+ITUNESCLOUD_EXPORT @interface ICStoreURLResponseAuthenticationProvider : ICURLResponseAuthenticationProvider @end
+ITUNESCLOUD_EXPORT @interface ICStoreURLResponseHandler : ICURLResponseHandler @end
+ITUNESCLOUD_EXPORT @interface ICAsyncBlockOperation : ICAsyncOperation @end
+ITUNESCLOUD_EXPORT @interface ICMusicKitRequestContext : ICStoreRequestContext @end
+ITUNESCLOUD_EXPORT @interface ICMusicSubscriptionStatusRequestOperation : ICAsyncOperation @end
+ITUNESCLOUD_EXPORT @interface ICRadioTrackInfoContentReference : ICRadioStoreContentReference @end
+ITUNESCLOUD_EXPORT @interface ICRequestOperation : ICAsyncOperation @end
+ITUNESCLOUD_EXPORT @interface ICStorePlatformRequestOperation : ICAsyncOperation @end
+ITUNESCLOUD_EXPORT @interface ICUserVerificationOperation : ICAsyncOperation @end
+ITUNESCLOUD_EXPORT @interface ICACAccountVerificationOperation : ICUserVerificationOperation @end
+ITUNESCLOUD_EXPORT @interface ICAddToWishListRequest : ICRequestOperation @end
+ITUNESCLOUD_EXPORT @interface ICBuyProductRequest : ICRequestOperation @end
+ITUNESCLOUD_EXPORT @interface ICContentKeyNonceRequest : ICRequestOperation @end
+ITUNESCLOUD_EXPORT @interface ICInAppMessageSyncRequest : ICRequestOperation @end
+ITUNESCLOUD_EXPORT @interface ICLibraryAuthServiceBulkClientTokenRequest : ICRequestOperation @end
+ITUNESCLOUD_EXPORT @interface ICLibraryAuthServiceClientTokenRequest : ICRequestOperation @end
+ITUNESCLOUD_EXPORT @interface ICLightweightMusicSubscriptionStatusRequest : ICRequestOperation @end
+ITUNESCLOUD_EXPORT @interface ICMediaAssetDownloadRequest : ICRequestOperation @end
+ITUNESCLOUD_EXPORT @interface ICMediaRedownloadRequest : ICRequestOperation @end
+ITUNESCLOUD_EXPORT @interface ICMusicAccountNotificationsSettingsRequestOperation : ICRequestOperation @end
+ITUNESCLOUD_EXPORT @interface ICMusicRestoreRequest : ICRequestOperation @end
+ITUNESCLOUD_EXPORT @interface ICMusicSubscriptionRecommendationsRequest : ICRequestOperation @end
+ITUNESCLOUD_EXPORT @interface ICPlayInfoRequest : ICRequestOperation @end
+ITUNESCLOUD_EXPORT @interface ICPushNotificationsDisableTypesRequest : ICRequestOperation @end
+ITUNESCLOUD_EXPORT @interface ICPushNotificationsEnableTypesRequest : ICRequestOperation @end
+ITUNESCLOUD_EXPORT @interface ICPushNotificationsRegisterAPNSTokenRequest : ICRequestOperation @end
+ITUNESCLOUD_EXPORT @interface ICRemoteRequestOperation : ICRequestOperation @end
+ITUNESCLOUD_EXPORT @interface ICRemoveMediaDRMOperation : ICRequestOperation @end
+ITUNESCLOUD_EXPORT @interface ICSagaGetAccountStatusRequest : ICRequestOperation @end
+ITUNESCLOUD_EXPORT @interface ICSetParentalControlRequestOperation : ICRequestOperation @end
+ITUNESCLOUD_EXPORT @interface ICSiriAddToAccousticHistoryRequest : ICRequestOperation @end
+ITUNESCLOUD_EXPORT @interface ICSongDownloadDoneRequest : ICRequestOperation @end
+ITUNESCLOUD_EXPORT @interface ICUpdateAutomaticDownloadMediaKindsRequest : ICRequestOperation @end
+ITUNESCLOUD_EXPORT @interface ICDeveloperTokenFetchRequest : ICRemoteRequestOperation @end
+ITUNESCLOUD_EXPORT @interface ICMatchRedownloadRequest : ICMediaRedownloadRequest @end
+ITUNESCLOUD_EXPORT @interface ICMusicUserTokenFetchRequest : ICRemoteRequestOperation @end
+ITUNESCLOUD_EXPORT @interface ICPurchaseRedownloadRequest : ICMediaRedownloadRequest @end
+ITUNESCLOUD_EXPORT @interface ICSubscriptionRedownloadRequest : ICMediaRedownloadRequest @end
+
+#endif

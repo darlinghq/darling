@@ -12,12 +12,15 @@
 #include "pipe_client.h"
 #include "pipe_audio_info.h"
 
+#include <dlfcn.h>
 #include <fcntl.h>
 #include <errno.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -79,6 +82,7 @@ extern locale_t uselocale(locale_t locale);
 #define PW_KEY_AUDIO_POSITION "audio.position"
 #endif
 #include <spa/buffer/meta.h>
+#include <spa/node/io.h>
 #include <spa/pod/builder.h>
 #include <spa/pod/parser.h>
 #include <spa/utils/defs.h>
@@ -90,6 +94,10 @@ struct darling_pw_stream
 	struct pw_context* context;
 	struct pw_core* core;
 	struct pw_stream* stream;
+	struct spa_hook listener;
+	/* The thread that asks for realtime scheduling of the loop thread, and whether the loop thread has it. */
+	pthread_t helper;
+	int has_helper, realtime;
 
 	struct darling_pw_stream_config config;
 	struct darling_pw_stream_events events;
@@ -98,9 +106,13 @@ struct darling_pw_stream
 	/* PipeWire ignores set_active() until the node has been created. Remember
 	 * the caller's choice so it can be reapplied when that happens. */
 	int want_active;
-	/* There was a process event or a change of the state (guarded by the loop lock). */
+	/* There was a process event, a change of the state or a darling_pw_stream_wake() (guarded by the loop lock). */
 	int woken;
 	size_t bytes_per_frame;
+	/* The clock of the graph, or NULL (guarded by the loop lock). */
+	const struct spa_io_position* position;
+	/* Audio playback: frames of the buffers queued and not handed out again (loop lock). */
+	uint64_t unplayed;
 
 	pthread_mutex_t format_mutex;
 	struct darling_pw_format format;
@@ -108,6 +120,8 @@ struct darling_pw_stream
 	void* lent;
 	void* lent_data;
 	size_t lent_capacity;
+	void* lent_planes[4];
+	size_t lent_plane_sizes[4];
 };
 
 struct connection_probe
@@ -987,7 +1001,10 @@ int darling_pw_audio_monitor_start(struct darling_pw_audio_monitor** out)
 		return -ENOMEM;
 	monitor->wake[0] = monitor->wake[1] = -1;
 	/* The read end stays blocking: it is what the caller waits on. */
-	if (pipe2(monitor->wake, O_CLOEXEC) != 0
+	/* This file is linked into Mach-O libraries too, where there is no pipe2(). */
+	if (pipe(monitor->wake) != 0
+		|| fcntl(monitor->wake[0], F_SETFD, FD_CLOEXEC) != 0
+		|| fcntl(monitor->wake[1], F_SETFD, FD_CLOEXEC) != 0
 		|| fcntl(monitor->wake[1], F_SETFL, O_NONBLOCK) != 0)
 		goto fail;
 	monitor->loop = pw_thread_loop_new("darling-pipewire-audio-monitor", NULL);
@@ -1269,12 +1286,208 @@ static void on_state_changed(void* data, enum pw_stream_state old_state,
 		stream->events.state_changed(stream->user_data, (int) state);
 }
 
+/* PipeWire calls this on the loop, before it unmaps a previous area. */
+static void on_io_changed(void* data, uint32_t id, void* area, uint32_t size)
+{
+	struct darling_pw_stream* stream = data;
+
+	if (id == SPA_IO_Position)
+		stream->position = size >= sizeof(struct spa_io_position) ? area : NULL;
+}
+
+static void on_remove_buffer(void* data, struct pw_buffer* buffer)
+{
+	struct darling_pw_stream* stream = data;
+
+	stream->unplayed -= (uintptr_t) buffer->user_data;
+	buffer->user_data = NULL;
+}
+
 static const struct pw_stream_events stream_events = {
 	.version = PW_VERSION_STREAM_EVENTS,
 	.process = on_process,
 	.state_changed = on_state_changed,
+	.io_changed = on_io_changed,
+	.remove_buffer = on_remove_buffer,
 	.param_changed = on_param_changed,
 };
+
+/* Realtime scheduling for the loop thread of an audio stream, from rtkit. Only PipeWire's code and ours runs on that
+ * thread (a stream with callbacks of its caller does not get it). The loop lock must not inherit priorities: it is
+ * held while a program's IOProc runs, which would then be realtime and killed by RLIMIT_RTTIME if it hangs. */
+#define RT_PRIORITY 10 /* under PipeWire's own data loop */
+#define RT_TIME_USEC 200000 /* the most rtkit accepts */
+#define RT_BUS_MS 500 /* for the bus to accept us, and again for its answer */
+#define RT_TURN_MS 200 /* for another stream's request to end */
+/* rtkit allows a user 25 threads, and 25 requests in 20 s, which the desktop's audio needs too. */
+#define RT_THREADS 2 /* alive at once */
+#define RT_REQUESTS 4 /* in RT_WINDOW_SECONDS: every start of a device makes a new stream */
+#define RT_WINDOW_SECONDS 20
+
+static pthread_mutex_t rt_mutex = PTHREAD_MUTEX_INITIALIZER;
+static int rt_threads, rt_requests, rt_failed;
+static time_t rt_window;
+
+struct loop_thread
+{
+	struct pw_thread_loop* loop;
+	int pid, tid; /* as /proc names them */
+};
+
+static int read_loop_thread(struct spa_loop* loop, bool async, uint32_t seq, const void* data, size_t size,
+	void* user_data)
+{
+	struct loop_thread* thread = user_data;
+	char link[64] = "";
+
+	/* Until the loop thread has entered the loop, pw_loop_invoke() runs this on the caller. */
+	if (!pw_thread_loop_in_thread(thread->loop))
+		return -EAGAIN;
+	if (readlink("/proc/thread-self", link, sizeof(link) - 1) <= 0
+		|| sscanf(link, "%d/task/%d", &thread->pid, &thread->tid) != 2)
+		thread->tid = 0;
+	return 0;
+}
+
+/* rtkit knows threads by their ids outside every PID namespace. A guest is in one but sees the host's /proc; with a
+ * /proc of its own namespace the ids would name some other process. */
+static int host_ids(const struct loop_thread* thread)
+{
+	char ns[32] = "";
+
+	if (!thread->tid)
+		return 0;
+	/* "pid:[4026531836]" is the initial PID namespace (PROC_PID_INIT_INO in the kernel). */
+	return thread->pid != getpid() || (readlink("/proc/self/ns/pid", ns, sizeof(ns) - 1) > 0
+		&& strcmp(ns, "pid:[4026531836]") == 0);
+}
+
+/* Asks rtkit to schedule a thread of this process SCHED_RR; returns NULL or why not. sd-bus, because libdbus cannot
+ * authenticate from the user namespace of a guest. */
+static const char* request_realtime(int pid, int tid)
+{
+	void* systemd = dlopen("libsystemd.so.0", RTLD_NOW | RTLD_LOCAL);
+	int (*open_system)(void**);
+	int (*set_timeout)(void*, uint64_t);
+	int (*is_ready)(void*);
+	int (*process)(void*, void**);
+	int (*wait)(void*, uint64_t);
+	int (*call_method)(void*, const char*, const char*, const char*, const char*, void*, void*, const char*, ...);
+	void* (*unref)(void*);
+	struct rlimit limit;
+	struct timespec now;
+	int64_t end, left;
+	void* bus = NULL;
+	int result;
+
+	if (!systemd)
+		return "libsystemd is not there";
+	*(void**) &open_system = dlsym(systemd, "sd_bus_open_system");
+	*(void**) &set_timeout = dlsym(systemd, "sd_bus_set_method_call_timeout");
+	*(void**) &call_method = dlsym(systemd, "sd_bus_call_method");
+	*(void**) &is_ready = dlsym(systemd, "sd_bus_is_ready");
+	*(void**) &process = dlsym(systemd, "sd_bus_process");
+	*(void**) &wait = dlsym(systemd, "sd_bus_wait");
+	*(void**) &unref = dlsym(systemd, "sd_bus_unref");
+	if (!open_system || !set_timeout || !call_method || !is_ready || !process || !wait || !unref)
+		return "libsystemd is too old";
+
+	/* rtkit demands a limit on the time a realtime thread runs without blocking. Neither limit is raised. */
+	if (getrlimit(RLIMIT_RTTIME, &limit) != 0)
+		return strerror(errno);
+	if (limit.rlim_cur > RT_TIME_USEC)
+		limit.rlim_cur = RT_TIME_USEC;
+	if (limit.rlim_max > RT_TIME_USEC)
+		limit.rlim_max = RT_TIME_USEC;
+	if (setrlimit(RLIMIT_RTTIME, &limit) != 0)
+		return strerror(errno);
+
+	result = open_system(&bus);
+	/* The time limit of a call does not cover a bus that never answers the authentication. */
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	end = (int64_t) now.tv_sec * 1000 + now.tv_nsec / 1000000 + RT_BUS_MS;
+	while (result >= 0 && (result = is_ready(bus)) == 0)
+	{
+		result = process(bus, NULL);
+		if (result != 0)
+			continue;
+		clock_gettime(CLOCK_MONOTONIC, &now);
+		left = end - ((int64_t) now.tv_sec * 1000 + now.tv_nsec / 1000000);
+		result = left > 0 ? wait(bus, (uint64_t) left * 1000) : -ETIMEDOUT;
+	}
+	if (result >= 0)
+		result = set_timeout(bus, RT_BUS_MS * 1000);
+	if (result >= 0)
+		result = call_method(bus, "org.freedesktop.RealtimeKit1", "/org/freedesktop/RealtimeKit1",
+			"org.freedesktop.RealtimeKit1", "MakeThreadRealtimeWithPID", NULL, NULL, "ttu",
+			(uint64_t) pid, (uint64_t) tid, (uint32_t) RT_PRIORITY);
+	if (bus)
+		unref(bus);
+	return result < 0 ? strerror(-result) : NULL;
+}
+
+/* Runs on its own thread, so that neither the caller nor the loop waits for the bus. One request at a time: after a
+ * failure the process does not ask again. The wait for another stream's request is short, so that a stream's
+ * destruction stays bounded and a child forked during a request, which inherits the locked mutex, does not hang; a
+ * stream whose wait runs out stays at normal priority. */
+static void* make_loop_realtime(void* data)
+{
+	struct darling_pw_stream* stream = data;
+	struct loop_thread thread = { .loop = stream->loop };
+	struct timespec now;
+	const char* why;
+	int known, result, tries = 0;
+
+	while ((result = pw_loop_invoke(pw_thread_loop_get_loop(stream->loop), read_loop_thread, 0, NULL, 0, true,
+		&thread)) == -EAGAIN && ++tries < 100)
+		usleep(1000);
+	/* The loop thread is late: nothing was refused, so only this stream goes without. */
+	if (result == -EAGAIN)
+		return NULL;
+	known = result >= 0 && host_ids(&thread);
+
+	/* pthread_mutex_timedlock() measures on CLOCK_REALTIME. */
+	clock_gettime(CLOCK_REALTIME, &now);
+	now.tv_nsec += RT_TURN_MS * 1000000;
+	now.tv_sec += now.tv_nsec / 1000000000;
+	now.tv_nsec %= 1000000000;
+	if (pthread_mutex_timedlock(&rt_mutex, &now) != 0)
+		return NULL;
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	if (now.tv_sec - rt_window > RT_WINDOW_SECONDS)
+	{
+		rt_window = now.tv_sec;
+		rt_requests = 0;
+	}
+	if (!rt_failed && __atomic_load_n(&rt_threads, __ATOMIC_RELAXED) < RT_THREADS && rt_requests < RT_REQUESTS)
+	{
+		rt_requests++;
+		why = known ? request_realtime(thread.pid, thread.tid) : "the host's id of the thread is not known";
+		if (!why)
+		{
+			stream->realtime = 1;
+			__atomic_add_fetch(&rt_threads, 1, __ATOMIC_RELAXED);
+		}
+		else
+		{
+			rt_failed = 1;
+			fprintf(stderr, "darling-pwclient: no realtime scheduling for audio: %s\n", why);
+		}
+	}
+	pthread_mutex_unlock(&rt_mutex);
+	return NULL;
+}
+
+static void start_realtime_helper(struct darling_pw_stream* stream)
+{
+	sigset_t all, old;
+
+	/* No signal of the program is for this thread, as for PipeWire's own. */
+	sigfillset(&all);
+	pthread_sigmask(SIG_SETMASK, &all, &old);
+	stream->has_helper = pthread_create(&stream->helper, NULL, make_loop_realtime, stream) == 0;
+	pthread_sigmask(SIG_SETMASK, &old, NULL);
+}
 
 int darling_pw_stream_create(const struct darling_pw_stream_config* config,
 	int remote_fd, const struct darling_pw_stream_events* events, void* user_data,
@@ -1289,6 +1502,7 @@ int darling_pw_stream_create(const struct darling_pw_stream_config* config,
 	size_t n_params = 0, i;
 	uint32_t target_id;
 	const char* name;
+	int remote = remote_fd >= 0;
 	int flags = PW_STREAM_FLAG_AUTOCONNECT | PW_STREAM_FLAG_MAP_BUFFERS;
 
 	/* Ownership of remote_fd transfers to this function on entry: every exit
@@ -1314,7 +1528,9 @@ int darling_pw_stream_create(const struct darling_pw_stream_config* config,
 		stream->events = *events;
 	stream->user_data = user_data;
 	stream->state = (int) PW_STREAM_STATE_UNCONNECTED;
-	stream->want_active = 1;
+	stream->want_active = !config->start_inactive;
+	if (config->start_inactive)
+		flags |= PW_STREAM_FLAG_INACTIVE;
 	stream->format.framerate_denom = 1;
 	stream->bytes_per_frame = config->media == DARLING_PW_MEDIA_AUDIO
 		? (config->channels ? config->channels : 2) * sizeof(float) : 4;
@@ -1339,6 +1555,9 @@ int darling_pw_stream_create(const struct darling_pw_stream_config* config,
 	 * Camera portals leave target_id at zero and let that graph choose its
 	 * single stream. */
 	target_id = config->target_id;
+	/* When the user stops the sharing, the stream must not go on with another source, such as a camera. */
+	if (remote && (target_id != 0 || (config->target_object && config->target_object[0] != '\0')))
+		flags |= PW_STREAM_FLAG_DONT_RECONNECT;
 	remote_fd = -1;
 
 	name = config->name ? config->name : "Darling";
@@ -1370,10 +1589,14 @@ int darling_pw_stream_create(const struct darling_pw_stream_config* config,
 	if (config->target_object && config->target_object[0] != '\0')
 		pw_properties_set(props, PW_KEY_TARGET_OBJECT, config->target_object);
 
-	stream->stream = pw_stream_new_simple(pw_thread_loop_get_loop(stream->loop),
-		name, props, &stream_events, stream);
+	/* A simple stream makes a connection of its own to the daemon, whatever the remote of the portal is. */
+	stream->stream = remote
+		? pw_stream_new(stream->core, name, props)
+		: pw_stream_new_simple(pw_thread_loop_get_loop(stream->loop), name, props, &stream_events, stream);
 	if (!stream->stream)
 		goto fail;
+	if (remote)
+		pw_stream_add_listener(stream->stream, &stream->listener, &stream_events, stream);
 
 	if (config->media == DARLING_PW_MEDIA_AUDIO)
 	{
@@ -1411,6 +1634,9 @@ int darling_pw_stream_create(const struct darling_pw_stream_config* config,
 	if (pw_thread_loop_start(stream->loop) < 0)
 		goto fail;
 
+	if (config->media == DARLING_PW_MEDIA_AUDIO && !events)
+		start_realtime_helper(stream);
+
 	*out = stream;
 	return 0;
 
@@ -1438,6 +1664,10 @@ void darling_pw_stream_destroy(struct darling_pw_stream* stream)
 	if (!stream)
 		return;
 
+	/* The helper uses the loop. It waits for RT_TURN_MS and twice RT_BUS_MS at most. */
+	if (stream->has_helper)
+		pthread_join(stream->helper, NULL);
+
 	pw_thread_loop_lock(stream->loop);
 	pw_stream_destroy(stream->stream);
 	pw_core_disconnect(stream->core);
@@ -1446,6 +1676,8 @@ void darling_pw_stream_destroy(struct darling_pw_stream* stream)
 	pw_context_destroy(stream->context);
 	pw_thread_loop_stop(stream->loop);
 	pw_thread_loop_destroy(stream->loop);
+	if (stream->realtime)
+		__atomic_sub_fetch(&rt_threads, 1, __ATOMIC_RELAXED);
 	pthread_mutex_destroy(&stream->format_mutex);
 	free(stream);
 }
@@ -1508,6 +1740,16 @@ int darling_pw_stream_wait_event(struct darling_pw_stream* stream, int timeout_m
 	return result;
 }
 
+void darling_pw_stream_wake(struct darling_pw_stream* stream)
+{
+	if (!stream)
+		return;
+	pw_thread_loop_lock(stream->loop);
+	stream->woken = 1;
+	pw_thread_loop_signal(stream->loop, false);
+	pw_thread_loop_unlock(stream->loop);
+}
+
 int darling_pw_stream_set_active(struct darling_pw_stream* stream, int active)
 {
 	int result = 0;
@@ -1561,6 +1803,38 @@ static uint32_t default_video_stride(const struct darling_pw_format* format, uin
 	}
 }
 
+static int is_audio_playback(const struct darling_pw_stream* stream)
+{
+	return stream->config.media == DARLING_PW_MEDIA_AUDIO && !stream->config.capture;
+}
+
+/* The stream frames that one cycle of the graph takes, rounded up; 0 when unknown. */
+static uint32_t cycle_frames(const struct darling_pw_stream* stream)
+{
+	const struct spa_io_clock* clock;
+	uint64_t frames;
+
+	if (!stream->position)
+		return 0;
+	clock = &stream->position->clock;
+	/* The bound keeps the multiplications below from overflowing. */
+	if (!clock->rate.denom || (clock->rate.num && clock->duration > UINT32_MAX / clock->rate.num))
+		return 0;
+	frames = (clock->duration * clock->rate.num * stream->config.rate + clock->rate.denom - 1)
+		/ clock->rate.denom;
+	return (uint32_t) frames;
+}
+
+/* A video source marks a buffer whose memory holds no picture, or an old one, for example when only the pointer moved. */
+static int has_no_picture(struct spa_buffer* buffer)
+{
+	const struct spa_chunk* chunk = buffer->datas[0].chunk;
+	const struct spa_meta_header* header = spa_buffer_find_meta_data(buffer, SPA_META_Header, sizeof(*header));
+
+	return (chunk && ((chunk->flags & SPA_CHUNK_FLAG_CORRUPTED) || chunk->size == 0))
+		|| (header && (header->flags & SPA_META_HEADER_FLAG_CORRUPTED));
+}
+
 int darling_pw_stream_dequeue(struct darling_pw_stream* stream,
 	struct darling_pw_buffer* out, void** cookie)
 {
@@ -1575,14 +1849,20 @@ int darling_pw_stream_dequeue(struct darling_pw_stream* stream,
 	memset(out, 0, sizeof(*out));
 	out->pts_ns = -1;
 
-	buffer = pw_stream_dequeue_buffer(stream->stream);
-	if (!buffer)
-		return 0;
-	data = &buffer->buffer->datas[0];
-	if (!data->data)
+	for (;;)
 	{
+		buffer = pw_stream_dequeue_buffer(stream->stream);
+		if (!buffer)
+			return 0;
+		stream->unplayed -= (uintptr_t) buffer->user_data;
+		buffer->user_data = NULL;
+		data = &buffer->buffer->datas[0];
+		if (data->data && !(stream->config.capture && stream->config.media == DARLING_PW_MEDIA_VIDEO
+				&& has_no_picture(buffer->buffer)))
+			break;
 		pw_stream_queue_buffer(stream->stream, buffer);
-		return 0;
+		if (!data->data)
+			return 0;
 	}
 
 	planes = buffer->buffer->n_datas;
@@ -1619,6 +1899,13 @@ int darling_pw_stream_dequeue(struct darling_pw_stream* stream,
 	out->data = out->planes[0];
 	out->stride = out->plane_strides[0];
 	out->requested_frames = buffer->requested > UINT32_MAX ? UINT32_MAX : (uint32_t) buffer->requested;
+	/* PipeWire asks nothing of a second free buffer, or less than the cycle will take. */
+	if (is_audio_playback(stream))
+	{
+		const uint32_t cycle = cycle_frames(stream);
+		if (out->requested_frames < cycle)
+			out->requested_frames = cycle;
+	}
 
 	/* Prefer the producer's presentation timestamp; fall back to the graph
 	 * cycle time (also monotonic nanoseconds) when no header is enabled. */
@@ -1654,6 +1941,11 @@ int darling_pw_stream_queue(struct darling_pw_stream* stream, void* cookie, size
 			data->chunk->size = used_bytes;
 		}
 		buffer->size = stream->bytes_per_frame ? used_bytes / stream->bytes_per_frame : 0;
+		if (is_audio_playback(stream))
+		{
+			buffer->user_data = (void*) (uintptr_t) buffer->size;
+			stream->unplayed += buffer->size;
+		}
 	}
 	else
 	{
@@ -1679,6 +1971,15 @@ int darling_pw_stream_lend(struct darling_pw_stream* stream, struct darling_pw_l
 	out->capacity = buffer.capacity > UINT32_MAX ? UINT32_MAX : (uint32_t) buffer.capacity;
 	out->filled = buffer.filled > out->capacity ? out->capacity : (uint32_t) buffer.filled;
 	out->requested_frames = buffer.requested_frames;
+	for (int i = 0; i < 4; i++)
+	{
+		stream->lent_planes[i] = buffer.planes[i];
+		stream->lent_plane_sizes[i] = buffer.planes[i] ? buffer.plane_sizes[i] : 0;
+		out->plane_sizes[i] = (uint32_t) stream->lent_plane_sizes[i];
+		out->plane_strides[i] = buffer.plane_strides[i];
+	}
+	out->flags = buffer.flags;
+	out->pts_ns = buffer.pts_ns;
 	return 1;
 }
 
@@ -1687,6 +1988,15 @@ int darling_pw_stream_lent_read(struct darling_pw_stream* stream, void* data, ui
 	if (!stream || !stream->lent || !data || bytes > stream->lent_capacity)
 		return -EINVAL;
 	memcpy(data, stream->lent_data, bytes);
+	return 0;
+}
+
+int darling_pw_stream_lent_read_plane(struct darling_pw_stream* stream, uint32_t plane, void* data, uint32_t bytes)
+{
+	if (!stream || !stream->lent || plane >= 4 || !data || bytes > stream->lent_plane_sizes[plane])
+		return -EINVAL;
+	if (bytes)
+		memcpy(data, stream->lent_planes[plane], bytes);
 	return 0;
 }
 
@@ -1705,7 +2015,8 @@ int darling_pw_stream_lent_queue(struct darling_pw_stream* stream, const void* d
 
 int darling_pw_stream_get_time(struct darling_pw_stream* stream, struct darling_pw_time* out)
 {
-	struct pw_time time;
+	/* A library older than the headers leaves the newer fields as they are. */
+	struct pw_time time = {0};
 	int result;
 
 	if (!stream || !out)
@@ -1718,6 +2029,42 @@ int darling_pw_stream_get_time(struct darling_pw_stream* stream, struct darling_
 	out->rate_num = time.rate.num;
 	out->rate_denom = time.rate.denom;
 	out->delay_ticks = time.delay;
+	/* time.delay is as of time.now and counts nothing that waits in the stream. time.queued
+	 * would miss the buffer that PipeWire has taken but not played yet. */
+	if (is_audio_playback(stream) && stream->config.rate && time.rate.num && time.rate.denom)
+	{
+		uint64_t frames = stream->unplayed + time.buffered;
+		struct timespec now;
+		int64_t age_ns;
+#if PW_CHECK_VERSION(1, 1, 0)
+		/* The resampler asked for less than a cycle takes: it still holds the difference. */
+		const uint32_t cycle = cycle_frames(stream);
+
+		if (time.size && time.size < cycle)
+			frames += cycle - time.size;
+#endif
+
+		clock_gettime(CLOCK_MONOTONIC, &now);
+		age_ns = (int64_t) now.tv_sec * 1000000000 + now.tv_nsec - time.now;
+		if (frames <= INT32_MAX)
+			out->delay_ticks += (int64_t) (frames * time.rate.denom
+				/ ((uint64_t) time.rate.num * stream->config.rate));
+		if (age_ns > 0 && age_ns < 1000000000)
+			out->delay_ticks -= (int64_t) ((uint64_t) age_ns * time.rate.denom
+				/ ((uint64_t) time.rate.num * 1000000000));
+	}
+	else if (stream->config.media == DARLING_PW_MEDIA_AUDIO && time.rate.num && time.rate.denom)
+	{
+		/* What was recorded time.delay before time.now is older than that by now. */
+		struct timespec now;
+		int64_t age_ns;
+
+		clock_gettime(CLOCK_MONOTONIC, &now);
+		age_ns = (int64_t) now.tv_sec * 1000000000 + now.tv_nsec - time.now;
+		if (age_ns > 0 && age_ns < 1000000000)
+			out->delay_ticks += (int64_t) ((uint64_t) age_ns * time.rate.denom
+				/ ((uint64_t) time.rate.num * 1000000000));
+	}
 	return 0;
 }
 

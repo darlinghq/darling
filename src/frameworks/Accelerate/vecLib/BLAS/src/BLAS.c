@@ -2159,33 +2159,15 @@ void* cblas_dasum(void)
     return NULL;
 }
 
-void* cblas_daxpy(void)
-{
-    if (verbose) puts("STUB: cblas_daxpy called");
-    return NULL;
-}
-
 void* cblas_dcopy(void)
 {
     if (verbose) puts("STUB: cblas_dcopy called");
     return NULL;
 }
 
-void* cblas_ddot(void)
-{
-    if (verbose) puts("STUB: cblas_ddot called");
-    return NULL;
-}
-
 void* cblas_dgbmv(void)
 {
     if (verbose) puts("STUB: cblas_dgbmv called");
-    return NULL;
-}
-
-void* cblas_dgemm(void)
-{
-    if (verbose) puts("STUB: cblas_dgemm called");
     return NULL;
 }
 

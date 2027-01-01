@@ -70,6 +70,7 @@
 #include "mach_excServer.h"
 
 /* We shouldn't be including these */
+#include "bootstrap.h"
 #include "launch.h"
 #include "launchd.h"
 #include "core.h"
@@ -1401,9 +1402,11 @@ do_file_init(void)
 
 	launchd_system_start = runtime_get_wall_time();
 
-	// Without a PID namespace (the non-root mode) launchd is not process 1 but is the container's
-	// system launchd all the same.
-	if (getpid() == 1 || (getenv("DARLING_NONROOT") != NULL && strcmp(getenv("DARLING_NONROOT"), "1") == 0)) {
+	// NonRoot has no PID namespace. A per-user launchd inherits both the mode
+	// and its parent's bootstrap port. It must check in on that port in
+	// jobmgr_new() so clients waiting for the per-user bootstrap get a reply.
+	const char *nonroot = getenv("DARLING_NONROOT");
+	if (getpid() == 1 || (bootstrap_port == MACH_PORT_NULL && nonroot && strcmp(nonroot, "1") == 0)) {
 		pid1_magic = true;
 	}
 

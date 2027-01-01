@@ -16,7 +16,7 @@ static const char *const kDefaultPath =
 	"/System/Library/PrivateFrameworks/Montreal.framework/Versions/A/Montreal";
 static const char *const kIdSuffix = "/Montreal.framework/Versions/A/Montreal";
 static const uint32_t kCompatVer = (1u << 16);
-static const uint32_t kCurrentVer = (178u << 16);
+static const uint32_t kCurrentVer = (1u << 16);
 
 struct cfstring_expect {
 	const char *sym;

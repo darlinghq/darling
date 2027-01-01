@@ -18,8 +18,8 @@
 #    since ld64 only opens the file when a link refers to it.
 # 3. Framework bundles (Combine.framework, CryptoKit.framework).
 #
-# The Foundation, CoreGraphics, CoreText, AppKit and CoreData overlays are mapped to the placeholders that
-# Foundation, CoreGraphics, CoreText, AppKit and CoreData re-export, because the overlays link those
+# The Foundation, CoreGraphics, CoreText, AppKit, CoreData and CloudKit overlays are mapped to the placeholders that
+# Foundation, CoreGraphics, CoreText, AppKit, CoreData and CloudKit re-export, because the overlays link those
 # frameworks and cannot be their dependencies (see below).
 
 set(DARLING_SWIFT_SOURCE_DIR "${CMAKE_SOURCE_DIR}/src/external/swift")
@@ -90,6 +90,14 @@ function(_darling_swift_dylib_map_compute out)
 	endforeach()
 	if (DARLING_BUILD_SWIFT_NATURALLANGUAGE)
 		list(APPEND generated_dylibs libswiftNaturalLanguage.dylib)
+	endif()
+
+	# CloudKit re-exports the CloudKit overlay through a placeholder (see the CloudKit CMakeLists.txt). The submodule
+	# holds a prebuilt of the same name, and the first entry for an install name wins, so this stays above the glob.
+	if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND CloudKit IN_LIST DARLING_SWIFT_SDK_OVERLAYS
+			AND CoreLocation IN_LIST DARLING_SWIFT_SDK_OVERLAYS)
+		set(ck_placeholder "${CMAKE_BINARY_DIR}/src/frameworks/CloudKit/libswiftCloudKit_placeholder.dylib")
+		string(APPEND map " \"-Wl,-dylib_file,/usr/lib/swift/libswiftCloudKit.dylib:${ck_placeholder}\" \"-Wl,-dylib_file,@rpath/libswiftCloudKit.dylib:${ck_placeholder}\"")
 	endif()
 
 	# CONFIGURE_DEPENDS makes the generator re-run the glob at build time, so a
