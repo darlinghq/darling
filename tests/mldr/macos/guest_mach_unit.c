@@ -922,6 +922,24 @@ static void top_of_32_bits(void)
 }
 
 /* Every bound of the module, with a message cut or stretched at the place each check guards. */
+/* N1: count 3, the second descriptor cut (12 of its 16 bytes). Without the end check the walk moves past hsize, the difference
+ * wraps, and the next descriptor is read beyond the buffer; the message sits against an unreadable page so that read crashes. */
+static bool cut_descriptor(void)
+{
+	const size_t pg = (size_t)getpagesize();
+	uint8_t *base = mmap(NULL, 2 * pg, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+	if (base == MAP_FAILED || mprotect(base + pg, pg, PROT_NONE)) return false;
+	enum { HSIZE = 28 + 12 + 12, HLEN = HSIZE + 8 };
+	uint8_t *h = base + pg - HLEN, g[256];
+	memset(h, 0, HLEN);
+	put_n(h, MACH_MSGH_BITS_COMPLEX, 4, false); put_n(h + 4, HSIZE, 4, false); put_n(h + 24, 3, 4, false);
+	h[28 + 11] = MACH_MSG_PORT_DESCRIPTOR; h[40 + 11] = MACH_MSG_OOL_DESCRIPTOR;
+	put_n(h + HSIZE + 4, 8, 4, false);
+	struct guest_mach gm = mk(GM_ABI_I386);
+	uint32_t gt = 0;
+	return guest_mach_recv_convert(&gm, h, HLEN, g, sizeof g, &gt) == MACH_RCV_INVALID_DATA;
+}
+
 static void bounds(void)
 {
 	uint8_t h[256], g[256], m[128], trl[8] = { 0, 0, 0, 0, 8, 0, 0, 0 }; uint32_t n = 0, gt = 0; struct guest_mach_send st;
@@ -949,6 +967,7 @@ static void bounds(void)
 		kern_return_t kr = guest_mach_recv_convert(&i3, h, rows[i].hlen, g, sizeof g, &gt);
 		CHECK(kr == rows[i].kr, "receive, %s: kr=%#x", rows[i].what, kr);
 	}
+	CHECK(child_ok(cut_descriptor), "receive: count 3 with the second descriptor cut is refused without reading past the buffer");
 	/* a send that ends in any code but the three the module knows unmaps nothing */
 	static const kern_return_t codes[] = { MACH_SEND_INVALID_TYPE, MACH_SEND_TOO_LARGE, MACH_SEND_INVALID_DEST, MACH_SEND_NO_BUFFER, MACH_SEND_MSG_TOO_SMALL };
 	for (unsigned i = 0; i < sizeof codes / sizeof *codes; i++) {

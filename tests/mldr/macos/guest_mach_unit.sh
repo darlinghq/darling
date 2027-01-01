@@ -36,7 +36,8 @@ probe() { # NAME FILE SED_EXPR: the test must fail against the mutated module (O
 	echo "  ok: probe $1 caught ($(grep -m1 FAIL "$OUT/mt_$1.out" | sed "s|^FAIL [^ ]*/||" | cut -c1-70))"
 }
 echo "== planted defects (each must be caught)"
-# not planted: the receive-side descriptor end and first-descriptor checks, because the total behind them refuses the same messages
+# not planted: the receive-side first-descriptor check (hsize - hi < 12): with it gone the walk reads a few bytes too far but every message it passes is refused by the total
+probe rcvend guest_mach.c 's/^\t\t\tif (hsize - hi < desc_size(type, true)) return MACH_RCV_INVALID_DATA;$/\t\t\t(void)0;/'
 probe ports_each guest_mach.c 's/ports \&\& be_of(gm) \&\& st->ports_over/ports \&\& be_of(gm) \&\& d->size >= OOL_PORTS_MAX/'
 probe zero_names guest_mach.c 's/} else if (!names) {/} else if (0) {/'
 probe zero_len guest_mach.c 's/^\t\t\t\t\td.size = (uint32_t)o->len;.*$/\t\t\t\t\t(void)0;/'
