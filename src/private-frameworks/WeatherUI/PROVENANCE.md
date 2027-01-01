@@ -4,19 +4,20 @@ A private framework of macOS for Mac Catalyst applications. No public documentat
 
 ## Known
 
-Only the import table of Maps was read, nothing else of it. The Swift names it imports, whose mangled forms give the signatures: temperature text on
-`Measurement<UnitTemperature>`, `AttributedString(markdown:fallback:)`, `Date.startOfDay` and
-`formattedMonthDayYear(timeZone:)`, `WeatherCondition.conditionIcon(isDaylight:isFilled:forLightBackground:)`,
-`WeatherConditionIcon.name` and `palette`, `Logger.subsystem` and `UIColor(hex:)`. Other names of the framework
-are not provided.
+Only the import table of Maps was read, nothing else of it. The Swift names it imports, whose mangled forms give
+the signatures: temperature text on `Measurement<UnitTemperature>`, `AttributedString(markdown:fallback:)`,
+`Date.startOfDay` and `formattedMonthDayYear(timeZone:)`,
+`WeatherCondition.conditionIcon(isDaylight:isFilled:forLightBackground:)`, `WeatherConditionIcon.name` and
+`palette`, `Logger.subsystem` and `UIColor(hex:)`. Other names of the framework are not provided.
 
-No Apple binary, SDK header or interface file was used.
+No other Apple binary, SDK header or interface file was used.
 
 ## Guesses
 
 - Temperatures are whole degrees. The unit is the user default AppleTemperatureUnit if it is "Celsius" or
-  "Fahrenheit", else Fahrenheit in the regions US, PR, BS, KY and PW and Celsius elsewhere, as Darling's
-  `MeasurementFormatter` chooses. `formattedString()` is that formatter's short form;
+  "Fahrenheit", else Fahrenheit in the regions US, PR, BS, KY and PW and Celsius elsewhere. These are the regions of
+  Darling's `MeasurementFormatter`, but a locale without a region (plain "en") gives Celsius here, while that
+  formatter would choose Fahrenheit. `formattedString()` is the formatter's short form;
   `formattedDigitsOnlyString()` is the number alone.
 - Markdown is parsed as inline markup that keeps whitespace, with extended attributes allowed. The fallback is used
   when that parse throws.

@@ -5,7 +5,8 @@ import Foundation
 import os
 import UIKit
 
-// The user's AppleTemperatureUnit comes first, then the region's unit, with the regions of Foundation's MeasurementFormatter.
+// AppleTemperatureUnit first, then the region, as in Foundation's MeasurementFormatter, except that a locale without
+// a region gets Celsius.
 private func shownTemperature(_ temperature: Measurement<UnitTemperature>) -> Measurement<UnitTemperature> {
 	let unit: UnitTemperature
 	switch UserDefaults.standard.string(forKey: "AppleTemperatureUnit") {

@@ -11,6 +11,8 @@ func expect(_ passed: Bool, _ what: String) {
 	if !passed { print("FAIL:", what); failures += 1 }
 }
 
+// The first UserDefaults hands the launch arguments to CFPreferences, so it must exist before Locale.current is read.
+let defaults = UserDefaults.standard
 let locale = Locale.current
 // The registered runs that pass -AppleLocale must really be in that locale.
 let arguments = CommandLine.arguments
@@ -30,7 +32,6 @@ func check(_ temperature: Measurement<UnitTemperature>, _ degrees: Int, _ symbol
 	expect(text.hasPrefix(localized(degrees)) && text.hasSuffix(symbol), "text of \(temperature): \(text)")
 }
 
-let defaults = UserDefaults.standard
 for (setting, unit, symbol, boiling) in [("Celsius", UnitTemperature.celsius, "°C", 100), ("Fahrenheit", .fahrenheit, "°F", 212)] {
 	defaults.set(setting, forKey: "AppleTemperatureUnit")
 	check(Measurement(value: 72.4, unit: unit), 72, symbol)
@@ -48,6 +49,8 @@ if defaults.string(forKey: "AppleTemperatureUnit") == nil {
 		expect(temperature.formattedString() == text, "text in \(pinned): \(temperature.formattedString())")
 		expect(temperature.formattedDigitsOnlyString() == String(text.prefix(2)), "digits in \(pinned)")
 	}
+} else {
+	print("skipped the literal temperature checks: AppleTemperatureUnit is set globally")
 }
 
 let bold = AttributedString(markdown: "**bold**  text\nnext", fallback: "fallback")
