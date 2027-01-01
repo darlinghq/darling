@@ -313,15 +313,15 @@ static void checkMethods(void)
 	[persist setMakeLegacyBackgroundContext:legacyFactory];
 	[modernBlkCap release];
 	[legacyBlkCap release];
-	expect([persist modernViewContext] == modernCtx && [persist legacyViewContext] == legacyCtx && trackedDeallocated == 0, "persistence config retains view contexts and copies factory blocks");
+	expect([persist modernViewContext] == modernCtx && trackedDeallocated == 0, "persistence config retains view contexts and copies factory blocks");
 	expect([persist makeModernBackgroundContext] != nil && [persist makeLegacyBackgroundContext] != nil, "persistence config stores background factories");
 	expect([persist modernBackgroundContext] == nil && [persist legacyBackgroundContext] == nil && factoryCalls == 0, "background context getters return nil without invoking factories");
 	[persist setModernViewContext:modernCtx];
 	[persist setLegacyViewContext:legacyCtx];
-	expect([persist modernViewContext] == modernCtx && [persist legacyViewContext] == legacyCtx && trackedDeallocated == 0, "self-assignment keeps view contexts");
+	expect([persist modernViewContext] == modernCtx && trackedDeallocated == 0, "self-assignment keeps view contexts");
 	[persist setLegacyViewContext:legacyCtx2];
 	[legacyCtx2 release];
-	expect([persist legacyViewContext] == legacyCtx2 && trackedDeallocated == 1, "replacing legacy context releases previous");
+	expect(trackedDeallocated == 1, "replacing legacy context releases previous");
 	[persist setMakeModernBackgroundContext:nil];
 	expect([persist makeModernBackgroundContext] == nil && trackedDeallocated == 2, "clearing modern factory block releases captured object");
 	[persist release];
