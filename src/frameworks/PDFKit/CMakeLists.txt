@@ -28,7 +28,6 @@ add_framework(PDFKit
         src/PDFDocument.m
         src/PDFDocumentFind.m
         src/PDFDocumentOutline.m
-        src/PDFTargetReader.m
         src/SelectionRectInfo.m
         src/PDFPageLayerEffectPrivate.m
         src/PDFSelectionLayer.m
@@ -150,6 +149,7 @@ add_framework(PDFKit
         src/PDFPagePrivate.m
         src/PDFPage.m
         src/PDFPageAnnotations.m
+        src/PDFTargetReader.m
         src/PDFPasswordLayerControllerPrivate.m
         src/PDFPasswordLayerController.m
         src/PDFPageRangePrivate.m
