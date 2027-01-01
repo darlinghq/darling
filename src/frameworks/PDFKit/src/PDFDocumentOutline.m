@@ -34,6 +34,7 @@
 #import <objc/runtime.h>
 #import "PDFOutlineInternal.h"
 #import "PDFNameList.h"
+#import "PDFLimits.h"
 
 // GUESS: limits far above what a real table of contents has.
 static const NSUInteger maximumDepth = 64;
@@ -70,6 +71,7 @@ static BOOL visit(CFMutableSetRef seen, const void *object)
     CFMutableDictionaryRef _labels, _urls; // string -> NSString or NSURL, NSNull if it makes none
     NSMutableIndexSet *_unreadablePages;
     size_t _textBytes; // of the file's text, how much may still be converted
+    unsigned _limitsLogged;
     BOOL _raised;
 }
 - (instancetype)initWithDocument:(PDFDocument *)document;
@@ -281,8 +283,10 @@ static BOOL visit(CFMutableSetRef seen, const void *object)
 - (BOOL)takeTextOfString:(CGPDFStringRef)string
 {
     size_t length = CGPDFStringGetLength(string);
-    if (length > _textBytes)
+    if (length > _textBytes) {
+        DarlingPDFNoteLimit(&_limitsLogged, DarlingPDFLimitText);
         return NO;
+    }
     _textBytes -= length;
     return YES;
 }
@@ -388,8 +392,12 @@ static BOOL visit(CFMutableSetRef seen, const void *object)
                 NSUInteger depth = [[depths objectAtIndex: n] unsignedIntegerValue];
                 CGPDFDictionaryRef dictionary = [[dictionaries objectAtIndex: n] pointerValue];
                 const char *key = "First";
-                while (depth < maximumDepth && [items count] < maximumItems
+                while (depth < maximumDepth
                         && CGPDFDictionaryGetDictionary(dictionary, key, &dictionary) && visit(seen, dictionary)) {
+                    if ([items count] >= maximumItems) {
+                        DarlingPDFNoteLimit(&_limitsLogged, DarlingPDFLimitOutlineItems);
+                        break;
+                    }
                     NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
                     PDFOutline *item = [[PDFOutline alloc] init];
                     @try {
