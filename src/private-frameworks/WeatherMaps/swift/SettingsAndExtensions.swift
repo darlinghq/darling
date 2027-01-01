@@ -15,12 +15,14 @@ public final class Assembly: BundleAssemblyType {
 	public init() {}
 }
 
+// GUESS: the subsystem and the categories.
 extension os.Logger {
 	public static let map = Logger(subsystem: "com.apple.weather.maps", category: "Map")
 	public static let mapNetwork = Logger(subsystem: "com.apple.weather.maps", category: "MapNetwork")
 }
 
 extension WeatherCore.MapsConfiguration {
+	// GUESS: always enabled.
 	public var windOverlayEnabled: Bool {
 		true
 	}
@@ -45,6 +47,7 @@ extension WeatherKit.Forecast where Element == WeatherKit.HourWeather {
 	}
 }
 
+// GUESS: every key, default value, domain and access level of these settings. The init()s are ours.
 extension TeaSettings.Settings {
 	public struct Maps {
 		public final class Requests {

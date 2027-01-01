@@ -12,6 +12,7 @@ public enum WeatherMapPurpose: Equatable, Hashable, Sendable {
 	case snapshot(identifier: String)
 }
 
+// GUESS: the raw type and the raw values.
 public enum WeatherMapPrecipitationOverlayKind: UInt8, Equatable, Hashable, Codable, Sendable {
 	case auto = 0
 	case radar = 1
@@ -31,6 +32,7 @@ public enum WeatherMapOverlayKind: Equatable, Hashable, Codable, CustomStringCon
 	case airQuality
 	case wind
 
+	// GUESS: the strings.
 	public var description: String {
 		switch self {
 		case .precipitation(.auto): return "precipitation.auto"
@@ -52,6 +54,7 @@ public enum WeatherMapOverlayKind: Equatable, Hashable, Codable, CustomStringCon
 		}
 	}
 
+	// GUESS: the wire format: a tag 0-3, then for precipitation its raw value. A failed read consumes nothing.
 	public func write(to data: inout Data) throws {
 		switch self {
 		case .precipitation(let sub):
@@ -97,6 +100,7 @@ public enum WeatherMapOverlayKind: Equatable, Hashable, Codable, CustomStringCon
 	}
 }
 
+// GUESS: the colours.
 public enum WeatherMapBackground {
 	public static func backgroundColor(for overlayKind: WeatherMapOverlayKind) -> UIColor {
 		switch overlayKind {
@@ -130,12 +134,14 @@ public struct WeatherMapStallStatistics: Equatable, Hashable, Sendable {
 	public let activeTasksCount: Int
 	public let avgStalledTimeMs: Int
 
+	// Ours: no application imports this initializer.
 	public init(tasksStalled: Int = 0, activeTasksCount: Int = 0, avgStalledTimeMs: Int = 0) {
 		self.tasksStalled = tasksStalled
 		self.activeTasksCount = activeTasksCount
 		self.avgStalledTimeMs = avgStalledTimeMs
 	}
 
+	// GUESS: the text.
 	public func description() -> String {
 		"WeatherMapStallStatistics(tasksStalled: \(tasksStalled), activeTasksCount: \(activeTasksCount), avgStalledTimeMs: \(avgStalledTimeMs))"
 	}
@@ -145,6 +151,7 @@ public struct WeatherMapSessionStatistics: Equatable, Hashable, Sendable {
 	public struct RequestCounters: Equatable, Hashable, Sendable {
 		public let requests: Int
 
+		// Ours: the public initializers of the counters and of the session are not imported.
 		public init(requests: Int = 0) {
 			self.requests = requests
 		}
@@ -184,6 +191,7 @@ public struct WeatherMapSessionStatistics: Equatable, Hashable, Sendable {
 		self.timing = timing
 	}
 
+	// GUESS: the text.
 	public func description() -> String {
 		"WeatherMapSessionStatistics(requests: \(requestCounters.requests), success: \(responseCounters.success), error: \(responseCounters.error), cancelled: \(responseCounters.cancelled), avgResponseTimeMs: \(timing.avgResponseTimeMs))"
 	}
@@ -211,6 +219,7 @@ public struct WeatherMapPerformanceTestConditions: Equatable, Sendable {
 		self.zoomLevel = zoomLevel
 	}
 
+	// GUESS: nil keeps the current value.
 	public func with(
 		location: WeatherCore.Location?,
 		zoomLevel: CGFloat?

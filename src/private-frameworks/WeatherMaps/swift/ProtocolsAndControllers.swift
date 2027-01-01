@@ -11,10 +11,12 @@ public enum WeatherMapPreviewLocationState: Equatable, Sendable {
 	case loaded(location: WeatherCore.Location)
 }
 
+// GUESS: class-bound. Neither the imported names nor a .tbd file say.
 public protocol WeatherMapPreviewProviderType: AnyObject {
 	var locationState: WeatherMapPreviewLocationState { get set }
 }
 
+// GUESS: class-bound. Neither the imported names nor a .tbd file say.
 public protocol WeatherMapZoomControllerDelegate: AnyObject {
 	func didRequestZoomIn(_ controller: WeatherMapZoomControllerType)
 	func didRequestZoomOut(_ controller: WeatherMapZoomControllerType)
@@ -26,6 +28,7 @@ public protocol WeatherMapZoomControllerDelegate: AnyObject {
 	func didRequestGoToCurrentLocation(_ controller: WeatherMapZoomControllerType)
 }
 
+// GUESS: class-bound. Neither the imported names nor a .tbd file say.
 public protocol WeatherMapZoomControllerType: AnyObject {
 	var delegate: WeatherMapZoomControllerDelegate? { get set }
 	var currentZoomLevel: CGFloat? { get }
@@ -38,10 +41,12 @@ public protocol WeatherMapZoomControllerType: AnyObject {
 	func zoomOut()
 }
 
+// GUESS: not class-bound. Neither the imported names nor a .tbd file say.
 public protocol WeatherMapOverlayMetaDataRefresherType {
 	func refreshMetadata(purpose: WeatherMapPurpose)
 }
 
+// GUESS: not class-bound. The imported names give only Equatable.
 public protocol WeatherMapDelegate: Equatable {
 	func handleEvent(_ event: WeatherMap.Event)
 	func canAddLocation(_ location: WeatherCore.Location) -> Bool
@@ -51,6 +56,7 @@ public protocol WeatherMapDelegate: Equatable {
 	func providePreviewViewController() -> (UIViewController & WeatherMapPreviewProviderType)?
 }
 
+// GUESS: the defaults allow nothing, offer nothing and ignore actions.
 extension WeatherMapDelegate {
 	public func canAddLocation(_ location: WeatherCore.Location) -> Bool {
 		false

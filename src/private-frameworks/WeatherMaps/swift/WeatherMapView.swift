@@ -10,6 +10,7 @@ import WeatherCore
 private let mapViewStub: Void = os_log("WeatherMap is a stub: no map is drawn, no delegate event is sent", log: Logger.map.logObject)
 
 public struct WeatherMap: View {
+	// GUESS: the cases, from the parameter names of the array initializer, and their order in it.
 	public enum Options: Equatable, Hashable, Sendable {
 		case hideScale(Bool)
 		case controlsLoadDelay(Double)
