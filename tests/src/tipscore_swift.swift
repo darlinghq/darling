@@ -31,7 +31,8 @@ let document = LinkedDocument()
 check(document.product == nil, "LinkedDocument()")
 document.product = "p"
 check(document.product == "p", "LinkedDocument.product")
-let article = Content(article: SupportArticle(identifier: "a")).article
+let article = SupportArticle(identifier: "a")
+check(MemoryLayout<Content>.size == MemoryLayout<SupportArticle>.size, "SupportArticle as a stored property")
 check(article.identifier == "a" && article.title == nil && article.body == nil, "SupportArticle(identifier:)")
 article.title = "t"
 article.body = "b"
