@@ -141,7 +141,8 @@ static inline int dhclk_next_sample(const dhclk_t *c, uint64_t written, int64_t 
 
 /* Times that never go back, across snapshots: a new snapshot moves the anchor, and extrapolating at the nominal rate from it can
    land a little before the last answer. *last is the largest value so far. Not thread safe: one thread owns a value, the IOProc
-   thread of the stream (or the caller holds its own lock). */
+   thread of the stream (or the caller holds its own lock). Feed them only results with rc 0: a saturated dhclk_host_of (0 or
+   UINT64_MAX) or dhclk_sample_at pins the value for good. */
 static inline uint64_t dhclk_mono(uint64_t *last, uint64_t h)
 {
 	if (h > *last) *last = h;

@@ -49,6 +49,9 @@ if (HAVE_DARLINGHOST_AUDIO)
     if (HAVE_PIPEWIRE_AUDIO)
         message(FATAL_ERROR "HAVE_DARLINGHOST_AUDIO and HAVE_PIPEWIRE_AUDIO are exclusive")
     endif ()
+    if (DARLING_PPC)
+        message(FATAL_ERROR "HAVE_DARLINGHOST_AUDIO and DARLING_PPC are exclusive: the ppc slice would keep the pulse backend")
+    endif ()
     # Left out while it is on, until the A3 work: pulse, the block and tap sources (Foundation and libobjc), the Linux-only
     # ProgramIdentity. So Foundation is no dependency either.
     list(FILTER coreaudio_fw_sources EXCLUDE REGEX "^pulse/|AudioObjectListenerBlocks|AudioHardwareTapping|CATapDescription|ProgramIdentity")

@@ -1,6 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
-# tests/coreaudio/dhclk.sh [--mutants]: proves src/CoreAudio/CoreAudio/darlinghost/DHClock.h. Makes dhclk_cases.h with dhclk_gen.py, builds dhclk_test.c for the host architecture, for the other one (if the host runs it), under ASan+UBSan, and the header as C++,
+# tests/coreaudio/dhclk.sh [--mutants]: proves src/CoreAudio/CoreAudio/darlinghost/DHClock.h. Makes dhclk_cases.h with dhclk_gen.py,
+# builds dhclk_test.c for the host architecture, for the other one (if the host runs it), under ASan+UBSan, and the header as C++,
 # and runs them. --mutants: also breaks a scratch copy of the header four ways and expects the test to fail each time.
 # Host program: no Darling needed. Exits 1 if anything failed.
 set -uo pipefail
@@ -32,6 +33,12 @@ if [ "${1:-}" = --mutants ]; then
 	mutant "consumed above written accepted" 's/if (c->consumed > written) return -1;//'
 	mutant "host time may go back" 's/if (h > \*last) \*last = h;/*last = h;/'
 	mutant "sample time may go back" 's/if (v > \*last) \*last = v;/*last = v;/'
+	mutant "upper bound off by one" 's/q > (uint64_t)INT64_MAX - (uint64_t)f/q > (uint64_t)INT64_MAX - (uint64_t)f + 1/'
+	mutant "lower bound off by one" 's/q > (uint64_t)f - (uint64_t)INT64_MIN/q >= (uint64_t)f - (uint64_t)INT64_MIN/'
+	mutant "carry dropped in the round-up" 's/if (up \&\& rem \&\& ++q.lo == 0) q.hi++;/if (up \&\& rem) ++q.lo;/'
+	mutant "set writes before its check" 's/if (!rate || !numer/c->frames = f; c->ticks = t; if (!rate || !numer/'
+	mutant "mono truncated to 32 bits" 's/if (h > \*last) \*last = h;/if ((uint32_t)h > (uint32_t)*last) *last = (uint32_t)h;/'
+	mutant "mono compared as signed" 's/if (h > \*last) \*last = h;/if ((int64_t)h > (int64_t)*last) *last = h;/'
 	mutant "truncated 32-bit half" 's/return (uint64_t)hi << 32 | lo;/return lo;/'
 fi
 exit $bad

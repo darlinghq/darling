@@ -29,7 +29,7 @@ static int readg(dhclk_t *c, uint64_t t, uint64_t f, uint64_t k, uint32_t r, uin
 
 static const struct {
 	uint64_t t, f, k; uint32_t r, n, d, gn, gd; uint64_t h; int64_t s; uint64_t w;
-	int valid; int64_t sample; int sample_rc; uint64_t host; int host_rc; int64_t next; int next_rc; int pad;
+	int valid; int64_t sample; int sample_rc; uint64_t host; int host_rc; int64_t next; int next_rc;
 } cases[] = {
 #include "dhclk_cases.h"
 };
@@ -149,6 +149,29 @@ static void known(void)
 		dhclk_mono(&hl, h1);
 		CHECK("anchor back: host raw goes back", h2 < h1, 1);
 		CHECK("anchor back: host time held", dhclk_mono(&hl, h2) == h1, 1);
+	}
+	// bounds of the result, the carry of the round-up, and a snapshot that is refused changing nothing
+	CHECK("set top", set(&c, 0, INT64_MAX, 0, 1000000000u, 1, 1), 0);
+	rc = dhclk_sample_at(&c, 1, &s); CHECK("one frame above INT64_MAX saturates: rc", rc, 1);
+	CHECK("one frame above INT64_MAX saturates: value", s, INT64_MAX);
+	rc = dhclk_sample_at(&c, 0, &s); CHECK("INT64_MAX exactly: rc", rc, 0);
+	CHECK("INT64_MAX exactly: value", s, INT64_MAX);
+	CHECK("set carry", set(&c, 16769767339735956014ull, 5, 0, 1100000000u, 1, 1), 0);
+	s = 7; rc = dhclk_sample_at(&c, 0, &s); CHECK("round-up to 2^64 saturates: rc", rc, 1);
+	CHECK("round-up to 2^64 saturates: value", s, INT64_MIN);
+	CHECK("set bottom", set(&c, (uint64_t)1 << 63, 0, 0, 1000000000u, 1, 1), 0);
+	rc = dhclk_sample_at(&c, 0, &s); CHECK("INT64_MIN exactly: rc", rc, 0);
+	CHECK("INT64_MIN exactly: value", s, INT64_MIN);
+	CHECK("set keep", set(&c, 11, 22, 3, 48000, 1, 1), 0);
+	CHECK("refused: rate 0", set(&c, 99, 98, 0, 0, 1, 1), -1);
+	CHECK("refused: consumed above frames", set(&c, 99, 98, 99, 48000, 1, 1), -1);
+	CHECK("refused: T too large", setg(&c, UINT64_MAX, 98, 0, 48000, 0xffffffffu, 1, 1, 0xffffffffu), -1);
+	CHECK("refused: changed nothing", c.ticks == 11 && c.frames == 22 && c.consumed == 3 && c.rate == 48000, 1);
+	{	// host times above 2^63, and above 2^32
+		uint64_t last = 1;
+		CHECK("mono above 2^32", dhclk_mono(&last, (uint64_t)1 << 33) == ((uint64_t)1 << 33), 1);
+		CHECK("mono above 2^63", dhclk_mono(&last, ((uint64_t)1 << 63) + 5) == ((uint64_t)1 << 63) + 5, 1);
+		CHECK("mono below it holds", dhclk_mono(&last, 5) == ((uint64_t)1 << 63) + 5, 1);
 	}
 	{
 		dhclk_u128 q; uint64_t r = dhclk_div(dhclk_mul(UINT64_MAX, UINT64_MAX), UINT64_MAX, &q);

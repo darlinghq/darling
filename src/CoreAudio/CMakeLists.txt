@@ -5,10 +5,15 @@ remove_sdk_framework(AudioToolbox)
 remove_sdk_framework(AudioUnit)
 remove_sdk_framework(CoreAudio)
 
+# The libdarlinghost backend replaces PulseAudio (see CoreAudio/CMakeLists.txt, which declares the same option for builds of that directory alone).
+option(HAVE_DARLINGHOST_AUDIO "Build CoreAudio over libdarlinghost instead of PulseAudio" OFF)
+
 add_definitions(-DENABLE_PULSEAUDIO)
 
 find_package(FFmpeg REQUIRED)
-find_package(PulseAudio REQUIRED)
+if (NOT HAVE_DARLINGHOST_AUDIO)
+	find_package(PulseAudio REQUIRED)
+endif ()
 
 include_directories(
 	${FFMPEG_INCLUDE_DIR}
@@ -23,7 +28,9 @@ wrap_elf(avformat libavformat.so OPTIONAL darling_avformat_available)
 wrap_elf(avutil libavutil.so OPTIONAL darling_avutil_available)
 wrap_elf(swscale libswscale.so OPTIONAL darling_swscale_available)
 #wrap_elf(asound libasound.so)
-wrap_elf(pulse libpulse.so)
+if (NOT HAVE_DARLINGHOST_AUDIO)
+	wrap_elf(pulse libpulse.so)
+endif ()
 
 set(FRAMEWORK_AUDIOTOOLBOX_VERSION "A")
 set(FRAMEWORK_AUDIOUNIT_VERSION "A")
