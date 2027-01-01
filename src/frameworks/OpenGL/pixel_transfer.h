@@ -59,6 +59,26 @@ static inline void unpack422Row(uint8_t *bgra, const uint8_t *packed, size_t wid
     }
 }
 
+// The same without a conversion: G is the luma, B is Cb and R is Cr. width is even.
+static inline void unpackRaw422Row(uint8_t *bgra, const uint8_t *packed, size_t width, int lumaFirst) {
+    for (size_t x = 0; x < width; x++, bgra += 4) {
+        const uint8_t *pair = packed + x / 2 * 4;
+        bgra[0] = pair[lumaFirst];
+        bgra[1] = packed[2 * x + !lumaFirst];
+        bgra[2] = pair[2 + lumaFirst];
+        bgra[3] = 255;
+    }
+}
+
+static inline void packRaw422Row(uint8_t *packed, const uint8_t *bgra, size_t width, int lumaFirst) {
+    for (size_t x = 0; x + 1 < width; x += 2, packed += 4, bgra += 8) {
+        packed[!lumaFirst] = bgra[1];
+        packed[2 + !lumaFirst] = bgra[5];
+        packed[lumaFirst] = (uint8_t) ((bgra[0] + bgra[4]) / 2);
+        packed[2 + lumaFirst] = (uint8_t) ((bgra[2] + bgra[6]) / 2);
+    }
+}
+
 static inline uint8_t clampChroma(int value) {
     value = (value + 128 * 256) >> 8;
     return (uint8_t) (value < 0 ? 0 : value > 255 ? 255 : value);

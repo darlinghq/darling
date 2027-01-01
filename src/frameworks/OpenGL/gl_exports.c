@@ -5688,11 +5688,12 @@ void glCopyTexImage1D(GLenum a0, GLint a1, GLenum a2, GLint a3, GLint a4, GLsize
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glCopyTexImage2D(GLenum a0, GLint a1, GLenum a2, GLint a3, GLint a4, GLsizei a5, GLsizei a6, GLint a7);
 void glCopyTexImage2D(GLenum a0, GLint a1, GLenum a2, GLint a3, GLint a4, GLsizei a5, GLsizei a6, GLint a7) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLint, GLenum, GLint, GLint, GLsizei, GLsizei, GLint)) GL_REAL(299))(a0, a1, a2, a3, a4, a5, a6, a7);
+    override_glCopyTexImage2D(a0, a1, a2, a3, a4, a5, a6, a7);
     GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();

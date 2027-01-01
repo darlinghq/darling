@@ -351,7 +351,8 @@ static void gli_copy_tex_image1D(GLIContext rend, GLenum a0, GLint a1, GLenum a2
 }
 static void gli_copy_tex_image2D(GLIContext rend, GLenum a0, GLint a1, GLenum a2, GLint a3, GLint a4, GLsizei a5, GLsizei a6, GLint a7) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLint, GLenum, GLint, GLint, GLsizei, GLsizei, GLint)) gli_host(54))(a0, a1, a2, a3, a4, a5, a6, a7);
+    extern void override_glCopyTexImage2D(GLenum, GLint, GLenum, GLint, GLint, GLsizei, GLsizei, GLint);
+    override_glCopyTexImage2D(a0, a1, a2, a3, a4, a5, a6, a7);
     GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (acquired == 2)
         gl_release_transient();

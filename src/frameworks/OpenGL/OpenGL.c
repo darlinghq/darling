@@ -3650,6 +3650,7 @@ void glFinishRenderAPPLE(void) {
     X(glReadPixels) \
     X(glGetTexImage) \
     X(glGetError) \
+    X(glCopyTexImage2D) \
     X(glColorTable) \
     X(glColorSubTable) \
     X(glGetColorTable) \
@@ -3721,6 +3722,9 @@ CGL_HOST_GL_CALL(GLsync, glFenceSync, (GLenum condition, GLbitfield flags), (con
 CGL_HOST_GL_CALL_VOID(glDeleteTextures, (GLsizei n, const GLuint *textures), (n, textures))
 CGL_HOST_GL_CALL_VOID(glBindTexture, (GLenum target, GLuint texture), (target, texture))
 CGL_HOST_GL_CALL(GLenum, glGetError, (void), ())
+CGL_HOST_GL_CALL_VOID(glCopyTexImage2D, (GLenum target, GLint level, GLenum internalFormat, GLint x, GLint y,
+                                         GLsizei width, GLsizei height, GLint border),
+                      (target, level, internalFormat, x, y, width, height, border))
 CGL_HOST_GL_CALL_VOID(glTexImage1D, (GLenum target, GLint level, GLint internalFormat, GLsizei width, GLint border,
                                      GLenum format, GLenum type, const GLvoid *pixels),
                       (target, level, internalFormat, width, border, format, type, pixels))
@@ -4249,7 +4253,7 @@ static int packed422Type(GLenum type) {
 
 // Whether the host may not know what to do with a transfer. Everything else costs a program only this check.
 static int needsPixelStage(GLenum format, GLenum type) {
-    return __builtin_expect(format == GL_YCBCR_422_APPLE || packed422Type(type), 0);
+    return __builtin_expect(format == GL_YCBCR_422_APPLE || format == GL_RGB_422_APPLE || packed422Type(type), 0);
 }
 
 // Pixel store state that a transfer between a surface plane and a texture
@@ -4558,7 +4562,9 @@ static const char *version_vendor_text(const char *version) {
 
 // The extensions of the list that this framework provides itself, whatever the host has.
 static int providedHere(const char *name) {
-    return !strcmp(name, "GL_APPLE_client_storage") || !strcmp(name, "GL_APPLE_ycbcr_422");
+    return !strcmp(name, "GL_APPLE_client_storage") || !strcmp(name, "GL_APPLE_ycbcr_422")
+        // OpenGL ES hosts lack some of the functions that take these
+        || (!cgl_gles_mode && !strcmp(name, "GL_APPLE_rgb_422"));
 }
 
 static int host_list_has(const char *list, const char *name) {
@@ -4671,6 +4677,10 @@ static struct cgl_profile_strings *makeProfileStrings(CGLContextObj context) {
         GLint hostCount = 0;
         host_glGetIntegerv(GL_NUM_EXTENSIONS, &hostCount);
         for (size_t i = 0; i < count; i++) {
+            if (providedHere(core_extensions[i])) {
+                strings->core_list[strings->core_count++] = core_extensions[i];
+                continue;
+            }
             for (GLint j = 0; j < hostCount; j++) {
                 const char *name = (const char *) host_glGetStringi(GL_EXTENSIONS, (GLuint) j);
                 if (name && strcmp(name, core_extensions[i]) == 0) {
@@ -5899,8 +5909,8 @@ static CGLError texImageIOSurface2D(CGLContextObj ctx, GLenum target, GLenum int
     // The packed 4:2:2 formats go into RGB textures only (the combinations that CGLIOSurface.h lists); macOS 10.14.4 and
     // 26.7.3 return this error for others, and for GL_YCBCR_422_APPLE in a core context, which does not have it.
     if (needsPixelStage(format, type)
-        && (format != GL_YCBCR_422_APPLE || ctx->profile != 0 || !packed422Type(type)
-            || (internal_format != GL_RGB && internal_format != GL_RGB8)))
+        && ((format == GL_YCBCR_422_APPLE ? ctx->profile != 0 : format != GL_RGB_422_APPLE || width % 2 != 0)
+            || !packed422Type(type) || (internal_format != GL_RGB && internal_format != GL_RGB8)))
         return kCGLBadValue;
 
     void *pixels;
@@ -8057,6 +8067,10 @@ void override_glCompressedTexImage2DARB(GLenum target, GLint level, GLenum inter
 // leaves the conversion to the implementation. Uploads take BT.601 studio range here, as CoreVideo's 4:2:2 buffers do
 // and as macOS does.
 // https://registry.khronos.org/OpenGL/extensions/APPLE/APPLE_ycbcr_422.txt
+//
+// GL_APPLE_rgb_422: the same with GL_RGB_422_APPLE, but nothing is converted. G holds the luma, B Cb and R Cr, for a
+// shader of the program to work with.
+// https://registry.khronos.org/OpenGL/extensions/APPLE/APPLE_rgb_422.txt
 
 // The pixel store state that a transfer uses
 struct transfer_state {
@@ -8089,7 +8103,7 @@ static void setTransferState(int pack, int dimensions, const struct transfer_sta
 // not NULL) in place of the program's pixels, and call endPixelStage or finishRead.
 struct pixel_stage {
     uint8_t *bytes;  // the image as the host reads or writes it, without gaps
-    int pack, dimensions, lumaFirst, failed;
+    int pack, dimensions, lumaFirst, raw, failed;
     size_t width, height, depth;
     struct pixel_layout layout;
     struct transfer_state saved;
@@ -8114,7 +8128,11 @@ static void copyStageRows(const struct pixel_stage *stage, uint8_t *memory) {
     for (size_t z = 0; z < stage->depth; z++) {
         for (size_t y = 0; y < stage->height; y++, bytes += stage->width * 4) {
             uint8_t *row = memory + z * stage->layout.image + y * stage->layout.row;
-            if (stage->pack)
+            if (stage->raw && stage->pack)
+                packRaw422Row(row, bytes, stage->width, stage->lumaFirst);
+            else if (stage->raw)
+                unpackRaw422Row(bytes, row, stage->width, stage->lumaFirst);
+            else if (stage->pack)
                 // QUIRK: readbacks give full-range values, although uploads take studio range: a red pixel is read as
                 // luma 76 and not 81. Not documented (the extension leaves both conversions open). Evidence: black-box
                 // observation on macOS 10.14.4, 26.7.3 (Apple Software Renderer) and 27.3 (also an Apple GPU), tier 2,
@@ -8174,7 +8192,8 @@ static int beginPixelStage(struct pixel_stage *stage, int pack, int dimensions, 
     // GL_INVALID_OPERATION.
     if ((*format == GL_YCBCR_422_APPLE && context->profile != 0) || pixelDatumSize(*type) == 0)
         return raiseGLError(GL_INVALID_ENUM);
-    if (*format != GL_YCBCR_422_APPLE || !packed422Type(*type))
+    if ((*format != GL_YCBCR_422_APPLE && *format != GL_RGB_422_APPLE) || !packed422Type(*type)
+        || (*format == GL_RGB_422_APPLE && width > 0 && width % 2 != 0))
         return raiseGLError(GL_INVALID_OPERATION);
 
     stage->pack = pack;
@@ -8187,6 +8206,7 @@ static int beginPixelStage(struct pixel_stage *stage, int pack, int dimensions, 
 #endif
     if (stage->saved.swapBytes)
         stage->lumaFirst = !stage->lumaFirst;
+    stage->raw = *format == GL_RGB_422_APPLE;
     *format = GL_BGRA;
     *type = GL_UNSIGNED_BYTE;
     const struct pixel_store *store = &stage->saved.store;
@@ -8247,6 +8267,12 @@ static int isProxyTexture(GLenum target) {
         || target == GL_PROXY_TEXTURE_1D_ARRAY || target == GL_PROXY_TEXTURE_2D_ARRAY;
 }
 
+// GL_RGB_RAW_422_APPLE leaves it to the implementation how the values are kept. They are kept as GL_RGB8, which is also
+// what macOS' software renderer says it uses.
+static GLint hostInternalFormat(GLint internalFormat) {
+    return internalFormat == GL_RGB_RAW_422_APPLE ? GL_RGB8 : internalFormat;
+}
+
 // Makes an upload of an image of width x height x depth pixels, call being the host's function with pixels as its last
 // argument.
 #define STAGED_UPLOAD(dimensions, width, height, depth, call) \
@@ -8282,13 +8308,15 @@ static int isProxyTexture(GLenum target) {
 void override_glTexImage1D(GLenum target, GLint level, GLint internalFormat, GLsizei width, GLint border,
                            GLenum format, GLenum type, const GLvoid *pixels) {
     STAGED_UPLOAD(1, isProxyTexture(target) ? 0 : width, 1, 1,
-                  host_glTexImage1D(target, level, internalFormat, width, border, format, type, pixels));
+                  host_glTexImage1D(target, level, hostInternalFormat(internalFormat), width, border, format, type,
+                                    pixels));
 }
 
 void override_glTexImage3D(GLenum target, GLint level, GLint internalFormat, GLsizei width, GLsizei height,
                            GLsizei depth, GLint border, GLenum format, GLenum type, const GLvoid *pixels) {
     STAGED_UPLOAD(3, isProxyTexture(target) ? 0 : width, height, depth,
-                  host_glTexImage3D(target, level, internalFormat, width, height, depth, border, format, type, pixels));
+                  host_glTexImage3D(target, level, hostInternalFormat(internalFormat), width, height, depth, border,
+                                    format, type, pixels));
 }
 
 void override_glTexSubImage1D(GLenum target, GLint level, GLint x, GLsizei width, GLenum format, GLenum type,
@@ -8334,6 +8362,12 @@ void override_glGetTexImage(GLenum target, GLint level, GLenum format, GLenum ty
     glGetTexLevelParameteriv(target, level, GL_TEXTURE_DEPTH, &depth);
     STAGED_READ(target == GL_TEXTURE_1D ? 1 : target == GL_TEXTURE_3D || target == GL_TEXTURE_2D_ARRAY ? 3 : 2,
                 width, height, depth, host_glGetTexImage(target, level, format, type, pixels));
+}
+
+void override_glCopyTexImage2D(GLenum target, GLint level, GLenum internalFormat, GLint x, GLint y, GLsizei width,
+                               GLsizei height, GLint border) {
+    host_glCopyTexImage2D(target, level, (GLenum) hostInternalFormat((GLint) internalFormat), x, y, width, height,
+                          border);
 }
 
 // The imaging subset (GL_ARB_imaging) takes the packed formats as well. Hosts without it have none of these functions.
@@ -8516,7 +8550,8 @@ static void texImage2D(GLenum target, GLint level, GLint internalFormat, GLsizei
 void override_glTexImage2D(GLenum target, GLint level, GLint internalFormat, GLsizei width, GLsizei height,
                              GLint border, GLenum format, GLenum type, const GLvoid *pixels) {
     STAGED_UPLOAD(2, isProxyTexture(target) ? 0 : width, height, 1,
-                  texImage2D(target, level, internalFormat, width, height, border, format, type, pixels));
+                  texImage2D(target, level, hostInternalFormat(internalFormat), width, height, border, format, type,
+                             pixels));
 }
 
 CGLError CGLSetDrawableRefreshRate(CGLContextObj context, uint32_t millihertz) {
