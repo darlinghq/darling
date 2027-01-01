@@ -189,7 +189,7 @@ static void test_ids(void)
 	check(SYS(355, guest(rnd), 16, 0, 0, 0, 0) == 16 && SYS(158, 0, 0, 0, 0, 0, 0) == 0, "getrandom and sched_yield");
 }
 
-// capget is 184 and capset 185 on i386. Their structs hold only 32-bit fields, so the guest's are the host's.
+// capget is 184 and capset 185 on i386. Their structs hold only 32-bit fields: the guest's layout is the host's.
 static void test_caps(void)
 {
 	struct __user_cap_header_struct* hdr = (void*)gbuf(sizeof(*hdr));
@@ -205,6 +205,15 @@ static void test_caps(void)
 	check(SYS(184, guest(hdr), guest(data), 0, 0, 0, 0) == -EINVAL, "capget rejects an invalid version");
 	hdr->version = 1;
 	check(SYS(185, guest(hdr), guest(data), 0, 0, 0, 0) == -EINVAL, "capset rejects an invalid version");
+
+	struct __user_cap_header_struct query = { 1, 0 };
+	hdr->version = 1;
+	check(syscall(SYS_capget, &query, NULL) == 0 && SYS(184, guest(hdr), 0, 0, 0, 0, 0) == 0 &&
+		hdr->version == query.version, "capget without data reports the host's version");
+	hdr->version = _LINUX_CAPABILITY_VERSION_1;
+	memset(data, 0xee, 2 * sizeof(*data));
+	check(SYS(184, guest(hdr), guest(data), 0, 0, 0, 0) == 0 && !memcmp(data, host, sizeof(*data)) &&
+		data[1].effective == 0xeeeeeeeeu, "a version 1 capget writes one element");
 
 	fflush(stdout);
 	pid_t pid = fork();
@@ -694,6 +703,17 @@ static void test_bounds(void)
 		return;
 	}
 	memset(above, 0x55, page);
+	struct __user_cap_header_struct* cap = (void*)gbuf(sizeof(*cap));
+	cap->version = _LINUX_CAPABILITY_VERSION_3;
+	*(uint32_t*)(uintptr_t)0xfffffffcu = _LINUX_CAPABILITY_VERSION_3; // a header whose pid is above 4 GiB
+	check(SYS(184, guest(cap), 0xfffffff8u, 0, 0, 0, 0) == -EFAULT && SYS(185, guest(cap), 0xfffffff8u, 0, 0, 0, 0) == -EFAULT,
+		"capget and capset with data that crosses 4 GiB are EFAULT");
+	check(SYS(184, 0xfffffffcu, 0, 0, 0, 0, 0) == -EFAULT && SYS(185, 0xfffffffcu, guest(cap), 0, 0, 0, 0) == -EFAULT,
+		"and with a header that crosses");
+	size_t kept = 0;
+	while (kept < page && above[kept] == 0x55)
+		kept++;
+	check(kept == page, "capget leaves the host memory above 4 GiB alone");
 	uint32_t too_long = 2 * page, near_end = 0xffffffe0u;
 	int zero = open("/dev/zero", O_RDONLY), p[2];
 	pipe(p);
