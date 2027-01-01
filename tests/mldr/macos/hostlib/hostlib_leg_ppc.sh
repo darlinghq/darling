@@ -46,11 +46,57 @@ ppc_build_host() { # OUT [extra cc flags for trivial.c] [extra -D for ppcg_host.
 		done
 		cc -arch "$HOST_ARCH" -O2 -Wno-missing-field-initializers -c -o "$out/o/gen_trivial.o" "$HERE/gen/trivial.c"
 		cc -arch "$HOST_ARCH" -O2 $tdef -c -o "$out/o/trivial.o" "$HERE/trivial.c"
-		objs+=("$out/o/gen_trivial.o" "$out/o/trivial.o")
+		cc -arch "$HOST_ARCH" -O2 -Wno-missing-field-initializers -c -o "$out/o/gen_m68k.o" "$ROOT/src/startup/mldr/emu/hostlib/gen/m68k_bridge.c"
+		cc -arch "$HOST_ARCH" -O2 -Wall -Wextra ${M68K_FLAT_FLAGS[@]+"${M68K_FLAT_FLAGS[@]}"} -c -o "$out/o/m68k_fake.o" "$HERE/m68k_fake.c"
+		objs+=("$out/o/gen_trivial.o" "$out/o/trivial.o" "$out/o/gen_m68k.o" "$out/o/m68k_fake.o")
 	fi
 	c++ -arch "$HOST_ARCH" -o "$out/ppcg_host" "${objs[@]}" "$PPC_LIBS/darwin_ppc.cpp.o" "$PPC_LIBS/libdolphin-ppc.a" \
 		"$FMT_DIR/libfmt.dylib" -Wl,-rpath,"$FMT_DIR"
 	codesign -s - -f "$out/ppcg_host" 2> /dev/null
+}
+
+# The classic lane's header, when there is one (M68K_BRIDGE_INC, or the tree's own): the stand-in is then built against it.
+M68K_FLAT_FLAGS=()
+if [ -n "${M68K_BRIDGE_INC:-}" ] && [ -f "$M68K_BRIDGE_INC/m68k_bridge_flat.h" ]; then M68K_FLAT_FLAGS=(-DM68K_FLAT_H -I"$M68K_BRIDGE_INC")
+elif [ -f "$ROOT/src/startup/mldr/emu/m68k/macos/m68k_bridge_flat.h" ]; then M68K_FLAT_FLAGS=(-DM68K_FLAT_H -I"$ROOT/src/startup/mldr/emu/m68k/macos"); fi
+
+# The second table: a ppc guest calls all eleven functions of m68k_bridge through the real stub (m68k_stub.sh), the stand-in answers
+# them and logs them, and the guest's output and the call log must equal those of the same guest natively; then the numbers no
+# table owns. Args: the bridge host, the ppc tool prefix, the guest ppc flags.
+leg_ppc_m68k() {
+	local H="$1" T="$2" PZ="$3" o="$D/ppc/m68k" core
+	mkdir -p "$o"
+	cc_host -dynamiclib -o "$o/libm68k_bridge.dylib" "$HERE/m68k_fake.c"
+	cc_host -DHG_ARCH_H='"hostlib_guest_native.h"' -I"$HERE" -o "$o/guest_native" "$HERE/m68k_guest.c" "$o/libm68k_bridge.dylib"
+	M68K_FAKE_LOG="$o/calls.golden" "$o/guest_native" > "$o/golden.txt"
+	[ "$(cat "$o/golden.txt" "$o/calls.golden" | wc -l | tr -d " ")" = 44 ] || { bad "m68k: the native golden has the wrong size"; return; }
+	local stub; stub="$(LD64="$T-ld" bash "$HERE/m68k_stub.sh" "$o/stub")"
+	"$T-gcc" -O2 -fPIC -fno-common -fno-stack-protector -ffreestanding -fno-builtin -nostdinc -Wall -Wextra -Werror \
+		-DHG_ARCH_H='"hostlib_guest_ppc.h"' -I"$HERE" -c -o "$o/guest.o" "$HERE/m68k_guest.c"
+	"$T-ld" -arch ppc -macosx_version_min 10.6 -e start -pagezero_size "$PZ" -o "$o/guest" "$D/ppc/crt.o" "$o/guest.o" "$stub"
+	{ cat "$o/golden.txt"; printf '%s\n' 'fault: past the eleven rc=fffffff8 out=00000000' 'fault: no such library rc=fffffff8 out=00000000' \
+		'fault: end of library 1 rc=fffffff8 out=00000000' 'the provider was not run rc=00000001 out=00000000'; } > "$o/want.txt"
+	{ cat "$o/calls.golden"; printf '%s\n' 'm68kb_clock_sync 7e57c0de' 'm68kb_clock_sync 7e57c0de'; } > "$o/want_calls.txt"
+	for core in ${CORES:-interpreter cached jit}; do
+		local st=0
+		rm -f "$o/calls.$core"
+		M68K_FAKE_LOG="$o/calls.$core" DARLING_PPC_CORE=$core bound "$H" --dylib /usr/lib/libm68k_bridge.dylib="$stub" "$o/guest" > "$o/out.$core" 2> "$o/err.$core" || st=$?
+		if [ "$st" = 0 ] && cmp -s "$o/out.$core" "$o/want.txt"; then ok "m68k_bridge $core: all eleven functions, outs and error results equal the native golden; the unowned numbers are HL_E_FAULT"
+		else bad "m68k_bridge $core: status $st; diff: $(diff "$o/want.txt" "$o/out.$core" | head -6 | tr '\n' '|')"; fi
+		cmp -s "$o/calls.$core" "$o/want_calls.txt" && ok "m68k_bridge $core: the provider got the same arguments, in the same order, and no call for an unowned number" \
+			|| bad "m68k_bridge $core: the call log differs: $(diff "$o/want_calls.txt" "$o/calls.$core" | head -6 | tr '\n' '|')"
+	done
+	# a stub that carries another table's hash is refused, also when its functions are right
+	python3 -I - "$stub" "$o/libm68k_other.dylib" "$(bash -c "head -1 '$DUMP' | cut -d' ' -f2")" "$(head -1 "$o/stub/m68k_bridge.dump" | cut -d' ' -f2)" <<'PY'
+import sys
+d = open(sys.argv[1], "rb").read()
+mine, other = bytes.fromhex(sys.argv[4]), bytes.fromhex(sys.argv[3])
+assert d.count(mine) == 1
+open(sys.argv[2], "wb").write(d.replace(mine, other))
+PY
+	local st=0
+	bound "$H" --dylib /usr/lib/libm68k_bridge.dylib="$o/libm68k_other.dylib" "$o/guest" > /dev/null 2> "$o/err.other" || st=$?
+	[ "$st" = 70 ] && grep -q "does not match" "$o/err.other" && ok "m68k_bridge: a stub with the other table's hash exits 70" || bad "m68k_bridge: other hash: status $st, $(head -c 200 "$o/err.other")"
 }
 
 leg_ppc() {
@@ -165,6 +211,7 @@ PY
 	bound "$H" $dl "$o/guest_own" > /dev/null 2> "$o/err.own" || st=$?
 	[ "$st" = 70 ] && grep -q "outside a library of its install name" "$o/err.own" && ok "ppc: a main program that carries the table's hash exits 70, with the real library loaded too" \
 		|| bad "ppc: main program with the table's hash: status $st, $(head -c 200 "$o/err.own")"
+	leg_ppc_m68k "$H" "$T" "$PZ"
 	st=0
 	bound "$o/plain/ppcg_host" "$o/notrap" > /dev/null 2> "$o/err.notrap" || st=$?
 	[ "$st" = 0 ] && ok "ppc: a host without the flag runs a guest that does not trap" || bad "ppc: notrap guest on the plain host: status $st"

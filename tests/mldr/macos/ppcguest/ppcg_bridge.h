@@ -33,8 +33,9 @@ static int bridge_check(const void *host, uint64_t len, int acc) { return hl_pin
 /* The tables this host opens (the only place that knows how many there are). A production open step is the provider's
  * own, not written yet: HL_BRIDGE refuses to open without one. */
 #if defined(HL_BRIDGE_TEST)
-extern const struct emu_hl_library emu_hl_lib_trivial;
-static const struct hl_table g_tables[] = { { HL_LIB_TEST_TRIVIAL, &emu_hl_lib_trivial, NULL } };
+extern const struct emu_hl_library emu_hl_lib_trivial, emu_hl_lib_m68k_bridge;
+static const struct hl_table g_tables[] = { { HL_LIB_TEST_TRIVIAL, &emu_hl_lib_trivial, NULL },
+					    { HL_LIB_M68K_BRIDGE, &emu_hl_lib_m68k_bridge, NULL } }; /* the stand-in m68k_fake.c answers it */
 #else
 extern const struct emu_hl_library emu_hl_lib_libdarlinghost;
 static const struct hl_table g_tables[] = { { HL_LIB_LIBDARLINGHOST, &emu_hl_lib_libdarlinghost, NULL } };

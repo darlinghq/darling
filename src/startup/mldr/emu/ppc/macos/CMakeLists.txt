@@ -27,7 +27,8 @@ if (PPCG_HOST_BRIDGE_TEST OR "$ENV{PPCG_HOST_BRIDGE_TEST}" STREQUAL "1")
 	set(PPCG_HL_DIR ${PPCG_MLDR_DIR}/hostlib)
 	set(PPCG_HL_TEST_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../../tests/mldr/macos/hostlib")
 	target_sources(ppcg_host PRIVATE ${PPCG_HL_DIR}/hl_flat.c ${PPCG_HL_DIR}/hl_abi.c ${PPCG_HL_DIR}/hl_host.c ${PPCG_HL_DIR}/hl_bind.c
-		${PPCG_HL_TEST_DIR}/gen/trivial.c ${PPCG_HL_TEST_DIR}/trivial.c)
-	set_source_files_properties(${PPCG_HL_TEST_DIR}/gen/trivial.c PROPERTIES COMPILE_OPTIONS -Wno-missing-field-initializers)
+		${PPCG_HL_TEST_DIR}/gen/trivial.c ${PPCG_HL_TEST_DIR}/trivial.c
+		${CMAKE_CURRENT_SOURCE_DIR}/../../hostlib/gen/m68k_bridge.c ${PPCG_HL_TEST_DIR}/m68k_fake.c)
+	set_source_files_properties(${PPCG_HL_TEST_DIR}/gen/trivial.c ${CMAKE_CURRENT_SOURCE_DIR}/../../hostlib/gen/m68k_bridge.c PROPERTIES COMPILE_OPTIONS -Wno-missing-field-initializers)
 	target_compile_definitions(ppcg_host PRIVATE HL_BRIDGE_TEST)
 endif()

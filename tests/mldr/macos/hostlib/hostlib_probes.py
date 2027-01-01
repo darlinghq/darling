@@ -164,6 +164,13 @@ MUT = [
  ("the stubs trap with the first library's numbers", M + "hostlib-stubgen.py", "        nr = base + slot", "        nr = BASE + slot", "host_legs.sh", "does not trap with its library's first number"),
  ("hl_dump gives every library the first base", M + "hl_dump.c", 'printf("base 0x%08x\\n", HL_LIB_BASE(HL_LIB_INDEX))', 'printf("base 0x%08x\\n", HL_NR_BASE)', "host_legs.sh", "the test library (index 14) does not start"),
  ("the checker accepts 4097 functions", T + "/hostlib_gen_check.py", "if len(names) > span:", "if len(names) > span + 1:", "gen_check_test.sh", "4097 functions were accepted"),
+ # the m68k_bridge table, through a ppc guest
+ ("m68k_bridge: two rows swapped (run and set_address_bits)", "src/startup/mldr/emu/hostlib/gen/m68k_bridge.c", "\t{ 434 /* m68kb_run */, 6, 2, 1 },\n\t{ 444 /* m68kb_set_address_bits */, 7, 3, 1 },\n", "\t{ 434 /* m68kb_run */, 7, 3, 1 },\n\t{ 444 /* m68kb_set_address_bits */, 6, 2, 1 },\n", "hostlib_run.sh", "FAIL: m68k_bridge interpreter"),
+ ("m68k_bridge: an out marked as in (create's handle)", "src/startup/mldr/emu/hostlib/gen/m68k_bridge.c", "\t{ 6, EMU_HL_A_OUT, 0 },\n\t{ 2, EMU_HL_A_OUT, 0 },\n", "\t{ 6, EMU_HL_A_IN, 0 },\n\t{ 2, EMU_HL_A_OUT, 0 },\n", "hostlib_run.sh", "FAIL: m68k_bridge interpreter"),
+ ("m68k_bridge: one argument fewer (create)", "src/startup/mldr/emu/hostlib/gen/m68k_bridge.c", "{ EMU_HL_FUNCTION, 0, 1, 1, 6,", "{ EMU_HL_FUNCTION, 0, 1, 1, 5,", "hostlib_run.sh", "m68k_bridge interpreter"),
+ ("m68k_bridge: the table starts at the wrong number", M + "hl_slots.h", "#define HL_LIB_M68K_BRIDGE 1u", "#define HL_LIB_M68K_BRIDGE 2u", "hostlib_run.sh", "m68k_bridge does not start at 0x44421000"),
+ ("m68k_bridge: the stubs trap from the first library's numbers", M + "hostlib-stubgen.py", "        nr = base + slot", "        nr = BASE + slot", "hostlib_run.sh", "FAIL: m68k_bridge interpreter"),
+ ("m68k_bridge: the out of an error result is not written back", M + "hl_flat.c", "\tint32_t rc = call8(fn, v);\n", "\tint32_t rc = call8(fn, v);\n\tif (rc < 0) return rc;\n", "hostlib_run.sh", "FAIL: m68k_bridge interpreter"),
 ]
 
 def sh(cmd, env, cwd):

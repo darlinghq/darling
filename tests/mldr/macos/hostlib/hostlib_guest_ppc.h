@@ -28,7 +28,7 @@ static void hg_write(int fd, const void *p, unsigned n) { hg_sc3(4, fd, (long)p,
 
 /* Every register but r0 and r3, all of CR, XER, CTR and LR must survive a raw bridge trap, and the instruction after sc is
  * skipped. in[] is loaded into the registers (in[0] is r0, in[3] r3, ...), o[] gets what they hold after the trap. */
-static void hg_regs_raw(unsigned *in, unsigned *o)
+static void __attribute__((unused)) hg_regs_raw(unsigned *in, unsigned *o)
 {
 	register unsigned *p __asm__("r3") = in; register unsigned *q __asm__("r4") = o;
 	__asm__ volatile(
@@ -48,7 +48,7 @@ static void hex(unsigned v);
 #define HG_BRIDGE_CASES 1
 
 /* CR0.SO set before the call must still be set after it: the bridge reports through r3, never through CR. */
-static void hg_so_kept(void *th_add_fn)
+__attribute__((unused)) static void hg_so_kept(void *th_add_fn)
 {
 	int out = 0;
 	unsigned cr;
