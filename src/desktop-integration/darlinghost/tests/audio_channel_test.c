@@ -12,6 +12,7 @@
 #include "dh_bell.h"
 #include "dh_bootstrap_raw.h"
 #include "machsrv.h"
+#include <mach/memory_object_types.h>
 #include "dh_client_chan.h"
 #include <spawn.h>
 #include "dh_regport.h"
@@ -141,12 +142,40 @@ static void *kid_writer(void *a)
 	}
 	return 0;
 }
+// The hostile guest of hostile-guest/README.md (cache_mode.c, via its own mapping): it changes the cache mode of the memory object behind its ring, in the way
+// that makes an unaligned access or an atomic read-modify-write of the provider end in SIGBUS (mode 2) or SIGILL (mode 4) there. The provider must go on.
+static int hostile_change(uint32_t h, int mode) // 0, or 90 / 91: the guest could not do it
+{
+	dh_cchan *c = dh_cchan_enter(CONN, h, DH_CK_AUDIO); uint64_t a = 0;
+	if (!c || dh_cchan_region(c, 1, &a)) return 90;
+	memory_object_size_t sz = 16384; mach_port_t e2 = MACH_PORT_NULL, y = MACH_PORT_NULL; mach_vm_address_t m = 0;
+	int k = mach_make_memory_entry_64(mach_task_self(), &sz, a, 3, &e2, 0);
+	if (!k) { memory_object_size_t sz2 = 16384; k = mach_make_memory_entry_64(mach_task_self(), &sz2, 0, (mode << 24) | MAP_MEM_ONLY | 3, &y, e2); mach_vm_map(mach_task_self(), &m, 16384, 0, 1, e2, 0, 0, 3, 3, 2); }
+	dh_cchan_leave(c);
+	return k ? 91 : 0;
+}
+static int hostile_cache_kid(uint32_t h, int mode, int running)
+{
+	static uint8_t z[100 * 4]; static float o[100 * 2]; uint32_t w, g;
+	for (int round = 0; round < 40; round++) {
+		if (round == (running ? 10 : 0)) {
+			int k = hostile_change(h, mode);
+			if (k) return k;
+		}
+		if (dh_audio_write(CONN, h, z, sizeof z, 0, &w)) return 12;
+		if (dh_audio_read_offscreen(CONN, h, o, sizeof o, &g)) return 13;
+		dh_audio_clock_t ck; if (dh_audio_clock(CONN, h, &ck)) return 14;
+	}
+	return dh_audio_close(CONN, h) ? 15 : 0;
+}
+
 static int kid_main(const char *what, const char *arg)
 {
 	uint32_t v, md, h; dh_audio_desc d = { 2, DH_AFMT_S16LE, 0, 0, 4096 };
 	resolve("org.darlinghq.host.test", "test");
 	if (dh_host_resolve() || dh_connect(DH_API_VERSION, 0, &CONN, &v, &md)) return 5;
 	if (dh_audio_open(CONN, &d, &h)) return 6;
+	if (!strcmp(what, "cache")) return hostile_cache_kid(h, (int)strtol(arg, 0, 10), strchr(arg, 'r') != NULL);
 	if (!strcmp(what, "play")) { uint8_t buf[480 * 4]; memset(buf, 0, sizeof buf); for (;;) { uint32_t w; dh_audio_write(CONN, h, buf, sizeof buf, DH_WAIT_FOREVER, &w); } }
 	static float out[48000 * 2]; uint32_t got = 0; pthread_t th; long end = now_ms() + 30000;
 	pthread_create(&th, 0, kid_writer, (void *)(uintptr_t)h);
@@ -422,12 +451,13 @@ static void t_hostile(void)
 	*(volatile uint32_t *)(c.rw + DHA_HEAD_OFF) = 100; int32_t r2 = raw_read(conn, c.h, 10);
 	expect("hostile: a head word that goes back", r1 == DH_OK && r2 == DH_E_DISCONNECTED, 1);
 	raw_destroy(conn, c.h); raw_drop(&c);
-	// the tail, the clock page and the scratch area, written by the guest through the whole-region entry, harm nobody
+	// the tail, the clock page and the scratch area are in an object of their own, of which the guest has a read-only entry only
 	raw_open(conn, bell, d, 0, &c); uint64_t a = 0;
-	expect("hostile: the whole region mapped read-write", dh_cregion_map(c.e1, c.rwb + c.rob, DH_MAP_READ | DH_MAP_WRITE, &a), DH_OK);
-	memset((void *)(uintptr_t)(a + c.rwb), 0xEE, c.rob);
-	expect("  scribbling over the tail, the clock and the scratch: the provider serves on", raw_read(conn, c.h, 100), DH_OK);
-	mach_vm_deallocate(T, a, c.rwb + c.rob);
+	expect("hostile: the ring's entry gives no way to the tail, the clock and the scratch (mapping beyond it is refused)", dh_cregion_map(c.e1, c.rwb + c.rob, DH_MAP_READ | DH_MAP_WRITE, &a) != DH_OK, 1);
+	a = 0; expect("  the other entry can not be mapped writable", dh_cregion_map(c.e2, c.rob, DH_MAP_READ | DH_MAP_WRITE, &a) != DH_OK, 1);
+	memory_object_size_t sz = c.rob; mach_port_t y = MACH_PORT_NULL;
+	expect("  its cache mode can not be changed (read protection only: KERN_INVALID_RIGHT, 17)", mach_make_memory_entry_64(T, &sz, 0, (2 << 24) | MAP_MEM_ONLY | 1, &y, c.e2), 17);
+	expect("  the provider serves", raw_read(conn, c.h, 100), DH_OK);
 	raw_destroy(conn, c.h); raw_drop(&c);
 	// a flood of requests whose reply nobody wants, then a polite client
 	raw_open(conn, bell, d, 0, &c); int bad = 0;
@@ -578,6 +608,33 @@ static void t_start(void)
 	expect("  back to the start: no channel, no start", wait_stat("chans", 0) == 0 && wait_stat("astarts", 0) == 0, 1);
 }
 
+// A doorbell that is a kernel object (here a memory entry): ringing it kills the sender with EXC_GUARD, so the open must refuse it. The provider is the sender.
+static void t_bell_kobject(void)
+{
+	mach_port_t cp, conn = raw_conn(0, &cp), ent = MACH_PORT_NULL; struct rawch c; dh_audio_desc d = { 2, DH_AFMT_S16LE, 0, 0, 256 };
+	mach_vm_address_t a = 0; memory_object_size_t z = 16384; mach_vm_allocate(T, &a, 16384, 1); mach_make_memory_entry_64(T, &z, a, 3, &ent, 0);
+	stats(); int refs0 = val("arefs"), recv0 = val("arecv");
+	int32_t r = raw_open(conn, ent, d, 0, &c);
+	if (r == DH_OK) { *(volatile uint32_t *)(c.rw + DHA_HEAD_OFF) = 100; raw_read(conn, c.h, 100); raw_drop(&c); } // without the check the first ring of the provider ends it
+	expect("a memory entry as the doorbell: the open is refused, DH_E_INVAL", r, DH_E_INVAL);
+	int ok = dh_conn_check(CONN, 1) == 0 && stats();
+	expect("  the provider is alive, another client is served, and the rights are as before", ok && val("arefs") <= refs0 && val("arecv") <= recv0, 1);
+	hangup(conn, cp); mach_port_deallocate(T, ent); mach_vm_deallocate(T, a, 16384);
+}
+
+static void t_cache_mode(void)
+{
+	static const char *arg[] = { "2", "2r", "4", "4r" };
+	for (int i = 0; i < 4; i++) {
+		char n[160]; int rc = spawn_kid("cache", arg[i]) ? -9 : end_kid(20000, 0);
+		uint32_t h, w = 0; dh_audio_desc d; static uint8_t z[100 * 4]; static float o[100 * 2]; uint32_t g = 0;
+		int ok = open_a(2, DH_AFMT_S16LE, 256, &h, &d) == 0 && wr(h, z, 100, 4, 0, &w) == 0 && dh_audio_read_offscreen(CONN, h, o, sizeof o, &g) == 0 && g == 100;
+		if (!ok) {} else dh_audio_close(CONN, h);
+		snprintf(n, sizeof n, "a guest changes the cache mode of its ring (mode %c, %s the stream runs): the provider lives and another client is served", arg[i][0], arg[i][1] ? "while" : "before");
+		expect(n, rc == 0 && ok && wait_stat("chans", 0) == 0, 1);
+	}
+}
+
 static void t_kill(void)
 {
 	uint32_t h, w = 0, v, md; dh_audio_desc d; static uint8_t z[256 * 4]; struct wt t = { 0, 1000, DH_WAIT_FOREVER }; pthread_t th;
@@ -649,6 +706,17 @@ static void t_device(void)
 		pause_ms(300); stats();
 		printf("#   growth over 30 rounds: refs %d -> %d, entries %d -> %d, threads %d -> %d, virt %d -> %d\n", refs5, val("arefs"), ent5, val("aentries"), thr5, val("athreads"), virt5, val("avirt"));
 		expect("  30 rounds of open, play 50 ms, close: no growth of ports, entries, threads or memory", ok && val("arefs") <= refs5 + 2 && val("aentries") <= ent5 && val("athreads") <= thr5 + 1 && val("avirt") <= virt5 + 64, 1); }
+	for (int mi = 0; mi < 2; mi++) { // a guest changes the cache mode of its ring while the muted device plays (SIGBUS / SIGILL in a provider that copies or adds there)
+		uint32_t hc, wc = 0; dh_audio_desc dc = d; dh_audio_clock_t c0, c1; static float zc[480 * 2];
+		int32_t oc = dh_audio_open_ex(CONN, &dc, DHA_X_SILENT_DEVICE, &hc); long e = now_ms() + 100;
+		while (now_ms() < e) dh_audio_write(CONN, hc, zc, sizeof zc, 100000, &wc);
+		int hk = hostile_change(hc, mi ? 4 : 2); dh_audio_clock(CONN, hc, &c0); e = now_ms() + 300;
+		while (now_ms() < e) dh_audio_write(CONN, hc, zc, sizeof zc, 100000, &wc);
+		int32_t rc = dh_audio_clock(CONN, hc, &c1);
+		char n[140]; snprintf(n, sizeof n, "  a guest changes the cache mode of its ring (mode %d) while the device plays: it plays on and the provider serves another client", mi ? 4 : 2);
+		expect(n, oc == 0 && hk == 0 && rc == 0 && c1.consumed_lo > c0.consumed_lo && dh_conn_check(CONN, 1) == 0, 1);
+		dh_audio_close(CONN, hc);
+	}
 	// a doorbell that is never drained: its queue is full, the provider's worker must not stall
 	mach_port_t bell = newport(), cp, conn = raw_conn(DH_TEST, &cp); struct rawch c; dh_audio_desc rd_ = { 2, DH_AFMT_S16LE, 0, 0, 4096 };
 	for (int i = 0; i < 20; i++) dh_bell_ring(bell);
@@ -697,7 +765,7 @@ int main(int argc, char **argv)
 	int r = dh_host_resolve() || dh_connect(DH_API_VERSION, off ? DH_OFFSCREEN : dev ? DH_TEST : 0, &CONN, &v, &md);
 	expect("resolve and connect", r, 0);
 	if (!strcmp(mode, "main")) {
-		warm(); rebase(); t_tone(); t_formats(); t_ring(); t_deadline(); t_clock(); t_offscreen_reads(); t_desc(); t_close_during_write(); t_kid_killed(); t_limits(); t_hostile(); t_rounds(300);
+		warm(); rebase(); t_tone(); t_formats(); t_ring(); t_deadline(); t_clock(); t_offscreen_reads(); t_desc(); t_close_during_write(); t_kid_killed(); t_limits(); t_hostile(); t_bell_kobject(); t_cache_mode(); t_rounds(300);
 	} else if (!strcmp(mode, "mem")) t_mem();
 	else if (!strcmp(mode, "device")) t_device();
 	else if (!strcmp(mode, "offscreen")) {
