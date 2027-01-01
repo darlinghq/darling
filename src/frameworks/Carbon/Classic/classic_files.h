@@ -138,7 +138,7 @@ int16_t classic_PBGetWDInfoSync(void *pb);
 /* The program's memory, NULL when the launch is over: the asynchronous forms are made at once, with the completion routine called before the
    trap returns. Where env has a base, names is a block of guest memory for the names that these calls put in a record of their own. It is not
    in the program's heap: an allocation there moves blocks, and the program's record and name may be in one. Without a base it is NULL. */
-enum { CLASSIC_FILES_NAMES_SIZE = 512 };
+enum { CLASSIC_FILES_NAMES_SIZE = 768 };
 void classic_files_bind(const struct classic_glue_env *env, uint8_t *names);
 /* Publishes FCBSPtr, VCBQHdr and DefVCBPtr in low memory (classic_files.c) */
 void classic_files_publish_tables(const struct classic_glue_env *env);

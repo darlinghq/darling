@@ -90,12 +90,27 @@ static int16_t mock_PBHGetVInfoSync(void *pb)
 }
 
 
+/* The lookup of a directory by its name (PBOpenWD): it answers a directory, and remembers whether the name field held an address inside the
+   block of the launch's name buffers and the name it found there (a field that holds anything else is not read) */
+static int cat_directory, cat_name_in_block;
+static uint8_t cat_name_seen[32];
+static uint32_t names_low, names_high;  /* the guest addresses of the block of name buffers */
+
 static int16_t mock_PBGetCatInfoSync(void *pb)
 {
 	int16_t r = record("PBGetCatInfoSync", pb);
 
 	if (cat_answers)
 		classic_put32((uint8_t *)pb + SLOT, mock_slot);
+	if (cat_directory) {
+		((uint8_t *)pb)[30] = 0x10;
+		classic_put32((uint8_t *)pb + SLOT, 321);
+		cat_name_in_block = names_high != 0 && seen.name >= names_low && seen.name < names_high;
+		if (cat_name_in_block)
+			memcpy(cat_name_seen, cg_host(&genv, seen.name), sizeof cat_name_seen);
+		else if (names_high == 0 && seen.name != 0)  /* no base: the field is the host address cut, and the address itself */
+			memcpy(cat_name_seen, (const void *)(uintptr_t)seen.name, sizeof cat_name_seen);
+	}
 	return r;
 }
 
@@ -595,6 +610,19 @@ int main(void)
 	spec_result = FNF;
 	CHECK("PBOpenWD: a directory that does not exist is fnfErr and opens nothing", classic_PBOpenWDSync(pb) == FNF && (int16_t)classic_get16(pb + RESULT) == FNF);
 	spec_result = 0;
+	/* a name: the lookup of the directory is given a buffer that the program's memory holds, whatever the host's address of the stack is */
+	if (genv.base != NULL) {
+		names_low = cg_guest(&genv, low + NAMES);
+		names_high = names_low + CLASSIC_FILES_NAMES_SIZE;
+	}
+	fill_spec = 1;
+	cat_directory = 1;
+	fresh(pb, BOOT, path, 100);
+	CHECK("PBOpenWD with a name: the lookup is made, and opens a directory", classic_PBOpenWDSync(pb) == 0 && seen.calls == 1 && !strcmp("PBGetCatInfoSync", seen.fn));
+	CHECK("PBOpenWD with a name: the lookup finds the name in the program's memory", (genv.base == NULL || cat_name_in_block) && !memcmp(cat_name_seen, "\3Lib", 4));
+	fill_spec = 0;
+	cat_directory = 0;
+	names_high = 0;
 	fresh(pb, wd + 11, 0, 0);
 	CHECK("PBOpenWD: a working directory number that is not open is nsvErr", classic_PBOpenWDSync(pb) == NSV);
 	fresh(pb, ref, 0, 0);

@@ -144,7 +144,7 @@ static uint32_t address_of(const void *block)
 
 /* The name buffers of this file that a record names, so they have a guest address: static ones, as in the 32-bit program, or where guest memory
    has a base, those that classic_files_bind got. */
-enum { LIMIT_BUFFER, VERSION_BUFFER, NAME_BUFFERS };
+enum { LIMIT_BUFFER, VERSION_BUFFER, CATALOG_BUFFER, NAME_BUFFERS };
 _Static_assert(NAME_BUFFERS * NAME_BUFFER == CLASSIC_FILES_NAMES_SIZE, "the block of name buffers (classic_files.h)");
 
 static uint8_t *files_names;
@@ -655,13 +655,15 @@ AS_IT_IS(PBUnlockRange)
 static int16_t named_dir(int16_t vol, int32_t dir, const uint8_t *name, int32_t *out)
 {
 	enum { CAT_SIZE = 128, CAT_IOFDIRINDEX = 28, CAT_IOFLATTRIB = 30, FS_DIRECTORY_BIT = 0x10 };
-	uint8_t spec[FSSPEC_SIZE], cat[CAT_SIZE];
+	uint8_t spec[FSSPEC_SIZE], cat[CAT_SIZE], *const item = name_buffer(CATALOG_BUFFER);
 	int16_t err;
 
 	if ((err = FSMakeFSSpec(vol, dir, name, spec)) != 0)
 		return err == NSV_ERR ? NSV_ERR : FNF_ERR;
+	/* the record names the item by a buffer of the program's memory (the call reads the field as a guest address), not the specification on the stack */
+	memcpy(item, spec + 6, 1u + spec[6]);
 	memset(cat, 0, sizeof cat);
-	classic_put32(cat + PB_IONAMEPTR, (uint32_t)(uintptr_t)(spec + 6));
+	classic_put32(cat + PB_IONAMEPTR, address_of(item));
 	classic_put16(cat + PB_IOVREFNUM, classic_get16(spec));
 	classic_put16(cat + CAT_IOFDIRINDEX, 0);
 	classic_put32(cat + PB_IODIRID, classic_get32(spec + 2));
