@@ -246,26 +246,26 @@ static void testBroken(void)
         CHECK([doc outlineRoot] == nil);
 }
 
-// An object that Onyx2D raises for when it is first used.
-static NSString *const g_raising = @"<< /Length 999999999 >>\nstream\n\nendstream";
+// A stream whose length is wrong. A reader may repair it, leave it out or raise for it.
+static NSString *const g_broken = @"<< /Length 999999999 >>\nstream\n\nendstream";
 
 static void testHostile(void)
 {
-    // A raising object as a destination, an action, a name tree node, below a page and as a /Next.
-    // One for each: Onyx2D raises once and then takes the object for null. The page with /Kids is
-    // a plain page to Onyx2D, so that only the walk of the outline reader comes to its object.
+    // A broken object as a destination, an action, a name tree node, below a page and as a /Next.
+    // One for each: a reader that raises may do so only once. The page with /Kids is a plain page
+    // to Onyx2D, so that only the walk of the outline reader comes to its object.
     g_pageTree = @"<< /Type /Pages /Kids [3 0 R 10 0 R 4 0 R 5 0 R] /Count 4 >>";
     PDFDocument *doc = document(@"/Outlines 6 0 R /Names << /Dests 12 0 R >>", [NSArray arrayWithObjects:
         @"<< /First 7 0 R >>",                                                 // 6
         @"<< /Title (dest) /Dest 9 0 R /Next 8 0 R >>",
         @"<< /Title (action) /A 15 0 R /Next 11 0 R >>",                        // 8
-        g_raising,
+        g_broken,
         @"<< /Type /Page /Parent 2 0 R /Kids [17 0 R] >>",                     // 10
         @"<< /Title (read page) /Dest [3 0 R /Fit] /Next 13 0 R >>",
         @"<< /Names [(a) [3 0 R /Fit]] /Kids [16 0 R] >>",                     // 12
         @"<< /Title (read name) /Dest (a) /Next 14 0 R >>",
         @"<< /Title (unread page) /Dest [4 0 R /Fit] /Next 18 0 R >>",        // 14
-        g_raising, g_raising, g_raising, g_raising,                            // 15 to 18
+        g_broken, g_broken, g_broken, g_broken,                                // 15 to 18
         nil]);
     g_pageTree = @"<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 >>";
     PDFOutline *root = nil;
