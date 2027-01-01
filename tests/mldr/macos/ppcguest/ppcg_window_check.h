@@ -43,7 +43,7 @@ static const char *ppcg_window_rules(const struct hl_host_env *e)
 }
 
 /* What pin does, asked after the seal (before it the window is empty: a pin fails closed, and no open step may use it). */
-static const char *ppcg_pin_rules(const struct hl_host_env *e)
+__attribute__((unused)) static const char *ppcg_pin_rules(const struct hl_host_env *e)
 {
 	const uint64_t pg = HA_PAGE_SIZE;
 	/* the last page of the guest stack (ppcg_host.c: STACK_HI = 0xF0000000) is mapped, the zero page and the window's end are not */

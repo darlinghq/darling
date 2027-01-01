@@ -50,12 +50,16 @@ ppc_build_host() { # OUT [extra cc flags for trivial.c] [extra -D for ppcg_host.
 			cc -arch "$HOST_ARCH" -O2 -Wall -Wextra $hdef -c -o "$out/o/$f.o" "$MH/hostlib/$f.c"
 			objs+=("$out/o/$f.o")
 		done
-		cc -arch "$HOST_ARCH" -O2 -Wno-missing-field-initializers -c -o "$out/o/gen_trivial.o" "$HERE/gen/trivial.c"
-		cc -arch "$HOST_ARCH" -O2 $tdef -c -o "$out/o/trivial.o" "$HERE/trivial.c"
+		case "$hdef" in *HL_BRIDGE_TEST*) # the trivial test library is only in a test host
+			cc -arch "$HOST_ARCH" -O2 -Wno-missing-field-initializers -c -o "$out/o/gen_trivial.o" "$HERE/gen/trivial.c"
+			cc -arch "$HOST_ARCH" -O2 $tdef -c -o "$out/o/trivial.o" "$HERE/trivial.c"
+			objs+=("$out/o/gen_trivial.o" "$out/o/trivial.o") ;;
+		esac
 		cc -arch "$HOST_ARCH" -O2 -Wno-missing-field-initializers -c -o "$out/o/gen_m68k.o" "$ROOT/src/startup/mldr/emu/hostlib/gen/m68k_bridge.c"
-		objs+=("$out/o/gen_trivial.o" "$out/o/trivial.o" "$out/o/gen_m68k.o")
+		objs+=("$out/o/gen_m68k.o")
 		if [ -n "$real" ] && [ -n "${M68K_PROVIDER_OBJS:-}" ]; then objs+=($M68K_PROVIDER_OBJS)
 		else
+			case "$hdef" in *HL_BRIDGE_TEST*) ;; *) echo "FAIL: a host without the test table needs the provider: M68K_PROVIDER_OBJS" >&2; return 2 ;; esac
 			cc -arch "$HOST_ARCH" -O2 -Wall -Wextra ${M68K_FLAT_FLAGS[@]+"${M68K_FLAT_FLAGS[@]}"} ${real:+-DM68K_FAKE_OPEN ${m68k[@]+"${m68k[@]}"}} \
 				-c -o "$out/o/m68k_fake.o" "$HERE/m68k_fake.c"
 			objs+=("$out/o/m68k_fake.o")
