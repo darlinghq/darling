@@ -5586,19 +5586,21 @@ void glGetTexParameteriv(GLenum a0, GLenum a1, GLint *a2) {
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glGetTexLevelParameterfv(GLenum a0, GLint a1, GLenum a2, GLfloat *a3);
 void glGetTexLevelParameterfv(GLenum a0, GLint a1, GLenum a2, GLfloat *a3) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLint, GLenum, GLfloat *)) GL_REAL(285))(a0, a1, a2, a3);
+    override_glGetTexLevelParameterfv(a0, a1, a2, a3);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glGetTexLevelParameteriv(GLenum a0, GLint a1, GLenum a2, GLint *a3);
 void glGetTexLevelParameteriv(GLenum a0, GLint a1, GLenum a2, GLint *a3) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLint, GLenum, GLint *)) GL_REAL(286))(a0, a1, a2, a3);
+    override_glGetTexLevelParameteriv(a0, a1, a2, a3);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -6392,11 +6394,12 @@ void glCompressedTexSubImage1D(GLenum a0, GLint a1, GLint a2, GLsizei a3, GLenum
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glCompressedTexSubImage2D(GLenum a0, GLint a1, GLint a2, GLint a3, GLsizei a4, GLsizei a5, GLenum a6, GLsizei a7, const GLvoid *a8);
 void glCompressedTexSubImage2D(GLenum a0, GLint a1, GLint a2, GLint a3, GLsizei a4, GLsizei a5, GLenum a6, GLsizei a7, const GLvoid *a8) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLsizei, const GLvoid *)) GL_REAL(380))(a0, a1, a2, a3, a4, a5, a6, a7, a8);
+    override_glCompressedTexSubImage2D(a0, a1, a2, a3, a4, a5, a6, a7, a8);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -6408,11 +6411,12 @@ void glCompressedTexSubImage3D(GLenum a0, GLint a1, GLint a2, GLint a3, GLint a4
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glGetCompressedTexImage(GLenum a0, GLint a1, GLvoid *a2);
 void glGetCompressedTexImage(GLenum a0, GLint a1, GLvoid *a2) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLint, GLvoid *)) GL_REAL(382))(a0, a1, a2);
+    override_glGetCompressedTexImage(a0, a1, a2);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -15168,7 +15172,7 @@ void glCompressedTexSubImage2DARB(GLenum a0, GLint a1, GLint a2, GLint a3, GLsiz
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLsizei, const void *)) GL_REAL(1306))(a0, a1, a2, a3, a4, a5, a6, a7, a8);
+    override_glCompressedTexSubImage2D(a0, a1, a2, a3, a4, a5, a6, a7, a8);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -15184,7 +15188,7 @@ void glGetCompressedTexImageARB(GLenum a0, GLint a1, void *a2) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLint, void *)) GL_REAL(1308))(a0, a1, a2);
+    override_glGetCompressedTexImage(a0, a1, a2);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }

@@ -62,6 +62,8 @@ def state_change(name):
 OVERRIDE_ALIASES = {
     'glBindBufferARB': 'glBindBuffer',
     'glClientActiveTextureARB': 'glClientActiveTexture',
+    'glCompressedTexSubImage2DARB': 'glCompressedTexSubImage2D',
+    'glGetCompressedTexImageARB': 'glGetCompressedTexImage',
     'glGetPointervEXT': 'glGetPointerv',
     'glDeleteBuffersARB': 'glDeleteBuffers',
     'glDisableVertexAttribArrayARB': 'glDisableVertexAttribArray',

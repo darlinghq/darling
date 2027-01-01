@@ -56,6 +56,7 @@
 #include "gl_exports.h"
 #include "texture_combine3.h"
 #include "vertex_state.h"
+#include "block_3dc.h"
 #include "drm_formats.h"
 
 #ifndef EGL_PLATFORM_WAYLAND_KHR
@@ -807,6 +808,9 @@ struct _CGLContextObject {
     struct apple_fence *apple_fences;
     GLuint next_fence;
     int fence_backend;
+    GLint format_3dc;
+    int compressed_pixel_storage;
+    int compressed_pixel_buffers;
     // What the drawable showed last, once a texture was made of it (see "Surface textures" below).
     struct surface_image *surface_image;
     struct apple_pixel_store apple_pixel_store;
@@ -3275,6 +3279,9 @@ static CGLError createContext(CGLPixelFormatObj pixelFormat, CGLContextObj share
     context->apple_fences = NULL;
     context->next_fence = 1;
     context->fence_backend = 0;
+    context->format_3dc = -1;
+    context->compressed_pixel_storage = 0;
+    context->compressed_pixel_buffers = 0;
     ensure_host_gl();
     context->rend = (GLIContext) context;
     memcpy(&context->disp, gli_template, sizeof(context->disp));
@@ -3752,6 +3759,14 @@ void glFinishRenderAPPLE(void) {
     X(glPixelStorei) \
     X(glPixelStoref) \
     X(glCompressedTexImage2D) \
+    X(glCompressedTexSubImage2D) \
+    X(glGetCompressedTexImage) \
+    X(glGetTexLevelParameteriv) \
+    X(glGetTexLevelParameterfv) \
+    X(glGetBufferParameteriv) \
+    X(glGetBufferParameteri64v) \
+    X(glGetBufferSubData) \
+    X(glBufferSubData) \
     X(glTexParameteri) \
     X(glBindFramebuffer) \
     X(glBindFramebufferEXT) \
@@ -3853,6 +3868,19 @@ CGL_HOST_GL_CALL_VOID(glDrawRangeElements, (GLenum mode, GLuint start, GLuint en
 CGL_BOUND_GL_CALL_VOID(glGetPointerv, (GLenum name, GLvoid **value), (name, value))
 CGL_BOUND_GL_CALL(GLboolean, glIsEnabled, (GLenum name), (name))
 CGL_BOUND_GL_CALL_VOID(glEnd, (void), ())
+CGL_BOUND_GL_CALL_VOID(glEndList, (void), ())
+CGL_HOST_GL_CALL_VOID(glGetCompressedTexImage, (GLenum target, GLint level, GLvoid *data), (target, level, data))
+CGL_BOUND_GL_CALL_VOID(glGetTexLevelParameteriv, (GLenum target, GLint level, GLenum name, GLint *value), (target, level, name, value))
+CGL_BOUND_GL_CALL_VOID(glGetTexLevelParameterfv, (GLenum target, GLint level, GLenum name, GLfloat *value), (target, level, name, value))
+CGL_BOUND_GL_CALL_VOID(glGetBufferParameteriv, (GLenum target, GLenum name, GLint *value), (target, name, value))
+CGL_HOST_GL_CALL_VOID(glGetBufferParameteri64v, (GLenum target, GLenum name, GLint64 *value), (target, name, value))
+CGL_HOST_GL_CALL_VOID(glGetBufferSubData, (GLenum target, GLintptr offset, GLsizeiptr length, GLvoid *data), (target, offset, length, data))
+CGL_HOST_GL_CALL_VOID(glBufferSubData, (GLenum target, GLintptr offset, GLsizeiptr length, const GLvoid *data), (target, offset, length, data))
+// The final pointer already occupies an 8-byte stack slot on arm64.
+CGL_HOST_GL_CALL_VOID(glCompressedTexSubImage2D, (GLenum target, GLint level, GLint x, GLint y,
+                                                GLsizei width, GLsizei height, GLenum format,
+                                                GLsizei imageSize, const GLvoid *data),
+                     (target, level, x, y, width, height, format, imageSize, data))
 CGL_HOST_GL_CALL_VOID(glStencilOpSeparate, (GLenum face, GLenum sfail, GLenum dpfail, GLenum dppass),
                      (face, sfail, dpfail, dppass))
 CGL_HOST_GL_CALL_VOID(glStencilFuncSeparate, (GLenum face, GLenum func, GLint ref, GLuint mask),
@@ -4782,6 +4810,8 @@ void *_CGLHostFunction(const char *name) {
 
 // Names of extensions for something that the host has under another name, with the same tokens.
 static int listedAs(const char *list, const char *name) {
+    if (!strcmp(name, "GL_ATI_texture_compression_3dc"))
+        return !cgl_gles_mode && host_list_has(list, "GL_EXT_texture_compression_latc");
     if (!strcmp(name, "GL_EXT_texture_rectangle"))
         return host_list_has(list, "GL_ARB_texture_rectangle") || host_list_has(list, "GL_NV_texture_rectangle");
     if (!strcmp(name, "GL_SGIS_texture_edge_clamp"))
@@ -8807,16 +8837,242 @@ static void noteMipmapLevel(GLenum target, GLint level, int compressed) {
         host_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, limit >= 0 ? limit : 1000);
 }
 
+static GLenum host3DcFormat(void) {
+    CGLContextObj context = gl_tls_bound;
+    if (!context || context->in_begin || cgl_gles_mode)
+        return 0;
+    if (context->format_3dc < 0) {
+        const char *extensions = context->profile == 0 ? (const char *) host_glGetString(GL_EXTENSIONS) : NULL;
+        int ati, latc;
+        if (context->profile == 0) {
+            const char *version = (const char *) host_glGetString(GL_VERSION);
+            int major = 0, minor = 0;
+            if (version)
+                sscanf(version, "%d.%d", &major, &minor);
+            context->compressed_pixel_buffers = major > 2 || (major == 2 && minor >= 1)
+                || host_list_has(extensions, "GL_ARB_pixel_buffer_object")
+                || host_list_has(extensions, "GL_EXT_pixel_buffer_object");
+            ati = host_list_has(extensions, "GL_ATI_texture_compression_3dc");
+            latc = host_list_has(extensions, "GL_EXT_texture_compression_latc");
+            context->compressed_pixel_storage = host_list_has(extensions, "GL_ARB_compressed_texture_pixel_storage");
+        } else {
+            pthread_once(&image_functions_once, load_image_functions);
+            ati = has_gl_extension(3, "GL_ATI_texture_compression_3dc");
+            latc = has_gl_extension(3, "GL_EXT_texture_compression_latc");
+            context->compressed_pixel_buffers = 1;
+            context->compressed_pixel_storage = has_gl_extension(3, "GL_ARB_compressed_texture_pixel_storage");
+        }
+        context->format_3dc = ati ? APPLE_3DC_FORMAT : latc ? GL_COMPRESSED_LUMINANCE_ALPHA_LATC2_EXT : 0;
+    }
+    return context->format_3dc;
+}
+
+static GLenum translated3DcFormat(GLenum format) {
+    if (format == APPLE_3DC_FORMAT) {
+        GLenum host = host3DcFormat();
+        if (host)
+            return host;
+    }
+    return format;
+}
+
+// Use tightly packed blocks even when the host exposes compressed pixel storage.
+static GLint saveCompressedBlockSize(GLenum pname) {
+    CGLContextObj context = gl_tls_bound;
+    GLint size = 0;
+    if (context->compressed_pixel_storage) {
+        host_glGetIntegerv(pname, &size);
+        if (size)
+            host_glPixelStorei(pname, 0);
+    }
+    return size;
+}
+
+static GLuint compressedBufferBinding(int pack) {
+    CGLContextObj context = gl_tls_bound;
+    if (!context->compressed_pixel_buffers)
+        return 0;
+    GLint buffer = 0;
+    host_glGetIntegerv(pack ? GL_PIXEL_PACK_BUFFER_BINDING : GL_PIXEL_UNPACK_BUFFER_BINDING, &buffer);
+    return (GLuint) buffer;
+}
+
+static GLint64 hostBufferSize(GLenum target) {
+    GLint size = 0;
+    host_glGetBufferParameteriv(target, GL_BUFFER_SIZE, &size);
+    if (size >= 0 && size != INT_MAX)
+        return size;
+    const char *version = (const char *) host_glGetString(GL_VERSION);
+    int major = 0, minor = 0;
+    if (version)
+        sscanf(version, "%d.%d", &major, &minor);
+    if (major < 3 || (major == 3 && minor < 2))
+        return size;
+    GLint64 wide = 0;
+    host_glGetBufferParameteri64v(target, GL_BUFFER_SIZE, &wide);
+    return wide;
+}
+
+static int compressedBufferHolds(GLenum target, const void *offset, GLsizei length) {
+    GLint mapped = GL_FALSE;
+    host_glGetBufferParameteriv(target, GL_BUFFER_MAPPED, &mapped);
+    if (mapped)
+        return 0;
+    GLint64 size = hostBufferSize(target);
+    uint64_t start = (uintptr_t) offset;
+    return size >= 0 && start <= (uint64_t) size && start <= INTPTR_MAX
+        && (uint64_t) length <= (uint64_t) size - start;
+}
+
+struct compressed_3dc {
+    GLuint buffer;
+    void *bytes;
+};
+
+static int prepare3DcUpload(struct compressed_3dc *stage, GLsizei width, GLsizei height,
+                            GLsizei imageSize, const void **data) {
+    if (imageSize <= 0 || width <= 0 || height <= 0)
+        return 1;
+    uint64_t blocks = (((uint64_t) width + 3) / 4) * (((uint64_t) height + 3) / 4);
+    if (blocks * 16 != (uint64_t) imageSize)
+        return 1;
+    GLuint buffer = compressedBufferBinding(0);
+    if (buffer && !compressedBufferHolds(GL_PIXEL_UNPACK_BUFFER, *data, imageSize))
+        return raiseGLError(GL_INVALID_OPERATION);
+    if (!buffer && !*data)
+        return 1;
+    stage->bytes = malloc((size_t) imageSize);
+    if (!stage->bytes)
+        return raiseGLError(GL_OUT_OF_MEMORY);
+    if (buffer) {
+        host_glGetBufferSubData(GL_PIXEL_UNPACK_BUFFER, (GLintptr) (uintptr_t) *data, imageSize, stage->bytes);
+        exchange3DcBlocks(stage->bytes, stage->bytes, imageSize);
+        host_glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+        stage->buffer = buffer;
+    } else {
+        exchange3DcBlocks(stage->bytes, *data, imageSize);
+    }
+    *data = stage->bytes;
+    return 1;
+}
+
+static void finish3DcUpload(const struct compressed_3dc *stage) {
+    if (stage->buffer)
+        host_glBindBuffer(GL_PIXEL_UNPACK_BUFFER, stage->buffer);
+    free(stage->bytes);
+}
+
 void override_glCompressedTexImage2D(GLenum target, GLint level, GLenum internalFormat, GLsizei width, GLsizei height,
-                                      GLint border, GLsizei imageSize, const GLvoid *data) {
-    host_glCompressedTexImage2D(target, level, internalFormat, width, height, border, imageSize, data);
+                                    GLint border, GLsizei imageSize, const GLvoid *data) {
+    GLenum hostFormat = internalFormat == APPLE_3DC_FORMAT ? host3DcFormat() : 0;
+    if (hostFormat) {
+        struct compressed_3dc stage = {0};
+        if (!prepare3DcUpload(&stage, width, height, imageSize, &data))
+            return;
+        GLint block = saveCompressedBlockSize(GL_UNPACK_COMPRESSED_BLOCK_SIZE);
+        host_glCompressedTexImage2D(target, level, hostFormat, width, height, border, imageSize, data);
+        if (block)
+            host_glPixelStorei(GL_UNPACK_COMPRESSED_BLOCK_SIZE, block);
+        finish3DcUpload(&stage);
+    } else {
+        host_glCompressedTexImage2D(target, level, internalFormat, width, height, border, imageSize, data);
+    }
     noteMipmapLevel(target, level, 1);
 }
 
 void override_glCompressedTexImage2DARB(GLenum target, GLint level, GLenum internalFormat, GLsizei width,
-                                         GLsizei height, GLint border, GLsizei imageSize, const GLvoid *data) {
-    host_glCompressedTexImage2D(target, level, internalFormat, width, height, border, imageSize, data);
-    noteMipmapLevel(target, level, 1);
+                                       GLsizei height, GLint border, GLsizei imageSize, const GLvoid *data) {
+    override_glCompressedTexImage2D(target, level, internalFormat, width, height, border, imageSize, data);
+}
+
+void override_glCompressedTexSubImage2D(GLenum target, GLint level, GLint x, GLint y, GLsizei width,
+                                       GLsizei height, GLenum format, GLsizei imageSize, const GLvoid *data) {
+    GLenum hostFormat = format == APPLE_3DC_FORMAT ? host3DcFormat() : 0;
+    if (hostFormat) {
+        struct compressed_3dc stage = {0};
+        if (!prepare3DcUpload(&stage, width, height, imageSize, &data))
+            return;
+        GLint block = saveCompressedBlockSize(GL_UNPACK_COMPRESSED_BLOCK_SIZE);
+        host_glCompressedTexSubImage2D(target, level, x, y, width, height, hostFormat, imageSize, data);
+        if (block)
+            host_glPixelStorei(GL_UNPACK_COMPRESSED_BLOCK_SIZE, block);
+        finish3DcUpload(&stage);
+    } else {
+        host_glCompressedTexSubImage2D(target, level, x, y, width, height, format, imageSize, data);
+    }
+}
+
+static int matchesHost3DcFormat(GLenum format, GLenum hostFormat) {
+    // Drivers may report LATC2 as the internal format even for an ATI upload.
+    return hostFormat && (format == hostFormat || format == GL_COMPRESSED_LUMINANCE_ALPHA_LATC2_EXT);
+}
+
+void override_glGetCompressedTexImage(GLenum target, GLint level, GLvoid *data) {
+    GLenum hostFormat = host3DcFormat();
+    GLint format = 0;
+    if (hostFormat && (target == GL_TEXTURE_1D || target == GL_TEXTURE_2D || target == GL_TEXTURE_3D
+        || target == GL_TEXTURE_1D_ARRAY || target == GL_TEXTURE_2D_ARRAY
+        || (target >= GL_TEXTURE_CUBE_MAP_POSITIVE_X && target <= GL_TEXTURE_CUBE_MAP_NEGATIVE_Z)))
+        host_glGetTexLevelParameteriv(target, level, GL_TEXTURE_INTERNAL_FORMAT, &format);
+    if (!matchesHost3DcFormat((GLenum) format, hostFormat)) {
+        host_glGetCompressedTexImage(target, level, data);
+        return;
+    }
+    GLint size = 0;
+    host_glGetTexLevelParameteriv(target, level, GL_TEXTURE_COMPRESSED_IMAGE_SIZE, &size);
+    GLuint buffer = compressedBufferBinding(1);
+    if (buffer && size > 0 && !compressedBufferHolds(GL_PIXEL_PACK_BUFFER, data, size)) {
+        raiseGLError(GL_INVALID_OPERATION);
+        return;
+    }
+    if (!buffer || size <= 0) {
+        GLint block = saveCompressedBlockSize(GL_PACK_COMPRESSED_BLOCK_SIZE);
+        host_glGetCompressedTexImage(target, level, data);
+        if (block)
+            host_glPixelStorei(GL_PACK_COMPRESSED_BLOCK_SIZE, block);
+        if (!buffer && data && size > 0)
+            exchange3DcBlocks(data, data, size);
+        return;
+    }
+    void *bytes = malloc((size_t) size);
+    if (!bytes) {
+        raiseGLError(GL_OUT_OF_MEMORY);
+        return;
+    }
+    host_glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+    GLint block = saveCompressedBlockSize(GL_PACK_COMPRESSED_BLOCK_SIZE);
+    host_glGetCompressedTexImage(target, level, bytes);
+    if (block)
+        host_glPixelStorei(GL_PACK_COMPRESSED_BLOCK_SIZE, block);
+    host_glBindBuffer(GL_PIXEL_PACK_BUFFER, buffer);
+    exchange3DcBlocks(bytes, bytes, size);
+    host_glBufferSubData(GL_PIXEL_PACK_BUFFER, (GLintptr) (uintptr_t) data, size, bytes);
+    free(bytes);
+}
+
+void override_glGetTexLevelParameteriv(GLenum target, GLint level, GLenum name, GLint *value) {
+    if (name != GL_TEXTURE_INTERNAL_FORMAT) {
+        host_glGetTexLevelParameteriv(target, level, name, value);
+        return;
+    }
+    GLint format = -1;
+    host_glGetTexLevelParameteriv(target, level, name, &format);
+    if (format != -1) {
+        if (format == GL_COMPRESSED_LUMINANCE_ALPHA_LATC2_EXT && matchesHost3DcFormat(format, host3DcFormat()))
+            format = APPLE_3DC_FORMAT;
+        *value = format;
+    }
+}
+
+void override_glGetTexLevelParameterfv(GLenum target, GLint level, GLenum name, GLfloat *value) {
+    if (name != GL_TEXTURE_INTERNAL_FORMAT) {
+        host_glGetTexLevelParameterfv(target, level, name, value);
+        return;
+    }
+    GLint format = -1;
+    override_glGetTexLevelParameteriv(target, level, name, &format);
+    if (format != -1)
+        *value = (GLfloat) format;
 }
 
 // GL_APPLE_ycbcr_422: pixels in GL_YCBCR_422_APPLE are 16-bit values that hold a pixel's luma and, in turn, Cb (even
@@ -9100,7 +9356,7 @@ static GLint hostInternalFormat(GLint internalFormat) {
 void override_glTexImage1D(GLenum target, GLint level, GLint internalFormat, GLsizei width, GLint border,
                            GLenum format, GLenum type, const GLvoid *pixels) {
     STAGED_UPLOAD(1, isProxyTexture(target) ? 0 : width, 1, 1,
-                  host_glTexImage1D(target, level, hostInternalFormat(internalFormat), width, border, format, type,
+                  host_glTexImage1D(target, level, hostInternalFormat(translated3DcFormat(internalFormat)), width, border, format, type,
                                     pixels));
 }
 
@@ -9158,7 +9414,7 @@ void override_glGetTexImage(GLenum target, GLint level, GLenum format, GLenum ty
 
 void override_glCopyTexImage2D(GLenum target, GLint level, GLenum internalFormat, GLint x, GLint y, GLsizei width,
                                GLsizei height, GLint border) {
-    host_glCopyTexImage2D(target, level, (GLenum) hostInternalFormat((GLint) internalFormat), x, y, width, height,
+    host_glCopyTexImage2D(target, level, (GLenum) hostInternalFormat(translated3DcFormat(internalFormat)), x, y, width, height,
                           border);
 }
 
@@ -9561,7 +9817,7 @@ static void texImage2D(GLenum target, GLint level, GLint internalFormat, GLsizei
 void override_glTexImage2D(GLenum target, GLint level, GLint internalFormat, GLsizei width, GLsizei height,
                              GLint border, GLenum format, GLenum type, const GLvoid *pixels) {
     STAGED_UPLOAD(2, isProxyTexture(target) ? 0 : width, height, 1,
-                  texImage2D(target, level, hostInternalFormat(internalFormat), width, height, border, format, type,
+                  texImage2D(target, level, hostInternalFormat(translated3DcFormat(internalFormat)), width, height, border, format, type,
                              pixels));
 }
 

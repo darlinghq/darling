@@ -817,13 +817,15 @@ static void gli_get_tex_image(GLIContext rend, GLenum a0, GLint a1, GLenum a2, G
 }
 static void gli_get_tex_level_parameterfv(GLIContext rend, GLenum a0, GLint a1, GLenum a2, GLfloat *a3) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLint, GLenum, GLfloat *)) gli_host(124))(a0, a1, a2, a3);
+    extern void override_glGetTexLevelParameterfv(GLenum, GLint, GLenum, GLfloat *);
+    override_glGetTexLevelParameterfv(a0, a1, a2, a3);
     if (acquired == 2)
         gl_release_transient();
 }
 static void gli_get_tex_level_parameteriv(GLIContext rend, GLenum a0, GLint a1, GLenum a2, GLint *a3) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLint, GLenum, GLint *)) gli_host(125))(a0, a1, a2, a3);
+    extern void override_glGetTexLevelParameteriv(GLenum, GLint, GLenum, GLint *);
+    override_glGetTexLevelParameteriv(a0, a1, a2, a3);
     if (acquired == 2)
         gl_release_transient();
 }
@@ -2440,7 +2442,8 @@ static void gli_compressed_tex_sub_image3D(GLIContext rend, GLenum a0, GLint a1,
 }
 static void gli_compressed_tex_sub_image2D(GLIContext rend, GLenum a0, GLint a1, GLint a2, GLint a3, GLsizei a4, GLsizei a5, GLenum a6, GLsizei a7, const GLvoid *a8) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLsizei, const GLvoid *)) gli_host(383))(a0, a1, a2, a3, a4, a5, a6, a7, a8);
+    extern void override_glCompressedTexSubImage2D(GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLsizei, const GLvoid *);
+    override_glCompressedTexSubImage2D(a0, a1, a2, a3, a4, a5, a6, a7, a8);
     if (acquired == 2)
         gl_release_transient();
 }
@@ -2452,7 +2455,8 @@ static void gli_compressed_tex_sub_image1D(GLIContext rend, GLenum a0, GLint a1,
 }
 static void gli_get_compressed_tex_image(GLIContext rend, GLenum a0, GLint a1, GLvoid *a2) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLint, GLvoid *)) gli_host(385))(a0, a1, a2);
+    extern void override_glGetCompressedTexImage(GLenum, GLint, GLvoid *);
+    override_glGetCompressedTexImage(a0, a1, a2);
     if (acquired == 2)
         gl_release_transient();
 }
