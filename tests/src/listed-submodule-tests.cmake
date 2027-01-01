@@ -700,6 +700,7 @@ darling_listed_test(cocotron_appkit_splitviewcontroller_default_orientation src/
 darling_listed_test(cocotron_appkit_splitviewcontroller_effective_rect src/external/cocotron/tests/appkit-splitviewcontroller-effective-rect.m ARC ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_splitviewcontroller_thickness_limits src/external/cocotron/tests/appkit-splitviewcontroller-thickness-limits.m ARC ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_splitviewitem_inspector_thickness src/external/cocotron/tests/appkit-splitviewitem-inspector-thickness.m ARC ARCHS x86_64 i386 LIBRARIES AppKit)
+darling_listed_test(cocotron_appkit_square_button_sizes src/external/cocotron/tests/appkit-square-button-sizes.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_stack_view_arranged_constraints src/external/cocotron/tests/appkit-stack-view-arranged-constraints.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_stack_view_constraint_arrangement src/external/cocotron/tests/appkit-stack-view-constraint-arrangement.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_stack_view_cross_hugging_and_control_intrinsic src/external/cocotron/tests/appkit-stack-view-cross-hugging-and-control-intrinsic.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
