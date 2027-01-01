@@ -880,6 +880,66 @@
         "swift-overlay-modules/ToolKit"
       ]
     },
+    "pfw-JetEngine": {
+      "dir": "src/private-frameworks/JetEngine",
+      "group": "fw",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ],
+      "build_paths": [
+        "swift-overlay-modules/JetEngine"
+      ]
+    },
+    "pfw-JetUI": {
+      "dir": "src/private-frameworks/JetUI",
+      "group": "fw",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ],
+      "build_paths": [
+        "swift-overlay-modules/JetUI"
+      ]
+    },
+    "pfw-_JetEngine_SwiftUI": {
+      "dir": "src/private-frameworks/_JetEngine_SwiftUI",
+      "group": "fw",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ],
+      "build_paths": [
+        "swift-overlay-modules/JetEngine"
+      ]
+    },
+    "pfw-PodcastsFoundation": {
+      "dir": "src/private-frameworks/PodcastsFoundation",
+      "group": "fw",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ],
+      "build_paths": [
+        "swift-overlay-modules/PodcastsFoundation"
+      ]
+    },
+    "pfw-AppleMediaServices": {
+      "dir": "src/private-frameworks/AppleMediaServices",
+      "group": "fw",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ],
+      "build_paths": [
+        "swift-overlay-modules/AppleMediaServices"
+      ]
+    },
     "rest": {
       "arches": [
         "x86_64",

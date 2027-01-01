@@ -1,0 +1,4 @@
+module GameStoreKitShims {
+	header "GameStoreKitShims.h"
+	export *
+}
