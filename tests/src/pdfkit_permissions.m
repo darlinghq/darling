@@ -71,17 +71,27 @@ int main(void)
             CHECK(may(open_document(classes[i], allFile), 0));
             check_changes_forbidden(open_document(classes[i], fixedFile));
 
-            PDFDocument *assembly = open_document(classes[i], assemblyFile);
-            // macOS 26.7.3 (run 53087713482): assembly alone also counts as document changes.
-            CHECK([assembly accessPermissions] == 0x3F);
-            CHECK([assembly allowsDocumentChanges] && ![assembly allowsCommenting] && ![assembly allowsFormFieldEntry]);
-            CHECK(may(assembly, PDFAllowsDocumentAssembly | PDFAllowsDocumentChanges));
-            CHECK(!may(assembly, PDFAllowsCommenting));
+            // Single bits, as macOS 26.7.3 answers (runs 53087713482 and 53088073816): looser than ISO 32000-1 where
+            // assembly follows from bit 4, changes from bits 6, 9 or 11, and high quality printing ignores bit 12.
+            const struct {
+                const char *file;
+                NSUInteger access;
+            } measured[] = { { assemblyFile, 0x3F }, { bit4File, 0x3F }, { bit6File, 0xF7 }, { bit9File, 0xB7 },
+                { no10File, 0xDF }, { no12File, 0xFF }, { unsignedFile, 0x33 } };
+            for (size_t f = 0; f < sizeof(measured) / sizeof(*measured); f++) {
+                PDFDocument *one = open_document(classes[i], measured[f].file);
+                NSUInteger access = measured[f].access;
 
-            // Bit 4 without bit 11 (strict reading, not measured): changes, but no assembly.
-            PDFDocument *modify = open_document(classes[i], bit4File);
-            CHECK([modify accessPermissions] == 0x37);
-            CHECK(!may(modify, PDFAllowsDocumentAssembly));
+                CHECK([one accessPermissions] == access);
+                CHECK([one allowsDocumentChanges] == ((access & PDFAllowsDocumentChanges) != 0));
+                CHECK([one allowsDocumentAssembly] == ((access & PDFAllowsDocumentAssembly) != 0));
+                CHECK([one allowsCommenting] == ((access & PDFAllowsCommenting) != 0));
+                CHECK([one allowsFormFieldEntry] == ((access & PDFAllowsFormFieldEntry) != 0));
+                CHECK([one allowsContentAccessibility] == ((access & PDFAllowsContentAccessibility) != 0));
+                CHECK(may(one, access) && (access == 0xFF || !may(one, 0xFF & ~access)));
+                CHECK([one unlockWithPassword: @"owner"]);
+                check_all_permitted(one);
+            }
 
             // Revision 2 has no bit of its own for accessibility; 3 and 6 answer like 4.
             check_changes_forbidden(open_document(classes[i], r2File));
