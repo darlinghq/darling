@@ -166,6 +166,7 @@
   "libMobileGestalt": {"dirs": ["src/libMobileGestalt"], "deps": ["foundation"]},
   "libarchive": {"dirs": ["src/external/libarchive/libarchive"], "deps": ["bzip2", "libiconv", "liblzma"]},
   "libauto": {"dirs": ["src/external/libauto"], "deps": ["libcxx"]},
+  "libcmph": {"dirs": ["src/libcmph"], "deps": [], "extra_paths": ["src/external/cmph"]},
   "libcompression": {"dirs": ["src/libcompression"], "deps": ["liblzma"]},
   "libcxx": {"dirs": ["src/external/libcxx"], "deps": ["libcxxabi"]},
   "libcxxabi": {"dirs": ["src/external/libcxxabi"], "deps": []},
