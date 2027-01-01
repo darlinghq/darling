@@ -255,8 +255,8 @@ static unsigned gray_index(RGBColor c, unsigned mask)
 	return ((0xFFFFu - luminance(c)) * mask + 0x7FFFu) / 0xFFFFu;
 }
 
-// The color of an index in a color table: an entry of a table that is indexed by position (the device flag), or the
-// entry with that value
+// The color of an index in a color table: an entry of a table that is indexed by position (the device flag, or a table that names
+// palette entries, whose value fields are those), or the entry with that value
 static Boolean ctab_color(CTabHandle t, unsigned index, RGBColor *c)
 {
 	if (!t || !*t)
@@ -265,7 +265,7 @@ static Boolean ctab_color(CTabHandle t, unsigned index, RGBColor *c)
 	unsigned n = (unsigned) ct->ctSize + 1;
 	if (n > 256)
 		return false;
-	if (ct->ctFlags & 0x8000) {
+	if (ct->ctFlags & (0x8000 | kQDColorTablePalette)) {
 		if (index >= n)
 			return false;
 		*c = ct->ctTable[index].rgb;
