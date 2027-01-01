@@ -77,11 +77,14 @@ static void regs_read_only(void)
 	check(pins_balanced(), "pins balanced");
 }
 
-// the register block is taken away by another thread during the run
+// the register block is taken away by another thread during the run. The guest program counts in its memory, and the thread waits
+// for the counter to change before it acts, so the order is certain at any load. A run has a budget here, so it is repeated until
+// the block is gone: the fault is then the store after a run, or the load of the next (the engine-level test has the store alone)
 struct taker { uint32_t at; };
 static void* take_away(void* arg)
 {
-	usleep(100 * 1000);
+	while (*(volatile uint32_t*) G(COUNTER) == 0)
+		;
 	mprotect(G(((struct taker*) arg)->at), page_size, PROT_NONE);
 	*(volatile uint8_t*) G(FLAG) = 1;
 	return NULL;
@@ -89,23 +92,23 @@ static void* take_away(void* arg)
 static void regs_taken_during_run(void)
 {
 	const uint32_t h = create(M68K_MODEL_68020);
-	PUT(CODE, 0x4A39, HI(FLAG), LO(FLAG), 0x67F8, JMP_STUB(0));
+	PUT(CODE, 0x5280, 0x2080, 0x4A39, HI(FLAG), LO(FLAG), 0x67F4, JMP_STUB(0));
 	regs_init(REGS_R, CODE, STACK, 0x2700);
+	wr32(REGS_R + offsetof(struct m68k_regs, a), COUNTER);
+	wr32(COUNTER, 0);
 	*(volatile uint8_t*) G(FLAG) = 0;
 	atomic_store(&pin_bypass, 1); // nothing in a test holds a page: the real pin could not have, either
 	struct taker t = { REGS_R };
 	pthread_t thread;
 	pthread_create(&thread, NULL, take_away, &t);
 	uint32_t event = 0;
-	CHECK_CODE(m68kb_run(h, REGS_R, 100000000u > M68KB_BUDGET_MAX ? M68KB_BUDGET_MAX : 100000000u, &event), M68KB_OK, "run");
-	pthread_join(thread, NULL);
-	// the loop may end by its budget first on a fast machine: POLL is then no test of the store, and is said
-	if (M68K_EVENT_KIND(event) == M68K_EVENT_POLL)
+	unsigned runs = 0;
+	do
 	{
-		printf("FAIL: the run ended by its budget before the block was taken away\n");
-		atomic_fetch_add(&failures, 1);
-	}
-	check(M68K_EVENT_KIND(event) == M68K_EVENT_FAULT && (M68K_EVENT_ARG(event) & M68K_FAULT_WRITE), "a FAULT event for a write");
+		CHECK_CODE(m68kb_run(h, REGS_R, 1000, &event), M68KB_OK, "run");
+	} while (M68K_EVENT_KIND(event) == M68K_EVENT_POLL && ++runs < 1000000);
+	pthread_join(thread, NULL);
+	check(M68K_EVENT_KIND(event) == M68K_EVENT_FAULT, "a FAULT event, and the process lives");
 }
 
 static void create_lowmem_unmapped(void)
@@ -127,10 +130,10 @@ static void clock_calls_lowmem_taken(void)
 	// on 16 KiB pages, see tests/mldr/m68k_engine_zone.c)
 	mprotect(G(LOWMEM), page_size, PROT_READ);
 	CHECK_CODE(m68kb_clock_sync(h), M68KB_E_INVAL, "clock_sync: the pin refuses");
-	CHECK_CODE(m68kb_set_time_zone(h, 7200), M68KB_E_INVAL, "set_time_zone: the pin refuses");
+	CHECK_CODE(m68kb_set_time_zone(h, 7200), M68KB_OK, "set_time_zone touches no guest memory: nothing to pin, nothing to fault");
 	atomic_store(&pin_bypass, 1);
 	CHECK_CODE(m68kb_clock_sync(h), M68KB_E_INVAL, "clock_sync, no pin: the engine's guard holds and says so");
-	CHECK_CODE(m68kb_set_time_zone(h, 7200), M68KB_OK, "set_time_zone, no pin: the engine's guard holds (it has no word to say)");
+	CHECK_CODE(m68kb_set_time_zone(h, 7200), M68KB_OK, "set_time_zone with no pin: nothing is touched");
 	mprotect(G(LOWMEM), page_size, PROT_NONE);
 	CHECK_CODE(m68kb_clock_sync(h), M68KB_E_INVAL, "clock_sync on an unmapped block, no pin");
 	check(pins_balanced(), "pins balanced");
@@ -172,7 +175,8 @@ static void pin_fails(void)
 	atomic_store(&pin_fail_at, atomic_load(&pin_calls) + 1);
 	CHECK_CODE(m68kb_clock_sync(h), M68KB_E_INVAL, "clock_sync: the pin fails");
 	atomic_store(&pin_fail_at, atomic_load(&pin_calls) + 1);
-	CHECK_CODE(m68kb_set_time_zone(h, 0), M68KB_E_INVAL, "set_time_zone: the pin fails");
+	CHECK_CODE(m68kb_set_time_zone(h, 0), M68KB_OK, "set_time_zone pins nothing, so a failing pin does not matter");
+	atomic_store(&pin_fail_at, 0);
 	atomic_store(&pin_fail_at, atomic_load(&pin_calls) + 1);
 	CHECK_CODE(m68kb_trace_set_lowmem_map(h, DATA, M68K_LOWMEM_SIZE / 8), M68KB_E_INVAL, "lowmem map: the pin fails");
 	atomic_store(&pin_fail_at, atomic_load(&pin_calls) + 1);

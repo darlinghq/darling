@@ -353,11 +353,9 @@ int32_t m68kb_clock_sync(uint32_t handle)
 int32_t m68kb_set_time_zone(uint32_t handle, uint32_t seconds_east)
 {
 	WITH_HANDLE(s, handle, (uint32_t*) NULL);
-	if ((error = pin(s->lowmem, M68K_LOWMEM_SIZE, 1)) == M68KB_OK)
-	{
-		m68k_set_time_zone(s->ctx, (int32_t) seconds_east);
-		unpin(s->lowmem, M68K_LOWMEM_SIZE, 1);
-	}
+	// the engine keeps it and stores it in the block of low memory at the start of the next run and in the next clock sync: no
+	// guest memory is touched here, so nothing is pinned
+	m68k_set_time_zone(s->ctx, (int32_t) seconds_east);
 	leave(s);
-	return error;
+	return M68KB_OK;
 }

@@ -53,6 +53,13 @@ extern "C" {
 // refused here, and so is anything above this: at about 20 to 50 million instructions a second, a million is some 20 to 50 ms.
 #define M68KB_BUDGET_MAX 1000000U
 
+// Handle states differ from the first plan (one atomic word of generation and state): a slot has a state (FREE, CREATING, LIVE,
+// DESTROYING), a generation and a `busy` flag, each its own atomic. Every call, not only run and destroy, takes the handle with a
+// compare-exchange of `busy` from 0 to 1 and gives it back, so it never waits and never holds a lock, and destroy frees the
+// context only while it holds `busy` and no call is in the slot. The generation changes only while the slot is not LIVE, so
+// a stale handle is refused whatever the state of the slot is now, and a live handle that is in use is BUSY, not HANDLE. The
+// words are separate so that the answer for a stale handle does not depend on who else is running (HANDLE, never BUSY); the
+// price is a few more atomic operations per call, of no weight next to a run.
 #define M68KB_MAX_HANDLES 16U
 // A handle is never 0: the slot index in the low bits, the generation above.
 #define M68KB_HANDLE_INDEX_BITS 4U
@@ -65,7 +72,7 @@ M68K_STATIC_ASSERT(offsetof(struct m68k_regs, trace_address) + sizeof(uint32_t) 
 
 // What the host gives the shim, once, before the first guest instruction (the table's open step). The guest never sees it.
 // The engine reads and writes guest memory without any check of the bridge's, and a few of its accesses are outside its fault
-// guard (it stores to low memory at create, in m68kb_clock_sync and m68kb_set_time_zone, and reads the trace tables), so what this
+// guard (it stores to low memory at create, in m68kb_clock_sync and at the start of a run, and reads the trace tables), so what this
 // says must be true:
 // - `base` is the host address of guest address 0, a multiple of the host page size and not 0 (a base of 0 is the engine's own mode
 //   for the host's low 4 GiB, which a bridged host does not have: `M68KB_E_WINDOW`);
@@ -78,7 +85,7 @@ M68K_STATIC_ASSERT(offsetof(struct m68k_regs, trace_address) + sizeof(uint32_t) 
 // - `pin` makes the guest range [address, address + length) safe for the engine to read (write == 0) or read and write
 //   (access includes M68KB_W) until `unpin`, with the same range: it returns 0, or not 0 if any page of it is unmapped or denies
 //   the access, and then pins nothing. A pin lives inside one call, every exit of it unpins. The shim calls them around every
-//   create, run, clock sync, time zone change and trace table call, for
+//   create, run, clock sync and trace table call, for
 //   the register block, the block of low memory and the tables, and around nothing else. Both may be called on any thread, at the
 //   same time, and are called with no shim lock held (there is none).
 // (the types of pin and unpin are core's gmem ones and may change until that branch lands: they are only here)
@@ -103,8 +110,9 @@ int32_t m68kb_close(void);
 // `zone_seconds` east of UTC (signed, as a uint32) as the guest knows it: the engine never asks the host's C library (localtime_r binds a special reply
 // port of the thread, which breaks the guest's next synchronous Mach call). On success *handle is not 0.
 int32_t m68kb_create(uint32_t model, uint32_t lowmem, uint32_t stubs, uint32_t nstubs, uint32_t zone_seconds, uint32_t* handle);
-// The zone changes (daylight saving time): the guest wrapper calls this at most once a minute, between budgets. Stores it in the
-// block of low memory, which is pinned for the call.
+// The zone changes (daylight saving time): the guest wrapper calls this at most once a minute, between budgets. It touches no
+// guest memory: the engine keeps the value, and stores it in the block of low memory at the start of the next run and in the next
+// clock sync (which are pinned), so nothing is pinned here.
 int32_t m68kb_set_time_zone(uint32_t handle, uint32_t seconds_east);
 // Runs at most `budget` instructions, 1 to M68KB_BUDGET_MAX, and puts the engine's event word in *event unchanged: a guest fault is
 // M68KB_OK with M68K_EVENT_FAULT (also when the registers cannot be stored, a write at the block: the block is then partly stored).
