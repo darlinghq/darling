@@ -12,9 +12,11 @@ F=$HERE/proof_bridge.c
 SAVE=$(mktemp)
 cp "$F" "$SAVE"
 # the build directory is left with the unplanted proof, not the last planted one
-trap 'cp "$SAVE" "$F"; rm -f "$SAVE"; cmake --build "$B" --target mldr_proof_native > /dev/null 2>&1' EXIT
+trap 'cp "$SAVE" "$F"; rm -f "$SAVE"; stale; cmake --build "$B" --target mldr_proof_native > /dev/null 2>&1' EXIT
 bad=0
-run() { cmake --build "$B" --target mldr_proof_native > "$B/planted_build.log" 2>&1 || return 99
+# proof_bridge.c is compiled anew every time: make goes by the time of a file, and an object built in the second of the last change would stay
+stale() { find "$B" -type f -name 'proof_bridge.c.o' -exec rm -f {} +; }
+run() { stale; cmake --build "$B" --target mldr_proof_native > "$B/planted_build.log" 2>&1 || return 99
 	"$ROOT/tests/mldr/with_limit.sh" 60 "$B/mldr_proof_native" > "$B/planted_run.log" 2>&1; }
 run; rc=$?
 [ $rc -eq 0 ] || { echo "FAIL: the unplanted proof does not pass (status $rc)"; exit 1; }
