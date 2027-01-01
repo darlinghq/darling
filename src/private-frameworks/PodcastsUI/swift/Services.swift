@@ -22,7 +22,10 @@ public final class LazyJSStack: IntentDispatcher {}
 public struct AssetCaches {
 	public static var shared: AssetCaches { AssetCaches() }
 
-	public var artwork: CacheDomain<ArtworkRequest> { CacheDomain() }
+	public var artwork: CacheDomain<ArtworkRequest> {
+		logStub("AssetCaches.artwork")
+		return CacheDomain()
+	}
 }
 
 public protocol ImageProvider {
@@ -48,7 +51,11 @@ public protocol ImageStore {}
 extension MTImageStore: ImageStore {}
 
 public class LegacyArtworkLoaderConfig {
-	public private(set) var url: URL?
+	// No artwork is loaded, so there is no address.
+	public var url: URL? {
+		logStub("LegacyArtworkLoaderConfig.url")
+		return nil
+	}
 }
 
 public final class GlobalSettingsDeepLinkState {

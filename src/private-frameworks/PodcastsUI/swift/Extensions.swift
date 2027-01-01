@@ -118,7 +118,10 @@ extension MetricsData {
 	}
 
 	// Nothing here provides fields on request.
-	public func withIncludingFields(_ requests: Set<MetricsFieldInclusionRequest>) -> MetricsData { self }
+	public func withIncludingFields(_ requests: Set<MetricsFieldInclusionRequest>) -> MetricsData {
+		logStub("MetricsData.withIncludingFields")
+		return self
+	}
 }
 
 extension PageMetrics.Instruction {
@@ -191,7 +194,10 @@ extension IMPlayerItem {
 		self.init()
 	}
 
-	public var adamID: AdamID? { nil }
+	public var adamID: AdamID? {
+		logStub("IMPlayerItem.adamID")
+		return nil
+	}
 }
 
 extension MTPodcastSkipDuration {
