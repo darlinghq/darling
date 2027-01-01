@@ -1,0 +1,32 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-only
+# tests/coreaudio/dhb/dhb.sh [--only link] [--tsan|--asan] [--arch arm64|x86_64] [--mutants]: builds the libdarlinghost backend of CoreAudio
+# (src/CoreAudio/CoreAudio/darlinghost/) with the HAL sources it stands on, against the scripted provider of dhb_fake.h, and runs dhb_test.
+# Host program, no Darling needed; the host's CoreFoundation serves the few string calls. Exits 1 if a check failed.
+set -uo pipefail
+D="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$D/../../.." && pwd)"
+CA="$REPO/src/CoreAudio/CoreAudio"; DH="$REPO/src/desktop-integration/darlinghost/include"
+ONLY=; SAN=; ARCH=$(uname -m); MUT=0
+while [ $# -gt 0 ]; do case "$1" in --only) ONLY=$2; shift ;; --tsan) SAN="-fsanitize=thread" ;; --asan) SAN="-fsanitize=address,undefined -fno-sanitize-recover=all" ;; --arch) ARCH=$2; shift ;; --mutants) MUT=1 ;; *) echo "usage: dhb.sh [--only link] [--tsan|--asan] [--arch A] [--mutants]" >&2; exit 2 ;; esac; shift; done
+W=$(mktemp -d "${TMPDIR:-/tmp}/dhb.XXXXXX"); trap 'rm -rf "$W"' EXIT
+build() { # $1 output, $2 the CoreAudio source directory (the mutants use a copy)
+	local ca=$2 src=("$2/AudioHardwareImpl.cpp" "$2/AudioHardwareStream.cpp" "$2/AudioHardwareListenerRegistry.cpp" "$D/dhb_test.cpp") f
+	for f in "$ca"/darlinghost/*.cpp; do case "$f" in */DHApiReal.cpp) ;; *) src+=("$f") ;; esac; done # the test has its own DHGetApi
+	clang++ -arch "$ARCH" -std=c++17 -O1 -g -Wall -Wextra -Wno-unused-parameter -Wno-error=unused-variable -Werror $SAN -I"$REPO/src/CoreAudio/include" \
+		-I"$REPO/src/frameworks/CoreServices/include" -I"$ca" -I"$ca/darlinghost" -I"$DH" -I"$D" -framework CoreFoundation "${src[@]}" -o "$1"
+}
+build "$W/t" "$CA" 2> "$W/build.log" || { echo "FAIL build"; head -20 "$W/build.log"; exit 1; }
+"$W/t" $ONLY; rc=$?
+if [ $MUT = 1 ]; then
+	# Each planted defect: a sed edit of one backend file, a build, and the named check must fail.
+	mutant() { # name, file, sed expression, the check that must be red
+		rm -rf "$W/m"; cp -R "$CA" "$W/m"
+		sed "$3" "$W/m/darlinghost/$2" > "$W/m/darlinghost/$2.new" && mv "$W/m/darlinghost/$2.new" "$W/m/darlinghost/$2"
+		cmp -s "$CA/darlinghost/$2" "$W/m/darlinghost/$2" && { echo "FAIL mutant $1: the edit changed nothing"; rc=1; return; }
+		if ! build "$W/tm" "$W/m" 2> "$W/mb.log"; then echo "FAIL mutant $1: does not build"; head -3 "$W/mb.log"; rc=1; return; fi
+		perl -e 'alarm 120; exec @ARGV' "$W/tm" $ONLY > "$W/mo.log" 2> /dev/null
+		if grep -q "^FAIL $4" "$W/mo.log"; then echo "ok   mutant $1: red at '$4'"; else echo "FAIL mutant $1: '$4' stays green"; rc=1; fi
+	}
+	. "$D/dhb_mutants.sh"
+fi
+exit $rc
