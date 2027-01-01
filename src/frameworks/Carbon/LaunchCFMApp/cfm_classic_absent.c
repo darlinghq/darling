@@ -235,20 +235,27 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_lm_set_sevt_enb)
 	return NULL;
 }
 
+/* The header of an OS queue with nothing in it (qFlags, qHead, qTail: 10 bytes), which a program may walk */
+static const char *empty_queue(const struct cfm_bridge_env *env, const char *routine, enum cfm_tb_record_at at, uint32_t *result)
+{
+	uint8_t *header;
+	const char *m = cfm_tb_record(env, routine, at, &header, result);
+
+	if (m == NULL)
+		memset(header, 0, 10);
+	return m;
+}
+
 /* LMGetEventQueue: the queue header of the operating system's event queue (qFlags, qHead, qTail: 10 bytes); the program's events are Carbon's, so the
    queue a program sees is an empty one */
 CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_event_queue)
 {
-	static uint8_t header[10] __attribute__((aligned(4)));
-
-	(void)env; (void)args;
-	memset(header, 0, sizeof header);
-	*result = (uint32_t)(uintptr_t)header;
-	return NULL;
+	(void)args;
+	return empty_queue(env, "LMGetEventQueue", CFM_TB_EVENT_QUEUE, result);
 }
 
 /* The file control block table and the volume control block queue are the File Manager's (CarbonCore): the pointer to a table that is made from
-   the open forks as PBGetFCBInfo reports them */
+   the open forks as PBGetFCBInfo reports them. NIL if the program cannot reach it. */
 #ifdef __APPLE__
 #define WEAK __attribute__((weak_import))
 #else
@@ -260,11 +267,12 @@ cfm_native_fn cfm_native_find_in_toolbox(void *ctx, const char *name) WEAK;
 static uint32_t file_manager_table(const struct cfm_bridge_env *env, const char *name)
 {
 	void *(*get)(void);
+	uint32_t address;
 
 	if (cfm_native_find_in_toolbox == NULL || env->host == NULL)
 		return 0;
 	get = (void *(*)(void))cfm_native_find_in_toolbox((void *)(uintptr_t)env->host, name);
-	return get != NULL ? (uint32_t)(uintptr_t)get() : 0;
+	return get != NULL && cfm_tb_guest_address(env, get(), &address) ? address : 0;
 }
 
 /* LMGetFCBSPtr: the file control block table, whose first word is its length and in which the block of an open fork is at its reference number
@@ -330,21 +338,11 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_slot_no_more_resources)
 
 /* ---- Communications Resource Manager, Disk Initialization, Start Manager, shutdown, ADB, disk drivers, Display Manager ---- */
 
-/* The header of an OS queue with nothing in it (qFlags, qHead, qTail: 10 bytes), which a program may walk */
-static uint32_t empty_queue(uint8_t header[10])
-{
-	memset(header, 0, 10);
-	return (uint32_t)(uintptr_t)header;
-}
-
 /* CRMGetHeader: the queue of communications resources; no tool or port registers one here */
 CFM_TOOLBOX_ROUTINE(cfm_tb_crm_get_header)
 {
-	static uint8_t header[10] __attribute__((aligned(4)));
-
-	(void)env; (void)args;
-	*result = empty_queue(header);
-	return NULL;
+	(void)args;
+	return empty_queue(env, "CRMGetHeader", CFM_TB_CRM_QUEUE, result);
 }
 
 /* CRMRemove(crmReqPtr): the record is not in the (empty) queue */
@@ -463,11 +461,8 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_get_mmu_mode)
 /* GetFSQHdr: the file system queue; every file call completes before it returns, so it is empty */
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_fs_q_hdr)
 {
-	static uint8_t header[10] __attribute__((aligned(4)));
-
-	(void)env; (void)args;
-	*result = empty_queue(header);
-	return NULL;
+	(void)args;
+	return empty_queue(env, "GetFSQHdr", CFM_TB_FS_QUEUE, result);
 }
 
 /* ---- DriverServicesLib: what CarbonCore does not export (Designing PCI Cards and Drivers for Power Macintosh Computers) ---- */

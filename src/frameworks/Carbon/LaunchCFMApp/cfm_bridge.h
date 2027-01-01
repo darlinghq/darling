@@ -56,6 +56,9 @@ struct cfm_bridge_env {
 	/* The table of code fragment connections (GetMemFragment's), or NULL: CallUniversalProc of a static routine descriptor whose
 	   PowerPC fragment needs preparing prepares it there. */
 	struct cfm_fragments *fragments;
+	/* The guest address of a host address that a routine gives to the program: 1, or 0 if it is not guest memory. NULL where a guest address
+	   is a host address (cfm_tb_guest_address). */
+	int (*guest_address)(void *ctx, const void *host, uint32_t *address);
 };
 
 /* Runs the routine for one call: args are r3 to r10; *result is r3 on return, set to args[0] first, so a routine
