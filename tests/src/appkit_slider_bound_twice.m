@@ -3,6 +3,8 @@
 // once for one change, as macOS 26.7.3 does (hosted run 53091982784); bound to two keys, once each.
 // The change is a step of tracking the mouse on the cell, which Darling writes back from the cell's value. macOS
 // writes nothing for a value that the program set.
+// Where the control does not hear of the cell's change (a text field's binder, a pop-up cell), the cell's binder
+// keeps writing.
 #import <Cocoa/Cocoa.h>
 #include <stdio.h>
 
@@ -43,6 +45,16 @@ static void expect(BOOL ok, NSString *what)
 }
 @end
 
+// Both bound to "value"; the change is the cell's.
+static void bindBoth(NSControl *control, SBModel *model, id given)
+{
+    [control bind: NSValueBinding toObject: model withKeyPath: @"value" options: nil];
+    [[control cell] bind: NSValueBinding toObject: model withKeyPath: @"value" options: nil];
+    [(NSCell *) [control cell] setObjectValue: given];
+    [control unbind: NSValueBinding];
+    [[control cell] unbind: NSValueBinding];
+}
+
 // control and cell: the key each is bound to, nil for none. One step of tracking, at the left end of the slider.
 static SBModel *track(NSString *control, NSString *cell, double least)
 {
@@ -81,6 +93,18 @@ int main(void)
     // The setter takes another value than the one it is given: the write is not lost, and not repeated.
     model = track(@"value", @"value", 20);
     expect(model->valueWrites == 1 && model->value == 20, @"a setter that changes the value: one write, kept");
+
+    model = [[[SBModel alloc] init] autorelease];
+    NSTextField *field = [[[NSTextField alloc] initWithFrame: NSMakeRect(0, 0, 100, 24)] autorelease];
+    bindBoth(field, model, @"7");
+    expect(model->value == 7, @"a text field bound on both: the cell's change is written");
+
+    model = [[[SBModel alloc] init] autorelease];
+    NSPopUpButton *popUp = [[[NSPopUpButton alloc] initWithFrame: NSMakeRect(0, 0, 100, 24) pullsDown: NO] autorelease];
+    [popUp addItemWithTitle: @"first"];
+    [popUp addItemWithTitle: @"second"];
+    bindBoth(popUp, model, [NSNumber numberWithInt: 1]);
+    expect(model->value == 1, @"a pop-up bound on both: the cell's change is written");
 
     printf("%s\n", failures ? "FAILED" : "PASSED");
     [pool drain];
