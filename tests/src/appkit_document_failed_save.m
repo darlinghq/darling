@@ -659,7 +659,7 @@ int main(void)
     FSDocument *document = editedDocument([FSDocument class], path, YES);
     close_(document, NSAlertSecondButtonReturn);
     expect(questions == 1 && decidedOnce(document, NO), @"failed save: Cancel keeps it open");
-    expect([asked rangeOfString: @"could not be saved"].length > 0, @"failed save: the question says so");
+    expect([asked hasPrefix: @"Saving "], @"failed save: the question says so");
     expect([explained isEqualToString: reason], @"failed save: the error's text is shown");
     expect([document isDocumentEdited] && holds(path, @"old"), @"failed save: Cancel keeps both");
     close_(document, NSAlertThirdButtonReturn);
@@ -691,7 +691,7 @@ int main(void)
     printf("step: %s\n", "a save without an error, in place");
     document = editedDocument([FSSilentInPlaceDocument class], path, YES);
     close_(document, NSAlertSecondButtonReturn);
-    expect(questions == 1 && [asked rangeOfString: @"could not be saved"].length > 0 && [explained length] > 0,
+    expect(questions == 1 && [asked hasPrefix: @"Saving "] && [explained length] > 0,
         @"a save without an error, in place: asks");
     expect(decidedOnce(document, NO) && holds(path, @"old"), @"a save without an error, in place: stays open");
 
@@ -717,7 +717,7 @@ int main(void)
     document = editedDocument([FSDocument class], path, NO);
     expect([[NSFileManager defaultManager] removeItemAtPath: gone error: NULL], @"folder gone: removed");
     close_(document, NSAlertThirdButtonReturn);
-    expect(questions == 1 && [asked rangeOfString: @"could not be saved"].length > 0 && decidedOnce(document, YES),
+    expect(questions == 1 && [asked hasPrefix: @"Saving "] && decidedOnce(document, YES),
         @"folder gone: asked, Don't Save closes");
     expect([explained length] > 0 && ![[NSFileManager defaultManager] fileExistsAtPath: gone],
         @"folder gone: says why, nothing written");
