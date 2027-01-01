@@ -19,10 +19,7 @@
 
 #import <Accounts/ACAccountStore.h>
 
-@interface ACMonitoredAccountStore : ACAccountStore {
-    id _accountTypes;
-    id _delegate; // not retained
-}
+@interface ACMonitoredAccountStore : ACAccountStore
 
 - (instancetype)init;
 // Private; the parameter types here and below are guesses.
