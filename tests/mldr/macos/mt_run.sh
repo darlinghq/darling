@@ -34,7 +34,7 @@ clang++ -std=c++20 -arch "$HOST_ARCH" -O2 -Wall -Wextra -Werror -I"$MLDR" "$OUT/
 host_build() { # outdir source
 	cp "$2" "$1/fex_host.cpp"
 	cp "$EMU_DIR/fex_mem_emu.h" "$1/"
-	env BUILD_ONLY=1 OUT="$FEX_OUT" HOST_OUT="$1" MLDR_DIR="$MLDR" FEX_HOST_SRC="$1/fex_host.cpp" JOBS="${JOBS:-4}" "$FEX_DIR/run.sh" >"$1/build.log" 2>&1 ||
+	env BUILD_ONLY=1 OUT="$FEX_OUT" HOST_OUT="$1" MLDR_DIR="${3:-$MLDR}" FEX_HOST_SRC="$1/fex_host.cpp" JOBS="${JOBS:-4}" "$FEX_DIR/run.sh" >"$1/build.log" 2>&1 ||
 		{ tail -30 "$1/build.log"; exit 1; }
 }
 host_build "$OUT/host" "$HOST_SRC"
@@ -54,7 +54,6 @@ host_build "$OUT/unpinned" "$OUT/unpinned/hooked.cpp"
 cp "$HERE/mt_hooks.inc" "$OUT/hooks/"
 sed -e 's/^SysResult bsd_call(.*/#include "mt_hooks.inc"\
 &/' \
-	-e 's/long r = gmem_protect(\(reinterpret_cast<uint64_t>(g_win) + a0\)/long r = mt_protect(\1/' \
 	-e 's/const int e = guest_sys_vm_free(&g_sys, args\[1\], rlen);/const int e = mt_unmap(args[1], rlen);/' \
 	-e 's/^  g_sys.invalidate = fex_invalidate;$/  g_sys.invalidate = mt_invalidate;/' \
 	-e 's/^    if (ha_fault_status(ctx) == HA_FAULT_ALIGN) {$/&\
@@ -68,8 +67,14 @@ sed -e 's/^SysResult bsd_call(.*/#include "mt_hooks.inc"\
 &/' \
 	-e 's/^      if (!write_guest_mem(args\[2\], \&v, 4)) {.*/      mt_before_copyout(args[2]);\
 &/' "$HOST_SRC" >"$OUT/hooks/hooked.cpp"
-[ "$(grep -cE 'mt_hooks\.inc|mt_note\(|^  mt_start\(\);$|mt_after_rcv\(|mt_before_copyout\(|mt_protect\(|mt_unmap\(|= mt_invalidate;|mt_other_thread\(' "$OUT/hooks/hooked.cpp")" = 10 ] || { echo "FAIL: the thread hooks did not apply"; exit 1; }
-host_build "$OUT/hooks" "$OUT/hooks/hooked.cpp"
+[ "$(grep -cE 'mt_hooks\.inc|mt_note\(|^  mt_start\(\);$|mt_after_rcv\(|mt_before_copyout\(|mt_unmap\(|= mt_invalidate;|mt_other_thread\(' "$OUT/hooks/hooked.cpp")" = 9 ] || { echo "FAIL: the thread hooks did not apply"; exit 1; }
+# a change to no access is reported as half done
+rm -rf "$OUT/hooks/mldr"
+cp -R "$MLDR" "$OUT/hooks/mldr"
+sed 's/^\(\tlong r = gmem_protect((uint64_t)gs->win + addr,.*\)$/\1\
+\tif (r == 0 \&\& !prot \&\& getenv("MT_PROTECT_EIO")) r = GMEM_EIO;/' "$MLDR/guest_sys.c" >"$OUT/hooks/mldr/guest_sys.c"
+! cmp -s "$OUT/hooks/mldr/guest_sys.c" "$MLDR/guest_sys.c" || { echo "FAIL: the half-done mprotect did not apply"; exit 1; }
+host_build "$OUT/hooks" "$OUT/hooks/hooked.cpp" "$OUT/hooks/mldr"
 
 "$MLDR/libsystem/build.sh" "$MLDR/libsystem" "$OUT/g" x86_64 >"$OUT/g/build.log" 2>&1 || { cat "$OUT/g/build.log"; exit 1; }
 cp "$MLDR/libsystem/libSystem_x86_64.tbd" "$OUT/g/tbd/libSystem.tbd"

@@ -108,6 +108,14 @@ int main(void)
 	args[1] = MMAP_LO; args[2] = 4096;
 	fail |= check(ppc_mach_trap(&ctx, -12, args, &r) == 1 && r == KERN_SUCCESS, "vm_deallocate fixed");
 
+	/* a fixed vm_allocate and a vm_deallocate of the slot (guest_sys.h) are bad addresses */
+	gs.slot = MMAP_HI; gs.slot_len = 4 * GMEM_PAGE;
+	args[0] = task; args[1] = DATA_AT + 4; args[2] = 4096; args[3] = 0; put32_be(win + DATA_AT + 4, MMAP_HI);
+	fail |= check(ppc_mach_trap(&ctx, -10, args, &r) == 1 && r == KERN_INVALID_ADDRESS, "vm_allocate at the slot");
+	args[1] = MMAP_HI;
+	fail |= check(ppc_mach_trap(&ctx, -12, args, &r) == 1 && r == KERN_INVALID_ADDRESS, "vm_deallocate at the slot");
+	gs.slot_len = 0;
+
 	/* 5. MIG 3409 (BE + LE request, bad which, bad reply port) + unknown MIG -303 */
 	uint32_t mbuf = DATA_AT + 0x100;
 	memset(win + mbuf, 0, 64);

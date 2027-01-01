@@ -15,6 +15,9 @@ struct guest_sys {
 	uint64_t win_size;
 	bool use_gmem;
 	bool allow_shared_fixed;
+	/* A window range no guest call may change (the commpage): multiples of GMEM_PAGE, set before the guest runs.
+	 * slot_len 0: none. */
+	uint64_t slot, slot_len;
 	/* Called after guest-visible memory changed (guest addresses): the emulator drops translations of it. NULL: none. */
 	void (*invalidate)(uint64_t addr, uint64_t len);
 	bool fds[256];
@@ -37,6 +40,10 @@ enum {
 };
 
 bool guest_sys_in_window(const struct guest_sys *gs, uint64_t g, uint64_t len);
+/* Whether [addr, addr+len), which the caller has rounded to whole pages, overlaps the slot; also for ranges that wrap.
+ * guest_sys_mmap (MAP_FIXED) and guest_sys_mprotect then return ENOMEM, guest_sys_munmap and a fixed guest_sys_vm_alloc
+ * EINVAL, with nothing changed. */
+bool guest_sys_hits_slot(const struct guest_sys *gs, uint64_t addr, uint64_t len);
 void *guest_sys_ptr(const struct guest_sys *gs, uint64_t g, uint64_t len);
 bool guest_sys_ok(const struct guest_sys *gs, uint64_t g, uint64_t len, unsigned access);
 int guest_sys_host_fd(const struct guest_sys *gs, uint64_t fd, unsigned stdio);
@@ -72,6 +79,9 @@ int guest_sys_vm_alloc(struct guest_sys *gs, bool anywhere, uint64_t req, uint64
 int guest_sys_vm_free(struct guest_sys *gs, uint64_t addr, uint64_t len);
 void guest_sys_invalidate(const struct guest_sys *gs, uint64_t addr, uint64_t len); /* the one place that calls the hook: after every map, unmap and
  * mprotect, never with win_lock or gmem's lock held */
+/* Darwin's mprotect over gmem's 4K pages: len is rounded up, 0 succeeds, a hole refuses the whole range, and X reaches
+ * gmem as R. Without gmem it is the host's mprotect. */
+int guest_sys_mprotect(struct guest_sys *gs, uint64_t addr, uint64_t len, uint64_t prot);
 int guest_sys_mmap(struct guest_sys *gs, uint64_t addr, uint64_t len, uint64_t prot, uint64_t flags, int32_t fd, int64_t off, uint64_t *ret);
 
 #endif

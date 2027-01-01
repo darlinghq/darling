@@ -66,7 +66,7 @@ M = [
  ("harness: vm_alloc without win_reserve", "gsys", "r >= 0 && win_reserve(req, rlen, WIN_OWNER_GUEST) != 0) r = GMEM_ENOMEM;", "r >= 0 && 0) r = GMEM_ENOMEM;"),
  ("harness: mmap of an fd the guest did not open", "gsys", "(hfd = guest_sys_host_fd(gs, (uint64_t)(uint32_t)fd, 0)) < 0", "(hfd = (int)fd) < 0"),
  ("harness: window check dropped", "gsys", "return g < gs->win_size && len <= gs->win_size - g;", "return true;"),
- ("harness: mprotect length not rounded", "host", "\t\tuint64_t plen = ((uint64_t)a1 + GMEM_PAGE - 1) & ~(GMEM_PAGE - 1);\n\t\tif ((a2 & ~7u)", "\t\tuint64_t plen = a1;\n\t\tif ((a2 & ~7u)"),
+ ("harness: mprotect length not rounded", "gsys", "const uint64_t plen = (len + GMEM_PAGE - 1) & ~(uint64_t)(GMEM_PAGE - 1);", "const uint64_t plen = len;"),
  ("harness: --alarm accepts 0", "host", "|| v == 0 || v > 3600", "|| v > 3600"),
  ("harness: dependency check accepts any name", "host", '|| !g_libsystem) die("no mapping', '&& 0) die("no mapping'),
  ("harness: argc off by one in the start vector", "host", "put32(v + 4 * k++, (uint32_t)nav);", "put32(v + 4 * k++, (uint32_t)nav + 1);"),

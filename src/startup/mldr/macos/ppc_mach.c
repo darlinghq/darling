@@ -155,7 +155,7 @@ static kern_return_t handle_vm_allocate(struct ppc_mach_ctx *ctx, const uint32_t
 		if (req >= ctx->win_size || rlen > ctx->win_size - req) return KERN_NO_SPACE;
 	}
 	int e = guest_sys_vm_alloc(ctx->gs, (args[3] & 1u) != 0, req, rlen, 0, &at);
-	if (e) return (e == ENOMEM || e == EEXIST) ? KERN_NO_SPACE : KERN_FAILURE;
+	if (e) return (e == ENOMEM || e == EEXIST) ? KERN_NO_SPACE : e == EINVAL ? KERN_INVALID_ADDRESS : KERN_FAILURE;
 	put32_be(ctx->win + args[1], (uint32_t)at);
 	return KERN_SUCCESS;
 }

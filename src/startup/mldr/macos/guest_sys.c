@@ -11,12 +11,18 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 bool guest_sys_in_window(const struct guest_sys *gs, uint64_t g, uint64_t len)
 {
 	return g < gs->win_size && len <= gs->win_size - g;
+}
+
+bool guest_sys_hits_slot(const struct guest_sys *gs, uint64_t addr, uint64_t len)
+{
+	return gs->slot_len && len && addr < gs->slot + gs->slot_len && (addr >= gs->slot || len > gs->slot - addr);
 }
 
 void *guest_sys_ptr(const struct guest_sys *gs, uint64_t g, uint64_t len)
@@ -252,7 +258,7 @@ int guest_sys_mmap(struct guest_sys *gs, uint64_t addr, uint64_t len, uint64_t p
 	long r;
 	if (flags & GS_MAP_FIXED) {
 		if (addr & (unit - 1)) return EINVAL;
-		if (!guest_sys_in_window(gs, addr, rlen)) return ENOMEM;
+		if (!guest_sys_in_window(gs, addr, rlen) || guest_sys_hits_slot(gs, addr, rlen)) return ENOMEM;
 		at = addr;
 		/* One hold of win_lock over reserve, unmap, map and rollback: a munmap or another fixed map of the range between
 		 * the steps would otherwise free or remap what this call is still building. */
@@ -311,7 +317,7 @@ int guest_sys_munmap(struct guest_sys *gs, uint64_t addr, uint64_t len)
 {
 	if ((addr & (GMEM_PAGE - 1)) || len == 0 || len > gs->win_size) return EINVAL;
 	uint64_t rlen = (len + GMEM_PAGE - 1) & ~(uint64_t)(GMEM_PAGE - 1);
-	if (!guest_sys_in_window(gs, addr, rlen)) return EINVAL;
+	if (!guest_sys_in_window(gs, addr, rlen) || guest_sys_hits_slot(gs, addr, rlen)) return EINVAL;
 	win_lock();
 	long r = gmem_unmap((uint64_t)gs->win + addr, rlen);
 	bool dying = r == 0 && win_reserve(addr, rlen, GS_OWNER_DYING) == 0; /* a guest munmap beats a bridge tag */
@@ -324,6 +330,22 @@ int guest_sys_munmap(struct guest_sys *gs, uint64_t addr, uint64_t len)
 		win_unlock();
 	}
 	return 0;
+}
+
+int guest_sys_mprotect(struct guest_sys *gs, uint64_t addr, uint64_t len, uint64_t prot)
+{
+	if (!gs->use_gmem) /* a flat image: the host's pages are the guest's */
+		return mprotect(guest_sys_ptr(gs, addr, len), len, (int)prot) != 0 ? errno : 0;
+	if ((prot & ~7ull) || ((prot & 2) && (prot & 4))) return EINVAL;
+	const uint64_t plen = (len + GMEM_PAGE - 1) & ~(uint64_t)(GMEM_PAGE - 1); /* Darwin rounds up */
+	if ((addr & (GMEM_PAGE - 1)) || plen < len) return EINVAL;
+	if (!plen) return 0;
+	if (!guest_sys_in_window(gs, addr, plen) || guest_sys_hits_slot(gs, addr, plen)) return ENOMEM;
+	win_lock(); /* so that the hole inside another thread's MAP_FIXED is never seen */
+	long r = gmem_protect((uint64_t)gs->win + addr, plen, (unsigned)(prot & 3) | (prot & 4 ? GMEM_PROT_READ : 0));
+	win_unlock();
+	if (r >= 0 || r == GMEM_EIO) guest_sys_invalidate(gs, addr, plen); /* any change, also a half-done one: FEX runs non-executable pages too */
+	return r < 0 ? (int)-r : 0;
 }
 
 int guest_sys_vm_alloc(struct guest_sys *gs, bool anywhere, uint64_t req, uint64_t len, uint64_t align, uint64_t *at)
@@ -346,7 +368,7 @@ int guest_sys_vm_alloc(struct guest_sys *gs, bool anywhere, uint64_t req, uint64
 		if (r < 0) win_free(req, rlen, WIN_OWNER_ANY);
 		win_unlock();
 	} else {
-		if ((req & (GMEM_PAGE - 1)) || !guest_sys_in_window(gs, req, rlen)) return EINVAL;
+		if ((req & (GMEM_PAGE - 1)) || !guest_sys_in_window(gs, req, rlen) || guest_sys_hits_slot(gs, req, rlen)) return EINVAL;
 		win_lock(); /* map and reserve are one step: a thread allocating in between would be handed the new mapping's range */
 		/* a reservation adds at most two ranges: checked before the map, because a map that cannot be recorded would
 		 * have to be undone, and an undo that fails leaves pages mapped but unowned */

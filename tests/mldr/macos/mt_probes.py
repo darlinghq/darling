@@ -10,7 +10,7 @@ FEX = os.path.join(REPO, "src/startup/mldr/emu/fex/macos")
 RUN = os.path.join(HERE, "mt_run.sh")
 RUNS = 5
 MLDR = os.path.join(REPO, "src/startup/mldr/macos")
-TEST, HOST, EMU, GMEM = "fex_mt_test.cpp", "fex_host.cpp", "fex_mem_emu.h", "gmem.c"
+TEST, HOST, EMU, GMEM, GSYS = "fex_mt_test.cpp", "fex_host.cpp", "fex_mem_emu.h", "gmem.c", "guest_sys.c"
 
 # (name, file, old, new, cases that must fail[, cases that may: the outcome depends on which thread compiled the block])
 M = [
@@ -59,7 +59,7 @@ M = [
     ("failed port_allocate result ignored", HOST, "if (!write_guest_mem(args[2], &v, 4)) {", "if (!write_guest_mem(args[2], &v, 4) && false) {",
      ["guest closed_rcv"]),
     ("backpatched word refused", HOST, "!fex_mem_emu::plain_after_backpatch(insn) && ", "", ["guest tso_split under backpatch"]),
-    ("half-done mprotect not invalidated", HOST, "if (r >= 0 || r == GMEM_EIO) guest_sys_invalidate", "if (r >= 0) guest_sys_invalidate",
+    ("half-done mprotect not invalidated", GSYS, "if (r >= 0 || r == GMEM_EIO) guest_sys_invalidate", "if (r >= 0) guest_sys_invalidate",
      ["guest eio_protect under half done mprotect"]),
     ("half-done vm_deallocate reported as a bad address", HOST, "e == EIO ? KERN_FAILURE : ", "", ["guest closed_rcv"]),
     ("plain 8 and 16 bit read-modify-write", EMU, "  const T v = static_cast<T>(src);\n",
@@ -87,7 +87,7 @@ def main():
     for name, target, old, new, red, *may in M:
         if only and name not in only:
             continue
-        path = os.path.join(MLDR if target == GMEM else FEX, target)
+        path = os.path.join(MLDR if target in (GMEM, GSYS) else FEX, target)
         src = open(path).read()
         if src.count(old) != 1:
             print("BAD PROBE %s: pattern occurs %d times" % (name, src.count(old)))
@@ -97,9 +97,9 @@ def main():
             mutant = os.path.join(tmp, target)
             open(mutant, "w").write(src.replace(old, new))
             env = dict(os.environ, OUT=out, MT_EMU_DIR=tmp)
-            if target == GMEM:
+            if target in (GMEM, GSYS):
                 shutil.copytree(MLDR, os.path.join(tmp, "mldr"))
-                mutant = os.path.join(tmp, "mldr", GMEM)
+                mutant = os.path.join(tmp, "mldr", target)
                 open(mutant, "w").write(src.replace(old, new))
                 env["MLDR_DIR"] = os.path.dirname(mutant)
             if target == TEST:

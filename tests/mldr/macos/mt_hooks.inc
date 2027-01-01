@@ -68,12 +68,7 @@ static void mt_invalidate(uint64_t addr, uint64_t len) {
   fex_invalidate(addr, len);
 }
 
-static long mt_protect(uint64_t a, uint64_t len, unsigned prot) { // a change to no access is reported as half done
-  const long r = gmem_protect(a, len, prot);
-  return r == 0 && !prot && getenv("MT_PROTECT_EIO") ? GMEM_EIO : r;
-}
-
-static int mt_unmap(uint64_t addr, uint64_t len) { // so is a vm_deallocate of three pages
+static int mt_unmap(uint64_t addr, uint64_t len) { // a vm_deallocate of three pages is reported as half done
   const int e = guest_sys_vm_free(&g_sys, addr, len);
   return e == 0 && len == 3 * GMEM_PAGE ? EIO : e;
 }

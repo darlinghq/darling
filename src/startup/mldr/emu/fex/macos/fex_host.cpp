@@ -847,32 +847,11 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
     break;
   }
   case kSysMprotect: {
-    if (g_macho) { // gmem keeps 4K page semantics; X never reaches the host
-      if ((a2 & ~7ull) || ((a2 & 2) && (a2 & 4))) {
-        err = EINVAL;
-        break;
-      }
-      const uint64_t plen = (a1 + GMEM_PAGE - 1) & ~(GMEM_PAGE - 1); // Darwin rounds up; length 0 succeeds
-      if ((a0 & (GMEM_PAGE - 1)) || plen < a1) {
-        err = EINVAL;
-        break;
-      }
-      if (!plen) break;
-      if (!in_window(a0, plen)) {
-        err = ENOMEM;
-        break;
-      }
-      long r = gmem_protect(reinterpret_cast<uint64_t>(g_win) + a0, plen, static_cast<unsigned>(a2 & 3) | (a2 & 4 ? GMEM_PROT_READ : 0));
-      if (r < 0) err = static_cast<int>(-r);
-      if (r >= 0 || r == GMEM_EIO) guest_sys_invalidate(&g_sys, a0, plen); // any change, also a half-done one: FEX runs non-executable pages too
-      break;
-    }
+    err = guest_sys_mprotect(&g_sys, a0, a1, a2);
     // The host page is 16 KiB: a 4 KiB guest subrange cannot be protected by the host.
-    if (mprotect(guest_ptr(a0, a1), a1, static_cast<int>(a2)) != 0) {
-      err = errno;
+    if (err && !g_macho)
       fprintf(stderr, "fex_host: host mprotect(guest 0x%llx, 0x%llx) failed: %s (host page is 0x%zx)\n",
               (unsigned long long)a0, (unsigned long long)a1, strerror(err), kHostPage);
-    }
     break;
   }
   default: die("unsupported guest syscall 0x%llx at %s 0x%llx", (unsigned long long)(g_is32 ? nr : (kBsdClass | nr)), g_is32 ? "eip" : "rip", (unsigned long long)pc);
@@ -1105,7 +1084,7 @@ kern_return_t handle_vm_allocate32(const uint32_t* args) {
     if (!in_window(req, rlen)) return KERN_NO_SPACE;
   }
   const int e = guest_sys_vm_alloc(&g_sys, (args[3] & 1u) != 0, req, rlen, 0, &at);
-  if (e) return e == ENOMEM || e == EEXIST ? KERN_NO_SPACE : KERN_FAILURE;
+  if (e) return e == ENOMEM || e == EEXIST ? KERN_NO_SPACE : e == EINVAL ? KERN_INVALID_ADDRESS : KERN_FAILURE;
   const uint32_t out = static_cast<uint32_t>(at);
   // QUIRK: the macOS trap gives 0xa for an unwritable result word, as here; it keeps the mapping, we do not. Evidence:
   // black-box, macOS 26.1 (tier 2). Test: mt_run.sh closed_rcv.

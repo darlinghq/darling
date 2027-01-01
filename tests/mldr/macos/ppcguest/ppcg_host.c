@@ -470,12 +470,8 @@ static enum emu_ppc_next on_syscall(struct emu_ppc_cpu *cpu, uint32_t inst)
 		return err ? fail(cpu, err) : succeed(cpu, 0);
 	}
 	case SYS_mprotect: {
-		uint64_t plen = ((uint64_t)a1 + GMEM_PAGE - 1) & ~(GMEM_PAGE - 1);
-		if ((a2 & ~7u) || ((a2 & 2) && (a2 & 4)) || (a0 & (GMEM_PAGE - 1))) return fail(cpu, EINVAL);
-		if (!plen) return succeed(cpu, 0);
-		if (a0 + plen > WINDOW_SIZE) return fail(cpu, ENOMEM);
-		long r = gmem_protect((uint64_t)g_gs.win + a0, plen, (a2 & 3) | (a2 & 4 ? GMEM_PROT_READ : 0));
-		return r < 0 ? fail(cpu, (int)-r) : succeed(cpu, 0);
+		int err = guest_sys_mprotect(&g_gs, a0, a1, a2);
+		return err ? fail(cpu, err) : succeed(cpu, 0);
 	}
 	case SYS_select: { /* only select(0, 0, 0, 0, &tv): the sleep libSystem's nanosleep is built on */
 		if (a0 || a1 || a2 || a3 || !a4) die("unsupported guest select at pc 0x%08x (only a pure timeout)", cpu->pc - 4);

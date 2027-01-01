@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* guest_sys over a fake gmem: who owns which range after map, unmap, MAP_FIXED and vm_allocate, including the failure
- * paths, and in what order the invalidate hook runs against ownership. The fake is compiled in as gmem_map and
- * gmem_unmap (-Dgmem_map=... see guest_sys_win.sh), so this runs on any host arch and needs no real window. */
+ * paths, in what order the invalidate hook runs against ownership, and what no call may do to the slot. The fake is
+ * compiled in as gmem_map, gmem_unmap and gmem_protect (-Dgmem_map=... see guest_sys_win.sh), so this runs on any host
+ * arch and needs no real window. */
 #include "guest_sys.h"
 #include "gmem.h"
 #include "winalloc.h"
@@ -9,6 +10,9 @@
 #include <errno.h>
 #include <pthread.h>
 #include <signal.h>
+#include <stdatomic.h>
+#include <string.h>
+#include <sys/mman.h>
 #include <unistd.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,10 +23,15 @@ static int g_fail;
 #define LO 0x300000000ULL
 #define HI 0x800000000ULL
 #define NPAGES (HI / GMEM_PAGE)
-static uint8_t mapped[NPAGES];
+static uint8_t mapped[NPAGES], prots[NPAGES];
+static int gmem_calls;
 
 /* unmap_mode: 0 works, 1 refuses with nothing changed (GMEM_EINVAL), 2 unmaps and then reports a host error */
 static int fail_map, unmap_mode;
+/* protect_mode: 0 works, 1 changes and then reports a host error (GMEM_EIO), 2 refuses with nothing changed */
+static int protect_mode, probe_lock, lock_was_free;
+static atomic_int lock_taken;
+static pthread_t lock_taker;
 /* gmem's own lock: the real one is a leaf under win_lock, so the fakes take it too */
 static pthread_mutex_t gmem_mu = PTHREAD_MUTEX_INITIALIZER;
 
@@ -32,6 +41,7 @@ long gmem_map(uint64_t addr, uint64_t len, unsigned prot, unsigned flags, long f
 	uint64_t p = addr / GMEM_PAGE;
 	long ret = (long)addr; /* like gmem_map: the address */
 	pthread_mutex_lock(&gmem_mu);
+	gmem_calls++;
 	if (fail_map) ret = GMEM_ENOMEM;
 	for (uint64_t i = 0; ret >= 0 && i < len / GMEM_PAGE; i++)
 		if (mapped[p + i]) ret = GMEM_EEXIST;
@@ -44,9 +54,37 @@ long gmem_unmap(uint64_t addr, uint64_t len)
 {
 	if (unmap_mode == 1) return GMEM_EINVAL;
 	pthread_mutex_lock(&gmem_mu);
+	gmem_calls++;
 	for (uint64_t i = 0; i < len / GMEM_PAGE; i++) mapped[addr / GMEM_PAGE + i] = 0;
 	pthread_mutex_unlock(&gmem_mu);
 	return unmap_mode == 2 ? -5 : 0;
+}
+
+static void *take_lock(void *arg)
+{
+	(void)arg;
+	win_lock();
+	lock_taken = 1;
+	win_unlock();
+	return NULL;
+}
+
+long gmem_protect(uint64_t addr, uint64_t len, unsigned prot)
+{
+	gmem_calls++;
+	if ((addr | len) & (GMEM_PAGE - 1)) return GMEM_EINVAL;
+	if (protect_mode == 2) return GMEM_EINVAL;
+	if (addr >= HI || len > HI - addr) return GMEM_ENOMEM;
+	for (uint64_t i = 0; i < len / GMEM_PAGE; i++)
+		if (!mapped[addr / GMEM_PAGE + i]) return GMEM_ENOMEM;
+	for (uint64_t i = 0; i < len / GMEM_PAGE; i++) prots[addr / GMEM_PAGE + i] = (uint8_t)prot;
+	if (probe_lock) { /* does another thread get win_lock while gmem changes the pages? */
+		lock_taken = 0;
+		pthread_create(&lock_taker, NULL, take_lock, NULL);
+		usleep(100000);
+		lock_was_free = lock_taken;
+	}
+	return protect_mode == 1 ? GMEM_EIO : 0;
 }
 
 long gmem_check(uint64_t addr, uint64_t len, unsigned access) { (void)addr; (void)len; (void)access; return 0; }
@@ -150,10 +188,134 @@ static uint64_t map1(uint64_t len, int *err)
 
 static void reset(void)
 {
-	for (uint64_t i = 0; i < NPAGES; i++) mapped[i] = 0;
-	fail_map = unmap_mode = 0;
+	for (uint64_t i = 0; i < NPAGES; i++) mapped[i] = prots[i] = 0;
+	fail_map = unmap_mode = protect_mode = 0;
 	hook_rec.n = 0;
 	CHECK(guest_sys_win_init(&gs, LO, HI) == 0);
+}
+
+#define P GMEM_PAGE
+#define SL (4 * P)
+enum call { MMAP, MUNMAP, MPROTECT, VM_ALLOC, VM_FREE, NCALLS };
+static const int refused[NCALLS] = { ENOMEM, EINVAL, ENOMEM, EINVAL, EINVAL };
+
+static int do_call(enum call c, uint64_t addr, uint64_t len)
+{
+	uint64_t at = 0;
+	if (c == MMAP) return guest_sys_mmap(&gs, addr, len, 3, ANON | GS_MAP_FIXED, -1, 0, &at);
+	if (c == MUNMAP) return guest_sys_munmap(&gs, addr, len);
+	if (c == MPROTECT) return guest_sys_mprotect(&gs, addr, len, 3);
+	if (c == VM_ALLOC) return guest_sys_vm_alloc(&gs, false, addr, len, 0, &at);
+	return guest_sys_vm_free(&gs, addr, len);
+}
+
+/* what a refused call must leave alone: the slot and four pages on each side, the range table, gmem and the hook */
+struct state { uint8_t mapped[12], prots[12]; uint32_t owner[12]; size_t nranges; int hooks, calls; };
+static struct state take_state(void)
+{
+	struct state s;
+	memset(&s, 0, sizeof s);
+	for (int i = 0; i < 12; i++) {
+		const uint64_t a = gs.slot + (uint64_t)i * P - 4 * P;
+		s.mapped[i] = mapped[a / P];
+		s.prots[i] = prots[a / P];
+		s.owner[i] = owner(a);
+	}
+	s.nranges = nranges();
+	s.hooks = hook_rec.n;
+	s.calls = gmem_calls;
+	return s;
+}
+
+/* The slot readable, not in the range table (so that a reserve or free of it shows); the page on each side mapped too,
+ * except for an allocation, which needs them free. */
+static void slot_setup(bool neighbours)
+{
+	reset();
+	for (int i = -1; i <= 4; i++) {
+		const uint64_t p = gs.slot / P + (uint64_t)(int64_t)i;
+		mapped[p] = neighbours || (i >= 0 && i < 4);
+		prots[p] = i >= 0 && i < 4 ? GMEM_PROT_READ : GMEM_PROT_READ | GMEM_PROT_WRITE;
+	}
+}
+
+static void expect(enum call c, uint64_t addr, uint64_t len, int want)
+{
+	slot_setup(c != VM_ALLOC);
+	const struct state before = take_state();
+	const int got = do_call(c, addr, len);
+	const struct state after = take_state();
+	const bool same = !memcmp(&before, &after, sizeof before);
+	if (got != want || (want && !same)) {
+		g_fail++;
+		printf("FAIL: slot 0x%llx call %d addr 0x%llx len 0x%llx: %d (want %d)%s\n", (unsigned long long)gs.slot, (int)c,
+		       (unsigned long long)addr, (unsigned long long)len, got, want, same ? "" : ", state changed");
+	}
+}
+
+static void slot_rows(uint64_t s)
+{
+	gs.slot = s;
+	gs.slot_len = SL;
+	const struct { uint64_t addr, len; bool hit; } row[] = {
+		{ s - P, P, false },           { s - P, 2 * P, true },    { s + SL - P, 2 * P, true }, { s + SL, P, false },
+		{ s + P, P, true },            { s - P, SL + 2 * P, true }, { s + SL - P, P - 1, true }, /* ends 1 below the slot end */
+	};
+	for (enum call c = MMAP; c < NCALLS; c++) {
+		for (size_t i = 0; i < sizeof row / sizeof *row; i++) expect(c, row[i].addr, row[i].len, row[i].hit ? refused[c] : 0);
+		/* zero length, unaligned and wrapping: today's results */
+		expect(c, s, 0, c == MPROTECT ? 0 : c == VM_ALLOC ? ENOMEM : EINVAL);
+		expect(c, s + 8, P, EINVAL);
+		expect(c, s + SL - 1, 1, EINVAL);
+		expect(c, UINT64_MAX - P + 1, 2 * P, refused[c]);
+		expect(c, s, UINT64_MAX - s + 2 * P + 1, refused[c]);
+		expect(c, 0x7fffffe00000ULL, P, refused[c]); /* outside the window: not the slot's address */
+	}
+	expect(MPROTECT, s, UINT64_MAX, EINVAL); /* the rounded length wraps */
+	CHECK(guest_sys_hits_slot(&gs, s - P, P + 1) && guest_sys_hits_slot(&gs, s + SL - 1, 1));
+	CHECK(!guest_sys_hits_slot(&gs, s - P, P) && !guest_sys_hits_slot(&gs, s + SL, P) && !guest_sys_hits_slot(&gs, s, 0));
+	CHECK(guest_sys_hits_slot(&gs, P, UINT64_MAX - 100) && guest_sys_hits_slot(&gs, 0, UINT64_MAX));
+	gs.slot_len = 0;
+	CHECK(!guest_sys_hits_slot(&gs, s, P));
+	slot_setup(true);
+	CHECK(guest_sys_mprotect(&gs, s, P, 3) == 0 && prots[s / P] == 3); /* no slot: an ordinary page */
+}
+
+static void mprotect_rows(void)
+{
+	gs.slot = LO + 64 * P;
+	gs.slot_len = SL;
+	const uint64_t n = gs.slot + SL; /* the page after the slot */
+	slot_setup(true);
+	CHECK(guest_sys_mprotect(&gs, n, 100, 4) == 0 && prots[n / P] == GMEM_PROT_READ); /* rounded up, X reaches gmem as R */
+	CHECK(hook_rec.n == 1 && hook_rec.addr == n && hook_rec.len == P);
+	slot_setup(true);
+	const struct state before = take_state();
+	CHECK(guest_sys_mprotect(&gs, n, P, 8) == EINVAL && guest_sys_mprotect(&gs, n, P, 6) == EINVAL);
+	const struct state after = take_state();
+	CHECK(!memcmp(&before, &after, sizeof before));
+	CHECK(guest_sys_mprotect(&gs, n + P, P, 1) == ENOMEM && hook_rec.n == 0); /* a hole */
+	protect_mode = 2;
+	CHECK(guest_sys_mprotect(&gs, n, P, 1) == EINVAL && hook_rec.n == 0);
+	protect_mode = 1; /* half done: the translations go */
+	CHECK(guest_sys_mprotect(&gs, n, P, 1) == EIO && hook_rec.n == 1);
+	protect_mode = 0;
+	probe_lock = 1;
+	CHECK(guest_sys_mprotect(&gs, n, P, 1) == 0);
+	probe_lock = 0;
+	pthread_join(lock_taker, NULL);
+	CHECK(!lock_was_free);
+	gs.slot_len = 0;
+
+	/* a flat image has no gmem: the host's mprotect, on host pages */
+	const size_t hp = (size_t)getpagesize();
+	uint8_t *page = mmap(NULL, hp, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+	CHECK(page != MAP_FAILED);
+	struct guest_sys flat = { .win = page, .win_size = hp, .die_fn = die_test };
+	const int calls = gmem_calls;
+	CHECK(guest_sys_mprotect(&flat, 0, hp, PROT_READ) == 0 && gmem_calls == calls);
+	CHECK(guest_sys_mprotect(&flat, 8, 8, PROT_READ) == EINVAL);
+	CHECK(munmap(page, hp) == 0);
 }
 
 int main(void)
@@ -350,6 +512,13 @@ int main(void)
 	pthread_join(tb, NULL);
 	CHECK(b_errors == 0);
 	for (uint64_t i = 0; i < 2 * TPAGES; i++) CHECK(!mapped[LO / GMEM_PAGE + i] || owner(LO + i * GMEM_PAGE) == WIN_OWNER_GUEST);
+
+	mprotect_rows();
+	slot_rows(LO + 64 * P);
+	gs.win_size = 1ull << 32; /* the i386 window and slot: 48 KiB of window follow it */
+	slot_rows(0xffff0000ULL);
+	expect(MPROTECT, 0xfffff000ULL, 2 * P, ENOMEM); /* past 2^32 */
+	expect(MUNMAP, 0xfffff000ULL, 2 * P, EINVAL);
 
 	if (g_fail) { printf("guest_sys_win_test: %d failures\n", g_fail); return 1; }
 	printf("guest_sys_win_test: ok\n");
