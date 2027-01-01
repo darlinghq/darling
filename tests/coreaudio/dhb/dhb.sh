@@ -16,9 +16,20 @@ W=$(mktemp -d "${TMPDIR:-/tmp}/dhb.XXXXXX"); trap 'rm -rf "$W"' EXIT
 build() { # $1 output, $2 the CoreAudio source directory (the mutants use a copy)
 	local ca=$2 src=("$2/AudioHardwareImpl.cpp" "$2/AudioHardwareStream.cpp" "$2/AudioHardwareListenerRegistry.cpp" "$D/dhb_test.cpp" "$D/dhb_streams.cpp" "$D/dhb_deaths.cpp" "$D/dhb_races.cpp" "$D/dhb_times.cpp" "$D/dhb_life.cpp" "$D/dhb_dev.cpp") f
 	for f in "$ca"/darlinghost/*.cpp; do case "$f" in */DHApiReal.cpp) ;; *) src+=("$f") ;; esac; done # the test has its own DHGetApi
-	clang++ -arch "$ARCH" -std=c++17 -O1 -g -Wall -Wextra -Wno-unused-parameter -Wno-error=unused-variable -Werror $SAN -I"$REPO/src/CoreAudio/include" \
+	clang++ -arch "$ARCH" -std=c++17 -O1 -g -Wall -Wextra -Wno-unused-parameter -Wno-error=unused-variable -Werror -DDH_TEST_HOOKS $SAN -I"$REPO/src/CoreAudio/include" \
 		-I"$REPO/src/frameworks/CoreServices/include" -I"$ca" -I"$ca/darlinghost" -I"$DH" -I"$D" -framework CoreFoundation "${src[@]}" -o "$1"
 }
+# the product has none of the test hooks: the backend compiled WITHOUT -DDH_TEST_HOOKS must not mention DHGetHooks or std::bad_alloc (which only throwInStart throws)
+product_hooks() { # $1 the CoreAudio source directory; prints why it is not clean
+	local f o n=0 bad=0
+	for f in "$1"/darlinghost/*.cpp; do
+		o="$W/product-$n.o"; n=$((n + 1))
+		clang++ -arch "$ARCH" -std=c++17 -O1 -Wall -Wextra -Wno-unused-parameter -Werror -I"$REPO/src/CoreAudio/include" -I"$REPO/src/frameworks/CoreServices/include" -I"$1" -I"$1/darlinghost" -I"$DH" -I"$D" -c "$f" -o "$o" 2> "$W/product.log" || { echo "$f does not build as product: $(head -1 "$W/product.log")"; bad=1; continue; }
+		nm "$o" | grep -E "DHGetHooks|bad_alloc" | head -2 | sed "s|^|$(basename "$f") has |" | grep . && bad=1
+	done
+	return $bad
+}
+if product_hooks "$CA" > "$W/product.txt"; then echo "ok   the product build has no test hook (no DHGetHooks, no bad_alloc)"; else echo "FAIL the product build has a test hook"; cat "$W/product.txt"; exit 1; fi
 build "$W/t" "$CA" 2> "$W/build.log" || { echo "FAIL build"; head -20 "$W/build.log"; exit 1; }
 "$W/t" $ONLY; rc=$?
 if [ $MUT = 1 ]; then
@@ -29,6 +40,9 @@ if [ $MUT = 1 ]; then
 		rm -rf "$W/m"; cp -R "$CA" "$W/m"
 		sed "$3" "$W/m/darlinghost/$2" > "$W/m/darlinghost/$2.new" && mv "$W/m/darlinghost/$2.new" "$W/m/darlinghost/$2"
 		cmp -s "$CA/darlinghost/$2" "$W/m/darlinghost/$2" && { echo "FAIL mutant $1: the edit changed nothing"; rc=1; return; }
+		if [ "$4" = "@product" ]; then # a hook that reaches the product build must turn product_hooks red (no test build needed)
+			if product_hooks "$W/m" > /dev/null; then echo "FAIL mutant $1: the product check stays green"; rc=1; else echo "ok   mutant $1: the product check is red"; fi; return
+		fi
 		if [ "$4" = "@forkguard" ]; then # the guard list: an entry without its guard must turn forkguard.sh red (no build needed)
 			if "$D/forkguard.sh" "$W/m/darlinghost" > /dev/null; then echo "FAIL mutant $1: forkguard.sh stays green"; rc=1; else echo "ok   mutant $1: forkguard.sh is red"; fi; return
 		fi

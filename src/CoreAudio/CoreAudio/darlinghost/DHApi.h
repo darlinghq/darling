@@ -35,7 +35,9 @@ struct DHTuning {
 };
 DH_HIDDEN DHTuning &DHGetTuning();
 
-// Test hooks: a test sets them while the threads of the backend run, so they are atomics.
+// Test hooks: a test sets them while the threads of the backend run, so they are atomics. They exist only in the test build (-DDH_TEST_HOOKS): the product has
+// neither the struct nor the branches that read it (no bad_alloc from throwInStart, no sleep of a hook).
+#ifdef DH_TEST_HOOKS
 struct DHHooks {
 	std::atomic<uint32_t> endDelayMs{0};    // the job that ends a stream waits this long first
 	std::atomic<uint32_t> destroyGapMs{0};  // a destroy waits this long between the stop and the end of the ID
@@ -48,3 +50,4 @@ struct DHHooks {
 	std::atomic<bool> failThread{false};    // the thread of a stream cannot be made
 };
 DH_HIDDEN DHHooks &DHGetHooks();
+#endif

@@ -68,8 +68,10 @@ void AudioHardwareStreamDH::publish(const dhclk_t &c)
 
 void AudioHardwareStreamDH::begin()
 {
+#ifdef DH_TEST_HOOKS
 	if (DHGetHooks().failThread)
 		throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again));
+#endif
 	m_thread = std::thread([this] { run(); });
 	m_tid = m_thread.get_id();
 }
@@ -169,8 +171,10 @@ void AudioHardwareStreamDH::run()
 		const AudioTimeStamp tNow = stamp(tNowS, dhclk_mono(&nowLast, now)), tOut = stamp(tOutS, hostNext);
 
 		memset(buf.data(), 0, blockBytes);
+#ifdef DH_TEST_HOOKS
 		if (DHGetHooks().preCallMs)
 			std::this_thread::sleep_for(std::chrono::milliseconds(DHGetHooks().preCallMs));
+#endif
 		{
 			// The call gate: a stop sets the flag first, so no call begins after it, and a stop that joins waits for the call to end.
 			std::lock_guard<std::mutex> gate(m_callMu);

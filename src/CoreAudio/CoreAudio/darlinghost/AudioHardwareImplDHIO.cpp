@@ -177,7 +177,9 @@ OSStatus AudioHardwareImplDH::startBody(AudioDeviceIOProcID id, StartJob *job)
 		ns.gen = ++m_slotGen;
 		job->gen = ns.gen; job->inserted = true;
 		if (job->state == 2) ns.cancel = ns.left = true; // nobody waits for this start any more
+#ifdef DH_TEST_HOOKS
 		if (DHGetHooks().throwInStart) throw std::bad_alloc();
+#endif
 	}
 	auto done = [&](OSStatus status) { finishSlot(id); return status; };
 
@@ -308,8 +310,10 @@ OSStatus AudioHardwareImplDH::stopBody(AudioDeviceIOProcID id)
 					if (i == m_slots.end() || i->second.gen != gen)
 						break;
 					m_cv.wait(g);
+#ifdef DH_TEST_HOOKS
 					if (DHGetHooks().wakeGapMs) // a waiter that is slow to run after its wake, as on a loaded machine
 					{ g.unlock(); std::this_thread::sleep_for(std::chrono::milliseconds(DHGetHooks().wakeGapMs)); g.lock(); }
+#endif
 				}
 			}
 			return kAudioHardwareNotRunningError;
@@ -341,8 +345,10 @@ OSStatus AudioHardwareImplDH::destroyBody(AudioDeviceIOProcID id)
 	if (DHForked()) return AudioHardwareImpl::destroyIOProcID(id); // fork guard destroy: none of our locks, no waiting for the parent's threads
 	{ std::lock_guard<std::mutex> g(m_mu); m_dying.insert(id); }
 	stop(id); // a running ID is stopped first, a starting one cancelled; "not running" is the normal answer
+#ifdef DH_TEST_HOOKS
 	if (DHGetHooks().destroyGapMs)
 		std::this_thread::sleep_for(std::chrono::milliseconds(DHGetHooks().destroyGapMs));
+#endif
 	OSStatus rc = AudioHardwareImpl::destroyIOProcID(id);
 	{ std::lock_guard<std::mutex> g(m_mu); m_dying.erase(id); m_cv.notify_all(); }
 	return rc;
@@ -364,8 +370,10 @@ bool AudioHardwareImplDH::running()
 void AudioHardwareImplDH::streamEnded(uint64_t seq, int end)
 {
 	DHDetach([this, seq, end] {
+#ifdef DH_TEST_HOOKS
 		if (DHGetHooks().endDelayMs)
 			std::this_thread::sleep_for(std::chrono::milliseconds(DHGetHooks().endDelayMs));
+#endif
 		std::shared_ptr<AudioHardwareStreamDH> s;
 		{
 			std::lock_guard<std::mutex> g(m_mu);
@@ -560,8 +568,10 @@ OSStatus AudioHardwareImplDH::getCurrentTime(AudioTimeStamp *out)
 	if (!(ts > -9e18 && ts < 9e18))
 		return kAudioHardwareUnspecifiedError;
 	int64_t s = int64_t(ts);
+#ifdef DH_TEST_HOOKS
 	if (DHGetHooks().timeGapMs)
 		std::this_thread::sleep_for(std::chrono::milliseconds(DHGetHooks().timeGapMs));
+#endif
 	{
 		std::lock_guard<std::mutex> t(m_timeMu);
 		if (epoch != m_epoch)

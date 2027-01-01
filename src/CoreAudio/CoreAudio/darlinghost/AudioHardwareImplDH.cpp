@@ -31,7 +31,9 @@ Link &link() { static Link *l = new Link; return *l; } // never destroyed: detac
 }
 
 DHTuning &DHGetTuning() { static DHTuning *t = new DHTuning; return *t; }
+#ifdef DH_TEST_HOOKS
 DHHooks &DHGetHooks() { static DHHooks *h = new DHHooks; return *h; }
+#endif
 
 int32_t DHOpen(uint32_t conn, dh_audio_desc *d, uint32_t *ch)
 {
@@ -234,8 +236,10 @@ void DHDetach(std::function<void()> job)
 	l.jobs++;
 	try
 	{
+#ifdef DH_TEST_HOOKS
 		if (DHGetHooks().failDetach)
 			throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again));
+#endif
 		std::thread([job, &l] { job(); l.jobs--; }).detach();
 	}
 	catch (...)

@@ -115,8 +115,10 @@ void AudioHardwareImplDH::syncFormat(const DHHandle &h)
 		changed = m_asbd.mSampleRate != h.fmt.rate;
 		if (changed)
 			m_asbd.mSampleRate = h.fmt.rate;
+#ifdef DH_TEST_HOOKS
 		if (changed && DHGetHooks().fmtGapMs) // the write takes its time, with the lock held (a test asks for the rate meanwhile)
 			std::this_thread::sleep_for(std::chrono::milliseconds(DHGetHooks().fmtGapMs));
+#endif
 	}
 	if (changed)
 	{
