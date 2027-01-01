@@ -138,6 +138,34 @@ static void testValues(void)
     CHECK([[made URL] isEqual:[action URL]]);
 }
 
+// Reads the annotations of every page; how many lines say that a limit is reached.
+static NSUInteger limitsSaid(PDFDocument *document)
+{
+    char path[] = "/tmp/pdfkit_links.XXXXXX", said[65536] = {0};
+    int file = mkstemp(path), saved = dup(STDERR_FILENO);
+    unlink(path);
+    dup2(file, STDERR_FILENO);
+    for (NSUInteger i = 0; i < [document pageCount]; i++)
+        [[document pageAtIndex:i] annotations];
+    dup2(saved, STDERR_FILENO);
+    close(saved);
+    pread(file, said, sizeof said - 1, 0);
+    close(file);
+    NSUInteger lines = 0;
+    for (const char *at = said; (at = strstr(at, "PDFKit: the limit for ")); at++)
+        lines++;
+    return lines;
+}
+
+// Each limit is said once for a document, and nothing is said of a normal one.
+static void testLimits(void)
+{
+    CHECK(limitsSaid(kinds()) == 0);
+    // two pages, each with one more entry than a page's annotations are read
+    NSString *entries = [NSString stringWithFormat:@"/Annots [%@]", repeated(@"0 ", 10001)];
+    CHECK(limitsSaid(linkedDocument(@"", [NSArray arrayWithObjects:entries, entries, nil], [NSArray array])) == 1);
+}
+
 static void testBroken(void)
 {
     // one page: the others start at object 6
@@ -146,7 +174,7 @@ static void testBroken(void)
         @"<< /Subtype /Square >>",                                                   // 6
         @"<< /Subtype /Square /Rect (no) /C /Red /F (x) /Contents 5 /QuadPoints [1 2 3] /Border 7 /A [1 2] >>",
         @"<< /Rect [0 0 9 9] >>",                                                    // 8, no subtype
-        // Parent and Popup in circles, a value that holds itself and an array of ten of itself
+        // with a parent, a popup and further entries
         @"<< /Subtype /Text /Rect [0 0 9 9] /Popup 11 0 R /Parent 11 0 R /Loop 9 0 R /Ring 10 0 R >>",
         @"[10 0 R 10 0 R 10 0 R 10 0 R 10 0 R 10 0 R 10 0 R 10 0 R 10 0 R 10 0 R]",
         @"<< /Subtype /Popup /Rect [0 0 9 9] /Parent 9 0 R /Popup 9 0 R >>",         // 11
@@ -163,7 +191,7 @@ static void testBroken(void)
     }
     CHECK([[all objectAtIndex:2] annotationKeyValues] != nil);
     CHECK([[all objectAtIndex:2] valueForAnnotationKey:PDFAnnotationKeyParent] == nil);
-    // what one annotation uses up is not taken from the next
+    // the annotation after those has its contents
     CHECK([[[all objectAtIndex:4] contents] isEqualToString:@"after"]);
 
     document = linkedDocument(@"", [NSArray arrayWithObject:@"/Annots 5"], [NSArray array]);
@@ -195,13 +223,12 @@ static void testMany(void)
     CHECK([[last valueForAnnotationKey:@"/NM"] isEqualToString:@"l9999"]);
 }
 
-// A stream whose length is wrong. A reader may repair it, leave it out or raise for it.
+// A malformed stream. A reader may repair it, leave it out or raise for it.
 static NSString *const g_broken = @"<< /Length 999999999 >>\nstream\n\nendstream";
 
 static void testReplies(void)
 {
-    // one page: the others start at object 6. Thirty replies lead to each other, to the page tree and
-    // to an array of ten of itself, which uses up what a page may copy; the link after them works.
+    // one page: the others start at object 6. Thirty replies, then a link, which works.
     NSMutableString *annots = [NSMutableString stringWithString:@"/Annots ["];
     NSMutableArray *others = [NSMutableArray arrayWithObject:
         @"[6 0 R 6 0 R 6 0 R 6 0 R 6 0 R 6 0 R 6 0 R 6 0 R 6 0 R 6 0 R]"];
@@ -556,6 +583,7 @@ int main(void)
         run("values", testValues);
         run("many links", testMany);
         run("broken files", testBroken);
+        run("limits", testLimits);
         run("lifetime", testLifetime);
         run("replies, errors and dashes", testReplies);
         run("points", testPoints);

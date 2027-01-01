@@ -9,6 +9,7 @@
 #import "PDFAnnotationInternal.h"
 #import "PDFTargetReader.h"
 #import "PDFPageInternal.h"
+#import "PDFLimits.h"
 
 // GUESS: limits far above what a real page has.
 static const size_t maximumAnnotations = 10000;
@@ -36,11 +37,15 @@ static const NSUInteger maximumBytesOfDocument = 128 << 20;
                 MIN(maximumValuesOfPage, maximumValuesOfDocument - _reader->_annotationValuesRead),
                 MIN(maximumBytesOfPage, maximumBytesOfDocument - _reader->_annotationBytesRead)};
             DarlingPDFReadBudget before = budget;
-            size_t count = MIN(CGPDFArrayGetCount(array), maximumAnnotations);
+            size_t count = CGPDFArrayGetCount(array);
+            if (count > maximumAnnotations) {
+                count = maximumAnnotations;
+                DarlingPDFNoteLimit(&_reader->_limitsLogged, DarlingPDFLimitPageAnnotations);
+            }
             size_t left = maximumAnnotationsOfDocument - _reader->_annotationsRead;
             if (count > left) {
                 count = left;
-                NSLog(@"PDFKit: the annotations of a document are not all read");
+                DarlingPDFNoteLimit(&_reader->_limitsLogged, DarlingPDFLimitDocumentAnnotations);
             }
             _reader->_annotationsRead += count;
             for (size_t i = 0; i < count; i++) {
@@ -59,6 +64,10 @@ static const NSUInteger maximumBytesOfDocument = 128 << 20;
             }
             _reader->_annotationValuesRead += before.values - budget.values;
             _reader->_annotationBytesRead += before.bytes - budget.bytes;
+            if (budget.reached & (1u << DarlingPDFLimitValues))
+                DarlingPDFNoteLimit(&_reader->_limitsLogged, DarlingPDFLimitValues);
+            if (budget.reached & (1u << DarlingPDFLimitBytes))
+                DarlingPDFNoteLimit(&_reader->_limitsLogged, DarlingPDFLimitBytes);
         }
     } @catch (NSException *exception) {
         failure = exception;
