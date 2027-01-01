@@ -353,6 +353,11 @@ static bool open_system_disk(struct iigs_session *session, const char *program_d
 		snprintf(path, sizeof(path), "%s/Library/Classic/System Disk%s", home, folders[i]);
 		mkdir(path, 0755);
 	}
+	/* A program may look for the file that the machine boots from (GS/OS Technical Note 1). GUESS: an empty one will do. */
+	snprintf(path, sizeof(path), "%s/Library/Classic/System Disk/ProDOS", home);
+	int file = open(path, O_WRONLY | O_CREAT | O_EXCL, 0644);
+	if (file >= 0)
+		close(file);
 	snprintf(path, sizeof(path), "%s/Library/Classic/System Disk", home);
 	return !iigs_os_register_volume(session->dispatch.os, "System.Disk", path, false) || say("the system disk cannot be opened", path);
 }
