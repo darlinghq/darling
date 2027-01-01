@@ -701,6 +701,7 @@ int main(void)
 		}
 		Class special = NSClassFromString(@"MFSpecialMailbox");
 		NSMutableSet *mailboxes = [NSMutableSet set];
+		NSMutableSet *types = [NSMutableSet setWithObject:@0];
 		for (NSString *name in @[@"inboxMailbox", @"outboxMailbox", @"draftsMailbox", @"sentMessagesMailbox", @"junkMailbox", @"trashMailbox", @"archiveMailbox", @"flagsMailbox", @"VIPSendersMailbox", @"readLaterMailbox", @"followUpMailbox", @"sendLaterMailbox"]) {
 			id mailbox = [special performSelector:NSSelectorFromString(name)]; NSValue *pointer = [NSValue valueWithNonretainedObject:mailbox];
 			if (![mailbox isKindOfClass:special] || [mailboxes containsObject:pointer] || mailbox != [special performSelector:NSSelectorFromString(name)]) { fprintf(stderr, "FAIL special mailbox %s\n", name.UTF8String); ++f; }
@@ -709,6 +710,9 @@ int main(void)
 			if (!title.length || [mailboxes containsObject:title] || !identifier.length || [mailboxes containsObject:identifier] || ![title isEqual:[mailbox displayNameUsingAccountNameIfSpecial:NO allowOrphanedAlertString:NO]]) { fprintf(stderr, "FAIL name of %s\n", name.UTF8String); ++f; }
 			if (title && identifier) [mailboxes addObjectsFromArray:@[title, identifier]];
 			if (![mailbox isSpecialMailbox] || [mailbox isDraftsMailbox] != [name isEqual:@"draftsMailbox"] || [mailbox isOutbox] != [name isEqual:@"outboxMailbox"] || [mailbox isSentMailbox] != [name isEqual:@"sentMessagesMailbox"] || [mailbox selfOrOnlyVisibleChildHidingGmail:YES] != mailbox) { fprintf(stderr, "FAIL kind of %s\n", name.UTF8String); ++f; }
+			NSNumber *type = @([mailbox mailboxType]);
+			if ([types containsObject:type] || [(MFSpecialMailbox *)mailbox type] != [mailbox mailboxType] || ![mailbox isAccountActive]) { fprintf(stderr, "FAIL type or account of %s\n", name.UTF8String); ++f; }
+			[types addObject:type];
 		}
 		NSArray *addrs = [MFMailAccount allEmailAddressesIncludingDisplayName:YES];
 		NSArray *allAccs = [MFMailAccount mailAccounts], *actAccs = [MFMailAccount activeAccounts];
@@ -775,7 +779,7 @@ int main(void)
 			root2 = [local rootMailbox];
 		}
 		if (![[local identifier] isEqualToString:@"LocalAccountId"] ||
-		    !root1 || root1 != root2 || ![root1 isKindOfClass:[MFMailbox class]]) {
+		    !root1 || root1 != root2 || ![root1 isKindOfClass:[MFMailbox class]] || ![local isAccountActive]) {
 			fprintf(stderr, "FAIL MFLocalAccount identifier/rootMailbox\n"); ++f;
 		}
 		MFSpecialMailbox *inbox = [MFSpecialMailbox inboxMailbox];
@@ -818,7 +822,7 @@ int main(void)
 		[mc1 release];
 		[mc2 release];
 		id plain = [special new];
-		if ([plain displayName] || [plain isSpecialMailbox] || [plain isDraftsMailbox]) { fprintf(stderr, "FAIL mailbox that is not shared\n"); ++f; }
+		if ([plain displayName] || [plain isSpecialMailbox] || [plain isDraftsMailbox] || [plain mailboxType] != 0) { fprintf(stderr, "FAIL mailbox that is not shared\n"); ++f; }
 		[plain release];
 		NSString *uuid = [[NSClassFromString(@"MFLibrary") defaultLibrary] databaseUUIDString];
 		if (!uuid || ![[[[NSUUID alloc] initWithUUIDString:uuid] autorelease].UUIDString isEqual:uuid] || ![uuid isEqual:[[[NSClassFromString(@"MFLibrary") new] autorelease] databaseUUIDString]]) { fprintf(stderr, "FAIL UUID of the database\n"); ++f; }

@@ -305,7 +305,7 @@ static void errors(void)
 /* The tool sets that can only be started */
 static void others(void)
 {
-	check_rows(0x13, 6);
+	check_rows(0x13, 8);
 	check_rows(0x1c, 6);
 	check_rows(0x22, 6);
 	CHECK(TOOL(0x0413) == 0x0300 && TOOL(0x041c) == 0x0302 && TOOL(0x0422) == 0x0102);
