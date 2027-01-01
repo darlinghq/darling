@@ -7191,7 +7191,7 @@ if (DARLING_PPC)
 endif()
 
 # OpenGL: GL_APPLE_ycbcr_422 textures
-darling_guest_test(opengl_apple_ycbcr_422 DISPLAY LIBRARIES OpenGL)
+darling_guest_test(opengl_apple_ycbcr_422 DISPLAY ARCHS x86_64 i386 LIBRARIES CoreFoundation IOSurface OpenGL)
 if (DARLING_PPC AND TARGET OpenGL_ppc)
 	darling_ppc_executable(opengl_apple_ycbcr_422_ppc
 		SOURCES opengl_apple_ycbcr_422.c

@@ -444,8 +444,9 @@ static void gli_draw_elements(GLIContext rend, GLenum a0, GLsizei a1, GLenum a2,
 }
 static void gli_draw_pixels(GLIContext rend, GLsizei a0, GLsizei a1, GLenum a2, GLenum a3, const GLvoid *a4) {
     int acquired = gli_enter(rend);
+    extern void override_glDrawPixels(GLsizei, GLsizei, GLenum, GLenum, const GLvoid *);
     GL_BEFORE_DRAW(GL_DRAWS_PRIMITIVES);
-    ((void (*)(GLsizei, GLsizei, GLenum, GLenum, const GLvoid *)) gli_host(68))(a0, a1, a2, a3, a4);
+    override_glDrawPixels(a0, a1, a2, a3, a4);
     GL_AFTER_DRAW(GL_DRAWS_PRIMITIVES);
     if (acquired == 2)
         gl_release_transient();
@@ -798,7 +799,8 @@ static void gli_get_tex_geniv(GLIContext rend, GLenum a0, GLenum a1, GLint *a2) 
 }
 static void gli_get_tex_image(GLIContext rend, GLenum a0, GLint a1, GLenum a2, GLenum a3, GLvoid *a4) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLint, GLenum, GLenum, GLvoid *)) gli_host(123))(a0, a1, a2, a3, a4);
+    extern void override_glGetTexImage(GLenum, GLint, GLenum, GLenum, GLvoid *);
+    override_glGetTexImage(a0, a1, a2, a3, a4);
     if (acquired == 2)
         gl_release_transient();
 }
@@ -1495,7 +1497,8 @@ static void gli_read_buffer(GLIContext rend, GLenum a0) {
 }
 static void gli_read_pixels(GLIContext rend, GLint a0, GLint a1, GLsizei a2, GLsizei a3, GLenum a4, GLenum a5, GLvoid *a6) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, GLvoid *)) gli_host(237))(a0, a1, a2, a3, a4, a5, a6);
+    extern void override_glReadPixels(GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, GLvoid *);
+    override_glReadPixels(a0, a1, a2, a3, a4, a5, a6);
     if (acquired == 2)
         gl_release_transient();
 }
@@ -1894,7 +1897,8 @@ static void gli_tex_geniv(GLIContext rend, GLenum a0, GLenum a1, const GLint *a2
 }
 static void gli_tex_image1D(GLIContext rend, GLenum a0, GLint a1, GLenum a2, GLsizei a3, GLint a4, GLenum a5, GLenum a6, const GLvoid *a7) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLint, GLenum, GLsizei, GLint, GLenum, GLenum, const GLvoid *)) gli_host(300))(a0, a1, a2, a3, a4, a5, a6, a7);
+    extern void override_glTexImage1D(GLenum, GLint, GLint, GLsizei, GLint, GLenum, GLenum, const GLvoid *);
+    override_glTexImage1D(a0, a1, a2, a3, a4, a5, a6, a7);
     GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (acquired == 2)
         gl_release_transient();
@@ -1937,7 +1941,8 @@ static void gli_tex_parameteriv(GLIContext rend, GLenum a0, GLenum a1, const GLi
 }
 static void gli_tex_sub_image1D(GLIContext rend, GLenum a0, GLint a1, GLint a2, GLsizei a3, GLenum a4, GLenum a5, const GLvoid *a6) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLint, GLint, GLsizei, GLenum, GLenum, const GLvoid *)) gli_host(306))(a0, a1, a2, a3, a4, a5, a6);
+    extern void override_glTexSubImage1D(GLenum, GLint, GLint, GLsizei, GLenum, GLenum, const GLvoid *);
+    override_glTexSubImage1D(a0, a1, a2, a3, a4, a5, a6);
     if (acquired == 2)
         gl_release_transient();
 }
@@ -2549,7 +2554,8 @@ static void gli_draw_range_elements(GLIContext rend, GLenum a0, GLuint a1, GLuin
 }
 static void gli_color_table(GLIContext rend, GLenum a0, GLenum a1, GLsizei a2, GLenum a3, GLenum a4, const GLvoid *a5) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLenum, GLsizei, GLenum, GLenum, const GLvoid *)) gli_host(406))(a0, a1, a2, a3, a4, a5);
+    extern void override_glColorTable(GLenum, GLenum, GLsizei, GLenum, GLenum, const GLvoid *);
+    override_glColorTable(a0, a1, a2, a3, a4, a5);
     if (acquired == 2)
         gl_release_transient();
 }
@@ -2573,7 +2579,8 @@ static void gli_copy_color_table(GLIContext rend, GLenum a0, GLenum a1, GLint a2
 }
 static void gli_get_color_table(GLIContext rend, GLenum a0, GLenum a1, GLenum a2, GLvoid *a3) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLenum, GLenum, GLvoid *)) gli_host(410))(a0, a1, a2, a3);
+    extern void override_glGetColorTable(GLenum, GLenum, GLenum, GLvoid *);
+    override_glGetColorTable(a0, a1, a2, a3);
     if (acquired == 2)
         gl_release_transient();
 }
@@ -2591,7 +2598,8 @@ static void gli_get_color_table_parameteriv(GLIContext rend, GLenum a0, GLenum a
 }
 static void gli_color_sub_table(GLIContext rend, GLenum a0, GLsizei a1, GLsizei a2, GLenum a3, GLenum a4, const GLvoid *a5) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLsizei, GLsizei, GLenum, GLenum, const GLvoid *)) gli_host(413))(a0, a1, a2, a3, a4, a5);
+    extern void override_glColorSubTable(GLenum, GLsizei, GLsizei, GLenum, GLenum, const GLvoid *);
+    override_glColorSubTable(a0, a1, a2, a3, a4, a5);
     if (acquired == 2)
         gl_release_transient();
 }
@@ -2603,13 +2611,15 @@ static void gli_copy_color_sub_table(GLIContext rend, GLenum a0, GLsizei a1, GLi
 }
 static void gli_convolution_filter1D(GLIContext rend, GLenum a0, GLenum a1, GLsizei a2, GLenum a3, GLenum a4, const GLvoid *a5) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLenum, GLsizei, GLenum, GLenum, const GLvoid *)) gli_host(415))(a0, a1, a2, a3, a4, a5);
+    extern void override_glConvolutionFilter1D(GLenum, GLenum, GLsizei, GLenum, GLenum, const GLvoid *);
+    override_glConvolutionFilter1D(a0, a1, a2, a3, a4, a5);
     if (acquired == 2)
         gl_release_transient();
 }
 static void gli_convolution_filter2D(GLIContext rend, GLenum a0, GLenum a1, GLsizei a2, GLsizei a3, GLenum a4, GLenum a5, const GLvoid *a6) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLenum, GLsizei, GLsizei, GLenum, GLenum, const GLvoid *)) gli_host(416))(a0, a1, a2, a3, a4, a5, a6);
+    extern void override_glConvolutionFilter2D(GLenum, GLenum, GLsizei, GLsizei, GLenum, GLenum, const GLvoid *);
+    override_glConvolutionFilter2D(a0, a1, a2, a3, a4, a5, a6);
     if (acquired == 2)
         gl_release_transient();
 }
@@ -2651,7 +2661,8 @@ static void gli_copy_convolution_filter2D(GLIContext rend, GLenum a0, GLenum a1,
 }
 static void gli_get_convolution_filter(GLIContext rend, GLenum a0, GLenum a1, GLenum a2, GLvoid *a3) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLenum, GLenum, GLvoid *)) gli_host(423))(a0, a1, a2, a3);
+    extern void override_glGetConvolutionFilter(GLenum, GLenum, GLenum, GLvoid *);
+    override_glGetConvolutionFilter(a0, a1, a2, a3);
     if (acquired == 2)
         gl_release_transient();
 }
@@ -2669,19 +2680,22 @@ static void gli_get_convolution_parameteriv(GLIContext rend, GLenum a0, GLenum a
 }
 static void gli_get_separable_filter(GLIContext rend, GLenum a0, GLenum a1, GLenum a2, GLvoid *a3, GLvoid *a4, GLvoid *a5) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLenum, GLenum, GLvoid *, GLvoid *, GLvoid *)) gli_host(426))(a0, a1, a2, a3, a4, a5);
+    extern void override_glGetSeparableFilter(GLenum, GLenum, GLenum, GLvoid *, GLvoid *, GLvoid *);
+    override_glGetSeparableFilter(a0, a1, a2, a3, a4, a5);
     if (acquired == 2)
         gl_release_transient();
 }
 static void gli_separable_filter2D(GLIContext rend, GLenum a0, GLenum a1, GLsizei a2, GLsizei a3, GLenum a4, GLenum a5, const GLvoid *a6, const GLvoid *a7) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLenum, GLsizei, GLsizei, GLenum, GLenum, const GLvoid *, const GLvoid *)) gli_host(427))(a0, a1, a2, a3, a4, a5, a6, a7);
+    extern void override_glSeparableFilter2D(GLenum, GLenum, GLsizei, GLsizei, GLenum, GLenum, const GLvoid *, const GLvoid *);
+    override_glSeparableFilter2D(a0, a1, a2, a3, a4, a5, a6, a7);
     if (acquired == 2)
         gl_release_transient();
 }
 static void gli_get_histogram(GLIContext rend, GLenum a0, GLboolean a1, GLenum a2, GLenum a3, GLvoid *a4) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLboolean, GLenum, GLenum, GLvoid *)) gli_host(428))(a0, a1, a2, a3, a4);
+    extern void override_glGetHistogram(GLenum, GLboolean, GLenum, GLenum, GLvoid *);
+    override_glGetHistogram(a0, a1, a2, a3, a4);
     if (acquired == 2)
         gl_release_transient();
 }
@@ -2699,7 +2713,8 @@ static void gli_get_histogram_parameteriv(GLIContext rend, GLenum a0, GLenum a1,
 }
 static void gli_get_minmax(GLIContext rend, GLenum a0, GLboolean a1, GLenum a2, GLenum a3, GLvoid *a4) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLboolean, GLenum, GLenum, GLvoid *)) gli_host(431))(a0, a1, a2, a3, a4);
+    extern void override_glGetMinmax(GLenum, GLboolean, GLenum, GLenum, GLvoid *);
+    override_glGetMinmax(a0, a1, a2, a3, a4);
     if (acquired == 2)
         gl_release_transient();
 }
@@ -2741,15 +2756,16 @@ static void gli_reset_minmax(GLIContext rend, GLenum a0) {
 }
 static void gli_tex_image3D(GLIContext rend, GLenum a0, GLint a1, GLenum a2, GLsizei a3, GLsizei a4, GLsizei a5, GLint a6, GLenum a7, GLenum a8, const GLvoid *a9) {
     int acquired = gli_enter(rend);
-    GL_HOST_CALL(((void (*)(GLenum, GLint, GLenum, GLsizei, GLsizei, GLsizei, GLint, GLenum, unsigned long, const GLvoid *)) gli_host(438))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, a9),
-        ((void (*)(GLenum, GLint, GLenum, GLsizei, GLsizei, GLsizei, GLint, GLenum, GLenum, const GLvoid *)) gli_host(438))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9));
+    extern void override_glTexImage3D(GLenum, GLint, GLint, GLsizei, GLsizei, GLsizei, GLint, GLenum, GLenum, const GLvoid *);
+    override_glTexImage3D(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9);
     GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (acquired == 2)
         gl_release_transient();
 }
 static void gli_tex_sub_image3D(GLIContext rend, GLenum a0, GLint a1, GLint a2, GLint a3, GLint a4, GLsizei a5, GLsizei a6, GLsizei a7, GLenum a8, GLenum a9, const GLvoid *a10) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, GLenum, GLenum, const GLvoid *)) gli_host(439))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10);
+    extern void override_glTexSubImage3D(GLenum, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, GLenum, GLenum, const GLvoid *);
+    override_glTexSubImage3D(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10);
     if (acquired == 2)
         gl_release_transient();
 }

@@ -5322,20 +5322,22 @@ void glBitmap(GLsizei a0, GLsizei a1, GLfloat a2, GLfloat a3, GLfloat a4, GLfloa
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glReadPixels(GLint a0, GLint a1, GLsizei a2, GLsizei a3, GLenum a4, GLenum a5, GLvoid *a6);
 void glReadPixels(GLint a0, GLint a1, GLsizei a2, GLsizei a3, GLenum a4, GLenum a5, GLvoid *a6) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, GLvoid *)) GL_REAL(257))(a0, a1, a2, a3, a4, a5, a6);
+    override_glReadPixels(a0, a1, a2, a3, a4, a5, a6);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glDrawPixels(GLsizei a0, GLsizei a1, GLenum a2, GLenum a3, const GLvoid *a4);
 void glDrawPixels(GLsizei a0, GLsizei a1, GLenum a2, GLenum a3, const GLvoid *a4) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     GL_BEFORE_DRAW(GL_DRAWS_PRIMITIVES);
-    ((void (*)(GLsizei, GLsizei, GLenum, GLenum, const GLvoid *)) GL_REAL(258))(a0, a1, a2, a3, a4);
+    override_glDrawPixels(a0, a1, a2, a3, a4);
     GL_AFTER_DRAW(GL_DRAWS_PRIMITIVES);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
@@ -5576,11 +5578,12 @@ void glGetTexLevelParameteriv(GLenum a0, GLint a1, GLenum a2, GLint *a3) {
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glTexImage1D(GLenum a0, GLint a1, GLint a2, GLsizei a3, GLint a4, GLenum a5, GLenum a6, const GLvoid *a7);
 void glTexImage1D(GLenum a0, GLint a1, GLint a2, GLsizei a3, GLint a4, GLenum a5, GLenum a6, const GLvoid *a7) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLint, GLint, GLsizei, GLint, GLenum, GLenum, const GLvoid *)) GL_REAL(287))(a0, a1, a2, a3, a4, a5, a6, a7);
+    override_glTexImage1D(a0, a1, a2, a3, a4, a5, a6, a7);
     GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
@@ -5595,11 +5598,12 @@ void glTexImage2D(GLenum a0, GLint a1, GLint a2, GLsizei a3, GLsizei a4, GLint a
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glGetTexImage(GLenum a0, GLint a1, GLenum a2, GLenum a3, GLvoid *a4);
 void glGetTexImage(GLenum a0, GLint a1, GLenum a2, GLenum a3, GLvoid *a4) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLint, GLenum, GLenum, GLvoid *)) GL_REAL(289))(a0, a1, a2, a3, a4);
+    override_glGetTexImage(a0, a1, a2, a3, a4);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -5657,11 +5661,12 @@ GLboolean glIsTexture(GLuint a0) {
         gl_release_transient();
     return result;
 }
+extern void override_glTexSubImage1D(GLenum a0, GLint a1, GLint a2, GLsizei a3, GLenum a4, GLenum a5, const GLvoid *a6);
 void glTexSubImage1D(GLenum a0, GLint a1, GLint a2, GLsizei a3, GLenum a4, GLenum a5, const GLvoid *a6) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLint, GLint, GLsizei, GLenum, GLenum, const GLvoid *)) GL_REAL(296))(a0, a1, a2, a3, a4, a5, a6);
+    override_glTexSubImage1D(a0, a1, a2, a3, a4, a5, a6);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -5998,21 +6003,22 @@ void glDrawRangeElements(GLenum a0, GLuint a1, GLuint a2, GLsizei a3, GLenum a4,
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glTexImage3D(GLenum a0, GLint a1, GLint a2, GLsizei a3, GLsizei a4, GLsizei a5, GLint a6, GLenum a7, GLenum a8, const GLvoid *a9);
 void glTexImage3D(GLenum a0, GLint a1, GLint a2, GLsizei a3, GLsizei a4, GLsizei a5, GLint a6, GLenum a7, GLenum a8, const GLvoid *a9) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    GL_HOST_CALL(((void (*)(GLenum, GLint, GLint, GLsizei, GLsizei, GLsizei, GLint, GLenum, unsigned long, const GLvoid *)) GL_REAL(337))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, a9),
-        ((void (*)(GLenum, GLint, GLint, GLsizei, GLsizei, GLsizei, GLint, GLenum, GLenum, const GLvoid *)) GL_REAL(337))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9));
+    override_glTexImage3D(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9);
     GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glTexSubImage3D(GLenum a0, GLint a1, GLint a2, GLint a3, GLint a4, GLsizei a5, GLsizei a6, GLsizei a7, GLenum a8, GLenum a9, const GLvoid *a10);
 void glTexSubImage3D(GLenum a0, GLint a1, GLint a2, GLint a3, GLint a4, GLsizei a5, GLsizei a6, GLsizei a7, GLenum a8, GLenum a9, const GLvoid *a10) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, GLenum, GLenum, const GLvoid *)) GL_REAL(338))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10);
+    override_glTexSubImage3D(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -6025,19 +6031,21 @@ void glCopyTexSubImage3D(GLenum a0, GLint a1, GLint a2, GLint a3, GLint a4, GLin
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glColorTable(GLenum a0, GLenum a1, GLsizei a2, GLenum a3, GLenum a4, const GLvoid *a5);
 void glColorTable(GLenum a0, GLenum a1, GLsizei a2, GLenum a3, GLenum a4, const GLvoid *a5) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum, GLsizei, GLenum, GLenum, const GLvoid *)) GL_REAL(340))(a0, a1, a2, a3, a4, a5);
+    override_glColorTable(a0, a1, a2, a3, a4, a5);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glColorSubTable(GLenum a0, GLsizei a1, GLsizei a2, GLenum a3, GLenum a4, const GLvoid *a5);
 void glColorSubTable(GLenum a0, GLsizei a1, GLsizei a2, GLenum a3, GLenum a4, const GLvoid *a5) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLsizei, GLsizei, GLenum, GLenum, const GLvoid *)) GL_REAL(341))(a0, a1, a2, a3, a4, a5);
+    override_glColorSubTable(a0, a1, a2, a3, a4, a5);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -6073,11 +6081,12 @@ void glCopyColorTable(GLenum a0, GLenum a1, GLint a2, GLint a3, GLsizei a4) {
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glGetColorTable(GLenum a0, GLenum a1, GLenum a2, GLvoid *a3);
 void glGetColorTable(GLenum a0, GLenum a1, GLenum a2, GLvoid *a3) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum, GLenum, GLvoid *)) GL_REAL(346))(a0, a1, a2, a3);
+    override_glGetColorTable(a0, a1, a2, a3);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -6129,11 +6138,12 @@ void glResetHistogram(GLenum a0) {
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glGetHistogram(GLenum a0, GLboolean a1, GLenum a2, GLenum a3, GLvoid *a4);
 void glGetHistogram(GLenum a0, GLboolean a1, GLenum a2, GLenum a3, GLvoid *a4) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLboolean, GLenum, GLenum, GLvoid *)) GL_REAL(353))(a0, a1, a2, a3, a4);
+    override_glGetHistogram(a0, a1, a2, a3, a4);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -6169,11 +6179,12 @@ void glResetMinmax(GLenum a0) {
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glGetMinmax(GLenum a0, GLboolean a1, GLenum a2, GLenum a3, GLvoid *a4);
 void glGetMinmax(GLenum a0, GLboolean a1, GLenum a2, GLenum a3, GLvoid *a4) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLboolean, GLenum, GLenum, GLvoid *)) GL_REAL(358))(a0, a1, a2, a3, a4);
+    override_glGetMinmax(a0, a1, a2, a3, a4);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -6193,19 +6204,21 @@ void glGetMinmaxParameteriv(GLenum a0, GLenum a1, GLint *a2) {
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glConvolutionFilter1D(GLenum a0, GLenum a1, GLsizei a2, GLenum a3, GLenum a4, const GLvoid *a5);
 void glConvolutionFilter1D(GLenum a0, GLenum a1, GLsizei a2, GLenum a3, GLenum a4, const GLvoid *a5) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum, GLsizei, GLenum, GLenum, const GLvoid *)) GL_REAL(361))(a0, a1, a2, a3, a4, a5);
+    override_glConvolutionFilter1D(a0, a1, a2, a3, a4, a5);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glConvolutionFilter2D(GLenum a0, GLenum a1, GLsizei a2, GLsizei a3, GLenum a4, GLenum a5, const GLvoid *a6);
 void glConvolutionFilter2D(GLenum a0, GLenum a1, GLsizei a2, GLsizei a3, GLenum a4, GLenum a5, const GLvoid *a6) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum, GLsizei, GLsizei, GLenum, GLenum, const GLvoid *)) GL_REAL(362))(a0, a1, a2, a3, a4, a5, a6);
+    override_glConvolutionFilter2D(a0, a1, a2, a3, a4, a5, a6);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -6257,11 +6270,12 @@ void glCopyConvolutionFilter2D(GLenum a0, GLenum a1, GLint a2, GLint a3, GLsizei
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glGetConvolutionFilter(GLenum a0, GLenum a1, GLenum a2, GLvoid *a3);
 void glGetConvolutionFilter(GLenum a0, GLenum a1, GLenum a2, GLvoid *a3) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum, GLenum, GLvoid *)) GL_REAL(369))(a0, a1, a2, a3);
+    override_glGetConvolutionFilter(a0, a1, a2, a3);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -6281,19 +6295,21 @@ void glGetConvolutionParameteriv(GLenum a0, GLenum a1, GLint *a2) {
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glSeparableFilter2D(GLenum a0, GLenum a1, GLsizei a2, GLsizei a3, GLenum a4, GLenum a5, const GLvoid *a6, const GLvoid *a7);
 void glSeparableFilter2D(GLenum a0, GLenum a1, GLsizei a2, GLsizei a3, GLenum a4, GLenum a5, const GLvoid *a6, const GLvoid *a7) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum, GLsizei, GLsizei, GLenum, GLenum, const GLvoid *, const GLvoid *)) GL_REAL(372))(a0, a1, a2, a3, a4, a5, a6, a7);
+    override_glSeparableFilter2D(a0, a1, a2, a3, a4, a5, a6, a7);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glGetSeparableFilter(GLenum a0, GLenum a1, GLenum a2, GLvoid *a3, GLvoid *a4, GLvoid *a5);
 void glGetSeparableFilter(GLenum a0, GLenum a1, GLenum a2, GLvoid *a3, GLvoid *a4, GLvoid *a5) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum, GLenum, GLvoid *, GLvoid *, GLvoid *)) GL_REAL(373))(a0, a1, a2, a3, a4, a5);
+    override_glGetSeparableFilter(a0, a1, a2, a3, a4, a5);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -19160,7 +19176,7 @@ void glColorSubTableEXT(GLenum a0, GLsizei a1, GLsizei a2, GLenum a3, GLenum a4,
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLsizei, GLsizei, GLenum, GLenum, const void *)) GL_REAL(1734))(a0, a1, a2, a3, a4, a5);
+    override_glColorSubTable(a0, a1, a2, a3, a4, a5);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -19195,7 +19211,7 @@ void glConvolutionFilter1DEXT(GLenum a0, GLenum a1, GLsizei a2, GLenum a3, GLenu
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum, GLsizei, GLenum, GLenum, const void *)) GL_REAL(1738))(a0, a1, a2, a3, a4, a5);
+    override_glConvolutionFilter1D(a0, a1, a2, a3, a4, a5);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -19205,7 +19221,7 @@ void glConvolutionFilter2DEXT(GLenum a0, GLenum a1, GLsizei a2, GLsizei a3, GLen
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum, GLsizei, GLsizei, GLenum, GLenum, const void *)) GL_REAL(1739))(a0, a1, a2, a3, a4, a5, a6);
+    override_glConvolutionFilter2D(a0, a1, a2, a3, a4, a5, a6);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -19275,7 +19291,7 @@ void glGetConvolutionFilterEXT(GLenum a0, GLenum a1, GLenum a2, void *a3) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum, GLenum, void *)) GL_REAL(1746))(a0, a1, a2, a3);
+    override_glGetConvolutionFilter(a0, a1, a2, a3);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -19305,7 +19321,7 @@ void glGetSeparableFilterEXT(GLenum a0, GLenum a1, GLenum a2, void *a3, void *a4
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum, GLenum, void *, void *, void *)) GL_REAL(1749))(a0, a1, a2, a3, a4, a5);
+    override_glGetSeparableFilter(a0, a1, a2, a3, a4, a5);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -19315,7 +19331,7 @@ void glSeparableFilter2DEXT(GLenum a0, GLenum a1, GLsizei a2, GLsizei a3, GLenum
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum, GLsizei, GLsizei, GLenum, GLenum, const void *, const void *)) GL_REAL(1750))(a0, a1, a2, a3, a4, a5, a6, a7);
+    override_glSeparableFilter2D(a0, a1, a2, a3, a4, a5, a6, a7);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -22674,7 +22690,7 @@ void glGetHistogramEXT(GLenum a0, GLboolean a1, GLenum a2, GLenum a3, void *a4) 
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLboolean, GLenum, GLenum, void *)) GL_REAL(2085))(a0, a1, a2, a3, a4);
+    override_glGetHistogram(a0, a1, a2, a3, a4);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -22704,7 +22720,7 @@ void glGetMinmaxEXT(GLenum a0, GLboolean a1, GLenum a2, GLenum a3, void *a4) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLboolean, GLenum, GLenum, void *)) GL_REAL(2088))(a0, a1, a2, a3, a4);
+    override_glGetMinmax(a0, a1, a2, a3, a4);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -23094,7 +23110,7 @@ void glColorTableEXT(GLenum a0, GLenum a1, GLsizei a2, GLenum a3, GLenum a4, con
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum, GLsizei, GLenum, GLenum, const void *)) GL_REAL(2126))(a0, a1, a2, a3, a4, a5);
+    override_glColorTable(a0, a1, a2, a3, a4, a5);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -23102,7 +23118,7 @@ void glGetColorTableEXT(GLenum a0, GLenum a1, GLenum a2, void *a3) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum, GLenum, void *)) GL_REAL(2127))(a0, a1, a2, a3);
+    override_glGetColorTable(a0, a1, a2, a3);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -23563,7 +23579,7 @@ void glTexSubImage1DEXT(GLenum a0, GLint a1, GLint a2, GLsizei a3, GLenum a4, GL
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLint, GLint, GLsizei, GLenum, GLenum, const void *)) GL_REAL(2177))(a0, a1, a2, a3, a4, a5, a6);
+    override_glTexSubImage1D(a0, a1, a2, a3, a4, a5, a6);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -23573,7 +23589,7 @@ void glTexSubImage2DEXT(GLenum a0, GLint a1, GLint a2, GLint a3, GLsizei a4, GLs
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, const void *)) GL_REAL(2178))(a0, a1, a2, a3, a4, a5, a6, a7, a8);
+    override_glTexSubImage2D(a0, a1, a2, a3, a4, a5, a6, a7, a8);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -23583,8 +23599,7 @@ void glTexImage3DEXT(GLenum a0, GLint a1, GLenum a2, GLsizei a3, GLsizei a4, GLs
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    GL_HOST_CALL(((void (*)(GLenum, GLint, GLenum, GLsizei, GLsizei, GLsizei, GLint, GLenum, unsigned long, const void *)) GL_REAL(2179))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, a9),
-        ((void (*)(GLenum, GLint, GLenum, GLsizei, GLsizei, GLsizei, GLint, GLenum, GLenum, const void *)) GL_REAL(2179))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9));
+    override_glTexImage3D(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9);
     GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
@@ -23595,7 +23610,7 @@ void glTexSubImage3DEXT(GLenum a0, GLint a1, GLint a2, GLint a3, GLint a4, GLsiz
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, GLenum, GLenum, const void *)) GL_REAL(2180))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10);
+    override_glTexSubImage3D(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -30759,7 +30774,7 @@ void glColorTableSGI(GLenum a0, GLenum a1, GLsizei a2, GLenum a3, GLenum a4, con
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum, GLsizei, GLenum, GLenum, const void *)) GL_REAL(2899))(a0, a1, a2, a3, a4, a5);
+    override_glColorTable(a0, a1, a2, a3, a4, a5);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -30799,7 +30814,7 @@ void glGetColorTableSGI(GLenum a0, GLenum a1, GLenum a2, void *a3) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum, GLenum, void *)) GL_REAL(2903))(a0, a1, a2, a3);
+    override_glGetColorTable(a0, a1, a2, a3);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
