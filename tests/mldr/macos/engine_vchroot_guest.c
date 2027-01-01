@@ -160,9 +160,16 @@ int main(int argc, char **argv, char **envp, char **apple) {
 	// stays open to this). A guest with threads (branch pr/core-gmem-threads) needs the row again from inside.
 	if (same(row, "race")) {
 		cat(q, B, "/in/race/secret", "");
-		for (int i = 0; i < 20000; i++) {
-			const int r = form ? sized(Stat(q, st), st) : rd(q);
-			if (r == 42) return 42;
+		for (int i = 0; i < 20000; i++) { // a call that meets the link or the gap is refused: try again
+			if (form) {
+				if (!Stat(q, st) && sized(0, st) == 42) return 42;
+				continue;
+			}
+			const long f = Open(q, 0);
+			if (f < 0) continue;
+			const long n = sys(3, f, (long)buf, 64, 0);
+			sys(6, f, 0, 0, 0);
+			if (n > 0 && text(buf, n) == 42) return 42;
 		}
 		return 43;
 	}
