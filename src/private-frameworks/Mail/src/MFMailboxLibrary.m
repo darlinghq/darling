@@ -9,10 +9,11 @@
 #error "MFMailboxLibrary.m must be compiled with MRC (-fno-objc-arc)"
 #endif
 
-#define LOG_STUB_ONCE() do { \
+#define LOG_STUB_ONCE_WITH(note) do { \
 	static dispatch_once_t once; \
-	dispatch_once(&once, ^{ NSLog(@"Darling: %s is a stub", __func__); }); \
+	dispatch_once(&once, ^{ NSLog(@"Darling: %s is a stub" note, __func__); }); \
 } while (0)
+#define LOG_STUB_ONCE() LOG_STUB_ONCE_WITH("")
 
 // There is no mail store: nothing is kept between processes.
 static _Atomic _Bool libraryInitialized;
@@ -67,6 +68,7 @@ static NSArray *smartMailboxes;
 		[smartMailboxes release];
 		smartMailboxes = copy;
 	}
+	LOG_STUB_ONCE_WITH("; the list is not written to disk");
 }
 
 // GUESS: the mapping of persisted mailbox types is unknown; the dictionary is returned unchanged.
@@ -128,9 +130,6 @@ static NSArray *smartMailboxes;
 	return self.displayName;
 }
 - (BOOL)isSpecialMailbox { return NO; }
-- (BOOL)isDraftsMailbox { return NO; }
-- (BOOL)isOutbox { return NO; }
-- (BOOL)isSentMailbox { return NO; }
 - (MFMailbox *)selfOrOnlyVisibleChildHidingGmail:(BOOL)hidingGmail { (void)hidingGmail; return self; }
 - (id)account { return [MFLocalAccount localAccount]; }
 - (NSMutableArray *)mutableCopyOfChildren { return [self.children mutableCopy]; }
@@ -140,14 +139,7 @@ static NSArray *smartMailboxes;
 	(void)hidingGmail;
 	return [self.children mutableCopy];
 }
-- (NSUInteger)displayCount { return 0; }
-- (BOOL)hasMessages { return NO; }
-- (BOOL)isPlaceholder { return NO; }
-- (BOOL)isSpotlightMailbox { return NO; }
-- (MFMailbox *)parent { return nil; }
 - (NSString *)accountRelativePath { return @""; }
-- (NSURL *)URL { return nil; }
-- (id)userInfoObjectForKey:(id)key { (void)key; return nil; }
 - (void)enumerateVisibleChildrenHidingGmail:(BOOL)hidingGmail usingBlock:(void (^)(id child, NSUInteger idx, BOOL *stop))block
 {
 	(void)hidingGmail;
