@@ -13,6 +13,8 @@ OUT="$OUT/$HOST_ARCH"
 mkdir -p "$OUT"
 clang -arch "$HOST_ARCH" -O2 -g -fsanitize=address -Wall -Wextra -Werror -I"$SRC" -I"$MLDR" "$HERE/guest_thr_unit.c" \
 	-o "$OUT/guest_thr_unit"
+clang -arch "$HOST_ARCH" -O2 -g -fsanitize=thread -Wall -Wextra -Werror -I"$SRC" -I"$MLDR" "$HERE/guest_thr_unit.c" \
+	-o "$OUT/guest_thr_unit_tsan" # C6
 [ -z "${GS_BUILD_ONLY:-}" ] || exit 0
 
 # the frame order the QUIRK comment in host/ha_stop.h states
@@ -38,9 +40,11 @@ for mode in none unmapped ill; do
 	[[ "$P" == *"=_sigtramp+0" ]] || { echo "FAIL: $mode: the interrupted pc is not the trampoline's entry"; exit 1; }
 done
 
-for r in C1 C2 C3; do
-	out="$(ASAN_OPTIONS=abort_on_error=0:exitcode=66 "$OUT/guest_thr_unit" "$r" 2>&1)" || { echo "FAIL $r"; echo "$out" | head -20; exit 1; }
+for r in C1 C2 C3 C4 C5 C6; do
+	bin="$OUT/guest_thr_unit"
+	[ "$r" != C6 ] || bin="$OUT/guest_thr_unit_tsan"
+	out="$(ASAN_OPTIONS=abort_on_error=0:exitcode=66 TSAN_OPTIONS=abort_on_error=0:exitcode=66 "$bin" "$r" 2>&1)" || { echo "FAIL $r"; echo "$out" | head -20; exit 1; }
 	[[ "$out" =~ "ok $r checks="[1-9] ]] || { echo "FAIL $r: $out"; exit 1; }
 	echo "$out"
 done
-echo "guest_thr: probe and 3 rows OK ($HOST_ARCH)"
+echo "guest_thr: probe and 6 rows OK ($HOST_ARCH)"

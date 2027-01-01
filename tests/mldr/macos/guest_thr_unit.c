@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
-/* The guest thread table alone (macos/guest_thr.c, included here so that C3 sees its unlock): guest_thr_unit C1|C2|C3.
- * guest_thr_probes.py holds the planted defects. */
+/* The guest thread table alone (macos/guest_thr.c, included here so that C3 sees its unlock): guest_thr_unit C1|C2|C3|C4|C5|C6.
+ * C6 runs in the ThreadSanitizer build. guest_thr_probes.py holds the planted defects. */
+#include <errno.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
@@ -87,6 +88,64 @@ static void c3(void)
 	CHECK(g_current_at_unlock == 0, "the slot is given up with current still set");
 }
 
+static void c4(void)
+{
+	guest_thr_lock();
+	struct guest_thr *a = guest_thr_claim(), *b = guest_thr_claim();
+	CHECK(!guest_thr_by_port(0), "port 0 names a slot");
+	a->port = 0x103;
+	b->port = 0x203;
+	CHECK(guest_thr_by_port(0x203) == b && guest_thr_by_port(0x103) == a, "a port found the wrong slot");
+	CHECK(!guest_thr_by_port(0x303), "an unknown port found a slot");
+	CHECK(guest_thr_is_port(0x103), "a live thread's port is not known");
+	guest_thr_release(a);
+	CHECK(!guest_thr_by_port(0x103), "a released slot is still found");
+	CHECK(guest_thr_claim() == a && !a->port, "a reused slot keeps its port");
+	guest_thr_unlock();
+}
+
+static int below_100(uint32_t port) { return port < 100; }
+
+static void c5(void)
+{
+	guest_thr_lock();
+	CHECK(!guest_thr_port_add(0) && !guest_thr_is_port(0), "port 0 is a thread port");
+	CHECK(!guest_thr_port_add(7) && !guest_thr_port_add(200), "a port was not added");
+	CHECK(guest_thr_is_port(7) && guest_thr_is_port(200) && !guest_thr_is_port(8), "the set does not answer for its ports");
+	for (uint32_t p = 1; p <= GUEST_THR_PORTS - 2; p++) CHECK(!guest_thr_port_add(1000 + p), "the set is full too early");
+	CHECK(!guest_thr_port_add(7), "a port added again takes a second place");
+	CHECK(guest_thr_port_add(9) == ENOMEM, "a full set took one more");
+	guest_thr_port_sweep(below_100);
+	CHECK(guest_thr_is_port(7), "the sweep dropped a live port");
+	CHECK(!guest_thr_is_port(200) && !guest_thr_is_port(1001), "a dead port is still known");
+	CHECK(!guest_thr_port_add(9) && guest_thr_is_port(9), "the sweep made no room");
+	guest_thr_unlock();
+}
+
+static void *churn(void *arg)
+{
+	const uint32_t port = 1 + (uint32_t)(uintptr_t)arg;
+	for (int i = 0; i < 200; i++) {
+		struct guest_thr *t = claim();
+		guest_thr_set_current(t);
+		guest_thr_lock();
+		t->port = port;
+		(void)guest_thr_port_add(port);
+		(void)guest_thr_is_port(port);
+		guest_thr_port_sweep(below_100);
+		guest_thr_unlock();
+		guest_thr_exit(t);
+	}
+	return 0;
+}
+
+static void c6(void)
+{
+	pthread_t p[4];
+	for (uintptr_t i = 0; i < 4; i++) CHECK(!pthread_create(&p[i], 0, churn, (void *)i), "no thread");
+	for (int i = 0; i < 4; i++) CHECK(!pthread_join(p[i], 0), "no join");
+}
+
 int main(int argc, char **argv)
 {
 	alarm(60); /* the signal ends the process: an error, never a row's result */
@@ -95,6 +154,9 @@ int main(int argc, char **argv)
 	if (!strcmp(g_row, "C1")) c1();
 	else if (!strcmp(g_row, "C2")) c2();
 	else if (!strcmp(g_row, "C3")) c3();
+	else if (!strcmp(g_row, "C4")) c4();
+	else if (!strcmp(g_row, "C5")) c5();
+	else if (!strcmp(g_row, "C6")) c6();
 	else return 2;
 	printf("ok %s checks=%u\n", g_row, g_checks);
 	return 0;

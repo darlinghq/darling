@@ -834,3 +834,7 @@ Clean-room GPL-3.0-only work; zero APSL-2.0 source touched, zero Apple private S
 
 - Sources: POSIX (`pthread_kill`, `sigaction`, `pthread_sigmask`) and the public SDK headers (`clock_gettime_nsec_np`, `<sys/signal.h>`). No new host behaviour is assumed beyond what `host/ha_stop.h` records.
 - Tested on macOS 26.1 (`25B78`), arm64 and x86_64 under Rosetta (`tests/mldr/macos/guest_stop_run.sh`), with a stand-in for the engine. No FEX engine has been connected to it, and no x86_64 hardware has run it.
+
+## Thread port names (`guest_thr.*`, checked 2027-01-01)
+
+Clean-room GPL-3.0-only work; zero APSL-2.0 source touched, zero Apple private SDK headers, zero disassembly. Our own design and text. No host behaviour is assumed: a port name is an opaque number here and the caller says which ones are still live.

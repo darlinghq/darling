@@ -22,6 +22,21 @@ M = [
     ("current left set", "C2", 1, "C2: current is left set after exit", "\tguest_thr_set_current(NULL);\n", ""),
     ("current cleared after the unlock", "C3", 1, "C3: the slot is given up with current still set",
      "\tguest_thr_set_current(NULL);\n\tguest_thr_unlock();\n", "\tguest_thr_unlock();\n\tguest_thr_set_current(NULL);\n"),
+    ("port kept on release", "C4", 1, "C4: a released slot is still found", "\tt->used = 0;\n\tt->engine = NULL;\n\tt->port = 0;\n",
+     "\tt->engine = NULL;\n"),
+    ("lookup ignores the port", "C4", 1, "C4: a port found the wrong slot", "g_slot[i].used && g_slot[i].port == port",
+     "g_slot[i].used && port"),
+    ("slot ports not thread ports", "C4", 1, "C4: a live thread's port is not known",
+     "return guest_thr_by_port(port) || handed_out(port);", "return handed_out(port);"),
+    ("port added twice", "C5", 1, "C5: a port added again takes a second place", "if (!port || handed_out(port)) return 0;",
+     "if (!port) return 0;"),
+    ("one port too many", "C5", 66, ".*AddressSanitizer: global-buffer-overflow.*", "g_ports == GUEST_THR_PORTS",
+     "g_ports == GUEST_THR_PORTS + 1"),
+    ("sweep keeps the dead", "C5", 1, "C5: a dead port is still known", "if (live(g_port[i])) g_port[n++]",
+     "if (live(g_port[i]) || 1) g_port[n++]"),
+    ("no table lock", "C6", 66, "WARNING: ThreadSanitizer: data race.*",
+     "void guest_thr_lock(void) { if (pthread_mutex_lock(&g_lock)) abort(); }\nvoid guest_thr_unlock(void) { if (pthread_mutex_unlock(&g_lock)) abort(); }",
+     "void guest_thr_lock(void) { (void)g_lock; }\nvoid guest_thr_unlock(void) { (void)pthread_mutex_unlock; }"),
     ("claim keeps the state", "C1", 1, "C1: a reused slot is not NEW", "\t\tatomic_store(&t->stop.state, GUEST_STOP_NEW);\n", ""),
     ("claim keeps pending", "C1", 1, "C1: a reused slot keeps pending", "\t\tatomic_store(&t->stop.pending, 0);\n", ""),
     ("engine never cleared", "C1", 1, "C1: a reused slot keeps its engine", "t->engine = NULL;", "(void)t;"),
@@ -33,7 +48,7 @@ def main():
     arch = subprocess.run(["/bin/bash", "-c", '. "$0"; echo "$HOST_ARCH"', seam], capture_output=True, text=True,
                           check=True).stdout.strip()
     out = os.environ.get("OUT", os.path.join(REPO, "build-macos", "guest_thr"))
-    env = dict(os.environ, ASAN_OPTIONS="abort_on_error=0:exitcode=66")
+    env = dict(os.environ, ASAN_OPTIONS="abort_on_error=0:exitcode=66", TSAN_OPTIONS="abort_on_error=0:exitcode=66")
 
     def build(where, src=None):
         e = dict(os.environ, OUT=where, GS_BUILD_ONLY="1", **({"GS_SRC": src} if src else {}))
@@ -43,16 +58,18 @@ def main():
         return os.path.join(where, arch, "guest_thr_unit")
 
     def one(binary, row):
+        binary += "_tsan" if row == "C6" else ""
         r = subprocess.run([binary, row], env=env, capture_output=True, text=True, errors="replace", timeout=90)
         return r.returncode, r.stdout + r.stderr
 
     control = build(os.path.join(out, "control"))
-    for row in ("C1", "C2", "C3"):
+    rows = ("C1", "C2", "C3", "C4", "C5", "C6")
+    for row in rows:
         st, text = one(control, row)
         if st or not re.search(r"^ok %s checks=[1-9]" % row, text, re.M):
             print("ERROR: control %s failed (status %s)\n%s" % (row, st, text))
             return 1
-    print("control: 3 rows ok (%s)" % arch)
+    print("control: %d rows ok (%s)" % (len(rows), arch))
     bad = 0
     for name, row, status, line, old, new in M:
         src = os.path.join(out, "mutant-src")
