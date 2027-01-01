@@ -3677,13 +3677,15 @@ static void gli_active_stencil_face_EXT(GLIContext rend, GLenum a0) {
 }
 static void gli_stencil_op_separate_ATI(GLIContext rend, GLenum a0, GLenum a1, GLenum a2, GLenum a3) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLenum, GLenum, GLenum)) gli_host(586))(a0, a1, a2, a3);
+    extern void override_glStencilOpSeparateATI(GLenum, GLenum, GLenum, GLenum);
+    override_glStencilOpSeparateATI(a0, a1, a2, a3);
     if (acquired == 2)
         gl_release_transient();
 }
 static void gli_stencil_func_separate_ATI(GLIContext rend, GLenum a0, GLenum a1, GLint a2, GLuint a3) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLenum, GLint, GLuint)) gli_host(587))(a0, a1, a2, a3);
+    extern void override_glStencilFuncSeparateATI(GLenum, GLenum, GLint, GLuint);
+    override_glStencilFuncSeparateATI(a0, a1, a2, a3);
     if (acquired == 2)
         gl_release_transient();
 }

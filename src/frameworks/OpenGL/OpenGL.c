@@ -3655,6 +3655,8 @@ void glFinishRenderAPPLE(void) {
     X(glFinish) \
     X(glHint) \
     X(glFenceSync) \
+    X(glStencilFuncSeparate) \
+    X(glStencilOpSeparate) \
     X(glDeleteTextures) \
     X(glBindTexture) \
     X(glTexImage2D) \
@@ -3745,6 +3747,10 @@ static void ensure_host_gl(void) {
 CGL_HOST_GL_CALL_VOID(glFlush, (void), ())
 CGL_HOST_GL_CALL_VOID(glFinish, (void), ())
 CGL_HOST_GL_CALL_VOID(glHint, (GLenum target, GLenum mode), (target, mode))
+CGL_HOST_GL_CALL_VOID(glStencilOpSeparate, (GLenum face, GLenum sfail, GLenum dpfail, GLenum dppass),
+                     (face, sfail, dpfail, dppass))
+CGL_HOST_GL_CALL_VOID(glStencilFuncSeparate, (GLenum face, GLenum func, GLint ref, GLuint mask),
+                     (face, func, ref, mask))
 CGL_HOST_GL_CALL(GLsync, glFenceSync, (GLenum condition, GLbitfield flags), (condition, flags))
 CGL_HOST_GL_CALL_VOID(glDeleteTextures, (GLsizei n, const GLuint *textures), (n, textures))
 CGL_HOST_GL_CALL_VOID(glBindTexture, (GLenum target, GLuint texture), (target, texture))
@@ -4713,6 +4719,7 @@ static struct cgl_profile_strings *makeProfileStrings(CGLContextObj context) {
         for (size_t i = 0; i < sizeof(legacy_extensions) / sizeof(legacy_extensions[0]); i++) {
             const char *name = legacy_extensions[i];
             if (!providedHere(name) && !host_list_has(hostList, name) && !listedAs(hostList, name) &&
+                !(!cgl_gles_mode && major >= 2 && !strcmp(name, "GL_ATI_separate_stencil")) &&
                 !(combine3Of(context) != NULL && !strcmp(name, "GL_ATI_texture_env_combine3")))
                 continue;
             size_t length = strlen(legacy_extensions[i]);
@@ -7867,6 +7874,29 @@ void override_glDeleteTextures(GLsizei n, const GLuint *textures) {
         }
     }
     host_glDeleteTextures(n, textures);
+}
+
+static int raiseGLError(GLenum error);
+
+void override_glStencilOpSeparateATI(GLenum face, GLenum sfail, GLenum dpfail, GLenum dppass) {
+    host_glStencilOpSeparate(face, sfail, dpfail, dppass);
+}
+
+void override_glStencilFuncSeparateATI(GLenum front, GLenum back, GLint ref, GLuint mask) {
+    CGLContextObj context = CGLGetCurrentContext();
+    if (context && context->profile != 0) {
+        raiseGLError(GL_INVALID_OPERATION);
+        return;
+    }
+    // Submit only the invalid command so that neither face changes, even in a display list.
+    if (front < GL_NEVER || front > GL_ALWAYS)
+        host_glStencilFuncSeparate(GL_FRONT, front, ref, mask);
+    else if (back < GL_NEVER || back > GL_ALWAYS)
+        host_glStencilFuncSeparate(GL_BACK, back, ref, mask);
+    else {
+        host_glStencilFuncSeparate(GL_FRONT, front, ref, mask);
+        host_glStencilFuncSeparate(GL_BACK, back, ref, mask);
+    }
 }
 
 // GL_APPLE_vertex_array_object: the host has no entry points of that name, so the calls did nothing and every

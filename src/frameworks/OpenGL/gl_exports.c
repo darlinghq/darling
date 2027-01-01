@@ -18490,19 +18490,21 @@ void glPNTrianglesfATI(GLenum a0, GLfloat a1) {
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glStencilOpSeparateATI(GLenum a0, GLenum a1, GLenum a2, GLenum a3);
 void glStencilOpSeparateATI(GLenum a0, GLenum a1, GLenum a2, GLenum a3) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum, GLenum, GLenum)) GL_REAL(1663))(a0, a1, a2, a3);
+    override_glStencilOpSeparateATI(a0, a1, a2, a3);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glStencilFuncSeparateATI(GLenum a0, GLenum a1, GLint a2, GLuint a3);
 void glStencilFuncSeparateATI(GLenum a0, GLenum a1, GLint a2, GLuint a3) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum, GLint, GLuint)) GL_REAL(1664))(a0, a1, a2, a3);
+    override_glStencilFuncSeparateATI(a0, a1, a2, a3);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
