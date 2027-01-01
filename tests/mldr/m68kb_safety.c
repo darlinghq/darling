@@ -111,6 +111,23 @@ static void regs_taken_during_run(void)
 	check(M68K_EVENT_KIND(event) == M68K_EVENT_FAULT, "a FAULT event, and the process lives");
 }
 
+// the block of low memory is stored to at create, so it is pinned for writing: a block that is mapped but read-only is refused too (a pin of
+// "read" only would let the engine's store fault)
+static void create_lowmem_read_only(void)
+{
+	const uint32_t lowmem = base + 0x100000u;
+	mprotect(G(lowmem), M68K_LOWMEM_SIZE, PROT_READ);
+	uint32_t h = 77;
+	const int refusals = atomic_load(&pin_refusals);
+	CHECK_CODE(m68kb_create(M68K_MODEL_68020, lowmem, STUBS, NSTUBS, ZONE, &h), M68KB_E_INVAL, "create: the block of low memory is read-only");
+	// the engine's own guard would refuse it as well (a NULL context), so what shows that the PIN was asked to write is its refusal
+	check(atomic_load(&pin_refusals) == refusals + 1, "the pin refused it (the block is pinned for writing)");
+	check(h == 0 && pins_balanced(), "no handle, and every pin undone");
+	mprotect(G(lowmem), M68K_LOWMEM_SIZE, PROT_READ | PROT_WRITE);
+	h = create(M68K_MODEL_68020); // the slot that the refused create took is free again
+	check(h != 0, "a later create works");
+}
+
 static void create_lowmem_unmapped(void)
 {
 	uint32_t h = 77;
@@ -318,6 +335,7 @@ int main(int argc, char** argv)
 	bad += run_case("registers read-only", regs_read_only);
 	bad += run_case("registers taken away during the run", regs_taken_during_run);
 	bad += run_case("create with low memory unmapped", create_lowmem_unmapped);
+	bad += run_case("create with low memory read-only", create_lowmem_read_only);
 	bad += run_case("clock calls with low memory taken", clock_calls_lowmem_taken);
 	bad += run_case("trace tables unmapped", trace_tables_unmapped);
 	bad += run_case("the pin fails at the nth call", pin_fails);

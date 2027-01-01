@@ -42,6 +42,7 @@ static void test_open(void)
 	bad = ok; bad.unpin = NULL; CHECK_CODE(m68kb_open(&bad), M68KB_E_INVAL, "open: no unpin");
 	bad = ok; bad.guard_after = 0; CHECK_CODE(m68kb_open(&bad), M68KB_E_WINDOW, "open: no guard");
 	bad = ok; bad.guard_after = page - 1; CHECK_CODE(m68kb_open(&bad), M68KB_E_WINDOW, "open: guard under a page");
+	bad = ok; bad.guard_after = page / 2; CHECK_CODE(m68kb_open(&bad), M68KB_E_WINDOW, "open: guard of half a page (4 KiB on a 16 KiB host)");
 	bad = ok; bad.guard_after = page + 1; CHECK_CODE(m68kb_open(&bad), M68KB_E_WINDOW, "open: guard not whole pages");
 	bad = ok; bad.base = (void*) (uintptr_t) (UINT64_MAX - FOUR_GIB + 1 - (UINT64_MAX - FOUR_GIB + 1) % page);
 	CHECK_CODE(m68kb_open(&bad), M68KB_E_WINDOW, "open: the window wraps around the address space");
