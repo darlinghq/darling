@@ -1,0 +1,86 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// dh_audio_engine: the audio output engine of dh-provider. It takes frames out of a ring (dh_ring.h, a record ring whose records are
+// one frame in the client's format, shared with a hostile guest) and plays them on the host device, or hands them to a test.
+// No Mach IPC and no channel code here: the channel that sits on top supplies the ring memory and the callbacks.
+//
+// The engine is the CONSUMER of the ring: it writes only the tail word. The caller is the producer's owner and ends up ringing the space
+// doorbell from the space callback.
+//
+// Sinks. DH_AENG_OFFSCREEN: no device and no threads; dh_aeng_pull takes frames when a test asks, the clock advances only by the
+// frames taken, and an underrun is silence. DH_AENG_DEVICE: the default output device through CoreAudio. Its real-time callback only
+// pulls from the ring and plays silence on an underrun: no locks, no allocation, no Mach messages but semaphore_signal, no logging. It
+// wakes a worker thread, which calls the space callback. Device mode never changes the system volume, the default device or its rate.
+//
+// Accepted dh_audio_desc (anything else is the error named):
+//   flags        0, else DH_E_INVAL
+//   channels     1 or 2 accepted; 0 or above 8 DH_E_INVAL; 3 to 8 DH_E_UNSUPPORTED
+//   format       DH_AFMT_S16LE, S16BE, F32LE, F32BE; any other value DH_E_UNSUPPORTED
+//   latency_us   0 to 2000000, else DH_E_INVAL. The target: how much audio the writer should keep queued. It must fit the ring.
+//   ring_frames  256 to 1048576 (DH_AENG_MIN_RING, DH_AENG_MAX_RING), else DH_E_INVAL; granted is the next power of two
+//                (dh_aeng_ring_frames), so a caller can size the ring memory before create.
+// Out fields (the in values of rate_hz and period_frames are ignored): ring_frames the granted size; rate_hz the device's nominal rate
+// (8000 to 384000), or DH_AENG_OFFSCREEN_RATE; period_frames the device buffer size, or DH_AENG_OFFSCREEN_PERIOD; latency_us the
+// latency the chain has when the writer keeps the queue at the target: max(target, device latency).
+//
+// Sample conversion is to 32-bit float, native order, in the provider. Non-finite samples play as 0 and the rest is clamped to
+// [-1, 1], because the content is the guest's. The device sink is always 2 channels (mono is played on both).
+//
+// Threads. create, close, status and clock may be called from any thread. dh_aeng_pull is for one thread at a time, never after close.
+// Device failure: with no output device create returns DH_E_PROVIDER. If the device goes away while playing, the callbacks stop, the
+// clock stops, the ring fills and the writer's own timeout reports it; the engine does not reopen anything. A change of the default
+// device or of its rate is followed by CoreAudio's default output unit, which converts the stream rate we started with: the rate and
+// latency reported stay those at create (a channel that cares closes and opens again).
+#ifndef DH_AUDIO_ENGINE_H
+#define DH_AUDIO_ENGINE_H
+#include <stdint.h>
+#include "darlinghost.h"
+
+#define DH_AENG_MIN_RING 256u
+#define DH_AENG_MAX_RING (1u << 20)
+#define DH_AENG_MAX_TARGET_US 2000000u
+#define DH_AENG_OFFSCREEN_RATE 48000u
+#define DH_AENG_OFFSCREEN_PERIOD 480u
+
+enum { DH_AENG_OFFSCREEN = 0, DH_AENG_DEVICE = 1 };
+#define DH_AENG_MUTE 0x1u /* device sink: plays digital silence whatever the ring holds (tests); consumption and clock go on */
+
+typedef struct dh_aeng dh_aeng;
+typedef void (*dh_aeng_space_fn)(void *ctx); // worker thread: frames were consumed or the stream ended; ring the doorbell
+typedef void (*dh_aeng_done_fn)(void *ctx);  // once, on a thread of the engine's, after close
+
+typedef struct dh_aeng_cfg {
+	uint32_t sink, flags; // DH_AENG_OFFSCREEN or DH_AENG_DEVICE; DH_AENG_MUTE or 0
+	const uint32_t *head; // the producer's word (guest-written)
+	uint32_t *tail;       // ours; each word alone on a 128-byte line, both words zero (dh_ring.h)
+	void *data;           // at least granted * frame bytes; it, head and tail stay mapped until the done callback
+	uint64_t data_bytes;
+	dh_aeng_space_fn space; // may be NULL (offscreen)
+	void *ctx;
+} dh_aeng_cfg;
+
+typedef struct dh_aeng_clock {
+	uint64_t ticks;    // host mach_absolute_time at which device frame `frames` plays (offscreen: frames in nanoseconds)
+	uint64_t frames;   // device frames, the silence of underruns included
+	uint64_t consumed; // frames taken from the ring
+	uint32_t underruns, rate_hz, period_frames, latency_frames, timebase_numer, timebase_denom;
+} dh_aeng_clock;
+
+// The ring size create will grant for a request, or 0 if out of range.
+uint32_t dh_aeng_ring_frames(uint32_t requested);
+// Checks d alone (no device): 0, DH_E_INVAL or DH_E_UNSUPPORTED.
+int32_t dh_aeng_check(const dh_audio_desc *d);
+// Whether a default output device with an output stream exists.
+int dh_aeng_have_device(void);
+int32_t dh_aeng_create(dh_audio_desc *d, const dh_aeng_cfg *cfg, dh_aeng **out);
+// Offscreen only: writes exactly `frames` frames of float, the client's channels, and sets *took to those that came from the ring (the
+// caller rings the doorbell if it is not 0). DH_E_DISCONNECTED once the ring's producer broke the rules: silence from then on.
+int32_t dh_aeng_pull(dh_aeng *e, float *out, uint32_t frames, uint32_t *took);
+// A consistent snapshot, lock-free for both sides.
+int32_t dh_aeng_clock_get(const dh_aeng *e, dh_aeng_clock *c);
+void dh_aeng_clock_pack(const dh_aeng_clock *c, dh_audio_clock_t *out);
+// DH_OK, or DH_E_DISCONNECTED once the stream ended for good.
+int32_t dh_aeng_status(const dh_aeng *e);
+// Never blocks. Starts the shutdown; done(ctx) runs when the device callback cannot fire again and every thread is joined, and e is
+// freed. No space callback runs after that. DH_E_INVAL for a second close, DH_E_LIMIT if no thread could be made (nothing changed).
+int32_t dh_aeng_close(dh_aeng *e, dh_aeng_done_fn done, void *ctx);
+#endif

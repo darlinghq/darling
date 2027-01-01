@@ -1,0 +1,219 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// dh_audio_engine: the part common to both sinks: validation, conversion, the pull, the clock and the life of the engine.
+#include "dh_audio_engine_int.h"
+#include <mach/mach_time.h>
+#include <sched.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum { MAX_CHANNELS = 8 };
+
+uint32_t dh_aeng_ring_frames(uint32_t n) {
+	uint32_t g = DH_AENG_MIN_RING;
+	if (n < DH_AENG_MIN_RING || n > DH_AENG_MAX_RING) return 0;
+	while (g < n) g <<= 1;
+	return g;
+}
+
+int32_t dh_aeng_check(const dh_audio_desc *d) {
+	if (!d || d->flags || d->latency_us > DH_AENG_MAX_TARGET_US || !dh_aeng_ring_frames(d->ring_frames)) return DH_E_INVAL;
+	if (!d->channels || d->channels > MAX_CHANNELS) return DH_E_INVAL;
+	if (d->channels > 2) return DH_E_UNSUPPORTED;
+	if (d->format < DH_AFMT_S16LE || d->format > DH_AFMT_F32BE) return DH_E_UNSUPPORTED;
+	return DH_OK;
+}
+
+static uint32_t sample_bytes(uint32_t format) { return format == DH_AFMT_S16LE || format == DH_AFMT_S16BE ? 2 : 4; }
+
+// The content is the guest's: a sample that is not a number plays as 0, a loud one is clamped.
+static inline float sane(float x) {
+	x = x > 1.0f ? 1.0f : x < -1.0f ? -1.0f : x;
+	return x != x ? 0.0f : x;
+}
+static inline float sample(const uint8_t *p, uint32_t format) {
+	if (sample_bytes(format) == 2) {
+		uint16_t v; memcpy(&v, p, 2);
+		if (format == DH_AFMT_S16BE) v = __builtin_bswap16(v);
+		return (float)(int16_t)v * (1.0f / 32768.0f);
+	}
+	uint32_t v; float f; memcpy(&v, p, 4);
+	if (format == DH_AFMT_F32BE) v = __builtin_bswap32(v);
+	memcpy(&f, &v, 4);
+	return sane(f);
+}
+// Mono is played on every output channel.
+static void convert(const dh_aeng *e, const uint8_t *in, uint32_t n, float *out, uint32_t out_ch) {
+	uint32_t sb = sample_bytes(e->format);
+	for (uint32_t i = 0; i < n; i++)
+		for (uint32_t c = 0; c < out_ch; c++)
+			out[(size_t)i * out_ch + c] = sample(in + (size_t)i * e->frame_bytes + (c < e->channels ? c : 0) * sb, e->format);
+}
+
+// Seqlock, one writer (the puller), any number of readers, no lock and no allocation in the writer. The fields are relaxed atomics, so
+// a torn read is not a data race; what makes a snapshot consistent is the sequence word. The writer makes it odd, then a release fence
+// keeps the field stores after that store (on arm64 a dmb ish, which orders earlier loads and stores before later stores); the last
+// store is a release store, so a reader that sees the even value sees the fields. The reader's acquire load of the first word keeps
+// its field loads after it, and its acquire fence keeps them before the second load. If both words are equal and even, no write
+// overlapped the reads. arm64 needs both fences: its loads and stores reorder freely.
+static void publish(dh_aeng *e, uint64_t ticks, uint64_t frames) {
+	uint32_t s = atomic_load_explicit(&e->seq, memory_order_relaxed);
+	atomic_store_explicit(&e->seq, s + 1, memory_order_relaxed);
+	atomic_thread_fence(memory_order_release);
+	atomic_store_explicit(&e->c_ticks, ticks, memory_order_relaxed);
+	atomic_store_explicit(&e->c_frames, frames, memory_order_relaxed);
+	atomic_store_explicit(&e->c_consumed, e->consumed, memory_order_relaxed);
+	atomic_store_explicit(&e->c_underruns, e->underruns, memory_order_relaxed);
+	atomic_store_explicit(&e->seq, s + 2, memory_order_release);
+}
+
+int32_t dh_aeng_clock_get(const dh_aeng *e, dh_aeng_clock *c) {
+	dh_aeng *w = (dh_aeng *)e; // the atomics are the only thing touched
+	uint32_t s1, s2;
+	if (!e || !c) return DH_E_INVAL;
+	for (;;) {
+		s1 = atomic_load_explicit(&w->seq, memory_order_acquire);
+		if (s1 & 1) { sched_yield(); continue; }
+		c->ticks = atomic_load_explicit(&w->c_ticks, memory_order_relaxed);
+		c->frames = atomic_load_explicit(&w->c_frames, memory_order_relaxed);
+		c->consumed = atomic_load_explicit(&w->c_consumed, memory_order_relaxed);
+		c->underruns = atomic_load_explicit(&w->c_underruns, memory_order_relaxed);
+		atomic_thread_fence(memory_order_acquire);
+		s2 = atomic_load_explicit(&w->seq, memory_order_relaxed);
+		if (s1 == s2) break;
+	}
+	c->rate_hz = e->rate; c->period_frames = e->period; c->latency_frames = e->latency_frames;
+	c->timebase_numer = e->tb_numer; c->timebase_denom = e->tb_denom;
+	return DH_OK;
+}
+
+void dh_aeng_clock_pack(const dh_aeng_clock *c, dh_audio_clock_t *o) {
+	*o = (dh_audio_clock_t){ (uint32_t)c->ticks, (uint32_t)(c->ticks >> 32), (uint32_t)c->frames, (uint32_t)(c->frames >> 32),
+		(uint32_t)c->consumed, (uint32_t)(c->consumed >> 32), c->rate_hz, c->period_frames, c->latency_frames, c->timebase_numer,
+		c->timebase_denom, c->underruns };
+}
+
+int32_t dh_aeng_status(const dh_aeng *e) { return e && !atomic_load_explicit(&((dh_aeng *)e)->dead, memory_order_acquire) ? DH_OK : DH_E_DISCONNECTED; }
+
+// Everything a callback does: no lock, no allocation, no logging. The ring's peer is hostile, so an index that breaks the rules ends
+// the stream (dead) and the rest is silence. A short pull is one underrun.
+uint32_t dh_aeng_run(dh_aeng *e, float *out, uint32_t frames, uint32_t out_ch, uint64_t ticks, uint64_t devframes) {
+	uint8_t scratch[DH_AENG_CHUNK * 8];
+	uint32_t done = 0, was_dead = atomic_load_explicit(&e->dead, memory_order_acquire);
+	while (!was_dead && done < frames) {
+		uint32_t want = frames - done < DH_AENG_CHUNK ? frames - done : DH_AENG_CHUNK, got = 0;
+		if (dh_ring_pop(&e->ring, scratch, want, &got)) { atomic_store_explicit(&e->dead, 1, memory_order_release); break; }
+		convert(e, scratch, got, out + (size_t)done * out_ch, out_ch);
+		done += got;
+		if (got < want) break;
+	}
+	if (done < frames) memset(out + (size_t)done * out_ch, 0, (size_t)(frames - done) * out_ch * sizeof(float));
+	if (!atomic_load_explicit(&e->dead, memory_order_relaxed) && done < frames) e->underruns++;
+	e->consumed += done;
+	publish(e, ticks, devframes);
+	if (e->have_worker && (done || (!was_dead && atomic_load_explicit(&e->dead, memory_order_relaxed)))) semaphore_signal(e->sem);
+	return done;
+}
+
+static uint64_t frames_to_ns(uint64_t f, uint32_t rate) { return f / rate * 1000000000ull + f % rate * 1000000000ull / rate; }
+
+int32_t dh_aeng_pull(dh_aeng *e, float *out, uint32_t frames, uint32_t *took) {
+	uint32_t got;
+	if (took) *took = 0;
+	if (!e || !out || !took || e->sink != DH_AENG_OFFSCREEN) return DH_E_INVAL;
+	got = dh_aeng_run(e, out, frames, e->channels, 0, 0);
+	*took = got;
+	e->frames += frames; // device frames: the silence of an underrun included
+	publish(e, frames_to_ns(e->frames, e->rate), e->frames);
+	return dh_aeng_status(e);
+}
+
+static void *worker_main(void *p) {
+	dh_aeng *e = p;
+	for (;;) {
+		kern_return_t kr = semaphore_wait(e->sem);
+		if (atomic_load_explicit(&e->stop, memory_order_acquire)) break;
+		if (kr == KERN_SUCCESS && e->space) e->space(e->ctx);
+	}
+	return NULL;
+}
+
+static void destroy(dh_aeng *e) {
+	dh_aeng_dev_stop(e); // after this the callback cannot fire
+	if (e->have_worker) {
+		atomic_store_explicit(&e->stop, 1, memory_order_release);
+		semaphore_signal(e->sem);
+		pthread_join(e->worker, NULL);
+		e->have_worker = 0;
+	}
+	if (e->sem) semaphore_destroy(mach_task_self(), e->sem);
+	free(e);
+}
+
+int32_t dh_aeng_create(dh_audio_desc *d, const dh_aeng_cfg *cfg, dh_aeng **out) {
+	uint32_t rate = DH_AENG_OFFSCREEN_RATE, period = DH_AENG_OFFSCREEN_PERIOD, latency = 0, granted, fb;
+	uint64_t target;
+	dh_audio_desc in;
+	dh_aeng *e;
+	int32_t r;
+	if (out) *out = NULL;
+	if (!d || !cfg || !out) return DH_E_INVAL;
+	in = *d; // read once; the caller's struct is not used again until the end
+	if ((r = dh_aeng_check(&in))) return r;
+	granted = dh_aeng_ring_frames(in.ring_frames);
+	fb = in.channels * sample_bytes(in.format);
+	if ((cfg->sink != DH_AENG_OFFSCREEN && cfg->sink != DH_AENG_DEVICE) || (cfg->flags & ~DH_AENG_MUTE) || !cfg->head || !cfg->tail || !cfg->data ||
+	    cfg->data_bytes < (uint64_t)granted * fb || (cfg->sink == DH_AENG_DEVICE && !cfg->space) ||
+	    (cfg->sink == DH_AENG_OFFSCREEN && cfg->flags))
+		return DH_E_INVAL;
+	if (cfg->sink == DH_AENG_DEVICE && (r = dh_aeng_dev_probe(&rate, &period, &latency))) return r;
+	target = (uint64_t)in.latency_us * rate / 1000000u;
+	if (target > granted) return DH_E_INVAL;
+	if (!(e = calloc(1, sizeof *e))) return DH_E_LIMIT;
+	e->channels = in.channels; e->format = in.format; e->sink = cfg->sink; e->flags = cfg->flags; e->frame_bytes = fb;
+	e->rate = rate; e->period = period; e->latency_frames = latency; e->target_frames = (uint32_t)target;
+	e->space = cfg->space; e->ctx = cfg->ctx;
+	e->tb_numer = e->tb_denom = 1;
+	if (cfg->sink == DH_AENG_DEVICE) {
+		mach_timebase_info_data_t tb;
+		mach_timebase_info(&tb);
+		e->tb_numer = tb.numer; e->tb_denom = tb.denom;
+	}
+	// cfg->head is only ever read through dh_ring_load; the consumer writes the tail alone
+	if ((r = dh_ring_init(&e->ring, DH_RING_CONSUMER, (uint32_t *)cfg->head, cfg->tail, cfg->data, granted, fb))) { free(e); return r; }
+	if (cfg->sink == DH_AENG_DEVICE) {
+		if (semaphore_create(mach_task_self(), &e->sem, SYNC_POLICY_FIFO, 0) != KERN_SUCCESS) { e->sem = 0; destroy(e); return DH_E_LIMIT; }
+		if (pthread_create(&e->worker, NULL, worker_main, e)) { destroy(e); return DH_E_LIMIT; }
+		e->have_worker = 1;
+		if ((r = dh_aeng_dev_open(e))) { destroy(e); return r; }
+	}
+	d->ring_frames = granted; d->rate_hz = rate; d->period_frames = period;
+	{ uint64_t dev_us = (uint64_t)latency * 1000000u / rate; d->latency_us = in.latency_us > dev_us ? in.latency_us : (uint32_t)dev_us; }
+	*out = e;
+	return DH_OK;
+}
+
+typedef struct { dh_aeng *e; dh_aeng_done_fn done; void *ctx; } closing;
+static void *closer_main(void *p) {
+	closing c = *(closing *)p;
+	free(p);
+	destroy(c.e);
+	if (c.done) c.done(c.ctx);
+	return NULL;
+}
+
+int32_t dh_aeng_close(dh_aeng *e, dh_aeng_done_fn done, void *ctx) {
+	pthread_attr_t a;
+	pthread_t t;
+	closing *c;
+	int rc;
+	if (!e) return DH_E_INVAL;
+	if (atomic_exchange(&e->closing, 1)) return DH_E_INVAL;
+	if (!(c = malloc(sizeof *c))) { atomic_store(&e->closing, 0); return DH_E_LIMIT; }
+	*c = (closing){ e, done, ctx };
+	pthread_attr_init(&a);
+	pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
+	rc = pthread_create(&t, &a, closer_main, c);
+	pthread_attr_destroy(&a);
+	if (rc) { free(c); atomic_store(&e->closing, 0); return DH_E_LIMIT; }
+	return DH_OK;
+}
