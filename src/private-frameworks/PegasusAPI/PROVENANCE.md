@@ -10,5 +10,5 @@ listed in the SDK's `PegasusAPI.tbd`.
 | The fields of the result | stub: none. GUESS, from the names: an Apple search service fills them, which Darling cannot ask |
 | All values of the result are equal | follows from having no fields |
 | Other names of the `.tbd`, including `Hashable` and the protobuf conformance | missing |
-| Dylib versions `1.0.0` | Darling's default, the `.tbd` gives none |
+| Dylib versions `1.0.0` | usual in Darling's private frameworks, the `.tbd` gives none |
 | 64-bit only | the `.tbd` lists x86_64, arm64 and arm64e |
