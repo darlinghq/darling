@@ -673,6 +673,18 @@ if (TARGET iigs_guest)
 		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 240)
 	endforeach()
+	# The managers, on the classic screen in both modes of the Super Hi-Res screen; needs a display
+	foreach (test IN ITEMS windows lineedit controls)
+		set(target iigs_${test}_i386)
+		add_darling_executable(${target} ARCHS i386 SOURCES "${CMAKE_SOURCE_DIR}/tests/iigs/check_${test}.c" $<TARGET_OBJECTS:iigs_guest>)
+		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/frameworks/Carbon/IIgs")
+		target_link_libraries(${target} cxx CoreServices Carbon)
+		target_link_options(${target} PRIVATE -Wl,-sdk_version,10.5)
+		foreach (width IN ITEMS 320 640)
+			add_test(NAME iigs_${test}_${width}_i386 COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}> ${width})
+			set_tests_properties(iigs_${test}_${width}_i386 PROPERTIES TIMEOUT 240)
+		endforeach()
+	endforeach()
 endif()
 
 # libsystem_kernel: <file>/..namedfork/rsrc, also of files on a mounted MFS image
@@ -2491,7 +2503,7 @@ foreach (name IN ITEMS
 	uikit_lists-leftovers_models uikit_lists-leftovers_views uikit_mac_idiom_setting uikit_nav_clip_underlap uikit_navbar_background_effects uikit_navbar_hides_shadow uikit_nested_collection_view uikit_pasteboard_content_size uikit_label_truncation
 	uikit_presentation_window_resize uikit_private_classes uikit_private_constants uikit_private_functions
 	uikit_private_geometry uikit_private_methods uikit_private_symbols uikit_remainder_dynamics uikit_remainder_members uikit_scene_configuration uikit_screens
-	uikit_scrolling_collectionview uikit_scrolling_indicators uikit_scrolling_scrollview uikit_scrolling_tableview uikit_split_separators uikit_subview_insets uikit_system_black_color
+	uikit_scrolling_collectionview uikit_scrolling_indicators uikit_scrolling_scrollview uikit_scrolling_tableview uikit_split_separators uikit_subview_insets uikit_system_color_values uikit_system_black_color
 	uikit_table_cell_style uikit_double_pass_frames uikit_button_same_values uikit_cell_same_values uikit_dynamic_color_class uikit_bar_custom_views uikit_cells_laid_out_alone uikit_text_input_traits_object uikit_mac_idiom uikit_layout_transform uikit_layout_requests uikit_system_spacing uikit_baselines uikit_toolbar_safe_area
 	uikit_invalidate_size uikit_search_bar_metrics uikit_tab_sidebar uikit_text_view_font uikit_table_estimated_heights uikit_popover_balloon uikit_presentation_context uikit_presentation_context_area uikit_blur_backgrounds uikit_table_index_headings uikit_view_initializer_chains uikit_sheet_size uikit_table_grouped_sections uikit_text_field_background_view uikit_search_bar_stacked
 	uikit_text_attachments uikit_text_drawing uikit_text_formatting_configuration uikit_text_input uikit_navigation_overrides uikit_tab_bar_controller_load
@@ -5683,6 +5695,18 @@ if (DARLING_PPC)
 		"$<TARGET_PROPERTY:mmap_shared_anon_ppc_ppc,PPC_FILE>")
 endif()
 
+# System V shared memory from a PowerPC program, whose Linux calls are translated (listed-tests.cmake has the other slices)
+if (DARLING_PPC)
+	darling_ppc_executable(sysv_shared_memory_ppc
+		SOURCES sysv_shared_memory.c
+		START_FILE crt1.10.5
+		LIBRARIES system)
+	add_custom_target(sysv_shared_memory_ppc_build ALL)
+	add_dependencies(sysv_shared_memory_ppc_build sysv_shared_memory_ppc_ppc)
+	add_test(NAME sysv_shared_memory_ppc COMMAND ${DARLING_TEST_RUNNER}
+		"$<TARGET_PROPERTY:sysv_shared_memory_ppc_ppc,PPC_FILE>")
+endif()
+
 # AVFoundation: sample buffer video renderer, and the source format hint of an asset writer input
 darling_guest_test(avfoundation_sample_buffer_video_renderer LIBRARIES AVFoundation CoreMedia CoreVideo QuartzCore)
 darling_guest_test(avfoundation_display_layer_ycbcr LIBRARIES AVFoundation CoreMedia CoreVideo QuartzCore CoreGraphics)
@@ -6794,6 +6818,21 @@ if (DARLING_PPC AND TARGET ApplicationServices_ppc)
 	add_dependencies(qd_cursor_image_ppc_build qd_cursor_image_ppc_ppc)
 	add_test(NAME qd_cursor_image_ppc COMMAND ${DARLING_TEST_RUNNER}
 		"$<TARGET_PROPERTY:qd_cursor_image_ppc_ppc,PPC_FILE>")
+endif()
+
+# Decoded PNG, TIFF and JPEG samples in a big-endian program, whose calls to the image libraries mldr/emu bridges
+if (DARLING_PPC AND TARGET ImageIO_ppc)
+	darling_ppc_executable(cocotron_coregraphics_image_source_depths
+		SOURCES ${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/coregraphics-image-source-depths.c
+		INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/src/external/cocotron/tests
+		COMPILE_OPTIONS -std=gnu99
+		START_FILE crt1.10.5
+		LIBRARIES ImageIO CoreGraphics CoreFoundation system)
+	add_custom_target(cocotron_coregraphics_image_source_depths_ppc_build ALL)
+	add_dependencies(cocotron_coregraphics_image_source_depths_ppc_build cocotron_coregraphics_image_source_depths_ppc)
+	add_test(NAME cocotron_coregraphics_image_source_depths_ppc COMMAND ${DARLING_TEST_RUNNER}
+		"$<TARGET_PROPERTY:cocotron_coregraphics_image_source_depths_ppc,PPC_FILE>")
+	set_tests_properties(cocotron_coregraphics_image_source_depths_ppc PROPERTIES TIMEOUT 240)
 endif()
 
 # OpenGL: single-buffered contexts on windows

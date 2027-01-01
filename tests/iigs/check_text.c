@@ -558,6 +558,8 @@ int main(void)
 	start_machine();
 	CHECK(iigs_qd_create(&qd, m.memory, m.mm) && iigs_qd_register(&qd, &dispatch));
 	iigs_managers_create(&managers, &qd);
+	CHECK(!iigs_managers_register(&managers, &dispatch)); /* The Event Manager needs the tools. */
+	CHECK(dispatch.tools = iigs_tools_create((struct iigs_tools_host){0}, NULL));
 	CHECK(iigs_managers_register(&managers, &dispatch));
 	check_rows(0x12, 10);
 	check_rows(0x1b, 22);
@@ -588,6 +590,7 @@ int main(void)
 	CHECK(tool_error == 0);
 	iigs_managers_destroy(&managers);
 	iigs_qd_destroy(&qd);
+	iigs_tools_destroy(dispatch.tools);
 	destroy(&m);
 	return 0;
 }
