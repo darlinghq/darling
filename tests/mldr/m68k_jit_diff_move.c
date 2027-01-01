@@ -310,7 +310,7 @@ static void directed_addresses(void)
 	extra = 0;
 	munmap(at(0x10000), page);
 
-	// the clock: what is written to Ticks is read back, but for the ticks that pass
+	// the clock, which stands still in this test: what is written to Ticks is read back
 	memcpy(at(base), pristine, GUEST_SIZE);
 	PUT(CODE, 0x21C1, 0x016A, 0x2038, 0x016A);   // MOVE.L D1,($16A).W; MOVE.L ($16A).W,D0
 	END(CODE + 8);
@@ -318,7 +318,7 @@ static void directed_addresses(void)
 	wr32(R_D(1), 0x01020000);
 	uint64_t count = compiled_instructions();
 	m68k_run(jit, REGS, 0);
-	check(compiled_instructions() == count + 2 && rd32(R_D(0)) - 0x01020000 < 60, "Ticks through compiled code");
+	check(compiled_instructions() == count + 2 && rd32(R_D(0)) == 0x01020000, "Ticks through compiled code");
 
 	// a full-format extension word ends the block
 	memcpy(at(base), pristine, GUEST_SIZE);
