@@ -581,14 +581,21 @@ static int run_selftest_forked(int *out_st)
 	return -1;
 }
 
+static int os_build(char os[64])
+{
+	int mib[2] = { 1, 65 }; // CTL_KERN, KERN_OSVERSION
+	unsigned long n = 63;
+	int serr = 0;
+	bsd(202, (long)mib, 2, (long)os, (long)&n, 0, 0, &serr); // sysctl
+	if (serr || n > 63) return 0;
+	os[n] = 0;
+	return os[0] != 0;
+}
+
 static void report_selftest_diag(int st, int fatal)
 {
 	char os[64] = "unknown";
-	int mib[2] = { 1, 65 }; // CTL_KERN, KERN_OSVERSION
-	unsigned long n = sizeof os - 1;
-	int serr = 0;
-	bsd(202, (long)mib, 2, (long)os, (long)&n, 0, 0, &serr); // sysctl
-	if (!serr && n < sizeof os) os[n] = 0;
+	os_build(os);
 	say("libSystem: mach_msg2 self-test failed (the child ended with wait status ");
 	char d[12]; int i = 11; unsigned v = (unsigned)st;
 	d[i] = 0;
@@ -616,11 +623,12 @@ void libsystem_mach_init(char **envp, char **apple)
 			if (!g_host_ops) { say("libSystem: darling_mach_ops from launcher is invalid or a different version\n"); _exit(70); }
 		}
 	}
-	const char *mode = "auto";
+	const char *mode = "auto", *tested = 0;
 	if (envp) {
 		for (int i = 0; envp[i]; i++) {
 			const char *v = after_prefix(envp[i], "DARLING_MACH_MSG_MODE=");
 			if (v) mode = v;
+			if ((v = after_prefix(envp[i], "DARLING_MACH_MSG_TESTED="))) tested = v;
 		}
 	}
 	if (eq_str(mode, "fallback")) {
@@ -638,6 +646,10 @@ void libsystem_mach_init(char **envp, char **apple)
 		say("'\n");
 		_exit(70);
 	}
+	// The starter says that a guest with this library ended well in mode raw on the macOS build it names. Then no child is needed and a
+	// sandbox may deny fork. Another build, or mode auto, which may end well through the fallback, tests as ever.
+	char os[64];
+	if (raw && tested && os_build(os) && eq_str(tested, os)) return;
 	int st = -1;
 	if (run_selftest_forked(&st) == 0) return;
 	if (!raw && g_host_ops) {
