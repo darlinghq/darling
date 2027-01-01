@@ -54,10 +54,10 @@ int main(void)
 			expect([cls darlingProbeClassValueFor: @"x"] == nil, "class message", cls);
 
 			id object = [cls alloc];
-			id made = [object initWithDarlingProbe: @"x"];
-			expect(made == object, "initializer", cls);
-			expect([made darlingProbeValueFor: @"x"] == nil, "instance message", cls);
-			[made release];
+			expect([object darlingProbeValueFor: @"x"] == nil, "instance message", cls);
+			// An unknown initializer answers nil and leaves the allocation to its caller.
+			expect([object initWithDarlingProbe: @"x"] == nil, "initializer", cls);
+			[object release];
 		}
 	}
 
