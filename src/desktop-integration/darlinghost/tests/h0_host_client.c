@@ -69,7 +69,7 @@ static int start(const char *p, int test) {
 	}
 	snprintf(e, sizeof e, "%u", pv); return setenv("DH_PROVIDER_PIDVERSION", e, 1);
 }
-static void *thr(void *a) { uint32_t c, v, m, w; long *r = a; r[0] = dh_connect(DH_API_VERSION, 0, &c, &v, &m); r[1] = dh_window_create(c, 0, &w); r[2] = dh_disconnect(c); return a; }
+static void *thr(void *a) { uint32_t c, v, m; long *r = a; r[0] = dh_connect(DH_API_VERSION, 0, &c, &v, &m); r[1] = dh_audio_close(c, 0); r[2] = dh_disconnect(c); return a; }
 static volatile int go, done, release; // the stall threads stay alive through the measurement: Rosetta frees thread ports at unpredictable times
 static void *stalled(void *a) { uint32_t c, v, m; while (!go) usleep(1000); *(long *)a = dh_connect(DH_API_VERSION, 0, &c, &v, &m); __sync_add_and_fetch(&done, 1); while (!release) usleep(1000); return a; }
 static void run_threads(void *(*f)(void *), long *res, int n) { pthread_t t[12]; for (int i = 0; i < n; i++) pthread_create(&t[i], 0, f, res + i); for (int i = 0; i < n; i++) pthread_join(t[i], 0); }
@@ -100,7 +100,7 @@ int main(int argc, char **argv) {
 		check("still one lookup after the connects", dh_test_lookups, 1);
 	} else if (!strcmp(cs, "died")) {
 		check("resolve", dh_host_resolve(), DH_OK); check("connect", dh_connect(DH_API_VERSION, 0, &c, &v, &m), DH_OK); reap_provider();
-		check("channel call after the provider died", dh_window_create(c, 0, &w), DH_E_PROVIDER_GONE); check("disconnect", dh_disconnect(c), DH_E_PROVIDER_GONE);
+		check("channel call after the provider died", dh_audio_close(c, 0), DH_E_PROVIDER_GONE); check("disconnect", dh_disconnect(c), DH_E_PROVIDER_GONE);
 		check("connect after the provider died", dh_connect(DH_API_VERSION, 0, &c, &v, &m), DH_E_PROVIDER_GONE);
 	} else if (!strcmp(cs, "rights")) { // 300 rounds through every refusal path: version, DH_TEST, a wrong pidversion
 		char *good = strdup(getenv("DH_PROVIDER_PIDVERSION")), bad[16]; int wrong = 0; snprintf(bad, sizeof bad, "%lu", strtoul(good, 0, 10) + 1);

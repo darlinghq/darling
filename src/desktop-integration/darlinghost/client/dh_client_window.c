@@ -1,0 +1,188 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// dh_client_window: the client side of the window channel (dh_window_proto.h). One file of the guest library and of the host archive,
+// written like the other kinds' client files: a request through dh_call, then dh_cchan_add. The state of a channel (wst) is the record's
+// kind pointer and is freed by the record, once, after the last call has left. Every call is bracketed by dh_cchan_enter and dh_cchan_leave.
+// Win 0 is the connection queue: a ring and a doorbell without pixels. It is opened by the first call that needs it, under qmu, and is registered
+// as channel 0 although the provider's handle for it is not 0 (wst.handle). The provider's region is the record's internal region 1.
+#include "darlinghost.h"
+#include "dh_bell.h"
+#include "dh_client_call.h"
+#include "dh_client_chan.h"
+#include "dh_ring.h"
+#include "dh_window_proto.h"
+#include <pthread.h>
+#include <sched.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+typedef struct wst {
+	uint32_t handle, is_queue, max_w, max_h; // handle: the provider's
+	pthread_mutex_t rmu;                      // the ring object: one reader at a time is the contract, this makes a second one memory-safe
+	dh_ring ring;
+} wst;
+static void wst_free(void *p) { wst *s = p; pthread_mutex_destroy(&s->rmu); free(s); }
+static pthread_mutex_t qmu = PTHREAD_MUTEX_INITIALIZER;
+
+static int32_t destroy_remote(uint32_t conn, uint32_t handle)
+{
+	dhw_msg_destroy q; dh_reply_buf m;
+	memset(&q, 0, sizeof q);
+	q.h.msgh_size = sizeof q; q.h.msgh_id = DH_MSG_WIN_DESTROY; q.body.handle = handle;
+	return dh_call(conn, &q.h, sizeof(dhw_msg_status_reply), 0, &m);
+}
+
+// The ring of a new record, on the provider's region. Checked with the record entered, so the mapping is there.
+static int32_t ring_init(uint32_t conn, uint32_t ch, wst *s)
+{
+	uint64_t a; int32_t r;
+	dh_cchan *c = dh_cchan_enter(conn, ch);
+	if (!c) return DH_E_HANDLE;
+	if ((r = dh_cchan_region(c, 1, &a)) == DH_OK) {
+		dhw_region *g = (dhw_region *)(uintptr_t)a;
+		r = dh_ring_init(&s->ring, DH_RING_CONSUMER, &g->head, &g->tail, g->events, DHW_RING_N, sizeof(dh_event));
+	}
+	dh_cchan_leave(c);
+	return r;
+}
+
+// CREATE of a window (d) or of the connection queue (d NULL). *out is the provider's handle. Nothing is left behind on an error.
+static int32_t open_chan(uint32_t conn, uint32_t kind, const dh_window_desc *d, uint32_t *out)
+{
+	dh_window_desc z; dh_reply_buf m; dhw_msg_create q;
+	mach_port_t rx, tx, nul = MACH_PORT_NULL;
+	memset(&z, 0, sizeof z); memset(&q, 0, sizeof q);
+	if (!d) d = &z;
+	// What the provider promised: its size rounded to the region unit, which is the size of the queue's region (DHW_OFF_PIXELS).
+	uint64_t want = kind == DHW_KIND_QUEUE ? DHW_OFF_PIXELS : dhw_region_bytes(d->max_w, d->max_h);
+	want = (want + DHW_OFF_PIXELS - 1) / DHW_OFF_PIXELS * DHW_OFF_PIXELS;
+	int32_t r = dh_cchan_bell_new(&rx, &tx);
+	if (r) return r;
+	q.h.msgh_bits = MACH_MSGH_BITS_COMPLEX; q.h.msgh_size = sizeof q; q.h.msgh_id = DH_MSG_WIN_CREATE; q.b.msgh_descriptor_count = 1;
+	q.doorbell = (mach_msg_port_descriptor_t){ .name = tx, .disposition = MACH_MSG_TYPE_MOVE_SEND, .type = MACH_MSG_PORT_DESCRIPTOR };
+	q.body.kind = kind; q.body.desc = *d;
+	r = dh_call(conn, &q.h, sizeof(dhw_msg_create_reply), 2, &m); // tx is used up, whatever happens
+	if (r) { dh_cchan_bell_free(&rx, &nul); return r; }
+	uint32_t body[3];
+	memcpy(body, dh_reply_body(&m, 2), sizeof body); // read once: status, handle, size
+	uint32_t handle = body[1], ch = kind == DHW_KIND_QUEUE ? 0 : handle;
+	mach_port_t entry = dh_reply_port(&m, 0), pbell = dh_reply_port(&m, 1);
+	wst *s = NULL;
+	r = DH_E_PROVIDER;
+	if (handle && body[2] == want && MACH_PORT_VALID(entry) && MACH_PORT_VALID(pbell) && (s = calloc(1, sizeof *s))) {
+		s->handle = handle; s->is_queue = kind == DHW_KIND_QUEUE; s->max_w = d->max_w; s->max_h = d->max_h;
+		pthread_mutex_init(&s->rmu, NULL);
+		dh_cregion_desc reg = { 1, entry, (uint32_t)want, DH_MAP_READ | DH_MAP_WRITE, 1 };
+		mach_port_t brx[DH_CCHAN_BELLS] = { rx, MACH_PORT_NULL }, btx[DH_CCHAN_BELLS] = { pbell, MACH_PORT_NULL };
+		r = dh_cchan_add(conn, ch, &reg, 1, brx, btx, s, wst_free); // takes every right and s, also when it fails
+		if (r == DH_OK && (r = ring_init(conn, ch, s))) dh_cchan_remove(conn, ch);
+		if (r == DH_OK) { *out = handle; return DH_OK; }
+		if (r != DH_E_HANDLE) r = DH_E_PROVIDER;
+	} else {
+		free(s);
+		if (MACH_PORT_VALID(entry)) mach_port_deallocate(mach_task_self(), entry);
+		if (MACH_PORT_VALID(pbell)) mach_port_deallocate(mach_task_self(), pbell);
+		dh_cchan_bell_free(&rx, &nul);
+	}
+	if (handle) destroy_remote(conn, handle);
+	return r;
+}
+
+// The record of win, or of the queue for win 0, which this call opens if it is the first. NULL: *err says why.
+static dh_cchan *enter_win(uint32_t conn, uint32_t win, int32_t *err)
+{
+	uint32_t h;
+	dh_cchan *c = dh_cchan_enter(conn, win);
+	*err = c ? DH_OK : DH_E_HANDLE;
+	if (c || win) return c;
+	pthread_mutex_lock(&qmu); // two threads that are first: one opens, the other finds it
+	if (!(c = dh_cchan_enter(conn, 0))) {
+		*err = open_chan(conn, DHW_KIND_QUEUE, NULL, &h);
+		if (!*err && !(c = dh_cchan_enter(conn, 0))) *err = DH_E_HANDLE;
+	}
+	pthread_mutex_unlock(&qmu);
+	if (c) *err = DH_OK;
+	return c;
+}
+
+// One request with a reply of rsize bytes and no rights. A DISCONNECTED that is only our own close of the channel is a HANDLE.
+static int32_t ctl(uint32_t conn, dh_cchan *c, mach_msg_header_t *q, uint32_t size, uint32_t rsize, dh_reply_buf *m)
+{
+	q->msgh_size = size;
+	int32_t r = dh_call(conn, q, rsize, 0, m);
+	return r == DH_E_DISCONNECTED && dh_cchan_closing(c) ? DH_E_HANDLE : r;
+}
+
+int32_t dh_window_create(uint32_t conn, const dh_window_desc *d, uint32_t *win)
+{
+	if (!d || !win) return DH_E_INVAL;
+	dh_window_desc dd = *d; // the caller may change it meanwhile
+	dhw_create_body b = { DHW_KIND_WINDOW, dd };
+	dhw_ctx cx = { .offscreen = 1 }; // whether the provider can show it is its answer
+	int32_t r = dhw_check_create(&b, &cx);
+	if (r == DH_OK && (r = dh_conn_check(conn, 1)) == DH_OK) r = open_chan(conn, DHW_KIND_WINDOW, &dd, win);
+	return r;
+}
+
+int32_t dh_window_destroy(uint32_t conn, uint32_t win)
+{
+	if (!win) return DH_E_INVAL; // the queue lives as long as the connection
+	dh_cchan *c = dh_cchan_enter(conn, win);
+	if (!c) return DH_E_HANDLE;
+	dh_cchan_leave(c);
+	dh_cchan_remove(conn, win); // first: waiters wake, calls that are inside finish
+	return destroy_remote(conn, win);
+}
+
+int32_t dh_window_set(uint32_t conn, uint32_t win, uint32_t what, const dh_window_desc *d, const void *utf8, uint32_t buf_bytes)
+{
+	dhw_msg_set q; dh_reply_buf m;
+	if (!win || what < DH_WSET_TITLE || what > DH_WSET_HIDE || (what == DH_WSET_FRAME && !d)) return DH_E_INVAL;
+	if (what == DH_WSET_TITLE && (buf_bytes > DHW_TITLE_MAX || (buf_bytes && !utf8))) return buf_bytes > DHW_TITLE_MAX ? DH_E_TOO_BIG : DH_E_INVAL;
+	dh_cchan *c = dh_cchan_enter(conn, win);
+	if (!c) return DH_E_HANDLE;
+	const wst *s = dh_cchan_kind(c);
+	memset(&q, 0, sizeof q);
+	q.h.msgh_id = DH_MSG_WIN_SET; q.body.handle = s->handle; q.body.what = what;
+	if (what == DH_WSET_FRAME) {
+		dh_window_desc dd = *d;
+		q.body.x = dd.x; q.body.y = dd.y; q.body.w = dd.w; q.body.h = dd.h; q.body.scale_pct = dd.scale_pct;
+	} else if (what == DH_WSET_TITLE) { memcpy(q.body.title, utf8, buf_bytes); q.body.title_len = buf_bytes; }
+	dhw_ctx cx = { .is_queue = s->is_queue, .max_w = s->max_w, .max_h = s->max_h };
+	int32_t r = dhw_check_set(&q.body, &cx);
+	if (r == DH_OK) r = ctl(conn, c, &q.h, sizeof q, sizeof(dhw_msg_status_reply), &m);
+	dh_cchan_leave(c);
+	return r;
+}
+
+int32_t dh_screen_info(uint32_t conn, uint32_t index, dh_screen_info_t *out)
+{
+	dhw_msg_screen q; dh_reply_buf m; int32_t r;
+	if (!out) return DH_E_INVAL;
+	dh_cchan *c = enter_win(conn, 0, &r);
+	if (!c) return r;
+	memset(&q, 0, sizeof q);
+	q.h.msgh_id = DH_MSG_WIN_SCREEN; q.body.handle = ((const wst *)dh_cchan_kind(c))->handle; q.body.index = index;
+	if ((r = ctl(conn, c, &q.h, sizeof q, sizeof(dhw_msg_screen_reply), &m)) == DH_OK) {
+		dh_screen_info_t si;
+		memcpy(&si, (const char *)dh_reply_body(&m, 0) + 4, sizeof si); // after the status
+		*out = si;
+	}
+	dh_cchan_leave(c);
+	return r;
+}
+
+int32_t dh_inject_event(uint32_t conn, uint32_t win, const dh_event *ev)
+{
+	dhw_msg_inject q; dh_reply_buf m; int32_t r;
+	if (!ev) return DH_E_INVAL;
+	dh_cchan *c = enter_win(conn, win, &r);
+	if (!c) return r;
+	const wst *s = dh_cchan_kind(c);
+	memset(&q, 0, sizeof q);
+	q.h.msgh_id = DH_MSG_WIN_INJECT; q.body.handle = s->handle; q.body.ev = *ev;
+	dhw_ctx cx = { .offscreen = 1, .is_queue = s->is_queue, .max_w = s->max_w, .max_h = s->max_h };
+	if ((r = dhw_check_inject(&q.body, &cx)) == DH_OK) r = ctl(conn, c, &q.h, sizeof q, sizeof(dhw_msg_status_reply), &m);
+	dh_cchan_leave(c);
+	return r;
+}

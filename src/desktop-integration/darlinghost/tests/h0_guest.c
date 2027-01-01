@@ -13,7 +13,7 @@
 #include <time.h>
 extern int dprintf(int, const char *, ...);
 extern void _exit(int) __attribute__((noreturn));
-enum { NCALL = 22, NH1 = 4 }; // the channel prototypes that are still stubs, and dh_doorbell_port, dh_map, dh_sync and dh_unmap, which work on channels (case 1 tests them apart); h0.sh passes the header's count as H0_NCALLS
+enum { NCALL = 17, NH1 = 9 }; // the channel prototypes that are still stubs, and dh_doorbell_port, dh_map, dh_sync and dh_unmap, which work on channels (case 1 tests them apart), and the window's create, set, destroy, screen_info and inject_event (tests/window/client.sh); h0.sh passes the header's count as H0_NCALLS
 extern int32_t dh_test_rk_open(uint32_t conn, uint32_t flags, uint32_t size, uint32_t ring_off, uint32_t cap, uint32_t *ch);
 extern int32_t dh_test_rk_ctl(uint32_t conn, uint32_t ch, uint32_t op, uint32_t a, uint32_t b, uint32_t *w);
 extern int32_t dh_test_rk_close(uint32_t conn, uint32_t ch);
@@ -24,15 +24,13 @@ static void nap_ms(long ms) { struct timespec ts = { ms / 1000, ms % 1000 * 1000
 static int env_int(const char *n, int dflt) { const char *v = getenv(n); return v ? atoi(v) : dflt; }
 
 // Every channel call once with buf and n for the buffer arguments; isbuf marks the 9 calls that take one.
-static const char isbuf[NCALL] = { 0, 1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 1, 0, 1, 0, 0, 0 };
+static const char isbuf[NCALL] = { 1, 0, 1, 1, 0, 0, 1, 0, 1, 0, 1, 1, 0, 1, 0, 0, 0 };
 static void calls(uint32_t c, const void *buf, uint32_t n, int32_t *r)
 {
 	int i = 0;
-	r[i++] = dh_window_create(c, 0, 0);
-	r[i++] = dh_window_set(c, 0, 0, 0, buf, n);       r[i++] = dh_window_destroy(c, 0);
-	r[i++] = dh_screen_info(c, 0, 0);                 r[i++] = dh_present(c, 0, 0, buf, n, 0, 0);
+	r[i++] = dh_present(c, 0, 0, buf, n, 0, 0);
 	r[i++] = dh_next_event(c, 0, 0, 0);               r[i++] = dh_readback(c, 0, (void *)buf, n, 0, 0, 0, 0);
-	r[i++] = dh_inject_event(c, 0, 0);                r[i++] = dh_test_readback(c, 0, (void *)buf, n, 0, 0, 0, 0);
+	r[i++] = dh_test_readback(c, 0, (void *)buf, n, 0, 0, 0, 0);
 	r[i++] = dh_test_inject(c, 0, 0);                 r[i++] = dh_audio_open(c, 0, 0);
 	r[i++] = dh_audio_write(c, 0, buf, n, 0, 0);      r[i++] = dh_audio_clock(c, 0, 0);
 	r[i++] = dh_audio_read_offscreen(c, 0, (void *)buf, n, 0); r[i++] = dh_audio_close(c, 0);
@@ -72,7 +70,7 @@ int main(void)
 	dh_rect rc[17] = { { 0 } }; check("dh_present rects: NULL with 1 or 17 is INVAL, 16 is the stub, 17 is LIMIT, 0 needs no array (misses)", (dh_present(c, 0, 0, buf, 16, 0, 1) != DH_E_INVAL) + (dh_present(c, 0, 0, buf, 16, 0, 17) != DH_E_INVAL) + (dh_present(c, 0, 0, buf, 16, rc, 16) != DH_E_UNSUPPORTED) + (dh_present(c, 0, 0, buf, 16, rc, 17) != DH_E_LIMIT) + (dh_present(c, 0, 0, buf, 16, 0, 0) != DH_E_UNSUPPORTED), 0);
 	check("unknown flag bit", dh_connect(DH_API_VERSION, 0x80, &u, &v, &m), DH_E_INVAL);
 	check("NULL conn, version and mode", dh_connect(DH_API_VERSION, 0, 0, &v, &m) + dh_connect(DH_API_VERSION, 0, &u, 0, &m) + dh_connect(DH_API_VERSION, 0, &u, &v, 0), 3 * DH_E_INVAL);
-	check("api major mismatch", dh_connect(5u << 16, 0, &u, &v, &m), DH_E_VERSION); check("other handle is stale", dh_window_create(c + 1, 0, &u), DH_E_HANDLE);
+	check("api major mismatch", dh_connect(5u << 16, 0, &u, &v, &m), DH_E_VERSION); check("other handle is stale", dh_audio_close(c + 1, 0), DH_E_HANDLE);
 	check("disconnect", dh_disconnect(c), DH_OK); check("disconnect again", dh_disconnect(c), DH_E_HANDLE);
 	check("every channel call on the stale handle gives DH_E_HANDLE (misses)", wrong(c, buf, 16, DH_E_HANDLE, DH_E_HANDLE), 0);
 	check("dh_doorbell_port, dh_map, dh_sync and dh_unmap on the stale handle give DH_E_HANDLE", (dh_doorbell_port(c, 0, &u) != DH_E_HANDLE) + (dh_map(c, 5, 1, DH_MAP_READ, &u, &v, &m) != DH_E_HANDLE) + (dh_sync(c, 5, 1, DH_SYNC_TO_PROVIDER, 0, 0) != DH_E_HANDLE) + (dh_unmap(c, 5, 1) != DH_E_HANDLE), 0);
@@ -104,7 +102,7 @@ int main(void)
 	check("connect", dh_connect(DH_API_VERSION, 0, &c, &v, &m), DH_OK);
 	kill(pp, SIGKILL);
 	int r = DH_E_UNSUPPORTED;
-	for (int i = 0; i < 2000 && r == DH_E_UNSUPPORTED; i++) { nap_ms(2); r = dh_window_create(c, 0, &u); }
+	for (int i = 0; i < 2000 && r == DH_E_UNSUPPORTED; i++) { nap_ms(2); r = dh_audio_close(c, 0); }
 	check("call after the provider's death", r, DH_E_PROVIDER_GONE);
 	check("the next call", dh_audio_close(c, 0), DH_E_PROVIDER_GONE); check("disconnect", dh_disconnect(c), DH_E_PROVIDER_GONE);
 	check("then the handle is stale", dh_disconnect(c), DH_E_HANDLE); check("a new connect", dh_connect(DH_API_VERSION, 0, &c, &v, &m), DH_E_PROVIDER);
