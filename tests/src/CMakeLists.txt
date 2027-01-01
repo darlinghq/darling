@@ -8877,6 +8877,9 @@ darling_guest_test(vdsp_zvmags LIBRARIES Accelerate)
 # CoreAudio: the deprecated AudioDevice property listeners hear their own channel and section only
 darling_guest_test(coreaudio_legacy_device_listener LIBRARIES CoreAudio)
 
+# CoreAudio: the deprecated AudioHardwareSetProperty
+darling_guest_test(coreaudio_hardware_set_property ARCHS x86_64 i386 arm64 LIBRARIES CoreAudio)
+
 # GKRandomDistribution: bounds, nextUniform and Gaussian limits as observed on macOS
 darling_guest_test(gameplaykit_distribution LIBRARIES Foundation GameplayKit)
 
