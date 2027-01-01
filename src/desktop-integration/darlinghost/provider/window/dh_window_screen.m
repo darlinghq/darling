@@ -19,6 +19,7 @@
 @interface DHSView : NSView { @public __weak DHSWindow *o; }
 @end
 
+static int activates = 1; // set once, before the loop runs
 static uint32_t mods_of(NSEventModifierFlags f) {
 	return (f & NSEventModifierFlagShift ? DH_MOD_SHIFT : 0) | (f & NSEventModifierFlagControl ? DH_MOD_CTRL : 0) | (f & NSEventModifierFlagOption ? DH_MOD_ALT : 0)
 	     | (f & NSEventModifierFlagCommand ? DH_MOD_CMD : 0) | (f & NSEventModifierFlagCapsLock ? DH_MOD_CAPS : 0);
@@ -96,10 +97,11 @@ static int32_t scalar_of(NSString *s) { // the first scalar; 0 for none and for 
 
 int dhs_available(void) { CFDictionaryRef s = CGSessionCopyCurrentDictionary(); if (s) CFRelease(s); return s != NULL; }
 
-void dhs_main(void) {
+void dhs_main(int activate) {
+	activates = activate;
 	@autoreleasepool {
 		[NSApplication sharedApplication];
-		[NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+		[NSApp setActivationPolicy:activate ? NSApplicationActivationPolicyRegular : NSApplicationActivationPolicyAccessory];
 #ifdef DHS_TRACE // by hand only: every mouse button event this process gets, before AppKit gives it to a window
 		(void)[NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown | NSEventMaskLeftMouseUp handler:^(NSEvent *e) {
 			NSPoint p = e.locationInWindow; fprintf(stderr, "dh-trace: type %lu window %ld at %.1f,%.1f active %d key %ld\n", (unsigned long)e.type, (long)e.windowNumber, p.x, p.y, NSApp.active, (long)NSApp.keyWindow.windowNumber);
@@ -155,7 +157,9 @@ void dhs_set(dhs_win *p, const dhw_set_body *b0) {
 		if (!o->nsw) return;
 		switch (b.what) {
 		case DH_WSET_TITLE: o->nsw.title = t ?: @""; break;
-		case DH_WSET_SHOW: [o->nsw makeKeyAndOrderFront:nil]; [NSApp activateIgnoringOtherApps:YES]; break;
+		case DH_WSET_SHOW:
+			if (!activates) { [o->nsw orderFrontRegardless]; break; }
+			[o->nsw makeKeyAndOrderFront:nil]; [NSApp activateIgnoringOtherApps:YES]; break;
 		case DH_WSET_HIDE: [o->nsw orderOut:nil]; break;
 		case DH_WSET_FRAME: {
 			[o size:b.w h:b.h scale:b.scale_pct];

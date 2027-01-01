@@ -373,14 +373,14 @@ static void on_sigpipe(int s) { (void)s; }
 int main(int argc, char **argv)
 {
 	{ struct sigaction pa = { .sa_handler = on_sigpipe, .sa_flags = SA_RESTART }; sigemptyset(&pa.sa_mask); sigaction(SIGPIPE, &pa, 0); } // before the first output
-	int test = 0, offscreen = 0, bad = 0, hostcheck = 0;
+	int test = 0, offscreen = 0, bad = 0, hostcheck = 0, activate = 1;
 	uint64_t memsize = 0, want_mem = 0, want_conn = 0, want_proc = 0, mem_cap, conn_mem_cap, proc_mem_cap; uint32_t proc_chans = DH_CHAN_MAX_PER_PROC, want_chans = 0; int have_proc = 0, have_chans = 0; size_t sz = sizeof memsize;
 	if (sysctlbyname("hw.memsize", &memsize, &sz, NULL, 0) || sz != sizeof memsize) return 3;
 	mem_cap = memsize / 4 < (4ull << 30) ? memsize / 4 : (4ull << 30); // provider-wide: min(physical memory / 4, 4 GiB)
 	conn_mem_cap = 512ull << 20;
 	int have_mem = 0, have_conn = 0, have_log = 0; uint64_t want_log = 0;
 	for (int i = 1; i < argc; i++) {
-		if (!strcmp(argv[i], "--test")) test = 1; else if (!strcmp(argv[i], "--offscreen")) offscreen = 1; else if (!strcmp(argv[i], "--host-check")) hostcheck = 1;
+		if (!strcmp(argv[i], "--test")) test = 1; else if (!strcmp(argv[i], "--offscreen")) offscreen = 1; else if (!strcmp(argv[i], "--host-check")) hostcheck = 1; else if (!strcmp(argv[i], "--no-activate")) activate = 0;
 		else if (!strcmp(argv[i], "--test-mem-cap") && i + 1 < argc) { have_mem = 1; bad |= !parse_cap(argv[++i], &want_mem); }
 		else if (!strcmp(argv[i], "--test-conn-mem-cap") && i + 1 < argc) { have_conn = 1; bad |= !parse_cap(argv[++i], &want_conn); }
 		else if (!strcmp(argv[i], "--test-proc-mem-cap") && i + 1 < argc) { have_proc = 1; bad |= !parse_cap(argv[++i], &want_proc); }
@@ -399,7 +399,7 @@ int main(int argc, char **argv)
 	proc_mem_cap = total / 4;
 	if (!bad && have_proc && want_proc > total) bad = 1; // a test may raise it up to the provider's total, never above
 	if (!bad && have_chans && (!want_chans || want_chans > DH_CHAN_MAX_TOTAL)) bad = 1;
-	if (bad) { fprintf(stderr, "usage: dh-provider [--test [--test-mem-cap BYTES] [--test-conn-mem-cap BYTES] [--test-log-burst LINES] [--test-proc-mem-cap BYTES] [--test-proc-chans N]] [--offscreen] [--host-check]\n"); return 2; } // direct: before the service starts
+	if (bad) { fprintf(stderr, "usage: dh-provider [--test [--test-mem-cap BYTES] [--test-conn-mem-cap BYTES] [--test-log-burst LINES] [--test-proc-mem-cap BYTES] [--test-proc-chans N]] [--offscreen] [--no-activate] [--host-check]\n"); return 2; } // direct: before the service starts
 	if (have_mem) mem_cap = want_mem;
 	if (have_conn) conn_mem_cap = want_conn;
 	if (have_proc) proc_mem_cap = want_proc;
@@ -442,8 +442,9 @@ int main(int argc, char **argv)
 #ifdef DH_ONSCREEN
 	int screen = !(provider_mode & DH_MODE_OFFSCREEN) && dhs_available();
 	dhw_set_seam(screen ? &dh_window_screen_seam : &dh_window_draw_seam); // the first message is handled only after this, by the loop below
-	if (screen) dhs_main();
+	if (screen) dhs_main(activate);
 #endif
+	(void)activate; // only a provider with windows on the screen has a use for it
 	dispatch_main();
 }
 
