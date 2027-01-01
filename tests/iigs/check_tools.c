@@ -385,6 +385,7 @@ static void heartbeat(struct fixture *f)
 	CHECK(!OK(2303, NORMAL, 2));
 	CHECK(OK(2903, NORMAL) == 2);
 	CHECK(!OK(2303, EDGE, 0) && OK(2903, NORMAL) == 3);
+	CHECK(!OK(2303, NORMAL, 12) && OK(2903, NORMAL) == 0x43 && !OK(2303, NORMAL, 13) && OK(2903, NORMAL) == 3);
 	CHECK(!OK(2303, EDGE, 1) && !OK(2303, EDGE, 16) && !OK(2303, EDGE, 8) && OK(2903, NORMAL) == 2);
 	f->ticks = 21;
 	f->c.cpu.fault_address = 0; /* go on after STP */

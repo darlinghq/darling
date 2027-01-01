@@ -52,6 +52,7 @@
 #endif
 #include "LSDeliver.h"
 #include "LSClassic.h"
+#include "LSIIgs.h"
 
 static void get_main_executable_info(CFURLRef appURL, CFStringRef *exec, CFStringRef *bundleName, CFDictionaryRef *info);
 static Boolean is_file_url(CFURLRef url);
@@ -61,7 +62,7 @@ struct launch_parameters
 	CFArrayRef argv;
 	CFDictionaryRef environment;
 	const AppleEvent *initialEvent; /* for a running application as well */
-	/* for a classic application that takes its documents as application parameters (file URLs), else NULL */
+	/* for a single-file application that takes its documents as paths when it starts (file URLs), else NULL */
 	CFArrayRef documents;
 	Boolean printDocuments;
 };
@@ -522,13 +523,15 @@ static OSStatus deliver_items(CFURLRef appURL, CFArrayRef urls, Boolean newInsta
 
 	if (!newInstance && bundleID[0] != 0)
 		pid = find_running_instance(bundleID);
-	else if (!newInstance && _LSIsClassicApplicationURL(appURL))
+	else if (!newInstance && _LSIsSingleFileApplicationURL(appURL))
 		pid = find_classic_instance(appURL);
 
 	/* A classic application that takes no high-level events gets no Apple events: the documents it is launched with are its
 	   application parameters (Inside Macintosh: Files, "Introduction to File Management", GetAppParms).
-	   GUESS: one that is running already is only left running; the system of the time could not hand it documents. */
-	Boolean byParameters = _LSIsClassicApplicationURL(appURL) && !_LSClassicTakesAppleEvents(appURL);
+	   GUESS: one that is running already is only left running; the system of the time could not hand it documents.
+	   An application of the Apple IIgs gets them in the same way, from the message that the Finder left there (Apple IIGS Toolbox
+	   Reference, volume 1, MessageCenter). */
+	Boolean byParameters = _LSIsSingleFileApplicationURL(appURL) && !_LSClassicTakesAppleEvents(appURL);
 	struct launch_parameters local = { 0 };
 	CFMutableArrayRef documents = NULL;
 
@@ -847,10 +850,10 @@ static OSStatus open_from_url_spec(const LSLaunchURLSpec *inLaunchSpec, const st
 		if (is_file_url(url))
 		{
 			/*
-			 * An application bundle, or a classic application (a single file), is opened like an application without items: a running instance
+			 * An application bundle, or a single-file application, is opened like an application without items: a running instance
 			 * is reopened unless a new one is asked for. Any other file is opened by its handler.
 			 */
-			if (is_application_url(url) || _LSIsClassicApplicationURL(url))
+			if (is_application_url(url) || _LSIsSingleFileApplicationURL(url))
 				temp = deliver_items(url, NULL, newInstance, print, params, outLaunchedURL, outApplicationPID);
 			else if (is_folder_without_handler(url))
 				/* No application is registered for folders (Finder is not installed): the host's file manager shows it. */
@@ -1284,11 +1287,11 @@ static OSStatus ls_check_executable(const char *path)
 			return noErr;
 	}
 
-	/* a classic program can have an empty data fork */
+	/* a classic program can have an empty data fork; execve runs the applications of the Apple IIgs too */
 	url = CFURLCreateFromFileSystemRepresentation(kCFAllocatorDefault, (const UInt8 *) path, strlen(path), FALSE);
 	if (url != NULL)
 	{
-		classic = _LSIsClassicProgramURL(url);
+		classic = _LSIsClassicProgramURL(url) || _LSIsIIgsApplicationURL(url);
 		CFRelease(url);
 	}
 	return classic ? noErr : kLSExecutableIncorrectFormat;
@@ -1380,6 +1383,8 @@ static OSStatus launch_classic_pid(CFURLRef appPath, const struct launch_paramet
 	char path[PATH_MAX], **env = NULL, *label = NULL, **argv = NULL;
 	int argc = 0;
 	CFIndex documents = params != NULL && params->documents != NULL ? CFArrayGetCount(params->documents) : 0;
+	Boolean printing = documents > 0 && params->printDocuments;
+	Boolean iigs = !_LSIsClassicApplicationURL(appPath) && _LSIsIIgsApplicationURL(appPath);
 	struct spawn_via_launchd_attr attr;
 	pid_t pid;
 	OSStatus status = paramErr;
@@ -1405,13 +1410,15 @@ static OSStatus launch_classic_pid(CFURLRef appPath, const struct launch_paramet
 
 	env = add_job_name(env, label);
 
-	/* LaunchCFMApp <application> [-print] [document...] */
+	/* LaunchCFMApp <application> [-print] [document...], LaunchIIgsApp [--print] <application> [document...] */
 	argv = calloc(documents + 4, sizeof(char *));
 	if (argv == NULL)
 		goto cleanup;
-	argv[argc++] = LS_CLASSIC_LAUNCHER;
+	argv[argc++] = iigs ? LS_IIGS_LAUNCHER : LS_CLASSIC_LAUNCHER;
+	if (printing && iigs)
+		argv[argc++] = "--print";
 	argv[argc++] = path;
-	if (documents > 0 && params->printDocuments)
+	if (printing && !iigs)
 		argv[argc++] = "-print";
 	for (CFIndex i = 0; i < documents; i++)
 	{
@@ -1426,7 +1433,7 @@ static OSStatus launch_classic_pid(CFURLRef appPath, const struct launch_paramet
 	pid = spawn_via_launchd(label, (const char *const *) argv, &attr);
 	if (pid < 0)
 	{
-		LS_LOG_ERROR("LaunchServices: launchd could not spawn the classic launcher: %d", errno);
+		LS_LOG_ERROR("LaunchServices: launchd could not spawn the launcher of a single-file application: %d", errno);
 		status = kLSApplicationNotFoundErr;
 		goto cleanup;
 	}
@@ -1437,7 +1444,7 @@ static OSStatus launch_classic_pid(CFURLRef appPath, const struct launch_paramet
 cleanup:
 	if (argv != NULL)
 	{
-		int first = documents > 0 && params->printDocuments ? 3 : 2;
+		int first = printing ? 3 : 2;
 
 		for (int i = first; i < argc; i++)
 			free(argv[i]);
@@ -1467,6 +1474,9 @@ static OSStatus launch_application_pid(CFURLRef appPath, const struct launch_par
 		LSRegisterURL(appPath, false);
 		return launch_classic_pid(appPath, params, outPid);
 	}
+	/* Nothing says which documents an application of the Apple IIgs opens, so it is not registered. */
+	if (_LSIsIIgsApplicationURL(appPath))
+		return launch_classic_pid(appPath, params, outPid);
 
 	/* Read info.plist, find path to main executable */
 	get_main_executable_info(appPath, &executable, &bundleName, &infoPlist);

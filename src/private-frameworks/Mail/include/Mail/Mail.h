@@ -362,8 +362,8 @@ MAIL_EXPORT @interface MFLibraryIMAPStore : MFRemoteStore @end
 @end
 
 @interface MailFramework (Framework)
-+ (void)setUserAgent:(NSString *)userAgent;
-+ (NSString *)userAgent;
++ (void)setUserAgent:(id)userAgent;
++ (id)userAgent;
 + (NSBundle *)bundle;
 @end
 

@@ -63,7 +63,7 @@ Added from the list of methods that Notes was seen to call in a guest run. The n
 | `primaryICloudAccountEnabled`, `didChooseToMigratePrimaryICloudAccount` (`ICAccountUtilities`) | GUESS: `NO` |
 | `primaryICloudACAccount` (`ICAccountUtilities`) | GUESS: `nil` |
 | `reindexIfNecessaryWithDelegate:` (`ICSearchIndexer`) | GUESS: do nothing |
-| `setValue:` (`ICMutableBool`) | GUESS: sets `boolValue` |
+| `value`, `setValue:` (`ICMutableBool`) | GUESS: read and set `boolValue`. `value` was observed as an unrecognized selector that ended a no-cache guest run of stock `Notes.app`; its `BOOL` return type is a GUESS from `setValue:` |
 | `ic_isEarlierThanDate:` (`NSDate`) | returns `YES` when `[self compare:other] == NSOrderedAscending` (`NO` for `nil`) |
 | `defaultDateHeadersType` (`ICDateHeadersUtilities`), `currentNoteListSortType`, `tagForSortType:` (`ICNoteListSortUtilities`) | GUESS: defaults to `0` (updated by `setDefaultDateHeadersType:`), `0`, and identity tag |
 | `modernViewContext`, `setModernViewContext:`, `legacyViewContext`, `setLegacyViewContext:`, `makeModernBackgroundContext`, `setMakeModernBackgroundContext:`, `makeLegacyBackgroundContext`, `setMakeLegacyBackgroundContext:`, `modernBackgroundContext`, `legacyBackgroundContext` (`ICPersistenceConfiguration`) | GUESS: retains view contexts, copies background-context factory blocks without invoking them, and returns `nil` for background contexts |

@@ -137,6 +137,8 @@ NSNotificationName const UIWindowDidResignKeyNotification = @"UIWindowDidResignK
 	[_windowScene _windowDidChangeVisibility:self];
 	if (root != nil)
 		[root _endAppearance:!hidden animated:NO];
+	if (!hidden)
+		[self _grantAwaitedFocus];
 	[[NSNotificationCenter defaultCenter]
 		postNotificationName:hidden ? UIWindowDidBecomeHiddenNotification : UIWindowDidBecomeVisibleNotification
 		              object:self];

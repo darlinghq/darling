@@ -49,7 +49,6 @@ void GetPort(GrafPtr* port);
 void SetPort(GrafPtr port);
 RgnHandle NewRgn(void);
 void DisposeRgn(RgnHandle region);
-void ClipRect(const Rect* rect);
 void GetClip(RgnHandle region);
 void SetClip(RgnHandle region);
 void EraseRect(const Rect* rect);
@@ -159,6 +158,18 @@ static void leave(PortState* state)
 	SetClip(state->clip);
 	DisposeRgn(state->clip);
 	SetPort(state->port);
+}
+
+// The text is drawn inside the view rectangle and inside the clip region that the port had
+// Test: tests/src/hitoolbox_control_port_clip.c
+static void clipTo(const PortState* state, const Rect* rect)
+{
+	RgnHandle region = NewRgn();
+
+	RectRgn(region, rect);
+	SectRgn(region, state->clip, region);
+	SetClip(region);
+	DisposeRgn(region);
 }
 
 static TextStyle recordStyle(TEHandle h)
@@ -623,7 +634,7 @@ static void drawSelection(TEHandle h)
 }
 
 // Draws the lines that touch the rectangle: when it is the whole view, the text without erasing
-static void drawLines(TEHandle h, const Rect* area, bool erase)
+static void drawLines(TEHandle h, const PortState* state, const Rect* area, bool erase)
 {
 	TEPtr t = *h;
 	Rect clip;
@@ -634,7 +645,7 @@ static void drawLines(TEHandle h, const Rect* area, bool erase)
 	SectRect(area, &t->viewRect, &clip);
 	if (EmptyRect(&clip))
 		return;
-	ClipRect(&clip);
+	clipTo(state, &clip);
 	if (erase)
 		EraseRect(&clip);
 	for (int line = 0; line < t->nLines; line++)
@@ -675,14 +686,14 @@ static void redrawText(TEHandle h, const Rect* area, bool erase)
 	PortState state;
 
 	enter(h, &state);
-	drawLines(h, area, erase);
+	drawLines(h, &state, area, erase);
 	{
 		Rect clip;
 
 		SectRect(area, &t->viewRect, &clip);
 		if (!EmptyRect(&clip))
 		{
-			ClipRect(&clip);
+			clipTo(&state, &clip);
 			drawSelection(h);
 		}
 	}
@@ -710,7 +721,7 @@ static void defaultDoText(TEPtr text, unsigned short firstChar, unsigned short l
 		case teHighlight:
 		case teCaret:
 			enter(h, &state);
-			ClipRect(&text->viewRect);
+			clipTo(&state, &text->viewRect);
 			drawSelection(h);
 			leave(&state);
 			break;
@@ -757,7 +768,7 @@ static void redrawSelection(TEHandle h)
 	PortState state;
 
 	enter(h, &state);
-	ClipRect(&t->viewRect);
+	clipTo(&state, &t->viewRect);
 	drawSelection(h);
 	QDFlushPortBuffer((CGrafPtr) portOf(h), NULL);
 	leave(&state);
@@ -2132,7 +2143,7 @@ void TETextBox(const void* text, SInt32 length, const Rect* box, SInt16 just)
 
 	enter(h, &state);
 	EraseRect(&rect);
-	drawLines(h, &rect, false);
+	drawLines(h, &state, &rect, false);
 	QDFlushPortBuffer((CGrafPtr) port, NULL);
 	leave(&state);
 	TEDispose(h);

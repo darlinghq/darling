@@ -17,6 +17,9 @@ enum {
 };
 
 #define VBL_INTERRUPTS 2u /* in the word of GetIRQEnable, figure 14-1 */
+#define LINE_INTERRUPTS 0x40u
+/* The register of the video chip, where a program can also turn the interrupts of the lines on by itself (Hardware Reference, table 4-1) */
+enum { VGC_REGISTER = 0xe0c023, VGC_LINES_ON = 0x02 };
 
 /* Parameters of the battery RAM, table 14-3 */
 #define BELL_VOLUME 0x1fu
@@ -304,7 +307,8 @@ static uint16_t ticks(struct iigs_invocation *call)
 
 static uint16_t interrupts_on(struct iigs_invocation *call)
 {
-	call->value = call->dispatch->tools->interrupts;
+	uint16_t lines = iigs_firmware_get(call->cpu, VGC_REGISTER) & VGC_LINES_ON ? LINE_INTERRUPTS : 0;
+	call->value = (call->dispatch->tools->interrupts & ~LINE_INTERRUPTS) | lines;
 	return 0;
 }
 
@@ -322,6 +326,11 @@ static uint16_t interrupt_source(struct iigs_invocation *call)
 	uint32_t number = call->arguments[0], source = number / 2;
 	if (source > 7 || source == 4)
 		return 0; /* reserved, and the call has no errors */
+	if (1u << source == LINE_INTERRUPTS) {
+		uint8_t value = iigs_firmware_get(call->cpu, VGC_REGISTER);
+		iigs_firmware_put(call->cpu, VGC_REGISTER, number & 1 ? value & (uint8_t)~VGC_LINES_ON : value | VGC_LINES_ON);
+		return 0;
+	}
 	if (number & 1) {
 		tools->interrupts &= (uint16_t)~(1u << source);
 		return 0;

@@ -41,7 +41,8 @@ struct iigs_hardware {
 	bool aux_read, aux_write, aux_zero; /* where bank $00 leads to */
 	bool internal_rom, slot3_rom; /* instead of the ROM of a card, and that of a card in slot 3: only remembered */
 	bool lc_ram, lc_bank2, lc_prewrite, lc_write; /* the language card */
-	bool scan_enabled, scan_line; /* interrupts of a line: on, and one is waiting for its routine */
+	bool scan_enabled, scan_line, scan_served; /* interrupts of a line: on, one is waiting for its routine, and the routine runs */
+	uint64_t scan_seen;                        /* the last line that the beam has come to, of all since the start */
 	struct iigs_doc doc;
 	/* The disk port: the drive is on, the switches Q6 and Q7, the registers at $C031 and of the mode, and the noise of the empty drive */
 	bool drive, disk_q6, disk_q7;
@@ -60,6 +61,9 @@ void iigs_hardware_stick(struct iigs_hardware *hardware, int x, int y, bool butt
 /* The state register at $C068. With the auxiliary memory in the place of main memory, bank $00 is not what native code finds in it. */
 uint8_t iigs_hardware_state(const struct iigs_hardware *hardware);
 void iigs_hardware_set_state(struct iigs_hardware *hardware, uint8_t state);
+enum { IIGS_STATE_AUXILIARY = 0xb0 }; /* in the state register: reads, writes, or the direct page and the stack, in auxiliary memory */
+/* See whether the beam has come to a line that asks for an interrupt (scan_line), and how many cycles it is from the next line. */
+uint64_t iigs_hardware_scan(struct iigs_hardware *hardware);
 uint32_t iigs_hardware_speed(const struct iigs_hardware *hardware);
 static inline bool iigs_hardware_super_hires(const struct iigs_hardware *hardware)
 {

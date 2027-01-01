@@ -403,19 +403,20 @@ static MFSpecialMailbox *specialMailbox(Class cls, SEL selector, NSString *name)
 @end
 
 @implementation MailFramework (Framework)
-+ (void)setUserAgent:(NSString *)userAgent
+// Any object, kept and never copied: see PROVENANCE.md.
++ (void)setUserAgent:(id)userAgent
 {
 	Class cls = [MailFramework class];
 	@autoreleasepool {
 		@synchronized (cls) {
-			objc_setAssociatedObject(cls, @selector(userAgent), userAgent, OBJC_ASSOCIATION_COPY);
+			objc_setAssociatedObject(cls, @selector(userAgent), userAgent, OBJC_ASSOCIATION_RETAIN);
 		}
 	}
 }
-+ (NSString *)userAgent
++ (id)userAgent
 {
 	Class cls = [MailFramework class];
-	NSString *agent = nil;
+	id agent = nil;
 	@autoreleasepool {
 		@synchronized (cls) {
 			agent = [objc_getAssociatedObject(cls, @selector(userAgent)) retain];
