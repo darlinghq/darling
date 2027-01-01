@@ -147,6 +147,7 @@ def run(edits, out):
         src[key] = src[key].replace(old, new)
     d = os.path.join(out, "src")
     shutil.copytree(MLDR, os.path.join(d, "mldr"), ignore=lambda d, names: [n for n in names if os.path.isdir(os.path.join(d, n))])
+    shutil.copy(os.path.join(FEXD, "fex_mem_emu.h"), d)  # fex_host.cpp includes it
     shutil.copytree(os.path.join(MLDR, "host"), os.path.join(d, "mldr", "host"))  # seam headers
     shutil.copytree(LIBSYS, os.path.join(d, "libsystem"))
     paths = {"host": os.path.join(d, "fex_host.cpp"), "asm": os.path.join(d, "libsystem", "libsystem_i386.s"),

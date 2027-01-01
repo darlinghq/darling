@@ -3,6 +3,6 @@
 extern int *__error(void);
 extern void exit(int code);
 
-void *big = (char *)__error + 0x70000000;
+void *big = (char *)__error + 0x7f000000;
 
 int main(void) { exit(big != 0); return 0; }
