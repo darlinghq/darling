@@ -950,6 +950,25 @@ if (DARLING_PPC)
 	set_tests_properties(madvise_reclaim_ppc PROPERTIES TIMEOUT 120)
 endif()
 
+# The linear algebra tests of listed-tests.cmake in a ppc process, where OpenBLAS's big-endian C kernels are used
+if (DARLING_PPC AND TARGET LAPACK_ppc)
+	foreach (test accelerate_blas accelerate_blas_interface accelerate_lapack)
+		darling_ppc_executable(${test}_ppc
+			SOURCES ${test}.c
+			INCLUDE_DIRECTORIES
+				"${CMAKE_SOURCE_DIR}/src/frameworks/Accelerate/vecLib/BLAS/include"
+				"${CMAKE_SOURCE_DIR}/src/frameworks/Accelerate/vecLib/LAPACK/include"
+			START_FILE crt1.10.5
+			# above the lowest address that Linux allows by default (vm.mmap_min_addr)
+			LINK_OPTIONS -pagezero_size 0x10000
+			LIBRARIES system BLAS LAPACK)
+		add_custom_target(${test}_ppc_build ALL)
+		add_dependencies(${test}_ppc_build ${test}_ppc_ppc)
+		add_test(NAME ${test}_ppc COMMAND ${DARLING_TEST_RUNNER} "$<TARGET_PROPERTY:${test}_ppc_ppc,PPC_FILE>")
+		set_tests_properties(${test}_ppc PROPERTIES TIMEOUT 1200)
+	endforeach()
+endif()
+
 set(pending_submodule_tests
 	appkit_layout_huge_intrinsic_size
 	appkit_layout_huge_sizes

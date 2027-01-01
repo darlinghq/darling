@@ -597,3 +597,7 @@
 [submodule "src/external/speexdsp"]
 	path = src/external/speexdsp
 	url = ../darling-speexdsp.git
+[submodule "src/external/openblas"]
+	path = src/external/openblas
+	url = ../darling-openblas.git
+	branch = darling

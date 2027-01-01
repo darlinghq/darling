@@ -351,8 +351,15 @@ static void test_ssyrk_impl(const char* variant, ssyrk_fn_t fn)
 	}
 }
 
+/* Without one, a call with a wrong argument prints a message and exits */
+static void ignore_wrong_argument(const char *function, const char *parameter, const int *position, const int *value)
+{
+}
+
 int main(void)
 {
+	SetBLASParamErrorProc(ignore_wrong_argument);
+
 	sgemv_fn_t dyn_sgemv = (sgemv_fn_t)dlsym(RTLD_DEFAULT, "cblas_sgemv$NEWLAPACK");
 	ssyrk_fn_t dyn_ssyrk = (ssyrk_fn_t)dlsym(RTLD_DEFAULT, "cblas_ssyrk$NEWLAPACK");
 
