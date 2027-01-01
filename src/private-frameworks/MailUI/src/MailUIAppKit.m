@@ -2,12 +2,16 @@
 /* Copyright (C) 2026 Darling Developers */
 
 /*
- * What MailUI adds to AppKit's classes. The behaviour was observed on macOS 26
- * through respondsToSelector:, the type encoding of each method and calls to it
- * (Tier 2, black-box); tests/src/mailui_appkit.m checks it.
+ * What MailUI adds to AppKit's classes. The font, vibrant color, image and
+ * layout additions were observed on macOS 26 through respondsToSelector:,
+ * type encodings and calls (Tier 2, black-box; tested in mailui_appkit.m).
+ * quotingColorList and cssColorString are clean-room GUESS implementations
+ * tested in tests/src/mailui.m.
  */
 
 #import <AppKit/AppKit.h>
+#include <math.h>
+#include <stdio.h>
 
 #if __has_feature(objc_arc)
 #error "MailUIAppKit.m must be compiled with MRC (-fno-objc-arc)"
@@ -84,6 +88,52 @@ static NSFont *_darlingBoldTextFont(NSFontTextStyle style)
 			}
 			return [NSColor colorWithSRGBRed:white green:white blue:white alpha:alpha];
 		}];
+}
+
++ (NSArray<NSColor *> *)quotingColorList
+{
+	// Three quoting levels matching MailCore's kQuotingColorListExpectedCount (3).
+	return @[
+		[NSColor colorWithSRGBRed:0.0 green:0.4 blue:0.8 alpha:1.0],
+		[NSColor colorWithSRGBRed:0.0 green:0.55 blue:0.2 alpha:1.0],
+		[NSColor colorWithSRGBRed:0.75 green:0.1 blue:0.1 alpha:1.0],
+	];
+}
+
+static CGFloat _darlingClampUnit(CGFloat v)
+{
+	if (!(v > 0.0)) return 0.0;
+	if (v > 1.0) return 1.0;
+	return v;
+}
+
+- (NSString *)cssColorString
+{
+	NSColor *srgb = [self colorUsingColorSpace:[NSColorSpace sRGBColorSpace]];
+	if (srgb == nil) {
+		srgb = [self colorUsingColorSpaceName:NSCalibratedRGBColorSpace];
+	}
+	if (srgb == nil) {
+		return @"rgb(0, 0, 0)";
+	}
+	CGFloat r = 0.0, g = 0.0, b = 0.0, a = 1.0;
+	[srgb getRed:&r green:&g blue:&b alpha:&a];
+	int ri = (int)lround((double)_darlingClampUnit(r) * 255.0);
+	int gi = (int)lround((double)_darlingClampUnit(g) * 255.0);
+	int bi = (int)lround((double)_darlingClampUnit(b) * 255.0);
+	int ai = (int)lround((double)_darlingClampUnit(a) * 1000.0);
+	if (ai >= 1000) {
+		return [NSString stringWithFormat:@"rgb(%d, %d, %d)", ri, gi, bi];
+	}
+	if (ai <= 0) {
+		return [NSString stringWithFormat:@"rgba(%d, %d, %d, 0)", ri, gi, bi];
+	}
+	char frac[4];
+	snprintf(frac, sizeof(frac), "%03d", ai);
+	size_t n = 3;
+	while (n > 1 && frac[n - 1] == '0') --n;
+	frac[n] = '\0';
+	return [NSString stringWithFormat:@"rgba(%d, %d, %d, 0.%s)", ri, gi, bi, frac];
 }
 
 @end

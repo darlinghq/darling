@@ -567,6 +567,7 @@ static int serve_cfm(struct run *r, struct tstate *t);
 static int serve_standard_ldef(struct run *r, struct tstate *t, const struct classic_stub *st);
 static int serve_app_package(struct run *r, struct tstate *t, const struct classic_stub *st);
 static int serve_standard_cdef(struct run *r, struct tstate *t, const struct classic_stub *st);
+static int serve_standard_mdef(struct run *r, struct tstate *t, const struct classic_stub *st);
 static int serve_gestalt_register(struct run *r, struct tstate *t, const struct classic_stub *st);
 static int serve_mm_import(struct run *r, struct tstate *t, const struct classic_stub *st);
 
@@ -656,7 +657,7 @@ static int serve_native(struct run *r, struct tstate *t, uint32_t n)
 		return 1;
 	}
 	if (resource_stub_serve(r, t, st) || serve_checkload_read(r, t, st) || serve_standard_ldef(r, t, st)
-		|| serve_standard_cdef(r, t, st) || serve_app_package(r, t, st))
+		|| serve_standard_cdef(r, t, st) || serve_standard_mdef(r, t, st) || serve_app_package(r, t, st))
 		return 1;
 	switch (serve_resource(r, t, st)) {
 	case 1:
@@ -1223,6 +1224,14 @@ static const uint8_t *run_mapped(const struct classic_glue_env *env, uint32_t ad
 	if (z != NULL && classic_zone_owns(z, addr) && classic_zone_owns(z, addr + (size - 1u)))
 		return cg_host(env, addr);
 	return NULL;
+}
+
+/* QuickDraw asks whether a base address with flag bytes, stripped, is in the program's own memory (its image or its zone) */
+static const struct classic_glue_env *program_env;
+
+static unsigned char program_owns(const void *address)
+{
+	return run_mapped(program_env, cg_guest(program_env, address), 1) != NULL;
 }
 
 /* classic_mm's view of guest memory, as a read that fails on an unmapped address instead of faulting, so that a stray pointer is the
@@ -2180,6 +2189,7 @@ static void quit_exit(struct run *r, int status)
 {
 	classic_reshandles_run_warnings(&r->l->mem);
 	run_app_term(r);
+	classic_update_resource_files();
 	classic_driver_goodbye();
 	print_unserved(r);
 	if (classic_idle_traced)
@@ -2384,6 +2394,30 @@ static int serve_standard_ldef(struct run *r, struct tstate *t, const struct cla
 	classic_mirror_before(&r->l->mirror);
 	classic_standard_ldef((int16_t)classic_get16(sp + 28), sp[26], cg_ptr(&env, classic_get32(sp + 22)), classic_get32(sp + 18),
 		(int16_t)classic_get16(sp + 16), (int16_t)classic_get16(sp + 14), cg_ptr(&env, classic_get32(sp + 10)));
+	classic_mirror_after(&r->l->mirror);
+	cg_rts(&env, regs, 2);
+	return 1;
+}
+
+/* The stub of the System's 'MDEF' 0 (ClassicSystem.rsrc, Windows.r) reaches Darling's standard menu definition the same way, with its own selector.
+   The stack on entry: the stub's return address, the selector, the return address of the caller of the definition and its parameters (a menu
+   definition procedure, Pascal order: the message, the MenuHandle, VAR menuRect, hitPt, VAR whichItem). 1 when it was that call. */
+enum { STANDARD_MDEF_SELECTOR = 0x7FFD };
+
+static int serve_standard_mdef(struct run *r, struct tstate *t, const struct classic_stub *st)
+{
+	struct classic_regs *regs = (struct classic_regs *)t->regs;
+	const struct classic_glue_env env = r->l->env;
+	uint8_t *sp;
+
+	if (st->kind != CLASSIC_STUB_TOOLBOX || st->name == NULL || strcmp(st->name, "Pack0"))
+		return 0;
+	sp = cg_host(&env, cg_a(regs, 7));
+	if (classic_get16(sp + 4) != STANDARD_MDEF_SELECTOR)
+		return 0;
+	classic_mirror_before(&r->l->mirror);
+	classic_standard_mdef((int16_t)classic_get16(sp + 26), cg_ptr(&env, classic_get32(sp + 22)), cg_ptr(&env, classic_get32(sp + 18)),
+		(int16_t)classic_get16(sp + 14), (int16_t)classic_get16(sp + 16), cg_ptr(&env, classic_get32(sp + 10)));
 	classic_mirror_after(&r->l->mirror);
 	cg_rts(&env, regs, 2);
 	return 1;
@@ -2688,6 +2722,16 @@ static int16_t reopened(const void *event, void *reply, void *refcon)
 	return 0;
 }
 
+/* A program's Apple events wait for its event loop from the start: its handlers run when it calls AEProcessAppleEvent, not
+   while it is still starting up (HIToolbox). */
+static void queue_apple_events(void)
+{
+	void (*queue)(void) = (void *)classic_glue_import("_HIClassicQueueAppleEvents");
+
+	if (queue != NULL)
+		queue();
+}
+
 static void take_reopen_events(void)
 {
 	int16_t (*install)(uint32_t, uint32_t, int16_t (*)(const void *, void *, void *), void *, uint8_t) =
@@ -2847,6 +2891,9 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	l->env.powerpc_callable = run_powerpc_callable;
 	l->env.read_guest = guest_read;
 	l->env.call_ctx = &r;
+	program_env = &l->env;
+	if (l->env.addr_mask && l->qd.qd != NULL && l->qd.qd->set_address_mask != NULL)
+		l->qd.qd->set_address_mask(l->qd.qd->ctx, l->env.addr_mask, program_owns);
 	l->env.host_leave = host_leave;
 	l->env.host_held = host_held;
 	l->env.host_enter = host_enter;
@@ -2860,6 +2907,7 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	classic_dcmp_install();
 	route_mixed_mode(&r);
 	engine_lock(&r);
+	queue_apple_events();
 	take_reopen_events();
 	if (l->kind == CLASSIC_KIND_DESK) {
 		status = run_desk_host(&r);
@@ -2875,8 +2923,10 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 			status = 0;
 		}
 	}
-	if (status != CLASSIC_EXIT_FAILURE)  /* a crash runs no clean-up */
+	if (status != CLASSIC_EXIT_FAILURE) {  /* a crash runs no clean-up */
+		classic_update_resource_files();
 		classic_driver_goodbye();
+	}
 	r.ended = 1;
 	print_unserved(&r);
 	if (classic_idle_traced)

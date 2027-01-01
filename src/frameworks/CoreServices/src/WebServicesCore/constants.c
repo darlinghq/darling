@@ -32,3 +32,5 @@ const CFStringRef kWSMethodInvocationResult = CFSTR("/Result");
 const CFStringRef kWSFaultString = CFSTR("/FaultString");
 const CFStringRef kWSFaultCode = CFSTR("/FaultCode");
 const CFStringRef kWSFaultExtra = CFSTR("/FaultExtra");
+// Black-box observation on Mac OS X 10.14.4.
+const CFStringRef kWSHTTPMessage = CFSTR("/kWSHTTPMessage");

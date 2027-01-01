@@ -35,6 +35,22 @@ static NSMutableString *trace;
 }
 @end
 
+/* A control of a program's own whose primary action is its menu. */
+@interface MenuControl : UIControl
+@end
+@implementation MenuControl
+- (UIContextMenuConfiguration *)contextMenuInteraction:(UIContextMenuInteraction *)interaction
+			configurationForMenuAtLocation:(CGPoint)location
+{
+	[trace appendString:@"control "];
+	return [UIContextMenuConfiguration configurationWithIdentifier:nil previewProvider:nil
+		actionProvider:^UIMenu *(NSArray<UIMenuElement *> *suggested) {
+			return [UIMenu menuWithTitle:@"" children:@[ [UIAction actionWithTitle:@"Second" image:nil identifier:nil
+				handler:^(UIAction *action) { [trace appendString:@"second "]; }] ]];
+		}];
+}
+@end
+
 @interface Commands : UIViewController
 @end
 @implementation Commands
@@ -89,6 +105,23 @@ static void runTest(void)
 	click(CGPointMake(inside.x + 20, inside.y + 10), 1, @"-");
 	pause_(1);
 	M(CHECK([trace containsString:@"menu(50,30) "]); CHECK([trace containsString:@"first "]););
+
+	/* A click on a control opens the menu below it if the menu is the primary action, and not otherwise. */
+	__block MenuControl *control;
+	M([trace setString:@""];
+	  control = [[MenuControl alloc] initWithFrame:CGRectMake(20, 160, 60, 30)];
+	  control.contextMenuInteractionEnabled = YES;
+	  [controller.view addSubview:control];);
+	pause_(0.3);
+	click(windowPoint(control, 30, 15), 1, @"-");
+	pause_(0.5);
+	EXPECT(trace, @"");
+	M(control.showsMenuAsPrimaryAction = YES;);
+	click(windowPoint(control, 30, 15), 1, @"-");
+	pause_(1);
+	click(windowPoint(control, 20, 40), 1, @"-");
+	pause_(1);
+	EXPECT(trace, @"control second ");
 
 	/* The window stays within the scene's size limits. */
 	__block UIWindowScene *scene;

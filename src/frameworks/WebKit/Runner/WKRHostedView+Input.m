@@ -120,7 +120,7 @@ static NSRange rangeFromReader(WKRReader *r)
 // The first responder of the window, inside the web view.
 - (NSResponder *)_inputResponder
 {
-    WebView *webView = self.inputWebView;
+    NSView *webView = self.inputContentView;
     NSWindow *window = webView.window;
     NSResponder *responder = window.firstResponder;
     if (responder == nil || responder == window) {
@@ -133,7 +133,7 @@ static NSRange rangeFromReader(WKRReader *r)
 // -hitTest: takes a point of the superview.
 - (NSView *)_inputHitTest:(NSPoint)windowPoint
 {
-    WebView *webView = self.inputWebView;
+    NSView *webView = self.inputContentView;
     NSView *superview = webView.superview;
     return [webView hitTest:superview ? [superview convertPoint:windowPoint fromView:nil] : windowPoint];
 }
@@ -151,7 +151,7 @@ static NSRange rangeFromReader(WKRReader *r)
 
 - (void)_updatePointerState
 {
-    if (self.inputWebView == nil) {
+    if (self.inputContentView == nil) {
         return;
     }
     WKRRunnerInput *input = [self _input];
@@ -259,13 +259,14 @@ static NSRange rangeFromReader(WKRReader *r)
 
 - (void)_handleMouse:(const WKRMouseInput *)mouse
 {
-    WebView *webView = self.inputWebView;
+    NSView *webView = self.inputContentView;
     NSWindow *window = webView.window;
     WKRRunnerInput *input = [self _input];
     NSEvent *event;
     NSView *hit;
     NSEventType type = (NSEventType)mouse->type;
     int button;
+    BOOL legacy = [webView isKindOfClass:[WebView class]];
 
     WKRPrepareWindow(window);
     WKRSetPointerWindow(window);
@@ -290,7 +291,8 @@ static NSRange rangeFromReader(WKRReader *r)
         if (hit.acceptsFirstResponder) {
             [window makeFirstResponder:hit];
         }
-        if (button == 1 || (button == 0 && (event.modifierFlags & NSEventModifierFlagControl))) {
+        // A WKWebView takes the secondary button as any view does; the menu of a WebView is asked for here.
+        if (legacy && (button == 1 || (button == 0 && (event.modifierFlags & NSEventModifierFlagControl)))) {
             input->mouseTarget[button] = button == 1 ? hit : nil;
             [self _offerContextMenuForView:hit event:event];
             break;
@@ -298,6 +300,8 @@ static NSRange rangeFromReader(WKRReader *r)
         input->mouseTarget[button] = hit;
         if (button == 0) {
             [hit mouseDown:event];
+        } else if (button == 1) {
+            [hit rightMouseDown:event];
         } else {
             [hit otherMouseDown:event];
         }
@@ -341,7 +345,7 @@ static NSRange rangeFromReader(WKRReader *r)
 
 - (void)_handleScroll:(const WKRScrollInput *)scroll
 {
-    WebView *webView = self.inputWebView;
+    NSView *webView = self.inputContentView;
     NSWindow *window = webView.window;
     WKRPrepareWindow(window);
     WKRSetPointerWindow(window);
@@ -356,7 +360,7 @@ static NSRange rangeFromReader(WKRReader *r)
 
 - (void)_handleKey:(const WKRKeyInput *)key
 {
-    WebView *webView = self.inputWebView;
+    NSView *webView = self.inputContentView;
     NSWindow *window = webView.window;
     WKRPrepareWindow(window);
     NSEvent *event = WKRMakeKeyEvent(window, key);
@@ -405,7 +409,7 @@ static NSRange rangeFromReader(WKRReader *r)
         return;
     }
 
-    WebView *webView = self.inputWebView;
+    NSView *webView = self.inputContentView;
     WKRRunnerInput *input = [self _input];
     NSURL *URL = URLString ? [NSURL URLWithString:URLString] : nil;
     NSMutableArray *types = [NSMutableArray array];
@@ -433,11 +437,12 @@ static NSRange rangeFromReader(WKRReader *r)
     input->dragWindow = webView.window;
     input->pointer = WKRWindowPoint(webView, x, y);
     // The page's drop handlers run here; a drop it does not take is loaded, as in any WebView.
-    if ([webView draggingEntered:input] != NSDragOperationNone && [webView draggingUpdated:input] != NSDragOperationNone
-        && [webView prepareForDragOperation:input] && [webView performDragOperation:input]) {
-        [webView concludeDragOperation:input];
+    id destination = webView;    // a WebView or a WKWebView
+    if ([destination draggingEntered:input] != NSDragOperationNone && [destination draggingUpdated:input] != NSDragOperationNone
+        && [destination prepareForDragOperation:input] && [destination performDragOperation:input]) {
+        [destination concludeDragOperation:input];
     } else {
-        [webView draggingExited:input];
+        [destination draggingExited:input];
     }
     input->dragPasteboard = nil;
     input->dragWindow = nil;
@@ -449,7 +454,7 @@ static NSRange rangeFromReader(WKRReader *r)
 - (BOOL)handleInputMessage:(WKRMessage *)message
 {
     WKRReader *r = &message->body;
-    WebView *webView = self.inputWebView;
+    NSView *webView = self.inputContentView;
 
     if (webView == nil) {
         return NO;

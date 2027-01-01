@@ -25,18 +25,170 @@
 
 /* A UIFoundation constant on macOS; Darling still defines it in AppKit. */
 
+#include <crt_externs.h>
+#include <mach-o/loader.h>
+/* Not dyld_get_program_sdk_version(), which names an old macOS for every Mac Catalyst program. */
+extern uint32_t dyld_get_sdk_version(const struct mach_header *header);
+
 static UIColor *defaultBarColor(void)
 {
 	return [UIColor colorWithWhite:0.96 alpha:1];
 }
 
+/* Whether bar buttons stand on glass: in a program built with the SDK of macOS 26 or later that doesn't ask for the
+ * design before it with UIDesignRequiresCompatibility. */
+BOOL _UIKitBarsHaveGlass(void)
+{
+	static BOOL glass;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		glass = dyld_get_sdk_version((const struct mach_header *)_NSGetMachExecuteHeader()) >= 0x1a0000
+			&& ![[[NSBundle mainBundle] objectForInfoDictionaryKey:@"UIDesignRequiresCompatibility"] boolValue];
+	});
+	return glass;
+}
+
+/* What holds the views of a bar's row: a touch that hits none of them is the bar's. */
+@interface UIKitBarRow : UIView
+@end
+
+@implementation UIKitBarRow
+
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event
+{
+	UIView *hit = [super hitTest:point withEvent:event];
+	return hit == self ? nil : hit;
+}
+
+@end
+
+/* Holds an application's own view in a bar, as high as the row. Such a view finds the row, not the bar's surroundings, when
+ * it looks at the views around it to place itself. */
+@interface UIKitBarItemHost : UIKitBarRow
+- (instancetype)initWithView:(UIView *)view;
+- (CGFloat)naturalWidth;
+@end
+
+@implementation UIKitBarItemHost {
+	UIView *_view;
+}
+
+- (instancetype)initWithView:(UIView *)view
+{
+	if ((self = [super initWithFrame:CGRectMake(0, 0, [view frame].size.width, 44)])) {
+		_view = view;
+		[self addSubview:view];
+		if (![view translatesAutoresizingMaskIntoConstraints]) {
+			NSLayoutConstraint *middle = [[view centerYAnchor] constraintEqualToAnchor:[self centerYAnchor]];
+			[middle setPriority:999];
+			[NSLayoutConstraint activateConstraints:@[
+				[[view leadingAnchor] constraintEqualToAnchor:[self leadingAnchor]],
+				[[view widthAnchor] constraintLessThanOrEqualToAnchor:[self widthAnchor]], middle]];
+		}
+	}
+	return self;
+}
+
+- (CGFloat)naturalWidth
+{
+	if ([_view superview] != self)
+		return 0;
+	CGFloat width = [_view translatesAutoresizingMaskIntoConstraints]
+		? 0 : [_view systemLayoutSizeFittingSize:UILayoutFittingCompressedSize].width;
+	return width > 0 ? width : [_view frame].size.width;
+}
+
+- (void)layoutSubviews
+{
+	[super layoutSubviews];
+	if ([_view superview] != self || ![_view translatesAutoresizingMaskIntoConstraints])
+		return;
+	CGSize size = [_view frame].size, room = [self bounds].size;
+	[_view setFrame:CGRectMake(0, floor((room.height - size.height) / 2), MIN(size.width, room.width), size.height)];
+}
+
+@end
+
+@interface UIKitBarGlassView : UIView
+- (void)_setMaterialTint:(UIColor *)tint;
+@end
+
+@implementation UIKitBarGlassView {
+	CALayer *_backdrop;
+	UIColor *_materialTint;
+}
+
+- (void)_setMaterialTint:(UIColor *)tint
+{
+	_materialTint = tint;
+	UIColor *fallback = _UIKitConfigureBackdrop(&_backdrop, UIKitBackdropBarGlass, [self traitCollection], tint);
+	[self setBackgroundColor:fallback];
+	if (_backdrop != nil && [_backdrop superlayer] == nil) {
+		[_backdrop setDarlingFillsSuperlayerBounds:YES];
+		[_backdrop setFrame:[self bounds]];
+		[[self layer] insertSublayer:_backdrop atIndex:0];
+	}
+}
+
+- (void)setBounds:(CGRect)bounds
+{
+	[super setBounds:bounds];
+	[_backdrop setFrame:[self bounds]];
+}
+
+- (void)traitCollectionDidChange:(UITraitCollection *)previous
+{
+	[super traitCollectionDidChange:previous];
+	[self _setMaterialTint:_materialTint];
+}
+
+@end
+
+/* Puts backgrounds behind a bar's buttons, given in the order they stand in: neighbours share one, while a prominent
+ * button has its own, filled with its tint, and so has one that doesn't share.
+ * GUESS: the size and the plain look are taken from pictures of macOS 26, not measured. */
+NSArray<UIView *> *_UIKitBarGlass(UIView *bar, NSArray<UIBarButtonItem *> *items)
+{
+	NSMutableArray<UIView *> *made = [NSMutableArray array];
+	if (!_UIKitBarsHaveGlass())
+		return made;
+	UIBarButtonItem *before = nil;
+	for (UIBarButtonItem *item in items) {
+		UIView *view = [item _view];
+		if (view == nil || ![view isDescendantOfView:bar] || [item hidesSharedBackground]
+		    || CGRectIsEmpty([view frame])) {
+			before = nil;
+			continue;
+		}
+		BOOL alone = [item style] == UIBarButtonItemStyleDone || ![item sharesBackground];
+		if ([[view superview] isKindOfClass:[UIKitBarItemHost class]])
+			view = [view superview];
+		CGRect frame = [bar convertRect:[view bounds] fromView:view];
+		frame = CGRectMake(frame.origin.x, floor(CGRectGetMidY(frame) - 18), MAX(frame.size.width, 36), 36);
+		if (before != nil && !alone) {
+			[[made lastObject] setFrame:CGRectUnion([[made lastObject] frame], frame)];
+			continue;
+		}
+		UIKitBarGlassView *glass = [[UIKitBarGlassView alloc] initWithFrame:frame];
+		[glass setUserInteractionEnabled:NO];
+		[glass _setMaterialTint:[item style] == UIBarButtonItemStyleDone ? [item tintColor] ?: [bar tintColor] : nil];
+		[[glass layer] setCornerRadius:18];
+		[bar insertSubview:glass atIndex:0];
+		[made addObject:glass];
+		before = alone ? nil : item;
+	}
+	return made;
+}
+
 @implementation UINavigationBar {
+	NSArray<UIView *> *_glass;
 	__weak id<UINavigationBarDelegate> _delegate;
 	NSArray<UINavigationItem *> *_items;
 	NSArray<UIView *> *_leftViews;
 	NSArray<UIView *> *_rightViews;
 	NSArray<UIView *> *_centerViews;
 	UIView *_titleView;
+	UIView *_row;
 	UILabel *_promptLabel;
 	UILabel *_largeLabel;
 	UIView *_searchBar;
@@ -44,11 +196,13 @@ static UIColor *defaultBarColor(void)
 	BOOL _opaqueBar;
 	BOOL _largeTitles;
 	BOOL _atScrollEdge;
+	BOOL _hidesShadow;
 	UIColor *_barTint;
 	NSDictionary *_titleAttributes;
 	UINavigationBarAppearance *_standard;
 	UINavigationBarAppearance *_compact;
 	UINavigationBarAppearance *_scrollEdge;
+	NSArray<UIVisualEffect *> *_backgroundEffects;
 }
 
 - (instancetype)initWithFrame:(CGRect)frame
@@ -140,7 +294,7 @@ static id searchControllerOf(UINavigationItem *item)
 	if ([self _showsLargeTitle])
 		height += 52;
 	if ([searchControllerOf(top) respondsToSelector:@selector(searchBar)])
-		height += 52;
+		height += _UIKitIsIOS() ? 52 : 54;
 	return height;
 }
 
@@ -155,7 +309,7 @@ static id searchControllerOf(UINavigationItem *item)
 	[item _styleView:view appearance:appearance];
 	/* The button does not retain its item. */
 	[_madeItems addObject:item];
-	[views addObject:view];
+	[views addObject:[item customView] == view ? [[UIKitBarItemHost alloc] initWithView:view] : view];
 }
 
 - (NSArray<UIBarButtonItem *> *)_itemsOfGroups:(NSArray<UIBarButtonItemGroup *> *)groups
@@ -266,12 +420,12 @@ static id searchControllerOf(UINavigationItem *item)
 - (UIView *)_titleViewFor:(UINavigationItem *)top appearance:(UINavigationBarAppearance *)appearance
 {
 	if ([top titleView] != nil)
-		return [top titleView];
+		return [[UIKitBarItemHost alloc] initWithView:[top titleView]];
 	if ([self _showsLargeTitle] || ([[top title] length] == 0 && [top attributedTitle] == nil))
 		return nil;
 	NSDictionary *attributes = _titleAttributes ?: [appearance titleTextAttributes];
 	UILabel *title = [self _labelWithString:[top title] attributed:[top attributedTitle]
-	                                   font:[UIFont boldSystemFontOfSize:17] attributes:attributes];
+	                                   font:[UIFont boldSystemFontOfSize:_UIKitHasMacIdiom() ? 13 : 17] attributes:attributes];
 	UIView *subtitle = [top subtitleView];
 	if (subtitle == nil && ([[top subtitle] length] > 0 || [top attributedSubtitle] != nil))
 		subtitle = [self _labelWithString:[top subtitle] attributed:[top attributedSubtitle]
@@ -297,12 +451,24 @@ static id searchControllerOf(UINavigationItem *item)
 	return view;
 }
 
+/* An application's view leaves the bar with its item, not with what held it. */
+static void takeOut(UIView *view)
+{
+	if ([view isKindOfClass:[UIKitBarItemHost class]])
+		[[view subviews] makeObjectsPerformSelector:@selector(removeFromSuperview)];
+	[view removeFromSuperview];
+}
+
 - (void)_itemsChanged
 {
+	if (_row == nil) {
+		_row = [[UIKitBarRow alloc] initWithFrame:CGRectMake(0, 0, [self bounds].size.width, 44)];
+		[self addSubview:_row];
+	}
 	for (NSArray *views in @[_leftViews ?: @[], _rightViews ?: @[], _centerViews ?: @[]])
 		for (UIView *view in views)
-			[view removeFromSuperview];
-	[_titleView removeFromSuperview];
+			takeOut(view);
+	takeOut(_titleView);
 	[_promptLabel removeFromSuperview];
 	[_largeLabel removeFromSuperview];
 	[_searchBar removeFromSuperview];
@@ -343,15 +509,17 @@ static id searchControllerOf(UINavigationItem *item)
 	if ([self _showsLargeTitle]) {
 		NSDictionary *attributes = [self largeTitleTextAttributes] ?: [appearance largeTitleTextAttributes];
 		_largeLabel = [self _labelWithString:[top largeTitle] ?: [top title] attributed:nil
-		                                font:[UIFont boldSystemFontOfSize:34] attributes:attributes];
+		                                font:[UIFont boldSystemFontOfSize:_UIKitHasMacIdiom() ? 26 : 34] attributes:attributes];
 		[_largeLabel setTextAlignment:NSTextAlignmentLeft];
 	}
 	id search = searchControllerOf(top);
 	_searchBar = [search respondsToSelector:@selector(searchBar)] ? [search performSelector:@selector(searchBar)] : nil;
 	for (NSArray *views in @[left, right, center])
 		for (UIView *view in views)
-			[self addSubview:view];
-	for (UIView *view in @[_titleView ?: (id)[NSNull null], _promptLabel ?: (id)[NSNull null],
+			[_row addSubview:view];
+	if (_titleView != nil)
+		[_row addSubview:_titleView];
+	for (UIView *view in @[_promptLabel ?: (id)[NSNull null],
 	                       _largeLabel ?: (id)[NSNull null], _searchBar ?: (id)[NSNull null]])
 		if (view != (id)[NSNull null])
 			[self addSubview:view];
@@ -383,6 +551,16 @@ static id searchControllerOf(UINavigationItem *item)
 	[self _applyColor];
 }
 
+static CGFloat minX(UIView *bar, UIView *view)
+{
+	return CGRectGetMinX([bar convertRect:[view bounds] fromView:view]);
+}
+
+static CGFloat naturalWidth(UIView *view)
+{
+	return [view isKindOfClass:[UIKitBarItemHost class]] ? [(UIKitBarItemHost *)view naturalWidth] : [view frame].size.width;
+}
+
 /* From the top: the prompt, the row of buttons with the title, the large
  * title and the search bar. */
 - (void)layoutSubviews
@@ -394,38 +572,47 @@ static id searchControllerOf(UINavigationItem *item)
 		[_promptLabel setFrame:CGRectMake(0, 8, bounds.size.width, [_promptLabel frame].size.height)];
 		row = 30;
 	}
+	[_row setFrame:CGRectMake(0, row, bounds.size.width, 44)];
 	CGFloat left = 8, right = bounds.size.width - 8;
-	for (UIView *view in _leftViews) {
-		CGRect frame = [view frame];
-		frame.origin = CGPointMake(left, row + floor((44 - frame.size.height) / 2));
-		[view setFrame:frame];
-		left += frame.size.width + 8;
-	}
 	/* The first right item is the rightmost. */
 	for (UIView *view in _rightViews) {
 		CGRect frame = [view frame];
+		frame.size.width = MIN(naturalWidth(view), MAX(right - left, 0));
 		right -= frame.size.width;
-		frame.origin = CGPointMake(right, row + floor((44 - frame.size.height) / 2));
+		frame.origin = CGPointMake(right, floor((44 - frame.size.height) / 2));
 		[view setFrame:frame];
 		right -= 8;
 	}
+	/* A left view that wants more room than there is ends before the right ones. */
+	for (UIView *view in _leftViews) {
+		CGRect frame = [view frame];
+		frame.size.width = MIN(naturalWidth(view), MAX(right - left, 0));
+		frame.origin = CGPointMake(left, floor((44 - frame.size.height) / 2));
+		[view setFrame:frame];
+		left += frame.size.width + 8;
+	}
 	CGFloat centerWidth = -8;
 	for (UIView *view in _centerViews)
-		centerWidth += [view frame].size.width + 8;
+		centerWidth += naturalWidth(view) + 8;
 	CGFloat x = floor((bounds.size.width - centerWidth) / 2);
 	for (UIView *view in _centerViews) {
 		CGRect frame = [view frame];
-		frame.origin = CGPointMake(x, row + floor((44 - frame.size.height) / 2));
+		frame.size.width = naturalWidth(view);
+		frame.origin = CGPointMake(x, floor((44 - frame.size.height) / 2));
 		[view setFrame:frame];
 		x += frame.size.width + 8;
 	}
 	if (_titleView != nil) {
 		CGRect frame = [_titleView frame];
-		CGFloat margin = MAX(left, bounds.size.width - right);
+		/* In the middle of the bar if it fits there, else in the room between the buttons, 16 from them; without a button 20
+		 * from the edge.  Measured with Mac Catalyst on macOS 27.3; iOS was not measured. */
+		CGFloat first = [_leftViews count] > 0 ? left + 8 : 20;
+		CGFloat last = [_rightViews count] > 0 ? right - 8 : bounds.size.width - 20;
 		CGFloat adjustment = [self titleVerticalPositionAdjustmentForBarMetrics:UIBarMetricsDefault];
-		frame.size.width = MIN(frame.size.width, MAX(bounds.size.width - 2 * margin, 0));
-		frame.origin = CGPointMake(floor((bounds.size.width - frame.size.width) / 2),
-		                           row + floor((44 - frame.size.height) / 2) + adjustment);
+		frame.size.width = MIN(naturalWidth(_titleView), MAX(last - first, 0));
+		CGFloat middle = floor((bounds.size.width - frame.size.width) / 2);
+		frame.origin = CGPointMake(MAX(first, MIN(middle, last - frame.size.width)),
+		                           floor((44 - frame.size.height) / 2) + adjustment);
 		[_titleView setFrame:frame];
 	}
 	CGFloat y = row + 44;
@@ -433,7 +620,17 @@ static id searchControllerOf(UINavigationItem *item)
 		[_largeLabel setFrame:CGRectMake(16, y, MAX(bounds.size.width - 32, 0), 52)];
 		y += 52;
 	}
-	[_searchBar setFrame:CGRectMake(8, y, MAX(bounds.size.width - 16, 0), 52)];
+	/* On macOS the search bar is as wide as this one, and has its margins inside. */
+	if (_UIKitIsIOS())
+		[_searchBar setFrame:CGRectMake(8, y, MAX(bounds.size.width - 16, 0), 52)];
+	else
+		[_searchBar setFrame:CGRectMake(0, y, bounds.size.width, 54)];
+	[_glass makeObjectsPerformSelector:@selector(removeFromSuperview)];
+	_glass = _UIKitBarGlass(self, [_madeItems sortedArrayUsingComparator:^(UIBarButtonItem *a, UIBarButtonItem *b) {
+		CGFloat first = minX(self, [a _view]), second = minX(self, [b _view]);
+		/* The title parts the left items from the right ones. */
+		return first < second ? NSOrderedAscending : first > second ? NSOrderedDescending : NSOrderedSame;
+	}]);
 }
 
 - (BOOL)isTranslucent { return !_opaqueBar; }
@@ -450,6 +647,15 @@ static id searchControllerOf(UINavigationItem *item)
 - (void)setCompactAppearance:(UINavigationBarAppearance *)appearance { _compact = [appearance copy]; }
 - (UINavigationBarAppearance *)scrollEdgeAppearance { return _scrollEdge; }
 - (void)setScrollEdgeAppearance:(UINavigationBarAppearance *)appearance { _scrollEdge = [appearance copy]; [self _applyColor]; }
+/* Private background effects array; stores a copy for round-trip compatibility,
+ * backdrop visual effect rendering is not yet modeled. */
+- (NSArray<UIVisualEffect *> *)backgroundEffects { return _backgroundEffects; }
+- (void)setBackgroundEffects:(NSArray<UIVisualEffect *> *)effects { _backgroundEffects = [effects copy]; }
+
+/* Private shadow-hiding flag queried/set by navigation bar callers;
+ * stored for round-trip compatibility, bar shadow rendering is not yet modeled. */
+- (BOOL)_hidesShadow { return _hidesShadow; }
+- (void)_setHidesShadow:(BOOL)hidesShadow { _hidesShadow = hidesShadow ? YES : NO; }
 
 @end
 

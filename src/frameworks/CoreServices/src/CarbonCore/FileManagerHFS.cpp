@@ -211,6 +211,8 @@ static std::string normalizePath(std::string path)
 // working directory numbers that the classic layer resolves before it calls) are the default volume, the volume of the default directory.
 static OSErr volumeOfRefNum(SInt16 vRefNum, FSVolume& vol)
 {
+	if (vRefNum < kClassicFirstDrive)
+		vRefNum = fsClassicVolumeOfDrive(vRefNum);  // the disk in a floppy drive
 	if (vRefNum >= 0)
 		return fsVolumeForPath(hfsDefaultDirectory(), vol) ? (OSErr) noErr : (OSErr) nsvErr;
 	return fsVolumeByRefNum(vRefNum, vol) ? (OSErr) noErr : (OSErr) nsvErr;
@@ -222,6 +224,8 @@ static OSErr volumeOfRefNum(SInt16 vRefNum, FSVolume& vol)
 OSErr hfsBaseDirectory(SInt16 vRefNum, SInt32 dirID, std::string& path)
 {
 	FSVolume vol;
+	if (vRefNum < kClassicFirstDrive)
+		vRefNum = fsClassicVolumeOfDrive(vRefNum);
 	if (dirID == 0)
 	{
 		path = hfsDefaultDirectory();
@@ -1810,10 +1814,8 @@ OSErr PBHGetVInfoSync(HParmBlkPtr paramBlock)
 		return paramErr;
 	HVolumeParam* p = &paramBlock->volumeParam;
 	FSVolumeRefNum actualVolume = kBootVolumeRefNum;
-	SInt16 vRefNum = p->ioVRefNum;
 	// A positive number names a drive (Inside Macintosh: Files, "Naming volumes")
-	if (g_fsClassicProgram && vRefNum >= classicDriveNumber(kBootVolumeRefNum))
-		vRefNum = (SInt16) (kBootVolumeRefNum - (vRefNum - classicDriveNumber(kBootVolumeRefNum)));
+	SInt16 vRefNum = fsClassicVolumeOfDrive(p->ioVRefNum);
 	OSErr err = volumeInfo(vRefNum, p->ioVolIndex, p->ioNamePtr, &info, &actualVolume);
 	if (err == noErr)
 	{
@@ -1916,7 +1918,7 @@ OSErr PBUnmountVol(ParmBlkPtr paramBlock)
 	if (!paramBlock)
 		return paramErr;
 	FSVolume vol;
-	if (!findVolume(paramBlock->ioParam.ioVRefNum, paramBlock->ioParam.ioNamePtr, vol))
+	if (!findVolume(fsClassicVolumeOfDrive(paramBlock->ioParam.ioVRefNum), paramBlock->ioParam.ioNamePtr, vol))
 		return paramBlock->ioParam.ioResult = nsvErr;
 	return paramBlock->ioParam.ioResult = (OSErr) FSEjectVolumeSync(vol.vRefNum, 0, nullptr);
 }
@@ -2834,7 +2836,7 @@ static void deliver(FNSubscription* sub, FNMessage message, OptionBits flags)
 			if (!g_subscriptions.count(sub))
 				return;
 		}
-		_MixedModeCallableProc(callback)(message, flags, refcon, (FNSubscriptionRef) sub);
+		InvokeFNSubscriptionUPP(message, flags, refcon, (FNSubscriptionRef) sub, callback);
 	});
 	CFRunLoopWakeUp(sub->runLoop);
 }
@@ -2857,7 +2859,7 @@ static void deliverNow(CFRunLoopTimerRef timer, void* info)
 		if (!g_subscriptions.count(d->sub))
 			return;
 	}
-	_MixedModeCallableProc(d->callback)(d->message, d->flags, d->refcon, (FNSubscriptionRef) d->sub);
+	InvokeFNSubscriptionUPP(d->message, d->flags, d->refcon, (FNSubscriptionRef) d->sub, d->callback);
 }
 
 static void releaseDelivery(const void* info)
@@ -2917,6 +2919,10 @@ OSStatus FNNotifyAll(FNMessage message, OptionBits flags)
 
 FNSubscriptionUPP NewFNSubscriptionUPP(FNSubscriptionProcPtr userRoutine) { return userRoutine; }
 void DisposeFNSubscriptionUPP(FNSubscriptionUPP userUPP) { (void) userUPP; }
+void InvokeFNSubscriptionUPP(FNMessage message, OptionBits flags, void* refcon, FNSubscriptionRef subscription, FNSubscriptionUPP userUPP)
+{
+	_MixedModeCallableProc(userUPP)(message, flags, refcon, subscription);
+}
 
 #if !__LP64__
 
@@ -2963,7 +2969,7 @@ static void ensureFCBStructures()
 	putBE32(g_vcb + 28, 512);                        // vcbAlBlkSiz
 	g_vcb[44] = (uint8_t) strlen(kBootVolumeName);   // vcbVN
 	memcpy(g_vcb + 45, kBootVolumeName, strlen(kBootVolumeName));
-	putBE16(g_vcb + 72, classicDriveNumber(kBootVolumeRefNum));  // vcbDrvNum
+	putBE16(g_vcb + 72, kClassicFirstDrive);  // vcbDrvNum
 	putBE16(g_vcb + 74, (uint16_t) kClassicDiskDriverRefNum);    // vcbDRefNum
 	putBE16(g_vcb + 78, (uint16_t) kBootVolumeRefNum);  // vcbVRefNum
 	// the queue header: qFlags, qHead, qTail
@@ -3042,12 +3048,28 @@ extern "C" void* _FSGetVCBQHdr(void)
 // The queue that GetDrvQHdr names holds a drive queue element for each volume (Inside Macintosh: Files, "The Drive Queue"): the link, the
 // type (1: the size is in two words), the drive number, the driver reference number, the file system ID and the size in 512-byte blocks,
 // with four flag bytes before the element. The numbers are those PBHGetVInfo gives the volume (ioVDrvInfo, ioVDRefNum, ioVFSID), so the
-// queue and the volume calls describe the same volumes. The queue is made again each time it is asked for, in the same memory.
+// queue and the volume calls describe the same volumes. Floppy drives without a disk are at the end. The queue is made again each time it
+// is asked for, in the same memory.
 
 static const int kDrvQElSize = 16;
 static const int kDrvQSlotSize = 4 + kDrvQElSize;   // the flag bytes come first
 static const int kDrvQMaxDrives = 32;
 static uint8_t* g_drvQueue;
+
+static void putDriveQueueElement(uint8_t* slot, uint8_t locked, uint8_t inPlace, uint8_t sides, uint16_t type, SInt16 drive, SInt16 driver, uint64_t blocks)
+{
+	uint8_t* element = slot + 4;
+
+	slot[0] = locked;                              // bit 7: the volume on the drive is locked
+	slot[1] = inPlace;                             // 0: no disk, 1 or 2: a disk, 8: a disk that cannot be ejected
+	slot[3] = sides;                               // bit 7: the disk is not single-sided
+	putBE16(element + 4, type);                    // qType: 1 if the size is in dQDrvSz and dQDrvSz2, 0 if it is in dQDrvSz alone
+	putBE16(element + 6, (uint16_t) drive);        // dQDrive
+	putBE16(element + 8, (uint16_t) driver);       // dQRefNum
+	putBE16(element + 10, 0);                      // dQFSID: HFS
+	putBE16(element + 12, (uint16_t) blocks);      // dQDrvSz: the low word of the block count
+	putBE16(element + 14, (uint16_t) (blocks >> 16));     // dQDrvSz2: the high word
+}
 
 extern "C" void* _FSGetDrvQHdr(void)
 {
@@ -3063,37 +3085,46 @@ extern "C" void* _FSGetDrvQHdr(void)
 	memset(g_drvQueue, 0, 10 + kDrvQMaxDrives * kDrvQSlotSize);
 
 	std::vector<FSVolume> volumes;
+	uint8_t* slot = g_drvQueue + 10;
 	size_t count = 0;
 
-	if (fsVolumeList(volumes))
-		count = std::min<size_t>(volumes.size(), kDrvQMaxDrives);
-	for (size_t i = 0; i < count; i++)
+	if (!fsVolumeList(volumes))
+		volumes.clear();
+	for (const FSVolume& volume : volumes)
 	{
+		if (count == kDrvQMaxDrives - kClassicFloppyDrives)
+			break;
 		FSVolumeInfo info;
 		memset(&info, 0, sizeof info);
-		if (FSGetVolumeInfo(volumes[i].vRefNum, 0, nullptr, kFSVolInfoSizes, &info,
+		if (FSGetVolumeInfo(volume.vRefNum, 0, nullptr, kFSVolInfoSizes, &info,
 			nullptr, nullptr) != noErr)
 			info = FSVolumeInfo();
 
-		uint8_t* slot = g_drvQueue + 10 + i * kDrvQSlotSize;
-		uint8_t* element = slot + 4;
-		uint64_t blocks = info.totalBytes / 512;
-
-		slot[0] = volumes[i].readOnly ? 0x80 : 0;      // bit 7: the volume on the drive is locked
-		slot[1] = 8;                                   // a disk that cannot be ejected is in the drive
-		putBE32(element, i + 1 < count ? (uint32_t) (uintptr_t) (slot + kDrvQSlotSize + 4) : 0);   // qLink
-		putBE16(element + 4, 1);                       // qType: the size is in dQDrvSz and dQDrvSz2
-		putBE16(element + 6, classicDriveNumber(volumes[i].vRefNum));  // dQDrive
-		putBE16(element + 8, (uint16_t) kClassicDiskDriverRefNum);     // dQRefNum
-		putBE16(element + 10, 0);                                      // dQFSID: HFS
-		putBE16(element + 12, (uint16_t) blocks);      // dQDrvSz: the low word of the block count
-		putBE16(element + 14, (uint16_t) (blocks >> 16));     // dQDrvSz2: the high word
+		const SInt16 drive = fsClassicDriveNumber(volume.vRefNum);
+		FSVolumeRefNum inDrive;
+		uint32_t blocks;
+		if (drive < kClassicFirstDrive && fsClassicFloppyDrive(drive, &inDrive, &blocks))
+			putDriveQueueElement(slot, 0x80, 2, blocks > 800 ? 0x80 : 0, 0, drive, kClassicFloppyDriverRefNum, blocks);
+		else
+			putDriveQueueElement(slot, volume.readOnly ? 0x80 : 0, 8, 0, 1, drive, kClassicDiskDriverRefNum, info.totalBytes / 512);
+		slot += kDrvQSlotSize;
+		count++;
 	}
-	// the queue header: qFlags, qHead, qTail
-	if (count)
+	for (SInt16 drive = 1; drive <= kClassicFloppyDrives; drive++)
 	{
-		putBE32(g_drvQueue + 2, (uint32_t) (uintptr_t) (g_drvQueue + 10 + 4));
-		putBE32(g_drvQueue + 6, (uint32_t) (uintptr_t) (g_drvQueue + 10 + (count - 1) * kDrvQSlotSize + 4));
+		FSVolumeRefNum inDrive;
+		if (!fsClassicFloppyDrive(drive, &inDrive, nullptr) || inDrive)
+			continue;
+		putDriveQueueElement(slot, 0, 0, 0, 0, drive, kClassicFloppyDriverRefNum, 0);
+		slot += kDrvQSlotSize;
+		count++;
+	}
+	// the links, and the queue header: qFlags, qHead, qTail
+	for (size_t i = 0; i < count; i++)
+	{
+		slot = g_drvQueue + 10 + i * kDrvQSlotSize;
+		putBE32(i ? slot - kDrvQSlotSize + 4 : g_drvQueue + 2, (uint32_t) (uintptr_t) (slot + 4));
+		putBE32(g_drvQueue + 6, (uint32_t) (uintptr_t) (slot + 4));
 	}
 	return g_drvQueue;
 }

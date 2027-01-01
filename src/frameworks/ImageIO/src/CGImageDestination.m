@@ -1,5 +1,6 @@
 #import <ImageIO/CGImageDestination.h>
 #import <ImageIO/CGImageProperties.h>
+#import <ImageIO/CGImageSource.h>
 #import <Onyx2D/O2ImageDestination.h>
 #import <Onyx2D/O2ImageSource.h>
 #import <Onyx2D/O2BitmapContext.h>
@@ -160,14 +161,42 @@ void CGImageDestinationAddImage(CGImageDestinationRef self,CGImageRef image,CFDi
    O2ImageDestinationAddImage((O2ImageDestinationRef)self,(O2ImageRef)image,properties);
 }
 
+// One key of the given properties over those of the source: kCFNull removes it (the documentation of
+// CGImageDestinationAddImageFromSource), a dictionary over a dictionary is merged the same way, anything else replaces.
+static void mergeProperty(const void *key, const void *value, void *context) {
+   CFMutableDictionaryRef result=(CFMutableDictionaryRef)context;
+   CFTypeRef old=CFDictionaryGetValue(result,key);
+   if (value==kCFNull) {
+      CFDictionaryRemoveValue(result,key);
+   } else if (old!=NULL && CFGetTypeID(old)==CFDictionaryGetTypeID() && CFGetTypeID(value)==CFDictionaryGetTypeID()) {
+      CFMutableDictionaryRef merged=CFDictionaryCreateMutableCopy(NULL,0,(CFDictionaryRef)old);
+      CFDictionaryApplyFunction((CFDictionaryRef)value,mergeProperty,merged);
+      CFDictionarySetValue(result,key,merged);
+      CFRelease(merged);
+   } else {
+      CFDictionarySetValue(result,key,value);
+   }
+}
+
+// The image keeps the properties it has in its source, changed by those given.
 void CGImageDestinationAddImageFromSource(CGImageDestinationRef self,CGImageSourceRef imageSource,size_t index,CFDictionaryRef properties) {
+   CFDictionaryRef original=imageSource!=NULL?CGImageSourceCopyPropertiesAtIndex(imageSource,index,NULL):NULL;
+   CFMutableDictionaryRef merged=original!=NULL?CFDictionaryCreateMutableCopy(NULL,0,original):
+      CFDictionaryCreateMutable(NULL,0,&kCFTypeDictionaryKeyCallBacks,&kCFTypeDictionaryValueCallBacks);
+   if (original!=NULL) {
+      CFRelease(original);
+   }
+   if (properties!=NULL) {
+      CFDictionaryApplyFunction(properties,mergeProperty,merged);
+   }
    if (maxPixelSizeLimit(properties)!=0) {
       O2ImageRef image=O2ImageSourceCreateImageAtIndex((O2ImageSourceRef)imageSource,index,NULL);
-      CGImageDestinationAddImage(self,(CGImageRef)image,properties);
+      CGImageDestinationAddImage(self,(CGImageRef)image,merged);
       O2ImageRelease(image);
-      return;
+   } else {
+      O2ImageDestinationAddImageFromSource((O2ImageDestinationRef)self,(O2ImageSourceRef)imageSource,index,merged);
    }
-   O2ImageDestinationAddImageFromSource((O2ImageDestinationRef)self,(O2ImageSourceRef)imageSource,index,properties);
+   CFRelease(merged);
 }
 
 

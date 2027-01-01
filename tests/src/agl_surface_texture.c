@@ -291,6 +291,12 @@ static void redraw(AGLContext source, AGLContext reader, float r, float g, float
 
 static void flushSource(AGLContext source) { glFlush(); }
 
+static void swapAndFinishSource(AGLContext source)
+{
+	aglSwapBuffers(source);
+	glFinish();
+}
+
 static int quadIs(int r, int g, int b)
 {
 	drawQuad(GL_TEXTURE_RECTANGLE_EXT, 256, 128);
@@ -330,6 +336,10 @@ static void followsSource(WindowRef window, AGLPixelFormat pf, int share)
 	redraw(source, reader, 0, 0, 1, aglSwapBuffers);
 	glBindTexture(GL_TEXTURE_RECTANGLE_EXT, textures[0]);
 	CHECK(quadIs(0, 0, 255));
+	// and finished after the swap, when the back buffer holds no frame
+	redraw(source, reader, 0, 1, 1, swapAndFinishSource);
+	glBindTexture(GL_TEXTURE_RECTANGLE_EXT, textures[0]);
+	CHECK(quadIs(0, 255, 255));
 	CHECK(glGetError() == GL_NO_ERROR);
 	CHECK(textureSizeIs(GL_TEXTURE_RECTANGLE_EXT, 256, 128));
 

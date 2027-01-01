@@ -10,6 +10,21 @@
 #define REMINDERKIT_EXPORT __attribute__((visibility("default")))
 #endif
 
+typedef enum REMLocalizedTimeOfDay : NSInteger {
+    REMLocalizedTimeOfDayMorning = 0,
+    REMLocalizedTimeOfDayAfternoon = 1,
+    REMLocalizedTimeOfDayEvening = 2,
+    REMLocalizedTimeOfDayNight = 3
+} REMLocalizedTimeOfDay;
+
+typedef enum REMErrorCode : NSInteger {
+    REMErrorCodeInternalError = -1,
+    REMErrorCodeObjectNotFound = -2,
+    REMErrorCodeInvalidParameter = -3,
+    REMErrorCodeNoSuchObject = -4,
+    REMErrorCodeCancelled = -5
+} REMErrorCode;
+
 REMINDERKIT_EXPORT extern NSString * const CompletedRemindersCount;
 REMINDERKIT_EXPORT extern NSString * const CompletedRemindersCountInList;
 REMINDERKIT_EXPORT extern NSString * const CustomSmartListsCount;

@@ -171,3 +171,63 @@ public final class LRUCache<Key: Hashable, Value> {
 		return values[key]
 	}
 }
+
+// GUESS: binary serialization protocols inferred from WeatherDaemon conformances.
+public protocol BinaryDecodable {
+	static func read(from data: inout Data) throws -> Self
+}
+
+public protocol BinaryEncodable {
+	func write(to data: inout Data) throws
+}
+
+// GUESS: concise structured description protocols inferred from WeatherCore conformances.
+public protocol ShortDescriptionType {
+	func describe(withIndentation indentation: Int) -> String
+}
+
+public struct ShortDescription<A>: ShortDescriptionType {
+	private static var maxDepth: Int { 32 }
+
+	private let name: String?
+	private let fields: [String: Any]
+
+	public init(name: String? = nil, _ fields: [String: Any]) {
+		self.name = name
+		self.fields = fields
+	}
+
+	public func describe(withIndentation indentation: Int) -> String {
+		let level = min(max(0, indentation), Self.maxDepth)
+		let pad = String(repeating: "  ", count: level)
+		let header = name ?? String(describing: A.self)
+		if indentation >= Self.maxDepth {
+			return "\(pad)\(header)(...)"
+		}
+		if fields.isEmpty {
+			return "\(pad)\(header)()"
+		}
+		let parts = fields.sorted { $0.key < $1.key }.map { (key, raw) -> String in
+			let rendered: String
+			if let nested = raw as? ShortDescriptionType {
+				rendered = nested.describe(withIndentation: level + 1)
+			} else if let describable = raw as? ShortDescribable {
+				rendered = describable.shortDescription.describe(withIndentation: level + 1)
+			} else {
+				rendered = String(describing: raw)
+			}
+			return "\(key): \(rendered)"
+		}
+		return "\(pad)\(header)(\(parts.joined(separator: ", ")))"
+	}
+}
+
+public protocol ShortDescribable: CustomStringConvertible {
+	var shortDescription: ShortDescriptionType { get }
+}
+
+public extension ShortDescribable {
+	var description: String {
+		shortDescription.describe(withIndentation: 0)
+	}
+}

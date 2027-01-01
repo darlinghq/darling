@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/shm.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #include "emu/emu_guest_alloc32.h"
@@ -529,6 +530,48 @@ static void test_host_convention(void)
 		munmap(high, 4096);
 }
 
+// System V shared memory: attached in the window, given back by shmdt, and only as far as the segment still reaches.
+static void test_shared_memory(void)
+{
+	struct emu_guest_space32 sp;
+	uint32_t size = 0;
+	window(&sp, 16);
+	const int id = shmget(IPC_PRIVATE, 2 * unit, IPC_CREAT | 0600);
+	check(id >= 0, "a segment is created");
+	if (id < 0)
+		return;
+	long a = emu_guest32_shmat(&sp, id, 0, 0, &size);
+	check(a == (long)(sp.window_hi - 2 * unit) && size == 2 * U, "a segment is attached where a mapping would go");
+	long b = emu_guest32_shmat(&sp, id, (uint32_t)sp.window_lo + 5, SHM_RND, &size);
+	check(b == (long)sp.window_lo, "SHM_RND rounds the address down");
+	check(emu_guest32_shmat(&sp, id, (uint32_t)sp.window_lo + 5, 0, &size) == -EINVAL, "without it the address is EINVAL");
+	check(emu_guest32_shmat(&sp, id, (uint32_t)a, 0, &size) == -EINVAL, "an address in use is EINVAL");
+	check(emu_guest32_shmat(&sp, id, (uint32_t)a, SHM_REMAP, &size) == -EINVAL, "SHM_REMAP is not supported");
+	check(sp.attached_count == 2, "both are known");
+	if (is_error(a) || is_error(b)) {
+		shmctl(id, IPC_RMID, NULL);
+		return;
+	}
+	*(volatile int*)a = 5;
+	check(*(volatile int*)b == 5, "they show the same memory");
+	check(emu_guest32_shmdt(&sp, (uint32_t)b, &size) == 0 && size == 2 * U, "shmdt gives the segment back");
+	check(emu_guest32_shmdt(&sp, (uint32_t)b, &size) == -EINVAL, "only once");
+	check(emu_guest32_mmap(&sp, (uint32_t)b, U, PROT_RW, ANON | MAP_FIXED_NOREPLACE, -1, 0) == b, "its place is free");
+	check(emu_guest32_shmdt(&sp, (uint32_t)b, &size) == -EINVAL, "a mapping is not a segment");
+
+	const uint32_t second = (uint32_t)a + U;
+	emu_guest32_mmap(&sp, second, U, PROT_RW, ANON | MAP_FIXED, -1, 0);
+	*(volatile int*)(uintptr_t)second = 7;
+	check(emu_guest32_shmdt(&sp, (uint32_t)a, &size) == 0 && size == U && *(volatile int*)(uintptr_t)second == 7 &&
+		emu_guest32_munmap(&sp, second, U) == 0, "shmdt leaves what was mapped over the end of the segment");
+	a = emu_guest32_shmat(&sp, id, 0, 0, &size);
+	check(!is_error(a) && emu_guest32_munmap(&sp, (uint32_t)a, 2 * U) == 0 && sp.attached_count == 0,
+		"munmap of a whole segment forgets it");
+	shmctl(id, IPC_RMID, NULL);
+	check(emu_guest32_shmat(&sp, id, 0, 0, &size) == -EINVAL, "a removed segment is EINVAL");
+	free(sp.attached);
+}
+
 int main(void)
 {
 	long page = sysconf(_SC_PAGESIZE);
@@ -549,6 +592,7 @@ int main(void)
 	test_guest_pieces_remapped();
 	test_unusable_hint();
 	test_host_convention();
+	test_shared_memory();
 	if (failures) {
 		printf("%d check(s) failed\n", failures);
 		return 1;

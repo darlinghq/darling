@@ -21,4 +21,9 @@
 
 @interface AVCaptureAudioChannel : NSObject
 
+@property(nonatomic, readonly) float averagePowerLevel;
+@property(nonatomic, readonly) float peakHoldLevel;
+@property(nonatomic) float volume;
+@property(nonatomic, getter=isEnabled) BOOL enabled;
+
 @end

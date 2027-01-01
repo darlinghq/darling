@@ -3,17 +3,30 @@
 #include <cstdint>
 #include <cstring>
 
+static UInt8 g_kbdType;
+static UInt8 g_kbdLast;
+
 UInt8 LMGetKbdType(void)
 {
-	return 0;
+	return g_kbdType;
 }
 
 UInt8 LMGetKbdLast(void)
 {
-	// There is only one logical keyboard, so the last keyboard used is
-	// always of the current keyboard type.
-	return LMGetKbdType();
+	return g_kbdLast;
 }
+
+#if !__LP64__
+void LMSetKbdType(UInt8 value)
+{
+	g_kbdType = value;
+}
+
+void LMSetKbdLast(UInt8 value)
+{
+	g_kbdLast = value;
+}
+#endif
 
 // Characters (Mac Roman) that the US layout produces on each virtual key, per modifier layer.
 // `plain` holds the unshifted and shifted characters (letters in lower case; test characters

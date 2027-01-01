@@ -112,9 +112,20 @@
 /* The view comes from the controller's nib (its storyboard's view nib, the
  * nib named by nibName, or the nib named after its class); without one it
  * is an empty view the size of the main screen. */
+/* These controllers make their view themselves. */
+static BOOL makesOwnView(UIViewController *controller)
+{
+	// QUIRK: they never look for an interface file, neither one named at creation nor one
+	// with the name of their class. Not documented. Evidence: black-box observation on
+	// macOS 26.7.3 (tier 2), probe mac-probes/uikit-container-controllers-nib.m.
+	// Test: uikit_tab_bar_controller_load.
+	return [controller isKindOfClass:[UITabBarController class]] || [controller isKindOfClass:[UINavigationController class]]
+	    || [controller isKindOfClass:[UISplitViewController class]] || [controller isKindOfClass:[UIPageViewController class]];
+}
+
 - (void)loadView
 {
-	if ([self _loadViewFromNib])
+	if (!makesOwnView(self) && [self _loadViewFromNib])
 		return;
 	[self setView:[[UIView alloc] initWithFrame:[[UIScreen mainScreen] bounds]]];
 }

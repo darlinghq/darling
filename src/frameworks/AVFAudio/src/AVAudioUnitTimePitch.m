@@ -1,7 +1,7 @@
 /*
  This file is part of Darling.
 
- Copyright (C) 2025 Darling Developers
+ Copyright (C) 2025-2026 Darling Developers
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -18,18 +18,21 @@
 */
 
 #import <AVFAudio/AVAudioUnitTimePitch.h>
-#import "AVFAudioStub.h"
 
 @implementation AVAudioUnitTimePitch
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
-{
-    return AVAudioStubSignature(aSelector);
-}
+@synthesize rate = _rate;
+@synthesize pitch = _pitch;
+@synthesize overlap = _overlap;
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation
+- (instancetype)init
 {
-    NSLog(@"Stub called: %@ in %@", NSStringFromSelector([anInvocation selector]), [self class]);
+    if (!(self = [super init]))
+        return nil;
+    _rate = 1.0f;
+    _pitch = 0.0f;
+    _overlap = 8.0f;
+    return self;
 }
 
 @end

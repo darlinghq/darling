@@ -22,6 +22,7 @@
 #include <CoreMedia/CMSampleBuffer.h>
 #import <AVFoundation/AVCaptureOutput.h>
 #import <AVFoundation/AVCaptureConnection.h>
+#import <AVFoundation/AVMediaFormat.h>
 
 @protocol AVCaptureAudioDataOutputSampleBufferDelegate <NSObject>
 @optional
@@ -34,6 +35,7 @@
 
 @property(nonatomic, assign, readonly) id<AVCaptureAudioDataOutputSampleBufferDelegate> sampleBufferDelegate;
 @property(nonatomic, readonly) dispatch_queue_t sampleBufferDelegateQueue;
-@property(nonatomic, copy) NSDictionary<NSString *, id> *audioSettings;
+@property(nonatomic, copy, nullable) NSDictionary<NSString *, id> *audioSettings;
+- (nullable NSDictionary<NSString *, id> *)recommendedAudioSettingsForAssetWriterWithOutputFileType:(AVFileType _Nonnull)outputFileType API_AVAILABLE(macos(10.9));
 
 @end

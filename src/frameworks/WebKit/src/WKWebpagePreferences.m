@@ -21,10 +21,9 @@
 // component: they keep what a program sets.
 
 #import <Foundation/Foundation.h>
+#import <WebKit/WKWebpagePreferences.h>
 #import <objc/runtime.h>
 #include <string.h>
-
-typedef NSInteger WKContentMode;
 
 @interface WKContentWorld : NSObject {
     NSString *_name;
@@ -225,68 +224,87 @@ static NSArray *copiesOf(NSArray *headers)
     return copies;
 }
 
-@interface WKWebpagePreferences : NSObject <NSCopying> {
-    WKContentMode _preferredContentMode;
-    BOOL _allowsContentJavaScript;
-    NSArray *_customHeaderFields;
-}
-@end
+static char contentModeKey, javaScriptDisabledKey, customHeadersKey, lockdownKey, HTTPSPolicyKey;
+#ifdef DARLING_WEBKIT_UIKIT
+static char securityModeKey;
+#endif
 
 @implementation WKWebpagePreferences
 
-- (instancetype)init
-{
-    if ((self = [super init])) {
-        _allowsContentJavaScript = YES;
-    }
-    return self;
-}
-
-- (void)dealloc
-{
-    [_customHeaderFields release];
-    [super dealloc];
-}
-
 - (WKContentMode)preferredContentMode
 {
-    return _preferredContentMode;
+    return [objc_getAssociatedObject(self, &contentModeKey) integerValue];
 }
 
 - (void)setPreferredContentMode:(WKContentMode)mode
 {
-    _preferredContentMode = mode;
+    objc_setAssociatedObject(self, &contentModeKey, [NSNumber numberWithInteger:mode], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
 - (BOOL)allowsContentJavaScript
 {
-    return _allowsContentJavaScript;
+    return ![objc_getAssociatedObject(self, &javaScriptDisabledKey) boolValue];
 }
 
 - (void)setAllowsContentJavaScript:(BOOL)allows
 {
-    _allowsContentJavaScript = allows;
+    objc_setAssociatedObject(self, &javaScriptDisabledKey, [NSNumber numberWithBool:!allows], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
-// Kept, not sent: no page load here asks for them.
+- (BOOL)isLockdownModeEnabled
+{
+    return [objc_getAssociatedObject(self, &lockdownKey) boolValue];
+}
+
+- (void)setLockdownModeEnabled:(BOOL)enabled
+{
+    objc_setAssociatedObject(self, &lockdownKey, [NSNumber numberWithBool:enabled], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+- (WKWebpagePreferencesUpgradeToHTTPSPolicy)preferredHTTPSNavigationPolicy
+{
+    return [objc_getAssociatedObject(self, &HTTPSPolicyKey) integerValue];
+}
+
+- (void)setPreferredHTTPSNavigationPolicy:(WKWebpagePreferencesUpgradeToHTTPSPolicy)policy
+{
+    objc_setAssociatedObject(self, &HTTPSPolicyKey, [NSNumber numberWithInteger:policy], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+#ifdef DARLING_WEBKIT_UIKIT
+- (WKSecurityRestrictionMode)securityRestrictionMode
+{
+    return [objc_getAssociatedObject(self, &securityModeKey) integerValue];
+}
+
+- (void)setSecurityRestrictionMode:(WKSecurityRestrictionMode)mode
+{
+    objc_setAssociatedObject(self, &securityModeKey, [NSNumber numberWithInteger:mode], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+#endif
+
 - (NSArray *)_customHeaderFields
 {
-    return copiesOf(_customHeaderFields);
+    return copiesOf(objc_getAssociatedObject(self, &customHeadersKey));
 }
 
 - (void)_setCustomHeaderFields:(NSArray *)fields
 {
-    NSArray *copies = [copiesOf(fields) retain];
-    [_customHeaderFields release];
-    _customHeaderFields = copies;
+    objc_setAssociatedObject(self, &customHeadersKey, copiesOf(fields), OBJC_ASSOCIATION_COPY_NONATOMIC);
 }
 
 - (id)copyWithZone:(NSZone *)zone
 {
     WKWebpagePreferences *copy = [[[self class] allocWithZone:zone] init];
-    copy->_preferredContentMode = _preferredContentMode;
-    copy->_allowsContentJavaScript = _allowsContentJavaScript;
-    [copy _setCustomHeaderFields:_customHeaderFields];
+    const void *keys[] = { &contentModeKey, &javaScriptDisabledKey, &lockdownKey, &HTTPSPolicyKey,
+#ifdef DARLING_WEBKIT_UIKIT
+        &securityModeKey,
+#endif
+    };
+    for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); ++i) {
+        objc_setAssociatedObject(copy, keys[i], objc_getAssociatedObject(self, keys[i]), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    [copy _setCustomHeaderFields:objc_getAssociatedObject(self, &customHeadersKey)];
     return copy;
 }
 

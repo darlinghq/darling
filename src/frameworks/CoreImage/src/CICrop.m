@@ -24,6 +24,7 @@
 #import <CoreImage/CIVector.h>
 #import <darling-stub-forwarding.h>
 #import "CIImageNode.h"
+#import "CIFilterSupport.h"
 
 @implementation CICrop
 
@@ -34,11 +35,11 @@
 - (NSDictionary *) _classAttributes {
     return [NSDictionary dictionaryWithObjectsAndKeys:
         @"Crop", kCIAttributeFilterDisplayName,
-        [NSArray arrayWithObjects: kCICategoryGeometryAdjustment, kCICategoryVideo, kCICategoryStillImage, kCICategoryBuiltIn, nil], kCIAttributeFilterCategories,
+        [NSArray arrayWithObjects: kCICategoryBuiltIn, kCICategoryGeometryAdjustment, kCICategoryHighDynamicRange, kCICategoryStillImage, kCICategoryVideo, nil], kCIAttributeFilterCategories,
         @"10.4", kCIAttributeFilterAvailable_Mac,
         @"5", kCIAttributeFilterAvailable_iOS,
         [NSDictionary dictionaryWithObjectsAndKeys: @"CIImage", kCIAttributeClass, @"Image", kCIAttributeDisplayName, kCIAttributeTypeImage, kCIAttributeType, nil], @"inputImage",
-        [NSDictionary dictionaryWithObjectsAndKeys: @"CIVector", kCIAttributeClass, @"Rectangle", kCIAttributeDisplayName, [CIVector vectorWithCGRect: CGRectInfinite], kCIAttributeDefault, kCIAttributeTypeRectangle, kCIAttributeType, [CIVector vectorWithCGRect: CGRectInfinite], kCIAttributeIdentity, nil], @"inputRectangle",
+        [NSDictionary dictionaryWithObjectsAndKeys: @"CIVector", kCIAttributeClass, [CIVector vectorWithCGRect: CGRectInfinite], kCIAttributeDefault, @"Rectangle", kCIAttributeDisplayName, [CIVector vectorWithCGRect: CGRectInfinite], kCIAttributeIdentity, kCIAttributeTypeRectangle, kCIAttributeType, nil], @"inputRectangle",
         nil];
 }
 

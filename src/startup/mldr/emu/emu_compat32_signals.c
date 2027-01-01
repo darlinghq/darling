@@ -417,21 +417,29 @@ static void set_context_mask(ucontext_t* uc, uint64_t m)
 	memcpy(&uc->uc_sigmask, &m, sizeof(m));
 }
 
+// A signal for what the thread itself just did. Many of them have a code of their own; a general protection fault (an
+// address that is not canonical, a misaligned SSE operand) and int3 come with SI_KERNEL. Nobody can send either.
 static bool is_fault(int sig, const siginfo_t* info)
 {
 	return (sig == SIGSEGV || sig == SIGBUS || sig == SIGILL || sig == SIGFPE || sig == SIGTRAP)
-		&& info->si_code > 0 && info->si_code < LINUX_SI_KERNEL;
+		&& info->si_code > 0 && info->si_code <= LINUX_SI_KERNEL;
 }
 
-// The default action, applied by the kernel: a fault happens again when the handler returns; any other signal is
-// sent again, and arrives when the handler returns.
-static void take_default_action(int sig, ucontext_t* uc, bool fault)
+// Whether returning to the interrupted code raises the signal again. Traps are reported after the instruction.
+static bool fault_repeats(int sig, const siginfo_t* info)
+{
+	return sig != SIGTRAP && is_fault(sig, info);
+}
+
+// The default action, applied by the kernel: a fault that repeats happens again when the handler returns; any other
+// signal is sent again, and arrives when the handler returns.
+static void take_default_action(int sig, ucontext_t* uc, bool repeats)
 {
 	struct kernel_sigaction dfl;
 	memset(&dfl, 0, sizeof(dfl));
 	SYS(SYS_rt_sigaction, sig, &dfl, 0, 8);
 	set_context_mask(uc, context_mask(uc) & ~SIGBIT(sig));
-	if (!fault)
+	if (!repeats)
 		SYS(SYS_tgkill, SYS(SYS_getpid, 0), SYS(SYS_gettid, 0), sig);
 }
 
@@ -751,7 +759,7 @@ static void deliver_in_guest(struct emu_compat32_thread* t, int sig, siginfo_t* 
 	if (a.handler == GUEST_SIG_IGN)
 		return; // ignored since the signal was sent
 	if (a.handler == GUEST_SIG_DFL) {
-		take_default_action(sig, uc, is_fault(sig, info));
+		take_default_action(sig, uc, fault_repeats(sig, info));
 		return;
 	}
 	const uint64_t kernel_mask = context_mask(uc);
@@ -807,7 +815,7 @@ void emu_compat32_signal_handler(int sig, siginfo_t* info, void* ucv, struct emu
 	} else if (t && cs == emu_compat32_code32_sel) {
 		deliver_in_guest(t, sig, info, uc);
 	} else if (is_fault(sig, info)) {
-		take_default_action(sig, uc, true);
+		take_default_action(sig, uc, fault_repeats(sig, info));
 	} else {
 		const struct guest_action a = load_action(sig);
 		if (a.handler == GUEST_SIG_DFL)

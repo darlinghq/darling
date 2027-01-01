@@ -155,6 +155,12 @@ class UnitsMatchCmake(unittest.TestCase):
         self.assertEqual([d for d in sorted(added) if not ci.inside(d, keyed)], [])
         self.assertLessEqual({"src/libmis", "tools/macfork"}, set(self.cfg["units"]["rest"]["paths"]))
 
+    def test_the_toolchain_unit_packs_every_prebuilt_tool_that_the_configure_asks_for(self):
+        text = open(os.path.join(self.ROOT, "src", "CMakeLists.txt")).read()
+        asked = re.search(r"foreach\(tool\n(.*?)\)\n\t\t\tif \(NOT EXISTS", text, re.S).group(1)
+        asked = [t.replace("${APPLE_TARGET_TRIPLET_PRIMARY}", "{t}") for t in asked.split()]
+        self.assertEqual(sorted(asked), sorted(ci.HOST_TOOLS))
+
     def test_both_units_of_the_core_have_its_directories_in_their_key(self):
         paths = self.cfg["units"]["sysroot"]["paths"]
         self.assertEqual(paths, self.cfg["units"]["core-install"]["paths"])

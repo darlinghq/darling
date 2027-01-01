@@ -20,5 +20,8 @@
 #include <Foundation/Foundation.h>
 
 @interface WKBackForwardListItem : NSObject
-
+- (instancetype)init NS_UNAVAILABLE;
+@property (readonly, copy) NSURL *URL;
+@property (nullable, readonly, copy) NSString *title;
+@property (readonly, copy) NSURL *initialURL;
 @end

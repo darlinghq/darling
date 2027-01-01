@@ -19,6 +19,10 @@
 /* Modal presentation: the part of UIViewController that relates a presenting
  * controller to the one it presents. */
 #import "UIKitPrivate.h"
+#include <crt_externs.h>
+#include <mach-o/loader.h>
+/* As in UIBars.m. */
+extern uint32_t dyld_get_sdk_version(const struct mach_header *header);
 #import <objc/runtime.h>
 
 @interface _UIViewControllerPresentation : NSObject {
@@ -37,12 +41,22 @@
 }
 @end
 
+/* What the automatic style, the documented default, stands for: a form sheet, as read from a Mac Catalyst process on macOS
+ * 27.3.  Before iOS 18 it was a page sheet on iOS
+ * (https://developer.apple.com/documentation/uikit/uimodalpresentationstyle/automatic).
+ * GUESS: the SDK that the program was built with decides. */
+static UIModalPresentationStyle defaultStyle(void)
+{
+	if (_UIKitIsIOS() && dyld_get_sdk_version((const struct mach_header *)_NSGetMachExecuteHeader()) < 0x120000)
+		return UIModalPresentationPageSheet;
+	return UIModalPresentationFormSheet;
+}
+
 @implementation _UIViewControllerPresentation
 - (instancetype)init
 {
-	/* The default read from a Mac Catalyst process on macOS 27.3. */
 	if ((self = [super init]))
-		_style = UIModalPresentationFormSheet;
+		_style = defaultStyle();
 	return self;
 }
 @end
@@ -54,6 +68,10 @@ static _UIViewControllerPresentation *state(UIViewController *controller)
 	_UIViewControllerPresentation *info = objc_getAssociatedObject(controller, presentationKey);
 	if (info == nil) {
 		info = [[_UIViewControllerPresentation alloc] init];
+		/* The documentation names the navigation controller as one that starts with YES. The tab bar controller is the only
+		 * other one (black-box observation on macOS 27.3, Mac Catalyst). Test: tests/src/uikit_presentation_context.m */
+		info->_definesContext = [controller isKindOfClass:[UINavigationController class]]
+		                        || [controller isKindOfClass:[UITabBarController class]];
 		objc_setAssociatedObject(controller, presentationKey, info, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 	}
 	return info;
@@ -193,6 +211,14 @@ static _UIViewControllerPresentation *state(UIViewController *controller)
 	state(context)->_presented = presented;
 	[presented loadViewIfNeeded];
 	[controller _presentAnimated:animated source:self completion:completion];
+}
+
+- (void)_presentationContextDidLayOut
+{
+	/* Every controller comes here at each layout; most never present anything. */
+	_UIViewControllerPresentation *info = objc_getAssociatedObject(self, presentationKey);
+	if (info != nil && info->_presented != nil)
+		[state(info->_presented)->_controller _presentingViewDidLayOut];
 }
 
 - (void)_didEndPresentation
