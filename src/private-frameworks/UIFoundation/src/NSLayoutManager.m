@@ -331,6 +331,31 @@ static BOOL usesScreenFontsByDefault(void) {
     return dyld_get_program_sdk_version() < 0x000a0800;
 }
 
+// Keys of our own: those of -initWithCoder: have none for the settings. Written when the value is not the default.
+static NSString *const kUsesFontLeadingKey = @"DarlingUsesFontLeading";
+static NSString *const kShowsInvisiblesKey = @"DarlingShowsInvisibleCharacters";
+static NSString *const kShowsControlsKey = @"DarlingShowsControlCharacters";
+static NSString *const kNonContiguousKey = @"DarlingAllowsNonContiguousLayout";
+static NSString *const kDefaultHyphenationKey = @"DarlingUsesDefaultHyphenation";
+static NSString *const kHyphenationFactorKey = @"DarlingHyphenationFactor";
+static NSString *const kScreenFontsKey = @"DarlingUsesScreenFonts";
+static NSString *const kAttachmentScalingKey = @"DarlingDefaultAttachmentScaling";
+
+- (void) _darlingDecodeSettings: (NSCoder *) coder {
+    // A missing key reads as NO, which is the default of these.
+    _usesFontLeading = [coder decodeBoolForKey: kUsesFontLeadingKey];
+    _showsInvisibleCharacters = [coder decodeBoolForKey: kShowsInvisiblesKey];
+    _showsControlCharacters = [coder decodeBoolForKey: kShowsControlsKey];
+    _allowsNonContiguousLayout = [coder decodeBoolForKey: kNonContiguousKey];
+    _usesDefaultHyphenation = [coder decodeBoolForKey: kDefaultHyphenationKey];
+    if ([coder containsValueForKey: kHyphenationFactorKey])
+        [_typesetter setHyphenationFactor: [coder decodeFloatForKey: kHyphenationFactorKey]];
+    if ([coder containsValueForKey: kScreenFontsKey])
+        _doesNotUseScreenFonts = ![coder decodeBoolForKey: kScreenFontsKey];
+    if ([coder containsValueForKey: kAttachmentScalingKey])
+        _defaultAttachmentScaling = [coder decodeIntegerForKey: kAttachmentScalingKey];
+}
+
 - initWithCoder: (NSCoder *) coder {
     if ([coder allowsKeyedCoding]) {
         NSKeyedUnarchiver *keyed = (NSKeyedUnarchiver *) coder;
@@ -366,6 +391,7 @@ static BOOL usesScreenFontsByDefault(void) {
         _rectCacheCapacity = 16;
         _rectCacheCount = 0;
         _rectCache = NSZoneMalloc(NULL, sizeof(NSRect) * _rectCacheCapacity);
+        [self _darlingDecodeSettings: coder];
     } else {
         [NSException raise: NSInvalidArgumentException
                     format: @"-[%@ %s] is not implemented for coder %@",
@@ -375,7 +401,7 @@ static BOOL usesScreenFontsByDefault(void) {
 }
 
 // The keys -initWithCoder: reads. The containers and the storage are written once each, however many objects lead to
-// them. It has no key for the layout manager's own settings, so those are not kept.
+// them.
 - (void) encodeWithCoder: (NSCoder *) coder {
     if (![coder allowsKeyedCoding])
         [NSException raise: NSInvalidArgumentException
@@ -384,6 +410,23 @@ static BOOL usesScreenFontsByDefault(void) {
     [coder encodeObject: _textStorage forKey: @"NSTextStorage"];
     [coder encodeConditionalObject: _delegate forKey: @"NSDelegate"];
     [coder encodeObject: _textContainers forKey: @"NSTextContainers"];
+
+    if (_usesFontLeading)
+        [coder encodeBool: YES forKey: kUsesFontLeadingKey];
+    if (_showsInvisibleCharacters)
+        [coder encodeBool: YES forKey: kShowsInvisiblesKey];
+    if (_showsControlCharacters)
+        [coder encodeBool: YES forKey: kShowsControlsKey];
+    if (_allowsNonContiguousLayout)
+        [coder encodeBool: YES forKey: kNonContiguousKey];
+    if (_usesDefaultHyphenation)
+        [coder encodeBool: YES forKey: kDefaultHyphenationKey];
+    if ([self hyphenationFactor] != 0)
+        [coder encodeFloat: [self hyphenationFactor] forKey: kHyphenationFactorKey];
+    if ([self usesScreenFonts] != usesScreenFontsByDefault())
+        [coder encodeBool: [self usesScreenFonts] forKey: kScreenFontsKey];
+    if (_defaultAttachmentScaling != NSImageScaleNone)
+        [coder encodeInteger: _defaultAttachmentScaling forKey: kAttachmentScalingKey];
 }
 
 - init {

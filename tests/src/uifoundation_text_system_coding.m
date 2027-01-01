@@ -9,6 +9,12 @@
 #import <AppKit/AppKit.h>
 #include <stdio.h>
 
+// Implemented by UIFoundation, not declared by the AppKit header here.
+@interface NSLayoutManager (Hyphenation)
+- (float) hyphenationFactor;
+- (void) setHyphenationFactor: (float) factor;
+@end
+
 static int failures;
 static void expect(BOOL ok, const char *what)
 {
@@ -212,6 +218,43 @@ static void test_archive_from_a_container(void)
     expectSameSystem(manager, [copy layoutManager], "second container");
 }
 
+// Settings that only keys of our own carry.
+static void test_settings_of_our_own_keys(void)
+{
+    NSTextStorage *storage = styledStorage();
+    NSLayoutManager *manager = textSystem(storage);
+    NSTextContainer *container = [[manager textContainers] objectAtIndex: 0];
+    [container setContainerSize: NSMakeSize(120, 400)];
+    [container setLineFragmentPadding: 0];
+    [container setMaximumNumberOfLines: 3];
+    [container setLineBreakMode: NSLineBreakByTruncatingTail];
+    [manager setUsesFontLeading: YES];
+    [manager setShowsInvisibleCharacters: YES];
+    [manager setShowsControlCharacters: YES];
+    [manager setAllowsNonContiguousLayout: YES];
+    [manager setUsesDefaultHyphenation: YES];
+    [manager setHyphenationFactor: 0.5];
+    [manager setUsesScreenFonts: ![manager usesScreenFonts]];
+    [manager setDefaultAttachmentScaling: NSImageScaleProportionallyDown];
+    NSTextContainer *wide = [[manager textContainers] objectAtIndex: 1];
+    [wide setContainerSize: NSMakeSize(CGFLOAT_MAX, CGFLOAT_MAX)];
+
+    NSArray *copies = roundTrip(@[ storage, manager ]);
+    NSLayoutManager *copy = [copies objectAtIndex: 1];
+    NSTextContainer *other = [[copy textContainers] objectAtIndex: 0];
+    expect(NSEqualSizes([other containerSize], NSMakeSize(120, 400)) && [other lineFragmentPadding] == 0 &&
+                   [other maximumNumberOfLines] == 3 && [other lineBreakMode] == NSLineBreakByTruncatingTail,
+           "container height, padding, line limit and line break mode survive");
+    expect([copy usesFontLeading] && [copy showsInvisibleCharacters] && [copy showsControlCharacters] &&
+                   [copy allowsNonContiguousLayout] && [copy usesDefaultHyphenation] && [copy hyphenationFactor] == 0.5f &&
+                   [copy usesScreenFonts] == [manager usesScreenFonts] &&
+                   [copy defaultAttachmentScaling] == NSImageScaleProportionallyDown,
+           "layout manager settings survive");
+    expect(NSEqualSizes([[[copy textContainers] objectAtIndex: 1] containerSize], NSMakeSize(CGFLOAT_MAX, CGFLOAT_MAX)),
+           "an unlimited size stays finite");
+    expect(NSEqualRects(usedRect(container), usedRect(other)), "a limited container lays out to the same used rect");
+}
+
 static void run(void (*test)(void), const char *name)
 {
     @autoreleasepool {
@@ -230,6 +273,7 @@ int main(void)
     run(test_storage_decodes_the_run_table, "test_storage_decodes_the_run_table raised");
     run(test_archive_from_the_layout_manager, "test_archive_from_the_layout_manager raised");
     run(test_archive_from_a_container, "test_archive_from_a_container raised");
+    run(test_settings_of_our_own_keys, "test_settings_of_our_own_keys raised");
     if (failures)
         printf("FAILED %d\n", failures);
     else
