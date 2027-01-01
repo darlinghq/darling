@@ -474,6 +474,17 @@ target_link_libraries(test_classic_menus_handles PRIVATE classic_mem classic_glu
 add_test(NAME classic_menus_handles COMMAND test_classic_menus_handles)
 set_tests_properties(classic_menus_handles PROPERTIES TIMEOUT 120)
 classic_window_test(menus_handles)
+# InitGraf, the global width table and ParamText (classic_init.c), on the same zone heap and mocks of Darling's QuickDraw.
+add_executable(test_classic_init_handles ${CLASSIC_TESTS}/check_init_handles.c ${CLASSIC_TESTS}/toolbox_mocks.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_init.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_windows.c
+	${CMAKE_CURRENT_SOURCE_DIR}/classic_idle_trace.c)
+target_compile_definitions(test_classic_init_handles PRIVATE CLASSIC_LATE_BIND _GNU_SOURCE)
+target_compile_options(test_classic_init_handles PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_link_options(test_classic_init_handles PRIVATE -pthread)
+target_include_directories(test_classic_init_handles PRIVATE ${CLASSIC_TESTS})
+target_link_libraries(test_classic_init_handles PRIVATE classic_mem classic_glue classic_grafport ${CLASSIC_CFM_LIB})
+add_test(NAME classic_init_handles COMMAND test_classic_init_handles)
+set_tests_properties(classic_init_handles PROPERTIES TIMEOUT 120)
+classic_window_test(init_handles)
 
 # The classic 68k launcher back end (plan task L5, first half).
 # The host adapter that prepares a CFM-68K container over a classic image (plan task C3).
