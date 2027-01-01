@@ -17,6 +17,7 @@ binary was inspected.
 | The three manager protocols are `Sendable`, so that they can be dependencies of intents | guess |
 | Which services `addStocksDependencies` adds; one that the resolver lacks stops the application | guess |
 | Which objects `Assembly` registers as the services, and that containers of a pool share them | guess |
+| `pollForChangesIfNeeded()` | from the imported names |
 | A poll for private data succeeds at once, as there are no changes | guess |
 | Dylib versions `1.0.0`, 64-bit only | guess |
 
