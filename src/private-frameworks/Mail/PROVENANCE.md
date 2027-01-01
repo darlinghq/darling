@@ -60,3 +60,7 @@ In a run of stock Mail that loaded nothing from the shared cache, on 2027-01-01,
 - `-[MFLocalAccount displayName]` answers a name of our own (GUESS).
 - `-[MFLocalAccount username]` and `-[MFLocalAccount hostname]` answer the user of this computer and `localhost` (Rung 4 for the messages, sent in such a run; GUESS for the values).
 - Stub: `-[MFLocalAccount getDefaultEmailAliasDisplayName:emailAddress:]` sets both results to `nil` and answers `NO`. GUESS: the two arguments are `NSString **`, from the `get` convention of the name, and the result is a `BOOL`; the types were not observed.
+
+## Texts (`resources/en.lproj/MailFramework.strings`)
+
+Our own wording for the text behind `MFStringKeyMailboxDisplayFormat`; no Apple strings file was looked at. In a run of stock Mail that loaded nothing from the shared cache, on 2027-01-01, Mail looked it up in the bundle of this framework, in the table `MailFramework`, with no default value (Rung 4). GUESS: the arguments are the account and then the mailbox; in the window title of that run the first was nil and the second the name of the mailbox. Our text shows the mailbox only. A format that skips the first position would read the account in place of the mailbox (`CFString.c` takes no argument for a skipped position), so the text reads it as the field width of the second, which `%@` ignores. The other `MFStringKey` constants have no text here.

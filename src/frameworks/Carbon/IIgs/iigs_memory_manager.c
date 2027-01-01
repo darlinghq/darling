@@ -439,7 +439,7 @@ uint16_t iigs_mm_dispose(struct iigs_mm *mm, uint32_t handle)
 	return 0;
 }
 
-static uint32_t find_handle(const struct iigs_mm *mm, uint32_t address)
+uint32_t iigs_mm_find_handle(const struct iigs_mm *mm, uint32_t address)
 {
 	for (unsigned index = mm->first; index; index = mm->slots[index].next) {
 		const struct iigs_mm_block *block = &mm->slots[index].block;
@@ -702,7 +702,7 @@ uint16_t iigs_mm_call(struct iigs_mm *mm, uint8_t function, uint32_t caller,
 		mm->oom_count = 0;
 		return 0;
 	case 0x02: {
-		unsigned index = slot_index(mm, find_handle(mm, caller));
+		unsigned index = slot_index(mm, iigs_mm_find_handle(mm, caller));
 		if (!index)
 			return IIGS_MM_ID;
 		*result = mm->slots[index].block.owner & 0xf0ffu;
@@ -720,7 +720,7 @@ uint16_t iigs_mm_call(struct iigs_mm *mm, uint8_t function, uint32_t caller,
 		return all(mm, function, (uint16_t)args[0], 0);
 	case 0x25: return all(mm, function, (uint16_t)args[1], (uint16_t)args[0]);
 	case 0x10: return iigs_mm_dispose(mm, args[0]);
-	case 0x1a: *result = find_handle(mm, args[0]); return 0;
+	case 0x1a: *result = iigs_mm_find_handle(mm, args[0]); return 0;
 	case 0x1b: case 0x1c: case 0x1d: case 0x2f:
 		*result = totals(mm, function);
 		return 0;

@@ -234,6 +234,11 @@ endif()
 add_test(NAME mldr_slice_choice COMMAND mldr_slice_choice_test ${mldr_slice_choice_loader})
 set_tests_properties(mldr_slice_choice PROPERTIES SKIP_RETURN_CODE 77)
 
+# Launch Services' choice of what it refuses (LSRunnableSlices.h); plain C, so it is built with these host tests
+add_executable(mldr_ls_runnable_slices_test ${CMAKE_SOURCE_DIR}/tests/mldr/ls_runnable_slices.c)
+target_include_directories(mldr_ls_runnable_slices_test PRIVATE ${CMAKE_SOURCE_DIR}/src/frameworks/CoreServices/src/LaunchServices)
+add_test(NAME mldr_ls_runnable_slices COMMAND mldr_ls_runnable_slices_test)
+
 add_executable(mldr_exec_target_test ${CMAKE_SOURCE_DIR}/tests/mldr/exec_target.c exec_target.c)
 target_include_directories(mldr_exec_target_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME mldr_exec_target COMMAND mldr_exec_target_test)

@@ -24,6 +24,9 @@
 #include <unistd.h>
 #include <stdlib.h>
 #include <getopt.h>
+#include <fcntl.h>
+#include <spawn.h>
+#include <crt_externs.h>
 #include <stdbool.h>
 
 #import <Foundation/NSArray.h>
@@ -31,8 +34,10 @@
 #import <Foundation/NSURL.h>
 #import <AppKit/NSWorkspace.h>
 #include <CoreServices/CoreServices.h>
+#import "../frameworks/CoreServices/src/LaunchServices/LSUnsupportedReason.h"
 
 static void usage(void);
+static void showUnsupportedAlert(NSString* name);
 
 // Whether a name with a folder in it is the path of an application. An application of the classic Mac OS is a single file,
 // without the .app extension (Launch Services Programming Guide: a file of type 'APPL'), so it is asked what it is.
@@ -295,11 +300,41 @@ int main(int argc, char *argv[])
 
 	if (result != noErr)
 	{
+		if (result == kLSExecutableIncorrectFormat)
+		{
+			// the application: the one named, or the file itself, or the one that opens it
+			NSURL* url = [urlsToOpen firstObject];
+			if (appname != NULL || bundle != NULL || useDefTextEditor)
+				url = nil;
+			else if (![[[url pathExtension] lowercaseString] isEqualToString: @"app"])
+				url = [[NSWorkspace sharedWorkspace] URLForApplicationToOpenURL: url];
+			NSString* name = url != nil ? [[[url path] lastPathComponent] stringByDeletingPathExtension]
+				: (appname != NULL ? [[[NSString stringWithUTF8String: appname] lastPathComponent] stringByDeletingPathExtension]
+					: @"for this item");
+			fprintf(stderr, "%s\n%s\n", [ls_unsupported_title(name) UTF8String], [ls_unsupported_reason() UTF8String]);
+			// started by the host desktop, there is no terminal to read that in
+			if (!isatty(STDERR_FILENO))
+				showUnsupportedAlert(name);
+		}
 		fprintf(stderr, "Failed to launch: %d\n", result);
 		return EXIT_FAILURE;
 	}
 
 	return EXIT_SUCCESS;
+}
+
+// The dialog is another process's, so that open returns at once, as it does for a caller that only reads its status
+static void showUnsupportedAlert(NSString* name)
+{
+	char* argv[] = { "desktop-apps", "unsupported", (char*) [name UTF8String], NULL };
+	posix_spawn_file_actions_t actions;
+	pid_t pid;
+
+	posix_spawn_file_actions_init(&actions);
+	for (int fd = STDIN_FILENO; fd <= STDERR_FILENO; fd++)
+		posix_spawn_file_actions_addopen(&actions, fd, "/dev/null", O_RDWR, 0);
+	posix_spawn(&pid, "/usr/libexec/darling/desktop-apps", &actions, NULL, argv, *_NSGetEnviron());
+	posix_spawn_file_actions_destroy(&actions);
 }
 
 static void usage(void)

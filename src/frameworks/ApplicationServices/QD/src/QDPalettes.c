@@ -525,16 +525,29 @@ static Boolean portColor(short entry, RGBColor *color, Boolean *ownIndex)
 	return true;
 }
 
-// What a pixel of a map whose color table names palette entries becomes in a port with a palette (copy_pixels, QDDrawing.c). True with
-// the entry's color when the port's palette has the entry; *index is the pixel value of the main screen's table that belongs to the entry
+Boolean QDPortHasPalette(GrafPtr port)
+{
+	return port && shownPalette((WindowRef) port);
+}
+
+// What a pixel of a map whose color table names palette entries becomes in a port with a palette (copy_pixels, QDDrawing.c, and the
+// pixel patterns, QDPixPat.c). True when the port has a palette, its own or the application's default one: with the entry's color, and
+// black for an entry that the palette does not have. *index is the pixel value of the main screen's table that belongs to the entry
 // (an animated or an explicit one), or -1 when the color is matched as any other.
 Boolean QDPaletteLinkedEntry(GrafPtr port, unsigned entry, RGBColor *color, short *index)
 {
-	PaletteHandle palette = port ? GetPalette((WindowRef) port) : NULL;
+	PaletteHandle palette = port ? shownPalette((WindowRef) port) : NULL;
 	GDHandle gd;
 	*index = -1;
-	if (!palette || !*palette || entry >= (unsigned) (*palette)->pmEntries)
+	if (!palette || !*palette)
 		return false;
+	// QUIRK: an entry that the palette does not have is black, not the color that the table itself has. Not documented. Evidence:
+	// black-box observation on macOS 10.14.4 i386 (tier 2), with CopyBits, FillCRect and PaintRect.
+	// Test: test_quirk_pixpat_entry_beyond_palette_is_black in tests/src/qd_pixpat_palette_entries.c
+	if (entry >= (unsigned) (*palette)->pmEntries) {
+		*color = (RGBColor) {0, 0, 0};
+		return true;
+	}
 	short usage = (*palette)->pmInfo[entry].ciUsage;
 	*color = (*palette)->pmInfo[entry].ciRGB;
 	CTabHandle table = screenTable(&gd);

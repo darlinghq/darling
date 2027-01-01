@@ -669,7 +669,7 @@ static uint16_t click(struct iigs_invocation *call, struct iigs_managers *manage
 	case IIGS_ITEM_LONG_TEXT2:
 	case IIGS_ITEM_USER: return id;
 	}
-	*part = iigs_control_track(call, managers, handle, event->where, 0xffffffff);
+	*part = iigs_control_track(call, managers, handle, event->where, 0xffffffff, event->modifiers);
 	if (*part == PART_THUMB && iigs_dialog_at(managers, window)) {
 		struct iigs_control *control = iigs_control_at(managers, handle);
 		if (control && control->kind == IIGS_CONTROL_BAR)

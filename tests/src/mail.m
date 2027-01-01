@@ -647,6 +647,14 @@ static int check_mail_start(void)
 	    [localAccount getDefaultEmailAliasDisplayName:NULL emailAddress:NULL]) {
 		fprintf(stderr, "FAIL the local account\n"); ++f;
 	}
+	// The first argument, the account, is left out, whether it is nil or not.
+	NSString *format = [[NSClassFromString(@"MailFramework") bundle] localizedStringForKey:MFStringKeyMailboxDisplayFormat value:nil table:@"MailFramework"];
+	if ([format isEqual:MFStringKeyMailboxDisplayFormat] ||
+	    ![[NSString stringWithFormat:format, (NSString *)nil, @"Inbox"] isEqual:@"Inbox"] ||
+	    ![[NSString stringWithFormat:format, @"Account", @"Inbox"] isEqual:@"Inbox"] ||
+	    ![[NSString localizedStringWithFormat:format, (NSString *)nil, @"Inbox"] isEqual:@"Inbox"]) {
+		fprintf(stderr, "FAIL mailbox display format\n"); ++f;
+	}
 	id manager = [[vip sharedInstance] vipManager];
 	if (![[[persistence mailDataSupportDirectoryURL] path] hasSuffix:@"/Library/Mail/MailData"] ||
 	    ![[index searchableIndexBundleID] isEqual:@"com.apple.mail"] || [[account accountsInitializingMailboxList] count] != 0 ||

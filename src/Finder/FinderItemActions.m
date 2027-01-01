@@ -20,6 +20,9 @@
 #import "FinderItemActions.h"
 #import "FinderFileOperation.h"
 #import <AppKit/NSAlert.h>
+#import <AppKit/NSApplication.h>
+#include <CoreServices/CoreServices.h>
+#import "../frameworks/CoreServices/src/LaunchServices/LSUnsupportedReason.h"
 #import <AppKit/NSButton.h>
 #import <AppKit/NSWorkspace.h>
 #import "FinderDirectory.h"
@@ -180,6 +183,36 @@ static BOOL FinderIsDirectory(NSURL *url)
     NSAlert *alert = [[NSAlert alloc] init];
     alert.messageText = [NSString stringWithFormat: @"The operation can’t be completed because the original item for “%@” can’t be found.",
                                                     [FinderDirectory displayNameForURL: alias]];
+    [alert addButtonWithTitle: @"OK"];
+    return alert;
+}
+
++ (void)openItem:(NSURL *)item withApplicationAtURL:(NSURL *)application
+{
+    NSWorkspace *workspace = [NSWorkspace sharedWorkspace];
+    BOOL itemIsApplication = application == nil && [[item pathExtension] caseInsensitiveCompare:@"app"] == NSOrderedSame;
+    NSError *error = nil;
+    NSRunningApplication *running;
+    if (itemIsApplication)
+        running = [workspace launchApplicationAtURL:item options:NSWorkspaceLaunchDefault configuration:@{} error:&error];
+    else if (application == nil)
+        running = [workspace openURL:item options:NSWorkspaceLaunchDefault configuration:@{} error:&error];
+    else
+        running = [workspace openURLs:@[item] withApplicationAtURL:application options:NSWorkspaceLaunchDefault
+                        configuration:@{} error:&error];
+    if (running != nil || [[error userInfo][NSUnderlyingErrorKey] code] != kLSExecutableIncorrectFormat)
+        return;
+
+    NSURL *refused = itemIsApplication ? item : application != nil ? application : [workspace URLForApplicationToOpenURL:item];
+    [NSApp activateIgnoringOtherApps:YES];
+    [[self alertForUnsupportedApplication:refused] runModal];
+}
+
++ (NSAlert *)alertForUnsupportedApplication:(NSURL *)application
+{
+    NSAlert *alert = [[NSAlert alloc] init];
+    alert.messageText = ls_unsupported_title([[FinderDirectory displayNameForURL: application] stringByDeletingPathExtension]);
+    alert.informativeText = ls_unsupported_reason();
     [alert addButtonWithTitle: @"OK"];
     return alert;
 }
