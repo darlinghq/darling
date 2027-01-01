@@ -343,6 +343,8 @@ darling_listed_test(cocotron_appkit_layout_constraint_animator src/external/coco
 darling_listed_test(cocotron_appkit_layout_constraint_legal_items src/external/cocotron/tests/appkit-layout-constraint-legal-items.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_layout_constraint_model src/external/cocotron/tests/appkit-layout-constraint-model.m ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_layout_constraint_priority_bounds src/external/cocotron/tests/appkit-layout-constraint-priority-bounds.m ARCHS x86_64 i386 LIBRARIES AppKit)
+darling_listed_test(cocotron_appkit_layout_controls_api src/external/cocotron/tests/appkit-layout-controls-api.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
+darling_listed_test(cocotron_appkit_layout_controls_selector_coverage src/external/cocotron/tests/appkit-layout-controls-selector-coverage.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_layout_foreign_constraint src/external/cocotron/tests/appkit-layout-foreign-constraint.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_layout_guide_solve src/external/cocotron/tests/appkit-layout-guide-solve.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_layout_guide src/external/cocotron/tests/appkit-layout-guide.m ARCHS x86_64 i386 LIBRARIES AppKit)
