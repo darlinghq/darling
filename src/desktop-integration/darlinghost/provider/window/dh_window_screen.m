@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // dh_window_screen: see dh_window_screen.h. ARC. One DHSWindow per window; lock guards what belongs to the dh_window (win, d), which dhs_close
-// clears: a block that main runs later finds them gone. Not done yet: input methods (DH_EV_TEXT), resizing by the user, a move to another screen.
+// clears: a block that main runs later finds them gone. Not done yet: input methods (DH_EV_TEXT), a move to another screen.
 #import <AppKit/AppKit.h>
 #import <QuartzCore/QuartzCore.h>
 #include <math.h>
@@ -60,6 +60,13 @@ static int32_t scalar_of(NSString *s) { // the first scalar; 0 for none and for 
 	for (uint32_t k = 0; k < 256; k++) [self key:k down:0 x:0 y:0 flags:0 event:0 at:t];
 	[self send:(dh_event){ .type = DH_EV_FOCUS } at:t];
 }
+- (void)windowDidResize:(NSNotification *)n { // by the user; size: has stored the size it sets, so its own change is not sent
+	(void)n; NSSize c = view.bounds.size;
+	uint32_t nw = (uint32_t)fmax(lround(c.width * scale / 100.0), 1), nh = (uint32_t)fmax(lround(c.height * scale / 100.0), 1);
+	if (!scale || (nw == w && nh == h)) return;
+	w = nw; h = nh;
+	[self send:(dh_event){ .type = DH_EV_RESIZE, .x = (int32_t)w, .y = (int32_t)h, .code = scale } at:NSProcessInfo.processInfo.systemUptime];
+}
 - (void)size:(uint32_t)nw h:(uint32_t)nh scale:(uint32_t)s { w = nw; h = nh; scale = s; [nsw setContentSize:NSMakeSize(nw * 100.0 / s, nh * 100.0 / s)]; }
 @end
 
@@ -117,11 +124,11 @@ dhs_win *dhs_open(const dhw_seam_cfg *c, dhd *d) {
 	DHSWindow *o = [DHSWindow new];
 	if (!o) return NULL;
 	o->lock = OS_UNFAIR_LOCK_INIT; o->d = d; o->win = c->win; o->event = c->event; o->wake = c->wake;
-	uint32_t w = c->w, h = c->h, scale = c->scale_pct, st = c->style;
+	uint32_t w = c->w, h = c->h, scale = c->scale_pct, st = c->style, mw = c->max_w, mh = c->max_h;
 	dispatch_async(dispatch_get_main_queue(), ^{
 		if (!o->win) return; // closed before main came here (a stale read only makes a window that the close block takes away)
 		NSWindowStyleMask m = NSWindowStyleMaskBorderless;
-		if (!(st & DH_STYLE_BORDERLESS)) m = (st & DH_STYLE_TITLED ? NSWindowStyleMaskTitled : 0) | (st & DH_STYLE_CLOSABLE ? NSWindowStyleMaskClosable : 0) | (st & DH_STYLE_MINIATURIZABLE ? NSWindowStyleMaskMiniaturizable : 0);
+		if (!(st & DH_STYLE_BORDERLESS)) m = (st & DH_STYLE_TITLED ? NSWindowStyleMaskTitled : 0) | (st & DH_STYLE_CLOSABLE ? NSWindowStyleMaskClosable : 0) | (st & DH_STYLE_MINIATURIZABLE ? NSWindowStyleMaskMiniaturizable : 0) | (st & DH_STYLE_RESIZABLE ? NSWindowStyleMaskResizable : 0);
 		NSRect r = NSMakeRect(0, 0, w * 100.0 / scale, h * 100.0 / scale);
 		o->nsw = [[NSWindow alloc] initWithContentRect:r styleMask:m backing:NSBackingStoreBuffered defer:NO];
 		o->nsw.releasedWhenClosed = NO; o->nsw.delegate = o; o->nsw.acceptsMouseMovedEvents = YES;
@@ -130,6 +137,7 @@ dhs_win *dhs_open(const dhw_seam_cfg *c, dhd *d) {
 		v.layer = l; v.wantsLayer = YES; // a layer of our own: AppKit draws nothing into it
 		o->view = v; o->nsw.contentView = v; [o->nsw makeFirstResponder:v];
 		o->w = w; o->h = h; o->scale = scale;
+		o->nsw.contentMaxSize = NSMakeSize(floor(mw * 100.0 / scale), floor(mh * 100.0 / scale)); // the shared pixels end there
 		[o->nsw center];
 	});
 	return (dhs_win *)CFBridgingRetain(o);
