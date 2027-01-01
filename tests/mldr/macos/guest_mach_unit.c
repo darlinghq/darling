@@ -6,6 +6,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 static int fails, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -125,8 +127,29 @@ static void fixed_inline(void)
 	}
 }
 
+/* Runs fn in a child: a row that can crash the module reports a FAIL line instead of killing the test. */
+static bool child_ok(bool (*fn)(void))
+{
+	fflush(stdout);
+	pid_t pid = fork();
+	if (pid == 0) _exit(fn() ? 0 : 1);
+	int s = 0;
+	return pid > 0 && waitpid(pid, &s, 0) == pid && WIFEXITED(s) && WEXITSTATUS(s) == 0;
+}
+
+/* i386 message of 0xfffffffc bytes, 64 guarded ports: the tail length plus the host's offset wraps 32 bits */
+static bool huge_i386(void)
+{
+	struct guest_mach gm = mk(GM_ABI_I386);
+	uint8_t g[28 + 64 * 12] = { 0 }, h[4096]; uint32_t n; struct guest_mach_send st;
+	put_n(g, MACH_MSGH_BITS_COMPLEX, 4, false); put_n(g + 24, 64, 4, false);
+	for (int i = 0; i < 64; i++) g[28 + 12 * i + 11] = MACH_MSG_GUARDED_PORT_DESCRIPTOR;
+	return guest_mach_send_prepare(&gm, g, 0xfffffffcu, h, sizeof h, &n, &st) == MACH_SEND_TOO_LARGE;
+}
+
 static void sizes_and_errors(void)
 {
+	CHECK(child_ok(huge_i386), "a 4 GiB i386 message is refused before its tail is copied");
 	struct guest_mach gm = mk(GM_ABI_I386);
 	uint8_t h[256], g[256]; uint32_t n = 0; struct guest_mach_send st;
 	CHECK(guest_mach_send_prepare(&gm, i386msg, 20, h, sizeof h, &n, &st) == MACH_SEND_MSG_TOO_SMALL, "short header");

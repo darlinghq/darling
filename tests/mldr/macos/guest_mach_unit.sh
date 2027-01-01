@@ -18,6 +18,10 @@ for a in $ARCHS; do
 	unit "$SRC" "unit_$a" "$a" || { echo "FAIL: $a"; cat "$OUT/unit_$a.out"; exit 4; }
 	echo "  $(tail -1 "$OUT/unit_$a.out")"
 done
+echo "== guest_mach unit ($HOST_ARCH, -O1, AddressSanitizer and UBSan)"
+clang -arch "$HOST_ARCH" -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -Wextra -Werror -I"$SRC" "$HERE/guest_mach_unit.c" "$SRC/guest_mach.c" -o "$OUT/unit_asan" &&
+	perl -e 'alarm 60; exec @ARGV' "$OUT/unit_asan" > "$OUT/unit_asan.out" 2>&1 || { echo "FAIL: sanitizer run"; tail -20 "$OUT/unit_asan.out"; exit 4; }
+echo "  $(tail -1 "$OUT/unit_asan.out")"
 probe() { # NAME FILE SED_EXPR: the test must fail against the mutated module
 	local d; d="$(mktemp -d "$OUT/mut_$1.XXXXXX")"; cp "$SRC/guest_mach.c" "$SRC/guest_mach.h" "$d"
 	sed -i '' -e "$3" "$d/$2"
@@ -42,4 +46,5 @@ probe oldnames guest_mach.c 's/wr32(p + 4 \* w, names\[w\], be);/wr32(p + 4 * w,
 probe hostcopy guest_mach.c 's/if ((const void \*)names != o->sent) mach_vm_deallocate/if (0) mach_vm_deallocate/'
 probe earlier guest_mach.c 's/(int)i < st->first_bad/(int)i <= st->first_bad/'
 probe restoreaddr guest_mach.c 's/^\t\t\t\td.addr = o->gaddr;$/\t\t\t\t(void)o->gaddr;/'
+probe wrap guest_mach.c 's/if (gsize - gi > hcap - hi) return MACH_SEND_TOO_LARGE;/if (hi + (gsize - gi) > hcap) return MACH_SEND_TOO_LARGE;/'
 echo "guest_mach_unit OK"

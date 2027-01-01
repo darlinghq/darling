@@ -176,11 +176,11 @@ static kern_return_t prepare(const struct guest_mach *gm, const uint8_t *gmsg, u
 		gi = hi = HDR + 4;
 		st->ndesc = n;
 		for (uint32_t i = 0; i < n; i++) {
-			if (gi + 12 > gsize) return MACH_SEND_MSG_TOO_SMALL;
+			if (gsize - gi < 12) return MACH_SEND_MSG_TOO_SMALL;
 			uint8_t type = gmsg[gi + DESC_TYPE_AT];
 			if (type > MACH_MSG_DESCRIPTOR_MAX) return MACH_SEND_INVALID_TYPE;
-			if (gi + desc_size(type, wide) > gsize) return MACH_SEND_MSG_TOO_SMALL;
-			if (hi + desc_size(type, true) > hcap) return MACH_SEND_TOO_LARGE;
+			if (gsize - gi < desc_size(type, wide)) return MACH_SEND_MSG_TOO_SMALL;
+			if (hcap - hi < desc_size(type, true)) return MACH_SEND_TOO_LARGE;
 			struct gm_desc d;
 			desc_get(gmsg + gi, wide, be, &d);
 			if (is_ool(type)) {
@@ -192,7 +192,8 @@ static kern_return_t prepare(const struct guest_mach *gm, const uint8_t *gmsg, u
 			hi += desc_size(type, true);
 		}
 	}
-	if (hi + (gsize - gi) > hcap) return MACH_SEND_TOO_LARGE;
+	/* gi and hi never pass gsize and hcap, so the differences cannot wrap; a sum of guest values could */
+	if (gsize - gi > hcap - hi) return MACH_SEND_TOO_LARGE;
 	memcpy(hmsg + hi, gmsg + gi, gsize - gi);
 	hi += gsize - gi;
 	wr32(hmsg + 4, hi, false);
@@ -368,16 +369,17 @@ kern_return_t guest_mach_recv_convert(const struct guest_mach *gm, uint8_t *hmsg
 		hi = gsz = HDR + 4;
 		if (n > GM_MAX_DESC) return MACH_RCV_INVALID_DATA;
 		for (uint32_t i = 0; i < n; i++) {
-			if (hi + 12 > hsize) return MACH_RCV_INVALID_DATA;
+			if (hsize - hi < 12) return MACH_RCV_INVALID_DATA;
 			uint8_t type = hmsg[hi + DESC_TYPE_AT];
 			if (type > MACH_MSG_DESCRIPTOR_MAX) return MACH_RCV_INVALID_TYPE;
-			if (hi + desc_size(type, true) > hsize) return MACH_RCV_INVALID_DATA;
+			if (hsize - hi < desc_size(type, true)) return MACH_RCV_INVALID_DATA;
 			hi += desc_size(type, true);
 			gsz += desc_size(type, wide);
 		}
 	}
-	uint32_t total = gsz + (hsize - hi) + gtrl;
-	*gtotal = total;
+	uint64_t total = (uint64_t)gsz + (hsize - hi) + gtrl;
+	if (total > UINT32_MAX) return MACH_RCV_INVALID_DATA;
+	*gtotal = (uint32_t)total;
 	if (total > gcap) return MACH_RCV_TOO_LARGE;
 	hdr_copy(gmsg, be, hmsg, false);
 	struct gm_region reg[GM_MAX_DESC];
