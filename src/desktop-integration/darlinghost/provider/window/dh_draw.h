@@ -17,16 +17,22 @@ enum { DHD_DREW = 0, DHD_IDLE, DHD_BUSY, DHD_LATER, DHD_BAD, DHD_LIMIT, DHD_ERR 
 //   DREW   nothing; the surface was handed over. Clear any backoff.
 //   IDLE   nothing pending; do not retry.
 //   BUSY   the region lock was not free. Retry with dhd_draw(d, NULL) after 1 ms, doubling to 64 ms on each further BUSY; a doorbell also tries at once.
-//   LATER  no surface was free, the size changed twice, a new pair would exceed the 4 live surfaces or the limit while main still holds older ones,
-//          or a guest that keeps resizing must wait (8, 16, then 32 ms between new pairs): call dhd_draw(d, NULL) again after retry_ms. The damage stays pending.
+//   LATER  retry dhd_draw(d, NULL) after retry_ms. Causes: no surface of the current size is free (main has not taken the last hand-over), the size
+//          changed twice, a guest that keeps resizing must wait (8, 16, then 32 ms between new sizes), or a new size finds no memory while this
+//          window still holds surfaces of another size. retry_ms grows 8, 16, 32, 64 while LATER repeats; a retry creates nothing, it costs a few
+//          atomic operations. LATER can last as long as main does not run: it ends only when main calls dhd_contents_set for a hand-over.
 //   BAD    the frame was invalid and is skipped; wait for the next present.
-//   LIMIT  a pair cannot fit in the memory limit even with nothing else held: the window is not redrawn; log one line (once per window) and wait for the next present.
+//   LIMIT  the window holds nothing that main could let go and its size does not fit in the memory limit, or it holds one surface and no second
+//          fits, or only other windows can free memory. Not redrawn; log one line (once per window). Retry with dhd_draw(d, NULL) on the next
+//          present and whenever another window of the provider closes. A window that fits alone, or whose memory is freed, draws again at
+//          once: resizing makes one surface first (when an older one is still on screen and keeps its bytes), main sets it, the older is let go
+//          and the second is made. That is at most 3 retries after main has run.
 //   ERR    IOSurface failed; log once, wait for the next present.
 // Lock time: the first whole-frame draw of a size was measured (4096x4096, in-process) no slower than later ones once load noise is taken out.
 // A first read of the guest's mapping in the provider's process may still fault under the lock; that cannot be measured in-process (W10).
 typedef struct dhd_result { int status; uint32_t retry_ms, w, h, scale_pct, crc; } dhd_result;
 
-enum { DHD_T_TOUCH = 1, DHD_T_LOCKED = 2, DHD_T_READ = 3, DHD_T_CREATE = 4 }; // trace points for tests: a new pair made and its pages written; region lock taken; size and scale read; just before an IOSurface is created (its bytes are counted by then)
+enum { DHD_T_TOUCH = 1, DHD_T_LOCKED = 2, DHD_T_READ = 3, DHD_T_CREATE = 4, DHD_T_RELEASE = 5 }; // trace points for tests: a new pair made and its pages written; region lock taken; size and scale read; just before an IOSurface is created (its bytes are counted by then); just before a surface is released (no private lock is held)
 typedef struct dhd_host {
 	void *ctx;
 	// Takes over one retain of s; called on the draw queue with no lock held. Main sets s as the layer contents, then calls dhd_contents_set.
@@ -42,11 +48,13 @@ typedef struct dhd_cfg {
 
 typedef struct dhd dhd;
 dhd *dhd_new(const dhd_cfg *c); // NULL for bad dimensions, order or alpha, or out of memory
-void dhd_free(dhd *d);          // gives the counted bytes back
+void dhd_free(dhd *d);          // gives the counted bytes back. Call it only after the last queued hand-over block has run: main may still hold a surface, and it is uncounted
 // f: what dhw_take returned with DHW_TAKEN (NULL: retry the damage still pending). Only this call reads pixels, under the region lock.
 int dhd_draw(dhd *d, const dhw_frame *f, dhd_result *out);
 void dhd_contents_set(dhd *d, IOSurfaceRef s); // main thread: s is now on the layer. Not after dhd_free, which frees d (a use after free).
 uint32_t dhd_live(dhd *d);             // surfaces this window holds now (at most 4: the current pair and the previous pair while main may use it)
+void dhd_test_fail(dhd *d, int (*fail)(void *ctx)); // tests only: while fail returns nonzero, IOSurface creation fails
+int dhd_mu_held(dhd *d);               // tests only: the private lock is held by someone
 IOSurfaceRef dhd_peek(dhd *d, uint32_t i); // tests only: slot i (0..3) or NULL, no retain, draw queue only
 uint32_t dhd_surface_crc(IOSurfaceRef s, uint32_t w, uint32_t h); // CRC-32 (zlib) of the w x h pixels, row padding left out
 #endif

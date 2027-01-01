@@ -22,6 +22,9 @@ struct dhd {
 	uint32_t sw, sh, fw, fh, seq; // size of the current pair; size of the last frame taken (draw queue only, as are the rest)
 	uint32_t streak;              // resizes in a row without a draw at an unchanged size
 	uint64_t next_resize;         // not before this time (now_ns), once the streak is 2 or more
+	uint32_t later;               // LATER answers in a row, for the growing retry time
+	int (*fail)(void *ctx);       // tests only
+	int topup_st;                 // LIMIT: the current size has one surface and no second one fits, nothing of this window can free memory
 	box pend;                     // damage taken from the region and not yet given to the surfaces
 	int spin_ok;
 };
@@ -69,7 +72,9 @@ static void empty_slot(dhd *d, int i, IOSurfaceRef rel[NS]) {
 	unreserve2(d, d->sf[i].bytes);
 	memset(&d->sf[i], 0, sizeof d->sf[i]);
 }
-static void release_all(IOSurfaceRef rel[NS]) { for (int i = 0; i < NS; i++) if (rel[i]) CFRelease(rel[i]); }
+static void release_all(dhd *d, IOSurfaceRef rel[NS]) {
+	for (int i = 0; i < NS; i++) if (rel[i]) { if (d->c.host.trace) d->c.host.trace(d->c.host.ctx, DHD_T_RELEASE); CFRelease(rel[i]); }
+}
 // mu held. Surfaces nobody uses any more: retired and not in use by IOSurface. Those of the wanted size can be drawn into again, the others go.
 static void reclaim(dhd *d, uint32_t w, uint32_t h, IOSurfaceRef rel[NS]) {
 	for (int i = 0; i < NS; i++) {
@@ -84,7 +89,7 @@ void dhd_free(dhd *d) {
 	os_unfair_lock_lock(&d->mu);
 	for (int i = 0; i < NS; i++) if (d->sf[i].s) empty_slot(d, i, rel);
 	os_unfair_lock_unlock(&d->mu);
-	release_all(rel); free(d);
+	release_all(d, rel); free(d);
 }
 uint32_t dhd_live(dhd *d) {
 	uint32_t n = 0;
@@ -107,37 +112,65 @@ static IOSurfaceRef make_surface(uint32_t w, uint32_t h) {
 	return s;
 }
 
-static uint64_t ms_until(uint64_t now, uint64_t t) { return (t - now + 999999ull) / 1000000ull; }
 
-// A new pair at w x h, every page written once now, so that the slow first touch never happens while the guest waits for the lock.
-// The old surfaces stay (counted) as long as main or IOSurface may use them. DREW: the pair is ready; LATER: no room yet (o->retry_ms);
-// LIMIT: it can never fit; ERR: IOSurface failed.
-static int resize(dhd *d, uint32_t w, uint32_t h, dhd_result *o) {
-	uint64_t each = (uint64_t)dhw_stride(w) * h, now = d->c.host.now_ns ? d->c.host.now_ns(d->c.host.ctx) : 0;
-	if (d->streak >= 2 && now && now < d->next_resize) { o->retry_ms = (uint32_t)ms_until(now, d->next_resize); return DHD_LATER; }
-	IOSurfaceRef rel[NS] = { 0 }, ns[2] = { 0, 0 }; int slot[2], n = 0, live = 0, have = 0, st = DHD_DREW;
+// Makes the surfaces of size w x h that the window lacks (two in all; one when memory for two is not there and it has none), every page written
+// once now, so that the slow first touch never happens while the guest waits for the lock. All the bytes are reserved first: a refusal creates
+// nothing, so a retry costs a few atomic operations. Older surfaces stay (counted) while main or IOSurface may use them.
+// DREW: at least one surface of this size exists. LATER: this window holds surfaces of another size that main may still let go, so memory can
+// come back. LIMIT: it holds no such surface, so only other windows can free memory. ERR: IOSurface failed (nothing stays counted).
+static int grow(dhd *d, uint32_t w, uint32_t h) {
+	uint64_t each = (uint64_t)dhw_stride(w) * h;
+	IOSurfaceRef ns[2] = { 0, 0 }; int slot[2], free_slots = 0, live = 0, have = 0, n, st = DHD_DREW;
 	os_unfair_lock_lock(&d->mu);
-	reclaim(d, w, h, rel);
-	for (int i = 0; i < NS; i++) { if (d->sf[i].s) { live++; have += d->sf[i].w == w && d->sf[i].h == h; } else if (n < 2) slot[n++] = i; }
+	for (int i = 0; i < NS; i++) { if (d->sf[i].s) { live++; have += d->sf[i].w == w && d->sf[i].h == h; } else if (free_slots < 2) slot[free_slots++] = i; }
 	os_unfair_lock_unlock(&d->mu);
-	release_all(rel);
-	int need = have >= 2 ? 0 : 2 - have; // surfaces of this size that still exist (an earlier size coming back) are used again
-	if (n < need) { o->retry_ms = 8; return DHD_LATER; }
-	for (int i = 0; i < need && st == DHD_DREW; i++) {
-		if (!reserve2(d, each)) { st = live > have ? DHD_LATER : DHD_LIMIT; o->retry_ms = 8; break; }
+	n = have >= 2 ? 0 : 2 - have;
+	if (n > free_slots) n = free_slots;
+	d->topup_st = 0;
+	if (!n) return have ? DHD_DREW : DHD_LATER;
+	if (!reserve2(d, n * each)) {
+		int why = live > have ? DHD_LATER : DHD_LIMIT; // something of another size may still be let go, or only other windows can free memory
+		if (n == 2 && !have && live && reserve2(d, each)) { n = 1; d->topup_st = why; } // an older surface is still on screen and keeps bytes: one surface first, the second when that one is set and the old one let go
+		else { d->topup_st = have ? why : 0; return have ? DHD_DREW : why; }
+	}
+	for (int i = 0; i < n && st == DHD_DREW; i++) {
 		if (d->c.host.trace) d->c.host.trace(d->c.host.ctx, DHD_T_CREATE);
-		ns[i] = make_surface(w, h);
-		if (!ns[i] || IOSurfaceLock(ns[i], 0, NULL) != 0) { unreserve2(d, each); st = DHD_ERR; if (ns[i]) { CFRelease(ns[i]); ns[i] = NULL; } break; }
+		ns[i] = d->fail && d->fail(d->c.host.ctx) ? NULL : make_surface(w, h);
+		if (!ns[i] || IOSurfaceLock(ns[i], 0, NULL) != 0) { st = DHD_ERR; if (ns[i]) { CFRelease(ns[i]); ns[i] = NULL; } break; }
 		memset(IOSurfaceGetBaseAddress(ns[i]), 0, IOSurfaceGetAllocSize(ns[i]));
 		IOSurfaceUnlock(ns[i], 0, NULL);
 	}
-	if (st != DHD_DREW) { // whatever was made is given back
-		for (int i = 0; i < need; i++) if (ns[i]) { CFRelease(ns[i]); unreserve2(d, each); }
+	if (st != DHD_DREW) { // whatever was made is given back, with every byte reserved for it
+		for (int i = 0; i < n; i++) if (ns[i]) CFRelease(ns[i]);
+		unreserve2(d, n * each);
 		return st;
 	}
 	os_unfair_lock_lock(&d->mu);
+	for (int i = 0; i < n; i++) d->sf[slot[i]] = (surf){ ns[i], S_FREE, 0, w, h, each, { 0, 0, w, h } };
+	os_unfair_lock_unlock(&d->mu);
+	if (have + n >= 2) d->topup_st = 0;
+	return DHD_DREW;
+}
+
+static uint64_t ms_until(uint64_t now, uint64_t t) { return (t - now + 999999ull) / 1000000ull; }
+static uint32_t later_ms(dhd *d) { uint32_t s = d->later < 3 ? d->later : 3; d->later++; return 8u << s; } // 8, 16, 32, 64
+
+// A new size. The size and the surfaces change together: there is no current size until a surface of the new one exists, so a failure
+// here never leaves a size whose surfaces are gone.
+static int resize(dhd *d, uint32_t w, uint32_t h, dhd_result *o) {
+	uint64_t now = d->c.host.now_ns ? d->c.host.now_ns(d->c.host.ctx) : 0;
+	if (d->streak >= 2 && now && now < d->next_resize) { o->retry_ms = (uint32_t)ms_until(now, d->next_resize); return DHD_LATER; }
+	IOSurfaceRef rel[NS] = { 0 };
+	os_unfair_lock_lock(&d->mu);
+	d->sw = d->sh = 0;
+	reclaim(d, w, h, rel);
+	os_unfair_lock_unlock(&d->mu);
+	release_all(d, rel);
+	int st = grow(d, w, h);
+	if (st == DHD_LATER) o->retry_ms = later_ms(d);
+	if (st != DHD_DREW) return st;
 	box full = { 0, 0, w, h };
-	for (int i = 0; i < need; i++) d->sf[slot[i]] = (surf){ ns[i], S_FREE, 0, w, h, each, full };
+	os_unfair_lock_lock(&d->mu);
 	d->sw = w; d->sh = h;
 	os_unfair_lock_unlock(&d->mu);
 	d->pend = full; // whatever was pending is now the whole frame, for the surfaces that come back as well as the new ones
@@ -198,6 +231,7 @@ int dhd_draw(dhd *d, const dhw_frame *f, dhd_result *o) {
 		box_add(&d->pend, &b);
 	}
 	if (box_empty(&d->pend)) { o->status = DHD_IDLE; return DHD_IDLE; }
+	if (d->sw) grow(d, d->sw, d->sh); // a window that started on one surface gets its second as soon as memory allows
 	for (int attempt = 0; attempt < 2; attempt++) {
 		if (!lock_region(d)) { o->status = DHD_BUSY; o->retry_ms = 1; return o->status; }
 		uint32_t w = DHW_LOAD(&r->w), h = DHW_LOAD(&r->h), sc = DHW_LOAD(&r->scale_pct); // each once; everything below uses these
@@ -226,8 +260,12 @@ int dhd_draw(dhd *d, const dhw_frame *f, dhd_result *o) {
 			sk = d->sf[k].s; dmg = d->sf[k].dmg;
 		}
 		os_unfair_lock_unlock(&d->mu);
-		release_all(rel);
-		if (k < 0) { dhw_unlock(r, DHW_LOCK_PROVIDER); o->status = DHD_LATER; o->retry_ms = 8; return o->status; }
+		release_all(d, rel);
+		if (k < 0) {
+			dhw_unlock(r, DHW_LOCK_PROVIDER);
+			if (d->topup_st == DHD_LIMIT) { o->status = DHD_LIMIT; return o->status; } // one surface and no room for a second: it can never be redrawn
+			o->status = DHD_LATER; o->retry_ms = later_ms(d); return o->status;
+		}
 		box_clip(&dmg, w, h);
 		int ok = copy_box(d, sk, &dmg);
 		dhw_unlock(r, DHW_LOCK_PROVIDER);
@@ -238,6 +276,7 @@ int dhd_draw(dhd *d, const dhw_frame *f, dhd_result *o) {
 		os_unfair_lock_unlock(&d->mu);
 		if (!ok) { o->status = DHD_ERR; return o->status; }
 		if (!resized) d->streak = 0;
+		d->later = 0;
 		o->w = w; o->h = h; o->scale_pct = sc;
 		if (d->c.want_crc) o->crc = dhd_surface_crc(sk, w, h);
 		CFRetain(sk);
@@ -247,6 +286,9 @@ int dhd_draw(dhd *d, const dhw_frame *f, dhd_result *o) {
 	o->status = DHD_LATER; o->retry_ms = 8;
 	return o->status;
 }
+
+void dhd_test_fail(dhd *d, int (*fail)(void *ctx)) { d->fail = fail; }
+int dhd_mu_held(dhd *d) { if (!os_unfair_lock_trylock(&d->mu)) return 1; os_unfair_lock_unlock(&d->mu); return 0; }
 
 // A surface that main sets is on screen; every older one that was handed over or on screen is retired, whether main applied it or skipped it.
 void dhd_contents_set(dhd *d, IOSurfaceRef s) {

@@ -301,7 +301,7 @@ typedef struct { dh_win'
 		unset DH_BENCH
 		d() { mut draw_test dh_draw.c "$@"; }
 		d "damage: a surface gets the damage drawn into the other one too" 'd->sf[k].dmg = (box){ 0, 0, 0, 0 };' 'd->sf[0].dmg = d->sf[1].dmg = (box){ 0, 0, 0, 0 };'
-		d "a size change drawn with a small box gives the whole frame" '(surf){ ns[i], S_FREE, 0, w, h, each, full }' '(surf){ ns[i], S_FREE, 0, w, h, each, { 0, 0, 0, 0 } }' 'd->pend = full;' '(void)full;'
+		d "a size change drawn with a small box gives the whole frame" '(surf){ ns[i], S_FREE, 0, w, h, each, { 0, 0, w, h } }' '(surf){ ns[i], S_FREE, 0, w, h, each, { 0, 0, 0, 0 } }' 'd->pend = full;' '(void)full;'
 		d "a size that comes back draws the whole frame" 'd->pend = full;' '(void)full;'
 		d "a handed-over surface that reports not in use is not drawn into" 'if (s->state == S_RETIRED && !IOSurfaceIsInUse(s->s)) s->state = S_FREE;' 'if (s->s && !IOSurfaceIsInUse(s->s)) s->state = S_FREE;'
 		d "a surface still in use is not drawn into" 'if (s->state == S_RETIRED && !IOSurfaceIsInUse(s->s)) s->state = S_FREE;' 'if (s->state == S_RETIRED) s->state = S_FREE;'
@@ -329,13 +329,14 @@ typedef struct { dh_win'
 		d "only the damaged box is copied" 'int ok = copy_box(d, sk, &dmg);' 'box whole = { 0, 0, w, h }; int ok = copy_box(d, sk, &whole);'
 		d "the surface is handed over after the region lock was released" 'int ok = copy_box(d, sk, &dmg);
 		dhw_unlock(r, DHW_LOCK_PROVIDER);' 'int ok = copy_box(d, sk, &dmg);' 'd->c.host.handover(d->c.host.ctx, sk, w, h, sc);' 'd->c.host.handover(d->c.host.ctx, sk, w, h, sc); dhw_unlock(r, DHW_LOCK_PROVIDER);'
-		d "a surface is counted before it is created" 'if (!reserve2(d, each)) {' 'if (0 && !reserve2(d, each)) {'
+		d "a surface is counted before it is created" 'if (!reserve2(d, n * each)) {' 'if (0 && !reserve2(d, n * each)) {'
 		d "limit: the damage kept pending is drawn" 'if (st != DHD_DREW) { o->status = st; return st; }' 'if (st != DHD_DREW) { memset(&d->pend, 0, sizeof d->pend); o->status = st; return st; }'
 		d "backoff: a guest that only resizes waits" 'if (d->streak >= 2 && now && now < d->next_resize)' 'if (0)'
 		d "stall: main never runs, alternating sizes: at most 4 surfaces live" '#define NS 4' '#define NS 8'
+		d "limit: a larger pair waits while the surface on screen is still counted" 'int why = live > have ? DHD_LATER : DHD_LIMIT;' 'int why = DHD_LIMIT;'
+		d "limit: a pair that can never fit is refused" '&& !have && live && reserve2' '&& !have && reserve2'
 		d "stall: main never runs, alternating sizes: at most 4 surfaces live" 'if (s->state == S_FREE && (s->w != w || s->h != h)) empty_slot(d, i, rel);' 'if (s->s && (s->w != w || s->h != h)) empty_slot(d, i, rel);'
 		d "leak: 1,000 windows" 'if (dict) { s = IOSurfaceCreate(dict); CFRelease(dict); }' 'if (dict) { s = IOSurfaceCreate(dict); }'
-		d "leak: 1,000 windows" 'for (int i = 0; i < need; i++) if (ns[i]) { CFRelease(ns[i]); unreserve2(d, each); }' 'for (int i = 0; i < need; i++) if (ns[i]) { unreserve2(d, each); }'
 		muttsan draw_test dh_draw.c "a draw copies without the region lock" '		if (!lock_region(d)) {' '		if (!lock_region(d) && 0) {'
 		muttsan draw_test dh_draw.c "contents are set without the private lock" 'void dhd_contents_set(dhd *d, IOSurfaceRef s) {
 	os_unfair_lock_lock(&d->mu);' 'void dhd_contents_set(dhd *d, IOSurfaceRef s) {' '		break;
@@ -344,7 +345,9 @@ typedef struct { dh_win'
 }' '		break;
 	}
 }'
+		muttsan draw_test dh_draw.c "the limit counter is not atomic in reserve" '	do { if (n > l->cap || u > l->cap - n) return 0; } while (!__atomic_compare_exchange_n(&l->used, &u, u + n, 1, __ATOMIC_RELAXED, __ATOMIC_RELAXED));' '	if (n > l->cap || u > l->cap - n) return 0; l->used = u + n;'
 		muttsan draw_test dh_draw.c "the limit counter is not atomic" 'static void unreserve(dhd_limit *l, uint64_t n) { if (l) __atomic_fetch_sub(&l->used, n, __ATOMIC_RELAXED); }' 'static void unreserve(dhd_limit *l, uint64_t n) { if (l) l->used -= n; }'
+
 		;;
 	wdraw)
 		XSRC=(dh_window.c dh_region.c region_wrap.c mock_core.c dh_window_draw.c dh_draw.c)
