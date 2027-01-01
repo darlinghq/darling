@@ -22,16 +22,21 @@ echo "== guest_mach unit ($HOST_ARCH, -O1, AddressSanitizer and UBSan)"
 clang -arch "$HOST_ARCH" -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -Wextra -Werror -I"$SRC" "$HERE/guest_mach_unit.c" "$SRC/guest_mach.c" -o "$OUT/unit_asan" &&
 	perl -e 'alarm 60; exec @ARGV' "$OUT/unit_asan" > "$OUT/unit_asan.out" 2>&1 || { echo "FAIL: sanitizer run"; tail -20 "$OUT/unit_asan.out"; exit 4; }
 echo "  $(tail -1 "$OUT/unit_asan.out")"
-probe() { # NAME FILE SED_EXPR: the test must fail against the mutated module
+nfail=0
+probe() { # NAME FILE SED_EXPR: the test must fail against the mutated module (ONLY="a b" runs just those)
+	[ -z "${ONLY:-}" ] || case " $ONLY " in *" $1 "*) ;; *) return 0 ;; esac
 	local d; d="$(mktemp -d "$OUT/mut_$1.XXXXXX")"; cp "$SRC/guest_mach.c" "$SRC/guest_mach.h" "$d"
 	sed -i '' -e "$3" "$d/$2"
-	cmp -s "$SRC/$2" "$d/$2" && { echo "FAIL: probe $1 changed nothing"; exit 6; }
+	cmp -s "$SRC/$2" "$d/$2" && { echo "FAIL: probe $1 changed nothing"; nfail=$((nfail+1)); return 0; }
 	local rc=0; unit "$d" "mt_$1" "$HOST_ARCH" || rc=$?
-	[ "$rc" != 99 ] || { echo "FAIL: probe $1 did not build"; exit 6; }
-	[ "$rc" != 0 ] || { echo "FAIL: probe $1 was not caught"; exit 6; }
+	[ "$rc" != 99 ] || { echo "FAIL: probe $1 did not build"; nfail=$((nfail+1)); return 0; }
+	[ "$rc" != 0 ] || { echo "FAIL: probe $1 was not caught"; nfail=$((nfail+1)); return 0; }
+	# caught only by a named check: a FAIL line of the test, not a crash or a timeout alone
+	grep -q '^FAIL .*guest_mach_unit\.c:[0-9]*: ' "$OUT/mt_$1.out" || { echo "FAIL: probe $1 made no check fail by name (rc=$rc)"; nfail=$((nfail+1)); return 0; }
 	echo "  ok: probe $1 caught ($(grep -m1 FAIL "$OUT/mt_$1.out" | sed "s|^FAIL [^ ]*/||" | cut -c1-70))"
 }
 echo "== planted defects (each must be caught)"
+# not planted: the receive-side descriptor end and first-descriptor checks, because the total behind them refuses the same messages
 probe trailer_size guest_mach.c 's/gsz = hsz - 4;/gsz = hsz;/'
 probe guarded_order guest_mach.c 's/d->name = rd32(p + (wide ? 12 : 4), be);/d->name = rd32(p + (wide ? 12 : 8), be);/'
 probe flags_order guest_mach.c 's/d->gflags = rd16(p + 8, be);/d->gflags = rd16(p + 8, false);/'
@@ -69,4 +74,29 @@ probe above4g guest_mach.c 's/gaddr + len <= (uint64_t)1 << 32;/gaddr + len <= (
 probe top4g guest_mach.c 's/gaddr + len <= (uint64_t)1 << 32;/gaddr + len < (uint64_t)1 << 32;/'
 probe givenames guest_mach.c 's/else destroy_names(names, d.size, d.disp); \/\*/else (void)0; \/*/'
 probe sameaddr guest_mach.c 's/if ((const void \*)names != o->sent) mach_vm_deallocate/if (1) mach_vm_deallocate/'
+probe sendend guest_mach.c 's/if (gsize - gi < desc_size(type, wide)) return/if (gsize - gi < 12) return/'
+probe hostcap guest_mach.c 's/if (hcap - hi < desc_size(type, true)) return MACH_SEND_TOO_LARGE;/if (0) return MACH_SEND_TOO_LARGE;/'
+probe tailcap guest_mach.c 's/if (gsize - gi > hcap - hi)/if (gsize - gi >= hcap - hi)/'
+probe rcvtype guest_mach.c 's/if (type > MACH_MSG_DESCRIPTOR_MAX) return MACH_RCV_INVALID_TYPE;/if (0) return MACH_RCV_INVALID_TYPE;/'
+probe trlbuf guest_mach.c 's/if (hsz_trl > hlen - hsize) return MACH_RCV_INVALID_DATA;/if (0) return MACH_RCV_INVALID_DATA;/'
+probe sendpinw guest_mach.c 's/o->gaddr, o->len, false);/o->gaddr, o->len, true);/'
+probe recvpinw guest_mach.c 's/r->gaddr, len, true);/r->gaddr, len, false);/'
+probe restorepinw guest_mach.c 's/pin(gm->ops.arg, o->gaddr, o->len, true);/pin(gm->ops.arg, o->gaddr, o->len, false);/'
+probe unpinrelease guest_mach.c 's/if (o->pinned) gm->ops.unpin(gm->ops.arg, o->gaddr, o->len);/if (o->pinned) gm->ops.unpin(gm->ops.arg, o->gaddr, o->len + 1);/'
+probe unpinrecv guest_mach.c 's/gm->ops.unpin(gm->ops.arg, r->gaddr, len);/gm->ops.unpin(gm->ops.arg, r->gaddr, len + 1);/'
+probe unpinrestore guest_mach.c 's/if (p) gm->ops.unpin(gm->ops.arg, ga, len);/if (p) gm->ops.unpin(gm->ops.arg, ga, len + 1);/'
+probe leakcopy guest_mach.c 's/^\t\tfree(o->copy_buf);$/\t\t(void)o->copy_buf;/'
+probe leakstate guest_mach.c 's/^\tfree(st->ool);$/\t(void)st->ool;/'
+probe volatile guest_mach.c 's/ || type == MACH_MSG_OOL_VOLATILE_DESCRIPTOR;/;/'
+probe rcvabove guest_mach.c 's/if (!fits_guest(gm, r->gaddr, r->glen)) return false;/if (0) return false;/'
+probe only32 guest_mach.c 's/return wide_of(gm) || gaddr/return gm->abi == 99 || gaddr/'
+probe interrupted guest_mach.c 's/ || code == MACH_SEND_INTERRUPTED//'
+probe restoresize guest_mach.c 's/^\twr32(gmsg + 4, st->gsize, be);$/\t(void)0;/'
+probe restorebody guest_mach.c 's/^\tmemcpy(gmsg + gi, hmsg + hi, st->hsize - hi);$/\t(void)0;/'
+probe takenall guest_mach.c 's/bool taken = kr == MACH_MSG_SUCCESS ||/bool taken = 1 ||/'
+probe invmemdropped guest_mach.c 's/(code == MACH_SEND_INVALID_MEMORY \&\& i < st->first_bad) ||/0 ||/'
+probe destroylen guest_mach.c 's/? (uint64_t)d.size \* 4 : d.size);/? d.size : d.size);/'
+probe recvlen guest_mach.c 's/const uint64_t len = ports ? (uint64_t)d->size \* 4 : d->size;/const uint64_t len = ports ? d->size : d->size;/'
+probe sendlen guest_mach.c 's/\.len = ports ? (uint64_t)d->size \* 4 : d->size }/.len = ports ? d->size : d->size }/'
+[ "$nfail" = 0 ] || { echo "FAIL: $nfail planted defects were not caught"; exit 6; }
 echo "guest_mach_unit OK"
