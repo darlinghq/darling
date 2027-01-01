@@ -3,6 +3,7 @@
 #endif
 
 #include "emu_dlsym32.h"
+#include "emu_bridge.h"
 #include "emu_syscall_shared.h"
 #include "emu_guest_alloc32.h"
 #include "emu_hostobj32.h"
@@ -279,9 +280,11 @@ static uint32_t wrap_slot(const struct dlsym32_slot* want, char* err_out, size_t
 			snprintf(err_out, err_cap, "out of memory recording symbol %s", label);
 		return 0;
 	}
-	const uint32_t slot = g_dlsym32_count++;
+	const uint32_t slot = g_dlsym32_count;
 	g_dlsym32_slots[slot] = *want;
 	g_dlsym32_slots[slot].name = dup;
+	// published last: emu_dlsym32_dispatch() reads the slots below the count without the mutex, and they never change
+	__atomic_store_n(&g_dlsym32_count, slot + 1, __ATOMIC_RELEASE);
 	const uint32_t stub = (uint32_t)((uintptr_t)g_dlsym32_stubs + (size_t)slot * DLSYM32_STUB_SIZE);
 	pthread_mutex_unlock(&g_dlsym32_mutex);
 	return stub;
@@ -508,17 +511,15 @@ long emu_dlsym32_dispatch(uint32_t slot, struct emu_i386_state* state)
 {
 	if (!state)
 		return -EINVAL;
-	pthread_mutex_lock(&g_dlsym32_mutex);
-	if (slot >= g_dlsym32_count) {
-		pthread_mutex_unlock(&g_dlsym32_mutex);
+	if (slot >= __atomic_load_n(&g_dlsym32_count, __ATOMIC_ACQUIRE)) {
 		dprintf(2, "[mldr/emu32] i386 dlsym dispatch on unallocated slot %u\n", slot);
 		state->eax = (uint32_t)-ENOSYS;
 		return -ENOSYS;
 	}
 	const struct dlsym32_slot entry = g_dlsym32_slots[slot];
-	pthread_mutex_unlock(&g_dlsym32_mutex);
 
 	int rc;
+	const uintptr_t outer_call = emu_guest_call_begin(state->esp);
 	if (entry.thunk) {
 		state->ret_flags = 0;
 		state->fpu_ret_bits = 0;
@@ -529,6 +530,7 @@ long emu_dlsym32_dispatch(uint32_t slot, struct emu_i386_state* state)
 	} else {
 		rc = emu_dlsym32_marshal_call(entry.target, entry.name, entry.sig, state, wrap_proc_cb);
 	}
+	emu_guest_call_end(outer_call);
 	if (rc == -EOVERFLOW || rc == -ENOMEM) {
 		if (rc == -ENOMEM)
 			dprintf(2, "[mldr/emu32] dlsym32 %s: out of <4 GiB string memory\n", entry.name ? entry.name : "?");
