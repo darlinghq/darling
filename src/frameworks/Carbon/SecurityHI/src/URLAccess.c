@@ -25,13 +25,14 @@
 // 10.14.4 returns paramErr from URLNewReference() too. The reference and property calls here follow the
 // documentation of the releases that had the service instead.
 #include <SecurityHI/URLAccess.h>
+#include <CarbonCore/MixedModeCallable.h>
 
 URLNotifyUPP NewURLNotifyUPP(URLNotifyProcPtr userRoutine) { return userRoutine; }
 void DisposeURLNotifyUPP(URLNotifyUPP userUPP) {}
 
 OSStatus InvokeURLNotifyUPP(void* userContext, URLEvent event, URLCallbackInfo* callbackInfo, URLNotifyUPP userUPP)
 {
-	return userUPP(userContext, event, callbackInfo);
+	return _MixedModeCallableProc(userUPP)(userContext, event, callbackInfo);
 }
 
 URLSystemEventUPP NewURLSystemEventUPP(URLSystemEventProcPtr userRoutine) { return userRoutine; }
@@ -39,7 +40,7 @@ void DisposeURLSystemEventUPP(URLSystemEventUPP userUPP) {}
 
 OSStatus InvokeURLSystemEventUPP(void* userContext, struct EventRecord* event, URLSystemEventUPP userUPP)
 {
-	return userUPP(userContext, event);
+	return _MixedModeCallableProc(userUPP)(userContext, event);
 }
 
 #if !__LP64__
