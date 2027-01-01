@@ -73,6 +73,9 @@ const char *cfm_tb_upp_to_thunk(const struct cfm_bridge_env *env, const char *ro
 CFM_TOOLBOX_ROUTINE(cfm_tb_snd_sound_manager_version);
 CFM_TOOLBOX_ROUTINE(cfm_tb_spb_version);
 
+/* QuickDraw: NewGWorld with empty bounds */
+CFM_TOOLBOX_ROUTINE(cfm_tb_new_gworld);
+
 /* International Utilities: the string comparisons */
 CFM_TOOLBOX_ROUTINE(cfm_tb_iu_comp_string);
 CFM_TOOLBOX_ROUTINE(cfm_tb_iu_equal_string);
