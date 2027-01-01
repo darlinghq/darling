@@ -501,6 +501,7 @@ darling_listed_test(hitheme_appearance_menucb tests/src/hitheme_appearance_menuc
 darling_listed_test(hitheme_appearance_region tests/src/hitheme_appearance_region.c ARCHS x86_64 i386 LIBRARIES Carbon)
 darling_listed_test(hitheme_appearance_state tests/src/hitheme_appearance_state.c DISPLAY ARCHS x86_64 i386 LIBRARIES Carbon)
 darling_listed_test(hitheme_draw tests/src/hitheme_draw.c ARCHS x86_64 i386 LIBRARIES Carbon)
+darling_listed_test(hitheme_focus tests/src/hitheme_focus.c ARCHS x86_64 i386 LIBRARIES Carbon CoreGraphics)
 darling_listed_test(hitheme_geometry tests/src/hitheme_geometry.c ARCHS x86_64 i386 LIBRARIES Carbon)
 darling_listed_test(hitheme_metrics tests/src/hitheme_metrics.c ARCHS x86_64 i386 LIBRARIES Carbon)
 darling_listed_test(hitheme_theme_calls tests/src/hitheme_theme_calls.c ARCHS x86_64 i386 LIBRARIES Carbon)
