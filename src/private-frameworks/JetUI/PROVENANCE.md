@@ -22,8 +22,9 @@ signatures and argument labels are read from those names.
 `Alignment` enums and `DisjointStack.EdgePosition.unanchored`.
 
 ## INFERRED (our choices, not measured)
-- Import names show no Objective-C selectors: the `traitCollection` requirement of `JetTraitEnvironment`, and
-  the properties and constructors of `JUTraitCollection`.
+- Import names show no Objective-C selectors. `traitCollection` was seen sent to an `NSView` subclass (guest run
+  b137, 2026-12-29); the requirement of that name in `JetTraitEnvironment`, and the properties and constructors
+  of `JUTraitCollection`, are our choices.
 - The raw values of `JUTraitEnvironmentLayoutDirection` (those of UIKit's enum) and the whole of
   `JUUserInterfaceSizeClass`, its raw values included: no named symbol shows them.
 - The field names and order of `JUMeasurements`.
@@ -42,7 +43,8 @@ signatures and argument labels are read from those names.
 - `CenteredThreeLineTextLayout` gives the primary text all lines but one and the secondary text the rest.
 - A separator is 1 point thick and sits on the edge; its outset is room on the content's side.
 - Recycled views are hidden, discarded ones leave their superview.
-- A view narrower than 600 points is compact; traits are compared after each layout.
+- Under 600 points is compact (whose width counts is said at `traitCollection` below). `JetTraitsViewController`
+  compares traits after each layout, when its view appears and when its view's window is resized.
 - `DiffableDataPresenter`'s two requirements (the names show only its `Section` and `Item` and that it is
   class-bound), and that a state path component is the item's lens. Both requirements have defaults: no content, no callback.
   A change sent while content is applied or an item is made is applied afterwards; repeated identifiers are
@@ -59,7 +61,7 @@ signatures and argument labels are read from those names.
 - `measurementsWithFitting:in:` on a view and `traitCollection` on an `NSView` subclass are selectors that the App
   Store sent to Darling's JetUI and that it did not answer: guest runs of 2026-12-29 (b138 for the measuring
   selector, b137 for `traitCollection`). `traitCollection` on a window and a view controller is a GUESS by analogy.
-- `measurements(fitting:in:)` on a view and `JetTraitsViewController.traitCollection` are `@objc`, so that
+- `measurements(fitting:in:)` on a view and `JetTraitsViewController.traitCollection` are `@objc open`, so that
   subclasses in other modules can override them.
 - Raw values of the option sets.
 - The argument labels of the enum cases with a payload (the names show that there is one, not which).
