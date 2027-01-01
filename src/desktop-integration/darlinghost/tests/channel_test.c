@@ -481,7 +481,8 @@ static void t_teardown(void)
 	}
 	expect("disconnect, no-senders and dead-name with open channels: closed once each", bad + (wait_stat("closes", k0 + 12 * rounds) != k0 + 12 * rounds) + (val("opens") != o0 + 12 * rounds), 0); expect("teardown with open channels: back to the baseline", back(1), 0);
 	conn_t c = dial(); uint32_t h = open1(c.conn, 0); mach_port_t rp = recv_right(); // disconnect while a reply is held
-	memset(&B, 0, sizeof B); B.ctl.body.handle = h; B.ctl.body.op = TK_LATE; B.ctl.body.a_lo = 0xffffffffu; post(c.conn, TK_BASE + TK_CTL, sizeof(tk_ctl), 0, rp); hangup(&c);
+	memset(&B, 0, sizeof B); B.ctl.body.handle = h; B.ctl.body.op = TK_LATE; B.ctl.body.a_lo = 0xffffffffu; int c0 = stat1("controls"); post(c.conn, TK_BASE + TK_CTL, sizeof(tk_ctl), 0, rp);
+	wait_stat("controls", c0 + 1); hangup(&c); // not before the reply is held: the end of the client's port may overtake the request
 	expect("disconnect with a reply held: answered", answer(rp, TK_BASE + TK_CTL + 100, 20000), DH_E_DISCONNECTED); drop_recv(rp);
 	// The client's own port as a channel's right: one name, and the connection must release only its own references to it.
 	bad = 0;
