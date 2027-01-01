@@ -1286,6 +1286,8 @@ struct _CGLWindow {
     // Whether a swap of the surface is under way, and how many callers of _CGLBeginWindowSurfaceChange() wait for its end
     // or are changing the surface (guarded by g_windowsMutex; g_windowsChanged tells when they get less).
     int swapping, surface_changes;
+    // The size of the buffer that the last swap attached, on Wayland; 0 before one (guarded by g_windowsMutex).
+    EGLint swapped_width, swapped_height;
     struct _CGLWindow *next;
 };
 
@@ -1342,12 +1344,22 @@ static EGLBoolean swapWindowSurface(EGLDisplay owner, EGLSurface surface, const 
         window->swapping = 1;
     pthread_mutex_unlock(&g_windowsMutex);
 
+    // Asked before the swap: after a resize the frame under way keeps the size it was begun with.
+    EGLint width = 0, height = 0;
+    if (window != NULL && registered_platform == EGL_PLATFORM_WAYLAND_KHR) {
+        p_eglQuerySurface(owner, surface, EGL_WIDTH, &width);
+        p_eglQuerySurface(owner, surface, EGL_HEIGHT, &height);
+    }
     EGLBoolean ok = swapSurface(owner, surface, damage);
 
     pthread_mutex_lock(&g_windowsMutex);
     window = findWindow(surface, NULL);
     if (window != NULL) {
         window->swapping = 0;
+        if (ok && width > 0 && height > 0) {
+            window->swapped_width = width;
+            window->swapped_height = height;
+        }
         if (window->surface_changes > 0)
             pthread_cond_broadcast(&g_windowsChanged);
     }
@@ -1384,6 +1396,18 @@ CGL_EXPORT void _CGLEndWindowSurfaceChange(void *native_window) {
     if (window != NULL && window->surface_changes > 0 && --window->surface_changes == 0)
         pthread_cond_broadcast(&g_windowsChanged);
     pthread_mutex_unlock(&g_windowsMutex);
+}
+
+CGL_EXPORT int _CGLGetWindowBufferSize(void *native_window, int *width, int *height) {
+    pthread_mutex_lock(&g_windowsMutex);
+    struct _CGLWindow *window = findWindow(EGL_NO_SURFACE, native_window);
+    const int known = window != NULL && window->swapped_width > 0;
+    if (known) {
+        *width = window->swapped_width;
+        *height = window->swapped_height;
+    }
+    pthread_mutex_unlock(&g_windowsMutex);
+    return known;
 }
 
 // After a swap on a window surface, tells whoever presents that native
