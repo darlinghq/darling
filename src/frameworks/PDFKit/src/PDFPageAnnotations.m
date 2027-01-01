@@ -175,6 +175,11 @@ static const NSTimeInterval maximumSecondsOfPage = 10;
     }
     if ([[self annotations] indexOfObjectIdenticalTo: annotation] != NSNotFound)
         return;
+    static BOOL told;
+    if (_pageRef == NULL && !told) {
+        told = YES;
+        NSLog(@"PDFKit: a page that was not read from a file keeps its annotations but does not draw them");
+    }
     [[annotation retain] autorelease];
     PDFPage *before = [annotation page];
     if (before != self)

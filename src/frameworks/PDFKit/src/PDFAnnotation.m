@@ -201,7 +201,7 @@ static BOOL isLeftOut(const char *key)
 static void addValue(NSMutableDictionary *values, const char *key, CGPDFObjectRef object, NSUInteger depth,
     DarlingPDFReadBudget *budget)
 {
-    // malformed input is bounded
+    // the name of a key is copied too, so it comes out of the budget like a name that is a value
     if (isLeftOut(key) || strlen(key) >= budget->bytes)
         return;
     budget->bytes -= strlen(key);
