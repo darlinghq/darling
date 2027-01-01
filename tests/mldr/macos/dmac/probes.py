@@ -54,6 +54,27 @@ PROBES = [
     ("NUL bytes accepted", None, ("if (memchr(xml, 0, n))", "if (0)"), "bundle.sh", "dmac_bundle.c"),
     ("close tags not matched", None, ("if (o->n != t.n || memcmp(o->s, t.s, t.n) != 0)", "if (!o)"), "bundle.sh", "dmac_bundle.c"),
     ("nested dicts not skipped", None, ("\twhile (depth) {", "\twhile (0) {"), "bundle.sh", "dmac_bundle.c"),
+    ("bplist offset size above 8 accepted", None, ("g.osz > 8", "0"), "bundle.sh", "dmac_bundle.c"),
+    ("bplist reference size above 8 accepted", None, ("g.rsz > 8", "0"), "bundle.sh", "dmac_bundle.c"),
+    ("bplist offset table outside the file accepted", None, ("g.tab < 8 || g.tab > n - 32", "0"), "bundle.sh", "dmac_bundle.c"),
+    ("bplist object count not checked against the table", None, ("if (g.nobj == 0 || g.nobj > (n - 32 - g.tab) / (uint64_t)g.osz)", "if (0)"), "bundle.sh", "dmac_bundle.c"),
+    ("bplist top object not range checked", None, ("if (top >= g.nobj)", "if (0)"), "bundle.sh", "dmac_bundle.c"),
+    ("bplist reference not range checked", None, ("if (idx >= g->nobj)", "if (0)"), "bundle.sh", "dmac_bundle.c"),
+    ("bplist object offset not range checked", None, ("if (off < 8 || off >= g->tab)", "if (0)"), "bundle.sh", "dmac_bundle.c"),
+    ("bplist extended count width not checked", None, ("c >> 4 != 1 || (c & 15) > 3", "0"), "bundle.sh", "dmac_bundle.c"),
+    ("bplist string length not checked", None, ("*cnt > (uint64_t)(g->b + g->tab - *data) / (uint64_t)*unit", "0"), "bundle.sh", "dmac_bundle.c"),
+    ("bplist dict size not checked", None, ("if (cnt > (uint64_t)(b + g.tab - d) / (2 * (uint64_t)g.rsz))", "if (0)"), "bundle.sh", "dmac_bundle.c"),
+    ("bplist repeated key accepted", None, ("if (found) FAIL(\"CFBundleExecutable appears twice\");", "if (0) FAIL(\"\");"), "bundle.sh", "dmac_bundle.c"),
+    ("bplist non-dict root accepted", None, ("if (type != 13)", "if (0)"), "bundle.sh", "dmac_bundle.c"),
+    ("bplist non-string key ignored", None, ("if (r) FAIL(\"a key in", "if (0) FAIL(\"a key in"), "bundle.sh", "dmac_bundle.c"),
+    ("bplist non-string value accepted", None, ("if (r) FAIL(\"CFBundleExecutable is not a string\");", "if (0) FAIL(\"\");"), "bundle.sh", "dmac_bundle.c"),
+    ("bplist lone high surrogate accepted", None, ("if (d < 0xdc00 || d > 0xdfff)", "if (0)"), "bundle.sh", "dmac_bundle.c"),
+    ("bplist lone low surrogate accepted", None, ("if (c >= 0xdc00 && c <= 0xdfff) {", "if (0) {"), "bundle.sh", "dmac_bundle.c"),
+    ("bplist NUL in the name accepted", None, ("if (c == 0) {", "if (0) {"), "bundle.sh", "dmac_bundle.c"),
+    ("bplist overlong name truncated silently", None, ("if (len + k >= outsz) return -2;", "if (len + k >= outsz) break;"), "bundle.sh", "dmac_bundle.c"),
+    ("bplist ASCII byte above 0x7f accepted", None, ("if (s[i] >= 0x80)", "if (0)"), "bundle.sh", "dmac_bundle.c"),
+    ("bplist other versions accepted", None, ("memcmp(xml, \"bplist00\", 8) != 0", "0"), "bundle.sh", "dmac_bundle.c"),
+    ("bplist shorter than header and trailer accepted", None, ("n < 8 + 32 ||", ""), "bundle.sh", "dmac_bundle.c"),
 ]
 # a probe that cannot run here SKIPs, or FAILs when REQUIRE names its arch
 REQ = set(a for a in os.environ.get("REQUIRE", "").split(",") if a)
@@ -113,7 +134,7 @@ def run(script, need, dmac, out):
     # the bundle probes need no engine: only part 1 of bundle.sh, the plist and refusal rows
     env = dict(ENV, DMAC=dmac, OUT=out, PART="plist")
     if need: env["D_ONLY"] = need[1][:-1] # the diff.sh scripts then run that case only
-    r = subprocess.run([os.path.join(HERE, script)], env=env, capture_output=True, text=True)
+    r = subprocess.run([os.path.join(HERE, script)], env=env, capture_output=True, text=True, errors="replace")
     return r.returncode, r.stdout
 
 def probe(i):

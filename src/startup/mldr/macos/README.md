@@ -165,13 +165,16 @@ all run by `ci.sh`.
   65 unrunnable (68k, PEF, ppc64, ELF, scripts, unknown cputype, no runnable slice), 66 malformed (truncated header,
   defective fat row, slice header that is not the row's arch or has the wrong byte order or width),
   67 engine not found or none for this guest on this host, 68 PROG unreadable, 69 `execv` failed, 71 bundle refused (70 is the engines' own fault status).
-- A PROG that is a directory named `*.app` is a bundle: dmac reads `Contents/Info.plist` (XML), takes the top-level
-  dict's `CFBundleExecutable` string and runs `<bundle as given>/Contents/MacOS/<name>` with the same arguments;
-  that path is the guest's argv[0]. It exits 71 when the plist is missing, binary (convert it with `plutil -convert
-  xml1`), malformed or over 1 MiB, when the key is missing, repeated or not a `<string>`, when the name is empty,
-  `.`, `..` or holds a `/`, when the plist or the executable is not a regular file, and when either resolves
-  outside the bundle's real path. Sources: Apple's Bundle
-  Programming Guide and Information Property List Key Reference (layout and key), and XML 1.0 (syntax).
+- A PROG that is a directory named `*.app` is a bundle: dmac reads `Contents/Info.plist` (XML, or binary `bplist00`),
+  takes the top-level dict's `CFBundleExecutable` string and runs `<bundle as given>/Contents/MacOS/<name>` with the
+  same arguments; that path is the guest's argv[0]. It exits 71 when the plist is missing, malformed or over 1 MiB,
+  when the key is missing, repeated or not a string, when a binary plist has another version, a non-dict root, a key
+  that is not a string, or any trailer field, offset, count or reference that does not fit the file, when the name has
+  a NUL (a lone surrogate or a byte above 0x7f in a binary string too), is empty, `.`, `..` or holds a `/`, when the
+  plist or the executable is not a regular file, and when either resolves outside the bundle's real path. A binary
+  name may be ASCII (0x5) or UTF-16BE (0x6) and is used as UTF-8. Sources: Apple's Bundle Programming Guide and
+  Information Property List Key Reference (layout and key), XML 1.0 (syntax) and the publicly documented bplist00
+  layout; the binary reader is written clean-room from that description.
 - Verified with all four engines built on an arm64 Mac: `run.sh` runs an arm64 hello, an x86_64 and an i386 hello,
   a fat i386+x86_64 file, and a ppc hello through the engine directly and through dmac with equal stdout, status and
   banner. `libsys.sh` runs guests linked to our private libSystem through the engine directly, through dmac with
@@ -184,7 +187,7 @@ all run by `ci.sh`.
   the same for `--dylib` with the guests of `tests/mldr/macos/{x86_64,i386,ppc}_multidylib.sh` (one to three dylibs
   besides libSystem, one over the loader's slide step; the arm64 build of the same source or the harness text as
   reference) and for `--root --vchroot` with the arm64 guest of `mach_m6.sh` in a copy of its root. `bundle.sh` checks the
-  plist reading and each refusal without an engine, then runs a bundle around one of those guests per arch through
+  plist reading (XML and binary, the binary ones from `bplist_gen.py`) and each refusal without an engine, then runs a bundle around one of those guests per arch through
   dmac with the same status, stdout and banner (arm64: stderr) as its executable.
 - Differential harness `tests/mldr/macos/dmac/diff.sh`, sourced by case lists (`libsys.sh`, `multidylib.sh`, `corpora.sh`): a case
   runs a guest through `dmac run`, optionally straight through its engine, and a host build of the same source (or

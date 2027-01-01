@@ -68,11 +68,15 @@
 - `libsys.sh` runs `libc_misc`, `wcsort` and `printf_conf` of `dyld-port/libc.sh`'s six arm64 programs. It leaves out
   `tty_probe` (needs a pty), `strerr_probe` (checks our own table, not a host diff) and `malloc_stress` (libc.sh's own
   row covers it).
-- Bundles: only UTF-8 XML `Info.plist` files are read (a byte order mark is allowed); binary plists, UTF-16 files,
-  CDATA sections and DOCTYPE internal subsets are refused (71). The reader checks the structure it uses (root,
+- Bundles: `Info.plist` files are read as UTF-8 XML (a byte order mark is allowed) or as `bplist00`. UTF-16 files
+  (XML or not), other binary versions (`bplist15`, ...), a binary key or name of type 0x7 (UTF-8), CDATA sections and
+  DOCTYPE internal subsets are refused (71). The XML reader checks the structure it uses (root,
   top-level dict, matched tags in skipped values) and is lax elsewhere: character references to non-characters,
-  attributes and stray declarations inside the document are accepted. Only `CFBundleExecutable` is used: no `LSArchitecturePriority`, `LSMinimumSystemVersion`,
-  `NSPrincipalClass`, or LaunchServices behaviour, and nothing GUI-specific.
+  attributes and stray declarations inside the document are accepted. The binary reader checks the trailer, the
+  top-level dict and the objects it reads (its keys and the name); values of other keys are never parsed, and the
+  offset table is not checked for entries it does not use. Only `CFBundleExecutable` is used: no
+  `LSArchitecturePriority`, `LSMinimumSystemVersion`, `NSPrincipalClass`, or LaunchServices behaviour, and nothing
+  GUI-specific.
 - `ci.sh` is a local runner, not a GitHub workflow: no hosted macOS runner has the engines, the ld64 toolchain and
   the guest builds it needs.
 - On an x86_64 host dmac refuses arm64 guests (they need a dynarmic host) and i386 guests with 67, and x86_64 guests
