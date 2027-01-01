@@ -73,11 +73,19 @@ bool isUnicodeVersionBase(TextEncodingBase base)
 	return false;
 }
 
+// QUIRK: the meta-encoding kTextEncodingMacUnicode gives the same converters, names and errors as kTextEncodingUnicodeDefault; the
+// headers don't say that the converter takes it. Observed on macOS 26.7.3 (x86_64) and 27.3 (arm64) (tier 2), as source and
+// destination, with formats 0 to 8 and variants 0 to 8. Test: tests/src/carbon_tec_mac_unicode.c
+bool isConverterUnicodeBase(TextEncodingBase base)
+{
+	return base == kTextEncodingMacUnicode || isUnicodeVersionBase(base);
+}
+
 static UConverter* createConverter(TextEncodingBase base, TextEncodingFormat format)
 {
 	UErrorCode error = U_ZERO_ERROR;
 
-	if (isUnicodeVersionBase(base))
+	if (isConverterUnicodeBase(base))
 		base = kTextEncodingUnicodeDefault;
 
 	switch (base)
@@ -126,22 +134,13 @@ static UConverter* createConverter(TextEncodingBase base, TextEncodingFormat for
 
 			return ucnv_open(enc, &error);
 		}
-		case kTextEncodingMacRoman:
-			return ucnv_open("macintosh", &error);
-		case kTextEncodingISOLatin1:
-			return ucnv_open("ISO-8859-1", &error);
-		case kTextEncodingWindowsLatin1:
-			return ucnv_open("windows-1252", &error);
 		case kTextEncodingISO_2022_JP:
 			return ucnv_open("ISO-2022-JP", &error);
-		case kTextEncodingShiftJIS:
-			return ucnv_open("Shift_JIS", &error);
-		case kTextEncodingEUC_JP:
-			return ucnv_open("EUC-JP", &error);
-		case kTextEncodingUS_ASCII:
-			return ucnv_open("US-ASCII", &error);
 		default:
-			return NULL;
+		{
+			const char* name = tableConverterName(base);
+			return name ? ucnv_open(name, &error) : NULL;
+		}
 	}
 }
 
@@ -193,12 +192,13 @@ OSStatus TECCreateConverter(TECObjectRef *newEncodingConverter, TextEncoding inp
 		return kTextUnsupportedEncodingErr;
 	}
 
-	if (isUnicodeVersionBase(base))
+	if (isConverterUnicodeBase(base))
 	{
 		switch (variant)
 		{
 			case kUnicodeNoSubset:
 				break;
+			case kUnicodeCanonicalDecompVariant:
 			case kUnicodeNormalizationFormD:
 			{
 				UErrorCode error = U_ZERO_ERROR;
@@ -625,9 +625,9 @@ OSStatus TECGetTextEncodingInternetName(TextEncoding textEncoding, Str255 encodi
 	if (U_SUCCESS(error))
 		name = ucnv_getStandardName(internalName, "IANA", &error);
 	// The native-endian formats carry the IANA name of the generic UTF encoding.
-	if (isUnicodeVersionBase(base) && format == kUnicodeUTF16Format)
+	if (isConverterUnicodeBase(base) && format == kUnicodeUTF16Format)
 		name = "UTF-16";
-	else if (isUnicodeVersionBase(base) && format == kUnicodeUTF32Format)
+	else if (isConverterUnicodeBase(base) && format == kUnicodeUTF32Format)
 		name = "UTF-32";
 	OSStatus result = kTextUnsupportedEncodingErr;
 	if (name && strlen(name) <= 255)
@@ -946,7 +946,7 @@ OSStatus TECCopyTextEncodingInternetNameAndMIB(TextEncoding textEncoding, TECInt
 	if (mibEnumPtr)
 		*mibEnumPtr = kTEC_MIBEnumDontCare;
 	TextEncodingBase base = GetTextEncodingBase(textEncoding);
-	if (isUnicodeVersionBase(base))
+	if (isConverterUnicodeBase(base))
 		base = kTextEncodingUnicodeDefault;
 	TextEncoding encoding = CreateTextEncoding(base, 0, GetTextEncodingFormat(textEncoding));
 	for (const InternetEncoding* row = internetEncodings(); row->name; ++row)

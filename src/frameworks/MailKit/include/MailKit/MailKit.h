@@ -39,6 +39,8 @@ MAILKIT_EXPORT void *MEMailExtensionsLog(void);
 MAILKIT_EXPORT @interface MEAddressAnnotation : NSObject @end
 MAILKIT_EXPORT @interface MEAppExtensionsController : NSObject
 + (instancetype)sharedInstance;
+// GUESS: the types (see PROVENANCE.md).
+- (id)registerMailAppExtensionsObserver:(id)observer capabilities:(NSUInteger)capabilities includeDisabled:(BOOL)includeDisabled completion:(id)completion;
 - (BOOL)hasSecurityExtensionsEnabled;
 @end
 MAILKIT_EXPORT @interface MEComposeContext : NSObject

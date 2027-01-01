@@ -264,6 +264,13 @@ MAILUI_EXPORT @interface MUICollectionView : NSView @end
 @end
 @interface MUIFlagIconFactory (Icon)
 + (NSImage *)iconForFlag:(NSInteger)flag;
+- (NSImage *)gray;
+- (NSImage *)purple;
+- (NSImage *)blue;
+- (NSImage *)green;
+- (NSImage *)yellow;
+- (NSImage *)orange;
+- (NSImage *)red;
 @end
 @interface MUIWKWebViewConfigurationManager (Compose)
 + (instancetype)sharedInstance;
@@ -297,7 +304,26 @@ MAILUI_EXPORT @interface RichMessageChildCellView : MUIRichMessageCellBase @end
 
 @interface NSColor (MailUIQuoting)
 + (NSArray<NSColor *> *)quotingColorList;
+- (NSString *)cssColorStringForAppearance:(NSAppearance *)appearance;
 - (NSString *)cssColorString;
+@end
+
+// GUESS: the types of these (see PROVENANCE.md).
+@interface MUISearchResultsSuggester (Start)
++ (instancetype)linksSuggesterWithBundleID:(NSString *)bundleID messageRepository:(id)repository senderQueryManager:(id)manager;
++ (instancetype)documentsSuggesterWithBundleID:(NSString *)bundleID messageRepository:(id)repository senderQueryManager:(id)manager;
+@end
+
+@interface MUISearchRecentSuggester (Start)
++ (instancetype)suggesterWithPersistentDirectory:(id)directory;
+@end
+
+@interface MUISearchRankedSuggester (Start)
++ (instancetype)suggesterWithBundleID:(NSString *)bundleID;
+@end
+
+@interface MUIRichMessageCellBase (Start)
++ (CGFloat)_calculateRowHeightUsingTextField:(NSTextField *)textField;
 @end
 
 #endif

@@ -25,6 +25,7 @@ add_framework(Mail
 
 	SOURCES
 		src/Mail.m
+		src/MFMailboxLibrary.m
 
 	DEPENDENCIES
 		system

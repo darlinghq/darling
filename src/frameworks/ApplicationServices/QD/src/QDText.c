@@ -52,6 +52,26 @@ static CFStringRef standard_family(short familyID)
 	}
 }
 
+// QUIRK: Geneva (family 3) and Monaco (family 4) have no bold face, so QuickDraw makes their bold itself (synthetic_bold()),
+// also where the font that stands in for them has a bold face. Evidence: black-box observation on Mac OS X 10.14.4 (i386,
+// tier 2): FMGetFontFromFontFamilyInstance() gives the plain face for bold, and bold text is one pixel a character wider.
+// Test: tests/src/qd_text_synthetic_bold.c (quirk_geneva_and_monaco)
+static Boolean family_has_no_bold_face(short familyID)
+{
+	return familyID == 3 || familyID == 4;
+}
+
+// The face of the font with these traits, or NULL when the family has none
+static CTFontRef copy_with_traits(CTFontRef font, CTFontSymbolicTraits traits)
+{
+	CTFontRef styled = CTFontCreateCopyWithSymbolicTraits(font, 0, NULL, traits, traits);
+	if (styled && (CTFontGetSymbolicTraits(styled) & traits) != traits) {
+		CFRelease(styled);
+		styled = NULL;
+	}
+	return styled;
+}
+
 // The font of a family number, size (0: 12 points) and style (bold and italic); *styleOut, when not NULL, gets the
 // styles of the face that the font has (bold and italic: those whose font exists)
 static CTFontRef create_font_uncached(short familyID, short pointSize, Style face, Style *styleOut)
@@ -79,15 +99,20 @@ static CTFontRef create_font_uncached(short familyID, short pointSize, Style fac
 	if (!font)
 		font = CTFontCreateWithName(CFSTR("Helvetica"), size, NULL);
 	CTFontSymbolicTraits traits = 0;
-	if (face & kQDBold) traits |= kCTFontBoldTrait;
+	if (face & kQDBold && !family_has_no_bold_face(familyID)) traits |= kCTFontBoldTrait;
 	if (face & kQDItalic) traits |= kCTFontItalicTrait;
 	if (font && traits) {
-		CTFontRef styled = CTFontCreateCopyWithSymbolicTraits(font, 0, NULL, traits, traits);
+		CTFontRef styled = copy_with_traits(font, traits);
+		// a family with an italic face but no bold italic one keeps the italic
+		if (!styled && traits == (kCTFontBoldTrait | kCTFontItalicTrait)) {
+			traits = kCTFontItalicTrait;
+			styled = copy_with_traits(font, traits);
+		}
 		if (styled) {
 			CFRelease(font);
 			font = styled;
 			if (styleOut)
-				*styleOut = face & (kQDBold | kQDItalic);
+				*styleOut = (Style) ((traits & kCTFontBoldTrait ? kQDBold : 0) | (traits & kCTFontItalicTrait ? kQDItalic : 0));
 		}
 	}
 	return font;
@@ -155,6 +180,22 @@ OSErr FlushFonts(void)
 static CTFontRef create_font(const struct QDPort *p)
 {
 	return create_font_for(p->txFont, p->txSize, p->txFace, NULL);
+}
+
+// Whether the port's text is bold and its outline font has no bold face. QuickDraw then makes the bold itself: each glyph is
+// drawn a second time one pixel to the right and each character is a pixel wider, at any size and also with fractional widths
+// (Inside Macintosh: Text, "Font Manager", the bold style of a font that has none). Measured on Mac OS X 10.14.4 (i386):
+// StringWidth, GetFontInfo's widMax and the pixels. Test: tests/src/qd_text_synthetic_bold.c
+static Boolean synthetic_bold(const struct QDPort *p)
+{
+	if (!(p->txFace & kQDBold))
+		return false;
+	Style provided = 0;
+	CTFontRef font = create_font_for(p->txFont, p->txSize, p->txFace, &provided);
+	if (!font)
+		return false;
+	CFRelease(font);
+	return !(provided & kQDBold);
 }
 
 // The attribute of the characters that take no room and draw nothing. A font has the codes 0 and 13 for the text that a program draws with
@@ -404,6 +445,7 @@ static int for_glyph_runs(const struct QDPort *p, CTLineRef line, GlyphRunSink s
 {
 	CFArrayRef runs = CTLineGetGlyphRuns(line);
 	CGFloat fixed = fixed_advance(p);
+	int bold = synthetic_bold(p) ? 1 : 0;
 	double pen = 0;
 	for (CFIndex runIndex = 0; runs && runIndex < CFArrayGetCount(runs); runIndex++) {
 		CTRunRef run = (CTRunRef) CFArrayGetValueAtIndex(runs, runIndex);
@@ -421,6 +463,8 @@ static int for_glyph_runs(const struct QDPort *p, CTLineRef line, GlyphRunSink s
 				places[i] = CGPointMake(pen, 0);
 				pen += fixed && advances[i].width > 0 ? fixed
 						: gFractionalWidths ? advances[i].width : floor(advances[i].width + 0.5);
+				if (advances[i].width > 0)
+					pen += bold;
 			}
 			if (sink)
 				sink(font, glyphs, places, count, info);
@@ -659,6 +703,12 @@ static void draw_glyph_line(const struct QDPort *p, CTLineRef line, CGContextRef
 		}
 	}
 	for_glyph_runs(p, line, draw_glyph_run, &room);
+	if (synthetic_bold(p)) {
+		CGContextSaveGState(ctx);
+		CGContextTranslateCTM(ctx, 1, 0);
+		for_glyph_runs(p, line, draw_glyph_run, &room);
+		CGContextRestoreGState(ctx);
+	}
 }
 
 // The width of one character, without extra width
@@ -708,6 +758,8 @@ static Boolean ct_text_bounds(const struct QDPort *p, const void *text, short by
 	struct Ink ink = { 0, 0, 0, 0, false };
 	for_glyph_runs(p, line, add_glyph_ink, &ink);
 	CFRelease(line);
+	if (ink.any && synthetic_bold(p))
+		ink.right += 1;
 	if (ink.any) {
 		bounds->left = coordinate(floor(ink.left));
 		bounds->right = coordinate(ceil(ink.right));
@@ -875,6 +927,7 @@ static void fill_info(const struct QDPort *p, FontInfo *info)
 	info->leading = (short) (CTFontGetLeading(font) + 0.5);
 	// (the quirk of fixed_advance())
 	info->widMax = fixed_advance(p) ? (short) fixed_advance(p) : (short) (box.size.width + 0.5);
+	info->widMax += synthetic_bold(p) ? 1 : 0;
 	CFRelease(font);
 }
 
@@ -931,9 +984,10 @@ static UInt8 metric_byte(CGFloat value)
 // Manager and every call fills in the same one. The family, size and style are those of the request, resolved as for
 // drawing (an unknown family is the application font, size 0 is 12 points). The metrics (ascent, descent, widMax,
 // leading) are the font's at the requested size, unscaled and without the styles, in pixels up to 255. curStyle has
-// the styles of the request that the font provides itself (bold and italic, when the family has such a face); the
-// other styles are not drawn by Darling's QuickDraw. The values with which QuickDraw would draw styles of its own
-// (boldPixels to shadowPixels, extra) are 0, as it draws none. There is no font resource: fontHandle is NULL. The
+// the styles of the request that the font provides itself (bold and italic, when the family has such a face) and the bold
+// that QuickDraw makes itself, for which boldPixels and extra are 1 (measured on Mac OS X 10.14.4); the other styles are
+// not drawn by Darling's QuickDraw, and the other values with which it would draw them are 0. There is no font resource:
+// fontHandle is NULL. The
 // scaling factors are those of the request (the font is scaled exactly).
 // Reference: Font Manager Reference, FMInput and FMOutput; Inside Macintosh: Text, "Font Manager".
 FMOutPtr FMSwapFont(const FMInput *inRec)
@@ -960,6 +1014,11 @@ FMOutPtr FMSwapFont(const FMInput *inRec)
 	UInt8 leading = metric_byte(CTFontGetLeading(font));
 	output.leading = (SInt8) (leading > 127 ? 127 : leading);
 	output.curStyle = (SInt8) provided;
+	if (inRec->face & kQDBold && !(provided & kQDBold)) {
+		output.curStyle |= kQDBold;
+		output.boldPixels = 1;
+		output.extra = 1;
+	}
 	CFRelease(font);
 	return &output;
 }
@@ -1082,6 +1141,15 @@ short StdTxMeas(short byteCount, const void *textAddr, Point *numer, Point *deno
 	return width;
 }
 
+// Set while grayishTextOr draws in a 1-bit map: of the glyphs only every other pixel is drawn, in a checkerboard of the port's
+// coordinates.
+static __thread Boolean gDitherText;
+
+static Boolean dithered_away(int x, int y)
+{
+	return gDitherText && ((x + y) & 1) != 0;
+}
+
 // Text in a map of fewer than 16 bits per pixel, which no Quartz context draws into: the line is drawn into a 32-bit bitmap of its
 // own, and the pixels that the glyphs cover by half or more are the glyph (the look of a bitmap font: no intermediate colors in a map
 // with a color table); in the copy and pattern copy modes the box of the text is first erased with the background color (Imaging With
@@ -1138,6 +1206,11 @@ static void draw_text_indexed(struct QDPort *p, CTLineRef line, CGFloat ascent, 
 		free(bits);
 		return;
 	}
+	if (gDitherText)
+		for (int row = 0; row < h; row++)
+			for (int col = 0; col < w; col++)
+				if (dithered_away(left + col, top + row))
+					bits[((size_t) row * w + col) * 4 + 3] = 0;
 	if (p->txMode == kQDSrcCopy || p->txMode == kQDPatCopy)
 		QDPortPlotArea(p, penX, above, (int) ceil(background), below - above, NULL, 0, 0, p->bkColor);
 	if (p->txMode == srcXor) {
@@ -1173,7 +1246,7 @@ static void draw_bitmap_text(struct QDPort *p, const struct QDBitmapFont *f, con
 			for (int x = left; x < right; x++) {
 				Boolean inCell = x >= x0 && x < x0 + cell;
 				Boolean glyph = QDBitmapGlyphBit(f, &g, x - imageLeft, row + f->ascent);
-				if (!inCell && !glyph)
+				if ((!inCell && !glyph) || dithered_away(x, baseline + row))
 					continue;
 				Boolean ink = glyph != complement;
 				if (op == 0)
@@ -1275,10 +1348,37 @@ static void draw_text_pixels(struct QDPort *p, const void *text, short byteCount
 	QDEndCGContext((CGrafPtr) gCurrentPort, &ctx);
 }
 
+// grayishTextOr draws the glyphs as srcOr does, dimmed: in color with the color halfway between the foreground and the background
+// color, and in black and white with a dithered glyph (Inside Macintosh: Text, "The grayishTextOr Transfer Mode").
+// On Mac OS X 10.14.4 (i386) each component is the mean of the two, rounded down; there a 1-bit offscreen world shows the glyphs
+// solid, and the dithering that the book describes is followed here.
+// GUESS: the dither is a checkerboard of the port's coordinates. Test: tests/src/qd_text_grayish.c
+static void draw_text_grayish(struct QDPort *p, const void *text, short byteCount, short advance)
+{
+	RGBColor fg = p->fgColor;
+	short mode = p->txMode;
+
+	if (p->pixMap.pixelSize == 1)
+		gDitherText = true;
+	else {
+		p->fgColor.red = (unsigned short) (((unsigned) fg.red + p->bkColor.red) / 2);
+		p->fgColor.green = (unsigned short) (((unsigned) fg.green + p->bkColor.green) / 2);
+		p->fgColor.blue = (unsigned short) (((unsigned) fg.blue + p->bkColor.blue) / 2);
+	}
+	p->txMode = srcOr;
+	draw_text_pixels(p, text, byteCount, advance);
+	p->txMode = mode;
+	p->fgColor = fg;
+	gDitherText = false;
+}
+
 static void draw_text(struct QDPort *p, const void *text, short byteCount, short advance)
 {
 	QDScreenDrawingBegin();
-	draw_text_pixels(p, text, byteCount, advance);
+	if (p->txMode == grayishTextOr)
+		draw_text_grayish(p, text, byteCount, advance);
+	else
+		draw_text_pixels(p, text, byteCount, advance);
 	QDScreenDrawingEnd();
 }
 

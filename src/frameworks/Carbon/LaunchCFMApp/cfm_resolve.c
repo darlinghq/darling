@@ -263,6 +263,12 @@ static int cfm_manager_symbol(const char *name)
 	return 0;
 }
 
+/* these keep the frame of their caller, or return to it more than once */
+static int needs_callers_frame(const char *name)
+{
+	return strstr(name, "setjmp") != NULL || strstr(name, "longjmp") != NULL || strcmp(name, "vfork") == 0;
+}
+
 static int find_symbol(void *ctx, const struct pef_import_library *lib, const struct pef_import_symbol *sym,
 	uint32_t *address)
 {
@@ -334,6 +340,15 @@ static int find_symbol(void *ctx, const struct pef_import_library *lib, const st
 		if (!sym->weak)
 			miss(r, CFM_MISS_SYMBOL, lib, sym);
 		return 0;
+	}
+	/* a function of the process that PEF code calls directly gets a whole parameter area (bridge routines have the
+	   gate's frame) */
+	if (!m68k && routine == NULL && sym->symbol_class != PEF_SYMBOL_DATA && r->host->frame_wrap != NULL
+		&& !needs_callers_frame(sym->name)) {
+		uint32_t wrapped;
+
+		if (r->host->frame_wrap(r->host->ctx, p, &wrapped))
+			p = wrapped;
 	}
 	/* a function of the process that PEF code calls directly: traced calls go through a thunk (bridge routines are traced by the gate) */
 	if (routine == NULL && sym->symbol_class != PEF_SYMBOL_DATA && r->host->trace_wrap != NULL) {

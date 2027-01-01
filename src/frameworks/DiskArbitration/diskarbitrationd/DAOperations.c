@@ -120,12 +120,12 @@ static void askApproval(const char* kind, const char* name, CFDictionaryRef desc
 	roundRelease(round);
 }
 
-static void sendReply(xpc_connection_t peer, xpc_object_t reply, DAReturn status, const char* string)
+static void sendReply(DAReplySend send, xpc_object_t reply, DAReturn status, const char* string)
 {
 	xpc_dictionary_set_int64(reply, DA_KEY_STATUS, status);
 	if (string != NULL)
 		xpc_dictionary_set_string(reply, DA_KEY_STRING, string);
-	xpc_connection_send_message(peer, reply);
+	send(reply);
 	DAServerOperationComplete();
 }
 
@@ -140,9 +140,8 @@ static DAReturn statusForErrno(int error)
 }
 
 // Only root and the user who mounted the volume may unmount or eject it.
-static bool privileged(xpc_connection_t peer, const DAMedia* media)
+static bool privileged(uid_t euid, const DAMedia* media)
 {
-	uid_t euid = xpc_connection_get_euid(peer);
 	return euid == 0 || euid == media->owner;
 }
 
@@ -154,7 +153,7 @@ static DAMedia* findAgain(const char* name, unsigned long id)
 	return media != NULL && media->id == id ? media : NULL;
 }
 
-void DAOperationUnmount(xpc_connection_t peer, xpc_object_t message, xpc_object_t reply)
+void DAOperationUnmount(uid_t requester, xpc_object_t message, xpc_object_t reply, DAReplySend send)
 {
 	const char* requested = xpc_dictionary_get_string(message, DA_KEY_NAME);
 	uint64_t options = xpc_dictionary_get_uint64(message, DA_KEY_OPTIONS);
@@ -162,15 +161,15 @@ void DAOperationUnmount(xpc_connection_t peer, xpc_object_t message, xpc_object_
 	DAMedia* media = requested != NULL ? DAModelFindName(requested, &whole) : NULL;
 
 	if (media == NULL)
-		return sendReply(peer, reply, kDAReturnBadArgument, NULL);
-	if (!privileged(peer, media))
-		return sendReply(peer, reply, kDAReturnNotPrivileged, NULL);
+		return sendReply(send, reply, kDAReturnBadArgument, NULL);
+	if (!privileged(requester, media))
+		return sendReply(send, reply, kDAReturnNotPrivileged, NULL);
 	if (whole && !(options & kDADiskUnmountOptionWhole))
-		return sendReply(peer, reply, kDAReturnNotMounted, NULL);
+		return sendReply(send, reply, kDAReturnNotMounted, NULL);
 	if (!media->mounted)
-		return sendReply(peer, reply, whole ? kDAReturnSuccess : kDAReturnNotMounted, NULL);
+		return sendReply(send, reply, whole ? kDAReturnSuccess : kDAReturnNotMounted, NULL);
 	if (media->root)
-		return sendReply(peer, reply, kDAReturnNotPermitted, NULL);
+		return sendReply(send, reply, kDAReturnNotPermitted, NULL);
 
 	// a whole disk is unmounted by unmounting its leaf
 	char name[32];
@@ -179,9 +178,9 @@ void DAOperationUnmount(xpc_connection_t peer, xpc_object_t message, xpc_object_
 	DAModelName(media, false, name, sizeof(name));
 	char* leaf = strdup(name);
 	if (leaf == NULL)
-		return sendReply(peer, reply, kDAReturnNoResources, NULL);
+		return sendReply(send, reply, kDAReturnNoResources, NULL);
 
-	xpc_retain(peer);
+	send = Block_copy(send);
 	xpc_retain(reply);
 	askApproval(DA_OP_UNMOUNT, leaf, media->leaf, force, ^(DAReturn status, const char* string) {
 		// the volume may have gone away during the round
@@ -195,27 +194,27 @@ void DAOperationUnmount(xpc_connection_t peer, xpc_object_t message, xpc_object_
 		else if (status == kDAReturnSuccess)
 			DAModelUnmounted(current, DAServerEvents());
 
-		sendReply(peer, reply, status, status != kDAReturnSuccess ? string : NULL);
+		sendReply(send, reply, status, status != kDAReturnSuccess ? string : NULL);
 		xpc_release(reply);
-		xpc_release(peer);
+		Block_release(send);
 		free(leaf);
 	});
 }
 
-void DAOperationEject(xpc_connection_t peer, xpc_object_t message, xpc_object_t reply)
+void DAOperationEject(uid_t requester, xpc_object_t message, xpc_object_t reply, DAReplySend send)
 {
 	const char* requested = xpc_dictionary_get_string(message, DA_KEY_NAME);
 	bool whole = false;
 	DAMedia* media = requested != NULL ? DAModelFindName(requested, &whole) : NULL;
 
 	if (media == NULL)
-		return sendReply(peer, reply, kDAReturnBadArgument, NULL);
+		return sendReply(send, reply, kDAReturnBadArgument, NULL);
 	if (!whole)
-		return sendReply(peer, reply, kDAReturnUnsupported, NULL);
-	if (!privileged(peer, media))
-		return sendReply(peer, reply, kDAReturnNotPrivileged, NULL);
+		return sendReply(send, reply, kDAReturnUnsupported, NULL);
+	if (!privileged(requester, media))
+		return sendReply(send, reply, kDAReturnNotPrivileged, NULL);
 	if (media->root)
-		return sendReply(peer, reply, kDAReturnUnsupported, NULL);
+		return sendReply(send, reply, kDAReturnUnsupported, NULL);
 	// a mounted volume fails the eject only after the approval round, as on macOS (a dissent comes first)
 
 	char name[32];
@@ -223,9 +222,9 @@ void DAOperationEject(xpc_connection_t peer, xpc_object_t message, xpc_object_t 
 	DAModelName(media, true, name, sizeof(name));
 	char* wholeName = strdup(name);
 	if (wholeName == NULL)
-		return sendReply(peer, reply, kDAReturnNoResources, NULL);
+		return sendReply(send, reply, kDAReturnNoResources, NULL);
 
-	xpc_retain(peer);
+	send = Block_copy(send);
 	xpc_retain(reply);
 	askApproval(DA_OP_EJECT, wholeName, media->whole, false, ^(DAReturn status, const char* string) {
 		DAMedia* current = findAgain(wholeName, id);
@@ -236,9 +235,9 @@ void DAOperationEject(xpc_connection_t peer, xpc_object_t message, xpc_object_t 
 		else if (status == kDAReturnSuccess)
 			DAModelRemove(current, DAServerEvents()); // the image's FUSE process exited when it was unmounted
 
-		sendReply(peer, reply, status, status != kDAReturnSuccess ? string : NULL);
+		sendReply(send, reply, status, status != kDAReturnSuccess ? string : NULL);
 		xpc_release(reply);
-		xpc_release(peer);
+		Block_release(send);
 		free(wholeName);
 	});
 }

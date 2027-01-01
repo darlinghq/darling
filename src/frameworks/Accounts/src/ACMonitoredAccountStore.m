@@ -42,6 +42,27 @@ static BOOL acIsInitSelectorName(const char *name)
     return [super init];
 }
 
+- (instancetype)initWithAccountTypes:(id)accountTypes delegate:(id)delegate
+{
+    return [self init];
+}
+
+// Darling has no accounts, so the delegate is never told of any. macOS answers off
+// the main thread with nil first; its second word is non-nil, of a type not known.
+// Both nil here is a guess. Test: tests/src/accounts-monitored-store.m
+- (void)registerWithCompletion:(void (^)(id, id))completion
+{
+    static dispatch_once_t logged;
+    dispatch_once(&logged, ^{
+        NSLog(@"ACMonitoredAccountStore: no accounts are monitored in Darling");
+    });
+    if (completion == nil)
+        return;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
+        completion(nil, nil);
+    });
+}
+
 - (NSArray *)monitoredAccounts
 {
     return [NSArray array];

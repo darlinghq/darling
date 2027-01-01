@@ -2,17 +2,19 @@
 // Copyright (C) 2026 Lubos Dolezel
 //
 // Browsing for a scanner, a session with it, and scans of its flatbed to a file and to memory bands, through
-// ImageCaptureCore. Needs a scanner; SANE's "test" backend will do (SANE_CONFIG_DIR with a dll.conf naming only
-// "test"). Without a scanner, which is also the case without libsane, it prints SKIP and succeeds.
+// ImageCaptureCore. Needs SANE's "test" backend (sane_test_backend.h). Without it, which is also the case without libsane, it
+// prints SKIP and exits with 77.
 //
-// imagecapturecore_scan [-n]
-//   -n  no scanner must be found (run it where libsane is missing)
+// imagecapturecore_scan [--real-scanner] [-n]
+//   --real-scanner  use the first scanner there is
+//   -n              no scanner must be found (run it where libsane is missing)
 #import <Foundation/Foundation.h>
 #import <ImageCaptureCore/ImageCaptureCore.h>
 #import <ImageIO/ImageIO.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include "sane_test_backend.h"
 
 static int failures;
 
@@ -210,7 +212,15 @@ static void checkScans(Client *client, ICScannerPixelDataType type)
 int main(int argc, char **argv)
 {
     NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+    int guard = sane_test_config_guard(&argc, argv);
     BOOL none = argc > 1 && strcmp(argv[1], "-n") == 0;
+    if (!guard && !none) {
+        guard = sane_test_device_guard();
+    }
+    if (guard) {
+        return guard;
+    }
+    BOOL skipped = NO;
     Client *client = [[Client alloc] init];
     ICDeviceBrowser *browser = [[ICDeviceBrowser alloc] init];
     browser.delegate = client;
@@ -226,6 +236,7 @@ int main(int argc, char **argv)
         CHECK([browser.devices count] == 0);
     } else if (!client->scanner) {
         printf("SKIP: no scanner (is libsane there?)\n");
+        skipped = YES;
     } else {
         ICScannerDevice *scanner = client->scanner;
         scanner.delegate = client;
@@ -268,5 +279,5 @@ int main(int argc, char **argv)
     CHECK(!browser.browsing);
     [pool drain];
     printf(failures ? "FAILED\n" : "OK\n");
-    return failures ? 1 : 0;
+    return failures ? 1 : skipped ? SANE_TEST_SKIP : 0;
 }

@@ -2,11 +2,15 @@
 //
 // The formats of a camera say how large its pictures are and how many a second it delivers, and a device keeps the
 // format and the frame durations a program sets: durations outside of the format's ranges raise, kCMTimeInvalid and a
-// new format bring back the defaults. With a camera at hand it also records at the full and at a reduced frame rate.
-// Without one only the parts that need no device are tested. Prints PASS or FAIL lines.
+// new format bring back the defaults. Prints PASS or FAIL lines.
+//
+// avfoundation_camera_formats [--camera]
+//   --camera  also record from the default camera, at the full and at a reduced frame rate. Without it, as ctest runs the test,
+//             no camera is looked for.
 #import <AVFoundation/AVFoundation.h>
 #import <Foundation/Foundation.h>
 #include <stdio.h>
+#include <string.h>
 
 static int g_failures;
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL line %d: %s\n", __LINE__, #cond); g_failures++; } } while (0)
@@ -90,7 +94,7 @@ static double measuredRate(AVCaptureDevice *device, AVCaptureDeviceFormat *forma
 	return rate;
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
 	@autoreleasepool
 	{
@@ -100,10 +104,15 @@ int main(void)
 		CHECK(size.width == 1280 && size.height == 720);
 		CHECK(((AVFrameRateRange *)format.videoSupportedFrameRateRanges.firstObject).maxFrameRate == 30);
 
-		dispatch_semaphore_t answered = dispatch_semaphore_create(0);
-		[AVCaptureDevice requestAccessForMediaType: AVMediaTypeVideo completionHandler: ^(BOOL granted) { dispatch_semaphore_signal(answered); }];
-		dispatch_semaphore_wait(answered, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC));
-		AVCaptureDevice *device = [AVCaptureDevice defaultDeviceWithMediaType: AVMediaTypeVideo];
+		const BOOL useCamera = argc > 1 && !strcmp(argv[1], "--camera");
+		AVCaptureDevice *device = nil;
+		if (useCamera)
+		{
+			dispatch_semaphore_t answered = dispatch_semaphore_create(0);
+			[AVCaptureDevice requestAccessForMediaType: AVMediaTypeVideo completionHandler: ^(BOOL granted) { dispatch_semaphore_signal(answered); }];
+			dispatch_semaphore_wait(answered, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC));
+			device = [AVCaptureDevice defaultDeviceWithMediaType: AVMediaTypeVideo];
+		}
 		if (!device)
 			printf("no camera: only the format is tested\n");
 		else

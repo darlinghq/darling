@@ -252,8 +252,10 @@ static uint16_t show(struct iigs_invocation *call, struct iigs_managers *manager
 		IIGS_MM_LOCKED | IIGS_MM_FIXED | IIGS_MM_NO_CROSS, 0, &block);
 	if (error)
 		return error;
-	if (!iigs_guest_block(managers->qd, block, &room, &size))
+	if (!iigs_guest_block(managers->qd, block, &room, &size)) {
+		iigs_mm_dispose(managers->mm, block);
 		return IIGS_MM_HANDLE;
+	}
 	memcpy(managers->memory->ram + room, alert->message, sizeof(alert->message));
 	memcpy(managers->memory->ram + room + sizeof(alert->message), alert->titles, sizeof(alert->titles));
 

@@ -10,7 +10,7 @@ import os, re, sys
 
 here = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, here)
-from gl_host_args import host_call
+from gl_host_args import draw_kind, host_call, state_change
 root = sys.argv[1] if len(sys.argv) > 1 else os.path.dirname(here)
 
 CKW = {'int', 'char', 'short', 'long', 'float', 'double', 'unsigned', 'signed', 'void'}
@@ -40,7 +40,7 @@ macros = [(m + [''] * 5)[:5] for m in macros]
 
 # A framework override must also serve calls through CGLMacro.h's dispatch
 # table, not only calls to the exported gl* symbol.
-oc = open(os.path.join(root, 'OpenGL.c')).read()
+oc = open(os.path.join(root, 'OpenGL.c')).read() + open(os.path.join(root, 'texture_combine3.c')).read()
 wrapped = set(re.findall(r'^[^\n(;]*?\boverride_(gl[A-Z]\w*)\(', oc, re.M))
 override_of = {}
 for kind, name, target, names, cast in macros:
@@ -179,9 +179,15 @@ with open(os.path.join(root, 'gli_thunks.inc'), 'w') as f:
         else:
             # Laid out as the exported functions lay out theirs (gl_host_args.py): the slot calls the same host function.
             call = host_call(ret, 'gli_host(%d)' % i, [n for _, n in names_of.get(name, [])], [p[0] for p in plist])
-        if any(n in draws for _, n in names_of.get(name, [])):
-            f.write('    GL_NOTE_DRAWING();\n')
+        drawing = [n for _, n in names_of.get(name, []) if n in draws]
+        if drawing:
+            f.write('    GL_BEFORE_DRAW(%s);\n' % draw_kind(drawing[0]))
         f.write('    %s%s;\n' % ('' if void else '%s result = ' % ret, call))
+        if drawing:
+            f.write('    GL_AFTER_DRAW(%s);\n' % draw_kind(drawing[0]))
+        changes = [state_change(n) for _, n in names_of.get(name, []) if state_change(n)]
+        if changes:
+            f.write('    GL_CHANGED(%s, %s);\n' % changes[0])
         f.write('    if (acquired == 2)\n        gl_release_transient();\n')
         f.write('%s}\n' % ('' if void else '    return result;\n'))
     f.write('\nstatic const char *const gli_host_names[GLI_SLOT_COUNT][4] = {\n')

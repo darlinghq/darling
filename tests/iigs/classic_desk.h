@@ -48,7 +48,6 @@ static void open_screen(struct iigs_memory *memory, bool mode640)
 	_HIDialogsSetClassicProgram(true);
 	_HIMenuSetClassicAppleMenu(true);
 	CHECK(FSPathMakeRef((const UInt8 *)system, &ref, NULL) == noErr && FSOpenResourceFile(&ref, 0, NULL, fsRdPerm, &file) == noErr);
-	CHECK(iigs_system_font_install());
 	CHECK(_HIClassicScreenBegin((SInt16)desk_width, IIGS_SCREEN_ROWS, 1, "Apple IIGS", NULL, false) == noErr);
 	CHECK(_CGSDisplaySetFramebufferMemory(CGMainDisplayID(), memory->ram + IIGS_SCREEN, IIGS_SCREEN_BYTES) == kCGErrorSuccess);
 	CHECK(SetDepth(GetMainDevice(), depth, 0, 0) == noErr);
