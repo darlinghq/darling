@@ -22,7 +22,8 @@ for a in "$HOST_ARCH"; do
 	run "$SRC" good "$a" || { echo "FAIL: unit test ($a)"; cat "$OUT/good.$a.out"; exit 4; }
 	echo "  ok: $(grep -c '^ok' "$OUT/good.$a.out") checks"
 done
-probe() { # NAME FILE SED_EXPR: the test must fail against the source with this planted defect
+probe() { # NAME FILE SED_EXPR: the test must fail against the source with this planted defect (ONLY=regex runs some)
+	[[ -z "${ONLY:-}" || $1 =~ $ONLY ]] || return 0
 	local d="$OUT/mut_$1"; rm -rf "$d"; mkdir -p "$d"; cp "$SRC"/* "$d/"
 	sed -i '' -e "$3" "$d/$2"
 	cmp -s "$SRC/$2" "$d/$2" && { echo "FAIL: probe $1 changed nothing"; exit 6; }
@@ -50,4 +51,14 @@ probe directlookup prefix_account.c 's/read_via_child(&w) != 0/lookup(\&w) != 0/
 probe eexist prefix_account.c 's/mkdirat(fd, c, 0755) == 0 || errno == EEXIST/mkdirat(fd, c, 0755) == 0/'
 probe tmptrust prefix_account.c 's/O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600/O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600/'
 probe tmpnoretry prefix_account.c 's/attempt < 16/attempt < 1/'
+probe statusread prefix_account.c 's/return got == sizeof \*w ? 0 : -1;/return got == sizeof *w \&\& WEXITSTATUS(status) == 0 ? 0 : -1;/'
+probe lenignored prefix_account.c 's/return got == sizeof \*w ? 0 : -1;/return 0;/'
+probe waitnoretry prefix_account.c 's/< 0 \&\& errno == EINTR) {}/< 0 \&\& 0) {}/'
+probe noreap prefix_account.c 's/^\twhile (PFX_WAITPID.*$/\t(void) status;/'
+probe readnoretry prefix_account.c 's/if (n < 0 \&\& errno == EINTR) continue;//'
+probe rdleak prefix_account.c 's/^\tclose(fds\[0\]);$//'
+probe wrleak prefix_account.c 's/^\tclose(fds\[1\]);$//'
+probe gidfromuid prefix_account.c 's/w->gid = res->pw_gid/w->gid = res->pw_uid/'
+probe gecosdropped prefix_account.c 's/^\tif (res->pw_gecos) strncpy.*$//'
+probe namecut prefix_account.c 's/if (strlen(res->pw_name) >= sizeof w->name) return -1;//;s/strcpy(w->name, res->pw_name)/memcpy(w->name, res->pw_name, 256)/'
 echo "prefix_account_unit OK"

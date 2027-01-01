@@ -15,6 +15,12 @@
 #ifdef PFX_TEST_SEAMS
 #include "pfx_test_seams.h"
 #endif
+#ifndef PFX_GETPWUID_R
+#define PFX_GETPWUID_R getpwuid_r
+#define PFX_WAITPID waitpid
+#define PFX_READ read
+#define PFX_WRITE write
+#endif
 #ifndef PFX_RAND32
 #define PFX_RAND32() arc4random()
 #endif
@@ -122,7 +128,7 @@ static int create_file(int dir, const char *name, const char *content)
 		if (fd < 0 && errno != EEXIST) return -1;
 	}
 	if (fd < 0) return -1;
-	if (write(fd, content, len) == (ssize_t) len && fchmod(fd, 0644) == 0 &&
+	if (PFX_WRITE(fd, content, len) == (ssize_t) len && fchmod(fd, 0644) == 0 &&
 	    (linkat(dir, tmp, dir, name, 0) == 0 || errno == EEXIST))
 		rc = 0;
 	close(fd);
@@ -194,7 +200,7 @@ static int lookup(struct wire *w)
 	struct passwd pw, *res = NULL;
 	char buf[4096];
 
-	if (getpwuid_r(getuid(), &pw, buf, sizeof buf, &res) != 0 || !res) return -1;
+	if (PFX_GETPWUID_R(getuid(), &pw, buf, sizeof buf, &res) != 0 || !res) return -1;
 	if (strlen(res->pw_name) >= sizeof w->name) return -1;
 	memset(w, 0, sizeof *w);
 	w->uid = res->pw_uid;
@@ -206,7 +212,7 @@ static int lookup(struct wire *w)
 
 static int read_via_child(struct wire *w)
 {
-	int fds[2], rc = -1, status;
+	int fds[2], status = 0;
 	size_t got = 0;
 	pid_t pid;
 
@@ -217,20 +223,22 @@ static int read_via_child(struct wire *w)
 	if (pid == 0) {
 		struct wire out;
 		close(fds[0]);
-		if (lookup(&out) == 0 && write(fds[1], &out, sizeof out) == (ssize_t) sizeof out) _exit(0);
+		if (lookup(&out) == 0 && PFX_WRITE(fds[1], &out, sizeof out) == (ssize_t) sizeof out) _exit(0);
 		_exit(1);
 	}
 	close(fds[1]);
 	while (got < sizeof *w) {
-		ssize_t n = read(fds[0], (char *) w + got, sizeof *w - got);
+		ssize_t n = PFX_READ(fds[0], (char *) w + got, sizeof *w - got);
 		if (n < 0 && errno == EINTR) continue;
 		if (n <= 0) break;
 		got += n;
 	}
 	close(fds[0]);
-	while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
-	if (got == sizeof *w && WIFEXITED(status) && WEXITSTATUS(status) == 0) rc = 0;
-	return rc;
+	/* waitpid only reaps. The child sends the record after a successful lookup and nothing else, so the whole record is the
+	 * proof; the exit status is not read. With SIGCHLD ignored, or a handler that reaps, waitpid fails with ECHILD (status
+	 * is then not set), which is fine. */
+	while (PFX_WAITPID(pid, &status, 0) < 0 && errno == EINTR) {}
+	return got == sizeof *w ? 0 : -1;
 }
 
 int pfx_read_host_account(struct pfx_account *out, void *ctx)

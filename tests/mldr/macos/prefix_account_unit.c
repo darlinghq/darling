@@ -10,8 +10,10 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <dirent.h>
+#include <errno.h>
 #include <pwd.h>
 #include <sched.h>
+#include <signal.h>
 #include <stdatomic.h>
 #include <sys/mman.h>
 #include <sys/wait.h>
@@ -49,6 +51,70 @@ static char *slurp(const char *path)
 static int mode_of(const char *path) { struct stat st; return lstat(path, &st) ? -1 : (int) (st.st_mode & 07777); }
 static int exists(const char *path) { struct stat st; return lstat(path, &st) == 0; }
 static int lines(const char *s) { int n = 0; for (; s && *s; s++) n += *s == '\n'; return n; }
+
+/* The fakes for the reader. The account database and the child's message are replaced, the rest is real. */
+static pid_t parent_pid;
+static int pw_mode;    /* 0 real, 1 made-up account, 2 no such user, 3 error, 4 name too long, 5 very long full name */
+static int wait_mode;  /* 0 real, 1 ECHILD with status 256 (the child is reaped), 2 EINTR once without reaping */
+static int read_mode;  /* 0 real, 1 EINTR once */
+static int cwrite_mode; /* the child: 0 real, 1 dies before, 2 half then exit 0, 3 all then exit 1, 4 half then SIGKILL */
+static char longname[400], longgecos[3100];
+
+int pfx_t_getpwuid_r(uid_t uid, struct passwd *pw, char *buf, size_t len, struct passwd **res)
+{
+	static struct passwd fake;
+	if (pw_mode == 0) return getpwuid_r(uid, pw, buf, len, res);
+	*res = NULL;
+	if (pw_mode == 2) return 0;
+	if (pw_mode == 3) return ERANGE;
+	fake = (struct passwd) { .pw_name = "tester", .pw_gecos = "Test User,Room 1", .pw_uid = 3000000000u, .pw_gid = 20 };
+	if (pw_mode == 4) fake.pw_name = longname;
+	if (pw_mode == 5) fake.pw_gecos = longgecos;
+	*pw = fake;
+	*res = pw;
+	return 0;
+}
+
+pid_t pfx_t_waitpid(pid_t pid, int *status, int opt)
+{
+	static int once;
+	if (wait_mode == 1) {
+		waitpid(pid, status, opt);
+		*status = 256;
+		errno = ECHILD;
+		return -1;
+	}
+	if (wait_mode == 2 && !once++) { errno = EINTR; return -1; }
+	return waitpid(pid, status, opt);
+}
+
+ssize_t pfx_t_read(int fd, void *b, size_t n)
+{
+	static int once;
+	if (read_mode == 1 && !once++) { errno = EINTR; return -1; }
+	return read(fd, b, n);
+}
+
+ssize_t pfx_t_write(int fd, const void *b, size_t n)
+{
+	if (getpid() != parent_pid && cwrite_mode) {
+		if (cwrite_mode == 1) _exit(0);
+		if (cwrite_mode == 2) { write(fd, b, n / 2); _exit(0); }
+		if (cwrite_mode == 3) { write(fd, b, n); _exit(1); }
+		if (cwrite_mode == 4) { write(fd, b, n / 2); raise(SIGKILL); }
+	}
+	return write(fd, b, n);
+}
+
+static int open_fds(void)
+{
+	int n = 0;
+	for (int fd = 0; fd < 256; fd++) n += fcntl(fd, F_GETFD) != -1;
+	return n;
+}
+static int no_child_left(void) { int s; errno = 0; return waitpid(-1, &s, WNOHANG) == -1 && errno == ECHILD; }
+static void on_alarm(int sig) { static const char m[] = "FAIL: timed out in the reader tests\n"; (void) sig; write(1, m, sizeof m - 1); _exit(1); }
+static void reap_handler(int sig) { int s; (void) sig; while (waitpid(-1, &s, WNOHANG) > 0) {} }
 static int dotfiles(const char *dir)
 {
 	int n = 0;
@@ -244,6 +310,55 @@ int main(int argc, char **argv)
 		}
 		CHECK(bad == 0);
 		CHECK(missing == 0);
+	}
+
+	/* the reader: what it returns, and what it does to the process */
+	{
+		struct pfx_account r;
+		parent_pid = getpid();
+		signal(SIGALRM, on_alarm);
+		alarm(20);
+		memset(longname, 'n', 256); /* 256 bytes: one too many for the record */
+		memset(longgecos, 'g', sizeof longgecos - 1);
+		pw_mode = 1;
+		CHECK(pfx_read_host_account(&r, NULL) == 0);
+		CHECK(!strcmp(r.name, "tester") && !strcmp(r.gecos, "Test User,Room 1") && r.uid == 3000000000u && r.gid == 20);
+		pw_mode = 5;
+		CHECK(pfx_read_host_account(&r, NULL) == 0 && strlen(r.gecos) == 255 && r.gecos[254] == 'g'); /* cut, not refused */
+		pw_mode = 2; CHECK(pfx_read_host_account(&r, NULL) == -1); /* no such user */
+		pw_mode = 3; CHECK(pfx_read_host_account(&r, NULL) == -1); /* lookup error */
+		pw_mode = 4; CHECK(pfx_read_host_account(&r, NULL) == -1); /* name too long for the record */
+
+		/* a child that dies before, in the middle of, or after the message */
+		pw_mode = 1;
+		cwrite_mode = 1; CHECK(pfx_read_host_account(&r, NULL) == -1);
+		cwrite_mode = 2; CHECK(pfx_read_host_account(&r, NULL) == -1); /* a short read */
+		cwrite_mode = 4; CHECK(pfx_read_host_account(&r, NULL) == -1);
+		cwrite_mode = 3; CHECK(pfx_read_host_account(&r, NULL) == 0); /* the whole record is the proof, not the exit status */
+		cwrite_mode = 0;
+		CHECK(no_child_left()); /* every child was reaped, also the dead ones */
+
+		/* waitpid cannot give a status: SIGCHLD ignored, a handler that reaps, a fake that fails with ECHILD */
+		signal(SIGCHLD, SIG_IGN);
+		CHECK(pfx_read_host_account(&r, NULL) == 0 && r.gid == 20);
+		signal(SIGCHLD, reap_handler);
+		CHECK(pfx_read_host_account(&r, NULL) == 0 && r.gid == 20);
+		signal(SIGCHLD, SIG_DFL);
+		wait_mode = 1; CHECK(pfx_read_host_account(&r, NULL) == 0 && r.gid == 20);
+		CHECK(no_child_left());
+		wait_mode = 2; CHECK(pfx_read_host_account(&r, NULL) == 0 && r.gid == 20); /* EINTR is retried */
+		wait_mode = 0;
+		CHECK(no_child_left());
+		read_mode = 1; CHECK(pfx_read_host_account(&r, NULL) == 0 && r.gid == 20);
+		read_mode = 0;
+
+		/* no descriptor stays open, on success or failure */
+		int before = open_fds();
+		pfx_read_host_account(&r, NULL);
+		pw_mode = 2; pfx_read_host_account(&r, NULL);
+		CHECK(open_fds() == before);
+		pw_mode = 0;
+		alarm(0);
 	}
 
 	/* resolv.conf: the two links, with the targets the plan gives */
