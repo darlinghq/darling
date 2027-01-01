@@ -1,0 +1,3 @@
+# The app's names place these in an extension of module _JetEngine_SwiftUI; the JetEngine binary exports them.
+_$s9JetEngine15BaseObjectGraphC6injectyxxmlF _$s9JetEngine15BaseObjectGraphC01_aB8_SwiftUIE6injectyxxmlF
+_$s9JetEngine15BaseObjectGraphC17injectIfAvailableyxSgxmlF _$s9JetEngine15BaseObjectGraphC01_aB8_SwiftUIE17injectIfAvailableyxSgxmlF

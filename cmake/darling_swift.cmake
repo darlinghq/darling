@@ -178,19 +178,22 @@ endfunction()
 
 # _darling_swift_compile(<name> <out var for the objects>
 #     OBJECT <object path used by the whole-module job> SOURCES <abs paths> COMMON <swiftc flags> MODULE <swiftmodule>
-#     DEPENDS <files> COMMENT <text>)
+#     DEPENDS <files> COMMENT <text> [IR_FILTER <command>...])
+#
+# With IR_FILTER the module is compiled to LLVM IR, the command gets that file as its last argument and rewrites it,
+# and the toolchain's clang makes the object. Whole-module only.
 #
 # Adds the command that compiles the sources and emits the module. Whole-module: one object (OBJECT); parallel: one
 # object per source in <binary dir>/swift-objects/<name>/, listed in the out variable in the order of the sources.
 # <name> is <Module>.<arch>. PER_SOURCE asks for the second however the build is configured.
 function(_darling_swift_compile name out_var)
-	cmake_parse_arguments(C "PER_SOURCE" "OBJECT;MODULE;COMMENT" "SOURCES;COMMON;DEPENDS" ${ARGN})
+	cmake_parse_arguments(C "PER_SOURCE" "OBJECT;MODULE;COMMENT" "SOURCES;COMMON;DEPENDS;IR_FILTER" ${ARGN})
 	list(LENGTH C_SOURCES source_count)
 	# The depfile's paths are absolute; NEW is for the rewriting of them that CMake 3.20 does.
 	if (POLICY CMP0116)
 		cmake_policy(SET CMP0116 NEW)
 	endif()
-	if (C_PER_SOURCE OR (NOT DARLING_SWIFT_WMO AND DARLING_SWIFT_JOBS GREATER 1 AND NOT source_count LESS DARLING_SWIFT_PARALLEL_MIN_SOURCES))
+	if (C_PER_SOURCE OR (NOT C_IR_FILTER AND NOT DARLING_SWIFT_WMO AND DARLING_SWIFT_JOBS GREATER 1 AND NOT source_count LESS DARLING_SWIFT_PARALLEL_MIN_SOURCES))
 		set(object_dir "${CMAKE_CURRENT_BINARY_DIR}/swift-objects/${name}")
 		set(map "${CMAKE_CURRENT_BINARY_DIR}/swift-${name}-output-file-map.json")
 		set(objects)
@@ -249,12 +252,29 @@ function(_darling_swift_compile name out_var)
 			set(abi_output "${abi_json}")
 		endif()
 		_darling_swift_depfile("${C_OBJECT}.d" "${C_OBJECT}" "${C_OBJECT}.swiftdeps.d")
+		set(emit -c)
+		set(compiled "${C_OBJECT}")
+		set(after_compile)
+		if (C_IR_FILTER)
+			set(emit -emit-ir)
+			set(compiled "${C_OBJECT}.ll")
+			list(FIND C_COMMON -target target_at)
+			math(EXPR target_at "${target_at} + 1")
+			list(GET C_COMMON ${target_at} target)
+			# The IR is optimized already: only its code generation is left to do. Without -target, clang would
+			# make an object for the host.
+			set(after_compile
+				COMMAND ${C_IR_FILTER} "${compiled}"
+				COMMAND "${SWIFT_TOOLCHAIN_USR}/bin/clang" -target "${target}" -c -O2 -Xclang -disable-llvm-passes -Wno-override-module
+					"${compiled}" -o "${C_OBJECT}")
+		endif()
 		add_custom_command(
 			OUTPUT "${C_OBJECT}" "${C_MODULE}" ${abi_output}
-			COMMAND "${SWIFT_COMPILER}" -frontend -c ${C_SOURCES} ${frontend_flags}
+			COMMAND "${SWIFT_COMPILER}" -frontend ${emit} ${C_SOURCES} ${frontend_flags}
 				-plugin-path "${SWIFT_TOOLCHAIN_USR}/lib/swift/host/plugins"
-				-emit-module-path "${C_MODULE}" ${abi_flags} -o "${C_OBJECT}"
+				-emit-module-path "${C_MODULE}" ${abi_flags} -o "${compiled}"
 				-emit-dependencies-path "${C_OBJECT}.swiftdeps.d" -track-system-dependencies
+			${after_compile}
 			${_darling_swift_depfile_command}
 			${_darling_swift_depfile_args}
 			DEPENDS ${C_SOURCES} ${C_DEPENDS}
@@ -277,7 +297,7 @@ endfunction()
 # directories, which are searched first. With OBJECT_PER_SOURCE, <Module>_OBJECT has one object for each source, in
 # their order, to link one module into several libraries.
 function(add_darling_swift_object module)
-	cmake_parse_arguments(SWIFTOBJ "PROGRAM;OBJECT_PER_SOURCE" "MODULE_SUBDIR" "SOURCES;FLAGS;MODULES;SUBDIR_MODULES" ${ARGN})
+	cmake_parse_arguments(SWIFTOBJ "PROGRAM;OBJECT_PER_SOURCE" "MODULE_SUBDIR" "SOURCES;FLAGS;MODULES;SUBDIR_MODULES;IR_FILTER;IR_FILTER_DEPENDS" ${ARGN})
 	if (NOT SWIFT_TOOLCHAIN_FOUND OR NOT BUILD_TARGET_64BIT)
 		return()
 	endif()
@@ -320,7 +340,9 @@ function(add_darling_swift_object module)
 		endforeach()
 		_darling_swift_compile("${module}.${arch}" objects_${arch} ${per_source}
 			OBJECT "${CMAKE_CURRENT_BINARY_DIR}/${module}.${arch}.swift.o"
-			MODULE "${output_dir}/${module}.swiftmodule" SOURCES ${sources} DEPENDS ${module_deps}
+			MODULE "${output_dir}/${module}.swiftmodule" SOURCES ${sources}
+			DEPENDS ${module_deps} ${SWIFTOBJ_IR_FILTER_DEPENDS}
+			IR_FILTER ${SWIFTOBJ_IR_FILTER}
 			COMMON
 				-target "${arch}-apple-macosx${DARLING_SWIFT_DEPLOYMENT_TARGET}"
 				-sdk "${DARLING_SWIFT_SDK}" -resource-dir "${resource_dir}"

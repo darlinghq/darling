@@ -880,6 +880,54 @@
         "swift-overlay-modules/ToolKit"
       ]
     },
+    "pfw-JetEngine": {
+      "dir": "src/private-frameworks/JetEngine",
+      "group": "fw",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ],
+      "build_paths": [
+        "swift-overlay-modules/JetEngine"
+      ]
+    },
+    "pfw-JetUI": {
+      "dir": "src/private-frameworks/JetUI",
+      "group": "fw",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ],
+      "build_paths": [
+        "swift-overlay-modules/JetUI"
+      ]
+    },
+    "pfw-AppStoreKit": {
+      "dir": "src/private-frameworks/AppStoreKit",
+      "group": "fw",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ],
+      "build_paths": [
+        "swift-overlay-modules/AppStoreKit"
+      ]
+    },
+    "pfw-GameCenterUI": {
+      "dir": "src/private-frameworks/GameCenterUI",
+      "group": "fw",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ],
+      "build_paths": [
+        "swift-overlay-modules/GameCenterUI"
+      ]
+    },
     "rest": {
       "arches": [
         "x86_64",

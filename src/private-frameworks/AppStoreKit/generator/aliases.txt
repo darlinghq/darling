@@ -1,0 +1,3 @@
+# ours  imported
+# A same-type constraint on a parameter of the outer type: the compiler here writes it as Rsz, the imported name as Rszr.
+_$s11AppStoreKit8PageGridV16DirectionalValueVAA12CoreGraphics7CGFloatVRszlE4zeroAEy_AHGvgZ _$s11AppStoreKit8PageGridV16DirectionalValueVAA12CoreGraphics7CGFloatVRszrlE4zeroAEy_AHGvgZ
