@@ -53,9 +53,9 @@ CF=("${W[@]}" -O2 ${SAN[@]+"${SAN[@]}"})
 build shipped "$D/tools/build_host.sh" "$ARCH" "$RUN/ship"
 build hostlib "$D/tools/build_client.sh" host "$ARCH" "$RUN/hostlib" -DDH_TEST_COUNTERS ${SAN[@]+"${SAN[@]}"}
 build provider clang "${CF[@]}" -DDH_TEST_KIND -Dmach_msg=dh_test_mach_msg -c "$D/provider/dh_provider.c" -o "$RUN/provider.o"
-build test-provider clang "${CF[@]}" "$RUN/provider.o" "$D/provider/dh_bootstrap_raw.c" "$D/tests/test_kind.c" -o "$RUN/dh-provider-test"
+build test-provider clang "${CF[@]}" "$RUN/provider.o" "$D/provider/dh_bootstrap_raw.c" "$D/tests/test_kind.c" "$D/tests/region_kind.c" "$D/provider/dh_region.c" -o "$RUN/dh-provider-test"
 build last-provider clang "${CF[@]}" -DDH_TEST_KIND -Dmach_msg=dh_test_mach_msg -DDH_FIRST_HANDLE=0xfffffffdu -DDH_FIRST_CONN_ID=0xfffffffdu -c "$D/provider/dh_provider.c" -o "$RUN/last.o"
-build last-test-provider clang "${CF[@]}" "$RUN/last.o" "$D/provider/dh_bootstrap_raw.c" "$D/tests/test_kind.c" -o "$RUN/dh-provider-last"
+build last-test-provider clang "${CF[@]}" "$RUN/last.o" "$D/provider/dh_bootstrap_raw.c" "$D/tests/test_kind.c" "$D/tests/region_kind.c" "$D/provider/dh_region.c" -o "$RUN/dh-provider-last"
 build channel-test clang "${W[@]}" -O1 ${SAN[@]+"${SAN[@]}"} "$D/tests/channel_test.c" "$RUN/hostlib/libdarlinghost_host.a" "$MS"/{machsrv,xpc_lookup,xpc_dict,proxy}.c -o "$RUN/channel_test"
 
 # The number of symbols of the test kinds, or why it is not known: nm must work and show a function every provider has.
