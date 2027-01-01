@@ -2484,6 +2484,9 @@ darling_guest_test(image_data_sections_words ARCHS i386)
 # AGL: textures from the windows of other contexts
 darling_guest_test(agl_surface_texture DISPLAY LIBRARIES Carbon AGL OpenGL)
 
+# AGL: the drawable of a window that is hidden
+darling_guest_test(agl_hidden_window_surface DISPLAY LIBRARIES Carbon AGL OpenGL)
+
 # AGL: renderer information is CGL's
 darling_guest_test(agl_renderer_info DISPLAY LIBRARIES Carbon AGL OpenGL)
 

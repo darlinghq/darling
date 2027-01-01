@@ -825,6 +825,8 @@ struct _CGLContextObject {
     // the program's draw framebuffer: drawing into a framebuffer object leaves the drawable as it was
     GLuint draw_framebuffer;
     int drawable_hidden;
+    // the hidden drawable was resized while no thread held the context: see followHiddenDrawable
+    int hidden_size_pending;
     struct {
         GLuint framebuffer, renderbuffers[2];
         EGLint width, height;
@@ -1388,6 +1390,7 @@ static void postWindowWillFirstSwap(EGLSurface surface) {
 }
 
 static void announceFrontBufferDrawing(void);
+static void followHiddenDrawable(CGLContextObj context);
 
 static CGLWindowRef createWindow(EGLDisplay owner, EGLConfig owner_config, void *native_window, int for_context,
                                  int opaque) {
@@ -2254,11 +2257,13 @@ CGLError CGLSetCurrentContext(CGLContextObj context) {
     CGLContextObj previous = CGLGetCurrentContext();
     if (previous != context && previous != NULL && previous->surface_image != NULL && GL_BOUND_HERE())
         captureSurfaceImage(previous);
-    CGLError error = (context != NULL && setCurrentContextLazily(context)) ? kCGLNoError : setCurrentContext(context);
+    CGLError error = (context != NULL && !context->hidden_size_pending && setCurrentContextLazily(context)) ? kCGLNoError : setCurrentContext(context);
     // A context that becomes current is about to be used, so rectangle
     // textures specified from surfaces the CPU has written since get the
     // new contents.
     if (error == kCGLNoError && context != NULL && GL_BOUND_HERE()) {
+        if (context->hidden_size_pending)
+            followHiddenDrawable(context);
         refreshRectangleTextures(context);
         updateCurrentSurfaceTextures(context);
     }
@@ -3004,6 +3009,8 @@ CGLError CGLClearDrawable(CGLContextObj ctx)
 
 CGLError CGLUpdateContext(CGLContextObj ctx)
 {
+    if (ctx != NULL)
+        followHiddenDrawable(ctx);
     return kCGLNoError;
 }
 
@@ -3210,6 +3217,7 @@ static CGLError createContext(CGLPixelFormatObj pixelFormat, CGLContextObj share
     context->back_undefined = 0;
     context->draw_framebuffer = 0;
     context->drawable_hidden = 0;
+    context->hidden_size_pending = 0;
     memset(&context->kept, 0, sizeof(context->kept));
     context->combine3 = NULL;
     context->combine3_known = 0;
@@ -7827,17 +7835,32 @@ CGLError CGLSetDrawableRefreshRate(CGLContextObj context, uint32_t millihertz) {
     return kCGLNoError;
 }
 
-// After a change of the context's opacity, makes the window surface it draws to again if that is to be shown otherwise
-// (see presentsOpaque). EGL takes a surface's presentation only when the surface is made, and allows one surface for a
-// native window, so the old one goes first. Only the thread that holds the context can replace the surface it draws
-// to; elsewhere the surface keeps how it is shown until the context gets another one.
-static void remakeWindowSurfaceForOpacity(CGLContextObj context) {
+// Whether the surface has another size than the CGS surface that it was made for
+static int surfaceSizeDiffers(EGLDisplay display, EGLSurface surface, CGSConnectionID cid, CGSWindowID wid,
+                              CGSSurfaceID sid) {
+    CGRect bounds = CGRectNull;
+    EGLint width = 0, height = 0;
+    return CGSGetSurfaceBounds(cid, wid, sid, &bounds) == kCGErrorSuccess && !CGRectIsNull(bounds)
+        && bounds.size.width >= 1 && bounds.size.height >= 1
+        && p_eglQuerySurface(display, surface, EGL_WIDTH, &width)
+        && p_eglQuerySurface(display, surface, EGL_HEIGHT, &height)
+        && (width != lround(bounds.size.width) || height != lround(bounds.size.height));
+}
+
+// Makes the window surface that the context draws to again if it is to be shown otherwise after a change of the
+// context's opacity (see presentsOpaque), or, with for_size, if it does not have the size of its CGS surface. EGL takes a
+// surface's presentation only when the surface is made, and allows one surface for a native window, so the old one goes
+// first. Only the thread that holds the context can replace the surface it draws to; elsewhere the surface keeps how it
+// is shown until the context gets another one. Returns 0 if this is not that thread.
+static int remakeWindowSurface(CGLContextObj context, int for_size) {
     pthread_mutex_lock(&g_bindingMutex);
     int held = threadHoldsBinding(context);
     pthread_mutex_unlock(&g_bindingMutex);
     EGLSurface old = atomic_load_explicit(&context->egl_surface, memory_order_acquire);
-    if (!held || old == EGL_NO_SURFACE)
-        return;
+    if (!held)
+        return 0;
+    if (old == EGL_NO_SURFACE)
+        return 1;
 
     EGLDisplay display = context->egl_display;
     struct _CGLWindow *window = NULL;
@@ -7868,12 +7891,13 @@ static void remakeWindowSurfaceForOpacity(CGLContextObj context) {
         }
         pthread_mutex_unlock(&context->lock);
         if (wid == 0)
-            return;
+            return 1;
         native = sid ? _CGSNativeWindowForSurfaceID(cid, wid, sid) : _CGSNativeWindowForID(cid, wid);
     }
     int opaque = presentsOpaque(display, config, context->surface_opacity);
-    if (native == NULL || opaque == was_opaque)
-        return;
+    int resized = for_size && sid != 0 && surfaceSizeDiffers(display, old, cid, wid, sid);
+    if (native == NULL || (opaque == was_opaque && !resized))
+        return 1;
 
     makeCurrent(context, display, EGL_NO_SURFACE, EGL_NO_SURFACE, context->egl_context);
     p_eglDestroySurface(display, old);
@@ -7899,6 +7923,16 @@ static void remakeWindowSurfaceForOpacity(CGLContextObj context) {
     pthread_mutex_unlock(&g_activeContextsMutex);
     if (surface != EGL_NO_SURFACE && makeCurrent(context, display, surface, surface, context->egl_context))
         p_eglSwapInterval(display, egl_swap_interval(context));
+    context->back_undefined = 1;  // nothing is drawn into the new buffers yet
+    return 1;
+}
+
+// The buffers of a window's surface follow the size of the window at a swap, but not with every driver while the window
+// is hidden: NVIDIA's keeps the size that the window had when the surface was made. A hidden drawable is drawn to for
+// aglSurfaceTexture, which takes the whole of it.
+static void followHiddenDrawable(CGLContextObj context) {
+    if (context->drawable_hidden)
+        context->hidden_size_pending = !remakeWindowSurface(context, 1);
 }
 
 CGLError CGLSetParameter(CGLContextObj context, CGLContextParameter parameter, const GLint *value) {
@@ -7928,7 +7962,7 @@ CGLError CGLSetParameter(CGLContextObj context, CGLContextParameter parameter, c
     if (parameter == kCGLCPSurfaceOpacity)
     {
         context->surface_opacity = (*value != 0) ? 1 : 0;
-        remakeWindowSurfaceForOpacity(context);
+        remakeWindowSurface(context, 0);
         return kCGLNoError;
     }
     if (parameter == kCGLCPSurfaceBackingSize)
