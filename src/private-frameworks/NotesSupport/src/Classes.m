@@ -213,11 +213,6 @@ IC_SHARED(sharedInstance)
 	[previous release];
 }
 
-- (id)legacyViewContext
-{
-	return _legacyViewContext;
-}
-
 - (void)setLegacyViewContext:(id)context
 {
 	id previous = _legacyViewContext;
@@ -330,6 +325,11 @@ IC_SHARED(sharedWidget)
 @end
 
 @implementation ICMutableBool
+- (BOOL)value
+{
+	return _boolValue;
+}
+
 - (void)setValue:(BOOL)value
 {
 	_boolValue = value;

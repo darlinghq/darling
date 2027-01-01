@@ -456,6 +456,7 @@ static bool isFloating(WindowRef window)
 }
 
 static Rect structureOf(WindowRef window);
+static Rect hostStructureOf(WindowRef window);
 #ifndef __LP64__
 static void calcDefinitionRegions(WindowRef window);
 static void showDefinitionFrame(WindowRef window, CGrafPtr port);
@@ -1826,10 +1827,7 @@ static Rect frameOfWindow(WindowRef window)
 		return _HIClassicFrameInsets(&classic);
 	}
 
-	Rect frame = frameOfClass(window->windowClass, window->attributes);
-
-	frame.top += window->stripHeight;
-	return frame;
+	return frameOfClass(window->windowClass, window->attributes);
 }
 
 static const EventTypeSpec kDefaultHandlerTypes[] = {
@@ -2430,7 +2428,7 @@ static struct ScreenVisibility* screenVisibilityLocked(void)
 			continue;
 
 		RgnHandle visible = NewRgn();
-		Rect structure = structureOf(w);
+		Rect structure = hostStructureOf(w);
 
 		if (!visible)
 			break;
@@ -4160,6 +4158,17 @@ static Rect structureOf(WindowRef window)
 		window->content.bottom + frame.bottom, window->content.right + frame.right };
 }
 
+// What the window takes on the screen: its structure and room for the menu strip, which the window system's window holds above
+// the content, under its title bar. A program does not see the strip: on a Mac the structure is the title bar and the content
+// (test_strip_structure in tests/src/carbon_menu_strip.c).
+static Rect hostStructureOf(WindowRef window)
+{
+	Rect structure = structureOf(window);
+
+	structure.top -= window->stripHeight;
+	return structure;
+}
+
 #ifndef __LP64__
 // ---- The application's own window definition ----
 //
@@ -4562,7 +4571,7 @@ static Rect titleBarOf(WindowRef window)
 
 	if (window->attributes & kWindowSideTitlebarAttribute)
 		return (Rect) { window->content.top, structure.left, window->content.bottom, window->content.left };
-	return (Rect) { structure.top, window->content.left, window->content.top - window->stripHeight, window->content.right };
+	return (Rect) { structure.top, window->content.left, window->content.top, window->content.right };
 }
 
 static bool pointInRect(const Rect* r, Point p)
@@ -5178,6 +5187,9 @@ void _HIWindowRenderNow(WindowRef window)
 	// The controls erase what they draw over with the window's background
 	CGColorRef color = _HIWindowCopyBackgroundColor(window);
 
+	// The change shows through the clip region of the port, as a control drawn by a call does (macOS 10.14.4: HideControl,
+	// ShowControl, HiliteControl, SetControlValue and MoveControl draw only inside it)
+	_HIControlsClipToPort(context, window);
 	for (int i = 0; i < count; i++)
 	{
 		CGContextSaveGState(context);
@@ -6033,7 +6045,7 @@ bool _HIWindowsStripAtPoint(CGPoint point, CGRect* strip)
 		if (!w->visible || w->collapsed)
 			continue;
 
-		Rect structure = structureOf(w);
+		Rect structure = hostStructureOf(w);
 
 		if (!pointInRect(&structure, where))
 			continue;
@@ -8207,7 +8219,7 @@ static WindowPartCode findWindowOfClass(Point thePoint, WindowClass cls, WindowR
 			(cls != kAllWindowClasses && w->windowClass != cls))
 			continue;
 
-		Rect structure = structureOf(w);
+		Rect structure = hostStructureOf(w);
 
 		if (!inRect(&structure, thePoint))
 			continue;
@@ -8251,17 +8263,22 @@ static WindowPartCode findWindowOfClass(Point thePoint, WindowClass cls, WindowR
 		}
 
 		Rect bar = titleBarOf(w);
+		Point at = thePoint;
 
-		if (!inRect(&bar, thePoint))
+		// The window system's title bar is above the strip: a point of it is the same point of the program's title bar
+		if (w->stripHeight && at.v < w->content.top - w->stripHeight)
+			at.v += w->stripHeight;
+
+		if (!inRect(&bar, at))
 		{
 			part = inStructure;
 			break;
 		}
 		if (!(w->attributes & kWindowSideTitlebarAttribute))
 		{
-			int inset = thePoint.v == bar.top ? 2 : (thePoint.v == bar.top + 1 ? 1 : 0);
+			int inset = at.v == bar.top ? 2 : (at.v == bar.top + 1 ? 1 : 0);
 
-			if (thePoint.h < bar.left + inset || thePoint.h >= bar.right - inset)
+			if (at.h < bar.left + inset || at.h >= bar.right - inset)
 			{
 				// what is cut off belongs to no window
 				found = NULL;
@@ -8272,11 +8289,11 @@ static WindowPartCode findWindowOfClass(Point thePoint, WindowClass cls, WindowR
 
 		Rect close = boxOf(w, kCloseBoxLeft), collapse = boxOf(w, kCollapseBoxLeft), zoom = boxOf(w, kZoomBoxLeft);
 
-		if (inRect(&close, thePoint))
+		if (inRect(&close, at))
 			part = (w->attributes & kWindowCloseBoxAttribute) ? inGoAway : inStructure;
-		else if (inRect(&collapse, thePoint))
+		else if (inRect(&collapse, at))
 			part = (w->attributes & kWindowCollapseBoxAttribute) ? inCollapseBox : inStructure;
-		else if (inRect(&zoom, thePoint))
+		else if (inRect(&zoom, at))
 			part = (w->attributes & kWindowFullZoomAttribute) ? (inStandardState(w) ? inZoomIn : inZoomOut) : inStructure;
 		else
 			part = inDrag;
@@ -9218,7 +9235,7 @@ static RgnHandle windowShownRegion(CGrafPtr port)
 				if (in_front->screen != w->screen || !in_front->visible || in_front->collapsed || in_front->appHidden)
 					continue;
 
-				Rect structure = structureOf(in_front);
+				Rect structure = hostStructureOf(in_front);
 
 				RectRgn(one, &structure);
 				DiffRgn(shown, one, shown);
@@ -9475,7 +9492,7 @@ void _HIWindowClipAbove(WindowRef window)
 	{
 		if (!w->visible || w->collapsed || w->appHidden)
 			continue;
-		Rect structure = structureOf(w);
+		Rect structure = hostStructureOf(w);
 
 		RectRgn(one, &structure);
 		DiffRgn(clip, one, clip);

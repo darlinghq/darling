@@ -309,6 +309,137 @@ static void test_formats(void)
 	CVPixelBufferRelease(a);
 }
 
+// The same-size bars, measured by black-box observation on macOS 27.3 (arm64).
+typedef struct {
+	OSType type;
+	int planes, bytes[3], horizontalBlock;
+	const char *samples[3][3];
+} TransferFormat;
+
+static const TransferFormat transferFormats[] = {
+	{ BGRA, 1, { 4 }, 1, { { "1414c880", "14c81480", "c8141480" } } },
+	{ kCVPixelFormatType_32ARGB, 1, { 4 }, 1, { { "80c81414", "8014c814", "801414c8" } } },
+	{ kCVPixelFormatType_24RGB, 1, { 3 }, 1, { { "c81414", "14c814", "1414c8" } } },
+	{ VIDEO, 2, { 1, 2 }, 1, { { "42", "90", "2c" }, { "6ecf", "4338", "cf79" } } },
+	{ FULL, 2, { 1, 2 }, 1, { { "3a", "95", "21" }, { "6bda", "3a2e", "da78" } } },
+	{ kCVPixelFormatType_420YpCbCr8Planar, 3, { 1, 1, 1 }, 1, { { "42", "90", "2c" }, { "6e", "43", "cf" }, { "cf", "38", "79" } } },
+	{ kCVPixelFormatType_420YpCbCr8PlanarFullRange, 3, { 1, 1, 1 }, 1, { { "3a", "95", "21" }, { "6b", "3b", "da" }, { "da", "2f", "78" } } },
+	{ kCVPixelFormatType_422YpCbCr8, 1, { 4 }, 2, { { "6e42cf42", "43903890", "cf2c792c" } } },
+	{ kCVPixelFormatType_422YpCbCr8_yuvs, 1, { 4 }, 2, { { "426e42cf", "90439038", "2ccf2c79" } } },
+	{ kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange, 2, { 2, 4 }, 1, { { "4042", "4090", "802c" }, { "006e80cf", "00430038", "80cfc078" } } },
+	{ kCVPixelFormatType_420YpCbCr10BiPlanarFullRange, 2, { 2, 4 }, 1, { { "803a", "4095", "0021" }, { "806b80da", "803a002e", "80dac077" } } },
+	{ kCVPixelFormatType_422YpCbCr8BiPlanarVideoRange, 2, { 1, 2 }, 1, { { "42", "90", "2c" }, { "6ecf", "4338", "cf79" } } },
+	{ kCVPixelFormatType_444YpCbCr8BiPlanarVideoRange, 2, { 1, 2 }, 1, { { "42", "90", "2c" }, { "6ecf", "4338", "cf79" } } },
+	{ kCVPixelFormatType_OneComponent8, 1, { 1 }, 1, { { "3a", "95", "21" } } },
+};
+
+static void check_bars(CVPixelBufferRef buffer, const TransferFormat *format)
+{
+	int words = format->type == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange ||
+		format->type == kCVPixelFormatType_420YpCbCr10BiPlanarFullRange;
+	char message[96];
+	CVPixelBufferLockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly);
+	for (int p = 0; p < format->planes; p++) {
+		const uint8_t *base = format->planes == 1 ? CVPixelBufferGetBaseAddress(buffer) : CVPixelBufferGetBaseAddressOfPlane(buffer, p);
+		size_t stride = format->planes == 1 ? CVPixelBufferGetBytesPerRow(buffer) : CVPixelBufferGetBytesPerRowOfPlane(buffer, p);
+		size_t width = format->planes == 1 ? CVPixelBufferGetWidth(buffer) : CVPixelBufferGetWidthOfPlane(buffer, p);
+		size_t height = format->planes == 1 ? CVPixelBufferGetHeight(buffer) : CVPixelBufferGetHeightOfPlane(buffer, p);
+		for (int bar = 0; bar < 3; bar++) {
+			size_t x = (width * (2 * bar + 1) / 6) / format->horizontalBlock;
+			const uint8_t *sample = base + (height / 2) * stride + x * format->bytes[p];
+			const char *hex = format->samples[p][bar];
+			for (int k = 0; k < format->bytes[p]; k += words ? 2 : 1) {
+				unsigned want, high;
+				sscanf(hex + 2 * k, "%2x", &want);
+				int got = sample[k];
+				if (words) {
+					sscanf(hex + 2 * (k + 1), "%2x", &high);
+					want = (want + 256 * high) >> 6;
+					got = (got + 256 * sample[k + 1]) >> 6;
+				}
+				snprintf(message, sizeof(message), "format %08x plane %d bar %d component %d: %d / %u",
+					(unsigned)format->type, p, bar, k, got, want);
+				expect(abs(got - (int)want) <= (words ? 8 : 2), message);
+			}
+		}
+	}
+	CVPixelBufferUnlockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly);
+}
+
+static void test_transfer_formats_27(void)
+{
+	enum { count = sizeof(transferFormats) / sizeof(*transferFormats) };
+	CVPixelBufferRef bars = create(96, 48, BGRA), inputs[count];
+	VTPixelTransferSessionRef s = session(NULL, NULL);
+	CVPixelBufferLockBaseAddress(bars, 0);
+	for (int y = 0; y < 48; y++) {
+		uint8_t *row = (uint8_t *)CVPixelBufferGetBaseAddress(bars) + y * CVPixelBufferGetBytesPerRow(bars);
+		for (int x = 0; x < 96; x++, row += 4) {
+			row[0] = x >= 64 ? 200 : 20;
+			row[1] = x >= 32 && x < 64 ? 200 : 20;
+			row[2] = x < 32 ? 200 : 20;
+			row[3] = 128;
+		}
+	}
+	CVPixelBufferUnlockBaseAddress(bars, 0);
+	for (int i = 0; i < count; i++) {
+		inputs[i] = create(96, 48, transferFormats[i].type);
+		if (VTPixelTransferSessionTransferImage(s, bars, inputs[i]) == noErr) {
+			check_bars(inputs[i], &transferFormats[i]);
+			expect(has(inputs[i], kCVImageBufferYCbCrMatrixKey, i < 3 ? NULL : kCVImageBufferYCbCrMatrix_ITU_R_709_2),
+				"matrix for a transfer from BGRA");
+		} else {
+			expect(0, "BGRA to the requested format");
+		}
+	}
+
+	for (int j = 0; j < count; j++) {
+		CVPixelBufferRef same = create(96, 48, transferFormats[j].type);
+		CVPixelBufferRef small = create(48, 24, transferFormats[j].type);
+		for (int i = 0; i < count; i++) {
+			char what[96];
+			snprintf(what, sizeof(what), "transfer %08x to %08x", (unsigned)transferFormats[i].type, (unsigned)transferFormats[j].type);
+			expect(VTPixelTransferSessionTransferImage(s, inputs[i], same) == noErr, what);
+			expect(VTPixelTransferSessionTransferImage(s, inputs[i], small) == noErr, what);
+		}
+		CVPixelBufferRelease(same);
+		CVPixelBufferRelease(small);
+	}
+	for (int j = 0; j <= 8; j++) {
+		CVPixelBufferRef odd = create(33, 17, transferFormats[j].type);
+		OSStatus status = VTPixelTransferSessionTransferImage(s, bars, odd);
+		expect(status == noErr, "transfer to an odd-sized buffer");
+		if (status == noErr)
+			check_bars(odd, &transferFormats[j]);
+		CVPixelBufferRelease(odd);
+	}
+
+	CVPixelBufferRef packed = create(96, 48, kCVPixelFormatType_4444YpCbCrA8);
+	CVPixelBufferRef packedCopy = create(96, 48, kCVPixelFormatType_4444YpCbCrA8);
+	expect(VTPixelTransferSessionTransferImage(s, bars, packed) == kVTPixelTransferNotSupportedErr, "BGRA to v408");
+	expect(VTPixelTransferSessionTransferImage(s, packed, bars) == kVTPixelTransferNotSupportedErr, "v408 to BGRA");
+	CVPixelBufferLockBaseAddress(packed, 0);
+	for (int y = 0; y < 48; y++)
+		memset((uint8_t *)CVPixelBufferGetBaseAddress(packed) + y * CVPixelBufferGetBytesPerRow(packed), y, 96 * 4);
+	CVPixelBufferUnlockBaseAddress(packed, 0);
+	expect(VTPixelTransferSessionTransferImage(s, packed, packedCopy) == noErr, "v408 to v408");
+	CVPixelBufferLockBaseAddress(packedCopy, kCVPixelBufferLock_ReadOnly);
+	int copied = 1;
+	for (int y = 0; y < 48; y++) {
+		const uint8_t *row = (const uint8_t *)CVPixelBufferGetBaseAddress(packedCopy) + y * CVPixelBufferGetBytesPerRow(packedCopy);
+		for (int x = 0; x < 96 * 4; x++)
+			copied &= row[x] == y;
+	}
+	expect(copied, "v408 rows are copied");
+	CVPixelBufferUnlockBaseAddress(packedCopy, kCVPixelBufferLock_ReadOnly);
+	CVPixelBufferRelease(packedCopy);
+	CVPixelBufferRelease(packed);
+	for (int i = 0; i < count; i++)
+		CVPixelBufferRelease(inputs[i]);
+	CVPixelBufferRelease(bars);
+	CFRelease(s);
+}
+
 // Memory of the caller without room behind the rows: nothing behind them is written.
 static void test_tight_memory(void)
 {
@@ -587,6 +718,7 @@ int main(void)
 	test_session();
 	test_properties();
 	test_formats();
+	test_transfer_formats_27();
 	test_tight_memory();
 	test_matrix();
 	test_filter();

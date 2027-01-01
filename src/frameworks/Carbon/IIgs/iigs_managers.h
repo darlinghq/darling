@@ -87,6 +87,20 @@ struct iigs_managers {
 		struct iigs_dialog *list;
 	} dialogs;
 
+	struct {
+		bool started, unloaded; /* unloaded: UnloadScrap was the last call */
+		uint16_t count;
+		uint32_t path, path_block; /* of the Clipboard file, which is never made, and our block with the usual path */
+		struct iigs_scrap_copy *copies;
+		PasteboardRef clipboard;
+	} scrap;
+
+	struct {
+		bool started, invisible; /* invisible: SFShowInvisible */
+		uint16_t owner;
+	} files;
+
+	uint8_t others; /* which of the sets of iigs_others.c are started */
 	bool auxiliary; /* QuickDraw II Auxiliary is started. */
 };
 
@@ -96,7 +110,8 @@ void iigs_managers_destroy(struct iigs_managers *managers);
 bool iigs_managers_register(struct iigs_managers *managers, struct iigs_dispatch *dispatch);
 
 extern const struct iigs_handler_table iigs_event_handlers, iigs_window_handlers, iigs_auxiliary_handlers, iigs_font_handlers,
-	iigs_line_handlers, iigs_control_handlers, iigs_menu_handlers, iigs_dialog_handlers;
+	iigs_line_handlers, iigs_control_handlers, iigs_menu_handlers, iigs_dialog_handlers, iigs_scrap_handlers,
+	iigs_standard_file_handlers, iigs_print_handlers, iigs_list_handlers, iigs_edit_handlers;
 
 /* Every call of a tool set on top of the windows begins with it: what the program has drawn into the screen since the last call is no
  * damage to repair, and the background of new parts of windows is the program's.
@@ -180,5 +195,7 @@ bool iigs_controls_activated(struct iigs_invocation *call, struct iigs_managers 
 
 /* A window goes, and with it the dialog that it may be. */
 void iigs_dialog_gone(struct iigs_managers *managers, uint32_t window);
+
+void iigs_scrap_close(struct iigs_managers *managers);
 
 #endif

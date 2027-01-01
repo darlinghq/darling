@@ -429,19 +429,20 @@ MAILCORE_FWD_CLASS(MCRemotePlaceholderFileWrapper)
 @end
 
 @implementation MailCoreFramework (Framework)
-+ (void)setUserAgent:(NSString *)userAgent
+// Mail passes its application object, not a string: kept, never copied.
++ (void)setUserAgent:(id)userAgent
 {
 	Class cls = [MailCoreFramework class];
 	@autoreleasepool {
 		@synchronized (cls) {
-			objc_setAssociatedObject(cls, @selector(userAgent), userAgent, OBJC_ASSOCIATION_COPY);
+			objc_setAssociatedObject(cls, @selector(userAgent), userAgent, OBJC_ASSOCIATION_RETAIN);
 		}
 	}
 }
-+ (NSString *)userAgent
++ (id)userAgent
 {
 	Class cls = [MailCoreFramework class];
-	NSString *agent = nil;
+	id agent = nil;
 	@autoreleasepool {
 		@synchronized (cls) {
 			agent = [objc_getAssociatedObject(cls, @selector(userAgent)) retain];

@@ -1428,6 +1428,7 @@ static const iigs_handler handlers[] = {
 	[0x43] = set_pair, [0x44] = get_value, [0x45] = set_pair, [0x46] = get_value, [0x47] = set_pair, [0x48] = get_value,
 	[0x49] = set_value, [0x4a] = get_value, [0x4b] = set_value, [0x4c] = get_value, [0x4d] = draw_calls, [0x4f] = draw_calls,
 	[0x50] = draw_calls, [0x51] = draw_calls, [0x52] = get_value, [0x53] = iigs_drag_rect_call, [0x55] = draw_calls, [0x56] = get_value,
-	[0x57] = set_pair, [0x5c] = place, [0x5f] = iigs_task_master, [0x61] = new_window2, [0x6b] = disk_insert, [0x6c] = updates,
+	[0x57] = set_pair, [0x59] = iigs_alert_window, [0x5c] = place, [0x5f] = iigs_task_master, [0x60] = iigs_alert_window,
+	[0x61] = new_window2, [0x62] = iigs_alert_window, [0x6b] = disk_insert, [0x6c] = updates,
 };
 const struct iigs_handler_table iigs_window_handlers = IIGS_HANDLER_TABLE(handlers);

@@ -163,6 +163,20 @@ static NSString *SelectedSection(void)
 	return [SectionTitleAtRow([Sidebar() selectedRow]) lowercaseString];
 }
 
+// Every one-line label of the section must show its whole text: the cell wraps, so the last word of a text that is too wide
+// for the label is below it, out of sight.
+static void CheckLabels(NSView *root)
+{
+	for (NSView *view in [root subviews]) {
+		CheckLabels(view);
+		NSTextField *label = (NSTextField *)view;
+		if (![view isKindOfClass:[NSTextField class]] || [label isEditable] || [view frame].size.height > 20 || [view isHiddenOrHasHiddenAncestor])
+			continue;
+		CGFloat needed = [[label cell] cellSizeForBounds:NSMakeRect(0, 0, 10000, 10000)].width;
+		CHECK(needed <= [label frame].size.width, "\"%s\" needs %g points and has %g", [[label stringValue] UTF8String], needed, [label frame].size.width);
+	}
+}
+
 static void Anchor(NSString *anchor)
 {
 	[(id<AnchorPane>)gPane handleSystemPreferencesAnchor:anchor];
@@ -302,6 +316,13 @@ int main(int argc, char **argv)
 			if (icon == nil || [icon size].width < 16 || [icon size].width > 18 || [icon size].height < 16 || [icon size].height > 18 || [tiff length] == 0) iconsOK = NO;
 			else [icons addObject:tiff];
 		}
+		for (NSInteger i = 0; i < 10; i++) {
+			[Sidebar() selectRowIndexes:[NSIndexSet indexSetWithIndex:i] byExtendingSelection:NO];
+			Spin(0.1);
+			CheckLabels([gPane mainView]);
+		}
+		[Sidebar() selectRowIndexes:[NSIndexSet indexSetWithIndex:0] byExtendingSelection:NO];
+		Spin(0.1);
 		CHECK(iconsOK && [icons count] == 10, "each of the ten rows has an icon of 16 to 18 points, and they differ (%lu distinct)", (unsigned long)[icons count]);
 		// the user picks rows in the list
 		[Sidebar() selectRowIndexes:[NSIndexSet indexSetWithIndex:7] byExtendingSelection:NO];

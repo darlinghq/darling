@@ -359,10 +359,75 @@ void _UIViewLayoutListsDidChange(UIView *view)
 		[subview _propagateWillMoveToWindow:window];
 }
 
+#pragma mark - Focus
+
+/* The views that asked to be the first responder while they weren't in a visible window. */
+static NSHashTable<UIView *> *sAwaitingFocus;
+
+/* QUIRK: a view that isn't in a visible window can't be the first responder.  It answers NO, and becomes the first
+ * responder when it comes into one, unless it was asked to resign before.  If several views of a tree have asked, the
+ * first one in the order of the tree gets the focus and the others are forgotten.  Only the demand for an active view
+ * hierarchy is documented.  Evidence: black-box observation in a Mac Catalyst process on macOS 27.3 (tier 2).
+ * Test: tests/src/uikit_first_responder_window.m */
+- (BOOL)becomeFirstResponder
+{
+	UIWindow *window = [self window];
+	if ([self isFirstResponder] || (window != nil && ![window isHidden])) {
+		[sAwaitingFocus removeObject:self];
+		return [super becomeFirstResponder];
+	}
+	if ([self canBecomeFirstResponder]) {
+		if (sAwaitingFocus == nil)
+			sAwaitingFocus = [NSHashTable weakObjectsHashTable];
+		[sAwaitingFocus addObject:self];
+	}
+	return NO;
+}
+
+- (BOOL)resignFirstResponder
+{
+	[sAwaitingFocus removeObject:self];
+	return [super resignFirstResponder];
+}
+
+static UIView *firstOf(NSArray<UIView *> *views, UIView *tree)
+{
+	if ([views indexOfObjectIdenticalTo:tree] != NSNotFound)
+		return tree;
+	for (UIView *subview in tree->_subviews) {
+		UIView *found = firstOf(views, subview);
+		if (found != nil)
+			return found;
+	}
+	return nil;
+}
+
+- (void)_grantAwaitedFocus
+{
+	UIWindow *window = [self window];
+	if ([sAwaitingFocus count] == 0 || window == nil || [window isHidden])
+		return;
+	NSMutableArray<UIView *> *views = [NSMutableArray array];
+	for (UIView *view in [sAwaitingFocus allObjects])
+		if ([view isDescendantOfView:self])
+			[views addObject:view];
+	if ([views count] == 0)
+		return;
+	for (UIView *view in views)
+		[sAwaitingFocus removeObject:view];
+	[firstOf(views, self) becomeFirstResponder];
+}
+
 - (void)_propagateDidMoveToWindow
 {
-	if ([self isFirstResponder] && [self window] == nil)
-		[self resignFirstResponder];
+	if ([self window] == nil) {
+		if ([self isFirstResponder])
+			[self resignFirstResponder];
+		/* Nor does a controller stay the first responder without its view in a window. */
+		UIViewController *controller = _viewController;
+		if (!_UIKitIsIOS() && [controller isFirstResponder])
+			[controller resignFirstResponder];
+	}
 	if ([self window] != nil) {
 		_UIKitApplyAppearance(self);
 		[self _traitsMayHaveChanged];
@@ -439,6 +504,8 @@ static BOOL isSubviewOf(UIView *view, UIView *superview)
 	if (oldWindow != newWindow)
 		[view _propagateDidMoveToWindow];
 	[self didAddSubview:view];
+	if (oldWindow != newWindow)
+		[view _grantAwaitedFocus];
 	/* The change of the sublayers has asked for a layout of the receiver. */
 	[view setNeedsLayout];
 }

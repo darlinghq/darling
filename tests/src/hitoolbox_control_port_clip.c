@@ -94,6 +94,41 @@ static Boolean about(Rect found, short left, short top, short right, short botto
 		(wholeRight ? abs(found.right - right) <= kShadow : found.right == right);
 }
 
+// The calls that change a control and show the change: they draw inside the clip region too, and nothing when none of it is there
+// (macOS 10.14.4, i386)
+static void changes(ControlRef button, ControlRef bar)
+{
+	const Rect whole = { 0, 0, kHeight, kWidth }, left = { 0, 0, kHeight, 90 }, corner = { 0, 0, 5, 5 };
+
+	for (int i = 0; i < 2; i++)
+	{
+		const Boolean some = i == 0;
+
+		// the controls as they were, drawn whole
+		ClipRect(&whole);
+		MoveControl(button, 30, 30);
+		ShowControl(button);
+		HiliteControl(button, 0);
+		SetControlValue(bar, 0);
+		ClipRect(some ? &left : &corner);
+#define CHECK_CHANGE(name, call) \
+	do \
+	{ \
+		Rect found; \
+		fill(); \
+		call; \
+		found = drawn(); \
+		check(some ? name ", a part" : name ", nothing", some ? found.right > found.left && found.right <= 90 : found.right == 0); \
+	} while (0)
+		CHECK_CHANGE("HideControl", HideControl(button));
+		CHECK_CHANGE("ShowControl", ShowControl(button));
+		CHECK_CHANGE("HiliteControl", HiliteControl(button, 10));
+		CHECK_CHANGE("SetControlValue", SetControlValue(bar, 50));
+		CHECK_CHANGE("MoveControl", MoveControl(button, 40, 30));
+	}
+	ClipRect(&whole);
+}
+
 static void textEdit(void)
 {
 	static const char text[] = "Some text that is long enough for two lines of it";
@@ -137,7 +172,7 @@ int main(void)
 	const Rect content = { 100, 100, 100 + kHeight, 100 + kWidth }, button = { 30, 30, 50, 170 }, bar = { 60, 30, 76, 170 };
 	const Rect whole = { 0, 0, kHeight, kWidth }, left = { 0, 0, kHeight, 90 }, corner = { 0, 0, 5, 5 };
 	RgnHandle region = NewRgn(), hole = NewRgn();
-	ControlRef control;
+	ControlRef control, scrollBar;
 
 	if (CreateNewWindow(kDocumentWindowClass, kWindowNoAttributes, &content, &g_window) != noErr)
 	{
@@ -145,7 +180,7 @@ int main(void)
 		return 77;
 	}
 	control = NewControl(g_window, &button, "\pButton", true, 0, 0, 1, 0 /* pushButProc */, 0);
-	NewControl(g_window, &bar, "\p", true, 0, 0, 100, 16 /* scrollBarProc */, 0);
+	scrollBar = NewControl(g_window, &bar, "\p", true, 0, 0, 100, 16 /* scrollBarProc */, 0);
 	ShowWindow(g_window);
 	for (int i = 0; i < 5; i++)
 	{
@@ -203,6 +238,7 @@ int main(void)
 	Draw1Control(control);
 	check("the clip has the coordinates of the port", about(drawn(), 20, 10, 90, 30, false));
 	SetOrigin(0, 0);
+	changes(control, scrollBar);
 	textEdit();
 
 	DisposeRgn(hole);
