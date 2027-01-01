@@ -343,6 +343,9 @@ static AVCaptureDevice *testDevices(void)
 	return held;
 }
 
+// --camera: also add the default camera to the session. ctest runs the test without it.
+static BOOL useCamera;
+
 static void testCapture(AVCaptureDevice *microphone)
 {
 	AVCaptureSession *session = [[AVCaptureSession alloc] init];
@@ -377,7 +380,7 @@ static void testCapture(AVCaptureDevice *microphone)
 	AVCaptureAudioChannel *channel = [connection.audioChannels firstObject];
 	CHECK(channel.isEnabled && channel.volume == 1);
 
-	AVCaptureDevice *camera = [AVCaptureDevice defaultDeviceWithMediaType: AVMediaTypeVideo];
+	AVCaptureDevice *camera = useCamera ? [AVCaptureDevice defaultDeviceWithMediaType: AVMediaTypeVideo] : nil;
 	if (camera)
 	{
 		AVCaptureDeviceInput *videoInput = [AVCaptureDeviceInput deviceInputWithDevice: camera error: NULL];
@@ -527,6 +530,7 @@ static void testRepeatedStartStop(AVCaptureDevice *device)
 int main(int argc, const char *argv[])
 {
 	NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+	useCamera = argc == 2 && !strcmp(argv[1], "--camera");
 	testInvalidArguments();
 	AVCaptureDevice *device = testDevices();
 	if (device && argc == 2 && !strcmp(argv[1], "--cycles"))
