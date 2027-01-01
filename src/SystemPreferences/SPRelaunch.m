@@ -142,6 +142,17 @@ SPArchitecture SPChooseBundleArchitecture(NSArray *paneArchitectures, NSBundle *
         ArchitectureMask([application executableArchitectures]), native64, RunnableArchitectures(native64));
 }
 
+SPArchitecture SPChooseExecutableArchitecture(NSArray *paneArchitectures, NSString *executable)
+{
+    NSArray *slices = nil;
+    if ([executable length] != 0)
+        slices = [(NSArray *)CFBundleCopyExecutableArchitecturesForURL(
+            (CFURLRef)[NSURL fileURLWithPath:executable]) autorelease];
+    SPArchitecture native64 = NativeArchitecture();
+    return SPChoosePaneArchitecture(ArchitectureMask(paneArchitectures), SPRunningArchitecture(),
+        ArchitectureMask(slices), native64, RunnableArchitectures(native64));
+}
+
 NSString *SPProcessorName(SPArchitecture architecture)
 {
     switch (architecture) {
@@ -180,6 +191,17 @@ int SPRelaunchForPane(SPArchitecture architecture, NSString *path, NSString *anc
     if (executable == NULL || pane == NULL || anchorArgument == NULL || position == NULL)
         return EINVAL;
 
+    // The argument records the specific bundle path, even when it came
+    // from outside the catalog.
+    char *argv[] = { (char *)executable, (char *)[SPRelaunchArgument UTF8String],
+        (char *)pane, (char *)anchorArgument, (char *)position, NULL };
+    pid_t child;
+    return SPSpawnArchitecture(architecture, executable, argv, -1, &child);
+}
+
+int SPSpawnArchitecture(SPArchitecture architecture, const char *executable, char *const argv[],
+    int socket, pid_t *child)
+{
     posix_spawnattr_t attributes;
     posix_spawn_file_actions_t actions;
     int error = posix_spawnattr_init(&attributes);
@@ -214,13 +236,13 @@ int SPRelaunchForPane(SPArchitecture architecture, NSString *path, NSString *anc
             error = errno;
     }
 
-    // Only the requested architecture is in the list. The argument records
-    // the specific bundle path, even when it came from outside the catalog.
-    char *argv[] = { (char *)executable, (char *)[SPRelaunchArgument UTF8String],
-        (char *)pane, (char *)anchorArgument, (char *)position, NULL };
-    pid_t child;
+    // The helper socket is passed at fd 3. The caller places the source
+    // above it so that dup2 clears close-on-exec on the destination.
+    if (error == 0 && socket >= 0)
+        error = posix_spawn_file_actions_adddup2(&actions, socket, 3);
+
     if (error == 0)
-        error = posix_spawn(&child, executable, &actions, &attributes, argv, environ);
+        error = posix_spawn(child, executable, &actions, &attributes, argv, environ);
     posix_spawn_file_actions_destroy(&actions);
     posix_spawnattr_destroy(&attributes);
     return error;

@@ -202,6 +202,7 @@ static NSString *PaneIdentifierOfURL(NSURL *url)
     [self addItemTo:edit title:NSLocalizedString(@"Cut", nil) action:@selector(cut:) key:@"x"];
     [self addItemTo:edit title:NSLocalizedString(@"Copy", nil) action:@selector(copy:) key:@"c"];
     [self addItemTo:edit title:NSLocalizedString(@"Paste", nil) action:@selector(paste:) key:@"v"];
+    [self addItemTo:edit title:NSLocalizedString(@"Delete", nil) action:@selector(delete:) key:@""];
     [self addItemTo:edit title:NSLocalizedString(@"Select All", nil) action:@selector(selectAll:) key:@"a"];
     [editItem setSubmenu:edit];
     [edit release];
