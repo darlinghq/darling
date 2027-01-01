@@ -20,6 +20,7 @@ static const dh_channel_ops *const kinds[] = {
 enum phase { CH_FREE, CH_OPENING, CH_LIVE, CH_CLOSING };
 struct dh_chan {
 	enum phase phase;
+	uint32_t conn_id; // the connection's id, set before open() and constant: dh_chan_disconnect reads it from any thread
 	uint32_t handle; // 0 only while free; set before open() runs, and kept until the channel is free
 	dh_chan_owner *o; // valid until the channel is free: the connection's slot waits for it
 	const dh_channel_ops *ops;
@@ -134,6 +135,14 @@ static void closed_on_queue(void *p)
 void dh_chan_closed(dh_chan *ch) { dispatch_async_f(dispatch_get_main_queue(), ch, closed_on_queue); }
 uint32_t dh_chan_handle(const dh_chan *ch) { return ch->handle; }
 
+// The connection id and the reason travel in the context word itself: nothing to allocate, and ch may be gone when it runs.
+_Static_assert(sizeof(void *) == 8, "the hop packs two words into a pointer");
+static void disconnect_on_queue(void *p) { dh_conn_policy_disconnect((uint32_t)((uintptr_t)p >> 32), (int32_t)(uint32_t)(uintptr_t)p); }
+void dh_chan_disconnect(dh_chan *ch, int32_t reason)
+{
+	dispatch_async_f(dispatch_get_main_queue(), (void *)((uintptr_t)ch->conn_id << 32 | (uint32_t)reason), disconnect_on_queue);
+}
+
 static struct dh_chan *find(const dh_chan_owner *o, const dh_channel_ops *k, uint32_t handle)
 {
 	for (int i = 0; i < DH_CHAN_MAX_TOTAL; i++)
@@ -148,7 +157,7 @@ static void open_chan(dh_chan_owner *o, const dh_channel_ops *k, const dh_req *q
 	struct dh_chan *ch = NULL; dh_rsp r = { 0 }; int32_t st = DH_E_LIMIT;
 	for (int i = 0; i < DH_CHAN_MAX_TOTAL && !ch && next_handle && o->n < DH_CHAN_MAX_PER_CONN; i++) if (chans[i].phase == CH_FREE) ch = &chans[i];
 	if (ch) {
-		*ch = (struct dh_chan){ .phase = CH_OPENING, .handle = next_handle++, .o = o, .ops = k, .in_call = 1 }; o->n++; // a failed open() keeps its handle used
+		*ch = (struct dh_chan){ .phase = CH_OPENING, .handle = next_handle++, .conn_id = o->id, .o = o, .ops = k, .in_call = 1 }; o->n++; // a failed open() keeps its handle used
 		st = k->open(ch, q, &r, &ch->state);
 		ch->in_call = 0;
 		if (st) { release(ch); r = (dh_rsp){ 0 }; }

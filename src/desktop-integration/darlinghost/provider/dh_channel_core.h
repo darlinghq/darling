@@ -22,6 +22,9 @@ int dh_chan_stats(char *buf, size_t n, int hooks);
 
 // dh_provider.c
 void dh_conn_idle(dh_chan_owner *o); // the connection's last channel has closed
+// Control queue. A policy disconnect: the client gets a header-only notice (one try, never waits), then the connection ends. Nothing for an
+// unknown connection or one that is already ending.
+void dh_conn_policy_disconnect(uint32_t conn_id, int32_t reason);
 int dh_right_alive(mach_port_t p);   // a right whose port has not died. Any thread.
 int dh_foreign_right(mach_port_t p); // a received right to a port that is not one of the provider's own, or already dead
 // Sends r to a send-once right. 0, or -1 if it was not delivered. Either way r's MOVE_SEND rights and the right are gone,

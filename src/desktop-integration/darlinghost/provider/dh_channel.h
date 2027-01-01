@@ -107,6 +107,13 @@ void dh_late_reply(mach_port_t reply, int32_t reply_id, int32_t status, const ui
 // Any thread, from open() until dh_chan_closed(): the handle the client gets in the reply to the open, known to open() already. Never 0.
 uint32_t dh_chan_handle(const dh_chan *ch);
 
+// Any thread, from open() until the kind calls dh_chan_closed(ch), close() included; not during or after dh_chan_closed(ch). Ends the whole
+// connection by policy: on the control queue the client gets a one-way notice (one try, it never waits) and the connection is torn down like
+// for any other reason, and the reason is logged. Never blocks and allocates nothing. Idempotent; no effect on a connection that is already
+// ending, and none on one that has ended. From open() it takes effect after open() has returned. The client learns of it when a call fails:
+// DH_E_DISCONNECTED. If the notice was lost (the client's queue was full) it sees DH_E_PROVIDER_GONE.
+void dh_chan_disconnect(dh_chan *ch, int32_t reason);
+
 // Any thread, exactly once after close() was called, and may be called from inside close(). ch is invalid afterwards. A second call is
 // a bug the core cannot always catch: the slot may already belong to another channel, which would then be ended.
 void dh_chan_closed(dh_chan *ch);

@@ -13,8 +13,8 @@
 #include <unistd.h>
 
 enum { HELD = 8, JOBS = 1024 };
-struct st { dh_chan *ch; uint32_t handle, flags, close_ms; int late; mach_port_t held[HELD], req[2], mv, cp, mk; }; // late: late-reply jobs still queued
-struct job { struct st *s; int slot; uint64_t due; unsigned gate; int32_t reply_id; uint32_t extra; }; // slot -1: finish the close
+struct st { dh_chan *ch; uint32_t handle, flags, close_ms; int late, mute; mach_port_t held[HELD], req[2], mv, cp, mk; }; // late: late-reply jobs still queued
+struct job { struct st *s; int slot; uint64_t due; unsigned gate; int32_t reply_id; uint32_t extra; }; // slot -1: finish the close; -2: dh_chan_disconnect(extra)
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t cv = PTHREAD_COND_INITIALIZER;
 static struct job jobs[JOBS]; static int njobs;
 static atomic_uint gate; // SIGUSR2 adds one; a gated close waits for the next one
@@ -54,7 +54,7 @@ static void destroy(struct st *s)
 static void finish(struct st *s) { dh_chan *ch = s->ch; if (dh_chan_handle(ch) != s->handle) badrefs++; drop_req(s->req); destroy(s); closed++; dh_chan_closed(ch); }
 
 static uint64_t now(void) { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
-static int ready(const struct job *j) { return j->due <= now() && (j->slot >= 0 || (!j->s->late && (!(j->s->flags & TK_GATED) || atomic_load(&gate) != j->gate))); }
+static int ready(const struct job *j) { return j->due <= now() && (j->slot != -1 || (!j->s->late && (!(j->s->flags & TK_GATED) || atomic_load(&gate) != j->gate))); }
 static void *worker(void *a)
 {
 	pthread_mutex_lock(&mu);
@@ -70,7 +70,8 @@ static void *worker(void *a)
 		if (j.slot >= 0) { p = j.s->held[j.slot]; j.s->held[j.slot] = MACH_PORT_NULL; j.s->late--; } // null: close() has answered it
 		pthread_mutex_unlock(&mu);
 		uint32_t x[2] = { 4711, 0 };
-		if (j.slot < 0) finish(j.s); else if (p != MACH_PORT_NULL) dh_late_reply(p, j.reply_id, DH_OK, x, j.extra);
+		if (j.slot == -2) { dh_chan_disconnect(j.s->ch, (int32_t)j.extra); pthread_mutex_lock(&mu); j.s->late--; pthread_mutex_unlock(&mu); } // late keeps the finish job back
+		else if (j.slot == -1) finish(j.s); else if (p != MACH_PORT_NULL) dh_late_reply(p, j.reply_id, DH_OK, x, j.extra);
 		pthread_mutex_lock(&mu);
 	}
 	return a;
@@ -91,6 +92,7 @@ static int32_t tk_do_open(dh_chan *ch, const dh_req *q, dh_rsp *r, void **state)
 	if (!st) st = b->fail;
 	if (st) { destroy(s); r->ports[0].name = self(); r->ports[0].disposition = MACH_MSG_TYPE_COPY_SEND; r->body[1] = r->body[5] = 77; return st; } // junk the core must not send
 	fill(s, r, TK_OPEN_REP_DESC); spoil(s, r, b->bad);
+	if (b->flags & TK_DISC_OPEN) dh_chan_disconnect(ch, TK_REASON_OPEN);
 	r->body[2] = q->conn_id; r->body[3] = q->conn_flags; r->body[4] = q->provider_mode; r->body[5] = dh_chan_handle(ch);
 	atomic_store(&fault, (int)b->fault);
 	*state = s;
@@ -124,10 +126,14 @@ static int32_t tk_control(dh_chan *ch, void *state, const dh_req *q, dh_rsp *r)
 		mach_port_t p = dh_take_reply(ch); uint32_t second = dh_take_reply(ch);
 		dh_late_reply(p, q->id + 100, DH_OK, &second, 1); // from the control queue itself
 		return DH_E_FAULT; } // ignored
-	case TK_LATE: case TK_LATE_BAD: {
+	case TK_DISC: for (uint32_t i = 0; i < (b->a_hi ? b->a_hi : 1); i++) dh_chan_disconnect(ch, (int32_t)b->a_lo); return DH_OK;
+	case TK_DISC_LATER:
+		pthread_mutex_lock(&mu); s->late++; add_job((struct job){ .s = s, .slot = -2, .due = now() + b->a_hi * 1000ull, .extra = b->a_lo }); pthread_mutex_unlock(&mu);
+		return DH_OK;
+	case TK_LATE: case TK_LATE_BAD: case TK_LATE_MUTE: {
 		mach_port_t p = dh_take_reply(ch); int i = 0;
 		if (p == MACH_PORT_NULL) return DH_OK;
-		pthread_mutex_lock(&mu);
+		pthread_mutex_lock(&mu); s->mute |= b->op == TK_LATE_MUTE;
 		while (i < HELD && s->held[i] != MACH_PORT_NULL) i++;
 		if (i < HELD) { s->held[i] = p; s->late++; add_job((struct job){ .s = s, .slot = i, .due = now() + b->a_lo * 1000ull, .reply_id = q->id + 100, .extra = b->op == TK_LATE ? 1 : 2 }); }
 		pthread_mutex_unlock(&mu);
@@ -144,11 +150,12 @@ static void tk_close(dh_chan *ch, void *state)
 	pthread_mutex_lock(&mu);
 	for (int i = 0; i < HELD; i++) { p[i] = s->held[i]; s->held[i] = MACH_PORT_NULL; } // the jobs find nothing left to answer
 	for (int i = 0; i < njobs; i++) if (jobs[i].s == s) jobs[i].due = 0;
-	int now_ = (s->flags & TK_INLINE) && !s->late;
+	int now_ = (s->flags & TK_INLINE) && !s->late, mute = s->mute;
+	if (s->flags & TK_DISC_CLOSE) dh_chan_disconnect(ch, TK_REASON_CLOSE); // never blocks; before the finish job can run
 	if (!now_) add_job((struct job){ .s = s, .slot = -1, .due = now() + s->close_ms * 1000000ull, .gate = atomic_load(&gate) });
 	pthread_mutex_unlock(&mu); // s may be gone from here on
 	// only channels of the first kind hold late replies in the tests
-	for (int i = 0; i < HELD; i++) if (p[i] != MACH_PORT_NULL) dh_late_reply(p[i], TK_BASE + TK_CTL + 100, DH_E_DISCONNECTED, &(uint32_t){ 0 }, 1);
+	for (int i = 0; i < HELD; i++) if (p[i] != MACH_PORT_NULL) { if (mute) mach_port_deallocate(self(), p[i]); else dh_late_reply(p[i], TK_BASE + TK_CTL + 100, DH_E_DISCONNECTED, &(uint32_t){ 0 }, 1); }
 	if (now_) finish(s);
 }
 

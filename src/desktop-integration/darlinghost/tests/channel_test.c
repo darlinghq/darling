@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // channel_test: the channel layer of dh-provider, driven by a raw client against the test build with test_kind.c in it.
 // Usage: channel_test PROVIDER LOG MODE [ROUNDS]   MODE: core, caps (channel caps, looped), mem (byte caps), call (the client library's call helper),
-//        plain and offscreen (a provider without --test, and with --offscreen only), last (a provider built to start near the last handle and connection id)
+//        plain and offscreen (a provider without --test, and with --offscreen only), last (a provider built to start near the last handle and connection id), disc (policy disconnect)
 //        channel_test --die SERVICE STALL_MS | --pin SERVICE 0 | --proxy SERVICE hold|exec|late   (internal: the client processes, see die_main, pin_main, proxy_main)
 // One line per case: "ok NAME" or "FAIL NAME: got G, want W". The provider's stderr is LOG; its counters are read with SIGUSR1.
 #include "../client/dh_client_call.h"
@@ -36,6 +36,7 @@ static pid_t prov, kid;
 static int fails, ncases, rounds = 20;
 static mach_port_t svc, R1, R2; // R1, R2: the rights sent in requests
 static buf_t B;
+static uint32_t ppv; // the provider's pidversion
 
 static void on_kill(int sig) { if (prov > 0) kill(prov, SIGKILL); if (kid > 0) kill(kid, SIGKILL); _exit(128 + sig); }
 static void expect(const char *name, long got, long want)
@@ -181,6 +182,95 @@ static void t_last(void) // three connection ids and three handles are left
 	destroy(c[0].conn, h[0]); int closed = wait_stat("chans", 1) == 1; expect("last handles: none comes back after a destroy", closed ? open_b(c[1].conn, 0, 0, 0, 0) : -1, DH_E_LIMIT);
 	expect("last handles: open() was not called", stat1("opens") - o0, 0); expect("last handles: the open channels still work", ctl(c[1].conn, h[1], TK_ECHO, 0), 0);
 	hangup(&c[0]); hangup(&c[1]); expect("last handles: all closed", wait_stat("chans", 0), 0);
+}
+
+// What the client port holds: 1 the provider's notice (exact id and size, no rights, the provider's pidversion), 2 anything else, destroyed, 0 nothing within ms.
+static int notice(mach_port_t cp, int ms)
+{
+	static union { mach_msg_header_t h; char b[512]; } m;
+	if (mach_msg(&m.h, MACH_RCV_MSG | MACH_RCV_TIMEOUT | MACH_RCV_TRAILER_TYPE(MACH_MSG_TRAILER_FORMAT_0) | MACH_RCV_TRAILER_ELEMENTS(MACH_RCV_TRAILER_AUDIT), 0, sizeof m, cp, ms, 0)) return 0;
+	const mach_msg_audit_trailer_t *t = (const void *)(m.b + ((m.h.msgh_size + 3) & ~3u));
+	int ok = m.h.msgh_id == DH_MSG_DISCONNECTED && m.h.msgh_size == sizeof(dh_msg_disconnected) && !(m.h.msgh_bits & MACH_MSGH_BITS_COMPLEX) && t->msgh_audit.val[7] == ppv;
+	mach_msg_destroy(&m.h); return ok ? 1 : 2;
+}
+static int log_count(const char *needle) // how often the provider's log has it
+{
+	int fd = open(logpath, O_RDONLY), n = 0; off_t sz = fd < 0 ? 0 : lseek(fd, 0, SEEK_END); char *b = malloc((size_t)sz + 1);
+	if (b && pread(fd, b, (size_t)sz, 0) == sz) { b[sz] = 0; for (char *p = b; (p = strstr(p, needle)); p++) n++; }
+	free(b); if (fd >= 0) close(fd); return n;
+}
+static int settled(const char *key) { int v = -1, same = 0; for (int i = 0; i < 200 && same < 3; i++) { int w = stat1(key); same = w == v ? same + 1 : 0; v = w; usleep(50000); } return v; } // the value once it stops changing
+// Junk into a port until its queue is full, never waiting: how many went in.
+static int fill_queue(mach_port_t cp)
+{
+	int n = 0;
+	for (; n < 100; n++) {
+		mach_msg_header_t h = { .msgh_bits = MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, 0), .msgh_size = sizeof h, .msgh_remote_port = cp, .msgh_id = 7 };
+		if (mach_msg(&h, MACH_SEND_MSG | MACH_SEND_TIMEOUT, sizeof h, 0, 0, 0, 0)) { mach_msg_destroy(&h); break; } // the kernel hands the right back
+	}
+	return n;
+}
+static int32_t ctl_nr(mach_port_t conn, uint32_t h, uint32_t op, uint64_t a) // a request without a reply right
+{
+	memset(&B, 0, sizeof B); B.ctl.body.handle = h; B.ctl.body.op = op; dh_set_u64(&B.ctl.body.a_lo, &B.ctl.body.a_hi, a); return post(conn, TK_BASE + TK_CTL, sizeof(tk_ctl), 0, 0);
+}
+
+// dh_chan_disconnect from open(), a control request, a worker thread, close(), several times and from two places, with the connection's last channel.
+enum { D_CTL, D_OPEN, D_WORKER, D_CLOSE, D_TWICE, D_MIXED, D_HOWS };
+static int disc_round(int how)
+{
+	int reason = how == D_OPEN ? TK_REASON_OPEN : how == D_CLOSE ? TK_REASON_CLOSE : 5000 + how, bad = 0;
+	conn_t c = dial(); uint32_t h = open1(c.conn, how == D_OPEN ? TK_DISC_OPEN : how == D_CLOSE ? TK_DISC_CLOSE : 0);
+	bad += !h; // the open itself is answered; the disconnect follows it
+	if (how == D_CTL) bad += ctl(c.conn, h, TK_DISC, (uint64_t)reason) != DH_OK;
+	if (how == D_WORKER) bad += ctl(c.conn, h, TK_DISC_LATER, (uint64_t)reason | 2000ull << 32) != DH_OK;
+	if (how == D_CLOSE) bad += destroy(c.conn, h) != DH_OK;
+	if (how == D_TWICE) bad += ctl(c.conn, h, TK_DISC, (uint64_t)reason | 3ull << 32) != DH_OK;
+	if (how == D_MIXED) bad += ctl_nr(c.conn, h, TK_DISC_LATER, (uint64_t)reason | 1000ull << 32) || ctl_nr(c.conn, h, TK_DISC, (uint64_t)reason); // either may come first, and the second may find the connection gone
+	bad += wait_stat("conns", 1) != 1; // the notice is sent before the teardown: by now it is in the queue, or it was never sent
+	bad += notice(c.cp, 0) != 1; // the provider's own notice
+	if (how == D_MIXED) usleep(20000); // the second request has come by now
+	bad += notice(c.cp, 0) != 0; // and only one
+	hangup(&c); return bad;
+}
+static void t_disc(void)
+{
+	static const char *const what[D_HOWS] = { "a control request", "open()", "a worker thread", "close()", "three calls", "a worker thread and a control request" };
+	conn_t keep = dial(); rebase(); char n[160];
+	for (int how = 0; how < D_HOWS; how++) {
+		int reason = how == D_OPEN ? TK_REASON_OPEN : how == D_CLOSE ? TK_REASON_CLOSE : 5000 + how, bad = 0, k0 = stat1("closes"), o0 = val("opens"), l0;
+		char key[48]; snprintf(key, sizeof key, " reason=%d\n", reason); l0 = log_count(key);
+		for (int i = 0; i < rounds; i++) bad += disc_round(how);
+		snprintf(n, sizeof n, "policy disconnect from %s: one notice each, the connection ends", what[how]); expect(n, bad, 0);
+		snprintf(n, sizeof n, "policy disconnect from %s: logged once each, every channel closed", what[how]); expect(n, (log_count(key) - l0 != rounds) * 1000 + (wait_stat("closes", k0 + val("opens") - o0) != k0 + val("opens") - o0), 0);
+		snprintf(n, sizeof n, "policy disconnect from %s: back to the baseline", what[how]); expect(n, back(1), 0);
+	}
+	// racing the client: its own DISCONNECT before, or after; its death (the client port gone, then the connection port)
+	int bad = 0, notices = 0, o0 = stat1("opens"), k0 = val("closes");
+	for (int i = 0; i < 3 * rounds; i++) {
+		conn_t c = dial(); uint32_t h = open1(c.conn, 0); int how = i % 3; bad += !h;
+		if (how == 1) { memset(&B, 0, sizeof B); post(c.conn, DH_MSG_DISCONNECT, 24, 0, 0); }
+		bad += ctl_nr(c.conn, h, TK_DISC, 5100 + how) != 0 && how != 1;
+		if (how == 0) { memset(&B, 0, sizeof B); post(c.conn, DH_MSG_DISCONNECT, 24, 0, 0); }
+		if (how == 2) { drop_recv(c.cp); mach_port_deallocate(T, c.conn); mach_port_deallocate(T, c.cp); c = (conn_t){ 0 }; }
+		if (i % 7 == 3) usleep(500);
+		bad += wait_stat("conns", 1) != 1;
+		if (c.cp) { int k = notice(c.cp, 0); notices += k == 1; bad += k == 2; }
+		if (c.cp) hangup(&c);
+	}
+	expect("policy disconnect racing the client's disconnect and its death: at most one notice, all ends", bad + (notices > 3 * rounds) + (wait_stat("closes", k0 + (stat1("opens") - o0)) != k0 + val("opens") - o0), 0);
+	expect("policy disconnect racing the client: back to the baseline", back(1), 0);
+	// a full client queue loses the notice; the connection ends all the same, and no right leaks
+	bad = 0;
+	for (int i = 0; i < rounds; i++) {
+		conn_t c = dial(); uint32_t h = open1(c.conn, 0); int junk = 0, got = 0;
+		junk = fill_queue(c.cp);
+		bad += junk < 2 || ctl(c.conn, h, TK_DISC, 5200) != DH_OK || wait_stat("conns", 1) != 1;
+		for (int k; (k = notice(c.cp, 0)); got++) bad += k != 2;
+		bad += got != junk; hangup(&c);
+	}
+	expect("policy disconnect into a full client queue: the connection ends, nothing else is sent", bad, 0); expect("policy disconnect into a full client queue: back to the baseline", back(1), 0);
+	hangup(&keep);
 }
 
 static void t_basic(void)
@@ -567,6 +657,7 @@ static int32_t call_ctl(uint32_t c, uint32_t h, uint32_t op, uint32_t a, uint32_
 // up in the end, so that a call which starts its wait again with each signal comes back too, only late. One thread for all calls: Rosetta frees the
 // ports of ended threads late, which would show up in the reference counts.
 extern uint32_t dh_test_call_ms;
+extern mach_port_t dh_test_client_port(uint32_t conn);
 enum { P_IDLE, P_ON, P_END };
 static struct { pthread_t th, to; atomic_int state, busy, sent; int after, sig; mach_port_t port; long t0; } P;
 static void on_ping(int sig) { (void)sig; }
@@ -623,6 +714,7 @@ static void *waiter(void *a)
 	for (int st; (st = atomic_load(&wt.state)) != 3; ) {
 		if (st != 1) { usleep(500); continue; }
 		dh_reply_buf m; struct { tk_ctl q; uint32_t more; } b = { .q.body = { .handle = wt.h, .op = TK_LATE, .a_lo = 0xffffffffu } };
+		if (wt.how == 4) b.q.body.op = TK_LATE_MUTE;
 		b.q.h.msgh_id = TK_BASE + TK_CTL; b.q.h.msgh_size = sizeof b.q + (wt.how == 1 ? 4 : 0); wt.r = dh_call(wt.conn, &b.q.h, sizeof(tk_ctl_rep), 0, &m); atomic_store(&wt.state, 2);
 	}
 	return a;
@@ -668,13 +760,53 @@ static void t_call(uint32_t pv)
 		bad += dh_connect(DH_API_VERSION, 0, &c, &v, &md) != 0;
 	}
 	expect("the connection closed during a call: DH_E_HANDLE", bad, 0); expect("the connection closed during a call: references (drift)", my_refs() - before, 0);
+	// A policy disconnect while a call waits, on the same connection. 3: close() answers the held reply; 4: close() drops it, and all the call gets is the kernel's
+	// notice, so that only the provider's own notice tells it apart from a provider that died.
+	bad = 0; before = my_refs(); int base = settled("conns");
+	for (int i = 0; i < rounds; i++) {
+		uint32_t w2; call_req(); bad += dh_call(c, &B.h, rs, nd, &m) != DH_OK; wt.h = ((const uint32_t *)dh_reply_body(&m, nd))[1]; mach_msg_destroy(&m.h);
+		call_req(); bad += dh_call(c, &B.h, rs, nd, &m) != DH_OK; w2 = ((const uint32_t *)dh_reply_body(&m, nd))[1]; mach_msg_destroy(&m.h);
+		wt.conn = c; wt.how = 3 + i % 2; atomic_store(&wt.state, 1); usleep(50000);
+		bad += call_ctl(c, w2, TK_DISC, 6001, sizeof(tk_ctl_rep), &m) != DH_OK;
+		while (atomic_load(&wt.state) != 2) usleep(500);
+		if (wt.r != DH_E_DISCONNECTED) { bad++; printf("  way %d: %d\n", wt.how, wt.r); }
+		atomic_store(&wt.state, 0); dh_disconnect(c); bad += dh_connect(DH_API_VERSION, 0, &c, &v, &md) != 0 || wait_stat("conns", base) != base;
+	}
+	expect("a policy disconnect during a call: DH_E_DISCONNECTED", bad, 0); expect("a policy disconnect during a call: references (drift)", my_refs() - before, 0);
 	atomic_store(&wt.state, 3); pthread_join(th, 0);
+	// Afterwards: DH_E_DISCONNECTED for every call, DH_E_HANDLE once this process has closed it. Then a notice that cannot be delivered, with forged ones in its
+	// place: a full queue loses the notice and the client sees DH_E_PROVIDER_GONE, whatever else is in the queue.
+	bad = 0; before = my_refs();
+	for (int i = 0; i < rounds; i++) {
+		uint32_t x = 0; call_req(); bad += dh_call(c, &B.h, rs, nd, &m) != DH_OK; x = ((const uint32_t *)dh_reply_body(&m, nd))[1]; mach_msg_destroy(&m.h);
+		bad += call_ctl(c, x, TK_DISC, 6000, sizeof(tk_ctl_rep), &m) != DH_OK || wait_stat("conns", base - 1) != base - 1;
+		for (int j = 0; j < 3; j++) bad += call_ctl(c, x, TK_ECHO, 0, sizeof(tk_ctl_rep), &m) != DH_E_DISCONNECTED;
+		bad += dh_disconnect(c) != DH_E_DISCONNECTED || call_ctl(c, x, TK_ECHO, 0, sizeof(tk_ctl_rep), &m) != DH_E_HANDLE;
+		bad += dh_connect(DH_API_VERSION, 0, &c, &v, &md) != 0 || wait_stat("conns", base) != base;
+	}
+	expect("after a policy disconnect: DH_E_DISCONNECTED, then DH_E_HANDLE", bad, 0); expect("after a policy disconnect: references (drift)", my_refs() - before, 0);
+	rebase(); bad = 0; before = my_refs(); int ch0 = stat1("chans");
+	for (int i = 0; i < rounds; i++) {
+		uint32_t c2, x; call_req(); bad += dh_connect(DH_API_VERSION, 0, &c2, &v, &md) != 0 || dh_call(c2, &B.h, rs, nd, &m) != DH_OK; x = ((const uint32_t *)dh_reply_body(&m, nd))[1]; mach_msg_destroy(&m.h);
+		mach_port_t to = dh_test_client_port(c2); int sent = 0; bad += to == MACH_PORT_NULL;
+		for (int j = 0; j < 100 && to != MACH_PORT_NULL; j++) { // one forged notice with a right, then more from the test's own pidversion, until the queue is full
+			struct { mach_msg_header_t h; mach_msg_body_t b; mach_msg_port_descriptor_t d; } f = { { MACH_MSGH_BITS_COMPLEX | MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, 0), sizeof f, to, 0, 0, DH_MSG_DISCONNECTED }, { 1 }, { .name = R1, .disposition = MACH_MSG_TYPE_COPY_SEND, .type = MACH_MSG_PORT_DESCRIPTOR } };
+			mach_msg_header_t *p = &f.h; mach_msg_size_t sz = sizeof f;
+			if (j) { f.h.msgh_bits = MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, 0); f.h.msgh_size = sz = sizeof(dh_msg_disconnected); }
+			if (mach_msg(p, MACH_SEND_MSG | MACH_SEND_TIMEOUT, sz, 0, 0, 0, 0)) { mach_msg_destroy(p); break; }
+			sent++;
+		}
+		bad += sent < 2 || call_ctl(c2, x, TK_DISC, 6002, sizeof(tk_ctl_rep), &m) != DH_OK || wait_stat("conns", base) != base;
+		for (int j = 0; j < 2; j++) bad += call_ctl(c2, x, TK_ECHO, 0, sizeof(tk_ctl_rep), &m) != DH_E_PROVIDER_GONE;
+		dh_disconnect(c2); if (to != MACH_PORT_NULL) mach_port_deallocate(T, to);
+	}
+	expect("a notice lost in a full queue, forged ones in it: DH_E_PROVIDER_GONE", bad, 0); expect("a notice lost in a full queue: references (drift)", my_refs() - before, 0); expect("a notice lost in a full queue: back to the baseline", (wait_stat("chans", ch0) != ch0) + sys_(val("refs"), b_refs) + !near_(val("dead"), b_dead) + sys_(val("recv"), b_recv) + (val("badrefs") != b_bad), 0);
 	t_signals(raw, pv);
 	freeze(); clog(raw); before = my_refs(); call_req(); expect("send to a stopped provider", dh_call_port(raw, pv, &B.h, rs, nd, &m), DH_E_TIMEOUT); expect("send to a stopped provider: references (drift)", my_refs() - before, 0);
 	dh_test_call_ms = 10000;
 	int st; if (prov > 0) { kill(prov, SIGKILL); waitpid(prov, &st, 0); prov = 0; }
 	before = my_refs(); bad = 0;
-	for (int i = 0; i < 3; i++) { call_req(); bad += dh_call(c, &B.h, rs, nd, &m) != DH_E_PROVIDER_GONE; }
+	for (int i = 0; i < 3; i++) { call_req(); int32_t g = dh_call(c, &B.h, rs, nd, &m); bad += g != DH_E_PROVIDER_GONE; if (g != DH_E_PROVIDER_GONE) printf("  dead provider: %d\n", g); }
 	for (int i = 0; i < 3; i++) { call_req(); bad += dh_call_port(raw, pv, &B.h, rs, nd, &m) != DH_CALL_DEAD_PORT; call_req(); bad += dh_call_port(raw, pv, &B.h, sizeof m, nd, &m) != DH_E_PROVIDER; }
 	expect("a dead provider, and a reply too large for the buffer", bad, 0); expect("a dead provider: references (drift)", my_refs() - before, 0);
 }
@@ -746,11 +878,11 @@ int main(int argc, char **argv)
 	if (sp || prov <= 0) { prov = 0; return 3; }
 	for (int i = 0; i < 1100 && S.table[0].kind != MS_CHECKED_IN; i++) machsrv_step(&S, 10);
 	svc = S.table[0].port; R1 = newport(); R2 = newport();
-	uint32_t pv = provider_pidversion(); expect("the test provider is up", pv != 0 && stats(), 1);
+	uint32_t pv = ppv = provider_pidversion(); expect("the test provider is up", pv != 0 && stats(), 1);
 	if (!pv) on_kill(0);
 	for (int i = 0; i < 20 && strcmp(mode, "last"); i++) { conn_t c = dial(); destroy(c.conn, open1(c.conn, 0)); hangup(&c); } // warm-up
 	if (!strcmp(mode, "core")) { t_flags("a --test", DH_MODE_TEST | DH_MODE_OFFSCREEN); t_basic(); t_late(); t_undelivered(); t_rights(); t_plain_reply(); t_odd(); t_pinned(); t_teardown(); }
-	else if (!strcmp(mode, "caps")) t_caps(); else if (!strcmp(mode, "mem")) t_mem(); else if (!strcmp(mode, "call")) t_call(pv); else if (!strcmp(mode, "last")) t_last();
+	else if (!strcmp(mode, "caps")) t_caps(); else if (!strcmp(mode, "mem")) t_mem(); else if (!strcmp(mode, "call")) t_call(pv); else if (!strcmp(mode, "last")) t_last(); else if (!strcmp(mode, "disc")) t_disc();
 	else if (!strcmp(mode, "plain")) t_flags("a plain", 0); else if (!strcmp(mode, "offscreen")) t_flags("an --offscreen", DH_MODE_OFFSCREEN); else return on_kill(0), 2;
 	if (prov > 0) { int st = 0, alive = waitpid(prov, &st, WNOHANG) == 0; if (alive) { kill(prov, SIGKILL); waitpid(prov, &st, 0); } prov = 0; expect("the provider lived through everything", alive, 1); }
 	printf("CASES %d fails=%d\n", ncases, fails);

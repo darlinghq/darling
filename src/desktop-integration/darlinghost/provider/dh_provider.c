@@ -173,6 +173,19 @@ static void teardown(struct conn *c, const char *reason)
 	if (c->psrc) dispatch_source_cancel(c->psrc);
 }
 
+void dh_conn_policy_disconnect(uint32_t id, int32_t reason)
+{
+	struct conn *c = NULL;
+	for (int i = 0; i < SLOTS; i++) if (conns[i].used && conns[i].o.id == id) c = &conns[i];
+	if (!c || c->dying) return;
+	fprintf(stderr, "dh-provider: policy disconnect conn=%u reason=%d\n", id, reason);
+	dh_msg_disconnected n = { 0 }; // a full queue loses it: the client then sees DH_E_PROVIDER_GONE
+	n.h.msgh_bits = MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, 0); n.h.msgh_size = sizeof n; n.h.msgh_remote_port = c->client; n.h.msgh_id = DH_MSG_DISCONNECTED;
+	kern_return_t kr = mach_msg(&n.h, MACH_SEND_MSG | MACH_SEND_TIMEOUT, sizeof n, 0, MACH_PORT_NULL, 0, MACH_PORT_NULL);
+	if (kr == MACH_SEND_TIMED_OUT || kr == MACH_SEND_INTERRUPTED) mach_msg_destroy(&n.h); // the kernel hands the copied right back
+	teardown(c, "policy");
+}
+
 static void on_conn_msg(struct conn *c)
 {
 	rcv_t m; int big; mach_msg_header_t *h = receive(&m, c->port, &big);

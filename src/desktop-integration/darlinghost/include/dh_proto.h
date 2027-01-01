@@ -30,6 +30,7 @@
 #define DH_MSG_PING 1003           /* empty; the launcher's check that the provider is up */
 #define DH_MSG_CONN_PING 1004      /* to the connection port, empty, no reply: the client's liveness probe, dropped */
 #define DH_MSG_DOORBELL 1005       /* to a doorbell port (dh_bell.h), either direction, empty, no reply; not a request: no schema row, no handler */
+#define DH_MSG_DISCONNECTED 1190   /* provider to the client's own port, header only: the provider ended the connection by policy */
 #define DH_MSG_CONNECT_REPLY 1100  /* carries a send right to the new connection port */
 #define DH_MSG_PING_REPLY 1103
 
@@ -45,6 +46,7 @@ typedef struct { mach_msg_header_t h; } dh_msg_ping;
 typedef struct { mach_msg_header_t h; } dh_msg_ping_reply;
 typedef struct { mach_msg_header_t h; } dh_msg_conn_ping;
 typedef struct { mach_msg_header_t h; } dh_msg_doorbell;
+typedef struct { mach_msg_header_t h; } dh_msg_disconnected;
 typedef struct { mach_msg_header_t h; dh_test_driver_body body; } dh_msg_test_driver;
 #pragma pack(pop)
 
@@ -53,16 +55,18 @@ DH_STATIC_ASSERT(sizeof(dh_msg_connect) == 48, msg_connect);
 DH_STATIC_ASSERT(sizeof(dh_msg_connect_reply) == 52, msg_connect_reply);
 DH_STATIC_ASSERT(sizeof(dh_msg_disconnect) == 24, msg_disconnect);
 DH_STATIC_ASSERT(sizeof(dh_msg_test_driver) == 28, msg_test_driver);
+DH_STATIC_ASSERT(sizeof(dh_msg_disconnected) == 24, msg_disconnected);
 DH_STATIC_ASSERT(sizeof(dh_msg_ping) == 24 && sizeof(dh_msg_ping_reply) == 24 && sizeof(dh_msg_conn_ping) == 24, msg_ping);
 DH_STATIC_ASSERT(sizeof(dh_msg_doorbell) == 24, msg_doorbell);
 
 // The largest reply a channel kind can have: header, descriptor count, 24 port descriptors, 256 bytes of body.
 enum { DH_REPLY_MAX_DESC = 24, DH_REPLY_MAX_BODY = 256, DH_REPLY_MAX = 24 + 4 + 12 * DH_REPLY_MAX_DESC + DH_REPLY_MAX_BODY };
 
-// Which port an id may arrive on. The provider rejects any reply id on any port; only clients receive replies.
+// Which port an id may arrive on. The provider rejects any reply or client id on any port; only clients receive them.
 #define DH_PORT_SERVICE 1u
 #define DH_PORT_CONNECTION 2u
 #define DH_PORT_REPLY 3u
+#define DH_PORT_CLIENT 4u /* the client's own port: no provider port takes it */
 
 // One table for the provider's schema check: port class, exact size, complex bit, descriptor count.
 typedef struct { int32_t id; uint32_t port_class, size, complex, n_desc; } dh_msg_schema;
@@ -74,6 +78,7 @@ static const dh_msg_schema dh_schema[] = {
 	{ DH_MSG_CONN_PING, DH_PORT_CONNECTION, sizeof(dh_msg_conn_ping), 0, 0 },
 	{ DH_MSG_CONNECT_REPLY, DH_PORT_REPLY, sizeof(dh_msg_connect_reply), 1, 1 },
 	{ DH_MSG_PING_REPLY, DH_PORT_REPLY, sizeof(dh_msg_ping_reply), 0, 0 },
+	{ DH_MSG_DISCONNECTED, DH_PORT_CLIENT, sizeof(dh_msg_disconnected), 0, 0 },
 };
 
 // NULL for an unknown id, which the provider rejects like any schema mismatch. That ends the sender's connection, so a client never sends an id

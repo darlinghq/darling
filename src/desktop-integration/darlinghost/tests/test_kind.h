@@ -7,10 +7,12 @@
 
 enum { TK_BASE = 9800, TK_BASE2 = 9600, TK_OPEN = 0, TK_CTL = 1, TK_DESTROY = 2, TK_PORTS = 3 }; // request id = base + TK_*
 enum { TK_OPEN_REP_DESC = 19, TK_PORTS_REP_DESC = DH_REPLY_MAX_DESC }; // vdec's 280-byte create reply, and the largest reply there is
-enum { TK_INLINE = 1, TK_GATED = 2 };            // open flags: close at once inside close(); or stay closing until the provider gets SIGUSR2
+enum { TK_INLINE = 1, TK_GATED = 2, TK_DISC_OPEN = 4, TK_DISC_CLOSE = 8 }; // open flags: close at once inside close(); or stay closing until the provider gets SIGUSR2; disconnect by policy inside open(), inside close()
+enum { TK_REASON_OPEN = 4101, TK_REASON_CLOSE = 4103 }; // the reasons those two give
 enum { TK_F_TIMED_OUT = 1, TK_F_INTERRUPTED = 2 }; // fault: this request's reply is refused by the kernel (a full queue), rights handed back
 enum { TK_BAD = 1, TK_TAKE = 100 }; // bad: TK_BAD + i makes reply right i one that does not exist; TK_TAKE (control): call dh_take_reply first
-enum { TK_ECHO, TK_FAIL, TK_LATE, TK_LATE_BAD, TK_TAKE_TWICE, TK_RESERVE, TK_EARLY_CLOSED }; // TK_CTL ops
+enum { TK_ECHO, TK_FAIL, TK_LATE, TK_LATE_BAD, TK_TAKE_TWICE, TK_RESERVE, TK_EARLY_CLOSED,
+       TK_DISC, TK_DISC_LATER, TK_LATE_MUTE }; // TK_DISC: a_lo = reason, a_hi = calls (0: one). TK_DISC_LATER: from a worker thread after a_hi us. TK_LATE_MUTE: TK_LATE, but close() drops the held reply unanswered // TK_CTL ops
 
 #pragma pack(push, 4)
 typedef struct { mach_msg_header_t h; mach_msg_body_t b; mach_msg_port_descriptor_t d[2]; struct { uint32_t flags; int32_t fail; uint32_t close_ms, reserve_lo, reserve_hi, stall_ms, fault, bad; } body; } tk_open;

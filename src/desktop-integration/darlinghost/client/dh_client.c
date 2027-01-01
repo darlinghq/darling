@@ -22,7 +22,7 @@ extern mach_port_t bootstrap_port;
 #define CALL_MS 10000
 #define SLOT_BITS 8
 enum { S_FREE, S_RESERVED, S_LIVE };
-static struct slot { uint32_t gen, state, pidversion; int dead; mach_port_t port, client; } tab[SLOTS];
+static struct slot { uint32_t gen, state, pidversion; int dead, notice; mach_port_t port, client; } tab[SLOTS]; // notice: the provider said it ended the connection
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 #ifdef DH_TEST_COUNTERS
 uint32_t dh_test_lookups; // test only: number of bootstrap lookups made
@@ -96,6 +96,19 @@ static struct slot *find(uint32_t h)
 	return i < SLOTS && tab[i].state == S_LIVE && handle_of(i) == h ? &tab[i] : NULL;
 }
 
+#ifdef DH_TEST_COUNTERS
+// test only: a new send right to the client port of a connection, for forged notices; MACH_PORT_NULL if there is none
+mach_port_t dh_test_client_port(uint32_t conn)
+{
+	mach_port_t p = MACH_PORT_NULL;
+	pthread_mutex_lock(&mu);
+	struct slot *s = find(conn);
+	if (s && !mach_port_insert_right(self(), s->client, s->client, MACH_MSG_TYPE_MAKE_SEND)) p = s->client;
+	pthread_mutex_unlock(&mu);
+	return p;
+}
+#endif
+
 // A message with only a header to the connection port, no reply, never blocks.
 static kern_return_t send_simple(mach_port_t port, int32_t id)
 {
@@ -107,14 +120,35 @@ static kern_return_t send_simple(mach_port_t port, int32_t id)
 	return kr;
 }
 
+// Under mu. Looks, without waiting, for the provider's notice that it ended the connection by policy. The client has no thread to wait for it: this runs when a
+// call fails, is refused or finds the connection port dead. The notice is sent before the connection port dies, so it is there by then. Every message is
+// destroyed; only one from the provider's pidversion, of exactly the notice's shape, counts. A notice lost to a full client queue is never seen:
+// the connection then reads as DH_E_PROVIDER_GONE.
+static void poll_notice(struct slot *s)
+{
+	dh_reply_buf m;
+	for (int i = 0; i < 64 && !s->notice && s->client != MACH_PORT_NULL; i++) {
+		kern_return_t kr = mach_msg(&m.h, MACH_RCV_MSG | MACH_RCV_TIMEOUT | MACH_RCV_TRAILER_TYPE(MACH_MSG_TRAILER_FORMAT_0) | MACH_RCV_TRAILER_ELEMENTS(MACH_RCV_TRAILER_AUDIT),
+		                            0, sizeof m, s->client, 0, MACH_PORT_NULL);
+		if (kr == MACH_RCV_TOO_LARGE) continue; // the kernel destroyed it
+		if (kr) break;
+		const mach_msg_audit_trailer_t *t = (const mach_msg_audit_trailer_t *)(m.b + ((m.h.msgh_size + 3) & ~3u));
+		s->notice = m.h.msgh_id == DH_MSG_DISCONNECTED && m.h.msgh_size == sizeof(dh_msg_disconnected) && !(m.h.msgh_bits & MACH_MSGH_BITS_COMPLEX) &&
+		            t->msgh_trailer_type == MACH_MSG_TRAILER_FORMAT_0 && t->msgh_trailer_size >= sizeof *t && t->msgh_audit.val[7] == s->pidversion;
+		mach_msg_destroy(&m.h);
+	}
+}
+// Under mu: why a call on a connection whose port is dead fails.
+static int32_t lost(struct slot *s) { poll_notice(s); return s->notice ? DH_E_DISCONNECTED : DH_E_PROVIDER_GONE; }
+
 // Handle validation plus the liveness probe: a dead connection port stays dead (DH_E_PROVIDER_GONE) for every later call.
 static int32_t use(uint32_t conn)
 {
 	pthread_mutex_lock(&mu);
 	struct slot *s = find(conn);
 	int32_t r = !s ? DH_E_HANDLE : DH_OK;
-	if (s && !s->dead && send_simple(s->port, DH_MSG_CONN_PING) == MACH_SEND_INVALID_DEST) s->dead = 1;
-	if (s && s->dead) r = DH_E_PROVIDER_GONE;
+	if (s && !s->dead && !s->notice && send_simple(s->port, DH_MSG_CONN_PING) == MACH_SEND_INVALID_DEST) s->dead = 1;
+	if (s && (s->dead || s->notice)) r = lost(s);
 	pthread_mutex_unlock(&mu);
 	return r;
 }
@@ -192,6 +226,7 @@ static int32_t ended(uint32_t conn, int32_t r, int dead)
 	pthread_mutex_lock(&mu);
 	struct slot *s = find(conn);
 	if (s && dead) s->dead = 1;
+	if (s && r == DH_E_PROVIDER_GONE) r = lost(s);
 	pthread_mutex_unlock(&mu);
 	return s ? r : DH_E_HANDLE;
 }
@@ -202,9 +237,9 @@ int32_t dh_call(uint32_t conn, mach_msg_header_t *q, uint32_t size, uint32_t n_d
 	uint32_t pv = 0;
 	pthread_mutex_lock(&mu);
 	struct slot *s = find(conn);
-	int32_t r = !s ? DH_E_HANDLE : s->dead ? DH_E_PROVIDER_GONE : DH_OK;
+	int32_t r = !s ? DH_E_HANDLE : s->notice ? DH_E_DISCONNECTED : s->dead ? DH_E_PROVIDER_GONE : DH_OK;
 	if (!r) { // a reference of our own, so a dh_disconnect on another thread cannot free the name under us
-		if (mach_port_mod_refs(self(), s->port, MACH_PORT_RIGHT_SEND, 1)) { s->dead = 1; r = DH_E_PROVIDER_GONE; } // the port has died
+		if (mach_port_mod_refs(self(), s->port, MACH_PORT_RIGHT_SEND, 1)) { s->dead = 1; r = lost(s); } // the port has died
 		else { port = s->port; pv = s->pidversion; }
 	}
 	pthread_mutex_unlock(&mu);
@@ -270,7 +305,7 @@ int32_t dh_connect(uint32_t api_version, uint32_t flags, uint32_t *conn, uint32_
 	*provider_version = rep->body.provider_version; *provider_mode = rep->body.provider_mode;
 	pthread_mutex_lock(&mu);
 	tab[idx].gen = (tab[idx].gen + 1) & 0xFFFFFFu ? (tab[idx].gen + 1) & 0xFFFFFFu : 1;
-	tab[idx].state = S_LIVE; tab[idx].dead = 0; tab[idx].pidversion = pv; tab[idx].port = cport; tab[idx].client = client;
+	tab[idx].state = S_LIVE; tab[idx].dead = tab[idx].notice = 0; tab[idx].pidversion = pv; tab[idx].port = cport; tab[idx].client = client;
 	*conn = handle_of(idx);
 	pthread_mutex_unlock(&mu);
 	idx = SLOTS; cport = client = MACH_PORT_NULL; r = DH_OK; // now owned by the table
@@ -293,13 +328,13 @@ int32_t dh_disconnect(uint32_t conn)
 	struct slot *s = find(conn);
 	if (!s) { pthread_mutex_unlock(&mu); return DH_E_HANDLE; }
 	mach_port_t port = s->port, client = s->client;
-	int dead = s->dead;
+	int dead = s->dead || s->notice, told = s->notice;
 	s->state = S_FREE; s->port = s->client = MACH_PORT_NULL; // the generation advances at the next connect, so this handle is stale at once
 	pthread_mutex_unlock(&mu);
 	dh_cchan_drop_conn(conn);
 	kern_return_t kr = dead ? MACH_SEND_INVALID_DEST : send_simple(port, DH_MSG_DISCONNECT);
 	drop_send(port); drop_recv(client);
-	return kr == MACH_SEND_INVALID_DEST ? DH_E_PROVIDER_GONE : DH_OK;
+	return told ? DH_E_DISCONNECTED : kr == MACH_SEND_INVALID_DEST ? DH_E_PROVIDER_GONE : DH_OK; // told: the provider ended it
 }
 
 // See dh_client_chan.h. With ping, also the liveness probe that use() makes.
