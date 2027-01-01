@@ -102,7 +102,10 @@ vFloat vtanpif(vFloat input)
 	for (int i = 0; i < 4; ++i)
 	{
 		const struct __double2 pair = __sincospi_stret(input[i]);
-		result[i] = (float)(pair.__sinval / pair.__cosval);
+		const float t = (float)(pair.__sinval / pair.__cosval);
+		// QUIRK: the tangent of pi times an integer is +0, as for vsinpif above.
+		// Evidence: black-box observation of vtanpif on macOS 26.7.3, x86_64. Test: vmisc_vfp_model.
+		result[i] = t == 0 ? 0.0f : t;
 	}
 	return result;
 }
