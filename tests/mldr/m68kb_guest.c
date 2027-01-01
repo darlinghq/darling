@@ -214,6 +214,9 @@ static void stale_handles(void)
 	const int saved = dup(2);
 	FILE* log = tmpfile();
 	dup2(fileno(log), 2);
+	stub_m68k_destroy(NULL); // nothing to destroy, and nothing said (first, while the few refusals of strays are not used up)
+	fflush(stderr);
+	check(lseek(fileno(log), 0, SEEK_CUR) == 0, "destroy of NULL says nothing");
 	for (unsigned i = 0; i < 6; i++)
 	{
 		const uint32_t ev = stub_m68k_run(a, REGS_A, 0);
@@ -221,11 +224,6 @@ static void stale_handles(void)
 		stub_m68k_destroy(a);
 		check(stub_m68k_run(NULL, REGS_A, 0) == M68K_EVENT(M68K_EVENT_FAULT, 0), "and on NULL");
 	}
-	fflush(stderr);
-	const off_t before_null = lseek(fileno(log), 0, SEEK_CUR);
-	stub_m68k_destroy(NULL); // nothing to destroy, and nothing said
-	fflush(stderr);
-	check(lseek(fileno(log), 0, SEEK_CUR) == before_null, "destroy of NULL says nothing");
 	// a refusal of the live context after them is its own: it is said (the stale calls did not use its turn)
 	const off_t before_live = lseek(fileno(log), 0, SEEK_CUR);
 	check(M68K_EVENT_ARG(stub_m68k_run(b, 2, 0)) == 0, "a register block below the low memory is refused (size 0)");
