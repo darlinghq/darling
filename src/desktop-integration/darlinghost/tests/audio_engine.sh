@@ -24,9 +24,9 @@ run() { # $1: configuration, $2...: compiler flags
 red() { # the growth check must turn red when a test round leaks one thread, one port or one block: the proof that it can see a leak
 	local cfg=$1 kind want_line
 	for kind in thread port heap; do
-		want=$((want + 1)); want_line=$([ $kind = thread ] && echo threads || { [ $kind = port ] && echo "live ports" || echo "heap blocks"; })
+		want=$((want + 1)); want_line=$([ $kind = thread ] && echo "median thread growth" || { [ $kind = port ] && echo "median live-port growth" || echo "median heap growth"; })
 		DH_TEST_LEAK=$kind timeout 600 "$RUN/$cfg" life > "$RUN/$cfg-leak-$kind.out" 2>&1
-		if grep -q "^FAIL life: $want_line grow" "$RUN/$cfg-leak-$kind.out"; then n=$((n + 1)); echo "ok   $cfg: red: a leaked $kind per round is caught"; else echo "FAIL $cfg: a leaked $kind per round went unseen"; n=$((n + 1)); bad=$((bad + 1)); fi
+		if grep -q "^FAIL life: $want_line" "$RUN/$cfg-leak-$kind.out"; then n=$((n + 1)); echo "ok   $cfg: red: a leaked $kind per round is caught"; else echo "FAIL $cfg: a leaked $kind per round went unseen"; n=$((n + 1)); bad=$((bad + 1)); fi
 	done
 }
 relay() { # $1: configuration, $2: output file, $3...: modes
