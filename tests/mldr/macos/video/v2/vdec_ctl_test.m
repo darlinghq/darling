@@ -30,6 +30,7 @@ int main(int argc, char **argv)
 		t_leaks(a);
 		t_undelivered(a);
 		t_start(a);
+		t_start_ports(a);
 		t_engine_fail(a);
 		t_answer_once(a);
 		t_close_stuck(a, smp);
