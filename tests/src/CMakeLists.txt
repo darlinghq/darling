@@ -2611,6 +2611,42 @@ foreach (arch IN LISTS word_order_variants)
 	set_tests_properties(appkit_x11_word_order_${arch} PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
 endforeach()
 
+# AppKit: a window with a layer-backed content view draws and keeps running
+darling_guest_test(appkit_layer_backed_window DISPLAY LIBRARIES AppKit QuartzCore CoreGraphics Foundation)
+if (DARLING_PPC AND TARGET AppKit_ppc AND TARGET QuartzCore_ppc)
+	# The frameworks' headers from the copies that GCC reads (darling_ppc_mirror)
+	set(ppc_cocotron "${CMAKE_BINARY_DIR}/src/external/cocotron")
+	set(ppc_foundation "${CMAKE_BINARY_DIR}/src/external/foundation/ppc-mirror/foundation")
+	set(ppc_corefoundation "${CMAKE_BINARY_DIR}/src/external/corefoundation/ppc-mirror/corefoundation")
+	darling_ppc_executable(appkit_layer_backed_window_ppc
+		SOURCES appkit_layer_backed_window.m
+		INCLUDE_DIRECTORIES
+			"${ppc_cocotron}/AppKit/ppc-mirror/cocotron/AppKit/include"
+			"${CMAKE_BINARY_DIR}/src/private-frameworks/UIFoundation/ppc-mirror/uifoundation/include"
+			"${ppc_cocotron}/QuartzCore/ppc-mirror/quartzcore/include"
+			"${ppc_cocotron}/AppKit/ppc-mirror/coreimage-include"
+			"${ppc_cocotron}/AppKit/ppc-mirror/corevideo-include"
+			"${ppc_cocotron}/CoreData/ppc-mirror/coredata/include"
+			"${ppc_cocotron}/CoreText/ppc-mirror/coretext/include"
+			"${ppc_cocotron}/CoreGraphics/ppc-mirror/coregraphics/include"
+			"${ppc_cocotron}/Onyx2D/ppc-mirror/onyx2d/include"
+			"${ppc_corefoundation}/include"
+			"${ppc_foundation}/include"
+		START_FILE crt1.10.5
+		LIBRARIES AppKit QuartzCore CoreImage CoreGraphics Foundation CoreFoundation objc system)
+	foreach (mirror IN ITEMS appkit_ppc_mirror_target appkit_ci_ppc_mirror_target appkit_cv_ppc_mirror_target
+			uifoundation_ppc_mirror_target quartzcore_ppc_mirror_target coredata_ppc_mirror_target
+			coretext_ppc_mirror_target coregraphics_ppc_mirror_target onyx2d_ppc_mirror_target cf_ppc_mirror
+			foundation_ppc_mirror_target)
+		add_dependencies(appkit_layer_backed_window_ppc_ppc ${mirror})
+	endforeach()
+	add_custom_target(appkit_layer_backed_window_ppc_build ALL)
+	add_dependencies(appkit_layer_backed_window_ppc_build appkit_layer_backed_window_ppc_ppc)
+	add_test(NAME appkit_layer_backed_window_ppc COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh
+		${DARLING_TEST_RUNNER} "$<TARGET_PROPERTY:appkit_layer_backed_window_ppc_ppc,PPC_FILE>")
+	set_tests_properties(appkit_layer_backed_window_ppc PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
+endif()
+
 # CoreGraphics: the display calls leave nothing on the heap of a program without an autorelease pool
 darling_guest_test(coregraphics_display_calls_memory DISPLAY LIBRARIES ApplicationServices)
 # CoreGraphics: processes of every architecture share the window server's state
