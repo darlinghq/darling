@@ -7304,6 +7304,13 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftSettings)
 	endforeach()
 endif()
 
+if (TARGET CoreUtils)
+	darling_guest_test(coreutils_strnlen ARCHS ${DARLING_ARCHS})
+	foreach (arch IN LISTS DARLING_ARCHS)
+		add_dependencies(coreutils_strnlen_${arch} CoreUtils)
+	endforeach()
+endif()
+
 if (TARGET WebKit_iOSSupport AND TARGET AuthenticationServices AND TARGET PDFKit
 	AND TARGET SceneKit AND TARGET AuthKitUI AND TARGET RecapPerformanceTesting)
 	darling_guest_test(iossupport_alias_paths DISPLAY ARCHS x86_64 arm64)
