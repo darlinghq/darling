@@ -76,7 +76,18 @@ static int32_t sess_open(Sess *s, const dh_vdec_desc *d)
 	CHECK(!mach_port_insert_right(mach_task_self(), s->space, s->space, MACH_MSG_TYPE_MAKE_SEND) &&
 	    !mach_port_insert_right(mach_task_self(), s->desc, s->desc, MACH_MSG_TYPE_MAKE_SEND), @"make send");
 	mach_port_t ports[2] = { s->space, s->desc }, so = once_of(s->rr);
+	if (s->quirk == Q_NULL_RIGHT || s->quirk == Q_DEAD_RIGHT) {
+		mach_port_deallocate(mach_task_self(), s->space);
+		ports[0] = s->quirk == Q_NULL_RIGHT ? MACH_PORT_NULL : MACH_PORT_DEAD;
+	}
+	if (s->quirk == Q_DEAD_REPLY) { /* the guest died: the send-once right is a dead name (the kernel sees it when the name is used) */
+		mach_port_type_t ty;
+		mach_port_destruct(mach_task_self(), s->rr, 0, 0), s->rr = MACH_PORT_NULL;
+		mach_port_type(mach_task_self(), so, &ty);
+	}
 	int32_t st = core_create(s, d, ports, so);
+	if (st == DH_E_PROVIDER_GONE)
+		return st;
 	msg_buf m;
 	get_reply(s, DH_MSG_VDEC_CREATE_REPLY, &m);
 	dh_msg_vdec_create_reply *r = (void *)&m;
@@ -170,6 +181,43 @@ static unsigned stat_of(const char *key) /* "key=" from the stats line */
 	const char *p = strstr(b, key);
 	CHECK(p, @"no %s in %s", key, b);
 	return (unsigned)atoi(p + strlen(key));
+}
+
+static kern_return_t map_entry(mach_port_t e, uint64_t size, vm_prot_t cur, vm_prot_t max, uint8_t **out)
+{
+	mach_vm_address_t a = 0;
+	kern_return_t kr = mach_vm_map(mach_task_self(), &a, size, 0, VM_FLAGS_ANYWHERE, e, 0, FALSE, cur, max, VM_INHERIT_NONE);
+	*out = (uint8_t *)(uintptr_t)a;
+	return kr;
+}
+
+static void unmap(uint8_t *p, uint64_t n)
+{
+	mach_vm_deallocate(mach_task_self(), (mach_vm_address_t)(uintptr_t)p, n);
+}
+
+/* What the process holds, for the leak loop: its live port names (Rosetta keeps a dead name per exited thread, and frees them in
+ * batches) and its virtual size. */
+static unsigned n_names(void)
+{
+	mach_port_name_array_t a;
+	mach_port_type_array_t t;
+	mach_msg_type_number_t na, nt;
+	unsigned n = 0;
+	CHECK(!mach_port_names(mach_task_self(), &a, &na, &t, &nt), @"mach_port_names");
+	for (mach_msg_type_number_t i = 0; i < na; i++)
+		n += !(t[i] & MACH_PORT_TYPE_DEAD_NAME);
+	vm_deallocate(mach_task_self(), (vm_address_t)a, na * sizeof *a);
+	vm_deallocate(mach_task_self(), (vm_address_t)t, nt * sizeof *t);
+	return n;
+}
+
+static uint64_t vm_size(void)
+{
+	task_vm_info_data_t i;
+	mach_msg_type_number_t n = TASK_VM_INFO_COUNT;
+	CHECK(!task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&i, &n), @"task_info");
+	return i.virtual_size;
 }
 
 #endif

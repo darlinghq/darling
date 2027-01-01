@@ -125,4 +125,19 @@ void vdec_rings_io(vdec_rings *r, vdec_io *io)
 	*io = (vdec_io){ r, io_pop, io_wake, io_publish, io_tail, io_pop_release, io_slot };
 }
 
+static void rings_release(vdec_rings *r, uint32_t slot, uint32_t gen)
+{
+	LOCKED r->rel[0] = slot, r->rel[1] = gen, r->rel_pending = 1;
+}
+
+/* The guest's side: the next descriptor, which returns its credit. 0 after the timeout. */
+static int rings_consume(vdec_rings *r, vdec_desc *d)
+{
+	if (!wait_for(^int { return atomic_load(&r->published) > atomic_load(&r->consumed); }, WAIT_MS))
+		return 0;
+	LOCKED *d = r->ring[atomic_load(&r->consumed) % 128];
+	atomic_fetch_add(&r->consumed, 1);
+	return 1;
+}
+
 #endif
