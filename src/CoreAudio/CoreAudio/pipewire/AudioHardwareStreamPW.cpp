@@ -210,6 +210,8 @@ AudioHardwareStreamPW::Timestamps AudioHardwareStreamPW::timestamps(uint64_t fra
 
 void AudioHardwareStreamPW::pump()
 {
+	// The IOProc runs here, and the sound breaks when it waits for a processor.
+	darling_pw_stream_raise_thread(m_stream);
 	while (m_running.load(std::memory_order_relaxed))
 	{
 		// Serve whatever PipeWire has ready each time it asks for or has data, and at

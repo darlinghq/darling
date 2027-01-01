@@ -157,6 +157,7 @@ static const char strings[] =
 	"darling_pw_stream_lent_read_plane\0"
 	"darling_pw_stream_lock\0"
 	"darling_pw_stream_queue\0"
+	"darling_pw_stream_raise_thread\0"
 	"darling_pw_stream_set_active\0"
 	"darling_pw_stream_set_latency\0"
 	"darling_pw_stream_state\0"
@@ -369,20 +370,21 @@ static const struct emu_hl_func funcs[] = {
 	{ 3598 /* darling_pw_stream_lent_read_plane */, 67, 6, 1 },
 	{ 3632 /* darling_pw_stream_lock */, 51, 7, 0 },
 	{ 3655 /* darling_pw_stream_queue */, 68, 7, 0 },
-	{ 3679 /* darling_pw_stream_set_active */, 69, 7, 0 },
-	{ 3708 /* darling_pw_stream_set_latency */, 70, 7, 0 },
-	{ 3738 /* darling_pw_stream_state */, 51, 7, 0 },
-	{ 3762 /* darling_pw_stream_unlock */, 50, 7, 0 },
-	{ 3787 /* darling_pw_stream_wait */, 69, 7, 0 },
-	{ 3810 /* darling_pw_stream_wait_event */, 69, 7, 0 },
-	{ 3839 /* darling_pw_stream_wake */, 50, 7, 0 },
-	{ 3862 /* darling_pw_volume_close */, 71, 7, 0 },
-	{ 3886 /* darling_pw_volume_get */, 74, 7, 0 },
-	{ 3908 /* darling_pw_volume_open */, 78, 7, 0 },
-	{ 3931 /* darling_pw_volume_open_node */, 80, 7, 0 },
-	{ 3959 /* darling_pw_volume_set_linear */, 81, 7, 0 },
-	{ 3988 /* darling_pw_volume_set_mute */, 82, 7, 0 },
-	{ 4015 /* darling_pw_volume_wait */, 83, 7, 0 },
+	{ 3679 /* darling_pw_stream_raise_thread */, 50, 7, 0 },
+	{ 3710 /* darling_pw_stream_set_active */, 69, 7, 0 },
+	{ 3739 /* darling_pw_stream_set_latency */, 70, 7, 0 },
+	{ 3769 /* darling_pw_stream_state */, 51, 7, 0 },
+	{ 3793 /* darling_pw_stream_unlock */, 50, 7, 0 },
+	{ 3818 /* darling_pw_stream_wait */, 69, 7, 0 },
+	{ 3841 /* darling_pw_stream_wait_event */, 69, 7, 0 },
+	{ 3870 /* darling_pw_stream_wake */, 50, 7, 0 },
+	{ 3893 /* darling_pw_volume_close */, 71, 7, 0 },
+	{ 3917 /* darling_pw_volume_get */, 74, 7, 0 },
+	{ 3939 /* darling_pw_volume_open */, 78, 7, 0 },
+	{ 3962 /* darling_pw_volume_open_node */, 80, 7, 0 },
+	{ 3990 /* darling_pw_volume_set_linear */, 81, 7, 0 },
+	{ 4019 /* darling_pw_volume_set_mute */, 82, 7, 0 },
+	{ 4046 /* darling_pw_volume_wait */, 83, 7, 0 },
 };
 
 const struct emu_hl_library emu_hl_lib_pwclient = {

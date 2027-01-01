@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Host tests for the realtime scheduling of an audio stream's loop thread: pipe_client.c on a private PipeWire, in the
+# Host tests for the priorities of an audio stream's loop thread and of the thread that serves it: pipe_client.c on a private PipeWire, in the
 # namespaces of a guest (user and PID namespace, the host's /proc), with the system's rtkit where one answers and with
 # a stand-in on the private bus for refusals and for counting requests. Needs PipeWire, WirePlumber, python3-gi.
 #
@@ -15,6 +15,7 @@ import tempfile
 
 DRIVER = r"""
 #include "pipe_client.c"
+#include <sys/resource.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
 static int on_loop(struct spa_loop* l, bool a, uint32_t s, const void* d, size_t n, void* out)
@@ -89,6 +90,22 @@ static int play(struct darling_pw_stream* s, int hang)
 	}
 	return buffers;
 }
+static int own_nice(void) { return getpriority(PRIO_PROCESS, syscall(SYS_gettid)); }
+static void* started(void* data) { printf("thread started from it: nice %d\n", own_nice()); return NULL; }
+/* As the pump of CoreAudio, then what an IOProc may start from it. */
+static void* pump(void* stream)
+{
+	darling_pw_stream_raise_thread(stream);
+	for (int i = 0; i < 100 && own_nice() == 0; i++) usleep(10000);
+	printf("pump nice %d\n", own_nice());
+	pthread_t t;
+	pthread_create(&t, NULL, started, NULL);
+	pthread_join(t, NULL);
+	pid_t child = fork();
+	if (!child) { printf("forked child: nice %d\n", own_nice()); fflush(stdout); _exit(0); }
+	waitpid(child, NULL, 0);
+	return NULL;
+}
 int main(int argc, char** argv)
 {
 	setvbuf(stdout, NULL, _IOLBF, 0);
@@ -117,6 +134,22 @@ int main(int argc, char** argv)
 		return 0;
 	}
 #endif
+	if (!strcmp(argv[1], "raise"))
+	{
+		struct darling_pw_stream* s[3];
+		pthread_t t;
+		int count = atoi(argv[2]);
+		for (int i = 0; i < count; i++)
+		{
+			s[i] = open_stream(NULL);
+			usleep(200000);
+			pthread_create(&t, NULL, pump, s[i]);
+			pthread_join(t, NULL);
+		}
+		printf("this thread: nice %d\n", own_nice());
+		for (int i = 0; i < count; i++) darling_pw_stream_destroy(s[i]);
+		return 0;
+	}
 	/* As a program that starts input and output together: the second request comes while the first is under way. */
 	if (!strcmp(argv[1], "two"))
 	{
@@ -176,19 +209,24 @@ def fake_rtkit(address, log, answer):
     node = Gio.DBusNodeInfo.new_for_xml(
         "<node><interface name='org.freedesktop.RealtimeKit1'><method name='MakeThreadRealtimeWithPID'>"
         "<arg type='t' direction='in'/><arg type='t' direction='in'/><arg type='u' direction='in'/>"
-        "</method></interface></node>")
+        "</method><method name='MakeThreadHighPriorityWithPID'>"
+        "<arg type='t' direction='in'/><arg type='t' direction='in'/><arg type='i' direction='in'/>"
+        "</method><property name='MinNiceLevel' type='i' access='read'/></interface></node>")
 
     def call(connection, sender, path, interface, method, parameters, invocation):
+        high = method == "MakeThreadHighPriorityWithPID"
         with open(log, "a") as out:
-            out.write("request\n")
+            out.write(f"high {parameters[2]}\n" if high else "request\n")
         if answer == "slow":
             GLib.timeout_add(100, lambda: invocation.return_value(None))
-        elif answer == "ok":
+        elif answer == "ok" or (answer == "denyhigh" and not high):
             invocation.return_value(None)
         else:
             invocation.return_dbus_error("org.freedesktop.DBus.Error.AccessDenied", "refused by the test")
 
-    bus.register_object("/org/freedesktop/RealtimeKit1", node.interfaces[0], call, None, None)
+    # A level of its own, so that a fixed one would show.
+    bus.register_object("/org/freedesktop/RealtimeKit1", node.interfaces[0], call,
+                        lambda *a: GLib.Variant("i", -7), None)
     Gio.bus_own_name_on_connection(bus, "org.freedesktop.RealtimeKit1", Gio.BusNameOwnerFlags.NONE,
                                    lambda *a: print("ready", flush=True), None)
     GLib.MainLoop().run()
@@ -243,7 +281,7 @@ with tempfile.TemporaryDirectory(prefix="pwrt-") as tmp:
         command = [*prefix, "sh", "-c", '"$@"; echo "status $?"', "sh", str(tmp / "driver"), *args]
         result = subprocess.run(command, env=env | extra, capture_output=True, text=True, timeout=60)
         lines = result.stdout.splitlines()
-        logged = result.stderr.count("no realtime scheduling for audio")
+        logged = result.stderr.count("priority for audio")
         check(all(w in lines for w in ["status 0", *want]) and logged == logs,
               f"{name}: {'; '.join(lines)}; log lines {logged}")
 
@@ -258,6 +296,13 @@ with tempfile.TemporaryDirectory(prefix="pwrt-") as tmp:
         else:
             print("SKIP the cases that need rtkit: none answers")
         run("a /proc of the namespace's own: no request", ["play", "0"], normal, [*NS, "--mount-proc"], logs=1)
+        if rtkit:
+            level = subprocess.check_output(["busctl", "--system", "get-property", "org.freedesktop.RealtimeKit1",
+                "/org/freedesktop/RealtimeKit1", "org.freedesktop.RealtimeKit1", "MinNiceLevel"], text=True).split()[1]
+            run("the pump is raised, what it starts is not", ["raise", "1"], [f"pump nice {level}",
+                "thread started from it: nice 0", "forked child: nice 0", "this thread: nice 0"], NS)
+        run("no rtkit for the pump", ["raise", "1"], ["pump nice 0"], NS,
+            {"DBUS_SYSTEM_BUS_ADDRESS": "unix:path=/nonexistent"}, logs=1)
         run("invalid bus address", ["play", "0"], normal, NS,
             {"DBUS_SYSTEM_BUS_ADDRESS": "unix:path=/nonexistent"}, logs=1)
         run("a bus that never answers", ["time"], ["create prompt destroy bounded"], NS,
@@ -287,6 +332,22 @@ with tempfile.TemporaryDirectory(prefix="pwrt-") as tmp:
                     extra={"DBUS_SYSTEM_BUS_ADDRESS": env["DBUS_SESSION_BUS_ADDRESS"]}, logs=logs)
                 count = len(log.read_text().splitlines())
                 check(count == requests, f"requests: {count}, expected {requests}")
+            finally:
+                fake.kill()
+                fake.wait()
+        # Three streams: the level of the service, two raised threads alive; a refusal is said once.
+        for answer, count, lines, logs in (("ok", 3, ["high -7"] * 2 + ["request"] * 2, 0),
+                                           ("denyhigh", 3, ["high -7", "request"], 1)):
+            log = tmp / f"{answer}-raise.log"
+            log.write_text("")
+            fake = subprocess.Popen([sys.executable, __file__, "--fake-rtkit", env["DBUS_SESSION_BUS_ADDRESS"],
+                                     str(log), answer], stdout=subprocess.PIPE, text=True, env=env)
+            try:
+                assert fake.stdout.readline() == "ready\n"
+                run(f"{count} pumps, rtkit says {answer}", ["raise", str(count)], [],
+                    extra={"DBUS_SYSTEM_BUS_ADDRESS": env["DBUS_SESSION_BUS_ADDRESS"]}, logs=logs)
+                asked = sorted(log.read_text().splitlines())
+                check(asked == lines, f"requests: {asked}, expected {lines}")
             finally:
                 fake.kill()
                 fake.wait()

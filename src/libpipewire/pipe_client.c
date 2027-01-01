@@ -98,6 +98,9 @@ struct darling_pw_stream
 	/* The thread that asks for realtime scheduling of the loop thread, and whether the loop thread has it. */
 	pthread_t helper;
 	int has_helper, realtime;
+	/* The same for the thread that darling_pw_stream_raise_thread() was called on: its ids as /proc names them. */
+	pthread_t raise_helper;
+	int has_raise_helper, raised, raise_pid, raise_tid;
 
 	struct darling_pw_stream_config config;
 	struct darling_pw_stream_events events;
@@ -1328,8 +1331,14 @@ static const struct pw_stream_events stream_events = {
 #define RT_WINDOW_SECONDS 20
 
 static pthread_mutex_t rt_mutex = PTHREAD_MUTEX_INITIALIZER;
-static int rt_threads, rt_requests, rt_failed;
-static time_t rt_window;
+/* The limits above hold for each kind of request: loop threads (realtime) and raised threads. */
+struct rt_budget
+{
+	int threads, requests;
+	time_t window;
+};
+static struct rt_budget loop_budget, raise_budget;
+static int rt_failed;
 
 struct loop_thread
 {
@@ -1337,37 +1346,42 @@ struct loop_thread
 	int pid, tid; /* as /proc names them */
 };
 
+static void read_own_ids(int* pid, int* tid)
+{
+	char link[64] = "";
+
+	if (readlink("/proc/thread-self", link, sizeof(link) - 1) <= 0 || sscanf(link, "%d/task/%d", pid, tid) != 2)
+		*tid = 0;
+}
+
 static int read_loop_thread(struct spa_loop* loop, bool async, uint32_t seq, const void* data, size_t size,
 	void* user_data)
 {
 	struct loop_thread* thread = user_data;
-	char link[64] = "";
 
 	/* Until the loop thread has entered the loop, pw_loop_invoke() runs this on the caller. */
 	if (!pw_thread_loop_in_thread(thread->loop))
 		return -EAGAIN;
-	if (readlink("/proc/thread-self", link, sizeof(link) - 1) <= 0
-		|| sscanf(link, "%d/task/%d", &thread->pid, &thread->tid) != 2)
-		thread->tid = 0;
+	read_own_ids(&thread->pid, &thread->tid);
 	return 0;
 }
 
 /* rtkit knows threads by their ids outside every PID namespace. A guest is in one but sees the host's /proc; with a
  * /proc of its own namespace the ids would name some other process. */
-static int host_ids(const struct loop_thread* thread)
+static int host_ids(int pid, int tid)
 {
 	char ns[32] = "";
 
-	if (!thread->tid)
+	if (!tid)
 		return 0;
 	/* "pid:[4026531836]" is the initial PID namespace (PROC_PID_INIT_INO in the kernel). */
-	return thread->pid != getpid() || (readlink("/proc/self/ns/pid", ns, sizeof(ns) - 1) > 0
+	return pid != getpid() || (readlink("/proc/self/ns/pid", ns, sizeof(ns) - 1) > 0
 		&& strcmp(ns, "pid:[4026531836]") == 0);
 }
 
-/* Asks rtkit to schedule a thread of this process SCHED_RR; returns NULL or why not. sd-bus, because libdbus cannot
- * authenticate from the user namespace of a guest. */
-static const char* request_realtime(int pid, int tid)
+/* Asks rtkit to schedule a thread of this process SCHED_RR, or else at the best nice level that it gives; returns
+ * NULL or why not. sd-bus, because libdbus cannot authenticate from the user namespace of a guest. */
+static const char* request_rtkit(int pid, int tid, int realtime)
 {
 	void* systemd = dlopen("libsystemd.so.0", RTLD_NOW | RTLD_LOCAL);
 	int (*open_system)(void**);
@@ -1377,6 +1391,8 @@ static const char* request_realtime(int pid, int tid)
 	int (*wait)(void*, uint64_t);
 	int (*call_method)(void*, const char*, const char*, const char*, const char*, void*, void*, const char*, ...);
 	void* (*unref)(void*);
+	int (*get_property)(void*, const char*, const char*, const char*, const char*, void*, char, void*);
+	int32_t nice_level = 0;
 	struct rlimit limit;
 	struct timespec now;
 	int64_t end, left;
@@ -1392,18 +1408,22 @@ static const char* request_realtime(int pid, int tid)
 	*(void**) &process = dlsym(systemd, "sd_bus_process");
 	*(void**) &wait = dlsym(systemd, "sd_bus_wait");
 	*(void**) &unref = dlsym(systemd, "sd_bus_unref");
-	if (!open_system || !set_timeout || !call_method || !is_ready || !process || !wait || !unref)
+	*(void**) &get_property = dlsym(systemd, "sd_bus_get_property_trivial");
+	if (!open_system || !set_timeout || !call_method || !is_ready || !process || !wait || !unref || !get_property)
 		return "libsystemd is too old";
 
-	/* rtkit demands a limit on the time a realtime thread runs without blocking. Neither limit is raised. */
-	if (getrlimit(RLIMIT_RTTIME, &limit) != 0)
-		return strerror(errno);
-	if (limit.rlim_cur > RT_TIME_USEC)
-		limit.rlim_cur = RT_TIME_USEC;
-	if (limit.rlim_max > RT_TIME_USEC)
-		limit.rlim_max = RT_TIME_USEC;
-	if (setrlimit(RLIMIT_RTTIME, &limit) != 0)
-		return strerror(errno);
+	if (realtime)
+	{
+		/* rtkit demands a limit on the time a realtime thread runs without blocking. Neither limit is raised. */
+		if (getrlimit(RLIMIT_RTTIME, &limit) != 0)
+			return strerror(errno);
+		if (limit.rlim_cur > RT_TIME_USEC)
+			limit.rlim_cur = RT_TIME_USEC;
+		if (limit.rlim_max > RT_TIME_USEC)
+			limit.rlim_max = RT_TIME_USEC;
+		if (setrlimit(RLIMIT_RTTIME, &limit) != 0)
+			return strerror(errno);
+	}
 
 	result = open_system(&bus);
 	/* The time limit of a call does not cover a bus that never answers the authentication. */
@@ -1420,34 +1440,32 @@ static const char* request_realtime(int pid, int tid)
 	}
 	if (result >= 0)
 		result = set_timeout(bus, RT_BUS_MS * 1000);
-	if (result >= 0)
+	if (result >= 0 && realtime)
 		result = call_method(bus, "org.freedesktop.RealtimeKit1", "/org/freedesktop/RealtimeKit1",
 			"org.freedesktop.RealtimeKit1", "MakeThreadRealtimeWithPID", NULL, NULL, "ttu",
 			(uint64_t) pid, (uint64_t) tid, (uint32_t) RT_PRIORITY);
+	else if (result >= 0)
+	{
+		result = get_property(bus, "org.freedesktop.RealtimeKit1", "/org/freedesktop/RealtimeKit1",
+			"org.freedesktop.RealtimeKit1", "MinNiceLevel", NULL, 'i', &nice_level);
+		if (result >= 0 && nice_level < 0)
+			result = call_method(bus, "org.freedesktop.RealtimeKit1", "/org/freedesktop/RealtimeKit1",
+				"org.freedesktop.RealtimeKit1", "MakeThreadHighPriorityWithPID", NULL, NULL, "tti",
+				(uint64_t) pid, (uint64_t) tid, nice_level);
+	}
 	if (bus)
 		unref(bus);
 	return result < 0 ? strerror(-result) : NULL;
 }
 
-/* Runs on its own thread, so that neither the caller nor the loop waits for the bus. One request at a time: after a
- * failure the process does not ask again. The wait for another stream's request is short, so that a stream's
- * destruction stays bounded and a child forked during a request, which inherits the locked mutex, does not hang; a
- * stream whose wait runs out stays at normal priority. */
-static void* make_loop_realtime(void* data)
+/* One request at a time: after a failure the process does not ask again. The wait for another request is short, so
+ * that a stream's destruction stays bounded and a child forked during a request, which inherits the locked mutex,
+ * does not hang; a thread whose wait runs out stays at normal priority. Returns 1 when rtkit did it. */
+static int ask_rtkit(struct rt_budget* budget, int pid, int tid, int realtime)
 {
-	struct darling_pw_stream* stream = data;
-	struct loop_thread thread = { .loop = stream->loop };
 	struct timespec now;
 	const char* why;
-	int known, result, tries = 0;
-
-	while ((result = pw_loop_invoke(pw_thread_loop_get_loop(stream->loop), read_loop_thread, 0, NULL, 0, true,
-		&thread)) == -EAGAIN && ++tries < 100)
-		usleep(1000);
-	/* The loop thread is late: nothing was refused, so only this stream goes without. */
-	if (result == -EAGAIN)
-		return NULL;
-	known = result >= 0 && host_ids(&thread);
+	int done = 0;
 
 	/* pthread_mutex_timedlock() measures on CLOCK_REALTIME. */
 	clock_gettime(CLOCK_REALTIME, &now);
@@ -1455,41 +1473,86 @@ static void* make_loop_realtime(void* data)
 	now.tv_sec += now.tv_nsec / 1000000000;
 	now.tv_nsec %= 1000000000;
 	if (pthread_mutex_timedlock(&rt_mutex, &now) != 0)
-		return NULL;
+		return 0;
 	clock_gettime(CLOCK_MONOTONIC, &now);
-	if (now.tv_sec - rt_window > RT_WINDOW_SECONDS)
+	if (now.tv_sec - budget->window > RT_WINDOW_SECONDS)
 	{
-		rt_window = now.tv_sec;
-		rt_requests = 0;
+		budget->window = now.tv_sec;
+		budget->requests = 0;
 	}
-	if (!rt_failed && __atomic_load_n(&rt_threads, __ATOMIC_RELAXED) < RT_THREADS && rt_requests < RT_REQUESTS)
+	if (!rt_failed && __atomic_load_n(&budget->threads, __ATOMIC_RELAXED) < RT_THREADS
+		&& budget->requests < RT_REQUESTS)
 	{
-		rt_requests++;
-		why = known ? request_realtime(thread.pid, thread.tid) : "the host's id of the thread is not known";
+		budget->requests++;
+		why = host_ids(pid, tid) ? request_rtkit(pid, tid, realtime) : "the host's id of the thread is not known";
 		if (!why)
 		{
-			stream->realtime = 1;
-			__atomic_add_fetch(&rt_threads, 1, __ATOMIC_RELAXED);
+			done = 1;
+			__atomic_add_fetch(&budget->threads, 1, __ATOMIC_RELAXED);
 		}
 		else
 		{
 			rt_failed = 1;
-			fprintf(stderr, "darling-pwclient: no realtime scheduling for audio: %s\n", why);
+			fprintf(stderr, "darling-pwclient: no %s priority for audio: %s\n", realtime ? "realtime" : "higher", why);
 		}
 	}
 	pthread_mutex_unlock(&rt_mutex);
+	return done;
+}
+
+/* Runs on its own thread, so that neither the caller nor the loop waits for the bus. */
+static void* make_loop_realtime(void* data)
+{
+	struct darling_pw_stream* stream = data;
+	struct loop_thread thread = { .loop = stream->loop };
+	int result, tries = 0;
+
+	while ((result = pw_loop_invoke(pw_thread_loop_get_loop(stream->loop), read_loop_thread, 0, NULL, 0, true,
+		&thread)) == -EAGAIN && ++tries < 100)
+		usleep(1000);
+	/* The loop thread is late: nothing was refused, so only this stream goes without. */
+	if (result == -EAGAIN)
+		return NULL;
+	stream->realtime = ask_rtkit(&loop_budget, thread.pid, result >= 0 ? thread.tid : 0, 1);
 	return NULL;
 }
 
-static void start_realtime_helper(struct darling_pw_stream* stream)
+static void* raise_thread(void* data)
+{
+	struct darling_pw_stream* stream = data;
+
+	stream->raised = ask_rtkit(&raise_budget, stream->raise_pid, stream->raise_tid, 0);
+	return NULL;
+}
+
+static int start_helper(pthread_t* helper, void* (*run)(void*), struct darling_pw_stream* stream)
 {
 	sigset_t all, old;
+	int started;
 
 	/* No signal of the program is for this thread, as for PipeWire's own. */
 	sigfillset(&all);
 	pthread_sigmask(SIG_SETMASK, &all, &old);
-	stream->has_helper = pthread_create(&stream->helper, NULL, make_loop_realtime, stream) == 0;
+	started = pthread_create(helper, NULL, run, stream) == 0;
 	pthread_sigmask(SIG_SETMASK, &old, NULL);
+	return started;
+}
+
+void darling_pw_stream_raise_thread(struct darling_pw_stream* stream)
+{
+	struct sched_param param;
+	int policy;
+
+	if (!stream || stream->has_raise_helper || stream->config.media != DARLING_PW_MEDIA_AUDIO)
+		return;
+	/* A nice level is inherited. With this flag, threads and processes that the program starts from this thread,
+	 * such as from its IOProc, begin at nice 0 again. */
+	policy = sched_getscheduler(0);
+	if (policy < 0 || sched_getparam(0, &param) != 0
+		|| sched_setscheduler(0, policy | SCHED_RESET_ON_FORK, &param) != 0)
+		return;
+	read_own_ids(&stream->raise_pid, &stream->raise_tid);
+	stream->has_raise_helper = start_helper(&stream->raise_helper, raise_thread, stream);
 }
 
 static void format_latency(char* out, size_t size, uint32_t frames, uint32_t rate)
@@ -1649,7 +1712,7 @@ int darling_pw_stream_create(const struct darling_pw_stream_config* config,
 		goto fail;
 
 	if (config->media == DARLING_PW_MEDIA_AUDIO && !events)
-		start_realtime_helper(stream);
+		stream->has_helper = start_helper(&stream->helper, make_loop_realtime, stream);
 
 	*out = stream;
 	return 0;
@@ -1681,6 +1744,8 @@ void darling_pw_stream_destroy(struct darling_pw_stream* stream)
 	/* The helper uses the loop. It waits for RT_TURN_MS and twice RT_BUS_MS at most. */
 	if (stream->has_helper)
 		pthread_join(stream->helper, NULL);
+	if (stream->has_raise_helper)
+		pthread_join(stream->raise_helper, NULL);
 
 	pw_thread_loop_lock(stream->loop);
 	pw_stream_destroy(stream->stream);
@@ -1691,7 +1756,9 @@ void darling_pw_stream_destroy(struct darling_pw_stream* stream)
 	pw_thread_loop_stop(stream->loop);
 	pw_thread_loop_destroy(stream->loop);
 	if (stream->realtime)
-		__atomic_sub_fetch(&rt_threads, 1, __ATOMIC_RELAXED);
+		__atomic_sub_fetch(&loop_budget.threads, 1, __ATOMIC_RELAXED);
+	if (stream->raised)
+		__atomic_sub_fetch(&raise_budget.threads, 1, __ATOMIC_RELAXED);
 	pthread_mutex_destroy(&stream->format_mutex);
 	free(stream);
 }
