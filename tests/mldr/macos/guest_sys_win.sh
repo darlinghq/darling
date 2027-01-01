@@ -21,7 +21,7 @@ fi
 for a in "${legs[@]}"; do
 	build "$a" "$MLDR/guest_sys.c" "$D/t_$a"
 	run=(); [ "$a" = "$HOST_ARCH" ] || run=(arch -"$a")
-	echo "== $a"; "${run[@]+"${run[@]}"}" "$D/t_$a"
+	echo "== $a"; timeout 120 "${run[@]+"${run[@]}"}" "$D/t_$a" || { echo "FAIL: $a leg (rc=$?; 124: no result in 120 s)"; exit 4; }
 done
 [ "${MUT:-1}" = 1 ] || exit 0
 
@@ -89,4 +89,10 @@ mutate "alias: a range past its page is translated" 'off < GMEM_PAGE && len <= G
 mutate "alias: none still translates" 'gs->alias && off < GMEM_PAGE' 'off < GMEM_PAGE'
 mutate "alias: the offset is lost" '? gs->slot + off : g;' '? gs->slot : g;'
 mutate "alias: guest_sys_ptr does not translate" $'\tg = guest_sys_xlate(gs, g, len);\n' ''
+mutate "slot: a range that wraps over it is missed" '(wraps || (' '(((void)wraps, false) || ('
+mutate "mprotect: zero length before protection and alignment" $'\tif ((prot & ~7ull) || ((prot & 2) && (prot & 4))) return EINVAL;\n' $'\tif (!len) return 0;\n\tif ((prot & ~7ull) || ((prot & 2) && (prot & 4))) return EINVAL;\n'
+mutate "mprotect: slot tested before the protection" $'\tif ((prot & ~7ull) || ((prot & 2) && (prot & 4))) return EINVAL;\n' $'\tif (guest_sys_hits_slot(gs, addr, len)) return ENOMEM;\n\tif ((prot & ~7ull) || ((prot & 2) && (prot & 4))) return EINVAL;\n'
+mutate "mmap: slot tested before W+X" 'if ((prot & 2) && (prot & 4)) return EACCES;' $'if ((flags & GS_MAP_FIXED) && guest_sys_hits_slot(gs, addr, rlen)) return ENOMEM;\n\tif ((prot & 2) && (prot & 4)) return EACCES;'
+mutate "mprotect: window base dropped" 'long r = gmem_protect((uint64_t)gs->win + addr,' 'long r = gmem_protect(addr,'
+mutate "mprotect: hook for a flat image" 'return mprotect(guest_sys_ptr(gs, addr, len), len, (int)prot) != 0 ? errno : 0;' 'return mprotect(guest_sys_ptr(gs, addr, len), len, (int)prot) != 0 ? errno : (guest_sys_invalidate(gs, addr, len), 0);'
 echo "guest_sys_win: ok"

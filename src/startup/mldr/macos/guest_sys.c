@@ -22,7 +22,8 @@ bool guest_sys_in_window(const struct guest_sys *gs, uint64_t g, uint64_t len)
 
 bool guest_sys_hits_slot(const struct guest_sys *gs, uint64_t addr, uint64_t len)
 {
-	return gs->slot_len && len && addr < gs->slot + gs->slot_len && (addr >= gs->slot || len > gs->slot - addr);
+	const bool wraps = addr + len < addr && addr + len > gs->slot; /* through 0 to past the slot's start */
+	return gs->slot_len && len && (wraps || (addr < gs->slot + gs->slot_len && (addr >= gs->slot || len > gs->slot - addr)));
 }
 
 uint64_t guest_sys_xlate(const struct guest_sys *gs, uint64_t g, uint64_t len)

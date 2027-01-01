@@ -275,6 +275,8 @@ static void slot_rows(uint64_t s)
 	CHECK(guest_sys_hits_slot(&gs, s - P, P + 1) && guest_sys_hits_slot(&gs, s + SL - 1, 1));
 	CHECK(!guest_sys_hits_slot(&gs, s - P, P) && !guest_sys_hits_slot(&gs, s + SL, P) && !guest_sys_hits_slot(&gs, s, 0));
 	CHECK(guest_sys_hits_slot(&gs, P, UINT64_MAX - 100) && guest_sys_hits_slot(&gs, 0, UINT64_MAX));
+	/* a range that starts past the slot and wraps through 0 over it */
+	CHECK(guest_sys_hits_slot(&gs, s + SL + P, UINT64_MAX - P) && !guest_sys_hits_slot(&gs, s + SL, (uint64_t)0 - SL));
 	gs.slot_len = 0;
 	CHECK(!guest_sys_hits_slot(&gs, s, P));
 	slot_setup(true);
@@ -305,15 +307,32 @@ static void mprotect_rows(void)
 	probe_lock = 0;
 	pthread_join(lock_taker, NULL);
 	CHECK(!lock_was_free);
+
+	/* protection, alignment and zero length are checked before the slot, with the results of any other page */
+	slot_setup(true);
+	const struct state untouched = take_state();
+	uint64_t at = 0;
+	CHECK(guest_sys_mprotect(&gs, gs.slot, P, 8) == EINVAL && guest_sys_mprotect(&gs, gs.slot, P, 6) == EINVAL);
+	CHECK(guest_sys_mprotect(&gs, gs.slot + 8, 0, 1) == EINVAL && guest_sys_mprotect(&gs, gs.slot, 0, 8) == EINVAL);
+	CHECK(guest_sys_mmap(&gs, gs.slot, P, 6, ANON | GS_MAP_FIXED, -1, 0, &at) == EACCES); /* W+X */
+	const struct state still = take_state();
+	CHECK(!memcmp(&untouched, &still, sizeof untouched));
+
+	/* the host address is the window's base plus the guest address */
+	slot_setup(true);
+	gs.win = (uint8_t *)(uintptr_t)(8 * P);
+	mapped[n / P + 8] = 1;
+	CHECK(guest_sys_mprotect(&gs, n, P, 1) == 0 && prots[n / P + 8] == 1 && hook_rec.addr == n);
+	gs.win = 0;
 	gs.slot_len = 0;
 
 	/* a flat image has no gmem: the host's mprotect, on host pages */
 	const size_t hp = (size_t)getpagesize();
 	uint8_t *page = mmap(NULL, hp, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
 	CHECK(page != MAP_FAILED);
-	struct guest_sys flat = { .win = page, .win_size = hp, .die_fn = die_test };
-	const int calls = gmem_calls;
-	CHECK(guest_sys_mprotect(&flat, 0, hp, PROT_READ) == 0 && gmem_calls == calls);
+	struct guest_sys flat = { .win = page, .win_size = hp, .invalidate = hook, .die_fn = die_test };
+	const int calls = gmem_calls, hooks = hook_rec.n;
+	CHECK(guest_sys_mprotect(&flat, 0, hp, PROT_READ) == 0 && gmem_calls == calls && hook_rec.n == hooks);
 	CHECK(guest_sys_mprotect(&flat, 8, 8, PROT_READ) == EINVAL);
 	CHECK(munmap(page, hp) == 0);
 }

@@ -2048,6 +2048,8 @@ uint64_t load_macho(const char* path) {
   g_sys.use_gmem = true;
   g_sys.allow_shared_fixed = true;
   if (guest_sys_win_init(&g_sys, g_is32 ? kMmap32Lo : kMmapLo, g_is32 ? kMmap32Hi : kMmapHi)) die("guest_sys_win_init failed");
+  if (guest_sys_hits_slot(&g_sys, g_is32 ? kMmap32Lo : kMmapLo, g_is32 ? kMmap32Hi - kMmap32Lo : kMmapHi - kMmapLo))
+    die("the commpage slot lies in the mmap area"); // "anywhere" would hand it out
   g_sys.invalidate = fex_invalidate;
   g_sys.die_fn = die;
   g_nloaded = 0;
