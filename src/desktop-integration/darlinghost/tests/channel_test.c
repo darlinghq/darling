@@ -731,7 +731,7 @@ static void t_proc(void)
 	hangup(&a); hangup(&b); expect("kind maximum: back to the baseline", back(0), 0);
 	a = dial(); k = dial(); uint32_t q[3]; for (int i = 0; i < 3; i++) open2_st(a.conn, TK_GATED, &q[i]);
 	destroy2(a.conn, q[0]); expect("kind maximum: a channel that is closing still counts", open2_st(k.conn, 0, 0), DH_E_LIMIT);
-	open_gate(); wait_stat("chans", 2); expect("kind maximum: after dh_chan_closed its place is free", open2_st(k.conn, TK_GATED, &x), DH_OK);
+	open_gate(); wait_stat("chans", 2); expect("kind maximum: after dh_chan_closed its place is free", open2_st(k.conn, 0, &x), DH_OK);
 	hangup(&a); expect("kind maximum: the channels of an ended connection still count", open2_st(k.conn, 0, 0), DH_E_LIMIT);
 	open_gate(); wait_stat("chans", 1); expect("kind maximum: after they are closed the place is free", open2_st(k.conn, 0, 0), DH_OK);
 	hangup(&k); open_gate(); expect("kind maximum: back to the baseline after the closing ones", back(0), 0);
