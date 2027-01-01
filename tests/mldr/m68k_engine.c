@@ -1402,8 +1402,8 @@ static void test_halted(void)
 	check(m68k_run(ctx, REGS_A, RUNS) == POLL && m68k_run(ctx, REGS_A, 1) == POLL && memcmp(halted, G(REGS_A), sizeof(halted)) == 0,
 		"the block that is halted stays so, with the registers it had");
 	// a run with no budget ends too, with the same registers and the same bit: the halted CPU runs nothing, so nothing else could end it. A child
-	// process with an alarm runs it, so that a run that does not end cannot hang the suite: the alarm kills the child (signal 14) where the
-	// answer is wrong it exits 1, and the two are told apart in the output
+	// process with an alarm runs it, so that a run that does not end cannot hang the suite: the alarm kills the child (signal 14); where the
+	// answer is wrong it exits 1. The two are told apart in the output
 	{
 		pid_t pid;
 		int status = 0;
