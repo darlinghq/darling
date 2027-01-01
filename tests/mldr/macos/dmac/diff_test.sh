@@ -63,7 +63,7 @@ prog rdonly 'echo hello; cat "$1/f" > /dev/null'
 prog rrest 'echo hello; printf new > "$1/f"; touch -t 200101010101 "$1/f"'
 prog rlost 'echo hello; printf new > "$1/f"'
 prog rdir 'echo hello; : > "$1/d/x"'
-mkdir -p "$T/fx/d"; printf old > "$T/fx/f"; touch -t 200101010101 "$T/fx/f" # a fixture file dated 2001, and a directory
+mkdir -p "$T/fx/d"; printf old > "$T/fx/f"; TZ=UTC touch -t 200101010101 "$T/fx/f" # a fixture file dated 2001 (in UTC, the guests' zone), and a directory
 prog mt1 "$B; touch -t 200101010101 \"\$1/out.txt\"; exit 0"
 prog mt2 "$B; touch -t 200202020202 \"\$1/out.txt\"; exit 0"
 # 64 MiB: APFS keeps a hole in a file only from about that size on (a smaller truncated file reads as all data)
@@ -90,10 +90,11 @@ flag = lambda p: os.lstat(p).st_flags
 for n in ("out/x", "out/z", "tree/f", "tree/d/h"): open(r + "/" + n, "w").close()
 os.link(r + "/out/x", r + "/tree/y"); os.symlink("../out/z", r + "/tree/s")
 for n in ("out/x", "out/z", "tree/f", "tree/d/h"): os.chflags(r + "/" + n, 2)  # uchg; tree/y is another name of out/x
+os.chflags(r + "/tree/s", 2, follow_symlinks=False)  # the link itself is flagged, its target out/z must stay so
 os.chflags(r + "/tree/d", 4)  # uappnd
 d.clean(r + "/tree")
 res = ["hardlinked_kept" if flag(r + "/out/x") else "hardlinked_cleared", "symlink_target_kept" if flag(r + "/out/z") else "symlink_target_cleared",
-       "tree_cleared" if not (flag(r + "/tree/f") or flag(r + "/tree/d") or flag(r + "/tree/d/h")) else "tree_flagged"]
+       "tree_cleared" if not (flag(r + "/tree/f") or flag(r + "/tree/d") or flag(r + "/tree/d/h") or flag(r + "/tree/s")) else "tree_flagged"]
 for n in ("out/x", "out/z"): os.chflags(r + "/" + n, 0)
 print(*res)
 PY
