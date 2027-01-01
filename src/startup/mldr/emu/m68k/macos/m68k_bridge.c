@@ -232,3 +232,132 @@ int32_t m68kb_destroy(uint32_t handle)
 	return M68KB_OK;
 }
 
+#define WITH_HANDLE(s, handle, out) \
+	if (out) \
+		*(out) = 0; \
+	int32_t error; \
+	struct slot* s = enter(handle, &error); \
+	if (!s) \
+		return error
+
+int32_t m68kb_fault_address(uint32_t handle, uint32_t* address)
+{
+	WITH_HANDLE(s, handle, address);
+	if (!address)
+		error = M68KB_E_INVAL;
+	else
+	{
+		*address = m68k_fault_address(s->ctx);
+		error = M68KB_OK;
+	}
+	leave(s);
+	return error;
+}
+
+int32_t m68kb_set_address_bits(uint32_t handle, uint32_t bits, uint32_t* ok)
+{
+	WITH_HANDLE(s, handle, ok);
+	if (!ok || (bits != 24 && bits != 32))
+		error = M68KB_E_INVAL;
+	else
+	{
+		*ok = m68k_set_address_bits(s->ctx, bits);
+		error = M68KB_OK;
+	}
+	leave(s);
+	return error;
+}
+
+int32_t m68kb_set_stub(uint32_t handle, uint32_t stub, uint32_t kind, uint32_t* ok)
+{
+	WITH_HANDLE(s, handle, ok);
+	if (!ok || stub == 0 || stub >= s->nstubs
+		|| (kind != M68K_STUB_NONE && kind != M68K_STUB_PACK4 && kind != M68K_STUB_PACK5 && kind != M68K_STUB_PACK7
+			&& kind != M68K_STUB_SANE_HALT))
+		error = M68KB_E_INVAL;
+	else
+	{
+		*ok = m68k_set_stub(s->ctx, stub, kind);
+		error = M68KB_OK;
+	}
+	leave(s);
+	return error;
+}
+
+int32_t m68kb_trace_enabled(uint32_t handle, uint32_t* on)
+{
+	WITH_HANDLE(s, handle, on);
+	if (!on)
+		error = M68KB_E_INVAL;
+	else
+	{
+		*on = m68k_trace_enabled(s->ctx);
+		error = M68KB_OK;
+	}
+	leave(s);
+	return error;
+}
+
+int32_t m68kb_trace_set_lowmem_map(uint32_t handle, uint32_t bitmap, uint32_t bytes)
+{
+	WITH_HANDLE(s, handle, (uint32_t*) NULL);
+	// the engine takes exactly M68K_LOWMEM_SIZE / 8 bytes, at or above the block of low memory
+	if (bitmap < M68K_LOWMEM_SIZE || bytes != M68K_LOWMEM_SIZE / 8 || !range_ok(bitmap, bytes, FOUR_GIB))
+		error = M68KB_E_INVAL;
+	else
+	{
+		if ((error = pin(bitmap, bytes, 0)) == M68KB_OK)
+		{
+			if (m68k_trace_set_lowmem_map_w(s->ctx, bitmap, bytes))
+				error = M68KB_E_INVAL;
+			unpin(bitmap, bytes, 0);
+		}
+	}
+	leave(s);
+	return error;
+}
+
+int32_t m68kb_trace_set_traps(uint32_t handle, uint32_t entries, uint32_t count)
+{
+	WITH_HANDLE(s, handle, (uint32_t*) NULL);
+	if (count > 0 && (entries < M68K_LOWMEM_SIZE || !range_ok(entries, (uint64_t) count * M68K_TRACE_TRAP_SIZE, FOUR_GIB)))
+		error = M68KB_E_INVAL;
+	else
+	{
+		const uint32_t bytes = count * M68K_TRACE_TRAP_SIZE; // inside 32 bits: the range was checked
+		if ((error = pin(entries, bytes, 0)) == M68KB_OK)
+		{
+			if (m68k_trace_set_traps_w(s->ctx, entries, count))
+				error = M68KB_E_INVAL;
+			unpin(entries, bytes, 0);
+		}
+	}
+	leave(s);
+	return error;
+}
+
+int32_t m68kb_clock_sync(uint32_t handle)
+{
+	WITH_HANDLE(s, handle, (uint32_t*) NULL);
+	// it stores Ticks, Time and the zone in the block of low memory, outside any fault guard
+	if ((error = pin(s->lowmem, M68K_LOWMEM_SIZE, 1)) == M68KB_OK)
+	{
+		if (m68k_clock_sync_w(s->ctx))
+			error = M68KB_E_INVAL; // the engine's own guard took a fault the pin did not see (a page changed under the call)
+		unpin(s->lowmem, M68K_LOWMEM_SIZE, 1);
+	}
+	leave(s);
+	return error;
+}
+
+int32_t m68kb_set_time_zone(uint32_t handle, uint32_t seconds_east)
+{
+	WITH_HANDLE(s, handle, (uint32_t*) NULL);
+	if ((error = pin(s->lowmem, M68K_LOWMEM_SIZE, 1)) == M68KB_OK)
+	{
+		m68k_set_time_zone(s->ctx, (int32_t) seconds_east);
+		unpin(s->lowmem, M68K_LOWMEM_SIZE, 1);
+	}
+	leave(s);
+	return error;
+}
