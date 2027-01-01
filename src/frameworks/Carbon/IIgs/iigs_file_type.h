@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Lubos Dolezel
 //
 // The ProDOS type of a file of the host. The code calls nothing and keeps nothing, so that everything that has to agree on the type
-// of a file can contain it.
+// of a file can contain it: the Apple IIgs support, and LaunchServices.
 #ifndef IIGS_FILE_TYPE_H
 #define IIGS_FILE_TYPE_H
 
@@ -48,5 +48,9 @@ size_t iigs_file_type_suffix(const char *name, struct iigs_file_type *type);
 bool iigs_file_type_from_finder(const uint8_t *finder, struct iigs_file_type *type);
 /* Finder information that iigs_file_type_from_finder reads back as the same type. False if there is none. */
 bool iigs_file_type_to_finder(const struct iigs_file_type *type, uint8_t finder[IIGS_FINDER_TYPE_SIZE]);
+
+enum { IIGS_LOAD_HEADER_SIZE = 44 };
+/* Whether a file of this size that begins with these bytes looks like a load file: the header of its first segment. */
+bool iigs_file_is_load(const uint8_t header[IIGS_LOAD_HEADER_SIZE], uint64_t size);
 
 #endif

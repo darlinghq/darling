@@ -1,4 +1,4 @@
-module RemoteConfigurationShim {
+module RemoteConfiguration {
 	header "RemoteConfiguration/RemoteConfiguration.h"
 	export *
 }

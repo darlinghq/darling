@@ -144,7 +144,7 @@ short iigs_window_room(const struct iigs_window *window, char side)
 {
 	if (side == 't')
 		return window->frame & INFO ? (short)window->info_height : 0;
-	return window->frame & (GROW_BOX | (side == 'r' ? RIGHT_BAR : BOTTOM_BAR)) ? BAR_ROOM : 0;
+	return window->frame & (GROW_BOX | (side == 'r' ? RIGHT_BAR : BOTTOM_BAR)) ? BAR : 0;
 }
 
 /* The content the program has */
@@ -509,6 +509,7 @@ static void drop(struct iigs_managers *managers, struct iigs_window *window)
 	if (window->address) {
 		uint8_t handles[8];
 		iigs_controls_kill(managers, window->address);
+		iigs_dialog_gone(managers, window->address);
 		iigs_guest_read(managers->memory, window->address + PORT_CLIP, handles, 8);
 		iigs_mm_dispose(managers->mm, iigs_read(handles, 4));
 		iigs_mm_dispose(managers->mm, iigs_read(handles + 4, 4));
@@ -625,6 +626,19 @@ static uint16_t make_window(struct iigs_invocation *call, struct iigs_managers *
 		ShowWindow(window->window);
 	call->value = window->address;
 	return settle(call);
+}
+
+uint16_t iigs_window_new(struct iigs_invocation *call, struct iigs_managers *managers, uint8_t list[LIST_SIZE], uint32_t *address)
+{
+	uint32_t value = call->value;
+	*address = 0;
+	if (!managers->windows.started)
+		return NO_MEMORY;
+	uint16_t error = make_window(call, managers, list, 0);
+	if (!error)
+		*address = call->value;
+	call->value = value;
+	return error;
 }
 
 static uint16_t new_window(struct iigs_invocation *call)
@@ -841,8 +855,8 @@ static void put_window(struct iigs_window *window, Rect place)
 	short width = (short)(whole.right - whole.left), height = (short)(whole.bottom - whole.top);
 	bool sized = width != before.right - before.left || height != before.bottom - before.top;
 	/* What the bars covered or will cover is drawn again. */
-	Rect right = {0, (short)(before.right - before.left - BAR_ROOM), 4096, 4096};
-	Rect bottom = {(short)(before.bottom - before.top - BAR_ROOM), 0, 4096, 4096};
+	Rect right = {0, (short)(before.right - before.left - BAR), 4096, 4096};
+	Rect bottom = {(short)(before.bottom - before.top - BAR), 0, 4096, 4096};
 	if (sized && iigs_window_room(window, 'r')) {
 		EraseRect(&right);
 		InvalWindowRect(window->window, &right);

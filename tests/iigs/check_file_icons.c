@@ -45,31 +45,6 @@ void LSIIgsTestIconRead(void)
 	reads++;
 }
 
-static void testMapping(void)
-{
-	static const struct {
-		uint32_t code;
-		uint16_t type, aux;
-	} rules[] = {
-		{CODE('B', 'I', 'N', 'A'), 0, 0}, {CODE('T', 'E', 'X', 'T'), 4, 0},
-		{CODE('P', 'S', 'Y', 'S'), 0xff, 0}, {CODE('P', 'S', '1', '6'), 0xb3, 0},
-		{CODE('A', '9', ' ', ' '), 0xa9, 0}, {CODE('p', 0x04, 0x12, 0x34), 4, 0x1234},
-		{CODE('p', 0x00, 0xff, 0x80), 0, 0xff80}, {CODE('p', 0xff, 0, 0), 0xff, 0},
-	};
-	uint16_t type, aux;
-	for (size_t i = 0; i < sizeof(rules) / sizeof(rules[0]); i++) {
-		assert(LSIIgsMapFileType(rules[i].code, pdos, &type, &aux));
-		assert(type == rules[i].type && aux == rules[i].aux);
-		assert(!LSIIgsMapFileType(rules[i].code, CODE('P', 'D', 'O', 'S'), &type, &aux));
-	}
-	assert(!LSIIgsMapFileType(0, pdos, &type, &aux));
-	assert(!LSIIgsMapFileType(CODE('B', 'I', 'N', 'A'), 0, &type, &aux));
-	assert(!LSIIgsMapFileType(CODE('0', 'a', ' ', ' '), pdos, &type, &aux));
-	assert(!LSIIgsMapFileType(CODE('G', 'F', ' ', ' '), pdos, &type, &aux));
-	assert(!LSIIgsMapFileType(CODE('0', '1', ' ', '0'), pdos, &type, &aux));
-	assert(!LSIIgsMapFileType(CODE('P', 0, 0, 0), pdos, &type, &aux));
-	puts("PASS mapping (table rules, byte order, refusals)");
-}
 
 static void put16(uint8_t *p, size_t value)
 {
@@ -640,7 +615,6 @@ int main(void)
 		puts("skipped: the build folder's file system has no extended attributes");
 		return 77;
 	}
-	testMapping();
 	testCompanionBounds();
 	uint8_t bytes[1024];
 	size_t length = testRecords(bytes);

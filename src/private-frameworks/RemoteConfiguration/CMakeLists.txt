@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-# Copyright (C) 2026 Darling Developers
+# Copyright (C) 2027 Darling Developers
 
 project(RemoteConfiguration)
 
@@ -31,7 +31,8 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET swiftFoundation)
 			swift/RemoteConfiguration.swift
 		MODULES Foundation
 		MODULE_SUBDIR RemoteConfiguration
-		FLAGS -enable-library-evolution -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols
+		FLAGS -enable-library-evolution -import-underlying-module
+			-Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols
 			-Xcc "-I${CMAKE_CURRENT_SOURCE_DIR}/include"
 			-Xcc "-fmodule-map-file=${DARLING_SWIFT_SOURCE_DIR}/overlays/shims/overlay-shims.modulemap"
 			-Xcc "-fmodule-map-file=${CMAKE_CURRENT_SOURCE_DIR}/include/module.modulemap")

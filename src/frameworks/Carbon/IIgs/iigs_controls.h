@@ -31,7 +31,18 @@ enum { PART_BUTTON = 2, PART_CHECK, PART_RADIO, PART_UP, PART_DOWN, PART_PAGE_UP
 	PART_INDICATORS = 0x80, PART_THUMB = 0x81 };
 
 enum iigs_control_kind { IIGS_CONTROL_CUSTOM, IIGS_CONTROL_BUTTON, IIGS_CONTROL_CHECK, IIGS_CONTROL_RADIO, IIGS_CONTROL_BAR, IIGS_CONTROL_GROW,
-	IIGS_CONTROL_TEXT, IIGS_CONTROL_LINE, IIGS_CONTROL_POP_UP, IIGS_CONTROL_UNKNOWN /* has only its record */ };
+	IIGS_CONTROL_TEXT, IIGS_CONTROL_LINE, IIGS_CONTROL_POP_UP, IIGS_CONTROL_ITEM /* see struct iigs_control_hooks */,
+	IIGS_CONTROL_UNKNOWN /* has only its record */ };
+
+/* What the Dialog Manager adds to a control that is an item of a dialog. Its functions are false when the program cannot go on. */
+struct iigs_control_hooks {
+	/* Draws an IIGS_CONTROL_ITEM, in the port of the window. */
+	bool (*draw)(struct iigs_invocation *call, struct iigs_managers *managers, struct iigs_control *control);
+	/* in place of an action procedure */
+	bool (*act)(struct iigs_invocation *call, struct iigs_managers *managers, struct iigs_control *control, uint16_t part);
+	uint16_t part; /* of an IIGS_CONTROL_ITEM */
+	short margin;  /* how far the frame of a line is outside the rectangle */
+};
 
 struct iigs_control {
 	struct iigs_control *next;
@@ -39,6 +50,7 @@ struct iigs_control {
 	enum iigs_control_kind kind;
 	ControlRef host; /* Darling's, invisible but while it draws or follows the mouse */
 	uint32_t line;   /* LineEdit's record */
+	const struct iigs_control_hooks *hooks; /* NULL but for an item of a dialog */
 	bool extended;
 	bool tracking;
 	bool leaving;    /* Its definition procedure has been told that it goes. */
@@ -46,6 +58,19 @@ struct iigs_control {
 };
 
 enum { IIGS_CONTROLS_MOST = 512 }; /* in a window, for the calls that go through all of them */
+
+/* What NewControl gets as parameters and NewControl2 in a template */
+struct iigs_control_spec {
+	uint32_t window, title, proc, refcon, color, id;
+	uint32_t template; /* its address, or 0 */
+	Rect rect;
+	uint16_t flag, value, view, data, more, just, title_width;
+	uint8_t keys[6];
+	const struct iigs_control_hooks *hooks;
+	enum iigs_control_kind kind; /* with hooks */
+};
+uint16_t iigs_control_new(struct iigs_invocation *call, struct iigs_managers *managers, const struct iigs_control_spec *spec, uint32_t *handle);
+bool iigs_control_dispose(struct iigs_invocation *call, struct iigs_managers *managers, struct iigs_control *control);
 
 /* NULL for a handle that is no control's, and when the program has made the block of the record smaller */
 struct iigs_control *iigs_control_at(struct iigs_managers *managers, uint32_t handle);
@@ -70,6 +95,14 @@ bool iigs_control_ask(struct iigs_invocation *call, struct iigs_managers *manage
 uint32_t iigs_control_size(enum iigs_control_kind kind, bool extended);
 bool iigs_control_draw(struct iigs_invocation *call, struct iigs_managers *managers, struct iigs_control *control, uint16_t part);
 bool iigs_control_set_value(struct iigs_invocation *call, struct iigs_managers *managers, struct iigs_control *control, uint16_t value);
+/* HideControl and ShowControl */
+bool iigs_control_show(struct iigs_invocation *call, struct iigs_managers *managers, struct iigs_control *control, bool shown);
+/* DrawControls */
+bool iigs_controls_draw(struct iigs_invocation *call, struct iigs_managers *managers, uint32_t window);
+/* Whether a button with round corners has the bold outline of a default button */
+void iigs_control_bold(struct iigs_invocation *call, struct iigs_managers *managers, struct iigs_control *control, bool bold);
+/* A button looks pressed for a moment, because a key stands for a click in it. */
+bool iigs_control_flash(struct iigs_invocation *call, struct iigs_managers *managers, struct iigs_control *control);
 bool iigs_control_move(struct iigs_invocation *call, struct iigs_managers *managers, struct iigs_control *control, short x, short y);
 
 /* Darling's control gets what the record says. False when there is none, or no window. */
@@ -83,9 +116,19 @@ Rect iigs_control_to_host(const struct iigs_window_place *place, Rect rect);
 /* Takes every other pixel of a text that is not active away, as the classic Mac OS does. Darling's QuickDraw has no grayishTextOr. */
 void iigs_control_dim(const Rect *rect);
 
+/* The port of a window as the texts of controls are drawn: with the plain pen and colors, and the system font but for a dialog's item, which
+ * has the font of the port. Afterwards the port gets its own fields back.
+ */
+struct iigs_look {
+	uint8_t bytes[PORT_PIC_SAVE - PORT_BACK_PATTERN];
+};
+bool iigs_look_plain(struct iigs_managers *managers, const struct iigs_control *control, struct iigs_look *before);
+void iigs_look_again(struct iigs_managers *managers, uint32_t window, const struct iigs_look *before);
+
 /* LineEdit's work for the control of a line, with the port as its text is drawn */
 void iigs_control_edit(struct iigs_managers *managers, const struct iigs_control *control, enum iigs_line_action action,
 	const struct iigs_event *event);
+void iigs_control_select(struct iigs_managers *managers, const struct iigs_control *control, uint16_t from, uint16_t to);
 /* The control of a pop-up menu. Its rectangle has the title, and the box with the chosen item, which goes to the record again. */
 uint16_t iigs_pop_up_make(struct iigs_invocation *call, struct iigs_managers *managers, struct iigs_control *control);
 Rect iigs_pop_up_place(struct iigs_managers *managers, const struct iigs_control *control);

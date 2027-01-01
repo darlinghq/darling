@@ -59,6 +59,7 @@ uint32_t iigs_firmware_vector(const struct iigs_memory *memory, uint32_t vector)
 void iigs_firmware_set_vector(struct iigs_memory *memory, uint32_t vector, uint32_t target); /* target 0: the usual address */
 bool iigs_firmware_patched(const struct iigs_memory *memory, uint32_t vector, uint32_t *target);
 uint32_t iigs_firmware_saved(uint32_t address);
+#define IIGS_VECTOR_SCAN 0xe10028u
 #define IIGS_VECTOR_BLANK 0xe10030u
 #define IIGS_VECTOR_BELL 0xe1006cu
 

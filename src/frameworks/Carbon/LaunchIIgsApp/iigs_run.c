@@ -3,6 +3,7 @@
 //
 // The loop that runs the program: a slice of the processor for each vertical blank, then what the machine does by itself, and Darling's
 // run loop, which shows the screen and brings the input.
+#include "iigs_scan.h"
 #include "iigs_session.h"
 #include "iigs_stick.h"
 
@@ -16,7 +17,7 @@ enum { FRAMES = 60 };
 /* Where the vectors of the processor lead: into its last page, which traps. GUESS: any address that the manuals do not name would do. */
 enum { INTERRUPT = 0xffc0, BREAK = 0xffc4, OTHER = 0xffc8 };
 /* The bits of the state register for the auxiliary memory in the place of main memory. The stack has one of its own. */
-enum { AUXILIARY = 0x30, AUXILIARY_STACK = 0x80 };
+enum { AUXILIARY = 0x30 };
 
 static double seconds(void)
 {
@@ -208,7 +209,7 @@ static bool blank(struct iigs_session *session)
 	iigs_output_poll(session->output);
 	iigs_midi_advance(&session->audio, passed < 1e6 ? (uint32_t)passed : 1000000);
 	/* The routines of the program are in main memory. */
-	if (iigs_hardware_state(&session->hardware) & (AUXILIARY | AUXILIARY_STACK))
+	if (iigs_hardware_state(&session->hardware) & IIGS_STATE_AUXILIARY)
 		return true;
 	return iigs_audio_run_routines(&session->audio, &session->cpu) && iigs_tools_poll(&session->dispatch, &session->cpu);
 }
@@ -265,7 +266,7 @@ int iigs_session_run(struct iigs_session *session, char *next, size_t size)
 			return crashed(session, "A routine that it runs with every blank of the screen, or for its music, failed.", NULL);
 		if (waits)
 			iigs_output_poll(session->output);
-		switch (waits ? IIGS_STOP_TRAP : iigs_cpu_run(cpu, iigs_hardware_speed(&session->hardware) / FRAMES)) {
+		switch (waits ? IIGS_STOP_TRAP : iigs_scan_run(&session->dispatch, cpu, &session->hardware, iigs_hardware_speed(&session->hardware) / FRAMES)) {
 		case IIGS_STOP_BUDGET: break;
 		case IIGS_STOP_TRAP:
 			if (stopped(session, next, size))

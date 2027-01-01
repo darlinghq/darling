@@ -417,6 +417,11 @@ if (TARGET qd_window_palette_i386)
 	# the 8-bit screen is offered to programs linked against an SDK before 10.6
 	target_link_options(qd_window_palette_i386 PRIVATE -Wl,-sdk_version,10.5)
 endif()
+darling_guest_test(qd_palette_update_events DISPLAY ARCHS i386 LIBRARIES Carbon)
+if (TARGET qd_palette_update_events_i386)
+	# the 8-bit screen is offered to programs linked against an SDK before 10.6
+	target_link_options(qd_palette_update_events_i386 PRIVATE -Wl,-sdk_version,10.5)
+endif()
 
 # QuickDraw: the pixel values in the port record are the ones drawn with
 darling_guest_test(qd_port_pixel_value DISPLAY ARCHS i386 LIBRARIES Carbon)
@@ -509,6 +514,8 @@ endif()
 
 # HIToolbox: a window that comes in front on the classic screen has its own background
 darling_guest_test(classic_screen_dialog DISPLAY ARCHS i386 LIBRARIES Carbon)
+# HIToolbox: the clip region of the window's port limits what the controls and TextEdit draw
+darling_guest_test(hitoolbox_control_port_clip DISPLAY ARCHS i386 LIBRARIES Carbon)
 # HIToolbox: the lines of DrawGrowIcon are where the scroll bars have their border
 darling_guest_test(classic_screen_grow_icon_lines DISPLAY ARCHS i386 LIBRARIES Carbon)
 if (TARGET classic_screen_grow_icon_lines_i386)
@@ -713,7 +720,7 @@ if (TARGET iigs_guest)
 		${DARLING_TEST_RUNNER} $<TARGET_FILE:iigs_host_audio_i386>)
 	set_tests_properties(iigs_host_audio_recording_i386 PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
 	# The managers, on the classic screen in both modes of the Super Hi-Res screen; needs a display
-	foreach (test IN ITEMS windows lineedit controls menus)
+	foreach (test IN ITEMS windows lineedit controls menus dialogs)
 		set(target iigs_${test}_i386)
 		add_darling_executable(${target} ARCHS i386 SOURCES "${CMAKE_SOURCE_DIR}/tests/iigs/check_${test}.c" $<TARGET_OBJECTS:iigs_guest>)
 		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/frameworks/Carbon/IIgs")
@@ -728,6 +735,9 @@ if (TARGET iigs_guest)
 	add_test(NAME iigs_launcher_i386 COMMAND python3 -I "${CMAKE_SOURCE_DIR}/tests/iigs/check_launcher.py"
 		${DARLING_TEST_RUNNER} $<TARGET_FILE:LaunchIIgsApp>)
 	set_tests_properties(iigs_launcher_i386 PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
+	# open and the applications of the Apple IIgs; needs a display
+	add_test(NAME iigs_open COMMAND python3 -I "${CMAKE_SOURCE_DIR}/tests/iigs/check_open.py" ${DARLING_TEST_RUNNER} $<TARGET_FILE:open>)
+	set_tests_properties(iigs_open PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
 endif()
 
 # libsystem_kernel: <file>/..namedfork/rsrc, also of files on a mounted MFS image
@@ -8736,6 +8746,8 @@ darling_guest_test(avfaudio_unit_nodes LIBRARIES Foundation AVFAudio CoreAudio)
 
 # LaunchServices: the single-file applications of the classic system and their documents
 darling_guest_test(launchservices_classic_documents ARC ARCHS x86_64 LIBRARIES CoreServices)
+# and those of the Apple IIgs
+darling_guest_test(launchservices_iigs_applications ARC ARCHS x86_64 LIBRARIES CoreServices)
 
 # the CPU counts in the commpage are those of the sysctls
 darling_guest_test(commpage_cpu_count ARCHS x86_64 i386 arm64)
@@ -9056,41 +9068,6 @@ foreach (arch IN ITEMS x86_64 i386 ppc)
 		set_tests_properties(appkit_carbon_menu_bar_visibility_${arch} PROPERTIES RUN_SERIAL TRUE)
 	endif()
 endforeach()
-
-# RemoteConfiguration ObjC + Swift APIs
-if (TARGET RemoteConfiguration AND SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET swiftFoundation AND TARGET swiftObjectiveC AND TARGET swiftDarwin)
-	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
-	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
-	add_darling_swift_object(remoteconfiguration_api_test
-		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/remoteconfiguration_api.swift"
-		MODULES Foundation ObjectiveC Darwin
-		SUBDIR_MODULES RemoteConfiguration/RemoteConfiguration
-		FLAGS -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols
-			-Xcc "-I${CMAKE_SOURCE_DIR}/src/private-frameworks/RemoteConfiguration/include"
-			-Xcc "-fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap"
-			-Xcc "-fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/RemoteConfiguration/include/module.modulemap")
-	set(previous)
-	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
-		set(test remoteconfiguration_api_${arch})
-		add_darling_executable(${test} ARCHS ${arch} SOURCES ${remoteconfiguration_api_test_OBJECT})
-		set_target_properties(${test} PROPERTIES LINKER_LANGUAGE C)
-		if (previous)
-			add_dependencies(${test} ${previous}) # they share the Swift object
-		endif()
-		set(previous ${test})
-		set_property(TARGET ${test} APPEND_STRING PROPERTY LINK_FLAGS
-			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
-		add_dependencies(${test} RemoteConfiguration swiftFoundation swiftObjectiveC swiftDarwin)
-		target_link_libraries(${test} RemoteConfiguration Foundation objc system
-			"${swift_dir}/libswiftCore.dylib"
-			"${swift_dir}/libswift_Concurrency.dylib"
-			"$<TARGET_FILE:swiftFoundation>"
-			"$<TARGET_FILE:swiftObjectiveC>"
-			"$<TARGET_FILE:swiftDarwin>")
-		add_test(NAME ${test} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${test}>)
-		set_tests_properties(${test} PROPERTIES TIMEOUT 120)
-	endforeach()
-endif()
 
 # _Coherence_CloudKit_Private Swift APIs
 if (TARGET _Coherence_CloudKit_Private AND TARGET Coherence AND TARGET CloudKit AND SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET swiftCloudKitCode AND TARGET swiftCloudKit AND TARGET swiftFoundation AND TARGET swiftObjectiveC AND TARGET swiftDarwin)
@@ -9669,4 +9646,39 @@ if (TARGET qd_window_screen_rewrite_x86_64)
 endif()
 if (TARGET qd_window_screen_rewrite_i386)
 	set_property(TARGET qd_window_screen_rewrite_i386 APPEND_STRING PROPERTY LINK_FLAGS " -Wl,-sdk_version,10.5")
+endif()
+
+# The names and the stubbed fetch of RemoteConfiguration
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET RemoteConfiguration AND TARGET swiftFoundation AND TARGET swiftDarwin AND DARLING_ARCHS_64BIT)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	set(rc_include "${CMAKE_SOURCE_DIR}/src/private-frameworks/RemoteConfiguration/include")
+	add_darling_swift_object(remoteconfiguration_swift_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/remoteconfiguration_swift.swift"
+		MODULES Foundation Darwin
+		SUBDIR_MODULES RemoteConfiguration/RemoteConfiguration
+		FLAGS -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols
+			-Xcc -I${rc_include}
+			-Xcc -fmodule-map-file=${rc_include}/module.modulemap
+			-Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+	set(previous)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(test remoteconfiguration_swift_${arch})
+		add_darling_executable(${test} ARCHS ${arch} SOURCES ${remoteconfiguration_swift_test_OBJECT})
+		set_target_properties(${test} PROPERTIES LINKER_LANGUAGE C)
+		if (previous)
+			add_dependencies(${test} ${previous}) # they share the Swift object
+		endif()
+		set(previous ${test})
+		set_property(TARGET ${test} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		add_dependencies(${test} RemoteConfiguration swiftFoundation swiftDarwin)
+		target_link_libraries(${test} RemoteConfiguration Foundation objc system
+			"${swift_dir}/libswiftCore.dylib"
+			"${swift_dir}/libswift_Concurrency.dylib"
+			"$<TARGET_FILE:swiftFoundation>"
+			"$<TARGET_FILE:swiftDarwin>")
+		add_test(NAME ${test} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${test}>)
+		set_tests_properties(${test} PROPERTIES TIMEOUT 120)
+	endforeach()
 endif()

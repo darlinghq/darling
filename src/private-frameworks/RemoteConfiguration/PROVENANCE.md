@@ -1,13 +1,23 @@
 # RemoteConfiguration.framework provenance
 
-There is no public documentation. The class names and Swift signatures come from the import records of applications
-that link the framework.
+There is no public documentation. The names come from what libraries inside Freeform and Books import, seen as missing in a
+start without Apple's dyld cache. No Apple binary, header or metadata of this framework was inspected.
 
-| Fact | Status |
+| Name | Imported by |
 |---|---|
-| Class names (`RCCachePolicy`, `RCConfigurationManager`, `RCConfigurationSettings`, `RCDebugOverrides`, `RCDeviceInfo`, `RCEndpointConfig`, `RCRequestInfo`, `RCNetworkActivity`) | from application import records (and `RCNetworkActivity` from the demangled Swift signature) |
-| Swift extension signatures (`RCConfigurationManager.fetchSingleConfiguration(settings:networkActivity:)`, `RCEndpointConfigEnvironment.QA`) | demangled from application import records |
-| Objective-C properties, class factory helpers, and fallback forwarding for unknown selectors | guess (in-memory properties; unknown selectors forward safely to `DarlingStubForwardInvocation`) |
-| `fetchSingleConfiguration` offline JSON fallback and segment-ID override propagation | guess (returns `fallbackConfigurationData` or `{}` offline; honors `Task.checkCancellation()`) |
-| `RCEndpointConfigEnvironment` as `NS_OPTIONS(NSUInteger, ...)` | guess (matches `__C.RCEndpointConfigEnvironment` Swift struct mangling) |
+| `RCConfigurationManager`, `RCConfigurationSettings`, `RCDebugOverrides`, `RCDeviceInfo` | Books (`BookCore`) |
+| `RCCachePolicy`, `RCEndpointConfig`, `RCRequestInfo` | Freeform (`TSUtility`) |
+| `RCConfigurationManager.fetchSingleConfiguration(settings:networkActivity:)` (Swift) | Freeform (`TSUtility`) |
+| `RCEndpointConfigEnvironment.QA` (Swift) | Freeform (`TSUtility`) |
+| `RCNetworkActivity` | only a type in the signature of `fetchSingleConfiguration` |
+
+Everything else is a guess or a stub:
+
+| Item | Status |
+|---|---|
+| Superclass `NSObject` of the classes | guess |
+| Methods and properties of the classes | unknown; none are declared, and every message `NSObject` does not have is logged and answers nil, NO or 0, except that an unknown initializer answers an object. Unknown factory methods answer nil |
+| `RCEndpointConfigEnvironment` is a struct with one integer, `darlingValue` | guess; the imported name only shows that it is a C struct or an option set. The field name is Darling's own |
+| Value 1 of `QA` | guess |
+| `fetchSingleConfiguration` | stub: logs once, returns no data and throws an error with the domain `org.darlinghq.RemoteConfiguration` (Darling's own); a cancelled task gets `CancellationError`; `networkActivity` is not called |
 | Dylib versions `1.0.0`, 64-bit only | guess |

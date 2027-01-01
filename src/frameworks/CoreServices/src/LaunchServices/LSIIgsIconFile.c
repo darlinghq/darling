@@ -41,68 +41,9 @@ uint32_t LSIIgsReadBE32(const uint8_t *bytes)
 	return ((uint32_t) readBE16(bytes) << 16) | readBE16(bytes + 2);
 }
 
-static int hexDigit(uint8_t c)
-{
-	if (c >= '0' && c <= '9')
-		return c - '0';
-	if (c >= 'A' && c <= 'F')
-		return c - 'A' + 10;
-	return -1;
-}
-
-int LSIIgsMapFileType(uint32_t type, uint32_t creator, uint16_t *proType, uint16_t *aux)
-{
-	// GS/OS Reference, Table 15-2. Only files marked 'pdos' get IIgs icons.
-	if (creator != 0x70646f73)
-		return 0;
-
-	uint16_t fileType, auxType = 0;
-	switch (type) {
-	case 0x42494e41: fileType = 0x00; break; // BINA
-	case 0x54455854: fileType = 0x04; break; // TEXT
-	case 0x50535953: fileType = 0xff; break; // PSYS
-	case 0x50533136: fileType = 0xb3; break; // PS16
-	default: {
-		uint8_t first = (uint8_t) (type >> 24);
-		uint8_t second = (uint8_t) (type >> 16);
-		if (first == 'p') {
-			fileType = second;
-			auxType = (uint16_t) type;
-		} else {
-			int high = hexDigit(first), low = hexDigit(second);
-			if (high < 0 || low < 0 || (type & 0xffff) != 0x2020)
-				return 0;
-			fileType = (uint16_t) (16 * high + low);
-		}
-		break;
-	}
-	}
-	*proType = fileType;
-	*aux = auxType;
-	return 1;
-}
-
 static unsigned fold(unsigned c)
 {
 	return c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c;
-}
-
-size_t LSIIgsSuffixLength(const char *name, size_t length, uint16_t *type, uint16_t *aux)
-{
-	// Darling's IIgs file layer uses a host suffix only when a visible name remains.
-	if (length <= 7 || name[length - 7] != ',')
-		return 0;
-	uint32_t digits = 0;
-	for (size_t i = length - 6; i < length; i++) {
-		uint8_t c = (uint8_t) name[i];
-		int value = hexDigit((uint8_t) (c >= 'a' && c <= 'f' ? c - ('a' - 'A') : c));
-		if (value < 0)
-			return 0;
-		digits = (digits << 4) | (unsigned) value;
-	}
-	*type = (uint16_t) (digits >> 16);
-	*aux = (uint16_t) digits;
-	return 7;
 }
 
 size_t LSIIgsAppleDoubleTableSize(const uint8_t header[kAppleDoubleHeader], uint64_t fileSize)
