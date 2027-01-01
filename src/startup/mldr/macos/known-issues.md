@@ -76,3 +76,5 @@
   code is not measured.
 - PPC guests have no commpage slot yet.
 - i386 libplatform always takes the commpage code path for `OSAtomicFifoEnqueue`, and this commpage has no code.
+- The clock: a guest thread that computes without any syscall sees a continuous time and boot time from before a host
+  sleep until it next calls. The guest reads the host commpage offset at `0xfffffc088` through the FEX patch `0004`.

@@ -70,6 +70,8 @@ src/startup/mldr/emu/fex/macos/mkguest.py	return (struct.pack(">II", 0xCAFEBABE,
 src/startup/mldr/emu/fex/macos/mkguest.py	rows, body, off = b"", b"", 0x4000
 src/startup/mldr/emu/fex/macos/patches/0001-x86_64-guestbase-sandbox.patch	+ const bool Const_16K = A.Offset > -16384 && A.Offset < 16384 && GPRSizeMatchesAddrSize;
 src/startup/mldr/emu/fex/macos/patches/0001-x86_64-guestbase-sandbox.patch	const bool Const_16K = A.Offset > -16384 && A.Offset < 16384 && GPRSizeMatchesAddrSize && Is32Bit;
+src/startup/mldr/emu/fex/macos/patches/0004-apple-guest-clock.patch	+ mrs(GetReg(Node), ARMEmitter::SystemRegister::CNTVCT_EL0);
+src/startup/mldr/emu/fex/macos/patches/0004-apple-guest-clock.patch	mrs(GetReg(Node), ARMEmitter::SystemRegister::CNTVCT_EL0);
 src/startup/mldr/emu/fex/macos/run.sh	-DCMAKE_DISABLE_FIND_PACKAGE_unordered_dense=ON -DCMAKE_IGNORE_PREFIX_PATH=/opt/homebrew \
 src/startup/mldr/emu/fex/macos/run.sh	grep -q "host arch=arm64 rosetta_translated=0" "$G/err" || check "hello: not native arm64"
 src/startup/mldr/emu/fex/macos/run.sh	grep -q "host arch=arm64 rosetta_translated=0" "$G/err" || check "i386 hello: not native arm64"

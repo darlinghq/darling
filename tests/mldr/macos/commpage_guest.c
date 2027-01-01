@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* x86_64 and i386 guest for the commpage and its slot: commpage read NCPUS | above | store | slot | near | past. Exit 12 is success,
- * any other number is the first check that failed; above, store and near must end in the harness's fault (70). */
+/* x86_64 and i386 guest for the commpage and its slot: commpage read NCPUS | above | store | slot | clock, and on
+ * x86_64 near | past. Exit 12 is success, any other number is the first check that failed; above, store and near must
+ * end in the harness's fault (70). */
 extern void *mmap(void *addr, unsigned long len, int prot, int flags, int fd, long long off);
 extern int munmap(void *addr, unsigned long len);
 extern int mprotect(void *addr, unsigned long len, int prot);
@@ -38,6 +39,58 @@ static void read_page(const char *ncpus)
 	CHECK(24, (*(volatile unsigned *)(COMM + 0x14) & 0x40000000u) != 0); /* kIsTranslated, bit 62 */
 	CHECK(25, (*(volatile unsigned *)(COMM + 0x10) & 0x4u) != 0);       /* SSE2 */
 	CHECK(26, write(1, (const void *)COMM, 15) == 15);                  /* a host call reads it */
+}
+
+typedef unsigned long long u64;
+#define WORD32(off) (*(volatile unsigned *)(COMM + (off)))
+#define WORD64(off) (*(volatile u64 *)(COMM + (off)))
+
+/* gettimeofday(0, 0, t): the third word is mach absolute time in nanoseconds. 0 or -errno. */
+static long tod_abs(u64 *t)
+{
+#ifdef __i386__
+	long r = 116;
+	__asm__ volatile("pushl %1; pushl $0; pushl $0; pushl $0; int $0x80; leal 16(%%esp), %%esp; jnc 1f; negl %%eax; 1:"
+			 : "+a"(r) : "r"(t) : "ecx", "edx", "cc", "memory");
+#else
+	long r = 0x2000074;
+	register u64 *third __asm__("rdx") = t;
+	__asm__ volatile("syscall; jnc 1f; negq %%rax; 1:" : "+a"(r), "+r"(third) : "D"(0L), "S"(0L) : "rcx", "r11", "cc", "memory");
+#endif
+	return r;
+}
+
+/* _mach_absolute_time of libsyscall, from the commpage and the time stamp counter */
+static u64 absolute(void)
+{
+	unsigned gen, lo, hi;
+	u64 ns;
+	do {
+		while (!(gen = WORD32(0x68))) {}
+		__asm__ volatile("lfence; rdtsc; lfence" : "=a"(lo), "=d"(hi));
+		const u64 d = (((u64)hi << 32 | lo) - WORD64(0x50)) << (WORD32(0x5c) & 31);
+		const u64 scale = WORD32(0x58);
+		ns = (d >> 32) * scale + ((d & 0xffffffffu) * scale >> 32) + WORD64(0x60);
+	} while (WORD32(0x68) != gen);
+	return ns;
+}
+
+static void clock_rows(void)
+{
+	u64 before = 0, after = 0, last = 0;
+	for (int i = 0; i < 100; i++) { /* the guest's reading lies between two of the host's */
+		CHECK(50, tod_abs(&before) == 0);
+		const u64 mine = absolute();
+		CHECK(51, tod_abs(&after) == 0);
+		CHECK(52, before <= mine && mine <= after);
+	}
+	for (int i = 0; i < 1000000; i++) {
+		const u64 t = absolute();
+		CHECK(53, t >= last);
+		last = t;
+	}
+	CHECK(54, WORD64(0xc8) > 1000000000ull * 1000000); /* boot time, in microseconds */
+	CHECK(55, tod_abs((u64 *)SLOT) == -14);            /* EFAULT: the slot is read-only */
 }
 
 static void slot(void)
@@ -91,6 +144,8 @@ int main(int argc, char **argv)
 	} else if (argv[1][0] == 's' && argv[1][1] == 't') {
 		COMM[0] = 1;
 		exit(3);
+	} else if (argv[1][0] == 'c') {
+		clock_rows();
 	} else {
 		slot();
 	}

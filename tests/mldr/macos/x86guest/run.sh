@@ -118,7 +118,9 @@ run "$G/commpage" past
 [ "$rc" = 12 ] || fail "commpage past: rc=$rc: $(tail -2 "$OUT/o.err")"
 run "$G/commpage" slot
 [ "$rc" = 12 ] || fail "commpage slot: rc=$rc (the failed check's number): $(tail -2 "$OUT/o.err")"
-echo "  ok: the guest reads the commpage; above it and a store fault; mmap, mprotect, munmap and vm_(de)allocate refuse the slot"
+run "$G/commpage" clock
+[ "$rc" = 12 ] || fail "commpage clock: rc=$rc (the failed check's number): $(tail -2 "$OUT/o.err")"
+echo "  ok: the guest reads the commpage and its clock; above it, a store and a base past the page fault; mmap, mprotect, munmap and vm_(de)allocate refuse the slot"
 
 echo "== window allocator: freed ranges are reused, and a range the guest placed is never handed out"
 run "$G/winloop"

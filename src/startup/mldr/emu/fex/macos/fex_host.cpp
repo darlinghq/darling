@@ -52,6 +52,7 @@ extern "C" {
 #include "binder.h"
 #include "gmem.h"
 #include "guest_commpage.h"
+#include "host/ha_clock.h"
 #include "guest_sys.h"
 #include "macho_map.h"
 }
@@ -142,6 +143,11 @@ std::vector<mach_port_t> g_thread_ports;
 FEXCore::Context::Context* g_ctx;
 FEXCore::Core::InternalThreadState* g_thread;
 uint8_t* g_win;
+guest_commpage_clock g_clock; // of the commpage; g_comm_rw is null without one (a flat image)
+uint8_t* g_comm_rw;
+void refresh_times() {
+  if (g_comm_rw) guest_commpage_refresh(g_comm_rw, &g_clock);
+}
 uint64_t g_win_size = kWindowSize;
 bool g_is32; // i386 guest
 bool g_macho; // guest memory is owned by gmem
@@ -553,11 +559,13 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
     break;
   }
   case kSysGettimeofday: {
-    if (a2) die("unsupported guest gettimeofday with a third argument at %s 0x%llx", g_is32 ? "eip" : "rip", (unsigned long long)pc);
+    // The third argument receives the guest's absolute time; a flat image has no clock for it.
+    if (a2 && !g_comm_rw) die("unsupported guest gettimeofday with a third argument at %s 0x%llx", g_is32 ? "eip" : "rip", (unsigned long long)pc);
     struct timeval tv;
     int32_t tz[2];
     const uint64_t tvlen = g_is32 ? 8 : 16;
-    if ((a0 && !guest_ok(a0, tvlen, GMEM_PROT_WRITE)) || (a1 && !guest_ok(a1, sizeof tz, GMEM_PROT_WRITE))) {
+    if ((a0 && !guest_ok(a0, tvlen, GMEM_PROT_WRITE)) || (a1 && !guest_ok(a1, sizeof tz, GMEM_PROT_WRITE)) ||
+        (a2 && !guest_ok(a2, 8, GMEM_PROT_WRITE))) {
       err = EFAULT;
       break;
     }
@@ -567,6 +575,10 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
       break;
     }
     if (a0 && !put_timeval(a0, tv)) err = EFAULT;
+    if (a2) {
+      const uint64_t now = guest_commpage_ns(&g_clock, ha_clock_ticks());
+      if (!write_guest_mem(a2, &now, sizeof now)) err = EFAULT;
+    }
     if (a1) {
       tz[0] = htz.tz_minuteswest;
       tz[1] = htz.tz_dsttime;
@@ -1369,6 +1381,11 @@ public:
   }
 
   void HandleSyscall(FEXCore::Core::CpuStateFrame* Frame) override {
+    // At entry and on return: the host may have slept since the guest last called, or inside the call.
+    struct Times {
+      Times() { refresh_times(); }
+      ~Times() { refresh_times(); }
+    } times;
     if (g_is32) return HandleSyscall32(Frame);
     auto& s = Frame->State;
     const uint64_t nr = s.gregs[FEXCore::X86State::REG_RAX];
@@ -2086,6 +2103,16 @@ void publish_commpage() {
   guest_commpage_host host {};
   if (guest_commpage_read_host(&host) != 0) die("cannot read the CPU counts and memory size");
   guest_commpage_fill(g_win + g_sys.slot, g_is32, &cpu, &host);
+  // The clock. CPUID 15h: ECX is the counter's frequency, EBX the factor FEX scales the guest's counter by.
+  const auto tsc = g_ctx->RunCPUIDFunction(0x15, 0);
+  const uint64_t freq = ha_clock_frequency(), slack = freq / 10000;
+  if (tsc.ecx != freq || __builtin_popcount(tsc.ebx) != 1) die("unexpected guest counter frequency");
+  const uint64_t before = mach_absolute_time(), now = ha_clock_ticks(), after = mach_absolute_time();
+  if (now + slack < before || now > after + slack) die("the commpage clock does not match mach_absolute_time");
+  guest_commpage_clock_init(&g_clock, freq, __builtin_ctz(tsc.ebx), now);
+  guest_commpage_put_clock(g_win + g_sys.slot, &g_clock);
+  if (!(g_comm_rw = guest_commpage_alias(g_win + g_sys.slot, g_sys.slot_len))) die("cannot alias the commpage");
+  refresh_times();
   if (gmem_protect(reinterpret_cast<uint64_t>(g_win) + g_sys.slot, g_sys.slot_len, GMEM_PROT_READ) < 0) die("protect the commpage failed");
 }
 

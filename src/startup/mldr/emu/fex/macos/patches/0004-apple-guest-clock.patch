@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: MIT
+# Modifies Zagrios/FEX at ea5cd565957966dd12e8404cd955861b459e332f (MIT).
+# The guest's counter is the host's mach absolute time, which the commpage clock (guest_commpage.h) is computed from.
+
+--- a/FEXCore/Source/Interface/Core/JIT/ALUOps.cpp	2027-01-01 03:11:14.758625152 +0100
++++ b/FEXCore/Source/Interface/Core/JIT/ALUOps.cpp	2027-01-01 03:11:14.790400153 +0100
+@@ -89,6 +89,19 @@
+ }
+ 
+ DEF_OP(CycleCounter) {
++#ifdef __APPLE__ // Darwin port: mach absolute time, which stops while the host sleeps (host/ha_clock.h)
++  // The host commpage's timebase offset, read again until it did not change across the counter read.
++  LoadConstant(ARMEmitter::Size::i64Bit, TMP1, 0x0000000FFFFFC088ULL);
++  ARMEmitter::BackwardLabel Retry {};
++  (void)Bind(&Retry);
++  ldr(TMP2, TMP1, 0);
++  isb(); // always: without it two threads can see the counter run backwards
++  mrs(GetReg(Node), ARMEmitter::SystemRegister::CNTVCT_EL0);
++  ldr(TMP3, TMP1, 0);
++  sub(ARMEmitter::Size::i64Bit, TMP3, TMP3, TMP2);
++  (void)cbnz(ARMEmitter::Size::i64Bit, TMP3, &Retry);
++  add(ARMEmitter::Size::i64Bit, GetReg(Node), GetReg(Node), TMP2);
++#else
+   auto Op = IROp->C<IR::IROp_CycleCounter>();
+   if (CTX->HostFeatures.SupportsECV && Op->SelfSynchronizingLoads) {
+     // CNTVCTSS_EL0 is "self-synchronizing", which means loads can't speculate past this instruction.
+@@ -101,6 +114,7 @@
+     }
+     mrs(GetReg(Node), ARMEmitter::SystemRegister::CNTVCT_EL0);
+   }
++#endif
+ }
+ 
+ DEF_OP(AddShift) {
