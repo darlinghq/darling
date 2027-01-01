@@ -5,10 +5,12 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <linux/capability.h>
 #include <linux/filter.h>
 #include <linux/seccomp.h>
 #include <poll.h>
 #include <pthread.h>
+#include <sched.h>
 #include <semaphore.h>
 #include <setjmp.h>
 #include <signal.h>
@@ -3668,6 +3670,49 @@ static void test_x86_64_syscall_effects(void)
 	check(ds[6] == 0 && ds[8] != 0 && ds[10] == 3, "semctl(IPC_STAT) fills the x86_64 layout");
 	check(guest_call(66, id, 0, IPC_RMID, 0) == 0, "semctl(IPC_RMID)");
 }
+
+// capget is 125 and capset 126 on x86_64.
+static void test_x86_64_caps(void)
+{
+	struct __user_cap_header_struct hdr = { 0x20080522, 0 };
+	struct __user_cap_data_struct data[2] = { 0 }, host[2], now[2];
+	check(syscall(SYS_capget, &hdr, host) == 0 && guest_call(125, (long)&hdr, (long)data, 0, 0) == 0 &&
+		!memcmp(data, host, sizeof(host)), "capget gives the host's three capability sets");
+	check(guest_call(125, 1, (long)data, 0, 0) == -EFAULT && guest_call(125, (long)&hdr, 1, 0, 0) == -EFAULT &&
+		guest_call(126, (long)&hdr, 1, 0, 0) == -EFAULT, "capget and capset reject bad pointers");
+	hdr.version = 1;
+	check(guest_call(125, (long)&hdr, (long)data, 0, 0) == -EINVAL, "capget rejects an invalid version");
+	hdr.version = 1;
+	check(guest_call(126, (long)&hdr, (long)data, 0, 0) == -EINVAL, "capset rejects an invalid version");
+
+	fflush(stdout);
+	pid_t pid = fork();
+	if (pid == 0) {
+		int before = failures;
+		// a user namespace of its own gives the child every capability in it, whoever runs the test
+		if (unshare(CLONE_NEWUSER) != 0)
+			_exit(77);
+		const uint32_t dac = 1u << CAP_DAC_OVERRIDE | 1u << CAP_DAC_READ_SEARCH;
+		hdr.version = 0x20080522;
+		if (syscall(SYS_capget, &hdr, host) != 0 || (host[0].effective & dac) != dac)
+			_exit(77);
+		memcpy(data, host, sizeof(host));
+		data[0].effective &= ~dac;
+		check(guest_call(126, (long)&hdr, (long)data, 0, 0) == 0 && syscall(SYS_capget, &hdr, now) == 0 &&
+			!(now[0].effective & dac) && now[0].permitted == host[0].permitted, "capset clears the DAC capabilities");
+		data[0].effective |= dac;
+		check(guest_call(126, (long)&hdr, (long)data, 0, 0) == 0 && syscall(SYS_capget, &hdr, now) == 0 &&
+			!memcmp(now, host, sizeof(host)), "capset sets them again");
+		fflush(stdout);
+		_exit(failures != before);
+	}
+	int status = 0;
+	waitpid(pid, &status, 0);
+	if (WIFEXITED(status) && WEXITSTATUS(status) == 77)
+		printf("SKIP: capset (no capabilities in an unprivileged user namespace)\n");
+	else
+		check(WIFEXITED(status) && WEXITSTATUS(status) == 0, "the capset child passes");
+}
 #endif
 
 int main(void)
@@ -3700,6 +3745,7 @@ int main(void)
 #if DARLING_EMU_GUEST_X86_64
 	test_x86_64_host_calls();
 	test_x86_64_syscall_effects();
+	test_x86_64_caps();
 #endif
 	test_callret_fault();
 	test_signal_frame_checks();
