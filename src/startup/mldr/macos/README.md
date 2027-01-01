@@ -219,7 +219,7 @@ all run by `ci.sh`.
 - `tests/mldr/macos/dmac/ci.sh [--set black|white|all] [--out DIR]` builds dmac, refuses to start below
   `MIN_FREE_GIB` (10) free where `DIR` is, runs every test above under a time bound in its own process group (killed
   whole on timeout), copies a failing test's log and output to `DIR/fail/`, and exits 0 only if all passed (with
-  `REQUIRE`, a skipped arch or a skipped probe for it fails). It only wipes a `DIR` that is new, empty or an earlier
+  `REQUIRE`, a skipped arch or a skipped probe for it fails). It only wipes a `DIR` that is new, empty and listable, or an earlier
   ci.sh output. It prints the commit it tests, and for each engine and private libSystem the steps use (paths as in
   `paths.sh`) its first 12 SHA-256 digits or "missing", so a run against outdated files can be told from the log; it unsets
   `D_ONLY`, `DMAC_TEST_CASE` and `PPC_CORES`, which would shrink a step, and a counted step (argv) that passes 0 rows fails. `black` is the launch path as a user sees it: guest output, status and files through `dmac run` and
