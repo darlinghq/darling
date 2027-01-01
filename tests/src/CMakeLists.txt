@@ -724,6 +724,10 @@ if (TARGET iigs_guest)
 			set_tests_properties(iigs_${test}_${width}_i386 PROPERTIES TIMEOUT 240)
 		endforeach()
 	endforeach()
+	# How programs end in the launcher, and which ends bring an alert; needs a display
+	add_test(NAME iigs_launcher_i386 COMMAND python3 -I "${CMAKE_SOURCE_DIR}/tests/iigs/check_launcher.py"
+		${DARLING_TEST_RUNNER} $<TARGET_FILE:LaunchIIgsApp>)
+	set_tests_properties(iigs_launcher_i386 PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
 endif()
 
 # libsystem_kernel: <file>/..namedfork/rsrc, also of files on a mounted MFS image
