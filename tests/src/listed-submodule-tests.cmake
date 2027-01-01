@@ -2130,3 +2130,4 @@ darling_listed_test(foundation_xml_errors src/external/foundation/tests/xml-erro
 darling_listed_test(foundation_xml_node_lifetime src/external/foundation/tests/xml-node-lifetime.m ARCHS x86_64 i386)
 darling_listed_test(foundation_xml_node_registry_leak src/external/foundation/tests/xml-node-registry-leak.m ARCHS x86_64 i386)
 darling_listed_test(foundation_xml_subclass_layout src/external/foundation/tests/xml-subclass-layout.m ARCHS x86_64 i386)
+darling_listed_test(xnu_posix_semaphore_mode src/external/xnu/darling/tests/posix-semaphore-mode.c ARCHS x86_64)
