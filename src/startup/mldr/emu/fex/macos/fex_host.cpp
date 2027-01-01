@@ -1373,7 +1373,8 @@ public:
     set_carry(r.err != 0);
     s.gregs[FEXCore::X86State::REG_RAX] = r.err ? static_cast<uint64_t>(r.err) : r.ret;
     if (!r.err && nr == (kBsdClass | kSysPipe)) s.gregs[FEXCore::X86State::REG_RDX] = r.ret2;
-    s.rip += 2; // step over the 2-byte `syscall`, the HLE contract Darling's adapter follows
+    // RCX holds the next instruction's address; rip + 2 would land inside a SYSCALL that has prefixes
+    s.rip = s.gregs[FEXCore::X86State::REG_RCX];
   }
 
   FEXCore::HLE::ExecutableRangeInfo QueryGuestExecutableRange(FEXCore::Core::InternalThreadState*, uint64_t) override {

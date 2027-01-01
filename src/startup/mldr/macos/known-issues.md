@@ -9,6 +9,7 @@
 - A symlink whose directory plus relative target reaches PATH_MAX, a chain of 8 or more links, and a link loop give EACCES; macOS opens the first two (up to its own limit) and gives ELOOP for the loop.
 - mmap accepts a dup of descriptors 0 to 2 in any direction: a shared map of a dup of 0 can write a stdin file that the host opened read-write, also after a later mprotect, and a private map of a dup of 1 or 2 reads its file if the host opened it read-write.
 - Writing to a dup of descriptor 0, or reading a dup of 1 or 2, gives EBADF even on a read-write terminal; macOS allows it.
+- i386 SYSCALL (0F 05) does nothing and raises no fault.
 
 # Known issues: Mach layer M0 (`machsrv`, `libsystem_mach.c`)
 
