@@ -80,8 +80,10 @@
   seen, and a guest that sets a time relative to now (an hour ago) fails against itself, since the value differs
   between two runs. A file or symlink from the fixture whose time changed without that is listed as "mtime changed"
   without a value, so a guest that should restore the old time (`cp -p`, `rsync -t`) and does not is a difference.
-  A time that an entry of the snapshot has (a file moved or copied with its time, `cp -p`) is listed as "mtime kept from
-  the fixture" without its value, since whether it lies inside the window depends on how long ago the fixture was made. The time of a
+  Every entry of the fixture copy is given its own fixed old time first (`difftree.py --age`: whole seconds from 2001,
+  files before directories), so a time a guest copies from one entry to another (`cp -p`, `mv`, a `utimes` with the
+  seconds of another file) is the same value in every run and is listed with it, and copying the time of the wrong entry
+  is a difference. A guest sees those times, not the fixture's own. The time of a
   directory is compared only when set explicitly, like a file's, not when entries were added or removed (the entries show
   that). Access times, including one a guest sets with `utimes`, are never compared.
 - Not compared at all: ACLs (`chmod +a`; `listxattr` does not show them), owner and group, and the creation time.

@@ -200,12 +200,12 @@ all run by `ci.sh`.
   dmac with the same status, stdout and banner (arm64: stderr) as its executable.
 - Differential harness `tests/mldr/macos/dmac/diff.sh`, sourced by case lists (`libsys.sh`, `multidylib.sh`, `corpora.sh`): a case
   runs a guest through `dmac run`, optionally straight through its engine, and a host build of the same source (or
-  a fixed text), each with `env -i`, `umask 022` and a fresh copy of a fixture dir as its cwd at the same path, and
+  a fixed text), each with `env -i`, `umask 022` and a fresh copy of a fixture dir (each entry with its own fixed old time) as its cwd at the same path, and
   compares exit status, stdout and the file tree left behind (paths, types, permission bits, file sizes and
   content digests, symlink targets, hardlink groups inside the tree and the number of names a file has outside it,
   extended attributes with sizes and sha256, user-settable file flags, and modification times a program set
   explicitly, or a fixture file's time that changed). `known-issues.md` lists what is left out: access times (also
-  one a guest sets), ACLs, owner and group, creation times, directory times. Status >= 128,
+  one a guest sets), ACLs, owner and group, creation times. The time of a directory is compared when a program set it explicitly, like a file's. Status >= 128,
   or 70 with an engine message, is reported as an engine fault. The
   reference must be built for the host CPU; the harness never picks one. `diff_test.sh` checks the harness itself
   with shell-script guests and mutated copies (`DMAC_TEST_JOBS` caps the mutants run at once, `DMAC_TEST_CASE=NAME` runs one case). `corpora.sh` runs the x86_64, i386 and ppc CLI corpora

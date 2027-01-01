@@ -60,11 +60,19 @@ prog fuchg "$B; chflags uchg \"\$1/out.txt\"; exit 0"
 prog fappnd "$B; chflags uappnd \"\$1/out.txt\"; exit 0"
 prog fopq "$B; mkdir \"\$1/d\"; chflags opaque \"\$1/d\"; exit 0"
 prog rdonly 'echo hello; cat "$1/f" > /dev/null'
-prog rrest 'echo hello; printf new > "$1/f"; touch -t 200101010101 "$1/f"'
+printf '#!/usr/bin/perl\n@s = stat($ARGV[0]); open F, ">", $ARGV[0]; print F "new"; close F; utime($s[8], $s[9], $ARGV[0]);\n' > "$T/bin/rewrite"
+printf '#!/usr/bin/perl\n@s = stat($ARGV[0]); open F, ">", $ARGV[1]; close F; utime($s[8], $s[9], $ARGV[1]);\n' > "$T/bin/copytime"; chmod +x "$T/bin/rewrite" "$T/bin/copytime"
+prog rrest 'echo hello; "$(dirname "$0")/rewrite" "$1/f"'
 prog rlost 'echo hello; printf new > "$1/f"'
 prog rdir 'echo hello; : > "$1/d/x"'
 mkdir -p "$T/fx/d"; printf old > "$T/fx/f"; TZ=UTC touch -t 200101010101 "$T/fx/f" # a fixture file dated 2001 (in UTC, the guests' zone), and a directory
 prog hlo444 "$B; ln \"\$1/../out444\" \"\$1/h\"; exit 0"
+prog tcpa 'echo hello; cp -p "$1/a" "$1/g"'
+prog tcpb 'echo hello; cp -p "$1/b" "$1/g"'
+prog tmv 'echo hello; mv "$1/a" "$1/g"'
+prog tsec 'echo hello; "$(dirname "$0")/copytime" "$1/a" "$1/g"'
+mkdir -p "$T/fx2"; printf x > "$T/fx2/a"; printf x > "$T/fx2/b" # fresh files: only the fixed times of the fixture copy tell them apart
+prog tsecb 'echo hello; "$(dirname "$0")/copytime" "$1/b" "$1/g"'
 prog mt1 "$B; touch -t 200101010101 \"\$1/out.txt\"; exit 0"
 prog mt2 "$B; touch -t 200202020202 \"\$1/out.txt\"; exit 0"
 # 64 MiB: APFS keeps a hole in a file only from about that size on (a smaller truncated file reads as all data)
@@ -189,10 +197,22 @@ PY
 cat > "$T/times.py" <<'PY'
 import sys; sys.path.insert(0, sys.argv[1]); import difftree as d
 S, E, s = 10**18, 10**18 + 10**10, 10**9; F = S - 100 * s  # a fixture time far before the run; no clock is read
-known = {F, S - 7 * s}
-f = lambda m, b=None, dr=False: d.time_row(m, b, known, dr, S, E) or "-"
-print("unchanged", f(F, F), "kept", f(F), "kept_when_young", f(S - 7 * s), "explicit", f(S - 50 * s), "written", f(S + s), "changed", f(S + s, F),
+f = lambda m, b=None, dr=False: d.time_row(m, b, dr, S, E) or "-"
+print("unchanged", f(F, F), "copied", f(F - s), "explicit", f(S - 50 * s), "written", f(S + s), "changed", f(S + s, F),
       "dir_written", f(S + s, F, True), "dir_explicit", f(S - 50 * s, F, True) != "-")
+PY
+cat > "$T/age.py" <<'PY'
+import os, sys; sys.path.insert(0, sys.argv[1]); import difftree as d
+r = sys.argv[2]; P = lambda *a: "/".join((r,) + a)
+def tree(n):  # the same tree, made at different moments
+    os.makedirs(P(n, "d/e")); os.makedirs(P(n, "z"))
+    for f in ("a", "d/b", "d/e/c"): open(P(n, f), "w").close()
+    os.symlink("a", P(n, "l"))
+for n in ("t1", "t2"): tree(n); d.age(P(n))
+rows = lambda n: [(rel, st.st_mtime_ns) for p, rel, st in sorted(d.walk(P(n)), key=lambda e: e[1])]
+a, b = rows("t1"), rows("t2")
+print("same" if a == b else "differ", "distinct" if len({t for _, t in a}) == len(a) else "equal", "whole" if all(t % 10**9 == 0 for _, t in a) else "fraction",
+      "old" if all(t < 11 * 10**17 and t >= d.AGE_BASE * 10**9 for _, t in a) else "young")
 PY
 cat > "$T/seek.py" <<'PY'
 import errno, os, sys; sys.path.insert(0, sys.argv[1]); import difftree as d
@@ -254,6 +274,8 @@ selftest() (
 	D_FIXTURE="$T/fx"; c changed_read 0 rdonly rdonly; D_FIXTURE="$T/fx"; c changed_restored 0 rrest rrest
 	D_FIXTURE="$T/fx"; c changed_lost 0 rrest rlost; D_FIXTURE="$T/fx"; c changed_written 0 rlost rlost; D_FIXTURE="$T/fx"; c changed_dir 0 rdir rdir
 	c mtime_same 0 mt1 mt1; c mtime_value 0 mt1 mt2; c mtime_set 0 mt1 same
+	D_FIXTURE="$T/fx2"; c time_cp_same 0 tcpa tcpa; D_FIXTURE="$T/fx2"; c time_cp_other 0 tcpa tcpb; D_FIXTURE="$T/fx2"; c time_mv_same 0 tmv tmv
+	D_FIXTURE="$T/fx2"; c time_secs_same 0 tsec tsec; D_FIXTURE="$T/fx2"; c time_secs_other 0 tsec tsecb
 	c sparse_same 0 sp sp; c sparse_dense 0 sp spdense; c sparse_moved 0 sp spmove; c sparse_block 0 sp spblock; c sparse_size 0 sp spsize
 	# fixture files the run did not touch have no mtime line, however old; one it touched does
 	local f="$2.ft"; mkdir -p "$f"; : > "$f/old"; touch -t 200101010101 "$f/old"; : > "$f/changed"
@@ -278,6 +300,7 @@ selftest() (
 	mkdir -p "$ws/tgt"; : > "$ws/tgt/keep"; ln -s tgt "$ws/lnk"; (. "$ws/wipe.sh"; STUB_RC=0 wipe_dir "$ws/lnk//")
 	mkdir -p "$ws/t6"; (. "$ws/wipe.sh"; PATH="$ws/fake:$PATH"; STUB_RC=0 wipe_dir "$ws/t6//"); local rr=$?
 	sel wipe2 && echo "wipe2:$wr $([ ! -e "$ws/lnk" ] && [ -e "$ws/tgt/keep" ] && echo slash_link_only || echo slash_link_followed) $([ $rr != 0 ] && [ "$(cat "$ws/rm.args" 2> /dev/null)" = "-rf -x $ws/t6" ] && echo rm_x_failed_returns || echo rm_x_$rr)"
+	sel age && echo "age: $(python3 -I -B "$T/age.py" "$1" "$f/age")"
 	sel times && echo "times: $(python3 -I -B "$T/times.py" "$1")"
 	sel window && echo "window: $(python3 -I -B "$T/window.py" "$1")"
 	sel seek_data && echo "seek_data: $(python3 -I -B "$T/seek.py" "$1" "$f")"
@@ -343,6 +366,11 @@ changed_dir: ok
 mtime_same: ok
 mtime_value: FAIL files left by
 mtime_set: FAIL files left by
+time_cp_same: ok
+time_cp_other: FAIL files left by
+time_mv_same: ok
+time_secs_same: ok
+time_secs_other: FAIL files left by
 sparse_same: ok
 sparse_dense: ok
 sparse_moved: FAIL files left by
@@ -355,7 +383,8 @@ wipe: link_refused dir_removed outside_kept
 clean: hardlinked_kept symlink_target_kept tree_cleared outside_link_reported other_flags_kept outside_file_kept root_refused swap_link_kept swap_dir_not_entered
 clean2: device_refused device_late_refused acl_reported_rest_cleaned newline_cleaned mode000_flags_cleared swapped_mode_kept
 wipe2: 0:gone 1:kept 2:kept 3:gone 5:kept slash_link_only rm_x_failed_returns
-times: unchanged - kept kept from the fixture kept_when_young kept from the fixture explicit 999999950000000000 written - changed changed dir_written - dir_explicit True
+age: same distinct whole old
+times: unchanged - copied 999999899000000000 explicit 999999950000000000 written - changed changed dir_written - dir_explicit True
 window: start-3s no start-9s yes end+3s no end+9s yes inside no unchanged no
 seek_data: holes_skipped dense_same dense_reads_all
 only b: ok: b;diff: 1 ok, 0 fail (0 engine fault), 0 skip (only b);rc=0;
@@ -435,7 +464,8 @@ mut "opaque flag not listed" difftree.py 'FLAGS_MASK = 0x800F' 'FLAGS_MASK = 0x8
 mut "clean flags a file with names outside" difftree.py 'if st.st_nlink != self.seen.get((st.st_dev, st.st_ino), [0])[0]:' 'if False:'
 mut "clean opens links as files" difftree.py '(os.O_SYMLINK if stat.S_ISLNK(st.st_mode) else os.O_NOFOLLOW)' 'os.O_NOFOLLOW'
 mut "changed times not listed" difftree.py 'if before is not None and not is_dir:' 'if False:'
-mut "times kept from the fixture listed with their value" difftree.py 'if mtime in known:' 'if False:'
+mut "the fixture copy keeps its own times" diff.sh 'python3 -I -B "$D_HERE/difftree.py" --age "$w"' 'true'
+mut "fixture times equal" difftree.py '(AGE_BASE + i) * 10**9' 'AGE_BASE * 10**9'
 mut "clean enters a link as root" difftree.py 'if not stat.S_ISDIR(st.st_mode):  # a link is refused' 'if False:  # a link is refused'
 mut "clean takes a swapped directory" difftree.py 'if (now.st_dev, now.st_ino) != (st.st_dev, st.st_ino):
                 self.err(path, "is not the directory the scan saw' 'if False:
