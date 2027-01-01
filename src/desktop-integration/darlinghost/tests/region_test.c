@@ -506,6 +506,179 @@ static int mapped_len(uint32_t ch, uint32_t id, uint32_t flags, uint8_t **p, uin
 	*p = (uint8_t *)(uintptr_t)dh_u64(lo, hi); *len = l; return r;
 }
 
+static void cross_cases(void)
+{
+	static const uint32_t MiB = 1 << 20;
+	uint32_t ch = 0, len = 0; uint8_t *p = 0, *p2 = 0;
+	expect("the provider is up and the client is connected", conn != 0 && probe != 0, 1);
+	int pe0 = pstat_is(0, 0), pr0 = pstat(1), ce0 = entries(), cr0 = refs();
+	expect("provider baseline: no memory entry", pe0, 0);
+	// a region above 128 MiB, the last byte written by each process and read by the other
+	expect("open 160 MiB", dh_test_rk_open(conn, 0, 160 * MiB, 0, 0, &ch), DH_OK);
+	expect("entries: the provider holds the entry while the channel is open (positive control)", pstat(0), 1);
+	expect("map: read-write", mapped_len(ch, 1, DH_MAP_READ | DH_MAP_WRITE, &p, &len), DH_OK);
+	expect("map: the length is the whole 160 MiB", len, 160 * MiB);
+	p[len - 1] = 0xa1;
+	uint32_t w[4] = { 0 };
+	expect("last byte: written by the client, read by the provider", dh_test_rk_ctl(conn, ch, RK_READ, len - 1, 0, w) + (int)w[0], 0xa1);
+	expect("last byte: written by the provider", dh_test_rk_ctl(conn, ch, RK_WRITE, len - 1, 0xb2, 0), DH_OK);
+	expect("last byte: read by the client", p[len - 1], 0xb2);
+	expect("first byte: the provider wrote nothing there", p[0], 0);
+	expect("map: a second map gives the same address and length", mapped_len(ch, 1, DH_MAP_READ | DH_MAP_WRITE, &p2, &len) + (p2 != p), 0);
+	uint32_t l2 = 0; uint8_t *p3 = 0;
+	expect("map: a second map with other flags is DH_E_INVAL", mapped_len(ch, 1, DH_MAP_READ, &p3, &l2), DH_E_INVAL);
+	expect("unmap: the first", dh_unmap(conn, ch, 1), DH_OK);
+	expect("unmap: the mapping stays for the second map", mapped((uint64_t)(uintptr_t)p, 1), 1);
+	expect("sync: to the provider", dh_sync(conn, ch, 1, DH_SYNC_TO_PROVIDER, 0, len), DH_OK);
+	expect("sync: from the provider, the last byte", dh_sync(conn, ch, 1, DH_SYNC_FROM_PROVIDER, len - 1, 1), DH_OK);
+	expect("sync: both directions at once, empty range at the end", dh_sync(conn, ch, 1, DH_SYNC_TO_PROVIDER | DH_SYNC_FROM_PROVIDER, len, 0), DH_OK);
+	expect("sync: past the end is DH_E_INVAL", dh_sync(conn, ch, 1, DH_SYNC_TO_PROVIDER, len - 1, 2), DH_E_INVAL);
+	expect("sync: an offset past the end does not wrap", dh_sync(conn, ch, 1, DH_SYNC_TO_PROVIDER, 0xffffffffu, 2), DH_E_INVAL);
+	expect("sync: no direction is DH_E_INVAL", dh_sync(conn, ch, 1, 0, 0, 1), DH_E_INVAL);
+	expect("sync: an unmapped region is DH_E_INVAL", dh_sync(conn, ch, 2, DH_SYNC_TO_PROVIDER, 0, 1), DH_E_INVAL);
+	expect("unmap: the last one unmaps", dh_unmap(conn, ch, 1), DH_OK);
+	expect("unmap: gone", mapped((uint64_t)(uintptr_t)p, 1), 0);
+	expect("unmap: once more is DH_E_INVAL", dh_unmap(conn, ch, 1), DH_E_INVAL);
+	expect("map: again after the unmap", mapped_len(ch, 1, DH_MAP_READ | DH_MAP_WRITE, &p, &len), DH_OK);
+	expect("map: the provider's last byte is still there", p[len - 1], 0xb2);
+	dh_unmap(conn, ch, 1);
+	// the read-only region
+	expect("read-only region: map", mapped_len(ch, 2, DH_MAP_READ, &p, &len), DH_OK);
+	expect("read-only region: shows the provider's byte", p[len - 1], 0xb2);
+	expect("read-only region: a write to a read-write mapping does not fault (positive control)", mapped_len(ch, 1, DH_MAP_READ | DH_MAP_WRITE, &p2, &l2) + write_faults(p2 + 16), DH_OK);
+	expect("read-only region: a write faults", write_faults(p), 1);
+	expect("read-only region: cannot be made writable", mach_vm_protect(T, (uint64_t)(uintptr_t)p, len, FALSE, VM_PROT_READ | VM_PROT_WRITE), KERN_PROTECTION_FAILURE);
+	expect("read-only region: dh_map for write is DH_E_INVAL", mapped_len(ch, 2, DH_MAP_READ | DH_MAP_WRITE, &p3, &l2), DH_E_INVAL);
+	dh_unmap(conn, ch, 2); dh_unmap(conn, ch, 1);
+	expect("map: a region the kind does not offer is DH_E_UNSUPPORTED", mapped_len(ch, 3, DH_MAP_READ, &p3, &l2), DH_E_UNSUPPORTED);
+	expect("map: region 0 is DH_E_INVAL", mapped_len(ch, 0, DH_MAP_READ, &p3, &l2), DH_E_INVAL);
+	expect("map: flags 0 is DH_E_INVAL", mapped_len(ch, 1, 0, &p3, &l2), DH_E_INVAL);
+	expect("map: write without read is DH_E_INVAL", mapped_len(ch, 1, DH_MAP_WRITE, &p3, &l2), DH_E_INVAL);
+	expect("map: an unknown flag is DH_E_INVAL", mapped_len(ch, 1, 0x10 | DH_MAP_READ, &p3, &l2), DH_E_INVAL);
+	expect("map: NULL outputs are DH_E_INVAL", dh_map(conn, ch, 1, DH_MAP_READ, 0, 0, 0), DH_E_INVAL);
+	expect("map: a channel that does not exist is DH_E_HANDLE", mapped_len(ch + 1000, 1, DH_MAP_READ, &p3, &l2), DH_E_HANDLE);
+	expect("map: the connection queue has no regions: DH_E_HANDLE", mapped_len(0, 1, DH_MAP_READ, &p3, &l2), DH_E_HANDLE);
+	expect("map: a stale connection is DH_E_HANDLE", dh_map(conn + 1, ch, 1, DH_MAP_READ, &w[0], &w[1], &w[2]), DH_E_HANDLE);
+	expect("unmap: a region that is not mapped is DH_E_INVAL", dh_unmap(conn, ch, 2), DH_E_INVAL);
+	expect("doorbell port: a host-side emulator build gives DH_E_UNSUPPORTED", dh_doorbell_port(conn, ch, &w[0]), DH_E_UNSUPPORTED);
+	expect("doorbell port: NULL is DH_E_INVAL", dh_doorbell_port(conn, ch, 0), DH_E_INVAL);
+	expect("close", dh_test_rk_close(conn, ch), DH_OK);
+	expect("close: the provider gives the entry back", pstat_is(0, 0), 0);
+	expect("close: the provider's live channels are back to 0", pstat_is(2, 0), 0);
+	expect("close: the handle is gone on the client", dh_map(conn, ch, 1, DH_MAP_READ, &w[0], &w[1], &w[2]), DH_E_HANDLE);
+	expect("close: the client's mapping is gone", mapped((uint64_t)(uintptr_t)p, 1), 0);
+	// an entry shorter than promised
+	expect("a shorter entry than promised: the open is refused", dh_test_rk_open(conn, RK_SHORT, 16 * MiB, 0, 0, &ch), DH_E_PROVIDER);
+	expect("a shorter entry: the provider's channel is closed again", pstat_is(2, 0) + pstat_is(0, 0), 0);
+	expect("a shorter entry: nothing is left in the client", (entries() - ce0) + lag(refs() - cr0), 0);
+	// two doorbells each way; each woken only by its own
+	expect("open 1 MiB with rings", dh_test_rk_open(conn, 0, 1 * MiB, 3 * DH_REGION_UNIT + 68, 8, &ch), DH_OK);
+	dh_cchan *c = dh_cchan_enter(conn, ch);
+	struct wt a = WT(ch, 0, 3000000), b = WT(ch, 1, 3000000);
+	pthread_create(&a.th, 0, waiter, &a); pthread_create(&b.th, 0, waiter, &b);
+	nap_ms(100);
+	expect("two waiters: neither woke by itself", atomic_load(&a.done) + atomic_load(&b.done), 0);
+	dh_test_rk_ctl(conn, ch, RK_RING, 1, 0, 0);
+	expect("two waiters: the provider's bell 1 wakes the second waiter", wait_done(&b, 2000) && atomic_load(&b.r) == DH_OK, 1);
+	nap_ms(100);
+	expect("two waiters: and not the first", atomic_load(&a.done), 0);
+	dh_test_rk_ctl(conn, ch, RK_RING, 0, 0, 0);
+	expect("two waiters: the provider's bell 0 wakes the first", wait_done(&a, 2000) && atomic_load(&a.r) == DH_OK, 1);
+	pthread_join(a.th, 0); pthread_join(b.th, 0);
+	b = WT(ch, 1, 3000000); pthread_create(&b.th, 0, waiter, &b);
+	nap_ms(50);
+	expect("the client's bell 1 to the provider's: the provider's pong wakes our second bell", dh_cchan_ring(c, 1) == DH_OK && wait_done(&b, 2000) && atomic_load(&b.r) == DH_OK, 1);
+	pthread_join(b.th, 0);
+	expect("wait: a bell that does not exist is DH_E_UNSUPPORTED", dh_cchan_wait(c, 2, 0), DH_E_UNSUPPORTED);
+	expect("wait: nothing queued polls DH_E_TIMEOUT", dh_cchan_wait(c, 0, 0), DH_E_TIMEOUT);
+	long t0 = now_ms(); int rw = dh_cchan_wait(c, 0, 250000); long dt = now_ms() - t0;
+	expect("wait: 250 ms slices its timeout and still times out", rw, DH_E_TIMEOUT);
+	expect("wait: and took all of it", dt >= 245 && dt < 3000, 1);
+	// full queues never block the sender
+	kill(prov, SIGSTOP); // the provider's queues fill up
+	int bad = 0; t0 = now_ms();
+	for (int i = 0; i < 1000; i++) bad += dh_cchan_ring(c, i & 1) != DH_OK;
+	expect("a stopped provider: 1000 rings to its two full doorbells all give DH_OK", bad, 0);
+	expect("a stopped provider: and none blocked", now_ms() - t0 < 3000, 1);
+	kill(prov, SIGCONT);
+	bad = 0; t0 = now_ms();
+	for (int i = 0; i < 200; i++) bad += dh_test_rk_ctl(conn, ch, RK_RING, 0, 0, 0) != DH_OK; // the client never drains its bell 0 here
+	expect("a client that never drains: 200 rings of the provider give DH_OK", bad, 0);
+	expect("a client that never drains: and none blocked", now_ms() - t0 < 5000, 1);
+	dh_cchan_wait(c, 0, 0); dh_cchan_wait(c, 1, 0);
+	// rings at an offset inside a region, two processes, both directions, until many wraps
+	expect("rings: map", mapped_len(ch, 1, DH_MAP_READ | DH_MAP_WRITE, &p, &len), DH_OK);
+	expect("rings: the offset is not a multiple of 128", (3 * DH_REGION_UNIT + 68) % 128 != 0, 1);
+	struct ring_t rt = { c, p, 3 * DH_REGION_UNIT + 68, 8, 100000, 0 };
+	{ dh_ring x, y; uint32_t *h, *tl; void *d; uint64_t rec = 0; uint32_t k = 0; bad = 0; // lockstep: one record at a time, a wait for each echo
+		ring_ptrs(&rt, 0, &h, &tl, &d); bad += dh_ring_init(&x, DH_RING_PRODUCER, h, tl, d, rt.cap, RK_REC);
+		ring_ptrs(&rt, 1, &h, &tl, &d); bad += dh_ring_init(&y, DH_RING_CONSUMER, h, tl, d, rt.cap, RK_REC);
+		for (uint64_t i = 0; i < 5000 && !bad; i++) {
+			bad += dh_ring_push(&x, &i, 1, &k) || k != 1;
+			dh_cchan_ring(c, 0);
+			for (int tries = 0; tries < 4 && !bad; tries++) {
+				if (dh_ring_pop(&y, &rec, 1, &k)) { bad++; break; }
+				if (k) { dh_cchan_ring(c, 0); bad += rec != i; break; }
+				if (dh_cchan_wait(c, 0, 3000000)) { bad++; break; }
+			}
+			if (!k) bad++;
+		}
+		expect("rings: 5000 lockstep rounds, every record echoed in order, no lost wake-up", bad, 0);
+	}
+	// the lockstep part left the indices at 5000; start the streaming part with fresh rings: reopen
+	dh_unmap(conn, ch, 1);
+	dh_cchan_leave(c);
+	dh_test_rk_close(conn, ch);
+	expect("rings: reopen for the streaming run", dh_test_rk_open(conn, 0, 1 * MiB, 3 * DH_REGION_UNIT + 68, 8, &ch), DH_OK);
+	c = dh_cchan_enter(conn, ch); mapped_len(ch, 1, DH_MAP_READ | DH_MAP_WRITE, &p, &len);
+	rt = (struct ring_t){ c, p, 3 * DH_REGION_UNIT + 68, 8, 100000, 0 }; struct ring_t rt2 = rt;
+	pthread_t tp, tc; t0 = now_ms();
+	pthread_create(&tp, 0, producer, &rt); pthread_create(&tc, 0, consumer, &rt2);
+	pthread_join(tp, 0); pthread_join(tc, 0);
+	expect("rings: 100000 records in 8-record rings (12500 wraps), two threads, producer", rt.fail, 0);
+	expect("rings: consumer, in order, no wait timed out", rt2.fail, 0);
+	dh_unmap(conn, ch, 1);
+	// close during a wait, and during use
+	nap_ms(100); dh_cchan_wait(c, 0, 0); dh_cchan_wait(c, 1, 0); // bells left over from the run
+	a = WT(ch, 0, DH_WAIT_FOREVER); b = WT(ch, 1, DH_WAIT_FOREVER);
+	pthread_create(&a.th, 0, waiter, &a); pthread_create(&b.th, 0, waiter, &b);
+	nap_ms(100);
+	expect("close: both waiters are waiting", atomic_load(&a.done) + atomic_load(&b.done), 0);
+	mapped_len(ch, 1, DH_MAP_READ | DH_MAP_WRITE, &p, &len); // and this thread is inside a call (c) with the region mapped
+	expect("close: the provider closes the channel", dh_test_rk_close(conn, ch), DH_OK);
+	expect("close: the waiter on bell 0 gets DH_E_HANDLE", wait_done(&a, 3000) && atomic_load(&a.r) == DH_E_HANDLE, 1);
+	expect("close: the waiter on bell 1 gets DH_E_HANDLE", wait_done(&b, 3000) && atomic_load(&b.r) == DH_E_HANDLE, 1);
+	pthread_join(a.th, 0); pthread_join(b.th, 0);
+	expect("close: a call that holds a use still sees its region", mapped((uint64_t)(uintptr_t)p, 1), 1);
+	expect("close: and it is closing", dh_cchan_closing(c), 1);
+	expect("close: a new call is DH_E_HANDLE", dh_map(conn, ch, 1, DH_MAP_READ, &w[0], &w[1], &w[2]), DH_E_HANDLE);
+	p[len - 1] = 7; // memory-safe while the use is held (a sanitizer would report a use after free)
+	dh_cchan_leave(c);
+	expect("close: the last call out unmapped it", mapped((uint64_t)(uintptr_t)p, 1), 0);
+	expect("close: the provider is back to its baseline entries", pstat_is(0, pe0), pe0);
+	expect("close: references", pstat_le(1, pr0 + 2 + SLACK) <= pr0 + 2 + SLACK, 1);
+	expect("close: client entries and references", (entries() - ce0) + lag(refs() - cr0), 0);
+	// many rounds: open, map, use, unmap, close
+	uint32_t ch2 = 0; bad = 0; int pv1 = pstat(3);
+	for (int i = 0; i < 40; i++) {
+		if (dh_test_rk_open(conn, 0, 150 * MiB, 0, 0, &ch2)) { bad++; break; }
+		bad += mapped_len(ch2, 1, DH_MAP_READ | DH_MAP_WRITE, &p, &len) != DH_OK;
+		p[len - 1] = 1;
+		bad += dh_test_rk_ctl(conn, ch2, RK_READ, len - 1, 0, w) != DH_OK || w[0] != 1;
+		if (i & 1) dh_unmap(conn, ch2, 1);
+		bad += dh_test_rk_close(conn, ch2) != DH_OK;
+		bad += mapped((uint64_t)(uintptr_t)p, 1);
+	}
+	expect("40 rounds of 150 MiB: every step worked", bad, 0);
+	expect("40 rounds: the provider's entries are back", pstat_is(0, pe0), pe0);
+	expect("40 rounds: the provider's live channels are back", pstat_is(2, 0), 0);
+	expect("40 rounds: the provider's mapped memory is back (within 64 MiB)", pstat_le(3, pv1 + 64) <= pv1 + 64, 1);
+	expect("40 rounds: the provider's references are back", pstat_le(1, pr0 + 2 + SLACK) <= pr0 + 2 + SLACK, 1);
+	expect("40 rounds: the client's entries are back", entries(), ce0);
+	expect("40 rounds: the client's references are back", lag(refs() - cr0), 0);
+	expect("40 rounds: the provider lived", kill(prov, 0), 0);
+}
+
 static atomic_int freed;
 static void count_free(void *k) { atomic_fetch_add(&freed, 1); (void)k; }
 static mach_port_t extra_ref(mach_port_t e) { mach_port_mod_refs(T, e, MACH_PORT_RIGHT_SEND, 1); return e; } // the table takes a right of its own
@@ -648,9 +821,9 @@ int main(int argc, char **argv)
 {
 	const char *m = argc > 1 ? argv[1] : "";
 	setvbuf(stdout, 0, _IOLBF, 0);
-	if (!strcmp(m, "table") || !strcmp(m, "kill")) {
+	if (!strcmp(m, "cross") || !strcmp(m, "table") || !strcmp(m, "kill")) {
 		if (argc < 4 || start_provider(argv[2], argv[3])) { printf("FAIL the provider did not start\n"); printf("CASES %d\n", ncases + 1); return 1; }
-		if (!strcmp(m, "table")) table_cases(); else kill_cases();
+		if (!strcmp(m, "cross")) cross_cases(); else if (!strcmp(m, "table")) table_cases(); else kill_cases();
 		if (prov > 0) kill(prov, SIGKILL);
 		printf("CASES %d\n", ncases);
 		return fails != 0;
@@ -658,7 +831,7 @@ int main(int argc, char **argv)
 	if (!strcmp(m, "region")) region_cases();
 	else if (!strcmp(m, "cregion")) cregion_cases();
 	else if (!strcmp(m, "bell")) bell_cases();
-	else { fprintf(stderr, "usage: region_test region|cregion|bell|table|kill [PROVIDER LOG]\n"); return 2; }
+	else { fprintf(stderr, "usage: region_test region|cregion|bell|cross|table|kill [PROVIDER LOG]\n"); return 2; }
 	printf("CASES %d\n", ncases);
 	return fails != 0;
 }
