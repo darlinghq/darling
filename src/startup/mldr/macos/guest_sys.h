@@ -12,6 +12,7 @@ struct guest_sys {
 	uint64_t win_size;
 	bool use_gmem;
 	bool allow_shared_fixed;
+	bool vchroot; /* guest paths are mapped into the root given to guest_sys_set_root() */
 	uint64_t mmap_next;
 	uint64_t mmap_hi;
 	bool fds[256];
@@ -53,5 +54,13 @@ int guest_sys_kill(const struct guest_sys *gs, int32_t pid, int32_t sig, uint64_
 int guest_sys_fcntl_check(struct guest_sys *gs, uint64_t fd_arg, int cmd, uint64_t arg, const char *pc_name, uint64_t pc, int *out_fd, uint64_t *out_ret);
 int guest_sys_ioctl_check(const struct guest_sys *gs, uint64_t fd_arg, uint32_t cmd, const char *pc_name, uint64_t pc, int *out_fd);
 int guest_sys_mmap(struct guest_sys *gs, uint64_t addr, uint64_t len, uint64_t prot, uint64_t flags, int32_t fd, int64_t off, uint64_t *ret);
+
+/* --root and --vchroot. Every int result is 0 or an errno. The engines take each guest path through guest_sys_vpath()
+ * or guest_sys_vopen(), never through guest_sys_path(). */
+enum { GS_PATH_FOLLOW = 1, GS_PATH_DEV = 2, GS_PATH_NOTROOT = 4 }; /* follow a last link; let /dev/null through; not the root itself */
+int guest_sys_set_root(const char *dir);
+int guest_sys_enter_root(void); /* chdir into the root if the working folder is outside it */
+int guest_sys_vpath(const struct guest_sys *gs, uint64_t g, unsigned how, char *out, size_t cap);
+int guest_sys_vopen(struct guest_sys *gs, uint64_t dirfd_arg, uint64_t g, int flags, int mode, uint64_t *ret);
 
 #endif

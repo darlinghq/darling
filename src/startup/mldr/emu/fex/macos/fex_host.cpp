@@ -396,12 +396,9 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
     else { GuestMemAccess ma(a1, a2); n = read(fd, guest_ptr(a1, a2), a2); }
     if (n < 0) err = errno; else ret = n;
     break;
-  case kSysOpen: {
-    char path[1024];
-    if ((err = guest_sys_path(&g_sys, a0, path, sizeof path))) break;
-    err = guest_sys_open(&g_sys, path, static_cast<int>(a1), static_cast<mode_t>(a2), &ret);
+  case kSysOpen:
+    err = guest_sys_vopen(&g_sys, static_cast<uint32_t>(AT_FDCWD), a0, static_cast<int>(a1), static_cast<mode_t>(a2), &ret);
     break;
-  }
   case kSysClose:
     err = guest_sys_close(&g_sys, a0);
     break;
@@ -412,15 +409,14 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
   case kSysGetegid: ret = getegid(); break;
   case kSysGetppid: ret = getppid(); break;
   case kTrapSwtchPri: sched_yield(); break;
-  case kSysOpenat: {
-    char path[1024];
-    if ((err = guest_sys_path(&g_sys, a1, path, sizeof path))) break;
-    err = guest_sys_openat(&g_sys, a0, path, static_cast<int>(a2), static_cast<mode_t>(a3), &ret);
+  case kSysOpenat:
+    err = guest_sys_vopen(&g_sys, a0, a1, static_cast<int>(a2), static_cast<mode_t>(a3), &ret);
     break;
-  }
   case kSysUnlink: case kSysChdir: case kSysAccess: case kSysRmdir: {
     char path[1024];
-    if ((err = guest_sys_path(&g_sys, a0, path, sizeof path))) break;
+    const unsigned how = nr == kSysChdir ? GS_PATH_FOLLOW : nr == kSysAccess ? GS_PATH_FOLLOW | GS_PATH_DEV :
+                         nr == kSysRmdir ? GS_PATH_NOTROOT : 0;
+    if ((err = guest_sys_vpath(&g_sys, a0, how, path, sizeof path))) break;
     if (nr == kSysChdir) { err = guest_sys_chdir(path); break; }
     if (guest_sys_opens_dev_fd(path, AT_FDCWD, 0)) { err = EACCES; break; }
     const int r = nr == kSysUnlink ? unlink(path) :
@@ -430,22 +426,22 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
   }
   case kSysMkdir: {
     char path[1024];
-    if ((err = guest_sys_path(&g_sys, a0, path, sizeof path))) break;
+    if ((err = guest_sys_vpath(&g_sys, a0, 0, path, sizeof path))) break;
     if (guest_sys_opens_dev_fd(path, AT_FDCWD, 0)) { err = EACCES; break; }
     if (mkdir(path, static_cast<mode_t>(a1)) != 0) err = errno;
     break;
   }
   case kSysRename: {
     char from[1024], to[1024];
-    if ((err = guest_sys_path(&g_sys, a0, from, sizeof from)) ||
-        (err = guest_sys_path(&g_sys, a1, to, sizeof to))) break;
+    if ((err = guest_sys_vpath(&g_sys, a0, GS_PATH_NOTROOT, from, sizeof from)) ||
+        (err = guest_sys_vpath(&g_sys, a1, GS_PATH_NOTROOT, to, sizeof to))) break;
     if (guest_sys_opens_dev_fd(from, AT_FDCWD, 0) || guest_sys_opens_dev_fd(to, AT_FDCWD, 0)) { err = EACCES; break; }
     if (rename(from, to) != 0) err = errno;
     break;
   }
   case kSysReadlink: {
     char path[1024];
-    if ((err = guest_sys_path(&g_sys, a0, path, sizeof path))) break;
+    if ((err = guest_sys_vpath(&g_sys, a0, 0, path, sizeof path))) break;
     if (guest_sys_opens_dev_fd(path, AT_FDCWD, 0)) { err = EACCES; break; }
     if (!a2) {
       n = readlink(path, nullptr, 0);
@@ -529,7 +525,8 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
       break;
     }
     char path[1024];
-    if ((err = guest_sys_path(&g_sys, a0, path, sizeof path))) break;
+    const unsigned how = nr == kSysStat ? GS_PATH_FOLLOW | GS_PATH_DEV : GS_PATH_DEV;
+    if ((err = guest_sys_vpath(&g_sys, a0, how, path, sizeof path))) break;
     if (guest_sys_opens_dev_fd(path, AT_FDCWD, 0)) { err = EACCES; break; }
     if ((nr == kSysStat ? stat(path, &st) : lstat(path, &st)) != 0) err = errno; else err = put_stat(a1, st);
     break;
@@ -763,7 +760,7 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
         break;
       }
     } else {
-      if ((err = guest_sys_path(&g_sys, a0, path, sizeof path))) break;
+      if ((err = guest_sys_vpath(&g_sys, a0, GS_PATH_FOLLOW, path, sizeof path))) break;
       if (guest_sys_opens_dev_fd(path, AT_FDCWD, 0)) { err = EACCES; break; }
     }
     struct timeval tv[2];
@@ -2032,9 +2029,11 @@ uint64_t load_macho(const char* path) {
 int main(int argc, char** argv) {
   const char* image = nullptr;
   const char* mode = "x86_64";
+  const char* root = nullptr;
   int i = 1;
   for (; i < argc && argv[i][0] == '-' && argv[i][1] == '-'; i += 2) {
-    if (i + 1 >= argc) die("usage: fex_host [--mode i386|x86_64] [--libsystem DYLIB] [--dylib GUEST_PATH=HOST_PATH]... [--alarm SECONDS] IMAGE [GUEST ARGS...]");
+    if (strcmp(argv[i], "--vchroot") == 0) { g_sys.vchroot = true; --i; continue; } // takes no value, as dmac passes it
+    if (i + 1 >= argc) die("usage: fex_host [--mode i386|x86_64] [--libsystem DYLIB] [--dylib GUEST_PATH=HOST_PATH]... [--root DIR [--vchroot]] [--alarm SECONDS] IMAGE [GUEST ARGS...]");
     if (strcmp(argv[i], "--mode") == 0) {
       mode = argv[i + 1];
     } else if (strcmp(argv[i], "--libsystem") == 0) {
@@ -2042,6 +2041,9 @@ int main(int argc, char** argv) {
       g_libsystem = argv[i + 1];
     } else if (strcmp(argv[i], "--dylib") == 0) {
       parse_dylib_arg(argv[i + 1]);
+    } else if (strcmp(argv[i], "--root") == 0) {
+      if (root) die("duplicate --root");
+      root = argv[i + 1];
     } else if (strcmp(argv[i], "--alarm") == 0) {
       char* end = nullptr;
       unsigned long v = strtoul(argv[i + 1], &end, 10);
@@ -2056,8 +2058,13 @@ int main(int argc, char** argv) {
     g_gargc = argc - i;
     g_gargv = argv + i;
   }
-  if (!image || (strcmp(mode, "i386") != 0 && strcmp(mode, "x86_64") != 0)) die("usage: fex_host [--mode i386|x86_64] [--libsystem DYLIB] [--dylib GUEST_PATH=HOST_PATH]... [--alarm SECONDS] IMAGE [GUEST ARGS...]");
+  if (!image || (strcmp(mode, "i386") != 0 && strcmp(mode, "x86_64") != 0)) die("usage: fex_host [--mode i386|x86_64] [--libsystem DYLIB] [--dylib GUEST_PATH=HOST_PATH]... [--root DIR [--vchroot]] [--alarm SECONDS] IMAGE [GUEST ARGS...]");
   g_is32 = strcmp(mode, "i386") == 0;
+  if (g_sys.vchroot && !root) die("--vchroot needs --root");
+  if (root) {
+    int e = guest_sys_set_root(root);
+    if (e) die("--root %s: %s", root, strerror(e));
+  }
   const bool macho = is_macho(image);
   g_macho = macho;
   if (g_gargc > 1 && !macho) die("guest arguments are for Mach-O guests only");
@@ -2175,6 +2182,10 @@ int main(int argc, char** argv) {
   sigaction(SIGILL, &sa, nullptr);
   sigaction(SIGALRM, &sa, nullptr);
   alarm(g_alarm); // a runaway guest exits 70 instead of hanging
+  if (g_sys.vchroot) { // only now: --libsystem and --dylib are host paths, maybe relative ones
+    const int e = guest_sys_enter_root();
+    if (e) die("chdir into the root: %s", strerror(e));
+  }
 
   g_ctx->ExecuteThread(g_thread);
   die("guest stopped without exit");

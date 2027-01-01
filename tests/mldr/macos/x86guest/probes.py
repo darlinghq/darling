@@ -161,6 +161,7 @@ def run(edits, out):
     shutil.copytree(MLDR, os.path.join(d, "mldr"), ignore=lambda d, names: [n for n in names if os.path.isdir(os.path.join(d, n))])
     shutil.copy(os.path.join(FEXD, "fex_mem_emu.h"), d)  # fex_host.cpp includes it
     shutil.copytree(os.path.join(MLDR, "host"), os.path.join(d, "mldr", "host"))  # seam headers
+    shutil.copytree(os.path.join(MLDR, "libsystem"), os.path.join(d, "mldr", "libsystem"))  # the rule guest_sys.c includes
     shutil.copytree(LIBSYS, os.path.join(d, "libsystem"))
     paths = {"host": os.path.join(d, "fex_host.cpp"), "asm": os.path.join(d, "libsystem", "libsystem_x86_64.s"),
              "binder": os.path.join(d, "mldr", "binder.c"), "gsys": os.path.join(d, "mldr", "guest_sys.c")}

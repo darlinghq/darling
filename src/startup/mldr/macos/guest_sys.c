@@ -10,8 +10,19 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/param.h>
 #include <sys/stat.h>
 #include <unistd.h>
+
+/* The host side of the vchroot rule that libSystem uses too. */
+static int *v_err(void) { return &errno; }
+static int v_open_raw(const char *p, int f, unsigned int m) { return open(p, f, (mode_t)m); }
+static int v_close_raw(int fd) { return close(fd); }
+static int v_fcntl_raw(int fd, int cmd, unsigned long arg) { return fcntl(fd, cmd, arg); }
+static long v_readlink_raw(const char *p, char *b, unsigned long n) { return readlink(p, b, n); }
+static int v_lstat_raw(const char *p, void *st) { return lstat(p, (struct stat *)st); }
+#include "libsystem/vchroot_rule.h"
+_Static_assert(V_AT_FDCWD == AT_FDCWD && VCHROOT_MAX == MAXPATHLEN, "the rule's constants");
 
 bool guest_sys_in_window(const struct guest_sys *gs, uint64_t g, uint64_t len)
 {
@@ -267,4 +278,68 @@ int guest_sys_mmap(struct guest_sys *gs, uint64_t addr, uint64_t len, uint64_t p
 	if (r < 0) return r == GMEM_EWXUNION ? EACCES : (int)(-r);
 	*ret = at;
 	return 0;
+}
+
+/* F_GETPATH's spelling of an existing path: 0 or an errno. */
+static int canonical(const char *path, char out[VCHROOT_MAX])
+{
+	char real[PATH_MAX];
+	if (!realpath(path, real)) return errno;
+	const int fd = open(real, O_RDONLY | O_NONBLOCK);
+	if (fd < 0) return errno;
+	const int err = fcntl(fd, F_GETPATH, out) != 0 ? errno : 0;
+	close(fd);
+	return err;
+}
+
+int guest_sys_set_root(const char *dir)
+{
+	char canon[VCHROOT_MAX];
+	struct stat st;
+	const int err = canonical(dir, canon);
+	if (err) return err;
+	if (stat(canon, &st) != 0) return errno;
+	if (!S_ISDIR(st.st_mode)) return ENOTDIR;
+	return set_root(canon) != 0 ? EINVAL : 0;
+}
+
+int guest_sys_enter_root(void)
+{
+	char here[VCHROOT_MAX], guest[VCHROOT_MAX];
+	if (canonical(".", here) == 0 && v_unexpand(here, guest, sizeof guest) == 0) return 0;
+	return chdir(g_root) != 0 ? errno : 0;
+}
+
+/* The guest's path `raw` as the host path to use. Without vchroot it is `raw` itself. */
+static int map_path(const struct guest_sys *gs, const char *raw, int dirfd, unsigned how, char *out, size_t cap)
+{
+	if (!gs->vchroot || !raw[0]) return (size_t)snprintf(out, cap, "%s", raw) >= cap ? ENAMETOOLONG : 0;
+	/* refused both as the guest names it and as it comes out */
+	if (guest_sys_opens_dev_fd(raw, dirfd, 0)) return EACCES;
+	const int err = resolve_path(raw, (how & GS_PATH_FOLLOW) != 0, (how & GS_PATH_DEV) != 0, dirfd, out, cap);
+	if (err) return err;
+	if (guest_sys_opens_dev_fd(out, AT_FDCWD, 0)) return EACCES;
+	return (how & GS_PATH_NOTROOT) && strcmp(out, g_root) == 0 ? EBUSY : 0;
+}
+
+int guest_sys_vpath(const struct guest_sys *gs, uint64_t g, unsigned how, char *out, size_t cap)
+{
+	char raw[VCHROOT_MAX];
+	const int err = guest_sys_path(gs, g, raw, sizeof raw);
+	return err ? err : map_path(gs, raw, AT_FDCWD, how, out, cap);
+}
+
+int guest_sys_vopen(struct guest_sys *gs, uint64_t dirfd_arg, uint64_t g, int flags, int mode, uint64_t *ret)
+{
+	char raw[VCHROOT_MAX], path[VCHROOT_MAX];
+	int err, dirfd = AT_FDCWD;
+	if ((err = guest_sys_path(gs, g, raw, sizeof raw))) return err;
+	/* without vchroot guest_sys_openat() looks at the folder handle itself */
+	const int32_t at = (int32_t)dirfd_arg;
+	if (gs->vchroot && raw[0] != '/' && at != AT_FDCWD && (dirfd = guest_sys_host_fd(gs, (uint32_t)at, 0)) < 0) return EBADF;
+	const bool follow = !(flags & (O_NOFOLLOW | O_SYMLINK)) && (flags & (O_CREAT | O_EXCL)) != (O_CREAT | O_EXCL);
+	if ((err = map_path(gs, raw, dirfd, (follow ? GS_PATH_FOLLOW : 0) | GS_PATH_DEV, path, sizeof path))) return err;
+	/* the mapped path has no links left: refuse one that appears after the look at it */
+	if (gs->vchroot && !(flags & O_SYMLINK)) flags = (flags & ~O_NOFOLLOW) | O_NOFOLLOW_ANY;
+	return guest_sys_openat(gs, dirfd_arg, path, flags, mode, ret);
 }

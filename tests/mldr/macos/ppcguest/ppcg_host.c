@@ -154,7 +154,7 @@ static void *guest_ptr(uint64_t g, uint64_t len) { return guest_sys_ptr(&g_gs, g
 static bool guest_ok(uint64_t g, uint64_t len, unsigned access) { return guest_sys_ok(&g_gs, g, len, access); }
 static int host_fd(uint32_t fd, unsigned stdio) { return guest_sys_host_fd(&g_gs, fd, stdio); }
 static bool shares_stdio(uint32_t fd) { return guest_sys_shares_stdio(&g_gs, fd); }
-static int guest_path(uint32_t g, char *out, size_t cap) { return guest_sys_path(&g_gs, g, out, cap); }
+static int guest_path(uint32_t g, unsigned how, char *out, size_t cap) { return guest_sys_vpath(&g_gs, g, how, out, cap); }
 
 /* Host struct stat to the guest's 96-byte ppc struct stat (big endian, 32-bit inode); EOVERFLOW when the inode does not fit. */
 static int put_stat(uint32_t g, const struct stat *st)
@@ -238,10 +238,9 @@ static enum emu_ppc_next on_syscall(struct emu_ppc_cpu *cpu, uint32_t inst)
 		n = !a2 ? 0 : guest_ok(a1, a2, GMEM_PROT_WRITE) ? read(fd, guest_ptr(a1, a2), a2) : (errno = EFAULT, -1);
 		return n < 0 ? fail(cpu, errno) : succeed(cpu, (uint32_t)n);
 	case SYS_open: {
-		char path[1024];
 		uint64_t r = 0;
-		int err = guest_path(a0, path, sizeof path);
-		if (err || (err = guest_sys_open(&g_gs, path, (int)a1, (int)a2, &r))) return fail(cpu, err);
+		int err = guest_sys_vopen(&g_gs, (uint32_t)AT_FDCWD, a0, (int)a1, (int)a2, &r);
+		if (err) return fail(cpu, err);
 		return succeed(cpu, (uint32_t)r);
 	}
 	case SYS_close: {
@@ -260,15 +259,15 @@ static enum emu_ppc_next on_syscall(struct emu_ppc_cpu *cpu, uint32_t inst)
 		cpu->gpr[3] = 0;
 		return EMU_PPC_CONTINUE;
 	case SYS_openat: {
-		char path[1024];
 		uint64_t r = 0;
-		int err = guest_path(a1, path, sizeof path);
-		if (err || (err = guest_sys_openat(&g_gs, a0, path, (int)a2, (int)a3, &r))) return fail(cpu, err);
+		int err = guest_sys_vopen(&g_gs, a0, a1, (int)a2, (int)a3, &r);
+		if (err) return fail(cpu, err);
 		return succeed(cpu, (uint32_t)r);
 	}
 	case SYS_unlink: case SYS_chdir: case SYS_access: {
 		char path[1024];
-		int err = guest_path(a0, path, sizeof path);
+		const unsigned how = no == SYS_chdir ? GS_PATH_FOLLOW : no == SYS_access ? GS_PATH_FOLLOW | GS_PATH_DEV : 0;
+		int err = guest_path(a0, how, path, sizeof path);
 		if (err) return fail(cpu, err);
 		int r = no == SYS_unlink ? unlink(path) : no == SYS_chdir ? chdir(path) : access(path, (int)a1);
 		return r != 0 ? fail(cpu, errno) : succeed(cpu, 0);
@@ -311,7 +310,8 @@ static enum emu_ppc_next on_syscall(struct emu_ppc_cpu *cpu, uint32_t inst)
 			if (fstat(fd, &st) != 0) return fail(cpu, errno);
 		} else {
 			char path[1024];
-			if ((err = guest_path(a0, path, sizeof path))) return fail(cpu, err);
+			const unsigned how = no == SYS_stat_ppc ? GS_PATH_FOLLOW | GS_PATH_DEV : GS_PATH_DEV;
+			if ((err = guest_path(a0, how, path, sizeof path))) return fail(cpu, err);
 			if ((no == SYS_stat_ppc ? stat(path, &st) : lstat(path, &st)) != 0) return fail(cpu, errno);
 		}
 		return (err = put_stat(a1, &st)) ? fail(cpu, err) : succeed(cpu, 0);
@@ -334,7 +334,7 @@ static enum emu_ppc_next on_syscall(struct emu_ppc_cpu *cpu, uint32_t inst)
 	}
 	case SYS_readlink: {
 		char path[1024];
-		int err = guest_path(a0, path, sizeof path);
+		int err = guest_path(a0, 0, path, sizeof path);
 		if (err) return fail(cpu, err);
 		if (a2 && (a2 > WINDOW_SIZE - (uint64_t)a1 || !guest_ok(a1, a2, GMEM_PROT_WRITE))) return fail(cpu, EFAULT);
 		n = readlink(path, a2 ? guest_ptr(a1, a2) : NULL, a2);
@@ -345,12 +345,12 @@ static enum emu_ppc_next on_syscall(struct emu_ppc_cpu *cpu, uint32_t inst)
 	case SYS_rename: {
 		char oldp[1024], newp[1024];
 		int err;
-		if ((err = guest_path(a0, oldp, sizeof oldp)) || (err = guest_path(a1, newp, sizeof newp))) return fail(cpu, err);
+		if ((err = guest_path(a0, GS_PATH_NOTROOT, oldp, sizeof oldp)) || (err = guest_path(a1, GS_PATH_NOTROOT, newp, sizeof newp))) return fail(cpu, err);
 		return rename(oldp, newp) != 0 ? fail(cpu, errno) : succeed(cpu, 0);
 	}
 	case SYS_mkdir: case SYS_rmdir: {
 		char path[1024];
-		int err = guest_path(a0, path, sizeof path);
+		int err = guest_path(a0, no == SYS_rmdir ? GS_PATH_NOTROOT : 0, path, sizeof path);
 		if (err) return fail(cpu, err);
 		int r = no == SYS_mkdir ? mkdir(path, (mode_t)a1) : rmdir(path);
 		return r != 0 ? fail(cpu, errno) : succeed(cpu, 0);
@@ -675,14 +675,19 @@ static uint32_t load_macho(const char *path, uint32_t *sp)
 
 int main(int argc, char **argv)
 {
+	const char *root = NULL;
 	int i = 1;
 	for (; i < argc && argv[i][0] == '-' && argv[i][1] == '-'; i += 2) {
-		if (i + 1 >= argc) die("usage: ppcg_host [--libsystem DYLIB] [--dylib GUEST_PATH=HOST_PATH]... [--alarm SECONDS] IMAGE [GUEST ARGS...]");
+		if (strcmp(argv[i], "--vchroot") == 0) { g_gs.vchroot = true; --i; continue; } /* takes no value, as dmac passes it */
+		if (i + 1 >= argc) die("usage: ppcg_host [--libsystem DYLIB] [--dylib GUEST_PATH=HOST_PATH]... [--root DIR [--vchroot]] [--alarm SECONDS] IMAGE [GUEST ARGS...]");
 		if (strcmp(argv[i], "--libsystem") == 0) {
 			add_dylib_map("/usr/lib/libSystem.B.dylib", argv[i + 1], true);
 			g_libsystem = argv[i + 1];
 		} else if (strcmp(argv[i], "--dylib") == 0) {
 			parse_dylib_arg(argv[i + 1]);
+		} else if (strcmp(argv[i], "--root") == 0) {
+			if (root) die("duplicate --root");
+			root = argv[i + 1];
 		} else if (strcmp(argv[i], "--alarm") == 0) {
 			char *end = NULL;
 			unsigned long v = strtoul(argv[i + 1], &end, 10);
@@ -692,9 +697,14 @@ int main(int argc, char **argv)
 			die("unknown option %s", argv[i]);
 		}
 	}
-	if (i >= argc) die("usage: ppcg_host [--libsystem DYLIB] [--dylib GUEST_PATH=HOST_PATH]... [--alarm SECONDS] IMAGE [GUEST ARGS...]");
+	if (i >= argc) die("usage: ppcg_host [--libsystem DYLIB] [--dylib GUEST_PATH=HOST_PATH]... [--root DIR [--vchroot]] [--alarm SECONDS] IMAGE [GUEST ARGS...]");
 	g_gargc = argc - i;
 	g_gargv = argv + i;
+	if (g_gs.vchroot && !root) die("--vchroot needs --root");
+	if (root) {
+		int e = guest_sys_set_root(root);
+		if (e) die("--root %s: %s", root, strerror(e));
+	}
 	int translated = 0;
 	size_t tsz = sizeof translated;
 	if (sysctlbyname("sysctl.proc_translated", &translated, &tsz, NULL, 0) != 0) translated = 0;
@@ -715,6 +725,10 @@ int main(int argc, char **argv)
 	sa.sa_handler = on_alarm;
 	sigaction(SIGALRM, &sa, NULL);
 	alarm(g_alarm);
+	if (g_gs.vchroot) { /* only now: --libsystem and --dylib are host paths, maybe relative ones */
+		const int e = guest_sys_enter_root();
+		if (e) die("chdir into the root: %s", strerror(e));
+	}
 	static const struct emu_ppc_host_ops ops = { on_syscall, on_exception, on_time_base, on_interrupt };
 	darwin_ppc_run((uintptr_t)g_gs.win, &cpu, &ops);
 	die("guest stopped without exit");

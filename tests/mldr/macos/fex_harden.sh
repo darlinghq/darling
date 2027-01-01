@@ -322,6 +322,7 @@ MA_OBJ="$MUT_ROOT/mut_in_window_obj"
 mkdir -p "$MA_MLDR"
 cp "$MLDR"/*.c "$MLDR"/*.h "$MA_MLDR/"
 cp -R "$MLDR/host" "$MA_MLDR/host"
+cp -R "$MLDR/libsystem" "$MA_MLDR/" # guest_sys.c includes the rule from it
 mutate_file "$MLDR/guest_sys.c" "$MA_MLDR/guest_sys.c" \
 	'if (i > UINT64_MAX - g || !guest_sys_in_window(gs, g + i, 1)) return EFAULT;' \
 	'/* mutated */'
@@ -337,6 +338,7 @@ MB_OBJ="$MUT_ROOT/mut_dir_prefix_obj"
 mkdir -p "$MB_MLDR"
 cp "$MLDR"/*.c "$MLDR"/*.h "$MB_MLDR/"
 cp -R "$MLDR/host" "$MB_MLDR/host"
+cp -R "$MLDR/libsystem" "$MB_MLDR/" # guest_sys.c includes the rule from it
 mutate_file "$MLDR/guest_sys.c" "$MB_MLDR/guest_sys.c" \
 	'	for (size_t plen = n; plen > 0;) {
 		snprintf(pre, sizeof pre, "%.*s", (int)plen, path);
@@ -364,6 +366,7 @@ chdir_mut() { # NAME OLD NEW EXPECT_RC ARGS...
 	mkdir -p "$mdir"
 	cp "$MLDR"/*.c "$MLDR"/*.h "$mdir/"
 	cp -R "$MLDR/host" "$mdir/host"
+	cp -R "$MLDR/libsystem" "$mdir/" # guest_sys.c includes the rule from it
 	mutate_file "$MLDR/guest_sys.c" "$mdir/guest_sys.c" "$old" "$new"
 	build_host "$mdir" "$FEX_DIR/fex_host.cpp" "$mdir/obj" "$mdir/fex_host" || fail "mutation $name build failed"
 	dir_case "$mdir/fex_host" "$want" "$@"
@@ -388,9 +391,9 @@ check_fex_mut() { # NAME OLD NEW OP P1 [P2]
 }
 
 check_fex_mut devfd_utimes \
-	'      if ((err = guest_sys_path(&g_sys, a0, path, sizeof path))) break;
+	'      if ((err = guest_sys_vpath(&g_sys, a0, GS_PATH_FOLLOW, path, sizeof path))) break;
       if (guest_sys_opens_dev_fd(path, AT_FDCWD, 0)) { err = EACCES; break; }' \
-	'      if ((err = guest_sys_path(&g_sys, a0, path, sizeof path))) break;' \
+	'      if ((err = guest_sys_vpath(&g_sys, a0, GS_PATH_FOLLOW, path, sizeof path))) break;' \
 	utimes /dev/fd/0
 
 check_fex_mut devfd_stat \
@@ -449,6 +452,7 @@ TM="$MUT_ROOT/trusting_mapper"
 mkdir -p "$TM"
 cp "$MLDR"/*.c "$MLDR"/*.h "$TM/"
 cp -R "$MLDR/host" "$TM/host"
+cp -R "$MLDR/libsystem" "$TM/" # guest_sys.c includes the rule from it
 mutate_file "$MLDR/macho_map.c" "$TM/macho_map.c" \
 	'if ((uint64_t)(end - p) < sizeof(struct lc)) macho_die("truncated load command");' \
 	'if ((uint64_t)(end - p) < sizeof(struct lc)) break;'
