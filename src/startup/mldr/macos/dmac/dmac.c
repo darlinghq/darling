@@ -157,18 +157,22 @@ static int holds_home(const struct stat *dir, const char *home, char *why, size_
 	return r;
 }
 
-// The home folder of this user's account, into HOME. Returns 1 when it is known, 0 when the database has no entry, or the error
-// number of a lookup that failed (a buffer that is too small is retried with a larger one).
+// The home folder of this user's account, into HOME. Returns 0 when it is known, -1 when there is no usable account (the database has
+// no entry, or the entry's home folder is empty or not an absolute path), or the error number of a lookup that failed, also a home
+// folder that does not fit (a buffer that is too small is retried with a larger one).
 static int account_home(char *home, size_t sz)
 {
 	for (size_t n = 4096; n <= (size_t)1 << 20; n *= 4) {
 		struct passwd pw, *res = NULL;
 		char *buf = malloc(n);
+		int rc;
 		if (!buf) return ENOMEM;
-		int rc = getpwuid_r(getuid(), &pw, buf, n, &res);
-		if (rc == 0 && res) snprintf(home, sz, "%s", res->pw_dir ? res->pw_dir : "");
+		if ((rc = getpwuid_r(getuid(), &pw, buf, n, &res)) == 0) {
+			if (!res || !res->pw_dir || res->pw_dir[0] != '/') rc = -1;
+			else if (snprintf(home, sz, "%s", res->pw_dir) >= (int)sz) rc = ENAMETOOLONG;
+		}
 		free(buf);
-		if (rc != ERANGE) return rc ? rc : res ? 1 : 0;
+		if (rc != ERANGE) return rc;
 	}
 	return ERANGE;
 }
@@ -186,15 +190,15 @@ static int check_prefix(const char *given, const char *root, char *real, char *m
 	if (stat(real, &st) != 0 || !S_ISDIR(st.st_mode)) return snprintf(msg, sz, "--prefix %s is not a folder", real), 1;
 	known = account_home(acct, sizeof acct);
 	for (int k = 0; k < 2; k++) {
-		int r = holds_home(&st, k ? (known == 1 ? acct : NULL) : getenv("HOME"), why, sizeof why);
+		int r = holds_home(&st, k ? (known == 0 ? acct : NULL) : getenv("HOME"), why, sizeof why);
 		if (r == 1) return snprintf(msg, sz, "--prefix %s is a home folder or holds one; use a folder inside it", real), 1;
 		if (r < 0) return snprintf(msg, sz, "--prefix %s: cannot check it against the home folder: %s", real, why), 1;
 	}
 	// Without the account (below machsrv the host's database cannot be asked) only HOME protects the home folder. A prefix that has
 	// all its account files needs no account and was checked at its first start; one that lacks a file cannot be written without it.
-	if (known != 1) {
+	if (known != 0) {
 		const char *missing = pfx_missing_account_file(real);
-		if (missing) return snprintf(msg, sz, "--prefix %s: the lookup of the account of uid %u %s and the prefix has no %s", real, (unsigned)getuid(), known ? strerror(known) : "found no entry", missing), 1;
+		if (missing) return snprintf(msg, sz, "--prefix %s: the lookup of the account of uid %u %s and the prefix has no %s", real, (unsigned)getuid(), known > 0 ? strerror(known) : "found no usable entry", missing), 1;
 	}
 	if (root && (!realpath(root, other) || strcmp(other, real) != 0))
 		return snprintf(msg, sz, "--prefix %s and --root %s are different folders", real, root), 1;

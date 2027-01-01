@@ -268,14 +268,18 @@ FAILS="$(seam eio '#define getpwuid_r seam_getpwuid_r
 static int seam_getpwuid_r(uid_t u, struct passwd *pw, char *b, size_t n, struct passwd **res) { (void)u; (void)pw; (void)b; (void)n; *res = NULL; return 5; }')"
 EMPTY="$(seam empty '#define getpwuid_r seam_getpwuid_r
 static int seam_getpwuid_r(uid_t u, struct passwd *pw, char *b, size_t n, struct passwd **res) { (void)u; (void)pw; (void)b; (void)n; *res = NULL; return 0; }')"
+PERM="$(seam eperm '#define getpwuid_r seam_getpwuid_r
+static int seam_getpwuid_r(uid_t u, struct passwd *pw, char *b, size_t n, struct passwd **res) { (void)u; (void)pw; (void)b; (void)n; *res = NULL; return 1; }')"
+NOHOME="$(seam nohome '#define getpwuid_r seam_getpwuid_r
+static int seam_getpwuid_r(uid_t u, struct passwd *pw, char *b, size_t n, struct passwd **res) { (void)u; (void)n; pw->pw_dir = b; b[0] = 0; *res = pw; return 0; }')"
 ROOT="$(seam root '#define geteuid seam_geteuid
 static __attribute__((unused)) uid_t seam_geteuid(void) { return 0; }')"
-if [ -z "$RANGE" ] || [ -z "$FAILS" ] || [ -z "$EMPTY" ] || [ -z "$ROOT" ]; then fail "a seam copy of dmac did not build"
+if [ -z "$PERM" ] || [ -z "$NOHOME" ] || [ -z "$RANGE" ] || [ -z "$FAILS" ] || [ -z "$EMPTY" ] || [ -z "$ROOT" ]; then fail "a seam copy of dmac did not build"
 else
 	# ERANGE and then success is a normal lookup: the account's home ($H, with another HOME) is still refused, and a plain folder starts
 	ENGINES_DIR="$E" NEGHOME="$S/absent" NEGDMAC="$RANGE" neg "the account lookup is retried after ERANGE, its home is refused" 64 "$H is a home folder" --prefix "$H" "$N"
 	P="$(fresh seam-range)"; mkcomplete "$P"; GODMAC="$RANGE" go --prefix "$P" "$N"; started "a lookup that needs a second try starts a complete prefix" "launch|--root|$P|$L|$N"
-	for w in FAILS:"the lookup fails" EMPTY:"the lookup finds no entry"; do
+	for w in FAILS:"the lookup fails" EMPTY:"the lookup finds no entry" PERM:"the lookup fails with EPERM" NOHOME:"the entry has an empty home folder"; do
 		var="${w%%:*}" what="${w#*:}"; bin="${!var}"
 		P="$(fresh seam-complete)"; mkcomplete "$P"; tree "$P" > "$S/tree-sc"; GODMAC="$bin" go --prefix "$P" "$N"
 		started "$what and the prefix is complete: it starts" "launch|--root|$P|$L|$N"

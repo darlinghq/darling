@@ -125,6 +125,7 @@ PROBES = [
     ("prefix: a home folder that cannot be resolved is no home", NAMED("HOME that cannot be resolved"), ("if (errno == ENOENT || errno == ENOTDIR) return 0;", "return 0;"), "prefix_start.sh"),
     ("prefix: the account lookup is not retried after ERANGE", NAMED("the account lookup is retried after ERANGE, its home is refused"), ("n <= (size_t)1 << 20; n *= 4", "n <= 4096; n *= 4"), "prefix_start.sh"),
     ("prefix: an incomplete prefix goes on without an account", NAMED("the lookup fails and the prefix lacks a file: refused"), ("if (missing) return snprintf(", "if (0) return snprintf("), "prefix_start.sh"),
+    ("prefix: a lookup that fails with EPERM counts as a known account", NAMED("the lookup fails with EPERM and the prefix lacks a file: refused"), ("if (known != 0) {", "if (known != 0 && known != 1) {"), "prefix_start.sh"),
     ("prefix: a complete prefix is refused without an account", NAMED("the lookup fails and the prefix is complete: it starts"), ("const char *missing = pfx_missing_account_file(real);", 'const char *missing = "group";'), "prefix_start.sh"),
     ("prefix: an effective uid of 0 not refused", NAMED("an effective uid of 0 refuses --prefix"), ("if (geteuid() == 0) return snprintf(", "if (0) return snprintf("), "prefix_start.sh"),
     ("bplist shorter than header and trailer accepted", None, ("n < 8 + 32 ||", ""), "bundle.sh", "dmac_bundle.c"),
