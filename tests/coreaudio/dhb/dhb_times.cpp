@@ -191,8 +191,8 @@ static void line()
 		const AudioDeviceIOProcID ia = mk(w, a), ib = mk(w, b);
 		w.dev()->start(ia, nullptr, 0);
 		waitFor([&] { return hasTime(w); });
-		sleepMs(400);
-		cur(w); // the line is at 400 ms
+		sleepMs(1000);
+		const double before = cur(w).mSampleTime; // the line is far ahead (the fake runs slow: about 34000 after a second)
 		DHGetHooks().timeGapMs = 150;
 		OSStatus rc = 99;
 		std::thread t([&] { AudioTimeStamp x; rc = w.dev()->getCurrentTime(&x); });
@@ -203,7 +203,7 @@ static void line()
 		t.join();
 		waitFor([&] { return b.calls > 3; });
 		CHECK("a reading across a stop and a start is not kept", rc, kAudioHardwareNotRunningError);
-		CHECK("the restarted device has its own time, not the old line", cur(w).mSampleTime < 48000 * 0.3, 1);
+		CHECK("the restarted device has its own time, not the old line", before > 48000 * 0.5 && cur(w).mSampleTime < before * 0.5, 1);
 		w.dev()->stop(ib);
 	}
 }

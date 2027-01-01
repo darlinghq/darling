@@ -166,7 +166,10 @@ struct Fake
 	{
 		while (!quit)
 		{
-			std::this_thread::sleep_for(std::chrono::microseconds(uint64_t(period) * 1000000u / rate));
+			uint32_t p, r;
+			{ std::lock_guard<std::mutex> g(mu); p = period; r = rate; } // a test changes them under mu
+			if (!p || !r) { std::this_thread::sleep_for(std::chrono::milliseconds(1)); continue; }
+			std::this_thread::sleep_for(std::chrono::microseconds(uint64_t(p) * 1000000u / r));
 			std::lock_guard<std::mutex> g(mu);
 			if (!autoPlay || (mode & DH_MODE_OFFSCREEN)) continue;
 			for (auto &c : ch) if (c.second.open) block(c.second);
@@ -180,7 +183,7 @@ struct Fake
 		Chan &k = ch[c];
 		const uint32_t take = std::min<uint32_t>(n, uint32_t(k.written - k.consumed));
 		k.consumed += take; k.devFrames += n;
-		k.pubFrames = k.devFrames; k.pubConsumed = k.consumed; k.ticks = k.devFrames * 1000000000ull / k.rate;
+		k.pubFrames = k.devFrames; k.pubConsumed = k.consumed; k.ticks = k.rate ? k.devFrames * 1000000000ull / k.rate : 0; // a scripted rate may be 0
 		cv.notify_all();
 		return take;
 	}
