@@ -132,6 +132,30 @@ DARLING_STUB_SUBCLASS(HUWallpaperPickerViewController, HUTableViewController)
 DARLING_STUB_CLASS_OF(HUWallpaperThumbnailCell, UITableViewCell)
 DARLING_STUB_CLASS_OF(HUWallpaperView, UIImageView)
 
+// Home sends this initializer when it starts, and its window was black while the answer was nil. That this view is
+// what should cover the black one is inferred from that and from its name, not seen. Without HomeKit there is
+// nothing to put on it, so it says so. The argument types are a GUESS from the selector's name.
+@implementation HUWallpaperView (DarlingUnavailable)
+
+- (instancetype)initWithFrame:(CGRect)frame parentViewController:(UIViewController *)parent
+{
+	if ((self = [self initWithFrame:frame])) {
+		self.backgroundColor = [UIColor systemBackgroundColor];
+		self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+		UILabel *label = [[UILabel alloc] initWithFrame:self.bounds];
+		label.text = @"Home is not available in Darling.";
+		label.textColor = [UIColor labelColor];
+		label.textAlignment = NSTextAlignmentCenter;
+		label.numberOfLines = 0;
+		label.autoresizingMask = self.autoresizingMask;
+		[self addSubview:label];
+		[label release];
+	}
+	return self;
+}
+
+@end
+
 /* QUIRK: private +[UIColor hf_keyColor] returns systemOrangeColor.
  * Evidence: Darling arm64 runtime observation (macOS 26 binary, no shared cache;
  * not yet directly measured on macOS 26). Category placement (HomeUI vs Home) and

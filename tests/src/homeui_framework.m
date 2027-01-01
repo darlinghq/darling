@@ -168,6 +168,42 @@ static void testCategories(void)
 }
 #endif
 
+#ifdef DARLING
+// Ours only: the view that Home puts behind its window says that Home is not available.
+@interface NSObject (HomeUITest)
+- (id)initWithFrame:(CGRect)frame parentViewController:(id)parent;
+- (id)backgroundColor;
+- (NSArray *)subviews;
+- (NSString *)text;
+- (CGRect)frame;
+- (void)setFrame:(CGRect)frame;
++ (id)traitCollectionWithUserInterfaceStyle:(NSInteger)style;
+- (id)resolvedColorWithTraitCollection:(id)traits;
+- (BOOL)getRed:(CGFloat *)red green:(CGFloat *)green blue:(CGFloat *)blue alpha:(CGFloat *)alpha;
+@end
+
+static void testUnavailable(void)
+{
+	// from a zero frame, as a caller that lays out later would make it
+	id view = [[objc_getClass("HUWallpaperView") alloc] initWithFrame:CGRectMake(0, 0, 0, 0) parentViewController:nil];
+	expect(view != nil && [view backgroundColor] != nil && [[view subviews] count] == 1, "HUWallpaperView is a view with a colour and a label");
+	id label = [[view subviews] firstObject];
+	expect([[label text] isEqualToString:@"Home is not available in Darling."], "HUWallpaperView text");
+	[view setFrame:CGRectMake(0, 0, 800, 600)];
+	CGRect frame = [label frame];
+	expect(frame.origin.x == 0 && frame.origin.y == 0 && frame.size.width == 800 && frame.size.height == 600, "HUWallpaperView label fills the view after a resize");
+	// UIUserInterfaceStyleLight and Dark
+	CGFloat red[2] = { -1, -1 }, green, blue, alpha;
+	for (int i = 0; i < 2; i++) {
+		id traits = [objc_getClass("UITraitCollection") traitCollectionWithUserInterfaceStyle:i + 1];
+		expect([[[view backgroundColor] resolvedColorWithTraitCollection:traits] getRed:&red[i] green:&green blue:&blue alpha:&alpha] && alpha == 1,
+		    "HUWallpaperView background is opaque");
+	}
+	expect(red[0] > red[1], "HUWallpaperView background follows the style");
+	[view release];
+}
+#endif
+
 int main(void)
 {
 	setvbuf(stdout, NULL, _IONBF, 0);
@@ -182,6 +218,7 @@ int main(void)
 		testSizes();
 #ifdef DARLING
 		testCategories();
+		testUnavailable();
 #endif
 	}
 	puts(failures ? "FAILED" : "PASS");
