@@ -176,6 +176,11 @@ static void alt_stack_kept(void)
 	stack_t now;
 	sigaltstack(NULL, &now);
 	check(!(now.ss_flags & SS_ONSTACK), "outside a handler the thread is not on its alternate stack after a guest fault");
+	// the same for a fault inside one of the engine's guarded calls (here the stores at create, the block of low memory not mapped)
+	dirty_stack();
+	check(make(UNMAPPED) == NULL, "create with an unmapped block of low memory is NULL");
+	sigaltstack(NULL, &now);
+	check(!(now.ss_flags & SS_ONSTACK), "outside a handler the thread is not on its alternate stack after a fault in a guarded call");
 	struct sigaction sa;
 	memset(&sa, 0, sizeof(sa));
 	sa.sa_handler = alt_handler;

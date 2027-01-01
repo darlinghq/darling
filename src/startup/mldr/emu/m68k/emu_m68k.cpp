@@ -122,7 +122,8 @@ bool Touches(uint32_t a, size_t n, uint32_t at)
 // On Darwin (arm64) sigsetjmp does not record whether the thread is on its alternate signal stack: siglongjmp reads that flag from the
 // word after the mask in the buffer, which sigsetjmp never writes, and calls sigaltstack's reset or set by its low bit. A buffer
 // that is not zeroed first therefore leaves the thread "on" its alternate stack after a guest fault, or not, by what the stack held
-// (found by a test that passed or failed with an unrelated fprintf before it). So: zero the buffer, and save the mask (1).
+// (measured on macOS 26.1, build 25B78, arm64: siglongjmp is libsystem_platform's, it passes that word to _sigunaltstack whose low bit picks
+// the set or the reset; a test that passed or failed with an unrelated fprintf before it showed it). So: zero the buffer, and save the mask (1).
 struct Guard
 {
 	sigjmp_buf jump;
