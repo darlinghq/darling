@@ -61,6 +61,21 @@ static DPSetting *Identity(NSString *key, NSString *title, NSString *help, NSStr
         @[ NSLocalizedString(@"Inside the main window", nil), NSLocalizedString(@"Inside each window", nil), NSLocalizedString(@"On the screen", nil), NSLocalizedString(@"Automatic", nil) ]);
 }
 
+// How AppKit draws the standard controls: for every application, or with one more choice for a single application, which can
+// keep the standard look while the others have the rounded one.
++ (DPSetting *)controlLookSettingForApplication:(BOOL)application
+{
+    NSString *standard = NSLocalizedString(@"Standard (macOS Mojave)", nil), *rounded = NSLocalizedString(@"Rounded (macOS 27)", nil);
+    DPSetting *s = Choice(@"DarlingControlLook", kAppKit, DPScopeUser,
+        NSLocalizedString(@"Look of the controls", nil),
+        NSLocalizedString(@"How buttons, fields, sliders, tabs and the other controls of applications look: as in macOS Mojave, or rounder and flatter, as in macOS 27. Both have a light and a dark version. Applications that draw their own controls are not affected. A change applies to applications started afterwards.", nil),
+        standard,
+        application ? @[ @"standard", @"rounded" ] : @[ @"rounded" ],
+        application ? @[ standard, rounded ] : @[ rounded ]);
+    s.defaultTitle = standard;
+    return s;
+}
+
 + (DPSetting *)terminateSetting
 {
     return Bool(@"TerminateAfterLastWindowClosed", kAppKit, DPScopeUser,
@@ -156,6 +171,7 @@ static DPSetting *Identity(NSString *key, NSString *title, NSString *help, NSStr
     return @[
         [self terminateSetting],
         [self menuBarStyleSetting],
+        [self controlLookSettingForApplication:YES],
         Bool(@"DesktopFileChooser", kAppKit, DPScopeUser, NSLocalizedString(@"Desktop file chooser", nil), nil, NSLocalizedString(@"Off", nil)),
         Bool(@"CAMetalLayerForceOpenGL", @"org.darlinghq.QuartzCore", DPScopeUser, NSLocalizedString(@"Metal layers through OpenGL", nil), nil, NSLocalizedString(@"Off", nil)),
     ];
@@ -209,6 +225,7 @@ static DPSetting *Identity(NSString *key, NSString *title, NSString *help, NSStr
                    NSLocalizedString(@"compositor", nil),
                    @[ @"client" ], @[ NSLocalizedString(@"Drawn by the application", nil) ]),
             scale,
+            [self controlLookSettingForApplication:NO],
             [self menuBarStyleSetting],
         ];
         [list addObject:section];

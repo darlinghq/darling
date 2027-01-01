@@ -517,7 +517,7 @@ static uint16_t queue(struct iigs_invocation *call)
 }
 
 /* The limits have signs, except a least one that is positive with a greatest one that is negative (Technical Note 26). */
-static uint16_t between(uint16_t place, const uint16_t *limits)
+uint16_t iigs_mouse_between(uint16_t place, const uint16_t *limits)
 {
 	int32_t low = (int16_t)limits[0], high = (int16_t)limits[1], at = (int16_t)place;
 	if (low >= 0 && high < 0) {
@@ -534,6 +534,19 @@ static void clamp(struct iigs_tools *tools, struct iigs_memory *memory, bool abs
 		publish_clamps(memory, absolute ? ABSOLUTE_CLAMPS : MOUSE_CLAMPS, limits);
 }
 
+/* GUESS: the interrupt that runs the heartbeat is on from then on. GetTick (Toolbox Reference 1, chapter 14) only says that the heartbeat
+ * handler is there while the Event Manager is active.
+ */
+void iigs_misc_start_events(struct iigs_tools *tools, struct iigs_memory *memory, const uint16_t limits[4])
+{
+	clamp(tools, memory, false, limits);
+	clamp(tools, memory, true, limits);
+	if (!(tools->interrupts & VBL_INTERRUPTS)) {
+		tools->interrupts |= VBL_INTERRUPTS;
+		tools->heartbeat_tick = host_ticks(tools);
+	}
+}
+
 /* The bits of figure 14-2: the button, the button at the last reading, and a movement since then. No interrupt comes from the mouse. */
 static uint16_t read_mouse(struct iigs_invocation *call)
 {
@@ -542,8 +555,8 @@ static uint16_t read_mouse(struct iigs_invocation *call)
 	uint16_t x = 0, y = 0;
 	if (!tools->host.mouse || !tools->host.mouse(tools->host.context, &x, &y, &down))
 		return serve ? 0 : DISCONNECTED;
-	x = between(x, tools->mouse_clamp);
-	y = between(y, tools->mouse_clamp + 2);
+	x = iigs_mouse_between(x, tools->mouse_clamp);
+	y = iigs_mouse_between(y, tools->mouse_clamp + 2);
 	unsigned status = (down ? 0x80u : 0) | (tools->mouse.down ? 0x40u : 0) | (x != tools->mouse.x || y != tools->mouse.y ? 0x20u : 0);
 	if (serve) {
 		call->value = status;

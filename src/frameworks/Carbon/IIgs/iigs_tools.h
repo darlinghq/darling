@@ -82,6 +82,8 @@ struct iigs_tools_host {
 /* battery is an image of the 256 bytes of battery RAM, or NULL. The state belongs in the dispatcher's tools. */
 struct iigs_tools *iigs_tools_create(struct iigs_tools_host host, const uint8_t *battery);
 void iigs_tools_destroy(struct iigs_tools *tools);
+/* Leave the message that a program finds when the user has opened or printed documents with it. paths are full pathnames of GS/OS. */
+bool iigs_tools_open_files(struct iigs_tools *tools, const char *const *paths, size_t count, bool print);
 void iigs_tools_save_battery(const struct iigs_tools *tools, uint8_t battery[256]);
 
 /* Count the vertical blanks that have passed, one for each call, and enter the task that is due, if any. Call it between two runs of the

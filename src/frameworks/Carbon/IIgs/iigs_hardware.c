@@ -150,6 +150,65 @@ static bool video_switch(struct iigs_hardware *hardware, unsigned number)
 	return true;
 }
 
+/* The program looks for a disk. GUESS: a program that finds none gives up within some seconds, so one that goes on for IIGS_DISK_SECONDS of
+   the machine's time, without a second's rest and without a look at the keyboard, does so for good. */
+static void look_for_disk(struct iigs_hardware *hardware, uint32_t address, bool write)
+{
+	uint64_t now = hardware->cpu->cycles, second = iigs_hardware_speed(hardware);
+	if (!hardware->disk_last || now - hardware->disk_last > second)
+		hardware->disk_first = now;
+	hardware->disk_last = now ? now : 1;
+	if (now - hardware->disk_first < IIGS_DISK_SECONDS * second)
+		return;
+	hardware->disk_first = now;
+	if (hardware->disk)
+		hardware->disk(hardware->context, address, write);
+}
+
+/* What the head of an empty drive reads. GUESS: noise that makes bytes at the usual rate, 32 microseconds for each (Hardware Reference,
+   table 7-6), and never the $D5 that every mark on a disk begins with. Until there is a new byte, bit 7 is clear. */
+static uint8_t disk_noise(struct iigs_hardware *hardware)
+{
+	enum { BYTE_TIME = 32, MARK = 0xd5 };
+	uint64_t now = hardware->cpu->cycles;
+	uint8_t noise = hardware->disk_noise;
+	if ((now - hardware->disk_byte) * 1000000 < (uint64_t)BYTE_TIME * iigs_hardware_speed(hardware))
+		return noise & 0x7f;
+	hardware->disk_byte = now;
+	noise = (uint8_t)(noise * 5 + 0x37);
+	hardware->disk_noise = noise;
+	return (noise | 0x80) == MARK ? MARK ^ 1 : noise | 0x80;
+}
+
+/* The disk port at $C0E0 to $C0EF (Hardware Reference, chapter 7, with the corrections of IIgs Technical Note 30): each access sets a
+   switch, and then an even address reads and an odd one writes the register that Q6, Q7 and the drive's switch choose. */
+static uint8_t disk_port(struct iigs_hardware *hardware, uint32_t address, bool write, uint8_t value)
+{
+	enum { DRIVE_ON = 0x20, SENSE = 0x80, READY = 0xff };
+	unsigned number = address & 0xf;
+	switch (number >> 1) {
+	case 4: hardware->drive = number & 1; break;
+	case 6: hardware->disk_q6 = number & 1; break;
+	case 7: hardware->disk_q7 = number & 1; break;
+	default: break; /* the motor of the head, and which drive: both are empty */
+	}
+	if (hardware->drive && number >= 0xc)
+		look_for_disk(hardware, address, write);
+	if (write) {
+		if (number & 1 && hardware->disk_q6 && hardware->disk_q7 && !hardware->drive)
+			hardware->disk_mode = value & 0x1f;
+		return 0;
+	}
+	if (number & 1)
+		return 0;
+	if (hardware->disk_q7)
+		return hardware->disk_q6 ? 0 : READY; /* what is written goes nowhere */
+	/* GUESS: the sense line of an empty drive is high, which a program takes for a disk that must not be written to. */
+	if (hardware->disk_q6)
+		return (uint8_t)(SENSE | (hardware->drive ? DRIVE_ON : 0) | hardware->disk_mode);
+	return hardware->drive ? disk_noise(hardware) : 0;
+}
+
 static void report(struct iigs_hardware *hardware, uint32_t address, bool write)
 {
 	unsigned number = address & 0xff;
@@ -221,6 +280,7 @@ static uint8_t io_read(void *context, uint32_t address)
 		return hardware->memory->ram[bank_of(hardware, address >> 8, false) << 16 | (uint16_t)address];
 	unsigned number = address & 0xff, line, column;
 	if (number < 0x10) {
+		hardware->disk_last = 0;
 		if (!(hardware->key & 0x80) && hardware->want_key)
 			hardware->want_key(hardware->context);
 		return hardware->key;
@@ -234,6 +294,8 @@ static uint8_t io_read(void *context, uint32_t address)
 		language_switch(hardware, number, false);
 		return 0;
 	}
+	if (number >= 0xe0 && number <= 0xef)
+		return disk_port(hardware, address, false, 0);
 	switch (number) {
 	case 0x10:
 		hardware->key &= 0x7f;
@@ -285,6 +347,7 @@ static uint8_t io_read(void *context, uint32_t address)
 	case 0x3c: case 0x3d: case 0x3e: case 0x3f: return iigs_doc_read(&hardware->doc, number - 0x3c);
 	case 0x61: return flag(hardware->button || (hardware->modifiers & IIGS_KEY_COMMAND) || stick_button(hardware));
 	case 0x62: return flag(hardware->modifiers & IIGS_KEY_OPTION);
+	case 0x31: return hardware->disk_interface;
 	case 0x32: return 0;
 	case 0x68: return iigs_hardware_state(hardware);
 	/* The joystick has two buttons. */
@@ -322,6 +385,10 @@ static void io_write(void *context, uint32_t address, uint8_t value)
 	if (video_switch(hardware, number)) {
 		if (hardware->store80)
 			map(hardware);
+		return;
+	}
+	if (number >= 0xe0 && number <= 0xef) {
+		(void)disk_port(hardware, address, true, value);
 		return;
 	}
 	if (number >= 0x10 && number < 0x20) {
@@ -368,6 +435,8 @@ static void io_write(void *context, uint32_t address, uint8_t value)
 		break;
 	case 0x36: hardware->speed = value; break;
 	/* SCANINT in the same appendix: a zero in bit 5 ends the interrupt of a line. */
+	/* Hardware Reference, table 7-2: the other bits read as zero. */
+	case 0x31: hardware->disk_interface = value & 0xc0; break;
 	case 0x32: hardware->scan_line = hardware->scan_line && value & SCAN_BIT; break;
 	case 0x68: iigs_hardware_set_state(hardware, value); break;
 	case 0x70: start_paddles(hardware); break;
@@ -433,6 +502,9 @@ void iigs_hardware_install(struct iigs_hardware *hardware, struct iigs_memory *m
 	hardware->new_video = 0x01;
 	hardware->shadow = NO_HIRES1 | NO_HIRES2 | NO_AUX_HIRES | NO_SUPER;
 	iigs_doc_start(&hardware->doc);
+	hardware->drive = hardware->disk_q6 = hardware->disk_q7 = false;
+	hardware->disk_interface = hardware->disk_mode = hardware->disk_noise = 0;
+	hardware->disk_byte = hardware->disk_first = hardware->disk_last = 0;
 	memset(hardware->reported, 0, sizeof(hardware->reported));
 	memory->context = hardware;
 	memory->io_read = io_read;

@@ -2167,10 +2167,12 @@ int main(void)
 		ctab_handle = (uint8_t **)(uintptr_t)classic_get32(record + 8);
 		CHECK("GetAuxWin: its awCTable is a handle", ctab_handle != NULL);
 		ctab = *ctab_handle;
-		CHECK("GetAuxWin: the table has five entries (ctSize 4), numbered from 0", classic_get16(ctab + 6) == 4);
+		CHECK("GetAuxWin: the table has the 13 entries of System 7 (ctSize 12)", classic_get16(ctab + 6) == 12);
+		for (i = 0; i < 13; i++)
+			CHECK("GetAuxWin: the value of each entry is the part code", classic_get16(ctab + 8 + i * 8) == i);
 		for (i = 0; i < 5; i++)
-			CHECK("GetAuxWin: each entry is a gray, the value is the part code",
-				classic_get16(ctab + 8 + i * 8) == i && classic_get16(ctab + 10 + i * 8) == classic_get16(ctab + 12 + i * 8)
+			CHECK("GetAuxWin: the first entries are gray",
+				classic_get16(ctab + 10 + i * 8) == classic_get16(ctab + 12 + i * 8)
 				&& classic_get16(ctab + 12 + i * 8) == classic_get16(ctab + 14 + i * 8));
 		CHECK("GetAuxWin: the content and title bar are white, the frame, text and highlight black",
 			classic_get16(ctab + 10) == 0xFFFF && classic_get16(ctab + 18) == 0 && classic_get16(ctab + 26) == 0 && classic_get16(ctab + 34) == 0

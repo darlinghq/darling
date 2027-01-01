@@ -14,6 +14,7 @@
 #include <limits.h>
 #include <linux/futex.h>
 #include <linux/sem.h>
+#include <linux/shm.h>
 #include <net/if.h>
 #include <pthread.h>
 #include <signal.h>
@@ -2442,6 +2443,62 @@ static long sys_semctl(struct emu_i386_state* st, const uint32_t a[6])
 	return semctl_common((int32_t)a[0], (int32_t)a[1], (int32_t)a[2], a[3], 0);
 }
 
+static long sys_shmat(struct emu_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	uint32_t size = 0;
+	long r = emu_guest32_shmat(emu_guest32_default(), (int32_t)a[0], a[1], (int32_t)a[2], &size);
+	if (r >= 0) {
+		emu_protect_code_range((uint64_t)r, size, (a[2] & SHM_RDONLY) ? PROT_READ : PROT_READ | PROT_WRITE);
+		emu_invalidate_code_range((uint64_t)r, size);
+	}
+	return r;
+}
+
+static long sys_shmdt(struct emu_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	uint32_t size = 0;
+	long r = emu_guest32_shmdt(emu_guest32_default(), a[0], &size);
+	if (r == 0) {
+		emu_protect_code_range(a[0], size, PROT_NONE);
+		emu_invalidate_code_range(a[0], size);
+	}
+	return r;
+}
+
+// The separate call takes the 64-bit form of the structure, with or without IPC_64.
+static long sys_shmctl(struct emu_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	const int32_t shmid = (int32_t)a[0];
+	const int32_t cmd = (int32_t)a[1] & ~IPC_64;
+	struct i386_shmid64_ds gds;
+	struct shmid64_ds hds;
+
+	switch (cmd) {
+	case IPC_RMID:
+		return emu_host_syscall(SYS_shmctl, shmid, cmd, 0, 0, 0, 0);
+	case IPC_SET:
+		if (copy_in(&gds, a[2], sizeof(gds)) != 0)
+			return -EFAULT;
+		emu_shmid64_i386_to_host(&gds, &hds);
+		return emu_host_syscall(SYS_shmctl, shmid, cmd, HPTR(&hds), 0, 0, 0);
+	case IPC_STAT: {
+		memset(&hds, 0, sizeof(hds));
+		long rc = emu_host_syscall(SYS_shmctl, shmid, cmd, HPTR(&hds), 0, 0, 0);
+		if (rc < 0)
+			return rc;
+		emu_shmid64_host_to_i386(&hds, &gds);
+		return copy_out(a[2], &gds, sizeof(gds)) != 0 ? -EFAULT : rc;
+	}
+	default:
+		if (diag_first(6, 0x20000u | (uint32_t)cmd))
+			dprintf(2, "[mldr/emu32] i386 shmctl cmd %d is not translated: returning ENOSYS\n", cmd);
+		return -ENOSYS;
+	}
+}
+
 static long sys_ipc(struct emu_i386_state* st, const uint32_t a[6])
 {
 	(void)st;
@@ -2637,6 +2694,10 @@ static const struct sys32_entry g_table[EMU_SYSCALL32_MAX] = {
 	CUSTOM(122, "uname", sys_uname),
 	CUSTOM(393, "semget", sys_semget),
 	CUSTOM(394, "semctl", sys_semctl),
+	DIRECT(395, "shmget", SYS_shmget),
+	CUSTOM(396, "shmctl", sys_shmctl),
+	CUSTOM(397, "shmat", sys_shmat),
+	CUSTOM(398, "shmdt", sys_shmdt),
 	CUSTOM(420, "semtimedop_time64", sys_semtimedop_time64),
 	CUSTOM(55, "fcntl", sys_fcntl),
 	CUSTOM(221, "fcntl64", sys_fcntl),

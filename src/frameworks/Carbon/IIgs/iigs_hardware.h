@@ -12,6 +12,7 @@
 enum { IIGS_KEY_SHIFT = 0x01, IIGS_KEY_CONTROL = 0x02, IIGS_KEY_CAPS = 0x04, IIGS_KEY_REPEAT = 0x08, IIGS_KEY_PAD = 0x10,
 	IIGS_KEY_OPTION = 0x40, IIGS_KEY_COMMAND = 0x80 }; /* the bits of $C025 */
 enum { IIGS_PADDLE_STEP = 11 }; /* microseconds. GUESS: see iigs_hardware.c */
+enum { IIGS_DISK_SECONDS = 30 }; /* GUESS: see iigs_hardware.c */
 enum { IIGS_CYCLES_FAST = 2800000, IIGS_CYCLES_SLOW = 1024000 }; /* in a second */
 
 struct iigs_hardware {
@@ -23,6 +24,9 @@ struct iigs_hardware {
 	void (*speaker)(void *context);
 	/* A register that nothing here answers, once for each. A read gives 0. */
 	void (*unserved)(void *context, uint32_t address, bool write);
+	/* The program looks for a disk in the drive and does nothing else: told each time that it has gone on for IIGS_DISK_SECONDS. The drive
+	   is there and empty, so a program that only tries it goes on by itself. address is the register that it used last. */
+	void (*disk)(void *context, uint32_t address, bool write);
 
 	uint8_t key, modifiers;
 	bool key_down, button;
@@ -39,6 +43,10 @@ struct iigs_hardware {
 	bool lc_ram, lc_bank2, lc_prewrite, lc_write; /* the language card */
 	bool scan_enabled, scan_line; /* interrupts of a line: on, and one is waiting for its routine */
 	struct iigs_doc doc;
+	/* The disk port: the drive is on, the switches Q6 and Q7, the registers at $C031 and of the mode, and the noise of the empty drive */
+	bool drive, disk_q6, disk_q7;
+	uint8_t disk_interface, disk_mode, disk_noise;
+	uint64_t disk_byte, disk_first, disk_last; /* times in cycles: of the last byte, and since when and until when the program looks */
 	bool reported[256];
 };
 

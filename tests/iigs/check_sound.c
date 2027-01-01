@@ -450,7 +450,17 @@ static void sequence(struct fixture *f)
 static void low_level(struct fixture *f)
 {
 	static struct iigs_hardware hardware;
+	/* A write to a register is a use of the chip, and so is the start of a tool set; each is told once. */
+	CHECK(!iigs_sound_used(&f->sound));
+	iigs_doc_write(&f->doc, 2, 0);
+	CHECK(iigs_sound_used(&f->sound) && !iigs_sound_used(&f->sound));
+	iigs_doc_read(&f->doc, 0);
+	CHECK(!iigs_sound_used(&f->sound));
+	OK(0232, NORMAL);
+	CHECK(iigs_sound_used(&f->sound) && !iigs_sound_used(&f->sound));
+	OK(0332, NORMAL);
 	OK(0208, NORMAL, PAGE);
+	CHECK(iigs_sound_used(&f->sound) && !iigs_sound_used(&f->sound));
 	uint32_t table = OK(0B08, NORMAL);
 	iigs_hardware_install(&hardware, f->m.memory, &f->c.cpu);
 	f->sound.doc = &hardware.doc;
@@ -621,13 +631,15 @@ int main(int argc, char **argv)
 	} tests[] = {
 		{"calls", calls}, {"waves", waves}, {"notes", notes}, {"sequence", sequence}, {"low_level", low_level}, {"speech", speech}, {"random", random_sounds},
 	};
-	for (unsigned i = 0; argc == 2 && i < sizeof(tests) / sizeof(*tests); ++i) {
-		if (!strcmp(argv[1], tests[i].name)) {
+	bool found = false;
+	/* All of them without a name */
+	for (unsigned i = 0; i < sizeof(tests) / sizeof(*tests); ++i) {
+		if (argc < 2 || !strcmp(argv[1], tests[i].name)) {
 			struct fixture *f = make_fixture();
 			tests[i].run(f);
 			destroy_fixture(f);
-			return 0;
+			found = true;
 		}
 	}
-	return 2;
+	return found ? 0 : 2;
 }
