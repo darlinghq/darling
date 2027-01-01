@@ -1,0 +1,4 @@
+# names listed for CoreImage: symbol, first caller. Read by stubgen.py on every build; add with --record.
+_OBJC_CLASS_$_CIColor NSCIImageRep.m
+_OBJC_CLASS_$_CIContext NSGraphicsContext.m
+_OBJC_CLASS_$_CIImage NSCIImageRep.m

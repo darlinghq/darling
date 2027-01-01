@@ -1,0 +1,6 @@
+# names listed for CoreSVG: symbol, first caller. Read by stubgen.py on every build; add with --record.
+_CGContextDrawSVGDocument NSSVGDocumentImageRep.m
+_CGSVGDocumentCreateFromData NSSVGDocumentImageRep.m
+_CGSVGDocumentGetCanvasSize NSSVGDocumentImageRep.m
+_CGSVGDocumentRelease NSSVGDocumentImageRep.m
+_CGSVGDocumentRetain NSSVGDocumentImageRep.m

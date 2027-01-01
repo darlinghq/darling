@@ -1,0 +1,19 @@
+# names listed for IOSurface: symbol, first caller. Read by stubgen.py on every build; add with --record.
+_IOSurfaceAlignProperty CoreGraphics:CGDisplayStream.m
+_IOSurfaceCreate CoreGraphics:CGDisplayStream.m
+_IOSurfaceDecrementUseCount CoreGraphics:CGDisplayStream.m
+_IOSurfaceGetAllocSize CoreGraphics:CGDisplayStream.m
+_IOSurfaceGetBaseAddress CoreGraphics:CGDisplayStream.m
+_IOSurfaceGetBytesPerRow CoreGraphics:CGDisplayStream.m
+_IOSurfaceGetHeight CoreGraphics:CGIOSurfaceContext.m
+_IOSurfaceGetUseCount CoreGraphics:CGDisplayStream.m
+_IOSurfaceGetWidth CoreGraphics:CGIOSurfaceContext.m
+_IOSurfaceIncrementUseCount CoreGraphics:CGDisplayStream.m
+_IOSurfaceLock CoreGraphics:CGDisplayStream.m
+_IOSurfaceUnlock CoreGraphics:CGDisplayStream.m
+_kIOSurfaceAllocSize CoreGraphics:CGDisplayStream.m
+_kIOSurfaceBytesPerElement CoreGraphics:CGDisplayStream.m
+_kIOSurfaceBytesPerRow CoreGraphics:CGDisplayStream.m
+_kIOSurfaceHeight CoreGraphics:CGDisplayStream.m
+_kIOSurfacePixelFormat CoreGraphics:CGDisplayStream.m
+_kIOSurfaceWidth CoreGraphics:CGDisplayStream.m

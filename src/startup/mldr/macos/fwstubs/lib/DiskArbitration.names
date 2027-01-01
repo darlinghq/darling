@@ -1,0 +1,8 @@
+# names listed for DiskArbitration: symbol, first caller. Read by stubgen.py on every build; add with --record.
+_DADiskCopyWholeDisk MacWorkspace.m
+_DADiskCreateFromVolumePath MacWorkspace.m
+_DADiskEject MacWorkspace.m
+_DADiskUnmount MacWorkspace.m
+_DASessionCreate MacWorkspace.m
+_DASessionScheduleWithRunLoop MacWorkspace.m
+_DASessionUnscheduleFromRunLoop MacWorkspace.m

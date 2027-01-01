@@ -1,0 +1,6 @@
+# names listed for CoreData: symbol, first caller. Read by stubgen.py on every build; add with --record.
+_OBJC_CLASS_$_NSEntityDescription CoreData___NSManagedProxy.m
+_OBJC_CLASS_$_NSFetchRequest CoreData___NSManagedProxy.m
+_OBJC_CLASS_$_NSManagedObjectContext CoreData__NSPersistentDocument.m
+_OBJC_CLASS_$_NSManagedObjectModel CoreData__NSPersistentDocument.m
+_OBJC_CLASS_$_NSPersistentStoreCoordinator CoreData__NSPersistentDocument.m

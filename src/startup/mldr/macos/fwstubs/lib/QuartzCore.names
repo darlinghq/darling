@@ -1,0 +1,6 @@
+# names listed for QuartzCore: symbol, first caller. Read by stubgen.py on every build; add with --record.
+_OBJC_CLASS_$_CADisplayLink NSView.m
+_OBJC_CLASS_$_CALayer NSScroller.m
+_OBJC_CLASS_$_CALayerContext NSView.m
+_OBJC_CLASS_$_CAOpenGLLayer NSOpenGLLayer.m
+_OBJC_CLASS_$_CATransaction NSView.m

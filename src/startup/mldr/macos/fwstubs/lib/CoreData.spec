@@ -1,0 +1,7 @@
+# CoreData: link-only (AppKit's NSController glue names the classes). Classes abort per message, functions abort.
+library CoreData
+install /System/Library/Frameworks/CoreData.framework/Versions/A/CoreData
+version 752.0.0 1.0.0
+objc
+rule object ^(NS[A-Za-z]*(Key|Error|Type|Notification)|k[A-Z])
+claim ^(NSAtomicStore|NSAtomicStoreCacheNode|NSAttributeDescription|NSBatchDeleteRequest|NSBatchInsertRequest|NSBatchRequests-Private|NSBatchUpdateRequest|NSCoreDataAdditions|NSCoreDataMigration|NSEntityDescription|NSEntityDescription-Private|NSEntityMapping|NSExpressionDescription|NSFetchIndexDescription|NSFetchIndexElementDescription|NSFetchRequest|NSFetchRequestExpression|NSFetchedPropertyDescription|NSFetchedResultsController|NSInMemoryPersistentStore|NSManagedObject|NSManagedObject-Private|NSManagedObjectContext|NSManagedObjectContext-Private|NSManagedObjectID|NSManagedObjectID-Private|NSManagedObjectModel|NSManagedObjectModel-Private|NSManagedObjectMutableSet|NSManagedObjectSet|NSManagedObjectSetEnumerator|NSMappingModel|NSMergeConflict|NSMergePolicy|NSMergePolicy-Private|NSPersistentContainer|NSPersistentStore|NSPersistentStoreCoordinator|NSPersistentStoreCoordinator-Private|NSPersistentStoreDescription|NSPersistentStoreRequest|NSPropertyDescription|NSPropertyDescription-Private|NSPropertyMapping|NSRelationshipDescription|NSSQLitePersistentStore|NSXMLPersistentStore)$|^NSCoreData|^NSManagedObject

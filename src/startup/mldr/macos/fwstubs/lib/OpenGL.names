@@ -1,0 +1,26 @@
+# names listed for OpenGL: symbol, first caller. Read by stubgen.py on every build; add with --record.
+_CGLChoosePixelFormat NSOpenGL_NSOpenGLPixelFormat.m
+_CGLContextMakeCurrentAndAttachToWindow NSOpenGL_NSOpenGLContext.m
+_CGLCreateContext NSOpenGL_NSOpenGLContext.m
+_CGLDescribePixelFormat NSOpenGL_NSOpenGLPixelFormat.m
+_CGLDestroyWindow NSOpenGL_NSOpenGLContext.m
+_CGLFlushDrawable NSOpenGL_NSOpenGLContext.m
+_CGLGetCurrentContext NSOpenGL_NSOpenGLView.m
+_CGLGetParameter NSOpenGL_NSOpenGLContext.m
+_CGLGetWindowForContext NSOpenGL_NSOpenGLContext.m
+_CGLLockContext NSOpenGL_NSOpenGLView.m
+_CGLReleaseContext NSOpenGL_NSOpenGLContext.m
+_CGLReleasePixelFormat NSOpenGL_NSOpenGLPixelFormat.m
+_CGLRetainContext NSOpenGL_NSOpenGLContext.m
+_CGLSetCurrentContext NSOpenGL_NSOpenGLContext.m
+_CGLSetDrawableRefreshRate NSOpenGL_NSOpenGLContext.m
+_CGLSetParameter NSOpenGL_NSOpenGLContext.m
+_CGLUnlockContext NSOpenGL_NSOpenGLView.m
+_glBindBuffer CoreGraphics:CGLPixelSurface.m
+_glBufferData CoreGraphics:CGLPixelSurface.m
+_glDeleteBuffers CoreGraphics:CGLPixelSurface.m
+_glGetError CoreGraphics:CGLPixelSurface.m
+_glMapBuffer CoreGraphics:CGLPixelSurface.m
+_glReadPixels CoreGraphics:CGLPixelSurface.m
+_glUnmapBuffer CoreGraphics:CGLPixelSurface.m
+_glViewport NSOpenGL_NSOpenGLContext.m
