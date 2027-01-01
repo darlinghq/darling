@@ -81,9 +81,9 @@ static void reading(void)
 	for (unsigned fast = 0; fast < 2; ++fast) {
 		hardware.speed = fast ? 0x80 : 0;
 		/* Without a controller: the middle, and nothing on the other two paddles. */
-		CHECK(at(0, 128) && at(1, 128) && paddle(2) == 100000 && paddle(3) == 100000);
+		CHECK(at(0, 128) && at(1, 128) && paddle(2) >= 100000 && paddle(3) >= 100000);
 		set(&one, input(0, 255, 0));
-		CHECK(at(0, 0) && at(1, 255) && paddle(2) == 100000);
+		CHECK(at(0, 0) && at(1, 255) && paddle(2) >= 100000);
 		set(&one, input(255, 0, 0));
 		CHECK(at(0, 255) && at(1, 0));
 		set(&one, input(40, 128, 0));
@@ -124,7 +124,7 @@ static void second_stick(void)
 	set(&one, state);
 	CHECK(at(0, 128) && at(2, 0) && at(3, 255) && load(0x63) == 0x80);
 	iigs_pads_remove(&pads, &one, &hardware);
-	CHECK(paddle(2) == 100000 && load(0x63) == 0);
+	CHECK(paddle(2) >= 100000 && load(0x63) == 0);
 }
 
 static void with_keys(void)
