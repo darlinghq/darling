@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Planted defects for tests/mldr/macos/guest_stop_run.sh: the unchanged tree must pass, and each mutant of guest_stop.c or
 guest_thr.c must fail its row with exactly the stated text and status in every run. A run that ends any other way (a crash,
-the alarm, no output) is an error, never a catch. Run with python3 -I; arguments name the mutants to run. Env: OUT as
-for guest_stop_run.sh, GS_RUNS (default 5)."""
+the alarm, no output) is an error, never a catch. Run with python3 -I; arguments name the mutants to run, --stress runs
+the S1 part alone. Env: OUT as for guest_stop_run.sh, GS_RUNS (default 5), GS_STRESS_RUNS (default 20)."""
 import os, re, shutil, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -152,6 +152,68 @@ def one(binary, *args):
     return r.returncode, r.stdout + r.stderr
 
 
+# S1 finds these by chance: they are counted over STRESS_RUNS runs, not required in every one. (name, [(old, new)...])
+RELAXED = """#undef atomic_load
+#undef atomic_store
+#undef atomic_exchange
+#undef atomic_fetch_add
+#undef atomic_compare_exchange_strong
+#define atomic_load(p) atomic_load_explicit(p, memory_order_relaxed)
+#define atomic_store(p, v) atomic_store_explicit(p, v, memory_order_relaxed)
+#define atomic_exchange(p, v) atomic_exchange_explicit(p, v, memory_order_relaxed)
+#define atomic_fetch_add(p, v) atomic_fetch_add_explicit(p, v, memory_order_relaxed)
+#define atomic_compare_exchange_strong(p, e, v) atomic_compare_exchange_strong_explicit(p, e, v, memory_order_relaxed, memory_order_relaxed)
+"""
+UNLOCK = "atomic_fetch_add(&g_epoch, 1);\n\tha_stop_wake_all(&g_epoch);\n\tguest_thr_unlock();\n"
+STRESS = [
+    ("all atomics relaxed", [("static struct guest_stop_engine g_engine;", RELAXED + "static struct guest_stop_engine g_engine;")]),
+    ("epoch made even after the unlock",
+     [(UNLOCK, "guest_thr_unlock();\n\tatomic_fetch_add(&g_epoch, 1);\n\tha_stop_wake_all(&g_epoch);\n")]),
+    ("previous state stored before the lock", [("guest_thr_lock();\n\tg_prev = prev;", "g_prev = prev;\n\tguest_thr_lock();")]),
+]
+STRESS_RUNS = int(os.environ.get("GS_STRESS_RUNS", "20"))
+
+
+def s1(binary):
+    """One run of S1 as the run script does it: 'ok', the kind of failure, or an error."""
+    for threads in ("8", "70"):
+        st, text = one(binary, threads, "1500")
+        if st == 1 and "S1: counter moved during stop" in text.splitlines():
+            return "moved"
+        if st == 70 and re.search(r"stop-the-world: guest thread \d+ did not stop", text):
+            return "timeout"
+        if st != 0 or ("ok S1 threads=%s " % threads) not in text:
+            return "error: status %s %s" % (st, text[:200])
+    return "ok"
+
+
+def stress(out, arch):
+    """The control must pass every run; prints how many runs catch each mutant. An error run is not a catch."""
+    bad = 0
+    for name, edits in [("control", [])] + STRESS:
+        env = {"OUT": os.path.join(out, "stress")}
+        if edits:
+            src = mutate("guest_stop.c", edits, out)
+            if src is None:
+                print("FAIL %s: anchor does not match once" % name)
+                bad += 1
+                continue
+            env["GS_SRC"] = src
+        err = build(env)
+        if err:
+            print("FAIL %s: does not build\n%s" % (name, err))
+            bad += 1
+            continue
+        got = [s1(os.path.join(env["OUT"], arch, "guest_stop_stress")) for _ in range(STRESS_RUNS)]
+        errors = [g for g in got if g.startswith("error")]
+        print("S1 %s: %d/%d moved, %d/%d timeout, %d/%d ok, %d errors%s" %
+              (name, got.count("moved"), STRESS_RUNS, got.count("timeout"), STRESS_RUNS, got.count("ok"), STRESS_RUNS, len(errors),
+               "  " + errors[0] if errors else ""))
+        sys.stdout.flush()
+        bad += bool(errors) or (not edits and got.count("ok") != STRESS_RUNS)
+    return bad
+
+
 def mutate(target, edits, out):
     """A copy of the sources with the edits applied to target, or None when an anchor does not match exactly once."""
     src = os.path.join(out, "mutant-src")
@@ -173,6 +235,8 @@ def mutate(target, edits, out):
 
 def main():
     only = sys.argv[1:]
+    run_stress = not only or only == ["--stress"]
+    only = [] if only == ["--stress"] else only
     unknown = set(only) - {m[0] for m in M}
     if unknown:
         print("no such mutant: %s" % ", ".join(sorted(unknown)))
@@ -181,6 +245,8 @@ def main():
     seam = os.path.join(MLDR, "host/host_arch.sh")
     arch = subprocess.run(["/bin/bash", "-c", '. "$0"; echo "$HOST_ARCH"', seam], capture_output=True, text=True,
                           check=True).stdout.strip()
+    if sys.argv[1:] == ["--stress"]:
+        return 1 if stress(out, arch) else 0
     control = os.path.join(out, "control")
     err = build({"OUT": control})
     if err:
@@ -223,6 +289,8 @@ def main():
         sys.stdout.flush()
         bad += red != RUNS
     print("%d mutants, %d not caught as stated (%s)" % (n, bad, arch))
+    if run_stress:
+        bad += stress(out, arch)
     return 1 if bad or not n else 0
 
 
