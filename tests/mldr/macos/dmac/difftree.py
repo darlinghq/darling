@@ -9,12 +9,12 @@ its size and content digest, for a symlink its target. Extra lines follow an ent
   PATH xattr NAME SIZE SHA256   extended attribute of a file, directory or symlink (never followed)
   PATH flags HEX        st_flags & FLAGS_MASK when nonzero
   PATH mtime NS         with a snapshot: modification time in nanoseconds, only where the run set it explicitly
-  PATH mtime kept from the fixture   a time that an entry of the snapshot has (moved or copied with its time), no value
   PATH mtime changed    with a snapshot: a file or symlink that was in it and now has another time, not one a run
                         would set explicitly (it was written; a guest that should restore the old time did not)
 Directory sizes and atimes/ctimes are left out: they differ between two runs that did the same thing (an access time
 a guest sets is therefore not checked).
 Usage: difftree.py DIR [SNAPSHOT]   or   difftree.py --snapshot DIR   (prints the snapshot)
+   or  difftree.py --age DIR   (gives each entry its own fixed old time, whole seconds, the fixture copy of a run)
    or  difftree.py --clean DIR   (makes DIR removable by rm -rf, see Cleaner; exit 2: refused, nothing may be removed; 3: done, but entries are named on stderr; run as python3 -I -B)"""
 import ctypes, errno, hashlib, os, stat, struct, sys, time
 
@@ -102,21 +102,30 @@ def set_explicitly(mtime_ns, before_ns, start, end):
     span [start, end] widened by SLACK_NS on each side (a write made by the run carries a time inside it)"""
     return before_ns != mtime_ns and not (start - SLACK_NS <= mtime_ns <= end + SLACK_NS)
 
-def time_row(mtime, before, known, is_dir, start, end):
+def time_row(mtime, before, is_dir, start, end):
     """The text after "mtime" in an entry's row, or None. BEFORE is the entry's time in the snapshot (None for a new
-    entry), KNOWN the set of all times in it. A time some fixture entry had is "kept from the fixture" without its value:
-    a file moved or copied with its time (cp -p, mv) carries it, and whether it lies inside the window depends on how long
-    ago the fixture was made, which differs between two runs. Otherwise a time set explicitly is listed with its value, and
-    a file that was in the snapshot and changed without that (it was written, and not restored) as "changed"."""
+    entry). A time set explicitly is listed with its value (the fixture copy has fixed old times, see age(), so a time
+    copied from a fixture entry, by cp -p or mv, is the same in every run), and a file that was in the snapshot and
+    changed without that (it was written, and not restored) as "changed"."""
     if mtime == before:
         return None
-    if mtime in known:
-        return "kept from the fixture"
     if set_explicitly(mtime, before, start, end):
         return str(mtime)
     if before is not None and not is_dir:
         return "changed"
     return None
+
+AGE_BASE = 1000000000  # 2001-09-09 01:46:40 UTC: the first of the fixed old times of age()
+
+def age(root):
+    """Gives every entry under ROOT its own fixed old time, whole seconds, by the order of its path: files and links first, then
+    directories from the deepest, so a directory's time is the last thing set. The same fixture always gets the same times,
+    however long ago it was made, so a time a guest copies from one entry to another is the same value in every run."""
+    entries = sorted(walk(root), key=lambda e: e[1])
+    times = {rel: (AGE_BASE + i) * 10**9 for i, (p, rel, st) in enumerate(entries)}
+    isdir = lambda e: stat.S_ISDIR(e[2].st_mode)
+    for p, rel, st in sorted(entries, key=lambda e: (isdir(e), -e[1].count("/"))):
+        os.utime(p, ns=(times[rel], times[rel]), follow_symlinks=False)
 
 def walk(root):
     def walk_error(e):
@@ -140,7 +149,6 @@ def main(root, snap):
     end = time.time_ns()
     if snap:
         start, before = load_snapshot(snap)
-        known = set(before.values())
     rows, inodes = [], {}
     for p, rel, st in walk(root):
         perm = "%04o" % stat.S_IMODE(st.st_mode)
@@ -169,7 +177,7 @@ def main(root, snap):
             rows += ["%s\txattr\t%s\t%d\t%s" % ((rel,) + x) for x in xs]
         if st.st_flags & FLAGS_MASK:
             rows.append("%s\tflags\t%x" % (rel, st.st_flags & FLAGS_MASK))
-        t = snap and time_row(st.st_mtime_ns, before.get(rel), known, stat.S_ISDIR(st.st_mode), start, end)
+        t = snap and time_row(st.st_mtime_ns, before.get(rel), stat.S_ISDIR(st.st_mode), start, end)
         if t:
             rows.append("%s\tmtime\t%s" % (rel, t))
     for nlink, names in inodes.values():
@@ -362,6 +370,8 @@ def clean_status(root):
 if __name__ == "__main__":  # diff_test.sh imports the module to test set_explicitly and content_digest
     if sys.argv[1] == "--snapshot":
         snapshot(sys.argv[2])
+    elif sys.argv[1] == "--age":
+        age(sys.argv[2])
     elif sys.argv[1] == "--clean":
         sys.exit(clean_status(sys.argv[2]))
     else:

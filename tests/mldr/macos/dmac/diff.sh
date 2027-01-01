@@ -42,6 +42,9 @@ d_run() {
 	[ ! -e "$w" ] || { echo "cannot remove the last run's $w" > "$D_OUT/$tag.setup"; return 1; }
 	if [ -n "$D_FIXTURE" ]; then [ -d "$D_FIXTURE" ] && cp -pR "$D_FIXTURE" "$w"; else mkdir -p "$w"; fi || { echo "cannot set up $w from '${D_FIXTURE}'" > "$D_OUT/$tag.setup"; return 1; }
 	w="$(cd "$w" && pwd -P)" && [ -n "$w" ] || { echo "cannot enter the work dir" > "$D_OUT/$tag.setup"; return 1; }
+	# every entry of the copy gets its own fixed old time: a time a guest copies from one entry to another is then the same value in
+	# every run, whatever the time since the fixture was made
+	python3 -I -B "$D_HERE/difftree.py" --age "$w" 2> "$D_OUT/$tag.setup" || { echo "difftree.py --age failed: $(tail -1 "$D_OUT/$tag.setup")" > "$D_OUT/$tag.setup"; return 1; }
 	for x in "$@"; do a+=("${x//@W@/$w}"); done
 	# the fixture's times, and the time now, so difftree.py can tell a modification time the run set from one it got by writing
 	python3 -I -B "$D_HERE/difftree.py" --snapshot "$w" > "$D_OUT/$tag.snap" 2> "$D_OUT/$tag.setup" || { echo "difftree.py failed: $(tail -1 "$D_OUT/$tag.setup")" > "$D_OUT/$tag.setup"; return 1; }
