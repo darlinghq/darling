@@ -539,6 +539,19 @@ static void t_device(void)
 	{ uint32_t hc; dh_audio_desc dc = d; struct dw t = { 0 }; pthread_t th; dh_audio_open_ex(CONN, &dc, DHA_X_SILENT_DEVICE, &hc); t.h = hc; pthread_create(&th, 0, devwriter2, &t); pause_ms(300);
 		long t0 = now_ms(); int32_t cr = dh_audio_close(CONN, hc); pthread_join(th, 0);
 		expect("  close while the device plays: DH_OK, the writer gets DH_E_HANDLE at once", cr == DH_OK && dw_last == DH_E_HANDLE && t.end - t0 < 500 && t.frames > 2000, 1); }
+	{ // growth: the provider's ports, entries, threads and memory do not grow per round (a baseline after the first open would hide a slow leak)
+		int refs5 = 0, ent5 = 0, thr5 = 0, virt5 = 0, ok = 1; static float zg[480 * 2];
+		for (int i = 0; i < 35; i++) {
+			uint32_t hg, wg = 0; dh_audio_desc dg = d;
+			if (dh_audio_open_ex(CONN, &dg, DHA_X_SILENT_DEVICE, &hg)) { ok = 0; break; }
+			long e = now_ms() + 50; while (now_ms() < e) dh_audio_write(CONN, hg, zg, sizeof zg, 100000, &wg);
+			if (dh_audio_close(CONN, hg)) ok = 0;
+			wait_stat("chans", 0);
+			if (i == 4) { pause_ms(300); stats(); refs5 = val("arefs"); ent5 = val("aentries"); thr5 = val("athreads"); virt5 = val("avirt"); }
+		}
+		pause_ms(300); stats();
+		printf("#   growth over 30 rounds: refs %d -> %d, entries %d -> %d, threads %d -> %d, virt %d -> %d\n", refs5, val("arefs"), ent5, val("aentries"), thr5, val("athreads"), virt5, val("avirt"));
+		expect("  30 rounds of open, play 50 ms, close: no growth of ports, entries, threads or memory", ok && val("arefs") <= refs5 + 2 && val("aentries") <= ent5 && val("athreads") <= thr5 + 1 && val("avirt") <= virt5 + 64, 1); }
 	// a doorbell that is never drained: its queue is full, the provider's worker must not stall
 	mach_port_t bell = newport(), cp, conn = raw_conn(DH_TEST, &cp); struct rawch c; dh_audio_desc rd_ = { 2, DH_AFMT_S16LE, 0, 0, 4096 };
 	for (int i = 0; i < 20; i++) dh_bell_ring(bell);
