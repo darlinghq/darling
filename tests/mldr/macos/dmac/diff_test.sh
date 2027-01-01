@@ -9,7 +9,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 unset D_ONLY REQUIRE
 REPO="$(cd "$HERE/../../../.." && pwd)"
 T="${OUT:-$REPO/build-macos/dmac}/diff_test"
-[ ! -e "$T" ] || chmod -R u+rwx "$T"; rm -rf "$T"; mkdir -p "$T/bin" && T="$(cd "$T" && pwd -P)" || exit 2
+wipe() { [ ! -e "$1" ] || { python3 -I -B "$HERE/difftree.py" --clean "$1" 2> /dev/null; chmod -R u+rwx "$1"; }; rm -rf "$1"; } # also flagged files (uchg)
+wipe "$T"; mkdir -p "$T/bin" && T="$(cd "$T" && pwd -P)" || exit 2
 
 # dmac run --engines E PROG ARG... goes to a stand-in engine that prints a banner and runs the guest
 printf '#!/bin/sh\nshift 3; exec "%s/bin/eng" "$@"\n' "$T" > "$T/bin/dmac"; chmod +x "$T/bin/dmac"
@@ -55,6 +56,9 @@ prog nodir "$B; mkdir \"\$1/d\"; exit 0"
 prog xlink "$B; xattr -s -w user.k v \"\$1/l\"; exit 0"
 prog fhid "$B; chflags hidden \"\$1/out.txt\"; exit 0"
 prog fdump "$B; chflags nodump \"\$1/out.txt\"; exit 0"
+prog fuchg "$B; chflags uchg \"\$1/out.txt\"; exit 0"
+prog fappnd "$B; chflags uappnd \"\$1/out.txt\"; exit 0"
+prog fopq "$B; mkdir \"\$1/d\"; chflags opaque \"\$1/d\"; exit 0"
 prog mt1 "$B; touch -t 200101010101 \"\$1/out.txt\"; exit 0"
 prog mt2 "$B; touch -t 200202020202 \"\$1/out.txt\"; exit 0"
 # 64 MiB: APFS keeps a hole in a file only from about that size on (a smaller truncated file reads as all data)
@@ -73,6 +77,20 @@ import sys; sys.path.insert(0, sys.argv[1]); import difftree as d
 S, E, s = 10**18, 10**18 + 10**10, 10**9  # start and end of a run, and a second, in ns: no clock is read
 f = lambda m, b=None: "yes" if d.set_explicitly(m, b, S, E) else "no"
 print("start-3s", f(S - 3 * s), "start-9s", f(S - 9 * s), "end+3s", f(E + 3 * s), "end+9s", f(E + 9 * s), "inside", f(S + s), "unchanged", f(S - 9 * s, S - 9 * s))
+PY
+cat > "$T/clean.py" <<'PY'
+import os, sys; sys.path.insert(0, sys.argv[1]); import difftree as d
+r = sys.argv[2]; os.makedirs(r + "/out"); os.makedirs(r + "/tree/d")
+flag = lambda p: os.lstat(p).st_flags
+for n in ("out/x", "out/z", "tree/f", "tree/d/h"): open(r + "/" + n, "w").close()
+os.link(r + "/out/x", r + "/tree/y"); os.symlink("../out/z", r + "/tree/s")
+for n in ("out/x", "out/z", "tree/f", "tree/d/h"): os.chflags(r + "/" + n, 2)  # uchg; tree/y is another name of out/x
+os.chflags(r + "/tree/d", 4)  # uappnd
+d.clean(r + "/tree")
+res = ["hardlinked_kept" if flag(r + "/out/x") else "hardlinked_cleared", "symlink_target_kept" if flag(r + "/out/z") else "symlink_target_cleared",
+       "tree_cleared" if not (flag(r + "/tree/f") or flag(r + "/tree/d") or flag(r + "/tree/d/h")) else "tree_flagged"]
+for n in ("out/x", "out/z"): os.chflags(r + "/" + n, 0)
+print(*res)
 PY
 cat > "$T/seek.py" <<'PY'
 import errno, os, sys; sys.path.insert(0, sys.argv[1]); import difftree as d
@@ -98,7 +116,7 @@ out.append("dense_same" if got == want else "dense_differs"); out.append("dense_
 print(*out)
 PY
 selftest() (
-	D_OUT="$2"; [ ! -e "$D_OUT" ] || chmod -R u+rwx "$D_OUT"; rm -rf "$D_OUT"; mkdir -p "$D_OUT"; D_OUT="$(cd "$D_OUT" && pwd -P)"
+	D_OUT="$2"; wipe "$D_OUT"; mkdir -p "$D_OUT"; D_OUT="$(cd "$D_OUT" && pwd -P)"
 	DMAC="$T/bin/dmac"; ENGINES=/unused
 	. "$1/diff.sh"
 	c() { # NAME STATUS REF GUEST
@@ -125,6 +143,9 @@ selftest() (
 	c xattr_same 0 xa xa; c xattr_value 0 xa xaval; c xattr_name 0 xa xaname; c xattr_missing 0 xa same
 	c xattr_dir 0 xdir nodir; c xattr_link 0 xlink same
 	c flags_same 0 fhid fhid; c flags_hidden 0 fhid same; c flags_nodump 0 fdump same
+	c flags_uchg_same 0 fuchg fuchg; c flags_uchg_missing 0 fuchg same; c flags_after_uchg 0 ref same
+	c flags_uappnd_same 0 fappnd fappnd; c flags_uappnd_missing 0 fappnd same
+	c flags_opaque_same 0 fopq fopq; c flags_opaque_missing 0 fopq nodir
 	c mtime_same 0 mt1 mt1; c mtime_value 0 mt1 mt2; c mtime_set 0 mt1 same
 	c sparse_same 0 sp sp; c sparse_dense 0 sp spdense; c sparse_moved 0 sp spmove; c sparse_block 0 sp spblock; c sparse_size 0 sp spsize
 	# fixture files the run did not touch have no mtime line, however old; one it touched does
@@ -135,8 +156,9 @@ selftest() (
 	sel system_xattrs && echo "system_xattrs: $(python3 -I "$1/difftree.py" "$f" | grep -c 'xattr')"
 	sel fixture_times && echo "fixture_times: $(python3 -I "$1/difftree.py" "$f" "$f.snap" | awk -F'\t' '$2 == "mtime" { print $1 }' | tr '\n' ' ')"
 	# the 5 s window, on both ends, from fixed start and end values (nothing depends on the load); SEEK_DATA and the dense fallback
-	sel window && echo "window: $(python3 -I "$T/window.py" "$1")"
-	sel seek_data && echo "seek_data: $(python3 -I "$T/seek.py" "$1" "$f")"
+	wipe "$f/clean"; sel clean && echo "clean: $(python3 -I -B "$T/clean.py" "$1" "$f/clean")"
+	sel window && echo "window: $(python3 -I -B "$T/window.py" "$1")"
+	sel seek_data && echo "seek_data: $(python3 -I -B "$T/seek.py" "$1" "$f")"
 	only() { # NAME: cases a and b with D_ONLY=NAME, then the totals
 		sel "only $1" || return; local n; D_ONLY="$1"; echo "only $1: $({ for n in a b; do D_STATUS=0; dliteral hello; dcase "$n" "$T/bin/same" @W@; done; dsummary; echo "rc=$?"; } 2>&1 | sed 's/ (m + .*//' | tr '\n' ';')"
 	}
@@ -182,6 +204,13 @@ xattr_link: FAIL files left by
 flags_same: ok
 flags_hidden: FAIL files left by
 flags_nodump: FAIL files left by
+flags_uchg_same: ok
+flags_uchg_missing: FAIL files left by
+flags_after_uchg: ok
+flags_uappnd_same: ok
+flags_uappnd_missing: FAIL files left by
+flags_opaque_same: ok
+flags_opaque_missing: FAIL files left by
 mtime_same: ok
 mtime_value: FAIL files left by
 mtime_set: FAIL files left by
@@ -192,6 +221,7 @@ sparse_block: FAIL files left by
 sparse_size: FAIL files left by
 system_xattrs: 0
 fixture_times: changed 
+clean: hardlinked_kept symlink_target_kept tree_cleared
 window: start-3s no start-9s yes end+3s no end+9s yes inside no unchanged no
 seek_data: holes_skipped dense_same dense_reads_all
 only b: ok: b;diff: 1 ok, 0 fail (0 engine fault), 0 skip (only b);rc=0;
@@ -215,7 +245,7 @@ mut() { # NAME FILE OLD NEW
 	[ $((nmut % JOBS)) != 0 ] || wait
 }
 mut1() { # DIR NAME FILE OLD NEW
-	local d="$1"; shift; rm -rf "$d"; mkdir -p "$d"; cp "$HERE/diff.sh" "$HERE/difftree.py" "$d/"
+	local d="$1"; shift; wipe "$d"; mkdir -p "$d"; cp "$HERE/diff.sh" "$HERE/difftree.py" "$d/"
 	python3 -I - "$d/$2" "$3" "$4" <<'PY' || { echo "FAIL: mutation $1 does not apply"; return; }
 import sys
 p, old, new = sys.argv[1:]
@@ -265,6 +295,11 @@ mut "unreadable xattrs fail" difftree.py 'if e.errno == errno.EACCES:' 'if False
 mut "flags not listed" difftree.py 'FLAGS_MASK = 0x800F' 'FLAGS_MASK = 0'
 mut "nodump flag not listed" difftree.py 'FLAGS_MASK = 0x800F' 'FLAGS_MASK = 0x800E'
 mut "hidden flag not listed" difftree.py 'FLAGS_MASK = 0x800F' 'FLAGS_MASK = 0x000F'
+mut "flags of the last run not cleared" diff.sh 'python3 -I -B "$D_HERE/difftree.py" --clean "$w" 2> /dev/null; ' ''
+mut "uchg and uappnd not listed" difftree.py 'FLAGS_MASK = 0x800F' 'FLAGS_MASK = 0x8009'
+mut "opaque flag not listed" difftree.py 'FLAGS_MASK = 0x800F' 'FLAGS_MASK = 0x8007'
+mut "clean flags a file with names outside" difftree.py 'if flags and nlink == len(names):' 'if flags:'
+mut "clean follows symlinks" difftree.py 'os.chflags(p, 0, follow_symlinks=False)' 'os.chflags(p, 0)'
 mut "mtimes not listed" difftree.py 'rows.append("%s\tmtime\t%d" % (rel, st.st_mtime_ns))' 'pass'
 mut "every mtime listed" difftree.py ' and not (start - SLACK_NS <= mtime_ns <= end + SLACK_NS)' ''
 mut "fixture times not kept apart" difftree.py 'before_ns != mtime_ns and ' ''

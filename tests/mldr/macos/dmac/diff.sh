@@ -35,17 +35,18 @@ d_engine_msg() { grep -E "$D_ENGINE_MSG" "$1" | grep -v ': host arch=' | grep -v
 d_run() {
 	local tag="$1"; shift
 	local w="$D_OUT/work" a=() x
-	# a guest may leave dirs without permissions; give them back so nothing of the last run stays
-	[ ! -e "$w" ] || chmod -R u+rwx "$w" 2> /dev/null; rm -rf "$w"
+	# a guest may leave dirs without permissions, or files that are immutable or append-only (uchg, uappnd, which difftree.py
+	# compares): give them back so nothing of the last run stays. --clean stays inside $w, see difftree.py
+	[ ! -e "$w" ] || { python3 -I -B "$D_HERE/difftree.py" --clean "$w" 2> /dev/null; chmod -R u+rwx "$w" 2> /dev/null; }; rm -rf "$w"
 	[ ! -e "$w" ] || { echo "cannot remove the last run's $w" > "$D_OUT/$tag.setup"; return 1; }
 	if [ -n "$D_FIXTURE" ]; then [ -d "$D_FIXTURE" ] && cp -pR "$D_FIXTURE" "$w"; else mkdir -p "$w"; fi || { echo "cannot set up $w from '${D_FIXTURE}'" > "$D_OUT/$tag.setup"; return 1; }
 	w="$(cd "$w" && pwd -P)" && [ -n "$w" ] || { echo "cannot enter the work dir" > "$D_OUT/$tag.setup"; return 1; }
 	for x in "$@"; do a+=("${x//@W@/$w}"); done
 	# the fixture's times, and the time now, so difftree.py can tell a modification time the run set from one it got by writing
-	python3 -I "$D_HERE/difftree.py" --snapshot "$w" > "$D_OUT/$tag.snap" 2> "$D_OUT/$tag.setup" || { echo "difftree.py failed: $(tail -1 "$D_OUT/$tag.setup")" > "$D_OUT/$tag.setup"; return 1; }
+	python3 -I -B "$D_HERE/difftree.py" --snapshot "$w" > "$D_OUT/$tag.snap" 2> "$D_OUT/$tag.setup" || { echo "difftree.py failed: $(tail -1 "$D_OUT/$tag.setup")" > "$D_OUT/$tag.setup"; return 1; }
 	(cd "$w" && umask 022 && perl -e 'alarm 60; exec @ARGV' -- env -i "${D_ENV[@]}" "${a[@]}" < "$D_STDIN" > "$D_OUT/$tag.out" 2> "$D_OUT/$tag.err") 2> /dev/null # bash's own "Segmentation fault" notice
 	echo $? > "$D_OUT/$tag.rc"
-	python3 -I "$D_HERE/difftree.py" "$w" "$D_OUT/$tag.snap" > "$D_OUT/$tag.tree" 2> "$D_OUT/$tag.setup" || { echo "difftree.py failed: $(tail -1 "$D_OUT/$tag.setup")" > "$D_OUT/$tag.setup"; return 1; }
+	python3 -I -B "$D_HERE/difftree.py" "$w" "$D_OUT/$tag.snap" > "$D_OUT/$tag.tree" 2> "$D_OUT/$tag.setup" || { echo "difftree.py failed: $(tail -1 "$D_OUT/$tag.setup")" > "$D_OUT/$tag.setup"; return 1; }
 	rm -f "$D_OUT/$tag.setup"
 }
 d_fault() { # TAG: engine fault?

@@ -11,7 +11,8 @@ its size and content digest, for a symlink its target. Extra lines follow an ent
   PATH mtime NS         with a snapshot: modification time in nanoseconds, only where the run set it explicitly
 Directory sizes and atimes/ctimes are left out: they differ between two runs that did the same thing (an access time
 a guest sets is therefore not checked).
-Usage: difftree.py DIR [SNAPSHOT]   or   difftree.py --snapshot DIR   (prints the snapshot; python3 -I)"""
+Usage: difftree.py DIR [SNAPSHOT]   or   difftree.py --snapshot DIR   (prints the snapshot)
+   or  difftree.py --clean DIR   (makes DIR removable by rm -rf, see clean(); run all as python3 -I -B)"""
 import ctypes, errno, hashlib, os, stat, struct, sys, time
 
 # UF_NODUMP|UF_IMMUTABLE|UF_APPEND|UF_OPAQUE|UF_HIDDEN. The other flags are not set by a program asking for them:
@@ -159,8 +160,33 @@ def main(root, snap):
     for r in sorted(rows):
         print(r)
 
+def clean(root):
+    """Clears the flags (uchg, uappnd, opaque, ...) and gives u+rwx to the directories under ROOT, so that rm -rf can
+    remove what a guest left. Nothing outside ROOT is touched: symlinks are never followed, and a file is
+    cleared only when every name of its inode lies inside ROOT, since chflags on one name of a hard link changes the flags
+    of the others (a file with a name outside stays flagged, and rm -rf then fails loudly on it)."""
+    inodes = {}
+    def visit(d):
+        st = os.lstat(d)
+        if st.st_flags:
+            os.chflags(d, 0, follow_symlinks=False)
+        os.chmod(d, stat.S_IMODE(st.st_mode) | 0o700)
+        for e in os.scandir(d):
+            est = e.stat(follow_symlinks=False)
+            if stat.S_ISDIR(est.st_mode):
+                visit(e.path)
+            else:
+                inodes.setdefault((est.st_dev, est.st_ino), (est.st_nlink, est.st_flags, []))[2].append(e.path)
+    visit(root)
+    for nlink, flags, names in inodes.values():
+        if flags and nlink == len(names):
+            for p in names:
+                os.chflags(p, 0, follow_symlinks=False)
+
 if __name__ == "__main__":  # diff_test.sh imports the module to test set_explicitly and content_digest
     if sys.argv[1] == "--snapshot":
         snapshot(sys.argv[2])
+    elif sys.argv[1] == "--clean":
+        clean(sys.argv[2])
     else:
         main(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None)
