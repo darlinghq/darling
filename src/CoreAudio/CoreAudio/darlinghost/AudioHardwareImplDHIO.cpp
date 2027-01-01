@@ -457,8 +457,12 @@ bool AudioHardwareImplDH::lineIsReal()
 }
 
 // The offset that puts a stream's sample time on the device's line, fixed once, at the stream's OWN first clock, whatever its place in the
-// order of starts. The first clock of all (a line that was never real) is the line: offset 0. A stream that is not first gets the line's
-// time now minus its own: also when it is the only one left after another ended (a change of track), and whichever clock came first.
+// order of starts. The first clock of all (a line that was never real) is the line: offset 0. A stream that is not first gets the time now of the
+// oldest published clock minus its own (the line may still be walking towards that clock after a gap of the device), or, with no clock
+// published, the line's time now: also when it is the only one left after another ended (a change of track), and whichever clock came first.
+// The price of rule 3: a stream that starts before the first clock of the older one is put on the seeded line, and when that clock arrives
+// the outTime of both leaps once, by the wait for it plus the lead of the stamps (10 ms to 115 ms in the usual case, 520 ms with a clock held
+// for 500 ms); no frame is lost or repeated, a player that counts its own frames sees nothing.
 int64_t AudioHardwareImplDH::offsetAtFirstClock(uint64_t now, const dhclk_t &c, int64_t ownNowSample, bool offscreen)
 {
 	if (offscreen)
@@ -469,7 +473,17 @@ int64_t AudioHardwareImplDH::offsetAtFirstClock(uint64_t now, const dhclk_t &c, 
 		return s + oo - ownNowSample;
 	}
 	const double rate = double(c.numer) * c.rate / (double(c.denom) * 1e9);
+	// An older stream's published clock is the time of the device as it is: the line may still be walking towards it (after a gap of the
+	// device, at a tenth of the time), and a stream put on the line would keep that distance for as long as the older one plays.
+	int64_t olderNow = 0; bool haveOlder = false;
+	{
+		dhclk_t oc; int64_t oo, s; bool offs; uint32_t p;
+		if (deviceClock(&oc, &oo, &offs, &p) && !offs && !dhclk_sample_at(&oc, now, &s))
+		{ olderNow = s + oo; haveOlder = true; }
+	}
 	std::lock_guard<std::mutex> t(m_timeMu);
+	if (haveOlder && m_lineReal)
+		return olderNow - ownNowSample;
 	if (!m_lineReal && !m_lineUsed)
 	{ m_line = double(ownNowSample); m_lineHost = now; m_lineRate = rate; m_lineSet = m_lineReal = true; return 0; }
 	if (!m_lineReal)
@@ -480,7 +494,8 @@ int64_t AudioHardwareImplDH::offsetAtFirstClock(uint64_t now, const dhclk_t &c, 
 
 // THE TIME OF THE DEVICE, five rules. The line belongs to the device and to no stream.
 //  1. It never goes back.              2. It never stands still while a stream plays (a late clock: it goes on at the nominal rate).
-//  3. Two IOProcs are within one period of it once their clocks are in (each stream's offset is fixed at its own first clock).
+//  3. Two IOProcs are within one period of it once their clocks are in (each stream's offset is fixed at its own first clock, on the oldest
+//     published clock). The older stream itself is off the line while the line still walks towards its clock after a gap (rule 5).
 //  4. A stream that stops changes nothing for the others (no reference, no hand-over; it is reset when nothing runs).
 //  5. Drift is followed: every call corrects the line by the clock of the oldest stream that has one, by at most a tenth of the time since
 //     the last call.
@@ -628,9 +643,10 @@ OSStatus AudioHardwareImplDH::getNearestStartTime(AudioTimeStamp *io, UInt32 fla
 		return rc;
 	dhclk_t c; int64_t off; bool offs; uint32_t period = 1;
 	deviceClock(&c, &off, &offs, &period);
-	if (!(t.mFlags & kAudioTimeStampSampleTimeValid) || t.mSampleTime < 0)
+	if (!(t.mFlags & kAudioTimeStampSampleTimeValid))
 		return kAudioHardwareIllegalOperationError;
-	const uint64_t p = period ? period : 1, s = std::max(uint64_t(t.mSampleTime), uint64_t(std::max(0.0, now.mSampleTime)));
+	// a time below 0 (the stamps of a provider lie ahead, so the first times are below the device's zero) is 0: the first period is the nearest start
+	const uint64_t p = period ? period : 1, s = std::max(uint64_t(std::max(0.0, t.mSampleTime)), uint64_t(std::max(0.0, now.mSampleTime)));
 	AudioTimeStamp o = {};
 	o.mSampleTime = Float64((s + p - 1) / p * p);
 	o.mFlags = kAudioTimeStampSampleTimeValid;

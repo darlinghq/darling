@@ -51,6 +51,9 @@ struct Fake
 	std::atomic<bool> quit{false};
 	std::thread player;
 	mach_timebase_info_data_t tb{};
+	// A gap of the device (its unit restarted: the frames do not count on, the ticks do) and stamps that lie ahead of now (the time the block will play).
+	std::atomic<bool> gap{false};
+	std::atomic<uint64_t> aheadUs{0};
 	std::atomic<uint64_t> lateNs{0}; // how late the block being made is (play)
 
 	Fake() { mach_timebase_info(&tb); player = std::thread([this] { play(); }); }
@@ -184,9 +187,8 @@ struct Fake
 	// One device block: publish (T, F, K) of its START, then take what the ring has; silence pads the rest.
 	void block(Chan &k)
 	{
-		k.ticks = mach_absolute_time() - uint64_t(lateNs) * tb.denom / tb.numer; k.pubFrames = k.devFrames; k.pubConsumed = k.consumed;
-		k.consumed += std::min<uint32_t>(uint32_t(k.written - k.consumed), k.period);
-		k.devFrames += k.period;
+		k.ticks = mach_absolute_time() - uint64_t(lateNs) * tb.denom / tb.numer + uint64_t(aheadUs) * 1000u * tb.denom / tb.numer; k.pubFrames = k.devFrames; k.pubConsumed = k.consumed;
+		if (!gap) { k.consumed += std::min<uint32_t>(uint32_t(k.written - k.consumed), k.period); k.devFrames += k.period; } // a gap: nothing is counted or taken, the ticks go on
 	}
 	void play()
 	{

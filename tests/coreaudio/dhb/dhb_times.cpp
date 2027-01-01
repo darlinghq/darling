@@ -348,6 +348,53 @@ static void lateClock(int ms)
 }
 
 
+// After a gap of the device (its frames stop, its ticks go on) a stream that starts soon after is on the time of the OLDER stream, not on the line
+// that still walks towards it at a tenth of the time (M1 of the review of part A: 265 ms apart for as long as the older one played).
+static double distanceAB(Io &a, Io &b)
+{
+	std::lock_guard<std::mutex> g1(a.mu), g2(b.mu);
+	if (a.nowSample.empty() || b.nowSample.empty()) return 1e9;
+	return std::abs(b.nowSample.back() - (a.nowSample.back() + hostToNs(1) * (double(b.nowHost.back()) - double(a.nowHost.back())) * 48000 / 1e9));
+}
+
+static void afterGap(int gapMs)
+{
+	World w;
+	DHGetTuning().stallMs = 5000; // a gap is not a stall: the stream stays
+	Io a, b;
+	const AudioDeviceIOProcID ia = mk(w, a), ib = mk(w, b);
+	w.dev()->start(ia, nullptr, 0);
+	waitFor([&] { return hasTime(w); }, 3000);
+	sleepMs(300);
+	fake->gap = true; sleepMs(gapMs); fake->gap = false;
+	sleepMs(60);
+	w.dev()->start(ib, nullptr, 0);
+	sleepMs(gapMs + 700); // the older stream holds its time for the length of the gap (it follows its own clock), then both agree
+	const double d = distanceAB(a, b);
+	w.dev()->stop(ia); w.dev()->stop(ib);
+	CHECK("after a gap of " + std::to_string(gapMs) + " ms a later stream is on the time of the older one (within 3 ms)", d < 144, 1);
+}
+
+// Stamps that lie ahead of now (a real provider names the time the block WILL play): the time starts below 0, never goes back, and the nearest
+// start time right after the first clock is the first period (it failed while the time was below 0).
+static void ahead()
+{
+	World w;
+	fake->aheadUs = 30000;
+	Io a;
+	const AudioDeviceIOProcID ia = mk(w, a);
+	w.dev()->start(ia, nullptr, 0);
+	waitFor([&] { return hasTime(w); }, 3000);
+	AudioTimeStamp now = cur(w), io = {};
+	io.mHostTime = now.mHostTime; io.mFlags = kAudioTimeStampHostTimeValid;
+	const OSStatus rc = w.dev()->getNearestStartTime(&io, 0);
+	double last = -1e18; int back = 0;
+	for (int i = 0; i < 100; i++) { OSStatus r; AudioTimeStamp t = cur(w, &r); if (r == 0) { back += t.mSampleTime < last; last = t.mSampleTime; } sleepMs(3); }
+	w.dev()->stop(ia);
+	CHECK("stamps 30 ms ahead: the nearest start time is there right after the first clock", rc, 0);
+	CHECK("stamps 30 ms ahead: the time never goes back", back, 0);
+}
+
 // What a call of `io` finds: the device's time now, taken back to the host time of the call, minus the call's inNow.
 struct Err
 {
@@ -432,4 +479,4 @@ static void rules()
 	}
 }
 
-void timesSection() { times(); line(); jitter(); skew(480); skew(4096); lateClock(100); lateClock(500); lateClock(2000); rules(); }
+void timesSection() { times(); line(); jitter(); skew(480); skew(4096); lateClock(100); lateClock(500); lateClock(2000); rules(); afterGap(300); afterGap(900); ahead(); }
