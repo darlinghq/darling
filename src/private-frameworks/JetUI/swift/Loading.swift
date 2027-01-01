@@ -61,6 +61,11 @@ extension ViewWillDisappearReason {
 }
 
 extension NSView {
-    // JetEngine keeps nothing about automation, so there is nothing to attach.
-    public func setAutomationSemantics(_ semantics: AutomationSemantics) {}
+    // Stub: JetEngine keeps nothing about automation, so there is nothing to attach.
+    public func setAutomationSemantics(_ semantics: AutomationSemantics) {
+        _ = reportMissingAutomation
+    }
 }
+
+// A global is initialized once, so this logs once.
+private let reportMissingAutomation: Void = NSLog("JetUI: stub: setAutomationSemantics keeps nothing")

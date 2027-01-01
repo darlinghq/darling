@@ -156,7 +156,7 @@ preferences[scope].removeValue(forKey: number)
 LocalPreferences.currentApplication.removeValue(forKey: scope)
 check(preferences[number] == nil && preferences[scope][number] == nil, "removeValue")
 let observed = PreferenceKey<Int>("jetEngineTestObserved")
-let token = NotificationCenter.default.addObserver(forName: Notification.Name(rawValue: "NSUserDefaultsDidChangeNotification"), object: nil, queue: nil) { _ in
+let token = NotificationCenter.default.addObserver(forName: NSNotification.Name(rawValue: "NSUserDefaultsDidChangeNotification"), object: nil, queue: nil) { _ in
 	_ = preferences[observed]
 }
 let written = DispatchSemaphore(value: 0)

@@ -9,13 +9,10 @@ open class JetTraitsViewController: NSViewController {
     private var lastTraits: JUTraitCollection?
 
     @objc open var traitCollection: JUTraitCollection {
-        let width = isViewLoaded ? view.bounds.width : 0
-        let direction: JUTraitEnvironmentLayoutDirection = isViewLoaded
-            && view.userInterfaceLayoutDirection == .rightToLeft ? .rightToLeft : .leftToRight
-        // Below 600 points a view counts as compact.
+        if isViewLoaded { return view.traitCollection }
         return JUTraitCollection(traitsFrom: [
-            JUTraitCollection(layoutDirection: direction),
-            JUTraitCollection(horizontalSizeClass: width > 0 && width < 600 ? .compact : .regular),
+            JUTraitCollection(layoutDirection: .leftToRight),
+            JUTraitCollection(horizontalSizeClass: .regular),
         ])
     }
 

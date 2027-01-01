@@ -61,6 +61,7 @@ extern const CGSize JUMeasuringSizeExpanded;
 + (instancetype)traitCollectionWithTraitsFromCollections:(NSArray<JUTraitCollection *> *)collections;
 @end
 
+/* NSViewController answers traitCollection too, undeclared here: JetTraitsViewController declares its own in Swift. */
 @interface NSView (JetUI)
 @property (nonatomic, readonly) JUTraitCollection *traitCollection;
 @end
