@@ -73,6 +73,9 @@ darling_guest_test(launchservicesd_malformed_requests LIBRARIES CoreFoundation)
 
 # LaunchServices: applications and documents named by relative paths, by open(1) and by the API
 darling_guest_test(launchservices_open_relative_path LIBRARIES AppKit CoreServices)
+
+# Which save operations leave an NSDocument edited and at its file.
+darling_guest_test(appkit_document_save_copy ARCHS x86_64 i386 arm64 LIBRARIES AppKit)
 # LaunchServices: items opened before launchservicesd has registered the applications, in a prefix of its own
 add_test(NAME launchservices_first_start COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/../launchservices-first-start.sh)
 set_tests_properties(launchservices_first_start PROPERTIES TIMEOUT 900 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
@@ -231,6 +234,22 @@ endif()
 
 # HIServices: the element at a point of the screen, in the application that has the frontmost window there
 darling_guest_test(accessibility_system_wide_position DISPLAY LIBRARIES AppKit ApplicationServices)
+# Autosaving and closing keep a file that another program changed.
+darling_guest_test(appkit_document_external_change ARCHS x86_64 i386 arm64 LIBRARIES AppKit)
+darling_guest_test(appkit_document_failed_save ARCHS x86_64 i386 arm64 LIBRARIES AppKit)
+# NSDocument's safe write; the library makes access() refuse
+set(DYLIB_INSTALL_NAME "@executable_path/libappkit_document_safe_write_lib.dylib")
+add_darling_library(appkit_document_safe_write_lib ${CMAKE_CURRENT_LIST_DIR}/appkit_document_safe_write_lib.c)
+target_link_libraries(appkit_document_safe_write_lib system)
+unset(DYLIB_INSTALL_NAME)
+darling_guest_test(appkit_document_safe_write ARCHS x86_64 i386 arm64 LIBRARIES AppKit)
+foreach (arch IN ITEMS x86_64 i386 arm64)
+	if (TARGET appkit_document_safe_write_${arch})
+		add_dependencies(appkit_document_safe_write_${arch} appkit_document_safe_write_lib)
+	endif()
+endforeach()
+darling_guest_test(appkit_document_revert ARCHS x86_64 i386 arm64 LIBRARIES AppKit)
+darling_guest_test(appkit_document_undo_manager_ownership ARCHS x86_64 i386 arm64 LIBRARIES AppKit)
 
 # LaunchServices: the accessibility ports that launchservicesd keeps
 darling_guest_test(launchservices_accessibility_ports LIBRARIES CoreServices CoreFoundation)
@@ -254,6 +273,7 @@ darling_guest_test(accessibility_observers LIBRARIES ApplicationServices CoreFou
 
 # HIToolbox: the classic launcher's wait for a new event
 darling_guest_test(carbon_wait_for_new_event LIBRARIES Carbon)
+darling_guest_test(carbon_window_dispose_events DISPLAY ARCHS i386 LIBRARIES Carbon)
 # The Text Encoding Converter and the Unicode bases of the versions of the standard
 darling_guest_test(carbon_tec_unicode_versions LIBRARIES Carbon)
 # The same for the meta-encoding kTextEncodingMacUnicode
@@ -3481,6 +3501,11 @@ if (TARGET AddressBook)
 	darling_guest_test(addressbook_views_by_identifier DISPLAY ARCHS x86_64 LIBRARIES AddressBook AppKit)
 endif()
 
+# What Print Center asks PrintKit for
+if (TARGET PrintKit)
+	darling_guest_test(printkit_browser_defaults ARCHS x86_64 arm64)
+endif()
+
 # Private names that the Photos app links, and the parents of the Photos classes
 if (TARGET Photos)
 	darling_guest_test(photos_app_names ARCHS x86_64 LIBRARIES Photos)
@@ -5180,6 +5205,7 @@ if (TARGET Vision AND TARGET CoreImage)
 	endforeach()
 endif()
 darling_guest_test(quicklookui_warping_window_effect LIBRARIES QuickLookUI)
+darling_guest_test(quartz_scene_source_trigger_key ARCHS arm64 x86_64 i386 LIBRARIES Foundation)
 foreach (arch IN ITEMS x86_64 i386)
 	if ("${arch}" IN_LIST DARLING_ARCHS)
 		set(target corevideo_opengl_buffer_and_format_${arch})
@@ -5445,6 +5471,7 @@ foreach (arch IN ITEMS x86_64 i386)
 endforeach()
 darling_guest_test(pdfkit_document LIBRARIES PDFKit CoreGraphics)
 darling_guest_test(pdfkit_encryption LIBRARIES PDFKit)
+darling_guest_test(pdfkit_permissions LIBRARIES PDFKit)
 darling_guest_test(pdfkit_view DISPLAY LIBRARIES PDFKit CoreGraphics AppKit)
 darling_guest_test(pdfkit_constants LIBRARIES PDFKit)
 darling_guest_test(pdfkit_destination LIBRARIES PDFKit)
@@ -9811,6 +9838,7 @@ darling_listed_test(cocotron_appkit_private_fail_loud_batch4 src/external/cocotr
 darling_listed_test(cocotron_appkit_private_fail_loud src/external/cocotron/tests/appkit-private-fail-loud.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_reexports_swift_overlay src/external/cocotron/tests/appkit-reexports-swift-overlay.c DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_save_panel_allowed_type_extension src/external/cocotron/tests/appkit-save-panel-allowed-type-extension.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
+darling_listed_test(cocotron_appkit_save_panel_dark_sidebar src/external/cocotron/tests/appkit-save-panel-dark-sidebar.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_save_panel_replace_confirmation src/external/cocotron/tests/appkit-save-panel-replace-confirmation.m DISPLAY ARC ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_save_panel_slash_names src/external/cocotron/tests/appkit-save-panel-slash-names.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_scroll_view_separator_tracking src/external/cocotron/tests/appkit-scroll-view-separator-tracking.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit Cocoa CoreGraphics CoreText QuartzCore)
