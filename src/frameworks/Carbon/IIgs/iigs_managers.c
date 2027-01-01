@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Lubos Dolezel
-#include "iigs_managers.h"
+#include "iigs_edit.h"
 
 void iigs_managers_create(struct iigs_managers *managers, struct iigs_qd *qd)
 {
@@ -13,6 +13,7 @@ void iigs_managers_destroy(struct iigs_managers *managers)
 	iigs_menus_close(managers);
 	iigs_controls_close(managers);
 	iigs_lines_close(managers);
+	iigs_edits_close(managers);
 	iigs_windows_close(managers);
 	iigs_events_close(managers);
 	iigs_fonts_close(managers);

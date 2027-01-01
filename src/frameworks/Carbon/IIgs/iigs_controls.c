@@ -6,6 +6,7 @@
 // between them, so that nothing but a call of the program draws it. Texts are drawn by LineEdit, and controls with a definition procedure
 // by the program.
 #include "iigs_controls.h"
+#include "iigs_edit.h"
 #include "iigs_menus.h"
 #include "iigs_tools_internal.h"
 
@@ -68,7 +69,8 @@ uint8_t *iigs_control_record(struct iigs_managers *managers, const struct iigs_c
 {
 	uint32_t address, size;
 	if (!control || control->dead || !iigs_guest_block(managers->qd, control->handle, &address, &size) ||
-		size < (control->extended ? CTL_LONG_SIZE : control->kind == IIGS_CONTROL_BAR ? CTL_BAR_SIZE : CTL_SHORT_SIZE))
+		size < iigs_control_size(control->kind, control->extended) ||
+		(control->kind == IIGS_CONTROL_EDIT && !iigs_edit_record_live(managers, control->handle)))
 		return NULL;
 	return managers->memory->ram + address;
 }
@@ -585,6 +587,10 @@ bool iigs_control_draw(struct iigs_invocation *call, struct iigs_managers *manag
 		return !iigs_control_visible(record) || iigs_control_ask(call, managers, control, MESSAGE_DRAW, part, &ignored);
 	if (control->kind == IIGS_CONTROL_ITEM)
 		return !iigs_control_visible(record) || control->hooks->draw(call, managers, control);
+	if (control->kind == IIGS_CONTROL_EDIT) {
+		iigs_edit_control_do(call, managers, control->handle, IIGS_LINE_UPDATE, NULL);
+		return call->dispatch->result.stop == IIGS_DISPATCH_NONE;
+	}
 	if (!is_text(control))
 		draw_host(call, managers, control);
 	else if (iigs_control_visible(record))
@@ -597,6 +603,21 @@ static bool multipart(struct iigs_invocation *call, struct iigs_managers *manage
 {
 	const uint8_t *record = iigs_control_record(managers, control);
 	uint32_t ignored;
+	if (record && control->kind == IIGS_CONTROL_EDIT) {
+		uint32_t children[] = {control->edit_bar, control->edit_grow};
+		for (unsigned i = 0; i < sizeof(children) / sizeof(*children); ++i) {
+			struct iigs_control *child = iigs_control_at(managers, children[i]);
+			uint8_t *part = iigs_control_record(managers, child);
+			if (part && child->edit_owner == control->handle) {
+				if (what == MULTIPART_SHOW)
+					part[CTL_FLAG] &= (uint8_t)~CTL_INVISIBLE;
+				else
+					part[CTL_FLAG] |= CTL_INVISIBLE;
+			}
+		}
+		if (what == MULTIPART_SHOW)
+			return iigs_control_draw(call, managers, control, 0);
+	}
 	return !record || !(iigs_control_more(control, record) & CTL_MULTIPART) ||
 		iigs_control_ask(call, managers, control, MESSAGE_MULTIPART, what, &ignored);
 }
@@ -636,6 +657,8 @@ static bool show(struct iigs_invocation *call, struct iigs_managers *managers, s
 	if (!record || iigs_control_visible(record))
 		return true;
 	record[CTL_FLAG] &= (uint8_t)~CTL_INVISIBLE;
+	if (control->kind == IIGS_CONTROL_EDIT)
+		return multipart(call, managers, control, MULTIPART_SHOW);
 	return iigs_control_draw(call, managers, control, 0) && multipart(call, managers, control, MULTIPART_SHOW);
 }
 
@@ -691,17 +714,50 @@ void iigs_controls_release(struct iigs_managers *managers)
 	}
 }
 
-/* The struct stays while a routine of the program runs: the call that runs it can have it. */
-static void drop(struct iigs_managers *managers, struct iigs_control *control)
+static void retire(struct iigs_managers *managers, struct iigs_control *control)
 {
+	control->dead = true;
 	if (control->line)
 		iigs_line_dispose(managers, control->line);
-	iigs_menu_of_control_close(managers, control->handle);
-	iigs_mm_dispose(managers->mm, control->handle);
-	control->dead = true;
+	if (control->kind == IIGS_CONTROL_EDIT)
+		iigs_edit_dispose(managers, control->handle);
+	else {
+		iigs_menu_of_control_close(managers, control->handle);
+		iigs_mm_dispose(managers->mm, control->handle);
+	}
 	if (control->host)
 		SetControlVisibility(control->host, false, false);
+}
+
+/* Keep native controls until calls that may hold their pointers have returned. */
+static void drop(struct iigs_managers *managers, struct iigs_control *control)
+{
+	if (control->kind == IIGS_CONTROL_EDIT) {
+		struct iigs_control *bar = iigs_control_at(managers, control->edit_bar);
+		struct iigs_control *grow = iigs_control_at(managers, control->edit_grow);
+		if (bar && bar->kind == IIGS_CONTROL_BAR && bar->edit_owner == control->handle)
+			retire(managers, bar);
+		else {
+			struct iigs_control *external = iigs_control_at(managers, control->edit_external_bar);
+			if (external && external->edit_owner == control->handle)
+				external->edit_owner = 0;
+		}
+		if (grow && grow->kind == IIGS_CONTROL_GROW && grow->edit_owner == control->handle)
+			retire(managers, grow);
+	}
+	retire(managers, control);
 	chain(managers, control->window);
+}
+
+bool iigs_control_remove_edit(struct iigs_managers *managers, uint32_t handle)
+{
+	for (struct iigs_control *control = managers->controls.list; control; control = control->next) {
+		if (!control->dead && control->kind == IIGS_CONTROL_EDIT && control->handle == handle) {
+			drop(managers, control);
+			return true;
+		}
+	}
+	return false;
 }
 
 static struct iigs_managers *enter(struct iigs_invocation *call)
@@ -855,6 +911,8 @@ static uint16_t make_line(struct iigs_managers *managers, struct iigs_control *c
 
 uint32_t iigs_control_size(enum iigs_control_kind kind, bool extended)
 {
+	if (kind == IIGS_CONTROL_EDIT)
+		return IIGS_EDIT_RECORD_SIZE;
 	return kind == IIGS_CONTROL_POP_UP ? CTL_POP_UP_SIZE : extended ? CTL_LONG_SIZE : kind == IIGS_CONTROL_BAR ? CTL_BAR_SIZE : CTL_SHORT_SIZE;
 }
 
@@ -929,13 +987,84 @@ static uint16_t new_control(struct iigs_invocation *call)
 	return error;
 }
 
+/* Toolbox Reference 3, chapters 28 and 49: the control and the TextEdit record share one handle. */
+static uint16_t edit_template(struct iigs_invocation *call, struct iigs_managers *managers, uint32_t window, uint32_t address,
+	uint32_t size, uint32_t *handle)
+{
+	if (!iigs_window_at(managers, window))
+		return 0x220b;
+	struct iigs_control *control = calloc(1, sizeof(*control));
+	if (!control)
+		return IIGS_MM_MEMORY;
+	uint16_t error = iigs_edit_new(call, managers, window, address, size, &control->handle);
+	if (error) {
+		free(control);
+		return error;
+	}
+	control->window = window;
+	control->kind = IIGS_CONTROL_EDIT;
+	control->extended = true;
+	control->next = managers->controls.list;
+	managers->controls.list = control;
+	uint8_t *record = iigs_control_record(managers, control);
+	Rect bounds = iigs_unpack_rect(record + CTL_RECT);
+	uint32_t bar = iigs_read(record + 0x92, 4), grow = 0;
+	bool size_box = (iigs_control_more(control, record) & CTL_TELL_SIZE) != 0;
+	uint16_t invisible = record[CTL_FLAG] & CTL_INVISIBLE;
+	if (iigs_read(record + 0x28, 4) & 0x80000000u || (size_box && !bar))
+		error = 0x2205;
+	if (!error && bar == UINT32_MAX) {
+		struct iigs_control_spec spec = {.window = window, .proc = 0x06000000, .flag = invisible,
+			.refcon = control->handle, .rect = bounds};
+		spec.rect.left = (short)(bounds.right - SIZE_BOX);
+		if (size_box)
+			spec.rect.bottom = (short)(bounds.bottom - SIZE_BOX);
+		error = iigs_control_new(call, managers, &spec, &bar);
+		if (!error && bar) {
+			control->edit_bar = bar;
+			iigs_control_at(managers, bar)->edit_owner = control->handle;
+		}
+	} else if (!error && bar) {
+		struct iigs_control *external = iigs_control_at(managers, bar);
+		uint8_t *data = iigs_control_record(managers, external);
+		if (!data || external->kind != IIGS_CONTROL_BAR || external->edit_owner)
+			error = 0x2203;
+		else {
+			control->edit_external_bar = bar;
+			external->edit_owner = control->handle;
+			iigs_write(data + CTL_REFCON, 4, control->handle);
+		}
+	}
+	if (!error && size_box) {
+		struct iigs_control_spec spec = {.window = window, .proc = 0x08000000, .flag = invisible | CTL_CALLS_WINDOWS,
+			.rect = {(short)(bounds.bottom - SIZE_BOX), (short)(bounds.right - SIZE_BOX), bounds.bottom, bounds.right}};
+		error = iigs_control_new(call, managers, &spec, &grow);
+		if (!error && grow) {
+			control->edit_grow = grow;
+			iigs_control_at(managers, grow)->edit_owner = control->handle;
+		}
+	}
+	if (error) {
+		drop(managers, control);
+		return error;
+	}
+	iigs_edit_set_parts(managers, control->handle, bar, grow);
+	chain(managers, window);
+	*handle = control->handle;
+	return 0;
+}
+
 /* The fields after the common ones, by the kind (figures 28-1 to 28-17). The count says how many fields there are. */
 static uint16_t from_template(struct iigs_invocation *call, struct iigs_managers *managers, uint32_t window, uint32_t address, uint32_t size,
 	uint32_t *handle)
 {
 	uint8_t bytes[0x30] = {0};
+	if (size < TEMPLATE_HEADER || !iigs_guest_read(managers->memory, address, bytes, TEMPLATE_HEADER))
+		return iigs_bad_pointer(call);
+	if (iigs_read(bytes + 0x0e, 4) == 0x85000000)
+		return edit_template(call, managers, window, address, size, handle);
 	size = size > sizeof(bytes) ? sizeof(bytes) : size;
-	if (size < TEMPLATE_HEADER || !iigs_guest_read(managers->memory, address, bytes, size))
+	if (!iigs_guest_read(managers->memory, address, bytes, size))
 		return iigs_bad_pointer(call);
 	unsigned count = (unsigned)iigs_read(bytes, 2);
 	struct iigs_control_spec spec = {.window = window, .template = address, .id = (uint32_t)iigs_read(bytes + 2, 4), .rect = iigs_unpack_rect(bytes + 6),
@@ -1169,6 +1298,8 @@ bool iigs_control_move(struct iigs_invocation *call, struct iigs_managers *manag
 	iigs_pack_rect(record + CTL_RECT, &rect);
 	if (control->line)
 		iigs_line_move(managers, control->line, right, down);
+	else if (control->kind == IIGS_CONTROL_EDIT)
+		iigs_edit_control_bounds(call, managers, control->handle, &rect);
 	if (control->kind == IIGS_CONTROL_POP_UP)
 		iigs_pop_up_place(managers, control);
 	if (!iigs_control_ask(call, managers, control, MESSAGE_MOVE, (uint32_t)(uint16_t)right << 16 | (uint16_t)down, &ignored))
@@ -1197,9 +1328,16 @@ static uint16_t field(struct iigs_invocation *call)
 	case 0x0e: hide(call, managers, control, true); break;
 	case 0x0f: show(call, managers, control); break;
 	case 0x11:
+		if (control->kind == IIGS_CONTROL_EDIT && first != 0 && first != CTL_INACTIVE)
+			return 0x2205;
 		if (record[CTL_HILITE] == (uint8_t)first)
 			break;
 		record[CTL_HILITE] = (uint8_t)first;
+		if (control->kind == IIGS_CONTROL_EDIT) {
+			bool active = !first && (iigs_control_more(control, record) & CTL_IS_TARGET);
+			iigs_edit_control_do(call, managers, control->handle, active ? IIGS_LINE_ACTIVATE : IIGS_LINE_DEACTIVATE, NULL);
+			break;
+		}
 		iigs_control_draw(call, managers, control, (uint8_t)first == CTL_INACTIVE ? 0 : (uint8_t)first);
 		break;
 	case 0x16: iigs_control_move(call, managers, control, (short)first, (short)call->arguments[1]); break;
@@ -1281,8 +1419,18 @@ bool iigs_controls_sized(struct iigs_invocation *call, struct iigs_managers *man
 	for (unsigned i = 0; i < count; ++i) {
 		struct iigs_control *control = iigs_control_at(managers, handles[i]);
 		const uint8_t *record = iigs_control_record(managers, control);
-		if (record && iigs_control_more(control, record) & CTL_TELL_SIZE &&
-			!iigs_control_ask(call, managers, control, MESSAGE_WINDOW_SIZE, 0, &ignored))
+		if (!record || !(iigs_control_more(control, record) & CTL_TELL_SIZE))
+			continue;
+		if (control->kind == IIGS_CONTROL_EDIT) {
+			Rect port, bounds = iigs_unpack_rect(record + CTL_RECT);
+			if (iigs_get_rect(managers->memory, window + PORT_RECT, &port)) {
+				bounds.bottom = port.bottom;
+				bounds.right = port.right;
+				iigs_edit_control_bounds(call, managers, control->handle, &bounds);
+			}
+			if (call->dispatch->result.stop != IIGS_DISPATCH_NONE)
+				return false;
+		} else if (!iigs_control_ask(call, managers, control, MESSAGE_WINDOW_SIZE, 0, &ignored))
 			return false;
 	}
 	return true;
@@ -1300,7 +1448,11 @@ bool iigs_controls_activated(struct iigs_invocation *call, struct iigs_managers 
 			continue;
 		if (!control->extended)
 			iigs_control_invalidate(managers, control);
-		else if (control->line && iigs_control_more(control, record) & CTL_IS_TARGET)
+		else if (control->kind == IIGS_CONTROL_EDIT && iigs_control_more(control, record) & CTL_IS_TARGET) {
+			iigs_edit_control_do(call, managers, control->handle, active ? IIGS_LINE_ACTIVATE : IIGS_LINE_DEACTIVATE, NULL);
+			if (call->dispatch->result.stop != IIGS_DISPATCH_NONE)
+				return false;
+		} else if (control->line && iigs_control_more(control, record) & CTL_IS_TARGET)
 			iigs_control_edit(managers, control, active ? IIGS_LINE_ACTIVATE : IIGS_LINE_DEACTIVATE, NULL);
 		else if (!iigs_control_ask(call, managers, control, MESSAGE_WINDOW_STATE, active, &ignored))
 			return false;

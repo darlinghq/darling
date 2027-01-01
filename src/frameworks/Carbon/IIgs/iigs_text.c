@@ -123,13 +123,14 @@ static bool find_font(struct iigs_qd *qd, uint32_t handle, uint32_t *address, ui
 static bool use_font(struct iigs_qd *qd)
 {
 	uint8_t bytes[4];
-	uint32_t address, size;
-	iigs_guest_read(qd->memory, qd->port + PORT_FONT, bytes, 4);
-	if (!find_font(qd, iigs_read(bytes, 4), &address, &size) || size < 2 || !open_resource_file(qd))
+	uint32_t address, size, needed;
+	if (!iigs_guest_read(qd->memory, qd->port + PORT_FONT, bytes, 4) ||
+		!find_font(qd, iigs_read(bytes, 4), &address, &size) || size < 2)
 		return false;
 	const uint8_t *font = qd->memory->ram + address;
 	uint32_t head = iigs_read(font, 2) * 2;
-	if (head >= size)
+	if (head > size || size - head < MF_HEADER || !iigs_font_size(font + head, head, &needed) || needed > size ||
+		!open_resource_file(qd))
 		return false;
 	uint32_t check = checksum(font, size);
 	if (check == qd->font_check)
@@ -377,7 +378,7 @@ static void paint_text(struct iigs_draw *draw, const struct text_state *state, c
 
 static const Rect one_pixel = {0, 0, 1, 1};
 
-uint16_t iigs_text_draw(struct iigs_qd *qd, const uint8_t *text, uint32_t length)
+uint16_t iigs_text_draw_clipped(struct iigs_qd *qd, const uint8_t *text, uint32_t length, const Rect *clip)
 {
 	struct iigs_draw draw;
 	struct text_state state;
@@ -392,6 +393,11 @@ uint16_t iigs_text_draw(struct iigs_qd *qd, const uint8_t *text, uint32_t length
 	if (iigs_draw_begin(qd, &draw, &error)) {
 		/* GUESS: the pen mask does not count for text; the manual describes it for shapes and lines only. */
 		draw.masked = false;
+		if (clip) {
+			RectRgn(qd->scratch[0], clip);
+			SectRgn(qd->clip, qd->scratch[0], qd->clip);
+			SetClip(qd->clip);
+		}
 		Rect limits = (**qd->clip).rgnBBox;
 		SectRect(&limits, &draw.world->loc.bounds, &limits);
 		int left = pen_h + layout.left, right = pen_h + layout.right;
@@ -419,6 +425,29 @@ uint16_t iigs_text_draw(struct iigs_qd *qd, const uint8_t *text, uint32_t length
 	if (!error)
 		iigs_put_point(qd->memory, qd->port + PORT_PEN, (Point){(short)pen_v, (short)(pen_h + rounded(layout.advance))});
 	return error;
+}
+
+uint16_t iigs_text_draw(struct iigs_qd *qd, const uint8_t *text, uint32_t length)
+{
+	return iigs_text_draw_clipped(qd, text, length, NULL);
+}
+
+bool iigs_text_metrics(struct iigs_qd *qd, uint16_t widths[256], uint16_t *ascent, uint16_t *descent)
+{
+	struct text_state state;
+	if (!begin(qd, &state, &one_pixel))
+		return false;
+	for (unsigned i = 0; i < 256; ++i) {
+		int width = glyph_of(qd, &state, (uint8_t)i).width;
+		widths[i] = width > 0 ? (uint16_t)width : 1;
+	}
+	FontInfo info;
+	GetFontInfo(&info);
+	*ascent = info.ascent > 0 ? (uint16_t)info.ascent : 1;
+	int below = info.descent + info.leading;
+	*descent = below > 0 ? (uint16_t)below : 0;
+	end(&state);
+	return true;
 }
 
 uint16_t iigs_text_width(struct iigs_qd *qd, const uint8_t *text, uint32_t length, int16_t *width)

@@ -3,6 +3,18 @@
 #
 # iigs_guest: the Apple IIgs support as code of the guest, with the tool sets that are built on Darling's Carbon. It is for i386 only, since
 # QuickDraw and the managers of HIToolbox are. Included where a program is made of it; the first time makes it.
+# The test directory includes this after the launcher has defined iigs_guest.
+if (TARGET iigs_guest AND CMAKE_CURRENT_SOURCE_DIR STREQUAL "${CMAKE_SOURCE_DIR}/tests/src")
+	add_darling_executable(iigs_edit_i386 ARCHS i386 SOURCES
+		"${CMAKE_SOURCE_DIR}/tests/iigs/check_edit.c" $<TARGET_OBJECTS:iigs_guest>)
+	target_include_directories(iigs_edit_i386 PRIVATE "${CMAKE_CURRENT_LIST_DIR}")
+	target_link_libraries(iigs_edit_i386 cxx CoreServices Carbon CoreMIDI objc)
+	target_link_options(iigs_edit_i386 PRIVATE -Wl,-sdk_version,10.5)
+	foreach (width IN ITEMS 320 640)
+		add_test(NAME iigs_edit_${width}_i386 COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:iigs_edit_i386> ${width})
+		set_tests_properties(iigs_edit_${width}_i386 PROPERTIES TIMEOUT 240)
+	endforeach()
+endif()
 if (TARGET iigs_guest)
 	return()
 endif()
@@ -31,7 +43,7 @@ set(iigs_sources iigs_cpu.c iigs_machine.c iigs_hardware.c iigs_doc.c iigs_text_
 	iigs_end.c iigs_stick.c
 	iigs_math.c iigs_sane.c iigs_sane_packages.cpp iigs_arithmetic.c
 	iigs_grafport.c iigs_quickdraw.c iigs_screen.c iigs_text.c iigs_managers.c iigs_fonts.c iigs_auxiliary.c
-	iigs_events.c iigs_windows.c iigs_task_master.c iigs_lineedit.c iigs_controls.c iigs_control_tracking.c iigs_control_events.c
+	iigs_events.c iigs_windows.c iigs_task_master.c iigs_lineedit.c iigs_edit.c iigs_edit_text.c iigs_edit_data.c iigs_controls.c iigs_control_tracking.c iigs_control_events.c
 	iigs_control_pop_up.c iigs_menus.c iigs_menu_bar.c iigs_dialogs.c iigs_alert_window.c iigs_scrap.c iigs_standard_file.c iigs_others.c)
 list(TRANSFORM iigs_sources PREPEND ${CMAKE_CURRENT_LIST_DIR}/)
 # SANE is that of the 68k emulation.

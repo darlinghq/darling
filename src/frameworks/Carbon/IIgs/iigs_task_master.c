@@ -390,7 +390,12 @@ static uint16_t menu_task(struct iigs_invocation *call, struct iigs_managers *ma
 			/* The routines that are called may look at the record. */
 			iigs_write(bytes, 4, choice);
 			iigs_guest_write(managers->memory, task->record + IIGS_EVENT_SIZE, bytes, 4);
-			if (!(task->mask & TM_CONTROL_MENU) || !control_event(call, managers, task, true))
+			if (!(task->mask & TM_CONTROL_MENU))
+				return code;
+			uint32_t target;
+			if (special && iigs_control_edit_menu(call, managers, front, item, &target))
+				put_control(managers, task, target, 0, iigs_control_id(managers, target));
+			else if (!control_event(call, managers, task, true))
 				return code;
 			did = IN_CONTROL_MENU;
 		} else if (item == CLOSE_ITEM) {

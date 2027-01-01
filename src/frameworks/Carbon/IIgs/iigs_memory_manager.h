@@ -28,6 +28,7 @@ struct iigs_mm;
 struct iigs_mm_block {
 	uint32_t address, size;
 	uint16_t owner, attrs;
+	uint64_t generation; /* identity across a master pointer being freed and reused */
 };
 
 struct iigs_mm *iigs_mm_create(struct iigs_memory *memory);
