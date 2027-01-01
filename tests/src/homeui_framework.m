@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Darling Developers
 //
-// Names, texts and functions of the private HomeUI framework that the Home application imports, as on macOS 26.
+// Names, texts and functions of the private HomeUI framework that the Home application imports, as on macOS 26,
+// and the stubs of ours for methods that it sends.
 // On a Mac: clang -fno-objc-arc -target x86_64-apple-ios26.0-macabi -isysroot "$(xcrun --show-sdk-path)"
 // homeui_framework.m -framework Foundation
+// CFLAGS: -framework Foundation
 
 #import <Foundation/Foundation.h>
 #include <CoreGraphics/CGGeometry.h>
 #include <dlfcn.h>
 #include <math.h>
+#include <objc/message.h>
 #include <objc/runtime.h>
 #include <stdio.h>
 #include <string.h>
@@ -204,6 +207,46 @@ static void testUnavailable(void)
 }
 #endif
 
+#ifdef DARLING
+// Stubs of ours: macOS answers these with objects that work.
+static void testStubMethods(void)
+{
+	static const char *const shared[][2] = {
+		{ "HUSideBarWindowToolbarManager", "sharedToolbarManager" },
+		{ "HUTipsManager", "sharedManager" },
+		{ "HUViewControllerRegistry", "sharedInstance" },
+	};
+	// Forwarding would answer a missing method with 0, so look for the methods themselves.
+	for (size_t i = 0; i < sizeof(shared) / sizeof(*shared); i++) {
+		Class class = objc_getClass(shared[i][0]);
+		SEL selector = sel_registerName(shared[i][1]);
+		expect(class_getClassMethod(class, selector) != NULL, shared[i][0]);
+		id object = [class performSelector:selector];
+		expect([object isMemberOfClass:class] && [class performSelector:selector] == object, shared[i][0]);
+		expect(![object performSelector:@selector(darlingTestMessage)], shared[i][0]);
+	}
+	Class dashboard = objc_getClass("HUDashboardViewController");
+	SEL prefetch = sel_registerName("prefetchState");
+	expect(class_getClassMethod(dashboard, prefetch) != NULL, "prefetchState");
+	expect(![dashboard performSelector:prefetch], "prefetchState gives nil");
+
+	Class menu = objc_getClass("HUMenuToolbarManager");
+	SEL initMenu = sel_registerName("initWithAppNavigator:");
+	expect(class_getInstanceMethod(menu, initMenu) != NULL, "initWithAppNavigator:");
+	id made = [[menu alloc] performSelector:initMenu withObject:nil];
+	expect([made isMemberOfClass:menu], "initWithAppNavigator:");
+	[made release];
+
+	Class sidebar = objc_getClass("HUSideBarWindowToolbarController");
+	SEL initSidebar = sel_registerName("initWithWindowTitleBar:appNavigator:windowScene:");
+	expect(class_getInstanceMethod(sidebar, initSidebar) != NULL, "initWithWindowTitleBar:appNavigator:windowScene:");
+	id (*send)(id, SEL, id, id, id) = (id (*)(id, SEL, id, id, id))objc_msgSend;
+	made = send([sidebar alloc], initSidebar, nil, nil, nil);
+	expect([made isMemberOfClass:sidebar], "initWithWindowTitleBar:appNavigator:windowScene:");
+	[made release];
+}
+#endif
+
 int main(void)
 {
 	setvbuf(stdout, NULL, _IONBF, 0);
@@ -219,6 +262,7 @@ int main(void)
 #ifdef DARLING
 		testCategories();
 		testUnavailable();
+		testStubMethods();
 #endif
 	}
 	puts(failures ? "FAILED" : "PASS");

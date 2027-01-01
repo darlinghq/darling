@@ -168,3 +168,55 @@ DARLING_STUB_CLASS_OF(HUWallpaperView, UIImageView)
 }
 
 @end
+
+#pragma mark Methods
+
+// Stubs for class methods and initializers that the Home application sends. There is no home data and no
+// toolbar here.
+
+#define LOG_STUB_ONCE(what) do { \
+	static dispatch_once_t once; \
+	const char *method = __func__; \
+	dispatch_once(&once, ^{ NSLog(@"STUB: %s %s", method, what); }); \
+} while (0)
+
+// The one object of the class. It answers every other message like its class does.
+#define SHARED_OBJECT(class, selector) \
+	@implementation class (Shared) \
+	+ (instancetype)selector \
+	{ \
+		LOG_STUB_ONCE("gives an object that does nothing"); \
+		return DarlingStubSharedObject(self); \
+	} \
+	@end
+
+SHARED_OBJECT(HUSideBarWindowToolbarManager, sharedToolbarManager)
+SHARED_OBJECT(HUTipsManager, sharedManager)
+SHARED_OBJECT(HUViewControllerRegistry, sharedInstance)
+
+@implementation HUDashboardViewController (Methods)
+// GUESS: a class method. nil and not void, so that a caller that reads a result gets none.
++ (id)prefetchState
+{
+	LOG_STUB_ONCE("fetches nothing");
+	return nil;
+}
+@end
+
+@implementation HUMenuToolbarManager (Methods)
+// The argument is not kept and no menu or toolbar is changed.
+- (instancetype)initWithAppNavigator:(id)navigator
+{
+	LOG_STUB_ONCE("manages nothing");
+	return [super init];
+}
+@end
+
+@implementation HUSideBarWindowToolbarController (Methods)
+// The arguments are not kept and no toolbar is installed.
+- (instancetype)initWithWindowTitleBar:(id)titleBar appNavigator:(id)navigator windowScene:(id)scene
+{
+	LOG_STUB_ONCE("installs no toolbar");
+	return [super init];
+}
+@end
