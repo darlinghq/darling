@@ -12,6 +12,12 @@ struct Erase: AppIntent {
 	func perform() async throws -> some IntentResult { .result() }
 }
 
+// What macOS 26.7.3 throws outside an intent that the system runs: https://github.com/cristim/darling/actions/runs/53095046068
+func isNoRunningIntent(_ error: Error) -> Bool {
+	let e = error as NSError
+	return e.domain == "LNContextErrorDomain" && e.code == 2004
+}
+
 var failures = 0
 func check(_ ok: Bool, _ what: String) { if !ok { print("FAIL: \(what)"); failures += 1 } }
 
@@ -30,13 +36,13 @@ if FileManager.default.fileExists(atPath: "/Volumes/SystemRoot") {
 			try await Erase().requestConfirmation(actionName: custom, dialog: "Erase?")
 			check(false, "a request with a dialog was confirmed by nobody")
 		} catch {
-			check(error as? AppIntentError == AppIntentError.Unrecoverable.unsupportedOnDevice, "the error of a request with a dialog")
+			check(isNoRunningIntent(error), "the error of a request with a dialog")
 		}
 		do {
 			try await Erase().requestConfirmation(result: .result(dialog: "Erase?"))
 			check(false, "a request with a result was confirmed by nobody")
 		} catch {
-			check(error as? AppIntentError == AppIntentError.Unrecoverable.unsupportedOnDevice, "the error of a request with a result")
+			check(isNoRunningIntent(error), "the error of a request with a result")
 		}
 		sem.signal()
 	}
