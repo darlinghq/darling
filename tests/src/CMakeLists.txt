@@ -968,6 +968,7 @@ set(pending_submodule_tests
 	appkit_image_cgimage_scale
 	quartzcore_contents_scale
 	libnetwork_data_transfer_report_all_paths
+	appkit_application_no_window_server
 	appkit_event_loop_raise
 	appkit_process_commands_handlers
 	appkit_front_process_raise
@@ -1349,6 +1350,7 @@ foreach (entry IN ITEMS
 		"appkit_bitmap_context_defaults|cocotron/tests/appkit-bitmap-context-defaults.m|AppKit|"
 		"appkit_font_descriptor_matching|cocotron/tests/appkit-font-descriptor-matching.m|AppKit,CoreText|DISPLAY"
 		"foundation_nsusernotification_properties|foundation/tests/nsusernotification-properties.m|AppKit|"
+		"appkit_application_no_window_server|cocotron/tests/appkit-application-no-window-server.m|AppKit,CoreGraphics|X86_64"
 		"appkit_application_delay_reopening|cocotron/tests/appkit-application-delay-reopening.m|AppKit|DISPLAY X86_64"
 		"appkit_click_gesture_recognizer|cocotron/tests/appkit-click-gesture-recognizer.m|AppKit|DISPLAY"
 		"appkit_event_window_location|cocotron/tests/appkit-event-window-location.m|AppKit,ApplicationServices|DISPLAY"
