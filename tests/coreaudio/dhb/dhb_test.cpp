@@ -201,6 +201,7 @@ int main(int argc, char **argv)
 	if (on("deaths")) deaths();
 	if (on("races")) races();
 	if (on("times")) timesSection();
+	if (on("life")) life();
 	printf("%d checks, %d failed\n", ran, failed);
 	return failed ? 1 : 0;
 }

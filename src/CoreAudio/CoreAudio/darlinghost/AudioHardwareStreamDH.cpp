@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "AudioHardwareStreamDH.h"
 #include <chrono>
+#include <system_error>
 #include <cstring>
 #include <mach/mach_time.h>
 #include <vector>
@@ -50,6 +51,8 @@ void AudioHardwareStreamDH::publish(const dhclk_t &c, uint64_t now, int64_t ownS
 
 void AudioHardwareStreamDH::begin()
 {
+	if (DHGetTuning().failThread)
+		throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again));
 	m_thread = std::thread([this] { run(); });
 	m_tid = m_thread.get_id();
 }
@@ -134,7 +137,14 @@ void AudioHardwareStreamDH::run()
 		const AudioTimeStamp tNow = stamp(nowSample, dhclk_mono(&nowLast, now)), tOut = stamp(next, hostNext);
 
 		memset(buf.data(), 0, blockBytes);
-		m_p.proc(m_dev->id(), &tNow, &none, &noTime, reinterpret_cast<AudioBufferList*>(&out), &tOut, m_p.clientData);
+		if (DHGetTuning().preCallMs)
+			std::this_thread::sleep_for(std::chrono::milliseconds(DHGetTuning().preCallMs));
+		{
+			// The call gate: a stop sets the flag first, so no call begins after it, and a stop that joins waits for the call to end.
+			std::lock_guard<std::mutex> gate(m_callMu);
+			if (m_stop) break; // the flag, under the gate
+			m_p.proc(m_dev->id(), &tNow, &none, &noTime, reinterpret_cast<AudioBufferList*>(&out), &tOut, m_p.clientData);
+		}
 		if (m_stop)
 			break;
 
@@ -159,5 +169,5 @@ void AudioHardwareStreamDH::run()
 		}
 	}
 	if (end != kDHEndStopped && !m_stop)
-		m_dev->streamEnded(this, end); // the last thing: the stream may be joined and freed at any moment after
+		m_dev->streamEnded(m_p.seq, end); // the last thing: the stream may be joined and freed at any moment after
 }

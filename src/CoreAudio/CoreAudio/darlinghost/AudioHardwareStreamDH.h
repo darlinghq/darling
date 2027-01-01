@@ -40,6 +40,7 @@ private:
 	AudioHardwareImplDH *m_dev;
 	DHStreamParams m_p;
 	std::atomic<bool> m_stop{false}, m_closed{false};
+	std::mutex m_callMu; // held for the length of one IOProc call, and while the stop flag is read before it
 	std::thread m_thread;
 	std::thread::id m_tid;
 	mutable std::mutex m_tmu; // the three below; no call is made with it held

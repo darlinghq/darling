@@ -56,3 +56,4 @@ void streams();
 void deaths();
 void races();
 void timesSection();
+void life();

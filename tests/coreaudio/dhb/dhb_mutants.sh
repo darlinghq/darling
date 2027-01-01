@@ -42,4 +42,10 @@ mutant "the device always runs" AudioHardwareImplDHProps.cpp 's/running() ? 1 : 
 mutant "a lock is held across the IOProc" AudioHardwareStreamDH.cpp 's/^\(\t*\)memset(buf.data(), 0, blockBytes);/\1std::lock_guard<std::mutex> hold(m_tmu); memset(buf.data(), 0, blockBytes);/' "hang" races
 mutant "a lock is held across a notification" AudioHardwareImplDHIO.cpp 's/^\(\t*\)notifyPropertyChanged(kAudioDevicePropertyIOStoppedAbnormally);/\1{ std::lock_guard<std::mutex> hold(m_mu); notifyPropertyChanged(kAudioDevicePropertyIOStoppedAbnormally); }/' "hang" races
 mutant "a stop from an IOProc joins at once" AudioHardwareImplDHIO.cpp 's/if (s->onOwnThread() || AudioHardwareStreamDH::inIOThread())/if (false)/' "hang" races
+mutant "a stop does not cancel an open" AudioHardwareImplDHIO.cpp 's/it->second.cancel = true;/;/' "destroy during the open of a start: no IOProc call, ever" life
+mutant "a start ignores the cancel" AudioHardwareImplDHIO.cpp 's/if (slot.cancel)/if (false)/' "destroy during the open of a start: no IOProc call, ever" life
+mutant "a destroy does not fence the starts" AudioHardwareImplDHIO.cpp 's/{ std::lock_guard<std::mutex> g(m_mu); m_dying.insert(id); }//' "a start between the stop and the end of a destroy of the same ID is refused" life
+mutant "an end takes any running stream" AudioHardwareImplDHIO.cpp 's/r.second.s->params().seq == seq/(r.second.s->params().seq == seq || true)/' "an old end comes while a new stream of the same ID runs: it keeps running" life
+mutant "no call gate" AudioHardwareStreamDH.cpp 's/if (m_stop) break; \/\/ the flag, under the gate/;/' "stop of another stream from an IOProc: no call begins after it returned" life
+mutant "a failed thread closes the channel twice" AudioHardwareImplDHIO.cpp 's/stream->requestStop(); \/\/ closes the channel, once: the destructor finds it closed/DHGetApi().close(h.conn, ch);/' "no thread for the stream: its channel is closed once" life
 mutant "a huge sample time of the guest is converted" AudioHardwareImplDHIO.cpp 's/if (sv \&\& !(in->mSampleTime > -9e18 \&\& in->mSampleTime < 9e18))/if (false)/' "offscreen: NaN, infinity and huge sample times are refused" times

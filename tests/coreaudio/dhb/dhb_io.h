@@ -8,7 +8,7 @@
 
 struct Io
 {
-	std::atomic<int> calls{0};
+	std::atomic<int> calls{0}, entered{0}; // entered counts at the start of a call
 	std::mutex mu;
 	std::vector<double> outSample, nowSample;
 	std::vector<uint64_t> outHost, nowHost;
@@ -18,6 +18,7 @@ struct Io
 	static OSStatus proc(AudioObjectID, const AudioTimeStamp *now, const AudioBufferList *, const AudioTimeStamp *, AudioBufferList *out, const AudioTimeStamp *outT, void *cd)
 	{
 		Io *io = static_cast<Io*>(cd);
+		io->entered++;
 		const AudioBuffer &b = out->mBuffers[0];
 		float *f = static_cast<float*>(b.mData);
 		const uint32_t n = b.mDataByteSize / (4 * b.mNumberChannels);

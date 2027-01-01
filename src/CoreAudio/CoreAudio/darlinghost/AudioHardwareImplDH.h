@@ -3,6 +3,7 @@
 // device, its stream object is 0x44410000 | 2. There is no input device. One dh_audio channel per started IOProc; the provider mixes.
 #pragma once
 #include <atomic>
+#include <condition_variable>
 #include <functional>
 #include <map>
 #include <memory>
@@ -66,14 +67,27 @@ public:
 	OSStatus translateTime(const AudioTimeStamp*, AudioTimeStamp*) override;
 	OSStatus getNearestStartTime(AudioTimeStamp*, UInt32) override;
 	int64_t clockOffsetFor(const AudioHardwareStreamDH *who, uint64_t now, int64_t ownSample); // sample offset that keeps the device time
-	void streamEnded(AudioHardwareStreamDH *who, int end); // from the thread of a stream that gave up; the end is a DHEnd
+	void streamEnded(uint64_t seq, int end); // from the thread of a stream that gave up: its seq, and a DHEnd
 protected:
 	AudioHardwareStream* createStream(AudioDeviceIOProc, void*) override { return nullptr; }
 private:
-	std::mutex m_mu; // the two below; never held across a dh_ call, an IOProc, a join or a notification
-	std::map<AudioDeviceIOProcID, std::shared_ptr<AudioHardwareStreamDH>> m_run;
-	std::set<AudioDeviceIOProcID> m_starting;
+	// The life of one IOProc ID, under m_mu (never held across a dh_ call, an IOProc, a join or a notification):
+	//   (none) --start--> Starting --published--> Running --stop or end--> Stopping --joined--> (none)
+	//   Starting + stop or destroy: cancel is set; the open finishes, closes its channel and the slot goes away. The caller of stop or
+	//   destroy waits for that (m_cv), so after it returns no IOProc call is made, begins or will begin.
+	//   Stopping: the caller that took the stream joins it; a second stop from a thread that is no IOProc waits for the join and is told
+	//   "not running"; from an IOProc it is told at once. Its thread checks the stop flag under the call gate before each IOProc call.
+	//   destroyIOProcID marks the ID in m_dying first, so that a start cannot begin between its stop and the end of the ID.
+	// From inside an IOProc, stop and destroy do not wait for a call that runs on another thread: what is promised is that no call BEGINS
+	// after they return, and that a call of the same stream on its own thread is the last one.
+	enum SlotState { kStarting, kRunning, kStopping };
+	struct Slot { SlotState st = kStarting; bool cancel = false; std::shared_ptr<AudioHardwareStreamDH> s; };
+	std::mutex m_mu;
+	std::condition_variable m_cv; // a slot changed
+	std::map<AudioDeviceIOProcID, Slot> m_slots;
+	std::set<AudioDeviceIOProcID> m_dying;
 	uint64_t m_seq = 0; // the order of starts, under m_mu
+	void finishSlot(AudioDeviceIOProcID id); // the slot is over: remove it, wake the waiters, end the time line if nothing runs
 	std::mutex m_bsMu;  // m_bufferSize: the base class has no lock for it
 	std::mutex m_timeMu; // the last time answered; a leaf, nothing is called with it held
 	int64_t m_lastSample = INT64_MIN;

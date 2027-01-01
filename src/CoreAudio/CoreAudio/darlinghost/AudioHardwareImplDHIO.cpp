@@ -6,7 +6,9 @@
 #include <CarbonCore/MacErrors.h>
 #include <algorithm>
 #include <cstring>
+#include <chrono>
 #include <mach/mach_time.h>
+#include <thread>
 
 static uint32_t ringFor(uint32_t block, uint32_t period)
 {
@@ -45,6 +47,19 @@ static OSStatus openFailed(int32_t rc)
 	return DHStatus(rc);
 }
 
+// A slot is over: remove it, wake whoever waits for it, and start the time line afresh if nothing plays any more.
+void AudioHardwareImplDH::finishSlot(AudioDeviceIOProcID id)
+{
+	std::lock_guard<std::mutex> g(m_mu);
+	m_slots.erase(id);
+	bool any = false;
+	for (auto &r : m_slots)
+		any = any || r.second.st == kRunning;
+	if (!any)
+	{ std::lock_guard<std::mutex> t(m_timeMu); m_lastSample = INT64_MIN; }
+	m_cv.notify_all();
+}
+
 OSStatus AudioHardwareImplDH::start(AudioDeviceIOProcID id, AudioTimeStamp*, UInt32)
 {
 	DHHandle h;
@@ -53,24 +68,26 @@ OSStatus AudioHardwareImplDH::start(AudioDeviceIOProcID id, AudioTimeStamp*, UIn
 	AudioDeviceIOProc proc;
 	void *clientData;
 	{
-		std::lock_guard<std::mutex> g(m_procMutex);
-		auto it = m_proc.find(id);
-		if (it == m_proc.end())
+		std::unique_lock<std::mutex> g(m_mu);
+		if (m_dying.count(id))
 			return paramErr;
-		proc = it->second.first;
-		clientData = it->second.second;
-	}
-	{
-		std::lock_guard<std::mutex> g(m_mu);
-		if (m_run.count(id) || m_starting.count(id))
+		auto it = m_slots.find(id);
+		if (it != m_slots.end() && it->second.st == kStopping && !AudioHardwareStreamDH::inIOThread())
+			m_cv.wait(g, [&] { return !m_slots.count(id) || m_dying.count(id); }); // a stop that is being joined: then start
+		if (m_dying.count(id) || m_slots.count(id))
 			return paramErr;
-		m_starting.insert(id);
+		{
+			// Under m_mu, so that a destroy that has finished cannot be followed by a start with its ID.
+			std::lock_guard<std::mutex> p(m_procMutex);
+			auto pr = m_proc.find(id);
+			if (pr == m_proc.end())
+				return paramErr;
+			proc = pr->second.first;
+			clientData = pr->second.second;
+		}
+		m_slots[id];
 	}
-	auto done = [&](OSStatus status) {
-		std::lock_guard<std::mutex> g(m_mu);
-		m_starting.erase(id);
-		return status;
-	};
+	auto done = [&](OSStatus status) { finishSlot(id); return status; };
 
 	// Block and channels are fixed for the run; a new buffer size takes effect at the next start.
 	const uint32_t bpf = m_asbd.mBytesPerFrame, channels = m_asbd.mChannelsPerFrame;
@@ -120,73 +137,119 @@ OSStatus AudioHardwareImplDH::start(AudioDeviceIOProcID id, AudioTimeStamp*, UIn
 	}
 
 	DHStreamParams p = { id, proc, clientData, h.conn, ch, rate, channels, block, d.ring_frames, d.latency_us, h.offscreen, 0 };
-	std::lock_guard<std::mutex> g(m_mu);
+	std::unique_lock<std::mutex> g(m_mu);
+	Slot &slot = m_slots[id];
+	if (slot.cancel)
+	{
+		// A stop or destroy came while the open ran: no stream. They wait for this slot to go.
+		g.unlock();
+		return fail(kAudioHardwareNotRunningError);
+	}
 	p.seq = ++m_seq;
-	if (m_run.empty())
+	bool any = false;
+	for (auto &r : m_slots)
+		any = any || r.second.st == kRunning;
+	if (!any)
 	{ std::lock_guard<std::mutex> t(m_timeMu); m_lastSample = INT64_MIN; }
 	std::shared_ptr<AudioHardwareStreamDH> stream;
 	{ std::lock_guard<std::mutex> b(m_bsMu); stream = std::make_shared<AudioHardwareStreamDH>(this, p); } // its base class reads m_bufferSize
 	try { stream->begin(); }
-	catch (...) { DHGetApi().close(h.conn, ch); m_starting.erase(id); return kAudioHardwareUnspecifiedError; }
-	m_starting.erase(id);
-	m_run[id] = stream;
+	catch (...)
+	{
+		stream->requestStop(); // closes the channel, once: the destructor finds it closed
+		m_slots.erase(id);
+		m_cv.notify_all();
+		return kAudioHardwareUnspecifiedError;
+	}
+	slot.s = stream; slot.st = kRunning;
+	m_cv.notify_all();
 	return noErr;
 }
 
+// Takes the stream of a running ID and joins it (or hands the join to another thread when this is an IOProc). The slot stays until the
+// join is over. Not running: the error. Waits for a start that is in its open, and for a stop that is being joined, unless this is an IOProc.
 OSStatus AudioHardwareImplDH::stop(AudioDeviceIOProcID id)
 {
 	std::shared_ptr<AudioHardwareStreamDH> s;
+	const bool io = AudioHardwareStreamDH::inIOThread();
 	{
-		std::lock_guard<std::mutex> g(m_mu);
-		auto it = m_run.find(id);
-		if (it == m_run.end())
+		std::unique_lock<std::mutex> g(m_mu);
+		auto it = m_slots.find(id);
+		if (it == m_slots.end())
 			return kAudioHardwareNotRunningError;
-		s = it->second;
-		m_run.erase(it);
+		if (it->second.st == kStarting)
+		{
+			it->second.cancel = true;
+			if (!io) // an IOProc does not wait for an open; the start sees the flag
+				m_cv.wait(g, [&] { auto i = m_slots.find(id); return i == m_slots.end() || i->second.st != kStarting; });
+			return kAudioHardwareNotRunningError;
+		}
+		if (it->second.st == kStopping)
+		{
+			if (!io)
+				m_cv.wait(g, [&] { return !m_slots.count(id); });
+			return kAudioHardwareNotRunningError;
+		}
+		s = it->second.s;
+		it->second.st = kStopping;
 	}
 	if (DHForked())
 	{
 		// A copy of the parent's stream: its thread does not exist here and its channel is not ours. Leak it, call nothing.
 		new std::shared_ptr<AudioHardwareStreamDH>(s);
+		finishSlot(id);
 		return noErr;
 	}
 	s->requestStop();
-	if (s->onOwnThread() || AudioHardwareStreamDH::inIOThread())
+	if (s->onOwnThread() || io)
 	{
 		// From an IOProc: joining could wait for the thread that is waiting for us. Another thread does it.
-		DHDetach([s] { s->join(); });
+		DHDetach([this, s, id] { s->join(); finishSlot(id); });
 		return noErr;
 	}
 	s->join();
+	finishSlot(id);
 	return noErr;
 }
 
 OSStatus AudioHardwareImplDH::destroyIOProcID(AudioDeviceIOProcID id)
 {
-	stop(id); // a running ID is stopped first; "not running" is the normal answer
-	return AudioHardwareImpl::destroyIOProcID(id);
+	{ std::lock_guard<std::mutex> g(m_mu); m_dying.insert(id); }
+	stop(id); // a running ID is stopped first, a starting one cancelled; "not running" is the normal answer
+	if (DHGetTuning().destroyGapMs)
+		std::this_thread::sleep_for(std::chrono::milliseconds(DHGetTuning().destroyGapMs));
+	OSStatus rc = AudioHardwareImpl::destroyIOProcID(id);
+	{ std::lock_guard<std::mutex> g(m_mu); m_dying.erase(id); m_cv.notify_all(); }
+	return rc;
 }
 
 bool AudioHardwareImplDH::running()
 {
 	std::lock_guard<std::mutex> g(m_mu);
-	return !m_run.empty();
+	for (auto &r : m_slots)
+		if (r.second.st == kRunning)
+			return true;
+	return false;
 }
 
-// The thread of a stream gave up. Everything after that happens here, on a thread of its own.
-void AudioHardwareImplDH::streamEnded(AudioHardwareStreamDH *who, int end)
+// The thread of a stream gave up. Everything after that happens here, on a thread of its own. The stream is named by its seq: its
+// address may be another stream's by now.
+void AudioHardwareImplDH::streamEnded(uint64_t seq, int end)
 {
-	DHDetach([this, who, end] {
+	DHDetach([this, seq, end] {
+		if (DHGetTuning().endDelayMs)
+			std::this_thread::sleep_for(std::chrono::milliseconds(DHGetTuning().endDelayMs));
 		std::shared_ptr<AudioHardwareStreamDH> s;
 		{
 			std::lock_guard<std::mutex> g(m_mu);
-			for (auto it = m_run.begin(); it != m_run.end(); ++it)
-				if (it->second.get() == who) { s = it->second; m_run.erase(it); break; }
+			for (auto &r : m_slots)
+				if (r.second.st == kRunning && r.second.s->params().seq == seq) { s = r.second.s; r.second.st = kStopping; break; }
 		}
 		if (!s)
 			return; // a stop got there first and joins
 		s->requestStop();
 		s->join();
+		finishSlot(s->params().id);
 		bool dead = false;
 		if (end == kDHEndGone)
 			dead = DHMarkGone();
@@ -219,11 +282,11 @@ bool AudioHardwareImplDH::deviceClock(dhclk_t *c, int64_t *off, bool *offscreen,
 	std::shared_ptr<AudioHardwareStreamDH> best;
 	{
 		std::lock_guard<std::mutex> g(m_mu);
-		for (auto &r : m_run)
+		for (auto &r : m_slots)
 		{
 			dhclk_t t; int64_t o;
-			if (r.second->clock(&t, &o) && (!best || r.second->params().seq < best->params().seq))
-				best = r.second;
+			if (r.second.st == kRunning && r.second.s->clock(&t, &o) && (!best || r.second.s->params().seq < best->params().seq))
+				best = r.second.s;
 		}
 	}
 	if (!best || !best->clock(c, off))
@@ -238,11 +301,11 @@ int64_t AudioHardwareImplDH::clockOffsetFor(const AudioHardwareStreamDH *who, ui
 	std::lock_guard<std::mutex> g(m_mu);
 	const AudioHardwareStreamDH *oldest = nullptr;
 	dhclk_t oc = {}; int64_t oo = 0;
-	for (auto &r : m_run)
+	for (auto &r : m_slots)
 	{
 		dhclk_t t; int64_t o;
-		if (r.second.get() != who && r.second->params().seq < who->params().seq && r.second->clock(&t, &o) && (!oldest || r.second->params().seq < oldest->params().seq))
-			{ oldest = r.second.get(); oc = t; oo = o; }
+		if (r.second.st == kRunning && r.second.s.get() != who && r.second.s->params().seq < who->params().seq && r.second.s->clock(&t, &o) && (!oldest || r.second.s->params().seq < oldest->params().seq))
+			{ oldest = r.second.s.get(); oc = t; oo = o; }
 	}
 	int64_t s;
 	if (!oldest || dhclk_sample_at(&oc, now, &s))

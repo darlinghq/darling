@@ -1,0 +1,147 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// The life of one IOProc ID: destroy and stop during the open of a start, a start against a destroy, the end of an old stream against a
+// new one of the same ID, and a stop from another stream's IOProc. Each of these was a defect that returned a call after "stopped".
+#include "dhb_io.h"
+
+static AudioDeviceIOProcID mk(World &w, Io &io)
+{
+	AudioDeviceIOProcID id = nullptr;
+	w.dev()->createIOProcID(Io::proc, &io, &id);
+	return id;
+}
+
+static uint32_t liveNow()
+{
+	std::lock_guard<std::mutex> g(fake->mu);
+	uint32_t n = 0;
+	for (auto &c : fake->ch) n += c.second.open;
+	return n;
+}
+
+// The open takes 150 ms; the destroy or the stop comes in the middle of it.
+static void duringOpen(bool destroy)
+{
+	World w;
+	w.ensure(); // the first open is the probe: it has no slot to cancel
+	int bad = 0, late = 0;
+	for (int i = 0; i < 6; i++)
+	{
+		Io io;
+		const AudioDeviceIOProcID id = mk(w, io);
+		fake->openDelayMs = 150;
+		const int opens = fake->opens;
+		std::thread t([&] { w.dev()->start(id, nullptr, 0); });
+		if (!waitFor([&] { return fake->opens > opens; })) bad++;
+		sleepMs(20);
+		if (destroy) w.dev()->destroyIOProcID(id); else w.dev()->stop(id);
+		t.join();
+		fake->openDelayMs = 0;
+		sleepMs(80);
+		if (io.calls != io.entered.load() || io.entered != 0) late++;
+		if (w.dev()->running() || liveNow()) bad++;
+		if (!destroy) w.dev()->destroyIOProcID(id);
+	}
+	CHECK(destroy ? "destroy during the open of a start: no IOProc call, ever" : "stop during the open of a start: no IOProc call, ever", late, 0);
+	CHECK(destroy ? "destroy during the open of a start: nothing runs, the channel is closed" : "stop during the open of a start: nothing runs, the channel is closed", bad, 0);
+}
+
+// A start comes between the stop and the end of a destroy of the same ID (the destroy pauses there, for the test): it is refused.
+static void startAgainstDestroy()
+{
+	World w;
+	DHGetTuning().destroyGapMs = 60;
+	int bad = 0;
+	for (int i = 0; i < 4; i++)
+	{
+		Io io;
+		const AudioDeviceIOProcID id = mk(w, io);
+		w.dev()->start(id, nullptr, 0);
+		std::thread a([&] { w.dev()->destroyIOProcID(id); });
+		sleepMs(25);
+		if (w.dev()->start(id, nullptr, 0) != paramErr) bad++;
+		a.join();
+		sleepMs(20);
+		if (w.dev()->running() || liveNow()) bad++;
+	}
+	DHGetTuning().destroyGapMs = 0;
+	CHECK("a start between the stop and the end of a destroy of the same ID is refused", bad, 0);
+}
+
+// The job that ends an old stream comes late; a new stream of the same ID must not be the one it finds.
+static void oldEndLate()
+{
+	World w;
+	int bad = 0;
+	for (int i = 0; i < 12; i++)
+	{
+		Io a;
+		const AudioDeviceIOProcID id = mk(w, a);
+		DHGetTuning().endDelayMs = 150;
+		w.dev()->start(id, nullptr, 0);
+		if (!waitFor([&] { return a.calls > 1; })) bad++;
+		uint32_t ch0 = 0;
+		{ std::lock_guard<std::mutex> g(fake->mu); for (auto &c : fake->ch) if (c.second.open) ch0 = c.first; }
+		fake->cut(ch0);                        // the old stream ends: its thread hands the end to a job that waits 150 ms
+		sleepMs(30);                           // the thread has given up by now
+		w.dev()->stop(id);                     // a client stops it first (or the job finds nothing)
+		w.dev()->start(id, nullptr, 0);        // the new stream of the same ID, running while the old end is still on its way
+		const int n = a.calls;
+		sleepMs(250);                          // the old job has run
+		if (!w.dev()->running() || a.calls < n + 2) bad++;
+		DHGetTuning().endDelayMs = 0;
+		w.dev()->stop(id);
+		w.dev()->destroyIOProcID(id);
+		DHDrain();
+	}
+	CHECK("an old end comes while a new stream of the same ID runs: it keeps running", bad, 0);
+}
+
+// A stream is stopped from the IOProc of another while its own thread is between two calls.
+static void stopOther()
+{
+	World w;
+	DHGetTuning().preCallMs = 30; // the threads spend their time just before the gate, which is where the stop finds B
+	int bad = 0;
+	for (int i = 0; i < 15; i++)
+	{
+		Io a, b;
+		const AudioDeviceIOProcID ia = mk(w, a), ib = mk(w, b);
+		std::atomic<int> at{-1};
+		a.onCall = [&](int call) { if (call == 3 && at < 0) { w.dev()->stop(ib); at = b.entered.load(); } };
+		w.dev()->start(ib, nullptr, 0);
+		w.dev()->start(ia, nullptr, 0);
+		if (!waitFor([&] { return at >= 0; })) bad++;
+		sleepMs(90);
+		if (b.entered != at) bad++; // a call that had begun is counted in `at`; none may begin after the stop returned
+		w.dev()->destroyIOProcID(ia); w.dev()->destroyIOProcID(ib);
+	}
+	DHGetTuning().preCallMs = 0;
+	CHECK("stop of another stream from an IOProc: no call begins after it returned", bad, 0);
+}
+
+// No thread to be had: the start fails, and the channel is closed once (a second close would close another stream's handle).
+static void noThread()
+{
+	World w;
+	w.ensure();
+	Io io;
+	const AudioDeviceIOProcID id = mk(w, io);
+	DHGetTuning().failThread = true;
+	const int closes = fake->closes;
+	CHECK("no thread for the stream: the start fails", w.dev()->start(id, nullptr, 0) != 0, 1);
+	DHDrain();
+	CHECK("no thread for the stream: its channel is closed once", fake->closes - closes, 1);
+	DHGetTuning().failThread = false;
+	CHECK("no thread for the stream: nothing runs, and the ID starts later", w.dev()->start(id, nullptr, 0), 0);
+	w.dev()->destroyIOProcID(id);
+}
+
+void life()
+{
+	noThread();
+	duringOpen(true);
+	duringOpen(false);
+	startAgainstDestroy();
+	oldEndLate();
+	stopOther();
+}

@@ -25,6 +25,7 @@ struct Fake
 	// what a test changes while the backend's threads run
 	std::atomic<uint32_t> rate{48000}, period{480}, mode{0};
 	std::atomic<int32_t> connectRc{DH_OK}, stickyWrite{DH_OK}, stickyClock{DH_OK};
+	std::atomic<int> openDelayMs{0}, clockDelayMs{0}; // a slow open, a slow clock call (no lock held while it sleeps)
 	std::atomic<bool> gone{false}, partialOk{false}, autoPlay{true}, record{false}, overCount{false}, starve{false};
 	const pid_t owner = getpid(); // a call from a forked child is a defect of the backend
 	std::deque<int32_t> openScript, writeScript, clockScript; // the next results, then the model
@@ -54,6 +55,7 @@ struct Fake
 	{
 		own();
 		opens++;
+		if (openDelayMs) std::this_thread::sleep_for(std::chrono::milliseconds(openDelayMs));
 		std::lock_guard<std::mutex> g(mu);
 		if (!openScript.empty()) { int32_t rc = openScript.front(); openScript.pop_front(); if (rc) return rc; }
 		if (gone) return DH_E_PROVIDER_GONE;
@@ -107,6 +109,7 @@ struct Fake
 	{
 		own();
 		clocks++;
+		if (clockDelayMs) std::this_thread::sleep_for(std::chrono::milliseconds(clockDelayMs));
 		std::lock_guard<std::mutex> g(mu);
 		if (!clockScript.empty()) { int32_t rc = clockScript.front(); clockScript.pop_front(); if (rc) return rc; }
 		if (stickyClock) return stickyClock;
