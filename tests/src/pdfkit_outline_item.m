@@ -45,76 +45,98 @@ static NSString *itemOf(PDFDocument *document, NSString *string)
     return [[document outlineItemForSelection:word(document, string)] label];
 }
 
-static PDFOutline *itemAt(NSString *label, PDFPage *page, CGFloat y)
+// An item without a page has no destination.
+static PDFOutline *node(NSString *label, PDFPage *page, NSArray *children)
 {
     PDFOutline *item = [[[PDFOutline alloc] init] autorelease];
     [item setLabel:label];
-    [item setDestination:[[[PDFDestination alloc] initWithPage:page atPoint:CGPointMake(0, y)] autorelease]];
+    if (page != nil)
+        [item setDestination:[[[PDFDestination alloc] initWithPage:page atPoint:CGPointMake(0, 270)] autorelease]];
+    for (PDFOutline *child in children)
+        [item insertChild:child atIndex:[item numberOfChildren]];
     return item;
 }
 
-static PDFOutline *outlineOf(PDFOutline *first, PDFOutline *second)
+static PDFOutline *leaf(NSString *label, PDFPage *page)
 {
-    PDFOutline *root = [[[PDFOutline alloc] init] autorelease];
-    [root insertChild:first atIndex:0];
-    [root insertChild:second atIndex:1];
-    return root;
+    return node(label, page, nil);
 }
 
+#define LIST(...) [NSArray arrayWithObjects:__VA_ARGS__, nil]
+
+// The label of the item for the word, in an outline of these items under a root labelled "root".
+static NSString *under(PDFDocument *document, NSArray *items, NSString *string)
+{
+    [document setOutlineRoot:node(@"root", nil, items)];
+    return itemOf(document, string);
+}
+
+#define ITEM(items, string, label) CHECK([under(document, items, string) isEqualToString:label])
+
+// The expected items are what macOS 26 answers. "Preface", "carried" and "last" are on pages 1 to 3.
 static void testItems(void)
 {
-    PDFDocument *document = chapters();
+    PDFDocument *document = chapters(), *other = chapters();
     CHECK([document pageCount] == 3 && [[document outlineRoot] numberOfChildren] == 4);
-    // before the first item
-    CHECK([document outlineItemForSelection:word(document, @"Preface")] == nil);
-    // two chapters on one page, nested items at the same place
-    CHECK([itemOf(document, @"Alpha") isEqualToString:@"Alpha inner"]);
-    CHECK([itemOf(document, @"body") isEqualToString:@"Alpha inner"]);
-    // a destination on the baseline of the heading
-    CHECK([itemOf(document, @"Beta") isEqualToString:@"Beta"]);
-    CHECK([itemOf(document, @"more") isEqualToString:@"Beta"]);
-    // a chapter that starts on an earlier page
+    // an outline read from the file
+    CHECK([itemOf(document, @"Preface") isEqualToString:@"Beta"]);
     CHECK([itemOf(document, @"carried") isEqualToString:@"Beta"]);
-    // the child of an item without a destination
-    CHECK([itemOf(document, @"Gamma") isEqualToString:@"Gamma"]);
-    // a destination without a vertical point
     CHECK([itemOf(document, @"last") isEqualToString:@"Last"]);
-
-    PDFSelection *both = [[word(document, @"last") copy] autorelease];
-    [both addSelection:word(document, @"carried")];
-    CHECK([[both pages] count] == 2);
-    CHECK([[[document outlineItemForSelection:both] label] isEqualToString:@"Beta"]);
 
     PDFSelection *none = nil;
     CHECK([document outlineItemForSelection:none] == nil);
     none = [[[PDFSelection alloc] initWithDocument:document] autorelease];
     CHECK([document outlineItemForSelection:none] == nil);
-    PDFDocument *other = chapters();
-    CHECK([document outlineItemForSelection:word(other, @"body")] == nil);
 
-    // an outline made by the program
-    PDFOutline *root = [[[PDFOutline alloc] init] autorelease];
-    PDFOutline *item = [[[PDFOutline alloc] init] autorelease];
-    [item setLabel:@"Edited"];
-    [item setDestination:[[[PDFDestination alloc] initWithPage:[document pageAtIndex:0]
-                                                       atPoint:CGPointMake(0, 270)] autorelease]];
-    [root insertChild:item atIndex:0];
-    [document setOutlineRoot:root];
-    CHECK([itemOf(document, @"Preface") isEqualToString:@"Edited"]);
-    CHECK([itemOf(document, @"last") isEqualToString:@"Edited"]);
-    [document setOutlineRoot:nil];
-    CHECK([document outlineItemForSelection:word(document, @"body")] == nil);
+    PDFPage *one = [document pageAtIndex:0], *two = [document pageAtIndex:1], *three = [document pageAtIndex:2];
+    // the order of the outline counts, not the place on the page
+    NSArray *places = LIST(leaf(@"Lower", one), leaf(@"Higher", one));
+    [[places objectAtIndex:0] setDestination:
+        [[[PDFDestination alloc] initWithPage:one atPoint:CGPointMake(0, 10)] autorelease]];
+    ITEM(places, @"Preface", @"Higher");
 
-    // the place on the page counts, not the order in the outline; macOS 26 differs and takes 270 here
-    PDFPage *page = [document pageAtIndex:0];
-    [document setOutlineRoot:outlineOf(itemAt(@"Nearer", page, 260), itemAt(@"Higher", page, 270))];
-    CHECK([itemOf(document, @"Preface") isEqualToString:@"Nearer"]);
-    // no vertical point is the top of the page, not above it
-    [document setOutlineRoot:outlineOf(itemAt(@"At the top", page, 300),
-                                       itemAt(@"No point", page, kPDFDestinationUnspecifiedValue))];
-    CHECK([itemOf(document, @"Preface") isEqualToString:@"No point"]);
-    [document setOutlineRoot:outlineOf(itemAt(@"Here", page, 270), itemAt(@"Elsewhere", [other pageAtIndex:0], 260))];
-    CHECK([itemOf(document, @"Preface") isEqualToString:@"Here"]);
+    // the first item on a later page ends the search
+    NSArray *unsorted = LIST(leaf(@"X", one), leaf(@"Y", three), leaf(@"Z", two));
+    ITEM(unsorted, @"carried", @"X");
+    ITEM(unsorted, @"last", @"Z");
+    // before the first item the answer is the root itself
+    ITEM(LIST(leaf(@"X", two), leaf(@"Y", one)), @"Preface", @"root");
+    CHECK([document outlineItemForSelection:word(document, @"Preface")] == [document outlineRoot]);
+    ITEM(LIST(leaf(@"X", two), leaf(@"Y", one)), @"carried", @"Y");
+
+    // the chosen item's children are looked at, and no others
+    NSArray *nested = LIST(node(@"A", one, LIST(leaf(@"A1", two))), leaf(@"B", one));
+    ITEM(nested, @"Preface", @"B");
+    ITEM(nested, @"last", @"B");
+    ITEM(LIST(node(@"A", one, LIST(leaf(@"A1", two)))), @"Preface", @"A");
+    NSArray *deep = LIST(node(@"A", one, LIST(node(@"A1", one, LIST(leaf(@"A11", one))), leaf(@"A2", two))));
+    ITEM(deep, @"Preface", @"A11");
+    ITEM(deep, @"carried", @"A2");
+    ITEM(LIST(node(@"A", two, LIST(leaf(@"A1", one))), leaf(@"B", one)), @"Preface", @"root");
+
+    // an item without a destination is passed over, with its children
+    ITEM(LIST(leaf(@"A", one), leaf(@"N", nil), leaf(@"B", three)), @"carried", @"A");
+    ITEM(LIST(leaf(@"A", one), node(@"N", nil, LIST(leaf(@"A1", three))), leaf(@"B", one)), @"carried", @"B");
+    ITEM(LIST(leaf(@"A", one), node(@"N", nil, LIST(leaf(@"A1", two))), leaf(@"B", three)), @"carried", @"A");
+    ITEM(LIST(node(@"N", nil, LIST(leaf(@"A1", one)))), @"carried", @"root");
+
+    // pages count by their number, in whichever document they are
+    ITEM(LIST(leaf(@"A", one), leaf(@"F", [other pageAtIndex:0])), @"carried", @"F");
+    ITEM(LIST(leaf(@"A", one), leaf(@"F", [other pageAtIndex:2]), leaf(@"C", one)), @"carried", @"A");
+    NSArray *perPage = LIST(leaf(@"A", one), leaf(@"B", two), leaf(@"C", three));
+    [document setOutlineRoot:node(@"root", nil, perPage)];
+    CHECK([[[document outlineItemForSelection:word(other, @"carried")] label] isEqualToString:@"B"]);
+    // of several pages the first counts
+    PDFSelection *both = [[word(document, @"last") copy] autorelease];
+    [both addSelection:word(document, @"carried")];
+    CHECK([[both pages] count] == 2);
+    CHECK([[[document outlineItemForSelection:both] label] isEqualToString:@"B"]);
+
+    [document setOutlineRoot:node(@"root", nil, nil)];
+    CHECK([itemOf(document, @"carried") isEqualToString:@"root"]);
+
+    PDFDocument *bare = documentOf([PDFDocument class], [NSArray arrayWithObject:@"BT /F1 10 Tf 20 50 Td (bare) Tj ET"], @"");
+    CHECK([bare outlineRoot] == nil && [bare outlineItemForSelection:word(bare, @"bare")] == nil);
 }
 
 static BOOL inSight(PDFView *view, NSRect rect, PDFPage *page)
@@ -145,6 +167,8 @@ static void testGoToRect(void)
                                                                      queue:nil usingBlock:^(NSNotification *n){ (void)n; posted++; }];
 
     NSRect high = NSMakeRect(20, 250, 20, 20), low = NSMakeRect(20, 10, 20, 20);
+    // macOS 26 does not start at the top of the page
+    [view goToRect:high onPage:first];
     CHECK(inSight(view, high, first) && !inSight(view, low, first));
     NSPoint before = scrolled(view);
     [view goToRect:high onPage:first];
@@ -155,7 +179,7 @@ static void testGoToRect(void)
     [view goToRect:low onPage:third];
     CHECK([view currentPage] == third && posted == 1 && inSight(view, low, third));
 
-    // nothing happens for these
+    // nothing happens for these; macOS 26 moves the view for all but the nil page
     before = scrolled(view);
     PDFPage *foreign = [chapters() pageAtIndex:0], *nothing = nil;
     [view goToRect:high onPage:nothing];
