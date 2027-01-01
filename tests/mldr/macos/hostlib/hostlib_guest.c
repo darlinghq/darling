@@ -21,6 +21,7 @@ HG_IMPORT(int, th_close, (unsigned));
 HG_IMPORT(int, th_ring_write, (unsigned, const unsigned char *, unsigned, unsigned *));
 HG_IMPORT(int, th_ring_read, (unsigned, unsigned char *, unsigned, unsigned *));
 HG_IMPORT(int, th_planes, (struct th_pl *));
+HG_IMPORT(int, th_mix, (int, int, int, int, int, int, int, int *));
 HG_IMPORT(int, th_rects, (const struct th_pt *, unsigned, unsigned *));
 
 /* One write at the end, so the number of system calls a run makes is known: the traps, this write and the exit. */
@@ -137,9 +138,28 @@ static void common(void)
 	out = 0xdeadbeef;
 	rc = TH(th_rects)(pt, 16, &out);
 	line("rects 16", rc, out, 0);
+	/* eight arguments, each with its own weight (r3 to r10 for ppc, stack words for i386): a lost or misplaced one changes both */
+	rc = TH(th_mix)(1, 22, 333, 4444, 55555, 666666, 7777777, (int *)&out);
+	line("mix", rc, out, 0);
 }
 
 #ifdef HG_BRIDGE_CASES
+/* what a bridge call must leave alone (hg_regs_raw): r13 to r31, every field of CR, CTR, XER, LR; r3 holds the result */
+static void hg_regs_cases(void)
+{
+	int out = 0;
+	unsigned in[34], o[34], d = 0;
+	for (int i = 0; i < 34; i++) { in[i] = 0xa5000000u + (unsigned)i * 0x10101u; o[i] = 0; }
+	in[0] = HG_BASE; in[3] = (unsigned)-5; in[4] = (unsigned)-6; in[5] = (unsigned)&out;
+	hg_regs_raw(in, o);
+	line("regs: result and out", o[3], (unsigned)out, 0);
+	line("regs: cr", o[0], 0, 0);
+	line("regs: ctr xer lr", o[1], o[32], o[33]);
+	line("regs: r13", o[13] ^ in[13], 0, 0);
+	for (int i = 2; i < 32; i++) if (i != 3 && i != 13) d |= o[i] ^ in[i];
+	line("regs: the others", d, 0, 0);
+}
+
 #define FAR_UNMAPPED ((void *)0x50000000u) /* inside the mmap arena, nothing mapped there */
 static void hg_bridge_cases(void)
 {
@@ -148,7 +168,7 @@ static void hg_bridge_cases(void)
 	static const unsigned char ok[16] = { 1 };
 	static struct th_pt pt[17]; /* static: a freestanding guest has no memset for an initializer */
 
-	rc = TH(th_rects)(pt, 17, &out); /* the marshaller takes 16 structs at most: the provider does not run (the native one has no limit) */
+	rc = TH(th_rects)(pt, 17, &out); /* the marshaller takes 16 structs at most: the provider does not run */
 	line("rects 17", rc, out, 0);
 
 	rc = TH(th_sum)(FAR_UNMAPPED, 16, &out);
@@ -170,8 +190,11 @@ static void hg_bridge_cases(void)
 	line("fault: read-only output", rc, *(volatile unsigned *)(pg + 0x1000), 0);
 	rc = TH(th_add)(1, 2, (int *)(pg + 0xffe)); /* the first two bytes in the writable page, the last two in the read-only one */
 	line("fault: output across a read-only page", rc, *(volatile unsigned *)(pg + 0xffc), 0);
-	rc = (int)hg_sc3(HG_BASE + 13, 1, 2, 3); /* the first number after the table's last function */
+	rc = (int)hg_sc3(HG_BASE + HG_NFUNC, 1, 2, 3); /* the first number after the table's last function */
 	line("fault: slot past the table", rc, 0, 0);
+	rc = (int)hg_sc3(HG_BASE + HG_SPAN - 1, 1, 2, 3); /* the last number of the table's range */
+	line("fault: last slot of the range", rc, 0, 0);
+	hg_regs_cases();
 	rc = TH(th_add)(1, 2, &sum);
 	line("after the faults", rc, (unsigned)sum, 0);
 	hg_so_kept((void *)TH(th_add));

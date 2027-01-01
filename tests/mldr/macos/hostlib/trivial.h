@@ -13,6 +13,7 @@ int32_t th_add(int32_t a, int32_t b, int32_t *out);
 int32_t th_allocs(uint32_t *out);
 int32_t th_close(uint32_t h);
 int32_t th_fill(struct th_rec *r);
+int32_t th_mix(int32_t a, int32_t b, int32_t c, int32_t d, int32_t e, int32_t f, int32_t g, int32_t *out);
 int32_t th_open(int32_t kind, uint32_t *h);
 int32_t th_planes(struct th_pl *p);
 int32_t th_rects(const struct th_pt *r, uint32_t n, uint32_t *sum);

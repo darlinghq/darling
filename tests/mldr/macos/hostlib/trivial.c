@@ -84,6 +84,19 @@ int32_t th_add(int32_t a, int32_t b, int32_t *out)
 	return 0;
 }
 
+/* Eight arguments, the most a ppc trap passes (r3 to r10), each with its own weight: an argument that is lost or taken from
+ * the wrong register changes the result. */
+int32_t th_mix(int32_t a, int32_t b, int32_t c, int32_t d, int32_t e, int32_t f, int32_t g, int32_t *out)
+{
+	if (!out) return TH_E_INVAL;
+	th_last = out;
+	uint32_t s = 0;
+	const uint32_t v[7] = { (uint32_t)a, (uint32_t)b, (uint32_t)c, (uint32_t)d, (uint32_t)e, (uint32_t)f, (uint32_t)g };
+	for (int i = 0; i < 7; i++) s = s * 131u + v[i];
+	*out = (int32_t)s;
+	return (int32_t)(v[0] ^ v[6]) & 0xff; /* a status of its own: the first and the last argument */
+}
+
 int32_t th_sum(const uint8_t *buf, uint32_t len, uint32_t *out)
 {
 	if (!out || (!buf && len)) return TH_E_INVAL;

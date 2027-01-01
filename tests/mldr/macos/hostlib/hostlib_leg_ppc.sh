@@ -14,10 +14,16 @@ fault: unmapped out pointer rc=fffffff8 00000000 00000000
 fault: read-only output rc=fffffff8 00000000 00000000
 fault: output across a read-only page rc=fffffff8 00000000 00000000
 fault: slot past the table rc=fffffff8 00000000 00000000
+fault: last slot of the range rc=fffffff8 00000000 00000000
+regs: result and out rc=00000000 fffffff5 00000000
+regs: cr rc=abcd1234 00000000 00000000
+regs: ctr xer lr rc=11220000 a0000000 33440000
+regs: r13 rc=00000000 00000000 00000000
+regs: the others rc=00000000 00000000 00000000
 after the faults rc=00000000 00000003 00000000
 so kept 00000001 rc=00000000 out=0000002a'
-# the guest makes 32 traps and system calls (two of them mmap and mprotect), one write and one exit
-PPC_SYSCALLS=34
+# the guest makes 35 traps and system calls (two of them mmap and mprotect), one write and one exit
+PPC_SYSCALLS=37
 
 # why a host ended: the last line of what it wrote to stderr (a die() says its reason last), at most 300 bytes
 errwhy() { tail -n 1 "$1" | head -c 300; }
@@ -78,7 +84,7 @@ leg_ppc() {
 		DARLING_PPC_CORE=$core bound "$H" $dl "$o/guest" > "$o/out.$core" 2> "$o/err.$core" || st=$?
 		if [ "$st" = 0 ] && cmp -s "$o/out.$core" "$o/want.txt"; then ok "ppc $core: output equals the native golden and the bridge-only cases"
 		else bad "ppc $core: status $st; $(errwhy "$o/err.$core"); diff against the wanted output: $(diff "$o/want.txt" "$o/out.$core" | head -6 | tr '\n' '|')"; fi
-		grep -q "guest_syscalls=$PPC_SYSCALLS\$" "$o/err.$core" && ok "ppc $core: guest_syscalls=$PPC_SYSCALLS (32 traps and calls, a write and the exit)" \
+		grep -q "guest_syscalls=$PPC_SYSCALLS\$" "$o/err.$core" && ok "ppc $core: guest_syscalls=$PPC_SYSCALLS (35 traps and calls, a write and the exit)" \
 			|| bad "ppc $core: guest_syscalls is not $PPC_SYSCALLS: $(grep guest_syscalls "$o/err.$core")"
 	done
 
@@ -140,6 +146,17 @@ open(sys.argv[2], "w").write(t[:m.start(1)] + "%02x" % (int(m.group(1), 16) ^ 1)
 PY
 	"$T-as" -arch ppc -o "$o/main_other.o" "$o/main_other.s"
 	"$T-ld" -arch ppc -macosx_version_min 10.6 -e start -pagezero_size "$PZ" -o "$o/guest_otherhash" "$o/crt.o" "$o/guest.o" "$o/main_other.o" "$o/libtrivial.dylib"
+	# with the library verified and a call made, the number 64 KiB above the range is still an unsupported syscall and not a
+	# bridge number, and so is the one below it: the hook ends where the range ends
+	for nr in 0x44430000 0x4441ffff; do
+		printf 'extern int th_add(int, int, int *); static int (*volatile f)(int, int, int *) = th_add; int main(void) { int o; f(1, 2, &o); register long r0 __asm__("r0") = %s; __asm__ volatile("sc\\n\\tnop" : : "r"(r0) : "memory"); return 0; }\n' "$nr" > "$o/tail.c"
+		"$T-gcc" -O2 -fPIC -ffreestanding -fno-builtin -nostdinc -c -o "$o/tail.o" "$o/tail.c"
+		"$T-ld" -arch ppc -macosx_version_min 10.6 -e start -pagezero_size "$PZ" -o "$o/tail" "$o/crt.o" "$o/tail.o" "$o/libtrivial.dylib"
+		st=0
+		bound "$H" $dl "$o/tail" > /dev/null 2> "$o/err.tail" || st=$?
+		[ "$st" = 70 ] && grep -q "unsupported guest syscall $((nr)) " "$o/err.tail" && ok "ppc: $nr, past the range, is no bridge number (exit 70)" \
+			|| bad "ppc: $nr after a verified library: status $st, $(errwhy "$o/err.tail")"
+	done
 	st=0
 	bound "$H" $dl "$o/guest_otherhash" > /dev/null 2> "$o/err.otherhash" || st=$?
 	[ "$st" = 70 ] && grep -q "outside a library of its install name" "$o/err.otherhash" && ok "ppc: a main program that carries another table's hash exits 70 too" \

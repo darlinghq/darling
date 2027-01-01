@@ -11,6 +11,7 @@ include <trivial.h>
 fn th_add 3:out
 fn th_allocs 1:out
 fn th_fill 1:out
+fn th_mix 8:out
 fn th_open 2:out
 fn th_planes 1:inout
 fn th_rects 1:count=2 3:out
