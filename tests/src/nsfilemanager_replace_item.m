@@ -120,6 +120,13 @@ static void test_backup(void) {
     EXPECT(!replace(original, item, @"holder", keep, NULL), "backup holding the new item");
     EXPECT([text_of(original) isEqualToString:@"four"] && [text_of(item) isEqualToString:@"five"], "both left alone");
 
+    // Ours: a backup name that the file system refuses is an error before anything is touched.
+    NSString* tooLong = [@"" stringByPaddingToLength:300 withString:@"n" startingAtIndex:0];
+    item = write_file(in_root(@"doc.new"), @"six", 0644);
+    EXPECT(!replace(original, item, tooLong, keep, NULL), "backup name too long");
+    EXPECT([text_of(original) isEqualToString:@"four"] && [text_of(item) isEqualToString:@"six"], "both left alone");
+    [fm removeItemAtPath:item error:NULL];
+
     EXPECT([fm contentsOfDirectoryAtPath:root error:NULL].count == 3, "no temporary name left");
     [fm removeItemAtPath:original error:NULL];
     [fm removeItemAtPath:backup error:NULL];
