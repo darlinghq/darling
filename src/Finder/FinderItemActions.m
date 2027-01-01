@@ -184,6 +184,16 @@ static BOOL FinderIsDirectory(NSURL *url)
     return alert;
 }
 
++ (NSAlert *)alertForUnsupportedApplication:(NSURL *)application
+{
+    NSAlert *alert = [[NSAlert alloc] init];
+    alert.messageText = [NSString stringWithFormat: @"You can’t open the application “%@” because it is not supported on this system.",
+                                                    [FinderDirectory displayNameForURL: application]];
+    alert.informativeText = @"This system can run none of its architectures.";
+    [alert addButtonWithTitle: @"OK"];
+    return alert;
+}
+
 + (void)trashItems:(NSArray<NSURL *> *)items
         completion:(void (^)(NSDictionary<NSURL *, NSURL *> *trashed, NSError *error))completion
 {

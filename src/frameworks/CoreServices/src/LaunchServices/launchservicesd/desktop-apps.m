@@ -4,6 +4,9 @@
  */
 
 #import <Foundation/Foundation.h>
+#import <AppKit/NSAlert.h>
+#import <AppKit/NSApplication.h>
+#include <dlfcn.h>
 #include <CoreServices/CoreServices.h>
 #include <errno.h>
 #include <limits.h>
@@ -181,6 +184,21 @@ static int listApplications(void)
 	return success ? 0 : 1;
 }
 
+// A menu entry of the host desktop has no terminal to read the reason in. AppKit is loaded only for this, and a
+// build without it keeps the message on stderr.
+static void showNotSupportedAlert(NSString* name)
+{
+	if (dlopen("/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit", RTLD_NOW) == NULL)
+		return;
+	NSApplication* application = [NSClassFromString(@"NSApplication") sharedApplication];
+	NSAlert* alert = [[[NSClassFromString(@"NSAlert") alloc] init] autorelease];
+	alert.messageText = [NSString stringWithFormat:@"You can’t open the application “%@” because it is not "
+		@"supported on this system.", name];
+	alert.informativeText = @"This system can run none of its architectures.";
+	[application activateIgnoringOtherApps:YES];
+	[alert runModal];
+}
+
 static int launchApplication(NSString* path, NSString* identifier)
 {
 	BOOL incomplete = NO;
@@ -207,6 +225,8 @@ static int launchApplication(NSString* path, NSString* identifier)
 	// requested URL so a different registered copy cannot receive this launch.
 	spec.launchFlags = kLSLaunchNewInstance;
 	OSStatus status = LSOpenFromURLSpec(&spec, NULL);
+	if (status == kLSExecutableIncorrectFormat)
+		showNotSupportedAlert([[path lastPathComponent] stringByDeletingPathExtension]);
 	if (status != noErr)
 		fprintf(stderr, "darling-desktop: LaunchServices returned %d\n", (int) status);
 	return status == noErr ? 0 : 1;

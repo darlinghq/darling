@@ -295,6 +295,8 @@ int main(int argc, char *argv[])
 
 	if (result != noErr)
 	{
+		if (result == kLSExecutableIncorrectFormat)
+			fprintf(stderr, "The application cannot be opened: this system can run none of its architectures.\n");
 		fprintf(stderr, "Failed to launch: %d\n", result);
 		return EXIT_FAILURE;
 	}
