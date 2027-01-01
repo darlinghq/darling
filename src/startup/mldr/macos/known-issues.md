@@ -94,14 +94,19 @@
   and a guest that does not remove it first fails there with "File exists", on both sides.
 - A file the tool cannot read (mode 000) is listed with its size and mode, and its content and attributes as
   "unreadable": two trees that differ only in those compare equal.
-- The harness removes what a run left with `difftree.py --clean` before `rm -rf` (`wipe.sh`; no `chmod -R` anywhere, as it
-  changes the mode of a hard-linked file outside too). It works on directory descriptors, follows no link, refuses a root
-  that is a symlink (with or without a trailing slash) or ends in `.`, stays on one device, gives u+rwx to directories only
-  and clears only `uchg` and `uappnd`, on files whose every name is inside the work dir. It reports on stderr, and leaves
-  alone, a file with those flags that also has a name outside, a mode-000 file with `uchg` (it cannot be opened) and a
-  directory whose ACL denies its owner (`chmod -N` would be needed on a path, which a descriptor walk does not use); the
-  next run then fails with "cannot remove the last run's work dir", and those few entries need `chflags nouchg` or
-  `chmod -N` by hand.
+- The harness removes what a run left with `difftree.py --clean` before `rm -rf -x` (`wipe.sh`; macOS `rm`, no fallback;
+  no `chmod -R` anywhere, as it changes the mode of a hard-linked file outside too). The clean works on directory
+  descriptors, follows no link, refuses a root that is a symlink (with or without a trailing slash) or ends in `.`, gives
+  u+rwx to directories only and clears only `uchg` and `uappnd`, on files whose every name is inside the work dir (a
+  mode-000 file too: its flags are cleared by name from inside its directory). A mount point inside the tree ends it with
+  status 2, before it has changed anything it could read, and `wipe_dir` then removes nothing; it goes on after status 0
+  and 3 (done, entries named on stderr) only. It reports on stderr, and leaves alone, a file with those flags that also has
+  a name outside, and a directory whose ACL denies its owner (`chmod -N` would be needed on a path, which a descriptor walk
+  does not use); the next run then fails with "cannot remove the last run's work dir", and those few entries need
+  `chflags nouchg` or `chmod -N` by hand. One gap is left: an unreadable directory gets its mode changed by name after its
+  identity was checked, so a process that swaps another folder in within those two calls gets that folder's mode changed;
+  the guests are finished when the clean runs. A guest that replaces its work dir by a symlink makes every later case of
+  the script fail at the wipe (loudly, and nothing outside changes).
 - `libsys.sh` runs `libc_misc`, `wcsort` and `printf_conf` of `dyld-port/libc.sh`'s six arm64 programs. It leaves out
   `tty_probe` (needs a pty), `strerr_probe` (checks our own table, not a host diff) and `malloc_stress` (libc.sh's own
   row covers it).

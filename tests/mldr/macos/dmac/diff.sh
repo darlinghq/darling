@@ -38,7 +38,7 @@ d_run() {
 	local w="$D_OUT/work" a=() x
 	# a guest may leave dirs without permissions, or files that are immutable or append-only (uchg, uappnd, which difftree.py
 	# compares); wipe_dir gives them back, inside $w only, so nothing of the last run stays
-	wipe_dir "$w"
+	wipe_dir "$w" || { echo "cannot remove the last run's $w (wipe_dir refused or failed)" > "$D_OUT/$tag.setup"; return 1; }
 	[ ! -e "$w" ] || { echo "cannot remove the last run's $w" > "$D_OUT/$tag.setup"; return 1; }
 	if [ -n "$D_FIXTURE" ]; then [ -d "$D_FIXTURE" ] && cp -pR "$D_FIXTURE" "$w"; else mkdir -p "$w"; fi || { echo "cannot set up $w from '${D_FIXTURE}'" > "$D_OUT/$tag.setup"; return 1; }
 	w="$(cd "$w" && pwd -P)" && [ -n "$w" ] || { echo "cannot enter the work dir" > "$D_OUT/$tag.setup"; return 1; }

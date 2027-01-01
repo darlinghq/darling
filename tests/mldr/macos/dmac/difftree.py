@@ -15,7 +15,7 @@ its size and content digest, for a symlink its target. Extra lines follow an ent
 Directory sizes and atimes/ctimes are left out: they differ between two runs that did the same thing (an access time
 a guest sets is therefore not checked).
 Usage: difftree.py DIR [SNAPSHOT]   or   difftree.py --snapshot DIR   (prints the snapshot)
-   or  difftree.py --clean DIR   (makes DIR removable by rm -rf, see Cleaner; exit 2: refused, 1: something left; run as python3 -I -B)"""
+   or  difftree.py --clean DIR   (makes DIR removable by rm -rf, see Cleaner; exit 2: refused, nothing may be removed; 3: done, but entries are named on stderr; run as python3 -I -B)"""
 import ctypes, errno, hashlib, os, stat, struct, sys, time
 
 # UF_NODUMP|UF_IMMUTABLE|UF_APPEND|UF_OPAQUE|UF_HIDDEN. The other flags are not set by a program asking for them:
@@ -184,6 +184,9 @@ def main(root, snap):
 BLOCKING = 0x6  # UF_IMMUTABLE | UF_APPEND: the only flags that keep rm from removing a file; UF_COMPRESSED and the rest stay
 DIR_OPEN = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 HOOK = None  # diff_test.sh sets it: HOOK(dirfd, name) runs after an entry was seen to be a directory and before it is opened
+DEV_HOOK = None  # diff_test.sh sets it: DEV_HOOK(stat_result) gives the device to use, so another device can be made without a mount
+def devof(st):
+    return DEV_HOOK(st) if DEV_HOOK else st.st_dev
 
 libc.fchflags.argtypes = [ctypes.c_int, ctypes.c_uint32]
 libc.fchflags.restype = ctypes.c_int
@@ -201,25 +204,49 @@ class Cleaner:
     directory swapped for a link, or for another directory, between the scan and the open is not entered. Files are
     never opened unless they carry uchg or uappnd (O_NOFOLLOW|O_NONBLOCK, O_SYMLINK for a link); the modes of files are
     never changed, as a hard link shares them with names outside (the one exception: a mode-000 file with uappnd, all
-    of whose names are inside, gets u+rw to be opened; with uchg it cannot be, and is reported). A directory on another
-    device is not entered, and a directory whose ACL denies its owner is reported, not changed (it cannot be opened)."""
+    of whose names are inside, has its flags cleared by name from inside its directory, as it cannot be opened). A directory on another
+    device is a mount point: the clean exits 2 (refused) before it has changed anything it could see, and again when it meets one
+    later, so that rm -rf is never run over another volume. A directory whose ACL denies its owner is reported, not changed."""
     def __init__(self):
         self.bad = 0
+        self.named = set()
         self.seen = {}  # (device, inode) of each non-directory -> [names inside the tree]
         self.dirs = {}  # path -> (device, inode) as pass 1 saw it: pass 2 enters nothing else
     def err(self, path, msg):
+        if path in self.named:  # the second pass meets the same entry again: named once
+            return
+        self.named.add(path)
         print("difftree: clean: %s: %s" % (path, msg), file=sys.stderr)
         self.bad += 1
-    def open_dir(self, pfd, name):
+    def find_mounts(self, fd, path, dev):
+        """read-only pass 0: a directory on another device anywhere that can be read refuses the whole clean"""
+        for e in list(os.scandir(fd)):
+            try:
+                st = os.stat(e.name, dir_fd=fd, follow_symlinks=False)
+                if not stat.S_ISDIR(st.st_mode):
+                    continue
+                if devof(st) != dev:
+                    raise CleanRefused("%s/%s: on another device (a mount point): nothing is cleaned or removed" % (path, e.name))
+                sub = os.open(e.name, DIR_OPEN, dir_fd=fd)
+            except OSError:
+                continue  # unreadable now: pass 1 looks again once it has made it readable
+            try:
+                self.find_mounts(sub, path + "/" + e.name, dev)
+            finally:
+                os.close(sub)
+    def open_dir(self, pfd, name, st, path):
         try:
             return os.open(name, DIR_OPEN, dir_fd=pfd)
         except PermissionError:  # no access: give the owner rwx (lchmod of this name, which follows nothing), retry once
+            cur = os.stat(name, dir_fd=pfd, follow_symlinks=False)  # what the name is now: a gap remains between this and the chmod
+            if (cur.st_dev, cur.st_ino) != (st.st_dev, st.st_ino):
+                self.err(path, "is not the directory the scan saw (swapped while cleaning), not entered, mode not changed")
+                return None
             os.chmod(name, 0o700, dir_fd=pfd, follow_symlinks=False)
             return os.open(name, DIR_OPEN, dir_fd=pfd)
     def enter(self, pfd, name, path, st, dev, first):
-        if st.st_dev != dev:
-            self.err(path, "on another device, not entered")
-            return
+        if devof(st) != dev:
+            raise CleanRefused("%s: on another device (a mount point): nothing is removed" % path)
         if first:
             self.dirs[path] = (st.st_dev, st.st_ino)
             if HOOK:
@@ -228,7 +255,9 @@ class Cleaner:
             self.err(path, "is not the directory the first pass saw, not entered")
             return
         try:
-            fd = self.open_dir(pfd, name)
+            fd = self.open_dir(pfd, name, st, path)
+            if fd is None:
+                return
         except OSError as e:
             if first:
                 self.err(path, "cannot be opened (%s); an ACL that denies the owner is not removed" % e.strerror)
@@ -268,9 +297,9 @@ class Cleaner:
         flags = os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC | (os.O_SYMLINK if stat.S_ISLNK(st.st_mode) else os.O_NOFOLLOW)
         try:
             ffd = os.open(name, flags, dir_fd=fd)
-        except PermissionError:  # mode 000: chmod is fine here (all names inside), unless uchg forbids it
-            os.chmod(name, stat.S_IMODE(st.st_mode) | 0o600, dir_fd=fd, follow_symlinks=False)
-            ffd = os.open(name, flags, dir_fd=fd)
+        except PermissionError:  # mode 000: it cannot be opened and its mode stays; the flags are cleared by name from inside
+            self.flags_by_name(fd, name, st)
+            return
         try:
             now = os.fstat(ffd)
             if (now.st_dev, now.st_ino) != (st.st_dev, st.st_ino):
@@ -278,6 +307,16 @@ class Cleaner:
             fchflags(ffd, now.st_flags & ~BLOCKING)
         finally:
             os.close(ffd)
+    def flags_by_name(self, fd, name, st):
+        here = os.open(".", DIR_OPEN)
+        try:
+            os.fchdir(fd)
+            now = os.lstat(name)  # the identity is checked again; a link is never followed (lchflags)
+            if (now.st_dev, now.st_ino) != (st.st_dev, st.st_ino):
+                raise OSError(errno.ESTALE, "swapped while cleaning")
+            os.chflags(name, now.st_flags & ~BLOCKING, follow_symlinks=False)
+        finally:
+            os.fchdir(here); os.close(here)
     def run(self, root):
         root = root.rstrip("/")
         if not root or os.path.basename(root) in (".", ".."):
@@ -285,6 +324,11 @@ class Cleaner:
         st = os.lstat(root)
         if not stat.S_ISDIR(st.st_mode):  # a link is refused, with or without a slash (which is removed above)
             raise CleanRefused("%s: not a real directory (a symlink or a file)" % root)
+        fd = os.open(root, DIR_OPEN)
+        try:
+            self.find_mounts(fd, root, devof(st))
+        finally:
+            os.close(fd)
         for first in (True, False):  # pass 1 counts each inode's names inside the tree and fixes directories, pass 2 files
             if st.st_flags & BLOCKING:
                 os.chflags(root, st.st_flags & ~BLOCKING, follow_symlinks=False)
@@ -295,7 +339,7 @@ class Cleaner:
                 now = os.fstat(fd)
                 if (now.st_dev, now.st_ino) != (st.st_dev, st.st_ino):
                     raise CleanRefused("%s: swapped while cleaning" % root)
-                self.walk(fd, root, st.st_dev, first)
+                self.walk(fd, root, devof(st), first)
             finally:
                 os.close(fd)
             st = os.lstat(root)
@@ -305,15 +349,20 @@ def clean(root):
     """See Cleaner. Returns the number of entries it could not handle (each named on stderr); raises CleanRefused."""
     return Cleaner().run(root)
 
+def clean_status(root):
+    """the exit status of --clean: 0 clean, 3 finished but some entries are named on stderr, 2 refused (nothing may be
+    removed). 1 is what an uncaught error gives, 127 a missing python3: wipe.sh goes on for 0 and 3 only"""
+    try:
+        return 3 if clean(root) else 0
+    except CleanRefused as e:
+        print("difftree: clean refused: %s" % e, file=sys.stderr); return 2
+    except OSError as e:
+        print("difftree: clean: %s" % e, file=sys.stderr); return 1
+
 if __name__ == "__main__":  # diff_test.sh imports the module to test set_explicitly and content_digest
     if sys.argv[1] == "--snapshot":
         snapshot(sys.argv[2])
     elif sys.argv[1] == "--clean":
-        try:
-            sys.exit(1 if clean(sys.argv[2]) else 0)
-        except CleanRefused as e:
-            print("difftree: clean refused: %s" % e, file=sys.stderr); sys.exit(2)
-        except OSError as e:
-            print("difftree: clean: %s" % e, file=sys.stderr); sys.exit(1)
+        sys.exit(clean_status(sys.argv[2]))
     else:
         main(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None)
