@@ -171,6 +171,11 @@ MUT = [
  ("m68k_bridge: the table starts at the wrong number", M + "hl_slots.h", "#define HL_LIB_M68K_BRIDGE 1u", "#define HL_LIB_M68K_BRIDGE 2u", "hostlib_run.sh", "m68k_bridge does not start at 0x44421000"),
  ("m68k_bridge: the stubs trap from the first library's numbers", M + "hostlib-stubgen.py", "        nr = base + slot", "        nr = BASE + slot", "hostlib_run.sh", "FAIL: m68k_bridge interpreter"),
  ("m68k_bridge: the out of an error result is not written back", M + "hl_flat.c", "\tint32_t rc = call8(fn, v);\n", "\tint32_t rc = call8(fn, v);\n\tif (rc < 0) return rc;\n", "hostlib_run.sh", "FAIL: m68k_bridge interpreter"),
+ # the window the host hands a provider (ppcg_window_check.h)
+ ("window: no guard behind it", "tests/mldr/macos/ppcguest/ppcg_bridge.h", "HA_PAGE_SIZE, hl_env_pin", "0, hl_env_pin", "hostlib_run.sh", "guard_after is not a whole number"),
+ ("window: a hole inside it", "tests/mldr/macos/ppcguest/ppcg_host.c", '\tif (r < 0) die("gmem_init failed (%ld)", r);\n', '\tif (r < 0) die("gmem_init failed (%ld)", r);\n\tmunmap(g_gs.win + 0x40000000u, HA_PAGE_SIZE);\n', "hostlib_run.sh", "a page of the guest's 4 GiB is not a mapping"),
+ ("window: the guard is unmapped", "tests/mldr/macos/ppcguest/ppcg_host.c", '\tif (r < 0) die("gmem_init failed (%ld)", r);\n', '\tif (r < 0) die("gmem_init failed (%ld)", r);\n\tmunmap(g_gs.win + WINDOW_SIZE, HA_PAGE_SIZE);\n', "hostlib_run.sh", "guard behind the window is not a mapping"),
+ ("window: pin accepts an unmapped range", M + "hl_pin.h", "\tif (gmem_check(a, len, access) != 0) return -1;\n", "", "hostlib_run.sh", "pin accepted"),
 ]
 
 def sh(cmd, env, cwd):

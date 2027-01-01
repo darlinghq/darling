@@ -8,7 +8,9 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
-#ifdef M68K_FLAT_H
+#ifdef M68K_FAKE_OPEN
+#include "m68k_bridge.h" /* the whole header of the classic lane: m68kb_host, m68kb_open */
+#elif defined(M68K_FLAT_H)
 #include "m68k_bridge_flat.h"
 #endif
 
@@ -57,3 +59,17 @@ int32_t m68kb_trace_set_traps(uint32_t handle, uint32_t entries, uint32_t count)
 { const uint32_t a[] = { handle, entries, count }; const uint32_t h = rec("m68kb_trace_set_traps", 3, a); return PLAIN(handle, h); }
 int32_t m68kb_clock_sync(uint32_t handle)
 { const uint32_t a[] = { handle }; const uint32_t h = rec("m68kb_clock_sync", 1, a); return PLAIN(handle, h); }
+
+#ifdef M68K_FAKE_OPEN
+/* Stands in for the provider's open (HL_BRIDGE_M68K hosts): it takes the window the host gives and logs that it was given a usable
+ * one: exactly 4 GiB, a guard, and a pin that accepts the guest's stack and refuses the zero page. */
+int32_t m68kb_open(const struct m68kb_host *h)
+{
+	const int ok = h && h->base && h->pin && h->unpin && h->guest_size == 1ull << 32 && h->guard_after >= 4096;
+	const char *path = getenv("M68K_FAKE_LOG");
+	FILE *f = path ? fopen(path, "a") : NULL;
+	if (f) { fputs(ok ? "m68kb_open window-ok\n" : "m68kb_open window-bad\n", f); fclose(f); }
+	return ok ? M68KB_OK : M68KB_E_WINDOW;
+}
+int32_t m68kb_close(void) { return M68KB_OK; }
+#endif

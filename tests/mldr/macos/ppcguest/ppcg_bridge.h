@@ -18,28 +18,66 @@
  * sc whatever it is, and CR (its SO bit too) is not written. */
 #ifndef PPCG_BRIDGE_H
 #define PPCG_BRIDGE_H
-#if defined(HL_BRIDGE) || defined(HL_BRIDGE_TEST)
+#if defined(HL_BRIDGE) || defined(HL_BRIDGE_TEST) || defined(HL_BRIDGE_M68K)
 #include <stdio.h>
 #include <string.h>
 #include "hostlib/hl_bind.h"
 #include "hostlib/hl_host.h"
 #include "hostlib/hl_pin.h"
+#include "ppcg_window_check.h"
+#ifdef HL_BRIDGE_M68K
+#include "m68k_bridge.h" /* the classic lane's: m68kb_open, struct m68kb_host */
+#endif
 
 /* One guest thread and one host thread: the pin record of the call in progress is this one. */
 static struct hl_pin g_bridge_pin;
 
 static int bridge_check(const void *host, uint64_t len, int acc) { return hl_pin_check(&g_bridge_pin, host, len, acc); }
 
-/* The tables this host opens (the only place that knows how many there are). A production open step is the provider's
- * own, not written yet: HL_BRIDGE refuses to open without one. */
-#if defined(HL_BRIDGE_TEST)
-extern const struct emu_hl_library emu_hl_lib_trivial, emu_hl_lib_m68k_bridge;
-static const struct hl_table g_tables[] = { { HL_LIB_TEST_TRIVIAL, &emu_hl_lib_trivial, NULL },
-					    { HL_LIB_M68K_BRIDGE, &emu_hl_lib_m68k_bridge, NULL } }; /* the stand-in m68k_fake.c answers it */
+/* The open step of a table that does not bring its own: the window must be what a provider may rely on (ppcg_window_check.h). */
+static int32_t ppcg_open_check(const struct hl_host_env *e)
+{
+	const char *why = ppcg_window_rules(e);
+	if (why) fprintf(stderr, "hostlib bridge: the guest window breaks a rule of the provider: %s\n", why);
+	return why != NULL;
+}
+
+#ifdef HL_BRIDGE_M68K
+/* classic's provider: struct m68kb_host is struct hl_host_env, field for field (same types, same order), and its access bits are ours. */
+#define PPCG_SAME(f) (__builtin_types_compatible_p(__typeof__(((struct hl_host_env *)0)->f), __typeof__(((struct m68kb_host *)0)->f)) && \
+		      offsetof(struct hl_host_env, f) == offsetof(struct m68kb_host, f))
+_Static_assert(PPCG_SAME(base) && PPCG_SAME(guest_size) && PPCG_SAME(guard_after) && PPCG_SAME(pin) && PPCG_SAME(unpin) &&
+	       sizeof(struct hl_host_env) == sizeof(struct m68kb_host), "struct hl_host_env and struct m68kb_host differ");
+_Static_assert(M68KB_R == HL_ACC_R && M68KB_W == HL_ACC_W, "the access bits of pin differ");
+static int32_t ppcg_m68k_open(const struct hl_host_env *e)
+{
+	if (ppcg_open_check(e)) return -66; /* M68KB_E_WINDOW */
+	struct m68kb_host h = { e->base, e->guest_size, e->guard_after, e->pin, e->unpin };
+	return m68kb_open(&h);
+}
+#define PPCG_M68K_OPEN ppcg_m68k_open
 #else
-extern const struct emu_hl_library emu_hl_lib_libdarlinghost;
-static const struct hl_table g_tables[] = { { HL_LIB_LIBDARLINGHOST, &emu_hl_lib_libdarlinghost, NULL } };
+#define PPCG_M68K_OPEN NULL /* the stand-in of the tests answers the table */
 #endif
+
+/* The tables this host opens (the only place that knows how many there are): the test table (HL_BRIDGE_TEST) or the production one
+ * (HL_BRIDGE, no open step yet), and m68k_bridge with classic's provider (HL_BRIDGE_M68K) or, in a test host, its stand-in. */
+#if defined(HL_BRIDGE_TEST)
+extern const struct emu_hl_library emu_hl_lib_trivial;
+#elif defined(HL_BRIDGE)
+extern const struct emu_hl_library emu_hl_lib_libdarlinghost;
+#endif
+extern const struct emu_hl_library emu_hl_lib_m68k_bridge;
+static const struct hl_table g_tables[] = {
+#if defined(HL_BRIDGE_TEST)
+	{ HL_LIB_TEST_TRIVIAL, &emu_hl_lib_trivial, ppcg_open_check },
+#elif defined(HL_BRIDGE)
+	{ HL_LIB_LIBDARLINGHOST, &emu_hl_lib_libdarlinghost, NULL },
+#endif
+#if defined(HL_BRIDGE_TEST) || defined(HL_BRIDGE_M68K)
+	{ HL_LIB_M68K_BRIDGE, &emu_hl_lib_m68k_bridge, PPCG_M68K_OPEN },
+#endif
+};
 #define PPCG_NTABLES (sizeof g_tables / sizeof g_tables[0])
 
 /* NULL, or why the bridge could not open. What the tables get is the window: after it the reservation is PROT_NONE. */
@@ -54,6 +92,10 @@ static const char *ppcg_bridge_open(uint8_t *base, uint64_t size)
 	for (size_t i = 0; i < PPCG_NTABLES; i++) tabs[i] = &g_tables[i];
 	if (hl_provider_open(tabs, PPCG_NTABLES, EMU_HL_ABI_PPC32, &env, err, sizeof err)) return err;
 	hl_host_seal();
+#ifdef HL_BRIDGE_TEST /* a host that opens only the classic provider has no use for the probes of pin: its own tests pin */
+	const char *why = ppcg_pin_rules(&env);
+	if (why) { snprintf(err, sizeof err, "the guest window breaks a rule of the provider: %s", why); return err; }
+#endif
 	return NULL;
 }
 

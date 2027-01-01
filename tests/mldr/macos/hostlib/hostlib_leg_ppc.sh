@@ -28,9 +28,15 @@ PPC_SYSCALLS=37
 # why a host ended: the last line of what it wrote to stderr (a die() says its reason last), at most 300 bytes
 errwhy() { tail -n 1 "$1" | head -c 300; }
 
-ppc_build_host() { # OUT [extra cc flags for trivial.c] [extra -D for ppcg_host.c]
-	local out="$1" tdef="${2:-}" hdef="${3--DHL_BRIDGE_TEST}" src="$ROOT/tests/mldr/macos/ppcguest" p="$ROOT/src/startup/mldr/emu/ppc"
-	local inc=(-I"$p" -I"$MH" -I"$ROOT/src/startup/mldr") f objs=()
+ppc_build_host() { # OUT [extra cc flags for trivial.c] [extra -D for ppcg_host.c] [1: the m68k_bridge table opens the classic provider]
+	local out="$1" tdef="${2:-}" hdef="${3--DHL_BRIDGE_TEST}" real="${4:-}" src="$ROOT/tests/mldr/macos/ppcguest" p="$ROOT/src/startup/mldr/emu/ppc"
+	local inc=(-I"$p" -I"$MH" -I"$ROOT/src/startup/mldr") f objs=() m68k=()
+	# a host whose m68k_bridge table opens the classic provider: its headers (M68K_BRIDGE_INC, and the engine's one folder up); the
+	# provider is M68K_PROVIDER_OBJS (classic's own objects and libraries) or, in a test, the stand-in with its own m68kb_open
+	if [ -n "$real" ]; then
+		hdef="$hdef -DHL_BRIDGE_M68K"; m68k=(-I"$M68K_INC" -I"$M68K_INC/..")
+		inc+=("${m68k[@]}")
+	fi
 	mkdir -p "$out/o"
 	for f in macho_map gmem binder guest_sys ppc_mach; do # the first three are freestanding in the CMake build, the others are not
 		local fl=(); case "$f" in macho_map|gmem|binder) fl=(-fno-builtin -ffreestanding -fno-stack-protector) ;; esac
@@ -47,8 +53,13 @@ ppc_build_host() { # OUT [extra cc flags for trivial.c] [extra -D for ppcg_host.
 		cc -arch "$HOST_ARCH" -O2 -Wno-missing-field-initializers -c -o "$out/o/gen_trivial.o" "$HERE/gen/trivial.c"
 		cc -arch "$HOST_ARCH" -O2 $tdef -c -o "$out/o/trivial.o" "$HERE/trivial.c"
 		cc -arch "$HOST_ARCH" -O2 -Wno-missing-field-initializers -c -o "$out/o/gen_m68k.o" "$ROOT/src/startup/mldr/emu/hostlib/gen/m68k_bridge.c"
-		cc -arch "$HOST_ARCH" -O2 -Wall -Wextra ${M68K_FLAT_FLAGS[@]+"${M68K_FLAT_FLAGS[@]}"} -c -o "$out/o/m68k_fake.o" "$HERE/m68k_fake.c"
-		objs+=("$out/o/gen_trivial.o" "$out/o/trivial.o" "$out/o/gen_m68k.o" "$out/o/m68k_fake.o")
+		objs+=("$out/o/gen_trivial.o" "$out/o/trivial.o" "$out/o/gen_m68k.o")
+		if [ -n "$real" ] && [ -n "${M68K_PROVIDER_OBJS:-}" ]; then objs+=($M68K_PROVIDER_OBJS)
+		else
+			cc -arch "$HOST_ARCH" -O2 -Wall -Wextra ${M68K_FLAT_FLAGS[@]+"${M68K_FLAT_FLAGS[@]}"} ${real:+-DM68K_FAKE_OPEN ${m68k[@]+"${m68k[@]}"}} \
+				-c -o "$out/o/m68k_fake.o" "$HERE/m68k_fake.c"
+			objs+=("$out/o/m68k_fake.o")
+		fi
 	fi
 	c++ -arch "$HOST_ARCH" -o "$out/ppcg_host" "${objs[@]}" "$PPC_LIBS/darwin_ppc.cpp.o" "$PPC_LIBS/libdolphin-ppc.a" \
 		"$FMT_DIR/libfmt.dylib" -Wl,-rpath,"$FMT_DIR"
@@ -56,9 +67,10 @@ ppc_build_host() { # OUT [extra cc flags for trivial.c] [extra -D for ppcg_host.
 }
 
 # The classic lane's header, when there is one (M68K_BRIDGE_INC, or the tree's own): the stand-in is then built against it.
-M68K_FLAT_FLAGS=()
-if [ -n "${M68K_BRIDGE_INC:-}" ] && [ -f "$M68K_BRIDGE_INC/m68k_bridge_flat.h" ]; then M68K_FLAT_FLAGS=(-DM68K_FLAT_H -I"$M68K_BRIDGE_INC")
-elif [ -f "$ROOT/src/startup/mldr/emu/m68k/macos/m68k_bridge_flat.h" ]; then M68K_FLAT_FLAGS=(-DM68K_FLAT_H -I"$ROOT/src/startup/mldr/emu/m68k/macos"); fi
+M68K_FLAT_FLAGS=() M68K_INC=""
+if [ -n "${M68K_BRIDGE_INC:-}" ] && [ -f "$M68K_BRIDGE_INC/m68k_bridge_flat.h" ]; then M68K_INC="$M68K_BRIDGE_INC"
+elif [ -f "$ROOT/src/startup/mldr/emu/m68k/macos/m68k_bridge_flat.h" ]; then M68K_INC="$ROOT/src/startup/mldr/emu/m68k/macos"; fi
+[ -z "$M68K_INC" ] || M68K_FLAT_FLAGS=(-DM68K_FLAT_H -I"$M68K_INC")
 
 # The second table: a ppc guest calls all eleven functions of m68k_bridge through the real stub (m68k_stub.sh), the stand-in answers
 # them and logs them, and the guest's output and the call log must equal those of the same guest natively; then the numbers no
@@ -82,10 +94,26 @@ leg_ppc_m68k() {
 		rm -f "$o/calls.$core"
 		M68K_FAKE_LOG="$o/calls.$core" DARLING_PPC_CORE=$core bound "$H" --dylib /usr/lib/libm68k_bridge.dylib="$stub" "$o/guest" > "$o/out.$core" 2> "$o/err.$core" || st=$?
 		if [ "$st" = 0 ] && cmp -s "$o/out.$core" "$o/want.txt"; then ok "m68k_bridge $core: all eleven functions, outs and error results equal the native golden; the unowned numbers are HL_E_FAULT"
-		else bad "m68k_bridge $core: status $st; diff: $(diff "$o/want.txt" "$o/out.$core" | head -6 | tr '\n' '|')"; fi
+		else bad "m68k_bridge $core: status $st; $(errwhy "$o/err.$core"); diff: $(diff "$o/want.txt" "$o/out.$core" | head -6 | tr '\n' '|')"; fi
 		cmp -s "$o/calls.$core" "$o/want_calls.txt" && ok "m68k_bridge $core: the provider got the same arguments, in the same order, and no call for an unowned number" \
 			|| bad "m68k_bridge $core: the call log differs: $(diff "$o/want_calls.txt" "$o/calls.$core" | head -6 | tr '\n' '|')"
 	done
+	# the same guest on a host whose m68k_bridge table opens the classic provider (HL_BRIDGE_M68K): the window it is handed must meet
+	# the provider's rules (ppcg_window_check.h runs first), and the stand-in's m68kb_open says it got a usable one
+	if [ -z "$M68K_INC" ]; then echo "SKIPPED: the HL_BRIDGE_M68K host: no m68k_bridge.h (set M68K_BRIDGE_INC)"
+	else
+		ppc_build_host "$o/real" "" "-DHL_BRIDGE_TEST" 1
+		{ echo "m68kb_open window-ok"; cat "$o/want_calls.txt"; } > "$o/want_calls_real.txt"
+		for core in ${CORES:-interpreter cached jit}; do
+			local st=0
+			rm -f "$o/calls.real.$core"
+			M68K_FAKE_LOG="$o/calls.real.$core" DARLING_PPC_CORE=$core bound "$o/real/ppcg_host" --dylib /usr/lib/libm68k_bridge.dylib="$stub" "$o/guest" > "$o/out.real.$core" 2> "$o/err.real.$core" || st=$?
+			if [ "$st" = 0 ] && cmp -s "$o/out.real.$core" "$o/want.txt" && cmp -s "$o/calls.real.$core" "$o/want_calls_real.txt"; then
+				ok "m68k_bridge $core: the host with the classic provider opens it on a window that meets its rules, and the guest sees the same"
+			else bad "m68k_bridge $core (HL_BRIDGE_M68K host): status $st; $(errwhy "$o/err.real.$core"); $(diff "$o/want_calls_real.txt" "$o/calls.real.$core" 2>&1 | head -4 | tr '\n' '|')"; fi
+		done
+	fi
+
 	# a stub that carries another table's hash is refused, also when its functions are right
 	python3 -I - "$stub" "$o/libm68k_other.dylib" "$(bash -c "head -1 '$DUMP' | cut -d' ' -f2")" "$(head -1 "$o/stub/m68k_bridge.dump" | cut -d' ' -f2)" <<'PY'
 import sys
