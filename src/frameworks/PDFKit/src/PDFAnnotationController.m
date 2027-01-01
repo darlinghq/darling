@@ -37,6 +37,7 @@ static char sControllerKey;
 @interface NSObject (DarlingAnnotationController)
 - (void)_darlingSetPageCount:(NSUInteger)count;
 - (void)_darlingSetCurrentPageIndex:(NSUInteger)index;
+- (void)_darlingSetPDFView:(PDFView *)view;
 @end
 
 // AnnotationKit is a private framework that may be absent; nil then.
@@ -82,6 +83,9 @@ static Class controllerClass(void)
 		objc_setAssociatedObject(document, &sControllerKey, controller, OBJC_ASSOCIATION_RETAIN);
 	}
 	[controller _darlingSetPageCount:[document pageCount]];
+	// where its markup tools find the selection
+	if ([controller respondsToSelector:@selector(_darlingSetPDFView:)])
+		[controller _darlingSetPDFView:self];
 	PDFPage *page = [self currentPage];
 	if (page != nil) {
 		NSUInteger index = [document indexForPage:page];

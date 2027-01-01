@@ -53,6 +53,8 @@ ANNOTATIONKIT_EXPORT @interface AKController : NSObject
 	AKModelController *_modelController;
 	NSUInteger _currentPageIndex;
 	NSMutableDictionary *_toolbarViews;
+	id _toolbarTarget;
+	id _pdfView; // weak
 }
 - (AKModelController *)modelController;
 - (NSUInteger)currentPageIndex;

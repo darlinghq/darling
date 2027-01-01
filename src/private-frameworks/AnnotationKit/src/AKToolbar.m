@@ -9,7 +9,6 @@
 
 // Highlight has a segmented control instead of buttons.
 static const NSUInteger kHighlightType = 12;
-static const NSInteger kHighlightTag = 764050;
 static NSString *const kHighlightLabel = @"Mark the selected words";
 static const CGFloat kHeight = 24, kArrowWidth = 10;
 
@@ -46,53 +45,77 @@ static const AKButton kButtons[] = {
 	{ 23, nil, @"More", -1, NO, YES },
 };
 
-// One object for every control, alive for the whole process: a view may outlive the controller that made it.
+// The target of one controller's controls. Each control keeps it, because a view may outlive the controller that made
+// it; it holds the controller weakly.
 @interface AKToolbarTarget : NSObject
+{
+@public
+	id _controller;
+}
 - (void)toolClicked:(id)sender;
 @end
 
 @implementation AKToolbarTarget
 
+- (void)dealloc
+{
+	objc_storeWeak(&_controller, nil);
+	[super dealloc];
+}
+
 - (void)toolClicked:(id)sender
 {
+	NSInteger tag = [sender tag];
+	// of the segmented control only the first segment marks; the second one opens the menu
+	if ([sender isKindOfClass:[NSSegmentedControl class]] && [sender selectedSegment] != 0)
+		return;
+	NSString *subtype = tag == kAKHighlightTag ? @"/Highlight" : tag == kAKUnderlineTag ? @"/Underline"
+		: tag == kAKStrikeOutTag ? @"/StrikeOut" : nil;
+	if (subtype != nil) {
+		[(AKController *)objc_loadWeak(&_controller) _darlingMarkSelection:subtype];
+		return;
+	}
+
 	// once per tag; clicks arrive on the main thread
 	static NSMutableSet *logged;
 	if (logged == nil)
 		logged = [[NSMutableSet alloc] init];
-	NSNumber *tag = [NSNumber numberWithInteger:[sender tag]];
-	if ([logged containsObject:tag])
+	NSNumber *number = [NSNumber numberWithInteger:tag];
+	if ([logged containsObject:number])
 		return;
-	[logged addObject:tag];
-	NSLog(@"AnnotationKit: toolbar button clicked, tag %ld: the tool is not implemented", (long)[sender tag]);
+	[logged addObject:number];
+	NSLog(@"AnnotationKit: toolbar button clicked, tag %ld: the tool is not implemented", (long)tag);
 }
 
 @end
 
-static id toolbarTarget(void)
-{
-	static AKToolbarTarget *target;
-	static dispatch_once_t once;
-	dispatch_once(&once, ^{ target = [[AKToolbarTarget alloc] init]; });
-	return target;
-}
+static char kTargetKey;
 
-static void connect(id control, NSInteger tag, NSString *label)
+static void connect(id control, AKToolbarTarget *target, NSInteger tag, NSString *label)
 {
 	[control setTag:tag];
-	[control setTarget:toolbarTarget()];
+	[control setTarget:target];
 	[control setAction:@selector(toolClicked:)];
 	[control setAccessibilityLabel:label];
+	objc_setAssociatedObject(control, &kTargetKey, target, OBJC_ASSOCIATION_RETAIN);
 }
 
-static NSView *highlightView(void)
+static NSView *highlightView(AKToolbarTarget *target)
 {
 	const CGFloat mainWidth = 31, menuWidth = 17, width = mainWidth + menuWidth + 4;
 	NSView *view = [[[NSView alloc] initWithFrame:NSMakeRect(0, 0, width, kHeight)] autorelease];
 	NSSegmentedControl *control = [[[NSSegmentedControl alloc] initWithFrame:[view bounds]] autorelease];
 	NSMenu *menu = [[[NSMenu alloc] initWithTitle:@""] autorelease];
-	NSMenuItem *item = [menu addItemWithTitle:kHighlightLabel action:@selector(toolClicked:) keyEquivalent:@""];
-	[item setTarget:toolbarTarget()];
-	[item setTag:kHighlightTag];
+	const struct { NSString *title; NSInteger tag; } commands[] = {
+		{ kHighlightLabel, kAKHighlightTag },
+		{ @"Underline the selected words", kAKUnderlineTag },
+		{ @"Cross out the selected words", kAKStrikeOutTag },
+	};
+	for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++) {
+		NSMenuItem *item = [menu addItemWithTitle:commands[i].title action:@selector(toolClicked:) keyEquivalent:@""];
+		[item setTarget:target];
+		[item setTag:commands[i].tag];
+	}
 
 	[control setSegmentCount:2];
 	[control setTrackingMode:NSSegmentSwitchTrackingMomentary];
@@ -101,14 +124,14 @@ static NSView *highlightView(void)
 	[control setLabel:@"H" forSegment:0];
 	[control setLabel:@"v" forSegment:1];
 	[control setMenu:menu forSegment:1];
-	connect(control, kHighlightTag, kHighlightLabel);
+	connect(control, target, kAKHighlightTag, kHighlightLabel);
 	// Recorded: the control has one plain view in it. Its purpose is unknown; empty, it takes no clicks.
 	[control addSubview:[[[NSView alloc] initWithFrame:NSZeroRect] autorelease]];
 	[view addSubview:control];
 	return view;
 }
 
-static NSView *buttonView(const AKButton *spec)
+static NSView *buttonView(const AKButton *spec, AKToolbarTarget *target)
 {
 	const CGFloat width = 8 * [spec->title length] + 20;
 	const NSRect mainFrame = NSMakeRect(0, 0, width, kHeight);
@@ -140,7 +163,7 @@ static NSView *buttonView(const AKButton *spec)
 		control = button;
 	}
 	[control setToolTip:spec->tip];
-	connect(control, spec->tag, spec->tip ?: @"");
+	connect(control, target, spec->tag, spec->tip ?: @"");
 	[view addSubview:control];
 
 	NSImageView *arrow = [[[NSImageView alloc] initWithFrame:NSMakeRect(width, 0, kArrowWidth, kHeight)] autorelease];
@@ -156,8 +179,13 @@ static NSView *buttonView(const AKButton *spec)
 // GUESS: the others do not differ either, and each style has its own view.
 - (NSView *)toolbarButtonItemOfType:(NSUInteger)type style:(NSUInteger)style
 {
+	AKToolbarTarget *target = _toolbarTarget;
+	if (target == nil) {
+		_toolbarTarget = target = [[AKToolbarTarget alloc] init];
+		objc_storeWeak(&target->_controller, self);
+	}
 	if (type == kHighlightType)
-		return highlightView();
+		return highlightView(target);
 
 	const AKButton *spec = NULL;
 	for (size_t i = 0; i < sizeof(kButtons) / sizeof(kButtons[0]) && spec == NULL; i++) {
@@ -167,12 +195,12 @@ static NSView *buttonView(const AKButton *spec)
 	if (spec == NULL)
 		return nil;
 	if (spec->newEachCall)
-		return buttonView(spec);
+		return buttonView(spec, target);
 
 	NSString *key = [NSString stringWithFormat:@"%lu.%lu", (unsigned long)type, (unsigned long)style];
 	NSView *view = [_toolbarViews objectForKey:key];
 	if (view == nil) {
-		view = buttonView(spec);
+		view = buttonView(spec, target);
 		[_toolbarViews setObject:view forKey:key];
 	}
 	return view;
