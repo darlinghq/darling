@@ -19,9 +19,11 @@
 
 #import <iTunesLibrary/ITLibrary.h>
 
-// GUESS: what macOS does without a music library is not documented. Every
-// initializer succeeds with an empty library, does not check the requested
-// version and leaves *error alone.
+// Darling has no music library, so no library can be opened. The pages say that
+// a failed initializer returns nil and gives an NSError, and name no error
+// domain or code. GUESS: macOS fails like this where it has no library.
+// The other methods need a library and are not reached; they stay because they
+// are public, and i386 does not synthesize the properties' getters.
 @implementation ITLibrary
 
 + (instancetype)libraryWithAPIVersion:(NSString *)requestedAPIVersion error:(NSError **)error
@@ -36,9 +38,8 @@
 
 - (instancetype)init
 {
-    // The header makes -init unavailable, but it can still be sent at run time.
-    // GUESS: it then gives a library for "1.0", the version the pages give for
-    // a caller that does not know one.
+    // GUESS: no page says what plain init does; it asks for version 1.0, which
+    // the pages give for a caller that does not know one.
     return [self initWithAPIVersion:@"1.0" error:NULL];
 }
 
@@ -49,7 +50,12 @@
 
 - (instancetype)initWithAPIVersion:(NSString *)requestedAPIVersion options:(ITLibInitOptions)options error:(NSError **)error
 {
-    return [super init];
+    // GUESS: the error is Foundation's "no such file" one.
+    if (error != NULL) {
+        *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileReadNoSuchFileError userInfo:nil];
+    }
+    [self release];
+    return nil;
 }
 
 - (NSArray<ITLibMediaItem *> *)allMediaItems
@@ -69,8 +75,7 @@
 
 - (BOOL)reloadData
 {
-    // GUESS: reloading the empty library succeeds.
-    return YES;
+    return NO;
 }
 
 - (void)unloadData
@@ -79,7 +84,6 @@
 
 - (ITLibArtwork *)artworkForMediaFile:(NSURL *)mediaFileURL
 {
-    // GUESS: no artwork is extracted, which the documented nil result covers.
     return nil;
 }
 
