@@ -75,7 +75,7 @@ extension Logger {
 	public static var appIntents: Logger { Logger(subsystem: "StocksCore", category: "appIntents") }
 }
 
-extension NSNotificationName {
+extension NSNotification.Name {
 	// GUESS: the value, taken from the name of the symbol. Nothing here posts it: there is no shared cache.
-	public static var stocksDidClearSharedCache: NSNotificationName { NSNotificationName("stocksDidClearSharedCache") }
+	public static var stocksDidClearSharedCache: NSNotification.Name { NSNotification.Name("stocksDidClearSharedCache") }
 }
