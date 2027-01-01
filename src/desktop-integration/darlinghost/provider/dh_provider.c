@@ -254,7 +254,11 @@ static void on_connect(mach_msg_header_t *h)
 {
 	dh_msg_connect *q = (dh_msg_connect *)h;
 	mach_port_t client = q->client.name;
-	if (q->client.type != MACH_MSG_PORT_DESCRIPTOR || q->client.disposition != MACH_MSG_TYPE_PORT_SEND || !MACH_PORT_VALID(client)) return; // the caller destroys the message
+	if (!MACH_PORT_VALID(client)) return; // no name, or MACH_PORT_DEAD (dead on arrival): no answer, the caller destroys the message
+	// A send-once right (from a notification request, say) in the port descriptor: DH_E_INVAL, so the client is not left with the notice of a dropped reply
+	// right. Any other shape (not a port descriptor, a receive right) stays unanswered, as the hostile cases of h0_provider_test.c expect.
+	if (q->client.type == MACH_MSG_PORT_DESCRIPTOR && q->client.disposition == MACH_MSG_TYPE_PORT_SEND_ONCE) { refuse(h, DH_E_INVAL); return; }
+	if (q->client.type != MACH_MSG_PORT_DESCRIPTOR || q->client.disposition != MACH_MSG_TYPE_PORT_SEND) return; // the caller destroys the message
 	// A non-zero status replies with no connection port; the client right is then released and no slot is used.
 	int32_t pid, pv;
 	any_connect = 1;
@@ -262,7 +266,7 @@ static void on_connect(mach_msg_header_t *h)
 	if (!sender(h, &pid, &pv)) { refuse(h, DH_E_INVAL); return; }
 	if (!dh_foreign_right(client)) { refuse(h, DH_E_INVAL); return; } // a port of ours: it would never die before us, and the connection with it
 	// We send DH_MSG_DISCONNECTED to this port. A send to a kernel object (memory entry, semaphore, host, task name, clock) kills the sender with
-	// EXC_GUARD, so the provider would die for everybody; a dead name cannot be told from a port that died later. Same check as for doorbells.
+	// EXC_GUARD, so the provider would die for everybody; a port that is dead on arrival has the name MACH_PORT_DEAD and got no answer above (the client sees DH_E_PROVIDER_GONE); one that dies just after the receive is refused here with DH_E_INVAL. Same check as for doorbells.
 	if (!dh_bell_target_ok(client)) { refuse(h, DH_E_INVAL); return; }
 	if ((q->body.api_version >> 16) != (DH_API_VERSION >> 16)) { refuse(h, DH_E_VERSION); return; } // exact major match
 	if (q->body.flags & ~(DH_OFFSCREEN | DH_TEST)) { refuse(h, DH_E_INVAL); return; } // unknown flag bits

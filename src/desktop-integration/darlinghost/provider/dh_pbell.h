@@ -52,7 +52,10 @@ static inline int dh_bell_target_ok(mach_port_t p)
 		if (!__atomic_exchange_n(&dh_bell_kobject_said, 1, __ATOMIC_RELAXED)) fprintf(stderr, "dh-provider: mach_port_kobject failed (kr=%#x): doorbell ports are refused\n", kr);
 		return 0;
 	}
-	return kt == 0 || kt == (natural_t)-1; // a plain port: IKOT_NONE, 0 or -1 by the kernel; anything else is a kernel object
+	// Measured on this macOS (arm64): EVERY plain port gives -1 (IPC_OTYPE_UNKNOWN), our own, launchd's and the window server's alike, and
+	// mach_port_kobject_description does not tell them apart either, so -1 must be accepted. The price: a kernel object whose kind has no name in
+	// the SDK's list also gives -1 and passes (known-issues.md). The kinds we know (memory entry, semaphore, host, task name, clock) are refused.
+	return kt == 0 || kt == (natural_t)-1;
 }
 static inline void dh_pbell_wake(const dh_pbell *b) { if (b->tx) dh_bell_ring(b->tx); }
 // Releases both rights; safe on a zeroed or closed object. The client's send rights then see a dead port.

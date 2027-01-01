@@ -38,3 +38,7 @@
   DH_E_PROVIDER_GONE (-11), nothing was left running. That is the rule, not a fault: a program that outlives its launcher keeps the provider only
   with the later launcher, whose machsrv outlives it (README.md, condition c). Cases: tests/h0_bootstrap.sh, two guests under one direct guest.
 
+
+## A kernel object of a kind without a name passes the port checks
+
+`dh_bell_target_ok` (doorbells and the client port of CONNECT) refuses the kernel objects that the SDK names: a send to one kills the sender with EXC_GUARD. On this macOS every plain port gives the kind -1 (IPC_OTYPE_UNKNOWN), our own, launchd's and the window server's, and mach_port_kobject_description does not separate them, so -1 has to pass; a kernel object of a kind that has no name would pass too. No such port is known today; the five that guests can make (memory entry, semaphore, host, task name, clock) are refused and have cases (tests/h0_bootstrap.sh, tests/h0_provider_test.c, tests/region_test.c).

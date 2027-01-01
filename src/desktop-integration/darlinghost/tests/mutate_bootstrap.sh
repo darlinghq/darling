@@ -62,4 +62,5 @@ mut provider-no-sigpipe-handler "$PV" 's/sigaction(SIGPIPE, \&pa, 0); } \/\/ bef
 mut run-ignores-sigpipe "$DR" 's/\.sa_handler = on_sigpipe, \.sa_flags = SA_RESTART/.sa_handler = (on_sigpipe(0), SIG_IGN), .sa_flags = SA_RESTART/' 'default SIGPIPE' # every program dh-run starts would inherit it
 mut provider-client-port-kobject "$PV" 's/if (!dh_bell_target_ok(client)) { refuse(h, DH_E_INVAL); return; }//' 'as the client port' # the provider would send DISCONNECTED to a kernel object and die
 mut run-no-sigpipe-handler "$DR" 's/sigaction(SIGPIPE, \&pa, 0); }$/sigaction(SIGUSR2, \&pa, 0); }/' 'reader of dh-run' # a dead reader of stderr would end dh-run before its teardown
+mut provider-client-not-send-dropped "$PV" 's/disposition == MACH_MSG_TYPE_PORT_SEND_ONCE) { refuse(h, DH_E_INVAL); return; }/disposition == MACH_MSG_TYPE_PORT_SEND_ONCE) return;/' 'as client, send' # the client is left with the notice of a dropped reply right
 echo "== $bad not red"; [ $bad -eq 0 ]

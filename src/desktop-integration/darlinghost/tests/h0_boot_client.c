@@ -4,8 +4,7 @@
 //                       "ping=ST connect=ST pv=DH_PROVIDER_PIDVERSION sigpipe=default|ignored|handler" to OUT, disconnects and ends. ST: 0 ok, -11 the provider is gone, -99 nothing came within 1 s.
 //   kobj K OUT READY    K 0 (a plain port) or 1..4: a memory entry, a semaphore, the host port, a clock as the CONNECT's client port, then PING and a plain CONNECT again; writes
 //                       "kobj=ST ping=ST again=ST" (ST of the first CONNECT: DH_E_INVAL, of the others 0).
-//   exc OUT READY       makes the kernel hand us send-once rights (the reply port of an exception message: we are our own exception handler), tries to send one
-//                       to the provider as the reply port of a PING. Measured: the kernel kills the SENDER at that send (SIGKILL), the provider never sees it.
+//   snd KIND HOW MARK send|nosend   a send-once right that the kernel gave us (KIND exc dead poss nosend) sent to the provider (HOW ping connect client); see snd_main.
 //   loop N OUT READY    creates READY, then N times (5 ms apart): connect, disconnect; writes one status per line to OUT.
 #include "dh_bootstrap_raw.h"
 #include "dh_proto.h"
@@ -79,31 +78,53 @@ static mach_port_t exception_reply(mach_port_t h)
 	if (mach_msg(&m.h, MACH_RCV_MSG | MACH_RCV_TIMEOUT, 0, sizeof m, h, 5000, 0)) return MACH_PORT_NULL;
 	return MACH_MSGH_BITS_REMOTE(m.h.msgh_bits) == MACH_MSG_TYPE_PORT_SEND_ONCE ? m.h.msgh_remote_port : MACH_PORT_NULL; // the reply right arrives as the remote port
 }
-static int exc_main(mach_port_t svc, const char *out, const char *ready)
+// A send-once right the kernel gave us, by KIND: exc the reply right of our own exception message; dead, poss, nosend the PREVIOUS right that a second
+// mach_port_request_notification (dead name, send possible, no senders) gives back.
+static mach_port_t kernel_once(const char *kind)
 {
-	mach_port_t h = newport(1), rr; int n = 0, st[3];
-	if (task_set_exception_ports(mach_task_self(), EXC_MASK_BAD_ACCESS, h, EXCEPTION_DEFAULT | MACH_EXCEPTION_CODES, THREAD_STATE_NONE)) return 4;
-	touch(ready);
-	for (int how = 0; how < 3; how++) {
-		if ((rr = exception_reply(h)) == MACH_PORT_NULL) { st[how] = -98; continue; }
-		memset(&B, 0, sizeof B);
-		if (how == 0) { B.h.msgh_bits = MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, MACH_MSG_TYPE_MOVE_SEND_ONCE); B.h.msgh_local_port = rr; B.h.msgh_size = sizeof(dh_msg_ping); B.h.msgh_id = DH_MSG_PING; }
-		else if (how == 1) { // a CONNECT of a major version we do not have: refused, and the refusal goes to the reply port
-			dh_msg_connect *q = (dh_msg_connect *)&B; q->b.msgh_descriptor_count = 1; B.h.msgh_bits = MACH_MSGH_BITS_COMPLEX | MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, MACH_MSG_TYPE_MOVE_SEND_ONCE);
-			B.h.msgh_local_port = rr; B.h.msgh_size = sizeof *q; B.h.msgh_id = DH_MSG_CONNECT; q->body = (dh_connect_body){ 0x7f000000u, 0 };
-			q->client = (mach_msg_port_descriptor_t){ .name = newport(1), .disposition = MACH_MSG_TYPE_MOVE_SEND, .type = MACH_MSG_PORT_DESCRIPTOR };
-		} else { // the right as the CONNECT's client port: wrong disposition, the message is destroyed
-			dh_msg_connect *q = (dh_msg_connect *)&B; q->b.msgh_descriptor_count = 1; B.h.msgh_bits = MACH_MSGH_BITS_COMPLEX | MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, 0);
-			B.h.msgh_size = sizeof *q; B.h.msgh_id = DH_MSG_CONNECT; q->body = (dh_connect_body){ DH_API_VERSION, 0 };
-			q->client = (mach_msg_port_descriptor_t){ .name = rr, .disposition = MACH_MSG_TYPE_MOVE_SEND_ONCE, .type = MACH_MSG_PORT_DESCRIPTOR };
-		}
-		B.h.msgh_remote_port = svc; st[how] = mach_msg(&B.h, MACH_SEND_MSG | MACH_SEND_TIMEOUT, B.h.msgh_size, 0, 0, 1000, 0); n++;
-		usleep(300000);
+	if (!strcmp(kind, "exc")) {
+		mach_port_t h = newport(1);
+		if (task_set_exception_ports(mach_task_self(), EXC_MASK_BAD_ACCESS, h, EXCEPTION_DEFAULT | MACH_EXCEPTION_CODES, THREAD_STATE_NONE)) return MACH_PORT_NULL;
+		return exception_reply(h);
 	}
-	task_set_exception_ports(mach_task_self(), EXC_MASK_BAD_ACCESS, MACH_PORT_NULL, EXCEPTION_DEFAULT, THREAD_STATE_NONE);
-	int alive = call(svc, DH_MSG_PING, sizeof(dh_msg_ping), 0);
-	FILE *f = fopen(out, "w"); if (f) { fprintf(f, "alive=%d sent=%d send0=%d send1=%d send2=%d\n", alive, n, st[0], st[1], st[2]); fclose(f); }
-	_exit(0); // the faulting threads are stopped for good
+	mach_msg_id_t id = !strcmp(kind, "dead") ? MACH_NOTIFY_DEAD_NAME : !strcmp(kind, "poss") ? MACH_NOTIFY_SEND_POSSIBLE : MACH_NOTIFY_NO_SENDERS;
+	mach_port_t p = newport(1), np = newport(0), prev = MACH_PORT_NULL;
+	if (mach_port_request_notification(mach_task_self(), p, id, 0, np, MACH_MSG_TYPE_MAKE_SEND_ONCE, &prev)) return MACH_PORT_NULL;
+	np = newport(0); prev = MACH_PORT_NULL;
+	if (mach_port_request_notification(mach_task_self(), p, id, 0, np, MACH_MSG_TYPE_MAKE_SEND_ONCE, &prev)) return MACH_PORT_NULL;
+	return prev;
+}
+static void mark(const char *file, const char *what) { int fd = open(file, O_WRONLY | O_CREAT | O_APPEND, 0644); if (fd >= 0) { write(fd, what, strlen(what)); close(fd); } } // write(2), nothing buffered
+// snd KIND HOW MARK [nosend]: HOW ping: the right as reply port of a PING; connect: as reply port of a CONNECT that is refused (other major version);
+// client: as the descriptor of a CONNECT's client port. "before" is written before the send and "after" after it, then we stay alive for 1 s either way.
+static int snd_main(mach_port_t svc, const char *kind, const char *how, const char *mk, int nosend)
+{
+	mach_port_t rr = kernel_once(kind);
+	if (rr == MACH_PORT_NULL) { mark(mk, "noright\n"); return 4; }
+	mach_port_t answer_port = MACH_PORT_NULL;
+	memset(&B, 0, sizeof B);
+	if (!strcmp(how, "ping")) { B.h.msgh_bits = MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, MACH_MSG_TYPE_MOVE_SEND_ONCE); B.h.msgh_local_port = rr; B.h.msgh_size = sizeof(dh_msg_ping); B.h.msgh_id = DH_MSG_PING; }
+	else if (!strcmp(how, "connect")) {
+		dh_msg_connect *q = (dh_msg_connect *)&B; q->b.msgh_descriptor_count = 1; B.h.msgh_bits = MACH_MSGH_BITS_COMPLEX | MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, MACH_MSG_TYPE_MOVE_SEND_ONCE);
+		B.h.msgh_local_port = rr; B.h.msgh_size = sizeof *q; B.h.msgh_id = DH_MSG_CONNECT; q->body = (dh_connect_body){ 0x7f000000u, 0 };
+		q->client = (mach_msg_port_descriptor_t){ .name = newport(1), .disposition = MACH_MSG_TYPE_MOVE_SEND, .type = MACH_MSG_PORT_DESCRIPTOR };
+	} else { // the right as the CONNECT's client port: not a send right, so DH_E_INVAL (we wait for the answer)
+		dh_msg_connect *q = (dh_msg_connect *)&B; q->b.msgh_descriptor_count = 1; B.h.msgh_bits = MACH_MSGH_BITS_COMPLEX | MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, MACH_MSG_TYPE_MAKE_SEND_ONCE);
+		B.h.msgh_local_port = answer_port = newport(0); B.h.msgh_size = sizeof *q; B.h.msgh_id = DH_MSG_CONNECT; q->body = (dh_connect_body){ DH_API_VERSION, 0 };
+		q->client = (mach_msg_port_descriptor_t){ .name = rr, .disposition = MACH_MSG_TYPE_MOVE_SEND_ONCE, .type = MACH_MSG_PORT_DESCRIPTOR };
+	}
+	B.h.msgh_remote_port = svc;
+	mark(mk, "before\n");
+	kern_return_t kr = nosend ? 0 : mach_msg(&B.h, MACH_SEND_MSG | MACH_SEND_TIMEOUT, B.h.msgh_size, 0, 0, 1000, 0);
+	char a[40]; snprintf(a, sizeof a, "after_kr=%#x\n", kr); mark(mk, a);
+	if (answer_port != MACH_PORT_NULL) { // CONNECT's status, or none (the kernel refused the send, or nobody answers)
+		dh_msg_connect_reply *p = (dh_msg_connect_reply *)&B; memset(&B, 0, sizeof B);
+		if (!mach_msg(&B.h, MACH_RCV_MSG | MACH_RCV_TIMEOUT, 0, sizeof B, answer_port, 1000, 0) && B.h.msgh_id == DH_MSG_CONNECT_REPLY) snprintf(a, sizeof a, "status=%d\n", p->body.status);
+		else snprintf(a, sizeof a, "status=none\n");
+		mark(mk, a);
+	}
+	sleep(1); // equally long with and without the send: an exception that nobody answers must not be what ends us
+	_exit(0);
 }
 
 int main(int argc, char **argv)
@@ -121,7 +142,7 @@ int main(int argc, char **argv)
 		disconnect(conn);
 		return 0;
 	}
-	if (!strcmp(argv[1], "exc")) return exc_main(svc, argv[2], argv[3]);
+	if (!strcmp(argv[1], "snd") && argc >= 6) return snd_main(svc, argv[2], argv[3], argv[4], !strcmp(argv[5], "nosend"));
 	if (!strcmp(argv[1], "kobj")) {
 		int k = atoi(argv[2]); kern_return_t kr = 0; memory_object_size_t z = 16ul << 10;
 		if (k == 1) kr = mach_make_memory_entry_64(mach_task_self(), &z, 0, MAP_MEM_NAMED_CREATE | VM_PROT_READ | VM_PROT_WRITE, &use, 0);

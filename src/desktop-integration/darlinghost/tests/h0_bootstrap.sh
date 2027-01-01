@@ -103,11 +103,30 @@ bootstrap_cases()
 		bound 60 /dev/null "$B/dh-run" --provider "$B/dh-provider" -- "$B/h0_boot_client" kobj $kk "$RUN/ko-out" "$RUN/ko-ready" 2> "$RUN/err-ko$kk"; rc=$?
 		check "bootstrap: a ${kname[$kk]} as the client port: CONNECT gets DH_E_INVAL, the provider answers a PING and a plain CONNECT" "$(cat "$RUN/ko-out" 2> /dev/null):dh-run=$rc" "kobj=-1 ping=0 again=0:dh-run=0"
 	done
-	# A send-once right that the kernel gave the guest (the reply port of its own exception message, it is its own exception handler) as the reply port of a
-	# PING: the kernel kills the SENDER at the send, the provider never sees the right. The guest is killed (137) and the same provider answers a second program.
-	rm -f "$RUN/ex-out" "$RUN/ex-ready" "$RUN/ko-out" "$RUN/ko-ready" "$RUN/ex-rc"
-	bound 60 /dev/null "$B/dh-run" --provider "$B/dh-provider" -- /bin/sh -c "\"$B/h0_boot_client\" exc \"$RUN/ex-out\" \"$RUN/ex-ready\"; echo \$? > \"$RUN/ex-rc\"; \"$B/h0_boot_client\" kobj 0 \"$RUN/ko-out\" \"$RUN/ko-ready\"" 2> "$RUN/err-ex"; rc=$?
-	check "bootstrap: the kernel's send-once right as reply port: the sender is killed, the provider still answers a second program" "$(cat "$RUN/ex-rc" 2> /dev/null):$(cat "$RUN/ko-out" 2> /dev/null):dh-run=$rc" "137:kobj=0 ping=0 again=0:dh-run=0"
+	# Send-once rights that the kernel gave the guest, sent to the provider: the reply right of the guest's own exception message (it is its own exception
+	# handler), and the PREVIOUS right that a second mach_port_request_notification returns (dead name, send possible, no senders); each as reply port of a PING,
+	# as reply port of a CONNECT and as a CONNECT's client port descriptor (the provider answers DH_E_INVAL, status=-1: it is not a send right). One process per way, a mark written with write(2) just before and just after the
+	# send. Measured: the exception right as reply port gets the sender killed AT the send (mark "before" only, 137), as a descriptor the kernel
+	# refuses it (MACH_SEND_INVALID_RIGHT, 0x1000000a, the provider never sees it); the control that skips only the send lives equally long; the other rights
+	# reach the provider and are harmless (both marks). After each way a second program is answered by the provider of the same pid.
+	cat > "$RUN/snd.sh" <<- 'EOF'
+		C=$1; kind=$2; how=$3; mode=$4; mk=$5; ko=$6; res=$7
+		pp() { ps -axo pid=,ppid=,command= | awk -v pp=$PPID '$2 == pp && index($3, "dh-provider") { print $1; exit }'; }
+		p1=$(pp); "$C" snd "$kind" "$how" "$mk" "$mode"; rc=$?; p2=$(pp)
+		"$C" kobj 0 "$ko" "$ko.ready"
+		echo "$rc $([ -n "$p1" ] && [ "$p1" = "$p2" ] && echo same) $(tr '\n' , < "$mk") $(cat "$ko")" > "$res"
+	EOF
+	local kd hw md want sc
+	for kd in exc dead poss nosend; do for hw in ping connect client; do for md in send nosend; do
+		[ $md = nosend ] && [ $kd != exc ] && continue
+		rm -f "$RUN/sn-mk" "$RUN/sn-ko" "$RUN/sn-ko.ready" "$RUN/sn-res"
+		bound 60 /dev/null "$B/dh-run" --provider "$B/dh-provider" -- /bin/sh "$RUN/snd.sh" "$B/h0_boot_client" $kd $hw $md "$RUN/sn-mk" "$RUN/sn-ko" "$RUN/sn-res" 2> "$RUN/err-sn-$kd-$hw-$md"; rc=$?
+		want="0 same before,after_kr=0, kobj=0 ping=0 again=0"
+		[ $hw = client ] && want="0 same before,after_kr=0,status=-1, kobj=0 ping=0 again=0" # refused with DH_E_INVAL, not dropped
+		if [ $kd = exc ] && [ $md = send ]; then want="137 same before, kobj=0 ping=0 again=0"; [ $hw = client ] && want="0 same before,after_kr=0x1000000a,status=none, kobj=0 ping=0 again=0"; fi
+		[ $kd = exc ] && [ $md = nosend ] && [ $hw = client ] && want="0 same before,after_kr=0,status=none, kobj=0 ping=0 again=0"
+		check "bootstrap: send-once right ($kd) as $hw, $md: '$want', the provider answers a second program, same pid" "$(cat "$RUN/sn-res" 2> /dev/null):dh-run=$rc" "$want:dh-run=0"
+	done; done; done
 	# dh-run gone before the check-in: a registered port that is dead
 	"$P" --set-dead "$B/dh-provider" > /dev/null 2> "$RUN/err-kill3"; rc=$?
 	check "bootstrap: a launcher that is dead before the provider's check-in: the provider ends with 3 at once" "$rc" 3
