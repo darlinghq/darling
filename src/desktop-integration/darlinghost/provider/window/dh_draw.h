@@ -17,11 +17,11 @@ enum { DHD_DREW = 0, DHD_IDLE, DHD_BUSY, DHD_LATER, DHD_BAD, DHD_LIMIT, DHD_ERR 
 //   DREW   nothing; the surface was handed over. Clear any backoff.
 //   IDLE   nothing pending. The engine also let go of retired surfaces that IOSurface no longer uses, with no region lock. Call dhd_draw(d, NULL)
 //          once after each dhd_contents_set, on the draw queue (dispatch it there from main; never call dhd_draw on main). If retry_ms is not 0, retired surfaces are still in use: call again after retry_ms, at most 6 times,
-//          doubling retry_ms each time (16 to 512 ms). After that the next present lets them go, so an idle window may keep their bytes until then.
-//   BUSY   the region lock was not free. Retry with dhd_draw(d, NULL) after 1 ms, doubling to 64 ms on each further BUSY; a doorbell also tries at once.
+//          the engine always gives 16, so the caller doubles it itself each time (16 to 512 ms). After that the next present lets them go, so an idle window may keep their bytes until then.
+//   BUSY   the region lock was not free. The engine always gives retry_ms 1: the caller doubles it itself, to 64 ms, on each further BUSY; a doorbell also tries at once.
 //   LATER  retry dhd_draw(d, NULL) after retry_ms. Causes: no surface of the current size is free (main has not taken the last hand-over), the size
 //          changed twice, a guest that keeps resizing must wait (8, 16, then 32 ms between new sizes), or a new size finds no memory while this
-//          window still holds surfaces of another size. retry_ms grows 8, 16, 32, 64 while LATER repeats; a retry creates nothing, it costs a few
+//          window still holds surfaces of another size. the engine grows retry_ms itself, 8, 16, 32, 64, while LATER repeats, and the caller uses it as it is; a retry creates nothing, it costs a few
 //          atomic operations. LATER ends when main calls dhd_contents_set for a hand-over, or when memory is free again: it also comes with
 //          nothing queued for main, when a small window grows while other windows hold the memory. Polling every 64 ms recovers from that.
 //   BAD    the frame was invalid and is skipped; wait for the next present.
@@ -37,7 +37,7 @@ enum { DHD_DREW = 0, DHD_IDLE, DHD_BUSY, DHD_LATER, DHD_BAD, DHD_LIMIT, DHD_ERR 
 //          and the second is made. That is at most 3 retries after main has run.
 //   ERR    IOSurface failed; log once per window, wait for the next present. Also when the second surface of a window failed to be made 3 times in a
 //          row and nothing can be drawn (never when a surface is free). Then retry_ms is 1000 while the frame is still pending: call
-//          dhd_draw(d, NULL) after it, doubling the time on each further ERR that carries one (at most 6 tries); such a retry creates once. A present gives the whole set of six tries again. Stop the
+//          dhd_draw(d, NULL) after retry_ms, as it is: the engine doubles the time itself (1000, 2000, 4000, 8000, 16000, 32000) and the caller must not double it again (at most 6 tries); such a retry creates once. A present gives the whole set of six tries again. Stop the
 //          retry timer before dhd_free and before the window is resized by the caller's own code; a retry after a size change works for the new size.
 //          When retry_ms is 0 only a present tries again. The count restarts on a success or a size change.
 // Lock time: the first whole-frame draw of a size was measured (4096x4096, in-process) no slower than later ones once load noise is taken out.

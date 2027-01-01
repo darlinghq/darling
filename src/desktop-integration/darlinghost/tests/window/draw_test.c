@@ -386,7 +386,7 @@ static void wo_ho(void *c, IOSurfaceRef s, uint32_t w, uint32_t h, uint32_t sc) 
 }
 static int wfail(void *c) { win *x = c; if (x->failskip > 0) { x->failskip--; return 0; } if (x->failn > 0) { x->failn--; return 1; } return 0; }
 static uint32_t nwcreate, nwrelease_locked;
-static void wtrace(void *c, int ev) { win *x = c; if (ev == DHD_T_TOUCH && x->lockat) __atomic_store_n(&x->r->lock, DHW_LOCK_GUEST, __ATOMIC_RELEASE); /* the guest takes the lock right after a resize */ if (ev == DHD_T_CREATE) __atomic_fetch_add(&nwcreate, 1, __ATOMIC_RELAXED); if (ev == DHD_T_RELEASE && dhd_mu_held(x->d)) __atomic_fetch_add(&nwrelease_locked, 1, __ATOMIC_RELAXED); }
+static void wtrace(void *c, int ev) { win *x = c; if (ev == DHD_T_TOUCH && x->lockat) __atomic_store_n(&x->r->lock_g, 1u, __ATOMIC_RELEASE); /* the guest takes the lock right after a resize */ if (ev == DHD_T_CREATE) __atomic_fetch_add(&nwcreate, 1, __ATOMIC_RELAXED); if (ev == DHD_T_RELEASE && dhd_mu_held(x->d)) __atomic_fetch_add(&nwrelease_locked, 1, __ATOMIC_RELAXED); }
 static win *wnew(uint32_t max, dhd_limit *lc, dhd_limit *lp, uint64_t (*clkfn)(void *)) {
 	win *x = calloc(1, sizeof *x); x->r = mkr(max, max);
 	dhd_cfg c = { x->r, max, max, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, lc, lp, { x, wo_ho, clkfn, wtrace }, 0 };
@@ -687,6 +687,18 @@ static void test_progress(void) {
 		CHECK("progress: a free surface is drawn into after the second surface failed while the lock was taken, no ERR", busy && st == DHD_DREW && z->nq == nh2 + 1);
 		wfree(z);
 	}
+	// the failures end in ERR, the timed retry draws (two surfaces), main sets the new one while the older is still in use, then the last frame comes:
+	// LATER and drawn one retry later, not ERR with no retry time (the failure count must have started again with the success)
+	{
+		dhd_result o; x = single(&lp); x->failn = 100000;
+		for (int i = 0; i < 3; i++) { tclk += 1000000ull; wpresent(x, 100, 100); } // ERR: the count is 3
+		x->failn = 0; tclk += 1100000000ull; int nh3 = x->nq; st = dhd_draw(x->d, NULL, &o); // the timed retry makes the second surface and draws
+		int drew = st == DHD_DREW && x->nq == nh3 + 1 && dhd_live(x->d) >= 2;
+		IOSurfaceRef old = x->q[x->nq - 2]; IOSurfaceIncrementUseCount(old); dhd_contents_set(x->d, x->q[x->nq - 1]); // main sets it; the older is in use for a while
+		tclk += 1000000ull; st = wpresent(x, 100, 100);
+		CHECK("progress: the last frame after a timed retry that drew is LATER, not ERR, and is drawn one retry later", drew && st == DHD_LATER && (IOSurfaceDecrementUseCount(old), wretry(x, 10, &tries) == DHD_DREW));
+		wfree(x);
+	}
 	// an idle call: retired surfaces in use stay counted, the surface on screen is not drawn into, a surface that came back into use is not drawn into
 	{
 		dhd_result o; dhd_limit lu = { 1ull << 40, 0 };
@@ -703,7 +715,10 @@ static void test_progress(void) {
 		x = wnew(128, &lu, 0, wo_clk); x->keep = 1; wpresent(x, 64, 64); wset(x, 0); wpresent(x, 64, 64); wset(x, 1); dhd_draw(x->d, NULL, &o); // the first is free now
 		IOSurfaceIncrementUseCount(x->q[0]); wpresent(x, 32, 32);
 		CHECK("progress: a surface freed by an idle call that is in use again is not let go by a resize", dhd_live(x->d) == 4 && lu.used == live_bytes(x));
-		IOSurfaceDecrementUseCount(x->q[0]); wfree(x);
+		wset(x, 2); st = dhd_draw(x->d, NULL, &o); // the new surface is on screen; the old one of 64x64 is free by an earlier idle call, of another size, and in use
+		CHECK("progress: an idle call that still holds a surface of an old size in use says when to call again", st == DHD_IDLE && o.retry_ms == IDLE_RETRY && dhd_live(x->d) == 3);
+		IOSurfaceDecrementUseCount(x->q[0]); st = dhd_draw(x->d, NULL, &o);
+		CHECK("progress: and lets it go, with no retry time, when it is not in use any more", st == DHD_IDLE && o.retry_ms == 0 && dhd_live(x->d) == 2 && lu.used == live_bytes(x)); wfree(x);
 		x = wnew(128, &lu, 0, wo_clk); x->keep = 1; wpresent(x, 64, 64); wset(x, 0); wpresent(x, 64, 64); wset(x, 1);
 		IOSurfaceIncrementUseCount(x->q[0]); wpresent(x, 32, 32); wset(x, 2); // the old pair is retired, one of them still in use
 		int n1 = 0, idle_ok = 1; do { st = dhd_draw(x->d, NULL, &o); idle_ok &= st == DHD_IDLE; n1++; } while (o.retry_ms == IDLE_RETRY && n1 < 3);

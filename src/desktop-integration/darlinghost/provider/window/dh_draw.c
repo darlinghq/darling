@@ -242,7 +242,7 @@ int dhd_draw(dhd *d, const dhw_frame *f, dhd_result *o) {
 		IOSurfaceRef rel[NS] = { 0 }; int left = 0;
 		os_unfair_lock_lock(&d->mu);
 		reclaim(d, d->sw, d->sh, rel);
-		for (int i = 0; i < NS; i++) left += d->sf[i].state == S_RETIRED;
+		for (int i = 0; i < NS; i++) left += d->sf[i].state == S_RETIRED || (d->sf[i].state == S_FREE && (d->sf[i].w != d->sw || d->sf[i].h != d->sh)); // still held: in use, of the old size too
 		os_unfair_lock_unlock(&d->mu);
 		release_all(d, rel);
 		o->status = DHD_IDLE; o->retry_ms = left ? IDLE_RETRY_MS : 0; return DHD_IDLE;

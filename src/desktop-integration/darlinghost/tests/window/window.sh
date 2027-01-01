@@ -303,7 +303,7 @@ typedef struct { dh_win'
 		;;
 	draw)
 		[ ${#SAN[@]} -eq 0 ] && export DH_BENCH=1 # timings are only taken without a sanitizer
-		section draw draw_test 115
+		section draw draw_test 118
 		unset DH_BENCH
 		d() { mut draw_test dh_draw.c "$@"; }
 		d "damage: a surface gets the damage drawn into the other one too" 'd->sf[k].dmg = (box){ 0, 0, 0, 0 };' 'd->sf[0].dmg = d->sf[1].dmg = (box){ 0, 0, 0, 0 };'
@@ -369,6 +369,8 @@ typedef struct { dh_win'
 		d "progress: IOSurface works again, no present: the pending frame appears" '|| (d->tf_tries <= TF_TRIES && now >= d->tf_at)))' '))'
 		d "progress: a present gives the whole set of six tries again" 'if (f) d->tf_tries = 0;' ''
 		d "progress: a free surface is drawn into after the second surface failed while the lock was taken" 'if (k < 0) {' 'if (k < 0 || d->tf >= TF_MAX) {'
+		d "progress: the last frame after a timed retry that drew is LATER" '} else d->tf = 0;' '} else d->tf += 0;'
+		d "progress: an idle call that still holds a surface of an old size in use says when to call again" 'left += d->sf[i].state == S_RETIRED || (d->sf[i].state == S_FREE && (d->sf[i].w != d->sw || d->sf[i].h != d->sh));' 'left += d->sf[i].state == S_RETIRED;'
 		d "progress: the retry time of a stalled window grows" 'return 8u << s; }' 'return 8u + 0 * s; }'
 		d "stall: main never runs, alternating sizes: at most 4 surfaces live" 'if (s->state == S_FREE && (s->w != w || s->h != h) && !IOSurfaceIsInUse(s->s)) empty_slot(d, i, rel);' 'if (s->s && (s->w != w || s->h != h)) empty_slot(d, i, rel);'
 		d "leak: 1,000 windows" 'if (dict) { s = IOSurfaceCreate(dict); CFRelease(dict); }' 'if (dict) { s = IOSurfaceCreate(dict); }'
