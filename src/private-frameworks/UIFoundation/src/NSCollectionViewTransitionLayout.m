@@ -78,6 +78,7 @@
     [_animatedValues setObject: [NSNumber numberWithDouble: value] forKey: key];
 }
 
+// The documentation says the value set last. macOS 10.14.4, 26.7.3 and 27.3 answer 0 (black-box observation).
 - (CGFloat) valueForAnimatedKey: (NSString *) key {
     return [[_animatedValues objectForKey: key] doubleValue];
 }
