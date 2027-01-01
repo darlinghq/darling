@@ -11,3 +11,4 @@
   known-issues). The provider and the host-side client therefore use the raw messages in provider/dh_bootstrap_raw.c.
 - A provider restart invalidates every running guest. Once the provider links AppKit, every host service it needs must
   be on machsrv's allowlist.
+- A guest that floods the provider with malformed messages loses its connection, but it can connect again, so this only raises the cost of a flood; it does not stop one.

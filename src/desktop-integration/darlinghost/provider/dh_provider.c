@@ -174,7 +174,7 @@ static void on_conn_msg(struct conn *c)
 {
 	rcv_t m; mach_msg_header_t *h = receive(&m, c->port);
 	if (!h || c->dying) { if (h) mach_msg_destroy(h); return; }
-	if (!schema_ok(h, DH_PORT_CONNECTION)) { mach_msg_destroy(h); return; }
+	if (!schema_ok(h, DH_PORT_CONNECTION)) { mach_msg_destroy(h); teardown(c, "malformed message"); return; } // a flood of them would cost every client
 	int disconnect = h->msgh_id == DH_MSG_DISCONNECT; // CONN_PING is dropped
 	if (h->msgh_id > DH_ID_CONN_LAST) dh_chan_request(&c->o, h);
 	mach_msg_destroy(h); // what is left; a reply right attached to a DISCONNECT or CONN_PING is destroyed, not answered

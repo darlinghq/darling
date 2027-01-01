@@ -309,6 +309,23 @@ static void t_undelivered(void)
 	hangup(&a);
 }
 
+static int logcount(const char *what)
+{
+	static char b[1 << 24]; FILE *f = fopen(logpath, "r"); size_t n = f ? fread(b, 1, sizeof b - 1, f) : 0; int k = 0; if (f) fclose(f); b[n] = 0;
+	for (char *p = b; (p = strstr(p, what)); p++) k++;
+	return k;
+}
+// One message that fails the schema, on a connection of its own with one open channel. 0 if it got no reply and the connection ended and its channel closed.
+static int malformed(int32_t id, uint32_t size, int complex, int ndesc)
+{
+	conn_t c = dial(); uint32_t h = open1(c.conn, 0); int k0 = stat1("closes"), n0 = val("conns");
+	set_req(R1, ndesc > 1 ? R2 : MACH_PORT_NULL); B.open.b.msgh_descriptor_count = ndesc;
+	int bad = rpc(c.conn, id, size, complex) != NOTICE; if (complex) drop_rights();
+	bad += !h || wait_stat("closes", k0 + 1) != k0 + 1 || wait_stat("conns", n0 - 1) != n0 - 1;
+	bad += ctl(c.conn, h, TK_ECHO, 0) != NONE; // the port is gone
+	mach_port_deallocate(T, c.conn); freeport(c.cp); return bad;
+}
+
 static void t_rights(void)
 {
 	conn_t a = dial(), other = dial(); rebase(); uint32_t h = open1(a.conn, 0); int o0 = stat1("opens"), c0 = val("controls"); char n[120];
@@ -324,15 +341,22 @@ static void t_rights(void)
 	expect("receive right in an open: dropped without a reply", bad, 0); bad = 0;
 	for (int i = 0; i < rounds; i++) { bad += ports(a.conn, i % 2 ? h + 1000 : 0, 0, 0, 0) != DH_E_HANDLE || rights(); drop_rights(); }
 	expect("rights with an unknown handle: refused, no rights back", bad, 0); bad = 0;
-	set_req(R1, R2); expect("open with a wrong size: dropped without a reply", rpc(a.conn, TK_BASE + TK_OPEN, OPEN_SIZE + 4, 1), NOTICE);
-	set_req(R1, R2); B.open.b.msgh_descriptor_count = 1; expect("open with a wrong descriptor count: dropped without a reply", rpc(a.conn, TK_BASE + TK_OPEN, OPEN_SIZE, 1), NOTICE);
 	memset(&B, 0, sizeof B); expect("open on the service port: dropped without a reply", rpc(svc, TK_BASE + TK_CTL, sizeof(tk_ctl), 0), NOTICE);
-	// a row without descriptors: the complex bit alone is refused, at the row's size and with the size grown by body and descriptor
-	for (int g = 0; g < 2; g++) {
-		for (int i = 0; i < rounds; i++) { set_req(R1, 0); B.open.b.msgh_descriptor_count = 1; bad += rpc(a.conn, TK_BASE + TK_CTL, sizeof(tk_ctl) + (g ? 16 : 0), 1) != NOTICE; }
-		expect(g ? "control with an extra right, size grown by it: dropped without a reply" : "control with an extra right, at its row's size: dropped without a reply", bad, 0); bad = 0;
+	// A message that fails the schema on a connection port is dropped without a reply and ends that connection and its channels; the other one stays.
+	uint32_t ho = open1(other.conn, 0); int reached, logged = logcount("reason=malformed message");
+	static const struct { const char *what; int32_t id; uint32_t size; int complex, ndesc; } mal[] = {
+		{ "open with a wrong size", TK_BASE + TK_OPEN, OPEN_SIZE + 4, 1, 2 }, { "open with a wrong descriptor count", TK_BASE + TK_OPEN, OPEN_SIZE, 1, 1 },
+		{ "control with an extra right, at its row's size", TK_BASE + TK_CTL, sizeof(tk_ctl), 1, 1 }, { "control with an extra right, size grown by it", TK_BASE + TK_CTL, sizeof(tk_ctl) + 16, 1, 1 },
+		{ "an id of no kind", 4242, 24, 0, 0 }, { "a service message", DH_MSG_CONNECT, sizeof(dh_msg_connect), 1, 1 }, { "a disconnect of the wrong size", DH_MSG_DISCONNECT, 32, 0, 0 } };
+	for (unsigned g = 0; g < sizeof mal / sizeof *mal; g++) {
+		for (int i = 0; i < (g < 4 ? rounds : 1); i++) bad += malformed(mal[g].id, mal[g].size, mal[g].complex, mal[g].ndesc);
+		snprintf(n, sizeof n, "%s: no reply, the connection ends and its channels close", mal[g].what); expect(n, bad, 0); bad = 0;
 	}
-	expect("none of these reached the kind", (stat1("opens") != o0) + (val("controls") != c0), 0); destroy(a.conn, h); expect("refused rights: back to the baseline", back(2), 0);
+	expect("malformed messages end the connection with that reason", logcount("reason=malformed message") - logged, 4 * rounds + 3);
+	reached = (stat1("opens") != o0 + 1 + 4 * rounds + 3) + (val("controls") != c0); // the opens of ho and of each malformed() are ours
+	int alive = ctl(other.conn, ho, TK_ECHO, 7); alive += (int)B.crep.body.value - 7 + (stat1("conns") != 2);
+	expect("a malformed message from one client leaves another client's connection and channel alone", alive, 0); destroy(other.conn, ho);
+	expect("none of these reached the kind", reached, 0); destroy(a.conn, h); expect("refused rights: back to the baseline", back(2), 0);
 	conn_t d = dial_port(svc, 0); expect("connect with the service port as the client port", d.st, DH_E_INVAL); d = dial_port(a.conn, 0); expect("connect with a connection port as the client port", d.st, DH_E_INVAL);
 	for (int i = 0; i < rounds; i++) { dial_port(svc, 0); dial_port(i % 2 ? a.conn : other.conn, 0); }
 	expect("connect with a port of the provider: back to the baseline", back(2), 0);

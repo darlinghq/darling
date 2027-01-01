@@ -346,13 +346,15 @@ int main(int argc, char **argv)
 			int sent2, seen2 = reply_seen(svc, DH_MSG_CONNECT, sizeof(dh_msg_connect), i ? MACH_MSGH_BITS_COMPLEX : 0, &sent2), q = quiet(0);
 			expect(i ? "hostile: raw port name, complex bit but no descriptors" : "hostile: raw port name, no complex bit", seen2 + sent2 + q + count("teardown conn=") - before, 0);
 		}
-		mach_port_t c1, c2, cc1 = newport(), cc2 = newport(); // a forged dead-name notice to one connection port: dropped, the other client survives
-		connect_ex(svc, cc1, DH_API_VERSION, 0, &r); c1 = r.conn; connect_ex(svc, cc2, DH_API_VERSION, 0, &r); c2 = r.conn; rebase(); // the baseline includes both connections' ports
-		memset(&B, 0, sizeof B); int s3, seen3 = reply_seen(c1, MACH_NOTIFY_DEAD_NAME, 40, 0, &s3); pump(300);
-		expect("hostile: forged dead-name on a connection port, both connections survive", seen3 + s3 + quiet(2), 0);
-		memset(&B, 0, sizeof B); seen3 = reply_seen(c1, DH_MSG_DISCONNECT, 32, 0, &s3); pump(300);
-		expect("hostile: wrong-size disconnect on a connection port, both connections survive", seen3 + s3 + quiet(2), 0);
-		drop(c1); drop(c2); pump(300); freeport(cc1); freeport(cc2); }
+		mach_port_t c2, cc2 = newport(); // a message that fails the schema on a connection port ends that connection only; the other client survives
+		connect_ex(svc, cc2, DH_API_VERSION, 0, &r); c2 = r.conn; rebase(); // the baseline holds the survivor only
+		for (int k = 0; k < 2; k++) {
+			mach_port_t c1, cc1 = newport(); connect_ex(svc, cc1, DH_API_VERSION, 0, &r); c1 = r.conn; int m0 = count("reason=malformed message"), s3, seen3;
+			memset(&B, 0, sizeof B); seen3 = k ? reply_seen(c1, DH_MSG_DISCONNECT, 32, 0, &s3) : reply_seen(c1, MACH_NOTIFY_DEAD_NAME, 40, 0, &s3);
+			int ended = wait_for("reason=malformed message", m0 + 1); pump(300); mach_port_deallocate(mach_task_self(), c1); freeport(cc1); pump(300);
+			expect(k ? "hostile: wrong-size disconnect on a connection port ends that connection, the other survives" : "hostile: forged dead-name on a connection port ends that connection, the other survives", seen3 + s3 + !ended + quiet(1), 0);
+		}
+		drop(c2); pump(300); freeport(cc2); }
 
 	bad_options(p);
 	{ char want[96]; uint64_t ms = 0; size_t z = sizeof ms; sysctlbyname("hw.memsize", &ms, &z, 0, 0);

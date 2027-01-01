@@ -50,7 +50,7 @@ Programs are started by path; `dh-run` does not search `PATH`.
 - The launcher checks that the process which registered the service is the provider it started, and hands the provider's
   pidversion to the guest. The client accepts a reply only from that pidversion, so a process that takes the name first
   is refused.
-- The provider checks the id, port, size, complex bit and descriptor count of every message, and drops what does not match.
+- The provider checks the id, port, size, complex bit and descriptor count of every message, and drops what does not match; a message that does not match on a connection port also ends that connection.
 - `--test` uses a separate service name. A `DH_TEST` connection is accepted only from the one driver process the launcher named.
 - A connection ends when its client disconnects, drops its ports, exits or execs. The provider refuses rights to its own ports,
   which could otherwise keep a connection alive after its client.
