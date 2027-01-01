@@ -26,6 +26,9 @@ type the size, alignment and field offsets in the i386, x86_64 and ppc32 ABIs. c
 layouts: the headers are parsed once for each target. The i386 parse needs no 32-bit C library (an empty
 gnu/stubs-32.h stands in for it) and gives long double Darwin's 16 bytes. The ppc32 layout follows the Darwin ppc32
 "power" alignment rule and is computed here (hostlib-ppc-check.py checks it against the PowerPC compiler).
+The x86 parses need x86 C library headers. With another architecture's it stops, as int64_t and the pthread types would
+silently get wrong layouts: run it on an x86-64 host, or point the x86 parses (not the darwin-arm64 one) at x86 headers
+with HOSTLIB_GEN_X86_FLAGS="-isystem <directory with x86 headers>".
 
 The .hostlib file has one directive per line ("#" starts a comment):
 
@@ -212,6 +215,15 @@ def parse(src, target, extra):
     if errors:
         die("%s: %s" % (target, errors[0]))
     return tu
+
+
+def check_x86_headers(target, mutex_size, extra):
+    """The compiler knows the size of long and of a pointer, but the C library headers say what int64_t and
+    pthread_mutex_t are. aarch64's give both x86 parses wrong layouts without any error."""
+    parse('#include <pthread.h>\n#include <stdint.h>\n_Static_assert(sizeof(int64_t) == 8 && sizeof(pthread_mutex_t) == %d, '
+          '"the x86 C library headers are missing (these are another architecture\'s): run on an x86-64 host or set '
+          'HOSTLIB_GEN_X86_FLAGS=-isystem<directory with x86 headers>");\n'
+          % mutex_size, target, extra)
 
 
 class Types:
@@ -666,9 +678,13 @@ def main():
     overlay = tempfile.mkdtemp()
     os.makedirs(os.path.join(overlay, "gnu"))
     open(os.path.join(overlay, "gnu", "stubs-32.h"), "w").close()
-    tu64 = parse(src, "x86_64-linux-gnu", cfg["cflags"])
+    flags64 = shlex.split(os.environ.get("HOSTLIB_GEN_X86_FLAGS", "")) + cfg["cflags"]
     # the Darwin i386 ABI lays structs out as the System V one does, but its long double has 16 bytes
-    tu32 = parse(src, "i386-linux-gnu", ["-I", overlay, "-mlong-double-128"] + cfg["cflags"])
+    flags32 = ["-I", overlay, "-mlong-double-128"] + flags64
+    check_x86_headers("x86_64-linux-gnu", 40, flags64)
+    check_x86_headers("i386-linux-gnu", 24, flags32)
+    tu64 = parse(src, "x86_64-linux-gnu", flags64)
+    tu32 = parse(src, "i386-linux-gnu", flags32)
 
     def functions(tu):
         out = {}
