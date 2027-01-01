@@ -16,9 +16,10 @@ static int g_failures = 0;
 
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL %d: %s\n", __LINE__, #cond); g_failures++; } } while (0)
 
-// The programs for both architectures run at the same time, so each has its own accounts.
+// The programs for both architectures, and those of the other tests, run at the same time: each has its own accounts,
+// with up to ten numbers from the base on.
 #define ARCH_NAME (sizeof(void*) == 8 ? "64" : "32")
-#define ARCH_ID(base) ((base) + (sizeof(void*) == 8 ? 0 : 20))
+#define ARCH_ID(base) ((base) + (sizeof(void*) == 8 ? 0 : 10))
 
 static void on_alarm(int sig)
 {

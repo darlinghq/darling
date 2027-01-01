@@ -37,7 +37,7 @@ int main(int argc, char** argv)
 	if (argc < 2)
 		return restart_as_root();
 
-	int id = ARCH_ID(490);
+	int id = ARCH_ID(410);
 	const char* a = ARCH_NAME;
 	char name[64], label[128], file[64], expected[64], text[128] = "";
 
