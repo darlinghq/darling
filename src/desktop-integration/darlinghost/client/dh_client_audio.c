@@ -327,6 +327,13 @@ static int32_t query_once(struct qent *e, uint32_t conn, dh_audio_device_info *o
 	return r;
 }
 
+#ifdef DHA_TEST_HOOKS
+// Test builds only. mid_query: called in the asking thread after the question, before the entry is given back (it is still busy). mid_share: called once in a sharer with
+// the lock released, after it took note of the question it waits for, so that the entry can be freed and taken by another connection at exactly that moment.
+void (*dha_test_mid_query)(void);
+void (*dha_test_mid_share)(void);
+const void *dha_test_entry_of(uint32_t conn) { const void *r = NULL; pthread_mutex_lock(&qmu); for (struct qent *p = qlist; p; p = p->next) if (p->used && p->conn == conn) r = p; pthread_mutex_unlock(&qmu); return r; }
+#endif
 int32_t dh_audio_get_device(uint32_t conn, dh_audio_device_info *out)
 {
 	int32_t r;
@@ -344,6 +351,9 @@ int32_t dh_audio_get_device(uint32_t conn, dh_audio_device_info *out)
 	}
 	if (e->busy) { // a question of this connection is on its way: share its answer
 		uint64_t mine = e->seq, g = e->gen;
+#ifdef DHA_TEST_HOOKS
+		if (dha_test_mid_share) { void (*h)(void) = dha_test_mid_share; dha_test_mid_share = 0; pthread_mutex_unlock(&qmu); h(); pthread_mutex_lock(&qmu); }
+#endif
 		while (e->busy && e->seq == mine && e->gen == g) pthread_cond_wait(&qcv, &qmu);
 		if (e->gen != g || e->pid != me) { pthread_mutex_unlock(&qmu); return DH_E_HANDLE; } // the entry went to another connection meanwhile: not its answer
 		r = e->rc; if (!r) *out = e->res;
@@ -354,6 +364,9 @@ int32_t dh_audio_get_device(uint32_t conn, dh_audio_device_info *out)
 	pthread_mutex_unlock(&qmu);
 	dh_audio_device_info res; memset(&res, 0, sizeof res);
 	r = query_once(e, conn, &res);
+#ifdef DHA_TEST_HOOKS
+	if (dha_test_mid_query) { void (*h)(void) = dha_test_mid_query; dha_test_mid_query = 0; h(); }
+#endif
 	pthread_mutex_lock(&qmu);
 	e->rc = r; if (!r) e->res = res;
 	e->seq++; e->busy = 0;

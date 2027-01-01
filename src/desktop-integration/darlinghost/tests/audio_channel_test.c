@@ -862,6 +862,36 @@ static void t_devquery_reconnects(void)
 	expect("  it ends with the connection", wait_stat("chans", chans1 - 1) == chans1 - 1, 1);
 }
 
+// A sharer that wakes after its question ended and the entry went to ANOTHER connection must not return that connection's answer (the entry's generation names the use).
+// The hooks make the order: the asker Q stops before it gives the entry back; a sharer S (this thread) takes note of the question and lets go of the lock; then the hook
+// lets Q finish, ends S's connection and asks on new connections until one of them has the same entry. S then gets DH_E_HANDLE, not that answer (DH_OK).
+extern void (*dha_test_mid_query)(void); extern void (*dha_test_mid_share)(void); extern const void *dha_test_entry_of(uint32_t conn);
+static _Atomic int sq_in, sq_go; static uint32_t sq_a, sq_b[80]; static int sq_nb, sq_same; static pthread_t sq_q;
+static void sq_mid_query(void) { atomic_store(&sq_in, 1); while (!atomic_load(&sq_go)) usleep(200); }
+static void *sq_asker(void *a) { dh_audio_device_info x; (void)a; dh_audio_get_device(sq_a, &x); return 0; }
+static void sq_mid_share(void)
+{
+	uint32_t v, md; dh_audio_device_info x; const void *ea = dha_test_entry_of(sq_a);
+	atomic_store(&sq_go, 1); pthread_join(sq_q, 0); // the question is over and announced; the sharer has not looked yet
+	dh_disconnect(sq_a); // the entry is free
+	for (sq_nb = 0; sq_nb < 80 && !sq_same && ea; sq_nb++) { // the first free entry of the list is taken by each new connection: one of them gets this one
+		if (dh_connect(DH_API_VERSION, DH_TEST, &sq_b[sq_nb], &v, &md)) break;
+		dh_audio_get_device(sq_b[sq_nb], &x); sq_same = dha_test_entry_of(sq_b[sq_nb]) == ea;
+	}
+}
+static void t_share_reuse(void)
+{
+	uint32_t v, md; dh_audio_device_info x; int32_t r = DH_E_INVAL;
+	if (!dh_connect(DH_API_VERSION, DH_TEST, &sq_a, &v, &md)) {
+		atomic_store(&sq_in, 0); atomic_store(&sq_go, 0); sq_same = 0; sq_nb = 0;
+		dha_test_mid_query = sq_mid_query; pthread_create(&sq_q, 0, sq_asker, 0);
+		while (!atomic_load(&sq_in)) usleep(200);
+		dha_test_mid_share = sq_mid_share; r = dh_audio_get_device(sq_a, &x); dha_test_mid_share = 0;
+		for (int i = 0; i < sq_nb; i++) dh_disconnect(sq_b[i]);
+	}
+	expect("a sharer whose entry went to another connection while it slept: DH_E_HANDLE, not that connection's answer (the entry was taken again)", r == DH_E_HANDLE && sq_same, 1);
+}
+
 // 36 threads ask at the same moment on a cold cache of a new connection: one channel, every one answered, the same answer.
 static _Atomic int thr_go; static dh_audio_device_info thr_res[36]; static int32_t thr_rc[36];
 static void *ask_thr(void *a) { int i = (int)(uintptr_t)a; while (!atomic_load(&thr_go)) usleep(100); thr_rc[i] = dh_audio_get_device(CONN, &thr_res[i]); return 0; }
@@ -1041,7 +1071,7 @@ int main(int argc, char **argv)
 	} else if (!strcmp(mode, "devkill")) t_devkill();
 	else if (!strcmp(mode, "seqlock")) { t_seqlock(); t_dead_stream(); }
 	else if (!strcmp(mode, "devquery")) t_devquery();
-	else if (!strcmp(mode, "devthreads")) { t_devthreads(); t_devquery_reconnects(); }
+	else if (!strcmp(mode, "devthreads")) { t_devthreads(); t_devquery_reconnects(); t_share_reuse(); }
 	else if (!strcmp(mode, "ringhostile")) t_ring_hostile();
 	else if (!strcmp(mode, "start")) { t_start(); t_small_rings(1); t_startcap(); }
 	else if (!strcmp(mode, "startdie")) t_startdie();
