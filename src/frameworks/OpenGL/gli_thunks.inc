@@ -34,8 +34,9 @@ static void gli_array_element(GLIContext rend, GLint a0) {
 }
 static void gli_begin(GLIContext rend, GLenum a0) {
     int acquired = gli_enter(rend);
+    extern void override_glBegin(GLenum);
     GL_BEFORE_DRAW(GL_DRAWS_BEGIN);
-    ((void (*)(GLenum)) gli_host(4))(a0);
+    override_glBegin(a0);
     GL_AFTER_DRAW(GL_DRAWS_BEGIN);
     if (acquired == 2)
         gl_release_transient();
@@ -330,7 +331,8 @@ static void gli_color_material(GLIContext rend, GLenum a0, GLenum a1) {
 }
 static void gli_color_pointer(GLIContext rend, GLint a0, GLenum a1, GLsizei a2, const GLvoid *a3) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLint, GLenum, GLsizei, const GLvoid *)) gli_host(51))(a0, a1, a2, a3);
+    extern void override_glColorPointer(GLint, GLenum, GLsizei, const GLvoid *);
+    override_glColorPointer(a0, a1, a2, a3);
     if (acquired == 2)
         gl_release_transient();
 }
@@ -416,7 +418,8 @@ static void gli_disable(GLIContext rend, GLenum a0) {
 }
 static void gli_disable_client_state(GLIContext rend, GLenum a0) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum)) gli_host(64))(a0);
+    extern void override_glDisableClientState(GLenum);
+    override_glDisableClientState(a0);
     if (acquired == 2)
         gl_release_transient();
 }
@@ -460,7 +463,8 @@ static void gli_edge_flag(GLIContext rend, GLboolean a0) {
 }
 static void gli_edge_flag_pointer(GLIContext rend, GLsizei a0, const GLvoid *a1) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLsizei, const GLvoid *)) gli_host(70))(a0, a1);
+    extern void override_glEdgeFlagPointer(GLsizei, const GLvoid *);
+    override_glEdgeFlagPointer(a0, a1);
     if (acquired == 2)
         gl_release_transient();
 }
@@ -479,21 +483,24 @@ static void gli_enable(GLIContext rend, GLenum a0) {
 }
 static void gli_enable_client_state(GLIContext rend, GLenum a0) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum)) gli_host(73))(a0);
+    extern void override_glEnableClientState(GLenum);
+    override_glEnableClientState(a0);
     if (acquired == 2)
         gl_release_transient();
 }
 static void gli_end(GLIContext rend) {
     int acquired = gli_enter(rend);
+    extern void override_glEnd(void);
     GL_BEFORE_DRAW(GL_DRAWS_END);
-    ((void (*)(void)) gli_host(74))();
+    override_glEnd();
     GL_AFTER_DRAW(GL_DRAWS_END);
     if (acquired == 2)
         gl_release_transient();
 }
 static void gli_end_list(GLIContext rend) {
     int acquired = gli_enter(rend);
-    ((void (*)(void)) gli_host(75))();
+    extern void override_glEndList(void);
+    override_glEndList();
     GL_CHANGED(GL_CHANGES_ALL, 0);
     if (acquired == 2)
         gl_release_transient();
@@ -750,7 +757,8 @@ static void gli_get_pixel_mapusv(GLIContext rend, GLenum a0, GLushort *a1) {
 }
 static void gli_get_pointerv(GLIContext rend, GLenum a0, GLvoid **a1) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLvoid **)) gli_host(115))(a0, a1);
+    extern void override_glGetPointerv(GLenum, GLvoid **);
+    override_glGetPointerv(a0, a1);
     if (acquired == 2)
         gl_release_transient();
 }
@@ -809,13 +817,15 @@ static void gli_get_tex_image(GLIContext rend, GLenum a0, GLint a1, GLenum a2, G
 }
 static void gli_get_tex_level_parameterfv(GLIContext rend, GLenum a0, GLint a1, GLenum a2, GLfloat *a3) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLint, GLenum, GLfloat *)) gli_host(124))(a0, a1, a2, a3);
+    extern void override_glGetTexLevelParameterfv(GLenum, GLint, GLenum, GLfloat *);
+    override_glGetTexLevelParameterfv(a0, a1, a2, a3);
     if (acquired == 2)
         gl_release_transient();
 }
 static void gli_get_tex_level_parameteriv(GLIContext rend, GLenum a0, GLint a1, GLenum a2, GLint *a3) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLint, GLenum, GLint *)) gli_host(125))(a0, a1, a2, a3);
+    extern void override_glGetTexLevelParameteriv(GLenum, GLint, GLenum, GLint *);
+    override_glGetTexLevelParameteriv(a0, a1, a2, a3);
     if (acquired == 2)
         gl_release_transient();
 }
@@ -848,7 +858,8 @@ static void gli_index_mask(GLIContext rend, GLuint a0) {
 }
 static void gli_index_pointer(GLIContext rend, GLenum a0, GLsizei a1, const GLvoid *a2) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLsizei, const GLvoid *)) gli_host(130))(a0, a1, a2);
+    extern void override_glIndexPointer(GLenum, GLsizei, const GLvoid *);
+    override_glIndexPointer(a0, a1, a2);
     if (acquired == 2)
         gl_release_transient();
 }
@@ -920,13 +931,15 @@ static void gli_init_names(GLIContext rend) {
 }
 static void gli_interleaved_arrays(GLIContext rend, GLenum a0, GLsizei a1, const GLvoid *a2) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLsizei, const GLvoid *)) gli_host(142))(a0, a1, a2);
+    extern void override_glInterleavedArrays(GLenum, GLsizei, const GLvoid *);
+    override_glInterleavedArrays(a0, a1, a2);
     if (acquired == 2)
         gl_release_transient();
 }
 static GLboolean gli_is_enabled(GLIContext rend, GLenum a0) {
     int acquired = gli_enter(rend);
-    GLboolean result = ((GLboolean (*)(GLenum)) gli_host(143))(a0);
+    extern GLboolean override_glIsEnabled(GLenum);
+    GLboolean result = override_glIsEnabled(a0);
     if (acquired == 2)
         gl_release_transient();
     return result;
@@ -1204,7 +1217,8 @@ static void gli_normal3sv(GLIContext rend, const GLshort *a0) {
 }
 static void gli_normal_pointer(GLIContext rend, GLenum a0, GLsizei a1, const GLvoid *a2) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLsizei, const GLvoid *)) gli_host(188))(a0, a1, a2);
+    extern void override_glNormalPointer(GLenum, GLsizei, const GLvoid *);
+    override_glNormalPointer(a0, a1, a2);
     if (acquired == 2)
         gl_release_transient();
 }
@@ -1834,7 +1848,8 @@ static void gli_tex_coord4sv(GLIContext rend, const GLshort *a0) {
 }
 static void gli_tex_coord_pointer(GLIContext rend, GLint a0, GLenum a1, GLsizei a2, const GLvoid *a3) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLint, GLenum, GLsizei, const GLvoid *)) gli_host(289))(a0, a1, a2, a3);
+    extern void override_glTexCoordPointer(GLint, GLenum, GLsizei, const GLvoid *);
+    override_glTexCoordPointer(a0, a1, a2, a3);
     if (acquired == 2)
         gl_release_transient();
 }
@@ -2122,7 +2137,8 @@ static void gli_vertex4sv(GLIContext rend, const GLshort *a0) {
 }
 static void gli_vertex_pointer(GLIContext rend, GLint a0, GLenum a1, GLsizei a2, const GLvoid *a3) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLint, GLenum, GLsizei, const GLvoid *)) gli_host(334))(a0, a1, a2, a3);
+    extern void override_glVertexPointer(GLint, GLenum, GLsizei, const GLvoid *);
+    override_glVertexPointer(a0, a1, a2, a3);
     if (acquired == 2)
         gl_release_transient();
 }
@@ -2168,7 +2184,8 @@ static void gli_unlock_arrays_EXT(GLIContext rend) {
 }
 static void gli_client_active_texture(GLIContext rend, GLenum a0) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum)) gli_host(341))(a0);
+    extern void override_glClientActiveTexture(GLenum);
+    override_glClientActiveTexture(a0);
     if (acquired == 2)
         gl_release_transient();
 }
@@ -2425,7 +2442,8 @@ static void gli_compressed_tex_sub_image3D(GLIContext rend, GLenum a0, GLint a1,
 }
 static void gli_compressed_tex_sub_image2D(GLIContext rend, GLenum a0, GLint a1, GLint a2, GLint a3, GLsizei a4, GLsizei a5, GLenum a6, GLsizei a7, const GLvoid *a8) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLsizei, const GLvoid *)) gli_host(383))(a0, a1, a2, a3, a4, a5, a6, a7, a8);
+    extern void override_glCompressedTexSubImage2D(GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLsizei, const GLvoid *);
+    override_glCompressedTexSubImage2D(a0, a1, a2, a3, a4, a5, a6, a7, a8);
     if (acquired == 2)
         gl_release_transient();
 }
@@ -2437,7 +2455,8 @@ static void gli_compressed_tex_sub_image1D(GLIContext rend, GLenum a0, GLint a1,
 }
 static void gli_get_compressed_tex_image(GLIContext rend, GLenum a0, GLint a1, GLvoid *a2) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLint, GLvoid *)) gli_host(385))(a0, a1, a2);
+    extern void override_glGetCompressedTexImage(GLenum, GLint, GLvoid *);
+    override_glGetCompressedTexImage(a0, a1, a2);
     if (acquired == 2)
         gl_release_transient();
 }
@@ -2539,7 +2558,8 @@ static void gli_secondary_color3usv(GLIContext rend, const GLushort *a0) {
 }
 static void gli_secondary_color_pointer(GLIContext rend, GLint a0, GLenum a1, GLsizei a2, const GLvoid *a3) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLint, GLenum, GLsizei, const GLvoid *)) gli_host(402))(a0, a1, a2, a3);
+    extern void override_glSecondaryColorPointer(GLint, GLenum, GLsizei, const GLvoid *);
+    override_glSecondaryColorPointer(a0, a1, a2, a3);
     if (acquired == 2)
         gl_release_transient();
 }
@@ -2924,52 +2944,60 @@ static void gli_pn_trianglesf_ATI(GLIContext rend, GLenum a0, GLfloat a1) {
 }
 static void gli_gen_fences_APPLE(GLIContext rend, GLsizei a0, GLuint *a1) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLsizei, GLuint *)) gli_host(463))(a0, a1);
+    extern void override_glGenFencesAPPLE(GLsizei, GLuint *);
+    override_glGenFencesAPPLE(a0, a1);
     if (acquired == 2)
         gl_release_transient();
 }
 static void gli_delete_fences_APPLE(GLIContext rend, GLsizei a0, const GLuint *a1) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLsizei, const GLuint *)) gli_host(464))(a0, a1);
+    extern void override_glDeleteFencesAPPLE(GLsizei, const GLuint *);
+    override_glDeleteFencesAPPLE(a0, a1);
     if (acquired == 2)
         gl_release_transient();
 }
 static void gli_set_fence_APPLE(GLIContext rend, GLuint a0) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLuint)) gli_host(465))(a0);
+    extern void override_glSetFenceAPPLE(GLuint);
+    override_glSetFenceAPPLE(a0);
     if (acquired == 2)
         gl_release_transient();
 }
 static GLboolean gli_is_fence_APPLE(GLIContext rend, GLuint a0) {
     int acquired = gli_enter(rend);
-    GLboolean result = ((GLboolean (*)(GLuint)) gli_host(466))(a0);
+    extern GLboolean override_glIsFenceAPPLE(GLuint);
+    GLboolean result = override_glIsFenceAPPLE(a0);
     if (acquired == 2)
         gl_release_transient();
     return result;
 }
 static GLboolean gli_test_fence_APPLE(GLIContext rend, GLuint a0) {
     int acquired = gli_enter(rend);
-    GLboolean result = ((GLboolean (*)(GLuint)) gli_host(467))(a0);
+    extern GLboolean override_glTestFenceAPPLE(GLuint);
+    GLboolean result = override_glTestFenceAPPLE(a0);
     if (acquired == 2)
         gl_release_transient();
     return result;
 }
 static void gli_finish_fence_APPLE(GLIContext rend, GLuint a0) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLuint)) gli_host(468))(a0);
+    extern void override_glFinishFenceAPPLE(GLuint);
+    override_glFinishFenceAPPLE(a0);
     if (acquired == 2)
         gl_release_transient();
 }
 static GLboolean gli_test_object_APPLE(GLIContext rend, GLenum a0, GLuint a1) {
     int acquired = gli_enter(rend);
-    GLboolean result = ((GLboolean (*)(GLenum, GLuint)) gli_host(469))(a0, a1);
+    extern GLboolean override_glTestObjectAPPLE(GLenum, GLuint);
+    GLboolean result = override_glTestObjectAPPLE(a0, a1);
     if (acquired == 2)
         gl_release_transient();
     return result;
 }
 static void gli_finish_object_APPLE(GLIContext rend, GLenum a0, GLuint a1) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLuint)) gli_host(470))(a0, a1);
+    extern void override_glFinishObjectAPPLE(GLenum, GLint);
+    override_glFinishObjectAPPLE(a0, a1);
     if (acquired == 2)
         gl_release_transient();
 }
@@ -3217,19 +3245,22 @@ static void gli_vertex_attrib4Nuiv_ARB(GLIContext rend, GLuint a0, const GLuint 
 }
 static void gli_vertex_attrib_pointer_ARB(GLIContext rend, GLuint a0, GLint a1, GLenum a2, GLboolean a3, GLsizei a4, const GLvoid *a5) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLuint, GLint, GLenum, GLboolean, GLsizei, const GLvoid *)) gli_host(511))(a0, a1, a2, a3, a4, a5);
+    extern void override_glVertexAttribPointer(GLuint, GLint, GLenum, GLboolean, GLsizei, const GLvoid *);
+    override_glVertexAttribPointer(a0, a1, a2, a3, a4, a5);
     if (acquired == 2)
         gl_release_transient();
 }
 static void gli_enable_vertex_attrib_array_ARB(GLIContext rend, GLuint a0) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLuint)) gli_host(512))(a0);
+    extern void override_glEnableVertexAttribArray(GLuint);
+    override_glEnableVertexAttribArray(a0);
     if (acquired == 2)
         gl_release_transient();
 }
 static void gli_disable_vertex_attrib_array_ARB(GLIContext rend, GLuint a0) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLuint)) gli_host(513))(a0);
+    extern void override_glDisableVertexAttribArray(GLuint);
+    override_glDisableVertexAttribArray(a0);
     if (acquired == 2)
         gl_release_transient();
 }
@@ -3440,7 +3471,8 @@ static void gli_fog_coorddv(GLIContext rend, const GLdouble *a0) {
 }
 static void gli_fog_coord_pointer(GLIContext rend, GLenum a0, GLsizei a1, const GLvoid *a2) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLsizei, const GLvoid *)) gli_host(548))(a0, a1, a2);
+    extern void override_glFogCoordPointer(GLenum, GLsizei, const GLvoid *);
+    override_glFogCoordPointer(a0, a1, a2);
     if (acquired == 2)
         gl_release_transient();
 }
@@ -3481,19 +3513,26 @@ static GLboolean gli_is_vertex_array_EXT(GLIContext rend, GLuint a0) {
 }
 static void gli_element_pointer_APPLE(GLIContext rend, GLenum a0, const GLvoid *a1) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, const GLvoid *)) gli_host(554))(a0, a1);
+    extern void override_glElementPointerAPPLE(GLenum, const GLvoid *);
+    override_glElementPointerAPPLE(a0, a1);
     if (acquired == 2)
         gl_release_transient();
 }
 static void gli_draw_element_array_APPLE(GLIContext rend, GLenum a0, GLint a1, GLsizei a2) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLint, GLsizei)) gli_host(555))(a0, a1, a2);
+    extern void override_glDrawElementArrayAPPLE(GLenum, GLint, GLsizei);
+    GL_BEFORE_DRAW(GL_DRAWS_PRIMITIVES);
+    override_glDrawElementArrayAPPLE(a0, a1, a2);
+    GL_AFTER_DRAW(GL_DRAWS_PRIMITIVES);
     if (acquired == 2)
         gl_release_transient();
 }
 static void gli_draw_range_element_array_APPLE(GLIContext rend, GLenum a0, GLuint a1, GLuint a2, GLint a3, GLsizei a4) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLuint, GLuint, GLint, GLsizei)) gli_host(556))(a0, a1, a2, a3, a4);
+    extern void override_glDrawRangeElementArrayAPPLE(GLenum, GLuint, GLuint, GLint, GLsizei);
+    GL_BEFORE_DRAW(GL_DRAWS_PRIMITIVES);
+    override_glDrawRangeElementArrayAPPLE(a0, a1, a2, a3, a4);
+    GL_AFTER_DRAW(GL_DRAWS_PRIMITIVES);
     if (acquired == 2)
         gl_release_transient();
 }
@@ -3677,13 +3716,15 @@ static void gli_active_stencil_face_EXT(GLIContext rend, GLenum a0) {
 }
 static void gli_stencil_op_separate_ATI(GLIContext rend, GLenum a0, GLenum a1, GLenum a2, GLenum a3) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLenum, GLenum, GLenum)) gli_host(586))(a0, a1, a2, a3);
+    extern void override_glStencilOpSeparateATI(GLenum, GLenum, GLenum, GLenum);
+    override_glStencilOpSeparateATI(a0, a1, a2, a3);
     if (acquired == 2)
         gl_release_transient();
 }
 static void gli_stencil_func_separate_ATI(GLIContext rend, GLenum a0, GLenum a1, GLint a2, GLuint a3) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLenum, GLint, GLuint)) gli_host(587))(a0, a1, a2, a3);
+    extern void override_glStencilFuncSeparateATI(GLenum, GLenum, GLint, GLuint);
+    override_glStencilFuncSeparateATI(a0, a1, a2, a3);
     if (acquired == 2)
         gl_release_transient();
 }
@@ -4026,13 +4067,15 @@ static void gli_get_query_objectuiv(GLIContext rend, GLuint a0, GLenum a1, GLuin
 }
 static void gli_bind_buffer(GLIContext rend, GLenum a0, GLuint a1) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLuint)) gli_host(642))(a0, a1);
+    extern void override_glBindBuffer(GLenum, GLuint);
+    override_glBindBuffer(a0, a1);
     if (acquired == 2)
         gl_release_transient();
 }
 static void gli_delete_buffers(GLIContext rend, GLsizei a0, const GLuint *a1) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLsizei, const GLuint *)) gli_host(643))(a0, a1);
+    extern void override_glDeleteBuffers(GLsizei, const GLuint *);
+    override_glDeleteBuffers(a0, a1);
     if (acquired == 2)
         gl_release_transient();
 }
@@ -4069,7 +4112,8 @@ static void gli_get_buffer_sub_data(GLIContext rend, GLenum a0, GLintptrARB a1, 
 }
 static GLvoid * gli_map_buffer(GLIContext rend, GLenum a0, GLenum a1) {
     int acquired = gli_enter(rend);
-    GLvoid * result = ((GLvoid * (*)(GLenum, GLenum)) gli_host(649))(a0, a1);
+    extern GLvoid * override_glMapBuffer(GLenum, GLenum);
+    GLvoid * result = override_glMapBuffer(a0, a1);
     if (acquired == 2)
         gl_release_transient();
     return result;
@@ -4083,7 +4127,8 @@ static GLboolean gli_unmap_buffer(GLIContext rend, GLenum a0) {
 }
 static void gli_get_buffer_parameteriv(GLIContext rend, GLenum a0, GLenum a1, GLint *a2) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLenum, GLint *)) gli_host(651))(a0, a1, a2);
+    extern void override_glGetBufferParameteriv(GLenum, GLenum, GLint *);
+    override_glGetBufferParameteriv(a0, a1, a2);
     if (acquired == 2)
         gl_release_transient();
 }
@@ -4157,13 +4202,19 @@ static void gli_stencil_mask_separate(GLIContext rend, GLenum a0, GLuint a1) {
 }
 static void gli_multi_draw_element_array_APPLE(GLIContext rend, GLenum a0, const GLint *a1, const GLsizei *a2, GLsizei a3) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, const GLint *, const GLsizei *, GLsizei)) gli_host(663))(a0, a1, a2, a3);
+    extern void override_glMultiDrawElementArrayAPPLE(GLenum, const GLint *, const GLsizei *, GLsizei);
+    GL_BEFORE_DRAW(GL_DRAWS_PRIMITIVES);
+    override_glMultiDrawElementArrayAPPLE(a0, a1, a2, a3);
+    GL_AFTER_DRAW(GL_DRAWS_PRIMITIVES);
     if (acquired == 2)
         gl_release_transient();
 }
 static void gli_multi_draw_range_element_array_APPLE(GLIContext rend, GLenum a0, GLuint a1, GLuint a2, const GLint *a3, const GLsizei *a4, GLsizei a5) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLuint, GLuint, const GLint *, const GLsizei *, GLsizei)) gli_host(664))(a0, a1, a2, a3, a4, a5);
+    extern void override_glMultiDrawRangeElementArrayAPPLE(GLenum, GLuint, GLuint, const GLint *, const GLsizei *, GLsizei);
+    GL_BEFORE_DRAW(GL_DRAWS_PRIMITIVES);
+    override_glMultiDrawRangeElementArrayAPPLE(a0, a1, a2, a3, a4, a5);
+    GL_AFTER_DRAW(GL_DRAWS_PRIMITIVES);
     if (acquired == 2)
         gl_release_transient();
 }
@@ -4276,13 +4327,15 @@ static void gli_generate_mipmap_EXT(GLIContext rend, GLenum a0) {
 }
 static void gli_buffer_parameteri_APPLE(GLIContext rend, GLenum a0, GLenum a1, GLint a2) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLenum, GLint)) gli_host(682))(a0, a1, a2);
+    extern void override_glBufferParameteriAPPLE(GLenum, GLenum, GLint);
+    override_glBufferParameteriAPPLE(a0, a1, a2);
     if (acquired == 2)
         gl_release_transient();
 }
 static void gli_flush_mapped_buffer_range_APPLE(GLIContext rend, GLenum a0, GLintptr a1, GLsizeiptr a2) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLintptr, GLsizeiptr)) gli_host(683))(a0, a1, a2);
+    extern void override_glFlushMappedBufferRangeAPPLE(GLenum, GLintptr, GLsizeiptr);
+    override_glFlushMappedBufferRangeAPPLE(a0, a1, a2);
     if (acquired == 2)
         gl_release_transient();
 }
@@ -4576,7 +4629,8 @@ static void gli_vertex_attribI4usv_EXT(GLIContext rend, GLuint a0, const GLushor
 }
 static void gli_vertex_attribI_pointer_EXT(GLIContext rend, GLuint a0, GLint a1, GLenum a2, GLsizei a3, const GLvoid *a4) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLuint, GLint, GLenum, GLsizei, const GLvoid *)) gli_host(731))(a0, a1, a2, a3, a4);
+    extern void override_glVertexAttribIPointer(GLuint, GLint, GLenum, GLsizei, const GLvoid *);
+    override_glVertexAttribIPointer(a0, a1, a2, a3, a4);
     if (acquired == 2)
         gl_release_transient();
 }

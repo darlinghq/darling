@@ -41,7 +41,7 @@ def split_param(text):
     return text
 
 sys.path.insert(0, here)
-from gl_host_args import draw_kind, host_call, state_change
+from gl_host_args import OVERRIDE_ALIASES, draw_kind, host_call, state_change
 
 funcs = {}
 order = []
@@ -106,12 +106,13 @@ for i, n in enumerate(order):
     ptypes = ', '.join(plist) or 'void'
     pnames = ', '.join('a%d' % k for k in range(len(plist)))
     void = ret.strip() == 'void'
-    alias = PIXEL_ALIASES.fullmatch(n)
+    pixel_alias = PIXEL_ALIASES.fullmatch(n)
+    alias = OVERRIDE_ALIASES.get(n, pixel_alias.group(1) if pixel_alias else None)
     if n in wrapped:
         out.append('extern %s override_%s(%s);\n' % (ret, n, pdecl))
         call = 'override_%s(%s)' % (n, pnames)
-    elif alias and alias.group(1) in wrapped:
-        call = 'override_%s(%s)' % (alias.group(1), pnames)
+    elif alias in wrapped:
+        call = 'override_%s(%s)' % (alias, pnames)
     else:
         call = host_call(ret, 'GL_REAL(%d)' % i, [n], plist)
     ppc_absent = n not in exported_10_5

@@ -66,6 +66,10 @@ darling_guest_test(contacts_change_history ARCHS x86_64 LIBRARIES Foundation Con
 if (COMPONENT_gui)
 	darling_guest_test(disk_image_type_tags LIBRARIES CoreServices CoreFoundation)
 endif()
+# LaunchServices: the keyboard setup application (KeyboardSetupAssistant.app must be installed)
+if (COMPONENT_gui)
+	darling_guest_test(launchservices_keyboard_setup_assistant LIBRARIES AppKit)
+endif()
 
 darling_guest_test(photos_authorization LIBRARIES Foundation Photos)
 # launchservicesd: requests with missing or wrong contents
@@ -386,6 +390,7 @@ darling_guest_test(qd_gworld_row_bytes ARCHS i386 LIBRARIES Carbon)
 darling_guest_test(qd_text_synthetic_bold ARCHS i386 ppc LIBRARIES Carbon)
 darling_guest_test(qd_gworld_depth_zero_origin ARCHS i386 ppc LIBRARIES ApplicationServices)
 darling_guest_test(qd_default_palette_port ARCHS i386 ppc LIBRARIES Carbon)
+darling_guest_test(qd_pixpat_palette_entries DISPLAY ARCHS i386 ppc LIBRARIES Carbon)
 
 # QuickDraw: a pixel map stored in the portPixMap field of a port
 darling_guest_test(qd_port_pixmap_field DISPLAY ARCHS i386 LIBRARIES Carbon)
@@ -7313,6 +7318,26 @@ if (DARLING_PPC AND TARGET OpenGL_ppc)
 	add_dependencies(opengl_apple_rgb_422_ppc_build opengl_apple_rgb_422_ppc_ppc)
 	add_test(NAME opengl_apple_rgb_422_ppc COMMAND ${DARLING_TEST_RUNNER}
 		"$<TARGET_PROPERTY:opengl_apple_rgb_422_ppc_ppc,PPC_FILE>")
+endif()
+if (DARLING_PPC AND TARGET OpenGL_ppc)
+	darling_ppc_executable(opengl_apple_element_array_ppc
+		SOURCES opengl_apple_element_array.c
+		START_FILE crt1.10.5
+		LIBRARIES OpenGL system)
+	add_custom_target(opengl_apple_element_array_ppc_build ALL)
+	add_dependencies(opengl_apple_element_array_ppc_build opengl_apple_element_array_ppc_ppc)
+	add_test(NAME opengl_apple_element_array_ppc COMMAND ${DARLING_TEST_RUNNER}
+		"$<TARGET_PROPERTY:opengl_apple_element_array_ppc_ppc,PPC_FILE>")
+endif()
+if (DARLING_PPC AND TARGET OpenGL_ppc)
+	darling_ppc_executable(opengl_ati_3dc_ppc
+		SOURCES opengl_ati_3dc.c
+		START_FILE crt1.10.5
+		LIBRARIES OpenGL system)
+	add_custom_target(opengl_ati_3dc_ppc_build ALL)
+	add_dependencies(opengl_ati_3dc_ppc_build opengl_ati_3dc_ppc_ppc)
+	add_test(NAME opengl_ati_3dc_ppc COMMAND ${DARLING_TEST_RUNNER}
+		"$<TARGET_PROPERTY:opengl_ati_3dc_ppc_ppc,PPC_FILE>")
 endif()
 
 # QuickDraw cursors: the image made for the window system, in both byte orders (QuickDraw cursors are 32-bit only)
