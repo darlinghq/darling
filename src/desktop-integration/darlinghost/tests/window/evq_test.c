@@ -207,6 +207,47 @@ static void test_p2_resize(void) {
 	CHECK("frame: overflow is reported and the told size is unchanged", dhq_frame_set(q, 10, 10, 100, 9, 10, 0, 0) == DHQ_OVERFLOW && q->told.w == 800);
 	free(q);
 }
+static void test_p2_cross(void) {
+	dhq *q = mk(); sink s = { .room = 100 };
+	push(q, E(DH_EV_MOUSE_MOVE, 1, 1, 0)); block(q); push(q, S(5, 5, 0, 1, 0)); push(q, E(DH_EV_MOUSE_MOVE, 9, 9, 0)); dhq_flush(q, take, &s);
+	CHECK("cross: a move joins an earlier move across a scroll, and the order scroll, move stays", s.n == 2 && s.got[0].type == DH_EV_SCROLL && s.got[1].type == DH_EV_MOUSE_MOVE && s.got[1].x == 9);
+	free(q); q = mk(); s.n = 0; push(q, S(1, 1, 0, 1, 0)); block(q); push(q, E(DH_EV_MOUSE_MOVE, 3, 3, 0)); push(q, E(DH_EV_MOUSE_DRAG, 4, 4, 1)); push(q, S(7, 8, 0, 2, 0)); dhq_flush(q, take, &s);
+	CHECK("cross: a scroll joins an earlier scroll across moves and drags, its sum at the newest place", s.n == 3 && s.got[0].type == DH_EV_MOUSE_MOVE && s.got[1].type == DH_EV_MOUSE_DRAG && s.got[2].type == DH_EV_SCROLL && DH_SCROLL_DY(s.got[2].code) == 3 && s.got[2].x == 7);
+	free(q); q = mk(); s.n = 0; push(q, E(DH_EV_MOUSE_MOVE, 1, 1, 0)); block(q); push(q, E(DH_EV_KEY_DOWN, 0, 0, 1)); push(q, S(1, 1, 0, 1, 0)); push(q, E(DH_EV_MOUSE_MOVE, 2, 2, 0));
+	CHECK("cross: a move never passes a key", q->count == 4);
+	free(q); q = mk(); push(q, E(DH_EV_MOUSE_MOVE, 1, 1, 0)); block(q); push(q, E(DH_EV_MOUSE_DOWN, 1, 1, 0)); push(q, E(DH_EV_MOUSE_MOVE, 2, 2, 0));
+	CHECK("cross: a move never passes a button", q->count == 3);
+	free(q); q = mk(); push(q, S(1, 1, 0, 1, 0)); block(q); push(q, E(DH_EV_KEY_DOWN, 0, 0, 1)); push(q, S(1, 1, 0, 1, 0));
+	CHECK("cross: a scroll never passes a key", q->count == 3);
+	free(q); q = mk(); push(q, S(1, 1, 0, 1, 2)); block(q); push(q, E(DH_EV_MOUSE_MOVE, 2, 2, 0)); push(q, S(1, 1, 0, 1, 0)); push(q, S(1, 1, 0, 1, 2));
+	CHECK("cross: a scroll with other mods stops at the scroll it finds", q->count == 4);
+	free(q); q = mk(); push(q, E(DH_EV_MOUSE_MOVE, 1, 1, 0)); block(q); dhq_resize(q, 100, 100, 100, 0); push(q, E(DH_EV_MOUSE_MOVE, 2, 2, 0));
+	CHECK("cross: a move never passes a RESIZE", q->count == 3);
+	free(q); q = mk(); push(q, E(DH_EV_MOUSE_MOVE, 1, 1, 0)); block(q);
+	for (int i = 0; i < 9; i++) push(q, S(1, 1, 0, 1, (uint32_t)(i & 1) * 4));
+	push(q, E(DH_EV_MOUSE_MOVE, 2, 2, 0));
+	CHECK("cross: a join looks back over at most 8 entries", q->count == 11);
+	int ok = 1; long dy = 0;
+	for (int t = 0; t < 2; t++) { // moves, then drags
+	free(q); q = mk(); ok = 1; dy = 0; push(q, S(1, 1, 0, 1, 0)); block(q);
+	for (int i = 0; i < 120 * 60; i++) {
+		dh_event sc = S(i % 800, 5, 0, 1, 0), mv = E(t ? DH_EV_MOUSE_MOVE : DH_EV_MOUSE_DRAG, i % 800, 5, t ? 0 : 1);
+		ok &= dhq_push(q, &sc) == DHQ_OK && dhq_push(q, &mv) == DHQ_OK;
+	}
+	for (uint32_t i = 0; i < q->count; i++) { const dh_event *l = &q->ev[(q->head + i) % DHQ_MAX]; if (l->type == DH_EV_SCROLL) dy += DH_SCROLL_DY(l->code); }
+	CHECK("cross: one minute of scroll and moves alternating at 120 Hz with a stopped reader stays small", ok && q->count <= 4);
+	CHECK("cross: and no scrolling is lost", dy == 1 + 120 * 60);
+	}
+	free(q); q = mk(); s.n = 0; push(q, S(1, 1, 0, 1, 0)); block(q); dh_event j = S(20, 30, 0, 1, 0); j.flags = DH_EVF_INSIDE; j.time_lo = 77; j.time_hi = 5; dhq_push(q, &j); dhq_flush(q, take, &s);
+	CHECK("scroll: a joined scroll has the flags and the time of the newest", s.n == 1 && s.got[0].flags == DH_EVF_INSIDE && s.got[0].time_lo == 77 && s.got[0].time_hi == 5 && s.got[0].x == 20);
+	free(q); q = mk();
+	CHECK("frame: a height that is not what was asked sends a RESIZE", dhq_frame_set(q, 400, 300, 100, 400, 290, 0, 0) == DHQ_OK && q->count == 1 && dhq_last(q)->y == 290);
+	free(q); q = mk();
+	CHECK("frame: a width above the maximum is clamped, in the event and the told size", dhq_frame_set(q, 5000, 300, 100, 5000, 300, 0, 0) == DHQ_OK && q->told.w == 1024 && q->count == 0);
+	free(q); q = mk();
+	CHECK("frame: a result of 0 is clamped to 1", dhq_frame_set(q, 0, 0, 100, 0, 0, 0, 0) == DHQ_OK && q->told.w == 1 && q->told.h == 1);
+	free(q); (void)ok;
+}
 
 enum { KEYS = 20000 };
 static dhq *tq; static pthread_mutex_t tm = PTHREAD_MUTEX_INITIALIZER; static atomic_int tdone, lost_wait;
@@ -240,7 +281,7 @@ static void test_threads(void) { // the window's event queue is serial: one lock
 }
 
 int main(void) {
-	test_joins(); test_limit(); test_done(); test_bad_push(); test_geometry(); test_p2_scroll(); test_p2_repeat(); test_p2_resize(); test_threads();
+	test_joins(); test_limit(); test_done(); test_bad_push(); test_geometry(); test_p2_scroll(); test_p2_repeat(); test_p2_resize(); test_p2_cross(); test_threads();
 	puts(fails ? "evq_test: FAILED" : "evq_test: ok");
 	return fails != 0;
 }

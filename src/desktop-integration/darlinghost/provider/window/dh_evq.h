@@ -42,24 +42,27 @@ static inline void dhq_clamp(dh_event *e, const dhq_geom *g) {
 	e->y = e->y < 0 ? 0 : e->y >= (int32_t)g->h ? (int32_t)g->h - 1 : e->y;
 }
 static inline dh_event *dhq_last(dhq *q) { return &q->ev[(q->head + q->count - 1) % DHQ_MAX]; }
-// A move or drag replaces the last waiting entry when that has the same type and button, and never anything further back.
-static inline int dhq_joins(const dhq *q, const dh_event *e) {
-	if (!q->blocked || q->count == 0 || (e->type != DH_EV_MOUSE_MOVE && e->type != DH_EV_MOUSE_DRAG)) return 0;
-	const dh_event *l = &q->ev[(q->head + q->count - 1) % DHQ_MAX];
-	return l->type == e->type && l->code == e->code;
+#define DHQ_SCAN 8u // how far back a join may look, over the kinds it may pass
+// Removes the waiting entry at idx (counted from the head); the ones after it move up.
+static inline void dhq_remove(dhq *q, uint32_t idx) {
+	for (uint32_t i = idx; i + 1 < q->count; i++) q->ev[(q->head + i) % DHQ_MAX] = q->ev[(q->head + i + 1) % DHQ_MAX];
+	q->count--;
+}
+// The waiting entry a move, drag or scroll may join, or -1. A move or drag joins the last waiting entry of its type and button, looking back
+// over scrolls only. A scroll joins the last waiting scroll with the same mods, looking back over moves and drags only. Never over a key,
+// a button, a RESIZE or anything else: what matters in the order stays. Only while the ring is full (blocked).
+static inline int32_t dhq_join_at(const dhq *q, const dh_event *e) {
+	int move = e->type == DH_EV_MOUSE_MOVE || e->type == DH_EV_MOUSE_DRAG;
+	if (!q->blocked || (!move && e->type != DH_EV_SCROLL)) return -1;
+	for (uint32_t k = 0; k < DHQ_SCAN && k < q->count; k++) {
+		uint32_t idx = q->count - 1 - k;
+		const dh_event *l = &q->ev[(q->head + idx) % DHQ_MAX];
+		if (move) { if (l->type == e->type && l->code == e->code) return (int32_t)idx; if (l->type != DH_EV_SCROLL) return -1; }
+		else { if (l->type == DH_EV_SCROLL) return l->mods == e->mods ? (int32_t)idx : -1; if (l->type != DH_EV_MOUSE_MOVE && l->type != DH_EV_MOUSE_DRAG) return -1; }
+	}
+	return -1;
 }
 static inline int32_t dhq_sat16(int32_t v) { return v < -32768 ? -32768 : v > 32767 ? 32767 : v; }
-// P2: a scroll adds its amounts to a waiting last scroll with the same mods (each axis limited to int16); the position and flags are the
-// newest. Amounts that cancel out leave nothing to send: the waiting scroll is removed. 1: the scroll is taken care of.
-static inline int dhq_scroll_joins(dhq *q, const dh_event *e) {
-	if (!q->blocked || q->count == 0 || e->type != DH_EV_SCROLL) return 0;
-	dh_event *l = dhq_last(q);
-	if (l->type != DH_EV_SCROLL || l->mods != e->mods) return 0;
-	int32_t dx = dhq_sat16(DH_SCROLL_DX(l->code) + DH_SCROLL_DX(e->code)), dy = dhq_sat16(DH_SCROLL_DY(l->code) + DH_SCROLL_DY(e->code));
-	if (dx == 0 && dy == 0) { q->count--; return 1; }
-	*l = *e; l->code = DH_SCROLL_CODE(dx, dy);
-	return 1;
-}
 // P2: while the ring is full a repeated key and its text are dropped; the key-up still comes.
 static inline int dhq_drops(const dhq *q, const dh_event *e) {
 	return q->blocked && (e->type == DH_EV_KEY_DOWN || e->type == DH_EV_TEXT) && (e->flags & DH_EVF_REPEAT);
@@ -101,9 +104,17 @@ static inline int dhq_push(dhq *q, const dh_event *ev) {
 	if (e.type == DH_EV_RESIZE) return dhq_resize(q, e.x < 0 ? 0 : (uint32_t)e.x, e.y < 0 ? 0 : (uint32_t)e.y, e.code, dh_u64(e.time_lo, e.time_hi));
 	dhq_clamp(&e, &q->told);
 	if (dhq_drops(q, &e)) return DHQ_OK;
-	if (dhq_scroll_joins(q, &e)) return DHQ_OK;
-	if (dhq_move_joins(q, &e)) return DHQ_OK;
-	if (dhq_joins(q, &e)) { q->ev[(q->head + q->count - 1) % DHQ_MAX] = e; return DHQ_OK; }
+	if (dhq_move_joins(q, &e)) return DHQ_OK; // a window MOVE: only the newest waits
+	int32_t at = dhq_join_at(q, &e);
+	if (at >= 0) {
+		if (e.type == DH_EV_SCROLL) { // the amounts add up, each axis limited to int16; the position and flags are the newest
+			const dh_event *l = &q->ev[(q->head + (uint32_t)at) % DHQ_MAX];
+			int32_t dx = dhq_sat16(DH_SCROLL_DX(l->code) + DH_SCROLL_DX(e.code)), dy = dhq_sat16(DH_SCROLL_DY(l->code) + DH_SCROLL_DY(e.code));
+			dhq_remove(q, (uint32_t)at);
+			if (dx == 0 && dy == 0) return DHQ_OK; // cancelled out: nothing to send
+			e.code = DH_SCROLL_CODE(dx, dy);
+		} else dhq_remove(q, (uint32_t)at);
+	}
 	return dhq_append(q, &e);
 }
 // An accepted FRAME: the told size becomes the window's size at the told scale. No event, the scale stays.
