@@ -5,6 +5,10 @@
   provider stress checks only bound its growth there. Cause: the port of an exited thread stays behind as a dead name until
   a later thread is created (12 threads created and joined leave 12 dead names, unchanged after 3 s; arm64 leaves none).
   To re-check on an Intel host when one is available.
+  arm64 counts dead names exactly, so a real leak of ours, for example a guest port the provider never releases, is caught there (planted in
+  mutate_region.sh as provider-guest-port-kept). A dispatch worker that makes Mach calls also keeps a reply port of its own while it lives in the pool,
+  a receive right that never had a send right made from it, on both architectures: a count taken when such a worker starts or ends between two readings can be
+  one over, so a red row is repeated alone before it counts.
 - Interim launcher: until the base's machsrv has `--also`, `dh-run` hosts machsrv through its library (the
   test/seed_service.c pattern), because plain machsrv refuses check-in for an undeclared name.
 - The host libSystem's bootstrap_check_in/bootstrap_look_up get kr 22 back from machsrv (src/startup/mldr/macos

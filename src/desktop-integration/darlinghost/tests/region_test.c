@@ -27,6 +27,7 @@
 #include <setjmp.h>
 #include <time.h>
 #include <unistd.h>
+#include <sys/wait.h>
 
 #define T mach_task_self()
 static int fails, ncases;
@@ -949,6 +950,39 @@ static void policy_cases(void)
 	dh_cchan_leave(dc); dh_cchan_leave(dc2);
 }
 
+// dh_cchan_ring on a provider that is killed while it rings. The kernel takes the provider's ports down one after another, so a ring may say DH_E_HANDLE
+// (the bell is dead, the connection port still answers) before it says DH_E_PROVIDER_GONE. HANDLE is accepted only when the next request with a reply (dh_call) says
+// DH_E_PROVIDER_GONE; a closed channel of a living provider is tested in policy mode ("ring: the provider closed this channel alone").
+// One kill per process, because the provider and the connection are per process: exit 0 = the ring ended with PROVIDER_GONE, 10 = with HANDLE and the next request said
+// PROVIDER_GONE, anything else is wrong.
+static void *ringer(void *a) { struct wt *w = a; dh_cchan *c = dh_cchan_enter(conn, w->ch); int32_t r = DH_OK; for (long end = now_ms() + 5000; r == DH_OK && now_ms() < end; ) r = dh_cchan_ring(c, (int)(w->us++ & 1)); atomic_store(&w->r, r); atomic_store(&w->done, 1); dh_cchan_leave(c); return 0; }
+static int killring_one(const char *bin, const char *log, int i)
+{
+	uint32_t ch = 0;
+	if (start_provider(bin, log) || dh_test_rk_open(conn, 0, 1 << 20, 3 * DH_REGION_UNIT + 68, 8, &ch)) return 1;
+	struct wt t = WT(ch, 0, 0); pthread_create(&t.th, 0, ringer, &t);
+	usleep((useconds_t)((i * 37) % 23) * 1000 + (i % 7) * 100); kill(prov, SIGKILL);
+	if (!wait_done(&t, 6000)) return 2;
+	pthread_join(t.th, 0);
+	int32_t r = atomic_load(&t.r), next = dh_test_rk_ctl(conn, probe, RK_STATS, 0, 0, 0); // a request with a reply, not another ring
+	if (r == DH_E_PROVIDER_GONE) return 0;
+	if (r == DH_E_HANDLE && next == DH_E_PROVIDER_GONE) return 10;
+	return 3;
+}
+static void killring_cases(const char *bin, const char *log, int n)
+{
+	int bad = 0, handles = 0;
+	for (int i = 0; i < n; i++) {
+		pid_t k = fork();
+		if (k == 0) _exit(killring_one(bin, log, i));
+		int st = 0; waitpid(k, &st, 0);
+		int rc = WIFEXITED(st) ? WEXITSTATUS(st) : 99;
+		if (rc == 10) handles++; else if (rc) { bad++; printf("killring %d: exit %d\n", i, rc); }
+	}
+	printf("killring: %d kills, %d ended with HANDLE after a dead bell\n", n, handles);
+	expect("ring: 200 kills during rings: every end is PROVIDER_GONE, or HANDLE followed by PROVIDER_GONE", bad, 0);
+}
+
 int main(int argc, char **argv)
 {
 	const char *m = argc > 1 ? argv[1] : "";
@@ -960,6 +994,7 @@ int main(int argc, char **argv)
 		printf("CASES %d\n", ncases);
 		return fails != 0;
 	}
+	if (!strcmp(m, "killring")) { if (argc < 4) return 2; killring_cases(argv[2], argv[3], 200); printf("CASES %d\n", ncases); return fails != 0; }
 	if (!strcmp(m, "region")) region_cases();
 	else if (!strcmp(m, "cregion")) cregion_cases();
 	else if (!strcmp(m, "bell")) bell_cases();

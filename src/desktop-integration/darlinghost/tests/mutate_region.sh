@@ -74,5 +74,9 @@ mut wait-no-pass-on client/dh_client_chan.c 's/if (dh_cchan_closing(c)) { dh_bel
 mut wait-no-probe-at-zero client/dh_client_chan.c 's/if ((r = dh_conn_check(c->conn, 1))) return r;//' policy 'timeout 0'
 mut disconnect-no-notice-poll client/dh_client.c '/^int32_t dh_disconnect/,/^}/s/^\tpoll_notice(s);.*$//' policy 'dh_disconnect as the first call'
 mut bell-free-dead-tx client/dh_client_chan.c 's/^\tdrop_send(\*tx); \/\/ before the receive right.*$/\tif (*tx != MACH_PORT_NULL) mach_port_mod_refs(self(), *tx, MACH_PORT_RIGHT_SEND, -1);/' table 'dead name'
+# the ring of a killed provider: a dead bell must end in HANDLE (then PROVIDER_GONE on the next request with a reply) or PROVIDER_GONE, and never in a result that lets the caller ring on
+mut ring-dead-bell-says-ok client/dh_client_chan.c 's/return g ? g : DH_E_HANDLE;/(void)g; return DH_OK;/' killring "200 kills"
+# a guest port (the client's bell) the provider never releases: it is a dead name once the client is gone, and arm64 counts dead names exactly
+mut provider-guest-port-kept tests/region_kind.c 's/^\tmach_port_deallocate(self(), s->cb\[0\]); mach_port_deallocate(self(), s->cb\[1\]);/\tmach_port_deallocate(self(), s->cb[1]);/' cross "provider's references are back"
 echo "== $bad not red"
 [ "$bad" -eq 0 ]

@@ -7,8 +7,8 @@
 set -uo pipefail
 D="$(cd "$(dirname "$0")/.." && pwd)"; REPO="$(cd "$D/../../.." && pwd)"; MLDR="$REPO/src/startup/mldr/macos"
 . "$MLDR/host/host_arch.sh"
-ARCH=$HOST_ARCH; SAN=(); MODES="region cregion bell table cross kill policy"; ONLY=
-wantof() { case "$1" in region) echo 47 ;; cregion) echo 31 ;; bell) echo 49 ;; table) echo 59 ;; cross) echo 91 ;; kill) echo 10 ;; policy) echo 9 ;; *) echo 0 ;; esac; } # cases per mode
+ARCH=$HOST_ARCH; SAN=(); MODES="region cregion bell table cross kill policy killring"; ONLY=
+wantof() { case "$1" in region) echo 47 ;; cregion) echo 31 ;; bell) echo 49 ;; table) echo 59 ;; cross) echo 91 ;; kill) echo 10 ;; policy) echo 9 ;; killring) echo 1 ;; *) echo 0 ;; esac; } # cases per mode
 usage() { echo 'usage: region.sh [--host arm64|x86_64] [--asan | --tsan] [--only "MODE..."]' >&2; exit 2; }
 while [ $# -gt 0 ]; do
 	case "$1" in

@@ -62,7 +62,10 @@ DH_HIDDEN int32_t dh_cchan_region(const dh_cchan *c, uint32_t id, uint64_t *addr
 DH_HIDDEN int32_t dh_cchan_wait(dh_cchan *c, uint32_t which, uint32_t timeout_us);
 // Rings the provider's doorbell `which` after a publish or release. Never blocks. DH_OK (a full queue counts). The reasons of a wait: DH_E_HANDLE
 // (closed by this process), DH_E_DISCONNECTED, DH_E_PROVIDER_GONE, all from dh_conn_check. With a live connection and a dead bell the provider closed
-// this channel alone: DH_E_HANDLE too, as the channel no longer exists. DH_E_UNSUPPORTED (no such bell).
+// this channel alone: DH_E_HANDLE too, as the channel no longer exists. For dh_cchan_ring only (darlinghost.h keeps its own meaning of DH_E_HANDLE, which also
+// says that the program closed the handle itself): DH_E_HANDLE means that this channel is finished and does not come back, because the provider closed it or is just
+// ending. The kernel takes a killed provider's ports down one after another, so the bell can be dead while the connection port still answers: the next request that has a reply
+// (a dh_call; another ring may say DH_E_HANDLE again) then says DH_E_PROVIDER_GONE. A caller that needs to tell the two apart asks with dh_conn_check. DH_E_UNSUPPORTED (no such bell).
 DH_HIDDEN int32_t dh_cchan_ring(dh_cchan *c, uint32_t which);
 
 // A guest doorbell: *rx a new receive right (default queue limit: the private libSystem must not grow), *tx a send right to it under the same
