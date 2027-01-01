@@ -43,12 +43,14 @@ M68K_STATIC_ASSERT((1U << M68KB_HANDLE_INDEX_BITS) == M68KB_MAX_HANDLES);
 // The register block is the engine's, 4-byte aligned; each side that names its size keeps its own copy of these asserts, so that
 // a drift fails that side's build. No code writes a literal size.
 M68K_STATIC_ASSERT(offsetof(struct m68k_regs, trace_address) + sizeof(uint32_t) == sizeof(struct m68k_regs));
+// the value itself, 196, so that a change of the engine's block is noticed here and the guest side's copy is changed with it
+M68K_STATIC_ASSERT(sizeof(struct m68k_regs) == 196);
 #define M68KB_REGS_SIZE ((uint32_t) sizeof(struct m68k_regs))
 
 // What the host gives the shim, once, before the first guest instruction (the table's open step). The guest never sees it.
-// The engine reads and writes guest memory without any check of the bridge's, and a few of its accesses are outside its fault
-// guard (it stores to low memory at create, in m68kb_clock_sync and at the start of a run, and reads the trace tables), so what this
-// says must be true:
+// The engine reads and writes guest memory without any check of the bridge's. Its own accesses (the register block, the block of low
+// memory, the trace tables and the names) are under a fault guard, so a page that the host took away is a FAULT event or a refused
+// call, never a crash; the shim still pins what it uses, so that a page cannot change under a call, and what this says must be true:
 // - `base` is the host address of guest address 0, a multiple of the host page size and not 0 (a base of 0 is the engine's own mode
 //   for the host's low 4 GiB, which a bridged host does not have: `M68KB_E_WINDOW`);
 // - the guest's 4 GiB are [base, base + guest_size): `guest_size` is exactly 4 GiB. Every page of it is a mapping of the host's (a

@@ -339,7 +339,7 @@ int32_t m68kb_trace_set_traps(uint32_t handle, uint32_t entries, uint32_t count)
 int32_t m68kb_clock_sync(uint32_t handle)
 {
 	WITH_HANDLE(s, handle, (uint32_t*) NULL);
-	// it stores Ticks, Time and the zone in the block of low memory, outside any fault guard
+	// it stores Ticks, Time and the zone in the block of low memory (under its fault guard; the pin is for the page that is gone, not for a crash)
 	if ((error = pin(s->lowmem, M68K_LOWMEM_SIZE, 1)) == M68KB_OK)
 	{
 		if (m68k_clock_sync_w(s->ctx))

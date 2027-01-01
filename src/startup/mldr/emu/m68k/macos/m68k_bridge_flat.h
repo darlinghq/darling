@@ -52,7 +52,8 @@ extern "C" {
 // An allocation failure in the engine ends the process (emu_m68k_alloc.cpp), so there is no code for it; a create that the engine
 // refuses after the shim's own checks (it has no other reason) is M68KB_E_INVAL.
 
-// A budget is a count of instructions: one run is one host call, and a stop waits for it. 0 is no limit in the engine, so it is
+// A budget is a count of instructions: one run is one host call, and a request to stop is seen when it
+// returns (it does not wait for a budget to be used up). 0 is no limit in the engine, so it is
 // refused here, and so is anything above this: at about 20 to 50 million instructions a second, a million is some 20 to 50 ms.
 #define M68KB_BUDGET_MAX 1000000U
 
@@ -70,8 +71,8 @@ extern "C" {
 // port of the thread, which breaks the guest's next synchronous Mach call). On success *handle is not 0.
 int32_t m68kb_create(uint32_t model, uint32_t lowmem, uint32_t stubs, uint32_t nstubs, uint32_t zone_seconds, uint32_t* handle);
 // The zone changes (daylight saving time): the guest wrapper calls this at most once a minute, between budgets. It touches no
-// guest memory: the engine keeps the value, and stores it in the block of low memory at the start of the next run and in the next
-// clock sync (which are pinned), so nothing is pinned here.
+// guest memory: the engine keeps the value, and stores it in the block of low memory at the start of the next run (under its fault guard: a run
+// pins only its register block) and in the next clock sync (pinned), so nothing is pinned here.
 int32_t m68kb_set_time_zone(uint32_t handle, uint32_t seconds_east);
 // Runs at most `budget` instructions, 1 to M68KB_BUDGET_MAX, and puts the engine's event word in *event unchanged: a guest fault is
 // M68KB_OK with M68K_EVENT_FAULT (also when the registers cannot be stored, a write at the block: the block is then partly stored).
@@ -86,8 +87,8 @@ int32_t m68kb_set_address_bits(uint32_t handle, uint32_t bits, uint32_t* ok);
 // stub is 1 to nstubs - 1, kind a M68K_STUB_*; otherwise M68KB_E_INVAL.
 int32_t m68kb_set_stub(uint32_t handle, uint32_t stub, uint32_t kind, uint32_t* ok);
 int32_t m68kb_trace_enabled(uint32_t handle, uint32_t* on);
-// The engine reads these tables, outside any fault guard, while the call runs: they are pinned for it. The names that the
-// descriptors point to are not: a host that turns tracing on keeps them mapped.
+// The engine reads these tables, and the names that the descriptors point to, under its own fault guard: a page it cannot read is a
+// refused call (M68KB_E_INVAL), not a crash, and a host need not keep the names mapped. The tables are pinned for the call all the same.
 int32_t m68kb_trace_set_lowmem_map(uint32_t handle, uint32_t bitmap, uint32_t bytes);
 // A table of more than M68K_TRACE_MAX_TRAPS entries is M68KB_E_INVAL, and pins nothing (the engine would only ignore it).
 int32_t m68kb_trace_set_traps(uint32_t handle, uint32_t entries, uint32_t count);
