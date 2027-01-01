@@ -3,16 +3,8 @@
 
 // The Objective-C names of TipsCore that the Tips app imports.
 
-#import <Foundation/Foundation.h>
+#import <TipsCore/TipsCore.h>
 #include <stdio.h>
-
-@interface TPSAppController : NSObject @end
-@interface TPSCollection : NSObject @end
-@interface TPSCommonDefines : NSObject @end
-@interface TPSConstellationContentUtilities : NSObject @end
-@interface TPSDocument : NSObject @end
-@interface TPSTip : NSObject @end
-extern NSString * const TPSAnalyticsLaunchTypeAppShortcuts;
 
 @interface NSObject (TipsCoreTestMadeUp)
 - (id)darlingTestMadeUpWith:(id)a and:(id)b;
@@ -77,7 +69,8 @@ int main(void)
 		expect([TestTip darlingTestMadeUpWith: nil and: nil] == nil, "the subclass's class forwards");
 		[tip release];
 
-		expect([TPSAnalyticsLaunchTypeAppShortcuts length] > 0, "TPSAnalyticsLaunchTypeAppShortcuts");
+		expect([TPSAnalyticsLaunchTypeAppShortcuts isEqualToString: @"TPSAnalyticsLaunchTypeAppShortcuts"],
+			"TPSAnalyticsLaunchTypeAppShortcuts");
 	}
 	printf("%d failures\n", failures);
 	return failures != 0;

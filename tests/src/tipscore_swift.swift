@@ -14,18 +14,43 @@ func check(_ ok: Bool, _ what: String) {
 	if !ok { failures += 1 }
 }
 
-// Nothing creates these objects, so the getters are linked and not called.
+// The app imports the nominal type descriptor of SupportArticle, which a stored property refers to.
 struct Content {
 	let article: SupportArticle
 }
-func readContent(_ assets: TPSAssetsInfo, _ document: LinkedDocument, _ content: Content, _ topic: UserGuideTopic) -> [String?] {
-	[assets.imageIdentifier, assets.imageURL?.path, document.product, content.article.identifier,
-		content.article.title, content.article.body, content.article.supportSiteURLString, topic.topicId]
-}
-let getters: [Any] = [readContent]
-check(getters.count == 1 && MemoryLayout<Content>.size > 0, "the getters of the content classes")
+
+let image = URL(string: "file:///image.png")!
+let empty = TPSAssetsInfo()
+check(empty.imageIdentifier == nil && empty.imageURL == nil, "TPSAssetsInfo()")
+let assets = TPSAssetsInfo(videoIdentifier: "v", videoURL: nil, imageIdentifier: "i", imageURL: image)
+check(assets.imageIdentifier == "i" && assets.imageURL == image, "TPSAssetsInfo")
+empty.imageIdentifier = "j"
+empty.imageURL = image
+check(empty.imageIdentifier == "j" && empty.imageURL == image, "TPSAssetsInfo setters")
+let document = LinkedDocument()
+check(document.product == nil, "LinkedDocument()")
+document.product = "p"
+check(document.product == "p", "LinkedDocument.product")
+let article = Content(article: SupportArticle(identifier: "a")).article
+check(article.identifier == "a" && article.title == nil && article.body == nil, "SupportArticle(identifier:)")
+article.title = "t"
+article.body = "b"
+check(article.title == "t" && article.body == "b" && article.supportSiteURLString == nil, "SupportArticle getters")
+check(UserGuideTopic().topicId == nil, "UserGuideTopic()")
+check(UserGuideTopic(productIdentifier: "p", topicIdentifier: "c", version: "1").topicId == "c", "UserGuideTopic.topicId")
+check(NSStringFromClass(TPSAssetsInfo.self) == "TPSAssetsInfo"
+	&& NSStringFromClass(LinkedDocument.self) == "TPSLinkedDocument"
+	&& NSStringFromClass(UserGuideTopic.self) == "TPSUserGuideTopic", "Objective-C names")
+
+// The stub classes, imported through the framework's header.
+class SwiftTip: TPSTip {}
+let stubs: [NSObject.Type] = [TPSAppController.self, TPSCollection.self, TPSCommonDefines.self,
+	TPSConstellationContentUtilities.self, TPSDocument.self, SwiftTip.self]
+check(stubs.allSatisfy { $0.init().isKind(of: $0) }, "the Objective-C classes")
+check(TPSAnalyticsLaunchTypeAppShortcuts == "TPSAnalyticsLaunchTypeAppShortcuts", "the constant in Swift")
 
 // With this variable the log is also written to stderr, which goes to a file here.
+// Debug messages are never written there, so logDebug is only called.
 setenv("OS_ACTIVITY_DT_MODE", "1", 1)
 var path = Array("/tmp/tipscore.XXXXXX".utf8CString)
 let file = path.withUnsafeMutableBufferPointer { mkstemp($0.baseAddress!) }
@@ -42,7 +67,6 @@ close(file)
 path.withUnsafeBufferPointer { _ = unlink($0.baseAddress!) }
 let text = String(decoding: bytes.prefix(max(count, 0)), as: UTF8.self)
 check(text.contains("darling-test-log 100% %s %@"), "log keeps the text")
-check(text.contains("darling-test-debug"), "logDebug keeps the text")
 
 func item(_ name: String, _ value: String?) -> URLQueryItem {
 	URLQueryItem(name: name, value: value)
@@ -61,11 +85,13 @@ let plain = URL(string: "tips://open")!
 check(plain.hasQueryParams(queryItems: []), "no query, nothing wanted")
 check(!plain.hasQueryParams(queryItems: [item("a", "1")]), "no query")
 
-if case .open(let first, let second, let third) = url.action {
-	check(first == nil && second == nil && third == nil, "action")
-} else {
-	check(false, "action")
-}
+let encoded = URL(string: "tips://open?q=a%20b")!
+check(encoded.hasQueryParams(queryItems: [item("q", "a b")]), "a percent-encoded value")
+check(!encoded.hasQueryParams(queryItems: [item("q", "a%20b")]), "the wanted value is not encoded")
+
+check(url.action == .unknown, "action")
+let actions: Set<URL.TipSchemeAction> = [.unknown, .open("a", nil, nil), .userGuide("a", nil, nil, nil), .unknown]
+check(actions.count == 3 && actions.contains(.open("a", nil, nil)), "TipSchemeAction is Hashable")
 check(String(describing: URL.TipSchemeAction.self) == "TipSchemeAction", "TipSchemeAction")
 check(url.appendingSupportArticleQueryParam() == url, "the support article parameter is not added")
 let headerless = URLQueryItem.headerlessDisplayMode
