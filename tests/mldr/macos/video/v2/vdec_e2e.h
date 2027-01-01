@@ -22,6 +22,7 @@ static struct {
 	NSArray<NSData *> *avcc;
 	atomic_int done;
 	atomic_uint flood, ring_full;
+	atomic_int all_held; /* the guest holds every slot for the first time, and keeps them until the junk's answers are there */
 } g;
 
 static void e2e_submit(uint32_t flags, uint64_t token, CMTime pts, CMTime dts, const void *p, uint32_t len)
@@ -52,7 +53,12 @@ static void *e2e_writer(void *arg)
 		for (NSUInteger i = 0; i < g.smp[k].count; i++) {
 			ClipSample *s = g.smp[k][i];
 			e2e_submit(s.sync ? DH_VREC_KEYFRAME : 0, k * 1000 + i, s.pts, s.dts, s.data.bytes, (uint32_t)s.data.length);
-			if (!k && i == 5) { /* records with sound framing and flags that do not go together: each is dropped, the decode goes on */
+			if (!k && i == E2E_SLOTS - 1) { /* records with sound framing and flags that do not go together: each is dropped, the decode goes on */
+				/* sent while the guest holds every slot: a dropped descriptor needs none, so it comes all the same */
+				for (uint32_t ms = 0; !atomic_load(&g.all_held); ms++) {
+					CHECK(ms < E2E_STALL_US / 1000, @"the guest never held every slot");
+					usleep(1000);
+				}
 				e2e_submit(E2E_JUNK_FLAG, E2E_JUNK_TOKEN, kCMTimeInvalid, kCMTimeInvalid, "junk", 4);
 				e2e_submit(DH_VREC_FORMAT | DH_VREC_KEYFRAME, E2E_JUNK_FORMAT_TOKEN, kCMTimeInvalid, kCMTimeInvalid, g.avcc[0].bytes, (uint32_t)g.avcc[0].length);
 			}
@@ -195,10 +201,15 @@ static void e2e_run(void)
 	pthread_create(&ft, NULL, e2e_flood, NULL);
 	uint8_t *copy = malloc(slot_bytes);
 	uint32_t gen[E2E_SLOTS] = { 0 }, held[E2E_SLOTS][2], n_held = 0, frames = 0, stalls = 0, dropped = 0;
+	uint8_t early[8][128]; /* what came while every slot was held, looked at next */
+	uint32_t n_early = 0, at_early = 0;
 	for (int barrier = 0; !barrier;) {
 		uint8_t rec[128];
 		uint32_t done = 0;
-		CHECK(!dh_ring_pop(&g.desc, rec, 1, &done), @"descriptor ring");
+		if (at_early < n_early)
+			memcpy(rec, early[at_early++], sizeof rec), done = 1;
+		else
+			CHECK(!dh_ring_pop(&g.desc, rec, 1, &done), @"descriptor ring");
 		if (!done) {
 			CHECK(dh_bell_wait(ds, E2E_STALL_US) == DH_OK, @"no descriptor doorbell in 30 s: %u frames of %u, %u held", frames, total, n_held);
 			continue;
@@ -229,13 +240,31 @@ static void e2e_run(void)
 		CHECK([want[tok / 1000][key] isEqual:line], @"frame %u (token %llu): %@, want %@", frames, (unsigned long long)tok, line, want[tok / 1000][key]);
 		frames++;
 		/* Give back the oldest slot, but only when all are held: the provider then has none for its next frame. Now and then the
-		 * guest waits before it does, and no frame may come meanwhile. */
+		 * guest waits before it does, and no frame may come meanwhile. Descriptors without a slot (dropped, barrier) may: the first
+		 * time the junk is sent now, and both its answers must come, before the writer gives up waiting for space. */
 		if (n_held == E2E_SLOTS) {
-			if (stalls++ % 8 == 0) {
-				usleep(30000);
-				uint32_t n = 0;
-				CHECK(!dh_ring_avail(&g.desc, &n) && !n, @"%u descriptors came although every slot was held", n);
+			if (stalls % 8 == 0) {
+				atomic_store(&g.all_held, 1);
+				n_early = at_early = 0;
+				uint32_t want_early = stalls ? 0 : 2;
+				for (int waited = 0;;) {
+					CHECK(n_early < 8 && !dh_ring_pop(&g.desc, early[n_early], 1, &done), @"descriptor ring, %u early", n_early);
+					if (done) {
+						dh_vdec_frame e;
+						memcpy(&e, early[n_early++], sizeof e);
+						CHECK(e.kind != DH_VFRAME_FRAME, @"frame token %llu came although every slot was held", (unsigned long long)dh_u64(e.token_lo, e.token_hi));
+						if (e.flags & DH_VFF_TERMINAL)
+							want_early = 0; /* nothing follows it: the check above says what is wrong */
+					} else if (n_early < want_early) {
+						CHECK(dh_bell_wait(ds, E2E_STALL_US / 3) == DH_OK, @"%u of 2 junk records answered while every slot was held", n_early);
+					} else if (!waited++) {
+						usleep(30000);
+					} else {
+						break;
+					}
+				}
 			}
+			stalls++;
 			e2e_release(held[0][0], held[0][1]);
 			memmove(held, held + 1, --n_held * sizeof held[0]);
 		}

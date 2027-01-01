@@ -38,6 +38,10 @@ M = [
      ("	if (len > r->buf_bytes || dh_ring_read(", "	if ((h.flags & ~0x1fu) || len > r->buf_bytes || dh_ring_read(")),
     ("a release that returns the wrong slot", "vdec_rings.c", r"handed out again while this guest still holds it",
      ("	*slot = rec[0];", "	*slot = (rec[0] + 1) % r->cfg.slots;")),
+    ("a held slot is handed out when none is free", "vdec_deliver.m", r"frame token \d+ came although every slot was held",
+     ("		if (atomic_load(&e->stop))\n			return 0;\n#ifdef DH_TEST_HOOKS\n		if (vdec_engine_test_slot_wait)", "		*slot = 0;\n		return 1;\n#ifdef DH_TEST_HOOKS\n		if (vdec_engine_test_slot_wait)")),
+    ("a dropped descriptor waits for a slot", "vdec_deliver.m", r"[01] of 2 junk records answered while every slot was held",
+     ("	int framed = n->pb != NULL;\n", "	int framed = n->pb != NULL;\n	if (n->kind == VDEC_FRAME_DROPPED && !take_slot(e, &slot))\n		return;\n")),
     ("no space doorbell", "vdec_rings.c", r"no space doorbell in 30 s", ("	dh_bell_ring(r->cfg.space_tx); /* after EVERY release */\n", "\n")),
 ]
 
