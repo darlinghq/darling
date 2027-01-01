@@ -523,6 +523,7 @@ void vdec_engine_close_stats(vdec_engine *e, vdec_engine_stats *out)
 	dispatch_semaphore_signal(e->deliver_sem);
 	pthread_join(e->feed, NULL);
 	pthread_join(e->deliver, NULL);
+	vdec_deliver_service(e); /* the thread can see stop and leave before the wake-up: read what came in between */
 	/* After a completed drain every decode call has had its callback; a mismatch means the drain was skipped. */
 	if (!atomic_load(&e->drain_timeouts) && atomic_load(&e->cb_calls) != atomic_load(&e->decode_calls))
 		fatal("close with callbacks outstanding");

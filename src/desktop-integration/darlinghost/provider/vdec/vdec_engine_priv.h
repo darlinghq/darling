@@ -69,5 +69,6 @@ extern atomic_int vdec_g_threads;
 void vdec_push(vdec_engine *e, const node *n);
 int vdec_pop_node(vdec_engine *e, node *n);
 void *vdec_deliver_main(void *arg);
+void vdec_deliver_service(vdec_engine *e); /* the deliver thread's, and close()'s once that thread is gone */
 
 #endif

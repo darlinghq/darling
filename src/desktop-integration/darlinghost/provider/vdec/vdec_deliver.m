@@ -5,7 +5,7 @@
 
 #include <string.h>
 
-static void service(vdec_engine *e)
+void vdec_deliver_service(vdec_engine *e)
 {
 	uint32_t t = e->io.tail_advanced(e->io.ctx);
 	if (t) {
@@ -31,7 +31,7 @@ static int publish_wait(vdec_engine *e, const vdec_desc *d)
 	while (!e->io.publish(e->io.ctx, d)) {
 		if (atomic_load(&e->stop))
 			return 0;
-		service(e);
+		vdec_deliver_service(e);
 		idle(e, 100);
 	}
 	atomic_fetch_add(&e->published, 1);
@@ -95,7 +95,7 @@ void (*vdec_engine_test_slot_wait)(void *ctx);
 static int take_slot(vdec_engine *e, uint32_t *slot)
 {
 	for (;;) {
-		service(e);
+		vdec_deliver_service(e);
 		for (uint32_t i = 0; i < e->cfg.slots; i++)
 			if (!e->held[i]) {
 				*slot = i;
@@ -153,7 +153,7 @@ void *vdec_deliver_main(void *arg)
 	vdec_engine *e = arg;
 	node n;
 	while (!atomic_load(&e->stop)) {
-		service(e);
+		vdec_deliver_service(e);
 		if (!vdec_pop_node(e, &n)) {
 			idle(e, 20);
 			continue;
