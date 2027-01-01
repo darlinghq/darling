@@ -3,7 +3,8 @@
 """Mutation probes of the hostlib bridge: each mutant is applied to a scratch copy of the sources and tests, the named
 script runs on it, and it must fail with the named check in its output (a mutant that fails for another reason, or
 does not build, is an error). Run with python3 -I. Exit 1 if the baseline fails or any mutant survives.
-Env: HOST_LEGS (default native here: the mutants are host-neutral) is passed on to host_legs.sh."""
+Env: HOST_LEGS (default native here: the mutants are host-neutral) is passed on to host_legs.sh. ONLY=script.sh runs that
+script's mutants alone, with that script as the baseline (hostlib_run.sh also needs PPC_LIBS, see its header)."""
 import os, shutil, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -126,6 +127,26 @@ MUT = [
  ('an out struct is not swapped back on ppc', "src/startup/mldr/macos/hostlib/hl_flat.c", 'if (b->abi == EMU_HL_ABI_PPC32) swap_param(b, si[k], sb[k]);', 'if (0) swap_param(b, si[k], sb[k]);', "dh_bind_run.sh", 'get(abi, 0x6400 + 12) == 555'),
  ('out fields are not copied back', "src/startup/mldr/macos/hostlib/hl_flat.c", 'memcpy(g, sb[k], b->p[si[k]].size);', '(void)g;', "dh_bind_run.sh", 'get(abi, 0x6400 + 12) == 555'),
  ('out fields are not copied back after a nonzero status', "src/startup/mldr/macos/hostlib/hl_flat.c", 'for (unsigned k = 0; k < ns; k++) {\n\t\tif (!(b->p[si[k]].acc', 'for (unsigned k = 0; rc == 0 && k < ns; k++) {\n\t\tif (!(b->p[si[k]].acc', "dh_bind_run.sh", 'ok && m[0x6000'),
+ # B3, hostlib_run.sh (the ppc leg): the host's own side of the bridge
+ ("the ppc trap clears CR0.SO as succeed() does", "tests/mldr/macos/ppcguest/ppcg_bridge.h", "cpu->gpr[3] = f.r[3];\n\tcpu->pc += 4;", "cpu->gpr[3] = f.r[3];\n\tcpu->cr &= ~0x10000000u;\n\tcpu->pc += 4;", "hostlib_run.sh", "so kept 00000000"),
+ ("the ppc trap does not skip the trap instruction", "tests/mldr/macos/ppcguest/ppcg_bridge.h", "\tcpu->pc += 4;\n\treturn EMU_PPC_CONTINUE;\n}\n\n#define PPCG_BRIDGE_VERIFY", "\treturn EMU_PPC_CONTINUE;\n}\n\n#define PPCG_BRIDGE_VERIFY", "hostlib_run.sh", "ppc interpreter: status"),
+ ("the ppc result goes in r4", "tests/mldr/macos/ppcguest/ppcg_bridge.h", "cpu->gpr[3] = f.r[3];", "cpu->gpr[4] = f.r[3];", "hostlib_run.sh", "ppc interpreter: status"),
+ ("the ppc host does not swap a struct on the way in", M + "hl_flat.c", "if (b->abi == EMU_HL_ABI_PPC32) swap_param(b, i, sb[ns]);", "if (0) swap_param(b, i, sb[ns]);", "hostlib_run.sh", "ppc interpreter: status"),
+ ("the ppc host does not swap a struct on the way out", M + "hl_flat.c", "if (b->abi == EMU_HL_ABI_PPC32) swap_param(b, si[k], sb[k]);", "if (0) swap_param(b, si[k], sb[k]);", "hostlib_run.sh", "ppc interpreter: status"),
+ ("the stub hash is not checked at load", "tests/mldr/macos/ppcguest/ppcg_bridge.h", "int r_ = ppcg_bridge_verify(img, guest, main_); if (r_ < 0)", "int r_ = ppcg_bridge_verify(img, guest, main_); if (0 && r_ < 0)", "hostlib_run.sh", "ppc: patched hash: status"),
+ ("the hook takes every number", "tests/mldr/macos/ppcguest/ppcg_bridge.h", "if (hl_nr_in_range(no) && g_bridge_verified) return", "if (1) return", "hostlib_run.sh", "ppc interpreter: status"),
+ ("the guest pointers are not checked against gmem", "tests/mldr/macos/ppcguest/ppcg_bridge.h", "return hl_pin_check(&g_bridge_pin, host, len, acc);", "(void)host; (void)len; (void)acc; return 1;", "hostlib_run.sh", "ppc interpreter: status"),
+ ("the bridge is never opened", "tests/mldr/macos/ppcguest/ppcg_bridge.h", "const char *e_ = ppcg_bridge_open(base, size);", "const char *e_ = (const char *)0;", "hostlib_run.sh", "ppc interpreter: status"),
+ ("the pins of a call are not released", "tests/mldr/macos/ppcguest/ppcg_bridge.h", "\thl_pin_release(&g_bridge_pin);\n", "", "hostlib_run.sh", "ppc interpreter: status"),
+ ("the bridge checks a guest range for reading only", "tests/mldr/macos/ppcguest/ppcg_bridge.h", "return hl_pin_check(&g_bridge_pin, host, len, acc);", "return hl_pin_check(&g_bridge_pin, host, len, 1);", "hostlib_run.sh", "fault: read-only output"),
+ ("a slot past the table answers 0", M + "hl_bind.c", "if (ops) ops->set_result(frame, HL_E_FAULT);", "if (ops) ops->set_result(frame, 0);", "hostlib_run.sh", "fault: slot past the table"),
+ ("the gmem check covers only the first byte of a guest range", M + "hl_pin.h", "gmem_check(a, len, (unsigned)acc)", "gmem_check(a, 1, (unsigned)acc)", "hostlib_run.sh", "ppc interpreter: status"),
+ ("a range that ends past the window is not refused by hl_g2h (gmem_check also refuses it, so only the unit test sees it)", M + "hl_host.c", "\tif (end > w->size) return NULL;\n", "", "host_legs.sh", "!hl_g2h(sizeof mem, 1, HL_ACC_R)"),
+ # numbers are the bridge's only after the library of the table verified
+ ("the hook takes the table's numbers before any library verified", "tests/mldr/macos/ppcguest/ppcg_bridge.h", "if (hl_nr_in_range(no) && g_bridge_verified) return", "if (hl_nr_in_range(no)) return", "hostlib_run.sh", "ppc: raw bridge number: status"),
+ ("a library under the install name without a hash is accepted", "tests/mldr/macos/ppcguest/ppcg_bridge.h", "\tif (own && r == 0) return -2;\n", "", "hostlib_run.sh", "ppc: library without a hash: status"),
+ ("the main program is not verified", "tests/mldr/macos/ppcguest/ppcg_bridge.h", "#define PPCG_BRIDGE_VERIFY_MAIN(path, img) PPCG_BRIDGE_VERIFY_AS(path, img, 1)", "#define PPCG_BRIDGE_VERIFY_MAIN(path, img) ((void)0)", "hostlib_run.sh", "ppc: main program with the table's hash: status"),
+ ("the table's hash under another install name is accepted", "tests/mldr/macos/ppcguest/ppcg_bridge.h", "\tif (r == 1 && !own) return -3;\n\tif (is_main && r != 0) return -3;\n", "", "hostlib_run.sh", "ppc: the table's stub under another name: status"),
 ]
 
 def sh(cmd, env, cwd):
@@ -133,7 +154,7 @@ def sh(cmd, env, cwd):
 
 def scratch():
     d = tempfile.mkdtemp(prefix="hlprobe.")
-    for rel in (MLDR + "/macos", MLDR + "/emu", T, "src/desktop-integration/darlinghost/include", "tests/mldr/macos/winalloc_test.c"):
+    for rel in (MLDR + "/macos", MLDR + "/emu", T, "src/desktop-integration/darlinghost/include", "tests/mldr/macos/winalloc_test.c", "tests/mldr/macos/ppcguest", MLDR + "/loader.h", MLDR + "/fat_slice.c", MLDR + "/fat_slice.h"):
         src, dst = os.path.join(ROOT, rel), os.path.join(d, rel)
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         if os.path.isdir(src):
@@ -144,10 +165,11 @@ def scratch():
 
 def main():
     env = dict(os.environ, HOST_LEGS=os.environ.get("HOST_LEGS", "native"))
+    only = os.environ.get("ONLY")
     d = scratch()
     try:
         env["SRC_ROOT"] = d
-        r = sh(["bash", os.path.join(d, T, "host_legs.sh")], env, d)
+        r = sh(["bash", os.path.join(d, T, only or "host_legs.sh")], env, d)
         if r.returncode != 0:
             print("baseline FAILED\n" + r.stdout[-3000:]); return 1
         print("baseline ok")
@@ -155,6 +177,7 @@ def main():
         shutil.rmtree(d, ignore_errors=True)
     survived = 0
     for name, rel, old, new, script, want in MUT:
+        if only and script != only: continue
         d = scratch()
         try:
             p = os.path.join(d, rel)
@@ -163,6 +186,7 @@ def main():
                 print("ERROR %s: pattern occurs %d times" % (name, s.count(old))); survived += 1; continue
             open(p, "w").write(s.replace(old, new))
             env["SRC_ROOT"] = d
+            if script == "hostlib_run.sh": env["CORES"] = os.environ.get("CORES", "interpreter")
             r = sh(["bash", os.path.join(d, T, script)], env, d)
             if r.returncode == 0:
                 print("SURVIVED %s" % name); survived += 1

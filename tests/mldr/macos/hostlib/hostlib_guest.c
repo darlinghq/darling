@@ -137,9 +137,6 @@ static void common(void)
 	out = 0xdeadbeef;
 	rc = TH(th_rects)(pt, 16, &out);
 	line("rects 16", rc, out, 0);
-	out = 0xdeadbeef;
-	rc = TH(th_rects)(pt, 17, &out);
-	line("rects 17", rc, out, 0);
 }
 
 #ifdef HG_BRIDGE_CASES
@@ -149,6 +146,10 @@ static void hg_bridge_cases(void)
 	unsigned out = 0xdeadbeef;
 	int sum = 0x1234, rc;
 	static const unsigned char ok[16] = { 1 };
+	static struct th_pt pt[17]; /* static: a freestanding guest has no memset for an initializer */
+
+	rc = TH(th_rects)(pt, 17, &out); /* the marshaller takes 16 structs at most: the provider does not run (the native one has no limit) */
+	line("rects 17", rc, out, 0);
 
 	rc = TH(th_sum)(FAR_UNMAPPED, 16, &out);
 	line("fault: unmapped buffer", rc, out, 0);

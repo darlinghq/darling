@@ -1,0 +1,154 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# The ppc leg of hostlib_run.sh (sourced): stub, guest and ppcg_host built with HL_BRIDGE_TEST, run on every core of
+# ppcg_host, the output equal to the golden and the bridge-only cases equal to the lines below.
+
+# What only a bridge can answer (hostlib_guest.c, hg_bridge_cases): a bad guest pointer is the bridge's TH_E_FAULT (-8) and
+# the provider never runs, so the out value stays as the guest had it; CR0.SO stays set across a call.
+PPC_EXTRAS='rects 17 rc=fffffffc deadbeef 00000000
+fault: unmapped buffer rc=fffffff8 deadbeef 00000000
+fault: window edge rc=fffffff8 deadbeef 00000000
+fault: over-length rc=fffffff8 deadbeef 00000000
+fault: partly mapped rc=fffffff8 deadbeef 00000000
+fault: end past 32 bits rc=fffffff8 deadbeef 00000000
+fault: unmapped out pointer rc=fffffff8 00000000 00000000
+fault: read-only output rc=fffffff8 00000000 00000000
+fault: output across a read-only page rc=fffffff8 00000000 00000000
+fault: slot past the table rc=fffffff8 00000000 00000000
+after the faults rc=00000000 00000003 00000000
+so kept 00000001 rc=00000000 out=0000002a'
+# the guest makes 32 traps and system calls (two of them mmap and mprotect), one write and one exit
+PPC_SYSCALLS=34
+
+# why a host ended: the last line of what it wrote to stderr (a die() says its reason last), at most 300 bytes
+errwhy() { tail -n 1 "$1" | head -c 300; }
+
+ppc_build_host() { # OUT [extra cc flags for trivial.c] [extra -D for ppcg_host.c]
+	local out="$1" tdef="${2:-}" hdef="${3--DHL_BRIDGE_TEST}" src="$ROOT/tests/mldr/macos/ppcguest" p="$ROOT/src/startup/mldr/emu/ppc"
+	local inc=(-I"$p" -I"$MH" -I"$ROOT/src/startup/mldr") f objs=()
+	mkdir -p "$out/o"
+	for f in macho_map gmem binder guest_sys ppc_mach; do # the first three are freestanding in the CMake build, the others are not
+		local fl=(); case "$f" in macho_map|gmem|binder) fl=(-fno-builtin -ffreestanding -fno-stack-protector) ;; esac
+		cc -arch "$HOST_ARCH" -O3 ${fl[@]+"${fl[@]}"} "${inc[@]}" -c -o "$out/o/$f.o" "$MH/$f.c"
+		objs+=("$out/o/$f.o")
+	done
+	cc -arch "$HOST_ARCH" -O3 -Wall -Wextra -DFMT_SHARED -DUSE_SIGACTION_ON_APPLE=1 -D_M_ARM_64=1 $hdef "${inc[@]}" -c -o "$out/o/ppcg_host.o" "$src/ppcg_host.c"
+	objs+=("$out/o/ppcg_host.o")
+	if [ -n "$hdef" ]; then
+		for f in hl_flat hl_abi hl_host hl_bind; do
+			cc -arch "$HOST_ARCH" -O2 -Wall -Wextra $hdef -c -o "$out/o/$f.o" "$MH/hostlib/$f.c"
+			objs+=("$out/o/$f.o")
+		done
+		cc -arch "$HOST_ARCH" -O2 -Wno-missing-field-initializers -c -o "$out/o/gen_trivial.o" "$HERE/gen/trivial.c"
+		cc -arch "$HOST_ARCH" -O2 $tdef -c -o "$out/o/trivial.o" "$HERE/trivial.c"
+		objs+=("$out/o/gen_trivial.o" "$out/o/trivial.o")
+	fi
+	c++ -arch "$HOST_ARCH" -o "$out/ppcg_host" "${objs[@]}" "$PPC_LIBS/darwin_ppc.cpp.o" "$PPC_LIBS/libdolphin-ppc.a" \
+		"$FMT_DIR/libfmt.dylib" -Wl,-rpath,"$FMT_DIR"
+	codesign -s - -f "$out/ppcg_host" 2> /dev/null
+}
+
+leg_ppc() {
+	local P="${PPC_PREFIX:-$HOME/src/darling/build-macos/toolchain/prefix}" o="$D/ppc" core
+	local T="$P/bin/powerpc-apple-darwin8" PG="$ROOT/tests/mldr/macos/ppcguest"
+	require_host_arch arm64 "the ppc engine of ppcg_host runs on Apple silicon only"
+	local PZ; PZ="$(printf '0x%x' $((4 * 4096)))" # the guest executable's first page, as ppcg_host maps it
+	FMT_DIR="${FMT_DIR:-$(brew --prefix fmt 2> /dev/null)/lib}" # libfmt, which the Dolphin objects need
+	[ -f "${PPC_LIBS:-/nonexistent}/libdolphin-ppc.a" ] || { echo "FAIL: PPC_LIBS must name a directory with libdolphin-ppc.a and darwin_ppc.cpp.o"; exit 2; }
+	for t in gcc as ld; do need_tool "$T-$t" "PPC_PREFIX, the cctools-port toolchain"; done
+	mkdir -p "$o"
+
+	python3 -I "$MH/hostlib/hostlib-stubgen.py" ppc "$DUMP" > "$o/stub.s"
+	"$T-as" -arch ppc -o "$o/stub.o" "$o/stub.s"
+	"$T-ld" -arch ppc -dylib -macosx_version_min 10.6 -install_name /usr/lib/libtrivial.dylib -o "$o/libtrivial.dylib" "$o/stub.o"
+	"$T-gcc" -O2 -fPIC -fno-common -fno-stack-protector -ffreestanding -fno-builtin -nostdinc -Wall -Wextra -Werror \
+		-DHG_ARCH_H='"hostlib_guest_ppc.h"' -I"$HERE" -c -o "$o/guest.o" "$HERE/hostlib_guest.c"
+	"$T-as" -arch ppc -o "$o/crt.o" "$PG/crt_ppc.s"
+	"$T-ld" -arch ppc -macosx_version_min 10.6 -e start -pagezero_size "$PZ" -o "$o/guest" "$o/crt.o" "$o/guest.o" "$o/libtrivial.dylib"
+	printf 'int main(void) { return 0; }\n' > "$o/notrap.c"
+	"$T-gcc" -O2 -ffreestanding -fno-builtin -nostdinc -c -o "$o/notrap.o" "$o/notrap.c"
+	"$T-ld" -arch ppc -macosx_version_min 10.6 -e start -pagezero_size "$PZ" -o "$o/notrap" "$o/crt.o" "$o/notrap.o"
+	ppc_build_host "$o/bridge"
+	ppc_build_host "$o/plain" "" ""
+	ppc_build_host "$o/gone" "-Dth_add=th_gone_away"
+	local H="$o/bridge/ppcg_host" dl="--dylib /usr/lib/libtrivial.dylib=$o/libtrivial.dylib"
+
+	{ cat "$GOLDEN"; printf '%s\n' "$PPC_EXTRAS"; } > "$o/want.txt"
+	for core in ${CORES:-interpreter cached jit}; do
+		local st=0
+		DARLING_PPC_CORE=$core bound "$H" $dl "$o/guest" > "$o/out.$core" 2> "$o/err.$core" || st=$?
+		if [ "$st" = 0 ] && cmp -s "$o/out.$core" "$o/want.txt"; then ok "ppc $core: output equals the native golden and the bridge-only cases"
+		else bad "ppc $core: status $st; $(errwhy "$o/err.$core"); diff against the wanted output: $(diff "$o/want.txt" "$o/out.$core" | head -6 | tr '\n' '|')"; fi
+		grep -q "guest_syscalls=$PPC_SYSCALLS\$" "$o/err.$core" && ok "ppc $core: guest_syscalls=$PPC_SYSCALLS (32 traps and calls, a write and the exit)" \
+			|| bad "ppc $core: guest_syscalls is not $PPC_SYSCALLS: $(grep guest_syscalls "$o/err.$core")"
+	done
+
+	# a stub whose hash datum was patched is refused at load, exit 70
+	python3 -I - "$o/libtrivial.dylib" "$o/libtrivial_patched.dylib" "$(head -1 "$DUMP" | cut -d' ' -f2)" <<'PY'
+import sys
+d = open(sys.argv[1], "rb").read()
+h = bytes.fromhex(sys.argv[3])
+assert d.count(h) == 1, "the hash datum must be in the stub once"
+open(sys.argv[2], "wb").write(d.replace(h, h[:-1] + bytes([h[-1] ^ 1])))
+PY
+	local st=0
+	bound "$H" --dylib /usr/lib/libtrivial.dylib="$o/libtrivial_patched.dylib" "$o/guest" > /dev/null 2> "$o/err.patched" || st=$?
+	[ "$st" = 70 ] && grep -q "does not match" "$o/err.patched" && ok "ppc: a stub with a patched hash exits 70 with the reason" \
+		|| bad "ppc: patched hash: status $st, $(head -c 200 "$o/err.patched")"
+
+	# a provider without th_add: the open names it, exit 70
+	st=0
+	bound "$o/gone/ppcg_host" $dl "$o/guest" > /dev/null 2> "$o/err.gone" || st=$?
+	[ "$st" = 70 ] && grep -q "th_add" "$o/err.gone" && ok "ppc: a provider missing th_add exits 70 and names it" \
+		|| bad "ppc: missing provider function: status $st, $(head -c 200 "$o/err.gone")"
+
+	# a host built without the flag: a guest that traps dies on the unknown number, one that does not trap is unaffected
+	st=0
+	bound "$o/plain/ppcg_host" $dl "$o/guest" > /dev/null 2> "$o/err.plain" || st=$?
+	[ "$st" = 70 ] && grep -q "unsupported guest syscall 1145176064 " "$o/err.plain" && ok "ppc: a host without the flag dies on the bridge number" \
+		|| bad "ppc: host without the flag: status $st, $(head -c 200 "$o/err.plain")"
+	# The table's numbers are the bridge's only once a library with the table's install name and its hash is loaded. Without
+	# that, a raw trap is the death of an unsupported number, a library under the install name needs a hash, and a stub of the
+	# table anywhere else (the main program) is refused: none of them is a call that nobody checked.
+	printf 'int main(void) { register long r0 __asm__("r0") = 0x44420000; __asm__ volatile("sc\\n\\tnop" : : "r"(r0) : "memory"); return 0; }\n' > "$o/rawtrap.c"
+	"$T-gcc" -O2 -ffreestanding -fno-builtin -nostdinc -c -o "$o/rawtrap.o" "$o/rawtrap.c"
+	"$T-ld" -arch ppc -macosx_version_min 10.6 -e start -pagezero_size "$PZ" -o "$o/rawtrap" "$o/crt.o" "$o/rawtrap.o"
+	st=0
+	bound "$H" "$o/rawtrap" > /dev/null 2> "$o/err.raw" || st=$?
+	[ "$st" = 70 ] && grep -q "unsupported guest syscall 1145176064 " "$o/err.raw" && ok "ppc: a raw bridge number before any stub was verified dies as an unsupported number" \
+		|| bad "ppc: raw bridge number: status $st, $(head -c 200 "$o/err.raw")"
+	sed '/^\t\.data/,$d' "$o/stub.s" > "$o/stub_nohash.s"
+	"$T-as" -arch ppc -o "$o/stub_nohash.o" "$o/stub_nohash.s"
+	"$T-ld" -arch ppc -dylib -macosx_version_min 10.6 -install_name /usr/lib/libtrivial.dylib -o "$o/libtrivial_nohash.dylib" "$o/stub_nohash.o"
+	st=0
+	bound "$H" --dylib /usr/lib/libtrivial.dylib="$o/libtrivial_nohash.dylib" "$o/guest" > /dev/null 2> "$o/err.nohash" || st=$?
+	[ "$st" = 70 ] && grep -q "install name and no hash" "$o/err.nohash" && ok "ppc: a library under the table's install name without a hash exits 70" \
+		|| bad "ppc: library without a hash: status $st, $(head -c 200 "$o/err.nohash")"
+	"$T-ld" -arch ppc -dylib -macosx_version_min 10.6 -install_name /usr/lib/libother.dylib -o "$o/libother.dylib" "$o/stub.o"
+	"$T-ld" -arch ppc -macosx_version_min 10.6 -e start -pagezero_size "$PZ" -o "$o/guest_other" "$o/crt.o" "$o/guest.o" "$o/libother.dylib"
+	st=0
+	bound "$H" --dylib /usr/lib/libother.dylib="$o/libother.dylib" "$o/guest_other" > /dev/null 2> "$o/err.other" || st=$?
+	[ "$st" = 70 ] && grep -q "outside a library of its install name" "$o/err.other" && ok "ppc: the table's stub under another install name exits 70" \
+		|| bad "ppc: the table's stub under another name: status $st, $(head -c 200 "$o/err.other")"
+	{ printf '\t.data\n\t.globl\t___dh_abi_hash\n___dh_abi_hash:\n\t.byte\t'; head -1 "$DUMP" | cut -d' ' -f2 | sed 's/\(..\)/0x\1, /g; s/, $//'; } > "$o/main_hash.s"
+	"$T-as" -arch ppc -o "$o/main_hash.o" "$o/main_hash.s"
+	"$T-ld" -arch ppc -macosx_version_min 10.6 -e start -pagezero_size "$PZ" -o "$o/guest_own" "$o/crt.o" "$o/guest.o" "$o/main_hash.o" "$o/libtrivial.dylib"
+	python3 -I - "$o/main_hash.s" "$o/main_other.s" <<'PY' # the last byte of the hash is another
+import re, sys
+t = open(sys.argv[1]).read()
+m = list(re.finditer(r"0x([0-9a-f]{2})(?!.*0x)", t, re.S))[-1]
+open(sys.argv[2], "w").write(t[:m.start(1)] + "%02x" % (int(m.group(1), 16) ^ 1) + t[m.end(1):])
+PY
+	"$T-as" -arch ppc -o "$o/main_other.o" "$o/main_other.s"
+	"$T-ld" -arch ppc -macosx_version_min 10.6 -e start -pagezero_size "$PZ" -o "$o/guest_otherhash" "$o/crt.o" "$o/guest.o" "$o/main_other.o" "$o/libtrivial.dylib"
+	st=0
+	bound "$H" $dl "$o/guest_otherhash" > /dev/null 2> "$o/err.otherhash" || st=$?
+	[ "$st" = 70 ] && grep -q "outside a library of its install name" "$o/err.otherhash" && ok "ppc: a main program that carries another table's hash exits 70 too" \
+		|| bad "ppc: main program with another hash: status $st, $(head -c 200 "$o/err.otherhash")"
+	st=0
+	bound "$H" $dl "$o/guest_own" > /dev/null 2> "$o/err.own" || st=$?
+	[ "$st" = 70 ] && grep -q "outside a library of its install name" "$o/err.own" && ok "ppc: a main program that carries the table's hash exits 70, with the real library loaded too" \
+		|| bad "ppc: main program with the table's hash: status $st, $(head -c 200 "$o/err.own")"
+	st=0
+	bound "$o/plain/ppcg_host" "$o/notrap" > /dev/null 2> "$o/err.notrap" || st=$?
+	[ "$st" = 0 ] && ok "ppc: a host without the flag runs a guest that does not trap" || bad "ppc: notrap guest on the plain host: status $st"
+}
