@@ -227,9 +227,10 @@ for s in "${SECTIONS[@]}"; do
 		mut win_test $W "events: a FRAME changes the clamp" 'if (j->frame) dhq_frame(&w->evq, j->fw, j->fh);' 'if (j->frame) (void)0;'
 		mut win_test $W "screen: the fixed offscreen screen" '1440, 900, 100, 60000,' '1440, 900, 100, 60,'
 		mut win_test $W "present: a present with notify gets its present-done" 'if (f.notify && dhq_done' 'if (0 && f.notify && dhq_done'
-		mut win_test $W "present: a frame with a size past the maximum" '	case DHW_TAKEN: break;' '	case DHW_TAKEN: case DHW_BAD: break;'
+		mut win_test $W "present: a frame with a size past the maximum" '(%u so far)\n", w->conn_id, w->handle, w->bad_frames);
+		return;' '(%u so far)\n", w->conn_id, w->handle, w->bad_frames);'
 		mut win_test $W "events: an event rings the guest's doorbell" 'if (n > 0) dh_bell_ring(w->guest_bell);' '(void)n;'
-		mut win_test $W "queue: a second one on the connection" '.has_queue = queue_exists(q->conn_id)' '.has_queue = 0'
+		mut win_test $W "queue: a second one on the connection" '.has_queue = queue_exists(q->conn_id)' '.has_queue = queue_exists(q->conn_id) & 0'
 		mut win_life $W "stream: 20,000 events" '	dh_bell_wait(w->bell.rx, 0); // take the message first. Whatever it says, look again: DH_OK only means something came
 	pump(w);' '	pump(w);
 	usleep(3000);
@@ -283,9 +284,8 @@ typedef struct { dh_win'
 		W=dh_window_draw.c
 		mut win_draw $W "draw: released with no doorbell, the retry draws the frame" '		*retry_ms = x->backoff_ms;
 		return DHW_DRAW_RETRY;' '		return DHW_DRAW_DONE;'
-		mut win_draw $W "draw: a present with a rect changes only the rect" '	dhd_contents_set(x->d, s);
-' ''
-		mut win_draw $W "draw: a frame is drawn at its size" 'dhd_draw(x->d, f, &r);' 'dhd_draw(x->d, NULL, &r);'
+		mut win_draw $W "draw: a present with a rect changes only the rect" '	dhd_contents_set(x->d, s);' '	(void)x;'
+		mut win_draw $W "draw: a frame is drawn at its size" 'dhd_draw(x->d, f, &r);' 'dhd_draw(x->d, f ? NULL : NULL, &r);'
 		mutasan win_draw dh_window.c "a retry timer without a reference (use after free)" 'if (go) { w->retry_armed = 1; hold(w); }' 'if (go) { w->retry_armed = 1; }' '	pump(w);
 	put(w);
 }

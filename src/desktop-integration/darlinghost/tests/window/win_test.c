@@ -7,8 +7,8 @@ typedef struct { const char *name; dhw_create_body b; int32_t want; } badrow;
 
 static void test_open(void) {
 	uint32_t p0 = nports(); G g;
-	int32_t st = gopen(&g, 1, FOFF, 0, wb(800, 600, 1024, 768));
-	CHECK("open: status, handle and the rounded region size", st == DH_OK && g.handle && g.region_bytes == dh_region_round(dhw_region_bytes(1024, 768)));
+	int32_t st = gopen(&g, 1, FOFF, 0, wb(800, 600, 1000, 700)); // 2,838,784 bytes: not a multiple of the region unit
+	CHECK("open: status, handle and the rounded region size", st == DH_OK && g.handle && dhw_region_bytes(1000, 700) % DH_REGION_UNIT && g.region_bytes == dh_region_round(dhw_region_bytes(1000, 700)));
 	CHECK("open: the bytes charged are the rounded size", mc_reserved() == g.region_bytes);
 	CHECK("open: the region starts empty: lock, head, tail", g.reg->lock == 0 && g.reg->head == 0 && g.reg->tail == 0 && g.reg->w == 0);
 	mach_port_limits_t l = { 0 }; mach_msg_type_number_t cnt = MACH_PORT_LIMITS_INFO_COUNT;

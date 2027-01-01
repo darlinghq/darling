@@ -231,6 +231,9 @@ static int32_t win_open(dh_chan *ch, const dh_req *q, dh_rsp *r, void **state) {
 		if ((st = w->seam->open(&sc, &w->draw))) goto fail;
 		seamed = 1;
 	}
+	r->body[2] = w->region.size; // all of w that open reads is read before the source has its handlers: they then own it
+	r->ports[0].name = w->region.entry; r->ports[0].disposition = MACH_MSG_TYPE_COPY_SEND;
+	r->ports[1].name = w->bell.tx; r->ports[1].disposition = MACH_MSG_TYPE_COPY_SEND;
 	w->q = dispatch_queue_create("dh-window", DISPATCH_QUEUE_SERIAL);
 	w->src = w->q ? dispatch_source_create(DISPATCH_SOURCE_TYPE_MACH_RECV, w->bell.rx, 0, w->q) : NULL;
 	if (!w->src) { st = DH_E_PROVIDER; goto fail; }
@@ -238,13 +241,10 @@ static int32_t win_open(dh_chan *ch, const dh_req *q, dh_rsp *r, void **state) {
 	dispatch_set_context(w->src, w);
 	dispatch_source_set_event_handler_f(w->src, on_bell);
 	dispatch_source_set_cancel_handler_f(w->src, on_cancel);
-	dispatch_resume(w->src);
-	r->body[2] = w->region.size;
-	r->ports[0].name = w->region.entry; r->ports[0].disposition = MACH_MSG_TYPE_COPY_SEND;
-	r->ports[1].name = w->bell.tx; r->ports[1].disposition = MACH_MSG_TYPE_COPY_SEND;
 	atomic_fetch_add(&n_open, 1);
 	if (w->provider_mode & DH_MODE_TEST) fprintf(stderr, "dh-window: open conn=%u win=%u\n", w->conn_id, w->handle);
 	*state = w;
+	dispatch_resume(w->src);
 	return DH_OK;
 fail:
 	if (seamed && w->seam->close) w->seam->close(w->draw);
