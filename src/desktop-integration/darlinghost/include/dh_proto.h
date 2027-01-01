@@ -73,7 +73,8 @@ static const dh_msg_schema dh_schema[] = {
 	{ DH_MSG_PING_REPLY, DH_PORT_REPLY, sizeof(dh_msg_ping_reply), 0, 0 },
 };
 
-// NULL for an unknown id, which the provider rejects like any schema mismatch.
+// NULL for an unknown id, which the provider rejects like any schema mismatch. That ends the sender's connection, so a client never sends an id
+// or a size that the connected provider may lack: every change of ids or sizes needs a new DH_API_VERSION.
 static inline const dh_msg_schema *dh_schema_find(int32_t id) {
 	for (uint32_t i = 0; i < sizeof(dh_schema) / sizeof(dh_schema[0]); i++)
 		if (dh_schema[i].id == id) return &dh_schema[i];

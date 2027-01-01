@@ -157,35 +157,36 @@ static void open_chan(dh_chan_owner *o, const dh_channel_ops *k, const dh_req *q
 	if (answer(h, &r) && !st) start_close(ch); // nobody knows the handle
 }
 
-void dh_chan_request(dh_chan_owner *o, mach_msg_header_t *h)
+int dh_chan_request(dh_chan_owner *o, mach_msg_header_t *h)
 {
 	const dh_msg_schema *s = dh_chan_schema(h->msgh_id);
 	const dh_channel_ops *k = NULL;
 	for (int i = 0; kinds[i] && !k; i++) if (h->msgh_id >= kinds[i]->first_id && h->msgh_id <= kinds[i]->last_id) k = kinds[i];
-	if (!s || !k) return;
+	if (!s || !k) return -1;
 	mach_port_t ports[DH_CHAN_MAX_DESC]; int bad = 0;
 	const mach_msg_port_descriptor_t *d = (const void *)((const char *)(h + 1) + sizeof(mach_msg_body_t));
 	for (uint32_t i = 0; i < s->n_desc; i++) {
-		if (d[i].type != MACH_MSG_PORT_DESCRIPTOR || d[i].disposition != MACH_MSG_TYPE_PORT_SEND) return; // hostile, like a wrong size: no reply
+		if (d[i].type != MACH_MSG_PORT_DESCRIPTOR || d[i].disposition != MACH_MSG_TYPE_PORT_SEND) return -1; // hostile, like a wrong size: no reply
 		bad |= !dh_foreign_right(d[i].name); ports[i] = d[i].name; // a port of ours, such as the sender's own connection port, would keep itself alive
 	}
 	uint32_t at = (uint32_t)sizeof *h + desc_bytes(s), handle = 0;
 	dh_req q = { h->msgh_id, o->id, o->flags | (mode & DH_MODE_OFFSCREEN ? DH_OFFSCREEN : 0), mode, (const char *)h + at, s->size - at, s->n_desc, ports };
 	dh_rsp r = { .body = { (uint32_t)DH_E_INVAL } };
-	if (bad) { answer(h, &r); return; }
-	if (q.id == k->open_id) { open_chan(o, k, &q, h); return; }
+	if (bad) { answer(h, &r); return 0; }
+	if (q.id == k->open_id) { open_chan(o, k, &q, h); return 0; }
 	memcpy(&handle, q.body, sizeof handle);
 	struct dh_chan *ch = find(o, k, handle);
-	if (!ch) { r.body[0] = (uint32_t)DH_E_HANDLE; answer(h, &r); return; }
+	if (!ch) { r.body[0] = (uint32_t)DH_E_HANDLE; answer(h, &r); return 0; }
 	r.body[0] = DH_OK;
-	if (q.id == k->destroy_id) { start_close(ch); answer(h, &r); return; } // answered at once, the shutdown goes on
+	if (q.id == k->destroy_id) { start_close(ch); answer(h, &r); return 0; } // answered at once, the shutdown goes on
 	ch->req = h; ch->in_call = 1; ch->taken = 0;
 	int32_t st = k->control(ch, ch->state, &q, &r);
 	ch->req = NULL; ch->in_call = 0;
 	if (!st || ch->taken) h->msgh_bits &= ~MACH_MSGH_BITS_COMPLEX;
-	if (ch->taken) return;
+	if (ch->taken) return 0;
 	r.body[0] = (uint32_t)st;
 	answer(h, &r);
+	return 0;
 }
 
 void dh_chan_close_all(dh_chan_owner *o)

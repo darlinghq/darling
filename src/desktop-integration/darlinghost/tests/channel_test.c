@@ -316,15 +316,20 @@ static int logcount(const char *what)
 	for (char *p = b; (p = strstr(p, what)); p++) k++;
 	return k;
 }
-// One message that fails the schema, on a connection of its own with one open channel. 0 if it got no reply and the connection ended and its channel closed.
+// After a malformed message on c, whose one open channel is h: 0 if the connection ended and its channel closed. k0, n0: closes and conns before.
+static int ended(conn_t *c, uint32_t h, int k0, int n0)
+{
+	int bad = !h || wait_stat("closes", k0 + 1) != k0 + 1 || wait_stat("conns", n0 - 1) != n0 - 1;
+	bad += ctl(c->conn, h, TK_ECHO, 0) != NONE; // the port is gone
+	mach_port_deallocate(T, c->conn); freeport(c->cp); return bad;
+}
+// One message that fails the schema, on a connection of its own with one open channel. 0 if it got no reply and ended the connection.
 static int malformed(int32_t id, uint32_t size, int complex, int ndesc)
 {
 	conn_t c = dial(); uint32_t h = open1(c.conn, 0); int k0 = stat1("closes"), n0 = val("conns");
 	set_req(R1, ndesc > 1 ? R2 : MACH_PORT_NULL); B.open.b.msgh_descriptor_count = ndesc;
 	int bad = rpc(c.conn, id, size, complex) != NOTICE; if (complex) drop_rights();
-	bad += !h || wait_stat("closes", k0 + 1) != k0 + 1 || wait_stat("conns", n0 - 1) != n0 - 1;
-	bad += ctl(c.conn, h, TK_ECHO, 0) != NONE; // the port is gone
-	mach_port_deallocate(T, c.conn); freeport(c.cp); return bad;
+	return bad + ended(&c, h, k0, n0);
 }
 
 static void t_rights(void)
@@ -338,8 +343,7 @@ static void t_rights(void)
 		int32_t st = rpc(a.conn, TK_BASE + (c ? TK_PORTS : TK_OPEN), c ? sizeof(tk_ports) : OPEN_SIZE, 1);
 		snprintf(n, sizeof n, "%s right in %s: refused, full-size reply without rights", k[i].what, c ? "a control request" : "an open"); expect(n, st == DH_E_INVAL ? rights() : 5000 + st, 0); drop_rights();
 	}
-	int bad = 0; for (int i = 0; i < rounds; i++) { set_req(R1, recv_right()); B.open.d[1].disposition = MACH_MSG_TYPE_MOVE_RECEIVE; bad += rpc(a.conn, TK_BASE + TK_OPEN, OPEN_SIZE, 1) != NOTICE; }
-	expect("receive right in an open: dropped without a reply", bad, 0); bad = 0;
+	int bad = 0;
 	for (int i = 0; i < rounds; i++) { bad += ports(a.conn, i % 2 ? h + 1000 : 0, 0, 0, 0) != DH_E_HANDLE || rights(); drop_rights(); }
 	expect("rights with an unknown handle: refused, no rights back", bad, 0); bad = 0;
 	memset(&B, 0, sizeof B); expect("open on the service port: dropped without a reply", rpc(svc, TK_BASE + TK_CTL, sizeof(tk_ctl), 0), NOTICE);
@@ -388,27 +392,38 @@ static void t_plain_reply(void)
 	expect("plain send right as reply port: the channel lives on, rights released, back to the baseline", alive + back(1), 0); hangup(&a);
 }
 
-// A descriptor of another type at the row's size and count: the size check passes, the type check must drop it. t: 0 open with two out-of-line port arrays,
-// 1 control with rights, the same, 2 open with a port and then an array.
-static int ool_case(conn_t *a, int t)
+// Malformed in a way the size and count do not show, each on a connection of its own, which must end. t: 0 open with two out-of-line port arrays, 1 control
+// with rights, the same, 2 open with a port and then an array, 3 open with a receive right,
+// 4 a message larger than the provider's buffer.
+static int odd_case(int t)
 {
-	mach_port_t two[2] = { R1, R2 }; int o0 = stat1("opens"), c0 = val("controls"), bad = 0;
+	mach_port_t two[2] = { R1, R2 }; int bad = 0; static struct { mach_msg_header_t h; char b[8192]; } big;
 	for (int i = 0; i < rounds; i++) {
+		conn_t c = dial(); uint32_t h = open1(c.conn, 0); int k0 = stat1("closes"), n0 = val("conns"), o0 = val("opens"), c0 = val("controls");
 		memset(&B, 0, sizeof B); B.open.b.msgh_descriptor_count = 2;
 		mach_msg_ool_ports_descriptor_t o = { .address = two, .count = 2, .copy = MACH_MSG_VIRTUAL_COPY, .disposition = MACH_MSG_TYPE_COPY_SEND, .type = MACH_MSG_OOL_PORTS_DESCRIPTOR };
 		if (t == 2) B.open.d[0] = (mach_msg_port_descriptor_t){ .name = R1, .disposition = MACH_MSG_TYPE_COPY_SEND, .type = MACH_MSG_PORT_DESCRIPTOR };
 		for (int j = t == 2; j < 2; j++) memcpy((char *)B.open.d + j * (t == 2 ? 12 : 16), &o, sizeof o);
-		bad += rpc(a->conn, TK_BASE + (t == 1 ? TK_PORTS : TK_OPEN), t == 1 ? sizeof(tk_ports) : OPEN_SIZE, 1) != NOTICE;
+		if (t == 3) { set_req(R1, recv_right()); B.open.d[1].disposition = MACH_MSG_TYPE_MOVE_RECEIVE; }
+		if (t < 4) bad += rpc(c.conn, TK_BASE + (t == 1 ? TK_PORTS : TK_OPEN), t == 1 ? sizeof(tk_ports) : OPEN_SIZE, 1) != NOTICE;
+		else {
+			mach_port_t rp = recv_right(); big.h = (mach_msg_header_t){ MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, MACH_MSG_TYPE_MAKE_SEND_ONCE), sizeof big, c.conn, rp, 0, TK_BASE + TK_CTL };
+			bad += mach_msg(&big.h, MACH_SEND_MSG | MACH_SEND_TIMEOUT, sizeof big, 0, 0, 20000, 0) != 0 || answer(rp, 0, 20000) != NOTICE; drop_recv(rp);
+		}
+		bad += ended(&c, h, k0, n0) + (stat1("opens") != o0) + (val("controls") != c0);
 	}
-	return bad + (stat1("opens") != o0) + (val("controls") != c0);
+	return bad;
 }
-static void t_ool(void)
+static void t_odd(void)
 {
-	conn_t a = dial(); rebase();
-	expect("open with out-of-line port arrays as descriptors, at the row's size: dropped without a reply", ool_case(&a, 0), 0);
-	expect("control with out-of-line port arrays as descriptors, at the row's size: dropped without a reply", ool_case(&a, 1), 0);
-	expect("open with a port and then an out-of-line port array, at the row's size: dropped, back to the baseline", ool_case(&a, 2) + back(1), 0);
-	hangup(&a);
+	conn_t other = dial(); rebase(); uint32_t ho = open1(other.conn, 0);
+	expect("open with out-of-line port arrays as descriptors, at the row's size: no reply, the connection ends", odd_case(0), 0);
+	expect("control with out-of-line port arrays as descriptors, at the row's size: no reply, the connection ends", odd_case(1), 0);
+	expect("open with a port and then an out-of-line port array, at the row's size: no reply, the connection ends", odd_case(2), 0);
+	expect("receive right in an open: no reply, the connection ends", odd_case(3), 0);
+	expect("a message larger than the provider's buffer: no reply, the connection ends", odd_case(4), 0);
+	expect("another client's channel lives on, back to the baseline", ctl(other.conn, ho, TK_ECHO, 0) + destroy(other.conn, ho) + back(1), 0);
+	hangup(&other);
 }
 
 // Client processes that die while something keeps their ports alive.
@@ -727,7 +742,7 @@ int main(int argc, char **argv)
 	uint32_t pv = provider_pidversion(); expect("the test provider is up", pv != 0 && stats(), 1);
 	if (!pv) on_kill(0);
 	for (int i = 0; i < 20 && strcmp(mode, "last"); i++) { conn_t c = dial(); destroy(c.conn, open1(c.conn, 0)); hangup(&c); } // warm-up
-	if (!strcmp(mode, "core")) { t_flags("a --test", DH_MODE_TEST | DH_MODE_OFFSCREEN); t_basic(); t_late(); t_undelivered(); t_rights(); t_plain_reply(); t_ool(); t_pinned(); t_teardown(); }
+	if (!strcmp(mode, "core")) { t_flags("a --test", DH_MODE_TEST | DH_MODE_OFFSCREEN); t_basic(); t_late(); t_undelivered(); t_rights(); t_plain_reply(); t_odd(); t_pinned(); t_teardown(); }
 	else if (!strcmp(mode, "caps")) t_caps(); else if (!strcmp(mode, "mem")) t_mem(); else if (!strcmp(mode, "call")) t_call(pv); else if (!strcmp(mode, "last")) t_last();
 	else if (!strcmp(mode, "plain")) t_flags("a plain", 0); else if (!strcmp(mode, "offscreen")) t_flags("an --offscreen", DH_MODE_OFFSCREEN); else return on_kill(0), 2;
 	if (prov > 0) { int st = 0, alive = waitpid(prov, &st, WNOHANG) == 0; if (alive) { kill(prov, SIGKILL); waitpid(prov, &st, 0); } prov = 0; expect("the provider lived through everything", alive, 1); }

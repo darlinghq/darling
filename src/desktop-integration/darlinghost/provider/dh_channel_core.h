@@ -14,7 +14,9 @@ typedef struct { uint32_t id, flags, n; uint64_t bytes; } dh_chan_owner;
 // dh_channel.c. All on the control queue.
 int dh_chan_init(uint32_t provider_mode, uint64_t mem_cap, uint64_t conn_mem_cap); // 0, or -1 if a kind's rows are wrong (logged)
 const dh_msg_schema *dh_chan_schema(int32_t id);           // the core's rows and every kind's
-void dh_chan_request(dh_chan_owner *o, mach_msg_header_t *h); // a schema-checked request; what it used is cleared in h, the caller destroys the rest
+// A schema-checked request. What it used is cleared in h, the caller destroys the rest. -1: malformed after all (a descriptor of another
+// type), nothing was done and the caller ends the connection.
+int dh_chan_request(dh_chan_owner *o, mach_msg_header_t *h);
 void dh_chan_close_all(dh_chan_owner *o);
 int dh_chan_stats(char *buf, size_t n, int hooks);
 

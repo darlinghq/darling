@@ -53,11 +53,12 @@ static int nports(void)
 typedef union { mach_msg_header_t h; char b[DH_REQUEST_MAX + sizeof(mach_msg_audit_trailer_t)]; } rcv_t;
 
 // One message or NULL. The audit trailer is requested so the sender's pid and pidversion can be read from it.
-static mach_msg_header_t *receive(rcv_t *m, mach_port_t port)
+static mach_msg_header_t *receive(rcv_t *m, mach_port_t port, int *too_large) // too_large: may be NULL
 {
 	kern_return_t kr = mach_msg(&m->h, MACH_RCV_MSG | MACH_RCV_TIMEOUT | MACH_RCV_TRAILER_TYPE(MACH_MSG_TRAILER_FORMAT_0) | MACH_RCV_TRAILER_ELEMENTS(MACH_RCV_TRAILER_AUDIT),
 	                            0, sizeof *m, port, 0, MACH_PORT_NULL);
-	return kr ? NULL : &m->h; // too large: the kernel already destroyed it
+	if (too_large) *too_large = kr == MACH_RCV_TOO_LARGE; // the kernel already destroyed it
+	return kr ? NULL : &m->h;
 }
 
 static const mach_msg_audit_trailer_t *trailer(const mach_msg_header_t *h) { return (const void *)((const char *)h + ((h->msgh_size + 3) & ~3u)); }
@@ -152,7 +153,7 @@ static void finish_cancel(struct conn *c)
 	if (c->psrc) dispatch_release(c->psrc);
 	if (c->client != MACH_PORT_NULL) drop_client(c); // before the notify port goes, so the cancelled request's right is still a live one
 	rcv_t m;
-	for (mach_msg_header_t *h; (h = receive(&m, c->notify)); ) mach_msg_destroy(h); // queued notices carry nothing more to release
+	for (mach_msg_header_t *h; (h = receive(&m, c->notify, NULL)); ) mach_msg_destroy(h); // queued notices carry nothing more to release
 	drop_port(c->port); drop_port(c->notify);
 	c->client = c->port = c->notify = MACH_PORT_NULL; // the names may be used again while channels are still closing
 	maybe_free(c);
@@ -172,19 +173,21 @@ static void teardown(struct conn *c, const char *reason)
 
 static void on_conn_msg(struct conn *c)
 {
-	rcv_t m; mach_msg_header_t *h = receive(&m, c->port);
+	rcv_t m; int big; mach_msg_header_t *h = receive(&m, c->port, &big);
+	if (big) teardown(c, "malformed message");
 	if (!h || c->dying) { if (h) mach_msg_destroy(h); return; }
 	if (!schema_ok(h, DH_PORT_CONNECTION)) { mach_msg_destroy(h); teardown(c, "malformed message"); return; } // a flood of them would cost every client
 	int disconnect = h->msgh_id == DH_MSG_DISCONNECT; // CONN_PING is dropped
-	if (h->msgh_id > DH_ID_CONN_LAST) dh_chan_request(&c->o, h);
+	int bad = h->msgh_id > DH_ID_CONN_LAST && dh_chan_request(&c->o, h);
 	mach_msg_destroy(h); // what is left; a reply right attached to a DISCONNECT or CONN_PING is destroyed, not answered
+	if (bad) teardown(c, "malformed message");
 	if (disconnect) teardown(c, "disconnect");
 }
 
 // Only the kernel can reach this port: no send right to it exists, only the send-once rights of our two requests.
 static void on_notify_msg(struct conn *c)
 {
-	rcv_t m; mach_msg_header_t *h = receive(&m, c->notify);
+	rcv_t m; mach_msg_header_t *h = receive(&m, c->notify, NULL);
 	if (!h) return;
 	const char *why = NULL;
 	switch (h->msgh_id) {
@@ -281,7 +284,7 @@ static void on_connect(mach_msg_header_t *h)
 
 static void on_service_msg(void)
 {
-	rcv_t m; mach_msg_header_t *h = receive(&m, service);
+	rcv_t m; mach_msg_header_t *h = receive(&m, service, NULL);
 	if (!h) return;
 	if (!schema_ok(h, DH_PORT_SERVICE)) { mach_msg_destroy(h); return; }
 	if (h->msgh_id == DH_MSG_PING) {
