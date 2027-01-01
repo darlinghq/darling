@@ -327,6 +327,13 @@ static UInt32 suspendResumeMessageOf(EventRef event, UInt32 kind)
 	return message;
 }
 
+// The time an event was made, in ticks: the `when` of its record, however long it waited in the queue. A program tells a click from a
+// longer press by the two events' times.
+static UInt32 ticksOf(EventRef event)
+{
+	return (UInt32) (GetEventTime(event) * 60);
+}
+
 // Fills the record for the event, if it has a classic form
 static bool recordOf(EventRef event, EventRecord* record)
 {
@@ -334,7 +341,7 @@ static bool recordOf(EventRef event, EventRecord* record)
 	UInt32 kind = GetEventKind(event);
 
 	memset(record, 0, sizeof(*record));
-	record->when = TickCount();
+	record->when = ticksOf(event);
 	record->where = globalMouse();
 	record->modifiers = currentModifiers();
 
@@ -493,7 +500,7 @@ Boolean ConvertEventRefToEventRecord(EventRef inEvent, EventRecord* outEvent)
 		record.where = globalMouse();
 		converted = true;
 	}
-	record.when = (UInt32) (GetEventTime(inEvent) * 60 + 0.5);   // in ticks
+	record.when = ticksOf(inEvent);
 	*outEvent = record;
 	return converted;
 }

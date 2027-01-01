@@ -67,7 +67,7 @@ static UITableView *tableOf(UIView *view)
 
 /* QUIRK: the font sizes of the two labels in each cell style (Default, Value1, Value2, Subtitle), first for the Pad
  * idiom, then for the Mac idiom. Not documented. Evidence: black-box observation in Mac Catalyst processes on macOS
- * 26.7.3 (tier 2). Test: tests/src/uikit_mac_idiom.m */
+ * 26.7.3 (tier 2). GUESS: on iOS as for the Pad idiom. Test: tests/src/uikit_mac_idiom.m */
 static UIFont *labelFontOfCell(UITableViewCellStyle style, BOOL detail)
 {
 	static const CGFloat sizes[2][4][2] = { { { 17, 17 }, { 17, 17 }, { 13, 13 }, { 17, 15 } },
@@ -867,8 +867,12 @@ enum UITableRowState {
 	_sectionHeaderHeight = _sectionFooterHeight = UITableViewAutomaticDimension;
 	_separatorStyle = UITableViewCellSeparatorStyleSingleLine;
 	_separatorColor = [UIColor colorWithWhite:0.78 alpha:1];
-	/* Zero, as observed for a new table under Mac Catalyst on macOS 27.3. */
-	_separatorInset = style == UITableViewStyleInsetGrouped ? UIEdgeInsetsMake(0, 20, 0, 0) : UIEdgeInsetsZero;
+	/* Zero, as observed for a new table under Mac Catalyst on macOS 27.3.  Separators don't reach the edge on iOS
+	 * (documentation of separatorInset), where the default is 15 (https://cnblogs.com/Zev_Fung/p/5650922.html).
+	 * GUESS: that source is of iOS 7 and later; the default of recent versions was not looked up.
+	 * GUESS: the inset grouped style, which is newer than that source, has 20 on iOS too. */
+	_separatorInset = style == UITableViewStyleInsetGrouped ? UIEdgeInsetsMake(0, 20, 0, 0)
+	                : _UIKitIsIOS() ? UIEdgeInsetsMake(0, 15, 0, 0) : UIEdgeInsetsZero;
 	if (!_UIKitIsIOS())
 		[self setLayoutMargins:UIEdgeInsetsZero];
 	_allowsSelection = YES;
@@ -2151,10 +2155,13 @@ static NSIndexSet *rowsOfSection(NSArray<NSIndexPath *> *paths, NSInteger sectio
 	BOOL multiple = _editing ? [self allowsMultipleSelectionDuringEditing] : _allowsMultipleSelection;
 	if (_editing && !multiple && !_allowsSelectionDuringEditing)
 		return;
+	/* On iOS a tap adds a row to a multiple selection or takes it away, outside of editing too (documentation of
+	 * allowsMultipleSelection, which describes the Mac separately). */
+	BOOL toggles = multiple && (_editing || _UIKitIsIOS());
 	BOOL extends = [self _extendsSelectionWithModifiers:flags];
 	if (extends && (flags & UIKeyModifierShift)) {
 		[self _extendSelectionTo:path];
-	} else if ((extends || (_editing && multiple)) && [_selected containsObject:path]) {
+	} else if ((extends || toggles) && [_selected containsObject:path]) {
 		[self _userDeselect:path];
 		_anchor = _rangeEnd = path;
 	} else {
@@ -2165,14 +2172,16 @@ static NSIndexSet *rowsOfSection(NSArray<NSIndexPath *> *paths, NSInteger sectio
 		 * also where several rows can be selected (observed on macOS 26.7.3).
 		 * While editing, and for one-row selection of an unselected row,
 		 * only the other rows are deselected. */
-		if (!extends && !(_editing && multiple))
+		if (!extends && !toggles)
 			for (NSIndexPath *each in [_selected copy])
 				[self _userDeselect:each];
 		[self _select:path];
 		_anchor = _rangeEnd = path;
 		[self _didSelect:path];
 		if (!extends) {
+			/* Extending a selection is no primary action. */
 			if ([delegate respondsToSelector:@selector(tableView:performPrimaryActionForRowAtIndexPath:)] && !_editing
+			    && (!toggles || [_selected count] == 1)
 			    && (![delegate respondsToSelector:@selector(tableView:canPerformPrimaryActionForRowAtIndexPath:)]
 			        || [delegate tableView:self canPerformPrimaryActionForRowAtIndexPath:path]))
 				[delegate tableView:self performPrimaryActionForRowAtIndexPath:path];
