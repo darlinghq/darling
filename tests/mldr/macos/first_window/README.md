@@ -14,10 +14,14 @@ click, close it and check the guest's status. `make_root.sh` makes a fresh root 
   programs, no signals to others, no Mach services of the Mac.
 - The host provider and dh-run stand outside the sandbox, so what the provider accepts from a guest is part of the wall.
 - The guest gets a short list of variables and nothing of the caller's environment (`--env` adds one), no open files but input, output and
-  errors, and with `--no-window` pipes for these. It runs in a session of its own, without a terminal, and cannot leave it, so the
-  limits for memory and time hold for its children too. Ctrl-C ends the script, and the script ends the session.
+  errors, and with `--no-window` pipes for these. It runs in a session of its own, without a terminal, and can neither leave it nor make a
+  child. A watcher in another session ends it above the limits for memory and time, and when the script is gone; the guest starts only when
+  the watcher is there. Ctrl-C ends the script, and the script ends the session.
+- The guest's libSystem normally tries the layout of Mach messages in a child. `first_window.sh` lets a program that does nothing try it once for
+  each libSystem and build of macOS, notes that in the engines folder, and tells the guest with two variables that it was done.
 - An earlier guest could write in its root. The script stops when a folder it needs there is a link, and does its own work in the root under a
-  profile that lets it write nowhere else. Two starts in one root at the same time are not tested.
+  profile that lets it write nowhere else. A path to the
+  guest that leads out of the root over a link is refused. Two starts in one root at the same time are not tested.
 - With `--network` only IP is open, no unix socket; names of hosts are looked up through one, so a guest finds none. Apple events are
   refused by the profile but have no row in the test.
 - `escape.c` tries all this by direct system calls. Without the profile the tries reach the outside, with it they are refused.

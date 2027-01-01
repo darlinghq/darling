@@ -2,18 +2,21 @@
 // Host tool of first_window.sh: looks at the windows of ONE process, never at the rest of the screen.
 //   fw_win wait PID SECONDS      prints "ID X Y W H" of the first normal on-screen window of PID; exit 1 after SECONDS, 3 when PID is gone
 //   fw_win click PID ID X Y      left click at X,Y (points from the window's top left corner), sent to PID only, the pointer does not move
-//   fw_win session SID EXCEPT MB SECONDS   until the session SID is empty: when its processes but EXCEPT hold more than MB together, or after
+//   fw_win session SID EXCEPT MB SECONDS GO   writes "go" into the pipe GO when it watches, then until the session SID is empty: when its processes but EXCEPT hold more than MB together, or after
 //                                SECONDS (0: no limit), ends them all but EXCEPT; exit 4. A guest cannot leave its session (guest.sb).
+//                                It has a session of its own, so it outlives its caller's group, and then ends them all.
 //   fw_win end SID EXCEPT        ends what is left in the session
 //   fw_win pixel PNG FX FY       prints "R G B" (sRGB, 0 to 255) at the fraction FX,FY (0 to 1, from the top left) of a picture
 #include <ApplicationServices/ApplicationServices.h>
 #include <dlfcn.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <libproc.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 static long num(CFDictionaryRef d, CFStringRef k)
@@ -64,18 +67,25 @@ static int end_all(pid_t sid, pid_t except) // again and again, as a child may s
 	return 0;
 }
 
-static int watch(pid_t sid, pid_t except, unsigned long long mb, long seconds)
+static int watch(pid_t sid, pid_t except, unsigned long long mb, long seconds, const char *go)
 {
-	unsigned long long b;
+	unsigned long long b, t0 = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+	pid_t script = getppid();
 	int seen = 0;
-	for (long i = 0;; i++, usleep(50000)) {
+	setsid();
+	for (int fd = -1, i = 0; fd < 0 && i < 1000; i++, usleep(10000)) // the guest waits for this, so it never runs without a watcher
+		if ((fd = open(go, O_WRONLY | O_NONBLOCK)) >= 0) { if (write(fd, "go\n", 3) != 3) return 2; close(fd); }
+	for (;; usleep(50000)) {
+		double t = (double)(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - t0) / 1e9;
 		int n = session(sid, except, 0, &b);
 		seen |= n > 0;
-		if (!n && (seen || i > 200)) return 0;
-		if (b >> 20 <= mb && (!seconds || i < seconds * 20)) continue;
-		end_all(sid, except);
+		if (!n && (seen || t > 10)) return 0;
+		if (getppid() != script) return end_all(sid, 0), 4;
+		if (b >> 20 <= mb && (!seconds || t < (double)seconds)) continue;
 		if (b >> 20 > mb) printf("FAIL: MEMORY: the guest held %llu MB, more than the %llu MB allowed, and was ended\n", b >> 20, mb);
 		else printf("FAIL: LIMIT: the guest did not end within %ld s and was ended\n", seconds);
+		fflush(stdout); // before the end: the script reads this as soon as the guest is gone
+		end_all(sid, except);
 		return 4;
 	}
 }
@@ -108,8 +118,8 @@ int main(int argc, char **argv)
 		}
 		return 1;
 	}
-	if (argc == 6 && !strcmp(argv[1], "session") && atoi(argv[2]) > 1 && atol(argv[4]) > 0 && atol(argv[5]) >= 0)
-		return watch((pid_t)atoi(argv[2]), (pid_t)atoi(argv[3]), (unsigned long long)atol(argv[4]), atol(argv[5]));
+	if (argc == 7 && !strcmp(argv[1], "session") && atoi(argv[2]) > 1 && atol(argv[4]) > 0 && atol(argv[5]) >= 0)
+		return watch((pid_t)atoi(argv[2]), (pid_t)atoi(argv[3]), (unsigned long long)atol(argv[4]), atol(argv[5]), argv[6]);
 	if (argc == 4 && !strcmp(argv[1], "end") && atoi(argv[2]) > 1) return end_all((pid_t)atoi(argv[2]), (pid_t)atoi(argv[3]));
 	if (argc == 6 && !strcmp(argv[1], "click")) {
 		long pid = atol(argv[2]), want = atol(argv[3]);

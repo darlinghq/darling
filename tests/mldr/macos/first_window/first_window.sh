@@ -7,7 +7,8 @@
 #   rung 1:  first_window.sh --bin DIR --click GUEST
 #   rung 6:  first_window.sh --click --colour 0,128,255 FirstWindow.app
 #     --bin DIR       folder with dh-run and dh-provider (default: bin beside this folder)
-#     --root DIR      the guest's root, with usr/lib and System/Library/Frameworks (default: root beside this folder)
+#     --root DIR      the guest's root, with usr/lib and System/Library/Frameworks (no default: a guest writes in it;
+#                     a folder with a file .not-for-guests, such as the one all roots are copied from, is refused)
 #     --dmac FILE, --engines DIR   (defaults: dmac in this folder; launcher and dyld of the launch lane)
 #     --wait N        seconds to wait for the window (120: the first start from a fresh root takes 14 to 28 s, because macOS
 #                     looks at every new library; the next one takes 2 s)
@@ -32,8 +33,8 @@
 # Exit: 0 all asked-for things happened, 1 no, 2 usage.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
-BIN="$HERE/../bin" ROOT="$HERE/../root" DMAC="$HERE/dmac" ENG="${ENGINES:-$HERE/../../../../build-macos}" WAIT=120 KEEP=5 COLOUR="" CLICK=0 CLOSE=0 VCH=1 SBX=1 NET=0 MEM=4096 EMU=0 NOWIN=0 LIMIT=60 OUT="" FRONT=(--no-activate) LIBS=() ENVS=()
-usage() { echo "first_window: $1" >&2; sed -n '6,34s/^# *//p' "$0" >&2; exit 2; }
+BIN="$HERE/../bin" ROOT="" DMAC="$HERE/dmac" ENG="${ENGINES:-$HERE/../../../../build-macos}" WAIT=120 KEEP=5 COLOUR="" CLICK=0 CLOSE=0 VCH=1 SBX=1 NET=0 MEM=4096 EMU=0 NOWIN=0 LIMIT=60 OUT="" FRONT=(--no-activate) LIBS=() ENVS=()
+usage() { echo "first_window: $1" >&2; sed -n '6,35s/^# *//p' "$0" >&2; exit 2; }
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--click) CLICK=1; shift; continue ;;
@@ -56,7 +57,9 @@ done
 case "$WAIT$KEEP$MEM$LIMIT" in *[!0-9]*) usage "--wait, --keep, --memory and --limit take whole numbers" ;; esac
 [ "${MEM:-0}" -gt 0 ] || usage "--memory must be above 0"
 [ "$NOWIN" = 1 ] || { [ -x "$BIN/dh-run" ] && [ -x "$BIN/dh-provider" ]; } || usage "--bin: no dh-run and dh-provider in '$BIN'"
+[ -n "$ROOT" ] || usage "--root is missing: a guest writes in its root, so make one for it with make_root.sh"
 [ -d "$ROOT" ] || usage "--root: no folder '$ROOT'"
+[ ! -e "$ROOT/.not-for-guests" ] || usage "--root: '$ROOT' is marked .not-for-guests, make a copy with make_root.sh"
 [ -e "$1" ] || usage "no guest '$1'"
 [ ! -L "${ROOT%/}" ] || usage "--root: '$ROOT' is a link"
 ROOT="$(cd "$ROOT" && pwd -P)"
@@ -79,11 +82,19 @@ real_dirs() { # BASE PATH: every step of PATH below BASE is a folder, or not the
 	done
 }
 in_root() { /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny file-write*)(allow file-write* (subpath (param "R")) (literal "/dev/null"))' -D "R=$ROOT" "$@"; }
-[ -x "$DMAC" ] && { [ "$EMU" = 1 ] || { [ -x "$ENG/dyld/out/test/launch" ] && [ -f "$ENG/dyld/out/dyld" ]; }; } || usage "dmac, or launcher and dyld under '$ENG', are missing"
+[ -x "$DMAC" ] && { if [ "$EMU" = 1 ]; then [ -x "$ENG/fex/fex_host" ] || [ -x "$ENG/ppc/build/ppcg_host" ]; else [ -x "$ENG/dyld/out/test/launch" ] && [ -f "$ENG/dyld/out/dyld" ]; fi; } ||
+	usage "dmac, or its engines under '$ENG', are missing"
 real() { (cd "$(dirname "$1")" && echo "$(pwd -P)/$(basename "$1")"); }
 DMAC="$(real "$DMAC")" ENG="$(cd "$ENG" && pwd -P)"
 START=("$DMAC" run --engines "$ENG"); [ "$EMU" = 1 ] || START+=(--root "$ROOT")
-GUEST="${1%/}"; shift; case "$(cd "$(dirname "$GUEST")" && pwd -P)/" in "$ROOT"/*) INROOT=1 ;; *) INROOT=0 ;; esac
+# The guest's real path, used from here on. A path that goes through the root and comes out of it goes over a link that an earlier guest may
+# have left: the copy would take a private file of the user into the root.
+GUEST="$(/usr/bin/perl -MCwd -e '
+	my ($root, $g) = @ARGV; $g = getcwd() . "/$g" if $g !~ m{^/}; my $real = Cwd::realpath($g) // exit 1; my ($p, $in) = ("", 0);
+	for (grep { length } split m{/}, $g) { $p .= "/$_"; my $r = Cwd::realpath($p) // exit 1; $in = 1 if "$r/" =~ m{^\Q$root\E/}; }
+	exit 3 if $in && "$real/" !~ m{^\Q$root\E/}; print $real' "$ROOT" "$1")"
+case $? in 0) ;; 3) echo "first_window: STOP: '$1' leads out of the root over a link, a guest may have planted it; nothing was copied" >&2; exit 2 ;; *) usage "no guest '$1'" ;; esac
+shift; case "$GUEST" in "$ROOT"/*) INROOT=1 ;; *) INROOT=0 ;; esac
 [ ${#LIBS[@]} = 0 ] || [ "$EMU" = 1 ] || usage "--libsystem and --dylib go with --emulated"
 for ((i = 1; i < ${#LIBS[@]}; i += 2)); do
 	f="${LIBS[i]}"; [ "${LIBS[i - 1]}" = --libsystem ] || f="${f#*=}"
@@ -130,14 +141,38 @@ if [ "$SBX" = 1 ]; then # dmac and the guest only: dh-run and the provider stay 
 	[ -f "$HERE/guest.sb" ] || usage "guest.sb is missing beside this script"
 	LIB=(); l=""; [ "$EMU" = 0 ] || l="$(otool -L "$ENG/ppc/build/ppcg_host" 2> /dev/null | sed -n 's|^[[:space:]]*\(/[^ ]*/libfmt[.0-9]*dylib\) .*|\1|p' | head -1)"
 	if [ -n "$l" ]; then r="$(/usr/bin/perl -MCwd -e 'print Cwd::realpath(shift)' "$l")"; LIB=(-D "ENGLIB=$r" -D "ENGLINK=$l" -D "ENGMID=$(dirname "$r")/$(basename "$l")"); fi
-	START=(/usr/bin/sandbox-exec -f "$HERE/guest.sb" -D "ROOT=$ROOT" -D "HOMEDIR=$SHOME" -D "TMP=$STMP" -D "ENG=$ENG" -D "DMAC=$DMAC" -D "NET=$NET" ${LIB[@]+"${LIB[@]}"} "${START[@]}")
+	CORE=("${START[@]}"); SB=(/usr/bin/sandbox-exec -f "$HERE/guest.sb" -D "ROOT=$ROOT" -D "HOMEDIR=$SHOME" -D "TMP=$STMP" -D "ENG=$ENG" -D "DMAC=$DMAC" -D "NET=$NET" ${LIB[@]+"${LIB[@]}"}); START=("${SB[@]}" -D FORK=0 "${CORE[@]}")
 fi
 # A session of its own, without a terminal: the guest cannot reach the shell outside, and Ctrl-C comes to this script alone, which ends dh-run.
 # No open files but input, output and errors. The environment is this list: the caller's may hold tokens and the way to an ssh agent.
 own_session() {
-	exec /usr/bin/env -i PATH=/usr/bin:/bin USER=guest LOGNAME=guest LANG="${LANG:-C}" HOME="$GHOME" CFFIXED_USER_HOME="$GHOME" TMPDIR="$GTMP" SCDontUseServer=1 ${ENVS[@]+"${ENVS[@]}"} \
-		/usr/bin/perl -MPOSIX -e 'POSIX::setsid() > 0 or die "setsid: $!\n"; POSIX::close($_) for 3 .. 255; exec @ARGV or die "exec: $!\n"' "$@"
+	exec /usr/bin/env -i PATH=/usr/bin:/bin USER=guest LOGNAME=guest LANG="${LANG:-C}" HOME="$GHOME" CFFIXED_USER_HOME="$GHOME" TMPDIR="$GTMP" SCDontUseServer=1 ${ENVS[@]+"${ENVS[@]}"} ${MACH[@]+"${MACH[@]}"} \
+		/usr/bin/perl -MPOSIX -MFcntl -e 'my $script = getppid(); POSIX::setsid() > 0 or die "setsid: $!\n";
+			sysopen my $g, shift, O_RDONLY | O_NONBLOCK or die "go: $!\n"; my $b; # wait for the watcher
+			until (sysread $g, $b, 1) { exit 75 if getppid() != $script; select undef, undef, undef, 0.01; }
+			opendir my $d, "/dev/fd" or die; POSIX::close($_) for grep { /^\d+$/ && $_ > 2 } readdir $d; exec @ARGV or die "exec: $!\n"' "$OUT/go" "$@"
 }
+watch() { # EXCEPT MB SECONDS: watches the session of $RUN from outside, as a guest can switch an alarm off
+	"$W" session "$RUN" "$1" "$2" "$3" "$OUT/go" > "$OUT/memory" & MP=$!
+}
+rm -f "$OUT/go"; mkfifo "$OUT/go" || exit 2
+# A guest may make no child, but its libSystem tries the layout of Mach messages in one, as a wrong layout ends the process. So a program that
+# does nothing tries it first, once for each libSystem and each build of macOS, and the real guest is told that it was done.
+MACH=()
+if [ "$SBX" = 1 ] && [ "$EMU" = 0 ] && [ -f "$ROOT/usr/lib/libSystem.B.dylib" ]; then
+	build="$(sysctl -n kern.osversion)"; mark="$ENG/mach-msg-tested/$(shasum -a 256 < "$ROOT/usr/lib/libSystem.B.dylib" | cut -c1-64)-$build"
+	if [ ! -f "$mark" ]; then
+		printf '%s\n' '--- !tapi-tbd' 'tbd-version: 4' 'targets: [ arm64-macos ]' "install-name: '/usr/lib/libSystem.B.dylib'" 'exports:' '  - targets: [ arm64-macos ]' '    symbols: [ _write, dyld_stub_binder ]' ... > "$OUT/s.tbd"
+		printf 'long write(int, const void *, unsigned long);\nint main(void) { return write(1, "", 0) != 0; }\n' > "$OUT/s.c"; T="$ROOT/tmp/mach-msg-test"
+		clang -target arm64-apple-macos11 -ffreestanding -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains "$OUT/s.c" "$OUT/s.tbd" -o "$OUT/s" && codesign -s - -f "$OUT/s" 2> /dev/null || exit 2 # arch-lint: guest
+		real_dirs "$ROOT" tmp; in_root /bin/mkdir -p "$ROOT/tmp" && in_root /bin/rm -f "$T" && in_root /bin/cp "$OUT/s" "$T" || exit 2
+		MACH=(GUEST_DARLING_MACH_MSG_MODE=raw); own_session "${SB[@]}" -D FORK=1 "${CORE[@]}" "$T" < /dev/null > "$OUT/mach-msg-test.log" 2>&1 & RUN=$!
+		watch 0 512 120; wait "$RUN"; rc=$?; "$W" end "$RUN" 0; RUN=""; wait "$MP"; MP=""
+		[ $rc = 0 ] || { echo "first_window: STOP: the Mach message test of this libSystem ended with $rc: $(tail -1 "$OUT/mach-msg-test.log")" >&2; exit 2; }
+		mkdir -p "${mark%/*}" 2> /dev/null && : > "$mark" # when it cannot be written, the test runs at each start
+	fi
+	MACH=(GUEST_DARLING_MACH_MSG_MODE=raw "DARLING_MACH_MSG_TESTED=$build")
+fi
 if [ "$NOWIN" = 1 ]; then
 	# the guest writes into pipes: with the terminal as its output it could also read from it
 	rm -f "$OUT/o" "$OUT/e"; mkfifo "$OUT/o" "$OUT/e" || exit 2; cat < "$OUT/o" & C1=$!; cat < "$OUT/e" >&2 & C2=$!
@@ -145,14 +180,14 @@ if [ "$NOWIN" = 1 ]; then
 	[ "$EMU" = 0 ] || START+=(--alarm $((LIMIT > 0 && LIMIT < 3590 ? LIMIT + 10 : 3600))) # the engines' own limit, after ours
 	trap quit EXIT; trap 'exit 130' INT TERM HUP; cd "$ROOT" || exit 2
 	own_session "${START[@]}" "$GUEST" "$@" < /dev/null > "$OUT/o" 2> "$OUT/e" & RUN=$!
-	"$W" session "$RUN" 0 "$MEM" "$LIMIT" > "$OUT/memory" & MP=$! # from outside: a guest can switch an alarm off
+	watch 0 "$MEM" "$LIMIT"
 	{ wait "$RUN"; } 2> /dev/null; rc=$?; "$W" end "$RUN" 0; RUN=""; wait "$MP"; MP=""; wait "$C1" "$C2"; C1="" C2=""; [ ! -s "$OUT/memory" ] || cat "$OUT/memory" >&2
 	! grep -q '^FAIL: LIMIT' "$OUT/memory" || rc=142
 	exit $rc
 fi
 own_session "$BIN/dh-run" ${FRONT[@]+"${FRONT[@]}"} --provider "$BIN/dh-provider" -- "${START[@]}" "$GUEST" "$@" > "$OUT/guest.out" 2> "$OUT/run.err" < /dev/null &
 RUN=$!
-"$W" session "$RUN" "$RUN" "$MEM" 0 > "$OUT/memory" & MP=$! # guest and provider together; dh-run itself then ends by itself
+watch "$RUN" "$MEM" 0 # guest and provider together; dh-run itself then ends by itself
 for _ in $(seq 100); do PROV="$(sed -n 's/^dh-run: provider pid=\([0-9]*\) .*/\1/p' "$OUT/run.err" | head -1)"; [ -n "$PROV" ] && break; alive "$RUN" || break; sleep 0.1; done
 show() { tail -5 "$OUT/run.err" "$OUT/guest.out"; }
 [ -n "$PROV" ] || { echo "FAIL: no provider came up"; show; exit 1; }

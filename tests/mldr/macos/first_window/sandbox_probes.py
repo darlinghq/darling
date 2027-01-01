@@ -17,7 +17,10 @@ PROBES = [ # text, replacement, the row that must fail
     (" iokit-open)", ")", "FAIL: device driver: refused"),
     ("(deny ipc-posix* ipc-sysv*)", "", "FAIL: shared memory: refused"),
     ("(allow network* (local ip) (remote ip))", "(allow network*)", "FAIL: unix socket, with the network: refused with it"),
-    ("(deny syscall-unix (syscall-number SYS_setsid))", "", "FAIL: leave the session: refused with it"),
+    ('(if (not (equal? (param "FORK") "1")) (deny process-fork))', "", "FAIL: make a child: refused"),
+    (" (syscall-number SYS_posix_spawn)", "", "FAIL: a child's own session: refused"),
+    (" ipc-sysv*", "", "FAIL: SysV memory: refused"),
+    ("(syscall-number SYS_setsid) ", "", "FAIL: leave the session: refused with it"),
     ("(deny signal)", "", "FAIL: signal: refused with it"),
     ("(deny network*)", "#f", "FAIL: network: refused with it"),
 ]

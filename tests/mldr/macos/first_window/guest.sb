@@ -35,7 +35,10 @@
 ;; with the network only IP: a unix socket leads to the ssh agent, docker and the like. Names of hosts are looked up through one, so none are found.
 (deny network*)
 (if (equal? (param "NET") "1") (allow network* (local ip) (remote ip)))
-;; the script counts and ends the session of the guest, so no child may leave it
-(deny syscall-unix (syscall-number SYS_setsid))
+;; the script counts and ends the session of the guest, so no child may leave it: not by setsid, and not by posix_spawn, which can make a
+;; session in the kernel. dmac starts the engine with execve, which keeps the session.
+(deny syscall-unix (syscall-number SYS_setsid) (syscall-number SYS_posix_spawn))
+;; and no child at all. FORK is "1" only for the small program of first_window.sh that tries the Mach message layout in a child.
+(if (not (equal? (param "FORK") "1")) (deny process-fork))
 ;; named shared memory and semaphores are a way to other programs of the user
 (deny ipc-posix* ipc-sysv*)

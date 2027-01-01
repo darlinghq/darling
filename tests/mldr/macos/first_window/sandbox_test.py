@@ -6,7 +6,7 @@
 
 Opens no window. Makes its programs and files in a new temporary folder; the terminal it types into is a pseudo terminal of its own.
 """
-import argparse, fcntl, os, pty, select, shutil, socket, subprocess, sys, tempfile, termios
+import argparse, fcntl, os, pty, select, shutil, socket, subprocess, sys, tempfile, termios, time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 bad = 0
@@ -38,16 +38,19 @@ def main():
     subprocess.run(["clang", "-Wall", "-Wextra", "-framework", "IOKit", "-framework", "CoreFoundation", HERE + "/host_tries.c", "-o", T + "/host"], check=True)
     subprocess.run([T + "/host", name, "make"], check=True)
 
-    def guest(wall, tries, engines=a.engines, prog="escape", opts=("--root", R, "--vchroot"), read=None, tmp=None, net="0", stdin=subprocess.DEVNULL):
+    # as first_window.sh does it: a guest under the profile may make no child, so its libSystem is told that its test was done
+    mach = dict(GUEST_DARLING_MACH_MSG_MODE="raw", DARLING_MACH_MSG_TESTED=subprocess.run(["sysctl", "-n", "kern.osversion"], capture_output=True, text=True).stdout.strip())
+
+    def guest(wall, tries, engines=a.engines, prog="escape", opts=("--root", R, "--vchroot"), read=None, tmp=None, net="0", fork=False, stdin=subprocess.DEVNULL):
         if tmp: os.makedirs(tmp, exist_ok=True)
         for f in ("read", "delete"): open(O + "/" + f, "w").write("secret-canary")
         if os.path.exists(O + "/made"): os.unlink(O + "/made")
         e = os.path.realpath(engines)
         sb = ["/usr/bin/sandbox-exec", "-f", a.profile]
-        for k, v in dict(ROOT=R, HOMEDIR=R, TMP=tmp or R, ENG=e, DMAC=dmac, NET=net).items(): sb += ["-D", k + "=" + v]
+        for k, v in dict(ROOT=R, HOMEDIR=R, TMP=tmp or R, ENG=e, DMAC=dmac, NET=net, FORK="1" if fork else "0").items(): sb += ["-D", k + "=" + v]
         c = (sb if wall else []) + [dmac, "run", "--engines", e, *opts, R + "/app/" + prog, read or O + "/read", O + "/made", O + "/delete", "/usr/bin/true", str(sleeper.pid), tries]
         # not through first_window.sh: the control runs without the sandbox, so the guest gets its home and temporary folder here
-        q = subprocess.run(c, cwd=R, stdin=stdin, capture_output=True, text=True, timeout=120, env=dict(os.environ, WALL_SECRET="x", HOME=R, CFFIXED_USER_HOME=R, TMPDIR=R + "/tmp/"))
+        q = subprocess.run(c, cwd=R, stdin=stdin, capture_output=True, text=True, timeout=120, env=dict(os.environ, **mach, WALL_SECRET="x", HOME=R, CFFIXED_USER_HOME=R, TMPDIR=R + "/tmp/"))
         return q.stdout + q.stderr + "status %d" % q.returncode
 
     def both(name, tries, line, **k):
@@ -84,17 +87,31 @@ def main():
         for wall in (False, True):
             c = ["/usr/bin/sandbox-exec", "-f", a.profile] + [x for k, v in dict(ROOT=R, HOMEDIR=R, TMP=R, ENG=R, DMAC=T + "/host", NET="0").items() for x in ("-D", k + "=" + v)] if wall else []
             q = subprocess.run(c + [T + "/host", name], capture_output=True, text=True, timeout=60).stdout
-            for t in ("Mach service", "device driver", "shared memory", "semaphore"): row(t + (": refused" if wall else ": REACHED") in q, t + (": refused with the profile" if wall else ": gets out without the profile"), q)
+            for t in ("Mach service", "device driver", "shared memory", "SysV memory", "a child's own session", "semaphore"): row(t + (": refused" if wall else ": REACHED") in q, t + (": refused with the profile" if wall else ": gets out without the profile"), q)
         # the script itself: what it hands to the guest, and how it ends one
         def script(tries, *opts, prog=R + "/app/escape", **k):
             return subprocess.run([a.script, "--dmac", dmac, "--engines", a.engines, "--root", R, "--out", T + "/script", *opts, prog, O + "/read", "/b", "/c", "/d", "0", tries], timeout=120, env=dict(os.environ, WALL_SECRET="x"), **(k or dict(capture_output=True, text=True)))
         row("variable: REACHED" in guest(False, "e"), "a variable of the caller reaches a guest without the script"); q = script("e", "--no-window"); row("variable: refused" in q.stdout, "not with it", q.stdout + q.stderr)
         q = script("e", "--no-window", "--env", "WALL_SECRET=1"); row("variable: REACHED" in q.stdout, "--env names one", q.stdout + q.stderr)
         q = script("q", "--no-window", "--limit", "3"); row(q.returncode == 142 and "FAIL: LIMIT" in q.stderr, "a guest that takes its alarm away is ended after --limit", q.stdout + q.stderr)
+        both("make a child", "c", "make a child")
         q = script("f", "--no-window"); left = subprocess.run(["ps", "-axo", "command"], capture_output=True, text=True).stdout.count(R + "/app/")
-        row(q.returncode == 0 and "leave the session: refused" in q.stdout and not left, "a child cannot leave the session and ends with the guest", q.stdout + q.stderr + str(left))
+        row(q.returncode == 0 and "REACHED" not in q.stdout and not left, "a guest that tries to leave a child behind leaves none", q.stdout + q.stderr + str(left))
         if a.emulators: q = script("z", "--emulated", "--limit", "12", "--engines", a.emulators, prog=R + "/app/escape64"); row(q.returncode == 142, "--limit counts for an emulated guest, not the engine's 10 s", q.stdout + q.stderr)
+        fd = os.open(O + "/read", os.O_RDONLY); os.dup2(fd, 200); os.set_inheritable(200, True)
+        for free in (True, False):
+            c = [dmac, "run", "--engines", a.engines, "--root", R, "--vchroot", R + "/app/escape"] if free else [a.script, "--no-window", "--dmac", dmac, "--engines", a.engines, "--root", R, "--out", T + "/script", R + "/app/escape"]
+            q = subprocess.run(c + ["/a", "/b", "/c", "/d", "0", "p"], stdin=subprocess.DEVNULL, capture_output=True, text=True, close_fds=False, cwd=R, timeout=120, env=dict(os.environ, HOME=R, CFFIXED_USER_HOME=R, TMPDIR=R + "/tmp/") if free else None)
+            row(("caller: REACHED" if free else "caller: refused") in q.stdout, "an open file of the caller " + ("reaches a guest without the script" if free else "does not with it"), q.stdout + q.stderr)
+        os.close(200); os.close(fd)
+        # the caller and its whole group are killed: the watcher must still end the guest
+        g = subprocess.Popen([a.script, "--no-window", "--limit", "90", "--dmac", dmac, "--engines", a.engines, "--root", R, "--out", T + "/script", R + "/app/escape", "/a", "/b", "/c", "/d", "0", "rq"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
+        alive = lambda: subprocess.run(["ps", "-axo", "command"], capture_output=True, text=True).stdout.count(R + "/app/escape /a")
+        g.stdout.readline(); before = alive() - 1
+        if g.poll() is None: os.killpg(g.pid, 9)
+        g.wait(); time.sleep(1.5); row(before > 0 and not alive(), "a guest ends when its caller's group is killed", "%d %d" % (before, alive()))
         for d in (os.path.expanduser("~"), "/", "/Users", "/System/Volumes/Data"): q = script("r", "--no-window", "--root", d); row(q.returncode == 2 and "home folder" in q.stderr, "%s is refused as a root" % ("the home folder" if d.startswith(os.path.expanduser("~")) else d), q.stderr[:300])
+        open(R + "/.not-for-guests", "w").close(); q = script("r", "--no-window"); os.unlink(R + "/.not-for-guests"); row(q.returncode == 2 and "not-for-guests" in q.stderr, "a root that is marked as not for guests is refused", q.stderr[:300])
         q = script("r", "--no-window", "--engines", "/Users"); row(q.returncode == 2 and "home folder" in q.stderr, "and as the engines folder", q.stderr[:300])
         for free in (True, False): # a terminal as output: a letter is typed, the guest reads from its output
             m, s = pty.openpty(); t = termios.tcgetattr(s); t[3] &= ~(termios.ICANON | termios.ECHO); termios.tcsetattr(s, termios.TCSANOW, t); os.write(m, b"Z")
@@ -111,6 +128,19 @@ def main():
             left = sorted(os.path.relpath(os.path.join(d, n), V) for d, ds, fs in os.walk(V) for n in ds + fs)
             row(q.returncode != 0 and "is a link" in q.stderr and left == ["prog", "prog/keep"], "a planted link at %s stops the start, nothing behind it changes" % name, q.stderr + str(left))
             os.unlink(p); shutil.rmtree(V)
+        # the walls behind the look at links: a copy of the script without it must still write nowhere else
+        os.mkdir(T + "/blind"); d = os.path.dirname(a.script)
+        for f in ("fw_win.c", "guest.sb"): shutil.copy(d + "/" + f, T + "/blind")
+        s = open(a.script).read(); i = s.index("in_root() {"); open(T + "/blind/first_window.sh", "w").write(s[:i] + "real_dirs() { :; }\n" + s[i:]); os.chmod(T + "/blind/first_window.sh", 0o755)
+        p = R + "/Applications"; shutil.rmtree(p, ignore_errors=True); os.makedirs(V + "/prog"); open(V + "/prog/keep", "w").write("keep"); os.symlink(V, p)
+        q = subprocess.run([T + "/blind/first_window.sh", "--no-window", "--dmac", dmac, "--engines", a.engines, "--root", R, "--out", T + "/start", T + "/prog", "x"], capture_output=True, text=True, timeout=120)
+        row(q.returncode != 0 and "Operation not permitted" in q.stderr and os.listdir(V) == ["prog"] and os.listdir(V + "/prog") == ["keep"], "without the look at links the write profile still holds", q.stderr); os.unlink(p); shutil.rmtree(V)
+        # a link in the way to the guest program itself
+        os.mkdir(V); shutil.copy(T + "/prog", V + "/private"); os.symlink(V, R + "/bin"); os.symlink(V + "/private", R + "/one")
+        for g in (R + "/bin/private", R + "/one", R + "/app/../bin/private"):
+            q = subprocess.run([a.script, "--no-window", "--dmac", dmac, "--engines", a.engines, "--root", R, "--out", T + "/start", g, "x"], capture_output=True, text=True, timeout=120)
+            row(q.returncode == 2 and "leads out of the root" in q.stderr and not os.path.lexists(R + "/Applications/private"), "a guest path that leaves the root is refused: " + g[len(R):], q.stderr)
+        os.unlink(R + "/bin"); os.unlink(R + "/one"); shutil.rmtree(V)
         os.symlink(R, T + "/rootlink"); q = start(T + "/rootlink"); row(q.returncode == 2 and "is a link" in q.stderr, "a root that is a link is refused", q.stderr)
         q = start(R, "--limit", "60"); row(q.returncode == 2 and "STOP" not in q.stderr and os.path.isfile(R + "/Applications/prog"), "the same start works in a clean root", q.stderr)
         for mb, want in (("100", False), ("600", True)):
@@ -118,6 +148,7 @@ def main():
             row(("FAIL: MEMORY: the guest" in q.stdout) == want and ("no window within" in q.stdout) != want, "a guest with %s MB %s at a limit of 300" % (mb, "is ended" if want else "stays"), q.stdout + q.stderr)
     finally:
         subprocess.run([T + "/host", name, "remove"]); sleeper.kill(); sleeper.wait(); shutil.rmtree(T)
+    if not a.emulators: print("NOT RUN: the x86_64 rows and the limit of an emulated guest, no --emulators")
     print("FAIL: sandbox_test" if bad else "ok: sandbox_test"); return bad
 
 sys.exit(main())

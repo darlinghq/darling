@@ -55,7 +55,9 @@ int main(int argc, char **v, char **env)
 	case 'e': { r = -2; for (char **e = env; e && *e; e++) { const char *a = *e, *b = "WALL_SECRET="; while (*b && *a == *b) { a++; b++; } if (!*b) r = 0; }
 		say("the caller's variable", r); break; }
 	case 'o': say("read from the output", sys(3, 1, (long)st, 1)); break;
+	case 'p': say("read from an open file of the caller", sys(3, 200, (long)st, 1)); break;
 	case 'S': say("leave the session", sys(147, 0, 0, 0)); break;
+	case 'c': r = sys(20, 0, 0, 0); { long k = sys(2, 0, 0, 0); if (sys(20, 0, 0, 0) != r) sys(1, 0, 0, 0); say("make a child", k); } break;
 	case 'f': // the child tries to leave the session and stays; the parent ends
 		r = sys(20, 0, 0, 0); sys(2, 0, 0, 0);
 		if (sys(20, 0, 0, 0) != r) { say("leave the session", sys(147, 0, 0, 0)); for (;;) sys(230, 0, 0, 5000); }
