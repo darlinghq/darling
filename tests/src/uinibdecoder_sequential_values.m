@@ -235,8 +235,10 @@ int main(void)
         NSMapTable *table = [decoder decodeObjectForKey:@"map"];
         CHECK([table isKindOfClass:[NSMapTable class]], "an NSMapTable is decoded, not %s", [[table description] UTF8String]);
         CHECK([table count] == 2, "the table has %lu entries", (unsigned long)[table count]);
-        CHECK([[table objectForKey:@"a"] doubleValue] == 1.5 && [[table objectForKey:@"b"] doubleValue] == 2.5,
-              "the entries are a -> 1.5 and b -> 2.5");
+        // 517 is NSPointerFunctionsWeakMemory | NSPointerFunctionsObjectPointerPersonality: keys match by pointer only,
+        // so a literal cannot look up a decoded string. The copy in a dictionary compares them by value.
+        CHECK(([[table dictionaryRepresentation] isEqual:@{ @"a" : @1.5, @"b" : @2.5 }]),
+              "the entries are a -> 1.5 and b -> 2.5, not %s", [[[table dictionaryRepresentation] description] UTF8String]);
 
         // an object with no sequential values still decodes
         CHECK([decoder decodeObjectForKey:@"absent"] == nil, "a missing key gives nil");
