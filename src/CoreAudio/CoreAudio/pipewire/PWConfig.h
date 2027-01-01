@@ -37,6 +37,9 @@ static const AudioObjectID kPWDefaultOutputObject = kAudioObjectSystemObject + 1
 static const AudioObjectID kPWDefaultInputObject = kAudioObjectSystemObject + 2;
 static const AudioObjectID kPWSystemOutputObject = kAudioObjectSystemObject + 3;
 
+// The quantum of a stock PipeWire graph: a device's default IO size, and the largest one a stream asks the graph for.
+static const uint32_t kPWStockFrames = 1024;
+
 // One device discovered on the PipeWire server.
 struct PWDeviceInfo
 {

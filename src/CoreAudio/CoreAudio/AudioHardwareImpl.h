@@ -69,8 +69,9 @@ public:
 	
 	virtual OSStatus getNearestStartTime(AudioTimeStamp* ioRequestedStartTime,
 		UInt32 inFlags);
-	virtual OSStatus setBufferSize(uint32_t bufferSize);
-	uint32_t bufferSize() const { return m_bufferSize; }
+	// The IO size is a number of frames; the bytes follow from the device's current format.
+	uint32_t bufferFrames() const { return m_bufferFrames; }
+	uint32_t bufferSize() const { return m_bufferFrames * m_asbd.mBytesPerFrame; }
 
 	AudioObjectID id() const { return m_myId; }
 	virtual bool isInputDevice() const { return false; }
@@ -108,7 +109,7 @@ protected:
 	int m_nextProcId = 1;
 	
 	std::map<AudioDeviceIOProcID, std::unique_ptr<AudioHardwareStream>> m_streams;
-	uint32_t m_bufferSize = 8192;
+	uint32_t m_bufferFrames = 1024;
 
 	CFStringRef m_name = CFSTR("unknown"), m_uid = CFSTR("unknown"), m_manufacturer = CFSTR("unknown"), m_modelUid = CFSTR("unknown");
 	AudioStreamBasicDescription m_asbd = {};

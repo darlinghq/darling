@@ -121,6 +121,8 @@ struct darling_pw_stream_config
 	/* Connect without starting the data flow: it begins with the first darling_pw_stream_set_active(stream, 1).
 	 * For a source that is to send its first buffer to this start, not to a connection that is paused at once. */
 	int start_inactive;
+	/* Audio: the graph quantum to ask for (node.latency), in frames at rate; 0 sends nothing. */
+	uint32_t latency_frames;
 };
 
 struct darling_pw_stream_events
@@ -255,6 +257,8 @@ int darling_pw_stream_wait_event(struct darling_pw_stream* stream, int timeout_m
 void darling_pw_stream_wake(struct darling_pw_stream* stream);
 int darling_pw_stream_set_active(struct darling_pw_stream* stream, int active);
 int darling_pw_stream_flush(struct darling_pw_stream* stream);
+/* Changes node.latency of an audio stream to frames at its rate. Returns 0 or a negative errno. */
+int darling_pw_stream_set_latency(struct darling_pw_stream* stream, uint32_t frames);
 
 /* These must be called with the stream lock held, normally from process(). */
 int darling_pw_stream_dequeue(struct darling_pw_stream* stream,

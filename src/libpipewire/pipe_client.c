@@ -1489,6 +1489,11 @@ static void start_realtime_helper(struct darling_pw_stream* stream)
 	pthread_sigmask(SIG_SETMASK, &old, NULL);
 }
 
+static void format_latency(char* out, size_t size, uint32_t frames, uint32_t rate)
+{
+	snprintf(out, size, "%u/%u", frames, rate);
+}
+
 int darling_pw_stream_create(const struct darling_pw_stream_config* config,
 	int remote_fd, const struct darling_pw_stream_events* events, void* user_data,
 	struct darling_pw_stream** out)
@@ -1588,6 +1593,12 @@ int darling_pw_stream_create(const struct darling_pw_stream_config* config,
 	 * node id returned in the request response. */
 	if (config->target_object && config->target_object[0] != '\0')
 		pw_properties_set(props, PW_KEY_TARGET_OBJECT, config->target_object);
+	if (config->latency_frames && config->rate)
+	{
+		char latency[32];
+		format_latency(latency, sizeof(latency), config->latency_frames, config->rate);
+		pw_properties_set(props, PW_KEY_NODE_LATENCY, latency);
+	}
 
 	/* A simple stream makes a connection of its own to the daemon, whatever the remote of the portal is. */
 	stream->stream = remote
@@ -1775,6 +1786,22 @@ int darling_pw_stream_flush(struct darling_pw_stream* stream)
 	result = pw_stream_flush(stream->stream, false);
 	pw_thread_loop_unlock(stream->loop);
 	return result;
+}
+
+int darling_pw_stream_set_latency(struct darling_pw_stream* stream, uint32_t frames)
+{
+	char latency[32];
+	struct spa_dict_item item;
+	int result;
+
+	if (!stream || !frames || !stream->config.rate)
+		return -EINVAL;
+	format_latency(latency, sizeof(latency), frames, stream->config.rate);
+	item = SPA_DICT_ITEM_INIT(PW_KEY_NODE_LATENCY, latency);
+	pw_thread_loop_lock(stream->loop);
+	result = pw_stream_update_properties(stream->stream, &SPA_DICT_INIT(&item, 1));
+	pw_thread_loop_unlock(stream->loop);
+	return result < 0 ? result : 0;
 }
 
 /* Some producers leave chunk.stride unset. Derive the minimum row size so the

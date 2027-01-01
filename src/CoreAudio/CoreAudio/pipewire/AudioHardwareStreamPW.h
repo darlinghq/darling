@@ -69,6 +69,10 @@ protected:
 
 protected:
 	void pump();
+	// Asks the graph for a quantum that follows the device's IO size. Called with the stream lock held.
+	void followBufferSize();
+	// What to ask for, in frames at the stream's rate, for an IO size.
+	uint32_t latencyFrames(uint32_t size) const;
 
 	AudioHardwareImplPW* m_hw;
 	AudioDeviceIOProc m_callback;
@@ -79,6 +83,9 @@ protected:
 	double m_rate;
 
 	darling_pw_stream* m_stream = nullptr;
+	// The node.latency last given to the server in frames, 0 if none; the pump's once it runs.
+	uint32_t m_latencySent = 0;
+	bool m_latencyFailed = false;
 	std::atomic<bool> m_running{false};
 	std::atomic<uint64_t> m_frames{0};
 	uint64_t m_lastInputHost = 0;
