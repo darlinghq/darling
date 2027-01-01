@@ -40,30 +40,4 @@ static void ABViewAddViewsByIdentifier(NSView *view, NSMutableDictionary *views)
     return views;
 }
 
-// The log of a forwarded message does not tell a class receiver from an instance, so both are answered.
-- (NSDictionary *)viewsByIdentifierInViewHierarchy:(NSView *)view
-{
-    return [ABView viewsByIdentifierInViewHierarchy: view];
-}
-
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
-{
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
-}
-
-- (void)forwardInvocation:(NSInvocation *)anInvocation
-{
-    DarlingStubForwardInvocation(self, anInvocation);
-}
-
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
-{
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
-}
-
-+ (void)forwardInvocation:(NSInvocation *)anInvocation
-{
-    DarlingStubForwardInvocation(self, anInvocation);
-}
-
 @end

@@ -24,6 +24,5 @@
 @interface ABView : NSObject
 
 + (NSDictionary *)viewsByIdentifierInViewHierarchy:(NSView *)view;
-- (NSDictionary *)viewsByIdentifierInViewHierarchy:(NSView *)view;
 
 @end

@@ -10,7 +10,7 @@ static int failures;
 #define CHECK(...) do { if (!(__VA_ARGS__)) { printf("FAIL line %d: %s\n", __LINE__, #__VA_ARGS__); failures++; } } while (0)
 
 @interface NSObject (ABViewUnderTest)
-- (NSDictionary *)viewsByIdentifierInViewHierarchy:(NSView *)view;
++ (NSDictionary *)viewsByIdentifierInViewHierarchy:(NSView *)view;
 @end
 
 static NSView *viewIn(NSView *parent, NSString *identifier)
@@ -36,7 +36,6 @@ int main(void)
 		NSDictionary *views = [abView viewsByIdentifierInViewHierarchy: root];
 		CHECK(views.count == 3);
 		CHECK(views[@"root"] == root && views[@"deep"] == deep && views[@"twice"] == second);
-		CHECK([[[[abView new] autorelease] viewsByIdentifierInViewHierarchy: root] isEqual: views]);
 
 		NSDictionary *none = [abView viewsByIdentifierInViewHierarchy: nil];
 		CHECK(none != nil && none.count == 0);
