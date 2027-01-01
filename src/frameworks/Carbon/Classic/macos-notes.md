@@ -122,3 +122,9 @@ Not done:
 - `wdef_resolve` in `classic_windows.c`, `print_record` in `classic_print.c` and `classic_menus.c` read master pointers of handles, which are 8
   bytes in a native 64-bit heap and 4 in the program's.
 - `classic_sounddrv` does not compile on macOS (`MAP_FIXED_NOREPLACE`).
+- `classic_floppy.c` reads the buffer of a read (`ioBuffer`, a guest address) as a host pointer, although it has `guest_ptr` for it, and `classic_video.c`
+  and `classic_sounddrv.c` read and write the same parameter block fields the same way.
+- `event_dialog` and `classic_DialogSelect` in `classic_dialogs.c` put a host window pointer, cut to 32 bits, into the message of the event that Darling's
+  Dialog Manager takes, and read one back; `event_window` in `classic_windows.c` reads the message of an event from Darling as a guest address of the
+  alias table. The two agree only where Darling's windows are in the first 4 GiB.
+- The routines that a PowerPC program imports from `classic_menus.c` refuse in a window (paramErr, or 0), as they take guest words for pointers.
