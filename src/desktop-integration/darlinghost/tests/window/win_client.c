@@ -664,7 +664,9 @@ static void fake_cases(const char *v)
 // For client.sh's reap section: a child that ignores everything but KILL stands in for a process that does not notice the end of its test, then this process waits to be killed.
 static void reap_cases(void)
 {
-	if (!fork()) { signal(SIGHUP, SIG_IGN); signal(SIGTERM, SIG_IGN); signal(SIGINT, SIG_IGN); for (;;) sleep(1000); }
+	pid_t k = fork();
+	if (!k) { signal(SIGHUP, SIG_IGN); signal(SIGTERM, SIG_IGN); signal(SIGINT, SIG_IGN); for (;;) sleep(1000); }
+	printf("PIDS %d %d %d\n", (int)getpid(), (int)prov, (int)k); fflush(stdout); // the harness ends exactly these, and only while they are still ours
 	for (;;) pause();
 }
 

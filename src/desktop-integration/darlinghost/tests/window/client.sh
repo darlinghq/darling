@@ -96,6 +96,8 @@ plant() {
 	hit=$(grep -h -m1 -E 'Sanitizer|runtime error:' "$dir/out" "$LASTLOG" 2>/dev/null | cut -c1-100)
 	if [ -n "$hit" ]; then echo "caught: $label ($ok case lines ok, report: $hit)"; else echo "NOT CAUGHT: $label ($ok case lines ok)"; bad=$((bad + 1)); fi
 }
+# own PID: 0 when the process is alive and its command line names this run's directory (a reused id is not ours); the reap section ends only such ids
+own() { local c; [ "${1:-0}" -gt 1 ] 2>/dev/null || return 1; c=$(ps -o command= -p "$1" 2>/dev/null) || return 1; case "$c" in *"$SRC/"*) return 0 ;; esac; return 1; }
 section() { # mode expected_cases
 	local m=$1 want=$2 out="$RUN/out-$1${VAR:+-$VAR}" rc sd=${SD:-$SRC}
 	echo "== $m${VAR:+ $VAR} ($ARCH${SAN[*]:+ ${SAN[*]}})"
@@ -259,19 +261,29 @@ int32_t dh_present('
 		for w in 0 1; do
 			[ $w = 1 ] && { [ $MUTS = 1 ] || continue; }
 			if [ $w = 1 ]; then NOWATCH=1 runmode "$SRC" reap "$RUN/reap$w.out" 120 & else runmode "$SRC" reap "$RUN/reap$w.out" 120 & fi
-			rp=$!; sleep 3; kill -KILL "$(pgrep -f "$SRC/win_client reap" | sort -n | head -1)" 2>/dev/null; wait $rp 2>/dev/null; sleep 3
-			left=$(pgrep -f "$SRC/(win_client reap|dh-provider)" | wc -l)
+			rp=$!
+			for _ in $(seq 1 100); do grep -q '^PIDS' "$RUN/reap$w.out" 2>/dev/null && break; sleep 0.2; done
+			set -- $(grep -m1 '^PIDS' "$RUN/reap$w.out" 2>/dev/null); tp=${2:-0}; pp=${3:-0}; cp=${4:-0}; sleep 3
+			own "$tp" && kill -KILL "$tp" 2>/dev/null; wait $rp 2>/dev/null; sleep 3
+			left=0; for q in $tp $pp $cp; do ! own "$q" || left=$((left + 1)); done
 			if [ $w = 0 ]; then
 				if [ "$left" -eq 0 ]; then echo "ok   reap: no provider and no signal-proof child outlives a test that is killed with KILL"; n=$((n + 1)); else echo "FAIL reap: $left processes outlived the test"; bad=$((bad + 1)); fi
 			else
 				if [ "$left" -gt 0 ]; then echo "caught: without the watcher the processes stay (reap)"; else echo "NOT CAUGHT: without the watcher the processes also go (reap)"; bad=$((bad + 1)); fi
 			fi
-			pkill -KILL -f "$SRC/(win_client reap|dh-provider)" 2>/dev/null
+			for q in $pp $cp $tp; do ! own "$q" || kill -KILL "$q" 2>/dev/null; done # only ids of this run, and only while they still are ours
 		done
 		;;
 	foreign)
 		# red until the common client files tag a channel with its kind (audio's M1); the mutation is the missing check itself
 		section foreign 8
+		mut foreign $W "foreign: dh_present is DH_E_HANDLE" '	dh_cchan *c = dh_cchan_enter(conn, win, DH_CK_WINDOW);
+	if (!c) return DH_E_HANDLE;
+	wst *s = dh_cchan_kind(c);
+	dh_present_desc d' '	dh_cchan *c = dh_cchan_enter(conn, win, DH_CK_AUDIO);
+	if (!c) return DH_E_HANDLE;
+	wst *s = dh_cchan_kind(c);
+	dh_present_desc d'
 		;;
 	fork)
 		# red until the channel table has an owner pid (audio's M2)
