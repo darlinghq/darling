@@ -392,8 +392,18 @@ static snap take(void) {
 	for (int k = 0; k < 300 && !(a == b && b == c); k++) { a = b; b = c; c = thread_count(); usleep(20000); }
 	return (snap){ c, port_count(), heap_blocks() };
 }
-// What it takes to see a leak: two equal batches of rounds, and the growth of the second one. A leak of one thread, port or block per round
-// is the size of the batch; CoreAudio's own count drifts by 1 or 2. DH_TEST_LEAK=thread|port|heap plants that leak (the red proof).
+// What it takes to see a leak: NB equal batches of rounds, the growth of each, and the MEDIAN of those. CoreAudio drifts by a few threads or
+// ports in a batch, and sometimes frees a lump of heap, so one batch proves nothing; a leak of one thread, port or block per round is the
+// size of the batch in every one of them. DH_TEST_LEAK=thread|port|heap plants that leak (the red proof).
+#define NB 7
+typedef struct { long t[NB], p[NB], h[NB]; } deltas;
+static void delta(deltas *d, int i, snap a, snap b) { d->t[i] = (long)b.threads - (long)a.threads; d->p[i] = (long)b.ports - (long)a.ports; d->h[i] = (long)b.heap - (long)a.heap; }
+static long med(const long *v) { long w[NB]; memcpy(w, v, sizeof w); for (int i = 1; i < NB; i++) for (int j = i; j > 0 && w[j] < w[j - 1]; j--) { long x = w[j]; w[j] = w[j - 1]; w[j - 1] = x; } return w[NB / 2]; }
+#if defined(__has_feature) && __has_feature(address_sanitizer)
+#define SAN_NAME "ASan"
+#elif defined(__has_feature) && __has_feature(thread_sanitizer)
+#define SAN_NAME "TSan"
+#endif
 #define GROWTH_MAX 4
 static const char *leak_mode;
 static void *sleeper(void *p) { (void)p; sleep(30); return 0; }
@@ -405,16 +415,16 @@ static void leak_one(void) {
 	else if (!strcmp(leak_mode, "heap")) { void *volatile keep = malloc(24); (void)keep; }
 	else if (!strcmp(leak_mode, "thread") && !pthread_create(&t, 0, sleeper, 0)) pthread_detach(t);
 }
-static void growth(const char *what, snap a, snap b, int heap) {
+static void growth(const char *what, const deltas *d, int heap) {
 	char n[96];
-	snprintf(n, sizeof n, "%s: threads grow by at most %d over a batch", what, GROWTH_MAX); check(n, (int)b.threads - (int)a.threads <= GROWTH_MAX, 1);
-	snprintf(n, sizeof n, "%s: live ports grow by at most %d over a batch", what, GROWTH_MAX); check(n, (int)b.ports - (int)a.ports <= GROWTH_MAX, 1);
-#if defined(__has_feature) && __has_feature(address_sanitizer)
+	snprintf(n, sizeof n, "%s: median thread growth over %d batches is at most %d", what, NB, GROWTH_MAX); check(n, med(d->t) <= GROWTH_MAX, 1);
+	snprintf(n, sizeof n, "%s: median live-port growth over %d batches is at most %d", what, NB, GROWTH_MAX); check(n, med(d->p) <= GROWTH_MAX, 1);
+#ifdef SAN_NAME
 	(void)heap;
-	printf("n/a  %s: heap blocks: ASan's allocator keeps its own counts; the other builds check it\n", what);
+	printf("n/a  %s: heap blocks: the %s allocator's counts say nothing about leaks; the other builds check it\n", what, SAN_NAME);
 #else
-	if (!heap) printf("n/a  %s: heap blocks: CoreAudio itself gains about 20 blocks per AudioUnit create and dispose; compared with a bare AudioUnit loop instead\n", what);
-	else { snprintf(n, sizeof n, "%s: heap blocks grow by at most %d over a batch", what, GROWTH_MAX); check(n, (long)b.heap - (long)a.heap <= GROWTH_MAX, 1); }
+	if (!heap) printf("n/a  %s: heap blocks: compared with a bare AudioUnit loop instead\n", what);
+	else { snprintf(n, sizeof n, "%s: median heap growth over %d batches is at most %d", what, NB, GROWTH_MAX); check(n, med(d->h) <= GROWTH_MAX, 1); }
 #endif
 }
 typedef struct { int rounds, errs; double worst; } lifer;
@@ -438,20 +448,24 @@ static void *life_main(void *p) {
 	return 0;
 }
 static void t_life(void) {
-	lifer l = { 50, 0, 0 }; pthread_t th[4]; lifer ls[4];
+	lifer l = { 50, 0, 0 }, all = { 0, 0, 0 }; pthread_t th[4]; lifer ls[4]; deltas d;
 	leak_mode = getenv("DH_TEST_LEAK");
 	life_main(&l); // warm up: first-use allocations are not leaks
-	l = (lifer){ 150, 0, 0 };
-	life_main(&l);
-	check("life: 150 create/close rounds on the main thread", l.errs, 0);
-	check("life: close returns at once", l.worst < 0.05, 1);
-	snap s1 = take();
+	for (int i = 0; i < NB; i++) {
+		snap a = take();
+		l = (lifer){ 30, 0, 0 };
+		life_main(&l);
+		all.errs += l.errs; if (l.worst > all.worst) all.worst = l.worst;
+		delta(&d, i, a, take());
+	}
+	check("life: 210 create/close rounds on the main thread", all.errs, 0);
+	check("life: close returns at once", all.worst < 0.05, 1);
 	for (int i = 0; i < 4; i++) { ls[i] = (lifer){ 40, 0, 0 }; pthread_create(&th[i], 0, life_main, &ls[i]); }
 	int errs = 0; double worst = 0;
 	for (int i = 0; i < 4; i++) { pthread_join(th[i], 0); errs += ls[i].errs; if (ls[i].worst > worst) worst = ls[i].worst; }
 	check("life: 160 rounds on 4 threads", errs, 0);
 	check("life: close returns at once on 4 threads", worst < 0.05, 1);
-	growth("life", s1, take(), 1);
+	growth("life", &d, 1);
 }
 
 // The device sink's block logic, driven without a device: start-of-block stamps, as the render callback gets them.
@@ -677,9 +691,10 @@ static void bare_rounds(int n) {
 	}
 }
 // Test hooks of the engine: pause the worker before its drain until close has set stop; delay after each step of destroy.
-static int hook_armed, hook_in, order_delay;
+static int hook_armed, hook_in, order_delay, hook_stall_ms;
 static void test_hook(dh_aeng *e, int point) {
-	if (point == DH_AENG_HOOK_BEFORE_DRAIN && __atomic_exchange_n(&hook_armed, 0, __ATOMIC_SEQ_CST)) {
+	if (point == DH_AENG_HOOK_BEFORE_DRAIN && __atomic_load_n(&hook_stall_ms, __ATOMIC_SEQ_CST)) usleep(__atomic_exchange_n(&hook_stall_ms, 0, __ATOMIC_SEQ_CST) * 1000); // let signals pile up
+	else if (point == DH_AENG_HOOK_BEFORE_DRAIN && __atomic_exchange_n(&hook_armed, 0, __ATOMIC_SEQ_CST)) {
 		__atomic_store_n(&hook_in, 1, __ATOMIC_SEQ_CST);
 		for (int k = 0; k < 2000 && !atomic_load(&e->stop); k++) usleep(1000);
 		usleep(50000); // close() signals right after it sets stop: by now the signal is there for the drain to find
@@ -798,15 +813,27 @@ static void t_device(void) {
 			check("device: close completes although the drain could eat its signal", __atomic_load_n(&f, __ATOMIC_SEQ_CST), 1);
 			mem_free(&m7);
 		} else check("device: drain case opens", 1, 0);
+		// a wait that is aborted: the signals the drain finds still lead to a space call
+		dh_audio_desc da = desc(2, DH_AFMT_F32LE, 1u << 16); mem ma; dh_aeng *ea; int fa = 0;
+		if (!open_dev(&ma, &da, DH_AENG_MUTE, &ea)) {
+			top_up(&ma, 1u << 20); usleep(30000);
+			atomic_store(&dh_aeng_forced_call, 0);
+			__atomic_store_n(&hook_stall_ms, 60, __ATOMIC_SEQ_CST); atomic_store(&dh_aeng_force_abort, 1);
+			for (int k = 0; k < 400 && !atomic_load(&dh_aeng_forced_call); k++) { top_up(&ma, 1u << 20); usleep(5000); }
+			check("device: an aborted wait whose drain found signals calls space", atomic_load(&dh_aeng_forced_call), 1);
+			dh_aeng_close(ea, on_flag, &fa); wait_done(&fa); mem_free(&ma);
+		} else check("device: abort case opens", 1, 0);
 		// stop the unit before anything it signals or touches is gone: delays after the join, the semaphore and the free give a
 		// callback that still runs the time to hit them (the ASan build reports it)
 		dh_audio_desc d8 = desc(2, DH_AFMT_F32LE, 1u << 16); mem m8; dh_aeng *e8; f = 0;
 		if (!open_dev(&m8, &d8, DH_AENG_MUTE, &e8)) {
 			top_up(&m8, 1u << 20); usleep(50000);
+			atomic_store(&dh_aeng_signal_errors, 0);
 			__atomic_store_n(&order_delay, 1, __ATOMIC_SEQ_CST);
 			dh_aeng_close(e8, on_flag, &f); for (int k = 0; k < 2000 && !__atomic_load_n(&f, __ATOMIC_SEQ_CST); k++) usleep(5000);
 			__atomic_store_n(&order_delay, 0, __ATOMIC_SEQ_CST);
 			check("device: close with delays after every step completes", __atomic_load_n(&f, __ATOMIC_SEQ_CST), 1);
+			check("device: no callback signalled a semaphore that was gone", atomic_load(&dh_aeng_signal_errors), 0);
 			mem_free(&m8);
 		} else check("device: order case opens", 1, 0);
 		__atomic_store_n(&dh_aeng_hook, 0, __ATOMIC_SEQ_CST); // after the done of the last engine that could read it
@@ -833,20 +860,23 @@ static void t_device(void) {
 		}
 		__atomic_store_n(&dh_aeng_probe_fake, 0, __ATOMIC_SEQ_CST);
 	}
-	// repeated create and close: what a leak would grow, over two equal batches
-	dev_rounds(5);
-	snap s1 = take();
-	dev_rounds(25);
-	snap s2 = take();
-	growth("device", s1, s2, 0);
-	// the unit is disposed: its heap growth stays near that of a bare AudioUnit loop in this same run (a unit left alive doubles it)
-	bare_rounds(5);
-	snap b1 = take();
-	bare_rounds(25);
-	snap b2 = take();
-	long G = (long)s2.heap - (long)s1.heap, B = (long)b2.heap - (long)b1.heap;
-	printf("     heap blocks per 25 rounds: engine %ld, bare AudioUnit %ld\n", G, B);
-	check("device: heap growth stays within 1.5 times a bare AudioUnit loop", G <= B + B / 2, 1);
+	// repeated create and close, and a bare AudioUnit loop, alternately: the engine's growth per batch against the bare unit's, by medians
+	{
+		deltas de, db; dev_rounds(5); bare_rounds(5);
+		for (int i = 0; i < NB; i++) {
+			snap a = take(); dev_rounds(25); snap b = take(); delta(&de, i, a, b);
+			bare_rounds(25); delta(&db, i, b, take());
+		}
+		growth("device", &de, 0);
+		// the unit is disposed: the engine's heap growth stays near that of the bare loop (a unit left alive doubles it)
+		long G = med(de.h), B = med(db.h);
+		printf("     median heap blocks per 25 rounds over %d batches: engine %ld, bare AudioUnit %ld\n", NB, G, B);
+#ifdef SAN_NAME
+		printf("n/a  device: heap bound against a bare AudioUnit: the %s allocator's counts say nothing about it\n", SAN_NAME);
+#else
+		check("device: median heap growth stays within 1.5 times a bare AudioUnit loop", G <= B + B / 2, 1);
+#endif
+	}
 	// a hostile index ends the stream; the worker hears of it
 	{
 		dh_audio_desc d3 = desc(2, DH_AFMT_F32LE, 1024); int f = 0;

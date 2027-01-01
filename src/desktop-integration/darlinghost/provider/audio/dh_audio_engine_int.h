@@ -40,6 +40,7 @@ enum { DH_AENG_HOOK_BEFORE_DRAIN = 1, DH_AENG_HOOK_JOINED, DH_AENG_HOOK_SEM_DEST
 #ifdef DH_AENG_TEST_HOOKS
 extern void (*dh_aeng_hook)(dh_aeng *e, int point);
 extern int32_t (*dh_aeng_probe_fake)(uint32_t *rate, uint32_t *period, uint32_t *latency);
+extern atomic_int dh_aeng_signal_errors, dh_aeng_force_abort, dh_aeng_forced_call;
 #endif
 
 // dh_audio_device.c. probe: the device's rate, period and latency in frames. open starts the unit; stop ends the callbacks for good.

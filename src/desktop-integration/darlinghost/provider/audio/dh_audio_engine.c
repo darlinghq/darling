@@ -13,6 +13,8 @@ enum { MAX_CHANNELS = 8 };
 #ifdef DH_AENG_TEST_HOOKS
 void (*dh_aeng_hook)(dh_aeng *e, int point);
 int32_t (*dh_aeng_probe_fake)(uint32_t *rate, uint32_t *period, uint32_t *latency);
+// error returns of semaphore_signal in the callback; a forced abort of the worker's wait; what the worker did with the forced one (1 called, 2 not)
+atomic_int dh_aeng_signal_errors, dh_aeng_force_abort, dh_aeng_forced_call;
 #define HOOK(e, p) do { void (*h_)(dh_aeng *, int) = __atomic_load_n(&dh_aeng_hook, __ATOMIC_SEQ_CST); if (h_) h_(e, p); } while (0)
 static int32_t probe(uint32_t *rate, uint32_t *period, uint32_t *latency) { int32_t (*f)(uint32_t *, uint32_t *, uint32_t *) = __atomic_load_n(&dh_aeng_probe_fake, __ATOMIC_SEQ_CST); return f ? f(rate, period, latency) : dh_aeng_dev_probe(rate, period, latency); }
 #else
@@ -138,7 +140,14 @@ uint32_t dh_aeng_run(dh_aeng *e, float *out, uint32_t frames, uint32_t out_ch, u
 	if (!atomic_load_explicit(&e->dead, memory_order_relaxed) && done < frames) e->underruns++;
 	e->consumed += done;
 	publish(e, ticks, devframes, at_start ? before : e->consumed);
-	if (e->have_worker && (done || (!was_dead && atomic_load_explicit(&e->dead, memory_order_relaxed)))) semaphore_signal(e->sem);
+	if (e->have_worker && (done || (!was_dead && atomic_load_explicit(&e->dead, memory_order_relaxed)))) {
+		kern_return_t k = semaphore_signal(e->sem);
+#ifdef DH_AENG_TEST_HOOKS
+		if (k != KERN_SUCCESS) atomic_fetch_add(&dh_aeng_signal_errors, 1); // the semaphore is gone while the unit still runs
+#else
+		(void)k;
+#endif
+	}
 	return done;
 }
 
@@ -173,15 +182,26 @@ static void *worker_main(void *p) {
 	dh_aeng *e = p;
 	for (;;) {
 		kern_return_t kr;
+		int signalled, call;
 		if (atomic_load_explicit(&e->stop, memory_order_acquire)) break;
 		kr = semaphore_wait(e->sem);
+#ifdef DH_AENG_TEST_HOOKS
+		int forced = atomic_exchange(&dh_aeng_force_abort, 0);
+		if (forced) kr = KERN_ABORTED;
+#endif
 		if (atomic_load_explicit(&e->stop, memory_order_acquire)) break;
 		HOOK(e, DH_AENG_HOOK_BEFORE_DRAIN);
 		// One call covers every signal so far. A signal that comes during the call is not drained: the next wait returns at once.
 		// The drain may eat the signal of close(), which sets stop first: so stop is read again before anything waits.
-		while (semaphore_timedwait(e->sem, (mach_timespec_t){ 0, 0 }) == KERN_SUCCESS) {}
+		// A wait that was aborted (a signal of the process) took nothing, but what the drain finds is a real wake-up.
+		signalled = kr == KERN_SUCCESS;
+		while (semaphore_timedwait(e->sem, (mach_timespec_t){ 0, 0 }) == KERN_SUCCESS) signalled = 1;
 		if (atomic_load_explicit(&e->stop, memory_order_acquire)) break;
-		if (kr == KERN_SUCCESS && e->space) e->space(e->ctx);
+		call = signalled && e->space;
+#ifdef DH_AENG_TEST_HOOKS
+		if (forced) atomic_store(&dh_aeng_forced_call, call ? 1 : 2);
+#endif
+		if (call) e->space(e->ctx);
 	}
 	return NULL;
 }
