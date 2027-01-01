@@ -616,6 +616,30 @@ static void closedCases(void)
     [controller setAutosavingDelay: delay];
 }
 
+// The one report of a failing autosave does not come up on top of a sheet, and comes once the sheet is gone.
+static void reportOverSheetCases(void)
+{
+    SEL timer = NSSelectorFromString(@"_autosaveAfterDelay");
+    if (![FSDocument instancesRespondToSelector: timer])
+        return;
+    printf("step: %s\n", "a failing autosave while a sheet is up");
+    NSString *path = [folder stringByAppendingPathComponent: @"report.txt"];
+    FSDocument *document = editedDocument([FSDocument class], path, YES);
+    FSWindow *window = [[[FSWindow alloc] init] autorelease];
+    window->sheet = window;
+    FSController *controller = [[[FSController alloc] initWithWindow: nil] autorelease];
+    controller->shown = window;
+    [document addWindowController: controller];
+    [document performSelector: timer];
+    wait_(0.2);
+    expect(document->told == 0, @"sheet up: the failing autosave is not reported");
+    window->sheet = nil;
+    [document performSelector: timer];
+    wait_(0.2);
+    expect(document->told == 1, @"sheet gone: reported");
+    controller->shown = nil;
+}
+
 // Quits as far as -terminate: does before it ends the process.
 static void closeAll(FSDocument *first, FSDocument *second, NSModalResponse response, FSQuit *quit)
 {
@@ -706,6 +730,7 @@ int main(void)
     sheetCases();
     goneAndEmptyFields();
     closedCases();
+    reportOverSheetCases();
     windowCases();
 
     // A real failure that depends on no permission: the folder is gone.
