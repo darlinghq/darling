@@ -17,7 +17,7 @@ enum { DHD_DREW = 0, DHD_IDLE, DHD_BUSY, DHD_LATER, DHD_BAD, DHD_LIMIT, DHD_ERR 
 // LIMIT: the surfaces do not fit in the memory limit, the window is not redrawn (the caller logs one line). ERR: IOSurface failed.
 typedef struct dhd_result { int status; uint32_t retry_ms, w, h, scale_pct, crc; } dhd_result;
 
-enum { DHD_T_TOUCH = 1, DHD_T_LOCKED = 2 }; // trace points for tests: after the new surfaces' pages were written; after the region lock was taken
+enum { DHD_T_TOUCH = 1, DHD_T_LOCKED = 2, DHD_T_READ = 3 }; // trace points for tests: new surfaces' pages written; region lock taken; size and scale read
 typedef struct dhd_host {
 	void *ctx;
 	// Takes over one retain of s; called on the draw queue with no lock held. Main sets s as the layer contents, then calls dhd_contents_set.

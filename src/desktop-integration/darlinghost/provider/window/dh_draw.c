@@ -155,6 +155,7 @@ int dhd_draw(dhd *d, const dhw_frame *f, dhd_result *o) {
 	for (int attempt = 0; attempt < 2; attempt++) {
 		if (!lock_region(d)) { o->status = DHD_BUSY; o->retry_ms = 1; return o->status; }
 		uint32_t w = DHW_LOAD(&r->w), h = DHW_LOAD(&r->h), sc = DHW_LOAD(&r->scale_pct); // each once; everything below uses these
+		if (d->c.host.trace) d->c.host.trace(d->c.host.ctx, DHD_T_READ);
 		if (w < 1 || w > d->c.max_w || h < 1 || h > d->c.max_h || !dhw_scale_ok(sc)) {
 			dhw_unlock(r, DHW_LOCK_PROVIDER);
 			memset(&d->pend, 0, sizeof d->pend);
