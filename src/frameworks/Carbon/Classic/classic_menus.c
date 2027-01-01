@@ -1296,10 +1296,54 @@ void classic_menus_bind_cfm(const struct classic_glue_env *env)
 	classic_mem_set_dispose_notify(handle_disposed);
 }
 
+/* The routines of the table that a PowerPC program imports (the SYNCED ones, the forwarded ones of CFM_FORWARDS, Get and SetControlData and
+   DisposeHandle) take their argument words as pointers and handles: the MenuHandle words are read as host pointers, the out words are written through,
+   and Carbon gets the other words cut to 32 bits. That is right only where a guest address is the host's, that is with no guest window. In a
+   window a routine does nothing and gives what a failed call gives: paramErr from one that returns an OSStatus or an OSErr, else 0 (NULL, no items,
+   FALSE, no selection), which a program cannot take for an address or for success. It says so once on stderr. */
+static int refused_in_window(const char *name)
+{
+	static int said;
+
+	if (menus_env == NULL || menus_env->base == NULL)
+		return 0;
+	if (!said++)
+		fprintf(stderr, "classic: %s is not available over a guest base\n", name);
+	return 1;
+}
+
+static uint32_t refusal(const char *name)
+{
+	static const char *const status[] = {
+		"ChangeMenuAttributes", "ChangeMenuItemAttributes", "CopyMenuItemTextAsCFString", "CopyMenuTitleAsCFString",
+		"GetIndMenuItemWithCommandID", "GetFontFamilyFromMenuSelection", "GetMenuAttributes", "GetMenuDefinition",
+		"GetMenuFont", "GetMenuItemAttributes", "GetMenuItemCommandID", "GetMenuItemCommandKey",
+		"GetMenuItemFontID", "GetMenuItemHierarchicalID", "GetMenuItemIconHandle", "GetMenuItemIndent",
+		"GetMenuItemKeyGlyph", "GetMenuItemModifiers", "GetMenuItemProperty", "GetMenuItemPropertySize",
+		"GetMenuItemRefCon", "GetMenuItemTextEncoding", "AppendMenuItemText", "AppendMenuItemTextWithCFString",
+		"InsertMenuItemText", "InsertMenuItemTextWithCFString", "ReleaseMenu", "RetainMenu",
+		"RemoveMenuItemProperty", "SetMenuFont", "SetMenuItemCommandID", "SetMenuItemCommandKey",
+		"SetMenuItemFontID", "SetMenuItemHierarchicalID", "SetMenuItemIconHandle", "SetMenuItemIndent",
+		"SetMenuItemKeyGlyph", "SetMenuItemModifiers", "SetMenuItemProperty", "SetMenuItemRefCon",
+		"SetMenuItemTextEncoding", "SetMenuItemTextWithCFString", "SetMenuTitleIcon", "SetMenuTitleWithCFString",
+		"SetMenuDefinition", "UpdateStandardFontMenu", "SetRootMenu", "ContextualMenuSelect",
+		"CreateStandardFontMenu", "HMGetMenuItemHelpContent", "HMSetMenuItemHelpContent", "SetMenuItemHierarchicalMenu",
+		"GetMenuItemHierarchicalMenu", "CreateNewMenu", "CreateStandardWindowMenu", "HMGetHelpMenuHandle"
+	};
+	size_t i;
+
+	for (i = 0; i < sizeof status / sizeof status[0]; i++)
+		if (strcmp(status[i], name) == 0)
+			return (uint32_t)(int32_t)-50;
+	return 0;
+}
+
 #define SYNCED(ret, name, params, call) \
 	static ret cfm_##name params \
 	{ \
 		ret r; \
+		if (refused_in_window(#name)) \
+			return (ret)0; \
 		classic_menus_before(); \
 		r = classic_menu_##call; \
 		classic_menus_after(); \
@@ -1308,6 +1352,8 @@ void classic_menus_bind_cfm(const struct classic_glue_env *env)
 #define SYNCED_VOID(name, params, call) \
 	static void cfm_##name params \
 	{ \
+		if (refused_in_window(#name)) \
+			return; \
 		classic_menus_before(); \
 		classic_menu_##call; \
 		classic_menus_after(); \
@@ -1354,6 +1400,8 @@ static uint32_t forward(const char *name, void **fn, unsigned menus, int out, in
 	uint32_t r;
 	int i;
 
+	if (refused_in_window(name))
+		return refusal(name);
 	if (*fn == NULL)
 		*fn = classic_glue_import(name);
 	f = (__typeof__(f))*fn;
@@ -1422,6 +1470,8 @@ static bool menu_tag(uint32_t tag)
 
 static int32_t cfm_SetControlData(void *control, int16_t part, uint32_t tag, int32_t size, const void *data)
 {
+	if (refused_in_window("SetControlData"))
+		return -50;
 	static int32_t (*f)(void *, int16_t, uint32_t, int32_t, const void *);
 	void *menu;
 	int32_t r;
@@ -1443,6 +1493,8 @@ static int32_t cfm_GetControlData(void *control, int16_t part, uint32_t tag, int
 	static int32_t (*f)(void *, int16_t, uint32_t, int32_t, void *, int32_t *);
 	int32_t r;
 
+	if (refused_in_window("GetControlData"))
+		return -50;
 	if (!f)
 		f = (__typeof__(f))classic_glue_import("GetControlData");
 	r = f(control, part, tag, size, data, actual);
@@ -1458,6 +1510,8 @@ static void (*next_dispose_handle)(void *);
 
 static void cfm_DisposeHandle(void *h)
 {
+	if (refused_in_window("DisposeHandle"))
+		return;
 	if (find_handle(h) != NULL) {
 		classic_menu_DisposeMenu(h);
 		return;

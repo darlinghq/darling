@@ -62,7 +62,8 @@ static int32_t mock_GetMenuItemProperty(void *m, uint16_t i, uint32_t c, uint32_
 { (void)m; (void)i; (void)c; (void)t; (void)n; (void)d; *actual = 0; return -1; }  /* no icon */
 static void *inserted;
 static void mock_InsertMenu(void *m, int16_t before) { (void)before; inserted = m; }
-static int16_t mock_GetMenuID(void *m) { return ((struct mmenu *)m)->id; }
+static int getid_calls;
+static int16_t mock_GetMenuID(void *m) { getid_calls++; return ((struct mmenu *)m)->id; }
 static uint16_t mock_GetMenuWidth(void *m) { (void)m; return 64; }
 static uint16_t mock_GetMenuHeight(void *m) { (void)m; return 16; }
 static uint8_t mock_IsMenuItemEnabled(void *m, uint16_t item) { (void)m; (void)item; return 1; }
@@ -345,6 +346,31 @@ static int case_resource_definition(void)
 	return !tb_resource_locked(TYPE('M', 'D', 'E', 'F'), 5);
 }
 
+/* The routines that a PowerPC program imports (classic_menus.c: the SYNCED ones, the forwarded ones of CFM_FORWARDS, Get and SetControlData) take their
+   argument words as pointers and handles. In a window a word is a guest address and Carbon needs the host's: each routine must refuse and give Carbon
+   nothing, with paramErr from one that returns an OSStatus and 0 from the others (a handle, a count, a selection), never a value that a program would take
+   for an address or for success. Without a window the guest's address is the host's and the routines run as before. */
+typedef uint32_t (*word_fn)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);
+static int refused_as(const char *name, uint32_t want)
+{
+	word_fn fn = (word_fn)classic_menu_cfm_routine(name, NULL);
+
+	return fn != NULL && fn(0x00012340u, 1, 0x00012350u, 0, 0, 0, 0, 0, 0, 0) == want;
+}
+static int case_forward_window(void)
+{
+	const uint32_t param_err = (uint32_t)(int32_t)-50;
+	const unsigned made = npool;
+
+	if (classic_menu_cfm_routine("GetMenuID", NULL) == NULL)
+		return 1;
+	if (tb.env.base == NULL)
+		return 0;  /* no window: nothing to refuse */
+	return !(refused_as("GetMenuID", 0) && refused_as("CreateNewMenu", param_err) && refused_as("AcquireRootMenu", 0)
+		&& refused_as("CountMenuItems", 0) && refused_as("NewMenu", 0) && refused_as("MenuSelect", 0) && refused_as("SetControlData", param_err)
+		&& refused_as("GetControlData", param_err) && getid_calls == 0 && npool == made);
+}
+
 static const struct { const char *name; int (*run)(void); } cases[] = {
 	{ "a new menu: its record is in the program's zone, whatever the host's pointer is", case_new_menu },
 	{ "MenuCInfo: an entry is found in the table, in the program's zone", case_mc_entry },
@@ -354,6 +380,7 @@ static const struct { const char *name; int (*run)(void); } cases[] = {
 	{ "GetMenuBar: the list names the handle of the menu", case_get_menu_bar },
 	{ "SetMenuBar: the menu of the list is found", case_set_menu_bar },
 	{ "GetNewMBar: the list names a menu", case_get_new_mbar },
+	{ "the imports of a PowerPC program in a window: each is refused, with paramErr or 0, and gives Carbon nothing", case_forward_window },
 	{ "GetMenu: the definition function is the copy in the program's zone, and runs there", case_resource_definition },
 };
 
