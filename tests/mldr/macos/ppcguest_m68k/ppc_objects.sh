@@ -48,6 +48,10 @@ compiler=$(printf '%s\n' "$need" | grep -E '^(saveGPR|restGPR)' | tr '\n' ' ')
 bridge=$(printf '%s\n' "$need" | grep -E '^_m68kb_' | tr '\n' ' ')
 others=$(printf '%s\n' "$need" | grep -E '^_cfm_|^_classic_' | tr '\n' ' ')
 system=$(printf '%s\n' "$need" | grep -Ev '^(saveGPR|restGPR|_m68kb_|_cfm_|_classic_)')
+# Every set is exact: a name that is new fails, in libSystem (exported or not) and in the bridge (_m68kb_), so that a new dependency is a decision
+# of the one who adds it, with this list changed in the same commit.
+EXPECT_SYSTEM=${EXPECT_SYSTEM:-"___stderrp _close _exit _fprintf _free _getenv _localtime_r _malloc _memcpy _memset _mmap _mprotect _munmap _pipe _read _realloc _snprintf _strcmp _strlen _strtoul _time _write"}
+EXPECT_BRIDGE=${EXPECT_BRIDGE:-"_m68kb_create _m68kb_destroy _m68kb_fault_address _m68kb_run _m68kb_set_address_bits _m68kb_set_stub _m68kb_set_time_zone _m68kb_trace_enabled _m68kb_trace_set_lowmem_map _m68kb_trace_set_traps"}
 EXPECT_OTHERS=${EXPECT_OTHERS:-"_cfm_bridge_call"}  # cfm_bridge.c: calls a bridge routine of the guest, from the Mixed Mode side
 exports=$(python3 -I - "$TBD" << 'PY'
 import re, sys
@@ -64,6 +68,15 @@ echo "other files of LaunchCFMApp, not compiled here: $others"
 want=$(printf '%s\n' $EXPECT_MISSING | sort | tr '\n' ' ' | sed 's/ $//')
 want_others=$(printf '%s\n' $EXPECT_OTHERS | sort | tr '\n' ' ' | sed 's/ $//')
 got_others=$(printf '%s\n' $others | sort | tr '\n' ' ' | sed 's/ $//')
+same() { # same NAME WANT GOT: the two lists are the same set; the names only in one are said
+	local w g
+	w=$(printf '%s\n' $2 | sort -u); g=$(printf '%s\n' $3 | sort -u)
+	[ "$w" = "$g" ] && return 0
+	echo "FAIL: the $1 names are not the expected ones; new: $(comm -13 <(printf '%s\n' "$w") <(printf '%s\n' "$g") | tr '\n' ' ') gone: $(comm -23 <(printf '%s\n' "$w") <(printf '%s\n' "$g") | tr '\n' ' ')"
+	return 1
+}
+same "libSystem" "$EXPECT_SYSTEM" "$system" || exit 1
+same "bridge (_m68kb_)" "$EXPECT_BRIDGE" "$bridge" || exit 1
 [ "$missing" = "$want" ] || { echo "FAIL: the names missing from the private libSystem are not the expected ones ($want)"; exit 1; }
 [ "$got_others" = "$want_others" ] || { echo "FAIL: the names that other files must supply are not the expected ones ($want_others)"; exit 1; }
 echo "PASS ppc_objects"
