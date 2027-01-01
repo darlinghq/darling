@@ -183,6 +183,24 @@ void AudioHardwareImplDH::streamEnded(AudioHardwareStreamDH *who, int end)
 		bool dead = false;
 		if (end == kDHEndGone)
 			dead = DHMarkGone();
+		else if (end == kDHEndDisconnected || end == kDHEndStalled)
+		{
+			// One more open before the device is called dead; too many channels or a slow provider say nothing about it.
+			DHHandle h;
+			if (DHEnsure(&h) == kDHReady)
+			{
+				dh_audio_desc d = {};
+				d.channels = 2; d.format = kDHFormat; d.ring_frames = 256;
+				uint32_t ch = 0;
+				int32_t rc = DHOpen(h.conn, &d, &ch);
+				if (rc == DH_OK)
+					DHGetApi().close(h.conn, ch);
+				else if (rc == DH_E_PROVIDER_GONE)
+					dead = DHMarkGone();
+				else if (rc != DH_E_LIMIT && rc != DH_E_TIMEOUT)
+					dead = DHMarkDead();
+			}
+		}
 		notifyPropertyChanged(kAudioDevicePropertyIOStoppedAbnormally);
 		if (dead)
 			announceDeath();
