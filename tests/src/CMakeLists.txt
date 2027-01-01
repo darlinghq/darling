@@ -417,6 +417,11 @@ if (TARGET qd_window_palette_i386)
 	# the 8-bit screen is offered to programs linked against an SDK before 10.6
 	target_link_options(qd_window_palette_i386 PRIVATE -Wl,-sdk_version,10.5)
 endif()
+darling_guest_test(qd_palette_update_events DISPLAY ARCHS i386 LIBRARIES Carbon)
+if (TARGET qd_palette_update_events_i386)
+	# the 8-bit screen is offered to programs linked against an SDK before 10.6
+	target_link_options(qd_palette_update_events_i386 PRIVATE -Wl,-sdk_version,10.5)
+endif()
 
 # QuickDraw: the pixel values in the port record are the ones drawn with
 darling_guest_test(qd_port_pixel_value DISPLAY ARCHS i386 LIBRARIES Carbon)
@@ -509,6 +514,8 @@ endif()
 
 # HIToolbox: a window that comes in front on the classic screen has its own background
 darling_guest_test(classic_screen_dialog DISPLAY ARCHS i386 LIBRARIES Carbon)
+# HIToolbox: the clip region of the window's port limits what the controls and TextEdit draw
+darling_guest_test(hitoolbox_control_port_clip DISPLAY ARCHS i386 LIBRARIES Carbon)
 # HIToolbox: the lines of DrawGrowIcon are where the scroll bars have their border
 darling_guest_test(classic_screen_grow_icon_lines DISPLAY ARCHS i386 LIBRARIES Carbon)
 if (TARGET classic_screen_grow_icon_lines_i386)

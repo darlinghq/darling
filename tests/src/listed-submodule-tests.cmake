@@ -1748,6 +1748,7 @@ darling_listed_test(corefoundation_url_temporary_value_after_read src/external/c
 darling_listed_test(corefoundation_urlcomponents_query src/external/corefoundation/tests/urlcomponents-query.c ARCHS x86_64 i386 LIBRARIES CoreFoundation)
 darling_listed_test(foundation_NSDirectoryEnumeratorRecursion src/external/foundation/tests/NSDirectoryEnumeratorRecursion.m ARCHS x86_64 i386)
 darling_listed_test(foundation_appleeventmanager_dispatch_raw src/external/foundation/tests/appleeventmanager-dispatch-raw.m ARCHS x86_64 i386)
+darling_listed_test(foundation_appleeventmanager_first_event src/external/foundation/tests/appleeventmanager-first-event.m ARCHS x86_64 i386 LIBRARIES ApplicationServices)
 darling_listed_test(foundation_attributed_string_intent_keys src/external/foundation/tests/attributed-string-intent-keys.m ARCHS x86_64 i386)
 darling_listed_test(foundation_autorelease_pool_push_pop src/external/foundation/tests/autorelease-pool-push-pop.m ARCHS x86_64 i386)
 darling_listed_test(foundation_autorelease_pool_release_before_init src/external/foundation/tests/autorelease-pool-release-before-init.m ARCHS x86_64 i386)
