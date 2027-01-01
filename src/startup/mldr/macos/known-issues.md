@@ -30,6 +30,15 @@
   so no real client has validated them.
 - The register request's service port is read from descriptor 0: descriptor 1 is observed to be the domain port, so 0 is the port by elimination.
 - Dead names are purged only when a request arrives (no notification port); an idle table can hold a dead entry until then.
+- The job calls (402 to 404, `machsrv.c`): a request whose reply right is null or dead, at the time machsrv reads it, changes
+  nothing. A client that dies after machsrv has read a 402, or with the answer queued, still loses the receive right of a declared
+  name for the rest of the launch: the right moves with the reply, which then cannot be delivered.
+- The job calls: a guest can register machsrv's own port under a name, and that entry never goes away (`m1-vchroot.md` plans to refuse
+  it). The table holds 64 names for the whole launch and every unknown 402 takes one. `PER_PID_SERVICE` is refused. An empty name is
+  accepted. A descriptor that is not a port gives MIG_BAD_ARGUMENTS where mig's own server gives MIG_TYPE_ERROR (-300); the contract wins.
+- `DARLING_HOST_XNU`, which switches on the own-uid arm of `bootstrap_look_up3` in `launchd/liblaunch/libbootstrap.c`, is set nowhere in
+  the build yet, only in `tests/mldr/macos/machsrv_job*.sh`. The M1 build of liblaunch must set it, or a privileged look-up of a
+  service answered by machsrv is refused.
 
 # Known issues: Mach layer M2 (`libsystem/`, `dyld-port/rt/rt_mach.c`)
 

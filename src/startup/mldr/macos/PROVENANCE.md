@@ -714,7 +714,7 @@ Not legal review.
 | Source read | What it gave us | Licence as it stands in the file |
 |---|---|---|
 | `src/launchd/liblaunch/job.defs` | the MIG interface of launchd's job subsystem: ids 402 (`check_in2`), 403 (`register2`), 404 (`look_up2`), their arguments and types; with `mig` it gives the message layouts (sizes 168, 184, 188 for the requests; 64, 36, 40 for the replies), compiled and measured | Apache-2.0 header (Apple, 1999-2004), and the notice "Mike DeMoney, NeXT, Inc. Copyright, 1990. All rights reserved." |
-| `src/launchd/src/job_types.defs` | the types that `job.defs` imports (`name_t`, `uuid_t`, `pid_t`) | the same two notices |
+| `src/launchd/src/job_types.defs` | the types that `job.defs` imports (`name_t`, `uuid_t`, `pid_t`) | Apache-2.0 header (Apple, 1999-2006) and the same NeXT notice |
 | `src/launchd/src/core.c` | the behaviour of the three calls on a name that is unknown, declared or active (`job_mig_check_in2` read in this commit series; the others as read by the planner, `plans/m1-daemon-ipc.md`) | Apache-2.0 header, no copyright line naming a holder |
 
 Not confirmed, flagged for the maintainers: (1) the NeXT 1990 line says "All rights reserved" and the Apache header above it

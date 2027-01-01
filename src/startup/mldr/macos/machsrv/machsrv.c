@@ -154,6 +154,8 @@ static int service(struct machsrv *s, mach_msg_header_t *m)
 // The job calls of upstream liblaunch: ids 402 (check_in2), 403 (register2) and 404 (look_up2) of the MIG subsystem at 400, on the
 // same table as the XPC form. The layouts are those mig makes from job.defs, compiled and measured (PROVENANCE, "Mach layer M1b").
 // A reply goes out only to a send-once right; a request with none changes nothing, and its right is released by the caller.
+// A descriptor that is not a port with a send right is MIG_BAD_ARGUMENTS (mig's own server says MIG_TYPE_ERROR; the contract wins), and an
+// empty name is a name like another.
 #pragma pack(push, 4)
 struct jq_name { mach_msg_header_t h; NDR_record_t ndr; char name[MACHSRV_NAME_LEN]; uint64_t flags; };                  // 402
 struct jq_reg { mach_msg_header_t h; mach_msg_body_t body; mach_msg_port_descriptor_t port; NDR_record_t ndr; char name[MACHSRV_NAME_LEN]; uint64_t flags; }; // 403

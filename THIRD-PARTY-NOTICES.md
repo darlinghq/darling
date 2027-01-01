@@ -248,6 +248,18 @@ The original file headers and Apache License 2.0 with Runtime Library Exception 
   `libc++.1.dylib` uses our GPL-3.0-only `libcxx/__config_site`, links against `libSystem.B.dylib`, and
   re-exports `/usr/lib/libc++abi.dylib` via `LC_REEXPORT_DYLIB`.
 
+## launchd job interface, `src/launchd/liblaunch/job.defs`, `src/launchd/src/job_types.defs`, `src/launchd/src/core.c`
+
+- Copyright Apple Computer, Inc. 1999-2004 (`job.defs`) and 1999-2006 (`job_types.defs`); `core.c` has the licence header and
+  no copyright line. `job.defs` and `job_types.defs` also carry the notice "bootstrap -- fundamental service initiator and port
+  server, Mike DeMoney, NeXT, Inc., Copyright, 1990. All rights reserved."
+- Licence: Apache License 2.0, by the `@APPLE_APACHE_LICENSE_HEADER_START@` header of each file. The licence text is not
+  in the tree. Whether the NeXT notice is covered by that grant, and who holds the copyright of `core.c`, could not be
+  confirmed from the files; flagged for the maintainers, not legal review.
+- Use: machsrv (`src/startup/mldr/macos/machsrv`) answers three calls of this interface, and the macOS host tests generate
+  client stubs from `job.defs` with `mig`. The files are read and built from the tree, not copied. `PROVENANCE.md` in
+  `src/startup/mldr/macos`, "Mach layer M1b", has the detail.
+
 ## SwiftUI sources, `src/external/OpenSwiftUI` and its companions (submodules)
 
 Not part of this repository's own files; listed here because `SwiftUI.framework` is built from them
@@ -373,15 +385,3 @@ organisation: `main` is the upstream history, `master` is upstream plus Darling'
   720f62bddb7226106071d4728c292cb1df519ceb; `c/qrcodegen.c` and `c/qrcodegen.h`, unmodified.
 - Licence: MIT, in the header of both files.
 - Use: compiled into CoreImage for `CIQRCodeGenerator`.
-
-## launchd job interface, `src/launchd/liblaunch/job.defs`, `src/launchd/src/job_types.defs`, `src/launchd/src/core.c`
-
-- Copyright Apple Computer, Inc. 1999-2006 (`job.defs`, `job_types.defs`); `core.c` has the licence header and no
-  copyright line. `job.defs` and `job_types.defs` also carry the notice "bootstrap -- fundamental service initiator and port
-  server, Mike DeMoney, NeXT, Inc., Copyright, 1990. All rights reserved."
-- Licence: Apache License 2.0, by the `@APPLE_APACHE_LICENSE_HEADER_START@` header of each file. The licence text is not
-  in the tree. Whether the NeXT notice is covered by that grant, and who holds the copyright of `core.c`, could not be
-  confirmed from the files; flagged for the maintainers, not legal review.
-- Use: machsrv (`src/startup/mldr/macos/machsrv`) answers three calls of this interface, and the macOS host tests generate
-  client stubs from `job.defs` with `mig`. The files are read and built from the tree, not copied. `PROVENANCE.md` in
-  `src/startup/mldr/macos`, "Mach layer M1b", has the detail.
