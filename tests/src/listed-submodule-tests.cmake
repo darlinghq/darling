@@ -732,6 +732,7 @@ darling_listed_test(cocotron_appkit_system_catalog_colors src/external/cocotron/
 darling_listed_test(cocotron_appkit_system_images src/external/cocotron/tests/appkit-system-images.m ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_system_symbol_issue_navigator src/external/cocotron/tests/appkit-system-symbol-issue-navigator.m DISPLAY ARCHS x86_64 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_system_symbol_unknown_nil src/external/cocotron/tests/appkit-system-symbol-unknown-nil.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
+darling_listed_test(cocotron_appkit_system_symbol_simulator_toolbar src/external/cocotron/tests/appkit-system-symbol-simulator-toolbar.m DISPLAY ARCHS x86_64 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_system_template_images src/external/cocotron/tests/appkit-system-template-images.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_system_text_colors src/external/cocotron/tests/appkit-system-text-colors.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_tab_skips_controls_without_full_keyboard_access src/external/cocotron/tests/appkit-tab-skips-controls-without-full-keyboard-access.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit SERIAL)
