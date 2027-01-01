@@ -33,12 +33,32 @@ static mach_port_t once_of(mach_port_t rx)
 
 typedef union { mach_msg_header_t h; uint8_t b[512]; } msg_buf;
 
-/* The next message on the guest's reply port, which must be reply id. */
+/* The next message on the guest's reply port, checked against the schema row of reply id: size and descriptor count. */
 static void get_reply(Sess *s, int32_t id, msg_buf *m)
 {
+	const dh_msg_schema *row = row_of(id);
 	kern_return_t kr = mach_msg(&m->h, MACH_RCV_MSG | MACH_RCV_TIMEOUT, 0, sizeof *m, s->rr, WAIT_MS, MACH_PORT_NULL);
 	CHECK(!kr, @"no reply %d: %x", id, kr);
-	CHECK(m->h.msgh_id == id, @"reply %d: id %d", id, m->h.msgh_id);
+	uint32_t nd = (m->h.msgh_bits & MACH_MSGH_BITS_COMPLEX) ? ((mach_msg_body_t *)(&m->h + 1))->msgh_descriptor_count : 0;
+	CHECK(m->h.msgh_id == id && m->h.msgh_size == row->size && nd == row->n_desc, @"reply %d: id %d, size %u, %u descriptors", id,
+	    m->h.msgh_id, m->h.msgh_size, nd);
+}
+
+/* The status of the reply to request id, and its host_status, once it comes: from the core at once, or later from the engine. */
+static int32_t reply_status(Sess *s, int32_t id, int32_t *host)
+{
+	msg_buf m;
+	get_reply(s, id + 100, &m);
+	if (host)
+		*host = ((int32_t *)(&m.h + 1))[1];
+	return ((int32_t *)(&m.h + 1))[0];
+}
+
+/* A control request through the core, and its reply. */
+static int32_t call(Sess *s, int32_t id, int32_t *host)
+{
+	core_control(s, id, once_of(s->rr));
+	return reply_status(s, id, host);
 }
 
 static dh_vdec_desc desc_of(AVURLAsset *a)
@@ -69,6 +89,18 @@ static int32_t sess_open(Sess *s, const dh_vdec_desc *d)
 		CHECK(!r->body.handle && !s->p[VDEC_RP_RING], @"handle or ports in a failed reply");
 		return st;
 	}
+	vdec_rings_cfg c = s->rings->cfg;
+	CHECK(s->p[VDEC_RP_BITSTREAM] == c.bitstream_rx && s->p[VDEC_RP_RELEASE] == c.release_rx, @"doorbells swapped in the reply");
+	CHECK(c.space_tx == ports[0] && c.desc_tx == ports[1], @"the guest's doorbells are wired the wrong way round");
+	for (int i = 0; i < 2; i++) {
+		mach_port_limits_t lim;
+		mach_msg_type_number_t n = MACH_PORT_LIMITS_INFO_COUNT;
+		CHECK(!mach_port_get_attributes(mach_task_self(), s->p[i], MACH_PORT_LIMITS_INFO, (mach_port_info_t)&lim, &n) &&
+		    lim.mpl_qlimit == 1,
+		    @"doorbell %d: queue limit %u", i, lim.mpl_qlimit);
+	}
+	CHECK(s->b.ring_total_bytes == vdec_rings_total_bytes(s->b.ring_bytes, s->b.slots) && s->b.slot_bytes == c.slot_bytes &&
+	    s->ch->reserved == s->b.ring_total_bytes + (uint64_t)s->b.slots * s->b.slot_bytes, @"reply fields or reserved bytes");
 	return st;
 }
 
@@ -89,16 +121,55 @@ static void guest_die(Sess *s)
  * doorbells and memory entries, and its send references to the guest's doorbells. */
 static void sess_end(Sess *s)
 {
+	msg_buf m;
 	if (s->ch && !s->closing)
 		core_close(s);
 	if (s->ch)
 		WAIT(atomic_load(&s->ch->closed) > 0);
+	if (!s->gone && s->rr)
+		CHECK(mach_msg(&m.h, MACH_RCV_MSG | MACH_RCV_TIMEOUT, 0, sizeof m, s->rr, 0, MACH_PORT_NULL) == MACH_RCV_TIMED_OUT,
+		    @"a stray message");
+	if (!s->gone && s->got)
+		CHECK(!refs(s->space, 1) && !refs(s->desc, 1), @"the provider kept send references to the guest's doorbells");
 	if (!s->gone)
 		guest_die(s);
 	for (int i = 0; i < 3 + (int)VDEC_REPLY_PORTS; i++) {
 		mach_port_t n = i == 0 ? s->space : i == 1 ? s->desc : i == 2 ? s->rr : s->p[i - 3];
 		CHECK(!n || !refs(n, 0), @"name %u (%d) is still there", n, i);
 	}
+}
+
+/* ---- feeding the rings ---- */
+static NSData *g_avcc; /* the clip's avcC, record 0 of every session */
+
+static void push_format(vdec_rings *r)
+{
+	rings_push(r, VDEC_REC_FORMAT, 0, kCMTimeInvalid, kCMTimeInvalid, g_avcc.bytes, g_avcc.length);
+}
+
+/* The first n samples, then a barrier. */
+static void push_clip(vdec_rings *r, NSArray<ClipSample *> *smp, NSUInteger n)
+{
+	for (NSUInteger i = 0; i < n; i++)
+		rings_push(r, smp[i].sync ? VDEC_REC_KEYFRAME : 0, i, smp[i].pts, smp[i].dts, smp[i].data.bytes, smp[i].data.length);
+	rings_push(r, VDEC_REC_BARRIER, 1000, kCMTimeInvalid, kCMTimeInvalid, NULL, 0);
+}
+
+/* An open session with record 0 in its ring, started if asked. */
+static void open_fmt(Sess *s, const dh_vdec_desc *d, int start)
+{
+	CHECK(!sess_open(s, d), @"open");
+	push_format(s->rings);
+	CHECK(!start || !call(s, DH_MSG_VDEC_START, NULL), @"start");
+}
+
+static unsigned stat_of(const char *key) /* "key=" from the stats line */
+{
+	char buf[256], *b = buf;
+	dispatch_sync(g_ctlq, ^{ vdec_channel_ops.stats(b, sizeof buf); });
+	const char *p = strstr(b, key);
+	CHECK(p, @"no %s in %s", key, b);
+	return (unsigned)atoi(p + strlen(key));
 }
 
 #endif
