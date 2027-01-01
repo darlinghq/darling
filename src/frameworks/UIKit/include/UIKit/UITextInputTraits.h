@@ -173,6 +173,8 @@ UIKIT_EXTERN UITextContentType const UITextContentTypeBirthdateDay;
 UIKIT_EXTERN UITextContentType const UITextContentTypeBirthdateMonth;
 UIKIT_EXTERN UITextContentType const UITextContentTypeBirthdateYear;
 
+@class UITextInputPasswordRules;
+
 @protocol UITextInputTraits <NSObject>
 @optional
 @property (nonatomic) UITextAutocapitalizationType autocapitalizationType;
@@ -187,6 +189,12 @@ UIKIT_EXTERN UITextContentType const UITextContentTypeBirthdateYear;
 @property (nonatomic) BOOL enablesReturnKeyAutomatically;
 @property (nonatomic, getter=isSecureTextEntry) BOOL secureTextEntry;
 @property (null_unspecified, nonatomic, copy) UITextContentType textContentType;
+@property (nonatomic) UITextInlinePredictionType inlinePredictionType;
+@property (nonatomic) UITextMathExpressionCompletionType mathExpressionCompletionType;
+@property (nullable, nonatomic, copy) UITextInputPasswordRules *passwordRules;
+@property UIWritingToolsBehavior writingToolsBehavior;
+@property UIWritingToolsResultOptions allowedWritingToolsResultOptions;
+@property (nonatomic) BOOL allowsNumberPadPopover;
 @end
 
 NS_ASSUME_NONNULL_END

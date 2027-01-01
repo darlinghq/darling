@@ -19,8 +19,55 @@
 
 #import <AVFoundation/AVCaptureAudioChannel.h>
 #import <darling-stub-forwarding.h>
+#import <objc/runtime.h>
+#import <math.h>
+
+static char averageKey, peakKey, volumeKey, enabledKey;
 
 @implementation AVCaptureAudioChannel
+
+// GUESS: a channel with no measured samples reads as silence.
+- (float)averagePowerLevel
+{
+	NSNumber *value = objc_getAssociatedObject(self, &averageKey);
+	return value ? [value floatValue] : -160;
+}
+
+- (float)peakHoldLevel
+{
+	NSNumber *value = objc_getAssociatedObject(self, &peakKey);
+	return value ? [value floatValue] : -160;
+}
+
+- (void)darling_setAverage:(float)average peak:(float)peak
+{
+	objc_setAssociatedObject(self, &averageKey, [NSNumber numberWithFloat: average], OBJC_ASSOCIATION_RETAIN);
+	objc_setAssociatedObject(self, &peakKey, [NSNumber numberWithFloat: peak], OBJC_ASSOCIATION_RETAIN);
+}
+
+- (float)volume
+{
+	NSNumber *value = objc_getAssociatedObject(self, &volumeKey);
+	return value ? [value floatValue] : 1;
+}
+
+- (void)setVolume:(float)volume
+{
+	if (!isfinite(volume) || volume < 0 || volume > 1)
+		[NSException raise: NSInvalidArgumentException format: @"Audio channel volume must be between 0 and 1"];
+	objc_setAssociatedObject(self, &volumeKey, [NSNumber numberWithFloat: volume], OBJC_ASSOCIATION_RETAIN);
+}
+
+- (BOOL)isEnabled
+{
+	NSNumber *value = objc_getAssociatedObject(self, &enabledKey);
+	return value ? [value boolValue] : YES;
+}
+
+- (void)setEnabled:(BOOL)enabled
+{
+	objc_setAssociatedObject(self, &enabledKey, [NSNumber numberWithBool: enabled], OBJC_ASSOCIATION_RETAIN);
+}
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);

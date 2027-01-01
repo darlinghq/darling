@@ -372,6 +372,16 @@ MAILCORE_EXPORT @interface MCRemotePlaceholderFileWrapper : MCPlaceholderFileWra
 
 @interface MCSharedPreferencesController (Shared)
 + (MCSharedPreferencesController *)sharedInstance;
+- (NSString *)defaultFromAddress;
+- (void)setDefaultFromAddress:(NSString *)address;
+- (BOOL)disableRemoteContent;
+- (void)setDisableRemoteContent:(BOOL)disable;
+@end
+
+@interface MailCoreFramework (Framework)
++ (void)setUserAgent:(NSString *)userAgent;
++ (NSString *)userAgent;
++ (NSBundle *)bundle;
 @end
 
 @interface MCActivityMonitor (Compose)
@@ -382,6 +392,11 @@ MAILCORE_EXPORT @interface MCRemotePlaceholderFileWrapper : MCPlaceholderFileWra
 - (void)setPriority:(NSUInteger)priority;
 - (BOOL)canBeCancelled;
 - (void)setCanBeCancelled:(BOOL)canBeCancelled;
+- (double)percentDone;
+- (void)setPercentDone:(double)percentDone;
+- (NSUInteger)acquireExclusiveAccessKey;
+- (void)setPercentDone:(double)percentDone withKey:(NSUInteger)key;
+- (void)relinquishExclusiveAccessKey:(NSUInteger)key;
 - (void)postActivityStarting;
 - (void)postActivityFinished;
 @end

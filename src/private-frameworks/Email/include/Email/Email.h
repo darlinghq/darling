@@ -683,6 +683,18 @@ EMAIL_EXPORT @interface EMThread : EMQueryingCollection @end
 
 @interface EMHideMyEmail (Compose)
 + (instancetype)sharedInstance;
+- (BOOL)isAvailable;
+@end
+
+@interface EMDaemonInterface (Startup)
+- (instancetype)initWithDirectConnectionToMaild;
+- (instancetype)initWithListenerEndpoint:(id)endpoint;
+- (void)checkInMailAppEndpoint:(id)endpoint;
+- (id)listenerEndpoint;
+- (EMVIPManager *)vipManager;
+- (EMMailboxRepository *)mailboxRepository;
+- (EMMessageRepository *)messageRepository;
+- (EMSenderRepository *)senderRepository;
 @end
 
 @interface EMRemoteContentURLSession (Compose)

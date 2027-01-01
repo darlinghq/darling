@@ -1,9 +1,11 @@
 set(CarbonCore_SRCS
 	Aliases.cpp
+	AVLTree.cpp
 	CoreEndian.cpp
 	Multiprocessing.cpp
 	Threads.cpp
 	TextUtils.cpp
+	PLStringFuncs.c
 	StringCompare.cpp
 	MacMemory.cpp
 	MacRecordHeap.c
@@ -14,12 +16,19 @@ set(CarbonCore_SRCS
 	MacLocales.cpp
 	UnicodeUtilities.cpp
 	Script.cpp
+	ScriptTokenize.cpp
 	UnicodeConverter.cpp
 	Gestalt.cpp
 	CodeFragments.cpp
 	FileManager.cpp
 	FileManagerHFS.cpp
+	FileManagerParameterBlocks.cpp
+	FileManagerSecurity.cpp
 	FileManagerVolumes.cpp
+	FileManagerVolumeOperations.cpp
+	FileManagerFileOperations.cpp
+	FileManagerWork.cpp
+	Folders.cpp
 	DateTimeUtils.cpp
 	DateTimeStrings.cpp
 	NumberFormat.cpp
@@ -34,6 +43,7 @@ set(CarbonCore_SRCS
 	Timer.cpp
 	TextCommon.cpp
 	TextEncodingConverter.cpp
+	TextEncodingSniffer.cpp
 	ComponentManager.cpp
 	Files.cpp
 	Resources.cpp

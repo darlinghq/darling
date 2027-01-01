@@ -750,11 +750,88 @@ static char kEMSchemePrefixKey;
 static char kEMSchemeAllowProxyingKey;
 static char kEMScriptHandlerNameKey;
 static char kEMScriptHandlerBlockKey;
+static char kEMDaemonEndpointKey;
+static char kEMDaemonVIPManagerKey;
+static char kEMDaemonMailboxRepoKey;
+static char kEMDaemonMessageRepoKey;
+static char kEMDaemonSenderRepoKey;
+
+static id em_lazy_assoc(id self, const void *key, Class cls)
+{
+	id value = nil;
+	@autoreleasepool {
+		@synchronized (self) {
+			value = [objc_getAssociatedObject(self, key) retain];
+			if (value == nil) {
+				value = [cls new];
+				objc_setAssociatedObject(self, key, value, OBJC_ASSOCIATION_RETAIN);
+			}
+		}
+	}
+	return [value autorelease];
+}
 
 @implementation EMHideMyEmail (Compose)
 + (instancetype)sharedInstance
 {
 	return DarlingStubSharedObject(self);
+}
+- (BOOL)isAvailable
+{
+	return NO;
+}
+@end
+
+@implementation EMDaemonInterface (Startup)
+- (instancetype)initWithDirectConnectionToMaild
+{
+	return [super init];
+}
+- (instancetype)initWithListenerEndpoint:(id)endpoint
+{
+	if ((self = [super init])) {
+		@synchronized (self) {
+			objc_setAssociatedObject(self, &kEMDaemonEndpointKey, endpoint, OBJC_ASSOCIATION_RETAIN);
+		}
+	}
+	return self;
+}
+- (void)checkInMailAppEndpoint:(id)endpoint
+{
+	id previous = nil;
+	@autoreleasepool {
+		@synchronized (self) {
+			previous = [objc_getAssociatedObject(self, &kEMDaemonEndpointKey) retain];
+			objc_setAssociatedObject(self, &kEMDaemonEndpointKey, endpoint, OBJC_ASSOCIATION_RETAIN);
+		}
+	}
+	[previous release];
+}
+- (id)listenerEndpoint
+{
+	id endpoint = nil;
+	@autoreleasepool {
+		@synchronized (self) {
+			endpoint = [objc_getAssociatedObject(self, &kEMDaemonEndpointKey) retain];
+		}
+	}
+	return [endpoint autorelease];
+}
+- (EMVIPManager *)vipManager
+{
+	return em_lazy_assoc(self, &kEMDaemonVIPManagerKey, [EMVIPManager class]);
+}
+- (EMMailboxRepository *)mailboxRepository
+{
+	return em_lazy_assoc(self, &kEMDaemonMailboxRepoKey, [EMMailboxRepository class]);
+}
+- (EMMessageRepository *)messageRepository
+{
+	return em_lazy_assoc(self, &kEMDaemonMessageRepoKey, [EMMessageRepository class]);
+}
+- (EMSenderRepository *)senderRepository
+{
+	return em_lazy_assoc(self, &kEMDaemonSenderRepoKey, [EMSenderRepository class]);
 }
 @end
 

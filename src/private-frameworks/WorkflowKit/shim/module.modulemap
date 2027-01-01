@@ -1,0 +1,4 @@
+module WorkflowKitObjC [system] {
+    header "WorkflowKitShim.h"
+    export *
+}

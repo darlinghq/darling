@@ -23,7 +23,9 @@
 @public
     NSString *identifier;
     NSString *keySpace;
-    NSString *key;
+    id<NSObject, NSCopying> key;
     NSData *dataValue;
+    id<NSObject, NSCopying> value;
+    NSString *dataType;
 }
 @end

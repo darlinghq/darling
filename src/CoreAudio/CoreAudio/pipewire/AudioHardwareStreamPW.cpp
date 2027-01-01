@@ -14,6 +14,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "PWConfig.h"
 #include <CoreAudio/HostTime.h>
 #include <algorithm>
+#include <cstdlib>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -107,7 +108,7 @@ uint32_t AudioHardwareStreamPW::blockFrames() const
 }
 
 AudioHardwareStreamPW::Timestamps AudioHardwareStreamPW::timestamps(uint64_t frameCount,
-	bool capture, uint32_t queuedFrames)
+	bool capture, int64_t queuedFrames)
 {
 	Timestamps result;
 	darling_pw_time time{};
@@ -140,9 +141,15 @@ AudioHardwareStreamPW::Timestamps AudioHardwareStreamPW::timestamps(uint64_t fra
 		return result;
 	}
 
-	// The oldest unread capture was taken `delayNs` ago; the current block's
-	// host time follows it and is kept monotonic across buffers.
-	uint64_t inputHost = nowHost - std::min(nowHost, delayHost);
+	// The buffer's first frame was taken `delayNs` ago and the current block starts queuedFrames after it, or before it
+	// when it starts with frames of an earlier buffer.
+	// The host time is kept monotonic across buffers.
+	const uint64_t offsetHost = m_rate > 0
+		? AudioConvertNanosToHostTime(static_cast<UInt64>(std::abs(queuedFrames) * 1e9 / m_rate))
+		: 0;
+	const uint64_t takenHost = nowHost - std::min(nowHost, delayHost);
+	uint64_t inputHost = queuedFrames < 0 ? takenHost - std::min(takenHost, offsetHost)
+		: std::min(nowHost, takenHost + offsetHost);
 	if (inputHost <= m_lastInputHost)
 		inputHost = m_lastInputHost + 1;
 	m_lastInputHost = inputHost;

@@ -311,8 +311,26 @@ MAILUI_FWD_CLASS(RichMessageChildCellView)
 @implementation MUIFlagIconFactory (Icon)
 // GUESS: what the number means is not known, so every flag has the same icon. See PROVENANCE.md.
 + (NSImage *)iconForFlag:(NSInteger)flag {
+	(void)flag;
 	return [NSImage imageWithSystemSymbolName:MFImageGlyphFilteringFlagged accessibilityDescription:nil];
 }
+@end
+
+@implementation MUIWKWebViewConfigurationManager (Compose)
++ (instancetype)sharedInstance { return DarlingStubSharedObject(self); }
++ (void)appendCommonStyles:(id)styles { (void)styles; }
+@end
+
+@implementation MUIiCloudMailCleanupService (Availability)
++ (BOOL)isFeatureAvailable { return NO; }
+@end
+
+@implementation MUIRichTableRowView (Reuse)
++ (NSString *)reusableIdentifier { return NSStringFromClass(self); }
+@end
+
+@implementation MUIRichMessageCellBase (Reuse)
++ (NSString *)reusableIdentifier { return NSStringFromClass(self); }
 @end
 
 // The names come from messages that Mail sends; the results are inferred from the names.

@@ -127,7 +127,8 @@ static const void *const coordinateSpaceKey = &coordinateSpaceKey;
 
 /* Darling controls no backlight.  A Mac Catalyst process on macOS 27.3 also
  * reads -1 for a display without brightness control, and setting it changes
- * nothing, so no change notification is posted. */
+ * nothing, so no change notification is posted.
+ * GUESS: on iOS the same for now, though the documentation has values from 0 to 1 there. */
 - (CGFloat)brightness { return -1; }
 - (void)setBrightness:(CGFloat)brightness { }
 - (BOOL)wantsSoftwareDimming { return NO; }

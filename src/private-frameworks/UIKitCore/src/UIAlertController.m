@@ -9,6 +9,7 @@
  (at your option) any later version.
 */
 
+#import "UIKitLayoutPrivate.h"
 #import "UIKitPrivate.h"
 
 static const CGFloat alertWidth = 270;
@@ -31,13 +32,13 @@ static const CGFloat alertRowHeight = 44;
 
 - (CGRect)frameOfPresentedViewInContainerView
 {
-	CGRect bounds = [[self containerView] bounds];
+	CGRect bounds = _UIKitBoundsBelowToolbar([self containerView]);
 	UIAlertController *alert = (UIAlertController *)[self presentedViewController];
 	CGSize size = [alert preferredContentSize];
 	size.height = MIN(size.height, bounds.size.height);
 	CGFloat y = [alert preferredStyle] == UIAlertControllerStyleAlert
-	            ? floor((bounds.size.height - size.height) / 2)
-	            : MAX(bounds.size.height - size.height - alertMargin, 0);
+	            ? floor(CGRectGetMidY(bounds) - size.height / 2)
+	            : MAX(CGRectGetMaxY(bounds) - size.height - alertMargin, bounds.origin.y);
 	return CGRectMake(floor((bounds.size.width - size.width) / 2), y, size.width, size.height);
 }
 

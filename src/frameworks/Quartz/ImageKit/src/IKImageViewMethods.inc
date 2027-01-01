@@ -54,6 +54,14 @@
     return self;
 }
 
+// QUIRK: IKImageView has this private method, which Interface Builder (ibtoold) replaces; it stops with
+// an assertion when the class does not have it. Evidence: black-box observation on macOS 26.7.3 (tier 2):
+// the method is IKImageView's own, not NSView's, and decoding an IKImageView from a keyed archive or a nib
+// does not send it. Test: tests/src/imagekit_image_view_coder_hook.m
+- (void)_didInitWithCoder
+{
+}
+
 // GUESS: the coder keys are Darling's own. Settings of an Interface Builder archive other
 // than the ones NSView reads are not applied, and the image is not archived.
 - (instancetype)initWithCoder:(NSCoder *)coder

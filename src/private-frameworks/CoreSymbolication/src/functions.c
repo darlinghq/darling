@@ -322,3 +322,16 @@ void* sample_remote_thread_with_dispatch_queue(void) { if (verbose) puts("STUB: 
 void* sampling_context_clear_cache(void) { if (verbose) puts("STUB: sampling_context_clear_cache called"); return NULL; }
 void* task_is_64bit(void) { if (verbose) puts("STUB: task_is_64bit called"); return NULL; }
 void* thread_name_for_thread_port(void) { if (verbose) puts("STUB: thread_name_for_thread_port called"); return NULL; }
+
+/* Fail-loud placeholders: signatures and behavior are not publicly documented. */
+void CSSymbolicatorForEachAotImage(void) {
+	fprintf(stderr, "Darling: unimplemented private function CSSymbolicatorForEachAotImage\n");
+	fflush(stderr);
+	abort();
+}
+
+void CSSymbolicatorGetSharedCacheBaseAddress(void) {
+	fprintf(stderr, "Darling: unimplemented private function CSSymbolicatorGetSharedCacheBaseAddress\n");
+	fflush(stderr);
+	abort();
+}

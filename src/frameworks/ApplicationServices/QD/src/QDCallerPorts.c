@@ -275,6 +275,7 @@ struct QDPort *QDPortResolve(const void *address) {
 	struct QDCallerPort *c = gCallers != NULL ? find(address) : NULL;
 	if (c == NULL) {
 		takeStoredPixMap((struct QDPort *) address);
+		QDPortTakeRowBytes((struct QDPort *) address);
 		return (struct QDPort *) address;
 	}
 	takeOver(c);
@@ -429,7 +430,6 @@ static void initRecord(void *record, Boolean color) {
 	if (p->clipRgn)
 		DisposeRgn(p->clipRgn);
 	p->clipRgn = NULL;
-	p->clipIsRect = false;
 	p->penLoc.h = p->penLoc.v = 0;
 	p->penSize.h = p->penSize.v = 1;
 	p->penMode = 8; // patCopy

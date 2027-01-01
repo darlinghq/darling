@@ -1143,6 +1143,105 @@ static int check_compose_helpers(void)
 	return f;
 }
 
+@interface MockEMEndpoint : NSObject {
+	int *_deallocCount;
+}
+- (instancetype)initWithDeallocCount:(int *)count;
+@end
+@implementation MockEMEndpoint
+- (instancetype)initWithDeallocCount:(int *)count
+{
+	if ((self = [super init])) _deallocCount = count;
+	return self;
+}
+- (void)dealloc
+{
+	if (_deallocCount) ++(*_deallocCount);
+	[super dealloc];
+}
+@end
+
+static int check_daemon_interface(void)
+{
+	int f = 0;
+	if (![EMHideMyEmail instancesRespondToSelector:@selector(isAvailable)] ||
+	    [[EMHideMyEmail sharedInstance] isAvailable]) {
+		fprintf(stderr, "FAIL EMHideMyEmail isAvailable\n"); ++f;
+	}
+	if (![EMDaemonInterface instancesRespondToSelector:@selector(initWithDirectConnectionToMaild)] ||
+	    ![EMDaemonInterface instancesRespondToSelector:@selector(initWithListenerEndpoint:)] ||
+	    ![EMDaemonInterface instancesRespondToSelector:@selector(checkInMailAppEndpoint:)] ||
+	    ![EMDaemonInterface instancesRespondToSelector:@selector(listenerEndpoint)] ||
+	    ![EMDaemonInterface instancesRespondToSelector:@selector(vipManager)] ||
+	    ![EMDaemonInterface instancesRespondToSelector:@selector(mailboxRepository)] ||
+	    ![EMDaemonInterface instancesRespondToSelector:@selector(messageRepository)] ||
+	    ![EMDaemonInterface instancesRespondToSelector:@selector(senderRepository)]) {
+		fprintf(stderr, "FAIL EMDaemonInterface selectors missing\n");
+		return f + 1;
+	}
+
+	int ep1Dealloc = 0, ep2Dealloc = 0;
+	@autoreleasepool {
+		MockEMEndpoint *ep1 = [[MockEMEndpoint alloc] initWithDeallocCount:&ep1Dealloc];
+		MockEMEndpoint *ep2 = [[MockEMEndpoint alloc] initWithDeallocCount:&ep2Dealloc];
+		EMDaemonInterface *direct = [[EMDaemonInterface alloc] initWithDirectConnectionToMaild];
+		if (!direct || [direct listenerEndpoint] != nil) { fprintf(stderr, "FAIL initWithDirectConnectionToMaild\n"); ++f; }
+		[direct checkInMailAppEndpoint:ep1];
+		[ep1 release];
+		if ([direct listenerEndpoint] != ep1 || ep1Dealloc != 0) { fprintf(stderr, "FAIL checkInMailAppEndpoint retain\n"); ++f; }
+		[direct checkInMailAppEndpoint:ep2];
+		[ep2 release];
+		if ([direct listenerEndpoint] != ep2 || ep2Dealloc != 0) { fprintf(stderr, "FAIL checkInMailAppEndpoint replace\n"); ++f; }
+		[direct checkInMailAppEndpoint:nil];
+		if ([direct listenerEndpoint] != nil) { fprintf(stderr, "FAIL checkInMailAppEndpoint clear\n"); ++f; }
+		[direct release];
+		if (ep1Dealloc != 0 || ep2Dealloc != 0) { fprintf(stderr, "FAIL listenerEndpoint not autoreleased\n"); ++f; }
+	}
+	if (ep1Dealloc != 1 || ep2Dealloc != 1) { fprintf(stderr, "FAIL endpoint dealloc %d/%d\n", ep1Dealloc, ep2Dealloc); ++f; }
+
+	int ep3Dealloc = 0, vipDealloc = 0, mbDealloc = 0, msgDealloc = 0, sndDealloc = 0;
+	static char kRepoCanaryKey;
+	@autoreleasepool {
+		MockEMEndpoint *ep3 = [[MockEMEndpoint alloc] initWithDeallocCount:&ep3Dealloc];
+		EMDaemonInterface *iface = [[EMDaemonInterface alloc] initWithListenerEndpoint:ep3];
+		[ep3 release];
+		if (!iface || [iface listenerEndpoint] != ep3) { fprintf(stderr, "FAIL initWithListenerEndpoint:\n"); ++f; }
+		EMVIPManager *vip1 = [iface vipManager], *vip2 = [iface vipManager];
+		EMMailboxRepository *mb1 = [iface mailboxRepository], *mb2 = [iface mailboxRepository];
+		EMMessageRepository *msg1 = [iface messageRepository], *msg2 = [iface messageRepository];
+		EMSenderRepository *snd1 = [iface senderRepository], *snd2 = [iface senderRepository];
+		if (![vip1 isKindOfClass:[EMVIPManager class]] || vip1 != vip2 ||
+		    ![mb1 isKindOfClass:[EMMailboxRepository class]] || mb1 != mb2 ||
+		    ![msg1 isKindOfClass:[EMMessageRepository class]] || msg1 != msg2 ||
+		    ![snd1 isKindOfClass:[EMSenderRepository class]] || snd1 != snd2) {
+			fprintf(stderr, "FAIL EMDaemonInterface repositories\n"); ++f;
+		}
+		MockEMEndpoint *cVip = [[MockEMEndpoint alloc] initWithDeallocCount:&vipDealloc];
+		MockEMEndpoint *cMb = [[MockEMEndpoint alloc] initWithDeallocCount:&mbDealloc];
+		MockEMEndpoint *cMsg = [[MockEMEndpoint alloc] initWithDeallocCount:&msgDealloc];
+		MockEMEndpoint *cSnd = [[MockEMEndpoint alloc] initWithDeallocCount:&sndDealloc];
+		objc_setAssociatedObject(vip1, &kRepoCanaryKey, cVip, OBJC_ASSOCIATION_RETAIN); [cVip release];
+		objc_setAssociatedObject(mb1, &kRepoCanaryKey, cMb, OBJC_ASSOCIATION_RETAIN); [cMb release];
+		objc_setAssociatedObject(msg1, &kRepoCanaryKey, cMsg, OBJC_ASSOCIATION_RETAIN); [cMsg release];
+		objc_setAssociatedObject(snd1, &kRepoCanaryKey, cSnd, OBJC_ASSOCIATION_RETAIN); [cSnd release];
+		EMDaemonInterface *other = [[EMDaemonInterface alloc] initWithListenerEndpoint:nil];
+		if (!other || [other listenerEndpoint] != nil ||
+		    [other vipManager] == vip1 || [other mailboxRepository] == mb1 ||
+		    [other messageRepository] == msg1 || [other senderRepository] == snd1) {
+			fprintf(stderr, "FAIL EMDaemonInterface per-instance isolation\n"); ++f;
+		}
+		[other release];
+		[iface release];
+		if (ep3Dealloc != 0 || vipDealloc != 0 || mbDealloc != 0 || msgDealloc != 0 || sndDealloc != 0) {
+			fprintf(stderr, "FAIL daemon interface getter autorelease: %d/%d/%d/%d/%d\n", ep3Dealloc, vipDealloc, mbDealloc, msgDealloc, sndDealloc); ++f;
+		}
+	}
+	if (ep3Dealloc != 1 || vipDealloc != 1 || mbDealloc != 1 || msgDealloc != 1 || sndDealloc != 1) {
+		fprintf(stderr, "FAIL daemon interface dealloc: %d/%d/%d/%d/%d\n", ep3Dealloc, vipDealloc, mbDealloc, msgDealloc, sndDealloc); ++f;
+	}
+	return f;
+}
+
 int main(void)
 {
 	@autoreleasepool {
@@ -1195,6 +1294,7 @@ int main(void)
 		f += check_layout();
 		f += check_bool_observer();
 		f += check_compose_helpers();
+		f += check_daemon_interface();
 		dlclose(h);
 		if (f != 0) { fprintf(stderr, "FAIL email_test: %d\n", f); return 1; }
 		printf("PASS: email_test\n");

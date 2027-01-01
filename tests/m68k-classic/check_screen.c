@@ -34,6 +34,7 @@ static int32_t begin_result;
 static int sized;
 static int16_t sized_width, sized_height;
 static int depth_calls, depth_set;
+static int look_calls, look_set;        /* _HIClassicSetControlLook */
 static char colour_type[5];             /* a colour resource type the file has, or "" */
 static uint8_t pict[16];                /* the first bytes of the file's one PICT */
 static int have_pict;
@@ -69,11 +70,31 @@ static void reset(void)
 	memset(begun_title, 0, sizeof begun_title);
 }
 
+static int valid_utf8(const char *text)
+{
+	const unsigned char *p = (const unsigned char *)text;
+
+	while (*p) {
+		unsigned more = *p >= 0xF0 && *p < 0xF8 ? 3 : *p >= 0xE0 && *p < 0xF0 ? 2 : *p >= 0xC2 && *p < 0xE0 ? 1 : *p < 0x80 ? 0 : 4;
+
+		if (more == 4)
+			return 0;
+		for (p++; more; more--, p++)
+			if ((*p & 0xC0) != 0x80)
+				return 0;
+	}
+	return 1;
+}
+
 static const void *f_string_create(const void *allocator, const char *text, uint32_t encoding)
 {
-	struct value *v = calloc(1, sizeof *v);
+	struct value *v;
 
-	(void)allocator; (void)encoding;
+	(void)allocator;
+	/* CFStringCreateWithCString gives NULL for bytes that are not valid in the encoding asked for (UTF-8 here) */
+	if (encoding == 0x08000100u && !valid_utf8(text))
+		return NULL;
+	v = calloc(1, sizeof *v);
 	v->kind = K_STRING;
 	snprintf(v->text, sizeof v->text, "%s", text);
 	return v;
@@ -292,6 +313,12 @@ static int32_t f_display_size(int16_t width, int16_t height)
 	return 0;
 }
 
+static void f_set_control_look(int32_t look)
+{
+	look_calls++;
+	look_set = look;
+}
+
 static cfm_routine find(void *ctx, const char *name)
 {
 	static const struct { const char *name; void *fn; } table[] = {
@@ -303,7 +330,7 @@ static cfm_routine find(void *ctx, const char *name)
 		{ "Get1Resource", (void *)f_get1_resource }, { "Get1IndResource", (void *)f_get1_ind_resource },
 		{ "GetHandleSize", (void *)f_handle_size }, { "_HIClassicScreenBegin", (void *)f_screen_begin }, { "_HIClassicDisplaySetSize", (void *)f_display_size },
 		{ "GetMainDevice", (void *)f_main_device }, { "SetDepth", (void *)f_set_depth },
-		{ "_QDSetScreenDepthNotify", (void *)f_set_depth_notify },
+		{ "_QDSetScreenDepthNotify", (void *)f_set_depth_notify }, { "_HIClassicSetControlLook", (void *)f_set_control_look },
 		{ "Count1Resources", (void *)f_count1_resources }, { "ReleaseResource", (void *)f_release_resource },
 		{ "CFPreferencesSetAppValue", (void *)f_set_app_value }, { "CFPreferencesAppSynchronize", (void *)f_app_synchronize },
 		{ "CFDictionaryCreateMutable", (void *)f_dictionary_create }, { "CFDictionaryCreateMutableCopy", (void *)f_dictionary_copy },
@@ -372,6 +399,47 @@ static int choose_test(void)
 	memcpy(bndl, "TEST", 4);
 	have_bndl = 1;
 	return choose();
+}
+
+/* The look that a launch of the program with creator 'TEST' asks for with these settings (NULL: not set) */
+static int look_with(const char *global, const char *app)
+{
+	reset();
+	if (global)
+		set_pref(CLASSIC_CONTROL_LOOK_KEY, K_STRING, 0, global);
+	if (app)
+		set_pref(CLASSIC_CONTROL_LOOK_KEY ".TEST", K_STRING, 0, app);
+	look_calls = 0;
+	look_set = -1;
+	choose_test();
+	return look_calls == 1 ? look_set : -1;
+}
+
+static void check_control_look(void)
+{
+	static const char *const names[] = { "auto", "classic", "modern" };
+	int global, app, powerpc;
+
+	CHECK("parse control look", classic_screen_parse_control_look("auto") == CLASSIC_LOOK_AUTOMATIC
+		&& classic_screen_parse_control_look("classic") == CLASSIC_LOOK_CLASSIC
+		&& classic_screen_parse_control_look("Modern") == CLASSIC_LOOK_MODERN && classic_screen_parse_control_look("") == -1
+		&& classic_screen_parse_control_look("platinum") == -1 && classic_screen_parse_control_look(NULL) == -1);
+	for (powerpc = 0; powerpc < 2; powerpc++) {
+		powerpc_app = powerpc;
+		CHECK("control look: no setting is Automatic", look_with(NULL, NULL) == CLASSIC_LOOK_AUTOMATIC);
+		for (global = 0; global < 3; global++) {
+			CHECK("control look: the setting for every program", look_with(names[global], NULL) == global);
+			CHECK("control look: an invalid setting of the program is ignored", look_with(names[global], "other") == global);
+			for (app = 0; app < 3; app++)
+				CHECK("control look: the program's own setting wins", look_with(names[global], names[app]) == app);
+		}
+		CHECK("control look: an invalid setting is Automatic", look_with("other", NULL) == CLASSIC_LOOK_AUTOMATIC);
+	}
+	powerpc_app = 0;
+	/* the last check: the request holds for the rest of the process */
+	classic_screen_require_classic_controls();
+	CHECK("control look: a launcher that asks for Classic wins over the settings", look_with("modern", "modern") == CLASSIC_LOOK_CLASSIC
+		&& look_with(NULL, "auto") == CLASSIC_LOOK_CLASSIC);
 }
 
 static int one_line(void)
@@ -888,6 +956,26 @@ int main(void)
 	reset();
 	choose();
 	CHECK("a program with no creator code is not recorded", known_writes == 2);
+	/* a program whose file name has a character that is more than one byte in UTF-8 (the trademark sign): the launcher's own name for
+	   a 68K program is in Mac OS Roman, where it is one byte that is no UTF-8, and the program is still recorded under the file's name */
+	{
+		struct cfm_host host;
+
+		reset();
+		memcpy(bndl, "INDY", 4);
+		have_bndl = 1;
+		memset(&host, 0, sizeof host);
+		host.find_routine = find;
+		classic_screen_choose("/games/Indy 3/Indy\xE2\x84\xA2", NULL, &host, "Indy\xAA", NULL, 0, 0, 0, NULL, NULL);
+		CHECK("a program with a trademark sign in its name is recorded under the file's name",
+			known_writes == 3 && known_name("INDY") != NULL && !strcmp(known_name("INDY"), "Indy\xE2\x84\xA2"));
+		reset();
+		memcpy(bndl, "INDY", 4);
+		have_bndl = 1;
+		classic_screen_choose("", NULL, &host, "Odd\xAA", NULL, 0, 0, 0, NULL, NULL);
+		CHECK("a program with no path is recorded under the name it was given",
+			known_writes == 4 && known_name("INDY") != NULL && !strcmp(known_name("INDY"), "Odd\xAA"));
+	}
 	CHECK("pick scale: the application's first", classic_screen_pick_scale(1, 4) == 1);
 	CHECK("pick scale: then the global one", classic_screen_pick_scale(0, 4) == 4);
 	CHECK("pick scale: the default", classic_screen_pick_scale(0, 0) == 2 && classic_screen_pick_scale(5, -1) == 2);
@@ -906,6 +994,8 @@ int main(void)
 
 		CHECK("no routines: nothing", classic_screen_choose("/x", NULL, &host, "App", NULL, 0, 0, 0, NULL, &depth) == 0 && depth == 0);
 	}
+
+	check_control_look();
 
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;

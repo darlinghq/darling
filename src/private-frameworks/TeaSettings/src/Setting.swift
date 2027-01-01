@@ -145,7 +145,7 @@ open class SettingGroup {
 public final class AppGroup {
 	public let containerURL: URL
 
-	init(containerURL: URL) {
+	public init(containerURL: URL) {
 		self.containerURL = containerURL
 	}
 }

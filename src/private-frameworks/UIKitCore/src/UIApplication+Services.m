@@ -99,6 +99,10 @@ static void onMain(dispatch_block_t block)
 /* Private; NO in a normally launched process on macOS 26.7.3. */
 - (BOOL)launchedToTest { return NO; }
 
+/* Private; Darling does not record extended launch-time telemetry.
+ * GUESS: returns NO (not yet measured on macOS). */
+- (BOOL)shouldRecordExtendedLaunchTime { return NO; }
+
 /* Private; the name of the launch measurement in a normally launched application on macOS 26.7.3. */
 - (NSString *)_launchTestName { return @"launch"; }
 

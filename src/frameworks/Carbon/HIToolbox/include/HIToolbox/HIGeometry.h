@@ -21,9 +21,36 @@
 #define _HITOOLBOX_HIGEOMETRY_H_
 
 #include <CoreGraphics/CoreGraphics.h>
+#include <CoreServices/MacTypes.h>
 
 typedef CGPoint HIPoint;
 typedef CGSize HISize;
 typedef CGRect HIRect;
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#if !__LP64__
+typedef UInt32 HICoordinateSpace;
+enum {
+	kHICoordSpace72DPIGlobal = 1,
+	kHICoordSpaceScreenPixel = 2,
+	kHICoordSpaceWindow = 3,
+	kHICoordSpaceView = 4,
+};
+
+float HIGetScaleFactor(void);
+void HIPointConvert(HIPoint* ioPoint, HICoordinateSpace inSourceSpace, void* inSourceObject,
+	HICoordinateSpace inDestinationSpace, void* inDestinationObject);
+void HIRectConvert(HIRect* ioRect, HICoordinateSpace inSourceSpace, void* inSourceObject,
+	HICoordinateSpace inDestinationSpace, void* inDestinationObject);
+void HISizeConvert(HISize* ioSize, HICoordinateSpace inSourceSpace, void* inSourceObject,
+	HICoordinateSpace inDestinationSpace, void* inDestinationObject);
+#endif
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

@@ -33,6 +33,7 @@ struct __AXUIElement {
 	UInt32 pidVersion;
 	// Seconds to wait for an answer, 0 for the global timeout
 	float timeout;
+	CFTypeRef owner;
 };
 
 // The application itself for the token 0, whatever the version is
