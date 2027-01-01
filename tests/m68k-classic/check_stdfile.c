@@ -221,6 +221,9 @@ static void *mock_getnewdialog(int16_t id, void *storage, void *behind)
 }
 static void mock_disposedialog(void *d) { ((struct mdialog *)d)->disposed = 1; }
 
+/* The scroll bar of the list, a control over its user item; the part a click is in is chosen by the script (scroll_part) */
+static struct mscroll { int16_t value, max; int made, drawn; uint8_t box[8]; } scroll_bar;
+static int16_t scroll_part;
 enum { S_ITEM, S_TYPE, S_CLICK, S_KEY, S_NULL };
 struct step { int kind; int item; const char *text; int v, h; uint32_t when; };
 static struct step script[STEPS];
@@ -292,9 +295,6 @@ static void mock_setdialogitem(void *dialog, int16_t n, int16_t type, void *hand
 	d->item[n - 1].proc = handle;
 	(void)box;
 }
-/* The scroll bar of the list, a control over its user item; the part a click is in is chosen by the script (scroll_part) */
-static struct mscroll { int16_t value, max; int made, drawn; uint8_t box[8]; } scroll_bar;
-static int16_t scroll_part;
 struct mpoint { int16_t v, h; };
 static void *mock_newcontrol(void *window, const void *bounds, const uint8_t *title, uint8_t visible, int16_t value, int16_t min, int16_t max,
 	int16_t definition, int32_t refcon)
