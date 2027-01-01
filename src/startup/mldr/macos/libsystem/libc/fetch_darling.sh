@@ -3,6 +3,7 @@
 # Fetches the stdtime sources of Darling's Libc at a pinned commit into DIR (blobless, sparse); nothing is vendored.
 # Usage: fetch_darling.sh DIR. An existing checkout is only read: HEAD and the stdtime files are checked.
 set -euo pipefail
+unset $(git rev-parse --local-env-vars) # a git hook exports GIT_DIR and GIT_WORK_TREE, which would override -C
 DIR="${1:?usage: fetch_darling.sh DIR}"
 SHA=522e7b8714283007e158591e97585c32cf074125 # darlinghq/darling-Libc
 URL=https://github.com/darlinghq/darling-Libc.git

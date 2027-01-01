@@ -7,6 +7,7 @@ set -euo pipefail
 EXT="${1:?usage: fetch.sh EXT}"
 BASE=https://github.com/darlinghq
 
+unset $(git rev-parse --local-env-vars) # a git hook exports GIT_DIR and GIT_WORK_TREE, which would override -C
 # name repo sha paths... (paths are sparse-checkout patterns; none means the whole tree)
 fetch_at() {
 	local name="$1" repo="$2" sha="$3"; shift 3
