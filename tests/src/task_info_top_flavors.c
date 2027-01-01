@@ -155,8 +155,8 @@ int main(void)
 	task_vm_info_data_t vm, vmp;
 	count = TASK_VM_INFO_COUNT;
 	CHECK(task_info(self, TASK_VM_INFO, (task_info_t)&vm, &count) == KERN_SUCCESS);
-	count = TASK_VM_INFO_COUNT;
-	CHECK(task_info(self, TASK_VM_INFO_PURGEABLE, (task_info_t)&vmp, &count) == KERN_SUCCESS && count == TASK_VM_INFO_COUNT);
+	count = TASK_VM_INFO_REV5_COUNT;
+	CHECK(task_info(self, TASK_VM_INFO_PURGEABLE, (task_info_t)&vmp, &count) == KERN_SUCCESS && count == TASK_VM_INFO_REV5_COUNT);
 	CHECK(vmp.phys_footprint > 0 && vmp.phys_footprint < (1ULL << 40));
 	CHECK(vmp.virtual_size == vm.virtual_size);
 

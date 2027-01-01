@@ -60,14 +60,14 @@ int main(void)
 	get(&a, TASK_VM_INFO_REV0_COUNT - 1, &kr, &cnt);
 	printf("count too small: kr=%d\n", kr);
 	CHECK(kr == KERN_INVALID_ARGUMENT);
-	/* a larger buffer is clipped to the newest revision */
+	/* a larger buffer is clipped to the newest revision the kernel has (REV5 on Darling) */
 	{
 		mach_msg_type_number_t c2 = TASK_VM_INFO_COUNT + 8;
 		task_vm_info_data_t big[2];
 		kr = task_info(mach_task_self(), TASK_VM_INFO, (task_info_t) big, &c2);
 		printf("oversized count: kr=%d count_out=%u\n", kr, c2);
 		CHECK(kr == KERN_SUCCESS);
-		CHECK(c2 == TASK_VM_INFO_COUNT);
+		CHECK(c2 >= TASK_VM_INFO_REV5_COUNT && c2 <= TASK_VM_INFO_COUNT);
 	}
 
 	snap("baseline", &a);
