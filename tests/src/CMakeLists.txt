@@ -1046,6 +1046,7 @@ foreach (entry IN ITEMS
 		"quartzcore_discrete_animation_frames|cocotron/tests/quartzcore-discrete-animation-frames.m|AppKit,QuartzCore|DISPLAY"
 		"quartzcore_layer_contains_point|cocotron/tests/quartzcore-layer-contains-point.m|ApplicationServices,QuartzCore|ARC"
 		"quartzcore_shape_layer_animation|cocotron/tests/quartzcore-shape-layer-animation.m|AppKit,QuartzCore,OpenGL|DISPLAY"
+		"quartzcore_shape_layer_animation_release|cocotron/tests/quartzcore-shape-layer-animation-release.m|CoreGraphics,Foundation,QuartzCore|"
 		"appkit_button_redraws_background|cocotron/tests/appkit-button-redraws-background.m|AppKit|DISPLAY,ARC"
 		"appkit_menu_wheel_scroll|cocotron/tests/appkit-menu-wheel-scroll.m|AppKit,ApplicationServices|DISPLAY,ARC"
 		"coregraphics_text_clip_mask|cocotron/tests/coregraphics-text-clip-mask.m|ApplicationServices|ARC"
@@ -1389,6 +1390,9 @@ foreach (entry IN ITEMS
 		"quartzcore_layer_filters|cocotron/tests/quartzcore-layer-filters.m|Foundation,CoreGraphics,CoreImage,OpenGL,QuartzCore|DISPLAY"
 		"quartzcore_backdrop_shapes|cocotron/tests/quartzcore-backdrop-shapes.m|Foundation,CoreGraphics,CoreImage,OpenGL,QuartzCore|DISPLAY"
 		"quartzcore_backdrop_reuse|cocotron/tests/quartzcore-backdrop-reuse.m|Foundation,CoreGraphics,OpenGL,QuartzCore|DISPLAY"
+		"quartzcore_partial_frames|cocotron/tests/quartzcore-partial-frames.m|Foundation,CoreGraphics,CoreImage,OpenGL,QuartzCore|DISPLAY"
+		"quartzcore_window_partial_frames|cocotron/tests/quartzcore-window-partial-frames.m|AppKit,CoreGraphics,CoreImage,IOSurface,Metal,OpenGL,QuartzCore|DISPLAY"
+		"quartzcore_window_uncovered|cocotron/tests/quartzcore-window-uncovered.m|AppKit,CoreGraphics,QuartzCore|DISPLAY"
 		"quartzcore_renderer_clip_half_points|cocotron/tests/quartzcore-renderer-clip-half-points.m|AppKit,CoreGraphics,Foundation,OpenGL,QuartzCore|DISPLAY"
 		"foundation_nsxml_resolve_namespaces|foundation/tests/nsxml-resolve-namespaces.m|Foundation|"
 		"xnu_sendfile_no_sigpipe|xnu/darling/tests/sendfile-no-sigpipe.c||"
@@ -1534,6 +1538,16 @@ foreach (arch IN ITEMS x86_64 i386)
 	if (TEST quartzcore_shadow_shapes_threads_${arch})
 		set_tests_properties(quartzcore_shadow_shapes_threads_${arch} PROPERTIES TIMEOUT 600)
 	endif()
+endforeach()
+
+# On X11 a window that another test opens on top and closes again makes them draw whole frames, and hides what one of them
+# reads from the screen.
+foreach (arch IN ITEMS x86_64 i386)
+	foreach (test IN ITEMS quartzcore_window_partial_frames_${arch} quartzcore_window_uncovered_${arch})
+		if (TEST ${test})
+			set_tests_properties(${test} PROPERTIES RUN_SERIAL TRUE)
+		endif()
+	endforeach()
 endforeach()
 
 # Screen capture through a ScreenCast portal, with the stand-in of cocotron's coregraphics-portal-displays/run.py, whose

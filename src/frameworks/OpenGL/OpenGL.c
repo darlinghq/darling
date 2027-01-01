@@ -1301,9 +1301,39 @@ static struct _CGLWindow *findWindow(EGLSurface surface, void *native_window) {
     return NULL;
 }
 
+// EGL_KHR_swap_buffers_with_damage or its EXT twin: the swap shows a frame that differs from the last one only in the
+// rectangles, x, y (from the bottom), width and height each. NULL when the display has neither.
+static PFNEGLSWAPBUFFERSWITHDAMAGEKHRPROC swapWithDamageFunction(EGLDisplay display) {
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    static EGLDisplay asked = EGL_NO_DISPLAY;
+    static PFNEGLSWAPBUFFERSWITHDAMAGEKHRPROC function;
+    pthread_mutex_lock(&lock);
+    if (asked != display) {
+        const char *extensions = p_eglQueryString(display, EGL_EXTENSIONS);
+        function = NULL;
+        if (extensionListHas(extensions, "EGL_KHR_swap_buffers_with_damage"))
+            function = (PFNEGLSWAPBUFFERSWITHDAMAGEKHRPROC) p_eglGetProcAddress("eglSwapBuffersWithDamageKHR");
+        else if (extensionListHas(extensions, "EGL_EXT_swap_buffers_with_damage"))
+            function = (PFNEGLSWAPBUFFERSWITHDAMAGEKHRPROC) p_eglGetProcAddress("eglSwapBuffersWithDamageEXT");
+        asked = display;
+    }
+    PFNEGLSWAPBUFFERSWITHDAMAGEKHRPROC result = function;
+    pthread_mutex_unlock(&lock);
+    return result;
+}
+
+static EGLBoolean swapSurface(EGLDisplay display, EGLSurface surface, const GLint *damage) {
+    PFNEGLSWAPBUFFERSWITHDAMAGEKHRPROC swapWithDamage = damage != NULL ? swapWithDamageFunction(display) : NULL;
+    if (swapWithDamage == NULL)
+        return p_eglSwapBuffers(display, surface);
+    EGLint rect[4];
+    memcpy(rect, damage, sizeof(rect));
+    return swapWithDamage(display, surface, rect, 1);
+}
+
 // Swaps the surface, not while the backend changes it (see _CGLBeginWindowSurfaceChange). The window is looked for again
-// after each wait and after the swap, as it may be destroyed meanwhile.
-static EGLBoolean swapWindowSurface(EGLDisplay owner, EGLSurface surface) {
+// after each wait and after the swap, as it may be destroyed meanwhile. damage is what changed in the frame, or NULL.
+static EGLBoolean swapWindowSurface(EGLDisplay owner, EGLSurface surface, const GLint *damage) {
     struct _CGLWindow *window;
     pthread_mutex_lock(&g_windowsMutex);
     while ((window = findWindow(surface, NULL)) != NULL && window->surface_changes > 0)
@@ -1312,7 +1342,7 @@ static EGLBoolean swapWindowSurface(EGLDisplay owner, EGLSurface surface) {
         window->swapping = 1;
     pthread_mutex_unlock(&g_windowsMutex);
 
-    EGLBoolean ok = p_eglSwapBuffers(owner, surface);
+    EGLBoolean ok = swapSurface(owner, surface, damage);
 
     pthread_mutex_lock(&g_windowsMutex);
     window = findWindow(surface, NULL);
@@ -3445,6 +3475,7 @@ CGLError CGLUnlockContext(CGLContextObj context) {
 }
 
 static int isBufferSurface(CGLContextObj context, EGLSurface surface);
+static int windowedDrawableSize(CGLContextObj context, EGLint *width, EGLint *height);
 static void presentSingleBuffered(CGLContextObj context);
 static void readBackOffScreen(CGLContextObj context);
 static void readBackCurrentOffScreen(void);
@@ -3469,7 +3500,24 @@ void _CGLEndUnpacedFlushes(void) {
     t_unpacedFlushes--;
 }
 
-static CGLError flushDrawable(CGLContextObj context) {
+GLint _CGLGetBackBufferAge(CGLContextObj context, GLint *width, GLint *height) {
+    *width = *height = 0;
+    if (context == NULL || context->single_buffered)
+        return 0;
+    pthread_mutex_lock(&g_bindingMutex);
+    int bound_here = threadHoldsBinding(context);
+    pthread_mutex_unlock(&g_bindingMutex);
+    EGLint age = 0;
+    // The age comes first: asking for it is what takes the buffer that the next frame is drawn in.
+    if (bound_here && extensionListHas(p_eglQueryString(context->egl_display, EGL_EXTENSIONS), "EGL_EXT_buffer_age")) {
+        EGLSurface surface = atomic_load_explicit(&context->egl_surface, memory_order_acquire);
+        if (surface == EGL_NO_SURFACE || !p_eglQuerySurface(context->egl_display, surface, EGL_BUFFER_AGE_EXT, &age))
+            age = 0;
+    }
+    return windowedDrawableSize(context, width, height) && age > 0 ? age : 0;
+}
+
+static CGLError flushDrawable(CGLContextObj context, const GLint *damage) {
     EGLSurface surf = atomic_load_explicit(&context->egl_surface, memory_order_acquire);
     if (surf == EGL_NO_SURFACE) {
         flushCurrent();
@@ -3505,7 +3553,7 @@ static CGLError flushDrawable(CGLContextObj context) {
     int unpaced = !context->paced && context->swap_interval > 0 && t_unpacedFlushes != 0;
     if (unpaced)
         p_eglSwapInterval(context->egl_display, 0);
-    EGLBoolean ok = swapWindowSurface(context->egl_display, surf);
+    EGLBoolean ok = swapWindowSurface(context->egl_display, surf, damage);
     if (unpaced)
         p_eglSwapInterval(context->egl_display, context->swap_interval);
     if (ok) {
@@ -3516,6 +3564,10 @@ static CGLError flushDrawable(CGLContextObj context) {
 }
 
 CGLError CGLFlushDrawable(CGLContextObj context) {
+    return _CGLFlushDrawableWithDamage(context, NULL);
+}
+
+CGLError _CGLFlushDrawableWithDamage(CGLContextObj context, const GLint *damage) {
     if (context == NULL) {
         return kCGLBadContext;
     }
@@ -3525,7 +3577,7 @@ CGLError CGLFlushDrawable(CGLContextObj context) {
     int acquired = 1;
     if (!GL_BOUND_HERE() && CGLGetCurrentContext() == context)
         acquired = gl_acquire_binding();
-    CGLError error = flushDrawable(context);
+    CGLError error = flushDrawable(context, damage);
     if (CGLGetCurrentContext() == context)
         releaseWantedBindingUnlocked(context);
     if (acquired == 2)
@@ -7218,7 +7270,7 @@ static void swapKeepingContents(CGLContextObj context, EGLSurface surface) {
     // never wait for the display: a program may flush many times a frame
     p_eglSwapInterval(context->egl_display, 0);
     postWindowWillFirstSwap(surface);
-    if (swapWindowSurface(context->egl_display, surface))
+    if (swapWindowSurface(context->egl_display, surface, NULL))
         postWindowDidSwap(surface);
     copyKept(context, mask, 1);
 
