@@ -815,12 +815,26 @@ static void t_mem(void) // --test-conn-mem-cap 100000: 6 units of 16 KiB fit. --
 
 static atomic_int stop;
 static void *pump(void *a) { while (!stop) machsrv_step(&S, 20); return a; }
+// The last two snapshots of our names (name, type, user references of each right), so a drift can say which name moved.
+static struct snap { mach_port_name_t n; mach_port_type_t t; int u[4]; } snaps[2][2048]; static unsigned nsnap[2]; static int snap_at;
 static int my_refs(void) // user references over every name of this process
 {
 	mach_port_name_array_t n; mach_port_type_array_t t; mach_msg_type_number_t nn, nt; int k = 0; mach_port_urefs_t u;
-	mach_port_names(T, &n, &nn, &t, &nt);
-	for (unsigned i = 0; i < nn; i++) for (mach_port_right_t r = MACH_PORT_RIGHT_SEND; r <= MACH_PORT_RIGHT_DEAD_NAME; r++) k += !mach_port_get_refs(T, n[i], r, &u) ? (int)u : 0;
+	mach_port_names(T, &n, &nn, &t, &nt); snap_at ^= 1; nsnap[snap_at] = nn < 2048 ? nn : 2048;
+	for (unsigned i = 0; i < nn; i++) {
+		if (i < 2048) snaps[snap_at][i] = (struct snap){ n[i], t[i], { 0 } };
+		for (mach_port_right_t r = MACH_PORT_RIGHT_SEND; r <= MACH_PORT_RIGHT_DEAD_NAME; r++) { int x = !mach_port_get_refs(T, n[i], r, &u) ? (int)u : 0; k += x; if (i < 2048) snaps[snap_at][i].u[r - MACH_PORT_RIGHT_SEND] = x; }
+	}
 	vm_deallocate(T, (vm_address_t)n, nn * sizeof *n); vm_deallocate(T, (vm_address_t)t, nt * sizeof *t); return k;
+}
+// To the log: every name that is new, gone or has other counts between the last two my_refs() (send, send-once, port-set, dead-name; type bits).
+static void refs_dump(void)
+{
+	const struct snap *a = snaps[snap_at ^ 1], *b = snaps[snap_at]; unsigned na = nsnap[snap_at ^ 1], nb = nsnap[snap_at];
+	for (unsigned i = 0; i < nb; i++) { unsigned j = 0; while (j < na && a[j].n != b[i].n) j++;
+		if (j == na) fprintf(stderr, "refs: NEW name %#x type %#x send=%d once=%d set=%d dead=%d\n", b[i].n, b[i].t, b[i].u[0], b[i].u[1], b[i].u[2], b[i].u[3]);
+		else if (memcmp(a[j].u, b[i].u, sizeof a[j].u) || a[j].t != b[i].t) fprintf(stderr, "refs: CHANGED name %#x type %#x->%#x send %d->%d once %d->%d set %d->%d dead %d->%d\n", b[i].n, a[j].t, b[i].t, a[j].u[0], b[i].u[0], a[j].u[1], b[i].u[1], a[j].u[2], b[i].u[2], a[j].u[3], b[i].u[3]); }
+	for (unsigned j = 0; j < na; j++) { unsigned i = 0; while (i < nb && b[i].n != a[j].n) i++; if (i == nb) fprintf(stderr, "refs: GONE name %#x type %#x send=%d once=%d set=%d dead=%d\n", a[j].n, a[j].t, a[j].u[0], a[j].u[1], a[j].u[2], a[j].u[3]); }
 }
 extern mach_port_t bootstrap_port;
 static void call_req(void) // two MOVE_SEND rights: the helper must use them up whatever happens
@@ -978,7 +992,7 @@ static void t_call(uint32_t pv)
 	}
 	expect("a notice lost in a full queue, forged ones in it: DH_E_PROVIDER_GONE", bad, 0); expect("a notice lost in a full queue: references (drift)", my_refs() - before, 0); expect("a notice lost in a full queue: back to the baseline", (wait_stat("chans", ch0) != ch0) + sys_(val("refs"), b_refs) + !near_(val("dead"), b_dead) + sys_(val("recv"), b_recv) + (val("badrefs") != b_bad), 0);
 	t_signals(raw, pv);
-	freeze(); clog(raw); before = my_refs(); call_req(); expect("send to a stopped provider", dh_call_port(raw, pv, &B.h, rs, nd, &m), DH_E_TIMEOUT); expect("send to a stopped provider: references (drift)", my_refs() - before, 0);
+	freeze(); clog(raw); before = my_refs(); call_req(); expect("send to a stopped provider", dh_call_port(raw, pv, &B.h, rs, nd, &m), DH_E_TIMEOUT); int drift = my_refs() - before; if (drift) refs_dump(); expect("send to a stopped provider: references (drift)", drift, 0);
 	dh_test_call_ms = 10000;
 	int st; if (prov > 0) { kill(prov, SIGKILL); waitpid(prov, &st, 0); prov = 0; }
 	before = my_refs(); bad = 0;
