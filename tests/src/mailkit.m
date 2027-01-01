@@ -82,7 +82,10 @@ static int check_email_address_and_recipients(void)
 		// A list is not one address: none is taken out of it.
 		{ @"Ann <a@x.org>, Bob <b@x.org>", nil }, { @"a@x.org, Bob <b@x.org>", nil }, { @"Ann <a@x.org>, b@x.org", nil },
 		{ @"\"Example, Ann\" <a@x.org>", @"a@x.org" }, { @"a@x.org", @"a@x.org" },
-		{ @"a@x.org Bob <b@x.org>", nil }, { @"a@x.org\r\nBob <b@x.org>", nil }, { @"a@x.org\uFF0CBob <b@x.org>", nil },
+		// QUIRK (see EmailAddressing.m): a name with an "@" leaves the address in the brackets.
+		{ @"a@x.org Bob <b@x.org>", @"b@x.org" }, { @"bob@x.org <ann@x.org>", @"ann@x.org" },
+		{ @"[a@x.org] <b@x.org>", nil },
+		{ @"a@x.org\r\nBob <b@x.org>", nil }, { @"a@x.org\uFF0CBob <b@x.org>", nil },
 		{ @"Ann \uFF1Ca@x.org\uFF1E\uFF0CBob <b@x.org>", nil }, { @"Team:a@x.org", nil }, { @"mailto:a@x.org", nil },
 		{ @"Ann\uFF1Ca@x.org\uFF1E", nil }, { @"a@x.org) <b@x.org>", nil }, { @"Ann :) <a@x.org>", nil },
 		{ @"Ann 5\" Doe <a@x.org>", nil }, { @"a@x.org,,", nil },

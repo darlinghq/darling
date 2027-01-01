@@ -130,12 +130,16 @@ static NSString *lowercasedASCII(NSString *text)
 
 // Whether the text, with the address in the angle brackets at angle or without them (NSNotFound), can hold one address only.
 // Quoted text and comments are not looked into, and both must be closed. Elsewhere: no stray ")", no full-width angle
-// bracket, no ":" outside "[...]"; before "<" no comma, semicolon or angle bracket, and no "@" unless all of that text is the
-// address itself, in any ASCII case; after ">" only white space. From "<" on (everywhere without one): no character of
+// bracket, no ":" outside "[...]"; before "<" no comma, semicolon or angle bracket; after ">" only white space. From "<" on (everywhere without one): no character of
 // isHiddenOrLookalikeSeparator, and no comment that joins two parts. One "," or ";" may end the text: its index is put in *separator.
+// QUIRK: a name that holds an "@" does not make a second address, the one in the angle brackets is taken:
+// "bob@x.org <ann@x.org>" and "a@x.org Bob <b@x.org>" give ann@x.org and b@x.org. Not documented. Evidence: black-box
+// observation of the public MEEmailAddress on macOS 27.3 (tier 2), which gives none if such a name also holds a line
+// break or "[". A name with an "@" and a character of isHiddenOrLookalikeSeparator is still refused, unlike there,
+// unless all of the name is the address itself. Tests: emailcore.m and mailkit.m.
 static BOOL isAloneInText(NSString *full, NSRange angle, NSUInteger *separator)
 {
-	BOOL quoted = NO, escaped = NO, literal = NO, atBefore = NO;
+	BOOL quoted = NO, escaped = NO, literal = NO, atBefore = NO, doubtBefore = NO;
 	NSUInteger depth = 0, comment = 0;
 	*separator = NSNotFound;
 	for (NSUInteger i = 0; i < full.length; ++i) {
@@ -163,6 +167,7 @@ static BOOL isAloneInText(NSString *full, NSRange angle, NSUInteger *separator)
 			quoted = YES;
 		} else if (c == '[' || c == ']') {
 			if (after) return NO;
+			if (before) doubtBefore = YES;
 			literal = c == '[';
 		} else if (c == ',' || c == ';') {
 			if (before) return NO;
@@ -170,12 +175,13 @@ static BOOL isAloneInText(NSString *full, NSRange angle, NSUInteger *separator)
 		} else if (before) {
 			if (c == '<' || c == '>') return NO;
 			if (c == '@' || c == 0xff20) atBefore = YES;
+			if (c == '\r' || c == '\n' || isHiddenOrLookalikeSeparator(c)) doubtBefore = YES;
 		} else if (after && !space) {
 			return NO;
 		}
 	}
 	if (quoted || escaped || depth || literal) return NO;
-	return !atBefore || [lowercasedASCII(uncommentedAndTrimmed([full substringToIndex:angle.location]))
+	return !atBefore || !doubtBefore || [lowercasedASCII(uncommentedAndTrimmed([full substringToIndex:angle.location]))
 		isEqualToString:lowercasedASCII(uncommentedAndTrimmed([full substringWithRange:NSMakeRange(angle.location + 1, angle.length - 2)]))];
 }
 
