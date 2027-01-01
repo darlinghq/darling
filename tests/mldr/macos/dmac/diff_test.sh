@@ -10,7 +10,7 @@ unset D_ONLY REQUIRE
 REPO="$(cd "$HERE/../../../.." && pwd)"
 T="${OUT:-$REPO/build-macos/dmac}/diff_test"
 . "$HERE/wipe.sh"; wipe() { wipe_dir "$1"; } # also dirs without permissions and flagged files (uchg)
-wipe "$T"; mkdir -p "$T/bin" && T="$(cd "$T" && pwd -P)" || exit 2
+wipe "$T" || exit 2; mkdir -p "$T/bin" && T="$(cd "$T" && pwd -P)" || exit 2
 
 # dmac run --engines E PROG ARG... goes to a stand-in engine that prints a banner and runs the guest
 printf '#!/bin/sh\nshift 3; exec "%s/bin/eng" "$@"\n' "$T" > "$T/bin/dmac"; chmod +x "$T/bin/dmac"
@@ -141,6 +141,51 @@ os.chmod(P("o5"), 0o700); os.chmod(P("tree6/sub/inner"), 0o700)
 for n in ("o5/keep", "tree6/sub/keep"): os.chflags(P(n), 0)
 print(*res)
 PY
+cat > "$T/clean2.py" <<'PY'
+import getpass, os, subprocess, sys; sys.path.insert(0, sys.argv[1]); import difftree as d
+r = sys.argv[2]; P = lambda *a: r.rstrip("/") + "/" + "/".join(a)
+def mk(n, flags=0, mode=0o644):
+    with open(P(n), "wb") as fh: fh.write(b"x")
+    os.chmod(P(n), mode)
+    if flags: os.chflags(P(n), flags)
+res = []
+# 1 another device, made by a hook (nothing is mounted): refused with status 2 before any mode changes, and again when met late
+for n in ["dev/a/mnt", "dev2/a/mnt"] + ["dev/b%d" % i for i in range(8)]: os.makedirs(P(n))
+for n in ["dev2/a"] + ["dev/b%d" % i for i in range(8)]: os.chmod(P(n), 0)
+os.chmod(P("dev2/a"), 0o700); ino2 = os.lstat(P("dev2/a/mnt")).st_ino; os.chmod(P("dev2/a"), 0)
+ino = os.lstat(P("dev/a/mnt")).st_ino
+d.DEV_HOOK = lambda st: st.st_dev + 1 if st.st_ino == ino else st.st_dev
+rc = d.clean_status(P("dev"))
+res.append("device_refused" if rc == 2 and all(os.lstat(P("dev/b%d" % i)).st_mode & 0o777 == 0 for i in range(8)) else "device_%d" % rc)
+d.DEV_HOOK = lambda st: st.st_dev + 1 if st.st_ino == ino2 else st.st_dev
+rc = d.clean_status(P("dev2"))
+res.append("device_late_refused" if rc == 2 else "device_late_%d" % rc)
+d.DEV_HOOK = None
+# 2 an entry that cannot be opened (an ACL denying its owner) is reported, and the entries before and after it are cleaned
+for n in ("err/0first", "err/acl", "err/zlast"): os.makedirs(P(n))
+for n in ("err/0first", "err/zlast"): mk(n + "/f", 2); os.chmod(P(n), 0)
+subprocess.run(["chmod", "+a", getpass.getuser() + " deny list,search,readattr", P("err/acl")], check=True)
+try: bad = d.clean(P("err"))
+finally: subprocess.run(["chmod", "-N", P("err/acl")], check=True)  # also when the clean dies
+ok = all(os.lstat(P(n)).st_mode & 0o700 == 0o700 and os.lstat(P(n + "/f")).st_flags == 0 for n in ("err/0first", "err/zlast"))
+res.append("acl_reported_rest_cleaned" if bad == 1 and ok else "acl_%d_%s" % (bad, ok))
+# 3 names with a newline
+os.makedirs(P("nl/c\nd")); mk("nl/c\nd/a\nb", 2); mk("nl/e\nf", 4); os.chmod(P("nl/c\nd"), 0)
+bad = d.clean(P("nl"))
+res.append("newline_cleaned" if bad == 0 and os.lstat(P("nl/c\nd/a\nb")).st_flags == 0 and os.lstat(P("nl/e\nf")).st_flags == 0 else "newline_%d" % bad)
+# 4 a mode-000 file with uappnd or uchg, which cannot be opened: its flags are cleared by name, its mode stays
+os.makedirs(P("m0")); mk("m0/a", 4, 0); mk("m0/c", 2, 0)
+bad = d.clean(P("m0"))
+res.append("mode000_flags_cleared" if bad == 0 and all(os.lstat(P("m0", n)).st_flags == 0 and os.lstat(P("m0", n)).st_mode & 0o777 == 0 for n in "ac") else "mode000_%d" % bad)
+# 5 an unreadable directory swapped, after the scan, for another unreadable directory outside: the other one keeps its mode
+for n in ("sw/sub", "decoy"): os.makedirs(P(n)); os.chmod(P(n), 0o200)
+def hook(fd, name):
+    if name == "sub":
+        os.rename(name, "old", src_dir_fd=fd, dst_dir_fd=fd); os.rename(P("decoy"), P("sw/sub"))
+d.HOOK = hook; bad = d.clean(P("sw")); d.HOOK = None
+res.append("swapped_mode_kept" if bad >= 1 and os.lstat(P("sw/sub")).st_mode & 0o777 == 0o200 else "swapped_mode_%o" % (os.lstat(P("sw/sub")).st_mode & 0o777))
+print(*res)
+PY
 cat > "$T/times.py" <<'PY'
 import sys; sys.path.insert(0, sys.argv[1]); import difftree as d
 S, E, s = 10**18, 10**18 + 10**10, 10**9; F = S - 100 * s  # a fixture time far before the run; no clock is read
@@ -173,7 +218,7 @@ out.append("dense_same" if got == want else "dense_differs"); out.append("dense_
 print(*out)
 PY
 selftest() (
-	D_OUT="$2"; wipe "$D_OUT"; mkdir -p "$D_OUT"; D_OUT="$(cd "$D_OUT" && pwd -P)"
+	D_OUT="$2"; wipe "$D_OUT" || exit 2; mkdir -p "$D_OUT"; D_OUT="$(cd "$D_OUT" && pwd -P)"
 	DMAC="$T/bin/dmac"; ENGINES=/unused
 	. "$1/diff.sh"
 	c() { # NAME STATUS REF GUEST
@@ -223,6 +268,16 @@ selftest() (
 	wipe_dir "$w/lnk/" 2> /dev/null; local r1=$?; wipe_dir "$w/d" 2> /dev/null; local r2=$?
 	sel wipe && echo "wipe: $([ $r1 = 1 ] && [ -L "$w/lnk" ] && echo link_refused || echo link_removed) $([ $r2 = 0 ] && [ ! -e "$w/d" ] && echo dir_removed || echo dir_left) $([ "$(stat -f %Lp "$w/o/w")" = 444 ] && [ "$(cat "$w/o/w")" = keep ] && echo outside_kept || echo outside_changed)"
 	wipe "$f/clean"; sel clean && echo "clean: $(python3 -I -B "$T/clean.py" "$1" "$f/clean" 2> /dev/null)"
+	sel clean2 && echo "clean2: $(python3 -I -B "$T/clean2.py" "$1" "$f/clean2" 2> /dev/null)"
+	# wipe_dir goes on after the clean's statuses 0 and 3 only (a stub clean gives the status), follows no link whose slash is
+	# stripped, and returns the error of an rm that does not know -x
+	local ws="$f/wstub" k; wipe "$ws" || exit 2; mkdir -p "$ws/fake"; cp "$1/wipe.sh" "$ws/"
+	printf 'import os, sys\nsys.exit(int(os.environ["STUB_RC"]))\n' > "$ws/difftree.py"
+	printf '#!/bin/sh\necho "$@" > "%s/rm.args"\nexit 4\n' "$ws" > "$ws/fake/rm"; chmod +x "$ws/fake/rm"
+	local wr=""; for k in 0 1 2 3 5; do mkdir -p "$ws/t$k/x"; (. "$ws/wipe.sh"; STUB_RC=$k wipe_dir "$ws/t$k" 2> /dev/null); wr="$wr $k:$([ -e "$ws/t$k" ] && echo kept || echo gone)"; done
+	mkdir -p "$ws/tgt"; : > "$ws/tgt/keep"; ln -s tgt "$ws/lnk"; (. "$ws/wipe.sh"; STUB_RC=0 wipe_dir "$ws/lnk//")
+	mkdir -p "$ws/t6"; (. "$ws/wipe.sh"; PATH="$ws/fake:$PATH"; STUB_RC=0 wipe_dir "$ws/t6//"); local rr=$?
+	sel wipe2 && echo "wipe2:$wr $([ ! -e "$ws/lnk" ] && [ -e "$ws/tgt/keep" ] && echo slash_link_only || echo slash_link_followed) $([ $rr != 0 ] && [ "$(cat "$ws/rm.args" 2> /dev/null)" = "-rf -x $ws/t6" ] && echo rm_x_failed_returns || echo rm_x_$rr)"
 	sel times && echo "times: $(python3 -I -B "$T/times.py" "$1")"
 	sel window && echo "window: $(python3 -I -B "$T/window.py" "$1")"
 	sel seek_data && echo "seek_data: $(python3 -I -B "$T/seek.py" "$1" "$f")"
@@ -298,6 +353,8 @@ fixture_times: changed
 recursive_chmod: 0
 wipe: link_refused dir_removed outside_kept
 clean: hardlinked_kept symlink_target_kept tree_cleared outside_link_reported other_flags_kept outside_file_kept root_refused swap_link_kept swap_dir_not_entered
+clean2: device_refused device_late_refused acl_reported_rest_cleaned newline_cleaned mode000_flags_cleared swapped_mode_kept
+wipe2: 0:gone 1:kept 2:kept 3:gone 5:kept slash_link_only rm_x_failed_returns
 times: unchanged - kept kept from the fixture kept_when_young kept from the fixture explicit 999999950000000000 written - changed changed dir_written - dir_explicit True
 window: start-3s no start-9s yes end+3s no end+9s yes inside no unchanged no
 seek_data: holes_skipped dense_same dense_reads_all
@@ -322,7 +379,7 @@ mut() { # NAME FILE OLD NEW
 	[ $((nmut % JOBS)) != 0 ] || wait
 }
 mut1() { # DIR NAME FILE OLD NEW
-	local d="$1"; shift; wipe "$d"; mkdir -p "$d"; cp "$HERE/diff.sh" "$HERE/difftree.py" "$HERE/wipe.sh" "$d/"
+	local d="$1"; shift; wipe "$d" || return; mkdir -p "$d"; cp "$HERE/diff.sh" "$HERE/difftree.py" "$HERE/wipe.sh" "$d/"
 	python3 -I - "$d/$2" "$3" "$4" <<'PY' || { echo "FAIL: mutation $1 does not apply"; return; }
 import sys
 p, old, new = sys.argv[1:]
@@ -385,8 +442,17 @@ mut "clean takes a swapped directory" difftree.py 'if (now.st_dev, now.st_ino) !
                 self.err(path, "is not the directory the scan saw'
 mut "clean pass 2 enters new directories" difftree.py 'elif self.dirs.get(path) != (st.st_dev, st.st_ino):' 'elif False:'
 mut "clean clears every flag" difftree.py 'BLOCKING = 0x6 ' 'BLOCKING = 0xFFFF '
-mut "wipe changes modes of files" wipe.sh 'rm -rf "${d%' 'chmod -R u+rwx "$d" 2> /dev/null; rm -rf "${d%'
-mut "wipe removes a refused root" wipe.sh '[ "$rc" != 2 ] ||' 'true ||'
+mut "wipe changes modes of files" wipe.sh 'rm -rf -x "${d%' 'chmod -R u+rwx "$d" 2> /dev/null; rm -rf -x "${d%'
+mut "device check skipped before the changes" difftree.py 'self.find_mounts(fd, root, devof(st))' 'pass'
+mut "another device met late is only reported" difftree.py 'raise CleanRefused("%s: on another device (a mount point): nothing is removed" % path)' 'self.err(path, "on another device, not entered"); return'
+mut "clean stops at the first error" difftree.py 'self.bad += 1' 'raise SystemExit(3)'
+mut "mode changed before the swap is looked at" difftree.py 'if (cur.st_dev, cur.st_ino) != (st.st_dev, st.st_ino):' 'if False:'
+mut "flags of a mode-000 file not cleared" difftree.py 'os.chflags(name, now.st_flags & ~BLOCKING, follow_symlinks=False)' 'pass'
+mut "wipe goes on after status 1" wipe.sh 'case "$rc" in 0|3) ;;' 'case "$rc" in 0|1|3) ;;'
+mut "wipe follows a link with a slash" wipe.sh 'rm -rf -x "${d%"${d##*[!/]}"}"' 'rm -rf -x "$d"'
+mut "wipe without rm -x" wipe.sh 'rm -rf -x "${d%' 'rm -rf "${d%'
+mut "wipe falls back to a plain rm" wipe.sh 'rm -rf -x "${d%"${d##*[!/]}"}"' 'rm -rf -x "${d%"${d##*[!/]}"}" || rm -rf "${d%"${d##*[!/]}"}"'
+mut "wipe removes a refused root" wipe.sh 'case "$rc" in 0|3) ;;' 'case "$rc" in 0|2|3) ;;'
 mut "mtimes not listed" difftree.py 'return str(mtime)' 'return None'
 mut "every mtime listed" difftree.py ' and not (start - SLACK_NS <= mtime_ns <= end + SLACK_NS)' ''
 mut "fixture times not kept apart" difftree.py 'before_ns != mtime_ns and ' ''
