@@ -59,6 +59,13 @@ PDFKIT_EXPORT PDFDocumentWriteOption const kPDFDocumentWriteOption_UseAppendMode
 
 NS_ASSUME_NONNULL_BEGIN
 
+// None while locked, User once opened without the owner password (macOS 26.7.3, runs 53087713482 and 53088073816).
+typedef NS_ENUM(NSInteger, PDFDocumentPermissions) {
+    kPDFDocumentPermissionsNone = 0,
+    kPDFDocumentPermissionsUser = 1,
+    kPDFDocumentPermissionsOwner = 2
+};
+
 // The values are those of CGPDFAccessPermissions, measured on macOS 26.7.3 (run 53087713482).
 typedef NS_OPTIONS(NSUInteger, PDFAccessPermissions) {
     PDFAllowsLowQualityPrinting = 1 << 0,
@@ -108,6 +115,7 @@ typedef NS_OPTIONS(NSUInteger, PDFAccessPermissions) {
 - (BOOL)unlockWithPassword:(NSString *)password;
 @property (nonatomic, readonly) BOOL allowsPrinting;
 @property (nonatomic, readonly) BOOL allowsCopying;
+@property (nonatomic, readonly) PDFDocumentPermissions permissionsStatus;
 @property (nonatomic, readonly) PDFAccessPermissions accessPermissions;
 @property (nonatomic, readonly) BOOL allowsDocumentChanges;
 @property (nonatomic, readonly) BOOL allowsDocumentAssembly;
