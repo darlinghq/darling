@@ -29,3 +29,7 @@
   loads and stores only (dh_shared.h, dh_ring.h), and a read-only entry protects only if the guest has no writable entry of the same region
   (provider/dh_region.h). dh_bell_target_ok (doorbell ports that are kernel objects) is measured only on macOS 26.1, arm64 and under Rosetta: if
   mach_port_kobject fails on another version, every doorbell port is refused and the provider logs it once.
+- A provider built with ThreadSanitizer can die with SIGSEGV inside the sanitizer (MetaMap::AllocBlock, from a calloc) after dh_region memory was
+  unmapped with mach_vm_deallocate, which TSan does not see: 17 of 84 runs of the window tests, none of 60 when the region is not unmapped. A
+  small reproduction (a region created, written by two threads, destroyed, then callocs, 1600 rounds) did not die, so the unmapping was not
+  changed. Run the client under TSan against a plain provider.
