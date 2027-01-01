@@ -32,8 +32,8 @@ for fmt in 420v BGRA; do
 			args+=("$CLIPS/$c.mov" "$T/$c.$fmt.ref")
 		done
 		# The guest is a second process, and a hostile one: kernel objects as doorbells are refused, and a request of another client is timed
-		# (vdec_e2e_split.h). E2E_MODES=1 adds the change of cache modes, which needs dh_ring.h on dh_shared.h, on the guest's side as well.
-		E2E_HOSTILE=bells,latency${E2E_MODES:+,modes} run "$T/e2e" "$fmt" "${args[@]}" || fail "$ARCH $fmt $group: failed"
+		# (vdec_e2e_split.h), and it changes the cache mode of every entry it holds before START and while decoding (dh_ring.h copies through dh_shared.h).
+		E2E_HOSTILE=bells,latency,modes run "$T/e2e" "$fmt" "${args[@]}" || fail "$ARCH $fmt $group: failed"
 	done
 done
 

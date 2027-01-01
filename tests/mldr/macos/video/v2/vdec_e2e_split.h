@@ -79,14 +79,18 @@ static void hostile_round(const dh_msg_vdec_create_reply *r, int first_only)
 }
 
 static dh_msg_vdec_create_reply g_hreply;
+/* One mode at a time, each held for a moment, so that the provider's copies meet every mode, not only the last one of a round. */
 static void *hostile_main(void *p)
 {
 	(void)p;
-	while (!atomic_load(&g_hostile_stop)) {
-		hostile_round(&g_hreply, 0);
-		atomic_fetch_add(&g_hostile_kicks, 1);
-		usleep(1000);
-	}
+	while (!atomic_load(&g_hostile_stop))
+		for (unsigned m = 0; m < sizeof g_modes / sizeof *g_modes && !atomic_load(&g_hostile_stop); m++) {
+			CHECK(try_change(g_hreply.ports[VDEC_RP_RING].name, g_modes[m]) == KERN_SUCCESS, @"the mode %d of the ring entry cannot be changed", g_modes[m]);
+			for (uint32_t i = 0; i < g_hreply.body.slots; i++)
+				CHECK(try_change(g_hreply.ports[VDEC_RP_SLOT0 + i].name, g_modes[m]) != KERN_SUCCESS, @"the guest changed mode %d of slot %u", g_modes[m], i);
+			atomic_fetch_add(&g_hostile_kicks, 1);
+			usleep(700);
+		}
 	return NULL;
 }
 

@@ -20,6 +20,10 @@ M = [
       "		for (size_t y = 0; y < rows; y++)\n#if __has_feature(thread_sanitizer)")),
     ("a kernel object is taken as a doorbell", "vdec_ctl.m", r"as doorbell \d: status 0",
      ("	if (!BELL_OK(q->ports[0]) || !BELL_OK(q->ports[1]))\n		return DH_E_INVAL;\n", "")),
+    ("a plain memcpy on the ring memory", "vdec_rings.c", r"Bus error",
+     ("	dh_bell_ring(r->cfg.space_tx); /* after EVERY release */\n",
+      "	{ uint64_t t_; static volatile uint64_t sink_ __attribute__((used)); memcpy(&t_, r->bs.data + ((r->bs.own + 1) & (r->bs.cap - 1)), 8); sink_ = t_; (void)sink_; }\n"
+      "	dh_bell_ring(r->cfg.space_tx); /* after EVERY release */\n")),
     ("an unknown flag ends the stream", "vdec_rings.c", r"a dropped descriptor that is not one of the junk records",
      ("	if (len > r->buf_bytes || dh_ring_read(", "	if ((h.flags & ~0x1fu) || len > r->buf_bytes || dh_ring_read(")),
     ("a release that returns the wrong slot", "vdec_rings.c", r"handed out again while this guest still holds it",
