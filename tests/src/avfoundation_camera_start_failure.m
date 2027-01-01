@@ -1,12 +1,12 @@
-// A camera that cannot be started leaves its session stopped and posts a runtime error. The camera is a stand-in, and the
-// session bus is pointed at a path that does not exist, so that no camera, portal or PipeWire of the desktop is used:
-// a build with a camera backend fails at the portal, one without it has no engine. Prints PASS or FAIL lines.
+// A camera that cannot be started leaves its session stopped and posts a runtime error, and a session that already runs
+// tries it only once. The camera is a stand-in, and the session bus is an address where no socket can be, so that no
+// camera, portal, PipeWire or sound of the desktop is used: a build with a camera backend fails at the portal, one
+// without it has no engine. Prints PASS or FAIL lines.
 #import <AVFoundation/AVFoundation.h>
 #import <Foundation/Foundation.h>
 #include <dispatch/dispatch.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <unistd.h>
 
 static int g_failures;
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL line %d: %s\n", __LINE__, #cond); g_failures++; } } while (0)
@@ -15,11 +15,26 @@ static int g_failures;
 + (AVCaptureDeviceFormat *)darling_formatWithWidth:(uint32_t)width height:(uint32_t)height framerate:(uint32_t)framerate;
 @end
 
+@interface AVCaptureDevice (DarlingCamera)
+- (void)darling_chooseFormat:(AVCaptureDeviceFormat *)format;
+- (void)darling_activateFormat:(AVCaptureDeviceFormat *)format;
+@end
+
+// A session activates the format of a camera each time it tries to start it.
+static int g_tries;
+
 @interface StandInCamera : AVCaptureDevice
 @end
 
 @implementation StandInCamera
 - (BOOL)isConnected { return YES; }
+// Only the activation of a start is counted, not the one that comes with the choice of a format.
+- (void)darling_chooseFormat:(AVCaptureDeviceFormat *)format {}
+- (void)darling_activateFormat:(AVCaptureDeviceFormat *)format
+{
+	g_tries++;
+	[super darling_activateFormat: format];
+}
 - (BOOL)hasMediaType:(AVMediaType)mediaType { return [mediaType isEqualToString: AVMediaTypeVideo]; }
 - (NSArray *)formats
 {
@@ -80,17 +95,12 @@ int main(void)
 {
 	@autoreleasepool
 	{
-		// Set, never unset: without an address the bus of the desktop would be looked up.
-		NSString *nowhere = [NSString stringWithFormat: @"/tmp/darling-no-camera-bus-%d", getpid()];
-		setenv("DBUS_SESSION_BUS_ADDRESS", [[@"unix:path=" stringByAppendingString: nowhere] UTF8String], 1);
-		setenv("XDG_RUNTIME_DIR", [nowhere UTF8String], 1);
-		setenv("XDG_CONFIG_HOME", [nowhere UTF8String], 1);
-		setenv("XDG_STATE_HOME", [nowhere UTF8String], 1);
-		if (access([nowhere UTF8String], F_OK) == 0)
-		{
-			printf("SKIP: %s exists\n", [nowhere UTF8String]);
-			return 77;
-		}
+		// Set, never unset: without an address the bus of the desktop would be looked up. Nothing can be below /dev/null,
+		// on the host either.
+		setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/dev/null/bus", 1);
+		setenv("XDG_RUNTIME_DIR", "/dev/null/runtime", 1);
+		setenv("XDG_CONFIG_HOME", "/dev/null/config", 1);
+		setenv("XDG_STATE_HOME", "/dev/null/state", 1);
 
 		AVCaptureDevice *device = [[[StandInCamera alloc] init] autorelease];
 		AVCaptureDeviceInput *input = [AVCaptureDeviceInput deviceInputWithDevice: device error: NULL];
@@ -135,6 +145,30 @@ int main(void)
 		CHECK(dispatch_group_wait(group, dispatch_time(DISPATCH_TIME_NOW, 60 * NSEC_PER_SEC)) == 0);
 		CHECK(waitForError(observer));
 		CHECK(!session.isRunning && !observer->starts && !observer->stops);
+
+		// A session that runs before the camera gets a connection: it stays running and tries the camera once.
+		[session removeOutput: output];
+		[session startRunning];
+		CHECK(session.isRunning);
+		g_tries = 0;
+		observer->errors = 0;
+		[session addOutput: output];
+		CHECK(waitForError(observer));
+		[session addOutput: [[[AVCapturePhotoOutput alloc] init] autorelease]];
+		[session addOutput: [[[AVCapturePhotoOutput alloc] init] autorelease]];
+		[session beginConfiguration];
+		[session commitConfiguration];
+		CHECK(g_tries == 1);
+		CHECK(session.isRunning);
+		// A second error would have arrived by now.
+		CHECK(dispatch_semaphore_wait(observer->posted, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC)) != 0);
+		CHECK(observer->errors == 1);
+
+		[session stopRunning];
+		[session startRunning];
+		CHECK(g_tries == 2);
+		CHECK(!session.isRunning);
+		CHECK(waitForError(observer));
 
 		[session removeObserver: observer forKeyPath: @"running"];
 		[center removeObserver: observer];

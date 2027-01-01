@@ -9783,7 +9783,7 @@ if (TARGET qd_window_screen_rewrite_i386)
 endif()
 
 # A camera that cannot be started; the test needs neither a camera nor the desktop's services
-darling_guest_test(avfoundation_camera_start_failure ARCHS x86_64 arm64 LIBRARIES AVFoundation AVFAudio CoreMedia CoreVideo)
+darling_guest_test(avfoundation_camera_start_failure ARCHS x86_64 i386 arm64 LIBRARIES AVFoundation AVFAudio CoreMedia CoreVideo)
 
 # These tests empty and fill the general pasteboard, which all programs of a session share, so they run one at a time. This is last, after
 # all tests of this directory.

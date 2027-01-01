@@ -40,6 +40,8 @@ __attribute__((visibility("hidden")))
 	NSMutableSet *manualInputs;
 	NSMutableSet *manualOutputs;
 	NSMutableDictionary *engines;
+	// Keys as in engines, of connections whose engine did not start.
+	NSMutableSet *failedConnections;
 	AVCaptureSessionPreset sessionPreset;
 	id disconnectObserver;
 	NSUInteger configurationDepth;
@@ -63,6 +65,7 @@ DARLING_PRIVATE_CAPTURE_CLASS(DarlingCaptureSessionState);
 	[manualInputs release];
 	[manualOutputs release];
 	[engines release];
+	[failedConnections release];
 	[sessionPreset release];
 	[disconnectObserver release];
 	[super dealloc];
@@ -99,6 +102,7 @@ static NSValue *engineKey(AVCaptureConnection *connection)
 		state->manualInputs = [[NSMutableSet alloc] init];
 		state->manualOutputs = [[NSMutableSet alloc] init];
 		state->engines = [[NSMutableDictionary alloc] init];
+		state->failedConnections = [[NSMutableSet alloc] init];
 		state->sessionPreset = [AVCaptureSessionPresetHigh copy];
 		state->automaticallyConfiguresCaptureDeviceForWideColor = YES;
 		state->usesApplicationAudioSession = YES;
@@ -128,6 +132,7 @@ static NSValue *engineKey(AVCaptureConnection *connection)
 - (void)darling_detachConnection:(AVCaptureConnection *)connection
 {
 	[self darling_stopEngineForConnection: connection];
+	[STATE(self)->failedConnections removeObject: engineKey(connection)];
 	[[connection darling_output] darling_removeConnection: connection];
 	[connection darling_setSession: nil];
 	[STATE(self)->connections removeObjectIdenticalTo: connection];
@@ -317,14 +322,21 @@ static NSValue *engineKey(AVCaptureConnection *connection)
 	AVError result = 0;
 	for (AVCaptureConnection *connection in STATE(self)->connections)
 	{
+		// A failed start can take long and ask the user again, so only startRunning tries it once more.
+		if ([STATE(self)->failedConnections containsObject: engineKey(connection)])
+			continue;
 		AVError error = [self darling_startEngineForConnection: connection];
 		if (error)
+		{
+			[STATE(self)->failedConnections addObject: engineKey(connection)];
 			result = error;
+		}
 	}
 	return result;
 }
 
-// Posted later from another thread: a handler that starts the session again neither recurses nor finds it locked.
+// GUESS: posted later from another thread, so that a handler which starts the session again neither recurses nor finds
+// it locked.
 - (void)darling_postRuntimeError:(AVError)code
 {
 	NSError *error = [NSError errorWithDomain: AVFoundationErrorDomain code: code userInfo: nil];
@@ -654,7 +666,9 @@ static NSValue *engineKey(AVCaptureConnection *connection)
 		if (!usableInput)
 			return;
 
+		[state->failedConnections removeAllObjects];
 		AVError error = [self darling_startEngines];
+		// GUESS: a session with audio keeps running when its camera fails.
 		if (!error || state->engines.count)
 		{
 			[self darling_setRunning: YES];
@@ -672,6 +686,7 @@ static NSValue *engineKey(AVCaptureConnection *connection)
 		DarlingCaptureSessionState *state = STATE(self);
 		for (AVCaptureConnection *connection in state->connections)
 			[self darling_stopEngineForConnection: connection];
+		[state->failedConnections removeAllObjects];
 		if (state->running)
 		{
 			[self darling_setRunning: NO];
