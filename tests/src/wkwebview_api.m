@@ -640,6 +640,48 @@ static void testBackendSeam(void) {
     CHECK([d2.events.lastObject isEqual:@"failProvisional"], "after clearing the registration views use the default backend again");
 }
 
+// Private messages that Mail sends.
+@interface NSObject (DarlingMailMessages)
+- (NSUInteger)_defaultFontSize;
+- (pid_t)_webProcessIdentifier;
+- (id)_remoteObjectRegistry;
+- (NSInteger)_spellCheckerDocumentTag;
+- (NSUInteger)_observedRenderingProgressEvents;
+- (void)_setObservedRenderingProgressEvents:(NSUInteger)events;
+@end
+
+static void testMailMessages(void) {
+    NSDictionary<NSString *, NSString *> *expected = @{
+        @"WKPreferences": @"_setPunchOutWhiteBackgroundsInDarkMode: _setEditableLinkBehavior: _defaultFontSize",
+        @"WKWebViewConfiguration": @"_setGroupIdentifier: _setAttachmentElementEnabled: _setAttachmentFileWrapperClass: _setImageControlsEnabled: "
+            @"_setColorFilterEnabled: _setUndoManagerAPIEnabled: _setAdditionalSupportedImageTypes:",
+        @"WKWebpagePreferences": @"_setNetworkConnectionIntegrityPolicy:",
+        @"WKUserContentController": @"_addUserStyleSheet: _removeUserStyleSheet:",
+        @"WKWebView": @"_setUseSystemAppearance: _setUsePlatformFindUI: _setAlwaysShowsVerticalScroller: _webProcessIdentifier "
+            @"_remoteObjectRegistry _spellCheckerDocumentTag _observedRenderingProgressEvents _setObservedRenderingProgressEvents:",
+    };
+    BOOL all = YES;
+    for (NSString *name in expected) {
+        for (NSString *selector in [expected[name] componentsSeparatedByString:@" "]) {
+            BOOL has = [NSClassFromString(name) instancesRespondToSelector:NSSelectorFromString(selector)];
+            CHECK(has, "-[%s %s] is there", name.UTF8String, selector.UTF8String);
+            all = all && has;
+        }
+    }
+    if (!all) {
+        CHECK(all, "the messages that Mail sends are there");
+        return;
+    }
+    WKWebView *view = [[WKWebView alloc] initWithFrame:NSMakeRect(0, 0, 10, 10)];
+    NSObject *object = (NSObject *)view;
+    CHECK([object _observedRenderingProgressEvents] == 0, "no rendering progress events are observed at first");
+    [object _setObservedRenderingProgressEvents:5];
+    CHECK([object _observedRenderingProgressEvents] == 5, "the observed rendering progress events are kept");
+    CHECK([object _webProcessIdentifier] == 0 && [object _remoteObjectRegistry] == nil && [object _spellCheckerDocumentTag] == 0,
+          "there is no web process");
+    CHECK([(NSObject *)[WKPreferences new] _defaultFontSize] == 16, "the default font size is 16");
+}
+
 int main(void) {
     @autoreleasepool {
         testInitialState();
@@ -653,6 +695,7 @@ int main(void) {
         testPreferencesAndConfiguration();
         testDataStore();
         testWebViewSettingKeys();
+        testMailMessages();
         testBackendSeam();
     }
     if (failures) {

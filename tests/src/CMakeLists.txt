@@ -1208,6 +1208,7 @@ foreach (entry IN ITEMS
 		"appkit_colorlist_insert_color|cocotron/tests/appkit-colorlist-insert-color.m|AppKit|"
 		"appkit_control_events|cocotron/tests/appkit-control-events.m|AppKit|DISPLAY"
 		"appkit_dash_from_context|cocotron/tests/appkit-dash-from-context.m|AppKit,QuartzCore,CoreGraphics|DISPLAY"
+		"appkit_glass_backing|cocotron/tests/appkit-glass-backing.m|AppKit|DISPLAY"
 		"appkit_glass_content_layout|cocotron/tests/appkit-glass-content-layout.m|AppKit|DISPLAY"
 		"appkit_glyph_arrays|cocotron/tests/appkit-glyph-arrays.m|AppKit|DISPLAY"
 		"appkit_graphics_state_without_context|cocotron/tests/appkit-graphics-state-without-context.m|AppKit|"
