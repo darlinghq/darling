@@ -17,6 +17,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include <cstdlib>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 
 namespace {
@@ -52,6 +53,10 @@ AudioHardwareStreamPW::AudioHardwareStreamPW(AudioHardwareImplPW* hw,
 	darling_pw_stream_config config;
 	if (!PWStreamConfigForASBD(hw->asbd(), capture, hw->nodeId(), role, &config))
 		return;
+	// Only a size below the stock quantum is asked for: a larger one must not slow a faster graph down.
+	const uint32_t size = blockFrames();
+	config.latency_frames = size < kPWStockFrames ? latencyFrames(size) : 0;
+	m_latencySent = config.latency_frames;
 
 	// No callbacks: they would run on PipeWire's thread, which is not one of macOS code (see watchVolumes()).
 	if (darling_pw_stream_create(&config, -1, nullptr, nullptr, &m_stream) != 0)
@@ -103,6 +108,34 @@ uint32_t AudioHardwareStreamPW::blockFrames() const
 {
 	// The device's frames: its byte count follows its format, which need not be this stream's.
 	return std::min(std::max(m_hw->bufferFrames(), uint32_t(1)), kMaxBlockFrames);
+}
+
+uint32_t AudioHardwareStreamPW::latencyFrames(uint32_t size) const
+{
+	// The stock quantum lasts 1024 frames at 48 kHz, which is another count at the stream's rate. Rounded up:
+	// PipeWire rounds a quantum down to a power of two.
+	const uint32_t stock = static_cast<uint32_t>(std::ceil(kPWStockFrames * m_rate / 48000.0));
+	return size < kPWStockFrames ? std::min(size, stock) : stock;
+}
+
+void AudioHardwareStreamPW::followBufferSize()
+{
+	const uint32_t size = blockFrames();
+	// A stream that never asked for a quantum goes on without one.
+	if (!m_latencySent && size >= kPWStockFrames)
+		return;
+	const uint32_t frames = latencyFrames(size);
+	if (frames == m_latencySent)
+		return;
+	const int status = darling_pw_stream_set_latency(m_stream, frames);
+	if (status == 0)
+		m_latencySent = frames;
+	else if (!m_latencyFailed)
+	{
+		// Tried again at the next wake-up; said once.
+		m_latencyFailed = true;
+		std::fprintf(stderr, "CoreAudio: PipeWire did not take a latency of %u frames (%d)\n", frames, status);
+	}
 }
 
 AudioHardwareStreamPW::Timestamps AudioHardwareStreamPW::timestamps(uint64_t frameCount,
@@ -171,6 +204,7 @@ void AudioHardwareStreamPW::pump()
 
 		if (darling_pw_stream_lock(m_stream) == 0)
 		{
+			followBufferSize();
 			if (darling_pw_stream_state(m_stream) == DARLING_PW_STATE_STREAMING)
 			{
 				for (int i = 0; i < kMaxBuffersPerWake && running(); ++i)

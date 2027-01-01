@@ -351,11 +351,6 @@ OSStatus AudioHardwareImplPW::devicePropertyData(const AudioObjectPropertyAddres
 			const UInt32 frames = m_latencyFrames.load(std::memory_order_relaxed);
 			return reply(ioDataSize, outData, &frames, sizeof(frames));
 		}
-		case kAudioDevicePropertyBufferFrameSizeRange:
-		{
-			AudioValueRange range = { 64, 4096 };
-			return reply(ioDataSize, outData, &range, sizeof(range));
-		}
 		case kAudioDevicePropertyVolumeScalar:
 		{
 			// m_volume is what the listeners were last told (or the local value without a
