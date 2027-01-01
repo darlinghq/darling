@@ -160,7 +160,7 @@ public struct ProviderAttributionConfiguration: Codable, Equatable, Hashable, Se
 }
 
 public struct MapsConfiguration: Codable, Equatable, Hashable, Sendable {
-	public enum OverlayKind: String, CaseIterable, Codable, Equatable, Hashable, Sendable {
+	public enum OverlayKind: String, CaseIterable, Codable, Equatable, Hashable, Settable, Sendable {
 		case precipitation
 		case temperature
 		case airQuality
