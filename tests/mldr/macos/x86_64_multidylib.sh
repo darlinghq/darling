@@ -284,11 +284,11 @@ neg() { # NAME WANT_SUBSTR ARGS...
 	fi
 	echo "  ok: neg '$name'"
 }
-LONG_GUEST="/usr/lib/$(printf '%0113d' 0 | tr 0 a).dylib"
+LONG_GUEST="/usr/lib/$(printf '%01009d' 0 | tr 0 a).dylib"
 neg "missing --dylib for libdextra64" "no mapping for dependency /usr/lib/libdextra64.dylib" --libsystem "$LIB" --dylib "/usr/lib/libdmath64.dylib=$DMATH" "$OUT/g/multidylib_main"
 neg "missing =" "expects GUEST_PATH=HOST_PATH" --libsystem "$LIB" --dylib "/usr/lib/libdmath64.dylib" "$OUT/g/multidylib_main"
 neg "empty guest path" "guest path must be 1 to" --libsystem "$LIB" --dylib "=$DMATH" "$OUT/g/multidylib_main"
-neg "guest path at MACHO_NAME_MAX" "guest path must be 1 to 127 bytes" --libsystem "$LIB" --dylib "$LONG_GUEST=$DMATH" "$OUT/g/multidylib_main"
+neg "guest path at MACHO_NAME_MAX" "guest path must be 1 to 1023 bytes" --libsystem "$LIB" --dylib "$LONG_GUEST=$DMATH" "$OUT/g/multidylib_main"
 neg "duplicate --dylib" "duplicate --dylib mapping" --libsystem "$LIB" --dylib "/usr/lib/libdmath64.dylib=$DMATH" --dylib "/usr/lib/libdmath64.dylib=$DMATH" "$OUT/g/multidylib_main"
 neg "too many --dylib" "too many --dylib mappings" \
 	--libsystem "$LIB" \

@@ -156,7 +156,7 @@ all run by `ci.sh`.
   row is an error, never a fallback. `--arch` forces one. arm64e is passed through to the launcher.
 - `--dylib GUEST_PATH=HOST_PATH` (repeatable, emulated guests only) maps a dylib the guest loads by install name to a
   host file. dmac forwards every one in the order given. It refuses with 64, as the engines do with their status 70, a
-  spec without `=`, an empty or relative guest path, a guest path of 128 bytes or more (`MACHO_NAME_MAX`, from
+  spec without `=`, an empty or relative guest path, a guest path of 1024 bytes or more (`MACHO_NAME_MAX`, from
   `macho_map.h`, which both engines include), an empty host path, a second mapping of one guest path and more than 8
   mappings (`DMAC_DYLIB_MAX`; `fex_host` has `kMaxDylibs` and `ppcg_host` `MAX_DYLIBS`, and `argv_test.sh` fails if either
   differs). An empty `--libsystem` value is refused the same way. Whether the host file exists is the engine's to say. `--libsystem L`

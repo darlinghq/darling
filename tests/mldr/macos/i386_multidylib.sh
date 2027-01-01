@@ -278,11 +278,11 @@ neg() { # NAME SUBSTR ARGS...
 	fi
 	echo "  ok: neg '$name'"
 }
-LONG_GUEST="/usr/lib/$(printf '%0113d' 0 | tr 0 a).dylib"
+LONG_GUEST="/usr/lib/$(printf '%01009d' 0 | tr 0 a).dylib"
 neg "missing =" "expects GUEST_PATH=HOST_PATH" --libsystem "$LIB" --dylib "/usr/lib/libdmath.dylib" "$OUT/g/multidylib_test"
 neg "missing --dylib value" "usage: fex_host" --dylib
 neg "empty guest path" "guest path must be 1 to" --libsystem "$LIB" --dylib "=$DMATH" "$OUT/g/multidylib_test"
-neg "guest path at MACHO_NAME_MAX" "guest path must be 1 to 127 bytes" --libsystem "$LIB" --dylib "$LONG_GUEST=$DMATH" "$OUT/g/multidylib_test"
+neg "guest path at MACHO_NAME_MAX" "guest path must be 1 to 1023 bytes" --libsystem "$LIB" --dylib "$LONG_GUEST=$DMATH" "$OUT/g/multidylib_test"
 rc=0
 bound "$HOST" --mode x86_64 --dylib "/usr/lib/libdmath.dylib=$DMATH" "$OUT/g/flat_hello.bin" > "$OUT/neg.out" 2> "$OUT/neg.err" < /dev/null || rc=$?
 [ "$rc" = 70 ] && [ ! -s "$OUT/neg.out" ] && grep -qF -- "--dylib is for Mach-O guests only" "$OUT/neg.err" || fail "neg 'dylib on flat image': rc=$rc stderr=$(tail -2 "$OUT/neg.err")"

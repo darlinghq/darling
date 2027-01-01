@@ -257,8 +257,8 @@ def main():
     elif kind in ("cmds_edge", "max_cmds"):  # load commands that just fill the header buffer (HDR_BUF), and 8 bytes more
         room = 65536 + 8 * (kind == "max_cmds") - 32 - struct.unpack_from("<I", d, 20)[0]
         add_cmds(d, struct.pack("<II", UNKNOWN_LC, room) + b"\0" * (room - 8), 1)
-    elif kind == "dylib_name_long":
-        add_cmds(d, dylib_cmd(b"A" * 200), 1)
+    elif kind in ("name_edge", "dylib_name_long"):  # the longest name that fits MACHO_NAME_MAX, and one byte more
+        add_cmds(d, dylib_cmd(b"A" * (1023 + (kind == "dylib_name_long"))), 1)
     elif kind == "zerofill_first":  # __PAGEZERO becomes a zerofill segment at file offset 0, before __TEXT
         z = segs(d)[0][5]
         struct.pack_into("<Q", d, z + 32, 0x4000)  # vmsize

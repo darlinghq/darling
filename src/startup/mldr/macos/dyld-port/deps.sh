@@ -159,7 +159,7 @@ go "$RC" "$RC/app/neg_symlink"; want_hello 0 "control for symlink"
 echo "ok: a symlink inside the root to the host's dylib is refused after open; the control root's regular file loads"
 case_neg dotdot "/usr/lib/${DOTS}usr/lib/libgmalloc.dylib" dotdot_in outside
 case_neg execpath "@executable_path/${DOTS}usr/lib/libgmalloc.dylib" execpath_in outside
-# a root with a short name (the mapper limits install names to 127 bytes) and a sibling directory whose name starts with it
+# a root with a short name and a sibling directory whose name starts with it
 SB="${TMPDIR:-/tmp}/dpsr"; mkdir -p "$SB/usr/lib" "$SB/app" "${SB}x"; SB="$(cd "$SB" && pwd -P)"
 cat > "$D/n/sibling.tbd" <<TBD
 --- !tapi-tbd

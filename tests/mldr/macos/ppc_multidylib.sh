@@ -281,10 +281,10 @@ neg() { # NAME SUBSTR ARGS...
 	fi
 	echo "  ok: neg '$name'"
 }
-LONG_GUEST="/usr/lib/$(printf '%0120d' 0 | tr 0 a).dylib"
+LONG_GUEST="/usr/lib/$(printf '%01016d' 0 | tr 0 a).dylib"
 neg "missing =" "expects GUEST_PATH=HOST_PATH" --libsystem "$LIB" --dylib "/usr/lib/libdmath.dylib" "$OUT/g/multidylib_test"
 neg "empty guest path" "guest path must be 1 to" --libsystem "$LIB" --dylib "=$DMATH" "$OUT/g/multidylib_test"
-neg "guest path too long" "guest path must be 1 to 127 bytes" --libsystem "$LIB" --dylib "$LONG_GUEST=$DMATH" "$OUT/g/multidylib_test"
+neg "guest path too long" "guest path must be 1 to 1023 bytes" --libsystem "$LIB" --dylib "$LONG_GUEST=$DMATH" "$OUT/g/multidylib_test"
 neg "empty host path" "host path must not be empty" --libsystem "$LIB" --dylib "/usr/lib/libdmath.dylib=" "$OUT/g/multidylib_test"
 neg "non-absolute guest path" "guest path must be absolute" --libsystem "$LIB" --dylib "libdmath.dylib=$DMATH" "$OUT/g/multidylib_test"
 neg "unreadable host path" "cannot open --dylib" --libsystem "$LIB" --dylib "/usr/lib/libdmath.dylib=$OUT/lib/no_such.dylib" "$OUT/g/multidylib_test"

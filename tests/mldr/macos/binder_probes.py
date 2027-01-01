@@ -60,6 +60,7 @@ CHECKS = [
 ]
 # (file, exact text, replacement): behaviour changes that must break some test
 BEHAVIOUR = [
+    ("macho_map.c", "i >= MACHO_NAME_MAX", "i >= MACHO_NAME_MAX - 1"),
     ("macho_map.c", "img->ndeps == MACHO_MAX_DEPS", "img->ndeps == MACHO_MAX_DEPS - 1"),
     ("macho_map.c", "mh.sizeofcmds > (uint64_t)got - hsize", "mh.sizeofcmds >= (uint64_t)got - hsize"),
     ("binder.c", "rd_n(img, where, 8) + img->slide", "rd_n(img, where, 8)"),

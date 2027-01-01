@@ -84,6 +84,8 @@ run_binder() {
 	mut deps_edge "$d/roomy" deps_edge; mut cmds_edge "$d/roomy" cmds_edge
 	expect_ok "the largest number of dylib dependencies" "hello via binder" "$d/mut_deps_edge" "$d/libsys.dylib"
 	expect_ok "load commands that fill the header buffer" "hello via binder" "$d/mut_cmds_edge" "$d/libsys.dylib"
+	mut name_edge "$d/guest" name_edge
+	expect_ok "a dylib name of 1023 bytes" "hello via binder" "$d/mut_name_edge" "$d/libsys.dylib"
 	mut max_deps "$d/roomy" max_deps; mut max_cmds "$d/roomy" max_cmds
 	expect_bad "max_deps" "too many dylib dependencies" "$d/mut_max_deps" "$d/libsys.dylib"
 	expect_bad "max_cmds" "load commands exceed header buffer" "$d/mut_max_cmds" "$d/libsys.dylib"

@@ -101,9 +101,9 @@ run "several --dylib keep their order around the other options" 0 "$MV|--libsyst
 	--dylib /g/b=/h/b --alarm 5 --dylib /g/a=/h/a --libsystem /l --dylib /g/c=/h/c "$M" --dylib x
 # --dylib: dmac refuses (64) what both engines refuse (70) and forwards the rest untouched; it never looks for the host file
 run "a --dylib spec with odd but valid parts" 0 "$MV|--dylib|/a b=c=d|--dylib|/g/x=--root|--dylib|/=h|--dylib|/g/y=/nope/none|$M" --dylib "/a b=c=d" --dylib /g/x=--root --dylib "/=h" --dylib /g/y=/nope/none "$M"
-g127="/$(printf 'a%.0s' $(seq 1 126))"; g128="${g127}a"
-run "a guest path of 127 bytes" 0 "$MV|--dylib|$g127=/h|$M" --dylib "$g127=/h" "$M"
-neg "a guest path of 128 bytes" 64 "guest path is 128 bytes, the engines take at most 127" --dylib "$g128=/h" "$M"
+longest="/$(printf 'a%.0s' $(seq 1 1022))"; toolong="${longest}a" # 1023 and 1024 bytes
+run "a guest path of 1023 bytes" 0 "$MV|--dylib|$longest=/h|$M" --dylib "$longest=/h" "$M"
+neg "a guest path of 1024 bytes" 64 "guest path is 1024 bytes, the engines take at most 1023" --dylib "$toolong=/h" "$M"
 neg "--dylib without '='" 64 "--dylib expects GUEST_PATH=HOST_PATH, got '/g/a'" --dylib /g/a "$M"
 neg "--dylib empty" 64 "--dylib expects GUEST_PATH=HOST_PATH, got ''" --dylib "" "$M"
 neg "--dylib with an empty guest path" 64 "--dylib guest path is empty" --dylib =/h "$M"
@@ -131,15 +131,15 @@ neg "--libsystem with an empty host path next to good --dylib" 64 "--libsystem h
 engine_limits() { # NAME FILE COUNT_SED: one row per engine
 	local name="$1" f="$2" n; n="$(sed -n "$3" "$f" 2> /dev/null)"
 	if [ "$n" = 8 ] && grep -q 'glen >= MACHO_NAME_MAX' "$f" && grep -q "guest\[0\] != '/'" "$f" && grep -q '!host\[0\]' "$f"; then
-		echo "ok: $name refuses 9 mappings, guest paths of 128 bytes, relative ones and empty host paths, as dmac does"
+		echo "ok: $name refuses 9 mappings, guest paths of 1024 bytes, relative ones and empty host paths, as dmac does"
 	else echo "FAIL: $name: its --dylib limits ($f: mappings '$n') are not the ones dmac knows: update DMAC_DYLIB_MAX and the rows above"; bad=1; fi
 }
 engine_limits fex_host "${FEX_HOST_SRC:-$MK/fex/macos/fex_host.cpp}" 's/^constexpr size_t kMaxDylibs = \([0-9]*\);.*/\1/p'
 engine_limits ppcg_host "${PPCG_HOST_SRC:-$REPO/tests/mldr/macos/ppcguest/ppcg_host.c}" 's/^#define MAX_DYLIBS \([0-9]*\).*/\1/p'
 dmacmax="$(sed -n 's/^#define DMAC_DYLIB_MAX \([0-9]*\).*/\1/p' "${DMAC_SRC:-$REPO/src/startup/mldr/macos/dmac}/dmac.c")"
 namemax="$(sed -n 's/^#define MACHO_NAME_MAX \([0-9]*\).*/\1/p' "$REPO/src/startup/mldr/macos/macho_map.h")"
-if [ "$dmacmax" = 8 ] && [ "$namemax" = 128 ] && [ "${#g127}" = 127 ]; then echo "ok: dmac's limits are 8 mappings and 127 bytes (MACHO_NAME_MAX $namemax)"
-else echo "FAIL: dmac's DMAC_DYLIB_MAX '$dmacmax' or MACHO_NAME_MAX '$namemax' is not what the rows above test (8, 128)"; bad=1; fi
+if [ "$dmacmax" = 8 ] && [ "$namemax" = 1024 ] && [ "${#longest}" = 1023 ]; then echo "ok: dmac's limits are 8 mappings and 1023 bytes (MACHO_NAME_MAX $namemax)"
+else echo "FAIL: dmac's DMAC_DYLIB_MAX '$dmacmax' or MACHO_NAME_MAX '$namemax' is not what the rows above test (8, 1024)"; bad=1; fi
 run "guest args verbatim" 0 "$MV|$M|a b||--x|--|-n" "$M" "a b" "" --x -- -n
 RC=3; run "status 3 unchanged" 3 "$MV|$M" "$M"
 RC=70; run "status 70 unchanged" 70 "$MV|$M" "$M"
