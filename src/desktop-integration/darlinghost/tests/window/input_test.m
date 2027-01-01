@@ -387,18 +387,24 @@ static void random_run(void) {
 // One key-down through the flow the header describes. act: what a made-up input method does during the key (NULL: the real
 // NSTextInputContext handles the event). Returns the events sent, in o.
 typedef void (^Act)(ImView *v, NSEvent *e);
+static int g_layout = 1;
 static int flow(ImView *v, NSTextInputContext *c, NSEvent *e, Act act, dh_event *o, int *mode) {
 	v.key = e; [v.texts removeAllObjects]; v.im = (dhi_im){0};
 	int mb = [v hasMarkedText];
 	if (act) act(v, e); else (void)[c handleEvent:e];
-	*mode = dhi_key_mode(mb, [v hasMarkedText], &(dhi_im){ v.im.inserted, v.im.own, v.im.cmd }, e);
-	int n = dhi_event(&st, e, NSZeroPoint, V, 100, 0, *mode, o);
-	if (*mode != DHI_KEY_PLAIN) for (NSString *t in v.texts) n += dhi_text_insert(t, 0, e.modifierFlags, 0, NULL, o + n);
+	dhi_im im = v.im;
+	*mode = dhi_key_mode(mb, [v hasMarkedText], &im, g_layout);
+	int n = 0;
+	if (*mode == DHI_KEY_TEXT_THEN_KEY) for (NSString *t in v.texts) n += dhi_text_insert(t, 0, e.modifierFlags, 0, NULL, o + n);
+	n += dhi_event(&st, e, NSZeroPoint, V, 100, 0, *mode, o + n);
+	if (*mode == DHI_KEY_TEXT_FOLLOWS || *mode == DHI_KEY_USED) for (NSString *t in v.texts) n += dhi_text_insert(t, 0, e.modifierFlags, 0, NULL, o + n);
 	return n;
 }
+#define MARK(w, str) [w setMarkedText:str selectedRange:NSMakeRange(0, 1) replacementRange:NSMakeRange(NSNotFound, 0)]
+#define INSERT(w, str) [w insertText:str replacementRange:NSMakeRange(NSNotFound, 0)]
 static void im_rows(void) {
 	ImView *v = [ImView new]; NSTextInputContext *c = [[NSTextInputContext alloc] initWithClient:v]; [c activate];
-	dh_event o[DHI_OUT_MAX]; int m, n; memset(&st, 0, sizeof st);
+	dh_event o[DHI_OUT_MAX]; int m, n; memset(&st, 0, sizeof st); g_layout = 1;
 	n = flow(v, c, key(NSEventTypeKeyDown, @"a", 0, NO, 0), NULL, o, &m);
 	CHECK("im (measured): plain a is PLAIN, one KEY_DOWN with x a", m == DHI_KEY_PLAIN && n == 1 && o[0].type == 6 && o[0].x == 'a');
 	n = flow(v, c, key(NSEventTypeKeyDown, @"\r", 36, NO, 0), NULL, o, &m);
@@ -413,41 +419,77 @@ static void im_rows(void) {
 	CHECK("im (measured): Option E as a synthetic event, nothing inserted, is PLAIN with x 0 and no TEXT", m == DHI_KEY_PLAIN && n == 1 && o[0].x == 0 && o[0].y == 'e');
 	n = flow(v, c, key2(NSEventTypeKeyDown, @"\u00e9", @"e", 14, NO, 0), NULL, o, &m);
 	CHECK("im (measured): a synthetic event that already carries e-acute is PLAIN, x 233", m == DHI_KEY_PLAIN && n == 1 && o[0].x == 0xe9);
-	// made-up input methods (reasoning: no real composition can be made without a window)
-	n = flow(v, c, key2(NSEventTypeKeyDown, @"", @"e", 14, NO, NSEventModifierFlagOption), ^(ImView *w, NSEvent *e) { (void)e; [w setMarkedText:@"\u00b4" selectedRange:NSMakeRange(0, 1) replacementRange:NSMakeRange(NSNotFound, 0)]; }, o, &m);
-	CHECK("im (reasoning): Option E that makes marked text is USED, nothing sent", m == DHI_KEY_USED && n == 0);
-	n = flow(v, c, key2(NSEventTypeKeyDown, @"e", @"e", 14, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; [w insertText:@"\u00e9" replacementRange:NSMakeRange(NSNotFound, 0)]; }, o, &m);
-	CHECK("im (reasoning): E that completes the dead key is TEXT_FOLLOWS: KEY_DOWN x 0 y e, then TEXT e-acute once", m == DHI_KEY_TEXT_FOLLOWS && n == 2 && o[0].type == 6 && o[0].x == 0 && o[0].y == 'e' && o[1].type == 8 && o[1].code == 0xe9);
-	n = flow(v, c, key2(NSEventTypeKeyDown, @"e", @"e", 14, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; [w insertText:@"\u00e9" replacementRange:NSMakeRange(NSNotFound, 0)]; }, o, &m);
-	CHECK("im (reasoning): a dead key completed without marked text: an insert other than the key's own is TEXT_FOLLOWS", m == DHI_KEY_TEXT_FOLLOWS && n == 2 && o[0].x == 0 && o[1].code == 0xe9);
-	[v setMarkedText:@"\u00b4" selectedRange:NSMakeRange(0, 1) replacementRange:NSMakeRange(NSNotFound, 0)];
-	n = flow(v, c, key2(NSEventTypeKeyDown, @"x", @"x", 7, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; [w insertText:@"\u00b4x" replacementRange:NSMakeRange(NSNotFound, 0)]; }, o, &m);
-	CHECK("im (reasoning): Option E then X is TEXT_FOLLOWS with two TEXT events", m == DHI_KEY_TEXT_FOLLOWS && n == 3 && o[0].x == 0 && o[1].code == 0xb4 && o[2].code == 'x');
-	n = flow(v, c, key2(NSEventTypeKeyDown, @"ab", @"a", 0, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; [w insertText:@"ab" replacementRange:NSMakeRange(NSNotFound, 0)]; }, o, &m);
-	CHECK("im (reasoning): several characters inserted by a key are sent once: the KEY_DOWN with x 0 and two TEXT", m == DHI_KEY_TEXT_FOLLOWS && n == 3 && o[0].x == 0 && o[1].code == 'a' && o[2].code == 'b');
-	n = flow(v, c, key2(NSEventTypeKeyDown, @"k", @"k", 40, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; [w setMarkedText:@"k" selectedRange:NSMakeRange(0, 1) replacementRange:NSMakeRange(NSNotFound, 0)]; }, o, &m);
-	CHECK("im (reasoning): a letter of a composition is USED", m == DHI_KEY_USED && n == 0 && !dhi_key_held(&st, 40));
-	n = flow(v, c, key(NSEventTypeKeyDown, @"\r", 36, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; [w insertText:@"\u6f22" replacementRange:NSMakeRange(NSNotFound, 0)]; }, o, &m);
-	CHECK("im (reasoning): Return that commits is USED and only the TEXT goes out", m == DHI_KEY_USED && n == 1 && o[0].type == 8 && o[0].code == 0x6f22);
-	[v setMarkedText:@"\u00b4" selectedRange:NSMakeRange(0, 1) replacementRange:NSMakeRange(NSNotFound, 0)];
-	n = flow(v, c, key2(NSEventTypeKeyDown, @"e", @"e", 14, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; [w insertText:@"\u00e9" replacementRange:NSMakeRange(NSNotFound, 0)]; dhi_im im = w.im; dhi_im_command(&im); w.im = im; }, o, &m);
-	CHECK("im (reasoning): a command seen while a composition ends makes the key USED, its text still goes out", m == DHI_KEY_USED && n == 1 && o[0].type == 8);
-	[v setMarkedText:@"k" selectedRange:NSMakeRange(0, 1) replacementRange:NSMakeRange(NSNotFound, 0)];
-	n = flow(v, c, key(NSEventTypeKeyDown, @" ", 49, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; [w insertText:@"\u65e5" replacementRange:NSMakeRange(NSNotFound, 0)]; }, o, &m);
-	CHECK("im (reasoning): Space that commits is USED, its TEXT goes out", m == DHI_KEY_USED && n == 1 && o[0].type == 8 && o[0].code == 0x65e5);
-	[v setMarkedText:@"k" selectedRange:NSMakeRange(0, 1) replacementRange:NSMakeRange(NSNotFound, 0)];
+	CHECK("im (measured): the input source of this process is read as a keyboard layout or not, as the system says", dhi_input_source_is_layout() == (int)[c.selectedKeyboardInputSource hasPrefix:@"com.apple.keylayout."]);
+	// a keyboard layout with dead keys: reasoning rows
+	n = flow(v, c, key2(NSEventTypeKeyDown, @"e", @"e", 14, NO, NSEventModifierFlagOption), ^(ImView *w, NSEvent *e) { (void)e; MARK(w, @"\u00b4"); }, o, &m);
+	CHECK("dead (reasoning): Option E that makes marked text is DEAD: KEY_DOWN with x 0 (whatever the event holds) and y e, no TEXT", m == DHI_KEY_DEAD && n == 1 && o[0].type == 6 && o[0].x == 0 && o[0].y == 'e');
+	n = flow(v, c, key2(NSEventTypeKeyDown, @"e", @"e", 14, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; INSERT(w, @"\u00e9"); }, o, &m);
+	CHECK("dead (reasoning): E that completes it is TEXT_FOLLOWS: KEY_DOWN x 0 y e, then TEXT e-acute once", m == DHI_KEY_TEXT_FOLLOWS && n == 2 && o[0].type == 6 && o[0].x == 0 && o[0].y == 'e' && o[1].type == 8 && o[1].code == 0xe9);
+	MARK(v, @"\u00b4");
+	n = flow(v, c, key(NSEventTypeKeyDown, @" ", 49, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; INSERT(w, @"\u00b4 "); }, o, &m);
+	CHECK("dead (reasoning): Space that completes it is TEXT_FOLLOWS, two TEXT", m == DHI_KEY_TEXT_FOLLOWS && n == 3 && o[0].x == 0 && o[1].code == 0xb4 && o[2].code == ' ');
+	MARK(v, @"\u00b4");
+	n = flow(v, c, key2(NSEventTypeKeyDown, @"x", @"x", 7, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; INSERT(w, @"\u00b4x"); }, o, &m);
+	CHECK("dead (reasoning): Option E then X is TEXT_FOLLOWS with two TEXT events", m == DHI_KEY_TEXT_FOLLOWS && n == 3 && o[0].x == 0 && o[1].code == 0xb4 && o[2].code == 'x');
+	MARK(v, @"\u00b4");
+	n = flow(v, c, key(NSEventTypeKeyDown, @"\r", 36, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; INSERT(w, @"\u00b4"); dhi_im im = w.im; dhi_im_command(&im); w.im = im; }, o, &m);
+	CHECK("dead (reasoning): Return after a dead key is TEXT_THEN_KEY: the accent first, then Return itself, x 13", m == DHI_KEY_TEXT_THEN_KEY && n == 2 && o[0].type == 8 && o[0].code == 0xb4 && o[1].type == 6 && o[1].x == 13 && o[1].code == 36);
+	MARK(v, @"\u00b4");
 	n = flow(v, c, key(NSEventTypeKeyDown, @"\x1b", 53, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; [w unmarkText]; dhi_im im = w.im; dhi_im_command(&im); w.im = im; }, o, &m);
-	CHECK("im (reasoning): Escape during a composition is USED, nothing sent", m == DHI_KEY_USED && n == 0);
+	CHECK("dead (reasoning): Escape after a dead key sends Escape itself", m == DHI_KEY_PLAIN && n == 1 && o[0].type == 6 && o[0].x == 27);
+	MARK(v, @"\u00b4");
+	n = flow(v, c, key(NSEventTypeKeyDown, @"\x7f", 51, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; [w unmarkText]; }, o, &m);
+	CHECK("dead (reasoning): Backspace after a dead key, nothing inserted, sends Backspace itself", m == DHI_KEY_PLAIN && n == 1 && o[0].x == 127);
+	MARK(v, @"\u00b4");
+	n = flow(v, c, key2(NSEventTypeKeyDown, @"`", @"`", 50, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; MARK(w, @"`"); }, o, &m);
+	CHECK("dead (reasoning): a second dead key with nothing inserted is DEAD", m == DHI_KEY_DEAD && n == 1 && o[0].x == 0);
+	[v unmarkText];
+	n = flow(v, c, key2(NSEventTypeKeyDown, @"e", @"e", 14, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; INSERT(w, @"\u00e9"); }, o, &m);
+	CHECK("dead (reasoning): a dead key completed without marked text: an insert other than the key's own is TEXT_FOLLOWS", m == DHI_KEY_TEXT_FOLLOWS && n == 2 && o[0].x == 0 && o[1].code == 0xe9);
+	n = flow(v, c, key2(NSEventTypeKeyDown, @"ab", @"a", 0, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; INSERT(w, @"ab"); }, o, &m);
+	CHECK("dead (reasoning): several characters inserted by a key are sent once: the KEY_DOWN with x 0 and two TEXT", m == DHI_KEY_TEXT_FOLLOWS && n == 3 && o[0].x == 0 && o[1].code == 'a' && o[2].code == 'b');
+	// an input method: reasoning rows
+	g_layout = 0;
+	n = flow(v, c, key2(NSEventTypeKeyDown, @"k", @"k", 40, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; MARK(w, @"k"); }, o, &m);
+	CHECK("input method (reasoning): a letter of a composition is USED, nothing sent", m == DHI_KEY_USED && n == 0 && !dhi_key_held(&st, 40));
+	n = flow(v, c, key(NSEventTypeKeyDown, @"1", 18, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; INSERT(w, @"\u62fc"); }, o, &m);
+	CHECK("input method (reasoning): a digit that picks a candidate is USED, only its TEXT goes out", m == DHI_KEY_USED && n == 1 && o[0].type == 8 && o[0].code == 0x62fc);
+	MARK(v, @"k");
+	n = flow(v, c, key(NSEventTypeKeyDown, @"\r", 36, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; INSERT(w, @"\u6f22"); }, o, &m);
+	CHECK("input method (reasoning): Return that commits is USED and only the TEXT goes out", m == DHI_KEY_USED && n == 1 && o[0].type == 8 && o[0].code == 0x6f22);
+	MARK(v, @"k");
+	n = flow(v, c, key(NSEventTypeKeyDown, @" ", 49, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; INSERT(w, @"\u65e5"); }, o, &m);
+	CHECK("input method (reasoning): Space that commits is USED, its TEXT goes out", m == DHI_KEY_USED && n == 1 && o[0].type == 8 && o[0].code == 0x65e5);
+	MARK(v, @"k");
+	n = flow(v, c, key(NSEventTypeKeyDown, @",", 43, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; INSERT(w, @"\u65e5\u3001"); }, o, &m);
+	CHECK("input method (reasoning): a punctuation key that ends a composition is USED, both scalars as TEXT", m == DHI_KEY_USED && n == 2 && o[0].type == 8);
+	MARK(v, @"k");
+	n = flow(v, c, key(NSEventTypeKeyDown, @"\x1b", 53, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; [w unmarkText]; dhi_im im = w.im; dhi_im_command(&im); w.im = im; }, o, &m);
+	CHECK("input method (reasoning): Escape during a composition is USED, nothing sent", m == DHI_KEY_USED && n == 0);
+	MARK(v, @"\u00b4");
+	n = flow(v, c, key2(NSEventTypeKeyDown, @"e", @"e", 14, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; INSERT(w, @"\u00e9"); dhi_im im = w.im; dhi_im_command(&im); w.im = im; }, o, &m);
+	CHECK("input method (reasoning): a command seen while the composition ends still makes the key USED", m == DHI_KEY_USED && n == 1 && o[0].type == 8);
+	n = flow(v, c, key(NSEventTypeKeyDown, @"2", 19, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; INSERT(w, @"2"); }, o, &m);
+	CHECK("input method (reasoning): a plain digit with nothing composing is PLAIN", m == DHI_KEY_PLAIN && n == 1 && o[0].x == '2');
+	n = flow(v, c, key(NSEventTypeKeyDown, @",", 43, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; INSERT(w, @"\uff0c"); }, o, &m);
+	CHECK("input method (reasoning): full-width punctuation for a comma is USED, with its TEXT", m == DHI_KEY_USED && n == 1 && o[0].type == 8 && o[0].code == 0xff0c);
+	n = flow(v, c, key(NSEventTypeKeyDown, @"\r", 36, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; dhi_im im = w.im; dhi_im_command(&im); w.im = im; }, o, &m);
+	CHECK("input method (reasoning): Return with nothing composing is PLAIN", m == DHI_KEY_PLAIN && n == 1 && o[0].x == 13);
+	g_layout = 1;
 	CHECK("im: the UP of a used key is not sent", conv(key(NSEventTypeKeyUp, @"k", 40, NO, 0), 0, 0) == 0);
-	static const struct { int mb, ma; unsigned ins; int own, cmd, prn, want; const char *n; } t[] = {
-		{ 0, 0, 1, 1, 0, 1, 0, "plain typing" }, { 0, 0, 0, 0, 1, 0, 0, "Return, arrows, Escape" }, { 0, 0, 0, 0, 0, 0, 0, "a dead key itself" },
-		{ 0, 0, 1, 0, 0, 1, 2, "a character other than the key's own" }, { 0, 0, 3, 0, 0, 1, 2, "several characters" }, { 0, 0, 2, 1, 0, 1, 2, "two characters equal to the key's" },
-		{ 0, 1, 0, 0, 0, 1, 1, "composition starts" }, { 1, 1, 0, 0, 0, 1, 1, "composition goes on" }, { 1, 0, 1, 0, 0, 0, 1, "Return commits" },
-		{ 1, 0, 1, 0, 0, 1, 2, "a character key ends a composition with text" }, { 1, 0, 0, 0, 1, 0, 1, "Escape cancels, with a command" }, { 1, 0, 0, 0, 0, 0, 1, "cancel without command" },
-		{ 1, 0, 1, 0, 1, 1, 1, "a command with text ends a composition" }, { 1, 1, 1, 0, 0, 1, 1, "text and new marked text (Korean)" }, { 0, 1, 1, 0, 0, 1, 1, "marked text after an insert" }, { 0, 0, 2, 0, 1, 0, 0, "a command without composition beats inserted text" } };
+	static const struct { int mb, ma; unsigned ins; int own, cmd, layout, want; const char *n; } t[] = {
+		{ 0, 0, 1, 1, 0, 1, 0, "layout: plain typing" }, { 0, 0, 0, 0, 1, 1, 0, "layout: Return, arrows, Escape" }, { 0, 0, 0, 0, 0, 1, 0, "layout: Option E as an empty event" },
+		{ 0, 1, 0, 0, 0, 1, 3, "layout: a dead key itself" }, { 1, 0, 1, 0, 0, 1, 2, "layout: a character after a dead key" }, { 1, 0, 3, 0, 0, 1, 2, "layout: several characters after a dead key" },
+		{ 1, 0, 1, 0, 1, 1, 4, "layout: Return after a dead key" }, { 1, 0, 0, 0, 1, 1, 0, "layout: Escape after a dead key" }, { 1, 0, 0, 0, 0, 1, 0, "layout: Backspace after a dead key" },
+		{ 1, 1, 0, 0, 0, 1, 3, "layout: a second dead key" }, { 1, 1, 1, 0, 0, 1, 2, "layout: a second dead key with the first one's text" },
+		{ 0, 0, 1, 0, 0, 1, 2, "layout: a character other than the key's own" }, { 0, 0, 3, 0, 0, 1, 2, "layout: several characters" }, { 0, 0, 2, 1, 0, 1, 2, "layout: two characters equal to the key's" },
+		{ 0, 0, 2, 0, 1, 1, 0, "layout: a command beats inserted text with no composition" },
+		{ 0, 1, 0, 0, 0, 0, 1, "method: composition starts" }, { 1, 1, 0, 0, 0, 0, 1, "method: composition goes on" }, { 1, 0, 1, 0, 0, 0, 1, "method: a candidate is picked" },
+		{ 1, 0, 1, 0, 1, 0, 1, "method: a command with text ends it" }, { 1, 0, 0, 0, 1, 0, 1, "method: Escape cancels" }, { 1, 1, 1, 0, 0, 0, 1, "method: text and new marked text (Korean)" },
+		{ 0, 0, 1, 1, 0, 0, 0, "method: plain typing" }, { 0, 0, 0, 0, 1, 0, 0, "method: Return with nothing composing" }, { 0, 0, 1, 0, 0, 0, 1, "method: other text with nothing composing" } };
 	for (unsigned i = 0; i < sizeof t / sizeof *t; i++) {
 		char nm[120]; snprintf(nm, sizeof nm, "im table: %s", t[i].n);
-		CHECK(nm, dhi_key_mode_of(t[i].mb, t[i].ma, t[i].ins, t[i].own, t[i].cmd, t[i].prn) == t[i].want);
+		CHECK(nm, dhi_key_mode_of(t[i].mb, t[i].ma, t[i].ins, t[i].own, t[i].cmd, t[i].layout) == t[i].want);
 	}
 	dh_event x[DHI_OUT_MAX]; int tr = 1;
 	CHECK("text insert: NUL, control characters, DEL and U+F700 are not text", dhi_text_insert(@"a\0\x01\x7f\uF700\uF7FFb", 0, 0, 0, &tr, x) == 2 && !tr && x[0].code == 'a' && x[1].code == 'b');
