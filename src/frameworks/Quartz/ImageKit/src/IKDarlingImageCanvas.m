@@ -239,6 +239,7 @@ static const CGFloat IKDarlingMaximumZoom = 100;
 // visible origin is taken in the coordinates of this view: those of the scroll view are
 // flipped.
 - (void)changeZoom:(CGFloat)zoom angle:(CGFloat)angle center:(const NSPoint *)imagePoint
+    middle:(const NSPoint *)middle
 {
     NSPoint keep = NSZeroPoint;
     NSRect visible = [[_scroll contentView] bounds];
@@ -255,6 +256,8 @@ static const CGFloat IKDarlingMaximumZoom = 100;
     [self tileDocument];
     NSPoint after = [self canvasPointFromImagePoint: keep];
     [self scrollClipToOrigin: NSMakePoint(after.x - offset.width, after.y - offset.height)];
+    if (middle && _image)
+        [self centerCanvasPoint: [self canvasPointFromImagePoint: *middle]];
     if (changes)
         [self didChangeZoom];
 }
@@ -264,13 +267,23 @@ static const CGFloat IKDarlingMaximumZoom = 100;
     if (!isfinite(zoom) || zoom <= 0)
         return;
     _fits = NO;
-    [self changeZoom: zoom angle: _angle center: imagePoint];
+    [self changeZoom: zoom angle: _angle center: imagePoint middle: NULL];
+}
+
+// Centered before the observers are told, so that what they convert is where it ends up.
+- (void)setZoomFactor:(CGFloat)zoom middle:(NSPoint)imagePoint
+{
+    if (isfinite(zoom) && zoom > 0)
+        _fits = NO;
+    else
+        zoom = _zoom;
+    [self changeZoom: zoom angle: _angle center: NULL middle: &imagePoint];
 }
 
 - (void)setRotationAngle:(CGFloat)angle center:(const NSPoint *)imagePoint
 {
     if (isfinite(angle))
-        [self changeZoom: _zoom angle: angle center: imagePoint];
+        [self changeZoom: _zoom angle: angle center: imagePoint middle: NULL];
 }
 
 - (void)zoomToFit
@@ -300,7 +313,7 @@ static const CGFloat IKDarlingMaximumZoom = 100;
         return;
     _minimumZoom = minimum;
     _maximumZoom = maximum;
-    [self changeZoom: _fits ? [self fittingZoom] : _zoom angle: _angle center: NULL];
+    [self changeZoom: _fits ? [self fittingZoom] : _zoom angle: _angle center: NULL middle: NULL];
 }
 
 - (void)zoomToImageRect:(NSRect)rect

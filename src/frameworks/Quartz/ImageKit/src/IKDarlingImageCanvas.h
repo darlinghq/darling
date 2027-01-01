@@ -63,6 +63,8 @@
 - (CGFloat)zoomFactor;
 // Both do nothing with a nil center.
 - (void)setZoomFactor:(CGFloat)zoom center:(const NSPoint *)imagePoint;
+// Sets the zoom, if it is one, and puts the image point in the middle of the view.
+- (void)setZoomFactor:(CGFloat)zoom middle:(NSPoint)imagePoint;
 - (void)setRotationAngle:(CGFloat)angle center:(const NSPoint *)imagePoint;
 - (CGFloat)rotationAngle;
 - (void)zoomToFit;

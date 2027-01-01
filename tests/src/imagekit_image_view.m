@@ -224,6 +224,22 @@ static void testOrientation(CGImageRef image)
 - (void)loaded:(NSNotification *)notification { count++; }
 @end
 
+// Where an image point is, as seen by an observer of the zoom factor while it is told.
+@interface Converter : NSObject {
+@public
+	NSPoint seen;
+	int count;
+}
+@end
+@implementation Converter
+- (void)observeValueForKeyPath:(NSString *)path ofObject:(id)object change:(NSDictionary *)change
+	context:(void *)context
+{
+	seen = [(IKImageView *)object convertImagePointToViewPoint: NSMakePoint(12, 8)];
+	count++;
+}
+@end
+
 @interface OwnDrawing : IKImageView
 @end
 @implementation OwnDrawing
@@ -489,7 +505,6 @@ static void testPreview(CGImageRef image)
 		[NSDictionary dictionaryWithObject: no forKey: kIKKeepZoomToFitSticky]];
 	CHECK(![loose stickyZoomToFit]);
 	[loose release];
-	[[NSFileManager defaultManager] removeItemAtPath: path error: NULL];
 
 	NSURL *turned = writeTIFF([NSArray arrayWithObject: (id)image], 6);
 	IKImageView2 *tall = [[IKImageView2 alloc] initWithFrame: NSMakeRect(0, 0, 200, 100)];
@@ -536,12 +551,30 @@ static void testPreview(CGImageRef image)
 	[view setZoomFactor: 20 centeredAtImagePoint: NSMakePoint(12, 8) animate: NO stickyFit: NO];
 	NSPoint middle = [view convertViewPointToImagePoint: NSMakePoint(100, 50)];
 	CHECK(near(middle.x, 12) && near(middle.y, 8));
+	// An observer of the zoom factor converts with the picture already centred.
+	Converter *converter = [[Converter alloc] init];
+	[view addObserver: converter forKeyPath: @"zoomFactor" options: 0 context: NULL];
+	[view setZoomFactor: 30 centeredAtImagePoint: NSMakePoint(12, 8) animate: NO stickyFit: NO];
+	CHECK(converter->count == 1 && near(converter->seen.x, 100) && near(converter->seen.y, 50));
+	// Off the middle first, so that the picture has to be centred again.
+	[view setZoomFactor: 20 centeredAtImagePoint: NSMakePoint(30, 12) animate: NO stickyFit: NO];
+	[view setImageURL: url imageAtIndex: 0 withDisplayProperties: [NSDictionary dictionaryWithObjectsAndKeys:
+		two, kIKInitialZoomFactor, no, kIKKeepZoomToFitSticky, nil]];
+	converter->count = 0;
+	[view setImageURL: url imageAtIndex: 0 withDisplayProperties: [NSDictionary dictionaryWithObjectsAndKeys:
+		twenty, kIKInitialZoomFactor, [NSValue valueWithPoint: NSMakePoint(12, 8)], kIKInitialCenter, nil]];
+	CHECK(converter->count > 0 && near(converter->seen.x, 100) && near(converter->seen.y, 50));
+	[view removeObserver: converter forKeyPath: @"zoomFactor"];
+	[converter release];
+	[view setZoomFactor: 20 centeredAtImagePoint: NSMakePoint(12, 8) animate: NO stickyFit: NO];
 	[view setStickyZoomToFit: YES];
 	[view setFrameSize: NSMakeSize(120, 100)];
 	CHECK(near([view zoomFactor], 3));
 	[view setStickyZoomToFit: NO];
 	[view setFrameSize: NSMakeSize(200, 100)];
 	CHECK(near([view zoomFactor], 3));
+
+	[[NSFileManager defaultManager] removeItemAtPath: path error: NULL];
 
 	[view setLoadsSynchronously: YES];
 	CHECK([view loadsSynchronously]);
