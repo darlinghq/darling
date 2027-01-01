@@ -13,9 +13,13 @@
 
 // GUESS: limits far above what a real page has.
 static const size_t maximumAnnotations = 10000;
-static const NSUInteger maximumValuesOfPage = 200000;
+static const NSUInteger maximumValuesOfPage = 400000;
 static const NSUInteger maximumBytesOfPage = 16 << 20;
 static const NSTimeInterval maximumSecondsOfPage = 10;
+// Limits of a whole document: several times the annotations of a long book full of links.
+static const size_t maximumAnnotationsOfDocument = 250000;
+static const NSUInteger maximumValuesOfDocument = 8000000;
+static const NSUInteger maximumBytesOfDocument = 128 << 20;
 
 @implementation PDFPage (Annotations)
 
@@ -30,8 +34,17 @@ static const NSTimeInterval maximumSecondsOfPage = 10;
         CGPDFDictionaryRef page = CGPDFPageGetDictionary(_pageRef), dictionary;
         CGPDFArrayRef array;
         if (page && CGPDFDictionaryGetArray(page, "Annots", &array)) {
-            DarlingPDFReadBudget budget = {maximumValuesOfPage, maximumBytesOfPage};
+            DarlingPDFReadBudget budget = {
+                MIN(maximumValuesOfPage, maximumValuesOfDocument - _reader->_annotationValuesRead),
+                MIN(maximumBytesOfPage, maximumBytesOfDocument - _reader->_annotationBytesRead)};
+            DarlingPDFReadBudget before = budget;
             size_t count = MIN(CGPDFArrayGetCount(array), maximumAnnotations);
+            size_t left = maximumAnnotationsOfDocument - _reader->_annotationsRead;
+            if (count > left) {
+                count = left;
+                NSLog(@"PDFKit: the annotations of a document are not all read");
+            }
+            _reader->_annotationsRead += count;
             for (size_t i = 0; i < count; i++) {
                 // one broken annotation does not lose the others
                 @try {
@@ -46,6 +59,8 @@ static const NSTimeInterval maximumSecondsOfPage = 10;
                     failure = exception;
                 }
             }
+            _reader->_annotationValuesRead += before.values - budget.values;
+            _reader->_annotationBytesRead += before.bytes - budget.bytes;
         }
     } @catch (NSException *exception) {
         failure = exception;

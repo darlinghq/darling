@@ -34,6 +34,8 @@
 
 // GUESS: far above what a real file has.
 static const NSUInteger maximumEntries = 100000;
+// Of the titles and addresses of one document: over 600 bytes for each of the most entries there can be.
+static const size_t maximumTextBytes = 64 << 20;
 
 static char targetsKey;
 
@@ -52,6 +54,7 @@ static NSData *stringBytes(CGPDFStringRef string)
         objc_storeWeak(&_document, document);
         _lock = [[document _reader] retain];
         _documentRef = documentRef;
+        _textBytes = maximumTextBytes;
         _urls = CFDictionaryCreateMutable(NULL, 0, NULL, &kCFTypeDictionaryValueCallBacks);
         _unreadablePages = [[NSMutableIndexSet alloc] init];
     }
@@ -193,7 +196,7 @@ static NSData *stringBytes(CGPDFStringRef string)
     if (isName || CGPDFObjectGetValue(object, kCGPDFObjectTypeString, &string)) {
         object = NULL;
         if (isName) {
-            if (CGPDFDictionaryGetDictionary([self catalog], "Dests", &dictionary))
+            if (DarlingPDFIsShortName(name) && CGPDFDictionaryGetDictionary([self catalog], "Dests", &dictionary))
                 CGPDFDictionaryGetObject(dictionary, name, &object);
         } else {
             if (!_namesRead)
@@ -269,10 +272,22 @@ static CGPoint pointOfDestination(CGPDFArrayRef array)
     return page ? [[[PDFDestination alloc] initWithPage: page atPoint: point] autorelease] : nil;
 }
 
+// Counted against the document's limit.
+- (BOOL)takeTextOfString:(CGPDFStringRef)string
+{
+    size_t length = CGPDFStringGetLength(string);
+    if (length > _textBytes)
+        return NO;
+    _textBytes -= length;
+    return YES;
+}
+
 - (NSURL *)URLFromString:(CGPDFStringRef)string
 {
     id url = (id)CFDictionaryGetValue(_urls, string);
     if (!url) {
+        if (![self takeTextOfString: string])
+            return nil;
         NSString *text = [[NSString alloc] initWithData: stringBytes(string) encoding: NSUTF8StringEncoding];
         url = [text length] ? (id)[NSURL URLWithString: text] : nil;
         if (!url)
