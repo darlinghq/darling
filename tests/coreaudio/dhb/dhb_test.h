@@ -16,10 +16,31 @@ extern int failed, ran;
 // A new provider, short retry times.
 struct World
 {
+	std::unordered_map<AudioObjectID, std::unique_ptr<AudioHardwareImpl>> map;
 	Fake f;
-	World() { fake = &f; DHResetForTest(); DHGetTuning() = DHTuning(); DHGetTuning().retryMs = 60; DHGetTuning().limitRetryMs = 300; }
+	World() { fake = &f; DHResetForTest(); DHGetTuning() = DHTuning(); DHGetTuning().retryMs = 60; DHGetTuning().limitRetryMs = 300; DHInitObjects(map); }
 	~World() { DHDrain(); fake = nullptr; }
 	DHLink ensure(DHHandle *h = nullptr) { DHHandle x; return DHEnsure(h ? h : &x); }
+	AudioHardwareImplDH *dev() { return DHDevice(); }
+	AudioHardwareImplDHSystem *sys() { return DHSystem(); }
 };
 
+static inline OSStatus getProp(AudioHardwareImpl *o, AudioObjectPropertySelector s, void *out, UInt32 *size, AudioObjectPropertyScope sc = kAudioObjectPropertyScopeGlobal)
+{
+	AudioObjectPropertyAddress a = { s, sc, kAudioObjectPropertyElementMaster };
+	return o->getPropertyData(&a, 0, nullptr, size, out);
+}
+static inline UInt32 getU32(AudioHardwareImpl *o, AudioObjectPropertySelector s, AudioObjectPropertyScope sc = kAudioObjectPropertyScopeGlobal)
+{
+	UInt32 v = 0xdead, size = sizeof(v);
+	return getProp(o, s, &v, &size, sc) == 0 ? v : 0xbad;
+}
+static inline UInt32 getSize(AudioHardwareImpl *o, AudioObjectPropertySelector s, AudioObjectPropertyScope sc = kAudioObjectPropertyScopeGlobal)
+{
+	UInt32 size = 0;
+	AudioObjectPropertyAddress a = { s, sc, kAudioObjectPropertyElementMaster };
+	return o->getPropertyDataSize(&a, 0, nullptr, &size) == 0 ? size : 0xbad;
+}
+
 void link();
+void props();
