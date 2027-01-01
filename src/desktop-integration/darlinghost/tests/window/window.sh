@@ -83,13 +83,13 @@ for s in "${SECTIONS[@]}"; do
 	XSRC=()
 	case $s in
 	shm)
-		section shm shm_test 81
+		section shm shm_test 92
 		mut shm_test dh_window_shm.h "16 rects: those pixels" 'int full = n_rects == 0 ||' 'int full = 1 ||'
 		mut shm_test dh_window_shm.h "a new width alone" '|| cw != w || ch != h ||' '|| ch != h ||'
 		mut shm_test dh_window_shm.h "a new height alone" '|| cw != w || ch != h ||' '|| cw != w || ch == 12345u ||'
 		mut shm_test dh_window_shm.h "a new scale copies the whole frame" '|| cs != dd.scale_pct || cw == 0' '|| cs == 12345u || cw == 0'
 		mut shm_test dh_window_shm.h "a present holds the lock during the copy" '	uint32_t ds = dhw_stride(max_w), ss = sp * 4;' '	dhw_unlock(r, DHW_LOCK_GUEST); uint32_t ds = dhw_stride(max_w), ss = sp * 4;'
-		mut shm_test dh_window_shm.h "take while the lock is held" 'if (!dhw_lock_try(r, DHW_LOCK_PROVIDER)) return DHW_BUSY;' ''
+		mut shm_test dh_window_shm.h "take while the guest holds the lock" 'if (!dhw_lock_try(r, DHW_LOCK_PROVIDER)) return DHW_BUSY;' ''
 		mut shm_test dh_window_shm.h "take: box past the frame is clipped" '	if (f.x1 > f.w) f.x1 = f.w;
 	if (f.y1 > f.h) f.y1 = f.h;
 ' ''
@@ -97,7 +97,27 @@ for s in "${SECTIONS[@]}"; do
 		mut shm_test dh_window_shm.h "merged presents" 'if (notify) DHW_STORE(&r->notify, DHW_LOAD(&r->notify) | 1u);' 'DHW_STORE(&r->notify, notify ? 1u : 0u);'
 		mut shm_test dh_window_shm.h "hostile present: buffer one byte short" '> src_bytes) return DH_E_INVAL;' '> (uint64_t)src_bytes + 1) return DH_E_INVAL;'
 		mut shm_test dh_window_shm.h "hostile present: rect x + w past the frame" '(int64_t)q->x + q->w > w' '(int64_t)q->x > w'
-		mut shm_test dh_window_shm.h "garbage written while the provider holds" '__atomic_compare_exchange_n(&r->lock, &e, DHW_LOCK_FREE, 0, __ATOMIC_RELEASE, __ATOMIC_RELAXED);' '(void)e; __atomic_store_n(&r->lock, DHW_LOCK_FREE, __ATOMIC_RELEASE);'
+		mut shm_test dh_window_shm.h "a guest that ignores the lock: the take still completes" 'static inline void dhw_unlock(dhw_region *r, uint32_t who) { __atomic_store_n(dhw_own_word(r, who), 0u, __ATOMIC_RELEASE); }' 'static inline void dhw_unlock(dhw_region *r, uint32_t who) { (void)who; __atomic_store_n(&r->lock_g, 0u, __ATOMIC_RELEASE); __atomic_store_n(&r->lock_p, 0u, __ATOMIC_RELEASE); }'
+		mut shm_test dh_window_shm.h "lock: two threads trying at the same moment" '	DHW_SET_OWN(own);
+	DHW_FENCE();
+	if (!DHW_LOAD_OTHER(dhw_other_word(r, who))) return 1;' '	DHW_SET_OWN(own);
+	if (!DHW_LOAD_OTHER(dhw_other_word(r, who))) return 1;'
+		mut shm_test dh_window_shm.h "lock between two threads: never both inside" '	DHW_SET_OWN(own);
+	DHW_FENCE();
+	for (uint32_t i = 0; i < wt->max_tries; i++) {
+		if (!DHW_LOAD_OTHER(other)) return DH_OK;' '	DHW_SET_OWN(own);
+	for (uint32_t i = 0; i < wt->max_tries; i++) {
+		if (!DHW_LOAD_OTHER(other)) return DH_OK;'
+		# BY REASONING, not run: the acquire on the load of the other side's word (DHW_LOAD_OTHER). The two-thread cases (test_exclusion, test_litmus) did not
+		# catch a relaxed load on arm64 in three runs of 400,000 and 2,000,000 rounds, so no row is faked. Why it is needed: the guest writes its
+		# fields, then releases its word; the provider loads that word, and the acquire is what orders its reads of the fields after that load.
+		echo "by reasoning, not run: the lock's acquire load of the other word (no case turns red for it on arm64)"
+		mut shm_test dh_window_shm.h "both sides at once: the provider looks" '	__atomic_store_n(own, 0u, __ATOMIC_RELEASE);
+	return 0;' '	return 0;'
+		mut shm_test dh_window_shm.h "holder stalls: a present times out after max_tries pauses, and gives" '	__atomic_store_n(own, 0u, __ATOMIC_RELEASE);
+	return DH_E_TIMEOUT;
+}' '	return DH_E_TIMEOUT;
+}'
 		mut shm_test dh_window_shm.h "readback ARGB_BE gives" 'a = s[0]; r = s[1]; g = s[2]; b = s[3];' 'a = s[3]; r = s[2]; g = s[1]; b = s[0];'
 		mut shm_test dh_window_shm.h "readback OPAQUE_X sets alpha" 'alpha == DH_ALPHA_OPAQUE_X ? 255 : a' 'a'
 		mut shm_test dh_window_shm.h "readback into 31 bytes" '> out_bytes)' '> (uint64_t)out_bytes + 64)'
@@ -109,12 +129,12 @@ for s in "${SECTIONS[@]}"; do
 		mut shm_test dh_window_shm.h "readback honours stride_px" '(size_t)j * stride_px * 4,' '(size_t)j * fw * 4,'
 		mut shm_test dh_window_shm.h "readback: a stride below the width" 'else if (stride_px < fw) st = DH_E_INVAL;' ''
 		mut shm_test dh_window_shm.h "take before the first present" 'if (!(f.w | f.h | f.count)) { *out = f; return DHW_NONE; }' ''
-		mut shm_test dh_window_shm.h "a pause that reports a dead provider" 'if (st != DH_OK) return st; }' '(void)st; }'
+		mut shm_test dh_window_shm.h "a pause that reports a dead provider" 'if (st != DH_OK) { __atomic_store_n(own, 0u, __ATOMIC_RELEASE); return st; } }' '(void)st; }'
 		mut shm_test dh_window_shm.h "a descriptor changed while waiting" 'DHW_STORE(&r->w, w);' 'DHW_STORE(&r->w, d->w);'
 		mut shm_test dh_window_shm.h "a descriptor changed while waiting" 'DHW_STORE(&r->h, h);' 'DHW_STORE(&r->h, d->h);'
 		mut shm_test dh_window_shm.h "a descriptor changed while waiting" 'DHW_STORE(&r->scale_pct, dd.scale_pct);' 'DHW_STORE(&r->scale_pct, d->scale_pct);'
-		muttsan shm_test dh_window_shm.h "the lock is released without release ordering" '__atomic_compare_exchange_n(&r->lock, &e, DHW_LOCK_FREE, 0, __ATOMIC_RELEASE, __ATOMIC_RELAXED);' '__atomic_compare_exchange_n(&r->lock, &e, DHW_LOCK_FREE, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED);'
-		muttsan shm_test dh_window_shm.h "the lock is taken without acquire ordering" 'return __atomic_compare_exchange_n(&r->lock, &e, who, 0, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED);' 'return __atomic_compare_exchange_n(&r->lock, &e, who, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED);'
+		muttsan shm_test dh_window_shm.h "the lock is released without release ordering" 'static inline void dhw_unlock(dhw_region *r, uint32_t who) { __atomic_store_n(dhw_own_word(r, who), 0u, __ATOMIC_RELEASE); }' 'static inline void dhw_unlock(dhw_region *r, uint32_t who) { __atomic_store_n(dhw_own_word(r, who), 0u, __ATOMIC_RELAXED); }'
+
 		muttsan shm_test dh_window_shm.h "the present does not take the lock" '	int32_t st = dhw_lock_wait(r, DHW_LOCK_GUEST, wt);
 	if (st != DH_OK) return st;
 	uint8_t *px' '	(void)wt;

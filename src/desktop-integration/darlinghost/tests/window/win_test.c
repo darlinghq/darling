@@ -10,7 +10,7 @@ static void test_open(void) {
 	int32_t st = gopen(&g, 1, FOFF, 0, wb(800, 600, 1000, 700)); // 2,838,784 bytes: not a multiple of the region unit
 	CHECK("open: status, handle and the rounded region size", st == DH_OK && g.handle && dhw_region_bytes(1000, 700) % DH_REGION_UNIT && g.region_bytes == dh_region_round(dhw_region_bytes(1000, 700)));
 	CHECK("open: the bytes charged are the rounded size", mc_reserved() == g.region_bytes);
-	CHECK("open: the region starts empty: lock, head, tail", g.reg->lock == 0 && g.reg->head == 0 && g.reg->tail == 0 && g.reg->w == 0);
+	CHECK("open: the region starts empty: lock, head, tail", ((g.reg->lock_g | g.reg->lock_p) == 0) && g.reg->head == 0 && g.reg->tail == 0 && g.reg->w == 0);
 	mach_port_limits_t l = { 0 }; mach_msg_type_number_t cnt = MACH_PORT_LIMITS_INFO_COUNT;
 	mach_port_get_attributes(T, g.pbell, MACH_PORT_LIMITS_INFO, (mach_port_info_t)&l, &cnt);
 	CHECK("open: the provider's doorbell has queue limit 1", l.mpl_qlimit == 1);
@@ -145,7 +145,7 @@ static void test_present(void) {
 	while (!seen && now_ms() < end) { int m = read_events(&w, out, 16, 200); seen = reads_done(out, m, 6); n += m; }
 	CHECK("present: the newest count always arrives", seen);
 	// A size the guest may not write: the box is taken, no report, the provider goes on.
-	w.reg->lock = DHW_LOCK_GUEST; w.reg->w = 9999; w.reg->h = 10; w.reg->scale_pct = 100; w.reg->present_count = 7; w.reg->notify = 1; w.reg->x1 = 5; w.reg->y1 = 5; w.reg->lock = DHW_LOCK_FREE;
+	w.reg->lock_g = 1; w.reg->w = 9999; w.reg->h = 10; w.reg->scale_pct = 100; w.reg->present_count = 7; w.reg->notify = 1; w.reg->x1 = 5; w.reg->y1 = 5; w.reg->lock_g = 0;
 	dh_bell_ring(w.pbell);
 	wait_until(bell_empty, &w.pbell, 10000); // the handler took the message, and what it does runs to its end before the next job
 	inject(&w, ev(DH_EV_KEY_DOWN, 90, 0, 1)); // the marker
@@ -166,10 +166,10 @@ static void test_present(void) {
 	CHECK("doorbell: a real ring after the junk still works", seen);
 	// Someone else holds the lock and lets go without a doorbell: the retry finds the frame.
 	int busy0 = stat_of("win_busy");
-	w.reg->lock = DHW_LOCK_GUEST; w.reg->w = 16; w.reg->h = 16; w.reg->scale_pct = 100; w.reg->present_count = 20; w.reg->notify = 1; dh_bell_ring(w.pbell);
+	w.reg->lock_g = 1; w.reg->w = 16; w.reg->h = 16; w.reg->scale_pct = 100; w.reg->present_count = 20; w.reg->notify = 1; dh_bell_ring(w.pbell);
 	uint64_t t0 = now_ms(); while (stat_of("win_busy") == busy0 && now_ms() < t0 + 30000) usleep(500);
 	CHECK("lock: the provider found the lock held", stat_of("win_busy") > busy0);
-	w.reg->lock = DHW_LOCK_FREE; seen = 0; end = now_ms() + 30000;
+	w.reg->lock_g = 0; seen = 0; end = now_ms() + 30000;
 	while (!seen && now_ms() < end) { int m = read_events(&w, out, 16, 200); seen = reads_done(out, m, 20); }
 	CHECK("lock: released with no doorbell, present-done still arrives", seen);
 	gclose(&w, 1);

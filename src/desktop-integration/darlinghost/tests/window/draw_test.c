@@ -34,7 +34,7 @@ static void on_trace(void *ctx, int ev) {
 	(void)ctx;
 	if (ev == DHD_T_READ && read_poke) { R->w = 200; R->h = 200; read_poke = 0; } // the guest changes the size right after the provider read it
 	if (ev == DHD_T_TOUCH) { // the guest presents a new size while the new surfaces are made
-		touch_seen++; if (__atomic_load_n(&R->lock, __ATOMIC_RELAXED) == DHW_LOCK_PROVIDER) touch_locked++;
+		touch_seen++; if (__atomic_load_n(&R->lock_p, __ATOMIC_RELAXED) != 0) touch_locked++;
 		if (flip_left) { flip_left--; R->w = flip_w[flip_left]; R->h = flip_h[flip_left]; }
 	}
 }
@@ -98,7 +98,7 @@ static void test_basic(void) {
 	put(0, 0, 100, 60); hdr(100, 60, 100); dhw_frame f = F(100, 60, 0, 0, 100, 60);
 	CHECK("first draw: a surface of the frame's size is handed over", draw(&f, &o) == DHD_DREW && nho == 1 && ho_w == 100 && ho_h == 60 && o.w == 100 && o.h == 60);
 	CHECK("first draw: BGRA pixels equal the region, padding untouched", diff(last, 100, 60, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL) == 0);
-	CHECK("the region lock is free after a draw", R->lock == DHW_LOCK_FREE);
+	CHECK("the region lock is free after a draw", ((R->lock_g | R->lock_p) == 0));
 	CHECK("new surfaces are written before the region lock is taken", touch_seen == 1 && touch_locked == 0);
 	cur = "ARGB_BE"; setup(33, 17, DH_PIX_ARGB_BE, DH_ALPHA_PREMUL, 1ull << 30, 0);
 	put(0, 0, 33, 17); hdr(33, 17, 100); f = F(33, 17, 0, 0, 33, 17); draw(&f, &o);
@@ -158,15 +158,15 @@ static void test_order(void) {
 static void test_lock(void) {
 	dhd_result o; dhw_frame f = F(64, 64, 0, 0, 64, 64);
 	cur = "lock"; setup(64, 64, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, 1ull << 30, 0);
-	put(0, 0, 64, 64); hdr(64, 64, 100); R->lock = DHW_LOCK_GUEST; clk_calls = 0;
+	put(0, 0, 64, 64); hdr(64, 64, 100); R->lock_g = 1; clk_calls = 0;
 	CHECK("a held lock: one spin of at most 2 ms, then busy with a 1 ms retry", draw(&f, &o) == DHD_BUSY && o.retry_ms == 1 && clk_calls >= 2 && clk_calls <= 8);
 	clk_calls = 0;
 	CHECK("after a failure there is no spin", draw(NULL, &o) == DHD_BUSY && clk_calls == 0);
-	R->lock = DHW_LOCK_FREE;
+	R->lock_g = 0;
 	CHECK("the lock free again: the pending damage is drawn", draw(NULL, &o) == DHD_DREW);
-	on_screen(); put(0, 0, 64, 64); hdr(64, 64, 100); f = F(64, 64, 0, 0, 64, 64); R->lock = DHW_LOCK_GUEST; clk_calls = 0;
+	on_screen(); put(0, 0, 64, 64); hdr(64, 64, 100); f = F(64, 64, 0, 0, 64, 64); R->lock_g = 1; clk_calls = 0;
 	CHECK("after a success the spin is back", draw(&f, &o) == DHD_BUSY && clk_calls >= 2);
-	R->lock = DHW_LOCK_FREE;
+	R->lock_g = 0;
 	cur = "restart"; setup(64, 64, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, 1ull << 30, 0);
 	put(0, 0, 64, 64); hdr(64, 64, 100); f = F(64, 64, 0, 0, 64, 64);
 	flip_left = 2; flip_w[1] = 50; flip_h[1] = 40; flip_w[0] = 30; flip_h[0] = 20; // first 50x40, then 30x20, each while the new surfaces were made
@@ -182,7 +182,7 @@ static void test_bad(void) {
 	for (int i = 0; i < 6; i++) {
 		char n[80]; snprintf(n, sizeof n, "bad frame: %s is skipped and the lock released", nm[i]); cur = "bad frame";
 		put(0, 0, 64, 64); hdr(vw[i], vh[i], vs[i]);
-		CHECK(n, draw(&f, &o) == DHD_BAD && nho == 0 && R->lock == DHW_LOCK_FREE);
+		CHECK(n, draw(&f, &o) == DHD_BAD && nho == 0 && ((R->lock_g | R->lock_p) == 0));
 	}
 	put(0, 0, 64, 64); hdr(64, 64, 100);
 	CHECK("a valid frame after bad ones draws", draw(&f, &o) == DHD_DREW && nho == 1);
@@ -313,7 +313,7 @@ static void *scribbler(void *a) {
 	(void)a; uint32_t s = 99; uint32_t *f = &R->w;
 	while (!atomic_load(&stop)) {
 		uint32_t o = hval(&s) % 9; __atomic_store_n(f + o, hval(&s), __ATOMIC_RELAXED); // w h scale_pct present_count x0 y0 x1 y1 notify
-		if (hval(&s) % 5 == 0) __atomic_store_n(&R->lock, hval(&s) % 3, __ATOMIC_RELAXED);
+		if (hval(&s) % 5 == 0) __atomic_store_n(hval(&s) & 1 ? &R->lock_g : &R->lock_p, hval(&s) % 3, __ATOMIC_RELAXED);
 		if (SCRIBBLE_PIXELS) ((uint8_t *)R)[DHW_OFF_PIXELS + hval(&s) % (dhw_stride(200) * 200)] = (uint8_t)hval(&s);
 		if (hval(&s) % 16 == 0) sched_yield();
 	}

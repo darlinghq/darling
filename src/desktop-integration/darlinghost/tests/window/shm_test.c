@@ -33,7 +33,7 @@ static uint32_t t_load(const uint32_t *p) {
 static uint8_t *cp_lo, *cp_hi; static int cp_oob;
 static void t_copy(void *d, const void *s, size_t n) {
 	if (cp_hi && ((uint8_t *)d < cp_lo || (uint8_t *)d + n > cp_hi)) { cp_oob = 1; return; }
-	if (probe_region && dhw_lock_try(probe_region, 3)) { lock_free_in_copy = 1; dhw_unlock(probe_region, 3); }
+	if (probe_region && dhw_lock_try(probe_region, DHW_LOCK_PROVIDER)) { lock_free_in_copy = 1; dhw_unlock(probe_region, DHW_LOCK_PROVIDER); }
 	DHW_COPY_DEFAULT(d, s, n);
 }
 static int32_t pause_yield(uint32_t i, void *ctx) { (void)i; (void)ctx; sched_yield(); return 0; }
@@ -130,7 +130,7 @@ static void test_hostile_present(void) {
 		dh_rect rcs[17]; for (int k = 0; k < 17; k++) rcs[k] = t[i].rc;
 		int32_t st = dhw_publish(r, MW, MW, &t[i].d, s, t[i].bytes < 4096 ? t[i].bytes : 4096, rcs, t[i].n, 0, &W);
 		char nm[96]; snprintf(nm, sizeof nm, "hostile present: %s refused, nothing presented", t[i].name);
-		CHECK(nm, st == t[i].want && r->present_count == cnt && px(r, MW, 0, 0) == 7 && r->lock == 0);
+		CHECK(nm, st == t[i].want && r->present_count == cnt && px(r, MW, 0, 0) == 7 && ((r->lock_g | r->lock_p) == 0));
 	}
 	dh_present_desc d = D(8, 8, 8, 100);
 	CHECK("NULL rects with n > 0 is DH_E_INVAL, before the limit", dhw_publish(r, MW, MW, &d, s, 256, 0, 17, 0, &W) == DH_E_INVAL);
@@ -139,12 +139,12 @@ static void test_hostile_present(void) {
 
 static dh_rect late_rect = { 0, 0, 1, 1 };
 static dh_present_desc *late_d;
-static int32_t pause_late(uint32_t i, void *ctx) { (void)i; late_rect.y = 100000; late_rect.h = 100000; late_d->w = 7; late_d->h = 7; late_d->scale_pct = 300; __atomic_store_n(&((dhw_region *)ctx)->lock, 0, __ATOMIC_RELEASE); return 0; }
+static int32_t pause_late(uint32_t i, void *ctx) { (void)i; late_rect.y = 100000; late_rect.h = 100000; late_d->w = 7; late_d->h = 7; late_d->scale_pct = 300; __atomic_store_n(&((dhw_region *)ctx)->lock_p, 0, __ATOMIC_RELEASE); return 0; }
 static void test_late_change(void) { // a caller thread changes a rect while the present waits for the lock
 	enum { MW = 64 };
 	dhw_region *r = mk(MW, MW); dhw_frame f; pub(r, MW, MW, 64, 64, 100, 7, 0, 0, 0); dhw_take(r, MW, MW, &f);
 	uint8_t *src = calloc(64 * 64, 4); dh_present_desc d = D(64, 64, 64, 100); dhw_wait w = { 9, pause_late, r }; late_d = &d;
-	cp_lo = (uint8_t *)r; cp_hi = cp_lo + dhw_region_bytes(MW, MW); cp_oob = 0; r->lock = DHW_LOCK_GUEST;
+	cp_lo = (uint8_t *)r; cp_hi = cp_lo + dhw_region_bytes(MW, MW); cp_oob = 0; r->lock_p = 1;
 	int32_t st = dhw_publish(r, MW, MW, &d, src, 64 * 64 * 4, &late_rect, 1, 0, &w);
 	cp_hi = 0;
 	CHECK("a rect changed while waiting for the lock: the copy stays inside the region", st == DH_OK && !cp_oob && r->y1 == 1);
@@ -170,10 +170,10 @@ static void test_guard_page(void) {
 static void test_none_and_wait(void) {
 	enum { MW = 16 };
 	dhw_region *r = mk(MW, MW); dhw_frame f; uint32_t *s = img(8, 8, 1); dh_present_desc d = D(8, 8, 8, 100);
-	CHECK("take before the first present: nothing yet, not a bad frame", dhw_take(r, MW, MW, &f) == DHW_NONE && r->lock == 0);
+	CHECK("take before the first present: nothing yet, not a bad frame", dhw_take(r, MW, MW, &f) == DHW_NONE && ((r->lock_g | r->lock_p) == 0));
 	pub(r, MW, MW, 8, 8, 100, 1, 0, 0, 0);
 	CHECK("take after a present is a frame", dhw_take(r, MW, MW, &f) == DHW_TAKEN);
-	r->lock = DHW_LOCK_GUEST; pauses = 0;
+	r->lock_p = 1; pauses = 0; // the provider holds its word
 	CHECK("a pause that reports a dead provider ends the wait with its status", dhw_publish(r, MW, MW, &d, s, 256, 0, 0, 0, &W_GONE) == DH_E_PROVIDER_GONE && pauses == 3);
 	free(s); munmap(r, dhw_region_bytes(MW, MW));
 }
@@ -181,7 +181,7 @@ static void test_none_and_wait(void) {
 static void test_take(void) {
 	enum { MW = 16 };
 	dhw_region *r = mk(MW, MW); dhw_frame f; dhw_lock_try(r, DHW_LOCK_GUEST);
-	CHECK("take while the lock is held: busy, and it does not wait", dhw_take(r, MW, MW, &f) == DHW_BUSY && r->lock == DHW_LOCK_GUEST);
+	CHECK("take while the guest holds the lock: busy, and it does not wait, and it gives its own word back", dhw_take(r, MW, MW, &f) == DHW_BUSY && r->lock_g == 1 && r->lock_p == 0);
 	dhw_unlock(r, DHW_LOCK_GUEST);
 	struct { const char *name; uint32_t w, h, sc, x0, y0, x1, y1; int want; uint32_t bx0, by0, bx1, by1; } t[] = {
 		{ "w 0", 0, 8, 100, 0, 0, 0, 0, DHW_BAD, 0, 0, 0, 0 },
@@ -198,7 +198,7 @@ static void test_take(void) {
 		r->w = t[i].w; r->h = t[i].h; r->scale_pct = t[i].sc; r->x0 = t[i].x0; r->y0 = t[i].y0; r->x1 = t[i].x1; r->y1 = t[i].y1; r->notify = 0xF0;
 		int st = dhw_take(r, MW, MW, &f);
 		char nm[96]; snprintf(nm, sizeof nm, "take: %s", t[i].name);
-		CHECK(nm, st == t[i].want && (st == DHW_BAD || (f.x0 == t[i].bx0 && f.y0 == t[i].by0 && f.x1 == t[i].bx1 && f.y1 == t[i].by1 && f.notify == 1)) && r->x1 == 0 && r->notify == 0 && r->lock == 0);
+		CHECK(nm, st == t[i].want && (st == DHW_BAD || (f.x0 == t[i].bx0 && f.y0 == t[i].by0 && f.x1 == t[i].bx1 && f.y1 == t[i].by1 && f.notify == 1)) && r->x1 == 0 && r->notify == 0 && ((r->lock_g | r->lock_p) == 0));
 	}
 	r->w = 8; r->h = 8; r->scale_pct = 100; r->x1 = 8; r->y1 = 8; probe_region = r; counting = 1; memset(reads, 0, sizeof reads);
 	dhw_take(r, MW, MW, &f); counting = 0; unsigned most = 0; for (int i = 32; i < 41; i++) if (reads[i] > most) most = reads[i];
@@ -212,21 +212,32 @@ static void test_take(void) {
 static void test_lock(void) {
 	enum { MW = 16 };
 	dhw_region *r = mk(MW, MW); dhw_frame f; uint32_t *s = img(8, 8, 1); dh_present_desc d = D(8, 8, 8, 100);
-	r->lock = DHW_LOCK_GUEST; pauses = 0; // a holder that stalls, or died: the lock is never released
-	CHECK("holder stalls: a present times out after max_tries pauses", dhw_publish(r, MW, MW, &d, s, 256, 0, 0, 0, &W_SHORT) == DH_E_TIMEOUT && pauses == 5 && r->present_count == 0);
-	CHECK("holder stalls: take is busy", dhw_take(r, MW, MW, &f) == DHW_BUSY);
+	r->lock_p = 1; pauses = 0; // a provider that stalls, or died: its word is never cleared
+	CHECK("holder stalls: a present times out after max_tries pauses, and gives its own word back", dhw_publish(r, MW, MW, &d, s, 256, 0, 0, 0, &W_SHORT) == DH_E_TIMEOUT && pauses == 5 && r->present_count == 0 && r->lock_g == 0);
 	uint32_t w, h, c; uint8_t out[256];
-	CHECK("holder stalls: readback times out", dhw_readback(r, MW, MW, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, out, 256, 8, &w, &h, &c, &W_SHORT) == DH_E_TIMEOUT);
-	r->lock = 0xDEADBEEFu;
-	CHECK("garbage in the lock word: present times out, take is busy", dhw_publish(r, MW, MW, &d, s, 256, 0, 0, 0, &W_SHORT) == DH_E_TIMEOUT && dhw_take(r, MW, MW, &f) == DHW_BUSY && r->lock == 0xDEADBEEFu);
-	r->lock = 0; probe_region = r; lock_free_in_copy = 0;
-	CHECK("a present holds the lock during the copy", dhw_publish(r, MW, MW, &d, s, 256, 0, 0, 0, &W) == DH_OK && !lock_free_in_copy && r->lock == 0);
+	r->lock_p = 0; r->lock_g = 1; // a guest that stalls: the provider side's reader times out and leaves its own word clear
+	CHECK("guest stalls: readback times out", dhw_readback(r, MW, MW, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, out, 256, 8, &w, &h, &c, &W_SHORT) == DH_E_TIMEOUT && r->lock_p == 0);
+	r->lock_g = 0; r->lock_p = 1;
+	pauses = 0;
+	CHECK("a provider that died with its word set: the pause reports it, the guest's word is cleared", dhw_publish(r, MW, MW, &d, s, 256, 0, 0, 0, &W_GONE) == DH_E_PROVIDER_GONE && pauses == 3 && r->lock_g == 0);
+	r->lock_p = 0xDEADBEEFu;
+	CHECK("garbage in the provider's word: a present times out", dhw_publish(r, MW, MW, &d, s, 256, 0, 0, 0, &W_SHORT) == DH_E_TIMEOUT);
+	r->lock_p = 0; r->lock_g = 0xDEADBEEFu;
+	CHECK("garbage in the guest's word: take is busy and does not change it", dhw_take(r, MW, MW, &f) == DHW_BUSY && r->lock_g == 0xDEADBEEFu && r->lock_p == 0);
+	r->lock_g = 0; probe_region = r; lock_free_in_copy = 0;
+	CHECK("a present holds the lock during the copy", dhw_publish(r, MW, MW, &d, s, 256, 0, 0, 0, &W) == DH_OK && !lock_free_in_copy && r->lock_g == 0 && r->lock_p == 0);
 	r->w = 8; r->h = 8; r->scale_pct = 100; r->x1 = 8; r->y1 = 8; probe_region = 0;
-	poke_addr = &r->lock; poke_val = 0xDEADBEEFu; // the guest scribbles on the lock while the provider holds it
-	dhw_take(r, MW, MW, &f); r->lock = r->lock;
-	CHECK("garbage written while the provider holds the lock is not overwritten by its release", r->lock == 0xDEADBEEFu);
-	r->lock = 0; poke_addr = &r->lock; poke_val = 0;
-	CHECK("a lock the guest cleared early: the release leaves it free", dhw_take(r, MW, MW, &f) == DHW_TAKEN && r->lock == 0);
+	poke_addr = &r->lock_g; poke_val = 0xDEADBEEFu; // the guest scribbles on its word while the provider holds its own: no guest can stop the provider
+	CHECK("a guest that ignores the lock: the take still completes and clears only its own word", dhw_take(r, MW, MW, &f) == DHW_TAKEN && r->lock_p == 0 && r->lock_g == 0xDEADBEEFu);
+	r->lock_g = 0; poke_addr = 0;
+	CHECK("both sides at once: the provider looks, sees the guest's word, and backs off", (r->lock_g = 1, dhw_lock_try(r, DHW_LOCK_PROVIDER) == 0 && r->lock_p == 0 && r->lock_g == 1));
+	CHECK("the guest's word stays set when the provider backed off, and the guest gets in", dhw_lock_wait(r, DHW_LOCK_GUEST, &W_SHORT) == DH_OK && r->lock_g == 1);
+	CHECK("while the guest is in, the provider is out", dhw_lock_try(r, DHW_LOCK_PROVIDER) == 0);
+	dhw_unlock(r, DHW_LOCK_GUEST);
+	CHECK("right after the guest's release the provider gets in", dhw_lock_try(r, DHW_LOCK_PROVIDER) == 1 && r->lock_p == 1);
+	CHECK("while the provider is in, a guest's try fails and clears its word", dhw_lock_try(r, DHW_LOCK_GUEST) == 0 && r->lock_g == 0);
+	dhw_unlock(r, DHW_LOCK_PROVIDER);
+	CHECK("a lock the guest cleared early: the release leaves it free", dhw_take(r, MW, MW, &f) == DHW_TAKEN && r->lock_p == 0 && r->lock_g == 0);
 	free(s); munmap(r, dhw_region_bytes(MW, MW));
 }
 
@@ -242,8 +253,8 @@ static void test_readback(void) {
 	CHECK("readback ARGB_BE gives B,G,R,A (bytes A,R,G,B in memory)", !memcmp(out, "\x11\x22\x33\x44", 4));
 	CHECK("readback ARGB_BE with OPAQUE_X", (dhw_readback(r, MW, MW, DH_PIX_ARGB_BE, DH_ALPHA_OPAQUE_X, out, sizeof out, 4, &w, &h, &c, &W), !memcmp(out, "\x11\x22\x33\xFF", 4)));
 	w = h = 0;
-	CHECK("readback into 31 bytes: DH_E_TOO_BIG with w and h filled in", dhw_readback(r, MW, MW, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, out, 31, 4, &w, &h, &c, &W) == DH_E_TOO_BIG && w == 4 && h == 2 && r->lock == 0);
-	CHECK("readback with an unknown pixel order is DH_E_INVAL", dhw_readback(r, MW, MW, 3, DH_ALPHA_PREMUL, out, sizeof out, 4, &w, &h, &c, &W) == DH_E_INVAL && r->lock == 0);
+	CHECK("readback into 31 bytes: DH_E_TOO_BIG with w and h filled in", dhw_readback(r, MW, MW, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, out, 31, 4, &w, &h, &c, &W) == DH_E_TOO_BIG && w == 4 && h == 2 && ((r->lock_g | r->lock_p) == 0));
+	CHECK("readback with an unknown pixel order is DH_E_INVAL", dhw_readback(r, MW, MW, 3, DH_ALPHA_PREMUL, out, sizeof out, 4, &w, &h, &c, &W) == DH_E_INVAL && ((r->lock_g | r->lock_p) == 0));
 	r->w = 0x10000; CHECK("readback of a hostile size is DH_E_FAULT", dhw_readback(r, MW, MW, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, out, sizeof out, 4, &w, &h, &c, &W) == DH_E_FAULT);
 	munmap(r, dhw_region_bytes(MW, MW));
 }
@@ -255,7 +266,7 @@ static void test_readback_stride(void) { // max_w above 16: the region's row str
 	int32_t st = dhw_readback(r, MW, MW, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, out, 40, 6, &w, &h, &c, &W);
 	CHECK("readback honours stride_px: row 1 starts 6 pixels in, the gap is untouched", st == DH_OK && out[0] == 1 && out[3] == 1 && out[4] == 0xEEEEEEEEu && out[5] == 0xEEEEEEEEu && out[6] == 2 && out[9] == 2 && out[10] == 0xEEEEEEEEu);
 	CHECK("readback: the last row needs only w pixels, 39 bytes is DH_E_TOO_BIG", dhw_readback(r, MW, MW, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, out, 39, 6, &w, &h, &c, &W) == DH_E_TOO_BIG && w == 4 && h == 2);
-	CHECK("readback: a stride below the width is DH_E_INVAL", dhw_readback(r, MW, MW, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, out, 48, 3, &w, &h, &c, &W) == DH_E_INVAL && r->lock == 0);
+	CHECK("readback: a stride below the width is DH_E_INVAL", dhw_readback(r, MW, MW, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, out, 48, 3, &w, &h, &c, &W) == DH_E_INVAL && ((r->lock_g | r->lock_p) == 0));
 	CHECK("readback: a stride whose size overflows 32 bits is DH_E_TOO_BIG", dhw_readback(r, MW, MW, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, out, 48, 0xFFFFFFFFu, &w, &h, &c, &W) == DH_E_TOO_BIG);
 	munmap(r, dhw_region_bytes(MW, MW));
 }
@@ -284,16 +295,88 @@ static void *reader(void *a) { // the provider: takes, and reads the pixels back
 	}
 	free(o); return 0;
 }
+// The two-word lock between two real threads: a guest that waits and a provider that only tries. Inside the lock each side checks that
+// nobody else is inside (exclusion), the guest writes two words that the provider reads back (the data written before the guest's release
+// is seen after the provider's acquire), and the provider reads them in order.
+enum { LR = 400000 };
+static dhw_region *lr; static atomic_int lin, lviol, ldone; static atomic_uint lda, ldb; static atomic_uint lprov_in;
+static void *lguest(void *a) {
+	(void)a; dhw_wait wt = { 1u << 30, NULL, NULL };
+	for (uint32_t i = 1; i <= LR; i++) {
+		if (dhw_lock_wait(lr, DHW_LOCK_GUEST, &wt) != DH_OK) { atomic_store(&lviol, 1); break; }
+		if (atomic_exchange_explicit(&lin, 1, memory_order_relaxed)) atomic_store(&lviol, 1);
+		for (volatile int k = 0; k < 30; k++) { } // long enough for an overlap to be seen
+		atomic_store_explicit(&lda, i, memory_order_relaxed); atomic_store_explicit(&ldb, i, memory_order_relaxed);
+		atomic_store_explicit(&lin, 0, memory_order_relaxed);
+		dhw_unlock(lr, DHW_LOCK_GUEST);
+		if (i % 100 == 0) { // an honest guest does other work between presents: the provider then gets in, every time it is asked to
+			uint32_t seen = atomic_load(&lprov_in);
+			for (long k = 0; k < 200000000L && atomic_load(&lprov_in) == seen; k++) sched_yield();
+			if (atomic_load(&lprov_in) == seen) atomic_store(&lviol, 3);
+		}
+	}
+	atomic_store(&ldone, 1); return 0;
+}
+static void *lprov(void *a) {
+	(void)a; uint32_t last = 0;
+	while (!atomic_load(&ldone)) {
+		if (!dhw_lock_try(lr, DHW_LOCK_PROVIDER)) continue;
+		if (atomic_exchange_explicit(&lin, 1, memory_order_relaxed)) atomic_store(&lviol, 1);
+		for (volatile int k = 0; k < 30; k++) { }
+		uint32_t x = atomic_load_explicit(&lda, memory_order_relaxed), y = atomic_load_explicit(&ldb, memory_order_relaxed);
+		if (x != y || x < last) atomic_store(&lviol, 2);
+		last = x; atomic_fetch_add(&lprov_in, 1);
+		atomic_store_explicit(&lin, 0, memory_order_relaxed);
+		dhw_unlock(lr, DHW_LOCK_PROVIDER);
+	}
+	return 0;
+}
+static void test_exclusion(void) {
+	lr = mk(16, 16); pthread_t a, b;
+	pthread_create(&a, 0, lguest, 0); pthread_create(&b, 0, lprov, 0); pthread_join(a, 0); pthread_join(b, 0);
+	CHECK("lock between two threads: never both inside", atomic_load(&lviol) != 1);
+	CHECK("lock between two threads: what the guest wrote before its release is what the provider reads after its acquire", atomic_load(&lviol) != 2);
+	CHECK("lock between two threads: the guest always gets in, and the provider gets in once the guest lets go for a moment", atomic_load(&lda) == LR && atomic_load(&lviol) != 3 && atomic_load(&lprov_in) >= LR / 100);
+	CHECK("lock between two threads: both words are clear at the end", lr->lock_g == 0 && lr->lock_p == 0);
+}
+// The store-buffering shape, for the fence and for the acquire load of the lock: both sides set their own word and then look at the other's,
+// at the same moment. Each side holds what it took until the other one has tried too, so two successes in one round are two holders at once.
+#define SBR 2000000
+static _Atomic uint32_t sb_seq[2], sb_done[2], sb_both;
+static _Atomic uint8_t sb_got[2];
+static dhw_region *sb_r;
+static void *sb_side(void *a) {
+	uint32_t t = (uint32_t)(uintptr_t)a, who = t ? DHW_LOCK_PROVIDER : DHW_LOCK_GUEST;
+	for (uint32_t i = 0; i < SBR; i++) {
+		atomic_store_explicit(&sb_seq[t], 3 * i + 1, memory_order_release);
+		while (atomic_load_explicit(&sb_seq[1 - t], memory_order_acquire) < 3 * i + 1) ;
+		int got = dhw_lock_try(sb_r, who);
+		atomic_store_explicit(&sb_got[t], (uint8_t)got, memory_order_relaxed);
+		atomic_store_explicit(&sb_done[t], 3 * i + 1, memory_order_release);
+		while (atomic_load_explicit(&sb_done[1 - t], memory_order_acquire) < 3 * i + 1) ;
+		if (t == 0 && atomic_load_explicit(&sb_got[0], memory_order_relaxed) && atomic_load_explicit(&sb_got[1], memory_order_relaxed)) atomic_fetch_add(&sb_both, 1);
+		if (got) dhw_unlock(sb_r, who);
+		atomic_store_explicit(&sb_seq[t], 3 * i + 3, memory_order_release); // both have let go of the lock words
+		while (atomic_load_explicit(&sb_seq[1 - t], memory_order_acquire) < 3 * i + 3) ;
+	}
+	return 0;
+}
+static void test_litmus(void) {
+	sb_r = mk(16, 16); pthread_t a, b; atomic_store(&sb_both, 0);
+	pthread_create(&a, 0, sb_side, (void *)0); pthread_create(&b, 0, sb_side, (void *)1); pthread_join(a, 0); pthread_join(b, 0);
+	CHECK("lock: two threads trying at the same moment, 2,000,000 rounds: the two never both get in", atomic_load(&sb_both) == 0);
+	munmap(sb_r, dhw_region_bytes(16, 16));
+}
 static void test_threads(void) {
 	sr = mk(SW, SW); pthread_t a, b; atomic_store(&done, 0);
 	pthread_create(&a, 0, presenter, 0); pthread_create(&b, 0, reader, 0); pthread_join(a, 0); pthread_join(b, 0);
 	CHECK("two threads: every frame read back has one colour", !atomic_load(&bad_colour));
-	CHECK("two threads: the count never goes back, and all presents landed", !atomic_load(&count_back) && sr->present_count == ROUNDS && sr->lock == 0);
+	CHECK("two threads: the count never goes back, and all presents landed", !atomic_load(&count_back) && sr->present_count == ROUNDS && ((sr->lock_g | sr->lock_p) == 0));
 	munmap(sr, dhw_region_bytes(SW, SW));
 }
 
 int main(void) {
-	test_layout(); test_rects(); test_hostile_present(); test_late_change(); test_guard_page(); test_none_and_wait(); test_take(); test_lock(); test_readback(); test_readback_stride(); test_threads();
+	test_layout(); test_rects(); test_hostile_present(); test_late_change(); test_guard_page(); test_none_and_wait(); test_take(); test_lock(); test_exclusion(); test_litmus(); test_readback(); test_readback_stride(); test_threads();
 	puts(fails ? "shm_test: FAILED" : "shm_test: ok");
 	return fails != 0;
 }

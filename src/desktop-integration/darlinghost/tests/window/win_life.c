@@ -58,13 +58,13 @@ static void test_seam(void) {
 static void test_close_with_retry(void) {
 	int c0 = mc_closed(); G w; gopen(&w, 1, FOFF, 0, wb(64, 64, 64, 64));
 	int b0 = stat_of("win_busy");
-	w.reg->lock = DHW_LOCK_GUEST; w.reg->w = 16; w.reg->h = 16; w.reg->scale_pct = 100; w.reg->present_count = 1; w.reg->notify = 1; dh_bell_ring(w.pbell);
+	w.reg->lock_g = 1; w.reg->w = 16; w.reg->h = 16; w.reg->scale_pct = 100; w.reg->present_count = 1; w.reg->notify = 1; dh_bell_ring(w.pbell);
 	uint64_t t0 = now_ms(); while (stat_of("win_busy") == b0 && now_ms() < t0 + 30000) usleep(500);
 	int armed = stat_of("win_busy") > b0;
 	mc_close(w.ch);
 	int rc = mc_wait_closed(w.ch, 30000); w.ch = NULL;
 	CHECK("close: with a retry pending and the lock held, the window closes and the timer drops its reference", armed && rc == 0 && mc_closed() == c0 + 1 && mc_violations() == 0);
-	w.reg->lock = 0; gclose(&w, 1);
+	w.reg->lock_g = 0; gclose(&w, 1);
 }
 
 static void test_close_in_flush(void) {

@@ -8,6 +8,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "darlinghost.h"
+#include "dh_shared.h" // dh_shared_out: the provider reads guest memory only through it
 
 #if !defined(__BYTE_ORDER__) || __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
 #error "dh_window_shm.h is little-endian only: the region is shared as native words"
@@ -25,7 +26,8 @@
 
 // head and tail are the event ring's free-running indices, kept here only to fix their offsets.
 typedef struct dhw_region {
-	uint32_t lock, pad0[31];
+	uint32_t lock_g, pad0[15]; // the guest side's word: written only by the guest side
+	uint32_t lock_p, pad0b[15]; // the provider's word: written only by the provider; one cache line each
 	uint32_t w, h, scale_pct, present_count, x0, y0, x1, y1, notify, pad1[23];
 	uint32_t head, pad2[31];
 	uint32_t tail, pad3[159];
@@ -33,7 +35,7 @@ typedef struct dhw_region {
 	uint32_t pad4[1792];
 } dhw_region;
 
-DH_STATIC_ASSERT(offsetof(dhw_region, lock) == DHW_OFF_LOCK && offsetof(dhw_region, w) == DHW_OFF_STATE, region_lock_state);
+DH_STATIC_ASSERT(offsetof(dhw_region, lock_g) == DHW_OFF_LOCK && offsetof(dhw_region, lock_p) == DHW_OFF_LOCK + 64 && offsetof(dhw_region, w) == DHW_OFF_STATE, region_lock_state);
 DH_STATIC_ASSERT(offsetof(dhw_region, present_count) == 140 && offsetof(dhw_region, x0) == 144 && offsetof(dhw_region, notify) == 160, region_state_fields);
 DH_STATIC_ASSERT(offsetof(dhw_region, head) == DHW_OFF_HEAD && offsetof(dhw_region, tail) == DHW_OFF_TAIL, region_ring_indices);
 DH_STATIC_ASSERT(offsetof(dhw_region, events) == DHW_OFF_EVENTS && sizeof(dhw_region) == DHW_OFF_PIXELS, region_events_size);
@@ -77,20 +79,53 @@ static inline uint32_t dhw_region_bytes(uint32_t max_w, uint32_t max_h) {
 	return DHW_OFF_PIXELS + dhw_stride(max_w) * max_h;
 }
 
+// The lock: two words, each written only by its own side, with natural-size aligned loads and stores (no read-modify-write: a guest may
+// change the cache mode of this memory, and then a compare-exchange in the provider ends it). A side sets its word, a full fence, then looks at
+// the other word; it enters only if that is 0. So both cannot enter; both starting at once ends with the provider backing off and the guest
+// waiting until the provider's word is 0 (the provider never waits for the guest, and the guest keeps its word set while it waits, so it
+// gets in). The load of the other word is an acquire, so that the data written before the other side's release is seen. Under
+// ThreadSanitizer, which does not model fences, the set and the load are sequentially consistent accesses instead.
+#if defined(__SANITIZE_THREAD__) || __has_feature(thread_sanitizer)
+#define DHW_FENCE() ((void)0)
+#define DHW_SET_OWN(p) __atomic_store_n((p), 1u, __ATOMIC_SEQ_CST)
+#define DHW_LOAD_OTHER(p) __atomic_load_n((p), __ATOMIC_SEQ_CST)
+#else
+#define DHW_FENCE() __atomic_thread_fence(__ATOMIC_SEQ_CST)
+#define DHW_SET_OWN(p) __atomic_store_n((p), 1u, __ATOMIC_RELAXED)
+#define DHW_LOAD_OTHER(p) __atomic_load_n((p), __ATOMIC_ACQUIRE)
+#endif
+static inline uint32_t *dhw_own_word(dhw_region *r, uint32_t who) { return who == DHW_LOCK_PROVIDER ? &r->lock_p : &r->lock_g; }
+static inline uint32_t *dhw_other_word(dhw_region *r, uint32_t who) { return who == DHW_LOCK_PROVIDER ? &r->lock_g : &r->lock_p; }
+// One try, never waits. who is DHW_LOCK_PROVIDER or DHW_LOCK_GUEST (any other value counts as the guest side). Any value but 0 in the other
+// word means held.
 static inline int dhw_lock_try(dhw_region *r, uint32_t who) {
-	uint32_t e = DHW_LOCK_FREE;
-	return __atomic_compare_exchange_n(&r->lock, &e, who, 0, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED);
+	uint32_t *own = dhw_own_word(r, who);
+	DHW_SET_OWN(own);
+	DHW_FENCE();
+	if (!DHW_LOAD_OTHER(dhw_other_word(r, who))) return 1;
+	__atomic_store_n(own, 0u, __ATOMIC_RELEASE);
+	return 0;
 }
-// Releases only a lock that is still ours; a word the guest overwrote stays as it is.
-static inline void dhw_unlock(dhw_region *r, uint32_t who) {
-	uint32_t e = who;
-	__atomic_compare_exchange_n(&r->lock, &e, DHW_LOCK_FREE, 0, __ATOMIC_RELEASE, __ATOMIC_RELAXED);
-}
+// Releases our own word.
+static inline void dhw_unlock(dhw_region *r, uint32_t who) { __atomic_store_n(dhw_own_word(r, who), 0u, __ATOMIC_RELEASE); }
+// Guest side: sets our word, then waits for the other one to be 0: at most max_tries looks, pause() between them. The word stays set while waiting. On a
+// timeout or a status from pause it is cleared again.
 static inline int32_t dhw_lock_wait(dhw_region *r, uint32_t who, const dhw_wait *wt) {
-	for (uint32_t i = 0; i < wt->max_tries; i++) {
-		if (dhw_lock_try(r, who)) return DH_OK;
-		if (wt->pause) { int32_t st = wt->pause(i, wt->ctx); if (st != DH_OK) return st; }
+	uint32_t *own = dhw_own_word(r, who), *other = dhw_other_word(r, who);
+	if (who == DHW_LOCK_PROVIDER) { // the provider side only tries, and backs off after every try: two waiting sides would never meet
+		for (uint32_t i = 0; i < wt->max_tries; i++) {
+			if (dhw_lock_try(r, who)) return DH_OK;
+			if (wt->pause) { int32_t st = wt->pause(i, wt->ctx); if (st != DH_OK) return st; }
+		}
+		return DH_E_TIMEOUT;
 	}
+	DHW_SET_OWN(own);
+	DHW_FENCE();
+	for (uint32_t i = 0; i < wt->max_tries; i++) {
+		if (!DHW_LOAD_OTHER(other)) return DH_OK;
+		if (wt->pause) { int32_t st = wt->pause(i, wt->ctx); if (st != DH_OK) { __atomic_store_n(own, 0u, __ATOMIC_RELEASE); return st; } }
+	}
+	__atomic_store_n(own, 0u, __ATOMIC_RELEASE);
 	return DH_E_TIMEOUT;
 }
 
@@ -186,10 +221,10 @@ static inline int dhw_take(dhw_region *r, uint32_t max_w, uint32_t max_h, dhw_fr
 
 // Copies the frame out as BGRA rows of stride_px pixels under the lock. Too small a buffer is DH_E_TOO_BIG with w and h set;
 // a stride below the frame's width is DH_E_INVAL;
-// a window nobody has presented to yields 0x0. The lock is taken as a guest, so a provider reader and a driver exclude each other.
+// a window nobody has presented to yields 0x0. The lock is taken as the provider side (tries with back-off), so that it never holds the guest's word.
 static inline int32_t dhw_readback(dhw_region *r, uint32_t max_w, uint32_t max_h, uint32_t order, uint32_t alpha, void *out, uint32_t out_bytes,
                                    uint32_t stride_px, uint32_t *w, uint32_t *h, uint32_t *count, const dhw_wait *wt) {
-	int32_t st = dhw_lock_wait(r, DHW_LOCK_GUEST, wt);
+	int32_t st = dhw_lock_wait(r, DHW_LOCK_PROVIDER, wt);
 	if (st != DH_OK) return st;
 	uint32_t fw = DHW_LOAD(&r->w), fh = DHW_LOAD(&r->h), fc = DHW_LOAD(&r->present_count);
 	if (fw == 0 && fh == 0) st = DH_OK;
@@ -198,10 +233,13 @@ static inline int32_t dhw_readback(dhw_region *r, uint32_t max_w, uint32_t max_h
 	else if ((((uint64_t)(fh - 1) * stride_px + fw) * 4) > out_bytes) st = DH_E_TOO_BIG;
 	else {
 		const uint8_t *px = (const uint8_t *)r + DHW_OFF_PIXELS;
-		for (uint32_t j = 0; j < fh && st == DH_OK; j++)
-			if (!dhw_row_to_bgra((uint8_t *)out + (size_t)j * stride_px * 4, px + (size_t)j * dhw_stride(max_w), fw, order, alpha)) st = DH_E_INVAL;
+		uint8_t row[DHW_MAX_DIM * 4]; // the region is read only through dh_shared_out, into this private row
+		for (uint32_t j = 0; j < fh && st == DH_OK; j++) {
+			dh_shared_out(row, px + (size_t)j * dhw_stride(max_w), (size_t)fw * 4);
+			if (!dhw_row_to_bgra((uint8_t *)out + (size_t)j * stride_px * 4, row, fw, order, alpha)) st = DH_E_INVAL;
+		}
 	}
-	dhw_unlock(r, DHW_LOCK_GUEST);
+	dhw_unlock(r, DHW_LOCK_PROVIDER);
 	if (st == DH_OK || st == DH_E_TOO_BIG || st == DH_E_INVAL) { *w = fw; *h = fh; *count = fc; }
 	return st;
 }
