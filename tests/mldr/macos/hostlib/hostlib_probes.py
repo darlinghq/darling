@@ -111,6 +111,9 @@ MUT = [
  ('a host-only name takes the place of dh_audio_write in the table', "src/startup/mldr/emu/hostlib/gen/libdarlinghost.c", '"dh_audio_write\\0"', '"dh_bs_check_in\\0"', 'dump_check.sh', 'a host-only name is in the table'),
  ('the ABI hash is zero', "src/startup/mldr/macos/hostlib/hl_abi_hash.h", 'uint64_t h = 0xcbf29ce484222325ull;', 'uint64_t h = 0xcbf29ce484222325ull; if (h) return 0;', 'dump_check.sh', 'no ABI hash'),
  ('the ABI hash is the same for every library', "src/startup/mldr/macos/hostlib/hl_abi_hash.h", 'uint64_t h = 0xcbf29ce484222325ull;', 'uint64_t h = 0xcbf29ce484222325ull; if (h) return 1;', 'dump_check.sh', "the ABI hash is the test library's"),
+ ("dh_present's count becomes a plain in", "src/startup/mldr/emu/hostlib/gen/libdarlinghost.c", '\t{ 6, EMU_HL_A_COUNT_ARG, 7 },', '\t{ 6, EMU_HL_A_IN, 0 },', 'dh_bind_run.sh', 'shape of dh_present'),
+ ("dh_audio_open's struct becomes out only", "src/startup/mldr/emu/hostlib/gen/libdarlinghost.c", '\t{ 2, EMU_HL_A_INOUT, 0 },', '\t{ 2, EMU_HL_A_OUT, 0 },', 'dh_bind_run.sh', 'shape of dh_audio_open'),
+ ('a NULL struct pointer is a fault', "src/startup/mldr/macos/hostlib/hl_flat.c", 'if (!h && a[i]) return HL_E_FAULT;', 'if (!h) return HL_E_FAULT;', 'dh_bind_run.sh', 'call(abi, "dh_window_set"'),
 ]
 
 def sh(cmd, env, cwd):

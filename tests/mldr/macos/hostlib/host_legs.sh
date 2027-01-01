@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
 # H12: builds and runs every host-side hostlib unit test (hl_host_test, hl_flat_test, hl_flat_bind_test,
-# hl_flat_abi_test, hl_pin_test, hl_bind_test (also with th_add renamed away), winalloc_test, the gen check) once per host arch: the native one, then x86_64 under Rosetta
+# hl_flat_abi_test, hl_pin_test, hl_dh_bind_test (the libdarlinghost table), hl_bind_test (also with th_add renamed away), winalloc_test, the gen check) once per host arch: the native one, then x86_64 under Rosetta
 # 2 (`arch -x86_64`) when the host is arm64. The Rosetta leg FAILS LOUDLY when Rosetta is absent; HOST_LEGS=native runs
 # the native leg alone (an explicit choice, announced). Builds go in a mktemp dir that is removed on exit.
 # H12's proof: each leg's output, with the arch name stripped, must be identical across legs (same checks, same counts).
@@ -66,6 +66,10 @@ leg() { # leg ARCH: build with -arch ARCH, run with `arch -ARCH` when ARCH is no
 	cc -arch "$a" "${CF[@]}" -o "$o/hl_pin_test" "$T/hostlib/hl_pin_test.c"
 	echo "== $a: hl_pin_test"
 	"${run[@]+"${run[@]}"}" "$o/hl_pin_test"
+	cc -arch "$a" "${CF[@]}" -Wno-missing-field-initializers -I"$ROOT/src/desktop-integration/darlinghost/include" -o "$o/hl_dh_bind_test" \
+		"$T/hostlib/hl_dh_bind_test.c" "$ROOT/src/startup/mldr/emu/hostlib/gen/libdarlinghost.c" "$HL/hl_flat.c" "$HL/hl_abi.c" "$HL/hl_host.c"
+	echo "== $a: hl_dh_bind_test"
+	"${run[@]+"${run[@]}"}" "$o/hl_dh_bind_test"
 	# hl_bind_test links the provider as a plain object (dlsym(RTLD_MAIN_ONLY) finds it); "gone" has th_add renamed away
 	cc -arch "$a" "${CF[@]}" -c -o "$o/trivial.o" "$T/hostlib/trivial.c"
 	cc -arch "$a" "${CF[@]}" -Dth_add=th_add_gone -c -o "$o/trivial_gone.o" "$T/hostlib/trivial.c"
