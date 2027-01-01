@@ -5,6 +5,8 @@
 D=$(cd "$(dirname "$0")/../.." && pwd); O=$1; N=${2:-4000}; shift 2; [ $# -gt 0 ] || set -- 1 2 3; mkdir -p "$O"; bad=0
 "$D/tools/build_host.sh" arm64 "$O" -g -fsanitize=address,undefined -fno-omit-frame-pointer > "$O/build.log" 2>&1 || { tail "$O/build.log"; exit 2; }
 clang -O1 -g -Wall -Wextra -I"$D/include" -I"$D/provider" "$D/tests/window/win_fuzz.c" "$D/provider/dh_bootstrap_raw.c" -o "$O/win_fuzz" || exit 2
+# These guests are Mac programs without a window, so launch's first_window.sh cannot start them: a home and a temporary folder of their own, set here.
+mkdir -p "$O/home" "$O/tmp"; export HOME=$O/home CFFIXED_USER_HOME=$O/home TMPDIR=$O/tmp/
 for s in "$@"; do
 	"$O/dh-run" --no-activate --provider "$O/dh-provider" -- "$O/win_fuzz" "$s" "$N" > "$O/out$s" 2> "$O/err$s"; rc=$?
 	rep=$(grep -c 'Sanitizer\|runtime error:' "$O/err$s")
