@@ -5,11 +5,12 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/xattr.h>
 #include <unistd.h>
 
 // the bits of darlingTestFaultArmed, and the indexes of darlingTestFaultFired
 // (LOCKED_LINK arms all three LOCKED hooks)
-enum { LINK, RENAME_TO_HIDDEN, SWAP_BACK, CHOWN, GROUP, LOCKED_LINK, LOCKED_RENAME, LOCKED_SWAP, FAULTS };
+enum { LINK, RENAME_TO_HIDDEN, SWAP_BACK, CHOWN, GROUP, LOCKED_LINK, LOCKED_RENAME, LOCKED_SWAP, XATTR, FAULTS };
 
 int darlingTestFaultArmed;
 int darlingTestFaultFired[FAULTS];
@@ -61,8 +62,13 @@ static int my_lstat(const char* path, struct stat* st) {
     return result;
 }
 
+// A volume with no room for an extended attribute.
+static int my_setxattr(const char* path, const char* name, const void* value, size_t size, u_int32_t position, int options) {
+    return refuses(XATTR, path, ENOSPC) ? -1 : setxattr(path, name, value, size, position, options);
+}
+
 #define INTERPOSE(name) { (const void*)my_##name, (const void*)name }
 __attribute__((used, section("__DATA,__interpose"))) static const struct {
     const void* replacement;
     const void* replacee;
-} interposers[] = { INTERPOSE(linkat), INTERPOSE(rename), INTERPOSE(renamex_np), INTERPOSE(lchown), INTERPOSE(lstat) };
+} interposers[] = { INTERPOSE(linkat), INTERPOSE(rename), INTERPOSE(renamex_np), INTERPOSE(lchown), INTERPOSE(lstat), INTERPOSE(setxattr) };

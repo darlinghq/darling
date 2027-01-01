@@ -10,10 +10,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/xattr.h>
 #include <unistd.h>
 
 // the bits of darlingTestFaultArmed, and the indexes of darlingTestFaultFired
-enum { LINK, RENAME_TO_HIDDEN, SWAP_BACK, CHOWN, GROUP, LOCKED_LINK, LOCKED_RENAME, LOCKED_SWAP, FAULTS };
+enum { LINK, RENAME_TO_HIDDEN, SWAP_BACK, CHOWN, GROUP, LOCKED_LINK, LOCKED_RENAME, LOCKED_SWAP, XATTR, FAULTS };
 static int* armed;
 static int* fired;
 
@@ -146,6 +147,21 @@ static void test_group_not_kept(void) {
            "another group gets no more than everyone");
 }
 
+static void test_attribute_not_kept(void) {
+    NSString* here = folder(@"attribute");
+    NSString* original = join(here, @"doc");
+    NSString* item = join(here, @"doc.new");
+    write_file(original, @"old", 0600);
+    write_file(item, @"new", 0600);
+    const char* path = original.fileSystemRepresentation;
+    EXPECT(setxattr(path, "org.darlinghq.test", "v", 1, 0, 0) == 0, "set up the attribute");
+    NSError* error = nil;
+    EXPECT(!replace(original, item, nil, 1 << XATTR, &error) && error != nil, "an attribute that cannot be kept is an error");
+    report(XATTR, "setxattr");
+    EXPECT(holds(original, @"old") && getxattr(path, "org.darlinghq.test", NULL, 0, 0, 0) == 1 && holds(item, @"new"),
+           "the original keeps its attribute and the new item stays");
+}
+
 int main(int argc, char** argv) {
     armed = dlsym(RTLD_DEFAULT, "darlingTestFaultArmed");
     fired = dlsym(RTLD_DEFAULT, "darlingTestFaultFired");
@@ -182,6 +198,7 @@ int main(int argc, char** argv) {
         test_backup_rename_refused(YES);
         test_unwritable_folder();
         test_group_not_kept();
+        test_attribute_not_kept();
 
         [fm removeItemAtPath:root error:NULL];
         printf(failures ? "FAIL\n" : "PASS\n");
