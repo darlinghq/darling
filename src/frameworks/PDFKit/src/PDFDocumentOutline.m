@@ -33,10 +33,14 @@
 #import <PDFKit/PDFActionNamed.h>
 #import <objc/runtime.h>
 #import "PDFOutlineInternal.h"
+#import "PDFNameList.h"
+#import "PDFLimits.h"
 
 // GUESS: limits far above what a real table of contents has.
 static const NSUInteger maximumDepth = 64;
 static const NSUInteger maximumItems = 100000;
+// Of the titles and addresses of one document: over 600 bytes for each of the most items there can be.
+static const size_t maximumTextBytes = 64 << 20;
 
 static char outlineRootKey;
 
@@ -61,10 +65,13 @@ static BOOL visit(CFMutableSetRef seen, const void *object)
     PDFDocument *_document;
     CGPDFDictionaryRef _catalog;
     CFMutableDictionaryRef _pageNumbers; // page dictionary -> index + 1
-    NSMutableDictionary *_names; // name bytes -> NSValue of the destination object
+    DarlingPDFNameList _names; // name -> destination object
+    BOOL _namesRead;
     // Many items may share one string object: what it makes is made once and shared.
     CFMutableDictionaryRef _labels, _urls; // string -> NSString or NSURL, NSNull if it makes none
     NSMutableIndexSet *_unreadablePages;
+    size_t _textBytes; // of the file's text, how much may still be converted
+    unsigned _limitsLogged;
     BOOL _raised;
 }
 - (instancetype)initWithDocument:(PDFDocument *)document;
@@ -77,6 +84,7 @@ static BOOL visit(CFMutableSetRef seen, const void *object)
 {
     if ((self = [super init])) {
         _document = document;
+        _textBytes = maximumTextBytes;
         _labels = CFDictionaryCreateMutable(NULL, 0, NULL, &kCFTypeDictionaryValueCallBacks);
         _urls = CFDictionaryCreateMutable(NULL, 0, NULL, &kCFTypeDictionaryValueCallBacks);
         _unreadablePages = [[NSMutableIndexSet alloc] init];
@@ -88,7 +96,7 @@ static BOOL visit(CFMutableSetRef seen, const void *object)
 {
     if (_pageNumbers)
         CFRelease(_pageNumbers);
-    [_names release];
+    free(_names.names);
     CFRelease(_labels);
     CFRelease(_urls);
     [_unreadablePages release];
@@ -169,7 +177,7 @@ static BOOL visit(CFMutableSetRef seen, const void *object)
 // The name tree of /Names /Dests.
 - (void)readNames
 {
-    _names = [[NSMutableDictionary alloc] init];
+    _namesRead = YES;
     CFMutableSetRef seen = CFSetCreateMutable(NULL, 0, NULL);
     @try {
         CGPDFDictionaryRef names, tree;
@@ -183,13 +191,11 @@ static BOOL visit(CFMutableSetRef seen, const void *object)
             CGPDFArrayRef array;
             if (CGPDFDictionaryGetArray(node, "Names", &array) && visit(seen, array)) {
                 size_t count = CGPDFArrayGetCount(array);
-                for (size_t i = 0; i + 1 < count && [_names count] < maximumItems; i += 2) {
+                for (size_t i = 0; i + 1 < count && _names.count < maximumItems; i += 2) {
                     CGPDFStringRef key;
                     CGPDFObjectRef value;
-                    // a repeated name is not stored again: the dictionary may copy its key
-                    if (CGPDFArrayGetString(array, i, &key) && CGPDFArrayGetObject(array, i + 1, &value) && value
-                            && ![_names objectForKey: stringBytes(key)])
-                        [_names setObject: [NSValue valueWithPointer: value] forKey: stringBytes(key)];
+                    if (CGPDFArrayGetString(array, i, &key) && CGPDFArrayGetObject(array, i + 1, &value) && value)
+                        DarlingPDFAddName(&_names, CGPDFStringGetBytePtr(key), CGPDFStringGetLength(key), value);
                 }
             }
             if (CGPDFDictionaryGetArray(node, "Kids", &array) && visit(seen, array)) {
@@ -206,6 +212,8 @@ static BOOL visit(CFMutableSetRef seen, const void *object)
     } @finally {
         CFRelease(seen);
     }
+    // what was read before an exception is kept
+    DarlingPDFSortNames(&_names);
 }
 
 - (PDFDestination *)destinationFromArray:(CGPDFArrayRef)array
@@ -251,12 +259,13 @@ static BOOL visit(CFMutableSetRef seen, const void *object)
     if (isName || CGPDFObjectGetValue(object, kCGPDFObjectTypeString, &string)) {
         object = NULL;
         if (isName) {
-            if (CGPDFDictionaryGetDictionary(_catalog, "Dests", &dictionary))
+            if (DarlingPDFIsShortName(name) && CGPDFDictionaryGetDictionary(_catalog, "Dests", &dictionary))
                 CGPDFDictionaryGetObject(dictionary, name, &object);
         } else {
-            if (!_names)
+            if (!_namesRead)
                 [self readNames];
-            object = [[_names objectForKey: stringBytes(string)] pointerValue];
+            object = (CGPDFObjectRef)DarlingPDFFindName(&_names, CGPDFStringGetBytePtr(string),
+                    CGPDFStringGetLength(string));
         }
     }
     // A name does not lead to another name, so there is no loop to follow.
@@ -270,10 +279,24 @@ static BOOL visit(CFMutableSetRef seen, const void *object)
     return nil;
 }
 
+// Counted against the document's limit.
+- (BOOL)takeTextOfString:(CGPDFStringRef)string
+{
+    size_t length = CGPDFStringGetLength(string);
+    if (length > _textBytes) {
+        DarlingPDFNoteLimit(&_limitsLogged, DarlingPDFLimitText);
+        return NO;
+    }
+    _textBytes -= length;
+    return YES;
+}
+
 - (NSString *)labelFromString:(CGPDFStringRef)string
 {
     id label = (id)CFDictionaryGetValue(_labels, string);
     if (!label) {
+        if (![self takeTextOfString: string])
+            return nil;
         NSString *text = (NSString *)CGPDFStringCopyTextString(string);
         label = text ? (id)text : (id)[NSNull null];
         CFDictionaryAddValue(_labels, string, label);
@@ -286,6 +309,8 @@ static BOOL visit(CFMutableSetRef seen, const void *object)
 {
     id url = (id)CFDictionaryGetValue(_urls, string);
     if (!url) {
+        if (![self takeTextOfString: string])
+            return nil;
         NSString *text = [[NSString alloc] initWithData: stringBytes(string) encoding: NSUTF8StringEncoding];
         url = [text length] ? (id)[NSURL URLWithString: text] : nil;
         if (!url)
@@ -367,8 +392,12 @@ static BOOL visit(CFMutableSetRef seen, const void *object)
                 NSUInteger depth = [[depths objectAtIndex: n] unsignedIntegerValue];
                 CGPDFDictionaryRef dictionary = [[dictionaries objectAtIndex: n] pointerValue];
                 const char *key = "First";
-                while (depth < maximumDepth && [items count] < maximumItems
+                while (depth < maximumDepth
                         && CGPDFDictionaryGetDictionary(dictionary, key, &dictionary) && visit(seen, dictionary)) {
+                    if ([items count] >= maximumItems) {
+                        DarlingPDFNoteLimit(&_limitsLogged, DarlingPDFLimitOutlineItems);
+                        break;
+                    }
                     NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
                     PDFOutline *item = [[PDFOutline alloc] init];
                     @try {
