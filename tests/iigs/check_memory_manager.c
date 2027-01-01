@@ -4,6 +4,24 @@
 // The Memory Manager: its calls by the manual, and a model that makes random calls and compares every block after each.
 #include "iigs_test.h"
 
+/* QUIRK: only zero is an invalid user ID (see id_valid in iigs_memory_manager.c). */
+static void unissued_id(void)
+{
+	struct machine m = machine();
+	uint32_t handle;
+	CHECK(call(&m, 0x09, 0x100, 0, 0, 0, 0, &handle) == IIGS_MM_ID);
+	CHECK(call(&m, 0x11, 0, 0, 0, 0, 0, NULL) == IIGS_MM_ID);
+	/* A main ID of zero, which the User ID Manager never gives. */
+	CHECK(call(&m, 0x09, 0x100, 0x1200, 0, 0, 0, &handle) == 0 && handle);
+	CHECK(call(&m, 0x12, handle, 0, 0, 0, 0, NULL) == IIGS_MM_UNPURGEABLE);
+	CHECK(call(&m, 0x19, 0, handle, 0, 0, 0, NULL) == 0);
+	CHECK(call(&m, 0x0a, 0x80, 0, 0, 0, handle, NULL) == IIGS_MM_ID);
+	CHECK(call(&m, 0x0a, 0x80, 0x1300, 0, 0, handle, NULL) == 0);
+	CHECK(call(&m, 0x11, 0x1300, 0, 0, 0, 0, NULL) == 0);
+	CHECK(call(&m, 0x18, handle, 0, 0, 0, 0, NULL) == IIGS_MM_HANDLE);
+	destroy(&m);
+}
+
 /* Native code's access to the guest's memory */
 static unsigned shadowed;
 static void count_shadow(void *context, uint32_t address, uint8_t value)
@@ -88,24 +106,6 @@ static void memory_contract(void)
 }
 
 /* The out-of-memory queue (Toolbox Reference 3, chapter 36): routines with a header of a link, a version and a mark */
-/* QUIRK: only zero is an invalid user ID (see id_valid in iigs_memory_manager.c). */
-static void unissued_id(void)
-{
-	struct machine m = machine();
-	uint32_t handle;
-	CHECK(call(&m, 0x09, 0x100, 0, 0, 0, 0, &handle) == IIGS_MM_ID);
-	CHECK(call(&m, 0x11, 0, 0, 0, 0, 0, NULL) == IIGS_MM_ID);
-	/* A main ID of zero, which the User ID Manager never gives. */
-	CHECK(call(&m, 0x09, 0x100, 0x1200, 0, 0, 0, &handle) == 0 && handle);
-	CHECK(call(&m, 0x12, handle, 0, 0, 0, 0, NULL) == IIGS_MM_UNPURGEABLE);
-	CHECK(call(&m, 0x19, 0, handle, 0, 0, 0, NULL) == 0);
-	CHECK(call(&m, 0x0a, 0x80, 0, 0, 0, handle, NULL) == IIGS_MM_ID);
-	CHECK(call(&m, 0x0a, 0x80, 0x1300, 0, 0, handle, NULL) == 0);
-	CHECK(call(&m, 0x11, 0x1300, 0, 0, 0, 0, NULL) == 0);
-	CHECK(call(&m, 0x18, handle, 0, 0, 0, 0, NULL) == IIGS_MM_HANDLE);
-	destroy(&m);
-}
-
 static void queue_contract(void)
 {
 	struct machine m = machine();
@@ -302,9 +302,9 @@ int main(int argc, char **argv)
 {
 	CHECK(argc == 2);
 	if (strcmp(argv[1], "contract") == 0) {
+		unissued_id();
 		guest_contract();
 		memory_contract();
-		unissued_id();
 		queue_contract();
 	} else if (strcmp(argv[1], "model") == 0) {
 		model(5, 1000);
