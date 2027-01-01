@@ -40,6 +40,8 @@ echo "== planted defects (each must be caught)"
 probe ports_each guest_mach.c 's/ports \&\& be_of(gm) \&\& st->ports_over/ports \&\& be_of(gm) \&\& d->size >= OOL_PORTS_MAX/'
 probe zero_names guest_mach.c 's/} else if (!names) {/} else if (0) {/'
 probe zero_len guest_mach.c 's/^\t\t\t\t\td.size = (uint32_t)o->len;.*$/\t\t\t\t\t(void)0;/'
+probe taken_memory guest_mach.c 's/(code == MACH_SEND_INVALID_MEMORY \&\& i < st->first_bad)/(i < st->first_bad)/'
+probe guarded_right guest_mach.c 's/type != MACH_MSG_OOL_DESCRIPTOR \&\& type != MACH_MSG_OOL_VOLATILE_DESCRIPTOR) {/type != MACH_MSG_OOL_DESCRIPTOR \&\& type != MACH_MSG_OOL_VOLATILE_DESCRIPTOR \&\& type != MACH_MSG_GUARDED_PORT_DESCRIPTOR) {/'
 probe trailer_size guest_mach.c 's/gsz = hsz - 4;/gsz = hsz;/'
 probe guarded_order guest_mach.c 's/d->name = rd32(p + (wide ? 12 : 4), be);/d->name = rd32(p + (wide ? 12 : 8), be);/'
 probe flags_order guest_mach.c 's/d->gflags = rd16(p + 8, be);/d->gflags = rd16(p + 8, false);/'

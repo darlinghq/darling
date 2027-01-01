@@ -811,6 +811,35 @@ static bool zero_address(void)
 	return true;
 }
 
+/* P3: what a real failed send unmaps when the bad descriptor is not the first one */
+static void unmap_rules(void)
+{
+	for (unsigned c = 0; c < 3; c++) {
+		const struct abi_case *k = &cases[c];
+		struct guest_mach gm = mk(k->abi);
+		for (int variant = 0; variant < 2; variant++) {
+			reset_ctx();
+			mach_port_t q;
+			mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &q);
+			mach_port_insert_right(mach_task_self(), q, q, MACH_MSG_TYPE_MAKE_SEND);
+			struct model m = { .bits = MACH_MSGH_BITS_COMPLEX | MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, 0), .rp = q, .nd = 3 };
+			typeof(m.d[0]) bad = { 0, 0xdead, MACH_MSG_TYPE_MOVE_SEND, 0, 0, 0, 0, 0, 0 };
+			typeof(m.d[0]) guarded = { 1, 0xdead, MACH_MSG_TYPE_MOVE_RECEIVE, MACH_MSG_GUARD_FLAGS_IMMOVABLE_RECEIVE, 0, 0x1234, 0, 0, 0 };
+			typeof(m.d[0]) mem = { 2, 0, 0, 0, 0x30, 0, 0x2000, 1, 1 }, hole = { 2, 0, 0, 0, 0x30, 0, HOLE_LO + 8, 1, 1 };
+			if (variant == 0) { m.d[0] = bad; m.d[1] = mem; m.d[2] = hole; }  /* bad right, a range, an unreadable range */
+			else { m.d[0] = guarded; m.d[1] = mem; m.d[2] = bad; }            /* bad guarded port, a range, a bad port */
+			uint8_t g[160], h[160]; uint32_t goff[3], gs = render(&m, g, k->abi == GM_ABI_X86_64, k->be, NULL, false, goff), hs = 0;
+			struct guest_mach_send st;
+			kern_return_t kr = guest_mach_send_prepare(&gm, g, gs, h, sizeof h, &hs, &st);
+			kr = kr ? kr : mach_msg((mach_msg_header_t *)h, MACH_SEND_MSG | MACH_SEND_TIMEOUT, hs, 0, MACH_PORT_NULL, 100, MACH_PORT_NULL);
+			guest_mach_send_finish(&gm, &st, kr, h, g);
+			/* the kernel stops at the bad right, before the range or the unreadable range behind it: nothing of ours is gone */
+			CHECK(kr == MACH_SEND_INVALID_RIGHT && nunmapped == 0, "%s variant %d: kr=%#x unmaps %d", k->name, variant, kr, nunmapped);
+			mach_port_mod_refs(mach_task_self(), q, MACH_PORT_RIGHT_RECEIVE, -1);
+		}
+	}
+}
+
 static void restore_cases(void)
 {
 	for (unsigned c = 0; c < 3; c++) {
@@ -995,6 +1024,7 @@ int main(void)
 	ownership();
 	slot_refusal();
 	restore_cases();
+	unmap_rules();
 	CHECK(child_ok(zero_address), "a returned array at address 0 is never read; memory at address 0 gets its length back");
 	top_of_32_bits();
 	bounds();
