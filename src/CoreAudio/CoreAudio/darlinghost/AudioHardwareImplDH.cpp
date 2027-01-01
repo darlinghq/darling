@@ -209,8 +209,9 @@ bool DHTakeReturn()
 
 // Jobs that could not get a thread and must not run on an IOProc's thread (they free the stream that this thread runs): they wait here
 // for the next call of the backend from a thread that is no IOProc.
-static std::mutex g_deferMu;
-static std::vector<std::function<void()>> g_deferred;
+// Never destroyed: a thread that asks for the time while the process is in exit() must not meet a destroyed mutex.
+static std::mutex &g_deferMu = *new std::mutex;
+static std::vector<std::function<void()>> &g_deferred = *new std::vector<std::function<void()>>;
 
 void DHRunDeferred()
 {

@@ -50,6 +50,16 @@ DH_HIDDEN void DHDrain();                                     // tests: wait for
 DH_HIDDEN void DHAnnounceChange();                            // the device went or came back: DeviceIsAlive, Devices and the defaults changed
 DH_HIDDEN OSStatus DHStatus(int32_t rc);                      // an error of an open, as an OSStatus
 
+// KNOWN ISSUES (final review of T3; none stops the others, each has a cure that is not yet made)
+//  1. No thread to be had: a stop that already waits for an IOProc's stop is not woken; it waits until start, stop, destroy or running() runs the list.
+//  2. getCurrentTime and getPropertyData do not run the deferred list (they are called under a caller's lock and from audio threads).
+//  3. After a start gave up, a new start of the same ID gives paramErr until the old open has answered.
+//  4. Property reads have no budget before the device was ever seen (a connect of 2 s blocks the read; with the real client up to 10 s, once).
+//  5. A stop inside an IOProc may block the audio thread up to 50 ms if the close is slow (DHCloseBounded).
+//  6. hasProperty says no for a provider that does not answer, while getPropertyData gives the last value.
+//  7. atomPid stays set when the connect fails, so a child forked later has no sound even if it could connect itself.
+//  8. If a stream's thread cannot be made, its channel is closed with m_mu held, and inline if that thread fails too: a hung provider blocks every call.
+//  9. Offscreen, a later stream has no offset to the older virtual clock: after the first stops, the time stands until the second has caught up.
 class AudioHardwareImplDHSystem : public AudioHardwareImpl
 {
 public:
@@ -103,7 +113,7 @@ private:
 	// From inside an IOProc, stop and destroy do not wait for a call that runs on another thread: what is promised is that no call BEGINS
 	// after they return, and that a call of the same stream on its own thread is the last one.
 	enum SlotState { kStarting, kRunning, kStopping };
-	struct Slot { SlotState st = kStarting; bool cancel = false; uint64_t gen = 0; std::shared_ptr<AudioHardwareStreamDH> s; }; // gen: one number for each life of an ID, so that a waiter waits for its slot and not for the ID
+	struct Slot { SlotState st = kStarting; bool cancel = false, left = false; /* left: the start gave up (its caller is gone): nobody waits for it */ uint64_t gen = 0; std::shared_ptr<AudioHardwareStreamDH> s; }; // gen: one number for each life of an ID, so that a waiter waits for its slot and not for the ID
 	std::mutex m_mu;
 	std::condition_variable m_cv; // a slot changed
 	std::map<AudioDeviceIOProcID, Slot> m_slots;

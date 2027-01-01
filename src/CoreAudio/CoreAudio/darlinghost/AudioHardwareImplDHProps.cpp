@@ -164,7 +164,6 @@ OSStatus AudioHardwareImplDH::setPropertyData(const AudioObjectPropertyAddress *
 OSStatus AudioHardwareImplDH::getPropertyData(const AudioObjectPropertyAddress *a, UInt32 qs, const void *q, UInt32 *ioDataSize, void *outData)
 {
 	DH_CHILD_GUARD(kAudioHardwareBadObjectError);
-	DHRunDeferred();
 	DHHandle h;
 	if (DHEnsure(&h) != kDHReady && !DHLastKnown(&h))
 	{

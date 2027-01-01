@@ -43,14 +43,14 @@ mutant "a lock is held across the IOProc" AudioHardwareStreamDH.cpp 's/^\(\t*\)m
 mutant "a lock is held across a notification" AudioHardwareImplDHIO.cpp 's/^\(\t*\)notifyPropertyChanged(kAudioDevicePropertyIOStoppedAbnormally);/\1{ std::lock_guard<std::mutex> hold(m_mu); notifyPropertyChanged(kAudioDevicePropertyIOStoppedAbnormally); }/' "hang" races
 mutant "a stop from an IOProc joins at once" AudioHardwareImplDHIO.cpp 's/if (s->onOwnThread() || io)/if (false)/' "@hang" races
 mutant "a stop does not cancel an open" AudioHardwareImplDHIO.cpp 's/it->second.cancel = true;/;/' "destroy during the open of a start: no IOProc call, ever" life
-mutant "a start ignores the cancel" AudioHardwareImplDHIO.cpp 's/if (slot.cancel)/if (false)/' "destroy during the open of a start: no IOProc call, ever" life
+mutant "a start ignores the cancel" AudioHardwareImplDHIO.cpp 's/if (slot.cancel ||/if (false ||/' "destroy during the open of a start: no IOProc call, ever" life
 mutant "a destroy does not fence the starts" AudioHardwareImplDHIO.cpp 's/{ std::lock_guard<std::mutex> g(m_mu); m_dying.insert(id); }//' "a start between the stop and the end of a destroy of the same ID is refused" life
 mutant "an end takes any running stream" AudioHardwareImplDHIO.cpp 's/r.second.s->params().seq == seq/(r.second.s->params().seq == seq || true)/' "an old end comes while a new stream of the same ID runs: it keeps running" life
 mutant "no call gate" AudioHardwareStreamDH.cpp 's/if (m_stop) break; \/\/ the flag, under the gate/;/' "stop of another stream from an IOProc: no call begins after it returned" life
 mutant "a failed thread closes the channel twice" AudioHardwareImplDHIO.cpp 's/stream->requestStop(); \/\/ closes the channel, once: the destructor finds it closed/DHGetApi().close(h.conn, ch);/' "no thread for the stream: its channel is closed once" life
 mutant "the stamps of a later stream have no offset" AudioHardwareStreamDH.cpp 's/const int64_t off = offset();/const int64_t off = 0;/' "two streams: the second stream's inNow is on the device's line" times
 mutant "a reading across a restart is kept" AudioHardwareImplDHIO.cpp 's/if (epoch != m_epoch)/if (epoch != m_epoch \&\& false)/' "a reading across a stop and a start is not kept" times
-mutant "a start time is the request only" AudioHardwareImplDHIO.cpp 's/std::max(uint64_t(t.mSampleTime), uint64_t(std::max(0.0, now.mSampleTime)))/uint64_t(t.mSampleTime) + uint64_t(now.mSampleTime - now.mSampleTime)/' "nearest: a request in the past gives the next block from now, not the request" times
+mutant "a start time is the request only" AudioHardwareImplDHIO.cpp 's/uint64_t(std::max(0.0, t.mSampleTime)), uint64_t(std::max(0.0, now.mSampleTime))/uint64_t(std::max(0.0, t.mSampleTime)), uint64_t(0)/' "nearest: a request in the past gives the next block from now, not the request" times
 mutant "the generation is not counted" AudioHardwareImplDH.cpp 's/l.gen++;/;/' "a new rate is a new generation" link
 mutant "a new rate is not announced" AudioHardwareImplDHProps.cpp 's/^\tif (changed)$/\tif (false)/' "property read after a return at another rate: the rate was announced by then" devices
 mutant "a return is not announced" AudioHardwareImplDHProps.cpp 's/if (DHTakeReturn())/if (false)/' "property read after a return at another rate: the return was announced by then" devices
@@ -88,6 +88,8 @@ mutant "a late clock stops the line" AudioHardwareImplDHIO.cpp 's/\*sample = m_l
 mutant "a child's start has no pid before the connect" AudioHardwareImplDH.cpp '/l.atomPid = getpid(); \/\/ before the connect/d' "fork during the first connect: the child's start, stop and state return at once" races
 mutant "a deferred job waits for start and stop only" AudioHardwareImplDHIO.cpp '/DHRunDeferred(); \/\/ a job that found no thread/d' "a later call that is no IOProc runs it" life
 mutant "an entry has no child guard" AudioHardwareImplDHIO.cpp '/^	DH_CHILD_GUARD(false);$/d' "@forkguard" races
+mutant "stop waits for a start that gave up" AudioHardwareImplDHIO.cpp 's/if (!io \&\& !it->second.left)/if (!io)/' "stop and destroy do not wait for a start that gave up" life
+mutant "the deferred list is destroyed at exit" AudioHardwareImplDH.cpp 's/&g_deferMu = \*new std::mutex/ g_deferMu/' "@forkguard" races
 mutant "the channel of the second open stays the job's after its close" AudioHardwareImplDHIO.cpp '/Open again, once/,/job->ch = 0;/{/job->ch = 0;/d;}' "a throw at the second open: the first channel was closed once" streams
 mutant "the channel of a rate change stays the job's after its close" AudioHardwareImplDHIO.cpp '/The default device changed since the probe/,/job->ch = 0;/{/job->ch = 0;/d;}' "a throw after a rate change: the first channel was closed once" streams
 mutant "a huge sample time of the guest is converted" AudioHardwareImplDHIO.cpp 's/if (sv \&\& !(in->mSampleTime > -9e18 \&\& in->mSampleTime < 9e18))/if (false)/' "offscreen: NaN, infinity and huge sample times are refused" times

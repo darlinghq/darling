@@ -310,6 +310,26 @@ static void hang()
 		w.dev()->stop(id);
 		w.dev()->destroyIOProcID(id);
 	}
+	{	// M1 of the final review: stop and destroy do not wait for a start that gave up (open 1200 ms, budget 200 ms)
+		World w;
+		w.ensure();
+		DHGetTuning().startBudgetMs = 200;
+		Io io;
+		const AudioDeviceIOProcID id = mk(w, io);
+		fake->openDelayMs = 1200;
+		const OSStatus rc = w.dev()->start(id, nullptr, 0);
+		auto t0 = Clock::now();
+		w.dev()->stop(id);
+		const long s = msSince(t0);
+		t0 = Clock::now();
+		w.dev()->destroyIOProcID(id);
+		const long d = msSince(t0);
+		fake->openDelayMs = 0;
+		CHECK("a start that gave up is an error", rc != 0, 1);
+		CHECK("stop and destroy do not wait for a start that gave up", s < 300 && d < 300, 1);
+		sleepMs(1300); // the late open ends: its channel is closed
+		CHECK("the late open of a start that gave up is closed", liveNow(), 0);
+	}
 	{	// 5: a provider that is dead (not hanging) gives its error in milliseconds, for a start and for a read
 		World w;
 		w.ensure();

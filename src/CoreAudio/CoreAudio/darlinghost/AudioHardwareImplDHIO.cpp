@@ -134,7 +134,7 @@ OSStatus AudioHardwareImplDH::start(AudioDeviceIOProcID id, AudioTimeStamp*, UIn
 		{	// the error wins: the job will publish nothing
 			auto it = m_slots.find(id);
 			if (job->inserted && it != m_slots.end() && it->second.gen == job->gen && it->second.st == kStarting)
-				it->second.cancel = true; // the open that hangs finishes, sees this, closes its channel and goes
+				{ it->second.cancel = true; it->second.left = true; m_cv.notify_all(); } // the open that hangs finishes, sees this, closes its channel and goes; stop and destroy do not wait for it
 			return kAudioHardwareNotRunningError;
 		}
 	}
@@ -176,7 +176,7 @@ OSStatus AudioHardwareImplDH::startBody(AudioDeviceIOProcID id, StartJob *job)
 		Slot &ns = m_slots[id];
 		ns.gen = ++m_slotGen;
 		job->gen = ns.gen; job->inserted = true;
-		if (job->state == 2) ns.cancel = true; // nobody waits for this start any more
+		if (job->state == 2) ns.cancel = ns.left = true; // nobody waits for this start any more
 		if (DHGetHooks().throwInStart) throw std::bad_alloc();
 	}
 	auto done = [&](OSStatus status) { finishSlot(id); return status; };
@@ -290,7 +290,7 @@ OSStatus AudioHardwareImplDH::stopBody(AudioDeviceIOProcID id)
 		if (it->second.st == kStarting)
 		{
 			it->second.cancel = true;
-			if (!io) // an IOProc does not wait for an open; the start sees the flag
+			if (!io && !it->second.left) // an IOProc does not wait for an open; a start that gave up is not waited for either; the start sees the flag
 			{
 				const uint64_t gen = it->second.gen;
 				m_cv.wait(g, [&] { auto i = m_slots.find(id); return i == m_slots.end() || i->second.gen != gen || i->second.st != kStarting; });
@@ -552,7 +552,6 @@ OSStatus AudioHardwareImplDH::getCurrentTime(AudioTimeStamp *out)
 {
 	memset(out, 0, sizeof(*out));
 	if (DHForked()) return kAudioHardwareNotRunningError; // the streams of the parent are not ours
-	DHRunDeferred();
 	uint64_t epoch;
 	{ std::lock_guard<std::mutex> t(m_timeMu); epoch = m_epoch; }
 	double ts; uint64_t now;
