@@ -37,10 +37,16 @@ printf 'no trailing newline\nlast 12' > "$W/nonl.txt"
 awk 'BEGIN { s = 1; for (i = 0; i < 6000; i++) { s = (s * 1103515245 + 12345) % 2147483648; printf "%d line %d\n", s % 100000, i } }' > "$W/big.txt"
 printf '99999999999999999999\n-99999999999999999999\n7\n' > "$W/range.txt"
 python3 -I -c "print('x' * 5000 + ' y')" > "$W/long.txt"
-
+run_pty() { # prefix argv...: prefix.out is the raw terminal output, prefix.rc the program's status (128 and up: a signal, or no run)
+	local f="$1" o r=0 l; shift; l=limit; [ "$f" != "$D/ref" ] || l=ref_limit
+	o="$(cd "$D/work" && $l python3 -I "$HERE/libc/pty_run.py" "$@")" || r=$?
+	if [ "$r" = 0 ]; then r="${o##* }"; o="${o% *}"; [ "$r" -ge 0 ] || r=$((128 - r)); fi
+	printf '%s\n' "$o" > "$f.out"; : > "$f.err"; echo "$r" > "$f.rc"
+}
+pty_ref() { run_pty "$D/ref" "$D/ref/tty_probe"; }
 check_all() { # root: the positive suite against one libSystem root; nonzero on the first failed check
 	local root="$1"
-	same "$root" "wcsort mixed" wcsort mixed.txt || return 1; nonempty "wcsort mixed"
+	same "$root" "wcsort mixed" wcsort mixed.txt || return 1; nonempty "wcsort mixed" || return 1
 	XENV=(WCSORT_NUMERIC=1 WCSORT_NOTE=numeric); same "$root" "wcsort numeric" wcsort mixed.txt || return 1; XENV=()
 	same "$root" "wcsort no trailing newline" wcsort nonl.txt || return 1
 	same "$root" "wcsort empty" wcsort empty.txt || return 1
@@ -49,7 +55,7 @@ check_all() { # root: the positive suite against one libSystem root; nonzero on 
 	same "$root" "wcsort long line" wcsort long.txt || return 1
 	same "$root" "wcsort missing file" wcsort nothere.txt || return 1
 	same "$root" "wcsort usage" wcsort || return 1
-	same "$root" "printf conformance" printf_conf || return 1; nonempty "printf"
+	same "$root" "printf conformance" printf_conf || return 1; nonempty "printf" || return 1
 	same "$root" "malloc stress" malloc_stress || return 1
 	same "$root" "libc misc" libc_misc "$W" first || return 1
 	same "$root" "strerror table (own wording, kept conventional texts)" strerr_probe "$HERE/libc/strerror_kept.tsv" || return 1
@@ -60,18 +66,18 @@ check_all() { # root: the positive suite against one libSystem root; nonzero on 
 	run_ours "$root" strerr_probe "$HERE/libc/strerror_kept.tsv" "$HERE/libc/strerror_own.tsv" # our golden wording: ours only, never the host
 	grep -q "^own 81 status 0$" "$D/ours.out" || { echo "strerror own wording differs from strerror_own.tsv: $(cat "$D/ours.out")"; return 1; }
 	same "$root" "libc misc, exit status 9" libc_misc "$W" first second || return 1
+	grep -q "stdout without newline at exit" "$D/ours.out" || { echo "the final unflushed stdout text did not arrive: exit does not flush"; return 1; }
 	# a pseudo terminal: isatty, the line buffering of stdout and the order against direct writes, byte for byte
-	local pr po
-	pr="$(cd "$D/work" && limit python3 -I "$HERE/libc/pty_run.py" "$D/ref/tty_probe")" || { ref_failed tty_probe "rc $?"; return 1; }
-	po="$(cd "$D/work" && limit python3 -I "$HERE/libc/pty_run.py" "$T/launch" --root "$root" "$T/dyld" "$root/app/tty_probe")"
-	[ "$pr" = "$po" ] && case "$pr" in *"isatty 1 1 1"*) ;; *) false ;; esac || { echo "tty_probe on a pty differs: host $pr / ours $po"; return 1; }
+	ref_get "pty tty_probe" pty_ref
+	run_pty "$D/ours" "$T/launch" --root "$root" "$T/dyld" "$root/app/tty_probe"
+	verdict "tty_probe on a pty" pty_ref || return 1
+	grep -q "isatty 1 1 1" "$D/ours.out" || { echo "tty_probe on a pty does not see a terminal: $(cat "$D/ours.out")"; return 1; }
 	return 0
 }
 
 echo "== D0: ours against the host (stdout, stderr, exit status)"
 check_all "$R" || die "the positive suite"
 echo "ok: wcsort (9 inputs incl. 6000 lines, a 5000 byte line, a missing file, usage), printf (about 40 formats incl. %e %f %g and snprintf truncation), malloc stress (60000 mixed operations), strings, strtol, qsort, ctype, setjmp, atexit, FILE I/O and program variables: identical stdout, stderr and status"
-grep -q "stdout without newline at exit" "$D/ours.out" || die "the final unflushed stdout text did not arrive: exit does not flush"
 echo "ok: text printed without a newline right before exit() arrives (exit flushes stdio after the atexit handlers)"
 
 # --- checks only we can make: program variables from dyld, the stack guard, fail-loud heap paths, flush rules
@@ -163,5 +169,6 @@ mutate strerror_own_0_changed ours libc/glue/strerror.c 's/\[0\] = "No error"/[0
 mutate strerror_r_nul_off_by_one ours libc/glue/strerror.c 's/if (len >= n) {/if (len > n) {/' 'FAIL: strerror table (own wording, kept conventional texts) differs'
 mutate strerror_r_erange_dropped ours libc/glue/strerror.c 's/if (n == 0) return r ? r : ERANGE;/if (n == 0) return 0;/' 'FAIL: strerror table (own wording, kept conventional texts) differs'
 mutate strerror_unknown_format ours libc/glue/strerror.c 's/"Unknown error: %d"/"Unknown error %d"/' 'FAIL: libc misc differs'
-mutate longjmp_zero ours libc/glue/setjmp.s 's/^\tcsinc w0, w1, wzr, ne.*$/\tmov w0, w1/' 'FAIL: libc misc differs'
+# meant to hang: longjmp(jb, 0) then returns 0, so libc_misc jumps again for ever
+MAY_HANG=1 mutate longjmp_zero ours libc/glue/setjmp.s 's/^\tcsinc w0, w1, wzr, ne.*$/\tmov w0, w1/' 'FAIL: libc misc differs'
 echo "libc PASS"

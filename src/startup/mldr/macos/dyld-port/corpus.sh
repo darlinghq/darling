@@ -38,15 +38,16 @@ crow() {
 	local root="$CROOT" a0="$1" label="$2" prog="$3"; shift 3; rc=0
 	ln -sf "$root/app/$prog" "$W/$a0"
 	(cd "$W" && limit env -i LIBC_T=abc TZ=UTC "$T/launch" --root "$root" "$T/dyld" "$a0" "$@" < "$IN" > "$D/ours.out" 2> "$D/ours.err") || rc=$?
-	echo "$rc" > "$D/ours.rc"; rc=0
+	echo "$rc" > "$D/ours.rc"
 	[ -z "${SKIP_REF:-}" ] || return 0
-	(cd "$W" && limit env -i LIBC_T=abc TZ=UTC perl -e 'exec {shift} @ARGV' "$D/ref/$prog" "$a0" "$@" < "$IN" > "$D/ref.out" 2> "$D/ref.err") || rc=$?
-	echo "$rc" > "$D/ref.rc"
-	[ "$rc" -lt 126 ] || { ref_failed "$label" "rc $rc"; return 1; }
-	for k in out err rc; do
-		[ "$k" = out ] && [ -n "${SKIP_OUT:-}" ] && continue
-		cmp -s "$D/ours.$k" "$D/ref.$k" || { echo "FAIL: $label differs on $k"; diff "$D/ref.$k" "$D/ours.$k" | head -10; return 1; }
-	done
+	local key; key="crow $IN $(cksum < "$IN") :: $(printf '%q ' "$a0" "$prog" "$@")"
+	ref_get "$key" crow_ref "$a0" "$prog" "$@"
+	verdict "$label" crow_ref "$a0" "$prog" "$@"
+}
+crow_ref() { # argv0 prog args...
+	local a0="$1" prog="$2" r=0; shift 2
+	(cd "$W" && ref_limit env -i LIBC_T=abc TZ=UTC perl -e 'exec {shift} @ARGV' "$D/ref/$prog" "$a0" "$@" < "$IN" > "$D/ref.out" 2> "$D/ref.err") || r=$?
+	echo "$r" > "$D/ref.rc"
 }
 corpus_rows() {
 	CROOT="$1"; IN=/dev/null
@@ -86,7 +87,7 @@ corpus_rows() {
 	crow gsortcfg "gsortcfg 100000 lines reversed" gsortcfg -r sortbig.txt || return 1
 	crow gsortcfg "gsortcfg one line" gsortcfg nonl.txt || return 1
 	crow gsortcfg "gsortcfg two lines" gsortcfg -r mixed.txt || return 1
-	crow gsortcfg "gsortcfg no lines" gsortcfg empty.txt || return 1
+	QUIET=1 crow gsortcfg "gsortcfg no lines" gsortcfg empty.txt || return 1
 	crow gsortcfg "gsortcfg missing argument" gsortcfg -s || return 1
 	for seed in 1 7 0 2147483647 4294967295; do crow gsortcfg "gsortcfg -s $seed" gsortcfg -s $seed sortmix.txt || return 1; done
 	crow gsortcfg "gsortcfg -s 5 over 100000 lines" gsortcfg -s 5 sortbig.txt || return 1
@@ -95,7 +96,7 @@ corpus_rows() {
 	crow gdate "gdate difftime" gdate --diff 1700000000 3 || return 1
 	crow gdate "gdate difftime negative" gdate --diff -5 4000000000 || return 1
 	local before after v
-	before="$(date +%s)"; SKIP_OUT=1 crow gdate "gdate --now" gdate --now || return 1; after="$(date +%s)"
+	before="$(date +%s)"; FRESH=1 SKIP_OUT=1 crow gdate "gdate --now" gdate --now || return 1; after="$(date +%s)"
 	for f in ours ref; do
 		v="$(cut -d' ' -f1 "$D/$f.out")"
 		{ [ "$v" -ge $((before - 1)) ] && [ "$v" -le $((after + 1)) ] && [ "$(cut -d' ' -f2 "$D/$f.out")" = 1 ]; } || { echo "FAIL: gdate --now ($f) is $(cat "$D/$f.out") but the host clock read $before to $after"; return 1; }
@@ -126,7 +127,7 @@ corpus_rows() {
 	crow gcalc "gcalc unary minus and spaces" gcalc "-4/ 2" " - ( 3 + 4 ) * 2 " "1 - -1" "  7  " || return 1
 	crow gcalc "gcalc fractions and exponents" gcalc "0.1 + 0.2" "3.5e1 - 1" "1e3 / 1e-3" ".5 * 4" || return 1
 	crow gcalc "gcalc errors go through strerror_r" gcalc "1/0" "2 +" "(1" "1 2" "x" "" || return 1
-	crow gcalc "gcalc no arguments" gcalc || return 1
+	QUIET=1 crow gcalc "gcalc no arguments" gcalc || return 1
 	crow genv "genv set, get and print" genv -s G_A:1 -g G_A -p || return 1
 	crow genv "genv overwrite 0 and 1" genv -s G_A:1 -k G_A:2 -g G_A -s G_A:3 -g G_A -k G_NEW:x -g G_NEW || return 1
 	crow genv "genv unset of an absent name and of a launch variable" genv -u G_NONE -u LIBC_T -g LIBC_T -g LIBC_E -p || return 1
@@ -135,7 +136,7 @@ corpus_rows() {
 	crow genv "genv 200 sets and 100 unsets" genv -b 200 -B 200 -p || return 1
 	crow genv "genv growth, unset and growth again" genv -b 40 -B 40 -b 120 -u G_B3 -s G_B7:short -p || return 1
 	crow genv "genv unset of a name that is there twice" genv -s G_D:1 -d G_D -s G_E:2 -d G_D -u G_D -g G_D -p || return 1
-	SKIP_OUT=1 crow gdate "gdate --cpu" gdate --cpu 3000000 || return 1
+	FRESH=1 SKIP_OUT=1 crow gdate "gdate --cpu" gdate --cpu 3000000 || return 1
 	for f in ours ref; do grep -q "^monotone 1 cpu_us [0-9]*$" "$D/$f.out" || { echo "FAIL: gdate --cpu ($f): $(cat "$D/$f.out")"; return 1; }; done
 	local co cr
 	co="$(awk '{print $4}' "$D/ours.out")"; cr="$(awk '{print $4}' "$D/ref.out")"
