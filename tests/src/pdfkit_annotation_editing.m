@@ -78,6 +78,7 @@ static void testValues(void)
     CHECK([[a modificationDate] isEqual:date] && [[a valueForAnnotationKey:PDFAnnotationKeyDate] isEqual:date]);
     CHECK([a setValue:@"D:20240131120000+01'00'" forAnnotationKey:PDFAnnotationKeyDate]);
     CHECK([[a modificationDate] isEqual:date]);
+    CHECK([a setValue:repeated(@"1", 100) forAnnotationKey:PDFAnnotationKeyDate] && [a modificationDate] == nil);
 
     NSColor *red = [NSColor colorWithDeviceRed:1 green:0 blue:0 alpha:1];
     [a setColor:red];
@@ -299,14 +300,38 @@ static void testDrawing(void)
     CHECK(![link hasAppearanceStream] && ![resized hasAppearanceStream] && ![replaced hasAppearanceStream]);
 }
 
-// The appearance follows the state where it has one for it. Setting a target puts the other one away.
+// The appearance follows the state, and a state without one draws nothing. Setting a target puts the other one away.
 static void testStatesAndTargets(void)
 {
-    PDFPage *page = annotatedPage(@"/Annots [5 0 R 8 0 R]", @"", [NSArray arrayWithObjects:
+    PDFPage *page = annotatedPage(@"/Annots [5 0 R 8 0 R 9 0 R 10 0 R 11 0 R]", @"", [NSArray arrayWithObjects:
         @"<< /Subtype /Widget /Rect [10 10 30 30] /AP << /N << /Yes 6 0 R /Off 7 0 R >> >> /AS /Off >>",
         filled(@"1 0 0"), filled(@"0 0 1"),
-        @"<< /Subtype /Link /Rect [50 10 70 30] /A << /S /URI /URI (https://example.org/) >> >>", nil]);
-    PDFAnnotation *box = at(page, 0), *link = at(page, 1);
+        @"<< /Subtype /Link /Rect [50 10 70 30] /A << /S /URI /URI (https://example.org/) >> >>",
+        // a checkbox without an appearance for /Off, and links with a destination
+        @"<< /Subtype /Widget /Rect [10 40 30 60] /AP << /N << /Yes 6 0 R >> >> /AS /Yes >>",
+        @"<< /Subtype /Link /Rect [50 40 70 60] /Dest [3 0 R /XYZ 1 2 0] >>",
+        @"<< /Subtype /Link /Rect [50 70 70 90] /Dest [3 0 R /XYZ 1 2 0] /A << /S /URI /URI (https://example.org/) >> >>",
+        nil]);
+    PDFAnnotation *box = at(page, 0), *link = at(page, 1), *check = at(page, 2);
+    draw(page, kPDFDisplayBoxMediaBox);
+    RED(20, 50);
+    CHECK([check setValue:@"/Off" forAnnotationKey:PDFAnnotationKeyAppearanceState]);
+    draw(page, kPDFDisplayBoxMediaBox);
+    WHITE(20, 50);
+    CHECK(![check hasAppearanceStream]);
+    CHECK([check setValue:@"/Yes" forAnnotationKey:PDFAnnotationKeyAppearanceState]);
+    draw(page, kPDFDisplayBoxMediaBox);
+    RED(20, 50);
+    [check removeValueForAnnotationKey:PDFAnnotationKeyAppearanceState];
+    draw(page, kPDFDisplayBoxMediaBox);
+    WHITE(20, 50);
+    // /Dest wins over /A: there is no action to take away
+    for (NSUInteger i = 3; i < 5; i++) {
+        [at(page, i) removeValueForAnnotationKey:PDFAnnotationKeyAction];
+        CHECK([at(page, i) destination] != nil);
+        [at(page, i) removeValueForAnnotationKey:PDFAnnotationKeyDestination];
+        CHECK([at(page, i) destination] == nil && [at(page, i) URL] == nil);
+    }
     draw(page, kPDFDisplayBoxMediaBox);
     BLUE(20, 20);
     CHECK([box setValue:@"/Yes" forAnnotationKey:PDFAnnotationKeyAppearanceState]);
@@ -317,7 +342,7 @@ static void testStatesAndTargets(void)
     BLUE(20, 20);
     CHECK([box setValue:@"/Other" forAnnotationKey:PDFAnnotationKeyAppearanceState]);
     draw(page, kPDFDisplayBoxMediaBox);
-    BLUE(20, 20);
+    WHITE(20, 20);
 
     // a link to a web address has no destination to remove
     [link removeValueForAnnotationKey:PDFAnnotationKeyDestination];

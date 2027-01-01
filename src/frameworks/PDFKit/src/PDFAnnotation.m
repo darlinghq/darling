@@ -490,6 +490,9 @@ static BOOL accepts(NSString *key, id value)
         _darlingState->dictionary = dictionary;
         @try {
             _darlingState->appearance = normalAppearance(dictionary, &_darlingState->states);
+            CGPDFObjectRef destination;
+            _darlingState->hasDest = CGPDFDictionaryGetObject(dictionary, "Dest", &destination) && destination
+                && !CGPDFObjectGetValue(destination, kCGPDFObjectTypeNull, NULL);
         } @catch (NSException *exception) {
             NSLog(@"PDFKit: appearance of an annotation not read: %@", exception);
         }
@@ -705,7 +708,8 @@ static NSArray *dashPattern(id value)
     id value = [self _darlingValue: PDFAnnotationKeyDate];
     if ([value isKindOfClass: [NSDate class]])
         return value;
-    const char *text = [value isKindOfClass: [NSString class]] ? [value UTF8String] : NULL;
+    // a date is far shorter than this; malformed input is bounded
+    const char *text = [value isKindOfClass: [NSString class]] && [value length] <= 64 ? [value UTF8String] : NULL;
     if (!text)
         return nil;
     return [(NSDate *)CGPDFStringCopyDate((CGPDFStringRef)[O2PDFString pdfObjectWithCString: text]) autorelease];
@@ -826,6 +830,7 @@ static NSArray *dashPattern(id value)
                 action = action ?: _darlingState->action;
                 _darlingState->action = nil;
                 _darlingState->dictionary = NULL;
+                _darlingState->hasDest = NO;
                 changed = YES;
             }
         }
@@ -833,20 +838,22 @@ static NSArray *dashPattern(id value)
             _darlingState->appearance = NULL;
             changed = YES;
         }
-        // the appearance follows the state; one it has nothing for keeps what is shown
+        // the appearance follows the state; one it has nothing for shows none, as in a file
         if (drops) {
             _darlingState->states = NULL;
         } else if (_darlingState->states && [changes objectForKey: PDFAnnotationKeyAppearanceState]) {
             id state = [values objectForKey: PDFAnnotationKeyAppearanceState];
             const char *name = [state isKindOfClass: [NSString class]] && [state hasPrefix: @"/"]
                 ? [[state substringFromIndex: 1] UTF8String] : NULL;
+            CGPDFStreamRef shown = NULL;
             @try {
                 CGPDFStreamRef stream;
                 if (name && CGPDFDictionaryGetStream(_darlingState->states, name, &stream))
-                    _darlingState->appearance = stream;
+                    shown = stream;
             } @catch (NSException *exception) {
                 NSLog(@"PDFKit: appearance of an annotation not read: %@", exception);
             }
+            _darlingState->appearance = shown;
         }
         old = _darlingState->values;
         _darlingState->values = [values copy];
@@ -1077,6 +1084,10 @@ static NSArray *dashPattern(id value)
         [self setPopup: nil];
         return;
     }
+    // /Dest wins over /A, so taking /A from an annotation that has only a destination takes nothing.
+    if ([name isEqualToString: PDFAnnotationKeyAction] && ![self _darlingValue: name]
+            && (_darlingState->hasDest || [self _darlingValue: PDFAnnotationKeyDestination]))
+        return;
     // A file's targets are not among the values: one that does not go to a destination has none to remove.
     if ([name isEqualToString: PDFAnnotationKeyDestination] && ![self _darlingValue: name]) {
         PDFAction *action = [self action];

@@ -18,6 +18,7 @@ struct DarlingPDFAnnotationState {
     CGPDFStreamRef appearance;     // the normal one, NULL without
     CGPDFDictionaryRef states;     // of the normal one, NULL when it is not one of several
     BOOL highlighted;
+    BOOL hasDest; // the file gives /Dest, which wins over /A, and neither was changed
 };
 
 // How much may still be copied out of a file.
