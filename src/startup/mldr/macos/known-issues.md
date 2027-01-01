@@ -51,6 +51,7 @@
   and fails in the kernel's exec.
 - `dmac run --prefix` does not empty the registered Mach ports before the `execv` yet, and has no status 73 for a port that is left;
   `handoff` in `dmac.c` is where that step goes. Until then a port registered in dmac's own process would reach the engine.
+- The second name of the home folder comes from `fcntl F_GETPATH_NOFIRMLINK`. Where that fcntl is not supported only the name `realpath` gives is walked; any other failure of it, or of a `stat` on a folder above home, refuses the prefix.
 - The home check of `--prefix` asks the account database in dmac's own process (`getpwuid_r`); that is safe there because the
   `execv` gives the engine a new address space, and it is the only host account call dmac makes itself (`pfx_read_host_account` forks).
 - A guest can exit 64 to 69 like dmac does; only the `dmac:` stderr prefix tells them apart.

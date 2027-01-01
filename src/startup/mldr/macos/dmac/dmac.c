@@ -109,14 +109,40 @@ static int engine_file(const char *what, const char *file, enum dmac_arch want, 
 	return 0;
 }
 
-// 1 when DIR (resolved) is the folder HOME names, resolved too, or one that holds it, so no prefix can cover a home folder
-static int holds_home(const char *dir, const char *home)
+// 1 when the folder DIR is the one at PATH or one above it (by device and inode), taking the folders by cutting PATH at each
+// slash: a step up with ".." would lead from a firmlinked name straight to "/" and skip the folders between. A folder that
+// cannot be examined counts as a hit, so that an unreadable parent fails closed.
+static int is_or_holds(const struct stat *dir, const char *path)
 {
-	char real[PATH_MAX];
-	size_t n = strlen(dir);
+	char p[PATH_MAX];
+	snprintf(p, sizeof p, "%s", path);
+	for (;;) {
+		struct stat st;
+		if (stat(p, &st) != 0 || (st.st_dev == dir->st_dev && st.st_ino == dir->st_ino)) return 1;
+		if (strcmp(p, "/") == 0) return 0;
+		char *slash = strrchr(p, '/');
+		if (slash == p) p[1] = '\0';
+		else *slash = '\0';
+	}
+}
+
+// 1 when DIR is the home folder HOME names or a folder that holds it. The folder is known by two names on macOS (/Users/x and
+// /System/Volumes/Data/Users/x, joined by a firmlink) and realpath keeps the one it was given, so both are walked.
+static int holds_home(const struct stat *dir, const char *home)
+{
+	char real[PATH_MAX], bare[PATH_MAX];
 	if (!home || !*home || !realpath(home, real)) return 0;
-	if (strcmp(dir, "/") == 0) return 1;
-	return strncmp(real, dir, n) == 0 && (real[n] == '\0' || real[n] == '/');
+	if (is_or_holds(dir, real)) return 1;
+	int fd = open(real, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+	if (fd < 0) return 1;
+#ifdef F_GETPATH_NOFIRMLINK
+	int rc = fcntl(fd, F_GETPATH_NOFIRMLINK, bare), err = errno;
+#else
+	int rc = -1, err = EINVAL;
+#endif
+	close(fd);
+	if (rc != 0) return err != EINVAL && err != ENOTSUP && err != ENOTTY; // no second name to know: the first walk was the whole check
+	return strcmp(bare, real) != 0 && is_or_holds(dir, bare);
 }
 
 // Resolves the --prefix folder GIVEN into REAL, which is what pfx_prepare and the engine get, so a link changed after this
@@ -128,7 +154,7 @@ static int check_prefix(const char *given, const char *root, char *real, char *m
 	struct stat st;
 	if (!realpath(given, real)) return snprintf(msg, sz, "--prefix %s: %s", given, strerror(errno)), 1;
 	if (stat(real, &st) != 0 || !S_ISDIR(st.st_mode)) return snprintf(msg, sz, "--prefix %s is not a folder", real), 1;
-	if (holds_home(real, getenv("HOME")) || (getpwuid_r(getuid(), &pw, buf, sizeof buf, &res) == 0 && res && holds_home(real, res->pw_dir)))
+	if (holds_home(&st, getenv("HOME")) || (getpwuid_r(getuid(), &pw, buf, sizeof buf, &res) == 0 && res && holds_home(&st, res->pw_dir)))
 		return snprintf(msg, sz, "--prefix %s is a home folder or holds one; use a folder inside it", real), 1;
 	if (root && (!realpath(root, other) || strcmp(other, real) != 0))
 		return snprintf(msg, sz, "--prefix %s and --root %s are different folders", real, root), 1;

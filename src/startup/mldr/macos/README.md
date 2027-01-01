@@ -168,7 +168,7 @@ all run by `ci.sh`.
   DIR; an absolute one always does, except `/dev/null` and the few other devices `libsystem_vchroot.c` passes through.
 - `--prefix DIR` (native guests only; the same folder as `--root DIR`, which it sets) is for a prefix dmac may write into. It
   refuses with 64, naming the resolved path: a folder that is missing or no folder, the home folder (from `HOME` and from
-  the account database) and every folder that holds it, so `/Users` and `/` too (a folder inside it is fine), a second `--prefix`, a
+  the account database) and every folder that holds it, so `/Users` and `/` too (a folder inside it is fine); the folders are compared by device and inode under both names macOS gives them (`/Users/x` and `/System/Volumes/Data/Users/x`, joined by a firmlink), so `/System/Volumes/Data`, `/System/Volumes` and `/System` are refused as well; a second `--prefix`, a
   `--root` that resolves to another folder, and an emulated guest. The resolved path is what the engine gets as `--root`.
   Order: the arguments, the guest and the engine files are checked first (64 to 68), so a refused start writes nothing; then
   the launcher's `pfx_prepare` writes the account files and links that DIR lacks and scrubs the launchd variables from dmac's

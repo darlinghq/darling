@@ -70,7 +70,7 @@ neg() {
 	local name="$1" code="$2" msg="$3"; shift 3
 	local eng="${ENGINES_DIR:-$S/noeng}"
 	rm -f "$S/argv"
-	( [ -z "${PROCLIMIT:-}" ] || ulimit -u "$PROCLIMIT"; exec env -i HOME="$H" PATH=/usr/bin:/bin STUB_DIR="$S" perl -e 'alarm 20; exec @ARGV' "$DMAC" run --engines "$eng" "$@" ) > /dev/null 2> "$S/err"; rc=$?
+	( [ -z "${PROCLIMIT:-}" ] || ulimit -u "$PROCLIMIT"; exec env -i HOME="${NEGHOME:-$H}" PATH=/usr/bin:/bin STUB_DIR="$S" perl -e 'alarm 20; exec @ARGV' "$DMAC" run --engines "$eng" "$@" ) > /dev/null 2> "$S/err"; rc=$?
 	if [ "$rc" = 142 ]; then fail "$name hung: dmac gave no answer in 20 s"
 	elif [ "$rc" = "$code" ] && grep -q "^dmac: .*$msg" "$S/err"; then ok "$name (exit $code)"; else fail "$name rc=$rc want $code msg '$msg': $(cat "$S/err")"; fi
 }
@@ -97,6 +97,21 @@ neg "prefix the parent of the parent of HOME" 64 "$S" --prefix "$S" "$N"
 neg "prefix a link to the parent of HOME" 64 "$S/users" --prefix "$S/link-parent" "$N"
 neg "prefix the home of the account database" 64 "$DBHOME" --prefix "$DBHOME" "$N"
 neg "prefix the parent of the database home" 64 "$(dirname "$DBHOME")" --prefix "$(dirname "$DBHOME")" "$N"
+# macOS knows the home folder by a second name, through the firmlink /System/Volumes/Data, and realpath keeps the name it was given:
+# the home folder and every folder above it are refused under both names, and a folder inside it is accepted under both
+FL=/System/Volumes/Data
+if [ -d "$FL$DBHOME" ] && [ -d "$FL$H" ]; then
+	neg "prefix the database home under its second name" 64 "$FL$DBHOME" --prefix "$FL$DBHOME" "$N"
+	neg "prefix /Users under its second name" 64 "$FL/Users" --prefix "$FL/Users" "$N"
+	neg "prefix the Data volume" 64 "$FL" --prefix "$FL" "$N"
+	neg "prefix /System/Volumes" 64 "/System/Volumes" --prefix /System/Volumes "$N"
+	neg "prefix /System" 64 "/System" --prefix /System "$N"
+	neg "prefix HOME under its second name" 64 "$FL$H" --prefix "$FL$H" "$N"
+	neg "prefix the parent of HOME under its second name" 64 "$FL$S/users" --prefix "$FL$S/users" "$N"
+	# HOME itself spelled through the firmlink: the same folders, named the usual way, are still refused (identity, not text)
+	NEGHOME="$FL$H" neg "prefix HOME named the usual way, HOME spelled through the firmlink" 64 "$H" --prefix "$H" "$N"
+	NEGHOME="$FL$H" neg "prefix the parent of HOME named the usual way, HOME spelled through the firmlink" 64 "$S/users" --prefix "$S/users" "$N"
+else echo "SKIP firmlink rows: this machine has no second name $FL for the folders"; fi
 neg "--prefix twice" 64 "--prefix given twice" --prefix "$S/users/plain" --prefix "$S/users/plain" "$N"
 neg "--prefix and another --root" 64 "different folders" --prefix "$S/users/plain" --root "$S/users/mex" "$N"
 neg "--prefix and a --root that is missing" 64 "different folders" --prefix "$S/users/plain" --root "$S/nope" "$N"
@@ -111,6 +126,9 @@ L="$E/dyld/out/test/dyld"
 P="$S/users/mex"; go --prefix "$P" "$N" a; started "a folder beside HOME whose name begins with HOME's is accepted" "launch|--root|$P|$L|$N|a"
 P="$S/users/m"; go --prefix "$P" "$N"; started "a folder beside HOME with the same first letters is accepted" "launch|--root|$P|$L|$N"
 P="$H/inside"; go --prefix "$P" "$N"; started "a folder inside HOME is accepted" "launch|--root|$P|$L|$N"
+if [ -d "$FL$H" ]; then
+	P="$FL$H/inside"; go --prefix "$P" "$N"; started "a folder inside HOME is accepted under its second name" "launch|--root|$P|$L|$N"
+fi
 P="$S/users/plain"; ln -s "$P" "$S/link-plain"
 go --prefix "$S/link-plain" "$N"; started "the engine gets the resolved folder, not the link" "launch|--root|$P|$L|$N"
 go --prefix "$P/../plain" "$N"; started "the engine gets the folder without dot-dot" "launch|--root|$P|$L|$N"
@@ -224,21 +242,29 @@ race() { # ROUNDS
 }
 race 50
 
-# G: the real arm64 engine starts a guest in a fresh prefix. The guests in ENGINES read only LIBC_T from their environment, so the
-# rows that need a guest to print the account or the four names (getpwuid, environ) are not here; the files are checked on disk.
-# The launcher there may predate launchd_env.h: the scrub done here, before the execv, is what it relies on.
+# G: the real arm64 engine starts prefix_guest.c in a fresh prefix. The guest is compiled here against the headers and the libSystem stub
+# of this tree (no engine is built), and runs with the libSystem ENGINES holds. That libSystem has no getpwuid, so the guest reads the
+# login name from the passwd file the launcher wrote, and prints its environment. The launcher there may predate launchd_env.h: it
+# passes LAUNCHD_SOCKET on to a guest, so the guest seeing none of the four names is dmac's scrub alone.
+build_guest() {
+	local f=(-arch arm64 -O1 -Wall -nostdinc -isystem "$LS/libc/include" -isystem "$(clang -print-resource-dir)/include" -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains) # arch-lint: guest
+	clang "${f[@]}" -L"$LS" -lSystem "$HERE/prefix_guest.c" -o "$S/prefix_guest" && codesign -s - -f "$S/prefix_guest"
+}
 . "$HERE/host_engines.sh"
-ENG="${ENGINES:-$REPO/build-macos}"; LCH="$ENG/dyld/out/test/launch"; ALIBC="${ARM64_LIBC:-$ENG/dyld/out/libc}"
+ENG="${ENGINES:-$REPO/build-macos}"; LCH="$ENG/dyld/out/test/launch"; ALIBC="${ARM64_LIBC:-$ENG/dyld/out/libc}"; LS="$REPO/src/startup/mldr/macos/libsystem"
 if why="$(no_engine arm64)"; then echo "SKIP G rows: $why"; skipped=1
-elif [ ! -x "$LCH" ] || [ ! -f "$ENG/dyld/out/test/dyld" ] || [ ! -f "$ALIBC/root/app/libc_misc" ]; then echo "SKIP G rows: src/startup/mldr/macos/dyld-port/run.sh and libc.sh leave the engine and guest under $ENG"; skipped=1
+elif [ ! -x "$LCH" ] || [ ! -f "$ENG/dyld/out/test/dyld" ] || [ ! -f "$ALIBC/root/usr/lib/libSystem.B.dylib" ]; then echo "SKIP G rows: src/startup/mldr/macos/dyld-port/run.sh and libc.sh leave the engine and libSystem under $ENG"; skipped=1
+elif ! build_guest > "$S/guest-build.log" 2>&1; then
+	fail "G: the guest did not build: $(head -c 300 "$S/guest-build.log")"
 else
-	P="$(fresh real)"; cp -R "$ALIBC/root/." "$P/"
-	env -i HOME="$H" PATH=/usr/bin:/bin LIBC_T=abc GUEST_LAUNCHD_SOCKET=/nonexistent LAUNCHD_SOCKET=/nonexistent perl -e 'alarm 30; exec @ARGV' "$DMAC" run --engines "$ENG" --prefix "$P" "$P/app/libc_misc" x > "$S/real.out" 2> "$S/real.err"; rc=$?
-	P0="$(fresh real-direct)"; cp -R "$ALIBC/root/." "$P0/"; # libc_misc's own status, for the guest run straight through the engine
-	env -i HOME="$H" PATH=/usr/bin:/bin LIBC_T=abc perl -e 'alarm 30; exec @ARGV' "$LCH" --root "$P0" "$ENG/dyld/out/test/dyld" "$P0/app/libc_misc" x > /dev/null 2>&1; want=$?
-	if [ "$rc" = "$want" ] && grep -q '^getenv LIBC_T=\[abc\]' "$S/real.out" && grep -q "^$ME:" "$P/private/etc/passwd" && [ -L "$P/private/etc/resolv.conf" ]; then
-		ok "G: the arm64 engine runs a guest in a fresh prefix (status $rc as straight through the engine), which got its files"
-	else fail "G: arm64 guest in a fresh prefix: rc $rc, direct $want: $(head -c 300 "$S/real.err")"; fi
+	P="$(fresh real)"; mkdir -p "$P/usr/lib" "$P/app"; cp "$ALIBC/root/usr/lib/libSystem.B.dylib" "$P/usr/lib/"; cp "$S/prefix_guest" "$P/app/prefix_guest"
+	env -i HOME="$H" PATH=/usr/bin:/bin LIBC_T=abc MARK=kept LAUNCHD_SOCKET=/s GUEST_LAUNCHD_SOCKET=/t __LAUNCHD_FD=3 GUEST___USE_SYSTEM_LAUNCHD=1 SUDO_COMMAND=x GUEST_GUEST_SUDO_COMMAND=y \
+		perl -e 'alarm 30; exec @ARGV' "$DMAC" run --engines "$ENG" --prefix "$P" "$P/app/prefix_guest" "$P/private/etc/passwd" > "$S/real.out" 2> "$S/real.err"; rc=$?
+	genv="$(sed -n 's/^env //p' "$S/real.out")"
+	if [ "$rc" = 0 ] && [ "$(sed -n 's/^login //p' "$S/real.out")" = "$ME" ]; then ok "G: the guest runs in a fresh prefix (status 0) and reads the host's login name $ME from the passwd file there"
+	else fail "G: guest in a fresh prefix: rc $rc, output '$(head -c 200 "$S/real.out")', $(head -c 300 "$S/real.err")"; fi
+	[ -z "$(echo "$genv" | grep -E "^(GUEST_)*($NAMES)=")" ] && echo "$genv" | grep -qx 'LIBC_T=abc' && echo "$genv" | grep -qx 'MARK=kept' &&
+		ok "G: the guest's environment has none of the four names, and has its other variables" || fail "G: guest environment: $(echo "$genv" | paste -sd' ' -)"
 fi
 case ",${REQUIRE:-}," in *,arm64,*) [ -z "${skipped:-}" ] || fail "arm64 is required but the G rows did not run" ;; esac
 
