@@ -256,7 +256,8 @@ void* PMPrinterUsesTCP(void);
 void* PMPrinterWritePostScriptToURL(void);
 void* PMServerCopyJobLog(void);
 void* PMServerCreateDeviceList(void);
-void* PMServerCreatePrinterList(void);
+// server: kPMServerLocal
+OSStatus PMServerCreatePrinterList(PMServer server, CFArrayRef* printerList);
 void* PMServerFavoritesListHasChanged(void);
 void* PMServerLaunchPrinterBrowser(void);
 void* PMServerPrinterListHasChanged(void);

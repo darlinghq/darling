@@ -494,6 +494,19 @@ bool iigs_guest_run_filter(struct iigs_invocation *call, uint32_t target, const 
 	return true;
 }
 
+bool iigs_guest_run_carry(struct iigs_invocation *call, uint32_t target, const void *arguments, unsigned size, bool *carry)
+{
+	struct run_result result;
+	if (call->dispatch->result.stop != IIGS_DISPATCH_NONE)
+		return false;
+	if (target >= IIGS_RAM_SIZE || !iigs_tool_target(call->cpu->memory, target))
+		return bad_guest(call->dispatch);
+	if (!run(call, target, call->cpu->x, arguments, size, 0, &result, true))
+		return false;
+	*carry = result.carry;
+	return true;
+}
+
 static bool tool_run(struct iigs_invocation *call, uint16_t number, const struct iigs_tool_argument *arguments, unsigned count,
 	unsigned result_size, uint32_t *value, uint16_t *error, bool bounded)
 {
