@@ -1,6 +1,6 @@
 # MagnifierSupport.framework provenance
 
-A private framework of macOS that the Magnifier application links. No public documentation is known, and no Apple binary, SDK header or interface file was used.
+A private framework of macOS that the Magnifier application links. No public documentation is known, and apart from the import names below no Apple binary, SDK header or interface file was used.
 
 ## Known
 
@@ -21,6 +21,8 @@ The names that the application's main executable imports:
 ## Limits
 
 A camera that is removed while it runs leaves its last picture in the window: AVFoundation keeps the list of cameras it first read and sends no disconnect notice for a camera.
+
+Closing the window while the camera is still starting can wait for that start, up to about 30 seconds if the desktop's camera service does not answer.
 
 ## Not verified
 
