@@ -118,6 +118,17 @@ NS_ASSUME_NONNULL_BEGIN
 
 @end
 
+@interface PDFDocument (Writing)
+// The opened file with what was added since, as an incremental update: text markups on the file's pages can be saved.
+// nil or NO, with the reason logged, for every other change; the file is then left as it is.
+- (nullable NSData *)dataRepresentation;
+- (nullable NSData *)dataRepresentationWithOptions:(nullable NSDictionary *)options;
+- (BOOL)writeToURL:(NSURL *)url;
+- (BOOL)writeToURL:(NSURL *)url withOptions:(nullable NSDictionary<PDFDocumentWriteOption, id> *)options;
+- (BOOL)writeToFile:(NSString *)path;
+- (BOOL)writeToFile:(NSString *)path withOptions:(nullable NSDictionary<PDFDocumentWriteOption, id> *)options;
+@end
+
 @interface PDFDocument (Find)
 // Searches a page at a time on the main queue, and keeps the document until it is over. A new
 // search cancels the one under way.
