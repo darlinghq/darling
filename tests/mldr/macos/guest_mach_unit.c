@@ -778,6 +778,39 @@ static void slot_refusal(void)
 }
 
 /* Restoring a message the kernel handed back, without a kernel: the test edits the host message as the kernel would. */
+/* P2: the kernel hands a timed-out send back with a port array at address 0 but a count, and memory at address 0 with size 0.
+ * Simulated: the real kernel was not brought to do it. The array must never be read; the guest sees an empty array and its own
+ * memory length and address. */
+static bool zero_address(void)
+{
+	for (unsigned c = 0; c < 3; c++) {
+		const struct abi_case *k = &cases[c];
+		struct guest_mach gm = mk(k->abi);
+		const bool wide = k->abi == GM_ABI_X86_64;
+		reset_ctx();
+		struct model m = { .bits = MACH_MSGH_BITS_COMPLEX | MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, 0), .rp = 0x303, .nd = 2, .blen = 8, .body = { 1, 2, 3, 4, 5, 6, 7, 8 } };
+		m.d[0] = (typeof(m.d[0])){ 3, 0, MACH_MSG_TYPE_MOVE_RECEIVE, 0, 3, 0, 0x3000, 0, 1 };
+		m.d[1] = (typeof(m.d[1])){ 2, 0, 0, 0, 0x30, 0, 0x2000, 1, 1 };
+		uint8_t g[96], h[96], back[96]; uint32_t goff[2], hoff[2], gs = render(&m, g, wide, k->be, NULL, false, goff), hs = 0;
+		uint64_t dummy[2] = { 0, 0 };
+		render(&m, back, true, false, dummy, true, hoff);
+		struct guest_mach_send st;
+		if (guest_mach_send_prepare(&gm, g, gs, h, sizeof h, &hs, &st) != MACH_MSG_SUCCESS) return false;
+		put_n(h + hoff[0], 0, 8, false); /* the array: address 0, count kept */
+		put_n(h + hoff[1], 0, 8, false); /* the memory: address 0 ... */
+		put_n(h + hoff[1] + 12, 0, 4, false); /* ... and size 0 */
+		memset(back, 0xee, sizeof back);
+		guest_mach_send_finish(&gm, &st, MACH_SEND_TIMED_OUT, h, back);
+		if (get_n(back + goff[0], wide ? 8 : 4, k->be) != 0x3000) return false;
+		if (get_n(back + goff[1], wide ? 8 : 4, k->be) != 0x2000) return false;
+		/* the count of the array: 64-bit layout has the size at +12, 32-bit at +4 */
+		if (get_n(back + goff[0] + (wide ? 12 : 4), 4, k->be) != 0) return false;
+		if (get_n(back + goff[1] + (wide ? 12 : 4), 4, k->be) != 0x30) return false;
+		if (pins != 0) return false;
+	}
+	return true;
+}
+
 static void restore_cases(void)
 {
 	for (unsigned c = 0; c < 3; c++) {
@@ -962,6 +995,7 @@ int main(void)
 	ownership();
 	slot_refusal();
 	restore_cases();
+	CHECK(child_ok(zero_address), "a returned array at address 0 is never read; memory at address 0 gets its length back");
 	top_of_32_bits();
 	bounds();
 	no_leaks();

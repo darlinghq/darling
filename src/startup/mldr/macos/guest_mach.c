@@ -310,7 +310,11 @@ static void restore(const struct guest_mach *gm, const struct guest_mach_send *s
 				d.addr = o->gaddr;
 				d.dealloc = o->dealloc;
 				d.copy = o->copy;
-				if (ports) { /* the rights came back under new names: the guest's array must say so */
+				if (!ports) {
+					d.size = (uint32_t)o->len; /* a kernel that reports address 0 reports size 0 too: the guest's own length */
+				} else if (!names) {
+					d.size = 0; /* address 0 with a count: never read, an empty array with the kernel's error */
+				} else { /* the rights came back under new names: the guest's array must say so */
 					uint8_t *p = gm->ops.pin(gm->ops.arg, o->gaddr, o->len, true);
 					uint64_t ga = o->gaddr, len = o->len;
 					if (!p && !gm->ops.map(gm->ops.arg, len, &ga)) {
@@ -328,7 +332,7 @@ static void restore(const struct guest_mach *gm, const struct guest_mach_send *s
 					if (p) gm->ops.unpin(gm->ops.arg, ga, len);
 					else destroy_names(names, d.size, d.disp); /* nowhere to tell the guest the new names: give the rights up */
 				}
-				if ((const void *)names != o->sent) mach_vm_deallocate(mach_task_self(), (mach_vm_address_t)names, o->len);
+				if (names && (const void *)names != o->sent) mach_vm_deallocate(mach_task_self(), (mach_vm_address_t)names, o->len);
 			}
 			desc_put(gmsg + gi, wide, be, &d);
 			hi += desc_size(d.type, true);

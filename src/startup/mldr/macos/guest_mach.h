@@ -76,7 +76,9 @@ kern_return_t guest_mach_send_prepare(const struct guest_mach *gm, const uint8_t
  * to be put in a new region comes back with deallocate set: the guest owns it. After MACH_SEND_TIMED_OUT or
  * MACH_SEND_INTERRUPTED the kernel hands the message back in hmsg; it is converted into gmsg (the guest's original size), with
  * the guest's own OOL addresses and deallocate flags, the returned port names written into the guest's port arrays (or into a
- * new array if that one is gone), and the host's new copies freed. Rights were moved back under new names: the guest must see them. */
+ * new array if that one is gone), and the host's new copies freed. Rights were moved back under new names: the guest must see them.
+ * A returned port array at address 0 is never read: the guest gets an empty array. Returned memory at address 0 gets the guest's
+ * own length back. Only simulated in the tests: the real kernel was not brought to return either. */
 kern_return_t guest_mach_send_finish(const struct guest_mach *gm, struct guest_mach_send *st, kern_return_t kr,
     uint8_t *hmsg, uint8_t *gmsg);
 
