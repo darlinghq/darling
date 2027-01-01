@@ -22,7 +22,8 @@
 #import "UIKitCoreAppearancePrivate.h"
 #import "UIKitNibCoding.h"
 
-/* The sizes a Mac Catalyst process on macOS 27.3 reports. */
+/* The sizes a Mac Catalyst process on macOS 27.3 reports.  GUESS: on iOS 26 the same for the frame; with the design before
+ * it the frame is 51 x 31 there (https://gist.github.com/scarlac/3c29b40484ae629d1cdf86e721c71c63), which this doesn't do. */
 static const CGSize switchSize = { 63, 28 };
 static const CGSize switchIntrinsicSize = { 61, 28 };
 

@@ -101,6 +101,7 @@ void GetKeys(KeyMap theKeys)
 #include <AE/AE.h>
 #include <AE/AEPrivate.h>
 #include <CarbonCore/MacErrors.h>
+#include <CarbonCore/Resources.h>
 #include <CarbonCore/MixedModeCallable.h>
 #include <HIServices/Processes.h>
 #include <pthread.h>
@@ -121,6 +122,9 @@ enum
 };
 
 static atomic_bool g_enabled;
+// The program runs in the classic launcher (_HIClassicQueueAppleEvents)
+static atomic_bool g_classicLauncher;
+static atomic_int g_suspendResume = -1;
 static pthread_mutex_t g_stateLock = PTHREAD_MUTEX_INITIALIZER;
 static EventMask g_systemEventMask = everyEvent & ~keyUpMask;
 
@@ -264,7 +268,7 @@ static EventMask maskOfKind(EventKind what)
 	// A high-level event has the mask of the network events (the kind 23 is out of the range of a mask)
 	if (what == kHighLevelEvent)
 		return highLevelEventMask;
-	return what == nullEvent ? 0 : (EventMask) (1 << what);
+	return what > nullEvent && what < 16 ? (EventMask) (1U << what) : 0;
 }
 
 static EventModifiers modifiersOf(EventRef event)
@@ -279,6 +283,57 @@ static EventModifiers modifiersOf(EventRef event)
 	return result;
 }
 
+void _HIClassicSetSuspendResumeEvents(Boolean accepts)
+{
+	atomic_store(&g_suspendResume, accepts != 0);
+}
+
+Boolean _HIClassicAcceptsSuspendResume(void)
+{
+	return atomic_load(&g_suspendResume) == 1;
+}
+
+extern Boolean _ResourceManagerReadResourcePrefix(ResFileRefNum, ResType, ResID, UInt8*, size_t);
+
+static Boolean acceptsSuspendResume(ResFileRefNum file)
+{
+	UInt8 flags;
+
+	// SIZE 0 is the user override. With no explicit flags, preserve event delivery.
+	if (!_ResourceManagerReadResourcePrefix(file, 'SIZE', 0, &flags, sizeof(flags)) &&
+		!_ResourceManagerReadResourcePrefix(file, 'SIZE', -1, &flags, sizeof(flags)))
+		return true;
+	return (flags & (modeNeedSuspendResume >> 8)) != 0;
+}
+
+void _HIClassicSetSuspendResumeResourceFile(ResFileRefNum file)
+{
+	_HIClassicSetSuspendResumeEvents(acceptsSuspendResume(file));
+}
+
+// ConvertEventRefToEventRecord can also convert a caller-created activation event,
+// which has no clipboard state attached to it.
+static UInt32 suspendResumeMessageOf(EventRef event, UInt32 kind)
+{
+	Boolean convert = false;
+	UInt32 message = (UInt32) kSuspendResumeMessage << 24;
+
+	if (kind == kEventAppActivated)
+	{
+		message |= kResumeFlag;
+		if (GetEventParameter(event, kHIParamConvertClipboard, typeBoolean, NULL, sizeof(convert), NULL, &convert) == noErr && convert)
+			message |= convertClipboardFlag;
+	}
+	return message;
+}
+
+// The time an event was made, in ticks: the `when` of its record, however long it waited in the queue. A program tells a click from a
+// longer press by the two events' times.
+static UInt32 ticksOf(EventRef event)
+{
+	return (UInt32) (GetEventTime(event) * 60);
+}
+
 // Fills the record for the event, if it has a classic form
 static bool recordOf(EventRef event, EventRecord* record)
 {
@@ -286,7 +341,7 @@ static bool recordOf(EventRef event, EventRecord* record)
 	UInt32 kind = GetEventKind(event);
 
 	memset(record, 0, sizeof(*record));
-	record->when = TickCount();
+	record->when = ticksOf(event);
 	record->where = globalMouse();
 	record->modifiers = currentModifiers();
 
@@ -357,7 +412,7 @@ static bool recordOf(EventRef event, EventRecord* record)
 	if (cls == kEventClassApplication && (kind == kEventAppActivated || kind == kEventAppDeactivated))
 	{
 		record->what = osEvt;
-		record->message = (kSuspendResumeMessage << 24) | (kind == kEventAppActivated ? kResumeFlag : 0);
+		record->message = suspendResumeMessageOf(event, kind);
 		return true;
 	}
 	if (cls == kEventClassAppleEvent && kind == kEventAppleEvent)
@@ -441,11 +496,11 @@ Boolean ConvertEventRefToEventRecord(EventRef inEvent, EventRecord* outEvent)
 	else if (cls == kEventClassApplication && (kind == kEventAppActivated || kind == kEventAppDeactivated))
 	{
 		record.what = osEvt;
-		record.message = ((UInt32) kSuspendResumeMessage << 24) | (kind == kEventAppActivated ? kResumeFlag : 0);
+		record.message = suspendResumeMessageOf(inEvent, kind);
 		record.where = globalMouse();
 		converted = true;
 	}
-	record.when = (UInt32) (GetEventTime(inEvent) * 60 + 0.5);   // in ticks
+	record.when = ticksOf(inEvent);
 	*outEvent = record;
 	return converted;
 }
@@ -475,6 +530,13 @@ static void postGoAwayClick(EventRef close)
 		return;
 	postClassicMouse(mouseDown, where, 0);
 	postClassicMouse(mouseUp, where, btnState);
+}
+
+Boolean IsEventInMask(EventRef inEvent, EventMask inMask)
+{
+	EventRecord record;
+
+	return ConvertEventRefToEventRecord(inEvent, &record) && (maskOfKind(record.what) & inMask) != 0;
 }
 
 static int classify(EventRef event, EventMask mask)
@@ -535,13 +597,56 @@ static void aePoll(EventQueueRef queue, void* info)
 	}
 }
 
+// The Apple events wait from here on for the program's event loop. g_stateLock is held.
+static void queueAppleEvents(void)
+{
+	static bool queueing;
+
+	if (queueing)
+		return;
+	_HIAddEventPollProc(aePoll, NULL);
+	_AESetEventQueueing(true, aeQueued);
+	queueing = true;
+}
+
+// For the launcher of a classic program, before the program runs: a high-level event that arrives while the program
+// is starting up is its event loop's to receive (Inside Macintosh: Interapplication Communication, "Accepting and
+// Processing Apple Events"), and no handler runs before the program asks for it with AEProcessAppleEvent.
+void _HIClassicQueueAppleEvents(void)
+{
+	pthread_mutex_lock(&g_stateLock);
+	queueAppleEvents();
+	pthread_mutex_unlock(&g_stateLock);
+	atomic_store(&g_classicLauncher, true);
+}
+
+static Boolean notAppleEvent(EventRef event, void* info)
+{
+	return GetEventClass(event) != kEventClassAppleEvent;
+}
+
+// The next event for the loop of ModalDialog. In a program of the classic launcher a high-level event stays in the queue for the
+// program's own event loop, which gives it to AEProcessAppleEvent: the loop of the dialog would take it out and nobody would process it
+// (the event of the launch, when the program asks something before it installs its handlers).
+// QUIRK: ModalDialog leaves high-level events in the queue, and its filter function sees none.  Inside Macintosh does not say what
+// happens to them.  Black-box observation through the public API on Mac OS X 10.14.4 (i386): neither the event of the launch nor one
+// that a program sends to itself by its process number is taken by a modal dialog; the program's event loop gets them afterwards.
+// Test: classic_modal_dialog_apple_event
+OSStatus _HIClassicReceiveModalEvent(EventTimeout timeout, EventRef* event)
+{
+	if (!atomic_load(&g_classicLauncher))
+		return ReceiveNextEvent(0, NULL, timeout, true, event);
+	return _HIReceiveNextEventMatching(notAppleEvent, NULL, NULL, timeout, true, event);
+}
+
 static void enable(void)
 {
 	pthread_mutex_lock(&g_stateLock);
 	if (!atomic_load(&g_enabled))
 	{
-		_HIAddEventPollProc(aePoll, NULL);
-		_AESetEventQueueing(true, aeQueued);
+		if (atomic_load(&g_suspendResume) == -1)
+			_HIClassicSetSuspendResumeResourceFile(kResFileNotOpened);
+		queueAppleEvents();
 		atomic_store(&g_enabled, true);
 		_HIObserveFrontProcess();
 	}
@@ -572,7 +677,7 @@ static Boolean nullRecord(EventRecord* record, RgnHandle mouseRgn, Point* lastMo
 // from the last known position of the mouse (g_lastMouse), which every question about the mouse updates
 static Point g_mouseMovedAt;
 
-static Boolean waitNextEvent(EventMask eventMask, EventRecord* theEvent, UInt32 sleep, void* mouseRgn)
+static Boolean waitNextEvent(EventMask eventMask, EventRecord* theEvent, EventTime sleep, void* mouseRgn)
 {
 	EventRecord scratch;
 
@@ -581,7 +686,7 @@ static Boolean waitNextEvent(EventMask eventMask, EventRecord* theEvent, UInt32 
 	enable();
 
 	struct MatchInfo match = { eventMask, true };
-	EventTime deadline = _HICurrentTime() + sleep / 60.0;
+	EventTime deadline = _HICurrentTime() + sleep;
 
 	for (;;)
 	{
@@ -639,13 +744,43 @@ static Boolean waitNextEvent(EventMask eventMask, EventRecord* theEvent, UInt32 
 	}
 }
 
+// The classic launcher keeps ScrapStuff in the guest's low memory.
+static void (*g_refreshScrap)(int);
+
+void _HIClassicSetScrapRefresh(void (*refresh)(int))
+{
+	g_refreshScrap = refresh;
+}
+
+static void refreshScrap(Boolean got, const EventRecord* event)
+{
+	if (g_refreshScrap == NULL || !pthread_main_np())
+		return;
+	Boolean immediate = got && event && (event->what == mouseDown || event->what == keyDown ||
+		(event->what == osEvt && (event->message >> 24) == kSuspendResumeMessage));
+	g_refreshScrap(immediate);
+}
+
+// For the classic launcher (not an Apple API): WaitNextEvent with a time in seconds, which ends between whole ticks from now
+Boolean _HIWaitNextEventFor(EventMask eventMask, EventRecord* theEvent, EventTime seconds)
+{
+	observeMouse(false);
+
+	Boolean result = waitNextEvent(eventMask, theEvent, seconds, NULL);
+
+	observeMouse(true);
+	refreshScrap(result, theEvent);
+	return result;
+}
+
 Boolean WaitNextEvent(EventMask eventMask, EventRecord* theEvent, UInt32 sleep, void* mouseRgn)
 {
 	observeMouse(false);
 
-	Boolean result = waitNextEvent(eventMask, theEvent, sleep, mouseRgn);
+	Boolean result = waitNextEvent(eventMask, theEvent, sleep / 60.0, mouseRgn);
 
 	observeMouse(true);
+	refreshScrap(result, theEvent);
 	return result;
 }
 
@@ -667,8 +802,11 @@ Boolean EventAvail(EventMask eventMask, EventRecord* theEvent)
 	if (_HIReceiveNextEventMatching(matchEvent, &match, NULL, 0, false, &event) != noErr || !event || !recordOf(event, theEvent))
 	{
 		nullRecord(theEvent, NULL, &g_mouseMovedAt);
+		refreshScrap(false, theEvent);
 		return false;
 	}
+	// Consecutive peeks can see the same event. Keep them on the idle polling interval.
+	refreshScrap(false, theEvent);
 	return true;
 }
 
@@ -805,12 +943,26 @@ void _HIPostActivateRecord(WindowRef window, Boolean active)
 	ReleaseEvent(event);
 }
 
-OSErr PostEvent(EventKind eventNum, UInt32 eventMsg)
+// Queues an event of PostEvent()
+static OSStatus postClassicEvent(EventKind eventNum, UInt32 eventMsg)
 {
 	EventRef event;
 	Point where = globalMouse();
 	UInt16 modifiers = currentModifiers();
 
+	enable();
+	if (CreateEvent(NULL, kHIEventClassClassic, eventNum, 0, kEventAttributeNone, &event) != noErr)
+		return memFullErr;
+	SetEventParameter(event, kHIParamClassicMessage, typeUInt32, sizeof(eventMsg), &eventMsg);
+	SetEventParameter(event, kHIParamClassicWhere, typeQDPoint, sizeof(where), &where);
+	SetEventParameter(event, kHIParamClassicModifiers, typeUInt16, sizeof(modifiers), &modifiers);
+	OSStatus status = PostEventToQueue(GetMainEventQueue(), event, kEventPriorityStandard);
+	ReleaseEvent(event);
+	return status;
+}
+
+OSErr PostEvent(EventKind eventNum, UInt32 eventMsg)
+{
 	// QUIRK: only the mouse and key events can be posted (any other kind, autoKey and diskEvt included, is
 	// paramErr), the system event mask does not stop a post, and the message is made again: that of a mouse event
 	// is 0, that of a key event keeps the key code (bits 8-15) and gets the character the key produces on the
@@ -827,15 +979,22 @@ OSErr PostEvent(EventKind eventNum, UInt32 eventMsg)
 
 		eventMsg = (eventMsg & 0xFF00) | (character > 0 && character < 0x80 ? character : 0x10);
 	}
-	enable();
-	if (CreateEvent(NULL, kHIEventClassClassic, eventNum, 0, kEventAttributeNone, &event) != noErr)
-		return memFullErr;
-	SetEventParameter(event, kHIParamClassicMessage, typeUInt32, sizeof(eventMsg), &eventMsg);
-	SetEventParameter(event, kHIParamClassicWhere, typeQDPoint, sizeof(where), &where);
-	SetEventParameter(event, kHIParamClassicModifiers, typeUInt16, sizeof(modifiers), &modifiers);
-	OSStatus status = PostEventToQueue(GetMainEventQueue(), event, kEventPriorityStandard);
-	ReleaseEvent(event);
-	return status;
+	return postClassicEvent(eventNum, eventMsg);
+}
+
+// The application-defined events (app1Evt to app3Evt; System 7 took app4Evt for osEvt), which a classic program posts to
+// itself with PostEvent and takes like any other event (Inside Macintosh volume I, "The Toolbox Event Manager", and volume
+// II, pages 67 to 70: PostEvent refuses only a kind that the system event mask leaves out, and that mask starts with every
+// kind but keyUp). The classic Event Managers of LaunchCFMApp call this; PostEvent() above is the Carbon program's, which
+// refuses these kinds.
+// Test: test_posted_events in tests/src/classic_event_manager.c, check_events.c in tests/m68k-classic
+OSStatus _HIPostClassicApplicationEvent(EventKind eventNum, UInt32 eventMsg)
+{
+	enum { firstApplicationEvent = 12, lastApplicationEvent = 14 };  // app1Evt and app3Evt, which Events.h no longer names
+
+	if (eventNum < firstApplicationEvent || eventNum > lastApplicationEvent)
+		return paramErr;
+	return postClassicEvent(eventNum, eventMsg);
 }
 
 OSStatus SetEventMask(EventMask value)

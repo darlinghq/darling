@@ -303,6 +303,22 @@ int main(void)
 		f += check_cls(h, fw.dli_fbase, [UNUserNotificationSettingsServiceConnection class],
 			       @"UNUserNotificationSettingsServiceConnection", nsobj, 0, NULL, 0);
 
+		if (![UNNotificationSettingsCenter respondsToSelector:@selector(currentNotificationSettingsCenter)]) {
+			printf("FAIL UNNotificationSettingsCenter respondsToSelector currentNotificationSettingsCenter\n");
+			++f;
+		} else {
+			UNNotificationSettingsCenter *c1 = nil;
+			@autoreleasepool {
+				c1 = [UNNotificationSettingsCenter currentNotificationSettingsCenter];
+			}
+			UNNotificationSettingsCenter *c2 = [UNNotificationSettingsCenter currentNotificationSettingsCenter];
+			if (c1 == nil || c1 != c2 || ![c1 isKindOfClass:[UNNotificationSettingsCenter class]] ||
+			    [c1 performSelector:NSSelectorFromString(@"unsettingsCenterProbeUnknown")] != nil) {
+				printf("FAIL UNNotificationSettingsCenter currentNotificationSettingsCenter\n");
+				++f;
+			}
+		}
+
 		dlclose(h);
 		if (f != 0) {
 			printf("FAIL UserNotificationsSettings: %d failure(s)\n", f);

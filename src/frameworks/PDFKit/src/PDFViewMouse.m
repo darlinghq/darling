@@ -9,7 +9,7 @@
 #import <PDFKit/PDFPage.h>
 #import <PDFKit/PDFSelection.h>
 #import "PDFPageInternal.h"
-#import "PDFPageText.h"
+#import <CorePDF/PDFPageText.h>
 #import "PDFSelectionInternal.h"
 #import "PDFViewInternal.h"
 #import <AppKit/NSClipView.h>

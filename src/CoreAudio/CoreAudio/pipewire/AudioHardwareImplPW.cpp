@@ -508,7 +508,7 @@ OSStatus AudioHardwareImplPW::setPropertyData(const AudioObjectPropertyAddress* 
 			// that desktop mixers use, so both show the same percentage.
 			if (auto client = volumeClient())
 				darling_pw_volume_set_linear(client.get(), scalar * scalar * scalar);
-			notifyPropertyChanged(kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyScopeWildcard, kAudioObjectPropertyElementWildcard);
+			notifyOwnSection(kAudioDevicePropertyVolumeScalar);
 			return kAudioHardwareNoError;
 		}
 		case kAudioDevicePropertyMute:
@@ -517,7 +517,7 @@ OSStatus AudioHardwareImplPW::setPropertyData(const AudioObjectPropertyAddress* 
 			m_mute.store(*static_cast<const UInt32*>(inData) ? 1 : 0, std::memory_order_relaxed);
 			if (auto client = volumeClient())
 				darling_pw_volume_set_mute(client.get(), m_mute.load(std::memory_order_relaxed));
-			notifyPropertyChanged(kAudioDevicePropertyMute, kAudioObjectPropertyScopeWildcard, kAudioObjectPropertyElementWildcard);
+			notifyOwnSection(kAudioDevicePropertyMute);
 			return kAudioHardwareNoError;
 		case kAudioDevicePropertyNominalSampleRate:
 			if (!inData || dataSize != sizeof(Float64))
@@ -650,9 +650,9 @@ void AudioHardwareImplPW::volumeChanged()
 		return;
 	const Float32 scalar = std::cbrt(std::min(std::max(linear, 0.f), 1.f));
 	if (std::fabs(m_volume.exchange(scalar, std::memory_order_relaxed) - scalar) > 1e-4f)
-		notifyPropertyChanged(kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyScopeWildcard, kAudioObjectPropertyElementWildcard);
+		notifyOwnSection(kAudioDevicePropertyVolumeScalar);
 	if (m_mute.exchange(muted ? 1 : 0, std::memory_order_relaxed) != (muted ? 1u : 0u))
-		notifyPropertyChanged(kAudioDevicePropertyMute, kAudioObjectPropertyScopeWildcard, kAudioObjectPropertyElementWildcard);
+		notifyOwnSection(kAudioDevicePropertyMute);
 }
 
 OSStatus AudioHardwareImplPW::addPropertyListener(const AudioObjectPropertyAddress* address,
@@ -742,6 +742,13 @@ bool AudioHardwareImplPW::hasActiveStreams()
 {
 	std::lock_guard<std::mutex> lock(m_procMutex);
 	return !m_streams.empty();
+}
+
+// The volume and mute of the server are those of the device as a whole, on its own section.
+void AudioHardwareImplPW::notifyOwnSection(AudioObjectPropertySelector selector)
+{
+	notifyPropertyChanged(selector, m_input ? kAudioDevicePropertyScopeInput : kAudioDevicePropertyScopeOutput,
+		kAudioObjectPropertyElementMaster);
 }
 
 bool AudioHardwareImplPW::sideOf(UInt32 scope) const

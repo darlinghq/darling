@@ -28,10 +28,19 @@ __attribute__((visibility("default"))) unsigned char lowMem[4096];
 
 #include <CarbonCore/LowMem.h>
 
+#if !__LP64__
+#include <CoreFoundation/CoreFoundation.h>
+#include <pthread.h>
+#include <stdlib.h>
+#include <string.h>
+#endif
+
 // The low-memory globals of Classic that have accessors; see LowMem.h for the initial values.
 static SInt16 g_apFontID = 1;
 static SInt16 g_sysFontFam = 0;
+static SInt16 g_bootDrive = -1;
 static unsigned char g_intlSpec[64];
+static Ptr g_intlSpecPtr = (Ptr) g_intlSpec;
 
 SInt16 LMGetApFontID(void) { return g_apFontID; }
 void LMSetApFontID(SInt16 value) { g_apFontID = value; }
@@ -40,10 +49,93 @@ SInt16 LMGetSysFontFamNoInit(void) { return g_sysFontFam; }
 void LMSetSysFontFam(SInt16 value) { g_sysFontFam = value; }
 // The system font size is not read by anything here: the call is accepted and has no effect
 void LMSetSysFontSize(SInt16 value) { (void) value; }
-SInt16 LMGetBootDrive(void) { return -1; }
-Ptr LMGetIntlSpec(void) { return (Ptr) g_intlSpec; }
+SInt16 LMGetBootDrive(void) { return g_bootDrive; }
+Ptr LMGetIntlSpec(void) { return g_intlSpecPtr; }
 
 #ifndef __LP64__
+static Str31 g_curApName;
+// There is no classic System file in Darling.
+static Str15 g_sysResName;
+static Str15 g_finderName = { 6, 'F', 'i', 'n', 'd', 'e', 'r' };
+static char g_toolScratch[8];
+// Darling has no level-two interrupt dispatch. The table stores the supplied vectors.
+static UniversalProcPtr g_lvl2DT[8];
+static pthread_once_t g_curApNameOnce = PTHREAD_ONCE_INIT;
+
+static void initCurApName(void)
+{
+	// Without a name from a launcher it is the basename of the executable, as observed on Mac OS X 10.14.4.
+	const char *name = getprogname();
+	if (!name)
+		return;
+
+	CFStringRef string = CFStringCreateWithCString(NULL, name, kCFStringEncodingUTF8);
+	if (!string)
+		string = CFStringCreateWithCString(NULL, name, kCFStringEncodingMacRoman);
+	if (!string)
+		return;
+
+	CFIndex length = 0;
+	CFStringGetBytes(string, CFRangeMake(0, CFStringGetLength(string)), kCFStringEncodingMacRoman,
+		'?', false, g_curApName + 1, sizeof(g_curApName) - 1, &length);
+	g_curApName[0] = (UInt8) length;
+	CFRelease(string);
+}
+
+static void setPascalName(StringPtr dest, size_t capacity, ConstStr255Param name)
+{
+	if (name)
+	{
+		size_t length = name[0] < capacity ? name[0] : capacity - 1;
+		memmove(dest + 1, name + 1, length);
+		dest[0] = (UInt8) length;
+	}
+}
+
+void LMSetBootDrive(SInt16 value) { g_bootDrive = value; }
+void LMSetIntlSpec(Ptr value) { g_intlSpecPtr = value; }
+
+StringPtr LMGetCurApName(void)
+{
+	pthread_once(&g_curApNameOnce, initCurApName);
+	return g_curApName;
+}
+
+void LMSetCurApName(ConstStr31Param curApNameValue)
+{
+	setPascalName(LMGetCurApName(), sizeof(g_curApName), curApNameValue);
+}
+
+StringPtr LMGetSysResName(void) { return g_sysResName; }
+void LMSetSysResName(ConstStr15Param sysResNameValue)
+{
+	setPascalName(g_sysResName, sizeof(g_sysResName), sysResNameValue);
+}
+
+StringPtr LMGetFinderName(void) { return g_finderName; }
+void LMSetFinderName(ConstStr15Param finderNameValue)
+{
+	setPascalName(g_finderName, sizeof(g_finderName), finderNameValue);
+}
+
+Ptr LMGetToolScratch(void) { return g_toolScratch; }
+void LMSetToolScratch(const void *toolScratchValue)
+{
+	if (toolScratchValue)
+		memmove(g_toolScratch, toolScratchValue, sizeof(g_toolScratch));
+}
+
+UniversalProcPtr LMGetLvl2DT(short vectorNumber)
+{
+	return (unsigned) vectorNumber < sizeof(g_lvl2DT) / sizeof(*g_lvl2DT) ? g_lvl2DT[vectorNumber] : NULL;
+}
+
+void LMSetLvl2DT(UniversalProcPtr Lvl2DTValue, short vectorNumber)
+{
+	if ((unsigned) vectorNumber < sizeof(g_lvl2DT) / sizeof(*g_lvl2DT))
+		g_lvl2DT[vectorNumber] = Lvl2DTValue;
+}
+
 // The other globals that Carbon's LowMem.h has accessors for and that nothing here reads: each keeps what was set. The first
 // values are those of a Mac OS 9 system at start where a public source gives one (OneOne, MinusOne, MinStack 1024, DefltStack
 // 8192); the rest are inferences, zero or NULL.

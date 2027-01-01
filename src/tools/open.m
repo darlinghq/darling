@@ -34,6 +34,18 @@
 
 static void usage(void);
 
+// Whether a name with a folder in it is the path of an application. An application of the classic Mac OS is a single file,
+// without the .app extension (Launch Services Programming Guide: a file of type 'APPL'), so it is asked what it is.
+static bool isApplicationPath(NSString* name)
+{
+	if ([name rangeOfString: @"/"].location == NSNotFound)
+		return false;
+
+	LSItemInfoRecord info;
+	NSURL* url = [NSURL fileURLWithPath: name];
+	return LSCopyItemInfoForURL((CFURLRef) url, kLSRequestBasicFlagsOnly, &info) == noErr && (info.flags & kLSItemInfoIsApplication);
+}
+
 int main(int argc, char *argv[])
 {
 	bool fresh = false;
@@ -221,6 +233,8 @@ int main(int argc, char *argv[])
 		// GUESS: that it also wins over a registered application of the same name.
 		if ([[name pathExtension] isEqualToString: @"app"] &&
 				[[NSFileManager defaultManager] fileExistsAtPath: name isDirectory: &isDirectory] && isDirectory)
+			appPath = [[NSURL fileURLWithPath: name] path];
+		else if (isApplicationPath(name))
 			appPath = [[NSURL fileURLWithPath: name] path];
 		else
 			appPath = [[NSWorkspace sharedWorkspace] fullPathForApplication: name];

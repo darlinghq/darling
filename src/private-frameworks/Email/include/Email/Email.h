@@ -664,6 +664,65 @@ EMAIL_EXPORT @interface EMThread : EMQueryingCollection @end
 @interface NSUserDefaults (EmailAdditions)
 /// The defaults that Mail and its helpers share.
 + (NSUserDefaults *)em_userDefaults;
+- (NSString *)displayNameForFlagColor:(NSUInteger)color;
+@end
+
+// Where Mail keeps its messages. GUESS: the directory and the names of the versions; PROVENANCE.md says why.
+@interface EMPersistenceLayoutManager (Paths)
++ (NSString *)baseMailDirectoryPath;
++ (NSString *)unresolvedBaseMailDirectoryPath;
++ (NSString *)nonContainerizedBaseMailDirectoryPath;
++ (NSURL *)persistenceInfoFile;
++ (NSString *)topLevelDirectoryNameForPersistenceLayoutVersion:(NSInteger)version;
+@end
+
+@interface EMNSUserDefaultsBoolObserver (Observing)
+- (instancetype)initWithUserDefaultKey:(NSString *)key keyRepresentsDisabled:(BOOL)disabled handler:(void (^)(NSString *key, BOOL enabled))handler;
+- (instancetype)initWithUserDefaults:(NSUserDefaults *)defaults keyPath:(NSString *)keyPath keyRepresentsDisabled:(BOOL)disabled handler:(void (^)(NSString *key, BOOL enabled))handler;
+@end
+
+@interface EMHideMyEmail (Compose)
++ (instancetype)sharedInstance;
+- (BOOL)isAvailable;
+@end
+
+@interface EMDaemonInterface (Startup)
+- (instancetype)initWithDirectConnectionToMaild;
+- (instancetype)initWithListenerEndpoint:(id)endpoint;
+- (void)checkInMailAppEndpoint:(id)endpoint;
+- (id)listenerEndpoint;
+- (EMVIPManager *)vipManager;
+- (EMMailboxRepository *)mailboxRepository;
+- (EMMessageRepository *)messageRepository;
+- (EMSenderRepository *)senderRepository;
+@end
+
+@interface EMRemoteContentURLSession (Compose)
+- (instancetype)initWithCache:(EMRemoteContentURLCache *)cache;
+- (EMRemoteContentURLCache *)cache;
+@end
+
+@interface EMRemoteContentURLSchemeHandler (Compose)
+- (instancetype)initWithSession:(EMRemoteContentURLSession *)session
+                   schemePrefix:(NSString *)schemePrefix
+                  allowProxying:(BOOL)allowProxying;
+- (EMRemoteContentURLSession *)session;
+- (NSString *)schemePrefix;
+- (BOOL)allowProxying;
+- (NSString *)remoteContentHTTPScheme;
+- (NSString *)remoteContentHTTPSScheme;
+- (void)setOnWebViewConfiguration:(id)configuration;
+- (void)webView:(id)webView startURLSchemeTask:(id)urlSchemeTask;
+- (void)webView:(id)webView stopURLSchemeTask:(id)urlSchemeTask;
+@end
+
+@interface EMWebViewScriptHandler (Compose)
++ (instancetype)addScriptHandlerForWebView:(id)webView
+                                       key:(NSString *)key
+                                   handler:(void (^)(id body))handler;
+- (NSString *)name;
+- (void (^)(id body))handler;
+- (void)userContentController:(id)userContentController didReceiveScriptMessage:(id)message;
 @end
 
 #endif

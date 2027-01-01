@@ -1,7 +1,7 @@
 /*
  This file is part of Darling.
 
- Copyright (C) 2025 Darling Developers
+ Copyright (C) 2025-2026 Darling Developers
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -18,18 +18,23 @@
 */
 
 #import <AVFAudio/AVAudioUnitDelay.h>
-#import "AVFAudioStub.h"
 
 @implementation AVAudioUnitDelay
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
-{
-    return AVAudioStubSignature(aSelector);
-}
+@synthesize delayTime = _delayTime;
+@synthesize feedback = _feedback;
+@synthesize lowPassCutoff = _lowPassCutoff;
+@synthesize wetDryMix = _wetDryMix;
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation
+- (instancetype)init
 {
-    NSLog(@"Stub called: %@ in %@", NSStringFromSelector([anInvocation selector]), [self class]);
+    if (!(self = [super init]))
+        return nil;
+    _delayTime = 1.0;
+    _feedback = 50.0f;
+    _lowPassCutoff = 15000.0f;
+    _wetDryMix = 100.0f;
+    return self;
 }
 
 @end

@@ -2,6 +2,7 @@
  This file is part of Darling.
 
  Copyright (C) 2017 Lubos Dolezel
+ Copyright (C) 2026 Darling Developers
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -17,8 +18,20 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <AVFoundation/AVMetadataItem.h>
 
-@interface AVMutableMetadataItem : NSObject
+NS_ASSUME_NONNULL_BEGIN
+
+@interface AVMutableMetadataItem : AVMetadataItem
+
++ (AVMutableMetadataItem *)metadataItem;
+
+@property (nonatomic, readwrite, copy, nullable) NSString *identifier;
+@property (nonatomic, readwrite, copy, nullable) AVMetadataKeySpace keySpace;
+@property (nonatomic, readwrite, copy, nullable) id<NSObject, NSCopying> key;
+@property (nonatomic, readwrite, copy, nullable) id<NSObject, NSCopying> value;
+@property (nonatomic, readwrite, copy, nullable) NSString *dataType;
 
 @end
+
+NS_ASSUME_NONNULL_END

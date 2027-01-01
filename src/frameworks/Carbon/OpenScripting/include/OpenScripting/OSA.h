@@ -205,6 +205,21 @@ typedef OSACreateAppleEventProcPtr OSACreateAppleEventUPP;
 typedef OSASendProcPtr OSASendUPP;
 typedef OSAActiveProcPtr OSAActiveUPP;
 
+#if !__LP64__
+OSACreateAppleEventUPP NewOSACreateAppleEventUPP(OSACreateAppleEventProcPtr userRoutine);
+OSASendUPP NewOSASendUPP(OSASendProcPtr userRoutine);
+OSAActiveUPP NewOSAActiveUPP(OSAActiveProcPtr userRoutine);
+void DisposeOSACreateAppleEventUPP(OSACreateAppleEventUPP userUPP);
+void DisposeOSASendUPP(OSASendUPP userUPP);
+void DisposeOSAActiveUPP(OSAActiveUPP userUPP);
+OSErr InvokeOSACreateAppleEventUPP(AEEventClass theAEEventClass, AEEventID theAEEventID,
+	const AEAddressDesc* target, short returnID, long transactionID, AppleEvent* result, long refCon,
+	OSACreateAppleEventUPP userUPP);
+OSErr InvokeOSASendUPP(const AppleEvent* theAppleEvent, AppleEvent* reply, AESendMode sendMode,
+	AESendPriority sendPriority, long timeOutInTicks, AEIdleUPP idleProc, AEFilterUPP filterProc, long refCon,
+	OSASendUPP userUPP);
+OSErr InvokeOSAActiveUPP(long refCon, OSAActiveUPP userUPP);
+#else
 // On Mac OS X a universal procedure pointer is the procedure itself.
 static inline OSACreateAppleEventUPP NewOSACreateAppleEventUPP(OSACreateAppleEventProcPtr userRoutine) { return userRoutine; }
 static inline OSASendUPP NewOSASendUPP(OSASendProcPtr userRoutine) { return userRoutine; }
@@ -225,6 +240,8 @@ static inline OSErr InvokeOSASendUPP(const AppleEvent* theAppleEvent, AppleEvent
 	return userUPP(theAppleEvent, reply, sendMode, sendPriority, timeOutInTicks, idleProc, filterProc, refCon);
 }
 static inline OSErr InvokeOSAActiveUPP(SRefCon refCon, OSAActiveUPP userUPP) { return userUPP(refCon); }
+
+#endif
 
 // script debugging (Mac OS X 10.0 to 10.4)
 typedef OSAID OSADebugSessionRef;

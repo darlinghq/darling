@@ -4,8 +4,11 @@
 (`powerpc-apple-darwin8-*`) and links it with Darling's own ld64. This directory builds that
 toolchain from source, so CI does not need a prebuilt one.
 
-Provenance: own scripts; GNU GCC and the cctools-port submodule (`src/external/cctools-port`) are
-the only inputs. No Apple code or binaries.
+GCC is built with one patch, `gcc-16.2.0-darwin32-r12.patch`: indirect calls set r12 to the address of the branch
+target, as Apple's 32-bit PowerPC ABI asks. The patch is under GCC's licence.
+
+Provenance: own scripts and patch (from the public Mac OS X ABI Function Call Guide); GNU GCC and the cctools-port
+submodule (`src/external/cctools-port`) are the only other inputs. No Apple code or binaries.
 
 ## Stages
 
@@ -47,7 +50,8 @@ with, because the SDK headers are written for clang.
 
 ## Pins
 
-- GCC: `versions.env` holds the version and both checksums.
+- GCC: `versions.env` holds the version, both checksums and the name of the patch. A new patch unpacks the sources again
+  and gets its own final build directory.
 - cctools-port: the superproject gitlink of `src/external/cctools-port`. `build.sh` refuses to run if the
   checkout is at another commit or has local modifications, so there is no second pin to forget.
 
@@ -63,7 +67,7 @@ corrupted or swapped mirror, not a compromised origin. CI checks the pinned hash
 verify the signature.
 
 To bump GCC, download the new tarball and its `.sig`, verify the signature against a keyring you trust,
-and put the new version and hashes in `versions.env`.
+and put the new version and hashes in `versions.env`, with the patch rebased to that version.
 
 ## Guards
 
@@ -79,5 +83,5 @@ cctools are built with host `-O2 -g0` to keep the build tree small (about 220 MB
 and the cctools-port pin; default the one the script is in). GCC bakes the prefix in, so a cached toolchain must
 be restored to the path it was built in.
 
-Host packages: `build-essential clang libbsd-dev uuid-dev libgmp-dev libmpfr-dev libmpc-dev curl xz-utils`
+Host packages: `build-essential patch clang libbsd-dev uuid-dev libgmp-dev libmpfr-dev libmpc-dev curl xz-utils`
 (cctools-port only builds with clang; GCC stage 1 uses the host gcc).

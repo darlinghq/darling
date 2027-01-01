@@ -61,7 +61,7 @@ static int make_file_of_sidecar(const char *path)
 	return 1;
 }
 
-int cfm_file_load(const char *path, const struct cfm_host *host, struct cfm_file *out, char *err, size_t cap)
+static int read_file(const char *path, const struct cfm_host *host, struct cfm_file *out, char *err, size_t cap, int allow_raw)
 {
 	struct stat st;
 	uint64_t size;
@@ -113,7 +113,7 @@ int cfm_file_load(const char *path, const struct cfm_host *host, struct cfm_file
 	close(fd);
 	data = region;
 	data_length = (size_t)size;
-	if (!macbinary_unwrap(&data, &data_length)) {
+	if (!macbinary_unwrap(&data, &data_length) && !allow_raw) {
 		out->regular = 1;
 		snprintf(err, cap, "neither a PEF container nor a MacBinary file");
 		if (host->unmap != NULL)
@@ -137,4 +137,14 @@ int cfm_file_load(const char *path, const struct cfm_host *host, struct cfm_file
 fail:
 	close(fd);
 	return 0;
+}
+
+int cfm_file_load(const char *path, const struct cfm_host *host, struct cfm_file *out, char *err, size_t cap)
+{
+	return read_file(path, host, out, err, cap, 0);
+}
+
+int cfm_file_load_application(const char *path, const struct cfm_host *host, struct cfm_file *out, char *err, size_t cap)
+{
+	return read_file(path, host, out, err, cap, 1);
 }

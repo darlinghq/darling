@@ -43,18 +43,32 @@ struct HIMenuItemInfo
 	MenuRef submenu;
 	UInt32 indent;
 	UInt8 style;
+	SInt16 iconID;          // SetItemIcon()
+	UInt8 iconType;         // SetMenuItemIconHandle()
+	Handle icon;
+	UInt8 formCode;         // $1C to $1F in the place of the command key (SetItemCmd), or 0
 };
 
+UInt8 _HIMenuItemFormCode(MenuRef menu, MenuItemIndex index);
 CFTypeID _HIMenuGetTypeID(void);
 // Pascal text of items in the item's text encoding (the 32-bit calls SetMenuItemText and GetMenuItemText)
 void _HIMenuItemSetPascalText(MenuRef menu, MenuItemIndex index, ConstStr255Param text);
 void _HIMenuItemGetPascalText(MenuRef menu, MenuItemIndex index, Str255 text);
+#if !__LP64__
+struct OpaqueControlRef* _HIMenuContentView(MenuRef menu);
+void _HISetMenuContentView(MenuRef menu, struct OpaqueControlRef* view);
+void _HIClearMenuViewOwner(struct OpaqueControlRef* view);
+#endif
 bool _HIIsMenu(MenuRef menu);
 void _HILockMenus(void);
 void _HIUnlockMenus(void);
 ItemCount _HIMenuItemCount(MenuRef menu);
+void _HIMenuStandardSize(MenuRef menu, SInt16* width, SInt16* height);
 void _HIMenuGetItem(MenuRef menu, MenuItemIndex index, struct HIMenuItemInfo* info);
 CFStringRef _HIMenuTitle(MenuRef menu);
+// The title's width that _HIClassicScreenSetMenuTitleWidth() has set, or 0, and the place of the first title
+SInt16 _HIMenuClassicTitleWidth(MenuRef menu);
+SInt16 _HIClassicScreenMenuBarStart(void);
 Boolean _HIMenuIsEnabled(MenuRef menu);
 MenuAttributes _HIMenuAttributes(MenuRef menu);
 void _HISetMenuID(MenuRef menu, MenuID menuID);
@@ -121,12 +135,19 @@ void _HIMenuStripsChanged(void);
 // The application became the active one: it owns the menu bar from now on
 void _HIMenuBarActivated(void);
 void _HIMenuChanged(MenuRef menu);
+#if !__LP64__
+void _HIRedrawTrackingMenu(MenuRef menu);
+#endif
 // The menu is a Window menu: the list of the application's windows is kept at the end of it (or after the
 // list markers of the standard Window menu), made when the menu opens
 void _HIMenuMakeWindowMenu(MenuRef menu);
 
 #ifdef __cplusplus
 }
+#endif
+
+#if !__LP64__
+enum { kHIMenuBalloonCreator = 'DrHM', kHIMenuBalloonStatesTag = 'blns' };
 #endif
 
 #endif

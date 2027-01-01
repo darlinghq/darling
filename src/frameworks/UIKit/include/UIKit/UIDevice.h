@@ -36,10 +36,10 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-extern NSNotificationName const UIDeviceOrientationDidChangeNotification;
-extern NSNotificationName const UIDeviceBatteryStateDidChangeNotification;
-extern NSNotificationName const UIDeviceBatteryLevelDidChangeNotification;
-extern NSNotificationName const UIDeviceProximityStateDidChangeNotification;
+extern NSNotificationName const UIDeviceOrientationDidChangeNotification NS_SWIFT_NAME(UIDevice.orientationDidChangeNotification);
+extern NSNotificationName const UIDeviceBatteryStateDidChangeNotification NS_SWIFT_NAME(UIDevice.batteryStateDidChangeNotification);
+extern NSNotificationName const UIDeviceBatteryLevelDidChangeNotification NS_SWIFT_NAME(UIDevice.batteryLevelDidChangeNotification);
+extern NSNotificationName const UIDeviceProximityStateDidChangeNotification NS_SWIFT_NAME(UIDevice.proximityStateDidChangeNotification);
 
 typedef NS_ENUM(NSInteger, UIDeviceOrientation) {
     UIDeviceOrientationUnknown,
@@ -99,7 +99,7 @@ typedef NS_OPTIONS(NSUInteger, UIInterfaceOrientationMask) {
 @package
     NSInteger _uiOrientationGenerators;
 }
-+ (UIDevice *)currentDevice;
+@property (class, nonatomic, readonly) UIDevice *currentDevice;
 
 @property(nonatomic, readonly, strong) NSString *name;
 @property(nonatomic, readonly, strong) NSString *systemVersion;

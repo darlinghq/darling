@@ -194,69 +194,51 @@ static int ssyev_jacobi(int n, double *m, double *v)
     return 1;
 }
 
-void ssyev_(const char *jobz, const char *uplo, const int *n,
-            float *a, const int *lda, float *w,
-            float *work, const int *lwork, int *info)
+static int syev_validate(const char *jobz, const char *uplo, const int *n,
+                         const int *lda, const int *lwork,
+                         char *jz_out, char *u_out, int *nv_out, int64_t *min_lwork_out)
 {
-    if (!info)
-        return;
-    *info = 0;
     char jz = jobz ? (char)toupper((unsigned char)*jobz) : '\0';
     char u = norm_uplo(uplo);
     int nv = n ? *n : -1;
     int min_ld = nv > 1 ? nv : 1;
-    int min_lwork = nv > 0 ? 3 * nv - 1 : 1;
-    if (jz != 'N' && jz != 'V') *info = -1;
-    else if (!u) *info = -2;
-    else if (nv < 0) *info = -3;
-    else if (!lda || *lda < min_ld) *info = -5;
-    else if (!lwork || (*lwork != -1 && *lwork < min_lwork)) *info = -8;
-    if (*info != 0)
-        return;
-    if (!work) { *info = -7; return; }
-    if (*lwork == -1) { work[0] = (float)min_lwork; return; }
-    if (nv == 0) { work[0] = 1.0f; return; }
-    if (!a) { *info = -4; return; }
-    if (!w) { *info = -6; return; }
-    if (nv == 1) {
-        if (!isfinite(a[0])) { *info = 1; return; }
-        w[0] = a[0];
-        if (jz == 'V') a[0] = 1.0f;
-        work[0] = (float)min_lwork;
-        return;
-    }
+    int64_t min_lwork = nv > 0 ? 3LL * (int64_t)nv - 1 : 1;
+    if (jz != 'N' && jz != 'V') return -1;
+    if (!u) return -2;
+    if (nv < 0) return -3;
+    if (!lda || *lda < min_ld) return -5;
+    if (!lwork || (*lwork != -1 && (int64_t)*lwork < min_lwork)) return -8;
+    *jz_out = jz;
+    *u_out = u;
+    *nv_out = nv;
+    *min_lwork_out = min_lwork;
+    return 0;
+}
 
-    int wantz = (jz == 'V');
+static double *syev_alloc_buffers(int nv, int wantz, double **v_out)
+{
     size_t mult = wantz ? 2u : 1u;
     size_t max_d = SIZE_MAX / sizeof(double);
-    if ((size_t)nv > max_d / (mult * (size_t)nv)) {
-        *info = -7;
-        return;
-    }
+    if ((size_t)nv > max_d / (mult * (size_t)nv))
+        return NULL;
     size_t nn = (size_t)nv * (size_t)nv;
     double *m = (double *)malloc(mult * nn * sizeof(double));
-    if (!m) { *info = -7; return; }
+    if (!m)
+        return NULL;
     double *v = wantz ? (m + nn) : NULL;
-
-    int ldav = *lda;
-    for (int j = 0; j < nv; ++j) {
-        for (int i = 0; i <= j; ++i) {
-            double val = (u == 'U') ? (double)a[idx2(i, j, ldav)] : (double)a[idx2(j, i, ldav)];
-            if (!isfinite(val)) { free(m); *info = 1; return; }
-            m[idx2(i, j, nv)] = val;
-            m[idx2(j, i, nv)] = val;
-        }
-    }
     if (v) {
         for (int j = 0; j < nv; ++j)
             for (int i = 0; i < nv; ++i)
                 v[idx2(i, j, nv)] = (i == j) ? 1.0 : 0.0;
     }
-    if (ssyev_jacobi(nv, m, v) != 0) {
-        free(m);
-        *info = 1;
-        return;
-    }
+    *v_out = v;
+    return m;
+}
+
+static int syev_solve_sorted(int nv, double *m, double *v)
+{
+    if (ssyev_jacobi(nv, m, v) != 0)
+        return 1;
     for (int i = 0; i < nv - 1; ++i) {
         int min_idx = i;
         for (int k = i + 1; k < nv; ++k) {
@@ -275,6 +257,52 @@ void ssyev_(const char *jobz, const char *uplo, const int *n,
                 }
             }
         }
+    }
+    return 0;
+}
+
+void ssyev_(const char *jobz, const char *uplo, const int *n,
+            float *a, const int *lda, float *w,
+            float *work, const int *lwork, int *info)
+{
+    if (!info)
+        return;
+    char jz = '\0', u = '\0';
+    int nv = 0;
+    int64_t min_lwork = 1;
+    *info = syev_validate(jobz, uplo, n, lda, lwork, &jz, &u, &nv, &min_lwork);
+    if (*info != 0)
+        return;
+    if (!work) { *info = -7; return; }
+    if (*lwork == -1) { work[0] = (float)min_lwork; return; }
+    if (nv == 0) { work[0] = 1.0f; return; }
+    if (!a) { *info = -4; return; }
+    if (!w) { *info = -6; return; }
+    if (nv == 1) {
+        if (!isfinite(a[0])) { *info = 1; return; }
+        w[0] = a[0];
+        if (jz == 'V') a[0] = 1.0f;
+        work[0] = (float)min_lwork;
+        return;
+    }
+
+    double *v = NULL;
+    double *m = syev_alloc_buffers(nv, jz == 'V', &v);
+    if (!m) { *info = -7; return; }
+
+    int ldav = *lda;
+    for (int j = 0; j < nv; ++j) {
+        for (int i = 0; i <= j; ++i) {
+            double val = (u == 'U') ? (double)a[idx2(i, j, ldav)] : (double)a[idx2(j, i, ldav)];
+            if (!isfinite(val)) { free(m); *info = 1; return; }
+            m[idx2(i, j, nv)] = val;
+            m[idx2(j, i, nv)] = val;
+        }
+    }
+    if (syev_solve_sorted(nv, m, v) != 0) {
+        free(m);
+        *info = 1;
+        return;
     }
     for (int i = 0; i < nv; ++i)
         w[i] = (float)m[idx2(i, i, nv)];
@@ -303,4 +331,76 @@ void ssyev_newlapack(const char *jobz, const char *uplo, const int *n,
                      float *work, const int *lwork, int *info)
 {
     ssyev_(jobz, uplo, n, a, lda, w, work, lwork, info);
+}
+
+void dsyev_(const char *jobz, const char *uplo, const int *n,
+            double *a, const int *lda, double *w,
+            double *work, const int *lwork, int *info)
+{
+    if (!info)
+        return;
+    char jz = '\0', u = '\0';
+    int nv = 0;
+    int64_t min_lwork = 1;
+    *info = syev_validate(jobz, uplo, n, lda, lwork, &jz, &u, &nv, &min_lwork);
+    if (*info != 0)
+        return;
+    if (!work) { *info = -7; return; }
+    if (*lwork == -1) { work[0] = (double)min_lwork; return; }
+    if (nv == 0) { work[0] = 1.0; return; }
+    if (!a) { *info = -4; return; }
+    if (!w) { *info = -6; return; }
+    if (nv == 1) {
+        if (!isfinite(a[0])) { *info = 1; return; }
+        w[0] = a[0];
+        if (jz == 'V') a[0] = 1.0;
+        work[0] = (double)min_lwork;
+        return;
+    }
+
+    double *v = NULL;
+    double *m = syev_alloc_buffers(nv, jz == 'V', &v);
+    if (!m) { *info = -7; return; }
+
+    int ldav = *lda;
+    for (int j = 0; j < nv; ++j) {
+        for (int i = 0; i <= j; ++i) {
+            double val = (u == 'U') ? a[idx2(i, j, ldav)] : a[idx2(j, i, ldav)];
+            if (!isfinite(val)) { free(m); *info = 1; return; }
+            m[idx2(i, j, nv)] = val;
+            m[idx2(j, i, nv)] = val;
+        }
+    }
+    if (syev_solve_sorted(nv, m, v) != 0) {
+        free(m);
+        *info = 1;
+        return;
+    }
+    for (int i = 0; i < nv; ++i)
+        w[i] = m[idx2(i, i, nv)];
+    if (v) {
+        for (int j = 0; j < nv; ++j)
+            for (int i = 0; i < nv; ++i)
+                a[idx2(i, j, ldav)] = v[idx2(i, j, nv)];
+    }
+    work[0] = (double)min_lwork;
+    free(m);
+}
+
+void dsyev(const char *jobz, const char *uplo, const int *n,
+           double *a, const int *lda, double *w,
+           double *work, const int *lwork, int *info)
+{
+    dsyev_(jobz, uplo, n, a, lda, w, work, lwork, info);
+}
+
+void dsyev_newlapack(const char *jobz, const char *uplo, const int *n,
+                     double *a, const int *lda, double *w,
+                     double *work, const int *lwork, int *info)
+    __asm__("_dsyev$NEWLAPACK");
+void dsyev_newlapack(const char *jobz, const char *uplo, const int *n,
+                     double *a, const int *lda, double *w,
+                     double *work, const int *lwork, int *info)
+{
+    dsyev_(jobz, uplo, n, a, lda, w, work, lwork, info);
 }

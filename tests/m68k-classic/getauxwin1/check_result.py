@@ -33,8 +33,8 @@ else:
         bad.append("awCTable of the default record is NIL")
     else:
         seed, flags, size = struct.unpack(">LHH", table[:8])
-        if size != 4:
-            bad.append("the color table has ctSize %d, not 4 (five entries)" % size)
+        if size != 12:
+            bad.append("the color table has ctSize %d, not 12 (13 entries)" % size)
         for i in range(5):
             value, r, g, b = struct.unpack(">HHHH", table[8 + 8 * i:16 + 8 * i])
             if value != i or not (r == g == b):

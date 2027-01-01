@@ -27,8 +27,8 @@
 NS_ASSUME_NONNULL_BEGIN
 
 // Only part of the class. Members that are missing are forwarded to the stub:
-// they return 0, or garbage for floating-point and struct results. Nothing is
-// drawn, the image included.
+// they return 0, or garbage for floating-point and struct results. The view
+// draws its image; there are no callouts.
 @interface MKAnnotationView : MKPlatformView
 {
 @private
@@ -38,6 +38,8 @@ NS_ASSUME_NONNULL_BEGIN
     CGPoint _centerOffset;
     CGPoint _calloutOffset;
     BOOL _enabled;
+    BOOL _selected;
+    BOOL _canShowCallout;
 }
 
 - (instancetype)initWithAnnotation:(nullable id<MKAnnotation>)annotation reuseIdentifier:(nullable NSString *)reuseIdentifier;
@@ -45,10 +47,17 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, strong, nullable) id<MKAnnotation> annotation;
 @property (nonatomic, readonly, nullable) NSString *reuseIdentifier;
 @property (nonatomic, getter=isEnabled) BOOL enabled;
+@property (nonatomic, getter=isSelected) BOOL selected;
+@property (nonatomic) BOOL canShowCallout;
 // Setting an image gives the view's frame its size.
 @property (nonatomic, strong, nullable) MKPlatformImage *image;
 @property (nonatomic) CGPoint centerOffset;
 @property (nonatomic) CGPoint calloutOffset;
+
+// The map view calls it when the selection changes.
+- (void)setSelected:(BOOL)selected animated:(BOOL)animated;
+// The map view calls it before it gives the view to another annotation.
+- (void)prepareForReuse;
 
 @end
 

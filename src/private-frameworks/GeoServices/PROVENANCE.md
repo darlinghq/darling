@@ -7,6 +7,7 @@ FindMy, Journal and Weather). Behavior was observed with `dlsym`, public types a
 | Fact | Status |
 |---|---|
 | Superclasses of the 327 classes, text of the strings with a measured value | measured, [run 52032006205](https://github.com/cristim/darling/actions/runs/52032006205) |
+| `GEOAnalyticsPipelineStateData`, which GeoAnalytics uses, is in GeoServices and derives from `PBCodable` | measured, [run 52040297212](https://github.com/cristim/darling/actions/runs/52040297212) |
 | Results of the functions in `GEOFunctions.m` | measured with chosen arguments, [run 52033251281](https://github.com/cristim/darling/actions/runs/52033251281), [run 52034123687](https://github.com/cristim/darling/actions/runs/52034123687), [run 52034988814](https://github.com/cristim/darling/actions/runs/52034988814), [run 52035198378](https://github.com/cristim/darling/actions/runs/52035198378); the cases in `tests/src/geoservices.m` again in [run 52052864306](https://github.com/cristim/darling/actions/runs/52052864306). The logs of the first runs were deleted, because they also held texts of macOS |
 | Texts for errors, results of requests and unknown kinds of requests | Darling's own wording. Only which numbers have a text of their own was taken from macOS, [run 52052864306](https://github.com/cristim/darling/actions/runs/52052864306) |
 | Their formulas and constants (sphere of 6367 km, meters per degree, 2^28 map points) | inferred: common formulas, chosen because they give the measured numbers |
@@ -25,5 +26,5 @@ FindMy, Journal and Weather). Behavior was observed with `dlsym`, public types a
 | Methods of the classes | unknown, they are stubs that log every message that their superclass does not have |
 | Fields of the protocol buffer messages | unknown: a message with content cannot be read (nil), writing logs that the fields are missing |
 | Functions in `GEOStubs.m` | unknown, they log the call and return 0, nil or no place; features are off. The return types are guesses from the names |
-| Five Swift names (`runWithTimeout`, `GEOCategoryTaxonomyMapper`) | missing |
+| Five Swift names (`runWithTimeout`, `GEOCategoryTaxonomyMapper`) | names from import records; implementations are guesses (no Apple binary or header inspected) |
 | Dylib versions `1.0.0`, 64-bit only | guess |

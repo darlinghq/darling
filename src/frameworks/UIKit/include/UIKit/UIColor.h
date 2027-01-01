@@ -54,7 +54,7 @@
 @property (nonatomic, readonly) CGFloat blueComponent;
 @property (nonatomic, readonly) CGFloat alphaComponent;
 
-@property (nonatomic, readonly) CGColorRef CGColor;
+@property (nonatomic, readonly, nonnull) CGColorRef CGColor;
 
 - (BOOL)getRed:(CGFloat *)red green:(CGFloat *)green blue:(CGFloat *)blue alpha:(CGFloat *)alpha;
 - (BOOL)getWhite:(CGFloat *)white alpha:(CGFloat *)alpha;

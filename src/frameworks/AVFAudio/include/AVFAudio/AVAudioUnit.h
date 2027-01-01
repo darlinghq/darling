@@ -20,9 +20,34 @@
 #ifndef AVFAUDIO_AVAUDIOUNIT_H
 #define AVFAUDIO_AVAUDIOUNIT_H
 
+#import <AudioToolbox/AudioToolbox.h>
 #import <AVFAudio/AVAudioNode.h>
 
+@class AUAudioUnit;
+
 @interface AVAudioUnit : AVAudioNode
+{
+@private
+    AUAudioUnit *_auAudioUnit;
+    AudioComponentDescription _desc;
+    AudioUnit _audioUnit;
+    NSString *_name;
+    NSString *_manufacturerName;
+    NSUInteger _version;
+}
+
++ (void)instantiateWithComponentDescription:(AudioComponentDescription)audioComponentDescription
+                                    options:(AudioComponentInstantiationOptions)options
+                          completionHandler:(void (^)(__kindof AVAudioUnit * _Nullable audioUnit, NSError * _Nullable error))completionHandler;
+
+@property (nonatomic, readonly) AudioComponentDescription audioComponentDescription;
+@property (nonatomic, readonly) AudioUnit audioUnit;
+@property (nonatomic, readonly) AUAudioUnit *AUAudioUnit;
+@property (nonatomic, readonly) NSString *name;
+@property (nonatomic, readonly) NSString *manufacturerName;
+@property (nonatomic, readonly) NSUInteger version;
+
+- (BOOL)loadAudioUnitPresetAtURL:(NSURL *)url error:(NSError **)outError;
 
 @end
 

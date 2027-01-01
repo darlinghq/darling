@@ -19,6 +19,8 @@
 
 #include <Foundation/Foundation.h>
 
+API_AVAILABLE(macos(10.12), ios(18.4))
 @interface WKOpenPanelParameters : NSObject
-
+@property (nonatomic, readonly) BOOL allowsMultipleSelection;
+@property (nonatomic, readonly) BOOL allowsDirectories API_AVAILABLE(macos(10.13.4), ios(18.4), visionos(2.4));
 @end

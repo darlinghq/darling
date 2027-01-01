@@ -53,12 +53,14 @@ const CFStringRef kCVImageBufferContentLightLevelInfoKey = CFSTR("ContentLightLe
 const CFStringRef kCVImageBufferMasteringDisplayColorVolumeKey = CFSTR("MasteringDisplayColorVolume");
 const CFStringRef kCVPixelBufferPoolAllocationThresholdKey = CFSTR("BufferPoolAllocationThreshold");
 
-const CFStringRef kCVPixelBufferIOSurfacePropertiesKey = CFSTR("IOSurfaceProperties");
 const CFStringRef kCVPixelBufferOpenGLCompatibilityKey = CFSTR("OpenGLCompatibility");
 const CFStringRef kCVPixelBufferPixelFormatTypeKey = CFSTR("PixelFormatType");
 const CFStringRef kCVPixelBufferCGBitmapContextCompatibilityKey = CFSTR("CGBitmapContextCompatibility");
 const CFStringRef kCVPixelBufferCGImageCompatibilityKey = CFSTR("CGImageCompatibility");
+#if !defined(__ppc__)
+const CFStringRef kCVPixelBufferIOSurfacePropertiesKey = CFSTR("IOSurfaceProperties");
 const CFStringRef kCVPixelBufferMetalCompatibilityKey = CFSTR("MetalCompatibility");
+#endif
 const CFStringRef kCVPixelBufferBytesPerRowAlignmentKey = CFSTR("BytesPerRowAlignment");
 // The attribute that names the alignment of the planes of a planar buffer. The value of the string follows the
 // neighbouring alignment key (inference: the public header documents only the constant's name); the attribute is
@@ -72,8 +74,10 @@ const CFStringRef kCVPixelFormatComponentRange = CFSTR("ComponentRange");
 const CFStringRef kCVPixelFormatComponentRange_VideoRange = CFSTR("VideoRange");
 const CFStringRef kCVPixelFormatComponentRange_FullRange = CFSTR("FullRange");
 const CFStringRef kCVPixelFormatComponentRange_WideRange = CFSTR("WideRange");
+#if !defined(__ppc__)
 const CFStringRef kCVPixelBufferIOSurfaceOpenGLTextureCompatibilityKey = CFSTR("IOSurfaceOpenGLTextureCompatibility");
 const CFStringRef kCVOpenGLESTextureCacheMaximumTextureAgeKey = CFSTR("MaximumTextureAge");
+#endif
 const CFStringRef kCVPixelBufferPoolMaximumBufferAgeKey = CFSTR("MaximumBufferAge");
 const CFStringRef kCVPixelBufferPoolMinimumBufferCountKey = CFSTR("MinimumBufferCount");
 
@@ -123,7 +127,9 @@ const CFStringRef kCVImageBufferDisplayMaskRectangleStereoRightKey = CFSTR("Disp
 // CVPixelBuffer.h
 const CFStringRef kCVPixelBufferExtendedPixelsLeftKey = CFSTR("ExtendedPixelsLeft");
 const CFStringRef kCVPixelBufferExtendedPixelsTopKey = CFSTR("ExtendedPixelsTop");
+#if !defined(__ppc__)
 const CFStringRef kCVPixelBufferIOSurfacePurgeableKey = CFSTR("IOSurfacePurgeable");
+#endif
 const CFStringRef kCVPixelBufferMemoryAllocatorKey = CFSTR("MemoryAllocator");
 const CFStringRef kCVPixelBufferProResRAWKey_BlackLevel = CFSTR("ProResRAW_BlackLevel");
 const CFStringRef kCVPixelBufferProResRAWKey_ColorMatrix = CFSTR("ProResRAW_ColorMatrix");
@@ -138,7 +144,9 @@ const CFStringRef kCVPixelBufferProResRAWKey_WhiteLevel = CFSTR("ProResRAW_White
 const CFStringRef kCVPixelBufferVersatileBayerKey_BayerPattern = CFSTR("ProResRAW_BayerPattern");
 
 // CVPixelBufferIOSurface.h
+#if !defined(__ppc__)
 const CFStringRef kCVPixelBufferIOSurfaceCoreAnimationCompatibilityKey = CFSTR("IOSurfaceCoreAnimationCompatibility");
+#endif
 
 // CVPixelFormatDescription.h
 const CFStringRef kCVPixelFormatBitsPerBlock = CFSTR("BitsPerBlock");
@@ -163,10 +171,17 @@ const CFStringRef kCVPixelFormatFourCC = CFSTR("FourCC");
 const CFStringRef kCVPixelFormatHorizontalSubsampling = CFSTR("HorizontalSubsampling");
 const CFStringRef kCVPixelFormatName = CFSTR("Name");
 const CFStringRef kCVPixelFormatOpenGLCompatibility = CFSTR("OpenGLCompatibility");
+#if !defined(__ppc__)
 const CFStringRef kCVPixelFormatOpenGLESCompatibility = CFSTR("OpenGLESCompatibility");
+#endif
 const CFStringRef kCVPixelFormatOpenGLFormat = CFSTR("OpenGLFormat");
 const CFStringRef kCVPixelFormatOpenGLInternalFormat = CFSTR("OpenGLInternalFormat");
 const CFStringRef kCVPixelFormatOpenGLType = CFSTR("OpenGLType");
 const CFStringRef kCVPixelFormatPlanes = CFSTR("Planes");
 const CFStringRef kCVPixelFormatQDCompatibility = CFSTR("QDCompatibility");
 const CFStringRef kCVPixelFormatVerticalSubsampling = CFSTR("VerticalSubsampling");
+
+// Private pixel-buffer pool scan option keys, with the texts of macOS 26.7.3;
+// nothing in Darling reads them yet.
+const CFStringRef kCVPixelBufferPoolScanFreeIOSurfaces = CFSTR("ScanFreeIOSurfaces");
+const CFStringRef kCVPixelBufferPoolScanUsedIOSurfaces = CFSTR("ScanUsedIOSurfaces");

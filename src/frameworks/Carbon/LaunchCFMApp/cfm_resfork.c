@@ -209,6 +209,13 @@ enum cfm_resfork_status cfm_resfork_open(const char *path, const struct cfm_file
 
 	if (host->open_resource_file == NULL)
 		return CFM_RESFORK_NONE;
+	if (file != NULL && file->unpacked) {
+		/* opened as the file it stands for, so that what the program writes in it is kept */
+		status = host->open_resource_file(host->ctx, path, 2, err, cap);
+		if (status == CFM_RESFORK_OPENED)
+			stand_for_application(path, host);
+		return status;
+	}
 	if (file != NULL && file->fork != NULL) {
 		status = open_bytes(file->fork, file->fork_length, "the file", host, err, cap);
 		if (status == CFM_RESFORK_OPENED)

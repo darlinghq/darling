@@ -58,11 +58,25 @@ int darling_screen_capture_permitted(void);
 int darling_screen_capture_request_access(void);
 
 /* Opens a stream for the display whose compositor-space rectangle best matches
- * x/y/width/height. Zero dimensions or an unknown rectangle mean "any". */
+ * x/y/width/height. Zero dimensions mean "any". With only_display the rectangle
+ * is the one display there is, and a stream is used wherever the portal puts it;
+ * so it is when the portal tells the position of no stream, where one with the
+ * size of the display comes first. Otherwise the stream must be where the portal
+ * says the display is, and -ENODATA says that the user shared no such stream. */
+int darling_screen_capture_open_display(int32_t x, int32_t y, uint32_t width, uint32_t height,
+	int only_display, int show_cursor, int allow_hdr,
+	const struct darling_screen_capture_callbacks* callbacks,
+	void* user_data, struct darling_screen_capture_stream** out);
+/* The same for a caller that knows of one display only. */
 int darling_screen_capture_open(int32_t x, int32_t y, uint32_t width, uint32_t height,
 	int show_cursor, int allow_hdr,
 	const struct darling_screen_capture_callbacks* callbacks,
 	void* user_data, struct darling_screen_capture_stream** out);
+/* What the portal told about the place of the stream's picture, in the compositor's logical units: it may be more than
+ * the display that was asked for. Returns non-zero when it told the position, else x and y are 0. A size that it did not
+ * tell is 0. */
+int darling_screen_capture_place(const struct darling_screen_capture_stream* stream, int32_t* x, int32_t* y,
+	uint32_t* width, uint32_t* height);
 int darling_screen_capture_start(struct darling_screen_capture_stream* stream, int active);
 int darling_screen_capture_wait(struct darling_screen_capture_stream* stream, int timeout_ms);
 struct darling_pw_stream* darling_screen_capture_pipe(struct darling_screen_capture_stream* stream);

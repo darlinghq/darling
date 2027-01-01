@@ -24,6 +24,7 @@
 
 #include <CoreMedia/CoreMedia.h>
 #include <CoreVideo/CoreVideo.h>
+#include <limits.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -449,6 +450,128 @@ static void test_copy_with_new_timing(void)
 	CFRelease(block);
 }
 
+// a range of samples refers to the same bytes and starts at the time of its first sample
+// The errors, the empty range and the planar copy are as observed on macOS 26.7.3 through the public API.
+static void test_copy_for_range(void)
+{
+	CMBlockBufferRef block = blockOf(interleaved, 16);
+	CMFormatDescriptionRef format = stereo(false, kAudioFormatLinearPCM), planarFormat = stereo(true, kAudioFormatLinearPCM);
+	size_t frameSize = 4;
+	CMSampleBufferRef sbuf = NULL, copy = NULL, none = NULL;
+	CHECK(CMSampleBufferCreate(NULL, block, true, NULL, NULL, format, 4, 1, &audioTiming, 1, &frameSize, &sbuf) == noErr);
+	CHECK(CMSampleBufferCopySampleBufferForRange(NULL, sbuf, CFRangeMake(1, 2), &copy) == noErr);
+	CHECK(CMSampleBufferGetNumSamples(copy) == 2 && CMSampleBufferGetPresentationTimeStamp(copy).value == 1);
+	CHECK(CMSampleBufferDataIsReady(copy));
+#ifdef DARLING
+	// a ready copy does not hold on to its original
+	CHECK(CFGetRetainCount(sbuf) == 1);
+#endif
+	int16_t bytes[4] = { 0 };
+	CMBlockBufferRef data = CMSampleBufferGetDataBuffer(copy);
+	CHECK(CMBlockBufferGetDataLength(data) == 8 && CMBlockBufferCopyDataBytes(data, 0, 8, bytes) == noErr);
+	CHECK(memcmp(bytes, interleaved + 2, 8) == 0);
+	CHECK(CMSampleBufferCopySampleBufferForRange(NULL, sbuf, CFRangeMake(3, 2), &none)
+		== kCMSampleBufferError_SampleIndexOutOfRange && none == NULL);
+	CHECK(CMSampleBufferCopySampleBufferForRange(NULL, sbuf, CFRangeMake(4, 0), &none)
+		== kCMSampleBufferError_SampleIndexOutOfRange && none == NULL);
+	CHECK(CMSampleBufferCopySampleBufferForRange(NULL, sbuf, CFRangeMake(1, 0), &none) == noErr);
+	CHECK(none != NULL && CMSampleBufferGetNumSamples(none) == 0 && CMSampleBufferGetDataBuffer(none) == NULL);
+	if (none != NULL)
+		CFRelease(none);
+	none = NULL;
+	CHECK(CMSampleBufferCopySampleBufferForRange(NULL, NULL, CFRangeMake(0, 1), &none)
+		== kCMSampleBufferError_RequiredParameterMissing);
+	CFRelease(copy);
+	// no attachments here, so that a range let through shows as a failed check
+	const CFRange outside[3] = { { -1, 2 }, { 1, -1 }, { 1, LONG_MAX } };
+	for (int i = 0; i < 3; i++)
+		CHECK(CMSampleBufferCopySampleBufferForRange(NULL, sbuf, outside[i], &none)
+			== kCMSampleBufferError_SampleIndexOutOfRange && none == NULL);
+	CFRelease(sbuf);
+	// the copy of a buffer that is not ready follows it
+	CHECK(CMSampleBufferCreate(NULL, block, false, NULL, NULL, format, 4, 1, &audioTiming, 1, &frameSize, &sbuf) == noErr);
+	CHECK(CMSampleBufferCopySampleBufferForRange(NULL, sbuf, CFRangeMake(1, 2), &copy) == noErr);
+	CHECK(!CMSampleBufferDataIsReady(copy));
+	CHECK(CMSampleBufferSetDataReady(sbuf) == noErr && CMSampleBufferDataIsReady(copy));
+	CFRelease(copy);
+	CFRelease(sbuf);
+	sbuf = NULL;
+	CHECK(CMSampleBufferCreate(NULL, block, true, NULL, NULL, planarFormat, 4, 1, &audioTiming, 1, &frameSize, &sbuf) == noErr);
+	CHECK(CMSampleBufferCopySampleBufferForRange(NULL, sbuf, CFRangeMake(1, 2), &copy) == noErr);
+	CHECK(CMSampleBufferGetNumSamples(copy) == 2);
+	CFRelease(copy);
+	CFRelease(sbuf);
+	CFRelease(planarFormat);
+	CFRelease(format);
+	CFRelease(block);
+}
+
+// the samples of the range (2, 2) of the buffer below, one at a time
+static OSStatus checkRangeSample(CMSampleBufferRef sample, CMItemCount index, void *count)
+{
+	int number = (int)index + 3;
+	CHECK(CMSampleBufferGetTotalSampleSize(sample) == 2 * number);
+	CHECK(CMSampleBufferGetPresentationTimeStamp(sample).value == 100 * number);
+	CHECK(CMSampleBufferGetDecodeTimeStamp(sample).value == 10 * number);
+	CHECK(CMSampleBufferGetDuration(sample).value == number);
+	++*(int *)count;
+	return noErr;
+}
+
+// four samples that differ in size and timing, with a mark on the third
+static void test_copy_for_range_entries(void)
+{
+	uint8_t source[20], bytes[14] = { 0 };
+	for (int i = 0; i < 20; i++)
+		source[i] = i;
+	CMBlockBufferRef block = blockOf(source, 20);
+	static const size_t sizes[4] = { 2, 4, 6, 8 };
+	CMSampleTimingInfo timings[4];
+	for (int i = 0; i < 4; i++)
+		timings[i] = (CMSampleTimingInfo){ CMTimeMake(i + 1, 1000), CMTimeMake(100 * (i + 1), 1000),
+			CMTimeMake(10 * (i + 1), 1000) };
+	CMSampleBufferRef sbuf = NULL, copy = NULL;
+	CHECK(CMSampleBufferCreate(NULL, block, true, NULL, NULL, NULL, 4, 4, timings, 4, sizes, &sbuf) == noErr);
+	CFArrayRef marks = CMSampleBufferGetSampleAttachmentsArray(sbuf, true);
+	CFDictionarySetValue((CFMutableDictionaryRef)CFArrayGetValueAtIndex(marks, 2), CFSTR("mark"), kCFBooleanTrue);
+	CMSetAttachment(sbuf, CFSTR("passed on"), kCFBooleanTrue, kCMAttachmentMode_ShouldPropagate);
+	CMSetAttachment(sbuf, CFSTR("kept"), kCFBooleanTrue, kCMAttachmentMode_ShouldNotPropagate);
+
+	CHECK(CMSampleBufferCopySampleBufferForRange(NULL, sbuf, CFRangeMake(2, 2), &copy) == noErr);
+	CHECK(CMSampleBufferGetNumSamples(copy) == 2 && CMSampleBufferGetTotalSampleSize(copy) == 14);
+	int seen = 0;
+	CHECK(CMSampleBufferCallForEachSample(copy, checkRangeSample, &seen) == noErr && seen == 2);
+	marks = CMSampleBufferGetSampleAttachmentsArray(copy, false);
+	CHECK(marks != NULL && CFArrayGetCount(marks) == 2);
+	CHECK(marks != NULL && CFDictionaryContainsKey(CFArrayGetValueAtIndex(marks, 0), CFSTR("mark")));
+	CHECK(marks != NULL && !CFDictionaryContainsKey(CFArrayGetValueAtIndex(marks, 1), CFSTR("mark")));
+	CHECK(CMGetAttachment(copy, CFSTR("passed on"), NULL) == kCFBooleanTrue);
+	CHECK(CMGetAttachment(copy, CFSTR("kept"), NULL) == NULL);
+
+	CMBlockBufferRef data = CMSampleBufferGetDataBuffer(copy);
+	CHECK(CMBlockBufferGetDataLength(data) == 14 && CMBlockBufferCopyDataBytes(data, 0, 14, bytes) == noErr);
+	CHECK(memcmp(bytes, source + 6, 14) == 0);
+	// the copy refers to the bytes of the original
+	const uint8_t changed = 200;
+	CHECK(CMBlockBufferReplaceDataBytes(&changed, block, 6, 1) == noErr);
+	CHECK(CMBlockBufferCopyDataBytes(data, 0, 1, bytes) == noErr && bytes[0] == 200);
+	CFRelease(copy);
+	copy = NULL;
+
+	CHECK(CMSampleBufferCopySampleBufferForRange(NULL, sbuf, CFRangeMake(0, 1), NULL)
+		== kCMSampleBufferError_RequiredParameterMissing);
+	CFRelease(sbuf);
+
+	// a buffer with data needs the sizes, for all of its samples too
+	sbuf = sampleBuffer(block, true, NULL);
+	CHECK(CMSampleBufferCopySampleBufferForRange(NULL, sbuf, CFRangeMake(1, 2), &copy)
+		== kCMSampleBufferError_BufferHasNoSampleSizes && copy == NULL);
+	CHECK(CMSampleBufferCopySampleBufferForRange(NULL, sbuf, CFRangeMake(0, 4), &copy)
+		== kCMSampleBufferError_BufferHasNoSampleSizes && copy == NULL);
+	CFRelease(sbuf);
+	CFRelease(block);
+}
+
 int main(void)
 {
 	test_readiness();
@@ -458,6 +581,8 @@ int main(void)
 	test_get_audio_buffer_list();
 	test_copy_pcm();
 	test_copy_with_new_timing();
+	test_copy_for_range();
+	test_copy_for_range_entries();
 	if (failures == 0)
 		printf("PASS\n");
 	return failures;

@@ -20,11 +20,15 @@ add_framework(LangAnalysis
 
     SOURCES
         src/LangAnalysis.c
+        src/LegacyDictionaries.c
+        include/LangAnalysis/Dictionary.h
+        include/LangAnalysis/LanguageAnalysis.h
 
     DEPENDENCIES
         system
+        CarbonCore
 )
 
 if (DARLING_PPC)
-	darling_ppc_framework(LangAnalysis PARENT ApplicationServices SOURCES src/LangAnalysis.c)
+	darling_ppc_framework(LangAnalysis PARENT ApplicationServices SOURCES src/LangAnalysis.c src/LegacyDictionaries.c LIBRARIES CarbonCore)
 endif ()

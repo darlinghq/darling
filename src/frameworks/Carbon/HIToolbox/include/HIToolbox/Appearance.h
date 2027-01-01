@@ -22,6 +22,7 @@
 
 #include <CoreServices/CoreServices.h>
 #include <CoreGraphics/CoreGraphics.h>
+#include <HIServices/Processes.h>
 #include <QD/QD.h>
 
 #ifdef __cplusplus
@@ -733,6 +734,43 @@ typedef void (*WindowTitleDrawingProcPtr)(const Rect *bounds, SInt16 depth, Bool
 typedef ThemeTabTitleDrawProcPtr ThemeTabTitleDrawUPP;
 typedef WindowTitleDrawingProcPtr WindowTitleDrawingUPP;
 
+typedef Boolean (*ThemeIteratorProcPtr)(ConstStr255Param inFileName, SInt16 resID, Collection inThemeSettings, void* inUserData);
+typedef ThemeIteratorProcPtr ThemeIteratorUPP;
+
+ThemeTabTitleDrawUPP NewThemeTabTitleDrawUPP(ThemeTabTitleDrawProcPtr userRoutine);
+void DisposeThemeTabTitleDrawUPP(ThemeTabTitleDrawUPP userUPP);
+void InvokeThemeTabTitleDrawUPP(const Rect* bounds, ThemeTabStyle style, ThemeTabDirection direction, SInt16 depth,
+	Boolean isColorDev, UInt32 userData, ThemeTabTitleDrawUPP userUPP);
+
+ThemeEraseUPP NewThemeEraseUPP(ThemeEraseProcPtr userRoutine);
+void DisposeThemeEraseUPP(ThemeEraseUPP userUPP);
+void InvokeThemeEraseUPP(const Rect* bounds, UInt32 eraseData, SInt16 depth, Boolean isColorDev, ThemeEraseUPP userUPP);
+
+ThemeButtonDrawUPP NewThemeButtonDrawUPP(ThemeButtonDrawProcPtr userRoutine);
+void DisposeThemeButtonDrawUPP(ThemeButtonDrawUPP userUPP);
+void InvokeThemeButtonDrawUPP(const Rect* bounds, ThemeButtonKind kind, const ThemeButtonDrawInfo* info, UInt32 userData,
+	SInt16 depth, Boolean isColorDev, ThemeButtonDrawUPP userUPP);
+
+WindowTitleDrawingUPP NewWindowTitleDrawingUPP(WindowTitleDrawingProcPtr userRoutine);
+void DisposeWindowTitleDrawingUPP(WindowTitleDrawingUPP userUPP);
+void InvokeWindowTitleDrawingUPP(const Rect* bounds, SInt16 depth, Boolean colorDevice, UInt32 userData,
+	WindowTitleDrawingUPP userUPP);
+
+ThemeIteratorUPP NewThemeIteratorUPP(ThemeIteratorProcPtr userRoutine);
+void DisposeThemeIteratorUPP(ThemeIteratorUPP userUPP);
+Boolean InvokeThemeIteratorUPP(ConstStr255Param inFileName, SInt16 resID, Collection inThemeSettings, void* inUserData,
+	ThemeIteratorUPP userUPP);
+
+MenuTitleDrawingUPP NewMenuTitleDrawingUPP(MenuTitleDrawingProcPtr userRoutine);
+void DisposeMenuTitleDrawingUPP(MenuTitleDrawingUPP userUPP);
+void InvokeMenuTitleDrawingUPP(const Rect* inBounds, SInt16 inDepth, Boolean inIsColorDevice, SInt32 inUserData,
+	MenuTitleDrawingUPP userUPP);
+
+MenuItemDrawingUPP NewMenuItemDrawingUPP(MenuItemDrawingProcPtr userRoutine);
+void DisposeMenuItemDrawingUPP(MenuItemDrawingUPP userUPP);
+void InvokeMenuItemDrawingUPP(const Rect* inBounds, SInt16 inDepth, Boolean inIsColorDevice, SInt32 inUserData,
+	MenuItemDrawingUPP userUPP);
+
 // Theme text
 OSStatus GetThemeFont(ThemeFontID inFontID, ScriptCode inScript, Str255 outFontName, SInt16 *outFontSize, Style *outStyle);
 OSStatus UseThemeFont(ThemeFontID inFontID, ScriptCode inScript);
@@ -778,6 +816,35 @@ OSStatus DrawThemeTitleBarWidget(ThemeWindowType flavor, const Rect *contRect, T
   const ThemeWindowMetrics *metrics, ThemeWindowAttributes attributes, ThemeTitleBarWidget widget);
 OSStatus DrawThemeStandaloneGrowBox(Point origin, ThemeGrowDirection growDirection, Boolean isSmall, ThemeDrawState state);
 OSStatus DrawThemeStandaloneNoGrowBox(Point origin, ThemeGrowDirection growDirection, Boolean isSmall, ThemeDrawState state);
+Boolean IsAppearanceClient(const ProcessSerialNumber* process);
+OSStatus GetTheme(Collection ioCollection);
+OSStatus SetTheme(Collection ioCollection);
+OSStatus IterateThemes(ThemeIteratorUPP inProc, void* inUserData);
+OSStatus GetThemeScrollBarThumbStyle(ThemeScrollBarThumbStyle* outStyle);
+OSStatus GetThemeScrollBarArrowStyle(ThemeScrollBarArrowStyle* outStyle);
+OSStatus GetThemeCheckBoxStyle(ThemeCheckBoxStyle* outStyle);
+OSStatus GetThemeTrackDragRect(const ThemeTrackDrawInfo* drawInfo, Rect* dragRect);
+OSStatus GetThemeTrackThumbPositionFromOffset(const ThemeTrackDrawInfo* drawInfo, Point thumbOffset, SInt32* relativePosition);
+OSStatus GetThemeTrackThumbPositionFromRegion(const ThemeTrackDrawInfo* drawInfo, RgnHandle thumbRgn, SInt32* relativePosition);
+OSStatus GetThemeTrackLiveValue(const ThemeTrackDrawInfo* drawInfo, SInt32 relativePosition, SInt32* value);
+Boolean HitTestThemeScrollBarArrows(const Rect* scrollBarBounds, ThemeTrackEnableState enableState,
+  ThemeTrackPressState pressState, Boolean isHoriz, Point ptHit, Rect* trackBounds, AppearancePartCode* partcode);
+OSStatus GetThemeWindowRegion(ThemeWindowType flavor, const Rect* contRect, ThemeDrawState state,
+  const ThemeWindowMetrics* metrics, ThemeWindowAttributes attributes, AppearanceRegionCode winRegion, RgnHandle rgn);
+Boolean GetThemeWindowRegionHit(ThemeWindowType flavor, const Rect* inContRect, ThemeDrawState state,
+  const ThemeWindowMetrics* metrics, ThemeWindowAttributes inAttributes, Point inPoint, AppearanceRegionCode* outRegionHit);
+OSStatus DrawThemeScrollBarDelimiters(ThemeWindowType flavor, const Rect* inContRect, ThemeDrawState state, ThemeWindowAttributes attributes);
+OSStatus GetThemeButtonRegion(const Rect* inBounds, ThemeButtonKind inKind, const ThemeButtonDrawInfo* inNewInfo, RgnHandle outRegion);
+OSStatus GetThemeButtonContentBounds(const Rect* inBounds, ThemeButtonKind inKind, const ThemeButtonDrawInfo* inDrawInfo, Rect* outBounds);
+OSStatus GetThemeButtonBackgroundBounds(const Rect* inBounds, ThemeButtonKind inKind, const ThemeButtonDrawInfo* inDrawInfo, Rect* outBounds);
+OSStatus DrawThemeTickMark(const Rect* bounds, ThemeDrawState state);
+typedef OSType ThemeSoundKind;
+typedef OSType ThemeDragSoundKind;
+OSStatus PlayThemeSound(ThemeSoundKind kind);
+OSStatus BeginThemeDragSound(ThemeDragSoundKind kind);
+OSStatus EndThemeDragSound(void);
+OSStatus GetThemeStandaloneGrowBoxBounds(Point origin, ThemeGrowDirection growDirection, Boolean isSmall, Rect* bounds);
+Boolean IsValidAppearanceFileType(OSType fileType);
 #endif
 
 #pragma pack(pop)

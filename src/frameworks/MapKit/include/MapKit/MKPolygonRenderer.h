@@ -1,7 +1,7 @@
 /*
  This file is part of Darling.
 
- Copyright (C) 2019 Lubos Dolezel
+ Copyright (C) 2026 Lubos Dolezel
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -17,8 +17,22 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#ifndef _MKPolygonRenderer_H_
+#define _MKPolygonRenderer_H_
 
-@interface MKPolygonRenderer : NSObject
+#import <MapKit/MKPolygon.h>
+#import <MapKit/MKOverlayPathRenderer.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+@interface MKPolygonRenderer : MKOverlayPathRenderer
+
+- (instancetype)initWithPolygon:(MKPolygon *)polygon;
+
+@property (nonatomic, readonly) MKPolygon *polygon;
 
 @end
+
+NS_ASSUME_NONNULL_END
+
+#endif

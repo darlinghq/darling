@@ -33,6 +33,13 @@ UNSETTINGS_EXPORT const unsigned char UserNotificationsSettingsVersionString[] =
 UNSETTINGS_FWD_CLASS(UNMutableNotificationSystemSettings)
 UNSETTINGS_FWD_CLASS(UNNotificationMuteAssertion)
 UNSETTINGS_FWD_CLASS(UNNotificationSettingsCenter)
+
+@implementation UNNotificationSettingsCenter (Darling)
++ (instancetype)currentNotificationSettingsCenter
+{
+	return DarlingStubSharedObject(self);
+}
+@end
 UNSETTINGS_FWD_CLASS(UNNotificationSource)
 UNSETTINGS_FWD_CLASS(UNNotificationSourceMuteAssertion)
 UNSETTINGS_FWD_CLASS(UNNotificationSourceSettings)

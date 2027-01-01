@@ -5,6 +5,8 @@
 // how the names of the functions encode them. GUESS: the raw types.
 #import <AppKit/AppKit.h>
 @import EmailDaemonShims; // EMMessage
+// CoreSpotlight is a module: its classes come from it, and a second declaration here would conflict.
+#import <CoreSpotlight/CoreSpotlight.h>
 
 typedef NS_OPTIONS(NSInteger, MUIBucket) { MUIBucketNone = 0 };
 typedef NS_OPTIONS(NSInteger, MUIOnboardingTip) { MUIOnboardingTipNone = 0 };
@@ -12,13 +14,6 @@ typedef NS_OPTIONS(NSInteger, MUICatchUpFeedbackType) { MUICatchUpFeedbackTypeNo
 
 NS_ASSUME_NONNULL_BEGIN
 
-@interface CSSearchableItem : NSObject
-@property (copy) NSString *uniqueIdentifier;
-@end
-@interface CSSearchableItemAttributeSet : NSObject
-@end
-@interface CSUserQueryContext : NSObject
-@end
 @interface LPLinkMetadata : NSObject
 @end
 

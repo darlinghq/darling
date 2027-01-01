@@ -94,6 +94,18 @@ private:
 	bool m_outputDeviceChosen = false, m_inputDeviceChosen = false;
 
 protected:
+	// Whether the client gets silence in place of what the input device records. Asked on the recording thread.
+	virtual bool recordingMuted() const { return false; }
+
+	// For a unit that processes what it records, knowing what it plays. Called by Start() before the devices run, with
+	// the client's format of each enabled direction or null. If it returns true, the devices run in interleaved
+	// float32 with the client's rate and channels, and the two functions below get their sound.
+	virtual bool prepareProcessing(const CAStreamBasicDescription* playback, const CAStreamBasicDescription* recording) { return false; }
+	// Sound given to the output device; time is when its first frame is heard. On the playback thread.
+	virtual void soundPlayed(const Float32* samples, UInt32 frames, const AudioTimeStamp& time) {}
+	// Changes recorded sound in place and returns by how many frames the result is delayed. On the recording thread.
+	virtual UInt32 processRecording(Float32* samples, UInt32 frames, const AudioTimeStamp& time) { return 0; }
+
 	AURenderCallbackStruct m_outputAvailableCb = { 0 };
 	bool m_enableOutput = true, m_enableInput = false;
 	std::atomic<bool> m_running{false};
@@ -119,6 +131,10 @@ protected:
 	// The same for recording: the device delivers float32, doRecord() converts to the client's sample type. Set in Start().
 	bool m_convertRecord = false;
 	std::vector<unsigned char> m_recordConverted;
+
+	// What prepareProcessing() returned, and the recorded sound that is being processed
+	bool m_process = false;
+	std::vector<Float32> m_recordProcessed;
 
 	// Conversion storage for planar and converted client formats. Playback callbacks run serially.
 	std::vector<unsigned char> m_playbackSamples;

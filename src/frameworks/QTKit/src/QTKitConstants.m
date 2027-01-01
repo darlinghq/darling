@@ -59,7 +59,7 @@ NSString * const QTCaptureDeviceFormatDescriptionsWillChangeNotification = @"QTC
 NSString * const QTCaptureDeviceInputSourceIdentifierAttribute = @"inputSourceIdentifier";
 NSString * const QTCaptureDeviceInputSourceIdentifierKey = @"identifier";
 NSString * const QTCaptureDeviceInputSourceLocalizedDisplayNameKey = @"localizedDisplayName";
-#if defined(__i386__)
+#if defined(__i386__) || defined(__ppc__)
 NSString * const QTCaptureDeviceLegacySequenceGrabberAttribute = @"legacySequenceGrabber";
 #endif
 NSString * const QTCaptureDeviceLinkedDevicesAttribute = @"linkedDevices";
@@ -480,7 +480,7 @@ NSString * const QTMovieModernizerOutputFormat_H264 = @"OutputFormat_H264";
 NSString * const QTMovieModificationTimeAttribute = @"QTMovieModificationTimeAttribute";
 NSString * const QTMovieMovieAttributesKey = @"QTMovieMovieAttributesKey";
 NSString * const QTMovieMovieBoxBackgroundColorDidChangeNotification = @"QTMovieMovieBoxBackgroundColorDidChangeNotification";
-#if defined(__i386__)
+#if defined(__i386__) || defined(__ppc__)
 NSString * const QTMovieMovieStructureAvailableCallbackAttribute = @"QTMovieMovieStructureAvailableCallbackAttribute";
 #endif
 NSString * const QTMovieMutedAttribute = @"QTMovieMutedAttribute";
