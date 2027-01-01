@@ -78,10 +78,9 @@ extension Font {
 }
 
 extension Dependency {
-	// What an alias resolves to is not known, so nothing is registered for A: asking for it says it is missing.
+	// GUESS from the signature: A is the part at path of the B that the asking graph holds. Without a B there is no A.
 	public init<A, B>(aliasing type: A.Type, with path: KeyPath<B, A>) {
-		logStub("Dependency.init(aliasing:with:)")
-		self.init(satisfying: KeyPath<B, A>.self, with: path)
+		self.init(satisfying: type, resolving: { $0.optional(B.self)?[keyPath: path] })
 	}
 }
 
@@ -94,9 +93,10 @@ extension BaseObjectGraph {
 		adding(dependency: Dependency(satisfying: type, with: value))
 	}
 
-	// Nothing registers by name here, so the name cannot be told apart.
+	// Stub: no imported name registers by name, so the name is ignored and the registration of the type answers.
 	public func inject<A: NamedDependency>(_ type: A.Type, named name: A.Name) -> A {
-		inject(type)
+		logStub("BaseObjectGraph.inject(_:named:)")
+		return inject(type)
 	}
 }
 

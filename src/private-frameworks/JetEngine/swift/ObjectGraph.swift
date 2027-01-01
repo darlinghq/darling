@@ -1,24 +1,30 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Darling Developers
 
-/// One registration: the value that answers a request for a type.
+/// One registration: how a request for a type is answered.
 public struct Dependency {
 	let key: ObjectIdentifier
-	let value: Any
+	let resolve: (BaseObjectGraph) -> Any?
 
 	public init<A>(satisfying type: A.Type, with value: A) {
 		key = ObjectIdentifier(type)
-		self.value = value
+		resolve = { _ in value }
+	}
+
+	/// The value is asked of the graph at each request; nil counts as not registered.
+	public init<A>(satisfying type: A.Type, resolving: @escaping (BaseObjectGraph) -> A?) {
+		key = ObjectIdentifier(type)
+		resolve = { resolving($0) }
 	}
 }
 
 /// Dependencies by type. A graph never changes its dependencies: adding returns a new graph.
 public class BaseObjectGraph {
 	public var name: String
-	private let values: [ObjectIdentifier: Any]
+	private let values: [ObjectIdentifier: (BaseObjectGraph) -> Any?]
 	private static let processDefault = BaseObjectGraph(name: "default")
 
-	required init(name: String, values: [ObjectIdentifier: Any]) {
+	required init(name: String, values: [ObjectIdentifier: (BaseObjectGraph) -> Any?]) {
 		self.name = name
 		self.values = values
 	}
@@ -28,7 +34,7 @@ public class BaseObjectGraph {
 	}
 
 	public convenience init(name: String, _ dependencies: Dependency...) {
-		self.init(name: name, values: Dictionary(dependencies.map { ($0.key, $0.value) }) { $1 })
+		self.init(name: name, values: Dictionary(dependencies.map { ($0.key, $0.resolve) }) { $1 })
 	}
 
 	public func adding(dependency: Dependency) -> Self {
@@ -38,7 +44,7 @@ public class BaseObjectGraph {
 	public func adding<S: Sequence>(allDependencies: S) -> Self where S.Element == Dependency {
 		var new = values
 		for dependency in allDependencies {
-			new[dependency.key] = dependency.value
+			new[dependency.key] = dependency.resolve
 		}
 		return Self(name: name, values: new)
 	}
@@ -48,7 +54,7 @@ public class BaseObjectGraph {
 	}
 
 	fileprivate func value<A>(_ type: A.Type) -> A? {
-		values[ObjectIdentifier(type)].map { $0 as! A }
+		values[ObjectIdentifier(type)]?(self).map { $0 as! A }
 	}
 }
 

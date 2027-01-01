@@ -59,6 +59,14 @@ let made = try? graph.satisfying(Thing.self, with: { _ in Thing(value: 4) })
 expect(made?.inject(Thing.self).value == 4, "a factory is registered")
 expect(graph.optional(Thing.self) == nil, "the first graph is unchanged")
 
+struct Box { let thing: Thing }
+let aliased = BaseObjectGraph(name: "alias", Dependency(aliasing: Thing.self, with: \Box.thing))
+expect(aliased.optional(Thing.self) == nil, "an alias without its source is not registered")
+expect(aliased.satisfying(Box.self, with: Box(thing: Thing(value: 5))).inject(Thing.self).value == 5, "an alias resolves")
+struct Named: NamedDependency { typealias Name = String }
+expect(graph.satisfying(Named.self, with: Named()).inject(Named.self, named: "n") is Named, "a name is ignored")
+expect(MTImageStore().perform(NSSelectorFromString("sharedStore")) == nil, "an unknown message gives nothing")
+
 // The sizes that macOS gives: none of these is class bound, so a caller passes five words.
 expect(MemoryLayout<any ImageProvider>.size == 40 && MemoryLayout<any ImageStore>.size == 40
 	&& MemoryLayout<any SettingsBridge>.size == 40 && MemoryLayout<any EpisodeTextInfoProviderProtocol>.size == 40

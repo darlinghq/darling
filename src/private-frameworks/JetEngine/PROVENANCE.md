@@ -29,7 +29,7 @@ Without Swift the framework is a load-only image. With Swift it has the Swift mo
 | An action without an added implementation is `unsupported`; `ActionOutcome` has that case beside the imported `performed` | GUESS |
 | The bag is always expired, nobody is signed in, automation semantics carry nothing | GUESS; there is no server or account service |
 
-Declarations that the imported signatures force and that have no imported name: the protocol `TaskScheduler` with `schedule(_:)` (our own requirement), the protocol `Injectable` with `associatedtype MemberObjectGraph: BaseObjectGraph` (the constraint is a GUESS), and an internal designated initializer of `BaseObjectGraph`. `Promise` does not conform to `Future`: the App Store imports no name of it. Also: `Logger.write(_:level:)` and `LogMessage.description`. Also: `Preferences.object(forKey:)`, `Preferences.set(_:forKey:)` and `AnyPreferenceKey.lookupName`. Also: `EventEmitter.observe(on:while:_:)`. Also: `StateStore`'s four requirements and `DiffableLens.init(value:id:)`. Also: `MetricsEventRecorder.record(_:topic:)`, `MetricsData.init(fields:)`, `init(name:)` of the two metrics requests, the initializers of `MetricsFieldsContext`, its `Property` and `MetricsFieldsAggregator`. Also: the initializers of `PageMetrics`, `ImpressionMetrics`, its `ID` and `ViewWillDisappearReason`. Also: the case `ActionOutcome.unsupported`. Also: `Bag.init(amsBag:)` and the declarations of `swift/shims`.
+Declarations that the imported signatures force and that have no imported name: the protocol `TaskScheduler` with `schedule(_:)` (our own requirement), the protocol `Injectable` with `associatedtype MemberObjectGraph: BaseObjectGraph` (the constraint is a GUESS), and an internal designated initializer of `BaseObjectGraph`. `Promise` does not conform to `Future`: the App Store imports no name of it. Also: `Logger.write(_:level:)` and `LogMessage.description`. Also: `Preferences.object(forKey:)`, `Preferences.set(_:forKey:)` and `AnyPreferenceKey.lookupName`. Also: `EventEmitter.observe(on:while:_:)`. Also: `StateStore`'s four requirements and `DiffableLens.init(value:id:)`. Also: `MetricsEventRecorder.record(_:topic:)`, `MetricsData.init(fields:)`, `init(name:)` of the two metrics requests, the initializers of `MetricsFieldsContext`, its `Property` and `MetricsFieldsAggregator`. Also: `Dependency.init(satisfying:resolving:)`, which the alias of PodcastsUI needs, the initializers of `PageMetrics`, `ImpressionMetrics`, its `ID` and `ViewWillDisappearReason`. Also: the case `ActionOutcome.unsupported`. Also: `Bag.init(amsBag:)` and the declarations of `swift/shims`.
 
 `swift/shims` declares `ACAccountStore` itself, so a source client that imports `Accounts` too does not see `activeAccount`.
 
@@ -38,4 +38,6 @@ Tests: `tests/jetengine.swift`, run on a hosted Mac against this module built th
 ## Types that PodcastsUI names
 
 `swift/Podcasts.swift`: `IntentDispatchTimeout`, `PageIntentInstrumentation` and `PageMetrics.Instruction`, from the names
-the Podcasts app's main executable imports from PodcastsUI. Their cases and members are ours.
+the Podcasts app's main executable imports from PodcastsUI. The cases `IntentDispatchTimeout.none` and
+`PageIntentInstrumentation.notInstrumented` are names that the app imports from JetEngine; the members of
+`PageMetrics.Instruction` are ours.
