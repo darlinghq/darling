@@ -53,6 +53,13 @@ bootstrap_cases()
 	check "bootstrap: the guest keeps the caller's whole environment" "$(grep -c '^FOO=bar$' "$RUN/out-benv")" 1
 	check "bootstrap: the provider has no descriptor above 2 (the caller passed fd 7)" "$(grep -c '^FD ' "$RUN/out-benv")" 0
 	check "bootstrap: and its working directory is / (the caller was in /tmp) and its stdin is /dev/null" "$(grep '^\(CWD\|STDIN\) ' "$RUN/out-benv" | tr '\n' ' ')" "CWD / STDIN eof "
+	# No program of this run's bin folder (provider, fake providers) is left: dh-run ends its provider on every path. Other runs' are not ours.
+	local left="" pids="" t
+	for t in 1 2 3 4 5 6; do
+		left=$(ps -axo pid=,command= | awk -v p="$B/" 'index($2, p) == 1 { print $1 " " $2 }'); [ -z "$left" ] && break; sleep 0.5
+	done
+	check "bootstrap: no provider of this run is left running afterwards" "$(echo $left)" ""
+	pids=$(echo "$left" | awk '{ print $1 }'); [ -z "$left" ] || kill $pids 2> /dev/null
 }
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
