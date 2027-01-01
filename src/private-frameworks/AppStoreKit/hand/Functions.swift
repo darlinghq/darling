@@ -24,7 +24,7 @@ return formatter.string(from: number)
 // end
 
 // body: _$s11AppStoreKit17localizedFileSizeySSSgSo8NSNumberCF
-return ByteCountFormatter.string(fromByteCount: p0.longLongValue, countStyle: .file)
+return ByteCountFormatter.string(fromByteCount: p0.int64Value, countStyle: .file)
 // end
 
 // body: _$s11AppStoreKit17GameCenterFriendsSSvg
