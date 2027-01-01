@@ -49,6 +49,16 @@ CGL_EXPORT void _CGLEndWindowSurfaceChange(void *native_window);
 // contexts of other platforms.
 CGL_EXPORT CGLError CGLSetDrawableRefreshRate(CGLContextObj context, uint32_t millihertz);
 
+// How many frames ago the back buffer of the context, which is current, held what is on the screen: 1 is the last frame.
+// 0 when its pixels are undefined or nothing is known about them; then all of it has to be drawn. The size is that of
+// the drawable now (0 when it is not a window's). A driver may report an age for a buffer that lost its pixels because
+// the window changed size, so an age only counts while the size stays the same.
+CGL_EXPORT GLint _CGLGetBackBufferAge(CGLContextObj context, GLint *width, GLint *height);
+// CGLFlushDrawable for a frame that differs from the last one only inside damage: x, y from the bottom, width and
+// height in pixels of the drawable, or NULL for all of it. The rest of the back buffer has to be drawn too. It is a
+// hint, which the window system may use to update less.
+CGL_EXPORT CGLError _CGLFlushDrawableWithDamage(CGLContextObj context, const GLint *damage);
+
 // A context that can be made current on the window: one created with the
 // display and configuration of the window's surface.
 CGL_EXPORT CGLError CGLCreateContextForWindow(CGLWindowRef window, CGLContextObj *result);
