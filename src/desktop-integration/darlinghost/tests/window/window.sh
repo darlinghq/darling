@@ -297,7 +297,7 @@ typedef struct { dh_win'
 		;;
 	draw)
 		[ ${#SAN[@]} -eq 0 ] && export DH_BENCH=1 # timings are only taken without a sanitizer
-		section draw draw_test 54
+		section draw draw_test 76
 		unset DH_BENCH
 		d() { mut draw_test dh_draw.c "$@"; }
 		d "damage: a surface gets the damage drawn into the other one too" 'd->sf[k].dmg = (box){ 0, 0, 0, 0 };' 'd->sf[0].dmg = d->sf[1].dmg = (box){ 0, 0, 0, 0 };'
@@ -308,6 +308,7 @@ typedef struct { dh_win'
 		d "new surfaces are written before the region lock is taken" 'dhw_unlock(r, DHW_LOCK_PROVIDER);
 			int st = resize(d, w, h, o);' 'int st = resize(d, w, h, o);
 			dhw_unlock(r, DHW_LOCK_PROVIDER);'
+		d "new surfaces are resident" 'memset(IOSurfaceGetBaseAddress(ns[i]), 0, IOSurfaceGetAllocSize(ns[i]));' ''
 		d "a size that changes twice: no more than one restart" 'attempt < 2' 'attempt < 3'
 		d "ARGB_BE words become BGRA" 'dhw_row_to_bgra(dst + j * ds + (size_t)b->x0 * 4, src + (size_t)j * ss + (size_t)b->x0 * 4, b->x1 - b->x0, d->c.order, d->c.alpha);' 'memcpy(dst + j * ds + (size_t)b->x0 * 4, src + (size_t)j * ss + (size_t)b->x0 * 4, (size_t)(b->x1 - b->x0) * 4);'
 		d "limit: free gives all the bytes back" 'unreserve2(d, d->sf[i].bytes);' ''
@@ -315,13 +316,35 @@ typedef struct { dh_win'
 		d "a surface set as contents does not free a newer one" ' && d->sf[j].seq < d->sf[i].seq' ''
 		d "free: the surface pair is released on close" 'rel[i] = d->sf[i].s;' 'rel[i] = NULL;'
 		d "after a failure there is no spin" 'd->spin_ok = got;' 'd->spin_ok = 1;'
+		d "a held lock: the spin lasts about 2 ms" '#define SPIN_NS 2000000ull' '#define SPIN_NS 500000ull'
 		d "bad frame: w 0 is skipped and the lock released" 'dhw_unlock(r, DHW_LOCK_PROVIDER);
 			memset(&d->pend' 'memset(&d->pend'
 		d "hostile box" '	if (b->x1 > w) b->x1 = w;
 	if (b->y1 > h) b->y1 = h;' '	(void)w; (void)h;'
 		d "changed field" 'box_clip(&d->pend, w, h);' 'box_clip(&d->pend, DHW_LOAD(&r->w), DHW_LOAD(&r->h));' 'box_clip(&dmg, w, h);' 'box_clip(&dmg, DHW_LOAD(&r->w), DHW_LOAD(&r->h));'
 		d "crc: the result is the CRC of the finished surface" 'c = crc_tab[(c ^ p[j * stride + i]) & 0xFF] ^ (c >> 8);' 'c = crc_tab[(c ^ p[j * stride + i]) & 0xFF] ^ (c >> 7);'
+		d "the crc is not computed unless asked" 'if (d->c.want_crc) o->crc' 'if (1) o->crc'
+		d "the handed-over scale is the region's" 'd->c.host.handover(d->c.host.ctx, sk, w, h, sc);' 'd->c.host.handover(d->c.host.ctx, sk, w, h, 100);'
+		d "a scale changed after it was read" 'd->c.host.handover(d->c.host.ctx, sk, w, h, sc);' 'd->c.host.handover(d->c.host.ctx, sk, w, h, DHW_LOAD(&r->scale_pct));'
+		d "only the damaged box is copied" 'int ok = copy_box(d, sk, &dmg);' 'box whole = { 0, 0, w, h }; int ok = copy_box(d, sk, &whole);'
+		d "the surface is handed over after the region lock was released" 'int ok = copy_box(d, sk, &dmg);
+		dhw_unlock(r, DHW_LOCK_PROVIDER);' 'int ok = copy_box(d, sk, &dmg);' 'd->c.host.handover(d->c.host.ctx, sk, w, h, sc);' 'd->c.host.handover(d->c.host.ctx, sk, w, h, sc); dhw_unlock(r, DHW_LOCK_PROVIDER);'
+		d "a surface is counted before it is created" 'if (!reserve2(d, each)) {' 'if (0 && !reserve2(d, each)) {'
 		d "limit: the damage kept pending is drawn" 'if (st != DHD_DREW) { o->status = st; return st; }' 'if (st != DHD_DREW) { memset(&d->pend, 0, sizeof d->pend); o->status = st; return st; }'
+		d "backoff: a guest that only resizes waits" 'if (d->streak >= 2 && now && now < d->next_resize)' 'if (0)'
+		d "stall: main never runs, alternating sizes: at most 4 surfaces live" '#define NS 4' '#define NS 8'
+		d "stall: main never runs, alternating sizes: at most 4 surfaces live" 'if (s->state == S_FREE && (s->w != w || s->h != h)) empty_slot(d, i, rel);' 'if (s->s && (s->w != w || s->h != h)) empty_slot(d, i, rel);'
+		d "leak: 1,000 windows" 'if (dict) { s = IOSurfaceCreate(dict); CFRelease(dict); }' 'if (dict) { s = IOSurfaceCreate(dict); }'
+		d "leak: 1,000 windows" 'for (int i = 0; i < need; i++) if (ns[i]) { CFRelease(ns[i]); unreserve2(d, each); }' 'for (int i = 0; i < need; i++) if (ns[i]) { unreserve2(d, each); }'
+		muttsan draw_test dh_draw.c "a draw copies without the region lock" '		if (!lock_region(d)) {' '		if (!lock_region(d) && 0) {'
+		muttsan draw_test dh_draw.c "contents are set without the private lock" 'void dhd_contents_set(dhd *d, IOSurfaceRef s) {
+	os_unfair_lock_lock(&d->mu);' 'void dhd_contents_set(dhd *d, IOSurfaceRef s) {' '		break;
+	}
+	os_unfair_lock_unlock(&d->mu);
+}' '		break;
+	}
+}'
+		muttsan draw_test dh_draw.c "the limit counter is not atomic" 'static void unreserve(dhd_limit *l, uint64_t n) { if (l) __atomic_fetch_sub(&l->used, n, __ATOMIC_RELAXED); }' 'static void unreserve(dhd_limit *l, uint64_t n) { if (l) l->used -= n; }'
 		;;
 	wdraw)
 		XSRC=(dh_window.c dh_region.c region_wrap.c mock_core.c dh_window_draw.c dh_draw.c)

@@ -374,6 +374,161 @@ static void test_hostile(void) {
 	CHECK("hostile: no byte outside the frame's pixels is written", bad_pad == 0);
 }
 
+// ---- surfaces held across resizes, several windows, main stalled or running on another thread ----
+typedef struct win { dhw_region *r; dhd *d; IOSurfaceRef last; uint32_t seed; } win;
+static uint64_t wo_clk(void *c) { (void)c; static uint64_t n; return __atomic_add_fetch(&n, 1000000000ull, __ATOMIC_RELAXED); } // thread safe: several windows on several threads
+static void wo_ho(void *c, IOSurfaceRef s, uint32_t w, uint32_t h, uint32_t sc) { (void)w; (void)h; (void)sc; win *x = c; if (x->last) CFRelease(x->last); x->last = s; }
+static win *wnew(uint32_t max, dhd_limit *lc, dhd_limit *lp, uint64_t (*clkfn)(void *)) {
+	win *x = calloc(1, sizeof *x); x->r = mkr(max, max);
+	dhd_cfg c = { x->r, max, max, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, lc, lp, { x, wo_ho, clkfn, 0 }, 0 };
+	x->d = dhd_new(&c); return x;
+}
+static void wfree(win *x) { dhd_free(x->d); if (x->last) CFRelease(x->last); free(x); }
+static int wpresent(win *x, uint32_t w, uint32_t h) {
+	dhd_result o; dhw_frame f = F(w, h, 0, 0, w, h);
+	x->r->w = w; x->r->h = h; x->r->scale_pct = 100; x->r->present_count++;
+	return dhd_draw(x->d, &f, &o);
+}
+static uint64_t live_bytes(win *x) { // what the surfaces that exist really take
+	uint64_t n = 0;
+	for (uint32_t i = 0; i < 4; i++) { IOSurfaceRef s = dhd_peek(x->d, i); if (s) n += IOSurfaceGetBytesPerRow(s) * IOSurfaceGetHeight(s); }
+	return n;
+}
+static void test_stall(void) {
+	cur = "stall"; clk_step = 1000000000ull;
+	dhd_limit lc = { 1ull << 40, 0 }; win *x = wnew(128, &lc, 0, wo_clk);
+	uint32_t maxlive = 0, later = 0; int leak = 0;
+	for (int i = 0; i < 60; i++) { // main never runs; the guest alternates two sizes
+		if (wpresent(x, 128, 128 - (i % 3)) == DHD_LATER) later++; // three sizes: two pairs fill the window's 4 surfaces
+		uint32_t n = dhd_live(x->d); if (n > maxlive) maxlive = n;
+		if (lc.used != live_bytes(x)) leak++;
+	}
+	CHECK("stall: main never runs, alternating sizes: at most 4 surfaces live", maxlive == 4 && later > 20);
+	CHECK("stall: the counted bytes are those of the surfaces that exist", leak == 0 && lc.used <= 4ull * dhw_stride(128) * 128);
+	int drew = 0;
+	for (int i = 0; i < 20; i++) { if (x->last) dhd_contents_set(x->d, x->last); drew += wpresent(x, 128, 128 - (i & 1)) == DHD_DREW; }
+	CHECK("stall: the window recovers when main runs again", drew == 20 && dhd_live(x->d) <= 4);
+	wfree(x);
+	CHECK("stall: closing gives every byte back", lc.used == 0);
+}
+static void test_windows(void) {
+	cur = "windows"; clk_step = 1000000000ull;
+	uint64_t unit = (uint64_t)dhw_stride(64) * 64; dhd_limit lp = { 20 * unit, 0 }; win *w[8]; int over = 0, ok = 0;
+	for (int i = 0; i < 8; i++) w[i] = wnew(64, 0, &lp, wo_clk);
+	for (int r = 0; r < 40; r++) for (int i = 0; i < 8; i++) { wpresent(w[i], 64, 64 - ((r + i) & 1)); if (lp.used > lp.cap) over++; }
+	uint64_t sum = 0; for (int i = 0; i < 8; i++) sum += live_bytes(w[i]);
+	CHECK("windows: 8 windows with main stalled never pass the provider limit", over == 0 && sum == lp.used);
+	for (int i = 0; i < 8; i++) if (w[i]->last) dhd_contents_set(w[i]->d, w[i]->last);
+	for (int r = 0; r < 6; r++) for (int i = 0; i < 8; i++) { if (w[i]->last) dhd_contents_set(w[i]->d, w[i]->last); wpresent(w[i], 64, 64 - ((r + i) & 1)); if (lp.used > lp.cap) over++; }
+	for (int i = 0; i < 8; i++) ok += w[i]->last != NULL && wpresent(w[i], 64, 64 - (i & 1)) != DHD_LIMIT;
+	CHECK("windows: every window recovers once main runs again", over == 0 && ok == 8);
+	for (int i = 0; i < 8; i++) wfree(w[i]);
+	CHECK("windows: closing all gives every byte back", lp.used == 0);
+}
+static void test_backoff(void) {
+	cur = "backoff"; clk_step = 0; clk = 1000000000ull;
+	dhd_limit lc = { 1ull << 40, 0 }; win *x = wnew(64, &lc, 0, on_clk); uint32_t want[4] = { 8, 16, 32, 32 }, got[4] = { 0 }; int k = 0, st, early = 0;
+	for (int i = 0; i < 2; i++) { early += wpresent(x, 64, 64 - i) != DHD_DREW; dhd_contents_set(x->d, x->last); }
+	for (int i = 2; k < 4 && i < 40; i++) { // the third resize in a row waits, and each wait is longer
+		dhd_result o; dhw_frame f = F(64, 64 - (i & 1), 0, 0, 64, 64 - (i & 1)); x->r->h = 64 - (i & 1); x->r->present_count++;
+		st = dhd_draw(x->d, &f, &o);
+		if (st == DHD_LATER && o.retry_ms >= 8) { got[k++] = o.retry_ms; clk += (uint64_t)o.retry_ms * 1000000ull; st = dhd_draw(x->d, NULL, &o); }
+		if (st == DHD_DREW) dhd_contents_set(x->d, x->last);
+	}
+	CHECK("backoff: a guest that only resizes waits 8, 16, 32 and 32 ms between new pairs", early == 0 && !memcmp(got, want, sizeof got));
+	dhd_result o; dhw_frame f = F(64, 64, 0, 0, 1, 1); x->r->present_count++;
+	CHECK("backoff: a draw at an unchanged size ends the wait", dhd_draw(x->d, &f, &o) == DHD_DREW && wpresent(x, 64, 62) == DHD_DREW);
+	wfree(x);
+}
+
+// Main on another thread sets contents while the draw queue resizes: the lock rule, for ThreadSanitizer.
+static struct { pthread_mutex_t m; IOSurfaceRef q[64]; int n; } MQ = { PTHREAD_MUTEX_INITIALIZER, { 0 }, 0 };
+static void mq_ho(void *c, IOSurfaceRef s, uint32_t w, uint32_t h, uint32_t sc) {
+	(void)c; (void)w; (void)h; (void)sc; pthread_mutex_lock(&MQ.m);
+	if (MQ.n < 64) MQ.q[MQ.n++] = s; else CFRelease(s);
+	pthread_mutex_unlock(&MQ.m);
+}
+static dhd *MD;
+static void *main_thread(void *a) {
+	(void)a;
+	while (!atomic_load(&stop)) {
+		IOSurfaceRef s = 0; pthread_mutex_lock(&MQ.m); if (MQ.n) s = MQ.q[--MQ.n]; pthread_mutex_unlock(&MQ.m);
+		if (s) { dhd_contents_set(MD, s); CFRelease(s); } else sched_yield();
+	}
+	return 0;
+}
+static void test_main_thread(void) {
+	cur = "main thread"; clk_step = 1000000000ull;
+	dhw_region *r = mkr(64, 64); dhd_limit lc = { 1ull << 40, 0 };
+	dhd_cfg c = { r, 64, 64, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, &lc, 0, { 0, mq_ho, on_clk, 0 }, 0 }; MD = dhd_new(&c);
+	pthread_t t; atomic_store(&stop, 0); pthread_create(&t, 0, main_thread, 0);
+	int drew = 0; uint32_t maxlive = 0; dhd_result o;
+	for (int i = 0; drew < 400; i++) { // main is another thread: wait for it, whatever the load
+		uint32_t w = 64, h = 64 - ((i / 3) & 1); dhw_frame f = F(w, h, 0, 0, w, h); r->w = w; r->h = h; r->scale_pct = 100; r->present_count++;
+		int s_ = dhd_draw(MD, &f, &o); drew += s_ == DHD_DREW; if (s_ != DHD_DREW) sched_yield(); uint32_t n = dhd_live(MD); if (n > maxlive) maxlive = n;
+	}
+	atomic_store(&stop, 1); pthread_join(t, 0);
+	CHECK("main thread: contents set from a second thread during resizes (400 draws, at most 4 live)", drew >= 400 && maxlive <= 4);
+	dhd_free(MD); for (int i = 0; i < MQ.n; i++) CFRelease(MQ.q[i]); MQ.n = 0;
+	CHECK("main thread: closing gives every byte back", lc.used == 0);
+}
+static dhd_limit SH = { 6ull * 256 * 64, 0 }; static atomic_int over_seen;
+static void *cycler(void *a) {
+	uint32_t sd = (uint32_t)(uintptr_t)a;
+	for (int i = 0; i < 300; i++) {
+		win *x = wnew(64, 0, &SH, wo_clk); wpresent(x, 64, 64 - (int)(hval(&sd) % 3)); if (__atomic_load_n(&SH.used, __ATOMIC_RELAXED) > SH.cap) atomic_store(&over_seen, 1); wfree(x);
+	}
+	return 0;
+}
+static void test_counter(void) {
+	cur = "counter"; clk_step = 1000000000ull; pthread_t a, b;
+	pthread_create(&a, 0, cycler, (void *)1); pthread_create(&b, 0, cycler, (void *)2); pthread_join(a, 0); pthread_join(b, 0);
+	CHECK("counter: two threads creating and closing windows on one limit end at 0 and never pass it", SH.used == 0 && !atomic_load(&over_seen));
+}
+static uint64_t blocks(void) { malloc_statistics_t st; malloc_zone_statistics(NULL, &st); return st.blocks_in_use; }
+static void test_leak(void) { // blocks in use after 5 spans of 200 window lifetimes; other threads add noise, a leak adds to every span
+	cur = "leak"; clk_step = 1000000000ull; uint64_t one = (uint64_t)dhw_stride(64) * 64; int64_t at[6] = { 0 };
+	for (int i = 0; i < 1200; i++) {
+		if (i >= 200 && (i - 200) % 200 == 0) at[(i - 200) / 200] = (int64_t)blocks();
+		dhd_limit lc = { 1ull << 30, 0 }, tight = { one + one / 2, 0 }; win *x = wnew(64, &lc, 0, wo_clk), *y = wnew(64, &tight, 0, wo_clk);
+		wpresent(x, 64, 64); dhd_contents_set(x->d, x->last); wpresent(x, 64, 63); wpresent(y, 64, 64); // the second: a pair that does not fit
+		wfree(x); wfree(y);
+	}
+	at[5] = (int64_t)blocks(); int64_t least = at[1] - at[0];
+	for (int i = 1; i < 5; i++) if (at[i + 1] - at[i] < least) least = at[i + 1] - at[i];
+#if defined(__SANITIZE_ADDRESS__) || __has_feature(address_sanitizer)
+	least = 0; // the sanitizer's allocator does not report blocks in use
+#endif
+	CHECK("leak: 1,000 windows created, resized, refused and closed leave no blocks behind", least < 100);
+}
+static void test_misc(void) {
+	dhd_result o; dhw_frame f = F(64, 64, 0, 0, 64, 64); cur = "misc";
+	setup(64, 64, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, 1ull << 30, 0); each_chk = dhw_stride(64) * 64; ncreate = create_unc = 0; check_res = 1; nonres = 0;
+	put(0, 0, 64, 64); hdr(64, 64, 150); draw(&f, &o); check_res = 0;
+	CHECK("a surface is counted before it is created", ncreate == 2 && create_unc == 0);
+	CHECK("new surfaces are resident before the region lock is taken", nonres == 0);
+	CHECK("the handed-over scale is the region's", ho_sc == 150 && o.scale_pct == 150);
+	CHECK("the surface is handed over after the region lock was released", ho_locked == 0 && nho == 1);
+	on_screen(); put(0, 0, 64, 64); hdr(64, 64, 100); draw(&f, &o); on_screen(); poke_sc = 77; hdr(64, 64, 150); put(0, 0, 64, 64);
+	draw(&f, &o);
+	CHECK("a scale changed after it was read is not read again", ho_sc == 150);
+	CHECK("the crc is not computed unless asked", o.crc == 0);
+	// only the damage is copied: a pixel changed outside it stays as it was in the surface
+	on_screen(); hdr(64, 64, 100); draw(&f, &o); on_screen();
+	for (int i = 0; i < 2; i++) { put(5, 5, 1, 1); hdr(64, 64, 100); dhw_frame s = F(64, 64, 5, 5, 6, 6); draw(&s, &o); on_screen(); } // both surfaces in step
+	uint8_t old[4]; want(0, 0, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, old); uint32_t v = 0xFEFDFCFBu; memcpy(rpx(0, 0), &v, 4); put(30, 30, 1, 1); hdr(64, 64, 100);
+	dhw_frame g = F(64, 64, 30, 30, 31, 31); int st = draw(&g, &o); uint8_t *b; IOSurfaceLock(last, kIOSurfaceLockReadOnly, NULL); b = IOSurfaceGetBaseAddress(last);
+	uint8_t e[4]; want(30, 30, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, e);
+	CHECK("only the damaged box is copied", st == DHD_DREW && !memcmp(b, old, 4) && !memcmp(b + 30 * IOSurfaceGetBytesPerRow(last) + 120, e, 4));
+	IOSurfaceUnlock(last, kIOSurfaceLockReadOnly, NULL);
+	setup(64, 64, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, 1ull << 30, 1); put(0, 0, 64, 64); hdr(64, 64, 100); draw(&f, &o);
+	CHECK("crc: computed when asked", o.crc != 0);
+	on_screen(); put(0, 0, 64, 64); hdr(64, 64, 100); R->lock_g = 1; clk_calls = 0; clk_step = 100000;
+	int st2 = draw(&f, &o);
+	CHECK("a held lock: the spin lasts about 2 ms", st2 == DHD_BUSY && clk_calls >= 18 && clk_calls <= 24);
+	R->lock_g = 0; clk_step = 500000;
+}
+
 static uint64_t tnow(void) { return clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW); }
 static uint64_t t_lock, t_hold;
 static void on_trace2(void *ctx, int ev) { on_trace(ctx, ev); if (ev == DHD_T_LOCKED) t_lock = tnow(); }
@@ -395,7 +550,7 @@ static void bench(uint32_t w, uint32_t h, uint32_t dw, uint32_t dh, const char *
 
 int main(void) {
 	signal(SIGSEGV, on_segv); signal(SIGBUS, on_segv);
-	test_basic(); test_damage(); test_owner(); test_order(); test_lock(); test_bad(); test_changed(); test_limit(); test_crc(); test_random(); test_threads(); test_hostile();
+	test_basic(); test_damage(); test_owner(); test_order(); test_lock(); test_bad(); test_changed(); test_limit(); test_crc(); test_random(); test_threads(); test_hostile(); test_stall(); test_windows(); test_backoff(); test_main_thread(); test_counter(); test_leak(); test_misc();
 	if (getenv("DH_BENCH")) { cur = "bench"; bench(1440, 900, 1440, 900, "1440x900 whole frame"); bench(1440, 900, 64, 64, "1440x900 window"); bench(4096, 4096, 4096, 4096, "4096x4096 whole frame"); }
 	if (D) dhd_free(D);
 	printf("draw_test: %s\n", fails ? "FAILED" : "ok");
