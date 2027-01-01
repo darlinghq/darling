@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
 # build_libc.sh MUSL OUT [arm64|x86_64|i386|ppc]: compiles the musl files in musl-files.txt plus our glue into OUT/libc/*.o (arm64, x86_64, i386 or ppc Darwin, freestanding).
-# Env: ARCH (arm64|x86_64|i386|ppc, default arm64; the third argument wins over it), PPC_PREFIX (required for ARCH=ppc), JOBS (4). arm64 also compiles the time zone file of Darling's Libc from DARLING_LIBC (default: see darling_dir.sh). The trees come from fetch.sh and fetch_darling.sh; nothing in them is modified (the generated bits/alltypes.h goes to OUT/libc/gen).
+# Env: ARCH (arm64|x86_64|i386|ppc, default arm64; the third argument wins over it), PPC_PREFIX (required for ARCH=ppc), JOBS (4). arm64 and ppc also compile the time zone file of Darling's Libc from DARLING_LIBC (default: see darling_dir.sh). The trees come from fetch.sh and fetch_darling.sh; nothing in them is modified (the generated bits/alltypes.h goes to OUT/libc/gen).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 M="$(cd "${1:?usage: build_libc.sh MUSL OUT}" && pwd)"; OUT="${2:?usage: build_libc.sh MUSL OUT}"
@@ -54,6 +54,7 @@ done
 {
 	lists=("$HERE/musl-files.txt")
 	if [ "$ARCH" = arm64 ]; then lists+=("$HERE/musl-files-arm64.txt"); fi
+	if [ "$ARCH" = ppc ]; then lists+=("$HERE/musl-files-ppc.txt"); fi
 	cat "${lists[@]}" | grep -v '^#' | while read -r rel; do if [ -e "$P/$rel" ]; then echo "$P/$rel"; else echo "$M/$rel"; fi; done
 	if [ "$ARCH" = i386 ] || [ "$ARCH" = x86_64 ]; then
 		echo "$M/src/math/__fpclassifyl.c"
@@ -69,8 +70,8 @@ printf '%s\n' "${CF[@]}" > "$G/cflags.rsp"
 export -f compile objname; export CC M HERE G O P
 while read -r f; do objname "$f"; done < "$G/files.txt" > "$G/objs.txt" # the link takes exactly these, never leftovers of an older list
 xargs -P "${JOBS:-4}" -I{} bash -c 'compile {}' < "$G/files.txt"
-# arm64 only: the other libSystems export no time zone function
-if [ "$ARCH" = arm64 ]; then
+# arm64 and ppc only: the x86 libSystems export no time zone function
+if [ "$ARCH" = arm64 ] || [ "$ARCH" = ppc ]; then
 # Time zones are Darling's stdtime/FreeBSD/localtime.c (public domain tzcode), against our own headers (no SDK header is read);
 # tzshim/ stands in for Libc's private headers and declares what ours lack. darling-patches/ applies to a copy.
 T="$G/darling"; mkdir -p "$T/stdtime/FreeBSD"
@@ -80,8 +81,13 @@ cp "$DL/stdtime/FreeBSD/localtime.c" "$T/stdtime/FreeBSD/localtime.c"
 for pf in "$HERE"/darling-patches/*.patch; do patch -s -p1 -d "$T" < "$pf"; done
 # what the file defines besides localtime_r, tzset and tzname is renamed: musl has its own gmtime_r and timegm
 RN=(); for s in localtime gmtime gmtime_r offtime ctime ctime_r mktime timelocal timegm timeoff time2posix posix2time tzsetwall daylight; do RN+=("-D$s=__ls_tz_$s"); done
-clang -target arm64-apple-macos11 -O2 -ffreestanding -fno-builtin -fno-stack-protector -fno-common -std=gnu99 -Wno-everything -Werror=implicit-function-declaration -D_FORTIFY_SOURCE=0 \
-	-nostdinc -include stdbool.h -I"$HERE/tzshim" -I"$DL/stdtime/FreeBSD" -isystem "$HERE/include" -isystem "$(clang -print-resource-dir)/include" -DTZDIR='"/usr/share/zoneinfo"' "${RN[@]}" \
+if [ "$ARCH" = arm64 ]; then
+	TZCC=(clang -target arm64-apple-macos11 -Wno-everything -Werror=implicit-function-declaration); TZINC="$(clang -print-resource-dir)/include"
+else
+	TZCC=("$CC" -mlong-double-64 -fPIC -fwrapv -Werror-implicit-function-declaration); TZINC="$("$CC" -print-file-name=include)" # -fwrapv: the search in mktime starts by overflowing a 32-bit time_t
+fi
+"${TZCC[@]}" -O2 -ffreestanding -fno-builtin -fno-stack-protector -fno-common -std=gnu99 -D_FORTIFY_SOURCE=0 \
+	-nostdinc -include stdbool.h -I"$HERE/tzshim" -I"$DL/stdtime/FreeBSD" -isystem "$HERE/include" -isystem "$TZINC" -DTZDIR='"/usr/share/zoneinfo"' "${RN[@]}" \
 	-c "$T/stdtime/FreeBSD/localtime.c" -o "$O/darling_localtime.o"
 echo "$O/darling_localtime.o" >> "$G/objs.txt"
 fi

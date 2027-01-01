@@ -123,7 +123,7 @@ static void die(const char *msg)
 
 static long getentropy_(void *buf, size_t n) { return syscall(SYS_getentropy, buf, n) == -1 ? -1 : 0; }
 
-#ifdef __aarch64__
+#if defined(__aarch64__) || defined(__ppc__)
 extern void __tz_init(void); // tz.c
 volatile unsigned __env_lock_word; // setenv, putenv, unsetenv and getenv_copy_np (tz.c)
 #endif
@@ -144,7 +144,7 @@ void libc_init(int argc, char **argv, char **envp, char **apple)
 	__libc.threaded = 1; // every FILE made from here on takes its lock
 	int saved_errno = *__error(); // isatty in stdio_init leaves ENOTTY behind; main starts with errno 0
 	stdio_init();
-#ifdef __aarch64__
+#if defined(__aarch64__) || defined(__ppc__)
 	__tz_init();
 #endif
 	*__error() = saved_errno;

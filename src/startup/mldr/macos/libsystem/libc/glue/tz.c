@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // What time zones need besides stdtime/FreeBSD/localtime.c (Darling's Libc, built by build_libc.sh) and musl.
-#ifdef __aarch64__ // only the arm64 libSystem has time zones and strftime
+#if defined(__aarch64__) || defined(__ppc__) // the x86 libSystems have no time zones
 #include <string.h>
+#ifdef __aarch64__
 #include "syscall.h"
+#endif
 
 extern char *getenv(const char *);
 
@@ -22,7 +24,13 @@ void __tz_init(void)
 	tzname[0] = tzname[1] = unset;
 }
 
+#ifdef __aarch64__
 int issetugid(void) { return __syscall(SYS_issetugid) != 0; }
+#else // ppc has the stub in libsystem_ppc.s; localtime.c's mktime is renamed for strftime, so export it here
+struct tm;
+extern long __ls_tz_mktime(struct tm *);
+long mktime(struct tm *t) { return __ls_tz_mktime(t); }
+#endif
 
 // Lock order: localtime.c's lock, then this one (setenv and its kin take only this one), then the allocator's.
 extern volatile unsigned __env_lock_word;

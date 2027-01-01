@@ -40,10 +40,6 @@
 #define S_ISVTX 0001000
 
 #if defined(__ppc__) || defined(__powerpc__)
-struct ls_timespec {
-	int tv_sec;
-	int tv_nsec;
-};
 struct stat {
 	int st_dev;
 	unsigned int st_ino;
@@ -52,9 +48,9 @@ struct stat {
 	unsigned int st_uid;
 	unsigned int st_gid;
 	int st_rdev;
-	struct ls_timespec st_atimespec;
-	struct ls_timespec st_mtimespec;
-	struct ls_timespec st_ctimespec;
+	struct timespec st_atimespec;
+	struct timespec st_mtimespec;
+	struct timespec st_ctimespec;
 	long long st_size;
 	long long st_blocks;
 	int st_blksize;

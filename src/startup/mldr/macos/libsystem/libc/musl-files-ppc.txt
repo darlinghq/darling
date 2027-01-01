@@ -1,0 +1,4 @@
+# musl sources for the ppc libSystem only, on top of musl-files.txt: strftime and what it needs
+src/time/strftime.c
+src/time/__year_to_secs.c
+src/locale/langinfo.c

@@ -8,7 +8,7 @@
 +/* localtime.c: minus the DST offset from UTC */
 +extern long __darwin_altzone;
 +/* localtime.c's mktime */
-+extern time_t __ls_tz_mktime(struct tm *);
++extern long __ls_tz_mktime(struct tm *); /* not musl's time_t, which is 64-bit on ppc */
  
  static int is_leap(int y)
  {
