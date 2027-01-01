@@ -1365,6 +1365,41 @@ static void test_jit_fpu_pending(uint32_t model)
 	m68k_destroy(ctx);
 }
 
+// A halted CPU ends a run that has no budget at once, also when a compiled loop came before the fault that halted it
+static void test_jit_halted(void)
+{
+	m68k_ctx* ctx = create(M68K_MODEL_68030);
+	if (!ctx)
+		return;
+	wr32(DATA, 0x00FF8160);       // TT0: function code 6, the supervisor's program, at 0 to 16 MiB
+	wr32(DATA + 4, 0x80C0AA00);   // TC: on, pages of 4 KiB
+	PUT(CODE, HOT_LOOP, 0xF010, 0x0800, 0xF011, 0x4000, 0x2010, 0x7C01, TO_STUB(0));   // the loop; as in test_halted
+	regs_init(REGS_A, CODE, STACK_A, 0);
+	wr32(REGS_A + 32, DATA);
+	wr32(REGS_A + 36, DATA + 4);
+	uint8_t halted[sizeof(struct m68k_regs)];
+	check(m68k_run(ctx, REGS_A, 5000) == POLL && d(REGS_A, 3) == 400 && d(REGS_A, 6) == 0 && PENDING(REGS_A) == M68K_PENDING_HALTED
+		&& pc(REGS_A) == CODE + 10 + 8, "a double bus fault after a loop of 800 instructions halts the CPU, at the instruction");
+	check_compiled(ctx, "the loop before the fault ran in compiled code");
+	memcpy(halted, G(REGS_A), sizeof(halted));
+	pid_t pid;
+	int status = 0;
+	fflush(stdout);
+	pid = fork();
+	if (pid == 0)
+	{
+		alarm(5);
+		_exit(m68k_run(ctx, REGS_A, 0) == POLL && memcmp(halted, G(REGS_A), sizeof(halted)) == 0 ? 0 : 1);
+	}
+	const int waited = pid > 0 && waitpid(pid, &status, 0) == pid;
+	check(waited && WIFEXITED(status) && WEXITSTATUS(status) == 0, "a halted CPU ends a run without a budget after a compiled loop, with POLL and the same registers");
+	if (waited && !(WIFEXITED(status) && WEXITSTATUS(status) == 0))
+		printf("  the child %s %d\n", WIFSIGNALED(status) ? "was killed by signal" : "exited with status", WIFSIGNALED(status) ? WTERMSIG(status) : WEXITSTATUS(status));
+	check(m68k_run(ctx, REGS_A, 1) == POLL && memcmp(halted, G(REGS_A), sizeof(halted)) == 0, "and with a budget of 1");
+	m68k_destroy(ctx);
+}
+
+
 // A model without an FPU has no use for the vector
 static void test_no_fpu_pending(uint32_t model)
 {
@@ -1849,6 +1884,7 @@ int main(void)
 			test_no_fpu_pending(model);
 	}
 	test_halted();
+	test_jit_halted();
 
 	// the last engine is gone: the handlers are the ones from before
 	struct sigaction now;
