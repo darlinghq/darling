@@ -4,6 +4,9 @@ GameStoreKit is a private framework that the Games app links. Nothing here comes
 libraries or disassembly. Read from Apple software: the list of the 294 names that the app's main executable imports
 from this framework, and the sizes below.
 
+A Swift name gives the declaration: type, member, parameter types and labels, generic constraints. It does not give
+bodies, stored layout, superclasses, raw values or the requirements of a protocol. All of these are choices made here.
+
 ## Measured
 
 A run on a hosted Mac asked the runtime, by name, for the size of `any P` (`cristim/darling` Actions run 53096540589,
@@ -17,9 +20,6 @@ branch `ci-proof/gamestorekit-protocol-sizes`, macOS 26): 16 bytes is a class bo
 | `_JetEngine_SwiftUI.MediaArtworkProtocol` | 40 |
 
 16 does not tell `AnyObject` from a superclass bound: `AnyObject` is a GUESS.
-
-A Swift name gives the declaration: type, member, parameter types and labels, generic constraints. It does not give
-bodies, stored layout, superclasses, raw values or the requirements of a protocol. All of these are choices made here.
 
 ## Guesses
 
