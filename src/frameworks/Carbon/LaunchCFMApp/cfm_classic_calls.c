@@ -697,8 +697,8 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_pb_get_wd_info)
 
 /* The Device Manager's control and status calls: the driver of a screen device answers the video driver calls (classic_video.h; the
    parameter block is in the program's memory, read through env->guest), any other unit has no driver (classic_tb_pb_control). Says whether
-   a screen's driver took the call, with its result in ioResult and *err. Only the parameter block is translated: the driver takes the
-   record that csParam names, and what the record names, for host addresses. */
+   a screen's driver took the call, with its result in ioResult and *err. Only the parameter block is translated here: the driver
+   translates the record that csParam names, and what the record names, once classic_video_bind has given it the program's memory. */
 static int video_driver_pb(const struct cfm_bridge_env *env, uint32_t pb, int is_status, int32_t *err)
 {
 	uint8_t *p = tbe_guest((void *)(uintptr_t)env, pb, 28 + 4);  /* up to the address of the call's record in csParam */

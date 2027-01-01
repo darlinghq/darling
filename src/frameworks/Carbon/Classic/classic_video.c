@@ -30,7 +30,30 @@ enum {
 	FIRST_VID_MODE = 128,   /* depth mode 128 is 1 bit per pixel, then 2, 4, 8, 16, 32 */
 	COLOR_SPEC_SIZE = 8, MAX_ENTRIES = 256,
 	GAMMA_HEADER = 12,      /* a gamma table's version, type, formula size, channel count, data count and data width, 2 bytes each */
+	/* the bytes of a call's record that are used: VDSetEntryRecord, VDGammaRecord, VDPageInfo and VDSwitchInfoRec, and a flag or a mode alone */
+	ENTRIES_RECORD = 8, GAMMA_RECORD = 4, PAGE_RECORD = 12, SHORT_RECORD = 2,
 };
+
+static const struct classic_video_memory *video_memory;  /* NULL: a guest address is a host address */
+
+/* The length bytes at a guest address that the program gave, or NULL for NIL and for what is not guest memory */
+static uint8_t *guest_block(uint32_t address, uint64_t length)
+{
+	if (address == 0)
+		return NULL;
+	if (video_memory == NULL)
+		return (uint8_t *)(uintptr_t)address;
+	return length <= UINT32_MAX ? video_memory->guest(video_memory->ctx, address, (uint32_t)length) : NULL;
+}
+
+/* The guest address of a block that a status call gives to the program: 0 if the program cannot reach it */
+static int guest_address(const void *host, uint32_t *address)
+{
+	if (video_memory != NULL)
+		return video_memory->guest_address(video_memory->ctx, host, address);
+	*address = (uint32_t)(uintptr_t)host;
+	return 1;
+}
 
 /* The ColorSpec array the VDSetEntryRecord names, as QuickDraw's records; the count is the number of entries */
 static int read_specs(const uint8_t *array, unsigned count, struct video_color *out)
@@ -50,6 +73,12 @@ static int read_specs(const uint8_t *array, unsigned count, struct video_color *
 	return 1;
 }
 
+/* The array of a VDSetEntryRecord whose csCount is count, one less than the number of entries */
+static uint8_t *entries_array(const uint8_t *rec, int16_t count)
+{
+	return guest_block(classic_get32(rec), ((uint64_t)count + 1) * COLOR_SPEC_SIZE);
+}
+
 /* The size of a gamma table: the header, the formula and the data of each channel */
 static size_t gamma_size(const uint8_t *table)
 {
@@ -59,10 +88,20 @@ static size_t gamma_size(const uint8_t *table)
 /* The gamma table that the status call gives: the one that was set (a copy of it), else a linear one of one channel and 256 bytes. Made on
    demand and kept for the life of the process, as the one driver of the screen's gamma. */
 static uint8_t *current_gamma;
+static unsigned gamma_half;
+
+/* Where the next table goes in the block of video_memory: its two halves in turn, so the table that was replaced last can still be read */
+static uint8_t *next_gamma(void)
+{
+	gamma_half ^= 1;
+	return video_memory->gamma + gamma_half * CLASSIC_VIDEO_GAMMA_SIZE;
+}
 
 static uint8_t *gamma_table(void)
 {
-	if (current_gamma == NULL && (current_gamma = NewPtrClear(GAMMA_HEADER + MAX_ENTRIES)) != NULL) {
+	enum { SIZE = GAMMA_HEADER + MAX_ENTRIES };
+
+	if (current_gamma == NULL && (current_gamma = video_memory != NULL ? memset(next_gamma(), 0, SIZE) : NewPtrClear(SIZE)) != NULL) {
 		unsigned i;
 
 		classic_put16(current_gamma + 6, 1);    /* gChanCnt */
@@ -74,12 +113,22 @@ static uint8_t *gamma_table(void)
 	return current_gamma;
 }
 
-/* Keeps a copy of the gamma table that was set (what the status call gives back), or goes back to the linear one with NULL */
+/* Keeps a copy of the gamma table that was set (what the status call gives back), or goes back to the linear one with NULL. The program may
+   have saved the address of a table that cscGetGamma gave, to set it again later: in the heap it stays as it was, in the block of video_memory
+   only until the second table after it. */
 static void keep_gamma(const uint8_t *table)
 {
 	size_t size = table != NULL ? gamma_size(table) : 0;
-	uint8_t *copy = size != 0 && size <= 65536 ? NewPtrClear((int32_t)size) : NULL;
+	uint8_t *copy;
 
+	if (video_memory != NULL && table != NULL) {
+		if (table == current_gamma)
+			return;  /* a copy would take the place of the older table */
+		if (size <= CLASSIC_VIDEO_GAMMA_SIZE)
+			current_gamma = memmove(next_gamma(), table, size);  /* the table may be the older one, in that half already */
+		return;
+	}
+	copy = size != 0 && size <= CLASSIC_VIDEO_GAMMA_SIZE ? NewPtrClear((int32_t)size) : NULL;
 	if (table != NULL && copy == NULL)
 		return;
 	/* the previous copy is left to the application's heap: a program sets the gamma a few times, not in a loop of thousands */
@@ -130,9 +179,10 @@ static int mode_of_depth(int16_t depth)
 	return FIRST_VID_MODE;
 }
 
-/* The control calls: csParam holds the address of the call's record */
-static int16_t control(int16_t ref, int16_t code, const uint8_t *rec)
+/* The control calls: csParam holds the guest address of the call's record */
+static int16_t control(int16_t ref, int16_t code, uint32_t param)
 {
+	const uint8_t *rec;
 	struct video_color specs[MAX_ENTRIES];
 	uint8_t ramp[3][MAX_ENTRIES];
 
@@ -147,11 +197,11 @@ static int16_t control(int16_t ref, int16_t code, const uint8_t *rec)
 	{
 		int16_t start, count;
 
-		if (rec == NULL)
+		if ((rec = guest_block(param, ENTRIES_RECORD)) == NULL)
 			return CONTROL_ERR;
 		start = (int16_t)classic_get16(rec + 4);
 		count = (int16_t)classic_get16(rec + 6);
-		if (count < 0 || !read_specs((const uint8_t *)(uintptr_t)classic_get32(rec), (unsigned)count + 1u, specs))
+		if (count < 0 || !read_specs(entries_array(rec, count), (unsigned)count + 1u, specs))
 			return CONTROL_ERR;
 		return _QDVideoSetEntries(ref, start, count, specs);
 	}
@@ -160,15 +210,15 @@ static int16_t control(int16_t ref, int16_t code, const uint8_t *rec)
 		const uint8_t *table;
 		int16_t err;
 
-		if (rec == NULL)
+		if ((rec = guest_block(param, GAMMA_RECORD)) == NULL)
 			return CONTROL_ERR;
-		table = (const uint8_t *)(uintptr_t)classic_get32(rec);
 		/* no table takes the gamma away (the linear table) */
-		if (table == NULL) {
+		if (classic_get32(rec) == 0) {
 			keep_gamma(NULL);
 			return _QDVideoSetGamma(ref, NULL);
 		}
-		if (!read_gamma(table, ramp))
+		table = guest_block(classic_get32(rec), GAMMA_HEADER);
+		if (table == NULL || (table = guest_block(classic_get32(rec), gamma_size(table))) == NULL || !read_gamma(table, ramp))
 			return CONTROL_ERR;
 		err = _QDVideoSetGamma(ref, &ramp[0][0]);
 		if (err == 0)
@@ -177,7 +227,7 @@ static int16_t control(int16_t ref, int16_t code, const uint8_t *rec)
 	}
 	case CSC_SWITCH_MODE:
 	{
-		int16_t depth = rec != NULL ? depth_of_mode(classic_get16(rec)) : 0;
+		int16_t depth = (rec = guest_block(param, SHORT_RECORD)) != NULL ? depth_of_mode(classic_get16(rec)) : 0;
 
 		return depth != 0 ? _QDVideoSetMode(ref, depth) : CONTROL_ERR;
 	}
@@ -187,23 +237,27 @@ static int16_t control(int16_t ref, int16_t code, const uint8_t *rec)
 }
 
 /* The status calls */
-static int16_t status(int16_t ref, int16_t code, uint8_t *rec)
+static int16_t status(int16_t ref, int16_t code, uint32_t param)
 {
+	uint8_t *rec;
+	uint32_t address;
 	struct video_color specs[MAX_ENTRIES];
 	int16_t depth, err;
 	void *base;
 
-	if (rec == NULL)
-		return STATUS_ERR;
 	switch (code) {
 	case CSC_GET_ENTRIES:
 	{
-		int16_t start = (int16_t)classic_get16(rec + 4), count = (int16_t)classic_get16(rec + 6);
-		uint8_t *array = (uint8_t *)(uintptr_t)classic_get32(rec);
+		int16_t start, count;
+		uint8_t *array;
 		unsigned i;
 
+		if ((rec = guest_block(param, ENTRIES_RECORD)) == NULL)
+			return STATUS_ERR;
+		start = (int16_t)classic_get16(rec + 4);
+		count = (int16_t)classic_get16(rec + 6);
 		/* the value fields name the entries when the start is -1 (read_specs takes them) */
-		if (count < 0 || !read_specs(array, (unsigned)count + 1u, specs))
+		if (count < 0 || !read_specs(array = entries_array(rec, count), (unsigned)count + 1u, specs))
 			return STATUS_ERR;
 		if ((err = _QDVideoGetEntries(ref, start, count, specs)) != 0)
 			return err;
@@ -219,11 +273,11 @@ static int16_t status(int16_t ref, int16_t code, uint8_t *rec)
 	}
 	case CSC_GET_GAMMA:
 	{
-		uint8_t *table = gamma_table();
+		uint8_t *table;
 
-		if (table == NULL)
+		if ((rec = guest_block(param, GAMMA_RECORD)) == NULL || (table = gamma_table()) == NULL || !guest_address(table, &address))
 			return STATUS_ERR;
-		classic_put32(rec, (uint32_t)(uintptr_t)table);
+		classic_put32(rec, address);
 		return 0;
 	}
 	case CSC_GET_MODE:
@@ -231,16 +285,26 @@ static int16_t status(int16_t ref, int16_t code, uint8_t *rec)
 	case CSC_GET_CUR_MODE:
 	case CSC_GET_PAGE_BASE:
 	case CSC_GET_PAGE_CNT:
+		if ((rec = guest_block(param, PAGE_RECORD)) == NULL)
+			return STATUS_ERR;
 		if ((err = _QDVideoGetMode(ref, &depth, &base)) != 0)
 			return err;
+		/* a screen whose pixels the program cannot reach has no base address to give; the depth, the mode and the page do not depend on it */
+		if (!guest_address(base, &address)) {
+			if (code == CSC_GET_PAGE_BASE)
+				return STATUS_ERR;
+			address = 0;
+		}
 		/* VDSwitchInfoRec and VDPageInfo: the depth mode, the mode's number (1), the page and the page's base address */
 		classic_put16(rec, (uint16_t)mode_of_depth(depth));
 		classic_put32(rec + 2, 1);
 		classic_put16(rec + 6, code == CSC_GET_PAGE_CNT ? 1 : 0);
-		classic_put32(rec + 8, (uint32_t)(uintptr_t)base);
+		classic_put32(rec + 8, address);
 		return 0;
 	case CSC_GET_GRAY:
 	case CSC_GET_INTERRUPT:
+		if ((rec = guest_block(param, SHORT_RECORD)) == NULL)
+			return STATUS_ERR;
 		/* VDFlagRecord: the flag is off (no gray pages, no vertical blanking interrupts) */
 		rec[0] = 0;
 		rec[1] = 0;
@@ -252,10 +316,16 @@ static int16_t status(int16_t ref, int16_t code, uint8_t *rec)
 
 int classic_video_driver_call(int is_status, int16_t ref, int16_t cs_code, uint8_t *cs_param, int16_t *err)
 {
-	uint8_t *rec = cs_param != NULL ? (uint8_t *)(uintptr_t)classic_get32(cs_param) : NULL;
+	uint32_t rec = cs_param != NULL ? classic_get32(cs_param) : 0;
 
 	if (!_QDVideoDriverExists(ref))
 		return 0;
 	*err = is_status ? status(ref, cs_code, rec) : control(ref, cs_code, rec);
 	return 1;
+}
+
+void classic_video_bind(const struct classic_video_memory *memory)
+{
+	video_memory = memory;
+	current_gamma = NULL;  /* it is in the memory of before */
 }

@@ -52,10 +52,19 @@ All four remaining `tests/ppc-cfm/` files that used Linux-only `MAP_FIXED_NOREPL
 
 `PEFRUN_WINDOW=1` puts the guest of `pefrun.c` in a window on Linux too; the `pef_window_*` tests run the harness's programs that way.
 
-These places still take a guest address for a host pointer, or the reverse, and are wrong in a window:
+A host whose guest is in a window has three things to set, which the 32-bit process leaves out because a guest address is a host address there.
+No product host sets any of them yet, only the tests do:
 
-- `classic_video.c`: the record that `csParam` names, the entries array and the gamma table in it, and the addresses it returns.
-- `cfm_classic_absent.c` (`cfm_tb_lm_get_event_queue`, `file_manager_table`, `empty_queue`) and `cfm_toolbox.c` (`cfm_tb_ppost_event`): the program gets the address of a host object.
+- `cfm_bridge_env.guest_address`, the reverse of `guest`.
+- `cfm_toolbox_source.records`, a block of guest memory (4-byte aligned) for the queue headers, GetVBLQHdr's queue included, and the event queue element that programs get the address of. It needs `guest_address` beside it.
+- `classic_video_bind`, both translations and a block for the gamma table and the one before it. `classic_launch.c` does not call it yet, so the screen's driver is still wrong for a 68k program in a window.
+
+Two answers stay short of a real one in a window until their data is in guest memory: the driver's `cscGetPageBase` returns `statusErr` and its page count and mode calls give a base address of 0, and `LMGetFCBSPtr`, `GetVCBQHdr` and `GetDrvQHdr` return NIL.
+
+Places that still take a host address for a guest address in a window, and are not fixed here (master's, since 62ec88cb68 and the records of `cfm_records.c`):
+
+- `cfm_tb_info_scrap` (`cfm_toolbox.c`) casts the pointer that `classic_scrap_InfoScrap` returns, `low + at` in `classic_scrap.c`, to 32 bits; in a window the program reads something else. It should give `at`, or go through `cfm_tb_guest_address`.
+- `cfm_records.c` turns window and event pointers into host pointers and back with a plain cast in several places (141 to 189, 252 to 297, 360)
 
 ## `cfm_resfork` and `cfm_memfrag` on macOS
 
