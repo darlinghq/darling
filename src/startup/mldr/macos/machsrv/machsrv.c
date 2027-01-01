@@ -2,6 +2,8 @@
 #include "machsrv.h"
 #include "xpc_lookup.h"
 #include <errno.h>
+#include <mach/mig_errors.h>
+#include <mach/ndr.h>
 #include <signal.h>
 #include <spawn.h>
 #include <string.h>
@@ -149,6 +151,76 @@ static int service(struct machsrv *s, mach_msg_header_t *m)
 	return 1;
 }
 
+// The job calls of upstream liblaunch: ids 402 (check_in2) and 404 (look_up2) of the MIG subsystem at 400, on the
+// same table as the XPC form. The layouts are those mig makes from job.defs, compiled and measured (PROVENANCE, "Mach layer M1b").
+// A reply goes out only to a send-once right; a request with none changes nothing, and its right is released by the caller.
+#pragma pack(push, 4)
+struct jq_name { mach_msg_header_t h; NDR_record_t ndr; char name[MACHSRV_NAME_LEN]; uint64_t flags; };                  // 402
+struct jq_look { mach_msg_header_t h; NDR_record_t ndr; char name[MACHSRV_NAME_LEN]; int pid; unsigned char instance[16]; uint64_t flags; }; // 404
+struct jr_err { mach_msg_header_t h; NDR_record_t ndr; int code; };
+struct jr_port { mach_msg_header_t h; mach_msg_body_t body; mach_msg_port_descriptor_t port; };
+struct jr_in { struct jr_port p; NDR_record_t ndr; unsigned char instance[16]; };
+#pragma pack(pop)
+_Static_assert(sizeof(struct jq_name) == 168 && sizeof(struct jq_look) == 188, "request sizes of ids 402 to 404");
+_Static_assert(sizeof(struct jr_err) == 36 && sizeof(struct jr_port) == 40 && sizeof(struct jr_in) == 64, "reply sizes of ids 402 to 404");
+enum { JOB_FIRST = 400, JOB_LAST = 499, JOB_CHECK_IN2 = 402, JOB_LOOK_UP2 = 404 };
+enum { MACHSRV_NOT_PRIVILEGED = 1100 /* BOOTSTRAP_NOT_PRIVILEGED */, JOB_PER_PID = 1 << 0, JOB_STRICT_CHECKIN = 1 << 6 };
+
+static void job_send(struct machsrv *s, mach_msg_header_t *req, void *buf, mach_msg_size_t size, int complex)
+{
+	mach_msg_header_t *h = buf;
+	h->msgh_bits = (complex ? MACH_MSGH_BITS_COMPLEX : 0) | MACH_MSGH_BITS(MACH_MSG_TYPE_MOVE_SEND_ONCE, 0);
+	h->msgh_size = size;
+	h->msgh_remote_port = req->msgh_remote_port;
+	h->msgh_id = req->msgh_id + 100;
+	send_reply(s, buf, size);
+}
+
+static void job_error(struct machsrv *s, mach_msg_header_t *req, int code)
+{
+	struct jr_err r = { .ndr = NDR_record, .code = code };
+	job_send(s, req, &r, sizeof r, 0);
+}
+
+static void job_port(struct machsrv *s, mach_msg_header_t *req, mach_port_t port, mach_msg_type_name_t how, int instance)
+{
+	struct jr_in r = { .p.body.msgh_descriptor_count = 1, .p.port = { .name = port, .disposition = how, .type = MACH_MSG_PORT_DESCRIPTOR }, .ndr = NDR_record };
+	job_send(s, req, &r, instance ? sizeof r : sizeof r.p, 1); // look_up2's reply ends after the descriptor: no NDR, no instance
+}
+
+// Returns 1 when the request's reply right was used.
+static int job(struct machsrv *s, mach_msg_header_t *m)
+{
+	int id = m->msgh_id, complex = !!(m->msgh_bits & MACH_MSGH_BITS_COMPLEX), i, ok;
+	const char *name = 0;
+	uint64_t flags = 0;
+	if (s->log) fprintf(s->log, "job id=%x\n", id);
+	purge(s);
+	if (!m->msgh_remote_port || MACH_MSGH_BITS_REMOTE(m->msgh_bits) != MACH_MSG_TYPE_PORT_SEND_ONCE) return 0;
+	if (id == JOB_CHECK_IN2 && (ok = m->msgh_size == sizeof(struct jq_name) && !complex)) { name = ((struct jq_name *)m)->name; flags = ((struct jq_name *)m)->flags; }
+	else if (id == JOB_LOOK_UP2 && (ok = m->msgh_size == sizeof(struct jq_look) && !complex)) { name = ((struct jq_look *)m)->name; flags = ((struct jq_look *)m)->flags; }
+	else { job_error(s, m, id == JOB_CHECK_IN2 || id == JOB_LOOK_UP2 ? MIG_BAD_ARGUMENTS : MIG_BAD_ID); return 1; }
+	if (!ok || !memchr(name, 0, MACHSRV_NAME_LEN)) { job_error(s, m, MIG_BAD_ARGUMENTS); return 1; }
+	i = find(s, name);
+	if (id == JOB_LOOK_UP2) {
+		if (i < 0 || (flags & JOB_PER_PID)) job_error(s, m, MACHSRV_BAD_NAME);
+		else job_port(s, m, s->table[i].port, MACH_MSG_TYPE_COPY_SEND, 0);
+	} else if (flags & JOB_PER_PID) { // a per-pid name would become a global one: refused (CFMessagePort's per-pid form is the only user)
+		job_error(s, m, MACHSRV_NOT_PRIVILEGED);
+	} else if (id == JOB_CHECK_IN2) {
+		mach_port_t p = MACH_PORT_NULL, t = mach_task_self();
+		if (i >= 0 && s->table[i].kind != MS_CHECKIN) job_error(s, m, MACHSRV_ACTIVE);
+		else if (i < 0 && (flags & JOB_STRICT_CHECKIN)) job_error(s, m, MACHSRV_BAD_NAME);
+		else if (i >= 0) { s->table[i].kind = MS_CHECKED_IN; job_port(s, m, s->table[i].port, MACH_MSG_TYPE_PORT_RECEIVE, 1); }
+		else if (s->ntable == MACHSRV_NAMES || mach_port_allocate(t, MACH_PORT_RIGHT_RECEIVE, &p)) job_error(s, m, MACHSRV_NO_ROOM);
+		else if (mach_port_insert_right(t, p, p, MACH_MSG_TYPE_MAKE_SEND) || put(s, name, p, MS_CHECKED_IN, 1)) {
+			mach_port_mod_refs(t, p, MACH_PORT_RIGHT_RECEIVE, -1);
+			job_error(s, m, MACHSRV_NO_ROOM);
+		} else job_port(s, m, p, MACH_MSG_TYPE_PORT_RECEIVE, 1); // a name unknown here is created, as launchd does for a job that checks in
+	}
+	return 1;
+}
+
 kern_return_t machsrv_step(struct machsrv *s, unsigned ms)
 {
 	static union { mach_msg_header_t h; char b[MACHSRV_RCV_MAX]; } m;
@@ -158,6 +230,7 @@ kern_return_t machsrv_step(struct machsrv *s, unsigned ms)
 	int used = 0;
 	int svc = m.h.msgh_local_port == s->service;
 	if (svc && m.h.msgh_id == XL_LOOKUP_ID) used = lookup(s, &m.h);
+	else if (svc && m.h.msgh_id >= JOB_FIRST && m.h.msgh_id <= JOB_LAST) used = job(s, &m.h);
 	else if (svc && (m.h.msgh_id == XL_REGISTER_ID || m.h.msgh_id == XL_CHECK_IN_ID)) used = service(s, &m.h);
 	else if (!svc && s->on_queue) { s->on_queue(s, &m.h); used = 1; }
 	else if (s->log) fprintf(s->log, "ignored id=%x\n", m.h.msgh_id);

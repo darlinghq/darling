@@ -26,7 +26,7 @@ for A in "${ARCHS[@]}"; do gen "$A"; done
 # the client is built first and refusal is tested before any call is made: a client that is not sure of its bootstrap port must send
 # nothing but a look-up. Its source may be mutated, so it is a function of the source dir.
 client() { # ARCH NAME DIR: the client and the test server built from DIR's sources (the client's is DIR/machsrv_job_client.c)
-	cc_ "$1" "$3/machsrv_job_client.c" "$OUT/$1/jobUser.o" "$LL/libbootstrap.c" -o "$OUT/$1/$2" || return 99
+	cc_ "$1" -DDARLING_HOST_XNU "$3/machsrv_job_client.c" "$OUT/$1/jobUser.o" "$LL/libbootstrap.c" -o "$OUT/$1/$2" || return 99
 }
 for A in "${ARCHS[@]}"; do
 	cc_ "$A" -c "$OUT/$A/jobUser.c" -o "$OUT/$A/jobUser.o"
@@ -55,6 +55,32 @@ for A in "${ARCHS[@]}"; do
 	client "$A" m_noguard "$d" || { echo "FAIL: probe noguard did not build"; exit 6; }
 	refusal m_noguard m_noguard --decoy && { echo "FAIL: probe noguard was not caught"; exit 6; }
 	echo "  ok: $A: refused with no nonce, by the real launchd (one look-up), by a decoy machsrv; without the check the decoy is sent ids: $(sent "$OUT/$A/m_noguard.log")"
+done
+echo "== the job calls, served by machsrv"
+service() { # ARCH NAME DIR: the test server built from DIR's machsrv sources
+	cc_ "$1" -I"$3" "$3/test/job_service.c" "$3/machsrv.c" "$3/xpc_lookup.c" "$3/xpc_dict.c" "$3/proxy.c" -o "$OUT/$1/$2" || return 99
+}
+calls() { # ARCH NAME SERVICE: the client under that server; the client's output is $OUT/ARCH/NAME.out and its exit status the result
+	bound arch -"$1" "$OUT/$1/$3" "$OUT/$1/$2.log" "$OUT/$1/job_client" > "$OUT/$1/$2.out" 2>&1 && ! grep -q '^FAIL' "$OUT/$1/$2.out" && grep -q '^child_exit=0$' "$OUT/$1/$2.log"
+}
+for A in "${ARCHS[@]}"; do
+	service "$A" job_service "$SRC"
+	calls "$A" calls job_service || { check "$A: the job calls"; grep -v '^ok' "$OUT/$A/calls.out" | head -20; }
+	echo "  ok: $A: $(grep -c '^ok' "$OUT/$A/calls.out") checks through the in-tree libbootstrap.c and stubs"
+	probe() { # NAME FILE SED...: the client must fail against a server built with that change
+		local n="$1" f="$2"; shift 2
+		local d="$OUT/$A/mut_$n"; rm -rf "$d"; mkdir -p "$d"; cp -R "$SRC/." "$d"
+		for e in "$@"; do sed -i '' -e "$e" "$d/$f"; done
+		cmp -s "$SRC/$f" "$d/$f" && { echo "FAIL: probe $n changed nothing"; exit 6; }
+		service "$A" "m_$n" "$d" || { echo "FAIL: probe $n did not build"; exit 6; }
+		calls "$A" "m_$n" "m_$n" && { echo "FAIL: probe $n was not caught"; exit 6; }
+		echo "  ok: $A: probe $n caught ($( (grep -m1 '^FAIL' "$OUT/$A/m_$n.out" || head -1 "$OUT/$A/m_$n.out") | cut -c1-90))"
+	}
+	probe replyid402 machsrv.c 's/h->msgh_id = req->msgh_id + 100;/h->msgh_id = req->msgh_id + 100 + (req->msgh_id == 402);/'
+	probe nolookup machsrv.c 's/JOB_LOOK_UP2 = 404/JOB_LOOK_UP2 = 498/'
+	probe unknown402 machsrv.c 's/else if (i < 0 \&\& (flags \& JOB_STRICT_CHECKIN))/else if (i < 0)/'
+	probe perpid machsrv.c 's/ || (flags \& JOB_PER_PID)//' 's/else if (flags \& JOB_PER_PID) {/else if (0) {/'
+	probe badid machsrv.c 's/MIG_BAD_ARGUMENTS : MIG_BAD_ID)/MIG_BAD_ARGUMENTS : MIG_BAD_ARGUMENTS)/'
 done
 echo "== the privileged look-up of libbootstrap.c"
 for A in "${ARCHS[@]}"; do
