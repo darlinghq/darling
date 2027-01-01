@@ -30,7 +30,7 @@ cc_host -DHG_ARCH_H='"hostlib_guest_native.h"' -I"$HERE" -o "$D/guest_native" "$
 "$D/guest_native" > "$D/golden.txt"
 GOLDEN="$D/golden.txt"
 [ "$(wc -l < "$GOLDEN")" -ge 16 ] || { echo "FAIL: the golden has too few lines"; exit 1; }
-cc_host -Wno-missing-field-initializers -I"$MH/hostlib" -DHL_LIB=trivial -o "$D/hl_dump" "$MH/hostlib/hl_dump.c" "$HERE/gen/trivial.c"
+cc_host -Wno-missing-field-initializers -I"$MH/hostlib" -DHL_LIB=trivial -DHL_LIB_INDEX=HL_LIB_TEST_TRIVIAL -o "$D/hl_dump" "$MH/hostlib/hl_dump.c" "$HERE/gen/trivial.c"
 "$D/hl_dump" > "$D/dump.txt"
 DUMP="$D/dump.txt"
 

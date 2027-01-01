@@ -21,9 +21,9 @@ static long __attribute__((unused)) hg_sc6(long n, long a, long b, long c, long 
 	__asm__ volatile("sc\n\tnop" : "+r"(r3) : "r"(r0), "r"(r4), "r"(r5), "r"(r6), "r"(r7), "r"(r8), "r"(r9), "r"(r10) : "memory", "cc", "r11", "r12");
 	return r3;
 }
-#define HG_BASE 0x44420000u /* the first trap number of the table of the stub the guest links against */
+#define HG_BASE 0x4442e000u /* the first trap number of the table of the stub the guest links against */
 #define HG_NFUNC 14u /* the functions of that table: the numbers from HG_BASE + HG_NFUNC on are nothing */
-#define HG_SPAN 0x10000u /* all the numbers the bridge owns in B3: one table */
+#define HG_SPAN 0x1000u /* the numbers of one table */
 static void hg_write(int fd, const void *p, unsigned n) { hg_sc3(4, fd, (long)p, n); }
 
 /* Every register but r0 and r3, all of CR, XER, CTR and LR must survive a raw bridge trap, and the instruction after sc is

@@ -110,17 +110,17 @@ PY
 	# a host built without the flag: a guest that traps dies on the unknown number, one that does not trap is unaffected
 	st=0
 	bound "$o/plain/ppcg_host" $dl "$o/guest" > /dev/null 2> "$o/err.plain" || st=$?
-	[ "$st" = 70 ] && grep -q "unsupported guest syscall 1145176064 " "$o/err.plain" && ok "ppc: a host without the flag dies on the bridge number" \
+	[ "$st" = 70 ] && grep -q "unsupported guest syscall 1145233408 " "$o/err.plain" && ok "ppc: a host without the flag dies on the bridge number" \
 		|| bad "ppc: host without the flag: status $st, $(head -c 200 "$o/err.plain")"
 	# The table's numbers are the bridge's only once a library with the table's install name and its hash is loaded. Without
 	# that, a raw trap is the death of an unsupported number, a library under the install name needs a hash, and a stub of the
 	# table anywhere else (the main program) is refused: none of them is a call that nobody checked.
-	printf 'int main(void) { register long r0 __asm__("r0") = 0x44420000; __asm__ volatile("sc\\n\\tnop" : : "r"(r0) : "memory"); return 0; }\n' > "$o/rawtrap.c"
+	printf 'int main(void) { register long r0 __asm__("r0") = 0x4442e000; __asm__ volatile("sc\\n\\tnop" : : "r"(r0) : "memory"); return 0; }\n' > "$o/rawtrap.c"
 	"$T-gcc" -O2 -ffreestanding -fno-builtin -nostdinc -c -o "$o/rawtrap.o" "$o/rawtrap.c"
 	"$T-ld" -arch ppc -macosx_version_min 10.6 -e start -pagezero_size "$PZ" -o "$o/rawtrap" "$o/crt.o" "$o/rawtrap.o"
 	st=0
 	bound "$H" "$o/rawtrap" > /dev/null 2> "$o/err.raw" || st=$?
-	[ "$st" = 70 ] && grep -q "unsupported guest syscall 1145176064 " "$o/err.raw" && ok "ppc: a raw bridge number before any stub was verified dies as an unsupported number" \
+	[ "$st" = 70 ] && grep -q "unsupported guest syscall 1145233408 " "$o/err.raw" && ok "ppc: a raw bridge number before any stub was verified dies as an unsupported number" \
 		|| bad "ppc: raw bridge number: status $st, $(head -c 200 "$o/err.raw")"
 	sed '/^\t\.data/,$d' "$o/stub.s" > "$o/stub_nohash.s"
 	"$T-as" -arch ppc -o "$o/stub_nohash.o" "$o/stub_nohash.s"

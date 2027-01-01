@@ -35,7 +35,7 @@ PROF = PROFILES.get(LIB, {}) if not POS else {}
 D = POS[0] if POS else os.path.normpath(os.path.join(HERE, PROF.get("dir", ".")))
 INC = os.path.normpath(os.path.join(HERE, PROF["inc"])) if PROF else D
 EMU_H = PROF.get("emu", "../../../../../src/startup/mldr/emu/emu_hostlib.h")
-HL_BIND_H = os.path.join(HERE, "../../../../src/startup/mldr/macos/hostlib/hl_bind.h")
+HL_SLOTS_H = os.path.join(HERE, "../../../../src/startup/mldr/macos/hostlib/hl_slots.h")
 HOST_ONLY = ("dh_host_resolve", "dh_bs_look_up", "dh_bs_check_in")  # in the archive and darlinghost_host.h, never in the table
 PPC_PREFIX = os.environ.get("PPC_PREFIX", os.path.expanduser("~/src/darling/build-macos/toolchain/prefix"))
 CANON = {"int32_t": "int", "uint32_t": "unsigned int", "uint8_t": "unsigned char", "int16_t": "short", "char": "char"}
@@ -408,8 +408,12 @@ def main():
     if NAME != LIB or SONAME != "%s.dylib" % (LIB if LIB.startswith("lib") else "lib" + LIB):
         die("%s.hostlib: library %s and soname %s must follow from the file name (library %s, soname %s.dylib)" %
             (LIB, NAME, SONAME, LIB, LIB if LIB.startswith("lib") else "lib" + LIB))
-    if not POS and not re.search(r"^#define HL_LIB_SYM emu_hl_lib_%s$" % NAME, open(HL_BIND_H).read(), re.M):
-        die("hl_bind.h declares no table emu_hl_lib_%s (HL_LIB_SYM), which is the symbol this table has" % NAME)
+    slots = open(HL_SLOTS_H).read()
+    span = int(re.search(r"^#define HL_LIB_SLOTS (\d+)u$", slots, re.M).group(1))
+    if len(names) > span:
+        die("%s declares %d functions, and a library has %d trap numbers (hl_slots.h)" % (HDR, len(names), span))
+    if not POS and not re.search(r"^#define HL_LIB_(TEST_)?%s \d+u$" % NAME.upper(), slots, re.M):
+        die("hl_slots.h gives no index to library %s (HL_LIB_%s, or HL_LIB_TEST_%s for a test library): its numbers would be nobody's" % (NAME, NAME.upper(), NAME.upper()))
     if MODEL:
         header_asserts(os.path.join(INC, HDR), INC)
         for n in names:

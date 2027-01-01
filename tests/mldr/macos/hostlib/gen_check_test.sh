@@ -182,4 +182,15 @@ O=$(try3h "// a line comment" "// a line comment, changed
 rm -rf "$OUT/gc/s6"; mkdir -p "$OUT/gc/s6"; cp -R "$S"/synth.[ch] "$S/synth.hostlib" "$OUT/gc/s6/"
 O=$(python3 -I "$HERE/hostlib_gen_check.py" synth "$OUT/gc/s6" --model 2>&1) && fail "a missing table was accepted in --model"
 echo "$O" | grep -q "no gen/synth.c" || fail "a missing table was not named: $O"
+# A library has 4096 trap numbers (hl_slots.h): a header with one function more is refused at build time, by count.
+B="$OUT/gc/big"; rm -rf "$B"; mkdir -p "$B/gen"
+python3 - "$B" <<'PY'
+import sys
+d = sys.argv[1]
+n = 4097
+open(d + "/big.h", "w").write("#include <stdint.h>\n" + "".join("int32_t bg_%04d(uint32_t a, uint32_t *o);\n" % i for i in range(n)))
+open(d + "/big.hostlib", "w").write("library big\nsoname libbig.dylib\ninclude <big.h>\n\n" + "".join("fn bg_%04d 2:out\n" % i for i in range(n)))
+PY
+O=$(python3 -I "$HERE/hostlib_gen_check.py" big "$B" --model 2>&1) && fail "4097 functions were accepted"
+echo "$O" | grep -q "declares 4097 functions, and a library has 4096 trap numbers" || fail "the function count was not named: $O"
 echo "ok: the generator check reads every field of a struct or refuses it by name"

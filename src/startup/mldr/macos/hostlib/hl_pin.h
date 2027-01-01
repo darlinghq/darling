@@ -9,6 +9,7 @@
 #ifndef HL_PIN_H
 #define HL_PIN_H
 #include "../gmem.h"
+#include "hl_host.h"
 
 #define HL_PIN_MAX 32
 
@@ -41,5 +42,26 @@ static inline void hl_pin_release(struct hl_pin *p)
 		p->n--;
 		(void)gmem_host_sync(p->addr[p->n], p->len[p->n], 0);
 	}
+}
+
+/* The pin and unpin of a table's hl_host_env, over the guest window the host set with hl_win_set: a range inside the window
+ * that gmem says the guest may access, raised for the host until it is lowered with the same range. 0 on success, else
+ * nothing is pinned. */
+static inline int hl_env_pin(uint64_t g, uint64_t len, unsigned access)
+{
+	const uint64_t size = hl_win_size();
+	if (g > size || len > size - g) return -1;
+	const uint64_t a = (uint64_t)(uintptr_t)hl_win_base() + g;
+	if (gmem_check(a, len, access) != 0) return -1;
+	if (!len) return 0;
+	if (gmem_host_sync(a, len, 1) != 0) {
+		(void)gmem_host_sync(a, len, 0);
+		return -1;
+	}
+	return 0;
+}
+static inline void hl_env_unpin(uint64_t g, uint64_t len)
+{
+	if (len) (void)gmem_host_sync((uint64_t)(uintptr_t)hl_win_base() + g, len, 0);
 }
 #endif

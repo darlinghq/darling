@@ -12,6 +12,19 @@
 extern const struct emu_hl_library emu_hl_lib_trivial;
 extern const void *volatile th_last;
 #define LIB (&emu_hl_lib_trivial)
+#define IDX HL_LIB_TEST_TRIVIAL
+static const struct hl_table TAB = { IDX, LIB, 0 };
+static const struct hl_host_env ENV = { 0, 0x10000, 0x1000, 0, 0 };
+/* the one-table open of these checks: the table of the trivial library with open step fn */
+static int open1(const struct emu_hl_library *lib, int abi, int32_t (*fn)(const struct hl_host_env *), char *err)
+{
+	const struct hl_table t = { IDX, lib, fn };
+	const struct hl_table *a[1] = { &t };
+	return hl_provider_open(a, 1, abi, &ENV, err, 200);
+}
+
+_Static_assert(HL_NR_LAST == 0x4442ffffu && HL_LIB_BASE(HL_LIB_M68K_BRIDGE) == 0x44421000u && HL_LIB_BASE(HL_LIB_LIBDARLINGHOST) == HL_NR_BASE &&
+	HL_LIB_COUNT * HL_LIB_SLOTS == 0x10000u, "the agreed layout of the trap numbers: 16 libraries of 4096");
 
 static int checks, bad;
 #define CHECK(c) do { checks++; if (!(c)) { bad++; printf("FAIL line %d: %s\n", __LINE__, #c); } } while (0)
@@ -39,17 +52,17 @@ static void hash(void)
 	uint64_t h = hl_abi_hash(LIB);
 	for (int i = 0; i < 8; i++) datum[i] = (uint8_t)(h >> (56 - 8 * i));
 	absent = unreadable = 0;
-	CHECK(hl_stub_verify(&img, LIB) == 1); /* most significant byte first */
+	CHECK(hl_stub_verify(&img, &TAB) == 1); /* most significant byte first */
 	datum[7] ^= 1;
-	CHECK(hl_stub_verify(&img, LIB) == -1);
+	CHECK(hl_stub_verify(&img, &TAB) == -1);
 	datum[7] ^= 1;
 	datum[0] ^= 0x80; /* the high half matters too */
-	CHECK(hl_stub_verify(&img, LIB) == -1);
+	CHECK(hl_stub_verify(&img, &TAB) == -1);
 	datum[0] ^= 0x80;
 	unreadable = 1;
-	CHECK(hl_stub_verify(&img, LIB) == -1);
+	CHECK(hl_stub_verify(&img, &TAB) == -1);
 	unreadable = 0; absent = 1;
-	CHECK(hl_stub_verify(&img, LIB) == 0);
+	CHECK(hl_stub_verify(&img, &TAB) == 0);
 	absent = 0;
 }
 
@@ -64,8 +77,8 @@ static const struct hl_engine_ops fake[3] = { { fr32, frp, frs0 }, { fr32, frp, 
 
 static uint8_t win[0x10000] __attribute__((aligned(16)));
 static int nres;
-static int32_t res0(void) { nres++; return 0; }
-static int32_t res9(void) { nres++; return -9; }
+static int32_t res0(const struct hl_host_env *e) { (void)e; nres++; return 0; }
+static int32_t res9(const struct hl_host_env *e) { (void)e; nres++; return -9; }
 
 static void reopen_host(void)
 {
@@ -79,13 +92,13 @@ static void trap(const char *name, int abi)
 {
 	char err[200];
 	reopen_host();
-	CHECK(hl_provider_open(LIB, abi, 0, err, sizeof err) == 0);
+	CHECK(open1(LIB, abi, 0, err) == 0);
 	const int slot = hl_find(LIB, name);
 	struct fr f = { { 0 }, 0x5a5a, 0 };
 	if (!strcmp(name, "th_add")) { f.a[0] = 40; f.a[1] = 2; f.a[2] = 0x100; }
 	else f.a[0] = 0x200;
 	th_last = 0;
-	CHECK(slot >= 0 && hl_trap(HL_NR_BASE + (uint32_t)slot, &f) == f.res && f.res == 0);
+	CHECK(slot >= 0 && hl_trap(HL_LIB_BASE(IDX) + (uint32_t)slot, &f) == f.res && f.res == 0);
 	/* a copy on the stack, not the guest's address, whatever the guest arch */
 	CHECK(th_last && ((const uint8_t *)th_last < win || (const uint8_t *)th_last >= win + sizeof win));
 	if (!strcmp(name, "th_add")) CHECK(win[abi == EMU_HL_ABI_PPC32 ? 0x103 : 0x100] == 42);
@@ -108,22 +121,54 @@ static void rtld(void)
 		.fields = fields, .params = params, .anns = anns, .funcs = funcs, .nfuncs = 1 };
 	char err[200] = "";
 	reopen_host();
-	CHECK(hl_provider_open(&lib, EMU_HL_ABI_I386, 0, err, sizeof err) == -1 && strstr(err, "write"));
+	CHECK(open1(&lib, EMU_HL_ABI_I386, 0, err) == -1 && strstr(err, "write"));
+}
+
+
+/* The list of tables: what a descriptor must be, and what no table owns. */
+static void list(void)
+{
+	char err[200] = "";
+	const struct hl_table a = { IDX, LIB, res0 }, twin = { IDX, LIB, res0 }, far = { HL_LIB_COUNT, LIB, res0 };
+	const struct hl_table *two[2] = { &a, &twin }, *one_far[1] = { &far }, *one[1] = { &a };
+	struct emu_hl_library big = *LIB;
+	big.nfuncs = HL_LIB_SLOTS + 1;
+	const struct hl_table huge = { IDX, &big, res0 };
+	const struct hl_table *one_huge[1] = { &huge };
+	reopen_host();
+	nres = 0;
+	CHECK(hl_provider_open(two, 2, EMU_HL_ABI_I386, &ENV, err, sizeof err) == -1 && strstr(err, "taken") && strstr(err, "trivial"));
+	CHECK(hl_provider_open(one_far, 1, EMU_HL_ABI_I386, &ENV, err, sizeof err) == -1 && strstr(err, "past the last library"));
+	CHECK(hl_provider_open(one_huge, 1, EMU_HL_ABI_I386, &ENV, err, sizeof err) == -1 && strstr(err, "do not fit") && nres == 1); /* the twin's open ran first; the huge one's did not */
+	CHECK(hl_provider_open(one, 0, EMU_HL_ABI_I386, &ENV, err, sizeof err) == -1 && strstr(err, "1 to 16"));
+	CHECK(hl_provider_open(one, HL_LIB_COUNT + 1, EMU_HL_ABI_I386, &ENV, err, sizeof err) == -1);
+	struct fr f = { { 0 }, 0x5a5a, 0 };
+	CHECK(hl_trap(HL_LIB_BASE(IDX), &f) == HL_E_FAULT && f.res == 0x5a5a); /* all refused: nothing installed */
+	CHECK(hl_provider_open(one, 1, EMU_HL_ABI_I386, &ENV, err, sizeof err) == 0);
+	/* numbers no table owns: a library that is not opened, the first number past this one's functions, its last one */
+	const uint32_t none[] = { HL_LIB_BASE(HL_LIB_LIBDARLINGHOST), HL_LIB_BASE(HL_LIB_M68K_BRIDGE) + 3, HL_LIB_BASE(IDX - 1) + HL_LIB_SLOTS - 1,
+		HL_LIB_BASE(IDX) + (uint32_t)LIB->nfuncs, HL_LIB_BASE(IDX) + HL_LIB_SLOTS - 1, HL_LIB_BASE(IDX + 1) };
+	for (size_t i = 0; i < sizeof none / sizeof none[0]; i++) {
+		f = (struct fr){ { 0 }, 0x5a5a, 0 };
+		th_last = 0;
+		CHECK(hl_trap(none[i], &f) == HL_E_FAULT && f.res == HL_E_FAULT && f.mark == EMU_HL_ABI_I386 + 1 && !th_last);
+	}
+	CHECK(hl_trap(HL_NR_BASE - 1, &f) == HL_E_FAULT && hl_trap(HL_NR_LAST + 1, &f) == HL_E_FAULT);
 }
 
 int main(int argc, char **argv)
 {
 	char err[200] = "";
-	if (argc > 1 && !strcmp(argv[1], "prod")) { /* hl_bind.c built without HL_BRIDGE_TEST: a resolve step is required */
+	if (argc > 1 && !strcmp(argv[1], "prod")) { /* hl_bind.c built without HL_BRIDGE_TEST: an open step is required */
 		reopen_host();
-		CHECK(hl_provider_open(LIB, EMU_HL_ABI_I386, 0, err, sizeof err) == -1 && strstr(err, "no provider resolve step"));
-		CHECK(hl_provider_open(LIB, EMU_HL_ABI_I386, res0, err, sizeof err) == 0);
+		CHECK(open1(LIB, EMU_HL_ABI_I386, 0, err) == -1 && strstr(err, "no provider open step"));
+		CHECK(open1(LIB, EMU_HL_ABI_I386, res0, err) == 0);
 		printf("hl_bind_test prod: %d checks, %d failed\n", checks, bad);
 		return bad != 0;
 	}
 	if (argc > 1 && !strcmp(argv[1], "gone")) { /* th_add is not in this executable, and libc's write is not a provider symbol */
 		reopen_host();
-		CHECK(hl_provider_open(LIB, EMU_HL_ABI_I386, 0, err, sizeof err) == -1 && strstr(err, "th_add"));
+		CHECK(open1(LIB, EMU_HL_ABI_I386, 0, err) == -1 && strstr(err, "th_add"));
 		rtld();
 		printf("hl_bind_test gone: %d checks, %d failed\n", checks, bad);
 		return bad != 0;
@@ -137,33 +182,35 @@ int main(int argc, char **argv)
 	}
 	for (int abi = 0; abi < 3; abi++) {
 		reopen_host();
-		CHECK(hl_provider_open(LIB, abi, 0, err, sizeof err) == 0);
-		CHECK(hl_provider_open(LIB, abi, 0, err, sizeof err) == -1); /* once */
+		CHECK(open1(LIB, abi, 0, err) == 0);
+		CHECK(open1(LIB, abi, 0, err) == -1); /* once */
 	}
 
 	CHECK(hl_nr_in_range(0x44420000u) && hl_nr_in_range(0x4442ffffu) && hl_nr_in_range(0x44420000u + 3));
 	CHECK(!hl_nr_in_range(0x4441ffffu) && !hl_nr_in_range(0x44430000u) && !hl_nr_in_range(0x144420000ull));
 	CHECK(!hl_nr_in_range(0xffffffe0u) && !hl_nr_in_range(0xffffffff44420000ull));
 
-	/* resolve: -9 stops the open and installs nothing, 0 is called once */
+	/* open step: -9 stops the open, names the library and installs nothing, 0 is called once */
 	reopen_host();
 	nres = 0;
-	CHECK(hl_provider_open(LIB, EMU_HL_ABI_I386, res9, err, sizeof err) == -1 && nres == 1 && strstr(err, "-9"));
+	CHECK(open1(LIB, EMU_HL_ABI_I386, res9, err) == -1 && nres == 1 && strstr(err, "-9") && strstr(err, "trivial"));
 	struct fr f = { { 0 }, 0x5a5a, 0 };
-	CHECK(hl_trap(HL_NR_BASE, &f) == HL_E_FAULT && f.res == 0x5a5a); /* no table: no call, no result */
-	CHECK(hl_provider_open(LIB, EMU_HL_ABI_I386, res0, err, sizeof err) == 0 && nres == 2);
+	CHECK(hl_trap(HL_LIB_BASE(IDX), &f) == HL_E_FAULT && f.res == 0x5a5a); /* no table: no call, no result */
+	CHECK(open1(LIB, EMU_HL_ABI_I386, res0, err) == 0 && nres == 2);
 
 	/* past the table: a fault through the engine, never a call */
-	for (uint32_t nr = HL_NR_BASE + (uint32_t)LIB->nfuncs; nr <= HL_NR_BASE + (uint32_t)LIB->nfuncs + 1; nr++) {
+	for (uint32_t nr = HL_LIB_BASE(IDX) + (uint32_t)LIB->nfuncs; nr <= HL_LIB_BASE(IDX) + (uint32_t)LIB->nfuncs + 1; nr++) {
 		f.res = 0x5a5a; f.mark = 0;
 		CHECK(hl_trap(nr, &f) == HL_E_FAULT && f.res == HL_E_FAULT && f.mark == EMU_HL_ABI_I386 + 1); /* the opened ABI's engine */
 	}
 	f.res = 0;
 	CHECK(hl_trap(HL_NR_LAST, &f) == HL_E_FAULT && f.res == HL_E_FAULT);
 	reopen_host();
-	CHECK(hl_provider_open(LIB, EMU_HL_ABI_PPC32, res0, err, sizeof err) == 0);
+	CHECK(open1(LIB, EMU_HL_ABI_PPC32, res0, err) == 0);
 	f.mark = 0;
 	CHECK(hl_trap(HL_NR_LAST, &f) == HL_E_FAULT && f.mark == EMU_HL_ABI_PPC32 + 1);
+
+	list();
 
 	/* the real trivial functions through the trap: a plain out value and a struct, on all three guest ABIs */
 	for (int abi = 0; abi < 3; abi++) { trap("th_add", abi); trap("th_fill", abi); }

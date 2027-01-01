@@ -15,7 +15,7 @@ T="${LD64%-ld}"
 mkdir -p "$OUT"
 fail() { echo "FAIL: $*"; exit 4; }
 
-clang -Wall -Werror -DHL_LIB=trivial "$MH/hl_dump.c" "$HERE/gen/trivial.c" -o "$OUT/hl_dump"
+clang -Wall -Werror -DHL_LIB=trivial -DHL_LIB_INDEX=HL_LIB_TEST_TRIVIAL "$MH/hl_dump.c" "$HERE/gen/trivial.c" -o "$OUT/hl_dump"
 "$OUT/hl_dump" > "$OUT/dump.txt"
 want="$(awk '$1 == "func" { print "_" $3 }' "$OUT/dump.txt" | sort | tr '\n' ' ')___dh_abi_hash "
 for a in i386 x86_64 ppc; do
@@ -25,16 +25,20 @@ for a in i386 x86_64 ppc; do
 	got="$("$T-nm" -gU "$OUT/libstub_$a.dylib" | awk '{ print $3 }' | sort | tr '\n' ' ')"
 	[ "$got" = "$(printf '%s' "$want" | tr ' ' '\n' | sort | tr '\n' ' ')" ] || fail "$a: exports differ from the dump: $got"
 	"$T-nm" -m "$OUT/libstub_$a.dylib" | grep -q '(__DATA,__data) external ___dh_abi_hash' || fail "$a: ___dh_abi_hash is not in (__DATA,__data)"
-	echo "ok: $a stub links, exports = dump + ___dh_abi_hash"
+	grep -q "0x4442e000" "$OUT/stub_$a.s" || fail "$a: the stub does not trap with its library's first number 0x4442e000"
+	echo "ok: $a stub links, exports = dump + ___dh_abi_hash, traps from the library's base"
 done
 
 # stubgen refuses a manifest whose slots would drift
 tail -n +2 "$OUT/dump.txt" > "$OUT/nohash.txt"
-{ head -1 "$OUT/dump.txt"; echo "func 0 th_b"; echo "func 1 th_a"; } > "$OUT/unsorted.txt"
+{ head -2 "$OUT/dump.txt"; echo "func 0 th_b"; echo "func 1 th_a"; } > "$OUT/unsorted.txt"
 { head -1 "$OUT/dump.txt"; head -1 "$OUT/dump.txt"; tail -n +2 "$OUT/dump.txt"; } > "$OUT/twohash.txt"
-for bad in nohash unsorted twohash; do
+{ head -1 "$OUT/dump.txt"; tail -n +3 "$OUT/dump.txt"; } > "$OUT/nobase.txt"
+{ head -1 "$OUT/dump.txt"; echo "base 0x44420123"; tail -n +3 "$OUT/dump.txt"; } > "$OUT/oddbase.txt"
+{ head -1 "$OUT/dump.txt"; echo "base 0x44430000"; tail -n +3 "$OUT/dump.txt"; } > "$OUT/highbase.txt"
+for bad in nohash unsorted twohash nobase oddbase highbase; do
 	python3 -I "$MH/hostlib-stubgen.py" i386 "$OUT/$bad.txt" > /dev/null 2>&1 && fail "stubgen accepted $bad"
 done
-echo "ok: stubgen refuses a missing hash, a second hash and unsorted names"
+echo "ok: stubgen refuses a missing hash, a second hash, unsorted names, a missing base and a base that is not a library's start or is past the range"
 
 python3 -I "$HERE/hostlib_gen_check.py" trivial

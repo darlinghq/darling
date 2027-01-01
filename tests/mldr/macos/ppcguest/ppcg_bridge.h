@@ -30,37 +30,66 @@ static struct hl_pin g_bridge_pin;
 
 static int bridge_check(const void *host, uint64_t len, int acc) { return hl_pin_check(&g_bridge_pin, host, len, acc); }
 
-/* NULL, or why the bridge could not open. */
+/* The tables this host opens (the only place that knows how many there are). A production open step is the provider's
+ * own, not written yet: HL_BRIDGE refuses to open without one. */
+#if defined(HL_BRIDGE_TEST)
+extern const struct emu_hl_library emu_hl_lib_trivial;
+static const struct hl_table g_tables[] = { { HL_LIB_TEST_TRIVIAL, &emu_hl_lib_trivial, NULL } };
+#else
+extern const struct emu_hl_library emu_hl_lib_libdarlinghost;
+static const struct hl_table g_tables[] = { { HL_LIB_LIBDARLINGHOST, &emu_hl_lib_libdarlinghost, NULL } };
+#endif
+#define PPCG_NTABLES (sizeof g_tables / sizeof g_tables[0])
+
+/* NULL, or why the bridge could not open. What the tables get is the window: after it the reservation is PROT_NONE. */
 static const char *ppcg_bridge_open(uint8_t *base, uint64_t size)
 {
 	static char err[160];
+	static struct hl_host_env env;
 	const struct hl_win w = { base, size, bridge_check };
+	const struct hl_table *tabs[PPCG_NTABLES];
+	env = (struct hl_host_env){ base, size, HA_PAGE_SIZE, hl_env_pin, hl_env_unpin };
 	if (hl_win_set(&w) || hl_register_engine(EMU_HL_ABI_PPC32, &hl_abi_ppc32)) return "cannot install the window or the ppc engine";
-	extern const struct emu_hl_library HL_LIB_SYM;
-	if (hl_provider_open(&HL_LIB_SYM, EMU_HL_ABI_PPC32, NULL, err, sizeof err)) return err;
+	for (size_t i = 0; i < PPCG_NTABLES; i++) tabs[i] = &g_tables[i];
+	if (hl_provider_open(tabs, PPCG_NTABLES, EMU_HL_ABI_PPC32, &env, err, sizeof err)) return err;
 	hl_host_seal();
 	return NULL;
 }
 
-/* Set when the library with the table's install name carried the table's hash: only then are the table's numbers the bridge's. */
-static int g_bridge_verified;
+/* Bit k is set when a library with the install name of the table of library index k carried that table's hash: only then are the
+ * table's numbers the bridge's. A number of a library no table is for is nobody's: hl_trap answers HL_E_FAULT and nothing runs. */
+static unsigned g_bridge_verified;
 
-/* 1: the library is the table's stub. 0: it is not a stub and not the table's name. -1: its hash is another table's or unreadable.
- * -2: it has the table's install name and no hash. -3: it has the table's hash under another name, or is the main program. */
+static int ppcg_bridge_accepts(uint32_t no)
+{
+	const unsigned k = (no - HL_NR_BASE) / HL_LIB_SLOTS;
+	for (size_t i = 0; i < PPCG_NTABLES; i++)
+		if (g_tables[i].index == k) return g_bridge_verified >> k & 1;
+	return 1;
+}
+
+/* 1: the library is a table's stub. 0: it is not a stub and not a table's name. -1: its hash is not its table's, or is of a table this
+ * host has not. -2: it has a table's install name and no hash. -3: it has a table's hash under another name, or is the main program.
+ * The table is the one whose soname is the image's file name. */
 static int ppcg_bridge_verify(const struct macho_image *img, const char *guest, int is_main)
 {
-	extern const struct emu_hl_library HL_LIB_SYM;
 	const char *slash = strrchr(guest, '/'), *leaf = slash ? slash + 1 : guest;
-	const int own = !is_main && !strcmp(leaf, HL_LIB_SYM.soname), r = hl_stub_verify(img, &HL_LIB_SYM);
+	const struct hl_table *own = NULL;
+	for (size_t i = 0; i < PPCG_NTABLES && !is_main; i++)
+		if (!strcmp(leaf, g_tables[i].lib->soname)) own = &g_tables[i];
+	int r = hl_stub_verify(img, own); /* no table: a stub datum is -1, none is 0 */
 	if (own && r == 0) return -2;
-	if (r == 1 && !own) return -3;
 	if (is_main && r != 0) return -3;
-	if (own && r == 1) g_bridge_verified = 1;
+	if (!own && r == -1) {
+		for (size_t i = 0; i < PPCG_NTABLES; i++)
+			if (hl_stub_verify(img, &g_tables[i]) == 1) return -3; /* the hash of a table, under the name of none */
+	}
+	if (own && r == 1) g_bridge_verified |= 1u << own->index;
 	return r;
 }
 static const char *ppcg_bridge_why(int r)
 {
-	return r == -2 ? "it has the table's install name and no hash" : r == -3 ? "a stub of the table outside a library of its install name" :
+	return r == -2 ? "it has a table's install name and no hash" : r == -3 ? "a stub of a table outside a library of its install name" :
 	       "its hostlib stub does not match this host's table (hash)";
 }
 
@@ -83,7 +112,7 @@ static enum emu_ppc_next ppcg_bridge_trap(struct emu_ppc_cpu *cpu, uint32_t no)
 #define PPCG_BRIDGE_OPEN(base, size) \
 	do { const char *e_ = ppcg_bridge_open(base, size); if (e_) die("hostlib bridge: %s", e_); } while (0)
 #define PPCG_BRIDGE_HOOK(cpu, no) \
-	do { if (hl_nr_in_range(no) && g_bridge_verified) return ppcg_bridge_trap(cpu, no); } while (0)
+	do { if (hl_nr_in_range(no) && ppcg_bridge_accepts(no)) return ppcg_bridge_trap(cpu, no); } while (0)
 #else
 #define PPCG_BRIDGE_VERIFY(guest, img) ((void)0)
 #define PPCG_BRIDGE_VERIFY_MAIN(path, img) ((void)0)
