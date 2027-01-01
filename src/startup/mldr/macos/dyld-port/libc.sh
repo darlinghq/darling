@@ -19,15 +19,15 @@ R="$(cd "$D/root" && pwd -P)"
 # --- build: our libSystem, and every test program twice (our headers + our libSystem, host defaults + host libSystem)
 "$LS/build.sh" "$LS" "$D/ls"
 rm -f "$R/usr/lib/libSystem.B.dylib"; cp "$D/ls/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib"
-for p in wcsort printf_conf malloc_stress libc_misc tty_probe strerr_probe; do
+for p in wcsort printf_conf malloc_stress libc_misc tty_probe strerr_probe tz_probe; do
 	guest "$R/app/$p" "$HERE/libc/$p.c"
 	ref_build "$D/ref/$p" "$HERE/libc/$p.c"
 done
 # the guests name only our libSystem, and the platform headers were not used
-for p in wcsort printf_conf malloc_stress libc_misc tty_probe strerr_probe; do
+for p in wcsort printf_conf malloc_stress libc_misc tty_probe strerr_probe tz_probe; do
 	[ "$(otool -L "$R/app/$p" | tail -n +2 | wc -l | tr -d ' ')" = 1 ] && otool -L "$R/app/$p" | grep -q '^	/usr/lib/libSystem.B.dylib ' || { echo "FAIL: $p has other dependencies"; exit 1; }
 done
-echo "ok: built 6 programs against our headers and our libSystem (one dependency each), and 6 host references from the same sources"
+echo "ok: built 7 programs against our headers and our libSystem (one dependency each), and 7 host references from the same sources"
 
 # --- inputs
 W="$D/work"
@@ -37,6 +37,21 @@ printf 'no trailing newline\nlast 12' > "$W/nonl.txt"
 awk 'BEGIN { s = 1; for (i = 0; i < 6000; i++) { s = (s * 1103515245 + 12345) % 2147483648; printf "%d line %d\n", s % 100000, i } }' > "$W/big.txt"
 printf '99999999999999999999\n-99999999999999999999\n7\n' > "$W/range.txt"
 python3 -I -c "print('x' * 5000 + ' y')" > "$W/long.txt"
+mkdir -p "$W/tzf"; cp "$HERE/libc/tzf/"* "$W/tzf/" # zone files made for the probe: refused ones (UTC), no footer, version 0, a rule only, a transition at INT64_MIN, all-ones leap entries
+python3 -I -c "
+import os
+r = '/var/db/timezone/zoneinfo'
+for d, _, fs in os.walk(r):
+    for f in fs:
+        p = os.path.join(d, f)
+        if open(p, 'rb').read(4) == b'TZif': print(os.path.relpath(p, r))
+" | LC_ALL=C sort > "$W/zones.txt" # every zone of the platform's database
+
+TZ_INPLACE="loaded: 2026-07-01 02:00 +0200 CEST
+truncated: 2026-07-01 02:00 +0200 CEST 1960-01-01 01:00 +0100 CET
+truncated, read again: 2026-07-01 00:00 +0000 UTC
+rewritten: 2026-07-01 00:00 +0000 UTC
+rewritten, read again: 2026-07-01 09:00 +0900 JST"
 run_pty() { # prefix argv...: prefix.out is the raw terminal output, prefix.rc the program's status (128 and up: a signal, or no run)
 	local f="$1" o r=0 l; shift; l=limit; [ "$f" != "$D/ref" ] || l=ref_limit
 	o="$(cd "$D/work" && $l python3 -I "$HERE/libc/pty_run.py" "$@")" || r=$?
@@ -65,6 +80,32 @@ check_all() { # root: the positive suite against one libSystem root; nonzero on 
 	grep -q "^entries 108 distinct, kept 27, unknown format ok, status 0$" "$D/ours.out" || { echo "strerror table checks: $(cat "$D/ours.out")"; return 1; }
 	run_ours "$root" strerr_probe "$HERE/libc/strerror_kept.tsv" "$HERE/libc/strerror_own.tsv" # our golden wording: ours only, never the host
 	grep -q "^own 81 status 0$" "$D/ours.out" || { echo "strerror own wording differs from strerror_own.tsv: $(cat "$D/ours.out")"; return 1; }
+	for z in -unset UTC EST5EDT,M3.2.0,M11.1.0 :Europe/Berlin Europe/London America/New_York Australia/Sydney America/Sao_Paulo Asia/Kolkata Australia/Lord_Howe Asia/Singapore Europe/Moscow Asia/Tehran Asia/Tokyo Etc/GMT+5 "Not/A_Zone" "???" "XYZ-3" GB-Eire NZ-CHAT W-SU America/Anguilla MST America/Edmonton Africa/Abidjan Antarctica/Rothera \
+		"<ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789>5<abcdefghijklmnopqrstuvwxyz0123456789>,M3.2.0,M11.1.0" AAAAAAAAAA5BBBBBBBBBB,M3.2.0,M11.1.0 \
+		A5B,M99999999.1.1,M11.1.0 A5B,M3 A5B,M13.1.1,M11.1.0 EST5EDT,M3.2.0 iso3166.tab Asia/Kathmandu America/Nuuk \
+		/usr/share/zoneinfo/Pacific/Kiritimati :/usr/share/zoneinfo/Pacific/Kiritimati ../zoneinfo/Pacific/Kiritimati; do
+		same "$root" "tz probe TZ=$z" tz_probe "$z" || return 1; nonempty "tz probe $z" || return 1
+	done
+	for f in hugecount trunc60 badidx nofooter ver0 ruleonly int64min; do
+		same "$root" "tz probe crafted file $f" tz_probe "$W/tzf/$f" || return 1; nonempty "tz probe $f" || return 1
+	done
+	same "$root" "tz probe before any tzset" tz_probe -initial || return 1; nonempty "tz probe initial" || return 1
+	for _ in 1 2 3; do # a race: one run without the locks passes now and then
+		same "$root" "tz probe threads" tz_probe -threads || return 1
+		grep -qx "threads done, mixed results: none" "$D/ours.out" || { echo "tz threads: $(cat "$D/ours.out" "$D/ours.err")"; return 1; }
+	done
+	same "$root" "tz probe every zone" tz_probe -sweep "$W/zones.txt" || return 1; nonempty "tz probe sweep" || return 1
+	grep -q "^zones [0-9][0-9][0-9]$" "$D/ours.out" || { echo "tz sweep did not finish: $(tail -1 "$D/ours.out")"; return 1; }
+	for _ in 1 2; do
+		same "$root" "tz probe setenv races" tz_probe -setenv || return 1
+		[ "$(grep -c "wrong results none$" "$D/ours.out")" = 3 ] || { echo "tz setenv races: $(cat "$D/ours.out" "$D/ours.err")"; return 1; }
+	done
+	for n in 510 511; do same "$root" "tz probe name of $n" tz_probe -longname $n || return 1; nonempty "tz long name" || return 1; done
+	# ours only: after the leap entries the platform reads past its table here and shows their bytes as the DST name
+	run_ours "$root" tz_probe -longname 511 "$W/tzf/leapff"
+	[ "$(cat "$D/ours.rc")" = 0 ] && grep -q "^name of 511: tzname lengths 255 0, timezone 18000$" "$D/ours.out" || { echo "long name after a leap table: rc $(cat "$D/ours.rc") $(head -c 200 "$D/ours.out")"; return 1; }
+	run_ours "$root" tz_probe -inplace "$W/inplace.zone" # ours only: the platform is told of a changed file by notifyd
+	[ "$(cat "$D/ours.rc")" = 0 ] && [ "$(sed 's/ \[\([^]|]*\) | [^]]*\]/ \1/g' "$D/ours.out")" = "$TZ_INPLACE" ] || { echo "zone file changed in place: rc $(cat "$D/ours.rc") $(cat "$D/ours.out" "$D/ours.err")"; return 1; }
 	same "$root" "libc misc, exit status 9" libc_misc "$W" first second || return 1
 	grep -q "stdout without newline at exit" "$D/ours.out" || { echo "the final unflushed stdout text did not arrive: exit does not flush"; return 1; }
 	# a pseudo terminal: isatty, the line buffering of stdout and the order against direct writes, byte for byte
@@ -78,6 +119,8 @@ check_all() { # root: the positive suite against one libSystem root; nonzero on 
 echo "== D0: ours against the host (stdout, stderr, exit status)"
 check_all "$R" || die "the positive suite"
 echo "ok: wcsort (9 inputs incl. 6000 lines, a 5000 byte line, a missing file, usage), printf (about 40 formats incl. %e %f %g and snprintf truncation), malloc stress (60000 mixed operations), strings, strtol, qsort, ctype, setjmp, atexit, FILE I/O and program variables: identical stdout, stderr and status"
+echo "ok: localtime_r, tzset, timezone, tzname and strftime %z %Z for 38 TZ settings and 7 made zone files (refused, no footer, version 0, rule only, a transition at INT64_MIN), before any tzset, under threads that change TZ, and for every zone of the platform's database: identical to the host"
+echo "ok: a loaded zone file truncated or rewritten in place does not fault: the loaded data stays, and it is read again after TZ has named another zone (ours only)"
 echo "ok: text printed without a newline right before exit() arrives (exit flushes stdio after the atexit handlers)"
 
 # --- checks only we can make: program variables from dyld, the stack guard, fail-loud heap paths, flush rules
@@ -171,4 +214,21 @@ mutate strerror_r_erange_dropped ours libc/glue/strerror.c 's/if (n == 0) return
 mutate strerror_unknown_format ours libc/glue/strerror.c 's/"Unknown error: %d"/"Unknown error %d"/' 'FAIL: libc misc differs'
 # meant to hang: longjmp(jb, 0) then returns 0, so libc_misc jumps again for ever
 MAY_HANG=1 mutate longjmp_zero ours libc/glue/setjmp.s 's/^\tcsinc w0, w1, wzr, ne.*$/\tmov w0, w1/' 'FAIL: libc misc differs'
+# time zones: what is ours around Darling's localtime.c (the locks, start-up state, the glue, the build flags and strftime)
+MAY_HANG=1 mutate tz_lock_never_released ours libc/tzshim/libc_private.h 's/^#define _pthread_rwlock_unlock(l) .*/#define _pthread_rwlock_unlock(l) ((void)(l))/' 'FAIL: tz probe TZ=-unset differs'
+mutate tz_no_locks ours libc/tzshim/libc_private.h 's/^\(#define _pthread_rwlock_[a-z]*(l)\) .*/\1 ((void)(l))/' 'FAIL: tz probe threads differs'
+mutate tz_tzname_not_set_at_start ours libc/glue/glue.c 's/^\t__tz_init();$/\t(void)0;/' 'FAIL: tz probe before any tzset differs'
+mutate tz_timezone_not_stored ours libc/glue/tz.c 's/{ timezone = v; }/{ (void)v; }/' 'FAIL: tz probe TZ='
+mutate tz_env_not_read ours libc/glue/tz.c 's/char \*copy = v ? strdup(v) : 0;/char *copy = 0;/' 'FAIL: tz probe TZ='
+mutate tz_always_setugid ours libc/glue/tz.c 's/return __syscall(SYS_issetugid) != 0;/return 1;/' 'FAIL: tz probe TZ='
+mutate tz_wrong_zone_directory ours libc/build_libc.sh 's|/usr/share/zoneinfo"|/usr/share/nozoneinfo"|' 'FAIL: tz probe TZ=:Europe/Berlin differs'
+mutate tz_strftime_z_utc ours libc/patches/0006-strftime-z-darwin.patch 's/long off = tm->tm_isdst ? -__darwin_altzone : -timezone,/long off = 0,/' 'FAIL: tz probe TZ='
+mutate tz_strftime_z_gmtoff ours libc/patches/0006-strftime-z-darwin.patch 's/long off = tm->tm_isdst ? -__darwin_altzone : -timezone,/long off = tm->__tm_gmtoff,/' 'FAIL: tz probe TZ='
+mutate tz_strftime_z_standard_only ours libc/patches/0006-strftime-z-darwin.patch 's/long off = tm->tm_isdst ? -__darwin_altzone : -timezone,/long off = -timezone,/' 'FAIL: tz probe TZ='
+mutate tz_strftime_Z_dst_name ours libc/patches/0006-strftime-z-darwin.patch 's/tzname\[tm->tm_isdst > 0\]/tzname[0]/' 'FAIL: tz probe TZ='
+mutate tz_strftime_no_tzset ours libc/patches/0006-strftime-z-darwin.patch 's|^+\ttzset(); /\*.*$|+\t(void)0;|' 'FAIL: tz probe before any tzset differs'
+mutate tz_env_read_unlocked ours libc/glue/tz.c 's/^\tlibsystem_[unlock]*(&__env_lock_word);$/\t(void)0;/' 'FAIL: tz probe setenv races differs'
+mutate tz_env_writes_unlocked ours libc/patches/0004-env-one-rm-add.patch 's/^+\(\t\)libsystem_[unlock]*(&__env_lock_word);/+\1(void)0;/' 'FAIL: tz probe setenv races differs'
+mutate tz_unsetenv_unlocked ours libc/patches/0004-env-one-rm-add.patch '/^+++ b\/src\/env\/unsetenv.c/,$s/^+\(\t\)libsystem_[unlock]*(&__env_lock_word);/+\1(void)0;/' 'FAIL: tz probe setenv races differs'
+mutate tz_long_name_index ours libc/darling-patches/0002-tzparse-empty-dst-index.patch 's/stdlen + 1 == sizeof sp->chars/stdlen + 1 == 0/' 'long name after a leap table: rc 0 name of 511: tzname lengths 255 255, timezone 18000'
 echo "libc PASS"
