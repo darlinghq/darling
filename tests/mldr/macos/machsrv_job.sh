@@ -12,6 +12,11 @@ mkdir -p "$OUT"
 ARCHS=("$@"); [ "${#ARCHS[@]}" -gt 0 ] || ARCHS=(arm64 x86_64)
 bound() { perl -e 'alarm 60; exec @ARGV' -- "$@"; }
 fail=0; check() { echo "FAIL: $*"; fail=1; }
+# The client without its check is dangerous outside a decoy: it is built in a folder of its own that goes away on every way out
+# (the end, a failed step, INT, TERM, HUP), never under $OUT, and it also refuses to start unless a decoy started it.
+TMPS=()
+cleanup() { [ "${#TMPS[@]}" = 0 ] || rm -rf "${TMPS[@]}"; }
+trap cleanup EXIT; trap 'exit 130' INT; trap 'exit 143' TERM; trap 'exit 129' HUP
 
 # gen ARCH: jobUser.c and job.h from the in-tree job.defs for that arch, in $OUT/ARCH
 gen() {
@@ -36,7 +41,7 @@ for A in "${ARCHS[@]}"; do
 	sent() { grep -Eo '(ignored id=|job id=)[0-9a-f]+' "$1" | sed 's/.*=//' | sort -u | tr '\n' ' '; }
 	refusal() { # NAME CLIENT SERVER_ARGS...: the client under a server that is not ours; it must exit 77 and send no 401, 402 or 403
 		local n="$1" c="$2"; shift 2
-		local rc=0; bound arch -"$A" "$OUT/$A/job_service" "$@" "$OUT/$A/$n.log" "$OUT/$A/$c" > "$OUT/$A/$n.out" 2>&1 || rc=$?
+		local rc=0; bound arch -"$A" "$OUT/$A/job_service" "$@" "$OUT/$A/$n.log" "$c" > "$OUT/$A/$n.out" 2>&1 || rc=$?
 		grep -Eq '(ignored id=|job id=)(191|192|193)$' "$OUT/$A/$n.log" && return 1
 		grep -q '^refused' "$OUT/$A/$n.out" && [ "$(grep -c . "$OUT/$A/$n.out")" = 1 ]
 	}
@@ -47,15 +52,22 @@ for A in "${ARCHS[@]}"; do
 	rc=0; MACHSRV_JOB_NONCE=0000 bound arch -"$A" "$OUT/$A/job_client" > "$OUT/$A/real.out" 2>&1 || rc=$?
 	[ "$rc" = 77 ] && grep -q '^refused: the bootstrap port does not know the sentinel' "$OUT/$A/real.out" || check "$A: the client did not refuse the real launchd (rc $rc): $(cat "$OUT/$A/real.out")"
 	# 3. a machsrv without the sentinel
-	refusal decoy job_client --decoy || check "$A: the client did not refuse a decoy, or it sent a 401, 402 or 403 to it: $(sent "$OUT/$A/decoy.log")"
-	# the same client with the check removed must be caught by 3 (it is only ever run under the decoy)
-	d="$OUT/$A/mut_noguard"; rm -rf "$d"; mkdir -p "$d"; cp "$HERE/machsrv_job_client.c" "$d"
+	refusal decoy "$OUT/$A/job_client" --decoy || check "$A: the client did not refuse a decoy, or it sent a 401, 402 or 403 to it: $(sent "$OUT/$A/decoy.log")"
+	# the same client with the check removed must be caught by 3 (it is only ever run under the decoy, from a folder that is removed)
+	d="$(mktemp -d "${TMPDIR:-/tmp}/machsrv_job_noguard.XXXXXX")"; TMPS+=("$d"); cp "$HERE/machsrv_job_client.c" "$d"
 	sed -i '' -e 's/if (!is_machsrv()) return REFUSED;/(void)is_machsrv;/' "$d/machsrv_job_client.c"
 	cmp -s "$HERE/machsrv_job_client.c" "$d/machsrv_job_client.c" && { echo "FAIL: probe noguard changed nothing"; exit 6; }
-	client "$A" m_noguard "$d" || { echo "FAIL: probe noguard did not build"; exit 6; }
-	refusal m_noguard m_noguard --decoy && { echo "FAIL: probe noguard was not caught"; exit 6; }
-	echo "  ok: $A: refused with no nonce, by the real launchd (one look-up), by a decoy machsrv; without the check the decoy is sent ids: $(sent "$OUT/$A/m_noguard.log")"
+	cc_ "$A" -DDARLING_HOST_XNU "$d/machsrv_job_client.c" "$OUT/$A/jobUser.o" "$LL/libbootstrap.c" -o "$d/client" || { echo "FAIL: probe noguard did not build"; exit 6; }
+	case "${JOB_INJECT:-}" in fail) false ;; sleep) sleep 60 & wait $! ;; esac # for machsrv_job_clean.sh: a failed step, an interrupt
+	refusal noguard "$d/client" --decoy && { echo "FAIL: probe noguard was not caught"; exit 6; }
+	sent_decoy="$(sent "$OUT/$A/noguard.log")"
+	# its second barrier: under a machsrv that is not a decoy (a port of our own, never the real one) it sends nothing and refuses
+	refusal noguard_nodecoy "$d/client" || check "$A: the client without its check ran, or sent ids, outside a decoy: $(sent "$OUT/$A/noguard_nodecoy.log")"
+	grep -qx 'refused: the check was removed and this is not the decoy' "$OUT/$A/noguard_nodecoy.out" || check "$A: the second barrier did not stop it: $(cat "$OUT/$A/noguard_nodecoy.out")"
+	rm -rf "$d"
+	echo "  ok: $A: refused with no nonce, by the real launchd (one look-up), by a decoy machsrv; without the check the decoy is sent ids: $sent_decoy; outside a decoy it sends none"
 done
+if [ "${JOB_ONLY:-}" = refusal ]; then [ "$fail" = 0 ] || exit 1; echo "machsrv_job (refusal only) OK"; exit 0; fi
 echo "== the job calls, served by machsrv"
 service() { # ARCH NAME DIR: the test server built from DIR's machsrv sources
 	cc_ "$1" -I"$3" "$3/test/job_service.c" "$3/machsrv.c" "$3/xpc_lookup.c" "$3/xpc_dict.c" "$3/proxy.c" -o "$OUT/$1/$2" || return 99

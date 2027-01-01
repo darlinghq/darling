@@ -2,12 +2,13 @@
 // Test-only: machsrv for the job-call tests (MIG ids 402 to 404). Usage: job_service [--decoy] LOG CLIENT [ARGS...]
 // Runs CLIENT with the machsrv port as its bootstrap port, logs every request to LOG and serves until it exits. The client tells
 // this server from a launchd by a sentinel name that carries a nonce (MACHSRV_JOB_NONCE in its environment). The server declares
-// the sentinel, except with --decoy, which is a machsrv that a client must refuse.
+// the sentinel, except with --decoy, which is a machsrv that a client must refuse and which passes its nonce to the client in a pipe.
 #include "../machsrv.h"
 #include <mach/mach.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/wait.h>
+#include <unistd.h>
 
 // A message on the control port is answered with the number of names in this task's port space, as the id of the reply.
 static void count(struct machsrv *s, mach_msg_header_t *m)
@@ -45,6 +46,14 @@ int main(int argc, char **argv)
 	snprintf(nonce, sizeof nonce, "%08x%08x", arc4random(), arc4random());
 	setenv("MACHSRV_JOB_NONCE", nonce, 1);
 	snprintf(name, sizeof name, "machsrv.test.%s", nonce);
+	if (decoy) { // the child inherits the read end and finds the nonce in it: the proof that this decoy started it
+		int fds[2];
+		char fd[16];
+		if (pipe(fds) || write(fds[1], nonce, strlen(nonce)) < 0) return 2;
+		close(fds[1]);
+		snprintf(fd, sizeof fd, "%d", fds[0]);
+		setenv("MACHSRV_JOB_DECOY_FD", fd, 1);
+	}
 	if (!decoy && !machsrv_declare(&s, name)) return 2;
 	if (!decoy) { // "job.test.declared": to check in; "job.test.active": taken; "job.test.ctl": answers with the count of names
 		if (!machsrv_declare(&s, "job.test.declared") || !machsrv_declare(&s, "job.test.declared2")) return 2;

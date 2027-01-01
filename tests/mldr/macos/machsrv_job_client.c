@@ -7,6 +7,8 @@
 #include "job.h"
 #include <mach/mach.h>
 #include <dlfcn.h>
+#include <fcntl.h>
+#include <sys/stat.h>
 #include <mach-o/dyld.h>
 #include <servers/bootstrap.h>
 #include <unistd.h>
@@ -15,6 +17,22 @@
 #include <string.h>
 
 enum { REFUSED = 77 };
+
+static int guard_passed;
+
+// The second barrier, for a client built without the check above (a test of the test): it may run only when job_service --decoy
+// started it. The decoy leaves its nonce in a pipe that the child inherits; a copy left on disk, started by hand, has none.
+static int under_decoy(void)
+{
+	const char *fd = getenv("MACHSRV_JOB_DECOY_FD"), *nonce = getenv("MACHSRV_JOB_NONCE");
+	char buf[64] = "";
+	struct stat st;
+	int n = fd ? atoi(fd) : -1;
+	if (n < 3 || !nonce || fstat(n, &st) || !S_ISFIFO(st.st_mode)) return 0;
+	fcntl(n, F_SETFL, O_NONBLOCK);
+	ssize_t got = read(n, buf, sizeof buf - 1);
+	return got > 0 && !strcmp(buf, nonce);
+}
 
 static int is_machsrv(void)
 {
@@ -30,6 +48,7 @@ static int is_machsrv(void)
 	kern_return_t kr = vproc_mig_look_up2(bp, name, &sp, &tok, 0, inst, 0);
 	if (kr) return printf("refused: the bootstrap port does not know the sentinel (kr %d)\n", kr), 0;
 	mach_port_deallocate(mach_task_self(), sp);
+	guard_passed = 1;
 	return 1;
 }
 
@@ -281,6 +300,7 @@ int main(void)
 {
 	setvbuf(stdout, 0, _IOLBF, 0);
 	if (!is_machsrv()) return REFUSED;
+	if (!guard_passed && !under_decoy()) return puts("refused: the check was removed and this is not the decoy"), REFUSED;
 	t_in_tree();
 	t_look_up_and_check_in();
 	t_register();
