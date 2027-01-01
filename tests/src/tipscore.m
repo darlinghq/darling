@@ -1,3 +1,4 @@
+// CFLAGS: -Isrc/private-frameworks/TipsCore/include -fno-objc-arc -framework Foundation -F/System/Library/PrivateFrameworks -framework TipsCore -lobjc
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2027 Darling Developers
 

@@ -1,6 +1,6 @@
 # TipsCore.framework Clean-Room Provenance
 
-The names that Apple's Tips app imports from TipsCore, the initialisers and enum cases those types need, and no others. `TipsCore.tbd` of the macOS SDK gives the names, not the behaviour.
+The names that Apple's Tips app imports from TipsCore, the initialisers, setters, enum cases and the video, product and version getters of those types, and no others. `TipsCore.tbd` of the macOS SDK gives the names, not the behaviour.
 
 | Fact | Source |
 |---|---|
