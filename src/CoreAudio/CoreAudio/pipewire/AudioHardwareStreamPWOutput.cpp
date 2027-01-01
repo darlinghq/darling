@@ -25,8 +25,9 @@ void AudioHardwareStreamPWOutput::processBuffer(const darling_pw_buffer& buffer,
 		return;
 	}
 
+	// A raise of the latency waits for a buffer that already has the new size (see followBufferSize()).
 	const uint32_t frames = std::min<uint32_t>(
-		buffer.requested_frames ? buffer.requested_frames : blockFrames(),
+		std::max(buffer.requested_frames ? buffer.requested_frames : blockFrames(), m_latencyRaise),
 		PWFramesForBytes(buffer.capacity, bytesPerFrame));
 
 	const size_t filled = m_blocks.fill(static_cast<uint8_t*>(buffer.data),
