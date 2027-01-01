@@ -639,6 +639,14 @@ static int check_mail_start(void)
 	    ![[@{inbox: @"Inbox"} objectForKey:inbox] isEqual:@"Inbox"]) {
 		fprintf(stderr, "FAIL a mailbox as a dictionary key\n"); ++f;
 	}
+	MFLocalAccount *localAccount = [NSClassFromString(@"MFLocalAccount") localAccount];
+	NSString *alias = @"unset", *aliasAddress = @"unset";
+	if (![localAccount respondsToSelector:@selector(getDefaultEmailAliasDisplayName:emailAddress:)] ||
+	    ![[localAccount displayName] isEqual:@"On This Computer"] ||
+	    [localAccount getDefaultEmailAliasDisplayName:&alias emailAddress:&aliasAddress] || alias != nil || aliasAddress != nil ||
+	    [localAccount getDefaultEmailAliasDisplayName:NULL emailAddress:NULL]) {
+		fprintf(stderr, "FAIL the local account\n"); ++f;
+	}
 	id manager = [[vip sharedInstance] vipManager];
 	if (![[[persistence mailDataSupportDirectoryURL] path] hasSuffix:@"/Library/Mail/MailData"] ||
 	    ![[index searchableIndexBundleID] isEqual:@"com.apple.mail"] || [[account accountsInitializingMailboxList] count] != 0 ||
