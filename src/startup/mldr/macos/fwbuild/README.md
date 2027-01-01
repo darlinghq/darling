@@ -2,24 +2,26 @@
 
 SPDX-License-Identifier: GPL-3.0-only
 
-`fwbuild.py` builds guest (the arm64 guest arch) dylibs, frameworks and host tools. The source list is what CMake computes for the library's
+`fwbuild.py` builds guest dylibs (arm64, or x86_64 with `--arch x86_64`), frameworks and host tools. The source list is what CMake computes for the library's
 own `CMakeLists.txt` (see below), so upstream changes flow in and a change shows as a diff of the committed lists. A `macos.cfg` carries
 what CMake keeps elsewhere.
 
 ```sh
-fwbuild.py --libsystem DIR --darling-cmake DIR --libc-include DIR [--libc-include DIR]... --out OUT [--dep NAME=PATH] [--var NAME=PATH] LIBDIR[::CFG]...
+fwbuild.py [--arch ARCH] --libsystem DIR --darling-cmake DIR --libc-include DIR [--libc-include DIR]... --out OUT [--dep NAME=PATH] [--var NAME=PATH] LIBDIR[::CFG]...
 ```
 
 - `--libsystem` and `--libc-include` are required and have no default: the libSystem root (`libSystem.tbd`, linked with `-lSystem`)
   and the C headers are inputs, so the private libSystem can later be replaced by Darling's upstream libc.
-- `HOST_ARCH` (default: `host/host_arch.sh`) is the architecture of `kind = tool` with `arch = host`; guests stay arm64.
+- `HOST_ARCH` (default: `host/host_arch.sh`) is the architecture of `kind = tool` with `arch = host`; it does not change the guests.
+- `--arch` is the guest's architecture, arm64 by default. `@ARCH@` in any cfg value is that name, for a target such as `AppKit_@ARCH@`.
+  Give each architecture an output directory of its own: objects of two architectures have the same names.
 - Libraries build in the order given. `--dep` names prebuilt dylibs or `.tbd` files that a `deps` key lists; `--var` defines `@NAME@`
   in cfg values (`@LIBDIR@`, `@OUT@`, `@LS@` are always defined).
 
 ## CMake is the reader
 `capture.py` writes a throwaway top-level project (`cmake_minimum_required(3.13)`, `project(fwcap NONE)`), configures it with
 `-DCMAKE_SYSTEM_NAME=Linux` (the real build's host identity; `APPLE` is unset), runs the root's `include(architecture)` and
-`generate_architecture()` for arm64, includes Darling's own `cmake/` modules (`--darling-cmake`), `add_subdirectory`s the library and reads
+`generate_architecture()` for the guest's architecture, includes Darling's own `cmake/` modules (`--darling-cmake`), `add_subdirectory`s the library and reads
 the cfg's `target` with `get_target_property(SOURCES / SOURCE_DIR)`. The configure stops at a fixed `FATAL_ERROR`, so nothing is ever
 generated, and the real macros (`add_framework`, `add_separated_framework`, `add_circular`, `add_backend`) parse their own arguments.
 Relative entries resolve against `SOURCE_DIR`, `$<TARGET_OBJECTS:t>` expands through `t`'s sources, any other `$<` fails, and an entry in the
@@ -47,7 +49,9 @@ A variable that Darling's root, `src/CMakeLists.txt` or a parent CMakeLists.txt 
 argument of any command in the library's files with no value given by the capture or the library, fails (composed names too: the trace is
 expanded); `set` or `off` with a reason in macos.cfg resolves it. `if(TARGET t)` and `get_property(GLOBAL)` for something the library did not
 create are lifted by `off = t : reason`, `allow = target(t) : reason` (a stub target is created) and `allow = global_property(NAME) : reason`.
-The target is the arm64 slice target (`CoreFoundation_arm64`), which holds the object library's sources, so framework OBJECTS are included.
+`allow = exists(RELPATH) : reason` lifts the refusal of an `EXISTS` test on a path that ends with RELPATH, for a test that decides only a target
+other than the one that is built.
+The target is the slice target of the guest's architecture (`CoreFoundation_arm64`, or `CoreFoundation_@ARCH@` for every one), which holds the object library's sources, so framework OBJECTS are included.
 `set = NAME=VALUE... : reason` values are data; an empty value is `TP-UNSET-NAME`, and a source containing that fails.
 ### Known limits
 In these cases a list can differ from the real build's without an error. None was found in a `CMakeLists.txt` under Darling's `src/`.
