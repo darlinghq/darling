@@ -56,6 +56,7 @@ static const struct iigs_handler_table *const own_toolsets[256] = {
 	[2] = &iigs_memory_handlers,
 	[3] = &iigs_misc_handlers,
 	[5] = &iigs_desk_handlers,
+	[7] = &iigs_scheduler_handlers,
 	[12] = &iigs_text_handlers,
 	[17] = &iigs_loader_handlers,
 	[30] = &iigs_resource_handlers,
@@ -111,7 +112,7 @@ uint16_t iigs_tool_version(const struct iigs_dispatch *dispatch, uint8_t set)
 {
 	static const uint16_t versions[256] = {
 		[1] = IIGS_TOOL_LOCATOR_VERSION, [2] = IIGS_MM_VERSION, [3] = IIGS_MISC_TOOLS_VERSION, [5] = IIGS_DESK_VERSION,
-		[12] = IIGS_TEXT_TOOLS_VERSION, [17] = IIGS_LOADER_VERSION, [30] = IIGS_RESOURCE_VERSION,
+		[7] = IIGS_SCHEDULER_VERSION, [12] = IIGS_TEXT_TOOLS_VERSION, [17] = IIGS_LOADER_VERSION, [30] = IIGS_RESOURCE_VERSION,
 	};
 	if (dispatch->toolsets[set].handlers)
 		return dispatch->toolsets[set].version;
@@ -400,16 +401,22 @@ bool iigs_dispatch_waits(enum iigs_dispatch_stop stop)
 	return stop == IIGS_DISPATCH_TEXT_INPUT || stop == IIGS_DISPATCH_MIDI_OUTPUT || stop == IIGS_DISPATCH_SPEECH;
 }
 
-bool iigs_guest_run(struct iigs_invocation *call, uint32_t target, const void *arguments, unsigned size)
+/* What a routine that iigs_guest_run or iigs_tool_run enters has done */
+struct run_result {
+	uint16_t a;
+	bool carry;
+	uint8_t bytes[4];
+};
+
+/* size bytes go on the stack; the routine takes them off but for the last result_size ones, which it changes. */
+static bool run(struct iigs_invocation *call, uint32_t target, uint16_t x, const void *arguments, unsigned size, unsigned result_size,
+	struct run_result *result)
 {
 	enum { MOST_RUNS = 8, SLICE = 10000000 }; /* Each run takes native stack. */
 	struct iigs_dispatch *dispatch = call->dispatch;
 	struct iigs_cpu *cpu = call->cpu;
 	uint8_t frame[3 + IIGS_GUEST_STACK_BYTES];
-	if (dispatch->result.stop != IIGS_DISPATCH_NONE)
-		return false;
-	target &= 0xffffff;
-	if (size > IIGS_GUEST_STACK_BYTES || dispatch->runs == MOST_RUNS || !iigs_tool_target(cpu->memory, target))
+	if (size > IIGS_GUEST_STACK_BYTES || dispatch->runs == MOST_RUNS)
 		return bad_guest(dispatch);
 	const struct iigs_cpu saved = *cpu;
 	const struct iigs_dispatch_result report = dispatch->result;
@@ -423,6 +430,7 @@ bool iigs_guest_run(struct iigs_invocation *call, uint32_t target, const void *a
 	struct iigs_cpu entry = *cpu;
 	entry.e = false;
 	entry.p &= (uint8_t)~(IIGS_P_M | IIGS_P_X | IIGS_P_D);
+	entry.x = x;
 	entry.s = (uint16_t)(cpu->s - size - 3);
 	entry.pc = (uint16_t)target;
 	entry.pbr = (uint8_t)(target >> 16);
@@ -442,12 +450,47 @@ bool iigs_guest_run(struct iigs_invocation *call, uint32_t target, const void *a
 		return bad_guest(dispatch);
 	if (dispatch->result.stop != IIGS_DISPATCH_RETURNED)
 		return false;
+	if (result) {
+		result->a = cpu->a;
+		result->carry = (cpu->p & IIGS_P_C) != 0;
+		if (cpu->s != (uint16_t)(saved.s - result_size) || !stack_read(cpu, 1, result->bytes, result_size))
+			return bad_guest(dispatch);
+	}
 	struct iigs_cpu restored = saved;
 	restored.cycles = cpu->cycles;
 	restored.irq = cpu->irq;
 	restored.nmi = cpu->nmi;
 	*cpu = restored;
 	dispatch->result = report;
+	return true;
+}
+
+bool iigs_guest_run(struct iigs_invocation *call, uint32_t target, const void *arguments, unsigned size)
+{
+	if (call->dispatch->result.stop != IIGS_DISPATCH_NONE)
+		return false;
+	target &= 0xffffff;
+	if (!iigs_tool_target(call->cpu->memory, target))
+		return bad_guest(call->dispatch);
+	return run(call, target, call->cpu->x, arguments, size, 0, NULL);
+}
+
+bool iigs_tool_run(struct iigs_invocation *call, uint16_t number, const struct iigs_tool_argument *arguments, unsigned count,
+	unsigned result_size, uint32_t *value, uint16_t *error)
+{
+	uint8_t bytes[IIGS_GUEST_STACK_BYTES] = {0};
+	struct run_result result;
+	unsigned size = 0;
+	*value = 0;
+	if (call->dispatch->result.stop != IIGS_DISPATCH_NONE)
+		return false;
+	for (unsigned i = count; i-- > 0; size += arguments[i].size)
+		iigs_write(bytes + size, arguments[i].size, arguments[i].value);
+	if (!run(call, TOOL_VECTOR, number, bytes, size + result_size, result_size, &result))
+		return false;
+	if (result_size)
+		*value = iigs_read(result.bytes, result_size);
+	*error = result.carry ? result.a : 0;
 	return true;
 }
 

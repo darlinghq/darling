@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Lubos Dolezel
 //
 // The part of the Window Manager that follows the mouse: FindWindow, the parts of the frame, the scroll bars and TaskMaster
-#include "iigs_windows.h"
+#include "iigs_controls.h"
 #include "iigs_tools_internal.h"
 
 #include <stdlib.h>
@@ -76,8 +76,7 @@ static bool in_zoom_box(struct iigs_managers *managers, struct iigs_window *wind
 	return TrackBox(window->window, where, window->frame & ZOOMED ? inZoomIn : inZoomOut);
 }
 
-/* Width in the high word and height in the low one; 0 when nothing changed */
-static uint32_t grow(struct iigs_managers *managers, struct iigs_window *window, Point where, int min_width, int min_height)
+uint32_t iigs_window_grow(struct iigs_managers *managers, struct iigs_window *window, Point where, int min_width, int min_height)
 {
 	int width = managers->qd->master_scb & IIGS_SCB_640 ? 640 : 320;
 	int max_height = window->pair[MAX_GROW][0] ? window->pair[MAX_GROW][0] : IIGS_SCREEN_ROWS;
@@ -148,7 +147,7 @@ uint16_t iigs_track_window(struct iigs_invocation *call)
 		return 0;
 	}
 	default:
-		call->value = grow(managers, window, point_of(call->arguments[2], call->arguments[3]), (short)call->arguments[0],
+		call->value = iigs_window_grow(managers, window, point_of(call->arguments[2], call->arguments[3]), (short)call->arguments[0],
 			(short)call->arguments[1]);
 		return 0;
 	}
@@ -305,6 +304,115 @@ static void activate(struct iigs_invocation *call, struct iigs_managers *manager
 	iigs_windows_settle(call, managers);
 }
 
+/* The fields of the record that say what became of an event of a control */
+static void put_control(struct iigs_managers *managers, const struct task *task, uint32_t control, uint32_t parts, uint32_t id)
+{
+	uint8_t bytes[12];
+	iigs_write(bytes, 4, control);
+	iigs_write(bytes + TASK_PARTS - TASK_CONTROL, 4, parts);
+	iigs_write(bytes + TASK_CONTROL_ID - TASK_CONTROL, 4, id);
+	iigs_guest_write(managers->memory, task->record + TASK_CONTROL, bytes, sizeof(bytes));
+}
+
+/* TaskMasterContent, for a click in the content of the active window */
+static uint16_t content_task(struct iigs_invocation *call, struct iigs_managers *managers, struct task *task)
+{
+	uint32_t handle;
+	if (!(task->mask & TM_CONTROLS))
+		return CONTENT;
+	put_control(managers, task, 0, 0, 0);
+	uint16_t part = iigs_control_find(call, managers, task->data, task->event.where, &handle);
+	const struct iigs_control *control = iigs_control_at(managers, handle);
+	if (!part || !control)
+		return CONTENT;
+	bool bar = control->kind == IIGS_CONTROL_BAR;
+	uint32_t id = iigs_control_id(managers, handle);
+	put_control(managers, task, handle, part, id);
+	uint16_t released = iigs_control_track(call, managers, handle, task->event.where, 0xffffffff);
+	if (released || bar) {
+		put_control(managers, task, handle, (uint32_t)released << 16 | part, id);
+		iigs_control_toggle(call, managers, handle);
+		return IN_CONTROL;
+	}
+	set_low(task, IN_CONTROL);
+	return 0;
+}
+
+/* The controls of the front window get a key, or the time that goes by. */
+static bool control_event(struct iigs_invocation *call, struct iigs_managers *managers, struct task *task, bool target_only)
+{
+	uint32_t window = iigs_front_window(managers), said;
+	put_control(managers, task, 0, 0, 0);
+	uint32_t handle = window ? iigs_control_event(call, managers, window, target_only, task->record, &said) : 0;
+	if (!handle)
+		return false;
+	put_control(managers, task, handle, said, iigs_control_id(managers, handle));
+	if (!target_only) {
+		task->data = window;
+		iigs_control_toggle(call, managers, handle);
+	}
+	return true;
+}
+
+/* What became of a choice from a menu (volume 3, pages 52-38 to 52-40 and 52-49 to 52-51). *done is false when there was none and the event is
+ * to be looked at further. Without the Desk Manager the items that are its own are the program's.
+ */
+static uint16_t menu_task(struct iigs_invocation *call, struct iigs_managers *managers, struct task *task, bool *done)
+{
+	enum { LAST_ACCESSORY = 249, FIRST_EDIT = 250, CLOSE_ITEM = 255 };
+	uint32_t choice = iigs_menu_task(managers, &task->event), value;
+	const uint16_t item = (uint16_t)choice, menu = (uint16_t)(choice >> 16);
+	const bool special = item > LAST_ACCESSORY && item <= CLOSE_ITEM, desk = iigs_tool_present(call->dispatch, 5);
+	uint16_t code = item > CLOSE_ITEM ? MENU_BAR : SPECIAL, did, error;
+	uint8_t bytes[4];
+	*done = item || (menu && task->mask & TM_INACTIVE);
+	if (!item) {
+		if (*done)
+			task->data = choice;
+		else if (task->event.what == mouseDown)
+			set_low(task, MENU_BAR);
+		return *done ? INACTIVE_ITEM : 0;
+	}
+	task->data = choice;
+	if (item <= LAST_ACCESSORY) {
+		const struct iigs_tool_argument number = {2, item};
+		if (!(task->mask & TM_DESK_ITEM) || !desk)
+			return DESK_ITEM;
+		if (!iigs_tool_run(call, 0x1505, &number, 1, 2, &value, &error)) /* OpenNDA */
+			return 0;
+		did = DESK_ITEM;
+	} else {
+		if (special && !(task->mask & TM_SPECIAL))
+			return SPECIAL;
+		const uint32_t front = iigs_front_window(managers);
+		const struct iigs_window *window = iigs_window_at(managers, front);
+		if (!special || !window || !window->system || !desk) {
+			/* The routines that are called may look at the record. */
+			iigs_write(bytes, 4, choice);
+			iigs_guest_write(managers->memory, task->record + IIGS_EVENT_SIZE, bytes, 4);
+			if (!(task->mask & TM_CONTROL_MENU) || !control_event(call, managers, task, true))
+				return code;
+			did = IN_CONTROL_MENU;
+		} else if (item == CLOSE_ITEM) {
+			const struct iigs_tool_argument accessory = {4, front};
+			if (!iigs_tool_run(call, 0x1c05, &accessory, 1, 0, &value, &error)) /* CloseNDAByWinPtr */
+				return 0;
+			did = CLOSED_ACCESSORY;
+		} else {
+			/* The pseudocode passes the ID of the item, but the edit types of SystemEdit are 1 to 5 in the order of the items. */
+			const struct iigs_tool_argument edit = {2, item - FIRST_EDIT + 1u};
+			if (!iigs_tool_run(call, 0x1805, &edit, 1, 2, &value, &error)) /* SystemEdit */
+				return 0;
+			if (error || !(uint16_t)value)
+				return SPECIAL;
+			did = EDIT_CALLED;
+		}
+	}
+	iigs_menu_unlight(managers, menu);
+	set_low(task, did);
+	return 0;
+}
+
 /* The pseudocode of volume 3, pages 52-37 to 52-44, for a press of the button */
 static uint16_t mouse_task(struct iigs_invocation *call, struct iigs_managers *managers, struct task *task)
 {
@@ -312,6 +420,9 @@ static uint16_t mouse_task(struct iigs_invocation *call, struct iigs_managers *m
 	Point where = task->event.where;
 	uint16_t code = find(managers, where, &window);
 	if (code == MENU_BAR) {
+		bool done;
+		if (task->mask & TM_MENU && managers->menus.started)
+			return menu_task(call, managers, task, &done);
 		set_low(task, 0);
 		return MENU_BAR;
 	}
@@ -345,12 +456,12 @@ static uint16_t mouse_task(struct iigs_invocation *call, struct iigs_managers *m
 	}
 	case CONTENT:
 		if (active)
-			return CONTENT;
+			return content_task(call, managers, task);
 		if (!(task->mask & TM_CONTENT))
 			return CONTENT;
 		activate(call, managers, window);
 		if (!window->closed && window->frame & QUICK_CONTENT)
-			return CONTENT;
+			return content_task(call, managers, task);
 		break;
 	case GO_AWAY:
 		if (!(task->mask & TM_CLOSE) || in_close_box(managers, window, where))
@@ -369,8 +480,7 @@ static uint16_t mouse_task(struct iigs_invocation *call, struct iigs_managers *m
 	case GROW: {
 		if (!(task->mask & TM_GROW))
 			return GROW;
-		/* GUESS: the least size, for which the manual has no number here */
-		uint32_t size = grow(managers, window, where, 40, 20);
+		uint32_t size = iigs_window_grow(managers, window, where, IIGS_LEAST_WIDTH, IIGS_LEAST_HEIGHT);
 		if (size)
 			iigs_window_resize(window, (short)(size >> 16), (short)size);
 		iigs_windows_settle(call, managers);
@@ -398,8 +508,8 @@ static uint16_t mouse_task(struct iigs_invocation *call, struct iigs_managers *m
 	return 0;
 }
 
-/* What TaskMaster does with the event that is in the record. The bits of the mask for menus and controls need their managers: without
- * them the event is the program's, as if the bit were clear.
+/* What TaskMaster does with the event that is in the record. The bits of the mask for menus need the Menu Manager: while it is not started
+ * the event is the program's, as if the bit were clear.
  */
 static uint16_t do_task(struct iigs_invocation *call)
 {
@@ -419,7 +529,8 @@ static uint16_t do_task(struct iigs_invocation *call)
 		return MASK_ERROR;
 	}
 	/* The longer record is there when the program asks for something that is in it. */
-	if (task.mask & TM_CLICKS && !iigs_guest_range(managers->memory, task.record, TASK_LONG, true))
+	if (task.mask & (TM_CLICKS | TM_CONTROLS | TM_CONTROL_KEY | TM_CONTROL_MENU | TM_IDLE) &&
+		!iigs_guest_range(managers->memory, task.record, task.mask & TM_CLICKS ? TASK_LONG : TASK_POINT, true))
 		return iigs_bad_pointer(call);
 	/* The routines that are called below may look at the record. */
 	iigs_write(bytes, 4, task.data);
@@ -427,6 +538,9 @@ static uint16_t do_task(struct iigs_invocation *call)
 	struct iigs_window *window = iigs_window_at(managers, task.event.message);
 	switch (task.event.what) {
 	case nullEvent:
+		/* The BeginUpdate and EndUpdate around this in the manual are left out: they would drop an update that nobody has drawn. */
+		if (task.mask & TM_IDLE)
+			control_event(call, managers, &task, true);
 		set_low(&task, 0);
 		break;
 	case updateEvt:
@@ -442,6 +556,22 @@ static uint16_t do_task(struct iigs_invocation *call)
 		iigs_windows_follow(managers);
 		if (window)
 			iigs_window_frame(call, managers, window);
+		if (window && !window->closed && task.mask & TM_REDRAW && !(window->frame & CONTROL_TIE))
+			iigs_controls_activated(call, managers, window->address, (task.event.modifiers & activeFlag) != 0);
+		break;
+	case keyDown:
+	case autoKey:
+		code = task.event.what;
+		if (task.mask & TM_MENU_KEY && managers->menus.started) {
+			bool done;
+			uint16_t chosen = menu_task(call, managers, &task, &done);
+			if (done) {
+				code = chosen;
+				break;
+			}
+		}
+		if (task.mask & TM_CONTROL_KEY && control_event(call, managers, &task, false))
+			code = IN_CONTROL;
 		break;
 	case mouseDown:
 		code = mouseDown;
@@ -515,7 +645,7 @@ uint16_t iigs_managers_desk_window(struct iigs_managers *managers, struct iigs_d
 				iigs_window_zoom(managers, window);
 			break;
 		case GROW: {
-			uint32_t size = grow(managers, window, where, 40, 20);
+			uint32_t size = iigs_window_grow(managers, window, where, IIGS_LEAST_WIDTH, IIGS_LEAST_HEIGHT);
 			if (size)
 				iigs_window_resize(window, (short)(size >> 16), (short)size);
 			break;

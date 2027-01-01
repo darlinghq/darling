@@ -121,12 +121,36 @@ static Rect boundsOf(WindowRef window, WindowRegionCode code)
 	return r;
 }
 
-// Whether the window's frame has the strip: the title bar ends 22 points above the content instead of at it
+// Whether the window's frame has the strip: its window of the window system then holds 22 points above the content. The regions a
+// program asks for do not tell, as they are those of a Mac, where there is no strip.
 static bool carriesStrip(WindowRef window)
 {
-	Rect content = boundsOf(window, kWindowContentRgn), titleBar = boundsOf(window, kWindowTitleBarRgn);
+	Rect content = { 0, 0, 0, 0 };
+	bool carries = false;
 
-	return titleBar.bottom == content.top - 22;
+	GetWindowBounds(window, kWindowContentRgn, &content);
+	CFArrayRef list = CGWindowListCopyWindowInfo(kCGWindowListOptionAll, kCGNullWindowID);
+
+	for (CFIndex i = 0; list && i < CFArrayGetCount(list); i++)
+	{
+		CFDictionaryRef info = CFArrayGetValueAtIndex(list, i);
+		CFNumberRef pidNumber = CFDictionaryGetValue(info, kCGWindowOwnerPID);
+		CFDictionaryRef boundsDict = CFDictionaryGetValue(info, kCGWindowBounds);
+		int pid = 0;
+		CGRect bounds;
+
+		if (!pidNumber || !boundsDict)
+			continue;
+		CFNumberGetValue(pidNumber, kCFNumberIntType, &pid);
+		if (pid != getpid() || !CGRectMakeWithDictionaryRepresentation(boundsDict, &bounds))
+			continue;
+		if (bounds.origin.x == content.left && bounds.origin.y == content.top - 22
+			&& bounds.size.width == content.right - content.left && bounds.size.height == content.bottom - content.top + 22)
+			carries = true;
+	}
+	if (list)
+		CFRelease(list);
+	return carries;
 }
 
 static bool sameSize(Rect a, Rect b)

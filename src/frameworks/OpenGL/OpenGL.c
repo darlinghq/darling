@@ -1275,11 +1275,78 @@ struct _CGLWindow {
     int opaque;
     // whether the surface has been swapped (guarded by g_windowsMutex)
     int swapped;
+    // Whether a swap of the surface is under way, and how many callers of _CGLBeginWindowSurfaceChange() wait for its end
+    // or are changing the surface (guarded by g_windowsMutex; g_windowsChanged tells when they get less).
+    int swapping, surface_changes;
     struct _CGLWindow *next;
 };
 
 static pthread_mutex_t g_windowsMutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_windowsChanged = PTHREAD_COND_INITIALIZER;
 static struct _CGLWindow *g_windows;
+
+// With g_windowsMutex held. The surface or the native window is NULL when it is not what is looked for.
+static struct _CGLWindow *findWindow(EGLSurface surface, void *native_window) {
+    for (struct _CGLWindow *window = g_windows; window != NULL; window = window->next)
+        if (surface != EGL_NO_SURFACE ? window->surface == surface : window->native_window == native_window)
+            return window;
+    return NULL;
+}
+
+// Swaps the surface, not while the backend changes it (see _CGLBeginWindowSurfaceChange). The window is looked for again
+// after each wait and after the swap, as it may be destroyed meanwhile.
+static EGLBoolean swapWindowSurface(EGLDisplay owner, EGLSurface surface) {
+    struct _CGLWindow *window;
+    pthread_mutex_lock(&g_windowsMutex);
+    while ((window = findWindow(surface, NULL)) != NULL && window->surface_changes > 0)
+        pthread_cond_wait(&g_windowsChanged, &g_windowsMutex);
+    if (window != NULL)
+        window->swapping = 1;
+    pthread_mutex_unlock(&g_windowsMutex);
+
+    EGLBoolean ok = p_eglSwapBuffers(owner, surface);
+
+    pthread_mutex_lock(&g_windowsMutex);
+    window = findWindow(surface, NULL);
+    if (window != NULL) {
+        window->swapping = 0;
+        if (window->surface_changes > 0)
+            pthread_cond_broadcast(&g_windowsChanged);
+    }
+    pthread_mutex_unlock(&g_windowsMutex);
+    return ok;
+}
+
+CGL_EXPORT int _CGLBeginWindowSurfaceChange(void *native_window, unsigned milliseconds) {
+    pthread_mutex_lock(&g_windowsMutex);
+    struct _CGLWindow *window = findWindow(EGL_NO_SURFACE, native_window);
+    if (window != NULL) {
+        // Counted from here on, so that a thread that swaps again and again lets this one in.
+        window->surface_changes++;
+        const uint64_t end = cgl_monotonic_ns() + milliseconds * 1000000ull;
+        while ((window = findWindow(EGL_NO_SURFACE, native_window)) != NULL && window->swapping) {
+            const uint64_t now = cgl_monotonic_ns();
+            if (now >= end) {
+                window->surface_changes--;
+                pthread_cond_broadcast(&g_windowsChanged);
+                pthread_mutex_unlock(&g_windowsMutex);
+                return 0;
+            }
+            const struct timespec left = {(time_t) ((end - now) / 1000000000ull), (long) ((end - now) % 1000000000ull)};
+            pthread_cond_timedwait_relative_np(&g_windowsChanged, &g_windowsMutex, &left);
+        }
+    }
+    pthread_mutex_unlock(&g_windowsMutex);
+    return 1;
+}
+
+CGL_EXPORT void _CGLEndWindowSurfaceChange(void *native_window) {
+    pthread_mutex_lock(&g_windowsMutex);
+    struct _CGLWindow *window = findWindow(EGL_NO_SURFACE, native_window);
+    if (window != NULL && window->surface_changes > 0 && --window->surface_changes == 0)
+        pthread_cond_broadcast(&g_windowsChanged);
+    pthread_mutex_unlock(&g_windowsMutex);
+}
 
 // After a swap on a window surface, tells whoever presents that native
 // window (its window-system backend, which lives above this framework) that a
@@ -1333,6 +1400,7 @@ static CGLWindowRef createWindow(EGLDisplay owner, EGLConfig owner_config, void 
     window->for_context = for_context;
     window->opaque = opaque;
     window->swapped = 0;
+    window->swapping = window->surface_changes = 0;
     window->surface = createWindowSurface(owner, owner_config, (EGLNativeWindowType) native_window, opaque);
     if (window->surface == EGL_NO_SURFACE) {
         free(window);
@@ -1442,6 +1510,7 @@ CGL_EXPORT void CGLDestroyWindow(CGLWindowRef ref) {
             break;
         }
     }
+    pthread_cond_broadcast(&g_windowsChanged);
     pthread_mutex_unlock(&g_windowsMutex);
     p_eglDestroySurface(window->display, window->surface);
     free(window);
@@ -3415,7 +3484,7 @@ static CGLError flushDrawable(CGLContextObj context) {
     if (context->paced && t_unpacedFlushes == 0)
         cgl_swap_pace(&context->pacer, context->swap_interval);
     postWindowWillFirstSwap(surf);
-    EGLBoolean ok = p_eglSwapBuffers(context->egl_display, surf);
+    EGLBoolean ok = swapWindowSurface(context->egl_display, surf);
     if (ok) {
         context->back_undefined = 1;
         postWindowDidSwap(surf);
@@ -6862,7 +6931,7 @@ static void swapKeepingContents(CGLContextObj context, EGLSurface surface) {
     // never wait for the display: a program may flush many times a frame
     p_eglSwapInterval(context->egl_display, 0);
     postWindowWillFirstSwap(surface);
-    if (p_eglSwapBuffers(context->egl_display, surface))
+    if (swapWindowSurface(context->egl_display, surface))
         postWindowDidSwap(surface);
     copyKept(context, mask, 1);
 

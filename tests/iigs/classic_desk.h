@@ -33,8 +33,7 @@ static uint16_t desk_window(void *context, struct iigs_desk_window_request *requ
 
 static uint16_t desk_menu(void *context, uint16_t menu, const struct iigs_desk_menu_entry *entries, size_t count)
 {
-	(void)context, (void)menu, (void)entries, (void)count;
-	return 0;
+	return iigs_managers_desk_menu(context, menu, entries, count);
 }
 
 /* QuickDraw's main device is the classic screen's only if that begins before anything makes a graphics world. */
@@ -92,19 +91,19 @@ static void close_desk(void)
 }
 
 /* A pixel value of the screen */
-static unsigned pixel_of(int x, int y)
+static inline unsigned pixel_of(int x, int y)
 {
 	unsigned bits = desk_width == 640 ? 2 : 4, per = 8 / bits;
 	uint8_t byte = m.memory->ram[IIGS_SCREEN + (unsigned)y * IIGS_SCREEN_ROW + (unsigned)x / per];
 	return byte >> (8 - bits - bits * ((unsigned)x % per)) & ((1u << bits) - 1);
 }
 
-static uint32_t get_long(uint32_t address)
+static inline uint32_t get_long(uint32_t address)
 {
 	return iigs_read(m.memory->ram + address, 4);
 }
 
-static void put(uint32_t address, unsigned size, uint32_t value)
+static inline void put(uint32_t address, unsigned size, uint32_t value)
 {
 	uint8_t bytes[4];
 	iigs_write(bytes, size, value);

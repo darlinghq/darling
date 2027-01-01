@@ -76,7 +76,7 @@ struct MenuItem
 	CFStringRef title;
 	UInt8 iconType;         // SetMenuItemIconHandle()
 	SInt16 iconID;          // SetItemIcon()
-	Handle icon;            // the program's; icons are not drawn
+	Handle icon;            // the program's
 	MenuCommand command;
 	MenuItemAttributes attributes;
 	UInt8 modifiers;
@@ -86,6 +86,7 @@ struct MenuItem
 	MenuRef submenu;        // retained
 	MenuID submenuID;       // the submenu named by ID (SetMenuItemHierarchicalID), 0 for none
 	bool submenuByMark;     // the command key hMenuCmd: the mark is the ID of the submenu
+	UInt8 formCode;         // a command key of $1C to $1F, which is no key: see isFormCode()
 	UInt32 refCon;
 	UInt32 indent;
 	SInt16 fontID;
@@ -1126,6 +1127,20 @@ OSStatus GetMenuItemModifiers(MenuRef inMenu, MenuItemIndex inItem, UInt8* outMo
 	return noErr;
 }
 
+// The characters $1C to $1F in the place of the command key are no key: $1C says that the icon number is a script code, $1D that the
+// icon ('ICON') is reduced to 16 by 16 pixels, $1E that it is a small icon ('SICN'), $1F is reserved (Inside Macintosh: Macintosh
+// Toolbox Essentials, Menu Manager, "SetItemCmd"). On macOS 10.14.4 (i386) GetItemCmd gives them back and
+// GetMenuItemCommandKey says 0. Test: carbon_menu_item_icons.
+static bool isFormCode(UInt16 key)
+{
+	return key >= 0x1C && key <= 0x1F;
+}
+
+UInt8 _HIMenuItemFormCode(MenuRef inMenu, MenuItemIndex inItem)
+{
+	return isItem(inMenu, inItem) ? itemAt(inMenu, inItem)->formCode : 0;
+}
+
 OSStatus SetMenuItemCommandKey(MenuRef inMenu, MenuItemIndex inItem, Boolean inSetVirtualKey, UInt16 inKey)
 {
 	if (!isItem(inMenu, inItem))
@@ -1134,7 +1149,8 @@ OSStatus SetMenuItemCommandKey(MenuRef inMenu, MenuItemIndex inItem, Boolean inS
 
 	// hMenuCmd is no command key
 	item->submenuByMark = !inSetVirtualKey && inKey == hMenuCmd;
-	item->commandKey = item->submenuByMark ? 0 : inKey;
+	item->formCode = !inSetVirtualKey && isFormCode(inKey) ? (UInt8) inKey : 0;
+	item->commandKey = item->submenuByMark || item->formCode ? 0 : inKey;
 	if (inSetVirtualKey)
 		item->attributes |= kMenuItemAttrUseVirtualKey;
 	else
@@ -1226,7 +1242,7 @@ MenuRef GetApplicationDockTileMenu(void)
 	return g_dockTileMenu;
 }
 
-// The icon of an item: kept and given back, not drawn (as the title icon). The handle stays the program's. An item that
+// The icon of an item (drawn for the types itemIcon() of MenuTracking.m knows). The handle stays the program's. An item that
 // is not there is paramErr (observed on Mojave 10.14.4 i386).
 OSStatus SetMenuItemIconHandle(MenuRef inMenu, MenuItemIndex inItem, UInt8 inIconType, Handle inIconHandle)
 {
@@ -2668,6 +2684,10 @@ void _HIMenuGetItem(MenuRef menu, MenuItemIndex index, struct HIMenuItemInfo* in
 	info->submenu = submenuOf(item);
 	info->indent = item->indent;
 	info->style = item->style;
+	info->iconID = item->iconID;
+	info->iconType = item->iconType;
+	info->icon = item->icon;
+	info->formCode = item->formCode;
 }
 
 // For programs that lay out their menu bar themselves on the classic screen (_HIClassicScreenBegin): the title takes exactly this width in
@@ -3390,8 +3410,9 @@ OSStatus SetMenuItemData(MenuRef inMenu, MenuItemID inItem, Boolean inIsCommandI
 		SetMenuItemText(inMenu, index, inData->text);
 	if (flags & kMenuItemDataMark)
 		item->mark = inData->mark;
-	// An item whose submenu is named by its mark reads as having no command key: writing that back keeps the submenu
-	if (characterKey && !(item->submenuByMark && !inData->cmdKey))
+	// An item whose submenu is named by its mark reads as having no command key, and so does one with a form code: writing that
+	// back keeps them
+	if (characterKey && !((item->submenuByMark || item->formCode) && !inData->cmdKey))
 		SetMenuItemCommandKey(inMenu, index, false, inData->cmdKey);
 	if (virtualKey)
 		SetMenuItemCommandKey(inMenu, index, true, inData->cmdVirtualKey);

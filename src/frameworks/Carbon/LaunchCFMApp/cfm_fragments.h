@@ -175,8 +175,8 @@ int16_t cfm_get_mem_fragment(struct cfm_fragments *f, const uint8_t *memory, uin
 int16_t cfm_get_disk_fragment(struct cfm_fragments *f, const uint8_t *memory, uint32_t length, const uint8_t *file_spec,
 	uint32_t offset, const char *name, uint32_t options, struct cfm_connection **connection, uint32_t *main_address);
 
-/* CloseConnection: one use of the connection ends; the last one calls the fragment's termination routine and removes the connection (the
-   sections stay mapped: the host has no unmap). A connection to a library of the table is not changed. CFM_FRAG_CONNECTION for one that is
+/* CloseConnection: one use of the connection ends; the last one calls the fragment's termination routine and removes the connection and
+   gives the memory of its sections back (Inside Macintosh: PowerPC System Software, CloseConnection). A connection to a library of the table is not changed. CFM_FRAG_CONNECTION for one that is
    not in the table, and for the one use of a fragment whose initialization routine is still running (the load's own). */
 int16_t cfm_close_connection(struct cfm_fragments *f, struct cfm_connection *connection);
 

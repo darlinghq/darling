@@ -398,7 +398,7 @@ int main(void)
 	// 12. Destination pixel formats: a list is taken in order of preference, one that cannot be produced is refused,
 	// and packed output is filled in.
 	{
-		int unsupported = 0x32767579; /* '2vuy' */
+		int unsupported = kCVPixelFormatType_4444YpCbCrA8; // only copied to itself
 		int bgra = kCVPixelFormatType_32BGRA;
 		CFNumberRef nUnsupported = CFNumberCreate(NULL, kCFNumberIntType, &unsupported);
 		CFNumberRef nBgra = CFNumberCreate(NULL, kCFNumberIntType, &bgra);

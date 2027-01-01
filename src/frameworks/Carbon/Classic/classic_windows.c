@@ -1320,9 +1320,8 @@ void classic_SetControlColor(void *control, void *color_table)
    when a window color table was attached to it; for any other window the answer is FALSE and awHndl is the handle of the default auxiliary
    window record, the Window Manager's record for the windows with no color table of their own. SetWinColor here keeps no table (above), so
    every window is one without, and the record answered is the default one: a record of the 28 bytes of AuxWinRec, no owner, the next
-   record NIL, and the default window color table (wctb 0: five entries, content, frame, text, highlight and title bar part codes 0 to 4).
-   GUESS WC1: the colors of the default table (content and title bar white, frame, text and highlight black), which the book does not
-   give as numbers. The record and its table are made when first asked for and are the same handles from then on. */
+   record NIL, and the default window color table (the 13 parts of System 7, classic_auxwin.h).
+   GUESS WC1: the colors of the default table, which the book does not give as numbers. The record and its table are made when first asked for and are the same handles from then on. */
 static void *default_aux_win;
 
 static void *make_default_aux_win(void)

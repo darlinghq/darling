@@ -84,6 +84,7 @@ struct MenuWindow
 	GLuint texture;
 	bool screen;            // on the classic screen: the bitmap is put into the screen (ClassicScreen.c), no window
 	bool bar;               // the menu bar
+	bool color;             // (screen) its pictures are shown in colour also at 8 bits: a menu that its definition function draws
 	void* saved;            // the classic screen's pixels behind a menu
 };
 
@@ -315,7 +316,7 @@ static void presentMenuWindow(struct MenuWindow* win)
 		if (win->bar)
 			_HIClassicScreenSetMenuBar(win->pixels, win->width, win->height, win->width * 4);
 		else
-			_HIClassicScreenPutImage(&place, win->pixels, win->width * 4);
+			_HIClassicScreenPutImage(&place, win->pixels, win->width * 4, win->color);
 		return;
 	}
 
@@ -682,6 +683,90 @@ static CFStringRef copyKeyEquivalentText(const struct HIMenuItemInfo* info)
 	return text;
 }
 
+// The icon of an item, between the mark and the text (Inside Macintosh: Macintosh Toolbox Essentials, Menu Manager, "Icons in Menu
+// Items"): the resource whose ID is the icon number plus 256, an 'ICON' of 32 by 32 pixels, the same reduced to 16 by 16, or an 'SICN'
+// of 16 by 16; or the handle of SetMenuItemIconHandle.
+struct ItemIcon
+{
+	int side;               // as it is drawn, in points; 0 for an item without an icon
+	int bits;               // the side of the picture
+	Handle picture;         // 1 bit per pixel; NULL when it is missing, which leaves the room empty
+};
+
+enum { kIconGap = 4 };
+
+static struct ItemIcon itemIcon(const struct HIMenuItemInfo* info)
+{
+	struct ItemIcon icon = { 0, 0, NULL };
+
+	if (info->iconType != kMenuNoIcon)
+	{
+		// GUESS: the other types (color icons, suites, IconRefs, images) are not drawn and get no room
+		if (info->iconType == kMenuIconType)
+			icon = (struct ItemIcon) { 32, 32, info->icon };
+		else if (info->iconType == kMenuShrinkIconType)
+			icon = (struct ItemIcon) { 16, 32, info->icon };
+		else if (info->iconType == kMenuSmallIconType)
+			icon = (struct ItemIcon) { 16, 16, info->icon };
+	}
+	else if (info->formCode == 0x1E)
+		icon = (struct ItemIcon) { 16, 16, GetResource('SICN', (SInt16) (info->iconID + 256)) };
+	else if (info->formCode == 0x1D)
+		icon = (struct ItemIcon) { 16, 32, GetResource('ICON', (SInt16) (info->iconID + 256)) };
+	else if (info->iconID != 0 && info->formCode != 0x1C)
+		icon = (struct ItemIcon) { 32, 32, GetResource('ICON', (SInt16) (info->iconID + 256)) };
+	if (icon.picture && (!*icon.picture || GetHandleSize(icon.picture) < icon.bits * icon.bits / 8))
+		icon.picture = NULL;
+	return icon;
+}
+
+static CGFloat itemIconAdvance(const struct HIMenuItemInfo* info)
+{
+	int side = itemIcon(info).side;
+
+	return side ? side + kIconGap : 0;
+}
+
+// QUIRK: an item with an icon of 32 points is 36 points high, one with an icon of 16 points 21, also when the resource is missing, and
+// the menu is wider by the icon and 4 points. The heights and the gap are not documented. Evidence: black-box observation on macOS 10.14.4
+// (i386, tier 2) with CalcMenuSize. Test: carbon_menu_item_icons. GUESS: on the classic screen an item with an icon of 16 pixels
+// keeps the 16 pixels of an item.
+static CGFloat itemHeightWithIcon(const struct HIMenuItemInfo* info)
+{
+	int side = itemIcon(info).side;
+	CGFloat height = side == 32 ? 36 : side == 16 ? (_HIClassicScreenOn() ? 16 : 21) : 0;
+
+	return MAX(height, itemHeight());
+}
+
+// Draws the set pixels of the icon in the fill color of the context, with its left edge at x. A reduced icon has a pixel where one of the
+// four pixels it stands for is set (GUESS).
+static void drawItemIcon(CGContextRef ctx, struct ItemIcon icon, CGFloat x, CGFloat midY)
+{
+	if (!icon.picture)
+		return;
+
+	const UInt8* bits = (const UInt8*) *icon.picture;
+	int rowBytes = icon.bits / 8, step = icon.bits / icon.side;
+	CGFloat top = floor(midY) - icon.side / 2;
+
+	for (int row = 0; row < icon.side; row++)
+		for (int column = 0; column < icon.side; column++)
+		{
+			bool set = false;
+
+			for (int i = 0; i < step * step; i++)
+			{
+				int px = column * step + i % step, py = row * step + i / step;
+
+				if (bits[py * rowBytes + px / 8] >> (7 - px % 8) & 1)
+					set = true;
+			}
+			if (set)
+				CGContextFillRect(ctx, CGRectMake(x + column, top + row, 1, 1));
+		}
+}
+
 static void computeLayout(MenuRef menu, struct MenuLayout* layout)
 {
 	ItemCount count = _HIMenuItemCount(menu);
@@ -709,8 +794,8 @@ static void computeLayout(MenuRef menu, struct MenuLayout* layout)
 			item->height = separatorHeight;
 		else
 		{
-			item->height = itemHeight();
-			CGFloat w = textWidth(info.title) + info.indent * 12;
+			item->height = itemHeightWithIcon(&info);
+			CGFloat w = textWidth(info.title) + info.indent * 12 + itemIconAdvance(&info);
 
 			if (info.submenu)
 				anySubmenu = true;
@@ -871,7 +956,9 @@ static void drawClassicMenu(struct MenuWindow* win, MenuRef menu, const struct M
 			drawInkText(ctx, text, 4, mid, markInk, 1, false);
 			CFRelease(text);
 		}
-		drawInkText(ctx, info.title, 14 + info.indent * 12, mid, textInk, 1, false);
+		CGContextSetRGBFillColor(ctx, textInk.red, textInk.green, textInk.blue, 1);
+		drawItemIcon(ctx, itemIcon(&info), 14 + info.indent * 12, mid);
+		drawInkText(ctx, info.title, 14 + info.indent * 12 + itemIconAdvance(&info), mid, textInk, 1, false);
 
 		CFStringRef key = copyKeyEquivalentText(&info);
 
@@ -952,7 +1039,9 @@ static void drawMenu(struct MenuWindow* win, MenuRef menu, const struct MenuLayo
 			drawText(ctx, text, 6, mid, gray, alpha, false);
 			CFRelease(text);
 		}
-		drawText(ctx, info.title, kMarkColumn + info.indent * 12, mid, gray, alpha, false);
+		CGContextSetGrayFillColor(ctx, gray, alpha);
+		drawItemIcon(ctx, itemIcon(&info), kMarkColumn + info.indent * 12, mid);
+		drawText(ctx, info.title, kMarkColumn + info.indent * 12 + itemIconAdvance(&info), mid, gray, alpha, false);
 		CFStringRef key = copyKeyEquivalentText(&info);
 
 		if (key)
@@ -1535,6 +1624,23 @@ static void callDefinition(struct Level* level, short message, Point hit, short*
 }
 #endif
 
+// The definition's port has 32-bit pixels, whose fourth byte is unused: QuickDraw may leave 0 there, as the pictures of a classic
+// program do (_QDSetUnusedPixelByteZero). In the window's bitmap that byte is the alpha, and a menu is opaque.
+static void presentDefined(struct Level* level)
+{
+	struct MenuWindow* win = level->window;
+	unsigned char* pixels = (unsigned char*) win->pixels;
+
+	// within the frame: the corners outside of the shadow stay clear
+	for (size_t y = 1; y + 2 < win->height; y++)
+	{
+		for (size_t x = 1; x + 2 < win->width; x++)
+			pixels[(y * win->width + x) * 4 + 3] = 0xff;
+	}
+	win->color = true;
+	presentMenuWindow(win);
+}
+
 // The definition finds the item at the global point and highlights it (0 for none)
 static void chooseDefined(struct Level* level, CGPoint point)
 {
@@ -1543,7 +1649,7 @@ static void chooseDefined(struct Level* level, CGPoint point)
 
 	callDefinition(level, kMenuChooseMsg, (Point) { (short) floor(point.y), (short) floor(point.x) }, &item);
 	level->hilited = item > 0 ? (MenuItemIndex) item : 0;
-	presentMenuWindow(level->window);
+	presentDefined(level);
 #endif
 }
 
@@ -1574,9 +1680,10 @@ static void redrawLevel(struct Level* level)
 		if (!level->drawn)
 			drawDefined(level);
 		level->drawn = true;
+		presentDefined(level);
+		return;
 	}
-	else
-		drawMenu(level->window, level->menu, &level->layout, level->hilited);
+	drawMenu(level->window, level->menu, &level->layout, level->hilited);
 	presentMenuWindow(level->window);
 }
 

@@ -18,6 +18,7 @@
 */
 
 #include "LSIIgsIconFile.h"
+#include "iigs_file_type.h"
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -110,7 +111,7 @@ static int readAt(int fd, uint8_t *bytes, size_t length, off_t offset)
 	return 1;
 }
 
-static int readProDOSInfo(int fd, uint64_t length, uint16_t *type, uint32_t *aux)
+static int readProDOSInfo(int fd, uint64_t length, uint8_t bytes[IIGS_PRODOS_INFO_SIZE])
 {
 	uint8_t header[kAppleDoubleHeader];
 	uint8_t table[kMaxAppleDoubleEntries * kAppleDoubleEntry];
@@ -120,12 +121,7 @@ static int readProDOSInfo(int fd, uint64_t length, uint16_t *type, uint32_t *aux
 	if (!tableLength || !readAt(fd, table, tableLength, kAppleDoubleHeader))
 		return 0;
 	uint32_t offset = LSIIgsProDOSInfoOffset(table, tableLength, length);
-	uint8_t bytes[kProDOSInfoSize];
-	if (!offset || !readAt(fd, bytes, sizeof(bytes), (off_t) offset))
-		return 0;
-	*type = (uint16_t) (((unsigned) bytes[2] << 8) | bytes[3]);
-	*aux = LSIIgsReadBE32(bytes + 4);
-	return 1;
+	return offset && readAt(fd, bytes, IIGS_PRODOS_INFO_SIZE, (off_t) offset);
 }
 
 static int openCompanion(int directory, const char *path, size_t prefix, size_t length)
@@ -145,7 +141,7 @@ static int sameCompanion(const struct FileMetadata *a, const struct FileMetadata
 		(!a->hasCompanion || sameStamp(&a->companion, &b->companion));
 }
 
-static int finderCodes(int fd, uint32_t *type, uint32_t *creator)
+static int finderCodes(int fd, uint8_t codes[IIGS_FINDER_TYPE_SIZE])
 {
 	uint8_t info[32];
 #if defined(__APPLE__)
@@ -153,15 +149,15 @@ static int finderCodes(int fd, uint32_t *type, uint32_t *creator)
 #else
 	ssize_t length = fgetxattr(fd, "user.com.apple.FinderInfo", info, sizeof(info));
 #endif
-	if (length < 8)
+	if (length < IIGS_FINDER_TYPE_SIZE)
 		return 0;
-	*type = LSIIgsReadBE32(info);
-	*creator = LSIIgsReadBE32(info + 4);
+	memcpy(codes, info, IIGS_FINDER_TYPE_SIZE);
 	return 1;
 }
 
-// Use the same metadata rules for a lookup target and a file that supplies icons.
-static int fileMetadata(int directory, const char *path, int fd, uint32_t macType, uint32_t creator,
+// Use the same metadata rules for a lookup target and a file that supplies icons. The Finder codes are those of the open file,
+// unless the caller has them.
+static int fileMetadata(int directory, const char *path, int fd, const uint8_t *codes,
 	const struct FileMetadata *known, struct FileMetadata *metadata)
 {
 	const char *slash = strrchr(path, '/');
@@ -169,9 +165,9 @@ static int fileMetadata(int directory, const char *path, int fd, uint32_t macTyp
 	size_t length = strnlen(name, NAME_MAX + 1);
 	if (!length || length > NAME_MAX || strncmp(name, "._", 2) == 0 || strchr(name, ':'))
 		return 0;
-	uint16_t suffixType = 0, suffixAux = 0;
-	size_t suffix = LSIIgsSuffixLength(name, length, &suffixType, &suffixAux);
-	size_t visibleLength = length - suffix;
+	size_t visibleLength = iigs_file_type_suffix(name, NULL);
+	if (!visibleLength)
+		visibleLength = length;
 	if ((visibleLength == 1 && name[0] == '.') ||
 			(visibleLength == 2 && memcmp(name, "..", 2) == 0))
 		return 0;
@@ -188,11 +184,10 @@ static int fileMetadata(int directory, const char *path, int fd, uint32_t macTyp
 		return 1;
 	}
 
-	uint16_t type;
-	uint32_t aux;
+	uint8_t proDOS[IIGS_PRODOS_INFO_SIZE], finder[IIGS_FINDER_TYPE_SIZE];
 	int hasProDOS = 0;
 	if (metadata->hasCompanion) {
-		hasProDOS = readProDOSInfo(companion, (uint64_t) metadata->companion.st_size, &type, &aux);
+		hasProDOS = readProDOSInfo(companion, (uint64_t) metadata->companion.st_size, proDOS);
 		struct stat after;
 		if (fstat(companion, &after) != 0 || !sameStamp(&metadata->companion, &after)) {
 			close(companion);
@@ -202,21 +197,17 @@ static int fileMetadata(int directory, const char *path, int fd, uint32_t macTyp
 	if (companion >= 0)
 		close(companion);
 
-	if (hasProDOS) {
-		if (type > 0xff || aux > 0xffffu)
-			return 0;
-		metadata->type = type;
-		metadata->aux = (uint16_t) aux;
-		return 1;
-	}
-	if (suffix) {
-		metadata->type = suffixType;
-		metadata->aux = suffixAux;
-		return 1;
-	}
-	if (fd >= 0 && !finderCodes(fd, &macType, &creator))
+	if (!codes && finderCodes(fd, finder))
+		codes = finder;
+	struct iigs_file_type type;
+	enum iigs_type_source source = iigs_file_type(name, hasProDOS ? proDOS : NULL, codes, &type);
+	// Finder information says only with the creator 'pdos' that a file is one of the Apple IIgs.
+	if (source < IIGS_TYPE_FINDER || (source == IIGS_TYPE_FINDER && memcmp(codes + 4, "pdos", 4)) ||
+			type.type > 0xff || type.aux > 0xffff)
 		return 0;
-	return LSIIgsMapFileType(macType, creator, &metadata->type, &metadata->aux);
+	metadata->type = type.type;
+	metadata->aux = (uint16_t) type.aux;
+	return 1;
 }
 
 static DIR *directoryStream(int fd)
@@ -285,7 +276,7 @@ static int scanIconFiles(int fd, struct IconDirectory *directory, const struct I
 		struct IconFile candidate = {0};
 		struct stat before;
 		if (fstat(file, &before) == 0 && S_ISREG(before.st_mode) && sameStamp(&before, &stamp) &&
-				fileMetadata(fd, name, file, 0, 0, knownMetadata(previous, name, &before), &candidate.metadata) &&
+				fileMetadata(fd, name, file, NULL, knownMetadata(previous, name, &before), &candidate.metadata) &&
 				candidate.metadata.type == kIIgsIconFileType &&
 				fstat(file, &candidate.stamp) == 0 && sameStamp(&before, &candidate.stamp)) {
 			strcpy(candidate.name, name);
@@ -482,10 +473,25 @@ static uint8_t *iconAtLevel(int parent, dev_t device, const char *name,
 	return NULL;
 }
 
+int _LSGetIIgsFileType(const char *path, int fd, uint16_t *type, uint16_t *aux)
+{
+	struct FileMetadata metadata = {0};
+	if (!fileMetadata(AT_FDCWD, path, fd, NULL, NULL, &metadata))
+		return 0;
+	*type = metadata.type;
+	*aux = metadata.aux;
+	return 1;
+}
+
 uint8_t *_LSCopyIIgsIconData(const char *path, uint32_t macType, uint32_t creator, size_t *length)
 {
 	struct FileMetadata metadata = {0};
-	if (!fileMetadata(AT_FDCWD, path, -1, macType, creator, NULL, &metadata))
+	uint8_t codes[IIGS_FINDER_TYPE_SIZE];
+	for (size_t i = 0; i < 4; i++) {
+		codes[i] = (uint8_t) (macType >> (24 - 8 * i));
+		codes[4 + i] = (uint8_t) (creator >> (24 - 8 * i));
+	}
+	if (!fileMetadata(AT_FDCWD, path, -1, codes, NULL, &metadata))
 		return NULL;
 
 	struct stat target;

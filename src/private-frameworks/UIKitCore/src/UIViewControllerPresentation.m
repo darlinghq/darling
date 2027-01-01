@@ -19,6 +19,10 @@
 /* Modal presentation: the part of UIViewController that relates a presenting
  * controller to the one it presents. */
 #import "UIKitPrivate.h"
+#include <crt_externs.h>
+#include <mach-o/loader.h>
+/* As in UIBars.m. */
+extern uint32_t dyld_get_sdk_version(const struct mach_header *header);
 #import <objc/runtime.h>
 
 @interface _UIViewControllerPresentation : NSObject {
@@ -37,12 +41,22 @@
 }
 @end
 
+/* What the automatic style, the documented default, stands for: a form sheet, as read from a Mac Catalyst process on macOS
+ * 27.3.  Before iOS 18 it was a page sheet on iOS
+ * (https://developer.apple.com/documentation/uikit/uimodalpresentationstyle/automatic).
+ * GUESS: the SDK that the program was built with decides. */
+static UIModalPresentationStyle defaultStyle(void)
+{
+	if (_UIKitIsIOS() && dyld_get_sdk_version((const struct mach_header *)_NSGetMachExecuteHeader()) < 0x120000)
+		return UIModalPresentationPageSheet;
+	return UIModalPresentationFormSheet;
+}
+
 @implementation _UIViewControllerPresentation
 - (instancetype)init
 {
-	/* The default read from a Mac Catalyst process on macOS 27.3. */
 	if ((self = [super init]))
-		_style = UIModalPresentationFormSheet;
+		_style = defaultStyle();
 	return self;
 }
 @end
