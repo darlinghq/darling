@@ -2138,6 +2138,7 @@ darling_listed_test(cocotron_appkit_window_fit_compositor_bound_size src/externa
 darling_listed_test(cocotron_appkit_splitviewcontroller_divider_style src/external/cocotron/tests/appkit-splitviewcontroller-divider-style.m DISPLAY ARC ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_textfield_edited_cell_no_ink src/external/cocotron/tests/appkit-textfield-edited-cell-no-ink.m DISPLAY ARC ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_open_panel_kind_column_width src/external/cocotron/tests/appkit-open-panel-kind-column-width.m DISPLAY ARC ARCHS x86_64 i386 LIBRARIES AppKit)
+darling_listed_test(cocotron_appkit_textview_inspector_bar src/external/cocotron/tests/appkit-textview-inspector-bar.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_quartzcore_shape_layer_animation_release src/external/cocotron/tests/quartzcore-shape-layer-animation-release.m ARCHS x86_64 i386 LIBRARIES QuartzCore CoreGraphics)
 darling_listed_test(corefoundation_cfdateformatter_bounds_and_calendar src/external/corefoundation/tests/cfdateformatter-bounds-and-calendar.c ARCHS x86_64 i386 LIBRARIES CoreFoundation)
 darling_listed_test(xnu_vm_map_flags_and_mask src/external/xnu/darling/tests/vm-map-flags-and-mask.c ARCHS x86_64 i386)
