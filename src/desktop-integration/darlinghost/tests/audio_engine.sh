@@ -1,0 +1,38 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-only
+# Audio engine proof: provider/audio on arm64, on x86_64 (Rosetta on an arm64 host), under ASan+UBSan and under ThreadSanitizer.
+# Usage: audio_engine.sh [--only arm64|x86_64|asan|tsan]
+# Prints one line per case, keeps going after a failure, and exits 1 if a case failed or the number of cases is not the expected one.
+# Builds into a fresh build-macos/darlinghost/audio-* directory. Never plays a sound: the device cases feed digital silence.
+set -uo pipefail
+OFFSCREEN=202 DEVICE=21 # cases per configuration: the offscreen modes, and the device mode (a host without an output device prints one SKIP for it)
+D="$(cd "$(dirname "$0")/.." && pwd)"; REPO="$(cd "$D/../../.." && pwd)"; . "$REPO/src/startup/mldr/macos/host/host_arch.sh"
+ONLY=
+case "${1:-}" in "") ;; --only) ONLY=${2:-}; case "$ONLY" in arm64 | x86_64 | asan | tsan) ;; *) ONLY=bad ;; esac ;; *) ONLY=bad ;; esac
+[ "$ONLY" != bad ] && [ $# -le 2 ] || { echo "usage: audio_engine.sh [--only arm64|x86_64|asan|tsan]" >&2; exit 2; }
+mkdir -p "$REPO/build-macos/darlinghost" && RUN=$(mktemp -d "$REPO/build-macos/darlinghost/audio-$(date +%Y%m%d-%H%M%S)-XXXX") || { echo "FAIL cannot create a run directory" >&2; exit 2; }
+n=0; bad=0; want=0
+on() { [ -z "$ONLY" ] || [ "$ONLY" = "$1" ]; }
+run() { # $1: configuration, $2...: compiler flags
+	local cfg=$1 out="$RUN/$1.out" l; want=$((want + OFFSCREEN)); echo "== $cfg"
+	clang -std=c11 -g -Wall -Wextra -Werror -D_DARWIN_C_SOURCE -I"$D/include" -I"$D/provider/audio" "${@:2}" "$D/tests/audio_engine_test.c" "$D/provider/audio/dh_audio_engine.c" \
+		"$D/provider/audio/dh_audio_device.c" -framework CoreAudio -framework AudioToolbox -o "$RUN/$cfg" > "$RUN/build-$cfg.log" 2>&1 || { echo "FAIL build $cfg (see $RUN/build-$cfg.log)"; bad=$((bad + 1)); return; }
+	relay "$cfg" "$out" check convert offscreen clock hostile wrap life devblock
+	want=$((want + DEVICE)); relay "$cfg" "$RUN/$cfg-device.out" device
+}
+relay() { # $1: configuration, $2: output file, $3...: modes
+	local cfg=$1 out=$2 l rc seen=0 skips=0
+	timeout 600 "$RUN/$cfg" "${@:3}" > "$out" 2>&1; rc=$?
+	while IFS= read -r l; do case "$l" in
+		"ok   "*) n=$((n + 1)); echo "ok   $cfg: ${l#ok   }" ;; "FAIL "*) n=$((n + 1)); bad=$((bad + 1)); seen=1; echo "FAIL $cfg: ${l#FAIL }" ;;
+		"n/a  "*) n=$((n + 1)); echo "n/a  $cfg: ${l#n/a  }" ;;
+		"SKIP "*) n=$((n + DEVICE)); skips=1; echo "SKIP $cfg: ${l#SKIP }" ;; *) echo "$cfg: $l" ;; esac; done < "$out"
+	[ $rc -eq 0 ] || [ $seen -eq 1 ] || { echo "FAIL $cfg: exit status $rc (see $out)"; bad=$((bad + 1)); }
+}
+echo "== audio_engine.sh host=$HOST_ARCH run=$RUN"
+if arch -arm64 /usr/bin/true 2> /dev/null; then on arm64 && run arm64 -arch arm64 -O2; fi # arch-lint: guest
+on x86_64 && { arch -x86_64 /usr/bin/true 2> /dev/null && run x86_64 -arch x86_64 -O2 || echo "n/a: this host cannot run x86_64 programs"; }
+on asan && run asan -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined
+on tsan && run tsan -O1 -fsanitize=thread
+echo "== $n cases, $bad failed, $want expected"
+[ $bad -eq 0 ] && [ $n -eq $want ] || exit 1

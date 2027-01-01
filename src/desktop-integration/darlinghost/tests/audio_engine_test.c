@@ -14,11 +14,12 @@
 #include <unistd.h>
 #include "dh_audio_engine_int.h"
 
-static int bad;
+static int bad, skipped;
 static void check(const char *name, long long got, long long want) {
 	if (got == want) printf("ok   %s\n", name); else { printf("FAIL %s: got %lld, want %lld\n", name, got, want); bad = 1; }
 	fflush(stdout);
 }
+static void skip(const char *name, const char *why) { printf("SKIP %s: %s\n", name, why); skipped++; fflush(stdout); }
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec + (double)t.tv_nsec / 1e9; }
 
 // A ring as the guest would map it: the words on their own lines, the data after them, unmapped pages around all of it.
@@ -45,11 +46,11 @@ static int32_t open_eng(mem *m, dh_audio_desc *d, uint32_t sink, uint32_t flags,
 		dh_ring_init(&m->prod, DH_RING_PRODUCER, m->head, m->tail, m->data, granted, fb);
 	return r;
 }
-static void wait_done(volatile int *flag) { for (int i = 0; i < 5000 && !*flag; i++) usleep(1000); }
-static volatile int closed;
-static void on_done(void *ctx) { (void)ctx; closed = 1; }
+static void wait_done(int *flag) { for (int i = 0; i < 5000 && !__atomic_load_n(flag, __ATOMIC_SEQ_CST); i++) usleep(1000); }
+static int closed;
+static void on_done(void *ctx) { (void)ctx; __atomic_store_n(&closed, 1, __ATOMIC_SEQ_CST); }
 static void finish(dh_aeng *e, mem *m) {
-	closed = 0;
+	__atomic_store_n(&closed, 0, __ATOMIC_SEQ_CST);
 	dh_aeng_close(e, on_done, 0);
 	wait_done(&closed);
 	mem_free(m);
@@ -368,6 +369,7 @@ static uint32_t port_count(void) {
 	vm_deallocate(mach_task_self(), (vm_address_t)names, nn * sizeof *names); vm_deallocate(mach_task_self(), (vm_address_t)types, nt * sizeof *types);
 	return nn;
 }
+static uint32_t ports_settled(uint32_t base) { uint32_t n = 0; for (int k = 0; k < 200; k++) { if ((n = port_count()) <= base) break; usleep(10000); } return n; }
 static size_t heap_blocks(void) { malloc_statistics_t st; malloc_zone_statistics(0, &st); return st.blocks_in_use; }
 
 static void on_flag(void *ctx) { __atomic_store_n((int *)ctx, 1, __ATOMIC_SEQ_CST); }
@@ -407,10 +409,13 @@ static void t_life(void) {
 	uint32_t t1 = 0;
 	for (int k = 0; k < 200; k++) { if ((t1 = thread_count()) == t0) break; usleep(10000); }
 	check("life: threads back to the baseline", t1, t0);
-	check("life: ports back to the baseline", port_count(), p0);
+	check("life: ports back to the baseline", ports_settled(p0) <= p0, 1);
+#if defined(__has_feature) && __has_feature(address_sanitizer)
+	printf("n/a  life: heap blocks back to the baseline: ASan's allocator keeps its own counts; the other builds check it\n"); (void)h0;
+#else
 	check("life: heap blocks back to the baseline", (long long)heap_blocks(), (long long)h0);
+#endif
 }
-
 
 // The device sink's block logic, driven without a device: start-of-block stamps, as the render callback gets them.
 typedef struct { mem m; dh_aeng *e; uint64_t pushed; } rig;
@@ -529,6 +534,96 @@ static void t_period(void) {
 	check("period: ring_for is max(2 block, 2 period + block)", dh_aeng_ring_for(128, 512) * 1000000ull + dh_aeng_ring_for(2048, 480), 1152 * 1000000ull + 4096);
 }
 
+// The device sink. Only digital silence ever reaches it: zero frames, and DH_AENG_MUTE on top in all but one case (zeros alone).
+static int wakes;
+#define WAKES __atomic_load_n(&wakes, __ATOMIC_SEQ_CST)
+static void on_space(void *ctx) { (void)ctx; __atomic_add_fetch(&wakes, 1, __ATOMIC_SEQ_CST); }
+static uint32_t top_up(mem *m, uint32_t n) { // zeros until the ring is full
+	static uint8_t zeros[4096 * 8]; uint32_t done = 1, total = 0;
+	while (done && total < n) { if (dh_ring_push(&m->prod, zeros, 4096, &done)) break; total += done; }
+	return total;
+}
+static int32_t open_dev(mem *m, dh_audio_desc *d, uint32_t flags, dh_aeng **e) {
+	uint32_t granted = dh_aeng_ring_frames(d->ring_frames), fb = d->channels * (d->format == DH_AFMT_S16LE || d->format == DH_AFMT_S16BE ? 2 : 4);
+	dh_aeng_cfg cfg = { DH_AENG_DEVICE, flags, 0, 0, 0, (uint64_t)granted * fb, on_space, 0 };
+	int32_t r;
+	mem_new(m, granted, fb); cfg.head = m->head; cfg.tail = m->tail; cfg.data = m->data;
+	memset(m->data, 0, (size_t)granted * fb);
+	if ((r = dh_aeng_create(d, &cfg, e)) == DH_OK) dh_ring_init(&m->prod, DH_RING_PRODUCER, m->head, m->tail, m->data, granted, fb);
+	return r;
+}
+static void play(mem *m, dh_aeng *e, double secs, dh_aeng_clock *c1, dh_aeng_clock *c2, double *w) {
+	double t0 = now(), t1 = t0;
+	top_up(m, 1u << 20);
+	usleep(100000); // let the unit run up before the first sample of the clock
+	t0 = now(); dh_aeng_clock_get(e, c1);
+	while ((t1 = now()) - t0 < secs) { top_up(m, 1u << 20); usleep(2000); }
+	dh_aeng_clock_get(e, c2);
+	*w = now() - t0;
+	(void)t1;
+}
+static void t_device(void) {
+	mem m; dh_aeng *e; dh_aeng_clock c1, c2; double w; int32_t r;
+	if (!dh_aeng_have_device()) { skip("device (all cases)", "no default output device on this host; nothing was tested"); return; }
+	dh_audio_desc d = desc(2, DH_AFMT_F32LE, 1u << 16); d.latency_us = 20000;
+	// warm up, so first-use threads and ports of CoreAudio are in the baseline
+	{ mem w0; dh_aeng *e0; dh_audio_desc d0 = desc(2, DH_AFMT_F32LE, 4096); int f = 0; if (!open_dev(&w0, &d0, DH_AENG_MUTE, &e0)) { usleep(200000); dh_aeng_close(e0, on_flag, &f); wait_done(&f); mem_free(&w0); } }
+	usleep(300000);
+	uint32_t t0 = thread_count(), p0 = port_count();
+	__atomic_store_n(&wakes, 0, __ATOMIC_SEQ_CST);
+	r = open_dev(&m, &d, DH_AENG_MUTE, &e);
+	check("device: create", r, 0);
+	if (r) return;
+	check("device: rate in range", d.rate_hz >= 8000 && d.rate_hz <= 384000, 1);
+	check("device: period", d.period_frames > 0, 1);
+	check("device: granted ring", d.ring_frames, 1u << 16);
+	check("device: latency_us covers the target", d.latency_us >= 20000, 1);
+	play(&m, e, 1.0, &c1, &c2, &w);
+	double frames = (double)(c2.frames - c1.frames), ns = (double)(c2.ticks - c1.ticks) * c2.timebase_numer / c2.timebase_denom;
+	check("device: the callback runs", c2.frames > c1.frames, 1);
+	check("device: the worker was woken", WAKES > 0, 1);
+	printf("     measured: %.0f frames in %.3f s = %.1f Hz (nominal %u), ticks span %.3f s\n", frames, w, frames / w, c2.rate_hz, ns / 1e9);
+	check("device: clock rate within 5% of nominal", fabs(frames / w / c2.rate_hz - 1.0) < 0.05, 1);
+	check("device: ticks and frames agree within 5%", fabs(ns / 1e9 / (frames / c2.rate_hz) - 1.0) < 0.05, 1);
+	check("device: consumed follows frames", c2.consumed > c1.consumed && c2.consumed <= c2.frames + 65536, 1);
+	check("device: no underrun while fed", c2.underruns, c1.underruns);
+	check("device: status", dh_aeng_status(e), 0);
+	check("device: reported rate", c2.rate_hz, d.rate_hz);
+	__atomic_store_n(&closed, 0, __ATOMIC_SEQ_CST); double tc = now();
+	check("device: close during playback", dh_aeng_close(e, on_done, 0), 0);
+	double dt = now() - tc;
+	check("device: close does not block", dt < 0.05, 1);
+	wait_done(&closed);
+	check("device: completion callback ran", __atomic_load_n(&closed, __ATOMIC_SEQ_CST), 1);
+	mem_free(&m);
+	// repeated, with the other format and unmuted zeros
+	for (int i = 0; i < 10; i++) {
+		mem m2; dh_aeng *e2; int f = 0; dh_audio_desc d2 = desc(1 + i % 2, DH_AFMT_S16LE + i % 4, 1024);
+		if (open_dev(&m2, &d2, i == 5 ? 0 : DH_AENG_MUTE, &e2)) { check("device: repeated create", 1, 0); break; }
+		top_up(&m2, 1024); usleep(20000);
+		dh_aeng_close(e2, on_flag, &f); wait_done(&f); mem_free(&m2);
+		if (!f) check("device: repeated close completes", f, 1);
+	}
+	uint32_t t1 = 0;
+	for (int k = 0; k < 300; k++) { if ((t1 = thread_count()) <= t0) break; usleep(10000); }
+	check("device: threads back to the baseline", t1 <= t0, 1);
+	check("device: ports back to the baseline", ports_settled(p0) <= p0, 1);
+	// a hostile index ends the stream; the worker hears of it
+	{
+		dh_audio_desc d3 = desc(2, DH_AFMT_F32LE, 1024); int f = 0;
+		open_dev(&m, &d3, DH_AENG_MUTE, &e);
+		usleep(50000);
+		int before = WAKES; poke(m.head, 0x90000000u);
+		for (int k = 0; k < 200 && dh_aeng_status(e) == 0; k++) usleep(5000);
+		check("device: a hostile index ends the stream", dh_aeng_status(e), DH_E_DISCONNECTED);
+		for (int k = 0; k < 200 && WAKES == before; k++) usleep(5000);
+		check("device: and the worker is told", WAKES > before, 1);
+		dh_aeng_close(e, on_flag, &f); wait_done(&f); mem_free(&m);
+		check("device: close after a dead stream", f, 1);
+	}
+}
+
+
 int main(int argc, char **argv) {
 	page = (size_t)sysconf(_SC_PAGESIZE);
 	if (argc < 2) { fputs("usage: audio_engine_test MODE...\n", stderr); return 2; }
@@ -542,7 +637,9 @@ int main(int argc, char **argv) {
 		else if (!strcmp(a, "wrap")) t_wrap();
 		else if (!strcmp(a, "life")) t_life();
 		else if (!strcmp(a, "devblock")) { t_devblock(); t_period(); }
+		else if (!strcmp(a, "device")) t_device();
 		else { fprintf(stderr, "unknown mode %s\n", a); return 2; }
 	}
+	if (skipped) printf("%d case%s skipped\n", skipped, skipped == 1 ? "" : "s");
 	return bad;
 }
