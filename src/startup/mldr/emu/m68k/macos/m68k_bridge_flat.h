@@ -89,7 +89,7 @@ int32_t m68kb_trace_enabled(uint32_t handle, uint32_t* on);
 // The engine reads these tables, outside any fault guard, while the call runs: they are pinned for it. The names that the
 // descriptors point to are not: a host that turns tracing on keeps them mapped.
 int32_t m68kb_trace_set_lowmem_map(uint32_t handle, uint32_t bitmap, uint32_t bytes);
-// A table of more than M68K_TRACE_MAX_TRAPS (16384) entries is M68KB_E_INVAL, and pins nothing (the engine would only ignore it).
+// A table of more than M68K_TRACE_MAX_TRAPS entries is M68KB_E_INVAL, and pins nothing (the engine would only ignore it).
 int32_t m68kb_trace_set_traps(uint32_t handle, uint32_t entries, uint32_t count);
 int32_t m68kb_clock_sync(uint32_t handle);
 
