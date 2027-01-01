@@ -10,7 +10,7 @@ OUT="${OUT:-$REPO/build-macos/tests}/prefix_account"; SRC="$REPO/src/startup/mld
 rm -rf "$OUT"; mkdir -p "$OUT"
 run() { # SRC_DIR NAME ARCH: builds and runs; output in $OUT/NAME.ARCH.out. 99: did not build
 	local scratch; scratch="$(mktemp -d "$OUT/scratch.XXXXXX")"
-	clang -arch "$3" -O2 -Wall -Werror -I"$1" -I"$REPO/src/startup/mldr/macos/host" "$HERE/prefix_account_unit.c" "$1"/prefix_account.c -o "$OUT/$2.$3" || return 99
+	clang -arch "$3" -O2 -Wall -Werror -I"$1" -I"$REPO/src/startup/mldr/macos/host" -DPFX_TEST_SEAMS -I"$HERE" "$HERE/prefix_account_unit.c" "$1"/prefix_account.c -o "$OUT/$2.$3" || return 99
 	local rc=0
 	perl -e 'alarm 60; exec @ARGV' "$OUT/$2.$3" "$scratch" > "$OUT/$2.$3.out" 2>&1 || rc=$?
 	# the TSD slot check needs a fresh process that has asked the account database for nothing
@@ -32,7 +32,7 @@ probe() { # NAME FILE SED_EXPR: the test must fail against the source with this 
 	echo "  ok: probe $1 caught ($(grep -m1 -E 'FAIL|Assertion' "$OUT/m_$1.$HOST_ARCH.out" || echo crash))"
 }
 echo "== planted defects (each must be caught)"
-probe follow prefix_account.c 's/O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600/O_EXCL | O_CLOEXEC, 0600/;s/linkat(dir, tmp, dir, name, 0) == 0 || errno == EEXIST/rename(tmp, name) == 0/'
+probe follow prefix_account.c 's/O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600/O_EXCL | O_CLOEXEC, 0600/;s/linkat(dir, tmp, dir, name, 0) == 0 || errno == EEXIST/renameat(dir, tmp, dir, name) == 0/'
 probe dirfollow prefix_account.c 's/O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);$/O_DIRECTORY | O_CLOEXEC);/'
 probe colon prefix_account.c 's|":\\n\\r/"|"\\n\\r/"|'
 probe gecos prefix_account.c "s/name\[i\] == ':' || //"
@@ -47,4 +47,7 @@ probe envsudo prefix_account.c 's/, "SUDO_COMMAND"//'
 probe readlate prefix_account.c 's/^\tstruct pfx_account acct;$/\tstruct pfx_account acct = { "tester", NULL, 501, 20 };/;s/if (ops->read_account(&acct, ops->ctx) != 0) {/if (0) {/;s/^\treturn ops->handoff(ops->ctx);/\tint hr = ops->handoff(ops->ctx); ops->read_account(\&acct, ops->ctx); return hr;/'
 probe scrublate prefix_account.c 's/^\tpfx_scrub_env();$//;s/^\treturn ops->handoff(ops->ctx);/\tint hr = ops->handoff(ops->ctx); pfx_scrub_env(); return hr;/'
 probe directlookup prefix_account.c 's/read_via_child(&w) != 0/lookup(\&w) != 0/;s/^static int read_via_child/__attribute__((unused)) static int read_via_child/'
+probe eexist prefix_account.c 's/mkdirat(fd, c, 0755) == 0 || errno == EEXIST/mkdirat(fd, c, 0755) == 0/'
+probe tmptrust prefix_account.c 's/O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600/O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600/'
+probe tmpnoretry prefix_account.c 's/attempt < 16/attempt < 1/'
 echo "prefix_account_unit OK"

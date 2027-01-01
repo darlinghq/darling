@@ -9,10 +9,19 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <dirent.h>
 #include <pwd.h>
+#include <sched.h>
+#include <stdatomic.h>
+#include <sys/mman.h>
 #include <sys/wait.h>
 #include "ha_tsd.h"
 #include "prefix_account.h"
+
+/* The seam for the temporary names: a counter when the test asks, else the real thing. */
+static unsigned rand_counter;
+static int rand_fixed;
+unsigned pfx_t_rand32(void) { return rand_fixed ? ++rand_counter : arc4random(); }
 
 static int failures;
 #define CHECK(c) do { if (!(c)) { printf("FAIL: line %d: %s\n", __LINE__, #c); failures++; } else printf("ok: %s\n", #c); } while (0)
@@ -40,6 +49,14 @@ static char *slurp(const char *path)
 static int mode_of(const char *path) { struct stat st; return lstat(path, &st) ? -1 : (int) (st.st_mode & 07777); }
 static int exists(const char *path) { struct stat st; return lstat(path, &st) == 0; }
 static int lines(const char *s) { int n = 0; for (; s && *s; s++) n += *s == '\n'; return n; }
+static int dotfiles(const char *dir)
+{
+	int n = 0;
+	DIR *d = opendir(dir);
+	for (struct dirent *e; d && (e = readdir(d));) n += e->d_name[0] == '.' && strcmp(e->d_name, ".") && strcmp(e->d_name, "..");
+	if (d) closedir(d);
+	return n;
+}
 static const char *fresh(const char *name) /* a new empty prefix */
 {
 	char *p = P("%s/%s", tmp, name);
@@ -137,7 +154,7 @@ int main(int argc, char **argv)
 		struct pfx_account other = { "other", NULL, 7, 7 };
 		CHECK(pfx_write_account_files(p, &other) == 0 && !strcmp(slurp(P("%s/private/etc/group", p)), before));
 		free(before);
-		CHECK(!exists(P("%s/private/etc/.passwd.%d.tmp", p, (int) getpid()))); /* no temporary file is left */
+		CHECK(dotfiles(P("%s/private/etc", p)) == 0); /* no temporary file is left */
 	}
 
 	/* a link in the way: a file that is a link to somewhere outside, a directory that is, the prefix's own private */
@@ -182,6 +199,51 @@ int main(int argc, char **argv)
 		CHECK(strstr(pw, "\ntester:*:501:20:Te st Us er 0 0:/Users/tester:/bin/zsh\n") != NULL);
 		struct pfx_account z = { NULL, NULL, 1, 1 };
 		CHECK(pfx_write_account_files(fresh("null"), &z) == -1 && pfx_write_account_files(fresh("null2"), NULL) == -1);
+	}
+
+	/* a leftover or planted entry with the name the launcher would use for its temporary file is never used or followed */
+	{
+		const char *out = fresh("tmpout"), *p = fresh("tmpplant");
+		mkdirs(p);
+		assert(symlink(P("%s/victim", out), P("%s/private/etc/.passwd.00000001", p)) == 0);
+		int fd = open(P("%s/private/etc/.group.00000003", p), O_WRONLY | O_CREAT, 0600);
+		assert(fd >= 0 && write(fd, "left\n", 5) == 5);
+		close(fd);
+		rand_fixed = 1; rand_counter = 0;
+		CHECK(pfx_write_account_files(p, &ACCT) == 0);
+		rand_fixed = 0;
+		CHECK(!exists(P("%s/victim", out)));
+		CHECK(strstr(slurp(P("%s/private/etc/passwd", p)), "tester:*:501:20:") != NULL);
+		CHECK(strstr(slurp(P("%s/private/etc/group", p)), "\nstaff:*:20:root,tester\n") != NULL);
+		CHECK(!strcmp(slurp(P("%s/private/etc/.group.00000003", p)), "left\n")); /* the leftover is untouched */
+	}
+
+	/* two first launches at once, released together: both must end with the files and both links */
+	{
+		enum { ROUNDS = 400 };
+		atomic_int *ready = mmap(NULL, sizeof *ready, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANON, -1, 0);
+		int bad = 0, missing = 0;
+		assert(ready != MAP_FAILED);
+		for (int r = 0; r < ROUNDS; r++) {
+			const char *p = fresh(P("race%d", r));
+			pid_t pid;
+			atomic_store(ready, 0);
+			if ((pid = fork()) == 0) {
+				atomic_fetch_add(ready, 1);
+				while (atomic_load(ready) < 2) sched_yield();
+				_exit(pfx_write_account_files(p, &ACCT) == 0 && pfx_write_resolv_links(p) == 0 ? 0 : 1);
+			}
+			atomic_fetch_add(ready, 1);
+			while (atomic_load(ready) < 2) sched_yield();
+			int mine = pfx_write_account_files(p, &ACCT) == 0 && pfx_write_resolv_links(p) == 0, status = 0;
+			assert(waitpid(pid, &status, 0) == pid);
+			bad += !mine + !(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+			missing += !(exists(P("%s/private/etc/passwd", p)) && exists(P("%s/private/etc/group", p)) &&
+				exists(P("%s/private/etc/master.passwd", p)) && exists(P("%s/private/etc/resolv.conf", p)) &&
+				exists(P("%s/private/var/run/resolv.conf", p))) + (dotfiles(P("%s/private/etc", p)) != 0);
+		}
+		CHECK(bad == 0);
+		CHECK(missing == 0);
 	}
 
 	/* resolv.conf: the two links, with the targets the plan gives */

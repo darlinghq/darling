@@ -11,6 +11,14 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+/* Seams for the unit test (tests/mldr/macos/pfx_test_seams.h); the launcher uses the defaults. */
+#ifdef PFX_TEST_SEAMS
+#include "pfx_test_seams.h"
+#endif
+#ifndef PFX_RAND32
+#define PFX_RAND32() arc4random()
+#endif
+
 #define GUEST_LOGIN_SHELL "/bin/zsh"
 
 static int name_ok(const char *s)
@@ -79,7 +87,8 @@ static int format_group(char *buf, size_t len, const struct pfx_account *a)
 }
 
 /* Opens the directory REL below ROOT one component at a time. A link in the way is an error, so nothing is reached outside
- * the prefix; a missing directory is made. */
+ * the prefix; a missing directory is made. Another launcher may make it first (EEXIST): that is not an error, and the
+ * openat that follows still refuses a link or a file in its place. */
 static int open_dir(int root, const char *rel)
 {
 	char copy[256];
@@ -89,7 +98,7 @@ static int open_dir(int root, const char *rel)
 	strcpy(copy, rel);
 	for (char *save, *c = strtok_r(copy, "/", &save); c && fd >= 0; c = strtok_r(NULL, "/", &save)) {
 		int next = openat(fd, c, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-		if (next < 0 && errno == ENOENT && mkdirat(fd, c, 0755) == 0)
+		if (next < 0 && errno == ENOENT && (mkdirat(fd, c, 0755) == 0 || errno == EEXIST))
 			next = openat(fd, c, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
 		close(fd);
 		fd = next;
@@ -98,15 +107,20 @@ static int open_dir(int root, const char *rel)
 }
 
 /* Creates NAME in DIR with CONTENT and mode 0644, complete or not at all; an existing NAME of any kind is success and stays.
- * The content goes to a temporary name first and is linked in, so two first launches at once never see half a file. */
+ * The content goes to a temporary name first and is linked in, so two first launches at once never see half a file. The
+ * temporary name has a random part and is created with O_EXCL and O_NOFOLLOW: an entry already there (a leftover, another
+ * launcher's, a planted link) is never used, another name is tried. */
 static int create_file(int dir, const char *name, const char *content)
 {
 	char tmp[128];
 	size_t len = strlen(content);
-	int rc = -1, fd;
+	int rc = -1, fd = -1;
 
-	snprintf(tmp, sizeof tmp, ".%s.%d.tmp", name, (int) getpid());
-	fd = openat(dir, tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+	for (int attempt = 0; attempt < 16 && fd < 0; attempt++) {
+		snprintf(tmp, sizeof tmp, ".%s.%08x", name, (unsigned) PFX_RAND32());
+		fd = openat(dir, tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+		if (fd < 0 && errno != EEXIST) return -1;
+	}
 	if (fd < 0) return -1;
 	if (write(fd, content, len) == (ssize_t) len && fchmod(fd, 0644) == 0 &&
 	    (linkat(dir, tmp, dir, name, 0) == 0 || errno == EEXIST))
