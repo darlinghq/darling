@@ -2,7 +2,10 @@
 // h0_guest: native arm64 guest for h0.sh, built once per -DCASE=n against libdarlinghost.dylib and run under launch + dyld.
 //   1 the API   2 one connect (H0_FLAGS, expecting H0_WANT, and mode H0_MODE if set)   3 4 threads x 50 connects
 //   4 a stopped provider is killed during a connect   6 the provider is killed while connected (4 and 6 kill DH_TEST_PROVIDER_PID themselves)
+//   7 a region and a doorbell of the test provider's region kind, through the guest library's dh_map and dh_doorbell_port
 #include "darlinghost.h"
+#include "region_kind.h"
+#include <mach/mach.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdlib.h>
@@ -11,6 +14,9 @@
 extern int dprintf(int, const char *, ...);
 extern void _exit(int) __attribute__((noreturn));
 enum { NCALL = 22, NH1 = 4 }; // the channel prototypes that are still stubs, and dh_doorbell_port, dh_map, dh_sync and dh_unmap, which work on channels (case 1 tests them apart); h0.sh passes the header's count as H0_NCALLS
+extern int32_t dh_test_rk_open(uint32_t conn, uint32_t flags, uint32_t size, uint32_t ring_off, uint32_t cap, uint32_t *ch);
+extern int32_t dh_test_rk_ctl(uint32_t conn, uint32_t ch, uint32_t op, uint32_t a, uint32_t b, uint32_t *w);
+extern int32_t dh_test_rk_close(uint32_t conn, uint32_t ch);
 static int fails;
 static void check(const char *name, long got, long want) { dprintf(1, got == want ? "ok   %s\n" : "FAIL %s: got %ld, want %ld\n", name, got, want); fails += got != want; }
 static long now_ms(void) { struct timeval tv; gettimeofday(&tv, 0); return tv.tv_sec * 1000L + tv.tv_usec / 1000; }
@@ -102,6 +108,28 @@ int main(void)
 	check("call after the provider's death", r, DH_E_PROVIDER_GONE);
 	check("the next call", dh_audio_close(c, 0), DH_E_PROVIDER_GONE); check("disconnect", dh_disconnect(c), DH_E_PROVIDER_GONE);
 	check("then the handle is stale", dh_disconnect(c), DH_E_HANDLE); check("a new connect", dh_connect(DH_API_VERSION, 0, &c, &v, &m), DH_E_PROVIDER);
+#elif CASE == 7
+	uint32_t ch = 0, lo = 0, hi = 0, len = 0, port = 0, w[4] = { 0 };
+	check("connect to the test provider", dh_connect(DH_API_VERSION, 0, &c, &v, &m), DH_OK);
+	check("open a channel with a region of 3 MiB", dh_test_rk_open(c, 0, 3 << 20, 0, 0, &ch), DH_OK);
+	check("dh_doorbell_port gives a port name", dh_doorbell_port(c, ch, &port) + (port == 0), DH_OK);
+	check("dh_map region 1 read-write", dh_map(c, ch, 1, DH_MAP_READ | DH_MAP_WRITE, &lo, &hi, &len), DH_OK);
+	check("the length is 3 MiB", len, 3 << 20);
+	volatile unsigned char *p = (volatile unsigned char *)(unsigned long)dh_u64(lo, hi);
+	check("the provider writes the last byte, the guest reads it", dh_test_rk_ctl(c, ch, RK_WRITE, len - 1, 0x5c, 0) + p[len - 1], 0x5c);
+	p[5] = 0x77;
+	check("the guest writes a byte, the provider reads it", dh_test_rk_ctl(c, ch, RK_READ, 5, 0, w) + (int)w[0], 0x77);
+	check("dh_sync", dh_sync(c, ch, 1, DH_SYNC_FROM_PROVIDER, 0, len), DH_OK);
+	check("the provider rings the guest's bell 0", dh_test_rk_ctl(c, ch, RK_RING, 0, 0, 0), DH_OK);
+	union { mach_msg_header_t h; char b[128]; } mb;
+	kern_return_t kr = mach_msg(&mb.h, MACH_RCV_MSG | MACH_RCV_TIMEOUT, 0, sizeof mb, (mach_port_t)port, 5000, MACH_PORT_NULL);
+	check("a doorbell arrives on the port dh_doorbell_port gave", kr == 0 ? mb.h.msgh_id : -(int)kr, DH_MSG_DOORBELL);
+	check("dh_unmap", dh_unmap(c, ch, 1), DH_OK);
+	check("dh_map again after the unmap shows the same memory", dh_map(c, ch, 1, DH_MAP_READ, &lo, &hi, &len) + (((volatile unsigned char *)(unsigned long)dh_u64(lo, hi))[5] != 0x77), DH_OK);
+	dh_unmap(c, ch, 1);
+	check("close the channel", dh_test_rk_close(c, ch), DH_OK);
+	check("dh_map on the closed channel", dh_map(c, ch, 1, DH_MAP_READ, &lo, &hi, &len), DH_E_HANDLE);
+	check("disconnect", dh_disconnect(c), DH_OK);
 #endif
 	_exit(fails ? 1 : 0);
 }

@@ -8,7 +8,7 @@
 #   DH_TEST_LIBSYSTEM  the private libSystem.B.dylib (default build-macos/libsystem/libSystem.B.dylib)
 # Each run builds into a fresh build-macos/darlinghost/run-* directory; old ones are left alone.
 set -uo pipefail
-EXPECT_COMMON=175 # provider 97, dh-run 20, bootstrap 21, host-side 37; the native guest section adds 45
+EXPECT_COMMON=175 # provider 97, dh-run 20, bootstrap 21, host-side 37; the native guest section adds 60
 D="$(cd "$(dirname "$0")/.." && pwd)"; REPO="$(cd "$D/../../.." && pwd)"; MLDR="$REPO/src/startup/mldr/macos"; LS="$MLDR/libsystem"; MS="$MLDR/machsrv"
 . "$MLDR/host/host_arch.sh"
 ARCH=$HOST_ARCH; BATCH=1000; SAN=()
@@ -64,6 +64,9 @@ build env-provider clang "${CF[@]}" "$D/tests/h0_env_provider.c" -o "$B/h0_env_p
 build fake clang "${CF[@]}" "$D/tests/h0_fake_provider.c" "$D/provider/dh_bootstrap_raw.c" -o "$B/h0_fake_provider"
 build hostlib "$D/tools/build_client.sh" host "$ARCH" "$RUN/hostlib" -DDH_TEST_COUNTERS ${SAN[@]+"${SAN[@]}"} &&
 	build host-client clang "${CF[@]}" ${SAN[@]+"${SAN[@]}"} "$D/tests/h0_host_client.c" "$RUN/hostlib/libdarlinghost_host.a" "${MSRC[@]}" -o "$B/h0_host_client"
+# a test provider with the region kind, for the native guest's region case (its own build: the shipped provider has no test kind)
+build provider-rk-o clang -arch "$ARCH" -O1 -g -Wall -Wextra -Wno-unused-parameter -Werror -I"$D/include" -I"$D/provider" -I"$D/tests" -I"$MS" -DDH_TEST_KIND -Dmach_msg=dh_test_mach_msg -c "$D/provider/dh_provider.c" -o "$B/provider-rk.o"
+build provider-rk clang -arch "$ARCH" -O1 -g -Wall -Wextra -Wno-unused-parameter -Werror -I"$D/include" -I"$D/provider" -I"$D/tests" -I"$MS" "$B/provider-rk.o" "$D/provider/dh_bootstrap_raw.c" "$D/tests/test_kind.c" "$D/tests/region_kind.c" "$D/provider/dh_region.c" -o "$B/dh-provider-rk"
 # a provider whose API major is 2, for the version cases: its own copy of the headers comes first on the include path
 mkdir "$RUN/v2inc" && cp "$D"/include/*.h "$RUN/v2inc/" && sed -i '' 's/((0u << 16) | 1u)/((2u << 16) | 1u)/' "$RUN/v2inc/darlinghost.h" &&
 	build v2 clang -arch "$ARCH" -O2 -I"$RUN/v2inc" -I"$D/include" -I"$D/provider" ${SAN[@]+"${SAN[@]}"} "$D/provider/dh_provider.c" "$D/provider/dh_bootstrap_raw.c" -o "$B/dh-provider-v2"
@@ -122,15 +125,15 @@ arm64)
 	DYLD="${DH_TEST_DYLD:-$REPO/build-macos/dyld/out/dyld}"; LSDYLIB="${DH_TEST_LIBSYSTEM:-$REPO/build-macos/libsystem/libSystem.B.dylib}"
 	[ -x "$DYLD" ] || fail "DH_TEST_DYLD: no dyld at $DYLD, set DH_TEST_DYLD"
 	[ -f "$LSDYLIB" ] || fail "DH_TEST_LIBSYSTEM: no libSystem.B.dylib at $LSDYLIB, set DH_TEST_LIBSYSTEM"
-	if [ -x "$DYLD" ] && [ -f "$LSDYLIB" ] && build guestlib "$D/tools/build_client.sh" guest "$RUN/guestlib"; then
+	if [ -x "$DYLD" ] && [ -f "$LSDYLIB" ] && build guestlib "$D/tools/build_client.sh" guest "$RUN/guestlib" "$D/tests/region_kind_client.c"; then
 		SDK="$(xcrun --sdk macosx --show-sdk-path)"; RES="$(clang -print-resource-dir)/include"; R="$RUN/root"; mkdir -p "$R/usr/lib" "$R/app"
 		cp "$LSDYLIB" "$R/usr/lib/libSystem.B.dylib"; cp "$RUN/guestlib/libdarlinghost.dylib" "$R/usr/lib/"; cp "$DYLD" "$RUN/dyld"; codesign -s - -f "$RUN/dyld" 2> /dev/null
 		LCF=(-arch "$ARCH" -O2 -Wall -Wextra -Werror -fno-stack-protector -ffreestanding -fno-builtin -I"$MLDR" -I"$MLDR/..")
 		ok=1; for f in macho_map gmem; do clang "${LCF[@]}" -c "$MLDR/$f.c" -o "$RUN/$f.o" || ok=0; done
 		clang "${LCF[@]}" -c "$MLDR/dyld-port/launch.c" -o "$RUN/launch.o" || ok=0
 		clang -arch "$ARCH" -nostdlib -Wl,-e,_start -L"$SDK/usr/lib" -lSystem "$RUN"/{macho_map,gmem,launch}.o -o "$RUN/launch" && codesign -s - -f "$RUN/launch" 2> /dev/null || ok=0
-		for c in 1 2 3 4 6; do
-			clang -arch arm64 -mmacosx-version-min=11.0 -O2 -DCASE=$c -Wall -Wextra -Wno-unused -Werror -fno-stack-protector -ffreestanding -fno-builtin -nostdinc -isystem "$LS/libc/include" -isystem "$RES" -I"$D/include" -c "$D/tests/h0_guest.c" -o "$RUN/g$c.o" || ok=0 # arch-lint: guest
+		for c in 1 2 3 4 6 7; do
+			clang -arch arm64 -mmacosx-version-min=11.0 -O2 -DCASE=$c -Wall -Wextra -Wno-unused -Werror -fno-stack-protector -ffreestanding -fno-builtin -nostdinc -isystem "$LS/libc/include" -isystem "$RES" -I"$D/include" -I"$D/tests" -c "$D/tests/h0_guest.c" -o "$RUN/g$c.o" || ok=0 # arch-lint: guest
 			clang -arch arm64 -mmacosx-version-min=11.0 -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -L"$LS" -lSystem -L"$RUN/guestlib" -ldarlinghost "$RUN/g$c.o" -o "$R/app/g$c" && codesign -s - -f "$R/app/g$c" 2> /dev/null || ok=0 # arch-lint: guest
 		done
 		[ $ok = 1 ] || fail "build guests (launch or the guest programs)"
@@ -154,12 +157,13 @@ arm64)
 	gen "DH_TEST from a process that is not the driver refused" -1 2 "" "${DR[@]}" --test --
 	H0_NAME="DH_TEST from the named driver accepted" H0_WANT=0 H0_FLAGS=2 guest "$B/dh-run" --test --driver "${LG[@]}" "$R/app/g2" -- --provider "$B/dh-provider" -- /bin/sh -c "while pgrep -f '$R/[a]pp/g2' > /dev/null; do $RUN/sleeper 0.2; done" # the guest outlives the driver, a process of its own
 	for c in 4 6; do guest "$B/h0_host_client" "$B/dh-provider" guest "${LG[@]}" "$R/app/g$c"; done
+	guest "$B/dh-run" --provider "$B/dh-provider-rk" --test -- "${LG[@]}" "$R/app/g7" # the test provider with the region kind
 	H0_NAME="no provider running" H0_WANT=-9 H0_FLAGS=0 guest "$B/h0_host_client" "$B/dh-provider" guest-noprov "${LG[@]}" "$R/app/g2"
 	;;
 *) echo "n/a on $ARCH: native arm64 guests need an arm64 host (no emulated arm64 core yet)" ;;
 esac
 if [ ${#SAN[@]} -gt 0 ]; then check "asan: no report in any provider, dh-run, host-client or guest log" "$(cat "$RUN"/provider-*.log "$RUN"/err-* "$RUN"/host-*.log "$RUN"/guest.log 2> /dev/null | grep -c AddressSanitizer)" 0; fi
-case "$ARCH" in arm64) want=$((EXPECT_COMMON + 45)) ;; *) want=$EXPECT_COMMON ;; esac
+case "$ARCH" in arm64) want=$((EXPECT_COMMON + 60)) ;; *) want=$EXPECT_COMMON ;; esac
 [ ${#SAN[@]} -gt 0 ] && want=$((want + 1))
 echo "== $n cases run (expected $want), $bad failed"
 [ "$n" -eq "$want" ] || { echo "FAIL case count: ran $n, expected $want"; bad=$((bad + 1)); }
