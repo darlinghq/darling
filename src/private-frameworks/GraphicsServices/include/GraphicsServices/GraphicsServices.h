@@ -20,3 +20,5 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 // Stub: the parameter types are not established.
 extern void GSEventSetHardwareKeyboardAttachedWithCountryCodeAndType(int attached, int countryCode, int keyboardType);
+extern BOOL GSEventIsHardwareKeyboardAttached(void);
+extern void GSSendAppPreferencesChanged(CFStringRef bundleIdentifier, CFStringRef key);

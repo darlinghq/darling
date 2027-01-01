@@ -88,8 +88,6 @@ static const struct cfm_library_group opengl = GROUP(opengl_images);
 static const struct cfm_library_group opengl_memory = GROUP(opengl_memory_images);
 static const struct cfm_library_group opengl_utility = GROUP(opengl_utility_images);
 
-/* The Internet Config library has no row: no framework of the tree that has a PowerPC slice provides it, and a name with no row is a missing
-   library. */
 static const struct { const char *name; const struct cfm_library_group *group; } rows[] = {
 	{ "StdCLib", &libc },
 	{ "MathLib", &math },
@@ -98,6 +96,7 @@ static const struct { const char *name; const struct cfm_library_group *group; }
 	{ "AppearanceLib", &toolbox },
 	/* the Display Manager: its calls are in QD, over the devices of the screens */
 	{ "DisplayLib", &toolbox },
+	{ "CodeFragmentMgr", &carboncore },
 	/* NetSprocket's PowerPC library: the Network Game Sprocket is not here, its calls are the bridge routines of cfm_classic_absent.c */
 	{ "NetSprocketLib", &carboncore },
 	/* DriverServicesLib: CarbonCore has its time and atomic calls, cfm_classic_absent.c the rest */
@@ -108,6 +107,7 @@ static const struct { const char *name; const struct cfm_library_group *group; }
 	{ "ControlsLib", &toolbox },
 	{ "WindowsLib", &toolbox },
 	{ "DragLib", &toolbox },
+	{ "ObjectSupportLib", &toolbox },
 	/* The Sound Manager calls that a program imports from SoundLib (the Sound Manager is in the toolbox group: CarbonSound) */
 	{ "SoundLib", &toolbox },
 	/* The Speech Manager, whose New<X>UPP functions the bridge serves for the toolbox group only */
@@ -118,6 +118,11 @@ static const struct { const char *name; const struct cfm_library_group *group; }
 	{ "UnicodeUtilitiesLib", &carboncore },
 	{ "ThreadsLib", &carboncore },
 	{ "IconServicesLib", &hiservices },
+	/* Internet Config; the classic-only calls that Darling's HIServices has no symbol for are bridge routines (cfm_bridge.c) */
+	{ "InternetConfigLib", &hiservices },
+	/* The same library under the fragment name that programs linked against Internet Config's own stub library import
+	   (observed in the import table of a PowerPC program, which imports it weakly) */
+	{ "ICAp;InternetConfigLib", &hiservices },
 	{ "ATSUnicodeLib", &ats },
 	{ "OTClientLib", &opentransport },
 	{ "OTClientUtilLib", &opentransport },

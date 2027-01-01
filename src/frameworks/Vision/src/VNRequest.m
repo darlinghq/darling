@@ -20,6 +20,9 @@
 #import <Vision/VNRequest.h>
 #import <darling-stub-forwarding.h>
 
+// Value printed on macOS 26.7.3. Test: tests/src/single_app_constants.m
+VNComputeStage const VNComputeStageMain = @"VNComputeStageMain";
+
 @implementation VNRequest
 
 @synthesize completionHandler = _completionHandler;

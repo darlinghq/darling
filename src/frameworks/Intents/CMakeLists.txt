@@ -24,5 +24,6 @@ add_framework(Intents
         system
         objc
         Foundation
+        CoreLocation
 )
 target_compile_options(Intents PRIVATE -fobjc-arc)

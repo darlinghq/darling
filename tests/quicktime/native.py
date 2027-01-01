@@ -89,3 +89,8 @@ with tempfile.TemporaryDirectory(prefix='quicktime-tests-') as directory:
                      root/'tests/src/quicktime_time_records.c',
                      '-o', time_records])
     run([time_records])
+
+    samples = temp/'samples'
+    run(cc + flags + [root/'tests/src/quicktime_mov_samples.c',
+                     src/'qt_mov_probe.c', '-o', samples])
+    run([samples])

@@ -24,6 +24,7 @@ CLASSIC_LATE(void *, GetMainDevice, (void), ())
 CLASSIC_LATE(int16_t, MemError, (void), ())
 CLASSIC_LATE_VOID(ParamText, (const uint8_t *p0, const uint8_t *p1, const uint8_t *p2, const uint8_t *p3), (p0, p1, p2, p3))
 CLASSIC_LATE(int16_t, FontScript, (void), ())
+CLASSIC_LATE_VOID(SetDialogFont, (int16_t font), (font))
 CLASSIC_LATE(int16_t, CharacterByteType, (void *text, int16_t offset, int16_t script), (text, offset, script))
 CLASSIC_LATE(int16_t, CharacterType, (void *text, int16_t offset, int16_t script), (text, offset, script))
 CLASSIC_LATE(uint8_t, FillParseTable, (void *table, int16_t script), (table, script))
@@ -49,6 +50,7 @@ void *GetMainDevice(void);
 int16_t MemError(void);
 void ParamText(const uint8_t *p0, const uint8_t *p1, const uint8_t *p2, const uint8_t *p3);
 int16_t FontScript(void);
+void SetDialogFont(int16_t font);
 int16_t CharacterByteType(void *text, int16_t offset, int16_t script);
 int16_t CharacterType(void *text, int16_t offset, int16_t script);
 uint8_t FillParseTable(void *table, int16_t script);
@@ -206,6 +208,23 @@ void classic_InitWindows(void)
 
 void classic_InitMenus(void)
 {
+}
+
+/* Before a Toolbox call: the low-memory global DlgFont is the number of the font of the dialogs and alerts made afterwards. A program sets it by
+   storing into the global, which is all the 68k SetDAFont does (Inside Macintosh volume I, Dialog Manager, SetDAFont). */
+void classic_dialog_font_before(void)
+{
+	static int16_t current;
+	static uint32_t at;
+	int16_t font;
+
+	if (bound_lowmem == NULL || (at == 0 && classic_lowmem_address("DlgFont", 2, &at, &(struct classic_error){ 0 }) != CLASSIC_OK))
+		return;
+	font = (int16_t)classic_get16(bound_lowmem + at);
+	if (font != current) {
+		current = font;
+		SetDialogFont(font);
+	}
 }
 
 void classic_DebugStr(const uint8_t *message)

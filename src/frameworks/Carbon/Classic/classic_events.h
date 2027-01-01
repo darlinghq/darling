@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* The classic Event Manager's low-level calls for 68k code (plan task T7), on top of Darling's Carbon: the keyboard and
-   mouse polls, the Operating System event queue, and the Desk Manager's hooks of a system with no desk accessories.
+   mouse polls, the Operating System event queue, and the Desk Manager hooks used by classic desk accessories.
 
    The functions below are the ones the generated glue calls (trap-status.tsv, `fn=`), so their types are the glue's.
    Darling serves each of these calls itself (HIToolbox ClassicEvents.c, CarbonCore OSUtils.cpp) for a Carbon program; what is added
@@ -42,12 +42,14 @@ void ClassicGetMouse(void *where);
 
 void ClassicGetKeys(void *keys);
 
-/* Desk Manager: no desk accessories. SystemTask is the pass alone, SystemClick does nothing, SystemEdit answers FALSE
-   (no accessory took the edit command) and OpenDeskAcc answers 0 (the accessory could not be opened). */
+/* Desk Manager: the calls are dispatched to DRVR resources through the Device Manager. */
 void ClassicSystemTask(void);
 void ClassicSystemClick(void *event, void *window);
 uint8_t ClassicSystemEdit(int16_t command);
 int16_t ClassicOpenDeskAcc(const void *name);
+void ClassicCloseDeskAcc(int16_t ref_num);
+uint8_t ClassicSystemEvent(void *event);
+void ClassicSystemMenu(int32_t selection);
 
 /* The Operating System event queue. */
 int16_t ClassicPostEvent(int16_t code, int32_t message);

@@ -23,47 +23,94 @@
 #import "UIKitScrolling.h"
 #import <objc/runtime.h>
 
+static const CGFloat indexWidth = 15, indexCondensedLine = 23;
+
+/* The titles stand closer on iOS: GUESS, not measured. */
+static CGFloat indexLine(void) { return _UIKitIsIOS() ? 14 : 24; }
+
+/* The titles at the right edge of a table, over its whole height inside the insets.
+ * QUIRK: titles that fit at 24 points each stand in the middle.  When there is less room, fewer of them, evenly chosen from
+ * the first to the last, stand 23 points apart with a dot in every second place.  The number of titles is the one that
+ * matches the heights measured from 40 to 1000 points.  Not documented.  Evidence: black-box observation of Mac Catalyst
+ * on macOS 26.7.3, both idioms (tier 2).  Test: tests/src/uikit_table_index_headings.m */
 @interface _UISectionIndexView : UIView {
 @public
 	__weak UITableView *table;
 	NSArray<NSString *> *titles;
+	CGFloat laidOutHeight;
 }
 @end
 
 @implementation _UISectionIndexView
 
+- (BOOL)_isCondensed { return [titles count] > 2 && [titles count] * indexLine() > [self bounds].size.height; }
+
+/* The number of titles with a place of their own. */
+- (NSUInteger)_shownCount
+{
+	NSUInteger count = [titles count];
+	if (![self _isCondensed])
+		return count;
+	NSUInteger room = floor(([self bounds].size.height + 30) / (2 * indexLine()));
+	return MIN(MAX(room, 2), count);
+}
+
+/* The part of the view that the titles fill, dots included. */
+- (CGRect)_titleArea
+{
+	NSUInteger shown = [self _shownCount];
+	CGFloat height = [self _isCondensed] ? (2 * shown - 1) * MIN(indexCondensedLine, indexLine()) : shown * indexLine();
+	CGRect bounds = [self bounds];
+	return CGRectMake(0, (bounds.size.height - height) / 2, bounds.size.width, height);
+}
+
 - (void)_reload
 {
 	for (UIView *view in [[self subviews] copy])
 		[view removeFromSuperview];
-	for (NSString *title in titles) {
-		UILabel *label = [[UILabel alloc] initWithFrame:CGRectZero];
-		[label setFont:[UIFont boldSystemFontOfSize:11]];
-		[label setTextAlignment:NSTextAlignmentCenter];
-		[label setText:[title isEqualToString:UITableViewIndexSearch] ? @"\u2315" : title];
-		[label setTextColor:[table sectionIndexColor] ?: [table tintColor]];
-		[self addSubview:label];
+	laidOutHeight = [self bounds].size.height;
+	NSUInteger shown = [self _shownCount];
+	BOOL condensed = [self _isCondensed];
+	for (NSUInteger i = 0; i < shown; i++) {
+		if (i > 0 && condensed)
+			[self _addLabel:@"\u2022"];
+		NSUInteger index = condensed ? lround((double)i * ([titles count] - 1) / (shown - 1)) : i;
+		NSString *title = titles[index];
+		[self _addLabel:[title isEqualToString:UITableViewIndexSearch] ? @"\u2315" : title];
 	}
 	[self setNeedsLayout];
+}
+
+- (void)_addLabel:(NSString *)text
+{
+	UILabel *label = [[UILabel alloc] initWithFrame:CGRectZero];
+	[label setFont:[UIFont boldSystemFontOfSize:11]];
+	[label setTextAlignment:NSTextAlignmentCenter];
+	[label setText:text];
+	[label setTextColor:[table sectionIndexColor] ?: [table tintColor]];
+	[self addSubview:label];
 }
 
 - (void)layoutSubviews
 {
 	[super layoutSubviews];
+	if (laidOutHeight != [self bounds].size.height)
+		[self _reload];
 	NSArray *labels = [self subviews];
-	CGFloat each = [labels count] > 0 ? [self bounds].size.height / [labels count] : 0;
+	CGRect area = [self _titleArea];
+	CGFloat each = [labels count] > 0 ? area.size.height / [labels count] : 0;
 	for (NSUInteger i = 0; i < [labels count]; i++)
-		[labels[i] setFrame:CGRectMake(0, i * each, [self bounds].size.width, each)];
+		[labels[i] setFrame:CGRectMake(0, area.origin.y + i * each, area.size.width, each)];
 }
 
 - (void)_pick:(NSSet<UITouch *> *)touches
 {
 	NSUInteger count = [titles count];
-	CGFloat height = [self bounds].size.height;
-	if (count == 0 || height <= 0)
+	CGRect area = [self _titleArea];
+	if (count == 0 || area.size.height <= 0)
 		return;
-	CGFloat y = [[touches anyObject] locationInView:self].y;
-	NSInteger index = MIN(MAX((NSInteger)(y / height * count), 0), (NSInteger)count - 1);
+	CGFloat y = [[touches anyObject] locationInView:self].y - area.origin.y;
+	NSInteger index = MIN(MAX((NSInteger)(y / area.size.height * count), 0), (NSInteger)count - 1);
 	NSString *title = titles[index];
 	UITableView *view = table;
 	id<UITableViewDataSource> source = [view dataSource];
@@ -138,12 +185,15 @@ static char extrasKey;
 	- (type)getter { id value = objc_getAssociatedObject(self, &getter##Key); return value != nil ? unbox : fallback; } \
 	- (void)setter:(type)value \
 	{ \
-		objc_setAssociatedObject(self, &getter##Key, box, OBJC_ASSOCIATION_RETAIN_NONATOMIC); \
+		id old = objc_getAssociatedObject(self, &getter##Key), boxed = box; \
+		if (old == boxed || [old isEqual:boxed]) \
+			return; \
+		objc_setAssociatedObject(self, &getter##Key, boxed, OBJC_ASSOCIATION_RETAIN_NONATOMIC); \
 		[self setNeedsLayout]; \
 	}
 
-UIKIT_TABLE_PROPERTY(CGFloat, estimatedSectionHeaderHeight, setEstimatedSectionHeaderHeight, 0, @(value), [value doubleValue])
-UIKIT_TABLE_PROPERTY(CGFloat, estimatedSectionFooterHeight, setEstimatedSectionFooterHeight, 0, @(value), [value doubleValue])
+UIKIT_TABLE_PROPERTY(CGFloat, estimatedSectionHeaderHeight, setEstimatedSectionHeaderHeight, UITableViewAutomaticDimension, @(value), [value doubleValue])
+UIKIT_TABLE_PROPERTY(CGFloat, estimatedSectionFooterHeight, setEstimatedSectionFooterHeight, UITableViewAutomaticDimension, @(value), [value doubleValue])
 UIKIT_TABLE_PROPERTY(CGFloat, fillerRowHeight, setFillerRowHeight, 0, @(value), [value doubleValue])
 UIKIT_TABLE_PROPERTY(UITableViewSeparatorInsetReference, separatorInsetReference, setSeparatorInsetReference, UITableViewSeparatorInsetFromCellEdges, @(value), [value integerValue])
 UIKIT_TABLE_PROPERTY(UITableViewSelfSizingInvalidation, selfSizingInvalidation, setSelfSizingInvalidation, UITableViewSelfSizingInvalidationEnabled, @(value), [value integerValue])
@@ -436,8 +486,9 @@ UIKIT_TABLE_PROPERTY(UITableViewContentHuggingElements, contentHuggingElements, 
 	}
 	[extras->index setBackgroundColor:[self sectionIndexBackgroundColor]];
 	CGRect bounds = [self bounds];
-	CGFloat height = MIN(bounds.size.height, [extras->indexTitles count] * 14.0);
-	[extras->index setFrame:CGRectMake(CGRectGetMaxX(bounds) - 16, CGRectGetMidY(bounds) - height / 2, 16, height)];
+	UIEdgeInsets insets = [self adjustedContentInset];
+	[extras->index setFrame:CGRectMake(CGRectGetMaxX(bounds) - indexWidth, bounds.origin.y + insets.top, indexWidth,
+	                                   MAX(bounds.size.height - insets.top - insets.bottom, 0))];
 	[self addSubview:extras->index];
 }
 

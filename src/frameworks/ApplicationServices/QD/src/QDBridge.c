@@ -9,6 +9,7 @@
 #include <CoreGraphics/CoreGraphics.h>
 #include <pthread.h>
 #include <stdlib.h>
+#include <string.h>
 #include "QDPortPrivate.h"
 
 enum {
@@ -253,6 +254,28 @@ static void commitIndexedShadow(struct IndexedShadow *shadow) {
 	port->changed = true;
 }
 
+// Reads the port's pixels into a shadow, as when it was made
+static void reloadShadow(struct IndexedShadow *shadow) {
+	struct QDPort *port = shadow->port;
+	size_t width = shadow->width, height = shadow->height;
+	if (width != (size_t) (port->portRect.right - port->portRect.left) ||
+			height != (size_t) (port->portRect.bottom - port->portRect.top))
+		return;
+	if (shadow->direct16) {
+		const uint8_t *from = (const uint8_t *) QDPortOriginPixels(port);
+		for (size_t y = 0; y < height; y++)
+			for (size_t x = 0; x < width; x++)
+				shadow->pixels[y * width + x] = widen555(pixel16At(port, from + y * port->rowBytes, x));
+	} else {
+		uint32_t *pixels = createIndexedShadow(port, width, height);
+		if (pixels == NULL)
+			return;
+		memcpy(shadow->pixels, pixels, width * height * 4);
+		free(pixels);
+	}
+	memcpy(shadow->original, shadow->pixels, width * height * 4);
+}
+
 // The contexts that QDBeginCGContext() gave out, with the port rectangle position that their coordinates follow:
 // SyncCGContextOriginWithPort() moves them when the port's origin changed (SetOrigin).
 static struct ContextOrigin {
@@ -341,6 +364,28 @@ OSStatus QDBeginCGContextIn(CGrafPtr inPort, CGContextRef *outContext, const Rec
 	return noErr;
 }
 
+// The older form of QDBeginCGContext: the context is the caller's, who releases it with CGContextRelease before the port is
+// resized or disposed of, as its pixels are replaced. SyncCGContextOriginWithPort does not know these contexts (paramErr).
+// No end call could copy a shadow back, so only 32-bit ports are served. The caller then holds the port's pixels.
+OSStatus CreateCGContextForPort(CGrafPtr inPort, CGContextRef *outContext) {
+	if (outContext == NULL)
+		return paramErr;
+	*outContext = NULL;
+	if (inPort == NULL || !QDPortIsLive(PORT_FROM(inPort)))
+		return paramErr;
+	struct QDPort *port = PORT_FROM(inPort);
+	if (port->pixMap.pixelSize != 32)
+		return port->pixMap.pixelSize < 8 ? paramErr : cDepthErr;
+	QDPortTakeScreenWrites(port, NULL);
+	CGContextRef context = createPortContext(port);
+	if (context == NULL)
+		return memFullErr;
+	followPort(context, port, 0, 0);
+	port->exposed = true;
+	*outContext = context;
+	return noErr;
+}
+
 // Flushes what the context drew (QDFlushPortBuffer) and releases the context.
 OSStatus QDEndCGContext(CGrafPtr inPort, CGContextRef *inoutContext) {
 	if (inPort == NULL || !QDPortIsLive(PORT_FROM(inPort)) || inoutContext == NULL || *inoutContext == NULL)
@@ -372,6 +417,22 @@ OSStatus QDEndCGContext(CGrafPtr inPort, CGContextRef *inoutContext) {
 	QDScreenDrawingBegin();
 	QDScreenDrawingEnd();
 	return noErr;
+}
+
+// A context of a port with fewer than 32 bits draws into a copy, which is put into the port when the context is given back and would
+// cover what QuickDraw drew there meanwhile. A caller that lets QuickDraw draw into the port while it holds a context calls this
+// before and after: what the contexts drew so far goes into the port, and their copies take the port's pixels again.
+void QDSynchronizeCGContexts(CGrafPtr port) {
+	if (port == NULL || !QDPortIsLive(PORT_FROM(port)))
+		return;
+	pthread_mutex_lock(&gContextsLock);
+	for (size_t i = 0; i < sizeof(gShadows) / sizeof(gShadows[0]); i++)
+		if (gShadows[i].context != NULL && gShadows[i].port == PORT_FROM(port)) {
+			CGContextFlush(gShadows[i].context);
+			commitIndexedShadow(&gShadows[i]);
+			reloadShadow(&gShadows[i]);
+		}
+	pthread_mutex_unlock(&gContextsLock);
 }
 
 // Makes the context follow the port rectangle again after the origin of the port changed. A context that is not one of
@@ -434,8 +495,27 @@ void QDLocalToGlobalRect(CGrafPtr port, Rect *bounds) {
 	OffsetRect(bounds, dh, dv);
 }
 
+RgnHandle QDLocalToGlobalRegion(CGrafPtr port, RgnHandle region)
+{
+	short dh, dv;
+	if (IsValidRgnHandle(region) && portOffset(port, &dh, &dv))
+		OffsetRgn(region, dh, dv);
+	return region;
+}
+
+RgnHandle QDGlobalToLocalRegion(CGrafPtr port, RgnHandle region)
+{
+	short dh, dv;
+	if (IsValidRgnHandle(region) && portOffset(port, &dh, &dv))
+		OffsetRgn(region, (short) -dh, (short) -dv);
+	return region;
+}
+
 // Gives the port the size and the pixel buffer of a window that was resized (not part of the public API):
-// the port keeps its identity, its pixels start out transparent.
+// the port keeps its identity and what it shows where the old and the new size overlap (a window that changes size
+// keeps what is drawn in it, and only what it gains is to be drawn: Inside Macintosh: Macintosh Toolbox Essentials,
+// Window Manager, "SizeWindow"). The rest starts out transparent. The whole port is flushed again, as the window
+// system's window has a new size.
 OSStatus _QDResizePort(CGrafPtr inPort, short width, short height) {
 	if (inPort == NULL || !QDPortIsLive(PORT_FROM(inPort)) || width < 1 || height < 1)
 		return paramErr;
@@ -445,6 +525,38 @@ OSStatus _QDResizePort(CGrafPtr inPort, short width, short height) {
 	Ptr pixels = _RecordNewPtr(rowBytes * (size_t) height);
 	if (pixels == NULL)
 		return memFullErr;
+
+	// the pixels keep their place from the top left corner of the port
+	Rect held;
+	if (port->pixels != NULL && SectRect(&port->portRect, &port->pixMap.bounds, &held)) {
+		size_t bytes = (size_t) pixelSize / 8;
+		int left = held.left - port->portRect.left, right = held.right - port->portRect.left;
+		int top = held.top - port->portRect.top, bottom = held.bottom - port->portRect.top;
+		int skip = held.left - port->pixMap.bounds.left;
+		if (right > width)
+			right = width;
+		if (bottom > height)
+			bottom = height;
+		const char *first = (const char *) port->pixels
+				+ (size_t) (held.top - port->pixMap.bounds.top) * port->rowBytes;
+		for (int y = top; y < bottom && right > left; y++) {
+			const char *from = first + (size_t) (y - top) * port->rowBytes;
+			char *to = pixels + (size_t) y * rowBytes;
+
+			if (pixelSize >= 8) {
+				memcpy(to + (size_t) left * bytes, from + (size_t) skip * bytes, (size_t) (right - left) * bytes);
+				continue;
+			}
+			// several pixels in a byte, which need not lie at the same place in it
+			unsigned mask = (1u << pixelSize) - 1;
+			for (int x = left; x < right; x++) {
+				size_t source = (size_t) (skip + x - left) * (size_t) pixelSize, target = (size_t) x * (size_t) pixelSize;
+				unsigned value = (unsigned char) from[source / 8] >> (8 - pixelSize - source % 8) & mask;
+
+				to[target / 8] |= (char) (value << (8 - pixelSize - target % 8));
+			}
+		}
+	}
 
 	QDPortFreePixels(port);
 	port->ownsPixels = true;
@@ -458,6 +570,7 @@ OSStatus _QDResizePort(CGrafPtr inPort, short width, short height) {
 	port->pixMap.bounds = port->portRect;
 	QDPortResetVisible(port);
 	QDPortUpdateScreenMapping(port);
+	port->changed = true;
 	return noErr;
 }
 

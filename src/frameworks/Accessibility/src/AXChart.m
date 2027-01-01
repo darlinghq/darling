@@ -64,6 +64,9 @@ static void AXSetAttributed(NSString **plain, NSAttributedString **attributed, N
 @synthesize number = _number;
 @synthesize category = _category;
 
+// QUIRK: the category of a value with a number is nil, although it is declared nonnull; the number of a value with a
+// category is 0. Not documented. Evidence: black-box observation on macOS 26.7.3 (tier 2).
+// Test: src/frameworks/Accessibility/tests/accessibility_chart.m
 + (instancetype)valueWithNumber:(double)number
 {
     // The cast: -init is unavailable to callers of this class, not to its own factory methods.
@@ -80,19 +83,9 @@ static void AXSetAttributed(NSString **plain, NSAttributedString **attributed, N
     return value;
 }
 
-- (instancetype)init
-{
-    self = [super init];
-    if (self != nil) {
-        // GUESS: the unused half of a value is 0 or the empty string.
-        _category = @"";
-    }
-    return self;
-}
-
 - (id)copyWithZone:(NSZone *)zone
 {
-    AXDataPointValue *copy = [[[self class] allocWithZone:zone] init];
+    AXDataPointValue *copy = (id)[(NSObject *)[[self class] allocWithZone:zone] init];
     copy.number = _number;
     copy.category = _category;
     return copy;

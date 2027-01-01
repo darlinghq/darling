@@ -4,7 +4,7 @@
  * The clocks of the ppc slice: mach_absolute_time() never goes back, on one thread or across threads, and its unit
  * (mach_timebase_info) agrees with CLOCK_MONOTONIC, gettimeofday() and nanosleep(); mach_wait_until() returns no
  * earlier than its deadline as mach_absolute_time() reads it; gettimeofday(), clock_gettime(CLOCK_REALTIME) and time()
- * tell the same time. Prints PASS at the end.
+ * tell the same time; mktime() and timegm() convert broken-down times back (time_t has 32 bits here). Prints PASS at the end.
  */
 #include <mach/mach_time.h>
 #include <pthread.h>
@@ -120,6 +120,25 @@ int main(void)
 	check(tv >= rt_us && tv - rt_us < 100000, "gettimeofday and clock_gettime(CLOCK_REALTIME) agree");
 	check((uint64_t)t >= (uint64_t)rt.tv_sec && (uint64_t)t - (uint64_t)rt.tv_sec <= 1, "time and CLOCK_REALTIME agree");
 	check(rt.tv_sec > 1700000000, "the wall clock is after 2023");
+
+	/* broken-down time and back, at both ends of the range too */
+	struct tm local, utc;
+	localtime_r(&t, &local);
+	check(mktime(&local) == t, "mktime gives back the time of localtime_r");
+	gmtime_r(&t, &utc);
+	check(timegm(&utc) == t, "timegm gives back the time of gmtime_r");
+	static const struct { time_t time; const char* what; } known[] = {
+		{ 946728000, "2000-01-01 12:00:00" },
+		{ -3600, "1969-12-31 23:00:00" },
+		{ 2147483647, "the largest time_t" },
+		{ -2147483647, "one second after the smallest time_t" },
+	};
+	for (unsigned i = 0; i < sizeof(known) / sizeof(known[0]); i++) {
+		gmtime_r(&known[i].time, &utc);
+		check(timegm(&utc) == known[i].time, known[i].what);
+	}
+	struct tm beyond = { .tm_year = 200, .tm_mon = 0, .tm_mday = 1 };
+	check(timegm(&beyond) == (time_t)-1, "a time beyond time_t is refused");
 
 	if (failures != 0) {
 		printf("%u failures\n", failures);

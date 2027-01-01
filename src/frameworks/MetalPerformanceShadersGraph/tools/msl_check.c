@@ -32,6 +32,7 @@
 #include "MPSGraphMSL.h"
 #include "MPSGraphFlowMSL.h"
 #include "MPSGraphImageMSL.h"
+#include "MPSGraphImToColMSL.h"
 #include "MPSGraphIndexMSL.h"
 
 #include <stdio.h>
@@ -215,6 +216,17 @@ int main(int argc, char **argv)
     for (size_t i = 0; i < NTYPES; i++) {
         snprintf(name, sizeof(name), "pad_%s", types[i].name);
         emit(dir, name, MPSGraphMSLPad(types[i].type));
+    }
+    for (int fold = 0; fold < 2; fold++) {
+        const char *op = fold ? "coltoim" : "imtocol";
+        for (size_t i = 0; i < NTYPES; i++) {
+            snprintf(name, sizeof(name), "%s_%s", op, types[i].name);
+            emit(dir, name, MPSGraphMSLImToCol(fold, types[i].type));
+        }
+        snprintf(name, sizeof(name), "%s_c32", op);
+        emit(dir, name, MPSGraphMSLImToCol(fold, MPSGraphDTComplexFloat32));
+        snprintf(name, sizeof(name), "%s_c16", op);
+        emit(dir, name, MPSGraphMSLImToCol(fold, MPSGraphDTComplexFloat16));
     }
     emitIndexKernels(dir);
     for (const MPSGraphElementwiseOp *op = MPSGraphActivationElementwiseOps; op->name != NULL; op++) {

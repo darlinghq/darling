@@ -1,0 +1,4 @@
+module UniversalDragShims {
+	header "UniversalDragShims.h"
+	export *
+}

@@ -124,17 +124,24 @@ static uint32_t native_invoke(void *ctx, uint32_t code, const uint32_t args[CFM_
 		uint32_t))(uintptr_t)code, args);
 }
 
-static int native_carbon(void *ctx, const char *name, uint32_t *address)
+static cfm_native_fn carbon_routine(const struct cfm_native *n, const char *name)
 {
-	const struct cfm_native *n = ctx;
 	unsigned i;
 
 	for (i = 0; i < CFM_TOOLBOX_CARBON_COUNT; i++)
-		if (strcmp(name, cfm_toolbox_carbon_names[i]) == 0) {
-			*address = (uint32_t)(uintptr_t)n->tb_fn[i];
-			return 1;
-		}
-	return 0;
+		if (strcmp(name, cfm_toolbox_carbon_names[i]) == 0)
+			return n->tb_fn[i];
+	return NULL;
+}
+
+static int native_carbon(void *ctx, const char *name, uint32_t *address)
+{
+	cfm_native_fn fn = carbon_routine(ctx, name);
+
+	if (fn == NULL)
+		return 0;
+	*address = (uint32_t)(uintptr_t)fn;
+	return 1;
 }
 
 static uint32_t native_scratch(void *ctx, uint32_t length)
@@ -317,9 +324,14 @@ static int native_vbl_timer(void *ctx, int on)
 
 const char *cfm_native_set_default_directory(struct cfm_native *n, const char *app_path)
 {
+	/* Files.h: FSRef is 80 bytes, FSCatalogInfo 144, with the volume at offset 2 and the node ID at 8 (kFSCatInfoVolume, kFSCatInfoNodeID) */
+	enum { FSREF_SIZE = 80, CATINFO_SIZE = 144, CATINFO_VOLUME = 0x4, CATINFO_NODE_ID = 0x10, VOLUME_AT = 2, NODE_ID_AT = 8 };
 	char absolute[PATH_MAX], *slash;
-	size_t length, i;
-	uint8_t *pascal = n->block + BLOCK_SCRATCH;
+	uint8_t ref[FSREF_SIZE], info[CATINFO_SIZE];
+	cfm_native_fn make_ref = carbon_routine(n, "FSPathMakeRef"), catalog_info = carbon_routine(n, "FSGetCatalogInfo"),
+		set_vol = carbon_routine(n, "HSetVol");
+	int32_t directory;
+	int16_t volume;
 
 	if (app_path == NULL || (app_path[0] != '/' && realpath(app_path, absolute) == NULL))
 		return "the application has no path to take its folder from";
@@ -334,29 +346,35 @@ const char *cfm_native_set_default_directory(struct cfm_native *n, const char *a
 		slash[1] = '\0';  /* the root */
 	else
 		*slash = '\0';
-	length = strlen(absolute);
-	if (length > 255)
-		return "the folder of the application has a name of more than 255 bytes";
-	pascal[0] = (uint8_t)length;
-	for (i = 0; i < length; i++)
-		pascal[1 + i] = (uint8_t)absolute[i];
-	for (i = 0; i < CFM_TOOLBOX_CARBON_COUNT; i++)
-		if (strcmp(cfm_toolbox_carbon_names[i], "HSetVol") == 0) {
-			((int (*)(const uint8_t *, int, int))n->tb_fn[i])(pascal, 0, 0);
-			return NULL;
-		}
-	return "the Toolbox has no HSetVol";
+	if (make_ref == NULL || catalog_info == NULL || set_vol == NULL)
+		return "the Toolbox lacks a call that sets the default directory";
+	if (((int32_t (*)(const char *, void *, void *))make_ref)(absolute, ref, NULL) != 0
+		|| ((int16_t (*)(const void *, uint32_t, void *, void *, void *, void *))catalog_info)(ref, CATINFO_VOLUME | CATINFO_NODE_ID,
+			info, NULL, NULL, NULL) != 0)
+		return "the folder of the application cannot be found";
+	memcpy(&volume, info + VOLUME_AT, sizeof volume);
+	memcpy(&directory, info + NODE_ID_AT, sizeof directory);
+	if (((int16_t (*)(const uint8_t *, int16_t, int32_t))set_vol)(NULL, volume, directory) != 0)
+		return "the folder of the application cannot be made the default directory";
+	classic_tb_set_launch_directory(volume, directory);
+	return NULL;
 }
 
 static uint32_t native_finder_name(void *ctx)
 {
-	return ((const struct cfm_native *)ctx)->block_at + BLOCK_FINDER;
+	const struct cfm_native *n = ctx;
+
+	if (n->get_finder_name != NULL)
+		return (uint32_t)(uintptr_t)n->get_finder_name();
+	return n->block_at + BLOCK_FINDER;
 }
 
 static uint32_t native_application_name(void *ctx)
 {
 	const struct cfm_native *n = ctx;
 
+	if (n->get_cur_ap_name != NULL)
+		return (uint32_t)(uintptr_t)n->get_cur_ap_name();
 	return n->has_name ? n->block_at + BLOCK_NAME : 0;
 }
 
@@ -449,8 +467,21 @@ const char *cfm_native_init(struct cfm_native *n, const struct cfm_host *host, c
 	n->system_zone_at = n->block_at + BLOCK_SYSZONE;
 	memcpy(n->block + BLOCK_FINDER, "\006Finder", 7);
 	n->has_name = app_path != NULL;
+	n->get_cur_ap_name = NULL;
+	/* LMSetFinderName is a CarbonCore import, so LMGetFinderName of the bridge reads CarbonCore's string too */
+	n->get_finder_name = (uint8_t *(*)(void))(uintptr_t)find(find_ctx, "LMGetFinderName");
 	if (n->has_name)
+	{
+		void (*set_name)(const uint8_t *) = (void (*)(const uint8_t *))(uintptr_t)find(find_ctx, "LMSetCurApName");
+		uint8_t *(*get_name)(void) = (uint8_t *(*)(void))(uintptr_t)find(find_ctx, "LMGetCurApName");
+
 		set_pascal_name(n->block + BLOCK_NAME, app_path);
+		/* CarbonLib and the classic bridge read the same Pascal string when CarbonCore owns it. */
+		if (set_name != NULL && get_name != NULL) {
+			set_name(n->block + BLOCK_NAME);
+			n->get_cur_ap_name = get_name;
+		}
+	}
 	n->qd = (struct cfm_qd_source){ .ctx = n, .the_port = native_the_port, .pattern = native_pattern,
 		.arrow = native_arrow, .screen_bits = native_screen_bits };
 	n->tb = (struct cfm_toolbox_source){ .ctx = n, .carbon = native_carbon, .scratch = native_scratch,

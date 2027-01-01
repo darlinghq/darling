@@ -23,6 +23,12 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #import <AuthKit/AKRemoteDevice.h>
 
 extern NSString *const AKAppleIDAuthenticationErrorDomain;
+extern NSString *const AKAppleIDEmailsDidChangeNotification;
+extern NSString *const AKAuthenticationDSIDKey;
+extern NSString *const AKAuthenticationPasswordKey;
+extern NSString *const AKAuthenticationRememberPasswordKey;
+extern NSString *const AKPrivateEmailErrorDomain;
+extern NSString *const AKSecurityUpgradeContextGeneric;
 
 @interface AKAppleIDAuthenticationController : NSObject
 

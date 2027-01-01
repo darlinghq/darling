@@ -31,6 +31,22 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+/* Private QuartzCore surface used for materials. */
+@interface CALayer (UIKitBackdropLayer)
+@property (nonatomic) BOOL darlingFillsSuperlayerBounds;
+@end
+
+typedef NS_ENUM(NSInteger, UIKitBackdropMaterial) {
+	UIKitBackdropPopover = -4,
+	UIKitBackdropGlass,
+	UIKitBackdropClearGlass,
+	UIKitBackdropBarGlass,
+};
+
+extern UIColor *_UIKitConfigureBackdrop(CALayer *_Nullable __strong *_Nullable layer, NSInteger material,
+                                        UITraitCollection *traits, UIColor *_Nullable tint)
+    __attribute__((visibility("hidden")));
+
 @interface UIView (UIKitCorePrivate)
 /* The view controller whose root view this is (it is the next responder). */
 @property (nonatomic, weak, nullable, setter=_setViewController:) UIViewController *_viewController;
@@ -56,6 +72,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface UIWindow (UIKitCorePrivate)
 - (void)_hostDidResize:(CGSize)size;
+- (void)_setHostTopInset:(CGFloat)inset;
+- (CGFloat)_outsideTitlebarHeight;
 @end
 
 @interface UIWindowScene (UIKitCorePrivate) <UIMHHostWindowClient>
@@ -65,6 +83,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)_makeKeyWindow:(UIWindow *)window;
 @property (nonatomic, readonly, nullable) UIMHHostWindow *_hostWindow;
 - (void)_hostWasCreated;
+/* A scroll view began or ceased to show scrolled content under the toolbar. */
+- (void)_scrollView:(UIScrollView *)scrollView isScrolledUnderToolbar:(BOOL)scrolled;
 @end
 
 @interface UIOpenURLContext (UIKitCorePrivate)
@@ -103,6 +123,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (instancetype)_initWithWindow:(UIWindow *)window view:(nullable UIView *)view location:(CGPoint)location
                       timestamp:(NSTimeInterval)timestamp tapCount:(NSUInteger)tapCount;
 - (void)_updatePhase:(UITouchPhase)phase location:(CGPoint)location timestamp:(NSTimeInterval)timestamp;
+/* Where the touch began, in its window. */
+- (CGPoint)_startLocation;
 @end
 
 @interface UIEvent (UIKitCorePrivate)
@@ -158,6 +180,7 @@ FOUNDATION_EXPORT void _UIKitDispatchScroll(UIView * _Nullable view, UIMHScrollE
 @interface UIPresentationController (UIKitCorePrivate)
 - (void)_dismissByUser;
 - (void)_setPresentingViewController:(UIViewController *)presenting;
+- (void)_presentingViewDidLayOut;
 - (void)_presentAnimated:(BOOL)animated source:(UIViewController *)source completion:(nullable void (^)(void))completion;
 - (void)_dismissAnimated:(BOOL)animated completion:(nullable void (^)(void))completion;
 /* The user asked to dismiss, by clicking outside. */
@@ -196,6 +219,12 @@ FOUNDATION_EXPORT void _UIKitDispatchScroll(UIView * _Nullable view, UIMHScrollE
 - (void)_setTextFields:(nullable NSArray *)fields;
 @end
 
+/* What initWithNibName:bundle: does. UIKit's own subclasses override this one, and their other initializers call it:
+ * on macOS those do not reach initWithNibName:bundle: of an application's subclass, which may refuse the call. */
+@interface UIViewController (UIKitCoreInitializer)
+- (instancetype)_initControllerWithNibName:(nullable NSString *)nibName bundle:(nullable NSBundle *)bundle;
+@end
+
 @interface UIViewController (UIKitCoreTraitOverrides)
 - (nullable UITraitCollection *)_parentOverrideTraits;
 @end
@@ -208,6 +237,7 @@ FOUNDATION_EXPORT void _UIKitDispatchScroll(UIView * _Nullable view, UIMHScrollE
 @interface UIViewController (UIKitCorePresentation)
 /* Ends a presentation: forgets the relation between the two controllers. */
 - (void)_didEndPresentation;
+- (void)_presentationContextDidLayOut;
 - (BOOL)_isDismissing;
 - (void)_setDismissing:(BOOL)dismissing;
 - (void)_setPresenting:(BOOL)presenting;
@@ -268,5 +298,14 @@ FOUNDATION_EXPORT NSUInteger _UIKitPendingSceneCount(UISceneSessionRole role) __
 FOUNDATION_EXPORT void _UIKitExtendStateRestoration(NSInteger by) __attribute__((visibility("hidden")));
 
 NS_ASSUME_NONNULL_END
+
+/* Whether the application is made for the Mac idiom (UIDeviceFamily 6). */
+extern BOOL _UIKitHasMacIdiom(void) __attribute__((visibility("hidden")));
+
+/* Whether the process is an iOS program (device or Simulator) and not a Mac Catalyst one.  Where the two platforms differ, the
+ * iOS behaviour goes behind this and the Catalyst one, which can be measured on a Mac, is the other branch. */
+extern BOOL _UIKitIsIOS(void) __attribute__((visibility("hidden")));
+/* The view a button press goes to, with the passthroughViews of popovers honoured. */
+extern UIView *_UIKitViewForPress(UIWindow *window, CGPoint location) __attribute__((visibility("hidden")));
 
 #endif /* UIKITCORE_UIKITPRIVATE_H */

@@ -108,6 +108,13 @@ struct PMResolution {
 };
 typedef struct PMResolution PMResolution;
 
+typedef UInt32 PMTag;
+enum {
+	kPMMinSquareResolution = 'mins',
+	kPMMaxSquareResolution = 'maxs',
+	kPMDefaultResolution = 'dftr'
+};
+
 #define kPMDocumentFormatPDF CFSTR("application/pdf")
 #define kPMGraphicsContextCoreGraphics CFSTR("com.apple.graphicscontext.coregraphics")
 

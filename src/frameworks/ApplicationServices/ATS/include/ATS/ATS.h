@@ -41,7 +41,11 @@
 #include <ATS/ATSUnicode.h>
 #endif
 
+#include <ATS/ATSTypes.h>
+#include <ATS/ATSLayoutTypes.h>
 typedef uint32_t ATSFontRef;
+/* A font family: the family number of the Font Manager (FMFontFamily) */
+typedef uint32_t ATSFontFamilyRef;
 typedef OptionBits ATSOptionFlags;
 typedef UInt32 ATSGeneration;
 
@@ -61,7 +65,8 @@ enum {
 	kATSInvalidFontAccess = -982,
 	kATSIterationScopeModified = -983,
 	kATSInvalidFontTableAccess = -984,
-	kATSInvalidFontContainerAccess = -985
+	kATSInvalidFontContainerAccess = -985,
+	kATSInvalidGlyphAccess = -986
 };
 
 typedef struct ATSFontNotificationInfoRef_ *ATSFontNotificationInfoRef;
@@ -105,6 +110,8 @@ extern "C" {
 ATSFontRef ATSFontFindFromName(CFStringRef iName, ATSOptionFlags iOptions);
 OSStatus ATSFontGetHorizontalMetrics(ATSFontRef iFont, ATSOptionFlags iOptions, ATSFontMetrics *oMetrics);
 ATSFontRef ATSFontFindFromPostScriptName(CFStringRef iName, ATSOptionFlags iOptions);
+ATSFontFamilyRef ATSFontFamilyFindFromName(CFStringRef iName, ATSOptionFlags iOptions);
+OSStatus ATSFontFamilyGetName(ATSFontFamilyRef iFamily, ATSOptionFlags iOptions, CFStringRef *oName);
 OSStatus ATSFontGetPostScriptName(ATSFontRef iFont, ATSOptionFlags iOptions, CFStringRef *oName);
 OSStatus ATSFontGetTable(ATSFontRef iFont, FourCharCode iTag, ByteOffset iOffset, ByteCount iBufferSize, void *ioBuffer, ByteCount *oSize);
 ATSGeneration ATSGetGeneration(void);
@@ -114,5 +121,7 @@ OSStatus ATSFontNotificationUnsubscribe(ATSFontNotificationRef notificationRef);
 #ifdef __cplusplus
 }
 #endif
+
+#include <ATS/ATSFont.h>
 
 #endif

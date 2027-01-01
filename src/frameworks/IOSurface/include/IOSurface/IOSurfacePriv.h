@@ -265,6 +265,9 @@ void _IOSurfaceSetGPUCallbacks(const _IOSurfaceGPUCallbacks *callbacks);
 bool _IOSurfaceGetDMABuf(IOSurfaceRef surface, size_t planeIndex, _IOSurfaceDMABuf *buffer);
 void _IOSurfaceGPUDidWrite(IOSurfaceRef surface);
 void _IOSurfaceGPUDidWriteMemory(IOSurfaceRef surface);
+// Whether rendering reported with _IOSurfaceGPUDidWrite has yet to reach the surface's memory. A writeback
+// callback can ask it, to leave such rendering alone.
+bool _IOSurfaceHasPendingGPUWrite(IOSurfaceRef surface);
 // A number that changes when a write to the surface's memory ends: at the
 // unlock of a CPU write, and when GPU rendering has reached the memory, in
 // any process. (The seed changes when the lock for writing is taken.) A GPU

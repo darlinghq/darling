@@ -16,5 +16,5 @@ testSceneKit()
 
 // SceneKit must not redeclare Foundation's NSKeyedUnarchiverDelegate.
 func use(_ unarchiver: NSKeyedUnarchiver, _ delegate: NSKeyedUnarchiverDelegate) {
-    unarchiver.setDelegate(delegate)
+    unarchiver.delegate = delegate
 }

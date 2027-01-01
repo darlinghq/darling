@@ -1,4 +1,5 @@
 
+#include <algorithm>
 #include <string>
 #include <iostream>
 #include <set>
@@ -28,8 +29,10 @@ void generate_wrapper(std::ofstream& output, const char* soname, const std::set<
 void generate_var_wrappers(std::ofstream& output, std::ofstream& outputHeader, const std::set<std::string>& vars);
 Elf64_Off vaddr_to_offset(const Elf64_Ehdr* ehdr, Elf64_Addr vaddr);
 
-// Whether the wrapped library is AArch64 code, which Darling's arm64 code calls directly with the Linux AAPCS64.
-static bool elfIsAArch64;
+// The GL functions whose stack arguments the generated arm64 code repacks (see generate_wrapper)
+static const std::set<std::string> packed_gl_uploads = {
+	"glTexSubImage3D", "glTexSubImage3DEXT", "glCompressedTexSubImage3D", "glCompressedTexSubImage3DARB"
+};
 
 int main(int argc, const char** argv)
 {
@@ -149,7 +152,6 @@ void parse_elf(const char* elf, std::string& soname, std::set<std::string>& symb
 		ss << elf << " is not a supported 64-bit ELF (expected x86-64 or aarch64)";
 		throw std::runtime_error(ss.str());
 	}
-	elfIsAArch64 = ehdr->e_machine == EM_AARCH64;
 
 	// Now read program headers, find a PT_DYNAMIC segment type
 	for (int i = 0; i < ehdr->e_phnum; i++)
@@ -461,6 +463,16 @@ void generate_wrapper(std::ofstream& output, const char* soname, const std::set<
 		"TIFFWarning",
 	};
 
+	if (std::any_of(symbols.begin(), symbols.end(), [](const std::string& s) { return packed_gl_uploads.count(s) != 0; }))
+	{
+		output << "#if defined(__arm64__)\n"
+			"__attribute__((visibility(\"hidden\"), used)) bool __elf_bridged;\n"
+			"__attribute__((constructor)) static void find_layout(void) {\n"
+			"\t__elf_bridged = elfcalls_bridged();\n"
+			"}\n"
+			"#endif\n\n";
+	}
+
 	for (const std::string& sym : symbols)
 	{
 		// ABI adapters for every caller of these four GL entry points, not for
@@ -471,10 +483,10 @@ void generate_wrapper(std::ofstream& output, const char* soname, const std::set<
 		// while AAPCS64 on Linux gives each its own 8-byte slot (0, 8 and 16).
 		// wrapgen has no prototypes, so it cannot convert stack arguments in
 		// general; the adapter below repacks them for these signatures only.
-		// Only for an AArch64 library, which arm64 code calls directly: on an
-		// x86_64 host, mldr's bridge takes the Darwin layout itself.
-		bool packedGLUpload = elfIsAArch64 && (sym == "glTexSubImage3D" || sym == "glTexSubImage3DEXT" ||
-			sym == "glCompressedTexSubImage3D" || sym == "glCompressedTexSubImage3DARB");
+		// On an x86_64 host, mldr's bridge takes the Darwin layout itself. The
+		// wrapper may be built on another kind of host than it runs on, so the
+		// adapter tests ___elf_bridged at run time.
+		bool packedGLUpload = packed_gl_uploads.count(sym) != 0;
 		// wrapgen emits a wrapper for every exported symbol, whether or not any guest image imports
 		// it, so refusing to generate one would break the build for a symbol nothing calls - TIFFError
 		// is exactly that case today. The wrapper is only dangerous when it is actually called, so warn
@@ -503,6 +515,11 @@ void generate_wrapper(std::ofstream& output, const char* soname, const std::set<
 				"extern void __elf_abi_" << sym << "(void);\n"
 				"__asm__(\".text\\n.p2align 2\\n.private_extern ___elf_abi_" << sym << "\\n"
 				"___elf_abi_" << sym << ":\\n"
+				"\\tadrp x16, ___elf_bridged@PAGE\\n"
+				"\\tldrb w16, [x16, ___elf_bridged@PAGEOFF]\\n"
+				"\\tcbz w16, 1f\\n"
+				"\\tb ___elf_lazy_" << sym << "\\n"
+				"1:\\n"
 				"\\tstp x29, x30, [sp, #-16]!\\n"
 				"\\tmov x29, sp\\n"
 				"\\tsub sp, sp, #32\\n"

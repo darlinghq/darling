@@ -17,8 +17,23 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#ifndef CONTACTS_CNCONTACTVCARDSERIALIZATION_H
+#define CONTACTS_CNCONTACTVCARDSERIALIZATION_H
 
+#import <Contacts/CNContact.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+API_AVAILABLE(macos(10.11))
 @interface CNContactVCardSerialization : NSObject
 
+// The keys a contact must have been fetched with to be written.
++ (id<CNKeyDescriptor>)descriptorForRequiredKeys;
++ (nullable NSData *)dataWithContacts:(NSArray<CNContact *> *)contacts error:(NSError **)error;
++ (nullable NSArray<CNContact *> *)contactsWithData:(NSData *)data error:(NSError **)error;
+
 @end
+
+NS_ASSUME_NONNULL_END
+
+#endif

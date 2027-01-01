@@ -121,6 +121,17 @@ int main(void)
 	CHECK("CMIOKill: unimpErr", as_short(call("CMIOKill", 0, 0, 0, 0)) == unimpErr);
 	CHECK("CMGetUserData gives 0", call("CMGetUserData", 0, 0, 0, 0) == 0);
 	CHECK("CMSetUserData is served", call("CMSetUserData", 0, 5, 0, 0) != 0xDEADBEEFu);
+	CHECK("CMActivate is served", call("CMActivate", 0, 1, 0, 0) != 0xDEADBEEFu);
+	CHECK("CMResume is served", call("CMResume", 0, 1, 0, 0) != 0xDEADBEEFu);
+	CHECK("CMEvent is served", call("CMEvent", 0, GUEST_BASE, 0, 0) != 0xDEADBEEFu);
+	CHECK("CMAbort: unimpErr", as_short(call("CMAbort", 0, 0, 0, 0)) == unimpErr);
+	CHECK("CMGetConnEnvirons: unimpErr", as_short(call("CMGetConnEnvirons", 0, 0, 0, 0)) == unimpErr);
+	CHECK("CMSetConfig: an error", as_short(call("CMSetConfig", 0, GUEST_BASE, 0, 0)) < 0);
+	CHECK("CMGetConfig gives NIL", call("CMGetConfig", 0, 0, 0, 0) == 0);
+	CHECK("CMMenu: not a menu of a tool", (call("CMMenu", 0, 1, 1, 0) & 0xFFu) == 0);
+	memory[0] = 0xEE;
+	call("CMGetToolName", 1, GUEST_BASE, 0, 0);
+	CHECK("CMGetToolName gives an empty name", memory[0] == 0);
 	CHECK("CMIdle is served", call("CMIdle", 0, 0, 0, 0) != 0xDEADBEEFu);
 	CHECK("SerStatus of a number that names no unit: badUnitErr", as_short(call("SerStatus", 5, 0, 0, 0)) == badUnitErr);
 	CHECK("Control of a driver number in the unit table: unitEmptyErr", as_short(call("Control", (uint32_t)(int16_t)-6, 1, 0, 0)) == unitEmptyErr);

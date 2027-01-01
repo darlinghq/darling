@@ -23,6 +23,9 @@
 NSString *const CTServiceRadioAccessTechnologyDidChangeNotification = @"CTServiceRadioAccessTechnologyDidChangeNotification";
 NSString *const CTRadioAccessTechnologyDidChangeNotification = @"CTRadioAccessTechnologyDidChangeNotification";
 
+// Private. Test: tests/src/app_string_constants_6.m
+NSString *const kCTCellularDataUsagePolicy = @"kCTCellularDataUsagePolicy";
+
 NSString *const CTRadioAccessTechnologyGPRS = @"CTRadioAccessTechnologyGPRS";
 NSString *const CTRadioAccessTechnologyEdge = @"CTRadioAccessTechnologyEdge";
 NSString *const CTRadioAccessTechnologyWCDMA = @"CTRadioAccessTechnologyWCDMA";

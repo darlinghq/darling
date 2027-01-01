@@ -86,7 +86,15 @@ static NSString *const currentTraitsKey = @"org.darling.UIKit.currentTraits";
 	if (other->_active != UIUserInterfaceActiveAppearanceUnspecified) _active = other->_active;
 	if ([other->_extra count] > 0) {
 		NSMutableDictionary *extra = [NSMutableDictionary dictionaryWithDictionary:_extra ?: @{}];
-		[extra addEntriesFromDictionary:other->_extra];
+		/* A default counts as unspecified in the result. Only trait overrides
+		 * hold one, and it replaces the inherited value. */
+		for (NSString *name in other->_extra) {
+			id value = [other->_extra objectForKey:name];
+			if (_UIKitTraitValueIsDefault(NSClassFromString(name), value))
+				[extra removeObjectForKey:name];
+			else
+				[extra setObject:value forKey:name];
+		}
 		_extra = [extra copy];
 	}
 }
@@ -201,7 +209,8 @@ UITraitCollection *_UIKitSystemTraits(void)
 	traits->_idiom = [[UIDevice currentDevice] userInterfaceIdiom];
 	traits->_style = [UIMHAppearance isDark] ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
 	traits->_level = UIUserInterfaceLevelBase;
-	/* A Mac window has regular size classes in both directions. */
+	/* A Mac window has regular size classes in both directions.  GUESS: on iOS too; a phone or a narrow window has compact
+	 * ones there. */
 	traits->_horizontal = UIUserInterfaceSizeClassRegular;
 	traits->_vertical = UIUserInterfaceSizeClassRegular;
 	traits->_scale = [[UIScreen mainScreen] scale];
@@ -336,8 +345,12 @@ static id<UITraitChangeRegistration> addRegistration(id object, NSArray *traits,
 {
 	UIView *superview = [self superview];
 	UIWindowScene *scene = [self isKindOfClass:[UIWindow class]] ? [(UIWindow *)self windowScene] : nil;
-	UITraitCollection *traits = superview != nil ? [superview traitCollection]
-	    : scene != nil ? [scene traitCollection] : _UIKitSystemTraits();
+	return [self _traitCollectionBelow:superview != nil ? [superview traitCollection]
+	    : scene != nil ? [scene traitCollection] : _UIKitSystemTraits()];
+}
+
+- (UITraitCollection *)_traitCollectionBelow:(UITraitCollection *)traits
+{
 	traits = traitsWithOverrides(traits, [self _traitOverrideSource]);
 	UIViewController *controller = [self _viewController];
 	if (controller != nil) {
@@ -373,7 +386,11 @@ static id<UITraitChangeRegistration> addRegistration(id object, NSArray *traits,
  * traits did change. */
 - (void)_traitsMayHaveChanged
 {
-	UITraitCollection *current = [self traitCollection];
+	[self _traitsMayHaveChangedTo:[self traitCollection]];
+}
+
+- (void)_traitsMayHaveChangedTo:(UITraitCollection *)current
+{
 	UITraitCollection *previous = objc_getAssociatedObject(self, &cacheKey) ?: _UIKitSystemTraits();
 	objc_setAssociatedObject(self, &cacheKey, current, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 	/* An interface file's size class variations, before anyone hears of the change. */
@@ -394,8 +411,18 @@ static id<UITraitChangeRegistration> addRegistration(id object, NSArray *traits,
 			notifyRegistrations(self, previous, current);
 		}];
 	}
-	for (UIView *subview in [self subviews])
-		[subview _traitsMayHaveChanged];
+	static IMP ownGetter;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{ ownGetter = class_getMethodImplementation([UIView class], @selector(traitCollection)); });
+	for (UIView *subview in [self subviews]) {
+		/* Each view starts from what this one has by now: a callback may have
+		 * changed it, or moved the view, and a class may have its own getter. */
+		if ([subview superview] == self
+		    && class_getMethodImplementation(object_getClass(subview), @selector(traitCollection)) == ownGetter)
+			[subview _traitsMayHaveChangedTo:[subview _traitCollectionBelow:objc_getAssociatedObject(self, &cacheKey)]];
+		else
+			[subview _traitsMayHaveChanged];
+	}
 }
 
 TRAIT_OBSERVABLE

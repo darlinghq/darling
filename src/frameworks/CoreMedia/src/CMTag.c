@@ -193,3 +193,52 @@ CMTag CMTagMakeFromDictionary(CFDictionaryRef dict)
 	CMTag tag;
 	return _CMTagReadDictionary(dict, &tag) ? tag : kCMTagInvalid;
 }
+
+// Private FigTag exports mirroring the public CMTag symbols.
+extern const CMTag kFigTagInvalid;
+extern const CMTag kFigTagMediaTypeVideo;
+extern const CMTag kFigTagMediaTypeMetadata;
+extern const CMTag kFigTagMediaSubTypeMebx;
+extern const CMTag kFigTagPackingTypeNone;
+extern const CMTag kFigTagPackingTypeSideBySide;
+extern const CMTag kFigTagPackingTypeOverUnder;
+extern const CMTag kFigTagProjectionTypeRectangular;
+extern const CMTag kFigTagProjectionTypeFisheye;
+extern const CMTag kFigTagStereoLeftAndRightEye;
+extern const CMTag kFigTagStereoLeftEye;
+extern const CMTag kFigTagStereoRightEye;
+extern const CMTag kFigTagStereoNone;
+extern const CMTag kFigTagResourceTypeVenueDescription;
+
+const CMTag kFigTagInvalid = TAG(Undefined, Invalid, 0);
+const CMTag kFigTagMediaTypeVideo = TAG(MediaType, OSType, kCMMediaType_Video);
+const CMTag kFigTagMediaTypeMetadata = TAG(MediaType, OSType, kCMMediaType_Metadata);
+const CMTag kFigTagMediaSubTypeMebx = TAG(MediaSubType, OSType, 'mebx');
+const CMTag kFigTagPackingTypeNone = TAG(PackingType, OSType, kCMPackingType_None);
+const CMTag kFigTagPackingTypeSideBySide = TAG(PackingType, OSType, kCMPackingType_SideBySide);
+const CMTag kFigTagPackingTypeOverUnder = TAG(PackingType, OSType, kCMPackingType_OverUnder);
+const CMTag kFigTagProjectionTypeRectangular = TAG(ProjectionType, OSType, kCMProjectionType_Rectangular);
+const CMTag kFigTagProjectionTypeFisheye = TAG(ProjectionType, OSType, kCMProjectionType_Fisheye);
+const CMTag kFigTagStereoLeftAndRightEye = TAG(StereoView, Flags, kCMStereoView_LeftEye | kCMStereoView_RightEye);
+const CMTag kFigTagStereoLeftEye = TAG(StereoView, Flags, kCMStereoView_LeftEye);
+const CMTag kFigTagStereoRightEye = TAG(StereoView, Flags, kCMStereoView_RightEye);
+const CMTag kFigTagStereoNone = TAG(StereoView, Flags, kCMStereoView_None);
+
+// The value was read from the exported constant on macOS 26.7.3.
+const CMTag kFigTagResourceTypeVenueDescription = {
+	.category = 'rsrc',
+	.dataType = kCMTagDataType_OSType,
+	.value = 'venu',
+};
+
+int64_t FigTagGetSInt64Value(CMTag tag);
+int64_t FigTagGetSInt64Value(CMTag tag)
+{
+	return CMTagGetSInt64Value(tag);
+}
+
+Boolean FigTagEqualToTag(CMTag tag1, CMTag tag2);
+Boolean FigTagEqualToTag(CMTag tag1, CMTag tag2)
+{
+	return CMTagEqualToTag(tag1, tag2);
+}

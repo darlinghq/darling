@@ -160,8 +160,9 @@ LSOpenURLsWithRole(
 
 	// A process that is started gets argv after its executable's path, and environment on top of
 	// the session's environment.
-	OSStatus status = _LSOpenFromURLSpecWithParameters(&spec,
-		inAppParams ? inAppParams->argv : NULL, inAppParams ? inAppParams->environment : NULL, NULL, NULL);
+	OSStatus status = _LSOpenFromURLSpecWithInitialEvent(&spec,
+		inAppParams ? inAppParams->argv : NULL, inAppParams ? inAppParams->environment : NULL,
+		inAppParams ? inAppParams->initialEvent : NULL, NULL, NULL);
 	if (appURL)
 		CFRelease(appURL);
 

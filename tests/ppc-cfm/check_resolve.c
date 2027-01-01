@@ -30,6 +30,7 @@ static const struct { const char *path, *name; uint32_t address; } symbols[] = {
 	{ LIBSYSTEM, "puts", 0x0A0B0C0Du },
 	{ QD, "dup", 0x22220001u },
 	{ AE, "dup", 0x22220002u },
+	{ CARBONCORE, "GetDiskFragment", 0x11110002u },
 	{ CARBONCORE, "Gestalt", 0x11110001u },
 	{ CARBONCORE, "InitGraf", 0x33330001u },  /* a name that the bridge answers first */
 	{ COREFOUNDATION, "CFRetain", 0x44440001u },
@@ -193,7 +194,7 @@ static void test_table(void)
 		"ControlsLib", "WindowsLib", "DragLib", "ContextualMenu", "UnicodeConverter", "TextCommon",
 		"UnicodeUtilitiesLib", "ThreadsLib", "IconServicesLib", "ATSUnicodeLib", "OTClientLib", "NavigationLib",
 		"QuickTimeLib", "Apple;Carbon;Networking", "Apple;Carbon;Multimedia" };
-	static const char *const unknown[] = { "ICAp;InternetConfigLib", "stdclib", "STDCLIB", "StdCLi", "StdCLibX", "StdCLib ", "" };
+	static const char *const unknown[] = { "Vdmc;NoSuchLib", "stdclib", "STDCLIB", "StdCLi", "StdCLibX", "StdCLib ", "" };
 	struct rig g;
 	unsigned i;
 
@@ -266,8 +267,8 @@ static void test_find_library(void)
 		&& g.f.open_calls == 0);
 	CHECK("and is recorded", g.r.miss.reason == CFM_MISS_LIBRARY && streq(g.r.miss.library, "NoSuchRegistryLib"));
 	rig_init(&g);
-	CHECK("a name with punctuation is recorded exactly", find_lib(&g, "ICAp;InternetConfigLib", 0) == 0
-		&& streq(g.r.miss.library, "ICAp;InternetConfigLib"));
+	CHECK("a name with punctuation is recorded exactly", find_lib(&g, "Vdmc;NoSuchLib", 0) == 0
+		&& streq(g.r.miss.library, "Vdmc;NoSuchLib"));
 
 	rig_init(&g);
 	CHECK("a weak library with no group is not found", find_lib(&g, "NoSuchLib", 1) == 0);
@@ -305,6 +306,14 @@ static void test_walk(void)
 	CHECK("a symbol that only MathLib's second image has resolves", find_sym(&g, "MathLib", "Gestalt",
 		PEF_SYMBOL_CODE, 0, &a) == 1 && a == 0x11110001u);
 	CHECK("after libSystem was asked and missed", g.f.lookup_calls == 2 && streq(g.f.lookup_path, CARBONCORE));
+
+	rig_init(&g); a = 0xFFFFFFFFu;
+	CHECK("a weak CodeFragmentMgr import resolves through CarbonCore",
+		find_lib(&g, "CodeFragmentMgr", 1) && find_sym(&g, "CodeFragmentMgr", "GetDiskFragment",
+			PEF_SYMBOL_TVECT, 1, &a) && a == TVECT_BASE && be32(g.f.tvect[0]) == 0x11110002u
+		&& streq(g.f.lookup_path, CARBONCORE));
+	CHECK("an unrelated weak import stays unresolved without a hard miss",
+		!find_sym(&g, "CodeFragmentMgr", "Gestalt", PEF_SYMBOL_TVECT, 1, &a) && g.r.miss.reason == CFM_MISS_NONE);
 
 	rig_init(&g); a = 0xFFFFFFFFu;
 	CHECK("a symbol of CarbonLib's fourth image resolves", find_sym(&g, "CarbonLib", "Gestalt", PEF_SYMBOL_TVECT, 0, &a)

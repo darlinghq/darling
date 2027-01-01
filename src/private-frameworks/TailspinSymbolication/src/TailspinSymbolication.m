@@ -29,8 +29,8 @@ TS_EXPORT NSString *const TSPSymbols_SymbolSourceOffsetKey = @"SourceOffset";
 TS_EXPORT NSString *const TSPSymbols_SymbolsDictionaryKey = @"Symbols";
 TS_EXPORT NSString *const TSPSymbols_UUIDKey = @"UUID_String";
 
-TS_EXPORT const double TailspinSymbolicationVersionNumber = 250.2;
-TS_EXPORT const unsigned char TailspinSymbolicationVersionString[] = "TailspinSymbolication-250.2.0";
+TS_EXPORT const double TailspinSymbolicationVersionNumber = 1.0;
+TS_EXPORT const unsigned char TailspinSymbolicationVersionString[] = "TailspinSymbolication-1.0.0";
 
 @implementation TailspinSymbolicationClient
 #if defined(__LP64__)

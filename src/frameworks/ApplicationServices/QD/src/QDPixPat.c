@@ -23,8 +23,8 @@ enum { kPixPatBitmap = 0, kPixPatPixMap = 1, kPixPatRGB = 2 };
 SInt32 GetCTSeed(void);
 
 // The 'PAT ' resource of an ID: the 8 bytes of a pattern, a handle that stays in the resource map like the one of GetResource (the
-// pattern is bytes, so it has no byte order). NULL, with ResError set, when there is no such resource or it is shorter than a
-// pattern. Reference: Inside Macintosh: Imaging With QuickDraw (Patterns), GetPattern. Test: tests/src/qd_get_pattern.c
+// pattern is bytes, so it has no byte order). NULL when there is no such resource (ResError stays noErr, as with GetResource)
+// or it is shorter than a pattern. Reference: Inside Macintosh: Imaging With QuickDraw (Patterns), GetPattern. Test: tests/src/qd_get_pattern.c
 PatHandle GetPattern(short patternID)
 {
 	Handle res = GetResource('PAT ', patternID);

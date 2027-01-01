@@ -34,6 +34,8 @@ FOUNDATION_EXPORT NSString * const FBSOpenApplicationOptionKeyDebuggingOptions;
 FOUNDATION_EXPORT NSString * const FBSOpenApplicationOptionKeyLSCacheGUID;
 FOUNDATION_EXPORT NSString * const FBSOpenApplicationOptionKeyLSSequenceNumber;
 FOUNDATION_EXPORT NSString * const FBSOpenApplicationOptionKeyLaunchIntent;
+FOUNDATION_EXPORT NSString * const FBSOpenApplicationOptionKeyLaunchOrigin;
+FOUNDATION_EXPORT NSString * const FBSOpenApplicationOptionKeyUnlockDevice;
 FOUNDATION_EXPORT NSString * const FBSOpenApplicationOptionKeyPayloadURL;
 FOUNDATION_EXPORT NSString * const FBSOpenApplicationOptionKeyPromptUnlockDevice;
 FOUNDATION_EXPORT NSString * const FBSOpenApplicationOptionKeyServiceAvailabilityTimeout;

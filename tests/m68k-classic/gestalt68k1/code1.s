@@ -1,7 +1,7 @@
 | SPDX-License-Identifier: GPL-3.0-only
 | Copyright (C) 2026 Lubos Dolezel
-| 'CODE' 1 of the gestalt68k1 fixture: _NewGestalt registers a selector function (A0 its address, D0 the selector), _Gestalt runs it (the
-| function gets the selector in D0 and returns the response in A0 and the OSErr in D0), a second _NewGestalt of the selector is
+| 'CODE' 1 of the gestalt68k1 fixture: _NewGestalt registers a selector function (A0 its address, D0 the selector), _Gestalt runs it (a
+| Pascal function of the selector and the response's address; _Gestalt gives its result in D0 and the response in A0), a second _NewGestalt of the selector is
 | gestaltDupSelectorErr (-5552), _ReplaceGestalt swaps the function and gives the old address in A0, replacing a selector nobody
 | answers is gestaltUndefSelectorErr (-5551), and a selector of the System can be replaced and not registered (Inside Macintosh: Operating System
 | Utilities, Gestalt Manager). Writes "GESTALT68K1.result", then _ExitToShell.
@@ -24,7 +24,13 @@ main:
 	move.w d0,G_RECORD + R_E_NEW(a5)
 
 	move.l #0x74737461,d0
+	move.l #0x11111111,d1
+	move.l #0x22222222,d2
+	movea.l #0x33333333,a1
 	.word _Gestalt
+	move.l d1,G_RECORD + R_KEPT_D1(a5)	| an OS trap keeps D1, D2 and A1, whatever the function did to them
+	move.l d2,G_RECORD + R_KEPT_D2(a5)
+	move.l a1,G_RECORD + R_KEPT_A1(a5)
 	move.w d0,G_RECORD + R_E_GET(a5)
 	move.l a0,G_RECORD + R_RESPONSE(a5)
 	move.l G_SEEN(a5),G_RECORD + R_SEEN(a5)
@@ -68,23 +74,47 @@ main:
 	move.w d0,G_RECORD + R_E_VERS(a5)
 	move.l a0,G_RECORD + R_VERS_RESP(a5)
 
+	lea func4(pc),a0
+	move.l #0x74737463,d0		| 'tstc': its function fails
+	.word _NewGestalt
+	move.l #0x74737463,d0
+	.word _Gestalt
+	move.w d0,G_RECORD + R_E_FUNC(a5)
+	move.l a0,G_RECORD + R_FUNC_RESP(a5)
+
 	bsr write_result
 	.word _ExitToShell
 
-| The selector functions: the selector in D0; the response in A0 and the OSErr in D0 on return.
+| The selector functions, as Inside Macintosh declares them: FUNCTION f (selector: OSType; VAR response: LongInt): OSErr. On entry 0(sp) is
+| the return address, 4(sp) the address of the response, 8(sp) the selector and 12(sp) the room for the result; the function pops the
+| parameters and may change D0-D2, A0 and A1.
+	.macro SELECTOR_END err
+	move.w #\err,12(sp)
+	movea.l (sp)+,a0
+	addq.l #8,sp
+	moveq #-1,d0
+	moveq #-1,d1
+	moveq #-1,d2
+	movea.l d0,a1
+	jmp (a0)
+	.endm
 func1:
-	move.l d0,G_SEEN(a5)
-	move.l #0x00ABCDEF,a0
-	moveq #0,d0
-	rts
+	move.l 8(sp),G_SEEN(a5)
+	movea.l 4(sp),a0
+	move.l #0x00ABCDEF,(a0)
+	SELECTOR_END 0
 func2:
-	move.l #0x22222222,a0
-	moveq #0,d0
-	rts
+	movea.l 4(sp),a0
+	move.l #0x22222222,(a0)
+	SELECTOR_END 0
 func3:
-	move.l #0x00000999,a0
-	moveq #0,d0
-	rts
+	movea.l 4(sp),a0
+	move.l #0x00000999,(a0)
+	SELECTOR_END 0
+func4:
+	movea.l 4(sp),a0
+	move.l #0x44444444,(a0)
+	SELECTOR_END DUP_FN_ERR
 
 write_result:
 	bsr clear_pb

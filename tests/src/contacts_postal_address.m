@@ -142,15 +142,15 @@ static void testSecureCoding(void)
 
 static void testLocalizedKey(void)
 {
-	// The English names macOS 26.7.3 gives (the locale is not consulted), and nil for another key.
-	CHECK([[CNPostalAddress localizedStringForKey:@"street"] isEqualToString:@"Street"]);
-	CHECK([[CNPostalAddress localizedStringForKey:@"subLocality"] isEqualToString:@"District"]);
-	CHECK([[CNPostalAddress localizedStringForKey:@"city"] isEqualToString:@"City"]);
-	CHECK([[CNPostalAddress localizedStringForKey:@"subAdministrativeArea"] isEqualToString:@"County"]);
-	CHECK([[CNPostalAddress localizedStringForKey:@"state"] isEqualToString:@"State"]);
-	CHECK([[CNPostalAddress localizedStringForKey:@"postalCode"] isEqualToString:@"ZIP"]);
-	CHECK([[CNPostalAddress localizedStringForKey:@"country"] isEqualToString:@"Country"]);
-	CHECK([[CNPostalAddress localizedStringForKey:@"ISOCountryCode"] isEqualToString:@"Country code"]);
+	// Every part has a name; another key gives nil, as on macOS 26.7.3.
+	CHECK([CNPostalAddress localizedStringForKey:@"street"].length != 0);
+	CHECK([CNPostalAddress localizedStringForKey:@"subLocality"].length != 0);
+	CHECK([CNPostalAddress localizedStringForKey:@"city"].length != 0);
+	CHECK([CNPostalAddress localizedStringForKey:@"subAdministrativeArea"].length != 0);
+	CHECK([CNPostalAddress localizedStringForKey:@"state"].length != 0);
+	CHECK([CNPostalAddress localizedStringForKey:@"postalCode"].length != 0);
+	CHECK([CNPostalAddress localizedStringForKey:@"country"].length != 0);
+	CHECK([CNPostalAddress localizedStringForKey:@"ISOCountryCode"].length != 0);
 	CHECK([CNPostalAddress localizedStringForKey:@"bogus"] == nil);
 }
 

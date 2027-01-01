@@ -25,7 +25,7 @@
 
 - (instancetype)initWithNavigationBarClass:(Class)barClass toolbarClass:(Class)toolbarClass
 {
-	if ((self = [self initWithNibName:nil bundle:nil]))
+	if ((self = [self _initControllerWithNibName:nil bundle:nil]))
 		[self _setBarClass:barClass toolbarClass:toolbarClass];
 	return self;
 }

@@ -183,3 +183,13 @@ add_framework(CoreUI
         ImageIO
         compression
 )
+
+if(ENABLE_TESTS)
+	set(DARLING_TEST_RUNNER "darling;exec" CACHE STRING
+		"Command list used to execute Darwin regression programs")
+	add_darling_executable(CoreUI_renderer_test "${CMAKE_SOURCE_DIR}/tests/src/coreui_renderer.m")
+	target_link_libraries(CoreUI_renderer_test system objc CoreFoundation Foundation CoreUI)
+	add_dependencies(CoreUI_renderer_test CoreUI)
+	add_test(NAME CoreUI_renderer COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:CoreUI_renderer_test>)
+	set_tests_properties(CoreUI_renderer PROPERTIES TIMEOUT 60)
+endif()

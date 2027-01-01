@@ -546,14 +546,13 @@ void UIViewControllerEncodeNibValues(UIViewController *controller, NSCoder *code
 	UIViewControllerEncodeNibValuesCommon(controller, coder);
 }
 
-/* The containers set up their state in initWithNibName:bundle:, so an
- * archived container is made with it and then given its archived values. */
+/* The containers need their state before they are given their archived values. */
 #define CONTAINER_CODING(cls)                                                                         \
 	@implementation cls (UINibCoding)                                                                 \
 	-(instancetype)initWithCoder : (NSCoder *)coder                                                   \
 	{                                                                                                 \
-		if ((self = [self initWithNibName:UIViewControllerNibNameFromCoder(coder)                     \
-		                           bundle:UIViewControllerNibBundleFromCoder(coder)]) != nil)         \
+		if ((self = [self _initControllerWithNibName:UIViewControllerNibNameFromCoder(coder)          \
+		                                      bundle:UIViewControllerNibBundleFromCoder(coder)]) != nil) \
 			UIViewControllerDecodeNibValues(self, coder);                                             \
 		return self;                                                                                  \
 	}                                                                                                 \

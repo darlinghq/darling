@@ -21,6 +21,7 @@ int main(void)
 {
 	@autoreleasepool {
 		expect_string("CNContactIdentifierKey", CNContactIdentifierKey, @"identifier");
+		expect_string("CNContactCropRectKey", CNContactCropRectKey, @"cropRect");
 		expect_string("CNContactStoreDidChangeNotification", CNContactStoreDidChangeNotification, @"CNContactStoreDidChangeNotification");
 	}
 	if (failures == 0) {

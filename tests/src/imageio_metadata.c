@@ -29,7 +29,123 @@ static void check_cfstring(CFStringRef actual, const char *expected, const char 
         CFRelease(exp);
 }
 
+static void set_value(CGMutableImageMetadataRef meta, CFStringRef path, CFStringRef value) {
+    expect_cond(CGImageMetadataSetValueWithPath(meta, NULL, path, value), "set before remove failed");
+}
+
+static void check_value(CGImageMetadataRef meta, CFStringRef path, const char *expected) {
+    CFStringRef value = CGImageMetadataCopyStringValueWithPath(meta, NULL, path);
+    check_cfstring(value, expected, expected);
+    if (value)
+        CFRelease(value);
+}
+
+static void set_string(CGMutableImageMetadataRef meta, CFStringRef path) {
+    expect_cond(CGImageMetadataSetValueWithPath(meta, NULL, path, CFSTR("v")), "set before remove failed");
+}
+
+static int has_tag(CGImageMetadataRef meta, CFStringRef path) {
+    CGImageMetadataTagRef tag = CGImageMetadataCopyTagWithPath(meta, NULL, path);
+    if (!tag)
+        return 0;
+    CFRelease(tag);
+    return 1;
+}
+
+static void check_remove(void) {
+    CGMutableImageMetadataRef meta = CGImageMetadataCreateMutable();
+    CFStringRef nullPath = NULL;
+    set_string(meta, CFSTR("exif:Flash.RedEyeMode"));
+    set_string(meta, CFSTR("exif:Flash.Fired"));
+    set_string(meta, CFSTR("exif:FlashEnergy"));
+    set_string(meta, CFSTR("dc:title?xml:lang"));
+
+    expect_cond(!CGImageMetadataRemoveTagWithPath(NULL, NULL, CFSTR("exif:FlashEnergy")), "removed from NULL");
+    expect_cond(!CGImageMetadataRemoveTagWithPath(meta, NULL, nullPath), "removed a NULL path");
+    expect_cond(!CGImageMetadataRemoveTagWithPath(meta, (CGImageMetadataTagRef)CFSTR("p"), CFSTR("exif:FlashEnergy")),
+          "removed with a parent");
+    expect_cond(!CGImageMetadataRemoveTagWithPath(meta, NULL, CFSTR("exif:Missing")), "removed a missing tag");
+
+    expect_cond(CGImageMetadataRemoveTagWithPath(meta, NULL, CFSTR("exif:Flash.Fired")), "nested tag not removed");
+    expect_cond(!has_tag(meta, CFSTR("exif:Flash.Fired")), "nested tag still there");
+    expect_cond(has_tag(meta, CFSTR("exif:Flash.RedEyeMode")), "sibling field removed");
+    expect_cond(CGImageMetadataRemoveTagWithPath(meta, NULL, CFSTR("exif:Flash")), "structure not removed");
+    expect_cond(!has_tag(meta, CFSTR("exif:Flash.RedEyeMode")), "field of the structure still there");
+    expect_cond(has_tag(meta, CFSTR("exif:FlashEnergy")), "tag with a longer name removed");
+    expect_cond(CGImageMetadataRemoveTagWithPath(meta, NULL, CFSTR("dc:title?xml:lang")), "qualifier not removed");
+    expect_cond(CGImageMetadataRemoveTagWithPath(meta, NULL, CFSTR("exif:FlashEnergy")), "tag not removed");
+    expect_cond(!CGImageMetadataRemoveTagWithPath(meta, NULL, CFSTR("exif:FlashEnergy")), "removed twice");
+
+    const void *items[2] = { CFSTR("a"), CFSTR("b") };
+    CFArrayRef array = CFArrayCreate(NULL, items, 2, &kCFTypeArrayCallBacks);
+    CGImageMetadataSetValueWithPath(meta, NULL, CFSTR("dc:subject"), array);
+    CFRelease(array);
+    expect_cond(!CGImageMetadataRemoveTagWithPath(meta, NULL, CFSTR("dc:subject[2]")), "removed past the end");
+    expect_cond(!CGImageMetadataRemoveTagWithPath(meta, NULL, CFSTR("dc:subject[x]")), "removed a non-number");
+    expect_cond(CGImageMetadataRemoveTagWithPath(meta, NULL, CFSTR("dc:subject[0]")), "element not removed");
+    CFStringRef left = CGImageMetadataCopyStringValueWithPath(meta, NULL, CFSTR("dc:subject[0]"));
+    check_cfstring(left, "b", "wrong element removed");
+    if (left)
+        CFRelease(left);
+    expect_cond(CGImageMetadataRemoveTagWithPath(meta, NULL, CFSTR("dc:subject")), "array not removed");
+    expect_cond(!has_tag(meta, CFSTR("dc:subject")), "array still there");
+
+    // Elements that are keys of their own move up, with what follows their index
+    set_string(meta, CFSTR("dc:creator"));
+    set_value(meta, CFSTR("dc:subject[0]"), CFSTR("zero"));
+    set_value(meta, CFSTR("dc:subject[1]"), CFSTR("one"));
+    set_value(meta, CFSTR("dc:subject[2]"), CFSTR("two"));
+    set_value(meta, CFSTR("dc:subject[2].field"), CFSTR("field of two"));
+    set_value(meta, CFSTR("dc:subject[10]?xml:lang"), CFSTR("language of ten"));
+    set_value(meta, CFSTR("dc:subject[01]"), CFSTR("not an index"));
+    expect_cond(!CGImageMetadataRemoveTagWithPath(meta, NULL, CFSTR("dc:subject[7]")), "removed a missing element");
+    expect_cond(has_tag(meta, CFSTR("dc:subject[10]?xml:lang")), "renumbered without a removal");
+    expect_cond(CGImageMetadataRemoveTagWithPath(meta, NULL, CFSTR("dc:subject[0]")), "element key not removed");
+    check_value(meta, CFSTR("dc:subject[0]"), "one");
+    check_value(meta, CFSTR("dc:subject[1]"), "two");
+    check_value(meta, CFSTR("dc:subject[1].field"), "field of two");
+    check_value(meta, CFSTR("dc:subject[9]?xml:lang"), "language of ten");
+    check_value(meta, CFSTR("dc:subject[01]"), "not an index");
+    expect_cond(!has_tag(meta, CFSTR("dc:subject[2]")) && !has_tag(meta, CFSTR("dc:subject[2].field")) &&
+          !has_tag(meta, CFSTR("dc:subject[10]?xml:lang")), "old key left");
+    // "[01]" is a key like any other: removing it moves nothing
+    expect_cond(CGImageMetadataRemoveTagWithPath(meta, NULL, CFSTR("dc:subject[01]")), "\"[01]\" not removed");
+    check_value(meta, CFSTR("dc:subject[1]"), "two");
+
+    // Removing from a copy leaves the original
+    const void *two[2] = { CFSTR("a"), CFSTR("b") };
+    CFArrayRef pair = CFArrayCreate(NULL, two, 2, &kCFTypeArrayCallBacks);
+    CGImageMetadataSetValueWithPath(meta, NULL, CFSTR("dc:type"), pair);
+    CFRelease(pair);
+    CGMutableImageMetadataRef copy = CGImageMetadataCreateMutableCopy(meta);
+    expect_cond(CGImageMetadataRemoveTagWithPath(copy, NULL, CFSTR("dc:creator")), "not removed from the copy");
+    expect_cond(CGImageMetadataRemoveTagWithPath(copy, NULL, CFSTR("dc:type[0]")), "element not removed from the copy");
+    expect_cond(has_tag(meta, CFSTR("dc:creator")), "tag removed from the original");
+    CFStringRef first = CGImageMetadataCopyStringValueWithPath(meta, NULL, CFSTR("dc:type[0]"));
+    check_cfstring(first, "a", "array of the original changed");
+    if (first)
+        CFRelease(first);
+    CFRelease(copy);
+
+    // A tag takes its qualifier with it
+    set_string(meta, CFSTR("dc:title"));
+    set_string(meta, CFSTR("dc:title?xml:lang"));
+    expect_cond(CGImageMetadataRemoveTagWithPath(meta, NULL, CFSTR("dc:title")), "title not removed");
+    expect_cond(!has_tag(meta, CFSTR("dc:title?xml:lang")), "qualifier left");
+
+    // An emptied array stays, and the packet can still be made
+    expect_cond(CGImageMetadataRemoveTagWithPath(meta, NULL, CFSTR("dc:type[1]")) &&
+          CGImageMetadataRemoveTagWithPath(meta, NULL, CFSTR("dc:type[0]")), "array not emptied");
+    expect_cond(has_tag(meta, CFSTR("dc:type")), "emptied array gone");
+    CFDataRef xmp = CGImageMetadataCreateXMPData(meta, NULL);
+    expect_cond(xmp != NULL, "no XMP data with an empty array");
+    if (xmp)
+        CFRelease(xmp);
+    CFRelease(meta);
+}
+
 int main(void) {
+    check_remove();
     CGMutableImageMetadataRef meta = CGImageMetadataCreateMutable();
     expect_cond(meta != NULL, "CGImageMetadataCreateMutable returned NULL");
     if (!meta)
@@ -178,7 +294,7 @@ int main(void) {
     if (bs)
         CFRelease(bs);
 
-    // Non-scalar values (CFArray): CopyTagWithPath succeeds, CopyStringValueWithPath returns NULL.
+    // Non-scalar values (CFArray): CopyTagWithPath succeeds, CopyStringValueWithPath gives the first element.
     const void *arrVals[1] = { CFSTR("item") };
     CFArrayRef arr = CFArrayCreate(kCFAllocatorDefault, arrVals, 1, &kCFTypeArrayCallBacks);
     if (arr) {
@@ -193,8 +309,10 @@ int main(void) {
                 CFRelease(v);
             CFRelease(gotArr);
         }
-        expect_cond(CGImageMetadataCopyStringValueWithPath(meta, NULL, CFSTR("dc:subject")) == NULL,
-              "CopyStringValueWithPath(CFArray) should be NULL");
+        CFStringRef item = CGImageMetadataCopyStringValueWithPath(meta, NULL, CFSTR("dc:subject"));
+        check_cfstring(item, "item", "CopyStringValueWithPath(CFArray) should be the first element");
+        if (item)
+            CFRelease(item);
         CFRelease(arr);
     }
 

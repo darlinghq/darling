@@ -1,13 +1,19 @@
 #import "UIKitPrivate.h"
 #import "UIButtonPrivate.h"
+#import "UIKitLayoutPrivate.h"
 #import <Foundation/NSValue.h>
 #import "UIKitNibCoding.h"
 
 @implementation UIButton {
 	NSMutableDictionary<NSNumber *, UIImage *> *_uiImages;
 	UILabel *_titleLabel;
+	CGFloat _layoutWidth; /* the width layout found, between its two passes */
 	UIImageView *_imageView;
 }
+
+static BOOL allowsUnsupportedMacIdiomBehavior;
++ (void)_setAllowsUnsupportedMacIdiomBehavior:(BOOL)allows { allowsUnsupportedMacIdiomBehavior = allows; }
++ (BOOL)_allowsUnsupportedMacIdiomBehavior { return allowsUnsupportedMacIdiomBehavior; }
 
 - (instancetype)initWithFrame:(CGRect)frame
 {
@@ -52,9 +58,14 @@
 // matched by exact value (a combination such as Highlighted|Selected is its own state), nil
 // removes a value, and when Normal is unset the result is nil because the pages only say
 // "a system value".
+/* QUIRK: a setter given the value the button has already asks for no layout: title, attributed title, colors, images,
+ * insets and the states. Not documented. Evidence: black-box observation in a Mac Catalyst process on macOS 26.7.3
+ * (tier 2). Test: tests/src/uikit_button_same_values.m */
 - (void)setTitle:(NSString *)title forState:(UIControlState)state
 {
 	NSNumber *key = @(state);
+	if (_uiTitles[key] == title || [_uiTitles[key] isEqualToString:title])
+		return;
 	if (title != nil)
 		_uiTitles[key] = [title copy];
 	else
@@ -70,6 +81,8 @@
 - (void)setTitleColor:(UIColor *)color forState:(UIControlState)state
 {
 	NSNumber *key = @(state);
+	if (_uiTitleColors[key] == color || [_uiTitleColors[key] isEqual:color])
+		return;
 	if (color != nil)
 		_uiTitleColors[key] = color;
 	else
@@ -91,6 +104,8 @@
 - (void)setImage:(UIImage *)image forState:(UIControlState)state
 {
 	NSNumber *key = @(state);
+	if (_uiImages[key] == image || [_uiImages[key] isEqual:image])
+		return;
 	if (image != nil)
 		_uiImages[key] = image;
 	else
@@ -153,19 +168,53 @@
 	_UIKitButtonUpdate(self);
 }
 
-- (void)setHighlighted:(BOOL)highlighted { [super setHighlighted:highlighted]; [self _updateContent]; }
-- (void)setSelected:(BOOL)selected { [super setSelected:selected]; [self _updateContent]; }
-- (void)setEnabled:(BOOL)enabled { [super setEnabled:enabled]; [self _updateContent]; }
+- (void)setHighlighted:(BOOL)highlighted
+{
+	BOOL changed = highlighted != [self isHighlighted];
+	[super setHighlighted:highlighted];
+	if (changed)
+		[self _updateContent];
+}
+
+- (void)setSelected:(BOOL)selected
+{
+	BOOL changed = selected != [self isSelected];
+	[super setSelected:selected];
+	if (changed)
+		[self _updateContent];
+}
+
+- (void)setEnabled:(BOOL)enabled
+{
+	BOOL changed = enabled != [self isEnabled];
+	[super setEnabled:enabled];
+	if (changed)
+		[self _updateContent];
+}
+
 - (void)tintColorDidChange { [super tintColorDidChange]; [self _updateContent]; }
 
 - (CGSize)intrinsicContentSize
 {
-	return _UIKitButtonSize(self);
+	return _UIKitButtonSize(self, _layoutWidth);
 }
 
 - (CGSize)sizeThatFits:(CGSize)size
 {
-	return [self intrinsicContentSize];
+	return _UIKitButtonSize(self, size.width);
+}
+
+/* Titles that wrap make the height depend on the width layout finds. */
+- (BOOL)_needsDoubleUpdateConstraintsPass
+{
+	return ![self translatesAutoresizingMaskIntoConstraints] && _UIKitButtonWraps(self);
+}
+
+- (void)_prepareForFirstIntrinsicContentSizeCalculation { _layoutWidth = 0; }
+
+- (void)_prepareForSecondIntrinsicContentSizeCalculationWithLayoutEngineBounds:(CGRect)bounds
+{
+	_layoutWidth = bounds.size.width;
 }
 
 - (void)layoutSubviews

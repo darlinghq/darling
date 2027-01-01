@@ -39,6 +39,11 @@ UIActivityType const UIActivityTypeMarkupAsPDF = @"com.apple.UIKit.activity.Mark
 UIActivityType const UIActivityTypeSharePlay = @"com.apple.UIKit.activity.SharePlay";
 UIActivityType const UIActivityTypeCollaborationInviteWithLink = @"com.apple.UIKit.activity.CollaborationInviteWithLink";
 UIActivityType const UIActivityTypeCollaborationCopyLink = @"com.apple.UIKit.activity.CollaborationCopyLink";
+UIActivityType const UIActivityTypeCloudSharing = @"com.apple.UIKit.activity.CloudSharing";
+UIActivityType const UIActivityTypeCreateReminder = @"com.apple.reminders.sharingextension";
+UIActivityType const UIActivityTypeSaveToFiles = @"com.apple.DocumentManagerUICore.SaveToFiles";
+UIActivityType const UIActivityTypeSaveToNotes = @"com.apple.mobilenotes.SharingExtension";
+UIActivityType const UIActivityTypeUserDefaults = @"com.apple.UIKit.activity.UserDefaults";
 
 @implementation UIActivity {
 	void (^_finished)(BOOL);

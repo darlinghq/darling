@@ -168,3 +168,19 @@ extension UICellConfigurationState: _ObjectiveCBridgeable {
         return result
     }
 }
+
+extension UICellConfigurationState: CustomStringConvertible {
+    public var description: String {
+        var flags: [String] = []
+        if isDisabled { flags.append("disabled") }
+        if isHighlighted { flags.append("highlighted") }
+        if isSelected { flags.append("selected") }
+        if isFocused { flags.append("focused") }
+        if isPinned { flags.append("pinned") }
+        if isEditing { flags.append("editing") }
+        if isExpanded { flags.append("expanded") }
+        if isSwiped { flags.append("swiped") }
+        if isReordering { flags.append("reordering") }
+        return "UICellConfigurationState(\(flags.joined(separator: ", ")))"
+    }
+}

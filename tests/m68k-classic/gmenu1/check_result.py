@@ -22,11 +22,13 @@ except OSError:
 if len(data) != 32:
     bad.append("the result record is %d bytes, not 32 (the application did not reach its end)" % len(data))
 else:
-    magic, err_missing, menu, err_after, nomenu, err_nomenu, err_res = struct.unpack(">4shLhLhh", data[:20])
+    magic, err_missing, menu, err_after, nomenu, err_nomenu, err_res, err_named = struct.unpack(">4shLhLhhh", data[:22])
     if magic != b"GMN1":
         bad.append("bad magic %r" % magic)
-    if err_missing != -192:
-        bad.append("ResError after GetResource of a missing resource is %d, not resNotFound (-192)" % err_missing)
+    if err_named != -192:
+        bad.append("ResError after GetNamedResource of a missing name is %d, not resNotFound (-192)" % err_named)
+    if err_missing != 0:
+        bad.append("ResError after GetResource of a type no file has is %d, not noErr" % err_missing)
     if err_res != 0:
         bad.append("ResError after a successful GetResource is %d, not noErr" % err_res)
     if menu == 0:

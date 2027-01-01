@@ -10,6 +10,7 @@
 #ifndef __LP64__
 
 #include "QDPortPrivate.h"
+#include <CarbonCore/MixedModeCallable.h>
 #include "QDLines.h"
 #include <CoreGraphics/CGDirectDisplay.h>
 #include <CarbonCore/MacMemory.h>
@@ -18,6 +19,8 @@
 #include <stdint.h>
 #include <sys/mman.h>
 #include <stdlib.h>
+#include <pthread.h>
+#include <limits.h>
 #include <string.h>
 #include <time.h>
 
@@ -56,6 +59,8 @@ void QDPortInitState(struct QDPort *port)
 	port->penPixOwned = port->bkPixOwned = false;
 	port->fgColor = kRGBBlack;
 	port->bkColor = kRGBWhite;
+	QDPortUpdateColorIndex(port, true);
+	QDPortUpdateColorIndex(port, false);
 	port->txFont = 0;
 	port->txSize = 0;
 	port->txMode = kSrcOr;
@@ -63,7 +68,6 @@ void QDPortInitState(struct QDPort *port)
 	port->textFlags = 0;
 	port->textFlagsOverride = false;
 	port->clipRgn = NULL;
-	port->clipIsRect = false;
 	port->globalOrigin.h = port->globalOrigin.v = 0;
 	port->fracHPen = (short) 0x8000; // observed: one half
 	port->opColor = kRGBBlack;
@@ -109,6 +113,22 @@ Boolean QDPortIsLive(const struct QDPort *port)
 	return false;
 }
 
+Boolean _QDIsPortPixels(const void *address)
+{
+	const char *at = address;
+
+	for (struct QDPort *p = gPorts; p; p = p->next)
+	{
+		if ((p->ownsPixels || p->screenMapped) && p->pixels != NULL && at >= (const char *) p->pixels
+				&& at < (const char *) p->pixels + p->length)
+			return true;
+		if (p->bitsRedirected && (p->ownBits.ownsPixels || p->ownBits.screenMapped) && p->ownBits.pixels != NULL
+				&& at >= (const char *) p->ownBits.pixels && at < (const char *) p->ownBits.pixels + p->ownBits.length)
+			return true;
+	}
+	return false;
+}
+
 // A BitMap that stands for a color port: the portBits field of a color port holds the handle of its pixel map in the place of
 // baseAddr and the two high bits of portVersion (0xC000) in the place of rowBytes, so a program that passes
 // (BitMap *) &port->portBits, or a BitMap of its own with a pixel map handle in baseAddr and the two high bits of rowBytes
@@ -129,17 +149,43 @@ static Boolean bits_is_pixmap_handle(const BitMap *b)
 // BitMap of the screen does not find it, and the copy would be taken for one into a 1-bit BitMap. The same holds for a port that OpenPort
 // made in the program's record. Reference: Inside Macintosh: Imaging With QuickDraw, "CopyBits" (the destination can be the portBits of
 // the current port) and "The GrafPort Record".
+static Boolean is_copy_of(const PixMap *pm, const void *bits);
+
 struct QDPort *QDPortFromPixMap(const void *bits)
 {
 	for (struct QDPort *p = gPorts; p; p = p->next)
-		if ((const void *) &p->pixMap == bits || (p->grafPortLayout && (const char *) p + 2 == (const char *) bits))
+		if ((const void *) &p->pixMap == bits || (p->grafPortLayout && (const char *) p + 2 == (const char *) bits)) {
+			QDPortTakeRowBytes(p);
 			return p;
+		}
 	struct QDPort *record = QDPortFromBitsInRecord(bits);
 	if (record)
 		return record;
-	if (bits_is_pixmap_handle((const BitMap *) bits))
-		return QDPortFromPixMapHandle((PixMapHandle) ((const BitMap *) bits)->baseAddr);
-	return NULL;
+	// The portBits of a color port made in the program's own record holds the handle of the port's pixel map, which may be one that the
+	// program made: it is the current port when the pixels that the port draws into are those of that map.
+	if (bits_is_pixmap_handle((const BitMap *) bits)) {
+		PixMapHandle handle = (PixMapHandle) ((const BitMap *) bits)->baseAddr;
+		struct QDPort *owner = QDPortFromPixMapHandle(handle);
+		if (owner)
+			return owner;
+		bits = *handle;
+	}
+	struct QDPort *current = (struct QDPort *) gCurrentPort;
+	return current && bits && QDPortIsLive(current) && is_copy_of(&current->pixMap, bits) ? current : NULL;
+}
+
+// A program may pass a copy of the record of the current port's pixel map: it names the same pixels at the same coordinates, so the copy is
+// one into the current port, clipped to its clipping and visible regions.
+// QUIRK: the reference says only that a copy into the pixel map of the current port is clipped to those regions, not how that pixel map is
+// recognized. Evidence: black-box observation on Mac OS X 10.14.4 i386 (tier 2): CopyBits into a 50-byte copy of the pixel map of a GWorld is
+// clipped to the clipping region when the GWorld is current, and not when another port is.
+// Test: quirk_copy_of_the_pixel_map in tests/src/qd_copybits_port_bits.c
+static Boolean is_copy_of(const PixMap *pm, const void *bits)
+{
+	const PixMap *other = bits;
+
+	return pm->baseAddr != NULL && other->baseAddr == pm->baseAddr && other->rowBytes < 0 && other->rowBytes == pm->rowBytes
+		&& EqualRect(&other->bounds, &pm->bounds) && other->pixelSize == pm->pixelSize;
 }
 
 struct QDPort *QDPortCurrent(void);
@@ -241,7 +287,12 @@ static unsigned ctab_nearest_search(CTabHandle t, RGBColor c)
 	long long bestDist = -1;   // 64 bits: a squared difference of 16-bit components does not fit a 32-bit long
 	if (n > 256)
 		n = 256;
+	// reserved and animated entries of the screen's table are not there for a color search
+	const unsigned char *marks = _QDMainTableMarks(t);
+	const unsigned char held = kQDEntryReserved | kQDEntryAnimated;
 	for (unsigned i = 0; i < n; i++) {
+		if (marks && (marks[i] & held))
+			continue;
 		long long dr = (long long) c.red - ct->ctTable[i].rgb.red, dg = (long long) c.green - ct->ctTable[i].rgb.green,
 			db = (long long) c.blue - ct->ctTable[i].rgb.blue;
 		long long dist = dr * dr + dg * dg + db * db;
@@ -250,7 +301,7 @@ static unsigned ctab_nearest_search(CTabHandle t, RGBColor c)
 			position = i;
 		}
 	}
-	if (bestDist >= 0 && n == (unsigned) ct->ctSize + 1)
+	if (bestDist >= 0 && n == (unsigned) ct->ctSize + 1 && !(marks && (marks[ct->ctSize] & held)))
 		position = (unsigned) QDPreferLastBlack(t, position);
 	if (n)
 		best = (ct->ctFlags & 0x8000) ? position : (unsigned) (uint16_t) ct->ctTable[position].value;
@@ -300,9 +351,30 @@ unsigned QDPortNearestIndex(const struct QDPort *p, RGBColor c)
 	return gray_index(c, mask);
 }
 
+// The port whose own colors are being drawn with, when its record holds another pixel value for one of them than the one
+// found for the color: the color is written as that value
+static __thread struct {
+	const struct QDPort *port;
+	RGBColor fg, bg;
+	long fgValue, bkValue;
+} gPortPixels;
+
 static void store(struct QDPort *p, uint8_t *a, int shift, RGBColor c)
 {
 	p->changed = true;
+	if (gPortPixels.port == p) {
+		const RGBColor *fg = &gPortPixels.fg, *bg = &gPortPixels.bg;
+		long value = -1;
+		if (c.red == fg->red && c.green == fg->green && c.blue == fg->blue)
+			value = gPortPixels.fgValue;
+		else if (c.red == bg->red && c.green == bg->green && c.blue == bg->blue)
+			value = gPortPixels.bkValue;
+		if (value >= 0) {
+			unsigned mask = (1u << p->pixMap.pixelSize) - 1;
+			a[0] = (uint8_t) ((a[0] & ~(mask << shift)) | (((unsigned) value & mask) << shift));
+			return;
+		}
+	}
 	if (p->pixMap.pixelSize < 8) {
 		// an index into the color table, or without one the gray ramp of the depth (1 bit: one is black)
 		unsigned mask = (1u << p->pixMap.pixelSize) - 1, index;
@@ -353,6 +425,46 @@ static RGBColor load(struct QDPort *p, const uint8_t *a, int shift)
 	return c;
 }
 
+// The rectangle a region is when it is one (a NULL region is the whole plane), for the fills that can go by rows. It is
+// read from the region at each use: clipRgn of a port is a field that a program may change through its handle (Imaging With QuickDraw, "GrafPort").
+static Boolean region_as_rect(RgnHandle rgn, Rect *out)
+{
+	if (rgn == NULL) {
+		SetRect(out, -32767, -32767, 32767, 32767);
+		return true;
+	}
+	if (*rgn == NULL || (*rgn)->rgnSize != 10)
+		return false;
+	*out = (*rgn)->rgnBBox;
+	return true;
+}
+
+RGBColor QDReadPixMapColor(const PixMap *pixMap, unsigned x, unsigned y)
+{
+	struct QDPort view = {0};
+	view.pixMap = *pixMap;
+	unsigned bit = x * pixMap->pixelSize;
+	const uint8_t *pixel = (const uint8_t *) pixMap->baseAddr + y * (pixMap->rowBytes & 0x3FFF) + bit / 8;
+	int shift = pixMap->pixelSize < 8 ? 8 - pixMap->pixelSize - (bit & 7) : 0;
+	return load(&view, pixel, shift);
+}
+
+void QDWritePixMapColor(PixMap *pixMap, unsigned x, unsigned y, RGBColor color)
+{
+	struct QDPort view = {0};
+	view.pixMap = *pixMap;
+	unsigned bit = x * pixMap->pixelSize;
+	uint8_t *pixel = (uint8_t *) pixMap->baseAddr + y * (pixMap->rowBytes & 0x3fff) + bit / 8;
+	int shift = pixMap->pixelSize < 8 ? 8 - pixMap->pixelSize - (bit & 7) : 0;
+	if (pixMap->pixelSize == 32) {
+		unsigned unused = pixMap->pixelFormat == 'BGRA' ? 3 : 0;
+		uint8_t preserved = pixel[unused];
+		store(&view, pixel, shift, color);
+		pixel[unused] = preserved;
+	} else
+		store(&view, pixel, shift, color);
+}
+
 static Boolean clipped_in(struct QDPort *p, int x, int y)
 {
 	if (p->visRgn) {
@@ -360,10 +472,9 @@ static Boolean clipped_in(struct QDPort *p, int x, int y)
 		if (!PtInRgn(v, p->visRgn))
 			return false;
 	}
-	if (p->clipRgn == NULL)
-		return true;
-	if (p->clipIsRect)
-		return x >= p->clipRect.left && x < p->clipRect.right && y >= p->clipRect.top && y < p->clipRect.bottom;
+	Rect clip;
+	if (region_as_rect(p->clipRgn, &clip))
+		return x >= clip.left && x < clip.right && y >= clip.top && y < clip.bottom;
 	Point pt = {(short) y, (short) x};
 	return PtInRgn(pt, p->clipRgn);
 }
@@ -431,7 +542,7 @@ static void pattern_pixel(struct QDPort *p, int x, int y, const QDPattern *pat, 
 	Boolean bit;
 	if (gPix) {
 		RGBColor c;
-		int kind = QDPixPatColor(gPix, x, y, &c, &bit);
+		int kind = QDPixPatColor(gPix, x - p->patternOrigin.h, y - p->patternOrigin.v, &c, &bit);
 		if (kind == 0)
 			return;
 		if (kind == 2) {
@@ -439,7 +550,7 @@ static void pattern_pixel(struct QDPort *p, int x, int y, const QDPattern *pat, 
 			return;
 		}
 	} else {
-		bit = pattern_bit(pat, x, y);
+		bit = pattern_bit(pat, x - p->patternOrigin.h, y - p->patternOrigin.v);
 	}
 	if (mode == hilite) {
 		if (bit)
@@ -452,7 +563,12 @@ static void pattern_pixel(struct QDPort *p, int x, int y, const QDPattern *pat, 
 		case 0: store(p, a, shift, bit ? fg : bg); break;
 		case 1: if (bit) store(p, a, shift, fg); break;
 		case 2:
-			if (bit) {
+			if (bit && p->pixMap.pixelSize <= 8) {
+				// an index is inverted as it is, whatever colors the table has: the same drawing a second time brings the picture back
+				// (observed on Mac OS X 10.14.4, i386; test: tests/src/qd_line_pen_modes.c)
+				p->changed = true;
+				a[0] ^= (uint8_t) (((1u << p->pixMap.pixelSize) - 1) << shift);
+			} else if (bit) {
 				RGBColor c = load(p, a, shift);
 				c.red = ~c.red; c.green = ~c.green; c.blue = ~c.blue;
 				store(p, a, shift, c);
@@ -464,19 +580,6 @@ static void pattern_pixel(struct QDPort *p, int x, int y, const QDPattern *pat, 
 
 // A source transfer mode given to PenMode draws as the pattern mode of the same operation.
 #define PENMODE(p) ((p)->penMode < kPatCopy ? ((p)->penMode & 7) + kPatCopy : (p)->penMode)
-
-// The rectangle a region is when it is one (a NULL region is the whole plane), for the fills that can go by rows.
-static Boolean region_as_rect(RgnHandle rgn, Rect *out)
-{
-	if (rgn == NULL) {
-		SetRect(out, -32767, -32767, 32767, 32767);
-		return true;
-	}
-	if (*rgn == NULL || (*rgn)->rgnSize != 10)
-		return false;
-	*out = (*rgn)->rgnBBox;
-	return true;
-}
 
 // A fill with a solid pattern (every row all ones or all zeros) that copies the pattern, in a port whose pixels are whole bytes and whose
 // visible and clip regions are rectangles: the pixel value is worked out once and written along each row. The same pixels as the
@@ -495,11 +598,7 @@ static Boolean fill_solid_rows(struct QDPort *p, const Rect *area, const QDPatte
 		return false;
 	if (!region_as_rect(p->visRgn, &vis))
 		return false;
-	if (p->clipRgn == NULL)
-		SetRect(&clip, -32767, -32767, 32767, 32767);
-	else if (p->clipIsRect)
-		clip = p->clipRect;
-	else if (!region_as_rect(p->clipRgn, &clip))
+	if (!region_as_rect(p->clipRgn, &clip))
 		return false;
 	if (!SectRect(area, &vis, &part) || !SectRect(&part, &clip, &part))
 		return true; // nothing of the fill is visible
@@ -539,8 +638,12 @@ static void fill_rect_pixels(struct QDPort *p, const Rect *r, const QDPattern *p
 
 static void fill_rect(struct QDPort *p, const Rect *r, const QDPattern *pat, short mode, RGBColor fg, RGBColor bg)
 {
+	Boolean portColors = !gPix && (mode & 3) != 2 && mode != hilite;
 	QDScreenDrawingBegin();
+	if (portColors)
+		QDPortColorsBegin(p);
 	fill_rect_pixels(p, r, pat, mode, fg, bg);
+	QDPortColorsEnd();
 	QDScreenDrawingEnd();
 }
 
@@ -609,8 +712,16 @@ void SetPenState(const PenState *s)
 	QDPixPatRelease(&p->penPix, &p->penPixOwned);
 }
 
-void RGBForeColor(const RGBColor *c) { struct QDPort *p = current(); if (p && c) { p->fgColor = *c; QDRecordColor(p, true, c); } }
-void RGBBackColor(const RGBColor *c) { struct QDPort *p = current(); if (p && c) { p->bkColor = *c; QDRecordColor(p, false, c); } }
+void RGBForeColor(const RGBColor *c) {
+	struct QDPort *p = current();
+	if (p && c) { p->fgColor = QDMatchRGBColor(*c); QDPortUpdateColorIndex(p, true); QDRecordColor(p, true, c); }
+}
+
+void RGBBackColor(const RGBColor *c) {
+	struct QDPort *p = current();
+	if (p && c) { p->bkColor = QDMatchRGBColor(*c); QDPortUpdateColorIndex(p, false); QDRecordColor(p, false, c); }
+}
+
 void GetForeColor(RGBColor *c) { struct QDPort *p = current(); if (p && c) *c = p->fgColor; }
 void GetBackColor(RGBColor *c) { struct QDPort *p = current(); if (p && c) *c = p->bkColor; }
 
@@ -634,13 +745,153 @@ static RGBColor classic(long color)
 // ones (yellow) that the nearest of black and white would make white.
 static RGBColor classic_for(const struct QDPort *p, long color)
 {
-	if (p->pixMap.pixelSize == 1 && color != 30)
-		return kRGBBlack;
+	if (p->pixMap.pixelSize == 1) {
+		if (p->colorBitSelected)
+			return ((UInt32) color & (1u << p->colrBit)) ? kRGBBlack : kRGBWhite;
+		if (color != 30)
+			return kRGBBlack;
+	}
 	return classic(color);
 }
 
-void ForeColor(long color) { struct QDPort *p = current(); if (p) { p->fgColor = classic_for(p, color); QDRecordColor(p, true, &p->fgColor); } }
-void BackColor(long color) { struct QDPort *p = current(); if (p) { p->bkColor = classic_for(p, color); QDRecordColor(p, false, &p->bkColor); } }
+// A basic graphics port keeps one of the eight color numbers where a color port keeps a pixel value (Imaging With QuickDraw,
+// "The GrafPort Record" and "The CGrafPort Record").
+static Boolean basic_port(const struct QDPort *p)
+{
+	return p->colorNumbers || p->grafPortLayout || !QDPortIsColor(p);
+}
+
+// The number of the one of the eight colors that is nearest to c
+static long nearest_classic_color(RGBColor c)
+{
+	static const long colors[] = { 33, 30, 69, 137, 205, 273, 341, 409 };
+	long best = 33;
+	uint64_t least = UINT64_MAX;
+	for (size_t i = 0; i < sizeof(colors) / sizeof(colors[0]); i++) {
+		RGBColor k = classic(colors[i]);
+		int64_t r = (int64_t) c.red - k.red, g = (int64_t) c.green - k.green, b = (int64_t) c.blue - k.blue;
+		uint64_t distance = (uint64_t) (r * r + g * g + b * b);
+		if (distance < least) { least = distance; best = colors[i]; }
+	}
+	return best;
+}
+
+// The pixel value of a color in the pixels of the port, as drawing stores it (store)
+static long pixel_value(const struct QDPort *p, RGBColor c)
+{
+	short depth = p->pixMap.pixelSize;
+	if (depth <= 8) {
+		unsigned mask = (1u << depth) - 1;
+		if (p->pixMap.pmTable && *p->pixMap.pmTable)
+			return ctab_nearest(p->pixMap.pmTable, c) & mask;
+		return depth < 8 ? gray_index(c, mask) : 0xFF - (luminance(c) >> 8);
+	}
+	if (depth == 16)
+		return ((c.red >> 11) << 10) | ((c.green >> 11) << 5) | (c.blue >> 11);
+	return ((long) (c.red >> 8) << 16) | ((c.green >> 8) << 8) | (c.blue >> 8);
+}
+
+void ColorBit(short whichBit)
+{
+	struct QDPort *p = current();
+	if (!p || whichBit < 0 || whichBit >= 32)
+		return;
+	p->colrBit = whichBit;
+	p->colorBitSelected = true;
+	if (basic_port(p) && p->pixMap.pixelSize == 1) {
+		p->fgColor = classic_for(p, p->fgColorIndex);
+		p->bkColor = classic_for(p, p->bkColorIndex);
+	}
+	QDCallerPortsPublish();
+}
+
+void GrafDevice(short device)
+{
+	struct QDPort *p = current();
+	if (p) {
+		p->portDevice = device;
+		QDCallerPortsPublish();
+	}
+}
+
+void QDSetPatternOrigin(Point origin)
+{
+	struct QDPort *p = current();
+	if (p)
+		p->patternOrigin = origin;
+}
+
+void QDGetPatternOrigin(Point *origin)
+{
+	struct QDPort *p = current();
+	if (p && origin)
+		*origin = p->patternOrigin;
+}
+
+void QDPortUpdateColorIndex(struct QDPort *p, Boolean fore)
+{
+	RGBColor c = fore ? p->fgColor : p->bkColor;
+	long value = basic_port(p) ? nearest_classic_color(c) : pixel_value(p, c);
+	if (fore)
+		p->fgColorIndex = p->fgMapped = value;
+	else
+		p->bkColorIndex = p->bkMapped = value;
+}
+
+// Color QuickDraw draws with the pixel values in the port's fgColor and bkColor fields; the RGB colors beside them are the
+// ones asked for (Inside Macintosh: Imaging With QuickDraw, "Color QuickDraw": RGBForeColor places the closest match in
+// fgColor, and that is the color used). A value there other than the one found for the RGB color was put there since, by the
+// program or for a palette entry, and is drawn as it is. Test: tests/src/qd_port_pixel_value.c
+void QDPortColorsBegin(struct QDPort *p)
+{
+	if (basic_port(p) || p->pixMap.pixelSize > 8 || (p->fgColorIndex == p->fgMapped && p->bkColorIndex == p->bkMapped))
+		return;
+	gPortPixels.port = p;
+	gPortPixels.fg = p->fgColor;
+	gPortPixels.bg = p->bkColor;
+	gPortPixels.fgValue = p->fgColorIndex != p->fgMapped ? p->fgColorIndex : -1;
+	gPortPixels.bkValue = p->bkColorIndex != p->bkMapped ? p->bkColorIndex : -1;
+}
+
+void QDPortColorsEnd(void)
+{
+	gPortPixels.port = NULL;
+}
+
+// An explicit or animated entry is drawn with its own number as the index, whatever colors the table holds at the moment
+// (Advanced Color Imaging, "Palette Manager").
+void QDPortUsePaletteIndex(Boolean fore, short entry)
+{
+	struct QDPort *p = current();
+	if (!p || basic_port(p) || p->pixMap.pixelSize > 8)
+		return;
+	long value = entry & ((1 << p->pixMap.pixelSize) - 1);
+	if (fore)
+		p->fgColorIndex = value;
+	else
+		p->bkColorIndex = value;
+}
+
+// A basic port keeps the number the program gave.
+static void set_classic_color(struct QDPort *p, Boolean fore, long color)
+{
+	RGBColor c = classic_for(p, color);
+	if (fore)
+		p->fgColor = c;
+	else
+		p->bkColor = c;
+	QDPortUpdateColorIndex(p, fore);
+	if (basic_port(p)) {
+		if (fore)
+			p->fgColorIndex = color;
+		else
+			p->bkColorIndex = color;
+	}
+	QDRecordColor(p, fore, &c);
+}
+
+void ForeColor(long color) { struct QDPort *p = current(); if (p) set_classic_color(p, true, color); }
+void BackColor(long color) { struct QDPort *p = current(); if (p) set_classic_color(p, false, color); }
 
 // ---------------------------------------------------------------- text state
 
@@ -662,8 +913,6 @@ void ClipRect(const Rect *r)
 	if (p->clipRgn == NULL)
 		p->clipRgn = NewRgn();
 	RectRgn(p->clipRgn, r);
-	p->clipIsRect = true;
-	p->clipRect = *r;
 }
 
 void QDPortSetClip(struct QDPort *p, RgnHandle rgn)
@@ -671,13 +920,6 @@ void QDPortSetClip(struct QDPort *p, RgnHandle rgn)
 	if (p->clipRgn == NULL)
 		p->clipRgn = NewRgn();
 	CopyRgn(rgn, p->clipRgn);
-	Rect b;
-	GetRegionBounds(rgn, &b);
-	RgnHandle probe = NewRgn();
-	RectRgn(probe, &b);
-	p->clipIsRect = EqualRgn(probe, rgn);
-	DisposeRgn(probe);
-	p->clipRect = b;
 }
 
 void SetClip(RgnHandle rgn)
@@ -720,7 +962,7 @@ static void std_rect(struct QDPort *p, int verb, const Rect *r)
 	// QUIRK: while a region is being defined only the frame calls contribute an outline; paint, erase, invert and fill
 	// neither contribute nor draw. Observed black-box on Mac OS X 10.14.4 (i386, tier 2).
 	// Test: tests/src/qd_region_define.c (quirk_only_frames_define_regions)
-	if (p->rgnDef) { if (verb == kVerbFrame) QDRgnDefRect(p, r); return; }
+	if (p->rgnSave) { if (verb == kVerbFrame) QDRgnDefRect(p, r); return; }
 	if (QDStdDrawingHidden(p)) return;
 	switch (verb) {
 		case kVerbFrame: {
@@ -766,49 +1008,73 @@ void InvertRect(const Rect *r) { rect_entry(kVerbInvert, r, NULL); }
 void FillRect(const Rect *r, const QDPattern *pat) { rect_entry(kVerbFill, r, pat); }
 void FrameRect(const Rect *r) { rect_entry(kVerbFrame, r, NULL); }
 
-void MoveTo(short h, short v) { struct QDPort *p = current(); if (p) { if (p->rgnDef) QDRgnDefMove(p); p->penLoc.h = h; p->penLoc.v = v; } }
-void Move(short dh, short dv) { struct QDPort *p = current(); if (p) { if (p->rgnDef) QDRgnDefMove(p); p->penLoc.h += dh; p->penLoc.v += dv; } }
+void MoveTo(short h, short v) { struct QDPort *p = current(); if (p) { if (p->rgnSave) QDRgnDefMove(p); p->penLoc.h = h; p->penLoc.v = v; } }
+void Move(short dh, short dv) { struct QDPort *p = current(); if (p) { if (p->rgnSave) QDRgnDefMove(p); p->penLoc.h += dh; p->penLoc.v += dv; } }
 
-// The pen rectangle hangs below and to the right of each pixel of a line (which pixels: QDLines.c).
-static void pen_pixel(struct QDPort *p, int x, int y)
+// The first and the last pixel on each row of a line that goes down from (x0, y0). False without memory.
+static Boolean line_rows(int x0, int y0, int x1, int y1, int *left, int *right)
 {
-	Rect pen;
-	SetRect(&pen, (short) x, (short) y, (short) (x + p->penSize.h), (short) (y + p->penSize.v));
-	pen_fill_rect(p, &pen);
-}
-
-static void draw_line(struct QDPort *p, int x0, int y0, int x1, int y1)
-{
-	int dx = x1 - x0, dy = y1 - y0, ax = abs(dx), ay = abs(dy);
-	Boolean steep = ay > ax;
-	int major = steep ? ay : ax, minor = steep ? ax : ay;
-	if (major == 0) {
-		pen_pixel(p, x0, y0);
-		return;
-	}
-	// The line is worked out from its end with the smaller minor coordinate.
-	int minorDelta = steep ? dx : dy;
-	if (minorDelta < 0) {
-		int t = x0; x0 = x1; x1 = t;
-		t = y0; y0 = y1; y1 = t;
-		dx = -dx;
-		dy = -dy;
-	}
-	Boolean majorGrows = steep ? dy > 0 : dx > 0;
+	int dx = x1 - x0, dy = y1 - y0, ax = abs(dx);
+	Boolean steep = dy > ax;
+	int major = steep ? dy : ax, minor = steep ? ax : dy;
 	int stackOffsets[256];
 	int *offsets = major < 256 ? stackOffsets : malloc((size_t) (major + 1) * sizeof(int));
 	if (!offsets)
-		return;
-	QDLineMinorOffsets(major, minor, steep, majorGrows, offsets);
+		return false;
+	// The line is worked out from its end with the smaller minor coordinate.
+	QDLineMinorOffsets(major, minor, steep, steep ? dx >= 0 : dx > 0, offsets);
+	for (int row = 0; row <= dy; row++) {
+		left[row] = INT_MAX;
+		right[row] = INT_MIN;
+	}
 	for (int i = 0; i <= major; i++) {
-		int along = majorGrows ? i : -i;
-		if (steep)
-			pen_pixel(p, x0 + offsets[i], y0 + along);
-		else
-			pen_pixel(p, x0 + along, y0 + offsets[i]);
+		int row = steep ? (dx >= 0 ? i : dy - i) : offsets[i];
+		int x = steep ? (dx >= 0 ? x0 : x1) + offsets[i] : x0 + (dx > 0 ? i : -i);
+		if (x < left[row])
+			left[row] = x;
+		if (x > right[row])
+			right[row] = x;
 	}
 	if (offsets != stackOffsets)
 		free(offsets);
+	return true;
+}
+
+// A line covers every pixel that the pen touches on its way, and each of them is drawn once, however often the pen passes over it: a mode
+// like patXor shows the difference (observed on Mac OS X 10.14.4, i386; test: tests/src/qd_line_pen_modes.c). The pen
+// rectangle hangs below and to the right of each pixel of the line (which pixels: QDLines.c). These go one step at a time on both axes
+// and never turn back, so the area has one run of pixels on each row, which is what is painted.
+static void draw_line(struct QDPort *p, int x0, int y0, int x1, int y1)
+{
+	if (y1 < y0) {
+		int t = x0; x0 = x1; x1 = t;
+		t = y0; y0 = y1; y1 = t;
+	}
+	int lineRows = y1 - y0 + 1, penWidth = p->penSize.h, penHeight = p->penSize.v;
+	int stackEdges[512];
+	int *left = lineRows <= 256 ? stackEdges : malloc((size_t) lineRows * 2 * sizeof(int)), *right = left + lineRows;
+	if (!left)
+		return;
+	if (line_rows(x0, y0, x1, y1, left, right)) {
+		Rect run = {0, 0, 0, 0};
+		for (int row = 0; row < lineRows + penHeight - 1; row++) {
+			// the rows of the line whose pen rectangles reach this one
+			int first = row < penHeight ? 0 : row - penHeight + 1, last = row < lineRows ? row : lineRows - 1;
+			int runLeft = left[first] < left[last] ? left[first] : left[last];
+			int runRight = (right[first] > right[last] ? right[first] : right[last]) + penWidth;
+			short top = (short) (y0 + row);
+			if (run.bottom == top && run.left == (short) runLeft && run.right == (short) runRight && row > 0) {
+				run.bottom++;
+				continue;
+			}
+			if (row > 0)
+				pen_fill_rect(p, &run);
+			SetRect(&run, (short) runLeft, top, (short) runRight, (short) (top + 1));
+		}
+		pen_fill_rect(p, &run);
+	}
+	if (left != stackEdges)
+		free(left);
 }
 
 static void std_line_pixels(struct QDPort *p, short h, short v)
@@ -817,9 +1083,9 @@ static void std_line_pixels(struct QDPort *p, short h, short v)
 	p->penLoc.h = h;
 	p->penLoc.v = v;
 	Point from = {(short) y0, (short) x0}, to = {v, h};
-	if (p->polyDef)
+	if (p->polySave)
 		QDPolyDefLine(p, from, to);
-	if (p->rgnDef) {
+	if (p->rgnSave) {
 		QDRgnDefLine(p, from, to);
 		return;
 	}
@@ -859,12 +1125,15 @@ static void fill_region(struct QDPort *p, RgnHandle rgn, const QDPattern *pat, s
 	Rect b, area;
 	GetRegionBounds(rgn, &b);
 	if (!SectRect(&b, &p->pixMap.bounds, &area)) return;
+	if (!gPix && (mode & 3) != 2 && mode != hilite)
+		QDPortColorsBegin(p);
 	for (int y = area.top; y < area.bottom; y++)
 		for (int x = area.left; x < area.right; x++) {
 			Point pt = {(short) y, (short) x};
 			if (PtInRgn(pt, rgn))
 				pattern_pixel(p, x, y, pat, mode, fg, bg);
 		}
+	QDPortColorsEnd();
 }
 
 static void pen_fill_region(struct QDPort *p, RgnHandle rgn) { gPix = p->penPix; fill_region(p, rgn, &p->penPat, PENMODE(p), p->fgColor, p->bkColor); gPix = NULL; }
@@ -874,7 +1143,7 @@ static void fill_fill_region(struct QDPort *p, RgnHandle rgn) { gPix = p->fillPi
 static void std_rgn_pixels(struct QDPort *p, int verb, RgnHandle rgn)
 {
 	if (!rgn) return;
-	if (p->rgnDef) { if (verb == kVerbFrame) QDRgnDefRgn(p, rgn); return; }
+	if (p->rgnSave) { if (verb == kVerbFrame) QDRgnDefRgn(p, rgn); return; }
 	if (QDStdDrawingHidden(p)) return;
 	if (*rgn != NULL) {
 		Rect box = (*rgn)->rgnBBox;
@@ -977,28 +1246,31 @@ static void scroll_rect(const Rect *r, short dh, short dv, RgnHandle updateRgn)
 	Rect area;
 	if (!SectRect(r, &p->pixMap.bounds, &area)) return;
 	QDPortTakeScreenWrites(p, &area);
-	Rect moved = area, source;
-	OffsetRect(&moved, dh, dv);
-	Boolean any = SectRect(&moved, &area, &moved);
-	RgnHandle all = NewRgn(), part = NewRgn(), own = updateRgn ? NULL : NewRgn();
+	// What is scrolled is the rectangle inside the visible and the clip region (Inside Macintosh: Imaging With QuickDraw, "ScrollRect"): no
+	// pixel from outside that area comes in, and the part of the area that none of its own pixels moves to is erased.
+	RgnHandle all = NewRgn(), moved = NewRgn(), own = updateRgn ? NULL : NewRgn();
 	RgnHandle uncovered = updateRgn ? updateRgn : own;
-	if (!all || !part || !uncovered) {
+	if (!all || !moved || !uncovered) {
 		gQDError = cNoMemErr;
 	} else {
 		RectRgn(all, &area);
-		if (any) {
-			RectRgn(part, &moved);
-			DiffRgn(all, part, uncovered);
-			source = moved;
-			OffsetRect(&source, (short) -dh, (short) -dv);
-			CopyBits((const BitMap *) &p->pixMap, (const BitMap *) &p->pixMap, &source, &moved, 0, NULL);
-		} else {
-			CopyRgn(all, uncovered);
+		SectRgn(all, p->visRgn, all);
+		SectRgn(all, p->clipRgn, all);
+		CopyRgn(all, moved);
+		OffsetRgn(moved, dh, dv);
+		SectRgn(all, moved, moved);
+		if (!EmptyRgn(moved)) {
+			Rect to, from;
+			GetRegionBounds(moved, &to);
+			from = to;
+			OffsetRect(&from, (short) -dh, (short) -dv);
+			CopyBits((const BitMap *) &p->pixMap, (const BitMap *) &p->pixMap, &from, &to, 0, moved);
 		}
+		DiffRgn(all, moved, uncovered);
 		EraseRgn(uncovered);
 	}
 	if (all) DisposeRgn(all);
-	if (part) DisposeRgn(part);
+	if (moved) DisposeRgn(moved);
 	if (own) DisposeRgn(own);
 }
 
@@ -1034,13 +1306,9 @@ void QDPortPlotArea(struct QDPort *p, int left, int top, int width, int height, 
 		if (!regions[i])
 			continue;
 		Rect r;
-		if (i == 1 && p->clipIsRect)
-			r = p->clipRect;
-		else {
-			GetRegionBounds(regions[i], &r);
-			if (!IsRegionRectangular(regions[i]))
-				shaped[i] = regions[i];
-		}
+		GetRegionBounds(regions[i], &r);
+		if (!IsRegionRectangular(regions[i]))
+			shaped[i] = regions[i];
 		if (r.left > x0) x0 = r.left;
 		if (r.right < x1) x1 = r.right;
 		if (r.top > y0) y0 = r.top;
@@ -1136,16 +1404,23 @@ QDPattern *GetQDGlobalsLightGray(QDPattern *pat) { if (pat) *pat = kLtGray; retu
 QDPattern *GetQDGlobalsDarkGray(QDPattern *pat) { if (pat) *pat = kDkGray; return pat; }
 
 // The standard arrow cursor ('CURS' 0 data, hot spot at 1,1).
-struct Cursor *GetQDGlobalsArrow(struct Cursor *arrow)
-{
-	static const struct Cursor kArrow = {
+static struct Cursor gArrow = {
 		{0x0000, 0x4000, 0x6000, 0x7000, 0x7800, 0x7C00, 0x7E00, 0x7F00,
 		 0x7F80, 0x7C00, 0x6C00, 0x4600, 0x0600, 0x0300, 0x0300, 0x0000},
 		{(SInt16) 0xC000, (SInt16) 0xE000, (SInt16) 0xF000, (SInt16) 0xF800, (SInt16) 0xFC00, (SInt16) 0xFE00, (SInt16) 0xFF00, (SInt16) 0xFF80,
 		 (SInt16) 0xFFC0, (SInt16) 0xFFE0, (SInt16) 0xFE00, (SInt16) 0xEF00, (SInt16) 0xCF00, (SInt16) 0x8780, 0x0780, 0x0380},
 		{1, 1}};
-	if (arrow) *arrow = kArrow;
+
+struct Cursor *GetQDGlobalsArrow(struct Cursor *arrow)
+{
+	if (arrow) *arrow = gArrow;
 	return arrow;
+}
+
+void SetQDGlobalsArrow(const Cursor *arrow)
+{
+	if (arrow)
+		gArrow = *arrow;
 }
 
 // The screen as the BitMap of classic QuickDraw, qd.screenBits: its bounds, and when the main device has pixels in memory (a
@@ -1207,7 +1482,7 @@ static Boolean copy_mode_supported(short mode)
 	switch (mode & ~kDitherCopy) {
 		case kSrcCopy: case kSrcOr: case kSrcXor: case kSrcBic: case kNotSrcCopy:
 		case kNotSrcOr: case kNotSrcXor: case kNotSrcBic:
-		case kTransparent: case kAddOver:
+		case kTransparent: case kAddOver: case customXFer:
 			return true;
 		default:
 			return false;
@@ -1288,22 +1563,34 @@ static void surf_put(struct QDPort *p, int x, int y, RGBColor c)
 		store(p, a, shift, c);
 }
 
-// The source color for the destination pixel x, y of a copy that scales the source rectangle sw by sh to dw by dh. An axis
+// The source pixels of one destination column or row of a copy that scales s pixels to d: the nearest one, and the box
+// from..to that its color comes from. Made once per column and row: 64-bit divisions are slow on 32-bit PowerPC.
+struct Step {
+	int nearest, from, to;
+};
+
+static struct Step scale_step(int i, int s, int d, Boolean average)
+{
+	struct Step a;
+	a.nearest = a.from = (int) ((int64_t) i * s / d);
+	a.to = a.from + 1;
+	if (average && s > d) {
+		a.from = (int) ((2 * (int64_t) i * s + d) / (2 * d));
+		a.to = (int) ((2 * ((int64_t) i + 1) * s + d) / (2 * d));
+	}
+	return a;
+}
+
+// The source color for a destination pixel of a copy that scales the source rectangle sw by sh to dw by dh. An axis
 // that is enlarged takes the nearest source pixel. An axis that is shrunk averages the box of source pixels from
 // round(x * sw / dw) to round((x + 1) * sw / dw), each channel on its own and rounding down, for sources of 16 and 32 bits
 // per pixel.
 // QUIRK: QuickDraw averages when it shrinks (documented only as "scaling"); 8 to 4, 8 to 2, 8 to 3 and 6 to 4 pixel
 // shrinks and the one-axis shrinks were observed on Mac OS X 10.14.4 (tier 2), probe pc1.c. The indexed and one-bit
 // sources were not probed and keep taking the nearest pixel. Test: tests/src/qd_copybits_shrink.c
-static Boolean sample_source(struct QDPort *rs, const Rect *srcRect, int sw, int sh, int dw, int dh, int x, int y, RGBColor *c)
+static Boolean sample_source(struct QDPort *rs, const Rect *srcRect, const struct Step *col, const struct Step *row, RGBColor *c)
 {
-	int x0 = (int) ((int64_t) x * sw / dw), x1 = x0 + 1, y0 = (int) ((int64_t) y * sh / dh), y1 = y0 + 1;
-	if (rs->pixMap.pixelSize >= 16) {
-		if (sw > dw) { x0 = (int) ((2 * (int64_t) x * sw + dw) / (2 * dw)); x1 = (int) ((2 * ((int64_t) x + 1) * sw + dw) / (2 * dw)); }
-		if (sh > dh) { y0 = (int) ((2 * (int64_t) y * sh + dh) / (2 * dh)); y1 = (int) ((2 * ((int64_t) y + 1) * sh + dh) / (2 * dh)); }
-	}
-	if (x1 <= x0) x1 = x0 + 1;
-	if (y1 <= y0) y1 = y0 + 1;
+	int x0 = col->from, x1 = col->to, y0 = row->from, y1 = row->to;
 	if (x1 == x0 + 1 && y1 == y0 + 1)
 		return surf_get(rs, srcRect->left + x0, srcRect->top + y0, c);
 	unsigned long r = 0, g = 0, b = 0, n = 0;
@@ -1381,6 +1668,341 @@ static Boolean direct_boolean_modes(const struct QDPort *s, const struct QDPort 
 	return !plain && s->pixMap.pixelSize >= 16 && d->pixMap.pixelSize >= 16 && fg.red == 0 && fg.green == 0 && fg.blue == 0 && is_white(bg);
 }
 
+// QUIRK: with indexed pixels in both maps and the default colors, the Boolean source modes combine the pixel values bit by bit, after the
+// color of the source pixel was translated to the destination's color table: srcOr gives source OR destination, srcXor their XOR, srcBic
+// destination AND NOT source, and the not variants the same with the inverted source value. So a program that clears the shape of a sprite with
+// srcBic (value 0, white) and then adds the sprite with srcOr gets the colors of the sprite. Imaging With QuickDraw describes the modes for
+// black and white and speaks of "weighted portions" for other colors. Observed on Mac OS X 10.14.4 (i386, tier 2) between two 8-bit
+// worlds, with one color table and with a source table in another order. GUESS: 2 and 4 bits are the same. Other foreground and background
+// colors keep the mask behavior. Test: tests/src/qd_copybits_boolean_indexed.c
+static Boolean indexed_boolean_modes(const struct QDPort *s, const struct QDPort *d, Boolean plain, RGBColor fg, RGBColor bg)
+{
+	return !plain && s->pixMap.pixelSize <= 8 && d->pixMap.pixelSize <= 8 && s->pixMap.pixelSize > 1 && d->pixMap.pixelSize > 1
+		&& s->pixMap.pmTable && *s->pixMap.pmTable && d->pixMap.pmTable && *d->pixMap.pmTable
+		&& fg.red == 0 && fg.green == 0 && fg.blue == 0 && is_white(bg);
+}
+
+static uint8_t boolean_value(short mode, unsigned source, unsigned destination)
+{
+	switch (mode) {
+		case kSrcOr: return (uint8_t) (source | destination);
+		case kSrcXor: return (uint8_t) (source ^ destination);
+		case kSrcBic: return (uint8_t) (~source & destination);
+		case kNotSrcOr: return (uint8_t) (~source | destination);
+		case kNotSrcXor: return (uint8_t) (~source ^ destination);
+		default: return (uint8_t) (source & destination); // kNotSrcBic
+	}
+}
+
+// Narrows *r to what it has in common with b.
+static void narrow(Rect *r, const Rect *b)
+{
+	if (r->left < b->left) r->left = b->left;
+	if (r->top < b->top) r->top = b->top;
+	if (r->right > b->right) r->right = b->right;
+	if (r->bottom > b->bottom) r->bottom = b->bottom;
+}
+
+// The common copy, a row at a time: an unscaled copy of pixel values that need no conversion (direct pixels of one format, or
+// indexes of one color table), where everything that clips it is a rectangle. Returns false, with nothing written, for any
+// other copy. The pixels written are the ones the general loop of copy_pixels writes. (dx, dy) is the source coordinate
+// minus the destination coordinate.
+static Boolean copy_rows(struct QDPort *s, struct QDPort *d, const Rect *dstRect, int dx, int dy, Boolean indexes,
+		RgnHandle maskRgn, Boolean useClip)
+{
+	int size = d->pixMap.pixelSize;
+	if (s->pixMap.pixelSize != size
+			|| !(indexes || ((size == 16 || size == 32) && s->pixMap.pixelFormat == d->pixMap.pixelFormat)))
+		return false;
+	RgnHandle regions[3] = { maskRgn, useClip ? d->visRgn : NULL, useClip ? d->clipRgn : NULL };
+	Rect r = *dstRect, bounds;
+	for (int i = 0; i < 3; i++) {
+		if (!regions[i])
+			continue;
+		if (IsRegionRectangular(regions[i]))
+			narrow(&r, GetRegionBounds(regions[i], &bounds));
+		else
+			return false;
+	}
+	narrow(&r, &d->pixMap.bounds);
+	const Rect *sb = &s->pixMap.bounds;
+	int left = r.left, right = r.right, top = r.top, bottom = r.bottom;
+	if (left < sb->left - dx) left = sb->left - dx;
+	if (right > sb->right - dx) right = sb->right - dx;
+	if (top < sb->top - dy) top = sb->top - dy;
+	if (bottom > sb->bottom - dy) bottom = sb->bottom - dy;
+	if (left >= right)
+		return true;
+	// the unused bit of a 16-bit pixel is written as 0, as the general loop does
+	int unused = d->pixMap.pixelFormat == 0x4C353535 ? 1 : 0;
+	size_t length = (size_t) (right - left) * (size_t) (size / 8);
+	for (int y = top; y < bottom; y++) {
+		int shift;
+		uint8_t *to = pixel_at(d, left, y, &shift), *from = pixel_at(s, left + dx, y + dy, &shift);
+		if (!to || !from)
+			continue;
+		memcpy(to, from, length);
+		if (size == 16)
+			for (size_t i = (size_t) unused; i < length; i += 2)
+				to[i] &= 0x7F;
+	}
+	return true;
+}
+
+OSErr GetPortCustomXFerProc(CGrafPtr port, CustomXFerProcPtr *proc, UInt32 *flags, UInt32 *refCon)
+{
+	struct QDPort *p = PORT_FROM(port);
+	if (!p || !QDPortIsLive(p) || (!proc && !flags && !refCon))
+		return paramErr;
+	if (proc)
+		*proc = p->customXFer;
+	if (flags)
+		*flags = p->customXFerFlags;
+	if (refCon)
+		*refCon = p->customXFerRefCon;
+	return noErr;
+}
+
+OSErr SetPortCustomXFerProc(CGrafPtr port, CustomXFerProcPtr proc, UInt32 flags, UInt32 refCon)
+{
+	struct QDPort *p = PORT_FROM(port);
+	if (!p || !QDPortIsLive(p) || (flags & ~(kXFer1PixelAtATime | kXFerConvertPixelToRGB32)))
+		return paramErr;
+	p->customXFer = proc;
+	p->customXFerFlags = flags;
+	p->customXFerRefCon = refCon;
+	return noErr;
+}
+
+static void copyRawPixel(uint8_t *dst, int dstShift, const uint8_t *src, int srcShift, unsigned depth)
+{
+	if (depth >= 8) {
+		memcpy(dst, src, depth / 8);
+	} else {
+		unsigned mask = (1u << depth) - 1;
+		*dst = (uint8_t) ((*dst & ~(mask << dstShift)) | (((*src >> srcShift) & mask) << dstShift));
+	}
+}
+
+struct OpaqueQDRegionBitsRef {
+	struct OpaqueQDRegionBitsRef *next;
+	Rect bounds;
+	Rect regionBounds;
+	short depth;
+	OSType pixelFormat;
+	uint32_t *pixels;
+	uint8_t *present;
+};
+
+static pthread_mutex_t gSavedBitsLock = PTHREAD_MUTEX_INITIALIZER;
+static QDRegionBitsRef gSavedBits;
+
+QDRegionBitsRef QDSaveRegionBits(RgnHandle region)
+{
+	struct QDPort *p = current();
+	if (!p || !IsValidRgnHandle(region)) {
+		gQDError = paramErr;
+		return NULL;
+	}
+
+	QDRegionBitsRef saved = calloc(1, sizeof(*saved));
+	if (!saved) {
+		gQDError = memFullErr;
+		return NULL;
+	}
+	GetRegionBounds(region, &saved->regionBounds);
+	saved->depth = p->pixMap.pixelSize;
+	saved->pixelFormat = p->pixMap.pixelFormat;
+	if (SectRect(&saved->regionBounds, &p->pixMap.bounds, &saved->bounds)) {
+		size_t width = saved->bounds.right - saved->bounds.left;
+		size_t height = saved->bounds.bottom - saved->bounds.top;
+		if (width > SIZE_MAX / sizeof(*saved->pixels) / height)
+			goto noMemory;
+		saved->pixels = calloc(width * height, sizeof(*saved->pixels));
+		saved->present = calloc(width * height, sizeof(*saved->present));
+		if (!saved->pixels || !saved->present)
+			goto noMemory;
+
+		QDPortTakeScreenWrites(p, &saved->bounds);
+		for (int y = saved->bounds.top; y < saved->bounds.bottom; y++)
+			for (int x = saved->bounds.left; x < saved->bounds.right; x++) {
+				Point point = { (short) y, (short) x };
+				if (PtInRgn(point, region)) {
+					size_t index = (size_t) (y - saved->bounds.top) * width + (x - saved->bounds.left);
+					int shift;
+					uint8_t *source = pixel_at(p, x, y, &shift);
+					copyRawPixel((uint8_t *) &saved->pixels[index], 0, source, shift, saved->depth);
+					saved->present[index] = 1;
+				}
+			}
+	}
+	pthread_mutex_lock(&gSavedBitsLock);
+	saved->next = gSavedBits;
+	gSavedBits = saved;
+	pthread_mutex_unlock(&gSavedBitsLock);
+	gQDError = noErr;
+	return saved;
+
+noMemory:
+	free(saved->present);
+	free(saved->pixels);
+	free(saved);
+	gQDError = memFullErr;
+	return NULL;
+}
+
+// Search by pointer identity before touching a snapshot passed to the API.
+static QDRegionBitsRef *findSavedBits(QDRegionBitsRef saved)
+{
+	QDRegionBitsRef *link = &gSavedBits;
+	while (*link && *link != saved)
+		link = &(*link)->next;
+	return link;
+}
+
+OSStatus QDRestoreRegionBits(RgnHandle region, QDRegionBitsRef regionBits)
+{
+	struct QDPort *p = current();
+	if (!p || !regionBits || !IsValidRgnHandle(region))
+		return paramErr;
+	Rect bounds;
+	GetRegionBounds(region, &bounds);
+
+	QDScreenDrawingBegin();
+	pthread_mutex_lock(&gSavedBitsLock);
+	QDRegionBitsRef saved = *findSavedBits(regionBits);
+	if (!saved || saved->depth != p->pixMap.pixelSize || saved->pixelFormat != p->pixMap.pixelFormat) {
+		pthread_mutex_unlock(&gSavedBitsLock);
+		QDScreenDrawingEnd();
+		return paramErr;
+	}
+
+	// GUESS: align a moved restore region with the saved region by its bounding-box origin.
+	int dh = bounds.left - saved->regionBounds.left, dv = bounds.top - saved->regionBounds.top;
+	size_t width = saved->bounds.right - saved->bounds.left;
+	QDPortTakeScreenWrites(p, &bounds);
+	for (int y = saved->bounds.top; y < saved->bounds.bottom; y++)
+		for (int x = saved->bounds.left; x < saved->bounds.right; x++) {
+			size_t index = (size_t) (y - saved->bounds.top) * width + (x - saved->bounds.left);
+			int dx = x + dh, dy = y + dv;
+			if (!saved->present[index] || dx < bounds.left || dx >= bounds.right ||
+					dy < bounds.top || dy >= bounds.bottom)
+				continue;
+			Point point = { (short) dy, (short) dx };
+			if (!PtInRgn(point, region) || !clipped_in(p, dx, dy))
+				continue;
+			int shift;
+			uint8_t *destination = pixel_at(p, dx, dy, &shift);
+			if (destination)
+				copyRawPixel(destination, shift, (const uint8_t *) &saved->pixels[index], 0, saved->depth);
+		}
+	// QUIRK: restoring disposes of the saved bits (on Mac OS X 10.14.4 a second restore or a dispose of them
+	// crashes). Here such a call gets paramErr. Test: graphics_carbon_legacy.
+	*findSavedBits(saved) = saved->next;
+	pthread_mutex_unlock(&gSavedBitsLock);
+	free(saved->present);
+	free(saved->pixels);
+	free(saved);
+	QDScreenDrawingEnd();
+	return noErr;
+}
+
+OSStatus QDDisposeRegionBits(QDRegionBitsRef regionBits)
+{
+	if (!regionBits)
+		return paramErr;
+	pthread_mutex_lock(&gSavedBitsLock);
+	QDRegionBitsRef *link = findSavedBits(regionBits);
+	QDRegionBitsRef saved = *link;
+	if (saved)
+		*link = saved->next;
+	pthread_mutex_unlock(&gSavedBitsLock);
+	if (!saved)
+		return paramErr;
+	free(saved->present);
+	free(saved->pixels);
+	free(saved);
+	return noErr;
+}
+
+static uint8_t *packedPixel(uint8_t *row, unsigned index, unsigned depth, int *shift)
+{
+	unsigned bit = index * depth;
+	*shift = depth < 8 ? 8 - depth - (bit & 7) : 0;
+	return row + bit / 8;
+}
+
+static void callCustomXFer(struct QDPort *d, const Rect *bounds, int x, int y, const RGBColor *source,
+		unsigned count, uint8_t *pixels, size_t bufferSize)
+{
+	unsigned depth = d->pixMap.pixelSize;
+	Boolean packedRGB = (d->customXFerFlags & kXFerConvertPixelToRGB32) != 0;
+	struct QDPort converted = {0};
+	converted.pixMap = d->pixMap;
+	if (packedRGB) {
+		converted.pixMap.pixelSize = 32;
+		converted.pixMap.pixelFormat = 'ARGB';
+	}
+	unsigned transferDepth = converted.pixMap.pixelSize;
+	uint8_t *dest = pixels + bufferSize, *result = dest + bufferSize;
+	memset(pixels, 0, bufferSize * 3);
+	for (unsigned i = 0; i < count; i++) {
+		int shift, nativeShift;
+		uint8_t *native = pixel_at(d, x + (int) i, y, &nativeShift);
+		uint8_t *input = packedPixel(pixels, i, transferDepth, &shift);
+		store(&converted, input, shift, source[i]);
+		uint8_t *old = packedPixel(dest, i, transferDepth, &shift);
+		if (packedRGB)
+			store(&converted, old, shift, load(d, native, nativeShift));
+		else
+			copyRawPixel(old, shift, native, nativeShift, depth);
+	}
+	memcpy(result, dest, bufferSize);
+	// GUESS: initialize the result with the destination so a callback can leave an individual pixel unchanged.
+	CustomXFerRec info = { 0, pixels, dest, result, d->customXFerRefCon, transferDepth, count,
+		{ (short) y, (short) x }, *bounds };
+	_MixedModeCallableProc(d->customXFer)(&info);
+	for (unsigned i = 0; i < count; i++) {
+		int shift, nativeShift;
+		uint8_t *native = pixel_at(d, x + (int) i, y, &nativeShift);
+		uint8_t *output = packedPixel(result, i, transferDepth, &shift);
+		if (packedRGB)
+			store(d, native, nativeShift, load(&converted, output, shift));
+		else
+			copyRawPixel(native, nativeShift, output, shift, depth);
+	}
+}
+
+// The pixel values of a map whose color table names palette entries, for a copy into a port with a palette
+struct PaletteLink { RGBColor color; short index; Boolean linked; };
+
+enum { kQDColorTablePalette = 0x4000 };	// ctFlags: the value fields of the table are palette entries
+
+static short screen_depth(void)
+{
+	GDHandle gd = GetMainDevice();
+	return gd && *gd && (*gd)->gdPMap && *(*gd)->gdPMap ? (*(*gd)->gdPMap)->pixelSize : 0;
+}
+
+// A color table with bit 14 of ctFlags set is a table of palette entries: the position in the table is the pixel value and the value
+// field names the entry of the palette of the port that is drawn into. A pixel of an animated or explicit entry gets the entry's own
+// index of the screen, so that AnimatePalette and AnimateEntry change what a program composed off the screen and copied; any other
+// entry gives its color (Apple's "develop", January 1990, "All About the Palette Manager", and Winter 1991, "Palette Manager Animation";
+// Inside Macintosh volume VI, chapter 20). Returns NULL when the copy is an ordinary one.
+// GUESS: a port without a palette, and an entry that its palette does not have, take the colors of the table itself.
+static struct PaletteLink *palette_link(const struct QDPort *s, struct QDPort *d)
+{
+	CTabHandle table = s->pixMap.pmTable;
+	if (s->pixMap.pixelSize > 8 || !table || !*table || !((*table)->ctFlags & kQDColorTablePalette) || !GetPalette((WindowRef) d))
+		return NULL;
+	struct PaletteLink *link = calloc(256, sizeof(*link));
+	if (!link)
+		return NULL;
+	for (unsigned i = 0; i < 256 && i <= (unsigned) (*table)->ctSize; i++)
+		link[i].linked = QDPaletteLinkedEntry((GrafPtr) d, (unsigned) (uint16_t) (*table)->ctTable[i].value, &link[i].color, &link[i].index);
+	return link;
+}
+
 // The copy: pixels of the source rectangle, scaled to the destination rectangle by taking the nearest source pixel,
 // in the transfer mode, where the region contains the pixel (in destination coordinates) and, when there is a mask, where the
 // mask does (CopyMask) or in proportion to it (CopyDeepMask). The mask is sampled over the destination rectangle the
@@ -1398,8 +2020,17 @@ static void copy_pixels(const BitMap *srcBits, const BitMap *dstBits, const Rect
 	struct QDPort covered;
 	PixMap screen;
 	gQDError = noErr;
-	if (!maskBits && QDPortFromPixMap(srcBits) && QDPortFromPixMap(dstBits))
-		QDRecordCopyBits(s, d, srcRect, dstRect, mode);
+	// A picture records a copy into the bits of its port (Inside Macintosh: Imaging With QuickDraw, "StdBits"), from any
+	// bit image. A program may name those bits by a BitMap record of its own, so the current port is matched by where its
+	// pixels are. CopyMask and CopyDeepMask are not recorded.
+	if (!maskBits) {
+		struct QDPort *c = current();
+		if (c && d != c && d->pixMap.baseAddr == c->pixMap.baseAddr && d->pixMap.bounds.left == c->pixMap.bounds.left
+				&& d->pixMap.bounds.top == c->pixMap.bounds.top)
+			QDRecordCopyBits(s, c, srcRect, dstRect, mode);
+		else if (QDPortFromPixMap(dstBits))
+			QDRecordCopyBits(s, d, srcRect, dstRect, mode);
+	}
 	// QUIRK: in the classic environment a hidden pen (HidePen) does not suppress a bit-image transfer. The QuickDraw reference only
 	// says that the pen does not draw while pnVis is negative, and CopyBits does not draw with the pen, so this is the reading
 	// of the documentation that leaves the transfer alone. Mac OS X does suppress it (observed black-box on 10.14.4, tier 2,
@@ -1436,31 +2067,114 @@ static void copy_pixels(const BitMap *srcBits, const BitMap *dstBits, const Rect
 	RGBColor fg = kRGBBlack, bg = kRGBWhite;
 	if (colors && QDPortIsLive(colors)) { fg = colors->fgColor; bg = colors->bkColor; }
 	short m_ = mode & ~kDitherCopy;
+	// the source column and the mask column of each destination column, then the clip mask of one row
+	struct Column { struct Step src; int mask; } *cols = malloc((size_t) dw * (sizeof *cols + 1));
+	if (!cols) { gQDError = cNoMemErr; return; }
+	uint8_t *in = (uint8_t *) (cols + dw);
 	uint8_t *tmp = NULL;
 	if (s->pixels == d->pixels) { // overlapping copies read a snapshot of the source
 		tmp = malloc(s->length);
-		if (!tmp) { gQDError = cNoMemErr; return; }
+		if (!tmp) { free(cols); gQDError = cNoMemErr; return; }
 		memcpy(tmp, s->pixels, s->length);
 	}
 	struct QDPort snap;
 	struct QDPort *rs = s;
 	if (tmp) { snap = *s; snap.pixels = (Ptr) tmp; rs = &snap; }
-	Boolean bitwise = m_ >= kSrcOr && m_ <= kNotSrcBic && m_ != kNotSrcCopy && !m && direct_boolean_modes(s, d, ss.plain || ds.plain, fg, bg);
-	Boolean raw = !m && m_ == kSrcCopy && !ss.plain && same_indexes(s, d);
-	Boolean keep = !raw && !m && m_ == kSrcCopy && !ss.plain && !ds.plain && _QDIsClassicEnvironment() && s->pixMap.pixelSize == 8
+	Boolean matching = QDColorMatchingActive();
+	Boolean bitwise = !matching && m_ >= kSrcOr && m_ <= kNotSrcBic && m_ != kNotSrcCopy && !m && direct_boolean_modes(s, d, ss.plain || ds.plain, fg, bg);
+	Boolean values = !matching && m_ >= kSrcOr && m_ <= kNotSrcBic && m_ != kNotSrcCopy && !m && indexed_boolean_modes(s, d, ss.plain || ds.plain, fg, bg);
+	Boolean sameValues = values && same_indexes(s, d);
+	Boolean raw = !matching && !m && m_ == kSrcCopy && !ss.plain && same_indexes(s, d);
+	struct PaletteLink *link = !raw && !sameValues && !ss.plain && !ds.plain ? palette_link(s, ds.p) : NULL;
+	// (the index of an entry is that of the screen's table)
+	Boolean ownIndexes = link && d->pixMap.pixelSize == screen_depth() && d->pixMap.pixelSize <= 8 && (m_ == kSrcCopy || m_ == kTransparent || values);
+	Boolean keep = !link && !matching && !raw && !m && m_ == kSrcCopy && !ss.plain && !ds.plain && _QDIsClassicEnvironment() && s->pixMap.pixelSize == 8
 		&& d->pixMap.pixelSize == 8 && s->pixMap.pixelType == 0 && d->pixMap.pixelType == 0 && s->pixMap.pmTable && *s->pixMap.pmTable
 		&& d->pixMap.pmTable && *d->pixMap.pmTable;
-	for (int y = 0; y < dh; y++)
-		for (int x = 0; x < dw; x++) {
-			int dx = dstRect->left + x, dy = dstRect->top + y;
+	if (!link && !matching && !m && m_ == kSrcCopy && !ss.plain && !ds.plain && sw == dw && sh == dh
+			&& copy_rows(rs, d, dstRect, srcRect->left - dstRect->left, srcRect->top - dstRect->top, raw, maskRgn, useClip)) {
+		free(tmp);
+		free(cols);
+		free(link);
+		return;
+	}
+	RGBColor *customSource = NULL;
+	uint8_t *customPixels = NULL;
+	size_t transferBuffer = (size_t) dw * 4;
+	if (m_ == customXFer) {
+		if (!d->customXFer || m) {
+			free(tmp);
+			free(cols);
+			free(link);
+			gQDError = paramErr;
+			return;
+		}
+		customSource = malloc((size_t) dw * sizeof(*customSource));
+		customPixels = malloc(transferBuffer * 3);
+		if (!customSource || !customPixels) {
+			free(customSource);
+			free(customPixels);
+			free(tmp);
+			free(cols);
+			free(link);
+			gQDError = memFullErr;
+			return;
+		}
+	}
+	Boolean average = rs->pixMap.pixelSize >= 16;
+	for (int x = 0; x < dw; x++) {
+		cols[x].src = scale_step(x, sw, dw, average);
+		cols[x].mask = m ? (int) ((int64_t) x * mw / dw) : 0;
+	}
+	// the columns that the destination has pixels for
+	int first = d->pixMap.bounds.left - dstRect->left, end = d->pixMap.bounds.right - dstRect->left;
+	if (first < 0) first = 0;
+	if (end > dw) end = dw;
+	d->changed = true; // as pixel_at does, even when nothing is inside the clip
+	for (int y = 0; y < dh; y++) {
+		int dy = dstRect->top + y, x0 = first, x1 = end;
+		if (dy < d->pixMap.bounds.top || dy >= d->pixMap.bounds.bottom || x0 >= x1) continue;
+		// the clip of the row, in the order visRgn, clip, mask
+		memset(in + x0, 1, (size_t) (x1 - x0));
+		if (useClip && d->visRgn && !QDRegionMaskRow(d->visRgn, dy, dstRect->left + x0, x1 - x0, in + x0)) continue;
+		if (useClip && d->clipRgn) {
+			Rect clip;
+			if (region_as_rect(d->clipRgn, &clip)) {
+				if (dy < clip.top || dy >= clip.bottom) continue;
+				if (x0 < clip.left - dstRect->left) x0 = clip.left - dstRect->left;
+				if (x1 > clip.right - dstRect->left) x1 = clip.right - dstRect->left;
+				if (x0 >= x1) continue;
+			} else if (!QDRegionMaskRow(d->clipRgn, dy, dstRect->left + x0, x1 - x0, in + x0))
+				continue;
+		}
+		if (maskRgn && !QDRegionMaskRow(maskRgn, dy, dstRect->left + x0, x1 - x0, in + x0)) continue;
+		struct Step row = scale_step(y, sh, dh, average);
+		if (customSource) {
+			for (int x = x0; x < x1;) {
+				unsigned count = 0;
+				while (x + (int) count < x1 && in[x + count] &&
+						sample_source(rs, srcRect, &cols[x + count].src, &row, &customSource[count])) {
+					count++;
+					if (d->customXFerFlags & kXFer1PixelAtATime)
+						break;
+				}
+				if (count)
+					callCustomXFer(d, dstRect, dstRect->left + x, dy, customSource, count, customPixels, transferBuffer);
+				x += count ? (int) count : 1;
+			}
+			continue;
+		}
+		int sy = srcRect->top + row.nearest;
+		int my = m ? maskRect->top + (int) ((int64_t) y * mh / dh) : 0;
+		for (int x = x0; x < x1; x++) {
+			if (!in[x]) continue;
+			int dx = dstRect->left + x, sx = srcRect->left + cols[x].src.nearest;
 			RGBColor o;
 			if (raw || keep) {
 				int shift_;
 				uint8_t *da = pixel_at(d, dx, dy, &shift_);
 				if (!da) continue;
-				if (useClip && !clipped_in(d, dx, dy)) continue;
-				if (maskRgn) { Point pt = {(short) dy, (short) dx}; if (!PtInRgn(pt, maskRgn)) continue; }
-				uint8_t *sa = pixel_at(rs, srcRect->left + (int) ((int64_t) x * sw / dw), srcRect->top + (int) ((int64_t) y * sh / dh), &shift_);
+				uint8_t *sa = pixel_at(rs, sx, sy, &shift_);
 				if (!sa) continue;
 				if (raw || same_color_at(rs, d, *sa)) {
 					*da = *sa;
@@ -1469,20 +2183,39 @@ static void copy_pixels(const BitMap *srcBits, const BitMap *dstBits, const Rect
 				}
 			}
 			if (!surf_get(d, dx, dy, &o)) continue;
-			if (useClip && !clipped_in(d, dx, dy)) continue;
-			if (maskRgn) { Point pt = {(short) dy, (short) dx}; if (!PtInRgn(pt, maskRgn)) continue; }
 			unsigned weight = 255;
 			if (m) {
 				RGBColor mc;
-				if (!surf_get(m, maskRect->left + (int) ((int64_t) x * mw / dw), maskRect->top + (int) ((int64_t) y * mh / dh), &mc)) continue;
+				if (!surf_get(m, maskRect->left + cols[x].mask, my, &mc)) continue;
 				uint16_t lum = luminance(mc);
 				if (deep) weight = (unsigned) ((0xFFFFu - lum) * 255u / 0xFFFFu);
 				else if (lum >= 0x8000) continue;
 				if (weight == 0) continue;
 			}
 			RGBColor c;
-			if (!sample_source(rs, srcRect, sw, sh, dw, dh, x, y, &c)) continue;
+			if (!sample_source(rs, srcRect, &cols[x].src, &row, &c)) continue;
+			short own = -1;
+			if (link) {
+				int shift_;
+				const uint8_t *sa = pixel_at(rs, sx, sy, &shift_);
+				const struct PaletteLink *l = &link[(*sa >> shift_) & ((1u << rs->pixMap.pixelSize) - 1)];
+				if (l->linked) {
+					c = l->color;
+					if (ownIndexes) own = l->index;
+				}
+			}
+			if (values) {
+				int from_, to_;
+				const uint8_t *sa = pixel_at(rs, sx, sy, &from_);
+				uint8_t *da = pixel_at(d, dx, dy, &to_);
+				unsigned mask = (1u << d->pixMap.pixelSize) - 1;
+				unsigned v = sameValues ? (unsigned) (*sa >> from_) & mask : own >= 0 ? (unsigned) own : ctab_nearest(d->pixMap.pmTable, c);
+				uint8_t result = (uint8_t) (boolean_value(m_, v, (unsigned) (*da >> to_)) & mask);
+				copyRawPixel(da, to_, &result, 0, d->pixMap.pixelSize);
+				continue;
+			}
 			if (ss.plain && m_ == kSrcCopy) c = luminance(c) < 0x8000 ? fg : bg;
+			else if (matching) c = QDMatchRGBColor(c);
 			if (bitwise) {
 				RGBColor *dc = &o, r;
 				switch (m_) {
@@ -1515,11 +2248,22 @@ static void copy_pixels(const BitMap *srcBits, const BitMap *dstBits, const Rect
 				c.green = widen8((uint8_t) (((o.green >> 8) * (255 - weight) + (c.green >> 8) * weight) / 255));
 				c.blue = widen8((uint8_t) (((o.blue >> 8) * (255 - weight) + (c.blue >> 8) * weight) / 255));
 			}
+			if (own >= 0 && weight == 255) {
+				int shift_;
+				uint8_t *da = pixel_at(d, dx, dy, &shift_), value = (uint8_t) own;
+				copyRawPixel(da, shift_, &value, 0, d->pixMap.pixelSize);
+				continue;
+			}
 			surf_put(d, dx, dy, c);
 			if (m_ == kSrcCopy && !m && !ds.plain && !ss.plain && d->pixMap.pixelSize == 32 && s->pixMap.pixelSize == 32)
-				copy_high_byte(d, dx, dy, rs, srcRect->left + (int) ((int64_t) x * sw / dw), srcRect->top + (int) ((int64_t) y * sh / dh));
+				copy_high_byte(d, dx, dy, rs, sx, sy);
 		}
+	}
+	free(customPixels);
+	free(customSource);
 	free(tmp);
+	free(cols);
+	free(link);
 }
 
 static void copy_core(const BitMap *srcBits, const BitMap *dstBits, const Rect *srcRect, const Rect *dstRect,
@@ -1816,7 +2560,7 @@ GWorldFlags UpdateGWorld(GWorldPtr *world, short depth, const Rect *bounds, CTab
 
 void QDRecordCopyBits(struct QDPort *s, struct QDPort *d, const Rect *src, const Rect *dst, short mode)
 {
-	if (recording(d) && s && src && dst) rec_copybits(s, src, dst, mode);
+	if (recording(d) && s && src && dst) rec_copybits(d, s, src, dst, mode);
 }
 
 
@@ -1916,6 +2660,8 @@ void QDWindowPortsFlush(void)
 	for (struct QDPort *p = gPorts; p; p = p->next)
 		if (p->isWindowPort)
 			QDFlushPortBuffer((CGrafPtr) p, NULL);
+	// a palette, gamma or depth change: the windows of a classic program are composed into the screen's memory again
+	_QDWindowPortsShownChanged();
 }
 
 uint64_t QDNow(void)
@@ -1995,7 +2741,8 @@ Boolean _QDFlushDirtyPorts(void)
 	uint64_t now = QDNow();
 	Boolean deferred = false;
 	for (struct QDPort *p = gPorts; p; p = p->next) {
-		if (!p->isWindowPort || p->pixMapOverride)
+		// a redirected port is not flushed (QDFlushPortBuffer): changed stays set until its own bits are back
+		if (!p->isWindowPort || p->pixMapOverride || p->bitsRedirected)
 			continue;
 		Boolean dirty = p->changed || (p->dirtyRgn != NULL && !EmptyRgn(p->dirtyRgn));
 		if (dirty) {
@@ -2119,6 +2866,16 @@ static unsigned gComposedGeneration;
 void _QDWindowPortsShownChanged(void)
 {
 	__atomic_add_fetch(&gShownGeneration, 1, __ATOMIC_RELAXED);
+}
+
+// For the Window Manager, before it changes which window shows what (a window is shown, hidden, moved or collapsed): what the program has
+// written into the screen until now belongs to the windows that are there now, not to the one that comes in front of them.
+void _QDWindowPortsTakeScreenWrites(void)
+{
+	CGDirectDisplayID display = CGMainDisplayID();
+
+	if (QDWindowPortsAreScreenMemory())
+		_CGSDisplayCollectFramebufferDamage(display, CGRectMake(0, 0, CGDisplayPixelsWide(display), CGDisplayPixelsHigh(display)));
 }
 
 // Copies the pixels of the port in `area` (global coordinates, inside the display) that the window shows into the screen's memory
@@ -2249,7 +3006,7 @@ Boolean _QDFlushChangedPorts(void)
 {
 	Boolean flushed = false;
 	for (struct QDPort *p = gPorts; p; p = p->next) {
-		if (!p->isWindowPort || p->pixMapOverride)
+		if (!p->isWindowPort || p->pixMapOverride || p->bitsRedirected)
 			continue;
 		if (p->changed || (p->dirtyRgn != NULL && !EmptyRgn(p->dirtyRgn))) {
 			QDFlushPortBuffer((CGrafPtr) p, NULL);

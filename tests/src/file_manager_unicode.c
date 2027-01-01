@@ -272,6 +272,187 @@ static void test_shared_file_list(void)
 	CFRelease(list);
 }
 
+static void test_pb_unicode_sync(void)
+{
+	FSRefParam pb;
+	FSRef fileRef, dirRef, found;
+	UniChar fileSlash[] = { 'p', '/', 'f' };
+	UniChar dirSlash[] = { 'p', '/', 'd' };
+	UniChar colon[] = { 'p', ':', 'x' };
+	UniChar missing[] = { 'n', 'o' };
+	UniChar dots[] = { '.', '.' };
+	char path[1024];
+
+	memset(&pb, 0, sizeof(pb));
+	pb.ioResult = 12345;
+	pb.ref = &g_dirRef;
+	pb.nameLength = 2;
+	pb.name = missing;
+	pb.newRef = &found;
+	CHECK_ERR(PBMakeFSRefUnicodeSync(&pb), fnfErr);
+	CHECK(pb.ioResult == fnfErr);
+
+	memset(&pb, 0, sizeof(pb));
+	pb.ioResult = 12345;
+	pb.ref = &g_dirRef;
+	pb.nameLength = 3;
+	pb.name = fileSlash;
+	pb.newRef = &fileRef;
+	CHECK_ERR(PBCreateFileUnicodeSync(&pb), noErr);
+	CHECK(pb.ioResult == noErr);
+	snprintf(path, sizeof(path), "%s/p:f", g_dir);
+	CHECK(access(path, F_OK) == 0);
+	CHECK(has_name(&fileRef, "p/f"));
+
+	memset(&pb, 0, sizeof(pb));
+	pb.ioResult = 12345;
+	pb.ref = &g_dirRef;
+	pb.nameLength = 3;
+	pb.name = fileSlash;
+	pb.newRef = &found;
+	CHECK_ERR(PBCreateFileUnicodeSync(&pb), dupFNErr);
+	CHECK(pb.ioResult == dupFNErr);
+
+	memset(&pb, 0, sizeof(pb));
+	pb.ioResult = 12345;
+	pb.ref = &g_dirRef;
+	pb.nameLength = 3;
+	pb.name = colon;
+	pb.newRef = &found;
+	CHECK_ERR(PBCreateFileUnicodeSync(&pb), bdNamErr);
+	CHECK(pb.ioResult == bdNamErr);
+
+	memset(&pb, 0, sizeof(pb));
+	pb.ioResult = 12345;
+	pb.ref = &g_dirRef;
+	pb.nameLength = 3;
+	pb.name = fileSlash;
+	pb.newRef = &found;
+	CHECK_ERR(PBMakeFSRefUnicodeSync(&pb), noErr);
+	CHECK(pb.ioResult == noErr);
+	CHECK_ERR(FSCompareFSRefs(&fileRef, &found), noErr);
+
+	memset(&pb, 0, sizeof(pb));
+	pb.ioResult = 12345;
+	pb.ref = &g_dirRef;
+	pb.nameLength = 3;
+	pb.name = colon;
+	pb.newRef = &found;
+	CHECK_ERR(PBMakeFSRefUnicodeSync(&pb), bdNamErr);
+	CHECK(pb.ioResult == bdNamErr);
+
+	memset(&pb, 0, sizeof(pb));
+	pb.ioResult = 12345;
+	pb.ref = &g_dirRef;
+	pb.nameLength = 2;
+	pb.name = dots;
+	pb.newRef = &found;
+	CHECK_ERR(PBMakeFSRefUnicodeSync(&pb), bdNamErr);
+	CHECK(pb.ioResult == bdNamErr);
+
+	memset(&pb, 0, sizeof(pb));
+	pb.ioResult = 12345;
+	pb.ref = &g_dirRef;
+	pb.nameLength = 3;
+	pb.name = fileSlash;
+	pb.newRef = NULL;
+	CHECK_ERR(PBMakeFSRefUnicodeSync(&pb), errFSBadFSRef);
+	CHECK(pb.ioResult == errFSBadFSRef);
+
+	memset(&pb, 0, sizeof(pb));
+	pb.ioResult = 12345;
+	pb.ref = &g_dirRef;
+	pb.nameLength = 0;
+	pb.name = missing;
+	pb.newRef = &found;
+	CHECK_ERR(PBMakeFSRefUnicodeSync(&pb), noErr);
+	CHECK(pb.ioResult == noErr);
+	CHECK_ERR(FSCompareFSRefs(&found, &g_dirRef), noErr);
+
+	memset(&pb, 0, sizeof(pb));
+	pb.ioResult = 12345;
+	pb.ref = &g_dirRef;
+	pb.nameLength = 0;
+	pb.name = NULL;
+	pb.newRef = &found;
+	CHECK_ERR(PBCreateFileUnicodeSync(&pb), errFSMissingName);
+	CHECK(pb.ioResult == errFSMissingName);
+
+	memset(&pb, 0, sizeof(pb));
+	pb.ioResult = 12345;
+	pb.ref = &fileRef;
+	pb.nameLength = 2;
+	pb.name = missing;
+	pb.newRef = &found;
+	CHECK_ERR(PBCreateFileUnicodeSync(&pb), errFSNotAFolder);
+	CHECK(pb.ioResult == errFSNotAFolder);
+
+	memset(&pb, 0, sizeof(pb));
+	pb.ioResult = 12345;
+	pb.ref = &fileRef;
+	pb.nameLength = 2;
+	pb.name = missing;
+	pb.newRef = &found;
+	CHECK_ERR(PBMakeFSRefUnicodeSync(&pb), errFSNotAFolder);
+	CHECK(pb.ioResult == errFSNotAFolder);
+
+	memset(&pb, 0, sizeof(pb));
+	pb.ioResult = 12345;
+	pb.ref = &g_dirRef;
+	pb.nameLength = 3;
+	pb.name = dirSlash;
+	pb.newRef = &dirRef;
+	CHECK_ERR(PBCreateDirectoryUnicodeSync(&pb), noErr);
+	CHECK(pb.ioResult == noErr);
+	{
+		FSCatalogInfo dirInfo;
+		memset(&dirInfo, 0, sizeof(dirInfo));
+		CHECK_ERR(FSGetCatalogInfo(&dirRef, kFSCatInfoNodeID, &dirInfo, NULL, NULL, NULL), noErr);
+		CHECK(pb.ioDirID != 0);
+		CHECK(pb.ioDirID == (SInt32) dirInfo.nodeID);
+	}
+	snprintf(path, sizeof(path), "%s/p:d", g_dir);
+	CHECK(access(path, F_OK) == 0);
+	CHECK(has_name(&dirRef, "p/d"));
+
+	memset(&pb, 0, sizeof(pb));
+	pb.ioResult = 12345;
+	pb.ioDirID = 0x55555;
+	pb.ref = &g_dirRef;
+	pb.nameLength = 3;
+	pb.name = dirSlash;
+	pb.newRef = &found;
+	CHECK_ERR(PBCreateDirectoryUnicodeSync(&pb), dupFNErr);
+	CHECK(pb.ioResult == dupFNErr);
+	CHECK(pb.ioDirID == 0x55555);
+
+	memset(&pb, 0, sizeof(pb));
+	pb.ioResult = 12345;
+	pb.ref = &g_dirRef;
+	pb.nameLength = 3;
+	pb.name = dirSlash;
+	pb.newRef = &found;
+	CHECK_ERR(PBMakeFSRefUnicodeSync(&pb), noErr);
+	CHECK(pb.ioResult == noErr);
+	CHECK_ERR(FSCompareFSRefs(&dirRef, &found), noErr);
+
+	memset(&pb, 0, sizeof(pb));
+	pb.ioResult = 12345;
+	pb.ioDirID = 0x55555;
+	pb.ref = &g_dirRef;
+	pb.nameLength = 3;
+	pb.name = colon;
+	pb.newRef = &found;
+	CHECK_ERR(PBCreateDirectoryUnicodeSync(&pb), bdNamErr);
+	CHECK(pb.ioResult == bdNamErr);
+	CHECK(pb.ioDirID == 0x55555);
+
+	snprintf(path, sizeof(path), "%s/p:f", g_dir);
+	unlink(path);
+	snprintf(path, sizeof(path), "%s/p:d", g_dir);
+	rmdir(path);
+}
+
 int main(void)
 {
 	const char* tmp = getenv("TMPDIR");
@@ -291,6 +472,7 @@ int main(void)
 	test_quirk_create_file_slash_becomes_colon();
 	test_quirk_make_fsref_special_names();
 	test_quirk_names_swap_slash_and_colon();
+	test_pb_unicode_sync();
 	test_trash();
 	test_quirk_trash_name_collision();
 	test_shared_file_list();

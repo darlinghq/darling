@@ -184,6 +184,11 @@ add_framework(AVKit
         src/AVVolumeButton.m
         src/AVVolumeButtonContentView.m
         src/AVVolumeImageValueTransformer.m
+        src/AVAssetIdentifier.m
+        src/AVTimecode.m
+        src/AVTimeRangeMark.m
+        src/AVVolumeControlView.m
+        src/AVVolumeControlSlider.m
 
     DEPENDENCIES
         system

@@ -18,6 +18,7 @@
 */
 #import "UIKitPrivate.h"
 #import "UIKitScrolling.h"
+#import "UIKitLayoutPrivate.h"
 #import "UIKitBarsPrivate.h"
 #import <QuartzCore/QuartzCore.h>
 #import "UIKitNibCoding.h"
@@ -48,12 +49,28 @@ static const NSTimeInterval staleVelocity = 0.15;
  * d * (1 - 1 / (x * c / d + 1)) of the scrolled distance x, d being the size of
  * the view.  Not documented.  Evidence: black-box measurement in a Mac Catalyst
  * app on macOS 26.7.3 (tier 2); the numbers are approximations.
+ * GUESS: iOS has the same times for the spring and the animated change.
  * Test: tests/src/uikit_input_scroll_physics.m */
-static const NSTimeInterval decelerationTime = 0.2;
+static const NSTimeInterval catalystDecelerationTime = 0.2;
 static const NSTimeInterval bounceTime = 0.08;
 static const NSTimeInterval animationDuration = 0.3;
-static const CGFloat rubberBandStiffness = 0.075;
+static const CGFloat catalystRubberBandStiffness = 0.075;
 static const CGFloat refreshHeight = 44;
+
+/* On iOS the constant c above is 0.55 (https://gist.github.com/originell/6961057). */
+static CGFloat rubberBandStiffness(void) { return _UIKitIsIOS() ? 0.55 : catalystRubberBandStiffness; }
+
+/* The time constant of a deceleration.  On iOS the rate is what is left of the speed after a millisecond, and a flick goes
+ * speed * rate / (1 - rate) further, with the speed in points per millisecond: the projection of the WWDC 2018 talk
+ * "Designing Fluid Interfaces", see https://teletype.in/@swift-discipline/uiscrollview-deceleration. */
+static NSTimeInterval timeForRate(CGFloat rate)
+{
+	CGFloat factor = rate / MAX(1 - rate, 0.0001);
+	if (_UIKitIsIOS())
+		return factor / 1000;
+	return catalystDecelerationTime * factor
+		/ (UIScrollViewDecelerationRateNormal / (1 - UIScrollViewDecelerationRateNormal));
+}
 
 @implementation UIScrollView {
 	UILayoutGuide *_contentGuide, *_frameGuide;
@@ -65,7 +82,9 @@ static const CGFloat refreshHeight = 44;
 	CALayer *_horizontalIndicator;
 	UIRefreshControl *_refreshControl;
 	UIEdgeInsets _safeArea;       /* what the safe area added last */
+	__weak UIWindowScene *_toolbarScene; /* whose toolbar has the content scrolled under it */
 	BOOL _scrollDisabled;
+	BOOL _pocketsDisabled;        /* only remembered, no pockets are drawn */
 	BOOL _dragging;
 	BOOL _decelerating;
 	BOOL _flicked;                /* decelerating out of a drag */
@@ -137,13 +156,20 @@ static const CGFloat refreshHeight = 44;
 
 - (BOOL)isScrollEnabled { return !_scrollDisabled; }
 - (void)setScrollEnabled:(BOOL)enabled { _scrollDisabled = !enabled; }
+- (BOOL)_pocketsEnabled { return !_pocketsDisabled; }
+- (void)_setPocketsEnabled:(BOOL)enabled { _pocketsDisabled = !enabled; }
 - (BOOL)isTracking { return _dragging; }
 /* QUIRK: still dragging while a flick decelerates.  Not documented.  Evidence:
  * black-box observation on macOS 26.7.3 (tier 2).
+ * GUESS: on iOS the same; not measured.
  * Test: tests/src/uikit_input_scroll_physics.m */
 - (BOOL)isDragging { return _dragging || (_decelerating && _flicked); }
 - (BOOL)isDecelerating { return _decelerating; }
 - (BOOL)isZooming { return _zooming; }
+- (BOOL)isScrollAnimating { return _animation != nil && !_decelerating; }
+- (BOOL)_isAnimatingScroll { return [self isScrollAnimating]; }
+/* NO on macOS 26.7.3 even while the view scrolls. */
+- (BOOL)_isAnimatingScrollTest { return NO; }
 
 - (UIEdgeInsets)scrollIndicatorInsets { return _verticalScrollIndicatorInsets; }
 
@@ -167,19 +193,30 @@ static const CGFloat refreshHeight = 44;
 	return inset;
 }
 
+- (UIAxis)_safeAreaAxes
+{
+	if (_contentInsetAdjustmentBehavior == UIScrollViewContentInsetAdjustmentNever)
+		return UIAxisNeither;
+	if (_contentInsetAdjustmentBehavior == UIScrollViewContentInsetAdjustmentAlways)
+		return UIAxisBoth;
+	CGSize size = [self bounds].size;
+	UIAxis axes = UIAxisBoth;
+	if (!(_contentSize.width > size.width || _alwaysBounceHorizontal))
+		axes &= ~UIAxisHorizontal;
+	if (_contentInsetAdjustmentBehavior == UIScrollViewContentInsetAdjustmentScrollableAxes
+	    && !(_contentSize.height > size.height || _alwaysBounceVertical))
+		axes &= ~UIAxisVertical;
+	return axes;
+}
+
 /* The part of the safe area that the content is inset by. */
 - (UIEdgeInsets)_adjustingSafeAreaInsets
 {
-	if (_contentInsetAdjustmentBehavior == UIScrollViewContentInsetAdjustmentNever)
-		return UIEdgeInsetsZero;
 	UIEdgeInsets safe = [self safeAreaInsets];
-	if (_contentInsetAdjustmentBehavior == UIScrollViewContentInsetAdjustmentAlways)
-		return safe;
-	CGSize size = [self bounds].size;
-	if (!(_contentSize.width > size.width || _alwaysBounceHorizontal))
+	UIAxis axes = [self _safeAreaAxes];
+	if (!(axes & UIAxisHorizontal))
 		safe.left = safe.right = 0;
-	if (_contentInsetAdjustmentBehavior == UIScrollViewContentInsetAdjustmentScrollableAxes
-	    && !(_contentSize.height > size.height || _alwaysBounceVertical))
+	if (!(axes & UIAxisVertical))
 		safe.top = safe.bottom = 0;
 	return safe;
 }
@@ -220,6 +257,7 @@ static const CGFloat refreshHeight = 44;
 	[super didMoveToWindow];
 	if ([self window] != nil)
 		[self _followSafeArea];
+	[self _updateToolbarBackground];
 }
 
 - (void)_followSafeArea
@@ -229,6 +267,8 @@ static const CGFloat refreshHeight = 44;
 		return;
 	CGPoint old = CGPointMake(-_contentInset.left - _safeArea.left, -_contentInset.top - _safeArea.top);
 	_safeArea = safe;
+	/* What is left of the safe area for the subviews. */
+	_UIViewLayoutInsetsDidChange(self);
 	[self _adjustedInsetChangedFrom:old];
 }
 
@@ -282,10 +322,25 @@ static const CGFloat refreshHeight = 44;
 {
 	CGRect old = [self bounds];
 	[super setBounds:bounds];
+	if (!CGRectEqualToRect(old, bounds))
+		UICollectionViewContainerBoundsChanged(self);
 	if (!CGPointEqualToPoint(old.origin, bounds.origin)) {
 		[self _didScroll];
 		[self _updateBarEdges];
 	}
+}
+
+/* Moves the offset together with content that changed its place, so that nothing moves on the screen.  A drag or an
+ * animation goes on from there. */
+- (void)_shiftContentOffsetBy:(CGFloat)distance
+{
+	if (distance == 0)
+		return;
+	_animationFrom.y += distance;
+	_animationTo.y += distance;
+	CGRect bounds = [self bounds];
+	bounds.origin.y += distance;
+	[self setBounds:bounds];
 }
 
 - (void)_didScroll
@@ -570,8 +625,31 @@ static void setIndicatorOpacity(CALayer *layer, float opacity, NSTimeInterval du
 }
 
 /* The bars of the containing controllers look at where the content is. */
+/* The toolbar of the window gets a background while content that begins below it is scrolled under it.  A program that
+ * puts a bar of its own in that place has content that begins higher. */
+- (void)_updateToolbarBackground
+{
+	UIWindow *window = [self window];
+	UIWindowScene *scene = [window windowScene];
+	CGFloat covered = [window safeAreaInsets].top;
+	BOOL scrolled = NO;
+	if (covered > 0 && [self bounds].origin.y > [self _minimumOffset].y) {
+		CGFloat top = CGRectGetMinY([self convertRect:[self bounds] toView:window]);
+		scrolled = top < covered && top + _safeArea.top >= covered;
+		for (UIView *view = self; view != nil && scrolled; view = [view superview])
+			scrolled = ![view isHidden];
+	}
+	UIWindowScene *old = _toolbarScene;
+	if (old != nil && (!scrolled || old != scene))
+		[old _scrollView:self isScrolledUnderToolbar:NO];
+	if (scrolled && old != scene)
+		[scene _scrollView:self isScrolledUnderToolbar:YES];
+	_toolbarScene = scrolled ? scene : nil;
+}
+
 - (void)_updateBarEdges
 {
+	[self _updateToolbarBackground];
 	if ([self window] == nil)
 		return;
 	UIViewController *controller = nil;
@@ -588,7 +666,9 @@ static void setIndicatorOpacity(CALayer *layer, float opacity, NSTimeInterval du
 	[self _followSafeArea];
 	/* Constraints on the content guide give the size of the content. */
 	CGSize content = [_contentGuide layoutFrame].size;
-	if (content.width > 0 || content.height > 0)
+	/* Table and collection views size their content themselves (observed on macOS 26.7.3). */
+	if ((content.width > 0 || content.height > 0) && ![self isKindOfClass:[UITableView class]]
+	        && ![self isKindOfClass:[UICollectionView class]])
 		[self setContentSize:content];
 	if (_refreshControl != nil) {
 		CGRect bounds = [self bounds];
@@ -602,6 +682,38 @@ static void setIndicatorOpacity(CALayer *layer, float opacity, NSTimeInterval du
 }
 
 #pragma mark - Layout guides
+
+static BOOL isEdgeAttribute(NSInteger attribute)
+{
+	switch (attribute) {
+		case NSLayoutAttributeLeft: case NSLayoutAttributeRight: case NSLayoutAttributeTop: case NSLayoutAttributeBottom:
+		case NSLayoutAttributeLeading: case NSLayoutAttributeTrailing:
+			return YES;
+		default:
+			return NO;
+	}
+}
+
+/* Between a scroll view's edges and its content, the edges are those of the content, so that
+ * the content's constraints give the content size; centre, width and height stay those of the
+ * view (Auto Layout Guide, "Working with Scroll Views"; the centre observed on macOS 26.7.3). The layout engine asks which item an edge
+ * stands for; the guide it gets has to be there before the pass. */
+- (void)addConstraint:(NSLayoutConstraint *)constraint
+{
+	if (([constraint firstItem] == self && isEdgeAttribute([constraint firstAttribute]) && [constraint secondItem] != nil)
+	        || ([constraint secondItem] == self && isEdgeAttribute([constraint secondAttribute])))
+		[self contentLayoutGuide];
+	[super addConstraint:constraint];
+}
+
+- (id)_layoutItemForAttribute:(NSInteger)attribute inConstraintWithItem:(id)other
+{
+	UIView *view = [other isKindOfClass:[UILayoutGuide class]] ? [(UILayoutGuide *)other owningView] : other;
+	if (_contentGuide != nil && isEdgeAttribute(attribute) && view != self && [view isKindOfClass:[UIView class]]
+	        && [view isDescendantOfView:self])
+		return _contentGuide;
+	return self;
+}
 
 - (UILayoutGuide *)contentLayoutGuide
 {
@@ -705,10 +817,10 @@ static void setIndicatorOpacity(CALayer *layer, float opacity, NSTimeInterval du
 			CGFloat edge = next < low[axis] ? low[axis] : high[axis];
 			CGFloat sign = next < low[axis] ? -1 : 1;
 			CGFloat past = MIN(MAX(sign * (*value[axis] - edge), 0), d * 0.99);
-			CGFloat distance = past * d / (rubberBandStiffness * (d - past));
+			CGFloat distance = past * d / (rubberBandStiffness() * (d - past));
 			distance += past > 0 ? sign * move[axis] : sign * (next - edge);
 			distance = MAX(distance, 0);
-			next = edge + sign * d * (1 - 1 / (distance * rubberBandStiffness / d + 1));
+			next = edge + sign * d * (1 - 1 / (distance * rubberBandStiffness() / d + 1));
 		} else
 			next = MIN(MAX(next, low[axis]), high[axis]);
 		*value[axis] = next;
@@ -762,8 +874,7 @@ static void setIndicatorOpacity(CALayer *layer, float opacity, NSTimeInterval du
 	if (timestamp - _lastScrollTime > staleVelocity
 	    || (fabs(velocity.x) <= flickSpeed && fabs(velocity.y) <= flickSpeed))
 		velocity = CGPointZero;
-	NSTimeInterval time = decelerationTime * (_decelerationRate / MAX(1 - _decelerationRate, 0.0001))
-		/ (UIScrollViewDecelerationRateNormal / (1 - UIScrollViewDecelerationRateNormal));
+	NSTimeInterval time = timeForRate(_decelerationRate);
 	CGPoint offset = [self contentOffset];
 	CGPoint inside = [self _clampOffset:offset];
 	CGPoint target = [self _clampOffset:CGPointMake(offset.x + ([self _canScrollAlongX:YES] ? velocity.x * time : 0),

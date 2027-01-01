@@ -320,20 +320,24 @@ static const char textLayoutManagerKey;
 }
 
 - (void) setMaximumNumberOfLines: (NSUInteger) maximumNumberOfLines {
-    NS_EXTRA(NSTextContainer, self)->_maximumNumberOfLines = maximumNumberOfLines;
+    if ([self maximumNumberOfLines] != maximumNumberOfLines) {
+        NS_EXTRA(NSTextContainer, self)->_maximumNumberOfLines = maximumNumberOfLines;
+        [_layoutManager textContainerChangedGeometry: self];
+    }
 }
 
 static const char exclusionPathsKey, lineBreakModeKey;
 
-// Stored only: the last line is not truncated by it yet.
 - (NSLineBreakMode) lineBreakMode {
     return (NSLineBreakMode) [objc_getAssociatedObject(self, &lineBreakModeKey) unsignedIntegerValue];
 }
 
 - (void) setLineBreakMode: (NSLineBreakMode) mode {
-    objc_setAssociatedObject(self, &lineBreakModeKey, [NSNumber numberWithUnsignedInteger: mode],
-                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    [_layoutManager textContainerChangedGeometry: self];
+    if ([self lineBreakMode] != mode) {
+        objc_setAssociatedObject(self, &lineBreakModeKey, [NSNumber numberWithUnsignedInteger: mode],
+                                 OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [_layoutManager textContainerChangedGeometry: self];
+    }
 }
 
 - (NSArray *) exclusionPaths {
@@ -392,14 +396,21 @@ static const char exclusionPathsKey, lineBreakModeKey;
                          movementDirection: (NSLineMovementDirection) movement
                              remainingRect: (NSRectPointer) remaining
 {
-    NSRect r = {.origin = NSZeroPoint, .size = _size};
+    // A dimension of zero or less sets no limit. The fragments are then as long
+    // as those of the 10000000 point container of -init (macOS 26.7.3).
+    NSSize size = _size;
+    if (size.width <= 0)
+        size.width = 10000000;
+    if (size.height <= 0)
+        size.height = 10000000;
+    NSRect r = {.origin = NSZeroPoint, .size = size};
     NSRect result = NSIntersectionRect(r, proposed);
 
     if (sweep != NSLineSweepRight || movement != NSLineMovesDown)
         NSUnimplementedMethod();
 
-    if (result.origin.x + result.size.width > _size.width)
-        result.size.width = _size.width - result.origin.x;
+    if (result.origin.x + result.size.width > size.width)
+        result.size.width = size.width - result.origin.x;
 
     if (result.size.width <= 0)
         result = NSZeroRect;

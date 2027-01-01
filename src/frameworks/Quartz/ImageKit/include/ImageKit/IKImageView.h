@@ -17,8 +17,13 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <AppKit/AppKit.h>
 
-@interface IKImageView : NSObject
+@class CALayer, IKDarlingImageCanvas;
 
+@interface IKImageView : NSView {
+    NSScrollView *_scrollView;
+    IKDarlingImageCanvas *_canvas;
+}
+#include <ImageKit/IKImageViewAPI.h>
 @end

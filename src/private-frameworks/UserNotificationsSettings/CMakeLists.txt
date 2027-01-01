@@ -29,9 +29,7 @@ add_framework(UserNotificationsSettings
 	DEPENDENCIES
 		system
 		objc
-		CoreServices
 		Foundation
-		UserNotifications
 		CoreFoundation
 )
 target_include_directories(UserNotificationsSettings PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")

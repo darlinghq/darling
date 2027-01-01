@@ -94,6 +94,14 @@ int16_t PostEvent(int16_t code, uint32_t message)
 	return ev.post_result;
 }
 
+int32_t _HIPostClassicApplicationEvent(int16_t code, uint32_t message)
+{
+	ev_log(EV_POSTEVENT);
+	ev.post_code = code;
+	ev.post_message = message;
+	return ev.post_result;
+}
+
 void FlushEvents(uint16_t which, uint16_t stop)
 {
 	ev_log(EV_FLUSH);
@@ -115,6 +123,13 @@ uint8_t EventAvail(uint16_t mask, void *event)
 	ev.avail_mask = mask;
 	ev.avail_event = event;
 	return ev.event_avail;
+}
+
+static unsigned shown_before_delay;  /* the drawing was shown, and no Delay had run yet */
+
+void _HIClassicShowDrawing(void)
+{
+	shown_before_delay += ev.delay_ftp == NULL;
 }
 
 void Delay(unsigned long numTicks, unsigned long *finalTicks)

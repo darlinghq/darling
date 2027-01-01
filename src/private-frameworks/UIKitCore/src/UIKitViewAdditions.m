@@ -38,7 +38,12 @@ STYLE(hardStyle)
 
 @end
 
-@implementation UIScrollEdgeEffect
+@implementation UIScrollEdgeEffect {
+	UIColor *_color;
+}
+
+- (UIColor *)_color { return _color; }
+- (void)_setColor:(UIColor *)color { _color = color; }
 
 - (instancetype)init
 {

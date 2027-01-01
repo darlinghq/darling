@@ -17,6 +17,7 @@ You should have received a copy of the GNU General Public License
 along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include <CarbonCore/MixedModeCallable.h>
 #include <CarbonCore/MacMemory.h>
 #include <CarbonCore/MacErrors.h>
 #include <CarbonCore/MacRecordHeap.h>
@@ -32,22 +33,98 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <atomic>
 #include <pthread.h>
 
+#if !__LP64__
+// The native Memory Manager allocates from malloc and has no classic heap zones.
+static THz g_sysZone;
+static THz g_applZone;
+
+THz LMGetSysZone(void) { return g_sysZone; }
+void LMSetSysZone(THz value) { g_sysZone = value; }
+THz LMGetApplZone(void) { return g_applZone; }
+void LMSetApplZone(THz value) { g_applZone = value; }
+#endif
+
+// The lock of a table. Unlike std::mutex it has no destructor: the tables are still used after the destructors of this library ran
+struct TableLock
+{
+	pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
+
+	void lock() { pthread_mutex_lock(&mutex); }
+	void unlock() { pthread_mutex_unlock(&mutex); }
+};
+
+// The allocator of the tables of this file. A program can replace the global operator new, and may do so with NewPtr() or
+// NewPtrClear(); std::allocator would then come back into the Memory Manager while it holds the lock of the table.
+template <typename T>
+struct TableAllocator
+{
+	using value_type = T;
+
+	TableAllocator() = default;
+	template <typename U>
+	TableAllocator(const TableAllocator<U>&) noexcept {}
+
+	T* allocate(size_t count)
+	{
+		if (count > SIZE_MAX / sizeof(T))
+			throwBadAlloc();
+		void* block = malloc(count * sizeof(T));
+		if (!block)
+			throwBadAlloc();
+		return static_cast<T*>(block);
+	}
+	void deallocate(T* block, size_t) noexcept { free(block); }
+
+	template <typename U>
+	bool operator==(const TableAllocator<U>&) const noexcept { return true; }
+	template <typename U>
+	bool operator!=(const TableAllocator<U>&) const noexcept { return false; }
+
+private:
+	[[noreturn]] static void throwBadAlloc()
+	{
+#if defined(__EXCEPTIONS)
+		throw std::bad_alloc();
+#else
+		abort();
+#endif
+	}
+};
+
+template <typename Key, typename Value>
+using Table = std::unordered_map<Key, Value, std::hash<Key>, std::equal_to<Key>, TableAllocator<std::pair<const Key, Value>>>;
+
+// A table that lives as long as the process: blocks may still be disposed of while the program exits
+template <typename TableType>
+static TableType* makeTable()
+{
+	void* storage = malloc(sizeof(TableType));
+	if (!storage)
+		abort();
+	return ::new (storage) TableType;
+}
+
 // The allocator rounds a block up (to 16 bytes), but GetPtrSize() and
 // GetHandleSize() report the size that was asked for, so the requested size of
 // every block made by this file is remembered here.
-static std::mutex g_blockSizesMutex;
-static std::unordered_map<const void*, long>& blockSizes()
+static TableLock g_blockSizesMutex;
+static Table<const void*, long>& blockSizes()
 {
-	static std::unordered_map<const void*, long>* sizes = new std::unordered_map<const void*, long>;
+	static auto* sizes = makeTable<Table<const void*, long>>();
 	return *sizes;
 }
+
+// The bytes asked for by the blocks that are in use
+static long g_bytesInUse;
 
 static void recordBlockSize(const void* p, long size)
 {
 	if (!p)
 		return;
-	std::lock_guard<std::mutex> guard(g_blockSizesMutex);
-	blockSizes()[p] = size;
+	std::lock_guard<TableLock> guard(g_blockSizesMutex);
+	long& recorded = blockSizes()[p];
+	g_bytesInUse += size - recorded;
+	recorded = size;
 }
 
 // Returns whether p was a block recorded by this file
@@ -55,8 +132,20 @@ static bool forgetBlockSize(const void* p)
 {
 	if (!p)
 		return false;
-	std::lock_guard<std::mutex> guard(g_blockSizesMutex);
-	return blockSizes().erase(p) != 0;
+	std::lock_guard<TableLock> guard(g_blockSizesMutex);
+	auto block = blockSizes().find(p);
+	if (block == blockSizes().end())
+		return false;
+	g_bytesInUse -= block->second;
+	blockSizes().erase(block);
+	return true;
+}
+
+// For LaunchCFMApp, which counts a classic program's allocations against its partition. Not part of the public interface.
+extern "C" long _MemoryBytesInUse(void)
+{
+	std::lock_guard<TableLock> guard(g_blockSizesMutex);
+	return g_bytesInUse;
 }
 
 // The Memory Manager's result of the last call (MemError)
@@ -79,53 +168,13 @@ static OSErr setMemErr(OSErr err)
 // the return address of i386 and x86_64 is below the stack pointer and unaffected.
 // Test: ppc_blockmove_linkage (tests/ppc-coreservices/blockmove_linkage.c)
 //
-// A function that calls anything saves the link register in the caller's linkage area, so these are written as loops
-// without a call: the MemError store is inline, the empty asm statement keeps the compiler from turning the loops back
-// into a call to memmove, and the overlap rule is the one of memmove.
+// So the MemError store is inline, and the move is the call-free one of LeafMove.h.
+#include "LeafMove.h"
 #define BLOCKMOVE_LEAF __attribute__((noinline))
 static inline __attribute__((always_inline)) void leafMove(const void* src, void* dst, size_t count)
 {
 	g_memErr.store(noErr, std::memory_order_relaxed);
-	const unsigned char* s = static_cast<const unsigned char*>(src);
-	unsigned char* d = static_cast<unsigned char*>(dst);
-	if (d == s || count == 0)
-		return;
-	bool words = ((reinterpret_cast<uintptr_t>(s) | reinterpret_cast<uintptr_t>(d) | count) & 3) == 0;
-	if (d < s || d >= s + count)
-	{
-		if (words)
-		{
-			for (size_t i = 0; i < count; i += 4)
-			{
-				*reinterpret_cast<uint32_t*>(d + i) = *reinterpret_cast<const uint32_t*>(s + i);
-				__asm__ volatile("" ::: "memory");
-			}
-		}
-		else
-		{
-			for (size_t i = 0; i < count; i++)
-			{
-				d[i] = s[i];
-				__asm__ volatile("" ::: "memory");
-			}
-		}
-	}
-	else if (words)
-	{
-		for (size_t i = count; i > 0; i -= 4)
-		{
-			*reinterpret_cast<uint32_t*>(d + i - 4) = *reinterpret_cast<const uint32_t*>(s + i - 4);
-			__asm__ volatile("" ::: "memory");
-		}
-	}
-	else
-	{
-		for (size_t i = count; i > 0; i--)
-		{
-			d[i - 1] = s[i - 1];
-			__asm__ volatile("" ::: "memory");
-		}
-	}
+	ppcLeafMove(src, dst, count);
 }
 #else
 #define BLOCKMOVE_LEAF
@@ -136,34 +185,32 @@ static inline void leafMove(const void* src, void* dst, size_t count)
 }
 #endif
 
-BLOCKMOVE_LEAF // QUIRK: a byteCount that is negative as a Size (high bit set) copies nothing, like 0, and MemError stays noErr.
+// QUIRK: a byteCount that is negative as a Size (high bit set) copies nothing, like 0, and MemError stays noErr.
 // Not documented (the book says only that 0 does nothing). Evidence: black-box observation on macOS 10.14.4 (i386, tier 2),
 // BlockMove(src, dst, -1) and (-2147483647) left the destination alone; a 68k list definition of a third-party program
 // computes the length of an empty cell as 0 - 1 and passes it, and works.
 // Test: tests/src/memory_manager_blockmove_negative.c
-static void moveBlock(const void* src, void* dst, size_t count)
+static inline __attribute__((always_inline)) void moveBlock(const void* src, void* dst, size_t count)
 {
-	if (count <= (size_t) (SIZE_MAX >> 1))
-		memmove(dst, src, count);
-	setMemErr(noErr);
+	leafMove(src, dst, count <= (size_t) (SIZE_MAX >> 1) ? count : 0);
 }
 
-void BlockMove(const void* src, void* dst, size_t count)
+BLOCKMOVE_LEAF void BlockMove(const void* src, void* dst, size_t count)
 {
 	moveBlock(src, dst, count);
 }
 
-void BlockMoveData(const void* src, void* dst, size_t count)
+BLOCKMOVE_LEAF void BlockMoveData(const void* src, void* dst, size_t count)
 {
 	moveBlock(src, dst, count);
 }
 
-void BlockMoveUncached(const void* src, void* dst, size_t count)
+BLOCKMOVE_LEAF void BlockMoveUncached(const void* src, void* dst, size_t count)
 {
 	moveBlock(src, dst, count);
 }
 
-void BlockMoveDataUncached(const void* src, void* dst, size_t count)
+BLOCKMOVE_LEAF void BlockMoveDataUncached(const void* src, void* dst, size_t count)
 {
 	moveBlock(src, dst, count);
 }
@@ -186,22 +233,22 @@ enum
 	kHandleResourceBit = 0x20
 };
 
-static std::mutex g_handlesMutex;
-static std::unordered_map<Handle, uint8_t>& handleFlags()
+static TableLock g_handlesMutex;
+static Table<Handle, uint8_t>& handleFlags()
 {
-	static auto* h = new std::unordered_map<Handle, uint8_t>;
+	static auto* h = makeTable<Table<Handle, uint8_t>>();
 	return *h;
 }
-static std::unordered_map<const void*, Handle>& blockOwners()
+static Table<const void*, Handle>& blockOwners()
 {
-	static auto* h = new std::unordered_map<const void*, Handle>;
+	static auto* h = makeTable<Table<const void*, Handle>>();
 	return *h;
 }
 
 // Makes the handle's master pointer point at a new block (or none)
 static void setHandleBlock(Handle h, Ptr block)
 {
-	std::lock_guard<std::mutex> guard(g_handlesMutex);
+	std::lock_guard<TableLock> guard(g_handlesMutex);
 	if (*h)
 		blockOwners().erase(*h);
 	*h = block;
@@ -286,7 +333,7 @@ void DisposeHandle(Handle handle)
 		return;
 	}
 	{
-		std::lock_guard<std::mutex> guard(g_handlesMutex);
+		std::lock_guard<TableLock> guard(g_handlesMutex);
 		// As DisposePtr: what is not a handle of this heap (an address in a block, a handle disposed of already) is left as it is,
 		// with memWZErr. Its first word is not a master pointer, and handing that to free() would end the process.
 		if (handleFlags().find(handle) == handleFlags().end())
@@ -308,7 +355,7 @@ void DisposeHandle(Handle handle)
 // Not an Apple API: a private interface to MacRecordHeap.c, which tells a program's handle from a record of Darling's frameworks.
 extern "C" int _MemoryHandleKnown(Handle h)
 {
-	std::lock_guard<std::mutex> guard(g_handlesMutex);
+	std::lock_guard<TableLock> guard(g_handlesMutex);
 	return h && handleFlags().find(h) != handleFlags().end();
 }
 
@@ -339,7 +386,7 @@ void EmptyHandle(Handle h)
 		return;
 	}
 	{
-		std::lock_guard<std::mutex> guard(g_handlesMutex);
+		std::lock_guard<TableLock> guard(g_handlesMutex);
 		auto it = handleFlags().find(h);
 		if (it != handleFlags().end() && (it->second & kHandleLockedBit))
 		{
@@ -460,7 +507,7 @@ long GetPtrSize(Ptr ptr)
 {
 	long allocated = (long) malloc_size(ptr);
 	{
-		std::lock_guard<std::mutex> guard(g_blockSizesMutex);
+		std::lock_guard<TableLock> guard(g_blockSizesMutex);
 		auto it = blockSizes().find(ptr);
 		// A block that was freed behind our back and reused is not trusted
 		if (it != blockSizes().end() && it->second <= allocated)
@@ -554,7 +601,7 @@ static bool modifyHandleFlags(Handle h, uint8_t setBits, uint8_t clearBits)
 		setMemErr(nilHandleErr);
 		return false;
 	}
-	std::lock_guard<std::mutex> guard(g_handlesMutex);
+	std::lock_guard<TableLock> guard(g_handlesMutex);
 	uint8_t& flags = handleFlags()[h];
 	flags = (flags | setBits) & ~clearBits;
 	g_memErr = noErr;
@@ -603,6 +650,16 @@ void HNoPurge(Handle h)
 	HPurge(h);
 }
 
+// For the Resource Manager, which marks the handles it keeps as HSetRBit() does, also while such a handle is empty, and
+// without touching MemError().
+extern "C" void _MemorySetResourceHandle(Handle h, bool resource)
+{
+	std::lock_guard<TableLock> guard(g_handlesMutex);
+	auto it = handleFlags().find(h);
+	if (it != handleFlags().end())
+		it->second = resource ? it->second | kHandleResourceBit : it->second & ~kHandleResourceBit;
+}
+
 void HSetRBit(Handle h)
 {
 	modifyHandleFlags(h, kHandleResourceBit, 0);
@@ -620,7 +677,7 @@ SInt8 HGetState(Handle h)
 		setMemErr(nilHandleErr);
 		return 0;
 	}
-	std::lock_guard<std::mutex> guard(g_handlesMutex);
+	std::lock_guard<TableLock> guard(g_handlesMutex);
 	setMemErr(noErr);
 	auto it = handleFlags().find(h);
 	return it == handleFlags().end() ? 0 : (SInt8) it->second;
@@ -633,14 +690,14 @@ void HSetState(Handle h, SInt8 flags)
 		setMemErr(nilHandleErr);
 		return;
 	}
-	std::lock_guard<std::mutex> guard(g_handlesMutex);
+	std::lock_guard<TableLock> guard(g_handlesMutex);
 	handleFlags()[h] = (uint8_t) flags & (kHandleLockedBit | kHandleResourceBit);
 	g_memErr = noErr;
 }
 
 Handle RecoverHandle(Ptr p)
 {
-	std::lock_guard<std::mutex> guard(g_handlesMutex);
+	std::lock_guard<TableLock> guard(g_handlesMutex);
 	auto it = blockOwners().find(p);
 	if (it == blockOwners().end())
 	{
@@ -655,13 +712,13 @@ Boolean IsHandleValid(Handle h)
 {
 	if (!h)
 		return false;
-	std::lock_guard<std::mutex> guard(g_handlesMutex);
+	std::lock_guard<TableLock> guard(g_handlesMutex);
 	return handleFlags().count(h) && *h;
 }
 
 Boolean IsPointerValid(Ptr p)
 {
-	std::lock_guard<std::mutex> guard(g_blockSizesMutex);
+	std::lock_guard<TableLock> guard(g_blockSizesMutex);
 	return blockSizes().count(p) != 0;
 }
 
@@ -874,9 +931,9 @@ UserFnUPP NewUserFnUPP(UserFnProcPtr userRoutine) { return userRoutine; }
 void DisposeGrowZoneUPP(GrowZoneUPP userUPP) { (void) userUPP; }
 void DisposePurgeUPP(PurgeUPP userUPP) { (void) userUPP; }
 void DisposeUserFnUPP(UserFnUPP userUPP) { (void) userUPP; }
-long InvokeGrowZoneUPP(Size cbNeeded, GrowZoneUPP userUPP) { return userUPP(cbNeeded); }
-void InvokePurgeUPP(Handle blockToPurge, PurgeUPP userUPP) { userUPP(blockToPurge); }
-void InvokeUserFnUPP(void* parameter, UserFnUPP userUPP) { userUPP(parameter); }
+long InvokeGrowZoneUPP(Size cbNeeded, GrowZoneUPP userUPP) { return _MixedModeCallableProc(userUPP)(cbNeeded); }
+void InvokePurgeUPP(Handle blockToPurge, PurgeUPP userUPP) { _MixedModeCallableProc(userUPP)(blockToPurge); }
+void InvokeUserFnUPP(void* parameter, UserFnUPP userUPP) { _MixedModeCallableProc(userUPP)(parameter); }
 
 OSErr HandToHand(Handle* h)
 {

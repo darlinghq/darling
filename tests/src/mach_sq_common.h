@@ -102,7 +102,8 @@ static inline mach_msg_return_t sq_receive(mach_port_t port, sq_buffer_t* buffer
 // 1 yes, 0 no, -1 can't tell
 static inline int sq_region_mapped(void)
 {
-	char buffer[65536];
+	// an emulated program has long lists: more than 100 KB
+	static char buffer[1024 * 1024];
 	int fd = open("/proc/self/maps", O_RDONLY);
 	if (fd < 0)
 		return -1;

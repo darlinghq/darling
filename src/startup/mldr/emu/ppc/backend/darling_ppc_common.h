@@ -33,6 +33,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <mutex>
 
 #include "Core/PowerPC/CPUContext.h"
@@ -44,6 +45,19 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 namespace darling_ppc_backend
 {
+// The VSCR bits: non-Java mode (denormalized numbers are taken as zero), and saturation
+constexpr u32 VSCR_NON_JAVA = 0x00010000;
+constexpr u32 VSCR_SATURATION = 0x00000001;
+
+// Between the byte order of the guest's memory and the emulator's, which is the reverse
+inline void CopyVectorReversed(void* out, const void* in)
+{
+	u64 half[2];
+	std::memcpy(half, in, sizeof(half));
+	const u64 reversed[2] = {__builtin_bswap64(half[1]), __builtin_bswap64(half[0])};
+	std::memcpy(out, reversed, sizeof(reversed));
+}
+
 inline void ToCpu(const PowerPC::PowerPCState& state, u32 pc, emu_ppc_cpu* cpu)
 {
 	for (int i = 0; i < 32; i++)
@@ -59,6 +73,17 @@ inline void ToCpu(const PowerPC::PowerPCState& state, u32 pc, emu_ppc_cpu* cpu)
 	cpu->fpscr = state.fpscr.Hex;
 	cpu->vrsave = state.spr[256];
 	cpu->tsd_base = state.spr[SPR_SPRG3];
+	if (state.vector_used)
+	{
+		for (int reg = 0; reg < 32; reg++)
+			CopyVectorReversed(cpu->vr[reg], state.vr[reg].bytes);
+		cpu->vscr = state.vscr;
+		cpu->vector_valid = 1;
+	}
+	else
+	{
+		cpu->vector_valid = 0;
+	}
 }
 
 // Returns where execution goes on.
@@ -80,17 +105,102 @@ inline u32 FromCpu(const emu_ppc_cpu& cpu, PowerPC::PowerPCState* state)
 	}
 	state->spr[256] = cpu.vrsave;
 	state->spr[SPR_SPRG3] = cpu.tsd_base;
+	if (cpu.vector_valid)
+	{
+		for (int reg = 0; reg < 32; reg++)
+			CopyVectorReversed(state->vr[reg].bytes, cpu.vr[reg]);
+		state->vscr = cpu.vscr & (VSCR_NON_JAVA | VSCR_SATURATION);
+		state->vector_used = true;
+	}
+	else
+	{
+		// what a thread that has not used AltiVec starts with: non-Java mode
+		state->vscr = VSCR_NON_JAVA;
+		state->vector_used = false;
+	}
 	return cpu.pc;
+}
+
+// The native copy call (EMU_PPC_NATIVE_COPY_LEV in emu_ppc_backend.h). A piece is at most the distance of
+// overlapping blocks, so that it never writes its own source: a fault part way leaves the source intact, and the
+// guest can do the whole rest again.
+inline u32 NativeCopy(uintptr_t base, u32 dst, u32 src, u32 length)
+{
+	constexpr u64 end_of_guest = u64{1} << 32;
+	if (length == 0 || u64{dst} + length > end_of_guest || u64{src} + length > end_of_guest)
+		return 0;
+	// memmove's rule: forward unless the destination starts inside the source
+	const bool forward = dst - src >= length;
+	u32 piece = length < EMU_PPC_NATIVE_COPY_PIECE ? length : EMU_PPC_NATIVE_COPY_PIECE;
+	const u32 shift = forward ? src - dst : dst - src;
+	if (shift < length)
+	{
+		if (shift < EMU_PPC_NATIVE_COPY_MIN_SHIFT)
+			return 0;
+		piece = piece < shift ? piece : shift;
+	}
+	const u32 at = forward ? 0 : length - piece;
+	uint8_t* const to = reinterpret_cast<uint8_t*>(base + (dst + at));
+	const uint8_t* const from = reinterpret_cast<const uint8_t*>(base + (src + at));
+	const bool done = PowerPC::Guarded(base, [to, from, piece] {
+		// Every page is read and written before anything is copied, so that memory that is not there, or not writable,
+		// leaves the destination as it was. The compare and swap writes the value it finds. The guard stays armed for
+		// the copy: another thread may take the pages away in between.
+		for (u32 i = 0; i < piece; i += 4096 - ((reinterpret_cast<uintptr_t>(from) + i) & 4095))
+			static_cast<void>(*static_cast<const volatile uint8_t*>(from + i));
+		for (u32 i = 0; i < piece; i += 4096 - ((reinterpret_cast<uintptr_t>(to) + i) & 4095))
+		{
+			uint8_t value = __atomic_load_n(to + i, __ATOMIC_RELAXED);
+			__atomic_compare_exchange_n(to + i, &value, value, false, __ATOMIC_RELAXED, __ATOMIC_RELAXED);
+		}
+		std::memcpy(to, from, piece);
+	});
+	return done ? piece : 0;
+}
+
+// The native compare call (EMU_PPC_NATIVE_COMPARE_LEV). It only reads, so unlike the copy it needs no probe of the
+// pages: a fault anywhere leaves the whole piece to the guest, whose loop may stop before the missing page.
+inline u32 NativeCompare(uintptr_t base, u32 a, u32 b, u32 length)
+{
+	constexpr u64 end_of_guest = u64{1} << 32;
+	if (u64{a} + length > end_of_guest || u64{b} + length > end_of_guest)
+		return EMU_PPC_NATIVE_COMPARE_NONE;
+	const u32 piece = length < EMU_PPC_NATIVE_COPY_PIECE ? length : EMU_PPC_NATIVE_COPY_PIECE;
+	const uint8_t* const pa = reinterpret_cast<const uint8_t*>(base + a);
+	const uint8_t* const pb = reinterpret_cast<const uint8_t*>(base + b);
+	u32 equal = 0;
+	const bool done = PowerPC::Guarded(base, [pa, pb, piece, &equal] {
+		for (u32 n; equal < piece; equal += n)
+		{
+			n = piece - equal < 256 ? piece - equal : 256;
+			if (std::memcmp(pa + equal, pb + equal, n) != 0)
+				break;
+		}
+		while (equal < piece && pa[equal] == pb[equal])
+			equal++;
+	});
+	return done ? equal : EMU_PPC_NATIVE_COMPARE_NONE;
 }
 
 class DarlingHost final : public PowerPC::Host
 {
 public:
-	DarlingHost(emu_ppc_cpu* cpu, const emu_ppc_host_ops* ops, PowerPC::CPUContext* ctx)
-		: m_cpu(cpu), m_ops(ops), m_ctx(ctx) {}
+	// base: where the guest's 4 GiB are (the macOS host's window; 0 under Darling)
+	DarlingHost(emu_ppc_cpu* cpu, const emu_ppc_host_ops* ops, PowerPC::CPUContext* ctx, uintptr_t base = 0)
+		: m_cpu(cpu), m_ops(ops), m_ctx(ctx), m_base(base) {}
 
 	void SystemCall(PowerPC::PowerPCState& state, u32 inst) override
 	{
+		// before the registers are copied out: short copies must stay cheap
+		const u32 lev = (inst >> 5) & 0x7f;
+		if (lev == EMU_PPC_NATIVE_COPY_LEV || lev == EMU_PPC_NATIVE_COMPARE_LEV)
+		{
+			const auto call = lev == EMU_PPC_NATIVE_COPY_LEV ? NativeCopy : NativeCompare;
+			state.gpr[0] = call(m_base, state.gpr[3], state.gpr[4], state.gpr[5]);
+			state.reserve = false;
+			return;
+		}
+
 		ToCpu(state, state.npc, m_cpu);
 		const emu_ppc_next next = m_ops->system_call(m_cpu, inst);
 		state.npc = FromCpu(*m_cpu, &state);
@@ -152,6 +262,7 @@ private:
 	emu_ppc_cpu* m_cpu;
 	const emu_ppc_host_ops* m_ops;
 	PowerPC::CPUContext* m_ctx;
+	uintptr_t m_base;
 };
 
 inline struct sigaction g_previous_segv;

@@ -26,6 +26,8 @@
 #include <dlfcn.h>
 #include <string.h>
 
+NSString * const MDLAssetLoadingOptionPreserveTopology = @"kMDLAssetPreserveTopology";
+
 // The USD reader is a separate 64-bit library, which this framework loads when it is first needed, in the way that Metal
 // loads its shader compiler. The 32-bit slices, and a prefix without the library, have no reader and read no USD files.
 #ifdef __LP64__

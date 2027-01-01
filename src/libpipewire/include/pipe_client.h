@@ -118,6 +118,9 @@ struct darling_pw_stream_config
 	 * remember the volume and mute of a stream under these (the id first) unless it has a role. */
 	const char* application_name;
 	const char* application_id;
+	/* Connect without starting the data flow: it begins with the first darling_pw_stream_set_active(stream, 1).
+	 * For a source that is to send its first buffer to this start, not to a connection that is paused at once. */
+	int start_inactive;
 };
 
 struct darling_pw_stream_events
@@ -219,15 +222,20 @@ int darling_pw_set_default_audio_node(const char* name, int input);
 
 /* Watches the server for audio sinks and sources that appear or disappear and for
  * changes of the default nodes. No callback is made: a thread of the caller waits,
- * so that nothing of the caller runs on a PipeWire thread. */
+ * so that nothing of the caller runs on a PipeWire thread. It waits by reading a
+ * descriptor, not in a function of this library: a thread of an i386 or ppc program
+ * that is inside a host library cannot be suspended until it returns, and
+ * thread_suspend() would wait for as long as nothing changes. */
 struct darling_pw_audio_monitor;
 
 /* Returns 0, or a negative errno when no server can be reached. */
 int darling_pw_audio_monitor_start(struct darling_pw_audio_monitor** out);
-/* Blocks until something has changed since the last call (the nodes present at the
- * start count as a change) and returns 1. Returns a negative errno once the
- * connection to the server is lost. */
-int darling_pw_audio_monitor_wait(struct darling_pw_audio_monitor* monitor);
+/* A descriptor that has something to read when something has changed or the connection
+ * is lost (the nodes present at the start count as a change). It belongs to the monitor. */
+int darling_pw_audio_monitor_fd(struct darling_pw_audio_monitor* monitor);
+/* Returns 1 if something has changed since the last call, 0 if nothing has, and a
+ * negative errno once the connection to the server is lost. Does not block for a change. */
+int darling_pw_audio_monitor_check(struct darling_pw_audio_monitor* monitor);
 void darling_pw_audio_monitor_stop(struct darling_pw_audio_monitor* monitor);
 
 /* remote_fd >= 0 is a Camera portal fd; on success the stream owns it. */
@@ -243,6 +251,8 @@ int darling_pw_stream_wait(struct darling_pw_stream* stream, int timeout_ms);
 /* Waits for a process event or a change of the state since the last call. Returns 1 for one, 0 when the time is up. For
  * macOS code instead of the callbacks: PipeWire's thread is not one of its threads, and must not run it. */
 int darling_pw_stream_wait_event(struct darling_pw_stream* stream, int timeout_ms);
+/* Ends such a wait of another thread, or the next one if none waits. */
+void darling_pw_stream_wake(struct darling_pw_stream* stream);
 int darling_pw_stream_set_active(struct darling_pw_stream* stream, int active);
 int darling_pw_stream_flush(struct darling_pw_stream* stream);
 
@@ -260,12 +270,19 @@ struct darling_pw_lent_buffer
 	uint32_t capacity;
 	uint32_t filled;
 	uint32_t requested_frames;
+	/* The planes of a video buffer, as in darling_pw_buffer, for darling_pw_stream_lent_read_plane(). */
+	uint32_t plane_sizes[4];
+	uint32_t plane_strides[4];
+	uint32_t flags;
+	int64_t pts_ns;
 };
 
 /* 1 when a buffer was lent, 0 when there is none, or a negative errno. */
 int darling_pw_stream_lend(struct darling_pw_stream* stream, struct darling_pw_lent_buffer* out);
 /* Copies the start of the lent buffer (capture). */
 int darling_pw_stream_lent_read(struct darling_pw_stream* stream, void* data, uint32_t bytes);
+/* Copies the start of one plane of the lent buffer (capture). */
+int darling_pw_stream_lent_read_plane(struct darling_pw_stream* stream, uint32_t plane, void* data, uint32_t bytes);
 /* Copies data into the lent buffer (playback; bytes is 0 for capture) and queues it. */
 int darling_pw_stream_lent_queue(struct darling_pw_stream* stream, const void* data, uint32_t bytes);
 

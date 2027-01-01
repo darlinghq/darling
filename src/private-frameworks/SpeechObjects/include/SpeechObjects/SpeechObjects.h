@@ -22,4 +22,7 @@
 
 #import <Foundation/Foundation.h>
 
+@interface SOVoiceObject : NSObject
+@end
+
 #endif

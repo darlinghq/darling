@@ -32,6 +32,16 @@ CGL_EXPORT void CGLDestroyWindow(CGLWindowRef window);
 // observes it, so that a client that swaps through CGL directly, not through
 // AppKit, is presented too.
 #define kCGLWindowDidSwapNotification CFSTR("CGLWindowDidSwapNotification")
+// Posted once, before the first swap of the CGL window of the native window.
+#define kCGLWindowWillFirstSwapNotification CFSTR("CGLWindowWillFirstSwapNotification")
+
+// A swap changes the state of the native window's surface in several requests to the window system (a Wayland surface gets
+// its buffer attached and is then committed). A backend that changes the same surface does that between these two calls, so
+// that its requests do not come between those of a swap on another thread. The first call waits until the swap that is under
+// way is over, but no longer than the given time, and returns 0 when it is not; the second call is then not made. A swap
+// that comes meanwhile waits for the second call, so nothing is waited for between the two.
+CGL_EXPORT int _CGLBeginWindowSurfaceChange(void *native_window, unsigned milliseconds);
+CGL_EXPORT void _CGLEndWindowSurfaceChange(void *native_window);
 
 // Refresh rate of the output the context presents on, in millihertz (the unit
 // wl_output reports). A Wayland context keeps its swap interval in software
@@ -48,6 +58,8 @@ CGLError CGLSetSurface(CGLContextObj gl, CGSConnectionID cid, CGSWindowID wid, C
 // it has none. NULL output pointers are skipped. Private in macOS, but real applications use it
 // together with CGSGetSurfaceBounds() and CGSGetWindowBounds().
 CGLError CGLGetSurface(CGLContextObj gl, CGSConnectionID *cid, CGSWindowID *wid, CGSSurfaceID *sid);
+// Whether the contexts share objects (textures, buffers, shaders, ...): 1 or 0, and 0 when either is NULL. Private in macOS.
+CGL_EXPORT int CGLAreContextsShared(CGLContextObj a, CGLContextObj b);
 
 // Copies level 0 of the texture last specified from ioSurface with
 // CGLTexImageIOSurface2D back into the surface plane, in that call's format

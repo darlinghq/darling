@@ -1281,8 +1281,12 @@
  */
 
 #ifndef __ASSERT_MACROS_DEFINE_VERSIONS_WITHOUT_UNDERSCORES
-	/* If we haven't set this yet, it defaults to on.  In the next release, this will default to off. */
-	#define	__ASSERT_MACROS_DEFINE_VERSIONS_WITHOUT_UNDERSCORES	1
+	/* Default to off on modern macOS/C++ targets to avoid clobbering common identifiers like verify/check/require. */
+	#if defined(__cplusplus) || (defined(__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__) && __ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__ >= 101200)
+		#define	__ASSERT_MACROS_DEFINE_VERSIONS_WITHOUT_UNDERSCORES	0
+	#else
+		#define	__ASSERT_MACROS_DEFINE_VERSIONS_WITHOUT_UNDERSCORES	1
+	#endif
 #endif
 
 #if	__ASSERT_MACROS_DEFINE_VERSIONS_WITHOUT_UNDERSCORES

@@ -36,6 +36,13 @@ IMAGEIO_EXTERN CFStringRef _Nullable CGImageMetadataCopyStringValueWithPath(CGIm
 	CGImageMetadataTagRef _Nullable parent, CFStringRef path);
 IMAGEIO_EXTERN CFTypeRef _Nullable CGImageMetadataTagCopyValue(CGImageMetadataTagRef tag);
 
+IMAGEIO_EXTERN CGMutableImageMetadataRef _Nullable CGImageMetadataCreateMutableCopy(CGImageMetadataRef metadata);
+IMAGEIO_EXTERN bool CGImageMetadataSetValueMatchingImageProperty(CGMutableImageMetadataRef metadata,
+	CFStringRef dictionaryName, CFStringRef propertyName, CFTypeRef value);
+IMAGEIO_EXTERN CFDataRef _Nullable CGImageMetadataCreateXMPData(CGImageMetadataRef metadata,
+	CFDictionaryRef _Nullable options);
+IMAGEIO_EXTERN CGImageMetadataRef _Nullable CGImageMetadataCreateFromXMPData(CFDataRef data);
+
 CF_ASSUME_NONNULL_END
 CF_IMPLICIT_BRIDGING_DISABLED
 

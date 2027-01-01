@@ -49,4 +49,4 @@ build() {
 
 build CoreServices open_transport_endpoints open_transport_transfer ot_option_management_null_result \
 	searchkit_summary_basic searchkit_summary_boundaries dictionaryservices_dictionaries
-build ApplicationServices atsui_draw atsui_fonts atsui_layout atsui_style colorsync_legacy_profiles
+build ApplicationServices atsui_draw atsui_fonts atsui_highlight atsui_layout atsui_style colorsync_legacy_profiles

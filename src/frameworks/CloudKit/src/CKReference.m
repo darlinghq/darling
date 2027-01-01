@@ -18,6 +18,7 @@
 */
 
 #import "CKInternal.h"
+#import "CKSecureDecoding.h"
 
 @implementation CKReference
 
@@ -29,7 +30,7 @@
 - (instancetype)initWithRecordID:(CKRecordID *)recordID action:(CKReferenceAction)action
 {
     if (recordID == nil)
-        CKRaiseInvalid(@"CKException", @"recordID can not be nil");
+        CKRaiseInvalid(@"CKException", @"A reference needs the ID of the record it leads to");
     if ((self = [super init])) {
         _recordID = [recordID copy];
         _referenceAction = action;
@@ -40,13 +41,14 @@
 - (instancetype)initWithRecord:(CKRecord *)record action:(CKReferenceAction)action
 {
     if (record == nil)
-        CKRaiseInvalid(@"CKException", @"record can not be nil");
+        CKRaiseInvalid(@"CKException", @"A reference needs the record it leads to");
     return [self initWithRecordID:record.recordID action:action];
 }
 
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
-    CKRecordID *recordID = [coder decodeObjectOfClass:[CKRecordID class] forKey:@"RecordID"];
+    BOOL failed = NO;
+    CKRecordID *recordID = CKDecodeObject(coder, [CKRecordID class], @"RecordID", &failed);
     if (recordID == nil) {
         return nil;
     }

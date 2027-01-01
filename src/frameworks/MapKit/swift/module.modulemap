@@ -1,0 +1,4 @@
+module MKMapItemRequestPlace {
+  header "../src/MKMapItemRequestPlace.h"
+  export *
+}

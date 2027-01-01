@@ -28,6 +28,10 @@ NSString *const UIActionPasteAndMatchStyle = @"com.apple.action.pasteAndMatchSty
 NSString *const UIActionPasteAndSearch = @"com.apple.action.pasteAndSearch";
 NSString *const UIContentSizeCategoryDidChangeNotification = @"UIContentSizeCategoryDidChangeNotification";
 NSString *const UIContentSizeCategoryNewValueKey = @"UIContentSizeCategoryNewValueKey";
+/* Not in a public header; read on macOS 26. */
+NSString *const UIFlowLayoutCommonRowHorizontalAlignmentKey = @"UIFlowLayoutCommonRowHorizontalAlignmentKey";
+NSString *const UIFlowLayoutLastRowHorizontalAlignmentKey = @"UIFlowLayoutLastRowHorizontalAlignmentKey";
+NSString *const UIFlowLayoutRowVerticalAlignmentKey = @"UIFlowLayoutRowVerticalAlignmentKey";
 NSString *const UIMenuDocument = @"com.apple.menu.document";
 NSString *const UIMenuFindPanel = @"com.apple.menu.find-panel";
 NSString *const UIMenuNewItem = @"com.apple.menu.new-item";

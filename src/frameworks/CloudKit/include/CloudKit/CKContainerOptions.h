@@ -17,8 +17,17 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <Foundation/Foundation.h>
 
-@interface CKContainerOptions : NSObject
+@interface CKContainerOptions : NSObject <NSCopying> {
+@private
+    BOOL _useZoneWidePCS;
+    BOOL _maintainRecordUploadOrder;
+    BOOL _fetchChangesForMergeableValues;
+}
+
+@property (nonatomic, assign) BOOL useZoneWidePCS;
+@property (nonatomic, assign) BOOL maintainRecordUploadOrder;
+@property (nonatomic, assign) BOOL fetchChangesForMergeableValues;
 
 @end

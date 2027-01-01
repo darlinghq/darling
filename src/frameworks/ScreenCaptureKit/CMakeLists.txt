@@ -28,6 +28,7 @@ add_framework(ScreenCaptureKit
         Foundation
         CoreGraphics
         CoreMedia
+        CoreServices
         CoreVideo
         IOSurface
 )

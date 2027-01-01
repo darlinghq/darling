@@ -32,6 +32,9 @@ NSString *const UNNotificationAttachmentOptionsThumbnailHiddenKey = @"thumbnailH
 NSString *const UNNotificationAttachmentOptionsThumbnailTimeKey = @"thumbnailTime";
 NSString *const UNErrorDomain = @"UNErrorDomain";
 
+// Value printed on macOS 26.7.3. Test: tests/src/single_app_constants.m
+NSString *const UNNotificationAttachmentOptionsHiddenFromDefaultExpandedViewKey = @"hidden";
+
 @implementation UNNotificationAttachment
 
 @synthesize identifier = _identifier;

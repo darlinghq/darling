@@ -88,3 +88,25 @@ OSStatus _LSUnregisterURL(CFURLRef url)
 		CFRelease(scheme);
 	return isFile ? kLSApplicationNotFoundErr : paramErr;
 }
+
+// Observed on macOS 26 (in6-probe9-20261226, p-print-ls): call(NULL, NULL) -> paramErr (-50).
+// Parameter types/order/arity, single-NULL checks, and non-NULL kLSUnknownErr are inferred/unprobed.
+OSStatus _LSSetDefaultSchemeHandlerURL(CFStringRef scheme, CFURLRef appURL)
+{
+	if (!scheme || !appURL)
+		return paramErr;
+	return kLSUnknownErr;
+}
+
+// Observed on macOS 26 (in6-probe9-20261226, p-print-ls): call(0, 0, NULL, 0, NULL) -> paramErr (-50).
+// 5-arg layout inferred from _LSSetWeakBindingURLForType (which returns kLSUnknownErr unconditionally);
+// single-NULL checks and non-NULL kLSUnknownErr are unprobed.
+OSStatus _LSSetWeakBindingURLForUTI(LSSessionID sessionID, int unknown, CFStringRef uti, LSRolesMask roles, CFURLRef appURL)
+{
+	(void)sessionID;
+	(void)unknown;
+	(void)roles;
+	if (!uti || !appURL)
+		return paramErr;
+	return kLSUnknownErr;
+}

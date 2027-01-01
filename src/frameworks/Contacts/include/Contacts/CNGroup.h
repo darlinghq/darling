@@ -17,11 +17,28 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#ifndef CONTACTS_CNGROUP_H
+#define CONTACTS_CNGROUP_H
+
+#import <Foundation/Foundation.h>
+
+NS_ASSUME_NONNULL_BEGIN
 
 extern NSString * const CNGroupIdentifierKey API_AVAILABLE(macos(10.11));
 extern NSString * const CNGroupNameKey API_AVAILABLE(macos(10.11));
 
-@interface CNGroup : NSObject
+API_AVAILABLE(macos(10.11))
+@interface CNGroup : NSObject <NSCopying, NSMutableCopying, NSSecureCoding>
+
+@property (readonly, copy, NS_NONATOMIC_IOSONLY) NSString *identifier;
+@property (readonly, copy, NS_NONATOMIC_IOSONLY) NSString *name;
+
++ (NSPredicate *)predicateForGroupsWithIdentifiers:(NSArray<NSString *> *)identifiers;
++ (NSPredicate *)predicateForSubgroupsInGroupWithIdentifier:(NSString *)parentGroupIdentifier;
++ (NSPredicate *)predicateForGroupsInContainerWithIdentifier:(NSString *)containerIdentifier;
 
 @end
+
+NS_ASSUME_NONNULL_END
+
+#endif

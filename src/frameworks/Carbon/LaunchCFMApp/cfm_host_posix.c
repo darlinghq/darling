@@ -38,7 +38,10 @@ static int map_locked(struct cfm_posix *p, uint32_t length, uint8_t **host, uint
 {
 	void *at = (void *)p->next, *m;
 
-	m = mmap(at, length, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+	/* the maps placed in the reserved low memory go one after the other, so they replace only free pages of it */
+	int low = p->next >= p->low_start && p->next < p->low_end && length <= p->low_end - p->next;
+
+	m = mmap(at, length, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | (low ? MAP_FIXED : 0), -1, 0);
 	if (m == MAP_FAILED)
 		return 0;
 	/* the whole region must be guest memory, and where it was asked for */
@@ -63,7 +66,7 @@ static int posix_map(void *ctx, uint32_t length, uint8_t **host, uint32_t *addre
 	return ok;
 }
 
-/* GUESS L8 again: the launcher's own pages sit below 4 MiB, and a 24-bit application's memory goes from there up to 16 MiB */
+/* GUESS L8 again: a 24-bit application's memory goes from 4 MiB up to 16 MiB */
 static void posix_place_low(void *ctx)
 {
 	struct cfm_posix *p = ctx;
@@ -74,13 +77,35 @@ static void posix_place_low(void *ctx)
 	pthread_mutex_unlock(&p->lock);
 }
 
+void cfm_posix_reserve_low(struct cfm_posix *p)
+{
+	void *at = (void *)(uintptr_t)CFM_POSIX_LOW_START;
+	size_t length = CFM_POSIX_LOW_END - CFM_POSIX_LOW_START;
+	void *m = mmap(at, length, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+
+	if (m == MAP_FAILED)
+		return;
+	if (m != at) {
+		munmap(m, length);
+		return;
+	}
+	p->low_start = CFM_POSIX_LOW_START;
+	p->low_end = CFM_POSIX_LOW_END;
+}
+
 static void posix_unmap(void *ctx, uint8_t *host, uint32_t length)
 {
 	struct cfm_posix *p = ctx;
 	uintptr_t span = round_up(length, (uintptr_t)sysconf(_SC_PAGESIZE));
 
 	pthread_mutex_lock(&p->lock);
-	if (munmap(host, length) == 0 && p->next != 0 && (uintptr_t)host + span == p->next)
+	int released;
+
+	if ((uintptr_t)host >= p->low_start && (uintptr_t)host < p->low_end)
+		released = mmap(host, length, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_FIXED, -1, 0) != MAP_FAILED;
+	else
+		released = munmap(host, length) == 0;
+	if (released && p->next != 0 && (uintptr_t)host + span == p->next)
 		p->next = (uintptr_t)host;
 	pthread_mutex_unlock(&p->lock);
 }

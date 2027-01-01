@@ -46,7 +46,7 @@ typedef UTCDateTime LocalDateTime;
 typedef LocalDateTime* LocalDateTimePtr;
 typedef LocalDateTime** LocalDateTimeHandle;
 
-#if !__LP64__
+#if !__LP64__ || defined(CARBONCORE_IMPLEMENTATION)
 OSStatus ConvertLocalTimeToUTC(UInt32 localSeconds, UInt32* utcSeconds);
 OSStatus ConvertUTCToLocalTime(UInt32 utcSeconds, UInt32* localSeconds);
 OSStatus ConvertUTCToLocalDateTime(const UTCDateTime* utcDateTime, LocalDateTime* localDateTime);

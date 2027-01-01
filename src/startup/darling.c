@@ -61,6 +61,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include "launcher-pulse.h"
 #include "launcher-server.h"
 #include "launcher-status.h"
+#include "launcher-timezone.h"
 #include "launcher-tmp.h"
 #include "launcher-workdir.h"
 #include "muvm-trampoline.h"
@@ -249,6 +250,24 @@ static int stopOrphans(pid_t pidInit)
 static int countOrphans(pid_t* server)
 {
 	return launcherFindOrphans("/proc", prefix, g_originalUid, g_mldrPath, NULL, NULL, 0, server);
+}
+
+// The read end of the startup pipe: darlingserver writes to it that the prefix is set up, and later, if launchd
+// exits, launchd's wait status.
+static int g_startupPipe = -1;
+
+// Prints how launchd ended, if darlingserver stopped because it did.
+static bool reportLaunchdExit(void)
+{
+	int status;
+
+	if (read(g_startupPipe, &status, sizeof(status)) != sizeof(status))
+		return false;
+	if (WIFSIGNALED(status))
+		fprintf(stderr, "launchd was killed by signal %d (%s) before shellspawn started in the container\n", WTERMSIG(status), strsignal(WTERMSIG(status)));
+	else
+		fprintf(stderr, "launchd exited with status %d before shellspawn started in the container\n", WEXITSTATUS(status));
+	return true;
 }
 
 // darlingserver has printed why it stopped, if it knew; this names the point the container got to.
@@ -466,6 +485,7 @@ int main(int argc, char ** argv)
 	ensureSystemAccounts();
 	ensureSystemDirLinks();
 	ensureZoneinfoLink();
+	ensureLocaltimeLink();
 	ensureGlobalPreferences();
 	ensureSharedTmpModes();
 
@@ -604,6 +624,19 @@ int main(int argc, char ** argv)
 				if (stoppedCount != 0)
 					return stoppedCount < 0 ? 1 : 0;
 			}
+
+			// The container the socket above finds runs for this prefix, but not in this
+			// process's PID namespace, so nothing here can end it: a container is ended through
+			// the processes of its pid namespace, or through launchd, and neither is visible.
+			// Saying so is better than claiming that there is no container.
+			if (g_mode == LAUNCHER_MODE_NONROOT && launcherPrefixSocketAnswers(prefix, SHELLSPAWN_SOCKPATH, 0))
+			{
+				fprintf(stderr, "A Darling container of %s is running outside this process's PID namespace (a Flatpak\n"
+					"application sandbox or a container), and this cannot stop it. Stop the run that started it,\n"
+					"or let the sandbox that owns it exit.\n", prefix);
+				return 1;
+			}
+
 			fprintf(stderr, "Darling container is not running\n");
 			return 1;
 		}
@@ -676,7 +709,11 @@ int main(int argc, char ** argv)
 		// when they are gone. A pid whose process has exited meanwhile is not signaled again.
 		kill(launchd_pid, SIGTERM);
 		if (!processExitsWithin(launchdFd, launchd_pid, SHUTDOWN_GRACE_MS))
+		{
+			// The server first: it logs a launchd that was killed as having died on its own.
+			kill(pidInit, SIGKILL);
 			kill(launchd_pid, SIGKILL);
+		}
 		for (int i = 0; i < descendantCount; i++)
 		{
 			bool hasHandle = descendantFds != NULL && descendantFds[i] >= 0;
@@ -785,52 +822,80 @@ int main(int argc, char ** argv)
 		char socketPath[4096];
 		
 		snprintf(socketPath, sizeof(socketPath), "%s"  SHELLSPAWN_SOCKPATH, prefix);
-		
-		// A stale socket in the user's prefix; remove it as the user, so that a
-		// prefix path changed under us cannot make root remove anything else.
-		useInvokingIds();
-		unlink(socketPath);
-		restoreRootIds();
-		
+
 		useInvokingIds();
 		g_prefixWasUsed = launcherPrefixWasUsed(prefix);
 		restoreRootIds();
 
-		setupWorkdir();
-		pidInit = spawnInitProcess();
-		putInitPid(pidInit);
+		// A container can be running for this prefix without being in this process's PID namespace:
+		// every Flatpak application sandbox gets a fresh one for each `flatpak run`, so the
+		// darlingserver the run before started is not in /proc here and the pid file it wrote names
+		// nothing, while the socket it made is in the prefix, which both sandboxes share. The
+		// non-root mode has no namespace to join, so a container that answers there is this
+		// prefix's container: it is used as it is, instead of starting a second one, which would
+		// take the prefix's sockets and its shared memory from the first. The root and rootless
+		// modes reach their container only by joining its namespaces, which needs the pid, so they
+		// keep starting one.
+		if (g_mode == LAUNCHER_MODE_NONROOT && launcherPrefixSocketAnswers(prefix, SHELLSPAWN_SOCKPATH, 0))
+		{
+			fprintf(stderr, "A Darling container of %s is running outside this process's PID namespace; using it\n", prefix);
+		}
+		else
+		{
+			// A stale socket in the user's prefix; remove it as the user, so that a
+			// prefix path changed under us cannot make root remove anything else.
+			useInvokingIds();
+			unlink(socketPath);
+			restoreRootIds();
 		
-		// Look for shellspawn's socket with the user's ids (access() checks the real uid, 0); nothing
-		// in the container can run without the server, so its exit ends the wait.
-		int serverStatus;
-		useInvokingIds();
-		enum launcher_socket_wait waited = launcherWaitForServerSocket(socketPath, pidInit, 60 * 1000, &serverStatus);
-		int waitError = errno;
-		restoreRootIds();
+			setupWorkdir();
+			pidInit = spawnInitProcess();
+			putInitPid(pidInit);
+		
+			// Look for shellspawn's socket with the user's ids (access() checks the real uid, 0); nothing
+			// in the container can run without the server, so its exit ends the wait.
+			int serverStatus;
+			useInvokingIds();
+			enum launcher_socket_wait waited = launcherWaitForServerSocket(socketPath, pidInit, 60 * 1000, &serverStatus);
+			int waitError = errno;
+			restoreRootIds();
 
-		if (waited == LAUNCHER_SOCKET_SERVER_EXITED)
-		{
-			reportServerExit("before shellspawn started in the container", serverStatus);
-			fprintf(stderr, "A launchd of this container may still be running; run 'darling shutdown' before trying again.\n");
-			return 1;
-		}
-		if (waited == LAUNCHER_SOCKET_WAIT_FAILED)
-		{
-			fprintf(stderr, "Cannot wait for darlingserver: %s\n", strerror(waitError));
-			return 1;
-		}
-		if (waited != LAUNCHER_SOCKET_READY)
-		{
-			fprintf(stderr, "Timed out waiting for shellspawn in container\n");
-			return 1;
+			bool launchdExited = waited == LAUNCHER_SOCKET_SERVER_EXITED && reportLaunchdExit();
+			close(g_startupPipe);
+
+			if (launchdExited)
+			{
+				fprintf(stderr, "%s/private/var/log/dserver.log may say more.\n", prefix);
+				return 1;
+			}
+			if (waited == LAUNCHER_SOCKET_SERVER_EXITED)
+			{
+				reportServerExit("before shellspawn started in the container", serverStatus);
+				fprintf(stderr, "A launchd of this container may still be running; run 'darling shutdown' before trying again.\n");
+				return 1;
+			}
+			if (waited == LAUNCHER_SOCKET_WAIT_FAILED)
+			{
+				fprintf(stderr, "Cannot wait for darlingserver: %s\n", strerror(waitError));
+				return 1;
+			}
+			if (waited != LAUNCHER_SOCKET_READY)
+			{
+				fprintf(stderr, "Timed out waiting for shellspawn in container\n");
+				fprintf(stderr, "%s/private/var/log/dserver.log may say why.\n", prefix);
+				return 1;
+			}
 		}
 	}
+
 	unlockContainerStart(startLock);
 	unlockContainerStart(prefixLock);
 
 	// A container belongs to the mode that started it. Talking to the shellspawn of one started in
 	// another mode would give a shell with the wrong ids and mounts, so refuse and ask to stop it.
-	if (!privilegedMode())
+	// A container that only the socket above found has no pid here to examine: the non-root mode is
+	// the only one that uses it, and it has no ids or mounts of its own that could be wrong.
+	if (!privilegedMode() && pidInit != 0)
 		refuseContainerOfAnotherMode(pidInit);
 
 #if USE_LINUX_4_11_HACK
@@ -972,10 +1037,27 @@ static void refuseContainerOfAnotherMode(pid_t pid)
 	char procPath[64];
 	int procfd, matches;
 
-	if (stat("/proc/self/ns/user", &userNs) != 0 || stat("/proc/self/ns/mnt", &mntNs) != 0)
+	const struct stat* userNsPtr = &userNs;
+	const struct stat* mntNsPtr = &mntNs;
+	if (stat("/proc/self/ns/user", &userNs) != 0)
 	{
-		fprintf(stderr, "Cannot examine this process's namespaces: %s\n", strerror(errno));
-		exit(1);
+		if (errno == ENOENT || errno == EACCES || errno == EPERM)
+			userNsPtr = NULL;
+		else
+		{
+			fprintf(stderr, "Cannot examine this process's namespaces: %s\n", strerror(errno));
+			exit(1);
+		}
+	}
+	if (stat("/proc/self/ns/mnt", &mntNs) != 0)
+	{
+		if (errno == ENOENT || errno == EACCES || errno == EPERM)
+			mntNsPtr = NULL;
+		else
+		{
+			fprintf(stderr, "Cannot examine this process's namespaces: %s\n", strerror(errno));
+			exit(1);
+		}
 	}
 
 	snprintf(procPath, sizeof(procPath), "/proc/%d", (int) pid);
@@ -985,7 +1067,7 @@ static void refuseContainerOfAnotherMode(pid_t pid)
 		fprintf(stderr, "The Darling container (process %d) exited. Try again.\n", (int) pid);
 		exit(1);
 	}
-	matches = launcherServerRunsInMode(procfd, g_mode, &userNs, &mntNs);
+	matches = launcherServerRunsInMode(procfd, g_mode, userNsPtr, mntNsPtr);
 	close(procfd);
 
 	if (matches < 0)
@@ -1889,6 +1971,15 @@ void missingSetuidRoot(void)
 	fprintf(stderr, "Sorry, the `%s' binary is not setuid root, which is mandatory.\n", path);
 	fprintf(stderr, "Darling needs this in order to create mount and PID namespaces and to perform mounts.\n");
 	fprintf(stderr, "Without it, set DARLING_ROOTLESS=1 to run in a user namespace of your own, or DARLING_NONROOT=1 to run without namespaces.\n");
+	{
+		struct launcher_flatpak_info flatpak;
+
+		// In a sandbox one of the two is not an option, and which one is worth saying here rather
+		// than leaving to the reader: flatpak's seccomp filter refuses unshare() and mount().
+		if (launcherStatusFlatpakInfo("/.flatpak-info", &flatpak))
+			fprintf(stderr, "This is a Flatpak application sandbox, where only DARLING_NONROOT=1 can work: the sandbox\n"
+				"refuses the namespaces and the mounts the root and rootless modes need.\n");
+	}
 }
 
 // Rootless mode, in the child that becomes darlingserver: a user namespace in which the user is the
@@ -2012,10 +2103,11 @@ pid_t spawnInitProcess(void)
 	// Wait for the child to drop UID/GIDs and unshare stuff
 	close(pipefd[1]);
 	ssize_t got = read(pipefd[0], buffer, 1);
-	close(pipefd[0]);
 
 	if (got != 1)
 	{
+		close(pipefd[0]);
+
 		// The server exits with EX_UNAVAILABLE if it cannot assemble the prefix in the selected filesystem mode
 		int status;
 		if (waitpid(pid, &status, 0) != pid)
@@ -2056,6 +2148,11 @@ pid_t spawnInitProcess(void)
 		fprintf(stderr, "Cannot set gid_map for the init process: %s\n", strerror(errno));
 	}
 	*/
+
+	// kept for launchd's status; the server has written it by the time the launcher sees the server gone
+	fcntl(pipefd[0], F_SETFD, FD_CLOEXEC);
+	fcntl(pipefd[0], F_SETFL, O_NONBLOCK);
+	g_startupPipe = pipefd[0];
 
 	// Here's where we resume the child
 	// if we enable user namespaces
@@ -2156,6 +2253,17 @@ static const char* statusContainerMode(long pid, uid_t invokingUser)
 	return st.st_uid == 0 ? "root" : NULL;
 }
 
+// Whether the image carries this guest architecture (the names come from launcherStatusFatSlices()).
+static bool statusHasSlice(const struct launcher_status_facts* facts, const char* slice)
+{
+	for (size_t i = 0; i < facts->sliceCount; ++i)
+	{
+		if (facts->slices[i] != NULL && strcmp(facts->slices[i], slice) == 0)
+			return true;
+	}
+	return false;
+}
+
 static void statusWriteHuman(FILE* out, const struct launcher_status_facts* facts)
 {
 	fprintf(out, "darling %s%s%s installed in %s\n",
@@ -2182,12 +2290,27 @@ static void statusWriteHuman(FILE* out, const struct launcher_status_facts* fact
 			facts->fsModeSource != NULL ? facts->fsModeSource : "unknown source");
 
 	if (facts->imagePath != NULL)
+	{
+		char slices[160] = {0};
+		char emulators[160] = {0};
+
+		// The names, not "some": which guest architectures the image carries, and which emulators
+		// are installed beside it, is what a caller wants to know before running a program — a
+		// slice without an emulator for it and without being the host's own is a program that will
+		// not run here. "some" remains the answer when the names do not fit, which is not a lie.
+		// Both strings hold the listed names or "none" (see launcherStatusJoinList()).
+		if (!launcherStatusJoinList(slices, sizeof(slices), facts->slices, facts->sliceCount))
+			memcpy(slices, "some", sizeof("some"));
+		if (!launcherStatusJoinList(emulators, sizeof(emulators), facts->emulators, facts->emulatorCount))
+			memcpy(emulators, "some", sizeof("some"));
+
 		fprintf(out, "image: %s - %s%s; slices: %s; emulators: %s\n",
 			facts->imagePath,
 			facts->imageExists ? "present" : "missing",
 			facts->imageOwnedByUser ? ", owned by you" : ", not owned by you",
-			facts->sliceCount != 0 ? "some" : "none",
-			facts->emulatorCount != 0 ? "some" : "none");
+			slices,
+			emulators);
+	}
 
 	if (facts->containerRunning)
 		fprintf(out, "container: running (pid %ld, %s)\n", facts->containerPid, facts->containerMode != NULL ? facts->containerMode : "mode unknown");
@@ -2200,6 +2323,16 @@ static void statusWriteHuman(FILE* out, const struct launcher_status_facts* fact
 		facts->binfmtMachoRegistered ? "registered" : "not registered",
 		facts->muvmAvailable ? "present" : "absent",
 		facts->fuseOverlayfsAvailable ? "usable" : "unusable");
+
+	if (facts->sandboxType != NULL)
+	{
+		fprintf(out, "sandbox: %s %s%s", facts->sandboxType,
+			facts->sandboxRuntimeRef ? "runtime " : "",
+			facts->sandboxAppId != NULL ? facts->sandboxAppId : "unidentified");
+		if (facts->sandboxVersion != NULL)
+			fprintf(out, " (flatpak %s)", facts->sandboxVersion);
+		fprintf(out, "%s\n", facts->sandboxMultiarch ? ", which allows the i386 architecture" : "");
+	}
 
 	for (size_t i = 0; i < facts->warningCount; ++i)
 		fprintf(out, "warning: %s\n", facts->warnings[i]);
@@ -2221,9 +2354,12 @@ static int statusCommand(int argc, char** argv)
 	char pulseCookieBuffer[4200] = {0};
 	char pipewireSocketBuffer[4200] = {0};
 	char dbusSocketBuffer[4200] = {0};
+	char sandboxAppIdBuffer[160] = {0};
+	char sandboxInstanceIdBuffer[64] = {0};
+	char sandboxVersionBuffer[64] = {0};
 	const char* sliceList[LAUNCHER_STATUS_MAX_ITEMS];
 	const char* emulatorList[LAUNCHER_STATUS_MAX_ITEMS];
-	const char* warnings[4];
+	const char* warnings[6];
 	const char* imagePath = NULL;
 	size_t warningCount = 0;
 	struct stat st;
@@ -2294,6 +2430,38 @@ static int statusCommand(int argc, char** argv)
 	facts.binfmtMachoRegistered = launcherStatusBinftmMachoRegistered("/proc/sys/fs/binfmt_misc");
 	facts.muvmAvailable = launcherStatusInPath("muvm", getenv("PATH"));
 	facts.fuseOverlayfsAvailable = launcherStatusInPath("fuse-overlayfs", getenv("PATH")) && access("/dev/fuse", R_OK | W_OK) == 0;
+
+	// The sandbox the launcher runs in. flatpak writes /.flatpak-info for every process it starts,
+	// and it is the only thing that says so from inside one: what a sandbox really takes away (its
+	// seccomp filter and bubblewrap's --disable-userns, which refuse unshare() and mount() whatever
+	// the host allows) is not in a control file. What can be read is which sandbox this is and what
+	// it was granted, and the warnings below say what that means for this mode and for the guest.
+	{
+		struct launcher_flatpak_info flatpak;
+
+		if (launcherStatusFlatpakInfo("/.flatpak-info", &flatpak))
+		{
+			facts.sandboxType = "flatpak";
+			facts.sandboxRuntimeRef = flatpak.runtimeRef;
+			facts.sandboxMultiarch = flatpak.multiarch;
+
+			if (flatpak.appId[0] != '\0')
+			{
+				snprintf(sandboxAppIdBuffer, sizeof(sandboxAppIdBuffer), "%s", flatpak.appId);
+				facts.sandboxAppId = sandboxAppIdBuffer;
+			}
+			if (flatpak.instanceId[0] != '\0')
+			{
+				snprintf(sandboxInstanceIdBuffer, sizeof(sandboxInstanceIdBuffer), "%s", flatpak.instanceId);
+				facts.sandboxInstanceId = sandboxInstanceIdBuffer;
+			}
+			if (flatpak.version[0] != '\0')
+			{
+				snprintf(sandboxVersionBuffer, sizeof(sandboxVersionBuffer), "%s", flatpak.version);
+				facts.sandboxVersion = sandboxVersionBuffer;
+			}
+		}
+	}
 
 	// The bubblewrap the optional sandbox would look for, on the same fixed list darlingserver passes
 	// to BwrapSandbox::findBubblewrap(): what is reported here has to be what the container would get.
@@ -2456,6 +2624,10 @@ static int statusCommand(int argc, char** argv)
 		warnings[warningCount++] = "this host lets you create a user namespace but not use it (AppArmor); allow it for the darling launcher in a profile, or run with DARLING_NONROOT=1";
 	if (facts.prefix != NULL && !facts.prefixWritable)
 		warnings[warningCount++] = "the prefix is not writable by you";
+	if (facts.sandboxType != NULL && mode != LAUNCHER_MODE_NONROOT)
+		warnings[warningCount++] = "this is a Flatpak application sandbox, which refuses the namespaces and the mounts the root and rootless modes need; run with DARLING_NONROOT=1";
+	if (facts.sandboxType != NULL && !facts.sandboxMultiarch && statusHasSlice(&facts, "i386"))
+		warnings[warningCount++] = "the image carries an i386 slice, and this sandbox does not allow the i386 architecture, which flatpak calls multiarch (--allow=multiarch): 32-bit programs are answered with SIGSYS there";
 
 	facts.warnings = warningCount != 0 ? warnings : NULL;
 	facts.warningCount = warningCount;
@@ -3226,6 +3398,44 @@ void ensureZoneinfoLink()
 	restoreRootIds();
 }
 
+// On macOS /etc/localtime is a link to the zone's file in /var/db/timezone/zoneinfo, and programs take the
+// name of the time zone from that link (Mac OS X 10.14.4 and macOS 26 were looked at). The install
+// layout's link to the host's /etc/localtime gives the right time but no name: whoever does not follow
+// it to the end uses GMT. So the prefix gets a link that names the host's zone, and follows the host at
+// each start, until a time zone is set in the prefix: private/var/db/darling-localtime holds what was
+// written here last, and any other link stays. A host whose file names no zone keeps the layout's link. A
+// running container has the prefix mounted, so it is left for the next start.
+void ensureLocaltimeLink()
+{
+	const char* dirs[] = { "/private", "/private/etc", "/private/var", "/private/var/db" };
+	char path[4096], record[4096], zone[256];
+
+	if (getInitProcess() != 0)
+		return;
+
+	const bool named = launcherTimeZoneName("/etc/localtime", "/usr/share/zoneinfo", zone, sizeof(zone));
+
+	useInvokingIds();
+
+	for (size_t i = 0; i < sizeof(dirs)/sizeof(dirs[0]); i++)
+	{
+		snprintf(path, sizeof(path), "%s%s", prefix, dirs[i]);
+		if (mkdir(path, 0755) != 0 && errno != EEXIST)
+		{
+			fprintf(stderr, "Cannot create %s: %s\n", path, strerror(errno));
+			restoreRootIds();
+			return;
+		}
+	}
+
+	snprintf(path, sizeof(path), "%s/private/etc/localtime", prefix);
+	snprintf(record, sizeof(record), "%s/private/var/db/darling-localtime", prefix);
+	if (launcherSetLocaltimeLink(path, record, named ? zone : NULL) != 0)
+		fprintf(stderr, "Cannot link %s: %s\n", path, strerror(errno));
+
+	restoreRootIds();
+}
+
 // The system-wide preferences of a prefix (/Library/Preferences/.GlobalPreferences.plist) set the
 // current locale (AppleLocale) and the language list (AppleLanguages). A prefix that has neither gets
 // them from the host's locale (LANGUAGE and the messages locale for the languages; LC_ALL, LC_TIME and
@@ -3669,6 +3879,7 @@ static int prefixCreate(const char* path, bool json)
 	ensureSystemAccounts();
 	ensureSystemDirLinks();
 	ensureZoneinfoLink();
+	ensureLocaltimeLink();
 	ensureGlobalPreferences();
 	ensureSharedTmpModes();
 	prefixAdoptMarker(path);
@@ -3705,6 +3916,7 @@ static int prefixUpdate(const char* path, bool json)
 	ensureSystemAccounts();
 	ensureSystemDirLinks();
 	ensureZoneinfoLink();
+	ensureLocaltimeLink();
 	ensureGlobalPreferences();
 	ensureSharedTmpModes();
 

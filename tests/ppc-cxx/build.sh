@@ -54,8 +54,10 @@ LIBGCC=$("$T-gcc" -print-libgcc-file-name)
 # Mac OS X 10.5's way: no dynamic lookup, the unwinder comes from libgcc_s.1
 "$T-g++" "${COMMON[@]}" -std=gnu++14 -nostdinc++ -I"$S/src/external/libstdcxx/include/c++/4.2.1" "${INCLUDES[@]}" \
 	-c "$HERE/cxx105.cpp" -o "$W/cxx105.o"
+"$T-g++" "${COMMON[@]}" -mmacosx-version-min=10.4 -mlong-double-64 -std=gnu++14 -nostdinc++ -I"$S/src/external/libstdcxx/include/c++/4.2.1" \
+	"${INCLUDES[@]}" -c "$HERE/cxx105_ldbl64.cpp" -o "$W/cxx105_ldbl64.o"
 "$LD" -arch ppc -macosx_version_min 10.5 -syslibroot "$ROOT" -o "$OUT/ppc_cxx_105" \
-	"$B/src/external/csu/ppc/crt1.10.5.o" "$W/cxx105.o" $HELPERS -lstdc++.6 -lgcc_s.1 -lSystem "$LIBGCC"
+	"$B/src/external/csu/ppc/crt1.10.5.o" "$W/cxx105.o" "$W/cxx105_ldbl64.o" $HELPERS -lstdc++.6 -lgcc_s.1 -lSystem "$LIBGCC"
 if ! "$T-nm" -m "$OUT/ppc_cxx_105" | grep -q "_Unwind_Resume (from libgcc_s)"; then
 	echo "ppc_cxx_105 does not bind _Unwind_Resume to libgcc_s.1" >&2
 	exit 1

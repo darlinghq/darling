@@ -198,6 +198,82 @@ static void test_caret(void)
 	TEDispose(h);
 }
 
+static void test_hilite(void)
+{
+	TEHandle h = makeRecord("Hello world\rSecond line", 1000);
+	RgnHandle region = NewRgn();
+	Rect r;
+	short height = (*h)->lineHeight;
+
+	TESetSelect(2, 2, h);
+	CHECK(TEGetHiliteRgn(region, h) == noErr && EmptyRgn(region));
+	TESetSelect(0, 5, h);
+	CHECK(TEGetHiliteRgn(region, h) == noErr && IsRegionRectangular(region));
+	GetRegionBounds(region, &r);
+	CHECK(r.top == 10 && r.bottom == 10 + height && r.left == 10 && r.right > 10);
+	TESetSelect(6, 15, h);
+	CHECK(TEGetHiliteRgn(region, h) == noErr && !IsRegionRectangular(region));
+	GetRegionBounds(region, &r);
+	CHECK(r.top == 10 && r.bottom == 10 + 2 * height);
+	CHECK(TEGetHiliteRgn(NULL, h) == paramErr && TEGetHiliteRgn(region, NULL) == paramErr);
+	DisposeRgn(region);
+	TEDispose(h);
+}
+
+// The pixels of the record's view that are not white
+static int inkOf(TEHandle h)
+{
+	Rect view = (*h)->viewRect;
+	int count = 0;
+
+	for (short v = view.top; v < view.bottom; v++)
+		for (short x = view.left; x < view.right; x++)
+		{
+			RGBColor color;
+
+			GetCPixel(x, v, &color);
+			count += color.red != 0xFFFF || color.green != 0xFFFF || color.blue != 0xFFFF;
+		}
+	return count;
+}
+
+// An inactive selection looks like the other text unless the program sets teFOutlineHilite, which is off in a new record
+static void test_inactive_selection(void)
+{
+	GWorldPtr world = NULL;
+	Rect all = { 0, 0, 60, 220 }, dest = { 10, 10, 40, 210 };
+	CGrafPtr port;
+	GDHandle device;
+
+	CHECK(NewGWorld(&world, 32, &all, NULL, NULL, 0) == noErr);
+	if (!world)
+		return;
+	GetGWorld(&port, &device);
+	SetGWorld(world, NULL);
+	LockPixels(GetGWorldPixMap(world));
+	EraseRect(&all);
+
+	TEHandle h = TENew(&dest, &dest);
+
+	TESetText("Some words", 10, h);
+	TEUpdate(&dest, h);
+
+	int plain = inkOf(h);
+
+	CHECK(plain > 0 && TEFeatureFlag(teFOutlineHilite, teBitTest, h) == 0);
+	TESetSelect(0, 4, h);
+	CHECK(inkOf(h) == plain);
+	TEActivate(h);
+	CHECK(inkOf(h) > plain);
+	TEDeactivate(h);
+	CHECK(inkOf(h) == plain);
+	TEUpdate(&dest, h);
+	CHECK(inkOf(h) == plain);
+	TEDispose(h);
+	SetGWorld(port, device);
+	DisposeGWorld(world);
+}
+
 static void test_clicks(void)
 {
 	TEHandle h = makeRecord("Hello world and more", 1000);
@@ -392,6 +468,8 @@ int main(void)
 	test_geometry();
 	test_selection_and_keys();
 	test_caret();
+	test_hilite();
+	test_inactive_selection();
 	test_clicks();
 	test_scrap();
 	test_alignment_and_scroll();

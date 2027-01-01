@@ -28,6 +28,8 @@ typedef void (*cfm_routine)(void);
 enum cfm_m68k_stub_status { CFM_M68K_STUB_OK = 0, CFM_M68K_STUB_UNKNOWN, CFM_M68K_STUB_MEMORY, CFM_M68K_STUB_CALLBACK,
 	CFM_M68K_STUB_HOOKED };
 
+struct cfm_fragment;
+
 struct cfm_host {
 	void *ctx;
 	/* A zeroed, readable and writable region of length bytes (a nonzero multiple of CFM_PAGE_SIZE),
@@ -63,7 +65,7 @@ struct cfm_host {
 	   sync, icbi, sync, isync. An interpreter has nothing to do; required (non-NULL) wherever code is written at
 	   run time (cfm_upp.h, cfm_stdclib.h). */
 	void (*flush)(void *ctx, uint32_t address, uint32_t length);
-	/* Opens the file at path as the Resource Manager of the process does (FSOpenResFile: its resource fork; or, with data_fork
+	/* Opens the file at path as the Resource Manager of the process does (FSOpenResFile: its resource fork, read only, or with data_fork 2 for writing where it can be; or, with data_fork
 	   set, FSOpenResourceFile with the data fork name) and makes it the current resource file, so that the application's
 	   GetResource and Get1Resource find what is in it. On CFM_RESFORK_FAILED, err holds a sentence (at most cap bytes). May be
 	   NULL in a host that has no Resource Manager; the launch then goes on with no resource file. */
@@ -98,6 +100,13 @@ struct cfm_host {
 	   the global position of the mouse, vertical and horizontal. A nonzero result asks for the cursor to be moved to the position that the
 	   observer put there. With NULL the observer only says whether it would ask for that. Nonzero on success. May be NULL. */
 	int (*observe_mouse)(void *ctx, int (*observer)(int16_t mouse[2]));
+	/* An import library that is not one of the process's own, found in the files of the program (cfm_applibs.h): the fragment
+	   prepared from it. current and old_imp are the versions the importer was built against (0 and 0 for a request by name);
+	   fresh asks for a copy of its own. NULL with *why NULL when no file has it, with *why a sentence when one has it and it
+	   cannot be prepared. NULL in a host that does not look. */
+	const struct cfm_fragment *(*app_library)(void *ctx, const char *name, uint32_t current, uint32_t old_imp, int fresh,
+		const char **why);
+	void *app_libraries;
 	/* From now on map places regions at the low end of the address space, from 4 MiB up, as for a 68000 (a classic application that
 	   runs with 24-bit addressing reaches no more than 16 MiB). Called before the first map of the application. May be NULL. */
 	void (*place_low)(void *ctx);
@@ -131,6 +140,12 @@ struct cfm_host {
 	   the bridge routines and the images are asked. Nonzero if there is one: the Memory Manager of a classic 68k program that loads PowerPC code
 	   works on the program's zone (Classic/classic_ppcmem.h). May be NULL. */
 	int (*program_routine)(void *ctx, const char *name, uint32_t *address);
+	/* Says whether the program of the process is one of InterfaceLib and not of CarbonLib, before its imports are bound (cfm_records.h).
+	   May be NULL. */
+	void (*set_classic_program)(void *ctx, int classic);
+	/* The address of a thunk that keeps the program's own window records in step around calls of the routine at address, which PowerPC code imports
+	   as name from library, and calls it (cfm_records.h). Nonzero on success; 0 leaves the import as it is. May be NULL. */
+	int (*record_wrap)(void *ctx, const char *library, const char *name, uint32_t address, uint32_t *wrapped);
 };
 
 /* The window ports of a classic application are the main display's memory (Imaging With QuickDraw, "The PixMap Record"): their
@@ -139,6 +154,8 @@ struct cfm_host {
    display's memory (above 16 MiB) is out of the reach of (the 68k launcher puts a 24-bit application's screen below 16 MiB). */
 static inline void cfm_host_window_ports_on_screen(const struct cfm_host *host)
 {
+	if (host->find_routine == NULL)
+		return;
 	void (*set)(int) = (void (*)(int))host->find_routine(host->ctx, "_QDSetWindowPortsOnScreen");
 
 	if (set != NULL)
@@ -150,6 +167,8 @@ static inline void cfm_host_window_ports_on_screen(const struct cfm_host *host)
    draws through it, and what it writes into the screen's memory shows over its windows. */
 static inline void cfm_host_port_bits_on_screen(const struct cfm_host *host)
 {
+	if (host->find_routine == NULL)
+		return;
 	void (*set)(int) = (void (*)(int))host->find_routine(host->ctx, "_QDSetPortBitsAreScreen");
 
 	if (set != NULL)
@@ -161,6 +180,8 @@ static inline void cfm_host_port_bits_on_screen(const struct cfm_host *host)
    application, not the 0xFF a Mac OS X program sees. Called by the launch of every classic application. */
 static inline void cfm_host_classic_pixels(const struct cfm_host *host)
 {
+	if (host->find_routine == NULL)
+		return;
 	void (*set)(int) = (void (*)(int))host->find_routine(host->ctx, "_QDSetUnusedPixelByteZero");
 
 	if (set != NULL)

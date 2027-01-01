@@ -62,6 +62,8 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
 
 @interface UNUserNotificationCenter : NSObject {
     id<UNUserNotificationCenterDelegate> _delegate;
+    NSString *_bundleIdentifier;
+    id _privateDelegate; // weak
 }
 
 + (UNUserNotificationCenter *) currentNotificationCenter;

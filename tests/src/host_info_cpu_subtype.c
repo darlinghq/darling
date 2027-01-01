@@ -18,7 +18,7 @@
  */
 
 /*
- * The CPU type and subtype of the host on x86: host_info(HOST_BASIC_INFO),
+ * The CPU type and subtype of the host. On x86: host_info(HOST_BASIC_INFO),
  * host_info(HOST_PREFERRED_USER_ARCH), processor_info(PROCESSOR_BASIC_INFO)
  * and the hw.cputype/hw.cpusubtype sysctls all give CPU_TYPE_X86 (no 64-bit
  * ABI bit, for 32-bit and 64-bit processes alike) and, on a CPU with the
@@ -28,9 +28,16 @@
  * Observed on Mac OS X 10.14.4 (x86_64 and i386 processes): type 7,
  * subtype 8, "x86_64h", in every one of these places.
  *
+ * QUIRK: the answers are those of the architecture the program runs as, so an
+ * arm64 program that Darling translates on an x86 machine gets CPU_TYPE_ARM64,
+ * CPU_SUBTYPE_ARM64E and "arm64e". Observed on macOS 27.3 on Apple silicon:
+ * that is what an arm64 program gets, and an x86_64 one gets CPU_TYPE_X86.
+ *
  * Prints PASS and exits 0.
  */
+#if defined(__x86_64__) || defined(__i386__)
 #include <cpuid.h>
+#endif
 #include <mach-o/arch.h>
 #include <mach/mach.h>
 #include <stdio.h>
@@ -46,6 +53,9 @@ static void check(const char *what, long got, long expected)
 		failures++;
 	}
 }
+
+#if defined(__x86_64__) || defined(__i386__)
+enum { EXPECTED_TYPE = CPU_TYPE_X86 };
 
 static int haswell_subset(void)
 {
@@ -63,6 +73,29 @@ static int haswell_subset(void)
 	return (b & (1u << 3)) && (b & (1u << 5)) && (b & (1u << 8));
 }
 
+static cpu_subtype_t expected_subtype(void)
+{
+	return haswell_subset() ? CPU_SUBTYPE_X86_64_H : CPU_SUBTYPE_X86_ARCH1;
+}
+
+static const char *expected_name(void)
+{
+	return haswell_subset() ? "x86_64h" : NULL;
+}
+#else
+enum { EXPECTED_TYPE = CPU_TYPE_ARM64 };
+
+static cpu_subtype_t expected_subtype(void)
+{
+	return CPU_SUBTYPE_ARM64E;
+}
+
+static const char *expected_name(void)
+{
+	return "arm64e";
+}
+#endif
+
 static int sysctl_int(const char *name)
 {
 	int value = -1;
@@ -77,7 +110,8 @@ static int sysctl_int(const char *name)
 
 int main(void)
 {
-	cpu_subtype_t expected = haswell_subset() ? CPU_SUBTYPE_X86_64_H : CPU_SUBTYPE_X86_ARCH1;
+	cpu_subtype_t expected = expected_subtype();
+	const char *name = expected_name();
 	host_basic_info_data_t basic;
 	host_preferred_user_arch_data_t preferred;
 	processor_basic_info_data_t processor;
@@ -90,13 +124,13 @@ int main(void)
 	count = HOST_BASIC_INFO_COUNT;
 	kr = host_info(mach_host_self(), HOST_BASIC_INFO, (host_info_t)&basic, &count);
 	check("HOST_BASIC_INFO result", kr, KERN_SUCCESS);
-	check("HOST_BASIC_INFO cpu_type", basic.cpu_type, CPU_TYPE_X86);
+	check("HOST_BASIC_INFO cpu_type", basic.cpu_type, EXPECTED_TYPE);
 	check("HOST_BASIC_INFO cpu_subtype", basic.cpu_subtype, expected);
 
 	count = HOST_PREFERRED_USER_ARCH_COUNT;
 	kr = host_info(mach_host_self(), HOST_PREFERRED_USER_ARCH, (host_info_t)&preferred, &count);
 	check("HOST_PREFERRED_USER_ARCH result", kr, KERN_SUCCESS);
-	check("HOST_PREFERRED_USER_ARCH cpu_type", preferred.cpu_type, CPU_TYPE_X86);
+	check("HOST_PREFERRED_USER_ARCH cpu_type", preferred.cpu_type, EXPECTED_TYPE);
 	check("HOST_PREFERRED_USER_ARCH cpu_subtype", preferred.cpu_subtype, expected);
 
 	kr = host_processors(mach_host_self(), &processors, &processor_count);
@@ -104,18 +138,18 @@ int main(void)
 		count = PROCESSOR_BASIC_INFO_COUNT;
 		kr = processor_info(processors[0], PROCESSOR_BASIC_INFO, &host, (processor_info_t)&processor, &count);
 		check("PROCESSOR_BASIC_INFO result", kr, KERN_SUCCESS);
-		check("PROCESSOR_BASIC_INFO cpu_type", processor.cpu_type, CPU_TYPE_X86);
+		check("PROCESSOR_BASIC_INFO cpu_type", processor.cpu_type, EXPECTED_TYPE);
 		check("PROCESSOR_BASIC_INFO cpu_subtype", processor.cpu_subtype, expected);
 	}
 	/* host_processors() needs the privileged host port; an ordinary process may not have it */
 
-	check("hw.cputype", sysctl_int("hw.cputype"), CPU_TYPE_X86);
+	check("hw.cputype", sysctl_int("hw.cputype"), EXPECTED_TYPE);
 	check("hw.cpusubtype", sysctl_int("hw.cpusubtype"), expected);
 
-	if (expected == CPU_SUBTYPE_X86_64_H) {
+	if (name != NULL) {
 		local = NXGetLocalArchInfo();
-		if (local == NULL || strcmp(local->name, "x86_64h") != 0) {
-			printf("FAIL: NXGetLocalArchInfo: got %s, expected x86_64h\n", local ? local->name : "NULL");
+		if (local == NULL || strcmp(local->name, name) != 0) {
+			printf("FAIL: NXGetLocalArchInfo: got %s, expected %s\n", local ? local->name : "NULL", name);
 			failures++;
 		}
 	}

@@ -216,7 +216,7 @@ int main(void)
 		++failures;
 	}
 
-	/* Notification handlers (incl. PassKitCore-bound #48) must never invoke block */
+	/* Notification handlers must never invoke block */
 	__block int invoked = 0;
 	void (^blk)(int) = ^(int reason) {
 		(void)reason;

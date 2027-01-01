@@ -51,6 +51,7 @@ add_framework(CoreLocation
         src/_CLRangingPeerDistanceInternal.m
         src/_CLRangingPeer.m
         src/_CLRangingPeerDistance.m
+        src/_CLPlaceInference.m
 
     DEPENDENCIES
         system

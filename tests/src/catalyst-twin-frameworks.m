@@ -91,6 +91,7 @@ int main(void)
 			return 2;
 		}
 		checkTwin("QuickLook", "QLPreviewController", NULL);
+		checkTwin("ContactsUI", "CNContactContentViewController", "CNContactPicker");
 		checkTwin("AVKit", "AVPlayerViewController", "AVRoutePickerView");
 		checkTwin("MediaPlayer", "MPVolumeView", "MPNowPlayingInfoCenter");
 		checkTwin("SafariServices", "SFSafariViewController", NULL);

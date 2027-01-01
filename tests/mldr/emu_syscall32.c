@@ -7,7 +7,9 @@
 #include <fcntl.h>
 #include <limits.h>
 #include <linux/sem.h>
+#include <linux/shm.h>
 #include <math.h>
+#include <net/if.h>
 #include <pthread.h>
 #include <semaphore.h>
 #include <signal.h>
@@ -16,6 +18,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -104,20 +107,20 @@ static uint64_t field(const uint8_t* buf, size_t offset, size_t size)
 static const uint32_t g_translated[] = {
 	1, 3, 4, 6, 252,
 	5, 295,
-	19, 140, 180, 181, 183, 193, 194, 333, 334, 347, 348,
+	19, 140, 180, 181, 183, 193, 194, 324, 333, 334, 347, 348,
 	20, 64, 158, 199, 200, 201, 202, 220, 224, 240, 318, 355,
-	9, 10, 12, 15, 33, 36, 38, 39, 40, 60, 83, 85, 94, 118, 133, 148,
+	9, 10, 12, 15, 33, 36, 38, 39, 40, 60, 61, 83, 85, 94, 118, 133, 148,
 	195, 196, 197, 198, 207, 212, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237,
-	271, 296, 297, 298, 300, 301, 302, 303, 304, 305, 306, 307, 320, 344, 353, 437,
+	271, 296, 297, 298, 300, 301, 302, 303, 304, 305, 306, 307, 320, 344, 353, 437, 439,
 	13, 78, 104, 105, 162, 265, 266, 267,
-	41, 42, 63, 142, 145, 146, 168, 254, 255, 256, 291, 292, 293, 308, 309, 319, 322, 323, 325, 326, 327, 328, 329, 330, 331, 332,
+	41, 42, 63, 142, 145, 146, 168, 254, 255, 256, 291, 292, 293, 308, 309, 319, 322, 323, 325, 326, 327, 328, 329, 330, 331, 332, 356, 434,
 	45, 75, 77, 91, 116, 125, 144, 150, 151, 163, 191, 192, 218, 219, 268, 269, 340,
-	54, 102, 122,
+	54, 74, 102, 121, 122,
 	55, 143, 221,
 	243, 244,
-	2, 7, 11, 37, 57, 65, 66, 96, 97, 114, 132, 136, 147, 172, 173, 174, 175, 176, 177, 179, 186, 270, 284,
+	2, 7, 11, 37, 57, 65, 66, 96, 97, 114, 132, 136, 147, 172, 173, 174, 175, 176, 177, 178, 179, 186, 270, 284,
 	187, 239, 383,
-	117, 393, 394, 420,
+	117, 393, 394, 395, 396, 397, 398, 420,
 };
 
 static void test_table(void)
@@ -347,6 +350,20 @@ static void test_misc(void)
 	uint8_t* u = gbuf(390);
 	check(SYS(122, guest(u), 0, 0, 0, 0, 0) == 0 && !strcmp((char*)u, "Linux"), "uname");
 	check(!strcmp((char*)u + 4 * 65, "i686"), "reports the machine of an i386 guest, not the host's");
+	long ch = SYS(61, 0, 0, 0, 0, 0, 0);
+	check(ch == -EFAULT || ch == -EPERM, "chroot reaches the kernel");
+	long sh = SYS(74, 0, (uint32_t)-1, 0, 0, 0, 0);
+	check(sh == -EPERM || sh == -EINVAL, "sethostname reaches the kernel");
+	long sd = SYS(121, 0, (uint32_t)-1, 0, 0, 0, 0);
+	check(sd == -EPERM || sd == -EINVAL, "setdomainname reaches the kernel");
+	long mfd = SYS(356, gstr("emu32-test"), 0, 0, 0, 0, 0);
+	check(mfd >= 0, "memfd_create returns a descriptor");
+	if (mfd >= 0)
+		close((int)mfd);
+	long pfd = SYS(434, (uint32_t)getpid(), 0, 0, 0, 0, 0);
+	check(pfd >= 0, "pidfd_open returns a descriptor for self");
+	if (pfd >= 0)
+		close((int)pfd);
 
 	int p[2];
 	pipe(p);
@@ -386,6 +403,7 @@ static void test_fcntl(void)
 	char lfn[64];
 	snprintf(lfn, sizeof(lfn), "t32lk.%d", getpid());
 	int lfd = open(lfn, O_CREAT | O_RDWR | O_TRUNC, 0600);
+	int other = open(lfn, O_RDWR);
 	unlink(lfn);
 	uint8_t* lk = gbuf(24);
 	int16_t wr = F_WRLCK, un = F_UNLCK;
@@ -400,6 +418,24 @@ static void test_fcntl(void)
 		SYS(221, lfd, 12 /* F_GETLK64 */, guest(lk), 0, 0, 0) == 0 && field(lk, 0, 2) == F_UNLCK, "fcntl64 24-byte F_SETLKW64 and F_GETLK64");
 	memcpy(lk, &un, 2);
 	SYS(221, lfd, 13 /* F_SETLK64 */, guest(lk), 0, 0, 0);
+	// A separate open in this process conflicts. The returned lock has a 64-bit offset and no owning PID.
+	memset(lk, 0, 24);
+	memcpy(lk, &wr, 2);
+	memcpy(lk + 4, &off64, 8);
+	check(SYS(221, lfd, 37 /* F_OFD_SETLK */, guest(lk), 0, 0, 0) == 0 &&
+		SYS(221, other, 37, guest(lk), 0, 0, 0) == -EAGAIN, "fcntl64 OFD locks belong to the open description");
+	check(SYS(221, lfd, 36 /* F_OFD_GETLK */, guest(lk), 0, 0, 0) == 0 && field(lk, 0, 2) == F_UNLCK,
+		"fcntl64 ignores the open description's own OFD lock");
+	memcpy(lk, &wr, 2);
+	check(SYS(221, other, 36, guest(lk), 0, 0, 0) == 0 &&
+		field(lk, 0, 2) == F_WRLCK && field(lk, 4, 8) == (uint64_t)off64 && field(lk, 20, 4) == UINT32_MAX,
+		"fcntl64 reports the conflicting OFD lock");
+	memcpy(lk, &un, 2);
+	memset(lk + 20, 0, 4);
+	check(SYS(221, lfd, 38 /* F_OFD_SETLKW */, guest(lk), 0, 0, 0) == 0, "fcntl64 releases the OFD lock");
+	memcpy(lk, &wr, 2);
+	check(SYS(221, other, 37 /* F_OFD_SETLK */, guest(lk), 0, 0, 0) == 0, "fcntl64 lets a separate open lock the released range");
+	close(other);
 	check(SYS(143, lfd, 2 | 4 /* LOCK_EX | LOCK_NB */, 0, 0, 0, 0) == 0 && SYS(143, lfd, 8 /* LOCK_UN */, 0, 0, 0, 0) == 0, "flock");
 	close(lfd);
 	int null = open("/dev/null", O_WRONLY);
@@ -2070,6 +2106,36 @@ static void test_kqueue_fds(void)
 	close((int)sfd);
 }
 
+// faccessat2 (439): the flags reach the kernel, which faccessat (307) cannot take.
+static void test_faccessat2(void)
+{
+	char file[64], link[64];
+	snprintf(file, sizeof(file), "t32acc.%d", getpid());
+	snprintf(link, sizeof(link), "t32acl.%d", getpid());
+	int fd = open(file, O_CREAT | O_RDWR | O_TRUNC, 0400);
+	check(fd >= 0 && symlink("t32-no-such-target", link) == 0, "faccessat2 files");
+
+	check(SYS(439, AT_FDCWD_I386, gstr(file), 4 /* R_OK */, 0, 0, 0) == 0, "faccessat2 of a readable file");
+	if (geteuid() != 0) {
+		check(SYS(439, AT_FDCWD_I386, gstr(file), 1 /* X_OK */, 0, 0, 0) == -EACCES,
+			"faccessat2 without the permission gives EACCES");
+	} else {
+		printf("SKIP: faccessat2 EACCES (root)\n");
+	}
+	check(SYS(439, AT_FDCWD_I386, gstr(file), 4, 0x200 /* AT_EACCESS */, 0, 0) == 0, "faccessat2 AT_EACCESS");
+	check(SYS(439, AT_FDCWD_I386, gstr(link), 0 /* F_OK */, 0, 0, 0) == -ENOENT &&
+		SYS(439, AT_FDCWD_I386, gstr(link), 0, 0x100 /* AT_SYMLINK_NOFOLLOW */, 0, 0) == 0,
+		"faccessat2 AT_SYMLINK_NOFOLLOW checks a dangling link itself");
+	check(SYS(439, fd, gstr(""), 4, 0x1000 /* AT_EMPTY_PATH */, 0, 0) == 0, "faccessat2 AT_EMPTY_PATH on a descriptor");
+	check(SYS(439, AT_FDCWD_I386, 0xfffffff8u, 4, 0, 0, 0) == -EFAULT, "faccessat2 bad path pointer gives EFAULT");
+	check(SYS(439, AT_FDCWD_I386, gstr(file), 4, 0x1 /* no such flag */, 0, 0) == -EINVAL,
+		"faccessat2 unknown flag gives EINVAL");
+
+	close(fd);
+	unlink(file);
+	unlink(link);
+}
+
 static void test_fs_at_and_xattr(void)
 {
 	char dir[64];
@@ -2251,6 +2317,29 @@ static void test_proc_timers_and_waitid(void)
 	int st = 0;
 	waitpid(sigch, &st, 0);
 	check(WIFEXITED(st) && WEXITSTATUS(st) == 0, "rt_sigtimedwait consumes pending signal and returns i386 siginfo");
+
+	pid_t queued = fork();
+	if (queued == 0) {
+		sigset_t block;
+		sigemptyset(&block);
+		sigaddset(&block, SIGUSR1);
+		sigprocmask(SIG_BLOCK, &block, NULL);
+		int32_t* info = (int32_t*)gbuf(128);
+		memset(info, 0, 128);
+		info[0] = SIGUSR1;
+		info[2] = -100; // si_code
+		info[3] = getpid();
+		info[5] = 1234; // si_value
+		siginfo_t got;
+		struct timespec none = { 0, 0 };
+		int ok = SYS(178, (uint32_t)getpid(), SIGUSR1, guest(info), 0, 0, 0) == 0 &&
+			sigtimedwait(&block, &got, &none) == SIGUSR1 && got.si_code == -100 && got.si_pid == getpid() &&
+			got.si_value.sival_int == 1234;
+		_exit(ok ? 0 : 1);
+	}
+	st = 0;
+	waitpid(queued, &st, 0);
+	check(WIFEXITED(st) && WEXITSTATUS(st) == 0, "rt_sigqueueinfo queues the guest's siginfo");
 
 	const uint32_t page = (uint32_t)sysconf(_SC_PAGESIZE);
 	const uint32_t top = (uint32_t)(0x100000000ULL - page);
@@ -2808,6 +2897,253 @@ static void test_sysv_sem(void)
 		check(SYS(394, (uint32_t)id2, 0, IPC_RMID, 0, 0, 0) == 0, "ipc(SEMGET) set cleaned up");
 }
 
+static void test_sysv_shm(void)
+{
+	struct i386_shmid64_ds {
+		struct {
+			int32_t key;
+			uint32_t uid, gid, cuid, cgid;
+			uint16_t mode, pad1, seq, pad2;
+			uint32_t unused1, unused2;
+		} perm;
+		uint32_t segsz, atime, atime_high, dtime, dtime_high, ctime, ctime_high;
+		int32_t cpid, lpid;
+		uint32_t nattch, unused4, unused5;
+	}* ds = (void*)gbuf(84);
+	const uint32_t page = (uint32_t)sysconf(_SC_PAGESIZE);
+
+	long id = SYS(395, IPC_PRIVATE, page + 1, IPC_CREAT | IPC_EXCL | 0600, 0, 0, 0);
+	check(id >= 0, "shmget creates a segment");
+	if (id < 0)
+		return;
+	const uint32_t shmid = (uint32_t)id;
+	check(SYS(395, 0x44530001, page, 0, 0, 0, 0) == -ENOENT, "shmget of an unknown key is ENOENT");
+
+	long a = SYS(397, shmid, 0, 0, 0, 0, 0);
+	check(a > 0 && a < (long)EMU_GUEST32_TOP - 2 * (long)page && a % page == 0, "shmat places the segment below 4 GiB");
+	long b = SYS(397, shmid, 0, SHM_RDONLY, 0, 0, 0);
+	check(b > 0 && b < (long)EMU_GUEST32_TOP && (b >= a + 2 * (long)page || a >= b + 2 * (long)page), "a second attach is elsewhere");
+	if (a > 0 && b > 0) {
+		*(uint32_t*)a = 0x12345678;
+		check(*(uint32_t*)b == 0x12345678, "both show the same memory");
+		check(SYS(397, shmid, (uint32_t)a, 0, 0, 0, 0) == -EINVAL, "an address in use is EINVAL");
+		check(SYS(397, shmid, (uint32_t)a + 4, 0, 0, 0, 0) == -EINVAL, "an address inside a page is EINVAL");
+
+		check(SYS(396, shmid, IPC_STAT, guest(ds), 0, 0, 0) == 0 && ds->segsz == page + 1 && ds->nattch == 2 &&
+			ds->cpid == getpid() && ds->lpid == getpid() && (ds->perm.mode & 0777) == 0600 && ds->perm.uid == geteuid() &&
+			ds->atime != 0 && ds->ctime != 0, "shmctl IPC_STAT converts the structure");
+		ds->perm.mode = 0640;
+		check(SYS(396, shmid, IPC_SET, guest(ds), 0, 0, 0) == 0 && SYS(396, shmid, IPC_STAT, guest(ds), 0, 0, 0) == 0 &&
+			(ds->perm.mode & 0777) == 0640, "shmctl IPC_SET changes the mode");
+		check(SYS(396, shmid, IPC_STAT, 0xfffffff0U, 0, 0, 0) == -EFAULT && SYS(396, shmid, IPC_SET, 0, 0, 0, 0) == -EFAULT,
+			"shmctl rejects a bad buffer with EFAULT");
+
+		check(SYS(398, (uint32_t)b, 0, 0, 0, 0, 0) == 0, "shmdt detaches");
+		check(SYS(398, (uint32_t)b, 0, 0, 0, 0, 0) == -EINVAL, "a second time it is EINVAL");
+		long c = SYS(397, shmid, (uint32_t)b + 5, SHM_RND, 0, 0, 0);
+		check(c == b, "the place is free again, and SHM_RND rounds the address down");
+		check(SYS(398, (uint32_t)c, 0, 0, 0, 0, 0) == 0, "the segment at a fixed address detaches");
+		long m = SYS(192, (uint32_t)b, 2 * page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE,
+			(uint32_t)-1, 0);
+		check(m == b && *(uint32_t*)m == 0, "mmap can use the place of a detached segment");
+		SYS(91, (uint32_t)m, 2 * page, 0, 0, 0, 0);
+
+		// Memory mapped over the end of a segment is not the segment's any more.
+		uint32_t end = (uint32_t)a + page;
+		check(SYS(192, end, page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, (uint32_t)-1, 0) == end,
+			"mmap replaces the second page of a segment");
+		*(uint32_t*)(uintptr_t)end = 7;
+		check(SYS(398, (uint32_t)a, 0, 0, 0, 0, 0) == 0 && *(volatile uint32_t*)(uintptr_t)end == 7, "shmdt leaves that page");
+		SYS(91, end, page, 0, 0, 0, 0);
+	}
+	check(SYS(396, shmid, IPC_RMID, 0, 0, 0, 0) == 0, "shmctl IPC_RMID removes the segment");
+	check(SYS(397, shmid, 0, 0, 0, 0, 0) == -EINVAL, "shmat of a removed segment is EINVAL");
+}
+
+static void test_net_ioctls(void)
+{
+	int s = socket(AF_INET, SOCK_DGRAM, 0);
+	check(s >= 0, "net ioctl test socket created");
+	if (s < 0)
+		return;
+
+	int p[2] = { -1, -1 };
+	check(pipe(p) == 0, "net ioctl test pipe created");
+
+	// Size query with ifc_buf == NULL matches host entry count scaled to 32 bytes.
+	struct ifconf hifc = { .ifc_len = 0, .ifc_buf = NULL };
+	int hr = ioctl(s, SIOCGIFCONF, &hifc);
+	check(hr == 0 && hifc.ifc_len >= 0, "host SIOCGIFCONF size query succeeds");
+	size_t hcount = (hr == 0 && hifc.ifc_len >= 0) ? (size_t)hifc.ifc_len / sizeof(struct ifreq) : 0;
+
+	uint8_t* gifc = gbuf(8);
+	memset(gifc, 0, 8);
+	check(SYS(54, s, 0x8912 /* SIOCGIFCONF */, guest(gifc), 0, 0, 0) == 0
+		&& (int32_t)field(gifc, 0, 4) == (int32_t)(hcount * 32)
+		&& field(gifc, 4, 4) == 0,
+		"SIOCGIFCONF size query returns host count * 32");
+
+	// Buffer query packs 32-byte entries matching host and leaves trailing sentinel intact.
+	size_t buf_entries = hcount > 0 ? hcount : 1;
+	uint8_t* gentries = gbuf(buf_entries * 32 + 16);
+	memset(gentries, 0xaa, buf_entries * 32 + 16);
+	uint32_t len32 = (uint32_t)(buf_entries * 32);
+	uint32_t ptr32 = guest(gentries);
+	memcpy(gifc, &len32, 4);
+	memcpy(gifc + 4, &ptr32, 4);
+	check(SYS(54, s, 0x8912, guest(gifc), 0, 0, 0) == 0
+		&& (int32_t)field(gifc, 0, 4) == (int32_t)(hcount * 32),
+		"SIOCGIFCONF buffer query returns packed byte length");
+	int sentinel_ok = 1;
+	for (size_t i = hcount * 32; i < buf_entries * 32 + 16; i++)
+		if (gentries[i] != 0xaa)
+			sentinel_ok = 0;
+	check(sentinel_ok, "SIOCGIFCONF does not overwrite past written 32-byte entries");
+
+	char ifname[IFNAMSIZ];
+	memset(ifname, 0, sizeof(ifname));
+	if (hcount > 0) {
+		struct ifreq* hbuf = calloc(hcount, sizeof(struct ifreq));
+		hifc.ifc_len = (int)(hcount * sizeof(struct ifreq));
+		hifc.ifc_buf = (char*)hbuf;
+		check(ioctl(s, SIOCGIFCONF, &hifc) == 0, "host SIOCGIFCONF buffer query");
+		int match = 1;
+		for (size_t i = 0; i < hcount; i++) {
+			if (memcmp(gentries + i * 32, &hbuf[i], 32) != 0)
+				match = 0;
+		}
+		check(match, "SIOCGIFCONF entries match first 32 bytes of host ifreq");
+		memcpy(ifname, hbuf[0].ifr_name, IFNAMSIZ);
+		free(hbuf);
+	}
+
+	// Exact 1-entry buffer, partial buffer (< 32 B), negative length, bad fd, non-socket fd, EFAULT, huge length.
+	uint8_t* one = gbuf(48);
+	memset(one, 0xbb, 48);
+	len32 = 32;
+	ptr32 = guest(one);
+	memcpy(gifc, &len32, 4);
+	memcpy(gifc + 4, &ptr32, 4);
+	int32_t expected_one = hcount > 0 ? 32 : 0;
+	check(SYS(54, s, 0x8912, guest(gifc), 0, 0, 0) == 0
+		&& (int32_t)field(gifc, 0, 4) == expected_one
+		&& one[32] == 0xbb && one[39] == 0xbb,
+		"SIOCGIFCONF exact 32-byte buffer preserves trailing guard bytes");
+
+	memset(one, 0xcc, 48);
+	len32 = 16;
+	memcpy(gifc, &len32, 4);
+	check(SYS(54, s, 0x8912, guest(gifc), 0, 0, 0) == 0
+		&& (int32_t)field(gifc, 0, 4) == 0 && one[0] == 0xcc,
+		"SIOCGIFCONF partial buffer (<32 B) returns 0 bytes");
+
+	int32_t neg = -1;
+	memcpy(gifc, &neg, 4);
+	check(SYS(54, s, 0x8912, guest(gifc), 0, 0, 0) == 0
+		&& (int32_t)field(gifc, 0, 4) == 0,
+		"SIOCGIFCONF negative length with non-NULL buf matches host (0)");
+
+	len32 = 0;
+	ptr32 = 0;
+	memcpy(gifc, &len32, 4);
+	memcpy(gifc + 4, &ptr32, 4);
+	check(SYS(54, -1, 0x8912, guest(gifc), 0, 0, 0) == -EBADF, "SIOCGIFCONF bad fd returns EBADF");
+	if (p[0] >= 0) {
+		check(SYS(54, p[0], 0x8912, guest(gifc), 0, 0, 0) == -ENOTTY, "SIOCGIFCONF pipe returns ENOTTY");
+		len32 = 0;
+		ptr32 = guest(one);
+		memcpy(gifc, &len32, 4);
+		memcpy(gifc + 4, &ptr32, 4);
+		check(SYS(54, p[0], 0x8912, guest(gifc), 0, 0, 0) == -ENOTTY, "SIOCGIFCONF 0-len pipe returns ENOTTY");
+	}
+
+	len32 = 16;
+	ptr32 = 0xfffffffcu;
+	memcpy(gifc, &len32, 4);
+	memcpy(gifc + 4, &ptr32, 4);
+	check(SYS(54, s, 0x8912, guest(gifc), 0, 0, 0) == -EFAULT, "SIOCGIFCONF buf crossing 4 GiB returns EFAULT");
+	check(SYS(54, s, 0x8912, 0xfffffffcu, 0, 0, 0) == -EFAULT, "SIOCGIFCONF struct crossing 4 GiB returns EFAULT");
+
+	// Large ifc_len (> 256 entries) with non-NULL buf exercises the size-probe path.
+	size_t probe_entries = hcount > 300 ? hcount : 300;
+	uint8_t* probe_buf = gbuf(probe_entries * 32 + 16);
+	memset(probe_buf, 0xee, probe_entries * 32 + 16);
+	len32 = (uint32_t)(probe_entries * 32);
+	ptr32 = guest(probe_buf);
+	memcpy(gifc, &len32, 4);
+	memcpy(gifc + 4, &ptr32, 4);
+	check(SYS(54, s, 0x8912, guest(gifc), 0, 0, 0) == 0
+		&& (int32_t)field(gifc, 0, 4) == (int32_t)(hcount * 32),
+		"SIOCGIFCONF large len (>256 entries) with non-NULL buf probes and succeeds");
+	int probe_sentinel_ok = 1;
+	for (size_t i = hcount * 32; i < probe_entries * 32 + 16; i++)
+		if (probe_buf[i] != 0xee)
+			probe_sentinel_ok = 0;
+	check(probe_sentinel_ok, "SIOCGIFCONF large len preserves trailing guard bytes");
+	if (hcount > 0) {
+		check(memcmp(probe_buf, gentries, hcount * 32) == 0,
+			"SIOCGIFCONF large len entries match normal query");
+	} else {
+		printf("NOTE: host reported 0 IPv4 interfaces; skipping entry and SIOCGIF* comparisons\n");
+	}
+
+	// Single-interface SIOCGIF* ioctls with guard bytes at offsets 32..47.
+	uint8_t* ifr = gbuf(48);
+	const uint32_t ifreq_cmds[] = {
+		0x8913, 0x8915, 0x8917, 0x8919, 0x891b, 0x8921, 0x8927, 0x8933,
+	};
+	if (ifname[0] != '\0') {
+		int all_match = 1, all_guard = 1;
+		for (size_t i = 0; i < sizeof(ifreq_cmds) / sizeof(ifreq_cmds[0]); i++) {
+			struct ifreq hreq;
+			memset(&hreq, 0, sizeof(hreq));
+			memcpy(hreq.ifr_name, ifname, IFNAMSIZ);
+			int ok = ioctl(s, ifreq_cmds[i], &hreq);
+			int herr = errno;
+			memset(ifr, 0xdd, 48);
+			memset(ifr, 0, 32);
+			memcpy(ifr, ifname, IFNAMSIZ);
+			long gr = SYS(54, s, ifreq_cmds[i], guest(ifr), 0, 0, 0);
+			if (ok == 0) {
+				if (gr != 0 || memcmp(ifr, &hreq, 32) != 0)
+					all_match = 0;
+			} else if (gr != -herr) {
+				all_match = 0;
+			}
+			for (size_t j = 32; j < 48; j++)
+				if (ifr[j] != 0xdd)
+					all_guard = 0;
+		}
+		check(all_match, "SIOCGIF* ioctls match host first 32 bytes");
+		check(all_guard, "SIOCGIF* ioctls never write past byte 32");
+	}
+
+	memset(ifr, 0, 32);
+	strcpy((char*)ifr, "nonexist99");
+	check(SYS(54, s, 0x8913 /* SIOCGIFFLAGS */, guest(ifr), 0, 0, 0) == -ENODEV,
+		"SIOCGIFFLAGS unknown interface returns ENODEV");
+	check(SYS(54, s, 0x8913, 0xfffffff0u, 0, 0, 0) == -EFAULT,
+		"SIOCGIFFLAGS crossing 4 GiB returns EFAULT");
+
+	// FIOSETOWN / FIOGETOWN round-trip on socket plus EFAULT boundary check.
+	uint8_t* owner = gbuf(4);
+	int32_t self = (int32_t)getpid();
+	memcpy(owner, &self, 4);
+	check(SYS(54, s, 0x8901 /* FIOSETOWN */, guest(owner), 0, 0, 0) == 0, "ioctl FIOSETOWN");
+	memset(owner, 0, 4);
+	check(SYS(54, s, 0x8903 /* FIOGETOWN */, guest(owner), 0, 0, 0) == 0
+		&& (int32_t)field(owner, 0, 4) == self,
+		"ioctl FIOGETOWN round-trips pid");
+	check(SYS(54, s, 0x8901, 0xfffffffdu, 0, 0, 0) == -EFAULT, "FIOSETOWN crossing 4 GiB returns EFAULT");
+	check(SYS(54, s, 0x8903, 0xfffffffdu, 0, 0, 0) == -EFAULT, "FIOGETOWN crossing 4 GiB returns EFAULT");
+
+	if (p[0] >= 0) {
+		close(p[0]);
+		close(p[1]);
+	}
+	close(s);
+}
+
 int main(void)
 {
 	struct emu_guest_space32* space = emu_guest32_default();
@@ -2844,12 +3180,15 @@ int main(void)
 	test_futex_and_dir();
 	test_mux();
 	test_kqueue_fds();
+	test_faccessat2();
 	test_fs_at_and_xattr();
 	test_sys_and_vm();
 	test_proc_timers_and_waitid();
 	test_dlsym32_sig_tables();
 	test_dlsym32_marshaller();
 	test_sysv_sem();
+	test_sysv_shm();
+	test_net_ioctls();
 	if (failures) {
 		printf("%d check(s) failed\n", failures);
 		return 1;

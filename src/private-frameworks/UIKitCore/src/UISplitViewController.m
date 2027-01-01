@@ -39,11 +39,12 @@ const CGFloat UISplitViewControllerAutomaticDimension = -FLT_MAX;
 	CGFloat _supplementaryWidth;
 	BOOL _noGesture;
 	BOOL _secondaryOnlyButton;
+	BOOL _hidesSeparators;
 }
 
-- (instancetype)initWithNibName:(NSString *)nibName bundle:(NSBundle *)bundle
+- (instancetype)_initControllerWithNibName:(NSString *)nibName bundle:(NSBundle *)bundle
 {
-	if ((self = [super initWithNibName:nibName bundle:bundle])) {
+	if ((self = [super _initControllerWithNibName:nibName bundle:bundle])) {
 		_fraction = UISplitViewControllerAutomaticDimension;
 		_primaryWidth = UISplitViewControllerAutomaticDimension;
 		_minimumWidth = UISplitViewControllerAutomaticDimension;
@@ -57,7 +58,7 @@ const CGFloat UISplitViewControllerAutomaticDimension = -FLT_MAX;
 
 - (instancetype)initWithStyle:(UISplitViewControllerStyle)style
 {
-	if ((self = [self initWithNibName:nil bundle:nil]))
+	if ((self = [self _initControllerWithNibName:nil bundle:nil]))
 		_style = style;
 	return self;
 }
@@ -184,7 +185,7 @@ const CGFloat UISplitViewControllerAutomaticDimension = -FLT_MAX;
 		[view setFrame:CGRectMake(_edge == UISplitViewControllerPrimaryEdgeTrailing ? bounds.size.width - x - width : x,
 		                          0, width, bounds.size.height)];
 		if (width > 0)
-			x += width + 1;
+			x += width + (_hidesSeparators ? 0 : 1);
 	}
 }
 
@@ -246,5 +247,7 @@ const CGFloat UISplitViewControllerAutomaticDimension = -FLT_MAX;
 - (void)setPresentsWithGesture:(BOOL)presents { _noGesture = !presents; }
 - (BOOL)showsSecondaryOnlyButton { return _secondaryOnlyButton; }
 - (void)setShowsSecondaryOnlyButton:(BOOL)shows { _secondaryOnlyButton = shows; }
+- (BOOL)_showsSeparators { return !_hidesSeparators; }
+- (void)_setShowsSeparators:(BOOL)shows { _hidesSeparators = !shows; [self _layoutColumns]; }
 
 @end

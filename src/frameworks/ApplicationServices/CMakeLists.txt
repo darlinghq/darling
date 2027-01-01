@@ -20,6 +20,12 @@ generate_sdk_framework(ApplicationServices
     HEADER "include/ApplicationServices"
 )
 
+get_path_preframework(applicationservices_sdk_path)
+append_path_sdk_subframework(${applicationservices_sdk_path} applicationservices_sdk_path ApplicationServices
+	VERSION ${FRAMEWORK_VERSION}
+)
+add_subdirectory(FindByContent)
+
 add_framework(ApplicationServices
 	FAT 
 	CURRENT_VERSION
@@ -54,6 +60,7 @@ set(PrintCore_BUILD ${CMAKE_BINARY_DIR}/src/frameworks/ApplicationServices/Print
 set(QD_BUILD ${CMAKE_BINARY_DIR}/src/frameworks/ApplicationServices/QD/QD)
 set(SpeechSynthesis_BUILD ${CMAKE_BINARY_DIR}/src/frameworks/ApplicationServices/SpeechSynthesis/SpeechSynthesis)
 
+reexport(ApplicationServices FindByContent ${CMAKE_CURRENT_BINARY_DIR}/FindByContent/FindByContent)
 reexport(ApplicationServices CoreGraphics ${CoreGraphics_BUILD})
 reexport(ApplicationServices CoreText ${CoreText_BUILD})
 reexport(ApplicationServices ImageIO ${ImageIO_BUILD})
@@ -75,7 +82,7 @@ if (DARLING_PPC)
 		INSTALL_NAME /System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices
 		COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION}
 		CURRENT_VERSION ${DYLIB_CURRENT_VERSION}
-		REEXPORT CoreServices CoreGraphics CoreText ImageIO ColorSync HIServices QD ATS ColorSyncLegacy LangAnalysis
+		REEXPORT CoreServices FindByContent CoreGraphics CoreText ImageIO ColorSync HIServices QD ATS ColorSyncLegacy LangAnalysis
 			SpeechSynthesis PrintCore
 		LIBRARIES system)
 	darling_ppc_merge(ApplicationServices ApplicationServices)

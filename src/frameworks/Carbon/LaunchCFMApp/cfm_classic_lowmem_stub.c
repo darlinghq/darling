@@ -4,9 +4,9 @@
    classic_launch does not pull the definition of the other from the archive. */
 #include "classic_launch.h"
 
-int classic_process_lowmem(const char *path, const struct cfm_host *host, FILE *err)
+int classic_process_lowmem(const char *path, const struct cfm_host *host, int16_t app_refnum, FILE *err)
 {
-	(void)path; (void)host; (void)err;
+	(void)path; (void)host; (void)app_refnum; (void)err;
 	return 1;
 }
 

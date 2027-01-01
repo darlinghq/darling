@@ -91,6 +91,7 @@ int main(void)
 		checkString("kCIImageContentAverageLightLevel", kCIImageContentAverageLightLevel, "kCIImageContentAverageLightLevel");
 		checkString("kCIImageContentHeadroom", kCIImageContentHeadroom, "kCIImageContentHeadroom");
 		checkString("kCIImageExpandToHDR", kCIImageExpandToHDR, "kCIImageExpandToHDR");
+		checkString("kCIImageGenerateFlexGTC", kCIImageGenerateFlexGTC, "kCIImageGenerateFlexGTC");
 		checkString("kCIImageNearestSampling", kCIImageNearestSampling, "CIImageNearestSampling");
 		checkString("kCIImageProperties", kCIImageProperties, "CIImageProperties");
 		checkString("kCIImageProviderTileSize", kCIImageProviderTileSize, "tile_size");

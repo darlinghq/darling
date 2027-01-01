@@ -40,6 +40,10 @@ install(FILES ${DiskImageMounter_icns} DESTINATION ${DiskImageMounter_contents}/
 # The files that let a Linux desktop open disk images with Darling (tests/desktop-integration.py)
 find_package(Python3 QUIET COMPONENTS Interpreter)
 if (Python3_Interpreter_FOUND)
+	# The types declared in Info.plist, and the order of the applications that claim them
+	add_test(NAME disk_image_types COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/disk-image-types.py)
+	add_test(NAME launchservices_handler_order
+		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/launchservices-platform-handlers.py)
 	add_test(NAME desktop_integration
 		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/desktop-integration.py ${CMAKE_BINARY_DIR} ${CMAKE_INSTALL_PREFIX} ${CMAKE_INSTALL_FULL_BINDIR})
 endif()

@@ -43,7 +43,7 @@ for t in pm pb; do
 	"$LD" -arch ppc -macosx_version_min 10.5 -syslibroot "$ROOT" -o "$OUT/ppc_$t" \
 		"$B/src/external/csu/ppc/crt1.10.5.o" "$W/$t.o" $HELPERS "$HIS" "$CFLIB" \
 		-lSystem "$("$T-gcc" -print-libgcc-file-name)"
-	clang -target x86_64-apple-macos11 -isysroot "$SDK" -B "$W" -D__DARWIN_ONLY_UNIX_CONFORMANCE=1 -w \
+	clang -target x86_64-apple-macos11 -isysroot "$SDK" -B "$W" -Wl,-dylib_file,"/usr/lib/system/libsystem_containermanager.dylib:$ROOT/usr/lib/system/libsystem_containermanager.dylib" -D__DARWIN_ONLY_UNIX_CONFORMANCE=1 -w \
 		-F"$SDK/System/Library/Frameworks/CoreServices.framework/Frameworks" -F"$SDK/System/Library/Frameworks/ApplicationServices.framework/Frameworks" \
 		-o "$OUT/x86_64_$t" "$HERE/$t.c" "$HIS" "$CFLIB" -Wl,-syslibroot,"$ROOT"
 done

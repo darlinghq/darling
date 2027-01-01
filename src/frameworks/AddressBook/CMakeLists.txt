@@ -20,6 +20,9 @@ add_framework(AddressBook
     SOURCES
         src/AddressBook.m
         src/ABConstants.m
+        src/ABContactsAppClasses.m
+        src/ABContactsAppFunctions.m
+        src/ABAppStringConstants.m
         src/ABAPIAdapter.m
         src/ABAbstractGroupEntriesFactory.m
         src/ABAbstractGroupListAction.m
@@ -501,5 +504,6 @@ add_framework(AddressBook
     DEPENDENCIES
         system
         objc
+        CoreData
         Foundation
 )

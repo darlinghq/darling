@@ -4,8 +4,8 @@
 #import <FaceTimeNameUtility/FaceTimeNameUtility.h>
 #import <darling-stub-forwarding.h>
 
-/* GUESS (Rung 6): exact upstream version values are UNKNOWN; 1.0 follows
-   the Rung 5 current version (1.0.0) and the string follows the CoreSpotlight
+/* GUESS (Rung 6): exact version values are UNKNOWN; 1.0 follows this
+   stub's own current version (1.0.0) and the string follows the CoreSpotlight
    array convention. */
 __attribute__((visibility("default")))
 double FaceTimeNameUtilityVersionNumber = 1.0;

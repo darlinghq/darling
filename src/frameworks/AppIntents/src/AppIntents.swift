@@ -30,27 +30,58 @@ public protocol PersistentlyIdentifiable {
     static var persistentIdentifier: String { get }
 }
 
-/// A type whose intents can use the dependencies an application registers with AppDependencyManager. Darling has
-/// no dependency manager, so this has no requirements.
+/// A type whose intents can use the dependencies an application registers with AppDependencyManager. It has no
+/// requirements: a dependency is looked up when it is read.
 public protocol _SupportsAppDependencies {
 }
 
 /// The result of performing an intent.
-public protocol IntentResult {
+public protocol IntentResult: Sendable {
+    /// The type of the returned value.
+    associatedtype Value: _IntentValue = Never
+    /// The type of the intent opened afterwards.
+    associatedtype OpensAppIntent: AppIntent = Never
+    /// The type of the snippet.
+    associatedtype Snippet = Never
+    /// The type of the dialog.
+    associatedtype Dialog = Never
+
+    /// The returned value.
+    var value: Value? { get }
 }
 
 /// The summary that describes an intent's parameters.
 public protocol ParameterSummary {
+    /// The intent whose parameters are described.
+    associatedtype Intent: AppIntent
 }
 
 // The summary of an intent that does not describe its parameters.
-struct EmptyParameterSummary: ParameterSummary {
+struct EmptyParameterSummary<Intent>: ParameterSummary where Intent: AppIntent {
 }
 
 /// The result an intent returns. The generic parameters are the returned value, the intent opened afterwards,
 /// the snippet view and the dialog; Never stands for one that is absent.
-public struct IntentResultContainer<Value, OpensIntent, Content, Dialog>: IntentResult {
-    init() {}
+// Unchecked, because the value's type is not declared Sendable.
+public struct IntentResultContainer<Value, OpensAppIntent, Snippet, Dialog>: IntentResult, @unchecked Sendable
+    where Value: _IntentValue, OpensAppIntent: AppIntent {
+    /// The returned value.
+    public var value: Value?
+    /// The intent opened afterwards, if it was set here. The functions that make a result do not set it.
+    // Recorded: it is nil in the results that macOS 26.7.3 makes with an intent to open, and keeps what is set:
+    // https://github.com/cristim/darling/actions/runs/51994315170
+    public var opensIntent: OpensAppIntent?
+    /// What is said about the result.
+    public var dialog: IntentDialog?
+
+    // The intent opened afterwards that the result was made with.
+    let nextIntent: (any AppIntent)?
+
+    init(value: Value? = nil, dialog: IntentDialog? = nil, nextIntent: (any AppIntent)? = nil) {
+        self.value = value
+        self.dialog = dialog
+        self.nextIntent = nextIntent
+    }
 }
 
 extension IntentResult {
@@ -62,7 +93,7 @@ extension IntentResult {
 }
 
 /// The description of an intent that the system shows to people.
-public struct IntentDescription: Sendable {
+public struct IntentDescription: ExpressibleByStringLiteral, Sendable {
     let descriptionText: LocalizedStringResource
     let categoryName: LocalizedStringResource?
     let searchKeywords: [LocalizedStringResource]
@@ -72,6 +103,11 @@ public struct IntentDescription: Sendable {
         self.descriptionText = descriptionText
         self.categoryName = categoryName
         self.searchKeywords = searchKeywords
+    }
+
+    /// A description with the literal as its text.
+    public init(stringLiteral value: String) {
+        self.init(LocalizedStringResource(stringLiteral: value))
     }
 }
 
@@ -89,6 +125,24 @@ public struct IntentModes: OptionSet, Sendable {
     public init(rawValue: Int) {
         self.rawValue = rawValue
     }
+
+    /// When an application is brought to the foreground.
+    // The documented dynamic is not here yet.
+    public struct ForegroundMode: Hashable, Sendable {
+        let mode: Int
+
+        // GUESS: the documentation gives no raw values; these only keep the two modes apart.
+        /// Right after the parameters are resolved.
+        public static var immediate: ForegroundMode { ForegroundMode(mode: 1 << 1) }
+
+        /// While the intent runs, or shortly before it ends.
+        public static var deferred: ForegroundMode { ForegroundMode(mode: 1 << 2) }
+    }
+
+    /// Running in the foreground, brought there as the mode says.
+    public static func foreground(_ foregroundMode: ForegroundMode) -> IntentModes {
+        IntentModes(rawValue: foregroundMode.mode)
+    }
 }
 
 /// The processes an intent may run in.
@@ -101,7 +155,7 @@ public struct IntentExecutionTargets: OptionSet, Sendable {
 }
 
 /// An action of an application that the system can run.
-public protocol AppIntent: PersistentlyIdentifiable, _SupportsAppDependencies {
+public protocol AppIntent: PersistentlyIdentifiable, _SupportsAppDependencies, Sendable {
     associatedtype PerformResult: IntentResult
     associatedtype SummaryContent: ParameterSummary
 
@@ -110,6 +164,10 @@ public protocol AppIntent: PersistentlyIdentifiable, _SupportsAppDependencies {
     static var openAppWhenRun: Bool { get }
     static var isDiscoverable: Bool { get }
     static var supportedModes: IntentModes { get }
+    // GUESS: the documentation does not show the builder here. Without it, the key paths of a When have no root type.
+    // Apple's requirement probably has none: its SDK refuses a short enum case (.left) in a When, unless the property
+    // itself has the builder: https://github.com/cristim/darling/actions/runs/51994315170
+    @ParameterSummaryBuilder<Self>
     static var parameterSummary: SummaryContent { get }
     static var authenticationPolicy: IntentAuthenticationPolicy { get }
     static var allowedExecutionTargets: IntentExecutionTargets { get }
@@ -130,7 +188,7 @@ extension AppIntent {
     // before modes existed, which the empty set stands for here.
     public static var supportedModes: IntentModes { [] }
 
-    public static var parameterSummary: some ParameterSummary { EmptyParameterSummary() }
+    public static var parameterSummary: some ParameterSummary { EmptyParameterSummary<Self>() }
 
     public static var authenticationPolicy: IntentAuthenticationPolicy { .alwaysAllowed }
 
@@ -168,6 +226,15 @@ public struct AppShortcutPhrase<Intent>: ExpressibleByStringInterpolation, Senda
             text += literal
         }
 
+        /// Adds the value of the parameter at the key path.
+        // GUESS: what the phrase holds for it is not documented; here the key path's description, in the way that the
+        // application's name is held. Nothing in Darling reads phrases.
+        @available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+        public mutating func appendInterpolation<Value, Path>(_ keyPath: Path)
+            where Value: _IntentValue, Value: Sendable, Path: KeyPath<Intent, IntentParameter<Value>> {
+            text += "${\(keyPath)}"
+        }
+
         public mutating func appendInterpolation(_ token: AppShortcutPhraseToken) {
             switch token {
             case .applicationName:
@@ -193,6 +260,7 @@ public struct AppShortcut: Sendable {
     let phrases: [String]
     let shortTitle: LocalizedStringResource?
     let systemImageName: String?
+    var parameterPresentation: (any Sendable)? = nil
 
     public init<Intent>(intent: Intent, phrases: [AppShortcutPhrase<Intent>], shortTitle: LocalizedStringResource? = nil,
                         systemImageName: _const String? = nil) where Intent: AppIntent {
@@ -215,12 +283,25 @@ public struct AppShortcut: Sendable {
 /// Builds the list of an application's App Shortcuts.
 @resultBuilder
 public enum AppShortcutsBuilder {
+    // The blocks of single shortcuts give way to the documented ones of lists, or a builder could use either.
+    @_disfavoredOverload
     public static func buildBlock(_ components: AppShortcut...) -> [AppShortcut] {
         return components
     }
 
+    @_disfavoredOverload
     public static func buildExpression(_ expression: AppShortcut) -> AppShortcut {
         return expression
+    }
+
+    @available(macOS 14.4, iOS 17.4, watchOS 10.4, tvOS 17.4, *)
+    public static func buildBlock(_ components: [AppShortcut]...) -> [AppShortcut] {
+        return components.flatMap { $0 }
+    }
+
+    @available(macOS 14.4, iOS 17.4, watchOS 10.4, tvOS 17.4, *)
+    public static func buildExpression(_ expression: AppShortcut) -> [AppShortcut] {
+        return [expression]
     }
 }
 

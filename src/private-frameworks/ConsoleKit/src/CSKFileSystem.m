@@ -7,6 +7,7 @@
 + (BOOL)isFileAtPathValidASLFile:(NSString *)path;
 + (BOOL)isFileAtPathValidLogArchive:(NSString *)path;
 + (BOOL)isFileAtPathValidKtraceLogFile:(NSString *)path;
+- (void)asyncDeepFetchFilesAtURL:(NSURL *)url target:(id)target completionHandler:(void (^)(id target, NSArray<NSURL *> *files))completionHandler;
 @end
 
 @implementation CSKFileSystem
@@ -54,6 +55,43 @@
 + (BOOL)isFileAtPathValidKtraceLogFile:(NSString *)path
 {
 	return NO;
+}
+
+// Private selector; method signature (v40@0:8@16@24@?32) and completion block encoding
+// (v24@?0@8@"NSArray"16) are from runtime metadata.
+// GUESS: the completion handler gets target and the NSURLs of the regular files under url
+// (url itself for a readable file), on a background queue. None of this has been observed on macOS.
+// Test: tests/src/consolekit-sources.m
+- (void)asyncDeepFetchFilesAtURL:(NSURL *)url target:(id)target completionHandler:(void (^)(id target, NSArray<NSURL *> *files))completionHandler
+{
+	if (completionHandler == nil)
+		return;
+	NSURL *root = [url copy];
+	void (^handler)(id, NSArray<NSURL *> *) = [completionHandler copy];
+	dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+		NSMutableArray<NSURL *> *files = [NSMutableArray array];
+		if (root != nil && root.isFileURL) {
+			if ([CSKFileSystem doesURLPointToValidFile:root]) {
+				[files addObject:root];
+			} else {
+				NSFileManager *fm = [NSFileManager defaultManager];
+				NSDirectoryEnumerator *enumerator = [fm enumeratorAtURL:root
+					includingPropertiesForKeys:@[NSURLIsRegularFileKey]
+					options:0
+					errorHandler:^BOOL(NSURL *itemURL, NSError *error) {
+						(void)itemURL;
+						(void)error;
+						return YES;
+					}];
+				for (NSURL *item in enumerator) {
+					NSNumber *isRegular = nil;
+					if ([item getResourceValue:&isRegular forKey:NSURLIsRegularFileKey error:NULL] && isRegular.boolValue)
+						[files addObject:item];
+				}
+			}
+		}
+		handler(target, [files copy]);
+	});
 }
 
 @end

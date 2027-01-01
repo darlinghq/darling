@@ -18,10 +18,21 @@
 */
 
 #import <CoreImage/CIImage.h>
+#import <CoreImage/CIFilter.h>
 #import <ImageIO/ImageIO.h>
 #import <IOSurface/IOSurfaceRef.h>
 #import <darling-stub-forwarding.h>
+#import <CoreImage/CIColor.h>
+#import "CIImageNode.h"
+#import "CIFilterSupport.h"
+#import "CIPlanarBuffer.h"
 #include <math.h>
+
+// The most pixels a side of a computed image may have to be kept as a CGImage.
+static BOOL isRenderable(CGRect extent)
+{
+    return !CGRectIsInfinite(extent) && !CGRectIsEmpty(extent) && extent.size.width <= 32768 && extent.size.height <= 32768;
+}
 
 // Value observed on macOS 26.1 (Build 25B78) via black-box inspection.
 // Test: tests/src/coreimage_sdk_constants.m
@@ -48,16 +59,23 @@ NSString *const kCIImageColorSpace = @"CIImageColorSpace";
     return [[[self alloc] initWithCVPixelBuffer: pixelBuffer] autorelease];
 }
 
-/* The pixels are copied, so the buffer can be reused at once. The image is in the generic RGB space: the
-   pixel buffer's own colour attachments are not read. */
+/* 32BGRA, 420v and 420f; any other format gives nil. The pixels are copied, so the buffer can be reused at once. The
+   image is in the generic RGB space: of the buffer's colour attachments only the matrix of 4:2:0 pixels is read. */
 - (instancetype) initWithCVPixelBuffer: (CVPixelBufferRef) pixelBuffer {
 #if defined(__ppc__)
     [self release];
     return nil;
 #else
-    if (pixelBuffer == NULL || CVPixelBufferGetPixelFormatType(pixelBuffer) != kCVPixelFormatType_32BGRA) {
+    BOOL planar = pixelBuffer != NULL && CIPlanarBufferIsSupported(pixelBuffer);
+    if (pixelBuffer == NULL || (!planar && CVPixelBufferGetPixelFormatType(pixelBuffer) != kCVPixelFormatType_32BGRA)) {
         [self release];
         return nil;
+    }
+    if (planar) {
+        uint8_t *rgba = CIPlanarBufferCopyRGBA(pixelBuffer);
+        CIImageNode *node = rgba ? [CIImageNode nodeWithRGBA: rgba width: CVPixelBufferGetWidth(pixelBuffer)
+                                                      height: CVPixelBufferGetHeight(pixelBuffer)] : nil;
+        return [self _initWithNode: node];
     }
     CGImageRef image = NULL;
     CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
@@ -204,18 +222,166 @@ NSString *const kCIImageColorSpace = @"CIImageColorSpace";
     return self;
 }
 
+/* A computed image is rendered over its extent when its pixels are first asked for; an infinite one has none. */
 - (CGImageRef) CGImage {
+    if (_node != nil) {
+        @synchronized (self) {
+            if (_cgImage == NULL && isRenderable(_node->_extent)) {
+                _cgImage = CIImageNodeCreateCGImage(_node, _node->_extent);
+            }
+        }
+    }
     return _cgImage;
+}
+
+- (instancetype) _initWithNode: (CIImageNode *) node {
+    if (node == nil) {
+        [self release];
+        return nil;
+    }
+    if ((self = [super init])) {
+        _node = [node retain];
+        _origin = node->_extent.origin;
+    }
+    return self;
+}
+
+- (CIImageNode *) _node {
+    if (_node != nil) {
+        return _node;
+    }
+    return _cgImage ? [CIImageNode nodeWithCGImage: _cgImage origin: _origin nearest: _samplesNearest] : nil;
+}
+
+- (BOOL) _isComputed {
+    return _node != nil;
+}
+
+// An image of the node, or the empty image.
+static CIImage *imageWithNode(CIImageNode *node)
+{
+    if (node == nil || CGRectIsNull(node->_extent)) {
+        return [CIImage emptyImage];
+    }
+    return [[[CIImage alloc] _initWithNode: node] autorelease];
+}
+
++ (CIImage *) imageWithColor: (CIColor *) color {
+    return [[[self alloc] initWithColor: color] autorelease];
+}
+
+- (instancetype) initWithColor: (CIColor *) color {
+    return [self _initWithNode: [CIImageNode nodeWithColor: color]];
+}
+
+- (CIImage *) imageByCroppingToRect: (CGRect) rect {
+    if (CGRectIsInfinite(rect)) {
+        return self;
+    }
+    CGRect area = CGRectIntersection([self extent], rect);
+    if (CGRectIsNull(area) || CGRectIsEmpty(area)) {
+        return [CIImage emptyImage];
+    }
+    return imageWithNode([[self _node] nodeByCroppingToRect: area]);
+}
+
+- (CIImage *) imageByCompositingOverImage: (CIImage *) background {
+    CIImageNode *top = [self _node], *bottom = [background _node];
+    if (top == nil) {
+        return background;
+    }
+    if (bottom == nil) {
+        return self;
+    }
+    return imageWithNode([top nodeByCompositingOverNode: bottom]);
+}
+
+- (CIImage *) imageByApplyingFilter: (NSString *) filterName {
+    return [self imageByApplyingFilter: filterName withInputParameters: nil];
+}
+
+- (CIImage *) imageByApplyingFilter: (NSString *) filterName withInputParameters: (NSDictionary *) parameters {
+    CIFilter *filter = [CIFilter filterWithName: filterName];
+    if ([[filter inputKeys] containsObject: kCIInputImageKey]) {
+        [filter setValue: self forKey: kCIInputImageKey];
+    }
+    for (NSString *key in parameters) {
+        [filter setValue: [parameters objectForKey: key] forKey: key];
+    }
+    return [filter outputImage];
+}
+
+- (CIImage *) imageByApplyingGaussianBlurWithSigma: (double) sigma {
+    CIImageNode *node = [self _node];
+    CIImageNode *blurred = [node nodeByBlurringWithRadius: sigma];
+    return blurred == node ? self : imageWithNode(blurred);
+}
+
+- (CIImage *) imageByClampingToExtent {
+    CIImageNode *node = [self _node];
+    if (node == nil || CGRectIsInfinite(node->_extent)) {
+        return self;
+    }
+    CIImageNode *clamped = [node nodeByClampingToRect: node->_extent];
+    return imageWithNode(clamped);
+}
+
+static void premultiply(CIPixel *pixels, long count, const void *context)
+{
+    for (long i = 0; i < count; i++) {
+        pixels[i] = CIPremultiplied(pixels[i]);
+    }
+}
+
+static void unpremultiply(CIPixel *pixels, long count, const void *context)
+{
+    for (long i = 0; i < count; i++) {
+        pixels[i] = CIStraight(pixels[i]);
+    }
+}
+
+static void makeOpaque(CIPixel *pixels, long count, const void *context)
+{
+    for (long i = 0; i < count; i++) {
+        pixels[i].a = 1;
+    }
+}
+
+- (CIImage *) imageByPremultiplyingAlpha {
+    CIImageNode *node = [self _node];
+    return node == nil ? self : imageWithNode([node nodeByMappingPixels: premultiply context: nil]);
+}
+
+- (CIImage *) imageByUnpremultiplyingAlpha {
+    CIImageNode *node = [self _node];
+    return node == nil ? self : imageWithNode([node nodeByMappingPixels: unpremultiply context: nil]);
+}
+
+- (CIImage *) imageBySettingAlphaOneInExtent: (CGRect) extent {
+    CGRect area = CGRectIntersection([self extent], extent);
+    if ([self _node] == nil || CGRectIsNull(area) || CGRectIsEmpty(area)) {
+        return [CIImage emptyImage];
+    }
+    // Opaque first: the crop then clears what is outside.
+    CIImageNode *opaque = [[self _node] nodeByMappingPixels: makeOpaque context: nil];
+    return imageWithNode(CGRectIsInfinite(area) ? opaque : [opaque nodeByCroppingToRect: area]);
 }
 
 /* The matrices that bring an upright picture of the orientation's pixel layout to display orientation, for
    an image of width w and height h with the origin at the bottom left (the usual table for CIImage). They are
    not compared with a Mac yet. */
 - (CIImage *) imageByApplyingCGOrientation: (int) orientation {
-    if (_cgImage == NULL || orientation < 1 || orientation > 8) {
+    if ((_cgImage == NULL && _node == nil) || orientation < 1 || orientation > 8) {
         return self;
     }
-    CGFloat w = CGImageGetWidth(_cgImage), h = CGImageGetHeight(_cgImage);
+    CGFloat w = 0, h = 0;
+    if (_node == nil) {
+        w = CGImageGetWidth(_cgImage);
+        h = CGImageGetHeight(_cgImage);
+    } else if (!CGRectIsInfinite(_node->_extent)) {
+        w = _node->_extent.size.width;
+        h = _node->_extent.size.height;
+    }
     CGAffineTransform t[9] = {
         CGAffineTransformIdentity, CGAffineTransformIdentity,
         CGAffineTransformMake(-1, 0, 0, 1, w, 0), CGAffineTransformMake(-1, 0, 0, -1, w, h),
@@ -223,6 +389,13 @@ NSString *const kCIImageColorSpace = @"CIImageColorSpace";
         CGAffineTransformMake(0, -1, 1, 0, 0, w), CGAffineTransformMake(0, -1, -1, 0, h, w),
         CGAffineTransformMake(0, 1, -1, 0, h, 0),
     };
+    if (_node != nil) {
+        CGAffineTransform transform = t[orientation];
+        if (!CGRectIsInfinite(_node->_extent)) {
+            transform = CGAffineTransformConcat(CGAffineTransformMakeTranslation(-_origin.x, -_origin.y), transform);
+        }
+        return [self imageByApplyingTransform: transform];
+    }
     BOOL swaps = orientation >= 5;
     size_t width = swaps ? (size_t)h : (size_t)w, height = swaps ? (size_t)w : (size_t)h;
     CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
@@ -244,6 +417,15 @@ NSString *const kCIImageColorSpace = @"CIImageColorSpace";
 // The pixels are rendered at once. Transforms that keep pixels on the grid (whole
 // scales and moves, quarter turns) copy them without blending.
 - (CIImage *) imageByApplyingTransform: (CGAffineTransform) transform {
+    if (_node != nil) {
+        CIImageNode *node = [_node nodeByApplyingTransform: transform];
+        // QUIRK: a transform without an inverse gives nil for an infinite image. Evidence: black-box observation
+        // on macOS 10.14.4 (tier 2). Test: coreimage_generators ("degenerate transform").
+        if (node == nil && CGRectIsInfinite(_node->_extent)) {
+            return nil;
+        }
+        return imageWithNode(node);
+    }
     if (_cgImage == NULL) {
         return self;
     }
@@ -280,6 +462,10 @@ NSString *const kCIImageColorSpace = @"CIImageColorSpace";
 }
 
 - (CIImage *) _imageSamplingNearest: (BOOL) nearest {
+    // A computed image keeps the sampling of the images it was made from.
+    if (_node != nil) {
+        return self;
+    }
     CIImage *result = [CIImage imageWithCGImage: _cgImage];
     result->_origin = _origin;
     result->_samplesNearest = nearest;
@@ -300,6 +486,7 @@ NSString *const kCIImageColorSpace = @"CIImageColorSpace";
 
 - (void) dealloc {
     CGImageRelease(_cgImage);
+    [_node release];
     [super dealloc];
 }
 
@@ -307,6 +494,9 @@ NSString *const kCIImageColorSpace = @"CIImageColorSpace";
    +[CIImage emptyImage]. Evidence: black-box observation on macOS 27 (the rectangle is
    CGRectNull, origin at infinity with zero size). Test: tests/src/coreimage_values.m. */
 - (CGRect) extent {
+    if (_node != nil) {
+        return _node->_extent;
+    }
     if (_cgImage == NULL) {
         return CGRectNull;
     }
