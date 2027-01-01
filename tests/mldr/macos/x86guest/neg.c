@@ -127,7 +127,7 @@ int main(int argc, char **argv)
 	if (is(m, "killposix")) raw(0x2000025, getpid(), 0, 0, 0, 0); /* BSD (non-POSIX) kill semantics: not forwarded */
 	if (is(m, "ioctl_unlisted")) raw(0x2000036, 0, 0x20007401, 0, 0, 0);
 	if (is(m, "fcntl_unlisted")) raw(0x200005c, 0, 8, 0, 0, 0);
-	if (is(m, "gtod3")) raw(0x2000074, 0, 0, 1, 0, 0);
+	if (is(m, "gtod3")) fin("gtod3: EFAULT\n", raw(0x2000074, 0, 0, 1, 0, 0)); /* the third argument is written: a bad one faults */
 	if (is(m, "openatfd3")) fin("openatfd3: EBADF\n", openat(3, "in.txt", 0) == -1 ? *__error() : 41); /* an inherited host directory fd is not a base */
 	if (is(m, "dup2host")) { /* the target is a host fd the guest did not open (argv[2] is a file; fd 3 is inherited) */
 		int fd = argc > 2 ? open(argv[2], 0) : -1;

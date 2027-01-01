@@ -70,15 +70,18 @@
   range, removes the part below the commpage and succeeds (not measured on macOS).
 - x86_64: host calls follow `0x7fffffe00000` only for a range inside the 4 KiB page (`write` from it works); a guest
   path or Mach message there is refused, and region walks do not show the page.
-- x86_64: the redirect tests the base register, before FEX adds an immediate displacement. A base outside the page with a
-  displacement into it faults; a base inside with a displacement past it reads the slot's next page (zeros). Neither
-  leaves the window or its guards. Each checked x86_64 access carries 7 more instructions; the growth of the translated
-  code is not measured.
+- x86_64: the commpage redirect tests the base register, and FEX adds some displacements after it: -256 to 255 for an
+  ordered integer load; -16383 to 16383, and multiples of the access size up to 4095 times it (65520 for 16 bytes), for
+  a vector or unordered load. With such a displacement a base outside the page does not reach it, unlike on a Mac: base
+  `0x7fffffe01000` with -16 faults. A base inside the page with a displacement past it reads what lies there in the
+  guest window: the slot's zero pages up to `0xfffe04000`, then the guest's own memory or a fault. It never reads host
+  memory. Other displacements are added first and behave as on a Mac. Each checked x86_64 access carries 7 more
+  instructions; the growth of the translated code is not measured.
 - The time zone an emulated guest gets from `gettimeofday` is the host's at start: a change while the guest runs is not
   seen.
 - The clock has no test yet for two guest threads, for a change of the host's timebase offset while a guest is blocked
   in a call (so a refresh at syscall entry only goes unnoticed), or for a missing `isb`: they wait for guest threads.
-- PPC guests have no commpage slot yet.
+- PPC guests have no commpage slot and no guest clock yet: `gettimeofday` with a third argument ends a PPC guest.
 - i386 libplatform always takes the commpage code path for `OSAtomicFifoEnqueue`, and this commpage has no code.
 - The clock: a guest thread that computes without any syscall sees a continuous time and boot time from before a host
   sleep until it next calls. The guest reads the host commpage offset at `0xfffffc088` through the FEX patch `0004`.

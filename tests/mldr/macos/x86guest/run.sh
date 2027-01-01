@@ -114,13 +114,15 @@ for v in above:outside store:inside; do
 done
 run "$G/commpage" near
 { [ "$rc" = 70 ] && grep -q "(outside the guest window)" "$OUT/o.err"; } || fail "commpage near: rc=$rc: $(tail -2 "$OUT/o.err")"
+run "$G/commpage" large
+[ "$rc" = 12 ] || fail "commpage large: rc=$rc: $(tail -2 "$OUT/o.err")"
 run "$G/commpage" past
 [ "$rc" = 12 ] || fail "commpage past: rc=$rc: $(tail -2 "$OUT/o.err")"
 run "$G/commpage" slot
 [ "$rc" = 12 ] || fail "commpage slot: rc=$rc (the failed check's number): $(tail -2 "$OUT/o.err")"
 run "$G/commpage" clock
 [ "$rc" = 12 ] || fail "commpage clock: rc=$rc (the failed check's number): $(tail -2 "$OUT/o.err")"
-echo "  ok: the guest reads the commpage and its clock; above it, a store and a base past the page fault; mmap, mprotect, munmap and vm_(de)allocate refuse the slot"
+echo "  ok: the guest reads the commpage and its clock; above it, a store and a base past the page with a small displacement fault; mmap, mprotect, munmap and vm_(de)allocate refuse the slot"
 
 echo "== window allocator: freed ranges are reused, and a range the guest placed is never handed out"
 run "$G/winloop"
@@ -218,7 +220,7 @@ nm_expect killother 1 "killother: EPERM"
 nm_expect killposix 70 "unsupported guest kill without POSIX semantics"
 nm_expect ioctl_unlisted 70 "unsupported guest ioctl 0x20007401"
 nm_expect fcntl_unlisted 70 "unsupported guest fcntl command 8"
-nm_expect gtod3 70 "unsupported guest gettimeofday with a third argument"
+nm_expect gtod3 14 "gtod3: EFAULT"
 nm_expect dup2stdio 9 "dup2stdio: EBADF" "$OUT/in.txt"
 nm_expect setflstdio 9 "setflstdio: EBADF"
 ln -sf /dev/fd/1 "$OUT/devlink"

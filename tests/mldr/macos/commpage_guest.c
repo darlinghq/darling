@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* x86_64 and i386 guest for the commpage and its slot: commpage read NCPUS | above | store | slot | clock, and on
- * x86_64 near | past. Exit 12 is success, any other number is the first check that failed; above, store and near must
+ * x86_64 near | large | past. Exit 12 is success, any other number is the first check that failed; above, store and near must
  * end in the harness's fault (70). */
 extern void *mmap(void *addr, unsigned long len, int prot, int flags, int fd, long long off);
 extern int munmap(void *addr, unsigned long len);
@@ -137,15 +137,26 @@ int main(int argc, char **argv)
 #endif
 		exit(3);
 #ifndef __i386__
-	/* The limit of the redirect (known-issues.md): it tests the base register, before the displacement is added. */
-	} else if (argv[1][0] == 'n') { /* base past the page, displacement into it: not redirected */
+	/* A limit of the redirect (known-issues.md), not how a Mac behaves: the address lies in the page and a Mac reads
+	 * it, but the redirect tests the base register and FEX adds a small displacement afterwards. */
+	} else if (argv[1][0] == 'n') {
+		unsigned long base = 0x7fffffe01000ul, v;
+		__asm__ volatile("movq -0x10(%1), %0" : "=r"(v) : "r"(base));
+		exit(3);
+	} else if (argv[1][0] == 'l') { /* a large displacement is added first: the read works, as on a Mac */
 		unsigned long base = 0x7fffffe01000ul, v;
 		__asm__ volatile("movq -0xfb0(%1), %0" : "=r"(v) : "r"(base));
-		exit(3);
-	} else if (argv[1][0] == 'p') { /* base in the page, displacement past it: the slot's second page, zeros */
-		unsigned long base = 0x7fffffe00000ul, v;
-		__asm__ volatile("movq 0x1000(%1), %0" : "=r"(v) : "r"(base));
-		CHECK(45, v == 0);
+		CHECK(46, v != 0 && v == WORD64(0x50));
+	} else if (argv[1][0] == 'p') { /* base in the page, displacement past it: never host memory */
+		unsigned long base = 0x7fffffe00ff8ul, v;
+		__asm__ volatile("movq 8(%1), %0" : "=r"(v) : "r"(base));
+		CHECK(45, v == 0); /* the slot's own second page */
+		/* a vector load's displacement reaches past the slot: the guest's own memory at that address */
+		CHECK(47, map_at(SLOT + LEN) == 0);
+		*(volatile unsigned long *)(SLOT + LEN + 0x10) = 0x6775657374ul;
+		base = 0x7fffffe00000ul;
+		__asm__ volatile("movdqu 0x4010(%1), %%xmm0; movq %%xmm0, %0" : "=r"(v) : "r"(base) : "xmm0");
+		CHECK(48, v == 0x6775657374ul);
 #endif
 	} else if (argv[1][0] == 's' && argv[1][1] == 't') {
 		COMM[0] = 1;
