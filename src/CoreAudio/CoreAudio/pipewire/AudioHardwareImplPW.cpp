@@ -584,16 +584,23 @@ void AudioHardwareImplPW::serverLost()
 		m_volumeAttempt = {};
 	}
 
+	// A copy: a stream stays in m_streams until its callbacks have ended, so that a stop of it waits for them.
 	decltype(m_streams) streams;
 	{
 		std::lock_guard<std::mutex> lock(m_procMutex);
-		streams.swap(m_streams);
+		streams = m_streams;
+		for (auto& entry : streams)
+		{
+			auto* stream = static_cast<AudioHardwareStreamPW*>(entry.second.get());
+			stream->m_selfStopped = false;
+			stream->quit();
+		}
 	}
 	if (streams.empty())
 		return;
 	// Stopping joins the thread of the IOProc, which may be calling into the device.
-	for (auto& stream : streams)
-		stream.second->stop();
+	for (auto& entry : streams)
+		retire(entry.first, std::static_pointer_cast<AudioHardwareStreamPW>(entry.second));
 	streams.clear();
 	notifyPropertyChanged(kAudioDevicePropertyIOStoppedAbnormally);
 	notifyPropertyChanged(kAudioDevicePropertyDeviceIsRunningSomewhere);
@@ -738,7 +745,9 @@ bool AudioHardwareImplPW::validateFormat(const AudioStreamBasicDescription* form
 bool AudioHardwareImplPW::hasActiveStreams()
 {
 	std::lock_guard<std::mutex> lock(m_procMutex);
-	return !m_streams.empty();
+	// One that is being stopped does not run.
+	return std::any_of(m_streams.begin(), m_streams.end(),
+		[](const auto& entry) { return static_cast<AudioHardwareStreamPW*>(entry.second.get())->running(); });
 }
 
 // The volume and mute of the server are those of the device as a whole, on its own section.
@@ -759,6 +768,15 @@ bool AudioHardwareImplPW::ownsScope(UInt32 scope) const
 		|| scope == (m_input ? kAudioObjectPropertyScopeInput : kAudioObjectPropertyScopeOutput);
 }
 
+void AudioHardwareImplPW::retire(AudioDeviceIOProcID procID, const std::shared_ptr<AudioHardwareStreamPW>& stream)
+{
+	stream->stop();
+	std::lock_guard<std::mutex> lock(m_procMutex);
+	auto it = m_streams.find(procID);
+	if (it != m_streams.end() && it->second == stream)
+		m_streams.erase(it);
+}
+
 // m_procMutex is not held while a stop waits for the IOProc, which may call into the device meanwhile. The stream
 // stays in m_streams until its callbacks have ended, so that every other stop of it waits too.
 OSStatus AudioHardwareImplPW::stop(AudioDeviceIOProcID procID)
@@ -770,30 +788,25 @@ OSStatus AudioHardwareImplPW::stop(AudioDeviceIOProcID procID)
 		auto it = m_streams.find(procID);
 		if (it == m_streams.end())
 			return kAudioHardwareNotRunningError;
-		// Another thread is stopping it, and takes it out when its callbacks have ended. Checked before taking a
-		// reference: the last one must never be dropped on a pump thread, which could not join.
-		if (inIOProc && !static_cast<AudioHardwareStreamPW*>(it->second.get())->running())
+		auto* found = static_cast<AudioHardwareStreamPW*>(it->second.get());
+		// It is being stopped already. Checked before taking a reference: the last one must never be dropped on a
+		// pump thread, which could not join.
+		if (inIOProc && !found->running())
 			return kAudioHardwareNoError;
+		found->m_selfStopped = found->onOwnThread();
+		found->quit();
 		stream = std::static_pointer_cast<AudioHardwareStreamPW>(it->second);
-		if (inIOProc)
-			m_streams.erase(it);
-		stream->quit();
-	}
-	stream->stop();
-	if (!inIOProc)
-	{
-		std::lock_guard<std::mutex> lock(m_procMutex);
-		auto it = m_streams.find(procID);
-		if (it == m_streams.end() || it->second != stream)
-			return kAudioHardwareNoError;
-		m_streams.erase(it);
 	}
 
-	// An IOProc may stop its own stream from the pump thread, which can still be unwinding here. Reap on a separate
-	// thread: it joins the pump and deletes the object only after the callback has returned.
-	std::thread([stream = std::move(stream)]() {
-		stream->stop();
-	}).detach();
+	// An IOProc does not wait: another thread takes the stream out once its callbacks have ended. The stream is
+	// deleted on another thread in both cases, as that waits for the pump and for what it still does.
+	if (inIOProc)
+		std::thread([this, procID, stream = std::move(stream)]() { retire(procID, stream); }).detach();
+	else
+	{
+		retire(procID, stream);
+		std::thread([stream = std::move(stream)]() {}).detach();
+	}
 
 	notifyPropertyChanged(kAudioDevicePropertyDeviceIsRunningSomewhere);
 	return kAudioHardwareNoError;
@@ -835,20 +848,26 @@ OSStatus AudioHardwareImplPW::start(AudioDeviceIOProcID procID, AudioTimeStamp* 
 {
 	if (!isAlive())
 		return kAudioHardwareBadDeviceError;
-	bool stopping = false;
+	bool wait = false;
 	{
 		std::lock_guard<std::mutex> lock(m_procMutex);
 		auto it = m_streams.find(procID);
-		stopping = it != m_streams.end() && !static_cast<AudioHardwareStreamPW*>(it->second.get())->running();
+		auto* found = it == m_streams.end() ? nullptr : static_cast<AudioHardwareStreamPW*>(it->second.get());
+		if (found && !found->running())
+		{
+			if (!found->onOwnThread())
+				// A thread waits for the stop to end (what macOS does then is not measured). An IOProc of another
+				// stream cannot, and is told that this one is still there.
+				wait = !AudioHardwareStreamPW::onPumpThread();
+			else if (found->m_selfStopped)
+				m_streams.erase(it); // stopped and started within one callback: a new stream
+			else
+				// As on macOS, a start by the IOProc that another thread is stopping does not bring it back.
+				return kAudioHardwareNoError;
+		}
 	}
-	if (stopping)
-	{
-		// As on macOS, a start by the IOProc that is being stopped succeeds and does not bring it back. A start by
-		// another thread waits for the stop to end (what macOS does there is not measured).
-		if (AudioHardwareStreamPW::onPumpThread())
-			return kAudioHardwareNoError;
+	if (wait)
 		stop(procID);
-	}
 	return AudioHardwareImpl::start(procID, requestedStartTime, flags);
 }
 

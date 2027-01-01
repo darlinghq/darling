@@ -85,6 +85,8 @@ void AudioHardwareStreamPW::start()
 AudioHardwareStreamPW::~AudioHardwareStreamPW()
 {
 	stop();
+	if (m_thread.joinable())
+		m_thread.join();
 	if (m_stream)
 	{
 		darling_pw_stream_destroy(m_stream);
@@ -101,9 +103,8 @@ void AudioHardwareStreamPW::stop()
 	// From an IOProc the device defers deletion of the stream to another thread.
 	if (onPumpThread())
 		return;
-	std::lock_guard<std::mutex> lock(m_joinMutex);
-	if (m_thread.joinable())
-		m_thread.join();
+	std::unique_lock<std::mutex> lock(m_endMutex);
+	m_end.wait(lock, [this] { return m_ended || !m_thread.joinable(); });
 }
 
 uint32_t AudioHardwareStreamPW::blockFrames() const
@@ -210,16 +211,22 @@ AudioHardwareStreamPW::Timestamps AudioHardwareStreamPW::timestamps(uint64_t fra
 	return result;
 }
 
-static thread_local bool s_pumpThread = false;
+// The stream whose pump the thread is.
+static thread_local const AudioHardwareStreamPW* s_pumped = nullptr;
 
 bool AudioHardwareStreamPW::onPumpThread()
 {
-	return s_pumpThread;
+	return s_pumped != nullptr;
+}
+
+bool AudioHardwareStreamPW::onOwnThread() const
+{
+	return s_pumped == this;
 }
 
 void AudioHardwareStreamPW::pump()
 {
-	s_pumpThread = true;
+	s_pumped = this;
 	// The IOProc runs here, and the sound breaks when it waits for a processor.
 	darling_pw_stream_raise_thread(m_stream);
 	while (m_running.load(std::memory_order_relaxed))
@@ -261,6 +268,12 @@ void AudioHardwareStreamPW::pump()
 			}
 		}
 	}
+	{
+		std::lock_guard<std::mutex> lock(m_endMutex);
+		m_ended = true;
+	}
+	m_end.notify_all();
+	// Waits for rtkit, which no stop does.
 	darling_pw_stream_release_thread(m_stream);
 }
 

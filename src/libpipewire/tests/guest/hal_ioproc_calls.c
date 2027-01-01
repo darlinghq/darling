@@ -45,7 +45,12 @@ static void act(void)
         if (AudioObjectAddPropertyListener(dev, &a, listener, NULL) || AudioObjectRemovePropertyListener(dev, &a, listener, NULL)) bad = 1;
     } else if (mode == 1 && calls == 5) {
         if (AudioDeviceStop(dev, proc_id)) bad = 1;
-    } else if (mode >= 4) {
+    } else if (mode == 9 && calls == 5) {
+        if (AudioDeviceStop(dev, proc_id)) bad = 1;
+        inside = 1;
+        usleep(200000);
+        inside = 0;
+    } else if (mode >= 4 && mode < 9) {
         // The other thread's stop comes while this sleeps; the call after it must go through.
         inside = 1;
         usleep(20000);
@@ -123,6 +128,13 @@ static int run(int n)
         AudioDeviceStart(dev, proc_id); sleep(1);
         return end(quiet() && calls == 5);
     }
+    if (n == 9) {
+        OSStatus status = 0;
+        begin("AudioDeviceStop after the IOProc stopped itself and goes on", 9);
+        AudioDeviceStart(dev, proc_id);
+        stop_busy(&status);
+        return end(!status && quiet() && calls == 5);
+    }
     if (n >= 4) {
         static const char *const names[] = { "a property", "AudioDeviceStop", "AudioDeviceStart",
             "AudioDeviceDestroyIOProcID" };
@@ -155,7 +167,7 @@ int main(int argc, char **argv)
     setvbuf(stdout, NULL, _IONBF, 0);
     if (argc > 1)
         return run(atoi(argv[1]));
-    for (int n = 1; n <= 8; n++) {
+    for (int n = 1; n <= 9; n++) {
         char number[] = { (char) ('0' + n), 0 }, *args[] = { argv[0], number, NULL };
         pid_t child;
         int status = 0;
