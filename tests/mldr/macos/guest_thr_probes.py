@@ -34,6 +34,8 @@ M = [
      "g_ports == GUEST_THR_PORTS + 1"),
     ("sweep keeps the dead", "C5", 1, "C5: a dead port is still known", "if (live(g_port[i])) g_port[n++]",
      "if (live(g_port[i]) || 1) g_port[n++]"),
+    ("release keeps the name", "C7", 1, "C7: a dead thread's name is still a thread's", "\tguest_thr_port_forget(t->port);\n", ""),
+    ("forget does nothing", "C7", 1, "C7: a forgotten name is still known", "g_port[i] = g_port[--g_ports];", "(void)0;"),
     ("no table lock", "C6", 66, "WARNING: ThreadSanitizer: data race.*",
      "void guest_thr_lock(void) { if (pthread_mutex_lock(&g_lock)) abort(); }\nvoid guest_thr_unlock(void) { if (pthread_mutex_unlock(&g_lock)) abort(); }",
      "void guest_thr_lock(void) { (void)g_lock; }\nvoid guest_thr_unlock(void) { (void)pthread_mutex_unlock; }"),
@@ -63,7 +65,7 @@ def main():
         return r.returncode, r.stdout + r.stderr
 
     control = build(os.path.join(out, "control"))
-    rows = ("C1", "C2", "C3", "C4", "C5", "C6")
+    rows = ("C1", "C2", "C3", "C4", "C5", "C6", "C7")
     for row in rows:
         st, text = one(control, row)
         if st or not re.search(r"^ok %s checks=[1-9]" % row, text, re.M):

@@ -39,6 +39,7 @@ struct guest_thr *guest_thr_claim(void)
 
 void guest_thr_release(struct guest_thr *t)
 {
+	guest_thr_port_forget(t->port);
 	t->used = 0;
 	t->engine = NULL;
 	t->port = 0;
@@ -76,6 +77,15 @@ int guest_thr_port_add(uint32_t port)
 }
 
 int guest_thr_is_port(uint32_t port) { return guest_thr_by_port(port) || handed_out(port); }
+
+void guest_thr_port_forget(uint32_t port)
+{
+	for (unsigned i = 0; i < g_ports; i++)
+		if (g_port[i] == port) {
+			g_port[i] = g_port[--g_ports];
+			return;
+		}
+}
 
 void guest_thr_port_sweep(int (*live)(uint32_t port))
 {

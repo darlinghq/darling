@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-/* The guest thread table alone (macos/guest_thr.c, included here so that C3 sees its unlock): guest_thr_unit C1|C2|C3|C4|C5|C6.
+/* The guest thread table alone (macos/guest_thr.c, included here so that C3 sees its unlock): guest_thr_unit C1|...|C7.
  * C6 runs in the ThreadSanitizer build. guest_thr_probes.py holds the planted defects. */
 #include <errno.h>
 #include <pthread.h>
@@ -122,6 +122,24 @@ static void c5(void)
 	guest_thr_unlock();
 }
 
+static void c7(void)
+{
+	guest_thr_lock();
+	CHECK(!guest_thr_port_add(0x203) && !guest_thr_port_add(0x303), "a port was not added");
+	guest_thr_port_forget(0x403);
+	CHECK(guest_thr_is_port(0x203) && guest_thr_is_port(0x303), "forgetting an unknown name dropped another");
+	guest_thr_port_forget(0x203);
+	CHECK(!guest_thr_is_port(0x203), "a forgotten name is still known");
+	CHECK(guest_thr_is_port(0x303), "forget dropped another name");
+	struct guest_thr *t = guest_thr_claim();
+	t->port = 0x103;
+	CHECK(!guest_thr_port_add(0x103), "a port was not added");
+	guest_thr_release(t);
+	CHECK(!guest_thr_is_port(0x103), "a dead thread's name is still a thread's");
+	CHECK(guest_thr_is_port(0x303), "release forgot another name");
+	guest_thr_unlock();
+}
+
 static void *churn(void *arg)
 {
 	const uint32_t port = 1 + (uint32_t)(uintptr_t)arg;
@@ -157,6 +175,7 @@ int main(int argc, char **argv)
 	else if (!strcmp(g_row, "C4")) c4();
 	else if (!strcmp(g_row, "C5")) c5();
 	else if (!strcmp(g_row, "C6")) c6();
+	else if (!strcmp(g_row, "C7")) c7();
 	else return 2;
 	printf("ok %s checks=%u\n", g_row, g_checks);
 	return 0;
