@@ -122,9 +122,19 @@ private final class NewsSidebarViewController: UIViewController, UITableViewData
 
 	func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
 		let cell = tableView.dequeueReusableCell(withIdentifier: "NewsSection")
-			?? UITableViewCell(style: .default, reuseIdentifier: "NewsSection")
+			?? makeSectionCell()
 		cell.textLabel?.text = sections[indexPath.row].title
+		cell.textLabel?.textColor = .label
 		cell.imageView?.image = UIImage(systemName: sections[indexPath.row].symbol)
+		cell.backgroundColor = .clear
+		return cell
+	}
+
+	private func makeSectionCell() -> UITableViewCell {
+		let cell = UITableViewCell(style: .default, reuseIdentifier: "NewsSection")
+		let selectedBackground = UIView()
+		selectedBackground.backgroundColor = .systemFill
+		cell.selectedBackgroundView = selectedBackground
 		return cell
 	}
 

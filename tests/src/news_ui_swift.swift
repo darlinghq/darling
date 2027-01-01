@@ -117,6 +117,8 @@ if !(env["DISPLAY"] ?? "").isEmpty || !(env["WAYLAND_DISPLAY"] ?? "").isEmpty {
 				if let table = sidebar.view.subviews.first(where: { $0 is UITableView }) as? UITableView {
 					let rows = table.dataSource?.tableView(table, numberOfRowsInSection: 0) ?? 0
 					expect(rows == 3, "News sidebar lists 3 sections")
+					let light = UITraitCollection(userInterfaceStyle: .light)
+					let dark = UITraitCollection(userInterfaceStyle: .dark)
 					for row in 0..<rows {
 						let index = IndexPath(row: row, section: 0)
 						guard let cell = table.dataSource?.tableView(table, cellForRowAt: index),
@@ -129,6 +131,16 @@ if !(env["DISPLAY"] ?? "").isEmpty || !(env["WAYLAND_DISPLAY"] ?? "").isEmpty {
 						cell.layoutIfNeeded()
 						let size = icon.image?.size ?? .zero
 						expect(size.width > 0 && size.height > 0, "News sidebar row \(row) has an icon")
+						expect((cell.backgroundColor?.cgColor.alpha ?? 0) == 0,
+							"News sidebar row \(row) lets the sidebar background through")
+						let text: UIColor? = label.textColor
+						expect(text?.resolvedColor(with: light) != text?.resolvedColor(with: dark),
+							"News sidebar row \(row) text colour follows the interface style")
+						let selected = cell.selectedBackgroundView?.backgroundColor
+						expect(selected?.resolvedColor(with: light) != selected?.resolvedColor(with: dark),
+							"News sidebar row \(row) selected background follows the interface style")
+						expect((selected?.cgColor.alpha ?? 0) > 0,
+							"News sidebar row \(row) selected background is not clear")
 						expect(icon.frame.width > 0 && label.frame.minX >= icon.frame.maxX,
 							"News sidebar row \(row) text is right of the icon")
 					}
