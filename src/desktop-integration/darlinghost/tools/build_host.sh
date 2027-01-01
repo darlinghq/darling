@@ -13,9 +13,16 @@ case "$ARCH" in arm64 | x86_64) ;; *) echo "build_host.sh: bad arch $ARCH" >&2; 
 MS="$HERE/../../startup/mldr/macos/machsrv"
 mkdir -p "$OUT"
 CF=(-arch "$ARCH" -O2 -Wall -Wextra -Werror -I"$HERE/include" -I"$HERE/provider" -I"$MS" "$@")
+mkdir -p "$OUT/obj"
+KIND_DEF=(); KIND_OBJ=(); KIND_FW=()
+# audio: the engine over CoreAudio, and the region helper every kind with shared memory needs
 AU="$HERE/provider/audio"
-clang "${CF[@]}" -DDH_KIND_AUDIO -I"$AU" "$HERE/provider/dh_provider.c" "$HERE/provider/dh_bootstrap_raw.c" "$HERE/provider/dh_region.c" "$AU/dh_audio_channel.c" "$AU/dh_audio_engine.c" "$AU/dh_audio_device.c" \
-	-framework CoreAudio -framework AudioToolbox -o "$OUT/dh-provider"
+for f in "$AU"/dh_audio_{channel,engine,device}.c; do
+	o="$OUT/obj/$(basename "$f").o"; clang "${CF[@]}" -I"$AU" -c "$f" -o "$o"; KIND_OBJ+=("$o")
+done
+KIND_DEF+=(-DDH_KIND_AUDIO); KIND_FW+=(-framework CoreAudio -framework AudioToolbox)
+
+clang "${CF[@]}" ${KIND_DEF[@]+"${KIND_DEF[@]}"} "$HERE/provider/dh_provider.c" "$HERE/provider/dh_bootstrap_raw.c" "$HERE/provider/dh_region.c" ${KIND_OBJ[@]+"${KIND_OBJ[@]}"} ${KIND_FW[@]+"${KIND_FW[@]}"} -o "$OUT/dh-provider"
 clang "${CF[@]}" "$HERE/provider/dh_run.c" "$HERE/provider/dh_bootstrap_raw.c" \
 	"$MS/machsrv.c" "$MS/xpc_lookup.c" "$MS/xpc_dict.c" "$MS/proxy.c" -o "$OUT/dh-run"
 for b in dh-provider dh-run; do codesign -s - -f "$OUT/$b"; done
