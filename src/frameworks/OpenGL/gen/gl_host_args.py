@@ -57,3 +57,16 @@ def state_change(name):
             re.match(r'gl(Copy|Compressed)?Tex(ture)?(Image|Parameter|Storage)', base):
         return 'GL_CHANGES_TEXTURES', '0'
     return None
+
+
+OVERRIDE_ALIASES = {
+    'glBindBufferARB': 'glBindBuffer',
+    'glClientActiveTextureARB': 'glClientActiveTexture',
+    'glDeleteBuffersARB': 'glDeleteBuffers',
+    'glDisableVertexAttribArrayARB': 'glDisableVertexAttribArray',
+    'glEnableVertexAttribArrayARB': 'glEnableVertexAttribArray',
+    'glFogCoordPointerEXT': 'glFogCoordPointer',
+    'glSecondaryColorPointerEXT': 'glSecondaryColorPointer',
+    'glVertexAttribIPointerEXT': 'glVertexAttribIPointer',
+    'glVertexAttribPointerARB': 'glVertexAttribPointer',
+}
