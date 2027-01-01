@@ -63,7 +63,8 @@ enum { WIN = 0x100000, HOLE_LO = 0x40000, HOLE_HI = 0x48000, SLOT_LO = 0x80000, 
 static uint8_t *win;
 static uint64_t win_size = WIN;
 static void *guard;
-static int pins;
+static int pins, pin_calls;
+static uint64_t deny_lo, deny_hi; /* a range pin refuses, to make the guest's own array "gone" */
 static uint64_t map_next = MAP_LO, map_limit = MAP_HI;
 static struct { uint64_t a, l; } unmapped[64];
 static int nunmapped;
@@ -79,6 +80,9 @@ static bool f_can_unmap(void *arg, uint64_t g, uint64_t len)
 static void *f_pin(void *arg, uint64_t g, uint64_t len, bool w)
 {
 	(void)arg; (void)w;
+	pin_calls++;
+	if (g >= 0xfffff000u && g + len <= 0x100000000ull) { pins++; return win + 0x90000 + (g - 0xfffff000u); } /* the top page */
+	if (g < deny_hi && g + len > deny_lo) return NULL;
 	if (g < 0x1000 || g > win_size || len > win_size - g || (g < HOLE_HI && g + len > HOLE_LO)) return NULL;
 	pins++;
 	return win + g;
@@ -92,7 +96,7 @@ static int f_map(void *arg, uint64_t len, uint64_t *g)
 	if (map_next + len > map_limit) return 12;
 	*g = map_next;
 	map_next += len;
-	memset(win + *g, 0, len);
+	if (*g + len <= WIN) memset(win + *g, 0, len);
 	return 0;
 }
 static int f_unmap(void *arg, uint64_t g, uint64_t len) { (void)arg; unmapped[nunmapped].a = g; unmapped[nunmapped++].l = len; return 0; }
@@ -103,7 +107,7 @@ static struct guest_mach mk(enum guest_mach_abi abi)
 	return gm;
 }
 
-static void reset_ctx(void) { memset(win, 0, WIN); pins = nunmapped = nasked = 0; map_next = MAP_LO; map_limit = MAP_HI; }
+static void reset_ctx(void) { memset(win, 0, WIN); pins = nunmapped = nasked = pin_calls = 0; deny_lo = deny_hi = 0; map_next = MAP_LO; map_limit = MAP_HI; }
 
 static void put32(uint8_t *p, uint32_t v, bool be) { for (int i = 0; i < 4; i++) p[be ? 3 - i : i] = (uint8_t)(v >> (8 * i)); }
 
@@ -190,13 +194,27 @@ static const struct { const uint8_t *img; uint32_t size; uint32_t at2; } ool_cas
 static const uint32_t names[3] = { 0x1103, 0x2203, 0x3303 };
 
 static uint64_t get_n(const uint8_t *p, int width, bool be) { uint64_t v = 0; for (int i = 0; i < width; i++) v |= (uint64_t)p[be ? width - 1 - i : i] << (8 * i); return v; }
-static bool gone(uint64_t a) { char c; vm_size_t n; return vm_read_overwrite(mach_task_self(), (vm_address_t)a, 1, (vm_address_t)&c, &n) != KERN_SUCCESS; }
+/* Regions made by host_region carry a marker after their data, so a freed region whose address was reused (seen under
+ * Rosetta, whose translator allocates too) is not mistaken for a live one. */
+static struct { uint64_t a, at; } marked[4096];
+static unsigned nmarked;
+static bool unreadable(uint64_t a) { char c; vm_size_t n; return vm_read_overwrite(mach_task_self(), (vm_address_t)a, 1, (vm_address_t)&c, &n) != KERN_SUCCESS; }
+static bool gone(uint64_t a)
+{
+	vm_size_t n; uint64_t v = 0;
+	if (unreadable(a)) return true;
+	for (unsigned i = nmarked, j = 0; i-- > 0 && j < 512; j++)
+		if (marked[i % 4096].a == a) return vm_read_overwrite(mach_task_self(), (vm_address_t)marked[i % 4096].at, 8, (vm_address_t)&v, &n) != KERN_SUCCESS || v != a;
+	return false;
+}
 static uint8_t *host_region(uint32_t len, int seed, bool ports)
 {
 	mach_vm_address_t a = 0;
 	if (mach_vm_allocate(mach_task_self(), &a, len, VM_FLAGS_ANYWHERE)) { puts("FAIL: host allocation"); exit(2); }
 	for (uint32_t i = 0; i < len; i++) ((uint8_t *)a)[i] = (uint8_t)(i * 7 + seed);
 	if (ports) for (int i = 0; i < 3; i++) put_n((uint8_t *)a + 4 * i, names[i], 4, false);
+	memcpy((uint8_t *)a + len, &a, 8);
+	marked[nmarked % 4096].a = a; marked[nmarked++ % 4096].at = a + len;
 	return (uint8_t *)a;
 }
 
@@ -447,7 +465,7 @@ static void failed_sends(void)
 		uint32_t gx = (uint32_t)get_n(back + goff[1], 4, k->be);
 		CHECK(bad == 0, "%s port array holds %u names that are not receive rights (old names restored?)", k->name, bad);
 		CHECK(ga == 0x3000 && gb == 0x2000 && gx == newx && has_receive(gx) && back[goff[2] + 8] == 1 && back[goff[2] + 9] == 0 && back[goff[0] + 8] == 0, "%s returned message: %#llx %#llx inline %#x", k->name, ga, gb, gx);
-		CHECK(gone(hcopy[0]) && gone(hcopy[2]), "%s host copies are freed", k->name);
+		CHECK(unreadable(hcopy[0]) && unreadable(hcopy[2]), "%s host copies are freed", k->name);
 		uint32_t same = 0;
 		for (int i = 0; i < 0x30; i++) same += win[0x2000 + i] == (uint8_t)(i + 3);
 		CHECK(same == 0x30, "%s the guest's memory is untouched", k->name);
@@ -574,7 +592,7 @@ static struct snap snap_of(mach_port_t p)
 	return s;
 }
 static bool same_snap(struct snap a, struct snap b) { return a.names == b.names && a.receives == b.receives && a.refs == b.refs; }
-static bool present(uint64_t a, const void *want, size_t n) { return !gone(a) && !memcmp((void *)(uintptr_t)a, want, n); }
+static bool present(uint64_t a, const void *want, size_t n) { return !unreadable(a) && !memcmp((void *)(uintptr_t)a, want, n); }
 
 /* sends a message with an inline send right, two port arrays (send, and a receive right), memory and VOLATILE memory to a port
  * of ours and receives it. *sent is the state while it is queued; the returned state is the one with everything delivered. */
@@ -683,6 +701,85 @@ static void slot_refusal(void)
 	}
 }
 
+/* Restoring a message the kernel handed back, without a kernel: the test edits the host message as the kernel would. */
+static void restore_cases(void)
+{
+	for (unsigned c = 0; c < 3; c++) {
+		const struct abi_case *k = &cases[c];
+		struct guest_mach gm = mk(k->abi);
+		const bool wide = k->abi == GM_ABI_X86_64;
+		for (int variant = 0; variant < 5; variant++) {
+			reset_ctx();
+			struct model m = { .bits = MACH_MSGH_BITS_COMPLEX | MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, 0), .rp = 0x303, .nd = 1 };
+			m.d[0] = (typeof(m.d[0])){ 3, 0, MACH_MSG_TYPE_MOVE_RECEIVE, 0, 3, 0, 0x3000, 0, 1 };
+			for (int i = 0; i < 3; i++) put_n(win + 0x3000 + 4 * i, names[i], 4, k->be);
+			uint8_t g[64], h[64], back[64]; uint32_t goff[1], hoff[1], gs = render(&m, g, wide, k->be, NULL, false, goff), hs = 0;
+			uint64_t dummy[1] = { 0 };
+			render(&m, back, true, false, dummy, true, hoff);
+			struct guest_mach_send st;
+			CHECK(guest_mach_send_prepare(&gm, g, gs, h, sizeof h, &hs, &st) == MACH_MSG_SUCCESS, "%s prepare", k->name);
+			uint64_t sent = get_n(h + hoff[0], 8, false);
+			uint32_t fr[3] = { 0, 0, 0 }; /* the rights the kernel moved back, under new names */
+			kern_return_t kr = MACH_SEND_TIMED_OUT;
+			if (variant != 0) { /* the kernel's new copy, with the rights under new names */
+				uint8_t *s = host_region(12, 0, false);
+				for (int i = 0; i < 3; i++) { mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &fr[i]); put_n(s + 4 * i, fr[i], 4, false); }
+				put_n(h + hoff[0], (uintptr_t)s, 8, false);
+			}
+			if (variant == 1) kr |= MACH_MSG_IPC_SPACE; /* a copy-out error ORed into the code */
+			if (variant >= 2) { deny_lo = 0x3000; deny_hi = 0x3010; } /* the guest's array is gone: a new one is needed */
+			if (variant == 3) { map_next = 0x100000000ull; map_limit = 1ull << 40; }
+			if (variant == 4) { map_limit = map_next; } /* and the window is full */
+			const uint64_t newhost = get_n(h + hoff[0], 8, false);
+			memcpy(back, g, gs);
+			guest_mach_send_finish(&gm, &st, kr, h, back);
+			const uint64_t ga = get_n(back + goff[0], wide ? 8 : 4, k->be);
+			if (variant == 0) { /* returned unchanged (the same address): nothing freed, names as they were */
+				bool ok = !unreadable((uintptr_t)win + 0x3000) && newhost == sent;
+				for (int i = 0; ok && i < 3; i++) ok &= get_n(win + 0x3000 + 4 * i, 4, k->be) == names[i];
+				CHECK(ok && ga == 0x3000 && nunmapped == 0, "%s unchanged return: window intact, names kept", k->name);
+			} else if (variant == 1) {
+				bool ok = true;
+				for (int i = 0; i < 3; i++) ok &= get_n(win + 0x3000 + 4 * i, 4, k->be) == fr[i];
+				CHECK(ok && ga == 0x3000 && gone(newhost), "%s combined code still restores, host copy freed", k->name);
+				for (int i = 0; i < 3; i++) mach_port_mod_refs(mach_task_self(), fr[i], MACH_PORT_RIGHT_RECEIVE, -1);
+			} else if (variant == 2) {
+				bool ok = true;
+				for (int i = 0; i < 3; i++) ok &= get_n(win + MAP_LO + 4 * i, 4, k->be) == fr[i];
+				CHECK(ok && ga == MAP_LO && back[goff[0] + 8] == 1 && gone(newhost), "%s new array: address %#llx, deallocate %d", k->name, ga, back[goff[0] + 8]);
+				for (int i = 0; i < 3; i++) ok &= has_receive(fr[i]);
+				CHECK(ok, "%s the rights are in the new array", k->name);
+			} else { /* above 4 GiB for a 32-bit guest, or no room: the array is given up, with its rights */
+				CHECK(ga == 0x3000 && back[goff[0] + 8] == 0 && gone(newhost) && pins == 0, "%s no new array: address %#llx", k->name, ga);
+				CHECK(!has_receive(fr[0]) && !has_receive(fr[1]) && !has_receive(fr[2]), "%s the rights nobody can be told about are given up", k->name);
+				if (variant == 3) CHECK(pin_calls == (wide ? 3 : 2) && nunmapped == 1 && unmapped[0].a == 0x100000000ull, "%s above 4 GiB: %d pins, %d unmaps", k->name, pin_calls, nunmapped);
+			}
+		}
+	}
+}
+
+/* a region that ends exactly at 4 GiB is still below it */
+static void top_of_32_bits(void)
+{
+	static const uint8_t data[0x30] = { 9, 8, 7, 6 };
+	for (unsigned c = 0; c < 3; c++) {
+		const struct abi_case *k = &cases[c];
+		struct guest_mach gm = mk(k->abi);
+		reset_ctx();
+		map_next = 0xfffff000u; map_limit = 0x200000000ull;
+		struct model m = { .bits = MACH_MSGH_BITS_COMPLEX, .nd = 1 };
+		m.d[0] = (typeof(m.d[0])){ 2, 0, 0, 0, 0x30, 0, 0, 0, 1 };
+		uint8_t *s = host_region(0x30, 0, false);
+		memcpy(s, data, sizeof data);
+		uint64_t hr[1] = { (uintptr_t)s };
+		uint8_t r[64], back[64]; uint32_t hoff[1], goff[1], hs = render(&m, r, true, false, hr, false, hoff), gt = 0;
+		put_n(r + hs, 0, 4, false); put_n(r + hs + 4, 8, 4, false);
+		kern_return_t kr = guest_mach_recv_convert(&gm, r, hs + 8, back, sizeof back, &gt);
+		render(&m, r, k->abi == GM_ABI_X86_64, k->be, NULL, false, goff);
+		CHECK(kr == MACH_MSG_SUCCESS && get_n(back + goff[0], k->abi == GM_ABI_X86_64 ? 8 : 4, k->be) == 0xfffff000u && !memcmp(win + 0x90000, data, 16), "%s region ending at 4 GiB: kr=%#x", k->name, kr);
+	}
+}
+
 int main(void)
 {
 	win = mmap(NULL, WIN, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
@@ -699,6 +796,8 @@ int main(void)
 	many_descriptors();
 	ownership();
 	slot_refusal();
+	restore_cases();
+	top_of_32_bits();
 	printf("%s: %d checks, %d failed\n", fails ? "FAIL" : "ok", checks, fails);
 	return fails ? 1 : 0;
 }

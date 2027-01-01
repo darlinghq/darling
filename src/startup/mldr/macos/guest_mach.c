@@ -117,6 +117,22 @@ static void page_range(uint64_t addr, uint64_t len, uint64_t *lo, uint64_t *n)
 	*n = ((addr + len + GUEST_PAGE - 1) & ~(uint64_t)(GUEST_PAGE - 1)) - *lo;
 }
 
+/* Would a guest region of len bytes at gaddr be visible to this guest? A 32-bit one addresses below 4 GiB. */
+static bool fits_guest(const struct guest_mach *gm, uint64_t gaddr, uint64_t len)
+{
+	return wide_of(gm) || gaddr + len <= (uint64_t)1 << 32;
+}
+
+/* Give up the rights named in a kernel-made port array, by the array's disposition. */
+static void destroy_names(const uint32_t *names, uint32_t n, uint8_t disp)
+{
+	for (uint32_t w = 0; w < n; w++) {
+		if (!names[w]) continue;
+		if (disp == MACH_MSG_TYPE_MOVE_RECEIVE) mach_port_mod_refs(mach_task_self(), names[w], MACH_PORT_RIGHT_RECEIVE, -1);
+		else mach_port_deallocate(mach_task_self(), names[w]);
+	}
+}
+
 static void release(const struct guest_mach *gm, struct guest_mach_send *st)
 {
 	for (uint32_t i = 0; i < st->nool; i++) {
@@ -277,11 +293,19 @@ static void restore(const struct guest_mach *gm, const struct guest_mach_send *s
 					uint8_t *p = gm->ops.pin(gm->ops.arg, o->gaddr, o->len, true);
 					uint64_t ga = o->gaddr, len = o->len;
 					if (!p && !gm->ops.map(gm->ops.arg, len, &ga)) {
-						p = gm->ops.pin(gm->ops.arg, ga, len, true);
-						d.addr = ga;
+						uint64_t lo, n;
+						page_range(ga, len, &lo, &n);
+						if (fits_guest(gm, ga, n)) p = gm->ops.pin(gm->ops.arg, ga, len, true);
+						if (p) { /* a new array: the guest does not know it exists, so it owns it and must deallocate it */
+							d.addr = ga;
+							d.dealloc = 1;
+						} else {
+							gm->ops.unmap(gm->ops.arg, lo, n);
+						}
 					}
 					for (uint32_t w = 0; p && w < d.size; w++) wr32(p + 4 * w, names[w], be);
 					if (p) gm->ops.unpin(gm->ops.arg, ga, len);
+					else destroy_names(names, d.size, d.disp); /* nowhere to tell the guest the new names: give the rights up */
 				}
 				if ((const void *)names != o->sent) mach_vm_deallocate(mach_task_self(), (mach_vm_address_t)names, o->len);
 			}
@@ -297,13 +321,15 @@ static void restore(const struct guest_mach *gm, const struct guest_mach_send *s
 kern_return_t guest_mach_send_finish(const struct guest_mach *gm, struct guest_mach_send *st, kern_return_t kr,
     uint8_t *hmsg, uint8_t *gmsg)
 {
-	release(gm, st);
-	if (kr == MACH_SEND_TIMED_OUT || kr == MACH_SEND_INTERRUPTED) restore(gm, st, hmsg, gmsg);
+	/* the kernel may OR copy-out errors (MACH_MSG_VM_SPACE, MACH_MSG_IPC_SPACE...) into a code: compare the code itself */
+	const kern_return_t code = kr & ~MACH_MSG_MASK;
+	if (code == MACH_SEND_TIMED_OUT || code == MACH_SEND_INTERRUPTED) restore(gm, st, hmsg, gmsg);
+	release(gm, st); /* after restore: a swapped copy sent unchanged is also what the kernel hands back */
 	for (uint32_t k = 0; k < st->nool; k++) {
 		const struct gm_ool *o = &st->ool[k];
 		const int i = (int)o->idx;
-		bool taken = kr == MACH_MSG_SUCCESS || (kr == MACH_SEND_INVALID_MEMORY && i < st->first_bad) ||
-		    (kr == MACH_SEND_INVALID_RIGHT && (i < st->first_rights || (st->nrights == 1 && i == st->first_rights)));
+		bool taken = kr == MACH_MSG_SUCCESS || (code == MACH_SEND_INVALID_MEMORY && i < st->first_bad) ||
+		    (code == MACH_SEND_INVALID_RIGHT && (i < st->first_rights || (st->nrights == 1 && i == st->first_rights)));
 		if (taken && o->active && o->dealloc && o->len) unmap_guest(gm, o->gaddr, o->len);
 	}
 	free_state(st);
@@ -357,13 +383,7 @@ void guest_mach_destroy_host(uint8_t *hmsg, uint32_t hlen)
 			desc_get(hmsg + at, true, false, &d);
 			if (is_ool(d.type) && d.addr && d.size) {
 				const uint32_t *names = (const uint32_t *)(uintptr_t)d.addr;
-				if (d.type == MACH_MSG_OOL_PORTS_DESCRIPTOR) {
-					for (uint32_t w = 0; w < d.size; w++) {
-						if (!names[w]) continue;
-						if (d.disp == MACH_MSG_TYPE_MOVE_RECEIVE) mach_port_mod_refs(mach_task_self(), names[w], MACH_PORT_RIGHT_RECEIVE, -1);
-						else mach_port_deallocate(mach_task_self(), names[w]);
-					}
-				}
+				if (d.type == MACH_MSG_OOL_PORTS_DESCRIPTOR) destroy_names(names, d.size, d.disp);
 				mach_vm_deallocate(mach_task_self(), d.addr, d.type == MACH_MSG_OOL_PORTS_DESCRIPTOR ? (uint64_t)d.size * 4 : d.size);
 				d.addr = d.size = 0;
 				desc_put(hmsg + at, true, false, &d);
@@ -393,7 +413,7 @@ static bool ool_to_guest(const struct guest_mach *gm, struct gm_desc *d, struct 
 	r->hlen = len;
 	if (!d->addr || gm->ops.map(gm->ops.arg, len, &r->gaddr)) return false;
 	r->glen = (len + GUEST_PAGE - 1) & ~(uint64_t)(GUEST_PAGE - 1);
-	if (!wide_of(gm) && r->gaddr > UINT32_MAX - len) return false;
+	if (!fits_guest(gm, r->gaddr, r->glen)) return false;
 	uint8_t *p = gm->ops.pin(gm->ops.arg, r->gaddr, len, true);
 	if (!p) return false;
 	const uint8_t *src = (const uint8_t *)(uintptr_t)d->addr;
