@@ -648,6 +648,74 @@ static void t_startdie(void)
 	expect("  and the provider serves another client", dh_conn_check(CONN, 1) == 0, 1);
 }
 
+// dh_audio_get_device: the default output device, asked without a channel of the program (the library keeps one query channel per connection).
+static int32_t raw_dev(mach_port_t conn, uint32_t h, uint32_t hook, uint32_t f, uint32_t r, uint32_t p, uint32_t l, uint32_t out[5]) // status; out: flags, rate, period, latency, generation
+{
+	dha_device m; memset(&m, 0, sizeof m); m.body.handle = h; m.body.hook = hook; m.body.flags = f; m.body.rate_hz = r; m.body.period_frames = p; m.body.latency_frames = l;
+	memset(&B, 0, sizeof B); memcpy(&B, &m, sizeof m);
+	int32_t st = rpc(conn, DHA_DEVICE, sizeof m, 0);
+	if (st == DH_OK) memcpy(out, B.b + 28, 5 * sizeof(uint32_t));
+	return st;
+}
+static int raw_query_open(mach_port_t conn, mach_port_t bell, uint32_t *h)
+{
+	memset(&B, 0, sizeof B); B.o.b.msgh_descriptor_count = 1;
+	B.o.bell = (mach_msg_port_descriptor_t){ .name = bell, .disposition = MACH_MSG_TYPE_COPY_SEND, .type = MACH_MSG_PORT_DESCRIPTOR };
+	B.o.body.xflags = DHA_X_QUERY;
+	int32_t st = rpc(conn, DHA_OPEN, sizeof(dha_open), 1); *h = B.orep.body.handle;
+	return st;
+}
+static void *ask_dev(void *a) { dh_audio_device_info *o = a; memset(o, 0xAA, sizeof *o); o->flags = (uint32_t)dh_audio_get_device(CONN, o) | 0x80000000u; return 0; }
+static void t_devquery(void)
+{
+	mach_port_t cp, conn = raw_conn(DH_TEST, &cp), bell = newport(), rp1 = recv_right(), rp2 = recv_right(); uint32_t qh = 0;
+	// the first question, on a cold cache: the reply is held while the start queue asks CoreAudio, and another client is answered meanwhile; a second one is refused
+	expect("a query channel opens (no memory, no entries)", raw_query_open(conn, bell, &qh), DH_OK);
+	dha_device m; memset(&m, 0, sizeof m); m.h.msgh_bits = MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, MACH_MSG_TYPE_MAKE_SEND_ONCE); m.h.msgh_size = sizeof m; m.h.msgh_remote_port = conn; m.h.msgh_local_port = rp1; m.h.msgh_id = DHA_DEVICE; m.body.handle = qh;
+	long t0 = now_ms(); dha_device m2 = m; m2.h.msgh_local_port = rp2;
+	int s1 = mach_msg(&m.h, MACH_SEND_MSG | MACH_SEND_TIMEOUT, sizeof m, 0, 0, 20000, 0), s2 = mach_msg(&m2.h, MACH_SEND_MSG | MACH_SEND_TIMEOUT, sizeof m2, 0, 0, 20000, 0);
+	long t1 = now_ms(); int pg = dh_conn_check(CONN, 1); long ping_ms = now_ms() - t1;
+	struct { dha_device_rep r; uint8_t pad[128]; } a, b; memset(&a, 0, sizeof a); memset(&b, 0, sizeof b);
+	int g2 = mach_msg(&b.r.h, MACH_RCV_MSG | MACH_RCV_TIMEOUT, 0, sizeof b, rp2, 3000, 0), g1 = mach_msg(&a.r.h, MACH_RCV_MSG | MACH_RCV_TIMEOUT, 0, sizeof a, rp1, 5000, 0);
+	printf("#   first question on a cold cache: %ld ms; a ping meanwhile: %ld ms (sends %d %d, ping %d, recv %d %d, st %d %d, flags %u)\n", now_ms() - t0, ping_ms, s1, s2, pg, g2, g1, b.r.body.status, a.r.body.status, a.r.body.flags);
+	expect("  a first question is held, a second at the same time is refused, and another client's ping is answered at once", s1 == 0 && s2 == 0 && pg == 0 && ping_ms < 50 && g2 == 0 && b.r.body.status == DH_E_INVAL && g1 == 0 && a.r.body.status == DH_OK, 1);
+	expect("  the answer: a device, its rate, period and latency, generation 1", a.r.body.flags == DH_AUDIO_DEVICE_PRESENT && a.r.body.rate_hz >= 8000 && a.r.body.period_frames > 0 && a.r.body.generation == 1, 1);
+	// the library: one query channel per connection, found again, and the same generation while nothing changes
+	dh_audio_device_info di, dj; int32_t r1 = dh_audio_get_device(CONN, &di); t1 = now_ms(); int32_t r2 = dh_audio_get_device(CONN, &dj); long warm = now_ms() - t1;
+	expect("  dh_audio_get_device: the same values, the same generation, and answered from the cache (under 20 ms)", r1 == DH_OK && r2 == DH_OK && !memcmp(&di, &dj, sizeof di) && di.flags == DH_AUDIO_DEVICE_PRESENT && di.rate_hz == a.r.body.rate_hz && di.generation == 1 && warm < 20, 1);
+	int chans_now = stat1("chans"), creates = stat1("acreates");
+	expect("  the library made one query channel (with the raw one: two channels), and no device was opened by the questions", chans_now == 2 && creates == 0, 1);
+	// two threads that ask first together on a new connection make one channel
+	mach_port_t cp2; uint32_t v, md; uint32_t conn_a = 0; dh_audio_device_info o1, o2; pthread_t t1h, t2h; (void)cp2;
+	dh_connect(DH_API_VERSION, DH_TEST, &conn_a, &v, &md);
+	{ uint32_t saved = CONN; CONN = conn_a; pthread_create(&t1h, 0, ask_dev, &o1); pthread_create(&t2h, 0, ask_dev, &o2); pthread_join(t1h, 0); pthread_join(t2h, 0); CONN = saved; }
+	expect("  two threads that ask first together: both answered, one more channel only", o1.flags == (0x80000000u | DH_OK) && o2.flags == (0x80000000u | DH_OK) && stat1("chans") == chans_now + 1, 1);
+	dh_disconnect(conn_a);
+	expect("  the end of the connection takes its query channel with it", wait_stat("chans", chans_now) == chans_now, 1);
+	// 100 questions: no growth of channels, ports or threads
+	stats(); int refs0 = val("arefs"), thr0 = val("athreads");
+	int bad = 0; for (int i = 0; i < 100; i++) bad += dh_audio_get_device(CONN, &di) != DH_OK;
+	stats();
+	expect("  100 questions: all answered, no new channel, port or thread, and still no device opened", bad == 0 && val("chans") == chans_now && val("arefs") <= refs0 && val("athreads") <= thr0 + 1 && val("acreates") == 0, 1);
+	// changes, as a listener would report them (a test provider takes them from this driver)
+	uint32_t g0 = di.generation, o[5];
+	expect("  a changed rate is a new generation and shows", raw_dev(conn, qh, 1, DH_AUDIO_DEVICE_PRESENT, 44100, di.period_frames, di.latency_frames, o) == DH_OK && o[1] == 44100 && o[4] == g0 + 1 && dh_audio_get_device(CONN, &dj) == DH_OK && dj.rate_hz == 44100 && dj.generation == g0 + 1, 1);
+	expect("  the same values again are no new generation", raw_dev(conn, qh, 1, DH_AUDIO_DEVICE_PRESENT, 44100, di.period_frames, di.latency_frames, o) == DH_OK && o[4] == g0 + 1, 1);
+	expect("  another device (period and latency) is a new generation", raw_dev(conn, qh, 1, DH_AUDIO_DEVICE_PRESENT, 44100, 256, 77, o) == DH_OK && o[2] == 256 && o[3] == 77 && o[4] == g0 + 2, 1);
+	expect("  no device: DH_OK with flags and values 0, a new generation", raw_dev(conn, qh, 1, 0, 0, 0, 0, o) == DH_OK && !o[0] && !o[1] && !o[2] && !o[3] && o[4] == g0 + 3 && dh_audio_get_device(CONN, &dj) == DH_OK && !dj.flags && !dj.rate_hz, 1);
+	expect("  values that make no sense from the cache's owner are still answered as given, and a hook from a client without DH_TEST is refused", raw_dev(conn, qh, 2, 0, 0, 0, 0, o) == DH_E_INVAL, 1);
+	raw_destroy(conn, qh); hangup(conn, cp); freeport(bell); freeport(rp1); freeport(rp2);
+	expect("  the channels are gone at the end", wait_stat("chans", 1) == 1, 1);
+}
+
+// Offscreen: always a device, 48000 Hz, period 480, latency 0, generation 0.
+static void t_devquery_offscreen(void)
+{
+	dh_audio_device_info di; int32_t r = dh_audio_get_device(CONN, &di);
+	expect("dh_audio_get_device, offscreen: present, 48000 Hz, period 480, latency 0", r == DH_OK && di.flags == DH_AUDIO_DEVICE_PRESENT && di.rate_hz == 48000 && di.period_frames == 480 && !di.latency_frames, 1);
+	expect("  a null out is DH_E_INVAL", dh_audio_get_device(CONN, NULL), DH_E_INVAL);
+}
+
 static void t_kill(void)
 {
 	uint32_t h, w = 0, v, md; dh_audio_desc d; static uint8_t z[256 * 4]; struct wt t = { 0, 1000, DH_WAIT_FOREVER }; pthread_t th;
@@ -771,7 +839,7 @@ int main(int argc, char **argv)
 	if (!pv) on_kill(0);
 	char e[16]; snprintf(e, sizeof e, "%u", pv); setenv("DH_PROVIDER_PIDVERSION", e, 1);
 	resolve(name, off ? NULL : "test");
-	int dev = !strcmp(mode, "device") || !strcmp(mode, "devkill") || !strcmp(mode, "start");
+	int dev = !strcmp(mode, "device") || !strcmp(mode, "devkill") || !strcmp(mode, "start") || !strcmp(mode, "devquery");
 	if (dev) { memset(&B, 0, sizeof B); *(uint32_t *)(B.b + 24) = (uint32_t)getpid(); raw(svc, DH_MSG_TEST_DRIVER, sizeof(dh_msg_test_driver), 0, 0); pause_ms(200); } // the launcher names this process the driver
 	pthread_t pt; pthread_create(&pt, 0, pump, 0);
 	if (!strcmp(mode, "startdie") && !spawn_kid("startdie", "")) { memset(&B, 0, sizeof B); *(uint32_t *)(B.b + 24) = (uint32_t)kid; raw(svc, DH_MSG_TEST_DRIVER, sizeof(dh_msg_test_driver), 0, 0); pause_ms(200); }
@@ -779,7 +847,7 @@ int main(int argc, char **argv)
 	int r = dh_host_resolve() || dh_connect(DH_API_VERSION, off ? DH_OFFSCREEN : dev ? DH_TEST : 0, &CONN, &v, &md);
 	expect("resolve and connect", r, 0);
 	if (!strcmp(mode, "main")) {
-		warm(); rebase(); t_tone(); t_formats(); t_ring(); t_deadline(); t_clock(); t_offscreen_reads(); t_desc(); t_close_during_write(); t_kid_killed(); t_limits(); t_hostile(); t_bell_kobject(); t_cache_mode(); t_rounds(300);
+		warm(); rebase(); t_tone(); t_formats(); t_ring(); t_deadline(); t_clock(); t_offscreen_reads(); t_desc(); t_close_during_write(); t_kid_killed(); t_limits(); t_hostile(); t_bell_kobject(); t_cache_mode(); t_rounds(300); t_devquery_offscreen();
 	} else if (!strcmp(mode, "mem")) t_mem();
 	else if (!strcmp(mode, "device")) t_device();
 	else if (!strcmp(mode, "offscreen")) {
@@ -789,6 +857,7 @@ int main(int argc, char **argv)
 		dh_audio_close(CONN, h);
 	} else if (!strcmp(mode, "devkill")) t_devkill();
 	else if (!strcmp(mode, "seqlock")) { t_seqlock(); t_dead_stream(); }
+	else if (!strcmp(mode, "devquery")) t_devquery();
 	else if (!strcmp(mode, "start")) t_start();
 	else if (!strcmp(mode, "startdie")) t_startdie();
 	else if (!strcmp(mode, "kill")) t_kill();
