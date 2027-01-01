@@ -200,6 +200,7 @@ for s in "${SECTIONS[@]}"; do
 	win)
 		XSRC=(dh_window.c dh_region.c region_wrap.c mock_core.c)
 		section win win_test 63
+		section life win_life 17
 		W=dh_window.c
 		mut win_test $W "create: a window on a connection that is not offscreen" '.offscreen = !!(q->conn_flags & DH_OFFSCREEN)' '.offscreen = 1'
 		mut win_test $W "open: the bytes charged are the rounded size" '	if ((st = dh_chan_reserve(ch, dh_region_round(bytes)))) return st; // the core takes it back when this open fails
@@ -223,7 +224,23 @@ for s in "${SECTIONS[@]}"; do
 		mut win_test $W "present: a frame with a size past the maximum" '	case DHW_TAKEN: break;' '	case DHW_TAKEN: case DHW_BAD: break;'
 		mut win_test $W "events: an event rings the guest's doorbell" 'if (n > 0) dh_bell_ring(w->guest_bell);' '(void)n;'
 		mut win_test $W "queue: a second one on the connection" '.has_queue = queue_exists(q->conn_id)' '.has_queue = 0'
+		mut win_life $W "stream: 20,000 events" '	dh_bell_wait(w->bell.rx, 0); // take the message first. Whatever it says, look again: DH_OK only means something came
+	pump(w);' '	pump(w);
+	usleep(3000);
+	dh_bell_wait(w->bell.rx, 0);'
+		mut win_life $W "seam: no draw starts after close" 'if (w->draw_due) {' 'if (w->draw_pending) {'
+		mut win_life $W "seam: a failing open gives its status" 'if ((st = w->seam->open(&sc, &w->draw))) goto fail;' 'w->seam->open(&sc, &w->draw);'
+		mut win_life $W "cycles: every cycle released" '	dh_region_destroy(&w->region);
+	mach_port_deallocate' '	mach_port_deallocate'
 		mutasan win_test $W "dh_chan_closed in close() (use after free)" '	dispatch_source_cancel(w->src);' '	dh_chan_closed(ch); dispatch_source_cancel(w->src);'
+		mutasan win_life $W "a retry timer without a reference (use after free)" 'if (go) { w->retry_armed = 1; hold(w); }' 'if (go) { w->retry_armed = 1; }' '	pump(w);
+	put(w);
+}
+
+typedef struct { dh_win' '	pump(w);
+}
+
+typedef struct { dh_win'
 		;;
 	esac
 done
