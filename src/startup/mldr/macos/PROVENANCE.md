@@ -822,3 +822,4 @@ Clean-room GPL-3.0-only work; zero APSL-2.0 source touched, zero private SDK hea
 | Item | Source | Licence |
 |---|---|---|
 | `fwbuild/` | written for this fork | GPL-3.0-only |
+| `native_libs/` | written for this fork; the libraries it downloads and builds, with versions and licences, are in its README.md | GPL-3.0-only |
