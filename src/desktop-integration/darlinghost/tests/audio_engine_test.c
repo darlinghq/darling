@@ -355,6 +355,62 @@ static void t_wrap(void) {
 	}
 }
 
+static uint32_t thread_count(void) {
+	thread_act_array_t l; mach_msg_type_number_t n = 0;
+	if (task_threads(mach_task_self(), &l, &n)) return 0;
+	for (mach_msg_type_number_t i = 0; i < n; i++) mach_port_deallocate(mach_task_self(), l[i]);
+	vm_deallocate(mach_task_self(), (vm_address_t)l, n * sizeof *l);
+	return n;
+}
+static uint32_t port_count(void) {
+	mach_port_name_array_t names; mach_msg_type_number_t nn = 0, nt = 0; mach_port_type_array_t types;
+	if (mach_port_names(mach_task_self(), &names, &nn, &types, &nt)) return 0;
+	vm_deallocate(mach_task_self(), (vm_address_t)names, nn * sizeof *names); vm_deallocate(mach_task_self(), (vm_address_t)types, nt * sizeof *types);
+	return nn;
+}
+static size_t heap_blocks(void) { malloc_statistics_t st; malloc_zone_statistics(0, &st); return st.blocks_in_use; }
+
+static void on_flag(void *ctx) { __atomic_store_n((int *)ctx, 1, __ATOMIC_SEQ_CST); }
+typedef struct { int rounds, errs; double worst; } lifer;
+static void *life_main(void *p) {
+	lifer *l = p;
+	for (int i = 0; i < l->rounds; i++) {
+		mem m; dh_aeng *e; float out[64]; uint32_t took; int flag = 0;
+		dh_audio_desc d = desc(1 + i % 2, DH_AFMT_S16LE + i % 4, 256 << (i % 3));
+		if (open_eng(&m, &d, DH_AENG_OFFSCREEN, 0, &e)) { l->errs++; return 0; }
+		push_tone(&m, d.format, d.channels, 0, 40);
+		dh_aeng_pull(e, out, 32, &took);
+		double t0 = now();
+		l->errs += dh_aeng_close(e, on_flag, &flag) != 0;
+		double dt = now() - t0;
+		if (dt > l->worst) l->worst = dt;
+		for (int k = 0; k < 5000 && !__atomic_load_n(&flag, __ATOMIC_SEQ_CST); k++) usleep(200);
+		l->errs += !flag;
+		mem_free(&m);
+	}
+	return 0;
+}
+static void t_life(void) {
+	lifer l = { 50, 0, 0 }; pthread_t th[4]; lifer ls[4];
+	life_main(&l); // warm up: first-use allocations are not leaks
+	for (int k = 0; k < 100 && thread_count() > 1; k++) usleep(10000);
+	uint32_t t0 = thread_count(), p0 = port_count(); size_t h0 = heap_blocks();
+	l = (lifer){ 300, 0, 0 };
+	life_main(&l);
+	check("life: 300 create/close rounds on the main thread", l.errs, 0);
+	check("life: close returns at once", l.worst < 0.05, 1);
+	for (int i = 0; i < 4; i++) { ls[i] = (lifer){ 150, 0, 0 }; pthread_create(&th[i], 0, life_main, &ls[i]); }
+	int errs = 0; double worst = 0;
+	for (int i = 0; i < 4; i++) { pthread_join(th[i], 0); errs += ls[i].errs; if (ls[i].worst > worst) worst = ls[i].worst; }
+	check("life: 600 rounds on 4 threads", errs, 0);
+	check("life: close returns at once on 4 threads", worst < 0.05, 1);
+	uint32_t t1 = 0;
+	for (int k = 0; k < 200; k++) { if ((t1 = thread_count()) == t0) break; usleep(10000); }
+	check("life: threads back to the baseline", t1, t0);
+	check("life: ports back to the baseline", port_count(), p0);
+	check("life: heap blocks back to the baseline", (long long)heap_blocks(), (long long)h0);
+}
+
 
 int main(int argc, char **argv) {
 	page = (size_t)sysconf(_SC_PAGESIZE);
@@ -367,6 +423,7 @@ int main(int argc, char **argv) {
 		else if (!strcmp(a, "clock")) { t_clock(); t_race(); }
 		else if (!strcmp(a, "hostile")) t_hostile();
 		else if (!strcmp(a, "wrap")) t_wrap();
+		else if (!strcmp(a, "life")) t_life();
 		else { fprintf(stderr, "unknown mode %s\n", a); return 2; }
 	}
 	return bad;
