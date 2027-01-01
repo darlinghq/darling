@@ -233,6 +233,27 @@ static int disc_round(int how)
 	bad += notice(c.cp, 0) != 0; // and only one
 	hangup(&c); return bad;
 }
+// A message the provider ends the connection for: the client gets the notice, once, with a flood behind it; with a full queue it gets none and the provider does not wait.
+// how 0: an id that is in no schema; 1: a receive right in an open; 2: a message larger than the provider's buffer.
+static int mal_round(int how, int full)
+{
+	conn_t c = dial(); int bad = 0, junk = 0, valid = 0, other = 0;
+	if (full) junk = fill_queue(c.cp);
+	bad += full && junk < 2;
+	if (how == 0) { memset(&B, 0, sizeof B); post(c.conn, 7777, 24, 0, 0); }
+	if (how == 1) { set_req(R1, recv_right()); B.open.d[1].disposition = MACH_MSG_TYPE_MOVE_RECEIVE; bad += post(c.conn, TK_BASE + TK_OPEN, OPEN_SIZE, 1, 0) != 0; }
+	if (how == 2) {
+		static union { mach_msg_header_t h; char b[6000]; } big; memset(&big, 0, sizeof big);
+		big.h.msgh_bits = MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, 0); big.h.msgh_size = sizeof big; big.h.msgh_remote_port = c.conn; big.h.msgh_id = TK_BASE + TK_CTL;
+		bad += mach_msg(&big.h, MACH_SEND_MSG | MACH_SEND_TIMEOUT, sizeof big, 0, 0, 20000, 0) != 0;
+	}
+	bad += wait_stat("conns", 1) != 1;
+	for (int j = 0; j < 20; j++) { memset(&B, 0, sizeof B); post(c.conn, 7777, 24, 0, 0); } // a flood of them gains nothing
+	for (int k; (k = notice(c.cp, 0)); ) { valid += k == 1; other += k == 2; }
+	bad += full ? valid != 0 || other != junk : valid != 1 || other != 0;
+	hangup(&c); return bad;
+}
+
 static void t_disc(void)
 {
 	static const char *const what[D_HOWS] = { "a control request", "open()", "a worker thread", "close()", "three calls", "a worker thread and a control request" };
@@ -270,6 +291,12 @@ static void t_disc(void)
 		bad += got != junk; hangup(&c);
 	}
 	expect("policy disconnect into a full client queue: the connection ends, nothing else is sent", bad, 0); expect("policy disconnect into a full client queue: back to the baseline", back(1), 0);
+	static const char *const mal[] = { "an id in no schema", "a receive right in an open", "a message too large for the buffer" };
+	for (int full = 0; full < 2; full++) for (int how = 0; how < 3; how++) {
+		bad = 0; for (int i = 0; i < rounds; i++) bad += mal_round(how, full);
+		snprintf(n, sizeof n, "malformed message, %s%s: %s", mal[how], full ? ", client queue full" : "", full ? "no notice, the connection ends" : "one notice, the connection ends"); expect(n, bad, 0);
+	}
+	expect("malformed messages: back to the baseline", back(1), 0);
 	hangup(&keep);
 }
 
