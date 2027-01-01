@@ -32,6 +32,11 @@
 #include <string.h>
 
 #include "CVInternal.h"
+#include "CVPixelBufferStorage.h"
+
+// Room behind the last plane for clients that operate on complete vector blocks. There is none between the planes: like
+// macOS at the common video sizes, they follow each other without a gap, and programs rely on that.
+#define PLANE_PADDING 64
 
 static void poolBufferFinalized(CVPixelBufferPoolRef pool);
 
@@ -143,6 +148,11 @@ static const struct __CVFormat formats[] = {
 	{ '422v', 2, { 1, 2 }, { 1, 2 }, { 1, 1 } },
 	{ '422f', 2, { 1, 2 }, { 1, 2 }, { 1, 1 } },
 	{ 'y420', 3, { 1, 1, 1 }, { 1, 2, 2 }, { 1, 2, 2 } },
+	{ 'f420', 3, { 1, 1, 1 }, { 1, 2, 2 }, { 1, 2, 2 } },
+	{ 'x420', 2, { 2, 4 }, { 1, 2 }, { 1, 2 } },
+	{ 'xf20', 2, { 2, 4 }, { 1, 2 }, { 1, 2 } },
+	{ '444v', 2, { 1, 2 }, { 1, 1 }, { 1, 1 } },
+	{ 'v408', 0, { 4 }, { 1 }, { 1 } },
 };
 
 static const struct __CVFormat* formatForType(OSType type)
@@ -157,6 +167,12 @@ static const struct __CVFormat* formatForType(OSType type)
 static size_t alignUp(size_t value, size_t alignment)
 {
 	return (value + alignment - 1) / alignment * alignment;
+}
+
+// Packed 4:2:2 has a four-byte block even at the last pixel of an odd-width row.
+static Boolean hasTwoPixelBlocks(OSType type)
+{
+	return type == kCVPixelFormatType_422YpCbCr8 || type == kCVPixelFormatType_422YpCbCr8_yuvs;
 }
 
 static Boolean numberFromAttributes(CFDictionaryRef attributes, CFStringRef key, size_t* value)
@@ -213,18 +229,18 @@ static CFDictionaryRef createSurfaceProperties(CFDictionaryRef userProperties, c
 	CFRelease(heightNumber);
 	CFRelease(formatNumber);
 
-	// With extended pixels the image does not start where the surface's memory does.
-	Boolean extended = buffer->extendedLeft || buffer->extendedRight || buffer->extendedTop || buffer->extendedBottom;
-	if (extended) {
-		int64_t allocSize = (int64_t) buffer->dataSize, offset = (int64_t) buffer->planes[0].offset;
-		CFNumberRef sizeNumber = CFNumberCreate(NULL, kCFNumberSInt64Type, &allocSize);
-		CFDictionarySetValue(properties, kIOSurfaceAllocSize, sizeNumber);
-		CFRelease(sizeNumber);
-		if (format->planeCount == 0) {
-			CFNumberRef offsetNumber = CFNumberCreate(NULL, kCFNumberSInt64Type, &offset);
-			CFDictionarySetValue(properties, kIOSurfaceOffset, offsetNumber);
-			CFRelease(offsetNumber);
-		}
+	size_t requestedSize;
+	int64_t allocSize = (int64_t)buffer->dataSize + PLANE_PADDING;
+	if (numberFromAttributes(properties, kIOSurfaceAllocSize, &requestedSize) && requestedSize > (size_t)allocSize)
+		allocSize = (int64_t)requestedSize;
+	CFNumberRef sizeNumber = CFNumberCreate(NULL, kCFNumberSInt64Type, &allocSize);
+	CFDictionarySetValue(properties, kIOSurfaceAllocSize, sizeNumber);
+	CFRelease(sizeNumber);
+	if (format->planeCount == 0 && buffer->planes[0].offset) {
+		int64_t offset = (int64_t)buffer->planes[0].offset;
+		CFNumberRef offsetNumber = CFNumberCreate(NULL, kCFNumberSInt64Type, &offset);
+		CFDictionarySetValue(properties, kIOSurfaceOffset, offsetNumber);
+		CFRelease(offsetNumber);
 	}
 
 	if (format->planeCount == 0) {
@@ -248,12 +264,10 @@ static CFDictionaryRef createSurfaceProperties(CFDictionaryRef userProperties, c
 				&kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
 			for (int k = 0; k < 4; k++)
 				CFDictionarySetValue(plane, keys[k], numbers[k]);
-			if (extended) {
-				int64_t offset = (int64_t) buffer->planes[i].offset;
-				CFNumberRef offsetNumber = CFNumberCreate(NULL, kCFNumberSInt64Type, &offset);
-				CFDictionarySetValue(plane, kIOSurfacePlaneOffset, offsetNumber);
-				CFRelease(offsetNumber);
-			}
+			int64_t offset = (int64_t)buffer->planes[i].offset;
+			CFNumberRef offsetNumber = CFNumberCreate(NULL, kCFNumberSInt64Type, &offset);
+			CFDictionarySetValue(plane, kIOSurfacePlaneOffset, offsetNumber);
+			CFRelease(offsetNumber);
 			for (int k = 0; k < 4; k++)
 				CFRelease(numbers[k]);
 			CFArrayAppendValue(planeInfo, plane);
@@ -327,19 +341,24 @@ CVReturn CVPixelBufferCreate(CFAllocatorRef allocator, size_t width, size_t heig
 		size_t planeHeight = (height + vertical - 1) / vertical;
 		size_t left = (extended[0] + horizontal - 1) / horizontal, right = (extended[1] + horizontal - 1) / horizontal;
 		size_t top = (extended[2] + vertical - 1) / vertical, bottom = (extended[3] + vertical - 1) / vertical;
-		if (planeWidth + left + right > (SIZE_MAX - alignment) / bytesPerElement)
+		size_t rowElements = planeWidth + left + right;
+		if (hasTwoPixelBlocks(pixelFormatType))
+			rowElements = alignUp(rowElements, 2);
+		if (rowElements > (SIZE_MAX - alignment) / bytesPerElement)
 			return kCVReturnAllocationFailed;
-		size_t bytesPerRow = alignUp((planeWidth + left + right) * bytesPerElement, alignment);
+		size_t bytesPerRow = alignUp(rowElements * bytesPerElement, alignment);
 		size_t rows = planeHeight + top + bottom;
-		if (rows > (SIZE_MAX - total - 64) / bytesPerRow)
+		if (total > SIZE_MAX - 64 || rows > (SIZE_MAX - total - 64) / bytesPerRow)
 			return kCVReturnAllocationFailed;
 		size_t start = alignUp(total, 64);
 		planes[i] = (struct __CVPlane) { planeWidth, planeHeight, bytesPerRow,
 			start + top * bytesPerRow + left * bytesPerElement, bytesPerElement, left, right, top, bottom };
 		total = planes[i].offset + bytesPerRow * (planeHeight + bottom);
-		if (total > SIZE_MAX - 64)
+		if (total > SIZE_MAX - PLANE_PADDING)
 			return kCVReturnAllocationFailed;
 	}
+	if (total > INT64_MAX - PLANE_PADDING)
+		return kCVReturnAllocationFailed;
 
 	CVPixelBufferRef buffer = pixelBufferAllocate(allocator, width, height, pixelFormatType);
 	if (buffer == NULL)
@@ -370,12 +389,12 @@ CVReturn CVPixelBufferCreate(CFAllocatorRef allocator, size_t width, size_t heig
 	} else
 #endif
 	{
-		if (posix_memalign((void**) &buffer->memory, 64, total) != 0 || buffer->memory == NULL) {
+		if (posix_memalign((void**) &buffer->memory, 64, total + PLANE_PADDING) != 0 || buffer->memory == NULL) {
 			buffer->memory = NULL;
 			CFRelease(buffer);
 			return kCVReturnAllocationFailed;
 		}
-		memset(buffer->memory, 0, total);
+		memset(buffer->memory, 0, total + PLANE_PADDING);
 		buffer->ownsMemory = true;
 	}
 
@@ -639,6 +658,28 @@ Boolean CVPixelBufferIsPlanar(CVPixelBufferRef buffer)
 static size_t planeLimit(CVPixelBufferRef buffer)
 {
 	return buffer->planeCount > 0 ? buffer->planeCount : 1;
+}
+
+size_t darling_cv_pixel_buffer_plane_storage(CVPixelBufferRef buffer, size_t plane, Boolean withLaterPlanes)
+{
+	if (!buffer || plane >= planeLimit(buffer))
+		return 0;
+	size_t end = 0;
+#if !defined(__ppc__)
+	if (buffer->surface)
+		end = IOSurfaceGetAllocSize(buffer->surface);
+	else
+#endif
+	if (buffer->ownsMemory)
+		end = buffer->dataSize + PLANE_PADDING;
+
+	size_t start = buffer->planes[plane].offset, count = planeLimit(buffer);
+	for (size_t i = 0; i < count; i++) {
+		size_t next = buffer->planes[i].offset;
+		if (!withLaterPlanes && i != plane && next >= start && next < end)
+			end = next;
+	}
+	return end > start ? end - start : 0;
 }
 
 void* CVPixelBufferGetBaseAddressOfPlane(CVPixelBufferRef buffer, size_t planeIndex)

@@ -526,20 +526,6 @@ static inline uint8_t clamp_u8(int v)
 	return (uint8_t)(v < 0 ? 0 : (v > 255 ? 255 : v));
 }
 
-static bool output_format_supported(OSType format)
-{
-	switch (format) {
-	case kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange:
-	case kCVPixelFormatType_420YpCbCr8BiPlanarFullRange:
-	case kCVPixelFormatType_420YpCbCr8Planar:
-	case kCVPixelFormatType_32BGRA:
-	case kCVPixelFormatType_32ARGB:
-		return true;
-	default:
-		return false;
-	}
-}
-
 // Whether the conversion below can turn a decoded frame of this format into the output format.
 static bool frame_convertible(int frameFormat, OSType outputFormat)
 {
@@ -556,6 +542,12 @@ static bool frame_convertible(int frameFormat, OSType outputFormat)
 	default:
 		return false;
 	}
+}
+
+static bool output_format_supported(OSType format)
+{
+	return frame_convertible(AV_PIX_FMT_YUV420P, format) ||
+		(VTPixelTransferFormatSupported(format) && VTPixelTransferAvailable());
 }
 
 // The conversion matrix of a 4:2:0 frame follows its colour space (BT.709 when it is unspecified and the
@@ -739,8 +731,18 @@ static OSStatus create_pixel_buffer_from_avframe(
 	OSType pixelFormat = session->outputPixelFormat;
 	if (pixelFormat == 0)
 		pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
-	if (!frame_convertible(frame->format, pixelFormat))
-		return kVTVideoDecoderUnsupportedDataFormatErr;
+	bool intermediate = !frame_convertible(frame->format, pixelFormat);
+	if (intermediate) {
+		if (frame->format == AV_PIX_FMT_BGRA)
+			pixelFormat = kCVPixelFormatType_32BGRA;
+		else if (frame->format == AV_PIX_FMT_ARGB)
+			pixelFormat = kCVPixelFormatType_32ARGB;
+		else
+			pixelFormat = frame->format == AV_PIX_FMT_YUVJ420P || frame->color_range == AVCOL_RANGE_JPEG ?
+				kCVPixelFormatType_420YpCbCr8BiPlanarFullRange : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
+		if (!frame_convertible(frame->format, pixelFormat))
+			return kVTVideoDecoderUnsupportedDataFormatErr;
+	}
 
 	CVPixelBufferRef pixbuf = NULL;
 	OSStatus allocStatus = create_locked_decode_buffer(session, width, height, pixelFormat, &pixbuf);
@@ -760,7 +762,7 @@ static OSStatus create_pixel_buffer_from_avframe(
 			}
 			size_t uvHeight = (height + 1) / 2;
 			for (size_t y = 0; y < uvHeight; y++) {
-				memcpy(dstUV + y * dstStrideUV, frame->data[1] + y * frame->linesize[1], width);
+				memcpy(dstUV + y * dstStrideUV, frame->data[1] + y * frame->linesize[1], (width + 1) / 2 * 2);
 			}
 		} else {
 			const uint8_t *srcY = frame->data[0];
@@ -829,6 +831,14 @@ static OSStatus create_pixel_buffer_from_avframe(
 		CVBufferSetAttachment((CVBufferRef)pixbuf, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2, kCVAttachmentMode_ShouldPropagate);
 	else if (frame->colorspace == AVCOL_SPC_BT2020_NCL)
 		CVBufferSetAttachment((CVBufferRef)pixbuf, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_2020, kCVAttachmentMode_ShouldPropagate);
+	else if (intermediate && (pixelFormat == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange ||
+		pixelFormat == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange)) {
+		CFStringRef matrix = VTPixelTransferMatrixForColorSpace(frame->colorspace);
+		if (!matrix && !CVBufferGetAttachment(pixbuf, kCVImageBufferYCbCrMatrixKey, NULL))
+			matrix = height >= 720 ? kCVImageBufferYCbCrMatrix_ITU_R_709_2 : kCVImageBufferYCbCrMatrix_ITU_R_601_4;
+		if (matrix)
+			CVBufferSetAttachment(pixbuf, kCVImageBufferYCbCrMatrixKey, matrix, kCVAttachmentMode_ShouldPropagate);
+	}
 
 	*pixelBufferOut = pixbuf;
 	return noErr;
@@ -1640,10 +1650,14 @@ OSStatus VTDecompressionSessionCopyBlackPixelBuffer(VTDecompressionSessionRef se
 				memset(dst + y * dstStride, 0x80, uvWidth);
 			}
 		}
-	} else {
+	} else if (pixelFormat == kCVPixelFormatType_32BGRA || pixelFormat == kCVPixelFormatType_32ARGB) {
 		uint8_t *dst = (uint8_t*)CVPixelBufferGetBaseAddress(pixbuf);
 		size_t totalBytes = CVPixelBufferGetDataSize(pixbuf);
 		memset(dst, 0, totalBytes);
+	} else if (!VTPixelTransferFillBlack(pixbuf)) {
+		CVPixelBufferUnlockBaseAddress(pixbuf, 0);
+		CVPixelBufferRelease(pixbuf);
+		return kVTPixelTransferNotSupportedErr;
 	}
 
 	CVPixelBufferUnlockBaseAddress(pixbuf, 0);
@@ -1671,14 +1685,14 @@ static void deliver_frame(struct OpaqueVTDecompressionSession *session, PendingF
 	free_pending_frame(pf);
 }
 
-// Replaces the picture by one of the size that the destination attributes ask for, if that is another. The session's pixel
-// transfer properties say how it is fitted; without them it is stretched.
-static OSStatus scale_to_requested_size(struct OpaqueVTDecompressionSession *session, CVPixelBufferRef *image)
+// Transfers to the requested format and size when the direct path did not provide both.
+static OSStatus transfer_to_requested_output(struct OpaqueVTDecompressionSession *session, CVPixelBufferRef *image)
 {
 	size_t width = CVPixelBufferGetWidth(*image), height = CVPixelBufferGetHeight(*image);
 	size_t wantedWidth = session->outputWidth ? session->outputWidth : width;
 	size_t wantedHeight = session->outputHeight ? session->outputHeight : height;
-	if (width == wantedWidth && height == wantedHeight)
+	OSType wantedFormat = session->outputPixelFormat;
+	if (width == wantedWidth && height == wantedHeight && CVPixelBufferGetPixelFormatType(*image) == wantedFormat)
 		return noErr;
 
 	if (session->transfer == NULL) {
@@ -1692,15 +1706,14 @@ static OSStatus scale_to_requested_size(struct OpaqueVTDecompressionSession *ses
 			VTSessionSetProperties(session->transfer, (CFDictionaryRef)properties);
 	}
 	CVPixelBufferRef scaled = NULL;
-	OSStatus status = create_locked_decode_buffer(session, wantedWidth, wantedHeight, CVPixelBufferGetPixelFormatType(*image), &scaled);
+	OSStatus status = create_locked_decode_buffer(session, wantedWidth, wantedHeight, wantedFormat, &scaled);
 	if (status != noErr)
 		return status;
 	CVPixelBufferUnlockBaseAddress(scaled, 0);
 	status = VTPixelTransferSessionTransferImage(session->transfer, *image, scaled);
 	if (status != noErr) {
 		CVPixelBufferRelease(scaled);
-		// Planar 4:2:0 and ARGB cannot be transferred yet: such a picture keeps its own size.
-		return status == kVTPixelTransferNotSupportedErr ? noErr : status;
+		return status;
 	}
 	CVPixelBufferRelease(*image);
 	*image = scaled;
@@ -1721,7 +1734,7 @@ static void deliver_picture(struct OpaqueVTDecompressionSession *session, Pendin
 	CVPixelBufferRef image = NULL;
 	OSStatus status = create_pixel_buffer_from_avframe(session, frame, &image);
 	if (status == noErr)
-		status = scale_to_requested_size(session, &image);
+		status = transfer_to_requested_output(session, &image);
 	deliver_frame(session, pf, status, 0, status == noErr ? image : NULL);
 	if (image)
 		CVPixelBufferRelease(image);
