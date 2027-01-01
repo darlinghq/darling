@@ -15,48 +15,81 @@ public enum CompositionRoot {
 }
 
 private struct MagnifierView: View {
-    @State private var session: AVCaptureSession?
+    @State private var camera: Camera?
+    @State private var message = "Waiting for access to the camera."
     @State private var zoom = 1.0
 
     var body: some View {
         VStack {
-            if let session {
-                CameraPreview(session: session, zoom: zoom)
+            // The message stays behind the picture: a camera that fails to start leaves only an empty layer.
+            ZStack {
+                Text(message)
+                if let camera {
+                    CameraPreview(layer: camera.preview, zoom: zoom)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if camera != nil {
                 Slider(value: $zoom, in: 1...8) { Text("Zoom") }
                     .padding()
-            } else {
-                Text("No camera is available.")
             }
         }
         .frame(minWidth: 480, maxWidth: .infinity, minHeight: 360, maxHeight: .infinity)
-        .task {
-            guard await AVCaptureDevice.requestAccess(forMediaType: .video) else { return }
-            session = startedSession()
-        }
-        .onDisappear {
-            session?.stopRunning()
-            session = nil
-        }
+        .task { await showCamera() }
+        .onDisappear { camera?.stop() }
     }
 
-    private func startedSession() -> AVCaptureSession? {
-        guard let camera = AVCaptureDevice.defaultDevice(withMediaType: .video),
-              let input = try? AVCaptureDeviceInput(device: camera) else { return nil }
-        let session = AVCaptureSession()
-        guard session.canAddInput(input) else { return nil }
+    @MainActor private func showCamera() async {
+        if camera == nil {
+            guard let device = AVCaptureDevice.defaultDevice(withMediaType: .video) else {
+                message = "No camera is available."
+                return
+            }
+            let granted = await AVCaptureDevice.requestAccess(forMediaType: .video)
+            guard !Task.isCancelled else { return }
+            guard granted else {
+                message = "Access to the camera was not granted."
+                return
+            }
+            camera = Camera(device: device)
+            message = camera == nil ? "The camera cannot be used." : "Waiting for the camera picture."
+        }
+        camera?.start()
+    }
+}
+
+/// A session with its preview. It is connected on the main thread; starting it can block for seconds, so it starts and
+/// stops on a queue of its own.
+private struct Camera {
+    let preview: AVCaptureVideoPreviewLayer
+    private let session = AVCaptureSession()
+    private let queue = DispatchQueue(label: "org.darlinghq.MagnifierSupport.camera")
+
+    init?(device: AVCaptureDevice) {
+        guard let input = try? AVCaptureDeviceInput(device: device), session.canAddInput(input) else { return nil }
         session.addInput(input)
-        session.startRunning()
-        return session
+        // Connected before the start, as a start without an output starts no camera.
+        preview = AVCaptureVideoPreviewLayer(session: session)
+    }
+
+    func start() {
+        nonisolated(unsafe) let session = session
+        queue.async { session.startRunning() }
+    }
+
+    func stop() {
+        nonisolated(unsafe) let session = session
+        queue.async { session.stopRunning() }
     }
 }
 
 private struct CameraPreview: NSViewRepresentable {
-    let session: AVCaptureSession
+    let layer: AVCaptureVideoPreviewLayer
     let zoom: Double
 
     func makeNSView(context: Context) -> NSView {
         let view = NSView()
-        view.layer = AVCaptureVideoPreviewLayer(session: session)
+        view.layer = layer
         view.wantsLayer = true
         return view
     }
@@ -64,6 +97,6 @@ private struct CameraPreview: NSViewRepresentable {
     func updateNSView(_ view: NSView, context: Context) {
         // Zoom is a crop of the middle of the picture.
         let side = 1 / zoom
-        view.layer?.contentsRect = CGRect(x: (1 - side) / 2, y: (1 - side) / 2, width: side, height: side)
+        layer.contentsRect = CGRect(x: (1 - side) / 2, y: (1 - side) / 2, width: side, height: side)
     }
 }

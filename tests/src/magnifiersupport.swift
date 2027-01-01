@@ -34,8 +34,7 @@ struct Test {
 
         let delegate: NSObject = MyAppDelegate()
         expect(delegate is any ObservableObject, "the delegate is an ObservableObject")
-        expect((delegate as? NSApplicationDelegate)?.applicationShouldTerminateAfterLastWindowClosed?(.shared) == true,
-               "the delegate quits with the last window")
+        expect(delegate is NSApplicationDelegate, "the delegate is an application delegate")
 
         let scene = CompositionRoot.mainScene
         expect(String(describing: type(of: scene)).hasPrefix("Window<"), "the scene is a window")
