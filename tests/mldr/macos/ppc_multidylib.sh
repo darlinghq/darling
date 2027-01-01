@@ -67,7 +67,8 @@ ARCH=ppc PPC_PREFIX="$PPC_PREFIX" JOBS="${JOBS:-4}" /bin/bash "$LIBSYS/libc/buil
 	-c "$LIBSYS/libsystem_st.c" -o "$OUT/lib/libsystem_st.o"
 "$T-as" -arch ppc -o "$OUT/lib/libsystem_ppc.o" "$PG/libsystem_ppc.s"
 "$T-as" -arch ppc -o "$OUT/lib/setjmp_ppc.o" "$LIBSYS/libc/glue/setjmp_ppc.s"
-"$T-ld" -arch ppc -dylib -macosx_version_min 10.6 -install_name /usr/lib/libSystem.B.dylib \
+python3 -I "$LIBSYS/tbd_symbols.py" "$LIBSYS/libSystem_ppc.tbd" > "$OUT/lib/exports.txt"
+"$T-ld" -arch ppc -dylib -macosx_version_min 10.6 -install_name /usr/lib/libSystem.B.dylib -exported_symbols_list "$OUT/lib/exports.txt" \
 	-o "$OUT/lib/libSystem.B.dylib" "$OUT/lib/libsystem_ppc.o" "$OUT/lib/libsystem_malloc.o" "$OUT/lib/libsystem_st.o" "$OUT/lib/setjmp_ppc.o" $(cat "$OUT/lib/libc/gen/objs.txt")
 LIB="$OUT/lib/libSystem.B.dylib"
 LIB_UNDEF="$("$T-nm" -u "$LIB")" || fail "nm failed on libSystem"

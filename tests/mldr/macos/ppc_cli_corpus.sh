@@ -59,7 +59,8 @@ build_lib() { # LIBSYS_DIR OUT_LIB_DIR
 		-c "$ls_dir/libsystem_st.c" -o "$out_l/libsystem_st.o"
 	"$T-as" -arch ppc -o "$out_l/libsystem_ppc.o" "$PG/libsystem_ppc.s"
 	"$T-as" -arch ppc -o "$out_l/setjmp_ppc.o" "$ls_dir/libc/glue/setjmp_ppc.s"
-	"$T-ld" -arch ppc -dylib -macosx_version_min 10.6 -install_name /usr/lib/libSystem.B.dylib \
+	python3 -I "$ls_dir/tbd_symbols.py" "$ls_dir/libSystem_ppc.tbd" > "$out_l/exports.txt"
+	"$T-ld" -arch ppc -dylib -macosx_version_min 10.6 -install_name /usr/lib/libSystem.B.dylib -exported_symbols_list "$out_l/exports.txt" \
 		-o "$out_l/libSystem.B.dylib" "$out_l/libsystem_ppc.o" "$out_l/libsystem_malloc.o" "$out_l/libsystem_st.o" "$out_l/setjmp_ppc.o" $(cat "$out_l/libc/gen/objs.txt")
 }
 build_lib "$LIBSYS" "$OUT/lib"

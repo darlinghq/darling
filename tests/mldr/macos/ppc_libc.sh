@@ -62,7 +62,8 @@ build_lib() { # LIBSYS_DIR HOST_DIR OUT_LIB_DIR
 		-c "$ls_dir/libsystem_st.c" -o "$out_l/libsystem_st.o"
 	"$T-as" -arch ppc -o "$out_l/libsystem_ppc.o" "$PG/libsystem_ppc.s"
 	"$T-as" -arch ppc -o "$out_l/setjmp_ppc.o" "$ls_dir/libc/glue/setjmp_ppc.s"
-	"$T-ld" -arch ppc -dylib -macosx_version_min 10.6 -install_name /usr/lib/libSystem.B.dylib \
+	python3 -I "$ls_dir/tbd_symbols.py" "$ls_dir/libSystem_ppc.tbd" > "$out_l/exports.txt"
+	"$T-ld" -arch ppc -dylib -macosx_version_min 10.6 -install_name /usr/lib/libSystem.B.dylib -exported_symbols_list "$out_l/exports.txt" \
 		-o "$out_l/libSystem.B.dylib" "$out_l/libsystem_ppc.o" "$out_l/libsystem_malloc.o" "$out_l/libsystem_st.o" "$out_l/setjmp_ppc.o" $(cat "$out_l/libc/gen/objs.txt")
 }
 build_lib "$LIBSYS" "$MLDR" "$OUT/lib"
@@ -70,6 +71,18 @@ LIB="$OUT/lib/libSystem.B.dylib"
 [ -z "$("$T-nm" -u "$LIB")" ] || fail "PPC libSystem has undefined symbols: $("$T-nm" -u "$LIB")"
 "$T-dyldinfo" -weak_bind "$LIB" | grep -q 'no weak binding' || fail "PPC libSystem emitted weak bindings"
 "$T-dyldinfo" -lazy_bind "$LIB" | grep -q 'no compressed lazy binding info' || fail "PPC libSystem emitted lazy bindings"
+
+# The dylib exports what libSystem_ppc.tbd lists, and no internal name even if one gets listed.
+check_exports() { # LIB TBD
+	local got="$1.exports" want="$1.listed" bad
+	"$T-nm" -gU "$1" | awk '{print $3}' | LC_ALL=C sort > "$got"
+	python3 -I "$LIBSYS/tbd_symbols.py" "$2" | LC_ALL=C sort > "$want"
+	cmp -s "$got" "$want" || { echo "exports differ from $2:"; diff "$want" "$got" | head -10; return 1; }
+	bad="$(grep -E '^(___|__IO_|__st_|_libsystem_|_vchroot_|_getenv_copy_np$)' "$got" |
+		grep -vxE '___(cxa_atexit|cxa_finalize|divdi3|error|moddi3|progname|stack_chk_fail|stack_chk_guard|stderrp|stdinp|stdoutp|udivdi3|umoddi3)' | tr '\n' ' ')"
+	[ -z "$bad" ] || { echo "internal names exported: $bad"; return 1; }
+}
+check_exports "$LIB" "$LIBSYS/libSystem_ppc.tbd" || fail "PPC libSystem exports"
 
 mkdir -p "$OUT/g"
 "$T-as" -arch ppc -o "$OUT/g/crt_libc.o" "$PG/crt_ppc_libc.s"
@@ -233,5 +246,16 @@ mut_lib tz_ignored libc/glue/tz.c 's/const char \*v = getenv(name);/const char *
 mut_lib time_pointer_unwritten libc/glue/time.c 's/if (out) \*out = s;/(void)out;/' run_tz_pair
 mut_lib difftime_swapped libc/glue/tz.c 's/(double)t1 - (double)t0/(double)t0 - (double)t1/' run_tz_pair
 mut_lib localtime_is_utc libc/glue/tz.c 's/return localtime_r(t, \&static_tm);/return __ls_tz_gmtime_r(t, \&static_tm);/' run_tz_pair
+
+mut_export() { # NAME NAME_TO_LIST: a listed internal name must be refused
+	local md="$OUT/mut_ls_$1"
+	rm -rf "$md"; cp -R "$LIBSYS" "$md"
+	sed -i '' -e "s/symbols:         \[ /&$2, /" "$md/libSystem_ppc.tbd"
+	build_lib "$md" "$MLDR" "$OUT/mut_lib_$1" || fail "mutation $1 did not build"
+	"$T-nm" -gU "$OUT/mut_lib_$1/libSystem.B.dylib" | grep -q " $2\$" || fail "mutation $1 changed nothing"
+	! check_exports "$OUT/mut_lib_$1/libSystem.B.dylib" "$md/libSystem_ppc.tbd" > /dev/null || fail "mutation $1 not caught"
+	echo "  ok: mutation '$1' caught (export check)"
+}
+mut_export internal_name_exported ___tz_init
 
 echo "ppc_libc OK"

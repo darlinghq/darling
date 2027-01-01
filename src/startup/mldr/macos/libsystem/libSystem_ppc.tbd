@@ -1,0 +1,31 @@
+--- !tapi-tbd
+# The export list of the ppc libSystem, which the test scripts pass to the linker through tbd_symbols.py. A name that is not
+# here stays inside the library; ppc_libc.sh fails if the dylib's exports differ from this list.
+tbd-version:     4
+targets:         [ ppc-macos ]
+install-name:    '/usr/lib/libSystem.B.dylib'
+current-version: 1
+exports:
+  - targets:         [ ppc-macos ]
+    symbols:         [ _NXArgc, _NXArgv, __NSGetArgc, __NSGetArgv, __NSGetEnviron, __NSGetExecutablePath, __NSGetProgname, ___cxa_atexit, ___cxa_finalize, ___divdi3,
+                       ___error, ___moddi3, ___progname, ___stack_chk_fail, ___stack_chk_guard, ___stderrp, ___stdinp, ___stdoutp, ___udivdi3, ___umoddi3, __exit, __longjmp,
+                       __setjmp, _abort, _abs, _access, _aligned_alloc, _asprintf, _atexit, _atof, _atoi, _atol, _atoll, _bcmp, _bcopy, _bsearch, _bzero, _calloc, _chdir,
+                       _clearerr, _clearerr_unlocked, _close, _closedir, _copysign, _copysignl, _difftime, _dirfd, _div, _dup, _dup2, _environ, _exit, _fabs, _fabsl, _fclose,
+                       _fcntl, _fdopen, _feof, _feof_unlocked, _ferror, _ferror_unlocked, _fflush, _fflush_unlocked, _fgetc, _fgets, _fgets_unlocked, _fileno,
+                       _fileno_unlocked, _fmod, _fmodl, _fopen, _fprintf, _fputc, _fputs, _fputs_unlocked, _fread, _fread_unlocked, _free, _frexp, _frexpl, _fscanf, _fseek,
+                       _fseeko, _fstat, _ftell, _ftello, _ftruncate, _fwrite, _fwrite_unlocked, _getc, _getchar, _getcwd, _getdelim, _getegid, _getentropy, _getenv, _geteuid,
+                       _getgid, _getline, _getopt, _getpid, _getppid, _gettimeofday, _getuid, _gmtime, _gmtime_r, _ioctl, _isalnum, _isalnum_l, _isalpha, _isalpha_l,
+                       _isascii, _isatty, _isblank, _isblank_l, _iscntrl, _iscntrl_l, _isdigit, _isdigit_l, _isgraph, _isgraph_l, _islower, _islower_l, _isprint, _isprint_l,
+                       _ispunct, _ispunct_l, _issetugid, _isspace, _isspace_l, _isupper, _isupper_l, _isxdigit, _isxdigit_l, _kill, _labs, _ldiv, _libc_init, _llabs, _lldiv,
+                       _localtime, _localtime_r, _longjmp, _lseek, _lstat, _mach_msg, _mach_port_allocate, _mach_port_deallocate, _mach_port_insert_right,
+                       _mach_port_mod_refs, _mach_reply_port, _mach_task_self, _malloc, _malloc_engaged_nano, _malloc_size, _mbrtowc, _mbsinit, _mbtowc, _memccpy, _memchr,
+                       _memcmp, _memcpy, _memmem, _memmove, _memrchr, _memset, _mkdir, _mktime, _mmap, _mprotect, _munmap, _nanosleep, _nl_langinfo, _nl_langinfo_l, _open,
+                       _openat, _opendir, _optarg, _opterr, _optind, _optopt, _optreset, _perror, _pipe, _posix_memalign, _pread, _printf, _putc, _putchar, _puts, _pwrite,
+                       _qsort, _qsort_r, _read, _readdir, _readlink, _readv, _realloc, _reallocf, _rename, _rewind, _rewinddir, _rmdir, _scalbn, _scalbnl, _scanf,
+                       _sched_yield, _setbuf, _setjmp, _setvbuf, _siglongjmp, _sigsetjmp, _snprintf, _sprintf, _sscanf, _stat, _stpcpy, _stpncpy, _strcasecmp, _strcasecmp_l,
+                       _strcat, _strchr, _strchrnul, _strcmp, _strcpy, _strcspn, _strdup, _strerror, _strerror_r, _strftime, _strftime_l, _strlcat, _strlcpy, _strlen,
+                       _strncasecmp, _strncasecmp_l, _strncat, _strncmp, _strncpy, _strndup, _strnlen, _strpbrk, _strrchr, _strsep, _strspn, _strstr, _strtod, _strtof,
+                       _strtoimax, _strtok, _strtok_r, _strtol, _strtold, _strtoll, _strtoul, _strtoull, _strtoumax, _time, _timezone, _toascii, _tolower, _tolower_l,
+                       _toupper, _toupper_l, _tzname, _tzset, _umask, _ungetc, _unlink, _valloc, _vasprintf, _vfprintf, _vfscanf, _vm_allocate, _vm_deallocate, _vm_page_size,
+                       _vprintf, _vscanf, _vsnprintf, _vsprintf, _vsscanf, _wcrtomb, _wctomb, _write, _writev ]
+...
