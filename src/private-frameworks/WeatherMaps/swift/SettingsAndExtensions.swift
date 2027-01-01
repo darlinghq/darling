@@ -8,6 +8,9 @@ import TeaSettings
 import WeatherCore
 import WeatherKit
 
+private let resetLocalStorageStub: Void = os_log("resetLocalStoragePreset is a stub and does nothing", log: Logger.map.logObject)
+private let resetOverlaysStub: Void = os_log("resetTransparentOverlaysPreset is a stub and does nothing", log: Logger.map.logObject)
+
 public final class Assembly: BundleAssemblyType {
 	public init() {}
 }
@@ -24,6 +27,7 @@ extension WeatherCore.MapsConfiguration {
 }
 
 extension WeatherKit.Forecast where Element == WeatherKit.HourWeather {
+	// GUESS: the window. An hour counts until it ends, taken as 3600 s after its date.
 	public func numberOfHoursWithPrecipitation(
 		withinHoursFromNow hours: Int,
 		minimumChance: Double
@@ -33,7 +37,7 @@ extension WeatherKit.Forecast where Element == WeatherKit.HourWeather {
 		let cutoff = now.addingTimeInterval(TimeInterval(hours) * 3600)
 		var count = 0
 		for hour in self {
-			if hour.date >= now && hour.date <= cutoff && hour.precipitationChance >= minimumChance {
+			if hour.date.addingTimeInterval(3600) > now && hour.date <= cutoff && hour.precipitationChance >= minimumChance {
 				count += 1
 			}
 		}
@@ -149,7 +153,21 @@ extension TeaSettings.Settings {
 			domain: .standard,
 			access: .public
 		)
-		public static let resetZoomLevelsPreset = Preset(extends: []) { _ in }
+		// GUESS: sets the zoom overrides above back to their default, 0.
+		public static let resetZoomLevelsPreset = Preset(extends: []) { applicator in
+			for level in [
+				Overrides.windZoomLevel,
+				Overrides.airQualityZoomLevel,
+				Overrides.temperatureZoomLevel,
+				Overrides.radarZoomLevelThreshold,
+				Overrides.precipitationRadarZoomLevel,
+				Overrides.precipitationForecastZoomLevel,
+				Overrides.precipitationRadarIsRainingZoomLevel,
+				Overrides.precipitationForecastRainsInNextHourZoomLevel,
+			] {
+				applicator.set(level, to: 0)
+			}
+		}
 		public static let disableMetadataCaching = Setting<Bool>(
 			"weather.maps.disableMetadataCaching",
 			defaultValue: false,
@@ -168,7 +186,7 @@ extension TeaSettings.Settings {
 			domain: .standard,
 			access: .public
 		)
-		public static let resetLocalStoragePreset = Preset(extends: []) { _ in }
+		public static let resetLocalStoragePreset = Preset(extends: []) { _ in _ = resetLocalStorageStub }
 		public static let forceSeparateRadarEndpoints = Setting<Bool>(
 			"weather.maps.forceSeparateRadarEndpoints",
 			defaultValue: false,
@@ -181,7 +199,7 @@ extension TeaSettings.Settings {
 			domain: .standard,
 			access: .public
 		)
-		public static let resetTransparentOverlaysPreset = Preset(extends: []) { _ in }
+		public static let resetTransparentOverlaysPreset = Preset(extends: []) { _ in _ = resetOverlaysStub }
 		public static let interactiveMapRefreshIntervalMinutes = Setting<Int>(
 			"weather.maps.interactiveMapRefreshIntervalMinutes",
 			defaultValue: 15,

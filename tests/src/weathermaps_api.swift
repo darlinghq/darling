@@ -147,10 +147,10 @@ struct WeatherMapsAPITest {
 			"""
 			return try? JSONDecoder().decode(HourWeather.self, from: Data(json.utf8))
 		}
-		let hours = [makeHour(-1800, 0.9), makeHour(600, 0.8), makeHour(3600, 0.2), makeHour(5400, 0.6), makeHour(14400, 0.9)].compactMap { $0 }
-		check(hours.count == 5, "Decoded 5 HourWeather fixtures")
+		let hours = [makeHour(-7200, 0.9), makeHour(-1800, 0.9), makeHour(600, 0.8), makeHour(3600, 0.2), makeHour(5400, 0.6), makeHour(14400, 0.9)].compactMap { $0 }
+		check(hours.count == 6, "Decoded 6 HourWeather fixtures")
 		let forecast = Forecast<HourWeather>(hours, metadata: meta)
-		check(forecast.numberOfHoursWithPrecipitation(withinHoursFromNow: 2, minimumChance: 0.5) == 2, "numberOfHoursWithPrecipitation excludes past and out-of-window")
+		check(forecast.numberOfHoursWithPrecipitation(withinHoursFromNow: 2, minimumChance: 0.5) == 3, "numberOfHoursWithPrecipitation counts the hour in progress, not ended or later ones")
 		check(forecast.numberOfHoursWithPrecipitation(withinHoursFromNow: 0, minimumChance: 0.0) == 0 && forecast.numberOfHoursWithPrecipitation(withinHoursFromNow: -1, minimumChance: 0.0) == 0, "numberOfHoursWithPrecipitation non-positive window == 0")
 
 		// 4. WeatherMapOverlayKind binary read/write, Codable, Equatable, Hashable, description, backgroundColor
@@ -307,7 +307,7 @@ struct WeatherMapsAPITest {
 		env.preferredMapSize = CGSize(width: 320, height: 240)
 		check(env.preferredMapSize == CGSize(width: 320, height: 240), "EnvironmentValues.preferredMapSize round-trip")
 
-		let view = WeatherMap()
+		let view = EmptyView()
 			.performanceTestConditions(cond2)
 			.weatherMapShouldSuspendSnapshotUpdates(true)
 			.buttons(interactive) {

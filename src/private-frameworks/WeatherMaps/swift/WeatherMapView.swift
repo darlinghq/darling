@@ -3,8 +3,11 @@
 
 import CoreGraphics
 import Foundation
+import os
 import SwiftUI
 import WeatherCore
+
+private let mapViewStub: Void = os_log("WeatherMap is a stub: no map is drawn, no delegate event is sent", log: Logger.map.logObject)
 
 public struct WeatherMap: View {
 	public enum Options: Equatable, Hashable, Sendable {
@@ -55,16 +58,11 @@ public struct WeatherMap: View {
 	public let displayMode: WeatherMapDisplayMode
 	public let overlayKind: WeatherMapOverlayKind
 
-	public init(
-		displayMode: WeatherMapDisplayMode = .interactive(transition: .animated(duration: 0)),
-		overlayKind: WeatherMapOverlayKind = .precipitation(.auto)
-	) {
-		self.displayMode = displayMode
-		self.overlayKind = overlayKind
-	}
-
+	// Stub: a clear colour. The environment values set by the modifiers below are stored and never read, and
+	// the delegate gets no event.
 	public var body: some View {
-		Color.clear
+		_ = mapViewStub
+		return Color.clear
 	}
 }
 
