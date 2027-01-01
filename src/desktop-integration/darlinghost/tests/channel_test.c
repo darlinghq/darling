@@ -1153,6 +1153,46 @@ static void t_stall(uint32_t pv, int killed)
 	expect("after SIGCONT: references (drift)", my_refs() - before, 0);
 }
 
+
+// Closes and late creations while the provider hangs (SIGSTOP by its pid): a close is sent at once and runs after the recovery, also with no later call; a full queue keeps it
+// and it goes out before the next request; a close that comes twice never hits a newer channel; a channel whose open got DH_E_TIMEOUT is destroyed when its answer arrives.
+extern uint32_t dh_test_kept(uint32_t conn, uint32_t which);
+static uint32_t sc_open(uint32_t c) { dh_reply_buf m; call_req(); if (dh_call(c, &B.h, sizeof(tk_open_rep), TK_OPEN_REP_DESC, &m)) return 0; uint32_t h = ((const uint32_t *)dh_reply_body(&m, TK_OPEN_REP_DESC))[1]; mach_msg_destroy(&m.h); return h; }
+static int32_t sc_close(uint32_t c, uint32_t h) { tk_destroy q = { .h = { .msgh_size = sizeof q, .msgh_id = TK_BASE + TK_DESTROY }, .handle = h }; dh_reply_buf m; return dh_call_close(c, &q.h, sizeof q, 0, &m, 3000); }
+static void t_stallclose(uint32_t pv)
+{
+	char e[16]; uint32_t v, md, c = 0, hs[9]; dh_reply_buf m; long t;
+	bootstrap_port = S.service; snprintf(e, sizeof e, "%u", pv); setenv("DH_PROVIDER_PIDVERSION", e, 1); setenv("DH_PROVIDER_MODE", "test", 1); setenv("DH_PROVIDER_SERVICE", "org.darlinghq.host.test", 1);
+	pthread_t th; pthread_create(&th, 0, pump, 0); int r = dh_host_resolve(); stop = 1; pthread_join(th, 0);
+	expect("resolve and connect", r || dh_connect(DH_API_VERSION, 0, &c, &v, &md), 0); st_c = c;
+	int base = stat1("chans"), bad = 0; for (int i = 0; i < 9; i++) bad += !(hs[i] = sc_open(c));
+	expect("nine channels", bad + (wait_stat("chans", base + 9) != base + 9), 0); st_h = hs[8]; int before = my_refs();
+	// 1: one close while marked: DH_OK at once, and the provider runs it after SIGCONT with no call of ours in between
+	freeze(); expect("marked", ctl_ms(c, 500), DH_E_TIMEOUT);
+	t = now_ms(); int32_t rc = sc_close(c, hs[0]); expect("a close while marked: DH_OK", rc, DH_OK); expect("a close while marked: at once", now_ms() - t < 100, 1);
+	thaw(); expect("a close while marked: the provider runs it after SIGCONT, no other call made", wait_stat("chans", base + 8), base + 8);
+	// 2: a full queue keeps closes, and they go out before the next request
+	{ int b2 = 0; for (int i = 0; i < 40 && !b2; i++) { if (!ctl_ms(c, 500)) b2 = 1; else usleep(50000); } expect("back again", b2, 1); }
+	freeze(); expect("marked again", ctl_ms(c, 500), DH_E_TIMEOUT); bad = 0; for (int i = 1; i <= 7; i++) bad += sc_close(c, hs[i]) != DH_OK;
+	uint32_t kept = dh_test_kept(c, 0); printf("  kept %u of 7\n", kept); expect("seven closes while marked: all DH_OK", bad, 0); expect("seven closes: a queue of 5 is full, some are kept", kept >= 1 && kept <= 7, 1);
+	thaw(); uint32_t fresh = 0; for (int i = 0; i < 40 && !fresh; i++) { fresh = sc_open(c); if (!fresh) usleep(50000); }
+	expect("the first request after the recovery is an open: it works", fresh != 0, 1); expect("every kept close went out before it", dh_test_kept(c, 0), 0);
+	expect("all seven closed and the new one is alive", wait_stat("chans", base + 2), base + 2);
+	// 3: a close that comes twice never hits a newer channel
+	uint32_t n[3]; bad = 0; for (int i = 0; i < 3; i++) { bad += !(n[i] = sc_open(c)); for (int j = 0; j < 9 && n[i]; j++) bad += n[i] == hs[j]; }
+	expect("three new channels, none with a handle of an older one", bad, 0);
+	bad = 0; for (int i = 1; i <= 3; i++) bad += sc_close(c, hs[i]) != DH_E_HANDLE; expect("the same closes again: DH_E_HANDLE", bad, 0);
+	bad = 0; for (int i = 0; i < 3; i++) { st_h = n[i]; bad += ctl_ms(c, 2000) != DH_OK; } st_h = hs[8];
+	expect("the new channels all still work", bad, 0); expect("no channel was lost to an old close", wait_stat("chans", base + 5), base + 5);
+	// 4: an open that runs into its limit while the provider is busy: its channel is destroyed when the answer arrives
+	call_req(); B.open.body.stall_ms = 900; t = now_ms(); int32_t st = dh_call_open(c, &B.h, sizeof(tk_open_rep), TK_OPEN_REP_DESC, &m, 300, TK_BASE + TK_DESTROY, sizeof(tk_destroy));
+	expect("a slow open: DH_E_TIMEOUT", st, DH_E_TIMEOUT); expect("a slow open: its reply port is kept", dh_test_kept(c, 1), 1);
+	usleep(1300000); int okc = -1; for (int i = 0; i < 40 && okc; i++) { okc = ctl_ms(c, 2000); if (okc) usleep(50000); }
+	expect("after it: the calls work", okc, 0); expect("the late channel was destroyed by the client", wait_stat("chans", base + 5), base + 5); expect("and nothing is kept any more", dh_test_kept(c, 1), 0);
+	for (int i = 0; i < 3; i++) sc_close(c, n[i]); sc_close(c, fresh); sc_close(c, hs[8]); expect("all closed", wait_stat("chans", base), base);
+	expect("references (drift)", my_refs() - before, 0);
+}
+
 int main(int argc, char **argv)
 {
 	if (argc == 4 && !strcmp(argv[1], "--die")) return die_main(argv[2], (uint32_t)atoi(argv[3]));
@@ -1179,7 +1219,7 @@ int main(int argc, char **argv)
 	for (int i = 0; i < 20 && strcmp(mode, "last"); i++) { conn_t c = dial(); destroy(c.conn, open1(c.conn, 0)); hangup(&c); } // warm-up
 	if (!strcmp(mode, "core")) { t_flags("a --test", DH_MODE_TEST | DH_MODE_OFFSCREEN); t_basic(); t_late(); t_undelivered(); t_rights(); t_plain_reply(); t_odd(); t_pinned(); t_teardown(); }
 	else if (!strcmp(mode, "caps")) t_caps(); else if (!strcmp(mode, "mem")) t_mem(); else if (!strcmp(mode, "call")) t_call(pv); else if (!strcmp(mode, "last")) t_last(); else if (!strcmp(mode, "disc")) t_disc(); else if (!strcmp(mode, "find")) t_find(1); else if (!strcmp(mode, "proc")) t_proc(); else if (!strcmp(mode, "procq")) t_procq();
-	else if (!strcmp(mode, "stall")) t_stall(pv, 0); else if (!strcmp(mode, "stalldead")) t_stall(pv, 1); else if (!strcmp(mode, "plain")) { t_flags("a plain", 0); t_find(0); t_plain_proc(); } else if (!strcmp(mode, "offscreen")) t_flags("an --offscreen", DH_MODE_OFFSCREEN); else return on_kill(0), 2;
+	else if (!strcmp(mode, "stall")) t_stall(pv, 0); else if (!strcmp(mode, "stalldead")) t_stall(pv, 1); else if (!strcmp(mode, "stallclose")) t_stallclose(pv); else if (!strcmp(mode, "plain")) { t_flags("a plain", 0); t_find(0); t_plain_proc(); } else if (!strcmp(mode, "offscreen")) t_flags("an --offscreen", DH_MODE_OFFSCREEN); else return on_kill(0), 2;
 	if (prov > 0) { int st = 0, alive = waitpid(prov, &st, WNOHANG) == 0; if (alive) { kill(prov, SIGKILL); waitpid(prov, &st, 0); } prov = 0; expect("the provider lived through everything", alive, 1); }
 	printf("CASES %d fails=%d\n", ncases, fails);
 	return fails != 0;

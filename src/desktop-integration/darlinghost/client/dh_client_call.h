@@ -42,6 +42,21 @@ DH_HIDDEN int32_t dh_call_ms(uint32_t conn, mach_msg_header_t *q, uint32_t size,
 // says that the provider answers again.
 DH_HIDDEN uint32_t dh_conn_recoveries(uint32_t conn);
 
+// A request that CREATES something (an open): like dh_call_ms, and when it runs into its limit after it was sent, the reply port is KEPT (at most 8 per connection; a ninth gives up the
+// oldest, which ends with the connection as before). Every later call on the connection, and dh_conn_recoveries, first looks there without waiting: a reply that arrives with a channel
+// is answered by the client itself with a DESTROY (no reply right), and its rights are released, so the channel of a request that got DH_E_TIMEOUT is never left to nobody. The open's
+// reply must carry, after its n_desc descriptors, the status and the handle (every kind's does: the core writes them); the kind's DESTROY must be the header, the handle and zeros,
+// destroy_size bytes in all (28 to 64, a multiple of 4), with id destroy_id. A request is never sent twice: a program that wants a channel after a timeout opens a new one.
+DH_HIDDEN int32_t dh_call_open(uint32_t conn, mach_msg_header_t *q, uint32_t size, uint32_t n_desc, dh_reply_buf *m, uint32_t ms, int32_t destroy_id, uint32_t destroy_size);
+// A CLOSE (the kind's DESTROY, at most 64 bytes, no descriptors; the kind fills the header's id and size, and the handle). Not marked: the normal call with ms, its result, except that
+// DH_E_TIMEOUT is DH_OK (it was sent and nothing more is needed). Marked: sent AT ONCE with no reply right and no waiting; it lies in the provider's queue (which holds 5 messages
+// per connection, the kernel's default) and runs after the recovery, in order, also if the program never makes another call; DH_OK. Only when that queue is full is it kept in the
+// connection (at most 32), and goes out first at the next call on the connection or dh_conn_recoveries that finds the queue with room; DH_E_LIMIT if even that is full. So the caller
+// drops its own record of the channel before or after the call and need not wait for anything. The provider never gives a handle out twice, so a close that comes twice (kept and sent,
+// or sent and kept) meets DH_E_HANDLE (which nobody sees: there is no reply) and never a newer channel. The order to later opens holds: kept closes are sent before any new request.
+// The provider dead: DH_E_PROVIDER_GONE, as for a call.
+DH_HIDDEN int32_t dh_call_close(uint32_t conn, mach_msg_header_t *q, uint32_t size, uint32_t n_desc, dh_reply_buf *m, uint32_t ms);
+
 // fork. A child has its parent's tables but none of its rights or mappings. Every entry point of the client files calls dh_fork_check BEFORE it takes any lock
 // (dh_client.c, dh_client_chan.c do; a kind's file that has locks of its own registers a reset with dh_fork_hook and its entry points reach dh_conn_check first). The first call
 // of a process only claims it (owner = its pid, nothing is reset, no hook runs: there is no parent's state). In a later process (another pid, a child of a fork) exactly one thread

@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
-# Red proofs for the stall cases of channel_test.c (modes stall and stalldead, a provider stopped with SIGSTOP by its pid): each mutant plants one defect in a scratch copy
-# of the tree, builds the host library, the test provider and channel_test there, and the two modes must then not be green. Usage: mutate_stall.sh [NAME...]
+# Red proofs for the stall cases of channel_test.c (modes stall, stalldead and stallclose, a provider stopped with SIGSTOP by its pid): each mutant plants one defect in a scratch copy
+# of the tree, builds the host library, the test provider and channel_test there, and the three modes must then not be green. Usage: mutate_stall.sh [NAME...]
 # "red NAME" when caught, "GREEN NAME" when not, "BROKEN NAME" when the mutant does not build or changes nothing. Exits 1 unless every mutant ran and is red.
 set -uo pipefail
 D="$(cd "$(dirname "$0")/.." && pwd)"; REPO="$(cd "$D/../../.." && pwd)"; . "$REPO/src/startup/mldr/macos/host/host_arch.sh"; ARCH=$HOST_ARCH
@@ -13,7 +13,7 @@ run_tree() { # TREE: builds and runs both modes; prints the lines that are not o
 	clang "${CF[@]}" -DDH_TEST_KIND -Dmach_msg=dh_test_mach_msg -c "$X/provider/dh_provider.c" -o "$O/p.o" > "$O/b2" 2>&1 &&
 		clang "${CF[@]}" "$O/p.o" "$X/provider/dh_bootstrap_raw.c" "$X/tests/test_kind.c" "$X/tests/region_kind.c" "$X/provider/dh_region.c" -o "$O/prov" >> "$O/b2" 2>&1 || { echo "BUILD provider"; return; }
 	clang "${CF[@]}" "$X/tests/channel_test.c" "$O/hl/libdarlinghost_host.a" "$M"/{machsrv,xpc_lookup,xpc_dict,proxy}.c -o "$O/ct" > "$O/b3" 2>&1 || { echo "BUILD test"; return; }
-	local m; for m in stall stalldead; do
+	local m; for m in stall stalldead stallclose; do
 		perl -e 'alarm 120; exec @ARGV' "$O/ct" "$O/prov" "$O/$m.log" $m 10 > "$O/out-$m" 2>&1
 		grep -q '^CASES' "$O/out-$m" || echo "FAIL $m: ended early"; grep '^FAIL' "$O/out-$m"
 	done
@@ -39,5 +39,11 @@ mut no-fast-fail client/dh_client.c 's/s->stalled ? DH_E_TIMEOUT : DH_OK;/DH_OK;
 mut fork-keeps-the-mark client/dh_client.c 's/tab\[i\] = (struct slot){ .gen = g };/tab[i] = (struct slot){ .gen = g, .state = tab[i].state, .port = tab[i].port, .pidversion = tab[i].pidversion, .stalled = tab[i].stalled };/'
 mut core-does-not-answer-the-ping provider/dh_provider.c 's/if (h->msgh_id == DH_MSG_CONN_PING \&\& MACH_MSGH_BITS_REMOTE(h->msgh_bits) == MACH_MSG_TYPE_PORT_SEND_ONCE)/if (0)/'
 mut disconnect-keeps-the-probe client/dh_client.c 's/^	drop_recv(probe);$//'
+mut handle-given-out-again provider/dh_channel.c 's/\.handle = next_handle++/.handle = DH_FIRST_HANDLE + ((next_handle++ - DH_FIRST_HANDLE) % 4)/'
+mut close-not-sent-while-marked client/dh_client.c 's/kern_return_t kr = send_bytes(s, q, size); int32_t r = DH_OK;/kern_return_t kr = 0; int32_t r = DH_OK;/'
+mut close-never-kept client/dh_client.c 's/if (kr == MACH_SEND_TIMED_OUT) { if (s->nkept < KEPT_MAX) {/if (kr == MACH_SEND_TIMED_OUT) { if (0) {/'
+mut kept-close-not-sent client/dh_client.c 's/if (s->nkept \&\& !s->stalled \&\& !s->dead) kept_flush(s);//'
+mut late-port-not-kept client/dh_client.c 's/if (keep != MACH_PORT_NULL) keep_late(conn, keep, open_id, n_desc, oi);/drop_recv(keep);/'
+mut late-channel-not-destroyed client/dh_client.c 's/if (ok \&\& !st \&\& handle) {/if (0) {/'
 [ -z "$ONLY" ] && echo "mutants run: $ran"
 exit $((bad != 0))
