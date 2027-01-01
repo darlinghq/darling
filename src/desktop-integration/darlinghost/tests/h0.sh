@@ -8,7 +8,7 @@
 #   DH_TEST_LIBSYSTEM  the private libSystem.B.dylib (default build-macos/libsystem/libSystem.B.dylib)
 # Each run builds into a fresh build-macos/darlinghost/run-* directory; old ones are left alone.
 set -uo pipefail
-EXPECT_COMMON=219 # provider 97, dh-run 20, bootstrap 65, host-side 37; the native guest section adds the rest: 279 cases run with the log queue, 273 without it
+EXPECT_COMMON=219 # provider 97, dh-run 20, bootstrap 65, host-side 37; the native guest section adds the rest: 282 cases run with the log queue (279 and the 3 audio rows with good arguments, by reading), 276 without it
 D="$(cd "$(dirname "$0")/.." && pwd)"; REPO="$(cd "$D/../../.." && pwd)"; MLDR="$REPO/src/startup/mldr/macos"; LS="$MLDR/libsystem"; MS="$MLDR/machsrv"
 . "$MLDR/host/host_arch.sh"
 ARCH=$HOST_ARCH; BATCH=1000; SAN=()
@@ -167,7 +167,7 @@ arm64)
 *) echo "n/a on $ARCH: native arm64 guests need an arm64 host (no emulated arm64 core yet)" ;;
 esac
 if [ ${#SAN[@]} -gt 0 ]; then check "asan: no report in any provider, dh-run, host-client or guest log" "$(cat "$RUN"/provider-*.log "$RUN"/err-* "$RUN"/host-*.log "$RUN"/guest.log 2> /dev/null | grep -c AddressSanitizer)" 0; fi
-case "$ARCH" in arm64) want=$((EXPECT_COMMON + 60)) ;; *) want=$EXPECT_COMMON ;; esac
+case "$ARCH" in arm64) want=$((EXPECT_COMMON + 63)) ;; *) want=$EXPECT_COMMON ;; esac
 [ ${#SAN[@]} -gt 0 ] && want=$((want + 1))
 echo "== $n cases run (expected $want), $bad failed"
 [ "$n" -eq "$want" ] || { echo "FAIL case count: ran $n, expected $want"; bad=$((bad + 1)); }

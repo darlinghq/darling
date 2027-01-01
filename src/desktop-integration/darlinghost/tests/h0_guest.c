@@ -48,7 +48,7 @@ static long wrong(uint32_t c, const void *buf, uint32_t n, int32_t plain, int32_
 	calls(c, buf, n, r);
 	for (int i = 0; i < NCALL; i++) {
 		// The audio calls (10 to 14, and dh_audio_get_device, 22) are real: with the zero arguments of this sweep the arguments fail first (DH_E_INVAL), and dh_audio_close, which has none, finds no
-		// channel 0 (DH_E_HANDLE, on a stale connection too). The provider here has no audio kind; what the audio kind does is proven by tests/audio_channel.sh.
+		// channel 0 (DH_E_HANDLE, on a stale connection too). Good arguments, so that the rule of the handle shows, are the rows after the sweep (the provider of h0 has the audio kind); what the kind does is proven by tests/audio_channel.sh.
 		int32_t want = (i >= 10 && i <= 13) || i == 22 ? DH_E_INVAL : i == 14 ? DH_E_HANDLE : isbuf[i] ? withbuf : plain;
 		if (r[i] != want && !bad++) dprintf(1, "  call %d gave %d, want %d\n", i, r[i], want);
 	}
@@ -73,12 +73,24 @@ int main(void)
 	check("every channel call gives DH_E_UNSUPPORTED (misses)", wrong(c, buf, 16, DH_E_UNSUPPORTED, DH_E_UNSUPPORTED), 0);
 	check("NULL buffer with a size gives DH_E_INVAL on the buffer calls (misses)", wrong(c, 0, 16, DH_E_UNSUPPORTED, DH_E_INVAL), 0);
 	check("NULL buffer with size 0 is accepted (misses)", wrong(c, 0, 0, DH_E_UNSUPPORTED, DH_E_UNSUPPORTED), 0);
+	{ // the audio calls with good arguments: an unknown channel of a live connection, and a stale connection (the rule of the handle comes first, also for open and get_device)
+		uint32_t f = 7, n = 7, och = 9; static float fb[64]; dh_audio_clock_t ck; dh_audio_device_info di; dh_audio_desc ad = { .channels = 2, .format = DH_AFMT_S16LE, .ring_frames = 1024 };
+		check("audio, good arguments, unknown channel 5 of a live connection: write, clock, read and close are DH_E_HANDLE and write says nothing was written", (dh_audio_write(c, 5, fb, 16, 0, &f) != DH_E_HANDLE) + (f != 0) + (dh_audio_clock(c, 5, &ck) != DH_E_HANDLE) + (dh_audio_read_offscreen(c, 5, fb, 16, &n) != DH_E_HANDLE) + (dh_audio_close(c, 5) != DH_E_HANDLE), 0);
+		int32_t gd = dh_audio_get_device(c, &di);
+		check("audio: dh_audio_get_device on a live connection answers (DH_OK, or DH_E_PROVIDER without a device)", gd == DH_OK || gd == DH_E_PROVIDER, 1);
+		(void)ad; (void)och;
+	}
 	dh_rect rc[17] = { { 0 } }; check("dh_present rects: NULL with 1 or 17 is INVAL, 16 is the stub, 17 is LIMIT, 0 needs no array (misses)", (dh_present(c, 0, 0, buf, 16, 0, 1) != DH_E_INVAL) + (dh_present(c, 0, 0, buf, 16, 0, 17) != DH_E_INVAL) + (dh_present(c, 0, 0, buf, 16, rc, 16) != DH_E_UNSUPPORTED) + (dh_present(c, 0, 0, buf, 16, rc, 17) != DH_E_LIMIT) + (dh_present(c, 0, 0, buf, 16, 0, 0) != DH_E_UNSUPPORTED), 0);
 	check("unknown flag bit", dh_connect(DH_API_VERSION, 0x80, &u, &v, &m), DH_E_INVAL);
 	check("NULL conn, version and mode", dh_connect(DH_API_VERSION, 0, 0, &v, &m) + dh_connect(DH_API_VERSION, 0, &u, 0, &m) + dh_connect(DH_API_VERSION, 0, &u, &v, 0), 3 * DH_E_INVAL);
 	check("api major mismatch", dh_connect(5u << 16, 0, &u, &v, &m), DH_E_VERSION); check("other handle is stale", dh_window_create(c + 1, 0, &u), DH_E_HANDLE);
 	check("disconnect", dh_disconnect(c), DH_OK); check("disconnect again", dh_disconnect(c), DH_E_HANDLE);
 	check("every channel call on the stale handle gives DH_E_HANDLE (misses)", wrong(c, buf, 16, DH_E_HANDLE, DH_E_HANDLE), 0);
+	{
+		uint32_t f = 7, n = 7, och = 9; static float fb[64]; dh_audio_clock_t ck; dh_audio_device_info di; dh_audio_desc ad = { .channels = 2, .format = DH_AFMT_S16LE, .ring_frames = 1024 };
+		check("audio, good arguments, on the stale handle: open, write, clock, read, close and get_device are all DH_E_HANDLE", (dh_audio_open(c, &ad, &och) != DH_E_HANDLE) + (dh_audio_write(c, 5, fb, 16, 0, &f) != DH_E_HANDLE) + (dh_audio_clock(c, 5, &ck) != DH_E_HANDLE)
+		       + (dh_audio_read_offscreen(c, 5, fb, 16, &n) != DH_E_HANDLE) + (dh_audio_close(c, 5) != DH_E_HANDLE) + (dh_audio_get_device(c, &di) != DH_E_HANDLE), 0);
+	}
 	check("dh_doorbell_port, dh_map, dh_sync and dh_unmap on the stale handle give DH_E_HANDLE", (dh_doorbell_port(c, 0, &u) != DH_E_HANDLE) + (dh_map(c, 5, 1, DH_MAP_READ, &u, &v, &m) != DH_E_HANDLE) + (dh_sync(c, 5, 1, DH_SYNC_TO_PROVIDER, 0, 0) != DH_E_HANDLE) + (dh_unmap(c, 5, 1) != DH_E_HANDLE), 0);
 	check("garbage handle", dh_disconnect(0xdeadbeef), DH_E_HANDLE);
 	check("reconnect gives a new handle", dh_connect(DH_API_VERSION, 0, &c2, &v, &m) + (c2 == c), DH_OK);
