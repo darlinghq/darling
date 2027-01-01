@@ -318,6 +318,12 @@ static void new_host_at(struct cfm_host *h, uintptr_t hint)
 	h->open_resource_file = fake_open_rsrc; h->open_system_resources = NULL;  /* these tests run the launcher without System resources */ h->find_routine = fake_find_routine;
 	CHECK("arena maps in 32-bit guest memory", h->map(h->ctx, ARENA_BYTES, &cc.arena, &addr));
 }
+/* a host whose memory cannot give a big block: the zone of a large partition has no place */
+static int (*big_map_real)(void *ctx, uint32_t length, uint8_t **host, uint32_t *address);
+static int no_big_map(void *ctx, uint32_t length, uint8_t **host, uint32_t *address)
+{
+	return length > 0x10000000u ? 0 : big_map_real(ctx, length, host, address);
+}
 static void new_host(struct cfm_host *h) { static uintptr_t next = HIGH_HINT; new_host_at(h, next); next += HINT_STEP; }
 
 /* The window's maps by number, from the one after the arena; map number map_high goes to 16 MiB, where a 68000 cannot reach it */
@@ -632,7 +638,19 @@ static void check_edges(const char *app, const uint8_t *m1_rsrc, size_t m1_len)
 	}, 2));
 	new_host_at(&h, 0xA0000000u);
 	CHECK("a SIZE preferred size that wraps ApplZone + partition past 4 GiB fails loudly",
-		run_main(p1, &h) == 1 && said("wraps the 32-bit guest"));
+		run_main(p1, &h) == 1 && said(windowed ? "the host could not map" : "wraps the 32-bit guest"));
+	/* no room for the zone of a program in a window: Carbon's heap would hold handles the program cannot read, so the launch is refused */
+	build_size(bad_size, 0x0080, 0x30000000u, 0x1000u);
+	overwrite_file(p2, aux, make_rsrc(aux, (const struct ritem[]){
+		{ CLASSIC_RES_CODE, 0, code0, sizeof code0 }, { CLASSIC_RES_SIZE, -1, bad_size, sizeof bad_size },
+	}, 2));
+	new_host(&h);
+	if (windowed) {
+		big_map_real = h.map;
+		h.map = no_big_map;
+		CHECK("over a base a zone that cannot be placed fails the launch, with no fall back to Carbon's heap",
+			run_main(p1, &h) == 1 && said("; a program in a window needs a zone"));
+	}
 	(void)app;
 }
 

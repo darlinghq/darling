@@ -784,6 +784,16 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 			res_guard_restore(&guard, 1);
 			return fail(&io, e.message[0] ? e.message : "the application zone does not fit below 16 MiB");
 		}
+		/* over a base the records, handles and code that 68k code reads are guest memory (cg_handle_data): Carbon's heap has none of it */
+		if (!zoned && l->env.base != NULL) {
+			char why[512];
+
+			classic_launch_free(l);
+			res_guard_restore(&guard, 1);
+			snprintf(why, sizeof why, "%s; a program in a window needs a zone",
+				e.message[0] ? e.message : "the zone of the application's memory cannot be placed below 2 GiB");
+			return fail(&io, why);
+		}
 		if (!zoned && classic_mem_init(&l->mem, &l->carbon.carbon, &l->env, &l->lm, l->img.partition_size, &e)) {
 			classic_launch_free(l);
 			res_guard_restore(&guard, 1);

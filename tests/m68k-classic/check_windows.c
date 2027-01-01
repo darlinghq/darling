@@ -2157,6 +2157,7 @@ int main(void)
 			wdef_env.base = &some_base;
 			CHECK("resource code: a base and a zone: the zone's copy", classic_code_from_zone(&wdef_env));
 			fake_zone = 0;
+			/* the launch refuses a program in a window that has no zone (classic_launch.c); this is only what the helper answers */
 			CHECK("resource code: a base and no zone: Darling's handle", !classic_code_from_zone(&wdef_env));
 			wdef_env.addr_mask = 0x00FFFFFFu;
 			CHECK("resource code: 24-bit addressing: the zone's copy", classic_code_from_zone(&wdef_env));
