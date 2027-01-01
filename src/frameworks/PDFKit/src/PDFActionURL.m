@@ -18,28 +18,44 @@
 */
 
 #import <PDFKit/PDFActionURL.h>
-#import <darling-stub-forwarding.h>
 
 @implementation PDFActionURL
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+- (instancetype)initWithURL:(NSURL *)url
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    if ((self = [super init]))
+        _url = [url copy];
+    return self;
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation
+- (void)dealloc
 {
-    DarlingStubForwardInvocation(self, anInvocation);
+    [_url release];
+    [super dealloc];
 }
 
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+- (NSURL *)URL
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    return _url;
 }
 
-+ (void)forwardInvocation:(NSInvocation *)anInvocation
+- (void)setURL:(NSURL *)url
 {
-    DarlingStubForwardInvocation(self, anInvocation);
+    NSURL *copy = [url copy];
+    [_url release];
+    _url = copy;
+}
+
+- (NSString *)type
+{
+    return @"URI";
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+    PDFActionURL *copy = [super copyWithZone: zone];
+    [copy setURL: _url];
+    return copy;
 }
 
 @end

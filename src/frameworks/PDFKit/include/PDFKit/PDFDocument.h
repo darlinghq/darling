@@ -21,7 +21,7 @@
 #import <Foundation/Foundation.h>
 #import <CoreGraphics/CoreGraphics.h>
 
-@class PDFDocumentReader, PDFPage, PDFSelection;
+@class PDFDocumentReader, PDFOutline, PDFPage, PDFSelection;
 
 typedef NSString *PDFDocumentAttribute;
 typedef NSString *PDFDocumentWriteOption;
@@ -151,6 +151,16 @@ typedef NS_OPTIONS(NSUInteger, PDFAccessPermissions) {
 - (void)beginFindStrings:(NSArray<NSString *> *)strings withOptions:(NSStringCompareOptions)options;
 - (void)cancelFindString;
 @property (nonatomic, readonly) BOOL isFinding;
+@end
+
+// In a category, so that no storage is synthesized; see PDFDocumentOutline.m.
+@interface PDFDocument (Outline)
+// The root of the table of contents, read from the file; nil without one and while locked.
+@property (nonatomic, retain, nullable) PDFOutline *outlineRoot;
+@end
+
+@interface PDFDocument (OutlineItem)
+- (nullable PDFOutline *)outlineItemForSelection:(PDFSelection *)selection;
 @end
 
 NS_ASSUME_NONNULL_END

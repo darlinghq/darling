@@ -28,6 +28,8 @@ add_framework(PDFKit
         src/PDFDocument.m
         src/PDFDocumentPermissions.m
         src/PDFDocumentFind.m
+        src/PDFDocumentOutline.m
+        src/PDFDocumentOutlineItem.m
         src/SelectionRectInfo.m
         src/PDFPageLayerEffectPrivate.m
         src/PDFSelectionLayer.m
