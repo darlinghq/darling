@@ -124,3 +124,47 @@ static NSArray *smartMailboxes;
 // There is no VIP store, so there are no VIP mailboxes.
 - (NSArray *)VIPSendersMailboxes { LOG_STUB_ONCE(); return @[]; }
 @end
+
+// A number that a caller set earlier; 0 before that.
+static NSInteger numberFor(id object, SEL key) { return [objc_getAssociatedObject(object, key) integerValue]; }
+static void setNumber(id object, SEL key, NSInteger value) { objc_setAssociatedObject(object, key, @(value), OBJC_ASSOCIATION_RETAIN); }
+
+// These only keep what the caller sets: nothing here searches or sorts messages yet.
+@implementation MFMessageCriterion (Library)
+- (NSInteger)criterionType { return numberFor(self, @selector(criterionType)); }
+- (void)setCriterionType:(NSInteger)type { setNumber(self, @selector(criterionType), type); }
+- (NSInteger)qualifier { return numberFor(self, @selector(qualifier)); }
+- (void)setQualifier:(NSInteger)qualifier { setNumber(self, @selector(qualifier), qualifier); }
+- (NSInteger)specialMailboxTypeCode { return numberFor(self, @selector(specialMailboxTypeCode)); }
+- (void)setSpecialMailboxTypeCode:(NSInteger)code { setNumber(self, @selector(specialMailboxTypeCode), code); }
+@end
+
+@implementation MFMessageSortingInformation (Library)
+- (id)sortValues { return objc_getAssociatedObject(self, @selector(sortValues)); }
+- (void)setSortValues:(id)values { objc_setAssociatedObject(self, @selector(sortValues), values, OBJC_ASSOCIATION_RETAIN); }
+- (BOOL)skipAutomaticSecondarySort { return numberFor(self, @selector(skipAutomaticSecondarySort)) != 0; }
+- (void)setSkipAutomaticSecondarySort:(BOOL)skip { setNumber(self, @selector(skipAutomaticSecondarySort), skip); }
+@end
+
+@implementation MFMessageSortingValue (Library)
++ (id)copySortDataForMessages:(id)messages sortOrders:(id)sortOrders includeDataForAutomaticSecondarySort:(BOOL)include withDelegate:(id)delegate
+{
+	(void)messages;
+	(void)sortOrders;
+	(void)include;
+	(void)delegate;
+	LOG_STUB_ONCE();
+	return nil;
+}
+@end
+
+@implementation MFMessageThread (Library)
+// Threads are not expanded: every element is returned as it is.
++ (NSArray *)messagesByExpandingThreads:(id<NSFastEnumeration>)messages
+{
+	LOG_STUB_ONCE();
+	NSMutableArray *result = [NSMutableArray array];
+	for (id message in messages) [result addObject:message];
+	return result;
+}
+@end

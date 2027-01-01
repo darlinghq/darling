@@ -72,11 +72,37 @@ static void check_mailboxes(void)
 	expect([vips isKindOfClass:[NSArray class]] && vips.count == 0);
 }
 
+static void check_criteria_and_sorting(void)
+{
+	MFMessageCriterion *criterion = [[[MFMessageCriterion alloc] init] autorelease];
+	expect(has(criterion, @selector(setCriterionType:)) && has(criterion, @selector(setQualifier:)) && has(criterion, @selector(setSpecialMailboxTypeCode:)));
+	expect([criterion criterionType] == 0 && [criterion qualifier] == 0 && [criterion specialMailboxTypeCode] == 0);
+	[criterion setCriterionType:3];
+	[criterion setQualifier:5];
+	[criterion setSpecialMailboxTypeCode:7];
+	expect([criterion criterionType] == 3 && [criterion qualifier] == 5 && [criterion specialMailboxTypeCode] == 7);
+
+	MFMessageSortingInformation *information = [[[MFMessageSortingInformation alloc] init] autorelease];
+	expect(has(information, @selector(setSortValues:)) && has(information, @selector(setSkipAutomaticSecondarySort:)));
+	expect([information sortValues] == nil && ![information skipAutomaticSecondarySort]);
+	NSArray *values = @[@"a"];
+	[information setSortValues:values];
+	[information setSkipAutomaticSecondarySort:YES];
+	expect([information sortValues] == values && [information skipAutomaticSecondarySort]);
+
+	Class value = [MFMessageSortingValue class];
+	expect(has(value, @selector(copySortDataForMessages:sortOrders:includeDataForAutomaticSecondarySort:withDelegate:)));
+	expect([MFMessageSortingValue copySortDataForMessages:@[] sortOrders:@[] includeDataForAutomaticSecondarySort:NO withDelegate:nil] == nil);
+	NSArray *expanded = [MFMessageThread messagesByExpandingThreads:values];
+	expect([expanded isEqual:values]);
+}
+
 int main(void)
 {
 	@autoreleasepool {
 		check_library();
 		check_mailboxes();
+		check_criteria_and_sorting();
 	}
 	if (failures) { fprintf(stderr, "FAIL mail_mailbox_library: %d\n", failures); return 1; }
 	printf("PASS: mail_mailbox_library\n");

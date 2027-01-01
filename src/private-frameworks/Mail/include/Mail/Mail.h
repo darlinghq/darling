@@ -453,4 +453,28 @@ MAIL_EXPORT @interface MFLibraryIMAPStore : MFRemoteStore @end
 - (NSArray *)VIPSendersMailboxes;
 @end
 
+@interface MFMessageCriterion (Library)
+- (NSInteger)criterionType;
+- (void)setCriterionType:(NSInteger)type;
+- (NSInteger)qualifier;
+- (void)setQualifier:(NSInteger)qualifier;
+- (NSInteger)specialMailboxTypeCode;
+- (void)setSpecialMailboxTypeCode:(NSInteger)code;
+@end
+
+@interface MFMessageSortingInformation (Library)
+- (id)sortValues;
+- (void)setSortValues:(id)values;
+- (BOOL)skipAutomaticSecondarySort;
+- (void)setSkipAutomaticSecondarySort:(BOOL)skip;
+@end
+
+@interface MFMessageSortingValue (Library)
++ (id)copySortDataForMessages:(id)messages sortOrders:(id)sortOrders includeDataForAutomaticSecondarySort:(BOOL)include withDelegate:(id)delegate;
+@end
+
+@interface MFMessageThread (Library)
++ (NSArray *)messagesByExpandingThreads:(id<NSFastEnumeration>)messages;
+@end
+
 #endif
