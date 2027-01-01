@@ -21,6 +21,7 @@ PROBES = [ # text, replacement, the row that must fail
     (" (syscall-number SYS_posix_spawn)", "", "FAIL: a child's own session: refused"),
     (" ipc-sysv*", "", "FAIL: SysV memory: refused"),
     ("(syscall-number SYS_setsid) ", "", "FAIL: leave the session: refused with it"),
+    ('(allow file-read-metadata (literal "/dev/fd"))', "", "FAIL: x86_64 still reads a file in its own root"), # needs --emulators
     ("(deny signal)", "", "FAIL: signal: refused with it"),
     ("(deny network*)", "#f", "FAIL: network: refused with it"),
 ]

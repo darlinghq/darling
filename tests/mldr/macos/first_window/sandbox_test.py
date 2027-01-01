@@ -70,6 +70,8 @@ def main():
         if a.emulators:
             build("escape.c", R + "/app/escape64", "-target", "x86_64-apple-macos10.13", "-DSTATIC", "-static", "-Wl,-e,_start")
             for t, line in (("r", "read"), ("s", "stat"), ("m", "make"), ("d", "delete"), ("k", "signal")): both("x86_64 " + line, t, line, engines=a.emulators, prog="escape64", opts=())
+            q = guest(True, "r", engines=a.emulators, prog="escape64", opts=(), read=R + "/app/escape64")
+            row("read: REACHED" in q, "x86_64 still reads a file in its own root", q)
         # a terminal: the child leads the session, so that the terminal outlives the guest
         for wall in (False, True):
             sys.stdout.flush(); m, s = pty.openpty(); t = termios.tcgetattr(s); t[3] &= ~(termios.ICANON | termios.ECHO); termios.tcsetattr(s, termios.TCSANOW, t)

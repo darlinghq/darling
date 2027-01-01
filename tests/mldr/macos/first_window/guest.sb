@@ -20,6 +20,8 @@
 ;; of the devices only these: a terminal would take key strokes from the guest (TIOCSTI) and give them to the shell outside
 (allow file-read* file-write-data file-ioctl (literal "/dev/null") (literal "/dev/zero") (literal "/dev/dtracehelper"))
 (allow file-read* (literal "/dev/random") (literal "/dev/urandom"))
+;; the engines of emulated guests refuse every path that leads to /dev/fd, and for that they ask which folder it is; only its metadata
+(allow file-read-metadata (literal "/dev/fd"))
 ;; the folders above them, each by its name only: realpath asks for their metadata, never for their content
 (allow file-read-metadata (path-ancestors (param "ROOT")) (path-ancestors (param "HOMEDIR")) (path-ancestors (param "TMP"))
 	(path-ancestors (param "ENG")) (path-ancestors (param "DMAC")))
