@@ -53,10 +53,20 @@ extern void libsystem_unlock(volatile unsigned *);
 #define asctime(t) ((void)(t), (char *)0)
 
 #ifdef __ppc__
-// One thread and no libsystem_pthread.c: once is a flag, and the unexported users of keys get none.
+// No libsystem_pthread.c here. Once is safe for threads: 1 while fn runs, 2 after it, and a second caller waits. The other
+// locks of this file are libsystem_st.c's, which do nothing: give ppc real ones before it gets pthreads. Keys give nothing,
+// so the unexported users of them return NULL.
 static inline int ls_tz_once(pthread_once_t *o, void (*fn)(void))
 {
-	if (!o->__state) { o->__state = 1; fn(); }
+	volatile unsigned *state = &o->__state;
+	if (__sync_bool_compare_and_swap(state, 0, 1)) {
+		fn();
+		__sync_synchronize();
+		*state = 2;
+	} else {
+		while (*state != 2) sched_yield();
+	}
+	__sync_synchronize();
 	return 0;
 }
 #define pthread_once ls_tz_once
