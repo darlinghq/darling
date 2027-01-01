@@ -39,6 +39,11 @@ int main(void)
 
 		NSDictionary *none = [abView viewsByIdentifierInViewHierarchy: nil];
 		CHECK(none != nil && none.count == 0);
+
+		// Any other message still gets the stub's nil.
+		SEL unknown = NSSelectorFromString(@"abvUnknownMessage");
+		CHECK([abView performSelector: unknown] == nil);
+		CHECK([[[abView new] autorelease] performSelector: unknown] == nil);
 	}
 	puts(failures ? "FAILED" : "PASS");
 	return failures != 0;

@@ -33,6 +33,26 @@ static void ABViewAddViewsByIdentifier(NSView *view, NSMutableDictionary *views)
 
 @implementation ABView
 
+- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+{
+    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+}
+
+- (void)forwardInvocation:(NSInvocation *)anInvocation
+{
+    DarlingStubForwardInvocation(self, anInvocation);
+}
+
++ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+{
+    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+}
+
++ (void)forwardInvocation:(NSInvocation *)anInvocation
+{
+    DarlingStubForwardInvocation(self, anInvocation);
+}
+
 + (NSDictionary *)viewsByIdentifierInViewHierarchy:(NSView *)view
 {
     NSMutableDictionary *views = [NSMutableDictionary dictionary];
