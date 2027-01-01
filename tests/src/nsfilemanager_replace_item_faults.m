@@ -2,7 +2,7 @@
 // of a kept backup, the rename to the hidden backup name together with the swap that undoes the replacement, and
 // lchown. nsfilemanager_replace_item_faults_lib.c, next to this program, is inserted into it to refuse them. A
 // hook that never fired is a failure: the case then proved nothing. Exit 77 means that the group case did not run
-// because the user has no second group.
+// because the user has no usable second group.
 #import <Foundation/Foundation.h>
 #include <dlfcn.h>
 #include <mach-o/dyld.h>
@@ -95,7 +95,7 @@ static void test_backup_rename_refused(BOOL undoFails) {
         EXPECT([location.path isEqualToString:item], "the error says where the original is");
         EXPECT(holds(join(original, @"child"), @"new") && holds(join(item, @"child"), @"old"), "the old content is there");
     } else {
-        EXPECT(location == nil, "no location after an undone replacement");
+        EXPECT(error != nil && location == nil, "an error without a location after an undone replacement");
         EXPECT(holds(join(original, @"child"), @"old") && holds(join(item, @"child"), @"new"), "both are back");
     }
     EXPECT([fm contentsOfDirectoryAtPath:here error:NULL].count == 2, "no other name is left");
@@ -169,7 +169,7 @@ int main(int argc, char** argv) {
         BOOL grouped = test_group_not_kept();
 
         [fm removeItemAtPath:root error:NULL];
-        if (!grouped) printf("group fallback: not run, no second group\n");
+        if (!grouped) printf("group fallback: not run, no usable second group\n");
         printf(failures ? "FAIL\n" : grouped ? "PASS\n" : "NOT RUN IN FULL\n");
         return failures ? 1 : grouped ? 0 : 77;
     }
