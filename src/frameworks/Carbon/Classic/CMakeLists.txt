@@ -485,6 +485,16 @@ target_link_libraries(test_classic_init_handles PRIVATE classic_mem classic_glue
 add_test(NAME classic_init_handles COMMAND test_classic_init_handles)
 set_tests_properties(classic_init_handles PROPERTIES TIMEOUT 120)
 classic_window_test(init_handles)
+# PackBits and UnpackBits of a program with a zone (classic_qd_carbon.c), on the same zone heap.
+add_executable(test_classic_qd_bits ${CLASSIC_TESTS}/check_qd_bits.c ${CLASSIC_TESTS}/toolbox_mocks.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_qd_carbon.c)
+target_compile_definitions(test_classic_qd_bits PRIVATE CLASSIC_LATE_BIND _GNU_SOURCE)
+target_compile_options(test_classic_qd_bits PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_link_options(test_classic_qd_bits PRIVATE -pthread)
+target_include_directories(test_classic_qd_bits PRIVATE ${CLASSIC_TESTS})
+target_link_libraries(test_classic_qd_bits PRIVATE classic_mem classic_glue classic_grafport ${CLASSIC_CFM_LIB})
+add_test(NAME classic_qd_bits COMMAND test_classic_qd_bits)
+set_tests_properties(classic_qd_bits PROPERTIES TIMEOUT 120)
+classic_window_test(qd_bits)
 
 # The classic 68k launcher back end (plan task L5, first half).
 # The host adapter that prepares a CFM-68K container over a classic image (plan task C3).
