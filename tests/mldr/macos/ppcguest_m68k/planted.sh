@@ -18,17 +18,24 @@ run() { cmake --build "$B" --target mldr_proof_native > "$B/planted_build.log" 2
 	"$ROOT/tests/mldr/with_limit.sh" 60 "$B/mldr_proof_native" > "$B/planted_run.log" 2>&1; }
 run; rc=$?
 [ $rc -eq 0 ] || { echo "FAIL: the unplanted proof does not pass (status $rc)"; exit 1; }
-echo "unplanted: PASS ($(shasum -a 256 "$B/mldr_proof_native" | cut -c1-12))"
+BASE_SHA=$(shasum -a 256 "$B/mldr_proof_native" | cut -c1-64)
+echo "unplanted: PASS (sha256 ${BASE_SHA:0:12})"
+seen=""
 for p in "$HERE"/planted/*.patch; do
 	name=$(basename "$p" .patch)
 	cp "$SAVE" "$F"
-	(cd "$HERE" && patch -s -p1 < "$p") || { echo "FAIL: $name does not apply"; bad=1; continue; }
+	(cd "$HERE" && patch -s -p1 --no-backup-if-mismatch < "$p") || { echo "FAIL: $name does not apply"; bad=1; continue; }
 	touch "$F"
 	run; rc=$?
 	cp "$SAVE" "$F"; touch "$F"
 	# the rows that must fail, one per line in NAME.rows (lines with # are comments); the run must fail exactly those rows
 	want=$(grep -v '^#' "${p%.patch}.rows" | LC_ALL=C sort)
 	got=$(grep '^FAIL ' "$B/planted_run.log" | sed 's/^FAIL //' | LC_ALL=C sort)
+	# the binary of each defect differs from the unplanted one and from every other: one that does not is a script failure (not built, or a patch that changes nothing)
+	sha=$(shasum -a 256 "$B/mldr_proof_native" | cut -c1-64)
+	if [ "$rc" != 99 ] && [ "$sha" = "$BASE_SHA" ]; then echo "SCRIPT FAILURE: $name was not built, its binary equals the unplanted one (${sha:0:12})"; bad=1; continue; fi
+	case " $seen " in *" $sha "*) echo "SCRIPT FAILURE: $name has the same binary as an earlier defect (${sha:0:12})"; bad=1; continue ;; esac
+	seen="$seen $sha"
 	case $rc in
 	99) echo "FAIL: $name does not build"; bad=1; continue ;;
 	0) echo "SURVIVED: $name (the proof passed)"; bad=1; continue ;;
@@ -38,9 +45,9 @@ for p in "$HERE"/planted/*.patch; do
 	fi
 	how="caught by a check"; [ $rc -eq 124 ] && how="ended by the time limit"; [ $rc -gt 1 ] && [ $rc -ne 124 ] && how="ended by a crash (status $rc)"
 	if [ "$got" = "$want" ]; then
-		echo "$how: $name, by exactly its $(printf '%s\n' "$want" | wc -l | tr -d ' ') row(s): $(printf '%s' "$want" | head -1 | cut -c1-60)"
+		echo "$how: $name [binary ${sha:0:12}], by exactly its $(printf '%s\n' "$want" | wc -l | tr -d ' ') row(s): $(printf '%s' "$want" | head -1 | cut -c1-60)"
 	else
-		echo "WRONG ROWS: $name ($how)"; echo "  wanted: $(printf '%s | ' $want | head -c 300)"; printf '%s\n' "$got" | sed 's/^/  got: /' | head -12; bad=1
+		echo "WRONG ROWS: $name ($how) [binary ${sha:0:12}]"; echo "  wanted: $(printf '%s | ' $want | head -c 300)"; printf '%s\n' "$got" | sed 's/^/  got: /' | head -12; bad=1
 	fi
 done
 [ $bad -eq 0 ] && echo "PASS planted" || exit 1
