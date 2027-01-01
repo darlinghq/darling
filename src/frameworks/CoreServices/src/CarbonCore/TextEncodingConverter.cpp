@@ -134,22 +134,13 @@ static UConverter* createConverter(TextEncodingBase base, TextEncodingFormat for
 
 			return ucnv_open(enc, &error);
 		}
-		case kTextEncodingMacRoman:
-			return ucnv_open("macintosh", &error);
-		case kTextEncodingISOLatin1:
-			return ucnv_open("ISO-8859-1", &error);
-		case kTextEncodingWindowsLatin1:
-			return ucnv_open("windows-1252", &error);
 		case kTextEncodingISO_2022_JP:
 			return ucnv_open("ISO-2022-JP", &error);
-		case kTextEncodingShiftJIS:
-			return ucnv_open("Shift_JIS", &error);
-		case kTextEncodingEUC_JP:
-			return ucnv_open("EUC-JP", &error);
-		case kTextEncodingUS_ASCII:
-			return ucnv_open("US-ASCII", &error);
 		default:
-			return NULL;
+		{
+			const char* name = tableConverterName(base);
+			return name ? ucnv_open(name, &error) : NULL;
+		}
 	}
 }
 

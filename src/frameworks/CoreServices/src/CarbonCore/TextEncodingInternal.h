@@ -14,4 +14,8 @@ __attribute__((visibility("hidden"))) bool isUnicodeVersionBase(TextEncodingBase
 // for kTextEncodingUnicodeDefault. The Unicode Converter refuses it (the results of CreateTextToUnicodeInfoByEncoding).
 __attribute__((visibility("hidden"))) bool isConverterUnicodeBase(TextEncodingBase base);
 
+// The encodings that the table of the Unicode Converter has, by index, and the names of their ICU converters; NULL when there is none
+__attribute__((visibility("hidden"))) const char* tableConverterName(TextEncodingBase base);
+__attribute__((visibility("hidden"))) const TextEncodingBase* tableEncodingAt(ItemCount index);
+
 #endif

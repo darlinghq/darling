@@ -251,6 +251,8 @@ darling_guest_test(carbon_wait_for_new_event LIBRARIES Carbon)
 darling_guest_test(carbon_tec_unicode_versions LIBRARIES Carbon)
 # The same for the meta-encoding kTextEncodingMacUnicode
 darling_guest_test(carbon_tec_mac_unicode LIBRARIES Carbon)
+# Encodings of Mac scripts other than Roman, and of other systems
+darling_guest_test(carbon_tec_mac_scripts LIBRARIES Carbon)
 if (DARLING_PPC AND TARGET Carbon_ppc)
 	darling_ppc_executable(carbon_tec_mac_unicode
 		SOURCES carbon_tec_mac_unicode.c
