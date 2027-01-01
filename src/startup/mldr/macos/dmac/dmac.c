@@ -132,7 +132,7 @@ static int is_or_holds(const struct stat *dir, const char *path)
 // /System/Volumes/Data/Users/x, joined by a firmlink) and realpath keeps the one it was given, so both are walked.
 static int holds_home(const struct stat *dir, const char *home, char *why, size_t sz)
 {
-	char real[PATH_MAX], bare[PATH_MAX];
+	char real[PATH_MAX], bare[PATH_MAX], abs[PATH_MAX];
 	int r;
 	if (!home || !*home) return 0;
 	if (!realpath(home, real)) {
@@ -140,6 +140,11 @@ static int holds_home(const struct stat *dir, const char *home, char *why, size_
 		return snprintf(why, sz, "cannot resolve the home folder %s: %s", home, strerror(errno)), -1;
 	}
 	if ((r = is_or_holds(dir, real)) != 0) return r == 1 ? 1 : (snprintf(why, sz, "cannot examine a folder of %s: %s", real, strerror(errno)), -1);
+	// the name as given too, made absolute: when the home folder is a link, the folder that holds the link is above it
+	if (home[0] == '/') snprintf(abs, sizeof abs, "%s", home);
+	else if (!getcwd(abs, sizeof abs) || strlen(abs) + strlen(home) + 2 > sizeof abs) return snprintf(why, sz, "cannot make the home folder %s absolute", home), -1;
+	else strcat(strcat(abs, "/"), home);
+	if (strcmp(abs, real) != 0 && (r = is_or_holds(dir, abs)) != 0) return r == 1 ? 1 : (snprintf(why, sz, "cannot examine a folder of %s: %s", abs, strerror(errno)), -1);
 	int fd = open(real, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
 	if (fd < 0) return snprintf(why, sz, "cannot open the home folder %s: %s", real, strerror(errno)), -1;
 #ifdef F_GETPATH_NOFIRMLINK
@@ -177,26 +182,51 @@ static int account_home(char *home, size_t sz)
 	return ERANGE;
 }
 
-// Resolves the --prefix folder GIVEN into REAL, which is what pfx_prepare and the engine get, so a link changed after this
-// check cannot lead elsewhere. Returns 0, or 1 with the reason in msg.
+// 1 when the folder DIR is a direct child of /Users (by identity, so under both names), 0 when it is not or there is no /Users, -1 if
+// that could not be found out.
+static int child_of_users(const char *dir)
+{
+	char up[PATH_MAX];
+	struct stat users, parent;
+	char *slash;
+	if (stat("/Users", &users) != 0) return errno == ENOENT || errno == ENOTDIR ? 0 : -1;
+	snprintf(up, sizeof up, "%s", dir);
+	if (!(slash = strrchr(up, '/'))) return -1;
+	if (slash == up) up[1] = '\0';
+	else *slash = '\0';
+	if (stat(up, &parent) != 0) return -1;
+	return parent.st_dev == users.st_dev && parent.st_ino == users.st_ino;
+}
+
+// Resolves the --prefix folder GIVEN into REAL, which is what pfx_prepare and the engine get. The folders of the path are
+// resolved once here and opened by name again later, so a folder replaced by a link in between is not caught. Returns 0, or 1
+// with the reason in msg.
 static int check_prefix(const char *given, const char *root, char *real, char *msg, size_t sz)
 {
-	char other[PATH_MAX], why[512], acct[PATH_MAX] = "";
+	char other[PATH_MAX], why[512], acct[PATH_MAX] = "", hr[PATH_MAX];
+	const char *home = getenv("HOME");
 	struct stat st;
-	int known;
+	int known, r;
 	// under sudo the account's home is root's and the user's own home would be accepted, to get files of root
-	if (geteuid() == 0) return snprintf(msg, sz, "--prefix is not accepted with an effective uid of 0: the account's home folder could not protect the user's"), 1;
+	if (getuid() == 0 || geteuid() == 0) return snprintf(msg, sz, "--prefix is not accepted with a real or effective uid of 0: the account's home folder could not protect the user's"), 1;
 	if (!realpath(given, real)) return snprintf(msg, sz, "--prefix %s: %s", given, strerror(errno)), 1;
 	if (stat(real, &st) != 0 || !S_ISDIR(st.st_mode)) return snprintf(msg, sz, "--prefix %s is not a folder", real), 1;
 	known = account_home(acct, sizeof acct);
-	for (int k = 0; k < 2; k++) {
-		int r = holds_home(&st, k ? (known == 0 ? acct : NULL) : getenv("HOME"), why, sizeof why);
-		if (r == 1) return snprintf(msg, sz, "--prefix %s is a home folder or holds one; use a folder inside it", real), 1;
+	// /Users and every folder above it is refused whatever is known about the account; then HOME and the account's home
+	const char *homes[3] = { "/Users", home, known == 0 ? acct : NULL };
+	for (int k = 0; k < 3; k++) {
+		r = holds_home(&st, homes[k], why, sizeof why);
+		if (r == 1) return snprintf(msg, sz, k ? "--prefix %s is a home folder or holds one; use a folder inside it" : "--prefix %s is /Users or holds it; use a folder inside a home folder", real), 1;
 		if (r < 0) return snprintf(msg, sz, "--prefix %s: cannot check it against the home folder: %s", real, why), 1;
 	}
-	// Without the account (below machsrv the host's database cannot be asked) only HOME protects the home folder. A prefix that has
-	// all its account files needs no account and was checked at its first start; one that lacks a file cannot be written without it.
+	// Without the account (below machsrv the host's database cannot be asked) only HOME protects the home folder, so it must exist
+	// and have been checked above, and no direct child of /Users can be trusted. A prefix that has all its account files needs no
+	// account; one that lacks a file cannot be written without it.
 	if (known != 0) {
+		if (!home || !*home || !realpath(home, hr))
+			return snprintf(msg, sz, "--prefix %s: no account is known (%s) and HOME is not a folder that exists, so the home folder cannot be checked", real, known > 0 ? strerror(known) : "no usable entry"), 1;
+		if ((r = child_of_users(real)) != 0)
+			return snprintf(msg, sz, r > 0 ? "--prefix %s is a folder directly inside /Users and no account is known to tell whose" : "--prefix %s: cannot tell whether it is directly inside /Users", real), 1;
 		const char *missing = pfx_missing_account_file(real);
 		if (missing) return snprintf(msg, sz, "--prefix %s: the lookup of the account of uid %u %s and the prefix has no %s", real, (unsigned)getuid(), known > 0 ? strerror(known) : "found no usable entry", missing), 1;
 	}

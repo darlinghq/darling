@@ -168,18 +168,20 @@ all run by `ci.sh`.
   DIR; an absolute one always does, except `/dev/null` and the few other devices `libsystem_vchroot.c` passes through.
 - `--prefix DIR` (native guests only; the same folder as `--root DIR`, which it sets) is for a prefix dmac may write into. It
   refuses with 64, naming the resolved path: a folder that is missing or no folder, the home folder (from `HOME` and from
-  the account database) and every folder that holds it, so `/Users` and `/` too (a folder inside it is fine); the folders are compared by device and inode under both names macOS gives them (`/Users/x` and `/System/Volumes/Data/Users/x`, joined by a firmlink), so `/System/Volumes/Data`, `/System/Volumes` and `/System` are refused as well; a second `--prefix`, a
+  the account database) and every folder that holds it, so `/Users` and `/` too (a folder inside it is fine); `/Users` and every folder that holds it are refused whatever is known about the account; the folders are compared by device and inode under both names macOS gives them (`/Users/x` and `/System/Volumes/Data/Users/x`, joined by a firmlink), so `/System/Volumes/Data`, `/System/Volumes` and `/System` are refused as well; a second `--prefix`, a
   `--root` that resolves to another folder, and an emulated guest. The resolved path is what the engine gets as `--root`.
   Order: the arguments, the guest and the engine files are checked first (64 to 68), so a refused start writes nothing; then
   the launcher's `pfx_prepare` writes the account files and links that DIR lacks and scrubs the launchd variables from dmac's
   environment; then dmac calls `execv`, whose environment is that one. dmac has one thread until then (the account lookup forks).
   A check that cannot be made refuses too, with a message that says which call failed and not that the folder is a home folder: a
   `HOME` that cannot be resolved (other than because it does not exist), or a folder above home that cannot be examined. Where the
-  host account cannot be asked (below machsrv) only `HOME` protects the home folder, so then a prefix that has all three account
-  files starts (it was checked at its first start and nothing is written) and one that lacks a file is refused. `--prefix` is
-  refused with an effective uid of 0 (under sudo the account's home is root's, and the user's own home would be accepted).
+  host account cannot be asked (below machsrv) only `HOME` protects the home folder, so then `HOME` must be set and name a folder
+  that exists, a folder directly inside `/Users` is refused, a prefix that has all three account files starts (no account file is
+  written; the `resolv.conf` links and `private/var/run` are still made when they are missing) and one that lacks a file is
+  refused. A home folder that is itself a link is checked under the name as given as well. `--prefix` is refused with a real or
+  effective uid of 0 (under sudo the account's home is root's, and the user's own home would be accepted).
   The registered Mach ports are not emptied before the `execv` yet; that comes with core's helper.
-  Plain `--root` never writes into DIR.
+  A prefix that has its account files is not changed except for the two `resolv.conf` links and `private/var/run`, which are made when they are missing. Plain `--root` never writes into DIR.
 - `fex_host` and `ppcg_host` stop a guest after 10 s with status 70; `--alarm S` changes it and
   `--print-engine` shows the exact argv and the default: a line `arch A`, then one `arg X` line per engine argument
   (engine, its options, the guest path, the guest's arguments), then a `note:` line for the default alarm.

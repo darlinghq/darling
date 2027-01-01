@@ -55,8 +55,9 @@
 - The home check of `--prefix` asks the account database in dmac's own process (`getpwuid_r`, retried with a larger buffer on ERANGE up to 1 MiB); that is safe there because the
   `execv` gives the engine a new address space, and it is the only host account call dmac makes itself (`pfx_read_host_account` forks).
   Without an account only `HOME` and the prefix's own account files decide (README). A start below machsrv was not tried.
-- `dmac run --prefix` is refused with an effective uid of 0 (for instance under sudo); plain `--root` is not. The read-only rows of `prefix_start.sh` need a user the file modes bind, so the script prints a SKIP line and ends when run as root.
-- A guest can exit 64 to 69 like dmac does; only the `dmac:` stderr prefix tells them apart.
+- `dmac run --prefix` is refused with a real or effective uid of 0 (for instance under sudo); plain `--root` is not. A `HOME` that names a file (also `/dev/null`) refuses every prefix ("cannot open the home folder"), while a `HOME` below a file counts as no home.
+- `dmac` resolves the prefix once and `pfx_prepare` and the engine open it by name again, so a folder of its path that another process of the same user replaces by a link in between is not caught. "dmac has one thread until the execv" follows from the code, which starts none; it was not measured. The read-only rows of `prefix_start.sh` need a user the file modes bind, so the script prints a SKIP line and ends when run as root.
+- A guest can exit 64 to 69, 71 or 72 like dmac does; only the `dmac:` stderr prefix tells them apart.
 - dmac and the engine each parse the fat header. A file dmac accepts and an engine rejects fails loud with the
   engine's own status (66 or 70 from the engine, not from dmac).
 - `fex/macos/mkguest.py` builds an x86_64 Mach-O for hello only, so `run.sh` checks engine status passthrough with
