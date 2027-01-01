@@ -522,6 +522,11 @@ static void testPreview(CGImageRef image)
 	[large setImageURL: url imageAtIndex: 0 withDisplayProperties:
 		[NSDictionary dictionaryWithObject: [NSNumber numberWithBool: YES] forKey: kIKZoomToFitOnStart]];
 	CHECK(near([large zoomFactor], 10) && isAt((IKImageView *)large, NSMakePoint(20, 10), NSMakePoint(100, 50)));
+	// The next picture too, when the last one was zoomed in further.
+	[large setZoomFactor: 20 centeredAtImagePoint: NSMakePoint(20, 10) animate: NO stickyFit: NO];
+	[large setImageURL: url imageAtIndex: 0 withDisplayProperties:
+		[NSDictionary dictionaryWithObject: [NSNumber numberWithBool: YES] forKey: kIKZoomToFitOnStart]];
+	CHECK(isAt((IKImageView *)large, NSMakePoint(20, 10), NSMakePoint(100, 50)) && near([large zoomFactor], 10));
 	[large release];
 
 	NSURL *turned = writeTIFF([NSArray arrayWithObject: (id)image], 6);
