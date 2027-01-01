@@ -48,7 +48,7 @@ struct cfm_toolbox_source {
    start instead of at the first call that needs one. A routine that asks for a name that is not here fails check_toolbox.c. */
 /* The names of cfm_toolbox.c come first (BASE); each InterfaceLib package adds its own after them, in cfm_pkgN_carbon.inc. */
 enum {
-	CFM_TOOLBOX_CARBON_BASE_COUNT = 106,
+	CFM_TOOLBOX_CARBON_BASE_COUNT = 107,
 	CFM_TOOLBOX_CARBON_COUNT = CFM_TOOLBOX_CARBON_BASE_COUNT + sizeof (const char *const[]){
 #include "cfm_pkg1_carbon.inc"
 #include "cfm_pkg2_carbon.inc"
@@ -59,7 +59,9 @@ enum {
 #include "cfm_pkg7_carbon.inc"
 		0 } / sizeof (const char *) - 1
 };
-extern const char *const cfm_toolbox_carbon_names[CFM_TOOLBOX_CARBON_COUNT];
+/* Declared without a size on purpose: the definition in cfm_toolbox.c then has as many elements as it has names, and its _Static_assert can fail when
+   CFM_TOOLBOX_CARBON_BASE_COUNT is not the number of names before the packages' (earlier, a name too many was cut off with only a warning). */
+extern const char *const cfm_toolbox_carbon_names[];
 
 /* The bridge routines. All have the signature of cfm_bridge_fn; the table is in cfm_bridge.c. */
 #define CFM_TOOLBOX_ROUTINE(fn) \

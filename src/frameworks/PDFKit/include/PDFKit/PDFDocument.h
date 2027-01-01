@@ -59,6 +59,18 @@ PDFKIT_EXPORT PDFDocumentWriteOption const kPDFDocumentWriteOption_UseAppendMode
 
 NS_ASSUME_NONNULL_BEGIN
 
+// The values are those of CGPDFAccessPermissions, measured on macOS 26.7.3 (run 53087713482).
+typedef NS_OPTIONS(NSUInteger, PDFAccessPermissions) {
+    PDFAllowsLowQualityPrinting = 1 << 0,
+    PDFAllowsHighQualityPrinting = 1 << 1,
+    PDFAllowsDocumentChanges = 1 << 2,
+    PDFAllowsDocumentAssembly = 1 << 3,
+    PDFAllowsContentCopying = 1 << 4,
+    PDFAllowsContentAccessibility = 1 << 5,
+    PDFAllowsCommenting = 1 << 6,
+    PDFAllowsFormFieldEntry = 1 << 7,
+};
+
 // What a search started with beginFindString: tells the delegate of its document.
 @protocol PDFDocumentDelegate <NSObject>
 @optional
@@ -96,6 +108,12 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)unlockWithPassword:(NSString *)password;
 @property (nonatomic, readonly) BOOL allowsPrinting;
 @property (nonatomic, readonly) BOOL allowsCopying;
+@property (nonatomic, readonly) PDFAccessPermissions accessPermissions;
+@property (nonatomic, readonly) BOOL allowsDocumentChanges;
+@property (nonatomic, readonly) BOOL allowsDocumentAssembly;
+@property (nonatomic, readonly) BOOL allowsContentAccessibility;
+@property (nonatomic, readonly) BOOL allowsCommenting;
+@property (nonatomic, readonly) BOOL allowsFormFieldEntry;
 @property (nonatomic, readonly) NSUInteger pageCount;
 @property (nonatomic, readonly) Class pageClass;
 - (nullable PDFPage *)pageAtIndex:(NSUInteger)index;
@@ -132,4 +150,6 @@ NS_ASSUME_NONNULL_END
 // Private, called by Preview. Test: tests/src/pdfkit_view_preview.m
 @interface PDFDocument (PreviewPrivate)
 - (NSIndexSet *)bookmarkedPages;
+// GUESS: the return type and both argument types; only the selector is known.
+- (BOOL)checkForPermissions:(NSUInteger)permissions windowForSheet:(nullable id)window;
 @end
