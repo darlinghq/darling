@@ -363,8 +363,8 @@ int guest_sys_vopen(struct guest_sys *gs, uint64_t dirfd_arg, uint64_t g, int fl
 	if (gs->vchroot && raw[0] != '/' && at != AT_FDCWD && (dirfd = guest_sys_host_fd(gs, (uint32_t)at, 0)) < 0) return EBADF;
 	const bool follow = !(flags & (O_NOFOLLOW | O_SYMLINK)) && (flags & (O_CREAT | O_EXCL)) != (O_CREAT | O_EXCL);
 	if ((err = map_path(gs, raw, dirfd, (follow ? GS_PATH_FOLLOW : 0) | GS_PATH_DEV, path, sizeof path))) return err;
-	/* the mapped path has no links left: refuse one that appears after the look at it */
-	if (gs->vchroot && !(flags & O_SYMLINK)) flags = (flags & ~O_NOFOLLOW) | O_NOFOLLOW_ANY;
+	/* the mapped path has no links left: refuse one that appears after the look at it. With O_SYMLINK a last link still opens as itself */
+	if (gs->vchroot) flags = (flags & ~O_NOFOLLOW) | O_NOFOLLOW_ANY;
 	return guest_sys_openat(gs, dirfd_arg, path, flags, mode, ret);
 }
 

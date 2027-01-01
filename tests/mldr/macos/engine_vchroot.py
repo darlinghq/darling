@@ -137,7 +137,7 @@ def jobs(work, out, arch, paths, vchroot):
     for mode in ("lib", "raw"):
         rows = [(r, f) for r in ROWS if not (arch == "ppc" and r == "utimes") for f in range(5)]
         rows += [(r, f) for r, (forms, *_) in OTHER.items() for f in forms if vchroot or OTHER[r][2] != "skip"]
-        rows += [("race", 0), ("race", 1)]
+        rows += [("race", 0), ("race", 1), ("race", 2)]
         if mode == "raw":
             rows += [("loud-%d" % n, n) for n in LOUD + ([338, 340] if arch == "ppc" else [188, 189, 190])]
         for row, form in rows:
@@ -151,7 +151,7 @@ def judge(job, result, vchroot):
     if row.startswith("loud"):
         return None if code == "loud" else "not stopped"
     if row == "race":  # form 1, stat, has no kernel flag against a late link: reported, not judged
-        if form:
+        if form == 1:
             return None
         return None if (verdict == "OPEN") != vchroot else "open" if vchroot else "control never open"
     if row in OTHER:

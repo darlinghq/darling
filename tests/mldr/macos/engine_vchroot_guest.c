@@ -157,15 +157,15 @@ int main(int argc, char **argv, char **envp, char **apple) {
 	if (same(row, "rename-from")) { const long r = Rename(A, m); return r ? refused(r) : rd(m); }
 	if (same(row, "rename-to")) { sys(6, Open(m, 0x201), 0, 0, 0); return did(Rename(m, A)); }
 	// a second process changes a folder into a link between the engine's look and its call (form 1: stat, which
-	// stays open to this). A guest with threads (branch pr/core-gmem-threads) needs the row again from inside.
+	// stays open to this; form 2: open with O_SYMLINK). A guest with threads (branch pr/core-gmem-threads) needs the row again from inside.
 	if (same(row, "race")) {
 		cat(q, B, "/in/race/secret", "");
 		for (int i = 0; i < 20000; i++) { // a call that meets the link or the gap is refused: try again
-			if (form) {
+			if (form == 1) {
 				if (!Stat(q, st) && sized(0, st) == 42) return 42;
 				continue;
 			}
-			const long f = Open(q, 0);
+			const long f = Open(q, form ? 0x200000 : 0);
 			if (f < 0) continue;
 			const long n = sys(3, f, (long)buf, 64, 0);
 			sys(6, f, 0, 0, 0);
