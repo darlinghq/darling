@@ -68,6 +68,34 @@ for A in "${ARCHS[@]}"; do
 	echo "  ok: $A: refused with no nonce, by the real launchd (one look-up), by a decoy machsrv; without the check the decoy is sent ids: $sent_decoy; outside a decoy it sends none"
 done
 if [ "${JOB_ONLY:-}" = refusal ]; then [ "$fail" = 0 ] || exit 1; echo "machsrv_job (refusal only) OK"; exit 0; fi
+echo "== the job calls in one process: no usable reply right, no change; sizes, descriptors and the layout of the replies"
+# mutate DIR FILE EXPR: a scratch copy of the machsrv sources with one change; EXPR is a perl substitution (s/// with the /s flag)
+mutate() {
+	rm -rf "$1"; mkdir -p "$1"; cp -R "$SRC/." "$1"
+	perl -0pi -e "$3" "$1/$2"
+	cmp -s "$SRC/$2" "$1/$2" && { echo "FAIL: the change to $2 did nothing: $3"; exit 6; }
+	return 0
+}
+unit() { # ARCH NAME DIR: the in-process test built against DIR's machsrv sources, run; its output is $OUT/ARCH/NAME.out
+	cc_ "$1" -I"$3" "$HERE/machsrv_job_unit.c" "$3/machsrv.c" "$3/xpc_lookup.c" "$3/xpc_dict.c" "$3/proxy.c" -o "$OUT/$1/$2" || return 99
+	bound arch -"$1" "$OUT/$1/$2" > "$OUT/$1/$2.out" 2>&1
+}
+for A in "${ARCHS[@]}"; do
+	unit "$A" job_unit "$SRC" || { check "$A: the in-process rows"; head -20 "$OUT/$A/job_unit.out"; }
+	echo "  ok: $A: $(wc -l < "$OUT/$A/job_unit.out") line of output, no FAIL: $(head -1 "$OUT/$A/job_unit.out")"
+	uprobe() { # NAME FILE PERL: the rows must name a FAIL against that change
+		mutate "$OUT/$A/mut_$1" "$2" "$3"
+		unit "$A" "m_$1" "$OUT/$A/mut_$1" && { echo "FAIL: probe $1 was not caught"; exit 6; }
+		grep -q '^FAIL ' "$OUT/$A/m_$1.out" || { echo "FAIL: probe $1 was not caught by a named row: $(head -2 "$OUT/$A/m_$1.out")"; exit 6; }
+		echo "  ok: $A: probe $1 caught ($(grep -m1 '^FAIL ' "$OUT/$A/m_$1.out" | cut -c1-100))"
+	}
+	uprobe deadright machsrv.c 's/!MACH_PORT_VALID\(m->msgh_remote_port\) \|\|/!m->msgh_remote_port ||/'
+	uprobe plainright machsrv.c 's/ \|\| MACH_MSGH_BITS_REMOTE\(m->msgh_bits\) != MACH_MSG_TYPE_PORT_SEND_ONCE//'
+	uprobe norightcheck machsrv.c 's/\tif \(!MACH_PORT_VALID\(m->msgh_remote_port\)[^\n]*\n//'
+	uprobe noright403 machsrv.c 's/\tif \((!MACH_PORT_VALID\(m->msgh_remote_port\)[^\n]*)\) return 0;/\tif (id != JOB_REGISTER2 && ($1)) return 0;/'
+	uprobe noright402 machsrv.c 's/\tif \((!MACH_PORT_VALID\(m->msgh_remote_port\)[^\n]*)\) return 0;/\tif (id != JOB_CHECK_IN2 && ($1)) return 0;/'
+done
+if [ "${JOB_ONLY:-}" = unit ]; then [ "$fail" = 0 ] || exit 1; echo "machsrv_job (in-process rows only) OK"; exit 0; fi
 echo "== the job calls, served by machsrv"
 service() { # ARCH NAME DIR: the test server built from DIR's machsrv sources
 	cc_ "$1" -I"$3" "$3/test/job_service.c" "$3/machsrv.c" "$3/xpc_lookup.c" "$3/xpc_dict.c" "$3/proxy.c" -o "$OUT/$1/$2" || return 99

@@ -102,7 +102,7 @@ static int lookup(struct machsrv *s, mach_msg_header_t *m)
 		if (st == XL_OK) show(s->log, name, len); else fputs("(none)", s->log);
 		fputc('\n', s->log);
 	}
-	if (!rp) return 0;
+	if (!MACH_PORT_VALID(rp)) return 0; // none, or dead: a client that died while its request was queued
 	mach_port_t found = MACH_PORT_NULL;
 	if (st == XL_OK && find(s, name) >= 0) found = s->table[find(s, name)].port;
 	mach_port_t proxied = MACH_PORT_NULL;
@@ -134,7 +134,7 @@ static int service(struct machsrv *s, mach_msg_header_t *m)
 		if (st == XL_OK) show(s->log, name, len); else fputs("(none)", s->log);
 		fputc('\n', s->log);
 	}
-	if (!rp) return 0;
+	if (!MACH_PORT_VALID(rp)) return 0;
 	unsigned size = 0;
 	if (st != XL_OK) err = MACHSRV_BAD_NAME;
 	else if (reg && i >= 0) err = MACHSRV_NAME_IN_USE;
@@ -198,7 +198,8 @@ static int job(struct machsrv *s, mach_msg_header_t *m)
 	struct jq_reg *reg = (void *)m;
 	if (s->log) fprintf(s->log, "job id=%x\n", id);
 	purge(s);
-	if (!m->msgh_remote_port || MACH_MSGH_BITS_REMOTE(m->msgh_bits) != MACH_MSG_TYPE_PORT_SEND_ONCE) return 0;
+	// a reply right that is null or dead (its client died with the request queued: MACH_PORT_DEAD is not 0) leaves all as it was
+	if (!MACH_PORT_VALID(m->msgh_remote_port) || MACH_MSGH_BITS_REMOTE(m->msgh_bits) != MACH_MSG_TYPE_PORT_SEND_ONCE) return 0;
 	if (id == JOB_CHECK_IN2 && (ok = m->msgh_size == sizeof(struct jq_name) && !complex)) { name = ((struct jq_name *)m)->name; flags = ((struct jq_name *)m)->flags; }
 	else if (id == JOB_LOOK_UP2 && (ok = m->msgh_size == sizeof(struct jq_look) && !complex)) { name = ((struct jq_look *)m)->name; flags = ((struct jq_look *)m)->flags; }
 	else if (id == JOB_REGISTER2 && (ok = m->msgh_size == sizeof *reg && complex)) {
@@ -246,7 +247,7 @@ kern_return_t machsrv_step(struct machsrv *s, unsigned ms)
 	else if (svc && (m.h.msgh_id == XL_REGISTER_ID || m.h.msgh_id == XL_CHECK_IN_ID)) used = service(s, &m.h);
 	else if (!svc && s->on_queue) { s->on_queue(s, &m.h); used = 1; }
 	else if (s->log) fprintf(s->log, "ignored id=%x\n", m.h.msgh_id);
-	if (!used && m.h.msgh_remote_port) mach_port_deallocate(mach_task_self(), m.h.msgh_remote_port);
+	if (!used && MACH_PORT_VALID(m.h.msgh_remote_port)) mach_port_deallocate(mach_task_self(), m.h.msgh_remote_port);
 	m.h.msgh_bits &= MACH_MSGH_BITS_COMPLEX;
 	m.h.msgh_remote_port = m.h.msgh_local_port = MACH_PORT_NULL;
 	mach_msg_destroy(&m.h); // only the descriptors are left to release
