@@ -47,6 +47,9 @@ planar-chroma-margin-rounds-up	tests	CoreVideo/src/CVPixelBuffer.c	s/buffer->pla
 planar-storage-counts-caller-memory	tests	CoreVideo/src/CVPixelBuffer.c	s/if \(buffer->ownsMemory\)\n\t\tend = buffer->dataSize \+ PLANE_PADDING;/if (buffer->ownsMemory || buffer->externalPlanes)\n\t\tend = buffer->dataSize + PLANE_PADDING;/	FAIL: @ARCH@ corevideo_planar_bytes: Darling rc=	no
 planar-format-f420-refused	tests	CoreVideo/src/CVPixelBuffer.c	s/\t\{ 'f420', 3, [^\n]*\n//	FAIL: @ARCH@ corevideo_planar_bytes: Darling rc=	no
 planar-empty-plane-filled	diff	CoreVideo/src/CVPixelBuffer.c	s/\tif \(plane->width == 0 \|\| plane->height == 0\)\n\t\treturn;\n//	planar extended empty chroma plane	yes
+image-sample-size-plus-one	tests	CoreMedia/src/CMCore.c	s/return CVPixelBufferGetDataSize\(sbuf->imageBuffer\);/return CVPixelBufferGetDataSize(sbuf->imageBuffer) + 1;/	FAIL: @ARCH@ coremedia_sample_buffer_data: Darling rc=	no
+image-sample-size-rows-times-height	tests	CoreMedia/src/CMCore.c	s/return CVPixelBufferGetDataSize\(sbuf->imageBuffer\);/return CVPixelBufferGetBytesPerRow(sbuf->imageBuffer) * CVPixelBufferGetHeight(sbuf->imageBuffer);/	FAIL: @ARCH@ coremedia_sample_buffer_data: Darling rc=	no
+image-sample-size-zero-when-planar	tests	CoreMedia/src/CMCore.c	s/return CVPixelBufferGetDataSize\(sbuf->imageBuffer\);/return CVPixelBufferIsPlanar(sbuf->imageBuffer) ? 0 : CVPixelBufferGetDataSize(sbuf->imageBuffer);/	FAIL: @ARCH@ coremedia_sample_buffer_data: Darling rc=	no
 LIST
 }
 

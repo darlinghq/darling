@@ -76,7 +76,6 @@ all	D	planar count 8: -6661 planes=0
 all	D	planar count 9: -6661 planes=0
 all	D	planar extended empty chroma plane fill 0 plane 1: nothing written
 all	D	planar extended negative values: 0 0 0 0
-all	D	sbuf samples: 1 total size: 0
 all	K	format 0x00000020.ComponentRange
 all	K	format 0x32767579.HorizontalSubsampling
 all	K	format 0x32767579.VerticalSubsampling
