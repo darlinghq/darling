@@ -36,8 +36,8 @@ rawcalls() { # the files given: prints every raw allocation, release, semaphore,
 		awk -v F="$f" '{ l[NR] = $0; c[NR] = $0; sub(/\/\/.*/, "", c[NR]) }
 			END { for (i = 1; i <= NR; i++) {
 				x = c[i]
-				if (x ~ /(^|[^_A-Za-z0-9])(malloc|calloc|realloc|strdup|free)\(/) { print F ":" i ": " l[i]; continue }
-				if (x ~ /(semaphore_create|semaphore_destroy|pthread_create|pthread_join|AudioComponentInstanceNew|AudioComponentInstanceDispose)\(/) {
+				if (x ~ /(^|[^_A-Za-z0-9])(malloc|calloc|realloc|reallocf|strdup|strndup|free|posix_memalign|aligned_alloc|asprintf|vasprintf|mach_port_allocate|dispatch_[a-z_]*create)[ \t]*\(/) { print F ":" i ": " l[i]; continue }
+				if (x ~ /(semaphore_create|semaphore_destroy|pthread_create|pthread_join|AudioComponentInstanceNew|AudioComponentInstanceDispose)[ \t]*\(/) {
 					ok = 0; for (j = i - 3; j <= i + 3; j++) if (j >= 1 && j <= NR && c[j] ~ /AENG_COUNT/) ok = 1
 					if (!ok) print F ":" i ": " l[i] }
 			} }' "$f"
@@ -48,9 +48,9 @@ rawcheck() { # one case: the engine and device files have no raw call; one case:
 	want=$((want + 2)); n=$((n + 2))
 	raw=$(rawcalls "$D/provider/audio/dh_audio_engine.c" "$D/provider/audio/dh_audio_device.c")
 	if [ -z "$raw" ]; then echo "ok   raw allocation, semaphore, thread and AudioUnit calls only through the counting wrappers"; else echo "FAIL raw calls outside the counting wrappers:"; echo "$raw"; bad=$((bad + 1)); fi
-	mkdir -p "$t" && cp "$D"/provider/audio/*.c "$t/" && printf 'void plant(void) { char *p = malloc(8); (void)p; }\n' >> "$t/dh_audio_engine.c" && printf 'void plant2(void) { semaphore_create(0, 0, 0, 0); }\n' >> "$t/dh_audio_device.c"
+	mkdir -p "$t" && cp "$D"/provider/audio/*.c "$t/" && printf 'void plant(void) { char *p = malloc(8); (void)p; }\n' >> "$t/dh_audio_engine.c" && printf 'void plant2(void) { semaphore_create(0, 0, 0, 0); }\n' >> "$t/dh_audio_device.c" && printf 'void plant3(void *p) { posix_memalign (&p, 16, 8); }\nvoid plant4(void) { asprintf (0, ""); }\nvoid plant5(void) { mach_port_allocate (0, 0, 0); }\n' >> "$t/dh_audio_device.c"
 	planted=$(rawcalls "$t/dh_audio_engine.c" "$t/dh_audio_device.c" | wc -l)
-	if [ "$planted" -eq 2 ]; then echo "ok   red: a plain malloc and a plain semaphore_create are found"; else echo "FAIL a planted plain malloc and semaphore_create went unseen ($planted found)"; bad=$((bad + 1)); fi
+	if [ "$planted" -eq 5 ]; then echo "ok   red: a plain malloc, semaphore_create, posix_memalign, asprintf and mach_port_allocate (also with a space before the bracket) are found"; else echo "FAIL a planted plain malloc and semaphore_create went unseen ($planted found)"; bad=$((bad + 1)); fi
 }
 redown() { # the engine's own balance must turn red when destroy skips one release in every Nth close: a block per start, a block per ten starts, a semaphore, a thread, a unit
 	local cfg=$1 plant
