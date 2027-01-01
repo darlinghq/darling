@@ -199,13 +199,14 @@ double __cospi(double v)
 // n + 1/2 it is +infinity for even n and -infinity for odd n, raising
 // divide-by-zero. Elsewhere sinpi/cospi each have a small relative error, so
 // their quotient does too.
-static double tanpi_special(double v, double floorv, int half)
+static double tanpi_special(double v, double floorabs, int half)
 {
-	// floorv is an integer below 2^53, so fmod by 2 is exact
-	int odd = fmod(floorv, 2.0) != 0.0;
+	// floorabs is the integer part of |v|, below 2^53, so fmod by 2 is exact.
+	// tanpi is odd, so a negative v has the opposite sign of |v| in both cases.
+	int odd = fmod(floorabs, 2.0) != 0.0;
 	if (half) {
 		volatile double zero = 0.0;
-		return (odd ? -1.0 : 1.0) / zero;
+		return copysign(1.0, odd ? -v : v) / zero;
 	}
 	double z = copysign(0.0, v);
 	return odd ? -z : z;
@@ -218,8 +219,9 @@ double __tanpi(double v)
 	// For |v| >= 2^53, all representable doubles are even integers
 	if (fabs(v) >= 9007199254740992.0)
 		return copysign(0.0, v);
-	double fl = floor(v);
-	double frac = v - fl;
+	// Of |v|, whose fraction is exact; v - floor(v) rounds just below zero
+	double fl = floor(fabs(v));
+	double frac = fabs(v) - fl;
 	if (frac == 0.0 || frac == 0.5)
 		return tanpi_special(v, fl, frac == 0.5);
 	return tanpi_reduced(v);
@@ -232,8 +234,8 @@ float __tanpif(float v)
 	// For |v| >= 2^24, all representable floats are even integers
 	if (fabsf(v) >= 16777216.0f)
 		return copysignf(0.0f, v);
-	double fl = floor(v);
-	double frac = (double)v - fl;
+	double fl = floor(fabs((double)v));
+	double frac = fabs((double)v) - fl;
 	if (frac == 0.0 || frac == 0.5)
 		return (float)tanpi_special(v, fl, frac == 0.5);
 	// Computed in double precision and rounded once

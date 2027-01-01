@@ -110,6 +110,8 @@ static void test_observed(void)
 {
 	exact_d(0x1.56e1fc2f8f359p-997, 0x1.0d4cab14b6bbfp-995, 1.0, 0x1.0d4cab14b6bbfp-995);
 	exact_d(0x1.fffffffffffffp-2, 1.0, 0x1.921fb54442d18p-53, 0x1.45f306dc9c883p+52);
+	// Odd symmetry; v - floor(v) rounds to 1/2 here
+	exact_d(-0x1.fffffffffffffp-2, -1.0, 0x1.921fb54442d18p-53, -0x1.45f306dc9c883p+52);
 	exact_d(0x1p+52, 0.0, 1.0, 0.0);
 	exact_d(-0x1p+53, -0.0, 1.0, -0.0);
 	exact_f(0x1p+40f, 0.0f, 1.0f, 0.0f);
