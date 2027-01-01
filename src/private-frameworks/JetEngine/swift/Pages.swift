@@ -71,8 +71,8 @@ public final class PageRenderMetricsPresenter {
 	public func viewWillDisappear(forReason reason: ViewWillDisappearReason) {}
 
 	// Our own name: nothing posts it.
-	public static var pageEndNotification: Notification.Name {
-		Notification.Name("PageRenderMetricsPresenter.pageEnd")
+	public static var pageEndNotification: NSNotification.Name {
+		NSNotification.Name("PageRenderMetricsPresenter.pageEnd")
 	}
 
 	public static func enableExtendedLaunchSupport() {}
