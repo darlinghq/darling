@@ -1,5 +1,6 @@
 {
   "BerkeleyDB": {"dirs": ["src/external/BerkeleyDB"], "deps": []},
+  "DSTools": {"dirs": ["src/external/DSTools"], "deps": ["foundation", "fw-DirectoryServices", "fw-OpenDirectory"]},
   "IOKitUser": {"dirs": ["src/external/IOKitUser"], "deps": ["energytrace", "libDiagnosticMessagesClient", "libcxx", "libkxld"]},
   "MITKerberosShim": {"dirs": ["src/external/MITKerberosShim"], "deps": ["security"]},
   "OpenLDAP": {"dirs": ["src/external/OpenLDAP"], "deps": ["IOKitUser", "passwordserver_sasl"]},
