@@ -446,6 +446,47 @@ static void lockedFiles(void)
     expect(document->decided && document->mayClose && holds(path, @"old"), @"locked close: Don't Save, file intact");
 }
 
+// A file with the Locked flag is never replaced, whatever the operation or the writer, and keeps the flag. access()
+// does not know about the flag in Darling.
+static void lockedByFlag(void)
+{
+    printf("step: %s\n", "file with the Locked flag");
+    NSString *here = fresh(@"flagged");
+    NSString *path = [here stringByAppendingPathComponent: @"doc.txt"];
+    NSString *link = [fresh(@"flagged-link") stringByAppendingPathComponent: @"link.txt"];
+    symlink([path fileSystemRepresentation], [link fileSystemRepresentation]);
+    struct { Class kind; NSSaveOperationType operation; BOOL own; } cases[] = {
+        { [SWDocument class], NSSaveOperation, YES },
+        { [SWDocument class], NSAutosaveInPlaceOperation, YES },
+        { [SWBackupDocument class], NSSaveOperation, YES },
+        { [SWDocument class], NSSaveAsOperation, NO },
+        { [SWDocument class], NSSaveToOperation, NO },
+    };
+    for (int i = 0; i < 5; i++) {
+        for (int linked = 0; linked < 2; linked++) {
+            SWDocument *document = cases[i].own ? editedDocument(cases[i].kind, path)
+                : [[[cases[i].kind alloc] init] autorelease];
+            put(path, @"old");
+            [document setFileModificationDate: [[[NSFileManager defaultManager] attributesOfItemAtPath: path
+                error: NULL] fileModificationDate]];
+            if (chflags([path fileSystemRepresentation], UF_IMMUTABLE) != 0) {
+                printf("SKIP: the file system keeps no file flags\n");
+                return;
+            }
+            writerCalls = 0;
+            NSError *error = nil;
+            BOOL saved = save(document, linked ? link : path, cases[i].operation, &error);
+            struct stat info = {0};
+            stat([path fileSystemRepresentation], &info);
+            expect(!saved && [[error domain] isEqualToString: NSCocoaErrorDomain]
+                && [error code] == NSFileWriteNoPermissionError, @"flag: refused with 513");
+            expect(writerCalls == 0 && holds(path, @"old") && count(here) == 1, @"flag: nothing written");
+            expect((info.st_flags & UF_IMMUTABLE) != 0, @"flag: still set");
+            chflags([path fileSystemRepresentation], 0);
+        }
+    }
+}
+
 // A wrapper of the old kind, which has only the method with a path.
 static int oldWrapperWrites;
 
@@ -729,6 +770,7 @@ int main(int argc, char** argv)
     metadataLinksAndPackages();
     oldWriters();
     lockedFiles();
+    lockedByFlag();
     whatMayBeOverwritten();
     foldersThatAppear();
     failuresOnTheWay();
