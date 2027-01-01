@@ -1,15 +1,17 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
 # Audio engine proof: provider/audio on arm64, on x86_64 (Rosetta on an arm64 host), under ASan+UBSan and under ThreadSanitizer.
-# Usage: audio_engine.sh [--only arm64|x86_64|asan|tsan]
+# Usage: audio_engine.sh [--no-device] [--only arm64|x86_64|asan|tsan]   --no-device: leave out every case that opens the output device (the mode "device", 66 cases a
+# configuration, and the 5 red proofs of the own balance that need the device); the last line says so. The other modes are offscreen.
 # Prints one line per case, keeps going after a failure, and exits 1 if a case failed or the number of cases is not the expected one.
 # Builds into a fresh build-macos/darlinghost/audio-* directory. Never plays a sound: the device cases feed digital silence.
 set -uo pipefail
 OFFSCREEN=230 DEVICE=66 # cases per configuration: the offscreen modes, and the device mode (a host without an output device prints one SKIP for it)
 D="$(cd "$(dirname "$0")/.." && pwd)"; REPO="$(cd "$D/../../.." && pwd)"; . "$REPO/src/startup/mldr/macos/host/host_arch.sh"
-ONLY=
+ONLY=; NODEV=0
+if [ "${1:-}" = --no-device ]; then NODEV=1; shift; fi
 case "${1:-}" in "") ;; --only) ONLY=${2:-}; case "$ONLY" in arm64 | x86_64 | asan | tsan) ;; *) ONLY=bad ;; esac ;; *) ONLY=bad ;; esac
-[ "$ONLY" != bad ] && [ $# -le 2 ] || { echo "usage: audio_engine.sh [--only arm64|x86_64|asan|tsan]" >&2; exit 2; }
+[ "$ONLY" != bad ] && [ $# -le 2 ] || { echo "usage: audio_engine.sh [--no-device] [--only arm64|x86_64|asan|tsan]" >&2; exit 2; }
 mkdir -p "$REPO/build-macos/darlinghost" && RUN=$(mktemp -d "$REPO/build-macos/darlinghost/audio-$(date +%Y%m%d-%H%M%S)-XXXX") || { echo "FAIL cannot create a run directory" >&2; exit 2; }
 n=0; bad=0; want=0
 on() { [ -z "$ONLY" ] || [ "$ONLY" = "$1" ]; }
@@ -18,7 +20,7 @@ run() { # $1: configuration, $2...: compiler flags
 	clang -std=c11 -g -Wall -Wextra -Werror -D_DARWIN_C_SOURCE -DDH_AENG_TEST_HOOKS -I"$D/include" -I"$D/provider/audio" "${@:2}" "$D/tests/audio_engine_test.c" "$D/provider/audio/dh_audio_engine.c" \
 		"$D/provider/audio/dh_audio_device.c" -framework CoreAudio -framework AudioToolbox -o "$RUN/$cfg" > "$RUN/build-$cfg.log" 2>&1 || { echo "FAIL build $cfg (see $RUN/build-$cfg.log)"; bad=$((bad + 1)); return; }
 	relay "$cfg" "$out" check convert offscreen clock hostile wrap life devblock
-	want=$((want + DEVICE)); relay "$cfg" "$RUN/$cfg-device.out" device
+	if [ $NODEV = 0 ]; then want=$((want + DEVICE)); relay "$cfg" "$RUN/$cfg-device.out" device; fi
 	case $cfg in arm64) red "$cfg" ;; esac # not `[ ] && red`: the function would return 1 for every other configuration
 }
 red() { # the growth check must turn red when a test round leaks one thread, one port or one block: the proof that it can see a leak
@@ -28,7 +30,8 @@ red() { # the growth check must turn red when a test round leaks one thread, one
 		DH_TEST_LEAK=$kind timeout 600 "$RUN/$cfg" life > "$RUN/$cfg-leak-$kind.out" 2>&1
 		if grep -q "^FAIL life: $want_line" "$RUN/$cfg-leak-$kind.out"; then n=$((n + 1)); echo "ok   $cfg: red: a leaked $kind per round is caught"; else echo "FAIL $cfg: a leaked $kind per round went unseen"; n=$((n + 1)); bad=$((bad + 1)); fi
 	done
-	redown "$cfg"; rawcheck
+	[ $NODEV = 1 ] || redown "$cfg"
+	rawcheck
 }
 rawcalls() { # the files given: prints every raw allocation, release, semaphore, thread or AudioUnit call outside the counting wrappers (the wrappers are in dh_audio_engine_int.h; an AENG_COUNT within 3 lines counts the call)
 	local f
@@ -76,5 +79,5 @@ if arch -arm64 /usr/bin/true 2> /dev/null; then on arm64 && run arm64 -arch arm6
 if on x86_64; then if arch -x86_64 /usr/bin/true 2> /dev/null; then run x86_64 -arch x86_64 -O2; else echo "n/a: this host cannot run x86_64 programs"; fi; fi
 on asan && run asan -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined
 on tsan && run tsan -O1 -fsanitize=thread
-echo "== $n cases, $bad failed, $want expected"
+echo "== $n cases, $bad failed, $want expected$([ $NODEV = 1 ] && echo "; NO DEVICE CASES RUN: the mode device and the own-balance red proofs were left out (--no-device)")"
 [ $bad -eq 0 ] && [ $n -eq $want ] || exit 1
