@@ -12,6 +12,8 @@
 #include <errno.h>
 #include <libproc.h>
 #include <mach/notify.h>
+#include <pthread.h>
+#include <time.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -113,7 +115,7 @@ int dh_send_reply(mach_msg_header_t *r, mach_port_t to, int32_t id, uint32_t siz
 	if (kr == MACH_SEND_TIMED_OUT || kr == MACH_SEND_INTERRUPTED) mach_msg_destroy(r); // the kernel put every right back into r, the reply right included
 	// A bad right in our own reply: the kernel took the reply right and the descriptors before the bad one but does not say which that was, so
 	// the rest leaks rather than being released twice. ports_ok() in dh_channel.c stops a kind's mistake before it gets here.
-	else if (kr == MACH_SEND_INVALID_RIGHT || kr == MACH_SEND_INVALID_TYPE) fprintf(stderr, "dh-provider: reply %d refused, kr=%#x\n", id, kr);
+	else if (kr == MACH_SEND_INVALID_RIGHT || kr == MACH_SEND_INVALID_TYPE) { if (dh_log_ok()) fprintf(stderr, "dh-provider: reply %d refused, kr=%#x\n", id, kr); }
 	else { drop_unsent(r); if (MACH_PORT_VALID(to)) mach_port_deallocate(mach_task_self(), to); } // nothing was taken
 	return -1;
 }
@@ -133,7 +135,7 @@ static void maybe_free(struct conn *c)
 {
 	if (c->pending || c->o.n) return;
 	c->used = 0;
-	fprintf(stderr, "dh-provider: teardown conn=%u reason=%s conns=%d ports=%d\n", c->o.id, c->reason, nconns(), nports());
+	if (dh_log_ok()) fprintf(stderr, "dh-provider: teardown conn=%u reason=%s conns=%d ports=%d\n", c->o.id, c->reason, nconns(), nports());
 	if (launcher_gone && !nconns()) { fprintf(stderr, "dh-provider: the launcher is gone and the last connection is closed: ending\n"); _exit(0); } // _exit: nothing to flush (stderr is unbuffered), and no handler or atexit code runs while a source of ours may be in the middle of a callback
 }
 void dh_conn_idle(dh_chan_owner *o) { struct conn *c = (struct conn *)((char *)o - offsetof(struct conn, o)); if (c->dying) maybe_free(c); }
@@ -193,7 +195,7 @@ void dh_conn_policy_disconnect(uint32_t id, int32_t reason)
 	struct conn *c = NULL;
 	for (int i = 0; i < SLOTS; i++) if (conns[i].used && conns[i].o.id == id) c = &conns[i];
 	if (!c || c->dying) return;
-	fprintf(stderr, "dh-provider: policy disconnect conn=%u reason=%d\n", id, reason);
+	if (dh_log_ok()) fprintf(stderr, "dh-provider: policy disconnect conn=%u reason=%d\n", id, reason);
 	notify_disconnected(c);
 	teardown(c, "policy");
 }
@@ -358,6 +360,26 @@ static int parse_cap(const char *s, uint64_t *out)
 	*out = v; return 1;
 }
 
+// Lines a guest can make us write at will (a reconnect loop, refused or bad rights) go through this: a token bucket of DH_LOG_BURST lines that
+// refills DH_LOG_PER_SEC a second, so one guest can write at most about (burst + rate * t) * 110 bytes. A pipe nobody reads blocks fprintf and with
+// it the main queue, and the limit only delays that (known-issues.md). The next line that passes says how many were dropped. Global, not per
+// connection: the reply paths do not know the connection, and a guest that reconnects gets a new connection every time.
+#define DH_LOG_BURST 100 // --test-log-burst N replaces it, for tests that count the lines
+#define DH_LOG_PER_SEC 1
+static pthread_mutex_t log_mu = PTHREAD_MUTEX_INITIALIZER;
+static double log_burst = DH_LOG_BURST, log_tokens = DH_LOG_BURST; static struct timespec log_last; static unsigned long log_dropped;
+int dh_log_ok(void)
+{
+	struct timespec now; clock_gettime(CLOCK_MONOTONIC, &now); unsigned long dropped = 0; int ok;
+	pthread_mutex_lock(&log_mu);
+	if (log_last.tv_sec || log_last.tv_nsec) { log_tokens += (double)(now.tv_sec - log_last.tv_sec + (now.tv_nsec - log_last.tv_nsec) / 1e9) * DH_LOG_PER_SEC; if (log_tokens > log_burst) log_tokens = log_burst; }
+	log_last = now;
+	if ((ok = log_tokens >= 1)) { log_tokens -= 1; dropped = log_dropped; log_dropped = 0; } else log_dropped++;
+	pthread_mutex_unlock(&log_mu);
+	if (dropped) fprintf(stderr, "dh-provider: %lu messages of guests not logged\n", dropped);
+	return ok;
+}
+
 // SIGPIPE must not end the provider: a log line to a pipe whose reader died would. An EMPTY HANDLER, not SIG_IGN: an ignored signal is inherited by
 // every program started later, a handler goes back to the default on exec (and write fails with EPIPE, which the log ignores).
 static void on_sigpipe(int s) { (void)s; }
@@ -370,18 +392,20 @@ int main(int argc, char **argv)
 	if (sysctlbyname("hw.memsize", &memsize, &sz, NULL, 0) || sz != sizeof memsize) return 3;
 	mem_cap = memsize / 4 < (4ull << 30) ? memsize / 4 : (4ull << 30); // provider-wide: min(physical memory / 4, 4 GiB)
 	conn_mem_cap = 512ull << 20;
-	int have_mem = 0, have_conn = 0;
+	int have_mem = 0, have_conn = 0, have_log = 0; uint64_t want_log = 0;
 	for (int i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "--test")) test = 1; else if (!strcmp(argv[i], "--offscreen")) offscreen = 1; else if (!strcmp(argv[i], "--host-check")) hostcheck = 1;
 		else if (!strcmp(argv[i], "--test-mem-cap") && i + 1 < argc) { have_mem = 1; bad |= !parse_cap(argv[++i], &want_mem); }
 		else if (!strcmp(argv[i], "--test-conn-mem-cap") && i + 1 < argc) { have_conn = 1; bad |= !parse_cap(argv[++i], &want_conn); }
 		else if (!strcmp(argv[i], "--test-proc-mem-cap") && i + 1 < argc) { have_proc = 1; bad |= !parse_cap(argv[++i], &want_proc); }
 		else if (!strcmp(argv[i], "--test-proc-chans") && i + 1 < argc) { uint64_t v = 0; have_chans = 1; bad |= !parse_cap(argv[++i], &v) || v > DH_CHAN_MAX_TOTAL; want_chans = (uint32_t)v; }
+		else if (!strcmp(argv[i], "--test-log-burst") && i + 1 < argc) { have_log = 1; bad |= !parse_cap(argv[++i], &want_log); }
 		else bad = 1;
 	}
 	// Test cap overrides exist only with --test, and only lower a cap; the two per process may also be raised, the channels up to the total (256) and the memory up to the provider's total.
 	// A --test-mem-cap below 64 KiB leaves a process less than one 16 KiB unit (a quarter of it), so a test with a small total passes --test-proc-mem-cap too.
-	if (!bad && (have_mem || have_conn || have_proc || have_chans) && !test) bad = 1;
+	if (!bad && (have_mem || have_conn || have_proc || have_chans || have_log) && !test) bad = 1;
+	if (!bad && have_log) log_tokens = log_burst = (double)want_log;
 	if (!bad && have_mem && want_mem >= mem_cap) bad = 1;
 	if (!bad && have_conn && want_conn >= conn_mem_cap) bad = 1;
 	// per client process: a quarter of the total as it is after an override
@@ -389,7 +413,7 @@ int main(int argc, char **argv)
 	proc_mem_cap = total / 4;
 	if (!bad && have_proc && want_proc > total) bad = 1; // a test may raise it up to the provider's total, never above
 	if (!bad && have_chans && (!want_chans || want_chans > DH_CHAN_MAX_TOTAL)) bad = 1;
-	if (bad) { fprintf(stderr, "usage: dh-provider [--test [--test-mem-cap BYTES] [--test-conn-mem-cap BYTES] [--test-proc-mem-cap BYTES] [--test-proc-chans N]] [--offscreen] [--host-check]\n"); return 2; } // direct: before the service starts
+	if (bad) { fprintf(stderr, "usage: dh-provider [--test [--test-mem-cap BYTES] [--test-conn-mem-cap BYTES] [--test-log-burst LINES] [--test-proc-mem-cap BYTES] [--test-proc-chans N]] [--offscreen] [--host-check]\n"); return 2; } // direct: before the service starts
 	if (have_mem) mem_cap = want_mem;
 	if (have_conn) conn_mem_cap = want_conn;
 	if (have_proc) proc_mem_cap = want_proc;

@@ -94,7 +94,7 @@ static int answer(mach_msg_header_t *h, dh_rsp *r)
 	union { mach_msg_header_t h; char b[DH_REPLY_MAX]; } m = { 0 };
 	int bad = !ports_ok(r, s->n_desc);
 	if (bad) {
-		fprintf(stderr, "dh-provider: bad right in reply %d\n", s->id);
+		if (dh_log_ok()) fprintf(stderr, "dh-provider: bad right in reply %d\n", s->id);
 		for (int i = 0; i < DH_CHAN_MAX_DESC; i++)
 			if (r->ports[i].disposition == MACH_MSG_TYPE_MOVE_SEND && MACH_PORT_VALID(r->ports[i].name)) mach_port_deallocate(mach_task_self(), r->ports[i].name);
 		*r = (dh_rsp){ .body = { (uint32_t)DH_E_PROVIDER } };
@@ -261,7 +261,7 @@ void dh_late_reply(mach_port_t reply, int32_t reply_id, int32_t status, const ui
 	struct { mach_msg_header_t h; uint32_t body[DH_CHAN_MAX_BODY / 4]; } m = { 0 };
 	const dh_msg_schema *s = dh_chan_schema(reply_id);
 	if (!s || s->port_class != DH_PORT_REPLY || s->complex || n_extra >= DH_CHAN_MAX_BODY / 4 || s->size != sizeof m.h + 4 + 4 * n_extra) {
-		fprintf(stderr, "dh-provider: late reply %d with %u extra words does not match its schema row\n", reply_id, n_extra);
+		if (dh_log_ok()) fprintf(stderr, "dh-provider: late reply %d with %u extra words does not match its schema row\n", reply_id, n_extra);
 		mach_port_deallocate(mach_task_self(), reply); // the client gets the kernel's send-once notice
 		return;
 	}

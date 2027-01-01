@@ -1049,6 +1049,25 @@ static int orphan_main(const char *name)
 	return h1 && h2 ? 0 : 7;
 }
 
+// A guest that makes the provider log "bad right in reply" as often as it likes (the log goes to a pipe nobody reads). Prints answered=N of 100000.
+static int flood_main(const char *name)
+{
+	mach_port_t bs; task_get_special_port(T, TASK_BOOTSTRAP_PORT, &bs);
+	if (dh_bs_look_up(bs, name, &svc)) return 5;
+	R1 = newport(); R2 = newport(); conn_t c = dial(); if (c.st) return 6;
+	uint32_t h = open1(c.conn, 0); int n = 0;
+	for (int i = 0; h && i < 100000; i++) { int st = ports(c.conn, h, 0, TK_BAD, 0); if (st == NONE) break; if (st < NONE) drop_rights(); n++; }
+	printf("flood: answered=%d\n", n); fflush(stdout); return h ? 0 : 7;
+}
+static uint32_t provider_pidversion(void);
+// A second guest: does the provider still answer a PING within 5 s?
+static int ping_main(const char *name)
+{
+	mach_port_t bs; task_get_special_port(T, TASK_BOOTSTRAP_PORT, &bs);
+	if (dh_bs_look_up(bs, name, &svc)) return 5;
+	printf("ping: %s\n", provider_pidversion() ? "ok" : "none"); fflush(stdout); return 0;
+}
+
 static uint32_t provider_pidversion(void)
 {
 	mach_port_t rp = recv_right(); memset(&B, 0, sizeof B); uint32_t pv = 0;
@@ -1060,6 +1079,8 @@ static uint32_t provider_pidversion(void)
 int main(int argc, char **argv)
 {
 	if (argc == 4 && !strcmp(argv[1], "--die")) return die_main(argv[2], (uint32_t)atoi(argv[3]));
+	if (argc == 3 && !strcmp(argv[1], "--flood")) return flood_main(argv[2]);
+	if (argc == 3 && !strcmp(argv[1], "--ping")) return ping_main(argv[2]);
 	if (argc == 3 && !strcmp(argv[1], "--orphan")) return orphan_main(argv[2]);
 	if (argc == 4 && !strcmp(argv[1], "--pin")) return pin_main(argv[2]);
 	if (argc == 4 && !strcmp(argv[1], "--proxy")) return proxy_main(argv[2], argv[3]);
@@ -1070,7 +1091,7 @@ int main(int argc, char **argv)
 	int fd = open(logpath, O_WRONLY | O_CREAT | O_TRUNC | O_APPEND, 0644); dup2(fd, 2); close(fd); setvbuf(stdout, 0, _IONBF, 0);
 	int prod = !strcmp(mode, "plain") || !strcmp(mode, "offscreen");
 	if (machsrv_init(&S) || machsrv_declare(&S, prod ? "org.darlinghq.host" : "org.darlinghq.host.test") == MACH_PORT_NULL) return 2;
-	char *plain[] = { argv[1], "--test", "--test-proc-chans", "256", NULL }, *proc[] = { argv[1], "--test", "--test-proc-mem-cap", "131072", NULL }, *procq[] = { argv[1], "--test", "--test-mem-cap", "524288", NULL }, *mem[] = { argv[1], "--test", "--test-mem-cap", "163840", "--test-conn-mem-cap", "100000", "--test-proc-mem-cap", "163840", NULL }, *off[] = { argv[1], "--offscreen", NULL }, *bare[] = { argv[1], NULL };
+	char *plain[] = { argv[1], "--test", "--test-proc-chans", "256", "--test-log-burst", "100000000", NULL }, *proc[] = { argv[1], "--test", "--test-proc-mem-cap", "131072", "--test-log-burst", "100000000", NULL }, *procq[] = { argv[1], "--test", "--test-mem-cap", "524288", "--test-log-burst", "100000000", NULL }, *mem[] = { argv[1], "--test", "--test-mem-cap", "163840", "--test-conn-mem-cap", "100000", "--test-proc-mem-cap", "163840", "--test-log-burst", "100000000", NULL }, *off[] = { argv[1], "--offscreen", NULL }, *bare[] = { argv[1], NULL };
 	int sp = dh_test_spawn_provider(&S, !strcmp(mode, "mem") ? mem : !strcmp(mode, "proc") ? proc : !strcmp(mode, "procq") ? procq : !strcmp(mode, "plain") ? bare : prod ? off : plain, &prov); // it checks in on the registered port (dh_regport.h)
 	if (sp || prov <= 0) { prov = 0; return 3; }
 	for (int i = 0; i < 1100 && S.table[0].kind != MS_CHECKED_IN; i++) machsrv_step(&S, 10);

@@ -80,6 +80,11 @@ if [ -z "$ONLY" ] || [ -n "$ORPHAN" ]; then # the launcher dies while a connecti
 	check "the launcher killed: the last channel closes and a new one opens on the living connection" "$(grep -c '^orphan: opened=[1-9][0-9]* reopened=[1-9][0-9]* ' "$RUN/out-orphan")" 1
 	check "and a new CONNECT gets DH_E_PROVIDER_GONE (-11)" "$(grep -c 'refused=-11 ' "$RUN/out-orphan")" 1
 fi
+if [ -z "$ONLY" ] || [ -n "$ORPHAN" ]; then # a guest that makes the provider log without end, stderr a pipe nobody reads: another guest's PING still works
+	RUN="$RUN" perl -e 'alarm 120; pipe(R, W); $p = fork; if (!$p) { close W; open STDIN, "<&R"; exec "/bin/sleep", "100" } close R; open STDERR, ">&W"; close W; $s = $ENV{RUN}; system("$s/ship/dh-run", "--provider", "$s/dh-provider-test", "--", "/bin/sh", "-c", "$s/channel_test --flood org.darlinghq.host; $s/channel_test --ping org.darlinghq.host"); kill "KILL", $p' > "$RUN/out-flood" 2> /dev/null; sleep 2
+	check "a guest that makes the provider log 100000 times: all its calls are answered" "$(grep -c 'flood: answered=100000$' "$RUN/out-flood")" 1
+	check "and a second guest's PING still works, stderr a pipe nobody reads" "$(grep -c 'ping: ok$' "$RUN/out-flood")" 1
+fi
 want=$EXPECT
 if [ ${#SAN[@]} -gt 0 ]; then
 	reports() { cat "$@" | grep -c 'Sanitizer: '; }
