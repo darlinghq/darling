@@ -3,6 +3,7 @@
 //
 // What volume 3 of the Toolbox Reference adds to the Control Manager: the identifiers of controls, the target of the keys, and events
 #include "iigs_controls.h"
+#include "iigs_edit.h"
 
 enum { KEY_LEFT = 8, KEY_TAB = 9, KEY_RETURN = 13, KEY_RIGHT = 21, KEY_ESCAPE = 27 };
 enum { FLASH_TICKS = 8 }; /* GUESS: how long a key shows its button pressed; Inside Macintosh has it for the buttons of dialogs. */
@@ -76,6 +77,10 @@ static bool tell_target(struct iigs_invocation *call, struct iigs_managers *mana
 		return true;
 	if (control->line)
 		iigs_control_edit(managers, control, target ? IIGS_LINE_ACTIVATE : IIGS_LINE_DEACTIVATE, NULL);
+	else if (control->kind == IIGS_CONTROL_EDIT)
+		iigs_edit_control_do(call, managers, control->handle, target ? IIGS_LINE_ACTIVATE : IIGS_LINE_DEACTIVATE, NULL);
+	if (call->dispatch->result.stop != IIGS_DISPATCH_NONE)
+		return false;
 	return iigs_control_ask(call, managers, control, MESSAGE_TARGET, 0, &ignored);
 }
 
@@ -96,6 +101,22 @@ bool iigs_control_make_target(struct iigs_invocation *call, struct iigs_managers
 	if (control && control->extended)
 		set_target_flag(managers, control, true);
 	return tell_target(call, managers, old, false) && tell_target(call, managers, control, true);
+}
+
+/* Toolbox Reference 3, chapter 52: TaskMaster sends standard Edit menu choices to the target. */
+bool iigs_control_edit_menu(struct iigs_invocation *call, struct iigs_managers *managers, uint32_t window, uint16_t item, uint32_t *target)
+{
+	static const enum iigs_line_action actions[] = {IIGS_LINE_CUT, IIGS_LINE_COPY, IIGS_LINE_PASTE, IIGS_LINE_DELETE};
+	uint16_t ignored;
+	struct iigs_control *control = search(managers, window, 0, CTL_IS_TARGET, CTL_NO_TARGET, &ignored);
+	if (!control || control->kind != IIGS_CONTROL_EDIT || item < 250 || item > 254)
+		return false;
+	*target = control->handle;
+	if (item == 250)
+		iigs_edit_control_undo(call, managers, control->handle);
+	else
+		iigs_edit_control_do(call, managers, control->handle, actions[item - 251], NULL);
+	return true;
 }
 
 /* The next control in the list, which goes on at its start after its end; the present target if there is no other, or 0. */
@@ -192,6 +213,22 @@ static uint32_t to_target(struct iigs_invocation *call, struct iigs_managers *ma
 {
 	uint32_t said = 0;
 	uint8_t key = (uint8_t)event->message;
+	if (target->kind == IIGS_CONTROL_EDIT) {
+		const uint8_t *record = iigs_control_record(managers, target);
+		if (!record || record[CTL_HILITE] == CTL_INACTIVE || !(iigs_control_more(target, record) & CTL_CAN_BE_TARGET))
+			return 0;
+		if (event->what == nullEvent)
+			iigs_edit_control_do(call, managers, target->handle, IIGS_LINE_IDLE, NULL);
+		else if (event->what != keyDown && event->what != autoKey)
+			return 0;
+		else if (key == KEY_TAB && iigs_edit_tab_switch(managers, target->handle))
+			tab(call, managers, target->window);
+		else if (event->modifiers & cmdKey && key >= ' ')
+			return 0;
+		else
+			iigs_edit_control_do(call, managers, target->handle, IIGS_LINE_KEY, event);
+		return TAKEN;
+	}
 	if (!target->line) {
 		iigs_control_ask(call, managers, target, MESSAGE_EVENT, address, &said);
 		return said;

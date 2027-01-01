@@ -87,6 +87,13 @@ add_test(NAME iigs_memory_model COMMAND test_iigs_memory_manager model)
 add_test(NAME iigs_memory_model_long COMMAND test_iigs_memory_manager model-long)
 set_tests_properties(iigs_memory_model_long PROPERTIES LABELS long)
 
+# TextEdit's storage, layout and checked guest data formats
+add_executable(test_iigs_edit_text ${IIGS_TESTS}/check_edit_text.c iigs_edit_text.c iigs_edit_data.c)
+target_link_libraries(test_iigs_edit_text PRIVATE iigs_loader iigs_cpu)
+foreach(check contract model fuzz)
+	add_test(NAME iigs_edit_${check} COMMAND test_iigs_edit_text ${check})
+endforeach()
+
 # The ProDOS types of host files
 add_executable(test_iigs_file_type ${IIGS_TESTS}/check_file_type.c iigs_file_type.c)
 target_include_directories(test_iigs_file_type PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

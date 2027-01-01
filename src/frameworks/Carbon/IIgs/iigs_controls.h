@@ -28,11 +28,12 @@ enum { CTL_NO_WINDOWS = 0x1001, CTL_NOT_STARTED = 0x1002, CTL_NONE = 0x1004, CTL
 	CTL_NOT_EXTENDED = 0x1007, CTL_NOT_FOR_TARGET = 0x1008, CTL_NO_ID = 0x1009, CTL_NOTHING_FOR_TARGET = 0x100b, CTL_NO_FRONT = 0x100c };
 enum { PART_BUTTON = 2, PART_CHECK, PART_RADIO, PART_UP, PART_DOWN, PART_PAGE_UP, PART_PAGE_DOWN, PART_TEXT, PART_GROW, PART_LINE,
 	PART_POP_UP, /* GUESS: the next number; the manual has none for it. */
-	PART_INDICATORS = 0x80, PART_THUMB = 0x81 };
+	PART_INDICATORS = 0x80, PART_THUMB = 0x81, PART_EDIT_TEXT = 130, PART_EDIT_BAR, PART_EDIT_GROW };
 
 enum iigs_control_kind { IIGS_CONTROL_CUSTOM, IIGS_CONTROL_BUTTON, IIGS_CONTROL_CHECK, IIGS_CONTROL_RADIO, IIGS_CONTROL_BAR, IIGS_CONTROL_GROW,
 	IIGS_CONTROL_TEXT, IIGS_CONTROL_LINE, IIGS_CONTROL_POP_UP, IIGS_CONTROL_ITEM /* see struct iigs_control_hooks */,
-	IIGS_CONTROL_UNKNOWN /* has only its record */ };
+	IIGS_CONTROL_UNKNOWN, /* has only its record */
+	IIGS_CONTROL_EDIT };
 
 /* What the Dialog Manager adds to a control that is an item of a dialog. Its functions are false when the program cannot go on. */
 struct iigs_control_hooks {
@@ -50,6 +51,7 @@ struct iigs_control {
 	enum iigs_control_kind kind;
 	ControlRef host; /* Darling's, invisible but while it draws or follows the mouse */
 	uint32_t line;   /* LineEdit's record */
+	uint32_t edit_owner, edit_bar, edit_grow, edit_external_bar; /* the TextEdit control and its parts */
 	const struct iigs_control_hooks *hooks; /* NULL but for an item of a dialog */
 	bool extended;
 	bool tracking;
@@ -70,6 +72,7 @@ struct iigs_control_spec {
 	enum iigs_control_kind kind; /* with hooks */
 };
 uint16_t iigs_control_new(struct iigs_invocation *call, struct iigs_managers *managers, const struct iigs_control_spec *spec, uint32_t *handle);
+bool iigs_control_remove_edit(struct iigs_managers *, uint32_t handle);
 bool iigs_control_dispose(struct iigs_invocation *call, struct iigs_managers *managers, struct iigs_control *control);
 
 /* NULL for a handle that is no control's, and when the program has made the block of the record smaller */
@@ -147,6 +150,7 @@ uint16_t iigs_control_find(struct iigs_invocation *call, struct iigs_managers *m
 uint16_t iigs_control_track(struct iigs_invocation *call, struct iigs_managers *managers, uint32_t handle, Point where, uint32_t action);
 
 /* The control gets the keys from now on; 0 takes them from the one that had them. */
+bool iigs_control_edit_menu(struct iigs_invocation *, struct iigs_managers *, uint32_t window, uint16_t item, uint32_t *target);
 bool iigs_control_make_target(struct iigs_invocation *call, struct iigs_managers *managers, uint32_t window, uint32_t handle);
 /* SendEventToCtl: the handle of the control that took the event which is at the address, or 0, and what its definition procedure said */
 uint32_t iigs_control_event(struct iigs_invocation *call, struct iigs_managers *managers, uint32_t window, bool target_only, uint32_t address,

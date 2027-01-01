@@ -63,6 +63,15 @@ struct iigs_managers {
 
 	struct {
 		bool started;
+		uint16_t owner;
+		struct iigs_edit *list;
+		struct iigs_edit *active;
+		uint32_t definition;
+		uint64_t definition_generation;
+	} edits;
+
+	struct {
+		bool started;
 		uint16_t owner, direct_page;
 		uint32_t icons;            /* the font of SetCtlIcons */
 		uint32_t strings;          /* the array of SetCtlParamPtr */
