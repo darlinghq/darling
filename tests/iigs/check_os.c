@@ -781,6 +781,48 @@ static void random_blocks(struct context *ctx, const char *directory)
 	outside_finish(&outside);
 }
 
+static const char *at(const struct context *ctx, char path[PATH_MAX], const char *name)
+{
+	CHECK(snprintf(path, PATH_MAX, "%s/%s", ctx->root, name) < PATH_MAX);
+	return path;
+}
+
+/* The entries that the host's dialogs give back as paths */
+static void host_paths(struct context *ctx)
+{
+	struct iigs_os_entry entry;
+	struct iigs_os *os = ctx->dispatch.os;
+	char path[PATH_MAX], real[PATH_MAX];
+	host_file(ctx, "Plain", "12345");
+	host_file(ctx, "Letter.txt", "1");
+	host_file(ctx, "Typed,B3DB03", "1");
+	CHECK(mkdirat(ctx->dir, "Folder", 0755) == 0 && create(ctx, ":Work:Folder:Inside", 0xb3, 0xdb03, 5) == 0);
+	CHECK(realpath(at(ctx, path, "Plain"), real));
+	CHECK(!iigs_os_find(os, real, &entry) && !strcmp(entry.path, ":Work:Plain") && !strcmp(entry.path + entry.name, "Plain"));
+	const struct info info = get_info(ctx, ":Work:Plain");
+	CHECK(entry.exists && !entry.folder && !entry.resource && entry.eof == 5 && entry.type == info.type && entry.aux == info.aux);
+	CHECK(entry.access == info.access && entry.storage == 1 && entry.created && entry.modified_long[3] >= 126);
+
+	CHECK(!iigs_os_find(os, at(ctx, path, "Letter.txt"), &entry) && !strcmp(entry.path, ":Work:Letter.txt") && entry.type == 4);
+	CHECK(!iigs_os_find(os, at(ctx, path, "Typed,B3DB03"), &entry) && !strcmp(entry.path, ":Work:Typed") && entry.aux == 0xdb03);
+	CHECK(!iigs_os_find(os, at(ctx, path, "Folder//Inside"), &entry) && !strcmp(entry.path, ":Work:Folder:Inside"));
+	CHECK(entry.type == 0xb3 && entry.aux == 0xdb03 && entry.resource && entry.storage == 5);
+	CHECK(!iigs_os_find(os, at(ctx, path, "Folder/"), &entry) && !strcmp(entry.path, ":Work:Folder") && entry.folder && entry.storage == 0x0d);
+	CHECK(!iigs_os_find(os, ctx->root, &entry) && !strcmp(entry.path, ":Work") && !entry.name && entry.folder);
+	/* new ones, whose names stay as they are */
+	CHECK(!iigs_os_find(os, at(ctx, path, "Folder/New,B3DB03"), &entry) && !strcmp(entry.path, ":Work:Folder:New,B3DB03") && !entry.exists);
+	CHECK(iigs_os_find(os, at(ctx, path, "Folder/._New"), &entry) && iigs_os_find(os, at(ctx, path, "Folder/a:b"), &entry));
+	/* links, and what is outside */
+	CHECK(symlinkat("Plain", ctx->dir, "Link") == 0 && symlinkat("Folder", ctx->dir, "Other") == 0);
+	CHECK(iigs_os_find(os, at(ctx, path, "Link"), &entry) && iigs_os_find(os, at(ctx, path, "Other/Inside"), &entry));
+	CHECK(iigs_os_find(os, "/", &entry) == 0x45 && iigs_os_find(os, "", &entry) == 0x45 && iigs_os_find(os, "Plain", &entry) == 0x45);
+	CHECK(!iigs_os_describe(at(ctx, path, "Folder/Inside"), &entry) && !strcmp(entry.path, "Inside") && !entry.name && entry.type == 0xb3);
+	CHECK(iigs_os_describe(at(ctx, path, "Link"), &entry) && iigs_os_describe(at(ctx, path, "Missing"), &entry) == 0x46);
+	/* A folder inside of another can be a volume too, and is nearer. */
+	CHECK(iigs_os_register_volume(os, "Second", at(ctx, path, "Folder"), false) == 0);
+	CHECK(!iigs_os_find(os, at(ctx, path, "Folder/Inside"), &entry) && !strcmp(entry.path, ":Second:Inside"));
+}
+
 int main(int argc, char **argv)
 {
 	CHECK(argc == 4);
@@ -812,6 +854,8 @@ int main(int argc, char **argv)
 		confinement(ctx, argv[2]);
 	else if (strcmp(argv[1], "names") == 0)
 		names(ctx);
+	else if (strcmp(argv[1], "host_paths") == 0)
+		host_paths(ctx);
 	else if (strcmp(argv[1], "random") == 0)
 		random_blocks(ctx, argv[2]);
 	else

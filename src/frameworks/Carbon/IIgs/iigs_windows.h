@@ -65,6 +65,9 @@ struct iigs_managers *iigs_windows_enter(struct iigs_invocation *call);
 struct iigs_window *iigs_window_at(struct iigs_managers *managers, uint32_t address);
 struct iigs_window *iigs_window_of(struct iigs_managers *managers, WindowRef ref);
 
+/* NewWindow with a parameter list that is not in the guest's memory; the address is 0 when there is an error. */
+uint16_t iigs_window_new(struct iigs_invocation *call, struct iigs_managers *managers, uint8_t list[LIST_SIZE], uint32_t *address);
+
 /* On the screen: the content of Darling's window, and the part of it that the program has */
 Rect iigs_window_whole(const struct iigs_window *window);
 Rect iigs_window_content(const struct iigs_window *window);
@@ -110,5 +113,6 @@ enum { IIGS_ROOM_RECT = 0, IIGS_ROOM_LIMITS = 8, IIGS_ROOM_SIZE = 32 };
 uint16_t iigs_find_window(struct iigs_invocation *call);
 uint16_t iigs_track_window(struct iigs_invocation *call);
 uint16_t iigs_task_master(struct iigs_invocation *call);
+uint16_t iigs_alert_window(struct iigs_invocation *call); /* and CompileText and ErrorWindow */
 
 #endif

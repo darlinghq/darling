@@ -1287,11 +1287,11 @@ static OSStatus ls_check_executable(const char *path)
 			return noErr;
 	}
 
-	/* a classic program can have an empty data fork */
+	/* a classic program can have an empty data fork; execve runs the applications of the Apple IIgs too */
 	url = CFURLCreateFromFileSystemRepresentation(kCFAllocatorDefault, (const UInt8 *) path, strlen(path), FALSE);
 	if (url != NULL)
 	{
-		classic = _LSIsClassicProgramURL(url);
+		classic = _LSIsClassicProgramURL(url) || _LSIsIIgsApplicationURL(url);
 		CFRelease(url);
 	}
 	return classic ? noErr : kLSExecutableIncorrectFormat;

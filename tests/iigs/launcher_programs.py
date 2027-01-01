@@ -89,6 +89,8 @@ def write(out):
 	program(out, "Reads the disk and looks for events", [*MANAGERS, *SAY, *SEARCH, *QUIT], WORDS)
 	program(out, "Reads the disk", ["e2 20 af e9 c0 00 af ec c0 00 c9 d5 d0 f8 db"])
 	program(out, "Waits for a line of the screen", [*MANAGERS, *LINES, *QUIT], ROUTINE)
+	# MessageCenter deletes the message with the files that were opened with the program. There is a software break if there is none.
+	program(out, "Wants a document", [word(3), word(1), word(0), word(0), tool(0x1501), "90 02 00 00", *QUIT])
 	program(out, "Breaks", ["00 00"])
 	# Quit with the path of a program that is to be started next
 	program(out, "Starts another", ["22 a8 00 e1 29 20", ("long", "next"), "00 00"], [("path", b"\6\0Breaks"), ("next", b"\1\0\0\0\0\0")],
