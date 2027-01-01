@@ -111,7 +111,7 @@ if (Python3_Interpreter_FOUND)
 		DEPENDS iigs_calls.py iigs_calls.tsv
 		VERBATIM)
 	add_library(iigs_system STATIC iigs_dispatch.c iigs_memory_tools.c iigs_tool_locator.c iigs_misc_tools.c iigs_text_tools.c iigs_loader_tools.c iigs_resource.c iigs_tool_start.c iigs_desk.c
-		iigs_firmware.c iigs_firmware_input.c iigs_firmware_screen.c iigs_audio.c iigs_sequencer.c iigs_midi.c iigs_file_type.c iigs_os.c iigs_os_files.c
+		iigs_firmware.c iigs_firmware_input.c iigs_firmware_screen.c iigs_scan.c iigs_audio.c iigs_sequencer.c iigs_midi.c iigs_file_type.c iigs_os.c iigs_os_files.c
 		iigs_os_control.c iigs_os_device.c iigs_os_host.c iigs_os_metadata.c iigs_os_open.c iigs_os_path.c ${CMAKE_CURRENT_BINARY_DIR}/iigs_calls.inc)
 	target_include_directories(iigs_system PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 	target_link_libraries(iigs_system PUBLIC iigs_loader iigs_cpu)
@@ -127,6 +127,10 @@ if (Python3_Interpreter_FOUND)
 	foreach(check entries random)
 		add_test(NAME iigs_firmware_${check} COMMAND test_iigs_firmware ${check})
 	endforeach()
+
+	add_executable(test_iigs_scan ${IIGS_TESTS}/check_scan.c)
+	target_link_libraries(test_iigs_scan PRIVATE iigs_system iigs_hardware)
+	add_test(NAME iigs_scan COMMAND test_iigs_scan)
 
 	add_executable(test_iigs_audio ${IIGS_TESTS}/check_audio.c)
 	target_link_libraries(test_iigs_audio PRIVATE iigs_system)
@@ -227,9 +231,9 @@ endif()
 # The icons of IIgs files, which are a part of LaunchServices in Darling
 set(LAUNCHSERVICES ${CMAKE_CURRENT_LIST_DIR}/../../CoreServices/src/LaunchServices)
 add_executable(test_iigs_file_icons ${IIGS_TESTS}/check_file_icons.c
-	${LAUNCHSERVICES}/LSIIgsIcon.c ${LAUNCHSERVICES}/LSIIgsIconFile.c)
+	${LAUNCHSERVICES}/LSIIgsIcon.c ${LAUNCHSERVICES}/LSIIgsIconFile.c iigs_file_type.c)
 target_compile_definitions(test_iigs_file_icons PRIVATE _GNU_SOURCE LS_IIGS_ICON_TEST)
-target_include_directories(test_iigs_file_icons PRIVATE ${LAUNCHSERVICES})
+target_include_directories(test_iigs_file_icons PRIVATE ${LAUNCHSERVICES} ${CMAKE_CURRENT_SOURCE_DIR})
 # -pthread, not find_package(Threads): see src/libpef/tests/CMakeLists.txt
 target_compile_options(test_iigs_file_icons PRIVATE -pthread)
 target_link_options(test_iigs_file_icons PRIVATE -pthread)
