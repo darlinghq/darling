@@ -452,6 +452,18 @@ target_include_directories(test_classic_windows PRIVATE ${CLASSIC_TESTS})
 target_link_libraries(test_classic_windows PRIVATE classic_glue classic_grafport ${CLASSIC_CFM_LIB})
 add_test(NAME classic_windows COMMAND test_classic_windows)
 classic_window_test(windows)
+# The code of 'WDEF', 'CDEF' and 'LDEF' resources on the real zone heap (tests/m68k-classic/toolbox_mocks.h), at base 0 and in a window.
+add_executable(test_classic_code_resolve ${CLASSIC_TESTS}/check_code_resolve.c ${CLASSIC_TESTS}/toolbox_mocks.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_windows.c
+	${CMAKE_CURRENT_SOURCE_DIR}/classic_controls.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_lists.c
+	${CMAKE_CURRENT_SOURCE_DIR}/classic_idle_trace.c)
+target_compile_definitions(test_classic_code_resolve PRIVATE CLASSIC_LATE_BIND _GNU_SOURCE)
+target_compile_options(test_classic_code_resolve PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_link_options(test_classic_code_resolve PRIVATE -pthread)
+target_include_directories(test_classic_code_resolve PRIVATE ${CLASSIC_TESTS})
+target_link_libraries(test_classic_code_resolve PRIVATE classic_mem classic_glue classic_grafport ${CLASSIC_CFM_LIB})
+add_test(NAME classic_code_resolve COMMAND test_classic_code_resolve)
+set_tests_properties(classic_code_resolve PROPERTIES TIMEOUT 60)
+classic_window_test(code_resolve)
 
 # The classic 68k launcher back end (plan task L5, first half).
 # The host adapter that prepares a CFM-68K container over a classic image (plan task C3).
