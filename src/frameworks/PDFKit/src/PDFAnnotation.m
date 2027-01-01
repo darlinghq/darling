@@ -476,6 +476,7 @@ static BOOL accepts(NSString *key, id value)
     if (_darlingState) {
         objc_storeWeak(&_darlingState->page, nil);
         [_darlingState->values release];
+        [_darlingState->read release];
         [_darlingState->border release];
         [_darlingState->action release];
         [_darlingState->reader release];
@@ -540,9 +541,8 @@ static BOOL accepts(NSString *key, id value)
 }
 
 // GUESS: nil without a color; an empty array, which the specification calls transparent, too.
-- (NSColor *)color
+static NSColor *colorOfValue(id value)
 {
-    id value = [self _darlingValue: PDFAnnotationKeyColor];
     if ([value isKindOfClass: [NSColor class]])
         return value;
     CGFloat c[4];
@@ -553,6 +553,41 @@ static BOOL accepts(NSString *key, id value)
     if (getNumbers(value, c, 4))
         return [NSColor colorWithDeviceCyan: c[0] magenta: c[1] yellow: c[2] black: c[3] alpha: 1];
     return nil;
+}
+
+- (NSColor *)color
+{
+    return colorOfValue([self _darlingValue: PDFAnnotationKeyColor]);
+}
+
+- (BOOL)_darlingIsFromFile
+{
+    return _darlingState->reader != nil;
+}
+
+- (BOOL)_darlingIsAsRead
+{
+    NSDictionary *read, *values;
+    @synchronized ([self _darlingLock]) {
+        if (_darlingState->touched)
+            return NO;
+        read = [[_darlingState->read retain] autorelease];
+        values = [[_darlingState->values retain] autorelease];
+    }
+    if (!read)
+        return YES;
+    NSMutableSet *keys = [NSMutableSet setWithArray: [read allKeys]];
+    [keys addObjectsFromArray: [values allKeys]];
+    for (NSString *key in keys) {
+        id before = [read objectForKey: key], now = [values objectForKey: key];
+        if (before == now || [before isEqual: now])
+            continue;
+        // A colour set back, as an undo does, is held as the object it was given.
+        if (![key isEqualToString: PDFAnnotationKeyColor] || !colorOfValue(before)
+                || ![colorOfValue(before) isEqual: colorOfValue(now)])
+            return NO;
+    }
+    return YES;
 }
 
 // The finite, non-negative numbers of a dash array; nil, a solid line, when none is above zero
@@ -784,6 +819,8 @@ static NSArray *dashPattern(id value)
     PDFAction *action = nil;
     @synchronized ([self _darlingLock]) {
         NSMutableDictionary *values = [NSMutableDictionary dictionaryWithDictionary: _darlingState->values];
+        if (_darlingState->reader && !_darlingState->read)
+            _darlingState->read = [_darlingState->values retain];
         for (NSString *key in changes) {
             id value = [changes objectForKey: key];
             if (value == [NSNull null])
@@ -799,9 +836,12 @@ static NSArray *dashPattern(id value)
                 action = action ?: _darlingState->action;
                 _darlingState->action = nil;
                 _darlingState->dictionary = NULL;
+                _darlingState->touched = _darlingState->reader != nil;
                 changed = YES;
             }
         }
+        if ([changes objectForKey: PDFAnnotationKeyAppearanceDictionary] && _darlingState->appearance)
+            _darlingState->touched = YES;
         if (drops && _darlingState->appearance) {
             _darlingState->appearance = NULL;
             changed = YES;

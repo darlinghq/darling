@@ -270,6 +270,23 @@ static void loadInfoKeywords(CGPDFDictionaryRef info, NSMutableDictionary *dest)
     return _documentRef;
 }
 
+- (NSDictionary *)_darlingFileAttributes
+{
+    NSMutableDictionary *dict = [NSMutableDictionary dictionary];
+    CGPDFDictionaryRef info = (_documentRef != NULL) ? CGPDFDocumentGetInfo(_documentRef) : NULL;
+    if (info != NULL) {
+        loadInfoString(info, "Title", PDFDocumentTitleAttribute, dict);
+        loadInfoString(info, "Author", PDFDocumentAuthorAttribute, dict);
+        loadInfoString(info, "Subject", PDFDocumentSubjectAttribute, dict);
+        loadInfoString(info, "Creator", PDFDocumentCreatorAttribute, dict);
+        loadInfoString(info, "Producer", PDFDocumentProducerAttribute, dict);
+        loadInfoKeywords(info, dict);
+        loadInfoDate(info, "CreationDate", PDFDocumentCreationDateAttribute, dict);
+        loadInfoDate(info, "ModDate", PDFDocumentModificationDateAttribute, dict);
+    }
+    return dict;
+}
+
 // Observed on macOS 10.14.4: a document without /Info (also one made with -init) has an
 // empty dictionary, a locked one nil, and setting nil leaves the file's own attributes.
 - (NSDictionary *)documentAttributes
@@ -279,19 +296,7 @@ static void loadInfoKeywords(CGPDFDictionaryRef info, NSMutableDictionary *dest)
     @synchronized (_reader) {
         if (!_attributesLoaded) {
             _attributesLoaded = YES;
-            NSMutableDictionary *dict = [[NSMutableDictionary alloc] init];
-            CGPDFDictionaryRef info = (_documentRef != NULL) ? CGPDFDocumentGetInfo(_documentRef) : NULL;
-            if (info != NULL) {
-                loadInfoString(info, "Title", PDFDocumentTitleAttribute, dict);
-                loadInfoString(info, "Author", PDFDocumentAuthorAttribute, dict);
-                loadInfoString(info, "Subject", PDFDocumentSubjectAttribute, dict);
-                loadInfoString(info, "Creator", PDFDocumentCreatorAttribute, dict);
-                loadInfoString(info, "Producer", PDFDocumentProducerAttribute, dict);
-                loadInfoKeywords(info, dict);
-                loadInfoDate(info, "CreationDate", PDFDocumentCreationDateAttribute, dict);
-                loadInfoDate(info, "ModDate", PDFDocumentModificationDateAttribute, dict);
-            }
-            _attributes = dict;
+            _attributes = [[self _darlingFileAttributes] mutableCopy];
         }
     }
     return [[_attributes copy] autorelease];

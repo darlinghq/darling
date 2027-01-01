@@ -130,8 +130,10 @@ static const NSTimeInterval maximumSecondsOfPage = 10;
     if (_darlingState == NULL || (_pageRef != NULL && [self _isUnreadable]))
         return [NSArray array];
     @synchronized ([self _darlingAnnotationsLock]) {
-        if (!_darlingState->annotations)
+        if (!_darlingState->annotations) {
             _darlingState->annotations = [[self _readAnnotations] copy];
+            _darlingState->read = [_darlingState->annotations retain];
+        }
         return [[_darlingState->annotations retain] autorelease];
     }
 }

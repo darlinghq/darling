@@ -27,6 +27,7 @@
     CGPDFDocumentRef _documentRef;
     NSCache *_pageTexts; // by page index; read again when evicted
     id _find;            // the search under way, see PDFDocumentFind.m
+    BOOL _outlineChanged;
 }
 - (instancetype)initWithDocumentRef:(nullable CGPDFDocumentRef)documentRef;
 @end
@@ -34,6 +35,7 @@
 // What PDFPage keeps besides what its header declares.
 struct DarlingPDFPageState {
     NSArray *annotations; // read on first use
+    NSArray *read;        // as first read, for saving
     BOOL hidesAnnotations;
 };
 
@@ -50,6 +52,8 @@ static inline CGAffineTransform DarlingPDFPageTurn(NSInteger rotation, CGSize si
 
 @interface PDFDocument (PDFKitInternal)
 - (PDFDocumentReader *)_reader;
+// The information dictionary of the file, as documentAttributes first gives it.
+- (NSDictionary *)_darlingFileAttributes;
 // Adds a selection for each match on the page, in the order of the text.
 - (void)_addMatchesOfString:(NSString *)string options:(NSStringCompareOptions)options
                      onPage:(PDFPage *)page to:(NSMutableArray *)found;
@@ -60,6 +64,8 @@ static inline CGAffineTransform DarlingPDFPageTurn(NSInteger rotation, CGSize si
 - (void)_setDocument:(nullable PDFDocument *)document;
 // Without a page, or in a locked document, nothing can be read.
 - (BOOL)_isUnreadable;
+// Whether the rotation is another one than the file gives.
+- (BOOL)_darlingIsTurned;
 // The place of the page in its document, NSNotFound without one.
 - (NSUInteger)_pageIndex;
 - (void)_setPageIndex:(NSUInteger)index;

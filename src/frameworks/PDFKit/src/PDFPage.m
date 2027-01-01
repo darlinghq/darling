@@ -132,6 +132,7 @@ static const CGFloat maxThumbnailSide = 4096;
     }
     if (_darlingState != NULL) {
         [_darlingState->annotations release];
+        [_darlingState->read release];
         free(_darlingState);
     }
     [_reader release]; // after the page: it keeps the CGPDFDocument
@@ -392,6 +393,11 @@ static BOOL isWordUnit(NSString *string, NSUInteger index)
 - (NSInteger)rotation
 {
     return _rotation;
+}
+
+- (BOOL)_darlingIsTurned
+{
+    return _pageRef != NULL && _rotation != normalizeRotation(CGPDFPageGetRotationAngle(_pageRef));
 }
 
 - (void)setRotation:(NSInteger)rotation

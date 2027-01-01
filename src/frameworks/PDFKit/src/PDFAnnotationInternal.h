@@ -16,6 +16,10 @@ struct DarlingPDFAnnotationState {
     PDFDocumentReader *reader;
     CGPDFDictionaryRef dictionary; // until the action has been read from it
     CGPDFStreamRef appearance;     // the normal one, NULL without
+    // Of a file's annotation, for saving: the values before the first change, and whether its appearance or action
+    // was taken away, which the values do not show.
+    NSDictionary *read;
+    BOOL touched;
     BOOL highlighted;
 };
 
@@ -31,6 +35,11 @@ typedef struct {
 - (void)_darlingSetPage:(nullable PDFPage *)page;
 - (void)_darlingLinkPopup:(PDFAnnotation *)popup;
 - (BOOL)_darlingDrawsWithoutAppearance;
+- (NSDictionary *)_darlingValues;
+- (NSUInteger)flags;
+- (BOOL)_darlingIsFromFile;
+// Whether an annotation of a file holds what it did when read.
+- (BOOL)_darlingIsAsRead;
 @end
 
 @interface PDFBorder (PDFKitInternal)

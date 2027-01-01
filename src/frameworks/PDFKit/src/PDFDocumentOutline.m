@@ -188,6 +188,9 @@ static char outlineRootKey;
 - (void)setOutlineRoot:(PDFOutline *)outlineRoot
 {
     id old = objc_getAssociatedObject(self, &outlineRootKey);
+    PDFDocumentReader *reader = [self _reader];
+    if (reader)
+        reader->_outlineChanged = YES;
     if (old != [NSNull null])
         [old _setDocument: nil];
     // the old parent may hold the only reference

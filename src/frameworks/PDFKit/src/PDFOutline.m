@@ -23,6 +23,7 @@
 #import <darling-stub-forwarding.h>
 #import <objc/runtime.h>
 #import "PDFOutlineInternal.h"
+#import "PDFPageInternal.h"
 
 struct DarlingPDFOutlineState {
     NSMutableArray *children;
@@ -95,6 +96,14 @@ struct DarlingPDFOutlineState {
     return parent ? [parent->_darlingState->children indexOfObjectIdenticalTo: self] : 0;
 }
 
+// A change of the outline of a document, which saving cannot write.
+static void changed(PDFOutline *item)
+{
+    PDFDocumentReader *reader = [[item document] _reader];
+    if (reader)
+        reader->_outlineChanged = YES;
+}
+
 // GUESS: a child leaves its old parent first; nil, the item itself and its ancestors are not
 // inserted. An index past the end raises, as for an array.
 - (void)insertChild:(PDFOutline *)child atIndex:(NSUInteger)index
@@ -117,6 +126,7 @@ struct DarlingPDFOutlineState {
     [_darlingState->children insertObject: child atIndex: index];
     objc_storeWeak(&child->_darlingState->parent, self);
     [child release];
+    changed(self);
 }
 
 - (void)removeFromParent
@@ -124,6 +134,7 @@ struct DarlingPDFOutlineState {
     PDFOutline *parent = [self parent];
     if (!parent)
         return;
+    changed(parent);
     objc_storeWeak(&_darlingState->parent, nil);
     [parent->_darlingState->children removeObjectIdenticalTo: self];
 }
@@ -135,6 +146,8 @@ struct DarlingPDFOutlineState {
 
 - (void)setLabel:(NSString *)label
 {
+    if (label != _darlingState->label && ![label isEqualToString: _darlingState->label])
+        changed(self);
     NSString *copy = [label copy];
     [_darlingState->label release];
     _darlingState->label = copy;
@@ -160,6 +173,8 @@ struct DarlingPDFOutlineState {
 
 - (void)setAction:(PDFAction *)action
 {
+    if (action != _darlingState->action)
+        changed(self);
     [action retain];
     [_darlingState->action release];
     _darlingState->action = action;
