@@ -267,6 +267,14 @@ int main(void)
 	rc = find_thunk("wl_proxy_destroy")->fn(&st, (void*)fake_destroy);
 	check(rc == 0 && g_seen_destroy == g_host_reg, "proxy_destroy unwrapped proxy to host pointer");
 
+	// Another thread can destroy a proxy while libwayland is about to call host_dispatch for an event of it.
+	if (g_saved_disp != NULL) {
+		uint64_t ev_args[2] = { (uint64_t)(uintptr_t)g_host_surf, (uint64_t)(uintptr_t)g_host_offer };
+		g_cb_calls = 0; g_cb_data = 0;
+		int dr = g_saved_disp(g_saved_user, g_host_reg, 0, &g_host_ev_msg, ev_args);
+		check(dr == 7 && g_cb_calls == 1 && g_cb_data == 0x5678U, "an event under way when its proxy is destroyed");
+	}
+
 	uint32_t kargs[6] = { 0, g_km, 38, 0, 0, gsyms_out };
 	memcpy((void*)(uintptr_t)gstack, kargs, sizeof(kargs));
 	memset(&st, 0, sizeof(st)); st.esp = gstack;

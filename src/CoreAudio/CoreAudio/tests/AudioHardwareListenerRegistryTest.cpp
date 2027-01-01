@@ -46,6 +46,18 @@ int main()
 	scoped.remove('volm', 'inpt', 1, (void*)proc1, &ctxA);
 	assert(scoped.empty());
 
+	// The legacy AudioDevice listeners: their own channel and section only.
+	auto wants = AudioHardwareListenerRegistry::legacyListenerWants;
+	assert(wants(1, 0, 'outp', 1));
+	assert(!wants(1, 0, 'outp', 2));
+	assert(!wants(1, 0, 'outp', 0));
+	assert(!wants(1, 0, 'inpt', 1));
+	assert(!wants(1, 0, 'glob', 0));
+	assert(wants(0, 0, 'glob', 0));
+	assert(wants(0, 1, 'glob', 0));
+	assert(wants(0xffffffffu, 0, 'outp', 2));
+	assert(wants(2, 0xff, 'inpt', 2));
+
 	printf("AudioHardwareListenerRegistryTest: OK\n");
 	return 0;
 }

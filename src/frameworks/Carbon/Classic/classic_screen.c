@@ -21,6 +21,7 @@
 #define FINDER_INFO_CREATOR 4u       /* the creator in the 32 bytes of Finder information (FileInfo: fdType, fdCreator, ...) */
 #define CLASSIC_MBAR_HEIGHT 20       /* Inside Macintosh volume I, Menu Manager: the menu bar is 20 pixels high */
 #define CF_UTF8 0x08000100u          /* kCFStringEncodingUTF8 */
+#define CF_MAC_ROMAN 0u              /* kCFStringEncodingMacRoman */
 #define CF_NUMBER_INT 9              /* kCFNumberIntType */
 
 int classic_screen_wanted(enum classic_setting app, enum classic_setting global, int desk, int has_size, uint16_t size_flags)
@@ -293,6 +294,42 @@ int classic_screen_parse_depth(const char *spec)
 	if (end == spec || *end)
 		return 0;
 	return classic_screen_valid_depth((int)n) ? (int)n : 0;
+}
+
+int classic_screen_parse_control_look(const char *spec)
+{
+	if (!spec)
+		return -1;
+	if (!strcmp(spec, "auto") || !strcmp(spec, "Auto") || !strcmp(spec, "AUTO"))
+		return CLASSIC_LOOK_AUTOMATIC;
+	if (!strcmp(spec, "classic") || !strcmp(spec, "Classic"))
+		return CLASSIC_LOOK_CLASSIC;
+	if (!strcmp(spec, "modern") || !strcmp(spec, "Modern"))
+		return CLASSIC_LOOK_MODERN;
+	return -1;
+}
+
+static int classic_controls_required;
+
+void classic_screen_require_classic_controls(void)
+{
+	classic_controls_required = 1;
+}
+
+/* The look of the controls: the classic one when a launcher asked for it, else ClassicControlLook.<creator>, else ClassicControlLook,
+   else Automatic */
+static int choose_control_look(const struct routines *r, uint32_t creator)
+{
+	char key[48], spec[16];
+	int look = -1;
+
+	if (classic_controls_required)
+		return CLASSIC_LOOK_CLASSIC;
+	if (app_key(creator, CLASSIC_CONTROL_LOOK_KEY, key, sizeof key) && read_text(r, key, spec, sizeof spec))
+		look = classic_screen_parse_control_look(spec);
+	if (look < 0 && read_text(r, CLASSIC_CONTROL_LOOK_KEY, spec, sizeof spec))
+		look = classic_screen_parse_control_look(spec);
+	return look < 0 ? CLASSIC_LOOK_AUTOMATIC : look;
 }
 
 int classic_screen_valid_depth(int depth)
@@ -588,13 +625,18 @@ struct list_routines {
 };
 
 /* Records the application in ClassicKnownPrograms (a dictionary of creator code to name in the domain of the settings), where System
-   Settings finds the programs that can be given a depth of their own. Written only when the name it has for the creator differs. */
-static void record_program(const struct routines *r, const struct cfm_host *host, uint32_t creator, const char *name)
+   Settings finds the programs that can be given a depth of their own. Written only when the name it has for the creator differs.
+   The name that is kept is the file's name as the host has it (UTF-8), from the path. The name given to the launcher is in Mac OS
+   Roman for a 68K program (CurApName), where a character like the trademark sign is one byte that is no UTF-8; it is read as Mac OS
+   Roman when the path has no UTF-8 name, so that such a program is recorded too. */
+static void record_program(const struct routines *r, const struct cfm_host *host, uint32_t creator, const char *path, const char *name)
 {
 	struct list_routines l;
 	char code[5];
 	const void *list, *k, *v, *d, *key, *known;
 	void *copy = NULL;
+
+	const char *host_name = path && strrchr(path, '/') ? strrchr(path, '/') + 1 : path;
 
 	if (!name || !name[0] || !creator_code(creator, code))
 		return;
@@ -608,7 +650,9 @@ static void record_program(const struct routines *r, const struct cfm_host *host
 #undef FIND
 	list = copy_value(r, CLASSIC_KNOWN_PROGRAMS_KEY);
 	k = r->string_create(NULL, code, CF_UTF8);
-	v = r->string_create(NULL, name, CF_UTF8);
+	v = host_name && host_name[0] ? r->string_create(NULL, host_name, CF_UTF8) : NULL;
+	if (!v)
+		v = r->string_create(NULL, name, CF_MAC_ROMAN);
 	d = r->string_create(NULL, CLASSIC_SCREEN_DOMAIN, CF_UTF8);
 	key = r->string_create(NULL, CLASSIC_KNOWN_PROGRAMS_KEY, CF_UTF8);
 	if (k && v && d && key) {
@@ -660,7 +704,14 @@ int classic_screen_choose(const char *path, const struct cfm_file *file, const s
 	if (!bind(&r, host))
 		return 0;
 	creator = classic_screen_creator(path, file, host);
-	record_program(&r, host, creator, name);
+	record_program(&r, host, creator, path, name);
+	{
+		/* a host without the routine keeps the Automatic look */
+		void (*set_look)(int32_t) = (void (*)(int32_t))host->find_routine(host->ctx, "_HIClassicSetControlLook");
+
+		if (set_look)
+			set_look(choose_control_look(&r, creator));
+	}
 	if (app_key(creator, CLASSIC_SCREEN_KEY, key, sizeof key))
 		app = read_setting(&r, key);
 	global = read_setting(&r, CLASSIC_SCREEN_KEY);

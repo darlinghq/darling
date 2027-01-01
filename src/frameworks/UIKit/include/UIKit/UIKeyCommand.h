@@ -40,10 +40,15 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic) BOOL wantsPriorityOverSystemBehavior;
 @property (nonatomic) BOOL allowsAutomaticLocalization;
 @property (nonatomic) BOOL allowsAutomaticMirroring;
-@property (nonatomic) UIMenuElementRepeatBehavior repeatBehavior;
 @end
 
-UIKIT_EXTERN NSString *const UIKeyInputPageDown;
+UIKIT_EXTERN NSString *const UIKeyInputUpArrow NS_SWIFT_NAME(UIKeyCommand.inputUpArrow);
+UIKIT_EXTERN NSString *const UIKeyInputDownArrow NS_SWIFT_NAME(UIKeyCommand.inputDownArrow);
+UIKIT_EXTERN NSString *const UIKeyInputLeftArrow NS_SWIFT_NAME(UIKeyCommand.inputLeftArrow);
+UIKIT_EXTERN NSString *const UIKeyInputRightArrow NS_SWIFT_NAME(UIKeyCommand.inputRightArrow);
+UIKIT_EXTERN NSString *const UIKeyInputEscape NS_SWIFT_NAME(UIKeyCommand.inputEscape);
+UIKIT_EXTERN NSString *const UIKeyInputPageUp NS_SWIFT_NAME(UIKeyCommand.inputPageUp);
+UIKIT_EXTERN NSString *const UIKeyInputPageDown NS_SWIFT_NAME(UIKeyCommand.inputPageDown);
 UIKIT_EXTERN NSString *const UIKeyInputF1;
 UIKIT_EXTERN NSString *const UIKeyInputF2;
 UIKIT_EXTERN NSString *const UIKeyInputF3;

@@ -69,6 +69,12 @@ def main(dumps):
                     if b and b != a:
                         edges[a].add(b)
     units = {u: {"dirs": sorted(set(ds)), "deps": sorted((edges[u] & present) - {"core"})} for u, ds in dirs.items() if u in present and u != "core"}
+    # extra_paths is written by hand (sources outside a unit's dirs that it compiles): keep it
+    old_path = os.path.join(ROOT, "tools/ci/frameworks.json")
+    old = json.load(open(old_path)) if os.path.exists(old_path) else {}
+    for u in units:
+        if old.get(u, {}).get("extra_paths"):
+            units[u]["extra_paths"] = old[u]["extra_paths"]
     units["rest"] = {"paths": sorted(rest_paths), "deps": sorted((edges["rest"] & present) - {"core"})}
     # a dependency cycle between units must be one unit: report it
     state, cycles = {}, []

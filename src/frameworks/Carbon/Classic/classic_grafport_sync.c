@@ -185,6 +185,20 @@ void classic_grafport_take_bits(struct classic_grafport *gp, struct classic_graf
 	e->base.pix_bounds = b;
 }
 
+/* The visible and clip regions are the port's: a program may change them through the record with the region routines, which work on the
+   handles of the record (Inside Macintosh: Imaging With QuickDraw, "The CGrafPort Record") */
+static void take_region(struct classic_grafport *gp, void *cp, void *handle, uint32_t *taken,
+	void (*set)(void *ctx, void *port, void *region_handle))
+{
+	uint32_t sum = classic_grafport_region_sum(gp, handle);
+
+	if (sum == *taken || !set)
+		return;
+	*taken = sum;
+	if (sum)
+		set(gp->qd->ctx, cp, handle);
+}
+
 void classic_grafport_sync_entry(struct classic_grafport *gp, struct classic_grafport_entry *e, int pull)
 {
 	const struct classic_qd_host *q = gp->qd;
@@ -195,6 +209,8 @@ void classic_grafport_sync_entry(struct classic_grafport *gp, struct classic_gra
 	uint8_t v8;
 	uint32_t u32;
 
+	take_region(gp, cp, e->vis_rgn, &e->vis_taken, q->set_vis_region);
+	take_region(gp, cp, e->clip_rgn, &e->clip_taken, q->set_clip_region);
 	if (!e->is_color)
 		classic_grafport_take_bits(gp, e);
 	else if (e->aux)
@@ -233,6 +249,7 @@ void classic_grafport_sync_entry(struct classic_grafport *gp, struct classic_gra
 				classic_grafport_set_region(gp, e->vis_rgn, (struct classic_qd_rect){
 					(int16_t)(vr.top + dv), (int16_t)(vr.left + dh),
 					(int16_t)(vr.bottom + dv), (int16_t)(vr.right + dh) });
+				e->vis_taken = classic_grafport_region_sum(gp, e->vis_rgn);
 			}
 		}
 	}

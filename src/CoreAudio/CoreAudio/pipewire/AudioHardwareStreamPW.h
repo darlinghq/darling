@@ -51,8 +51,9 @@ protected:
 		AudioTimeStamp io;
 	};
 
-	// queuedFrames: output frames ahead of frameCount that the server does not have yet.
-	Timestamps timestamps(uint64_t frameCount, bool capture, uint32_t queuedFrames = 0);
+	// queuedFrames: output frames ahead of frameCount that the server does not have yet; for input, the frames of
+	// the buffer before frameCount.
+	Timestamps timestamps(uint64_t frameCount, bool capture, int64_t queuedFrames = 0);
 	// Gives the buffer of processBuffer() back to the server with `bytes` of its data.
 	void queueBuffer(const darling_pw_buffer& buffer, void* cookie, size_t bytes);
 	uint32_t blockFrames() const;

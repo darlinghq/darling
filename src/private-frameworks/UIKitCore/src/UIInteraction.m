@@ -223,29 +223,44 @@ static const void *const kInteractionsKey = &kInteractionsKey;
 
 @end
 
+/* Shows the menu an interaction offers: at the location, or for a control where it attaches its menu. */
+static BOOL presentMenu(UIContextMenuInteraction *interaction, UIView *view, UIMHHostWindow *host, CGPoint location,
+                        UIControl *control)
+{
+	id<UIContextMenuInteractionDelegate> delegate = interaction->_delegate;
+	interaction->_windowLocation = location;
+	UIContextMenuConfiguration *configuration = [delegate contextMenuInteraction:interaction
+		configurationForMenuAtLocation:[interaction locationInView:view]];
+	if (configuration == nil || configuration->_actionProvider == nil)
+		return NO;
+	UIMenu *menu = configuration->_actionProvider(@[]);
+	if (menu == nil)
+		return NO;
+	if (control != nil)
+		location = [control convertPoint:[control menuAttachmentPointForConfiguration:configuration] toView:nil];
+	if ([delegate respondsToSelector:@selector(contextMenuInteraction:willDisplayMenuForConfiguration:animator:)])
+		[delegate contextMenuInteraction:interaction willDisplayMenuForConfiguration:configuration animator:nil];
+	[host popUpMenuItems:_UIKitMenuItems([menu children], view) atLocation:location];
+	if ([delegate respondsToSelector:@selector(contextMenuInteraction:willEndForConfiguration:animator:)])
+		[delegate contextMenuInteraction:interaction willEndForConfiguration:configuration animator:nil];
+	return YES;
+}
+
 BOOL _UIKitPresentContextMenu(UIView *hit, UIMHHostWindow *host, CGPoint location)
 {
 	for (UIView *view = hit; view != nil; view = [view superview]) {
 		for (id<UIInteraction> each in [view interactions]) {
-			if (![each isKindOfClass:[UIContextMenuInteraction class]])
-				continue;
-			UIContextMenuInteraction *interaction = (UIContextMenuInteraction *)each;
-			id<UIContextMenuInteractionDelegate> delegate = interaction->_delegate;
-			interaction->_windowLocation = location;
-			UIContextMenuConfiguration *configuration = [delegate contextMenuInteraction:interaction
-				configurationForMenuAtLocation:[interaction locationInView:view]];
-			if (configuration == nil || configuration->_actionProvider == nil)
-				continue;
-			UIMenu *menu = configuration->_actionProvider(@[]);
-			if (menu == nil)
-				continue;
-			if ([delegate respondsToSelector:@selector(contextMenuInteraction:willDisplayMenuForConfiguration:animator:)])
-				[delegate contextMenuInteraction:interaction willDisplayMenuForConfiguration:configuration animator:nil];
-			[host popUpMenuItems:_UIKitMenuItems([menu children], view) atLocation:location];
-			if ([delegate respondsToSelector:@selector(contextMenuInteraction:willEndForConfiguration:animator:)])
-				[delegate contextMenuInteraction:interaction willEndForConfiguration:configuration animator:nil];
-			return YES;
+			if ([each isKindOfClass:[UIContextMenuInteraction class]]
+			    && presentMenu((UIContextMenuInteraction *)each, view, host, location, nil))
+				return YES;
 		}
 	}
 	return NO;
+}
+
+BOOL _UIKitPresentControlMenu(UIControl *control, CGPoint location)
+{
+	UIContextMenuInteraction *interaction = [control contextMenuInteraction];
+	return interaction != nil
+		&& presentMenu(interaction, control, [[[control window] windowScene] _hostWindow], location, control);
 }

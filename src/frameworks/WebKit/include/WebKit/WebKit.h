@@ -22,6 +22,65 @@
 #define _WebKit_H_
 
 #import <Foundation/Foundation.h>
+#import <WebKit/NSAttributedString.h>
+#import <WebKit/WKContentWorld.h>
+#import <WebKit/WKDownload.h>
+#import <WebKit/WKDownloadDelegate.h>
+#import <WebKit/WKFindConfiguration.h>
+#import <WebKit/WKFindResult.h>
+#import <WebKit/WKScriptMessageHandlerWithReply.h>
+#import <WebKit/WKWebExtensionAction.h>
+#import <WebKit/WKWebExtensionCommand.h>
+#import <WebKit/WKWebExtensionContext.h>
+#import <WebKit/WKWebExtensionController.h>
+#import <WebKit/WKWebExtensionControllerDelegate.h>
+#import <WebKit/WKWebExtensionDataRecord.h>
+#import <WebKit/WKWebExtensionMessagePort.h>
+#import <WebKit/WKWebExtensionTab.h>
+#import <WebKit/WKWebExtensionTabConfiguration.h>
+#import <WebKit/WKWebExtensionWindow.h>
+#import <WebKit/WKWebExtensionWindowConfiguration.h>
+#import <WebKit/WKWebExtension.h>
+#import <WebKit/WKWebExtensionControllerConfiguration.h>
+#import <WebKit/WKWebExtensionMatchPattern.h>
+#import <WebKit/WKWebpagePreferences.h>
+
+#import <TargetConditionals.h>
+#if defined(DARLING_WEBKIT_UIKIT) || TARGET_OS_MACCATALYST || TARGET_OS_IPHONE
+#import <WebKit/WKContextMenuElementInfo.h>
+#import <WebKit/WKPreviewActionItem.h>
+#import <WebKit/WKPreviewElementInfo.h>
+#import <WebKit/WKBackForwardList.h>
+#import <WebKit/WKBackForwardListItem.h>
+#import <WebKit/WKContentRuleList.h>
+#import <WebKit/WKContentRuleListStore.h>
+#import <WebKit/WKError.h>
+#import <WebKit/WKFrameInfo.h>
+#import <WebKit/WKHTTPCookieStore.h>
+#import <WebKit/WKNavigation.h>
+#import <WebKit/WKNavigationAction.h>
+#import <WebKit/WKNavigationDelegate.h>
+#import <WebKit/WKNavigationResponse.h>
+#import <WebKit/WKOpenPanelParameters.h>
+#import <WebKit/WKPDFConfiguration.h>
+#import <WebKit/WKPreferences.h>
+#import <WebKit/WKProcessPool.h>
+#import <WebKit/WKScriptMessage.h>
+#import <WebKit/WKScriptMessageHandler.h>
+#import <WebKit/WKSecurityOrigin.h>
+#import <WebKit/WKSnapshotConfiguration.h>
+#import <WebKit/WKUIDelegate.h>
+#import <WebKit/WKURLSchemeHandler.h>
+#import <WebKit/WKURLSchemeTask.h>
+#import <WebKit/WKUserContentController.h>
+#import <WebKit/WKUserScript.h>
+#import <WebKit/WKWebView.h>
+#import <WebKit/WKWebViewConfiguration.h>
+#import <WebKit/WKWebsiteDataRecord.h>
+#import <WebKit/WKWebsiteDataStore.h>
+#import <WebKit/WKWindowFeatures.h>
+#else
+
 
 #import <WebKit/CAAnimationDelegate.h>
 #import <WebKit/NSCandidateListTouchBarItemDelegate.h>
@@ -207,8 +266,7 @@ extern NSString *WebKitErrorDomain;
 @protocol WebDocumentText
 @end
 
-@protocol WebDocumentView
-@end
+#import <WebKit/WebDocument.h>
 
 @protocol WebOpenPanelResultListener
 @end
@@ -1713,5 +1771,7 @@ void* WebContentServiceInitializer(void);
 void* _WKSetCrashReportApplicationSpecificInformation(void);
 void* _ZN6WebKit20EnvironmentUtilities27stripValuesEndingWithStringEPKcS2_(void);
 void* _ZN6WebKit44setCrashReportApplicationSpecificInformationEPK10__CFString(void);
+
+#endif
 
 #endif

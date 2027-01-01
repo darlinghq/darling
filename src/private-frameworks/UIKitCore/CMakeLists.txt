@@ -11,6 +11,8 @@ add_framework(UIKitCore
     PRIVATE
     CURRENT_VERSION
     VERSION A
+    RESOURCES
+        Info.plist Info.plist
     SOURCES
         src/UIGeometry.m
         src/UIFontFeatureKeys.m
@@ -66,6 +68,7 @@ add_framework(UIKitCore
         src/UIPresentationAdditions.m
         src/UITabBarController.m
         src/UITab.m
+        src/UITabSidebar.m
         src/UISplitViewController.m
         src/UIPageViewController.m
         src/UIKeyboardLayoutGuide.m

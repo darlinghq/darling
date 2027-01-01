@@ -12,6 +12,7 @@
 
 #include "classic_be.h"
 #include "classic_events.h"
+#include "classic_floppy.h"
 #include "classic_glue.h"
 #include "classic_internal.h"
 #include "classic_late.h"
@@ -41,6 +42,9 @@ CLASSIC_LATE(void *, GetGrayRgn, (void), ())
 CLASSIC_LATE(void *, GetRegionBounds, (void *region, void *bounds), (region, bounds))
 CLASSIC_LATE_VOID(GetPort, (void **port), (port))
 CLASSIC_LATE_VOID(SetPort, (void *port), (port))
+CLASSIC_LATE(int, _FSGetFloppyDisk, (int16_t drive, uint8_t *disk, int16_t *identity), (drive, disk, identity))
+CLASSIC_LATE(int32_t, _FSReadFloppyTrack, (int16_t drive, uint32_t cylinder, uint32_t side, void *buffer, uint32_t size), (drive, cylinder, side, buffer, size))
+CLASSIC_LATE(uint8_t, _FSEjectFloppy, (int16_t drive), (drive))
 #else
 extern void *GetNamedResource(uint32_t type, const uint8_t *name);
 extern void *Get1Resource(uint32_t type, int16_t id);
@@ -60,6 +64,9 @@ extern void *GetGrayRgn(void);
 extern void *GetRegionBounds(void *region, void *bounds);
 extern void GetPort(void **port);
 extern void SetPort(void *port);
+extern int _FSGetFloppyDisk(int16_t drive, uint8_t *disk, int16_t *identity);
+extern int32_t _FSReadFloppyTrack(int16_t drive, uint32_t cylinder, uint32_t side, void *buffer, uint32_t size);
+extern uint8_t _FSEjectFloppy(int16_t drive);
 #endif
 
 enum {
@@ -163,6 +170,7 @@ struct driver_entry {
 	uint8_t closed;         /* closed during such a call: freed when the outermost one returns */
 	uint8_t installed;      /* its DCE was made by DriverInstall and stays until DriverRemove */
 	uint8_t pointer_driver; /* resource is the driver's code itself, not a handle to it */
+	uint8_t disk_driver;    /* the Disk Driver, whose calls classic_floppy.c serves */
 };
 
 static struct {
@@ -308,7 +316,10 @@ static void free_entry(struct driver_entry *entry)
 		if (dce != NULL)
 			classic_put16(dce + DCE_FLAGS, (uint16_t)(classic_get16(dce + DCE_FLAGS) & ~(D_OPENED | D_ACTIVE)));
 	} else {
-		release_resource(entry->resource);
+		if (entry->disk_driver)
+			classic_DisposePtr(entry->resource);
+		else
+			release_resource(entry->resource);
 		if (entry->dce_handle != NULL)
 			classic_DisposeHandle(entry->dce_handle);
 	}
@@ -392,6 +403,53 @@ static void clear_entry(struct driver_entry *entry)
 		free_entry(entry);
 }
 
+/* The Disk Driver is open from the system's start (Inside Macintosh volume II, "The Disk Driver"). Its code is a driver header whose routines
+   make the same call of the Device Manager again, for a program that finds them through the DCE; the calls themselves are ours. */
+static void open_disk_driver(void)
+{
+	static const uint16_t code[] = {
+		D_READ_ENABLE | D_WRIT_ENABLE | D_CTL_ENABLE | D_STAT_ENABLE | D_NEED_LOCK, 0, 0, 0,
+		24, 28, 44, 48, 24,           /* open, prime, control, status, close */
+		0x052E, 0x536F, 0x6E79,       /* ".Sony" */
+		0x7000, 0x4E75,               /* 24: moveq #0,d0; rts */
+		0x0C28, 0x0003, 0x0007,       /* 28: cmpi.b #3,ioTrap+1(a0) */
+		0x6704,                       /*     beq.s 40 */
+		0xA002, 0x4E75,               /*     _Read; rts */
+		0xA003, 0x4E75,               /* 40: _Write; rts */
+		0xA004, 0x4E75,               /* 44: _Control; rts */
+		0xA005, 0x4E75,               /* 48: _Status; rts */
+	};
+	static const struct classic_floppy_source source = { _FSGetFloppyDisk, _FSReadFloppyTrack, _FSEjectFloppy };
+	const int unit = ~CLASSIC_FLOPPY_REF_NUM;
+	struct driver_entry *entry = &drivers.unit[unit];
+	uint8_t *bytes, *dce;
+	unsigned i;
+
+	if (drivers.unit_table == NULL || (bytes = classic_NewPtrSysClear(sizeof code)) == NULL)
+		return;
+	if ((entry->dce_handle = classic_NewHandleSysClear(DCE_SIZE)) == NULL) {
+		classic_DisposePtr(bytes);
+		return;
+	}
+	for (i = 0; i < sizeof code / sizeof *code; i++)
+		classic_put16(bytes + 2 * i, code[i]);
+	entry->resource = bytes;
+	entry->pointer_driver = 1;
+	entry->disk_driver = 1;
+	entry->resource_at = guest_of(bytes);
+	entry->id = (int16_t)unit;
+	entry->ref_num = CLASSIC_FLOPPY_REF_NUM;
+	entry->flags = (uint16_t)(code[0] | D_OPENED);
+	memcpy(entry->name, bytes + DRIVER_HEADER, 6);
+	classic_HSetState(entry->dce_handle, (int8_t)(classic_HGetState(entry->dce_handle) | LOCK_BIT));
+	dce = dce_bytes(entry);
+	classic_put32(dce + DCE_DRIVER, entry->resource_at);
+	classic_put16(dce + DCE_FLAGS, entry->flags);
+	classic_put16(dce + DCE_REFNUM, (uint16_t)entry->ref_num);
+	classic_put32((uint8_t *)drivers.unit_table + 4 * unit, guest_of(entry->dce_handle));
+	classic_floppy_bind(&source, drivers.lowmem, guest_ptr);
+}
+
 void classic_driver_bind(const struct classic_glue_env *env, uint8_t *lowmem)
 {
 	classic_driver_shutdown();
@@ -410,6 +468,7 @@ void classic_driver_bind(const struct classic_glue_env *env, uint8_t *lowmem)
 		classic_put16(lowmem + LM_UNIT_COUNT, UNIT_COUNT);
 		classic_put16(lowmem + LM_MBAR_ENABLE, 0);
 	}
+	open_disk_driver();
 }
 
 void classic_driver_goodbye(void)
@@ -753,6 +812,11 @@ int classic_driver_open_named(const uint8_t *name, void *pb, int16_t *ref_num, i
 
 	if (name == NULL || ref_num == NULL || result == NULL)
 		return 0;
+	if (drivers.unit[~CLASSIC_FLOPPY_REF_NUM].disk_driver && same_name(drivers.unit[~CLASSIC_FLOPPY_REF_NUM].name, name)) {
+		*ref_num = CLASSIC_FLOPPY_REF_NUM;  /* open already */
+		*result = 0;
+		return 1;
+	}
 	if (open_installed(name, pb, ref_num, result))
 		return 1;
 	resource = driver_named(name);
@@ -793,6 +857,8 @@ int16_t classic_driver_close(int16_t ref_num)
 			return BAD_UNIT_ERR;
 		return drivers.installed[unit_of(ref_num)] != NULL ? NOT_OPEN_ERR : UNIT_EMPTY_ERR;
 	}
+	if (entry->disk_driver)  /* the File Manager's volumes use it too: it stays open */
+		return 0;
 	pb = classic_NewPtrSysClear(PB_SIZE);
 	if (pb == NULL)
 		return OPEN_ERR;
@@ -856,6 +922,12 @@ int16_t classic_driver_dispatch(void *block, enum classic_driver_call call)
 			refusal = STATUS_ERR;
 		break;
 	default: return PARAM_ERR;
+	}
+	if (entry->disk_driver && refusal == 0) {
+		const int16_t result = classic_floppy_call(pb, dce, call);
+
+		classic_put16(pb + PB_IORESULT, (uint16_t)result);
+		return result;
 	}
 	if (refusal != 0) {
 		classic_put16(pb + PB_IORESULT, (uint16_t)refusal);

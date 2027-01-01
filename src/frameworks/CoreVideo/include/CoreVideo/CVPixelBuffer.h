@@ -168,6 +168,11 @@ CV_EXPORT size_t CVPixelBufferGetWidthOfPlane(CVPixelBufferRef pixelBuffer, size
 CV_EXPORT size_t CVPixelBufferGetHeightOfPlane(CVPixelBufferRef pixelBuffer, size_t planeIndex);
 CV_EXPORT CVReturn CVPixelBufferLockBaseAddress(CVPixelBufferRef pixelBuffer, CVPixelBufferLockFlags lockFlags);
 CV_EXPORT CVReturn CVPixelBufferUnlockBaseAddress(CVPixelBufferRef pixelBuffer, CVPixelBufferLockFlags unlockFlags);
+// The pixels around the image that the kCVPixelBufferExtendedPixels keys asked for. Any pointer may be NULL.
+CV_EXPORT void CVPixelBufferGetExtendedPixels(CVPixelBufferRef pixelBuffer,
+	size_t * CV_NULLABLE extraColumnsOnLeft, size_t * CV_NULLABLE extraColumnsOnRight,
+	size_t * CV_NULLABLE extraRowsOnTop, size_t * CV_NULLABLE extraRowsOnBottom);
+CV_EXPORT CVReturn CVPixelBufferFillExtendedPixels(CVPixelBufferRef pixelBuffer);
 
 extern const CFStringRef kCVPixelBufferExtendedPixelsLeftKey;
 extern const CFStringRef kCVPixelBufferExtendedPixelsTopKey;

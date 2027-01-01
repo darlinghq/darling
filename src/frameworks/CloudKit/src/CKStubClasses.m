@@ -51,14 +51,6 @@ STUB_FORWARDING
 @end
 
 __attribute__((visibility("default")))
-@interface CKMergeableRecordValue : NSObject <NSSecureCoding>
-@end
-@implementation CKMergeableRecordValue
-STUB_FORWARDING
-STUB_SECURE_CODING
-@end
-
-__attribute__((visibility("default")))
 @interface CKShareInheritedParticipant : NSObject <NSSecureCoding, NSCopying>
 @end
 @implementation CKShareInheritedParticipant

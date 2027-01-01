@@ -959,6 +959,289 @@ static int check_bool_observer(void)
 	return f;
 }
 
+@interface MockEMWebConfig : NSObject {
+@public
+	NSMutableDictionary *handlers;
+	id ucc;
+	int setCalls;
+}
+- (void)setURLSchemeHandler:(id)h forURLScheme:(NSString *)s;
+- (id)urlSchemeHandlerForURLScheme:(NSString *)s;
+- (id)userContentController;
+@end
+@implementation MockEMWebConfig
+- (instancetype)init { self = [super init]; if (self) handlers = [[NSMutableDictionary alloc] init]; return self; }
+- (void)dealloc { [handlers release]; [ucc release]; [super dealloc]; }
+- (void)setURLSchemeHandler:(id)h forURLScheme:(NSString *)s {
+	++setCalls;
+	if ([handlers objectForKey:s]) [NSException raise:NSInvalidArgumentException format:@"dup %@", s];
+	[handlers setObject:h forKey:s];
+}
+- (id)urlSchemeHandlerForURLScheme:(NSString *)s { return [handlers objectForKey:s]; }
+- (id)userContentController { return ucc; }
+@end
+
+@interface MockEMThrowConfig : NSObject
+- (void)setURLSchemeHandler:(id)h forURLScheme:(NSString *)s;
+@end
+@implementation MockEMThrowConfig
+- (void)setURLSchemeHandler:(id)h forURLScheme:(NSString *)s {
+	(void)h; [NSException raise:NSInvalidArgumentException format:@"reject %@", s];
+}
+@end
+
+@interface MockEMUCC : NSObject {
+@public
+	NSMutableDictionary *handlers;
+	int removals;
+}
+- (void)addScriptMessageHandler:(id)h name:(NSString *)n;
+- (void)removeScriptMessageHandlerForName:(NSString *)n;
+@end
+@implementation MockEMUCC
+- (instancetype)init { self = [super init]; if (self) handlers = [[NSMutableDictionary alloc] init]; return self; }
+- (void)dealloc { [handlers release]; [super dealloc]; }
+- (void)addScriptMessageHandler:(id)h name:(NSString *)n { [handlers setObject:h forKey:n]; }
+- (void)removeScriptMessageHandlerForName:(NSString *)n { ++removals; [handlers removeObjectForKey:n]; }
+@end
+
+@interface MockEMUCCAddOnly : NSObject { @public id added; }
+- (void)addScriptMessageHandler:(id)h name:(NSString *)n;
+@end
+@implementation MockEMUCCAddOnly
+- (void)dealloc { [added release]; [super dealloc]; }
+- (void)addScriptMessageHandler:(id)h name:(NSString *)n { (void)n; [added release]; added = [h retain]; }
+@end
+
+@interface MockEMWebView : NSObject { @public id cfg; }
+- (id)configuration;
+@end
+@implementation MockEMWebView
+- (void)dealloc { [cfg release]; [super dealloc]; }
+- (id)configuration { return cfg; }
+@end
+
+@interface MockEMMsg : NSObject { @public id payload; }
+- (id)body;
+@end
+@implementation MockEMMsg
+- (void)dealloc { [payload release]; [super dealloc]; }
+- (id)body { return payload; }
+@end
+
+@interface MockEMTask : NSObject { @public NSError *err; }
+- (void)didFailWithError:(NSError *)e;
+@end
+@implementation MockEMTask
+- (void)dealloc { [err release]; [super dealloc]; }
+- (void)didFailWithError:(NSError *)e { [err release]; err = [e retain]; }
+@end
+
+static EMWebViewScriptHandler *make_script_handler(id wv, NSString *key, id *outBody, int *outCalls)
+{
+	int tag = 42;
+	return [EMWebViewScriptHandler addScriptHandlerForWebView:wv key:key handler:^(id body) {
+		if (tag == 42) { *outCalls += 1; *outBody = body; }
+	}];
+}
+
+static int check_compose_helpers(void)
+{
+	int f = 0;
+	NSNumber *bad = [NSNumber numberWithInt:1];
+	NSObject *plain = [[[NSObject alloc] init] autorelease];
+
+	EMHideMyEmail *hme1 = [EMHideMyEmail sharedInstance], *hme2 = [EMHideMyEmail sharedInstance];
+	if (!hme1 || hme1 != hme2 || ![hme1 isKindOfClass:[EMHideMyEmail class]]) {
+		fprintf(stderr, "FAIL EMHideMyEmail sharedInstance\n"); ++f;
+	}
+
+	EMRemoteContentURLCache *cache = [[[EMRemoteContentURLCache alloc] init] autorelease];
+	NSURLCache *urlCache = [[[NSURLCache alloc] init] autorelease];
+	EMRemoteContentURLSession *sess = [[EMRemoteContentURLSession alloc] initWithCache:cache];
+	EMRemoteContentURLSession *sessUrl = [[EMRemoteContentURLSession alloc] initWithCache:(id)urlCache];
+	EMRemoteContentURLSession *badSess = [[EMRemoteContentURLSession alloc] initWithCache:(id)bad];
+	if (!sess || [sess cache] != cache || !sessUrl || [sessUrl cache] != (id)urlCache || !badSess || [badSess cache] != nil) {
+		fprintf(stderr, "FAIL EMRemoteContentURLSession\n"); ++f;
+	}
+
+	NSMutableString *pfx = [NSMutableString stringWithString:@"X-Test-RC-"];
+	EMRemoteContentURLSchemeHandler *sh = [[EMRemoteContentURLSchemeHandler alloc]
+		initWithSession:sess schemePrefix:pfx allowProxying:YES];
+	[pfx setString:@"mut-"];
+	EMRemoteContentURLSchemeHandler *shBad = [[EMRemoteContentURLSchemeHandler alloc]
+		initWithSession:(id)bad schemePrefix:(id)bad allowProxying:NO];
+	EMRemoteContentURLSchemeHandler *shInv = [[EMRemoteContentURLSchemeHandler alloc]
+		initWithSession:sess schemePrefix:@"1bad scheme-" allowProxying:NO];
+	if (!sh || [sh session] != sess || ![[sh schemePrefix] isEqualToString:@"X-Test-RC-"] || ![sh allowProxying] ||
+	    ![[sh remoteContentHTTPScheme] isEqualToString:@"x-test-rc-http"] ||
+	    ![[sh remoteContentHTTPSScheme] isEqualToString:@"x-test-rc-https"] ||
+	    !shBad || [shBad session] != nil || [shBad schemePrefix] != nil || [shBad allowProxying] ||
+	    [shBad remoteContentHTTPScheme] != nil || !shInv || [shInv remoteContentHTTPScheme] != nil) {
+		fprintf(stderr, "FAIL EMRemoteContentURLSchemeHandler init\n"); ++f;
+	}
+
+	MockEMWebConfig *cfg = [[MockEMWebConfig alloc] init];
+	[cfg->handlers setObject:plain forKey:@"x-test-rc-http"];
+	[sh setOnWebViewConfiguration:cfg];
+	[sh setOnWebViewConfiguration:cfg];
+	[shBad setOnWebViewConfiguration:cfg];
+	[shInv setOnWebViewConfiguration:cfg];
+	[sh setOnWebViewConfiguration:plain];
+	[sh setOnWebViewConfiguration:nil];
+	MockEMThrowConfig *tcfg = [[[MockEMThrowConfig alloc] init] autorelease];
+	[sh setOnWebViewConfiguration:tcfg];
+	if (cfg->setCalls != 1 || [cfg->handlers objectForKey:@"x-test-rc-http"] != plain ||
+	    [cfg->handlers objectForKey:@"x-test-rc-https"] != sh) {
+		fprintf(stderr, "FAIL setOnWebViewConfiguration\n"); ++f;
+	}
+
+	MockEMTask *task = [[MockEMTask alloc] init];
+	[sh webView:nil startURLSchemeTask:task];
+	[sh webView:nil startURLSchemeTask:nil];
+	[sh webView:nil startURLSchemeTask:plain];
+	[sh webView:nil stopURLSchemeTask:task];
+	if (!task->err || ![[task->err domain] isEqualToString:NSURLErrorDomain] || [task->err code] != NSURLErrorCancelled) {
+		fprintf(stderr, "FAIL startURLSchemeTask\n"); ++f;
+	}
+
+	MockEMUCC *ucc = [[MockEMUCC alloc] init];
+	cfg->ucc = [ucc retain];
+	MockEMWebView *wv = [[MockEMWebView alloc] init];
+	wv->cfg = [cfg retain];
+	id received = nil;
+	int calls = 0;
+	NSMutableString *keyMut = [NSMutableString stringWithString:@"composeReady"];
+	EMWebViewScriptHandler *wsh = make_script_handler(wv, keyMut, &received, &calls);
+	[keyMut setString:@"mutated"];
+	MockEMMsg *msg = [[MockEMMsg alloc] init];
+	msg->payload = [@"ok" retain];
+	[wsh userContentController:ucc didReceiveScriptMessage:msg];
+	if (calls != 1 || ![received isEqualToString:@"ok"]) { fprintf(stderr, "FAIL script msg body\n"); ++f; }
+	[wsh userContentController:ucc didReceiveScriptMessage:nil];
+	[wsh userContentController:ucc didReceiveScriptMessage:plain];
+	EMWebViewScriptHandler *bareWsh = [[[EMWebViewScriptHandler alloc] init] autorelease];
+	[bareWsh userContentController:ucc didReceiveScriptMessage:msg];
+	MockEMWebConfig *cfg2 = [[[MockEMWebConfig alloc] init] autorelease];
+	MockEMUCCAddOnly *ucc2 = [[[MockEMUCCAddOnly alloc] init] autorelease];
+	cfg2->ucc = [ucc2 retain];
+	MockEMWebView *wv2 = [[[MockEMWebView alloc] init] autorelease];
+	wv2->cfg = [cfg2 retain];
+	EMWebViewScriptHandler *wsh2 = make_script_handler(wv2, @"k2", &received, &calls);
+	EMWebViewScriptHandler *wshPlain = make_script_handler(plain, @"kp", &received, &calls);
+	if (!wsh || ![[wsh name] isEqualToString:@"composeReady"] || [ucc->handlers objectForKey:@"composeReady"] != wsh ||
+	    ucc->removals != 1 || calls != 2 || received != nil || !wsh2 || ucc2->added != wsh2 || !wshPlain ||
+	    [EMWebViewScriptHandler addScriptHandlerForWebView:wv key:@"composeReady" handler:nil] != nil ||
+	    ucc->removals != 1 || [EMWebViewScriptHandler addScriptHandlerForWebView:nil key:@"k" handler:^(id b){(void)b;}] != nil ||
+	    [EMWebViewScriptHandler addScriptHandlerForWebView:wv key:(id)bad handler:^(id b){(void)b;}] != nil ||
+	    [EMWebViewScriptHandler addScriptHandlerForWebView:wv key:@"" handler:^(id b){(void)b;}] != nil) {
+		fprintf(stderr, "FAIL EMWebViewScriptHandler\n"); ++f;
+	}
+
+	[msg release]; [wv release]; [ucc release]; [task release]; [cfg release];
+	[shInv release]; [shBad release]; [sh release]; [badSess release]; [sessUrl release]; [sess release];
+	return f;
+}
+
+@interface MockEMEndpoint : NSObject {
+	int *_deallocCount;
+}
+- (instancetype)initWithDeallocCount:(int *)count;
+@end
+@implementation MockEMEndpoint
+- (instancetype)initWithDeallocCount:(int *)count
+{
+	if ((self = [super init])) _deallocCount = count;
+	return self;
+}
+- (void)dealloc
+{
+	if (_deallocCount) ++(*_deallocCount);
+	[super dealloc];
+}
+@end
+
+static int check_daemon_interface(void)
+{
+	int f = 0;
+	if (![EMHideMyEmail instancesRespondToSelector:@selector(isAvailable)] ||
+	    [[EMHideMyEmail sharedInstance] isAvailable]) {
+		fprintf(stderr, "FAIL EMHideMyEmail isAvailable\n"); ++f;
+	}
+	if (![EMDaemonInterface instancesRespondToSelector:@selector(initWithDirectConnectionToMaild)] ||
+	    ![EMDaemonInterface instancesRespondToSelector:@selector(initWithListenerEndpoint:)] ||
+	    ![EMDaemonInterface instancesRespondToSelector:@selector(checkInMailAppEndpoint:)] ||
+	    ![EMDaemonInterface instancesRespondToSelector:@selector(listenerEndpoint)] ||
+	    ![EMDaemonInterface instancesRespondToSelector:@selector(vipManager)] ||
+	    ![EMDaemonInterface instancesRespondToSelector:@selector(mailboxRepository)] ||
+	    ![EMDaemonInterface instancesRespondToSelector:@selector(messageRepository)] ||
+	    ![EMDaemonInterface instancesRespondToSelector:@selector(senderRepository)]) {
+		fprintf(stderr, "FAIL EMDaemonInterface selectors missing\n");
+		return f + 1;
+	}
+
+	int ep1Dealloc = 0, ep2Dealloc = 0;
+	@autoreleasepool {
+		MockEMEndpoint *ep1 = [[MockEMEndpoint alloc] initWithDeallocCount:&ep1Dealloc];
+		MockEMEndpoint *ep2 = [[MockEMEndpoint alloc] initWithDeallocCount:&ep2Dealloc];
+		EMDaemonInterface *direct = [[EMDaemonInterface alloc] initWithDirectConnectionToMaild];
+		if (!direct || [direct listenerEndpoint] != nil) { fprintf(stderr, "FAIL initWithDirectConnectionToMaild\n"); ++f; }
+		[direct checkInMailAppEndpoint:ep1];
+		[ep1 release];
+		if ([direct listenerEndpoint] != ep1 || ep1Dealloc != 0) { fprintf(stderr, "FAIL checkInMailAppEndpoint retain\n"); ++f; }
+		[direct checkInMailAppEndpoint:ep2];
+		[ep2 release];
+		if ([direct listenerEndpoint] != ep2 || ep2Dealloc != 0) { fprintf(stderr, "FAIL checkInMailAppEndpoint replace\n"); ++f; }
+		[direct checkInMailAppEndpoint:nil];
+		if ([direct listenerEndpoint] != nil) { fprintf(stderr, "FAIL checkInMailAppEndpoint clear\n"); ++f; }
+		[direct release];
+		if (ep1Dealloc != 0 || ep2Dealloc != 0) { fprintf(stderr, "FAIL listenerEndpoint not autoreleased\n"); ++f; }
+	}
+	if (ep1Dealloc != 1 || ep2Dealloc != 1) { fprintf(stderr, "FAIL endpoint dealloc %d/%d\n", ep1Dealloc, ep2Dealloc); ++f; }
+
+	int ep3Dealloc = 0, vipDealloc = 0, mbDealloc = 0, msgDealloc = 0, sndDealloc = 0;
+	static char kRepoCanaryKey;
+	@autoreleasepool {
+		MockEMEndpoint *ep3 = [[MockEMEndpoint alloc] initWithDeallocCount:&ep3Dealloc];
+		EMDaemonInterface *iface = [[EMDaemonInterface alloc] initWithListenerEndpoint:ep3];
+		[ep3 release];
+		if (!iface || [iface listenerEndpoint] != ep3) { fprintf(stderr, "FAIL initWithListenerEndpoint:\n"); ++f; }
+		EMVIPManager *vip1 = [iface vipManager], *vip2 = [iface vipManager];
+		EMMailboxRepository *mb1 = [iface mailboxRepository], *mb2 = [iface mailboxRepository];
+		EMMessageRepository *msg1 = [iface messageRepository], *msg2 = [iface messageRepository];
+		EMSenderRepository *snd1 = [iface senderRepository], *snd2 = [iface senderRepository];
+		if (![vip1 isKindOfClass:[EMVIPManager class]] || vip1 != vip2 ||
+		    ![mb1 isKindOfClass:[EMMailboxRepository class]] || mb1 != mb2 ||
+		    ![msg1 isKindOfClass:[EMMessageRepository class]] || msg1 != msg2 ||
+		    ![snd1 isKindOfClass:[EMSenderRepository class]] || snd1 != snd2) {
+			fprintf(stderr, "FAIL EMDaemonInterface repositories\n"); ++f;
+		}
+		MockEMEndpoint *cVip = [[MockEMEndpoint alloc] initWithDeallocCount:&vipDealloc];
+		MockEMEndpoint *cMb = [[MockEMEndpoint alloc] initWithDeallocCount:&mbDealloc];
+		MockEMEndpoint *cMsg = [[MockEMEndpoint alloc] initWithDeallocCount:&msgDealloc];
+		MockEMEndpoint *cSnd = [[MockEMEndpoint alloc] initWithDeallocCount:&sndDealloc];
+		objc_setAssociatedObject(vip1, &kRepoCanaryKey, cVip, OBJC_ASSOCIATION_RETAIN); [cVip release];
+		objc_setAssociatedObject(mb1, &kRepoCanaryKey, cMb, OBJC_ASSOCIATION_RETAIN); [cMb release];
+		objc_setAssociatedObject(msg1, &kRepoCanaryKey, cMsg, OBJC_ASSOCIATION_RETAIN); [cMsg release];
+		objc_setAssociatedObject(snd1, &kRepoCanaryKey, cSnd, OBJC_ASSOCIATION_RETAIN); [cSnd release];
+		EMDaemonInterface *other = [[EMDaemonInterface alloc] initWithListenerEndpoint:nil];
+		if (!other || [other listenerEndpoint] != nil ||
+		    [other vipManager] == vip1 || [other mailboxRepository] == mb1 ||
+		    [other messageRepository] == msg1 || [other senderRepository] == snd1) {
+			fprintf(stderr, "FAIL EMDaemonInterface per-instance isolation\n"); ++f;
+		}
+		[other release];
+		[iface release];
+		if (ep3Dealloc != 0 || vipDealloc != 0 || mbDealloc != 0 || msgDealloc != 0 || sndDealloc != 0) {
+			fprintf(stderr, "FAIL daemon interface getter autorelease: %d/%d/%d/%d/%d\n", ep3Dealloc, vipDealloc, mbDealloc, msgDealloc, sndDealloc); ++f;
+		}
+	}
+	if (ep3Dealloc != 1 || vipDealloc != 1 || mbDealloc != 1 || msgDealloc != 1 || sndDealloc != 1) {
+		fprintf(stderr, "FAIL daemon interface dealloc: %d/%d/%d/%d/%d\n", ep3Dealloc, vipDealloc, mbDealloc, msgDealloc, sndDealloc); ++f;
+	}
+	return f;
+}
+
 int main(void)
 {
 	@autoreleasepool {
@@ -1010,6 +1293,8 @@ int main(void)
 		f += check_user_defaults();
 		f += check_layout();
 		f += check_bool_observer();
+		f += check_compose_helpers();
+		f += check_daemon_interface();
 		dlclose(h);
 		if (f != 0) { fprintf(stderr, "FAIL email_test: %d\n", f); return 1; }
 		printf("PASS: email_test\n");

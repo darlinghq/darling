@@ -4,7 +4,7 @@
 | (DrawGrowIcon) and the Window Manager documentation: DrawGrowIcon draws the size box and the lines marking the scroll bar areas in the
 | window's port; a program that wants the size box alone sets the port's clip region to the 15 by 15 pixel rectangle at the bottom right.
 | The window is a documentProc window, 260 wide and 200 tall. The program erases it, clips to the size box, draws the grow icon, opens the
-| clip and reads pixels: [0] on the right line (244,10) and [1] on the bottom line (10,184) must be white, [2] the corner of the small
+| clip and reads pixels: [0] on the right line (245,10) and [1] on the bottom line (10,185) must be white, [2] the corner of the small
 | square inside the box (248,188) black. It draws the icon again with the whole port as clip: [3] and [4], the two line pixels, are black.
 	.include "growclip1.inc"
 	.text
@@ -58,11 +58,11 @@ main:
 	.word _ClipRect
 
 	lea G_RECORD + R_PIXELS(a5),a2
-	move.w #244,d3
+	move.w #245,d3
 	move.w #10,d4
 	bsr pixel
 	move.w #10,d3
-	move.w #184,d4
+	move.w #185,d4
 	bsr pixel
 	move.w #248,d3
 	move.w #188,d4
@@ -70,11 +70,11 @@ main:
 
 	move.l a3,-(sp)
 	.word _DrawGrowIcon
-	move.w #244,d3
+	move.w #245,d3
 	move.w #10,d4
 	bsr pixel
 	move.w #10,d3
-	move.w #184,d4
+	move.w #185,d4
 	bsr pixel
 
 	move.w #1,G_RECORD + R_STAGE(a5)

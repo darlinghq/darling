@@ -25,6 +25,8 @@ add_framework(LaunchServices
 		LaunchServices.c
 		LSClassic.c
 		LSClassicIcon.c
+		LSIIgsIcon.c
+		LSIIgsIconFile.c
 		LSAccessibility.c
 		LSDMach.c
 		LaunchServices.cpp
@@ -91,7 +93,7 @@ if (DARLING_PPC)
 	set(ls_ppc_sources "")
 	foreach (source IN ITEMS IconsCore.c LaunchServices.c LSRunning.m constants.c LSHostOpen.c
 			LSHostOpenURL.c LSHostOpenBus.c LSInfo.m LSOpen.m UTType.m LSDMach.c LSClassic.c LSClassicIcon.c
-			LSAccessibility.c)
+			LSIIgsIcon.c LSIIgsIconFile.c LSAccessibility.c)
 		list(APPEND ls_ppc_sources "${ls_ppc_mirror}/${source}")
 	endforeach ()
 	darling_ppc_mirror(launchservices_ppc_mirror_target "${CMAKE_CURRENT_SOURCE_DIR}" "${ls_ppc_mirror}"

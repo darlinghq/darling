@@ -5,7 +5,12 @@ Behavior was observed from outside with the public `JSONDecoder` and `FileManage
 runners): [run 51998541980](https://github.com/cristim/darling/actions/runs/51998541980),
 [run 51998909611](https://github.com/cristim/darling/actions/runs/51998909611),
 [run 51999974779](https://github.com/cristim/darling/actions/runs/51999974779) (the test of the Swift API),
-[run 52001229247](https://github.com/cristim/darling/actions/runs/52001229247) (classes and constants).
+[run 52001229247](https://github.com/cristim/darling/actions/runs/52001229247) (classes and constants),
+[run 52004685986](https://github.com/cristim/darling/actions/runs/52004685986) and
+[run 52008022713](https://github.com/cristim/darling/actions/runs/52008022713) (functions called with public types),
+[run 52015658142](https://github.com/cristim/darling/actions/runs/52015658142) (more phone numbers),
+[run 52017309401](https://github.com/cristim/darling/actions/runs/52017309401) (other home countries),
+[run 52018867866](https://github.com/cristim/darling/actions/runs/52018867866) (the test of the functions).
 
 | Fact | Status |
 |---|---|
@@ -18,5 +23,15 @@ runners): [run 51998541980](https://github.com/cristim/darling/actions/runs/5199
 | Superclass of each class, text of each string constant | measured |
 | Methods of the classes | unknown, they are stubs that log every message |
 | When the notifications are posted | unknown, never posted |
-| 11 functions that programs import | missing here |
+| Results of `TUBundle`, `TUHomeCountryCode`, `TUStringKeyForNetworkAndProduct`, `TUCallScreeningRTTEnabled`, `_TUIsInternalInstall`, `_TUAssertShouldCrashApplication` | measured; the last three may depend on the machine |
+| `TUBlocklistURL` | missing here (handled separately in #6367) |
+| `TUAddLocalNSObserver` takes an observer, a selector, a name and an object | measured |
+| `TUCountryCodeForIncomingCall` gives the home country for nil and for an object that is not a call | measured; for a real call unknown |
+| `TUFormattedPhoneNumber` for the countries `us` and `ca` and for numbers that begin with +1 | measured for the inputs of the test, the rule between them is inferred |
+| `TUFormattedPhoneNumber` without a country formats like in the US, also when the home country is another one | measured |
+| `TUFormattedPhoneNumber` for other countries, 011 and other service codes | macOS formats many of them; here numbers that begin with + only get single spaces between their groups, the rest lose spaces and punctuation |
+| `TUFormattedPhoneNumber` with an empty country only removes spaces and punctuation | measured for one number; the same for an unknown country is inferred |
+| `TUFormattedPhoneNumber` gives the formatted text of a `CFPhoneNumber` | inferred, the results are the same for the inputs measured with both |
+| Argument of `TUNumberToDial` | unknown, it logs the call and returns nil |
+| `TUHandle` keeps a type and a value (`initWithType:value:`, `value`, `type`) | guess, after CallKit's public `CXHandle` |
 | Dylib versions `1.0.0` | guess |

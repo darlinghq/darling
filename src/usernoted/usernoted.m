@@ -475,7 +475,8 @@ static void schedule_record(UNRecord* r, double fire_date_epoch, double time_int
 	r.timerSource = timer;
 
 	int64_t delay_ns;
-	if (time_interval > 0.0 && fire_date_epoch <= 0.0)
+	// a message without a fire date gives NaN (xpc_dictionary_get_double()), which is not <= 0
+	if (time_interval > 0.0 && !(fire_date_epoch > 0.0))
 	{
 		delay_ns = (int64_t) (time_interval * NSEC_PER_SEC);
 	}

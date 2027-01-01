@@ -11,6 +11,7 @@
 
 #import "DarlingScreenCaptureBackend.h"
 #import "../camera/DarlingCameraFrame.h"
+#import "../DarlingCaptureGraph.h"
 
 #import <CoreMedia/CoreMedia.h>
 #import <CoreVideo/CoreVideo.h>
@@ -27,12 +28,7 @@
 
 + (AVCaptureInputPort *)darling_videoPortForScreenInput:(AVCaptureScreenInput *)input
 {
-	AVCaptureInputPort *port = [[self alloc] init];
-
-	(void) input;
-	objc_setAssociatedObject(port, &kDarlingCameraMediaTypeKey, AVMediaTypeVideo,
-		OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-	return [port autorelease];
+	return [self darling_portWithInput: input mediaType: AVMediaTypeVideo];
 }
 
 @end
@@ -290,7 +286,7 @@ static CMSampleBufferRef DarlingScreenCreateSampleBuffer(
 	CMSampleBufferRef sample;
 	OSType pixelFormat;
 
-	if (!atomic_load(&_running) || ![_connection isEnabled] || width == 0 || height == 0)
+	if (!atomic_load(&_running) || ![_connection darling_deliveryEnabled] || width == 0 || height == 0)
 		return;
 	if (IOSurfaceLock(surface, kIOSurfaceLockReadOnly, NULL) != 0)
 		return;

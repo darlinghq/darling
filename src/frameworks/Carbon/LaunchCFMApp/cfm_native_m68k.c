@@ -7,6 +7,8 @@
 
 #include "cfm_mixedmode.h"
 #include "cfm_mm68k.h"
+#include "cfm_records.h"
+#include "classic_menus.h"
 #include "classic_callable.h"
 #include "classic_be.h"
 #include "classic_controls.h"
@@ -119,10 +121,10 @@ static const char *call_back_68k(void *ctx, uint32_t proc, uint32_t proc_info, c
 	return cfm_mm68k_call_code(ctx, proc, proc_info, words, result);
 }
 
-/* The stubs of the System's 'LDEF' 0 and 'CDEF' 0 (ClassicSystem.rsrc, Lists.r and Controls.r), for the 68K definitions of a PowerPC
+/* The stubs of the System's 'LDEF' 0, 'CDEF' 0 and 'MDEF' 0 (ClassicSystem.rsrc, Lists.r, Controls.r and Windows.r), for the 68K definitions of a PowerPC
    application that call them: _Pack0 with a selector that is not one of the package's, then the return address of the caller of the
-   definition and the definition's parameters in Pascal order (classic_run.c, serve_standard_ldef and serve_standard_cdef). A guest address
-   is a host address in this process. 1 when the selector on the stack is one of the two. */
+   definition and the definition's parameters in Pascal order (classic_run.c, serve_standard_ldef, serve_standard_cdef and serve_standard_mdef). A guest address
+   is a host address in this process. 1 when the selector on the stack is one of the three. */
 static int serve_standard_definition(uint32_t args_at)
 {
 	const uint8_t *sp = (const uint8_t *)(uintptr_t)args_at;
@@ -137,9 +139,33 @@ static int serve_standard_definition(uint32_t args_at)
 			(uint32_t)classic_standard_cdef((int16_t)classic_get16(sp + 16), (void *)(uintptr_t)classic_get32(sp + 12),
 				(int16_t)classic_get16(sp + 10), (void *)(uintptr_t)classic_get32(sp + 6)));
 		return 1;
+	case 0x7FFD:  /* message, the menu, the rectangle, the point, which item */
+		classic_standard_mdef((int16_t)classic_get16(sp + 22), (void *)(uintptr_t)classic_get32(sp + 18),
+			(void *)(uintptr_t)classic_get32(sp + 14), (int16_t)classic_get16(sp + 10), (int16_t)classic_get16(sp + 12),
+			(void *)(uintptr_t)classic_get32(sp + 6));
+		return 1;
 	default:
 		return 0;
 	}
+}
+
+/* ResLoad of the process, for the low memory of the 68K side (cfm_mm68k.h) */
+static uint8_t process_res_load(void)
+{
+	static uint8_t (*get)(void);
+
+	if (get == NULL)
+		get = (uint8_t (*)(void))classic_glue_import("LMGetResLoad");
+	return get();
+}
+
+static void process_set_res_load(uint8_t load)
+{
+	static void (*set)(uint8_t);
+
+	if (set == NULL)
+		set = (void (*)(uint8_t))classic_glue_import("SetResLoad");
+	set(load);
 }
 
 /* A trap that the generated glue serves is served by the Darling function the glue calls; the glue of a trap that the classic layer serves
@@ -160,8 +186,9 @@ static int serve_trap(void *ctx, uint16_t word, uint32_t d[8], uint32_t a[8], ui
 	if (g == NULL)
 		g = classic_glue_find_selector(&genv, word, d[0], args_at, 0);
 	if (g != NULL && !g->own) {
-
+		cfm_records_trap_before();
 		classic_glue_serve(g, &genv, d, a, args_at, popped);
+		cfm_records_trap_after();
 		return 1;
 	}
 	return classic_trapcall(&env, word, d, a, args_at, popped, why, cap);
@@ -212,6 +239,8 @@ const char *cfm_native_attach_m68k(struct cfm_native *n)
 	c.tb = n->env.classic;
 	c.trap = serve_trap;
 	c.trap_ctx = n;
+	c.res_load = process_res_load;
+	c.set_res_load = process_set_res_load;
 	if (!cfm_mm68k_init(&mm, &c))
 		return "no memory for the 68K side of Mixed Mode (the host cannot flush code, or has no guest memory accessor)";
 	cfm_mm68k_ops(&mm, &ops);
@@ -223,6 +252,7 @@ const char *cfm_native_attach_m68k(struct cfm_native *n)
 	classic_controls_bind(&definitions_env);
 	classic_windows_bind(&definitions_env, NULL);
 	classic_lists_bind(&definitions_env);
+	classic_menus_bind_cfm(&definitions_env);
 	classic_files_publish_tables(&definitions_env);
 	/* 68K routines that Darling calls back pass this gate (classic_cb_invoke), on the program's threads and on Darling's (the Sound Manager's).
 	   It stays open: this engine lasts as long as the process. A classic application's engine opens it again for its own run. */

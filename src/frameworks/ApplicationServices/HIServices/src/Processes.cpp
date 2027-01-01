@@ -111,6 +111,13 @@ void ExitToShell()
 	exit(0);
 }
 
+#if !__LP64__
+OSErr MacGetCurrentProcess(ProcessSerialNumber* PSN)
+{
+	return GetCurrentProcess(PSN);
+}
+#endif
+
 OSErr GetCurrentProcess(ProcessSerialNumber* psn)
 {
 	if (!psn)

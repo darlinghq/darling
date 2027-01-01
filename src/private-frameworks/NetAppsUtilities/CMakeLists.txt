@@ -24,7 +24,10 @@ add_framework(NetAppsUtilities
 	VERSION ${FRAMEWORK_VERSION}
 
 	SOURCES
+		src/NAScheduler.m
+		src/NAFuture.m
 		src/NetAppsUtilities.m
+		src/NSMutableArray+NAAdditions.m
 
 	DEPENDENCIES
 		system

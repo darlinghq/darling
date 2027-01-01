@@ -11,14 +11,24 @@
 
 #define ATS_HIDDEN __attribute__((visibility("hidden")))
 
-// The ID of a font, whose number is its position in the list of the fonts that Core Text knows (sorted by PostScript
-// name), plus one. The descriptor of an ID that is valid (not retained: the registry keeps it), or NULL.
-ATS_HIDDEN CTFontDescriptorRef ATSFontDescriptorFromID(ATSUFontID id);
+// A retained Core Text descriptor for an active font ID.
+ATS_HIDDEN CTFontDescriptorRef ATSFontCopyDescriptorFromID(ATSUFontID id);
+ATS_HIDDEN Boolean ATSFontIDIsActive(ATSUFontID id);
 // The ID of the font that a Core Text font is, or kATSUInvalidFontID
 ATS_HIDDEN ATSUFontID ATSFontIDFromCTFont(CTFontRef font);
 // A name of the font as a CFString (retained for the caller): one of the kFont...Name codes, or NULL
 ATS_HIDDEN CFStringRef ATSFontCopyNameString(ATSUFontID id, FontNameCode code);
 // Whether the font has the feature type and takes one selector of it at a time
 ATS_HIDDEN Boolean ATSFontFeatureIsExclusive(ATSUFontID id, ATSUFontFeatureType type);
+
+// The Core Text font selected by a style, retained for the caller.
+ATS_HIDDEN CTFontRef ATSMakeStyleFont(ATSUStyle style);
+ATS_HIDDEN Boolean ATSStyleIsValid(ATSUStyle style);
+
+#ifndef __LP64__
+ATS_HIDDEN OSStatus ATSRefreshFontRegistry(Boolean notify, ATSFontNotifyAction action, void *info);
+ATS_HIDDEN Boolean ATSFontInContext(ATSFontRef font, ATSFontContext context);
+ATS_HIDDEN void ATSQueueFontQuery(CFStringRef key, CFStringRef name);
+#endif
 
 #endif

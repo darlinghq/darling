@@ -26,5 +26,5 @@ FindMy, Journal and Weather). Behavior was observed with `dlsym`, public types a
 | Methods of the classes | unknown, they are stubs that log every message that their superclass does not have |
 | Fields of the protocol buffer messages | unknown: a message with content cannot be read (nil), writing logs that the fields are missing |
 | Functions in `GEOStubs.m` | unknown, they log the call and return 0, nil or no place; features are off. The return types are guesses from the names |
-| Five Swift names (`runWithTimeout`, `GEOCategoryTaxonomyMapper`) | missing |
+| Five Swift names (`runWithTimeout`, `GEOCategoryTaxonomyMapper`) | names from import records; implementations are guesses (no Apple binary or header inspected) |
 | Dylib versions `1.0.0`, 64-bit only | guess |

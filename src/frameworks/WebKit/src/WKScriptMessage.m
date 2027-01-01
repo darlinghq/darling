@@ -20,6 +20,7 @@
 #import <WebKit/WKScriptMessage.h>
 #import <WebKit/WKFrameInfo.h>
 #import "WKWebViewBackend.h"
+#import "WKNavigationValues.h"
 #import "WKStubForwarding.h"
 
 // The new implementation is 64-bit only, like WebKit2 on macOS; the 32-bit slice keeps the stub.
@@ -39,14 +40,19 @@
 
 - (instancetype)initWithBody:(id)body name:(NSString *)name webView:(WKWebView *)webView {
     if ((self = [super init])) {
-        _body = body;
+        _body = [body copy];
+        NSURL *URL = webView.URL ?: [NSURL URLWithString:@"about:blank"];
+        _frameInfo = [[WKFrameInfo alloc] _initWithRequest:[NSURLRequest requestWithURL:URL]
+            mainFrame:YES webView:webView];
         _name = [name copy];
         _webView = webView;
     }
     return self;
 }
 
-WK_FORWARD_UNIMPLEMENTED_SELECTORS
+- (void)wkr_setFrameInfo:(WKFrameInfo *)frameInfo { _frameInfo = frameInfo; }
+
+- (WKContentWorld *)world { return [WKContentWorld pageWorld]; }
 
 @end
 
@@ -80,7 +86,7 @@ static char kBody, kName, kWebView, kFrameInfo;
     objc_setAssociatedObject(self, &kFrameInfo, frameInfo, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
-WK_FORWARD_UNIMPLEMENTED_SELECTORS
+- (WKContentWorld *)world { return [WKContentWorld pageWorld]; }
 
 @end
 
