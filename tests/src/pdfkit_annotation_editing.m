@@ -299,6 +299,37 @@ static void testDrawing(void)
     CHECK(![link hasAppearanceStream] && ![resized hasAppearanceStream] && ![replaced hasAppearanceStream]);
 }
 
+// The appearance follows the state where it has one for it. Setting a target puts the other one away.
+static void testStatesAndTargets(void)
+{
+    PDFPage *page = annotatedPage(@"/Annots [5 0 R 8 0 R]", @"", [NSArray arrayWithObjects:
+        @"<< /Subtype /Widget /Rect [10 10 30 30] /AP << /N << /Yes 6 0 R /Off 7 0 R >> >> /AS /Off >>",
+        filled(@"1 0 0"), filled(@"0 0 1"),
+        @"<< /Subtype /Link /Rect [50 10 70 30] /A << /S /URI /URI (https://example.org/) >> >>", nil]);
+    PDFAnnotation *box = at(page, 0), *link = at(page, 1);
+    draw(page, kPDFDisplayBoxMediaBox);
+    BLUE(20, 20);
+    CHECK([box setValue:@"/Yes" forAnnotationKey:PDFAnnotationKeyAppearanceState]);
+    draw(page, kPDFDisplayBoxMediaBox);
+    RED(20, 20);
+    CHECK([box setValue:@"Off" forAnnotationKey:PDFAnnotationKeyAppearanceState]);
+    draw(page, kPDFDisplayBoxMediaBox);
+    BLUE(20, 20);
+    CHECK([box setValue:@"/Other" forAnnotationKey:PDFAnnotationKeyAppearanceState]);
+    draw(page, kPDFDisplayBoxMediaBox);
+    BLUE(20, 20);
+
+    // a link to a web address has no destination to remove
+    [link removeValueForAnnotationKey:PDFAnnotationKeyDestination];
+    CHECK([[[link URL] absoluteString] isEqualToString:@"https://example.org/"]);
+    PDFDestination *there = [[[PDFDestination alloc] initWithPage:page atPoint:CGPointMake(1, 2)] autorelease];
+    CHECK([link setValue:there forAnnotationKey:PDFAnnotationKeyDestination]);
+    CHECK([link destination] == there && [link URL] == nil);
+    PDFAction *web = [[[PDFActionURL alloc] initWithURL:[NSURL URLWithString:@"https://a.example/"]] autorelease];
+    CHECK([link setValue:web forAnnotationKey:PDFAnnotationKeyAction]);
+    CHECK([link action] == web && [link destination] == nil);
+}
+
 // A locked document has its pages, and they take no annotation.
 static void testLocked(void)
 {
@@ -390,6 +421,7 @@ int main(void)
         testPages();
         testFile();
         testDrawing();
+        testStatesAndTargets();
         testLocked();
         testView();
     }

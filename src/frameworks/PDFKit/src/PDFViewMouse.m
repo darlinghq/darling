@@ -148,6 +148,35 @@ static BOOL isLink(PDFAnnotation *annotation)
     return [[annotation type] isEqualToString:@"Link"];
 }
 
+// In one of the quadrilaterals of a link, each taken as the upright rectangle around it. Without any, or with
+// a corner outside the bounds (ISO 32000-1, 12.5.6.5), the bounds count.
+static BOOL linkContains(PDFAnnotation *link, CGPoint point)
+{
+    NSRect bounds = [link bounds];
+    if (!CGRectContainsPoint(NSRectToCGRect(bounds), point))
+        return NO;
+    NSArray *corners = [link quadrilateralPoints]; // from the origin of the bounds
+    NSUInteger count = [corners count];
+    if (count == 0 || count % 4 != 0)
+        return YES;
+    CGPoint at = CGPointMake(point.x - NSMinX(bounds), point.y - NSMinY(bounds));
+    BOOL hit = NO;
+    for (NSUInteger i = 0; i < count; i += 4) {
+        CGFloat minX = INFINITY, minY = INFINITY, maxX = -INFINITY, maxY = -INFINITY;
+        for (NSUInteger j = 0; j < 4; j++) {
+            NSPoint corner = [[corners objectAtIndex:i + j] pointValue];
+            // with room for the rounding of the subtraction
+            if (!(corner.x >= -0.01 && corner.x <= NSWidth(bounds) + 0.01 &&
+                    corner.y >= -0.01 && corner.y <= NSHeight(bounds) + 0.01))
+                return YES;
+            minX = MIN(minX, corner.x), maxX = MAX(maxX, corner.x);
+            minY = MIN(minY, corner.y), maxY = MAX(maxY, corner.y);
+        }
+        hit = hit || (at.x >= minX && at.x <= maxX && at.y >= minY && at.y <= maxY);
+    }
+    return hit;
+}
+
 @implementation PDFView (DarlingMouse)
 
 - (BOOL)acceptsFirstResponder
@@ -174,11 +203,12 @@ static BOOL isLink(PDFAnnotation *annotation)
         return nil;
     CGPoint inPage = NSPointToCGPoint([self convertPoint:point toPage:page]);
     for (PDFAnnotation *annotation in [[page annotations] reverseObjectEnumerator]) {
-        if (isLink(annotation) && [annotation shouldDisplay] &&
-                CGRectContainsPoint(NSRectToCGRect([annotation bounds]), inPage))
+        if (isLink(annotation) && [annotation shouldDisplay] && linkContains(annotation, inPage))
             return annotation;
     }
-    return [page annotationAtPoint:inPage];
+    // a link that was not hit between its quadrilaterals is none here either
+    PDFAnnotation *top = [page annotationAtPoint:inPage];
+    return isLink(top) && !linkContains(top, inPage) ? nil : top;
 }
 
 // Tells of a click on an annotation and follows a link.

@@ -209,6 +209,17 @@ static void testReplies(void)
         CHECK([[square contents] isEqualToString:@"kept"]);
     }
 
+    // malformed input is bounded
+    NSString *longName = [@"" stringByPaddingToLength:600000 withString:@"k" startingAtIndex:0];
+    document = linkedDocument(@"", [NSArray arrayWithObject:@"/Annots [6 0 R]"], [NSArray arrayWithObject:
+        [NSString stringWithFormat:@"<< /Subtype /Square /Rect [0 0 9 9] /%@a 1 /%@b 2 >>", longName, longName]]);
+    all = [[document pageAtIndex:0] annotations];
+    CHECK([all count] == 1);
+    NSUInteger longNames = 0;
+    for (NSString *key in [[all lastObject] annotationKeyValues])
+        longNames += [key length] > [longName length];
+    CHECK(longNames == 1);
+
     // an empty dash array is a solid line (ISO 32000-1, 8.4.3.6), as is one of zeros; what is no
     // finite number of at least zero is left out
     document = linkedDocument(@"", [NSArray arrayWithObject:@"/Annots [6 0 R 7 0 R 8 0 R]"], [NSArray arrayWithObjects:
@@ -445,6 +456,23 @@ static void testClicks(void)
     CHECK([view currentPage] == second && shownAtTop(view, second, 100));
     [view goToDestination:at(kPDFDestinationUnspecifiedValue, 30)];
     CHECK(shownAtTop(view, second, 30));
+
+    // a link with quadrilaterals is hit in them only; ones that reach outside its bounds do not count
+    PDFDocument *quadded = linkedDocument(@"", [NSArray arrayWithObject:@"/Annots [6 0 R 7 0 R]"],
+        [NSArray arrayWithObjects:
+        @"<< /Subtype /Link /Rect [10 70 90 90] /QuadPoints [10 90 30 90 10 70 30 70 70 90 90 90 70 70 90 70] "
+            @"/A << /S /URI /URI (https://example.org/) >> >>",
+        @"<< /Subtype /Link /Rect [10 40 90 60] /QuadPoints [0 99 9 99 0 0 9 0] "
+            @"/A << /S /URI /URI (https://example.org/) >> >>", nil]);
+    [view setDocument:quadded];
+    NSUInteger opened = [delegate->_urls count];
+    click(view, 20, 80);
+    click(view, 80, 80);
+    CHECK([delegate->_urls count] == opened + 2);
+    click(view, 50, 80);
+    CHECK([delegate->_urls count] == opened + 2);
+    click(view, 50, 50);
+    CHECK([delegate->_urls count] == opened + 3);
 }
 
 // Turned pages. /Rotate 90 turns a page clockwise when it is shown (ISO 32000-1, table 30), so on a
