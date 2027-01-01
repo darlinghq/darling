@@ -26,94 +26,82 @@ private func check(_ condition: Bool, _ label: String) {
 	}
 }
 
-private final class ProbeZoomDelegate: WeatherMapZoomControllerDelegate {
-	var events: [String] = []
-	var zoom: CGFloat? = 4.5
-
-	func didRequestZoomIn(_ controller: WeatherMapZoomControllerType) { events.append("in") }
-	func didRequestZoomOut(_ controller: WeatherMapZoomControllerType) { events.append("out") }
-	func didRequestZoomReset(_ controller: WeatherMapZoomControllerType) { events.append("reset") }
-	func didRequestCurrentZoomLevel(_ controller: WeatherMapZoomControllerType) -> CGFloat? { zoom }
-	func didRequestStopLinearZoom(_ controller: WeatherMapZoomControllerType) { events.append("stop") }
-	func didRequestStartLinearZoomIn(_ controller: WeatherMapZoomControllerType) { events.append("linIn") }
-	func didRequestStartLinearZoomOut(_ controller: WeatherMapZoomControllerType) { events.append("linOut") }
-	func didRequestGoToCurrentLocation(_ controller: WeatherMapZoomControllerType) { events.append("loc") }
-}
-
-private final class ProbeZoomController: WeatherMapZoomControllerType {
-	weak var delegate: WeatherMapZoomControllerDelegate?
-	var currentZoomLevel: CGFloat? { delegate?.didRequestCurrentZoomLevel(self) }
-	func stopLinearZoom() { delegate?.didRequestStopLinearZoom(self) }
-	func startLinearZoomIn() { delegate?.didRequestStartLinearZoomIn(self) }
-	func startLinearZoomOut() { delegate?.didRequestStartLinearZoomOut(self) }
-	func resetZoom() { delegate?.didRequestZoomReset(self) }
-	func goToCurrentLocation() { delegate?.didRequestGoToCurrentLocation(self) }
-	func zoomIn() { delegate?.didRequestZoomIn(self) }
-	func zoomOut() { delegate?.didRequestZoomOut(self) }
-}
-
-private final class ProbePreviewVC: UIViewController, WeatherMapPreviewProviderType {
-	var locationState: WeatherMapPreviewLocationState = .loading
-}
-
 private struct ProbeDelegate: WeatherMapDelegate {
 	let id: Int
-	static var lastEvent: WeatherMap.Event?
-	func handleEvent(_ event: WeatherMap.Event) {
-		ProbeDelegate.lastEvent = event
-	}
+	func handleEvent(_ event: WeatherMap.Event) {}
 }
 
-private final class ProbeRefresher: WeatherMapOverlayMetaDataRefresherType {
-	var purposes: [WeatherMapPurpose] = []
-	func refreshMetadata(purpose: WeatherMapPurpose) { purposes.append(purpose) }
+private struct TestUpdater: Updatable {}
+
+// The key and the default: the default answers without a stored value, and a value stored under the key wins.
+private func checkSetting<A: Settable>(_ setting: Setting<A>, _ key: String, _ value: A, _ other: A) {
+	UserDefaults.standard.removeObject(forKey: key)
+	check(SettingReader.shared.read(setting) == value, "default of \(key)")
+	UserDefaults.standard.set(other.toData(), forKey: key)
+	check(SettingReader.shared.read(setting) == other, "key \(key)")
+	UserDefaults.standard.removeObject(forKey: key)
+}
+
+private func checkSettings() {
+	typealias Maps = TeaSettings.Settings.Maps
+	checkSetting(Maps.showBanners, "weather.maps.showBanners", true, false)
+	checkSetting(Maps.disableBlending, "weather.maps.disableBlending", false, true)
+	checkSetting(Maps.showDebugConsole, "weather.maps.showDebugConsole", false, true)
+	checkSetting(Maps.disableMetadataCaching, "weather.maps.disableMetadataCaching", false, true)
+	checkSetting(Maps.useClientHashRendering, "weather.maps.useClientHashRendering", false, true)
+	checkSetting(Maps.useMergedPrecipitation, "weather.maps.useMergedPrecipitation", true, false)
+	checkSetting(Maps.forceSeparateRadarEndpoints, "weather.maps.forceSeparateRadarEndpoints", false, true)
+	checkSetting(Maps.disableMapOverlaySonification, "weather.maps.disableMapOverlaySonification", false, true)
+	checkSetting(Maps.interactiveMapRefreshIntervalMinutes, "weather.maps.interactiveMapRefreshIntervalMinutes", 15, 7)
+	checkSetting(Maps.disableMapLocationAccessibilityModels, "weather.maps.disableMapLocationAccessibilityModels", false, true)
+	checkSetting(Maps.source, "weather.maps.source", .production, .staging)
+	checkSetting(Maps.Requests.implicationTimerMs, "weather.maps.requests.implicationTimerMs", 250, 7)
+	checkSetting(Maps.Requests.maxRequestConcurrency, "weather.maps.requests.maxRequestConcurrency", 6, 7)
+	checkSetting(Maps.Overrides.defaultOverlayKind, "weather.maps.overrides.defaultOverlayKind", .precipitation, .wind)
+	checkSetting(Maps.Overrides.disableWindOverlay, "weather.maps.overrides.disableWindOverlay", .default, .disabled)
+	checkSetting(Maps.Overrides.forceRadarPrecipOverlayKind, "weather.maps.overrides.forceRadarPrecipOverlayKind", false, true)
+
+	let zoomLevels: [(Setting<Double>, String)] = [
+		(Maps.Overrides.windZoomLevel, "windZoomLevel"),
+		(Maps.Overrides.airQualityZoomLevel, "airQualityZoomLevel"),
+		(Maps.Overrides.temperatureZoomLevel, "temperatureZoomLevel"),
+		(Maps.Overrides.radarZoomLevelThreshold, "radarZoomLevelThreshold"),
+		(Maps.Overrides.precipitationRadarZoomLevel, "precipitationRadarZoomLevel"),
+		(Maps.Overrides.precipitationForecastZoomLevel, "precipitationForecastZoomLevel"),
+		(Maps.Overrides.precipitationRadarIsRainingZoomLevel, "precipitationRadarIsRainingZoomLevel"),
+		(Maps.Overrides.precipitationForecastRainsInNextHourZoomLevel, "precipitationForecastRainsInNextHourZoomLevel"),
+	]
+	for (setting, name) in zoomLevels {
+		let key = "weather.maps.overrides." + name
+		checkSetting(setting, key, 0, 7)
+		UserDefaults.standard.set(7.0, forKey: key)
+	}
+	UserDefaults.standard.set(false, forKey: "weather.maps.showBanners")
+	TestUpdater().apply(preset: Maps.resetZoomLevelsPreset)
+	for (setting, name) in zoomLevels {
+		check(SettingReader.shared.read(setting) == 0, "resetZoomLevelsPreset resets \(name)")
+		UserDefaults.standard.removeObject(forKey: "weather.maps.overrides." + name)
+	}
+	check(!SettingReader.shared.read(Maps.showBanners), "resetZoomLevelsPreset leaves other settings")
+	UserDefaults.standard.removeObject(forKey: "weather.maps.showBanners")
 }
 
 @main
 struct WeatherMapsAPITest {
 	static func main() {
-		// 1. Assembly & Logger
-		let assembly: BundleAssemblyType = Assembly()
-		check(assembly is Assembly, "Assembly conforms to BundleAssemblyType")
+		// 1. Assembly & Logger: only that they compile and link
+		let _: BundleAssemblyType = Assembly()
 		_ = Logger.map
 		_ = Logger.mapNetwork
-		check(true, "Logger.map and Logger.mapNetwork accessible")
 
 		// 2. MapsConfiguration.windOverlayEnabled + OverlayKind: Settable + TeaSettings.Settings.Maps
 		let cfg = MapsConfiguration()
 		check(cfg.windOverlayEnabled == true, "MapsConfiguration.windOverlayEnabled")
 		let convertedKind = MapsConfiguration.OverlayKind.convert(from: MapsConfiguration.OverlayKind.wind.rawValue)
 		check(convertedKind == .wind, "MapsConfiguration.OverlayKind Settable convert(from:)")
-		_ = TeaSettings.Settings.Maps.showBanners
-		_ = TeaSettings.Settings.Maps.disableBlending
-		_ = TeaSettings.Settings.Maps.showDebugConsole
-		_ = TeaSettings.Settings.Maps.resetZoomLevelsPreset
-		_ = TeaSettings.Settings.Maps.disableMetadataCaching
-		_ = TeaSettings.Settings.Maps.useClientHashRendering
-		_ = TeaSettings.Settings.Maps.useMergedPrecipitation
-		_ = TeaSettings.Settings.Maps.resetLocalStoragePreset
-		_ = TeaSettings.Settings.Maps.forceSeparateRadarEndpoints
-		_ = TeaSettings.Settings.Maps.disableMapOverlaySonification
-		_ = TeaSettings.Settings.Maps.resetTransparentOverlaysPreset
-		_ = TeaSettings.Settings.Maps.interactiveMapRefreshIntervalMinutes
-		_ = TeaSettings.Settings.Maps.disableMapLocationAccessibilityModels
-		_ = TeaSettings.Settings.Maps.source
 		_ = TeaSettings.Settings.Maps.requests
-		_ = TeaSettings.Settings.Maps.Requests.implicationTimerMs
-		_ = TeaSettings.Settings.Maps.Requests.maxRequestConcurrency
 		_ = TeaSettings.Settings.Maps.overrides
-		_ = TeaSettings.Settings.Maps.Overrides.windZoomLevel
-		_ = TeaSettings.Settings.Maps.Overrides.defaultOverlayKind
-		_ = TeaSettings.Settings.Maps.Overrides.disableWindOverlay
-		_ = TeaSettings.Settings.Maps.Overrides.airQualityZoomLevel
-		_ = TeaSettings.Settings.Maps.Overrides.temperatureZoomLevel
-		_ = TeaSettings.Settings.Maps.Overrides.radarZoomLevelThreshold
-		_ = TeaSettings.Settings.Maps.Overrides.forceRadarPrecipOverlayKind
-		_ = TeaSettings.Settings.Maps.Overrides.precipitationRadarZoomLevel
-		_ = TeaSettings.Settings.Maps.Overrides.precipitationForecastZoomLevel
-		_ = TeaSettings.Settings.Maps.Overrides.precipitationRadarIsRainingZoomLevel
-		_ = TeaSettings.Settings.Maps.Overrides.precipitationForecastRainsInNextHourZoomLevel
-		check(true, "All TeaSettings.Settings.Maps properties accessible")
+		checkSettings()
 
 		// 3. Forecast<HourWeather>.numberOfHoursWithPrecipitation
 		let now = Date()
@@ -169,12 +157,14 @@ struct WeatherMapsAPITest {
 			} catch {
 				check(false, "WeatherMapOverlayKind.write threw for \(k)")
 			}
-			check(!k.description.isEmpty, "WeatherMapOverlayKind.description non-empty for \(k)")
 			let bg = WeatherMapBackground.backgroundColor(for: k)
 			var alpha: CGFloat = -1
 			_ = bg.getRed(nil, green: nil, blue: nil, alpha: &alpha)
 			check(alpha == 1.0, "WeatherMapBackground.backgroundColor opaque for \(k)")
 		}
+		check(kinds.map(\.description) == ["precipitation.auto", "precipitation.radar", "precipitation.forecast",
+			"temperature", "airQuality", "wind"], "WeatherMapOverlayKind.description")
+		check(Array(encoded) == [0, 0, 0, 1, 0, 2, 1, 2, 3], "WeatherMapOverlayKind wire format")
 		var cursor = encoded
 		var decoded: [WeatherMapOverlayKind] = []
 		while !cursor.isEmpty {
@@ -235,44 +225,17 @@ struct WeatherMapsAPITest {
 		let cond2 = cond1.with(location: nil, zoomLevel: 8.0)
 		check(cond2.location == loc && cond2.zoomLevel == 8.0 && cond1 != cond2, "PerformanceTestConditions init & with")
 
-		// 6. Protocols: ZoomController, PreviewProvider, Delegate, OverlayMetaDataRefresher
-		let zDel = ProbeZoomDelegate()
-		let zCtrl: WeatherMapZoomControllerType = ProbeZoomController()
-		zCtrl.delegate = zDel
-		zCtrl.zoomIn()
-		zCtrl.zoomOut()
-		zCtrl.resetZoom()
-		zCtrl.startLinearZoomIn()
-		zCtrl.startLinearZoomOut()
-		zCtrl.stopLinearZoom()
-		zCtrl.goToCurrentLocation()
-		check(zCtrl.currentZoomLevel == 4.5, "ZoomController currentZoomLevel via delegate")
-		check(zDel.events == ["in", "out", "reset", "linIn", "linOut", "stop", "loc"], "ZoomController forwards all actions")
-
-		let previewVC = ProbePreviewVC()
-		check(previewVC.locationState == .loading, "PreviewProvider initial loading state")
-		previewVC.locationState = .loaded(location: loc)
-		check(previewVC.locationState == .loaded(location: loc), "PreviewProvider loaded state")
-
+		// 6. Delegate defaults and events
 		let mapDelegate = ProbeDelegate(id: 1)
 		check(mapDelegate.canAddLocation(loc) == false, "WeatherMapDelegate default canAddLocation == false")
 		check(mapDelegate.canViewLocation(loc) == false, "WeatherMapDelegate default canViewLocation == false")
 		check(mapDelegate.provideZoomController() == nil, "WeatherMapDelegate default provideZoomController == nil")
 		check(mapDelegate.providePreviewViewController() == nil, "WeatherMapDelegate default providePreviewViewController == nil")
-		mapDelegate.handleLocationAction(.addLocation(loc))
-		mapDelegate.handleLocationAction(.openLocationInMaps(loc))
-		mapDelegate.handleLocationAction(.viewLocation(loc))
-		mapDelegate.handleLocationAction(.dismiss)
-		mapDelegate.handleLocationAction(.none)
 		let removeEvent = WeatherMap.Event.overlay(.remove(.wind, session, stall))
-		mapDelegate.handleEvent(removeEvent)
-		check(ProbeDelegate.lastEvent == removeEvent, "WeatherMap.Event Equatable and delegate dispatch")
+		check(removeEvent == .overlay(.remove(.wind, session, stall)) && removeEvent != .overlay(.remove(.temperature, session, stall)),
+			"WeatherMap.Event Equatable")
 		check(WeatherMap.Event.willStartLoading != .didFinishLoading(success: true), "WeatherMap.Event cases distinct")
 		check(WeatherMap.Event.overlay(.willStartLoadingTiles) != .overlay(.didFinishLoadingTiles(success: false)), "WeatherMap.Event.Overlay cases distinct")
-
-		let refresher: WeatherMapOverlayMetaDataRefresherType = ProbeRefresher()
-		refresher.refreshMetadata(purpose: .snapshot(identifier: "card"))
-		check((refresher as? ProbeRefresher)?.purposes == [.snapshot(identifier: "card")], "OverlayMetaDataRefresherType")
 
 		// 7. ButtonGroup, ButtonsBuilder, ButtonGroupsBuilder
 		var actionHits: [String] = []
@@ -307,16 +270,23 @@ struct WeatherMapsAPITest {
 		env.preferredMapSize = CGSize(width: 320, height: 240)
 		check(env.preferredMapSize == CGSize(width: 320, height: 240), "EnvironmentValues.preferredMapSize round-trip")
 
-		let view = EmptyView()
-			.performanceTestConditions(cond2)
-			.weatherMapShouldSuspendSnapshotUpdates(true)
-			.buttons(interactive) {
-				if includeExtra { single } else { multi }
-				if skipExtra { single } else { multi }
-				if skipExtra { single }
-			}
-			.delegate(mapDelegate)
-		check(Mirror(reflecting: view).children.count > 0, "WeatherMap View modifiers compose cleanly")
+		// What the modifiers store, read from the modifier they return: nothing public reads these values.
+		func stored(_ view: Any) -> Any? { Mirror(reflecting: view).descendant("modifier", "value") }
+		check(stored(EmptyView().performanceTestConditions(cond2)) as? WeatherMapPerformanceTestConditions == cond2,
+			"performanceTestConditions stores the conditions")
+		check(stored(EmptyView().weatherMapShouldSuspendSnapshotUpdates(true)) as? Bool == true,
+			"weatherMapShouldSuspendSnapshotUpdates stores the flag")
+		check((stored(EmptyView().delegate(mapDelegate)) as? ProbeDelegate)?.id == 1, "delegate stores the delegate")
+		let buttonsView = EmptyView().buttons(interactive) {
+			if includeExtra { single } else { multi }
+			if skipExtra { single } else { multi }
+			if skipExtra { single }
+		}
+		let transform = Mirror(reflecting: buttonsView).descendant("modifier", "transform")
+			as? (inout [WeatherMapDisplayMode: [ButtonGroup]]) -> Void
+		var buttons: [WeatherMapDisplayMode: [ButtonGroup]] = [:]
+		transform?(&buttons)
+		check(buttons[interactive]?.map(\.alignment) == [.leading, .trailing], "buttons stores the groups of its display mode")
 
 		if failed == 0 {
 			print("PASS: weathermaps_api (\(passed) checks)")
