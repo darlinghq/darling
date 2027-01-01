@@ -7,9 +7,10 @@ libraries or disassembly, and nothing was read from the application except the n
 
 | What | Where it is used |
 |---|---|
-| The names that the App Store's own main executable imports from AppStoreKit | `generator/names.txt`, and through it every declaration |
+| The names that the App Store's own main executable imports from AppStoreKit (all 4451 checked against that executable's import table with `llvm-nm -um`, arm64e) | `generator/names.txt`, and through it every declaration |
 | Darling's own code: JetEngine, JetUI, GameCenterUI, AppleMediaServicesUI, FeatureFlags and the AppState overlay | types that the declarations name |
 | A run on a hosted Mac that asked the runtime, by name, for the size of `any P` (darling CI run 53081395573, macOS 26.6) | `generator/protocol-sizes.txt` |
+| The layout of Swift class metadata, as Swift's public sources give it | `src/ASKGuard.c` |
 | Runs of our own stub builds of AppStoreKit under Darling, watched from outside (runs b121 to b142 of lane cl-macos-apps) | below |
 
 From our runs: `+[ASKRebootstrapCoordinator sharedCoordinator]` was seen in our crash log of run b137, and
@@ -32,10 +33,25 @@ Protocols: the run above measured the 111 protocols whose descriptor the App Sto
 superclass bound; `AnyObject` is declared, which is a guess for the protocols that a view or view controller adopts.
 For the 14 AppStoreKit protocols that were not asked, `generator/tables.py` gives the guess and its reason.
 
+## Superclasses
+
+The imported names give the class that declares each member, and for seven classes, through an imported Objective-C
+metaclass, that there is an Objective-C ancestor. We found nothing in them that shows one class of AppStoreKit to
+inherit from another. So no such relation is declared, and the Objective-C superclasses in `generator/tables.py` are
+guesses.
+
+Where macOS has a relation that is missing here, the application calls a member of one class on an object of another.
+The compiled member would use that object's method table and fields as its own. `generator/guard.py` therefore makes
+every exported function of a class that takes an object or a class check it, and stop with the function's name unless
+it is of the declaring class or a subclass. The check does not cover:
+
+- an application class that overrides a method of an ancestor we don't declare. The Swift runtime puts the override
+  into the method table at the ancestor's position, where another method of the declared superclass may be: calling
+  that one then runs the override, with no message. A test on two small libraries showed this;
+- casts (`as?`, `is`), which answer no without a message.
+
 ## What we chose
 
-- Every superclass is a guess. Seven classes have an imported Objective-C metaclass and so have some Objective-C
-  ancestor; `generator/tables.py` lists all of them.
 - All strings are our own: user-visible texts, notification names, the build types, the resource and system image URL
   schemes (`darling-resource`, `darling-system-image`). Preference and payload keys equal to the name of their constant
   are guesses.

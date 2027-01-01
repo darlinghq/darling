@@ -50,6 +50,9 @@ add_darling_swift_object(AppStoreKit
 	MODULES Foundation CoreGraphics ObjectiveC Dispatch AppKit AVFoundation QuartzCore SwiftUI Combine AppState FeatureFlags
 	SUBDIR_MODULES JetEngine/JetEngine JetUI/JetUI GameCenterUI/GameCenterUI AppleMediaServicesUI/AppleMediaServicesUI
 	MODULE_SUBDIR AppStoreKit
+	# No name shows the superclasses, so every member of a class checks the object it is given: generator/guard.py.
+	IR_FILTER "${Python3_EXECUTABLE}" -B "${generator}/guard.py" --demangler "${demangler}"
+	IR_FILTER_DEPENDS "${generator}/guard.py"
 	# No autolinking: the framework names its Swift libraries below.
 	FLAGS ${modulemaps}
 		-Xcc "-I${CMAKE_CURRENT_SOURCE_DIR}/../AppleMediaServices/swift/shims"
@@ -61,6 +64,7 @@ add_framework(AppStoreKit
 	CURRENT_VERSION
 	VERSION A
 	SOURCES
+		src/ASKGuard.c
 		src/ASKObjC.m
 		${AppStoreKit_OBJECT}
 	DEPENDENCIES
@@ -98,3 +102,6 @@ endif()
 add_test(NAME appstorekit_exports
 	COMMAND "${Python3_EXECUTABLE}" -B "${generator}/compare.py" "${generator}/names.txt" "$<TARGET_FILE:AppStoreKit>"
 		--llvm-nm "${AppStoreKit_NM}")
+# On the host: a caller that believes two classes related must stop, and a real subclass must not.
+add_test(NAME appstorekit_guard
+	COMMAND "${Python3_EXECUTABLE}" -B "${generator}/test_guard.py" --toolchain "${SWIFT_TOOLCHAIN_USR}")
