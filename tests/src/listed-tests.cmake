@@ -1173,3 +1173,4 @@ darling_listed_test(xpc_connection_set_logging tests/src/xpc_connection_set_logg
 darling_listed_test(xpc_framework_services tests/src/xpc_framework_services.c ARCHS x86_64 i386)
 darling_listed_test(xpc_type_constants tests/src/xpc_type_constants.c ARCHS x86_64 i386)
 darling_listed_test(zoneinfo_link tests/src/zoneinfo_link.c ARCHS x86_64 i386)
+darling_listed_test(permissions_by_uid src/external/xnu/darling/tests/permissions-by-uid.c ARCHS x86_64 i386)
