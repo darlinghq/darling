@@ -17,7 +17,34 @@
  along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <stddef.h>
+#import <SpeechObjects/SpeechObjects.h>
+#import <darling-stub-forwarding.h>
+
+// Observed on macOS 26 (in6-probe9-20261226, p-appkit-pref):
+// SOVoiceObject -> NSObject (NSSecureCoding=0, NSCopying=0).
+@implementation SOVoiceObject
+
+- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+{
+	return [super methodSignatureForSelector:aSelector] ?: DarlingStubMethodSignature(aSelector);
+}
+
+- (void)forwardInvocation:(NSInvocation *)anInvocation
+{
+	DarlingStubForwardInvocation(self, anInvocation);
+}
+
++ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+{
+	return [super methodSignatureForSelector:aSelector] ?: DarlingStubMethodSignature(aSelector);
+}
+
++ (void)forwardInvocation:(NSInvocation *)anInvocation
+{
+	DarlingStubForwardInvocation(self, anInvocation);
+}
+
+@end
 
 void __SpeechObjects_dummy(void) {
 }

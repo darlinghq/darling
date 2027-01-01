@@ -67,6 +67,33 @@ int main(void)
 	CHECK(PMSessionValidatePageFormat(session, format, &changed) == noErr);
 	CHECK(PMGetAdjustedPageRect(NULL, &rect) == kPMInvalidPageFormat);
 
+#ifndef __LP64__
+	// The application drawing resolution of the 32-bit API (test_resolution). Values observed on macOS
+	// 10.14.4 i386: one resolution (the horizontal one), the adjusted rectangles in its units after the
+	// next validation, the unadjusted ones in points.
+	{
+		PMResolution res = { 0, 0 };
+		PMPageFormat other;
+
+		CHECK(PMCreatePageFormat(&other) == noErr);
+		CHECK(PMGetResolution(other, &res) == -9589 && res.hRes == 72 && res.vRes == 72);
+		PMRelease(other);
+		CHECK(PMGetResolution(format, &res) == noErr && res.hRes == 72 && res.vRes == 72);
+		res.hRes = 144;
+		res.vRes = 300;
+		CHECK(PMSetResolution(format, &res) == noErr);
+		CHECK(PMGetResolution(format, &res) == noErr && res.hRes == 144 && res.vRes == 144);
+		CHECK(PMGetAdjustedPageRect(format, &rect) == noErr && rect.bottom == portrait.bottom);
+		CHECK(PMSessionValidatePageFormat(session, format, &changed) == noErr && !changed);
+		CHECK(PMGetAdjustedPageRect(format, &rect) == noErr && rect.bottom == portrait.bottom * 2 && rect.right == portrait.right * 2);
+		CHECK(PMGetUnadjustedPageRect(format, &rect) == noErr && rect.bottom == portrait.bottom);
+		CHECK(PMSetResolution(NULL, &res) == kPMInvalidPageFormat && PMGetResolution(NULL, &res) == kPMInvalidPageFormat);
+		CHECK(PMSetResolution(format, NULL) == paramErr && PMGetResolution(format, NULL) == paramErr);
+		CHECK(PMSessionDefaultPageFormat(session, format) == noErr);
+		CHECK(PMGetResolution(format, &res) == noErr && res.hRes == 72);
+	}
+#endif
+
 	CHECK(PMCreatePrintSettings(&settings) == noErr && settings);
 	CHECK(PMSessionDefaultPrintSettings(session, settings) == noErr);
 	CHECK(PMGetFirstPage(settings, &first) == noErr && first == 1);
@@ -89,6 +116,19 @@ int main(void)
 	CFStringRef name = NULL;
 	CHECK(PMSetJobNameCFString(settings, CFSTR("a job")) == noErr);
 	CHECK(PMPrintSettingsGetJobName(settings, &name) == noErr && name && CFStringCompare(name, CFSTR("a job"), 0) == kCFCompareEqualTo);
+
+#ifndef __LP64__
+	UInt8 oldName[] = { 7, 'o', 'l', 'd', ' ', 'j', 'o', 'b' };
+	CHECK(PMSetJobName(settings, oldName) == noErr);
+	CHECK(PMPrintSettingsGetJobName(settings, &name) == noErr && name && CFStringCompare(name, CFSTR("old job"), 0) == kCFCompareEqualTo);
+	CHECK(PMSetJobName(settings, NULL) == kPMInvalidParameter);
+
+	PMPrinter printer = NULL;
+	PMResolution unset = { 1, 2 };
+	CHECK(PMSessionGetCurrentPrinter(session, &printer) == noErr && printer);
+	CHECK(PMPrinterGetPrinterResolution(printer, kPMDefaultResolution, &unset) == kPMNotImplemented && unset.hRes == 1 && unset.vRes == 2);
+	CHECK(PMPrinterGetPrinterResolution(printer, kPMDefaultResolution, NULL) == kPMInvalidParameter);
+#endif
 
 	// The default destination is a printer, and there is no queue to print to
 	PMDestinationType destination = 99;

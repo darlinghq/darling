@@ -22,6 +22,8 @@
 	.set _SetRect, 0xA8A7
 	.set _PaintRect, 0xA8A2
 	.set _EraseRect, 0xA8A3
+	.set _RecoverHandle, 0xA128
+	.set _GetHandleSize, 0xA025
 
 	.set SEL_NEWGWORLD, 0x00160000
 	.set SEL_LOCKPIXELS, 0x00040001
@@ -57,7 +59,9 @@
 	.set R_UPD, 8			| long: UpdateGWorld's result for the same size and depth
 	.set R_TRIAL1, 16		| a trial record for 8 bits a pixel, then one for 32 bits
 	.set R_TRIAL2, 32
-	.set RECORD_SIZE, 48
+	.set R_IMAGE1, 48		| an image record for the 8-bit world, then one for the 32-bit world
+	.set R_IMAGE2, 56
+	.set RECORD_SIZE, 64
 	.set RECORD_MAGIC, 0x47574431
 | a trial record
 	.set T_ERR, 0			| word: NewGWorld's result
@@ -66,6 +70,9 @@
 	.set T_ROWBYTES, 6		| word: its rowBytes without the flag bits
 	.set T_INSIDE, 8		| long: the pixel inside the painted rectangle
 	.set T_OUTSIDE, 12		| long: a pixel outside it (erased)
+| an image record: the pixel image is a relocatable block of the heap (Inside Macintosh: Imaging With QuickDraw, "Offscreen Graphics Worlds")
+	.set I_HANDLE, 0		| word: 1 when RecoverHandle(baseAddr) gave a handle whose master pointer is the base address
+	.set I_SIZE, 4			| long: GetHandleSize of that handle
 | two more words of the record, after R_UPD
 	.set R_CURGW, 6			| word: bit 0 when GetGWorld, bit 1 when GetPort gave the world after SetGWorld(world)
 

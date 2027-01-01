@@ -1,6 +1,13 @@
 name: Darling CI
 
-on: [push, pull_request]
+# A branch of this repository gets its run from its pull request; a push trigger for
+# every branch would build the same commit twice. In a fork, start a run
+# of a branch with workflow_dispatch.
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
 
 # Supersede in-flight runs for the same branch/PR, but never cancel a build of
 # the default branch -- those runs publish the daily packages.
@@ -10,12 +17,13 @@ concurrency:
 
 jobs:
   # Builds of branches in this repository wait for a maintainer's approval in
-  # the ci-approval environment. Pushes to the default branch run without it,
-  # and pull requests from forks are left to the repository's fork approval
+  # the ci-approval environment. Pushes to the default branch and manual runs
+  # go without it, and pull requests from forks are left to the repository's fork approval
   # setting, so they aren't approved twice.
   approval:
     if: >-
       !(github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) &&
+      github.event_name != 'workflow_dispatch' &&
       !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)
     runs-on: ubuntu-latest
     environment: ci-approval
@@ -244,7 +252,7 @@ jobs:
     - name: Compress source
       run: |
         mkdir -v archive
-        tar --create --use-compress-program="xz -9e" --verbose \
+        tar --create --use-compress-program="xz -9e" \
             --file archive/darling-source.tar.xz \
             --exclude=.git --exclude=.gitmodules --exclude=.gitignore \
             --directory=source \

@@ -1,0 +1,61 @@
+/*
+ This file is part of Darling.
+
+ Copyright (C) 2026 Darling developers
+
+ Darling is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+
+ Darling is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+#ifndef _CMIOSampleBuffer_H_
+#define _CMIOSampleBuffer_H_
+
+#include <CoreFoundation/CoreFoundation.h>
+
+CF_EXTERN_C_BEGIN
+
+extern CFStringRef kCMIOBlockBufferAttachmentKey_CVPixelBufferReference;
+extern CFStringRef kCMIOSampleBufferAttachmentKey_CAAudioTimeStamp;
+extern CFStringRef kCMIOSampleBufferAttachmentKey_ClientSequenceID;
+extern CFStringRef kCMIOSampleBufferAttachmentKey_ClosedCaptionSampleBuffer;
+extern CFStringRef kCMIOSampleBufferAttachmentKey_DiscontinuityFlags;
+extern CFStringRef kCMIOSampleBufferAttachmentKey_HDV1_PackData;
+extern CFStringRef kCMIOSampleBufferAttachmentKey_HDV2_VAUX;
+extern CFStringRef kCMIOSampleBufferAttachmentKey_HostTime;
+extern CFStringRef kCMIOSampleBufferAttachmentKey_MouseAndKeyboardModifiers;
+extern CFStringRef kCMIOSampleBufferAttachmentKey_MuxedSourcePresentationTimeStamp;
+extern CFStringRef kCMIOSampleBufferAttachmentKey_NativeSMPTEFrameCount;
+extern CFStringRef kCMIOSampleBufferAttachmentKey_NoDataMarker;
+extern CFStringRef kCMIOSampleBufferAttachmentKey_NumberOfVideoFramesInBuffer;
+extern CFStringRef kCMIOSampleBufferAttachmentKey_NumberOfVideoFramesInGOP;
+extern CFStringRef kCMIOSampleBufferAttachmentKey_PixelBufferOverlaidByStaticImage;
+extern CFStringRef kCMIOSampleBufferAttachmentKey_PulldownCadenceInfo;
+extern CFStringRef kCMIOSampleBufferAttachmentKey_RepeatedBufferContents;
+extern CFStringRef kCMIOSampleBufferAttachmentKey_SMPTETime;
+extern CFStringRef kCMIOSampleBufferAttachmentKey_SequenceNumber;
+extern CFStringRef kCMIOSampleBufferAttachmentKey_SourceAudioFormatDescription;
+extern CFStringRef kCMIOSampleBufferAttachment_MouseAndKeyboardModifiersKey_CursorFrameRect;
+extern CFStringRef kCMIOSampleBufferAttachment_MouseAndKeyboardModifiersKey_CursorIsDrawnInFramebuffer;
+extern CFStringRef kCMIOSampleBufferAttachment_MouseAndKeyboardModifiersKey_CursorIsVisible;
+extern CFStringRef kCMIOSampleBufferAttachment_MouseAndKeyboardModifiersKey_CursorPositionX;
+extern CFStringRef kCMIOSampleBufferAttachment_MouseAndKeyboardModifiersKey_CursorPositionY;
+extern CFStringRef kCMIOSampleBufferAttachment_MouseAndKeyboardModifiersKey_CursorReference;
+extern CFStringRef kCMIOSampleBufferAttachment_MouseAndKeyboardModifiersKey_CursorScale;
+extern CFStringRef kCMIOSampleBufferAttachment_MouseAndKeyboardModifiersKey_CursorSeed;
+extern CFStringRef kCMIOSampleBufferAttachment_MouseAndKeyboardModifiersKey_KeyboardModifiers;
+extern CFStringRef kCMIOSampleBufferAttachment_MouseAndKeyboardModifiersKey_KeyboardModifiersEvent;
+extern CFStringRef kCMIOSampleBufferAttachment_MouseAndKeyboardModifiersKey_MouseButtonState;
+
+CF_EXTERN_C_END
+
+#endif

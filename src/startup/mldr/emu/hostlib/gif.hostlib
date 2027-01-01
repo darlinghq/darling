@@ -1,5 +1,6 @@
 # giflib, through libgif.dylib (src/native)
 library gif
+darwin-arm64
 soname libgif.so.7
 include <gif_lib.h>
 

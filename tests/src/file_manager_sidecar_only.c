@@ -3,7 +3,9 @@
 // A file that exists only as its AppleDouble sidecar "._name" (a file with a resource fork and no data fork, as an archive tool unpacks
 // it) is a file with an empty data fork for the classic File Manager calls: FSMakeFSSpec, FSpGetFInfo and PBGetCatInfo find it without
 // writing anything (the directory is unchanged), and opening a fork (FSpOpenDF, FSpOpenRF) makes the empty data file; its resource fork is the sidecar's. Every file has both forks and either may be empty (Inside Macintosh:
-// Files). A sidecar that is not an AppleDouble file and a name without a sidecar stay fnfErr. 32-bit only (the FSSpec calls).
+// Files). A sidecar that is not an AppleDouble file and a name without a sidecar stay fnfErr. Listing a directory by index (PBGetCatInfo,
+// PBHGetFInfo) and its item count leave out the sidecar of an existing file, list a file that is only its sidecar under its own name,
+// and keep a "._" file that is no AppleDouble file. 32-bit only (the FSSpec calls).
 // Built with -fpascal-strings; build for i386.
 #include <CoreServices/CoreServices.h>
 #include <stdio.h>
@@ -138,6 +140,82 @@ int main(void)
 	CHECK(FSMakeFSSpec(-100, catalog.nodeID, "\p._second", &spec) == noErr);
 	snprintf(b, sizeof(b), "%s/._._second", dir);
 	CHECK(stat(b, &st) != 0);
+
+	// listing by index: "alpha" with its sidecar, "beta" that is only its sidecar, "._gamma" that is no AppleDouble file
+	{
+		char list[300], path[400];
+		FSRef listRef;
+		FSCatalogInfo listInfo;
+		int seen = 0, alpha = 0, beta = 0, gamma = 0, files = 0;
+
+		snprintf(list, sizeof(list), "%s/list", dir);
+		CHECK(mkdir(list, 0755) == 0);
+		snprintf(path, sizeof(path), "%s/alpha", list);
+		fd = open(path, O_WRONLY | O_CREAT, 0644);
+		CHECK(fd >= 0);
+		close(fd);
+		snprintf(path, sizeof(path), "%s/._alpha", list);
+		CHECK(writeSidecar(path) == 0);
+		snprintf(path, sizeof(path), "%s/._beta", list);
+		CHECK(writeSidecar(path) == 0);
+		snprintf(path, sizeof(path), "%s/._gamma", list);
+		fd = open(path, O_WRONLY | O_CREAT, 0644);
+		CHECK(fd >= 0 && write(fd, "not appledouble", 15) == 15);
+		close(fd);
+		CHECK(FSPathMakeRef((const UInt8*) list, &listRef, &isDirectory) == noErr && isDirectory);
+		CHECK(FSGetCatalogInfo(&listRef, kFSCatInfoNodeID, &listInfo, NULL, NULL, NULL) == noErr);
+
+		for (short index = 1; index <= 8; index++)
+		{
+			Str255 itemName;
+			memset(&pb, 0, sizeof(pb));
+			pb.hFileInfo.ioNamePtr = itemName;
+			pb.hFileInfo.ioVRefNum = -100;
+			pb.hFileInfo.ioDirID = listInfo.nodeID;
+			pb.hFileInfo.ioFDirIndex = index;
+			if (PBGetCatInfoSync(&pb) != noErr)
+			{
+				CHECK(index == 4 && pb.hFileInfo.ioResult == fnfErr);
+				break;
+			}
+			seen++;
+			if (itemName[0] == 5 && memcmp(itemName + 1, "alpha", 5) == 0)
+				alpha++;
+			else if (itemName[0] == 4 && memcmp(itemName + 1, "beta", 4) == 0)
+			{
+				beta++;
+				CHECK(pb.hFileInfo.ioFlLgLen == 0 && pb.hFileInfo.ioFlRLgLen == 5);
+			}
+			else if (itemName[0] == 7 && memcmp(itemName + 1, "._gamma", 7) == 0)
+				gamma++;
+			else
+				CHECK(!"an item that is not in the directory");
+		}
+		CHECK(seen == 3 && alpha == 1 && beta == 1 && gamma == 1);
+
+		// the Finder information calls count the files the same way
+		for (short index = 1; index <= 8; index++)
+		{
+			HParamBlockRec hpb;
+			Str255 itemName;
+			memset(&hpb, 0, sizeof(hpb));
+			hpb.fileParam.ioNamePtr = itemName;
+			hpb.fileParam.ioVRefNum = -100;
+			hpb.fileParam.ioDirID = listInfo.nodeID;
+			hpb.fileParam.ioFDirIndex = index;
+			if (PBHGetFInfoSync(&hpb) != noErr)
+				break;
+			files++;
+		}
+		CHECK(files == 3);
+
+		// the directory's item count
+		memset(&pb, 0, sizeof(pb));
+		pb.dirInfo.ioVRefNum = -100;
+		pb.dirInfo.ioDrDirID = listInfo.nodeID;
+		pb.dirInfo.ioFDirIndex = -1;
+		CHECK(PBGetCatInfoSync(&pb) == noErr && pb.dirInfo.ioDrNmFls == 3);
+	}
 
 	if (g_failures == 0)
 		printf("PASS file_manager_sidecar_only\n");

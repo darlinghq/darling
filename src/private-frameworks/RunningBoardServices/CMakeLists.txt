@@ -17,9 +17,10 @@ add_framework(RunningBoardServices
 	CURRENT_VERSION
 	PRIVATE
 	VERSION A
-	SOURCES src/RunningBoardServices.m
+	SOURCES src/RunningBoardServices.m src/RBSProcessHandle.m src/RBSProcessMonitor.m
 	DEPENDENCIES system objc Foundation
 )
 
 target_include_directories(RunningBoardServices PRIVATE include)
 target_compile_definitions(RunningBoardServices PRIVATE PRIVATE=1)
+target_sources(RunningBoardServices PRIVATE src/RBSGrant.m)

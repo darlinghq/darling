@@ -13,7 +13,6 @@ generate_sdk_framework(ContactsUI
 )
 
 add_framework(ContactsUI
-    IOSSUPPORT_ALIAS
     FAT
     CURRENT_VERSION
     VERSION ${FRAMEWORK_VERSION}
@@ -30,6 +29,7 @@ add_framework(ContactsUI
         src/CNEditAuthorizationViewController.m
         src/CNDelegateRetainingEditAuthorizationViewController.m
         src/CNContactPicker.m
+        src/CNContactText.m
         src/CNUISavePanel.m
         src/CNAvatarImageLoadingOptions.m
         src/CNUserActionTouchBar.m
@@ -238,9 +238,15 @@ add_framework(ContactsUI
         src/CNLikenessEditorPresentationSheetStrategy.m
         src/CNContactLikenessesFetchStrategyDefaultFactory.m
         src/CNUIVCardSharingTask.m
+        src/CNContactsUIStubClasses.m
 
     DEPENDENCIES
         system
         objc
         Foundation
+        AppKit
+        Contacts
 )
+
+# The Mac Catalyst framework of the same name: the classes that exist only on UIKit, over this framework.
+add_subdirectory(iOSSupport)

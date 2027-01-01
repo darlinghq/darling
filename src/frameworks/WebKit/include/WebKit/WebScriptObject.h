@@ -19,7 +19,23 @@
 
 #import <Foundation/NSObject.h>
 
-@interface WebScriptObject : NSObject
+@class NSArray;
+@class NSString;
+@class WebScriptObjectPrivate;
+
+// A JavaScript object of a page.
+@interface WebScriptObject : NSObject {
+@private
+    WebScriptObjectPrivate *_private;
+}
++ (BOOL)throwException:(NSString *)exceptionMessage;
+- (id)callWebScriptMethod:(NSString *)name withArguments:(NSArray *)arguments;
+- (id)evaluateWebScript:(NSString *)script;
+- (void)removeWebScriptKey:(NSString *)name;
+- (NSString *)stringRepresentation;
+- (id)webScriptValueAtIndex:(unsigned)index;
+- (void)setWebScriptValueAtIndex:(unsigned)index value:(id)value;
+- (void)setException:(NSString *)description;
 @end
 
 // The value JavaScript's undefined maps to; there is only one instance.

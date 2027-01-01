@@ -63,6 +63,23 @@ CM_EXPORT OSStatus CMBlockBufferCreateWithMemoryBlock(CFAllocatorRef structureAl
 	size_t blockLength, CFAllocatorRef blockAllocator, const CMBlockBufferCustomBlockSource *customBlockSource,
 	size_t offsetToData, size_t dataLength, CMBlockBufferFlags flags,
 	CF_RETURNS_RETAINED CMBlockBufferRef *blockBufferOut);
+CM_EXPORT OSStatus CMBlockBufferCreateEmpty(CFAllocatorRef structureAllocator, uint32_t subBlockCapacity,
+	CMBlockBufferFlags flags, CF_RETURNS_RETAINED CMBlockBufferRef *blockBufferOut);
+CM_EXPORT OSStatus CMBlockBufferCreateWithBufferReference(CFAllocatorRef structureAllocator,
+	CMBlockBufferRef bufferReference, size_t offsetToData, size_t dataLength, CMBlockBufferFlags flags,
+	CF_RETURNS_RETAINED CMBlockBufferRef *blockBufferOut);
+CM_EXPORT OSStatus CMBlockBufferAppendMemoryBlock(CMBlockBufferRef theBuffer, void *memoryBlock, size_t blockLength,
+	CFAllocatorRef blockAllocator, const CMBlockBufferCustomBlockSource *customBlockSource, size_t offsetToData,
+	size_t dataLength, CMBlockBufferFlags flags);
+CM_EXPORT OSStatus CMBlockBufferAppendBufferReference(CMBlockBufferRef theBuffer, CMBlockBufferRef targetBBuf,
+	size_t offsetToData, size_t dataLength, CMBlockBufferFlags flags);
+CM_EXPORT OSStatus CMBlockBufferCreateContiguous(CFAllocatorRef structureAllocator, CMBlockBufferRef sourceBuffer,
+	CFAllocatorRef blockAllocator, const CMBlockBufferCustomBlockSource *customBlockSource, size_t offsetToData,
+	size_t dataLength, CMBlockBufferFlags flags, CF_RETURNS_RETAINED CMBlockBufferRef *blockBufferOut);
+CM_EXPORT OSStatus CMBlockBufferAccessDataBytes(CMBlockBufferRef theBuffer, size_t offset, size_t length,
+	void *temporaryBlock, char **returnedPointerOut);
+CM_EXPORT OSStatus CMBlockBufferReplaceDataBytes(const void *sourceBytes, CMBlockBufferRef destinationBuffer,
+	size_t offsetIntoDestination, size_t dataLength);
 CM_EXPORT OSStatus CMBlockBufferAssureBlockMemory(CMBlockBufferRef theBuffer);
 CM_EXPORT Boolean CMBlockBufferIsRangeContiguous(CMBlockBufferRef theBuffer, size_t offset, size_t length);
 CM_EXPORT Boolean CMBlockBufferIsEmpty(CMBlockBufferRef theBuffer);

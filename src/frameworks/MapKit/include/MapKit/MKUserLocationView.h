@@ -17,8 +17,14 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#ifndef _MKUserLocationView_H_
+#define _MKUserLocationView_H_
 
-@interface MKUserLocationView : NSObject
+#import <MapKit/MKAnnotationView.h>
+
+// Draws nothing: the default MapKit style is not implemented.
+@interface MKUserLocationView : MKAnnotationView
 
 @end
+
+#endif

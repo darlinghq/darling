@@ -12,7 +12,11 @@ set(DARLING_LIB_64BIT_ONLY TRUE)
 add_darling_library(mdlusd ${TINYUSDZ_C_SOURCES} ${TINYUSDZ_CXX_SOURCES} src/MDLUSDReader.cpp)
 set(DARLING_LIB_64BIT_ONLY FALSE)
 
-install(TARGETS mdlusd DESTINATION libexec/darling/usr/lib/darling)
+# In a build of the 32-bit slices only, mdlusd is a skipped placeholder with nothing to install.
+get_target_property(mdlusd_skipped mdlusd DARLING_NO_SLICE)
+if (NOT mdlusd_skipped)
+    install(TARGETS mdlusd DESTINATION libexec/darling/usr/lib/darling)
+endif ()
 
 target_include_directories(mdlusd PRIVATE ${TINYUSDZ_INCLUDE_DIRS} ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_compile_definitions(mdlusd PRIVATE ${TINYUSDZ_DEFINITIONS})
@@ -32,6 +36,7 @@ set(FRAMEWORK_VERSION "A")
 generate_sdk_framework(ModelIO
     VERSION ${FRAMEWORK_VERSION}
     HEADER "include/ModelIO"
+    MODULE_MAP "module.modulemap"
 )
 
 add_framework(ModelIO

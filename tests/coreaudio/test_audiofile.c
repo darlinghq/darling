@@ -145,7 +145,7 @@ static void testErrors(const char* dir)
 
 	snprintf(path, sizeof(path), "%s/does-not-exist.wav", dir);
 	CFURLRef url = urlFor(path);
-	CHECK(AudioFileOpenURL(url, kAudioFileReadPermission, 0, &file) == fnfErr);
+	CHECK(AudioFileOpenURL(url, kAudioFileReadPermission, 0, &file) == kAudioFileUnspecifiedError);
 	CFRelease(url);
 
 	// Existing files are only replaced when asked to

@@ -23,7 +23,11 @@ add_framework(PrintingPrivate
 
     SOURCES
         src/PrintingPrivate.c
+        src/PrintingPrivateClasses.m
 
     DEPENDENCIES
         system
+        objc
+        Foundation
+        AppKit
 )

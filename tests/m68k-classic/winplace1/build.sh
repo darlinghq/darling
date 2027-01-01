@@ -17,7 +17,9 @@ for n in 0 1; do
 done
 # SIZE -1: acceptSuspendResumeEvents (a program that shares the screen: each of its windows is a window of the window system) and the
 # 32-bit-compatible flag, a 512 KB preferred and a 384 KB minimum partition
+# A colour table resource: its type makes Automatic give the program the 640x480 screen of the colour era (classic_screen.c)
 python3 -B -I "$HERE/../common/mkrsrc.py" "$OUT/winplace1.rsrc" CODE:0="$OUT/code0.bin" CODE:1:0x20="$OUT/code1.bin" \
-	"SIZE:-1=hex:40800008000000060000"
+	"SIZE:-1=hex:40800008000000060000" \
+	"clut:128=hex:00000000000000000000000000000000"
 : > "$OUT/winplace1"
 echo "fixture: $OUT/winplace1, $OUT/winplace1.rsrc"

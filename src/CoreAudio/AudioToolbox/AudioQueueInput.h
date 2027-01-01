@@ -89,6 +89,8 @@ private:
 	void takePending(std::vector<Filled>& out);
 	void returnBuffers(const std::vector<Filled>& buffers);
 	void runOnClient(std::function<void()> job) override;
+	// The input unit stops on its own when its device's IO fails.
+	static void unitRunningChanged(void* refCon, AudioUnit unit, AudioUnitPropertyID id, AudioUnitScope scope, AudioUnitElement element);
 	void finishStop();
 	OSStatus shutdown(bool deliver);
 	bool onCallbackQueue() const;

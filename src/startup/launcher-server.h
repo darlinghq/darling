@@ -106,6 +106,28 @@ bool launcherEnvironmentHas(const char* environ, size_t length, const char* name
 int launcherFindOrphanedInit(const char* procPath, const char* prefix, uid_t uid,
 	const char* mldrPath, pid_t* pid);
 
+// The counterpart for the non-root mode, where a container has no pid namespace and so no first
+// process to end: the processes a dead darlingserver left behind. Each is run from the installed
+// mldr by the invoking uid, names the prefix's server socket in its environment and shares the
+// launcher's mount namespace.
+//
+// With openHandle (pidfd_open), pins each such process, looks at it again and fills handles, up to
+// max of them; without (NULL), only counts them all. Returns their number. When any darlingserver
+// names the prefix (by its path, its directory or its work directory) there is nothing to stop: the
+// result is 0 and *liveServer is its pid. Returns -1 with errno set, and no handles, when in doubt.
+int launcherFindOrphans(const char* procPath, const char* prefix, uid_t uid, const char* mldrPath,
+	int (*openHandle)(pid_t), int* handles, size_t max, pid_t* liveServer);
+
+// Sends SIGKILL through the pidfds, so that a reused pid cannot be hit, then waits for the processes
+// to exit and closes the handles. Returns 0, or -1 with errno set when one could not be stopped.
+int launcherStopOrphans(const int* handles, size_t count);
+
+// Finds and stops, max processes at a time, until none is left. Returns the number stopped, with
+// *liveServer set as launcherFindOrphans() sets it, or -1 with errno set when some may still be
+// running (EAGAIN: new ones kept appearing).
+int launcherStopAllOrphans(const char* procPath, const char* prefix, uid_t uid, const char* mldrPath,
+	int (*openHandle)(pid_t), int* handles, size_t max, pid_t* liveServer);
+
 // Parses the first two NUL-terminated arguments from Linux /proc/PID/cmdline.
 bool launcherServerCommandLineMatchesPrefix(const char* cmdline, size_t length,
 	const char* prefix);
@@ -132,6 +154,13 @@ bool launcherStatHasExited(const char* stat);
 // the container has no PID namespace of its own to end all its processes at once.
 // procPath is normally /proc and is injectable for host-side tests.
 int launcherCollectDescendants(const char* procPath, pid_t root, pid_t* out, size_t max);
+
+// The process that darlingserver started first (launchd): the first entry of
+// /proc/<parent>/task/<parent>/children. A kernel built without CONFIG_PROC_CHILDREN has no such file;
+// when it cannot be opened, the oldest living child is found from the /proc/*/stat files instead.
+// Returns 1 with *child set, 0 when there is none, -1 if the process list cannot be read.
+// procPath is normally /proc and is injectable for host-side tests.
+int launcherFindFirstChild(const char* procPath, pid_t parent, pid_t* child);
 
 // Wait for the captured /proc/<pid> directory handles to exit under one
 // monotonic timeout. Negative entries denote processes already gone.

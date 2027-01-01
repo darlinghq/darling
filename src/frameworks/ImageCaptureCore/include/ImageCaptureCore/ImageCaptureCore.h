@@ -24,6 +24,10 @@
 #import <Foundation/Foundation.h>
 
 #import <ImageCaptureCore/ImageCaptureProtocol.h>
+// Superclasses before the headers that derive from them.
+#import <ImageCaptureCore/ICDevice.h>
+#import <ImageCaptureCore/ICScannerFunctionalUnit.h>
+#import <ImageCaptureCore/ICScannerFeature.h>
 #import <ImageCaptureCore/ICScannerFeatureProps.h>
 #import <ImageCaptureCore/ICScannerFeatureEnumeration.h>
 #import <ImageCaptureCore/ICScannerFeatureBooleanProps.h>

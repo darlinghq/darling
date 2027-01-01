@@ -36,6 +36,7 @@
 @property(nonatomic, assign, readonly) id<AVCaptureVideoDataOutputSampleBufferDelegate> sampleBufferDelegate;
 @property(nonatomic, readonly) dispatch_queue_t sampleBufferDelegateQueue;
 @property(nonatomic, copy) NSDictionary<NSString *, id> *videoSettings;
+@property(nonatomic, readonly) NSArray<NSNumber *> *availableVideoCVPixelFormatTypes NS_REFINED_FOR_SWIFT;
 @property(nonatomic, getter=isAlwaysDiscardsLateVideoFrames) BOOL alwaysDiscardsLateVideoFrames;
 
 @end

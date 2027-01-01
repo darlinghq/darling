@@ -53,7 +53,7 @@ int main(void)
 	PatHandle p = GetPattern(128);
 	expect("GetPattern finds the resource", p != NULL && *p != NULL);
 	expect("GetPattern has the 8 bytes", p && memcmp(*p, pat, 8) == 0);
-	expect("GetPattern of an ID with no resource is NULL and ResError says why", GetPattern(999) == NULL && ResError() == resNotFound);
+	expect("GetPattern of an ID with no resource is NULL and ResError is noErr, as after GetResource", GetPattern(999) == NULL && ResError() == noErr);
 
 	Pattern got;
 	memset(&got, 0, sizeof got);
@@ -69,7 +69,7 @@ int main(void)
 	GetIndPattern(&got, 129, 0);
 	expect("index 0 leaves it alone", memcmp(&got, two, 8) == 0);
 	GetIndPattern(&got, 777, 1);
-	expect("a missing list leaves it alone and ResError says so", memcmp(&got, two, 8) == 0 && ResError() == resNotFound);
+	expect("a missing list leaves it alone, ResError noErr as after GetResource", memcmp(&got, two, 8) == 0 && ResError() == noErr);
 	GetIndPattern(NULL, 129, 1);
 
 	CloseResFile(ref);

@@ -26,6 +26,7 @@
 
 #include <HIToolbox/HITheme.h>
 #include "HIToolboxPrivate.h"
+#include <CoreGraphics/CGStylePrivate.h>
 #include <CoreText/CoreText.h>
 #include <math.h>
 #include <string.h>
@@ -256,7 +257,12 @@ OSStatus GetThemeMetric(ThemeMetric inMetric, SInt32 *outMetric)
 	if (outMetric == NULL)
 		return paramErr;
 	if (inMetric >= HITHEME_NSIZES(kMetricTable))
+	{
+		// QUIRK: the output is zeroed. Black-box observation on Mac OS X 10.14.4 (i386 and x86_64, tier 2).
+		// Test: tests/src/hitheme_metrics.c
+		*outMetric = 0;
 		return paramErr;
+	}
 	*outMetric = kMetricTable[inMetric];
 	return noErr;
 }
@@ -281,7 +287,11 @@ OSStatus GetThemeMenuItemExtra(ThemeMenuItemType inItemType, SInt16 *outHeight, 
 {
 	if (outHeight == NULL || outWidth == NULL)
 		return paramErr;
-	*outHeight = 2;
+	// QUIRK: a type whose low byte is not one of the four is refused, and an item with an icon has 4 of extra height.
+	// Black-box observation on Mac OS X 10.14.4 (i386, tier 2). Test: tests/src/hitheme_metrics.c
+	if ((inItemType & 0xff) > kThemeMenuItemScrollDownArrow)
+		return paramErr;
+	*outHeight = (inItemType & kThemeMenuItemHasIcon) ? 4 : 2;
 	*outWidth = (inItemType & 0xff) == kThemeMenuItemHierarchical ? 39 : 0;
 	return noErr;
 }
@@ -290,7 +300,7 @@ OSStatus GetThemeMenuTitleExtra(SInt16 *outWidth, Boolean inIsSquished)
 {
 	if (outWidth == NULL)
 		return paramErr;
-	*outWidth = inIsSquished ? 10 : 22;
+	*outWidth = inIsSquished ? 10 : 18;
 	return noErr;
 }
 
@@ -348,6 +358,10 @@ static OSStatus applyBrush(ThemeBrush brush, CGContextRef c, Boolean stroke)
 		return paramErr;
 	CGColorRef color = NULL;
 	OSStatus status = HIThemeBrushCreateCGColor(brush, &color);
+	// QUIRK: an unknown brush is themeInvalidBrushErr here, not the resNotFound HIThemeBrushCreateCGColor gives.
+	// Black-box observation on Mac OS X 10.14.4 (i386 and x86_64, tier 2). Test: tests/src/hitheme_metrics.c
+	if (status == kHIThemeNoBrushErr)
+		return themeInvalidBrushErr;
 	if (status != noErr)
 		return status;
 	if (stroke)
@@ -632,13 +646,14 @@ static void paintPushButton(CGContextRef c, CGRect r, CGFloat radius, const HITh
 	Boolean active = isActiveState(info->state) && !isDisabledState(info->state);
 	if (isDefault && active)
 	{
-		Color top = accentTop(), bottom = accentBottom();
+		// The colours of the default button of AppKit (NSGraphicsStyle), so that both look alike
+		Color top = rgba(107 / 255.0, 161 / 255.0, 250 / 255.0, 1), bottom = rgba(17 / 255.0, 100 / 255.0, 1, 1);
 		if (isPressedState(info->state))
 		{
-			top = rgba(0.25, 0.55, 0.92, 1);
-			bottom = rgba(0.05, 0.38, 0.82, 1);
+			top = rgba(76 / 255.0, 139 / 255.0, 253 / 255.0, 1);
+			bottom = rgba(15 / 255.0, 88 / 255.0, 231 / 255.0, 1);
 		}
-		paintRoundRect(c, r, radius, top, bottom, accentBorder());
+		paintRoundRect(c, r, radius, top, bottom, rgba(0.1, 0.4, 0.98, 0.7));
 	}
 	else
 	{
@@ -1030,16 +1045,43 @@ OSStatus HIThemeDrawFocusRect(const HIRect *inRect, Boolean inHasFocus, CGContex
 	return noErr;
 }
 
+// What is drawn between the two calls gets one focus ring as a group: a transparency layer, composited with a focus ring
+// style. With kHIThemeFocusRingOnly only the ring is painted, so a control can be drawn again just for its outline.
+//
+// QUIRK: the blue of the ring at half opacity, and its width of two pixels. Not documented. Evidence: black-box
+// observation on macOS 10.14.4 and 26.7.3 (tier 2, the same pixels on both) of the ring around filled rectangles, over
+// a transparent and a white background. Test: test_quirk_focus_ring_pixels in tests/src/hitheme_focus.c
 OSStatus HIThemeBeginFocus(CGContextRef inContext, HIThemeFocusRing inRing, void *inReserved)
 {
 	if (inContext == NULL)
 		return paramErr;
-	if (inRing > kHIThemeFocusRingBelow)
-		return paramErr;
+
+	CGFocusRingStyle ring;
+	memset(&ring, 0, sizeof(ring));
+	ring.alpha = 0.5;
+	ring.radius = 2;
+	switch (inRing)
+	{
+		case kHIThemeFocusRingOnly:
+			ring.ordering = kCGFocusRingOrderingNone;
+			break;
+		case kHIThemeFocusRingAbove:
+			ring.ordering = kCGFocusRingOrderingAbove;
+			break;
+		case kHIThemeFocusRingBelow:
+			ring.ordering = kCGFocusRingOrderingBelow;
+			break;
+		default:
+			return paramErr;
+	}
+
+	CGColorRef color = CGColorCreateGenericRGB(60 / 255.0, 154 / 255.0, 252 / 255.0, 1);
+	CGStyleRef style = CGStyleCreateFocusRingWithColor(&ring, color);
 	CGContextSaveGState(inContext);
-	CGColorRef ring = CGColorCreateGenericRGB(0.30, 0.60, 0.95, 0.75);
-	CGContextSetShadowWithColor(inContext, CGSizeZero, 3, ring);
-	CGColorRelease(ring);
+	CGContextSetStyle(inContext, style);
+	CGContextBeginTransparencyLayer(inContext, NULL);
+	CGStyleRelease(style);
+	CGColorRelease(color);
 	return noErr;
 }
 
@@ -1047,6 +1089,7 @@ OSStatus HIThemeEndFocus(CGContextRef inContext)
 {
 	if (inContext == NULL)
 		return paramErr;
+	CGContextEndTransparencyLayer(inContext);
 	CGContextRestoreGState(inContext);
 	return noErr;
 }
@@ -1375,14 +1418,21 @@ OSStatus HIThemeDrawMenuBarBackground(const HIRect *inBounds, const HIThemeMenuB
 	return noErr;
 }
 
+// The space on each side of a title's label. QUIRK: it is 8 points for a normal title although GetThemeMenuTitleExtra
+// gives 18 for both sides together, and 5 (half of the 10) for a squished one. Observed black-box on Mac OS X 10.14.4
+// (i386 and x86_64, tier 2). Test: tests/src/hitheme_draw.c and hitheme_appearance_menucb.c
+CGFloat _HIThemeMenuTitleLabelInset(Boolean squished)
+{
+	return squished ? 5 : 8;
+}
+
 OSStatus HIThemeDrawMenuTitle(const HIRect *inMenuBarRect, const HIRect *inTitleRect, const HIThemeMenuTitleDrawInfo *inDrawInfo, CGContextRef inContext, HIThemeOrientation inOrientation, HIRect *outLabelRect)
 {
 	if (inMenuBarRect == NULL || inTitleRect == NULL || inDrawInfo == NULL || inContext == NULL)
 		return paramErr;
-	SInt16 extra;
-	GetThemeMenuTitleExtra(&extra, (inDrawInfo->attributes & kHIThemeMenuTitleDrawCondensed) != 0);
+	CGFloat inset = _HIThemeMenuTitleLabelInset((inDrawInfo->attributes & kHIThemeMenuTitleDrawCondensed) != 0);
 	if (outLabelRect != NULL)
-		*outLabelRect = CGRectMake(inTitleRect->origin.x + extra / 2, inTitleRect->origin.y, inTitleRect->size.width - extra, inTitleRect->size.height);
+		*outLabelRect = CGRectMake(inTitleRect->origin.x + inset, inTitleRect->origin.y, inTitleRect->size.width - 2 * inset, inTitleRect->size.height);
 	if (inDrawInfo->state == kThemeMenuSelected)
 	{
 		localBegin(inContext, inTitleRect, inOrientation);
@@ -1424,10 +1474,17 @@ OSStatus HIThemeDrawMenuItem(const HIRect *inMenuRect, const HIRect *inItemRect,
 {
 	if (inMenuRect == NULL || inItemRect == NULL || inItemDrawInfo == NULL || inContext == NULL)
 		return paramErr;
-	SInt16 extraH, extraW;
+	SInt16 extraH = 2, extraW = 0;
 	GetThemeMenuItemExtra(inItemDrawInfo->itemType, &extraH, &extraW);
 	if (outContentRect != NULL)
-		*outContentRect = CGRectMake(inItemRect->origin.x, inItemRect->origin.y, inItemRect->size.width - extraW, inItemRect->size.height - extraH);
+	{
+		// QUIRK: the content of an item with an icon starts 1 down and ends 2 above the bottom, 3 when the item is higher
+		// than 20 (see DrawThemeMenuItem). Test: tests/src/hitheme_appearance_menucb.c
+		Boolean icon = (inItemDrawInfo->itemType & kThemeMenuItemHasIcon) != 0;
+		CGFloat top = icon ? 1 : 0, bottom = icon && inItemRect->size.height > 20 ? 3 : 2;
+		*outContentRect = CGRectMake(inItemRect->origin.x, inItemRect->origin.y + top, inItemRect->size.width - extraW,
+			inItemRect->size.height - top - bottom);
+	}
 
 	localBegin(inContext, inItemRect, inOrientation);
 	CGRect r = CGRectMake(0, 0, inItemRect->size.width, inItemRect->size.height);
@@ -1884,20 +1941,22 @@ OSStatus _HIThemeDrawMonochromeButton(const HIRect *inBounds, const HIThemeButto
 		case kThemeCheckBoxSmall:
 		case kThemeCheckBoxMini:
 		{
-			// A square of 12 pixels at the left, with an X when it is on, a dash when mixed, a second outline when pressed
-			CGRect box = CGRectMake(x, y + floor((h - 12) / 2), 12, 12);
+			// A square of 12 pixels, or less in a lower control, at the left, with an X when it is on, a dash when mixed, a second
+			// outline when pressed
+			int size = (int) (h > 12 ? 12 : h);
+			CGRect box = CGRectMake(x, y + floor((h - size) / 2), size, size);
 
-			monoFill(inContext, box.origin.x, box.origin.y, 12, 12, false);
+			monoFill(inContext, box.origin.x, box.origin.y, size, size, false);
 			monoFrame(inContext, box);
 			if (pressed)
 				monoFrame(inContext, CGRectInset(box, 1, 1));
 			if (mixed)
-				monoFill(inContext, box.origin.x + 3, box.origin.y + 5, 6, 2, true);
+				monoFill(inContext, box.origin.x + 3, box.origin.y + size / 2 - 1, size - 6, 2, true);
 			else if (on)
-				for (int i = 1; i < 11; i++)
+				for (int i = 1; i < size - 1; i++)
 				{
 					monoFill(inContext, box.origin.x + i, box.origin.y + i, 1, 1, true);
-					monoFill(inContext, box.origin.x + 11 - i, box.origin.y + i, 1, 1, true);
+					monoFill(inContext, box.origin.x + size - 1 - i, box.origin.y + i, 1, 1, true);
 				}
 			label = CGRectMake(x + 17, y, w > 17 ? w - 17 : 0, h);
 			break;
@@ -1906,16 +1965,18 @@ OSStatus _HIThemeDrawMonochromeButton(const HIRect *inBounds, const HIThemeButto
 		case kThemeRadioButtonSmall:
 		case kThemeRadioButtonMini:
 		{
-			// A circle of 12 pixels at the left, with a black dot when it is on, a second outline when pressed
-			CGRect box = CGRectMake(x, y + floor((h - 12) / 2), 12, 12);
+			// A circle of 12 pixels, or less in a lower control, at the left, with a black dot when it is on, a second outline when
+			// pressed
+			int size = (int) (h > 12 ? 12 : h);
+			CGRect box = CGRectMake(x, y + floor((h - size) / 2), size, size);
 
-			monoRoundRect(inContext, box, 6, 0, true);
+			monoRoundRect(inContext, box, size / 2, 0, true);
 			if (pressed)
-				monoRoundRect(inContext, CGRectInset(box, 1, 1), 5, -1, true);
+				monoRoundRect(inContext, CGRectInset(box, 1, 1), size / 2 - 1, -1, true);
 			if (mixed)
-				monoFill(inContext, box.origin.x + 3, box.origin.y + 5, 6, 2, true);
+				monoFill(inContext, box.origin.x + 3, box.origin.y + size / 2 - 1, size - 6, 2, true);
 			else if (on)
-				monoRoundRect(inContext, CGRectInset(box, 3, 3), 3, 1, false);
+				monoRoundRect(inContext, CGRectInset(box, 3, 3), size / 2 - 3, 1, false);
 			label = CGRectMake(x + 17, y, w > 17 ? w - 17 : 0, h);
 			break;
 		}
@@ -2047,7 +2108,10 @@ static OSStatus layoutTrack(const HIThemeTrackDrawInfo *info, TrackLayout *L)
 			Boolean relevance = info->kind == kThemeRelevanceBar;
 			GetThemeMetric(large ? kThemeMetricLargeProgressBarThickness : kThemeMetricNormalProgressBarThickness, &metric);
 			thickness = (relevance || large) ? 20 : metric;
-			grooveThickness = relevance ? 20 : 6;
+			// a relevance bar fills a lower rectangle instead of being cut off (10.14 draws it in 16 points)
+			if (relevance)
+				thickness = MIN(thickness, h ? r.size.height : r.size.width);
+			grooveThickness = relevance ? thickness : 6;
 			outsetAlong = h ? 1 : 0;
 			outsetAcross = h ? 0 : 1;
 			break;
@@ -2270,7 +2334,8 @@ OSStatus HIThemeDrawTrack(const HIThemeTrackDrawInfo *inDrawInfo, const HIRect *
 	else if (L.scrollBar)
 	{
 		CGRect whole = toLocal(L.body, frame, inOrientation);
-		fillGradientRect(inContext, whole, gray(0.97), gray(0.94));
+		Boolean flat = (inDrawInfo->attributes & kHIThemeTrackIndexedColors) != 0;
+		fillGradientRect(inContext, whole, gray(flat ? 238 / 255.0 : 0.97), gray(flat ? 238 / 255.0 : 0.94));
 		setStroke(inContext, gray(0.84));
 		CGContextSetLineWidth(inContext, 1);
 		CGContextStrokeRect(inContext, CGRectInset(whole, 0.5, 0.5));
@@ -2689,9 +2754,9 @@ static CFAttributedStringRef createAttributedString(CFTypeRef string, CTFontRef 
 		plain = (CFStringRef) CFRetain(CFAttributedStringGetString((CFAttributedStringRef) string));
 	if (plain == NULL)
 		return NULL;
-	const void *keys[2] = { kCTFontAttributeName, kCTForegroundColorAttributeName };
-	const void *values[2] = { font, color };
-	CFDictionaryRef attrs = CFDictionaryCreate(kCFAllocatorDefault, keys, values, color != NULL ? 2 : 1,
+	const void *keys[2] = { kCTFontAttributeName, color != NULL ? kCTForegroundColorAttributeName : kCTForegroundColorFromContextAttributeName };
+	const void *values[2] = { font, color != NULL ? (const void *) color : (const void *) kCFBooleanTrue };
+	CFDictionaryRef attrs = CFDictionaryCreate(kCFAllocatorDefault, keys, values, 2,
 		&kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
 	CFAttributedStringRef result = CFAttributedStringCreate(kCFAllocatorDefault, plain, attrs);
 	CFRelease(attrs);
@@ -2806,24 +2871,23 @@ OSStatus HIThemeGetTextDimensions(CFTypeRef inString, CGFloat inWidth, HIThemeTe
 	return noErr;
 }
 
-OSStatus HIThemeDrawTextBox(CFTypeRef inString, const HIRect *inBounds, HIThemeTextInfo *inTextInfo, CGContextRef inContext, HIThemeOrientation inOrientation)
+// inColor NULL draws with the context's fill color; inWrapWidth 0 draws one unwrapped line
+OSStatus _HIThemeDrawTextBoxWithColor(CFTypeRef inString, const HIRect *inBounds, HIThemeTextInfo *inTextInfo,
+	CGContextRef inContext, HIThemeOrientation inOrientation, CGColorRef inColor, CGFloat inWrapWidth)
 {
 	if (inString == NULL || inBounds == NULL || inTextInfo == NULL || inContext == NULL)
 		return paramErr;
 	CTFontRef font = createTextFont(inTextInfo);
 	if (font == NULL)
 		return paramErr;
-	Color col = textColorForState(inTextInfo->state);
-	CGColorRef cgcol = CGColorCreateGenericRGB(col.v[0], col.v[1], col.v[2], col.v[3]);
-	CFAttributedStringRef astr = createAttributedString(inString, font, cgcol);
+	CFAttributedStringRef astr = createAttributedString(inString, font, inColor);
 	if (astr == NULL)
 	{
-		CGColorRelease(cgcol);
 		CFRelease(font);
 		return paramErr;
 	}
 	TextLayout t;
-	layoutText(astr, inBounds->size.width, inTextInfo, &t);
+	layoutText(astr, inWrapWidth, inTextInfo, &t);
 	CGFloat height = 0;
 	for (CFIndex i = 0; i < t.count; i++)
 		height += lineHeight(&t, i);
@@ -2861,9 +2925,20 @@ OSStatus HIThemeDrawTextBox(CFTypeRef inString, const HIRect *inBounds, HIThemeT
 	inTextInfo->truncationHappened = t.truncated;
 	releaseLayout(&t);
 	CFRelease(astr);
-	CGColorRelease(cgcol);
 	CFRelease(font);
 	return noErr;
+}
+
+OSStatus HIThemeDrawTextBox(CFTypeRef inString, const HIRect *inBounds, HIThemeTextInfo *inTextInfo, CGContextRef inContext, HIThemeOrientation inOrientation)
+{
+	if (inBounds == NULL || inTextInfo == NULL)
+		return paramErr;
+	Color col = textColorForState(inTextInfo->state);
+	CGColorRef color = CGColorCreateGenericRGB(col.v[0], col.v[1], col.v[2], col.v[3]);
+	OSStatus status = _HIThemeDrawTextBoxWithColor(inString, inBounds, inTextInfo, inContext, inOrientation, color,
+		inBounds->size.width);
+	CGColorRelease(color);
+	return status;
 }
 
 // The cursor shapes of the theme (kThemeArrowCursor and the others) have no counterpart in CoreGraphics

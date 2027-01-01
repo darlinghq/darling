@@ -1,0 +1,115 @@
+--- a/gcc/config/rs6000/rs6000.cc
++++ b/gcc/config/rs6000/rs6000.cc
+@@ -26514,6 +26514,7 @@
+   rtx func_addr;
+   rtx call[3];
+   rtx insn;
++  rtx r12 = NULL_RTX;
+   int cookie_val = INTVAL (cookie);
+   bool make_island = false;
+ 
+@@ -26546,6 +26547,19 @@
+     {
+       func = force_reg (Pmode, func);
+ 
++      /* The 32-bit Darwin ABI requires the address of the branch target
++	 to be in GPR12 at an indirect call; a callee that is only ever
++	 reached indirectly may use it as its PIC base.  See the table
++	 "Processor registers in the PowerPC 32-bit architecture" in the
++	 Mac OS X ABI Function Call Guide, 32-bit PowerPC Function Calling
++	 Conventions.  */
++      if (DEFAULT_ABI == ABI_DARWIN && TARGET_32BIT)
++	{
++	  r12 = gen_rtx_REG (Pmode, 12);
++	  emit_move_insn (r12, func);
++	  func = r12;
++	}
++
+       /* Indirect calls via CTR are strongly preferred over indirect
+ 	 calls via LR, and are required for indirect sibcalls, so move
+ 	 the address there.   */
+@@ -26569,6 +26583,8 @@
+ 
+   insn = gen_rtx_PARALLEL (VOIDmode, gen_rtvec_v (3, call));
+   insn = emit_call_insn (insn);
++  if (r12 != NULL_RTX)
++    use_reg (&CALL_INSN_FUNCTION_USAGE (insn), r12);
+   /* Now we have the debug info in the insn, we can set up the branch island
+      if we're using one.  */
+   if (make_island)
+--- a/gcc/config/rs6000/rs6000-logue.cc
++++ b/gcc/config/rs6000/rs6000-logue.cc
+@@ -4308,6 +4308,12 @@
+ 
+   rs6000_stack_t *info = rs6000_stack_info ();
+ 
++  /* A 32-bit Darwin indirect sibling call holds its target in r12 across
++     the epilogue, so the VRSAVE and CR restores must use another volatile
++     register that carries no argument.  */
++  int scratch_gpr = (epilogue_type == EPILOGUE_TYPE_SIBCALL
++		     && DEFAULT_ABI == ABI_DARWIN && TARGET_32BIT) ? 2 : 12;
++
+   int strategy = info->savres_strategy;
+   bool using_load_multiple = !!(strategy & REST_MULTIPLE);
+   bool restoring_GPRs_inline = !!(strategy & REST_INLINE_GPRS);
+@@ -4568,7 +4574,7 @@
+ 	    frame_reg_rtx = hard_frame_pointer_rtx;
+ 	}
+ 
+-      reg = gen_rtx_REG (SImode, 12);
++      reg = gen_rtx_REG (SImode, scratch_gpr);
+       emit_insn (gen_frame_load (reg, frame_reg_rtx,
+ 				 info->vrsave_save_offset + frame_off));
+ 
+@@ -4768,7 +4774,7 @@
+     {
+       rtx reg;
+ 
+-      reg = gen_rtx_REG (SImode, 12);
++      reg = gen_rtx_REG (SImode, scratch_gpr);
+       emit_insn (gen_frame_load (reg, frame_reg_rtx,
+ 				 info->vrsave_save_offset + frame_off));
+ 
+@@ -4822,7 +4828,7 @@
+   /* Get the old cr if we saved it.  */
+   if (info->cr_save_p)
+     {
+-      unsigned cr_save_regno = 12;
++      unsigned cr_save_regno = scratch_gpr;
+ 
+       if (!restoring_GPRs_inline)
+ 	{
+--- a/gcc/testsuite/gcc.target/powerpc/darwin-r12-indirect-call.c
++++ b/gcc/testsuite/gcc.target/powerpc/darwin-r12-indirect-call.c
+@@ -0,0 +1,31 @@
++/* { dg-do compile { target { powerpc*-*-darwin* && ilp32 } } } */
++/* Copy propagation is off: with it the move to CTR may read the register r12
++   was copied from, which is as correct but cannot be matched.  */
++/* { dg-options "-O2 -mdynamic-no-pic -fno-cprop-registers" } */
++
++/* The 32-bit Darwin ABI wants the target of an indirect call in r12.  */
++
++void
++call (void (*f) (void))
++{
++  f ();
++  f ();
++}
++
++void
++tail_call (void (*f) (void))
++{
++  f ();
++}
++
++/* The epilogue restores CR before the branch and must leave r12 alone.  */
++
++void
++tail_call_saved_cr (void (*f) (void))
++{
++  __asm__ volatile ("" : : : "cr2");
++  f ();
++}
++
++/* { dg-final { scan-assembler-times "mtctr r12" 4 } } */
++/* { dg-final { scan-assembler-not "mtcrf \[0-9\]+,r12" } } */

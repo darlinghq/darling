@@ -20,6 +20,8 @@
 #include <Foundation/Foundation.h>
 #import <AVFoundation/AVCaptureInputPort.h>
 
+extern NSNotificationName const AVCaptureInputPortFormatDescriptionDidChangeNotification API_AVAILABLE(macos(10.7));
+
 @interface AVCaptureInput : NSObject
 
 @property(nonatomic, readonly) NSArray<AVCaptureInputPort *> *ports;

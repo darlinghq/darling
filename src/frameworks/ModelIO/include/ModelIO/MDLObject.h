@@ -28,6 +28,6 @@
 
 @property (nonatomic, copy) NSString *name;
 @property (nonatomic, retain) id<MDLObjectContainerComponent> children;
-@property (nonatomic, assign) MDLObject *parent;
+@property (nonatomic, weak) MDLObject *parent;
 
 @end

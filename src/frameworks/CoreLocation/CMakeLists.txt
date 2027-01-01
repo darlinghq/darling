@@ -12,6 +12,8 @@ generate_sdk_framework(CoreLocation
     HEADER "include/CoreLocation"
 )
 
+add_subdirectory(_LocationEssentials)
+
 add_framework(CoreLocation
     FAT
     CURRENT_VERSION
@@ -42,7 +44,6 @@ add_framework(CoreLocation
         src/CLHarvester.m
         src/CLStateTracker.m
         src/CLLocationInternal.m
-        src/CLLocation.m
         src/CLAssertion.m
         src/CLTilesManagerClientInternal.m
         src/CLTilesManagerClient.m
@@ -50,6 +51,7 @@ add_framework(CoreLocation
         src/_CLRangingPeerDistanceInternal.m
         src/_CLRangingPeer.m
         src/_CLRangingPeerDistance.m
+        src/_CLPlaceInference.m
 
     DEPENDENCIES
         system
@@ -57,3 +59,4 @@ add_framework(CoreLocation
         Foundation
 )
 target_include_directories(CoreLocation PRIVATE include ${CMAKE_SOURCE_DIR}/src/locationd)
+reexport(CoreLocation _LocationEssentials ${CMAKE_CURRENT_BINARY_DIR}/_LocationEssentials/_LocationEssentials)

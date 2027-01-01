@@ -15,6 +15,7 @@
         <array>
             <string>/Library/Preferences/org.darlinghq.platform.plist</string>
             <string>/Library/Preferences/org.darlinghq.security.plist</string>
+            <string>/Library/Preferences/org.darlinghq.translation.plist</string>
         </array>
         <key>ThrottleInterval</key>
         <integer>1</integer>

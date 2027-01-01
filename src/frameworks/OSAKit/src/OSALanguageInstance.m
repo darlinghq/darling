@@ -18,9 +18,12 @@
 */
 
 #import <OSAKit/OSALanguageInstance.h>
+#import <OSAKit/OSALanguage.h>
+#include <dispatch/dispatch.h>
+#include <OpenScripting/OpenScripting.h>
 #import <darling-stub-forwarding.h>
 
-// Darling has no OSA components, so there is never a component instance to hand out.
+// A language instance is one instance of its language's scripting component, opened when first asked for.
 @implementation OSALanguageInstance
 
 + (instancetype)languageInstanceWithLanguage:(OSALanguage *)language
@@ -30,7 +33,12 @@
 
 + (ComponentInstance)defaultAppleScriptComponentInstance
 {
-    return NULL;
+    static ComponentInstance instance;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        instance = OpenDefaultComponent(kOSAComponentType, kAppleScriptSubtype);
+    });
+    return instance;
 }
 
 - (instancetype)initWithLanguage:(OSALanguage *)language
@@ -47,6 +55,8 @@
 
 - (void)dealloc
 {
+    if (_componentInstance != NULL)
+        CloseComponent(_componentInstance);
     [_language release];
     [_defaultTarget release];
     [super dealloc];
@@ -59,7 +69,11 @@
 
 - (ComponentInstance)componentInstance
 {
-    return NULL;
+    @synchronized(self) {
+        if (_componentInstance == NULL)
+            _componentInstance = OpenDefaultComponent(kOSAComponentType, [_language subType]);
+    }
+    return _componentInstance;
 }
 
 - (NSAppleEventDescriptor *)defaultTarget

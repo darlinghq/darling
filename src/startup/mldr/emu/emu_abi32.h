@@ -2,6 +2,8 @@
 #define _MLDR_EMU_ABI32_H_
 
 #include <fcntl.h>
+#include <linux/sem.h>
+#include <linux/shm.h>
 #include <signal.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -158,11 +160,54 @@ struct i386_sysinfo {
 	uint32_t totalhigh, freehigh, mem_unit;
 	char     _f[8];
 };
+struct i386_ipc64_perm {
+	int32_t  key;
+	uint32_t uid;
+	uint32_t gid;
+	uint32_t cuid;
+	uint32_t cgid;
+	uint16_t mode;
+	uint16_t pad1;
+	uint16_t seq;
+	uint16_t pad2;
+	uint32_t unused1;
+	uint32_t unused2;
+};
+struct i386_semid64_ds {
+	struct i386_ipc64_perm sem_perm;
+	uint32_t sem_otime;
+	uint32_t sem_otime_high;
+	uint32_t sem_ctime;
+	uint32_t sem_ctime_high;
+	uint32_t sem_nsems;
+	uint32_t unused3;
+	uint32_t unused4;
+};
+struct i386_shmid64_ds {
+	struct i386_ipc64_perm shm_perm;
+	uint32_t shm_segsz;
+	uint32_t shm_atime;
+	uint32_t shm_atime_high;
+	uint32_t shm_dtime;
+	uint32_t shm_dtime_high;
+	uint32_t shm_ctime;
+	uint32_t shm_ctime_high;
+	int32_t  shm_cpid;
+	int32_t  shm_lpid;
+	uint32_t shm_nattch;
+	uint32_t unused4;
+	uint32_t unused5;
+};
 _Static_assert(sizeof(struct i386_flock) == 16 && sizeof(struct i386_flock64) == 24, "i386 flock sizes");
 _Static_assert(sizeof(struct i386_rlimit) == 8, "i386 rlimit is 8 bytes");
 _Static_assert(sizeof(struct i386_statfs64) == 84, "i386 statfs64 is 84 bytes");
 _Static_assert(sizeof(struct i386_sysinfo) == 64 && offsetof(struct i386_sysinfo, totalhigh) == 44,
 	"i386 sysinfo is 64 bytes");
+_Static_assert(sizeof(struct i386_ipc64_perm) == 36, "i386 ipc64_perm is 36 bytes");
+_Static_assert(sizeof(struct i386_semid64_ds) == 64 && offsetof(struct i386_semid64_ds, sem_otime) == 36,
+	"i386 semid64_ds is 64 bytes");
+_Static_assert(sizeof(struct i386_shmid64_ds) == 84 && offsetof(struct i386_shmid64_ds, shm_nattch) == 72,
+	"i386 shmid64_ds is 84 bytes");
 
 #define EMU_I386_IOV_MAX 1024
 
@@ -180,6 +225,11 @@ void emu_rlimit_host_to_i386(const struct rlimit* host, struct i386_rlimit* gues
 void emu_statfs_host_to_i386(const struct statfs* host, struct i386_statfs64* guest);
 void emu_sysinfo_host_to_i386(const struct sysinfo* host, struct i386_sysinfo* guest);
 void emu_siginfo_host_to_i386(const siginfo_t* host, struct i386_siginfo* guest);
+void emu_semid64_i386_to_host(const struct i386_semid64_ds* guest, struct semid64_ds* host);
+void emu_semid64_host_to_i386(const struct semid64_ds* host, struct i386_semid64_ds* guest);
+// Only what IPC_SET takes: the owner and the mode.
+void emu_shmid64_i386_to_host(const struct i386_shmid64_ds* guest, struct shmid64_ds* host);
+void emu_shmid64_host_to_i386(const struct shmid64_ds* host, struct i386_shmid64_ds* guest);
 
 // Times are signed 32-bit seconds on the guest: a value outside that range is -EOVERFLOW, as on a 32-bit kernel.
 void emu_timespec_i386_to_host(const struct i386_timespec* guest, struct timespec* host);

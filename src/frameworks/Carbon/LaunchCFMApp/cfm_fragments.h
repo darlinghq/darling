@@ -32,6 +32,7 @@ enum {
 	CFM_FRAG_NO_MEMORY = -2809,     /* fragNoMem: bookkeeping memory */
 	CFM_FRAG_LIB_CONN = -2817,      /* fragLibConnErr: found, but the host cannot load it */
 	CFM_FRAG_FORMAT = -2806,        /* fragFragmentFormatErr: not a PEF container the host can prepare */
+	CFM_FRAG_ARCHITECTURE = -2823,  /* cfragArchitectureErr: a container of an architecture the caller cannot use */
 };
 
 /* The loading options (the findFlags of the reference: kLoadLib, kFindLib, kLoadNewCopy) and the architectures */
@@ -59,8 +60,17 @@ struct cfm_connection {
 	unsigned uses;      /* references to the fragment and not closed (kFindCFrag takes none) */
 	int private_copy;   /* made by kPrivateCFragCopy: not found by name afterwards */
 	int initializing;   /* its initialization routine is running, on init_thread of the table */
+	/* the program itself (cfm_fragments_add_program): fragment is the caller's and stays, with its container, as long as the table */
+	const uint8_t *program;
+	uint32_t program_length;
 	struct cfm_symbol_cache *symbols;
 	size_t symbol_count, symbol_capacity;
+	/* a fragment of a file of the program (cfm_fragments_add_library): its versions, and until its initialization routine has
+	   run the container and, when the file has a specification, where the container is in the file */
+	uint32_t current_version, old_def_version;
+	int init_pending;
+	uint32_t container_at, container_length, container_offset;
+	uint8_t *file_spec;
 };
 
 /* All connections of the process. */
@@ -102,6 +112,26 @@ int cfm_fragments_own_init(struct cfm_fragments *f);
 int cfm_fragments_init(struct cfm_fragments *f, const struct cfm_host *host);
 void cfm_fragments_destroy(struct cfm_fragments *f);
 
+/* The connection to the program that the process runs, prepared from the length bytes at container: kFindCFrag of
+   GetDiskFragment and GetMemFragment with no name finds it for those bytes, and FindSymbol and the symbol calls work
+   on it. fragment and container stay the caller's and must outlive the table; closing the connection takes no use and
+   frees nothing. Nonzero on success. */
+int cfm_fragments_add_program(struct cfm_fragments *f, const struct cfm_fragment *fragment, const uint8_t *container,
+	uint32_t length);
+
+/* An import library that was prepared from a file (cfm_applibs.h), with one use; its initialization routine has yet to run
+   (cfm_fragments_run_inits). fragment becomes the table's. The caller holds the table's lock, or is its only thread. */
+struct cfm_connection *cfm_fragments_add_library(struct cfm_fragments *f, const char *name, struct cfm_fragment *fragment);
+
+/* The connection to the fragment of that name that is not a private copy, NULL if there is none; locking as above */
+struct cfm_connection *cfm_fragments_library(struct cfm_fragments *f, const char *name);
+
+/* Runs the initialization routines that the libraries added since the last call wait for, in the order they were added: a
+   library that another one imports is added first (Mac OS Runtime Architectures, chapter 1, "The Initialization Function").
+   With at_exit, their termination routines are arranged to run when the process ends. 0, or what the routine that failed
+   returned; its library and those still waiting are taken out. */
+int16_t cfm_fragments_run_inits(struct cfm_fragments *f, int at_exit);
+
 /* GetSharedLibrary: the connection to the library called name, by the rules of the reference (RT p. 1-17, step 1: a
    connection to a library the process already has is used again, GUESS G1). options is CFM_LOAD_REFERENCE (use the
    connection, make it if there is none; one more use of a fragment's), CFM_LOAD_FIND (the existing connection only, no
@@ -140,8 +170,13 @@ int16_t cfm_get_ind_symbol(struct cfm_fragments *f, const struct cfm_connection 
 int16_t cfm_get_mem_fragment(struct cfm_fragments *f, const uint8_t *memory, uint32_t length, const char *name, uint32_t options,
 	struct cfm_connection **connection, uint32_t *main_address);
 
-/* CloseConnection: one use of the connection ends; the last one calls the fragment's termination routine and removes the connection (the
-   sections stay mapped: the host has no unmap). A connection to a library of the table is not changed. CFM_FRAG_CONNECTION for one that is
+/* GetDiskFragment after it has read the file: the same, but the initialization routine is told that the fragment is the length bytes
+   from offset of the file of file_spec (kOnDiskFlat, with a copy of the FSSPEC_SIZE bytes of the specification). */
+int16_t cfm_get_disk_fragment(struct cfm_fragments *f, const uint8_t *memory, uint32_t length, const uint8_t *file_spec,
+	uint32_t offset, const char *name, uint32_t options, struct cfm_connection **connection, uint32_t *main_address);
+
+/* CloseConnection: one use of the connection ends; the last one calls the fragment's termination routine and removes the connection and
+   gives the memory of its sections back (Inside Macintosh: PowerPC System Software, CloseConnection). A connection to a library of the table is not changed. CFM_FRAG_CONNECTION for one that is
    not in the table, and for the one use of a fragment whose initialization routine is still running (the load's own). */
 int16_t cfm_close_connection(struct cfm_fragments *f, struct cfm_connection *connection);
 

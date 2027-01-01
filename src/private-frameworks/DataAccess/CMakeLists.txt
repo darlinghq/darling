@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Darling Developers
+
+project(DataAccess)
+
+remove_sdk_framework(DataAccess
+	PRIVATE
+)
+
+set(DYLIB_COMPAT_VERSION "1.0.0")
+set(DYLIB_CURRENT_VERSION "1.0.0")
+set(FRAMEWORK_VERSION "A")
+
+generate_sdk_framework(DataAccess
+	VERSION ${FRAMEWORK_VERSION}
+	HEADER "include/DataAccess"
+	PRIVATE
+)
+
+set(DARLING_LIB_64BIT_ONLY TRUE)
+add_framework(DataAccess
+	CURRENT_VERSION
+	PRIVATE
+	VERSION ${FRAMEWORK_VERSION}
+
+	SOURCES
+		src/DataAccess.m
+
+	DEPENDENCIES
+		system
+		objc
+		Foundation
+		DataAccessExpress
+
+	LINK_FLAGS "-Wl,-no_implicit_dylibs"
+)
+
+target_compile_options(DataAccess PRIVATE -fvisibility=hidden -fno-objc-arc)
+target_include_directories(DataAccess PRIVATE
+	"${CMAKE_CURRENT_SOURCE_DIR}/include"
+	"${CMAKE_SOURCE_DIR}/src/private-frameworks/DataAccessExpress/include"
+)

@@ -88,6 +88,13 @@ void ScaleMatrix(MatrixRecord *m, Fixed scaleX, Fixed scaleY, Fixed aboutX, Fixe
 void ConcatMatrix(const MatrixRecord *a, MatrixRecord *b);
 void RectMatrix(MatrixRecord *matrix, const Rect *srcRect, const Rect *dstRect);
 
+/* Decompression of single images (the Image Compression Manager) */
+OSErr DecompressImage(Ptr data, ImageDescriptionHandle desc, PixMapHandle dst, const Rect *srcRect,
+	const Rect *dstRect, short mode, RgnHandle mask);
+/* An image description in memory is in native byte order, in a file big-endian */
+OSErr EndianImageDescription_BtoN(ImageDescriptionHandle desc);
+OSErr EndianImageDescription_NtoB(ImageDescriptionHandle desc);
+
 /* Graphics worlds over memory of the caller, in the pixel formats of QuickDraw's offscreen API */
 OSErr QTNewGWorldFromPtr(GWorldPtr *gw, OSType pixelFormat, const Rect *boundsRect, CTabHandle cTable,
 	GDHandle aGDevice, GWorldFlags flags, void *baseAddr, long rowBytes);

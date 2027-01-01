@@ -23,6 +23,7 @@ add_framework(UserNotifications
 
 	SOURCES
 		src/UserNotifications.m
+		src/UNNotificationAttributedMessageContext.m
 		src/UNLocalizedStringFactory.m
 		src/NSString+UserNotifications.m
 		src/UNNotificationTrigger.m
@@ -33,6 +34,7 @@ add_framework(UserNotifications
 		src/UNTimeIntervalNotificationTrigger.m
 		src/_UNNotificationServiceExtensionRemoteContext.m
 		src/UNNotificationAction.m
+		src/UNNotificationActionIcon.m
 		src/UNTextInputNotificationAction.m
 		src/UNNotificationSettings.m
 		src/UNMutableNotificationSettings.m

@@ -111,8 +111,15 @@ NSString * const kAXXCParameterizedAttributeConvertHostedViewPositionFromContext
 NSString * const kAXXCParameterizedAttributeConvertPositionToContext = @"kAXXCParameterizedAttributeConvertPositionToContext";
 NSString * const kAXXCParameterizedAttributeKeyboardKeyForString = @"kAXXCParameterizedAttributeKeyboardKeyForString";
 NSString * const kAXXCParameterizedAttributeUserTestingSnapshotParameterized = @"kAXXCParameterizedAttributeUserTestingSnapshotParameterized";
+NSString * const UIAccessibilityTokenAnnouncementPriority = @"UIAccessibilityTokenAnnouncementPriority";
+NSString * const UIAccessibilityTokenLowPitch = @"UIAccessibilityTokenLowPitch";
 
 void *AXAttributeForXCAttribute(void)
 {
     return NULL;
+}
+
+int AXRequestingClient(void)
+{
+	return 0;
 }

@@ -19,6 +19,11 @@
 
 #include <Foundation/Foundation.h>
 
+typedef NSString * AVPlayerItemLegibleOutputTextStylingResolution;
+
+extern AVPlayerItemLegibleOutputTextStylingResolution const AVPlayerItemLegibleOutputTextStylingResolutionDefault API_AVAILABLE(macos(10.9));
+extern AVPlayerItemLegibleOutputTextStylingResolution const AVPlayerItemLegibleOutputTextStylingResolutionSourceAndRulesOnly API_AVAILABLE(macos(10.9));
+
 @interface AVPlayerItemLegibleOutput : NSObject
 
 @end

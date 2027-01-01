@@ -2,7 +2,8 @@
 # described as one, as they pass each other's structs (frames, packets, channel layouts)
 library ffmpeg
 darwin-arm64
-# FILE and va_list must use their C library's own representation.
+# FILE and va_list are not the same types for both C libraries: the ARM64 bridge has operations of its own for these
+# functions (emu_arm64_hostlib.c).
 darwin-arm64-skip av_hex_dump
 darwin-arm64-skip av_log_default_callback
 darwin-arm64-skip av_log_format_line

@@ -2,6 +2,7 @@
 """Exercise Debian staging without compiling Darling (requires debhelper)."""
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -95,6 +96,43 @@ class Packaging(unittest.TestCase):
                 packages[fields['Package']] = fields['Architecture']
         self.assertEqual({name for name, arch in packages.items() if arch != 'all'},
                          {'darling-core-native'})
+
+
+class Libffi(unittest.TestCase):
+    """libffi is a system library of macOS: every root has it, packaged as darling-ffi."""
+
+    def test_built_for_every_component_set(self):
+        # the real lines of src/CMakeLists.txt, outside any if(): the unit is at column 0
+        text = (ROOT / 'src/CMakeLists.txt').read_text()
+        match = re.search(r'^set\(darling_previous_component [^\n]*\n(?:[^\n]*\n)*?darling_add_unit\(libffi [^\n]*\n'
+                          r'(?:#[^\n]*\n)*set\([^\n]*darling_previous_component[^\n]*\)$',
+                          text, re.M)
+        block = match.group(0)
+        before = re.sub(r'#[^\n]*', '', text[:match.start()])
+        self.assertEqual(len(re.findall(r'^\s*if\s*\(', before, re.M | re.I)),
+                         len(re.findall(r'^\s*endif\s*\(', before, re.M | re.I)), 'libffi is inside an if()')
+
+        with tempfile.TemporaryDirectory(prefix='darling-ffi-') as tmp:
+            script = Path(tmp) / 'gate.cmake'
+            script.write_text(
+                'function(darling_add_unit name)\n'
+                '  message("built ${name} in ${CMAKE_INSTALL_DEFAULT_COMPONENT_NAME}")\nendfunction()\n'
+                'set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "previous")\n' + block + '\n'
+                'message("after ${CMAKE_INSTALL_DEFAULT_COMPONENT_NAME}")\n')
+            result = subprocess.run(['cmake', '-P', str(script)], text=True,
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn('built libffi in ffi\n', result.stdout)
+        # later units that set no component, such as vim, keep the one they had
+        self.assertIn('after previous\n', result.stdout)
+
+    def test_core_packages_depend_on_ffi(self):
+        deb = re.search(r'^Package: darling-core\n(?:[^\n]+\n)*?Depends: ([^\n]*)',
+                        (ROOT / 'debian/control').read_text(), re.M).group(1)
+        self.assertIn('darling-ffi', deb.split(', '))
+        rpm = re.search(r'^%package core\n(?:[^\n]+\n)*?Requires:\s+([^\n]*)',
+                        (ROOT / 'rpm/SPECS/darling.spec').read_text(), re.M).group(1)
+        self.assertIn('darling-ffi', rpm.split())
 
 
 if __name__ == '__main__':

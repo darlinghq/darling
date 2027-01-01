@@ -20,6 +20,8 @@ add_framework(OSAnalytics
 
 	SOURCES
 		src/OSALegacyXform.m
+		src/OSALog.m
+		src/OSASystemConfiguration.m
 
 	DEPENDENCIES
 		system

@@ -145,7 +145,7 @@ static int child(const char* mode)
 		CHECK(Count1Resources('TEST') == 2);
 		CHECK(CountResources('TEST') == 2);
 		CHECK(GetResource('TEST', 4711) == NULL);
-		CHECK(ResError() == resNotFound);
+		CHECK(ResError() == noErr);
 	}
 	else
 	{

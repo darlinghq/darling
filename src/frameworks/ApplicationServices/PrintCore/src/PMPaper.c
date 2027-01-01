@@ -25,6 +25,9 @@
 #include <pthread.h>
 #include <string.h>
 #include <stddef.h>
+#if !defined(__ppc__) && !defined(DARLING_NO_OS_LOG)
+#include <os/log.h>
+#endif
 
 static CFTypeID g_typeIDs[5];
 static CFRuntimeClass g_paperClass, g_pageFormatClass, g_settingsClass, g_sessionClass, g_printerClass;
@@ -75,6 +78,10 @@ static void sessionFinalize(CFTypeRef cf)
 {
 	struct __PMPrintSession* s = (struct __PMPrintSession*) cf;
 
+#ifndef __LP64__
+	PMDisposeQuickDrawPage(s);
+#endif
+
 	if (s->context)
 	{
 		CGPDFContextClose(s->context);
@@ -123,7 +130,7 @@ void PMRegisterClasses(void)
 
 void* PMNewObject(CFTypeID type, size_t size)
 {
-	void* object = _CFRuntimeCreateInstance(NULL, type, size - sizeof(CFRuntimeBase), NULL);
+	void* object = (void*) _CFRuntimeCreateInstance(NULL, type, size - sizeof(CFRuntimeBase), NULL);
 
 	if (object)
 		memset((char*) object + sizeof(CFRuntimeBase), 0, size - sizeof(CFRuntimeBase));
@@ -250,6 +257,23 @@ OSStatus PMPaperCreateCustom(PMPrinter printer, CFStringRef customPaperID, CFStr
 	return paper ? noErr : kPMGeneralError;
 }
 
+#ifndef __LP64__
+OSStatus PMPaperCreate(PMPrinter printer, CFStringRef id, CFStringRef name, double width, double height,
+		const PMPaperMargins* margins, PMPaper* paperP)
+{
+	if (!paperP || !id || !name || !margins || !(width > 0) || !(height > 0))
+		return kPMInvalidParameter;
+	if (printer && CFGetTypeID(printer) != PMPrinterTypeID())
+		return kPMInvalidPrinter;
+	OSStatus status = PMPaperCreateCustom(printer, id, name, width, height, margins, paperP);
+	if (status == noErr && printer) {
+		struct __PMPrinter* owner = (struct __PMPrinter*) printer;
+		((struct __PMPaper*) *paperP)->printerID = owner->id ? CFRetain(owner->id) : NULL;
+	}
+	return status;
+}
+#endif
+
 static OSStatus paperString(PMPaper paper, CFStringRef* string, size_t offset, OSStatus missing)
 {
 	struct __PMPaper* p = PMAsPaper(paper);
@@ -343,6 +367,45 @@ Boolean PMPrinterIsDefault(PMPrinter printer)
 	return false;
 }
 
+// Observed on macOS 26 (in6-probe9-20261226, p-print-ls): PMPrinterCopyPrinterUUID
+// on the generic printer returns kPMGeneralError (-30870) and sets *uuid to NULL.
+// Unlike macOS (which faults on NULL printer), Darling validates printer like
+// PMPrinterGetPaperList and returns kPMInvalidParameter.
+OSStatus PMPrinterCopyPrinterUUID(PMPrinter printer, CFStringRef* uuid)
+{
+	if (uuid)
+		*uuid = NULL;
+	if (!uuid || !printer || CFGetTypeID(printer) != PMPrinterTypeID())
+		return kPMInvalidParameter;
+	return kPMGeneralError;
+}
+
+#if !defined(__ppc__) && !defined(DARLING_NO_OS_LOG)
+static os_log_t g_pmLog;
+
+static void initPMLog(void)
+{
+	// Subsystem/category names were not probed; only stable non-NULL handle identity was measured.
+	g_pmLog = os_log_create("com.apple.printing", "PrintCore");
+	if (!g_pmLog)
+		g_pmLog = OS_LOG_DEFAULT;
+}
+#endif
+
+// Observed on macOS 26 (in6-probe9-20261226, p-print-ls): _PMLog returns the same
+// non-NULL os_log_t handle across calls (including with a NULL argument).
+void* _PMLog(void)
+{
+#if !defined(__ppc__) && !defined(DARLING_NO_OS_LOG)
+	static pthread_once_t once = PTHREAD_ONCE_INIT;
+
+	pthread_once(&once, initPMLog);
+	return (void*) g_pmLog;
+#else
+	return NULL;
+#endif
+}
+
 OSStatus PMPrinterGetPaperList(PMPrinter printer, CFArrayRef* paperList)
 {
 	if (!printer || CFGetTypeID(printer) != PMPrinterTypeID() || !paperList)
@@ -350,6 +413,16 @@ OSStatus PMPrinterGetPaperList(PMPrinter printer, CFArrayRef* paperList)
 	*paperList = ((struct __PMPrinter*) printer)->papers;
 	return noErr;
 }
+
+#ifndef __LP64__
+// The printers offered here report no resolutions: for every tag the driver has no value to give, and *res stays as it was
+OSStatus PMPrinterGetPrinterResolution(PMPrinter printer, PMTag tag, PMResolution* res)
+{
+	if (!printer || CFGetTypeID(printer) != PMPrinterTypeID() || !res)
+		return kPMInvalidParameter;
+	return kPMNotImplemented;
+}
+#endif
 
 // There is no print queue: the list is empty and no printer is the current one
 OSStatus PMSessionCreatePrinterList(PMPrintSession printSession, CFArrayRef* printerList, CFIndex* currentIndex, PMPrinter* currentPrinter)

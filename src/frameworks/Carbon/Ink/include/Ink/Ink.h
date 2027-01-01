@@ -21,6 +21,19 @@
 #ifndef _Ink_H_
 #define _Ink_H_
 
+#if !__LP64__
+#include <HIToolbox/Menus.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+typedef struct OpaqueInkTextRef* InkTextRef;
+ItemCount InkTextInsertAlternatesInMenu(InkTextRef iTextRef, MenuRef iMenuRef, MenuItemIndex iAfterItem);
+#ifdef __cplusplus
+}
+#endif
+#endif
+
 void* InkAddStrokeToCurrentPhrase(void);
 void* InkIsPhraseInProgress(void);
 void* InkSetApplicationRecognitionMode(void);

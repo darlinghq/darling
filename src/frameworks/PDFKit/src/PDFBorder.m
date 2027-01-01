@@ -20,6 +20,12 @@
 #import <PDFKit/PDFBorder.h>
 #import <darling-stub-forwarding.h>
 
+// The strings are the ones Apple's library holds, read with dlsym.
+// Test: tests/src/pdfkit_documented_constants.m
+PDFBorderKey PDFBorderKeyDashPattern = @"D";
+PDFBorderKey PDFBorderKeyLineWidth = @"W";
+PDFBorderKey PDFBorderKeyStyle = @"S";
+
 @implementation PDFBorder
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector

@@ -16,7 +16,7 @@
      Processes, Process Manager, ExitToShell; Memory, Memory Management Utilities, "Manipulating the Processor Caches"
      (pp. 4-28 to 4-33) for _HWPriv; Multiversal's SegmentLdr.yaml (MIT) for the signatures. CountAppFiles, GetAppFiles and
      ClrAppFiles have no trap word there: they are library glue over AppParmHandle, so they run in the application and need
-     only the empty list that GetAppParms hands out.
+     only the list that GetAppParms hands out: empty, or the documents the launcher was given (classic_segload_set_files).
    Entries here are 8 bytes. Unloaded near: offset word, MOVE.W #n,-(SP) (0x3F3C n), _LoadSeg (0xA9F0). Unloaded far:
    n, _LoadSeg (0xA9F0), 4-byte offset. Loaded: n, JMP abs.L (0x4EF9 address). Calls enter 2 bytes in, running the last 6. */
 #include <stdlib.h>
@@ -44,7 +44,9 @@
 #define TRAP_LOADSEG 0xA9F0u
 #define APP_NAME_BYTES 34u    /* CurApName */
 #define APP_NAME_MAX 33u      /* the longest Pascal string it holds */
-#define APP_FILES_BYTES 8u    /* a master pointer, then the Finder information: message word, count word */
+#define APP_FILE_NAME_MAX 63u  /* the longest name of an AppFile, that of a file specification */
+/* a master pointer, then the Finder information: message word, count word and a record per file of at most 72 bytes */
+#define APP_FILES_BYTES (8u + CLASSIC_MAX_APP_FILES * 72u)
 
 static uint8_t *guest(const struct classic_segloader *sl, uint32_t address, uint32_t length, const char *what, struct classic_error *err)
 {
@@ -410,6 +412,14 @@ static int entry_in_range(uint32_t entry, uint32_t jt, uint32_t first, uint32_t 
 
 /* _LoadSeg (stack: return address, plus segment number word in near-model entries). Loads the segment, turns all its
    near and far entries into their loaded form and continues at the entry that called, which now jumps to the routine.
+   The routine is entered through the instruction in the last 6 bytes of its entry (Inside Macintosh: Processes, p. 7-7),
+   which for a call from the entry is at the return address less 6.
+   QUIRK: a near-model call whose return address lies outside the jump table also continues at the return address less 6. A program
+   that patches _LoadSeg gets control back so: it gives the original routine a return address inside its patch. Apple does
+   not document this case. Evidence: two independent compatibility projects do the same (tier 3), read for behaviour only:
+   Executor (https://github.com/autc04/executor/blob/master/src/base/emustubs.cpp) and systemless
+   (https://github.com/benletchford/systemless/blob/main/src/systems/macintosh/trap/resource.rs). A patch that calls the
+   original with JSR abs.L therefore has the JSR run again, as it would with them. Test: tests/m68k-classic/check_segload.c.
    The LoadTrap global (call _Debugger before the first routine runs, 7-9) is ignored (GUESS C45). */
 static enum classic_native load_seg(struct classic_segloader *sl, uint8_t *regs, struct classic_error *err)
 {
@@ -418,12 +428,12 @@ static enum classic_native load_seg(struct classic_segloader *sl, uint8_t *regs,
 	struct classic_seg *seg;
 	uint8_t *e;
 	int16_t id;
-	int fresh, far_call;
+	int fresh, far_call, patched = 0;
 
 	if (!(stack = guest(sl, sp, 4, "_LoadSeg", err)))
 		return CLASSIC_NATIVE_FAILED;
 	ret = classic_get32(stack);
-	far_call = ret >= jt && ret - jt >= 4 && (ret - jt) % JT_ENTRY == 4;
+	far_call = ret >= jt && ret - jt >= 4 && ret - jt < sl->img->jt_length && (ret - jt) % JT_ENTRY == 4;
 	if (far_call) {
 		entry = ret - 4;
 		if (!(e = entry_at(sl, entry, "_LoadSeg", err)))
@@ -439,11 +449,20 @@ static enum classic_native load_seg(struct classic_segloader *sl, uint8_t *regs,
 			return CLASSIC_NATIVE_FAILED;
 		id = (int16_t)classic_get16(stack + 4);
 		entry = ret - JT_ENTRY;
-		if (!(e = entry_at(sl, entry, "_LoadSeg", err)))
-			return CLASSIC_NATIVE_FAILED;
-		if (!is_unloaded(e, id)) {
-			classic_fail(err, CLASSIC_ERR_RESOURCE, "_LoadSeg of segment %d did not come from its unloaded jump table entry at 0x%08x", id, entry);
-			return CLASSIC_NATIVE_FAILED;
+		patched = ret - jt > sl->img->jt_length;  /* a return address outside the table: see QUIRK above */
+		if (patched) {
+			if (ret < 6 || (ret & 1) || !(sl->io.runs ? sl->io.runs(sl->io.ctx, ret - 6, 6)
+					: sl->io.at(sl->io.ctx, ret - 6, 6) != NULL)) {
+				classic_fail(err, CLASSIC_ERR_RESOURCE, "_LoadSeg of segment %d: nothing to continue at before the return address 0x%08x", id, ret);
+				return CLASSIC_NATIVE_FAILED;
+			}
+		} else {
+			if (!(e = entry_at(sl, entry, "_LoadSeg", err)))
+				return CLASSIC_NATIVE_FAILED;
+			if (!is_unloaded(e, id)) {
+				classic_fail(err, CLASSIC_ERR_RESOURCE, "_LoadSeg of segment %d did not come from its unloaded jump table entry at 0x%08x", id, entry);
+				return CLASSIC_NATIVE_FAILED;
+			}
 		}
 		pop = 6;
 	}
@@ -453,7 +472,7 @@ static enum classic_native load_seg(struct classic_segloader *sl, uint8_t *regs,
 		return CLASSIC_NATIVE_FAILED;
 	own_first = far_call ? seg->far_first : seg->first;
 	own_count = far_call ? seg->far_count : seg->count;
-	if (!entry_in_range(entry, jt, own_first, own_count)) {
+	if (!patched && !entry_in_range(entry, jt, own_first, own_count)) {
 		classic_fail(err, CLASSIC_ERR_RESOURCE, "_LoadSeg: the entry at 0x%08x is not one of segment %d's %u (from 0x%08x)", entry, id,
 			own_count, jt + own_first);
 		goto refuse;
@@ -535,8 +554,8 @@ static int in_loaded_code(const struct classic_segloader *sl, uint32_t address)
 /* UnloadSeg(routineAddr: Ptr), a Pascal procedure (stack: the return address, then the address of any externally referenced
    routine of the segment, which is 2 bytes into its jump table entry). Puts all the segment's entries back to their unloaded form,
    so the next call loads it again, and makes the segment relocatable. A routine whose segment is not loaded is left alone, as on a
-   Mac, where the unloaded form is what the call finds. Called from inside the segment itself it is refused (IM 7-8, 7-9); the
-   rest of the call chain is not walked (GUESS C47). */
+   Mac, where the unloaded form is what the call finds. Called from inside the segment itself it changes nothing; the rest of the
+   call chain is not walked (GUESS C47). */
 static enum classic_native unload_seg(struct classic_segloader *sl, uint8_t *regs, struct classic_error *err)
 {
 	uint32_t sp = classic_get32(regs + CLASSIC_REG_A7), ret, routine, entry, jt = jt_start(sl);
@@ -557,6 +576,14 @@ static enum classic_native unload_seg(struct classic_segloader *sl, uint8_t *reg
 	   answer is to unload nothing: the segment stays loaded, as if UnloadSeg had not been called (unloading is only a way to free
 	   memory; a loaded segment is never wrong). */
 	if (in_loaded_code(sl, routine))
+		goto done;
+	/* QUIRK: UnloadSeg of an address that is no jump table entry's (nor in loaded code) does nothing and returns. Inside Macintosh
+	   documents only the address of an externally referenced routine, and the procedure has no result. Evidence: two independent
+	   compatibility projects do not end the program for it (tier 3), read for behaviour only: Executor, which acts only when the
+	   address holds a loaded entry's jump (https://github.com/autc04/executor/blob/master/src/segment.cpp), and systemless, which
+	   unloads nothing at all (https://github.com/benletchford/systemless/blob/main/src/systems/macintosh/trap/toolbox.rs).
+	   Test: tests/m68k-classic/check_segload.c. */
+	if (routine < 2 || entry < jt || entry - jt >= sl->img->jt_length || (entry - jt) % JT_ENTRY)
 		goto done;
 	if (!(e = entry_at(sl, entry, "UnloadSeg", err)))
 		return CLASSIC_NATIVE_FAILED;
@@ -579,11 +606,11 @@ static enum classic_native unload_seg(struct classic_segloader *sl, uint8_t *reg
 		classic_fail(err, CLASSIC_ERR_RESOURCE, "UnloadSeg: the entry at 0x%08x is not one of segment %d's entries", entry, id);
 		return CLASSIC_NATIVE_FAILED;
 	}
-	if (ret >= seg->address && ret - seg->address < seg->length) {
-		classic_fail(err, CLASSIC_ERR_RESOURCE, "UnloadSeg: called from inside segment %d (return address 0x%08x): a segment cannot be "
-			"unloaded while its code runs (Segment Manager 7-8, 7-9)", id, ret);
-		return CLASSIC_NATIVE_FAILED;
-	}
+	/* Called from the segment's own code, which Inside Macintosh (Processes, Segment Manager, 7-8, 7-9) warns against: UnloadSeg only
+	   makes the segment relocatable and purgeable, so a Mac goes on running the code where it is. The segment is left loaded, which
+	   is always right for a program that goes on in it; refusing would end a program that runs on a Mac. */
+	if (ret >= seg->address && ret - seg->address < seg->length)
+		goto done;
 	if (!unpatch_jt_range(sl, seg, seg->first, seg->count, 0, 0, err)
 		|| !unpatch_jt_range(sl, seg, seg->far_first, seg->far_count, 1, 0, err))
 		return CLASSIC_NATIVE_FAILED;
@@ -628,15 +655,22 @@ static enum classic_native get_app_parms(struct classic_segloader *sl, uint8_t *
 
 /* _SwapMMUMode (an OS trap, register-based): D0.B is the mode asked for, 0 for 24-bit and 1 for 32-bit addressing, and D0.B comes back
    as the mode that was in force (Inside Macintosh: Memory, "Address Mode"). The addressing of a program is fixed when it starts (GUESS A1:
-   classic_addressing.h), so the mode that comes back is the program's own and the request changes nothing (GUESS C67). */
+   classic_addressing.h), so the mode that comes back is the program's own and the request changes nothing (GUESS C67).
+
+   QUIRK: the whole of D0 is the mode: its upper bytes are cleared, not left as the caller had them.
+   Not documented: only the byte is, and D0 is not a register an OS trap preserves (Inside Macintosh: Operating System Utilities,
+   "Trap Manager"). Evidence: inference (tier 5) from a shipping 68k application that puts a pointer in D0 before the call and
+   counts with D0 as a long after loading its low word, which works only if the call cleared the upper word.
+   Affected versions: the 68k Mac OS; no 68k Mac to observe.
+   Test: tests/ppc-cfm/run_mm68k.c, "quirk: SwapMMUMode leaves no upper bytes of D0". */
 static enum classic_native swap_mmu_mode(struct classic_segloader *sl, uint8_t *regs, struct classic_error *err)
 {
-	uint32_t sp = classic_get32(regs + CLASSIC_REG_A7), d0 = classic_get32(regs + CLASSIC_REG_D0);
+	uint32_t sp = classic_get32(regs + CLASSIC_REG_A7);
 	const uint8_t *stack = guest(sl, sp, 4, "_SwapMMUMode", err);
 
 	if (!stack)
 		return CLASSIC_NATIVE_FAILED;
-	classic_put32(regs + CLASSIC_REG_D0, (d0 & ~0xFFu) | (sl->img->addr24 ? 0u : 1u));
+	classic_put32(regs + CLASSIC_REG_D0, sl->img->addr24 ? 0u : 1u);
 	classic_put32(regs + CLASSIC_REG_PC, classic_get32(stack));
 	classic_put32(regs + CLASSIC_REG_A7, sp + 4);
 	return CLASSIC_NATIVE_DONE;
@@ -806,6 +840,34 @@ enum classic_status classic_segload_init(struct classic_segloader *sl, const str
 	return CLASSIC_OK;
 }
 
+enum classic_status classic_segload_set_files(struct classic_segloader *sl, const struct classic_app_file *files, unsigned count,
+	struct classic_error *err)
+{
+	uint8_t *info = sl->img->app_files.host + 4;  /* the Finder information follows the master pointer */
+	uint32_t at = 4;
+	unsigned i;
+
+	if (count > CLASSIC_MAX_APP_FILES)
+		return classic_fail(err, CLASSIC_ERR_ARG, "%u documents are more than the %u the Finder information holds", count,
+			CLASSIC_MAX_APP_FILES);
+	for (i = 0; i < count; i++)
+		if (files[i].name[0] > APP_FILE_NAME_MAX)
+			return classic_fail(err, CLASSIC_ERR_ARG, "document %u has a name of %u characters, over the 63 of a file name", i,
+				files[i].name[0]);
+	classic_put16(info, 0);  /* the message appOpen */
+	classic_put16(info + 2, (uint16_t)count);
+	for (i = 0; i < count; i++) {
+		uint32_t n = files[i].name[0];
+
+		classic_put16(info + at, (uint16_t)files[i].vref);
+		classic_put32(info + at + 2, files[i].type);
+		classic_put16(info + at + 6, (uint16_t)files[i].version);
+		memcpy(info + at + 8, files[i].name, 1 + n);
+		at += 8 + ((1 + n + 1) & ~1u);  /* the record is padded to an even length */
+	}
+	return CLASSIC_OK;
+}
+
 void classic_segload_free(struct classic_segloader *sl)
 {
 	free(sl->segs);
@@ -813,9 +875,27 @@ void classic_segload_free(struct classic_segloader *sl)
 	sl->nsegs = sl->capacity = 0;
 }
 
+/* _SysError (a Toolbox trap): the error code is the word in D0 and nothing is passed on the stack (Inside Macintosh: Operating System
+   Utilities, "System Error Handler"). It does not return, so the program ends with the report. strUserBreak (CarbonCore/MacErrors.h) has
+   the address of a Pascal string on the stack, which the report repeats. */
+static enum classic_native sys_error(struct classic_segloader *sl, uint8_t *regs, struct classic_error *err)
+{
+	int16_t code = (int16_t)classic_get32(regs + CLASSIC_REG_D0);
+	const uint8_t *stack, *text = NULL;
+
+	if (code == -491 && (stack = guest(sl, classic_get32(regs + CLASSIC_REG_A7) + 4, 4, "_SysError", err))
+		&& (text = guest(sl, classic_get32(stack), 1, "_SysError", err)))
+		text = guest(sl, classic_get32(stack), 1u + text[0], "_SysError", err);
+	classic_fail(err, CLASSIC_ERR_RESOURCE, "the application stopped with system error %d (SysError)%s%.*s", code, text ? ": " : "",
+		text ? text[0] : 0, text ? (const char *)text + 1 : "");
+	return CLASSIC_NATIVE_FAILED;
+}
+
 enum classic_native classic_segload_serve(struct classic_segloader *sl, const struct classic_stub *stub, uint8_t *regs,
 	struct classic_error *err)
 {
+	if (stub->kind == CLASSIC_STUB_TOOLBOX && !strcmp(stub->name, "SysError"))
+		return sys_error(sl, regs, err);
 	if (stub->kind == CLASSIC_STUB_TOOLBOX && !strcmp(stub->name, "LoadSeg"))
 		return load_seg(sl, regs, err);
 	if (stub->kind == CLASSIC_STUB_TOOLBOX && !strcmp(stub->name, "UnloadSeg"))

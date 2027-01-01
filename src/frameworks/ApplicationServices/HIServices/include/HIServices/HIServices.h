@@ -27,6 +27,7 @@
 #include "Accessibility.h"
 #include "UniversalAccess.h"
 #include "Icons.h"
+#include "InternetConfig.h"
 
 #ifdef __cplusplus
 extern "C" {

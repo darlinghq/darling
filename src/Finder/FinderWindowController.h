@@ -53,6 +53,12 @@ typedef NS_ENUM(NSInteger, FinderViewStyle) {
 // Go > Enclosing Folder (Command-Up): the folder's enclosing folder, with the folder selected in it
 - (IBAction)goToEnclosingFolder:(id)sender;
 
+// Go > Go to Folder (Shift-Command-G): asks for a path and goes there
+- (IBAction)goToFolder:(id)sender;
+// Goes to the path, which may start with ~ and may be relative to the folder shown: a folder is shown in the window,
+// anything else is selected in its enclosing folder. NO if nothing is there.
+- (BOOL)goToPath:(NSString *)path;
+
 // File > Open (Command-O) and Go > Selected Item (Command-Down): each selected item, as if double-clicked
 - (IBAction)openSelection:(id)sender;
 
@@ -97,6 +103,10 @@ typedef NS_ENUM(NSInteger, FinderViewStyle) {
 - (IBAction)getInfo:(id)sender;
 // The background menu's Get Info: a Get Info panel for the window's folder
 - (IBAction)getInfoForFolder:(id)sender;
+// File > Compress: an archive of the selected items next to them, made by Archive Utility
+- (IBAction)compress:(id)sender;
+// File > Make Alias (Control-Command-A): an alias of each selected item next to it, selected
+- (IBAction)makeAlias:(id)sender;
 // File > Duplicate (Command-D): a copy of each selected item next to it, named "<name> copy"
 - (IBAction)duplicate:(id)sender;
 // The context menu's Show in Enclosing Folder: the folder holding the first selected item, with the selection kept

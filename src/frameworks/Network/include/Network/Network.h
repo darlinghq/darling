@@ -121,11 +121,14 @@
 #import <Network/NWAWDLibnetcoreTCPECNStatsReport.h>
 #endif
 
+#include <CoreFoundation/CoreFoundation.h>
+
 // libnetwork's headers declare its C API without C++ linkage of their own
 #ifdef __cplusplus
 extern "C" {
 #endif
 #include <nw/nw.h>
+extern const CFStringRef kNWErrorDomainPOSIX;
 #ifdef __cplusplus
 }
 #endif

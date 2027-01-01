@@ -21,15 +21,18 @@
 #ifndef _ImageCapture_H_
 #define _ImageCapture_H_
 
+#include <ImageCapture/ICAApplication.h>
+#ifdef __OBJC__
 #import <Foundation/Foundation.h>
+#endif
 
 
+// The rest of the API: placeholders that return NULL.
 void* ICACloseSession(void);
 void* ICAConvertJPEGDataToICADataInPlace(void);
 void* ICAConvertTIFFDataToICADataInPlace(void);
 void* ICACopyMatchingDeviceDictionaries(void);
 void* ICACopyObjectData(void);
-void* ICACopyObjectPropertyDictionary(void);
 void* ICACopyObjectThumbnail(void);
 void* ICACopyParameterBlockPtrForAsyncCall(void);
 void* ICACreateCutsomIconForImageAtPath(void);
@@ -44,7 +47,6 @@ void* ICAGetChildCount(void);
 void* ICAGetDateFromSeconds(void);
 void* ICAGetDateFromSecondsSince1904(void);
 void* ICAGetDateFromSecondsSince1970(void);
-void* ICAGetDeviceList(void);
 void* ICAGetEXIFDateCStringFromSecondsSince1904(void);
 void* ICAGetEXIFDateCStringFromSecondsSince1970(void);
 void* ICAGetEXIFUTCDateCStringFromSecondsSince1904(void);
@@ -76,14 +78,6 @@ void* ICALoadDeviceModule(void);
 void* ICAObjectSendMessage(void);
 void* ICAOpenSession(void);
 void* ICARegisterEventNotification(void);
-void* ICARegisterForEventNotification(void);
-void* ICAScannerCloseSession(void);
-void* ICAScannerGetParameters(void);
-void* ICAScannerInitialize(void);
-void* ICAScannerOpenSession(void);
-void* ICAScannerSetParameters(void);
-void* ICAScannerStart(void);
-void* ICAScannerStatus(void);
 void* ICASetBehaviorFlags(void);
 void* ICASetICAObjectInDict(void);
 void* ICASetLongValueInDict(void);

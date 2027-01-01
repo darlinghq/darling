@@ -19,6 +19,15 @@
 
 #include <Foundation/Foundation.h>
 
+typedef NSString * AVContentKeySessionServerPlaybackContextOption;
+typedef NSString * AVContentKeySystem;
+
+extern AVContentKeySessionServerPlaybackContextOption const AVContentKeySessionServerPlaybackContextOptionProtocolVersions API_AVAILABLE(macos(10.15));
+extern AVContentKeySessionServerPlaybackContextOption const AVContentKeySessionServerPlaybackContextOptionServerChallenge API_AVAILABLE(macos(10.15));
+extern AVContentKeySystem const AVContentKeySystemAuthorizationToken API_AVAILABLE(macos(10.15));
+extern AVContentKeySystem const AVContentKeySystemClearKey API_AVAILABLE(macos(10.13));
+extern AVContentKeySystem const AVContentKeySystemFairPlayStreaming API_AVAILABLE(macos(10.12.4));
+
 @interface AVContentKeySession : NSObject
 
 @end

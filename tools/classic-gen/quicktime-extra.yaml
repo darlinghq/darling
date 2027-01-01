@@ -1,0 +1,354 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Lubos Dolezel
+# Movie Toolbox declarations absent from the pinned Multiversal tables. The QuickTime dispatcher (_QuickTimeDispatch, $AAAA, the selector
+# in D0) is Multiversal's. The selectors are those of the 68K inline definitions in the public Universal Interfaces 3.0.1 header Movies.h
+# (MOVEQ or MOVE.W #selector,D0 followed by $AAAA); the calls are those of Inside Macintosh: QuickTime, chapter 2, "Movie Toolbox".
+
+- typedef:
+    name: TimeScale
+    type: LONGINT
+
+# base is a TimeBase, an opaque reference that only the Movie Toolbox reads: it is declared as the 4 bytes it is, so that nothing in it is
+# translated.
+- struct:
+    name: TimeRecord
+    members:
+      - name: value
+        type: LONGINT[2]
+      - name: scale
+        type: TimeScale
+      - name: base
+        type: LONGINT
+    size: 16
+
+- function:
+    name: GetMoviesError
+    return: OSErr
+    dispatcher: QuickTime
+    selector: 0x0003
+
+- function:
+    name: LoadMovieIntoRam
+    return: OSErr
+    args:
+      - name: movie
+        type: Movie
+      - name: time
+        type: TimeValue
+      - name: duration
+        type: TimeValue
+      - name: flags
+        type: LONGINT
+    dispatcher: QuickTime
+    selector: 0x0007
+
+- function:
+    name: GetMovieActive
+    return: Boolean
+    args:
+      - name: movie
+        type: Movie
+    dispatcher: QuickTime
+    selector: 0x000A
+
+- function:
+    name: GoToEndOfMovie
+    args:
+      - name: movie
+        type: Movie
+    dispatcher: QuickTime
+    selector: 0x000E
+
+- function:
+    name: GetMovieGWorld
+    args:
+      - name: movie
+        type: Movie
+      - name: port
+        type: CGrafPtr*
+      - name: gdh
+        type: GDHandle*
+    dispatcher: QuickTime
+    selector: 0x0015
+
+- function:
+    name: GetMovieTimeScale
+    return: TimeScale
+    args:
+      - name: movie
+        type: Movie
+    dispatcher: QuickTime
+    selector: 0x0029
+
+- function:
+    name: GetMovieDuration
+    return: TimeValue
+    args:
+      - name: movie
+        type: Movie
+    dispatcher: QuickTime
+    selector: 0x002B
+
+- function:
+    name: GetMovieRate
+    return: Fixed
+    args:
+      - name: movie
+        type: Movie
+    dispatcher: QuickTime
+    selector: 0x002C
+
+- function:
+    name: SetMovieRate
+    args:
+      - name: movie
+        type: Movie
+      - name: rate
+        type: Fixed
+    dispatcher: QuickTime
+    selector: 0x002D
+
+- function:
+    name: SetMovieVolume
+    args:
+      - name: movie
+        type: Movie
+      - name: volume
+        type: INTEGER
+    dispatcher: QuickTime
+    selector: 0x002F
+
+- function:
+    name: GetMovieTime
+    return: TimeValue
+    args:
+      - name: movie
+        type: Movie
+      - name: currentTime
+        type: TimeRecord*
+    dispatcher: QuickTime
+    selector: 0x0039
+
+- function:
+    name: SetMovieTimeValue
+    args:
+      - name: movie
+        type: Movie
+      - name: newtime
+        type: TimeValue
+    dispatcher: QuickTime
+    selector: 0x003D
+
+- function:
+    name: NewMovieFromHandle
+    return: OSErr
+    args:
+      - name: theMovie
+        type: Movie*
+      - name: h
+        type: Handle
+      - name: newMovieFlags
+        type: INTEGER
+      - name: dataRefWasChanged
+        type: Boolean*
+    dispatcher: QuickTime
+    selector: 0x00F1
+
+- function:
+    name: SetMoviePreferredRate
+    args:
+      - name: movie
+        type: Movie
+      - name: rate
+        type: Fixed
+    dispatcher: QuickTime
+    selector: 0x00F4
+
+- function:
+    name: NewMovieFromDataRef
+    return: OSErr
+    args:
+      - name: m
+        type: Movie*
+      - name: flags
+        type: INTEGER
+      - name: id
+        type: INTEGER*
+      - name: dataRef
+        type: Handle
+      - name: dataRefType
+        type: OSType
+    dispatcher: QuickTime
+    selector: 0x0220
+
+# Multiversal declares the permission as uint8_t; the public Movies.h has SInt8, a signed byte, which has another stack slot.
+- function:
+    name: OpenMovieFile
+    replaces: true
+    return: OSErr
+    args:
+      - name: filespecp
+        type: const FSSpec*
+      - name: refnump
+        type: INTEGER*
+      - name: perm
+        type: SignedByte
+    dispatcher: QuickTime
+    selector: 0x0192
+
+- function:
+    name: GetMoviePreferredVolume
+    return: INTEGER
+    args:
+      - name: movie
+        type: Movie
+    dispatcher: QuickTime
+    selector: 0x00F5
+
+- function:
+    name: SetMoviePreferredVolume
+    args:
+      - name: movie
+        type: Movie
+      - name: volume
+        type: INTEGER
+    dispatcher: QuickTime
+    selector: 0x00F6
+
+# Time bases and their callback events (Inside Macintosh: QuickTime, chapter 2, "Time Base Functions" and "Time Base Callback Functions").
+# The selectors from here on are those of the 68K inline definitions of the public QuickTime 6.0 interfaces' Movies.h, which keep the numbers
+# of the earlier interfaces. A TimeBase and a QTCallBack are references that only the Movie Toolbox reads, like a Movie.
+- struct:
+    name: TimeBaseRecord
+    members:
+      - name: data
+        type: LONGINT[1]
+    size: 4
+
+- typedef:
+    name: TimeBase
+    type: TimeBaseRecord*
+
+- struct:
+    name: CallBackRecord
+    members:
+      - name: data
+        type: LONGINT[1]
+    size: 4
+
+- typedef:
+    name: QTCallBack
+    type: CallBackRecord*
+
+- funptr:
+    name: QTCallBackUPP
+    args:
+      - name: cb
+        type: QTCallBack
+      - name: refCon
+        type: LONGINT
+
+- function:
+    name: GetMovieTimeBase
+    return: TimeBase
+    args:
+      - name: movie
+        type: Movie
+    dispatcher: QuickTime
+    selector: 0x0012
+
+- function:
+    name: GetTimeBaseTime
+    return: TimeValue
+    args:
+      - name: tb
+        type: TimeBase
+      - name: s
+        type: TimeScale
+      - name: tr
+        type: TimeRecord*
+    dispatcher: QuickTime
+    selector: 0x00A6
+
+- function:
+    name: GetTimeBaseRate
+    return: Fixed
+    args:
+      - name: tb
+        type: TimeBase
+    dispatcher: QuickTime
+    selector: 0x00A9
+
+- function:
+    name: ConvertTimeScale
+    args:
+      - name: inout
+        type: TimeRecord*
+      - name: newScale
+        type: TimeScale
+    dispatcher: QuickTime
+    selector: 0x00B7
+
+- function:
+    name: CallMeWhen
+    return: OSErr
+    args:
+      - name: cb
+        type: QTCallBack
+      - name: callBackProc
+        type: QTCallBackUPP
+      - name: refCon
+        type: LONGINT
+      - name: param1
+        type: LONGINT
+      - name: param2
+        type: LONGINT
+      - name: param3
+        type: LONGINT
+    dispatcher: QuickTime
+    selector: 0x00B8
+
+- function:
+    name: CancelCallBack
+    args:
+      - name: cb
+        type: QTCallBack
+    dispatcher: QuickTime
+    selector: 0x00B9
+
+- function:
+    name: NewCallBack
+    return: QTCallBack
+    args:
+      - name: tb
+        type: TimeBase
+      - name: cbType
+        type: INTEGER
+    dispatcher: QuickTime
+    selector: 0x00EB
+
+- function:
+    name: DisposeCallBack
+    args:
+      - name: cb
+        type: QTCallBack
+    dispatcher: QuickTime
+    selector: 0x00EC
+
+- function:
+    name: GetCallBackType
+    return: INTEGER
+    args:
+      - name: cb
+        type: QTCallBack
+    dispatcher: QuickTime
+    selector: 0x00ED
+
+- function:
+    name: GetCallBackTimeBase
+    return: TimeBase
+    args:
+      - name: cb
+        type: QTCallBack
+    dispatcher: QuickTime
+    selector: 0x00EE

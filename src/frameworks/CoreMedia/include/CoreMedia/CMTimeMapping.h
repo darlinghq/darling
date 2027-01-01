@@ -42,6 +42,9 @@ CMTimeMapping;
 CMTimeMapping CMTimeMappingMake(CMTimeRange source, CMTimeRange target);
 CMTimeMapping CMTimeMappingMakeEmpty(CMTimeRange target);
 
+extern const CFStringRef kCMTimeMappingSourceKey API_AVAILABLE(macos(10.11));
+extern const CFStringRef kCMTimeMappingTargetKey API_AVAILABLE(macos(10.11));
+
 #ifdef __cplusplus
 }
 #endif

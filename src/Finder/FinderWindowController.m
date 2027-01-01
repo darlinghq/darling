@@ -126,6 +126,9 @@ static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t 
 
         [self displayFolder:folder];
         [self applyWindowStyle];
+        // The folder's items have the keyboard, so that Command-A, Command-V and the rest act on them
+        window.initialFirstResponder = _viewStyle == FinderViewStyleList ? (NSView *) _list.outlineView
+                                                                         : (NSView *) _icons.collectionView;
     }
     return self;
 }
@@ -419,6 +422,53 @@ static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t 
         [self selectItems:@[ from ]];
 }
 
+- (IBAction)goToFolder:(id)sender
+{
+    NSAlert *alert = [[NSAlert alloc] init];
+    alert.messageText = @"Go to the folder:";
+    NSTextField *field = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 320, 22)];
+    alert.accessoryView = field;
+    [alert addButtonWithTitle:@"Go"];
+    [alert addButtonWithTitle:@"Cancel"];
+    [alert layout];
+    alert.window.initialFirstResponder = field;
+    // Return in the field is Go
+    field.target = alert.buttons[0];
+    field.action = @selector(performClick:);
+    [alert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response) {
+        NSString *path = [field stringValue];
+        if (response != NSAlertFirstButtonReturn || [path length] == 0)
+            return;
+        [alert.window orderOut:nil];
+        if (![self goToPath:path]) {
+            NSAlert *missing = [[NSAlert alloc] init];
+            missing.alertStyle = NSAlertStyleWarning;
+            missing.messageText = [NSString stringWithFormat:@"The folder “%@” can’t be found.", path];
+            [missing addButtonWithTitle:@"OK"];
+            [missing beginSheetModalForWindow:self.window completionHandler:nil];
+        }
+    }];
+}
+
+- (BOOL)goToPath:(NSString *)path
+{
+    path = [path stringByExpandingTildeInPath];
+    if (![path isAbsolutePath])
+        path = [[_folderURL path] stringByAppendingPathComponent:path];
+    path = [path stringByStandardizingPath];
+    BOOL directory = NO;
+    if (![[NSFileManager defaultManager] fileExistsAtPath:path isDirectory:&directory])
+        return NO;
+    NSURL *url = [NSURL fileURLWithPath:path isDirectory:directory];
+    if (directory && ![[NSWorkspace sharedWorkspace] isFilePackageAtPath:path]) {
+        [self showFolder:url];
+    } else {
+        [self showFolder:[url URLByDeletingLastPathComponent]];
+        [self selectItems:@[ url ]];
+    }
+    return YES;
+}
+
 - (void)historyControlChanged:(NSSegmentedControl *)sender
 {
     if (sender.selectedSegment == 0)
@@ -632,6 +682,37 @@ static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t 
     [FinderInfoPanelController showInfoForItem:_folderURL];
 }
 
+- (IBAction)compress:(id)sender
+{
+    NSArray<NSURL *> *items = self.selectedItems;
+    if ([items count] == 0 || [self folderIsReadOnly])
+        return;
+    NSError *error = nil;
+    if (![FinderItemActions compressItems:items error:&error])
+        [self showAlertWithError:error];
+}
+
+- (IBAction)makeAlias:(id)sender
+{
+    if ([self folderIsReadOnly])
+        return;
+    NSMutableArray<NSURL *> *aliases = [NSMutableArray array];
+    NSError *failure = nil;
+    for (NSURL *item in self.selectedItems) {
+        NSError *error = nil;
+        NSURL *alias = [FinderItemActions makeAliasOf:item error:&error];
+        if (alias != nil)
+            [aliases addObject:alias];
+        else
+            failure = error;
+    }
+    [self reloadFolder];
+    if ([aliases count] > 0)
+        [self selectItems:aliases];
+    if (failure != nil)
+        [self showAlertWithError:failure];
+}
+
 // File > Duplicate (Command-D): a copy of each selected item beside it, named "<name> copy"
 - (IBAction)duplicate:(id)sender
 {
@@ -749,7 +830,7 @@ static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t 
         || item.action == @selector(openWithApplication:) || item.action == @selector(showOpenWithMenu:) || item.action == @selector(openWithOtherApplication:)
         || item.action == @selector(showInEnclosingFolder:))
         return [self.selectedItems count] > 0;
-    if (item.action == @selector(duplicate:))
+    if (item.action == @selector(duplicate:) || item.action == @selector(compress:) || item.action == @selector(makeAlias:))
         return [self.selectedItems count] > 0 && ![self folderIsReadOnly];
     if (item.action == @selector(paste:) || item.action == @selector(moveItemHere:)) {
         NSUInteger count = [[self pasteboardItems] count];

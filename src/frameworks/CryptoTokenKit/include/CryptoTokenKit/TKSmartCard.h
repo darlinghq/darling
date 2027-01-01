@@ -23,6 +23,7 @@
 NS_ASSUME_NONNULL_BEGIN
 
 @class TKSmartCard, TKSmartCardSlot;
+@class TKSmartCardPINFormat, TKSmartCardUserInteractionForSecurePINChange, TKSmartCardUserInteractionForSecurePINVerification;
 
 typedef NS_ENUM(NSInteger, TKSmartCardSlotState) {
     TKSmartCardSlotStateMissing = 0,
@@ -36,9 +37,9 @@ typedef NS_ENUM(NSInteger, TKSmartCardSlotState) {
 API_AVAILABLE(macos(10.10))
 @interface TKSmartCardSlot : NSObject
 
-@property (nonatomic, readonly) TKSmartCardSlotState state;
+@property (readonly) TKSmartCardSlotState state;
 // The ATR of the inserted card (nil unless the state is MuteCard or ValidCard).
-@property (nonatomic, readonly, nullable) TKSmartCardATR *ATR;
+@property (readonly, nullable) TKSmartCardATR *ATR;
 @property (nonatomic, readonly, copy) NSString *name;
 @property (nonatomic, readonly) NSInteger maxInputLength;
 @property (nonatomic, readonly) NSInteger maxOutputLength;
@@ -52,38 +53,56 @@ API_AVAILABLE(macos(10.10))
 API_AVAILABLE(macos(10.10))
 @interface TKSmartCardSlotManager : NSObject
 
-@property (class, nonatomic, readonly, nullable) TKSmartCardSlotManager *defaultManager;
-@property (nonatomic, readonly, copy) NSArray<NSString *> *slotNames;
+// Darling has no smart card service and lists no slots. It also differs from the documentation, which gives nil
+// to a process without the com.apple.security.smartcard entitlement: here every process gets a manager.
+@property (class, readonly, nullable) TKSmartCardSlotManager *defaultManager;
+@property (readonly, copy) NSArray<NSString *> *slotNames;
 
-- (void)getSlotWithName:(NSString *)name reply:(void (^)(TKSmartCardSlot *_Nullable slot))reply;
-- (nullable TKSmartCardSlot *)slotNamed:(NSString *)name;
+- (void)getSlotWithName:(NSString *)name reply:(void (^)(TKSmartCardSlot *_Nullable slot))reply
+    NS_SWIFT_NAME(getSlot(withName:reply:));
+- (nullable TKSmartCardSlot *)slotNamed:(NSString *)name API_AVAILABLE(macos(10.13));
 
 @end
 
 // A smart card in a slot. Commands are exchanged inside a session.
 API_AVAILABLE(macos(10.10))
 @interface TKSmartCard : NSObject
+{
+    // One pointer for all private state: on the i386 slice the ivar layout is part of the binary interface.
+    @private
+    void *_private;
+}
 
 @property (nonatomic, readonly) TKSmartCardSlot *slot;
 // NO once the card was removed or reset, after which the object is no longer usable.
-@property (nonatomic, readonly, getter=isValid) BOOL valid;
-@property (nonatomic) TKSmartCardProtocol allowedProtocols;
-@property (nonatomic, readonly) TKSmartCardProtocol currentProtocol;
+@property (readonly) BOOL valid NS_SWIFT_NAME(isValid);
+@property TKSmartCardProtocol allowedProtocols;
+@property (readonly) TKSmartCardProtocol currentProtocol;
 // Whether the card handles sensitive data; sensitive cards are reset when a session ends.
-@property (nonatomic) BOOL sensitive;
+@property BOOL sensitive NS_SWIFT_NAME(isSensitive);
 // Arbitrary client object kept with the card.
-@property (nonatomic, nullable, strong) id context;
+@property (nullable, strong) id context;
 
 // Instruction class byte used by the sendIns methods.
-@property (nonatomic) UInt8 cla;
-@property (nonatomic) BOOL useExtendedLength;
-@property (nonatomic) BOOL useCommandChaining;
+@property UInt8 cla;
+@property BOOL useExtendedLength;
+@property BOOL useCommandChaining API_AVAILABLE(macos(10.12));
 
 - (void)beginSessionWithReply:(void (^)(BOOL success, NSError *_Nullable error))reply;
 - (void)endSession;
 
+// An object for PIN entry on the reader; nil if the reader does not support it, as here, where there is none.
+- (nullable TKSmartCardUserInteractionForSecurePINVerification *)userInteractionForSecurePINVerificationWithPINFormat:(TKSmartCardPINFormat *)PINFormat
+    APDU:(NSData *)APDU PINByteOffset:(NSInteger)PINByteOffset
+    NS_SWIFT_NAME(userInteractionForSecurePINVerification(_:apdu:pinByteOffset:)) API_AVAILABLE(macos(10.11));
+- (nullable TKSmartCardUserInteractionForSecurePINChange *)userInteractionForSecurePINChangeWithPINFormat:(TKSmartCardPINFormat *)PINFormat
+    APDU:(NSData *)APDU currentPINByteOffset:(NSInteger)currentPINByteOffset newPINByteOffset:(NSInteger)newPINByteOffset
+    NS_SWIFT_NAME(userInteractionForSecurePINChange(_:apdu:currentPINByteOffset:newPINByteOffset:))
+    API_AVAILABLE(macos(10.11));
+
 // Sends a raw APDU.
-- (void)transmitRequest:(NSData *)request reply:(void (^)(NSData *_Nullable response, NSError *_Nullable error))reply;
+- (void)transmitRequest:(NSData *)request reply:(void (^)(NSData *_Nullable response, NSError *_Nullable error))reply
+    NS_SWIFT_NAME(transmit(_:reply:));
 
 // ISO 7816 command APDU helpers; the Swift overlay wraps them with optional-friendly versions.
 - (void)sendIns:(UInt8)ins p1:(UInt8)p1 p2:(UInt8)p2 data:(nullable NSData *)requestData le:(nullable NSNumber *)le

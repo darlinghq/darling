@@ -17,8 +17,24 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <AVFAudio/AVAudioUnitEffect.h>
 
-@interface AVAudioUnitDelay : NSObject
+NS_ASSUME_NONNULL_BEGIN
+
+@interface AVAudioUnitDelay : AVAudioUnitEffect
+{
+@private
+    NSTimeInterval _delayTime;
+    float _feedback;
+    float _lowPassCutoff;
+    float _wetDryMix;
+}
+
+@property (nonatomic) NSTimeInterval delayTime;
+@property (nonatomic) float feedback;
+@property (nonatomic) float lowPassCutoff;
+@property (nonatomic) float wetDryMix;
 
 @end
+
+NS_ASSUME_NONNULL_END

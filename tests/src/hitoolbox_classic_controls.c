@@ -42,6 +42,17 @@ static OSType kindOf(ControlRef c)
 	return kind.kind;
 }
 
+// Puts the release of the button in the event queue, where a tracking loop finds it after its first pass
+static void postMouseUp(void)
+{
+	EventRef up = NULL;
+
+	if (CreateEvent(NULL, kEventClassMouse, kEventMouseUp, GetCurrentEventTime(), kEventAttributeNone, &up) == noErr) {
+		PostEventToQueue(GetMainEventQueue(), up, kEventPriorityStandard);
+		ReleaseEvent(up);
+	}
+}
+
 int main(void)
 {
 	Rect bounds = { 100, 100, 300, 400 };
@@ -78,6 +89,27 @@ int main(void)
 		CHECK(g_actions == 0);
 		CHECK(part == kControlNoPart || part == kControlCheckBoxPart);
 	}
+	// (ControlActionUPP) -1 asks for the control's own action function (Macintosh Toolbox Essentials, Control Manager, TrackControl).
+	// The click is on a part of the horizontal scroll bar; the release is in the queue already.
+	if (bar) {
+		Point arrow = { 20, 16 };
+
+		SetControlValue(bar, 50);
+		CHECK(TestControl(bar, arrow) != kControlNoPart && TestControl(bar, arrow) != kControlIndicatorPart);
+
+		SetControlAction(bar, NewControlActionUPP(action));
+		g_actions = 0;
+		postMouseUp();
+		CHECK(HandleControlClick(bar, arrow, 0, (ControlActionUPP) -1L) == TestControl(bar, arrow));
+		CHECK(g_actions >= 1);
+		// a record that holds -1 has no action function to run
+		SetControlAction(bar, (ControlActionUPP) -1L);
+		g_actions = 0;
+		postMouseUp();
+		CHECK(HandleControlClick(bar, arrow, 0, (ControlActionUPP) -1L) == TestControl(bar, arrow));
+		CHECK(g_actions == 0);
+		SetControlAction(bar, NULL);
+	}
 	// GetAuxiliaryControlRecord (Control Manager Reference): FALSE for a control whose color table was not changed, the handle of its
 	// auxiliary control record all the same, owned by the control, with a cleared acRefCon the program may use; the same handle every time
 	if (push) {
@@ -87,6 +119,15 @@ int main(void)
 		if (ac)
 			(*ac)->acRefCon = 4711;
 		CHECK(GetAuxiliaryControlRecord(push, &again) == false && again == ac && (*again)->acRefCon == 4711);
+		// the record refers to the default control color table (Macintosh Toolbox Essentials, "The Control Color Table Record"):
+		// ctSize 3; the parts cFrameColor, cBodyColor and cTextColor
+		CHECK(ac && (*ac)->acCTable != NULL);
+		if (ac && (*ac)->acCTable) {
+			struct { SInt32 ccSeed; SInt16 ccRider, ctSize; ColorSpec ctTable[4]; } *t = (void*) *(Handle) (*ac)->acCTable;
+
+			CHECK(t->ctSize == 3 && t->ctTable[0].value == 0 && t->ctTable[1].value == 1 && t->ctTable[2].value == 2);
+			CHECK(t->ctTable[0].rgb.red == 0 && t->ctTable[1].rgb.red == 0xFFFF && t->ctTable[2].rgb.red == 0);
+		}
 		ac = (AuxCtlHandle) 1;
 		CHECK(GetAuxiliaryControlRecord(NULL, &ac) == false && ac == NULL);
 		CHECK(GetAuxiliaryControlRecord(push, NULL) == false);

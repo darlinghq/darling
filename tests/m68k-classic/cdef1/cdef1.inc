@@ -2,6 +2,11 @@
 | Copyright (C) 2026 Lubos Dolezel
 | Constants of the cdef1 fixture (our own source, GNU as syntax for m68k-elf). Trap words are the generated ones of tools/classic-gen
 | (Multiversal, MIT); frames follow Inside Macintosh volume I "Using Assembly Language" (I-90, I-91).
+| The ID of the 'CDEF' resource (build.sh CDEF_ID). 128 is in the application's own range of IDs. 8 is the ID of a definition the System
+| has as well (procID 128 is the tab control's): the application's own resource comes first, as GetResource finds it before the System's.
+	.ifndef CDEF_ID
+	.set CDEF_ID, 128
+	.endif
 	.set _LoadSeg, 0xA9F0
 	.set _ExitToShell, 0xA9F4
 	.set _HCreate, 0xA208

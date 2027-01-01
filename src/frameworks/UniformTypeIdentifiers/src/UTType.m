@@ -27,6 +27,7 @@
 
 #import <UniformTypeIdentifiers/UTType.h>
 #include <CoreServices/CoreServices.h>
+#include <dispatch/dispatch.h>
 
 // Not in the public LaunchServices headers; CoreServices exports it (also on macOS).
 extern CFArrayRef UTTypeCopyParentIdentifiers(CFStringRef uti);
@@ -121,6 +122,18 @@ static UTType *UTTypeLookup(NSString *identifier, BOOL allowUndeclared)
 + (UTType *)typeWithIdentifier:(NSString *)identifier
 {
 	return UTTypeLookup(identifier, NO);
+}
+
+// Private selector that System Information calls; kept out of the public header.
+// GUESS: the generic com.apple.mac type, not the type of a particular model. Test: tests/src/uttype_current_device.m
++ (UTType *)_typeOfCurrentDevice
+{
+	static UTType *currentDevice = nil;
+	static dispatch_once_t onceToken;
+	dispatch_once(&onceToken, ^{
+		currentDevice = [[UTType alloc] _initWithIdentifier: @"com.apple.mac" kind: UTTypeKindDeclared];
+	});
+	return currentDevice;
 }
 
 + (NSArray<UTType *> *)typesWithTag:(NSString *)tag tagClass:(NSString *)tagClass conformingToType:(UTType *)supertype
@@ -219,19 +232,25 @@ static UTType *UTRuntimeDeclaredType(NSString *identifier)
 // macOS 26.1, arm64, tier 2, probe x42-device-model-uttype.m): resolves declared device types
 // matching tag class "com.apple.device-model-code", falls back to the declared "com.apple.device"
 // type (never nil and never dynamic) for unknown or empty model codes, and raises
-// NSInternalInconsistencyException ("Invalid parameter not satisfying: modelCode != nil") for nil.
+// NSInternalInconsistencyException for nil.
 // Test: tests/src/uttype_conformance_and_tags.m (quirk_device_model_code section).
 + (UTType *)_typeWithDeviceModelCode:(NSString *)modelCode
 {
 	if (modelCode == nil)
 		[NSException raise: NSInternalInconsistencyException
-		            format: @"Invalid parameter not satisfying: modelCode != nil"];
+		            format: @"A device model code is required"];
 	if ([modelCode isKindOfClass: [NSString class]] && [modelCode length] > 0) {
+		// Several declared types can carry one model code (com.apple.visionpro and com.apple.vision-pro both
+		// carry RealityDevice14,1, for which macOS 26.1 returns vision-pro). Taking the subtype is our rule.
 		UTType *device = UTTypeLookup(@"public.device", YES);
-		UTType *found = [self typeWithTag: modelCode
-		                         tagClass: @"com.apple.device-model-code"
-		                 conformingToType: device];
-		if (found != nil && [found isDeclared])
+		UTType *found = nil;
+		for (UTType *type in [self typesWithTag: modelCode
+		                               tagClass: @"com.apple.device-model-code"
+		                       conformingToType: device]) {
+			if ([type isDeclared] && (found == nil || [type isSubtypeOfType: found]))
+				found = type;
+		}
+		if (found != nil)
 			return found;
 	}
 	return UTRuntimeDeclaredType(@"com.apple.device");

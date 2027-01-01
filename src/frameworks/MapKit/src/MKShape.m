@@ -22,6 +22,39 @@
 
 @implementation MKShape
 
+@dynamic coordinate;
+
+- (void)dealloc
+{
+    [_title release];
+    [_subtitle release];
+    [super dealloc];
+}
+
+- (NSString *)title
+{
+    return _title;
+}
+
+- (void)setTitle:(NSString *)title
+{
+    NSString *copy = [title copy];
+    [_title release];
+    _title = copy;
+}
+
+- (NSString *)subtitle
+{
+    return _subtitle;
+}
+
+- (void)setSubtitle:(NSString *)subtitle
+{
+    NSString *copy = [subtitle copy];
+    [_subtitle release];
+    _subtitle = copy;
+}
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);

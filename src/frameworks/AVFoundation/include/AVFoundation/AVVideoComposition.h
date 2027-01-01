@@ -19,6 +19,11 @@
 
 #include <Foundation/Foundation.h>
 
+typedef NSString * AVVideoCompositionPerFrameHDRDisplayMetadataPolicy;
+
+extern AVVideoCompositionPerFrameHDRDisplayMetadataPolicy const AVVideoCompositionPerFrameHDRDisplayMetadataPolicyGenerate API_AVAILABLE(macos(14.0));
+extern AVVideoCompositionPerFrameHDRDisplayMetadataPolicy const AVVideoCompositionPerFrameHDRDisplayMetadataPolicyPropagate API_AVAILABLE(macos(14.0));
+
 @interface AVVideoComposition : NSObject
 
 @end

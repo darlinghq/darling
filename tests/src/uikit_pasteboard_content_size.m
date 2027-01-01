@@ -69,7 +69,9 @@ int main(void)
         NSURL *url = [NSURL URLWithString:@"https://example.org/x"];
         send_set(pasteboard, sel_registerName("setURL:"), url);
         expect([send(pasteboard, sel_registerName("URL")) isEqual:url] && ((BOOL (*)(id, SEL))objc_msgSend)(pasteboard, sel_registerName("hasURLs")), @"URL round trip");
-        expect(![send(pasteboard, sel_registerName("strings")) count], @"a URL replaces the strings");
+        // macOS 27.3 (Mac Catalyst) reads the URL item back as a string.
+        expect([send(pasteboard, sel_registerName("strings")) isEqualToArray:(@[@"https://example.org/x"])],
+               @"a URL replaces the strings and reads as one");
         send_set(pasteboard, sel_registerName("setItems:"), @[@{@"public.utf8-plain-text": @"x"}, @{@"public.utf8-plain-text": @"y"}]);
         expect(((NSInteger (*)(id, SEL))objc_msgSend)(pasteboard, sel_registerName("numberOfItems")) == 2, @"two items");
         expect([[send(pasteboard, sel_registerName("items")) valueForKey:@"public.utf8-plain-text"] isEqualToArray:(@[@"x", @"y"])], @"items round trip");

@@ -8,8 +8,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* Largest movie image: the bound of the PCM reader. */
-#define QT_MOV_WRITE_MAX_BYTES (64u * 1024u * 1024u)
+/* Largest movie image: the bound of the PCM reader. A compressed sound file is
+ * decoded into one, and a song of ten minutes takes about 110 MB. */
+#define QT_MOV_WRITE_MAX_BYTES (256u * 1024u * 1024u)
 
 /* Largest edit list of a track. */
 #define QT_MOV_WRITE_MAX_EDITS 65536u
@@ -32,6 +33,7 @@ struct qt_mov_write_track {
      * rate and no edit list is written. */
     const struct qt_mov_write_edit *edits;
     uint32_t edit_count;
+    uint16_t bits;     /* of a sample, 8 or 16; 0: 8 for 'raw ', else 16 */
 };
 
 enum qt_mov_write_status {

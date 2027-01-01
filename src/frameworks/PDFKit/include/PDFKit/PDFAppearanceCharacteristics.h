@@ -18,6 +18,16 @@
 */
 
 #include <Foundation/Foundation.h>
+#import <PDFKit/PDFKitExport.h>
+
+typedef NSString * const PDFAppearanceCharacteristicsKey;
+
+PDFKIT_EXPORT PDFAppearanceCharacteristicsKey PDFAppearanceCharacteristicsKeyBackgroundColor API_AVAILABLE(macos(10.13));
+PDFKIT_EXPORT PDFAppearanceCharacteristicsKey PDFAppearanceCharacteristicsKeyBorderColor API_AVAILABLE(macos(10.13));
+PDFKIT_EXPORT PDFAppearanceCharacteristicsKey PDFAppearanceCharacteristicsKeyCaption API_AVAILABLE(macos(10.13));
+PDFKIT_EXPORT PDFAppearanceCharacteristicsKey PDFAppearanceCharacteristicsKeyDownCaption API_AVAILABLE(macos(10.13));
+PDFKIT_EXPORT PDFAppearanceCharacteristicsKey PDFAppearanceCharacteristicsKeyRolloverCaption API_AVAILABLE(macos(10.13));
+PDFKIT_EXPORT PDFAppearanceCharacteristicsKey PDFAppearanceCharacteristicsKeyRotation API_AVAILABLE(macos(10.13));
 
 @interface PDFAppearanceCharacteristics : NSObject
 

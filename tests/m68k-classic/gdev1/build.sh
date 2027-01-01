@@ -19,8 +19,10 @@ asm() { # asm SOURCE NAME [as options]
 }
 asm code0.s code0
 asm code1.s code1
+# A colour table resource (its type alone makes Automatic choose 256 colours, classic_screen.c).
 # SIZE -1: the flags word, a 512 KB preferred and a 384 KB minimum partition; without is32BitCompatible (0x0080) the application has 24-bit addressing
 python3 -B -I "$HERE/../common/mkrsrc.py" "$OUT/gdev1.rsrc" CODE:0="$OUT/code0.bin" CODE:1:0x20="$OUT/code1.bin" \
-	"SIZE:-1=hex:${SIZE_FLAGS:-0000}00080000""00060000"
+	"SIZE:-1=hex:${SIZE_FLAGS:-0000}00080000""00060000" \
+	"clut:128=hex:00000000000000000000000000000000"
 : > "$OUT/gdev1"
 echo "fixture: $OUT/gdev1, $OUT/gdev1.rsrc"

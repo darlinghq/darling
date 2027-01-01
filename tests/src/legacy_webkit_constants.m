@@ -43,6 +43,7 @@ int main(void)
 		EXPECT(WebActionElementKey, @"WebActionElementKey");
 		EXPECT(WebActionModifierFlagsKey, @"WebActionModifierFlagsKey");
 		EXPECT(WebActionOriginalURLKey, @"WebActionOriginalURLKey");
+		EXPECT(WebViewDidBeginEditingNotification, @"WebViewDidBeginEditingNotification");
 		EXPECT(ASAttributeDownloadSize, @"_DownloadSize");
 
 		if (!NSClassFromString(@"WebHTMLView")) {

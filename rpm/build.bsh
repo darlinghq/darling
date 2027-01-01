@@ -5,6 +5,12 @@ set -eu
 # the checkout to build; /src in the container (tests/rpm-packaging.py points it elsewhere)
 src="${DARLING_SRC:-/src}"
 
+# Set to package already installed component trees instead of building (see darling.spec)
+if [ -n "${DARLING_PREBUILT_TREES:-}" ]; then
+  DARLING_PREBUILT_TREES="$(cd "$DARLING_PREBUILT_TREES" && pwd)"
+  export DARLING_PREBUILT_TREES
+fi
+
 mkdir -p $HOME/rpmbuild/SOURCES
 
 if [ -e "$src/rpm/SOURCES/darling.tar.gz" ]; then
@@ -60,7 +66,8 @@ fi
 
 if [ "$macho" = 1 ]; then
   rpmbuild -bb "$@" "$src/rpm/SPECS/darling-macho-deps.spec"
-  sudo rpm -U --force $HOME/rpmbuild/RPMS/noarch/darling-macho-deps*.rpm
+  # just built here and unsigned, which rpm 6 rejects by default
+  sudo rpm -U --force --nosignature $HOME/rpmbuild/RPMS/noarch/darling-macho-deps*.rpm
 fi
 
 #spectool -g -R "$src/rpm/SPECS/darling.spec"

@@ -144,14 +144,34 @@ void InvokeUserItemUPP(DialogRef theDialog, DialogItemIndex itemNo, UserItemUPP 
 OSStatus GetStandardAlertDefaultParams(AlertStdCFStringAlertParamPtr param, UInt32 version);
 OSStatus CreateStandardAlert(AlertType alertType, CFStringRef error, CFStringRef explanation, const AlertStdCFStringAlertParamRec* param, DialogRef* outAlert);
 OSStatus RunStandardAlert(DialogRef inAlert, ModalFilterUPP filterProc, DialogItemIndex* outItemHit);
+#ifndef __LP64__
+typedef Boolean (*ModalFilterYDProcPtr)(DialogRef theDialog, EventRecord* theEvent, short* itemHit, void* yourDataPtr);
+typedef ModalFilterYDProcPtr ModalFilterYDUPP;
+ModalFilterYDUPP NewModalFilterYDUPP(ModalFilterYDProcPtr userRoutine);
+void DisposeModalFilterYDUPP(ModalFilterYDUPP userUPP);
+Boolean InvokeModalFilterYDUPP(DialogRef theDialog, EventRecord* theEvent, short* itemHit, void* yourDataPtr, ModalFilterYDUPP userUPP);
+
+OSStatus CreateStandardSheet(AlertType alertType, CFStringRef error, CFStringRef explanation, const AlertStdCFStringAlertParamRec* param,
+	EventTargetRef notifyTarget, DialogRef* outSheet);
+OSStatus CloseStandardSheet(DialogRef inSheet, UInt32 inResultCommand);
+#endif
 
 #ifndef __LP64__
 // The Dialog Manager (Macintosh Toolbox Essentials, chapter 6): dialogs and alerts made from 'DLOG', 'ALRT' and
 // 'DITL' resources, or from a list of items in memory
 OSErr StandardAlert(AlertType inAlertType, ConstStr255Param inError, ConstStr255Param inExplanation, const AlertStdAlertParamRec* inAlertParam, SInt16* outItemHit);
 DialogRef NewDialog(void* dStorage, const Rect* boundsRect, ConstStr255Param title, Boolean visible, SInt16 procID, WindowRef behind, Boolean goAwayFlag, SInt32 refCon, Handle items);
+// The feature flags of NewFeaturesDialog(), and of a 'dlgx' resource
+enum {
+	kDialogFlagsUseThemeBackground = 1 << 0,
+	kDialogFlagsUseControlHierarchy = 1 << 1,
+	kDialogFlagsHandleMovableModal = 1 << 2,
+	kDialogFlagsUseThemeControls = 1 << 3
+};
+DialogRef NewFeaturesDialog(void* inStorage, const Rect* inBoundsRect, ConstStr255Param inTitle, Boolean inIsVisible, SInt16 inProcID, WindowRef inBehind, Boolean inGoAwayFlag, SInt32 inRefCon, Handle inItemListHandle, UInt32 inFlags);
 DialogRef NewColorDialog(void* dStorage, const Rect* boundsRect, ConstStr255Param title, Boolean visible, SInt16 procID, WindowRef behind, Boolean goAwayFlag, SInt32 refCon, Handle items);
 void AppendDITL(DialogRef theDialog, Handle theHandle, DITLMethod method);
+OSErr AppendDialogItemList(DialogRef dialog, SInt16 ditlID, DITLMethod method);
 void ShortenDITL(DialogRef theDialog, DialogItemIndex numberItems);
 void SelectDialogItemText(DialogRef theDialog, DialogItemIndex strtItem, SInt16 selStart, SInt16 selEnd);
 TEHandle GetDialogTextEditHandle(DialogRef dialog);
@@ -189,6 +209,8 @@ Boolean DialogSelect(const EventRecord* theEvent, DialogRef* theDialog, DialogIt
 
 void GetDialogItem(DialogRef theDialog, DialogItemIndex itemNo, DialogItemType* itemType, Handle* item, Rect* box);
 void SetDialogItem(DialogRef theDialog, DialogItemIndex itemNo, DialogItemType itemType, Handle item, const Rect* box);
+OSStatus InsertDialogItem(DialogRef theDialog, DialogItemIndex afterItem, DialogItemType itemType, Handle itemHandle, const Rect* box);
+OSStatus RemoveDialogItems(DialogRef theDialog, DialogItemIndex itemNo, DialogItemIndex amountToRemove, Boolean disposeItemData);
 void GetDialogItemText(Handle item, Str255 text);
 void SetDialogItemText(Handle item, ConstStr255Param text);
 void HideDialogItem(DialogRef theDialog, DialogItemIndex itemNo);
@@ -204,6 +226,7 @@ DialogItemIndex GetDialogKeyboardFocusItem(DialogRef dialog);
 void SetDialogFont(SInt16 fontNum);
 
 void ParamText(ConstStr255Param param0, ConstStr255Param param1, ConstStr255Param param2, ConstStr255Param param3);
+void GetParamText(StringPtr param0, StringPtr param1, StringPtr param2, StringPtr param3);
 typedef void (*SoundProcPtr)(SInt16 soundNumber);
 typedef SoundProcPtr SoundUPP;
 void ErrorSound(SoundUPP soundProc);

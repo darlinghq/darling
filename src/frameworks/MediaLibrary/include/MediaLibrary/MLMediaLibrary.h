@@ -19,6 +19,14 @@
 
 #include <Foundation/Foundation.h>
 
+extern NSString * const MLMediaLoadAppFoldersKey API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLMediaLoadAppleLoops API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLMediaLoadExcludeSourcesKey API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLMediaLoadFoldersKey API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLMediaLoadIncludeSourcesKey API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLMediaLoadMoviesFolder API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLMediaLoadSourceTypesKey API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+
 @interface MLMediaLibrary : NSObject
 
 @end

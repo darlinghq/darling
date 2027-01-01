@@ -7,6 +7,7 @@
 #
 #   run.sh <scratch directory> [model]     model is DARLING_M68K_MODEL: 68000, 68010, 68020, 68030 (default), 68040
 #   M68K_TC_PREFIX  the m68k-elf binutils (default $HOME/opt/m68k-toolchain)
+#   SIZE_FLAGS      the SIZE flags in hex: 4080 (default, 32-bit addressing) or 4000 (24-bit addressing: the tables must be below 16 MiB)
 # Prints PASS (exit 0) or FAIL.
 set -e
 HERE=$(dirname "$(realpath "$0")")

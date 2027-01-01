@@ -10,7 +10,8 @@
 // its own context; a core that does not exist is a failure. The core is the one DARLING_PPC_CORE names, so ctest runs
 // the whole test once for each. Code that is rewritten is seen through darling_ppc_protect and darling_ppc_invalidate,
 // as mldr reports it: a page reported read-only runs without a check that its code changed, so a core that translates
-// keeps the old code until the range is invalidated.
+// keeps the old code until the range is invalidated. mldr's copies of guest memory (darling_ppc_copy) fail with EFAULT
+// where the memory is not there or not writable, on any thread.
 #include <pthread.h>
 #include <signal.h>
 #include <errno.h>
@@ -28,6 +29,7 @@ uint32_t darling_ppc_abi_version(void);
 void darling_ppc_run(struct emu_ppc_cpu* cpu, const struct emu_ppc_host_ops* ops);
 void darling_ppc_invalidate(uint64_t start, uint64_t length);
 void darling_ppc_protect(uint64_t start, uint64_t length, int prot);
+int darling_ppc_copy(void* dst, const void* src, size_t length);
 
 #define CODE 0x30000000u
 
@@ -328,6 +330,104 @@ static void check_guard_page(void)
 	}
 }
 
+// mldr's copies of guest memory for a system call (darling_ppc_copy): guest memory that is not there fails the copy
+// with EFAULT, instead of a fault that ends the process
+static void check_copies(uint32_t* guest)
+{
+	uint32_t value = 0x11223344u, back = 0;
+	check(darling_ppc_copy(guest + 600, &value, sizeof(value)) == 0 && guest[600] == value, "a copy into guest memory");
+	check(darling_ppc_copy(&back, guest + 600, sizeof(back)) == 0 && back == value, "a copy out of guest memory");
+	check(darling_ppc_copy(&back, (const void*) (uintptr_t) UNREADABLE, sizeof(back)) == -EFAULT && back == value,
+		"a copy out of guest memory with no access fails with EFAULT");
+	check(darling_ppc_copy((void*) (uintptr_t) (UNREADABLE + 8), &value, sizeof(value)) == -EFAULT,
+		"a copy into guest memory with no access fails with EFAULT");
+	check(darling_ppc_copy((void*) (uintptr_t) STUB, &value, sizeof(value)) == -EFAULT,
+		"a copy into read-only guest memory fails with EFAULT");
+	check(darling_ppc_copy(&back, guest + 600, 0) == 0, "an empty copy");
+}
+
+static void* copies_thread(void* guest)
+{
+	check_copies(guest);
+	return NULL;
+}
+
+// The vector registers between mldr and the backend. The processor of a thread is the one of its first run, so each of
+// these has a thread of its own.
+static const uint32_t vector_add[] = {
+	0x10611080u,  // vadduwm v3, v1, v2
+	0x10800a8cu,  // vspltw v4, v1, 0
+	LI(0, 252), SC1,
+};
+static uint32_t* vector_code;
+
+static void start_vectors(struct emu_ppc_cpu* cpu, uint32_t model, const uint32_t* insns, size_t n)
+{
+	put(vector_code, insns, n);
+	darling_ppc_invalidate(CODE, 4096);
+	memset(cpu, 0, sizeof(*cpu));
+	cpu->pc = CODE;
+	cpu->ppc_model = model;
+	calls = 0;
+	seen_kind = 0;
+}
+
+static void* g4_thread(void* unused)
+{
+	(void) unused;
+	struct emu_ppc_cpu cpu;
+
+	const uint32_t scalar[] = { LI(0, 252), SC1 };
+	start_vectors(&cpu, EMU_PPC_CPU_MODEL_G4, scalar, 2);
+	darling_ppc_run(&cpu, &ops);
+	check(calls == 1 && cpu.vector_valid == 0, "no vector registers from a thread that has not used AltiVec");
+
+	const uint32_t mfvscr[] = { 0x10a00604u /* mfvscr v5 */, LI(0, 252), SC1 };
+	start_vectors(&cpu, EMU_PPC_CPU_MODEL_G4, mfvscr, 3);
+	darling_ppc_run(&cpu, &ops);
+	check(calls == 1 && cpu.vector_valid != 0 && cpu.vscr == 0x00010000u && cpu.vr[5][13] == 1 && cpu.vr[5][15] == 0,
+		"a thread starts in non-Java mode");
+
+	start_vectors(&cpu, EMU_PPC_CPU_MODEL_G4, vector_add, 4);
+	cpu.vector_valid = 1;
+	cpu.vscr = 1;
+	for (int i = 0; i < 16; i++) {
+		cpu.vr[1][i] = (uint8_t) (i + 1);
+		cpu.vr[2][i] = (uint8_t) (0x10 * (i & 3));
+		cpu.vr[31][i] = (uint8_t) (0xf0 + i);
+	}
+	darling_ppc_run(&cpu, &ops);
+	int sums = 1, splats = 1, kept = 1;
+	for (int i = 0; i < 16; i++) {
+		sums &= cpu.vr[3][i] == (uint8_t) (i + 1 + 0x10 * (i & 3));
+		splats &= cpu.vr[4][i] == (i & 3) + 1;
+		kept &= cpu.vr[31][i] == 0xf0 + i;
+	}
+	check(calls == 1 && cpu.vector_valid != 0, "vector code runs on a G4");
+	check(sums && splats && kept, "the vector registers in the byte order of the guest's memory");
+	check(cpu.vscr == 1, "the VSCR that mldr gave");
+	return NULL;
+}
+
+static void* g3_thread(void* unused)
+{
+	(void) unused;
+	struct emu_ppc_cpu cpu;
+	start_vectors(&cpu, EMU_PPC_CPU_MODEL_G3, vector_add, 4);
+	darling_ppc_run(&cpu, &ops);
+	check(calls == 0 && seen_kind == EMU_PPC_EXCEPTION_PROGRAM && (seen_cause & EMU_PPC_CAUSE_ILLEGAL) &&
+		seen_exc_pc == CODE, "a vector instruction is illegal on a G3");
+	return NULL;
+}
+
+static void check_vectors(uint32_t* code)
+{
+	pthread_t thread;
+	vector_code = code;
+	check(pthread_create(&thread, NULL, g4_thread, NULL) == 0 && pthread_join(thread, NULL) == 0, "the G4 thread");
+	check(pthread_create(&thread, NULL, g3_thread, NULL) == 0 && pthread_join(thread, NULL) == 0, "the G3 thread");
+}
+
 int main(void)
 {
 	check_guard_page();
@@ -396,6 +496,11 @@ int main(void)
 	}
 	put(stub, (const uint32_t[]) { SC3 }, 1);
 	mprotect(stub, 4096, PROT_READ | PROT_EXEC);
+
+	check_copies(code);
+	pthread_t copier;
+	int copies_ok = pthread_create(&copier, NULL, copies_thread, code) == 0 && pthread_join(copier, NULL) == 0;
+	check(copies_ok, "the copies of a thread that never ran guest code");
 
 	// the callee clobbers r14, which the outer run must get back; the second call runs the callee's translated block again
 	const uint32_t callee[] = { 0x38630001u /* addi r3,r3,1 */, LI(14, 0), BLR };
@@ -475,6 +580,7 @@ int main(void)
 	check(run_rewritten() == 6, "writable page runs verified without invalidation");
 
 	munmap(rewritten, 4096);
+	check_vectors(code);
 	munmap(code, 4096);
 	return failures ? 1 : 0;
 }

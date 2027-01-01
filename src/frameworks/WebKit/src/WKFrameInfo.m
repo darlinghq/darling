@@ -17,25 +17,44 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import <WebKit/WKFrameInfo.h>
-#import <darling-stub-forwarding.h>
+#import "WKNavigationValues.h"
 
-@implementation WKFrameInfo
-
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+#if __has_feature(objc_arc)
+@implementation WKFrameInfo {
+    __weak WKWebView *_webView;
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation {
-    DarlingStubForwardInvocation(self, anInvocation);
+@synthesize webView = _webView;
+
+- (instancetype)_initWithRequest:(NSURLRequest *)request mainFrame:(BOOL)mainFrame webView:(WKWebView *)webView {
+    if ((self = [super init])) {
+        _request = [request copy];
+        _mainFrame = mainFrame;
+        _webView = webView;
+    }
+    return self;
 }
 
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+- (WKSecurityOrigin *)securityOrigin {
+    return [[WKSecurityOrigin alloc] _initWithURL:self.request.URL];
 }
 
-+ (void)forwardInvocation:(NSInvocation *)anInvocation {
-    DarlingStubForwardInvocation(self, anInvocation);
-}
+- (id)copyWithZone:(NSZone *)zone { return self; }
 
 @end
+#else
+// The 32-bit runner supplies a subclass with the request and main-frame flag.
+@implementation WKFrameInfo
+
+- (BOOL)isMainFrame { return NO; }
+- (NSURLRequest *)request { return nil; }
+- (WKWebView *)webView { return nil; }
+
+- (WKSecurityOrigin *)securityOrigin {
+    return [[[WKSecurityOrigin alloc] _initWithURL:self.request.URL] autorelease];
+}
+
+- (id)copyWithZone:(NSZone *)zone { return [self retain]; }
+
+@end
+#endif

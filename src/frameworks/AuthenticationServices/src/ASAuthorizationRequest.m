@@ -22,6 +22,26 @@
 
 @implementation ASAuthorizationRequest
 
++ (BOOL)supportsSecureCoding
+{
+    return YES;
+}
+
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+    return [super init];
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+}
+
+// Requests are not mutated by the framework, so a copy is the object itself.
+- (id)copyWithZone:(NSZone *)zone
+{
+    return [self retain];
+}
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);

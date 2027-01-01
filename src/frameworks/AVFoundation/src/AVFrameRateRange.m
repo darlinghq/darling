@@ -19,8 +19,27 @@
 
 #import <AVFoundation/AVFrameRateRange.h>
 #import <darling-stub-forwarding.h>
+#import "camera/DarlingCameraBackend.h"
 
 @implementation AVFrameRateRange
+
++ (AVFrameRateRange *)darling_rangeWithMinFrameRate:(int32_t)minimum maxFrameRate:(int32_t)maximum
+{
+	AVFrameRateRange *range = [[self alloc] init];
+	range->_maxFrameDuration = CMTimeMake(1, minimum);
+	range->_minFrameDuration = CMTimeMake(1, maximum);
+	return [range autorelease];
+}
+
+- (CMTime)minFrameDuration { return _minFrameDuration; }
+- (CMTime)maxFrameDuration { return _maxFrameDuration; }
+- (Float64)minFrameRate { return 1 / CMTimeGetSeconds(_maxFrameDuration); }
+- (Float64)maxFrameRate { return 1 / CMTimeGetSeconds(_minFrameDuration); }
+
+- (NSString *)description
+{
+	return [NSString stringWithFormat: @"<%@: %p %.2f - %.2f fps>", [self class], self, [self minFrameRate], [self maxFrameRate]];
+}
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);

@@ -111,7 +111,7 @@ add_framework(OpenAL
         "${CMAKE_CURRENT_BINARY_DIR}/gen/bsinc_inc.h"
 
     LINK_FLAGS
-        "-Wl,-exported_symbols_list,${CMAKE_CURRENT_SOURCE_DIR}/OpenAL.exp"
+        "\"-Wl,-exported_symbols_list,${CMAKE_CURRENT_SOURCE_DIR}/OpenAL.exp\""
 
     DEPENDENCIES
         system

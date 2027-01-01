@@ -19,6 +19,4 @@
 
 #include <Foundation/Foundation.h>
 
-@protocol NSAccessibilitySlider
-
-@end
+@protocol NSAccessibilitySlider;

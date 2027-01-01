@@ -580,6 +580,9 @@ void ldtox80(const long double* x, extended80* x80)
 
 extern "C" {
 const double_t pi = 3.14159265358979323846264338327950288L;
+#if !__LP64__
+double scalbl(double x, double n) { return scalb(x, n); }
+#endif
 }
 
 static relop relationOf(bool greater, bool less, bool equal)
@@ -665,3 +668,13 @@ double_t randomx(double_t* x)
 	*x = next;
 	return next;
 }
+
+#if defined(__ppc__)
+// The positive infinity of a double, the INFINITY of MathLib's fp.h. On PowerPC this function is CarbonCore's: the PowerPC libm leaves
+// the double version to its CarbonCore build (BUILDING_FOR_CARBONCORE_LEGACY in src/libm/Source/PowerPC/fpmacros.c) and has only
+// __inff, so a CFM program that imports __inf from CarbonLib or MathLib finds it here. The Intel libm has its own.
+extern "C" double __inf(void)
+{
+	return HUGE_VAL;
+}
+#endif

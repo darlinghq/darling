@@ -128,6 +128,39 @@ int main(void)
 			}
 		}
 	}
+	if (![AVPlayerItemFailedToPlayToEndTimeErrorKey isEqualToString:@"AVPlayerItemFailedToPlayToEndTimeErrorKey"]) {
+		printf("FAIL: AVPlayerItemFailedToPlayToEndTimeErrorKey\n");
+		g_failures++;
+	}
+	if (![AVRouteDetectorMultipleRoutesDetectedDidChangeNotification isEqualToString:@"AVRouteDetectorMultipleRoutesDetectedDidChangeNotification"]) {
+		printf("FAIL: AVRouteDetectorMultipleRoutesDetectedDidChangeNotification\n");
+		g_failures++;
+	}
+	if (![AVMetadataCommonKeyIdentifier isEqualToString:@"identifier"]) {
+		printf("FAIL: AVMetadataCommonKeyIdentifier\n");
+		g_failures++;
+	}
+	if (![AVPlayerEligibleForHDRPlaybackDidChangeNotification isEqualToString:@"AVPlayerEligibleForHDRPlaybackDidChangeNotification"]) {
+		printf("FAIL: AVPlayerEligibleForHDRPlaybackDidChangeNotification\n");
+		g_failures++;
+	}
+	if (![AVPlayerItemMediaSelectionDidChangeNotification isEqualToString:@"AVPlayerItemMediaSelectionDidChangeNotification"]) {
+		printf("FAIL: AVPlayerItemMediaSelectionDidChangeNotification\n");
+		g_failures++;
+	}
+	if (![AVPlayerItemNewAccessLogEntryNotification isEqualToString:@"AVPlayerItemNewAccessLogEntry"]) {
+		printf("FAIL: AVPlayerItemNewAccessLogEntryNotification\n");
+		g_failures++;
+	}
+	if (![AVPlayerItemNewErrorLogEntryNotification isEqualToString:@"AVPlayerItemNewErrorLogEntry"]) {
+		printf("FAIL: AVPlayerItemNewErrorLogEntryNotification\n");
+		g_failures++;
+	}
+	// macOS 26.7.3, black-box observation
+	if (![AVCaptureSessionInterruptionReasonKey isEqualToString:@"AVCaptureSessionInterruptionReasonKey"]) {
+		printf("FAIL: AVCaptureSessionInterruptionReasonKey\n");
+		g_failures++;
+	}
 	printf(g_failures ? "FAILED\n" : "OK\n");
 	return g_failures ? 1 : 0;
 }

@@ -19,6 +19,10 @@
 
 #include <Foundation/Foundation.h>
 
+extern NSString * const AVFragmentedMovieContainsMovieFragmentsDidChangeNotification API_AVAILABLE(macos(10.10));
+extern NSString * const AVFragmentedMovieDurationDidChangeNotification API_AVAILABLE(macos(10.10));
+extern NSString * const AVFragmentedMovieWasDefragmentedNotification API_AVAILABLE(macos(10.10));
+
 @interface AVFragmentedMovie : NSObject
 
 @end

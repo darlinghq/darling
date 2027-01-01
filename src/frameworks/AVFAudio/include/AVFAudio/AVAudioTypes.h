@@ -30,6 +30,9 @@ typedef int64_t AVAudioFramePosition;
 // Index of an input or output bus of an audio node.
 typedef NSUInteger AVAudioNodeBus;
 
+// Called when a node has finished with what was handed to it.
+typedef void (^AVAudioNodeCompletionHandler)(void);
+
 // A position in three-dimensional space, in meters.
 typedef struct AVAudio3DPoint {
 	float x;
@@ -41,6 +44,37 @@ NS_INLINE AVAudio3DPoint AVAudioMake3DPoint(float x, float y, float z)
 {
 	AVAudio3DPoint point = { x, y, z };
 	return point;
+}
+
+typedef AVAudio3DPoint AVAudio3DVector;
+
+NS_INLINE AVAudio3DVector AVAudioMake3DVector(float x, float y, float z)
+{
+	AVAudio3DVector vec = { x, y, z };
+	return vec;
+}
+
+typedef struct AVAudio3DVectorOrientation {
+	AVAudio3DVector forward;
+	AVAudio3DVector up;
+} AVAudio3DVectorOrientation;
+
+NS_INLINE AVAudio3DVectorOrientation AVAudioMake3DVectorOrientation(AVAudio3DVector forward, AVAudio3DVector up)
+{
+	AVAudio3DVectorOrientation o = { forward, up };
+	return o;
+}
+
+typedef struct AVAudio3DAngularOrientation {
+	float yaw;
+	float pitch;
+	float roll;
+} AVAudio3DAngularOrientation;
+
+NS_INLINE AVAudio3DAngularOrientation AVAudioMake3DAngularOrientation(float yaw, float pitch, float roll)
+{
+	AVAudio3DAngularOrientation o = { yaw, pitch, roll };
+	return o;
 }
 
 #endif

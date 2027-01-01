@@ -93,6 +93,13 @@ int main(void)
 				printf("SndPlay on a channel: %d\n", (int) e);
 			CHECK(e == noErr);
 			CHECK(SndManagerStatus(sizeof status, &status) == noErr && status.smNumChannels == 1);
+			// the format of the output, asked of the channel
+			UnsignedFixed channelRate = 0;
+			short bits = 0, count = 0;
+			CHECK(SndGetInfo(chan, siSampleRate, &channelRate) == noErr && channelRate >= (8000u << 16));
+			CHECK(SndGetInfo(chan, siSampleSize, &bits) == noErr && bits == 16);
+			CHECK(SndGetInfo(chan, siNumberChannels, &count) == noErr && count == 2);
+			CHECK(SndGetInfo(chan, 'zzzz', &channelRate) == siUnknownInfoType);
 			CHECK(SndDisposeChannel(chan, true) == noErr);
 		}
 	}

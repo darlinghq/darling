@@ -9,7 +9,7 @@ static int mode(enum classic_model model, int has_size, uint16_t flags, const ch
 {
 	struct classic_error err;
 
-	return classic_addressing_choose(model, has_size, flags, override, addr24, &err) == CLASSIC_OK;
+	return classic_addressing_choose(model, has_size, flags, 0, override, addr24, &err) == CLASSIC_OK;
 }
 
 #define SIZE_NOT_32BIT 0x0000
@@ -35,12 +35,48 @@ int main(void)
 	CHECK("32 overrides a missing SIZE resource", mode(CLASSIC_MODEL_68030, 0, 0, "32", &a) && !a);
 	CHECK("24 on a 68000 is what it is", mode(CLASSIC_MODEL_68000, 1, SIZE_32BIT, "24", &a) && a);
 	CHECK("32 on a 68000 is refused (24 address lines)", !mode(CLASSIC_MODEL_68000, 1, SIZE_32BIT, "32", &a)
-		&& classic_addressing_choose(CLASSIC_MODEL_68010, 1, SIZE_32BIT, "32", &a, &err) == CLASSIC_ERR_ARG
+		&& classic_addressing_choose(CLASSIC_MODEL_68010, 1, SIZE_32BIT, 0, "32", &a, &err) == CLASSIC_ERR_ARG
 		&& strstr(err.message, "24 address lines"));
-	CHECK("anything but 24 and 32 is refused", classic_addressing_choose(CLASSIC_MODEL_68030, 1, SIZE_32BIT, "16", &a, &err) == CLASSIC_ERR_ARG
+	CHECK("anything but 24 and 32 is refused", classic_addressing_choose(CLASSIC_MODEL_68030, 1, SIZE_32BIT, 0, "16", &a, &err) == CLASSIC_ERR_ARG
 		&& strstr(err.message, CLASSIC_ADDRESSING_ENV));
-	CHECK("an empty value is refused", classic_addressing_choose(CLASSIC_MODEL_68030, 1, SIZE_32BIT, "", &a, &err) == CLASSIC_ERR_ARG);
-	CHECK("so is 024", classic_addressing_choose(CLASSIC_MODEL_68030, 1, SIZE_32BIT, "024", &a, &err) == CLASSIC_ERR_ARG);
+	CHECK("an empty value is refused", classic_addressing_choose(CLASSIC_MODEL_68030, 1, SIZE_32BIT, 0, "", &a, &err) == CLASSIC_ERR_ARG);
+	CHECK("so is 024", classic_addressing_choose(CLASSIC_MODEL_68030, 1, SIZE_32BIT, 0, "024", &a, &err) == CLASSIC_ERR_ARG);
+
+	/* QUIRK (GUESS A2): an application whose file carries PowerPC code is 32-bit, over the SIZE rule but not over the model or the override */
+	CHECK("carries PowerPC code: 32-bit without the flag", classic_addressing_choose(CLASSIC_MODEL_68030, 1, SIZE_NOT_32BIT, 1, NULL, &a, &err)
+		== CLASSIC_OK && !a);
+	CHECK("carries PowerPC code: 32-bit with no SIZE resource", classic_addressing_choose(CLASSIC_MODEL_68040, 0, 0, 1, NULL, &a, &err)
+		== CLASSIC_OK && !a);
+	CHECK("carries PowerPC code: a 68000 is still 24-bit", classic_addressing_choose(CLASSIC_MODEL_68000, 1, SIZE_NOT_32BIT, 1, NULL, &a, &err)
+		== CLASSIC_OK && a);
+	CHECK("carries PowerPC code: 24 still overrides", classic_addressing_choose(CLASSIC_MODEL_68030, 1, SIZE_32BIT, 1, "24", &a, &err)
+		== CLASSIC_OK && a);
+	{
+		/* a data fork with a PowerPC container header (tags, architecture, format version 1, 40 bytes) at an offset */
+		static uint8_t fork[200];
+		static const uint8_t header[16] = { 'J', 'o', 'y', '!', 'p', 'e', 'f', 'f', 'p', 'w', 'p', 'c', 0, 0, 0, 1 };
+
+		memset(fork, 'J', sizeof fork);  /* many false starts */
+		memcpy(fork + 101, header, sizeof header);
+		CHECK("a data fork with a PowerPC container at an odd offset carries PowerPC code", classic_addressing_carries_powerpc(fork, sizeof fork));
+		CHECK("one that starts with it does too", classic_addressing_carries_powerpc(fork + 101, 99));
+		CHECK("but not if the 40-byte header does not fit", !classic_addressing_carries_powerpc(fork + 101, 39)
+			&& !classic_addressing_carries_powerpc(fork, 101 + 39));
+		fork[101 + 15] = 2;
+		CHECK("nor with another format version", !classic_addressing_carries_powerpc(fork, sizeof fork));
+		fork[101 + 15] = 1;
+		memcpy(fork + 101 + 8, "m68k", 4);
+		CHECK("nor for a CFM-68K container", !classic_addressing_carries_powerpc(fork, sizeof fork));
+		CHECK("nor for no data fork", !classic_addressing_carries_powerpc(NULL, 0) && !classic_addressing_carries_powerpc(fork, 0));
+	}
+	fx_init(&x);
+	build_size(x.size, SIZE_NOT_32BIT, 384 * KB, 256 * KB);
+	x.opt.carries_powerpc = 1;
+	CHECK("the image of a PowerPC-carrying application without the flag is 32-bit", build(&x, &img, &err) == CLASSIC_OK && !img.addr24
+		&& img.address_limit == 0x100000000ull);
+	CHECK("and the SIZE warning says why", x.host.warnings == 1 && strstr(x.host.last_warning, "PowerPC code")
+		&& !strstr(x.host.last_warning, "24-bit"));
+	classic_image_free(&img);
 
 	/* the image: a 24-bit application's regions are below 16 MiB (the fake host maps at 0x00400000 on) */
 	fx_init(&x);

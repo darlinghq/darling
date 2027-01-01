@@ -19,13 +19,14 @@
 
 #include <Foundation/Foundation.h>
 #import <SceneKit/SceneKitTypes.h>
+#import <SceneKit/SCNBoundingVolume.h>
 
 @class SCNLight, SCNGeometry, SCNCamera;
 
 // A node of the scene graph. The local state is a position, an orientation (unit quaternion) and a
 // scale; the transform is derived from them, scale first, then rotation, then translation. Nodes keep
 // their children and carry no rendering state.
-@interface SCNNode : NSObject
+@interface SCNNode : NSObject <SCNBoundingVolume>
 {
     NSString *_name;
     NSMutableArray *_childNodes;
@@ -41,6 +42,9 @@
     NSInteger _renderingOrder;
     BOOL _hidden;
     BOOL _castsShadow;
+    BOOL _hasBoundingBoxOverride;
+    SCNVector3 _boundingBoxMin;
+    SCNVector3 _boundingBoxMax;
 }
 
 + (instancetype)node;

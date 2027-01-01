@@ -26,3 +26,17 @@ const CFStringRef kQLThumbnailOptionScaleFactorKey = CFSTR("QLThumbnailOptionSca
 /* Values observed via black-box macOS 26.1 arm64 probe (X54). */
 const CFStringRef QLSeamlessOpeningDisplayStateScreenFrameKey = CFSTR("DisplayStateScreenFrame");
 const CFStringRef QLSeamlessOpeningDisplayStateScrollKey = CFSTR("DisplayStateScroll");
+/* Values observed via black-box macOS 26.1 arm64 exported-API probe. */
+const CFStringRef QLSeamlessOpeningDisplayStateContentsEDRStrengthKey = CFSTR("DisplayStateContentsEDRStrength");
+const CFStringRef QLSeamlessOpeningDisplayStatePageKey = CFSTR("DisplayStatePage");
+const CFStringRef QLSeamlessOpeningDisplayStatePasswordKey = CFSTR("DisplayStatePassword");
+/* Value observed via clean-room black-box probe (in6-probe7-20261226, p-contactsui-cs) on macOS 26. */
+const CFStringRef QLSeamlessOpeningDisplayStateTimeKey = CFSTR("DisplayStateTime");
+
+// Values read back from the exported constants on macOS 10.14.4.
+const CFStringRef kQLPreviewPropertyAttachmentDataKey = CFSTR("AttachmentData");
+const CFStringRef kQLPreviewPropertyAttachmentsKey = CFSTR("Attachments");
+const CFStringRef kQLPreviewPropertyHeightKey = CFSTR("Height");
+const CFStringRef kQLPreviewPropertyMIMETypeKey = CFSTR("MimeType");
+const CFStringRef kQLPreviewPropertyTextEncodingNameKey = CFSTR("TextEncoding");
+const CFStringRef kQLPreviewPropertyWidthKey = CFSTR("Width");

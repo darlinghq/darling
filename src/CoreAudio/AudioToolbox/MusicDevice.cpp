@@ -19,7 +19,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 #include <AudioToolbox/MusicDevice.h>
 #include <CarbonCore/MacErrors.h>
-#include <iostream>
+#include "ComponentDispatch.h"
 
 OSStatus
 MusicDeviceMIDIEvent( MusicDeviceComponent inUnit,
@@ -28,8 +28,7 @@ MusicDeviceMIDIEvent( MusicDeviceComponent inUnit,
       UInt32 inData2,
       UInt32 inOffsetSampleFrame)
 {
-	std::cerr << "NOT IMPLEMENTED: " << __FUNCTION__ << std::endl;
-	return unimpErr;
+	return dispatchCall(inUnit, kMusicDeviceMIDIEventSelect, inStatus, inData1, inData2, inOffsetSampleFrame);
 }
 
 OSStatus
@@ -37,8 +36,7 @@ MusicDeviceSysEx( MusicDeviceComponent inUnit,
       const UInt8 * inData,
       UInt32 inLength)
 {
-	std::cerr << "NOT IMPLEMENTED: " << __FUNCTION__ << std::endl;
-	return unimpErr;
+	return dispatchCall(inUnit, kMusicDeviceSysExSelect, inData, inLength);
 }
 
 OSStatus
@@ -49,8 +47,7 @@ MusicDeviceStartNote( MusicDeviceComponent inUnit,
       UInt32 inOffsetSampleFrame,
       const MusicDeviceNoteParams * inParams)
 {
-	std::cerr << "NOT IMPLEMENTED: " << __FUNCTION__ << std::endl;
-	return unimpErr;
+	return dispatchCall(inUnit, kMusicDeviceStartNoteSelect, inInstrument, inGroupID, outNoteInstanceID, inOffsetSampleFrame, inParams);
 }
 
 OSStatus
@@ -59,6 +56,5 @@ MusicDeviceStopNote( MusicDeviceComponent inUnit,
       NoteInstanceID inNoteInstanceID,
       UInt32 inOffsetSampleFrame)
 {
-	std::cerr << "NOT IMPLEMENTED: " << __FUNCTION__ << std::endl;
-	return unimpErr;
+	return dispatchCall(inUnit, kMusicDeviceStopNoteSelect, inGroupID, inNoteInstanceID, inOffsetSampleFrame);
 }

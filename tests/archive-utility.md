@@ -1,7 +1,7 @@
 # Archive Utility
 
 `src/ArchiveUtility` builds Archive Utility.app (installed as `/System/Library/CoreServices/Archive Utility.app`),
-the application that expands archives. Like on macOS, no file manager unpacks anything itself: a double-click on an
+the application that expands and compresses archives. Like on macOS, no file manager unpacks anything itself: a double-click on an
 archive goes through LaunchServices to the application that declares the archive's type, which here is Archive
 Utility. It declares the zip, gzip, bzip2, tar (also gzip and bzip2 compressed), cpio, BinHex, StuffIt, MacBinary, xz,
 7-Zip, RAR, LHA, cab, ARJ and Zoo types as `CFBundleDocumentTypes` of role Viewer; the first of them are system types
@@ -22,7 +22,13 @@ What it does for an archive (`AUExpander`):
   encrypted archive; an alert for an error. The application quits once its archives are done when it was started for
   them; started on its own it stays, with File > Expand Archive… .
 
-It does not compress: XADMaster only reads archives, so Finder's context menu has no Compress.
+XADMaster only reads archives, so compressing (`AUCompressor`, started with `--compress <path>…`, which is how
+Finder's Compress launches it) runs `ditto -c -k --sequesterRsrc` (with `--keepParent` for a folder), the command
+`ditto(1)` gives for what the Finder's Compress makes; ditto writes the zip with libarchive. One item gives
+"<name>.zip", several "Archive.zip" next to them, with " 2" when the name is taken. ditto takes one source, so several
+items are first gathered in a hidden folder next to them as hard links (directories made again, symbolic links
+recreated); a file system without hard links gets copies. A progress window with Stop shows after half a second, an
+alert when compressing fails, and the application quits when done.
 
 ## Running the tests
 
@@ -38,6 +44,9 @@ In-process tests, in the guest:
 - `tests/src/archive_utility_routing.m <new directory>`: for a file of each type, the application LaunchServices
   opens it with (`LSCopyDefaultApplicationURLForURL`, `NSWorkspace`) is Archive Utility, and the type is an archive
   type.
+- `tests/src/archive_utility_compressor.m <new directory>`: the compressor. The names, a file without its folder and
+  a folder as a folder, Finder info and resource forks after expanding, symbolic links, the items left unchanged, and
+  nothing left after a missing item or a stop.
 
 `tests/archive-utility.sh` (needs a display of your own, see `finder-lib.sh`) opens archives with `open` in the
 guest: a zip with one file, the same again (" 2"), a zip with several files, three archives at once (a folder, a

@@ -24,5 +24,7 @@
 #import <QuickLookThumbnailing/QLThumbnailGenerationRequest.h>
 #import <QuickLookThumbnailing/QLThumbnailRepresentation.h>
 #import <QuickLookThumbnailing/QLThumbnailGenerator.h>
+#import <QuickLookThumbnailing/QLThumbnailProvider.h>
+#import <QuickLookThumbnailing/QLThumbnailReply.h>
 
 #endif

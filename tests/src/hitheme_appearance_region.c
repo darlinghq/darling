@@ -19,6 +19,7 @@
 
 #include <Carbon/Carbon.h>
 #include <stdio.h>
+#include <unistd.h>
 #include <stdlib.h>
 
 #ifndef __LP64__
@@ -26,6 +27,13 @@
 static int g_failures;
 
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL %d: %s\n", __LINE__, #cond); g_failures++; } } while (0)
+
+// Darling's own behaviour where Mac OS X 10.14.4 differs or crashes; the checks run in Darling only
+static Boolean underDarling(void)
+{
+	return access("/Volumes/SystemRoot", F_OK) == 0;
+}
+#define CHECK_DARLING(cond) do { if (underDarling()) CHECK(cond); } while (0)
 
 static GWorldPtr g_world;
 static PixMapHandle g_pix;
@@ -111,7 +119,7 @@ int main(void)
 	paintWhite();
 	RgnHandle none = NewRgn();
 	CHECK(DrawThemeFocusRegion(none, true) == noErr && pixel(28, 40) == white);
-	CHECK(DrawThemeFocusRegion(NULL, true) == paramErr);
+	CHECK_DARLING(DrawThemeFocusRegion(NULL, true) == paramErr);
 	Rect clipRect = { 0, 0, 100, 60 };
 	ClipRect(&clipRect);
 	CHECK(DrawThemeFocusRegion(ell, true) == noErr);
@@ -119,7 +127,9 @@ int main(void)
 	Rect everything = { -32000, -32000, 32000, 32000 };
 	ClipRect(&everything);
 
-	// The menu background region is what DrawThemeMenuBackground fills, for each type, and is set, not added to
+	// The menu background region is what DrawThemeMenuBackground fills, for each type, and is set, not added to. Both
+	// reach 4 above and below the menu rectangle (QUIRK, observed on Mac OS X 10.14.4, where the corners of the region
+	// are also rounded: only points away from them are checked)
 	Rect menu = { 20, 20, 80, 70 }, bounds;
 	RgnHandle background = NewRgn();
 	RectRgn(background, &legRect);
@@ -127,15 +137,18 @@ int main(void)
 	{
 		CHECK(GetThemeMenuBackgroundRegion(&menu, type, background) == noErr);
 		GetRegionBounds(background, &bounds);
-		CHECK(bounds.top == 20 && bounds.left == 20 && bounds.bottom == 80 && bounds.right == 70);
-		CHECK(PtInRgn((Point) { 79, 69 }, background) && !PtInRgn((Point) { 80, 69 }, background) && !PtInRgn((Point) { 50, 19 }, background));
+		CHECK(bounds.top == 16 && bounds.left == 20 && bounds.bottom == 84 && bounds.right == 70);
+		CHECK(PtInRgn((Point) { 16, 45 }, background) && !PtInRgn((Point) { 15, 45 }, background));
+		CHECK(PtInRgn((Point) { 83, 45 }, background) && !PtInRgn((Point) { 84, 45 }, background));
+		CHECK(PtInRgn((Point) { 50, 69 }, background) && !PtInRgn((Point) { 50, 70 }, background));
 	}
 	paintWhite();
 	CHECK(DrawThemeMenuBackground(&menu, kThemeMenuTypePullDown) == noErr);
-	CHECK(pixel(20, 20) != white && pixel(69, 79) != white && pixel(19, 50) == white && pixel(40, 80) == white);
+	CHECK(pixel(45, 16) != white && pixel(45, 83) != white && pixel(45, 15) == white && pixel(45, 84) == white);
+	CHECK(pixel(20, 50) != white && pixel(69, 50) != white && pixel(19, 50) == white && pixel(70, 50) == white);
 	CHECK(GetThemeMenuBackgroundRegion(&menu, 3, background) == paramErr);
-	CHECK(GetThemeMenuBackgroundRegion(NULL, kThemeMenuTypePullDown, background) == paramErr);
-	CHECK(GetThemeMenuBackgroundRegion(&menu, kThemeMenuTypePullDown, NULL) == paramErr);
+	CHECK_DARLING(GetThemeMenuBackgroundRegion(NULL, kThemeMenuTypePullDown, background) == paramErr);
+	CHECK_DARLING(GetThemeMenuBackgroundRegion(&menu, kThemeMenuTypePullDown, NULL) == paramErr);
 	DisposeRgn(background);
 
 	DisposeRgn(arm);

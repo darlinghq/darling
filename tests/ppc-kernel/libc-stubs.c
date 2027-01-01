@@ -45,6 +45,7 @@ char* strncpy(char* d, const char* s, size_t n)
 char* strcat(char* d, const char* s) { strcpy(d + strlen(d), s); return d; }
 char* strchr(const char* s, int c) { for (;; s++) { if (*s == (char) c) return (char*) s; if (!*s) return NULL; } }
 char* strrchr(const char* s, int c) { const char* r = NULL; for (;; s++) { if (*s == (char) c) r = s; if (!*s) return (char*) r; } }
+size_t strcspn(const char* s, const char* r) { size_t n = 0; while (s[n] && !strchr(r, s[n])) n++; return n; }
 size_t strlcpy(char* d, const char* s, size_t n)
 {
 	size_t l = strlen(s);

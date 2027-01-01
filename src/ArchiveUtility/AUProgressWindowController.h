@@ -22,7 +22,8 @@
 // The small window Archive Utility shows while it expands an archive: what it expands, a progress bar and Stop.
 @interface AUProgressWindowController : NSWindowController
 
-- (instancetype)initWithArchiveName:(NSString *)name;
+// message says what is being done, such as "Expanding “a.zip”…"
+- (instancetype)initWithMessage:(NSString *)message;
 
 // The progress bar: 0 to 1, or negative for one that only shows activity
 - (void)setFraction:(double)fraction;

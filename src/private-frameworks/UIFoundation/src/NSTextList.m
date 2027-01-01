@@ -22,7 +22,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import "UIFoundation-ExtraIvars.h"
 #import <Foundation/NSDictionary.h>
 #import <Foundation/NSString.h>
+#import <Foundation/NSArray.h>
+#import <Foundation/NSCoder.h>
 #import <dispatch/dispatch.h>
+#include "darling-ustring.h"
 
 NSString *const NSTextListMarkerDecimal = @"{decimal}";
 NSString *const NSTextListMarkerDisc = @"{disc}";
@@ -47,7 +50,7 @@ NSString *const NSTextListMarkerUppercaseRoman = @"{upper-roman}";
 
 // Item numbers in letters, as in CSS's lower-alpha counter style: a ... z,
 // aa ... az, ba ...
-static NSString *alphabeticMarker(int number, unichar first) {
+static NSString *alphabeticMarker(NSInteger number, unichar first) {
     unichar letters[16];
     int count = 0;
     while (number > 0 && count < 16) {
@@ -83,47 +86,51 @@ static NSDictionary *bullets;
 
 static void makeBullets(void) {
     bullets = [[NSDictionary alloc] initWithObjectsAndKeys:
-            @"\u25AB", @"box",
-            @"\u2713", @"check",
-            @"\u25E6", @"circle",
-            @"\u25C6", @"diamond",
-            @"\u2022", @"disc",
-            @"\u2043", @"hyphen",
-            @"\u25AA", @"square",
+            DARLING_USTR("\u25AB"), @"box",
+            DARLING_USTR("\u2713"), @"check",
+            DARLING_USTR("\u25E6"), @"circle",
+            DARLING_USTR("\u25C6"), @"diamond",
+            DARLING_USTR("\u2022"), @"disc",
+            DARLING_USTR("\u2043"), @"hyphen",
+            DARLING_USTR("\u25AA"), @"square",
             nil];
 }
 
-static NSString *markerForKeyword(NSString *keyword, int number) {
+static NSString *markerForKeyword(NSString *keyword, NSInteger number) {
     static pthread_once_t once = PTHREAD_ONCE_INIT;
     pthread_once(&once, makeBullets);
     NSString *bullet = [bullets objectForKey: keyword];
     if (bullet)
         return bullet;
     if ([keyword isEqualToString:@"decimal"])
-        return [NSString stringWithFormat:@"%d", number];
+        return [NSString stringWithFormat:@"%ld", (long) number];
     if ([keyword isEqualToString:@"octal"])
-        return number >= 0 ? [NSString stringWithFormat:@"%o", number] : [NSString stringWithFormat:@"%d", number];
+        return number >= 0 ? [NSString stringWithFormat:@"%lo", (unsigned long) number] : [NSString stringWithFormat:@"%ld", (long) number];
     if ([keyword isEqualToString:@"lower-hexadecimal"])
-        return number >= 0 ? [NSString stringWithFormat:@"%x", number] : [NSString stringWithFormat:@"%d", number];
+        return number >= 0 ? [NSString stringWithFormat:@"%lx", (unsigned long) number] : [NSString stringWithFormat:@"%ld", (long) number];
     if ([keyword isEqualToString:@"upper-hexadecimal"])
-        return number >= 0 ? [NSString stringWithFormat:@"%X", number] : [NSString stringWithFormat:@"%d", number];
+        return number >= 0 ? [NSString stringWithFormat:@"%lX", (unsigned long) number] : [NSString stringWithFormat:@"%ld", (long) number];
 
     BOOL lowerLetters = [keyword isEqualToString:@"lower-alpha"] || [keyword isEqualToString:@"lower-latin"];
     BOOL upperLetters = [keyword isEqualToString:@"upper-alpha"] || [keyword isEqualToString:@"upper-latin"];
     if (lowerLetters || upperLetters)
-        return number >= 1 ? alphabeticMarker(number, lowerLetters ? 'a' : 'A') : [NSString stringWithFormat:@"%d", number];
+        return number >= 1 ? alphabeticMarker(number, lowerLetters ? 'a' : 'A') : [NSString stringWithFormat:@"%ld", (long) number];
 
     BOOL lowerRoman = [keyword isEqualToString:@"lower-roman"];
     if (lowerRoman || [keyword isEqualToString:@"upper-roman"])
-        return number >= 1 && number <= 3999 ? romanMarker(number, !lowerRoman) : [NSString stringWithFormat:@"%d", number];
+        return number >= 1 && number <= 3999 ? romanMarker((int) number, !lowerRoman) : [NSString stringWithFormat:@"%ld", (long) number];
     return nil;
 }
 
 @implementation NSTextList
 
-- initWithMarkerFormat: (NSString *) format options: (unsigned) options {
++ (BOOL) supportsSecureCoding {
+    return YES;
+}
+
+- initWithMarkerFormat: (NSString *) format options: (NSUInteger) options {
     _markerFormat = [format copy];
-    _options = options;
+    _options = (unsigned) options;
     UIF_EXTRA_NSTextList(self)->_startingItemNumber = 1;
     return self;
 }
@@ -137,7 +144,7 @@ static NSString *markerForKeyword(NSString *keyword, int number) {
     return _markerFormat;
 }
 
-- (unsigned) listOptions {
+- (NSUInteger) listOptions {
     return _options;
 }
 
@@ -152,7 +159,7 @@ static NSString *markerForKeyword(NSString *keyword, int number) {
 // The marker format with each "{keyword}" in it replaced by the item's
 // marker; the rest of the format is kept as it is, as is a keyword that is
 // not a marker one.
-- (NSString *) markerForItemNumber: (int) index {
+- (NSString *) markerForItemNumber: (NSInteger) index {
     NSString *format = _markerFormat ?: @"";
     NSMutableString *result = [NSMutableString string];
     NSUInteger position = 0, length = [format length];
@@ -171,6 +178,54 @@ static NSString *markerForKeyword(NSString *keyword, int number) {
     }
     [result appendString:[format substringFromIndex:position]];
     return result;
+}
+
++ (BOOL) includesTextListMarkers {
+    return NO;
+}
+
+- initWithMarkerFormat: (NSString *) format options: (NSUInteger) options startingItemNumber: (NSInteger) number {
+    self = [self initWithMarkerFormat: format options: options];
+    if (self != nil)
+        [self setStartingItemNumber: number];
+    return self;
+}
+
+// A list is ordered when its marker format numbers the items.
+- (BOOL) isOrdered {
+    for (NSString *keyword in [NSArray arrayWithObjects: @"{decimal}", @"{octal}", @"-hexadecimal}", @"-alpha}",
+                                       @"-latin}", @"-roman}", nil]) {
+        if ([_markerFormat rangeOfString: keyword].location != NSNotFound)
+            return YES;
+    }
+    return NO;
+}
+
+- initWithCoder: (NSCoder *) coder {
+    NSSet *classes = [NSSet setWithObjects: [NSString class], [NSMutableString class], nil];
+    return [self initWithMarkerFormat: [coder decodeObjectOfClasses: classes forKey: @"NSMarkerFormat"]
+                              options: (NSUInteger) [coder decodeIntegerForKey: @"NSOptions"]
+                   startingItemNumber: [coder containsValueForKey: @"NSStart"]
+                                               ? [coder decodeIntegerForKey: @"NSStart"]
+                                               : ([coder containsValueForKey: @"NSStartingItemNumber"]
+                                                          ? [coder decodeIntegerForKey: @"NSStartingItemNumber"] : 1)];
+}
+
+- (void) encodeWithCoder: (NSCoder *) coder {
+    // QUIRK: keyed lists include a nil marker attachment, omit zero options, and store a nondefault starting number
+    // as NSStart. Evidence: public-API archives from macOS 26.7.3 (tier 2).
+    // Test: uifoundation_paragraph_style_coding.
+    [coder encodeObject: _markerFormat forKey: @"NSMarkerFormat"];
+    [coder encodeObject: nil forKey: @"NSMarkerTextAttachment"];
+    if (_options != 0)
+        [coder encodeInteger: _options forKey: @"NSOptions"];
+    if ([self startingItemNumber] != 1)
+        [coder encodeInteger: [self startingItemNumber] forKey: @"NSStart"];
+}
+
+- (id) copyWithZone: (NSZone *) zone {
+    return [[[self class] allocWithZone: zone] initWithMarkerFormat: _markerFormat options: _options
+                                                 startingItemNumber: [self startingItemNumber]];
 }
 
 @end

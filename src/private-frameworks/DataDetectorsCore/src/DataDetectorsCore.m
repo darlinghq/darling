@@ -1232,3 +1232,10 @@ void* ustr_hashUCharsN(void) {
     if (verbose) puts("STUB: ustr_hashUCharsN called");
     return NULL;
 }
+
+// Value read via dlsym on macOS 26 (arm64e).
+// Test: tests/src/datadetectorscore-constants.m
+NSString * const DDBinderEmailKey = @"Email";
+
+// Read through the symbol on macOS 26.7.3. Test: tests/src/small_private_functions.m
+const int DDScannerCopyResultsOptionsForActiveUse = 0x601;

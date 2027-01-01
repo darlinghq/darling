@@ -17,8 +17,22 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <Foundation/Foundation.h>
 
-@interface CUINamedLookup : NSObject
+// The result of a lookup in a CUICatalog: one rendition of a named asset.
+@interface CUINamedLookup : NSObject {
+    NSString *_name;
+    NSString *_appearance;
+    NSString *_renditionName;
+    id _storageRef; // what the rendition's bytes belong to
+}
+
+// The asset's name.
+- (NSString *)name;
+// The name of the appearance the rendition was made for, as the catalog stores it (NSAppearanceNameSystem,
+// NSAppearanceNameDarkAqua, UIAppearanceAny, UIAppearanceDark, ...).
+- (NSString *)appearance;
+// The file name the rendition was compiled from.
+- (NSString *)renditionName;
 
 @end

@@ -24,6 +24,26 @@
 
 #include <CoreFoundation/CoreFoundation.h>
 
+// The strings are the ones Apple's library holds, read with dlsym.
+// Test: tests/src/videotoolbox_key_constants.m
+const CFStringRef kVTVideoEncoderListOption_IncludeStandardDefinitionDVEncoders = CFSTR("IncludeStandardDefinitionDVEncoders");
+const CFStringRef kVTVideoEncoderList_CodecName = CFSTR("CodecName");
+const CFStringRef kVTVideoEncoderList_DisplayName = CFSTR("DisplayName");
+const CFStringRef kVTVideoEncoderList_EncoderID = CFSTR("EncoderID");
+const CFStringRef kVTVideoEncoderList_GPURegistryID = CFSTR("GPURegistryID");
+const CFStringRef kVTVideoEncoderList_InstanceLimit = CFSTR("InstanceLimit");
+const CFStringRef kVTVideoEncoderList_IsHardwareAccelerated = CFSTR("IsHardwareAccelerated");
+const CFStringRef kVTVideoEncoderList_PerformanceRating = CFSTR("PerformanceRating");
+const CFStringRef kVTVideoEncoderList_QualityRating = CFSTR("QualityRating");
+const CFStringRef kVTVideoEncoderList_SupportedSelectionProperties = CFSTR("SupportedSelectionProperties");
+const CFStringRef kVTVideoEncoderList_SupportsFrameReordering = CFSTR("SupportsFrameReordering");
+
+// Imported by Mac apps. The values were read by calling dlsym on each constant of
+// macOS.
+// Test: tests/src/videotoolbox_constants.c
+const CFStringRef kVTExtensionProperties_ExtensionIdentifierKey = CFSTR("MediaExtensionIdentifier");
+const CFStringRef kVTExtensionProperties_ExtensionNameKey = CFSTR("MediaExtensionName");
+
 const CFStringRef kVTCompressionPropertyKey_AllowFrameReordering = CFSTR("AllowFrameReordering");
 const CFStringRef kVTCompressionPropertyKey_AverageBitRate = CFSTR("AverageBitRate");
 const CFStringRef kVTCompressionPropertyKey_MaxKeyFrameInterval = CFSTR("MaxKeyFrameInterval");
@@ -209,12 +229,6 @@ void* VTCopyRenderIDArrayForIORegistryKey(void)
     return NULL;
 }
 
-void* VTCopySupportedPropertyDictionaryForEncoder(void)
-{
-    if (verbose) puts("STUB: VTCopySupportedPropertyDictionaryForEncoder called");
-    return NULL;
-}
-
 void* VTCopySupportedPropertyForVideoEncoderID(void)
 {
     if (verbose) puts("STUB: VTCopySupportedPropertyForVideoEncoderID called");
@@ -224,12 +238,6 @@ void* VTCopySupportedPropertyForVideoEncoderID(void)
 void* VTCopyTemporalFilterList(void)
 {
     if (verbose) puts("STUB: VTCopyTemporalFilterList called");
-    return NULL;
-}
-
-void* VTCreateCGImageFromCVPixelBuffer(void)
-{
-    if (verbose) puts("STUB: VTCreateCGImageFromCVPixelBuffer called");
     return NULL;
 }
 
@@ -871,16 +879,14 @@ void* VTRegisterPixelTransferCapability(void)
     return NULL;
 }
 
-void* VTRegisterProfessionalVideoWorkflowVideoDecoders(void)
+void VTRegisterProfessionalVideoWorkflowVideoDecoders(void)
 {
     if (verbose) puts("STUB: VTRegisterProfessionalVideoWorkflowVideoDecoders called");
-    return NULL;
 }
 
-void* VTRegisterProfessionalVideoWorkflowVideoEncoders(void)
+void VTRegisterProfessionalVideoWorkflowVideoEncoders(void)
 {
     if (verbose) puts("STUB: VTRegisterProfessionalVideoWorkflowVideoEncoders called");
-    return NULL;
 }
 
 void* VTRegisterVideoDecoder(void)
@@ -1337,4 +1343,15 @@ void* VTXPCMessageSetVideoFormatDescription(void)
 {
     if (verbose) puts("STUB: VTXPCMessageSetVideoFormatDescription called");
     return NULL;
+}
+
+// Observed for NULL formatDescription (in6-probe8-20261226, p-qt-cs) on macOS 26:
+// returns -12906 with out unchanged. Non-NULL inputs are unprobed and also return -12906
+// as a stub (documented macOS behavior for formats without a media extension is -19510).
+OSStatus VTCopyVideoDecoderExtensionProperties(CMFormatDescriptionRef formatDescription, CFDictionaryRef *outProperties)
+{
+    (void)formatDescription;
+    (void)outProperties;
+    if (verbose) puts("STUB: VTCopyVideoDecoderExtensionProperties called");
+    return kVTCouldNotFindVideoDecoderErr;
 }

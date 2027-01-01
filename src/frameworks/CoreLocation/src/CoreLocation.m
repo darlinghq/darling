@@ -22,6 +22,9 @@
 #include <stdlib.h>
 #include <stdio.h>
 
+// Stays here: _LocationEssentials.tbd does not list it.
+NSString *const kCLErrorDomain = @"kCLErrorDomain";
+
 static int verbose = 0;
 
 __attribute__((constructor))
@@ -56,12 +59,6 @@ void* CLClientDisplayStats(void)
 void* CLClientGetAuthorizationStatus(void)
 {
     if (verbose) puts("STUB: CLClientGetAuthorizationStatus called");
-    return NULL;
-}
-
-void* CLClientGetDistanceCoordinates(void)
-{
-    if (verbose) puts("STUB: CLClientGetDistanceCoordinates called");
     return NULL;
 }
 
@@ -285,19 +282,6 @@ void* CLInternalPerformMigration(void)
 {
     if (verbose) puts("STUB: CLInternalPerformMigration called");
     return NULL;
-}
-
-void* CLLocationCoordinate2DGetDistanceFrom(void)
-{
-    if (verbose) puts("STUB: CLLocationCoordinate2DGetDistanceFrom called");
-    return NULL;
-}
-
-BOOL CLLocationCoordinate2DIsValid(CLLocationCoordinate2D coord)
-{
-    // Comparisons with NaN are false, so a NaN component is invalid, as is an infinite one.
-    return coord.latitude >= -90.0 && coord.latitude <= 90.0 &&
-           coord.longitude >= -180.0 && coord.longitude <= 180.0;
 }
 
 void* CLPingDaemon(void)

@@ -24,6 +24,7 @@
 
 #import <Foundation/Foundation.h>
 #import <CloudKit/CloudKit.h>
+#import <objc/runtime.h>
 
 // The tests pass nil to nonnull parameters on purpose.
 #pragma clang diagnostic ignored "-Wnonnull"
@@ -241,6 +242,25 @@ static void testRecordValues(void)
     CHECK(raises(^{ (void)[[CKRecord alloc] initWithRecordType:@"" recordID:recordID]; }));
 }
 
+// The classes CloudKit declares as record values conform at run time, as do the class clusters' instances; Swift
+// casts array elements to the protocol. From the declarations in the public CloudKit headers.
+static void testRecordValueConformances(void)
+{
+    Protocol *recordValue = @protocol(CKRecordValue);
+    Class classes[] = { [NSString class], [NSNumber class], [NSArray class], [NSDate class], [NSData class],
+                        [CLLocation class], [CKAsset class], [CKReference class] };
+    for (size_t i = 0; i < sizeof(classes) / sizeof(classes[0]); i++) {
+        if (![classes[i] conformsToProtocol:recordValue]) {
+            printf("FAIL: %s does not conform to CKRecordValue\n", class_getName(classes[i]));
+            failures++;
+        }
+    }
+    NSArray *values = @[@"s", [NSMutableString string], @4, @2.5, @YES, @[@5], [NSDate date], [NSData data]];
+    for (id value in values)
+        CHECK([value conformsToProtocol:recordValue]);
+    CHECK(![[NSDictionary dictionary] conformsToProtocol:recordValue]);
+}
+
 static void testReferenceAndAsset(void)
 {
     CKRecordID *recordID = [[CKRecordID alloc] initWithRecordName:@"target"];
@@ -434,6 +454,7 @@ int main(void)
         testConstants();
         testIdentifiers();
         testRecordValues();
+        testRecordValueConformances();
         testReferenceAndAsset();
         testQuery();
         testShare();
