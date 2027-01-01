@@ -231,6 +231,7 @@ static void t_malformed(void)
 	// 403: not complex, no descriptor or two, a descriptor that is not a port or not a send right
 	memset(&q, 0, sizeof q);
 	CK(rpc(&q, sizeof q.r, 403, SEND_ONCE, &rs, &code) == 503 && code == MIG_BAD_ARGUMENTS);
+	// variant 2 is an out-of-line descriptor: it can sit in a message of the right total size of 184 bytes, and is refused
 	for (int variant = 0; variant < 4; variant++) {
 		memset(&q, 0, sizeof q);
 		q.r.Head.msgh_bits = MACH_MSGH_BITS_COMPLEX;
@@ -239,7 +240,6 @@ static void t_malformed(void)
 		q.r.serviceport.disposition = variant == 3 ? MACH_MSG_TYPE_MAKE_SEND_ONCE : MACH_MSG_TYPE_COPY_SEND;
 		q.r.serviceport.type = variant == 2 ? MACH_MSG_OOL_DESCRIPTOR : MACH_MSG_PORT_DESCRIPTOR;
 		if (variant == 3) q.r.serviceport.name = newport(1); // a send-once right arrives as one, and is released with the request
-		if (variant == 2) continue; // an OOL descriptor has another size: covered by the wrong-size case
 		CK(rpc(&q, sizeof q.r, 403, SEND_ONCE, &rs, &code) == 503 && code == MIG_BAD_ARGUMENTS);
 	}
 	// other ids of 400 to 499: MIG_BAD_ID, also for 401 (reboot2), which machsrv does not serve; the others are dropped

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // machsrv's job calls (ids 402 to 404) in one process, so that a client can be made to die with its request queued and the table can
-// be read: the rule "no usable reply right, no change" for a missing, a plain and a dead reply right.
+// be read: the rule "no usable reply right, no change", the contract's size and descriptor rows, and the layout of the replies.
 // Requests are the structs mig made from the in-tree job.defs. Every FAIL line names the row.
 #include "job.h"
 #include "machsrv.h"
@@ -85,12 +85,55 @@ static void t_no_right(void)
 	}
 }
 
+static void t_sizes_and_layout(void)
+{
+	union req q; union rep r;
+	unsigned got;
+	int rid;
+	memset(&q, 0, sizeof q);
+	row = "402 longer than its layout"; rid = call(&q, sizeof q.c + 8, 402, ONCE, &r, &got); ROW(rid == 502 && retcode(&r) == MIG_BAD_ARGUMENTS, "id %d code %d", rid, retcode(&r));
+	row = "404 longer than its layout"; memset(&q, 0, sizeof q); rid = call(&q, sizeof q.l + 8, 404, ONCE, &r, &got); ROW(rid == 504 && retcode(&r) == MIG_BAD_ARGUMENTS, "id %d code %d", rid, retcode(&r));
+	row = "403 longer than its layout"; memset(&q, 0, sizeof q); q.r.Head.msgh_bits = MACH_MSGH_BITS_COMPLEX; q.r.msgh_body.msgh_descriptor_count = 1;
+	q.r.serviceport.disposition = MACH_MSG_TYPE_COPY_SEND; q.r.serviceport.type = MACH_MSG_PORT_DESCRIPTOR;
+	rid = call(&q, sizeof q.r + 8, 403, ONCE, &r, &got); ROW(rid == 503 && retcode(&r) == MIG_BAD_ARGUMENTS, "id %d code %d", rid, retcode(&r));
+	row = "404 with the complex bit"; memset(&q, 0, sizeof q); q.l.Head.msgh_bits = MACH_MSGH_BITS_COMPLEX; rid = call(&q, sizeof q.l, 404, ONCE, &r, &got); ROW(rid == 504 && retcode(&r) == MIG_BAD_ARGUMENTS, "id %d code %d", rid, retcode(&r));
+	row = "402 with the complex bit"; memset(&q, 0, sizeof q); q.c.Head.msgh_bits = MACH_MSGH_BITS_COMPLEX; rid = call(&q, sizeof q.c, 402, ONCE, &r, &got); ROW(rid == 502 && retcode(&r) == MIG_BAD_ARGUMENTS, "id %d code %d", rid, retcode(&r));
+	row = "403 name without a NUL"; memset(&q, 0, sizeof q); q.r.Head.msgh_bits = MACH_MSGH_BITS_COMPLEX; q.r.msgh_body.msgh_descriptor_count = 1; q.r.serviceport.disposition = MACH_MSG_TYPE_COPY_SEND; q.r.serviceport.type = MACH_MSG_PORT_DESCRIPTOR;
+	memset(q.r.servicename, 'a', sizeof q.r.servicename); rid = call(&q, sizeof q.r, 403, ONCE, &r, &got); ROW(rid == 503 && retcode(&r) == MIG_BAD_ARGUMENTS, "id %d code %d", rid, retcode(&r));
+	row = "403 descriptor of another type, size 184"; memset(&q, 0, sizeof q); q.r.Head.msgh_bits = MACH_MSGH_BITS_COMPLEX; q.r.msgh_body.msgh_descriptor_count = 1;
+	q.r.serviceport.disposition = MACH_MSG_TYPE_PORT_SEND /* the byte the kernel leaves alone in an out-of-line descriptor */; q.r.serviceport.type = MACH_MSG_OOL_DESCRIPTOR; strcpy(q.r.servicename, "u.ool");
+	rid = call(&q, sizeof q.r, 403, ONCE, &r, &got); ROW(rid == 503 && retcode(&r) == MIG_BAD_ARGUMENTS && look("u.ool") == MACHSRV_BAD_NAME, "id %d code %d", rid, retcode(&r));
+	// replies: the 36-byte error and the 403 success carry NDR_record, the 402 reply has it at 40 and an instance id of zeros, 404 has none
+	row = "error reply layout"; memset(&q, 0, sizeof q); strcpy(q.l.servicename, "u.none"); rid = call(&q, sizeof q.l, 404, ONCE, &r, &got);
+	ROW(got == 36 && !memcmp(r.b + 24, &NDR_record, sizeof NDR_record) && retcode(&r) == MACHSRV_BAD_NAME, "size %u code %d", got, retcode(&r));
+	row = "403 success reply layout"; memset(&q, 0, sizeof q); q.r.Head.msgh_bits = MACH_MSGH_BITS_COMPLEX; q.r.msgh_body.msgh_descriptor_count = 1; q.r.serviceport.name = rcv(1);
+	q.r.serviceport.disposition = MACH_MSG_TYPE_COPY_SEND; q.r.serviceport.type = MACH_MSG_PORT_DESCRIPTOR; strcpy(q.r.servicename, "u.reg");
+	rid = call(&q, sizeof q.r, 403, ONCE, &r, &got); ROW(rid == 503 && got == 36 && retcode(&r) == 0 && !memcmp(r.b + 24, &NDR_record, sizeof NDR_record), "size %u code %d", got, retcode(&r));
+	row = "402 reply layout"; memset(&q, 0, sizeof q); strcpy(q.c.servicename, "u.declared"); memset(r.b, 0xaa, sizeof r.b);
+	rid = call(&q, sizeof q.c, 402, ONCE, &r, &got);
+	static const unsigned char zero[16];
+	ROW(rid == 502 && got == 64 && (r.h.msgh_bits & MACH_MSGH_BITS_COMPLEX) && !memcmp(r.b + 40, &NDR_record, sizeof NDR_record) && !memcmp(r.b + 48, zero, 16), "size %u", got);
+	row = "404 reply layout"; memset(&q, 0, sizeof q); strcpy(q.l.servicename, "u.active"); memset(r.b, 0xaa, sizeof r.b);
+	rid = call(&q, sizeof q.l, 404, ONCE, &r, &got); ROW(rid == 504 && got == 40 && ((mach_msg_port_descriptor_t *)(r.b + 28))->disposition == MACH_MSG_TYPE_PORT_SEND, "size %u disposition %u", got, ((mach_msg_port_descriptor_t *)(r.b + 28))->disposition);
+}
+
+static void t_full_table(void)
+{
+	union req q; union rep r; unsigned got;
+	char n[32];
+	for (int i = 0; s.ntable < MACHSRV_NAMES; i++) { snprintf(n, sizeof n, "u.fill%d", i); machsrv_add(&s, n, rcv(1)); }
+	row = "402 on an unknown name with a full table"; memset(&q, 0, sizeof q); strcpy(q.c.servicename, "u.overflow");
+	int rid = call(&q, sizeof q.c, 402, ONCE, &r, &got); ROW(rid == 502 && retcode(&r) == MACHSRV_NO_ROOM && look("u.overflow") == MACHSRV_BAD_NAME, "id %d code %d", rid, retcode(&r));
+}
+
 int main(void)
 {
 	if (machsrv_init(&s) || !machsrv_declare(&s, "u.declared")) return 2;
 	mach_port_t a = rcv(1);
 	machsrv_add(&s, "u.active", a);
 	t_no_right();
+	t_sizes_and_layout();
+	t_full_table();
 	if (!bad) puts("ok: the job calls in one process");
 	return bad;
 }

@@ -94,6 +94,17 @@ for A in "${ARCHS[@]}"; do
 	uprobe norightcheck machsrv.c 's/\tif \(!MACH_PORT_VALID\(m->msgh_remote_port\)[^\n]*\n//'
 	uprobe noright403 machsrv.c 's/\tif \((!MACH_PORT_VALID\(m->msgh_remote_port\)[^\n]*)\) return 0;/\tif (id != JOB_REGISTER2 && ($1)) return 0;/'
 	uprobe noright402 machsrv.c 's/\tif \((!MACH_PORT_VALID\(m->msgh_remote_port\)[^\n]*)\) return 0;/\tif (id != JOB_CHECK_IN2 && ($1)) return 0;/'
+	# no probe for the descriptor type: the kernel writes that byte of a port descriptor itself, so a request with another type cannot
+	# pass the layout checks either, and a server that does not test it is not distinguishable (the row above only shows the refusal)
+	uprobe long402 machsrv.c 's/m->msgh_size == sizeof\(struct jq_name\)/m->msgh_size >= sizeof(struct jq_name)/'
+	uprobe long404 machsrv.c 's/m->msgh_size == sizeof\(struct jq_look\)/m->msgh_size >= sizeof(struct jq_look)/'
+	uprobe long403 machsrv.c 's/m->msgh_size == sizeof \*reg/m->msgh_size >= sizeof *reg/'
+	uprobe complex404 machsrv.c 's/sizeof\(struct jq_look\) && !complex/sizeof(struct jq_look)/'
+	uprobe nonul machsrv.c 's/!memchr\(name, 0, MACHSRV_NAME_LEN\)/0/'
+	uprobe fulltable machsrv.c 's/(s->ntable == MACHSRV_NAMES \|\| mach_port_allocate[^\n]*?)MACHSRV_NO_ROOM/$1MACHSRV_BAD_NAME/'
+	uprobe nondr machsrv.c 's/\.ndr = NDR_record, \.code = code/.code = code/'
+	uprobe nondr402 machsrv.c 's/\.ndr = NDR_record \};\n\tjob_send\(s, req, &r, instance/.ndr = { 0 } };\n\tjob_send(s, req, &r, instance/'
+	uprobe instance machsrv.c 's/\tjob_send\(s, req, &r, instance/\tmemset(r.instance, 1, sizeof r.instance);\n\tjob_send(s, req, &r, instance/'
 done
 if [ "${JOB_ONLY:-}" = unit ]; then [ "$fail" = 0 ] || exit 1; echo "machsrv_job (in-process rows only) OK"; exit 0; fi
 echo "== the job calls, served by machsrv"
