@@ -94,6 +94,7 @@ struct iigs_tools {
 	uint64_t heartbeat_tick, tick_origin;
 	uint16_t mouse_clamp[4], absolute_clamp[4]; /* least and greatest X, then of Y */
 	struct { uint16_t x, y, mode; bool down; } mouse; /* as last read */
+	bool events_read_mouse; /* the Event Manager is active */
 };
 
 extern const struct iigs_handler_table iigs_locator_handlers, iigs_misc_handlers, iigs_text_handlers, iigs_loader_handlers;
@@ -137,6 +138,7 @@ void iigs_misc_failure(struct iigs_dispatch *dispatch, const struct iigs_memory 
 void iigs_misc_reset(struct iigs_tools *tools, struct iigs_memory *memory);
 /* For EMStartUp: the limits of the mouse and of absolute devices, and the heartbeat, which runs while the Event Manager is active */
 void iigs_misc_start_events(struct iigs_tools *tools, struct iigs_memory *memory, const uint16_t limits[4]);
+void iigs_misc_stop_events(struct iigs_tools *tools);
 /* A place of the mouse inside its limits, of which there is a least and a greatest one */
 uint16_t iigs_mouse_between(uint16_t place, const uint16_t *limits);
 

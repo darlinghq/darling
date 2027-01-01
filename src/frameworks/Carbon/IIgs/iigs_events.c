@@ -264,6 +264,7 @@ static uint16_t shut_down(struct iigs_invocation *call)
 {
 	if (!managers_of(call)->events.started)
 		return NOT_ACTIVE;
+	iigs_misc_stop_events(managers_of(call)->dispatch->tools);
 	iigs_events_close(managers_of(call));
 	return 0;
 }
