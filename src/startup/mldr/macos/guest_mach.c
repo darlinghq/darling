@@ -1,0 +1,171 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Mach message conversion between guest ABIs and the host's. See guest_mach.h. */
+#include "guest_mach.h"
+#include <string.h>
+
+enum {
+	HDR = 24,          /* mach_msg_header_t is 24 bytes in every ABI */
+	DESC_TYPE_AT = 11, /* the descriptor type byte is at offset 11 in every descriptor of every ABI */
+};
+
+static bool be_of(const struct guest_mach *gm) { return gm->abi == GM_ABI_PPC; }
+static bool wide_of(const struct guest_mach *gm) { return gm->abi == GM_ABI_X86_64; }
+
+static uint32_t rd32(const uint8_t *p, bool be)
+{
+	return be ? (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]
+	          : (uint32_t)p[3] << 24 | (uint32_t)p[2] << 16 | (uint32_t)p[1] << 8 | p[0];
+}
+
+static uint16_t rd16(const uint8_t *p, bool be) { return be ? (uint16_t)(p[0] << 8 | p[1]) : (uint16_t)(p[1] << 8 | p[0]); }
+
+static uint64_t rd64(const uint8_t *p, bool be)
+{
+	uint64_t lo = rd32(p, be), hi = rd32(p + 4, be);
+	return be ? lo << 32 | hi : hi << 32 | lo;
+}
+
+static void wr32(uint8_t *p, uint32_t v, bool be)
+{
+	for (int i = 0; i < 4; i++) p[be ? 3 - i : i] = (uint8_t)(v >> (8 * i));
+}
+
+static void wr16(uint8_t *p, uint16_t v, bool be)
+{
+	p[be ? 1 : 0] = (uint8_t)v;
+	p[be ? 0 : 1] = (uint8_t)(v >> 8);
+}
+
+static void wr64(uint8_t *p, uint64_t v, bool be)
+{
+	wr32(p, (uint32_t)(be ? v >> 32 : v), be);
+	wr32(p + 4, (uint32_t)(be ? v : v >> 32), be);
+}
+
+/* One descriptor with every field of every kind. The guest layouts are mach_msg_*32_t (i386, PPC) and *64_t (x86_64, host);
+ * the flag bytes sit at the same offsets on both byte orders because bitfields fill from the low bit on LE and the high on BE. */
+struct gm_desc {
+	uint8_t type, disp, dealloc, copy;
+	uint16_t gflags;
+	uint32_t name, size; /* size: bytes for OOL memory, count for an OOL port array */
+	uint64_t ctx, addr;
+};
+
+static unsigned desc_size(uint8_t type, bool wide) { return type == MACH_MSG_PORT_DESCRIPTOR || !wide ? 12 : 16; }
+
+static void desc_get(const uint8_t *p, bool wide, bool be, struct gm_desc *d)
+{
+	memset(d, 0, sizeof *d);
+	d->type = p[DESC_TYPE_AT];
+	d->disp = p[10];
+	if (d->type == MACH_MSG_PORT_DESCRIPTOR) {
+		d->name = rd32(p, be);
+	} else if (d->type == MACH_MSG_GUARDED_PORT_DESCRIPTOR) {
+		d->gflags = rd16(p + 8, be);
+		d->ctx = wide ? rd64(p, be) : rd32(p, be);
+		d->name = rd32(p + (wide ? 12 : 4), be);
+	}
+}
+
+static void desc_put(uint8_t *p, bool wide, bool be, const struct gm_desc *d)
+{
+	memset(p, 0, desc_size(d->type, wide));
+	p[DESC_TYPE_AT] = d->type;
+	p[10] = d->disp;
+	if (d->type == MACH_MSG_PORT_DESCRIPTOR) {
+		wr32(p, d->name, be);
+	} else if (d->type == MACH_MSG_GUARDED_PORT_DESCRIPTOR) {
+		wr16(p + 8, d->gflags, be);
+		if (wide) wr64(p, d->ctx, be); else wr32(p, (uint32_t)d->ctx, be);
+		wr32(p + (wide ? 12 : 4), d->name, be);
+	}
+}
+
+static void hdr_copy(uint8_t *dst, bool dbe, const uint8_t *src, bool sbe)
+{
+	for (int i = 0; i < HDR; i += 4) wr32(dst + i, rd32(src + i, sbe), dbe);
+}
+
+kern_return_t guest_mach_send_prepare(const struct guest_mach *gm, const uint8_t *gmsg, uint32_t gsize,
+    uint8_t *hmsg, uint32_t hcap, uint32_t *hsize, struct guest_mach_send *st)
+{
+	const bool be = be_of(gm), wide = wide_of(gm);
+	memset(st, 0, sizeof *st);
+	if (gsize < HDR || (gsize & 3)) return MACH_SEND_MSG_TOO_SMALL;
+	if (hcap < HDR) return MACH_SEND_TOO_LARGE;
+	hdr_copy(hmsg, false, gmsg, be);
+	uint32_t gi = HDR, hi = HDR;
+	if (rd32(gmsg, be) & MACH_MSGH_BITS_COMPLEX) {
+		if (gsize < HDR + 4 || hcap < HDR + 4) return MACH_SEND_MSG_TOO_SMALL;
+		uint32_t n = rd32(gmsg + HDR, be);
+		if (n > GM_MAX_DESC) return MACH_SEND_TOO_LARGE;
+		wr32(hmsg + HDR, n, false);
+		gi = hi = HDR + 4;
+		st->ndesc = n;
+		for (uint32_t i = 0; i < n; i++) {
+			if (gi + 12 > gsize) return MACH_SEND_MSG_TOO_SMALL;
+			uint8_t type = gmsg[gi + DESC_TYPE_AT];
+			if (type != MACH_MSG_PORT_DESCRIPTOR && type != MACH_MSG_GUARDED_PORT_DESCRIPTOR) return MACH_SEND_INVALID_TYPE;
+			if (gi + desc_size(type, wide) > gsize) return MACH_SEND_MSG_TOO_SMALL;
+			if (hi + desc_size(type, true) > hcap) return MACH_SEND_TOO_LARGE;
+			struct gm_desc d;
+			desc_get(gmsg + gi, wide, be, &d);
+			desc_put(hmsg + hi, true, false, &d);
+			gi += desc_size(type, wide);
+			hi += desc_size(type, true);
+		}
+	}
+	if (hi + (gsize - gi) > hcap) return MACH_SEND_TOO_LARGE;
+	memcpy(hmsg + hi, gmsg + gi, gsize - gi);
+	hi += gsize - gi;
+	wr32(hmsg + 4, hi, false);
+	st->gsize = gsize;
+	*hsize = st->hsize = hi;
+	return MACH_MSG_SUCCESS;
+}
+
+kern_return_t guest_mach_recv_convert(const struct guest_mach *gm, uint8_t *hmsg, uint32_t hlen, uint8_t *gmsg,
+    uint32_t gcap, uint32_t *gtotal)
+{
+	const bool be = be_of(gm), wide = wide_of(gm);
+	if (hlen < HDR) return MACH_RCV_INVALID_DATA;
+	uint32_t hsize = rd32(hmsg + 4, false);
+	if (hsize < HDR || hsize > hlen) return MACH_RCV_INVALID_DATA;
+	/* size pass: the guest message is smaller by the descriptor difference */
+	uint32_t hi = HDR, gsz = HDR, n = 0;
+	const bool cplx = rd32(hmsg, false) & MACH_MSGH_BITS_COMPLEX;
+	if (cplx) {
+		if (hsize < HDR + 4) return MACH_RCV_INVALID_DATA;
+		n = rd32(hmsg + HDR, false);
+		hi = gsz = HDR + 4;
+		if (n > GM_MAX_DESC) return MACH_RCV_INVALID_DATA;
+		for (uint32_t i = 0; i < n; i++) {
+			if (hi + 12 > hsize) return MACH_RCV_INVALID_DATA;
+			uint8_t type = hmsg[hi + DESC_TYPE_AT];
+			if (type != MACH_MSG_PORT_DESCRIPTOR && type != MACH_MSG_GUARDED_PORT_DESCRIPTOR) return MACH_RCV_INVALID_TYPE;
+			if (hi + desc_size(type, true) > hsize) return MACH_RCV_INVALID_DATA;
+			hi += desc_size(type, true);
+			gsz += desc_size(type, wide);
+		}
+	}
+	uint32_t total = gsz + (hsize - hi);
+	*gtotal = total;
+	if (total > gcap) return MACH_RCV_TOO_LARGE;
+	hdr_copy(gmsg, be, hmsg, false);
+	hi = gsz = HDR;
+	if (cplx) {
+		wr32(gmsg + HDR, n, be);
+		hi = gsz = HDR + 4;
+		for (uint32_t i = 0; i < n; i++) {
+			struct gm_desc d;
+			desc_get(hmsg + hi, true, false, &d);
+			desc_put(gmsg + gsz, wide, be, &d);
+			hi += desc_size(d.type, true);
+			gsz += desc_size(d.type, wide);
+		}
+	}
+	memcpy(gmsg + gsz, hmsg + hi, hsize - hi);
+	gsz += hsize - hi;
+	wr32(gmsg + 4, gsz, be);
+	return MACH_MSG_SUCCESS;
+}

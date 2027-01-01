@@ -1,0 +1,35 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-only
+# Host-only test of guest_mach.{h,c} at -O2 for the host's architecture and for x86_64 (Rosetta on an arm64 host), then planted
+# defects on a scratch copy of the module; each must turn the test red. Every run is limited to 60 s.
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+. "$HERE/../../../src/startup/mldr/macos/host/host_arch.sh"
+REPO="$(cd "$HERE/../../.." && pwd)"
+OUT="${OUT:-$REPO/build-macos/tests}/guest_mach"; SRC="$REPO/src/startup/mldr/macos"
+mkdir -p "$OUT"
+unit() { # SRC_DIR NAME ARCH: builds the test against that source dir and runs it; output in $OUT/NAME.out
+	clang -arch "$3" -O2 -Wall -Wextra -Werror -I"$1" "$HERE/guest_mach_unit.c" "$1/guest_mach.c" -o "$OUT/$2" || return 99
+	perl -e 'alarm 60; exec @ARGV' "$OUT/$2" > "$OUT/$2.out" 2>&1
+}
+ARCHS="$HOST_ARCH"; [ "$HOST_ARCH" = x86_64 ] || ARCHS="$HOST_ARCH x86_64"
+for a in $ARCHS; do
+	echo "== guest_mach unit ($a, -O2)"
+	unit "$SRC" "unit_$a" "$a" || { echo "FAIL: $a"; cat "$OUT/unit_$a.out"; exit 4; }
+	echo "  $(tail -1 "$OUT/unit_$a.out")"
+done
+probe() { # NAME FILE SED_EXPR: the test must fail against the mutated module
+	local d; d="$(mktemp -d "$OUT/mut_$1.XXXXXX")"; cp "$SRC/guest_mach.c" "$SRC/guest_mach.h" "$d"
+	sed -i '' -e "$3" "$d/$2"
+	cmp -s "$SRC/$2" "$d/$2" && { echo "FAIL: probe $1 changed nothing"; exit 6; }
+	local rc=0; unit "$d" "mt_$1" "$HOST_ARCH" || rc=$?
+	[ "$rc" != 99 ] || { echo "FAIL: probe $1 did not build"; exit 6; }
+	[ "$rc" != 0 ] || { echo "FAIL: probe $1 was not caught"; exit 6; }
+	echo "  ok: probe $1 caught ($(grep -m1 FAIL "$OUT/mt_$1.out" | sed "s|^FAIL [^ ]*/||" | cut -c1-70))"
+}
+echo "== planted defects (each must be caught)"
+probe guarded_order guest_mach.c 's/d->name = rd32(p + (wide ? 12 : 4), be);/d->name = rd32(p + (wide ? 12 : 8), be);/'
+probe flags_order guest_mach.c 's/d->gflags = rd16(p + 8, be);/d->gflags = rd16(p + 8, false);/'
+probe ctx_zero guest_mach.c 's/else wr32(p, (uint32_t)d->ctx, be);/else wr32(p, 0, be);/'
+probe ctx_zero2 guest_mach.c 's/d->ctx = wide ? rd64(p, be) : rd32(p, be);/d->ctx = wide ? rd64(p, be) : rd32(p, be) \& 0xffff;/'
+echo "guest_mach_unit OK"
