@@ -89,6 +89,12 @@ private func noRunningIntent() -> NSError { NSError(domain: "LNContextErrorDomai
 
 @available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
 extension AppIntent {
+    /// Asks for confirmation before the intent does its work.
+    // GUESS: this form was not measured on macOS; it throws what the other forms throw there.
+    public func requestConfirmation() async throws {
+        throw noRunningIntent()
+    }
+
     /// Asks for confirmation with a text.
     @available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, *)
     public func requestConfirmation(conditions: ConfirmationConditions = [],

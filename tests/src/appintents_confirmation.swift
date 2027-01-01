@@ -33,6 +33,12 @@ if FileManager.default.fileExists(atPath: "/Volumes/SystemRoot") {
 	let sem = DispatchSemaphore(value: 0)
 	Task {
 		do {
+			try await Erase().requestConfirmation()
+			check(false, "a request without arguments was confirmed by nobody")
+		} catch {
+			check(isNoRunningIntent(error), "the error of a request without arguments")
+		}
+		do {
 			try await Erase().requestConfirmation(actionName: custom, dialog: "Erase?")
 			check(false, "a request with a dialog was confirmed by nobody")
 		} catch {
