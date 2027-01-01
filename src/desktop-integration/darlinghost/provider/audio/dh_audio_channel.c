@@ -49,6 +49,10 @@ static void publish(struct au *s)
 
 static void space(void *ctx) { struct au *s = ctx; publish(s); dh_bell_ring(s->bell); }
 
+// The ring to ask the engine for. period 0 until the engine can tell the device's period at the client's rate before create; then
+// max(2 * block, 2 * period + block) through dh_aeng_ring_for, with the requested size as the block.
+static uint32_t ring_size(uint32_t requested, uint32_t period) { return period ? dh_aeng_ring_for(requested, period) > requested ? dh_aeng_ring_for(requested, period) : requested : requested; }
+
 static int32_t au_open(dh_chan *ch, const dh_req *q, dh_rsp *r, void **state)
 {
 	const __typeof__(((dha_open *)0)->body) *b = q->body;
@@ -58,6 +62,8 @@ static int32_t au_open(dh_chan *ch, const dh_req *q, dh_rsp *r, void **state)
 	if ((x & ~(uint32_t)DHA_X_SILENT_DEVICE) || (silent && (!(q->conn_flags & DH_TEST) || !(q->provider_mode & DH_MODE_TEST)))) return DH_E_INVAL;
 	if ((st = dh_aeng_check(&d))) return st;
 	off = !silent && ((q->conn_flags & DH_OFFSCREEN) || (q->provider_mode & DH_MODE_OFFSCREEN));
+	d.ring_frames = ring_size(d.ring_frames, 0);
+	if (!dh_aeng_ring_frames(d.ring_frames)) return DH_E_INVAL;
 	ring = dh_aeng_ring_frames(d.ring_frames); fb = dha_frame_bytes(d.channels, d.format);
 	rw = dha_rw_bytes(ring, fb); ro = dha_ro_bytes(off);
 	if ((st = dh_chan_reserve(ch, (uint64_t)rw + ro))) return st;
@@ -100,6 +106,7 @@ static int32_t au_control(dh_chan *ch, void *state, const dh_req *q, dh_rsp *r)
 	if (!frames || frames > s->scratch_frames) return DH_E_INVAL;
 	st = dh_aeng_pull(atomic_load_explicit(&s->e, memory_order_relaxed), s->scratch, frames, &took);
 	publish(s);
+	if (took) dh_bell_ring(s->bell); // room for the writer
 	r->body[1] = took;
 	return st;
 }
