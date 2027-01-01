@@ -21,12 +21,14 @@
 #define _MKPolyline_H_
 
 #import <MapKit/MKMultiPoint.h>
+#import <MapKit/MKOverlay.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
-@interface MKPolyline : MKMultiPoint
+@interface MKPolyline : MKMultiPoint <MKOverlay>
 
 + (instancetype)polylineWithCoordinates:(const CLLocationCoordinate2D *)coords count:(NSUInteger)count;
++ (instancetype)polylineWithPoints:(const MKMapPoint *)points count:(NSUInteger)count;
 
 @end
 

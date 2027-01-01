@@ -1,0 +1,4 @@
+module BookDataStoreShim {
+	header "../include/BookDataStore/BookDataStore.h"
+	export *
+}

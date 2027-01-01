@@ -21,6 +21,9 @@
 #ifndef _LangAnalysis_H_
 #define _LangAnalysis_H_
 
+#include <LangAnalysis/Dictionary.h>
+#include <LangAnalysis/LanguageAnalysis.h>
+
 void* DCMAddFoundRecordToIteratorAM(void);
 void* DCMAddRecord(void);
 void* DCMCloseDictionary(void);

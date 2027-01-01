@@ -6,8 +6,26 @@ These are read by `LaunchCFMApp` when it runs a 68K program. None of them is nee
 |---|---|---|
 | `DARLING_M68K_MODEL` | `68000` to `68040` | the CPU model the program runs on (default 68030) |
 | `DARLING_M68K_ADDRESSING` | `24`, `32` | the addressing mode, over the rule of `classic_addressing.h` |
+| `DARLING_M68K_JIT` | `0`, `1`, `eager` | the engine's JIT for 68K code. Unset, empty or `1`: on, a block is compiled once it has run often enough; `eager`: at its first run; `0`: off. Any other value is reported and `1` is used. Where the system refuses executable memory, that is reported and the program is interpreted. The 68000 and 68010 models and traced programs are always interpreted |
 | `DARLING_M68K_TRACE` | `traps` | the engine names each trap and says how it is served: a cumulative summary every few seconds while the program runs, and at its end, to standard error or to the file `DARLING_M68K_TRACE_OUT` names (appended) |
 | `DARLING_M68K_UNSERVED` | `report` | the untranslated-trap report, below |
+| `DARLING_CLASSIC_IDLE_TRACE` | any | how the program polls, below |
+
+## The polling trace
+
+With `DARLING_CLASSIC_IDLE_TRACE` set, every 5 s (and for the rest when the run returns or the program quits, not after a failed callback) lines that start with `classic-idle:` go to standard
+error: the time they cover, the calls of each polling trap, how often `GetNextEvent` waited (`waited`), was not yet the 8th poll in a row
+(`streak`) or had a reason not to wait, and the program's own time between two traps (`gap-us`). For the count of every trap, set
+`DARLING_M68K_TRACE=traps` as well.
+
+- Reasons overlap: one poll can count under several.
+- With windows of the window system `streak` says that the last activity was under 100 ms ago, and `direct-write` that the screen's memory was not known to be unchanged when the poll would have waited.
+- A poll that would have waited does not when the program worked since the last poll returned (`own-work`): it ran 50,000 or more 68k instructions, or it used 1 ms of CPU time or more and also ran a trap other than those that only ask or convert (`idle=neutral` in `trap-status.tsv`) or switched to PowerPC code. With an engine that does not count instructions, the 1 ms of CPU time alone counts. A poll in a callback, or on another thread, never waits and leaves what the waits go by alone. Nor does it wait when its thread, the polls themselves included, has not yet used a quarter as much CPU time since the last wait as that wait lasted (`after-wait`). `own-us` counts the polls by the CPU time the program used since the last poll returned.
+- With a HIToolbox that lacks `_HIWaitNextEventFor`, no `GetNextEvent` waits.
+- `Button`, `StillDown`, `WaitMouseUp`, `GetMouse` and `GetKeys` wait too, after 100 ms without drawing, an event or a trap that does more than ask, on either screen, and only for an unchanged answer; `EventAvail`, `GetOSEvent`, `OSEventAvail` and `WaitNextEvent` with no sleep do the same when they find no event, and then look again. A loop with several polling calls waits once a round, and `TickCount` never waits. `waited` counts these waits as well; the other reasons are `GetNextEvent`'s, apart from `own-work`, `after-wait` and `direct-write`. They need `_HIWaitForNewEvent`.
+- `event` says that a poll returned an event and reset the streak; it does not explain that poll.
+- Only the main thread is counted, its callbacks included.
+- `gap-us` includes Darling's own work at the engine's event-poll slices and the SANE packs that the engine serves.
 
 ## The untranslated-trap report
 

@@ -98,6 +98,7 @@
 	UIView *_view;
 	CGPoint _location;          /* window coordinates */
 	CGPoint _previousLocation;
+	CGPoint _startLocation;
 }
 
 - (instancetype)_initWithWindow:(UIWindow *)window view:(UIView *)view location:(CGPoint)location
@@ -106,7 +107,7 @@
 	if ((self = [super init])) {
 		_window = window;
 		_view = view;
-		_location = _previousLocation = location;
+		_location = _previousLocation = _startLocation = location;
 		_timestamp = timestamp;
 		_tapCount = tapCount;
 		_phase = UITouchPhaseBegan;
@@ -123,6 +124,7 @@
 }
 
 - (void)_setPhase:(UITouchPhase)phase { _phase = phase; }
+- (CGPoint)_startLocation { return _startLocation; }
 
 - (NSTimeInterval)timestamp { return _timestamp; }
 - (UITouchPhase)phase { return _phase; }

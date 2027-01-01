@@ -42,6 +42,7 @@ set(UIFoundation_sources
         src/NSATSTypesetter.m
         src/NSTextContainer.m
         src/NSLayoutManager.m
+        src/NSGlyphSequence.m
         src/NSTextKit2.m
         src/NSTextElement.m
         src/NSTextLayoutManagerFragments.m
@@ -168,6 +169,7 @@ add_framework(UIFoundation
         objc
         Foundation
         CoreFoundation
+        icucore
         CoreGraphics
         CoreText
         # NSDataAsset reads asset catalogs through CoreUI, which UIFoundation links on macOS
@@ -217,7 +219,7 @@ if (DARLING_PPC)
 		INSTALL_NAME /System/Library/PrivateFrameworks/UIFoundation.framework/Versions/A/UIFoundation
 		COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION}
 		CURRENT_VERSION ${DYLIB_CURRENT_VERSION}
-		LIBRARIES system CoreFoundation objc Foundation CoreGraphics CoreText
+		LIBRARIES system CoreFoundation objc Foundation CoreGraphics CoreText icucore
 		STATIC_LIBGCC)
 	add_dependencies(UIFoundation_ppc uifoundation_ppc_mirror_target uifoundation_appkit_ppc_mirror_target
 		coretext_ppc_mirror_target coregraphics_ppc_mirror_target onyx2d_ppc_mirror_target cf_ppc_mirror

@@ -22,6 +22,7 @@
 
 #include "LSDMachProtocol.h"
 #include <servers/bootstrap.h>
+#include <bootstrap_priv.h>
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
@@ -78,7 +79,8 @@ Boolean lsdMachParse(const mach_msg_header_t* message, CFDictionaryRef* outDicti
 		return false;
 
 	const LSDMachHead* head = (const LSDMachHead*) message;
-	if (head->body.msgh_descriptor_count != 1 || head->port.type != MACH_MSG_PORT_DESCRIPTOR)
+	if (head->body.msgh_descriptor_count != 1 || head->port.type != MACH_MSG_PORT_DESCRIPTOR ||
+			head->port.disposition != MACH_MSG_TYPE_PORT_SEND)
 		return false;
 	uint32_t length = 0;
 	for (int i = 0; i < 4; i++)
@@ -194,7 +196,8 @@ static pthread_once_t g_serviceOnce = PTHREAD_ONCE_INIT;
 static void lookUpService(void)
 {
 	const char* name = getenv(LSD_MACH_SERVICE_NAME_OVERRIDE_ENV);
-	if (bootstrap_look_up(bootstrap_port, name ? name : LSD_MACH_SERVICE_NAME, &g_servicePort) != KERN_SUCCESS)
+	if (bootstrap_look_up2(bootstrap_port, name ? name : LSD_MACH_SERVICE_NAME, &g_servicePort, 0,
+			name ? 0 : BOOTSTRAP_PRIVILEGED_SERVER | BOOTSTRAP_STRICT_LOOKUP) != KERN_SUCCESS)
 		g_servicePort = MACH_PORT_NULL;
 }
 

@@ -112,6 +112,8 @@ typedef NS_OPTIONS(NSUInteger, UIMHScrollPhase) {
 /* Receives what happens to a host window.  Called on the main thread. */
 @protocol UIMHHostWindowClient <NSObject>
 - (void)hostWindow:(UIMHHostWindow *)window didResizeTo:(CGSize)size;
+/* Another part of the content is under the toolbar. */
+- (void)hostWindow:(UIMHHostWindow *)window didChangeTopInset:(CGFloat)inset;
 - (void)hostWindowDidBecomeKey:(UIMHHostWindow *)window;
 - (void)hostWindowDidResignKey:(UIMHHostWindow *)window;
 - (void)hostWindow:(UIMHHostWindow *)window pointerEvent:(UIMHPointerEvent *)event;
@@ -185,6 +187,11 @@ typedef NS_OPTIONS(NSUInteger, UIMHScrollPhase) {
 @property (nonatomic, weak, nullable) id<UIMHHostWindowClient> client;
 @property (nonatomic, copy) NSString *title;
 @property (nonatomic) CGSize contentSize;
+/* The height of what the window shows over the top of its content: the toolbar,
+ * and the title bar where it is part of the content. */
+@property (nonatomic, readonly) CGFloat topInset;
+/* Whether the client shows content scrolled under the toolbar, which has a background then. */
+@property (nonatomic) BOOL contentIsScrolledUnderToolbar;
 @property (nonatomic) CGSize minimumContentSize;
 @property (nonatomic) CGSize maximumContentSize;
 @property (nonatomic, readonly, getter=isKeyWindow) BOOL keyWindow;
@@ -230,7 +237,7 @@ typedef NS_OPTIONS(NSUInteger, UIMHScrollPhase) {
 
 @interface UIMHHostWindow (Controls)
 - (void)setClosable:(BOOL)closable miniaturizable:(BOOL)miniaturizable;
-/* Moves the window with the pointer, from the current mouse event. */
+/* Moves the window with the pointer, from the press that was last sent to the client. */
 - (void)performWindowDrag;
 @end
 

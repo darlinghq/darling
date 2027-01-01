@@ -67,6 +67,20 @@ static int open_fd_count(void)
 	return n - 1;
 }
 
+// pthread_join() returns while the thread it waited for may still be on its way out, and Darling closes a
+// thread's descriptor only there: give the count a moment to come down. A leaked descriptor stays.
+static int settled_fd_count(int expected)
+{
+	int n = open_fd_count();
+
+	for (int i = 0; i < 500 && n > expected; i++)
+	{
+		usleep(10000);
+		n = open_fd_count();
+	}
+	return n;
+}
+
 static volatile int max_fds_seen;
 
 static void note_fds(void)
@@ -156,7 +170,7 @@ static void phase_pthreads(const char *label)
 		pthread_join(th, &ret);
 		CHECK(ret == (void*) (intptr_t) i, "%s: wrong thread result", label);
 	}
-	int after_sequence = open_fd_count();
+	int after_sequence = settled_fd_count(before + SLACK);
 	CHECK(after_sequence <= before + SLACK, "%s: %d descriptors left after 400 sequential threads", label, after_sequence - before);
 
 	// groups of threads alive together
@@ -176,7 +190,7 @@ static void phase_pthreads(const char *label)
 				pthread_join(th[i], NULL);
 		CHECK(max_fds_seen <= before + 40 + SLACK, "%s: %d descriptors for a group of 40 threads", label, max_fds_seen - before);
 	}
-	int after = open_fd_count();
+	int after = settled_fd_count(before + SLACK);
 	printf("%s: descriptors %d before, %d after 720 threads\n", label, before, after);
 	CHECK(after <= before + SLACK, "%s: %d descriptors left behind", label, after - before);
 }

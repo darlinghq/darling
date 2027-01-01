@@ -1,0 +1,4 @@
+module CommunicationsUIShims {
+	header "CommunicationsUIShims.h"
+	export *
+}

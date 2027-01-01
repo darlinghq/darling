@@ -101,7 +101,7 @@
 
 - (NSString *)description
 {
-    return [NSString stringWithFormat:@"CLRegion (identifier:'%@')", _identifier];
+    return [NSString stringWithFormat:@"<CLRegion %@>", _identifier];
 }
 
 + (BOOL)supportsSecureCoding

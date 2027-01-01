@@ -21,16 +21,18 @@
 #define _MKPolygon_H_
 
 #import <MapKit/MKMultiPoint.h>
+#import <MapKit/MKOverlay.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
-@interface MKPolygon : MKMultiPoint
+@interface MKPolygon : MKMultiPoint <MKOverlay>
 {
 @private
     NSArray<MKPolygon *> *_interiorPolygons;
 }
 
 + (instancetype)polygonWithCoordinates:(const CLLocationCoordinate2D *)coords count:(NSUInteger)count;
++ (instancetype)polygonWithPoints:(const MKMapPoint *)points count:(NSUInteger)count;
 + (instancetype)polygonWithCoordinates:(const CLLocationCoordinate2D *)coords
                                  count:(NSUInteger)count
                       interiorPolygons:(nullable NSArray<MKPolygon *> *)interiorPolygons;

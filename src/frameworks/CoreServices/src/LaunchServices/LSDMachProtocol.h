@@ -50,6 +50,8 @@
 //   takes its Apple events. The registration lasts until that port dies.
 // - LSD_OP_AE_LOOKUP: the reply carries a send right on which the found process takes Apple events
 //   (LSD_MACH_MSGID_EVENT messages), whatever transport that process uses.
+// - LSD_OP_AX_CHECKIN: the request carries a send right to the process's accessibility port.
+// - LSD_OP_AX_LOOKUP: the reply carries a send right to that port itself, there is no bridge.
 #ifndef _LSD_MACH_PROTOCOL_H
 #define _LSD_MACH_PROTOCOL_H
 
@@ -91,7 +93,8 @@ LSD_MACH_HIDDEN kern_return_t lsdMachReply(mach_port_t replyPort, mach_msg_id_t 
 LSD_MACH_HIDDEN Boolean lsdMachParse(const mach_msg_header_t* message, CFDictionaryRef* outDictionary,
 	mach_port_t* outPort);
 
-// The send right to launchservicesd's Mach service (looked up once), or MACH_PORT_NULL.
+// The send right to launchservicesd's Mach service (looked up once), or MACH_PORT_NULL. Only the service of the system's
+// launchd is found, not one that a process registered under the same name in its own session.
 LSD_MACH_HIDDEN mach_port_t lsdMachServicePort(void);
 
 // Dictionary helpers for the value types of the protocol

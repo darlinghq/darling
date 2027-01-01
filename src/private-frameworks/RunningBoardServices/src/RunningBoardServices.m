@@ -46,7 +46,7 @@ NSString *const RBSAssertionErrorDomain = @"RBSAssertionErrorDomain";
 
 - (NSString *)description
 {
-	return [NSString stringWithFormat:@"<%@| policy:%@>", [self class], _policy == 1 ? @"AfterApplication" : @"AfterValidation"];
+	return [NSString stringWithFormat:@"<%@: complete after %@>", [self class], _policy == 1 ? @"applying" : @"validating"];
 }
 @end
 

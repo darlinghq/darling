@@ -141,7 +141,12 @@ CALENDARUI_EXPORT @interface CALSoundFile : NSObject @end
 CALENDARUI_EXPORT @interface CALSoundFileManager : NSObject @end
 CALENDARUI_EXPORT @interface CachedMenuElement : NSObject @end
 CALENDARUI_EXPORT @interface CalUIAlarmUtilities : NSObject @end
-CALENDARUI_EXPORT @interface CalUIAutoLayout : NSObject @end
+CALENDARUI_EXPORT @interface CalUIAutoLayout : NSObject
++ (NSLayoutConstraint *)alignView:(NSView *)view toView:(NSView *)otherView withAttribute:(NSLayoutAttribute)attribute;
++ (NSLayoutConstraint *)setHeight:(CGFloat)height forView:(NSView *)view;
++ (NSArray<NSLayoutConstraint *> *)spanWidthOfView:(NSView *)view withView:(NSView *)otherView;
++ (NSArray<NSLayoutConstraint *> *)fillContainerWithView:(NSView *)view;
+@end
 CALENDARUI_EXPORT @interface CalUICalendarColorSwatch : NSObject @end
 CALENDARUI_EXPORT @interface CalUICalendarPickerTouchBarItemController : NSObject @end
 CALENDARUI_EXPORT @interface CalUICandidateTouchBar : NSObject @end
@@ -311,7 +316,13 @@ CALENDARUI_EXPORT @interface CalUIListViewCellBackground : CalUILayerBackedView 
 CALENDARUI_EXPORT @interface CalUIListViewReminderCell : CalUIListViewCell @end
 CALENDARUI_EXPORT @interface CalUIListViewTimedEventCell : CalUIListViewCell @end
 CALENDARUI_EXPORT @interface CalUISuggestionsField : CalUIResizingTextField @end
-CALENDARUI_EXPORT @interface CalUITimeZonePicker : EKUIPopUpButton @end
+CALENDARUI_EXPORT @interface CalUITimeZonePicker : EKUIPopUpButton
+- (instancetype)initForToolbar;
+@end
+
+@interface NSImage (CalendarUI)
++ (NSImage *)calSymbolImageNamed:(NSString *)name;
+@end
 CALENDARUI_EXPORT @interface CalUIViewWithCornerRadius : CalUILayerBackedView @end
 CALENDARUI_EXPORT @interface EKCalendarViewController : EKViewController @end
 CALENDARUI_EXPORT @interface EKEventViewControllerDefaultImpl : EKViewController @end

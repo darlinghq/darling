@@ -19,6 +19,14 @@
 
 #include <Foundation/Foundation.h>
 
+@class PDFPage, PDFView;
+
 @interface PDFViewLayout : NSObject
+{
+    // weak: the layout may outlive its view
+    PDFView *_darlingView;
+}
+
+- (void)_darlingSetPDFView:(PDFView *)view;
 
 @end

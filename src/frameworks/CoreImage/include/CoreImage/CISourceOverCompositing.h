@@ -22,7 +22,8 @@
 
 @class CIColor, CIImage, CIVector;
 
-@interface CISourceOverCompositing : CIFilter {
+@interface CISourceOverCompositing : CIFilter
+{
     CIImage *inputImage;
     CIImage *inputBackgroundImage;
 }

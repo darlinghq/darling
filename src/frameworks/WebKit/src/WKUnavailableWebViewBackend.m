@@ -77,10 +77,13 @@
     if (!last) {
         return nil;
     }
-    return [[WKNavigation alloc] initWithRequest:last.request
+    WKNavigation *navigation = [[WKNavigation alloc] initWithRequest:last.request
                                      contentData:last.contentData
                                         MIMEType:last.contentMIMEType
                                     encodingName:last.contentEncodingName];
+    navigation.fileReadAccessURL = last.fileReadAccessURL;
+    navigation.simulatedResponse = last.simulatedResponse;
+    return navigation;
 }
 
 - (void)evaluateJavaScript:(NSString *)script completionHandler:(void (^)(id, NSError *))completionHandler {

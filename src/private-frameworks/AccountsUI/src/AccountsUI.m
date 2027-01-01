@@ -65,3 +65,31 @@ ACUI_FWD_CLASS(ACUIViewController) ACUI_FWD_CLASS(ACUIAccountDetailsViewControll
 ACUI_FWD_CLASS(ACUIAccountInfoViewController) ACUI_FWD_CLASS(ACUIAccountSetupViewController)
 ACUI_FWD_CLASS(ACUICredentialPromptViewController) ACUI_FWD_CLASS(ACUIWebAuthViewController)
 ACUI_FWD_CLASS(ACUIWebLoginViewController)
+
+static char kACUISetupCancelWillQuitKey;
+static char kACUISetupDataclassFilterKey;
+
+@implementation ACUISetupManagerViewController (Darling)
+- (BOOL)cancelWillQuit
+{
+	return [objc_getAssociatedObject(self, &kACUISetupCancelWillQuitKey) boolValue];
+}
+
+- (void)setCancelWillQuit:(BOOL)cancelWillQuit
+{
+	objc_setAssociatedObject(self, &kACUISetupCancelWillQuitKey,
+		[NSNumber numberWithBool:cancelWillQuit], OBJC_ASSOCIATION_RETAIN);
+}
+
+- (NSArray *)dataclassFilter
+{
+	return objc_getAssociatedObject(self, &kACUISetupDataclassFilterKey);
+}
+
+- (void)setDataclassFilter:(NSArray *)dataclassFilter
+{
+	NSArray *filtered = [dataclassFilter isKindOfClass:[NSArray class]] ? dataclassFilter : nil;
+	objc_setAssociatedObject(self, &kACUISetupDataclassFilterKey,
+		filtered, OBJC_ASSOCIATION_COPY);
+}
+@end

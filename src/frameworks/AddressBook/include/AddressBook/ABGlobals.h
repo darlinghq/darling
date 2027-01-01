@@ -71,7 +71,7 @@ extern NSString *const kABPhoneMainLabel;
 extern NSString *const kABPhoneiPhoneLabel;
 
 // Instant-message constants. macOS exports these from the private AddressBookCore and re-exports them through
-// AddressBook; Darling has no AddressBookCore. The per-service ones are deprecated since 10.7 in favour of kABInstantMessageProperty.
+// AddressBook; in Darling it is the other way round. The per-service ones are deprecated since 10.7 in favour of kABInstantMessageProperty.
 extern NSString *const kABAIMInstantProperty;
 extern NSString *const kABICQInstantProperty;
 extern NSString *const kABJabberInstantProperty;

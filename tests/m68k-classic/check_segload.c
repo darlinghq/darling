@@ -138,7 +138,7 @@ static void teardown(struct sc *s)
 static int setup(struct sc *s, enum classic_model model)
 {
 	struct classic_host h = { &s->e.host, real_map, real_warn };
-	struct classic_segio io = { s, io_at, io_load, io_release };
+	struct classic_segio io = { s, io_at, NULL, io_load, io_release };
 
 	memset(s, 0, sizeof *s);
 	s->e.host.next = 0x00800000u;
@@ -283,6 +283,73 @@ static void curjtoffset_is_read(struct sc *s)
 		&& strstr(s->err.message, "not a jump table entry") && s->loads == 0);
 }
 
+/* The address of the loader's _LoadSeg routine, which a program that patches the trap jumps to */
+static uint32_t loadseg_routine(struct sc *s)
+{
+	uint32_t i;
+
+	for (i = 0; i < s->e.img.nstubs; i++)
+		if (s->e.img.stubs[i].name != NULL && !strcmp(s->e.img.stubs[i].name, "LoadSeg"))
+			return classic_stub_address(&s->e.img, i);
+	return 0;
+}
+
+/* A patch that hands on to the original routine: the stack as the entry of segment 3 leaves it, and a jump */
+static void loadseg_patch_tail_jump(struct sc *s)
+{
+	uint32_t a = APP(s), done = a + 22, old = loadseg_routine(s), ret = entry(s, E_SEG3A) + 8;
+
+	eng_start(s, a, 0);
+	PUT(s, a, 0x4879, HI(done), LO(done), 0x3F3C, 3, 0x4879, HI(ret), LO(ret), 0x4EF9, HI(old), LO(old),
+		0x23C0, HI(CELL(s, 0)), LO(CELL(s, 0)), RTS);
+	run(s);
+	CHECK("with the entry's return address the routine is entered through the entry", old != 0 && returned(s) && regs_kept(s)
+		&& rd32(s, CELL(s, 0)) == 3 && entry_jumps_to(s, E_SEG3A, s->seg_at[3] + 4));
+}
+
+/* A patch that wants control back: its own return address, 6 bytes after the instruction to go on with */
+static void loadseg_patch_own_return(struct sc *s)
+{
+	uint32_t a = APP(s), x = a + 16, done = x + 6, old = loadseg_routine(s);
+
+	eng_start(s, a, 0);
+	PUT(s, a, 0x3F3C, 3, 0x4879, HI(x + 6), LO(x + 6), 0x4EF9, HI(old), LO(old), 0x4EF9, HI(done), LO(done),
+		MOVEQ(9, 0), 0x23C0, HI(CELL(s, 0)), LO(CELL(s, 0)), RTS);
+	run(s);
+	CHECK("the patch goes on at its return address less 6, with the segment loaded", returned(s) && regs_kept(s)
+		&& rd32(s, CELL(s, 0)) == 9 && s->loads == 1 && entry_jumps_to(s, E_SEG3A, s->seg_at[3] + 4)
+		&& entry_jumps_to(s, E_SEG3B, s->seg_at[3] + 4 + 4));
+}
+
+/* A patch that calls the original by JSR abs.L: the return address less 6 is the JSR, which runs again, and the second time the stack
+   no longer holds a segment number. The run ends, with a message. */
+static void loadseg_patch_jsr(struct sc *s)
+{
+	uint32_t a = APP(s), old = loadseg_routine(s);
+
+	eng_start(s, a, 0);
+	PUT(s, a, 0x3F3C, 3, 0x4EB9, HI(old), LO(old), RTS);
+	run(s);
+	CHECK("a JSR to the original runs again and the loader then refuses", s->last == CLASSIC_NATIVE_FAILED && !returned(s)
+		&& s->loads == 1);
+}
+
+/* Return addresses with nothing to continue at: below 6, odd, and outside the program's memory */
+static void loadseg_bad_return(struct sc *s)
+{
+	static const uint32_t bad[] = { 0, 4, 0x00200001u, 0xFFFF0000u };
+	uint32_t a = APP(s), old = loadseg_routine(s);
+	unsigned i;
+
+	for (i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+		eng_start(s, a, 0);
+		PUT(s, a, 0x3F3C, 3, 0x4879, HI(bad[i]), LO(bad[i]), 0x4EF9, HI(old), LO(old));
+		run(s);
+		CHECK("a return address that cannot be continued at is refused before anything is loaded",
+			s->last == CLASSIC_NATIVE_FAILED && s->loads == 0 && strstr(s->err.message, "nothing to continue at"));
+	}
+}
+
 /* ---- UnloadSeg ---- */
 
 /* UnloadSeg puts all of the segment's entries back as the linker made them, the segment is released, and the next call loads it
@@ -308,8 +375,15 @@ static void unloadseg_edges(struct sc *s)
 	unload_from_app(s, entry(s, E_SEG1) + 2);
 	CHECK("UnloadSeg of a segment that is not loaded is a no-op", returned(s) && regs_kept(s) && s->releases == 0 && entry_is_unloaded(s, E_SEG1));
 	unload_from_app(s, APP(s));
-	CHECK("UnloadSeg of an address outside the jump table is refused, saying so", s->last == CLASSIC_NATIVE_FAILED
-		&& s->err.status == CLASSIC_ERR_RESOURCE && strstr(s->err.message, "not a jump table entry"));
+	CHECK("UnloadSeg of an address outside the jump table returns and unloads nothing", returned(s) && regs_kept(s) && s->releases == 0);
+	call_entry(s, E_SEG3A);
+	unload_from_app(s, entry(s, E_SEG3A) + 4);
+	CHECK("so does an address inside an entry that is not the routine's", returned(s) && regs_kept(s) && s->releases == 0
+		&& entry_jumps_to(s, E_SEG3A, s->seg_at[3] + 4));
+	unload_from_app(s, 0);
+	CHECK("and a NULL address", returned(s) && regs_kept(s) && s->releases == 0);
+	unload_from_app(s, 1);
+	CHECK("and an address below 2, whose entry would lie below 0", returned(s) && regs_kept(s) && s->releases == 0);
 }
 
 /* UnloadSeg of the address of a routine in a loaded segment's code, not of its jump table entry (what a routine gets for another
@@ -444,6 +518,27 @@ static void getappparms(struct sc *s)
 	CHECK("the Finder information is in the image's own page", classic_image_at(&s->e.img, block, 4) != NULL);
 }
 
+/* The documents the application is opened with are in the Finder information as AppFile records (Inside Macintosh: Files, "Finder
+   Information"): the message appOpen, the count, then per file the volume, type, version and the name, padded to an even length. */
+static void app_files_list(struct sc *s)
+{
+	struct classic_app_file files[2] = { { 0, 0x54455854u, 1, { 5, 'a', '.', 't', 'x', 't' } }, { 0, 0, 0, { 2, 'b', 'c' } } };
+	struct classic_app_file many[CLASSIC_MAX_APP_FILES + 1] = { 0 };
+	struct classic_app_file longname = { 0, 0, 0, { 64 } };
+	uint32_t block;
+
+	CHECK("two documents are accepted", classic_segload_set_files(&s->sl, files, 2, &s->err) == CLASSIC_OK);
+	block = rd32(s, rd32(s, 0x0AEC));
+	CHECK("the message is appOpen and the count is 2", rd16(s, block) == 0 && rd16(s, block + 2) == 2);
+	CHECK("the first record has the volume, type, version and name", rd16(s, block + 4) == 0 && rd32(s, block + 6) == 0x54455854u
+		&& rd16(s, block + 10) == 1 && rd16(s, block + 12) == 0x0561u && !memcmp(at(s, block + 14, 4), ".txt", 4));
+	CHECK("the second record follows the first, whose 6-byte name needs no padding", rd16(s, block + 18) == 0 && rd32(s, block + 20) == 0
+		&& rd16(s, block + 24) == 0 && rd16(s, block + 26) == 0x0262u);
+	CHECK("more documents than the page holds are refused", classic_segload_set_files(&s->sl, many, CLASSIC_MAX_APP_FILES + 1, &s->err) == CLASSIC_ERR_ARG);
+	CHECK("a name over 63 characters is refused", classic_segload_set_files(&s->sl, &longname, 1, &s->err) == CLASSIC_ERR_ARG);
+	CHECK("a refusal leaves the list as it was", rd16(s, block + 2) == 2);
+}
+
 /* The application can write CurApName: a length over the 33 characters the global holds is cut, never read past it. */
 static void getappparms_clamps_the_name(struct sc *s)
 {
@@ -463,6 +558,25 @@ static void exit_to_shell(struct sc *s)
 	run(s);
 	CHECK("ExitToShell ends the run with the exit result", s->last == CLASSIC_NATIVE_EXIT && !returned(s));
 	CHECK("no instruction of the application ran after it", reg32(s, R_D(0)) == s->e.init_d[0]);
+}
+
+/* SysError takes its code in D0 and ends the program. */
+static void sys_error(struct sc *s)
+{
+	uint8_t *text = at(s, NAME_BUF(s), 16);
+
+	memcpy(text, "\013Range Check", 12);
+	eng_start(s, APP(s), 0);
+	PUT(s, APP(s), 0x303C, 0x0019, 0xA9C9, 0x2E3C, 0x0000, 0x0001, RTS);  /* move.w #25,d0; _SysError; move.l #1,d7; rts */
+	run(s);
+	CHECK("SysError ends the program", s->last == CLASSIC_NATIVE_FAILED && !returned(s));
+	CHECK("... and the report names the code in D0", strstr(s->err.message, "system error 25") != NULL);
+
+	eng_start(s, APP(s), 0);
+	PUT(s, APP(s), 0x2F3C, HI(NAME_BUF(s)), LO(NAME_BUF(s)), 0x303C, 0xFE15, 0xA9C9, RTS);  /* move.l #text,-(sp); SysError(-491) */
+	run(s);
+	CHECK("SysError(strUserBreak) ends the program", s->last == CLASSIC_NATIVE_FAILED);
+	CHECK("... and the report repeats the message", strstr(s->err.message, "system error -491 (SysError): Range Check") != NULL);
 }
 
 static void hwpriv_call(struct sc *s, uint32_t selector)
@@ -569,9 +683,10 @@ static void hw_priv_refuses(struct sc *s)
 
 static void (*const scenarios[])(struct sc *) = {
 	loadseg_through_jump_table, loadseg_each_segment, curjtoffset_is_read,
+	loadseg_patch_tail_jump, loadseg_patch_own_return, loadseg_patch_jsr, loadseg_bad_return,
 	unloadseg_restores, unloadseg_edges, unloadseg_code_address, unloadseg_atomic, unloadseg_from_inside,
 	refuse_cfm68k, refuse_far_short, refuse_missing, refuse_offset, refuse_two_entries_atomic, refuse_keeps_loaded_segment,
-	getappparms, getappparms_clamps_the_name, exit_to_shell, hw_priv, init_util, host_owned_writes, queues, hw_priv_refuses, more_segments_than_entries,
+	getappparms, app_files_list, getappparms_clamps_the_name, exit_to_shell, sys_error, hw_priv, init_util, host_owned_writes, queues, hw_priv_refuses, more_segments_than_entries,
 };
 
 /* ---- far-model (0xFFFF) multi-segment fixture and bounds/relocation tests ---- */
@@ -613,7 +728,7 @@ static void put_jt_far(uint8_t *e, int16_t seg, uint32_t off)
 static void far_setup(struct sc *s, enum classic_model model)
 {
 	struct classic_host h = { &s->e.host, real_map, real_warn };
-	struct classic_segio io = { s, io_at, io_load, io_release };
+	struct classic_segio io = { s, io_at, NULL, io_load, io_release };
 	uint8_t *code0_buf = s->f.code0;
 	uint32_t i;
 

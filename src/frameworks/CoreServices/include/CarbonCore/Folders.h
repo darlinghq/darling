@@ -101,6 +101,117 @@ OSErr DetermineIfPathIsEnclosedByFolder(FSVolumeRefNum domain, OSType folderType
 // (in the 64-bit CarbonCore as well, although the header of Apple hides it there)
 OSErr FindFolder(FSVolumeRefNum volume, OSType folderType, Boolean createFolder, FSVolumeRefNum* foundVolume, SInt32* foundDirectory);
 
+#if !__LP64__
+typedef OSStatus (*FolderManagerNotificationProcPtr)(OSType message, void* arg, void* userRefCon);
+typedef FolderManagerNotificationProcPtr FolderManagerNotificationUPP;
+FolderManagerNotificationUPP NewFolderManagerNotificationUPP(FolderManagerNotificationProcPtr userRoutine);
+void DisposeFolderManagerNotificationUPP(FolderManagerNotificationUPP userUPP);
+OSStatus InvokeFolderManagerNotificationUPP(OSType message, void* arg, void* userRefCon, FolderManagerNotificationUPP userUPP);
+
+
+typedef OSType FolderType;
+typedef OSType FolderClass;
+typedef OSType FolderLocation;
+typedef UInt32 FolderDescFlags;
+typedef UInt32 RoutingFlags;
+
+enum {
+	kCreateFolderAtBoot = 0x0002,
+	kFolderCreatedInvisible = 0x0004,
+	kFolderCreatedNameLocked = 0x0008,
+	kFolderCreatedAdminPrivs = 0x0010,
+	kFolderInUserFolder = 0x0020,
+	kFolderTrackedByAlias = 0x0040,
+	kFolderInRemoteUserFolderIfAvailable = 0x0080,
+	kFolderNeverMatchedInIdentifyFolder = 0x0100,
+	kFolderMustStayOnSameVolume = 0x0200,
+	kFolderManagerFolderInMacOS9FolderIfMacOSXIsInstalledMask = 0x0400,
+	kFolderManagerNotCreatedOnRemoteVolumesMask = 0x0800,
+	kFolderManagerNewlyCreatedFolderShouldHaveDotLocalizedCreatedWithinMask = 0x1000,
+	kFolderInLocalOrRemoteUserFolder = kFolderInUserFolder | kFolderInRemoteUserFolderIfAvailable
+};
+
+enum {
+	kRelativeFolder = 0x72656c66, kRedirectedRelativeFolder = 0x7272656c, kSpecialFolder = 0x73706366,
+	kBlessedFolder = 0x626c7366, kRootFolder = 0x726f7466, kCurrentUserFolderLocation = 0x63757366
+};
+enum {
+	kFindFolderRedirectionFlagUseDistinctUserFoldersBit = 0,
+	kFindFolderRedirectionFlagUseGivenVRefAndDirIDAsUserFolderBit = 1,
+	kFindFolderRedirectionFlagsUseGivenVRefNumAndDirIDAsRemoteUserFolderBit = 2,
+	kFolderManagerUserRedirectionGlobalsCurrentVersion = 1
+};
+enum {
+	kFindFolderExtendedFlagsDoNotFollowAliasesBit = 0,
+	kFindFolderExtendedFlagsDoNotUseUserFolderBit = 1,
+	kFindFolderExtendedFlagsUseOtherUserRecord = 0x01000000
+};
+enum {
+	kFolderManagerNotificationMessageUserLogIn = 0x6c6f672b,
+	kFolderManagerNotificationMessagePreUserLogIn = 0x6c6f676a,
+	kFolderManagerNotificationMessageUserLogOut = 0x6c6f672d,
+	kFolderManagerNotificationMessagePostUserLogOut = 0x6c6f6770,
+	kFolderManagerNotificationDiscardCachedData = 0x64636865,
+	kFolderManagerNotificationMessageLoginStartup = 0x73747570,
+	kDoNotRemoveWhenCurrentApplicationQuitsBit = 0,
+	kDoNotRemoveWheCurrentApplicationQuitsBit = kDoNotRemoveWhenCurrentApplicationQuitsBit,
+	kStopIfAnyNotificationProcReturnsErrorBit = 31
+};
+
+#pragma pack(push, 2)
+typedef struct FolderDesc {
+	Size descSize;
+	FolderType foldType;
+	FolderDescFlags flags;
+	FolderClass foldClass;
+	FolderType foldLocation;
+	OSType badgeSignature;
+	OSType badgeType;
+	UInt32 reserved;
+	StrFileName name;
+} FolderDesc, *FolderDescPtr;
+
+typedef struct FolderRouting {
+	Size descSize;
+	OSType fileType;
+	FolderType routeFromFolder;
+	FolderType routeToFolder;
+	RoutingFlags flags;
+} FolderRouting, *FolderRoutingPtr;
+
+typedef struct FindFolderUserRedirectionGlobals {
+	UInt32 version, flags;
+	Str31 userName;
+	short userNameScript;
+	short currentUserFolderVRefNum;
+	long currentUserFolderDirID;
+	short remoteUserFolderVRefNum;
+	long remoteUserFolderDirID;
+} FindFolderUserRedirectionGlobals, *FindFolderUserRedirectionGlobalsPtr;
+#pragma pack(pop)
+
+OSErr FindFolderExtended(short vRefNum, OSType folderType, Boolean createFolder, UInt32 flags, void* data, short* foundVRefNum, long* foundDirID);
+OSErr ReleaseFolder(short vRefNum, OSType folderType);
+OSErr FSFindFolderExtended(short vRefNum, OSType folderType, Boolean createFolder, UInt32 flags, void* data, FSRef* foundRef);
+OSErr AddFolderDescriptor(FolderType foldType, FolderDescFlags flags, FolderClass foldClass, FolderLocation foldLocation, OSType badgeSignature, OSType badgeType, ConstStrFileNameParam name, Boolean replaceFlag);
+OSErr GetFolderDescriptor(FolderType foldType, Size descSize, FolderDesc* foldDesc);
+OSErr GetFolderTypes(UInt32 requestedTypeCount, UInt32* totalTypeCount, FolderType* theTypes);
+OSErr RemoveFolderDescriptor(FolderType foldType);
+OSErr AddFolderRouting(OSType fileType, FolderType routeFromFolder, FolderType routeToFolder, RoutingFlags flags, Boolean replaceFlag);
+OSErr RemoveFolderRouting(OSType fileType, FolderType routeFromFolder);
+OSErr FindFolderRouting(OSType fileType, FolderType routeFromFolder, FolderType* routeToFolder, RoutingFlags* flags);
+OSErr GetFolderRoutings(UInt32 requestedRoutingCount, UInt32* totalRoutingCount, Size routingSize, FolderRouting* theRoutings);
+OSErr InvalidateFolderDescriptorCache(short vRefNum, long dirID);
+OSErr IdentifyFolder(short vRefNum, long dirID, FolderType* foldType);
+OSErr FolderManagerRegisterNotificationProc(FolderManagerNotificationUPP notificationProc, void* refCon, UInt32 options);
+OSErr FolderManagerUnregisterNotificationProc(FolderManagerNotificationUPP notificationProc, void* refCon);
+OSStatus FolderManagerRegisterCallNotificationProcs(OSType message, void* arg, UInt32 options);
+
+OSErr GetFolderName(short vRefNum, OSType foldType, short* foundVRefNum, StrFileName name);
+OSErr FSpDetermineIfSpecIsEnclosedByFolder(short domainOrVRefNum, OSType folderType, const FSSpec* inSpec, Boolean* outResult);
+#endif
+OSErr FSDetermineIfRefIsEnclosedByFolder(short domainOrVRefNum, OSType folderType, const FSRef* inRef, Boolean* outResult);
+
 #ifdef __cplusplus
 }
 #endif

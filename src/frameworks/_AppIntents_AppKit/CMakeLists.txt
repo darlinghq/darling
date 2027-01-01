@@ -12,6 +12,8 @@ if (TARGET swiftAppIntents AND TARGET swiftAppKit)
 		FRAMEWORK
 		SOURCES
 			src/NSView.swift
+			src/Annotations.swift
+			src/Image.swift
 		MODULES
 			AppIntents
 			AppKit

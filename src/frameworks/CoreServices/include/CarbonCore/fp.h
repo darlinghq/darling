@@ -36,6 +36,15 @@ void x80told(const extended80* x80, long double* x);
 
 // The constant pi: the closest number to the ratio of a circle's circumference to its diameter in double_t.
 extern const double_t pi;
+#if !__LP64__
+#if defined(__GNUC__) && !defined(__clang__)
+// GCC reserves scalbl for its long-double builtin.
+double __darling_scalbl(double x, double n) __asm__("_scalbl");
+#define scalbl __darling_scalbl
+#else
+double scalbl(double x, double n);
+#endif
+#endif
 
 // The relation of two numbers, as relation and relationl return it. A NaN on either side makes it UNORDERED.
 typedef short relop;

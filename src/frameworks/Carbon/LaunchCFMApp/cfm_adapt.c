@@ -65,7 +65,8 @@ static const char *adapt(const struct cfm_bridge_env *env, unsigned index, const
 		return refuse(a, "this environment has no thunk pool, no way to call code or no host");
 	if (group == NULL || !cfm_lookup_in_group(env->host, group, a->routine.name, &function))
 		return refuse(a, "the Mach-O function cannot be found");
-	if (vector == 0 || cfm_upp_is_thunk(env->upp, vector)  /* NULL, or a UPP that NewRoutineDescriptor made */
+	if (a->flags == CFM_ADAPT_STORE_ADDRESS || vector == 0
+		|| cfm_upp_is_thunk(env->upp, vector)  /* NULL, or a UPP that NewRoutineDescriptor made */
 		|| (a->flags == CFM_ADAPT_SIGNAL_VALUES && (vector == 1 || vector == 0xFFFFFFFFu)))
 		thunk = vector;
 	else if ((descriptor = env->guest(env->ctx, vector, 24)) != NULL && (inner = cfm_upp_static_descriptor_vector(descriptor)) != 0

@@ -28,6 +28,7 @@ extern "C" {
 #endif
 
 #ifndef __LP64__
+#include <ColorSyncLegacy/CMApplication.h>
 
 #pragma pack(push, 2)
 
@@ -66,21 +67,6 @@ struct CMYColor { SmallFract cyan; SmallFract magenta; SmallFract yellow; };
 typedef struct CMYColor CMYColor;
 struct CMYKColor { UInt16 cyan; UInt16 magenta; UInt16 yellow; UInt16 black; };
 typedef struct CMYKColor CMYKColor;
-struct CMGrayColor { UInt16 gray; };
-typedef struct CMGrayColor CMGrayColor;
-
-// A colour in one of the colour models; RGB is the one of the colour picker
-union CMColor {
-	RGBColor rgb;
-	HSVColor hsv;
-	HSLColor hsl;
-	CMYKColor cmyk;
-	CMYColor cmy;
-	CMGrayColor gray;
-	UInt8 multichannel[8];
-};
-typedef union CMColor CMColor;
-
 struct NPMColor {
 	CMProfileRef profile;
 	CMColor color;
@@ -134,8 +120,15 @@ struct PMColor {
 };
 typedef struct PMColor PMColor;
 typedef PMColor* PMColorPtr;
-typedef void (*ColorChangedProcPtr)(SInt32 userData, PMColor* newColor);
+typedef void (*ColorChangedProcPtr)(long userData, PMColor* newColor);
 typedef ColorChangedProcPtr ColorChangedUPP;
+ColorChangedUPP NewColorChangedUPP(ColorChangedProcPtr userRoutine);
+UserEventUPP NewUserEventUPP(UserEventProcPtr userRoutine);
+void DisposeColorChangedUPP(ColorChangedUPP userUPP);
+void DisposeUserEventUPP(UserEventUPP userUPP);
+void InvokeColorChangedUPP(long userData, PMColor* newColor, ColorChangedUPP userUPP);
+Boolean InvokeUserEventUPP(EventRecord* event, UserEventUPP userUPP);
+
 struct ColorPickerInfo {
 	PMColor theColor;
 	CMProfileHandle dstProfile;

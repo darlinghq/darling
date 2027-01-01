@@ -1,0 +1,4 @@
+module AppleMediaServicesUIShims {
+	header "AppleMediaServicesUIShims.h"
+	export *
+}

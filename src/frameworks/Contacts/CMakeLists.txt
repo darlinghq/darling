@@ -199,6 +199,11 @@ add_framework(Contacts
         src/CNContactChangesFetcher.m
         src/CNContactChangesNotifier.m
         src/CNContact.m
+        src/CNContact+Predicates.m
+        src/CNContactDatabase.m
+        src/CNFetchRequest.m
+        src/CNVCardReading.m
+        src/CNVCardWriting.m
         src/CNPermissivePolicy.m
         src/CNFromABCDConversions.m
         src/CNCDCustomPropertyValueFetcher.m

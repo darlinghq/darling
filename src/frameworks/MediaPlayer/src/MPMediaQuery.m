@@ -51,7 +51,7 @@ static BOOL sameOrEqual(id a, id b) {
 + (MPMediaPropertyPredicate *) predicateWithValue: (id) value forProperty: (NSString *) property comparisonType: (MPMediaPredicateComparison) comparisonType {
     // A filter also accepts these properties of playlists.
     if (![MPMediaItem canFilterByProperty: property] && ![@[ @"playlistPersistentID", @"name", @"playlistAttributes" ] containsObject: property ?: @""])
-        [NSException raise: NSInvalidArgumentException format: @"MPMediaPropertyPredicate cannot filter using the %@ property.", property];
+        [NSException raise: NSInvalidArgumentException format: @"No filter exists for the media property %@", property];
     MPMediaPropertyPredicate *predicate = [[[self alloc] init] autorelease];
     predicate->_value = [value copy];
     predicate->_property = [property copy];

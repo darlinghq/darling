@@ -89,6 +89,18 @@ int main(void)
 	CHECK(FSMakeFSSpec(info.volume, (SInt32) info.nodeID, name, &spec) == noErr);
 	unlink(path);
 
+	// a byte order mark at the start of such a name is part of it
+	snprintf(path, sizeof(path), "%s/\357\273\277\346\227\245", dir);
+	close(open(path, O_CREAT | O_WRONLY, 0644));
+	CHECK(FSMakeFSSpec(info.volume, (SInt32) info.nodeID, (const unsigned char*) "\006\357\273\277\346\227\245", &spec) == noErr);
+	unlink(path);
+
+	// the copyright sign as the only byte above ASCII, which CFString's UTF-8 decoder lets through
+	snprintf(path, sizeof(path), "%s/\302\251", dir);
+	close(open(path, O_CREAT | O_WRONLY, 0644));
+	CHECK(FSMakeFSSpec(info.volume, (SInt32) info.nodeID, (const unsigned char*) "\001\251", &spec) == noErr);
+	unlink(path);
+
 	// a created name lands on disk in UTF-8
 	CHECK(HCreate(info.volume, (SInt32) info.nodeID, (const unsigned char*) "\005caf\216!", 'ttxt', 'TEXT') == noErr);
 	snprintf(path, sizeof(path), "%s/caf\303\251!", dir);

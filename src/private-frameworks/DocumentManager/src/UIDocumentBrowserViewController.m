@@ -258,7 +258,8 @@ static NSArray<NSString *> *extensionsForTypes(NSArray<UTType *> *types)
           completionHandler:(void (^)(NSURL *, NSError *))completion
 {
 	NSString *extension = [documentURL pathExtension];
-	NSString *name = [proposedName stringByReplacingOccurrencesOfString:@"/" withString:@":"];
+	NSString *name = [proposedName stringByReplacingOccurrencesOfString:@"/" withString:@":"
+		options:NSLiteralSearch range:NSMakeRange(0, [proposedName length])];
 	if ([name length] == 0) {
 		completion(nil, [NSError errorWithDomain:UIDocumentBrowserErrorDomain code:UIDocumentBrowserErrorGeneric
 		                                userInfo:nil]);

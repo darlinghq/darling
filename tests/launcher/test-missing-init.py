@@ -90,6 +90,12 @@ static enum launcher_socket_wait launcherWaitForServerSocket(const char *path, p
 }
 static int server_exit_reports;
 static void reportServerExit(const char *when, int status) { (void)when; (void)status; ++server_exit_reports; }
+static int g_startupPipe = -1;
+static int launchd_exited;
+static bool reportLaunchdExit(void) {
+    if (launchd_exited) fputs("launchd was killed\n", stderr);
+    return launchd_exited;
+}
 static int startLock;
 static int prefixLock;
 static void unlockContainerStart(int fd) { (void)fd; }
@@ -176,6 +182,10 @@ int main(void) {
     failed += check_elsewhere();
     g_mode = 0;
     failed += check_wait("server-exited-before-socket", LAUNCHER_SOCKET_SERVER_EXITED, 1, "darling shutdown");
+    // darlingserver stopped because launchd did: only launchd is named
+    launchd_exited = 1;
+    failed += check_wait("launchd-exited", LAUNCHER_SOCKET_SERVER_EXITED, 0, "launchd was killed");
+    launchd_exited = 0;
     failed += check_wait("socket-timed-out", LAUNCHER_SOCKET_TIMED_OUT, 0, "Timed out waiting for shellspawn");
     failed += check_wait("server-wait-failed", LAUNCHER_SOCKET_WAIT_FAILED, 0, "Cannot wait for darlingserver");
     failed += check_wait("socket-ready", LAUNCHER_SOCKET_READY, 0, NULL);

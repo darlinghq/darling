@@ -19,6 +19,7 @@
 
 #import <AVFoundation/AVCaptureScreenInput.h>
 #import "screen/DarlingScreenCaptureBackend.h"
+#import "DarlingCaptureGraph.h"
 #import <darling-stub-forwarding.h>
 #import <objc/runtime.h>
 
@@ -89,7 +90,7 @@ static char kDarlingScreenInputStateKey;
 		STATE(self)->_capturesCursor = YES;
 		STATE(self)->_capturesMouseClicks = NO;
 		STATE(self)->_removesDuplicateFrames = NO;
-		objc_setAssociatedObject(self, &kDarlingCameraPortsKey,
+		objc_setAssociatedObject(self, &kDarlingCapturePortsKey,
 			[NSArray arrayWithObject: [AVCaptureInputPort darling_videoPortForScreenInput: self]],
 			OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 	}

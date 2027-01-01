@@ -35,7 +35,7 @@
 {
     // GUESS: the exception; the initialiser has no public documentation.
     if (containerIdentifier == nil || containerIdentifier.length == 0)
-        CKRaiseInvalid(@"CKException", @"containerIdentifier can not be nil or empty");
+        CKRaiseInvalid(@"CKException", @"A container ID needs an identifier");
     if ((self = [super init])) {
         _containerIdentifier = [containerIdentifier copy];
         _environment = environment;

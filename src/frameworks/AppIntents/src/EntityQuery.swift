@@ -121,3 +121,22 @@ extension EntityQuery {
         return representations
     }
 }
+
+/// A query that can enumerate all entities of its type.
+@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+public protocol EnumerableEntityQuery: EntityQuery {
+    /// Returns every entity of the query's type.
+    func allEntities() async throws -> Result
+
+    /// Optional description for the automatically generated Find intent.
+    static var findIntentDescription: IntentDescription? { get }
+}
+
+@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+extension EnumerableEntityQuery {
+    /// Returns all entities as suggestions by default.
+    public func suggestedEntities() async throws -> Result { try await allEntities() }
+
+    // GUESS: nil when no custom Find intent description is supplied.
+    public static var findIntentDescription: IntentDescription? { nil }
+}

@@ -25,6 +25,7 @@
 #include <HIToolbox/CarbonEventsCore.h>
 #include "HIToolboxInternal.h"
 #include "HIToolboxPrivate.h"
+#include <CarbonCore/MixedModeCallable.h>
 #include <CarbonCore/MacErrors.h>
 
 #include <stdlib.h>
@@ -172,7 +173,9 @@ static OSStatus postEvent(EventQueueRef queue, EventRef event, int list, bool co
 			queue->head[list] = event;
 		queue->tail[list] = event;
 	}
+	_HINoteUserEvent(event);
 	queue->count++;
+	atomic_fetch_add(&queue->posted, 1);
 	pthread_mutex_unlock(&queue->lock);
 
 	if (wake)
@@ -412,4 +415,10 @@ void DisposeEventComparatorUPP(EventComparatorUPP userUPP)
 void _HIDiscardQueuedEvents(EventQueueRef queue)
 {
 	_HIFlushEventsMatching(queue, NULL, NULL, NULL);
+}
+
+
+Boolean InvokeEventComparatorUPP(EventRef inEvent, void* inCompareData, EventComparatorUPP userUPP)
+{
+	return userUPP && _MixedModeCallableProc(userUPP)(inEvent, inCompareData);
 }

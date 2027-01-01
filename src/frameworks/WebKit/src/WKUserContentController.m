@@ -18,123 +18,146 @@
 */
 
 #import <WebKit/WKUserContentController.h>
+#import <WebKit/WKContentRuleList.h>
 #import "WKWebViewBackend.h"
-#import "WKStubForwarding.h"
-
-// The new implementation is 64-bit only, like WebKit2 on macOS; the 32-bit slice keeps the stub.
-#if __LP64__
-
-@implementation WKUserContentController {
-    NSMutableArray<WKUserScript *> *_userScripts;
-    NSMutableDictionary<NSString *, id <WKScriptMessageHandler>> *_handlers;
-}
-
-- (instancetype)init {
-    if ((self = [super init])) {
-        _userScripts = [NSMutableArray new];
-        _handlers = [NSMutableDictionary new];
-    }
-    return self;
-}
-
-- (NSArray<WKUserScript *> *)userScripts {
-    return [_userScripts copy];
-}
-
-- (void)addUserScript:(WKUserScript *)userScript {
-    [_userScripts addObject:userScript];
-}
-
-- (void)removeAllUserScripts {
-    [_userScripts removeAllObjects];
-}
-
-- (void)addScriptMessageHandler:(id <WKScriptMessageHandler>)scriptMessageHandler name:(NSString *)name {
-    if (_handlers[name]) {
-        [NSException raise:NSInvalidArgumentException format:@"Attempt to add script message handler with name '%@' when one already exists.", name];
-    }
-    _handlers[name] = scriptMessageHandler;
-}
-
-- (void)removeScriptMessageHandlerForName:(NSString *)name {
-    [_handlers removeObjectForKey:name];
-}
-
-- (void)removeAllScriptMessageHandlers {
-    [_handlers removeAllObjects];
-}
-
-- (NSDictionary<NSString *, id <WKScriptMessageHandler>> *)scriptMessageHandlers {
-    return [_handlers copy];
-}
-
-WK_FORWARD_UNIMPLEMENTED_SELECTORS
-
-@end
-
-#else
-
-// The 32-bit slice has the fragile Objective-C runtime (no instance variables beyond the public
-// header's, which has none) and manual reference counting: the values are associated objects.
-#pragma clang diagnostic ignored "-Wobjc-property-implementation"
-#pragma clang diagnostic ignored "-Wincomplete-implementation"
 #import <objc/runtime.h>
 
-static char kScripts, kHandlers;
+static char scriptsKey, worldsKey, pageHandlersKey, ruleListsKey;
+
+#if __has_feature(objc_arc)
+#define WK_AUTORELEASE(value) (value)
+#else
+#define WK_AUTORELEASE(value) [(value) autorelease]
+#endif
 
 @implementation WKUserContentController
 
 - (instancetype)init {
     if ((self = [super init])) {
-        objc_setAssociatedObject(self, &kScripts, [NSMutableArray array], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        objc_setAssociatedObject(self, &kHandlers, [NSMutableDictionary dictionary], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(self, &scriptsKey, [NSMutableArray array], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(self, &worldsKey, [NSMapTable strongToStrongObjectsMapTable], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(self, &pageHandlersKey, [NSMutableDictionary dictionary], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(self, &ruleListsKey, [NSMutableDictionary dictionary], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     return self;
 }
 
-- (void)_wkr_changed {
++ (BOOL)supportsSecureCoding { return YES; }
+
+// Registrations belong to the live controller. An archived configuration has no handlers to restore.
+- (void)encodeWithCoder:(NSCoder *)coder {}
+- (instancetype)initWithCoder:(NSCoder *)coder { return [self init]; }
+
+- (void)_contentChanged {
     [[NSNotificationCenter defaultCenter] postNotificationName:WKRUserContentControllerDidChangeNotification object:self];
 }
 
-- (NSArray *)userScripts {
-    return [[objc_getAssociatedObject(self, &kScripts) copy] autorelease];
+- (NSArray<WKUserScript *> *)userScripts {
+    return WK_AUTORELEASE([objc_getAssociatedObject(self, &scriptsKey) copy]);
 }
 
 - (void)addUserScript:(WKUserScript *)userScript {
-    [objc_getAssociatedObject(self, &kScripts) addObject:userScript];
-    [self _wkr_changed];
+    [objc_getAssociatedObject(self, &scriptsKey) addObject:userScript];
+    [self _contentChanged];
 }
 
 - (void)removeAllUserScripts {
-    [objc_getAssociatedObject(self, &kScripts) removeAllObjects];
-    [self _wkr_changed];
+    [objc_getAssociatedObject(self, &scriptsKey) removeAllObjects];
+    [self _contentChanged];
 }
 
-- (void)addScriptMessageHandler:(id <WKScriptMessageHandler>)scriptMessageHandler name:(NSString *)name {
-    NSMutableDictionary *handlers = objc_getAssociatedObject(self, &kHandlers);
-    if ([handlers objectForKey:name]) {
-        [NSException raise:NSInvalidArgumentException format:@"Attempt to add script message handler with name '%@' when one already exists.", name];
+- (NSMutableDictionary *)_handlersForWorld:(WKContentWorld *)world creating:(BOOL)creating {
+    if (!world || world == [WKContentWorld pageWorld]) {
+        return objc_getAssociatedObject(self, &pageHandlersKey);
     }
-    [handlers setObject:scriptMessageHandler forKey:name];
-    [self _wkr_changed];
+    NSMapTable *worlds = objc_getAssociatedObject(self, &worldsKey);
+    NSMutableDictionary *handlers = [worlds objectForKey:world];
+    if (!handlers && creating) {
+        handlers = [NSMutableDictionary dictionary];
+        [worlds setObject:handlers forKey:world];
+    }
+    return handlers;
+}
+
+- (void)_addHandler:(id)handler world:(WKContentWorld *)world name:(NSString *)name {
+    if (!name.length || !handler) {
+        [NSException raise:NSInvalidArgumentException format:@"A script message handler needs a nonempty name and a handler."];
+    }
+    NSMutableDictionary *handlers = [self _handlersForWorld:world creating:YES];
+    if ([handlers objectForKey:name]) {
+        [NSException raise:NSInvalidArgumentException format:@"A script message handler named '%@' already exists in this content world.", name];
+    }
+    [handlers setObject:handler forKey:name];
+    [self _contentChanged];
+}
+
+- (void)addScriptMessageHandler:(id<WKScriptMessageHandler>)handler name:(NSString *)name {
+    [self _addHandler:handler world:nil name:name];
+}
+
+- (void)addScriptMessageHandler:(id<WKScriptMessageHandler>)handler contentWorld:(WKContentWorld *)world name:(NSString *)name {
+    [self _addHandler:handler world:world name:name];
+}
+
+- (void)addScriptMessageHandlerWithReply:(id<WKScriptMessageHandlerWithReply>)handler contentWorld:(WKContentWorld *)world name:(NSString *)name {
+    [self _addHandler:handler world:world name:name];
+}
+
+- (void)_removeHandlerForName:(NSString *)name world:(WKContentWorld *)world {
+    NSMutableDictionary *handlers = [self _handlersForWorld:world creating:NO];
+    [handlers removeObjectForKey:name];
+    if (world && world != [WKContentWorld pageWorld] && handlers.count == 0) {
+        [objc_getAssociatedObject(self, &worldsKey) removeObjectForKey:world];
+    }
+    [self _contentChanged];
 }
 
 - (void)removeScriptMessageHandlerForName:(NSString *)name {
-    [objc_getAssociatedObject(self, &kHandlers) removeObjectForKey:name];
-    [self _wkr_changed];
+    [self _removeHandlerForName:name world:nil];
+}
+
+- (void)removeScriptMessageHandlerForName:(NSString *)name contentWorld:(WKContentWorld *)world {
+    [self _removeHandlerForName:name world:world];
+}
+
+- (void)removeAllScriptMessageHandlersFromContentWorld:(WKContentWorld *)world {
+    [[self _handlersForWorld:world creating:NO] removeAllObjects];
+    [objc_getAssociatedObject(self, &worldsKey) removeObjectForKey:world];
+    [self _contentChanged];
 }
 
 - (void)removeAllScriptMessageHandlers {
-    [objc_getAssociatedObject(self, &kHandlers) removeAllObjects];
-    [self _wkr_changed];
+    [objc_getAssociatedObject(self, &pageHandlersKey) removeAllObjects];
+    [objc_getAssociatedObject(self, &worldsKey) removeAllObjects];
+    [self _contentChanged];
 }
 
-- (NSDictionary *)scriptMessageHandlers {
-    return [[objc_getAssociatedObject(self, &kHandlers) copy] autorelease];
+- (NSDictionary<NSString *, id<WKScriptMessageHandler>> *)scriptMessageHandlers {
+    // Older engines only deliver messages from the page world and cannot return a reply.
+    NSMutableDictionary *handlers = [NSMutableDictionary dictionary];
+    NSDictionary *pageHandlers = [self _handlersForWorld:nil creating:NO];
+    for (NSString *name in pageHandlers) {
+        id handler = [pageHandlers objectForKey:name];
+        if ([handler respondsToSelector:@selector(userContentController:didReceiveScriptMessage:)]) {
+            [handlers setObject:handler forKey:name];
+        }
+    }
+    return WK_AUTORELEASE([handlers copy]);
 }
 
-WK_FORWARD_UNIMPLEMENTED_SELECTORS
+- (void)addContentRuleList:(WKContentRuleList *)contentRuleList {
+    [objc_getAssociatedObject(self, &ruleListsKey) setObject:contentRuleList forKey:contentRuleList.identifier];
+    [self _contentChanged];
+}
+
+- (void)removeContentRuleList:(WKContentRuleList *)contentRuleList {
+    [objc_getAssociatedObject(self, &ruleListsKey) removeObjectForKey:contentRuleList.identifier];
+    [self _contentChanged];
+}
+
+- (void)removeAllContentRuleLists {
+    [objc_getAssociatedObject(self, &ruleListsKey) removeAllObjects];
+    [self _contentChanged];
+}
 
 @end
-
-#endif

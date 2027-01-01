@@ -23,11 +23,13 @@
 #import <MapKit/MKMapConfiguration.h>
 #import <MapKit/MKPointOfInterestFilter.h>
 
+@class MKStandardMapConfiguration;
+
 // Numbers: macOS SDK, MapKit/MKStandardMapConfiguration.h.
 typedef NS_ENUM(NSInteger, MKStandardMapEmphasisStyle) {
     MKStandardMapEmphasisStyleDefault = 0,
     MKStandardMapEmphasisStyleMuted,
-};
+} NS_SWIFT_NAME(MKStandardMapConfiguration.EmphasisStyle);
 
 NS_ASSUME_NONNULL_BEGIN
 

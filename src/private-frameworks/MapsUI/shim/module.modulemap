@@ -1,0 +1,4 @@
+module MapsUIShim {
+	header "MapsUIShim.h"
+	export *
+}

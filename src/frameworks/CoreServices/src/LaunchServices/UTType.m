@@ -27,6 +27,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #import <Foundation/NSBundle.h>
 #import <Foundation/NSDictionary.h>
 #import <Foundation/NSSet.h>
+#include <limits.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #import <Foundation/NSAutoreleasePool.h>
 #import "LSDatabase.h"
@@ -672,6 +674,23 @@ static BOOL mainBundleTypeConformsTo(NSString* uti, NSString* target)
 		&& typeConformsToAny(name, [NSArray arrayWithObject: target], declared, [NSMutableSet set]);
 }
 
+// Whether the registry may have changed since the last call. SQLite's data_version is another number after every commit
+// of another connection, and this one only reads. Reading it costs a small part of a query.
+static BOOL registryChangedLocked(FMDatabase* db)
+{
+	static int known = -1;
+	int version = -1;
+
+	FMResultSet* rs = [db executeQuery: @"pragma data_version"];
+	if ([rs next])
+		version = [rs intForColumnIndex: 0];
+	[rs close];
+
+	BOOL changed = version == -1 || version != known;
+	known = version;
+	return changed;
+}
+
 // Whether a directory is a package by its type, for kCFURLIsPackageKey (CoreFoundation checks the
 // Finder's bundle bit itself): a type declared for its name extension conforms to com.apple.package,
 // or an application declares a document type with that extension, or of such a type, with
@@ -679,7 +698,7 @@ static BOOL mainBundleTypeConformsTo(NSString* uti, NSString* target)
 // standard package extensions answer for what it does not know.
 // Whether the registry has the name extension as one of a package: of a type that conforms to com.apple.package, or
 // of an application's document type with LSTypeIsPackage (by the extension or by a type declared for it).
-static Boolean extensionIsPackageLocked(FMDatabase* db, NSString* extension)
+static Boolean queryExtensionIsPackageLocked(FMDatabase* db, NSString* extension)
 {
 	NSMutableArray<NSString*>* declared = [NSMutableArray array];
 	for (NSString* identifier in identifiersForTagLocked(db, (NSString*) kUTTagClassFilenameExtension, extension, nil))
@@ -708,8 +727,44 @@ static Boolean extensionIsPackageLocked(FMDatabase* db, NSString* extension)
 	return result;
 }
 
-__attribute__((visibility("hidden")))
-Boolean _LSDirectoryIsPackage(CFURLRef url)
+// The same, with the answers kept until the registry changes: a program that walks a tree of directories asks for each
+// of them, and they share a few extensions.
+static Boolean extensionIsPackageLocked(FMDatabase* db, NSString* extension)
+{
+	static NSMutableDictionary<NSString*, NSNumber*>* answers = nil;
+	const NSUInteger kMaxAnswers = 1000;
+
+	if (answers == nil)
+		answers = [[NSMutableDictionary alloc] init];
+	if (registryChangedLocked(db) || [answers count] >= kMaxAnswers)
+		[answers removeAllObjects];
+
+	NSNumber* known = [answers objectForKey: extension];
+	if (known == nil)
+	{
+		known = [NSNumber numberWithBool: queryExtensionIsPackageLocked(db, extension)];
+		[answers setObject: known forKey: extension];
+	}
+	return [known boolValue];
+}
+
+// QUIRK: a directory whose name has an extension is a package when it holds Contents/PkgInfo, a file of at least 8
+// bytes (its size is that of a type and a creator code). The extension need not be known, and the bytes do not matter.
+// Without an extension, with a shorter file, or with PkgInfo in another place it is not one.
+// Not documented. Evidence: black-box observation on Mac OS X 10.14.4 (tier 2).
+// Test: launchservices_item_info_package (the *.vdunk entries).
+static Boolean directoryHasPkgInfo(NSString* path)
+{
+	char file[PATH_MAX];
+	struct stat st;
+
+	if (![[path stringByAppendingPathComponent: @"Contents/PkgInfo"] getFileSystemRepresentation: file maxLength: sizeof(file)])
+		return false;
+	return stat(file, &st) == 0 && S_ISREG(st.st_mode) && st.st_size >= 8;
+}
+
+// Without lookInside the name decides alone, and the directory is not touched.
+static Boolean directoryIsPackage(CFURLRef url, Boolean lookInside)
 {
 	__block Boolean result = false;
 	NSAutoreleasePool* pool = [[NSAutoreleasePool alloc] init];
@@ -733,15 +788,30 @@ Boolean _LSDirectoryIsPackage(CFURLRef url)
 		// Outside the database block: the type queries below take the database themselves.
 		if (!result)
 			result = [mainBundlePackageExtensions() containsObject: [extension lowercaseString]];
+		if (!result && lookInside)
+			result = directoryHasPkgInfo(path);
 	}
 	[pool drain];
 	return result;
+}
+
+__attribute__((visibility("hidden")))
+Boolean _LSDirectoryIsPackage(CFURLRef url)
+{
+	return directoryIsPackage(url, true);
+}
+
+static Boolean directoryNameIsPackage(CFURLRef url)
+{
+	return directoryIsPackage(url, false);
 }
 
 // Darling's CoreFoundation answers kCFURLIsPackageKey through LaunchServices once it is loaded.
 // A CoreFoundation taken from macOS has no such hook, so this library must still load over it, and
 // LSCopyItemInfoForURL then asks _LSDirectoryIsPackage itself (_LSPackageProviderInstalled is NO).
 extern void _CFURLSetPackageProvider(_CFURLPackageProvider provider) __attribute__((weak_import));
+// Newer than the one above, and missing in an older CoreFoundation, which asks only that one.
+extern void _CFURLSetPackageTypeProvider(_CFURLPackageProvider provider) __attribute__((weak_import));
 
 __attribute__((visibility("hidden")))
 BOOL _LSPackageProviderInstalled;
@@ -754,6 +824,8 @@ static void registerPackageProvider(void)
 		_CFURLSetPackageProvider(_LSDirectoryIsPackage);
 		_LSPackageProviderInstalled = YES;
 	}
+	if (_CFURLSetPackageTypeProvider != NULL)
+		_CFURLSetPackageTypeProvider(directoryNameIsPackage);
 }
 
 _Nullable CFArrayRef

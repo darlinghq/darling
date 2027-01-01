@@ -105,10 +105,11 @@ static const void *const statusBarManagerKey = &statusBarManagerKey;
 	UIMHHostWindow *host = [_scene _hostWindow];
 	if (host == nil)
 		return;
-	[host setToolbar:_toolbar];
+	/* The toolbar last, so that it comes with its final height. */
 	[host setToolbarStyle:_toolbarStyle];
 	[host setSeparatorStyle:_separatorStyle];
 	[host setTitleHidden:_titleVisibility == UITitlebarTitleVisibilityHidden];
+	[host setToolbar:_toolbar];
 	[host setRepresentedURL:_representedURL];
 }
 

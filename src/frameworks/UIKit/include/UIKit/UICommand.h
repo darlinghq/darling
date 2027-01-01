@@ -51,6 +51,8 @@ UIKIT_EXTERN UICommandTag const UICommandTagShare;
 @property (nonatomic, readonly) NSArray<UICommandAlternate *> *alternates;
 @property (nonatomic) UIMenuElementAttributes attributes;
 @property (nonatomic) UIMenuElementState state;
+@property (nonatomic) UIMenuElementRepeatBehavior repeatBehavior;
+
 @end
 
 @interface UIResponder (UIResponderCommands)

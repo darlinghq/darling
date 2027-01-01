@@ -13,6 +13,12 @@ static int fakeButton, fakeX, fakeY;
 void GetKeys(unsigned char theKeys[16]) { memcpy(theKeys, fakeKeys, 16); }
 void GetGlobalMouse(ISpPoint *where) { where->h = fakeX; where->v = fakeY; }
 unsigned char Button(void) { return fakeButton; }
+
+// The mouse: fakeX and fakeY are the counts it has moved altogether, and where the cursor is while the two are associated
+static int associated = 1, takenX, takenY;
+
+int CGAssociateMouseAndMouseCursorPosition(unsigned int connected) { associated = connected != 0; return 0; }
+void CGGetLastMouseDelta(int *dx, int *dy) { *dx = fakeX - takenX; *dy = fakeY - takenY; takenX = fakeX; takenY = fakeY; }
 unsigned int CGMainDisplayID(void) { return 1; }
 unsigned long CGDisplayPixelsWide(unsigned int d) { (void) d; return 1001; }
 unsigned long CGDisplayPixelsHigh(unsigned int d) { (void) d; return 501; }
@@ -124,7 +130,13 @@ int main(void)
 	ISpDevices_Deactivate(1, kb);
 
 	// mouse
+	CHECK(associated, "the mouse moves the cursor before it is activated");
 	ISpDevices_Activate(1, mo);
+	CHECK(!associated, "an activated mouse is disconnected from the cursor");
+	ISpSuspend();
+	CHECK(associated, "suspending gives the cursor back");
+	ISpResume();
+	CHECK(!associated, "resuming takes it again");
 	fakeButton = 1;
 	ISpElement_GetSimpleState(el[kFire], &s); CHECK(s == kISpButtonDown, "the mouse button is the fire button");
 	fakeButton = 0;
@@ -134,10 +146,11 @@ int main(void)
 	fakeX = 5000; fakeY = -20;
 	ISpElement_GetSimpleState(el[kXAxis], &s); CHECK(s == (unsigned long) kISpAxisMaximum, "pointer beyond the right edge is clamped");
 	ISpElement_GetSimpleState(el[kYAxis], &s); CHECK(s == (unsigned long) kISpAxisMinimum, "pointer above the screen is clamped");
-	fakeX = 500; fakeY = 250;
+	fakeX -= 500; fakeY += 250;          /* back from the edges the position stopped at */
 	ISpElement_GetSimpleState(el[kXAxis], &s);
 	CHECK(s > 0x7FFFFFF0ul && s < 0x80000010ul, "pointer in the middle: x in the middle (%lx)", s);
 	ISpDevices_Deactivate(1, mo);
+	CHECK(associated, "a deactivated mouse moves the cursor again");
 
 	CHECK(ISpDevices_Activate(1, (ISpDeviceReference *) &list) == -50, "not a device is paramErr");
 	ISpStop();
@@ -170,9 +183,23 @@ int main(void)
 		CHECK(ISpElement_GetNextEvent(e2[1], 4, &ev, &was) == -50 && was, "a short buffer errors");
 		CHECK(ISpElement_GetNextEvent(e2[1], sizeof ev, &ev, &was) == 0 && !was, "and the event is gone");
 		fakeX += 3; ISpElement_GetSimpleState(e2[0], &s);
-		CHECK(s == 3ul << 16, "delta is the mouse movement (%lx)", s);
+		CHECK(s == 491, "delta is the mouse movement in inches: 3 counts of 400 to the inch (%lx)", s);
 		ISpElement_GetSimpleState(e2[0], &s);
 		CHECK(s == 0, "a delta read consumes it");
+		fakeX += 4000; ISpElement_GetSimpleState(e2[0], &s);
+		CHECK(s == 655360, "movement longer than the screen is wide is reported whole: 4000 counts are 10 inches (%lx)", s);
+		{
+			ISpNeed ny = need(kISpElementKind_Delta, kISpElementLabel_Delta_Y, 0);
+			ISpElementReference ey;
+
+			CHECK(ISpElement_NewVirtualFromNeeds(1, &ny, &ey, 0) == 0, "a Y delta");
+			ISpElement_GetSimpleState(ey, &s);
+			fakeY += 3; ISpElement_GetSimpleState(ey, &s);
+			CHECK((long) s == -491, "QUIRK: the mouse pulled towards the user gives a negative Y delta (%ld)", (long) s);
+			fakeY -= 3; ISpElement_GetSimpleState(ey, &s);
+			CHECK(s == 491, "QUIRK: pushed away from the user it is positive (%lx)", s);
+			ISpElement_DisposeVirtual(1, &ey);
+		}
 		key(kKeyRight, 1);
 		CHECK(ISpElement_GetComplexState(e2[2], sizeof mv, &mv) == 0 && mv.direction == kISpPadRight &&
 			mv.xAxis == (unsigned long) kISpAxisMaximum, "movement data");
@@ -188,8 +215,36 @@ int main(void)
 		CHECK(ISpTimeToMicroseconds(&t, &us) == 0 && us.lo == 5 && us.hi == 0, "time in microseconds");
 		CHECK(ISpDevices_DeactivateClass(kISpDeviceClass_Keyboard) == 0 && ISpDevice_IsActive(kb[0], &active) == 0 && !active,
 			"DeactivateClass");
+		{
+			/* the mouse's list, by place */
+			static const struct { ISpElementKind kind; ISpElementLabel label; } expected[5] = {
+				{ kISpElementKind_Delta, kISpElementLabel_Delta_X }, { kISpElementKind_Delta, kISpElementLabel_Delta_Y },
+				{ kISpElementKind_Button, kISpElementLabel_Btn_Fire }, { kISpElementKind_Axis, kISpElementLabel_Axis_XAxis },
+				{ kISpElementKind_Axis, kISpElementLabel_Axis_YAxis } };
+			int i, same = 1;
+
+			CHECK(ISpDevice_GetElementList(mo[0], &dl) == 0 && ISpElementList_Extract(dl, 32, &n, dev) == 0 && n == 5, "mouse element list");
+			for (i = 0; i < 5 && same; i++)
+				same = ISpElement_GetInfo(dev[i], &info) == 0 && info.theKind == expected[i].kind && info.theLabel == expected[i].label;
+			CHECK(same, "QUIRK: the mouse lists X movement, Y movement, button, pointer X, pointer Y");
+		}
+		{
+			ISpNeed na[2] = { need(kISpElementKind_Axis, kISpElementLabel_Axis_XAxis, kISpNeedFlag_Axis_AlreadyDelta),
+				need(kISpElementKind_Axis, kISpElementLabel_Axis_XAxis, 0) };
+			ISpElementReference ea[2];
+
+			CHECK(ISpElement_NewVirtualFromNeeds(2, na, ea, 0) == 0, "two X axes, one already a delta");
+			fakeX = 0; ISpElement_GetSimpleState(ea[0], &s);
+			ISpElement_GetSimpleState(ea[1], &s);
+			fakeX = 800; ISpElement_GetSimpleState(ea[1], &s);
+			CHECK(s != (unsigned long) kISpAxisMiddle, "the mouse moves a plain axis (%lx)", s);
+			ISpElement_GetSimpleState(ea[0], &s);
+			CHECK(s == (unsigned long) kISpAxisMiddle, "QUIRK: and leaves an axis flagged AlreadyDelta (%lx)", s);
+			ISpElement_DisposeVirtual(2, ea);
+		}
 		ISpElement_DisposeVirtual(3, e2);
 		ISpShutdown();
+		CHECK(associated, "shutting down gives the cursor back");
 	}
 	printf("%s\n", failures ? "FAIL" : "PASS");
 	return failures != 0;

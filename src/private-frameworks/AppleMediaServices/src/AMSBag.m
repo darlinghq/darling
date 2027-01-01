@@ -95,7 +95,7 @@ NSString *NSStringFromBagValueType(AMSBagValueType type)
 + (instancetype)bagForProfile:(NSString *)profile profileVersion:(NSString *)profileVersion
 {
 	if (profile == nil || profileVersion == nil)
-		[NSException raise:NSInternalInconsistencyException format:@"Unexpected nil reference: %s", profile == nil ? "profile" : "profileVersion"];
+		[NSException raise:NSInternalInconsistencyException format:@"A bag needs a %s", profile == nil ? "profile" : "profileVersion"];
 
 	static NSMutableDictionary<NSArray *, AMSBag *> *bags;
 	@synchronized ([AMSBag class]) {

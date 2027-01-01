@@ -112,13 +112,13 @@ void CKValidateName(NSString *name, NSString *what);
 static inline NSError *CKNotAuthenticatedError(void)
 {
     return [NSError errorWithDomain:CKErrorDomain code:CKErrorNotAuthenticated
-                           userInfo:@{NSLocalizedDescriptionKey: @"No iCloud account is available to authenticate the request"}];
+                           userInfo:@{NSLocalizedDescriptionKey: @"There is no iCloud account to use for this request"}];
 }
 
 static inline NSError *CKCancelledError(void)
 {
     return [NSError errorWithDomain:CKErrorDomain code:CKErrorOperationCancelled
-                           userInfo:@{NSLocalizedDescriptionKey: @"The operation was cancelled"}];
+                           userInfo:@{NSLocalizedDescriptionKey: @"This operation was stopped before it ended"}];
 }
 
 static inline NSError *CKInvalidArgumentsError(NSString *description, NSError *underlying)
