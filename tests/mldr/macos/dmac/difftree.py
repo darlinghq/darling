@@ -3,11 +3,14 @@
 """Lists the file tree under DIR, one line per entry sorted by path: path, type, permission bits, then for a file
 its size and content digest, for a symlink its target. Extra lines follow an entry, sorted in with the rest:
   PATH hardlink FIRST   entries sharing an inode inside the tree (not directories), FIRST = first path in that group
-                        in sorted order; a link count that reaches outside the tree is not a difference
+                        in sorted order
+  PATH extlinks N       N names of that inode outside the tree (st_nlink minus the names inside), when N > 0: a
+                        guest that links a file out of the tree, or does not, leaves a different count
   PATH xattr NAME SIZE SHA256   extended attribute of a file, directory or symlink (never followed)
   PATH flags HEX        st_flags & FLAGS_MASK when nonzero
   PATH mtime NS         with a snapshot: modification time in nanoseconds, only where the run set it explicitly
-Directory sizes and atimes/ctimes are left out: they differ between two runs that did the same thing.
+Directory sizes and atimes/ctimes are left out: they differ between two runs that did the same thing (an access time
+a guest sets is therefore not checked).
 Usage: difftree.py DIR [SNAPSHOT]   or   difftree.py --snapshot DIR   (prints the snapshot; python3 -I)"""
 import ctypes, errno, hashlib, os, stat, struct, sys, time
 
@@ -90,6 +93,11 @@ def content_digest(fd, size):
         pos = (blk + 1) * BLOCK
     return h.hexdigest()
 
+def set_explicitly(mtime_ns, before_ns, start, end):
+    """True when a program set this time: the entry changed since the snapshot and the time lies outside the run's
+    span [start, end] widened by SLACK_NS on each side (a write made by the run carries a time inside it)"""
+    return before_ns != mtime_ns and not (start - SLACK_NS <= mtime_ns <= end + SLACK_NS)
+
 def walk(root):
     def walk_error(e):
         raise e  # an unreadable directory: fail, never list it as empty
@@ -132,7 +140,7 @@ def main(root, snap):
         else:
             rows.append("%s\tother %o\t%s" % (rel, stat.S_IFMT(st.st_mode), perm))
         if not stat.S_ISDIR(st.st_mode):
-            inodes.setdefault((st.st_dev, st.st_ino), []).append(rel)
+            inodes.setdefault((st.st_dev, st.st_ino), (st.st_nlink, []))[1].append(rel)
         xs = xattrs(p)
         if xs is None:
             rows.append("%s\txattr\tunreadable" % rel)
@@ -140,16 +148,19 @@ def main(root, snap):
             rows += ["%s\txattr\t%s\t%d\t%s" % ((rel,) + x) for x in xs]
         if st.st_flags & FLAGS_MASK:
             rows.append("%s\tflags\t%x" % (rel, st.st_flags & FLAGS_MASK))
-        if snap and before.get(rel) != st.st_mtime_ns and not (start - SLACK_NS <= st.st_mtime_ns <= end + SLACK_NS):
+        if snap and set_explicitly(st.st_mtime_ns, before.get(rel), start, end):
             rows.append("%s\tmtime\t%d" % (rel, st.st_mtime_ns))
-    for names in inodes.values():
+    for nlink, names in inodes.values():
         names.sort()
-        if len(names) > 1:  # links to outside the tree leave a lone member, which is no difference
+        if len(names) > 1:
             rows += ["%s\thardlink\t%s" % (n, names[0]) for n in names]
+        if nlink > len(names):  # a fixture copy has one name per file, so this counts links the run made
+            rows += ["%s\textlinks\t%d" % (n, nlink - len(names)) for n in names]
     for r in sorted(rows):
         print(r)
 
-if sys.argv[1] == "--snapshot":
-    snapshot(sys.argv[2])
-else:
-    main(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None)
+if __name__ == "__main__":  # diff_test.sh imports the module to test set_explicitly and content_digest
+    if sys.argv[1] == "--snapshot":
+        snapshot(sys.argv[2])
+    else:
+        main(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None)
