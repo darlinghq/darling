@@ -4,6 +4,7 @@
 #include "iigs_lists.h"
 
 #include <dirent.h>
+#include <errno.h>
 #include <unistd.h>
 
 enum { TEMPLATE = DATA + 0x100, MEMBERS = DATA + 0x200, LABELS = DATA + 0x300, ICON = DATA + 0x500,
@@ -96,7 +97,12 @@ static void key(unsigned ch, uint32_t handle)
 	memset(m.memory->ram + EVENT, 0, 0x30);
 	put(EVENT + 0x14, 4, 0x20000);
 	CHECK(!TOOL(0x1406, 3, ch));
-	CHECK(TOOL(0x1d0e, 0xffff, EVENT) == 0x21 && get_long(EVENT + 0x1e) == handle);
+	/* The window's activate and update events, which no flush takes away, come before the key. */
+	uint32_t what;
+	do
+		what = TOOL(0x1d0e, 0xffff, EVENT);
+	while (what == activateEvt || what == updateEvt);
+	CHECK(what == 0x21 && get_long(EVENT + 0x1e) == handle);
 }
 
 static void controls(uint32_t list, uint32_t icon)
@@ -272,7 +278,7 @@ static void resources(void)
 	CHECK(dir);
 	for (const struct dirent *entry; (entry = readdir(dir)); )
 		if (strcmp(entry->d_name, ".") && strcmp(entry->d_name, ".."))
-			CHECK(!unlinkat(dirfd(dir), entry->d_name, 0));
+			CHECK(!unlinkat(dirfd(dir), entry->d_name, 0) || errno == ENOENT); /* a sidecar goes with its file */
 	CHECK(!closedir(dir) && !rmdir(root));
 }
 
