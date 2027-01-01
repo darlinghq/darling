@@ -20,11 +20,17 @@ enum { DHD_DREW = 0, DHD_IDLE, DHD_BUSY, DHD_LATER, DHD_BAD, DHD_LIMIT, DHD_ERR 
 //   LATER  retry dhd_draw(d, NULL) after retry_ms. Causes: no surface of the current size is free (main has not taken the last hand-over), the size
 //          changed twice, a guest that keeps resizing must wait (8, 16, then 32 ms between new sizes), or a new size finds no memory while this
 //          window still holds surfaces of another size. retry_ms grows 8, 16, 32, 64 while LATER repeats; a retry creates nothing, it costs a few
-//          atomic operations. LATER can last as long as main does not run: it ends only when main calls dhd_contents_set for a hand-over.
+//          atomic operations. LATER ends when main calls dhd_contents_set for a hand-over, or when memory is free again: it also comes with
+//          nothing queued for main, when a small window grows while other windows hold the memory. Polling every 64 ms recovers from that.
 //   BAD    the frame was invalid and is skipped; wait for the next present.
 //   LIMIT  the window holds nothing that main could let go and its size does not fit in the memory limit, or it holds one surface and no second
 //          fits, or only other windows can free memory. Not redrawn; log one line (once per window). Retry with dhd_draw(d, NULL) on the next
-//          present and whenever another window of the provider closes. A window that fits alone, or whose memory is freed, draws again at
+//          present and whenever the counted bytes of the shared limit went down, by a close or by another window's draw (another window that
+//          shrinks, or lets an old surface go, frees memory without closing). The caller owns dhd_limit: compare its used field before and
+//          after each dhd_draw and after each dhd_free, with an atomic load (the engine changes it with atomic operations), and retry the
+//          windows that got LIMIT when it went down. The bytes of a retired surface come back only at that window's next draw, so an idle
+//          window keeps the bytes of its old surface for ever; the consequence is that another window at LIMIT stays at LIMIT until that
+//          window draws or closes. A window that fits alone, or whose memory is freed, draws again at
 //          once: resizing makes one surface first (when an older one is still on screen and keeps its bytes), main sets it, the older is let go
 //          and the second is made. That is at most 3 retries after main has run.
 //   ERR    IOSurface failed; log once, wait for the next present.

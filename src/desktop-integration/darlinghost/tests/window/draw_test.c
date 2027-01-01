@@ -588,6 +588,25 @@ static void test_progress(void) {
 	CHECK("progress: it draws after another window closes", wretry(w[4], 1, &tries) == DHD_DREW || wpresent(w[4], 128, 128) == DHD_DREW);
 	for (int i = 0; i < 5; i++) if (i != 1) wfree(w[i]);
 	CHECK("progress: closing all gives every byte back", lp.used == 0);
+	// the caller's rule for LIMIT: retry when the counted bytes of the shared limit went down. Nothing is created while the limit refuses.
+	{
+		uint64_t ex = (uint64_t)dhw_stride(100) * 100; lp = (dhd_limit){ 4 * a + ex, 0 };
+		win *y = wnew(128, 0, &lp, wo_clk); y->keep = 1; x = wnew(128, 0, &lp, wo_clk); x->keep = 1;
+		wpresent(y, 64, 64); wset_all(y); wpresent(y, 64, 64); wset_all(y); wpresent(x, 64, 64); wset_all(x); wpresent(x, 64, 64); wset_all(x);
+		c0 = nwcreate; st = wpresent(x, 100, 100); wset_all(x); // one surface fits beside the old pair, a pair does not
+		CHECK("progress: a pair that does not fit makes only the surface that fits", st == DHD_DREW && nwcreate - c0 == 1);
+		int lim = 0; for (int i = 0; i < 6; i++) { wset_all(x); c0 = nwcreate; int s = wpresent(x, 100, 100); lim += s == DHD_LIMIT; if (s == DHD_LIMIT && nwcreate != c0) lim = -100; }
+		CHECK("progress: a window on one surface with no room for a second answers LIMIT, and creates nothing", lim >= 4);
+		uint64_t before = __atomic_load_n(&lp.used, __ATOMIC_RELAXED);
+		wpresent(y, 16, 16); wset_all(y); wpresent(y, 16, 16); // another window shrinks: no close, but the counted bytes go down
+		CHECK("progress: a shrinking window gives bytes back, seen in the limit's used field", __atomic_load_n(&lp.used, __ATOMIC_RELAXED) < before);
+		CHECK("progress: the retry after that draws", wpresent(x, 100, 100) == DHD_DREW || wretry(x, 5, &tries) == DHD_DREW);
+		wfree(x); wfree(y);
+		lp = (dhd_limit){ a, 0 }; x = wnew(128, 0, &lp, wo_clk); c0 = nwcreate;
+		int s1 = wpresent(x, 64, 64), s2 = wpresent(x, 64, 64);
+		CHECK("progress: a window that cannot fit answers LIMIT and creates and counts nothing", s1 == DHD_LIMIT && s2 == DHD_LIMIT && nwcreate == c0 && lp.used == 0);
+		wfree(x);
+	}
 	// a creation that fails leaves no size without surfaces and no bytes counted
 	lc = (dhd_limit){ 1ull << 40, 0 }; x = wnew(128, &lc, 0, wo_clk); x->keep = 1;
 	wpresent(x, 64, 64); wset_all(x); wpresent(x, 64, 64); wset_all(x);

@@ -297,7 +297,7 @@ typedef struct { dh_win'
 		;;
 	draw)
 		[ ${#SAN[@]} -eq 0 ] && export DH_BENCH=1 # timings are only taken without a sanitizer
-		section draw draw_test 90
+		section draw draw_test 95
 		unset DH_BENCH
 		d() { mut draw_test dh_draw.c "$@"; }
 		d "damage: a surface gets the damage drawn into the other one too" 'd->sf[k].dmg = (box){ 0, 0, 0, 0 };' 'd->sf[0].dmg = d->sf[1].dmg = (box){ 0, 0, 0, 0 };'
@@ -344,6 +344,8 @@ typedef struct { dh_win'
 		d "limit: a larger pair waits while the surface on screen is still counted" 'int why = live > have ? DHD_LATER : DHD_LIMIT;' 'int why = DHD_LIMIT;'
 		d "limit: a pair that can never fit is refused" '&& !have && live && reserve2' '&& !have && reserve2'
 		d "progress: main running again, the window gets its second surface" 'if (d->sw) grow(d, d->sw, d->sh);' ''
+		d "progress: a pair that does not fit makes only the surface that fits" 'if (!reserve2(d, n * each)) {' '{ if (d->c.host.trace) d->c.host.trace(d->c.host.ctx, DHD_T_CREATE); } if (!reserve2(d, n * each)) {'
+		d "progress: a window on one surface with no room for a second answers LIMIT" 'if (d->topup_st == DHD_LIMIT) {' 'if (0) {'
 		d "progress: the retry time of a stalled window grows" 'return 8u << s; }' 'return 8u + 0 * s; }'
 		d "stall: main never runs, alternating sizes: at most 4 surfaces live" 'if (s->state == S_FREE && (s->w != w || s->h != h)) empty_slot(d, i, rel);' 'if (s->s && (s->w != w || s->h != h)) empty_slot(d, i, rel);'
 		d "leak: 1,000 windows" 'if (dict) { s = IOSurfaceCreate(dict); CFRelease(dict); }' 'if (dict) { s = IOSurfaceCreate(dict); }'
