@@ -1301,6 +1301,9 @@ static void on_remove_buffer(void* data, struct pw_buffer* buffer)
 
 	stream->unplayed -= (uintptr_t) buffer->user_data;
 	buffer->user_data = NULL;
+	/* A lent buffer may be filled without the lock: it must not be queued once it is gone. */
+	if (stream->lent == buffer)
+		stream->lent = NULL;
 }
 
 static const struct pw_stream_events stream_events = {

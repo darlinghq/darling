@@ -268,7 +268,8 @@ int darling_pw_stream_queue(struct darling_pw_stream* stream, void* cookie, size
 
 /* For callers that cannot reach the buffers of the server, such as 32-bit code behind the
  * host library bridge: the same as dequeue and queue, but the data is copied. These must be
- * called with the stream lock held, and only one buffer is lent at a time. */
+ * called with the stream lock held, and only one buffer is lent at a time. The lock may be
+ * dropped between lend and lent_queue, which returns -EINVAL if the stream removed the buffer. */
 struct darling_pw_lent_buffer
 {
 	uint32_t capacity;
