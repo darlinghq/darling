@@ -65,6 +65,8 @@ OVERRIDE_ALIASES = {
     'glCompressedTexSubImage2DARB': 'glCompressedTexSubImage2D',
     'glGetCompressedTexImageARB': 'glGetCompressedTexImage',
     'glGetPointervEXT': 'glGetPointerv',
+    'glGetBufferParameterivARB': 'glGetBufferParameteriv',
+    'glMapBufferARB': 'glMapBuffer',
     'glDeleteBuffersARB': 'glDeleteBuffers',
     'glDisableVertexAttribArrayARB': 'glDisableVertexAttribArray',
     'glEnableVertexAttribArrayARB': 'glEnableVertexAttribArray',

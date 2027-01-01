@@ -811,6 +811,7 @@ struct _CGLContextObject {
     GLint format_3dc;
     int compressed_pixel_storage;
     int compressed_pixel_buffers;
+    int map_buffer_range;
     // What the drawable showed last, once a texture was made of it (see "Surface textures" below).
     struct surface_image *surface_image;
     struct apple_pixel_store apple_pixel_store;
@@ -3282,6 +3283,7 @@ static CGLError createContext(CGLPixelFormatObj pixelFormat, CGLContextObj share
     context->format_3dc = -1;
     context->compressed_pixel_storage = 0;
     context->compressed_pixel_buffers = 0;
+    context->map_buffer_range = 0;
     ensure_host_gl();
     context->rend = (GLIContext) context;
     memcpy(&context->disp, gli_template, sizeof(context->disp));
@@ -3398,8 +3400,10 @@ static void finishUnflushedBindings(CGLContextObj context, GLuint texture);
 static void freeProfileStrings(struct cgl_profile_strings *strings);
 static void deleteKept(CGLContextObj context);
 static void deleteAppleFences(CGLContextObj context);
+static void forgetAppleBufferParameters(uint64_t group, GLsizei n, const GLuint *names);
 
-
+enum { VERTEX_STATE_USED = 1, BUFFER_PARAMETERS_USED = 2 };
+static _Atomic unsigned g_bufferStateUsed;
 
 static CGLError release_context(CGLContextObj context) {
     if (context == NULL) {
@@ -3441,6 +3445,13 @@ static CGLError release_context(CGLContextObj context) {
     }
     context->prev_active = NULL;
     context->next_active = NULL;
+    if (atomic_load_explicit(&g_bufferStateUsed, memory_order_relaxed) & BUFFER_PARAMETERS_USED) {
+        CGLContextObj shared = g_activeContexts;
+        while (shared && shared->share_group != context->share_group)
+            shared = shared->next_active;
+        if (!shared)
+            forgetAppleBufferParameters(context->share_group, 0, NULL);
+    }
     pthread_mutex_unlock(&g_activeContextsMutex);
     forgetContextSurfaceTextures(context);
 
@@ -3764,6 +3775,8 @@ void glFinishRenderAPPLE(void) {
     X(glGetTexLevelParameteriv) \
     X(glGetTexLevelParameterfv) \
     X(glGetBufferParameteriv) \
+    X(glMapBuffer) \
+    X(glMapBufferRange) \
     X(glGetBufferParameteri64v) \
     X(glGetBufferSubData) \
     X(glBufferSubData) \
@@ -3872,6 +3885,9 @@ CGL_BOUND_GL_CALL_VOID(glEndList, (void), ())
 CGL_HOST_GL_CALL_VOID(glGetCompressedTexImage, (GLenum target, GLint level, GLvoid *data), (target, level, data))
 CGL_BOUND_GL_CALL_VOID(glGetTexLevelParameteriv, (GLenum target, GLint level, GLenum name, GLint *value), (target, level, name, value))
 CGL_BOUND_GL_CALL_VOID(glGetTexLevelParameterfv, (GLenum target, GLint level, GLenum name, GLfloat *value), (target, level, name, value))
+CGL_BOUND_GL_CALL(GLvoid *, glMapBuffer, (GLenum target, GLenum access), (target, access))
+CGL_HOST_GL_CALL(GLvoid *, glMapBufferRange, (GLenum target, GLintptr offset, GLsizeiptr size, GLbitfield access),
+                 (target, offset, size, access))
 CGL_BOUND_GL_CALL_VOID(glGetBufferParameteriv, (GLenum target, GLenum name, GLint *value), (target, name, value))
 CGL_HOST_GL_CALL_VOID(glGetBufferParameteri64v, (GLenum target, GLenum name, GLint64 *value), (target, name, value))
 CGL_HOST_GL_CALL_VOID(glGetBufferSubData, (GLenum target, GLintptr offset, GLsizeiptr length, GLvoid *data), (target, offset, length, data))
@@ -4773,7 +4789,8 @@ static int providedHere(const char *name) {
         || (!cgl_gles_mode && (!strcmp(name, "GL_APPLE_rgb_422") || !strcmp(name, "GL_APPLE_row_bytes")
                                || !strcmp(name, "GL_APPLE_texture_range")
                                || !strcmp(name, "GL_APPLE_vertex_array_object")
-                               || !strcmp(name, "GL_APPLE_element_array") || !strcmp(name, "GL_APPLE_fence")));
+                               || !strcmp(name, "GL_APPLE_element_array") || !strcmp(name, "GL_APPLE_fence")
+                               || !strcmp(name, "GL_APPLE_flush_buffer_range")));
 }
 
 static int host_list_has(const char *list, const char *name) {
@@ -8369,8 +8386,9 @@ void override_glStencilFuncSeparateATI(GLenum front, GLenum back, GLint ref, GLu
     }
 }
 
-// Keep the host at its default vertex array so client pointers remain usable.
-static _Atomic int g_vertexStateUsed;
+// GL_APPLE_vertex_array_object: the host's array objects cannot stand in for these, as drivers refuse arrays in client
+// memory while one is bound, and that is what programs of that time set. The host stays at its default object, and
+// vertex_state.c keeps the objects and sets the host's arrays when one is bound.
 
 static struct vertex_state *currentVertexState(void) {
     CGLContextObj context = gl_tls_bound;
@@ -8497,7 +8515,7 @@ void override_glBindVertexArrayAPPLE(GLuint array) {
     if (!context)
         return;
     if (!context->vertex_state && array) {
-        atomic_store_explicit(&g_vertexStateUsed, 1, memory_order_relaxed);
+        atomic_fetch_or_explicit(&g_bufferStateUsed, VERTEX_STATE_USED, memory_order_relaxed);
         context->vertex_state = vertex_state_create(context->vertex_group);
         if (!context->vertex_state) {
             raiseGLError(GL_OUT_OF_MEMORY);
@@ -8711,12 +8729,205 @@ void override_glBindBuffer(GLenum target, GLuint buffer) {
 
 void override_glDeleteBuffers(GLsizei n, const GLuint *buffers) {
     // Before the host frees the names: another context of the share group may get them for new buffers at once.
-    if (atomic_load_explicit(&g_vertexStateUsed, memory_order_relaxed)) {
+    unsigned features = atomic_load_explicit(&g_bufferStateUsed, memory_order_relaxed);
+    if (features && n > 0) {
         CGLContextObj context = gl_tls_bound;
-        if (context && !context->in_begin && n > 0)
-            vertex_delete_buffers(context->vertex_group, context->vertex_state, n, buffers);
+        if (context && !context->in_begin) {
+            if (features & VERTEX_STATE_USED)
+                vertex_delete_buffers(context->vertex_group, context->vertex_state, n, buffers);
+            if (features & BUFFER_PARAMETERS_USED)
+                forgetAppleBufferParameters(context->share_group, n, buffers);
+        }
     }
     host_glDeleteBuffers(n, buffers);
+}
+
+struct apple_buffer_parameters {
+    struct apple_buffer_parameters *next;
+    uint64_t group;
+    GLuint buffer;
+    unsigned disabled;
+};
+
+static pthread_mutex_t g_bufferParametersLock = PTHREAD_MUTEX_INITIALIZER;
+static struct apple_buffer_parameters *g_bufferParameters;
+
+static struct apple_buffer_parameters **bufferParametersLink(uint64_t group, GLuint name) {
+    struct apple_buffer_parameters **link = &g_bufferParameters;
+    while (*link && ((*link)->group != group || (*link)->buffer != name))
+        link = &(*link)->next;
+    return link;
+}
+
+static void removeBufferParameters(struct apple_buffer_parameters **link) {
+    struct apple_buffer_parameters *entry = *link;
+    *link = entry->next;
+    free(entry);
+}
+
+static void forgetAppleBufferParameters(uint64_t group, GLsizei n, const GLuint *names) {
+    pthread_mutex_lock(&g_bufferParametersLock);
+    if (names) {
+        for (GLsizei i = 0; i < n; i++) {
+            struct apple_buffer_parameters **link = bufferParametersLink(group, names[i]);
+            if (*link)
+                removeBufferParameters(link);
+        }
+    } else {
+        struct apple_buffer_parameters **link = &g_bufferParameters;
+        while (*link) {
+            if ((*link)->group == group)
+                removeBufferParameters(link);
+            else
+                link = &(*link)->next;
+        }
+    }
+    pthread_mutex_unlock(&g_bufferParametersLock);
+}
+
+static GLenum appleBufferBinding(GLenum target) {
+    switch (target) {
+    case GL_ARRAY_BUFFER: return GL_ARRAY_BUFFER_BINDING;
+    case GL_ELEMENT_ARRAY_BUFFER: return GL_ELEMENT_ARRAY_BUFFER_BINDING;
+    case GL_PIXEL_PACK_BUFFER: return GL_PIXEL_PACK_BUFFER_BINDING;
+    case GL_PIXEL_UNPACK_BUFFER: return GL_PIXEL_UNPACK_BUFFER_BINDING;
+    // QUIRK: not in the extension, which is older than uniform buffers. Not documented. Evidence: black-box observation
+    // on macOS 10.14.4, 26.7.3 and 27.3 (tier 2). Test: opengl_apple_flush_buffer_range.
+    case GL_UNIFORM_BUFFER: return GL_UNIFORM_BUFFER_BINDING;
+    default: return 0;
+    }
+}
+
+static GLuint boundAppleBuffer(GLenum binding) {
+    GLint name = 0;
+    host_glGetIntegerv(binding, &name);
+    return (GLuint) name;
+}
+
+static unsigned appleBufferParameterBit(GLenum name) {
+    return name == GL_BUFFER_SERIALIZED_MODIFY_APPLE ? 1 : name == GL_BUFFER_FLUSHING_UNMAP_APPLE ? 2 : 0;
+}
+
+static unsigned disabledBufferParameters(uint64_t group, GLuint name) {
+    pthread_mutex_lock(&g_bufferParametersLock);
+    struct apple_buffer_parameters *entry = *bufferParametersLink(group, name);
+    unsigned disabled = entry ? entry->disabled : 0;
+    pthread_mutex_unlock(&g_bufferParametersLock);
+    return disabled;
+}
+
+void override_glBufferParameteriAPPLE(GLenum target, GLenum pname, GLint parameter) {
+    CGLContextObj context = appleVertexContext();
+    if (!context)
+        return;
+    unsigned bit = appleBufferParameterBit(pname);
+    GLenum binding = appleBufferBinding(target);
+    if (!binding || !bit) {
+        raiseGLError(GL_INVALID_ENUM);
+        return;
+    }
+    GLuint name = boundAppleBuffer(binding);
+    if (!name) {
+        raiseGLError(GL_INVALID_OPERATION);
+        return;
+    }
+    pthread_mutex_lock(&g_bufferParametersLock);
+    struct apple_buffer_parameters **link = bufferParametersLink(context->share_group, name);
+    if (!parameter && !*link) {
+        struct apple_buffer_parameters *entry = calloc(1, sizeof(*entry));
+        if (!entry) {
+            pthread_mutex_unlock(&g_bufferParametersLock);
+            raiseGLError(GL_OUT_OF_MEMORY);
+            return;
+        }
+        entry->group = context->share_group;
+        entry->buffer = name;
+        *link = entry;
+        atomic_fetch_or_explicit(&g_bufferStateUsed, BUFFER_PARAMETERS_USED, memory_order_relaxed);
+    }
+    if (*link) {
+        if (parameter)
+            (*link)->disabled &= ~bit;
+        else
+            (*link)->disabled |= bit;
+        if (!(*link)->disabled)
+            removeBufferParameters(link);
+    }
+    pthread_mutex_unlock(&g_bufferParametersLock);
+}
+
+void override_glGetBufferParameteriv(GLenum target, GLenum pname, GLint *value) {
+    unsigned bit = appleBufferParameterBit(pname);
+    CGLContextObj context = gl_tls_bound;
+    if (!bit || !context || context->profile != 0 || cgl_gles_mode) {
+        host_glGetBufferParameteriv(target, pname, value);
+        return;
+    }
+    if (!appleVertexContext())
+        return;
+    GLenum binding = appleBufferBinding(target);
+    if (!binding) {
+        raiseGLError(GL_INVALID_ENUM);
+        return;
+    }
+    GLuint name = boundAppleBuffer(binding);
+    if (!name)
+        raiseGLError(GL_INVALID_OPERATION);
+    else
+        *value = !(disabledBufferParameters(context->share_group, name) & bit);
+}
+
+static GLint64 hostBufferSize(GLenum target);
+
+void override_glFlushMappedBufferRangeAPPLE(GLenum target, GLintptr offset, GLsizeiptr length) {
+    if (!appleVertexContext())
+        return;
+    if (!appleBufferBinding(target)) {
+        raiseGLError(GL_INVALID_ENUM);
+        return;
+    }
+    GLint mapped = GL_FALSE;
+    if (boundAppleBuffer(appleBufferBinding(target)))
+        host_glGetBufferParameteriv(target, GL_BUFFER_MAPPED, &mapped);
+    if (!mapped) {
+        raiseGLError(GL_INVALID_OPERATION);
+        return;
+    }
+    GLint64 size = hostBufferSize(target);
+    if (offset < 0 || length < 0 || offset > size || length > size - offset)
+        raiseGLError(GL_INVALID_VALUE);
+    // All writes become visible on unmap. Leave the host mapping open and let
+    // unmap commit the whole range, including bytes outside this hint.
+}
+
+static int hasMapBufferRange(CGLContextObj context) {
+    if (!context->map_buffer_range) {
+        const char *version = (const char *) host_glGetString(GL_VERSION);
+        int major = 0;
+        if (version)
+            sscanf(version, "%d", &major);
+        int supported = major >= 3 || has_gl_extension(major, "GL_ARB_map_buffer_range");
+        context->map_buffer_range = supported ? 1 : -1;
+    }
+    return context->map_buffer_range > 0;
+}
+
+GLvoid *override_glMapBuffer(GLenum target, GLenum access) {
+    if ((atomic_load_explicit(&g_bufferStateUsed, memory_order_relaxed) & BUFFER_PARAMETERS_USED)
+        && access == GL_WRITE_ONLY) {
+        CGLContextObj context = gl_tls_bound;
+        GLenum binding = appleBufferBinding(target);
+        if (context && !context->profile && !context->in_begin && !cgl_gles_mode && binding) {
+            GLuint name = boundAppleBuffer(binding);
+            if (name && (disabledBufferParameters(context->share_group, name) & 1) && hasMapBufferRange(context)) {
+                GLint64 size = hostBufferSize(target);
+                if (size > 0 && size <= INTPTR_MAX)
+                    return host_glMapBufferRange(target, 0, (GLsizeiptr) size,
+                                                 GL_MAP_WRITE_BIT | GL_MAP_UNSYNCHRONIZED_BIT);
+            }
+        }
+    }
+    return host_glMapBuffer(target, access);
 }
 
 void override_glBegin(GLenum mode) {

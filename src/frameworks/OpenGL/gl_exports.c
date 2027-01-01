@@ -7507,11 +7507,12 @@ void glGetBufferSubData(GLenum a0, GLintptr a1, GLsizeiptr a2, void *a3) {
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void * override_glMapBuffer(GLenum a0, GLenum a1);
 void * glMapBuffer(GLenum a0, GLenum a1) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return (void *) 0;
-    void * result = ((void * (*)(GLenum, GLenum)) GL_REAL(517))(a0, a1);
+    void * result = override_glMapBuffer(a0, a1);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
     return result;
@@ -7525,11 +7526,12 @@ GLboolean glUnmapBuffer(GLenum a0) {
         gl_release_transient();
     return result;
 }
+extern void override_glGetBufferParameteriv(GLenum a0, GLenum a1, GLint *a2);
 void glGetBufferParameteriv(GLenum a0, GLenum a1, GLint *a2) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum, GLint *)) GL_REAL(519))(a0, a1, a2);
+    override_glGetBufferParameteriv(a0, a1, a2);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -15365,7 +15367,7 @@ void * glMapBufferARB(GLenum a0, GLenum a1) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return (void *) 0;
-    void * result = ((void * (*)(GLenum, GLenum)) GL_REAL(1330))(a0, a1);
+    void * result = override_glMapBuffer(a0, a1);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
     return result;
@@ -15383,7 +15385,7 @@ void glGetBufferParameterivARB(GLenum a0, GLenum a1, GLint *a2) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum, GLint *)) GL_REAL(1332))(a0, a1, a2);
+    override_glGetBufferParameteriv(a0, a1, a2);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -18098,19 +18100,21 @@ void glFinishObjectAPPLE(GLenum a0, GLint a1) {
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glBufferParameteriAPPLE(GLenum a0, GLenum a1, GLint a2);
 void glBufferParameteriAPPLE(GLenum a0, GLenum a1, GLint a2) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum, GLint)) GL_REAL(1616))(a0, a1, a2);
+    override_glBufferParameteriAPPLE(a0, a1, a2);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glFlushMappedBufferRangeAPPLE(GLenum a0, GLintptr a1, GLsizeiptr a2);
 void glFlushMappedBufferRangeAPPLE(GLenum a0, GLintptr a1, GLsizeiptr a2) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLintptr, GLsizeiptr)) GL_REAL(1617))(a0, a1, a2);
+    override_glFlushMappedBufferRangeAPPLE(a0, a1, a2);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }

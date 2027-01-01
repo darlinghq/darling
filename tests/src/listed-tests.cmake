@@ -782,6 +782,7 @@ darling_listed_test(opengl_apple_vertex_array_object tests/src/opengl_apple_vert
 darling_listed_test(opengl_apple_element_array tests/src/opengl_apple_element_array.c DISPLAY ARCHS x86_64 i386 LIBRARIES OpenGL)
 darling_listed_test(opengl_apple_fence tests/src/opengl_apple_fence.c DISPLAY ARCHS x86_64 i386 LIBRARIES OpenGL)
 darling_listed_test(opengl_ati_3dc tests/src/opengl_ati_3dc.c DISPLAY ARCHS x86_64 i386 LIBRARIES OpenGL)
+darling_listed_test(opengl_apple_flush_buffer_range tests/src/opengl_apple_flush_buffer_range.c DISPLAY ARCHS x86_64 i386 LIBRARIES OpenGL)
 darling_listed_test(opengl_iosurface_finish_nonblocking tests/src/opengl_iosurface_finish_nonblocking.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreFoundation IOSurface OpenGL)
 darling_listed_test(opengl_iosurface_flush_complete tests/src/opengl_iosurface_flush_complete.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreFoundation IOSurface OpenGL)
 darling_listed_test(opengl_iosurface_flush_visible tests/src/opengl_iosurface_flush_visible.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreFoundation IOSurface OpenGL)

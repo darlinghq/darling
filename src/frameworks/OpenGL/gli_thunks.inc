@@ -4112,7 +4112,8 @@ static void gli_get_buffer_sub_data(GLIContext rend, GLenum a0, GLintptrARB a1, 
 }
 static GLvoid * gli_map_buffer(GLIContext rend, GLenum a0, GLenum a1) {
     int acquired = gli_enter(rend);
-    GLvoid * result = ((GLvoid * (*)(GLenum, GLenum)) gli_host(649))(a0, a1);
+    extern GLvoid * override_glMapBuffer(GLenum, GLenum);
+    GLvoid * result = override_glMapBuffer(a0, a1);
     if (acquired == 2)
         gl_release_transient();
     return result;
@@ -4126,7 +4127,8 @@ static GLboolean gli_unmap_buffer(GLIContext rend, GLenum a0) {
 }
 static void gli_get_buffer_parameteriv(GLIContext rend, GLenum a0, GLenum a1, GLint *a2) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLenum, GLint *)) gli_host(651))(a0, a1, a2);
+    extern void override_glGetBufferParameteriv(GLenum, GLenum, GLint *);
+    override_glGetBufferParameteriv(a0, a1, a2);
     if (acquired == 2)
         gl_release_transient();
 }
@@ -4325,13 +4327,15 @@ static void gli_generate_mipmap_EXT(GLIContext rend, GLenum a0) {
 }
 static void gli_buffer_parameteri_APPLE(GLIContext rend, GLenum a0, GLenum a1, GLint a2) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLenum, GLint)) gli_host(682))(a0, a1, a2);
+    extern void override_glBufferParameteriAPPLE(GLenum, GLenum, GLint);
+    override_glBufferParameteriAPPLE(a0, a1, a2);
     if (acquired == 2)
         gl_release_transient();
 }
 static void gli_flush_mapped_buffer_range_APPLE(GLIContext rend, GLenum a0, GLintptr a1, GLsizeiptr a2) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLintptr, GLsizeiptr)) gli_host(683))(a0, a1, a2);
+    extern void override_glFlushMappedBufferRangeAPPLE(GLenum, GLintptr, GLsizeiptr);
+    override_glFlushMappedBufferRangeAPPLE(a0, a1, a2);
     if (acquired == 2)
         gl_release_transient();
 }
