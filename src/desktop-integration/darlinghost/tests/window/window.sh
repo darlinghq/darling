@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
-# Window channel unit proofs: one section per piece (shm, evq, proto), each with its mutations.
+# Window channel unit proofs: one section per piece (shm, evq, proto, win), each with its mutations.
 # Usage: window.sh [--host arm64|x86_64] [--san address|thread|undefined] [--no-mut] [section...]   default: every section
 # Prints one line per case (ok, or FAIL name), then one line per mutation (caught, or NOT CAUGHT). Exit 1 if any case failed, a case count
 # differs from the expected one, or a mutation was not caught. A mutation is caught only if the test exits 1 and prints "FAIL <case>": a signal
@@ -9,28 +9,31 @@ set -uo pipefail
 D="$(cd "$(dirname "$0")/../.." && pwd)"; REPO="$(cd "$D/../../.." && pwd)"
 . "$REPO/src/startup/mldr/macos/host/host_arch.sh"
 ARCH=$HOST_ARCH; SAN=(); MUTS=1; SECTIONS=()
-usage() { echo "usage: window.sh [--host arm64|x86_64] [--san address|thread|undefined] [--no-mut] [shm|evq|proto]..." >&2; exit 2; }
+usage() { echo "usage: window.sh [--host arm64|x86_64] [--san address|thread|undefined] [--no-mut] [shm|evq|proto|win]..." >&2; exit 2; }
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--host) shift; ARCH=${1:-}; case "$ARCH" in arm64 | x86_64) ;; *) usage ;; esac ;;
 	--san) shift; case "${1:-}" in address | thread | undefined) SAN=(-fsanitize="$1" -g) ;; *) usage ;; esac ;;
 	--no-mut) MUTS=0 ;;
-	shm | evq | proto) SECTIONS+=("$1") ;;
+	shm | evq | proto | win) SECTIONS+=("$1") ;;
 	*) usage ;;
 	esac
 	shift
 done
-[ ${#SECTIONS[@]} -gt 0 ] || SECTIONS=(shm evq proto)
+[ ${#SECTIONS[@]} -gt 0 ] || SECTIONS=(shm evq proto win)
 RUN="$(mktemp -d "${TMPDIR:-/tmp}/dh-window-$ARCH.XXXXXX")" || exit 2
 trap 'rm -rf "$RUN"' EXIT
-SRC="$RUN/src"; mkdir "$SRC" && cp "$D"/include/*.h "$D"/provider/window/*.h "$D"/tests/window/*.c "$SRC/" 2> /dev/null
+SRC="$RUN/src"; mkdir "$SRC" && cp "$D"/include/*.h "$D"/provider/window/*.[hc] "$D"/provider/dh_channel.h "$D"/provider/dh_region.[ch] "$D"/provider/dh_pbell.h "$D"/tests/window/*.[ch] "$D"/tests/window/standin/*.[ch] "$SRC/" 2> /dev/null
+# the real region code, with its dh_region_create renamed in this copy only, so that standin/region_wrap.c can sit in front of it
+sed -i '' 's/dh_region_create(/dh_region_create_real(/' "$SRC/dh_region.c"
 MUT="$D/../macos-bridge/mutate.py"
 export ASAN_OPTIONS=detect_leaks=0
 bad=0; n=0
 CF=(-arch "$ARCH" -std=c11 -O2 -Wall -Wextra -Werror)
 bounded() { perl -e 'alarm shift; exec @ARGV' "$@"; }
 # case_expect: cases a section prints; a wrong count (a test that stopped early) fails the run
-build() { local dir=$1 test=$2; shift 2; clang "${CF[@]}" -I"$dir" "$@" "$dir/$test.c" -o "$dir/$test" 2> "$dir/build.log"; }
+XSRC=() # more files of the same directory for the test being built (the window kind and the stand-ins)
+build() { local dir=$1 test=$2 x=(); shift 2; [ ${#XSRC[@]} -eq 0 ] || x=(-std=gnu11 "${XSRC[@]/#/$dir/}"); clang "${CF[@]}" -I"$dir" "$@" "$dir/$test.c" ${x[@]+"${x[@]}"} -o "$dir/$test" 2> "$dir/build.log"; }
 section() { # name test expected_cases
 	local name=$1 t=$2 want=$3 out="$RUN/out-$1" rc
 	echo "== $name ($ARCH${SAN[*]:+ ${SAN[*]}})"
@@ -59,6 +62,15 @@ muttsan() { # test file label old new: built under ThreadSanitizer; caught only 
 	build "$dir" "$t" -fsanitize=thread -g -lpthread || { echo "NOT CAUGHT (does not build): $label"; bad=$((bad + 1)); return; }
 	TSAN_OPTIONS=halt_on_error=1 bounded 300 "$dir/$t" > "$dir/out" 2>&1; rc=$?
 	if [ $rc -ne 137 ] && grep -q "WARNING: ThreadSanitizer: data race" "$dir/out"; then echo "caught (ThreadSanitizer): $label"
+	else echo "NOT CAUGHT: $label (rc $rc)"; bad=$((bad + 1)); fi
+}
+mutasan() { # test file label old new [old new]: built under AddressSanitizer; caught only by a memory error report in the output
+	[ $MUTS = 1 ] || return 0
+	local t=$1 file=$2 label=$3; shift 3; local dir="$RUN/mut-$((++nm))" rc
+	python3 -I "$MUT" "$SRC" "$dir" "$file" "$@" || { echo "FAIL harness: mutation $nm does not apply"; bad=$((bad + 1)); return; }
+	build "$dir" "$t" -fsanitize=address -g -lpthread || { echo "NOT CAUGHT (does not build): $label"; bad=$((bad + 1)); return; }
+	bounded 300 "$dir/$t" > "$dir/out" 2>&1; rc=$?
+	if [ $rc -ne 137 ] && grep -q "ERROR: AddressSanitizer" "$dir/out"; then echo "caught (AddressSanitizer): $label"
 	else echo "NOT CAUGHT: $label (rc $rc)"; bad=$((bad + 1)); fi
 }
 for s in "${SECTIONS[@]}"; do
@@ -184,6 +196,34 @@ for s in "${SECTIONS[@]}"; do
 		mut proto_test dh_window_proto.h "key up: y 5" 'if (e->type == DH_EV_KEY_UP && (e->x || e->y))' 'if (e->type == DH_EV_KEY_UP && e->x)'
 		mut proto_test dh_window_proto.h "text: code 0" 'return v >= 1 &&' 'return v >= 0 &&'
 		mut proto_test dh_window_proto.h "text: a surrogate" 'if (e->type == DH_EV_TEXT && !dhw_scalar_ok(e->code)) return DH_E_INVAL;' ''
+		;;
+	win)
+		XSRC=(dh_window.c dh_region.c region_wrap.c mock_core.c)
+		section win win_test 63
+		W=dh_window.c
+		mut win_test $W "create: a window on a connection that is not offscreen" '.offscreen = !!(q->conn_flags & DH_OFFSCREEN)' '.offscreen = 1'
+		mut win_test $W "open: the bytes charged are the rounded size" '	if ((st = dh_chan_reserve(ch, dh_region_round(bytes)))) return st; // the core takes it back when this open fails
+' ''
+		mut win_test $W "no rule of dh_channel.h was broken" 'dh_chan_reserve(ch, dh_region_round(bytes))' 'dh_chan_reserve(ch, bytes)'
+		mut win_test $W "open: status, handle and the rounded region size" 'r->body[2] = w->region.size;' 'r->body[2] = (uint32_t)bytes;'
+		mut win_test $W "close: the region entry and the doorbell are gone" '	dh_region_destroy(&w->region);
+	mach_port_deallocate' '	mach_port_deallocate'
+		mut win_test $W "close: the guest's doorbell right was released once" 'mach_port_deallocate(mach_task_self(), w->guest_bell);' '(void)0;'
+		mut win_test $W "close: the region entry and the doorbell are gone" '	dh_pbell_close(&w->bell);
+	put(w); // the source' '	put(w); // the source'
+		mut win_test $W "present: the provider's bell is empty again after it ran" '	dh_bell_wait(w->bell.rx, 0); // take' '	(void)0; // take'
+		mut win_test $W "lock: released with no doorbell, present-done still arrives" 'int go = !w->closing && !w->retry_armed;' 'int go = 0;'
+		mut win_test $W "ring: a tail past the head ends the connection, once" 'if (n < 0) { win_disconnect(w, DHW_DISC_BAD_RING_TAIL, "bad ring tail"); return; }' 'if (n < 0) return;'
+		mut win_test $W "ring: the 4,097th waiting event" 'win_disconnect(w, DHW_DISC_QUEUE_OVERFLOW, "event queue overflow");' '(void)0;'
+		mut win_test $W "inject: a target for another process" '	if (!dhw_target_zero(&b.target)) return DH_E_UNSUPPORTED; // another process'"'"'s window: W8
+' ''
+		mut win_test $W "events: a FRAME changes the clamp" 'if (j->frame) dhq_frame(&w->evq, j->fw, j->fh);' 'if (j->frame) (void)0;'
+		mut win_test $W "screen: the fixed offscreen screen" '1440, 900, 100, 60000,' '1440, 900, 100, 60,'
+		mut win_test $W "present: a present with notify gets its present-done" 'if (f.notify && dhq_done' 'if (0 && f.notify && dhq_done'
+		mut win_test $W "present: a frame with a size past the maximum" '	case DHW_TAKEN: break;' '	case DHW_TAKEN: case DHW_BAD: break;'
+		mut win_test $W "events: an event rings the guest's doorbell" 'if (n > 0) dh_bell_ring(w->guest_bell);' '(void)n;'
+		mut win_test $W "queue: a second one on the connection" '.has_queue = queue_exists(q->conn_id)' '.has_queue = 0'
+		mutasan win_test $W "dh_chan_closed in close() (use after free)" '	dispatch_source_cancel(w->src);' '	dh_chan_closed(ch); dispatch_source_cancel(w->src);'
 		;;
 	esac
 done
