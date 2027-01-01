@@ -337,6 +337,105 @@ static void events_cases(void)
 	dh_disconnect(conn);
 }
 
+struct first { uint32_t conn; _Atomic int32_t r; };
+static atomic_int gate;
+static void *screen_thread(void *x) { struct first *f = x; dh_screen_info_t si; while (!atomic_load(&gate)) {} f->r = dh_screen_info(f->conn, 0, &si); return x; }
+struct pres { uint32_t win; _Atomic int32_t last; _Atomic long bad, n; };
+static void *presenter(void *x)
+{
+	struct pres *p = x; static uint32_t px_[512 * 512]; dh_present_desc d = pd(512, 512, 512, 0);
+	for (;;) {
+		int32_t r = dh_present(conn, p->win, &d, px_, sizeof px_, NULL, 0);
+		if (r) { p->last = r; break; }
+		p->n++;
+	}
+	return x;
+}
+struct wait1 { uint32_t win; _Atomic int32_t r; _Atomic int done; };
+static void *waiter(void *x) { struct wait1 *w = x; dh_event e; w->r = dh_next_event(conn, w->win, &e, DH_WAIT_FOREVER); w->done = 1; return x; }
+static void thread_cases(void)
+{
+	int bad = 0;
+	for (int i = 0; i < 20; i++) { // two threads that are first on a fresh connection
+		uint32_t c, v, md; struct first f1 = { 0, 99 }, f2 = { 0, 99 }; pthread_t a, b;
+		if (dh_connect(DH_API_VERSION, 0, &c, &v, &md)) { bad++; continue; }
+		f1.conn = f2.conn = c; atomic_store(&gate, 0);
+		pthread_create(&a, 0, screen_thread, &f1); pthread_create(&b, 0, screen_thread, &f2);
+		nap_ms(5); atomic_store(&gate, 1); pthread_join(a, 0); pthread_join(b, 0);
+		bad += f1.r != DH_OK || f2.r != DH_OK;
+		dh_disconnect(c);
+	}
+	expect("two threads first on a connection: both get the screen, 20 times", bad, 0);
+	int ends = 0, odd = 0;
+	for (int i = 0; i < 20; i++) {
+		uint32_t win = mkwin(512, 512); struct pres p = { win, 0, 0, 0 }; pthread_t th;
+		pthread_create(&th, 0, presenter, &p);
+		while (p.n < 3 && !p.last) nap_ms(1);
+		dh_window_destroy(conn, win);
+		pthread_join(th, 0);
+		ends += p.last == DH_E_HANDLE; odd += p.last != DH_E_HANDLE;
+	}
+	expect("destroy during present on two threads: the presenter ends with DH_E_HANDLE, 20 times", ends * 100 + odd, 2000);
+	uint32_t win = mkwin(64, 48); struct wait1 w = { win, 0, 0 }; pthread_t th; long t = now_ms();
+	pthread_create(&th, 0, waiter, &w); nap_ms(100);
+	dh_window_destroy(conn, win);
+	while (!w.done && now_ms() - t < 3000) nap_ms(5);
+	expect("destroy wakes a wait for ever: DH_E_HANDLE", w.done ? w.r : 1, DH_E_HANDLE);
+	pthread_join(th, 0);
+	win = mkwin(64, 48); w = (struct wait1){ win, 0, 0 }; t = now_ms();
+	pthread_create(&th, 0, waiter, &w); nap_ms(100);
+	dh_disconnect(conn);
+	while (!w.done && now_ms() - t < 3000) nap_ms(5);
+	expect("disconnect wakes a wait for ever: DH_E_HANDLE", w.done ? w.r : 1, DH_E_HANDLE);
+	pthread_join(th, 0);
+}
+
+// Waits, up to 10 s, until the provider has taken the pending frame (the damage box is empty again) and its own word is 0; 1 if it did.
+static int provider_took(dhw_region *r)
+{
+	for (long end = now_ms() + 10000; now_ms() < end; nap_ms(2))
+		if (!__atomic_load_n(&r->x1, __ATOMIC_ACQUIRE) && !__atomic_load_n(&r->y1, __ATOMIC_ACQUIRE) && !__atomic_load_n(&r->lock_p, __ATOMIC_ACQUIRE)) return 1;
+	return 0;
+}
+static _Atomic int wd_off;
+static void *watchdog(void *x) { for (int i = 0; i < 800 && !wd_off; i++) nap_ms(10); if (!wd_off) { printf("FAIL %s\nCASES %d\n", (const char *)x, ncases); _exit(1); } return x; }
+static void lock_cases(void)
+{
+	enum { W = 64, H = 48 };
+	static uint32_t a[W * H];
+	uint32_t win = mkwin(W, H); dhw_region *r = regof(win); dh_present_desc p = pd(W, H, W, 0);
+	expect("the first present", dh_present(conn, win, &p, a, sizeof a, NULL, 0), DH_OK);
+	expect("the provider took the first frame", provider_took(r), 1); // it clears its own word when it has taken the first frame: only then is the word held for ever
+	uint32_t n0 = r->present_count; long t = now_ms();
+	__atomic_store_n(&r->lock_p, DHW_LOCK_PROVIDER, __ATOMIC_SEQ_CST); // the provider's word set for ever: the provider side holds the region
+	pthread_t wd; pthread_create(&wd, 0, watchdog, (void *)"a lock that is never released: DH_E_TIMEOUT");
+	int32_t lr = dh_present(conn, win, &p, a, sizeof a, NULL, 0); wd_off = 1; pthread_join(wd, 0);
+	expect("a lock that is never released: DH_E_TIMEOUT", lr, DH_E_TIMEOUT);
+	expect("it took about 2 s", now_ms() - t >= 1900 && now_ms() - t < 6000, 1);
+	expect("nothing was presented", r->present_count, n0);
+	__atomic_store_n(&r->lock_p, DHW_LOCK_FREE, __ATOMIC_SEQ_CST);
+	expect("the lock is free again: the next present works", dh_present(conn, win, &p, a, sizeof a, NULL, 0), DH_OK);
+	dh_disconnect(conn);
+}
+
+static void overflow_cases(void)
+{
+	uint32_t win = mkwin(64, 48), idle = mkwin(64, 48); int32_t r = 0; int n = 0;
+	struct wait1 w = { idle, 0, 0 }; pthread_t th;
+	pthread_create(&th, 0, waiter, &w); // a wait for ever on another window of the same connection
+	for (; n < 6000 && !(r = dh_inject_event(conn, win, &(dh_event){ .type = DH_EV_KEY_DOWN, .code = (uint32_t)n })); n++) {}
+	expect("a guest that never reads: the provider ends the connection, its injects end with DH_E_DISCONNECTED", r, DH_E_DISCONNECTED);
+	expect("it was allowed the 256 of the ring and 4096 waiting events", n >= 4096, 1);
+	for (long end = now_ms() + 3000; !w.done && now_ms() < end; ) nap_ms(5);
+	expect("the wait for ever on the other window ends with DH_E_DISCONNECTED", w.done ? w.r : 1, DH_E_DISCONNECTED);
+	pthread_join(th, 0);
+	dh_event e;
+	expect("once the ring is read empty: DH_E_DISCONNECTED", ({ int32_t k = 0; for (int i = 0; i < 300 && (k = dh_next_event(conn, win, &e, 0)) == DH_OK; i++) {} k; }), DH_E_DISCONNECTED);
+	static uint32_t px0[64 * 48]; dh_present_desc p0 = pd(64, 48, 64, 0);
+	expect("a present says so too", dh_present(conn, win, &p0, px0, sizeof px0, NULL, 0), DH_E_DISCONNECTED);
+	expect("disconnect", dh_disconnect(conn), DH_E_DISCONNECTED);
+}
+
 int main(int argc, char **argv)
 {
 	const char *m = argc > 1 ? argv[1] : "";
@@ -345,6 +444,9 @@ int main(int argc, char **argv)
 	if (!strcmp(m, "api")) api_cases();
 	else if (!strcmp(m, "present")) present_cases();
 	else if (!strcmp(m, "events")) events_cases();
+	else if (!strcmp(m, "thread")) thread_cases();
+	else if (!strcmp(m, "lock")) lock_cases();
+	else if (!strcmp(m, "overflow")) overflow_cases();
 	else { fprintf(stderr, "usage: win_client MODE PROVIDER LOG\n"); kill(prov, SIGKILL); return 2; }
 	if (prov > 0) kill_provider();
 	printf("CASES %d\n", ncases);

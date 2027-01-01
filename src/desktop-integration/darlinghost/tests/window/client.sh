@@ -131,6 +131,27 @@ for s in "${SECTIONS[@]}"; do
 		mut events $W "hostile events: the unknown, misplaced and out of range ones are dropped" '|| !dhw_scale_valid(e->code))) return 0;' '|| 0)) return 0;'
 		mut events $W "hostile ring: a head that runs away" 'return r ? DH_E_PROVIDER : n ?' 'return r ? 0 : n ?'
 		;;
+	thread)
+		section thread 4
+		# the use count: the presenter lets go of its record right after looking up the region and then loses time, so a destroy in that window unmaps under its copy
+		mut thread $W ASAN ': dh_conn_check(conn, 1);
+	if (r == DH_OK && (r = dh_cchan_region(c, 1, &a)) == DH_OK) {' ': dh_conn_check(conn, 1);
+	if (r == DH_OK && (r = dh_cchan_region(c, 1, &a)) == DH_OK && (dh_cchan_leave(c), spin(), 1)) {' '		if (r == DH_OK) dh_cchan_ring(c, 0); // after the unlock; a dead provider shows at the next call
+	}
+	dh_cchan_leave(c);' '		if (r == DH_OK) dh_cchan_ring(c, 0); // after the unlock; a dead provider shows at the next call
+	}
+	(void)0;' 'int32_t dh_present(' 'static void spin(void) { for (int i = 0; i < 300000; i++) sched_yield(); }
+int32_t dh_present('
+		mut thread $W "two threads first on a connection" '	pthread_mutex_lock(&qmu); // two threads that are first: one opens, the other finds it' '	'
+		;;
+	lock)
+		section lock 6
+		mut lock $W "a lock that is never released: DH_E_TIMEOUT" 'if (t - x->start >= 2000000000ull) return DH_E_TIMEOUT;' 'if (t - x->start >= 200000000000ull) return DH_E_TIMEOUT;'
+		;;
+	overflow)
+		section overflow 6
+		mut overflow $W "a guest that never reads: the provider ends the connection, its injects end with DH_E_DISCONNECTED" 'return r == DH_E_DISCONNECTED && dh_cchan_closing(c) ? DH_E_HANDLE : r;' 'return r == DH_E_DISCONNECTED ? DH_E_HANDLE : r;'
+		;;
 	guest)
 		LS="$MLDR/libsystem"
 		echo "== guest (native arm64 library)"
