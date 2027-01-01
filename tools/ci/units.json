@@ -916,6 +916,18 @@
         "swift-overlay-modules/JetEngine"
       ]
     },
+    "pfw-PodcastsFoundation": {
+      "dir": "src/private-frameworks/PodcastsFoundation",
+      "group": "fw",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ],
+      "build_paths": [
+        "swift-overlay-modules/PodcastsFoundation"
+      ]
+    },
     "pfw-AppleMediaServices": {
       "dir": "src/private-frameworks/AppleMediaServices",
       "group": "fw",

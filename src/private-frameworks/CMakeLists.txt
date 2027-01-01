@@ -648,6 +648,8 @@ if (COMPONENT_gui)
 		add_subdirectory(ShimGameServices)
 		# After GameServices and JetEngine, whose targets it asks for.
 		add_subdirectory(GameStoreKit)
+		# After UIKitCore, JetEngine, JetUI and PodcastsFoundation, whose targets it asks for.
+		add_subdirectory(PodcastsUI)
 
 		add_subdirectory(UniversalDrag)
 	endif()
