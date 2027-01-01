@@ -260,13 +260,12 @@ int32_t dh_audio_close(uint32_t conn, uint32_t ch)
 // The program never sees the handle. The entry ends with the channel: the record's free_kind (connection end, close) clears it, and a fork clears them all in the child.
 // A failed open leaves nothing and the next call tries again. A question that times out leaves the channel: the next question uses it.
 #define QMAGIC 0x41555131u
-struct qent { struct qent *next; int used, busy; uint32_t conn, ch; pid_t pid; uint64_t qid, seq, gen; int32_t rc; dh_audio_device_info res; };
+struct qent { struct qent *next; int used, busy, waiters; uint32_t conn, ch; pid_t pid; uint64_t qid, seq; int32_t rc; dh_audio_device_info res; };
 struct qstate { uint32_t magic; struct qent *e; uint64_t qid; }; // the kind of the channel record; magic first, like struct au
 static pthread_mutex_t qmu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t qcv = PTHREAD_COND_INITIALIZER;
 static struct qent *qlist; // entries are never freed: one per connection that asked, reused when it is gone
 static uint64_t qserial;
-static uint64_t qgen;
 
 static void qfree(void *p) // the record is gone (connection ended, or closed): its entry no longer names a channel
 {
@@ -341,21 +340,21 @@ int32_t dh_audio_get_device(uint32_t conn, dh_audio_device_info *out)
 	if ((r = dh_conn_check(conn, 1))) return r;
 	pthread_mutex_lock(&qmu);
 	pid_t me = getpid(); // an entry that another process made (we are a child after fork) names rights that are not ours: it is free, and we never touch them
-	for (struct qent *p = qlist; p; p = p->next) if (p->used && p->pid != me) { p->used = 0; p->busy = 0; p->ch = 0; }
+	for (struct qent *p = qlist; p; p = p->next) if (p->used && p->pid != me) { p->used = 0; p->busy = 0; p->ch = 0; p->waiters = 0; }
 	struct qent *e = NULL, *spare = NULL;
-	for (struct qent *p = qlist; p; p = p->next) { if (p->used && p->conn == conn) e = p; else if ((!p->used || (!p->busy && !p->ch)) && !spare) spare = p; } // free, or an entry with no channel that nobody waits on
+	for (struct qent *p = qlist; p; p = p->next) { if (p->used && p->conn == conn) e = p; else if (!p->waiters && (!p->used || (!p->busy && !p->ch)) && !spare) spare = p; } // free, or an entry with no channel that nobody waits on
 	if (!e) {
 		if (!spare) { spare = calloc(1, sizeof *spare); if (!spare) { pthread_mutex_unlock(&qmu); return DH_E_PROVIDER; } spare->next = qlist; qlist = spare; }
-		e = spare; e->used = 1; e->busy = 0; e->conn = conn; e->ch = 0; e->pid = me; e->gen = ++qgen; e->seq++; // seq only rises; gen names this use of the entry
+		e = spare; e->used = 1; e->busy = 0; e->conn = conn; e->ch = 0; e->pid = me; e->seq++; // seq only rises
 		pthread_cond_broadcast(&qcv);
 	}
 	if (e->busy) { // a question of this connection is on its way: share its answer
-		uint64_t mine = e->seq, g = e->gen;
+		uint64_t mine = e->seq; e->waiters++; // a counted sharer keeps the entry: no other connection can take it while it sleeps, so the answer is the answer of its own question
 #ifdef DHA_TEST_HOOKS
 		if (dha_test_mid_share) { void (*h)(void) = dha_test_mid_share; dha_test_mid_share = 0; pthread_mutex_unlock(&qmu); h(); pthread_mutex_lock(&qmu); }
 #endif
-		while (e->busy && e->seq == mine && e->gen == g) pthread_cond_wait(&qcv, &qmu);
-		if (e->gen != g || e->pid != me) { pthread_mutex_unlock(&qmu); return DH_E_HANDLE; } // the entry went to another connection meanwhile: not its answer
+		while (e->busy && e->seq == mine) pthread_cond_wait(&qcv, &qmu);
+		e->waiters--;
 		r = e->rc; if (!r) *out = e->res;
 		pthread_mutex_unlock(&qmu);
 		return r;

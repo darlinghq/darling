@@ -864,7 +864,8 @@ static void t_devquery_reconnects(void)
 
 // A sharer that wakes after its question ended and the entry went to ANOTHER connection must not return that connection's answer (the entry's generation names the use).
 // The hooks make the order: the asker Q stops before it gives the entry back; a sharer S (this thread) takes note of the question and lets go of the lock; then the hook
-// lets Q finish, ends S's connection and asks on new connections until one of them has the same entry. S then gets DH_E_HANDLE, not that answer (DH_OK).
+// lets Q finish, ends S's connection and asks on new connections until one of them would take the same entry. The entry is not taken while S sleeps on it (the waiters
+// are counted): S gets the shared answer of its own question, DH_OK, and none of the new connections has that entry.
 extern void (*dha_test_mid_query)(void); extern void (*dha_test_mid_share)(void); extern const void *dha_test_entry_of(uint32_t conn);
 static _Atomic int sq_in, sq_go; static uint32_t sq_a, sq_b[80]; static int sq_nb, sq_same; static pthread_t sq_q;
 static void sq_mid_query(void) { atomic_store(&sq_in, 1); while (!atomic_load(&sq_go)) usleep(200); }
@@ -889,7 +890,7 @@ static void t_share_reuse(void)
 		dha_test_mid_share = sq_mid_share; r = dh_audio_get_device(sq_a, &x); dha_test_mid_share = 0;
 		for (int i = 0; i < sq_nb; i++) dh_disconnect(sq_b[i]);
 	}
-	expect("a sharer whose entry went to another connection while it slept: DH_E_HANDLE, not that connection's answer (the entry was taken again)", r == DH_E_HANDLE && sq_same, 1);
+	expect("a sharer whose connection ended while it slept keeps its entry: it gets the shared answer (DH_OK), and no new connection takes the entry meanwhile", r == DH_OK && !sq_same, 1);
 }
 
 // 36 threads ask at the same moment on a cold cache of a new connection: one channel, every one answered, the same answer.
