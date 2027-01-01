@@ -171,6 +171,79 @@ static void close_(ECDocument *document, NSModalResponse response)
     printf("close: %d questions, decided %d, may close %d\n", questions, document->decided, document->mayClose);
 }
 
+#ifndef ON_MACOS
+// Writes that fail after touching a file. With half 1 the document's own writer leaves the file half written; with half 2
+// another program replaces the file while that writer runs.
+@interface ECHalfDocument : ECDocument {
+@public
+    int half;
+}
+@end
+
+@implementation ECHalfDocument
+- (BOOL)failHalfway:(NSString *)path
+{
+    if (half == 1) {
+        [@"ha" writeToFile: path atomically: NO encoding: NSUTF8StringEncoding error: NULL];
+        [[NSFileManager defaultManager]
+            setAttributes: [NSDictionary dictionaryWithObject: [NSDate dateWithTimeIntervalSince1970: 5000000]
+                                                       forKey: NSFileModificationDate]
+             ofItemAtPath: path error: NULL];
+    } else {
+        changeElsewhere(path, 6000000);
+    }
+    return NO;
+}
+- (BOOL)writeSafelyToURL:(NSURL *)url ofType:(NSString *)typeName forSaveOperation:(NSSaveOperationType)operation
+    error:(NSError **)error
+{
+    if (half == 0)
+        return [super writeSafelyToURL: url ofType: typeName forSaveOperation: operation error: error];
+    if (error != NULL)
+        *error = [NSError errorWithDomain: NSCocoaErrorDomain code: NSFileWriteOutOfSpaceError userInfo: nil];
+    return [self failHalfway: [url path]];
+}
+- (BOOL)writeWithBackupToFile:(NSString *)path ofType:(NSString *)typeName saveOperation:(NSSaveOperationType)operation
+{
+    if (half == 0)
+        return [super writeWithBackupToFile: path ofType: typeName saveOperation: operation];
+    return [self failHalfway: path];
+}
+@end
+
+static void failedWriteCases(void)
+{
+    SEL old = @selector(saveToFile:saveOperation:delegate:didSaveSelector:contextInfo:);
+    for (int oldPath = 0; oldPath < 2; oldPath++) {
+        for (int half = 1; half <= 2; half++) {
+            NSString *what = [NSString stringWithFormat: @"failed write %d, old path %d", half, oldPath];
+            printf("step: %s\n", [what UTF8String]);
+            NSString *path = [folder stringByAppendingPathComponent:
+                [NSString stringWithFormat: @"half%d%d.txt", half, oldPath]];
+            ECHalfDocument *document = [[[ECHalfDocument alloc] init] autorelease];
+            if (oldPath && ![document respondsToSelector: old])
+                continue;
+            expect(save(document, path, NSSaveOperation, NULL), [what stringByAppendingString: @": first save"]);
+            [document updateChangeCount: NSChangeDone];
+            document->half = half;
+            if (oldPath)
+                [document saveToFile: path saveOperation: NSSaveOperation delegate: nil didSaveSelector: NULL
+                    contextInfo: NULL];
+            else
+                expect(!save(document, path, NSAutosaveInPlaceOperation, NULL),
+                    [what stringByAppendingString: @": fails"]);
+            document->half = 0;
+            if (half == 1)
+                expect(autosave(document) == nil && holds(path, @"ours"),
+                    [what stringByAppendingString: @": half written by us, autosave writes again"]);
+            else
+                expect(autosave(document) != nil && holds(path, @"theirs"),
+                    [what stringByAppendingString: @": replaced by another program, still refused"]);
+        }
+    }
+}
+#endif
+
 int main(void)
 {
     NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
@@ -349,6 +422,10 @@ int main(void)
     close_(document, NSAlertThirdButtonReturn);
     printf("close over a change: file ours %d, theirs %d, edited %d\n", holds(path, @"ours"), holds(path, @"theirs"),
         [document isDocumentEdited]);
+#endif
+
+#ifndef ON_MACOS
+    failedWriteCases();
 #endif
 
     [[NSFileManager defaultManager] removeItemAtPath: folder error: NULL];
