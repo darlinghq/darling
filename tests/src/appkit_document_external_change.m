@@ -328,12 +328,16 @@ int main(void)
     [document setFileModificationDate: nil];
     expect(autosave(document) == nil && holds(path, @"ours"), @"no date: autosave writes");
 #ifndef ON_MACOS
-    // Nor does an explicit save ask (the panel's stand-in is still installed and counts).
+    // Nor does an explicit save ask. NSApp is nil again here, and a message to it would answer "Save" without counting,
+    // so the panel's stand-in takes its place.
     changeElsewhere(path, 2000000);
     [document setFileModificationDate: nil];
     [document updateChangeCount: NSChangeDone];
     int asked = panels;
+    id application = NSApp;
+    NSApp = (id) [[[ECPanel alloc] init] autorelease];
     [document saveDocumentWithDelegate: nil didSaveSelector: NULL contextInfo: NULL];
+    NSApp = application;
     expect(panels == asked && holds(path, @"ours"), @"no date: explicit save writes without asking");
 #endif
 
