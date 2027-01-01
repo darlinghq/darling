@@ -45,12 +45,14 @@ for m in $MODES; do
 	bound ${REGION_BOUND:-600} "$RUN/out-$m" "$RUN/region_test" "$m" "$RUN/dh-provider-test" "$RUN/$m-provider.log"; rc=$?
 	echo "== $m"; grep -v '^CASES' "$RUN/out-$m"
 	c=$(grep -c '^ok  \|^FAIL ' "$RUN/out-$m"); n=$((n + c)); bad=$((bad + $(grep -c '^FAIL ' "$RUN/out-$m"))); want=$((want + $(wantof $m)))
-	[ "$(grep -c '^CASES' "$RUN/out-$m")" = 1 ] || { echo "FAIL $m: ended early, status $rc"; bad=$((bad + 1)); }
+	if [ "$(grep -c '^CASES' "$RUN/out-$m")" != 1 ]; then echo "FAIL $m: ended early, status $rc"; bad=$((bad + 1))
+	elif [ "$rc" != 0 ] && ! grep -q '^FAIL ' "$RUN/out-$m"; then echo "FAIL $m: every case passed, but the exit status is $rc (a sanitizer report ends the program with one)"; bad=$((bad + 1)); fi
 	[ -n "$ONLY" ] || [ "$c" = "$(wantof $m)" ] || { echo "FAIL $m: ran $c cases, expected $(wantof $m)"; bad=$((bad + 1)); }
 done
 if [ ${#SAN[@]} -gt 0 ]; then
-	c=$(cat "$RUN"/out-* | grep -c 'Sanitizer: '); n=$((n + 1)); want=$((want + 1))
-	if [ "$c" = 0 ]; then echo "ok   no sanitizer report"; else echo "FAIL sanitizer reports: $c"; bad=$((bad + 1)); fi
+	# region_test sends its stderr to the provider's log once it has started one, so the reports of both programs are there and not in out-*
+	c=$(cat "$RUN"/out-* "$RUN"/*-provider.log 2> /dev/null | grep -c 'Sanitizer: '); n=$((n + 1)); want=$((want + 1))
+	if [ "$c" = 0 ]; then echo "ok   no sanitizer report"; else echo "FAIL sanitizer reports: $c lines, in $(cd "$RUN" && grep -l 'Sanitizer: ' out-* ./*-provider.log 2> /dev/null | tr '\n' ' ')"; bad=$((bad + 1)); fi
 fi
 echo "== $n cases, $bad failed"
 [ "$bad" -eq 0 ]

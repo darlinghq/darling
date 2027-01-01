@@ -79,5 +79,7 @@ mut bell-free-dead-tx client/dh_client_chan.c 's/^\tdrop_send(\*tx); \/\/ before
 mut ring-dead-bell-says-ok client/dh_client_chan.c 's/return g ? g : DH_E_HANDLE;/(void)g; return DH_OK;/' killring "200 kills"
 # a guest port (the client's bell) the provider never releases: it is a dead name once the client is gone, and arm64 counts dead names exactly
 mut provider-guest-port-kept tests/region_kind.c 's/^\tmach_port_deallocate(self(), s->cb\[0\]); mach_port_deallocate(self(), s->cb\[1\]);/\tmach_port_deallocate(self(), s->cb[1]);/' cross "provider's references are back"
+# the closing flag as a plain store, which only TSan can see; its report also proves that region.sh finds a report in the log the test writes to
+ARCHFLAG="${ARCHFLAG:-} --tsan" mut closing-flag-plain client/dh_client_chan.c 's/__atomic_store_n(&c->closing, 1, __ATOMIC_RELEASE);/c->closing = 1;/' table "sanitizer reports"
 echo "== $bad not red"
 [ "$bad" -eq 0 ]
