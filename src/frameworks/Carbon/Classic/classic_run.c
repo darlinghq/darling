@@ -1152,6 +1152,14 @@ static int run_engine(struct run *r, struct tstate *t)
 		case M68K_EVENT_RETURN:
 			return PUMP_RETURN;
 		case M68K_EVENT_POLL:
+			/* a CPU that a double bus fault halted (the MMU of a 68030 on, a fault in the handling of a fault) runs nothing until a reset, and
+			   every run of its block ends with POLL at the same pc: the engine polled for ever, and the application looked frozen. A real 68030 stops too, so the run ends with a message.
+			   This is the one place every run passes, the application's own, a routine called back, a VBL task or a Time Manager task: each
+			   ends the process the way a failed run does (call_routine_on and run_resource_hook exit with CLASSIC_EXIT_FAILURE) */
+			if (classic_get16(t->regs + offsetof(struct m68k_regs, pending)) & M68K_PENDING_HALTED) {
+				stop(r, "nothing can run after the application halted its CPU (the MMU was on) with a double bus fault", pc);
+				return PUMP_FAIL;
+			}
 			/* the refresh runs Darling's run loop and flushes the windows' ports, which read the program's handles: a 24-bit program's
 			   master pointers carry their flag bytes here, as they do around a trap, so they are the zone's for the duration */
 			classic_mirror_before_screen(&r->l->mirror, 0);
