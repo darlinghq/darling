@@ -266,8 +266,19 @@ static uint8_t mouse_data(struct iigs_hardware *hardware)
    GUESS: the start of timers that still run starts them again. */
 enum { MIDDLE = 128, MOST = 255, STICK_PADDLES = 2 };
 
+/* The paddles are on the side of the machine that runs at 1 MHz: at the fast speed an access waits to get in step with it and then takes
+   one of its cycles (Technical Note 68). A loop of a program that counts while a timer runs depends on it: without the wait it is about
+   a tenth faster, and the far end of the joystick no longer fits in a byte. GUESS: half a slow cycle for the wait, 3 fast cycles in all. */
+static void slow_access(const struct iigs_hardware *hardware)
+{
+	enum { MORE = 3 };
+	if (hardware->speed & 0x80)
+		((struct iigs_cpu *)hardware->cpu)->cycles += MORE;
+}
+
 static void start_paddles(struct iigs_hardware *hardware)
 {
+	slow_access(hardware);
 	hardware->paddles_started = hardware->cpu->cycles;
 	hardware->paddles_used = true;
 }
@@ -376,7 +387,9 @@ static uint8_t io_read(void *context, uint32_t address)
 	case 0x68: return iigs_hardware_state(hardware);
 	/* The joystick has two buttons. */
 	case 0x60: case 0x63: return 0;
-	case 0x64: case 0x65: case 0x66: case 0x67: return flag(paddle_runs(hardware, number - 0x64));
+	case 0x64: case 0x65: case 0x66: case 0x67:
+		slow_access(hardware);
+		return flag(paddle_runs(hardware, number - 0x64));
 	case 0x70:
 		start_paddles(hardware);
 		return 0;
