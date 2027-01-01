@@ -107,6 +107,7 @@ int32_t dh_chan_reserve(dh_chan *ch, uint64_t bytes);
 
 // Only inside control(). Gives the reply right once. MACH_PORT_NULL if the sender attached no send-once right, or the right was already dead when the request arrived: then nothing was taken,
 // and the return value of control() counts as usual. A second call also gives MACH_PORT_NULL and changes nothing.
+// Put the result into a variable first and test that: MACH_PORT_VALID(x = dh_take_reply(ch)) evaluates its argument twice, and the second call gives MACH_PORT_NULL.
 mach_port_t dh_take_reply(dh_chan *ch);
 
 // Any thread, the control queue included: never blocks (MACH_SEND_TIMEOUT 0). Sends {status, extra words} with no
