@@ -93,12 +93,16 @@ NSNotificationName const UIDeviceProximityStateDidChangeNotification = @"UIDevic
 }
 
 /* An application whose UIDeviceFamily holds 6 ("Optimize Interface for Mac") has the Mac idiom, whatever other
- * families it lists; any other Mac Catalyst process has the Pad idiom. */
+ * families it lists; any other Mac Catalyst process has the Pad idiom.  An iOS program never has the Mac idiom, which is for
+ * Mac Catalyst alone (documentation of UIUserInterfaceIdiomMac).
+ * GUESS: an iOS program made for the iPhone only gets the Pad idiom here for want of a device to ask. */
 BOOL _UIKitHasMacIdiom(void)
 {
     static BOOL mac;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
+        if (_UIKitIsIOS())
+            return;
         id families = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"UIDeviceFamily"];
         for (id family in [families isKindOfClass:[NSArray class]] ? families : families != nil ? @[ families ] : @[])
             if ([family respondsToSelector:@selector(integerValue)] && [family integerValue] == 6)

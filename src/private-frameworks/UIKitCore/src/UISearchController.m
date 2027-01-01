@@ -126,7 +126,9 @@
 {
 	if ((self = [super initWithNibName:nil bundle:nil])) {
 		/* Under Mac Catalyst the background is not obscured and the
-		 * navigation bar stays (observed on macOS 27.3): both NO. */
+		 * navigation bar stays (observed on macOS 27.3): both NO.  On iOS
+		 * the documentation says YES for the navigation bar. */
+		_hidesNavigationBar = _UIKitIsIOS();
 		_results = searchResultsController;
 		/* QUIRK: neither the cancel button nor the scope bar comes by itself, where the documentation of iOS says YES.
 		 * Evidence: black-box observation of Mac Catalyst on macOS 26.7.3, both idioms (tier 2).

@@ -175,7 +175,7 @@ static void set_sf_directory(int16_t vol, int32_t dir)
 }
 
 /* The directory the dialog starts in as a file specification descriptor in desc (8 bytes): the one SFSaveDisk and CurDirStore name, which is
-   the default directory until a dialog has left another there. Returns 1 when desc holds a descriptor (to be disposed). */
+   the folder that the program was launched from until a dialog has left another there. Returns 1 when desc holds a descriptor (to be disposed). */
 static int start_location(uint8_t desc[8])
 {
 	uint32_t disk_at, dir_at;
@@ -185,7 +185,7 @@ static int start_location(uint8_t desc[8])
 	uint8_t spec[FSSPEC_SIZE], empty[2] = { 0, 0 };
 
 	if (vol == 0 || dir == 0) {
-		if (HGetVol(NULL, &vol, &dir) != 0)
+		if (!classic_tb_launch_directory(&vol, &dir) && HGetVol(NULL, &vol, &dir) != 0)
 			return 0;
 		set_sf_directory(vol, dir);
 	}
@@ -1140,7 +1140,7 @@ static int run_dialog_manager(struct request *rq, uint8_t spec[FSSPEC_SIZE], uin
 	s.vol = block != NULL ? (int16_t)-classic_get16(block + disk_at) : 0;
 	s.dir = block != NULL ? (int32_t)classic_get32(block + dir_at) : 0;
 	if (s.vol == 0 || s.dir == 0) {
-		if (HGetVol(NULL, &s.vol, &s.dir) != 0)
+		if (!classic_tb_launch_directory(&s.vol, &s.dir) && HGetVol(NULL, &s.vol, &s.dir) != 0)
 			return 0;
 	}
 	rq->pb = guest_block(CINFO_SIZE + 256);  /* the record and the name it points at (a Str255) */

@@ -13,6 +13,27 @@
 static int g_failures = 0;
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL %d: %s\n", __LINE__, #cond); g_failures++; } } while (0)
 
+// The time of an event record is the one the event was made at, not the one it is taken at
+static void test_time_of_events(void)
+{
+	static const EventKind kinds[] = { mouseDown, mouseUp, keyDown };
+	EventRecord record;
+
+	FlushEvents(everyEvent, 0);
+	for (unsigned i = 0; i < sizeof(kinds) / sizeof(kinds[0]); i++)
+	{
+		UInt32 posted = TickCount();
+
+		CHECK(PostEvent(kinds[i], 0) == noErr);
+		usleep(500000);
+		CHECK(EventAvail(1 << kinds[i], &record) && record.when + 1 >= posted && record.when <= posted + 5);
+		CHECK(GetNextEvent(1 << kinds[i], &record) && record.when + 1 >= posted && record.when <= posted + 5);
+	}
+	// a null event has the time of the call
+	UInt32 now = TickCount();
+	CHECK(!GetNextEvent(mDownMask, &record) && record.when >= now && record.when <= now + 5);
+}
+
 static void test_posted_events(void)
 {
 	EventRecord record;
@@ -284,6 +305,7 @@ int main(void)
 	setvbuf(stdout, NULL, _IONBF, 0);
 	// First: the open application event is waiting for the program
 	test_apple_events();
+	test_time_of_events();
 	test_posted_events();
 	test_sleep();
 	test_mouse();

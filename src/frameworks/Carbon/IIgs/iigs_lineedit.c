@@ -305,6 +305,30 @@ void iigs_line_set_text(struct iigs_managers *managers, uint32_t handle, const u
 	iigs_write(record + EDIT_END, 2, now);
 }
 
+void iigs_line_text(struct iigs_managers *managers, uint32_t handle, uint8_t string[256])
+{
+	struct iigs_line *line = line_at(managers, handle);
+	const uint8_t *record = line ? record_of(managers, line) : NULL;
+	uint32_t address, size;
+	string[0] = 0;
+	if (!record || !iigs_guest_block(managers->qd, (uint32_t)iigs_read(record + EDIT_TEXT, 4), &address, &size))
+		return;
+	uint32_t length = (uint32_t)iigs_read(record + EDIT_LENGTH, 2);
+	length = length > size ? size : length;
+	string[0] = (uint8_t)(length > 255 ? 255 : length);
+	memcpy(string + 1, managers->memory->ram + address, string[0]);
+}
+
+void iigs_line_place(struct iigs_managers *managers, uint32_t handle, const Rect *rect)
+{
+	struct iigs_line *line = line_at(managers, handle);
+	uint8_t *record = line ? record_of(managers, line) : NULL;
+	if (!record)
+		return;
+	iigs_pack_rect(record + EDIT_DEST, rect);
+	iigs_pack_rect(record + EDIT_VIEW, rect);
+}
+
 /* What needs no drawing */
 static uint16_t field(struct iigs_invocation *call)
 {
@@ -332,27 +356,29 @@ static uint16_t field(struct iigs_invocation *call)
 	return 0;
 }
 
-static bool in_word(uint8_t character)
+/* A password field is one word, so that nothing shows where its spaces are. GUESS: the manual does not say. */
+static bool in_word(const struct session *session, int place)
 {
-	return character > ' ';
+	return session->password || session->real[place] > ' ';
 }
 
 /* Where an arrow key goes from a place (table 10-3) */
-static int moved(const uint8_t *text, int length, int place, bool right, uint16_t modifiers)
+static int moved(const struct session *session, int place, bool right, uint16_t modifiers)
 {
+	int length = session->length;
 	if (modifiers & cmdKey)
 		return right ? length : 0;
 	if (!(modifiers & optionKey))
 		return right ? (place < length ? place + 1 : length) : place > 0 ? place - 1 : 0;
 	if (right) {
-		while (place < length && in_word(text[place]))
+		while (place < length && in_word(session, place))
 			++place;
-		while (place < length && !in_word(text[place]))
+		while (place < length && !in_word(session, place))
 			++place;
 	} else {
-		while (place > 0 && !in_word(text[place - 1]))
+		while (place > 0 && !in_word(session, place - 1))
 			--place;
-		while (place > 0 && in_word(text[place - 1]))
+		while (place > 0 && in_word(session, place - 1))
 			--place;
 	}
 	return place;
@@ -369,14 +395,14 @@ static void key(struct session *session, uint8_t character, uint16_t modifiers)
 		if (modifiers & shiftKey) {
 			/* The end that moves is the one the key goes to. GUESS: the manual does not say which end that is. */
 			if (right)
-				to = moved(session->real, length, to, true, modifiers);
+				to = moved(session, to, true, modifiers);
 			else
-				from = moved(session->real, length, from, false, modifiers);
+				from = moved(session, from, false, modifiers);
 			TESetSelect(from, to, text);
 			return;
 		}
 		int place = from != to && !(modifiers & (cmdKey | optionKey)) ? (right ? to : from)
-			: moved(session->real, length, right ? to : from, right, modifiers);
+			: moved(session, right ? to : from, right, modifiers);
 		TESetSelect(place, place, text);
 		return;
 	}
@@ -399,16 +425,15 @@ static void key(struct session *session, uint8_t character, uint16_t modifiers)
 /* What a click selects at a place: nothing, a word with the spaces after it, or the line */
 static void unit(const struct session *session, unsigned clicks, int *from, int *to)
 {
-	const uint8_t *text = session->real;
 	if (clicks > 2) {
 		*from = 0;
 		*to = session->length;
 	} else if (clicks == 2) {
-		while (*from > 0 && in_word(text[*from - 1]))
+		while (*from > 0 && in_word(session, *from - 1))
 			--*from;
-		while (*to < session->length && in_word(text[*to]))
+		while (*to < session->length && in_word(session, *to))
 			++*to;
-		while (*to < session->length && !in_word(text[*to]))
+		while (*to < session->length && !in_word(session, *to))
 			++*to;
 	}
 }
@@ -480,9 +505,14 @@ uint16_t iigs_line_do(struct iigs_managers *managers, uint32_t handle, enum iigs
 	}
 	case IIGS_LINE_KEY: key(&session, (uint8_t)event->message, event->modifiers); break;
 	case IIGS_LINE_CLICK: click(&session, event); break;
+	case IIGS_LINE_SELECT_ALL: TESetSelect(0, session.length, line->text); break;
 	case IIGS_LINE_CUT:
 	case IIGS_LINE_COPY: {
-		/* GUESS: what is taken from a password field is its text; the manual does not say. */
+		/* GUESS: nothing is taken from a password field, and nothing is cut out of it. The manual does not say; other programs could read
+		 * the text in the clipboard, and macOS does not copy from its secure fields either.
+		 */
+		if (session.password)
+			break;
 		short from = (**line->text).selStart, to = (**line->text).selEnd;
 		error = set_scrap(managers, session.real + from, (uint32_t)(to - from));
 		if (action == IIGS_LINE_CUT && !error)
@@ -504,6 +534,18 @@ uint16_t iigs_line_do(struct iigs_managers *managers, uint32_t handle, enum iigs
 	}
 	finish(&session);
 	return error;
+}
+
+void iigs_line_move(struct iigs_managers *managers, uint32_t handle, short h, short v)
+{
+	struct iigs_line *line = line_at(managers, handle);
+	uint8_t *record = line ? record_of(managers, line) : NULL;
+	static const unsigned fields[] = {EDIT_DEST, EDIT_VIEW};
+	for (unsigned i = 0; record && i < 2; ++i) {
+		Rect rect = iigs_unpack_rect(record + fields[i]);
+		OffsetRect(&rect, h, v);
+		iigs_pack_rect(record + fields[i], &rect);
+	}
 }
 
 void iigs_line_select(struct iigs_managers *managers, uint32_t handle, uint16_t from, uint16_t to)

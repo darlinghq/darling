@@ -562,7 +562,7 @@ int main(void)
 	CHECK(dispatch.tools = iigs_tools_create((struct iigs_tools_host){0}, NULL));
 	CHECK(iigs_managers_register(&managers, &dispatch));
 	check_rows(0x12, 10);
-	check_rows(0x1b, 22);
+	check_rows(0x1b, 25);
 	TOOL(0xa404, 'A');
 	CHECK(tool_error == 0x0403);
 	TOOL(0x0204, 0x1000, 0, 0, m.id);

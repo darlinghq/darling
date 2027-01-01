@@ -97,5 +97,8 @@ bool iigs_guest_enter(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu, cons
  * caller; the arguments are on the stack from the lowest address. False when the program cannot go on; the handler returns then.
  */
 bool iigs_guest_run(struct iigs_invocation *call, uint32_t target, const void *arguments, unsigned size);
+/* The same for a call of a tool set, with a result of up to 4 bytes. error is what the call has returned, 0 for none. */
+bool iigs_tool_run(struct iigs_invocation *call, uint16_t number, const struct iigs_tool_argument *arguments, unsigned count,
+	unsigned result_size, uint32_t *value, uint16_t *error);
 
 #endif

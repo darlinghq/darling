@@ -689,6 +689,27 @@ void RectRgn(RgnHandle region, const Rect* rect);
 void SectRgn(RgnHandle a, RgnHandle b, RgnHandle dest);
 void GetClip(RgnHandle region);
 void SetClip(RgnHandle region);
+RgnHandle GetPortClipRegion(CGrafPtr port, RgnHandle region);
+OSStatus ClipCGContextToRegion(CGContextRef context, const Rect* portRect, RgnHandle region);
+
+// The controls of a window that is not a compositing one are drawn in its port, so that the port's clip region limits them (Inside
+// Macintosh volume I, QuickDraw, "GrafPorts": no drawing in the port is outside clipRgn). The context is that of
+// _HIWindowBeginDrawing(), whose y axis points down.
+// Test: tests/src/hitoolbox_control_port_clip.c
+static void clipToPort(CGContextRef context, WindowRef window)
+{
+	const Rect origin = { 0, 0, 0, 0 };
+	RgnHandle clip;
+
+	if (_HIWindowIsCompositing(window))
+		return;
+	clip = NewRgn();
+	GetPortClipRegion(GetWindowPort(window), clip);
+	CGContextScaleCTM(context, 1, -1);
+	ClipCGContextToRegion(context, &origin, clip);
+	CGContextScaleCTM(context, 1, -1);
+	DisposeRgn(clip);
+}
 
 // The list of the window's controls starts with the newest, and nextControl is the one made before (Macintosh Toolbox Essentials, Control
 // Manager, "The Control Record"). A control that is embedded in another one is in the list as any other is: the list is the
@@ -915,6 +936,7 @@ SInt32 _HIStandardControlDefinition(SInt16 varCode, ControlRef c, SInt16 message
 			int own = c->cls;
 
 			CGContextSaveGState(ctx);
+			clipToPort(ctx, c->window);
 			CGContextClipToRect(ctx, frame);
 			CGContextTranslateCTM(ctx, frame.origin.x, frame.origin.y);
 			c->cls = classes[variant];
@@ -3224,6 +3246,14 @@ static bool monochromeOf(ControlRef c)
 #endif
 }
 
+// Whether the pixels of the window's port are indexes into a colour table
+static bool hasIndexedColors(ControlRef c)
+{
+	SInt16 depth = c->window ? _HIWindowPortDepth(c->window) : 0;
+
+	return depth > 0 && depth <= 8;
+}
+
 static ThemeDrawState drawStateOf(ControlRef c, bool pressed)
 {
 	bool active = c->activated && windowIsActive(c) && !hiliteInactive(c);
@@ -4041,6 +4071,8 @@ static void trackInfoOf(ControlRef c, HIThemeTrackDrawInfo* info)
 			info->kind = kHIThemeMonochromeScrollBar;
 		else if (!c->showsArrows)
 			info->attributes |= kThemeTrackNoScrollBarArrows;
+		if (!mono && hasIndexedColors(c))
+			info->attributes |= kHIThemeTrackIndexedColors;
 		info->trackInfo.scrollbar.viewsize = c->viewSize;
 		switch (c->hilite)
 		{
@@ -4682,6 +4714,9 @@ static void drawControlsNow(ControlRef root, CGRect rect, ControlRef only)
 	if (!ctx)
 		return;
 	takeRecords(root);
+#ifndef __LP64__
+	clipToPort(ctx, window);
+#endif
 	if (only)
 		drawView(only, ctx, CGRectIntersection(rect, drawnFrame(only)), windowFrame(root), false, false);
 	else

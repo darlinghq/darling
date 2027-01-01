@@ -312,8 +312,9 @@ void _HIClassicScreenGrayOutline(const Rect* r, short titleRow, short scrollColu
 // For the Menu Manager on the classic screen. The menu bar: its picture (32-bit pixels, B, G, R and A in memory, width by height),
 // which the screen shows along its top from now on, and in every painting of it; NULL takes it away.
 void _HIClassicScreenSetMenuBar(const void* pixels, size_t width, size_t height, size_t rowBytes);
-// Puts a picture (as the menu bar's) at r, global: dark pixels are black, light ones white (colours at 16 and 32 bits)
-void _HIClassicScreenPutImage(const Rect* r, const void* pixels, size_t rowBytes);
+// Puts a picture (as the menu bar's) at r, global: at 8 bits and less dark pixels are black and light ones white, or
+// with color the nearest colours of the screen's colour table
+void _HIClassicScreenPutImage(const Rect* r, const void* pixels, size_t rowBytes, bool color);
 // The pixels of the screen in r, saved (a pulled-down menu saves what is behind it, Inside Macintosh volume I, Menu Manager), and
 // put back (which frees them); NULL when the screen is off
 void* _HIClassicScreenSaveBits(const Rect* r);

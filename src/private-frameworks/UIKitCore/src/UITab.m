@@ -423,7 +423,8 @@ static const void *tabKey = &tabKey, *sidebarViewKey = &sidebarViewKey, *notedTa
 	[[self _sidebarView] reloadTabs];
 }
 
-/* The sidebar takes the place of the tab bar where the width is regular. */
+/* The sidebar takes the place of the tab bar where the width is regular.  Measured with the Mac idiom; GUESS: on iOS there is
+ * none, although iPads have one. */
 - (BOOL)_showsSidebarWhenVisible
 {
 	return [self mode] == UITabBarControllerModeTabSidebar && [[self tabs] count] > 0 && _UIKitHasMacIdiom()
@@ -579,7 +580,8 @@ VALUE(customizationIdentifier, setCustomizationIdentifier, NSString *, OBJC_ASSO
 - (void)setBottomAccessory:(UITabAccessory *)accessory animated:(BOOL)animated { [self setBottomAccessory:accessory]; }
 
 /* A Mac window has room for every tab, so nothing moves into "More".  Different from
- * macOS 26.7.3, where this limits the number of items (measured up to 600 points wide). */
+ * macOS 26.7.3, where this limits the number of items (measured up to 600 points wide).  On iOS the bar shows four items and
+ * "More" for six or more controllers (documentation of UITabBarController), which is not implemented. */
 - (void)_setMaximumNumberOfItems:(NSUInteger)count {}
 
 - (UINavigationController *)moreNavigationController
