@@ -221,6 +221,20 @@ static void test_p2_cross(void) {
 	CHECK("cross: a scroll never passes a key", q->count == 3);
 	free(q); q = mk(); push(q, S(1, 1, 0, 1, 2)); block(q); push(q, E(DH_EV_MOUSE_MOVE, 2, 2, 0)); push(q, S(1, 1, 0, 1, 0)); push(q, S(1, 1, 0, 1, 2));
 	CHECK("cross: a scroll with other mods stops at the scroll it finds", q->count == 4);
+	free(q); q = mk(); push(q, S(1, 1, 0, 1, 0)); block(q); dhq_resize(q, 100, 100, 100, 0); push(q, S(1, 1, 0, 1, 0));
+	CHECK("cross: a scroll never passes a RESIZE", q->count == 3);
+	free(q); q = mk(); push(q, S(1, 1, 0, 1, 0)); block(q); push(q, E(DH_EV_FOCUS, 0, 0, 1)); push(q, S(1, 1, 0, 1, 0));
+	CHECK("cross: a scroll never passes FOCUS", q->count == 3);
+	free(q); q = mk(); push(q, S(1, 1, 0, 1, 0)); block(q); push(q, E(DH_EV_MOUSE_UP, 1, 1, 0)); push(q, S(1, 1, 0, 1, 0));
+	CHECK("cross: a scroll never passes a button up", q->count == 3);
+	free(q); q = mk(); push(q, E(DH_EV_MOUSE_MOVE, 1, 1, 0)); block(q); push(q, E(DH_EV_TEXT, 0, 0, 'a')); push(q, E(DH_EV_MOUSE_MOVE, 2, 2, 0));
+	CHECK("cross: a move never passes TEXT", q->count == 3);
+	free(q); q = mk(); push(q, E(DH_EV_MOUSE_DRAG, 1, 1, 1)); block(q); push(q, E(DH_EV_MOUSE_DRAG, 2, 2, 0)); push(q, E(DH_EV_MOUSE_DRAG, 3, 3, 1));
+	CHECK("cross: a drag never passes a drag of another button", q->count == 3);
+	free(q); q = mk(); for (uint32_t i = 0; i < DHQ_MAX - 1; i++) push(q, E(DH_EV_KEY_UP, 0, 0, i));
+	s.n = 0; s.room = DHQ_MAX; dhq_flush(q, take, &s); s.n = 0; s.room = 100; // head is now at the last place of the array
+	push(q, E(DH_EV_MOUSE_MOVE, 1, 1, 0)); block(q); push(q, S(5, 5, 0, 1, 0)); push(q, E(DH_EV_MOUSE_MOVE, 9, 9, 0)); dhq_flush(q, take, &s);
+	CHECK("cross: removing across the end of the array keeps the order", q->head < 3 && s.n == 2 && s.got[0].type == DH_EV_SCROLL && s.got[1].type == DH_EV_MOUSE_MOVE && s.got[1].x == 9);
 	free(q); q = mk(); push(q, E(DH_EV_MOUSE_MOVE, 1, 1, 0)); block(q); dhq_resize(q, 100, 100, 100, 0); push(q, E(DH_EV_MOUSE_MOVE, 2, 2, 0));
 	CHECK("cross: a move never passes a RESIZE", q->count == 3);
 	free(q); q = mk(); push(q, E(DH_EV_MOUSE_MOVE, 1, 1, 0)); block(q);
