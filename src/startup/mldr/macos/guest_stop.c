@@ -164,9 +164,11 @@ int guest_stop_init(const struct guest_stop_engine *engine)
 
 /* The second test is the QUIRK in host/ha_stop.h: the context a fault handler gets when a stop signal was stacked under it.
  * A context at the handler's own first instruction is the same case seen one step later. Test: guest_stop_unit U16. */
-int guest_stop_fault_entry(const void *uc)
+int guest_stop_fault_entry(int sig, const void *uc)
 {
 	uint64_t pc, a0, a2;
+	/* a SIGALRM that arrives with the stop signal is stacked on it like a fault, and would be lost */
+	if (sig != SIGSEGV && sig != SIGBUS && sig != SIGILL && sig != SIGTRAP) return 0;
 	ha_stop_interrupted(uc, &pc, &a0, &a2);
 	if (translated_at(guest_thr_current(), pc)) return 0;
 	return (a0 == (uint64_t)(uintptr_t)on_stop_signal && a2 == HA_STOP_SIGNAL) || pc == (uint64_t)(uintptr_t)on_stop_signal;

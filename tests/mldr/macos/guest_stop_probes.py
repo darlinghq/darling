@@ -96,6 +96,8 @@ M = [
      [("g_engine.flush(engines, n, addr, len);", "g_engine.flush(engines, n, addr + 4096, len);")]),
     ("fault_entry ignores where the context is", "F1", (1, r"F1: check .*forged\(tr, h, SIGEMT\)\) == 0"), S,
      [("if (translated_at(guest_thr_current(), pc)) return 0;", "")]),
+    ("fault_entry takes any signal", "F1", (1, r"F1: check .*SIGALRM, forged\(no, h, SIGEMT\)\) == 0"), S,
+     [("if (sig != SIGSEGV && sig != SIGBUS && sig != SIGILL && sig != SIGTRAP) return 0;", "(void)sig;")]),
     ("fault_entry ignores the signal number", "F1", (1, r"F1: check .*forged\(no, h, SIGBUS\)\) == 0"), S,
      [(" && a2 == HA_STOP_SIGNAL)", " && a2 != 0)")]),
     ("fault_entry rejects the handler's own entry", "F1", (1, r"F1: check .*forged\(h, 0, 0\)\) == 1"), S,

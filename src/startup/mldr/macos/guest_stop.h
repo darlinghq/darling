@@ -28,7 +28,10 @@ struct guest_stop_engine {
 	/* May this thread be parked at pc? Called in a signal handler on the thread itself. */
 	int (*translated)(void *engine, uint64_t pc);
 	/* Drop translations of [addr, addr+len) from the shared buffers and from every listed thread's caches, taking the
-	 * engine's own lock. All other threads are stopped and the table lock is held: may free, must not allocate. */
+	 * engine's own lock. All other threads are stopped and the table lock is held: may free, must not allocate. It must not free,
+	 * reuse or unprotect host code memory: a parked thread's pc is in translated code, maybe in a block being dropped, and it
+	 * goes on there. So "stopped" does not mean the old translation is gone: a thread still finishes its block, and maybe
+	 * one branch target it had already loaded. */
 	void (*flush)(void *const *engines, unsigned n, uint64_t addr, uint64_t len);
 };
 
@@ -55,12 +58,13 @@ void guest_stop_begin(void);
 void guest_stop_end(uint64_t addr, uint64_t len);
 void guest_stop_code_change(uint64_t addr, uint64_t len);
 
-/* For the host's fault handler (every signal it takes, SIGILL too), which must not block the stop signal in its sa_mask.
- * fault_entry goes before every other branch: 1 means return at once. The interrupted context is a stop handler that has
+/* For the host's fault handler, which must not block the stop signal in its sa_mask. fault_entry takes the signal number
+ * and answers 0 for all but real faults (SEGV, BUS, ILL, TRAP): a fault happens again after a return, another signal does
+ * not. It goes before every other branch: 1 means return at once. The interrupted context is a stop handler that has
  * not started, delivered together with the fault; it runs next and the instruction faults again.
  * fault_gate goes last on every path on which the handler returns, with no lock held: a thread that keeps faulting is
  * stopped there. */
-int guest_stop_fault_entry(const void *uc);
+int guest_stop_fault_entry(int sig, const void *uc);
 void guest_stop_fault_gate(const void *uc);
 
 #endif

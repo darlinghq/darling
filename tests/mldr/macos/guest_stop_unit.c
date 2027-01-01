@@ -709,7 +709,7 @@ static _Atomic int f_armed, f_inside, n_entry, n_delivered;
 static void on_fault(int sig, siginfo_t *si, void *uc)
 {
 	uint64_t pc, a0, a2;
-	if (guest_stop_fault_entry(uc)) {
+	if (guest_stop_fault_entry(sig, uc)) {
 		n_stacked++;
 		return;
 	}
@@ -1180,11 +1180,13 @@ static void f1(void)
 	t->engine = &self;
 	guest_thr_unlock();
 	guest_thr_set_current(t);
-	CHECK(guest_stop_fault_entry(forged(no, h, SIGEMT)) == 1);
-	CHECK(guest_stop_fault_entry(forged(tr, h, SIGEMT)) == 0);
-	CHECK(guest_stop_fault_entry(forged(no, h, SIGBUS)) == 0);
-	CHECK(guest_stop_fault_entry(forged(no, h + 4, SIGEMT)) == 0);
-	CHECK(guest_stop_fault_entry(forged(h, 0, 0)) == 1);
+	static const int faults[] = { SIGSEGV, SIGBUS, SIGILL, SIGTRAP };
+	for (unsigned i = 0; i < 4; i++) CHECK(guest_stop_fault_entry(faults[i], forged(no, h, SIGEMT)) == 1);
+	CHECK(guest_stop_fault_entry(SIGALRM, forged(no, h, SIGEMT)) == 0);
+	CHECK(guest_stop_fault_entry(SIGSEGV, forged(tr, h, SIGEMT)) == 0);
+	CHECK(guest_stop_fault_entry(SIGSEGV, forged(no, h, SIGBUS)) == 0);
+	CHECK(guest_stop_fault_entry(SIGSEGV, forged(no, h + 4, SIGEMT)) == 0);
+	CHECK(guest_stop_fault_entry(SIGSEGV, forged(h, 0, 0)) == 1);
 }
 
 static void b_fault_in_host_code(struct worker *w)
