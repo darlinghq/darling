@@ -7542,6 +7542,37 @@ endif()
 find_file(KWIN_FAKE_INPUT_XML NAMES kwin-fake-input.xml plasma-wayland-protocols/fake-input.xml
 	HINTS ${CMAKE_SOURCE_DIR}/src/external/cocotron/tests PATHS /usr/share /usr/local/share)
 
+# AppKit: which window gets a press on Wayland, with the pointer of a compositor of its own: where a window draws nothing
+# (KWin), and after a window is shown under a pointer that rests (sway).
+foreach (arch IN ITEMS x86_64 i386)
+	if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+		continue()
+	endif()
+	foreach (test IN ITEMS "kwin appkit-window-transparent-part-mouse" "sway appkit-wayland-window-under-pointer")
+		string(REPLACE " " ";" test "${test}")
+		list(GET test 0 compositor)
+		list(GET test 1 name)
+		string(REPLACE "-" "_" target "${name}_${arch}")
+		add_darling_executable(${target} ARCHS ${arch} SOURCES "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/${name}.m")
+		target_link_libraries(${target} system objc Foundation AppKit CoreGraphics QuartzCore)
+		add_test(NAME ${target} COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/window-pointer-compositor.py ${compositor}
+			$<TARGET_FILE:${target}> ${DARLING_TEST_RUNNER})
+		set_tests_properties(${target} PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE
+			ENVIRONMENT "KWIN_FAKE_INPUT_XML=${KWIN_FAKE_INPUT_XML}")
+	endforeach()
+	# A layer's commit of the window's surface stays out of a frame that another thread presents.
+	set(target appkit_wayland_layer_commit_thread_${arch})
+	add_darling_executable(${target} ARCHS ${arch}
+		SOURCES "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/appkit-wayland-layer-commit-thread.m")
+	target_link_libraries(${target} system objc Foundation AppKit CoreGraphics QuartzCore)
+	foreach (compositor IN ITEMS kwin sway)
+		set(test appkit_wayland_layer_commit_thread_${compositor}_${arch})
+		add_test(NAME ${test} COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/window-pointer-compositor.py ${compositor}-trace
+			$<TARGET_FILE:${target}> ${DARLING_TEST_RUNNER})
+		set_tests_properties(${test} PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+	endforeach()
+endforeach()
+
 # NAScheduler of NetAppsUtilities
 if (TARGET NetAppsUtilities)
 	darling_guest_test(netapps_scheduler ARCHS x86_64 i386 arm64)
