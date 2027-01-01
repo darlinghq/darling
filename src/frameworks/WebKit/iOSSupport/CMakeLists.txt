@@ -32,6 +32,7 @@ add_framework(WebKit
     TARGET_NAME WebKit_iOSSupport
     LINK_FLAGS "-Wl,-unexported_symbol,_WKR*"
     SOURCES ${webkit_modern_sources} ${runner_client_sources} ../src/WKPreviewElementInfo.m
+        ../src/WKBrowsingContextController.m
     DEPENDENCIES system objc CoreFoundation CoreGraphics Foundation CFNetwork QuartzCore UIKitCore
 )
 

@@ -213,6 +213,10 @@ static OSErr volumeOfRefNum(SInt16 vRefNum, FSVolume& vol)
 {
 	if (vRefNum < kClassicFirstDrive)
 		vRefNum = fsClassicVolumeOfDrive(vRefNum);  // the disk in a floppy drive
+	// a drive with no disk has no volume (Inside Macintosh: Files, "Naming volumes")
+	FSVolumeRefNum inDrive;
+	if (g_fsClassicProgram && vRefNum > 0 && fsClassicFloppyDrive(vRefNum, &inDrive, nullptr) && !inDrive)
+		return nsvErr;
 	if (vRefNum >= 0)
 		return fsVolumeForPath(hfsDefaultDirectory(), vol) ? (OSErr) noErr : (OSErr) nsvErr;
 	return fsVolumeByRefNum(vRefNum, vol) ? (OSErr) noErr : (OSErr) nsvErr;

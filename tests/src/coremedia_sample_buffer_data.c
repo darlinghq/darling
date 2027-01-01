@@ -163,6 +163,9 @@ static void test_set_data_buffer(void)
 	CHECK(CVPixelBufferCreate(NULL, 8, 8, kCVPixelFormatType_32BGRA, NULL, &pixels) == kCVReturnSuccess);
 	CHECK(CMVideoFormatDescriptionCreateForImageBuffer(NULL, pixels, &format) == noErr);
 	CHECK(CMSampleBufferCreateReadyWithImageBuffer(NULL, pixels, format, &audioTiming, &sbuf) == noErr);
+	// QUIRK: an image sample is as big as its pixel buffer's data size, although it has no sample size entries.
+	// Test: this check.
+	CHECK(CMSampleBufferGetTotalSampleSize(sbuf) == CVPixelBufferGetDataSize(pixels) && CVPixelBufferGetDataSize(pixels) > 0);
 	CHECK(CMSampleBufferSetDataBuffer(sbuf, block) == kCMSampleBufferError_AlreadyHasDataBuffer);
 	BufferList list = { 1, { { 2, 16, (void *)interleaved } } };
 	CHECK(CMSampleBufferSetDataBufferFromAudioBufferList(sbuf, NULL, NULL, 0, LIST(list))
@@ -173,6 +176,47 @@ static void test_set_data_buffer(void)
 	CFRelease(format);
 	CFRelease(pixels);
 	CFRelease(block);
+}
+
+// The size of an image sample is the data size of its pixel buffer, whatever made the buffer.
+static size_t imageSampleSize(CVPixelBufferRef pixels)
+{
+	CMVideoFormatDescriptionRef format = NULL;
+	CMSampleBufferRef sbuf = NULL;
+	size_t size = (size_t) -1;
+	CHECK(CMVideoFormatDescriptionCreateForImageBuffer(NULL, pixels, &format) == noErr);
+	CHECK(CMSampleBufferCreateReadyWithImageBuffer(NULL, pixels, format, &audioTiming, &sbuf) == noErr);
+	if (sbuf != NULL) {
+		size = CMSampleBufferGetTotalSampleSize(sbuf);
+		CFRelease(sbuf);
+	}
+	CFRelease(format);
+	return size;
+}
+
+static void test_image_sample_size(void)
+{
+	CVPixelBufferRef pixels = NULL;
+	// planar: the planes are in the size, which is not the size of the first plane or nothing
+	CHECK(CVPixelBufferCreate(NULL, 33, 19, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, NULL, &pixels) == kCVReturnSuccess);
+	CHECK(CVPixelBufferGetDataSize(pixels) > 33 * 19 * 3 / 2);
+	CHECK(imageSampleSize(pixels) == CVPixelBufferGetDataSize(pixels));
+	CFRelease(pixels);
+
+	// a wrapped buffer with a data size that the height does not divide: neither rows times height nor 0
+	static uint8_t luma[64 * 8], chroma[64 * 4], whole[100];
+	void* bases[2] = { luma, chroma };
+	size_t widths[2] = { 16, 8 }, heights[2] = { 8, 4 }, rows[2] = { 64, 64 };
+	CHECK(CVPixelBufferCreateWithPlanarBytes(NULL, 16, 8, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, whole, sizeof whole, 2,
+		bases, widths, heights, rows, NULL, NULL, NULL, &pixels) == kCVReturnSuccess);
+	CHECK(imageSampleSize(pixels) == 100);
+	CFRelease(pixels);
+
+	// a stride wider than the row: the rows are counted with their padding
+	static uint8_t bgra[64 * 3];
+	CHECK(CVPixelBufferCreateWithBytes(NULL, 10, 3, kCVPixelFormatType_32BGRA, bgra, 64, NULL, NULL, NULL, &pixels) == kCVReturnSuccess);
+	CHECK(imageSampleSize(pixels) == 64 * 3);
+	CFRelease(pixels);
 }
 
 static Boolean dataIs(CMSampleBufferRef sbuf, const void *bytes, size_t length)
@@ -577,6 +621,7 @@ int main(void)
 	test_readiness();
 	test_make_data_ready_handler();
 	test_set_data_buffer();
+	test_image_sample_size();
 	test_set_from_audio_buffer_list();
 	test_get_audio_buffer_list();
 	test_copy_pcm();

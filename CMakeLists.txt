@@ -337,6 +337,9 @@ add_test(NAME webkit_runner_value
 	COMMAND sh "${CMAKE_SOURCE_DIR}/tests/webkit-runner/value-host.sh"
 		"${CMAKE_SOURCE_DIR}" "${HOST_CC}")
 
+# CoreMedia and CoreVideo sources built and run on a Mac host; registers nothing elsewhere
+add_subdirectory(tests/coremedia)
+
 # Tests of the install and packaging scripts; they need no Darling build
 find_package(Python3 QUIET COMPONENTS Interpreter)
 if (Python3_Interpreter_FOUND)

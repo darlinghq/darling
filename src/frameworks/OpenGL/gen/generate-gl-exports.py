@@ -50,6 +50,10 @@ oc = open(os.path.join(root, 'OpenGL.c')).read() + open(os.path.join(root, 'text
 # gl* functions OpenGL.c wraps (it defines override_<name>): exported with the
 # same binding check, calling the override instead of the host function
 wrapped = set(re.findall(r'^[^\n(;]*?\boverride_(gl[A-Z]\w*)\(', oc, re.M))
+# The names that extensions gave pixel functions take the same way as the later ones (glTexImage3DEXT has GLenum where
+# glTexImage3D has GLint).
+PIXEL_ALIASES = re.compile(r'(glTex(?:Sub)?Image[123]D|gl(?:Get)?Color(?:Sub)?Table|glConvolutionFilter[12]D|'
+                           r'glSeparableFilter2D|glGet(?:ConvolutionFilter|SeparableFilter|Histogram|Minmax))(?:EXT|SGI)')
 own = set(re.findall(r'^(?:CGL_EXPORT )?(?!static)[A-Za-z_][\w \*]*?\b(gl[A-Z]\w*)\(', oc, re.M)) - wrapped
 for hdr in ('gl.h', 'glext.h'):
     t = open(os.path.join(root, 'include/OpenGL', hdr)).read()
@@ -102,9 +106,12 @@ for i, n in enumerate(order):
     ptypes = ', '.join(plist) or 'void'
     pnames = ', '.join('a%d' % k for k in range(len(plist)))
     void = ret.strip() == 'void'
+    alias = PIXEL_ALIASES.fullmatch(n)
     if n in wrapped:
         out.append('extern %s override_%s(%s);\n' % (ret, n, pdecl))
         call = 'override_%s(%s)' % (n, pnames)
+    elif alias and alias.group(1) in wrapped:
+        call = 'override_%s(%s)' % (alias.group(1), pnames)
     else:
         call = host_call(ret, 'GL_REAL(%d)' % i, [n], plist)
     ppc_absent = n not in exported_10_5
