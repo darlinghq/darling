@@ -1,0 +1,19 @@
+# The 68k engine's flat functions (m68k_bridge_flat.h of the classic lane), through libm68k_bridge.dylib: the second table of the
+# hostlib bridge, library 1 (hl_slots.h). Every argument is a uint32 value or a pointer to one uint32 out; an out is set to 0 first
+# and written back whatever the result. The header is the provider's: this file only says which arguments are outputs. Six
+# functions have an out and five have none.
+library m68k_bridge
+soname libm68k_bridge.dylib
+include <m68k_bridge_flat.h>
+
+fn m68kb_create 6:out
+fn m68kb_run 4:out
+fn m68kb_fault_address 2:out
+fn m68kb_set_address_bits 3:out
+fn m68kb_set_stub 4:out
+fn m68kb_trace_enabled 2:out
+fn m68kb_destroy
+fn m68kb_set_time_zone
+fn m68kb_trace_set_lowmem_map
+fn m68kb_trace_set_traps
+fn m68kb_clock_sync

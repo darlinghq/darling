@@ -105,6 +105,13 @@ fi
 echo "== gen check"
 python3 -I "$T/hostlib/hostlib_gen_check.py" trivial
 OUT="$D/gencheck" bash "$T/hostlib/gen_check_test.sh"
+echo "== m68k_bridge model"
+# The header is the classic lane's (emu/m68k/macos/m68k_bridge_flat.h). M68K_BRIDGE_INC names its folder until the branches are joined.
+if [ -n "${M68K_BRIDGE_INC:-}" ] || [ -f "$ROOT/src/startup/mldr/emu/m68k/macos/m68k_bridge_flat.h" ]; then
+	python3 -I "$T/hostlib/hostlib_gen_check.py" m68k_bridge --model
+else
+	echo "host_legs: SKIPPED the m68k_bridge model check: no m68k_bridge_flat.h in the tree and M68K_BRIDGE_INC is not set"
+fi
 echo "== libdarlinghost model and table"
 OUT="$D/dhdump" bash "$T/hostlib/dump_check.sh"
 echo "host_legs: ok (${legs[*]})"

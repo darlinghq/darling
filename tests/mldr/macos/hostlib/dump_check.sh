@@ -25,4 +25,13 @@ h=$(sed -n 's/^hash \([0-9a-f]\{16\}\)$/\1/p' "$OUT/dh.txt")
 [ "$h" != "$(sed -n 's/^hash //p' "$OUT/th.txt")" ] || fail "the ABI hash is the test library's"
 [ "$(sed -n 's/^base //p' "$OUT/dh.txt")" = 0x44420000 ] || fail "libdarlinghost does not start at the first trap number: $(sed -n 2p "$OUT/dh.txt")"
 [ "$(sed -n 's/^base //p' "$OUT/th.txt")" = 0x4442e000 ] || fail "the test library (index 14) does not start at 0x4442e000: $(sed -n 2p "$OUT/th.txt")"
+# the second table: classic's eleven functions from library 1's first number, in the name order of the table
+clang -Wall -Werror -DHL_LIB=m68k_bridge -DHL_LIB_INDEX=HL_LIB_M68K_BRIDGE "$MH/hl_dump.c" "$EH/gen/m68k_bridge.c" -o "$OUT/m68k_dump"
+"$OUT/m68k_dump" > "$OUT/m68k.txt"
+[ "$(sed -n 's/^base //p' "$OUT/m68k.txt")" = 0x44421000 ] || fail "m68k_bridge does not start at 0x44421000: $(sed -n 2p "$OUT/m68k.txt")"
+awk '$1 == "fn" { print $2 }' "$EH/m68k_bridge.hostlib" | sort > "$OUT/m68k_want.txt"
+awk '$1 == "func" { print $3 }' "$OUT/m68k.txt" > "$OUT/m68k_got.txt"
+[ "$(wc -l < "$OUT/m68k_got.txt" | tr -d ' ')" = 11 ] || fail "m68k_bridge has not eleven functions"
+diff "$OUT/m68k_want.txt" "$OUT/m68k_got.txt" > /dev/null || fail "the m68k_bridge table's functions differ from its fn lines"
+[ "$(sed -n 's/^hash //p' "$OUT/m68k.txt")" != "$h" ] || fail "the ABI hash of m68k_bridge is libdarlinghost's"
 echo "ok: hl_dump of the libdarlinghost table: $(wc -l < "$OUT/got.txt" | tr -d ' ') functions, in order, hash $h"

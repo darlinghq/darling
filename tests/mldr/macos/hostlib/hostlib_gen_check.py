@@ -29,8 +29,12 @@ WRITE, MODEL = "--write" in ARGS, "--model" in ARGS
 POS = [a for a in ARGS if a not in ("--write", "--model")]
 # Where a library's files are when no directory is given: the trivial one has everything beside this script; libdarlinghost's
 # description is in the emulator's hostlib directory and its header (the provider's, which this check never edits) elsewhere.
+# m68k_bridge's header is the classic lane's (src/startup/mldr/emu/m68k/macos); M68K_BRIDGE_INC names the folder that holds it
+# while the two branches are not joined, so a run can read it from git without a copy in this tree.
 PROFILES = {"libdarlinghost": dict(dir="../../../../src/startup/mldr/emu/hostlib", inc="../../../../src/desktop-integration/darlinghost/include",
-                                   emu="../../emu_hostlib.h")}
+                                   emu="../../emu_hostlib.h"),
+            "m68k_bridge": dict(dir="../../../../src/startup/mldr/emu/hostlib", emu="../../emu_hostlib.h",
+                                inc=os.environ.get("M68K_BRIDGE_INC") or "../../../../src/startup/mldr/emu/m68k/macos")}
 PROF = PROFILES.get(LIB, {}) if not POS else {}
 D = POS[0] if POS else os.path.normpath(os.path.join(HERE, PROF.get("dir", ".")))
 INC = os.path.normpath(os.path.join(HERE, PROF["inc"])) if PROF else D
