@@ -186,16 +186,16 @@ int main(int argc, char **argv, char **envp, char **apple) {
 	if (same(row, "devnull")) return path_is(Open("/dev/null", 2), "/dev/null");
 	if (same(row, "exepath")) return same(apple[0], "executable_path=/in/esc") ? 43 : 42;
 	if (same(row, "argv0")) return same(argv[0], "/in/esc") ? 43 : 42;
-	// the root's path in an argument and in the environment: as the kernel spells it, as the starter typed it, twice in one
-	// string; another folder whose name only begins like it stays
+	// the root's path in an argument and in the environment: as the kernel spells it, as the starter typed it, without /private
+	// (when OUT lies there), twice in one string; another folder whose name only begins like it stays
 	if (same(row, "strings")) {
-		static const char *const want[] = { "ESC_A=/in/hello", "ESC_B=x:/:/in", "ESC_D=/in/hello" };
+		static const char *const want[] = { "ESC_A=/in/hello", "ESC_B=x:/:/in", "ESC_D=/in/hello", "ESC_E=/in/hello" };
 		int found = same(B, "/"), kept = 0;
 		for (char **e = envp; *e; e++) {
-			for (int i = 0; i < 3; i++) found += same(*e, want[i]);
+			for (int i = 0; i < 4; i++) found += same(*e, want[i]);
 			if (has(*e, 6, "ESC_C=")) kept = len(*e) > 8;
 		}
-		return !kept ? 45 : found == 4 ? 43 : 42;
+		return !kept ? 45 : found == 5 ? 43 : 42;
 	}
 	// the root itself: EBUSY
 	if (same(row, "rmroot")) return did(Rmdir(form ? "/in/.." : "/"));

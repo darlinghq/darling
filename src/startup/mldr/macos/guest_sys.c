@@ -326,8 +326,10 @@ void guest_sys_hide_root(const struct guest_sys *gs, char *s)
 {
 	if (!gs->vchroot) return;
 	cut_root(s, g_root);
-	cut_root(s, g_typed);
-	if (v_starts(g_root, "/private/")) cut_root(s, g_root + 8); /* /tmp and /var are links to there */
+	/* /tmp and /var are links to /private. A root that is /private/tmp itself has the short form /tmp, which is a guest path too: it stays */
+	const char *const other[] = { g_typed, v_starts(g_root, "/private/") ? g_root + 8 : "" };
+	for (int i = 0; i < 2; i++)
+		if (other[i][0] && strchr(other[i] + 1, '/')) cut_root(s, other[i]);
 }
 
 int guest_sys_image(const char *path, char *out, size_t cap)

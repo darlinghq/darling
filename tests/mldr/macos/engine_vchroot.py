@@ -100,7 +100,8 @@ def one(job):
         os.symlink("r", d + "/typed")
         args[args.index("--root") + 1] = d + "/typed"
         args[-2] = R
-        extra = {"ESC_A": R + "/in/hello", "ESC_B": f"x:{R}:{R}/in", "ESC_C": R + "2", "ESC_D": d + "/typed/in/hello"}
+        extra = {"ESC_A": R + "/in/hello", "ESC_B": f"x:{R}:{R}/in", "ESC_C": R + "2", "ESC_D": d + "/typed/in/hello",
+                 "ESC_E": R.removeprefix("/private") + "/in/hello"}
     fd = os.open(O, os.O_RDONLY)
     before, stop = snap(O), threading.Event()
     helper = {"race": (swap, R), "moved": (move, d)}.get(row)
