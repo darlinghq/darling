@@ -293,8 +293,9 @@ struct m68k_ctx final : moira::Moira
 	{
 	}
 
-	// The context's first stores to the block of low memory (the time zone and its stamp). `zone` is the zone that the caller gave,
-	// or null for the host's.
+	// The context's first accesses to the block of low memory: the reset (it reads the vectors there), the time zone and its stamp. False if the block cannot be written:
+	// in a window (base not 0) that is a fault the guard takes, where at base 0 it is the process's, as it always was.
+	// `zone` is the zone that the caller gave, or null for the host's.
 	bool Init(const int32_t* zone)
 	{
 		if (zone)
@@ -302,7 +303,11 @@ struct m68k_ctx final : moira::Moira
 			m_zone_fixed = true;
 			m_zone = *zone;
 		}
-		return Guarded([this] { StoreZone(); });
+		// the reset reads the vectors at address 0, which is the block of low memory too: it is under the guard as well
+		return Guarded([this] {
+			reset();
+			StoreZone();
+		});
 	}
 	void SetZone(int32_t zone)
 	{
@@ -311,15 +316,35 @@ struct m68k_ctx final : moira::Moira
 		m_zone = zone;
 		Guarded([this] { StoreZone(); });
 	}
-	// (the stores of a window's caller are under the fault guard from the next commit on)
-	template <class F> bool Guarded(F f, uint32_t* = nullptr) const
+	// Runs f with the fault guard of this context's window armed, in a window; false if it took a fault. f does only plain loads and
+	// stores of the guest's memory (a fault skips the rest of it, without unwinding).
+	template <class F> bool Guarded(F f, uint32_t* fault_address = nullptr) const
 	{
-		f();
-		return true;
+		if (m_base == 0)
+		{
+			f();
+			return true;
+		}
+		Guard guard;
+		guard.outer = CurrentGuard();
+		guard.base = m_base;
+		guard.address = 0;
+		guard.signal = 0;
+		if (sigsetjmp(guard.jump, 0) == 0)
+		{
+			SetCurrentGuard(&guard);
+			f();
+			SetCurrentGuard(guard.outer);
+			return true;
+		}
+		SetCurrentGuard(guard.outer);
+		if (fault_address)
+			*fault_address = static_cast<uint32_t>(guard.address);
+		return false;
 	}
-	void ClockSync() const
+	bool ClockSync() const
 	{
-		Guarded([this] {
+		return Guarded([this] {
 			StoreZone();
 			StoreTicks();
 			StoreTime();
@@ -819,8 +844,8 @@ void m68k_ctx::Store(uint8_t* r) const
 // the instruction, with the registers it had before it (Moira's integer registers and SR, and the FPU with the exception that was
 // pending, which the instruction may have taken or raised. The FPU is 200 bytes or so, so it is saved only for the opcodes of
 // line F, see m_saved_fpu);
-// one while the registers load leaves the block as it was. The registers are stored after the guard is off, so the block
-// has to be writable.
+// one while the registers load leaves the block as it was. The registers are stored after that guard is off, under another one
+// in a window (base not 0); at base 0 the block has to be writable.
 //
 // Latent: siglongjmp skips the end of any catch block between here and the fault. Moira runs processException inside
 // a catch handler (Moira.cpp:305-313, e.g. an FPU IllegalInstruction), and the memory hooks run in it when it stacks the
@@ -904,8 +929,14 @@ uint32_t m68k_ctx::Run(uint32_t regs_addr, uint32_t budget)
 	}
 	SetCurrentGuard(guard.outer);
 	m_instructions += static_cast<uint32_t>(allowed - m_left);
-	if (m_loaded)
-		Store(r);
+	// the registers are stored under a guard of their own (in a window): a block that cannot be written, because the host took the
+	// page away or made it read-only, is a FAULT event for a write of 4 bytes, with the block partly stored
+	uint32_t store_fault = 0;
+	if (m_loaded && !Guarded([&] { Store(r); }, &store_fault))
+	{
+		m_fault_address = store_fault;
+		m_event = M68K_EVENT(M68K_EVENT_FAULT, 4 | M68K_FAULT_WRITE);
+	}
 	if (m_trace)
 		m_trace->DumpIfDue();
 	return m_event;
@@ -963,16 +994,22 @@ static m68k_ctx* CreateWindow(uint32_t model, uint64_t base, uint64_t size, uint
 	auto* ctx = new m68k_ctx(static_cast<uintptr_t>(base), lowmem, stubs, nstubs, m68k_parse_trace_env());
 	ctx->setModel(cpu);
 	ctx->setCPModel(fpu);
-	ctx->reset();
+	// the handlers come first: the context's first stores to the block of low memory are under the guard of a window
 	if (!InstallHandlers())
 	{
 		std::fprintf(stderr, "libdarling-m68k: cannot create the thread key of the fault guard\n");
 		delete ctx;
 		return nullptr;
 	}
+	if (!ctx->Init(zone))
+	{
+		std::fprintf(stderr, "libdarling-m68k: the block of low memory at 0x%x cannot be written\n", lowmem);
+		delete ctx;
+		RemoveHandlers();
+		return nullptr;
+	}
 	if (model >= M68K_MODEL_68020)
 		ctx->CreateJit();
-	ctx->Init(zone);
 	return ctx;
 }
 
@@ -1044,6 +1081,11 @@ __attribute__((visibility("default"))) void m68k_clock_sync(const m68k_ctx* ctx)
 	ctx->ClockSync();
 }
 
+__attribute__((visibility("default"))) uint32_t m68k_clock_sync_w(const m68k_ctx* ctx)
+{
+	return ctx && ctx->ClockSync() ? 0U : 1U;
+}
+
 __attribute__((visibility("default"))) uint32_t m68k_trace_enabled(const m68k_ctx* ctx)
 {
 	return ctx ? ctx->TraceFlags() : m68k_parse_trace_env();
@@ -1059,6 +1101,22 @@ __attribute__((visibility("default"))) void m68k_trace_set_traps(m68k_ctx* ctx, 
 {
 	if (ctx && ctx->Trace())
 		ctx->Trace()->SetTraps(entries_addr, count);
+}
+
+// The tables are read under the guard in a window, the names that the descriptors point to included. A fault ends the call with 1,
+// with the tables as the reads that did not fault left them (what the call had allocated so far is not given back).
+__attribute__((visibility("default"))) uint32_t m68k_trace_set_lowmem_map_w(m68k_ctx* ctx, uint32_t bitmap_addr, uint32_t bitmap_bytes)
+{
+	if (!ctx || !ctx->Trace())
+		return 0;
+	return ctx->Guarded([&] { ctx->Trace()->SetLowmemMap(bitmap_addr, bitmap_bytes); }) ? 0U : 1U;
+}
+
+__attribute__((visibility("default"))) uint32_t m68k_trace_set_traps_w(m68k_ctx* ctx, uint32_t entries_addr, uint32_t count)
+{
+	if (!ctx || !ctx->Trace())
+		return 0;
+	return ctx->Guarded([&] { ctx->Trace()->SetTraps(entries_addr, count); }) ? 0U : 1U;
 }
 
 __attribute__((visibility("default"))) void m68k_trace_dump(m68k_ctx* ctx)

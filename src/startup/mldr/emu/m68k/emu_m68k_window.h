@@ -60,6 +60,14 @@ m68k_ctx* m68k_create_window_zone(uint32_t model, uint64_t base, uint64_t size, 
 // zone is left alone.
 void m68k_set_time_zone(m68k_ctx* ctx, int32_t zone_seconds);
 
+// The calls of emu_m68k.h that read or write guest memory outside a run, for a window, with the fault guard armed: they return 0, or
+// 1 if a guest memory access faulted (the block of low memory, a table, a name that a descriptor points to is not mapped or does not
+// allow the access); a NULL ctx, or tracing off for the trace calls, is 0 and nothing done. m68k_create_window_zone is the same
+// for the stores of its create: NULL if the block of low memory cannot be written.
+uint32_t m68k_clock_sync_w(const m68k_ctx* ctx);
+uint32_t m68k_trace_set_lowmem_map_w(m68k_ctx* ctx, uint32_t bitmap_addr, uint32_t bitmap_bytes);
+uint32_t m68k_trace_set_traps_w(m68k_ctx* ctx, uint32_t entries_addr, uint32_t count);
+
 #ifdef __cplusplus
 }
 #endif
