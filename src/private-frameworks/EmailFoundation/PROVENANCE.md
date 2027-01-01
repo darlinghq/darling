@@ -41,5 +41,5 @@ Left out: the 7 instance variable offsets and the 97 Swift names of the `.tbd`, 
 Messages that stock Mail sends at start:
 
 - `-[NSArray ef_firstObjectPassingTest:]` returns the first element for which the block answers `YES`, or `nil`: Rung 4 for the message, GUESS for the behaviour (from the name).
-- `EFDebouncer` (`initWithTimeInterval:scheduler:startAfter:block:`, `debounceResult:`) runs the block with the last result, on the scheduler, after the interval without a newer one: Rung 4 for the messages, GUESS for the argument types and the behaviour. `startAfter` is taken as a flag and ignored.
+- `EFDebouncer` (`initWithTimeInterval:scheduler:startAfter:block:`, `debounceResult:`) runs the block with the last result, on the scheduler, after the interval without a newer one: Rung 4 for the messages, GUESS for the argument types and the behaviour. `startAfter` is taken as a flag and ignored: in a cache-free run the argument was always 0 or 1 and the block a block, so the type `BOOL` stays a GUESS (an integer would look the same).
 - `-[_EFManualObservable replay:]` is a stub that logs that it is not implemented: it returns the observable itself and replays nothing. Rung 4 for the message, GUESS for the types.
