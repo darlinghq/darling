@@ -5,7 +5,7 @@ project(StocksAnalytics)
 
 # A framework of /System/iOSSupport, for Mac Catalyst applications.
 set(missing)
-foreach(target swiftTeaSettings swiftAppAnalytics _AppIntents_UIKit)
+foreach(target swiftTeaSettings swiftTeaFoundation swiftAppAnalytics _AppIntents_UIKit)
 	if (NOT TARGET ${target})
 		list(APPEND missing ${target})
 	endif()
@@ -22,12 +22,13 @@ elseif (BUILD_TARGET_64BIT)
 	set(DARLING_SWIFT_STDLIB_MODULES "${DARLING_TOP_DIRECTORY}/src/external/swift/stdlib-modules")
 
 	add_darling_swift_object(StocksAnalytics
-		SOURCES src/Analytics.swift src/Settings.swift
-		MODULES Foundation AppAnalytics TeaSettings AppIntents
+		SOURCES src/Analytics.swift src/Settings.swift src/Services.swift
+		MODULES Foundation AppAnalytics TeaSettings TeaFoundation Combine AppIntents
 		MODULE_SUBDIR iOSSupport
 		SUBDIR_MODULES iOSSupport/UIKit iOSSupport/_AppIntents_UIKit
 		FLAGS -F "${DARLING_SWIFT_SDK}/System/iOSSupport/System/Library/Frameworks"
 			-Xcc -fmodule-map-file=${DARLING_TOP_DIRECTORY}/src/external/swift/overlays/shims/overlay-shims.modulemap
+			-Xcc -fmodule-map-file=${CMAKE_CURRENT_SOURCE_DIR}/../TeaFoundation/shim/module.modulemap
 			-disable-cross-import-overlays -enable-library-evolution
 			-Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols)
 
@@ -43,6 +44,6 @@ elseif (BUILD_TARGET_64BIT)
 	set_property(TARGET StocksAnalytics APPEND_STRING PROPERTY LINK_FLAGS
 		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${DARLING_TOP_DIRECTORY}/src/external/swift\"")
 	target_link_libraries(StocksAnalytics PRIVATE "${DARLING_TOP_DIRECTORY}/src/external/swift/libswiftCore.dylib"
-		_AppIntents_UIKit swiftAppIntents swiftAppAnalytics swiftTeaSettings swiftFoundation swiftObjectiveC)
-	add_dependencies(StocksAnalytics swiftAppIntents swiftAppAnalytics swiftTeaSettings swiftFoundation swiftObjectiveC)
+		_AppIntents_UIKit swiftAppIntents swiftAppAnalytics swiftTeaSettings swiftTeaFoundation swiftFoundation swiftObjectiveC)
+	add_dependencies(StocksAnalytics swiftAppIntents swiftAppAnalytics swiftTeaSettings swiftTeaFoundation swiftFoundation swiftObjectiveC)
 endif()

@@ -1,8 +1,47 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Darling Developers
+//
+// The services this framework can give an application, and how it finds them. There is no stock service, so
+// each of them has nothing to report.
 
 import AppIntents
 import TeaFoundation
+
+// GUESS: which objects provide the services, and that each is shared by all containers of a pool.
+private struct UnconfiguredManager: AppConfigurationManagerType {
+	var appConfiguration: AppConfiguration { AppConfiguration() }
+}
+
+private struct StockMetadata: StockMetadataManagerType {}
+
+// Observers are not kept: there is never a change to tell them of.
+private struct EmptyWatchlistManager: WatchlistManagerType {
+	func addObserver(_ observer: any WatchlistManagerObserver) {}
+}
+
+private struct EmptyPriceDataManager: StockPriceDataManagerType {
+	func addWidgetObserver(_ observer: any StockPriceDataManagerObserver) {}
+}
+
+// GUESS: a poll with nothing to ask succeeds, as there are no changes.
+private struct IdlePollingService: PrivateDataPollingServiceType {
+	func pollForChangesIfNeeded() -> Promise<Void> { Promise(value: ()) }
+}
+
+// The imports point to construction by the client, which allocates with the size it knows, so add no stored
+// property without care.
+public final class Assembly: AssemblyType, BundleAssemblyType {
+	public init() {}
+
+	public func load(in container: ProxyContainer) {
+		let registrations = container.public
+		registrations.register((any AppConfigurationManagerType).self, name: nil) { _ in UnconfiguredManager() }.inScope(.singleton)
+		registrations.register((any StockMetadataManagerType).self, name: nil) { _ in StockMetadata() }.inScope(.singleton)
+		registrations.register((any WatchlistManagerType).self, name: nil) { _ in EmptyWatchlistManager() }.inScope(.singleton)
+		registrations.register((any StockPriceDataManagerType).self, name: nil) { _ in EmptyPriceDataManager() }.inScope(.singleton)
+		registrations.register((any PrivateDataPollingServiceType).self, name: nil) { _ in IdlePollingService() }.inScope(.singleton)
+	}
+}
 
 private struct UnregisteredService: Error, CustomStringConvertible {
 	let type: Any.Type
