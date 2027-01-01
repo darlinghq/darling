@@ -7285,6 +7285,26 @@ if (DARLING_PPC AND TARGET OpenGL_ppc)
 	add_test(NAME opengl_apple_rgb_422_ppc COMMAND ${DARLING_TEST_RUNNER}
 		"$<TARGET_PROPERTY:opengl_apple_rgb_422_ppc_ppc,PPC_FILE>")
 endif()
+if (DARLING_PPC AND TARGET OpenGL_ppc)
+	darling_ppc_executable(opengl_apple_element_array_ppc
+		SOURCES opengl_apple_element_array.c
+		START_FILE crt1.10.5
+		LIBRARIES OpenGL system)
+	add_custom_target(opengl_apple_element_array_ppc_build ALL)
+	add_dependencies(opengl_apple_element_array_ppc_build opengl_apple_element_array_ppc_ppc)
+	add_test(NAME opengl_apple_element_array_ppc COMMAND ${DARLING_TEST_RUNNER}
+		"$<TARGET_PROPERTY:opengl_apple_element_array_ppc_ppc,PPC_FILE>")
+endif()
+if (DARLING_PPC AND TARGET OpenGL_ppc)
+	darling_ppc_executable(opengl_ati_3dc_ppc
+		SOURCES opengl_ati_3dc.c
+		START_FILE crt1.10.5
+		LIBRARIES OpenGL system)
+	add_custom_target(opengl_ati_3dc_ppc_build ALL)
+	add_dependencies(opengl_ati_3dc_ppc_build opengl_ati_3dc_ppc_ppc)
+	add_test(NAME opengl_ati_3dc_ppc COMMAND ${DARLING_TEST_RUNNER}
+		"$<TARGET_PROPERTY:opengl_ati_3dc_ppc_ppc,PPC_FILE>")
+endif()
 
 # QuickDraw cursors: the image made for the window system, in both byte orders (QuickDraw cursors are 32-bit only)
 if ("i386" IN_LIST DARLING_ARCHS)

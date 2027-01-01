@@ -3417,28 +3417,31 @@ void glDisable(GLenum a0) {
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern GLboolean override_glIsEnabled(GLenum a0);
 GLboolean glIsEnabled(GLenum a0) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return (GLboolean) 0;
-    GLboolean result = ((GLboolean (*)(GLenum)) GL_REAL(26))(a0);
+    GLboolean result = override_glIsEnabled(a0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
     return result;
 }
+extern void override_glEnableClientState(GLenum a0);
 void glEnableClientState(GLenum a0) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum)) GL_REAL(27))(a0);
+    override_glEnableClientState(a0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glDisableClientState(GLenum a0);
 void glDisableClientState(GLenum a0) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum)) GL_REAL(28))(a0);
+    override_glDisableClientState(a0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -3791,11 +3794,12 @@ void glNewList(GLuint a0, GLenum a1) {
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glEndList(void);
 void glEndList(void) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(void)) GL_REAL(70))();
+    override_glEndList();
     GL_CHANGED(GL_CHANGES_ALL, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
@@ -3830,22 +3834,24 @@ void glListBase(GLuint a0) {
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glBegin(GLenum a0);
 void glBegin(GLenum a0) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     GL_BEFORE_DRAW(GL_DRAWS_BEGIN);
-    ((void (*)(GLenum)) GL_REAL(74))(a0);
+    override_glBegin(a0);
     GL_AFTER_DRAW(GL_DRAWS_BEGIN);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glEnd(void);
 void glEnd(void) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     GL_BEFORE_DRAW(GL_DRAWS_END);
-    ((void (*)(void)) GL_REAL(75))();
+    override_glEnd();
     GL_AFTER_DRAW(GL_DRAWS_END);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
@@ -4986,59 +4992,66 @@ void glRectsv(const GLshort *a0, const GLshort *a1) {
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glVertexPointer(GLint a0, GLenum a1, GLsizei a2, const GLvoid *a3);
 void glVertexPointer(GLint a0, GLenum a1, GLsizei a2, const GLvoid *a3) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLint, GLenum, GLsizei, const GLvoid *)) GL_REAL(216))(a0, a1, a2, a3);
+    override_glVertexPointer(a0, a1, a2, a3);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glNormalPointer(GLenum a0, GLsizei a1, const GLvoid *a2);
 void glNormalPointer(GLenum a0, GLsizei a1, const GLvoid *a2) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLsizei, const GLvoid *)) GL_REAL(217))(a0, a1, a2);
+    override_glNormalPointer(a0, a1, a2);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glColorPointer(GLint a0, GLenum a1, GLsizei a2, const GLvoid *a3);
 void glColorPointer(GLint a0, GLenum a1, GLsizei a2, const GLvoid *a3) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLint, GLenum, GLsizei, const GLvoid *)) GL_REAL(218))(a0, a1, a2, a3);
+    override_glColorPointer(a0, a1, a2, a3);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glIndexPointer(GLenum a0, GLsizei a1, const GLvoid *a2);
 void glIndexPointer(GLenum a0, GLsizei a1, const GLvoid *a2) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLsizei, const GLvoid *)) GL_REAL(219))(a0, a1, a2);
+    override_glIndexPointer(a0, a1, a2);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glTexCoordPointer(GLint a0, GLenum a1, GLsizei a2, const GLvoid *a3);
 void glTexCoordPointer(GLint a0, GLenum a1, GLsizei a2, const GLvoid *a3) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLint, GLenum, GLsizei, const GLvoid *)) GL_REAL(220))(a0, a1, a2, a3);
+    override_glTexCoordPointer(a0, a1, a2, a3);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glEdgeFlagPointer(GLsizei a0, const GLvoid *a1);
 void glEdgeFlagPointer(GLsizei a0, const GLvoid *a1) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLsizei, const GLvoid *)) GL_REAL(221))(a0, a1);
+    override_glEdgeFlagPointer(a0, a1);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glGetPointerv(GLenum a0, GLvoid **a1);
 void glGetPointerv(GLenum a0, GLvoid **a1) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLvoid **)) GL_REAL(222))(a0, a1);
+    override_glGetPointerv(a0, a1);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -5070,11 +5083,12 @@ void glDrawElements(GLenum a0, GLsizei a1, GLenum a2, const GLvoid *a3) {
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glInterleavedArrays(GLenum a0, GLsizei a1, const GLvoid *a2);
 void glInterleavedArrays(GLenum a0, GLsizei a1, const GLvoid *a2) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLsizei, const GLvoid *)) GL_REAL(226))(a0, a1, a2);
+    override_glInterleavedArrays(a0, a1, a2);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -5572,19 +5586,21 @@ void glGetTexParameteriv(GLenum a0, GLenum a1, GLint *a2) {
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glGetTexLevelParameterfv(GLenum a0, GLint a1, GLenum a2, GLfloat *a3);
 void glGetTexLevelParameterfv(GLenum a0, GLint a1, GLenum a2, GLfloat *a3) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLint, GLenum, GLfloat *)) GL_REAL(285))(a0, a1, a2, a3);
+    override_glGetTexLevelParameterfv(a0, a1, a2, a3);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glGetTexLevelParameteriv(GLenum a0, GLint a1, GLenum a2, GLint *a3);
 void glGetTexLevelParameteriv(GLenum a0, GLint a1, GLenum a2, GLint *a3) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLint, GLenum, GLint *)) GL_REAL(286))(a0, a1, a2, a3);
+    override_glGetTexLevelParameteriv(a0, a1, a2, a3);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -6333,11 +6349,12 @@ void glActiveTexture(GLenum a0) {
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glClientActiveTexture(GLenum a0);
 void glClientActiveTexture(GLenum a0) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum)) GL_REAL(375))(a0);
+    override_glClientActiveTexture(a0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -6377,11 +6394,12 @@ void glCompressedTexSubImage1D(GLenum a0, GLint a1, GLint a2, GLsizei a3, GLenum
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glCompressedTexSubImage2D(GLenum a0, GLint a1, GLint a2, GLint a3, GLsizei a4, GLsizei a5, GLenum a6, GLsizei a7, const GLvoid *a8);
 void glCompressedTexSubImage2D(GLenum a0, GLint a1, GLint a2, GLint a3, GLsizei a4, GLsizei a5, GLenum a6, GLsizei a7, const GLvoid *a8) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLsizei, const GLvoid *)) GL_REAL(380))(a0, a1, a2, a3, a4, a5, a6, a7, a8);
+    override_glCompressedTexSubImage2D(a0, a1, a2, a3, a4, a5, a6, a7, a8);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -6393,11 +6411,12 @@ void glCompressedTexSubImage3D(GLenum a0, GLint a1, GLint a2, GLint a3, GLint a4
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glGetCompressedTexImage(GLenum a0, GLint a1, GLvoid *a2);
 void glGetCompressedTexImage(GLenum a0, GLint a1, GLvoid *a2) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLint, GLvoid *)) GL_REAL(382))(a0, a1, a2);
+    override_glGetCompressedTexImage(a0, a1, a2);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -6710,7 +6729,7 @@ void glClientActiveTextureARB(GLenum a0) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum)) GL_REAL(421))(a0);
+    override_glClientActiveTexture(a0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -7090,11 +7109,12 @@ void glFogCoorddv(const GLdouble *a0) {
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glFogCoordPointer(GLenum a0, GLsizei a1, const void *a2);
 void glFogCoordPointer(GLenum a0, GLsizei a1, const void *a2) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLsizei, const void *)) GL_REAL(468))(a0, a1, a2);
+    override_glFogCoordPointer(a0, a1, a2);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -7226,11 +7246,12 @@ void glSecondaryColor3usv(const GLushort *a0) {
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glSecondaryColorPointer(GLint a0, GLenum a1, GLsizei a2, const void *a3);
 void glSecondaryColorPointer(GLint a0, GLenum a1, GLsizei a2, const void *a3) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLint, GLenum, GLsizei, const void *)) GL_REAL(485))(a0, a1, a2, a3);
+    override_glSecondaryColorPointer(a0, a1, a2, a3);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -7427,19 +7448,21 @@ void glGetQueryObjectuiv(GLuint a0, GLenum a1, GLuint *a2) {
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glBindBuffer(GLenum a0, GLuint a1);
 void glBindBuffer(GLenum a0, GLuint a1) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLuint)) GL_REAL(510))(a0, a1);
+    override_glBindBuffer(a0, a1);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glDeleteBuffers(GLsizei a0, const GLuint *a1);
 void glDeleteBuffers(GLsizei a0, const GLuint *a1) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLsizei, const GLuint *)) GL_REAL(511))(a0, a1);
+    override_glDeleteBuffers(a0, a1);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -7484,11 +7507,12 @@ void glGetBufferSubData(GLenum a0, GLintptr a1, GLsizeiptr a2, void *a3) {
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void * override_glMapBuffer(GLenum a0, GLenum a1);
 void * glMapBuffer(GLenum a0, GLenum a1) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return (void *) 0;
-    void * result = ((void * (*)(GLenum, GLenum)) GL_REAL(517))(a0, a1);
+    void * result = override_glMapBuffer(a0, a1);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
     return result;
@@ -7502,11 +7526,12 @@ GLboolean glUnmapBuffer(GLenum a0) {
         gl_release_transient();
     return result;
 }
+extern void override_glGetBufferParameteriv(GLenum a0, GLenum a1, GLint *a2);
 void glGetBufferParameteriv(GLenum a0, GLenum a1, GLint *a2) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum, GLint *)) GL_REAL(519))(a0, a1, a2);
+    override_glGetBufferParameteriv(a0, a1, a2);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -7624,19 +7649,21 @@ void glDetachShader(GLuint a0, GLuint a1) {
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glDisableVertexAttribArray(GLuint a0);
 void glDisableVertexAttribArray(GLuint a0) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLuint)) GL_REAL(534))(a0);
+    override_glDisableVertexAttribArray(a0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glEnableVertexAttribArray(GLuint a0);
 void glEnableVertexAttribArray(GLuint a0) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLuint)) GL_REAL(535))(a0);
+    override_glEnableVertexAttribArray(a0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -8261,11 +8288,12 @@ void glVertexAttrib4usv(GLuint a0, const GLushort *a1) {
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glVertexAttribPointer(GLuint a0, GLint a1, GLenum a2, GLboolean a3, GLsizei a4, const void *a5);
 void glVertexAttribPointer(GLuint a0, GLint a1, GLenum a2, GLboolean a3, GLsizei a4, const void *a5) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLuint, GLint, GLenum, GLboolean, GLsizei, const void *)) GL_REAL(613))(a0, a1, a2, a3, a4, a5);
+    override_glVertexAttribPointer(a0, a1, a2, a3, a4, a5);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -8470,12 +8498,13 @@ void glEndConditionalRender(void) {
         gl_release_transient();
 }
 #endif
+extern void override_glVertexAttribIPointer(GLuint a0, GLint a1, GLenum a2, GLsizei a3, const void *a4);
 #ifndef __ppc__
 void glVertexAttribIPointer(GLuint a0, GLint a1, GLenum a2, GLsizei a3, const void *a4) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLuint, GLint, GLenum, GLsizei, const void *)) GL_REAL(635))(a0, a1, a2, a3, a4);
+    override_glVertexAttribIPointer(a0, a1, a2, a3, a4);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -15145,7 +15174,7 @@ void glCompressedTexSubImage2DARB(GLenum a0, GLint a1, GLint a2, GLint a3, GLsiz
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLsizei, const void *)) GL_REAL(1306))(a0, a1, a2, a3, a4, a5, a6, a7, a8);
+    override_glCompressedTexSubImage2D(a0, a1, a2, a3, a4, a5, a6, a7, a8);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -15161,7 +15190,7 @@ void glGetCompressedTexImageARB(GLenum a0, GLint a1, void *a2) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLint, void *)) GL_REAL(1308))(a0, a1, a2);
+    override_glGetCompressedTexImage(a0, a1, a2);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -15281,7 +15310,7 @@ void glBindBufferARB(GLenum a0, GLuint a1) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLuint)) GL_REAL(1323))(a0, a1);
+    override_glBindBuffer(a0, a1);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -15289,7 +15318,7 @@ void glDeleteBuffersARB(GLsizei a0, const GLuint *a1) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLsizei, const GLuint *)) GL_REAL(1324))(a0, a1);
+    override_glDeleteBuffers(a0, a1);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -15338,7 +15367,7 @@ void * glMapBufferARB(GLenum a0, GLenum a1) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return (void *) 0;
-    void * result = ((void * (*)(GLenum, GLenum)) GL_REAL(1330))(a0, a1);
+    void * result = override_glMapBuffer(a0, a1);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
     return result;
@@ -15356,7 +15385,7 @@ void glGetBufferParameterivARB(GLenum a0, GLenum a1, GLint *a2) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum, GLint *)) GL_REAL(1332))(a0, a1, a2);
+    override_glGetBufferParameteriv(a0, a1, a2);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -15660,7 +15689,7 @@ void glVertexAttribPointerARB(GLuint a0, GLint a1, GLenum a2, GLboolean a3, GLsi
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLuint, GLint, GLenum, GLboolean, GLsizei, const void *)) GL_REAL(1370))(a0, a1, a2, a3, a4, a5);
+    override_glVertexAttribPointer(a0, a1, a2, a3, a4, a5);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -15668,7 +15697,7 @@ void glEnableVertexAttribArrayARB(GLuint a0) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLuint)) GL_REAL(1371))(a0);
+    override_glEnableVertexAttribArray(a0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -15676,7 +15705,7 @@ void glDisableVertexAttribArrayARB(GLuint a0) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLuint)) GL_REAL(1372))(a0);
+    override_glDisableVertexAttribArray(a0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -17943,126 +17972,149 @@ void glTessellationModeAMD(GLenum a0) {
         gl_release_transient();
 }
 #endif
+extern void override_glElementPointerAPPLE(GLenum a0, const void *a1);
 void glElementPointerAPPLE(GLenum a0, const void *a1) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, const void *)) GL_REAL(1603))(a0, a1);
+    override_glElementPointerAPPLE(a0, a1);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glDrawElementArrayAPPLE(GLenum a0, GLint a1, GLsizei a2);
 void glDrawElementArrayAPPLE(GLenum a0, GLint a1, GLsizei a2) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLint, GLsizei)) GL_REAL(1604))(a0, a1, a2);
+    GL_BEFORE_DRAW(GL_DRAWS_PRIMITIVES);
+    override_glDrawElementArrayAPPLE(a0, a1, a2);
+    GL_AFTER_DRAW(GL_DRAWS_PRIMITIVES);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glDrawRangeElementArrayAPPLE(GLenum a0, GLuint a1, GLuint a2, GLint a3, GLsizei a4);
 void glDrawRangeElementArrayAPPLE(GLenum a0, GLuint a1, GLuint a2, GLint a3, GLsizei a4) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLuint, GLuint, GLint, GLsizei)) GL_REAL(1605))(a0, a1, a2, a3, a4);
+    GL_BEFORE_DRAW(GL_DRAWS_PRIMITIVES);
+    override_glDrawRangeElementArrayAPPLE(a0, a1, a2, a3, a4);
+    GL_AFTER_DRAW(GL_DRAWS_PRIMITIVES);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glMultiDrawElementArrayAPPLE(GLenum a0, const GLint *a1, const GLsizei *a2, GLsizei a3);
 void glMultiDrawElementArrayAPPLE(GLenum a0, const GLint *a1, const GLsizei *a2, GLsizei a3) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, const GLint *, const GLsizei *, GLsizei)) GL_REAL(1606))(a0, a1, a2, a3);
+    GL_BEFORE_DRAW(GL_DRAWS_PRIMITIVES);
+    override_glMultiDrawElementArrayAPPLE(a0, a1, a2, a3);
+    GL_AFTER_DRAW(GL_DRAWS_PRIMITIVES);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glMultiDrawRangeElementArrayAPPLE(GLenum a0, GLuint a1, GLuint a2, const GLint *a3, const GLsizei *a4, GLsizei a5);
 void glMultiDrawRangeElementArrayAPPLE(GLenum a0, GLuint a1, GLuint a2, const GLint *a3, const GLsizei *a4, GLsizei a5) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLuint, GLuint, const GLint *, const GLsizei *, GLsizei)) GL_REAL(1607))(a0, a1, a2, a3, a4, a5);
+    GL_BEFORE_DRAW(GL_DRAWS_PRIMITIVES);
+    override_glMultiDrawRangeElementArrayAPPLE(a0, a1, a2, a3, a4, a5);
+    GL_AFTER_DRAW(GL_DRAWS_PRIMITIVES);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glGenFencesAPPLE(GLsizei a0, GLuint *a1);
 void glGenFencesAPPLE(GLsizei a0, GLuint *a1) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLsizei, GLuint *)) GL_REAL(1608))(a0, a1);
+    override_glGenFencesAPPLE(a0, a1);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glDeleteFencesAPPLE(GLsizei a0, const GLuint *a1);
 void glDeleteFencesAPPLE(GLsizei a0, const GLuint *a1) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLsizei, const GLuint *)) GL_REAL(1609))(a0, a1);
+    override_glDeleteFencesAPPLE(a0, a1);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glSetFenceAPPLE(GLuint a0);
 void glSetFenceAPPLE(GLuint a0) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLuint)) GL_REAL(1610))(a0);
+    override_glSetFenceAPPLE(a0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern GLboolean override_glIsFenceAPPLE(GLuint a0);
 GLboolean glIsFenceAPPLE(GLuint a0) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return (GLboolean) 0;
-    GLboolean result = ((GLboolean (*)(GLuint)) GL_REAL(1611))(a0);
+    GLboolean result = override_glIsFenceAPPLE(a0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
     return result;
 }
+extern GLboolean override_glTestFenceAPPLE(GLuint a0);
 GLboolean glTestFenceAPPLE(GLuint a0) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return (GLboolean) 0;
-    GLboolean result = ((GLboolean (*)(GLuint)) GL_REAL(1612))(a0);
+    GLboolean result = override_glTestFenceAPPLE(a0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
     return result;
 }
+extern void override_glFinishFenceAPPLE(GLuint a0);
 void glFinishFenceAPPLE(GLuint a0) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLuint)) GL_REAL(1613))(a0);
+    override_glFinishFenceAPPLE(a0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern GLboolean override_glTestObjectAPPLE(GLenum a0, GLuint a1);
 GLboolean glTestObjectAPPLE(GLenum a0, GLuint a1) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return (GLboolean) 0;
-    GLboolean result = ((GLboolean (*)(GLenum, GLuint)) GL_REAL(1614))(a0, a1);
+    GLboolean result = override_glTestObjectAPPLE(a0, a1);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
     return result;
 }
+extern void override_glFinishObjectAPPLE(GLenum a0, GLint a1);
 void glFinishObjectAPPLE(GLenum a0, GLint a1) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLint)) GL_REAL(1615))(a0, a1);
+    override_glFinishObjectAPPLE(a0, a1);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glBufferParameteriAPPLE(GLenum a0, GLenum a1, GLint a2);
 void glBufferParameteriAPPLE(GLenum a0, GLenum a1, GLint a2) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum, GLint)) GL_REAL(1616))(a0, a1, a2);
+    override_glBufferParameteriAPPLE(a0, a1, a2);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glFlushMappedBufferRangeAPPLE(GLenum a0, GLintptr a1, GLsizeiptr a2);
 void glFlushMappedBufferRangeAPPLE(GLenum a0, GLintptr a1, GLsizeiptr a2) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLintptr, GLsizeiptr)) GL_REAL(1617))(a0, a1, a2);
+    override_glFlushMappedBufferRangeAPPLE(a0, a1, a2);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -18490,19 +18542,21 @@ void glPNTrianglesfATI(GLenum a0, GLfloat a1) {
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glStencilOpSeparateATI(GLenum a0, GLenum a1, GLenum a2, GLenum a3);
 void glStencilOpSeparateATI(GLenum a0, GLenum a1, GLenum a2, GLenum a3) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum, GLenum, GLenum)) GL_REAL(1663))(a0, a1, a2, a3);
+    override_glStencilOpSeparateATI(a0, a1, a2, a3);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glStencilFuncSeparateATI(GLenum a0, GLenum a1, GLint a2, GLuint a3);
 void glStencilFuncSeparateATI(GLenum a0, GLenum a1, GLint a2, GLuint a3) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum, GLint, GLuint)) GL_REAL(1664))(a0, a1, a2, a3);
+    override_glStencilFuncSeparateATI(a0, a1, a2, a3);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -22422,7 +22476,7 @@ void glFogCoordPointerEXT(GLenum a0, GLsizei a1, const void *a2) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLsizei, const void *)) GL_REAL(2051))(a0, a1, a2);
+    override_glFogCoordPointer(a0, a1, a2);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -23404,7 +23458,7 @@ void glSecondaryColorPointerEXT(GLint a0, GLenum a1, GLsizei a2, const void *a3)
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLint, GLenum, GLsizei, const void *)) GL_REAL(2158))(a0, a1, a2, a3);
+    override_glSecondaryColorPointer(a0, a1, a2, a3);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -23859,12 +23913,13 @@ void glArrayElementEXT(GLint a0) {
         gl_release_transient();
 }
 #endif
+extern void override_glColorPointerEXT(GLint a0, GLenum a1, GLsizei a2, GLsizei a3, const void *a4);
 #ifndef __ppc__
 void glColorPointerEXT(GLint a0, GLenum a1, GLsizei a2, GLsizei a3, const void *a4) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLint, GLenum, GLsizei, GLsizei, const void *)) GL_REAL(2206))(a0, a1, a2, a3, a4);
+    override_glColorPointerEXT(a0, a1, a2, a3, a4);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -23881,12 +23936,13 @@ void glDrawArraysEXT(GLenum a0, GLint a1, GLsizei a2) {
         gl_release_transient();
 }
 #endif
+extern void override_glEdgeFlagPointerEXT(GLsizei a0, GLsizei a1, const GLboolean *a2);
 #ifndef __ppc__
 void glEdgeFlagPointerEXT(GLsizei a0, GLsizei a1, const GLboolean *a2) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLsizei, GLsizei, const GLboolean *)) GL_REAL(2208))(a0, a1, a2);
+    override_glEdgeFlagPointerEXT(a0, a1, a2);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -23896,47 +23952,51 @@ void glGetPointervEXT(GLenum a0, void **a1) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, void **)) GL_REAL(2209))(a0, a1);
+    override_glGetPointerv(a0, a1);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
 #endif
+extern void override_glIndexPointerEXT(GLenum a0, GLsizei a1, GLsizei a2, const void *a3);
 #ifndef __ppc__
 void glIndexPointerEXT(GLenum a0, GLsizei a1, GLsizei a2, const void *a3) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLsizei, GLsizei, const void *)) GL_REAL(2210))(a0, a1, a2, a3);
+    override_glIndexPointerEXT(a0, a1, a2, a3);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
 #endif
+extern void override_glNormalPointerEXT(GLenum a0, GLsizei a1, GLsizei a2, const void *a3);
 #ifndef __ppc__
 void glNormalPointerEXT(GLenum a0, GLsizei a1, GLsizei a2, const void *a3) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLsizei, GLsizei, const void *)) GL_REAL(2211))(a0, a1, a2, a3);
+    override_glNormalPointerEXT(a0, a1, a2, a3);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
 #endif
+extern void override_glTexCoordPointerEXT(GLint a0, GLenum a1, GLsizei a2, GLsizei a3, const void *a4);
 #ifndef __ppc__
 void glTexCoordPointerEXT(GLint a0, GLenum a1, GLsizei a2, GLsizei a3, const void *a4) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLint, GLenum, GLsizei, GLsizei, const void *)) GL_REAL(2212))(a0, a1, a2, a3, a4);
+    override_glTexCoordPointerEXT(a0, a1, a2, a3, a4);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
 #endif
+extern void override_glVertexPointerEXT(GLint a0, GLenum a1, GLsizei a2, GLsizei a3, const void *a4);
 #ifndef __ppc__
 void glVertexPointerEXT(GLint a0, GLenum a1, GLsizei a2, GLsizei a3, const void *a4) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLint, GLenum, GLsizei, GLsizei, const void *)) GL_REAL(2213))(a0, a1, a2, a3, a4);
+    override_glVertexPointerEXT(a0, a1, a2, a3, a4);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -29893,7 +29953,7 @@ void glVertexAttribIPointerEXT(GLuint a0, GLint a1, GLenum a2, GLsizei a3, const
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLuint, GLint, GLenum, GLsizei, const void *)) GL_REAL(2810))(a0, a1, a2, a3, a4);
+    override_glVertexAttribIPointer(a0, a1, a2, a3, a4);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
