@@ -49,4 +49,7 @@ probe restoreaddr guest_mach.c 's/^\t\t\t\td.addr = o->gaddr;$/\t\t\t\t(void)o->
 probe wrap guest_mach.c 's/if (gsize - gi > hcap - hi) return MACH_SEND_TOO_LARGE;/if (hi + (gsize - gi) > hcap) return MACH_SEND_TOO_LARGE;/'
 probe virtcopy guest_mach.c 's/if (!ports \&\& o->dealloc) d->copy = MACH_MSG_VIRTUAL_COPY;/(void)0;/'
 probe restorecopy guest_mach.c 's/^\t\t\t\td.copy = o->copy;$/\t\t\t\t(void)0;/'
+probe rightsfirst guest_mach.c 's/(int)i < st->first_rights ||/(int)i <= st->first_rights ||/'
+probe rightsonly guest_mach.c 's/(st->nrights == 1 \&\& (int)i == st->first_rights)/((int)i == st->first_rights)/'
+probe rightsnone guest_mach.c 's/(kr == MACH_SEND_INVALID_RIGHT \&\& /(0 \&\& /'
 echo "guest_mach_unit OK"

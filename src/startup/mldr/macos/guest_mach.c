@@ -166,7 +166,7 @@ static kern_return_t prepare(const struct guest_mach *gm, const uint8_t *gmsg, u
 {
 	const bool be = be_of(gm), wide = wide_of(gm);
 	memset(st, 0, sizeof *st);
-	st->first_bad = -1;
+	st->first_bad = st->first_rights = -1;
 	if (gsize < HDR || (gsize & 3)) return MACH_SEND_MSG_TOO_SMALL;
 	if (hcap < HDR) return MACH_SEND_TOO_LARGE;
 	hdr_copy(hmsg, false, gmsg, be);
@@ -186,6 +186,10 @@ static kern_return_t prepare(const struct guest_mach *gm, const uint8_t *gmsg, u
 			if (hcap - hi < desc_size(type, true)) return MACH_SEND_TOO_LARGE;
 			struct gm_desc d;
 			desc_get(gmsg + gi, wide, be, &d);
+			if (type != MACH_MSG_OOL_DESCRIPTOR && type != MACH_MSG_OOL_VOLATILE_DESCRIPTOR) {
+				if (st->first_rights < 0) st->first_rights = (int)i;
+				st->nrights++;
+			}
 			if (is_ool(type)) {
 				kern_return_t kr = ool_to_host(gm, st, i, &d);
 				if (kr) return kr;
@@ -266,7 +270,8 @@ kern_return_t guest_mach_send_finish(const struct guest_mach *gm, struct guest_m
 	if (kr == MACH_SEND_TIMED_OUT || kr == MACH_SEND_INTERRUPTED) restore(gm, st, hmsg, gmsg);
 	for (uint32_t i = 0; i < st->ndesc; i++) {
 		const struct gm_ool *o = &st->ool[i];
-		bool taken = kr == MACH_MSG_SUCCESS || (kr == MACH_SEND_INVALID_MEMORY && (int)i < st->first_bad);
+		bool taken = kr == MACH_MSG_SUCCESS || (kr == MACH_SEND_INVALID_MEMORY && (int)i < st->first_bad) ||
+		    (kr == MACH_SEND_INVALID_RIGHT && ((int)i < st->first_rights || (st->nrights == 1 && (int)i == st->first_rights)));
 		if (taken && o->active && o->dealloc && o->len) unmap_guest(gm, o->gaddr, o->len);
 	}
 	return kr;

@@ -489,6 +489,39 @@ static void big_dealloc(void)
 	}
 }
 
+/* A bad name: the kernel has taken the deallocate ranges before the first descriptor with a right, and with only one
+ * such descriptor its own port array too. Two or more is a known difference: nothing is guessed. */
+static void invalid_right(void)
+{
+	for (unsigned c = 0; c < 3; c++) {
+		const struct abi_case *k = &cases[c];
+		struct guest_mach gm = mk(k->abi);
+		for (int variant = 0; variant < 4; variant++) {
+			reset_ctx();
+			mach_port_t q;
+			mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &q);
+			mach_port_insert_right(mach_task_self(), q, q, MACH_MSG_TYPE_MAKE_SEND);
+			struct model m = { .bits = MACH_MSGH_BITS_COMPLEX | MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, 0), .rp = q, .nd = 2 };
+			typeof(m.d[0]) mem = { 2, 0, 0, 0, 0x30, 0, 0x2000, 1, 1 }, bad = { 0, 0xdead, MACH_MSG_TYPE_MOVE_SEND, 0, 0, 0, 0, 0, 0 };
+			typeof(m.d[0]) arr = { 3, 0, MACH_MSG_TYPE_MOVE_SEND, 0, 1, 0, 0x3000, 1, 1 };
+			if (variant == 0) { m.d[0] = mem; m.d[1] = bad; }      /* range first: gone */
+			else if (variant == 1) { m.d[0] = bad; m.d[1] = mem; } /* range after the bad name: kept */
+			else if (variant == 2) { m.nd = 1; m.d[0] = arr; }    /* the only rights descriptor: its array is gone */
+			else { m.d[0] = arr; m.d[1] = bad; }                  /* two rights descriptors: the known difference, nothing unmapped */
+			put_n(win + 0x3000, 0xdead, 4, k->be);
+			uint8_t g[128], h[128]; uint32_t goff[2], gs = render(&m, g, k->abi == GM_ABI_X86_64, k->be, NULL, false, goff), hs = 0;
+			struct guest_mach_send st;
+			kern_return_t kr = guest_mach_send_prepare(&gm, g, gs, h, sizeof h, &hs, &st);
+			kr = kr ? kr : mach_msg((mach_msg_header_t *)h, MACH_SEND_MSG | MACH_SEND_TIMEOUT, hs, 0, MACH_PORT_NULL, 100, MACH_PORT_NULL);
+			guest_mach_send_finish(&gm, &st, kr, h, g);
+			const int want = variant == 1 || variant == 3 ? 0 : 1;
+			CHECK(kr == MACH_SEND_INVALID_RIGHT && nunmapped == want && (want == 0 || unmapped[0].a == (variant == 0 ? 0x2000 : 0x3000)),
+			    "%s variant %d: kr=%#x unmaps %d", k->name, variant, kr, nunmapped);
+			mach_port_mod_refs(mach_task_self(), q, MACH_PORT_RIGHT_RECEIVE, -1);
+		}
+	}
+}
+
 int main(void)
 {
 	win = mmap(NULL, WIN, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
@@ -501,6 +534,7 @@ int main(void)
 	random_msgs();
 	failed_sends();
 	big_dealloc();
+	invalid_right();
 	printf("%s: %d checks, %d failed\n", fails ? "FAIL" : "ok", checks, fails);
 	return fails ? 1 : 0;
 }

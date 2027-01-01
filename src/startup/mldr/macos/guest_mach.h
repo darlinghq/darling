@@ -38,7 +38,9 @@ struct guest_mach {
 /* What a send remembers about its message and its out-of-line ranges, until guest_mach_send_finish. */
 struct guest_mach_send {
 	uint32_t ndesc, gsize, hsize;
-	int first_bad; /* index of the first descriptor whose range could not be pinned, or -1 */
+	int first_bad;    /* index of the first descriptor whose range could not be pinned, or -1 */
+	int first_rights; /* index of the first descriptor that carries a right (port, guarded port, port array), or -1 */
+	uint32_t nrights; /* how many carry one */
 	struct gm_ool {
 		bool active, pinned, dealloc;
 		uint8_t type, copy;
@@ -55,7 +57,10 @@ kern_return_t guest_mach_send_prepare(const struct guest_mach *gm, const uint8_t
     uint8_t *hmsg, uint32_t hcap, uint32_t *hsize, struct guest_mach_send *st);
 
 /* After the host send returned kr: unpin, and unmap the ranges the guest sent with deallocate that the kernel has taken: all
- * of them after a success, those before the unreadable one after MACH_SEND_INVALID_MEMORY. After MACH_SEND_TIMED_OUT or
+ * of them after a success, those before the unreadable one after MACH_SEND_INVALID_MEMORY, and after MACH_SEND_INVALID_RIGHT
+ * those before the first descriptor that carries a right (plus that descriptor's own port array when it is the only one).
+ * Known difference: with two or more such descriptors the kernel has taken ranges between them too; the module cannot tell
+ * which name was bad, so those ranges stay mapped and the guest leaks them (nothing is corrupted). After MACH_SEND_TIMED_OUT or
  * MACH_SEND_INTERRUPTED the kernel hands the message back in hmsg; it is converted into gmsg (the guest's original size), with
  * the guest's own OOL addresses and deallocate flags, the returned port names written into the guest's port arrays (or into a
  * new array if that one is gone), and the host's new copies freed. Rights were moved back under new names: the guest must see them. */
