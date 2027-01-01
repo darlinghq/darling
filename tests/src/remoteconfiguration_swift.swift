@@ -36,8 +36,10 @@ struct RemoteConfigurationTest {
 	}
 
 	static func send(_ target: NSObjectProtocol, _ selector: String) -> AnyObject? {
-		let result: Unmanaged<AnyObject>? = target.perform(NSSelectorFromString(selector))
-		return result?.takeUnretainedValue()
+		// perform is declared never nil, so the optimiser drops a nil check on its result: compare the word.
+		let word = unsafeBitCast(target.perform(NSSelectorFromString(selector)), to: UInt.self)
+		guard word != 0 else { return nil }
+		return Unmanaged<AnyObject>.fromOpaque(UnsafeRawPointer(bitPattern: word)!).takeUnretainedValue()
 	}
 
 	// Made-up messages: without forwarding, each of these ends the test with an exception.
