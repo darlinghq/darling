@@ -367,14 +367,15 @@ static void random_run(void) {
 }
 
 @interface ImView : NSView <NSTextInputClient>
-@property (nonatomic) NSMutableString *marked; @property (nonatomic) NSEvent *key; @property dhi_im im; @property (nonatomic) NSMutableArray *texts; @property BOOL script;
+@property (nonatomic) NSMutableString *log; @property (nonatomic) NSMutableString *marked; @property (nonatomic) NSEvent *key; @property dhi_im im; @property (nonatomic) NSMutableArray *texts; @property BOOL script;
 @end
 @implementation ImView
-- (instancetype)init { self = [super initWithFrame:NSMakeRect(0, 0, 10, 10)]; _marked = [NSMutableString string]; _texts = [NSMutableArray array]; return self; }
-- (void)insertText:(id)s replacementRange:(NSRange)r { (void)r; NSString *t = [s isKindOfClass:[NSAttributedString class]] ? [s string] : s; dhi_im im = _im; dhi_im_insert(&im, t, _key); _im = im; [_texts addObject:[NSString stringWithString:t]]; [_marked setString:@""]; }
-- (void)doCommandBySelector:(SEL)sel { (void)sel; dhi_im im = _im; dhi_im_command(&im); _im = im; }
-- (void)setMarkedText:(id)s selectedRange:(NSRange)sr replacementRange:(NSRange)rr { (void)sr; (void)rr; [_marked setString:[s isKindOfClass:[NSAttributedString class]] ? [s string] : s]; }
-- (void)unmarkText { [_marked setString:@""]; }
+- (instancetype)init { self = [super initWithFrame:NSMakeRect(0, 0, 10, 10)]; _marked = [NSMutableString string]; _log = [NSMutableString string]; _texts = [NSMutableArray array]; return self; }
+- (void)insertText:(id)s replacementRange:(NSRange)r { (void)r; [_log appendString:@"I"]; NSString *t = [s isKindOfClass:[NSAttributedString class]] ? [s string] : s; dhi_im im = _im; dhi_im_insert(&im, t, _key); _im = im; [_texts addObject:[NSString stringWithString:t]]; [_marked setString:@""]; }
+- (void)doCommandBySelector:(SEL)sel { (void)sel; [_log appendString:@"C"]; dhi_im im = _im; dhi_im_command(&im); _im = im; }
+- (void)setMarkedText:(id)s selectedRange:(NSRange)sr replacementRange:(NSRange)rr { (void)sr; (void)rr; [_marked setString:[s isKindOfClass:[NSAttributedString class]] ? [s string] : s]; [_log appendString:_marked.length ? @"M" : @"E"]; }
+// Apple: the marked text stays as if it had been inserted normally (NSTextView keeps it); so it is text, once.
+- (void)unmarkText { [_log appendString:@"U"]; if (_marked.length) { NSString *t = [NSString stringWithString:_marked]; dhi_im im = _im; dhi_im_insert(&im, t, _key); _im = im; [_texts addObject:t]; } [_marked setString:@""]; }
 - (NSRange)selectedRange { return NSMakeRange(0, 0); }
 - (NSRange)markedRange { return _marked.length ? NSMakeRange(0, _marked.length) : NSMakeRange(NSNotFound, 0); }
 - (BOOL)hasMarkedText { return _marked.length > 0; }
@@ -401,6 +402,7 @@ static int flow(ImView *v, NSTextInputContext *c, NSEvent *e, Act act, dh_event 
 	return n;
 }
 #define MARK(w, str) [w setMarkedText:str selectedRange:NSMakeRange(0, 1) replacementRange:NSMakeRange(NSNotFound, 0)]
+#define CANCEL(w) [w setMarkedText:@"" selectedRange:NSMakeRange(0, 0) replacementRange:NSMakeRange(NSNotFound, 0)]
 #define INSERT(w, str) [w insertText:str replacementRange:NSMakeRange(NSNotFound, 0)]
 static void im_rows(void) {
 	ImView *v = [ImView new]; NSTextInputContext *c = [[NSTextInputContext alloc] initWithClient:v]; [c activate];
@@ -435,10 +437,10 @@ static void im_rows(void) {
 	n = flow(v, c, key(NSEventTypeKeyDown, @"\r", 36, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; INSERT(w, @"\u00b4"); dhi_im im = w.im; dhi_im_command(&im); w.im = im; }, o, &m);
 	CHECK("dead (reasoning): Return after a dead key is TEXT_THEN_KEY: the accent first, then Return itself, x 13", m == DHI_KEY_TEXT_THEN_KEY && n == 2 && o[0].type == 8 && o[0].code == 0xb4 && o[1].type == 6 && o[1].x == 13 && o[1].code == 36);
 	MARK(v, @"\u00b4");
-	n = flow(v, c, key(NSEventTypeKeyDown, @"\x1b", 53, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; [w unmarkText]; dhi_im im = w.im; dhi_im_command(&im); w.im = im; }, o, &m);
+	n = flow(v, c, key(NSEventTypeKeyDown, @"\x1b", 53, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; CANCEL(w); dhi_im im = w.im; dhi_im_command(&im); w.im = im; }, o, &m);
 	CHECK("dead (reasoning): Escape after a dead key sends Escape itself", m == DHI_KEY_PLAIN && n == 1 && o[0].type == 6 && o[0].x == 27);
 	MARK(v, @"\u00b4");
-	n = flow(v, c, key(NSEventTypeKeyDown, @"\x7f", 51, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; [w unmarkText]; }, o, &m);
+	n = flow(v, c, key(NSEventTypeKeyDown, @"\x7f", 51, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; CANCEL(w); }, o, &m);
 	CHECK("dead (reasoning): Backspace after a dead key, nothing inserted, sends Backspace itself", m == DHI_KEY_PLAIN && n == 1 && o[0].x == 127);
 	MARK(v, @"\u00b4");
 	n = flow(v, c, key2(NSEventTypeKeyDown, @"`", @"`", 50, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; MARK(w, @"`"); }, o, &m);
@@ -464,10 +466,10 @@ static void im_rows(void) {
 	n = flow(v, c, key(NSEventTypeKeyDown, @",", 43, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; INSERT(w, @"\u65e5\u3001"); }, o, &m);
 	CHECK("input method (reasoning): a punctuation key that ends a composition is USED, both scalars as TEXT", m == DHI_KEY_USED && n == 2 && o[0].type == 8);
 	MARK(v, @"k");
-	n = flow(v, c, key(NSEventTypeKeyDown, @"\x1b", 53, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; [w unmarkText]; }, o, &m);
+	n = flow(v, c, key(NSEventTypeKeyDown, @"\x1b", 53, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; CANCEL(w); }, o, &m);
 	CHECK("input method (reasoning): Escape that cancels a composition and is not handed back is USED, nothing sent", m == DHI_KEY_USED && n == 0);
 	MARK(v, @"k");
-	n = flow(v, c, key(NSEventTypeKeyDown, @"\x1b", 53, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; [w unmarkText]; dhi_im im = w.im; dhi_im_command(&im); w.im = im; }, o, &m);
+	n = flow(v, c, key(NSEventTypeKeyDown, @"\x1b", 53, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; CANCEL(w); dhi_im im = w.im; dhi_im_command(&im); w.im = im; }, o, &m);
 	CHECK("input method (reasoning): Escape handed back as a command is the key itself, x 27", m == DHI_KEY_PLAIN && n == 1 && o[0].type == 6 && o[0].x == 27);
 	MARK(v, @"k");
 	n = flow(v, c, key(NSEventTypeKeyDown, @"\r", 36, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; INSERT(w, @"\ud55c"); dhi_im im = w.im; dhi_im_command(&im); w.im = im; }, o, &m);
@@ -475,6 +477,13 @@ static void im_rows(void) {
 	MARK(v, @"k");
 	n = flow(v, c, key(NSEventTypeKeyDown, @"\t", 48, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; INSERT(w, @"\ud55c\t"); dhi_im im = w.im; dhi_im_command(&im); w.im = im; }, o, &m);
 	CHECK("input method (reasoning): Tab after a syllable: TEXT of the syllable and of the tab, then KEY_DOWN x 9", m == DHI_KEY_TEXT_THEN_KEY && n == 3 && o[0].code == 0xd55c && o[1].code == 9 && o[2].type == 6 && o[2].x == 9);
+	MARK(v, @"k");
+	n = flow(v, c, key(NSEventTypeKeyDown, @"\r", 36, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; [w unmarkText]; }, o, &m);
+	CHECK("input method (reasoning): unmarkText with marked text keeps it as text: USED, TEXT k once", m == DHI_KEY_USED && n == 1 && o[0].type == 8 && o[0].code == 'k' && !v.hasMarkedText);
+	MARK(v, @"k");
+	n = flow(v, c, key(NSEventTypeKeyDown, @"\x1b", 53, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; CANCEL(w); }, o, &m);
+	CHECK("input method (reasoning): an empty setMarkedText is the cancel, no text", m == DHI_KEY_USED && n == 0);
+	[v unmarkText];
 	n = flow(v, c, key(NSEventTypeKeyDown, @"2", 19, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; INSERT(w, @"2"); }, o, &m);
 	CHECK("input method (reasoning): a plain digit with nothing composing is PLAIN", m == DHI_KEY_PLAIN && n == 1 && o[0].x == '2');
 	n = flow(v, c, key(NSEventTypeKeyDown, @",", 43, NO, 0), ^(ImView *w, NSEvent *e) { (void)e; INSERT(w, @"\uff0c"); }, o, &m);
@@ -488,7 +497,7 @@ static void im_rows(void) {
 		{ 0, 1, 0, 0, 0, 1, 3, "layout: a dead key itself" }, { 1, 0, 1, 0, 0, 1, 2, "layout: a character after a dead key" }, { 1, 0, 3, 0, 0, 1, 2, "layout: several characters after a dead key" },
 		{ 1, 0, 1, 0, 1, 1, 4, "layout: Return after a dead key" }, { 1, 0, 0, 0, 1, 1, 0, "layout: Escape after a dead key" }, { 1, 0, 0, 0, 0, 1, 0, "layout: Backspace after a dead key" },
 		{ 1, 1, 0, 0, 0, 1, 3, "layout: a second dead key" }, { 1, 1, 1, 0, 0, 1, 2, "layout: a second dead key with the first one's text" },
-		{ 0, 0, 1, 0, 0, 1, 2, "layout: a character other than the key's own" }, { 0, 0, 3, 0, 0, 1, 2, "layout: several characters" }, { 0, 0, 2, 1, 0, 1, 2, "layout: two characters equal to the key's" },
+		{ 0, 0, 1, 0, 0, 1, 2, "layout: a character other than the key's own" }, { 0, 1, 1, 0, 0, 1, 2, "layout: text and a new dead key at once" }, { 1, 0, 1, 1, 1, 1, 4, "layout: own text completing a dead key, with a command" }, { 0, 0, 2, 1, 1, 1, 4, "layout: two characters equal to the key's, with a command" }, { 0, 1, 1, 0, 0, 0, 1, "method: text with a new composition" }, { 0, 0, 3, 0, 0, 1, 2, "layout: several characters" }, { 0, 0, 2, 1, 0, 1, 2, "layout: two characters equal to the key's" },
 		{ 0, 0, 2, 0, 1, 1, 4, "layout: a command with inserted text and no composition keeps the text" }, { 0, 0, 1, 1, 1, 1, 0, "layout: a command with the key's own text is plain" },
 		{ 0, 1, 0, 0, 0, 0, 1, "method: composition starts" }, { 1, 1, 0, 0, 0, 0, 1, "method: composition goes on" }, { 1, 0, 1, 0, 0, 0, 1, "method: a candidate is picked" },
 		{ 1, 0, 1, 0, 1, 0, 4, "method: a command with text keeps the text and the key" }, { 1, 0, 0, 0, 1, 0, 0, "method: a command without text is the key itself" }, { 1, 1, 1, 0, 1, 0, 4, "method: a command with text and new marked text" }, { 1, 1, 1, 0, 0, 0, 1, "method: text and new marked text (Korean)" },
@@ -525,6 +534,34 @@ static void im_rows(void) {
 	  CHECK("held: a TEXT_FOLLOWS key is remembered, its UP goes out", zn == 1 && dhi_event(&st, key(NSEventTypeKeyUp, @"e", 14, NO, 0), NSZeroPoint, V, 100, 0, 0, z) == 1 && z[0].type == 7);
 	  zn = dhi_event(&st, key(NSEventTypeKeyDown, @"k", 40, NO, 0), NSZeroPoint, V, 100, 0, DHI_KEY_USED, z);
 	  CHECK("held: a USED key is not remembered, no UP", zn == 0 && !dhi_key_held(&st, 40) && dhi_event(&st, key(NSEventTypeKeyUp, @"k", 40, NO, 0), NSZeroPoint, V, 100, 0, 0, z) == 0); }
+	{ dhi_im im = {0}; NSEvent *ka = key(NSEventTypeKeyDown, @"a", 0, NO, 0);
+	  dhi_im_insert(&im, @"a", ka); dhi_im_insert(&im, @"b", ka);
+	  CHECK("im insert: two inserts add up, and own is gone after the second", im.inserted == 2 && !im.own);
+	  im = (dhi_im){0}; dhi_im_insert(&im, @"b", ka); dhi_im_insert(&im, @"a", ka);
+	  CHECK("im insert: a later insert equal to the key is not own", im.inserted == 2 && !im.own);
+	  im = (dhi_im){0}; dhi_im_insert(&im, @"a", ka);
+	  CHECK("im insert: the first insert equal to the key is own", im.inserted == 1 && im.own); }
+	CHECK("source type: a keyboard layout is a layout", dhi_type_is_layout(kTISTypeKeyboardLayout));
+	CHECK("source type: an input mode is not", !dhi_type_is_layout(kTISTypeKeyboardInputMode));
+	CHECK("source type: an input method is not", !dhi_type_is_layout(kTISTypeKeyboardInputMethodWithoutModes) && !dhi_type_is_layout(kTISTypeKeyboardInputMethodModeEnabled));
+	CHECK("source type: unreadable is not", !dhi_type_is_layout(NULL));
+	{ NSMutableString *m = [NSMutableString string]; for (int i = 0; i < 200; i++) [m appendString:@"a"];
+	  tr = 1; int n200 = dhi_text_insert(m, 0, 0, 0, &tr, x);
+	  CHECK("text insert: exactly 200 scalars are all sent and not truncated", n200 == 200 && !tr);
+	  [m appendString:@"a"]; int n201 = dhi_text_insert(m, 0, 0, 0, &tr, x);
+	  CHECK("text insert: 201 scalars are cut at 200 and say so", n201 == 200 && tr);
+	  NSMutableString *big = [NSMutableString stringWithString:@"\u00b4"]; for (int i = 0; i < 300; i++) [big appendString:@"q"]; [big appendString:@"\r"];
+	  dh_event z[4]; memset(&st, 0, sizeof st);
+	  int zn = dhi_event(&st, key2(NSEventTypeKeyDown, big, @"\r", 36, NO, 0), NSZeroPoint, V, 100, 0, DHI_KEY_TEXT_THEN_KEY, z);
+	  CHECK("dead key then Return with a very long characters string: x is its last scalar, 13", zn == 1 && z[0].x == 13);
+	  [big appendString:@"\U0001F600"];
+	  zn = dhi_event(&st, key2(NSEventTypeKeyDown, big, @"\r", 36, NO, 0), NSZeroPoint, V, 100, 0, DHI_KEY_TEXT_THEN_KEY, z);
+	  CHECK("last scalar: a surrogate pair at the end is one scalar", zn == 1 && z[0].x == 0x1F600); }
+	{ dh_event z[4]; memset(&st, 0, sizeof st);
+	  int zn = dhi_event(&st, key2(NSEventTypeKeyDown, @"\u00b4\t", @"\x19", 48, NO, NSEventModifierFlagShift), NSZeroPoint, V, 100, 0, DHI_KEY_TEXT_THEN_KEY, z);
+	  CHECK("dead key then Shift Tab: x 25 and y 25", zn == 1 && z[0].x == 25 && z[0].y == 25);
+	  zn = dhi_event(&st, key2(NSEventTypeKeyDown, @"\u00b4\t", @"\t", 48, NO, 0), NSZeroPoint, V, 100, 0, DHI_KEY_TEXT_THEN_KEY, z);
+	  CHECK("dead key then Tab: x 9 and y 9", zn == 1 && z[0].x == 9 && z[0].y == 9); }
 	CHECK("text insert: U+F8FF is text", dhi_text_insert(@"\uF8FF", 0, 0, 0, NULL, x) == 1 && x[0].code == 0xF8FF);
 	CHECK("text: U+F8FF in several characters is TEXT", conv(key(NSEventTypeKeyDown, @"a\uF8FFb", 0, NO, 0), 0, 0) == 4 && out[2].code == 0xF8FF);
 }
@@ -538,22 +575,28 @@ static NSEvent *cgkey(CGKeyCode k, int down, CGEventFlags f) {
 	CGEventRef c = CGEventCreateKeyboardEvent(s, k, down); CGEventSetFlags(c, f);
 	NSEvent *e = [NSEvent eventWithCGEvent:c]; CFRelease(c); CFRelease(s); return e;
 }
+// Test hook: DHI_CHILD_FAULT = before | mid | after (abort there), silent (no output), extra (one more line): they prove that the parent
+// counts every such child as a failure.
+static void child_line(void) { fflush(stdout); }
 static int seq_child(int ac, char **av) {
+	const char *fault = getenv("DHI_CHILD_FAULT"); if (!fault) fault = "";
+	if (!strcmp(fault, "before")) abort();
+	if (!strcmp(fault, "silent")) return 0;
 	@autoreleasepool {
 		TISInputSourceRef src = TISCopyCurrentKeyboardInputSource();
 		NSString *sid = src ? (__bridge NSString *)TISGetInputSourceProperty(src, kTISPropertyInputSourceID) : @"?";
-		printf("LAYOUT %d %s\n", dhi_input_source_is_layout(), sid.UTF8String);
+		printf("LAYOUT %d %s\n", dhi_input_source_is_layout(), sid.UTF8String); child_line();
 		[NSApplication sharedApplication]; [NSApp setActivationPolicy:NSApplicationActivationPolicyProhibited];
 		NSWindow *w = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 20, 20) styleMask:0 backing:NSBackingStoreBuffered defer:YES];
 		ImView *v = [ImView new]; w.contentView = v; [w makeFirstResponder:v];
 		NSTextInputContext *c = [v inputContext] ?: [[NSTextInputContext alloc] initWithClient:v]; [c activate];
 		dh_event o[DHI_OUT_MAX]; memset(&st, 0, sizeof st);
 		for (int i = 2; i < ac; i++) {
-			if (!strcmp(av[i], "deact")) { // the context is deactivated (focus or input source change): what does it hand to the view?
-				[v.texts removeAllObjects]; [c deactivate];
-				printf("D %d %lu", [v hasMarkedText], (unsigned long)v.texts.count);
+			if (!strcmp(av[i], "deact") || !strcmp(av[i], "act")) { // the context is deactivated or activated: what does it hand to the view?
+				[v.texts removeAllObjects]; [v.log setString:@""]; if (av[i][0] == 'd') [c deactivate]; else [c activate];
+				printf("D %d %lu %s", [v hasMarkedText], (unsigned long)v.texts.count, v.log.length ? v.log.UTF8String : "-");
 				for (NSString *t in v.texts) printf(" %s", t.UTF8String);
-				puts(""); continue;
+				puts(""); child_line(); continue;
 			}
 			int opt = 0, cmd = 0, sh = 0, up = 0; const char *p = av[i];
 			for (; *p < '0' || *p > '9'; p++) { opt |= *p == 'o'; cmd |= *p == 'c'; sh |= *p == 's'; up |= *p == 'u'; }
@@ -563,31 +606,72 @@ static int seq_child(int ac, char **av) {
 			else n = flow(v, c, e, NULL, o, &m);
 			printf("S %d %d %d %d", m, mb, [v hasMarkedText], n);
 			for (int j = 0; j < n; j++) printf(" %u:%d:%d:%u", o[j].type, o[j].x, o[j].y, o[j].code);
-			puts("");
+			puts(""); child_line();
+			if (i == 2 && !strcmp(fault, "mid")) abort();
 		}
+		printf("END %d\n", ac - 2); child_line();
+		if (!strcmp(fault, "after")) abort();
+		if (!strcmp(fault, "extra")) puts("EXTRA");
 	}
 	return 0;
 }
-// Runs one sequence in a child; returns the text of the last "S" line in last (and 1), 0 when it cannot run: *why says why.
-static int seq_run(const char *keys, char *last, size_t cap, char *why, size_t wcap) {
-	extern char ***_NSGetArgv(void); char cmd[1024]; last[0] = 0;
-	snprintf(cmd, sizeof cmd, "'%s' --seq %s 2>/dev/null", (*_NSGetArgv())[0], keys);
-	FILE *f = popen(cmd, "r"); if (!f) { snprintf(why, wcap, "popen failed"); return 0; }
-	char ln[512]; int layout = -1, dead = 0, first = 1;
+// Runs one sequence in a child (stdout and stderr together) and checks its shape: LAYOUT, one S or D line per key, END, nothing else, exit
+// status 0. Anything else is RUN_FAIL with the reason in why. The last line goes to last, the LAYOUT flag to *layout.
+enum { RUN_OK = 0, RUN_FAIL = 1 };
+static int seq_exec(const char *keys, const char *fault, char *last, size_t cap, int *layout, char *why, size_t wcap) {
+	extern char ***_NSGetArgv(void); char cmd[1200]; last[0] = 0; why[0] = 0; *layout = -1;
+	int nk = 0; for (const char *q = keys; *q; q++) if (*q != ' ' && (q == keys || q[-1] == ' ')) nk++;
+	snprintf(cmd, sizeof cmd, "DHI_CHILD_FAULT='%s' exec '%s' --seq %s 2>&1", fault, (*_NSGetArgv())[0], keys);
+	FILE *f = popen(cmd, "r"); if (!f) { snprintf(why, wcap, "popen failed"); return RUN_FAIL; }
+	char ln[512]; int lines = 0, slines = 0, ends = 0, bad = 0;
 	while (fgets(ln, sizeof ln, f)) {
 		ln[strcspn(ln, "\n")] = 0;
-		if (!strncmp(ln, "LAYOUT ", 7)) { layout = ln[7] == '1'; snprintf(why, wcap, "%s", ln + 9); }
-		else if (!strncmp(ln, "S ", 2) || !strncmp(ln, "D ", 2)) { if (first) { dead = strncmp(ln, "S 3 ", 4) == 0; first = 0; } snprintf(last, cap, "%s", ln); }
+		if (!strncmp(ln, "LAYOUT ", 7) && lines == 0) *layout = ln[7] == '1';
+		else if ((!strncmp(ln, "S ", 2) || !strncmp(ln, "D ", 2)) && lines >= 1 && !ends) { snprintf(last, cap, "%s", ln); slines++; }
+		else if (!strncmp(ln, "END ", 4) && !ends) ends = atoi(ln + 4) == nk ? 1 : -1;
+		else if (!bad) { bad = 1; snprintf(why, wcap, "unexpected output: %.80s", ln); }
+		lines++;
 	}
-	pclose(f);
-	if (layout != 1) { char t[160]; snprintf(t, sizeof t, "input source %s is not a keyboard layout", why); snprintf(why, wcap, "%s", t); return 0; }
-	if (!strncmp(keys, "o14", 3) && !dead) { snprintf(why, wcap, "Option E makes no marked text on this input source"); return 0; }
-	return 1;
+	int st_ = pclose(f);
+	if (!WIFEXITED(st_) || WEXITSTATUS(st_) != 0) { snprintf(why, wcap, "child ended with status %d (signal %d)%s%s", WIFEXITED(st_) ? WEXITSTATUS(st_) : -1, WIFSIGNALED(st_) ? WTERMSIG(st_) : 0, bad ? ", " : "", bad ? why : ""); return RUN_FAIL; }
+	if (bad) return RUN_FAIL;
+	if (*layout < 0 || ends != 1 || slines != nk) { snprintf(why, wcap, "child output has the wrong shape (%d key lines for %d keys, end %d)", slines, nk, ends); return RUN_FAIL; }
+	return RUN_OK;
+}
+// Whether the measured rows may be skipped at all, decided once by a probe: only where the input source is not a keyboard layout or
+// Option E makes no marked text there. Anything the probe itself gets wrong is a failure of every row.
+static int seq_skip_ok(int layout, const char *first_line) { return !layout || strncmp(first_line, "S 3 0 1 ", 8) != 0; }
+static int g_skip_ok = -1; static char g_skip_why[200], g_probe_bad[200];
+static void seq_probe(void) {
+	char l[512], w[200]; int lay;
+	if (seq_exec("o14", "", l, sizeof l, &lay, w, sizeof w) != RUN_OK) { snprintf(g_probe_bad, sizeof g_probe_bad, "probe: %s", w); g_skip_ok = 0; return; }
+	g_skip_ok = seq_skip_ok(lay, l);
+	snprintf(g_skip_why, sizeof g_skip_why, "%s", lay ? "Option E makes no marked text on this input source" : "the input source is not a keyboard layout");
 }
 static int g_skipped;
-#define MEAS(name, keys, want) do { char l[512], w[200]; if (!seq_run(keys, l, sizeof l, w, sizeof w)) { printf("skip %s: %s\n", name, w); g_skipped++; } \
-	else CHECK(name, strcmp(l, want) == 0); if (strcmp(l, want) && l[0]) printf("     got  %s\n     want %s\n", l, want); } while (0)
+static void meas(const char *name, const char *keys, const char *want) {
+	char l[512], w[200]; int lay;
+	if (g_probe_bad[0]) { printf("FAIL %s: %s\n", name, g_probe_bad); fails++; return; }
+	if (g_skip_ok) { printf("skip %s: %s\n", name, g_skip_why); g_skipped++; return; }
+	if (seq_exec(keys, "", l, sizeof l, &lay, w, sizeof w) != RUN_OK || !lay) { printf("FAIL %s: %s\n", name, w[0] ? w : "the input source is not a keyboard layout"); fails++; return; }
+	CHECK(name, strcmp(l, want) == 0);
+	if (strcmp(l, want)) printf("     got  %s\n     want %s\n", l, want);
+}
+#define MEAS(name, keys, want) meas(name, keys, want)
+static void fault_rows(void) {
+	static const struct { const char *f, *n; } t[] = { { "before", "a child that crashes before its first line" }, { "mid", "a child that crashes in the middle" },
+		{ "after", "a child that crashes after its last line" }, { "silent", "a child that prints nothing" }, { "extra", "a child that prints one line too many" } };
+	for (unsigned i = 0; i < sizeof t / sizeof *t; i++) {
+		char l[512], w[200], nm[160]; int lay; snprintf(nm, sizeof nm, "measured harness: %s is a failure, not a skip", t[i].n);
+		CHECK(nm, seq_exec("14 36", t[i].f, l, sizeof l, &lay, w, sizeof w) == RUN_FAIL && w[0]);
+	}
+	CHECK("measured harness: skips are allowed where the source is not a layout", seq_skip_ok(0, "S 3 0 1 1 6:0:101:14"));
+	CHECK("measured harness: skips are allowed where Option E makes no marked text", seq_skip_ok(1, "S 0 0 0 1 6:0:101:14"));
+	CHECK("measured harness: no skips where Option E is a dead key", !seq_skip_ok(1, "S 3 0 1 1 6:0:101:14"));
+	{ char l[512], w[200]; int lay; CHECK("measured harness: a child that is fine is accepted", seq_exec("14 36", "", l, sizeof l, &lay, w, sizeof w) == RUN_OK && lay >= 0); }
+}
 static void measured_rows(void) {
+	seq_probe(); fault_rows();
 	// "S mode mb ma n type:x:y:code ..."; types 6 KEY_DOWN 7 KEY_UP 8 TEXT; modes 0 PLAIN 2 TEXT_FOLLOWS 3 DEAD 4 TEXT_THEN_KEY; 0xb4 = 180, 0xe9 = 233
 	MEAS("measured: Option E is a dead key: DEAD, KEY_DOWN x 0 y e, no TEXT", "o14", "S 3 0 1 1 6:0:101:14");
 	MEAS("measured: dead key, then e: TEXT_FOLLOWS, KEY_DOWN x 0 y e, TEXT e-acute", "o14 14", "S 2 1 0 2 6:0:101:14 8:0:0:233");
@@ -606,7 +690,13 @@ static void measured_rows(void) {
 	MEAS("measured: plain Return is PLAIN x 13", "36", "S 0 0 0 1 6:13:13:36");
 	MEAS("measured: plain Tab is PLAIN x 9", "48", "S 0 0 0 1 6:9:9:48");
 	MEAS("measured: plain e is PLAIN x e", "14", "S 0 0 0 1 6:101:101:14");
-	MEAS("measured: deactivating the context with a dead key pending: the system drops it, no insertText, no marked text left", "o14 deact", "D 0 0");
+	MEAS("measured: deactivating the context with a dead key pending: the system cancels it with an empty setMarkedText: (not unmarkText), no insertText", "o14 deact", "D 0 0 E");
+	MEAS("measured: dead key, then Shift Tab: the accent, then KEY_DOWN x 25 y 25 (as plain Shift Tab)", "o14 s48", "S 4 1 0 2 8:0:0:180 6:25:25:48");
+	MEAS("measured: plain Shift Tab is x 25 y 25", "s48", "S 0 0 0 1 6:25:25:48");
+	MEAS("measured: dead key, then Shift Return: the accent, then KEY_DOWN x 13", "o14 s36", "S 4 1 0 2 8:0:0:180 6:13:13:36");
+	MEAS("measured: after deactivate the context makes no callback: a dead key is lost as such", "o14 deact o14 14", "S 0 0 0 1 6:233:101:14");
+	MEAS("measured: deactivate, then activate: a dead key works again", "o14 deact act o14 14", "S 2 1 0 2 6:0:101:14 8:0:0:233");
+	MEAS("measured: deactivate, then activate: a plain key works", "14 deact act 14", "S 0 0 0 1 6:101:101:14");
 	MEAS("measured: the UP of a dead key goes out", "o14 uo14", "S 0 1 1 1 7:0:0:14");
 	MEAS("measured: the UP of Return after a dead key goes out", "o14 36 u36", "S 0 0 0 1 7:0:0:36");
 }
