@@ -122,6 +122,12 @@ static void write_entry(uint8_t *p)
 	put16(p, 0x2A51u); put16(p + 2, 0x4EF1u); put16(p + 4, 0x0161u); put16(p + 6, 0xFFFCu);
 }
 
+/* [start, start + length) lies inside the 32-bit guest space; the sum is made in 64 bits, as uint32 arithmetic wraps near the top */
+static int range_ok(uint32_t start, uint64_t length)
+{
+	return (uint64_t)start + length <= (uint64_t)UINT32_MAX + 1u;
+}
+
 enum cfm_m68k_status cfm_m68k_open_config(struct cfm_m68k *m, const struct cfm_host *host, const struct cfm_m68k_config *c,
 	struct cfm_m68k_error *err)
 {
@@ -139,6 +145,12 @@ enum cfm_m68k_status cfm_m68k_open_config(struct cfm_m68k *m, const struct cfm_h
 	if (host->guest_base != 0 && (host->guest_reserved <= UINT32_MAX
 		|| (uint64_t)c->stubs + 2 * ((uint64_t)c->nstubs + 1) > (uint64_t)UINT32_MAX + 1))
 		return fail(err, CFM_M68K_ERR_CREATE, 0, 0, c->model);
+	/* the caller's own memory must end below 4 GiB: its low memory and its stubs, one word each and the word after the last; refused before
+	   anything is mapped or pinned. The vector table's 256 entries (stubs + 2 * n) are inside this range: nstubs is above 256 */
+	if (c->lowmem != 0 && !range_ok(c->lowmem, M68K_LOWMEM_SIZE))
+		return fail(err, CFM_M68K_ERR_MEMORY, 0, 0, c->lowmem);
+	if (c->stubs != 0 && !range_ok(c->stubs, 2u * ((uint64_t)c->nstubs + 1u)))
+		return fail(err, CFM_M68K_ERR_MEMORY, 0, 0, c->stubs);
 	stack_len = round_up(c->stack_size, PIECE);
 	lowmem_at = STACK_AT + stack_len;
 	stubs_at = lowmem_at + (c->lowmem != 0 ? 0 : PIECE);

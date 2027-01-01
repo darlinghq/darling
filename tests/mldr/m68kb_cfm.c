@@ -22,11 +22,12 @@ static size_t forced_size;
 static uint32_t force_at; // if not 0, the map is given at this guest address, on memory of its own, for maps that the open must refuse
 static uint64_t force_end; // if not 0, the map is given so that it ends exactly there (it may end at 4 GiB, past the window's last page)
 static struct { uint8_t* host; uint32_t address, length; } last_map, last_unmap;
-static unsigned unmapped;
+static unsigned unmapped, map_calls;
 
 static int host_map(void* ctx, uint32_t length, uint8_t** host, uint32_t* address)
 {
 	(void) ctx;
+	map_calls++;
 	if (length % CFM_PAGE_SIZE != 0)
 	{
 		printf("FAIL: the host is asked for a length of %u, not a multiple of the guest's page\n", length);
@@ -211,6 +212,39 @@ static void region_checks(void)
 	memset(&err, 0, sizeof err);
 	check(cfm_m68k_open_config(&m, &host, &cfg, &err) == CFM_M68K_ERR_MEMORY && err.value == cfg.stubs, "and stubs at an 8 KiB address");
 	check(unmapped == before + 3, "both given back");
+	// the caller's memory must end below 4 GiB, and is refused before the host is asked for anything or the engine pins anything: the
+	// alignment check comes after the map, so a row that stays red without a map proves the range check itself
+	{
+		const unsigned maps = map_calls, pins2 = (unsigned) atomic_load(&pin_calls);
+		static uint8_t scratch[0x10000]; // where a check that is missing would write the stubs, so that the row fails by its check and not by a crash
+		struct cfm_m68k_config c2 = { .model = M68K_MODEL_68030, .stack_size = 0x10000, .lowmem = 0xFFFFC000u, .stubs_host = scratch };
+
+		memset(&err, 0, sizeof err);
+		check(cfm_m68k_open_config(&m, &host, &c2, &err) == CFM_M68K_ERR_MEMORY && err.value == c2.lowmem, "a low memory whose 64 KiB pass 4 GiB is refused, with its address");
+		c2.lowmem = 0;
+		c2.stubs = 0xFFFFC000u; // aligned; 0x4000 stubs and the word after them end at 4 GiB + 2
+		c2.nstubs = 0x4000;
+		memset(&err, 0, sizeof err);
+		check(cfm_m68k_open_config(&m, &host, &c2, &err) == CFM_M68K_ERR_MEMORY && err.value == c2.stubs, "stubs whose last word passes 4 GiB are refused, with their address");
+		check(map_calls == maps, "and the host was not asked for a map for either");
+		check((unsigned) atomic_load(&pin_calls) == pins2, "nor was anything pinned");
+		c2.nstubs = 0x2000; // the stubs fit, the word after the last (the engine's prefetch) does not
+		memset(&err, 0, sizeof err);
+		check(cfm_m68k_open_config(&m, &host, &c2, &err) == CFM_M68K_ERR_MEMORY && err.value == c2.stubs, "stubs that fit, but not the word after the last, are refused");
+		check(map_calls == maps, "without a map");
+		// the limit itself: a low memory that ends exactly at 4 GiB and stubs whose last word does, are not refused by the range check (there
+		// is nothing mapped there, so the open goes on and fails at the engine, not with the address of the refusal)
+		c2.stubs = 0;
+		c2.nstubs = 0;
+		c2.lowmem = 0xFFFF0000u;
+		memset(&err, 0, sizeof err);
+		check(cfm_m68k_open_config(&m, &host, &c2, &err) != CFM_M68K_ERR_MEMORY, "a low memory that ends exactly at 4 GiB is not refused as too high");
+		c2.lowmem = 0;
+		c2.stubs = 0xFFFFC000u;
+		c2.nstubs = 0x1FFF; // 0x2000 words end at 4 GiB
+		memset(&err, 0, sizeof err);
+		check(cfm_m68k_open_config(&m, &host, &c2, &err) != CFM_M68K_ERR_MEMORY, "and stubs whose last word ends exactly at 4 GiB neither");
+	}
 }
 
 int main(void)
