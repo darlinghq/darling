@@ -1,8 +1,22 @@
 # GameStoreKit: where each part comes from
 
 GameStoreKit is a private framework that the Games app links. Nothing here comes from Apple's headers, binaries, cache
-libraries or disassembly. The only thing read from Apple software is the list of the 294 names that the app's main
-executable imports from this framework.
+libraries or disassembly. Read from Apple software: the list of the 294 names that the app's main executable imports
+from this framework, and the sizes below.
+
+## Measured
+
+A run on a hosted Mac asked the runtime, by name, for the size of `any P` (`cristim/darling` Actions run 53096540589,
+branch `ci-proof/gamestorekit-protocol-sizes`, macOS 26): 16 bytes is a class bound protocol, 40 one that is not.
+
+| Protocol | Bytes |
+|---|---|
+| `AppStateController`, `AppStateDataSourceProtocol` | 16 |
+| `DebugSettingsProvider`, `AppStateControllerFactory` | 40 |
+| JetEngine: `ActionModel`, `IntentDispatcher`, `IntentKindTable`, `LanguageSource`, `DeepLinkIntentModel`, `FlowActionModel` | 40 |
+| `_JetEngine_SwiftUI.MediaArtworkProtocol` | 40 |
+
+16 does not tell `AnyObject` from a superclass bound: `AnyObject` is a GUESS.
 
 A Swift name gives the declaration: type, member, parameter types and labels, generic constraints. It does not give
 bodies, stored layout, superclasses, raw values or the requirements of a protocol. All of these are choices made here.
@@ -11,12 +25,12 @@ bodies, stored layout, superclasses, raw values or the requirements of a protoco
 
 - Superclasses: `FlowAction` and `BlankAction` from `Action`, `ClickMetricsEvent` from `MetricsEvent`, from their
   names; a hint is that the app imports an `Identifiable` conformance for `Action` only, while the action dispatcher
-  asks for one). Where macOS has a relation that is missing here, a member called through the other class runs with the wrong object layout.
-- Protocols have no requirements beyond the imported ones and none is class bound. This includes
-  `MediaArtworkProtocol`, and `IntentDispatcher`, `IntentKindTable`, `LanguageSource`, `DeepLinkIntentModel` and
-  `FlowActionModel` (which refines `ActionModel`) in JetEngine.
+  asks for one. The app imports nothing that contradicts them. Where macOS
+  has a relation that is missing here, a member called through the other class runs with the wrong object layout.
+- Protocols have no requirements beyond the imported ones. `FlowActionModel` refines `ActionModel`.
 - `DeepLink.attributes` (JetEngine) is ours: the referrer kind needs a place to be kept.
-- `Action.id` is an `AnyHashable`.
+- `Action.id` is an `AnyHashable`. `FlowAction` and `BlankAction` keep only the id: the title, page, URL, referrer and
+  the rest of what their initializers receive are dropped, as no imported name reads them.
 - The two full screen cover implementations perform `FlowAction`, with their type parameter as the object graph.
 - The generic types have no constraints on their parameters.
 
