@@ -760,6 +760,37 @@ static int check_class(void *h, const void *fbase, const char *name)
 	return f;
 }
 
+static int check_mail_start(void)
+{
+	int f = 0;
+	Class results = NSClassFromString(@"MUISearchResultsSuggester"), recent = NSClassFromString(@"MUISearchRecentSuggester");
+	Class ranked = NSClassFromString(@"MUISearchRankedSuggester"), cell = NSClassFromString(@"RichMessageChildCellView");
+	if (![results respondsToSelector:@selector(linksSuggesterWithBundleID:messageRepository:senderQueryManager:)] ||
+	    ![results respondsToSelector:@selector(documentsSuggesterWithBundleID:messageRepository:senderQueryManager:)] ||
+	    ![recent respondsToSelector:@selector(suggesterWithPersistentDirectory:)] ||
+	    ![ranked respondsToSelector:@selector(suggesterWithBundleID:)] ||
+	    ![cell respondsToSelector:@selector(_calculateRowHeightUsingTextField:)] ||
+	    ![NSColor instancesRespondToSelector:@selector(cssColorStringForAppearance:)]) {
+		fprintf(stderr, "FAIL no start methods\n"); return 1;
+	}
+	if (![[results linksSuggesterWithBundleID:@"b" messageRepository:nil senderQueryManager:nil] isKindOfClass:results] ||
+	    ![[results documentsSuggesterWithBundleID:@"b" messageRepository:nil senderQueryManager:nil] isKindOfClass:results] ||
+	    ![[recent suggesterWithPersistentDirectory:nil] isKindOfClass:recent] ||
+	    ![[ranked suggesterWithBundleID:@"b"] isKindOfClass:ranked] || [cell _calculateRowHeightUsingTextField:nil] != 0 ||
+	    !([cell _calculateRowHeightUsingTextField:[NSTextField labelWithString:@"Row"]] > 0)) {
+		fprintf(stderr, "FAIL suggesters\n"); ++f;
+	}
+	NSColor *color = [NSColor colorWithName:@"darlingTestColor" dynamicProvider:^NSColor *(NSAppearance *appearance) {
+		BOOL dark = [[appearance name] isEqualToString:NSAppearanceNameDarkAqua];
+		return [NSColor colorWithSRGBRed:dark ? 1 : 0 green:0 blue:0 alpha:1];
+	}];
+	if (![[color cssColorStringForAppearance:[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua]] isEqual:@"rgb(255, 0, 0)"] ||
+	    ![[color cssColorStringForAppearance:[NSAppearance appearanceNamed:NSAppearanceNameAqua]] isEqual:@"rgb(0, 0, 0)"]) {
+		fprintf(stderr, "FAIL cssColorStringForAppearance:\n"); ++f;
+	}
+	return f;
+}
+
 int main(void)
 {
 	@autoreleasepool {
@@ -889,6 +920,7 @@ int main(void)
 			f += check_class(h, hdr, kExpectedSyms[i] + 14); ++classes;
 		}
 		if (classes != kClassCount) { fprintf(stderr, "FAIL class table\n"); ++f; }
+		f += check_mail_start();
 		dlclose(h);
 		if (f != 0) { fprintf(stderr, "FAIL mailui_test: %d\n", f); return 1; }
 		printf("PASS: mailui_test (%d classes without an instance)\n", skipped);

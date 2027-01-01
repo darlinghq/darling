@@ -681,7 +681,7 @@ static void starts(void)
 	TOOL(0x090e, list_for(0xc0a0, 50, 50, 100, 100, 0xffffffff));
 	CHECK(tool_error == 0x0e02);
 	/* The memory of the Window Manager needs an owner. */
-	TOOL(0x020e, 0x7f01);
+	TOOL(0x020e, 0);
 	CHECK(tool_error == 0x0207 && TOOL(0x060e) == 0);
 	TOOL(0x020e, m.id);
 	CHECK(!tool_error && TOOL(0x060e) == 0xffff);

@@ -339,7 +339,8 @@ CFTypeRef _LSCopyApplicationInformationItem(int sessionID, CFTypeRef asn, CFStri
 
 CFDictionaryRef _LSCopyApplicationInformation(int sessionID, CFTypeRef asn, int unknown)
 {
-	CFStringRef keys[] = { _kLSASNKey, _kLSPIDKey, _kLSExecutablePathKey, _kLSDisplayNameKey, _kLSApplicationTypeKey, kCFBundleIdentifierKey };
+	// Every key that _LSCopyApplicationInformationItem answers.
+	CFStringRef keys[] = { _kLSASNKey, _kLSPIDKey, _kLSExecutablePathKey, _kLSBundlePathKey, _kLSDisplayNameKey, _kLSApplicationTypeKey, kCFBundleIdentifierKey };
 	CFMutableDictionaryRef dict = NULL;
 
 	if (asnToPid(asn) < 0)

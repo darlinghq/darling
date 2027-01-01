@@ -527,3 +527,38 @@ static MFSpecialMailbox *specialMailbox(Class cls, SEL selector, NSString *name)
 @implementation MFVIPSendersController (Shared)
 + (MFVIPSendersController *)sharedInstance { return DarlingStubSharedObject(self); }
 @end
+
+// What Mail asks for at start. PROVENANCE.md says which answers are guesses.
+@implementation MFMailbox (Start)
+- (NSString *)extendedDisplayName { return self.displayName; }
+- (NSUInteger)numberOfSortedChildrenHidingGmail:(BOOL)hidingGmail { (void)hidingGmail; return self.children.count; }
+@end
+
+@implementation MFMailAccount (Start)
++ (NSArray *)accountsInitializingMailboxList { return @[]; }
+@end
+
+@implementation MFPersistenceManager (Start)
+// The directory is only named, not made.
++ (NSURL *)mailDataSupportDirectoryURL
+{
+	return [NSURL fileURLWithPath:[[EMPersistenceLayoutManager baseMailDirectoryPath] stringByAppendingPathComponent:@"MailData"] isDirectory:YES];
+}
+@end
+
+@implementation MFSearchableIndexManager_macOS (Start)
++ (NSString *)searchableIndexBundleID { return @"com.apple.mail"; }
+@end
+
+@implementation MFVIPSendersController (Start)
+// The manager that EMDaemonInterface answers too. It keeps nothing.
+- (id)vipManager
+{
+	DARLING_NOT_IMPLEMENTED();
+	return DarlingStubSharedObject([EMVIPManager class]);
+}
+@end
+
+@implementation NSUserDefaults (MailStart)
+- (BOOL)autosaveWindows { return [self boolForKey:@"autosaveWindows"]; }
+@end

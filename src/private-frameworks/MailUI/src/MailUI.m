@@ -397,3 +397,49 @@ MAILUI_FLAG(red, systemRedColor)
 	return @"mail-remote-content-";
 }
 @end
+
+// The suggesters suggest nothing.
+@implementation MUISearchResultsSuggester (Start)
++ (instancetype)linksSuggesterWithBundleID:(NSString *)bundleID messageRepository:(id)repository senderQueryManager:(id)manager
+{
+	(void)bundleID;
+	(void)repository;
+	(void)manager;
+	DARLING_NOT_IMPLEMENTED();
+	return [[[self alloc] init] autorelease];
+}
++ (instancetype)documentsSuggesterWithBundleID:(NSString *)bundleID messageRepository:(id)repository senderQueryManager:(id)manager
+{
+	(void)bundleID;
+	(void)repository;
+	(void)manager;
+	DARLING_NOT_IMPLEMENTED();
+	return [[[self alloc] init] autorelease];
+}
+@end
+
+@implementation MUISearchRecentSuggester (Start)
++ (instancetype)suggesterWithPersistentDirectory:(id)directory
+{
+	(void)directory;
+	DARLING_NOT_IMPLEMENTED();
+	return [[[self alloc] init] autorelease];
+}
+@end
+
+@implementation MUISearchRankedSuggester (Start)
++ (instancetype)suggesterWithBundleID:(NSString *)bundleID
+{
+	(void)bundleID;
+	DARLING_NOT_IMPLEMENTED();
+	return [[[self alloc] init] autorelease];
+}
+@end
+
+@implementation MUIRichMessageCellBase (Start)
++ (CGFloat)_calculateRowHeightUsingTextField:(NSTextField *)textField
+{
+	DARLING_NOT_IMPLEMENTED();
+	return textField.intrinsicContentSize.height;
+}
+@end

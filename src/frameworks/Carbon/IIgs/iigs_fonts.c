@@ -240,7 +240,7 @@ static uint16_t start_up(struct iigs_invocation *call)
 		return TWICE;
 	/* It is the owner of the fonts, and the errors of the Memory Manager are those of this call. */
 	managers->fonts.owner = (uint16_t)call->arguments[0];
-	if (iigs_id_status(managers->mm, managers->fonts.owner))
+	if (!managers->fonts.owner) /* as NewHandle answers it */
 		return IIGS_MM_ID;
 	managers->fonts.system = (uint32_t)IIGS_SYSTEM_SIZE << 24 | IIGS_SYSTEM_FAMILY;
 	managers->fonts.started = true;

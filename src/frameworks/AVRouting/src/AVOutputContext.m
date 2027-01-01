@@ -28,6 +28,16 @@ NSNotificationName const AVOutputContextOutputDeviceDidChangeNotification =
 NSNotificationName const AVOutputContextVolumeDidChangeNotification =
     @"AVOutputContextVolumeDidChangeNotification";
 
+// Private names; each text is a guess (the symbol's own name).
+NSString *const AVOutputContextDestinationChangeCancellationReasonAuthorizationSkipped =
+    @"AVOutputContextDestinationChangeCancellationReasonAuthorizationSkipped";
+NSString *const AVOutputContextDestinationChangeInitiatedNotification =
+    @"AVOutputContextDestinationChangeInitiatedNotification";
+NSString *const AVOutputContextOutputDevicesDidChangeNotification =
+    @"AVOutputContextOutputDevicesDidChangeNotification";
+NSString *const AVOutputContextProvidesControlForAllVolumeFeaturesDidChangeNotification =
+    @"AVOutputContextProvidesControlForAllVolumeFeaturesDidChangeNotification";
+
 @implementation AVOutputContext
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {

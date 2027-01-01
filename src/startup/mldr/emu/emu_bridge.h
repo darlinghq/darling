@@ -260,6 +260,27 @@ int emu_copy_to_guest(void* guest, const void* src, size_t len);
 void emu_set_guest_copy(int (*copy)(void* dst, const void* src, size_t len), uint64_t limit);
 int emu_copy_from_guest(void* dst, const void* guest, size_t len);
 
+// The page of the guest stack pointer of the bridged call that this thread is in. emu_copy_from_guest() reads that page
+// directly: it is mapped for as long as the call runs, as the guest's call instruction has just written the return
+// address there, and a system call for the arguments would take several times what most calls take. The definition is
+// weak here so that programs which take only some of the emulation layer need nothing else for it.
+#define EMU_NO_CALL_PAGE (~(uintptr_t)0)
+__attribute__((weak)) __thread uintptr_t emu_guest_call_page = EMU_NO_CALL_PAGE;
+
+// Around the host side of a call that guest code made with its stack pointer at stack_pointer. emu_guest_call_end()
+// takes what emu_guest_call_begin() returned, as calls nest through callbacks.
+static inline uintptr_t emu_guest_call_begin(uint32_t stack_pointer)
+{
+	const uintptr_t outer = emu_guest_call_page;
+	emu_guest_call_page = (uintptr_t)stack_pointer >> 12;
+	return outer;
+}
+
+static inline void emu_guest_call_end(uintptr_t outer)
+{
+	emu_guest_call_page = outer;
+}
+
 void emu_set_current_thread_gs_base(uint64_t gs_base);
 uint64_t emu_get_current_thread_gs_base(void);
 uint64_t emu_invoke_guest_callback(uintptr_t guest_fn, uint64_t arg0, uint64_t arg1);

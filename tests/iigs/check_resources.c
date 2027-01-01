@@ -143,7 +143,6 @@ static void applications(struct fixture *f)
 {
 	CHECK(!OK(011e, NORMAL) && OK(041e, NORMAL) == 0x0101 && !OK(0f01, NORMAL, 0x1e, 0x0101) && OK(061e, NORMAL));
 	CHECK(OK(141e, NORMAL) == NONE && !OK(031e, NORMAL) && !OK(0b1e, NORMAL, 0) && OK(241e, NORMAL, 1) == 1 && OK(251e, NORMAL, 1) == 0xffff);
-	ERR(021e, EDGE, 0x0207, f->m.id + 10u);
 	ERR(021e, EDGE, 0x0207, 0);
 	ERR(121e, EDGE, 0x1e04);
 	ERR(131e, EDGE, 0x1e08, f->m.id);

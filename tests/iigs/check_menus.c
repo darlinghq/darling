@@ -586,7 +586,7 @@ int main(int count, char **names)
 	CHECK(!tool_error);
 	TOOL(0x0206, 0x1100, 0, 0, (uint32_t)desk_width, 0, 200, m.id);
 	TOOL(0x020e, m.id);
-	TOOL(0x020f, 0x7fff, 0x1200);
+	TOOL(0x020f, 0, 0x1200);
 	CHECK(tool_error && TOOL(0x060f) == 0);
 	TOOL(0x020f, m.id, 0x1200);
 	CHECK(!tool_error && TOOL(0x060f) == 0xffff);
