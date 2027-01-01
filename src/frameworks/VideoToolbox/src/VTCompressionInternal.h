@@ -35,6 +35,13 @@ __attribute__((visibility("hidden"))) OSStatus VTPixelTransferSessionSetProperti
 __attribute__((visibility("hidden"))) OSStatus VTPixelTransferSessionCopyPropertyInternal(VTSessionRef session, CFStringRef key, void *valueOut);
 __attribute__((visibility("hidden"))) OSStatus VTPixelTransferSessionCopySupportedPropertyDictionaryInternal(VTSessionRef session, CFDictionaryRef *out);
 
+__attribute__((visibility("hidden"))) bool VTPixelTransferAvailable(void);
+__attribute__((visibility("hidden"))) bool VTPixelTransferFormatSupported(OSType format);
+__attribute__((visibility("hidden"))) int VTPixelTransferFormatRange(OSType format);
+__attribute__((visibility("hidden"))) bool VTPixelTransferFillBlack(CVPixelBufferRef buffer);
+__attribute__((visibility("hidden"))) int VTPixelTransferColorSpace(CFTypeRef matrix);
+__attribute__((visibility("hidden"))) CFStringRef VTPixelTransferMatrixForColorSpace(int colorSpace);
+
 // Whether the host has the FFmpeg functions that this framework calls. In VTSessions.c.
 __attribute__((visibility("hidden"))) bool VTFFmpegAvailable(void);
 

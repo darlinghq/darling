@@ -54,6 +54,7 @@
 
 #include "swap_pacing.h"
 #include "gl_exports.h"
+#include "texture_combine3.h"
 #include "drm_formats.h"
 
 #ifndef EGL_PLATFORM_WAYLAND_KHR
@@ -824,12 +825,18 @@ struct _CGLContextObject {
     // the program's draw framebuffer: drawing into a framebuffer object leaves the drawable as it was
     GLuint draw_framebuffer;
     int drawable_hidden;
+    // the hidden drawable was resized while no thread held the context: see followHiddenDrawable
+    int hidden_size_pending;
     struct {
         GLuint framebuffer, renderbuffers[2];
         EGLint width, height;
         // the objects were made with the calls of EXT_framebuffer_object
         int extension;
     } kept;
+    // The texture environment modes that the host lacks, if it does (texture_combine3.c). Guarded by profile_lock
+    // until it is known.
+    struct combine3_state *combine3;
+    int combine3_known;
     // The main thread waits for a thread other than the main thread to
     // release the binding (where that thread is between uses of the context,
     // see releaseWantedBinding). handoff_timed_out: it did not come to such a
@@ -874,8 +881,7 @@ _Static_assert(offsetof(struct _CGLContextObject, rend) == offsetof(struct _CGLC
                "the context starts with the public layout");
 
 static struct _CGLContextObject *g_activeContexts = NULL;
-// set once a single-buffered context or a surface texture exists: until then a draw call has nothing to note (see
-// gl_exports.h)
+// GL_NOTE_ bits: until one is set a draw call has nothing to do besides drawing (see gl_exports.h)
 atomic_int gl_note_draws;
 static pthread_mutex_t g_activeContextsMutex = PTHREAD_MUTEX_INITIALIZER;
 
@@ -1414,6 +1420,7 @@ static void postWindowWillFirstSwap(EGLSurface surface) {
 }
 
 static void announceFrontBufferDrawing(void);
+static void followHiddenDrawable(CGLContextObj context);
 
 static CGLWindowRef createWindow(EGLDisplay owner, EGLConfig owner_config, void *native_window, int for_context,
                                  int opaque) {
@@ -2280,11 +2287,13 @@ CGLError CGLSetCurrentContext(CGLContextObj context) {
     CGLContextObj previous = CGLGetCurrentContext();
     if (previous != context && previous != NULL && previous->surface_image != NULL && GL_BOUND_HERE())
         captureSurfaceImage(previous);
-    CGLError error = (context != NULL && setCurrentContextLazily(context)) ? kCGLNoError : setCurrentContext(context);
+    CGLError error = (context != NULL && !context->hidden_size_pending && setCurrentContextLazily(context)) ? kCGLNoError : setCurrentContext(context);
     // A context that becomes current is about to be used, so rectangle
     // textures specified from surfaces the CPU has written since get the
     // new contents.
     if (error == kCGLNoError && context != NULL && GL_BOUND_HERE()) {
+        if (context->hidden_size_pending)
+            followHiddenDrawable(context);
         refreshRectangleTextures(context);
         updateCurrentSurfaceTextures(context);
     }
@@ -3030,6 +3039,8 @@ CGLError CGLClearDrawable(CGLContextObj ctx)
 
 CGLError CGLUpdateContext(CGLContextObj ctx)
 {
+    if (ctx != NULL)
+        followHiddenDrawable(ctx);
     return kCGLNoError;
 }
 
@@ -3236,9 +3247,12 @@ static CGLError createContext(CGLPixelFormatObj pixelFormat, CGLContextObj share
     context->back_undefined = 0;
     context->draw_framebuffer = 0;
     context->drawable_hidden = 0;
+    context->hidden_size_pending = 0;
     memset(&context->kept, 0, sizeof(context->kept));
+    context->combine3 = NULL;
+    context->combine3_known = 0;
     if (context->single_buffered)
-        atomic_store_explicit(&gl_note_draws, 1, memory_order_relaxed);
+        atomic_fetch_or_explicit(&gl_note_draws, GL_NOTE_WINDOWS, memory_order_relaxed);
     context->profile = profile == kCGLOGLPVersion_Legacy ? 0 : profile;
     pthread_mutex_init(&context->profile_lock, NULL);
     pthread_mutex_init(&context->make_current_lock, NULL);
@@ -3315,6 +3329,8 @@ static CGLError release_context(CGLContextObj context) {
     if (__atomic_load_n(&context->retain_count, __ATOMIC_ACQUIRE) == 1 && CGLGetCurrentContext() == context) {
         // Needs a current context, which forgetSurfaceBindings no longer has after the unbind.
         finishUnflushedBindings(context, 0);
+        if (context->combine3 != NULL)
+            combine3_delete_programs(context->combine3);
         CGLError error = CGLSetCurrentContext(NULL);
         if (error != kCGLNoError) {
             return error;
@@ -3359,6 +3375,7 @@ static CGLError release_context(CGLContextObj context) {
 
     if (context->pixel_format != NULL)
         CGLReleasePixelFormat(context->pixel_format);
+    free(context->combine3);
     freeProfileStrings(context->profile_strings);
     pthread_mutex_destroy(&context->profile_lock);
     pthread_mutex_destroy(&context->make_current_lock);
@@ -4415,6 +4432,43 @@ static int host_list_has(const char *list, const char *name) {
     return list && has_extension(list, name);
 }
 
+// The texture environment modes of GL_ATI_texture_env_combine3 where the host lacks them, or NULL. Called with
+// profile_lock held and the context current.
+static struct combine3_state *combine3Of(CGLContextObj context) {
+    if (!context->combine3_known) {
+        const char *list = cgl_gles_mode || context->profile != 0 ? NULL : (const char *) host_glGetString(GL_EXTENSIONS);
+        if (list != NULL && !has_extension(list, "GL_ATI_texture_env_combine3") && combine3_possible(list))
+            context->combine3 = combine3_create();
+        __atomic_store_n(&context->combine3_known, 1, __ATOMIC_RELEASE);
+    }
+    return context->combine3;
+}
+
+struct combine3_state *_CGLCurrentCombine3(void) {
+    CGLContextObj context = CGLGetCurrentContext();
+    if (context == NULL)
+        return NULL;
+    if (__atomic_load_n(&context->combine3_known, __ATOMIC_ACQUIRE))
+        return context->combine3;
+    pthread_mutex_lock(&context->profile_lock);
+    struct combine3_state *state = combine3Of(context);
+    pthread_mutex_unlock(&context->profile_lock);
+    return state;
+}
+
+void *_CGLHostFunction(const char *name) {
+    return gl_native_symbol(name);
+}
+
+// Names of extensions for something that the host has under another name, with the same tokens.
+static int listedAs(const char *list, const char *name) {
+    if (!strcmp(name, "GL_EXT_texture_rectangle"))
+        return host_list_has(list, "GL_ARB_texture_rectangle") || host_list_has(list, "GL_NV_texture_rectangle");
+    if (!strcmp(name, "GL_SGIS_texture_edge_clamp"))
+        return host_list_has(list, "GL_EXT_texture_edge_clamp");
+    return 0;
+}
+
 // Works out what a context reports. Called with the context current (its
 // host context answers the questions), from the thread that has it.
 static struct cgl_profile_strings *makeProfileStrings(CGLContextObj context) {
@@ -4464,7 +4518,9 @@ static struct cgl_profile_strings *makeProfileStrings(CGLContextObj context) {
         char *out = strings->legacy_list;
         *out = '\0';
         for (size_t i = 0; i < sizeof(legacy_extensions) / sizeof(legacy_extensions[0]); i++) {
-            if (!providedHere(legacy_extensions[i]) && !host_list_has(hostList, legacy_extensions[i]))
+            const char *name = legacy_extensions[i];
+            if (!providedHere(name) && !host_list_has(hostList, name) && !listedAs(hostList, name) &&
+                !(combine3Of(context) != NULL && !strcmp(name, "GL_ATI_texture_env_combine3")))
                 continue;
             size_t length = strlen(legacy_extensions[i]);
             if (out != strings->legacy_list)
@@ -6541,7 +6597,7 @@ static void tieSurfaceTexture(CGLContextObj context, GLenum target, GLint intern
         return;
     }
     // from now on the draw calls note what they do, for captureSurfaceImage()
-    atomic_store_explicit(&gl_note_draws, 1, memory_order_relaxed);
+    atomic_fetch_or_explicit(&gl_note_draws, GL_NOTE_WINDOWS, memory_order_relaxed);
     pthread_mutex_lock(&g_surfaceTexturesMutex);
     struct surface_image *image = source->surface_image;
     if (image == NULL) {
@@ -6819,8 +6875,8 @@ static CGLContextObj singleBufferedWindow(void) {
     return context && context->single_buffered && hasWindowDrawable(context) ? context : NULL;
 }
 
-// What the generated gl* functions call before a draw call, once gl_note_draws is set.
-void gl_note_drawing(void) {
+// Before a call that draws, with GL_NOTE_WINDOWS.
+static void noteDrawing(void) {
     CGLContextObj context = CGLGetCurrentContext();
     // no query here: a list of vertices may be called between glBegin and glEnd
     if (context == NULL)
@@ -6830,6 +6886,19 @@ void gl_note_drawing(void) {
     context->back_undefined = 0;
     if (context->single_buffered)
         context->front_dirty = 1;
+}
+
+// What the generated gl* functions call around a draw call, once gl_note_draws is set.
+void gl_before_draw(int notes, enum gl_draw_kind kind) {
+    if ((notes & GL_NOTE_WINDOWS) && kind != GL_DRAWS_BEGIN)
+        noteDrawing();
+    if ((notes & GL_NOTE_COMBINE3) && (kind == GL_DRAWS_PRIMITIVES || kind == GL_DRAWS_BEGIN))
+        combine3_before_primitives(kind == GL_DRAWS_BEGIN);
+}
+
+void gl_after_draw(int notes, enum gl_draw_kind kind) {
+    if ((notes & GL_NOTE_COMBINE3) && (kind == GL_DRAWS_PRIMITIVES || kind == GL_DRAWS_END))
+        combine3_after_primitives(kind == GL_DRAWS_END);
 }
 
 // The framebuffer and renderbuffers that keep the contents over a swap. EXT_framebuffer_object lets a program of a
@@ -7172,7 +7241,7 @@ static void noteCurrentDrawFramebuffer(GLenum target) {
 // surface textures may have bound its framebuffer before the flag was set: it then counts as the window's until the
 // next binding.
 static void trackDrawFramebuffer(GLenum target, GLuint framebuffer) {
-    if (!atomic_load_explicit(&gl_note_draws, memory_order_relaxed))
+    if (!(atomic_load_explicit(&gl_note_draws, memory_order_relaxed) & GL_NOTE_WINDOWS))
         return;
     CGLContextObj context = CGLGetCurrentContext();
     if (context != NULL && target != GL_READ_FRAMEBUFFER)
@@ -7181,7 +7250,7 @@ static void trackDrawFramebuffer(GLenum target, GLuint framebuffer) {
 
 // deleting the bound framebuffer binds the window's
 static void trackDeletedFramebuffers(GLsizei n, const GLuint *framebuffers) {
-    if (!atomic_load_explicit(&gl_note_draws, memory_order_relaxed))
+    if (!(atomic_load_explicit(&gl_note_draws, memory_order_relaxed) & GL_NOTE_WINDOWS))
         return;
     CGLContextObj context = CGLGetCurrentContext();
     for (GLsizei i = 0; context != NULL && i < n; i++)
@@ -7818,17 +7887,32 @@ CGLError CGLSetDrawableRefreshRate(CGLContextObj context, uint32_t millihertz) {
     return kCGLNoError;
 }
 
-// After a change of the context's opacity, makes the window surface it draws to again if that is to be shown otherwise
-// (see presentsOpaque). EGL takes a surface's presentation only when the surface is made, and allows one surface for a
-// native window, so the old one goes first. Only the thread that holds the context can replace the surface it draws
-// to; elsewhere the surface keeps how it is shown until the context gets another one.
-static void remakeWindowSurfaceForOpacity(CGLContextObj context) {
+// Whether the surface has another size than the CGS surface that it was made for
+static int surfaceSizeDiffers(EGLDisplay display, EGLSurface surface, CGSConnectionID cid, CGSWindowID wid,
+                              CGSSurfaceID sid) {
+    CGRect bounds = CGRectNull;
+    EGLint width = 0, height = 0;
+    return CGSGetSurfaceBounds(cid, wid, sid, &bounds) == kCGErrorSuccess && !CGRectIsNull(bounds)
+        && bounds.size.width >= 1 && bounds.size.height >= 1
+        && p_eglQuerySurface(display, surface, EGL_WIDTH, &width)
+        && p_eglQuerySurface(display, surface, EGL_HEIGHT, &height)
+        && (width != lround(bounds.size.width) || height != lround(bounds.size.height));
+}
+
+// Makes the window surface that the context draws to again if it is to be shown otherwise after a change of the
+// context's opacity (see presentsOpaque), or, with for_size, if it does not have the size of its CGS surface. EGL takes a
+// surface's presentation only when the surface is made, and allows one surface for a native window, so the old one goes
+// first. Only the thread that holds the context can replace the surface it draws to; elsewhere the surface keeps how it
+// is shown until the context gets another one. Returns 0 if this is not that thread.
+static int remakeWindowSurface(CGLContextObj context, int for_size) {
     pthread_mutex_lock(&g_bindingMutex);
     int held = threadHoldsBinding(context);
     pthread_mutex_unlock(&g_bindingMutex);
     EGLSurface old = atomic_load_explicit(&context->egl_surface, memory_order_acquire);
-    if (!held || old == EGL_NO_SURFACE)
-        return;
+    if (!held)
+        return 0;
+    if (old == EGL_NO_SURFACE)
+        return 1;
 
     EGLDisplay display = context->egl_display;
     struct _CGLWindow *window = NULL;
@@ -7859,12 +7943,13 @@ static void remakeWindowSurfaceForOpacity(CGLContextObj context) {
         }
         pthread_mutex_unlock(&context->lock);
         if (wid == 0)
-            return;
+            return 1;
         native = sid ? _CGSNativeWindowForSurfaceID(cid, wid, sid) : _CGSNativeWindowForID(cid, wid);
     }
     int opaque = presentsOpaque(display, config, context->surface_opacity);
-    if (native == NULL || opaque == was_opaque)
-        return;
+    int resized = for_size && sid != 0 && surfaceSizeDiffers(display, old, cid, wid, sid);
+    if (native == NULL || (opaque == was_opaque && !resized))
+        return 1;
 
     makeCurrent(context, display, EGL_NO_SURFACE, EGL_NO_SURFACE, context->egl_context);
     p_eglDestroySurface(display, old);
@@ -7890,6 +7975,16 @@ static void remakeWindowSurfaceForOpacity(CGLContextObj context) {
     pthread_mutex_unlock(&g_activeContextsMutex);
     if (surface != EGL_NO_SURFACE && makeCurrent(context, display, surface, surface, context->egl_context))
         p_eglSwapInterval(display, egl_swap_interval(context));
+    context->back_undefined = 1;  // nothing is drawn into the new buffers yet
+    return 1;
+}
+
+// The buffers of a window's surface follow the size of the window at a swap, but not with every driver while the window
+// is hidden: NVIDIA's keeps the size that the window had when the surface was made. A hidden drawable is drawn to for
+// aglSurfaceTexture, which takes the whole of it.
+static void followHiddenDrawable(CGLContextObj context) {
+    if (context->drawable_hidden)
+        context->hidden_size_pending = !remakeWindowSurface(context, 1);
 }
 
 CGLError CGLSetParameter(CGLContextObj context, CGLContextParameter parameter, const GLint *value) {
@@ -7919,7 +8014,7 @@ CGLError CGLSetParameter(CGLContextObj context, CGLContextParameter parameter, c
     if (parameter == kCGLCPSurfaceOpacity)
     {
         context->surface_opacity = (*value != 0) ? 1 : 0;
-        remakeWindowSurfaceForOpacity(context);
+        remakeWindowSurface(context, 0);
         return kCGLNoError;
     }
     if (parameter == kCGLCPSurfaceBackingSize)

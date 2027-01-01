@@ -157,6 +157,30 @@ static void on_alarm(int sig)
 }
 
 // One step of the run, each a moment after the other so that the window system catches up
+// With the strip in the window, the regions a program asks for are those of a Mac, where there is none (observed on Mac OS X
+// 10.14.4 i386 for a document window: structure and title bar 22 above the content, widths 22 0 0 0)
+static void test_strip_structure(WindowRef window)
+{
+	Rect content = boundsOf(window, kWindowContentRgn), structure = boundsOf(window, kWindowStructureRgn);
+	Rect titleBar = boundsOf(window, kWindowTitleBarRgn);
+
+	CHECK(structure.top == content.top - 22 && structure.left == content.left && structure.right == content.right
+		&& structure.bottom == content.bottom);
+	CHECK(titleBar.top == content.top - 22 && titleBar.bottom == content.top);
+#ifndef __LP64__
+	// QuickDraw regions and these calls are in the 32-bit API
+	Rect widths = { -1, -1, -1, -1 }, region = { 0, 0, 0, 0 };
+	RgnHandle rgn = NewRgn();
+
+	CHECK(GetWindowStructureWidths(window, &widths) == noErr && widths.top == 22 && widths.left == 0 && widths.bottom == 0
+		&& widths.right == 0);
+	CHECK(GetWindowRegion(window, kWindowStructureRgn, rgn) == noErr);
+	GetRegionBounds(rgn, &region);
+	CHECK(EqualRect(&region, &structure));
+	DisposeRgn(rgn);
+#endif
+}
+
 static void stepTimer(EventLoopTimerRef timer, void* userData)
 {
 	Rect content, structure, titleBar;
@@ -180,9 +204,8 @@ static void stepTimer(EventLoopTimerRef timer, void* userData)
 			titleBar = boundsOf(g_document, kWindowTitleBarRgn);
 			CHECK(content.bottom - content.top == 300 && content.right - content.left == 440);
 			g_placed = content.top == 200 && content.left == 200;
-			CHECK(structure.top == content.top - 22 - 22);
-			CHECK(titleBar.bottom == content.top - 22 && titleBar.top == structure.top);
-			CHECK(structure.left == content.left && structure.right == content.right && structure.bottom == content.bottom);
+			// the strip is not part of what the program sees: the structure is the title bar and the content, as on a Mac
+			test_strip_structure(g_document);
 			printf("STAGE 1 strip %d %d %d %d\n", content.left, content.top - 22, content.right - content.left, 22);
 			break;
 		case 2:
@@ -256,7 +279,8 @@ static void stepTimer(EventLoopTimerRef timer, void* userData)
 			content = boundsOf(g_document, kWindowContentRgn);
 			structure = boundsOf(g_document, kWindowStructureRgn);
 			CHECK(!g_placed || content.top == 200);
-			CHECK(structure.top == content.top - 44);
+			CHECK(structure.top == content.top - 22);
+			test_strip_structure(g_document);
 			CHECK(content.bottom - content.top == 300);
 			CHECK(menuBarWindowCount() == 0);
 			// The windows end: the menu bar window comes back

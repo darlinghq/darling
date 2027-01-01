@@ -495,12 +495,16 @@ int main(void)
 
 	ICMutableBool *flag = [[ICMutableBool alloc] init];
 	expect(!flag.boolValue, "flag starts off");
+	expect(!flag.value, "value starts off");
 	flag.boolValue = YES;
 	expect(flag.boolValue, "flag is set");
+	expect(flag.value, "value follows setBoolValue:");
 	[flag setValue:NO];
 	expect(!flag.boolValue, "setValue:NO clears flag");
+	expect(!flag.value, "value follows setValue:NO");
 	[flag setValue:YES];
 	expect(flag.boolValue, "setValue:YES sets flag");
+	expect(flag.value, "value follows setValue:YES");
 	[flag release];
 
 	NSMutableString *key = [NSMutableString stringWithString:@"k"];
