@@ -47,6 +47,7 @@ static int32_t open_eng(mem *m, dh_audio_desc *d, uint32_t sink, uint32_t flags,
 	return r;
 }
 static void wait_done(int *flag) { for (int i = 0; i < 5000 && !__atomic_load_n(flag, __ATOMIC_SEQ_CST); i++) usleep(1000); }
+static void on_flag(void *ctx) { __atomic_store_n((int *)ctx, 1, __ATOMIC_SEQ_CST); }
 static int closed;
 static void on_done(void *ctx) { (void)ctx; __atomic_store_n(&closed, 1, __ATOMIC_SEQ_CST); }
 static void finish(dh_aeng *e, mem *m) {
@@ -115,6 +116,11 @@ static void t_check(void) {
 	for (size_t i = 0; i < sizeof cs / sizeof *cs; i++) { d = desc(2, DH_AFMT_S16LE, 1000); e = (dh_aeng *)1; check(cs[i].name, dh_aeng_create(&d, &cs[i].c, &e), DH_E_INVAL); check("create: out stays NULL", e == 0, 1); }
 	d = desc(2, DH_AFMT_S16LE, 1000); d.latency_us = 100000; // 4800 frames do not fit 1024
 	check("create: target larger than the ring", dh_aeng_create(&d, &ok, &e), DH_E_INVAL);
+	d = desc(1, DH_AFMT_S16LE, 256); d.latency_us = 5334; // 256 frames at 48 kHz: exactly the ring
+	check("create: target equal to the ring is accepted", dh_aeng_create(&d, &ok, &e), 0);
+	if (e) { int f = 0; dh_aeng_close(e, on_flag, &f); wait_done(&f); }
+	d = desc(1, DH_AFMT_S16LE, 256); d.latency_us = 5355; // 257 frames
+	check("create: target one frame over the ring", dh_aeng_create(&d, &ok, &e), DH_E_INVAL);
 	d = desc(2, DH_AFMT_S16LE, 1000); d.flags = 1; check("create: flags", dh_aeng_create(&d, &ok, &e), DH_E_INVAL);
 	check("create: null arguments", dh_aeng_create(0, &ok, &e) + dh_aeng_create(&d, 0, &e) + dh_aeng_create(&d, &ok, 0), 3 * DH_E_INVAL);
 	mem_free(&m);
@@ -292,6 +298,8 @@ static void one_hostile(const char *name, uint32_t first_head, uint32_t bad_head
 	snprintf(n, sizeof n, "hostile %s: a good index is played", name);
 	dh_aeng_pull(e, out, 256, &took);
 	check(n, took, first_head);
+	dh_aeng_clock_get(e, &c);
+	uint32_t live_underruns = c.underruns;
 	poke(m.head, bad_head);
 	for (int i = 0; i < 512; i++) out[i] = 1.0f;
 	snprintf(n, sizeof n, "hostile %s: the bad index ends the stream", name);
@@ -308,6 +316,8 @@ static void one_hostile(const char *name, uint32_t first_head, uint32_t bad_head
 	dh_aeng_clock_get(e, &c);
 	snprintf(n, sizeof n, "hostile %s: sample time goes on", name);
 	check(n, c.frames, 756);
+	snprintf(n, sizeof n, "hostile %s: a dead stream counts no underrun", name);
+	check(n, c.underruns, live_underruns);
 	snprintf(n, sizeof n, "hostile %s: consumed stays", name);
 	check(n, c.consumed, first_head);
 	finish(e, &m);
@@ -372,7 +382,6 @@ static uint32_t port_count(void) {
 static uint32_t ports_settled(uint32_t base) { uint32_t n = 0; for (int k = 0; k < 200; k++) { if ((n = port_count()) <= base) break; usleep(10000); } return n; }
 static size_t heap_blocks(void) { malloc_statistics_t st; malloc_zone_statistics(0, &st); return st.blocks_in_use; }
 
-static void on_flag(void *ctx) { __atomic_store_n((int *)ctx, 1, __ATOMIC_SEQ_CST); }
 typedef struct { int rounds, errs; double worst; } lifer;
 static void *life_main(void *p) {
 	lifer *l = p;
@@ -497,6 +506,30 @@ static void t_devblock(void) {
 	check("devblock: no sample time, no gap", c.frames, (long long)before + 128);
 	check("devblock: invariant at the end", c.consumed <= c.frames, 1);
 	check("devblock: every sample right", wrong, 0);
+	finish(r.e, &r.m);
+	// the edges of the gap rule, on a fresh engine (48000 Hz): 1 frame is a gap, half a frame is not, a second is, a second and a frame is not
+	rig_open(&r, 1024);
+	uint64_t own = 0; double end = 0;
+	struct { const char *name; double gap; uint64_t added; } gaps[] = {
+		{ "none", 0, 0 }, { "half a frame", 0.5, 0 }, { "1 frame", 1, 1 }, { "1 second", 48000, 48000 }, { "1 second and a frame", 48001, 0 }, { "2000 frames", 2000, 2000 } };
+	for (size_t i = 0; i < sizeof gaps / sizeof *gaps; i++) {
+		char n[96]; rig_block(&r, 128, 100 + i, end + gaps[i].gap, 1, &c, &wrong);
+		snprintf(n, sizeof n, "devblock: gap %s adds %llu", gaps[i].name, (unsigned long long)gaps[i].added);
+		check(n, c.frames, (long long)(own + gaps[i].added));
+		own = c.frames + 128; end = end + gaps[i].gap + 128;
+	}
+	// an invalid sample time forgets the last one: the next valid one is a first block, whatever its distance
+	rig_block(&r, 128, 200, 0, 0, &c, &wrong); own = c.frames + 128;
+	rig_block(&r, 128, 201, end + 128 + 1000, 1, &c, &wrong); // 1000 frames past the last valid block: a gap, if it were remembered
+	check("devblock: after an invalid sample time there is no gap", c.frames, (long long)own);
+	finish(r.e, &r.m);
+	// mute: the ring is consumed and the clock goes on, the output is zero
+	rig_open(&r, 1024); r.e->flags |= DH_AENG_MUTE; rig_push(&r, 300);
+	{ float out[128]; uint32_t sum = 0; got = dh_aeng_dev_block(r.e, out, 128, 1, 7, 0, 1); dh_aeng_clock_get(r.e, &c);
+	  for (int i = 0; i < 128; i++) sum += out[i] != 0.0f;
+	  check("devblock: mute plays silence", sum, 0); check("devblock: mute still consumes", got, 128); check("devblock: mute still counts", c.consumed, 0); }
+	dh_aeng_dev_block(r.e, (float[128]){ 0 }, 128, 1, 8, 128, 1); dh_aeng_clock_get(r.e, &c);
+	check("devblock: mute advances the ring", c.consumed, 128);
 	finish(r.e, &r.m);
 }
 
