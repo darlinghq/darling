@@ -118,7 +118,7 @@ static int halted(uint32_t regs)
 {
 	const uint8_t *p = CFM_M68K_STUB_GUEST(regs + (uint32_t)offsetof(struct m68k_regs, pending));
 
-	return ((p[0] << 8 | p[1]) & M68K_PENDING_HALTED) != 0;
+	return (((uint32_t)p[0] << 8 | p[1]) & M68K_PENDING_HALTED) != 0;
 }
 
 static uint32_t slice_from_env(void)
