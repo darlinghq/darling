@@ -2542,7 +2542,7 @@ GWorldFlags UpdateGWorld(GWorldPtr *world, short depth, const Rect *bounds, CTab
 		return result;
 	}
 	GWorldPtr fresh = NULL;
-	if (NewGWorld(&fresh, depth, bounds, ctab, gd, native ? kNativeEndianPixMap : 0) != noErr) return kGwFlagErr;
+	if (QDNewWorldAt(&fresh, depth, bounds, ctab, gd, native ? kNativeEndianPixMap : 0) != noErr) return kGwFlagErr;
 	if (flags & (kClipPix | kStretchPix)) {
 		Rect src = old->portRect, dst = PORT_FROM(fresh)->portRect;
 		if (flags & kClipPix) {
