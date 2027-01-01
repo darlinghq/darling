@@ -544,6 +544,18 @@ darling_guest_test(carbon_menu_item_icons DISPLAY ARCHS i386 LIBRARIES Carbon)
 if (TARGET carbon_menu_item_icons_i386)
 	target_link_options(carbon_menu_item_icons_i386 PRIVATE -Wl,-sdk_version,10.5)
 endif()
+# HIToolbox: the style of menu items
+darling_guest_test(carbon_menu_item_styles DISPLAY ARCHS i386 LIBRARIES Carbon)
+if (TARGET carbon_menu_item_styles_i386)
+	target_link_options(carbon_menu_item_styles_i386 PRIVATE -Wl,-sdk_version,10.5)
+	target_compile_options(carbon_menu_item_styles_i386 PRIVATE -fpascal-strings)
+endif()
+# HIToolbox: color icons, icon suites, IconRefs and images of menu items
+darling_guest_test(carbon_menu_item_color_icons DISPLAY ARCHS i386 LIBRARIES Carbon)
+if (TARGET carbon_menu_item_color_icons_i386)
+	target_link_options(carbon_menu_item_color_icons_i386 PRIVATE -Wl,-sdk_version,10.5)
+	target_compile_options(carbon_menu_item_color_icons_i386 PRIVATE -fpascal-strings)
+endif()
 # HIToolbox: a menu that a definition procedure of the application draws hides what is under it
 darling_guest_test(classic_screen_menu_definition_pixels DISPLAY ARCHS i386 LIBRARIES Carbon)
 if (TARGET classic_screen_menu_definition_pixels_i386)
