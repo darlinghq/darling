@@ -345,6 +345,8 @@ static int map_x86_64_nr_to_arm64(uint64_t x86_nr)
 		case 120: return 150;
 		case 121: return 155;
 		case 124: return 156;
+		case 125: return 90;
+		case 126: return 91;
 		case 127: return 136;
 		case 128: return 137;
 		case 129: return 138;

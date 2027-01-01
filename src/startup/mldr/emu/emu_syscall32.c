@@ -12,6 +12,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <linux/capability.h>
 #include <linux/futex.h>
 #include <linux/sem.h>
 #include <linux/shm.h>
@@ -1613,6 +1614,50 @@ static long sys_sysinfo(struct emu_i386_state* st, const uint32_t a[6])
 	return copy_out(a[0], &gsi, sizeof(gsi));
 }
 
+// capget and capset: the kernel takes one data element for version 1 of the header, two for versions 2 and 3, and
+// none for a version it refuses, which it replaces in the header with its own.
+static size_t cap_data_size(uint32_t version)
+{
+	if (version == _LINUX_CAPABILITY_VERSION_1)
+		return sizeof(struct __user_cap_data_struct);
+	if (version == _LINUX_CAPABILITY_VERSION_2 || version == _LINUX_CAPABILITY_VERSION_3)
+		return 2 * sizeof(struct __user_cap_data_struct);
+	return 0;
+}
+
+static long sys_capget(struct emu_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	struct __user_cap_header_struct header;
+	struct __user_cap_data_struct data[2];
+	long rc = copy_in(&header, a[0], sizeof(header));
+	if (rc != 0)
+		return rc;
+	const uint32_t version = header.version;
+	long r = emu_host_syscall(SYS_capget, HPTR(&header), a[1] ? HPTR(data) : 0, 0, 0, 0, 0);
+	if (header.version != version && (rc = copy_out(a[0], &header, sizeof(header))) != 0)
+		return rc;
+	return r == 0 && a[1] ? copy_out(a[1], data, cap_data_size(version)) : r;
+}
+
+static long sys_capset(struct emu_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	struct __user_cap_header_struct header;
+	struct __user_cap_data_struct data[2] = { 0 };
+	long rc = copy_in(&header, a[0], sizeof(header));
+	if (rc != 0)
+		return rc;
+	const uint32_t version = header.version;
+	const size_t len = cap_data_size(version);
+	if (len && (rc = copy_in(data, a[1], len)) != 0)
+		return rc;
+	long r = emu_host_syscall(SYS_capset, HPTR(&header), HPTR(data), 0, 0, 0, 0);
+	if (header.version != version && (rc = copy_out(a[0], &header, sizeof(header))) != 0)
+		return rc;
+	return r;
+}
+
 // The guest's TLS descriptor, which set_thread_area fills in (struct user_desc).
 struct i386_user_desc {
 	uint32_t entry_number;
@@ -2592,6 +2637,8 @@ static const struct sys32_entry g_table[EMU_SYSCALL32_MAX] = {
 	CUSTOM(180, "pread64", sys_pread64),
 	CUSTOM(181, "pwrite64", sys_pwrite64),
 	DIRECT_BUF(183, "getcwd", SYS_getcwd, 0, 1),
+	CUSTOM(184, "capget", sys_capget),
+	CUSTOM(185, "capset", sys_capset),
 	CUSTOM(191, "ugetrlimit", sys_ugetrlimit),
 	CUSTOM(187, "sendfile", sys_sendfile),
 	CUSTOM(239, "sendfile64", sys_sendfile64),

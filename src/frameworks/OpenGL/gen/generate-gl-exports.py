@@ -41,12 +41,12 @@ def split_param(text):
     return text
 
 sys.path.insert(0, here)
-from gl_host_args import host_call
+from gl_host_args import draw_kind, host_call, state_change
 
 funcs = {}
 order = []
 # gl* functions OpenGL.c defines itself (it wraps the host's)
-oc = open(os.path.join(root, 'OpenGL.c')).read()
+oc = open(os.path.join(root, 'OpenGL.c')).read() + open(os.path.join(root, 'texture_combine3.c')).read()
 # gl* functions OpenGL.c wraps (it defines override_<name>): exported with the
 # same binding check, calling the override instead of the host function
 wrapped = set(re.findall(r'^[^\n(;]*?\boverride_(gl[A-Z]\w*)\(', oc, re.M))
@@ -119,8 +119,12 @@ for i, n in enumerate(order):
     else:
         out.append('        return%s;\n' % ('' if void else ' (%s) 0' % ret))
     if n in draws:
-        out.append('    GL_NOTE_DRAWING();\n')
+        out.append('    GL_BEFORE_DRAW(%s);\n' % draw_kind(n))
     out.append('    %s%s;\n' % ('' if void else '%s result = ' % ret, call))
+    if n in draws:
+        out.append('    GL_AFTER_DRAW(%s);\n' % draw_kind(n))
+    if state_change(n):
+        out.append('    GL_CHANGED(%s, %s);\n' % state_change(n))
     out.append('    if (__builtin_expect(acquired == 2, 0))\n        gl_release_transient();\n')
     out.append('%s}\n' % ('' if void else '    return result;\n'))
     if ppc_absent:

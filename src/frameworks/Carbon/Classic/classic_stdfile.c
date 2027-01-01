@@ -211,6 +211,17 @@ CLASSIC_LATE_VOID(SelectDialogItemText, (void *dialog, int16_t item, int16_t sta
 CLASSIC_LATE_VOID(DrawDialog, (void *dialog), (dialog))
 CLASSIC_LATE_VOID(HiliteControl, (void *control, int16_t state), (control, state))
 CLASSIC_LATE(int16_t, GetControlHilite, (void *control), (control))
+/* the scroll bar of the file list is a control of the Control Manager, which draws it and tells the part a click is in */
+struct sf_point { int16_t v, h; };
+CLASSIC_LATE(void *, NewControl, (void *window, const void *bounds, const uint8_t *title, uint8_t visible, int16_t value, int16_t min, int16_t max,
+	int16_t definition, int32_t refcon), (window, bounds, title, visible, value, min, max, definition, refcon))
+CLASSIC_LATE_VOID(SetControlMaximum, (void *control, int16_t max), (control, max))
+CLASSIC_LATE_VOID(SetControlValue, (void *control, int16_t value), (control, value))
+CLASSIC_LATE(int16_t, GetControlValue, (void *control), (control))
+CLASSIC_LATE_VOID(Draw1Control, (void *control), (control))
+CLASSIC_LATE(int16_t, TestControl, (void *control, struct sf_point where), (control, where))
+CLASSIC_LATE(int16_t, TrackControl, (void *control, struct sf_point where, void *action), (control, where, action))
+CLASSIC_LATE(int16_t, UnmountVol, (const uint8_t *name, int16_t volume), (name, volume))
 CLASSIC_LATE(int16_t, TruncString, (int16_t width, uint8_t *string, int16_t where), (width, string, where))
 CLASSIC_LATE(int32_t, SetDialogDefaultItem, (void *dialog, int16_t item), (dialog, item))
 CLASSIC_LATE(int32_t, SetDialogCancelItem, (void *dialog, int16_t item), (dialog, item))
@@ -268,6 +279,8 @@ enum {
 	ROW_H = 14, DLG_W = 348, DLG_H_GET = 162, DLG_H_PUT = 176, BTN_LEFT = 248, BTN_RIGHT = 340,
 	MAX_ITEMS = 12, CI_INDEX = 28, DOUBLE_CLICK_TICKS = 30, MAX_ENTRIES = 4096,
 	WIN_CENTER_ON_MAIN_SCREEN = 1,
+	SCROLL_BAR_DEFINITION = 16,  /* scrollBarProc */
+	PART_UP_BUTTON = 20, PART_DOWN_BUTTON = 21, PART_PAGE_UP = 22, PART_PAGE_DOWN = 23, PART_THUMB = 129,
 };
 
 struct entry {
@@ -289,6 +302,7 @@ struct sfdlg {
 	int custom;                         /* the numbering of the System 7 dialog (Custom calls), else the original one */
 	int it_open, it_cancel, it_eject, it_drive, it_list, it_scroll, it_dir, it_name, it_prompt;
 	int16_t vol;
+	void *scroll_bar;                   /* the control of the list's scroll bar, NULL when the dialog has none of ours */
 	int32_t dir, parent;
 	uint8_t dir_name[64];
 	struct entry *entries;
@@ -383,7 +397,7 @@ static void *make_items(struct sfdlg *s, int *height)
 		snprintf(name, sizeof name, "%.*s", rq->name[0] <= 62 ? rq->name[0] : 62, (const char *)rq->name + 1);
 	item_set(items, s->it_open, DT_BUTTON, h - 62, BTN_LEFT, h - 42, BTN_RIGHT, rq->put ? "Save" : "Open");
 	item_set(items, s->it_cancel, DT_BUTTON, h - 32, BTN_LEFT, h - 12, BTN_RIGHT, "Cancel");
-	item_set(items, s->it_eject, DT_BUTTON | DT_DISABLED, 34, BTN_LEFT, 54, BTN_RIGHT, "Eject");
+	item_set(items, s->it_eject, DT_BUTTON, 34, BTN_LEFT, 54, BTN_RIGHT, "Eject");
 	item_set(items, s->it_drive, DT_BUTTON, 62, BTN_LEFT, 82, BTN_RIGHT, s->custom ? "Desktop" : "Drive");
 	item_set(items, s->it_dir, DT_USER, 6, 8, 26, 232, NULL);
 	item_set(items, s->it_list, DT_USER, 34, 8, list_bottom, 232 - scroll_w, NULL);
@@ -584,11 +598,47 @@ static void update_open_button(const struct sfdlg *s)
 		HiliteControl(button, s->sel < 0 ? DIMMED : 0);
 }
 
+/* The volume reference number of the startup volume: the first volume of the File Manager */
+static int16_t startup_volume(void)
+{
+	int16_t found = 0;
+
+	return FSGetVolumeInfo(0, 1, &found, 0, NULL, NULL, NULL) == 0 ? found : 0;
+}
+
+/* Whether the volume shown can be ejected: every volume but the startup volume, which the system runs from, can (a disk in a floppy drive
+   among them). The folder shown gives the volume, as s->vol may be a working directory reference number. */
+static int can_eject(const struct sfdlg *s)
+{
+	uint8_t spec[FSSPEC_SIZE];
+	int16_t startup = startup_volume();
+
+	if (startup == 0 || FSMakeFSSpec(s->vol, s->dir, NULL, spec) != 0)
+		return 0;
+	return (int16_t)classic_get16(spec + FSS_VREF) != startup;
+}
+
+/* The Eject button is dimmed while the volume shown cannot be ejected (Inside Macintosh volume I, "The Standard File Package").
+   Tests: tests/m68k-classic/check_stdfile.c (eject), tests/m68k-classic/sfeject1 */
+static void update_eject_button(const struct sfdlg *s)
+{
+	uint8_t box[8];
+	int16_t type = 0;
+	void *handle = NULL;
+
+	if (s->dialog == NULL)
+		return;
+	GetDialogItem(s->dialog, (int16_t)s->it_eject, &type, &handle, box);
+	if ((type & 0x7C) == DT_BUTTON && handle != NULL)
+		HiliteControl(handle, can_eject(s) ? 0 : DIMMED);
+}
+
 static void show_directory(struct sfdlg *s)
 {
 	read_directory(s);
 	reset_type_select(s);
 	update_open_button(s);
+	update_eject_button(s);
 	set_sf_directory(s->vol, s->dir);
 	DrawDialog(s->dialog);
 }
@@ -650,23 +700,70 @@ static void draw_list(const uint8_t *box, const struct sfdlg *s)
 	}
 }
 
-static void draw_scroll(const uint8_t *box, const struct sfdlg *s)
+static void draw_item(void *dialog, int16_t item);
+
+static void update_scroll_bar(struct sfdlg *s)
 {
-	int rows = (rect_at(box, 2) - rect_at(box, 0) - 2) / ROW_H, height = rect_at(box, 2) - rect_at(box, 0) - 2;
+	int max;
 
-	EraseRect(box);
-	FrameRect(box);
-	if (s->count > rows && rows > 0) {
-		uint8_t thumb[8];
-		int size = height * rows / s->count, room, at;
+	if (s->scroll_bar == NULL)
+		return;
+	max = s->count - visible_rows(s);
+	SetControlMaximum(s->scroll_bar, (int16_t)(max > 0 ? max : 0));
+	SetControlValue(s->scroll_bar, (int16_t)s->top);
+}
 
-		if (size < 8)
-			size = 8;
-		room = height - size;
-		at = s->count > rows ? room * s->top / (s->count - rows) : 0;
-		rect_set(thumb, rect_at(box, 0) + 1 + at, rect_at(box, 1) + 1, rect_at(box, 0) + 1 + at + size, rect_at(box, 3) - 1);
-		PaintRect(thumb);
-	}
+/* The scroll bar of the list, a control over its user item: inactive while the whole list is shown */
+static void draw_scroll(struct sfdlg *s)
+{
+	if (s->scroll_bar == NULL)
+		return;
+	update_scroll_bar(s);
+	Draw1Control(s->scroll_bar);
+}
+
+/* Makes the scroll bar where the dialog has a user item for it that has no procedure of the program */
+static void make_scroll_bar(struct sfdlg *s)
+{
+	static const uint8_t title[1] = { 0 };
+	uint8_t box[8];
+	int16_t type = 0;
+	void *handle = NULL;
+
+	if (s->it_scroll == 0)
+		return;
+	GetDialogItem(s->dialog, (int16_t)s->it_scroll, &type, &handle, box);
+	if ((type & 0x7F) != DT_USER || (handle != NULL && handle != (void *)(uintptr_t)draw_item))
+		return;
+	s->scroll_bar = NewControl(GetDialogWindow(s->dialog), box, title, 1, 0, 0, 0, SCROLL_BAR_DEFINITION, 0);
+}
+
+/* A click at (v, h) in the scroll bar: an arrow moves the list by a row, the gray area by a page, and the scroll box moves it where it is
+   dragged to. Returns 1 when the list moved. */
+static int click_scroll(struct sfdlg *s, int v, int h)
+{
+	struct sf_point where = { (int16_t)v, (int16_t)h };
+	int16_t part;
+	int rows = visible_rows(s), top = s->top;
+
+	if (s->scroll_bar == NULL)
+		return 0;
+	update_scroll_bar(s);
+	part = TestControl(s->scroll_bar, where);
+	if (part == 0 || TrackControl(s->scroll_bar, where, NULL) == 0)
+		return 0;
+	if (part == PART_UP_BUTTON)
+		s->top--;
+	else if (part == PART_DOWN_BUTTON)
+		s->top++;
+	else if (part == PART_PAGE_UP)
+		s->top -= rows;
+	else if (part == PART_PAGE_DOWN)
+		s->top += rows;
+	else if (part == PART_THUMB)
+		s->top = GetControlValue(s->scroll_bar);
+	clamp_scroll(s);
+	return s->top != top;
 }
 
 static void draw_item(void *dialog, int16_t item)
@@ -682,7 +779,7 @@ static void draw_item(void *dialog, int16_t item)
 	if (item == s->it_list)
 		draw_list(box, s);
 	else if (item == s->it_scroll)
-		draw_scroll(box, s);
+		draw_scroll(s);
 	else if (item == s->it_dir)
 		draw_directory(box, s);
 }
@@ -868,9 +965,8 @@ static uint8_t sf_modal_filter(void *dialog, void *event, int16_t *item)
 		if (s->it_scroll != 0) {
 			GetDialogItem(dialog, (int16_t)s->it_scroll, &type, &handle, box);
 			if (rect_has(box, v, h)) {
-				s->top += v < (rect_at(box, 0) + rect_at(box, 2)) / 2 ? -visible_rows(s) : visible_rows(s);
-				clamp_scroll(s);
-				DrawDialog(dialog);
+				if (click_scroll(s, v, h))
+					DrawDialog(dialog);
 				*item = (int16_t)s->it_scroll;
 				return 1;
 			}
@@ -988,6 +1084,15 @@ static int process_item(struct sfdlg *s, int item)
 	}
 	if (item == s->it_drive) {
 		next_volume(s);
+		return 0;
+	}
+	if (item == s->it_eject) {
+		/* the volume goes and the startup volume is shown; one that is in use stays */
+		if (can_eject(s) && UnmountVol(NULL, s->vol) == 0) {
+			s->vol = startup_volume();
+			s->dir = ROOT_DIR;
+			show_directory(s);
+		}
 		return 0;
 	}
 	if (item == s->it_dir) {
@@ -1162,8 +1267,10 @@ static int run_dialog_manager(struct request *rq, uint8_t spec[FSSPEC_SIZE], uin
 	}
 	SetDialogDefaultItem(s.dialog, (int16_t)s.it_open);
 	SetDialogCancelItem(s.dialog, (int16_t)s.it_cancel);
+	make_scroll_bar(&s);
 	read_directory(&s);
 	update_open_button(&s);
+	update_eject_button(&s);
 	set_sf_directory(s.vol, s.dir);
 	if (s.it_name != 0) {
 		uint8_t text[256];

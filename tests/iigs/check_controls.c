@@ -79,6 +79,26 @@ static bool blank(Rect rect)
 	return true;
 }
 
+/* Titles are written with the system font of the IIGS: 7 lines above the base line and 1 below, so that a button of 10 lines, as a
+   program lays it out, shows all of its title. */
+static void system_font(void)
+{
+	unsigned white = desk_width == 640 ? 3 : 15;
+	int x = -get_word(window + PORT_BOUNDS + 2), y = -get_word(window + PORT_BOUNDS);
+	uint32_t radio = control(60, 150, 70, 260, title_at(0, "Xp"), 9, 0, 0, 0, 0x04000000);
+	CHECK(radio);
+	TOOL(0x1010, window);
+	int first = -1, last = -1;
+	for (int v = 58; v < 73; ++v)
+		for (int h = 165; h < 260; ++h)
+			if (pixel_of(x + h, y + v) != white) {
+				first = first < 0 ? v : first;
+				last = v;
+			}
+	CHECK(last - first + 1 == 8);
+	TOOL(0x0a10, radio);
+}
+
 /* The first of the window's record, and each handle after it */
 static bool list_is(const uint32_t *handles, unsigned count)
 {
@@ -538,6 +558,14 @@ static void window2(void)
 	window = TOOL(0x610e, 0, 0, 0, 0, 0, list, 0x800e);
 	CHECK(window && !(TOOL(0x2c0e, window) & 0x8000));
 	TOOL(0x0b0e, window);
+	/* A title by a pointer into bank 0, where a bank has the I/O space further up */
+	const uint8_t page = m.memory->page[0xc0];
+	m.memory->page[0xc0] |= IIGS_PAGE_IO;
+	CHECK(iigs_guest_write(m.memory, 0x008000, "\4 Low", 5));
+	window = TOOL(0x610e, 0x008000, 0, 0, 0, 0, list, 0x800e);
+	CHECK(window && !tool_error && ram[get_long(TOOL(0x0e0e, window) & 0x7fffffff) + 2] == 'L');
+	TOOL(0x0b0e, window);
+	m.memory->page[0xc0] = page;
 	put(list, 2, 78);
 	CHECK(!TOOL(0x610e, 0, 0, 0, 0, 0, list, 0x800e) && tool_error == 0x0e01);
 	window = keep;
@@ -575,6 +603,7 @@ int main(int count, char **names)
 	TOOL(0x0b10, window);
 	records();
 	values();
+	system_font();
 	custom();
 	clicks();
 	closing();

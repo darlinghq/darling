@@ -3,13 +3,15 @@
  * the property kAudioDevicePropertyUsesVariableBufferFrameSizes, and the sample times follow each other without gaps.
  * Clients render into buffers they made for that size once.
  *
- * Records silently from the default input device; skipped (77) where there is none.
+ * Records silently from the default input device; skipped (77) where there is none, and where the run names no sound server of its
+ * own (private_sound_input.h; --real-microphone records from the real one).
  *
  * Copyright (C) 2026 Lubos Dolezel
  */
 #include <CoreAudio/CoreAudio.h>
 #include <stdio.h>
 #include <unistd.h>
+#include "private_sound_input.h"
 
 #ifndef kAudioDevicePropertyUsesVariableBufferFrameSizes
 #define kAudioDevicePropertyUsesVariableBufferFrameSizes 'vfsz'
@@ -48,8 +50,10 @@ static OSStatus get(AudioObjectID object, UInt32 selector, UInt32 scope, UInt32 
 	return AudioObjectGetPropertyData(object, &address, 0, NULL, &size, value);
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
+	if (!sound_input_allowed(argc, (const char *const *)argv))
+		return SOUND_INPUT_SKIP;
 	AudioObjectID device = 0;
 	if (get(kAudioObjectSystemObject, kAudioHardwarePropertyDefaultInputDevice, kAudioObjectPropertyScopeGlobal,
 		sizeof device, &device) || !device) {

@@ -13,6 +13,7 @@
 #define IIGS_TOOL_LOCATOR_VERSION 0x0300u
 #define IIGS_MISC_TOOLS_VERSION 0x0301u
 #define IIGS_SCHEDULER_VERSION 0x0300u
+#define IIGS_ADB_VERSION 0x0300u
 #define IIGS_TEXT_TOOLS_VERSION 0x0300u
 #define IIGS_RESOURCE_VERSION 0x0101u
 #define IIGS_DESK_VERSION 0x0303u
@@ -81,6 +82,8 @@ struct iigs_tools {
 	struct iigs_resources *resources;
 	struct iigs_desk *desk;
 	struct iigs_scheduler scheduler;
+	/* The Apple Desktop Bus Tool Set: what the program has set, configured once it has sent a configuration */
+	struct { uint8_t modes, configuration[3]; bool started, configured; } adb;
 
 	uint8_t battery[256];
 	bool misc_active, misc_data; /* the data that GetAddr points to is in memory */
@@ -94,7 +97,7 @@ struct iigs_tools {
 };
 
 extern const struct iigs_handler_table iigs_locator_handlers, iigs_misc_handlers, iigs_text_handlers, iigs_loader_handlers;
-extern const struct iigs_handler_table iigs_resource_handlers, iigs_desk_handlers, iigs_scheduler_handlers;
+extern const struct iigs_handler_table iigs_resource_handlers, iigs_desk_handlers, iigs_scheduler_handlers, iigs_adb_handlers;
 
 uint16_t iigs_start_up_tools(struct iigs_invocation *call);
 uint16_t iigs_shut_down_tools(struct iigs_invocation *call);

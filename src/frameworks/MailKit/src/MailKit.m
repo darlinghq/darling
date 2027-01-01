@@ -2,6 +2,7 @@
 /* Copyright (C) 2026 Darling Developers */
 
 #import <MailKit/MailKit.h>
+#import <darling-stub-completion.h>
 #import <darling-stub-forwarding.h>
 #include <errno.h>
 
@@ -390,6 +391,16 @@ MAILKIT_FWD_METHODS
 + (instancetype)sharedInstance
 {
 	return DarlingStubSharedObject(self);
+}
+
+- (id)registerMailAppExtensionsObserver:(id)observer capabilities:(NSUInteger)capabilities includeDisabled:(BOOL)includeDisabled completion:(id)completion
+{
+	(void)observer;
+	(void)capabilities;
+	(void)includeDisabled;
+	DARLING_NOT_IMPLEMENTED();
+	DarlingStubFailCompletion(completion);
+	return nil;
 }
 
 - (BOOL)hasSecurityExtensionsEnabled

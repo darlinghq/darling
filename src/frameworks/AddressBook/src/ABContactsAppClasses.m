@@ -20,6 +20,7 @@
 #import <CoreData/CoreData.h>
 #import <Foundation/Foundation.h>
 #import <darling-stub-forwarding.h>
+#include <pthread.h>
 
 // Private classes that Contacts links. Darling has no contacts database or account service behind them, so unknown messages
 // are logged and answered with nil. Superclasses and protocols as on macOS 26.7.3.
@@ -97,9 +98,39 @@ PLACEHOLDER(ABAccountComponents)
 PLACEHOLDER(ABAccountFactory)
 @end
 
+// SPI. GUESS: sharedRepository returns a process-wide singleton; allAccounts and
+// enabledAccounts return empty arrays because Darling has no account store.
 @interface ABAccountRepository : NSObject
++ (ABAccountRepository *)sharedRepository;
+- (NSArray *)allAccounts;
+- (NSArray *)enabledAccounts;
 @end
+static ABAccountRepository *gSharedAccountRepository = nil;
+static pthread_once_t gSharedAccountRepositoryOnce = PTHREAD_ONCE_INIT;
+
+static void initSharedAccountRepository(void)
+{
+    gSharedAccountRepository = [[ABAccountRepository alloc] init];
+}
+
 PLACEHOLDER(ABAccountRepository)
+
++ (ABAccountRepository *)sharedRepository
+{
+    pthread_once(&gSharedAccountRepositoryOnce, initSharedAccountRepository);
+    return gSharedAccountRepository;
+}
+
+- (NSArray *)allAccounts
+{
+    return [NSArray array];
+}
+
+- (NSArray *)enabledAccounts
+{
+    return [NSArray array];
+}
+
 @end
 
 @interface ABAccountSearchPolicy : NSObject
@@ -283,10 +314,18 @@ PLACEHOLDER(ABSyncManager)
 PLACEHOLDER(ABTracedLog)
 @end
 
+// SPI. GUESS: makeUndoManager returns a fresh autoreleased ABUndoManager instance.
 @interface ABUndoManager : NSUndoManager
++ (instancetype)makeUndoManager;
 @end
 // No forwarding here: NSUndoManager records undo actions in its own -forwardInvocation:.
 @implementation ABUndoManager
+
++ (instancetype)makeUndoManager
+{
+    return [[[self alloc] init] autorelease];
+}
+
 @end
 
 @interface ABUserDefaults : NSObject

@@ -54,14 +54,37 @@ extern void *gl_real_functions[];
 void *gl_resolve_real(unsigned index);
 #define GL_REAL(index) (gl_real_functions[index] != NULL ? gl_real_functions[index] : gl_resolve_real(index))
 
-// Set once a single-buffered context or a texture of a window's surface exists; the draw calls then note what they do
-// (see gen/draw-names.txt).
+// What the draw calls (gen/draw-names.txt) have to do besides drawing. Nothing until one of the bits is set.
+enum {
+    GL_NOTE_WINDOWS = 1,   // a single-buffered context or a texture of a window's surface exists: note what is drawn
+    GL_NOTE_COMBINE3 = 2,  // a texture environment mode that the host lacks was set (texture_combine3.c)
+};
 extern atomic_int gl_note_draws;
-void gl_note_drawing(void);
-#define GL_NOTE_DRAWING() \
-    do { \
-        if (__builtin_expect(atomic_load_explicit(&gl_note_draws, memory_order_relaxed), 0)) \
-            gl_note_drawing(); \
-    } while (0)
+
+enum gl_draw_kind {
+    GL_DRAWS_OTHER,       // no primitives: glClear, glBlitFramebuffer
+    GL_DRAWS_PRIMITIVES,
+    GL_DRAWS_BEGIN,       // glBegin
+    GL_DRAWS_END,         // glEnd
+};
+void gl_before_draw(int notes, enum gl_draw_kind kind);
+void gl_after_draw(int notes, enum gl_draw_kind kind);
+#define GL_BEFORE_DRAW(kind) \
+    int notes = atomic_load_explicit(&gl_note_draws, memory_order_relaxed); \
+    if (__builtin_expect(notes, 0)) \
+        gl_before_draw(notes, kind)
+#define GL_AFTER_DRAW(kind) \
+    if (__builtin_expect(notes, 0)) \
+        gl_after_draw(notes, kind)
+
+// What a call changes of the state that texture_combine3.c mirrors (state_change() in gen/gl_host_args.py)
+enum gl_state_change {
+    GL_CHANGES_ACTIVE_UNIT, GL_CHANGES_ENABLE, GL_CHANGES_DISABLE, GL_CHANGES_TEXTURES, GL_CHANGES_BINDINGS,
+    GL_CHANGES_ALL,
+};
+void combine3_changed(enum gl_state_change change, unsigned value);
+#define GL_CHANGED(change, value) \
+    if (__builtin_expect(atomic_load_explicit(&gl_note_draws, memory_order_relaxed) & GL_NOTE_COMBINE3, 0)) \
+        combine3_changed(change, value)
 
 #endif

@@ -129,6 +129,10 @@ int main(void)
 				usingBlock:^(NSNotification *note) { notified++; }];
 		field.text = @"ab";
 		CHECK(notified == 0 && delegate.changes == 0);
+		/* Only a view in a visible window can get the focus. */
+		UIWindow *window = [[UIWindow alloc] initWithFrame:CGRectMake(0, 0, 300, 300)];
+		[window addSubview:field];
+		window.hidden = NO;
 		CHECK([field becomeFirstResponder]);
 		CHECK(field.editing && delegate.begins == 1);
 		/* Focus selects all of a field's text (observed on macOS 26.7.3); typing goes on at the end here. */

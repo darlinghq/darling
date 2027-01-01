@@ -2,13 +2,14 @@
 //
 // Acquisitions through TWAIN with the installed data source: capability negotiation, the image layout, memory
 // and (32-bit) native transfers, both ways of being told that an image is ready, and calls out of order.
-// Needs a scanner; SANE's "test" backend will do (SANE_CONFIG_DIR with a dll.conf naming only "test").
+// Needs SANE's "test" backend (sane_test_backend.h), or a scanner with --real-scanner.
 //
-// cc -arch i386 twain_scan.c -framework TWAIN -framework CoreServices -framework ApplicationServices -o twain_scan
+// cc -arch i386 twain_scan.c -framework TWAIN -framework CoreServices -framework ApplicationServices \
+//     -framework Carbon -o twain_scan
 //
 // Native transfers are compared pixel for pixel with a memory transfer of the same scan.
 //
-// twain_scan [-d device] [-t types] [-r dpi] [-f width height] [-x white|black] [-l] [-u]
+// twain_scan [--real-scanner] [-d device] [-t types] [-r dpi] [-f width height] [-x white|black] [-l] [-u]
 //   -d  SANE device to use (stored as the source's choice and removed again afterwards)
 //   -t  pixel types to scan, digits of TWPT_ values (default 012; those the device lacks are skipped)
 //   -r  resolution (default 100), -f frame in inches (default 2 1.5)
@@ -26,6 +27,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "sane_test_backend.h"
 
 static int failures;
 
@@ -527,6 +529,13 @@ int main(int argc, char **argv)
     const char *device = NULL, *types = "012";
     int ui = 0;
     setvbuf(stdout, NULL, _IONBF, 0);
+    int guard = sane_test_config_guard(&argc, argv);
+    if (!guard) {
+        guard = sane_test_device_guard();
+    }
+    if (guard) {
+        return guard;
+    }
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "-d") && i + 1 < argc) {
             device = argv[++i];
