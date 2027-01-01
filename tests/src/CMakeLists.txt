@@ -3349,6 +3349,11 @@ if (TARGET Metal)
 	darling_guest_test(cgl_iosurface_metal_write ARCHS x86_64 i386 arm64 LIBRARIES Metal IOSurface OpenGL CoreFoundation)
 endif()
 
+# Draws and dispatches by the thousand, in consecutive frames and with command buffers in flight together
+if (TARGET Metal)
+	darling_guest_test(metal_many_draws ARCHS x86_64 i386 arm64 LIBRARIES Metal Foundation)
+endif()
+
 # Image to columns and its adjoint in MPSGraph
 if (TARGET MetalPerformanceShadersGraph)
 	darling_guest_test(mpsgraph_imtocol ARCHS x86_64 i386 arm64 LIBRARIES Metal MetalPerformanceShaders MetalPerformanceShadersGraph)
