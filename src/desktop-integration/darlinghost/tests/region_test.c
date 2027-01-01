@@ -838,13 +838,41 @@ static void kill_cases(void)
 	expect("disconnect: the record is gone, the mapping with it", dh_cchan_enter(conn, ch) == 0 && !mapped((uint64_t)(uintptr_t)p, 1), 1);
 }
 
+// The connection ends under waiting threads: by the provider's policy, by this process's dh_disconnect, and by the death of the provider.
+static void policy_cases(void)
+{
+	uint32_t v, md, ch = 0; int bad;
+	for (int way = 0; way < 2; way++) {
+		bad = 0;
+		for (int i = 0; i < 10; i++) {
+			bad += dh_test_rk_open(conn, RK_PROBE, 0, 0, 0, &ch) != DH_OK;
+			struct wt a = WT(ch, 0, DH_WAIT_FOREVER), b = WT(ch, 1, 5000000);
+			pthread_create(&a.th, 0, waiter, &a); pthread_create(&b.th, 0, waiter, &b); nap_ms(50);
+			bad += atomic_load(&a.done) + atomic_load(&b.done);
+			if (way == 0) bad += dh_test_rk_ctl(conn, ch, RK_DISC, 88, 0, 0) != DH_OK; else dh_disconnect(conn);
+			int want = way == 0 ? DH_E_DISCONNECTED : DH_E_HANDLE;
+			bad += !(wait_done(&a, 5000) && atomic_load(&a.r) == want) + !(wait_done(&b, 5000) && atomic_load(&b.r) == want);
+			pthread_join(a.th, 0); pthread_join(b.th, 0);
+			if (way == 0) bad += dh_disconnect(conn) != DH_E_DISCONNECTED;
+			bad += dh_connect(DH_API_VERSION, 0, &conn, &v, &md) != 0;
+		}
+		expect(way ? "two waiters, dh_disconnect: both end with DH_E_HANDLE" : "two waiters, the provider closes the connection by policy: both end with DH_E_DISCONNECTED", bad, 0);
+	}
+	bad = dh_test_rk_open(conn, RK_PROBE, 0, 0, 0, &ch) != DH_OK;
+	struct wt a = WT(ch, 0, DH_WAIT_FOREVER), b = WT(ch, 1, 5000000);
+	pthread_create(&a.th, 0, waiter, &a); pthread_create(&b.th, 0, waiter, &b); nap_ms(50); kill(prov, SIGKILL);
+	bad += !(wait_done(&a, 5000) && atomic_load(&a.r) == DH_E_PROVIDER_GONE) + !(wait_done(&b, 5000) && atomic_load(&b.r) == DH_E_PROVIDER_GONE);
+	pthread_join(a.th, 0); pthread_join(b.th, 0);
+	expect("two waiters, the provider dies: both end with DH_E_PROVIDER_GONE, not DH_E_DISCONNECTED", bad, 0);
+}
+
 int main(int argc, char **argv)
 {
 	const char *m = argc > 1 ? argv[1] : "";
 	setvbuf(stdout, 0, _IOLBF, 0);
-	if (!strcmp(m, "cross") || !strcmp(m, "table") || !strcmp(m, "kill")) {
+	if (!strcmp(m, "cross") || !strcmp(m, "table") || !strcmp(m, "kill") || !strcmp(m, "policy")) {
 		if (argc < 4 || start_provider(argv[2], argv[3])) { printf("FAIL the provider did not start\n"); printf("CASES %d\n", ncases + 1); return 1; }
-		if (!strcmp(m, "cross")) cross_cases(); else if (!strcmp(m, "table")) table_cases(); else kill_cases();
+		if (!strcmp(m, "cross")) cross_cases(); else if (!strcmp(m, "table")) table_cases(); else if (!strcmp(m, "policy")) policy_cases(); else kill_cases();
 		if (prov > 0) kill(prov, SIGKILL);
 		printf("CASES %d\n", ncases);
 		return fails != 0;
@@ -852,7 +880,7 @@ int main(int argc, char **argv)
 	if (!strcmp(m, "region")) region_cases();
 	else if (!strcmp(m, "cregion")) cregion_cases();
 	else if (!strcmp(m, "bell")) bell_cases();
-	else { fprintf(stderr, "usage: region_test region|cregion|bell|cross|table|kill [PROVIDER LOG]\n"); return 2; }
+	else { fprintf(stderr, "usage: region_test region|cregion|bell|cross|table|kill|policy [PROVIDER LOG]\n"); return 2; }
 	printf("CASES %d\n", ncases);
 	return fails != 0;
 }

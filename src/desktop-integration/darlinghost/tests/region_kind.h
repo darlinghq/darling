@@ -7,7 +7,7 @@
 
 enum { RK_BASE = 9400, RK_OPEN = 0, RK_CTL = 1, RK_DESTROY = 2 }; // request id = base + RK_*
 enum { RK_SHORT = 1, RK_PROBE = 2 };     // open flags: the entry is one unit shorter than promised; no region, no threads (only RK_STATS is of use)
-enum { RK_WRITE = 1, RK_READ, RK_RING, RK_STATS }; // RK_CTL ops. WRITE: byte b at offset a. READ: byte at a in w[0]. RING: client bell a. STATS: w[0..3] = memory entries, user references, live region channels, virtual MiB of the provider
+enum { RK_WRITE = 1, RK_READ, RK_RING, RK_STATS, RK_DISC }; // RK_CTL ops. DISC: dh_chan_disconnect(ch, a). WRITE: byte b at offset a. READ: byte at a in w[0]. RING: client bell a. STATS: w[0..3] = memory entries, user references, live region channels, virtual MiB of the provider
 enum { RK_REC = 8 };                      // ring record: one uint64
 
 #pragma pack(push, 4)

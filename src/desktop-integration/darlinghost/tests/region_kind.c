@@ -90,8 +90,8 @@ static int32_t rk_control(dh_chan *ch, void *state, const dh_req *q, dh_rsp *r)
 {
 	struct rk *s = state; const __typeof__(((rk_ctl *)0)->body) *b = q->body;
 	uint32_t op = b->op, a = b->a, v = b->b;
-	(void)ch;
 	switch (op) {
+	case RK_DISC: dh_chan_disconnect(ch, (int32_t)a); return DH_OK;
 	case RK_WRITE: if (!s->reg.addr || a >= s->reg.size) return DH_E_INVAL; ((volatile uint8_t *)s->reg.addr)[a] = (uint8_t)v; return DH_OK;
 	case RK_READ: if (!s->reg.addr || a >= s->reg.size) return DH_E_INVAL; r->body[1] = ((volatile uint8_t *)s->reg.addr)[a]; return DH_OK;
 	case RK_RING: return a < 2 ? dh_bell_ring(s->cb[a]) : DH_E_INVAL;
