@@ -62,6 +62,9 @@ OSStatus AUConverterUnit::Render(AudioUnitRenderActionFlags& ioActionFlags, cons
 {
 	if (!m_converter)
 		return kAudioUnitErr_Uninitialized;
+	// Without a source the input element has no callback to call, or only a removed one
+	if (!HasInput(0))
+		return kAudioUnitErr_NoConnection;
 
 	AudioBufferList& outBuffer = GetOutput(0)->GetBufferList();
 

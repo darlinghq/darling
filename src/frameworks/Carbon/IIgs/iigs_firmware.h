@@ -59,6 +59,7 @@ uint32_t iigs_firmware_vector(const struct iigs_memory *memory, uint32_t vector)
 void iigs_firmware_set_vector(struct iigs_memory *memory, uint32_t vector, uint32_t target); /* target 0: the usual address */
 bool iigs_firmware_patched(const struct iigs_memory *memory, uint32_t vector, uint32_t *target);
 uint32_t iigs_firmware_saved(uint32_t address);
+#define IIGS_VECTOR_SCAN 0xe10028u
 #define IIGS_VECTOR_BLANK 0xe10030u
 #define IIGS_VECTOR_BELL 0xe1006cu
 
@@ -80,6 +81,8 @@ bool iigs_firmware_finish(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu, 
 bool iigs_firmware_print(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu, uint8_t character);
 /* The user's sound, or the routine that the program has for it. y: leave 0 in Y, as the entries BELL1 to BELL2 do */
 enum iigs_firmware_done iigs_firmware_bell(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu, bool y);
+/* INCBUSYFLG (more) and DECBUSYFLG, of the Scheduler */
+enum iigs_firmware_done iigs_scheduler_flag(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu, bool more);
 /* Wait for a key if wanted, or if the user has typed Control-S. */
 enum iigs_firmware_done iigs_firmware_pause(struct iigs_cpu *cpu, bool resumed, bool wanted);
 bool iigs_firmware_key(struct iigs_cpu *cpu, uint8_t *key);

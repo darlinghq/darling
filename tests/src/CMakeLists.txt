@@ -225,6 +225,7 @@ darling_guest_test(cb_services_osservices ARCHS i386 LIBRARIES Carbon CoreServic
 darling_guest_test(cb_services_carbon ARCHS i386 LIBRARIES Carbon)
 darling_guest_test(cb_services_nsl_dialog DISPLAY ARCHS i386 LIBRARIES Carbon)
 darling_guest_test(carbon_url_access ARCHS i386 LIBRARIES Carbon)
+darling_guest_test(carbon_navigation_set_location DISPLAY ARCHS i386 LIBRARIES Carbon objc)
 darling_guest_test(cb_services_content LIBRARIES ApplicationServices)
 darling_guest_test(cb_services_web LIBRARIES CoreServices CFNetwork WebServicesCore)
 darling_guest_test(cb_services_symbols LIBRARIES CoreServices)
@@ -720,11 +721,11 @@ if (TARGET iigs_guest)
 		${DARLING_TEST_RUNNER} $<TARGET_FILE:iigs_host_audio_i386>)
 	set_tests_properties(iigs_host_audio_recording_i386 PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
 	# The managers, on the classic screen in both modes of the Super Hi-Res screen; needs a display
-	foreach (test IN ITEMS windows lineedit controls menus)
+	foreach (test IN ITEMS windows lineedit controls menus dialogs alert_window scrap standard_file)
 		set(target iigs_${test}_i386)
 		add_darling_executable(${target} ARCHS i386 SOURCES "${CMAKE_SOURCE_DIR}/tests/iigs/check_${test}.c" $<TARGET_OBJECTS:iigs_guest>)
 		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/frameworks/Carbon/IIgs")
-		target_link_libraries(${target} cxx CoreServices Carbon CoreMIDI)
+		target_link_libraries(${target} cxx CoreServices Carbon CoreMIDI objc)
 		target_link_options(${target} PRIVATE -Wl,-sdk_version,10.5)
 		foreach (width IN ITEMS 320 640)
 			add_test(NAME iigs_${test}_${width}_i386 COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}> ${width})
@@ -735,6 +736,17 @@ if (TARGET iigs_guest)
 	add_test(NAME iigs_launcher_i386 COMMAND python3 -I "${CMAKE_SOURCE_DIR}/tests/iigs/check_launcher.py"
 		${DARLING_TEST_RUNNER} $<TARGET_FILE:LaunchIIgsApp>)
 	set_tests_properties(iigs_launcher_i386 PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
+	# open and the applications of the Apple IIgs; needs a display
+	add_test(NAME iigs_open COMMAND python3 -I "${CMAKE_SOURCE_DIR}/tests/iigs/check_open.py" ${DARLING_TEST_RUNNER} $<TARGET_FILE:open>)
+	set_tests_properties(iigs_open PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
+	# Starting them by their path; needs a display
+	foreach (arch IN ITEMS i386 x86_64)
+		add_darling_executable(iigs_exec_guest_${arch} ARCHS ${arch} SOURCES "${CMAKE_SOURCE_DIR}/tests/iigs/exec_guest.c")
+		target_link_libraries(iigs_exec_guest_${arch} CoreServices CoreFoundation)
+		add_test(NAME iigs_exec_${arch} COMMAND python3 -I "${CMAKE_SOURCE_DIR}/tests/iigs/check_exec.py" $<TARGET_FILE:iigs_exec_guest_${arch}>
+			"${CMAKE_SOURCE_DIR}/tests/iigs/file_types.tsv" ${DARLING_TEST_RUNNER})
+		set_tests_properties(iigs_exec_${arch} PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
+	endforeach ()
 endif()
 
 # libsystem_kernel: <file>/..namedfork/rsrc, also of files on a mounted MFS image
@@ -8746,6 +8758,8 @@ darling_guest_test(avfaudio_unit_nodes LIBRARIES Foundation AVFAudio CoreAudio)
 
 # LaunchServices: the single-file applications of the classic system and their documents
 darling_guest_test(launchservices_classic_documents ARC ARCHS x86_64 LIBRARIES CoreServices)
+# and those of the Apple IIgs
+darling_guest_test(launchservices_iigs_applications ARC ARCHS x86_64 LIBRARIES CoreServices)
 
 # the CPU counts in the commpage are those of the sysctls
 darling_guest_test(commpage_cpu_count ARCHS x86_64 i386 arm64)

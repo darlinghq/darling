@@ -509,6 +509,7 @@ static void drop(struct iigs_managers *managers, struct iigs_window *window)
 	if (window->address) {
 		uint8_t handles[8];
 		iigs_controls_kill(managers, window->address);
+		iigs_dialog_gone(managers, window->address);
 		iigs_guest_read(managers->memory, window->address + PORT_CLIP, handles, 8);
 		iigs_mm_dispose(managers->mm, iigs_read(handles, 4));
 		iigs_mm_dispose(managers->mm, iigs_read(handles + 4, 4));
@@ -625,6 +626,19 @@ static uint16_t make_window(struct iigs_invocation *call, struct iigs_managers *
 		ShowWindow(window->window);
 	call->value = window->address;
 	return settle(call);
+}
+
+uint16_t iigs_window_new(struct iigs_invocation *call, struct iigs_managers *managers, uint8_t list[LIST_SIZE], uint32_t *address)
+{
+	uint32_t value = call->value;
+	*address = 0;
+	if (!managers->windows.started)
+		return NO_MEMORY;
+	uint16_t error = make_window(call, managers, list, 0);
+	if (!error)
+		*address = call->value;
+	call->value = value;
+	return error;
 }
 
 static uint16_t new_window(struct iigs_invocation *call)
@@ -1414,6 +1428,7 @@ static const iigs_handler handlers[] = {
 	[0x43] = set_pair, [0x44] = get_value, [0x45] = set_pair, [0x46] = get_value, [0x47] = set_pair, [0x48] = get_value,
 	[0x49] = set_value, [0x4a] = get_value, [0x4b] = set_value, [0x4c] = get_value, [0x4d] = draw_calls, [0x4f] = draw_calls,
 	[0x50] = draw_calls, [0x51] = draw_calls, [0x52] = get_value, [0x53] = iigs_drag_rect_call, [0x55] = draw_calls, [0x56] = get_value,
-	[0x57] = set_pair, [0x5c] = place, [0x5f] = iigs_task_master, [0x61] = new_window2, [0x6b] = disk_insert, [0x6c] = updates,
+	[0x57] = set_pair, [0x59] = iigs_alert_window, [0x5c] = place, [0x5f] = iigs_task_master, [0x60] = iigs_alert_window,
+	[0x61] = new_window2, [0x62] = iigs_alert_window, [0x6b] = disk_insert, [0x6c] = updates,
 };
 const struct iigs_handler_table iigs_window_handlers = IIGS_HANDLER_TABLE(handlers);

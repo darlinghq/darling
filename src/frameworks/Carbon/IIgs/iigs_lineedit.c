@@ -305,6 +305,30 @@ void iigs_line_set_text(struct iigs_managers *managers, uint32_t handle, const u
 	iigs_write(record + EDIT_END, 2, now);
 }
 
+void iigs_line_text(struct iigs_managers *managers, uint32_t handle, uint8_t string[256])
+{
+	struct iigs_line *line = line_at(managers, handle);
+	const uint8_t *record = line ? record_of(managers, line) : NULL;
+	uint32_t address, size;
+	string[0] = 0;
+	if (!record || !iigs_guest_block(managers->qd, (uint32_t)iigs_read(record + EDIT_TEXT, 4), &address, &size))
+		return;
+	uint32_t length = (uint32_t)iigs_read(record + EDIT_LENGTH, 2);
+	length = length > size ? size : length;
+	string[0] = (uint8_t)(length > 255 ? 255 : length);
+	memcpy(string + 1, managers->memory->ram + address, string[0]);
+}
+
+void iigs_line_place(struct iigs_managers *managers, uint32_t handle, const Rect *rect)
+{
+	struct iigs_line *line = line_at(managers, handle);
+	uint8_t *record = line ? record_of(managers, line) : NULL;
+	if (!record)
+		return;
+	iigs_pack_rect(record + EDIT_DEST, rect);
+	iigs_pack_rect(record + EDIT_VIEW, rect);
+}
+
 /* What needs no drawing */
 static uint16_t field(struct iigs_invocation *call)
 {
