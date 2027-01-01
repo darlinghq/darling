@@ -152,6 +152,16 @@ void vDSP_zvphasD(const DSPDoubleSplitComplex *a, vDSP_Stride ia, double *out, v
 	}
 }
 
+void vDSP_zvmags(const DSPSplitComplex *a, vDSP_Stride ia, float *out, vDSP_Stride iout, vDSP_Length n)
+{
+	for (vDSP_Length i = 0; i < n; ++i)
+	{
+		const vDSP_Stride ai = (vDSP_Stride)i * ia;
+		const float ar = a->realp[ai], aj = a->imagp[ai];
+		out[(vDSP_Stride)i * iout] = ar * ar + aj * aj;
+	}
+}
+
 void vDSP_zvmagsD(const DSPDoubleSplitComplex *a, vDSP_Stride ia, double *out, vDSP_Stride iout, vDSP_Length n)
 {
 	for (vDSP_Length i = 0; i < n; ++i)
