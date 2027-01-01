@@ -13,6 +13,7 @@ if (TARGET swiftSwiftUI AND TARGET JetEngine)
 	add_darling_swift_object(_JetEngine_SwiftUI
 		SOURCES
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Modifiers.swift"
+			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Games.swift"
 		MODULES SwiftUI Foundation
 		SUBDIR_MODULES JetEngine/JetEngine
 		MODULE_SUBDIR JetEngine
