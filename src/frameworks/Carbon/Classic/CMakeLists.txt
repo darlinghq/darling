@@ -464,6 +464,16 @@ target_link_libraries(test_classic_code_resolve PRIVATE classic_mem classic_glue
 add_test(NAME classic_code_resolve COMMAND test_classic_code_resolve)
 set_tests_properties(classic_code_resolve PROPERTIES TIMEOUT 60)
 classic_window_test(code_resolve)
+# The handles that classic_menus.c reads and makes, on the same zone heap and mocks of Darling's Menu Manager.
+add_executable(test_classic_menus_handles ${CLASSIC_TESTS}/check_menus_handles.c ${CLASSIC_TESTS}/toolbox_mocks.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_menus.c)
+target_compile_definitions(test_classic_menus_handles PRIVATE CLASSIC_LATE_BIND _GNU_SOURCE)
+target_compile_options(test_classic_menus_handles PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_link_options(test_classic_menus_handles PRIVATE -pthread)
+target_include_directories(test_classic_menus_handles PRIVATE ${CLASSIC_TESTS})
+target_link_libraries(test_classic_menus_handles PRIVATE classic_mem classic_glue classic_grafport ${CLASSIC_CFM_LIB})
+add_test(NAME classic_menus_handles COMMAND test_classic_menus_handles)
+set_tests_properties(classic_menus_handles PROPERTIES TIMEOUT 120)
+classic_window_test(menus_handles)
 
 # The classic 68k launcher back end (plan task L5, first half).
 # The host adapter that prepares a CFM-68K container over a classic image (plan task C3).
