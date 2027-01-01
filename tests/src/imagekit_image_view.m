@@ -1,4 +1,4 @@
-// CFLAGS: -Isrc/frameworks/Quartz/ImageKit/include -fno-objc-arc -framework Foundation -framework AppKit -framework Quartz -F/System/Library/Frameworks/Quartz.framework/Versions/A/Frameworks -framework ImageKit -lobjc
+// CFLAGS: -Isrc/frameworks/Quartz/ImageKit/include -fno-objc-arc -framework Foundation -framework AppKit -framework Quartz -framework ImageIO -F/System/Library/Frameworks/Quartz.framework/Versions/A/Frameworks -framework ImageKit -lobjc
 // ImageKit's image view: drawing, conversions, scrollers, archiving and IKImageView2.
 // Checks of behaviour that Apple does not document (GUESS) run only in Darling. No check has
 // been run on macOS: those outside GUESS are only expected to hold there. Rectangle
@@ -50,12 +50,13 @@ static int colorAt(IKImageView *view, CGFloat x, CGFloat y)
 		| ([color blueComponent] > 0.6 ? BLUE : 0);
 }
 
+// Darling only: on a hosted Mac the pixels of an IKImageView could not be read back.
 static void checkColors(IKImageView *view)
 {
-	CHECK(colorAt(view, 10, 5) == RED);
-	CHECK(colorAt(view, 30, 5) == GREEN);
-	CHECK(colorAt(view, 10, 15) == BLUE);
-	CHECK(colorAt(view, 30, 15) == (RED | GREEN | BLUE));
+	GUESS(colorAt(view, 10, 5) == RED);
+	GUESS(colorAt(view, 30, 5) == GREEN);
+	GUESS(colorAt(view, 10, 15) == BLUE);
+	GUESS(colorAt(view, 30, 15) == (RED | GREEN | BLUE));
 }
 
 static void testView(CGImageRef image)
@@ -148,6 +149,68 @@ static BOOL isAt(IKImageView *view, NSPoint image, NSPoint expected)
 {
 	NSPoint p = [view convertImagePointToViewPoint: image];
 	return fabs(p.x - expected.x) < 1 && fabs(p.y - expected.y) < 1;
+}
+
+// A TIFF of the given images, all with one EXIF orientation.
+static NSURL *writeTIFF(NSArray *images, int orientation)
+{
+	NSURL *url = [NSURL fileURLWithPath: [NSTemporaryDirectory() stringByAppendingPathComponent:
+		[NSString stringWithFormat: @"imagekit-%d-%d.tiff", getpid(), orientation]]];
+	CGImageDestinationRef destination = CGImageDestinationCreateWithURL((CFURLRef)url,
+		CFSTR("public.tiff"), [images count], NULL);
+	NSDictionary *properties = [NSDictionary dictionaryWithObject:
+		[NSNumber numberWithInt: orientation] forKey: (id)kCGImagePropertyOrientation];
+	for (id image in images)
+		CGImageDestinationAddImage(destination, (CGImageRef)image, (CFDictionaryRef)properties);
+	CHECK(destination != NULL && CGImageDestinationFinalize(destination));
+	if (destination)
+		CFRelease(destination);
+	return url;
+}
+
+// A picture with an EXIF orientation is shown turned, image points stay those of the stored
+// pixels. The positions are those measured with IKImageView on macOS 26.7.3.
+static void testOrientation(CGImageRef image)
+{
+	// Where the image points (0, 0), (40, 0) and (0, 20) are seen from the middle of the view.
+	static const signed char seen[8][6] = {
+		{-20, -10, 20, -10, -20, 10}, {20, -10, -20, -10, 20, 10},
+		{20, 10, -20, 10, 20, -10}, {-20, 10, 20, 10, -20, -10},
+		{10, 20, 10, -20, -10, 20}, {-10, 20, -10, -20, 10, 20},
+		{-10, -20, -10, 20, 10, -20}, {10, -20, 10, 20, -10, -20}
+	};
+	for (int o = 1; o <= 8; o++) {
+		int before = failures;
+		BOOL turned = o >= 5;
+		NSSize shown = turned ? NSMakeSize(20, 40) : NSMakeSize(40, 20);
+		IKImageView *view = [[IKImageView alloc] initWithFrame: NSMakeRect(0, 0, 200, 200)];
+		[view setAutoresizes: NO];
+		NSURL *url = writeTIFF([NSArray arrayWithObject: (id)image], o);
+		[view setImageWithURL: url];
+		[[NSFileManager defaultManager] removeItemAtURL: url error: NULL];
+		CHECK(NSEqualSizes([view imageSize], shown));
+		CHECK(near([view rotationAngle], 0));
+		CHECK([view image] != NULL && CGImageGetWidth([view image]) == 40);
+		[view setImageZoomFactor: 2 centerPoint: NSMakePoint(20, 10)];
+		const signed char *s = seen[o - 1];
+		CHECK(isAt(view, NSMakePoint(0, 0), NSMakePoint(100 + 2 * s[0], 100 + 2 * s[1])));
+		CHECK(isAt(view, NSMakePoint(40, 0), NSMakePoint(100 + 2 * s[2], 100 + 2 * s[3])));
+		CHECK(isAt(view, NSMakePoint(0, 20), NSMakePoint(100 + 2 * s[4], 100 + 2 * s[5])));
+		NSPoint back = [view convertViewPointToImagePoint:
+			[view convertImagePointToViewPoint: NSMakePoint(10, 5)]];
+		CHECK(near(back.x, 10) && near(back.y, 5));
+		checkColors(view);
+		[view setFrameSize: NSMakeSize(200, 100)];
+		[view zoomImageToFit: nil];
+		GUESS(near([view zoomFactor], turned ? 2.5 : 5));
+		// The same for an image given with its properties.
+		[view setImage: image imageProperties: [NSDictionary dictionaryWithObject:
+			[NSNumber numberWithInt: o] forKey: (id)kCGImagePropertyOrientation]];
+		CHECK(NSEqualSizes([view imageSize], shown));
+		[view release];
+		if (failures != before)
+			printf("FAIL: orientation %d\n", o);
+	}
 }
 
 @interface Observer : NSObject {
@@ -399,6 +462,17 @@ static void testPreview(CGImageRef image)
 	[loose release];
 	[[NSFileManager defaultManager] removeItemAtPath: path error: NULL];
 
+	NSURL *turned = writeTIFF([NSArray arrayWithObject: (id)image], 6);
+	IKImageView2 *tall = [[IKImageView2 alloc] initWithFrame: NSMakeRect(0, 0, 200, 100)];
+	[tall setImageURL: turned imageAtIndex: 0 withDisplayProperties: nil];
+	CHECK(near([tall zoomFactor], 2.5) && NSEqualRects([tall imageRectInView], NSMakeRect(75, 0, 50, 100)));
+	// The centre counts stored pixels: (30, 10) would be outside the picture as it is shown.
+	[tall setImageURL: turned imageAtIndex: 0 withDisplayProperties: [NSDictionary dictionaryWithObjectsAndKeys:
+		twenty, kIKInitialZoomFactor, [NSValue valueWithPoint: NSMakePoint(30, 10)], kIKInitialCenter, nil]];
+	CHECK(isAt((IKImageView *)tall, NSMakePoint(30, 10), NSMakePoint(100, 50)));
+	[[NSFileManager defaultManager] removeItemAtURL: turned error: NULL];
+	[tall release];
+
 	CHECK(near([view zoomToFitScaleFactor], 5) && near([view zoomFactor], 20));
 	NSRect shown = [view convertImageRectToViewRect: NSMakeRect(0, 0, 40, 20)];
 	CHECK(NSEqualRects([view imageRectInView], shown));
@@ -457,6 +531,7 @@ int main(void)
 		testView(image);
 		testScrolled(image);
 		testDetails(image);
+		testOrientation(image);
 #if __has_include(<ImageKit/IKImageViewAPI.h>)
 		testView2(image);
 		testPreview(image);

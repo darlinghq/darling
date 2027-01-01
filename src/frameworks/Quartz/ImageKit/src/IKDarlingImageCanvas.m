@@ -81,10 +81,29 @@ static const CGFloat IKDarlingMaximumZoom = 100;
     return CGRectMake(0, 0, CGImageGetWidth(_image), CGImageGetHeight(_image));
 }
 
+// From the stored pixels to the picture as the EXIF orientation in its properties says to show it.
+// Image coordinates stay those of the stored pixels, as in IKImageView on macOS 26.7.3.
+- (CGAffineTransform)orientation
+{
+    static const signed char m[8][4] = {
+        {1, 0, 0, 1}, {-1, 0, 0, 1}, {-1, 0, 0, -1}, {1, 0, 0, -1},
+        {0, -1, -1, 0}, {0, -1, 1, 0}, {0, 1, 1, 0}, {0, 1, -1, 0}
+    };
+    NSInteger value = [[_imageProperties objectForKey: (id)kCGImagePropertyOrientation] integerValue];
+    const signed char *o = m[value >= 1 && value <= 8 ? value - 1 : 0];
+    return CGAffineTransformMake(o[0], o[1], o[2], o[3], 0, 0);
+}
+
+- (NSSize)pixelSize
+{
+    return _image ? NSSizeFromCGSize([self imageBounds].size) : NSZeroSize;
+}
+
 // The size of a rectangle of the image once scaled and rotated.
 - (NSSize)extentOfSize:(NSSize)size zoom:(CGFloat)zoom
 {
-    CGAffineTransform t = CGAffineTransformRotate(CGAffineTransformMakeScale(zoom, zoom), _angle);
+    CGAffineTransform t = CGAffineTransformConcat([self orientation],
+        CGAffineTransformRotate(CGAffineTransformMakeScale(zoom, zoom), _angle));
     CGRect r = CGRectApplyAffineTransform(CGRectMake(0, 0, size.width, size.height), t);
     // Not rounded up: a fitted image must not get larger than a view of fractional size.
     // Rounding noise of quarter turns must not produce a scroller either.
@@ -99,6 +118,7 @@ static const CGFloat IKDarlingMaximumZoom = 100;
     t = CGAffineTransformScale(t, _zoom, _zoom);
     t = CGAffineTransformRotate(t, _angle);
     t = CGAffineTransformScale(t, _flipHorizontal ? -1 : 1, _flipVertical ? -1 : 1);
+    t = CGAffineTransformConcat([self orientation], t);
     return CGAffineTransformTranslate(t, -image.size.width / 2, -image.size.height / 2);
 }
 
@@ -109,7 +129,7 @@ static const CGFloat IKDarlingMaximumZoom = 100;
     if (![_scroll autohidesScrollers])
         available = [[_scroll contentView] frame].size;
     NSSize extent = CGRectApplyAffineTransform(CGRectMake(0, 0, size.width, size.height),
-        CGAffineTransformMakeRotation(_angle)).size;
+        CGAffineTransformConcat([self orientation], CGAffineTransformMakeRotation(_angle))).size;
     if (available.width <= 0 || available.height <= 0 || extent.width <= 0 || extent.height <= 0)
         return 0;
     return MIN(available.width / extent.width, available.height / extent.height);
@@ -177,7 +197,7 @@ static const CGFloat IKDarlingMaximumZoom = 100;
     [self centerCanvasPoint: NSMakePoint(NSMidX([self bounds]), NSMidY([self bounds]))];
 }
 
-// GUESS: a URL that cannot be read leaves the view as it is. No EXIF orientation is applied.
+// GUESS: a URL that cannot be read leaves the view as it is.
 - (void)setImageWithURL:(NSURL *)url
 {
     [self setImageWithURL: url index: 0];
@@ -205,7 +225,9 @@ static const CGFloat IKDarlingMaximumZoom = 100;
 
 - (NSSize)imageSize
 {
-    return _image ? NSSizeFromCGSize([self imageBounds].size) : NSZeroSize;
+    NSSize size = [self pixelSize];
+    // A quarter turn swaps the sides.
+    return [self orientation].b ? NSMakeSize(size.height, size.width) : size;
 }
 
 - (NSDictionary *)imageProperties { return _imageProperties; }

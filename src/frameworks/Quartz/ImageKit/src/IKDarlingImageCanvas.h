@@ -23,7 +23,7 @@
 // state of the documented IKImageView API and draws the image with Core Graphics.
 //
 // Apple's documentation gives the names and signatures. Everything else here is a GUESS:
-// image coordinates are pixels with the origin at the lower left, a zoom factor is view
+// image coordinates are stored pixels with the origin at the lower left, a zoom factor is view
 // points per pixel, angles are radians (counter-clockwise), flips apply to the image
 // before its rotation, and centerPoint: names an image point to keep in place. The rectangle
 // conversions give the bounding box, which at an oblique angle is larger than the rectangle.
@@ -55,7 +55,10 @@
 // NO, and nothing changes, if the file has no such image.
 - (BOOL)setImageWithURL:(NSURL *)url index:(NSUInteger)index;
 - (CGImageRef)image;
+// As shown: the sides are swapped by an EXIF orientation with a quarter turn.
 - (NSSize)imageSize;
+// Of the stored pixels, which image coordinates count.
+- (NSSize)pixelSize;
 - (NSDictionary *)imageProperties;
 - (CGFloat)zoomFactor;
 // Both do nothing with a nil center.

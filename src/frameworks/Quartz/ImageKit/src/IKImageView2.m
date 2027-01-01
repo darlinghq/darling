@@ -72,7 +72,7 @@
     if (sticky && (fit ? [sticky boolValue] || !NSIsEmptyRect([self bounds]) : ![sticky boolValue]))
         [self ik_setSticky: [sticky boolValue]];
     NSValue *center = [properties objectForKey: kIKInitialCenter];
-    NSSize size = [self imageSize];
+    NSSize size = [_canvas pixelSize];
     // Preview sends a huge point when it has no center.
     if (center && !_canvas->_fits && NSPointInRect([center pointValue], NSMakeRect(0, 0, size.width, size.height)))
         [self ik_centerImagePoint: [center pointValue]];
@@ -84,7 +84,7 @@
 
 - (NSRect)imageRectInView
 {
-    NSSize size = [self imageSize];
+    NSSize size = [_canvas pixelSize];
     return [self image] ? [self convertImageRectToViewRect: NSMakeRect(0, 0, size.width, size.height)]
         : NSZeroRect;
 }
