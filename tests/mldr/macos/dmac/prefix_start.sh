@@ -41,7 +41,7 @@ fail() { echo "FAIL: $1"; bad=1; }
 XENV=(); GOERR="$S/err"
 go() {
 	rm -f "$S/argv" "$S/env"
-	env -i HOME="$H" PATH=/usr/bin:/bin STUB_DIR="$S" ${XENV[@]+"${XENV[@]}"} perl -e 'alarm 20; exec @ARGV' "$DMAC" run --engines "$E" "$@" > "$S/out" 2> "$GOERR"; rc=$?
+	env -i HOME="$H" PATH=/usr/bin:/bin STUB_DIR="$S" ${XENV[@]+"${XENV[@]}"} perl -e 'alarm 20; exec @ARGV' "${GODMAC:-$DMAC}" run --engines "$E" "$@" > "$S/out" 2> "$GOERR"; rc=$?
 }
 # neg NAME CODE MSG ARGS...: a refusal: the status, and a message with the prefix dmac: that names MSG. ENGINES_DIR is the engine dir
 # (PROCLIMIT caps the user's processes, so that a fork fails; the default is one with no engine, so that a refusal that failed to happen stops at the engine check, status 67, before anything is written)
@@ -59,7 +59,7 @@ started() {
 	[ -f "$S/argv" ] && got="$(sed '1s|.*/||' "$S/argv" | paste -sd'|' -)"
 	if [ "$rc" = 0 ] && [ "$got" = "$want" ]; then ok "$name"; else fail "$name (rc=$rc, argv '$got' want '$want'): $(cat "$GOERR")"; fi
 }
-fresh() { wipe_dir "$S/$1" && mkdir -p "$S/$1" && echo "$S/$1"; } # an empty folder of its own
+fresh() { wipe_dir "$S/p/$1" && mkdir -p "$S/p/$1" && echo "$S/p/$1"; } # an empty folder of its own
 
 # refusals: each gets the engine-less dir, so none of them can write, whatever the code does
 mkdir -p "$S/users/mex" "$S/users/plain" "$H/inside"; : > "$S/afile"
@@ -149,5 +149,49 @@ fi
 P="$(fresh unready)"
 ENGINES_DIR="$E" PROCLIMIT=1 neg "a prefix that cannot be prepared" 72 "the prefix $P cannot be prepared" --prefix "$P" "$N"
 [ ! -e "$S/argv" ] && ok "no engine starts after status 72" || fail "an engine started after status 72"
+
+# row 7: the four launchd names, plain, with GUEST_ in front and both, are gone from what the engine gets; neighbours stay
+NAMES='LAUNCHD_SOCKET|__LAUNCHD_FD|__USE_SYSTEM_LAUNCHD|SUDO_COMMAND'
+seen() { grep -E "^(GUEST_)*($NAMES)=" "$S/env" | cut -d= -f1 | paste -sd' ' -; }
+envrow() { # NAME ENTRIES...: one start with these entries added; none of the four may arrive, in any form
+	local name="$1"; shift
+	P="$(fresh env)"; XENV=("$@" LAUNCHD_SOCKET_X=1 GUEST_FOO=1 XGUEST_LAUNCHD_SOCKET=1 MARK=kept); go --prefix "$P" "$N"; XENV=()
+	[ "$rc" = 0 ] && [ -z "$(seen)" ] && ok "env scrub $name: the engine sees none of the four names" || fail "env scrub $name: rc $rc, the engine sees: $(seen)"
+	[ "$(grep -cE '^(LAUNCHD_SOCKET_X=1|GUEST_FOO=1|XGUEST_LAUNCHD_SOCKET=1|MARK=kept)$' "$S/env")" = 4 ] && ok "env neighbours $name: look-alikes and other variables still arrive" || fail "env neighbours $name: a neighbour is missing: $(cat "$S/env")"
+}
+envrow plain LAUNCHD_SOCKET=/s __LAUNCHD_FD=3 __USE_SYSTEM_LAUNCHD=1 SUDO_COMMAND=x
+envrow "with GUEST_" GUEST_LAUNCHD_SOCKET=/s GUEST___LAUNCHD_FD=3 GUEST___USE_SYSTEM_LAUNCHD=1 GUEST_SUDO_COMMAND=x
+envrow "with GUEST_GUEST_" GUEST_GUEST_LAUNCHD_SOCKET=/s GUEST_GUEST___LAUNCHD_FD=3 GUEST_GUEST___USE_SYSTEM_LAUNCHD=1 GUEST_GUEST_SUDO_COMMAND=x
+envrow "plain and with GUEST_" LAUNCHD_SOCKET=/s GUEST_LAUNCHD_SOCKET=/t __LAUNCHD_FD=3 GUEST___LAUNCHD_FD=4 __USE_SYSTEM_LAUNCHD=1 GUEST___USE_SYSTEM_LAUNCHD=1 SUDO_COMMAND=x GUEST_SUDO_COMMAND=y
+# the execv must take its environment from `environ`, which a setenv in dmac moves away from the vector main was given: a copy of
+# dmac that sets 300 variables right before the execv, every one of which must arrive together with the entries set outside
+PADSRC="$S/padsrc"; mkdir -p "$PADSRC"; cp "${DMAC_SRC:-$REPO/src/startup/mldr/macos/dmac}"/*.[ch] "$PADSRC/"
+if python3 -I - "$PADSRC/dmac.c" <<'PYEND'
+import sys
+p = sys.argv[1]; s = open(p).read(); a = "const struct launch *l = ctx;\n"
+sys.exit(1) if s.count(a) != 1 else open(p, "w").write(s.replace(a, a + '\tfor (int k = 0; k < 300; k++) { char n[32]; snprintf(n, sizeof n, "DMAC_PAD_%d", k); setenv(n, "x", 1); }\n'))
+PYEND
+then
+	GODMAC="$(DMAC_SRC="$PADSRC" OUT="$S/padbin" "$REPO/src/startup/mldr/macos/dmac/build.sh" | tail -1)"
+	P="$(fresh moved)"; XENV=(LAUNCHD_SOCKET=/s GUEST_SUDO_COMMAND=x MARK=kept MARK2=also); go --prefix "$P" "$N"; XENV=(); GODMAC=
+	[ "$rc" = 0 ] && [ "$(grep -c '^DMAC_PAD_[0-9]*=x$' "$S/env")" = 300 ] && grep -qx MARK=kept "$S/env" && grep -qx MARK2=also "$S/env" && [ -z "$(seen)" ] &&
+		ok "env moved: an environment that setenv moved in dmac arrives whole and scrubbed" || fail "env moved: rc $rc, $(grep -c '^DMAC_PAD_' "$S/env") of 300 pad entries, sees: $(seen)"
+else fail "env moved: the anchor 'const struct launch *l = ctx;' is not in dmac.c once"; fi
+
+# row 2: two first starts at once, released together through a pipe; both reach the engine and the prefix is the same as after one
+race() { # ROUNDS
+	local r w bads=0 P gate="$S/gate"
+	grep -q private/etc/passwd "$S/tree-first" || { fail "race: the reference listing of a first start has no passwd"; return; }
+	for r in $(seq 1 "$1"); do
+		P="$(fresh race)"; rm -f "$gate"; mkfifo "$gate"; mkdir -p "$S/race-a" "$S/race-b"; rm -f "$S"/race-?/argv
+		for w in a b; do
+			( read -r -n1 < "$gate"; exec env -i HOME="$H" PATH=/usr/bin:/bin STUB_DIR="$S/race-$w" perl -e 'alarm 20; exec @ARGV' "$DMAC" run --engines "$E" --prefix "$P" "$N" ) > /dev/null 2> "$S/race-$w/err" &
+		done
+		exec 8> "$gate"; printf xx >&8; wait; exec 8>&-
+		[ -f "$S/race-a/argv" ] && [ -f "$S/race-b/argv" ] && [ "$(tree "$P")" = "$(cat "$S/tree-first")" ] && [ ! -s "$S/race-a/err" ] && [ ! -s "$S/race-b/err" ] || { bads=$((bads + 1)); echo "round $r: $(ls "$S"/race-?/argv 2>&1 | tr '\n' ' ') $(cat "$S"/race-?/err)"; }
+	done
+	[ "$bads" = 0 ] && ok "race: $1 rounds of two first starts at once, both reach the engine, every file is complete, no temporary file is left" || fail "race: $bads of $1 rounds went wrong"
+}
+race 50
 
 exit $bad
