@@ -46,12 +46,7 @@ extern "C" int darling_pwclient_available(void);
 #include "stub.h"
 
 #if HAVE_DARLINGHOST_AUDIO
-// The libdarlinghost backend (darlinghost/) stands in for pulse/. The object map stays defined here.
-std::unordered_map<AudioObjectID, std::unique_ptr<AudioHardwareImpl>>& PAGetObjectMap();
-std::mutex& PAGetObjectMapMutex();
-// Defined by the backend: fills the map once; whether an ID is one of its stream objects.
-void DHInitObjects(std::unordered_map<AudioObjectID, std::unique_ptr<AudioHardwareImpl>>& objects);
-bool DHIsStreamObject(AudioObjectID objID);
+#include "darlinghost/DHBackend.h"
 #endif
 
 // Exposed (declared in AudioHardwareImplPA.h) so AudioHardwareImplPA can add/remove
