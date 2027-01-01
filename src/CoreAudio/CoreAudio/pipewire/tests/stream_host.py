@@ -108,7 +108,7 @@ out = Path(sys.argv[1]).resolve()
 build(out)
 failed = 0
 # 'quick' goes first: rtkit counts a user's requests over 20 s, which the later scenarios use up.
-for scenario in ('quick', 'unlocked', 'stop', 'destroy', 'self-stop', 'resize', 'two', 'gone', 'short', 'locked'):
+for scenario in ('quick', 'unlocked', 'stop', 'destroy', 'self-stop', 'resize', 'two', 'gone', 'short', 'locked', 'two-stops', 'cross-stop'):
     try:
         p = subprocess.run([out / 'stream_host', scenario], capture_output=True, text=True, timeout=20,
             env=dict(os.environ, ASAN_OPTIONS='detect_leaks=0'))

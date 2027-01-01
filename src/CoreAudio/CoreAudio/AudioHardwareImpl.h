@@ -108,7 +108,8 @@ protected:
 	std::map<AudioDeviceIOProcID, IOProc> m_proc;
 	int m_nextProcId = 1;
 	
-	std::map<AudioDeviceIOProcID, std::unique_ptr<AudioHardwareStream>> m_streams;
+	// Shared: a stop that waits for its IOProc holds the stream without holding m_procMutex.
+	std::map<AudioDeviceIOProcID, std::shared_ptr<AudioHardwareStream>> m_streams;
 	uint32_t m_bufferFrames = 1024;
 
 	CFStringRef m_name = CFSTR("unknown"), m_uid = CFSTR("unknown"), m_manufacturer = CFSTR("unknown"), m_modelUid = CFSTR("unknown");

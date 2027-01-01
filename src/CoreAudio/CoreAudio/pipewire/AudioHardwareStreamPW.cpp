@@ -95,12 +95,14 @@ AudioHardwareStreamPW::~AudioHardwareStreamPW()
 void AudioHardwareStreamPW::stop()
 {
 	// The pump looks at this at least every kIdleWaitMilliseconds.
-	m_running.store(false, std::memory_order_relaxed);
+	quit();
 	if (m_stream)
 		darling_pw_stream_set_active(m_stream, 0);
-	// An IOProc may stop its own stream. Joining the current thread would
-	// deadlock; the device defers deletion of such a stream to another queue.
-	if (m_thread.joinable() && m_thread.get_id() != std::this_thread::get_id())
+	// From an IOProc the device defers deletion of the stream to another thread.
+	if (onPumpThread())
+		return;
+	std::lock_guard<std::mutex> lock(m_joinMutex);
+	if (m_thread.joinable())
 		m_thread.join();
 }
 
@@ -208,8 +210,16 @@ AudioHardwareStreamPW::Timestamps AudioHardwareStreamPW::timestamps(uint64_t fra
 	return result;
 }
 
+static thread_local bool s_pumpThread = false;
+
+bool AudioHardwareStreamPW::onPumpThread()
+{
+	return s_pumpThread;
+}
+
 void AudioHardwareStreamPW::pump()
 {
+	s_pumpThread = true;
 	// The IOProc runs here, and the sound breaks when it waits for a processor.
 	darling_pw_stream_raise_thread(m_stream);
 	while (m_running.load(std::memory_order_relaxed))

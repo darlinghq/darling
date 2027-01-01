@@ -37,7 +37,13 @@ public:
 	// Starts the pump thread. Not done by the constructor: the thread calls
 	// processBuffer(), which only the finished object of the derived class has.
 	void start();
+	// Ends the callbacks. On a thread that serves no stream it waits until the callback has returned and none follows;
+	// on one that does (a call from an IOProc) it does not wait, which two IOProcs stopping each other could not.
 	void stop() override;
+	// No further callback is started. Does not wait and takes no lock of PipeWire.
+	void quit() { m_running.store(false, std::memory_order_relaxed); }
+	bool running() const { return m_running.load(std::memory_order_relaxed); }
+	static bool onPumpThread();
 	bool valid() const { return m_stream != nullptr; }
 
 protected:
@@ -59,7 +65,6 @@ protected:
 	uint32_t blockFrames() const;
 	uint32_t frameBytes() const { return m_frameBytes; }
 	uint32_t channels() const { return m_channels; }
-	bool running() const { return m_running.load(std::memory_order_relaxed); }
 	uint64_t frameCount() const { return m_frames.load(std::memory_order_relaxed); }
 	// Returns the frame number that the block starts at.
 	uint64_t advanceFrames(uint32_t frames)
@@ -98,6 +103,7 @@ protected:
 	std::vector<uint8_t> m_scratch;
 
 	std::thread m_thread;
+	std::mutex m_joinMutex; // two threads may stop the same stream
 };
 
 #endif /* AUDIOHARDWARESTREAMPW_H */
