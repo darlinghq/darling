@@ -31,6 +31,8 @@ for s in "" dup2 close own_fd host_fd dup fcntl pipe shares_stdio; do passes "$D
 plain "$MLDR/guest_sys.c" "$D/h"
 for c in "${HANG[@]}"; do passes "$D/h" hang $c; done
 passes "$D/h" table
+passes "$D/h" mmap
+grep "^mmap against" "$D/out"
 [ "${MUT:-1}" = 1 ] || exit 0
 
 # name|function: every fd_lock and fd_unlock in it is removed, and the storm of that name must report the race
@@ -56,7 +58,7 @@ PY
 	echo "  caught 5/5 (rc=66): $name"
 done
 
-# name|row|status|text|old|new: one edit of guest_sys.c each, for the hang and table rows
+# name|row|status|text|old|new: one edit of guest_sys.c each, for the hang, table and mmap rows
 hang_mutant() {
 	python3 -I - "$MLDR/guest_sys.c" "$D/m.c" "$5" "$6" <<'PY'
 import sys
@@ -84,4 +86,8 @@ hang_mutant "no dup2 when no copy can be made" "table" 1 "dup2 with a full table
 hang_mutant "mark kept after a failed dup2" "table" 3 "hang: a call that must not wait did" $'\t\tfd_done(to);\n' $'\t\tif (!err) fd_done(to);\n'
 hang_mutant "source mark kept" "table" 3 "hang: a call that must not wait did" $'\t\tif (mark_from) fd_done(from);\n' ''
 hang_mutant "source never marked" "table" 1 "the source of a dup2 with a full table is not marked" 'mark_from = copy < 0 && from >= 3;' 'mark_from = false;'
+hang_mutant "mmap by number, not by its copy" "mmap" 1 "the stdin file was mapped shared" 'flags, copy, alias, off, ret);' 'flags, copy < 0 ? -1 : hfd, alias, off, ret);'
+hang_mutant "mmap copy left open" "mmap" 1 "an mmap left a descriptor open" $'\tif (copy >= 0) close(copy); /* the mapping keeps the file */\n' ''
+hang_mutant "mmap with no descriptor free goes on" "mmap" 1 "mmap with no descriptor free" $'\tif (!(flags & GS_MAP_ANON) && hfd < 0) return ENOMEM;\n' $'\tif (!(flags & GS_MAP_ANON) && hfd < 0) return EMFILE;\n'
+hang_mutant "mmap does not wait out a dup2" "mmap" 1 "an mmap during a dup2 failed" $'\t\t\tfd_wait_free((uint64_t)hfd);\n' $'\t\t\tbreak;\n'
 echo "guest_sys_mt: ok ($HOST_ARCH)"

@@ -64,7 +64,7 @@ M = [
  ("harness: munmap without win_free", "gsys", "\t\twin_free(addr, rlen, GS_OWNER_DYING);\n", ""),
  ("harness: main image not reserved", "host", "(e = guest_sys_win_reserve(&g_gs, img.segs[i].vmaddr, img.segs[i].vmsize)) != 0", "(e = 0) != 0"),
  ("harness: vm_alloc without win_reserve", "gsys", "r >= 0 && win_reserve(req, rlen, WIN_OWNER_GUEST) != 0) r = GMEM_ENOMEM;", "r >= 0 && 0) r = GMEM_ENOMEM;"),
- ("harness: mmap of an fd the guest did not open", "gsys", "(hfd = guest_sys_host_fd(gs, (uint64_t)(uint32_t)fd, 0)) < 0", "(hfd = (int)fd) < 0"),
+ ("harness: mmap of an fd the guest did not open", "gsys", "(hfd = host_fd(gs, (uint64_t)(uint32_t)fd, 0)) >= 0", "(hfd = (int)fd) >= 0"),
  ("harness: window check dropped", "gsys", "return g < gs->win_size && len <= gs->win_size - g;", "return true;"),
  ("harness: mprotect length not rounded", "host", "\t\tuint64_t plen = ((uint64_t)a1 + GMEM_PAGE - 1) & ~(GMEM_PAGE - 1);\n\t\tif ((a2 & ~7u)", "\t\tuint64_t plen = a1;\n\t\tif ((a2 & ~7u)"),
  ("harness: --alarm accepts 0", "host", "|| v == 0 || v > 3600", "|| v > 3600"),

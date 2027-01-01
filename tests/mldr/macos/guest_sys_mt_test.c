@@ -11,7 +11,9 @@
  * guest_sys_mt_test table, built the same way: what dup2 onto an open descriptor leaves behind, when it works, when it
  * fails and when no descriptor is free, and what it marks busy then.
  * The build without ThreadSanitizer names guest_sys.c or a mutant of it in GUEST_SYS_SRC and includes it, so that the
- * table row can look at the busy marks. */
+ * table row can look at the busy marks.
+ * guest_sys_mt_test mmap: no mmap leaves a descriptor behind, and one thread maps a number shared while another puts the
+ * stdin file and an ordinary one on it in turn. */
 #ifdef GUEST_SYS_SRC
 #include GUEST_SYS_SRC
 #else
@@ -37,9 +39,28 @@
 #define ROUNDS 300
 #define TARGET 100 /* THREADS/2 targets from here */
 
-/* the fd calls map nothing */
-long gmem_map(uint64_t addr, uint64_t len, unsigned prot, unsigned flags, long fd, long off) { (void)addr, (void)len, (void)prot, (void)flags, (void)fd, (void)off; abort(); }
-long gmem_unmap(uint64_t addr, uint64_t len) { (void)addr, (void)len; abort(); }
+/* Only the mmap row maps, and into nothing: gmem_map counts the shared maps that got the file behind stdin. A shared map
+ * first lets the swapping thread finish another dup2, the worst moment for a descriptor looked at by number. */
+static int g_mapping;
+static long g_map_error;
+static ino_t g_stdin_ino;
+static unsigned long g_hits;
+static _Atomic unsigned long g_swaps;
+static _Atomic int g_swapping;
+long gmem_map(uint64_t addr, uint64_t len, unsigned prot, unsigned flags, long fd, long off)
+{
+	struct stat st;
+	(void)len, (void)prot, (void)off;
+	if (!g_mapping) abort();
+	if (g_map_error) return g_map_error;
+	if (flags & GMEM_MAP_SHARED && atomic_load(&g_swapping)) {
+		const unsigned long seen = atomic_load(&g_swaps);
+		while (atomic_load(&g_swaps) == seen) sched_yield();
+		if (!fstat((int)fd, &st) && st.st_ino == g_stdin_ino) g_hits++;
+	}
+	return (long)addr;
+}
+long gmem_unmap(uint64_t addr, uint64_t len) { (void)addr, (void)len; if (!g_mapping) abort(); return 0; }
 long gmem_check(uint64_t addr, uint64_t len, unsigned access) { (void)addr, (void)len, (void)access; abort(); }
 long gmem_pin(uint64_t addr, uint64_t len, unsigned access) { (void)addr, (void)len, (void)access; abort(); }
 void gmem_unpin(uint64_t addr, uint64_t len) { (void)addr, (void)len; abort(); }
@@ -303,6 +324,113 @@ static int table(void)
 	return 0;
 }
 
+#define TRIES 20000
+#define AT 0x10000000ull
+
+static int map(uint64_t fd, uint64_t flags, int64_t off)
+{
+	uint64_t at;
+	return guest_sys_mmap(&gs, AT, GMEM_PAGE * 4, 3, flags, (int32_t)fd, off, &at);
+}
+
+static uint64_t g_alias, g_plain, g_swapped;
+
+static void *swapper(void *arg)
+{
+	uint64_t out;
+	(void)arg;
+	while (atomic_load(&g_swapping)) {
+		CHECK(!guest_sys_dup2(&gs, g_alias, g_swapped, &out), "swap");
+		atomic_fetch_add(&g_swaps, 1);
+		CHECK(!guest_sys_dup2(&gs, g_plain, g_swapped, &out), "swap");
+		atomic_fetch_add(&g_swaps, 1);
+		usleep(20); /* let the mapper find the ordinary file often enough */
+	}
+	return 0;
+}
+
+static int temp_file(char *path, size_t cap, int flags)
+{
+	const char *dir = getenv("TMPDIR");
+	snprintf(path, cap, "%s/gsmt-map.XXXXXX", dir ? dir : "/tmp");
+	const int made = mkstemp(path);
+	CHECK(made >= 0 && !ftruncate(made, GMEM_HOST_PAGE), "temporary file");
+	close(made);
+	const int fd = open(path, flags);
+	CHECK(fd >= 0, "temporary file");
+	return fd;
+}
+
+static int maps(void)
+{
+	char in_path[1024], path[1024];
+	uint64_t wo, nul, out, c;
+	struct stat st;
+	signal(SIGALRM, on_alarm);
+	alarm(60);
+	g_mapping = 1;
+	gs.use_gmem = true, gs.allow_shared_fixed = true, gs.win_size = 1ull << 32;
+	CHECK(!guest_sys_win_init(&gs, AT, AT + 64 * GMEM_HOST_PAGE), "window");
+	const int in = temp_file(in_path, sizeof in_path, O_RDWR);
+	CHECK(!fstat(in, &st) && dup2(in, 0) == 0, "stdin");
+	g_stdin_ino = st.st_ino;
+	close(in);
+	CHECK(!guest_sys_dup(&gs, 0, &g_alias), "dup stdin");
+	close(temp_file(path, sizeof path, O_RDWR));
+	CHECK(!guest_sys_open(&gs, path, O_RDWR, 0, &g_plain) && !guest_sys_open(&gs, path, O_WRONLY, 0, &wo), "open");
+	CHECK(!guest_sys_open(&gs, "/dev/null", O_RDWR, 0, &nul) && !guest_sys_dup(&gs, g_plain, &g_swapped), "open");
+
+	/* every way out of an mmap of a descriptor */
+	const uint64_t priv = GS_MAP_PRIVATE, shared = GS_MAP_SHARED, fixed = GS_MAP_PRIVATE | GS_MAP_FIXED;
+	const struct { uint64_t fd, flags; int64_t off; long gmem; int want; } way[] = {
+		{g_plain, priv, 0, 0, 0}, {g_plain, fixed, 0, 0, 0}, {g_plain, priv, 1, 0, EINVAL}, {nul, priv, 0, 0, ENODEV},
+		{wo, priv, 0, 0, EACCES}, {g_alias, shared, 0, 0, EACCES}, {g_plain, priv, 0, -ENOMEM, ENOMEM},
+		{g_plain, fixed, 0, -ENOMEM, ENOMEM},
+	};
+	const unsigned before = open_fds();
+	for (unsigned i = 0; i < sizeof way / sizeof *way; i++) {
+		g_map_error = way[i].gmem;
+		CHECK(map(way[i].fd, way[i].flags, way[i].off) == way[i].want, "an mmap ended differently");
+		CHECK(open_fds() == before, "an mmap left a descriptor open");
+	}
+	g_map_error = 0;
+	CHECK(guest_sys_mmap(&gs, AT + 1, GMEM_PAGE, 3, fixed, (int32_t)g_plain, 0, &out) == EINVAL, "unaligned");
+	CHECK(guest_sys_mmap(&gs, gs.win_size, GMEM_PAGE, 3, fixed, (int32_t)g_plain, 0, &out) == ENOMEM, "outside");
+	CHECK(guest_sys_mmap(&gs, 0, 128 * GMEM_HOST_PAGE, 3, priv, (int32_t)g_plain, 0, &out) == ENOMEM, "window full");
+	CHECK(open_fds() == before, "an mmap left a descriptor open");
+	struct rlimit normal;
+	CHECK(!getrlimit(RLIMIT_NOFILE, &normal), "getrlimit");
+	limit(64);
+	while (!guest_sys_open(&gs, "/dev/null", O_RDONLY, 0, &c)) {}
+	const unsigned full = open_fds();
+	CHECK(map(g_plain, priv, 0) == ENOMEM && map(g_plain, priv, 1) == EINVAL, "mmap with no descriptor free");
+	CHECK(open_fds() == full, "an mmap left a descriptor open");
+	for (uint64_t fd = nul + 2; fd < 64; fd++) (void)guest_sys_close(&gs, fd);
+	limit(normal.rlim_cur);
+
+	pthread_t t;
+	unsigned long mapped = 0, refused = 0, other = 0;
+	atomic_store(&g_swapping, 1);
+	CHECK(!pthread_create(&t, 0, swapper, 0), "thread");
+	for (int i = 0; i < TRIES; i++) {
+		alarm(60);
+		const int err = map(g_swapped, GS_MAP_SHARED | GS_MAP_FIXED, 0);
+		if (!err) mapped++;
+		else if (err == EACCES) refused++;
+		else other++;
+	}
+	atomic_store(&g_swapping, 0);
+	pthread_join(t, 0);
+	unlink(in_path);
+	unlink(path);
+	printf("mmap against dup2: tries=%d hits=%lu mapped=%lu refused=%lu other=%lu\n", TRIES, g_hits, mapped, refused, other);
+	CHECK(!g_hits, "the stdin file was mapped shared");
+	CHECK(!other, "an mmap during a dup2 failed");
+	CHECK(mapped && refused, "the swap did not show both files");
+	printf("ok guest_sys_mt mmap\n");
+	return 0;
+}
+
 static void *worker(void *arg)
 {
 	const uint64_t to = TARGET + (uintptr_t)arg % (THREADS / 2);
@@ -330,6 +458,7 @@ int main(int argc, char **argv)
 	alarm(120);
 	if (argc == 4 && !strcmp(argv[1], "hang")) return hang(argv[2], argv[3]);
 	if (argc == 2 && !strcmp(argv[1], "table")) return table();
+	if (argc == 2 && !strcmp(argv[1], "mmap")) return maps();
 	if (argc > 1) {
 		g_storm = argv[1];
 		return storm();

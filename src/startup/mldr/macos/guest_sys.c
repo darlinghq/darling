@@ -205,6 +205,14 @@ int guest_sys_dup(struct guest_sys *gs, uint64_t fd_arg, uint64_t *ret)
 	return r;
 }
 
+/* A second descriptor of the file behind fd, above the guest's table where the descriptor limit allows it; -1 with none
+ * free. Closing it drops the process's record locks on that file: none exist while fcntl_check refuses F_SETLK. */
+static int private_copy(int fd)
+{
+	const int copy = fcntl(fd, F_DUPFD_CLOEXEC, (int)sizeof ((struct guest_sys *)0)->fds);
+	return copy >= 0 ? copy : fcntl(fd, F_DUPFD_CLOEXEC, 3);
+}
+
 int guest_sys_dup2(struct guest_sys *gs, uint64_t old_arg, uint64_t new_arg, uint64_t *ret)
 {
 	uint64_t from = (uint32_t)old_arg, to = (uint32_t)new_arg;
@@ -223,8 +231,7 @@ again:
 	} else if (from != to) {
 		/* A private copy of the source, so that only the target is held while dup2 waits: a close of the source, or a
 		 * dup2 the other way round, goes on. It keeps that file open as long. */
-		int copy = fcntl(fd, F_DUPFD_CLOEXEC, (int)sizeof gs->fds);
-		if (copy < 0) copy = fcntl(fd, F_DUPFD_CLOEXEC, 3); /* the descriptor limit is no higher than the table */
+		const int copy = private_copy(fd);
 		/* With no number free for a copy the source is marked too, both marks in one step, and a close of it waits.
 		 * stdio cannot be closed or replaced by the guest. */
 		const bool mark_from = copy < 0 && from >= 3;
@@ -333,21 +340,12 @@ void guest_sys_invalidate(const struct guest_sys *gs, uint64_t addr, uint64_t le
 	if (gs->invalidate && len) gs->invalidate(addr, len);
 }
 
-int guest_sys_mmap(struct guest_sys *gs, uint64_t addr, uint64_t len, uint64_t prot, uint64_t flags, int32_t fd, int64_t off, uint64_t *ret)
+/* The part of guest_sys_mmap after the descriptor is chosen: hfd is the copy it took, or -1. */
+static int map_fd(struct guest_sys *gs, uint64_t addr, uint64_t rlen, uint64_t unit, bool shared, uint64_t prot, uint64_t flags, int hfd, bool alias, int64_t off, uint64_t *ret)
 {
-	const uint64_t kinds = GS_MAP_SHARED | GS_MAP_PRIVATE;
-	if (!gs->use_gmem || len == 0 || (prot & ~7ull) || (flags & ~(kinds | GS_MAP_FIXED | GS_MAP_ANON)) || __builtin_popcountll(flags & kinds) != 1)
-		return EINVAL;
-	if (!gs->allow_shared_fixed && ((flags & GS_MAP_SHARED) || (flags & GS_MAP_FIXED))) return EINVAL;
-	if (len > gs->win_size) return ENOMEM;
-	bool shared = (flags & GS_MAP_SHARED) != 0;
-	uint64_t unit = shared ? GMEM_HOST_PAGE : GMEM_PAGE;
-	uint64_t rlen = (len + unit - 1) & ~(unit - 1);
-	if (rlen < len) return ENOMEM;
-	if ((prot & 2) && (prot & 4)) return EACCES;
-	int hfd = -1;
-	if (!(flags & GS_MAP_ANON) && (hfd = guest_sys_host_fd(gs, (uint64_t)(uint32_t)fd, 0)) < 0) return EBADF;
 	if (!(flags & GS_MAP_ANON) && (off < 0 || (off & (int64_t)(unit - 1)))) return EINVAL;
+	/* no number was free for the copy: ENOMEM, as macOS mmap has no EMFILE */
+	if (!(flags & GS_MAP_ANON) && hfd < 0) return ENOMEM;
 	if (hfd >= 0) {
 		struct stat st;
 		int fl = fcntl(hfd, F_GETFL);
@@ -355,7 +353,7 @@ int guest_sys_mmap(struct guest_sys *gs, uint64_t addr, uint64_t len, uint64_t p
 		if (!S_ISREG(st.st_mode)) return ENODEV;
 		/* a dup of stdin or stdout can be a file the guest may use in one direction only: a shared map reads and, after
 		 * mprotect, writes it whatever prot says */
-		if (shared && guest_sys_shares_stdio(gs, (uint64_t)(uint32_t)fd)) return EACCES;
+		if (shared && alias) return EACCES;
 		if ((fl & O_ACCMODE) == O_WRONLY || (shared && (prot & 2) && (fl & O_ACCMODE) != O_RDWR)) return EACCES;
 	}
 	uint64_t at = 0;
@@ -392,6 +390,38 @@ int guest_sys_mmap(struct guest_sys *gs, uint64_t addr, uint64_t len, uint64_t p
 	if (r < 0) return r == GMEM_EWXUNION ? EACCES : (int)(-r);
 	*ret = at;
 	return 0;
+}
+
+int guest_sys_mmap(struct guest_sys *gs, uint64_t addr, uint64_t len, uint64_t prot, uint64_t flags, int32_t fd, int64_t off, uint64_t *ret)
+{
+	const uint64_t kinds = GS_MAP_SHARED | GS_MAP_PRIVATE;
+	if (!gs->use_gmem || len == 0 || (prot & ~7ull) || (flags & ~(kinds | GS_MAP_FIXED | GS_MAP_ANON)) || __builtin_popcountll(flags & kinds) != 1)
+		return EINVAL;
+	if (!gs->allow_shared_fixed && ((flags & GS_MAP_SHARED) || (flags & GS_MAP_FIXED))) return EINVAL;
+	if (len > gs->win_size) return ENOMEM;
+	bool shared = (flags & GS_MAP_SHARED) != 0;
+	uint64_t unit = shared ? GMEM_HOST_PAGE : GMEM_PAGE;
+	uint64_t rlen = (len + unit - 1) & ~(unit - 1);
+	if (rlen < len) return ENOMEM;
+	if ((prot & 2) && (prot & 4)) return EACCES;
+	/* Another thread may put another file on the number at any time. One hold: the guest owns it, what it is marked as,
+	 * and a copy that stays this file through the checks and the map. */
+	int hfd = -1, copy = -1;
+	bool alias = false;
+	if (!(flags & GS_MAP_ANON)) {
+		fd_lock();
+		while ((hfd = host_fd(gs, (uint64_t)(uint32_t)fd, 0)) >= 0) {
+			alias = shares_stdio(gs, (uint64_t)(uint32_t)fd);
+			/* While the kernel replaces a number in a dup2, a copy of it fails with EBADF: the mark says to wait. */
+			if ((copy = private_copy(hfd)) >= 0 || !g_fd_busy[hfd]) break;
+			fd_wait_free((uint64_t)hfd);
+		}
+		fd_unlock();
+		if (hfd < 0) return EBADF;
+	}
+	const int err = map_fd(gs, addr, rlen, unit, shared, prot, flags, copy, alias, off, ret);
+	if (copy >= 0) close(copy); /* the mapping keeps the file */
+	return err;
 }
 
 int guest_sys_win_init(struct guest_sys *gs, uint64_t lo, uint64_t hi)

@@ -274,7 +274,7 @@ stdio_mutant() { # NAME NEW_TEXT
 	python3 -I - "$MLDR/guest_sys.c" "$OUT/gs_mut.c" "$2" <<'PY'
 import sys
 s = open(sys.argv[1]).read()
-old = "if (shared && guest_sys_shares_stdio(gs, (uint64_t)(uint32_t)fd)) return EACCES;"
+old = "if (shared && alias) return EACCES;"
 assert s.count(old) == 1
 open(sys.argv[2], "w").write(s.replace(old, sys.argv[3]))
 PY
@@ -284,8 +284,8 @@ PY
 	[ "$rc" != 0 ] && grep -q '== EACCES' "$OUT/unit_mut.out" || fail "stdio mutant '$1' was not caught at the EACCES check (rc=$rc)"
 	echo "  ok: mutant '$1' dies at: $(grep -o 'Assertion failed: ([^)]*' "$OUT/unit_mut.out" | head -1 | cut -c1-90)"
 }
-stdio_mutant "stdio shared-map check dropped" ""
-stdio_mutant "only writable shared maps refused" "if (shared && (prot & 2) && guest_sys_shares_stdio(gs, (uint64_t)(uint32_t)fd)) return EACCES;"
+stdio_mutant "stdio shared-map check dropped" "(void)alias;"
+stdio_mutant "only writable shared maps refused" "if (shared && (prot & 2) && alias) return EACCES;"
 # gmem_map and gmem_unmap are renamed for guest_sys.c and unit2.c only, so unit2 can fail the map after the fixed-map unmap, and make the unmap report GMEM_EIO after it unmapped
 cat > "$OUT/unit2.c" <<'EOF'
 #include "guest_sys.h"
