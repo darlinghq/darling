@@ -1,7 +1,8 @@
 // CFLAGS: -framework Cocoa
 // An NSDocument is written beside its file and takes the file's place in one step, so that a writer that fails does not
 // damage it; old writing methods never get the document's own path; a file that does not allow writing is refused with
-// NSCocoaErrorDomain 513, as on macOS (hosted run 53086373980). appkit_document_safe_write_lib.c, next to this program,
+// NSCocoaErrorDomain 513, as on macOS (hosted run 53086373980). What a save may overwrite follows hosted run
+// 53089321108; where Darling differs from it on purpose, the case says so. appkit_document_safe_write_lib.c, next to this program,
 // is inserted into it to make access() refuse. Keeping permissions and extended attributes needs a
 // -replaceItemAtURL:... that keeps them. No window is made.
 #import <Cocoa/Cocoa.h>
@@ -9,6 +10,7 @@
 #include <errno.h>
 #include <mach-o/dyld.h>
 #include <objc/runtime.h>
+#include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/stat.h>
@@ -18,6 +20,7 @@
 static int failures;
 static int* refusal;
 static int* fired;
+static char* refusedPath;
 
 static void expect(BOOL ok, NSString *what)
 {
@@ -31,7 +34,7 @@ static NSString *folder;
 static NSString *const type = @"public.plain-text";
 
 // What the writer of a document does.
-enum { Writes, HalfWithError, HalfSilently, HalfRaises, Nothing };
+enum { Writes, HalfWithError, HalfSilently, HalfRaises, Nothing, Cancels };
 
 static int writerCalls;
 static NSString *givenPath;
@@ -74,6 +77,8 @@ static NSUInteger count(NSString *path)
 @public
     int behaviour;
     NSNumber *requestedMode;
+    BOOL noAttributes;
+    int told;
     BOOL decided;
     BOOL mayClose;
 }
@@ -87,6 +92,11 @@ static NSUInteger count(NSString *path)
     givenPath = [[url path] copy];
     if (behaviour == Nothing)
         return YES;
+    if (behaviour == Cancels) {
+        if (error != NULL)
+            *error = [NSError errorWithDomain: NSCocoaErrorDomain code: NSUserCancelledError userInfo: nil];
+        return NO;
+    }
     put([url path], behaviour == Writes ? @"new" : @"half");
     if (behaviour == HalfRaises)
         [NSException raise: @"SWException" format: @"the test's writer raises"];
@@ -104,11 +114,17 @@ static NSUInteger count(NSString *path)
 - (NSDictionary *)fileAttributesToWriteToURL:(NSURL *)url ofType:(NSString *)typeName
     forSaveOperation:(NSSaveOperationType)operation originalContentsURL:(NSURL *)contentsURL error:(NSError **)error
 {
+    if (noAttributes)
+        return nil;
     if (requestedMode == nil)
         return [NSDictionary dictionary];
     return [NSDictionary dictionaryWithObject: requestedMode forKey: NSFilePosixPermissions];
 }
-- (BOOL)presentError:(NSError *)error { return NO; }
+- (BOOL)presentError:(NSError *)error
+{
+    told++;
+    return NO;
+}
 - (void)document:(NSDocument *)document shouldClose:(BOOL)shouldClose contextInfo:(void *)info
 {
     decided = YES;
@@ -135,6 +151,10 @@ static NSUInteger count(NSString *path)
 
 @implementation SWOriginalDocument
 + (BOOL)autosavesInPlace { return YES; }
+- (NSData *)dataOfType:(NSString *)typeName error:(NSError **)error
+{
+    return [@"new" dataUsingEncoding: NSUTF8StringEncoding];
+}
 - (BOOL)writeToFile:(NSString *)path ofType:(NSString *)typeName originalFile:(NSString *)original
     saveOperation:(NSSaveOperationType)operation
 {
@@ -142,8 +162,7 @@ static NSUInteger count(NSString *path)
     givenPath = [path copy];
     givenOriginal = [original copy];
     givenOperation = operation;
-    put(path, @"new");
-    return YES;
+    return [super writeToFile: path ofType: typeName originalFile: original saveOperation: operation];
 }
 @end
 
@@ -354,7 +373,8 @@ static void lockedFiles(void)
     Class kinds[] = { [SWDocument class], [SWBackupDocument class] };
     NSSaveOperationType operations[] = { NSSaveOperation, NSAutosaveInPlaceOperation };
     printf("step: %s\n", "locked file");
-    NSString *path = [fresh(@"safewrite-locked") stringByAppendingPathComponent: @"doc.txt"];
+    NSString *path = [fresh(@"locked") stringByAppendingPathComponent: @"doc.txt"];
+    strlcpy(refusedPath, [path fileSystemRepresentation], 1024);
     for (int i = 0; i < 3; i++) {
         for (int k = 0; k < 2; k++) {
             for (int o = 0; o < 2; o++) {
@@ -383,8 +403,17 @@ static void lockedFiles(void)
         expect(writerCalls == 0 && holds(path, @"old"), @"locked saveToFile: nothing written");
     }
     SWDocument *untitled = [[[SWDocument alloc] init] autorelease];
-    expect(!save(untitled, path, NSSaveAsOperation, NULL) && holds(path, @"old"), @"locked Save As: refused");
-    expect(*fired > 0, @"locked: the hook fired");
+    // macOS replaces a file without write permission on Save As.
+    expect(save(untitled, path, NSSaveAsOperation, NULL) && holds(path, @"new"), @"Save As onto a locked file: written");
+    put(path, @"old");
+
+    printf("step: %s\n", "Save As from a locked file");
+    SWDocument *reader = editedDocument([SWDocument class], path);
+    NSString *away = [fresh(@"away") stringByAppendingPathComponent: @"doc.txt"];
+    *refusal = EACCES;
+    BOOL savedAway = save(reader, away, NSSaveAsOperation, NULL);
+    *refusal = 0;
+    expect(savedAway && holds(away, @"new"), @"Save As from a locked file: written");
 
     printf("step: %s\n", "locked file, closed");
     document->decided = NO;
@@ -399,11 +428,173 @@ static void lockedFiles(void)
     expect(document->decided && document->mayClose && holds(path, @"old"), @"locked close: Don't Save, file intact");
 }
 
+// A wrapper of the old kind, which has only the method with a path.
+static int oldWrapperWrites;
+
+@interface SWOldWrapper : NSFileWrapper
+@end
+
+@implementation SWOldWrapper
+- (BOOL)writeToFile:(NSString *)path atomically:(BOOL)atomically updateFilenames:(BOOL)update
+{
+    oldWrapperWrites++;
+    put(path, @"new");
+    return YES;
+}
+@end
+
+@interface SWWrapperDocument : NSDocument
+@end
+
+@implementation SWWrapperDocument
+- (NSFileWrapper *)fileWrapperOfType:(NSString *)typeName error:(NSError **)error
+{
+    return [[[SWOldWrapper alloc] init] autorelease];
+}
+@end
+
+// Stands in for a method of NSFileManager that fails.
+static BOOL refuses(id self, SEL _cmd)
+{
+    return NO;
+}
+
+static void whatMayBeOverwritten(void)
+{
+    printf("step: %s\n", "onto a folder and a package");
+    NSString *here = fresh(@"onto");
+    NSString *folderTarget = [here stringByAppendingPathComponent: @"plain"];
+    [[NSFileManager defaultManager] createDirectoryAtPath: folderTarget withIntermediateDirectories: NO
+        attributes: nil error: NULL];
+    put([folderTarget stringByAppendingPathComponent: @"theirs"], @"theirs");
+    SWDocument *document = editedDocument([SWDocument class], [here stringByAppendingPathComponent: @"doc.txt"]);
+    // macOS replaces the folder and its contents are gone; Darling refuses.
+    NSError *error = nil;
+    expect(!save(document, folderTarget, NSSaveAsOperation, &error)
+        && [error code] == NSFileWriteFileExistsError, @"onto a folder: refused");
+    expect(writerCalls == 0 && holds([folderTarget stringByAppendingPathComponent: @"theirs"], @"theirs")
+        && [document isDocumentEdited], @"onto a folder: nothing touched");
+    NSString *package = [here stringByAppendingPathComponent: @"other.rtfd"];
+    [[NSFileManager defaultManager] createDirectoryAtPath: package withIntermediateDirectories: NO attributes: nil
+        error: NULL];
+    put([package stringByAppendingPathComponent: @"theirs"], @"theirs");
+    expect(save(document, package, NSSaveAsOperation, NULL) && holds(package, @"new"), @"onto a package: replaced");
+
+    // macOS fails this save; Darling writes the link's target and the link stays. The original is the link, as there.
+    printf("step: %s\n", "a document at a link");
+    here = fresh(@"at a link");
+    NSString *real = [here stringByAppendingPathComponent: @"real.txt"];
+    NSString *link = [here stringByAppendingPathComponent: @"link.txt"];
+    put(real, @"old");
+    symlink("real.txt", [link fileSystemRepresentation]);
+    document = [[[SWDocument alloc] init] autorelease];
+    [document setFileURL: [NSURL fileURLWithPath: link]];
+    [document updateChangeCount: NSChangeDone];
+    givenOriginal = nil;
+    struct stat info = {0};
+    expect(save(document, link, NSSaveOperation, NULL) && holds(real, @"new"), @"at a link: target written");
+    expect([givenOriginal isEqualToString: link], @"at a link: the original is the link");
+    expect(lstat([link fileSystemRepresentation], &info) == 0 && S_ISLNK(info.st_mode), @"at a link: still a link");
+}
+
+static void failuresOnTheWay(void)
+{
+    printf("step: %s\n", "no temporary folder");
+    NSString *here = fresh(@"safewrite-nofolder");
+    NSString *path = [here stringByAppendingPathComponent: @"doc.txt"];
+    struct { int error; NSInteger code; } cases[] = {
+        { EACCES, NSFileWriteNoPermissionError }, { ENOSPC, NSFileWriteOutOfSpaceError },
+    };
+    SWDocument *document = editedDocument([SWDocument class], path);
+    for (int i = 0; i < 2; i++) {
+        *refusal = cases[i].error;
+        *fired = 0;
+        NSError *error = nil;
+        BOOL saved = save(document, path, NSSaveOperation, &error);
+        *refusal = 0;
+        expect(*fired == 1 && !saved && [error code] == cases[i].code, @"no temporary folder: the code");
+        if (cases[i].error == EACCES)
+            expect([[[error userInfo] objectForKey: NSFilePathErrorKey] isEqualToString: here],
+                @"no temporary folder: names the folder");
+        expect(writerCalls == 0 && holds(path, @"old") && [document isDocumentEdited],
+            @"no temporary folder: old bytes, edited");
+    }
+
+    printf("step: %s\n", "a replacement that fails");
+    here = fresh(@"no replace");
+    path = [here stringByAppendingPathComponent: @"doc.txt"];
+    document = editedDocument([SWDocument class], path);
+    Method replace = class_getInstanceMethod([[NSFileManager defaultManager] class], @selector(replaceItemAtURL:
+        withItemAtURL:backupItemName:options:resultingItemURL:error:));
+    IMP before = method_setImplementation(replace, (IMP) refuses);
+    NSError *error = nil;
+    BOOL saved = save(document, path, NSSaveOperation, &error);
+    method_setImplementation(replace, before);
+    expect(!saved && error != nil && holds(path, @"old") && count(here) == 1 && [document isDocumentEdited],
+        @"replace fails: old bytes, edited");
+
+    printf("step: %s\n", "attributes that cannot be set");
+    NSString *other = [here stringByAppendingPathComponent: @"other.txt"];
+    put(other, @"theirs");
+    document->requestedMode = [NSNumber numberWithInt: 0600];
+    Method change = class_getInstanceMethod([[NSFileManager defaultManager] class],
+        @selector(changeFileAttributes:atPath:));
+    before = method_setImplementation(change, (IMP) refuses);
+    error = nil;
+    saved = save(document, other, NSSaveAsOperation, &error);
+    method_setImplementation(change, before);
+    expect(!saved && error != nil && holds(other, @"theirs") && count(here) == 2 && [document isDocumentEdited],
+        @"attributes fail: nothing replaced, edited");
+
+    // As on macOS, which gives no error object there.
+    printf("step: %s\n", "no attributes and no error");
+    document->requestedMode = nil;
+    document->noAttributes = YES;
+    error = nil;
+    saved = save(document, path, NSSaveOperation, &error);
+    expect(!saved && error != nil && holds(path, @"old"), @"nil attributes: fails with an error");
+}
+
+static void errorsOfOldWriters(void)
+{
+    printf("step: %s\n", "errors through the old methods");
+    NSString *path = [fresh(@"old errors") stringByAppendingPathComponent: @"doc.txt"];
+    SWDocument *backup = editedDocument([SWBackupDocument class], path);
+    NSError *error = nil;
+    backup->behaviour = HalfWithError;
+    expect(!save(backup, path, NSSaveOperation, &error) && [[error domain] isEqualToString: @"SWDomain"],
+        @"backup writer: the writer's error");
+    backup->behaviour = Cancels;
+    error = nil;
+    expect(!save(backup, path, NSSaveOperation, &error) && [error code] == NSUserCancelledError,
+        @"backup writer: a cancel stays one");
+
+    SWDocument *document = editedDocument([SWDocument class], path);
+    if ([document respondsToSelector: @selector(saveToFile:saveOperation:delegate:didSaveSelector:contextInfo:)]) {
+        int behaviours[] = { HalfWithError, Cancels };
+        for (int i = 0; i < 2; i++) {
+            document->behaviour = behaviours[i];
+            document->told = 0;
+            [document saveToFile: path saveOperation: NSSaveOperation delegate: nil didSaveSelector: NULL
+                contextInfo: NULL];
+            expect(document->told == (i == 0 ? 1 : 0),
+                i == 0 ? @"saveToFile: the error once" : @"saveToFile: a cancel shows nothing");
+        }
+    }
+
+    printf("step: %s\n", "a wrapper of the old kind");
+    SWWrapperDocument *wrapped = [[[SWWrapperDocument alloc] init] autorelease];
+    oldWrapperWrites = 0;
+    expect(save(wrapped, path, NSSaveAsOperation, NULL) && oldWrapperWrites == 1 && holds(path, @"new"),
+        @"old wrapper: its method is called");
+}
+
 int main(int argc, char** argv)
 {
     refusal = dlsym(RTLD_DEFAULT, "darlingSafeWriteErrno");
     fired = dlsym(RTLD_DEFAULT, "darlingSafeWriteFired");
-    if (refusal == NULL || fired == NULL) {
+    refusedPath = dlsym(RTLD_DEFAULT, "darlingSafeWritePath");
+    if (refusal == NULL || fired == NULL || refusedPath == NULL) {
         // start again with the library inserted
         char program[4096], library[4096];
         uint32_t size = sizeof(program);
@@ -445,6 +636,9 @@ int main(int argc, char** argv)
     metadataLinksAndPackages();
     oldWriters();
     lockedFiles();
+    whatMayBeOverwritten();
+    failuresOnTheWay();
+    errorsOfOldWriters();
 
     [[NSFileManager defaultManager] removeItemAtPath: folder error: NULL];
     printf("%s\n", failures ? "FAILED" : "PASSED");
