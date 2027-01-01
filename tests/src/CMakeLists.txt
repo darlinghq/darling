@@ -430,11 +430,22 @@ foreach (test IN ITEMS qd_gworld_no_new_device qd_animate_palette_batch qd_anima
 	endif ()
 endforeach ()
 
+# HIToolbox: each line of a TextEdit record with styles has its own height
+darling_guest_test(carbon_te_line_heights ARCHS i386 LIBRARIES Carbon)
+# HIToolbox: TETextBox erases its box
+darling_guest_test(carbon_te_text_box_erases ARCHS i386 LIBRARIES Carbon)
+
 # QuickDraw: the Boolean source modes combine the pixel values of indexed maps
 darling_guest_test(qd_copybits_boolean_indexed ARCHS i386 LIBRARIES ApplicationServices)
 
+# HIToolbox: the classic Event Manager (posted events, their times, masks, high-level events)
+darling_guest_test(classic_event_manager DISPLAY ARCHS i386 LIBRARIES Carbon)
+
 # Carbon: the windows are stacked as the window list has them; tests/carbon-window-list-order.sh looks at the screen
 darling_guest_test(carbon_window_list_order DISPLAY ARCHS i386 LIBRARIES Carbon)
+
+# HIToolbox: the update region of a window whose port has another origin
+darling_guest_test(carbon_window_update_origin DISPLAY ARCHS i386 LIBRARIES Carbon)
 
 # Carbon: a window has the frame of the program's own window definition; tests/carbon-window-own-definition.sh looks and clicks
 darling_guest_test(carbon_window_own_definition DISPLAY ARCHS i386 LIBRARIES Carbon)
