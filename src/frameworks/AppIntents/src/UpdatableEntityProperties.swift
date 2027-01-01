@@ -21,10 +21,10 @@ import Foundation
 // Deferred and updatable entity property APIs plus generated dialog builder types.
 // These underscored symbols are undocumented SPI; their names, generic layouts, and constraints
 // are derived from symbol demand analysis.
-// GUESS: availability (macOS 13.0+ baseline matching EntityProperty/UpdatingIntents), runtime storage
-// behavior, and default empty/fallback dialog construction.
+// GUESS: availability (that of DeferredProperty(), whose values they take), runtime storage behavior, and
+// default empty/fallback dialog construction.
 
-@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+@available(macOS 26.0, iOS 26.0, watchOS 26.0, tvOS 26.0, *)
 extension EntityProperty where Value: _DeferredIntentValue {
     // GUESS: deferred getter is accepted for ABI compatibility; EntityProperty retains the title.
     public convenience init(
@@ -36,14 +36,14 @@ extension EntityProperty where Value: _DeferredIntentValue {
 }
 
 /// Marker protocol for updatable entity property references bound to an entity and value type.
-@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+@available(macOS 26.0, iOS 26.0, watchOS 26.0, tvOS 26.0, *)
 public protocol _IntentUpdatableEntityPropertyRepresentable: Sendable {
     associatedtype Entity: AppEntity
     associatedtype Value: _IntentValue, Sendable
 }
 
 /// An intent that updates a single updatable property on an entity.
-@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+@available(macOS 26.0, iOS 26.0, watchOS 26.0, tvOS 26.0, *)
 public protocol _EntityPropertyUpdatingIntent: AppIntent {
     associatedtype PropertyReference: _IntentUpdatableEntityPropertyRepresentable
 
@@ -53,7 +53,7 @@ public protocol _EntityPropertyUpdatingIntent: AppIntent {
 }
 
 /// An entity property that can be read and updated asynchronously via an associated updating intent.
-@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+@available(macOS 26.0, iOS 26.0, watchOS 26.0, tvOS 26.0, *)
 @propertyWrapper
 public final class _IntentUpdatableEntityProperty<
     Entity: AppEntity,
@@ -102,7 +102,7 @@ public final class _IntentUpdatableEntityProperty<
     }
 }
 
-@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+@available(macOS 26.0, iOS 26.0, watchOS 26.0, tvOS 26.0, *)
 extension _IntentUpdatableEntityProperty where Value: _DeferredIntentValue, Value.ValueType: AppEnum {
     // GUESS: deferred getter is accepted for ABI compatibility; setter is invoked by AppEntity._setValue(_:for:).
     public convenience init(
@@ -115,7 +115,7 @@ extension _IntentUpdatableEntityProperty where Value: _DeferredIntentValue, Valu
     }
 }
 
-@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+@available(macOS 26.0, iOS 26.0, watchOS 26.0, tvOS 26.0, *)
 extension _IntentUpdatableEntityProperty where Value: _DeferredIntentValue, Value.ValueType == Bool {
     // GUESS: deferred getter is accepted for ABI compatibility; setter is invoked by AppEntity._setValue(_:for:).
     public convenience init(
@@ -128,7 +128,7 @@ extension _IntentUpdatableEntityProperty where Value: _DeferredIntentValue, Valu
     }
 }
 
-@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+@available(macOS 26.0, iOS 26.0, watchOS 26.0, tvOS 26.0, *)
 extension AppEntity {
     public func _setValue<
         NewValue,
@@ -149,11 +149,11 @@ extension AppEntity {
 }
 
 /// Representation of an entity or property participating in generated dialog construction.
-@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+@available(macOS 26.0, iOS 26.0, watchOS 26.0, tvOS 26.0, *)
 public protocol _NLGRepresentation: Sendable {}
 
 /// Natural-language generation representation referencing an entity.
-@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+@available(macOS 26.0, iOS 26.0, watchOS 26.0, tvOS 26.0, *)
 public struct _NLGRepresentationEntity<Entity>: _NLGRepresentation, Sendable {
     // GUESS: carries a diagnostic description of the referenced entity property.
     public let description: String
@@ -164,13 +164,13 @@ public struct _NLGRepresentationEntity<Entity>: _NLGRepresentation, Sendable {
 }
 
 /// Options controlling generated dialog content.
-@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+@available(macOS 26.0, iOS 26.0, watchOS 26.0, tvOS 26.0, *)
 public struct _GeneratedContentOptions: Sendable {
     public init() {}
 }
 
 /// Fallback dialog used when generated content is unavailable.
-@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+@available(macOS 26.0, iOS 26.0, watchOS 26.0, tvOS 26.0, *)
 public struct _GeneratedContentFallback: Sendable {
     public let dialog: IntentDialog?
 
@@ -179,7 +179,7 @@ public struct _GeneratedContentFallback: Sendable {
     }
 }
 
-@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+@available(macOS 26.0, iOS 26.0, watchOS 26.0, tvOS 26.0, *)
 extension IntentDialog {
     /// Container produced by `_DialogBuilderEntity` result builder blocks.
     public struct _GeneratedContainer: Sendable {
@@ -229,7 +229,7 @@ extension IntentDialog {
 }
 
 /// Result builder for constructing generated dialog containers from entity properties.
-@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+@available(macOS 26.0, iOS 26.0, watchOS 26.0, tvOS 26.0, *)
 @resultBuilder
 public enum _DialogBuilderEntity<Entity> {
     public static func buildBlock<Representation: _NLGRepresentation>(

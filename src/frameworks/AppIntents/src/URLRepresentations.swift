@@ -20,17 +20,17 @@
 import Foundation
 
 /// A property whose value is found when it is asked for.
-// The class and the protocol are not documented; DeferredProperty() makes them.
-// GUESS: availability (macOS 13.0+ so EntityProperty/updatable property extensions can use it)
-// and ValueType forwarding on _EntityDeferredPropertyValue.
-@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+// The class and the protocol are not documented; DeferredProperty() makes them. The names are those Mail imports.
+// GUESS: availability (that of DeferredProperty()), the requirements, and ValueType forwarding on
+// _EntityDeferredPropertyValue.
+@available(macOS 26.0, iOS 26.0, watchOS 26.0, tvOS 26.0, *)
 public protocol _DeferredIntentValue: _IntentValue {
     associatedtype Entity
     associatedtype Value: _IntentValue
 }
 
 /// The value of an entity's property that is found when it is asked for.
-@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+@available(macOS 26.0, iOS 26.0, watchOS 26.0, tvOS 26.0, *)
 public final class _EntityDeferredPropertyValue<Entity, Value: _IntentValue>: _DeferredIntentValue, @unchecked Sendable {
     public typealias ValueType = Value.ValueType
     public typealias UnwrappedType = Value.UnwrappedType
