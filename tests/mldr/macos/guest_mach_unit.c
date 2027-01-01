@@ -940,6 +940,45 @@ static bool cut_descriptor(void)
 	return guest_mach_recv_convert(&gm, h, HLEN, g, sizeof g, &gt) == MACH_RCV_INVALID_DATA;
 }
 
+/* N4: guest_mach_destroy_host on messages that are not what the kernel delivers. Each runs in a child with the message against an
+ * unreadable page, so a read past hlen crashes. The first descriptor is a host region that must be freed in all three. */
+static bool destroy_broken(int what)
+{
+	const size_t pg = (size_t)getpagesize();
+	uint8_t *base = mmap(NULL, 2 * pg, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+	if (base == MAP_FAILED || mprotect(base + pg, pg, PROT_NONE)) return false;
+	uint8_t *region = host_region(64, 1, false);
+	const uint32_t hlen = 28 + 16 + (what == 2 ? 12 : 0);
+	uint8_t *h = base + pg - hlen;
+	memset(h, 0, hlen);
+	put_n(h, MACH_MSGH_BITS_COMPLEX, 4, false);
+	put_n(h + 4, what == 0 ? 0x10000 : hlen, 4, false); /* 0: the size field claims more than was received */
+	put_n(h + 24, 3, 4, false); /* a count the message does not hold */
+	put_n(h + 28, (uintptr_t)region, 8, false); h[28 + 8] = 1; h[28 + 11] = MACH_MSG_OOL_DESCRIPTOR; put_n(h + 28 + 12, 64, 4, false);
+	if (what == 2) h[44 + 11] = 0x7f; /* a descriptor type that is none */
+	guest_mach_destroy_host(h, hlen);
+	return unreadable((uintptr_t)region) && get_n(h + 28, 8, false) == 0;
+}
+static bool destroy_long(void) { return destroy_broken(0); }
+static bool destroy_count(void) { return destroy_broken(1); }
+static bool destroy_type(void) { return destroy_broken(2); }
+
+/* N4: can_unmap may be NULL; every deallocate range is then sent, and unmapped after a success */
+static bool no_can_unmap(void)
+{
+	for (unsigned c = 0; c < 3; c++) {
+		struct guest_mach gm = mk(cases[c].abi);
+		gm.ops.can_unmap = NULL;
+		reset_ctx();
+		uint8_t m[128], h[128]; uint32_t hs = 0; struct guest_mach_send st;
+		memcpy(m, ool_cases[c].img, ool_cases[c].size);
+		if (guest_mach_send_prepare(&gm, m, ool_cases[c].size, h, sizeof h, &hs, &st) != MACH_MSG_SUCCESS || nasked != 0 || pins != (cases[c].abi == GM_ABI_PPC ? 1 : 2)) return false;
+		guest_mach_send_finish(&gm, &st, MACH_MSG_SUCCESS, NULL, NULL);
+		if (nasked != 0 || pins != 0 || nunmapped < 1) return false;
+	}
+	return true;
+}
+
 static void bounds(void)
 {
 	uint8_t h[256], g[256], m[128], trl[8] = { 0, 0, 0, 0, 8, 0, 0, 0 }; uint32_t n = 0, gt = 0; struct guest_mach_send st;
@@ -968,6 +1007,10 @@ static void bounds(void)
 		CHECK(kr == rows[i].kr, "receive, %s: kr=%#x", rows[i].what, kr);
 	}
 	CHECK(child_ok(cut_descriptor), "receive: count 3 with the second descriptor cut is refused without reading past the buffer");
+	CHECK(child_ok(destroy_long), "destroy: a size field beyond hlen frees the region and reads nothing past hlen");
+	CHECK(child_ok(destroy_count), "destroy: a descriptor count beyond the message");
+	CHECK(child_ok(destroy_type), "destroy: a descriptor of no type frees what came before");
+	CHECK(child_ok(no_can_unmap), "can_unmap NULL: ranges are pinned, sent and unmapped without a question");
 	/* a send that ends in any code but the three the module knows unmaps nothing */
 	static const kern_return_t codes[] = { MACH_SEND_INVALID_TYPE, MACH_SEND_TOO_LARGE, MACH_SEND_INVALID_DEST, MACH_SEND_NO_BUFFER, MACH_SEND_MSG_TOO_SMALL };
 	for (unsigned i = 0; i < sizeof codes / sizeof *codes; i++) {
