@@ -722,6 +722,7 @@
 { "cupsGetDevices", 0x10u },
 { "cupsRasterInterpretPPD", 0x10u },
 { "cupsRasterOpenIO", 0x1u },
+{ "cupsSetBearerTokenCB", 0x2u },
 { "cupsSetClientCertCB", 0x1u },
 { "cupsSetPasswordCB", 0x1u },
 { "cupsSetPasswordCB2", 0x1u },
