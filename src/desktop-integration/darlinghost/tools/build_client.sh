@@ -17,11 +17,13 @@ guest)
 	OUT=$2; mkdir -p "$OUT"
 	RES="$(clang -print-resource-dir)/include"
 	GA=(-arch arm64 -mmacosx-version-min=11.0) # arch-lint: guest (the native arm64 guest library, not a host tool)
-	clang "${GA[@]}" -O2 -fPIC -fno-stack-protector -ffreestanding -fno-builtin -Wall -Wextra -Wno-unused-parameter -Werror \
-		-nostdinc -isystem "$LS/libc/include" -isystem "$RES" -I"$HERE/include" -I"$HERE/provider" \
-		-c "$HERE/client/dh_client.c" -o "$OUT/dh_client.o"
+	for f in "$HERE"/client/*.c; do
+		clang "${GA[@]}" -O2 -fPIC -fno-stack-protector -ffreestanding -fno-builtin -Wall -Wextra -Wno-unused-parameter -Werror \
+			-nostdinc -isystem "$LS/libc/include" -isystem "$RES" -I"$HERE/include" -I"$HERE/provider" \
+			-c "$f" -o "$OUT/$(basename "$f" .c).o"
+	done
 	clang "${GA[@]}" -dynamiclib -nostdlib -install_name /usr/lib/libdarlinghost.dylib \
-		-Wl,-no_fixup_chains -Wl,-not_for_dyld_shared_cache -L"$LS" -lSystem "$OUT/dh_client.o" -o "$OUT/libdarlinghost.dylib"
+		-Wl,-no_fixup_chains -Wl,-not_for_dyld_shared_cache -L"$LS" -lSystem "$OUT"/dh_client*.o -o "$OUT/libdarlinghost.dylib"
 	codesign -s - -f "$OUT/libdarlinghost.dylib"
 	python3 -I "$LS/tbd_symbols.py" "$LS/libSystem.tbd" | sort -u > "$OUT/tbd.txt"
 	nm -u "$OUT/libdarlinghost.dylib" | awk 'NF {print $NF}' | sort -u > "$OUT/imports.txt"
@@ -36,12 +38,12 @@ host)
 	[ "$ARCH" = host ] && ARCH=$HOST_ARCH
 	case "$ARCH" in arm64 | x86_64) ;; *) echo "build_client.sh: bad arch $ARCH" >&2; exit 2 ;; esac
 	CF=(-arch "$ARCH" -O2 -Wall -Wextra -Wno-unused-parameter -Werror -DDH_HOST_SIDE -I"$HERE/include" -I"$HERE/provider" "$@")
-	clang "${CF[@]}" -c "$HERE/client/dh_client.c" -o "$OUT/dh_client_host.o"
+	for f in "$HERE"/client/*.c; do clang "${CF[@]}" -c "$f" -o "$OUT/host_$(basename "$f" .c).o"; done
 	clang "${CF[@]}" -c "$HERE/provider/dh_bootstrap_raw.c" -o "$OUT/dh_bootstrap_raw.o"
-	undef=$(nm -u "$OUT/dh_client_host.o")
+	undef=$(nm -u "$OUT"/host_dh_client*.o)
 	if grep -q '_bootstrap_look_up' <<<"$undef"; then echo "FAIL: host build references bootstrap_look_up" >&2; exit 1; fi
 	rm -f "$OUT/libdarlinghost_host.a"
-	libtool -static -o "$OUT/libdarlinghost_host.a" "$OUT/dh_client_host.o" "$OUT/dh_bootstrap_raw.o"
+	libtool -static -o "$OUT/libdarlinghost_host.a" "$OUT"/host_dh_client*.o "$OUT/dh_bootstrap_raw.o"
 	echo "built $OUT/libdarlinghost_host.a ($ARCH)"
 	;;
 *) echo "usage: build_client.sh guest OUTDIR | host ARCH OUTDIR [CFLAGS...]" >&2; exit 2 ;;

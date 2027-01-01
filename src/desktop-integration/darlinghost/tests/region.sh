@@ -7,8 +7,8 @@
 set -uo pipefail
 D="$(cd "$(dirname "$0")/.." && pwd)"; REPO="$(cd "$D/../../.." && pwd)"; MLDR="$REPO/src/startup/mldr/macos"
 . "$MLDR/host/host_arch.sh"
-ARCH=$HOST_ARCH; SAN=(); MODES="region"; ONLY=
-wantof() { case "$1" in region) echo 41 ;; *) echo 0 ;; esac; } # cases per mode
+ARCH=$HOST_ARCH; SAN=(); MODES="region cregion"; ONLY=
+wantof() { case "$1" in region) echo 41 ;; cregion) echo 30 ;; *) echo 0 ;; esac; } # cases per mode
 usage() { echo 'usage: region.sh [--host arm64|x86_64] [--asan | --tsan] [--only "MODE..."]' >&2; exit 2; }
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -35,7 +35,7 @@ bound() {
 }
 echo "== region.sh host=$ARCH ${SAN[*]:-no sanitizer} run=$RUN"
 CF=(-arch "$ARCH" -g -O1 -Wall -Wextra -Werror -Wno-unused-parameter -I"$D/include" -I"$D/provider" -I"$D/tests" ${SAN[@]+"${SAN[@]}"})
-SRC=("$D/provider/dh_region.c")
+SRC=("$D/provider/dh_region.c" "$D/client/dh_client_region.c")
 bound 300 "$RUN/build.log" clang "${CF[@]}" "$D/tests/region_test.c" "${SRC[@]}" -o "$RUN/region_test" || { echo "FAIL build (see $RUN/build.log)"; exit 1; }
 for m in $MODES; do
 	bound 600 "$RUN/out-$m" "$RUN/region_test" "$m"; rc=$?

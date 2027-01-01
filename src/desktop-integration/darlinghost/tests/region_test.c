@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // region_test: regions, doorbells and the client's channel table (H1). Usage: region_test MODE
-//   region (provider helpers, one process)
+//   region (provider helpers, one process)   cregion (the client's helper against the provider's)
 // One line per case: "ok   NAME" or "FAIL NAME: got G, want W". Exit status 1 if a case failed.
 #include "dh_region.h"
+#include "../client/dh_client_region.h"
 #include <mach/mach_vm.h>
 #include <pthread.h>
 #include <signal.h>
@@ -130,12 +131,78 @@ static void region_cases(void)
 	expect("50 rounds: references back", refs(), r0);
 }
 
+static void cregion_cases(void)
+{
+	static const uint64_t MiB = 1 << 20;
+	int e0 = entries(), r0 = refs();
+	dh_region r, s;
+	uint64_t a = 0, b = 0;
+	mach_port_t ro = 0, junk = 0;
+	dh_region_create(&r, 200 * MiB);
+	expect("map: 200 MiB read-write", dh_cregion_map(r.entry, r.size, DH_MAP_READ | DH_MAP_WRITE, &a), DH_OK);
+	((volatile char *)a)[r.size - 1] = 0x61;
+	expect("map: the client's last byte is the provider's", ((volatile char *)r.addr)[r.size - 1], 0x61);
+	((volatile char *)r.addr)[r.size - 1] = 0x62;
+	expect("map: the provider's last byte is the client's", ((volatile char *)a)[r.size - 1], 0x62);
+	expect("map: a smaller size maps a part", dh_cregion_map(r.entry, DH_REGION_UNIT, DH_MAP_READ, &b), DH_OK);
+	dh_cregion_unmap(b, DH_REGION_UNIT);
+	dh_cregion_unmap(a, r.size);
+	expect("unmap: the mapping is gone", mapped(a, 1), 0);
+	dh_region_create(&s, r.size - DH_REGION_UNIT);
+	a = b = 0;
+	expect("a shorter entry than promised is refused", dh_cregion_map(s.entry, r.size, DH_MAP_READ | DH_MAP_WRITE, &a), DH_E_PROVIDER);
+	expect("a shorter entry: nothing was mapped", a, 0);
+	expect("the same entry at its own size is fine", dh_cregion_map(s.entry, s.size, DH_MAP_READ, &a), DH_OK);
+	dh_cregion_unmap(a, s.size);
+	dh_region_destroy(&s);
+	expect("a read-only slice maps read-only", dh_region_sub_readonly(&r, 0, 2 * DH_REGION_UNIT, &ro) + dh_cregion_map(ro, 2 * DH_REGION_UNIT, DH_MAP_READ, &a), DH_OK);
+	int sig = child(write_byte, (void *)(uintptr_t)a);
+	expect("a read-only mapping cannot be written", sig == SIGBUS || sig == SIGSEGV, 1);
+	expect("a read-only mapping cannot be made writable", mach_vm_protect(T, a, 2 * DH_REGION_UNIT, FALSE, VM_PROT_READ | VM_PROT_WRITE), KERN_PROTECTION_FAILURE);
+	expect("a read-only entry is refused for write", dh_cregion_map(ro, 2 * DH_REGION_UNIT, DH_MAP_READ | DH_MAP_WRITE, &b), DH_E_PROVIDER);
+	expect("a slice is refused at a larger size", dh_cregion_map(ro, 3 * DH_REGION_UNIT, DH_MAP_READ, &b), DH_E_PROVIDER);
+	dh_cregion_unmap(a, 2 * DH_REGION_UNIT);
+	expect("read-write mapping of the whole region, then made read-only: max protection stays write",
+	       dh_cregion_map(r.entry, r.size, DH_MAP_READ | DH_MAP_WRITE, &a) + (mach_vm_protect(T, a, r.size, FALSE, VM_PROT_READ) != KERN_SUCCESS), DH_OK);
+	dh_cregion_unmap(a, r.size);
+	expect("a read-only mapping of a read-write entry cannot be made writable", dh_cregion_map(r.entry, r.size, DH_MAP_READ, &a) + (mach_vm_protect(T, a, r.size, FALSE, VM_PROT_READ | VM_PROT_WRITE) != KERN_PROTECTION_FAILURE), DH_OK);
+	dh_cregion_unmap(a, r.size);
+	mach_port_allocate(T, MACH_PORT_RIGHT_RECEIVE, &junk); mach_port_insert_right(T, junk, junk, MACH_MSG_TYPE_MAKE_SEND);
+	expect("a port that is no memory entry is refused", dh_cregion_map(junk, DH_REGION_UNIT, DH_MAP_READ, &a), DH_E_PROVIDER);
+	mach_port_deallocate(T, junk); mach_port_mod_refs(T, junk, MACH_PORT_RIGHT_RECEIVE, -1);
+	expect("a NULL entry is DH_E_INVAL", dh_cregion_map(MACH_PORT_NULL, DH_REGION_UNIT, DH_MAP_READ, &a), DH_E_INVAL);
+	expect("a dead entry is DH_E_INVAL", dh_cregion_map(MACH_PORT_DEAD, DH_REGION_UNIT, DH_MAP_READ, &a), DH_E_INVAL);
+	expect("size 0 is DH_E_INVAL", dh_cregion_map(r.entry, 0, DH_MAP_READ, &a), DH_E_INVAL);
+	expect("a size off the unit is DH_E_INVAL", dh_cregion_map(r.entry, DH_REGION_UNIT + 1, DH_MAP_READ, &a), DH_E_INVAL);
+	expect("prot 0 is DH_E_INVAL", dh_cregion_map(r.entry, DH_REGION_UNIT, 0, &a), DH_E_INVAL);
+	expect("write without read is DH_E_INVAL", dh_cregion_map(r.entry, DH_REGION_UNIT, DH_MAP_WRITE, &a), DH_E_INVAL);
+	expect("an unknown prot bit is DH_E_INVAL", dh_cregion_map(r.entry, DH_REGION_UNIT, DH_MAP_READ | 0x8, &a), DH_E_INVAL);
+	expect("a NULL address is DH_E_INVAL", dh_cregion_map(r.entry, DH_REGION_UNIT, DH_MAP_READ, 0), DH_E_INVAL);
+	expect("entries: the region's and the slice's are still there (positive control)", entries(), e0 + 2);
+	dh_cregion_release(ro); dh_cregion_release(MACH_PORT_NULL); dh_cregion_release(MACH_PORT_DEAD);
+	expect("release: the slice's entry is gone", entries(), e0 + 1);
+	dh_region_destroy(&r);
+	expect("no entry left", entries(), e0);
+	int bad = 0;
+	for (int i = 0; i < 50; i++) {
+		dh_region_create(&r, 150 * MiB); dh_region_sub_readonly(&r, 0, DH_REGION_UNIT, &ro);
+		bad += dh_cregion_map(r.entry, r.size, DH_MAP_READ | DH_MAP_WRITE, &a) + dh_cregion_map(ro, DH_REGION_UNIT, DH_MAP_READ, &b);
+		bad += dh_cregion_map(ro, DH_REGION_UNIT, DH_MAP_READ | DH_MAP_WRITE, &b) != DH_E_PROVIDER;
+		dh_cregion_unmap(a, r.size); dh_cregion_unmap(b, DH_REGION_UNIT); dh_cregion_release(ro); dh_region_destroy(&r);
+		bad += mapped(a, 1);
+	}
+	expect("50 rounds: every result as expected", bad, 0);
+	expect("50 rounds: entries back", entries(), e0);
+	expect("50 rounds: references back", refs(), r0);
+}
+
 int main(int argc, char **argv)
 {
 	const char *m = argc > 1 ? argv[1] : "";
 	setvbuf(stdout, 0, _IOLBF, 0);
 	if (!strcmp(m, "region")) region_cases();
-	else { fprintf(stderr, "usage: region_test region\n"); return 2; }
+	else if (!strcmp(m, "cregion")) cregion_cases();
+	else { fprintf(stderr, "usage: region_test region|cregion\n"); return 2; }
 	printf("CASES %d\n", ncases);
 	return fails != 0;
 }
