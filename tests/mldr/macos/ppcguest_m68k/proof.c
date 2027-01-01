@@ -33,6 +33,25 @@ static void say_num(int32_t v)
 	proof_say(b + n);
 }
 
+/* After a FAIL line, the values: "  what: got G, wanted W" (its own line, not starting with FAIL, so that the list of failed rows is the FAIL lines).
+   want is a number, or text where a range is wanted. Printed for a row that failed only. */
+static void note(int ok, const char *what, int32_t got, const char *want_text, int32_t want)
+{
+	if (ok)
+		return;
+	proof_say("  ");
+	proof_say(what);
+	proof_say(": got ");
+	say_num(got);
+	proof_say(", wanted ");
+	if (want_text != NULL) {
+		proof_say(want_text);
+	} else {
+		say_num(want);
+	}
+	proof_say("\n");
+}
+
 static uint32_t be32(const uint8_t *p)
 {
 	return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
@@ -145,10 +164,17 @@ static void check_loop(struct world *w)
 	args[1] = 8;
 	ok = cfm_m68k_call(&w->m, w->base + TV_SUM, args, 2, 0, &d0, &e) == CFM_M68K_OK;
 	result(ok && d0 == 8, "loop: D0 is 8");
+	note(ok && d0 == 8, ok ? "D0" : "call status (0 is OK)", ok ? (int32_t)d0 : 1, NULL, ok ? 8 : 0);
 	for (i = 0; ok && i < 8; i++)
 		ok = w->page[DATA_A + 4 * i] == 0 && w->page[DATA_A + 4 * i + 1] == 0 && w->page[DATA_A + 4 * i + 2] == 0
 			&& w->page[DATA_A + 4 * i + 3] == i + 1;
 	result(ok, "loop: the words are 1 to 8, most significant byte first");
+	for (i = 0; !ok && i < 8; i++)
+		if (w->page[DATA_A + 4 * i + 3] != i + 1 || w->page[DATA_A + 4 * i] != 0) {
+			note(0, "index of the first wrong word", (int32_t)i, "no wrong word", 0);
+			note(0, "its last byte", w->page[DATA_A + 4 * i + 3], NULL, (int32_t)i + 1);
+			break;
+		}
 }
 
 /* (b) a callback from 68k code to this program, with an argument and a result, nested twice: callback(n) asks this program, which
@@ -226,6 +252,9 @@ static void check_callback(struct world *w)
 		&& cfm_m68k_exec(&w->m, &cpu, &e) == CFM_M68K_OK && cpu.d[0] == 3,
 		"callback: 68k to this program with an argument, and the result is 2 + 1 + 0");
 	result(cb.calls == 3 && cb.deepest == 2 && cb.depth == 0, "callback: three calls, nested twice");
+	note(cb.calls == 3 && cb.deepest == 2 && cb.depth == 0, "calls", cb.calls, NULL, 3);
+	note(cb.deepest == 2, "deepest nesting", cb.deepest, NULL, 2);
+	note(cb.depth == 0, "depth left", cb.depth, NULL, 0);
 	w->m.hooks.serve = NULL;
 }
 
@@ -276,7 +305,11 @@ static void check_budget(struct world *w)
 	}
 	result(M68K_EVENT_KIND(event) == M68K_EVENT_RETURN && d0_of(&w->m, &d0) && d0 == 1000,
 		"budget: the run goes on to its end, D0 is 1000");
+	note(M68K_EVENT_KIND(event) == M68K_EVENT_RETURN && d0 == 1000, "D0 at the end", (int32_t)d0, NULL, 1000);
+	note(M68K_EVENT_KIND(event) == M68K_EVENT_RETURN, "event kind", (int32_t)M68K_EVENT_KIND(event), NULL, M68K_EVENT_RETURN);
 	result(polls >= 2 && middle > 0 && middle < 1000, "budget: it stopped in the middle, D0 was neither 0 nor 1000");
+	note(polls >= 2, "polls", (int32_t)polls, "2 or more", 0);
+	note(middle > 0 && middle < 1000, "D0 at the first stop", (int32_t)middle, "between 1 and 999", 0);
 }
 
 /* (d) a read of the guard page comes back as a fault with its address, and the engine runs on */
@@ -284,13 +317,18 @@ static void check_fault(struct world *w)
 {
 	struct cfm_m68k_error e;
 	uint32_t arg = w->m.region_address, d0 = 0;
+	int st;
 
-	result(cfm_m68k_call(&w->m, w->base + TV_FAULT, &arg, 1, 0, &d0, &e) == CFM_M68K_ERR_FAULT && e.address == arg,
-		"fault: a read of the guard page is a fault at its address");
+	st = cfm_m68k_call(&w->m, w->base + TV_FAULT, &arg, 1, 0, &d0, &e);
+	result(st == CFM_M68K_ERR_FAULT && e.address == arg, "fault: a read of the guard page is a fault at its address");
+	note(st == CFM_M68K_ERR_FAULT, "status", st, NULL, CFM_M68K_ERR_FAULT);
+	note(e.address == arg, "fault address", (int32_t)e.address, NULL, (int32_t)arg);
 	set32(w->page + DATA_A, 1);
 	arg = w->base + DATA_A;
-	result(cfm_m68k_call(&w->m, w->base + TV_FAULT, &arg, 1, 0, &d0, &e) == CFM_M68K_OK && d0 == 1,
-		"fault: the next call on the same engine runs");
+	st = cfm_m68k_call(&w->m, w->base + TV_FAULT, &arg, 1, 0, &d0, &e);
+	result(st == CFM_M68K_OK && d0 == 1, "fault: the next call on the same engine runs");
+	note(st == CFM_M68K_OK, "status", st, NULL, CFM_M68K_OK);
+	note(d0 == 1, "D0", (int32_t)d0, NULL, 1);
 }
 
 /* (e) Time in low memory is the guest's own clock and zone: seconds since 1904, in local time. The expected value is the clock plus a
@@ -322,8 +360,13 @@ static void check_zone(struct world *w, int32_t fixed, int known)
 		return;
 	}
 	want = (uint32_t)now + 2082844800u + (uint32_t)(known ? fixed : zone);
-	result(cfm_m68k_call(&w->m, w->base + TV_TIME, NULL, 0, 0, &d0, &e) == CFM_M68K_OK && d0 - want + 5u <= 10u,
-		"zone: Time in low memory is the guest's clock plus its zone, within 5 s");
+	{
+		int st = cfm_m68k_call(&w->m, w->base + TV_TIME, NULL, 0, 0, &d0, &e);
+
+		result(st == CFM_M68K_OK && d0 - want + 5u <= 10u, "zone: Time in low memory is the guest's clock plus its zone, within 5 s");
+		note(st == CFM_M68K_OK, "status", st, NULL, CFM_M68K_OK);
+		note(d0 - want + 5u <= 10u, "Time minus the wanted Time, in seconds", (int32_t)(d0 - want), "-5 to 5", 0);
+	}
 }
 
 /* (f) two contexts, run in turns, twice: each ends with its own D0, and has counted its own two starts in its own low memory (D3) */
@@ -356,6 +399,13 @@ static void check_two(struct world *a, struct world *b)
 			&& db == limit_b[round] && d3_of(&a->m) == (int)round + 1 && d3_of(&b->m) == (int)round + 1;
 	}
 	result(ok, "two: two contexts run in turns, twice, and each ends with its own result and its own count of starts");
+	if (!ok) {
+		round = round > 0 ? round - 1 : 0;
+		note(0, "a: D0", (int32_t)da, NULL, (int32_t)limit_a[round]);
+		note(0, "b: D0", (int32_t)db, NULL, (int32_t)limit_b[round]);
+		note(0, "a: starts counted", d3_of(&a->m), NULL, (int)round + 1);
+		note(0, "b: starts counted", d3_of(&b->m), NULL, (int)round + 1);
+	}
 }
 
 /* Every group of rows has an engine and a page of its own, so that one failure cannot carry the rows after it: if the set-up of a group
