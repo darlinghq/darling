@@ -26,26 +26,36 @@ static const CGFloat kMargin = 14;
 static const CGFloat kGroupGap = 10;
 static const CGFloat kHeadingHeight = 16;
 
+@class SPIconView;
+
 @interface SPGridView ()
-- (void)iconClicked:(id)icon;
+- (void)iconClicked:(SPIconView *)icon;
 @end
 
-@interface SPIconView : NSView
-@property (readonly, strong) SPPane *pane;
+@interface SPIconView : NSView {
+    SPPane *_pane;
+    BOOL _pressed, _dimmed;
+}
+@property (readonly, retain) SPPane *pane;
 @property (nonatomic, getter=isDimmed) BOOL dimmed;
-@property (weak) SPGridView *grid;
 - (instancetype)initWithPane:(SPPane *)pane frame:(NSRect)frame;
 @end
 
-@implementation SPIconView {
-    BOOL _pressed;
+@implementation SPIconView
+
+@synthesize pane = _pane, dimmed = _dimmed;
+
+- (void)dealloc
+{
+    [_pane release];
+    [super dealloc];
 }
 
 - (instancetype)initWithPane:(SPPane *)pane frame:(NSRect)frame
 {
     self = [super initWithFrame:frame];
     if (self != nil) {
-        _pane = pane;
+        _pane = [pane retain];
         [self setToolTip:pane.label];
     }
     return self;
@@ -82,10 +92,9 @@ static const CGFloat kHeadingHeight = 16;
         [[NSColor colorWithCalibratedWhite:0.62 alpha:alpha] set];
         [[NSBezierPath bezierPathWithRoundedRect:iconRect xRadius:7 yRadius:7] fill];
         NSString *letter = [_pane.label length] != 0 ? [[_pane.label substringToIndex:1] uppercaseString] : @"?";
-        NSDictionary *letterAttributes = @{
-            NSFontAttributeName: [NSFont boldSystemFontOfSize:18],
-            NSForegroundColorAttributeName: [NSColor colorWithCalibratedWhite:1.0 alpha:alpha],
-        };
+        NSDictionary *letterAttributes = [NSDictionary dictionaryWithObjectsAndKeys:
+            [NSFont boldSystemFontOfSize:18], NSFontAttributeName,
+            [NSColor colorWithCalibratedWhite:1.0 alpha:alpha], NSForegroundColorAttributeName, nil];
         NSSize size = [letter sizeWithAttributes:letterAttributes];
         [letter drawAtPoint:NSMakePoint(NSMidX(iconRect) - size.width / 2, NSMidY(iconRect) - size.height / 2) withAttributes:letterAttributes];
     }
@@ -93,11 +102,11 @@ static const CGFloat kHeadingHeight = 16;
     NSMutableParagraphStyle *style = [[NSMutableParagraphStyle alloc] init];
     [style setAlignment:NSTextAlignmentCenter];
     [style setLineBreakMode:NSLineBreakByWordWrapping];
-    NSDictionary *attributes = @{
-        NSFontAttributeName: [NSFont systemFontOfSize:11],
-        NSForegroundColorAttributeName: [[NSColor labelColor] colorWithAlphaComponent:alpha],
-        NSParagraphStyleAttributeName: style,
-    };
+    NSDictionary *attributes = [NSDictionary dictionaryWithObjectsAndKeys:
+        [NSFont systemFontOfSize:11], NSFontAttributeName,
+        [[NSColor labelColor] colorWithAlphaComponent:alpha], NSForegroundColorAttributeName,
+        style, NSParagraphStyleAttributeName, nil];
+    [style release];
     [_pane.label drawInRect:NSMakeRect(2, 44, bounds.size.width - 4, bounds.size.height - 44) withAttributes:attributes];
 }
 
@@ -113,16 +122,23 @@ static const CGFloat kHeadingHeight = 16;
     _pressed = NO;
     [self setNeedsDisplay:YES];
     if (inside)
-        [_grid iconClicked:self];
+        [(SPGridView *)[self superview] iconClicked:self];
 }
 
 @end
 
-@implementation SPGridView {
-    SPPaneCatalog *_catalog;
-    CGFloat _height;
-    NSMutableArray<NSNumber *> *_separators;   // y of each line between groups
-    NSMutableArray *_headings;                 // @[ text, y ]
+@implementation SPGridView
+
+@synthesize target = _target, action = _action, clickedPane = _clickedPane, searchText = _searchText;
+
+- (void)dealloc
+{
+    [_catalog release];
+    [_separators release];
+    [_headings release];
+    [_clickedPane release];
+    [_searchText release];
+    [super dealloc];
 }
 
 + (CGFloat)gridWidth
@@ -134,7 +150,7 @@ static const CGFloat kHeadingHeight = 16;
 {
     self = [super initWithFrame:NSMakeRect(0, 0, [SPGridView gridWidth], 100)];
     if (self != nil) {
-        _catalog = catalog;
+        _catalog = [catalog retain];
         [self reloadData];
     }
     return self;
@@ -152,21 +168,26 @@ static const CGFloat kHeadingHeight = 16;
 
 - (void)reloadData
 {
-    for (NSView *view in [[self subviews] copy])
+    NSArray *oldIcons = [[self subviews] copy];
+    for (NSView *view in oldIcons)
         [view removeFromSuperview];
-    _separators = [NSMutableArray array];
-    _headings = [NSMutableArray array];
+    [oldIcons release];
+    [_separators release];
+    _separators = [[NSMutableArray alloc] init];
+    [_headings release];
+    _headings = [[NSMutableArray alloc] init];
 
     CGFloat y = kGroupGap;
     BOOL first = YES;
     for (NSString *group in [_catalog groupIdentifiers]) {
         NSArray *panes = [_catalog panesInGroup:group];
         if (!first) {
-            [_separators addObject:@(y - kGroupGap / 2)];
+            [_separators addObject:[NSNumber numberWithDouble:y - kGroupGap / 2]];
         }
         first = NO;
         if ([group isEqualToString:_catalog.catchAllGroupIdentifier]) {
-            [_headings addObject:@[ NSLocalizedString(@"Other", @"heading of the third-party panes"), @(y) ]];
+            [_headings addObject:[NSArray arrayWithObjects:NSLocalizedString(@"Other", @"heading of the third-party panes"),
+                [NSNumber numberWithDouble:y], nil]];
             y += kHeadingHeight;
         }
         NSUInteger index = 0;
@@ -174,8 +195,8 @@ static const CGFloat kHeadingHeight = 16;
             NSUInteger column = index % (NSUInteger)kColumns, row = index / (NSUInteger)kColumns;
             NSRect frame = NSMakeRect(kMargin + column * kCellWidth, y + row * kCellHeight, kCellWidth, kCellHeight);
             SPIconView *icon = [[SPIconView alloc] initWithPane:pane frame:frame];
-            icon.grid = self;
             [self addSubview:icon];
+            [icon release];
             index++;
         }
         y += ceil((double)[panes count] / kColumns) * kCellHeight + kGroupGap;
@@ -188,14 +209,18 @@ static const CGFloat kHeadingHeight = 16;
 
 - (void)setSearchText:(NSString *)text
 {
-    _searchText = [text copy];
+    NSString *copy = [text copy];
+    [_searchText release];
+    _searchText = copy;
     for (SPIconView *icon in [self subviews])
         icon.dimmed = ![icon.pane matchesSearch:_searchText];
 }
 
 - (void)iconClicked:(SPIconView *)icon
 {
-    _clickedPane = icon.pane;
+    SPPane *pane = [icon.pane retain];
+    [_clickedPane release];
+    _clickedPane = pane;
     if (_target != nil && _action != NULL)
         [NSApp sendAction:_action to:_target from:self];
 }
@@ -206,12 +231,11 @@ static const CGFloat kHeadingHeight = 16;
     for (NSNumber *y in _separators)
         NSRectFill(NSMakeRect(kMargin, [y doubleValue], [self bounds].size.width - 2 * kMargin, 1));
 
-    NSDictionary *attributes = @{
-        NSFontAttributeName: [NSFont boldSystemFontOfSize:11],
-        NSForegroundColorAttributeName: [NSColor secondaryLabelColor],
-    };
+    NSDictionary *attributes = [NSDictionary dictionaryWithObjectsAndKeys:
+        [NSFont boldSystemFontOfSize:11], NSFontAttributeName,
+        [NSColor secondaryLabelColor], NSForegroundColorAttributeName, nil];
     for (NSArray *heading in _headings)
-        [heading[0] drawAtPoint:NSMakePoint(kMargin, [heading[1] doubleValue]) withAttributes:attributes];
+        [[heading objectAtIndex:0] drawAtPoint:NSMakePoint(kMargin, [[heading objectAtIndex:1] doubleValue]) withAttributes:attributes];
 }
 
 @end

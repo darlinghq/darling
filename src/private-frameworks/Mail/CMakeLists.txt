@@ -27,6 +27,9 @@ add_framework(Mail
 		src/Mail.m
 		src/MFMailboxLibrary.m
 
+	RESOURCES
+		en.lproj/MailFramework.strings ${CMAKE_CURRENT_SOURCE_DIR}/resources/en.lproj/MailFramework.strings
+
 	DEPENDENCIES
 		system
 		objc
