@@ -26,6 +26,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <CarbonCore/TextCommon.h>
 #include <CarbonCore/TextEncodingConverter.h>
 #include <CarbonCore/UnicodeUtilities.h>
+#include "TextEncodingInternal.h"
 #include <CoreFoundation/CoreFoundation.h>
 #include <unicode/ubrk.h>
 #include <math.h>
@@ -75,9 +76,8 @@ EXPORT OSStatus RevertTextEncodingToScriptInfo(TextEncoding iEncoding, ScriptCod
 // The encodings TECCreateConverter has converters for (TextEncodingConverter.cpp, createConverter)
 static ItemCount availableEncodings(TextEncoding* out, ItemCount max)
 {
-	const TextEncoding all[] = {
-		kTextEncodingMacRoman, kTextEncodingWindowsLatin1, kTextEncodingISOLatin1, kTextEncodingUS_ASCII,
-		kTextEncodingISO_2022_JP, kTextEncodingShiftJIS, kTextEncodingEUC_JP,
+	const TextEncoding others[] = {
+		kTextEncodingISO_2022_JP,
 		CreateTextEncoding(kTextEncodingUnicodeDefault, kUnicodeNoSubset, kUnicodeUTF7Format),
 		CreateTextEncoding(kTextEncodingUnicodeDefault, kUnicodeNoSubset, kUnicodeUTF8Format),
 		CreateTextEncoding(kTextEncodingUnicodeDefault, kUnicodeNoSubset, kUnicodeUTF16Format),
@@ -87,9 +87,19 @@ static ItemCount availableEncodings(TextEncoding* out, ItemCount max)
 		CreateTextEncoding(kTextEncodingUnicodeDefault, kUnicodeNoSubset, kUnicodeUTF32BEFormat),
 		CreateTextEncoding(kTextEncodingUnicodeDefault, kUnicodeNoSubset, kUnicodeUTF32LEFormat),
 	};
-	const ItemCount count = sizeof(all) / sizeof(all[0]);
-	for (ItemCount i = 0; out && i < count && i < max; i++)
-		out[i] = all[i];
+	ItemCount count = 0;
+	while (const TextEncodingBase* base = tableEncodingAt(count))
+	{
+		if (out && count < max)
+			out[count] = *base;
+		count++;
+	}
+	for (TextEncoding encoding : others)
+	{
+		if (out && count < max)
+			out[count] = encoding;
+		count++;
+	}
 	return count;
 }
 

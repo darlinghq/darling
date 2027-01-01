@@ -413,7 +413,7 @@ static void runs(void)
 	uint32_t value;
 	uint16_t error;
 	CHECK(iigs_tool_run(&nested, 0x1c02, NULL, 0, 4, &value, &error) && value == largest && !error);
-	const struct iigs_tool_argument request[] = {{4, 0x100}, {2, 0x7fff}, {2, 0}, {4, 0}};
+	const struct iigs_tool_argument request[] = {{4, 0x100}, {2, 0}, {2, 0}, {4, 0}};
 	CHECK(iigs_tool_run(&nested, 0x0902, request, 4, 4, &value, &error) && error == 0x0207);
 	CHECK(cpu->s == before.s && cpu->pc == before.pc && cpu->x == before.x && s->dispatch.result.stop == IIGS_DISPATCH_NONE);
 

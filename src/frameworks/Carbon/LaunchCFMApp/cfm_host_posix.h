@@ -31,6 +31,8 @@ struct cfm_posix {
 	struct cfm_posix_term *terms;  /* termination routines still to run, the last registered first */
 	const struct cfm_host *host;   /* the host that cfm_posix_init made: the gate's code goes through it */
 	struct cfm_gate gate;          /* the bridge routines, once cfm_posix_set_bridge has run */
+	struct cfm_codepool frames;      /* the entries of frame_wrap */
+	pthread_mutex_t frames_lock;
 	char library_error[512];       /* dlerror's text for the last image that open_library could not load, or "" */
 };
 

@@ -221,6 +221,9 @@ static void *mock_getnewdialog(int16_t id, void *storage, void *behind)
 }
 static void mock_disposedialog(void *d) { ((struct mdialog *)d)->disposed = 1; }
 
+/* The scroll bar of the list, a control over its user item; the part a click is in is chosen by the script (scroll_part) */
+static struct mscroll { int16_t value, max; int made, drawn; uint8_t box[8]; } scroll_bar;
+static int16_t scroll_part;
 enum { S_ITEM, S_TYPE, S_CLICK, S_KEY, S_NULL };
 struct step { int kind; int item; const char *text; int v, h; uint32_t when; };
 static struct step script[STEPS];
@@ -257,6 +260,7 @@ static void mock_modaldialog(void *filter, int16_t *item)
 		*item = (int16_t)st->item;
 	} else if (f != NULL) {
 		if (st->kind == S_CLICK) {
+			scroll_part = (int16_t)st->item;  /* the part of the scroll bar the click is in, when it is in it */
 			classic_put16(ev, 1);
 			classic_put16(ev + 10, (uint16_t)st->v);
 			classic_put16(ev + 12, (uint16_t)st->h);
@@ -291,6 +295,33 @@ static void mock_setdialogitem(void *dialog, int16_t n, int16_t type, void *hand
 	d->item[n - 1].proc = handle;
 	(void)box;
 }
+struct mpoint { int16_t v, h; };
+static void *mock_newcontrol(void *window, const void *bounds, const uint8_t *title, uint8_t visible, int16_t value, int16_t min, int16_t max,
+	int16_t definition, int32_t refcon)
+{
+	(void)window; (void)title; (void)visible; (void)min; (void)refcon;
+	memset(&scroll_bar, 0, sizeof scroll_bar);
+	memcpy(scroll_bar.box, bounds, 8);
+	scroll_bar.value = value;
+	scroll_bar.max = max;
+	scroll_bar.made = definition == 16;
+	return &scroll_bar;
+}
+static void mock_setcontrolmaximum(void *control, int16_t max) { ((struct mscroll *)control)->max = max; }
+static void mock_setcontrolvalue(void *control, int16_t value) { ((struct mscroll *)control)->value = value; }
+static int16_t mock_getcontrolvalue(void *control) { return ((struct mscroll *)control)->value; }
+static void mock_draw1control(void *control) { ((struct mscroll *)control)->drawn++; }
+static int16_t mock_testcontrol(void *control, struct mpoint where) { (void)control; (void)where; return scroll_part; }
+static int16_t mock_trackcontrol(void *control, struct mpoint where, void *action)
+{
+	(void)where; (void)action;
+	if (scroll_part == 129)
+		((struct mscroll *)control)->value = 2;  /* the scroll box is dragged there */
+	return scroll_part;
+}
+static int unmounts, unmounted_volume;
+static int16_t mock_unmountvol(const uint8_t *name, int16_t volume) { (void)name; unmounts++; unmounted_volume = volume; return 0; }
+
 static void mock_getitemtext(void *handle, uint8_t *text) { memcpy(text, ((struct mitem *)handle)->text, ((struct mitem *)handle)->text[0] + 1u); }
 static void mock_setitemtext(void *handle, const uint8_t *text) { memcpy(((struct mitem *)handle)->text, text, text[0] + 1u); }
 static void mock_nop(void) {}
@@ -334,6 +365,7 @@ static const struct { const char *name; uint32_t type; uint8_t dir; int32_t id; 
 	{ "alpha", 0x54455854u, 0, 0, 5 }, { "hide", 0x54455854u, 0, 0, 9 }, { "beta", 0x50494354u, 0, 0, 7 }, { "sub", 0, 1, 200, 0 } };
 static int cat_dir_seen[64], cat_dirs_seen;
 static int16_t last_cat_vol;
+static int cat_many;  /* that many files in the folder, in place of the four above */
 static int16_t mock_getcatinfo(void *block)
 {
 	uint8_t *pb = block;
@@ -359,6 +391,17 @@ static int16_t mock_getcatinfo(void *block)
 			return -43;
 		name[0] = 3;
 		memcpy(name + 1, "inn", 3);
+		pb[30] = 0;
+		classic_put32(pb + 32, 0x54455854u);
+		return 0;
+	}
+	if (cat_many != 0) {
+		if (index < 1 || index > cat_many)
+			return -43;
+		name[0] = 3;
+		name[1] = 'f';
+		name[2] = (uint8_t)('0' + (index - 1) / 10);
+		name[3] = (uint8_t)('0' + (index - 1) % 10);
 		pb[30] = 0;
 		classic_put32(pb + 32, 0x54455854u);
 		return 0;
@@ -466,6 +509,10 @@ static void (*dialog_mock(const char *name))(void)
 		{ "GetDialogItem", (void (*)(void))mock_getdialogitem }, { "SetDialogItem", (void (*)(void))mock_setdialogitem },
 		{ "GetDialogItemText", (void (*)(void))mock_getitemtext }, { "SetDialogItemText", (void (*)(void))mock_setitemtext },
 		{ "SelectDialogItemText", (void (*)(void))mock_selecttext }, { "DrawDialog", (void (*)(void))mock_drawdialog },
+		{ "NewControl", (void (*)(void))mock_newcontrol }, { "SetControlMaximum", (void (*)(void))mock_setcontrolmaximum },
+		{ "SetControlValue", (void (*)(void))mock_setcontrolvalue }, { "GetControlValue", (void (*)(void))mock_getcontrolvalue },
+		{ "Draw1Control", (void (*)(void))mock_draw1control }, { "TestControl", (void (*)(void))mock_testcontrol },
+		{ "TrackControl", (void (*)(void))mock_trackcontrol }, { "UnmountVol", (void (*)(void))mock_unmountvol },
 		{ "HiliteControl", (void (*)(void))mock_hilitecontrol }, { "GetControlHilite", (void (*)(void))mock_getcontrolhilite },
 		{ "SetDialogDefaultItem", (void (*)(void))mock_ok }, { "SetDialogCancelItem", (void (*)(void))mock_ok },
 		{ "GetDialogWindow", (void (*)(void))mock_ok }, { "ShowWindow", mock_nop }, { "SelectWindow", mock_nop }, { "MoveWindow", mock_movewindow },
@@ -492,6 +539,14 @@ void *classic_glue_import_data(const char *name) { return (void *)(uintptr_t)cla
 
 static int hooks[4], nhooks;
 static int16_t hook(int16_t item, void *dialog) { (void)dialog; if (nhooks < 4) hooks[nhooks++] = item; return item; }
+static int scrolled[8], nscrolled;  /* the scroll bar's value after each click in it */
+static int16_t scroll_hook(int16_t item, void *dialog)
+{
+	(void)dialog;
+	if (item == 8 && nscrolled < 8)
+		scrolled[nscrolled++] = scroll_bar.value;
+	return item;
+}
 static int16_t hook_yd(int16_t item, void *dialog, void *yd) { (void)dialog; if (nhooks < 4) hooks[nhooks++] = item + (*(int *)yd); return item; }
 
 static int filter_calls;
@@ -904,6 +959,50 @@ static void dialog_tests(void)
 		classic_sf_SFGetFile(0, NULL, NULL, -1, types, (void *)dhook, sf);
 		CHECK("the Drive button (6) lists the next volume's root; Cancel (3) of the open dialog ends", last_cat_vol == -101 && !memcmp(sf, (uint8_t[74]){ 0 }, 74));
 		volumes_in_mock = 1;
+	}
+
+	/* The Eject button (5) is dimmed on the startup volume and ejects any other volume, after which the startup volume is shown */
+	{
+		struct step eject[] = { { S_ITEM, 5 }, { S_ITEM, 6 }, { S_ITEM, 3 } };
+
+		volumes_in_mock = 2;
+		unmounts = 0;
+		begin((struct step[]){ { S_ITEM, 3 } }, 1);
+		classic_sf_SFGetFile(0, NULL, NULL, -1, types, (void *)dhook, sf);
+		CHECK("eject: dimmed while the startup volume is shown", dlgs[0].item[4].hilite == 255);
+		begin((struct step[]){ { S_ITEM, 6 }, { S_ITEM, 3 } }, 2);
+		classic_sf_SFGetFile(0, NULL, NULL, -1, types, (void *)dhook, sf);
+		CHECK("eject: enabled for another volume", dlgs[0].item[4].hilite == 0);
+		begin(eject, 3);
+		classic_sf_SFGetFile(0, NULL, NULL, -1, types, (void *)dhook, sf);
+		CHECK("eject: the button on the startup volume does nothing", unmounts == 0);
+		begin((struct step[]){ { S_ITEM, 6 }, { S_ITEM, 5 }, { S_ITEM, 3 } }, 3);
+		classic_sf_SFGetFile(0, NULL, NULL, -1, types, (void *)dhook, sf);
+		CHECK("eject: the volume shown is unmounted and the startup volume is shown, with the button dimmed again",
+			unmounts == 1 && unmounted_volume == -101 && last_cat_vol == -100 && dlgs[0].item[4].hilite == 255);
+		volumes_in_mock = 1;
+	}
+
+	/* The scroll bar of the list is a control: inactive while the whole list is shown; an arrow moves the list by a row, the gray area by a page
+	   (8 rows), and the scroll box moves it where it is dragged */
+	{
+		int v, h;
+
+		begin((struct step[]){ { S_ITEM, 3 } }, 1);
+		classic_sf_SFGetFile(0, NULL, NULL, -1, types, (void *)dhook, sf);
+		CHECK("scroll bar: a control over item 8 of the open dialog, inactive for a short list", scroll_bar.made && scroll_bar.max == 0
+			&& !memcmp(scroll_bar.box, dlgs[0].item[7].box, 8));
+		v = (int16_t)classic_get16(dlgs[0].item[7].box) + 5;
+		h = (int16_t)classic_get16(dlgs[0].item[7].box + 2) + 5;
+		cat_many = 20;
+		nscrolled = 0;
+		begin((struct step[]){ { S_CLICK, 21, NULL, v, h, 100 }, { S_CLICK, 21, NULL, v, h, 200 }, { S_CLICK, 20, NULL, v, h, 300 },
+			{ S_CLICK, 23, NULL, v, h, 400 }, { S_CLICK, 22, NULL, v, h, 500 }, { S_CLICK, 129, NULL, v, h, 600 }, { S_ITEM, 3 } }, 7);
+		classic_sf_SFGetFile(0, NULL, NULL, -1, types, (void *)scroll_hook, sf);
+		CHECK("scroll bar: its range is the rows that do not fit", scroll_bar.max == 12);
+		CHECK("scroll bar: down, down, up, page down, page up, drag", nscrolled == 6 && scrolled[0] == 1 && scrolled[1] == 2 && scrolled[2] == 1
+			&& scrolled[3] == 9 && scrolled[4] == 1 && scrolled[5] == 2);
+		cat_many = 0;
 	}
 
 	/* A modal filter procedure is called with the dialog and every event; the item it sets is acted on */

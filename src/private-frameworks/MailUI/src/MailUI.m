@@ -308,12 +308,54 @@ MAILUI_FWD_CLASS(RichMessageChildCellView)
 - (BOOL)_tryToEncapsulateSubtreeLayout { return YES; }
 @end
 
+// AppKit of Darling (NSImage+TemplateDrawing.h): the coverage of a template image, filled with a color.
+@interface NSImage (MailUITemplateDrawing)
+- (void)_drawTemplateInRect:(NSRect)rect color:(NSColor *)color fraction:(CGFloat)fraction;
+@end
+
+static NSImage *MailUIFlagSymbol(void)
+{
+	return [NSImage imageWithSystemSymbolName:MFImageGlyphFilteringFlagged accessibilityDescription:nil];
+}
+
+// The flag symbol filled with the color, drawn at the resolution of wherever it is shown. Owned by the caller.
+static NSImage *MailUINewFlagImage(NSColor *color)
+{
+	NSImage *symbol = MailUIFlagSymbol();
+	if (symbol == nil)
+		return nil;
+	// AppKit here stores the colors of a symbol configuration and does not draw them, so the symbol is painted over.
+	return [[NSImage imageWithSize:[symbol size] flipped:NO drawingHandler:^BOOL(NSRect rect) {
+		[symbol _drawTemplateInRect:rect color:color fraction:1];
+		return YES;
+	}] retain];
+}
+
+// One image for each color, made when it is first asked for.
+#define MAILUI_FLAG(name, systemColor) \
+	- (NSImage *)name \
+	{ \
+		static NSImage *image; \
+		static dispatch_once_t once; \
+		dispatch_once(&once, ^{ image = MailUINewFlagImage([NSColor systemColor]); }); \
+		return image; \
+	}
+
 @implementation MUIFlagIconFactory (Icon)
 // GUESS: what the number means is not known, so every flag has the same icon. See PROVENANCE.md.
 + (NSImage *)iconForFlag:(NSInteger)flag {
 	(void)flag;
-	return [NSImage imageWithSystemSymbolName:MFImageGlyphFilteringFlagged accessibilityDescription:nil];
+	return MailUIFlagSymbol();
 }
+
+// The main window binds these keys of an instance. GUESS: each is the flag in the system color of that name.
+MAILUI_FLAG(gray, systemGrayColor)
+MAILUI_FLAG(purple, systemPurpleColor)
+MAILUI_FLAG(blue, systemBlueColor)
+MAILUI_FLAG(green, systemGreenColor)
+MAILUI_FLAG(yellow, systemYellowColor)
+MAILUI_FLAG(orange, systemOrangeColor)
+MAILUI_FLAG(red, systemRedColor)
 @end
 
 @implementation MUIWKWebViewConfigurationManager (Compose)
@@ -353,5 +395,51 @@ MAILUI_FWD_CLASS(RichMessageChildCellView)
 + (NSString *)mui_remoteContentProxySchemePrefix
 {
 	return @"mail-remote-content-";
+}
+@end
+
+// The suggesters suggest nothing.
+@implementation MUISearchResultsSuggester (Start)
++ (instancetype)linksSuggesterWithBundleID:(NSString *)bundleID messageRepository:(id)repository senderQueryManager:(id)manager
+{
+	(void)bundleID;
+	(void)repository;
+	(void)manager;
+	DARLING_NOT_IMPLEMENTED();
+	return [[[self alloc] init] autorelease];
+}
++ (instancetype)documentsSuggesterWithBundleID:(NSString *)bundleID messageRepository:(id)repository senderQueryManager:(id)manager
+{
+	(void)bundleID;
+	(void)repository;
+	(void)manager;
+	DARLING_NOT_IMPLEMENTED();
+	return [[[self alloc] init] autorelease];
+}
+@end
+
+@implementation MUISearchRecentSuggester (Start)
++ (instancetype)suggesterWithPersistentDirectory:(id)directory
+{
+	(void)directory;
+	DARLING_NOT_IMPLEMENTED();
+	return [[[self alloc] init] autorelease];
+}
+@end
+
+@implementation MUISearchRankedSuggester (Start)
++ (instancetype)suggesterWithBundleID:(NSString *)bundleID
+{
+	(void)bundleID;
+	DARLING_NOT_IMPLEMENTED();
+	return [[[self alloc] init] autorelease];
+}
+@end
+
+@implementation MUIRichMessageCellBase (Start)
++ (CGFloat)_calculateRowHeightUsingTextField:(NSTextField *)textField
+{
+	DARLING_NOT_IMPLEMENTED();
+	return textField.intrinsicContentSize.height;
 }
 @end

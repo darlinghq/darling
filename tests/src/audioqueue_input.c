@@ -9,7 +9,8 @@
  *
  * Part 2 records from the default input device and runs when one exists
  * (--require-device makes a missing one a failure). --device UID records from
- * that device instead of the default one, so that no microphone is opened by accident. What it checks does not
+ * that device instead of the default one. Without it the part is skipped (exit status 77) unless the run names a sound
+ * server of its own or has --real-microphone (private_sound_input.h). What it checks does not
  * depend on what the source carries: callback context, buffer sizes, the
  * sample time of each buffer, the packet description arguments, start/stop/
  * pause/reset behaviour with partly filled buffers, IsRunning notifications,
@@ -33,6 +34,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <mach/mach_time.h>
+#include "private_sound_input.h"
 
 static int failures;
 static int require_device, ramp;
@@ -860,6 +862,7 @@ int main(int argc, char **argv)
 {
 	setvbuf(stdout, NULL, _IONBF, 0);
 	double seconds = 2.0;
+	int skipped = 0;
 	for (int i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "--require-device")) require_device = 1;
 		else if (!strcmp(argv[i], "--ramp")) ramp = 1;
@@ -876,6 +879,8 @@ int main(int argc, char **argv)
 			failures++;
 		} else
 			printf("SKIP recording checks\n");
+	} else if (!device_uid && !sound_input_allowed(argc, (const char *const *)argv)) {
+		skipped = 1;
 	} else {
 		test_device_properties();
 		test_basic_recording();
@@ -888,6 +893,6 @@ int main(int argc, char **argv)
 	}
 
 	printf("%d failure(s)\n", failures);
-	printf("RESULT %s\n", failures ? "FAIL" : "PASS");
-	return failures ? 1 : 0;
+	printf("RESULT %s\n", failures ? "FAIL" : skipped ? "SKIP" : "PASS");
+	return failures ? 1 : skipped ? SOUND_INPUT_SKIP : 0;
 }

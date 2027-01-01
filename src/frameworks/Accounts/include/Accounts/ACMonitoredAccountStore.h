@@ -22,6 +22,9 @@
 @interface ACMonitoredAccountStore : ACAccountStore
 
 - (instancetype)init;
+// Private; the parameter types here and below are guesses.
+- (instancetype)initWithAccountTypes:(id)accountTypes delegate:(id)delegate;
+- (void)registerWithCompletion:(void (^)(id, id))completion;
 - (NSArray *)monitoredAccounts;
 - (void)addDelegate:(id)delegate;
 - (void)removeDelegate:(id)delegate;
