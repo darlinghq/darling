@@ -12,5 +12,5 @@ Nothing in Darling makes a launch request.
 |---|---|
 | `type` | the stored value |
 | `appLaunchType`, `widgetLaunchType`, `notificationLaunchType`, `liveActivityLaunchType` | the texts are a guess |
-| `init(decoding:)` | the format, a JSON object with the key `type`, is a guess. Anything else throws |
+| `init(decoding:)` | the format, a JSON object with the key `type`, is a guess; other keys are ignored. Anything else throws. Logs once that the format is a guess |
 | `translateIfNeeded()` | stub: gives the request unchanged and logs once |

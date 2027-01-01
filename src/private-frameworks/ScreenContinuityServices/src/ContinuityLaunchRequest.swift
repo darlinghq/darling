@@ -2,6 +2,7 @@
 
 import Foundation
 
+private let formatGuessLog: Void = NSLog("ContinuityLaunchRequest(decoding:): the format is a guess")
 private let translationStubLog: Void = NSLog("Stub called: ContinuityLaunchRequest.translateIfNeeded, the request is not translated")
 
 public struct ContinuityLaunchRequest: Sendable {
@@ -15,6 +16,7 @@ public struct ContinuityLaunchRequest: Sendable {
 
 	// GUESS: a request is encoded as a JSON object with the key "type".
 	public init(decoding data: Data) throws {
+		_ = formatGuessLog
 		type = try JSONDecoder().decode(Wire.self, from: data).type
 	}
 
