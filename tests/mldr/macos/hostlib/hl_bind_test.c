@@ -149,7 +149,12 @@ static void list(void)
 	nres = 0;
 	CHECK(hl_provider_open(two, 2, EMU_HL_ABI_I386, &ENV, err, sizeof err) == -1 && strstr(err, "taken") && strstr(err, "trivial"));
 	CHECK(hl_provider_open(one_far, 1, EMU_HL_ABI_I386, &ENV, err, sizeof err) == -1 && strstr(err, "past the last library"));
-	CHECK(hl_provider_open(one_huge, 1, EMU_HL_ABI_I386, &ENV, err, sizeof err) == -1 && strstr(err, "do not fit") && nres == 1); /* the twin's open ran first; the huge one's did not */
+	CHECK(hl_provider_open(one_huge, 1, EMU_HL_ABI_I386, &ENV, err, sizeof err) == -1 && strstr(err, "do not fit") && nres == 0);
+	/* a wrong second table: the first one's open step did not run either (no close step to undo it) */
+	struct emu_hl_library big2 = *LIB;
+	big2.nfuncs = HL_LIB_SLOTS + 1;
+	const struct hl_table huge2 = { IDX + 1, &big2, res0 }, *good_huge[2] = { &a, &huge2 };
+	CHECK(hl_provider_open(good_huge, 2, EMU_HL_ABI_I386, &ENV, err, sizeof err) == -1 && strstr(err, "do not fit") && nres == 0);
 	CHECK(hl_provider_open(one, 0, EMU_HL_ABI_I386, &ENV, err, sizeof err) == -1 && strstr(err, "1 to 16"));
 	CHECK(hl_provider_open(one, HL_LIB_COUNT + 1, EMU_HL_ABI_I386, &ENV, err, sizeof err) == -1);
 	struct fr f = { { 0 }, 0x5a5a, 0 };
@@ -179,6 +184,13 @@ int main(int argc, char **argv)
 	if (argc > 1 && !strcmp(argv[1], "gone")) { /* th_add is not in this executable, and libc's write is not a provider symbol */
 		reopen_host();
 		CHECK(open1(LIB, EMU_HL_ABI_I386, 0, err) == -1 && strstr(err, "th_add"));
+		/* a good table (the library without th_add, its first function) followed by one whose symbol is missing: the first one's
+		 * open step did not run, so no provider is left open */
+		struct emu_hl_library rest = *LIB;
+		rest.funcs++; rest.nfuncs--;
+		const struct hl_table good = { IDX, &rest, res0 }, missing = { IDX + 1, LIB, res0 }, *both[2] = { &good, &missing };
+		nres = 0;
+		CHECK(hl_provider_open(both, 2, EMU_HL_ABI_I386, &ENV, err, sizeof err) == -1 && strstr(err, "th_add") && nres == 0);
 		rtld();
 		printf("hl_bind_test gone: %d checks, %d failed\n", checks, bad);
 		return bad != 0;

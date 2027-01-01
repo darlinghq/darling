@@ -62,6 +62,8 @@ int hl_provider_open(const struct hl_table *const *tabs, size_t n, int abi, cons
 	struct table *t = calloc(1, sizeof *t);
 	if (!t) { snprintf(err, en, "out of memory"); return -1; }
 	t->abi = abi;
+	/* first everything that can be wrong with the descriptors and the symbols, then the open steps: a table that is wrong leaves no
+	 * provider open, since there is no close step */
 	for (size_t k = 0; k < n; k++) {
 		const struct hl_table *d = tabs[k];
 		const char *name = d->lib->name;
@@ -71,9 +73,12 @@ int hl_provider_open(const struct hl_table *const *tabs, size_t n, int abi, cons
 #ifndef HL_BRIDGE_TEST
 		if (!d->open) { snprintf(err, en, "%s: no provider open step", name); goto fail; }
 #endif
-		int32_t st = d->open ? d->open(env) : 0;
-		if (st) { snprintf(err, en, "%s: provider open failed: %d", name, (int)st); goto fail; }
 		if (!(t->lib[d->index] = bind_lib(d->lib, abi, err, en))) goto fail;
+	}
+	for (size_t k = 0; k < n; k++) {
+		const struct hl_table *d = tabs[k];
+		int32_t st = d->open ? d->open(env) : 0;
+		if (st) { snprintf(err, en, "%s: provider open failed: %d", d->lib->name, (int)st); goto fail; }
 	}
 	atomic_store_explicit(&g_tab, t, memory_order_release);
 	return 0;

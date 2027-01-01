@@ -42,9 +42,11 @@ struct hl_table {
 int hl_stub_verify(const struct macho_image *img, const struct hl_table *t);
 
 /* Binds every function of every table of tabs[0..n) for guest ABI abi to the symbol of its name in the host executable
- * and installs them for hl_trap. The open step of each table runs first, with env, in the order given; a nonzero status
- * stops the open and names the library. A table needs an index below HL_LIB_COUNT that no other has and at most
- * HL_LIB_SLOTS functions. 0, or -1 with "name: reason" in err (nothing is installed). One open per process. */
+ * and installs them for hl_trap. Every table is checked and bound first (an index below HL_LIB_COUNT that no other has, at most
+ * HL_LIB_SLOTS functions, an open step, every symbol); only then the open step of each runs, with env, in the order given, and a
+ * nonzero status stops the open and names the library. 0, or -1 with "name: reason" in err (nothing is installed). An open step
+ * that succeeded is not undone (there is no close step): a later table's failing open step must end the process. One open per
+ * process. */
 int hl_provider_open(const struct hl_table *const *tabs, size_t n, int abi, const struct hl_host_env *env, char *err, size_t errlen);
 
 /* A trap with nr in range: calls the function of the library that owns nr with the guest's arguments from frame and
