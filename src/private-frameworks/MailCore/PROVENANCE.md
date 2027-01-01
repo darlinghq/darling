@@ -27,3 +27,5 @@ Zero ivars, properties, protocols, or methods beyond forwarding and the helpers 
 The guest probe saw 7 of the classes conform to `NSCopying`, `NSMutableCopying`, `NSCoding` or `NSSecureCoding` (`MCDisplayNameInfo`, `MCMemoryDataSource`, `MCMessage`, `MCMessageHeaders`, `MCMimeCharset`, `MCMutableMessageHeaders`, `MCRemoteMessage`); in this stub they do not.
 Internal layout, properties, protocols, methods of all 108 classes, and the meaning of the other symbols except `MCLogSubsystem` remain unknown. The other functions return `NULL`, so a caller that expects a structure or a floating-point result gets an undefined value.
 Left out: the 13 instance variable offsets of the `.tbd`.
+
+Messages that stock Mail sends at start and that the forwarder answers (zero, logged): `+[MCNetworkController networkStatus]` and `-[MCProgressManager activeEntry]`.
