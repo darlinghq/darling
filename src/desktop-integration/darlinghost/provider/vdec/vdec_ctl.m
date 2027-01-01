@@ -352,9 +352,8 @@ static void teardown(vsess *s)
 	dh_chan *ch = s->ch;
 	if (s->engine) {
 		vdec_engine_stats st;
-		vdec_engine_stats_get(s->engine, &st);
+		vdec_engine_close_stats(s->engine, &st); /* a release counted while the engine drains is counted too */
 		atomic_fetch_add(&g_bad_releases, st.bad_release);
-		vdec_engine_close(s->engine);
 	}
 	if (atomic_load(&s->vt_up))
 		atomic_fetch_sub(&g_vt_sessions, 1);
