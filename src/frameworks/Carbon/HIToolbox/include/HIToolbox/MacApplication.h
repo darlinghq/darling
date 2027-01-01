@@ -71,8 +71,10 @@ ScriptCode GetApplicationScript(void);
 #define kHIAboutBoxStringFileKey CFSTR("HIAboutBoxStringFile")
 
 OSStatus HIAboutBox(CFDictionaryRef inOptions);
-OSStatus HISearchWindowShow(CFStringRef inSearchString, OptionBits inFlags);
 #endif
+
+// Unlike the calls above, also part of the 64-bit API.
+OSStatus HISearchWindowShow(CFStringRef inSearchString, OptionBits inFlags);
 
 #ifdef __cplusplus
 }
