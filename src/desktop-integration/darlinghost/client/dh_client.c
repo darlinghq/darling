@@ -81,7 +81,7 @@ void dh_fork_check(void)
 #endif
 			dh_cchan_reset_child();
 			fk_thr = pthread_self(); __atomic_store_n(&fk_in, me, __ATOMIC_RELEASE); // the tables are fresh now: a hook may call the client, on this thread only
-			for (int i = 0; i < DH_FORK_HOOKS; i++) { void (*f)(void) = __atomic_load_n(&fk_hooks[i], __ATOMIC_ACQUIRE); if (f) f(); }
+			for (int i = 0; i < DH_FORK_HOOKS; i++) { void (*f)(void) = __atomic_load_n(&fk_hooks[i], __ATOMIC_ACQUIRE); if (f) f(); if (getpid() != me) { dh_fork_check(); return; } } // a hook forked, and this is its child: it has a reset of its own
 		}
 		__atomic_store_n(&fk_done, me, __ATOMIC_RELEASE);
 	} else while (__atomic_load_n(&fk_done, __ATOMIC_ACQUIRE) != me) {

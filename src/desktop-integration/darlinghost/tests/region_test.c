@@ -1320,6 +1320,39 @@ static void forkreg_cases(void)
 	int pr = 0; for (int j = 0; j < 8; j++) pr += atomic_load(&reg_runs[j]); expect("  the parent ran none of them", pr, 0);
 }
 
+// ---- a hook that forks (mode forkfork: no provider, a fresh process) ----
+// The hook forks and the hook's child calls the client. That child has a reset of its own (counted), calls no hook of the parent's and does not hang.
+static _Atomic int ff_did; static int ff_fd = -1;
+static _Atomic int ff2_runs; static void ff2_hook(void) { atomic_fetch_add(&ff2_runs, 1); }
+static void ff_hook(void)
+{
+	if (atomic_load(&ff_did)) return; // the hook's own child runs no hook: a second entry would fork for ever
+	int fd[2]; if (pipe(fd)) return;
+	atomic_store(&ff_did, 1);
+	pid_t p = fork();
+	if (!p) {
+		// the child returns from the hook, as a child of a fork does: it runs on through the rest of the reset
+		close(fd[0]); signal(SIGALRM, SIG_DFL); alarm(10); atomic_store(&ff_did, 3); ff_fd = fd[1]; return;
+	}
+	close(fd[1]); char r = '0'; if (p > 0) { (void)!read(fd[0], &r, 1); int st; waitpid(p, &st, 0); } close(fd[0]);
+	atomic_store(&ff_did, r == '1' ? 2 : 1);
+}
+static void forkfork_cases(void)
+{
+	expect("hook forks: the hooks are accepted", dh_fork_hook(ff_hook) + dh_fork_hook(ff2_hook), DH_OK);
+	dh_conn_check(0x7fff00, 1); // claim
+	int fd[2]; if (pipe(fd)) return;
+	pid_t p = fork();
+	if (!p) { close(fd[0]); signal(SIGALRM, SIG_DFL); alarm(20); dh_conn_check(0x7fff00, 1);
+		if (atomic_load(&ff_did) == 3) { char q = dh_conn_check(0x7fff00, 1) == DH_E_HANDLE && atomic_load(&ff2_runs) == 1 ? '1' : '0'; (void)!write(ff_fd, &q, 1); _exit(0); } // the hook's child, after its reset; the next hook must have run once there (in its own reset, not also in the parent's loop)
+		char r = atomic_load(&ff_did) == 2 ? '1' : '0'; (void)!write(fd[1], &r, 1); _exit(0); }
+	close(fd[1]);
+	int st = 0, done = 0; for (long end = now_ms() + 25000; now_ms() < end && !(done = waitpid(p, &st, WNOHANG) == p); ) nap_ms(5);
+	if (!done) { kill(p, SIGKILL); waitpid(p, &st, 0); }
+	char r = '0'; if (done) (void)!read(fd[0], &r, 1); close(fd[0]);
+	expect("  the child of the hook's fork calls the client, has a reset of its own and does not hang; the outer child finishes", done && r == '1', 1);
+}
+
 int main(int argc, char **argv)
 {
 	const char *m = argc > 1 ? argv[1] : "";
@@ -1333,6 +1366,7 @@ int main(int argc, char **argv)
 	}
 	if (!strcmp(m, "killring")) { if (argc < 4) return 2; killring_cases(argv[2], argv[3], 200); printf("CASES %d\n", ncases); return fails != 0; }
 	if (!strcmp(m, "forkreg")) forkreg_cases();
+	else if (!strcmp(m, "forkfork")) forkfork_cases();
 	else if (!strcmp(m, "forkhook")) forkhook_cases();
 	else if (!strcmp(m, "region")) region_cases();
 	else if (!strcmp(m, "cregion")) cregion_cases();

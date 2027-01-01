@@ -109,6 +109,7 @@ mut hook-at-first-call client/dh_client.c 's/if (o) { \/\/ a process that used t
 mut hooks-not-run client/dh_client.c 's/if (f) f(); }/(void)f; }/' forkhook 'each hook ran exactly once|held at the fork'
 mut hook-client-call-stuck client/dh_client.c 's/if (__atomic_load_n(&fk_in, __ATOMIC_ACQUIRE) == me \&\& pthread_equal(fk_thr, pthread_self())) return;//' forkhook 'not stuck'
 mut hook-slot-not-atomic client/dh_client.c 's/__atomic_compare_exchange_n(&fk_hooks\[i\], &o, fn, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)/(fk_hooks[i] = fn, 1)/' forkreg 'hooks race'
+mut hook-forks-unguarded client/dh_client.c 's/if (getpid() != me) { dh_fork_check(); return; }//' forkfork 'child of the hook'
 
 # a report in the log of the first of killring's 200 providers is found after the other 199 have used the same log
 ARCHFLAG="${ARCHFLAG:-} --tsan" mut killring-first-report tests/region_test.c 's/^\tstruct wt t = WT(ch, 0, 0); pthread_create(&t.th, 0, ringer, &t);$/&if (!i) dprintf(2, "WARNING: ThreadSanitizer: planted\\n");/' killring "sanitizer reports"
