@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2027 Darling Developers
 
-// The app allocates these classes itself before it calls an initialiser, so their instances stay as small as they can.
-
 public final class ServicesFetcher {
 	public init() {}
 }

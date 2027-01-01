@@ -3784,7 +3784,7 @@ if (TARGET ImagePlaygroundInternal AND TARGET swiftDarwin AND DARLING_ARCHS_64BI
 	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
 	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
 	get_directory_property(swiftui_flags DIRECTORY "${swift_dir}" DEFINITION osui_swiftui_test_flags)
-	set(modules Foundation ObjectiveC Darwin CoreTransferable SwiftUI)
+	set(modules Foundation ObjectiveC Darwin Observation CoreTransferable SwiftUI)
 	set(ipi_dir "${CMAKE_SOURCE_DIR}/src/private-frameworks/ImagePlaygroundInternal")
 	add_darling_swift_object(imageplaygroundinternal_test PROGRAM
 		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/imageplaygroundinternal.swift"
@@ -3813,9 +3813,6 @@ if (TARGET ImagePlaygroundInternal AND TARGET swiftDarwin AND DARLING_ARCHS_64BI
 			target_link_libraries(${target} "$<TARGET_FILE:swift${module}>")
 			add_dependencies(${target} swift${module})
 		endforeach()
-		if (TARGET OpenSwiftUILogging)
-			target_link_libraries(${target} "$<TARGET_FILE:OpenSwiftUILogging>")
-		endif()
 		target_link_options(${target} PRIVATE "$<TARGET_PROPERTY:swiftSwiftUI,INTERFACE_LINK_OPTIONS>")
 		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 120)

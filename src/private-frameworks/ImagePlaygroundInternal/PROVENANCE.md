@@ -5,7 +5,7 @@ The names that Apple's Image Playground app imports from ImagePlaygroundInternal
 | Fact | Source |
 |---|---|
 | The 74 imported symbol names, and so the signatures and which members are final | The imports of the Image Playground app's own executable, demangled with `swift-demangle` |
-| `PlaygroundHomeViewModel` is `Observable` on a Mac (ours keeps its state in an `Observable` object) | The conformances in `ImagePlaygroundInternal.tbd` |
+| `PlaygroundHomeViewModel` is `Observable` on a Mac | The conformances in `ImagePlaygroundInternal.tbd` |
 | `DisplayableImage` has no cases: Darling makes no image and offers none of the photo library, and the app imports no case | Deliberate |
 | The representation of `DisplayableImage` is PNG data | GUESS |
 | `CreationViewStyle` and `PickerMode` have only the case that the app imports | Deliberate |
@@ -18,5 +18,4 @@ The names that Apple's Image Playground app imports from ImagePlaygroundInternal
 | The action types are empty; optional actions are nil, the others only log; `shareData` is empty. No view publishes them as focused values, so the app's commands for them should stay disabled | Deliberate; that the commands are disabled is a GUESS |
 | `debugSettings(_:)` returns the view unchanged; `setClientIdentity` does nothing | Nothing reads either |
 | `ServicesFetcher` has no service | Deliberate |
-| The app calls the initialising entry of `ServicesFetcher`, `SessionUndoManager` and `PlaygroundHomeViewModel`, so it allocates the object itself. Each of ours holds at most one word | The imports; that no size of Apple's build which is smaller than ours is used is a GUESS |
 | Versions `1.0.0`, bundle version `A`, 64-bit only | Darling's default (the `.tbd` has current version `148.2.4`) |

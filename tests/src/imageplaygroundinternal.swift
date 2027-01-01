@@ -2,10 +2,13 @@
 // Copyright (C) 2027 Darling Developers
 
 // ImagePlaygroundInternal without an image model: nothing claims success. No window is made.
+// The focused values are not tested: SwiftUI has no public initialiser for FocusedValues.
 
 import CoreTransferable
 import Foundation
 import ImagePlaygroundInternal
+import Observation
+import SwiftUI
 
 nonisolated(unsafe) var failures = 0
 
@@ -28,7 +31,6 @@ let model = PlaygroundHomeViewModel(
 	creationViewStyle: .generativePlaygroundApp, pickerMode: .none, forceDarkMode: false,
 	sessionUndoManager: SessionUndoManager(undoManager: nil), visionOSHideStylePicker: false)
 model.enterComposing()
-model.openFile(at: URL(fileURLWithPath: "/nonexistent"))
 expect(!model.composingViewDidAppear, "no composing view appears")
 
 weak var undoManager: UndoManager?
@@ -50,10 +52,22 @@ func isTransferable(_ type: Any.Type) -> Bool {
 }
 expect(isTransferable(DisplayableImage.self), "DisplayableImage is Transferable")
 
-let unknown = GPAppleConnectTokenProvider().perform(NSSelectorFromString("fetchToken"))
-expect(unknown == nil, "the token provider gives no token")
+let message = NSSelectorFromString("darlingTestUnknownMessage")
+let answer = unsafeBitCast(GPAppleConnectTokenProvider().perform(message), to: UInt.self)
+expect(answer == 0, "the token provider answers nil to an unknown message")
 
-_ = PlaygroundHomeView(viewModel: model)
+nonisolated(unsafe) var changed = false
+Observation.withObservationTracking {
+	_ = PlaygroundHomeView(viewModel: model).body
+} onChange: {
+	changed = true
+}
+expect(!changed, "evaluating the view changes nothing")
+model.openFile(at: URL(fileURLWithPath: "/nonexistent"))
+expect(changed, "a refused file changes what the view reads")
+
+let unchanged: Any = Text(verbatim: "x").debugSettings(ObservableDebugSettings.shared)
+expect(type(of: unchanged) == Text.self, "debugSettings returns the view itself")
 
 if failures > 0 {
 	exit(1)

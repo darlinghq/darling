@@ -14,27 +14,18 @@ public final class SessionUndoManager {
 }
 
 @Observable
-final class HomeState {
+public final class PlaygroundHomeViewModel {
 	var refusedFile = false
 	let forceDarkMode: Bool
 	@ObservationIgnored let session: SessionUndoManager
-
-	init(forceDarkMode: Bool, session: SessionUndoManager) {
-		self.forceDarkMode = forceDarkMode
-		self.session = session
-	}
-}
-
-public final class PlaygroundHomeViewModel {
-	// One stored reference: see Settings.swift.
-	let state: HomeState
 
 	public init(
 		servicesFetcher: ServicesFetcher, appleConnectTokenProvider: GPAppleConnectTokenProvider,
 		creationViewStyle: CreationViewStyle, pickerMode: PhotoGridViewModel.PickerMode, forceDarkMode: Bool,
 		sessionUndoManager: SessionUndoManager, visionOSHideStylePicker: Bool
 	) {
-		state = HomeState(forceDarkMode: forceDarkMode, session: sessionUndoManager)
+		self.forceDarkMode = forceDarkMode
+		session = sessionUndoManager
 	}
 
 	/// There is no composing view.
@@ -45,12 +36,12 @@ public final class PlaygroundHomeViewModel {
 	}
 
 	public func setUndoManager(_ undoManager: UndoManager?) {
-		state.session.undoManager = undoManager
+		session.undoManager = undoManager
 	}
 
 	/// The file is not read.
 	public func openFile(at url: URL) {
-		state.refusedFile = true
+		refusedFile = true
 		reportUnavailable()
 	}
 }
@@ -67,13 +58,13 @@ public struct PlaygroundHomeView: View {
 			Text(verbatim: "Image creation is not available")
 				.font(.headline)
 			Text(verbatim: "Darling has no model that can create images.")
-			if viewModel.state.refusedFile {
+			if viewModel.refusedFile {
 				Text(verbatim: "The file was not opened.")
 			}
 		}
 		.padding()
 		.frame(maxWidth: .infinity, maxHeight: .infinity)
-		.preferredColorScheme(viewModel.state.forceDarkMode ? .dark : nil)
+		.preferredColorScheme(viewModel.forceDarkMode ? .dark : nil)
 		.onAppear { reportUnavailable() }
 	}
 }
