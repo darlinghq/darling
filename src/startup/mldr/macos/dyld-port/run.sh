@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
 # Builds the guest dyld and runs a dependency-free guest through it under our launcher; prints PASS or FAIL.
-# Env: OUT (build-macos/dyld/out), SKIP_BUILD=1, HDRS, JOBS (see build.sh).
+# Env: OUT (build-macos/dyld/out), SKIP_BUILD=1, HDRS, JOBS (see build.sh), SKIP_MACH_STEP=1 (no guest under machsrv).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../host/host_arch.sh"
@@ -63,4 +63,4 @@ grep -q "^dyld: warning: could not load inserted library '/nonexistent/x.dylib' 
 # Real dyld + private libSystem started by machsrv. probes.sh skips it: its scratch tree has no Mach tests. No DYLD_* names here:
 # macOS drops them on the way into /bin/bash. PREBUILT_DYLD_DIR comes before OUT: the second assignment sees the first.
 if [ "${SKIP_MACH_STEP:-0}" = 1 ]; then echo "skipped: guest under machsrv"; else PREBUILT_DYLD_DIR="$OUT" OUT="$OUT/mach" MACH_DYLD_ONLY=1 "$REPO/tests/mldr/macos/mach_m3.sh"; fi
-echo PASS
+[ "${SKIP_MACH_STEP:-0}" = 1 ] && echo "PASS (without the machsrv step)" || echo PASS

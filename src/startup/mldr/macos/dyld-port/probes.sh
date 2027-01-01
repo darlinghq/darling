@@ -1,12 +1,14 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
 # Mutation probes: each edit to a scratch copy of src/startup/mldr/macos/dyld-port and src/startup/mldr/macos must make run.sh fail.
-# Output goes under $WORK (default: a new temp dir); the fetched sources in EXT are shared, never written.
+# Output goes under $WORK (default: a new temp dir). The fetched sources in EXT and MUSL are shared by all scratch trees and only read
+# there; a missing one is fetched by the control run.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../../../.." && pwd)"
 MLDR="$REPO/src/startup/mldr/macos"
 EXT="${EXT:-$REPO/build-macos/dyld/ext}"
+MUSL="${MUSL:-$REPO/build-macos/musl}" # the default in a scratch tree is inside it, so each would fetch its own
 WORK="${WORK:-$(mktemp -d)}"
 bad=0
 
@@ -22,10 +24,10 @@ scratch() { # DIR: what run.sh reads, copied
 	mkdir -p "$d/tests/mldr/macos" # run.sh checks the launcher imports, which reads the two Mach suites
 	cp "$REPO"/tests/mldr/macos/{libsystem_hello.c,launcher_imports.sh,mach_m3.sh,mach_m4.sh} "$d/tests/mldr/macos/"
 }
-run_scratch() { SKIP_MACH_STEP=1 EXT="$EXT" OUT="$1/out" "$1/src/startup/mldr/macos/dyld-port/run.sh" > "$1/log" 2>&1; }
+run_scratch() { SKIP_MACH_STEP=1 EXT="$EXT" MUSL="$MUSL" OUT="$1/out" "$1/src/startup/mldr/macos/dyld-port/run.sh" > "$1/log" 2>&1; }
 
-probe() { # name, expected text in run.sh's log, file (relative to the repo), sed expression [, second file, second expression]
-	local name="$1" want="$2" file="$3" expr="$4" d="$WORK/$1"
+probe() { # name, expected text in run.sh's log (one per line if either will do), file (relative to the repo), sed expression [, second file, second expression]
+	local name="$1" pat="$2" want="${2//$'\n'/ or }" file="$3" expr="$4" d="$WORK/$1"
 	scratch "$d"
 	sed -i '' "$expr" "$d/$file"
 	if cmp -s "$REPO/$file" "$d/$file"; then echo "FAIL probe $name: the edit changed nothing"; bad=1; return; fi
@@ -35,7 +37,7 @@ probe() { # name, expected text in run.sh's log, file (relative to the repo), se
 	fi
 	if run_scratch "$d"; then
 		echo "FAIL probe $name: run.sh still passes"; bad=1
-	elif ! grep -aqF -e "$want" "$d/log"; then
+	elif ! grep -aqF -e "$pat" "$d/log"; then
 		echo "FAIL probe $name: run.sh failed, but not with '$want'"; bad=1
 	else
 		echo "ok   probe $name: run.sh fails with '$want'"
@@ -49,7 +51,7 @@ run_scratch "$WORK/control" || { echo "FAIL: the scratch tree itself fails, see 
 probe glue-status "FAIL rc=0 want 7" src/startup/mldr/macos/dyld-port/rt/rt_sys.c 's/void rt_start_glue_exit(int status) { _exit(status); }/void rt_start_glue_exit(int status) { (void)status; _exit(0); }/'
 probe no-executable-path "FAIL rc=99 want 0" src/startup/mldr/macos/dyld-port/launch.c 's/"executable_path="/"executable_pat="/'
 probe no-main-header "FAIL rc=139 want 0" src/startup/mldr/macos/dyld-port/launch.c 's/vec\[k++\] = (char \*)text_base(&prog);/vec[k++] = 0;/'
-probe jump-to-program "FAIL rc=1" src/startup/mldr/macos/dyld-port/launch.c 's/HA_ABI_JUMP(vec, dyld.entry)/HA_ABI_JUMP(vec, prog.entry)/'
+probe jump-to-program $'FAIL rc=139 want 0\nFAIL rc=142 want 0' src/startup/mldr/macos/dyld-port/launch.c 's/HA_ABI_JUMP(vec, dyld.entry)/HA_ABI_JUMP(vec, prog.entry)/'
 probe no-patch "FAIL rc=134 want 0" src/startup/mldr/macos/dyld-port/build.sh 's/\[ -e "\$p" \] \&\& patch/[ -e "$p" ] \&\& true/'
 probe sdk-leak "these objects read Xcode SDK headers" src/startup/mldr/macos/dyld-port/build.sh 's|SYSINC=(-nostdinc -isystem "$W/sysroot/usr/include"|SYSINC=(-nostdinc -isystem "$SDK/usr/include" -isystem "$W/sysroot/usr/include"|'
 probe dylinker-slide "launcher: segment outside guest window" src/startup/mldr/macos/macho_map.c 's/ || mh->filetype == MH_DYLINKER//'
