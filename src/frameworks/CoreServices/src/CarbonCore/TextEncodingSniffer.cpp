@@ -90,7 +90,7 @@ OSStatus TECCreateSniffer(TECSnifferObjectRef* encodingSniffer, const TextEncodi
 		for (ItemCount i = 0; i < numTextEncodings; ++i)
 		{
 			TextEncodingBase base = GetTextEncodingBase(testEncodings[i]);
-			if (isUnicodeVersionBase(base))
+			if (isConverterUnicodeBase(base))
 				base = kTextEncodingUnicodeDefault;
 			TextEncoding encoding = CreateTextEncoding(base, 0, GetTextEncodingFormat(testEncodings[i]));
 			const SniffEncoding* row = sniffEncodings();

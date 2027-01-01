@@ -10,5 +10,8 @@
 
 // Whether base is kTextEncodingUnicodeDefault or a version of the standard that the converter accepts.
 __attribute__((visibility("hidden"))) bool isUnicodeVersionBase(TextEncodingBase base);
+// The same and kTextEncodingMacUnicode, which the Text Encoding Converter and the functions for names of encodings take
+// for kTextEncodingUnicodeDefault. The Unicode Converter refuses it (the results of CreateTextToUnicodeInfoByEncoding).
+__attribute__((visibility("hidden"))) bool isConverterUnicodeBase(TextEncodingBase base);
 
 #endif

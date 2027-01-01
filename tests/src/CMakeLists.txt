@@ -249,6 +249,18 @@ darling_guest_test(accessibility_observers LIBRARIES ApplicationServices CoreFou
 darling_guest_test(carbon_wait_for_new_event LIBRARIES Carbon)
 # The Text Encoding Converter and the Unicode bases of the versions of the standard
 darling_guest_test(carbon_tec_unicode_versions LIBRARIES Carbon)
+# The same for the meta-encoding kTextEncodingMacUnicode
+darling_guest_test(carbon_tec_mac_unicode LIBRARIES Carbon)
+if (DARLING_PPC AND TARGET Carbon_ppc)
+	darling_ppc_executable(carbon_tec_mac_unicode
+		SOURCES carbon_tec_mac_unicode.c
+		START_FILE crt1.10.5
+		LIBRARIES Carbon CoreServices system)
+	add_custom_target(carbon_tec_mac_unicode_ppc_build ALL)
+	add_dependencies(carbon_tec_mac_unicode_ppc_build carbon_tec_mac_unicode_ppc)
+	add_test(NAME carbon_tec_mac_unicode_ppc COMMAND ${DARLING_TEST_RUNNER} "$<TARGET_PROPERTY:carbon_tec_mac_unicode_ppc,PPC_FILE>")
+	set_tests_properties(carbon_tec_mac_unicode_ppc PROPERTIES TIMEOUT 240)
+endif()
 # Internet Config; registers a throw-away application for a URL scheme of its own
 darling_guest_test(internetconfig LIBRARIES Cocoa ApplicationServices CoreServices)
 foreach (target internetconfig_x86_64 internetconfig_i386)
