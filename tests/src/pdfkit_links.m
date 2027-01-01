@@ -236,13 +236,14 @@ static void testReplies(void)
     // malformed input is bounded
     NSString *longName = [@"" stringByPaddingToLength:600000 withString:@"k" startingAtIndex:0];
     document = linkedDocument(@"", [NSArray arrayWithObject:@"/Annots [6 0 R]"], [NSArray arrayWithObject:
-        [NSString stringWithFormat:@"<< /Subtype /Square /Rect [0 0 9 9] /%@a 1 /%@b 2 >>", longName, longName]]);
+        [NSString stringWithFormat:@"<< /Subtype /Square /Rect [0 0 9 9] /%@a 1 /%@b 2 /%@ 3 >>", longName, longName,
+            [longName substringToIndex:1000]]]);
     all = [[document pageAtIndex:0] annotations];
     CHECK([all count] == 1);
     NSUInteger longNames = 0;
     for (NSString *key in [[all lastObject] annotationKeyValues])
-        longNames += [key length] > [longName length];
-    CHECK(longNames == 1);
+        longNames += [key length] >= 1000;
+    CHECK(longNames == 1); // the name of 1000 bytes
 
     // an empty dash array is a solid line (ISO 32000-1, 8.4.3.6), as is one of zeros; what is no
     // finite number of at least zero is left out
