@@ -46,6 +46,9 @@ public final class BasicImpressionsTracker: ImpressionsTracker {
 
 public protocol ComponentModel {}
 
+// Presenters of other frameworks conform to it; nothing is known about its requirements.
+public protocol AnyPresenter {}
+
 public protocol PageModel {
 	var pageMetrics: PageMetrics { get }
 }

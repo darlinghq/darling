@@ -10,6 +10,17 @@ public enum ActionOutcome: Equatable {
 
 public protocol ActionModel {}
 
+public protocol IntentModel {
+	associatedtype ReturnType
+}
+
+// No script runs. These are here because signatures of other frameworks name them.
+public final class JSStack {
+	public enum Prerequisite {}
+}
+
+public struct JSIncident {}
+
 // The app's types conform to this protocol: it has exactly the imported requirements.
 public protocol ActionImplementation {
 	associatedtype Action: ActionModel

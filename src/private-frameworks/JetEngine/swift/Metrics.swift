@@ -46,12 +46,22 @@ public struct MetricsFieldsContext {
 public struct MetricsFieldInclusionRequest: Hashable {
 	let name: String
 
+	public init(name: String) {
+		self.name = name
+	}
+
 	public static var pageFields: MetricsFieldInclusionRequest {
 		MetricsFieldInclusionRequest(name: "pageFields")
 	}
 }
 
-public struct MetricsFieldExclusionRequest {}
+public struct MetricsFieldExclusionRequest: Hashable {
+	let name: String
+
+	public init(name: String) {
+		self.name = name
+	}
+}
 
 public protocol MetricsFieldsProvider {}
 public protocol MetricsFieldsBuilder {}

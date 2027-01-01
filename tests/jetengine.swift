@@ -316,6 +316,8 @@ check(recorder.eventsSnapshot.map { $0.event.fields["n"] as? Int } == [2, 3], "t
 check(recorded == 3, "onEventRecorded")
 pipeline.aggregator.addOptInProvider(Provider(), forRequest: .pageFields)
 check(MetricsFieldInclusionRequest.pageFields == MetricsFieldInclusionRequest.pageFields, "inclusion requests compare")
+let excluded: Set<MetricsFieldExclusionRequest> = [MetricsFieldExclusionRequest(name: "a"), MetricsFieldExclusionRequest(name: "a"), MetricsFieldExclusionRequest(name: "b")]
+check(excluded.count == 2, "exclusion requests are told apart by name")
 var late: EventSubscription<InMemoryMetricsEventRecorder.Record>?
 var removedRan = false
 let again = InMemoryMetricsEventRecorder(historySize: 1)
@@ -365,6 +367,15 @@ queue.sync {}
 check(log == ["hat in empty"], "the added implementation runs")
 check(outcomes == [.performed, .unsupported], "an action without one is unsupported")
 _ = FlowActionPresentation.stackPush
+
+// Intents, presenters and the script types: other modules conform to and name them. Apart from the intent's
+// return type these are checks that it compiles.
+struct Lookup: IntentModel { typealias ReturnType = Int }
+final class Presenter: AnyPresenter {}
+func returnType<Intent: IntentModel>(of intent: Intent) -> Any.Type { Intent.ReturnType.self }
+check(returnType(of: Lookup()) == Int.self, "an intent names its return type")
+_ = Presenter() as AnyPresenter
+check([JSStack.Prerequisite]().isEmpty && MemoryLayout<((JSIncident) -> Void)?>.size > 0, "script types can be named")
 class Base: ActionModel {}
 class Derived: Base {}
 final class Further: Derived {}
