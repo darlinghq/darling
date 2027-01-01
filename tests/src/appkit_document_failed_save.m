@@ -28,6 +28,8 @@ static int sheets;
 static NSString *panelPath;
 static NSModalResponse panelAnswer;
 static int panelRuns;
+// The older alert panel, which NSApp runs.
+static NSInteger runAnswer;
 static char marker; // its address is the context every question must hand back
 
 static void expect(BOOL ok, NSString *what)
@@ -76,10 +78,12 @@ static void waitFor(const int *count)
 @interface FSWindow : NSObject {
 @public
     id sheet;
+    int closes;
 }
 @end
 
 @implementation FSWindow
+- (void)close { closes++; }
 - (BOOL)isVisible { return YES; }
 - (id)attachedSheet { return sheet; }
 @end
@@ -99,6 +103,24 @@ static void waitFor(const int *count)
 - (NSString *)filename { return panelPath; }
 - (NSURL *)URL { return [NSURL fileURLWithPath: panelPath]; }
 @end
+
+@interface FSRunPanel : NSObject
+@end
+
+@implementation FSRunPanel
+- (id)initWithTitle:(NSString *)title message:(NSString *)message defaultButton:(NSString *)defaultButton
+    alternateButton:(NSString *)alternateButton otherButton:(NSString *)otherButton sheet:(BOOL)sheet
+{
+    return self;
+}
+- (id)mainWindow { return nil; }
+- (NSInteger)runModalForWindow:(id)window { return runAnswer; }
+@end
+
+static id standInRunPanel(id self, SEL _cmd)
+{
+    return [FSRunPanel alloc];
+}
 
 static id standInPanel(id self, SEL _cmd)
 {
@@ -221,11 +243,15 @@ static NSString *const reason = @"the test's writer fails";
     FSDocument *document;
     id binder;
     NSUndoManager *undo;
+    BOOL noWindow;
 }
 @end
 
 @implementation FSBoundField
-- (id)window { return self; }
+- (id)window { return noWindow ? nil : self; }
+- (id)windowController { return self; }
+- (id)document { return document; }
+- (id)valueForKeyPath:(NSString *)path { return nil; } // a bound value that is empty
 - (id)_replacementKeyPathForBinding:(id)binding { return nil; }
 - (NSUndoManager *)undoManager { return undo; }
 - (BOOL)makeFirstResponder:(id)responder
@@ -472,6 +498,74 @@ static void sheetCases(void)
     expect(sheets == 0 && questions == 1 && decidedOnce(document, NO), @"sheet: no second sheet on a window");
 }
 
+// A field that has left its window, and one that was empty when its editing began.
+static void goneAndEmptyFields(void)
+{
+    printf("step: %s\n", "a bound field without a window, and an empty one");
+    NSString *path = [folder stringByAppendingPathComponent: @"field.txt"];
+    FSDocument *document = editedDocument([FSDocument class], path, NO);
+    FSBoundField *field = [[[FSBoundField alloc] init] autorelease];
+    field->document = document;
+    field->noWindow = YES;
+    field->binder = [[[NSClassFromString(@"_NSTextFieldBinder") alloc] init] autorelease];
+    [field->binder performSelector: @selector(setSource:) withObject: field];
+    [document objectDidBeginEditing: field->binder];
+    close_(document, NSAlertSecondButtonReturn);
+    expect(questions == 0 && decidedOnce(document, YES), @"bound field without a window: closes");
+
+    document = [[[FSDocument alloc] init] autorelease];
+    field = [[[FSBoundField alloc] init] autorelease];
+    field->document = document;
+    field->binder = [[[NSClassFromString(@"_NSTextFieldBinder") alloc] init] autorelease];
+    [field->binder performSelector: @selector(setSource:) withObject: field];
+    [field->binder performSelector: @selector(textDidBeginEditing:) withObject: nil];
+    expect([document isDocumentEdited], @"bound field, empty: registered while editing");
+    [field->binder performSelector: @selector(textDidEndEditing:) withObject: nil];
+    expect(![document isDocumentEdited], @"bound field, empty: unregistered after editing");
+}
+
+// -windowShouldClose: and its sheet, answered "save": the window closes only if the save succeeded. Closing is either
+// the answer YES or -close sent to the window.
+static void windowCases(void)
+{
+    Class panel = NSClassFromString(@"NSAlertPanel");
+    SEL make = NSSelectorFromString(@"initWithTitle:message:defaultButton:alternateButton:otherButton:sheet:");
+    if (![panel instancesRespondToSelector: make]
+        || !class_addMethod(object_getClass(panel), @selector(alloc), (IMP) standInRunPanel, "@@:"))
+        return;
+    printf("step: %s\n", "close window");
+    id application = NSApp;
+    NSApp = (id) [[[FSRunPanel alloc] init] autorelease];
+    runAnswer = NSAlertDefaultReturn;
+    NSString *path = [folder stringByAppendingPathComponent: @"window.txt"];
+    struct { NSString *name; BOOL fails; BOOL refuses; int closes; } cases[] = {
+        { @"saved", NO, NO, 1 }, { @"failed save", YES, NO, 0 }, { @"refusing field", NO, YES, 0 },
+    };
+    SEL ask = NSSelectorFromString(@"windowShouldClose:");
+    SEL ended = NSSelectorFromString(@"didEndShouldCloseSheet:returnCode:contextInfo:");
+    for (int sheet = 0; sheet < 2; sheet++) {
+        for (int i = 0; i < 3; i++) {
+            FSDocument *document = editedDocument([FSDocument class], path, cases[i].fails);
+            if (cases[i].refuses)
+                [document objectDidBeginEditing: editorOf(document, YES)];
+            FSWindow *window = [[[FSWindow alloc] init] autorelease];
+            int closes = 0;
+            if (sheet && [document respondsToSelector: ended]) {
+                void (*end)(id, SEL, id, int, void *) =
+                    (void (*)(id, SEL, id, int, void *)) [document methodForSelector: ended];
+                end(document, ended, nil, NSAlertDefaultReturn, window);
+            } else if (!sheet && [document respondsToSelector: ask]) {
+                BOOL (*should)(id, SEL, id) = (BOOL (*)(id, SEL, id)) [document methodForSelector: ask];
+                closes = should(document, ask, window) ? 1 : 0;
+            }
+            closes += window->closes;
+            expect(closes == cases[i].closes, [NSString stringWithFormat: @"close %@, %@: %@",
+                sheet ? @"sheet" : @"alert", cases[i].name, cases[i].closes ? @"closes" : @"stays open"]);
+        }
+    }
+    NSApp = application;
+}
+
 // Quits as far as -terminate: does before it ends the process.
 static void closeAll(FSDocument *first, FSDocument *second, NSModalResponse response, FSQuit *quit)
 {
@@ -560,6 +654,8 @@ int main(void)
     panelCases();
     editorCases();
     sheetCases();
+    goneAndEmptyFields();
+    windowCases();
 
     // A real failure that depends on no permission: the folder is gone.
     printf("step: %s\n", "the folder is gone");
