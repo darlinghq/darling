@@ -7,7 +7,7 @@ set -uo pipefail
 EXPECT=288
 D="$(cd "$(dirname "$0")/.." && pwd)"; REPO="$(cd "$D/../../.." && pwd)"; MLDR="$REPO/src/startup/mldr/macos"; MS="$MLDR/machsrv"
 . "$MLDR/host/host_arch.sh"
-ARCH=$HOST_ARCH; SAN=(); ROUNDS=20; MODES="core caps mem call plain offscreen last disc find"; ONLY=
+ARCH=$HOST_ARCH; SAN=(); ROUNDS=20; MODES="core caps mem call plain offscreen last disc find"; ONLY=; ORPHAN=
 usage() { echo 'usage: channel.sh [--host arm64|x86_64] [--asan | --tsan] [--quick] [--only "MODE..."]' >&2; exit 2; }
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -67,7 +67,8 @@ for m in $MODES; do
 	bound 900 "$RUN/out-$m" "$RUN/channel_test" "$prov" "$RUN/$m.log" "$m" $ROUNDS; rc=$?
 	echo "== $m"; grep -v '^CASES' "$RUN/out-$m"
 	n=$((n + $(grep -c '^ok  \|^FAIL ' "$RUN/out-$m"))); bad=$((bad + $(grep -c '^FAIL ' "$RUN/out-$m")))
-	[ "$(grep -c '^CASES' "$RUN/out-$m")" = 1 ] || { echo "FAIL $m: ended early, status $rc"; bad=$((bad + 1)); }
+	if [ "$(grep -c '^CASES' "$RUN/out-$m")" != 1 ]; then echo "FAIL $m: ended early, status $rc"; bad=$((bad + 1))
+	elif [ "$rc" != 0 ] && ! grep -q '^FAIL ' "$RUN/out-$m"; then echo "FAIL $m: every case passed, but the exit status is $rc"; bad=$((bad + 1)); fi
 done
 if [ -z "$ONLY" ] || [ -n "$ORPHAN" ]; then # the launcher dies while a connection lives: its channels go on, a new CONNECT is refused, the provider ends with the last connection
 	# not through bound: its group kill after dh-run ends would take the guest, which is meant to outlive dh-run for a second
@@ -88,7 +89,7 @@ if [ ${#SAN[@]} -gt 0 ]; then
 	build control clang "${CF[@]}" -O0 "$RUN/control.c" -o "$RUN/control"
 	bound 60 /dev/null "$RUN/control" 2> "$RUN/control.err"
 	check "the sanitizer reports a planted bug" "$([ "$(reports "$RUN/control.err")" -gt 0 ] && echo yes)" yes
-	check "no sanitizer report from the provider, the client library or the test" "$(reports "$RUN"/*.log)" 0; want=$((want + 2))
+	check "no sanitizer report from the provider, the client library or the test" "$(reports "$RUN"/*.log "$RUN"/out-*)" 0; want=$((want + 2))
 fi
 echo "== $n cases, $bad failed"
 [ -n "$ONLY" ] || [ "$n" -eq "$want" ] || { echo "FAIL case count: ran $n, expected $want"; bad=$((bad + 1)); }

@@ -9,8 +9,8 @@ T="${TMPDIR:-/tmp}"
 # mut NAME FILE-under-src SED-EXPR CASE-REGEX [FILE2 SED-EXPR2]: the expression must change the file, and the case whose FAIL line matches CASE-REGEX must go red
 mut() {
 	local name=$1 file=$2 expr=$3 want=$4 file2=${5:-} expr2=${6:-} S
-	[ -z "${ONLY:-}" ] || case " $ONLY " in *" $name "*) ;; *) return ;; esac
-	S=$(mktemp -d "$T/mutbs.XXXXXX") || exit 2
+	SEEN+="$name "; [ -z "${ONLY:-}" ] || case " $ONLY " in *" $name "*) ;; *) return ;; esac
+	S=$(mktemp -d "$T/mutbs.XXXXXX") || exit 2; ran=$((ran + 1))
 	mkdir -p "$S/src/startup/mldr/macos" "$S/src/desktop-integration" "$S/build-macos"
 	cp -R "$REPO/src/startup/mldr/macos/machsrv" "$REPO/src/startup/mldr/macos/host" "$S/src/startup/mldr/macos/"
 	cp -R "$D" "$S/src/desktop-integration/darlinghost"
@@ -22,7 +22,7 @@ mut() {
 	elif grep -qE "^FAIL bootstrap: .*($want)" <<<"$out"; then echo "red   $name: $(grep -c '^FAIL bootstrap' <<<"$out") cases, the expected one among them"; else echo "GREEN $name (no FAIL line matching $want)"; bad=$((bad + 1)); fi
 	rm -rf "$S"
 }
-ONLY="$*"
+ONLY="$*"; ran=0; SEEN=" "
 # the unchanged tree first: a broken or overloaded machine must not make every defect look caught
 if [ -z "$ONLY" ]; then
 	out=$("$D/tests/h0_bootstrap.sh" ${ARCHARG[@]+"${ARCHARG[@]}"} 2>&1); if grep -q '^FAIL' <<<"$out" || ! grep -q ' 0 failed' <<<"$out"; then echo "the unchanged tree is not green:"; grep '^FAIL\|cases' <<<"$out"; exit 1; fi
@@ -63,4 +63,6 @@ mut run-ignores-sigpipe "$DR" 's/\.sa_handler = on_sigpipe, \.sa_flags = SA_REST
 mut provider-client-port-kobject "$PV" 's/if (!dh_bell_target_ok(client)) { refuse(h, DH_E_INVAL); return; }//' 'as the client port' # the provider would send DISCONNECTED to a kernel object and die
 mut run-no-sigpipe-handler "$DR" 's/sigaction(SIGPIPE, \&pa, 0); }$/sigaction(SIGUSR2, \&pa, 0); }/' 'reader of dh-run' # a dead reader of stderr would end dh-run before its teardown
 mut provider-client-not-send-dropped "$PV" 's/disposition == MACH_MSG_TYPE_PORT_SEND_ONCE) { refuse(h, DH_E_INVAL); return; }/disposition == MACH_MSG_TYPE_PORT_SEND_ONCE) return;/' 'as client, send' # the client is left with the notice of a dropped reply right
-echo "== $bad not red"; [ $bad -eq 0 ]
+for o in $ONLY; do [[ "$SEEN" == *" $o "* ]] || { echo "BROKEN $o: no probe of this name"; bad=$((bad + 1)); }; done
+[ "$ran" -gt 0 ] || { echo "BROKEN: no probe ran"; bad=$((bad + 1)); }
+echo "== $ran probes, $bad not red"; [ $bad -eq 0 ]

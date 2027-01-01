@@ -505,7 +505,8 @@ static uint32_t provider_pidversion(mach_port_t svc)
 // Starts the provider (stderr of this process goes to log first, so the provider's does too), and connects the client library to it.
 static int start_provider(const char *bin, const char *log)
 {
-	int fd = open(log, O_WRONLY | O_CREAT | O_TRUNC | O_APPEND, 0644); char e[16]; pthread_t th; uint32_t v, md;
+	int fd = open(log, O_WRONLY | O_CREAT | O_APPEND, 0644); char e[16]; // never O_TRUNC: killring starts 200 providers on one log, and region.sh searches it for reports
+	 pthread_t th; uint32_t v, md;
 	int sigs[] = { SIGALRM, SIGTERM, SIGINT, SIGHUP, SIGABRT };
 	if (fd < 0) return -1;
 	dup2(fd, 2); close(fd);
@@ -1024,10 +1025,11 @@ static void policy_cases(void)
 static void *ringer(void *a) { struct wt *w = a; dh_cchan *c = dh_cchan_enter(conn, w->ch); int32_t r = DH_OK; for (long end = now_ms() + 5000; r == DH_OK && now_ms() < end; ) r = dh_cchan_ring(c, (int)(w->us++ & 1)); atomic_store(&w->r, r); atomic_store(&w->done, 1); dh_cchan_leave(c); return 0; }
 static int killring_one(const char *bin, const char *log, int i)
 {
-	uint32_t ch = 0;
+	uint32_t ch = 0; int ps = 0;
 	if (start_provider(bin, log) || dh_test_rk_open(conn, 0, 1 << 20, 3 * DH_REGION_UNIT + 68, 8, &ch)) return 1;
 	struct wt t = WT(ch, 0, 0); pthread_create(&t.th, 0, ringer, &t);
 	usleep((useconds_t)((i * 37) % 23) * 1000 + (i % 7) * 100); kill(prov, SIGKILL);
+	if (waitpid(prov, &ps, 0) != prov || !WIFSIGNALED(ps) || WTERMSIG(ps) != SIGKILL) return 4; // it ended by itself before our kill: a crash, or a sanitizer
 	if (!wait_done(&t, 6000)) return 2;
 	pthread_join(t.th, 0);
 	int32_t r = atomic_load(&t.r), next = dh_test_rk_ctl(conn, probe, RK_STATS, 0, 0, 0); // a request with a reply, not another ring

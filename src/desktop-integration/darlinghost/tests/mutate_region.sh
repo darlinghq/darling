@@ -1,22 +1,26 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
 # Red proofs for region.sh: each mutant weakens one check in a scratch copy of the tree, and a named case must then FAIL (or the mode must not
-# finish). Usage: mutate_region.sh [NAME...]   (no name: all). Prints "red NAME" when the mutant was caught, "GREEN NAME" when it was not.
+# finish, if the mutant says so: a crash or a time limit is no proof by itself). Usage: mutate_region.sh [NAME...]   (no name: all). Prints
+# "red NAME" when the mutant was caught, "GREEN NAME" when it was not, "EARLY NAME" when the mode only ended early. An unknown name is an error.
 set -uo pipefail
 D="$(cd "$(dirname "$0")/.." && pwd)"; REPO="$(cd "$D/../../.." && pwd)"
-bad=0
-# mut NAME FILE SED-EXPRESSION MODE CASE-REGEX (the case line that must fail; a mode that ends early counts as caught too)
+bad=0; ran=0; SEEN=" "
+# mut NAME FILE SED-EXPRESSION MODE CASE-REGEX (the case line that must fail; "ended early" in it allows a mode that does not finish)
 mut() {
 	local name=$1 file=$2 expr=$3 mode=$4 re=$5
-	if [ $# -gt 5 ] || { [ -n "${ONLY:-}" ] && [[ " $ONLY " != *" $name "* ]]; }; then return; fi
-	local S; S=$(mktemp -d "${TMPDIR:-/tmp}/mutreg.XXXXXX") || return
+	[ $# -eq 5 ] || { echo "BROKEN $name: $# arguments"; bad=$((bad + 1)); return; }
+	SEEN+="$name "; if [ -n "${ONLY:-}" ] && [[ " $ONLY " != *" $name "* ]]; then return; fi
+	ran=$((ran + 1))
+	local S; S=$(mktemp -d "${TMPDIR:-/tmp}/mutreg.XXXXXX") || { echo "BROKEN $name: no scratch folder"; bad=$((bad + 1)); return; }
 	mkdir -p "$S/src/desktop-integration" && cp -R "$D" "$S/src/desktop-integration/darlinghost" && ln -s "$REPO/src/startup" "$S/src/startup"
 	local F="$S/src/desktop-integration/darlinghost/$file"
 	sed -i '' -e "$expr" "$F"
 	if cmp -s "$F" "$D/$file"; then echo "BROKEN $name: the expression changed nothing"; bad=$((bad + 1)); rm -rf "$S"; return; fi
 	local out; out=$("$S/src/desktop-integration/darlinghost/tests/region.sh" ${ARCHFLAG:-} --only "$mode" 2>&1)
 	if grep -q "^FAIL build" <<<"$out"; then echo "BROKEN $name: the mutant does not build"; bad=$((bad + 1))
-	elif grep -qE "^FAIL .*($re)|^FAIL [a-z]+: ended early" <<<"$out"; then echo "red   $name"; else echo "GREEN $name"; bad=$((bad + 1)); fi
+	elif grep -qE "^FAIL .*($re)" <<<"$out"; then echo "red   $name"
+	elif grep -qE "^FAIL [a-z]+: ended early" <<<"$out"; then echo "EARLY $name: $(grep -E "^FAIL" <<<"$out" | head -3 | tr '\n' '|')"; bad=$((bad + 1)); else echo "GREEN $name"; bad=$((bad + 1)); fi
 	rm -rf "$S"
 }
 ONLY="$*"
@@ -81,5 +85,9 @@ mut ring-dead-bell-says-ok client/dh_client_chan.c 's/return g ? g : DH_E_HANDLE
 mut provider-guest-port-kept tests/region_kind.c 's/^\tmach_port_deallocate(self(), s->cb\[0\]); mach_port_deallocate(self(), s->cb\[1\]);/\tmach_port_deallocate(self(), s->cb[1]);/' cross "provider's references are back"
 # the closing flag as a plain store, which only TSan can see; its report also proves that region.sh finds a report in the log the test writes to
 ARCHFLAG="${ARCHFLAG:-} --tsan" mut closing-flag-plain client/dh_client_chan.c 's/__atomic_store_n(&c->closing, 1, __ATOMIC_RELEASE);/c->closing = 1;/' table "sanitizer reports"
-echo "== $bad not red"
+# a report in the log of the first of killring's 200 providers is found after the other 199 have used the same log
+ARCHFLAG="${ARCHFLAG:-} --tsan" mut killring-first-report tests/region_test.c 's/^\tstruct wt t = WT(ch, 0, 0); pthread_create(&t.th, 0, ringer, &t);$/&if (!i) dprintf(2, "WARNING: ThreadSanitizer: planted\\n");/' killring "sanitizer reports"
+for o in $ONLY; do [[ "$SEEN" == *" $o "* ]] || { echo "BROKEN $o: no mutant of this name"; bad=$((bad + 1)); }; done
+[ "$ran" -gt 0 ] || { echo "BROKEN: no mutant ran"; bad=$((bad + 1)); }
+echo "== $ran mutants, $bad not red"
 [ "$bad" -eq 0 ]
