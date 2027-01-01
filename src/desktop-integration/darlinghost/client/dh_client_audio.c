@@ -14,6 +14,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#define CLOSE_MS 10000 /* the limit of a close that is not marked: the same as every call's */
 #define MAGIC 0x41554431u
 #define SPIN_NS 20000000ull /* a clock page whose writer stays in the middle of a write this long is a fault of the provider */
 struct au {
@@ -35,7 +36,7 @@ static void destroy_at(uint32_t conn, uint32_t h)
 	dha_destroy q; dh_reply_buf m;
 	memset(&q, 0, sizeof q);
 	q.h.msgh_size = sizeof q; q.h.msgh_id = DHA_DESTROY; q.handle = h;
-	dh_call(conn, &q.h, sizeof(dha_destroy_rep), 0, &m);
+	dh_call_close(conn, &q.h, sizeof(dha_destroy_rep), 0, &m, CLOSE_MS); // sent at once and kept by the client, never lost, if the provider hangs
 }
 
 // The checks the provider makes, so that what it answers can be tested against what we know.
@@ -252,7 +253,7 @@ int32_t dh_audio_close(uint32_t conn, uint32_t ch)
 	dha_destroy q; dh_reply_buf m;
 	memset(&q, 0, sizeof q);
 	q.h.msgh_size = sizeof q; q.h.msgh_id = DHA_DESTROY; q.handle = ch;
-	return dh_call(conn, &q.h, sizeof(dha_destroy_rep), 0, &m);
+	return dh_call_close(conn, &q.h, sizeof(dha_destroy_rep), 0, &m, CLOSE_MS);
 }
 
 // dh_audio_get_device: ONE query channel per connection, made by the first call; only one question per connection is on its way at a time, and a caller that comes while
