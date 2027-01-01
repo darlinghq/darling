@@ -47,19 +47,21 @@ static uint32_t rd32(uint32_t a) { uint32_t v; memcpy(&v, G(a), 4); return __bui
 static void wr32(uint32_t a, uint32_t v) { v = __builtin_bswap32(v); memcpy(G(a), &v, 4); }
 static void wr16(uint32_t a, uint16_t v) { v = __builtin_bswap16(v); memcpy(G(a), &v, 2); }
 
-// slot 8 of the calling thread's TSD: tpidrro_el0 (its low 3 bits are the CPU number) on arm64, gs:0x40 on x86_64
-static void* slot8(void)
+// Word n of the calling thread's TSD block. The same lines as ha_tsd_word in src/startup/mldr/macos/host/ha_tsd.h of
+// pr/core-launcher-account (230b83d585), which replaces them after the base move: tpidrro_el0 with its low 3 bits cleared on arm64
+// (they are the CPU number), gs:(n * 8) on x86_64.
+static unsigned long ha_tsd_word(unsigned n)
 {
-#if defined(__arm64__)
-	uintptr_t p;
-	__asm__ volatile("mrs %0, TPIDRRO_EL0" : "=r"(p));
-	return ((void**) (p & ~(uintptr_t) 7))[8];
+	unsigned long v;
+#if defined(__aarch64__)
+	__asm__ volatile("mrs %0, tpidrro_el0" : "=r"(v));
+	return ((const unsigned long*) (v & ~7ul))[n];
 #else
-	void* v;
-	__asm__ volatile("movq %%gs:0x40, %0" : "=r"(v));
+	__asm__ volatile("movq %%gs:(%1), %0" : "=r"(v) : "r"((unsigned long) n * 8));
 	return v;
 #endif
 }
+static void* slot8(void) { return (void*) ha_tsd_word(8); }
 static void expect_slot8_zero(const char* after)
 {
 	if (slot8())

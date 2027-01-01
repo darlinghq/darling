@@ -193,17 +193,16 @@ static void pin_fails(void)
 }
 
 // ---- 3: slot 8 in a fresh process
+// as ha_tsd_word in src/startup/mldr/macos/host/ha_tsd.h of pr/core-launcher-account (230b83d585), which replaces it after the base move
 static void* tsd_slot(int n)
 {
-#if defined(__arm64__)
-	uintptr_t p;
-	__asm__ volatile("mrs %0, TPIDRRO_EL0" : "=r"(p));
-	return ((void**) (p & ~(uintptr_t) 7))[n];
+	unsigned long v;
+#if defined(__aarch64__)
+	__asm__ volatile("mrs %0, tpidrro_el0" : "=r"(v));
+	return (void*) ((const unsigned long*) (v & ~7ul))[n];
 #else
-	void* v;
-	__asm__ volatile("movq %%gs:0x40, %0" : "=r"(v)); // slot 8 (only slot 8 is asked for)
-	(void) n;
-	return v;
+	__asm__ volatile("movq %%gs:(%1), %0" : "=r"(v) : "r"((unsigned long) n * 8));
+	return (void*) v;
 #endif
 }
 static void slot8(const char* what)
