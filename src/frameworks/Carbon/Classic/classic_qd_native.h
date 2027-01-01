@@ -54,4 +54,33 @@ static inline void cqn_bitmap_to_classic(const struct classic_glue_env *env, con
 		classic_put16(out + 6 + 2 * i, (uint16_t)cqn_short(native + CQN_ROWBYTES + 2 + 2 * i));
 }
 
+static inline int32_t cqn_long(const uint8_t *at)
+{
+	int32_t v;
+
+	memcpy(&v, at, sizeof v);
+	return v;
+}
+
+/* Darling's PixMap as the classic 50-byte one (CLASSIC_PIXMAP_SIZE, classic_grafport.h), big-endian, with guest addresses where Darling has pointers
+   (0 for a pointer that has none): baseAddr at 0, rowBytes 4, bounds 6, pmVersion 14, packType 16, packSize 18, hRes 22, vRes 26, pixelType 30, pixelSize
+   32, cmpCount 34, cmpSize 36, planeBytes (Darling's pixelFormat) 38, pmTable 42, pmReserved (pmExt) 46. The native record is CQN_PTR + 38 bytes, then two
+   pointers */
+static inline void cqn_pixmap_to_classic(const struct classic_glue_env *env, const uint8_t *n, uint8_t out[50])
+{
+	static const uint8_t shorts[] = { 0, 2, 4, 6, 8, 10, 12, 26, 28, 30, 32 };  /* native offsets past the base address: rowBytes, bounds, version ... cmpSize */
+	static const uint8_t longs[] = { 14, 18, 22, 34 };                        /* packSize, hRes, vRes, pixelFormat */
+	static const uint8_t short_at[] = { 4, 6, 8, 10, 12, 14, 16, 30, 32, 34, 36 }, long_at[] = { 18, 22, 26, 38 };
+	unsigned i;
+
+	memset(out, 0, 50);
+	classic_put32(out, cqn_guest(env, cqn_pointer(n)));
+	for (i = 0; i < sizeof shorts; i++)
+		classic_put16(out + short_at[i], (uint16_t)cqn_short(n + CQN_PTR + shorts[i]));
+	for (i = 0; i < sizeof longs; i++)
+		classic_put32(out + long_at[i], (uint32_t)cqn_long(n + CQN_PTR + longs[i]));
+	classic_put32(out + 42, cqn_guest(env, cqn_pointer(n + CQN_PTR + 38)));
+	classic_put32(out + 46, cqn_guest(env, cqn_pointer(n + CQN_PTR + 38 + CQN_PTR)));
+}
+
 #endif

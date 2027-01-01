@@ -13,6 +13,7 @@
 #include "classic_be.h"
 #include "classic_grafport.h"
 #include "classic_late.h"
+#include "classic_qd_native.h"
 #include "classic_qdprocs.h"
 
 /* QuickDraw (QDPorts.c): a world whose pixels are the system's, not a block of the program's heap */
@@ -340,23 +341,38 @@ static int q_set_record_bits(void *ctx, void *port, void *base, uint16_t row_byt
 	return _QDPortSetBitMap(port, (char *)base, (int16_t)row_bytes, r);
 }
 
-/* The main graphics device is a GDevice record (Imaging With QuickDraw, "The Graphics Device Record"): gdPMap, the handle of its pixel
-   map, at offset 22 and gdRect at 34 */
-#define GD_PMAP 22
-#define GD_RECT 34
+/* The main graphics device is a GDevice record (Imaging With QuickDraw, "The Graphics Device Record"): Darling's own, laid out as the host does (gdPMap, the
+   handle of its pixel map, and gdRect: classic_qd_native.h). What the seam gives is the classic 50-byte big-endian pixel map, with guest
+   addresses, and the rectangle as native numbers, in a record of its own (valid until the next call, as the callers use it at once) */
+static const struct classic_glue_env *screen_env(void)
+{
+	static const struct classic_glue_env none;
+	const struct classic_glue_env *env = classic_mem_env();
+
+	return env != NULL ? env : &none;
+}
+
+static struct classic_qd_rect native_rect(const uint8_t *p)
+{
+	return (struct classic_qd_rect){ cqn_short(p), cqn_short(p + 2), cqn_short(p + 4), cqn_short(p + 6) };
+}
 
 static int q_screen_view(void *ctx, struct classic_qd_screen *out)
 {
+	static uint8_t pixmap[CLASSIC_PIXMAP_SIZE];
 	uint8_t **device = GetMainDevice(), **pixels;
 
 	(void)ctx;
 	if (!device || !*device)
 		return 0;
-	pixels = (uint8_t **)(uintptr_t)classic_get32(*device + GD_PMAP);
-	if (!pixels || !*pixels || classic_get32(*pixels) == 0)
+	pixels = cqn_pointer(*device + CQN_GD_PMAP);
+	if (!pixels || !*pixels || cqn_pointer(*pixels) == NULL)
 		return 0;
-	out->pixmap = *pixels;
-	out->rect = get_rect(*device + GD_RECT);
+	cqn_pixmap_to_classic(screen_env(), *pixels, pixmap);
+	if (classic_get32(pixmap) == 0)  /* the pixels are not in guest memory */
+		return 0;
+	out->pixmap = pixmap;
+	out->rect = native_rect(*device + CQN_GD_RECT);
 	return 1;
 }
 
@@ -367,19 +383,27 @@ static int q_use_screen(void *ctx, void *port)
 	(void)ctx;
 	if (!device || !*device)
 		return 0;
-	_QDPortUsePixels(port, (void **)(uintptr_t)classic_get32(*device + GD_PMAP));
+	_QDPortUsePixels(port, cqn_pointer(*device + CQN_GD_PMAP));
 	return 1;
 }
 
 static const uint8_t *q_device_pixmap(void *ctx)
 {
+	static uint8_t pixmap[CLASSIC_PIXMAP_SIZE];
 	uint8_t **device = GetGDevice(), **pixels;
 
 	(void)ctx;
 	if (!device || !*device || device == GetMainDevice())
 		return NULL;
-	pixels = (uint8_t **)(uintptr_t)classic_get32(*device + GD_PMAP);
-	return pixels && *pixels ? *pixels : NULL;
+	pixels = cqn_pointer(*device + CQN_GD_PMAP);
+	if (!pixels || !*pixels)
+		return NULL;
+	cqn_pixmap_to_classic(screen_env(), *pixels, pixmap);
+	/* a map whose baseAddr is NULL in Darling's own record is a map without pixels (NewGDevice makes one, with a color table of its own) and is given,
+	   as before; only a base that is not NULL and has no guest address (outside the program's memory) gives no map */
+	if (classic_get32(pixmap) == 0 && cqn_pointer(*pixels) != NULL)
+		return NULL;
+	return pixmap;
 }
 
 static void q_set_port_pixmap(void *ctx, void *port, void *pm)
