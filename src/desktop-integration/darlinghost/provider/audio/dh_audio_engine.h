@@ -59,7 +59,10 @@ typedef struct dh_aeng_cfg {
 } dh_aeng_cfg;
 
 typedef struct dh_aeng_clock {
-	uint64_t ticks;    // host mach_absolute_time at which device frame `frames` plays (offscreen: frames in nanoseconds)
+	uint64_t ticks;    // device sink: the render callback's output time stamp of device frame `frames` (host mach_absolute_time), as an IOProc's
+	                   // inOutputTime. The device latency is NOT included: that frame is heard latency_frames later.
+	                   // offscreen: a virtual clock, `frames` converted to nanoseconds (timebase 1/1), moving only with pulls. Do not
+	                   // extrapolate it with the host clock.
 	uint64_t frames;   // device frames, the silence of underruns included
 	uint64_t consumed; // frames taken from the ring
 	uint32_t underruns, rate_hz, period_frames, latency_frames, timebase_numer, timebase_denom;
@@ -81,6 +84,6 @@ void dh_aeng_clock_pack(const dh_aeng_clock *c, dh_audio_clock_t *out);
 // DH_OK, or DH_E_DISCONNECTED once the stream ended for good.
 int32_t dh_aeng_status(const dh_aeng *e);
 // Never blocks. Starts the shutdown; done(ctx) runs when the device callback cannot fire again and every thread is joined, and e is
-// freed. No space callback runs after that. DH_E_INVAL for a second close, DH_E_LIMIT if no thread could be made (nothing changed).
+// freed. No space callback runs after that. Call it once per engine. DH_E_LIMIT if no thread could be made (nothing changed).
 int32_t dh_aeng_close(dh_aeng *e, dh_aeng_done_fn done, void *ctx);
 #endif

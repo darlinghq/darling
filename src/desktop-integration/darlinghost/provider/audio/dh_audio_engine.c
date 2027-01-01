@@ -117,13 +117,10 @@ uint32_t dh_aeng_run(dh_aeng *e, float *out, uint32_t frames, uint32_t out_ch, u
 static uint64_t frames_to_ns(uint64_t f, uint32_t rate) { return f / rate * 1000000000ull + f % rate * 1000000000ull / rate; }
 
 int32_t dh_aeng_pull(dh_aeng *e, float *out, uint32_t frames, uint32_t *took) {
-	uint32_t got;
 	if (took) *took = 0;
 	if (!e || !out || !took || e->sink != DH_AENG_OFFSCREEN) return DH_E_INVAL;
-	got = dh_aeng_run(e, out, frames, e->channels, 0, 0);
-	*took = got;
 	e->frames += frames; // device frames: the silence of an underrun included
-	publish(e, frames_to_ns(e->frames, e->rate), e->frames);
+	*took = dh_aeng_run(e, out, frames, e->channels, frames_to_ns(e->frames, e->rate), e->frames);
 	return dh_aeng_status(e);
 }
 
@@ -207,13 +204,12 @@ int32_t dh_aeng_close(dh_aeng *e, dh_aeng_done_fn done, void *ctx) {
 	closing *c;
 	int rc;
 	if (!e) return DH_E_INVAL;
-	if (atomic_exchange(&e->closing, 1)) return DH_E_INVAL;
-	if (!(c = malloc(sizeof *c))) { atomic_store(&e->closing, 0); return DH_E_LIMIT; }
+	if (!(c = malloc(sizeof *c))) return DH_E_LIMIT;
 	*c = (closing){ e, done, ctx };
 	pthread_attr_init(&a);
 	pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
 	rc = pthread_create(&t, &a, closer_main, c);
 	pthread_attr_destroy(&a);
-	if (rc) { free(c); atomic_store(&e->closing, 0); return DH_E_LIMIT; }
+	if (rc) { free(c); return DH_E_LIMIT; }
 	return DH_OK;
 }

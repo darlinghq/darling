@@ -22,7 +22,7 @@ struct dh_aeng {
 	atomic_uint seq;
 	atomic_ullong c_ticks, c_frames, c_consumed;
 	atomic_uint c_underruns;
-	atomic_int dead, closing, stop;
+	atomic_int dead, stop;
 	semaphore_t sem; // the callback signals it, the worker waits
 	pthread_t worker; int have_worker;
 	void *dev; // the CoreAudio sink, or NULL
