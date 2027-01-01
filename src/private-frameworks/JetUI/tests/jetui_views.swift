@@ -40,6 +40,12 @@ final class Watching: JetTraitsViewController {
     }
 }
 
+final class Tall: NSView {
+    override func measurements(fitting size: CGSize, in traitEnvironment: any JetTraitEnvironment) -> JUMeasurements {
+        JUMeasurements(size: CGSize(width: 1, height: 999), firstBaseline: 0, lastBaseline: 0)
+    }
+}
+
 func label(_ text: String) -> NSTextField {
     let field = NSTextField(frame: .zero)
     field.stringValue = text
@@ -232,6 +238,14 @@ func label(_ text: String) -> NSTextField {
     holder.view = narrowView
     check("controller traits", (holder.value(forKey: "traitCollection") as? JUTraitCollection)?.isSizeClassCompact == true)
     check("measuring selector", narrowView.responds(to: NSSelectorFromString("measurementsWithFitting:in:")))
+    let overriding: any LayoutView = Tall(frame: .zero)
+    check("overridden measuring", overriding.measurements(fitting: CGSize(width: 10, height: 10), in: env).size.height == 999)
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 100), styleMask: [.titled],
+                          backing: .buffered, defer: true)
+    let cell = NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 10))
+    window.contentView?.addSubview(cell)
+    check("cell in a wide window", cell.traitCollection.isSizeClassRegular)
+    check("window traits", window.traitCollection.isSizeClassRegular)
 }
 
 MainActor.assumeIsolated { run() }

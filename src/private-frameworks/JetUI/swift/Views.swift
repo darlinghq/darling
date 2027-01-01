@@ -13,7 +13,7 @@ extension NSView: LayoutView {
     }
 
     @objc(measurementsWithFitting:in:)
-    public func measurements(fitting size: CGSize, in traitEnvironment: any JetTraitEnvironment) -> JUMeasurements {
+    open func measurements(fitting size: CGSize, in traitEnvironment: any JetTraitEnvironment) -> JUMeasurements {
         viewMeasurements(fitting: size)
     }
 }

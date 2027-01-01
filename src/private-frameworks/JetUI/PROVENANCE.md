@@ -46,13 +46,17 @@ signatures and argument labels are read from those names.
   A change sent while content is applied or an item is made is applied afterwards; repeated identifiers are
   left out.
 - The loading screen is a spinner above the label. A view controller's reason for disappearing carries nothing.
-- `setAutomationSemantics` keeps nothing, as JetEngine's semantics have no contents.
+- `setAutomationSemantics` is a stub: it keeps nothing, as JetEngine's semantics have no contents, and logs once.
 - The content-unavailable screen's words ("This content could not be loaded.", "Retry") are our own.
 - Children without height (stacks) or width (rows) take no spacing.
 - `AspectRatio.horizontalFraction` is horizontal / vertical, `verticalFraction` the inverse.
 - `Pin` puts the first child right after the second, centred on it vertically.
-- GUESS: `traitCollection` on a view, a window and a view controller comes from its width (under 600 points is
-  compact) and layout direction. A controller without a loaded view is regular and left to right.
+- GUESS: `traitCollection` is compact under 600 points. A view in a window takes the width of the window's content
+  view, else its own; a window that of its content view; a controller that of its view, and without a loaded view it
+  is regular and left to right. The layout direction is the view's.
+- `measurementsWithFitting:in:` on a view and `traitCollection` on an `NSView` subclass are selectors that the App
+  Store sent to Darling's JetUI and that it did not answer (guest log). `traitCollection` on a window and a view
+  controller is a GUESS by analogy.
 - `measurements(fitting:in:)` on a view and `JetTraitsViewController.traitCollection` are `@objc`, so that
   subclasses in other modules can override them.
 - Raw values of the option sets.

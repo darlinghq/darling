@@ -122,7 +122,9 @@ static JUTraitCollection *ju_traits_for_metrics(CGFloat width, BOOL rightToLeft)
 
 - (JUTraitCollection *)traitCollection
 {
-	return ju_traits_for_metrics(self.bounds.size.width,
+	// GUESS: the size class is the window's, so that a narrow view in a wide window is not compact.
+	NSView *measured = self.window.contentView ?: self;
+	return ju_traits_for_metrics(measured.bounds.size.width,
 		self.userInterfaceLayoutDirection == NSUserInterfaceLayoutDirectionRightToLeft);
 }
 
