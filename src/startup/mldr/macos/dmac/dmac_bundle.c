@@ -2,7 +2,8 @@
 // .app bundle resolution for dmac run. Layout and key from Apple's public Bundle Programming Guide and
 // Information Property List Key Reference: Contents/Info.plist, CFBundleExecutable names a file in
 // Contents/MacOS. XML syntax per the XML 1.0 spec; only the subset an XML property list uses is accepted. The
-// binary plist reader is written from the publicly documented bplist00 layout alone, no Apple or other source.
+// binary plist reader is written from the bplist00 layout as publicly documented (magic, objects, offset table,
+// trailer, marker bytes), from that description alone: no Apple source, header or disassembly, no copied code.
 #include "dmac_bundle.h"
 #include <errno.h>
 #include <fcntl.h>
@@ -346,15 +347,29 @@ static int inside(const char *dir, const char *p)
 	return strncmp(p, dir, n) == 0 && p[n] == '/';
 }
 
+// A name or path as messages show it: control bytes (C0, DEL and the UTF-8 form of C1, C2 80 to C2 9F) become '?', since a
+// terminal would act on them and a bundle chooses them.
+static const char *printable(const char *s, char *out, size_t outsz)
+{
+	size_t k = 0;
+	for (; *s && k + 1 < outsz; s++) {
+		const unsigned char c = (unsigned char)s[0], d = (unsigned char)s[1];
+		if (c == 0xC2 && d >= 0x80 && d <= 0x9F) { out[k++] = '?'; s++; }
+		else out[k++] = c < 0x20 || c == 0x7F ? '?' : s[0];
+	}
+	out[k] = 0;
+	return out;
+}
+
 #define MSG(...) do { snprintf(msg, msgsz, __VA_ARGS__); return -1; } while (0)
 
 int dmac_bundle_resolve(const char *bundle, char *out, size_t outsz, char *msg, size_t msgsz)
 {
-	char rb[PATH_MAX], rp[PATH_MAX], rt[PATH_MAX], path[PATH_MAX], name[NAME_MAX + 1];
+	char rb[PATH_MAX], rp[PATH_MAX], rt[PATH_MAX], path[PATH_MAX], name[NAME_MAX + 1], shown[NAME_MAX + 1], sp[PATH_MAX];
 	if (!realpath(bundle, rb)) MSG("%s: %s", bundle, strerror(errno));
 	if ((size_t)snprintf(path, sizeof path, "%s/Contents/Info.plist", rb) >= sizeof path) MSG("%s: path too long", bundle);
 	if (!realpath(path, rp)) MSG("%s: no Contents/Info.plist (%s)", bundle, strerror(errno));
-	if (!inside(rb, rp)) MSG("%s: Contents/Info.plist resolves outside the bundle (%s)", bundle, rp);
+	if (!inside(rb, rp)) MSG("%s: Contents/Info.plist resolves outside the bundle (%s)", bundle, printable(rp, sp, sizeof sp));
 
 	struct stat st;
 	if (stat(rp, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size > (1 << 20)) MSG("%s: Contents/Info.plist is not a regular file of at most 1 MiB", bundle);
@@ -372,13 +387,14 @@ int dmac_bundle_resolve(const char *bundle, char *out, size_t outsz, char *msg, 
 	} else r = dmac_plist_exec(xml, (size_t)got, name, sizeof name, &why);
 	free(xml);
 	if (r) MSG("%s: Contents/Info.plist: %s", bundle, why);
+	printable(name, shown, sizeof shown);
 	if (!name[0] || strchr(name, '/') || strcmp(name, ".") == 0 || strcmp(name, "..") == 0)
-		MSG("%s: CFBundleExecutable '%s' is not a file name", bundle, name);
+		MSG("%s: CFBundleExecutable '%s' is not a file name", bundle, shown);
 
 	if ((size_t)snprintf(path, sizeof path, "%s/Contents/MacOS/%s", rb, name) >= sizeof path) MSG("%s: path too long", bundle);
-	if (!realpath(path, rt)) MSG("%s: Contents/MacOS/%s: %s", bundle, name, strerror(errno));
-	if (!inside(rb, rt)) MSG("%s: Contents/MacOS/%s resolves outside the bundle (%s)", bundle, name, rt);
-	if (stat(rt, &st) != 0 || !S_ISREG(st.st_mode)) MSG("%s: Contents/MacOS/%s is not a regular file", bundle, name);
+	if (!realpath(path, rt)) MSG("%s: Contents/MacOS/%s: %s", bundle, shown, strerror(errno));
+	if (!inside(rb, rt)) MSG("%s: Contents/MacOS/%s resolves outside the bundle (%s)", bundle, shown, printable(rt, sp, sizeof sp));
+	if (stat(rt, &st) != 0 || !S_ISREG(st.st_mode)) MSG("%s: Contents/MacOS/%s is not a regular file", bundle, shown);
 	// the path through the bundle as given, so the guest's argv[0] names its own bundle (containment used real paths)
 	size_t bl = strlen(bundle);
 	while (bl > 1 && bundle[bl - 1] == '/') bl--;
