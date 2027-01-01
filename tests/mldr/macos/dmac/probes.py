@@ -36,7 +36,7 @@ PROBES = [
     # name, what it needs (None: no engine), mutation (old, new), test script it must break[, source file, default dmac.c]
     ("ppc sent to fex_host", RUN_PPC, ("if (guest == DMAC_PPC) return native == DMAC_ARM64 ?", "if (guest == DMAC_PPC) return native ? &fex32 : native == DMAC_ARM64 ?"), "run.sh", "dmac_pick.c"),
     ("engine status 3 mapped to 0", RUN_ARM64,
-     ("execv(path, av);", "if (fork() == 0) execv(path, av);\n\tint w; wait(&w); return WEXITSTATUS(w) == 3 ? 0 : WEXITSTATUS(w);"), "run.sh"),
+     ("execv(l->path, l->av);", "if (fork() == 0) execv(l->path, l->av);\n\tint w; wait(&w); return WEXITSTATUS(w) == 3 ? 0 : WEXITSTATUS(w);"), "run.sh"),
     ("i386 and x86_64 modes swapped", RUN_X86, ('NULL, "x86_64", fex_build }, fex32 = { fex, NULL, "i386",', 'NULL, "i386", fex_build }, fex32 = { fex, NULL, "x86_64",'), "run.sh", "dmac_pick.c"),
     ("x86 guests refused on an arm64 host", RUN_X86, ("native == DMAC_ARM64 && guest == DMAC_X86_64", "0"), "run.sh", "dmac_pick.c"),
     ("--libsystem not forwarded", LIBSYS_X86, ('if (libsys) { av[n++] = "--libsystem";', 'if (0) { av[n++] = "--libsystem";'), "libsys.sh"),
@@ -46,12 +46,12 @@ PROBES = [
     ("only the last --dylib kept", None, ("dst = &dylibs[ndylib++];", "dst = &dylibs[0], ndylib = 1;"), "argv_test.sh"),
     ("--dylib accepted for a native guest", None, ("(libsys || alarm || ndylib)", "(libsys || alarm)"), "argv_test.sh"),
     ("--vchroot not forwarded", None, ('if (vchroot) av[n++]', 'if (0) av[n++]'), "argv_test.sh"),
-    ("--vchroot accepted without --root", None, ("if (vchroot && !root)", "if (0)"), "argv_test.sh"),
+    ("--vchroot accepted without --root", None, ("if (vchroot && !root && !prefix)", "if (0)"), "argv_test.sh"),
     ("--vchroot accepted for an emulated guest", None, ("if (!native && vchroot)", "if (0)"), "argv_test.sh"),
     ("real x86_64 run without its --dylib", MULTI_X86, ("k < ndylib;", "k < 0;"), "multidylib.sh"),
     ("real arm64 run without --vchroot", VCHROOT, ('if (vchroot) av[n++]', 'if (0) av[n++]'), "multidylib.sh"),
     ("any engine status mapped to 0", LIBSYS_EXIT,
-     ("execv(path, av);", "if (fork() == 0) execv(path, av);\n\tint w; wait(&w); return 0;"), "libsys.sh"),
+     ("execv(l->path, l->av);", "if (fork() == 0) execv(l->path, l->av);\n\tint w; wait(&w); return 0;"), "libsys.sh"),
     # no real engine: NAMED is the argv_test.sh row that must fail, so that a probe is not killed by an unrelated row (such as "engine not found")
     ("host tool checked against the wrong arch", NAMED("launch of the other arch"), ('engine_file("engine", path, DMAC_NATIVE, 0, e)', 'engine_file("engine", path, DMAC_PPC, 0, e)'), "argv_test.sh"),
     ("guest dyld checked against the wrong arch", NAMED("dyld of the other arch"), ('engine_file("dyld", dyld, c.arch, 1, e)', 'engine_file("dyld", dyld, DMAC_PPC, 1, e)'), "argv_test.sh"),
