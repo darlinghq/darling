@@ -41,12 +41,13 @@ enum { HIGH_HINT = 0x40000000u, LOW_HINT = 0x00200000u, HINT_STEP = 0x01000000u,
 static struct cfm_posix posix_state;
 static int windowed;  /* each host has a window of its own, which stays: a launch may be freed after the next host is made */
 static unsigned pef_calls;
-static const uint8_t *init_block;
+static const uint8_t *init_block;  /* the initializer's block: the host's address, which in a window is not the guest address it was given */
+static uint32_t init_guest;
 static uint32_t fake_pef_call(uint32_t tvect, uint32_t arg)
 {
 	(void)tvect;
 	if (pef_calls++ == 0)
-		init_block = (const uint8_t *)(uintptr_t)arg;
+		init_block = cfm_posix_guest_to_host(&posix_state, init_guest = arg);
 	return 0;
 }
 static int fake_open_lib(void *ctx, const char *p) { (void)ctx; return !strcmp(p, "/usr/lib/libSystem.B.dylib"); }
@@ -723,7 +724,7 @@ static void check_embedded_pef(void)
 	CHECK("the embedded application's initializer runs", run_main(path, &h) == 0 && pef_calls == 2);
 	CHECK("the disk locator gives the original file, offset and length", init_block && classic_get32(init_block + 12) == 1
 		&& classic_get32(init_block + 20) == OFFSET && classic_get32(init_block + 24) == length
-		&& classic_get32(init_block + 16) == (uint32_t)(uintptr_t)init_block + CFM_INIT_BLOCK_AREA
+		&& classic_get32(init_block + 16) == init_guest + CFM_INIT_BLOCK_AREA
 		&& !memcmp(init_block + CFM_INIT_BLOCK_AREA, disk_spec, sizeof disk_spec));
 	cfm_posix_run_term();
 	/* a file that is one container, with no cfrg 0, is a disk fragment too */
@@ -753,7 +754,7 @@ static void check_embedded_pef(void)
 	CHECK("MacBinary offsets are relative to the unwrapped data fork",
 		run_main(bin, &h) == 0 && pef_calls == 2 && cc.open_files == 1 && cc.cur_res != -1);
 	CHECK("the init block describes only the selected PEF", init_block && classic_get32(init_block + 20) == length &&
-		!memcmp((const void *)(uintptr_t)classic_get32(init_block + 16), data + OFFSET, length));
+		!memcmp(cfm_posix_guest_to_host(&posix_state, classic_get32(init_block + 16)), data + OFFSET, length));
 	cfm_posix_run_term();
 }
 
