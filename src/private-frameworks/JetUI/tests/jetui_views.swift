@@ -225,13 +225,13 @@ func label(_ text: String) -> NSTextField {
     let filled = NSAttributedString(attributedString: source, defaultAttributes: [.kern: 5])
     check("default attributes", filled.attribute(.kern, at: 0, effectiveRange: nil) as? Int == 2
         && filled.attribute(.kern, at: 1, effectiveRange: nil) as? Int == 5)
-    let narrow = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 10))
-    let wide = NSView(frame: NSRect(x: 0, y: 0, width: 800, height: 10))
-    check("view traits", narrow.traitCollection.isSizeClassCompact && wide.traitCollection.isSizeClassRegular)
+    let narrowView = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 10))
+    let wideView = NSView(frame: NSRect(x: 0, y: 0, width: 800, height: 10))
+    check("view traits", narrowView.traitCollection.isSizeClassCompact && wideView.traitCollection.isSizeClassRegular)
     let holder = NSViewController()
-    holder.view = narrow
+    holder.view = narrowView
     check("controller traits", (holder.value(forKey: "traitCollection") as? JUTraitCollection)?.isSizeClassCompact == true)
-    check("measuring selector", narrow.responds(to: NSSelectorFromString("measurementsWithFitting:in:")))
+    check("measuring selector", narrowView.responds(to: NSSelectorFromString("measurementsWithFitting:in:")))
 }
 
 MainActor.assumeIsolated { run() }
