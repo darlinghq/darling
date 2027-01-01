@@ -259,19 +259,34 @@ int32_t dh_audio_close(uint32_t conn, uint32_t ch)
 // it is shares its answer (so the provider's work is bounded by the number of connections, not of threads, and a hung CoreAudio holds one call, not one per thread).
 // The program never sees the handle. The entry ends with the channel: the record's free_kind (connection end, close) clears it, and a fork clears them all in the child.
 // A failed open leaves nothing and the next call tries again. A question that times out leaves the channel: the next question uses it.
-#define QMAGIC 0x41555131u
-struct qent { struct qent *next; int used, busy, waiters; uint32_t conn, ch; pid_t pid; uint64_t qid, seq; int32_t rc; dh_audio_device_info res; };
-struct qstate { uint32_t magic; struct qent *e; uint64_t qid; }; // the kind of the channel record; magic first, like struct au
+struct qent { struct qent *next; int used, busy, waiters; uint32_t conn, ch; uint64_t qid, seq; int32_t rc; dh_audio_device_info res; };
+struct qstate { uint32_t magic; struct qent *e; uint64_t qid; }; // the kind of the channel record; magic first, like struct au, and 0: au_of does not take it for a device channel
 static pthread_mutex_t qmu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t qcv = PTHREAD_COND_INITIALIZER;
 static struct qent *qlist; // entries are never freed: one per connection that asked, reused when it is gone
 static uint64_t qserial;
 
+// A fork: the child has the parent's entries, which name rights that are not its own, and qmu may be locked by a thread that does not exist there. The hook (run by the
+// library in a real child before any other thread is let in) frees every entry and makes the lock and the condition fresh. It is registered every time right before qmu is
+// taken (a fork between the registration and the lock is covered by the hook, a fork before it by the next call), never once: see dh_fork_hook in dh_client_call.h.
+static void qreset(void)
+{
+	pthread_mutex_t fm = PTHREAD_MUTEX_INITIALIZER; pthread_cond_t fc = PTHREAD_COND_INITIALIZER;
+	qmu = fm; qcv = fc;
+	for (struct qent *p = qlist; p; p = p->next) { p->used = 0; p->busy = 0; p->ch = 0; p->waiters = 0; }
+}
+static int32_t qlock(void) // DH_E_LIMIT: the library's table of hooks is full; the entry point that can say so does
+{
+	int32_t r = dh_fork_hook(qreset);
+	pthread_mutex_lock(&qmu);
+	return r;
+}
+
 static void qfree(void *p) // the record is gone (connection ended, or closed): its entry no longer names a channel
 {
 	struct qstate *st = p; if (!st) return;
-	pthread_mutex_lock(&qmu); // an entry of a parent process (after fork) is not ours: its rights are the parent's
-	if (st->e->pid == getpid() && st->e->ch && st->e->qid == st->qid) { st->e->ch = 0; if (!st->e->busy) st->e->used = 0; }
+	qlock();
+	if (st->e->ch && st->e->qid == st->qid) { st->e->ch = 0; if (!st->e->busy) st->e->used = 0; }
 	pthread_mutex_unlock(&qmu);
 	free(st);
 }
@@ -289,13 +304,13 @@ static int32_t query_open(struct qent *e, uint32_t conn, uint32_t *ch)
 	uint32_t h; memcpy(&h, (const uint32_t *)dh_reply_body(&m, 2) + 1, sizeof h); // read once
 	mach_msg_destroy(&m.h);
 	struct qstate *st = calloc(1, sizeof *st);
-	pthread_mutex_lock(&qmu); uint64_t id = ++qserial; pthread_mutex_unlock(&qmu);
-	if (st) { st->magic = QMAGIC; st->e = e; st->qid = id; }
+	qlock(); uint64_t id = ++qserial; pthread_mutex_unlock(&qmu);
+	if (st) { st->magic = 0; st->e = e; st->qid = id; }
 	if (!h) { free(st); return DH_E_PROVIDER; }
 	// the entry names the channel before the record can end (a connection that ends right now runs qfree, which must find it)
-	pthread_mutex_lock(&qmu); e->ch = h; e->qid = id; pthread_mutex_unlock(&qmu);
+	qlock(); e->ch = h; e->qid = id; pthread_mutex_unlock(&qmu);
 	r = dh_cchan_add(conn, h, DH_CK_AUDIO, NULL, 0, NULL, NULL, st, qfree); // takes the state, also when it fails (qfree runs)
-	if (r) { pthread_mutex_lock(&qmu); if (e->qid == id) e->ch = 0; pthread_mutex_unlock(&qmu); destroy_at(conn, h); return r; }
+	if (r) { qlock(); if (e->qid == id) e->ch = 0; pthread_mutex_unlock(&qmu); destroy_at(conn, h); return r; }
 	*ch = h;
 	return DH_OK;
 }
@@ -306,13 +321,13 @@ static int32_t query_once(struct qent *e, uint32_t conn, dh_audio_device_info *o
 	int32_t r = DH_OK;
 	for (int again = 0; again < 2; again++) {
 		uint32_t ch; dha_device q; dh_reply_buf m;
-		pthread_mutex_lock(&qmu); ch = e->ch; pthread_mutex_unlock(&qmu);
+		qlock(); ch = e->ch; pthread_mutex_unlock(&qmu);
 		if (!ch && (r = query_open(e, conn, &ch))) return r;
 		memset(&q, 0, sizeof q);
 		q.h.msgh_size = sizeof q; q.h.msgh_id = DHA_DEVICE; q.body.handle = ch;
 		r = dh_call(conn, &q.h, sizeof(dha_device_rep), 0, &m);
 		if (r == DH_E_HANDLE || r == DH_E_DISCONNECTED || r == DH_E_INVAL) { // the channel is gone (or the provider lost it): once more with a new one, the old one ended
-			pthread_mutex_lock(&qmu); if (e->ch == ch) e->ch = 0; pthread_mutex_unlock(&qmu);
+			qlock(); if (e->ch == ch) e->ch = 0; pthread_mutex_unlock(&qmu);
 			if (r == DH_E_INVAL) { dh_cchan_remove(conn, ch); destroy_at(conn, ch); }
 			continue;
 		}
@@ -331,27 +346,25 @@ static int32_t query_once(struct qent *e, uint32_t conn, dh_audio_device_info *o
 // the lock released, after it took note of the question it waits for, so that the entry can be freed and taken by another connection at exactly that moment.
 void (*dha_test_mid_query)(void);
 void (*dha_test_mid_share)(void);
-const void *dha_test_entry_of(uint32_t conn) { const void *r = NULL; pthread_mutex_lock(&qmu); for (struct qent *p = qlist; p; p = p->next) if (p->used && p->conn == conn) r = p; pthread_mutex_unlock(&qmu); return r; }
+const void *dha_test_entry_of(uint32_t conn) { const void *r = NULL; qlock(); for (struct qent *p = qlist; p; p = p->next) if (p->used && p->conn == conn) r = p; pthread_mutex_unlock(&qmu); return r; }
 #endif
 int32_t dh_audio_get_device(uint32_t conn, dh_audio_device_info *out)
 {
 	int32_t r;
 	if (!out) return DH_E_INVAL;
 	if ((r = dh_conn_check(conn, 1))) return r;
-	pthread_mutex_lock(&qmu);
-	pid_t me = getpid(); // an entry that another process made (we are a child after fork) names rights that are not ours: it is free, and we never touch them
-	for (struct qent *p = qlist; p; p = p->next) if (p->used && p->pid != me) { p->used = 0; p->busy = 0; p->ch = 0; p->waiters = 0; }
+	if ((r = qlock())) { pthread_mutex_unlock(&qmu); return r; } // the table of fork hooks is full: this kind cannot reset after a fork, so it does not run
 	struct qent *e = NULL, *spare = NULL;
 	for (struct qent *p = qlist; p; p = p->next) { if (p->used && p->conn == conn) e = p; else if (!p->waiters && (!p->used || (!p->busy && !p->ch)) && !spare) spare = p; } // free, or an entry with no channel that nobody waits on
 	if (!e) {
 		if (!spare) { spare = calloc(1, sizeof *spare); if (!spare) { pthread_mutex_unlock(&qmu); return DH_E_PROVIDER; } spare->next = qlist; qlist = spare; }
-		e = spare; e->used = 1; e->busy = 0; e->conn = conn; e->ch = 0; e->pid = me; e->seq++; // seq only rises
+		e = spare; e->used = 1; e->busy = 0; e->conn = conn; e->ch = 0; e->seq++; // seq only rises
 		pthread_cond_broadcast(&qcv);
 	}
 	if (e->busy) { // a question of this connection is on its way: share its answer
 		uint64_t mine = e->seq; e->waiters++; // a counted sharer keeps the entry: no other connection can take it while it sleeps, so the answer is the answer of its own question
 #ifdef DHA_TEST_HOOKS
-		if (dha_test_mid_share) { void (*h)(void) = dha_test_mid_share; dha_test_mid_share = 0; pthread_mutex_unlock(&qmu); h(); pthread_mutex_lock(&qmu); }
+		if (dha_test_mid_share) { void (*h)(void) = dha_test_mid_share; dha_test_mid_share = 0; pthread_mutex_unlock(&qmu); h(); qlock(); }
 #endif
 		while (e->busy && e->seq == mine) pthread_cond_wait(&qcv, &qmu);
 		e->waiters--;
@@ -366,7 +379,7 @@ int32_t dh_audio_get_device(uint32_t conn, dh_audio_device_info *out)
 #ifdef DHA_TEST_HOOKS
 	if (dha_test_mid_query) { void (*h)(void) = dha_test_mid_query; dha_test_mid_query = 0; h(); }
 #endif
-	pthread_mutex_lock(&qmu);
+	qlock();
 	e->rc = r; if (!r) e->res = res;
 	e->seq++; e->busy = 0;
 	pthread_cond_broadcast(&qcv);
