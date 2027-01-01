@@ -188,39 +188,41 @@ def scratch():
     return d
 
 def main():
+    # One copy of the sources for the whole run: a mutant changes one file in it and the file is put back afterwards, so the run
+    # writes what one copy takes, not one copy per mutant. Every result is printed at once (flush), so a stopped run still tells
+    # what it had found.
     env = dict(os.environ, HOST_LEGS=os.environ.get("HOST_LEGS", "native"))
     only = os.environ.get("ONLY")
     d = scratch()
+    survived = 0
     try:
         env["SRC_ROOT"] = d
         r = sh(["bash", os.path.join(d, T, only or "host_legs.sh")], env, d)
         if r.returncode != 0:
-            print("baseline FAILED\n" + r.stdout[-3000:]); return 1
-        print("baseline ok")
+            print("baseline FAILED\n" + r.stdout[-3000:], flush=True); return 1
+        print("baseline ok", flush=True)
+        for name, rel, old, new, script, want in MUT:
+            if only and script != only: continue
+            p = os.path.join(d, rel)
+            orig = open(p, "rb").read()
+            s = orig.decode()
+            if s.count(old) != 1:
+                print("ERROR %s: pattern occurs %d times" % (name, s.count(old)), flush=True); survived += 1; continue
+            try:
+                open(p, "w").write(s.replace(old, new))
+                if script == "hostlib_run.sh": env["CORES"] = os.environ.get("CORES", "interpreter")
+                r = sh(["bash", os.path.join(d, T, script)], env, d)
+            finally:
+                open(p, "wb").write(orig)
+            if r.returncode == 0:
+                print("SURVIVED %s" % name, flush=True); survived += 1
+            elif want not in r.stdout:
+                print("ERROR %s: failed, but not at %r\n%s" % (name, want, r.stdout[-1500:]), flush=True); survived += 1
+            else:
+                print("killed   %s (%s: %s)" % (name, script, want), flush=True)
     finally:
         shutil.rmtree(d, ignore_errors=True)
-    survived = 0
-    for name, rel, old, new, script, want in MUT:
-        if only and script != only: continue
-        d = scratch()
-        try:
-            p = os.path.join(d, rel)
-            s = open(p).read()
-            if s.count(old) != 1:
-                print("ERROR %s: pattern occurs %d times" % (name, s.count(old))); survived += 1; continue
-            open(p, "w").write(s.replace(old, new))
-            env["SRC_ROOT"] = d
-            if script == "hostlib_run.sh": env["CORES"] = os.environ.get("CORES", "interpreter")
-            r = sh(["bash", os.path.join(d, T, script)], env, d)
-            if r.returncode == 0:
-                print("SURVIVED %s" % name); survived += 1
-            elif want not in r.stdout:
-                print("ERROR %s: failed, but not at %r\n%s" % (name, want, r.stdout[-1500:])); survived += 1
-            else:
-                print("killed   %s (%s: %s)" % (name, script, want))
-        finally:
-            shutil.rmtree(d, ignore_errors=True)
-    print("%d mutants, %d not killed" % (len(MUT), survived))
+    print("%d mutants, %d not killed" % (len(MUT), survived), flush=True)
     return 1 if survived else 0
 
 sys.exit(main())
