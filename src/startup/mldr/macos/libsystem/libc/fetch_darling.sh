@@ -3,14 +3,14 @@
 # Fetches the stdtime sources of Darling's Libc at a pinned commit into DIR (blobless, sparse); nothing is vendored.
 # Usage: fetch_darling.sh DIR. An existing checkout is only read: HEAD and the stdtime files are checked.
 set -euo pipefail
-unset $(git rev-parse --local-env-vars) # a git hook exports GIT_DIR and GIT_WORK_TREE, which would override -C
+unset $(git rev-parse --local-env-vars) # a git hook exports GIT_DIR, which would override -C; also drops GIT_CONFIG_*
 DIR="${1:?usage: fetch_darling.sh DIR}"
 SHA=522e7b8714283007e158591e97585c32cf074125 # darlinghq/darling-Libc
 URL=https://github.com/darlinghq/darling-Libc.git
 check() { # an existing checkout is only read; ends the script
 	[ "$(git -C "$DIR" rev-parse HEAD 2> /dev/null)" = "$SHA" ] || { echo "FAIL: $DIR is not at $SHA; move it away"; exit 1; }
 	# --no-optional-locks: a shared checkout must not have its index rewritten by a status
-	changed="$(git --no-optional-locks -C "$DIR" status --porcelain -- stdtime)" || { echo "FAIL: cannot read $DIR"; exit 1; }
+	changed="$(git --no-optional-locks -C "$DIR" status --porcelain --untracked-files=normal -- stdtime)" || { echo "FAIL: cannot read $DIR"; exit 1; }
 	[ -z "$changed" ] && [ -f "$DIR/stdtime/FreeBSD/localtime.c" ] || { echo "FAIL: $DIR/stdtime differs from $SHA"; exit 1; }
 	echo "ok darling-Libc $SHA"; exit 0
 }

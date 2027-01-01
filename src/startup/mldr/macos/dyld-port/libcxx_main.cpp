@@ -27,7 +27,8 @@
 #include <variant>
 #include <vector>
 
-// A comparator that throws on its 100th call: the caller catches it, the array keeps its elements and sorts afterwards.
+// A comparator that throws: on its 100th call in a sort, which the caller catches and which leaves the elements to sort again,
+// and on its first call in a bsearch.
 static int calls;
 static int cmp_throw(const void *a, const void *b) {
 	if (++calls == 100) throw 7;
@@ -49,8 +50,11 @@ static int test_sort_throw() {
 		for (int i = 0; i < 64; i++) sorted &= (v[i] == i);
 		r[k][1] = (sum == 2016 && sorted);
 	}
-	std::printf("sort %d %d %d %d\n", r[0][0], r[0][1], r[1][0], r[1][1]);
-	return (r[0][0] && r[0][1] && r[1][0] && r[1][1]) ? 1 : 0;
+	int s[8] = {0, 1, 2, 3, 4, 5, 6, 7}, key = 5, found = 0;
+	calls = 99;
+	try { std::bsearch(&key, s, 8, sizeof *s, cmp_throw); } catch (int e) { found = (e == 7 && std::bsearch(&key, s, 8, sizeof *s, cmp_throw) == &s[5]); }
+	std::printf("sort %d %d %d %d, bsearch %d\n", r[0][0], r[0][1], r[1][0], r[1][1], found);
+	return (r[0][0] && r[0][1] && r[1][0] && r[1][1] && found) ? 1 : 0;
 }
 
 static int test_strings_and_vectors() {

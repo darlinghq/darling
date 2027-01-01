@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Fetches musl (MIT) at the pinned tag commit into DIR; nothing is vendored. Usage: fetch.sh DIR. A re-run checks HEAD and a clean tree.
 set -euo pipefail
-unset $(git rev-parse --local-env-vars) # a git hook exports GIT_DIR and GIT_WORK_TREE, which would override -C
+unset $(git rev-parse --local-env-vars) # a git hook exports GIT_DIR, which would override -C; also drops GIT_CONFIG_*
 DIR="${1:?usage: fetch.sh DIR}"
 SHA=0784374d561435f7c787a555aeab8ede699ed298 # musl v1.2.5
 URL=https://git.musl-libc.org/git/musl

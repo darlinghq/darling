@@ -53,6 +53,7 @@ static void seconds(void)
 		setenv("TZ", z[i], 1); tzset();
 		memset(&tm, 0, sizeof tm); tm.tm_year = 126; tm.tm_mon = 6; tm.tm_mday = 3; tm.tm_hour = 12; tm.tm_isdst = -1;
 		strftime(f, sizeof f, "%s", &tm); printf("%s: by hand %s", z[i], f);
+		for (tm.tm_isdst = 0; tm.tm_isdst < 2; tm.tm_isdst++) { strftime(f, sizeof f, "%s", &tm); printf(", isdst %d %s", tm.tm_isdst, f); }
 		localtime_r(&t, &l); l.tm_mday += 250; l.tm_isdst = -1; /* into the next summer */
 		strftime(f, sizeof f, "%s", &l); printf(", moved %s, gmtoff still %ld\n", f, l.tm_gmtoff);
 	}

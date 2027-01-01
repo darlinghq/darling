@@ -3,11 +3,12 @@
 # Real C programs built against OUR headers and libSystem run through the ported dyld, diffed (stdout, stderr, status) against
 # the same sources on the host libSystem, plus own checks and mutation probes. Needs run.sh's $OUT/test/{launch,dyld}; env OUT, MUSL.
 set -euo pipefail
+unset $(git rev-parse --local-env-vars) # a hook or rebase -x exports GIT_DIR, and the pin probe below would commit there
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../../../.." && pwd)"
 OUT="${OUT:-$REPO/build-macos/dyld/out}"
 T="$OUT/test"
-D="$OUT/libc" # only ever written, never deleted: every output below is overwritten in place
+D="$OUT/libc" # overwritten in place; only the trees of a caught mutant are deleted
 LS="$REPO/src/startup/mldr/macos/libsystem"
 export MUSL="${MUSL:-$REPO/build-macos/musl}"
 [ -x "$T/launch" ] && [ -x "$T/dyld" ] || { echo "FAIL: $T/launch and $T/dyld are missing; run run.sh"; exit 2; }
@@ -121,7 +122,7 @@ check_all() { # root: the positive suite against one libSystem root; nonzero on 
 echo "== D0: ours against the host (stdout, stderr, exit status)"
 check_all "$R" || die "the positive suite"
 echo "ok: wcsort (9 inputs incl. 6000 lines, a 5000 byte line, a missing file, usage), printf (about 40 formats incl. %e %f %g and snprintf truncation), malloc stress (60000 mixed operations), strings, strtol, qsort, ctype, setjmp, atexit, FILE I/O and program variables: identical stdout, stderr and status"
-echo "ok: localtime_r, tzset, timezone, tzname and strftime %z %Z for 38 TZ settings and 7 made zone files (refused, no footer, version 0, rule only, a transition at INT64_MIN), before any tzset, under threads that change TZ, and for every zone of the platform's database: identical to the host"
+echo "ok: localtime_r, tzset, timezone, tzname and strftime %z %Z for 38 TZ settings and 12 made zone files (refused, no footer, version 0, rule only, a transition at INT64_MIN, a leap table, damaged tables), before any tzset, under threads that change TZ, and for every zone of the platform's database: identical to the host"
 echo "ok: a loaded zone file truncated or rewritten in place does not fault: the loaded data stays, and it is read again after TZ has named another zone (ours only)"
 echo "ok: text printed without a newline right before exit() arrives (exit flushes stdio after the atexit handlers)"
 
@@ -232,6 +233,7 @@ mutate tz_strftime_z_standard_only ours libc/patches/0006-strftime-z-darwin.patc
 mutate tz_strftime_Z_dst_name ours libc/patches/0006-strftime-z-darwin.patch 's/tzname\[tm->tm_isdst > 0\]/tzname[0]/' 'FAIL: tz probe TZ='
 mutate tz_strftime_no_tzset ours libc/patches/0006-strftime-z-darwin.patch 's|^+\ttzset(); /\*.*$|+\t(void)0;|' 'FAIL: tz probe before any tzset differs'
 mutate tz_strftime_s_uses_gmtoff ours libc/patches/0006-strftime-z-darwin.patch 's/val = __ls_tz_mktime(&copy);/val = __tm_to_secs(tm) - tm->__tm_gmtoff;/' 'FAIL: tz probe seconds of a hand-filled tm differs'
+mutate tz_strftime_s_ignores_isdst ours libc/patches/0006-strftime-z-darwin.patch 's/val = __ls_tz_mktime(&copy);/copy.tm_isdst = -1; val = __ls_tz_mktime(\&copy);/' 'FAIL: tz probe seconds of a hand-filled tm differs'
 mutate tz_env_read_unlocked ours libc/glue/tz.c 's/^\tlibsystem_[unlock]*(&__env_lock_word);$/\t(void)0;/' 'FAIL: tz probe setenv races differs'
 mutate tz_env_writes_unlocked ours libc/patches/0004-env-one-rm-add.patch 's/^+\(\t\)libsystem_[unlock]*(&__env_lock_word);/+\1(void)0;/' 'FAIL: tz probe setenv races differs'
 mutate tz_unsetenv_unlocked ours libc/patches/0004-env-one-rm-add.patch '/^+++ b\/src\/env\/unsetenv.c/,$s/^+\(\t\)libsystem_[unlock]*(&__env_lock_word);/+\1(void)0;/' 'FAIL: tz probe setenv races differs'
