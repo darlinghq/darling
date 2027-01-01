@@ -738,6 +738,14 @@ if (TARGET iigs_guest)
 	# open and the applications of the Apple IIgs; needs a display
 	add_test(NAME iigs_open COMMAND python3 -I "${CMAKE_SOURCE_DIR}/tests/iigs/check_open.py" ${DARLING_TEST_RUNNER} $<TARGET_FILE:open>)
 	set_tests_properties(iigs_open PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
+	# Starting them by their path; needs a display
+	foreach (arch IN ITEMS i386 x86_64)
+		add_darling_executable(iigs_exec_guest_${arch} ARCHS ${arch} SOURCES "${CMAKE_SOURCE_DIR}/tests/iigs/exec_guest.c")
+		target_link_libraries(iigs_exec_guest_${arch} CoreServices CoreFoundation)
+		add_test(NAME iigs_exec_${arch} COMMAND python3 -I "${CMAKE_SOURCE_DIR}/tests/iigs/check_exec.py" $<TARGET_FILE:iigs_exec_guest_${arch}>
+			"${CMAKE_SOURCE_DIR}/tests/iigs/file_types.tsv" ${DARLING_TEST_RUNNER})
+		set_tests_properties(iigs_exec_${arch} PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
+	endforeach ()
 endif()
 
 # libsystem_kernel: <file>/..namedfork/rsrc, also of files on a mounted MFS image
