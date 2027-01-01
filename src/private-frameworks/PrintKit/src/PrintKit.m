@@ -39,7 +39,7 @@ DARLING_STUB_CLASS(PKPrinter)
 
 @end
 
-// SPI. GUESS: stores delegate without discovering printers; other selectors remain stubs.
+// SPI. Stub: no printers are searched for. GUESS: the delegate is not retained.
 __attribute__((visibility("default")))
 @interface PKPrinterBrowser : NSObject
 {
@@ -47,27 +47,22 @@ __attribute__((visibility("default")))
 	id _delegate;
 }
 + (instancetype)browserWithDelegate:(id)delegate;
-- (id)delegate;
-- (void)setDelegate:(id)delegate;
 @end
 
 @implementation PKPrinterBrowser
 
 + (instancetype)browserWithDelegate:(id)delegate
 {
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		NSLog(@"PKPrinterBrowser: Darling searches for no printers");
+	});
+
 	PKPrinterBrowser *browser = [[[self alloc] init] autorelease];
-	[browser setDelegate:delegate];
+	if (browser != nil) {
+		browser->_delegate = delegate;
+	}
 	return browser;
-}
-
-- (id)delegate
-{
-	return _delegate;
-}
-
-- (void)setDelegate:(id)delegate
-{
-	_delegate = delegate;
 }
 
 + (NSMethodSignature *)methodSignatureForSelector:(SEL)selector
