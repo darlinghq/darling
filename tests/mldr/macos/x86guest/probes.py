@@ -118,7 +118,7 @@ M = _nums() + [
  ("harness: kill signal range unchecked", "gsys", "\tif (sig < 0 || sig >= 32) return EINVAL;\n", ""),
  ("harness: dup2 replaces any host fd", "gsys", " || (!gs->fds[to] && fcntl((int)to, F_GETFD) != -1)", ""),
  ("harness: dup2 result not recorded", "gsys", "\tgs->fds[to] = true;\n\tgs->stdio_dup[to] = alias;\n", "\tgs->stdio_dup[to] = alias;\n"),
- ("harness: any ioctl forwarded", "gsys", "if (cmd != GS_FIONREAD && cmd != GS_FIONBIO && cmd != GS_FIOCLEX && cmd != GS_FIONCLEX && cmd != GS_TIOCGWINSZ) {", "if (0) {"),
+ ("harness: any ioctl forwarded", "gsys", "if (cmd != GS_FIONREAD && cmd != GS_FIONBIO && cmd != GS_FIOCLEX && cmd != GS_FIONCLEX &&\n\t    cmd != GS_TIOCGWINSZ && cmd != GS_TIOCGETA_32 && cmd != GS_TIOCGETA_64) {", "if (0) {"),
  ("harness: any fcntl command forwarded", "gsys", "if (cmd != F_DUPFD && cmd != F_DUPFD_CLOEXEC && cmd != F_GETFD && cmd != F_SETFD && cmd != F_GETFL && cmd != F_SETFL && cmd != F_GETPATH) {", "if (0) {"),
  ("harness: gettimeofday third argument ignored", "host", "if (a2) die(\"unsupported guest gettimeofday", "if (false) die(\"unsupported guest gettimeofday"),
  ("harness: stat range unchecked", "host", "  if (!guest_ok(g, sizeof st, GMEM_PROT_WRITE)) return EFAULT;\n", ""),
