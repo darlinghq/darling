@@ -44,7 +44,7 @@ int main(int argc, char **argv)
 	if (dyld_mode) { /* the allowlisted host name, proxied from the real launchd */
 		u32 host = 0;
 		outn("allowed_kr", bootstrap_look_up(bs, "com.apple.system.notification_center", &host));
-		outn("allowed_nz", host != 0);
+		outn("allowed_nz", host != 0 && host != bs && host != looked); // not a port of the server or of ours
 	}
 
 	if (!dyld_mode) {

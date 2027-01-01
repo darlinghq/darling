@@ -3,6 +3,7 @@
 # Mach M3: standalone per-OS trap -47 probe, rt_mach host fallback unit test, and raw/auto/fallback failover under guest dyld + machsrv.
 # MACH_DYLD_ONLY=1 (dyld-port/run.sh) runs only the guest dyld + machsrv wiring: no unit probes, no -47 drift mutations.
 . "$(dirname "$0")/mach_common.sh"
+unset GUEST_DARLING_MACH_MSG_MODE # the "auto" run must not inherit the caller's mode
 MS="$REPO/src/startup/mldr/macos/machsrv"
 DYLD_DIR="$REPO/src/startup/mldr/macos/dyld-port"
 . "$DYLD_DIR/launcher_imports.sh"
@@ -14,6 +15,7 @@ mkdir -p "$MO" "$R/usr/lib" "$R/app"
 mach_build
 
 clang -arch "$HOST_ARCH" -O2 -Wall -Werror -I"$MS" "$MS/machsrv_main.c" "$MS/machsrv.c" "$MS/xpc_lookup.c" "$MS/xpc_dict.c" "$MS/proxy.c" -o "$MO/machsrv"
+SRV="$MO/machsrv"
 
 if [ "${MACH_DYLD_ONLY:-0}" != 1 ]; then
 echo "== 1. mach_m3_probe (-O2, 6 trap -47 assumptions incl. negative SIGKILL)"
@@ -63,7 +65,7 @@ ALLOW="$MS/allowlist.txt"
 run_dyld() { # LAUNCHER ROOT ENV...; the guest's alarm is the shorter one, so a hung guest does not outlive machsrv
 	local lbin="$1" root="$2"; shift 2
 	rc=0
-	env "$@" perl -e 'alarm 30; exec @ARGV' -- "$MO/machsrv" --allowlist "$ALLOW" --run /usr/bin/perl -e 'alarm 25; exec @ARGV' -- "$lbin" --root "$root" "$M3/dyld" "$root/app/m2" dyld >"$M3/d.out" 2>"$M3/d.err" || rc=$?
+	env "$@" perl -e 'alarm 30; exec @ARGV' -- "$SRV" --allowlist "$ALLOW" --run /usr/bin/perl -e 'alarm 25; exec @ARGV' -- "$lbin" --root "$root" "$M3/dyld" "$root/app/m2" dyld >"$M3/d.out" 2>"$M3/d.err" || rc=$?
 	[ "$rc" != 137 ] || { echo "FAIL: guest killed (rc 137), not a verdict" >&2; exit 6; }
 }
 dyld_pass() {
@@ -106,6 +108,16 @@ mach_mutate m3nobsp libsystem_dyld.c 's/task_get_special_port(mach_task_self_, 4
 red no-bootstrap-port init_bs_nz=0x0000000000000000 "$(prep_mut_root nobsp "$MUT")"
 mach_mutate m3regid libsystem_bootstrap.c 's/REGISTER_ID = 0x400000cc/REGISTER_ID = 0x400000cf/'
 red register-id reg_kr=0x000000000000044e "$(prep_mut_root regid "$MUT")"
+# machsrv answers an allowlisted name with its own service port instead of launchd's
+rm -rf "$M3/msrc_ownport"; cp -R "$MS" "$M3/msrc_ownport"
+sed -i '' 's/? MACH_PORT_NULL : p;/? MACH_PORT_NULL : s->service;/' "$M3/msrc_ownport/proxy.c"
+! cmp -s "$MS/proxy.c" "$M3/msrc_ownport/proxy.c" || { echo "FAIL: probe own-port changed nothing"; exit 6; }
+clang -arch "$HOST_ARCH" -O2 -Wall -Werror -I"$M3/msrc_ownport" "$M3/msrc_ownport"/{machsrv_main,machsrv,xpc_lookup,xpc_dict,proxy}.c -o "$MO/machsrv_ownport" ||
+	{ echo "FAIL: probe own-port did not build (probe error)"; exit 6; }
+SRV="$MO/machsrv_ownport"; run_dyld "$M3/launch" "$R"; SRV="$MO/machsrv"
+why="$(want_all "$M3/d.out" "${DYLD_KVS[@]}")" || true
+{ [ "$rc" = 0 ] && [ "$why" = "missing allowed_nz=1" ]; } || { echo "FAIL: own-port mutation: rc=$rc, '$why', want 'missing allowed_nz=1': $(tail -3 "$M3/d.err")"; exit 6; }
+echo "  ok: own-port mutation caught: $why"
 if [ "${MACH_DYLD_ONLY:-0}" = 1 ]; then mach_no_strays; echo "mach_m3 OK (dyld wiring only)"; exit 0; fi
 
 echo "== 5. trap -47 drift simulation mutations -> auto failover & raw/bare fail-loud"

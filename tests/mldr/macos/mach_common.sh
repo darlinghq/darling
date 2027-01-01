@@ -56,6 +56,7 @@ mach_mutate() {
 }
 # mach_no_strays: no launcher or helper of ours may outlive the tests
 mach_no_strays() {
-	local s; s="$(ps -axww -o pid=,command= | awk -v o="$OUT/" '{ p = $1; sub(/^ *[0-9]+ +/, ""); if (index($0, o) == 1) print p, $0 }')"
+	local s r; r="$(cd "$OUT" && pwd -P)/" # a program started through a resolved path
+	s="$(ps -axww -o pid=,command= | awk -v o="$OUT/" -v r="$r" '{ p = $1; sub(/^ *[0-9]+ +/, ""); if (index($0, o) == 1 || index($0, r) == 1) print p, $0 }')"
 	[ -z "$s" ] || { echo "FAIL: stray processes: $s"; exit 3; }
 }
