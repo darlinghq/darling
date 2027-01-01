@@ -101,10 +101,8 @@ void AudioHardwareStreamPW::stop()
 
 uint32_t AudioHardwareStreamPW::blockFrames() const
 {
-	if (!m_frameBytes)
-		return 1;
-	const uint32_t frames = m_hw->bufferSize() / m_frameBytes;
-	return std::min(std::max(frames, uint32_t(1)), kMaxBlockFrames);
+	// The device's frames: its byte count follows its format, which need not be this stream's.
+	return std::min(std::max(m_hw->bufferFrames(), uint32_t(1)), kMaxBlockFrames);
 }
 
 AudioHardwareStreamPW::Timestamps AudioHardwareStreamPW::timestamps(uint64_t frameCount,

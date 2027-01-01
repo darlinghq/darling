@@ -205,7 +205,7 @@ OSStatus AudioHardwareImpl::getPropertyData(const AudioObjectPropertyAddress* in
 			if (outData && *ioDataSize < sizeof(UInt32))
 				return kAudioHardwareBadPropertySizeError;
 			if (outData)
-				*static_cast<UInt32*>(outData) = m_bufferSize / m_asbd.mBytesPerFrame;
+				*static_cast<UInt32*>(outData) = m_bufferFrames;
 			*ioDataSize = sizeof(UInt32);
 			return kAudioHardwareNoError;
 		}
@@ -216,7 +216,7 @@ OSStatus AudioHardwareImpl::getPropertyData(const AudioObjectPropertyAddress* in
 			if (outData && *ioDataSize < sizeof(UInt32))
 				return kAudioHardwareBadPropertySizeError;
 			if (outData)
-				*static_cast<UInt32*>(outData) = m_bufferSize;
+				*static_cast<UInt32*>(outData) = bufferSize();
 			*ioDataSize = sizeof(UInt32);
 			return kAudioHardwareNoError;
 		}
@@ -387,7 +387,14 @@ OSStatus AudioHardwareImpl::setPropertyData(const AudioObjectPropertyAddress* in
 	{
 		case kAudioDevicePropertyBufferSize:
 		{
-			return setBufferSize(*static_cast<const uint32_t*>(inData));
+			if (!inData || inDataSize != sizeof(UInt32))
+				return kAudioHardwareBadPropertySizeError;
+			const UInt32 bytes = *static_cast<const UInt32*>(inData);
+			if (!m_asbd.mBytesPerFrame || bytes < kMinBufferFrames * m_asbd.mBytesPerFrame
+				|| bytes > kMaxBufferFrames * m_asbd.mBytesPerFrame)
+				return paramErr;
+			m_bufferFrames = bytes / m_asbd.mBytesPerFrame;
+			return kAudioHardwareNoError;
 		}
 		case kAudioHardwarePropertyRunLoop:
 		{
@@ -405,7 +412,8 @@ OSStatus AudioHardwareImpl::setPropertyData(const AudioObjectPropertyAddress* in
 			const UInt32 frames = *static_cast<const UInt32*>(inData);
 			if (frames < kMinBufferFrames || frames > kMaxBufferFrames || !m_asbd.mBytesPerFrame)
 				return paramErr;
-			return setBufferSize(frames * m_asbd.mBytesPerFrame);
+			m_bufferFrames = frames;
+			return kAudioHardwareNoError;
 		}
 		case kAudioDevicePropertyVolumeScalar:
 		{
@@ -471,12 +479,6 @@ void AudioHardwareImpl::notifyPropertyChanged(AudioObjectPropertySelector select
 	m_listeners.fire(selector, scope, element, [&](void* proc, void* ctx) {
 		reinterpret_cast<AudioObjectPropertyListenerProc>(proc)(m_myId, 1, &addr, ctx);
 	});
-}
-
-OSStatus AudioHardwareImpl::setBufferSize(uint32_t bufferSize)
-{
-	m_bufferSize = bufferSize;
-	return noErr;
 }
 
 OSStatus AudioHardwareImpl::getCurrentTime(AudioTimeStamp* outTime)
