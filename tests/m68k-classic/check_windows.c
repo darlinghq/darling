@@ -243,7 +243,7 @@ static uint8_t clip_region[4];
 static unsigned clip_disposed;
 static void *mock_NewRgn(void) { return clip_region; }
 static void *mock_GetPortClipRegion(void *port, void *rgn) { (void)port; return rgn; }
-static void mock_SetPortClipRegion(void *port, void *rgn) { classic_put32((uint8_t *)port + 28, (uint32_t)(uintptr_t)rgn); }
+static void mock_SetPortClipRegion(void *port, void *rgn) { classic_put32((uint8_t *)port + 28, g(rgn)); }
 static void mock_DisposeRgn(void *rgn) { clip_disposed += rgn == clip_region; }
 
 static void mock_SetClassicWindowDefinitions(void *r) { resolver = (resolver_fn)r; }
