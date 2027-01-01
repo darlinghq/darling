@@ -195,6 +195,7 @@ darling_listed_test(cocotron_appkit_cursor_vertical_zoom src/external/cocotron/t
 darling_listed_test(cocotron_appkit_custom_view_auto_layout_state src/external/cocotron/tests/appkit-custom-view-auto-layout-state.m DISPLAY ARC ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_dark_appearance_drawing src/external/cocotron/tests/appkit-dark-appearance-drawing.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_dark_bezels src/external/cocotron/tests/appkit-dark-bezels.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
+darling_listed_test(cocotron_appkit_dark_control_parts src/external/cocotron/tests/appkit-dark-control-parts.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_dark_segmented_tabs src/external/cocotron/tests/appkit-dark-segmented-tabs.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_date_picker_cell_size src/external/cocotron/tests/appkit-date-picker-cell-size.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_datepicker_presents_calendar_overlay src/external/cocotron/tests/appkit-datepicker-presents-calendar-overlay.m ARC ARCHS x86_64 i386 LIBRARIES AppKit)
