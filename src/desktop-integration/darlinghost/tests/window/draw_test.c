@@ -376,7 +376,7 @@ static void test_hostile(void) {
 }
 
 // ---- surfaces held across resizes, several windows, main stalled or running on another thread ----
-typedef struct win { dhw_region *r; dhd *d; IOSurfaceRef last; IOSurfaceRef q[128]; int nq, keep, failn, failskip; } win;
+typedef struct win { dhw_region *r; dhd *d; IOSurfaceRef last; IOSurfaceRef q[128]; int nq, keep, failn, failskip, lockat; } win;
 static uint64_t wo_clk(void *c) { (void)c; static uint64_t n; return __atomic_add_fetch(&n, 1000000000ull, __ATOMIC_RELAXED); } // thread safe: several windows on several threads
 static void wo_ho(void *c, IOSurfaceRef s, uint32_t w, uint32_t h, uint32_t sc) {
 	(void)w; (void)h; (void)sc; win *x = c;
@@ -386,7 +386,7 @@ static void wo_ho(void *c, IOSurfaceRef s, uint32_t w, uint32_t h, uint32_t sc) 
 }
 static int wfail(void *c) { win *x = c; if (x->failskip > 0) { x->failskip--; return 0; } if (x->failn > 0) { x->failn--; return 1; } return 0; }
 static uint32_t nwcreate, nwrelease_locked;
-static void wtrace(void *c, int ev) { win *x = c; if (ev == DHD_T_CREATE) __atomic_fetch_add(&nwcreate, 1, __ATOMIC_RELAXED); if (ev == DHD_T_RELEASE && dhd_mu_held(x->d)) __atomic_fetch_add(&nwrelease_locked, 1, __ATOMIC_RELAXED); }
+static void wtrace(void *c, int ev) { win *x = c; if (ev == DHD_T_TOUCH && x->lockat) __atomic_store_n(&x->r->lock, DHW_LOCK_GUEST, __ATOMIC_RELEASE); /* the guest takes the lock right after a resize */ if (ev == DHD_T_CREATE) __atomic_fetch_add(&nwcreate, 1, __ATOMIC_RELAXED); if (ev == DHD_T_RELEASE && dhd_mu_held(x->d)) __atomic_fetch_add(&nwrelease_locked, 1, __ATOMIC_RELAXED); }
 static win *wnew(uint32_t max, dhd_limit *lc, dhd_limit *lp, uint64_t (*clkfn)(void *)) {
 	win *x = calloc(1, sizeof *x); x->r = mkr(max, max);
 	dhd_cfg c = { x->r, max, max, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, lc, lp, { x, wo_ho, clkfn, wtrace }, 0 };
@@ -673,6 +673,19 @@ static void test_progress(void) {
 		x->failn = 100000; int s2[2]; for (int i = 0; i < 2; i++) { tclk += 1000000ull; s2[i] = wpresent(x, 96, 96); }
 		CHECK("progress: the failure count starts again with a size change", st == DHD_DREW && one && s2[0] == DHD_LATER && s2[1] == DHD_LATER);
 		wfree(x);
+	}
+	// the resize makes one surface and the second attempt finds the lock taken (BUSY); the second surface then fails three times with BUSY; when the lock is free the
+	// free surface, never drawn into, is drawn into: no ERR while a surface is free
+	{
+		dhd_result o; uint64_t a2 = (uint64_t)dhw_stride(64) * 64, ex = (uint64_t)dhw_stride(100) * 100; lp = (dhd_limit){ 4 * a2 + ex, 0 };
+		win *y = wnew(128, 0, &lp, wo_clk), *z = wnew(128, 0, &lp, wo_clk); y->keep = z->keep = 1;
+		wpresent(y, 64, 64); wset_all(y); wpresent(y, 64, 64); wset_all(y); wpresent(z, 64, 64); wset_all(z); wpresent(z, 64, 64); wset_all(z);
+		z->lockat = 1; st = wpresent(z, 100, 100); z->lockat = 0; // one surface is made, then BUSY
+		wfree(y); z->failn = 100000; int busy = st == DHD_BUSY && count_size(z, 100, 100) == 1;
+		for (int i = 0; i < 4; i++) { st = dhd_draw(z->d, NULL, &o); busy &= st == DHD_BUSY; }
+		__atomic_store_n(&z->r->lock_g, 0u, __ATOMIC_RELEASE); __atomic_store_n(&z->r->lock_p, 0u, __ATOMIC_RELEASE); int nh2 = z->nq; st = dhd_draw(z->d, NULL, &o);
+		CHECK("progress: a free surface is drawn into after the second surface failed while the lock was taken, no ERR", busy && st == DHD_DREW && z->nq == nh2 + 1);
+		wfree(z);
 	}
 	// an idle call: retired surfaces in use stay counted, the surface on screen is not drawn into, a surface that came back into use is not drawn into
 	{
