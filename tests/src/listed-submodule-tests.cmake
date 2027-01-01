@@ -469,6 +469,7 @@ darling_listed_test(cocotron_appkit_opengl_context_ivar_layout src/external/coco
 darling_listed_test(cocotron_appkit_opengl_default_pixel_format src/external/cocotron/tests/appkit-opengl-default-pixel-format.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit OpenGL)
 darling_listed_test(cocotron_appkit_opengl_plain_view_restack src/external/cocotron/tests/appkit-opengl-plain-view-restack.m DISPLAY ARCHS x86_64 i386 LIBRARIES Cocoa OpenGL)
 darling_listed_test(cocotron_appkit_opengl_render_thread src/external/cocotron/tests/appkit-opengl-render-thread.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreVideo OpenGL)
+darling_listed_test(cocotron_appkit_second_thread_order src/external/cocotron/tests/appkit-second-thread-order.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics OpenGL)
 darling_listed_test(cocotron_appkit_wayland_opengl_resize_thread src/external/cocotron/tests/appkit-wayland-opengl-resize-thread.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit OpenGL)
 darling_listed_test(cocotron_appkit_ordered_windows_excludes_private_windows src/external/cocotron/tests/appkit-ordered-windows-excludes-private-windows.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_ordered_windows_includes_unshown src/external/cocotron/tests/appkit-ordered-windows-includes-unshown.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
