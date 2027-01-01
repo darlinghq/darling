@@ -5,6 +5,8 @@
 #include <stdio.h>
 
 static int failures, actions, notes;
+static id lastSender;
+static int senderActions;
 
 static void expect(BOOL ok, NSString *what)
 {
@@ -18,7 +20,12 @@ static void expect(BOOL ok, NSString *what)
 @end
 
 @implementation CWTarget
-- (void)act:(id)sender { actions++; }
+- (void)act:(id)sender
+{
+    actions++;
+    if (sender == lastSender)
+        senderActions++;
+}
 - (void)note:(NSNotification *)notification { notes++; }
 @end
 
@@ -46,6 +53,11 @@ int main(void)
     expect(notes == 1 && [[panel color] isEqual: blue] && [[well color] isEqual: blue],
         @"activation: the panel gets the color once");
 
+    // What a click does after activating: it gives the panel the well's color again.
+    actions = notes = 0;
+    [panel setColor: [well color]];
+    expect(actions == 0 && notes == 0, @"click: nothing more");
+
     actions = notes = 0;
     [panel setColor: green];
     expect(actions == 1 && notes == 1 && [[well color] isEqual: green], @"another color in the panel: one action");
@@ -68,6 +80,30 @@ int main(void)
     [well activate: YES];
     expect(actions == 0 && notes == 0, @"activation with the panel's color: nothing announced");
     [well deactivate];
+
+    // A second well, both without exclusive use of the panel.
+    NSColorWell *second = [[[NSColorWell alloc] initWithFrame: NSMakeRect(0, 0, 60, 40)] autorelease];
+    [second setColor: blue];
+    [second setTarget: target];
+    [second setAction: @selector(act:)];
+    [well activate: NO];
+    lastSender = second;
+    senderActions = 0;
+    [second activate: NO];
+    expect(senderActions == 0, @"second well: no action on activating it");
+    actions = 0;
+    [panel setColor: red];
+    expect(actions == 2 && [[well color] isEqual: red] && [[second color] isEqual: red], @"second well: a pick reaches both");
+    [well deactivate];
+    [second deactivate];
+
+    // No color is a color too: announced once.
+    notes = 0;
+    [panel setColor: nil];
+    expect(notes == 1, @"no color: announced");
+    notes = 0;
+    [panel setColor: nil];
+    expect(notes == 0, @"no color again: nothing");
 
     printf("%s\n", failures ? "FAILED" : "PASSED");
     [pool drain];
