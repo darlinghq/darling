@@ -138,8 +138,12 @@ static inline uint32_t dhi_char(NSString *s, uint32_t code) {
 //      TEXT (dhi_text_insert), after the KEY_DOWN; for PLAIN and DEAD no text goes out. Each dhi_text_insert needs its own output buffer
 //      of DHI_TEXT_MAX events (two inserts of 200 scalars do not fit in one DHI_OUT_MAX).
 //   4. insertText: outside a key-down (emoji panel, dictation, a click on a candidate): send dhi_text_insert(str, 0, 0, ns, ...) at once.
-//   5. Before FOCUS 0 (dhi_focus_lost) or a change of the input source during a composition: [inputContext discardMarkedText] and clear
-//      the view's marked text, or the next key starts with "marked before". replacementRange is ignored: text already sent stays sent.
+//   5. Before FOCUS 0 (dhi_focus_lost) or a change of the input source during a composition: [inputContext deactivate] first, so that the
+//      method can commit; text that arrives through insertText: in that moment goes out as TEXT (rule 4) BEFORE FOCUS 0. Only then, if
+//      the view still has marked text, [inputContext discardMarkedText] and clear it, or the next key starts with "marked before".
+//      (discardMarkedText first would lose the syllable a user has just typed.) Deactivate with a dead key pending: the system drops the
+//      dead key, no insertText, marked text cleared [measured]; with an input method: it commits through insertText: [reasoning, W5 must
+//      measure it]. replacementRange is ignored: text already sent stays sent.
 // The press-and-hold accent menu is not covered by the two source types: W5 must settle it (probably switched off for our view).
 // KNOWN LIMIT: W5 must measure one real input method (Pinyin or Japanese) in a real window: the input-method rows are reasoning. The
 // keyboard-layout rows are measured (input_test.m, one child process per sequence): events made with CGEventCreateKeyboardEvent, turned

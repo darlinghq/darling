@@ -549,6 +549,12 @@ static int seq_child(int ac, char **av) {
 		NSTextInputContext *c = [v inputContext] ?: [[NSTextInputContext alloc] initWithClient:v]; [c activate];
 		dh_event o[DHI_OUT_MAX]; memset(&st, 0, sizeof st);
 		for (int i = 2; i < ac; i++) {
+			if (!strcmp(av[i], "deact")) { // the context is deactivated (focus or input source change): what does it hand to the view?
+				[v.texts removeAllObjects]; [c deactivate];
+				printf("D %d %lu", [v hasMarkedText], (unsigned long)v.texts.count);
+				for (NSString *t in v.texts) printf(" %s", t.UTF8String);
+				puts(""); continue;
+			}
 			int opt = 0, cmd = 0, sh = 0, up = 0; const char *p = av[i];
 			for (; *p < '0' || *p > '9'; p++) { opt |= *p == 'o'; cmd |= *p == 'c'; sh |= *p == 's'; up |= *p == 'u'; }
 			CGEventFlags f = (opt ? kCGEventFlagMaskAlternate : 0) | (cmd ? kCGEventFlagMaskCommand : 0) | (sh ? kCGEventFlagMaskShift : 0);
@@ -571,7 +577,7 @@ static int seq_run(const char *keys, char *last, size_t cap, char *why, size_t w
 	while (fgets(ln, sizeof ln, f)) {
 		ln[strcspn(ln, "\n")] = 0;
 		if (!strncmp(ln, "LAYOUT ", 7)) { layout = ln[7] == '1'; snprintf(why, wcap, "%s", ln + 9); }
-		else if (!strncmp(ln, "S ", 2)) { if (first) { dead = strncmp(ln, "S 3 ", 4) == 0; first = 0; } snprintf(last, cap, "%s", ln); }
+		else if (!strncmp(ln, "S ", 2) || !strncmp(ln, "D ", 2)) { if (first) { dead = strncmp(ln, "S 3 ", 4) == 0; first = 0; } snprintf(last, cap, "%s", ln); }
 	}
 	pclose(f);
 	if (layout != 1) { char t[160]; snprintf(t, sizeof t, "input source %s is not a keyboard layout", why); snprintf(why, wcap, "%s", t); return 0; }
@@ -600,6 +606,7 @@ static void measured_rows(void) {
 	MEAS("measured: plain Return is PLAIN x 13", "36", "S 0 0 0 1 6:13:13:36");
 	MEAS("measured: plain Tab is PLAIN x 9", "48", "S 0 0 0 1 6:9:9:48");
 	MEAS("measured: plain e is PLAIN x e", "14", "S 0 0 0 1 6:101:101:14");
+	MEAS("measured: deactivating the context with a dead key pending: the system drops it, no insertText, no marked text left", "o14 deact", "D 0 0");
 	MEAS("measured: the UP of a dead key goes out", "o14 uo14", "S 0 1 1 1 7:0:0:14");
 	MEAS("measured: the UP of Return after a dead key goes out", "o14 36 u36", "S 0 0 0 1 7:0:0:36");
 }
