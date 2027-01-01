@@ -33,8 +33,7 @@ static uint16_t desk_window(void *context, struct iigs_desk_window_request *requ
 
 static uint16_t desk_menu(void *context, uint16_t menu, const struct iigs_desk_menu_entry *entries, size_t count)
 {
-	(void)context, (void)menu, (void)entries, (void)count;
-	return 0;
+	return iigs_managers_desk_menu(context, menu, entries, count);
 }
 
 /* QuickDraw's main device is the classic screen's only if that begins before anything makes a graphics world. */

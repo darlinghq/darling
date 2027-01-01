@@ -213,6 +213,9 @@ if (DARLING_PPC AND TARGET CoreServices_ppc)
 	set_tests_properties(resource_manager_mem_error_ppc PROPERTIES TIMEOUT 240)
 endif()
 
+# HIServices: the element at a point of the screen, in the application that has the frontmost window there
+darling_guest_test(accessibility_system_wide_position DISPLAY LIBRARIES AppKit ApplicationServices)
+
 # LaunchServices: the accessibility ports that launchservicesd keeps
 darling_guest_test(launchservices_accessibility_ports LIBRARIES CoreServices CoreFoundation)
 
@@ -427,11 +430,22 @@ foreach (test IN ITEMS qd_gworld_no_new_device qd_animate_palette_batch qd_anima
 	endif ()
 endforeach ()
 
+# HIToolbox: each line of a TextEdit record with styles has its own height
+darling_guest_test(carbon_te_line_heights ARCHS i386 LIBRARIES Carbon)
+# HIToolbox: TETextBox erases its box
+darling_guest_test(carbon_te_text_box_erases ARCHS i386 LIBRARIES Carbon)
+
 # QuickDraw: the Boolean source modes combine the pixel values of indexed maps
 darling_guest_test(qd_copybits_boolean_indexed ARCHS i386 LIBRARIES ApplicationServices)
 
+# HIToolbox: the classic Event Manager (posted events, their times, masks, high-level events)
+darling_guest_test(classic_event_manager DISPLAY ARCHS i386 LIBRARIES Carbon)
+
 # Carbon: the windows are stacked as the window list has them; tests/carbon-window-list-order.sh looks at the screen
 darling_guest_test(carbon_window_list_order DISPLAY ARCHS i386 LIBRARIES Carbon)
+
+# HIToolbox: the update region of a window whose port has another origin
+darling_guest_test(carbon_window_update_origin DISPLAY ARCHS i386 LIBRARIES Carbon)
 
 # Carbon: a window has the frame of the program's own window definition; tests/carbon-window-own-definition.sh looks and clicks
 darling_guest_test(carbon_window_own_definition DISPLAY ARCHS i386 LIBRARIES Carbon)
@@ -495,11 +509,32 @@ endif()
 
 # HIToolbox: a window that comes in front on the classic screen has its own background
 darling_guest_test(classic_screen_dialog DISPLAY ARCHS i386 LIBRARIES Carbon)
+# HIToolbox: the lines of DrawGrowIcon are where the scroll bars have their border
+darling_guest_test(classic_screen_grow_icon_lines DISPLAY ARCHS i386 LIBRARIES Carbon)
+if (TARGET classic_screen_grow_icon_lines_i386)
+	target_link_options(classic_screen_grow_icon_lines_i386 PRIVATE -Wl,-sdk_version,10.5)
+endif()
 # HIToolbox: the title of a disabled menu is dimmed on the classic screen
 darling_guest_test(classic_screen_disabled_title DISPLAY ARCHS i386 LIBRARIES Carbon)
 if (TARGET classic_screen_disabled_title_i386)
 	# the screen has a base address for a program linked against an SDK before 10.6
 	target_link_options(classic_screen_disabled_title_i386 PRIVATE -Wl,-sdk_version,10.5)
+endif()
+# HIToolbox: the icons of menu items
+darling_guest_test(carbon_menu_item_icons DISPLAY ARCHS i386 LIBRARIES Carbon)
+if (TARGET carbon_menu_item_icons_i386)
+	target_link_options(carbon_menu_item_icons_i386 PRIVATE -Wl,-sdk_version,10.5)
+endif()
+# HIToolbox: a menu that a definition procedure of the application draws hides what is under it
+darling_guest_test(classic_screen_menu_definition_pixels DISPLAY ARCHS i386 LIBRARIES Carbon)
+if (TARGET classic_screen_menu_definition_pixels_i386)
+	# the screen has a base address for a program linked against an SDK before 10.6
+	target_link_options(classic_screen_menu_definition_pixels_i386 PRIVATE -Wl,-sdk_version,10.5)
+endif()
+# HIToolbox: the body of a scroll bar has one colour on a screen of 256 colours
+darling_guest_test(carbon_scroll_bar_8bit DISPLAY ARCHS i386 LIBRARIES Carbon)
+if (TARGET carbon_scroll_bar_8bit_i386)
+	target_link_options(carbon_scroll_bar_8bit_i386 PRIVATE -Wl,-sdk_version,10.5)
 endif()
 # HIToolbox: what a control draws with QuickDraw is kept on a screen of 256 colours
 darling_guest_test(carbon_control_draw_8bit DISPLAY ARCHS i386 LIBRARIES Carbon)
@@ -665,20 +700,24 @@ endif()
 # The tool sets of the Apple IIgs on Darling's own frameworks. The same tests run on the host, see src/frameworks/Carbon/IIgs.
 include("${CMAKE_SOURCE_DIR}/src/frameworks/Carbon/IIgs/guest.cmake")
 if (TARGET iigs_guest)
-	foreach (test IN ITEMS math sane quickdraw text)
+	foreach (test IN ITEMS math sane quickdraw text sound host_audio)
 		set(target iigs_${test}_i386)
 		add_darling_executable(${target} ARCHS i386 SOURCES "${CMAKE_SOURCE_DIR}/tests/iigs/check_${test}.c" $<TARGET_OBJECTS:iigs_guest>)
 		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/frameworks/Carbon/IIgs")
-		target_link_libraries(${target} cxx CoreServices Carbon)
+		target_link_libraries(${target} cxx CoreServices Carbon CoreMIDI)
 		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 240)
 	endforeach()
+	# What is heard of it, recorded from an audio server of the test, and the same without one
+	add_test(NAME iigs_host_audio_recording_i386 COMMAND python3 -I "${CMAKE_SOURCE_DIR}/tests/iigs/check_host_audio.py"
+		${DARLING_TEST_RUNNER} $<TARGET_FILE:iigs_host_audio_i386>)
+	set_tests_properties(iigs_host_audio_recording_i386 PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
 	# The managers, on the classic screen in both modes of the Super Hi-Res screen; needs a display
-	foreach (test IN ITEMS windows lineedit controls)
+	foreach (test IN ITEMS windows lineedit controls menus)
 		set(target iigs_${test}_i386)
 		add_darling_executable(${target} ARCHS i386 SOURCES "${CMAKE_SOURCE_DIR}/tests/iigs/check_${test}.c" $<TARGET_OBJECTS:iigs_guest>)
 		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/frameworks/Carbon/IIgs")
-		target_link_libraries(${target} cxx CoreServices Carbon)
+		target_link_libraries(${target} cxx CoreServices Carbon CoreMIDI)
 		target_link_options(${target} PRIVATE -Wl,-sdk_version,10.5)
 		foreach (width IN ITEMS 320 640)
 			add_test(NAME iigs_${test}_${width}_i386 COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}> ${width})
@@ -2453,6 +2492,20 @@ if ("i386" IN_LIST DARLING_ARCHS AND "x86_64" IN_LIST DARLING_ARCHS)
 	set_tests_properties(cgl_renderer_accelerated PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 240)
 endif()
 
+# objc: weak references at addresses in every part of the 32-bit space
+darling_guest_test(objc_weak_referrer_addresses ARCHS x86_64 i386 LIBRARIES objc)
+if (DARLING_PPC AND TARGET objc_ppc)
+	darling_ppc_executable(objc_weak_referrer_addresses_ppc
+		SOURCES objc_weak_referrer_addresses.c
+		START_FILE crt1.10.5
+		LIBRARIES objc system)
+	add_custom_target(objc_weak_referrer_addresses_ppc_build ALL)
+	add_dependencies(objc_weak_referrer_addresses_ppc_build objc_weak_referrer_addresses_ppc_ppc)
+	add_test(NAME objc_weak_referrer_addresses_ppc COMMAND ${DARLING_TEST_RUNNER}
+		"$<TARGET_PROPERTY:objc_weak_referrer_addresses_ppc_ppc,PPC_FILE>")
+	set_tests_properties(objc_weak_referrer_addresses_ppc PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
+endif()
+
 # X11: 32-bit pixel words in both byte orders (window icon, screen capture)
 set(word_order_variants "")
 foreach (arch IN ITEMS x86_64 i386)
@@ -2478,6 +2531,39 @@ foreach (arch IN LISTS word_order_variants)
 	add_test(NAME appkit_x11_word_order_${arch} COMMAND ${CMAKE_COMMAND} -E env "DARLING_RUNNER=${word_order_runner}"
 		sh ${CMAKE_CURRENT_SOURCE_DIR}/appkit_x11_word_order.sh ${word_order_program_${arch}})
 	set_tests_properties(appkit_x11_word_order_${arch} PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
+endforeach()
+
+# CoreGraphics: the display calls leave nothing on the heap of a program without an autorelease pool
+darling_guest_test(coregraphics_display_calls_memory DISPLAY LIBRARIES ApplicationServices)
+# CoreGraphics: processes of every architecture share the window server's state
+set(shared_state_programs "")
+set(shared_state_variants "")
+foreach (arch IN ITEMS x86_64 i386)
+	if (arch IN_LIST DARLING_ARCHS)
+		add_darling_executable(coregraphics_shared_state_${arch} ARCHS ${arch}
+			SOURCES ${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/coregraphics-shared-state-architectures.c)
+		target_link_libraries(coregraphics_shared_state_${arch} system CoreFoundation CoreGraphics)
+		list(APPEND shared_state_variants ${arch})
+		list(APPEND shared_state_programs $<TARGET_FILE:coregraphics_shared_state_${arch}>)
+	endif()
+endforeach()
+if (DARLING_PPC AND TARGET CoreGraphics_ppc)
+	darling_ppc_executable(coregraphics_shared_state_ppc
+		SOURCES ${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/coregraphics-shared-state-architectures.c
+		START_FILE crt1.10.5
+		LIBRARIES CoreGraphics CoreFoundation system)
+	add_custom_target(coregraphics_shared_state_ppc_build ALL)
+	add_dependencies(coregraphics_shared_state_ppc_build coregraphics_shared_state_ppc_ppc)
+	list(APPEND shared_state_variants ppc)
+	list(APPEND shared_state_programs "$<TARGET_PROPERTY:coregraphics_shared_state_ppc_ppc,PPC_FILE>")
+endif()
+# the programs that it starts, by the paths they have in the prefix
+list(TRANSFORM shared_state_programs PREPEND /Volumes/SystemRoot OUTPUT_VARIABLE shared_state_guest_programs)
+foreach (arch program IN ZIP_LISTS shared_state_variants shared_state_programs)
+	add_test(NAME coregraphics_shared_state_${arch} COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh ${DARLING_TEST_RUNNER}
+		${program} ${shared_state_guest_programs})
+	# it sets the pointer size and holds the display fade reservation, which every program shares
+	set_tests_properties(coregraphics_shared_state_${arch} PROPERTIES RUN_SERIAL TRUE TIMEOUT 400 SKIP_RETURN_CODE 77)
 endforeach()
 
 # AppKit: a Cocoa window's WindowRef works with AGL

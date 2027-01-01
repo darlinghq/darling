@@ -50,6 +50,7 @@ bool iigs_control_test(struct iigs_invocation *call, struct iigs_managers *manag
 	}
 	case IIGS_CONTROL_TEXT: *part = PtInRect(where, &rect) ? PART_TEXT : 0; return true;
 	case IIGS_CONTROL_GROW: *part = PtInRect(where, &rect) ? PART_GROW : 0; return true;
+	case IIGS_CONTROL_POP_UP: *part = PtInRect(where, &rect) ? PART_POP_UP : 0; return true;
 	case IIGS_CONTROL_LINE: *part = PtInRect(where, &rect) ? PART_LINE : 0; return true;
 	default: break;
 	}
@@ -519,6 +520,8 @@ uint16_t iigs_control_track(struct iigs_invocation *call, struct iigs_managers *
 		result = track_bar(call, managers, control, where, part, action);
 	else if (control->kind == IIGS_CONTROL_LINE)
 		result = track_line(call, managers, control, where);
+	else if (control->kind == IIGS_CONTROL_POP_UP)
+		result = iigs_pop_up_track(call, managers, control, &place, where);
 	else if (control->kind == IIGS_CONTROL_GROW && record[CTL_FLAG] & CTL_CALLS_WINDOWS)
 		result = track_size(call, managers, control, where);
 	else if (part >= PART_INDICATORS)

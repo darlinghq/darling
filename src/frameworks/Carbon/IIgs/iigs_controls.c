@@ -6,6 +6,7 @@
 // between them, so that nothing but a call of the program draws it. Texts are drawn by LineEdit, and controls with a definition procedure
 // by the program.
 #include "iigs_controls.h"
+#include "iigs_menus.h"
 #include "iigs_tools_internal.h"
 
 #include <stdlib.h>
@@ -267,6 +268,16 @@ static Rect covered(const struct iigs_managers *managers, const struct iigs_cont
 	return rect;
 }
 
+void iigs_control_dim(const Rect *rect)
+{
+	static const Pattern half = {{0xaa, 0x55, 0xaa, 0x55, 0xaa, 0x55, 0xaa, 0x55}};
+	PenNormal();
+	PenPat(&half);
+	PenMode(patBic);
+	PaintRect(rect);
+	PenNormal();
+}
+
 /* The shapes of a button that Darling's does not have: the bold outline, and square corners with or without a shadow */
 static void draw_shape(struct iigs_managers *managers, const struct iigs_control *control, const struct iigs_window_place *place,
 	const uint8_t *record, const uint8_t *title)
@@ -296,7 +307,7 @@ static void draw_shape(struct iigs_managers *managers, const struct iigs_control
 	TextFont(0); /* the system font */
 	TextSize(0);
 	TextFace(normal);
-	TextMode(record[CTL_HILITE] == CTL_INACTIVE ? grayishTextOr : srcOr);
+	TextMode(srcOr);
 	GetFontInfo(&font);
 	MoveTo((short)((inside.left + inside.right - StringWidth(title)) / 2),
 		(short)((inside.top + inside.bottom + font.ascent - font.descent) / 2));
@@ -306,12 +317,13 @@ static void draw_shape(struct iigs_managers *managers, const struct iigs_control
 	SectRgn(clip, small, small);
 	SetClip(small);
 	DrawString(title);
-	if (record[CTL_HILITE] && record[CTL_HILITE] != CTL_INACTIVE)
+	if (record[CTL_HILITE] == CTL_INACTIVE)
+		iigs_control_dim(&inside);
+	else if (record[CTL_HILITE])
 		InvertRect(&inside);
 	SetClip(clip);
 	DisposeRgn(clip);
 	DisposeRgn(small);
-	TextMode(srcOr);
 	PenNormal();
 }
 
@@ -359,11 +371,12 @@ static void draw_host(struct iigs_invocation *call, struct iigs_managers *manage
 	struct iigs_window_place place;
 	CGrafPtr old;
 	uint8_t title[256] = {0};
-	bool bar = control->kind == IIGS_CONTROL_BAR, box = control->kind == IIGS_CONTROL_GROW;
-	if (!bar && !box)
+	bool bar = control->kind == IIGS_CONTROL_BAR, pop_up = control->kind == IIGS_CONTROL_POP_UP;
+	bool own = pop_up || control->kind == IIGS_CONTROL_GROW; /* Darling has no control for it. */
+	if (!bar && !own)
 		get_title(call, managers, control, title);
 	const uint8_t *record = iigs_control_record(managers, control);
-	if (!record || !(box ? iigs_window_place(managers, control->window, &place) : iigs_control_mirror(managers, control, &place)))
+	if (!record || !(own ? iigs_window_place(managers, control->window, &place) : iigs_control_mirror(managers, control, &place)))
 		return;
 	iigs_control_put_parts(managers, control, &place);
 	if (!iigs_control_visible(record) || !place.shown)
@@ -380,7 +393,9 @@ static void draw_host(struct iigs_invocation *call, struct iigs_managers *manage
 	RGBForeColor(&black);
 	RGBBackColor(&white);
 	iigs_control_clip(managers, control, &place);
-	if (box) {
+	if (pop_up) {
+		iigs_pop_up_draw(managers, control, &place);
+	} else if (own) {
 		draw_size_box(record, iigs_control_to_host(&place, iigs_unpack_rect(record + CTL_RECT)));
 	} else {
 		if (!bar)
@@ -623,6 +638,7 @@ static void drop(struct iigs_managers *managers, struct iigs_control *control)
 {
 	if (control->line)
 		iigs_line_dispose(managers, control->line);
+	iigs_menu_of_control_close(managers, control->handle);
 	iigs_mm_dispose(managers->mm, control->handle);
 	control->dead = true;
 	if (control->host)
@@ -666,6 +682,7 @@ static enum iigs_control_kind kind_of(uint32_t proc, bool extended, unsigned mor
 		case 3: return extended ? IIGS_CONTROL_LINE : IIGS_CONTROL_UNKNOWN;
 		case 4: return IIGS_CONTROL_RADIO;
 		case 6: return IIGS_CONTROL_BAR;
+		case 7: return extended ? IIGS_CONTROL_POP_UP : IIGS_CONTROL_UNKNOWN;
 		case 8: return IIGS_CONTROL_GROW;
 		default: return IIGS_CONTROL_UNKNOWN;
 		}
@@ -711,7 +728,7 @@ struct spec {
 	uint32_t window, title, proc, refcon, color, id;
 	uint32_t template; /* its address, or 0 */
 	Rect rect;
-	uint16_t flag, value, view, data, more, just;
+	uint16_t flag, value, view, data, more, just, title_width;
 	uint8_t keys[6];
 };
 
@@ -746,10 +763,12 @@ static void fill_record(uint8_t *record, const struct iigs_control *control, con
 		iigs_write(record + CTL_DATA + 2, 2, spec->data);
 		iigs_write(record + CTL_VALUE, 2, fit_value(record, spec->value));
 	} else {
-		iigs_write(record + CTL_DATA, 4, spec->title);
+		iigs_write(record + (control->kind == IIGS_CONTROL_POP_UP ? CTL_MENU : CTL_DATA), 4, spec->title);
 	}
 	if (control->extended) {
-		if (control->kind != IIGS_CONTROL_BAR)
+		if (control->kind == IIGS_CONTROL_POP_UP)
+			iigs_write(record + CTL_TITLE_WIDTH, 2, spec->title_width);
+		else if (control->kind != IIGS_CONTROL_BAR)
 			memcpy(record + CTL_KEYS, spec->keys, sizeof(spec->keys));
 		if (control->kind == IIGS_CONTROL_TEXT)
 			iigs_write(record + CTL_JUST, 2, spec->just);
@@ -784,12 +803,17 @@ static uint16_t make_line(struct iigs_managers *managers, struct iigs_control *c
 	return error;
 }
 
+uint32_t iigs_control_size(enum iigs_control_kind kind, bool extended)
+{
+	return kind == IIGS_CONTROL_POP_UP ? CTL_POP_UP_SIZE : extended ? CTL_LONG_SIZE : kind == IIGS_CONTROL_BAR ? CTL_BAR_SIZE : CTL_SHORT_SIZE;
+}
+
 static uint16_t make_control(struct iigs_invocation *call, struct iigs_managers *managers, const struct spec *spec, uint32_t *handle)
 {
 	struct iigs_window_place place;
 	bool extended = spec->template != 0;
 	enum iigs_control_kind kind = kind_of(spec->proc, extended, spec->more);
-	uint32_t size = extended ? CTL_LONG_SIZE : kind == IIGS_CONTROL_BAR ? CTL_BAR_SIZE : CTL_SHORT_SIZE, answer = 0;
+	uint32_t size = iigs_control_size(kind, extended), answer = 0;
 	*handle = 0;
 	/* GUESS: a control for what is no window is not made; the manual has no error for it. */
 	if (!iigs_window_at(managers, spec->window))
@@ -822,6 +846,13 @@ static uint16_t make_control(struct iigs_invocation *call, struct iigs_managers 
 		drop(managers, control);
 		return error;
 	}
+	if (kind == IIGS_CONTROL_POP_UP && (error = iigs_pop_up_make(call, managers, control))) {
+		if (!control->dead)
+			drop(managers, control);
+		return error;
+	}
+	if (control->dead)
+		return 0;
 	*handle = control->handle;
 	chain(managers, spec->window);
 	best_size(call, managers, control);
@@ -889,6 +920,12 @@ static uint16_t from_template(struct iigs_invocation *call, struct iigs_managers
 		spec.title = (uint32_t)iigs_read(rest, 4);
 		spec.value = count > 7 ? (uint16_t)iigs_read(rest + 4, 2) : 0;
 		spec.just = count > 8 ? (uint16_t)iigs_read(rest + 6, 2) : 0;
+		break;
+	case IIGS_CONTROL_POP_UP:
+		spec.title_width = (uint16_t)iigs_read(rest, 2);
+		spec.title = (uint32_t)iigs_read(rest + 2, 4);
+		spec.value = (uint16_t)iigs_read(rest + 6, 2);
+		spec.color = count > 9 ? (uint32_t)iigs_read(rest + 8, 4) : 0;
 		break;
 	case IIGS_CONTROL_LINE:
 		spec.view = (uint16_t)iigs_read(rest, 2);
@@ -1081,6 +1118,8 @@ bool iigs_control_move(struct iigs_invocation *call, struct iigs_managers *manag
 	iigs_pack_rect(record + CTL_RECT, &rect);
 	if (control->line)
 		iigs_line_move(managers, control->line, right, down);
+	if (control->kind == IIGS_CONTROL_POP_UP)
+		iigs_pop_up_place(managers, control);
 	if (!iigs_control_ask(call, managers, control, MESSAGE_MOVE, (uint32_t)(uint16_t)right << 16 | (uint16_t)down, &ignored))
 		return false;
 	return was ? show(call, managers, control) : iigs_control_draw(call, managers, control, 0);

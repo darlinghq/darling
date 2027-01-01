@@ -49,6 +49,7 @@ struct iigs_managers {
 		uint16_t owner;
 		uint32_t system; /* the font ID */
 		int folder;      /* of the font files, or -1 */
+		bool in_menu;    /* FixFontMenu was called. */
 		struct iigs_font *list;
 		struct iigs_font_family *families;
 	} fonts;
@@ -68,6 +69,16 @@ struct iigs_managers {
 		struct iigs_control *list; /* the newest first */
 	} controls;
 
+	struct {
+		bool started, hidden;
+		uint16_t owner, global; /* global: of MenuGlobal */
+		short next_id;          /* of Darling's menus */
+		uint32_t port, colors;  /* the manager's port, and the color table of all bars */
+		uint32_t handles[2];    /* the blocks of both */
+		struct iigs_menu *list, *lit; /* lit: whose title is highlighted on the screen */
+		struct iigs_menu_bar *bars, *system, *current;
+	} menus;
+
 	bool auxiliary; /* QuickDraw II Auxiliary is started. */
 };
 
@@ -77,7 +88,7 @@ void iigs_managers_destroy(struct iigs_managers *managers);
 bool iigs_managers_register(struct iigs_managers *managers, struct iigs_dispatch *dispatch);
 
 extern const struct iigs_handler_table iigs_event_handlers, iigs_window_handlers, iigs_auxiliary_handlers, iigs_font_handlers,
-	iigs_line_handlers, iigs_control_handlers;
+	iigs_line_handlers, iigs_control_handlers, iigs_menu_handlers;
 
 /* Every call of a tool set on top of the windows begins with it: what the program has drawn into the screen since the last call is no
  * damage to repair, and the background of new parts of windows is the program's.
@@ -111,6 +122,18 @@ void iigs_windows_background(struct iigs_managers *managers);
 void iigs_windows_close(struct iigs_managers *managers);
 /* What the Desk Manager asks for, as desk_window of struct iigs_tools_host; the context there is the embedder's. */
 uint16_t iigs_managers_desk_window(struct iigs_managers *managers, struct iigs_desk_window_request *request);
+
+/* The menu bar takes its place from the region of the desk, or gives it back. */
+void iigs_windows_menu_bar(struct iigs_managers *managers, bool shown);
+
+/* For TaskMaster: what the user has chosen with a click in the bar or with a key, as MenuSelect and MenuKey leave it in TaskData */
+uint32_t iigs_menu_task(struct iigs_managers *managers, const struct iigs_event *event);
+void iigs_menu_unlight(struct iigs_managers *managers, uint16_t id);
+/* An item at the end of a menu of the current bar. False when there is none, or there is an error. */
+bool iigs_menu_append(struct iigs_managers *managers, uint16_t id, const uint8_t *name, uint16_t item_id, uint16_t *error);
+void iigs_menus_close(struct iigs_managers *managers);
+/* What the Desk Manager asks for, as desk_menu of struct iigs_tools_host */
+uint16_t iigs_managers_desk_menu(struct iigs_managers *managers, uint16_t id, const struct iigs_desk_menu_entry *entries, size_t count);
 
 void iigs_fonts_close(struct iigs_managers *managers);
 /* InstallFont without a scaling word, for the current port */

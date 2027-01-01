@@ -238,6 +238,8 @@ uint32_t iigs_control_event(struct iigs_invocation *call, struct iigs_managers *
 			if (!flash(call, managers, control))
 				return 0;
 			*said = TAKEN;
+		} else if (key && control->kind == IIGS_CONTROL_POP_UP && iigs_pop_up_key(call, managers, control, &event)) {
+			*said = TAKEN;
 		}
 		if (*said)
 			return handles[i];
@@ -302,7 +304,7 @@ static uint32_t standard_message(struct iigs_invocation *call, struct iigs_manag
 		iigs_control_test(call, managers, control, (Point){.v = (short)param, .h = (short)(param >> 16)}, &part);
 		return part;
 	case MESSAGE_RECORD_SIZE:
-		return control->extended ? CTL_LONG_SIZE : control->kind == IIGS_CONTROL_BAR ? CTL_BAR_SIZE : CTL_SHORT_SIZE;
+		return iigs_control_size(control->kind, control->extended);
 	case MESSAGE_TAB: iigs_control_edit(managers, control, IIGS_LINE_SELECT_ALL, NULL); break;
 	}
 	return 0;
