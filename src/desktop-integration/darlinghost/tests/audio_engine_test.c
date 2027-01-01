@@ -447,6 +447,8 @@ static void *life_main(void *p) {
 	}
 	return 0;
 }
+static void own_rounds(const char *what, int dev, int n);
+static void promise_rounds(const char *what, int dev);
 static void t_life(void) {
 	lifer l = { 50, 0, 0 }, all = { 0, 0, 0 }; pthread_t th[4]; lifer ls[4]; deltas d;
 	leak_mode = getenv("DH_TEST_LEAK");
@@ -466,6 +468,8 @@ static void t_life(void) {
 	check("life: 160 rounds on 4 threads", errs, 0);
 	check("life: close returns at once on 4 threads", worst < 0.05, 1);
 	growth("life", &d, 1);
+	own_rounds("life", 0, 40);
+	promise_rounds("life", 0);
 }
 
 // The device sink's block logic, driven without a device: start-of-block stamps, as the render callback gets them.
@@ -614,6 +618,7 @@ static int wakes;
 #define WAKES __atomic_load_n(&wakes, __ATOMIC_SEQ_CST)
 // The space callback, in three kinds: counting; slow once (a 0.5 s stall, then the calls that come at once are counted); slow always.
 static dh_aeng *g_eng; static uint64_t seen_first, seen_last; static uint32_t seen_underruns;
+static uint64_t cons_last, cons_max;
 static int space_kind, in_space, space_calls, burst; static double stall_end;
 static void on_space_kind(void *ctx) {
 	(void)ctx;
@@ -624,6 +629,9 @@ static void on_space_kind(void *ctx) {
 	else if (space_kind == 3) { // the clock as a channel would copy it to the guest
 		dh_aeng *g = __atomic_load_n(&g_eng, __ATOMIC_SEQ_CST); dh_aeng_clock c;
 		if (g && !dh_aeng_clock_get(g, &c)) { if (!__atomic_load_n(&seen_first, __ATOMIC_SEQ_CST)) __atomic_store_n(&seen_first, c.frames + 1, __ATOMIC_SEQ_CST); __atomic_store_n(&seen_last, c.frames + 1, __ATOMIC_SEQ_CST); __atomic_store_n(&seen_underruns, c.underruns, __ATOMIC_SEQ_CST); }
+	} else if (space_kind == 4) { // the clock the worker sees: the ring count at the start of the block
+		dh_aeng *g = __atomic_load_n(&g_eng, __ATOMIC_SEQ_CST); dh_aeng_clock c;
+		if (g && !dh_aeng_clock_get(g, &c)) { __atomic_store_n(&cons_last, c.consumed, __ATOMIC_SEQ_CST); if (c.consumed > __atomic_load_n(&cons_max, __ATOMIC_SEQ_CST)) __atomic_store_n(&cons_max, c.consumed, __ATOMIC_SEQ_CST); }
 	} else if (space_kind == 2) { __atomic_store_n(&in_space, 1, __ATOMIC_SEQ_CST); usleep(150000); __atomic_store_n(&in_space, 0, __ATOMIC_SEQ_CST); }
 }
 static uint32_t top_up(mem *m, uint32_t n) { // zeros until the ring is full
@@ -642,6 +650,69 @@ static int32_t open_dev(mem *m, dh_audio_desc *d, uint32_t flags, dh_aeng **e) {
 	memset(m->data, 0, (size_t)granted * fb);
 	if ((r = dh_aeng_create(d, &cfg, e)) == DH_OK) dh_ring_init(&m->prod, DH_RING_PRODUCER, m->head, m->tail, m->data, granted, fb);
 	return r;
+}
+// The engine's own allocations, counted by the test build: after every close the balance of heap blocks, semaphores, threads and audio units
+// is exactly what it was before the create, so a block left behind per start (or per ten starts) shows, which the process-wide heap count
+// (CoreAudio's own growth hides a small leak in it) cannot do. DH_TEST_PLANT=kind:every (1 block, 2 semaphore, 3 thread, 4 unit) makes destroy skip that release.
+static void own_rounds(const char *what, int dev, int n) {
+	const char *pl = getenv("DH_TEST_PLANT");
+	int kind = 0, every = 0, badr = 0, live_ok = 1;
+	char nm[120];
+	if (pl && sscanf(pl, "%d:%d", &kind, &every) == 2) { atomic_store(&dh_aeng_plant_kind, kind); atomic_store(&dh_aeng_plant_every, every); }
+	for (int i = 0; i < n; i++) {
+		long a[DH_AENG_LIVE_N], b[DH_AENG_LIVE_N];
+		mem m; dh_aeng *e; int f = 0; dh_audio_desc d = desc(1 + i % 2, DH_AFMT_S16LE + i % 4, 1024);
+		for (int k = 0; k < DH_AENG_LIVE_N; k++) a[k] = atomic_load(&dh_aeng_live[k]);
+		if (dev ? open_dev(&m, &d, DH_AENG_MUTE, &e) : open_eng(&m, &d, DH_AENG_OFFSCREEN, 0, &e)) { check("own: create", 1, 0); return; }
+		for (int k = 0; k < DH_AENG_LIVE_N; k++) b[k] = atomic_load(&dh_aeng_live[k]) - a[k];
+		// alive: the engine holds a block, and on a device a semaphore, its worker and a unit
+		live_ok &= b[DH_AENG_LIVE_BLOCK] >= 1 && b[DH_AENG_LIVE_SEM] == dev && b[DH_AENG_LIVE_THREAD] == dev && b[DH_AENG_LIVE_UNIT] == dev;
+		if (dev) { top_up(&m, 1024); usleep(15000); } else { uint32_t took; float out[64]; push_tone(&m, d.format, d.channels, 0, 40); dh_aeng_pull(e, out, 32, &took); }
+		dh_aeng_close(e, on_flag, &f); wait_done(&f);
+		int off = !f;
+		for (int k = 0; k < DH_AENG_LIVE_N; k++) off |= atomic_load(&dh_aeng_live[k]) != a[k];
+		badr += off;
+		mem_free(&m);
+	}
+	atomic_store(&dh_aeng_plant_every, 0); atomic_store(&dh_aeng_planted, 0);
+	snprintf(nm, sizeof nm, "%s: the counted blocks, semaphores, threads and units are live while the engine runs", what); check(nm, live_ok, 1);
+	snprintf(nm, sizeof nm, "%s: own balance of blocks, semaphores, threads and units is exactly 0 after each of %d closes", what, n); check(nm, badr, 0);
+}
+// The promise: once the ring has run empty, the clock that the worker sees (the space callback's read, on a device; the read after the
+// last pull, offscreen) shows consumed equal to the frames written, and never more. 1, period-1, period+1 and 4 periods of frames.
+static void promise_rounds(const char *what, int dev) {
+	uint32_t rate = 0, period = 512; char nm[140];
+	if (dev) dh_aeng_device_info(&rate, &period);
+	uint32_t sizes[4] = { 1, period - 1, period + 1, 4 * period };
+	for (int i = 0; i < 4; i++) {
+		uint32_t N = sizes[i]; mem m; dh_aeng *e; int f = 0; dh_aeng_clock c; uint64_t mx = 0, last = 0; double t0, reached = -1;
+		dh_audio_desc d = desc(2, DH_AFMT_F32LE, 1u << 14);
+		if (dev) { space_kind = 4; __atomic_store_n(&cons_last, 0, __ATOMIC_SEQ_CST); __atomic_store_n(&cons_max, 0, __ATOMIC_SEQ_CST); }
+		if (dev ? open_dev(&m, &d, DH_AENG_MUTE, &e) : open_eng(&m, &d, DH_AENG_OFFSCREEN, 0, &e)) { check("promise: create", 1, 0); space_kind = 0; return; }
+		__atomic_store_n(&g_eng, e, __ATOMIC_SEQ_CST);
+		t0 = now();
+		push_tone(&m, d.format, d.channels, 0, N);
+		if (dev) {
+			while (now() - t0 < 1.0 + N / (double)rate) {
+				if (!dh_aeng_clock_get(e, &c) && c.consumed > mx) mx = c.consumed;
+				last = __atomic_load_n(&cons_last, __ATOMIC_SEQ_CST);
+				if (last == N && reached < 0) { reached = now() - t0; break; }
+				usleep(500);
+			}
+			usleep(100000); // ring empty: nothing may move it on
+			last = __atomic_load_n(&cons_last, __ATOMIC_SEQ_CST);
+			if (__atomic_load_n(&cons_max, __ATOMIC_SEQ_CST) > mx) mx = __atomic_load_n(&cons_max, __ATOMIC_SEQ_CST);
+			if (!dh_aeng_clock_get(e, &c) && c.consumed > mx) mx = c.consumed;
+		} else {
+			float out[512 * 2]; uint32_t took;
+			for (int k = 0; k < 8; k++) { dh_aeng_pull(e, out, 512, &took); if (!dh_aeng_clock_get(e, &c)) { if (c.consumed > mx) mx = c.consumed; last = c.consumed; } }
+		}
+		__atomic_store_n(&g_eng, NULL, __ATOMIC_SEQ_CST); space_kind = 0;
+		snprintf(nm, sizeof nm, "%s: after %u frames the clock the worker sees reaches exactly the frames written", what, N); check(nm, last == N, 1);
+		snprintf(nm, sizeof nm, "%s: after %u frames the clock never passes them", what, N); check(nm, mx <= N, 1);
+		if (dev) { snprintf(nm, sizeof nm, "%s: after %u frames it gets there within two periods after the drain", what, N); check(nm, reached >= 0 && reached < (N / (double)rate) + 2.0 * period / rate + 0.05, 1); }
+		dh_aeng_close(e, on_flag, &f); wait_done(&f); mem_free(&m);
+	}
 }
 static void play(mem *m, dh_aeng *e, double secs, dh_aeng_clock *c1, dh_aeng_clock *c2, double *w) {
 	double t0 = now(), t1 = t0;
@@ -721,6 +792,8 @@ static void t_device(void) {
 	leak_mode = getenv("DH_TEST_LEAK");
 	if (!dh_aeng_have_device()) { skip("device (all cases)", "no default output device on this host; nothing was tested"); return; }
 	dh_audio_desc d = desc(2, DH_AFMT_F32LE, 1u << 16); d.latency_us = 20000;
+	own_rounds("device", 1, 30);
+	promise_rounds("device", 1);
 	dev_rounds(5); // warm up, so first-use threads and ports of CoreAudio are in the baseline
 	__atomic_store_n(&wakes, 0, __ATOMIC_SEQ_CST);
 	r = open_dev(&m, &d, DH_AENG_MUTE, &e);
@@ -929,6 +1002,7 @@ int main(int argc, char **argv) {
 		else if (!strcmp(a, "life")) t_life();
 		else if (!strcmp(a, "devblock")) { t_devblock(); t_period(); }
 		else if (!strcmp(a, "device")) t_device();
+		else if (!strcmp(a, "own")) { own_rounds("own-off", 0, 40); if (dh_aeng_have_device()) own_rounds("own-dev", 1, 30); else skip("own-dev", "no default output device on this host; nothing was tested"); }
 		else { fprintf(stderr, "unknown mode %s\n", a); return 2; }
 	}
 	if (skipped) printf("%d case%s skipped\n", skipped, skipped == 1 ? "" : "s");

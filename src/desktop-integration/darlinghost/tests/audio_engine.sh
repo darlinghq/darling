@@ -5,7 +5,7 @@
 # Prints one line per case, keeps going after a failure, and exits 1 if a case failed or the number of cases is not the expected one.
 # Builds into a fresh build-macos/darlinghost/audio-* directory. Never plays a sound: the device cases feed digital silence.
 set -uo pipefail
-OFFSCREEN=220 DEVICE=52 # cases per configuration: the offscreen modes, and the device mode (a host without an output device prints one SKIP for it)
+OFFSCREEN=230 DEVICE=66 # cases per configuration: the offscreen modes, and the device mode (a host without an output device prints one SKIP for it)
 D="$(cd "$(dirname "$0")/.." && pwd)"; REPO="$(cd "$D/../../.." && pwd)"; . "$REPO/src/startup/mldr/macos/host/host_arch.sh"
 ONLY=
 case "${1:-}" in "") ;; --only) ONLY=${2:-}; case "$ONLY" in arm64 | x86_64 | asan | tsan) ;; *) ONLY=bad ;; esac ;; *) ONLY=bad ;; esac
@@ -19,7 +19,7 @@ run() { # $1: configuration, $2...: compiler flags
 		"$D/provider/audio/dh_audio_device.c" -framework CoreAudio -framework AudioToolbox -o "$RUN/$cfg" > "$RUN/build-$cfg.log" 2>&1 || { echo "FAIL build $cfg (see $RUN/build-$cfg.log)"; bad=$((bad + 1)); return; }
 	relay "$cfg" "$out" check convert offscreen clock hostile wrap life devblock
 	want=$((want + DEVICE)); relay "$cfg" "$RUN/$cfg-device.out" device
-	if [ "$cfg" = arm64 ]; then red "$cfg"; fi # not `[ ] && red`: the function would return 1 for every other configuration
+	if [ "$cfg" = arm64 ]; then red "$cfg"; redown "$cfg"; fi # not `[ ] && red`: the function would return 1 for every other configuration
 }
 red() { # the growth check must turn red when a test round leaks one thread, one port or one block: the proof that it can see a leak
 	local cfg=$1 kind want_line
@@ -27,6 +27,16 @@ red() { # the growth check must turn red when a test round leaks one thread, one
 		want=$((want + 1)); want_line=$([ $kind = thread ] && echo "median thread growth" || { [ $kind = port ] && echo "median live-port growth" || echo "median heap growth"; })
 		DH_TEST_LEAK=$kind timeout 600 "$RUN/$cfg" life > "$RUN/$cfg-leak-$kind.out" 2>&1
 		if grep -q "^FAIL life: $want_line" "$RUN/$cfg-leak-$kind.out"; then n=$((n + 1)); echo "ok   $cfg: red: a leaked $kind per round is caught"; else echo "FAIL $cfg: a leaked $kind per round went unseen"; n=$((n + 1)); bad=$((bad + 1)); fi
+	done
+}
+redown() { # the engine's own balance must turn red when destroy skips one release in every Nth close: a block per start, a block per ten starts, a semaphore, a thread, a unit
+	local cfg=$1 plant
+	for plant in 1:1 1:10 2:10 3:10 4:10; do
+		want=$((want + 1))
+		DH_TEST_PLANT=$plant timeout 600 "$RUN/$cfg" own > "$RUN/$cfg-plant-${plant/:/-}.out" 2>&1
+		if grep -q "^FAIL own-dev: own balance" "$RUN/$cfg-plant-${plant/:/-}.out" && { [ "${plant%%:*}" != 1 ] || grep -q "^FAIL own-off: own balance" "$RUN/$cfg-plant-${plant/:/-}.out"; }; then echo "ok   $cfg: red: a planted leak $plant in the engine's own balance is caught"
+		else echo "FAIL $cfg: a planted leak $plant in the engine's own balance went unseen"; bad=$((bad + 1)); fi
+		n=$((n + 1))
 	done
 }
 relay() { # $1: configuration, $2: output file, $3...: modes

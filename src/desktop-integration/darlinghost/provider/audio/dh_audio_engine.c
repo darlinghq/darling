@@ -15,10 +15,15 @@ void (*dh_aeng_hook)(dh_aeng *e, int point);
 int32_t (*dh_aeng_probe_fake)(uint32_t *rate, uint32_t *period, uint32_t *latency);
 // error returns of semaphore_signal in the callback; a forced abort of the worker's wait; what the worker did with the forced one (1 called, 2 not)
 atomic_int dh_aeng_signal_errors, dh_aeng_force_abort, dh_aeng_forced_call;
+atomic_long dh_aeng_live[DH_AENG_LIVE_N];
+atomic_int dh_aeng_plant_kind, dh_aeng_plant_every, dh_aeng_planted; // plant: skip one release (kind 1..4 = block, sem, thread, unit) in every Nth destroy
+static atomic_int plant_count;
+static void plant_tick(void) { int n = atomic_load(&dh_aeng_plant_every); atomic_store(&dh_aeng_planted, n > 0 && atomic_fetch_add(&plant_count, 1) % n == n - 1 ? atomic_load(&dh_aeng_plant_kind) : 0); }
 #define HOOK(e, p) do { void (*h_)(dh_aeng *, int) = __atomic_load_n(&dh_aeng_hook, __ATOMIC_SEQ_CST); if (h_) h_(e, p); } while (0)
 static int32_t probe(uint32_t *rate, uint32_t *period, uint32_t *latency) { int32_t (*f)(uint32_t *, uint32_t *, uint32_t *) = __atomic_load_n(&dh_aeng_probe_fake, __ATOMIC_SEQ_CST); return f ? f(rate, period, latency) : dh_aeng_dev_probe(rate, period, latency); }
 #else
 #define HOOK(e, p) ((void)0)
+#define plant_tick() ((void)0)
 #define probe dh_aeng_dev_probe
 #endif
 
@@ -209,17 +214,18 @@ static void *worker_main(void *p) {
 }
 
 static void destroy(dh_aeng *e) {
+	plant_tick();
 	dh_aeng_dev_stop(e); // after this the callback cannot fire
 	if (e->have_worker) {
 		atomic_store_explicit(&e->stop, 1, memory_order_release);
 		semaphore_signal(e->sem);
-		pthread_join(e->worker, NULL);
+		if (!AENG_SKIP(DH_AENG_LIVE_THREAD)) { pthread_join(e->worker, NULL); AENG_COUNT(DH_AENG_LIVE_THREAD, -1); }
 		e->have_worker = 0;
 	}
 	HOOK(e, DH_AENG_HOOK_JOINED);
-	if (e->sem) semaphore_destroy(mach_task_self(), e->sem);
+	if (e->sem && !AENG_SKIP(DH_AENG_LIVE_SEM)) { semaphore_destroy(mach_task_self(), e->sem); AENG_COUNT(DH_AENG_LIVE_SEM, -1); }
 	HOOK(e, DH_AENG_HOOK_SEM_DESTROYED);
-	free(e);
+	aeng_free(e);
 	HOOK(NULL, DH_AENG_HOOK_FREED);
 }
 
@@ -244,7 +250,7 @@ int32_t dh_aeng_create(dh_audio_desc *d, const dh_aeng_cfg *cfg, dh_aeng **out) 
 	if (target > granted) return DH_E_INVAL;
 	// the device reads the ring a period at a time, and the writer adds a block at a time: less than both is an underrun in every cycle
 	if (cfg->sink == DH_AENG_DEVICE && (!cfg->block_frames || (uint64_t)period + cfg->block_frames > granted)) return DH_E_INVAL;
-	if (!(e = calloc(1, sizeof *e))) return DH_E_LIMIT;
+	if (!(e = aeng_calloc(sizeof *e))) return DH_E_LIMIT;
 	e->channels = in.channels; e->format = in.format; e->sink = cfg->sink; e->flags = cfg->flags; e->frame_bytes = fb;
 	e->rate = rate; e->period = period; e->latency_frames = latency;
 	e->space = cfg->space; e->ctx = cfg->ctx;
@@ -255,10 +261,12 @@ int32_t dh_aeng_create(dh_audio_desc *d, const dh_aeng_cfg *cfg, dh_aeng **out) 
 		e->tb_numer = tb.numer; e->tb_denom = tb.denom;
 	}
 	// cfg->head is only ever read through dh_ring_load; the consumer writes the tail alone
-	if ((r = dh_ring_init(&e->ring, DH_RING_CONSUMER, (uint32_t *)cfg->head, cfg->tail, cfg->data, granted, fb))) { free(e); return r; }
+	if ((r = dh_ring_init(&e->ring, DH_RING_CONSUMER, (uint32_t *)cfg->head, cfg->tail, cfg->data, granted, fb))) { aeng_free(e); return r; }
 	if (cfg->sink == DH_AENG_DEVICE) {
 		if (semaphore_create(mach_task_self(), &e->sem, SYNC_POLICY_FIFO, 0) != KERN_SUCCESS) { e->sem = 0; destroy(e); return DH_E_LIMIT; }
+		AENG_COUNT(DH_AENG_LIVE_SEM, 1);
 		if (pthread_create(&e->worker, NULL, worker_main, e)) { destroy(e); return DH_E_LIMIT; }
+		AENG_COUNT(DH_AENG_LIVE_THREAD, 1);
 		e->have_worker = 1;
 		if ((r = dh_aeng_dev_open(e))) { destroy(e); return r; }
 	}
@@ -272,8 +280,9 @@ int32_t dh_aeng_create(dh_audio_desc *d, const dh_aeng_cfg *cfg, dh_aeng **out) 
 typedef struct { dh_aeng *e; dh_aeng_done_fn done; void *ctx; } closing;
 static void *closer_main(void *p) {
 	closing c = *(closing *)p;
-	free(p);
+	aeng_free(p);
 	destroy(c.e);
+	AENG_COUNT(DH_AENG_LIVE_THREAD, -1); // this thread has nothing left to give back; only the callback below runs after it
 	if (c.done) c.done(c.ctx);
 	return NULL;
 }
@@ -284,12 +293,13 @@ int32_t dh_aeng_close(dh_aeng *e, dh_aeng_done_fn done, void *ctx) {
 	closing *c;
 	int rc;
 	if (!e) return DH_E_INVAL;
-	if (!(c = malloc(sizeof *c))) return DH_E_LIMIT;
+	if (!(c = aeng_malloc(sizeof *c))) return DH_E_LIMIT;
 	*c = (closing){ e, done, ctx };
 	pthread_attr_init(&a);
 	pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
+	AENG_COUNT(DH_AENG_LIVE_THREAD, 1);
 	rc = pthread_create(&t, &a, closer_main, c);
 	pthread_attr_destroy(&a);
-	if (rc) { free(c); return DH_E_LIMIT; }
+	if (rc) { AENG_COUNT(DH_AENG_LIVE_THREAD, -1); aeng_free(c); return DH_E_LIMIT; }
 	return DH_OK;
 }

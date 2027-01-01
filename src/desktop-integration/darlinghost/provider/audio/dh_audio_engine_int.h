@@ -5,6 +5,7 @@
 #include <mach/mach.h>
 #include <pthread.h>
 #include <stdatomic.h>
+#include <stdlib.h>
 #include "dh_audio_engine.h"
 #include "dh_ring.h"
 
@@ -33,6 +34,23 @@ struct dh_aeng {
 // count published is the one before the pull if at_start (a device block), else the one after it (an offscreen block).
 uint32_t dh_aeng_run(dh_aeng *e, float *out, uint32_t frames, uint32_t out_ch, uint64_t ticks, uint64_t devframes, int at_start);
 uint32_t dh_aeng_dev_block(dh_aeng *e, float *out, uint32_t frames, uint32_t out_ch, uint64_t ticks, double st, int st_valid);
+
+// What the engine takes and must give back: heap blocks, semaphores, threads and audio units. The test builds count each one (nothing in the
+// product: the counting calls compile away), so that a test can demand an exact balance of 0 after every close. dh_aeng_planted says which
+// release the test build skips in the destroy under way (the planted leak of a red proof); it is set by destroy, so it serves one close at a time.
+enum { DH_AENG_LIVE_BLOCK, DH_AENG_LIVE_SEM, DH_AENG_LIVE_THREAD, DH_AENG_LIVE_UNIT, DH_AENG_LIVE_N };
+#ifdef DH_AENG_TEST_HOOKS
+extern atomic_long dh_aeng_live[DH_AENG_LIVE_N];
+extern atomic_int dh_aeng_plant_kind, dh_aeng_plant_every, dh_aeng_planted;
+#define AENG_COUNT(k, n) ((void)atomic_fetch_add(&dh_aeng_live[k], (n)))
+#define AENG_SKIP(k) (atomic_load(&dh_aeng_planted) == (k) + 1)
+#else
+#define AENG_COUNT(k, n) ((void)0)
+#define AENG_SKIP(k) 0
+#endif
+static inline void *aeng_calloc(size_t n) { void *p = calloc(1, n); if (p) AENG_COUNT(DH_AENG_LIVE_BLOCK, 1); return p; }
+static inline void *aeng_malloc(size_t n) { void *p = malloc(n); if (p) AENG_COUNT(DH_AENG_LIVE_BLOCK, 1); return p; }
+static inline void aeng_free(void *p) { if (!p) return; if (AENG_SKIP(DH_AENG_LIVE_BLOCK)) return; AENG_COUNT(DH_AENG_LIVE_BLOCK, -1); free(p); }
 
 // Test hook points (DH_AENG_TEST_HOOKS builds only): the worker before it drains the semaphore; destroy after the join, after the
 // semaphore is gone, after the free (e is NULL there). dh_aeng_probe_fake replaces the device probe.

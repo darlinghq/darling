@@ -51,6 +51,9 @@ typedef struct dh_aeng dh_aeng;
 // worker thread; ring the doorbell. Called after a device callback that consumed frames, that ended the stream (status), or that ran
 // into an underrun: the last one about once per period, so that a reader of the clock sees it move (frames, ticks, underruns) while
 // nothing is consumed. Several callbacks' wake-ups may become one call.
+// Promise: once the ring has run empty, the clock that space reads (dh_aeng_clock_get) shows consumed equal to the frames written and never more,
+// within two periods of the last frame being played: the block after the last one that took frames is an underrun, and it wakes the worker
+// (one wake for the first block after one that took frames, and one per block while the underrun lasts).
 typedef void (*dh_aeng_space_fn)(void *ctx);
 typedef void (*dh_aeng_done_fn)(void *ctx);  // once, on a thread of the engine's, after close
 
@@ -93,6 +96,9 @@ uint32_t dh_aeng_ring_frames(uint32_t requested);
 int32_t dh_aeng_check(const dh_audio_desc *d);
 // Whether a default output device with an output stream exists.
 int dh_aeng_have_device(void);
+// Device: the worker thread and the unit are running before create returns, so cfg->space can be called before create has returned and
+// before *out is set (likely with an empty ring: the first callback ends in an underrun and wakes the worker). The space callback must
+// therefore not use *out; a caller that needs the engine there publishes it itself (atomically) after create and lets an earlier call only ring.
 int32_t dh_aeng_create(dh_audio_desc *d, const dh_aeng_cfg *cfg, dh_aeng **out);
 // Offscreen only: writes exactly `frames` frames of float, the client's channels, and sets *took to those that came from the ring (the
 // caller rings the doorbell if it is not 0). DH_E_DISCONNECTED once the ring's producer broke the rules: silence from then on.

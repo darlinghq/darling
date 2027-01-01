@@ -68,8 +68,8 @@ void dh_aeng_dev_stop(dh_aeng *e) {
 	if (!d) return;
 	if (d->started) AudioOutputUnitStop(d->au); // returns when no callback is running, and none starts again
 	if (d->initialized) AudioUnitUninitialize(d->au);
-	if (d->au) AudioComponentInstanceDispose(d->au);
-	free(d);
+	if (d->au && !AENG_SKIP(DH_AENG_LIVE_UNIT)) { AudioComponentInstanceDispose(d->au); AENG_COUNT(DH_AENG_LIVE_UNIT, -1); }
+	aeng_free(d);
 	e->dev = NULL;
 }
 
@@ -78,10 +78,11 @@ int32_t dh_aeng_dev_open(dh_aeng *e) {
 	AudioStreamBasicDescription f = { (Float64)e->rate, kAudioFormatLinearPCM, kAudioFormatFlagsNativeFloatPacked, OUT_CHANNELS * 4, 1, OUT_CHANNELS * 4, OUT_CHANNELS, 32, 0 };
 	AURenderCallbackStruct cb = { render, e };
 	AudioComponent c = AudioComponentFindNext(NULL, &cd);
-	dev *d = calloc(1, sizeof *d);
+	dev *d = aeng_calloc(sizeof *d);
 	if (!d) return DH_E_LIMIT;
 	e->dev = d;
 	if (!c || AudioComponentInstanceNew(c, &d->au) != noErr) { d->au = NULL; dh_aeng_dev_stop(e); return DH_E_PROVIDER; }
+	AENG_COUNT(DH_AENG_LIVE_UNIT, 1);
 	if (AudioUnitSetProperty(d->au, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0, &f, sizeof f) != noErr ||
 	    AudioUnitSetProperty(d->au, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0, &cb, sizeof cb) != noErr ||
 	    AudioUnitInitialize(d->au) != noErr) { dh_aeng_dev_stop(e); return DH_E_PROVIDER; }
