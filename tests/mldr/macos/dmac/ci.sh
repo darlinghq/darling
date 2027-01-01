@@ -9,8 +9,10 @@
 #          self-test, mutation probes), and on an arm64 host the first two again as an x86_64-host build under Rosetta 2
 #          (a test of the host tool; no guest runs under Rosetta).
 # Usage: ci.sh [--set black|white|all] [--out DIR]. Env: ENGINES, REQUIRE (passed on: a skipped required arch fails),
-# MIN_FREE_GIB (default 10), DMAC_TEST_JOBS (parallel mutant runs of probes.py, default 4), and the input dirs libsys.sh, multidylib.sh and corpora.sh name. inputs.sh builds every
-# input.
+# MIN_FREE_GIB (default 10), DMAC_TEST_JOBS (caps the parallel mutant runs of probes.py, default 4, and of diff_test.sh,
+# default the CPU count up to 8), and the input dirs libsys.sh, multidylib.sh and corpora.sh name. inputs.sh builds every
+# input. DMAC_TEST_CASE and D_ONLY are unset: they would shrink a step to one case. The first line names the commit
+# tested, and says so when tracked files under src/startup/mldr or tests/mldr differ from it.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../../.." && pwd)"
@@ -28,13 +30,17 @@ done
 case "$SET" in black|white|all) ;; *) echo "ci: --set must be black, white or all"; exit 64 ;; esac
 [ -n "$CI_OUT" ] || { echo "ci: --out needs a directory"; exit 64; }
 
+if COMMIT="$(git -C "$REPO" rev-parse --short=12 HEAD 2> /dev/null)"; then
+	git -C "$REPO" diff --quiet HEAD -- src/startup/mldr tests/mldr 2> /dev/null || COMMIT="$COMMIT with local edits to tracked files under src/startup/mldr or tests/mldr"
+else COMMIT="unknown (not a git checkout)"; fi
+echo "ci: testing commit $COMMIT"
 MIN="${MIN_FREE_GIB:-10}"; case "$MIN" in ''|*[!0-9]*) echo "ci: MIN_FREE_GIB must be a number of GiB"; exit 64 ;; esac
 # --out is wiped on every run, so it must be new, empty, or an earlier ci.sh output (marker file)
 if [ -e "$CI_OUT" ] && [ ! -e "$CI_OUT/.dmac-ci" ] && [ -n "$(ls -A "$CI_OUT" 2> /dev/null)" ]; then
 	echo "ci: $CI_OUT exists and is not a ci.sh output dir; refusing to wipe it"; exit 64
 fi
 [ ! -e "$CI_OUT" ] || { python3 -I -B "$HERE/difftree.py" --clean "$CI_OUT" 2> /dev/null; chmod -R u+rwx "$CI_OUT" 2> /dev/null; }; rm -rf "$CI_OUT"; mkdir -p "$CI_OUT/fail" && CI_OUT="$(cd "$CI_OUT" && pwd -P)" || exit 2
-: > "$CI_OUT/.dmac-ci"
+: > "$CI_OUT/.dmac-ci"; echo "$COMMIT" > "$CI_OUT/commit.txt"
 free="$(df -k "$CI_OUT" | awk 'NR == 2 { print int($4 / 1048576) }')"
 [ "$free" -ge "$MIN" ] || { echo "ci: only $free GiB free where $CI_OUT is, below MIN_FREE_GIB=$MIN"; exit 2; }
 DMAC="$(OUT="$CI_OUT/dmac" "$REPO/src/startup/mldr/macos/dmac/build.sh" 2> "$CI_OUT/build.log" | tail -1)"
@@ -65,15 +71,17 @@ step() {
 		bad=$((bad + 1))
 	fi
 }
+# COUNTED LABEL CMD...: runs CMD, shows its output, and ends with the rows that passed and failed, so the step line of ci.sh carries them
+COUNTED='out="$(mktemp)"; "$@" > "$out" 2>&1; rc=$?; cat "$out"; echo "$0: $(grep -c "^ok:" "$out") rows ok, $(grep -c "^FAIL" "$out") FAIL"; rm -f "$out"; exit $rc'
 step white pick 120 bash "$HERE/pick.sh"
-step white argv 120 bash "$HERE/argv_test.sh"
+step white argv 120 bash -c "$COUNTED" argv bash "$HERE/argv_test.sh"
 if [ "$HOST_ARCH" != x86_64 ]; then
 	if arch -x86_64 /usr/bin/true 2> /dev/null; then
 		# system tools only: a Homebrew bash is arm64 and would switch the scripts back to the arm64 host
 		X86HOST=(env -u DMAC PATH=/usr/bin:/bin:/usr/sbin:/sbin arch -x86_64 /bin/bash -c
 			'. "$0"; require_host_arch x86_64 "this step tests the x86_64-host dmac"; exec /bin/bash "$1"' "$REPO/src/startup/mldr/macos/host/host_arch.sh")
 		step white x86host-pick 120 "${X86HOST[@]}" "$HERE/pick.sh"
-		step white x86host-argv 120 "${X86HOST[@]}" "$HERE/argv_test.sh"
+		step white x86host-argv 120 bash -c "$COUNTED" x86host-argv "${X86HOST[@]}" "$HERE/argv_test.sh"
 	elif [ "$SET" != black ]; then echo "ci: SKIP white x86host: Rosetta 2 is not installed"; fi
 fi
 step white docs 60 bash "$HERE/docs_check.sh"
