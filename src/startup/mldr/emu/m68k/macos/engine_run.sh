@@ -103,10 +103,26 @@ nm -gU "$BUILD/bin/libdarling-m68k.dylib" | grep -q ' _m68k_create_window$' || {
 
 FAILS=0
 
+# with_limit SECONDS COMMAND...: kills COMMAND after SECONDS and returns 124. The clock is the parent's: the tests set
+# ITIMER_REAL themselves, which would replace an alarm of their own process, and a broken engine can loop in a fault for ever.
+with_limit() {
+	perl -e 'my $s = shift; my $p = fork; defined $p or exit 126; if (!$p) { exec @ARGV; exit 127 }
+		my $late = 0; $SIG{ALRM} = sub { $late = 1; kill "KILL", $p }; alarm $s; 1 while waitpid($p, 0) != $p;
+		exit($late ? 124 : $? & 127 ? 128 + ($? & 127) : $? >> 8)' "$@"
+}
+# how_ended RC: the words for an exit status of with_limit
+how_ended() { if [ "$1" -eq 124 ]; then echo "ended by the time limit"; else echo "rc=$1"; fi; }
+
+echo "== the time limit ends a program that replaces ITIMER_REAL and loops"
+printf '%s\n' '#include <sys/time.h>' 'int main(void) { struct itimerval off = { { 0, 0 }, { 0, 0 } }; setitimer(ITIMER_REAL, &off, 0); for (volatile int i = 0;; i++); }' \
+	| clang -arch $ARCH -x c - -o "$BUILD/loops"
+RC=0; with_limit 2 arch "-$ARCH" "$BUILD/loops" || RC=$?
+[ "$RC" -eq 124 ] && echo "PASS the loop was ended by the time limit" || { echo "FAIL the loop: rc=$RC"; exit 1; }
+
 # run_test DIR [TEST]: runs the test (default the window one) in DIR with a time limit, sets OUT and RC
 run_test() {
 	set +e
-	OUT="$(cd "$BUILD" && perl -e 'alarm shift; exec @ARGV' "$RUN_TIMEOUT" arch "-$ARCH" "$1/${2:-m68k_engine_window}" 2>&1)"
+	OUT="$(cd "$BUILD" && with_limit "$RUN_TIMEOUT" arch "-$ARCH" "$1/${2:-m68k_engine_window}" 2>&1)"
 	RC=$?
 	set -e
 }
@@ -119,7 +135,7 @@ NFAIL="$(printf '%s\n' "$OUT" | grep -c '^FAIL' || true)"
 if [ "$RC" -eq 0 ] && [ "$NFAIL" -eq 0 ]; then
 	echo "PASS m68k_engine (window): exit 0, $NFAIL FAIL lines"
 else
-	echo "FAIL m68k_engine (window): rc=$RC, $NFAIL FAIL lines"
+	echo "FAIL m68k_engine (window): $(how_ended "$RC"), $NFAIL FAIL lines"
 	printf '%s\n' "$OUT" | tail -5
 	FAILS=$((FAILS + 1))
 fi
@@ -132,7 +148,7 @@ if [ "$ARCH" = "$(uname -m)" ]; then
 	echo "== signals test: a SIGSEGV sent to a thread that runs the engine, with a stale fault address"
 	run_test "$BUILD/bin" m68k_engine_signals
 	printf '%s\n' "$OUT" | tail -3
-	if [ "$RC" -eq 0 ]; then echo "PASS m68k_engine_signals"; else echo "FAIL m68k_engine_signals: rc=$RC"; FAILS=$((FAILS + 1)); fi
+	if [ "$RC" -eq 0 ]; then echo "PASS m68k_engine_signals"; else echo "FAIL m68k_engine_signals: $(how_ended "$RC")"; FAILS=$((FAILS + 1)); fi
 else
 	SIGNALS_OK=0
 	echo "SKIP(named): m68k_engine_signals and its probe run natively only, not as $ARCH under Rosetta 2 (see the comment above)"
@@ -162,7 +178,7 @@ mutate() {
 	run_test "$mb/bin" "$test"
 	printf '%s\n' "$OUT" | grep '^FAIL' | cut -c1-110 | head -3 | sed 's/^/   caught: /' || true
 	if [ "$RC" -ne 0 ]; then
-		echo "PASS mutation $name was caught (rc=$RC)"
+		if [ "$RC" -eq 124 ]; then echo "PASS mutation $name was ended by the time limit, no check named it"; else echo "PASS mutation $name was caught (rc=$RC)"; fi
 	else
 		echo "FAIL mutation $name survived"
 		FAILS=$((FAILS + 1))
