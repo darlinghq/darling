@@ -181,8 +181,8 @@ static int draw_frame(void *ctx, const dhw_frame *f, uint32_t *retry_ms) {
 	return rc;
 }
 
-// close() runs on the control queue (or on whichever queue puts the last reference) after the last frame and after the retry timer, which holds a
-// reference of the window until it has run: the timer is stopped before dhd_free by construction. The window leaves the waiting list first, so a
+// close() runs on the window's own queue after the last frame and after the window's timer is cancelled, which holds a reference until then; only
+// for an open that failed does it run on the control queue. So no timer is left at dhd_free. The window leaves the waiting list first, so a
 // wake can no longer reach it, and dhd_free gives its bytes back: that is a drop too.
 static void draw_close(void *ctx) {
 	wd *x = ctx; lim_unregister(x);
