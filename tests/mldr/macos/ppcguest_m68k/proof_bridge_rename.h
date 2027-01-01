@@ -1,4 +1,4 @@
-/* Forced into cfm_m68k_stub.c when the host test (proof_native.c) builds it: the wrapper's eleven calls of the provider shim go
+/* Forced into cfm_m68k_stub.c when the host test (proof_native.c) builds it: the wrapper's ten calls of the provider shim go
    to proof_bridge.c, which does what the bridge does for a guest: the out values come back as the guest's own words. */
 #define m68kb_create proof_bridge_create
 #define m68kb_set_time_zone proof_bridge_set_time_zone
