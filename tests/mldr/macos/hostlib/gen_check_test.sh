@@ -53,18 +53,18 @@ static inline uint64_t sy_u64(uint32_t lo, uint32_t hi) { return ((uint64_t)hi <
 _Static_assert(sizeof(sy_rect) == 16, "rect");
 int32_t sy_get(uint32_t conn, sy_info_t *out,
                const void *data, uint32_t bytes, /* the length of data */
-               void *dst, const struct sy_info_s *back, const struct sy_plain *p, const sy_rect *r);
-int32_t sy_set(uint32_t conn, const sy_rect *rs, uint32_t n, const struct sy_oct *o);
+               void *dst, uint32_t dst_bytes, const struct sy_info_s *back, const struct sy_plain *p, const sy_rect *r);
+int32_t sy_set(uint32_t conn, const sy_rect *rs, uint32_t n_rs, const struct sy_oct *o);
 #endif
 H
 cat > "$S/synth.c" <<'C'
 #pragma clang diagnostic ignored "-Wunused-parameter"
 #include <synth.h>
-int32_t sy_get(uint32_t conn, sy_info_t *out, const void *data, uint32_t bytes, void *dst, const struct sy_info_s *back,
-               const struct sy_plain *p, const sy_rect *r) { return 0; }
-int32_t sy_set(uint32_t conn, const sy_rect *rs, uint32_t n, const struct sy_oct *o) { return 0; }
+int32_t sy_get(uint32_t conn, sy_info_t *out, const void *data, uint32_t bytes, void *dst, uint32_t dst_bytes,
+               const struct sy_info_s *back, const struct sy_plain *p, const sy_rect *r) { return 0; }
+int32_t sy_set(uint32_t conn, const sy_rect *rs, uint32_t n_rs, const struct sy_oct *o) { return 0; }
 C
-printf 'library synth\nsoname libsynth.dylib\ninclude <synth.h>\nfn sy_get 2:out 3:count=4 5:out\nfn sy_set 2:count=3 4:in\n' > "$S/synth.hostlib"
+printf 'library synth\nsoname libsynth.dylib\ninclude <synth.h>\nfn sy_get 2:out 3:count=4 5:out 5:count=6\nfn sy_set 2:count=3 4:in\n' > "$S/synth.hostlib"
 python3 -I "$HERE/hostlib_gen_check.py" synth "$S" --write > /dev/null; [ $? = 3 ] || fail "no table written for the synthetic library"
 O=$(python3 -I "$HERE/hostlib_gen_check.py" synth "$S" 2>&1) || fail "the written table does not check: $O"
 G="$S/gen/synth.c"
@@ -80,7 +80,7 @@ has 'EMU_HL_VOID, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, [0-9]* /\* void \*/' "th
 has '/\* const sy_info_t \*/' "the const struct spelled by its tag, found under the typedef name"
 ! grep -q 'sy_info_s' "$G" || fail "the tag sy_info_s became a type of its own"
 ! grep -q 'sy_u64\|_Static' "$G" || fail "a static inline function or an assert reached the table"
-has 'int (unsigned int, sy_info_t \*, const void \*, unsigned int, void \*, const sy_info_t \*, const struct sy_plain \*, const sy_rect \*)' "the multi-line prototype"
+has 'int (unsigned int, sy_info_t \*, const void \*, unsigned int, void \*, unsigned int, const sy_info_t \*, const struct sy_plain \*, const sy_rect \*)' "the multi-line prototype"
 
 # Each form the model does not have is refused by name, not read wrongly.
 try2() { # try2 OLD NEW: the synthetic header with OLD replaced by NEW; prints the check's output
@@ -101,11 +101,12 @@ for bad in "#endif|typedef int myint;
 #endif" "#endif|int32_t sy_pp(uint32_t **p);
 #endif" "#endif|int32_t sy_none(void);
 #endif" "#endif|int32_t sy_flt(float f);
+#endif" "#endif|int32_t dh_host_resolve(uint32_t x);
 #endif" "uint32_t lane[SY_N]|uint32_t lane[SY_UNKNOWN]" "uint32_t lane[SY_N]|uint32_t lane[SY_N - 3]" "#endif|struct sy_plain { uint8_t z; };
 #endif" "#include <stddef.h>|#include <stddef.h>
 #include <string.h>"; do
 	O=$(try2 "${bad%%|*}" "${bad#*|}") && fail "accepted: ${bad#*|}"
-	echo "$O" | grep -q "outside this model\|preprocessor failed" || fail "not refused by name: ${bad#*|}: $O"
+	echo "$O" | grep -q "outside this model\|preprocessor failed\|host-only" || fail "not refused by name: ${bad#*|}: $O"
 done
 
 # What differs between the ABIs is refused by name, in the normal check: a conditional field (the header is read by each
@@ -122,4 +123,56 @@ O=$(try2 "uint8_t b[SY_N]; int16_t s;" "uint8_t b[sizeof(void *)]; int16_t s;") 
 echo "$O" | grep -q "struct sy_plain differs between the ABIs" || fail "a size that depends on the pointer size was not named: $O"
 O=$(try2 "uint8_t o[010];" "uint32_t x; uint8_t o[sizeof(void *) == 4 ? 1 : 3];") && fail "a length that depends on the pointer size was accepted"
 echo "$O" | grep -q "array o has length" || fail "a length that depends on the pointer size was not named: $O"
+# --model: no table, no provider source, and it says so; without it a missing synth.c is an error, never a skip.
+O=$(python3 -I "$HERE/hostlib_gen_check.py" synth "$S" --model 2>&1) || fail "--model on the synthetic library: $O"
+echo "$O" | grep -q "^skipped: exports_check" || fail "--model did not say that it skips exports_check: $O"
+rm -rf "$OUT/gc/s3"; mkdir -p "$OUT/gc/s3"; cp -R "$S/gen" "$S"/synth.h "$S/synth.hostlib" "$OUT/gc/s3/"
+O=$(python3 -I "$HERE/hostlib_gen_check.py" synth "$OUT/gc/s3" 2>&1) && fail "a missing synth.c was skipped without --model"
+echo "$O" | grep -q "no synth.c" || fail "a missing synth.c was not named: $O"
+
+# Annotations name arguments of the right kind; a function without an fn line, a host-only name and a repeated fn are refused.
+try3() { # try3 OLD NEW: synth.hostlib with OLD replaced by NEW, checked with --model
+	rm -rf "$OUT/gc/s4"; mkdir -p "$OUT/gc/s4"; cp -R "$S/gen" "$S"/synth.[ch] "$S/synth.hostlib" "$OUT/gc/s4/"
+	python3 - "$OUT/gc/s4/synth.hostlib" "$1" "$2" <<'PY'
+import sys
+p, old, new = sys.argv[1:]
+s = open(p).read()
+assert s.count(old) == 1, old
+open(p, "w").write(s.replace(old, new))
+PY
+	python3 -I "$HERE/hostlib_gen_check.py" synth "$OUT/gc/s4" --model 2>&1
+}
+for c in "4:in|1:out|is on argument 1" "2:count=3|2:count=4|is not another uint32 value" "2:count=3|2:count=9|is not another uint32 value" \
+	"2:count=3|2:count=0|is not another uint32 value" "5:out|5:string|is on argument 5" "2:count=3 4:in|2:count=3 4:in 9:out|names argument 9" \
+	"fn sy_set 2:count=3 4:in||no fn line" \
+	"4:in|4:out|is const" "2:out|2:in|is not const" "2:out|2:out 2:in|is not const" "2:out |  |is not const" "3:count=4 ||no count" \
+	"2:count=3 4:in|4:in|no count" "5:count=6|5:count=1|not the one after the pointer" "3:count=4|3:count=6|not the one after the pointer" \
+	"library synth|library other|must follow from the file name" "soname libsynth.dylib|soname synth.dylib|must follow from the file name"; do
+	IFS='|' read -r old new want <<< "$c"
+	O=$(try3 "$old" "$new") && fail "a rule was not applied: $old -> $new"
+	echo "$O" | grep -q "$want" || fail "the rule '$want' was not named for $old -> $new: $O"
+done
+try3h() { # try3h OLD NEW: synth.h with OLD replaced by NEW, checked with --model
+	rm -rf "$OUT/gc/s5"; mkdir -p "$OUT/gc/s5"; cp -R "$S/gen" "$S"/synth.[ch] "$S/synth.hostlib" "$OUT/gc/s5/"
+	python3 - "$OUT/gc/s5/synth.h" "$1" "$2" <<'PY'
+import sys
+p, old, new = sys.argv[1:]
+s = open(p).read()
+assert s.count(old) == 1, old
+open(p, "w").write(s.replace(old, new))
+PY
+	python3 -I "$HERE/hostlib_gen_check.py" synth "$OUT/gc/s5" --model 2>&1
+}
+for c in "uint32_t n_rs, const struct sy_oct|uint32_t rows, const struct sy_oct|does not call a count" \
+	"const sy_rect *rs, uint32_t n_rs|const sy_rect *r1, uint32_t n_rs|takes no count"; do
+	IFS='|' read -r old new want <<< "$c"
+	O=$(try3h "$old" "$new") && fail "a header rule was not applied: $old -> $new"
+	echo "$O" | grep -q "$want" || fail "the rule '$want' was not named: $O"
+done
+O=$(try3 "fn sy_set 2:count=3 4:in" "fn sy_set 2:count=3 4:in
+fn sy_set") && fail "a repeated fn line was accepted"
+echo "$O" | grep -q "twice" || fail "a repeated fn line was not named: $O"
+O=$(try3 "fn sy_set 2:count=3 4:in" "fn sy_set 2:count=3 4:in
+fn dh_host_resolve") && fail "a host-only name was accepted in the table"
+echo "$O" | grep -q "host-only" || fail "a host-only name was not named: $O"
 echo "ok: the generator check reads every field of a struct or refuses it by name"

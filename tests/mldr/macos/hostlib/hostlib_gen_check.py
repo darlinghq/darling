@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Checks that gen/LIB.c is what hostlib-gen.py would write for LIB.hostlib and LIB.h.
 
-    hostlib_gen_check.py LIB [<dir>] [--write]
+    hostlib_gen_check.py LIB [<dir>] [--write | --model]
 
 hostlib-gen.py needs clang.cindex and Linux's nm -D, so on macOS gen/LIB.c is written by hand in the generator's
 format (--write rewrites it from the model below). This rebuilds the table from the header's prototypes and the
@@ -25,9 +25,18 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 LIB = sys.argv[1] if len(sys.argv) > 1 else ""
 ARGS = sys.argv[2:]
-WRITE = "--write" in ARGS
-POS = [a for a in ARGS if a != "--write"]
-D = POS[0] if len(POS) == 1 else HERE
+WRITE, MODEL = "--write" in ARGS, "--model" in ARGS
+POS = [a for a in ARGS if a not in ("--write", "--model")]
+# Where a library's files are when no directory is given: the trivial one has everything beside this script; libdarlinghost's
+# description is in the emulator's hostlib directory and its header (the provider's, which this check never edits) elsewhere.
+PROFILES = {"libdarlinghost": dict(dir="../../../../src/startup/mldr/emu/hostlib", inc="../../../../src/desktop-integration/darlinghost/include",
+                                   emu="../../emu_hostlib.h")}
+PROF = PROFILES.get(LIB, {}) if not POS else {}
+D = POS[0] if POS else os.path.normpath(os.path.join(HERE, PROF.get("dir", ".")))
+INC = os.path.normpath(os.path.join(HERE, PROF["inc"])) if PROF else D
+EMU_H = PROF.get("emu", "../../../../../src/startup/mldr/emu/emu_hostlib.h")
+HL_BIND_H = os.path.join(HERE, "../../../../src/startup/mldr/macos/hostlib/hl_bind.h")
+HOST_ONLY = ("dh_host_resolve", "dh_bs_look_up", "dh_bs_check_in")  # in the archive and darlinghost_host.h, never in the table
 PPC_PREFIX = os.environ.get("PPC_PREFIX", os.path.expanduser("~/src/darling/build-macos/toolchain/prefix"))
 CANON = {"int32_t": "int", "uint32_t": "unsigned int", "uint8_t": "unsigned char", "int16_t": "short", "char": "char"}
 SCALAR = {"int": (4, 4, "SINT"), "unsigned int": (4, 4, "UINT"), "short": (2, 2, "SINT"), "unsigned char": (1, 1, "UINT"),
@@ -91,6 +100,7 @@ TOKEN = re.compile(r"[A-Za-z_]\w*|\d\w*|\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|=
 OPEN, CLOSE = ("(", "[", "{"), (")", "]", "}")
 IDENT = re.compile(r"[A-Za-z_]\w*")
 HOSTLIB_WORDS = {"library", "soname", "cflags", "include", "fn"}
+ANN_RE = re.compile(r"(\d+):([a-z]+)(?:=(\d+))?")
 
 
 def exports_check(names):
@@ -267,10 +277,11 @@ def read_header(lib, path, incdir):
 
 
 def param_type(toks, structs, aliases, bad):
-    """Tokens of one parameter -> the canonical type name: "unsigned int", "const unsigned char *", "void *", "dh_rect *"."""
-    t = list(toks)
+    """Tokens of one parameter -> (the canonical type name, the parameter's name): "unsigned int", "const unsigned char *", "void *",
+    "dh_rect *"."""
+    t, name = list(toks), ""
     if len(t) > 1 and IDENT.fullmatch(t[-1]) and t[-2] != "struct" and t[-1] not in CANON and t[-1] != "void" and t[-1] not in aliases:
-        t = t[:-1]  # the parameter's name
+        t, name = t[:-1], t[-1]
     const = t[:1] == ["const"]
     t = t[const:]
     ptr = t[-1:] == ["*"]
@@ -278,27 +289,89 @@ def param_type(toks, structs, aliases, bad):
     base = aliases.get(" ".join(t)) if t[:1] == ["struct"] or len(t) == 1 and t[0] in aliases else (t[0] if len(t) == 1 and (t[0] in CANON or t[0] == "void") else None)
     if base is None or base in structs and not ptr or base == "void" and not ptr:
         bad(toks, " (a parameter is a scalar or a pointer to a scalar, void or flat struct)")
-    return "const " * const + CANON.get(base, base) + " *" * ptr
+    return "const " * const + CANON.get(base, base) + " *" * ptr, name
+
+
+def header_asserts(header, incdir):
+    """The header's own _Static_assert numbers (sizes and offsets), held by each compiler of the three ABIs."""
+    with tempfile.TemporaryDirectory() as t:
+        for n, body in STUBS.items():
+            open(os.path.join(t, n), "w").write(body)
+        for name, cc in abi_compilers():
+            r = subprocess.run(cc + ["-fsyntax-only", "-nostdinc", "-I", t, "-I", incdir, "-x", "c", header], capture_output=True, text=True)
+            if r.returncode:
+                die("%s does not compile for %s, so one of its own size asserts fails: %s" % (os.path.basename(header), name, r.stderr.strip()[:300]))
+
+
+def check_anns(name, ptypes, anns):
+    """Every annotation names an argument of the right kind: a pointer for in/out/inout/count, a const char pointer for
+    string, and for count a uint32 value argument."""
+    for a in anns:
+        m = ANN_RE.fullmatch(a)
+        if not m or m.group(2) not in W:
+            die("%s: annotation %r is outside this model" % (name, a))
+        k, kind, n = int(m.group(1)), m.group(2), int(m.group(3) or 0)
+        if not 1 <= k <= len(ptypes):
+            die("%s: annotation %r names argument %d of %d" % (name, a, k, len(ptypes)))
+        if not ptypes[k - 1].endswith("*") or kind == "string" and ptypes[k - 1] != "const char *":
+            die("%s: annotation %r is on argument %d, a %r (outside this model)" % (name, a, k, ptypes[k - 1]))
+        if kind == "count" and (not 1 <= n <= len(ptypes) or ptypes[n - 1] != "unsigned int"):
+            die("%s: annotation %r: argument %d is not another uint32 value (outside this model)" % (name, a, n))
+
+
+COUNT_NAME = re.compile(r"bytes|^n_|count|len")  # what the header calls the argument that says how many
+
+
+def check_rules(fname, ptypes, names, anns, structs):
+    """--model: what the header says about each pointer decides what it must be annotated with, so a table cannot drift
+    from the header and the .hostlib is not a second copy of it. const: read (an out or inout is wrong); non-const: out or
+    inout (an in is wrong, and the bridge would otherwise assume both); a pointer to void or to bytes is several
+    elements and needs a count; so does a struct pointer whose name is a plural (rects), else it is one element; the
+    count names the uint32 argument right after its pointer, which the header calls a number of bytes or elements."""
+    for i, (t, nm) in enumerate(zip(ptypes, names), 1):
+        if not t.endswith("*"):
+            continue
+        have = {m.group(2): int(m.group(3) or 0) for m in map(ANN_RE.fullmatch, anns) if int(m.group(1)) == i}
+        const, base = t.startswith("const "), t[:-2].replace("const ", "", 1)
+        where = "%s: argument %d (%s %s)" % (fname, i, t, nm)
+        if const and ("out" in have or "inout" in have):
+            die("%s is const: it is read, not written (outside this model)" % where)
+        if not const and ("in" in have or not {"out", "inout"} & set(have)):
+            die("%s is not const: it must say out or inout, not in (outside this model)" % where)
+        several = base in ("void", "char", "unsigned char") or base in structs and nm.endswith("s")
+        if several and "count" not in have:
+            die("%s points to several elements and has no count (outside this model)" % where)
+        if "count" in have and have["count"] != i + 1:
+            die("%s: count names argument %d, not the one after the pointer (outside this model)" % (where, have["count"]))
+        if "count" in have and base in structs and not nm.endswith("s"):
+            die("%s: a singular struct pointer takes no count (outside this model)" % where)
+        if "count" in have and not COUNT_NAME.search(names[have["count"] - 1]):
+            die("%s: count names %r, which the header does not call a count (outside this model)" % (where, names[have["count"] - 1]))
 
 
 def main():
-    if not re.fullmatch(r"\w+", LIB) or len(POS) > 1 or len(ARGS) > 2 or any(a.startswith("-") for a in POS):
-        die("usage: hostlib_gen_check.py LIB [<dir>] [--write]")
+    if not re.fullmatch(r"\w+", LIB) or len(POS) > 1 or len(ARGS) > 2 or any(a.startswith("-") for a in POS) or WRITE and MODEL:
+        die("usage: hostlib_gen_check.py LIB [<dir>] [--write | --model]")
     if WRITE and os.environ.get("CI"):
         die("--write is refused when CI is set: CI only checks")
-    for f in (LIB + ".hostlib", LIB + ".h", LIB + ".c"):
+    for f in (LIB + ".hostlib",) + (() if MODEL else (LIB + ".c",)):
         if not os.path.isfile(os.path.join(D, f)):
             die("no %s under %s" % (f, D))
     lines = [l.split("#", 1)[0].strip() for l in open(os.path.join(D, LIB + ".hostlib"))]
     for l in lines:
         if l and l.split()[0] not in HOSTLIB_WORDS:
             die(LIB + ".hostlib: directive %r is outside this model" % l)
-    if "include <%s.h>" % LIB not in lines:
-        die("%s.hostlib must include <%s.h>" % (LIB, LIB))
-    structs, aliases, raw, bad = read_header(LIB + ".h", os.path.join(D, LIB + ".h"), D)
-    funcs = [(n, [param_type(q, structs, aliases, bad) for q in ps]) for n, ps in raw]
+    one = lambda w: [l.split(None, 1)[1] for l in lines if l.split()[:1] == [w]]
+    incs, libs, sonames = one("include"), one("library"), one("soname")
+    if len(incs) != 1 or not re.fullmatch(r"<(\w+\.h)>", incs[0]) or len(libs) != 1 or len(sonames) != 1:
+        die("%s.hostlib needs one library, one soname and one include <name.h>" % LIB)
+    HDR, NAME, SONAME = incs[0][1:-1], libs[0], sonames[0]
+    structs, aliases, raw, bad = read_header(HDR, os.path.join(INC, HDR), INC)
+    typed = [(n, [param_type(q, structs, aliases, bad) for q in ps]) for n, ps in raw]
+    funcs = [(n, [t for t, _ in ps]) for n, ps in typed]
+    pnames = {n: [nm for _, nm in ps] for n, ps in typed}
     if not funcs:
-        die("%s.h: no functions" % LIB)
+        die("%s: no functions" % HDR)
     members = {n: s["members"] for n, s in structs.items()}
     abis = {n: [measure(s["src"], s["members"], s["sname"]) for _, _, measure in ABIS] for n, s in structs.items()}
     for n in structs:
@@ -320,9 +393,34 @@ def main():
     for l in lines:
         if l.startswith("fn "):
             n = l.split()[1]
+            if n in HOST_ONLY:
+                die("fn %s: a host-only function never goes in the table" % n)
+            if n in anns:
+                die("fn %s: twice" % n)
             if n not in names:
-                die("fn %s: not a function of %s.h" % (n, LIB))
+                die("fn %s: not a function of %s" % (n, HDR))
             anns[n] = l.split()[2:]
+    for n in names:
+        if n in HOST_ONLY:
+            die("%s declares %s, a host-only function" % (HDR, n))
+    for n, ps in funcs:
+        check_anns(n, ps, anns.get(n, []))
+    if NAME != LIB or SONAME != "%s.dylib" % (LIB if LIB.startswith("lib") else "lib" + LIB):
+        die("%s.hostlib: library %s and soname %s must follow from the file name (library %s, soname %s.dylib)" %
+            (LIB, NAME, SONAME, LIB, LIB if LIB.startswith("lib") else "lib" + LIB))
+    if not POS and not re.search(r"^#define HL_LIB_SYM emu_hl_lib_%s$" % NAME, open(HL_BIND_H).read(), re.M):
+        die("hl_bind.h declares no table emu_hl_lib_%s (HL_LIB_SYM), which is the symbol this table has" % NAME)
+    if MODEL:
+        header_asserts(os.path.join(INC, HDR), INC)
+        for n in names:
+            if n not in anns:
+                die("%s: %s has no fn line in %s.hostlib" % (HDR, n, LIB))
+        for n, ps in funcs:
+            check_rules(n, ps, pnames[n], anns[n], structs)
+        print("skipped: exports_check (--model: there is no provider source for %s)" % LIB)
+        print("ok: model of %s: %d functions with valid annotations, %d structs equal in the i386, x86_64 and ppc32 ABIs, "
+              "and the header's own size asserts hold in all three" % (HDR, len(funcs), len(structs)))
+        return
     exports_check(names)
 
     types, fields, params, by = [], [], [], {}
@@ -419,24 +517,20 @@ def main():
     for name, tid in rows:
         first = n
         for a in anns.get(name, []):
-            m = re.fullmatch(r"(\d+):([a-z]+)(?:=(\d+))?", a)
-            if not m or m.group(2) not in W:
-                die("%s: annotation %r is outside this model" % (name, a))
-            if int(m.group(1)) > len(ps_of[name]):
-                die("%s: annotation %r names argument %s of %d" % (name, a, m.group(1), len(ps_of[name])))
+            m = ANN_RE.fullmatch(a)
             o.append("\t{ %s, %s, %s }," % (m.group(1), W[m.group(2)], m.group(3) or 0))
             n += 1
         frows.append((name, tid, first, n - first))
     o += ["};", "", "static const struct emu_hl_named named[] = {", "\t{ 0, 0 },", "};", "",
           "static const struct emu_hl_func funcs[] = {"]
     o += ["\t{ %s, %d, %d, %d }," % (ref(nm), t, f, c) for nm, t, f, c in frows]
-    o += ["};", "", "const struct emu_hl_library emu_hl_lib_%s = {" % LIB, '\t"%s", "lib%s.dylib", strings,' % (LIB, LIB),
+    o += ["};", "", "const struct emu_hl_library emu_hl_lib_%s = {" % NAME, '\t"%s", "%s", strings,' % (NAME, SONAME),
           "\ttypes, sizeof(types) / sizeof(types[0]),", "\tfields, params, anns,",
           "\tfuncs, sizeof(funcs) / sizeof(funcs[0]),", "\tnamed, 0,", "};"]
-    head = ["// Written by hand in hostlib-gen.py's format from %s.hostlib and %s.h (the generator does not run on macOS):" % (LIB, LIB),
+    head = ["// Written by hand in hostlib-gen.py's format from %s.hostlib and %s (the generator does not run on macOS):" % (LIB, HDR),
             "// hostlib_gen_check.py rebuilds it and fails on any difference, so change it with that script's --write.",
-            "// The functions lib%s.dylib exports, with their types in the i386, x86_64 and ppc32 ABIs." % LIB, "",
-            '#include "../../../../../src/startup/mldr/emu/emu_hostlib.h"', "", "static const char strings[] ="]
+            "// The functions %s exports, with their types in the i386, x86_64 and ppc32 ABIs." % SONAME, "",
+            '#include "%s"' % EMU_H, "", "static const char strings[] ="]
     # Several strings to a line (hostlib-gen.py writes one per line): a large library's table must fit a file.
     row = ""
     for s_ in offs:

@@ -100,4 +100,6 @@ fi
 echo "== gen check"
 python3 -I "$T/hostlib/hostlib_gen_check.py" trivial
 OUT="$D/gencheck" bash "$T/hostlib/gen_check_test.sh"
+echo "== libdarlinghost model"
+python3 -I "$T/hostlib/hostlib_gen_check.py" libdarlinghost --model
 echo "host_legs: ok (${legs[*]})"

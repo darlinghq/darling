@@ -1,0 +1,37 @@
+# libdarlinghost, the host provider's client library (src/desktop-integration/darlinghost), through libdarlinghost.dylib.
+# The header is the provider's: this file only says which arguments are outputs and which carry the length of another.
+# dh_host_resolve, dh_bs_look_up and dh_bs_check_in are host-only (darlinghost_host.h) and never go in the table.
+# A const pointer is read, a non-const one is written unless it says inout; a NULL struct pointer is passed on as NULL
+# (dh_window_set takes no struct for SHOW, HIDE and TITLE). dh_present's rects are an array of up to 16 flat structs.
+library libdarlinghost
+soname libdarlinghost.dylib
+include <darlinghost.h>
+
+fn dh_connect 3:out 4:out 5:out
+fn dh_disconnect
+fn dh_doorbell_port 3:out
+fn dh_window_create 3:out
+fn dh_window_set 5:count=6
+fn dh_window_destroy
+fn dh_screen_info 3:out
+fn dh_present 4:count=5 6:count=7
+fn dh_next_event 3:out
+fn dh_readback 3:out 3:count=4 6:out 7:out 8:out
+fn dh_inject_event
+fn dh_test_readback 3:out 3:count=4 6:out 7:out 8:out
+fn dh_test_inject
+fn dh_audio_open 2:inout 3:out
+fn dh_audio_write 3:count=4 6:out
+fn dh_audio_clock 3:out
+fn dh_audio_read_offscreen 3:out 3:count=4 5:out
+fn dh_audio_close
+fn dh_vdec_create 3:count=4 5:out
+fn dh_vdec_submit 4:count=5
+fn dh_vdec_next 3:out
+fn dh_vdec_copy_frame 4:out 4:count=5
+fn dh_vdec_release
+fn dh_vdec_flush
+fn dh_vdec_destroy
+fn dh_map 5:out 6:out 7:out
+fn dh_sync
+fn dh_unmap

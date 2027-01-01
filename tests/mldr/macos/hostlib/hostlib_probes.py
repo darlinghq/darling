@@ -70,7 +70,40 @@ MUT = [
  ('the ppc preprocessor is left out of the comparison', T + "/hostlib_gen_check.py", 'abi_compilers("-D__STDC_VERSION__=201112L") + HOST:', 'abi_compilers("-D__STDC_VERSION__=201112L")[:2] + HOST:', "gen_check_test.sh", 'a field under #ifdef __BIG_ENDIAN__ was accepted'),
  ('a struct that differs between the ABIs is accepted', T + "/hostlib_gen_check.py", 'if any(a[:2] != ab[0][:2] or a[2] != ab[0][2] for a in ab):', 'if False:', "gen_check_test.sh", 'a size that depends on the pointer size was not named'),
  ('an array length that differs between the ABIs is accepted', T + "/hostlib_gen_check.py", 'if c and len(set(c)) != 1:', 'if False:', "gen_check_test.sh", 'a length that depends on the pointer size was not named'),
- ("the host's preprocessor is left out of the comparison", T + "/hostlib_gen_check.py", '+ HOST:', ':', "gen_check_test.sh", 'a field under #if __ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__ > 1060 was accepted'),
+ ('a host-only function is accepted in the table', T + "/hostlib_gen_check.py", 'if n in HOST_ONLY:\n                die("fn %s: a host-only', 'if 0:\n                die("fn %s: a host-only', 'gen_check_test.sh', 'a host-only name was not named'),
+ ('a repeated fn line is accepted', T + "/hostlib_gen_check.py", 'if n in anns:\n                die("fn %s: twice"', 'if 0:\n                die("fn %s: twice"', 'gen_check_test.sh', 'a repeated fn line was not named'),
+ ('an annotation on a value argument is accepted', T + "/hostlib_gen_check.py", 'if not ptypes[k - 1].endswith("*") or kind == "string" and', 'if kind == "string" and', 'gen_check_test.sh', 'a rule was not applied: 4:in -> 1:out'),
+ ('string on a pointer that is not const char is accepted', T + "/hostlib_gen_check.py", ' or kind == "string" and ptypes[k - 1] != "const char *":', ':', 'gen_check_test.sh', "the rule 'is on argument 5' was not named"),
+ ('a count naming a pointer argument is accepted', T + "/hostlib_gen_check.py", ' or ptypes[n - 1] != "unsigned int"):', '):', 'gen_check_test.sh', "the rule 'is not another uint32 value' was not named for 2:count=3 -> 2:count=4"),
+ ('a count past the last argument is accepted', T + "/hostlib_gen_check.py", '(not 1 <= n <= len(ptypes) or ptypes[n - 1]', '(ptypes[n - 1]', 'gen_check_test.sh', "the rule 'is not another uint32 value' was not named for 2:count=3 -> 2:count=9"),
+ ('a function without an fn line is accepted in the model', T + "/hostlib_gen_check.py", 'if n not in anns:\n                die("%s: %s has no fn line', 'if 0:\n                die("%s: %s has no fn line', 'gen_check_test.sh', "the rule 'no fn line' was not named"),
+ ('--model skips exports_check silently', T + "/hostlib_gen_check.py", 'print("skipped: exports_check', 'print("(exports_check', 'gen_check_test.sh', 'did not say that it skips exports_check'),
+ ('a missing provider source is skipped without --model', T + "/hostlib_gen_check.py", '(() if MODEL else (LIB + ".c",))', '()', 'gen_check_test.sh', 'a missing synth.c was not named'),
+ ('a dh_host_resolve line in libdarlinghost.hostlib', "src/startup/mldr/emu/hostlib/libdarlinghost.hostlib", 'fn dh_sync\n', 'fn dh_sync\nfn dh_host_resolve\n', "host_legs.sh", 'a host-only function never goes in the table'),
+ ('an annotation on argument 9 of dh_map', "src/startup/mldr/emu/hostlib/libdarlinghost.hostlib", 'fn dh_map 5:out 6:out 7:out', 'fn dh_map 5:out 6:out 7:out 9:out', "host_legs.sh", 'names argument 9 of 7'),
+ ('two fields of dh_present_desc shrink to 2 bytes', "src/desktop-integration/darlinghost/include/darlinghost.h", 'uint32_t w, h, stride_px, scale_pct, flags;', 'uint32_t w, h, stride_px; int16_t scale_pct, flags;', "host_legs.sh", 'does not compile for i386'),
+ ('a host-only function in the header is accepted', T + '/hostlib_gen_check.py', 'if n in HOST_ONLY:\n            die("%s declares', 'if 0:\n            die("%s declares', 'gen_check_test.sh', 'not refused by name: int32_t dh_host_resolve'),
+ ('a const pointer may be annotated out', T + "/hostlib_gen_check.py", 'if const and ("out" in have or "inout" in have):', 'if False:', 'gen_check_test.sh', 'a rule was not applied: 4:in -> 4:out'),
+ ('an in on a non-const pointer is accepted', T + "/hostlib_gen_check.py", 'if not const and ("in" in have or not', 'if not const and (False and not', 'gen_check_test.sh', 'a rule was not applied: 2:out -> 2:in'),
+ ('an in together with out is accepted', T + "/hostlib_gen_check.py", '("in" in have or not {"out", "inout"} & set(have))', '(not {"out", "inout"} & set(have))', 'gen_check_test.sh', 'a rule was not applied: 2:out -> 2:out 2:in'),
+ ('a void pointer needs no count', T + "/hostlib_gen_check.py", 'several = base in ("void", "char", "unsigned char") or base', 'several = base', 'gen_check_test.sh', 'a rule was not applied: 3:count=4  -> '),
+ ('a plural struct pointer needs no count', T + "/hostlib_gen_check.py", 'or base in structs and nm.endswith("s")', 'or False', 'gen_check_test.sh', 'a rule was not applied: 2:count=3 4:in -> 4:in'),
+ ('a count may name any argument', T + "/hostlib_gen_check.py", 'if "count" in have and not COUNT_NAME.search(names[have["count"] - 1]):', 'if False:', 'gen_check_test.sh', 'a header rule was not applied: uint32_t n_rs, const struct sy_oct'),
+ ('the library name is not checked against the file name', T + "/hostlib_gen_check.py", 'if NAME != LIB or SONAME', 'if SONAME', 'gen_check_test.sh', 'a rule was not applied: library synth -> library other'),
+ ('the soname is not checked against the file name', T + "/hostlib_gen_check.py", 'or SONAME != "%s.dylib" % (LIB if LIB.startswith("lib") else "lib" + LIB):', ':', 'gen_check_test.sh', 'a rule was not applied: soname libsynth.dylib -> soname synth.dylib'),
+ ('library darlinghost in libdarlinghost.hostlib', "src/startup/mldr/emu/hostlib/libdarlinghost.hostlib", 'library libdarlinghost', 'library darlinghost', 'host_legs.sh', 'must follow from the file name'),
+ ('soname darlinghost.dylib in libdarlinghost.hostlib', "src/startup/mldr/emu/hostlib/libdarlinghost.hostlib", 'soname libdarlinghost.dylib', 'soname darlinghost.dylib', 'host_legs.sh', 'must follow from the file name'),
+ ('hl_bind.h names another table', "src/startup/mldr/macos/hostlib/hl_bind.h", '#define HL_LIB_SYM emu_hl_lib_libdarlinghost', '#define HL_LIB_SYM emu_hl_lib_darlinghost', 'host_legs.sh', 'hl_bind.h declares no table emu_hl_lib_libdarlinghost'),
+ ('dh_present rects without a count', "src/startup/mldr/emu/hostlib/libdarlinghost.hostlib", 'fn dh_present 4:count=5 6:count=7', 'fn dh_present 4:count=5', 'host_legs.sh', 'dh_present: argument 6'),
+ ('dh_readback count naming the stride', "src/startup/mldr/emu/hostlib/libdarlinghost.hostlib", 'fn dh_readback 3:out 3:count=4 6:out 7:out 8:out', 'fn dh_readback 3:out 3:count=5 6:out 7:out 8:out', 'host_legs.sh', 'not the one after the pointer'),
+ ('dh_audio_clock out marked in', "src/startup/mldr/emu/hostlib/libdarlinghost.hostlib", 'fn dh_audio_clock 3:out', 'fn dh_audio_clock 3:in', 'host_legs.sh', 'is not const'),
+ ('dh_window_create const struct marked out', "src/startup/mldr/emu/hostlib/libdarlinghost.hostlib", 'fn dh_window_create 3:out', 'fn dh_window_create 3:out 2:out', 'host_legs.sh', 'is const'),
+ ("the host's preprocessor is left out of the comparison", T + "/hostlib_gen_check.py", '+ HOST:', ':', 'gen_check_test.sh', 'a field under #if __ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__ > 1060 was accepted'),
+ ('a count may name an argument that is not the one after its pointer', T + "/hostlib_gen_check.py", 'if "count" in have and have["count"] != i + 1:', 'if False:', 'gen_check_test.sh', "the rule 'not the one after the pointer' was not named"),
+ ('a singular struct pointer may take a count', T + "/hostlib_gen_check.py", 'if "count" in have and base in structs and not nm.endswith("s"):', 'if False:', 'gen_check_test.sh', 'a header rule was not applied: const sy_rect *rs, uint32_t n_rs'),
+ ('dh_present counts its pixels by n_rects', "src/startup/mldr/emu/hostlib/libdarlinghost.hostlib", 'fn dh_present 4:count=5 6:count=7', 'fn dh_present 4:count=7 6:count=7', 'host_legs.sh', 'not the one after the pointer'),
+ ('dh_present counts its rects by buf_bytes', "src/startup/mldr/emu/hostlib/libdarlinghost.hostlib", 'fn dh_present 4:count=5 6:count=7', 'fn dh_present 4:count=5 6:count=5', 'host_legs.sh', 'not the one after the pointer'),
+ ('dh_vdec_submit counts its single record', "src/startup/mldr/emu/hostlib/libdarlinghost.hostlib", 'fn dh_vdec_submit 4:count=5', 'fn dh_vdec_submit 3:count=5 4:count=5', 'host_legs.sh', 'not the one after the pointer'),
 ]
 
 def sh(cmd, env, cwd):
@@ -78,7 +111,7 @@ def sh(cmd, env, cwd):
 
 def scratch():
     d = tempfile.mkdtemp(prefix="hlprobe.")
-    for rel in (MLDR + "/macos", MLDR + "/emu", T, "tests/mldr/macos/winalloc_test.c"):
+    for rel in (MLDR + "/macos", MLDR + "/emu", T, "src/desktop-integration/darlinghost/include", "tests/mldr/macos/winalloc_test.c"):
         src, dst = os.path.join(ROOT, rel), os.path.join(d, rel)
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         if os.path.isdir(src):
