@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// win_draw: the window kind with the real draw engine behind the seam (dh_window_draw.c, dh_draw.c): a frame is drawn, a draw or a retry is
+// in flight at close. Same output rules as win_test.c.
+#include "win_helpers.h"
+#include "dh_draw.h"
+#include "dh_window_draw.h"
+
+static uint32_t crc32_of(const uint8_t *p, size_t n) {
+	uint32_t c = 0xFFFFFFFFu;
+	for (size_t i = 0; i < n; i++) { c ^= p[i]; for (int k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320u ^ (c >> 1) : c >> 1; }
+	return ~c;
+}
+static uint32_t pix[64 * 64];
+static void fill(uint32_t w, uint32_t h, uint32_t seed) { for (uint32_t i = 0; i < w * h; i++) pix[i] = 0xFF000000u | (seed * 2654435761u + i * 40503u); }
+static uint32_t want_crc(uint32_t w, uint32_t h) { return crc32_of((const uint8_t *)pix, (size_t)w * h * 4); }
+static int32_t put(G *g, uint32_t w, uint32_t h, const dh_rect *r, uint32_t n) {
+	dh_present_desc d = { w, h, w, 100, 0 }; dhw_wait wt = { 1000000, NULL, NULL };
+	int32_t st = dhw_publish(g->reg, g->max_w, g->max_h, &d, pix, sizeof pix, r, n, 0, &wt);
+	dh_bell_ring(g->pbell); return st;
+}
+static int drawn_ge(void *a) { return dh_window_draw_get().count >= *(uint32_t *)a; }
+static int busy_ge(void *a) { return dh_window_draw_get().busy >= *(uint32_t *)a; }
+
+static dispatch_semaphore_t entered, gate; static atomic_int hook_mode; static dhw_region *hook_reg;
+static void hook(int ev) {
+	int m = atomic_load(&hook_mode);
+	if (m == 1 && ev == DHD_T_LOCKED && atomic_exchange(&hook_mode, 0)) { dispatch_semaphore_signal(entered); dispatch_semaphore_wait(gate, DISPATCH_TIME_FOREVER); }
+	if (m == 2 && ev == DHD_T_TOUCH && atomic_exchange(&hook_mode, 0)) { dhw_lock_try(hook_reg, DHW_LOCK_GUEST); dispatch_semaphore_signal(entered); } // someone else takes the lock
+}
+
+int main(void) {
+	entered = dispatch_semaphore_create(0); gate = dispatch_semaphore_create(0);
+	dhw_set_seam(&dh_window_draw_seam); dh_window_draw_hook = hook; dh_window_draw_crc = 1;
+	G w; gopen(&w, 1, FOFF, 0, wb(64, 48, 64, 48)); uint32_t n = dh_window_draw_get().count + 1;
+	fill(32, 16, 1); put(&w, 32, 16, NULL, 0); wait_until(drawn_ge, &n, 30000);
+	dh_window_draw_last l = dh_window_draw_get();
+	CHECK("draw: a frame is drawn at its size, with the CRC of its pixels", l.count >= n && l.w == 32 && l.h == 16 && l.crc == want_crc(32, 16));
+	static uint32_t ref[32 * 16]; dh_rect r = { 8, 4, 8, 4 }; n = l.count + 1;
+	fill(32, 16, 1); memcpy(ref, pix, sizeof ref); fill(32, 16, 2); // the region holds seed 1; the present brings seed 2, but only inside the rect
+	for (uint32_t y = 4; y < 8; y++) for (uint32_t x = 8; x < 16; x++) ref[y * 32 + x] = pix[y * 32 + x];
+	put(&w, 32, 16, &r, 1); wait_until(drawn_ge, &n, 30000); l = dh_window_draw_get();
+	CHECK("draw: a present with a rect changes only the rect", l.count >= n && l.crc == crc32_of((const uint8_t *)ref, sizeof ref));
+	fill(16, 16, 3); n = l.count + 1; put(&w, 16, 16, NULL, 0); wait_until(drawn_ge, &n, 30000); l = dh_window_draw_get();
+	CHECK("draw: a new size is drawn whole at the new size", l.count >= n && l.w == 16 && l.h == 16 && l.crc == want_crc(16, 16));
+	gclose(&w, 1);
+
+	// A draw in flight at close: the window closes after it, not under it.
+	gopen(&w, 1, FOFF, 0, wb(64, 48, 64, 48)); n = dh_window_draw_get().count + 1; int cl0 = mc_closed();
+	atomic_store(&hook_mode, 1); fill(16, 16, 4); put(&w, 16, 16, NULL, 0);
+	dispatch_semaphore_wait(entered, DISPATCH_TIME_FOREVER);
+	mc_close(w.ch); usleep(20000);
+	CHECK("draw: close with a draw in flight does not complete under it", mc_closed() == cl0 && dh_window_draw_get().count < n);
+	dispatch_semaphore_signal(gate); int rc = mc_wait_closed(w.ch, 30000); w.ch = NULL;
+	CHECK("draw: the draw finished, then the window closed once", rc == 0 && dh_window_draw_get().count >= n && mc_closed() == cl0 + 1 && mc_violations() == 0);
+	gclose(&w, 1);
+
+	// Somebody else holds the lock during the draw: the engine says busy, the window retries, and the frame is drawn once it is free.
+	gopen(&w, 1, FOFF, 0, wb(64, 48, 64, 48)); hook_reg = w.reg; n = dh_window_draw_get().count + 1; uint32_t b0 = dh_window_draw_get().busy + 1;
+	atomic_store(&hook_mode, 2); fill(16, 16, 5); put(&w, 16, 16, NULL, 0);
+	dispatch_semaphore_wait(entered, DISPATCH_TIME_FOREVER);
+	CHECK("draw: a lock held by another is reported busy", wait_until(busy_ge, &b0, 30000));
+	dhw_unlock(w.reg, DHW_LOCK_GUEST); wait_until(drawn_ge, &n, 30000); l = dh_window_draw_get();
+	CHECK("draw: released with no doorbell, the retry draws the frame", l.count >= n && l.crc == want_crc(16, 16));
+	gclose(&w, 1);
+
+	// A retry pending at close.
+	gopen(&w, 1, FOFF, 0, wb(64, 48, 64, 48)); hook_reg = w.reg; b0 = dh_window_draw_get().busy + 1; cl0 = mc_closed();
+	atomic_store(&hook_mode, 2); fill(16, 16, 6); put(&w, 16, 16, NULL, 0);
+	dispatch_semaphore_wait(entered, DISPATCH_TIME_FOREVER); wait_until(busy_ge, &b0, 30000);
+	mc_close(w.ch); rc = mc_wait_closed(w.ch, 30000); w.ch = NULL;
+	CHECK("draw: close with a retry pending closes once and the timer lets go", rc == 0 && mc_closed() == cl0 + 1 && mc_violations() == 0);
+	dhw_unlock(w.reg, DHW_LOCK_GUEST); gclose(&w, 1);
+
+	int ok = 1; cl0 = mc_closed();
+	for (int i = 0; i < 200; i++) {
+		gopen(&w, 1, FOFF, 0, wb(64, 48, 64, 48)); fill(16 + i % 16, 16, (uint32_t)i); put(&w, 16 + i % 16, 16, NULL, 0);
+		if (i % 2) usleep(500);
+		if (gclose(&w, 1)) ok = 0;
+	}
+	CHECK("draw: 200 windows opened, drawn to and closed, at any moment of the draw", ok && mc_closed() == cl0 + 200 && mc_violations() == 0 && stat_of("win_open") == 0 && stat_of("win_closing") == 0);
+	return fails ? 1 : 0;
+}
