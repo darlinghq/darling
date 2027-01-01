@@ -3431,6 +3431,11 @@ if (TARGET AddressBook)
 	darling_guest_test(addressbook_views_by_identifier DISPLAY ARCHS x86_64 LIBRARIES AddressBook AppKit)
 endif()
 
+# What Print Center asks PrintKit for
+if (TARGET PrintKit)
+	darling_guest_test(printkit_browser_defaults ARCHS x86_64 arm64)
+endif()
+
 # Private names that the Photos app links, and the parents of the Photos classes
 if (TARGET Photos)
 	darling_guest_test(photos_app_names ARCHS x86_64 LIBRARIES Photos)
