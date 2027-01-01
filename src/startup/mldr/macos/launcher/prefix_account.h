@@ -36,11 +36,19 @@ int pfx_write_resolv_links(const char *prefix);
  * __USE_SYSTEM_LAUNCHD and SUDO_COMMAND. */
 void pfx_scrub_env(void);
 
-/* The launcher's whole preparation, in the one order that works: read the host account, write the files and links, scrub
- * the environment, and only then hand over. Call it before any other thread exists, from the thread that hands over. Host
- * account calls (getpwuid_r) set host TSD slot 8 on the calling thread, and the guest must find slot 8 at 0; the real reader
- * therefore asks a forked child, and fork is only safe to rely on while this process is single-threaded. The handoff is the guest's first instruction; after it, host account calls
- * fail (machsrv's bootstrap port rejects them), so the account is never read later. */
+/* The launcher's whole preparation, in the one order that works: read the host account (only when a file is missing), write
+ * the files and links, scrub the environment, and only then hand over. The handoff is the guest's first instruction; after
+ * it, host account calls fail (machsrv's bootstrap port rejects them), so the account is never read later.
+ *
+ * Call it before any other thread exists, from the thread that hands over. QUIRK: getpwuid_r sets word 8 of the calling
+ * thread's host TSD block, and the guest must find it at 0. Evidence (tier 2): read through the host TSD register of each architecture (host/ha_tsd.h)
+ * before and after the call, macOS 26.1 only. Test: prefix_account_unit.sh, `slot8`. The real reader therefore asks a
+ * forked child, and fork is only safe to rely on while this process is single-threaded.
+ *
+ * The scrub acts on this process's `environ`. The guest gets the environment the handoff builds, so the caller must build it
+ * from `environ` after this call and drop the four names once more after the GUEST_ prefix step (GUEST_LAUNCHD_SOCKET
+ * would otherwise come back as LAUNCHD_SOCKET). dyld-port/launch.c copies the vector behind argv, which is not `environ`
+ * once any setenv has moved it: the wiring commit has to pass `environ` and test it with a guest. */
 struct pfx_ops {
 	int (*read_account)(struct pfx_account *out, void *ctx); /* 0 or -1 */
 	int (*handoff)(void *ctx);                               /* returns what pfx_prepare returns */

@@ -64,4 +64,12 @@ probe namecut prefix_account.c 's/if (strlen(res->pw_name) >= sizeof w->name) re
 probe readalways prefix_account.c 's/const char \*missing = pfx_missing_account_file(prefix);/const char *missing = "passwd";/'
 probe goon prefix_account.c 's/^\t\t\treturn -1;$//'
 probe missingwrong prefix_account.c 's/if (etc < 0 || fstatat(etc, names\[i\], &st, AT_SYMLINK_NOFOLLOW) != 0) missing = names\[i\];/{ (void) st; if (etc < 0) missing = names[i]; }/'
+probe groupdev prefix_account.c 's/{ "_developer", 204, "", 1 }/{ "_developer", 204, "", 0 }/'
+probe groupkmem prefix_account.c 's/{ "kmem", 2, "root", 0 }/{ "kmem", 3, "root", 0 }/'
+probe dirmode prefix_account.c 's/mkdirat(fd, c, 0755)/mkdirat(fd, c, 0700)/'
+probe signeduid prefix_account.c 's/"%s:\*:%u:%u:%s:\/Users/"%s:*:%d:%u:%s:\/Users/'
+probe shortwrite prefix_account.c 's/PFX_WRITE(fd, content, len) == (ssize_t) len/PFX_WRITE(fd, content, len) >= 0/'
+probe stopfirst prefix_account.c 's/\t\t\trc = -1;/\t\t\t{ rc = -1; break; }/'
+probe inplace prefix_account.c 's/tmp, sizeof tmp, ".%s.%08x", name, (unsigned) PFX_RAND32()/tmp, sizeof tmp, "%s%.0s", name, ""/;s/^\tunlinkat(dir, tmp, 0);$//'
+probe writefailstops prefix_account.c 's/if (pfx_write_account_files(prefix, &acct) != 0) fprintf(stderr, "launcher: account files not written in the prefix\\n");/if (pfx_write_account_files(prefix, \&acct) != 0) return -1;/'
 echo "prefix_account_unit OK"

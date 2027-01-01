@@ -95,8 +95,18 @@ ssize_t pfx_t_read(int fd, void *b, size_t n)
 	return read(fd, b, n);
 }
 
+static int fwrite_mode; /* the file writes in this process: 0 real, 1 short, 2 fail, 3 fail the first, 4 watch WATCH */
+static int fwrite_calls, watch_seen;
+static const char *watch;
+
 ssize_t pfx_t_write(int fd, const void *b, size_t n)
 {
+	if (getpid() == parent_pid && fwrite_mode) {
+		fwrite_calls++;
+		if (fwrite_mode == 4 && fwrite_calls == 1 && watch && access(watch, F_OK) == 0) watch_seen = 1;
+		if (fwrite_mode == 1) return write(fd, b, n - 1);
+		if (fwrite_mode == 2 || (fwrite_mode == 3 && fwrite_calls == 1)) { errno = EIO; return -1; }
+	}
 	if (getpid() != parent_pid && cwrite_mode) {
 		if (cwrite_mode == 1) _exit(0);
 		if (cwrite_mode == 2) { write(fd, b, n / 2); _exit(0); }
@@ -185,6 +195,8 @@ static int slot8(void)
 int main(int argc, char **argv)
 {
 	assert((argc == 2 || argc == 3) && strlen(argv[1]) < 900);
+	parent_pid = getpid();
+	umask(022);
 	strcpy(tmp, argv[1]);
 	if (argc == 3) return slot8();
 
@@ -317,6 +329,59 @@ int main(int argc, char **argv)
 		}
 		CHECK(bad == 0);
 		CHECK(missing == 0);
+	}
+
+	/* the whole group file, the ids as unsigned numbers, the modes of the directories made */
+	{
+		const char *p = fresh("exact");
+		CHECK(pfx_write_account_files(p, &ACCT) == 0);
+		CHECK(!strcmp(slurp(P("%s/private/etc/group", p)),
+			"nobody:*:-2:\nnogroup:*:-1:\nwheel:*:0:root\ndaemon:*:1:root\nkmem:*:2:root\nsys:*:3:root\ntty:*:4:root\n"
+			"operator:*:5:root\nmail:*:6:\nbin:*:7:\nprocview:*:8:root\nprocmod:*:9:root\nowner:*:10:\neveryone:*:12:tester\n"
+			"group:*:16:\nstaff:*:20:root,tester\n_appstore:*:33:tester\nlocalaccounts:*:61:tester\n_appserverusr:*:79:tester\n"
+			"admin:*:80:root,tester\n_appserveradm:*:81:tester\n_lpadmin:*:98:tester\n_lpoperator:*:100:tester\n"
+			"_developer:*:204:tester\n_analyticsusers:*:250:tester\n"));
+		CHECK(mode_of(P("%s/private", p)) == 0755 && mode_of(P("%s/private/etc", p)) == 0755);
+		struct pfx_account big = { "tester", NULL, 3000000000u, 20 };
+		const char *q = fresh("bigid");
+		CHECK(pfx_write_account_files(q, &big) == 0);
+		CHECK(strstr(slurp(P("%s/private/etc/passwd", q)), "\ntester:*:3000000000:20:tester:/Users/tester:") != NULL);
+		CHECK(strstr(slurp(P("%s/private/etc/master.passwd", q)), "\ntester:*:3000000000:20::0:0:tester:") != NULL);
+		pfx_write_resolv_links(q);
+		CHECK(mode_of(P("%s/private/var", q)) == 0755 && mode_of(P("%s/private/var/run", q)) == 0755);
+	}
+
+	/* a write that is short or fails leaves no file; the others are still tried; the launch still hands over */
+	{
+		const char *p = fresh("shortw");
+		fwrite_mode = 1;
+		CHECK(pfx_write_account_files(p, &ACCT) == -1);
+		fwrite_mode = 0;
+		CHECK(!exists(P("%s/private/etc/passwd", p)) && !exists(P("%s/private/etc/group", p)) && dotfiles(P("%s/private/etc", p)) == 0);
+
+		const char *q = fresh("firstw");
+		fwrite_mode = 3; fwrite_calls = 0;
+		CHECK(pfx_write_account_files(q, &ACCT) == -1);
+		fwrite_mode = 0;
+		CHECK(!exists(P("%s/private/etc/passwd", q)) && exists(P("%s/private/etc/master.passwd", q)) && exists(P("%s/private/etc/group", q)));
+		CHECK(fwrite_calls == 3);
+
+		struct run f = { fresh("failw"), 0, 0, 0, 0, 0, 0 };
+		struct pfx_ops o = { rd, ho, &f };
+		fwrite_mode = 2;
+		err_begin(P("%s/err4", tmp));
+		int rc = pfx_prepare(f.prefix, &o);
+		const char *msg = err_end(P("%s/err4", tmp));
+		fwrite_mode = 0;
+		CHECK(rc == 42 && f.handoffs == 1 && strstr(msg, "account files not written"));
+
+		/* the final name does not exist while the content is written: it appears whole or not at all */
+		const char *w = fresh("inplace");
+		mkdirs(w);
+		watch = P("%s/private/etc/passwd", w); watch_seen = 0; fwrite_calls = 0; fwrite_mode = 4; /* at the first write */
+		CHECK(pfx_write_account_files(w, &ACCT) == 0);
+		fwrite_mode = 0; watch = NULL;
+		CHECK(!watch_seen && exists(P("%s/private/etc/passwd", w)));
 	}
 
 	/* the reader: what it returns, and what it does to the process */
