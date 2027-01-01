@@ -51,13 +51,15 @@ add_darling_swift_object(AppStoreKit
 	SUBDIR_MODULES JetEngine/JetEngine JetUI/JetUI GameCenterUI/GameCenterUI AppleMediaServicesUI/AppleMediaServicesUI
 	MODULE_SUBDIR AppStoreKit
 	# No name shows the superclasses, so every member of a class checks the object it is given: generator/guard.py.
-	IR_FILTER "${Python3_EXECUTABLE}" -B "${generator}/guard.py" --demangler "${demangler}"
-	IR_FILTER_DEPENDS "${generator}/guard.py"
+	IR_FILTER "${Python3_EXECUTABLE}" -B "${generator}/guard.py" --demangler "${demangler}" --names "${generator}/names.txt"
+	IR_FILTER_DEPENDS "${generator}/guard.py" "${generator}/tables.py" "${generator}/names.txt"
 	# No autolinking: the framework names its Swift libraries below.
 	FLAGS ${modulemaps}
 		-Xcc "-I${CMAKE_CURRENT_SOURCE_DIR}/../AppleMediaServices/swift/shims"
 		${swiftui_flags}
-		-enable-library-evolution -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols)
+		-enable-library-evolution -Xfrontend -disable-all-autolinking
+		# Merged, equal members of two classes are one: guard.py.
+		-Xfrontend -disable-llvm-merge-functions-pass -Xfrontend -disable-force-load-symbols)
 
 add_framework(AppStoreKit
 	PRIVATE
