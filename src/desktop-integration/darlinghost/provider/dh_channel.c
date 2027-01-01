@@ -174,7 +174,7 @@ dh_chan *dh_chan_find_test(const dh_req *q, uint32_t pidversion, uint32_t handle
 }
 void *dh_chan_state(const dh_chan *ch) { return ch->state; }
 #ifdef DH_TEST_KIND
-void dh_chan_test_relabel(dh_chan *ch, uint32_t pidversion) { if (mode & DH_MODE_TEST) ch->o->pidversion = pidversion; }
+void dh_chan_test_relabel(dh_chan *ch, int32_t pid, uint32_t pidversion) { if (mode & DH_MODE_TEST) { if (pid) ch->o->pid = pid; ch->o->pidversion = pidversion; } }
 #endif
 
 static void open_chan(dh_chan_owner *o, const dh_channel_ops *k, const dh_req *q, mach_msg_header_t *h)

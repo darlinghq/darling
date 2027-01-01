@@ -131,7 +131,7 @@ static int32_t tk_control(dh_chan *ch, void *state, const dh_req *q, dh_rsp *r)
 		dh_chan *f = dh_chan_find_test(q, b->a_lo, b->a_hi);
 		r->body[1] = f ? dh_chan_handle(f) : 0;
 		return f && ((struct st *)dh_chan_state(f))->ch != f ? DH_E_FAULT : DH_OK; } // the state is the found channel's own
-	case TK_RELABEL: dh_chan_test_relabel(ch, b->a_lo); return DH_OK;
+	case TK_RELABEL: dh_chan_test_relabel(ch, (int32_t)b->a_hi, b->a_lo); return DH_OK;
 	case TK_DISC_LATER:
 		pthread_mutex_lock(&mu); s->late++; add_job((struct job){ .s = s, .slot = -2, .due = now() + b->a_hi * 1000ull, .extra = b->a_lo }); pthread_mutex_unlock(&mu);
 		return DH_OK;

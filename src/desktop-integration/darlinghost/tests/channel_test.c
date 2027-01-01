@@ -675,21 +675,42 @@ static void t_caps(void)
 // as another process (TK_RELABEL): a second real process cannot take part, so the key is tested through it.
 static int32_t open2_st(mach_port_t conn, uint32_t *h) { set_req(R1, R2); int32_t st = rpc(conn, TK_BASE2 + TK_OPEN, OPEN_SIZE, 1); if (h) *h = st ? 0 : B.orep.body.handle; if (st < NONE) drop_rights(); return st; }
 static int fill(conn_t *c, uint32_t flags, uint32_t *h, int n) { int bad = 0; for (int i = 0; i < n; i++) bad += !(h[i] = open1(c->conn, flags)); return bad; }
+static void call_req(void); static int32_t call_ctl(uint32_t c, uint32_t h, uint32_t op, uint32_t a, uint32_t size, dh_reply_buf *m);
+// A real second process: this binary again, started by machsrv_spawn as "PROV OUT child". It connects three times, opens channels until the provider refuses,
+// reserves memory until the provider refuses, writes "chans refused mem refused" to OUT and waits to be killed.
+static int child_main(const char *out)
+{
+	enum { UNIT = 16 << 10 };
+	uint32_t c[3], v, md, h[96] = { 0 }; dh_reply_buf m; int n = 0, refused = 0, mem = 0, memref = 0; uint32_t rs = sizeof(tk_open_rep), nd = TK_OPEN_REP_DESC;
+	R1 = newport(); R2 = newport();
+	if (dh_host_resolve()) return 3;
+	for (int i = 0; i < 3; i++) if (dh_connect(DH_API_VERSION, 0, &c[i], &v, &md)) return 4;
+	for (int i = 0; i < 70 && !refused; i++) {
+		call_req(); int32_t st = dh_call(c[i / 32], &B.h, rs, nd, &m);
+		if (st == DH_OK) { h[n++] = ((const uint32_t *)dh_reply_body(&m, nd))[1]; mach_msg_destroy(&m.h); } else refused = st == DH_E_LIMIT;
+	}
+	mem += call_ctl(c[0], h[0], TK_RESERVE, 5 * UNIT, sizeof(tk_ctl_rep), &m) == DH_OK; mem += call_ctl(c[1], h[32], TK_RESERVE, 3 * UNIT, sizeof(tk_ctl_rep), &m) == DH_OK;
+	memref = call_ctl(c[1], h[32], TK_RESERVE, 1, sizeof(tk_ctl_rep), &m) == DH_E_LIMIT;
+	FILE *f = fopen(out, "w"); if (!f) return 5; fprintf(f, "%d %d %d %d\n", n, refused, mem, memref); fclose(f);
+	for (;;) pause();
+}
 static void t_proc(void)
 {
 	enum { UNIT = 16 << 10 };
 	uint32_t pv = my_pidversion(), ha[32], hb[32], hc, x, last; int bad, o0;
 	rebase(); conn_t a = dial(), b = dial(), c = dial(), k = dial();
 	hc = open1(c.conn, 0); expect("another process: a connection counts under another pidversion", ctl(c.conn, hc, TK_RELABEL, pv + 1000), DH_OK);
+	conn_t d = dial(); uint32_t hd = open1(d.conn, 0); expect("another process: a connection counts under another pid, the same pidversion", ctl(d.conn, hd, TK_RELABEL, pv | (uint64_t)(getpid() + 1000) << 32), DH_OK);
 	bad = fill(&a, 0, ha, 32) + fill(&b, 0, hb, 32); last = hb[31];
 	expect("per process: two connections hold 64 channels", bad, 0); o0 = stat1("opens");
 	expect("per process: a third connection of the process gets DH_E_LIMIT", open_b(k.conn, 0, 0, 0, 0), DH_E_LIMIT);
 	expect("per process: open() was not called", stat1("opens") - o0, 0);
 	expect("another process: still gets channels at that moment", open1(c.conn, 0) != 0, 1);
-	destroy(a.conn, ha[0]); wait_stat("chans", 65); // 64 and c's two, minus one
-	expect("per process: a closed channel gives its place back, and the refused open used no handle", open_b(k.conn, 0, 0, 0, &x) + (x != last + 2), 0); // last + 1 is c's second channel
+	expect("another process, its pid differs: gets channels too", open1(d.conn, 0) != 0, 1);
+	destroy(a.conn, ha[0]); wait_stat("chans", 67); // 64, the three of c and d, minus one
+	expect("per process: a closed channel gives its place back, and the refused open used no handle", open_b(k.conn, 0, 0, 0, &x) + (x != last + 3), 0); // last + 1 and + 2 are the second channels of c and d
 	for (int i = 1; i < 32; i++) destroy(a.conn, ha[i]); for (int i = 0; i < 32; i++) destroy(b.conn, hb[i]); destroy(k.conn, x);
-	hangup(&a); hangup(&b); hangup(&k); hangup(&c); expect("per process: back to the baseline", back(0), 0);
+	hangup(&a); hangup(&b); hangup(&k); hangup(&c); hangup(&d); expect("per process: back to the baseline", back(0), 0);
 	for (int way = 0; way < 2; way++) { // slow closes count, and so do the channels of a connection that has ended: by disconnect and by death
 		a = dial(); b = dial(); k = dial(); bad = fill(&a, TK_GATED, ha, 32) + fill(&b, 0, hb, 32);
 		expect(way ? "slow close, death: 64 channels" : "slow close, disconnect: 64 channels", bad + (open_b(k.conn, 0, 0, 0, 0) != DH_E_LIMIT), 0);
@@ -716,6 +737,19 @@ static void t_proc(void)
 	destroy(a.conn, m1); expect("memory per process: a closing channel keeps its bytes", ctl(b.conn, m2, TK_RESERVE, 1), DH_E_LIMIT);
 	open_gate(); wait_stat("chans", 3); expect("memory per process: after dh_chan_closed they are free", ctl(b.conn, m2, TK_RESERVE, 5 * UNIT), DH_OK);
 	hangup(&a); hangup(&b); hangup(&c); hangup(&k); open_gate(); expect("memory per process: back to the baseline", back(0), 0);
+	// a real second process: this one holds 64 channels and 8 units over two connections; the child must still get its own 64 and 8, and this one is still refused
+	a = dial(); b = dial(); k = dial(); bad = fill(&a, 0, ha, 32) + fill(&b, 0, hb, 32); 
+	expect("real process: this one holds 64 channels and 8 units", bad + ctl(a.conn, ha[0], TK_RESERVE, 5 * UNIT) + ctl(b.conn, hb[0], TK_RESERVE, 3 * UNIT), DH_OK);
+	char out[1024], e[16]; snprintf(out, sizeof out, "%s.child", logpath); unlink(out); snprintf(e, sizeof e, "%u", ppv);
+	setenv("DH_PROVIDER_PIDVERSION", e, 1); setenv("DH_PROVIDER_MODE", "test", 1); setenv("DH_PROVIDER_SERVICE", "org.darlinghq.host.test", 1);
+	char *av[] = { (char *)self_path, (char *)"-", out, (char *)"child", NULL }; pid_t cp = 0; int r[4] = { -1, -1, -1, -1 };
+	expect("real process: the child starts", machsrv_spawn(&S, av, &cp) || cp <= 0, 0);
+	for (int i = 0; i < 1500 && cp > 0; i++) { machsrv_step(&S, 10); FILE *f = fopen(out, "r"); if (f) { int ok = fscanf(f, "%d %d %d %d", &r[0], &r[1], &r[2], &r[3]) == 4; fclose(f); if (ok) break; } }
+	expect("real process: the child gets its own 64 channels", r[0], 64); expect("real process: and then its own limit", r[1], 1);
+	expect("real process: the same for memory, 8 units and then the limit", r[2] * 10 + r[3], 21);
+	expect("real process: this one is still refused, channels and memory", (open_b(k.conn, 0, 0, 0, 0) == DH_E_LIMIT) + 2 * (ctl(a.conn, ha[0], TK_RESERVE, 1) == DH_E_LIMIT), 3);
+	if (cp > 0) { kill(cp, SIGKILL); waitpid(cp, 0, 0); }
+	hangup(&a); hangup(&b); hangup(&k); expect("real process: back to the baseline after its death", back(0), 0); unlink(out);
 }
 
 static void t_mem(void) // --test-conn-mem-cap 100000: 6 units of 16 KiB fit. --test-mem-cap 163840: 10 units.
@@ -985,6 +1019,7 @@ int main(int argc, char **argv)
 	if (argc == 3 && !strcmp(argv[1], "--orphan")) return orphan_main(argv[2]);
 	if (argc == 4 && !strcmp(argv[1], "--pin")) return pin_main(argv[2]);
 	if (argc == 4 && !strcmp(argv[1], "--proxy")) return proxy_main(argv[2], argv[3]);
+	if (argc == 4 && !strcmp(argv[3], "child")) return child_main(argv[2]);
 	if (argc < 4) return 2;
 	const char *mode = argv[3]; self_path = argv[0]; logpath = argv[2]; if (argc > 4) rounds = atoi(argv[4]);
 	int sigs[] = { SIGALRM, SIGTERM, SIGINT, SIGHUP, SIGABRT, SIGSEGV, SIGBUS, SIGPIPE }; for (unsigned i = 0; i < sizeof sigs / sizeof *sigs; i++) signal(sigs[i], on_kill);

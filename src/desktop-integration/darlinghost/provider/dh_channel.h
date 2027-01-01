@@ -92,8 +92,8 @@ typedef struct {
 	int (*stats)(char *buf, size_t n);
 } dh_channel_ops;
 
-// Test only, defined in DH_TEST_KIND builds (DH_MODE_TEST providers, else nothing): counts the channel's connection as another pidversion from now on, as if its pid had been reused.
-void dh_chan_test_relabel(dh_chan *ch, uint32_t pidversion);
+// Test only, defined in DH_TEST_KIND builds (DH_MODE_TEST providers, else nothing): counts the channel's connection as another pid and pidversion from now on, as if a pid had been reused or another process had its pidversion.
+void dh_chan_test_relabel(dh_chan *ch, int32_t pid, uint32_t pidversion); // pid 0: keep the pid
 
 // A kind is added to the kinds[] table in dh_channel.c. Requests use first_id..first_id + 99 and each has a reply row at its
 // id + 100. The provider checks the rows at start-up and refuses to run with a bad one.
