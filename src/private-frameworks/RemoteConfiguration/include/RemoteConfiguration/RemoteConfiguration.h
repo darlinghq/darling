@@ -3,7 +3,7 @@
 
 #import <Foundation/Foundation.h>
 
-// GUESS: only the name is known, and that it is a C struct to Swift; the field is Darling's own.
+// GUESS: only the name is known, and that it is a C struct or an option set; the field is Darling's own.
 typedef struct RCEndpointConfigEnvironment {
 	NSInteger darlingValue;
 } RCEndpointConfigEnvironment;

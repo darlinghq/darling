@@ -16,21 +16,44 @@ struct RemoteConfigurationTest {
 		}
 	}
 
+	static let classNames = ["CachePolicy", "ConfigurationManager", "ConfigurationSettings", "DebugOverrides", "DeviceInfo",
+		"EndpointConfig", "NetworkActivity", "RequestInfo"]
+
 	static func checkNames() {
 		let path = "/System/Library/PrivateFrameworks/RemoteConfiguration.framework/Versions/A/RemoteConfiguration"
 		guard let handle = dlopen(path, RTLD_NOW) else {
 			expect(false, "dlopen failed: \(dlerror().map { String(cString: $0) } ?? "unknown")")
 			return
 		}
-		let classes = ["CachePolicy", "ConfigurationManager", "ConfigurationSettings", "DebugOverrides", "DeviceInfo",
-			"EndpointConfig", "NetworkActivity", "RequestInfo"]
 		let fetch = "$sSo22RCConfigurationManagerC19RemoteConfigurationE011fetchSingleD08settings15networkActivity"
 			+ "10Foundation4DataV13configuration_Says5Int64VG12treatmentIDsSays5Int32VG010segmentSetO0tSo0A8SettingsC_"
 			+ "So09RCNetworkI0CycSgtYaKF"
-		let symbols = classes.map { "OBJC_CLASS_$_RC" + $0 }
+		let symbols = classNames.map { "OBJC_CLASS_$_RC" + $0 }
 			+ [fetch, fetch + "Tu", "$sSo27RCEndpointConfigEnvironmentV19RemoteConfigurationE2QAABvgZ"]
 		for symbol in symbols {
 			expect(dlsym(handle, symbol) != nil, "missing symbol \(symbol)")
+		}
+	}
+
+	static func send(_ target: NSObjectProtocol, _ selector: String) -> AnyObject? {
+		let result: Unmanaged<AnyObject>? = target.perform(NSSelectorFromString(selector))
+		return result?.takeUnretainedValue()
+	}
+
+	// Made-up messages: without forwarding, each of these ends the test with an exception.
+	static func checkForwarding() {
+		for name in classNames {
+			guard let type = NSClassFromString("RC" + name),
+				let cls = (type as AnyObject) as? NSObjectProtocol,
+				let allocated = send(cls, "alloc") as? NSObject
+			else {
+				expect(false, "no class RC\(name)")
+				continue
+			}
+			expect(send(cls, "darlingMadeUpFactory") == nil, "RC\(name) class message")
+			let made = send(allocated, "initWithDarlingMadeUpValue:")
+			expect(made === allocated, "RC\(name) initializer")
+			expect(send(allocated, "darlingMadeUpMessage") == nil, "RC\(name) instance message")
 		}
 	}
 
@@ -44,6 +67,7 @@ struct RemoteConfigurationTest {
 
 	static func main() async {
 		checkNames()
+		checkForwarding()
 		expect(RCEndpointConfigEnvironment.QA.darlingValue == 1, "environment value")
 
 		// Twice: the second call must behave like the first, which logs.
