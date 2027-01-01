@@ -54,9 +54,11 @@ static int entries(void)
 }
 #ifdef __x86_64__
 #define DISPATCH_WOBBLE 4 // Rosetta: libdispatch's own ports for the source's queue thread
+#define REFS_SLACK 4
 #define LAST_RIGHT MACH_PORT_RIGHT_SEND_ONCE // Rosetta frees the ports of dead threads late: their dead names would come and go (known-issues.md); the growth over rounds counts them (refs_n(1))
 #else
 #define DISPATCH_WOBBLE 0
+#define REFS_SLACK 0
 #define LAST_RIGHT MACH_PORT_RIGHT_DEAD_NAME
 #endif
 static int refs_n(int dead)
@@ -284,6 +286,8 @@ static void *reader(void *a)
 	return 0;
 }
 // The stop wake of dh_pbell.h, against a port that a guest has filled with `junk` before the reader looks: the reader must end.
+static int leftover; // names of stop_with's own ports that still exist afterwards, dead names too
+static int name_left(mach_port_t n) { mach_port_type_t t; return mach_port_type(T, n, &t) == KERN_SUCCESS; }
 static int stop_with(int with_right, int flood)
 {
 	dh_pbell b; struct rd r = { 0 }; pthread_t t; mach_port_t x, xs; int ok = 0;
@@ -299,6 +303,7 @@ static int stop_with(int with_right, int flood)
 	pthread_join(t, 0);
 	dh_pbell_close(&b);
 	mach_port_deallocate(T, xs); mach_port_mod_refs(T, x, MACH_PORT_RIGHT_RECEIVE, -1);
+	leftover += name_left(b.rx) + (b.tx != b.rx && name_left(b.tx)) + name_left(x) + (xs != x && name_left(xs)); // a leaked right would leave its name, as a dead name after the receive right is gone
 	return ok;
 }
 static void on_usr1(int s) { (void)s; }
@@ -354,7 +359,10 @@ static void bell_cases(void)
 	rf = refs_n(1); // after the first one (Rosetta keeps a dead name of the reader's thread): the others count
 	expect("stop wake: after an oversized junk message, the reader ends", stop_with(0, 0), 1);
 	expect("stop wake: while a guest floods the port with rights, the reader ends", stop_with(1, 1), 1);
-	expect("stop wake: references back, dead names included", refs_settle(rf, 1), 0);
+	expect("stop wake: none of the bell's or the junk's own names is left, dead ones included", leftover, 0);
+	for (int i = 0; i < 10; i++) stop_with(i & 1, i % 3 == 0);
+	// arm64: exact. x86_64: Rosetta now and then keeps the dead name of a finished reader thread for a while, so up to 4 more names over 10 rounds are no leak; the names above are exact
+	expect("stop wake: references back, dead names included", refs_settle(rf + REFS_SLACK, 1), 0);
 	// a signal does not shorten a wait
 	struct sigaction sa = { .sa_handler = on_usr1 }; sigaction(SIGUSR1, &sa, 0);
 	struct kick k = { pthread_self(), 0 }; pthread_t kt; pthread_create(&kt, 0, kicker, &k);
