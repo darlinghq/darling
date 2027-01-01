@@ -367,6 +367,9 @@ static enum emu_ppc_next on_syscall(struct emu_ppc_cpu *cpu, uint32_t inst)
 		if (a2 == 0) return fail(cpu, EINVAL);
 		if (!a3 || 8u > WINDOW_SIZE - (uint64_t)a3 || !guest_ok(a3, 8, GMEM_PROT_WRITE)) return fail(cpu, EFAULT);
 		if (!a1 || (uint64_t)a2 > WINDOW_SIZE - (uint64_t)a1 || !guest_ok(a1, a2, GMEM_PROT_WRITE)) return fail(cpu, EFAULT);
+		char name[1024]; /* the names in a folder outside the root stay unread */
+		int verr = g_gs.vchroot ? guest_sys_vgetpath(&g_gs, fd, name) : 0;
+		if (verr) return fail(cpu, verr);
 		uint8_t tmp[4 * 4096]; /* getdirentries64 buffer, not a page size */
 		size_t req = a2 > sizeof tmp ? sizeof tmp : a2;
 		off_t pos = 0;
@@ -447,7 +450,7 @@ static enum emu_ppc_next on_syscall(struct emu_ppc_cpu *cpu, uint32_t inst)
 		if (err) return fail(cpu, err);
 		if (cmd == F_GETPATH) {
 			char path[1024];
-			if (fcntl(fd, F_GETPATH, path) != 0) return fail(cpu, errno);
+			if ((err = guest_sys_vgetpath(&g_gs, fd, path))) return fail(cpu, err);
 			size_t len = strlen(path) + 1;
 			if (!guest_ok(a2, len, GMEM_PROT_WRITE)) return fail(cpu, EFAULT);
 			memcpy(guest_ptr(a2, len), path, len);
@@ -542,8 +545,8 @@ static uint32_t build_start(const char *exe)
 	for (int i = 0; i < g_gargc; i++) PUT(av[nav++], g_gargv[i]);
 	extern char **environ;
 	for (char **e = environ; *e && nev < 256; e++) PUT(ev[nev++], *e); /* environ beyond 256 entries is dropped */
-	char real[PATH_MAX], ap[PATH_MAX + 32];
-	snprintf(ap, sizeof ap, "executable_path=%s", realpath(exe, real) ? real : exe);
+	char real[PATH_MAX], ap[PATH_MAX + 32], shown[1024];
+	snprintf(ap, sizeof ap, "executable_path=%s", guest_sys_show(&g_gs, realpath(exe, real) ? real : exe, shown, sizeof shown));
 	PUT(pv[0], ap);
 	size_t words = 1 + (size_t)nav + 1 + (size_t)nev + 1 + 1 + 1;
 	uint32_t sp = (top & ~15u) - (uint32_t)((words * 4 + 15) & ~15u);
@@ -700,10 +703,12 @@ int main(int argc, char **argv)
 	if (i >= argc) die("usage: ppcg_host [--libsystem DYLIB] [--dylib GUEST_PATH=HOST_PATH]... [--root DIR [--vchroot]] [--alarm SECONDS] IMAGE [GUEST ARGS...]");
 	g_gargc = argc - i;
 	g_gargv = argv + i;
+	static char argv0[1024];
 	if (g_gs.vchroot && !root) die("--vchroot needs --root");
 	if (root) {
 		int e = guest_sys_set_root(root);
 		if (e) die("--root %s: %s", root, strerror(e));
+		if (g_gs.vchroot) g_gargv[0] = (char *)guest_sys_show(&g_gs, argv[i], argv0, sizeof argv0);
 	}
 	int translated = 0;
 	size_t tsz = sizeof translated;

@@ -617,8 +617,8 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
     err = guest_sys_fcntl_check(&g_sys, a0, cmd, a2, g_is32 ? "eip" : "rip", pc, &fd, &ret);
     if (!err && cmd == F_GETPATH) {
       char path[1024];
-      if (fcntl(fd, F_GETPATH, path) != 0) {
-        err = errno;
+      if ((err = guest_sys_vgetpath(&g_sys, fd, path))) {
+        break;
       } else if (!guest_ok(a2, strlen(path) + 1, GMEM_PROT_WRITE)) {
         err = EFAULT;
       } else {
@@ -804,6 +804,8 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
       err = EFAULT;
       break;
     }
+    char name[1024]; // the names in a folder outside the root stay unread
+    if (g_sys.vchroot && (err = guest_sys_vgetpath(&g_sys, fd, name))) break;
     int64_t pos = 0;
     {
       GuestMemAccess ma(a1, a2);
@@ -1590,8 +1592,8 @@ void build_start(const char* exe, int argc, char** argv) {
   std::vector<uint64_t> av, ev, pv;
   for (int i = 0; i < argc; i++) av.push_back(put(argv[i]));
   for (char** e = environ; *e; e++) ev.push_back(put(*e));
-  char real[PATH_MAX];
-  std::string ap = std::string("executable_path=") + (realpath(exe, real) ? real : exe);
+  char real[PATH_MAX], shown[1024];
+  std::string ap = std::string("executable_path=") + guest_sys_show(&g_sys, realpath(exe, real) ? real : exe, shown, sizeof shown);
   pv.push_back(put(ap.c_str()));
   const size_t words = 1 + av.size() + 1 + ev.size() + 1 + pv.size() + 1;
   const uint64_t sp0 = (top & ~15ull) - ((words * wsz + 15) & ~15ull);
@@ -2061,9 +2063,11 @@ int main(int argc, char** argv) {
   if (!image || (strcmp(mode, "i386") != 0 && strcmp(mode, "x86_64") != 0)) die("usage: fex_host [--mode i386|x86_64] [--libsystem DYLIB] [--dylib GUEST_PATH=HOST_PATH]... [--root DIR [--vchroot]] [--alarm SECONDS] IMAGE [GUEST ARGS...]");
   g_is32 = strcmp(mode, "i386") == 0;
   if (g_sys.vchroot && !root) die("--vchroot needs --root");
+  static char argv0[1024];
   if (root) {
     int e = guest_sys_set_root(root);
     if (e) die("--root %s: %s", root, strerror(e));
+    if (g_sys.vchroot) g_gargv[0] = const_cast<char*>(guest_sys_show(&g_sys, image, argv0, sizeof argv0));
   }
   const bool macho = is_macho(image);
   g_macho = macho;

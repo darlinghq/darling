@@ -303,6 +303,11 @@ int guest_sys_set_root(const char *dir)
 	return set_root(canon) != 0 ? EINVAL : 0;
 }
 
+const char *guest_sys_show(const struct guest_sys *gs, const char *host, char *buf, size_t cap)
+{
+	return gs->vchroot && v_unexpand(host, buf, cap) == 0 ? buf : host;
+}
+
 int guest_sys_enter_root(void)
 {
 	char here[VCHROOT_MAX], guest[VCHROOT_MAX];
@@ -342,4 +347,15 @@ int guest_sys_vopen(struct guest_sys *gs, uint64_t dirfd_arg, uint64_t g, int fl
 	/* the mapped path has no links left: refuse one that appears after the look at it */
 	if (gs->vchroot && !(flags & O_SYMLINK)) flags = (flags & ~O_NOFOLLOW) | O_NOFOLLOW_ANY;
 	return guest_sys_openat(gs, dirfd_arg, path, flags, mode, ret);
+}
+
+int guest_sys_vgetpath(const struct guest_sys *gs, int fd, char out[1024])
+{
+	char host[VCHROOT_MAX];
+	if (fcntl(fd, F_GETPATH, host) != 0) return errno;
+	if (!gs->vchroot || is_safe_dev(host)) {
+		memcpy(out, host, strlen(host) + 1);
+		return 0;
+	}
+	return v_unexpand(host, out, VCHROOT_MAX) != 0 ? EACCES : 0;
 }

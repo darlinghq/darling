@@ -59,8 +59,10 @@ int guest_sys_mmap(struct guest_sys *gs, uint64_t addr, uint64_t len, uint64_t p
  * or guest_sys_vopen(), never through guest_sys_path(). */
 enum { GS_PATH_FOLLOW = 1, GS_PATH_DEV = 2, GS_PATH_NOTROOT = 4 }; /* follow a last link; let /dev/null through; not the root itself */
 int guest_sys_set_root(const char *dir);
+const char *guest_sys_show(const struct guest_sys *gs, const char *host, char *buf, size_t cap);
 int guest_sys_enter_root(void); /* chdir into the root if the working folder is outside it */
 int guest_sys_vpath(const struct guest_sys *gs, uint64_t g, unsigned how, char *out, size_t cap);
 int guest_sys_vopen(struct guest_sys *gs, uint64_t dirfd_arg, uint64_t g, int flags, int mode, uint64_t *ret);
+int guest_sys_vgetpath(const struct guest_sys *gs, int fd, char out[1024]);
 
 #endif
