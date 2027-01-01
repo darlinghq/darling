@@ -80,6 +80,7 @@ mutasan() { # test file label old new [old new]: built under AddressSanitizer; c
 	else echo "NOT CAUGHT: $label (rc $rc)"; bad=$((bad + 1)); fi
 }
 for s in "${SECTIONS[@]}"; do
+	XSRC=()
 	case $s in
 	shm)
 		section shm shm_test 81
@@ -222,7 +223,7 @@ for s in "${SECTIONS[@]}"; do
 		;;
 	win)
 		XSRC=(dh_window.c dh_region.c region_wrap.c mock_core.c)
-		section win win_test 63
+		section win win_test 68
 		section life win_life 17
 		W=dh_window.c
 		mut win_test $W "create: a window on a connection that is not offscreen" '.offscreen = !!(q->conn_flags & DH_OFFSCREEN)' '.offscreen = 1'
@@ -238,14 +239,21 @@ for s in "${SECTIONS[@]}"; do
 		mut win_test $W "present: the provider's bell is empty again after it ran" '	dh_bell_wait(w->bell.rx, 0); // take' '	(void)0; // take'
 		mut win_test $W "lock: released with no doorbell, present-done still arrives" 'int go = !w->closing && !w->retry_armed;' 'int go = 0;'
 		mut win_test $W "ring: a tail past the head ends the connection, once" 'if (n < 0) { win_disconnect(w, DHW_DISC_BAD_RING_TAIL, "bad ring tail"); return; }' 'if (n < 0) return;'
-		mut win_test $W "ring: the 4,097th waiting event" 'win_disconnect(w, DHW_DISC_QUEUE_OVERFLOW, "event queue overflow");' '(void)0;'
+		mut win_test $W "ring: the 4,097th waiting event" '} else if (dhq_push(&w->evq, &j->ev) == DHQ_OVERFLOW) win_disconnect(w, DHW_DISC_QUEUE_OVERFLOW, "event queue overflow");' '} else if (dhq_push(&w->evq, &j->ev) == DHQ_OVERFLOW) (void)0;'
 		mut win_test $W "inject: a target for another process" '	if (!dhw_target_zero(&b.target)) return DH_E_UNSUPPORTED; // another process'"'"'s window: W8
 ' ''
-		mut win_test $W "events: a FRAME changes the clamp" 'if (j->frame) dhq_frame(&w->evq, j->fw, j->fh);' 'if (j->frame) (void)0;'
+		mut win_test $W "events: a FRAME changes the clamp" 'if (dhq_frame_set(&w->evq, j->fw, j->fh, j->scale, j->fw, j->fh, resize_unread(w), now_ns()) == DHQ_OVERFLOW)' 'if (resize_unread(w) > 1)'
+		mut win_test $W "frame: the size and scale asked for" '	if (!w->have_resize) return 0;
+' ''
+		mut win_test $W "frame: a hostile tail counts as unread" 'if (dh_ring_avail(&w->ring, &n) != DH_OK) return 1;' '(void)dh_ring_avail(&w->ring, &n);'
+		mut win_test $W "frame: a RESIZE that is still unread" 'return (int32_t)(w->ring.seen - w->last_resize) <= 0;' 'return (int32_t)(w->ring.seen - w->last_resize) < 0;'
+		mut win_test $W "frame: once the guest has read it" 'w->last_resize = at; w->have_resize = 1;' 'w->last_resize = at + 1; w->have_resize = 1;'
+		mut win_test $W "frame: a RESIZE that is still unread" 'done && ev->type == DH_EV_RESIZE' 'done && 0'
 		mut win_test $W "screen: the fixed offscreen screen" '1440, 900, 100, 60000,' '1440, 900, 100, 60,'
 		mut win_test $W "present: a present with notify gets its present-done" 'if (f.notify && dhq_done' 'if (0 && f.notify && dhq_done'
-		mut win_test $W "present: a frame with a size past the maximum" '(%u so far)\n", w->conn_id, w->handle, w->bad_frames);
-		return;' '(%u so far)\n", w->conn_id, w->handle, w->bad_frames);'
+		mut win_test $W "present: a frame with a size past the maximum" '		return;
+	case DHW_TAKEN: break;' '		f = (dhw_frame){ .count = 7, .notify = 1 }; // the bad frame is reported done
+	case DHW_TAKEN: break;'
 		mut win_test $W "events: an event rings the guest's doorbell" 'if (n > 0) dh_bell_ring(w->guest_bell);' '(void)n;'
 		mut win_test $W "queue: a second one on the connection" '.has_queue = queue_exists(q->conn_id)' '.has_queue = queue_exists(q->conn_id) & 0'
 		mut win_life $W "stream: 20,000 events" '	dh_bell_wait(w->bell.rx, 0); // take the message first. Whatever it says, look again: DH_OK only means something came
@@ -296,13 +304,13 @@ typedef struct { dh_win'
 		muttsan draw_test dh_draw.c "a draw copies without the region lock" '		if (!lock_region(d)) {' '		if (!lock_region(d) && 0) {'
 		;;
 	wdraw)
-		XSRC=(dh_window.c dh_region.c mock_core.c dh_window_draw.c dh_draw.c)
+		XSRC=(dh_window.c dh_region.c region_wrap.c mock_core.c dh_window_draw.c dh_draw.c)
 		section wdraw win_draw 9
 		W=dh_window_draw.c
 		mut win_draw $W "draw: released with no doorbell, the retry draws the frame" '		*retry_ms = x->backoff_ms;
 		return DHW_DRAW_RETRY;' '		return DHW_DRAW_DONE;'
-		mut win_draw $W "draw: a present with a rect changes only the rect" '	dhd_contents_set(x->d, s);' '	(void)x;'
-		mut win_draw $W "draw: a frame is drawn at its size" 'dhd_draw(x->d, f, &r);' 'dhd_draw(x->d, f ? NULL : NULL, &r);'
+		mut win_draw $W "draw: a present with a rect changes only the rect" 'atomic_store(&last_crc, r.crc);' 'atomic_store(&last_crc, r.crc ^ 1);'
+		mut win_draw $W "draw: a frame is drawn at its size" 'atomic_store(&last_w, r.w); atomic_store(&last_h, r.h);' 'atomic_store(&last_w, r.h); atomic_store(&last_h, r.w);'
 		mutasan win_draw dh_window.c "a retry timer without a reference (use after free)" 'if (go) { w->retry_armed = 1; hold(w); }' 'if (go) { w->retry_armed = 1; }' '	pump(w);
 	put(w);
 }

@@ -147,7 +147,11 @@ static void test_present(void) {
 	// A size the guest may not write: the box is taken, no report, the provider goes on.
 	w.reg->lock = DHW_LOCK_GUEST; w.reg->w = 9999; w.reg->h = 10; w.reg->scale_pct = 100; w.reg->present_count = 7; w.reg->notify = 1; w.reg->x1 = 5; w.reg->y1 = 5; w.reg->lock = DHW_LOCK_FREE;
 	dh_bell_ring(w.pbell);
-	present(&w, 16, 16, 1); seen = 0; end = now_ms() + 30000; int bad_done = 0;
+	wait_until(bell_empty, &w.pbell, 10000); // the handler took the message, and what it does runs to its end before the next job
+	inject(&w, ev(DH_EV_KEY_DOWN, 90, 0, 1)); // the marker
+	int bad_done = 0, marked = 0; end = now_ms() + 30000;
+	while (!marked && now_ms() < end) { int m = read_events(&w, out, 16, 200); bad_done |= reads_done(out, m, 7); for (int i = 0; i < m; i++) marked |= out[i].type == DH_EV_KEY_DOWN && out[i].code == 90; }
+	present(&w, 16, 16, 1); seen = 0; end = now_ms() + 30000;
 	while (!seen && now_ms() < end) { int m = read_events(&w, out, 16, 200); seen = reads_done(out, m, 8); bad_done |= reads_done(out, m, 7); }
 	CHECK("present: a frame with a size past the maximum is skipped, the next one is done", seen && !bad_done);
 	// Junk in the doorbell: any message ends the wait and is destroyed unread.
@@ -191,8 +195,39 @@ static void test_hostile_ring(void) {
 	CHECK("no rule of dh_channel.h was broken", mc_violations() == 0);
 }
 
+static int head_ge(void *a) { G *g = a; return __atomic_load_n(&g->reg->head, __ATOMIC_ACQUIRE) >= 1; }
+static int head_ge3(void *a) { G *g = a; return __atomic_load_n(&g->reg->head, __ATOMIC_ACQUIRE) >= 3; }
+static int32_t set_frame_s(G *g, uint32_t w, uint32_t h, uint32_t scale) { dhw_set_body b = { g->handle, DH_WSET_FRAME, 0, 0, w, h, scale, 0, { 0 } }; return ctl(g, DH_MSG_WIN_SET, &b, sizeof b); }
+// SET FRAME and the RESIZE that may follow it (dhq_frame_set), with ring_unread computed from the ring.
+static void test_frame_set(void) {
+	G w; dh_event out[4]; int n;
+	gopen(&w, 1, FOFF, 0, wb(800, 600, 1024, 768));
+	set_frame_s(&w, 400, 300, 100); inject(&w, ev(DH_EV_KEY_DOWN, 65, 0, 1)); n = read_events(&w, out, 1, 30000);
+	CHECK("frame: the size and scale asked for, with nothing unread, ask for no RESIZE", n == 1 && out[0].type == DH_EV_KEY_DOWN);
+	set_frame_s(&w, 400, 300, 150); n = read_events(&w, out, 1, 30000);
+	CHECK("frame: a scale other than the told one queues a RESIZE with the told scale", n == 1 && out[0].type == DH_EV_RESIZE && out[0].x == 400 && out[0].y == 300 && out[0].code == 100);
+	gclose(&w, 1);
+	gopen(&w, 1, FOFF, 0, wb(800, 600, 1024, 768));
+	inject(&w, ev(DH_EV_RESIZE, 640, 480, 100)); wait_until(head_ge, &w, 30000); // in the ring, and the guest has not read it
+	set_frame_s(&w, 640, 480, 100); inject(&w, ev(DH_EV_KEY_DOWN, 67, 0, 1)); // the jobs run in order: the key is the marker
+	wait_until(head_ge3, &w, 30000); n = read_events(&w, out, 3, 30000);
+	CHECK("frame: a RESIZE that is still unread in the ring queues another", n == 3 && out[0].type == DH_EV_RESIZE && out[1].type == DH_EV_RESIZE && out[1].x == 640 && out[2].type == DH_EV_KEY_DOWN);
+	n = read_events(&w, out, 3, 30000); // the guest drains the ring
+	gclose(&w, 1);
+	gopen(&w, 1, FOFF, 0, wb(800, 600, 1024, 768));
+	inject(&w, ev(DH_EV_RESIZE, 640, 480, 100)); n = read_events(&w, out, 1, 30000); // the RESIZE is the newest event, and the guest has read up to it
+	set_frame_s(&w, 640, 480, 100); inject(&w, ev(DH_EV_KEY_DOWN, 66, 0, 1)); n += read_events(&w, out + 1, 1, 30000);
+	CHECK("frame: once the guest has read it, none", n == 2 && out[0].type == DH_EV_RESIZE && out[1].type == DH_EV_KEY_DOWN);
+	int d0 = mc_disconnects();
+	w.reg->tail = 0x7fff0000u; // a tail that breaks the ring's rules counts as unread
+	set_frame_s(&w, 640, 480, 100);
+	uint64_t end = now_ms() + 30000; while (mc_disconnects() == d0 && now_ms() < end) usleep(500);
+	CHECK("frame: a hostile tail counts as unread, so a RESIZE is queued and the flush ends the connection", mc_disconnects() == d0 + 1);
+	gclose(&w, 1);
+}
+
 int main(void) {
 	{ G g; gopen(&g, 1, FOFF, 0, wb(8, 8, 8, 8)); inject(&g, ev(DH_EV_KEY_DOWN, 0, 0, 0)); gclose(&g, 1); } // the first window makes libdispatch's own ports
-	test_open(); test_create_refusals(); test_queue(); test_control(); test_events(); test_present(); test_hostile_ring();
+	test_open(); test_create_refusals(); test_queue(); test_control(); test_events(); test_frame_set(); test_present(); test_hostile_ring();
 	return fails ? 1 : 0;
 }

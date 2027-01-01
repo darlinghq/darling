@@ -38,7 +38,8 @@ typedef struct dh_win {
 	atomic_int dead;  // the connection was ended (or is being): no more work
 	// q only from here on
 	dh_ring ring;
-	uint32_t backoff_ms, last_count, bad_frames;
+	uint32_t backoff_ms, last_count, bad_frames, last_resize; // last_resize: ring index of the newest RESIZE pushed, valid if have_resize
+	int have_resize;
 	int draw_pending, draw_due; // a draw asked to be retried; its timer has fired
 	dhq evq;
 } dh_win;
@@ -97,8 +98,9 @@ static void win_disconnect(dh_win *w, int32_t code, const char *why) {
 }
 
 static int push_one(void *ctx, const dh_event *ev) {
-	dh_win *w = ctx; uint32_t done = 0;
+	dh_win *w = ctx; uint32_t done = 0, at = w->ring.own;
 	int32_t r = dh_ring_push(&w->ring, ev, 1, &done);
+	if (r >= 0 && done && ev->type == DH_EV_RESIZE) { w->last_resize = at; w->have_resize = 1; }
 	return r < 0 ? (int)r : (int)done;
 }
 
@@ -176,15 +178,23 @@ static void on_retry(void *p) {
 	put(w);
 }
 
-typedef struct { dh_win *w; int frame; dh_event ev; uint32_t fw, fh; } job;
+typedef struct { dh_win *w; int frame; dh_event ev; uint32_t fw, fh, scale; } job; // frame: the SET FRAME's size and scale
+// A RESIZE that was pushed and lies at or after the guest's tail is unread. A tail that breaks the ring's rules counts as unread.
+static int resize_unread(dh_win *w) {
+	uint32_t n;
+	if (!w->have_resize) return 0;
+	if (dh_ring_avail(&w->ring, &n) != DH_OK) return 1;
+	return (int32_t)(w->ring.seen - w->last_resize) <= 0;
+}
 static void job_run(void *p) {
 	job *j = p; dh_win *w = j->w; int closing;
 	os_unfair_lock_lock(&w->lock);
 	w->pending--; closing = w->closing;
 	os_unfair_lock_unlock(&w->lock);
 	if (!closing && !atomic_load(&w->dead)) {
-		if (j->frame) dhq_frame(&w->evq, j->fw, j->fh);
-		else if (dhq_push(&w->evq, &j->ev) == DHQ_OVERFLOW) win_disconnect(w, DHW_DISC_QUEUE_OVERFLOW, "event queue overflow");
+		if (j->frame) { // offscreen the applied size and scale are the ones asked for
+			if (dhq_frame_set(&w->evq, j->fw, j->fh, j->scale, j->fw, j->fh, resize_unread(w), now_ns()) == DHQ_OVERFLOW) win_disconnect(w, DHW_DISC_QUEUE_OVERFLOW, "event queue overflow");
+		} else if (dhq_push(&w->evq, &j->ev) == DHQ_OVERFLOW) win_disconnect(w, DHW_DISC_QUEUE_OVERFLOW, "event queue overflow");
 		pump(w);
 	}
 	free(j); put(w);
@@ -267,7 +277,7 @@ static int32_t win_control(dh_chan *ch, void *state, const dh_req *q, dh_rsp *r)
 		memcpy(&b, q->body, sizeof b);
 		if ((st = dhw_check_set(&b, &c))) return st;
 		if (b.what != DH_WSET_FRAME) return DH_OK; // title, show and hide have nothing to show offscreen
-		return submit(w, &(job){ .frame = 1, .fw = b.w, .fh = b.h });
+		return submit(w, &(job){ .frame = 1, .fw = b.w, .fh = b.h, .scale = b.scale_pct });
 	}
 	case DH_MSG_WIN_SCREEN: {
 		dhw_screen_body b;
