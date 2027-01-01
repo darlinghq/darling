@@ -233,9 +233,10 @@ static void t_late(void)
 	expect("late reply from a worker thread", ctl(a.conn, h, TK_LATE, 20000), DH_OK); expect("late reply: the extra word", B.crep.body.value, 4711);
 	expect("a second dh_take_reply gives nothing, the return value is ignored", ctl(a.conn, h, TK_TAKE_TWICE, 0), DH_OK); expect("the second right", B.crep.body.value, 0);
 	expect("late reply of the wrong size: only the kernel's notice", ctl(a.conn, h, TK_LATE_BAD, 0), NOTICE);
+	int c0 = stat1("controls"); // before both requests: they may run at any time
 	memset(&B, 0, sizeof B); B.ctl.body.handle = h; B.ctl.body.op = TK_LATE; post(a.conn, TK_BASE + TK_CTL, sizeof(tk_ctl), 0, 0); // no reply right
-	memset(&B, 0, sizeof B); B.ctl.body.handle = h; int c0 = stat1("controls"); post(a.conn, TK_BASE + TK_CTL, sizeof(tk_ctl), 0, 0);
-	expect("control without a reply right: runs, and the channel lives on", wait_stat("controls", c0 + 1) == c0 + 1 && ctl(a.conn, h, TK_ECHO, 0) == 0, 1);
+	memset(&B, 0, sizeof B); B.ctl.body.handle = h; post(a.conn, TK_BASE + TK_CTL, sizeof(tk_ctl), 0, 0);
+	expect("control without a reply right: runs, and the channel lives on", wait_stat("controls", c0 + 2) == c0 + 2 && ctl(a.conn, h, TK_ECHO, 0) == 0, 1);
 	for (int i = 0; i < rounds; i++) { set_req(R1, R2); B.ports.body.handle = h; B.ports.body.bad = TK_TAKE; B.ports.body.status = DH_E_FAULT; post(a.conn, TK_BASE + TK_PORTS, sizeof(tk_ports), 1, 0); }
 	for (int i = 0; i < rounds; i++) { set_req(R1, R2); B.ports.body.handle = h; post(a.conn, TK_BASE + TK_PORTS, sizeof(tk_ports), 1, 0); }
 	expect("a reply with rights but no reply right: the channel lives on", ctl(a.conn, h, TK_ECHO, 0), 0); // its rights must be dropped: the baseline below
