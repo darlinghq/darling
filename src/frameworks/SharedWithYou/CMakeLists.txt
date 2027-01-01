@@ -38,6 +38,8 @@ add_framework(SharedWithYou
 		UniformTypeIdentifiers
 )
 target_include_directories(SharedWithYou PRIVATE include)
+# __isPlatformVersionAtLeast, for @available
+target_link_libraries(SharedWithYou PRIVATE clang_rt_osx)
 target_compile_options(SharedWithYou PRIVATE -fobjc-arc)
 
 # The Swift API is part of the framework, as on macOS. It takes SwiftUI views.

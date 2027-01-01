@@ -166,9 +166,11 @@ function(_darling_swift_depfile depfile target)
 	if (NOT CMAKE_GENERATOR MATCHES "Ninja" AND CMAKE_VERSION VERSION_LESS 3.20)
 		return()
 	endif()
-	list(JOIN ARGN "|" inputs)
+	# In a file: SwiftUI has over a thousand dependency files, and Linux on x86-64 allows 128 KiB for one argument.
+	list(JOIN ARGN "\n" inputs)
+	_darling_swift_write_if_different("${depfile}.inputs" "${inputs}")
 	set(_darling_swift_depfile_command
-		COMMAND "${CMAKE_COMMAND}" "-DDEPFILE=${depfile}" "-DTARGET=${target}" "-DINPUTS=${inputs}"
+		COMMAND "${CMAKE_COMMAND}" "-DDEPFILE=${depfile}" "-DTARGET=${target}" "-DINPUTS_FILE=${depfile}.inputs"
 			"-DIGNORE_DIR=${DARLING_SWIFT_MODULE_CACHE}" -P "${_DARLING_SWIFT_DEPFILE_SCRIPT}"
 		PARENT_SCOPE)
 	set(_darling_swift_depfile_args DEPFILE "${depfile}" PARENT_SCOPE)

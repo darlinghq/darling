@@ -3,19 +3,20 @@
 
 #import "AKInternal.h"
 
-// Classes, order, hidden state, tool tips, labels and tags were recorded on macOS 26.7.3. Frames and titles were
-// recorded too ({{0,0},{0,0}} and "Button"), and are deliberately different here, because there are no images. What a
-// click does was not recorded: GUESS.
+// Classes, order, hidden state and tags were recorded on macOS 26.7.3, and which controls have a tool tip and a label.
+// All texts are Darling's own wording. Frames were recorded too ({{0,0},{0,0}}), and are deliberately different here,
+// because there are no images. What a click does was not recorded: GUESS.
 
 // Highlight has a segmented control instead of buttons.
 static const NSUInteger kHighlightType = 12;
 static const NSInteger kHighlightTag = 764050;
+static NSString *const kHighlightLabel = @"Mark the selected words";
 static const CGFloat kHeight = 24, kArrowWidth = 10;
 
 typedef struct {
 	NSUInteger type;
 	NSString *tip;         // also the accessibility label
-	NSString *title;       // ours
+	NSString *title;
 	NSInteger tag;
 	BOOL dropDown;         // the drop down arrow is shown
 	BOOL hidden;           // the whole view is
@@ -24,24 +25,24 @@ typedef struct {
 } AKButton;
 
 static const AKButton kButtons[] = {
-	{ 0, @"Sketch", @"Sketch", 764015 },
-	{ 1, @"Draw", @"Draw", 764016 },
-	{ 2, @"Shapes", @"Shapes", -1, YES },
-	{ 3, @"Sign", @"Sign", -1, YES },
-	{ 4, @"Text", @"Text", 764014 },
-	{ 5, @"Text Style", @"Aa", -1, YES },
-	{ 6, @"Shape Style", @"Style", -1, YES },
-	{ 7, @"Border Color", @"Border", 765101, YES, NO, YES },
-	{ 8, @"Fill Color", @"Fill", 765102, YES, NO, YES },
-	{ 13, @"Draw", @"Draw", 764017 },
-	{ 15, @"Note", @"Note", 764060, NO, NO, NO, YES },
-	{ 16, @"Highlight Selection", @"Mark", 764050 },
-	{ 17, @"Rotate Left", @"Left", 764061 },
-	{ 18, @"Rotate Right", @"Right", 764062 },
-	{ 19, @"Rotate Left", @"Left", 764063 },
-	{ 20, @"Crop", @"Crop", 764064 },
-	{ 21, @"Image Description", @"Describe", 764066, NO, YES },
-	{ 22, @"Form Fill", @"Form", 764066 },
+	{ 0, @"Draw a shape by hand", @"Free", 764015 },
+	{ 1, @"Draw a line by hand", @"Freehand", 764016 },
+	{ 2, @"Add a figure", @"Figure", -1, YES },
+	{ 3, @"Add your signature", @"By hand", -1, YES },
+	{ 4, @"Add a text box", @"Abc", 764014 },
+	{ 5, @"Change how the text looks", @"Aa", -1, YES },
+	{ 6, @"Change how the line looks", @"Stroke", -1, YES },
+	{ 7, @"Color of the edge", @"Edge", 765101, YES, NO, YES },
+	{ 8, @"Color of the inside", @"Inside", 765102, YES, NO, YES },
+	{ 13, @"Write with a pen", @"Pen", 764017 },
+	{ 15, @"Add a comment", @"Memo", 764060, NO, NO, NO, YES },
+	{ 16, @"Mark the selected words", @"Mark", 764050 },
+	{ 17, @"Turn to the left", @"Left", 764061 },
+	{ 18, @"Turn to the right", @"Right", 764062 },
+	{ 19, @"Turn to the left", @"Left", 764063 },
+	{ 20, @"Keep only the selected area", @"Trim", 764064 },
+	{ 21, @"Describe the picture", @"Describe", 764066, NO, YES },
+	{ 22, @"Fill in the form", @"Fill in", 764066 },
 	{ 23, nil, @"More", -1, NO, YES },
 };
 
@@ -89,7 +90,7 @@ static NSView *highlightView(void)
 	NSView *view = [[[NSView alloc] initWithFrame:NSMakeRect(0, 0, width, kHeight)] autorelease];
 	NSSegmentedControl *control = [[[NSSegmentedControl alloc] initWithFrame:[view bounds]] autorelease];
 	NSMenu *menu = [[[NSMenu alloc] initWithTitle:@""] autorelease];
-	NSMenuItem *item = [menu addItemWithTitle:@"Highlight Selection" action:@selector(toolClicked:) keyEquivalent:@""];
+	NSMenuItem *item = [menu addItemWithTitle:kHighlightLabel action:@selector(toolClicked:) keyEquivalent:@""];
 	[item setTarget:toolbarTarget()];
 	[item setTag:kHighlightTag];
 
@@ -100,7 +101,7 @@ static NSView *highlightView(void)
 	[control setLabel:@"H" forSegment:0];
 	[control setLabel:@"v" forSegment:1];
 	[control setMenu:menu forSegment:1];
-	connect(control, kHighlightTag, @"Highlight Selection");
+	connect(control, kHighlightTag, kHighlightLabel);
 	// Recorded: the control has one plain view in it. Its purpose is unknown; empty, it takes no clicks.
 	[control addSubview:[[[NSView alloc] initWithFrame:NSZeroRect] autorelease]];
 	[view addSubview:control];
@@ -117,7 +118,7 @@ static NSView *buttonView(const AKButton *spec)
 	// A first button without target or action lies under the one that works. Its job is unknown.
 	// GUESS: it is transparent.
 	NSButton *under = [[[NSButton alloc] initWithFrame:mainFrame] autorelease];
-	[under setTitle:@"Button"];
+	[under setTitle:@""];
 	[under setTransparent:YES];
 	[under setTag:-1];
 	[under setAccessibilityLabel:@""];
@@ -144,7 +145,7 @@ static NSView *buttonView(const AKButton *spec)
 
 	NSImageView *arrow = [[[NSImageView alloc] initWithFrame:NSMakeRect(width, 0, kArrowWidth, kHeight)] autorelease];
 	[arrow setHidden:!spec->dropDown];
-	[arrow setAccessibilityLabel:@"drop down"];
+	[arrow setAccessibilityLabel:@"More choices"];
 	[view addSubview:arrow];
 	return view;
 }

@@ -5,7 +5,9 @@
 // (CFURL Reference, CFURLCopyAbsoluteURL; Launch Services Reference, LSOpenCFURLRef and LSOpenFromURLSpec).
 //
 // The test is its own application: it copies its executable into a bundle. The copy writes every Apple event it
-// receives into the file "report" next to the bundle.
+// receives into the file "report" next to the bundle. The bundle identifier and the document type are those of this
+// run alone: other runs, such as the other architecture's, share the Launch Services database, and would be given the
+// documents or be taken for the running application.
 // Compile on the host with darling-guest-testing/scripts/guest-cc.sh -o t launchservices-open-relative-path.m
 //   -framework Foundation -framework AppKit -framework CoreServices
 #import <AppKit/AppKit.h>
@@ -155,11 +157,15 @@ int main(int argc, char **argv)
 
 		[files createDirectoryAtPath: macos withIntermediateDirectories: YES attributes: nil error: NULL];
 		[files copyItemAtPath: @(self) toPath: [macos stringByAppendingPathComponent: @"Test"] error: NULL];
-		[@{ @"CFBundleExecutable": @"Test", @"CFBundleIdentifier": @"org.example.lsrelative.test",
+		NSString *extension = [NSString stringWithFormat: @"lsreltest%d", (int) getpid()];
+		NSString *identifier = [NSString stringWithFormat: @"org.example.lsrelative.test%d", (int) getpid()];
+		[@{ @"CFBundleExecutable": @"Test", @"CFBundleIdentifier": identifier,
 			@"CFBundlePackageType": @"APPL",
-			@"CFBundleDocumentTypes": @[ @{ @"CFBundleTypeExtensions": @[ @"lsreltest" ], @"CFBundleTypeRole": @"Viewer" } ] }
+			@"CFBundleDocumentTypes": @[ @{ @"CFBundleTypeExtensions": @[ extension ], @"CFBundleTypeRole": @"Viewer" } ] }
 			writeToFile: [app stringByAppendingPathComponent: @"Contents/Info.plist"] atomically: YES];
-		NSArray *names = @[ @"plain.lsreltest", @"two words žluťoučký.lsreltest", @"third.lsreltest", @"fourth.lsreltest" ];
+		NSMutableArray *names = [NSMutableArray array];
+		for (NSString *base in @[ @"plain", @"two words žluťoučký", @"third", @"fourth" ])
+			[names addObject: [base stringByAppendingPathExtension: extension]];
 		for (NSString *name in names)
 			[@"x" writeToFile: [dir stringByAppendingPathComponent: name] atomically: YES encoding: NSUTF8StringEncoding error: NULL];
 		snprintf(report, sizeof(report), "%s/report", resolved);
@@ -192,7 +198,7 @@ int main(int argc, char **argv)
 
 		NSURL *base = [NSURL fileURLWithPath: dir isDirectory: YES];
 		NSURL *relativeApp = [NSURL URLWithString: @"Test%20App.app/" relativeToURL: base];
-		NSURL *relativeDocument = [NSURL URLWithString: @"fourth.lsreltest" relativeToURL: base];
+		NSURL *relativeDocument = [NSURL URLWithString: names[3] relativeToURL: base];
 		NSString *fourth = line_for([dir stringByAppendingPathComponent: names[3]], NO);
 		CHECK(chdir("/") == 0, "leave the folder");
 

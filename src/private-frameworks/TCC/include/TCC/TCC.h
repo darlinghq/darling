@@ -51,6 +51,12 @@
 #import <TCC/OS_tcc_service.h>
 
 
+typedef enum {
+    kTCCAccessPreflightGranted,
+    kTCCAccessPreflightDenied,
+    kTCCAccessPreflightUnknown,
+} TCCAccessPreflightResult;
+
 void *TCCAccessCheckAuditToken(void);
 void *TCCAccessCopyBundleIdentifiersDisabledForService(void);
 void *TCCAccessCopyBundleIdentifiersForService(void);
@@ -62,9 +68,9 @@ void *TCCAccessDeclarePolicy(void);
 void *TCCAccessGetOverride(void);
 void *TCCAccessGetOverrides(void);
 void *TCCAccessOverride(void);
-void *TCCAccessPreflight(void);
+TCCAccessPreflightResult TCCAccessPreflight(CFStringRef service, CFDictionaryRef options);
 void *TCCAccessPreflightWithAuditToken(void);
-void *TCCAccessRequest(void);
+void TCCAccessRequest(CFStringRef service, CFDictionaryRef options, void (^callback)(Boolean granted));
 void *TCCAccessRequestIndirect(void);
 void *TCCAccessRequestIndirectWithOptions(void);
 void *TCCAccessReset(void);

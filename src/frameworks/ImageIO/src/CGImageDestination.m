@@ -1,4 +1,6 @@
 #import <ImageIO/CGImageDestination.h>
+#import <ImageIO/CGImageProperties.h>
+#import <ImageIO/CGImageSource.h>
 #import <Onyx2D/O2ImageDestination.h>
 #import <Onyx2D/O2ImageSource.h>
 #import <Onyx2D/O2BitmapContext.h>
@@ -70,6 +72,11 @@ const CFStringRef kCGImageDestinationEncodeToISOGainmap = CFSTR("kCGImageDestina
 const CFStringRef kCGImageDestinationMergeMetadata = CFSTR("kCGImageDestinationMergeMetadata");
 const CFStringRef kCGImageDestinationMetadata = CFSTR("kCGImageDestinationMetadata");
 const CFStringRef kCGImageMetadataShouldExcludeGPS = CFSTR("kCGImageMetadataShouldExcludeGPS");
+
+// Imported by Preview; read on macOS 26 the same way, and not acted on either.
+// Test: tests/src/imageio_property_names.c
+const CFStringRef kCGImageCopyFileSetOrientation = CFSTR("kCGImageCopyFileSetOrientation");
+const CFStringRef kCGImageDestinationICCProfile = CFSTR("kCGImageDestinationICCProfile");
 
 // The limit the properties hold under kCGImageDestinationImageMaxPixelSize: a number of at least 1 (truncated) and below
 // 2^31, else 0 (no limit).
@@ -154,14 +161,42 @@ void CGImageDestinationAddImage(CGImageDestinationRef self,CGImageRef image,CFDi
    O2ImageDestinationAddImage((O2ImageDestinationRef)self,(O2ImageRef)image,properties);
 }
 
+// One key of the given properties over those of the source: kCFNull removes it (the documentation of
+// CGImageDestinationAddImageFromSource), a dictionary over a dictionary is merged the same way, anything else replaces.
+static void mergeProperty(const void *key, const void *value, void *context) {
+   CFMutableDictionaryRef result=(CFMutableDictionaryRef)context;
+   CFTypeRef old=CFDictionaryGetValue(result,key);
+   if (value==kCFNull) {
+      CFDictionaryRemoveValue(result,key);
+   } else if (old!=NULL && CFGetTypeID(old)==CFDictionaryGetTypeID() && CFGetTypeID(value)==CFDictionaryGetTypeID()) {
+      CFMutableDictionaryRef merged=CFDictionaryCreateMutableCopy(NULL,0,(CFDictionaryRef)old);
+      CFDictionaryApplyFunction((CFDictionaryRef)value,mergeProperty,merged);
+      CFDictionarySetValue(result,key,merged);
+      CFRelease(merged);
+   } else {
+      CFDictionarySetValue(result,key,value);
+   }
+}
+
+// The image keeps the properties it has in its source, changed by those given.
 void CGImageDestinationAddImageFromSource(CGImageDestinationRef self,CGImageSourceRef imageSource,size_t index,CFDictionaryRef properties) {
+   CFDictionaryRef original=imageSource!=NULL?CGImageSourceCopyPropertiesAtIndex(imageSource,index,NULL):NULL;
+   CFMutableDictionaryRef merged=original!=NULL?CFDictionaryCreateMutableCopy(NULL,0,original):
+      CFDictionaryCreateMutable(NULL,0,&kCFTypeDictionaryKeyCallBacks,&kCFTypeDictionaryValueCallBacks);
+   if (original!=NULL) {
+      CFRelease(original);
+   }
+   if (properties!=NULL) {
+      CFDictionaryApplyFunction(properties,mergeProperty,merged);
+   }
    if (maxPixelSizeLimit(properties)!=0) {
       O2ImageRef image=O2ImageSourceCreateImageAtIndex((O2ImageSourceRef)imageSource,index,NULL);
-      CGImageDestinationAddImage(self,(CGImageRef)image,properties);
+      CGImageDestinationAddImage(self,(CGImageRef)image,merged);
       O2ImageRelease(image);
-      return;
+   } else {
+      O2ImageDestinationAddImageFromSource((O2ImageDestinationRef)self,(O2ImageSourceRef)imageSource,index,merged);
    }
-   O2ImageDestinationAddImageFromSource((O2ImageDestinationRef)self,(O2ImageSourceRef)imageSource,index,properties);
+   CFRelease(merged);
 }
 
 
@@ -170,6 +205,37 @@ bool CGImageDestinationFinalize(CGImageDestinationRef self) {
       return false;
    }
    return O2ImageDestinationFinalize((O2ImageDestinationRef)self);
+}
+
+static void setError(CFErrorRef *error, CFStringRef domain, CFIndex code, CFStringRef description) {
+   if (error != NULL) {
+      const void *key = kCFErrorDescriptionKey, *value = description;
+      *error = CFErrorCreateWithUserInfoKeysAndValues(NULL, domain, code, &key, &value, 1);
+   }
+}
+
+// Copies the file as it is. The options can change its metadata, which nothing here can write, so a call with one of them
+// fails instead of, say, leaving the GPS position in. As on macOS 26 options without any of them are a bad argument, and
+// after a copy Finalize returns false. Not as there: a copy after an image was added, or a second copy, fails, and a bad
+// value of a known key (orientation 9) is an unsupported format like a good one.
+// Test: tests/src/imageio_copy_image_source.c
+bool CGImageDestinationCopyImageSource(CGImageDestinationRef self, CGImageSourceRef source, CFDictionaryRef options, CFErrorRef *error) {
+   if (options != NULL) {
+      const CFStringRef keys[] = { kCGImageDestinationMetadata, kCGImageDestinationMergeMetadata, kCGImageMetadataShouldExcludeXMP,
+                                   kCGImageMetadataShouldExcludeGPS, kCGImageDestinationDateTime, kCGImageDestinationOrientation };
+      bool known = false;
+      for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+         known = known || CFDictionaryContainsKey(options, keys[i]);
+      }
+      setError(error, kCFErrorDomainCGImageMetadata, known ? kCGImageMetadataErrorUnsupportedFormat : kCGImageMetadataErrorBadArgument,
+               known ? CFSTR("Changing the metadata of an image file is not supported.") : CFSTR("The options hold no key this function knows."));
+      return false;
+   }
+   if (!O2ImageDestinationCopyImageSource((O2ImageDestinationRef)self, (O2ImageSourceRef)source)) {
+      setError(error, kCFErrorDomainOSStatus, -50 /* paramErr */, CFSTR("The image file could not be copied to this destination."));
+      return false;
+   }
+   return true;
 }
 
 // The CGImageMetadata functions below are limited: tags are kept in a plain

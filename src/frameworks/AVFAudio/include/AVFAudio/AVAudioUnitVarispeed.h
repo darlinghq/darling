@@ -19,6 +19,12 @@
 
 #import <AVFAudio/AVAudioUnitTimeEffect.h>
 
+NS_ASSUME_NONNULL_BEGIN
+
 @interface AVAudioUnitVarispeed : AVAudioUnitTimeEffect
 
+@property (nonatomic) float rate;
+
 @end
+
+NS_ASSUME_NONNULL_END

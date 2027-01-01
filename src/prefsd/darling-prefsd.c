@@ -23,12 +23,14 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 //   - org.darlinghq.platform: the platform identity (hw.model, gethostuuid(),
 //     IOPlatformExpertDevice, ...);
 //   - org.darlinghq.security: the code signing and SIP configuration, and
-//     whether arm64 pointer authentication is turned off.
+//     whether arm64 pointer authentication is turned off;
+//   - org.darlinghq.translation: whether darlingserver has shared caches
+//     translated ahead of time.
 //
 // `darling-prefsd --push-once` is run by launchctl during the system bootstrap,
-// before any launchd job is loaded, and exits once both domains are pushed.
+// before any launchd job is loaded, and exits once all domains are pushed.
 // The org.darlinghq.prefsd launchd job runs it without arguments when it is
-// loaded and whenever one of the two files changes (WatchPaths); it then pushes
+// loaded and whenever one of the files changes (WatchPaths); it then pushes
 // each domain whose content differs from what darlingserver holds, and exits.
 //
 // Only root may push. The files are read only if root owns them and neither
@@ -61,6 +63,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #define PREFERENCES_DIRECTORY "/Library/Preferences"
 #define PLATFORM_DOMAIN "org.darlinghq.platform"
 #define SECURITY_DOMAIN "org.darlinghq.security"
+#define TRANSLATION_DOMAIN "org.darlinghq.translation"
 #define LOG_PATH "/var/log/darling-prefsd.log"
 
 // A run never takes longer than this: --push-once runs synchronously during
@@ -560,6 +563,26 @@ static bool config_from_domain(CFDictionaryRef domain, dserver_system_config_t* 
 }
 
 //
+// org.darlinghq.translation
+//
+
+static bool translation_from_domain(CFDictionaryRef domain, dserver_system_config_t* config, char* why, size_t whySize)
+{
+	CFTypeRef value = lookup(domain, "TranslateSharedCaches");
+	if (value != NULL)
+	{
+		if (CFGetTypeID(value) != CFBooleanGetTypeID())
+		{
+			snprintf(why, whySize, "TranslateSharedCaches must be a boolean");
+			return false;
+		}
+		config->disable_shared_cache_translation = CFBooleanGetValue((CFBooleanRef) value) ? 0 : 1;
+		config->present |= DSERVER_SYSTEM_CONFIG_HAS_DISABLE_SHARED_CACHE_TRANSLATION;
+	}
+	return true;
+}
+
+//
 // pushing
 //
 
@@ -607,6 +630,22 @@ static void read_config(dserver_system_config_t* config, char* why, size_t whySi
 		snprintf(why, whySize, PREFERENCES_DIRECTORY "/" SECURITY_DOMAIN ".plist: %s", problem);
 		config_init(config);
 	}
+	CFRelease(domain);
+}
+
+// Adds what the translation domain asks for; a problem there leaves the values
+// of the security domain alone.
+static void read_translation(dserver_system_config_t* config, char* why, size_t whySize)
+{
+	CFDictionaryRef domain;
+
+	why[0] = '\0';
+	if (load_domain(TRANSLATION_DOMAIN, &domain, why, whySize) != DOMAIN_LOADED)
+		return;
+
+	char problem[256] = "";
+	if (!translation_from_domain(domain, config, problem, sizeof(problem)))
+		snprintf(why, whySize, PREFERENCES_DIRECTORY "/" TRANSLATION_DOMAIN ".plist: %s", problem);
 	CFRelease(domain);
 }
 
@@ -816,7 +855,7 @@ static bool push_config(const dserver_system_config_t* config)
 	int error = __darling_set_system_config(config);
 	if (error == 0)
 	{
-		prefsd_log(OS_LOG_TYPE_DEFAULT, "pushed the system configuration (%d keys from " SECURITY_DOMAIN ")",
+		prefsd_log(OS_LOG_TYPE_DEFAULT, "pushed the system configuration (%d keys from " SECURITY_DOMAIN " and " TRANSLATION_DOMAIN ")",
 			__builtin_popcount(config->present));
 		return true;
 	}
@@ -829,7 +868,7 @@ static bool push_config(const dserver_system_config_t* config)
 		return false;
 	}
 
-	prefsd_log(OS_LOG_TYPE_ERROR, "darlingserver did not accept the system configuration from " SECURITY_DOMAIN ": %s", strerror(error));
+	prefsd_log(OS_LOG_TYPE_ERROR, "darlingserver did not accept the system configuration from " SECURITY_DOMAIN " and " TRANSLATION_DOMAIN ": %s", strerror(error));
 	if (error != EINVAL || config->present == 0)
 		return false;
 
@@ -894,6 +933,8 @@ static void config_normalize(const dserver_system_config_t* in, dserver_system_c
 		out->seal_images = in->seal_images;
 	if (in->present & DSERVER_SYSTEM_CONFIG_HAS_DISABLE_POINTER_AUTHENTICATION)
 		out->disable_pointer_authentication = in->disable_pointer_authentication;
+	if (in->present & DSERVER_SYSTEM_CONFIG_HAS_DISABLE_SHARED_CACHE_TRANSLATION)
+		out->disable_shared_cache_translation = in->disable_shared_cache_translation;
 	if (in->present & DSERVER_SYSTEM_CONFIG_HAS_TRUST_STORE_PATH)
 		memcpy(out->trust_store_path, in->trust_store_path, strnlen(in->trust_store_path, sizeof(in->trust_store_path) - 1));
 }
@@ -932,7 +973,8 @@ static void state_from_server(struct prefsd_state* state)
 	}
 }
 
-// Reads both domains and pushes each one whose content differs from `state`.
+// Reads the domains and pushes the identity and the configuration if they differ
+// from `state`.
 // Sets *changed when something differed. Returns false if a push failed.
 static bool push_round(struct prefsd_state* state, bool* changed)
 {
@@ -941,10 +983,12 @@ static bool push_round(struct prefsd_state* state, bool* changed)
 	char override_ios_version[64] = "";
 	char identityProblem[512];
 	char configProblem[512];
+	char translationProblem[512];
 	bool ok = true;
 
 	read_identity(&identity, override_ios_version, sizeof(override_ios_version), identityProblem, sizeof(identityProblem));
 	read_config(&config, configProblem, sizeof(configProblem));
+	read_translation(&config, translationProblem, sizeof(translationProblem));
 
 	bool identityChanged = !state->haveIdentity || memcmp(&identity, &state->identity, sizeof(identity)) != 0;
 	bool configChanged = !state->haveConfig || memcmp(&config, &state->config, sizeof(config)) != 0;
@@ -971,6 +1015,8 @@ static bool push_round(struct prefsd_state* state, bool* changed)
 	{
 		if (configProblem[0] != '\0')
 			prefsd_log(OS_LOG_TYPE_ERROR, "%s; using the default system configuration", configProblem);
+		if (translationProblem[0] != '\0')
+			prefsd_log(OS_LOG_TYPE_ERROR, "%s; using the default for translation", translationProblem);
 		ok = push_config(&config) && ok;
 		state->config = config;
 		state->haveConfig = true;
@@ -1015,7 +1061,7 @@ int main(int argc, const char** argv)
 		return push_round(&state, &changed) ? EXIT_SUCCESS : EXIT_FAILURE;
 	}
 
-	// The launchd job: started at load and whenever one of the two files
+	// The launchd job: started at load and whenever one of the files
 	// changes (WatchPaths). launchd does not start it again for a change made
 	// while it runs, so the files are read again after a push until a round
 	// finds nothing new.

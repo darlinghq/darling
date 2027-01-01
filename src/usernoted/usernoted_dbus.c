@@ -103,10 +103,10 @@ DBusConnection* _UNHostDBusConnect(const struct usernoted_dbus* api)
 		return NULL;
 	}
 
-	/* Subscribe to signals */
-	api->bus_add_match(conn, "type='signal',interface='org.freedesktop.Notifications',member='ActionInvoked'", &error);
-	api->bus_add_match(conn, "type='signal',interface='org.freedesktop.Notifications',member='NotificationClosed'", &error);
-	api->bus_add_match(conn, "type='signal',interface='org.freedesktop.portal.Notification',member='ActionInvoked'", &error);
+	/* Subscribe to signals. The bus can refuse a rule, and libdbus aborts when a set error is passed on, so none is asked for. */
+	api->bus_add_match(conn, "type='signal',interface='org.freedesktop.Notifications',member='ActionInvoked'", NULL);
+	api->bus_add_match(conn, "type='signal',interface='org.freedesktop.Notifications',member='NotificationClosed'", NULL);
+	api->bus_add_match(conn, "type='signal',interface='org.freedesktop.portal.Notification',member='ActionInvoked'", NULL);
 
 	api->error_free(&error);
 	return conn;

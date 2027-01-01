@@ -19,6 +19,7 @@
 
 #import <Contacts/CNPhoneNumber.h>
 #import <darling-stub-forwarding.h>
+#import "CNContactInternal.h"
 
 // The strings are the ones Apple's library holds, read with dlsym.
 // Test: tests/src/contacts_key_constants.m
@@ -104,10 +105,9 @@ static NSString * const kStringValueKey = @"stringValue";
 	return [_stringValue hash];
 }
 
-// The text of macOS 10.14.4 and 26.7.3; the initial country code is not kept, so it always reads (nil).
 - (NSString *)description
 {
-	return [NSString stringWithFormat:@"<%@: %p: stringValue=%@, initialCountryCode=(nil)>", [self class], self, _stringValue];
+	return CNDescribe(self, self, @[@"stringValue"]);
 }
 
 + (BOOL)supportsSecureCoding

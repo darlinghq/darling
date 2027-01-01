@@ -70,7 +70,7 @@ typedef NS_ENUM(NSInteger, UIImageSymbolColorRenderingMode) {
 UIKIT_EXTERN UIImageSymbolWeight UIImageSymbolWeightForFontWeight(CGFloat fontWeight);
 UIKIT_EXTERN CGFloat UIFontWeightForImageSymbolWeight(UIImageSymbolWeight symbolWeight);
 
-@interface UIImageConfiguration : NSObject <NSCopying>
+@interface UIImageConfiguration : NSObject <NSCopying, NSSecureCoding>
 @property (nullable, nonatomic, readonly) UITraitCollection *traitCollection;
 - (instancetype)configurationByApplyingConfiguration:(nullable UIImageConfiguration *)otherConfiguration;
 @end

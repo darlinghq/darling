@@ -1,0 +1,5 @@
+framework module Cinematic [extern_c] [system] {
+  umbrella header "Cinematic.h"
+  export *
+  module * { export * }
+}

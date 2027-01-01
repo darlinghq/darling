@@ -34,5 +34,5 @@ LD=$B/src/external/cctools-port/cctools/ld64/src/x86_64-apple-darwin20-ld
 	"$W/commoncrypto.o" $HELPERS "$ROOT/usr/lib/system/libcorecrypto.dylib" -lSystem "$("$T-gcc" -print-libgcc-file-name)"
 # the same checks on x86_64, which the ppc ones are compared with (the program does not depend on the architecture)
 ln -sf "$LD" "$W/ld"
-clang -target x86_64-apple-macos11 -isysroot "$SDK" -B "$W" -D__DARWIN_ONLY_UNIX_CONFORMANCE=1 -w \
+clang -target x86_64-apple-macos11 -isysroot "$SDK" -B "$W" -Wl,-dylib_file,"/usr/lib/system/libsystem_containermanager.dylib:$ROOT/usr/lib/system/libsystem_containermanager.dylib" -D__DARWIN_ONLY_UNIX_CONFORMANCE=1 -w \
 	-I"$S/src/external/corecrypto/include" -o "${OUT}_x86_64" "$HERE/commoncrypto.c" "$ROOT/usr/lib/system/libcorecrypto.dylib" -Wl,-syslibroot,"$ROOT"

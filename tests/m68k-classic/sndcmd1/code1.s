@@ -121,5 +121,5 @@ sound_header_flag:
 sound_data:
 	.byte 128,128,128,128,128,128,128,128
 	.even
-result_name:	.byte 15
+result_name:	.byte 14
 	.ascii "SNDCMD1.result"

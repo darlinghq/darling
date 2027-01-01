@@ -102,14 +102,6 @@ static CGFloat mainScreenHeight(void)
 	[window setStyleMask:mask];
 }
 
-- (void)performWindowDrag
-{
-	NSWindow *window = [self nativeWindow];
-	NSEvent *event = [NSApp currentEvent];
-	if (event != nil && [window respondsToSelector:@selector(performWindowDragWithEvent:)])
-		[window performWindowDragWithEvent:event];
-}
-
 @end
 
 @implementation UIMHSystem

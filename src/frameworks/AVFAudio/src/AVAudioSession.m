@@ -17,8 +17,35 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#import <AVFAudio/AVAudioApplication.h>
 #import <AVFAudio/AVAudioSession.h>
 #import "AVFAudioStub.h"
+#import "AVAudioSessionInternal.h"
+#include <stdatomic.h>
+
+// The values of these constants are those of macOS 27.3, except for the spatial experience options.
+AVAudioSessionLocation const AVAudioSessionLocationUpper = @"Upper";
+AVAudioSessionLocation const AVAudioSessionLocationLower = @"Lower";
+AVAudioSessionOrientation const AVAudioSessionOrientationLeft = @"Left";
+AVAudioSessionOrientation const AVAudioSessionOrientationRight = @"Right";
+AVAudioSessionPort const AVAudioSessionPortContinuityMicrophone = @"ContinuityMicrophone";
+AVAudioSessionCategory const AVAudioSessionCategoryAudioProcessing = @"AVAudioSessionCategoryAudioProcessing";
+AVAudioSessionMode const AVAudioSessionModeShortFormVideo = @"AVAudioSessionModeShortFormVideo";
+AVAudioSessionMode const AVAudioSessionModeDualRoute = @"AVAudioSessionModeDualRoute";
+NSNotificationName const AVAudioSessionRenderingModeChangeNotification = @"AVAudioSessionRenderingModeChangeNotification";
+NSNotificationName const AVAudioSessionRenderingCapabilitiesChangeNotification = @"AVAudioSessionRenderingCapabilitiesChangeNotification";
+NSNotificationName const AVAudioSessionMicrophoneInjectionCapabilitiesChangeNotification = @"AVAudioSessionMicrophoneInjectionCapabilitiesChangeNotification";
+NSNotificationName const AVAudioSessionOutputMuteStateChangeNotification = @"AVAudioSessionOutputMuteStateChangeNotification";
+NSString *const AVAudioSessionMuteStateKey = @"AVAudioSessionMuteStateKey";
+NSNotificationName const AVAudioSessionUserIntentToUnmuteOutputNotification = @"AVAudioSessionUserIntentToUnmuteOutputNotification";
+NSString *const AVAudioSessionInterruptionWasSuspendedKey = @"AVAudioSessionInterruptionWasSuspendedKey";
+NSString *const AVAudioSessionRenderingModeNewRenderingModeKey = @"AVAudioSessionRenderingModeNewRenderingModeKey";
+NSString *const AVAudioSessionMicrophoneInjectionIsAvailableKey = @"AVAudioSessionMicrophoneInjectionIsAvailableKey";
+NSNotificationName const AVAudioSessionAvailableInputsChangeNotification = @"AVAudioSessionAvailableInputsChangeNotification";
+// GUESS: macOS does not export these three; they follow the naming of the other constants.
+AVAudioSessionSpatialExperienceOption AVAudioSessionSpatialExperienceOptionSoundStageSize = @"AVAudioSessionSpatialExperienceOptionSoundStageSize";
+AVAudioSessionSpatialExperienceOption AVAudioSessionSpatialExperienceOptionAnchoringStrategy = @"AVAudioSessionSpatialExperienceOptionAnchoringStrategy";
+AVAudioSessionSpatialExperienceOption AVAudioSessionSpatialExperienceOptionSceneIdentifier = @"AVAudioSessionSpatialExperienceOptionSceneIdentifier";
 
 /* Categories */
 NSString *const AVAudioSessionCategoryAmbient = @"AVAudioSessionCategoryAmbient";
@@ -46,6 +73,7 @@ NSString *const AVAudioSessionRouteChangeNotification = @"AVAudioSessionRouteCha
 NSString *const AVAudioSessionMediaServicesWereLostNotification = @"AVAudioSessionMediaServicesWereLostNotification";
 NSString *const AVAudioSessionMediaServicesWereResetNotification = @"AVAudioSessionMediaServicesWereResetNotification";
 NSString *const AVAudioSessionSilenceSecondaryAudioHintNotification = @"AVAudioSessionSilenceSecondaryAudioHintNotification";
+NSString *const AVAudioSessionSpatialPlaybackCapabilitiesChangedNotification = @"AVAudioSessionSpatialPlaybackCapabilitiesChangedNotification";
 
 /* Notification userInfo Keys */
 NSString *const AVAudioSessionInterruptionTypeKey = @"AVAudioSessionInterruptionTypeKey";
@@ -54,6 +82,7 @@ NSString *const AVAudioSessionInterruptionReasonKey = @"AVAudioSessionInterrupti
 NSString *const AVAudioSessionRouteChangeReasonKey = @"AVAudioSessionRouteChangeReasonKey";
 NSString *const AVAudioSessionRouteChangePreviousRouteKey = @"AVAudioSessionRouteChangePreviousRouteKey";
 NSString *const AVAudioSessionSilenceSecondaryAudioHintTypeKey = @"AVAudioSessionSilenceSecondaryAudioHintTypeKey";
+NSString *const AVAudioSessionSpatialAudioEnabledKey = @"AVAudioSessionSpatializationEnabledKey";
 
 /* Port types */
 NSString *const AVAudioSessionPortBuiltInMic = @"MicrophoneBuiltIn";
@@ -97,10 +126,37 @@ NSString *const AVAudioSessionPolarPatternSubcardioid = @"Subcardioid";
  */
 static NSString *g_category = nil;
 static NSString *g_mode = nil;
-static BOOL g_active = NO;
+static atomic_bool g_active;
 static AVAudioSessionCategoryOptions g_categoryOptions = 0;
 static AVAudioSessionRouteSharingPolicy g_routeSharingPolicy = AVAudioSessionRouteSharingPolicyDefault;
 static BOOL g_supportsMultichannelContent = NO;
+static double g_preferredSampleRate = 44100.0;
+static NSTimeInterval g_preferredIOBufferDuration = 0.0232;
+
+static atomic_bool g_prefersNoAlertInterruptions;
+static atomic_bool g_prefersRouteDisconnectInterruption = true;
+static atomic_bool g_prefersEchoCancelledInput;
+static _Atomic(AVAudioStereoOrientation) g_preferredInputOrientation;
+
+// GUESS: unavailable host capabilities use ResourceNotAvailable.
+static BOOL sessionResult(NSError **error, AVAudioSessionErrorCode code)
+{
+    if (error)
+        *error = code == AVAudioSessionErrorCodeNone ? nil :
+            [NSError errorWithDomain: NSOSStatusErrorDomain code: code userInfo: nil];
+    return code == AVAudioSessionErrorCodeNone;
+}
+
+static const AudioObjectPropertyAddress inputGainAddress = {
+    kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyScopeInput, kAudioObjectPropertyElementMain
+};
+
+static BOOL inputGainSettable(AudioObjectID device)
+{
+    Boolean settable = 0;
+    return device != kAudioObjectUnknown &&
+        AudioObjectIsPropertySettable(device, &inputGainAddress, &settable) == noErr && settable;
+}
 
 @implementation AVAudioSession
 
@@ -128,6 +184,18 @@ static BOOL g_supportsMultichannelContent = NO;
 {
     (void)options;
     return [self setActive:active error:outError];
+}
+
+// The answers of AVAudioApplication: Darling asks no permission for audio input, the host decides what a
+// program can record.
+- (AVAudioSessionRecordPermission)recordPermission
+{
+    return AVAudioSessionRecordPermissionGranted;
+}
+
+- (void)requestRecordPermission:(void (^)(BOOL))response
+{
+    [AVAudioApplication requestRecordPermissionWithCompletionHandler:response];
 }
 
 - (BOOL)setCategory:(NSString *)category error:(NSError **)outError
@@ -195,6 +263,45 @@ static BOOL g_supportsMultichannelContent = NO;
     return 44100.0;
 }
 
+- (BOOL)setPreferredSampleRate:(double)sampleRate error:(NSError **)outError
+{
+    g_preferredSampleRate = sampleRate;
+    if (outError) *outError = nil;
+    return YES;
+}
+
+- (double)preferredSampleRate
+{
+    return g_preferredSampleRate;
+}
+
+- (NSTimeInterval)inputLatency
+{
+    return 0.0;
+}
+
+- (NSTimeInterval)outputLatency
+{
+    return 0.0;
+}
+
+- (NSTimeInterval)IOBufferDuration
+{
+    return g_preferredIOBufferDuration;
+}
+
+- (BOOL)setPreferredIOBufferDuration:(NSTimeInterval)duration error:(NSError **)outError
+{
+    g_preferredIOBufferDuration = duration;
+    if (outError) *outError = nil;
+    return YES;
+}
+
+- (NSTimeInterval)preferredIOBufferDuration
+{
+    return g_preferredIOBufferDuration;
+}
+
 - (NSInteger)inputNumberOfChannels
 {
     return 1;
@@ -236,9 +343,251 @@ static BOOL g_supportsMultichannelContent = NO;
 {
     return g_supportsMultichannelContent;
 }
+
+- (NSArray<AVAudioSessionCategory> *)availableCategories
+{
+    return @[AVAudioSessionCategoryAmbient, AVAudioSessionCategorySoloAmbient,
+        AVAudioSessionCategoryPlayback, AVAudioSessionCategoryRecord,
+        AVAudioSessionCategoryPlayAndRecord, AVAudioSessionCategoryMultiRoute,
+        AVAudioSessionCategoryAudioProcessing];
+}
+
+- (NSArray<AVAudioSessionMode> *)availableModes
+{
+    return @[AVAudioSessionModeDefault, AVAudioSessionModeVoiceChat,
+        AVAudioSessionModeGameChat, AVAudioSessionModeVideoRecording,
+        AVAudioSessionModeMeasurement, AVAudioSessionModeMoviePlayback,
+        AVAudioSessionModeVideoChat, AVAudioSessionModeSpokenAudio,
+        AVAudioSessionModeSpatialCapture, AVAudioSessionModeVoicePrompt,
+        AVAudioSessionModeShortFormVideo, AVAudioSessionModeDualRoute];
+}
+
+- (BOOL)setPrefersNoInterruptionsFromSystemAlerts:(BOOL)inValue error:(NSError **)outError
+{
+    [self willChangeValueForKey: @"prefersNoInterruptionsFromSystemAlerts"];
+    atomic_store(&g_prefersNoAlertInterruptions, inValue);
+    [self didChangeValueForKey: @"prefersNoInterruptionsFromSystemAlerts"];
+    return sessionResult(outError, AVAudioSessionErrorCodeNone);
+}
+
+- (BOOL)prefersNoInterruptionsFromSystemAlerts
+{
+    return atomic_load(&g_prefersNoAlertInterruptions);
+}
+
+- (BOOL)setPrefersInterruptionOnRouteDisconnect:(BOOL)inValue error:(NSError **)outError
+{
+    [self willChangeValueForKey: @"prefersInterruptionOnRouteDisconnect"];
+    atomic_store(&g_prefersRouteDisconnectInterruption, inValue);
+    [self didChangeValueForKey: @"prefersInterruptionOnRouteDisconnect"];
+    return sessionResult(outError, AVAudioSessionErrorCodeNone);
+}
+
+- (BOOL)prefersInterruptionOnRouteDisconnect
+{
+    return atomic_load(&g_prefersRouteDisconnectInterruption);
+}
+
+- (BOOL)setPrefersEchoCancelledInput:(BOOL)value error:(NSError **)error
+{
+    if (value && (![[self category] isEqualToString: AVAudioSessionCategoryPlayAndRecord] ||
+                  ![[self mode] isEqualToString: AVAudioSessionModeDefault]))
+        return sessionResult(error, AVAudioSessionErrorCodeIncompatibleCategory);
+    // GUESS: keep a valid preference even if the current route cannot satisfy it.
+    [self willChangeValueForKey: @"prefersEchoCancelledInput"];
+    atomic_store(&g_prefersEchoCancelledInput, value);
+    [self didChangeValueForKey: @"prefersEchoCancelledInput"];
+    return sessionResult(error, AVAudioSessionErrorCodeNone);
+}
+
+- (BOOL)prefersEchoCancelledInput
+{
+    return atomic_load(&g_prefersEchoCancelledInput);
+}
+
+- (BOOL)isEchoCancelledInputEnabled
+{
+    return NO;
+}
+
+- (BOOL)isEchoCancelledInputAvailable
+{
+    return NO;
+}
+
+- (BOOL)setOutputMuted:(BOOL)muted error:(NSError **)outError
+{
+    // The session does not control the process's output streams.
+    return sessionResult(outError, muted ? AVAudioSessionErrorCodeResourceNotAvailable : AVAudioSessionErrorCodeNone);
+}
+
+- (BOOL)isOutputMuted
+{
+    return NO;
+}
+
+- (void)activateWithOptions:(AVAudioSessionActivationOptions)options completionHandler:(void (^)(BOOL activated, NSError * _Nullable error))handler
+{
+    // Complete asynchronously on the main dispatch queue.
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NSError *error = nil;
+        BOOL activated = options == AVAudioSessionActivationOptionNone
+            ? [self setActive: YES error: &error] : sessionResult(&error, AVAudioSessionErrorCodeBadParam);
+        if (handler)
+            handler(activated, error);
+    });
+}
+
+- (BOOL)setPreferredInputOrientation:(AVAudioStereoOrientation)orientation error:(NSError **)outError
+{
+    if (orientation < AVAudioStereoOrientationNone || orientation > AVAudioStereoOrientationLandscapeLeft)
+        return sessionResult(outError, AVAudioSessionErrorCodeBadParam);
+    [self willChangeValueForKey: @"preferredInputOrientation"];
+    atomic_store(&g_preferredInputOrientation, orientation);
+    [self didChangeValueForKey: @"preferredInputOrientation"];
+    return sessionResult(outError, AVAudioSessionErrorCodeNone);
+}
+
+- (AVAudioStereoOrientation)preferredInputOrientation
+{
+    return atomic_load(&g_preferredInputOrientation);
+}
+
+- (AVAudioStereoOrientation)inputOrientation
+{
+    // The input path has no orientation-dependent stereo capture.
+    return AVAudioStereoOrientationNone;
+}
+
+// GUESS: use unity gain when a route has no readable gain control.
+- (float)inputGain
+{
+    AudioObjectID device = DarlingAudioSessionDefaultDevice(YES);
+    Float32 gain = 1.0f;
+    UInt32 size = sizeof(gain);
+    if (device != kAudioObjectUnknown &&
+        AudioObjectGetPropertyData(device, &inputGainAddress, 0, NULL, &size, &gain) == noErr)
+        return gain < 0.0f ? 0.0f : gain > 1.0f ? 1.0f : gain;
+    return 1.0f;
+}
+
+- (BOOL)isInputGainSettable
+{
+    return inputGainSettable(DarlingAudioSessionDefaultDevice(YES));
+}
+
+- (BOOL)setInputGain:(float)gain error:(NSError **)outError
+{
+    AVAudioSessionErrorCode code = AVAudioSessionErrorCodeBadParam;
+    if (gain >= 0.0f && gain <= 1.0f) {
+        AudioObjectID device = DarlingAudioSessionDefaultDevice(YES);
+        code = AVAudioSessionErrorCodeResourceNotAvailable;
+        if (inputGainSettable(device) &&
+            AudioObjectSetPropertyData(device, &inputGainAddress, 0, NULL, sizeof(gain), &gain) == noErr)
+            code = AVAudioSessionErrorCodeNone;
+    }
+    return sessionResult(outError, code);
+}
+
+// GUESS: the session does not select a rendering mode for ordinary streams.
+- (AVAudioSessionRenderingMode)renderingMode
+{
+    return AVAudioSessionRenderingModeNotApplicable;
+}
+
+- (NSArray<AVAudioChannelLayout *> *)supportedOutputChannelLayouts
+{
+    return @[];
+}
+
+- (BOOL)isOtherAudioPlaying
+{
+    // Core Audio does not provide playback state for other applications.
+    return NO;
+}
+
+- (BOOL)secondaryAudioShouldBeSilencedHint
+{
+    return NO;
+}
+
+// What macOS 27.3 answers for a session that is not active.
+- (AVAudioSessionPromptStyle)promptStyle
+{
+    return AVAudioSessionPromptStyleNone;
+}
+
+- (BOOL)setAggregatedIOPreference:(AVAudioSessionIOType)inIOType error:(NSError **)outError
+{
+    switch (inIOType) {
+    case AVAudioSessionIOTypeNotSpecified:
+        // The default uses the separate host input and output routes.
+        return sessionResult(outError, AVAudioSessionErrorCodeNone);
+    case AVAudioSessionIOTypeAggregated:
+        if (![[self category] isEqualToString: AVAudioSessionCategoryPlayAndRecord])
+            return sessionResult(outError, AVAudioSessionErrorCodeIncompatibleCategory);
+        return sessionResult(outError, AVAudioSessionErrorCodeResourceNotAvailable);
+    default:
+        return sessionResult(outError, AVAudioSessionErrorCodeBadParam);
+    }
+}
+
+- (BOOL)setPreferredMicrophoneInjectionMode:(AVAudioSessionMicrophoneInjectionMode)inValue error:(NSError **)outError
+{
+    switch (inValue) {
+    case AVAudioSessionMicrophoneInjectionModeNone:
+        return sessionResult(outError, AVAudioSessionErrorCodeNone);
+    case AVAudioSessionMicrophoneInjectionModeSpokenAudio:
+        return sessionResult(outError, AVAudioSessionErrorCodeResourceNotAvailable);
+    default:
+        return sessionResult(outError, AVAudioSessionErrorCodeBadParam);
+    }
+}
+
+- (AVAudioSessionMicrophoneInjectionMode)preferredMicrophoneInjectionMode
+{
+    return AVAudioSessionMicrophoneInjectionModeNone;
+}
+
+- (BOOL)isMicrophoneInjectionAvailable
+{
+    return NO;
+}
+
+- (BOOL)setIntendedSpatialExperience:(AVAudioSessionSpatialExperience)intendedSpatialExperience options:(NSDictionary<AVAudioSessionSpatialExperienceOption, id> *)options error:(NSError **)error
+{
+    if (intendedSpatialExperience < AVAudioSessionSpatialExperienceHeadTracked ||
+        intendedSpatialExperience > AVAudioSessionSpatialExperienceBypassed)
+        return sessionResult(error, AVAudioSessionErrorCodeBadParam);
+    if (intendedSpatialExperience == AVAudioSessionSpatialExperienceBypassed && ![options count])
+        return sessionResult(error, AVAudioSessionErrorCodeNone);
+    return sessionResult(error, AVAudioSessionErrorCodeResourceNotAvailable);
+}
+
+// GUESS: report bypassed spatial processing on an ordinary route.
+- (AVAudioSessionSpatialExperience)intendedSpatialExperience
+{
+    return AVAudioSessionSpatialExperienceBypassed;
+}
+
+- (NSDictionary<AVAudioSessionSpatialExperienceOption, id> *)intendedSpatialExperienceOptions
+{
+    return nil;
+}
+
+- (BOOL)isNowPlayingCandidate
+{
+    return NO;
+}
+
+- (BOOL)setIsNowPlayingCandidate:(BOOL)inValue error:(NSError **)outError
+{
+    return sessionResult(outError, inValue ? AVAudioSessionErrorCodeResourceNotAvailable : AVAudioSessionErrorCodeNone);
+}
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
-    return AVAudioStubSignature(aSelector);
+    return [super methodSignatureForSelector: aSelector] ?: AVAudioStubSignature(aSelector);
 }
 
 - (void)forwardInvocation:(NSInvocation *)anInvocation

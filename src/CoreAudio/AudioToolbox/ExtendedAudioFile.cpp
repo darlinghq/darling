@@ -20,6 +20,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 #include <AudioToolbox/ExtendedAudioFile.h>
 #include <AudioToolbox/AudioConverter.h>
+#include <cmath>
 #include <CarbonCore/MacErrors.h>
 #include <CarbonCore/Files.h>
 #include <algorithm>
@@ -40,8 +41,9 @@ public:
 	OSStatus init();
 	OSStatus read(UInt32* ioFrames, AudioBufferList* data);
 	OSStatus write(UInt32 frames, const AudioBufferList* data);
+	// Both count frames at the sample rate of the file
 	OSStatus seek(SInt64 frame);
-	SInt64 tell() const { return m_position; }
+	SInt64 tell() const { return llround(m_position * fileFramesPerClientFrame()); }
 
 	OSStatus propertyInfo(ExtAudioFilePropertyID property, UInt32* size, Boolean* writable);
 	OSStatus getProperty(ExtAudioFilePropertyID property, UInt32* ioSize, void* out);
@@ -51,6 +53,10 @@ private:
 	static OSStatus writeInputProc(AudioConverterRef, UInt32* ioPackets, AudioBufferList* data, AudioStreamPacketDescription** descriptions, void* opaque);
 
 	bool needsConverter() const;
+	Float64 fileFramesPerClientFrame() const
+	{
+		return m_clientSet && m_clientFormat.mSampleRate > 0 ? m_fileFormat.mSampleRate / m_clientFormat.mSampleRate : 1.0;
+	}
 	OSStatus setClientFormat(const AudioStreamBasicDescription* format);
 	OSStatus createConverter();
 	OSStatus readPackets(UInt32 packets, void* buffer, UInt32 bufferSize, UInt32* outBytes, AudioStreamPacketDescription* descriptions);
@@ -227,8 +233,7 @@ OSStatus ExtAudioFile::setClientFormat(const AudioStreamBasicDescription* format
 		m_converter = nullptr;
 	}
 
-	const SInt64 fileFrame = m_clientSet && m_clientFormat.mSampleRate > 0
-		? SInt64(m_position * (m_fileFormat.mSampleRate / m_clientFormat.mSampleRate)) : m_position;
+	const SInt64 fileFrame = tell();
 
 	m_clientFormat = *format;
 	m_clientSet = true;
@@ -243,8 +248,7 @@ OSStatus ExtAudioFile::setClientFormat(const AudioStreamBasicDescription* format
 			return status;
 	}
 
-	if (!m_forWriting)
-		m_position = SInt64(fileFrame * (m_clientFormat.mSampleRate / m_fileFormat.mSampleRate));
+	m_position = llround(fileFrame / fileFramesPerClientFrame());
 
 	// The stream starts at its priming frames: they are decoded and dropped
 	if (!m_forWriting && m_primingFrames && m_position == 0 && m_nextPacket == 0 && m_skipFrames == 0)
@@ -560,11 +564,10 @@ OSStatus ExtAudioFile::seek(SInt64 frame)
 	if (frame < 0)
 		return kExtAudioFileError_InvalidSeek;
 	if (m_forWriting)
-		return (frame == m_position) ? noErr : kExtAudioFileError_InvalidSeek;
+		return (frame == tell()) ? noErr : kExtAudioFileError_InvalidSeek;
 
-	const Float64 ratio = m_clientSet ? m_fileFormat.mSampleRate / m_clientFormat.mSampleRate : 1.0;
-	const SInt64 soundFrame = SInt64(frame * ratio);
-	const SInt64 fileFrame = soundFrame + m_primingFrames;
+	const Float64 ratio = fileFramesPerClientFrame();
+	const SInt64 fileFrame = frame + m_primingFrames;
 
 	if (m_fileFormat.mBytesPerPacket && m_fileFormat.mFramesPerPacket)
 	{
@@ -578,7 +581,7 @@ OSStatus ExtAudioFile::seek(SInt64 frame)
 		UInt32 size = sizeof(translation);
 
 		SInt64 length = 0;
-		if (fileFrameCount(&length) == noErr && soundFrame >= length)
+		if (fileFrameCount(&length) == noErr && frame >= length)
 		{
 			UInt64 packets = 0;
 			size = sizeof(packets);
@@ -603,7 +606,7 @@ OSStatus ExtAudioFile::seek(SInt64 frame)
 	if (m_converter)
 		AudioConverterReset(m_converter);
 
-	m_position = frame;
+	m_position = llround(frame / ratio);
 	return noErr;
 }
 

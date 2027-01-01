@@ -22,7 +22,7 @@ import AVFoundation
 import CoreMedia
 import Foundation
 
-private func modelsUnavailable() -> Error {
+func modelsUnavailable() -> Error {
     CocoaError(.featureUnsupported)
 }
 
@@ -51,7 +51,7 @@ public protocol LocaleDependentSpeechModule: SpeechModule {
 }
 
 // A result sequence with no results: there is nothing that could produce one.
-private func noResults<Element: Sendable>(_: Element.Type) -> AsyncThrowingStream<Element, Error> {
+func noResults<Element: Sendable>(_: Element.Type) -> AsyncThrowingStream<Element, Error> {
     AsyncThrowingStream { $0.finish() }
 }
 

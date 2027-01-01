@@ -32,14 +32,14 @@ NS_ASSUME_NONNULL_BEGIN
     BOOL _excluding;
 }
 
-@property (class, nonatomic, readonly) MKPointOfInterestFilter *filterIncludingAllCategories;
-@property (class, nonatomic, readonly) MKPointOfInterestFilter *filterExcludingAllCategories;
+@property (class, nonatomic, readonly) MKPointOfInterestFilter *filterIncludingAllCategories NS_SWIFT_NAME(includingAll);
+@property (class, nonatomic, readonly) MKPointOfInterestFilter *filterExcludingAllCategories NS_SWIFT_NAME(excludingAll);
 
-- (instancetype)initIncludingCategories:(NSArray<MKPointOfInterestCategory> *)categories;
-- (instancetype)initExcludingCategories:(NSArray<MKPointOfInterestCategory> *)categories;
+- (instancetype)initIncludingCategories:(NSArray<MKPointOfInterestCategory> *)categories NS_SWIFT_NAME(init(including:));
+- (instancetype)initExcludingCategories:(NSArray<MKPointOfInterestCategory> *)categories NS_SWIFT_NAME(init(excluding:));
 
-- (BOOL)includesCategory:(MKPointOfInterestCategory)category;
-- (BOOL)excludesCategory:(MKPointOfInterestCategory)category;
+- (BOOL)includesCategory:(MKPointOfInterestCategory)category NS_SWIFT_NAME(includes(_:));
+- (BOOL)excludesCategory:(MKPointOfInterestCategory)category NS_SWIFT_NAME(excludes(_:));
 
 @end
 

@@ -17,8 +17,46 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#ifndef CONTACTS_CNMUTABLECONTACT_H
+#define CONTACTS_CNMUTABLECONTACT_H
 
-@interface CNMutableContact : NSObject
+#import <Contacts/CNContact.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+API_AVAILABLE(macos(10.11))
+@interface CNMutableContact : CNContact
+
+@property (NS_NONATOMIC_IOSONLY) CNContactType contactType;
+@property (copy, NS_NONATOMIC_IOSONLY) NSString *namePrefix;
+@property (copy, NS_NONATOMIC_IOSONLY) NSString *givenName;
+@property (copy, NS_NONATOMIC_IOSONLY) NSString *middleName;
+@property (copy, NS_NONATOMIC_IOSONLY) NSString *familyName;
+@property (copy, NS_NONATOMIC_IOSONLY) NSString *previousFamilyName;
+@property (copy, NS_NONATOMIC_IOSONLY) NSString *nameSuffix;
+@property (copy, NS_NONATOMIC_IOSONLY) NSString *nickname;
+@property (copy, NS_NONATOMIC_IOSONLY) NSString *organizationName;
+@property (copy, NS_NONATOMIC_IOSONLY) NSString *departmentName;
+@property (copy, NS_NONATOMIC_IOSONLY) NSString *jobTitle;
+@property (copy, NS_NONATOMIC_IOSONLY) NSString *phoneticGivenName;
+@property (copy, NS_NONATOMIC_IOSONLY) NSString *phoneticMiddleName;
+@property (copy, NS_NONATOMIC_IOSONLY) NSString *phoneticFamilyName;
+@property (copy, NS_NONATOMIC_IOSONLY) NSString *phoneticOrganizationName API_AVAILABLE(macos(10.12));
+@property (copy, NS_NONATOMIC_IOSONLY) NSString *note;
+@property (copy, NS_NONATOMIC_IOSONLY) NSArray<CNLabeledValue<CNPhoneNumber *> *> *phoneNumbers;
+@property (copy, NS_NONATOMIC_IOSONLY) NSArray<CNLabeledValue<NSString *> *> *emailAddresses;
+@property (copy, NS_NONATOMIC_IOSONLY) NSArray<CNLabeledValue<CNPostalAddress *> *> *postalAddresses;
+@property (copy, NS_NONATOMIC_IOSONLY) NSArray<CNLabeledValue<NSString *> *> *urlAddresses;
+@property (copy, NS_NONATOMIC_IOSONLY) NSArray<CNLabeledValue<CNContactRelation *> *> *contactRelations;
+@property (copy, NS_NONATOMIC_IOSONLY) NSArray<CNLabeledValue<CNSocialProfile *> *> *socialProfiles;
+@property (copy, NS_NONATOMIC_IOSONLY) NSArray<CNLabeledValue<CNInstantMessageAddress *> *> *instantMessageAddresses;
+@property (copy, NS_NONATOMIC_IOSONLY) NSArray<CNLabeledValue<NSDateComponents *> *> *dates;
+@property (nullable, copy, NS_NONATOMIC_IOSONLY) NSDateComponents *birthday;
+@property (nullable, copy, NS_NONATOMIC_IOSONLY) NSDateComponents *nonGregorianBirthday;
+@property (nullable, copy, NS_NONATOMIC_IOSONLY) NSData *imageData;
 
 @end
+
+NS_ASSUME_NONNULL_END
+
+#endif

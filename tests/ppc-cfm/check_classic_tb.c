@@ -113,7 +113,7 @@ static void put_pstr(uint32_t at, const char *s)
 /* ---- Color Window Manager ---- */
 
 /* GetAuxWin answers FALSE and the default auxiliary window record (Imaging With QuickDraw, "Color Window Manager"): 28 bytes, no owner and no
-   next record, awCTable the handle of a window color table of five entries (ctSize 4) whose part codes are 0 to 4. The same handle is answered
+   next record, awCTable the handle of a window color table of 13 entries (ctSize 12) whose part codes are 0 to 12. The same handle is answered
    for every window and every call, and the record is made once (GUESS WC1 for the colors). */
 static void test_aux_win(void)
 {
@@ -129,8 +129,8 @@ static void test_aux_win(void)
 	table_handle = rd32(master + 8);
 	CHECK("awCTable is a handle", table_handle != 0);
 	table = rd32(table_handle);
-	CHECK("the color table has five entries (ctSize 4)", rd16(table + 6) == 4);
-	for (i = 0; i < 5; i++)
+	CHECK("the color table has the 13 entries of System 7 (ctSize 12)", rd16(table + 6) == 12);
+	for (i = 0; i < 13; i++)
 		CHECK("an entry carries its part code", rd16(table + 8 + i * 8) == i);
 	CHECK("the same handle is answered for another window, and nothing is allocated again", (ncalls = 0, classic_tb_get_aux_win(&tb, &env, AT(0x2100), AT(0x3010), &answer)) == NULL
 		&& rd32(AT(0x3010)) == awhndl && answer == 0 && ncalls == 0);
@@ -213,6 +213,12 @@ static void test_lowmem(void)
 		classic_tb_start_standard_file(&tb, &env) == NULL && classic_tb_sf_save_disk(&tb) == 100 && classic_tb_cur_dir_store(&tb) == 2);
 	default_dir = 100;
 	CHECK("a second start leaves them alone", classic_tb_start_standard_file(&tb, &env) == NULL && classic_tb_cur_dir_store(&tb) == 2);
+	reset();
+	default_dir = 100;
+	classic_tb_set_launch_directory(-100, 7);
+	CHECK("the folder of the launch comes before a default directory that the program has set since", classic_tb_start_standard_file(&tb, &env)
+		== NULL && classic_tb_sf_save_disk(&tb) == 100 && classic_tb_cur_dir_store(&tb) == 7);
+	classic_tb_set_launch_directory(0, 0);
 	(void)err;
 }
 
@@ -662,7 +668,7 @@ static void test_windows(void)
 	uint32_t list, w = 0x50000000u;
 
 	reset();
-	CHECK("LMGetWindowList is Carbon's FrontWindow, and it is stored in the window where WindowList is", classic_tb_window_list(&tb, &env, &list) == NULL
+	CHECK("LMGetWindowList is Carbon's GetWindowList, and it is stored in the window where WindowList is", classic_tb_window_list(&tb, &env, &list) == NULL
 		&& list == w && classic_get32(lowmem + 0x9D6) == w && classic_tb_window_list_cached(&tb) == w);
 
 	/* the low-level routines are HIToolbox's: one call each, with the window and the region */

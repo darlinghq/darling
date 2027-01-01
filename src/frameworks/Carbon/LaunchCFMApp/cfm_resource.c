@@ -9,7 +9,7 @@
 struct rm_fsref { uint8_t hidden[80]; };
 struct rm_forkname { uint16_t length; uint16_t unicode[255]; };
 
-enum { RM_FNFERR = -43, RM_EOFERR = -39, RM_FSRDPERM = 1, RM_FILE_NOT_OPENED = -1 };  /* MacErrors.h, Files.h, Resources.h */
+enum { RM_FNFERR = -43, RM_EOFERR = -39, RM_FSRDPERM = 1, RM_FSRDWRPERM = 3, RM_FILE_NOT_OPENED = -1 };  /* MacErrors.h, Files.h, Resources.h */
 
 enum { PATH_MAKE_REF, OPEN_RES_FILE, GET_DATA_FORK_NAME, OPEN_RESOURCE_FILE, USE_RES_FILE, RES_ERROR, ROUTINE_COUNT };
 
@@ -51,7 +51,13 @@ enum cfm_resfork_status cfm_rm_open(cfm_rm_find find, void *ctx, const char *pat
 		snprintf(err, cap, "cannot make a file reference: error %d", (int)status);
 		return CFM_RESFORK_FAILED;
 	}
-	if (!data_fork) {
+	if (data_fork != 1) {
+		/* a program may keep what it writes in its own file: that of a MacBinary file is opened for writing when it can be */
+		if (data_fork == 2) {
+			refnum = ((int16_t (*)(const struct rm_fsref *, int8_t))fn[OPEN_RES_FILE])(&ref, RM_FSRDWRPERM);
+			if (refnum != RM_FILE_NOT_OPENED)
+				return CFM_RESFORK_OPENED;
+		}
 		refnum = ((int16_t (*)(const struct rm_fsref *, int8_t))fn[OPEN_RES_FILE])(&ref, RM_FSRDPERM);
 		if (refnum != RM_FILE_NOT_OPENED)
 			return CFM_RESFORK_OPENED;

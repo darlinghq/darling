@@ -27,7 +27,9 @@ PREFERENCES_ID = "org.darlinghq.Darling.SystemPreferences"
 TYPE = "application/x-apple-diskimage"
 MACINTOSH_TYPE = "application/x-macintosh-disk-image"
 DC42_TYPE = "application/x-diskcopy42-image"
-TYPES = (TYPE, MACINTOSH_TYPE, DC42_TYPE)
+TWOIMG_TYPE = "application/x-2img-image"
+MOOF_TYPE = "application/x-moof-image"
+TYPES = (TYPE, MACINTOSH_TYPE, DC42_TYPE, TWOIMG_TYPE, MOOF_TYPE)
 IMAGES = Path(__file__).resolve().parent / "fixtures" / "make-classic-images.py"
 SIZES = (16, 32, 128, 256, 512)
 FREEDESKTOP = Path("/usr/share/mime/packages/freedesktop.org.xml")
@@ -176,6 +178,10 @@ class DesktopIntegration(unittest.TestCase):
         self.assertEqual(type_of("volume"), MACINTOSH_TYPE)
         self.assertEqual(type_of("diskcopy"), DC42_TYPE)
         self.assertEqual(type_of("mfs.dc42"), DC42_TYPE)
+        (images / "container").write_bytes(b"2IMG" + bytes(1020))
+        shutil.copy(images / "container", images / "floppy.2mg")
+        self.assertEqual(type_of("container"), TWOIMG_TYPE)
+        self.assertEqual(type_of("floppy.2mg"), TWOIMG_TYPE)
         # *.dsk and *.image are not ours: where the host's database names them for another type (a newer
         # shared-mime-info has *.dsk for Amstrad and Spectrum floppies), that type stays
         globs = (share / "mime" / "globs2").read_text().splitlines()

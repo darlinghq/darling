@@ -14,8 +14,21 @@ add_framework(WebServicesCore
 
 	SOURCES
 		constants.c
+		WSTypes.c
+		WSInvocation.c
+		WSXMLRPC.c
+		WSInternal.h
+		../../include/WebServicesCore/WSProtocolHandler.h
+		../../include/WebServicesCore/WSTypes.h
 
 	DEPENDENCIES
 		CoreFoundation
+		CFNetwork
 		system
 )
+
+if (DARLING_PPC)
+	darling_ppc_framework(WebServicesCore PARENT CoreServices
+		SOURCES constants.c WSTypes.c WSInvocation.c WSXMLRPC.c
+		LIBRARIES CoreFoundation CFNetwork)
+endif ()

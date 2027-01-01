@@ -18,7 +18,9 @@ asm() { # asm SOURCE NAME [as options]
 	"$TC/m68k-elf-objcopy" -O binary -j .text "$OUT/$name.elf" "$OUT/$name.bin"
 }
 asm code0.s code0
-asm code1.s code1
+# with 24-bit addressing the program passes the task's address with a flag in its high byte
+if (( 0x${SIZE_FLAGS:-4000} & 0x0080 )); then task_flag=0; else task_flag=0x80000000; fi
+asm code1.s code1 --defsym TASK_FLAG=$task_flag
 # SIZE -1: the flags word, a 512 KB preferred and a 384 KB minimum partition; without is32BitCompatible (0x0080) the application has 24-bit addressing
 python3 -B -I "$HERE/../common/mkrsrc.py" "$OUT/vblremove1.rsrc" CODE:0="$OUT/code0.bin" CODE:1:0x20="$OUT/code1.bin" \
 	"SIZE:-1=hex:${SIZE_FLAGS:-4000}00080000""00060000"

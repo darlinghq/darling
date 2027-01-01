@@ -7,6 +7,7 @@
 #include "emu_dlsym32.h"
 #include "emu_hostlib32.h"
 #include "emu_guest_alloc32.h"
+#include "emu_lowheap32.h"
 #include "emu_hostobj32.h"
 #include "emu_stub32.h"
 #if DARLING_EMU_COMPAT32
@@ -325,7 +326,7 @@ static struct sem32_slot g_sem_slots[SEM32_MAX_SLOTS];
 static pthread_mutex_t g_sem_lock = PTHREAD_MUTEX_INITIALIZER;
 
 // Global fork lock DAG: emu_hostlib32 -> emu_elfcalls32 (the arena lock, then the handle-table lock, last) -> emu_guest32 ->
-// emu_elfcalls -> backend.
+// emu_elfcalls -> backend. With the low heap, emu_guest32 comes last instead, after the heap's lock (emu_lowheap32.c).
 void emu_elfcalls32_fork_lock(void)
 {
 	emu_hostlib32_fork_lock();
@@ -928,14 +929,14 @@ long emu_elfcalls32_dispatch(uint32_t index, struct emu_i386_state* state)
 			break;
 		}
 		emu_elfcalls32_fork_lock();
-		emu_guest32_fork_lock();
+		emu_lowheap32_fork_lock();
 		emu_elfcalls_fork_lock();
 		int fork_ret = g_host.native_fork();
 		bool is_child = (fork_ret == 0);
 		if (is_child)
 			emu_signals_after_fork_child();
 		emu_elfcalls_fork_unlock(is_child);
-		emu_guest32_fork_unlock(is_child);
+		emu_lowheap32_fork_unlock(is_child);
 		if (is_child)
 			emu_elfcalls32_fork_reset_child();
 		else

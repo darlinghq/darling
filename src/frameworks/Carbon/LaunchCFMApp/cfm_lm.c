@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "classic_toolbox.h"
+#include "classic_scrap.h"
 
 /* The global in the block; NULL with *why set when there is none */
 static uint8_t *global(const struct cfm_bridge_env *env, const char *name, uint32_t size, const char **why)
@@ -86,6 +87,24 @@ static const char *copy(const struct cfm_bridge_env *env, const char *name, uint
 		return copy(env, variable, size, args[0], 1); \
 	}
 #include "cfm_lm_globals.inc"
+
+extern void classic_scrap_refresh(int point) __attribute__((weak));
+
+CFM_TOOLBOX_ROUTINE(cfm_lm_get_ScrapCount)
+{
+	(void)args;
+	if (classic_scrap_refresh != NULL)
+		classic_scrap_refresh(CLASSIC_SCRAP_POLL);
+	return get(env, "ScrapCount", 2, 1, result);
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_lm_get_ScrapSize)
+{
+	(void)args;
+	if (classic_scrap_refresh != NULL)
+		classic_scrap_refresh(CLASSIC_SCRAP_INFO);
+	return get(env, "ScrapSize", 4, 0, result);
+}
 
 /* A Carbon call for what the classic setter also does; NULL when Carbon has it */
 static const char *carbon(const struct cfm_bridge_env *env, const char *name, uint32_t argument)

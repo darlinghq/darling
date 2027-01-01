@@ -27,10 +27,6 @@
 
 #import <CoreGraphics/CGDisplayStream.h>
 
-/* Defined by the shared AVCapture port/camera plumbing. */
-extern const char kDarlingCameraPortsKey;
-extern const char kDarlingCameraMediaTypeKey;
-
 @interface AVCaptureInputPort (DarlingScreen)
 + (AVCaptureInputPort *)darling_videoPortForScreenInput:(AVCaptureScreenInput *)input;
 @end
