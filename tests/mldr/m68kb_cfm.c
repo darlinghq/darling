@@ -166,7 +166,7 @@ static void region_checks(void)
 		}
 		const unsigned before4 = unmapped;
 		force_end = (uint64_t) 1 << 32;
-		check(cfm_m68k_open(&mm, &host, M68K_MODEL_68030, 0x10000, &e) == CFM_M68K_ERR_MEMORY, "a map that ends at 4 GiB is refused, though the region in it may not");
+		check(cfm_m68k_open(&mm, &host, M68K_MODEL_68030, 0x10000, &e) == CFM_M68K_ERR_MEMORY, "a map that ends at 4 GiB is refused (its region ends at 4 GiB too, with 16 KiB alignment)");
 		check(unmapped == before4 + 1 && last_unmap.host == last_map.host && last_unmap.length == last_map.length, "and given back, whole");
 		force_end = 0;
 		// a map that starts in the last pages and reaches past 4 GiB, though the region in it, moved to the host's page, would wrap to a
@@ -180,7 +180,7 @@ static void region_checks(void)
 			memset(&e, 0, sizeof e); // an open that succeeds must not pass on the error of an earlier one
 			force_at = starts[i];
 			snprintf(what, sizeof what, "a map at 0x%X, whose end is past 4 GiB, is refused", starts[i]);
-			check(cfm_m68k_open(&mm, &host, M68K_MODEL_68030, 0x10000, &e) == CFM_M68K_ERR_MEMORY, what);
+			check(cfm_m68k_open(&mm, &host, M68K_MODEL_68030, 0x10000, &e) == CFM_M68K_ERR_ADDRESS, what);
 			snprintf(what, sizeof what, "the map at 0x%X is given back, whole", starts[i]);
 			check(unmapped == before5 + 1 && last_unmap.host == last_map.host && last_unmap.length == last_map.length, what);
 			force_at = 0;

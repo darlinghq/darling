@@ -13,4 +13,14 @@ if kill -0 "$(cat "$pidfile")" 2>/dev/null; then echo "FAIL: the grandchild is s
 rm -f "$pidfile"
 "$w" 5 sh -c 'exit 3'
 [ $? -eq 3 ] || { echo "FAIL: the status of a command that ends is lost"; exit 1; }
+# TERM sent to the script goes to the test, which dies of it: 128 + 15
+"$w" 20 sleep 50 &
+p=$!
+sleep 1
+kill -TERM $p
+wait $p
+[ $? -eq 143 ] || { echo "FAIL: TERM was not passed on (status should be 143)"; exit 1; }
+# a test killed by a signal of its own gives 128 + n
+"$w" 5 sh -c 'kill -KILL $$'
+[ $? -eq 137 ] || { echo "FAIL: a test killed by a signal does not give 128 + n"; exit 1; }
 echo PASS with_limit
