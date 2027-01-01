@@ -104,6 +104,28 @@ static void t_close_stuck(AVURLAsset *a, NSArray<ClipSample *> *smp)
 	CHECK(vdec_engine_wait_background(40), @"the background drain never ended");
 }
 
+/* A release that breaks the rules and arrives while close() stops the engine is counted, and the count reaches the stats line. The
+ * deliver thread reads releases (service) only while it waits for a free slot; with every slot held by the guest it waits there, and
+ * close() wakes it. The fake ring hands the bad release over at that wake-up, so the order is fixed and not a matter of luck. Reading
+ * the stats before the close misses it. */
+static void t_close_counts_drain(AVURLAsset *a, NSArray<ClipSample *> *smp)
+{
+	Sess s = { 0 };
+	dh_vdec_desc d = desc_of(a);
+	d.slots = VDEC_SLOTS_MIN;
+	vdec_engine_test_slot_wait = fake_slot_wait;
+	open_fmt(&s, &d, 1);
+	unsigned bad = stat_of("bad_release=");
+	push_clip(s.rings, smp, VDEC_SLOTS_MIN + 1);
+	WAIT(atomic_load(&s.rings->published) >= VDEC_SLOTS_MIN); /* every slot is lent and never released: the next frame waits for one */
+	/* The deliver thread says (test hook) that it waits for a slot: all slots are lent, the next frame is in its hands. */
+	CHECK(wait_for(^int { int n; LOCKED n = s.rings->slot_waits; return n > 0; }, 15000), @"the deliver thread never waited for a slot");
+	rings_release_on_stop(s.rings, 99, 0); /* a slot that nobody holds */
+	sess_end(&s);
+	vdec_engine_test_slot_wait = NULL;
+	CHECK(stat_of("bad_release=") == bad + 1, @"a bad release while closing is %u, want 1", stat_of("bad_release=") - bad);
+}
+
 /* When no thread can be made, the dispatch pool does the shutdown. */
 static void t_pool_close(AVURLAsset *a)
 {

@@ -10,7 +10,7 @@ struct vdec_rings {
 	vdec_rec recs[128];
 	vdec_desc ring[128];
 	uint32_t rel[2];       /* the guest's one pending release: slot, generation */
-	unsigned nrecs, head, tail_seen, rel_pending;
+	unsigned nrecs, head, tail_seen, rel_pending, rel_on_stop, slot_waits; /* rel_on_stop: the release shows up when close() wakes the engine */
 	atomic_uint popped, published, consumed; /* records the engine took; descriptors it published, and the guest took */
 };
 
@@ -79,9 +79,19 @@ static int io_pop(void *ctx, vdec_rec *rec, int ms)
 	return ok;
 }
 
+/* The deliver thread is about to wait for a free slot: it has read the releases and there are none. */
+static void fake_slot_wait(void *ctx)
+{
+	vdec_rings *r = ctx;
+	LOCKED r->slot_waits++;
+	wake();
+}
+
 static void io_wake(void *ctx)
 {
-	(void)ctx;
+	vdec_rings *r = ctx;
+	LOCKED if (r->rel_on_stop)
+		r->rel_on_stop = 0, r->rel_pending = 1;
 	wake();
 }
 
@@ -123,6 +133,12 @@ static uint8_t *io_slot(void *ctx, uint32_t slot)
 void vdec_rings_io(vdec_rings *r, vdec_io *io)
 {
 	*io = (vdec_io){ r, io_pop, io_wake, io_publish, io_tail, io_pop_release, io_slot };
+}
+
+/* A release that the guest sends at the very moment the provider starts to close: it is there only from the engine's wake-up on. */
+static void rings_release_on_stop(vdec_rings *r, uint32_t slot, uint32_t gen)
+{
+	LOCKED r->rel[0] = slot, r->rel[1] = gen, r->rel_on_stop = 1;
 }
 
 static void rings_release(vdec_rings *r, uint32_t slot, uint32_t gen)

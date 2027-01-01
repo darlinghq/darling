@@ -98,6 +98,8 @@ int vdec_engine_wait_background(int secs);
 /* A gate on the VT callbacks: those numbered below `from` run normally, the rest are parked (VT gets them back at once, and a
  * drain waits for them) until release(), which also resets the hook. */
 void vdec_engine_test_hold(unsigned from);
+/* Called by the deliver thread with the io ctx each time it is about to wait for a free slot (after it has read the releases). */
+extern void (*vdec_engine_test_slot_wait)(void *ctx);
 void vdec_engine_test_release(void);
 /* A gate on START: a feed thread parks just before it reports its START, until release_start(). parked() counts the threads in it. */
 void vdec_engine_test_hold_start(void);
