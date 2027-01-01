@@ -100,6 +100,24 @@ PROBES = [
     ("bplist other versions accepted (message only: the reader checks the magic too)", None, ("memcmp(xml, \"bplist00\", 8) != 0", "0"), "bundle.sh", "dmac_bundle.c"),
     ("C1 control byte of a name shown raw", None, ("d <= 0x9F", "d <= 0x8F"), "bundle.sh", "dmac_bundle.c"),
     ("C0 control byte of a name shown raw", None, ("c < 0x20 || c == 0x7F ? '?' : s[0]", "s[0]"), "bundle.sh", "dmac_bundle.c"),
+    # dmac run --prefix (prefix_start.sh): each row named must fail
+    ("prefix: launchd names not scrubbed", NAMED("env scrub"),
+     (["struct launch { const char *path; char **av; };", "struct pfx_ops ops = {", "execv(l->path, l->av);"],
+      ["struct launch { const char *path; char **av; };\nstatic char **g_snap;\nstatic void snap(void) { extern char **environ; int n = 0; while (environ[n]) n++; g_snap = malloc((size_t)(n + 1) * sizeof *g_snap); memcpy(g_snap, environ, (size_t)(n + 1) * sizeof *g_snap); }",
+       "snap(); struct pfx_ops ops = {", "execve(l->path, l->av, g_snap);"]), "prefix_start.sh"),
+    ("prefix: engine gets main's envp, not environ", NAMED("env moved"),
+     (["int main(int argc, char **argv)\n{", "execv(l->path, l->av);"],
+      ["char **g_envp;\nint main(int argc, char **argv, char **envp)\n{\n\tg_envp = envp;", "{ extern char **g_envp; execve(l->path, l->av, g_envp); }"]), "prefix_start.sh"),
+    ("prefix: prepared before the engine check", NAMED("a refused start leaves the prefix empty"),
+     (["struct launch { const char *path; char **av; };", "\tif ((rc = engine_file(\"engine\", path, DMAC_NATIVE, 0, e))) return rc;"],
+      ["struct launch { const char *path; char **av; };\nstatic int noop(void *c) { (void)c; return 0; }",
+       "\tif (prefix) { struct launch q = { path, av }; struct pfx_ops o = { pfx_read_host_account, noop, &q }; pfx_prepare(root, &o); }\n\tif ((rc = engine_file(\"engine\", path, DMAC_NATIVE, 0, e))) return rc;"]), "prefix_start.sh"),
+    ("prefix: --root prepares too", NAMED("plain --root leaves an empty folder empty"), ("if (!prefix) return handoff(&l);", "if (!root) return handoff(&l);"), "prefix_start.sh"),
+    ("prefix: home checked on the given path", NAMED("prefix a link to HOME"), ('holds_home(real, getenv("HOME"))', 'holds_home(given, getenv("HOME"))'), "prefix_start.sh"),
+    ("prefix: / accepted", NAMED("prefix /"), ('\tif (strcmp(dir, "/") == 0) return 1;\n', ""), "prefix_start.sh"),
+    ("prefix: the parent of the home folder accepted", NAMED("prefix the parent of HOME"), ("(real[n] == '\\0' || real[n] == '/')", "real[n] == '\\0'"), "prefix_start.sh"),
+    ("prefix: containing tested without the separator", NAMED("a folder beside HOME with the same first letters is accepted"), ("(real[n] == '\\0' || real[n] == '/')", "1"), "prefix_start.sh"),
+    ("prefix: different --prefix and --root accepted", NAMED("--prefix and another --root"), ("strcmp(other, real) != 0", "0"), "prefix_start.sh"),
     ("bplist shorter than header and trailer accepted", None, ("n < 8 + 32 ||", ""), "bundle.sh", "dmac_bundle.c"),
 ]
 # a probe that cannot run here SKIPs, or FAILs when REQUIRE names its arch
@@ -148,9 +166,10 @@ def build(d, name="", old="", new="", src="dmac.c"):
             open(os.path.join(d, f), "w").write(open(os.path.join(SRC, f)).read())
     if old:
         p = os.path.join(d, src); s = open(p).read()
-        assert old in s, name
-        s = s.replace(old, new)
-        if "wait(&w)" in new: s = s.replace("#include <unistd.h>", "#include <unistd.h>\n#include <sys/wait.h>")
+        for o, n in zip(*([old, new] if isinstance(old, list) else [[old], [new]])): # a list edits the source in several places
+            assert o in s, name
+            s = s.replace(o, n)
+        if "wait(&w)" in str(new): s = s.replace("#include <unistd.h>", "#include <unistd.h>\n#include <sys/wait.h>")
         open(p, "w").write(s)
     env = dict(ENV, DMAC_SRC=d, OUT=os.path.join(d, "o"))
     return subprocess.run([os.path.join(SRC, "build.sh")], env=env, capture_output=True, text=True, check=True).stdout.split()[-1]

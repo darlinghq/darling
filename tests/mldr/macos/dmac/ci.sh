@@ -86,6 +86,7 @@ if [ "$HOST_ARCH" != x86_64 ]; then
 			'. "$0"; require_host_arch x86_64 "this step tests the x86_64-host dmac"; exec /bin/bash "$1"' "$REPO/src/startup/mldr/macos/host/host_arch.sh")
 		step white x86host-pick 120 "${X86HOST[@]}" "$HERE/pick.sh"
 		step white x86host-argv 120 bash -c "$COUNTED" x86host-argv "${X86HOST[@]}" "$HERE/argv_test.sh"
+		step white x86host-prefix-start 300 bash -c "$COUNTED" x86host-prefix-start "${X86HOST[@]}" "$HERE/prefix_start.sh"
 	elif [ "$SET" != black ]; then echo "ci: SKIP white x86host: Rosetta 2 is not installed"; fi
 fi
 step white prefix-start 300 bash -c "$COUNTED" prefix-start bash "$HERE/prefix_start.sh"

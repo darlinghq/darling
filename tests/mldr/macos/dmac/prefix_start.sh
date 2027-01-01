@@ -78,12 +78,12 @@ neg() {
 started() {
 	local name="$1" want="$2" got=""
 	[ -f "$S/argv" ] && got="$(sed '1s|.*/||' "$S/argv" | paste -sd'|' -)"
-	if [ "$rc" = 0 ] && [ "$got" = "$want" ]; then ok "$name"; else fail "$name (rc=$rc, argv '$got' want '$want'): $(cat "$GOERR")"; fi
+	if [ "$rc" = 0 ] && [ "$got" = "$want" ]; then ok "$name (argv as expected)"; else fail "$name (rc=$rc, argv '$got' want '$want'): $(cat "$GOERR")"; fi
 }
 fresh() { wipe_dir "$S/p/$1" && mkdir -p "$S/p/$1" && echo "$S/p/$1"; } # an empty folder of its own
 
 # refusals: each gets the engine-less dir, so none of them can write, whatever the code does
-mkdir -p "$S/users/mex" "$S/users/plain" "$H/inside"; : > "$S/afile"
+mkdir -p "$S/users/m" "$S/users/mex" "$S/users/plain" "$H/inside"; : > "$S/afile"
 ln -s / "$S/link-root"; ln -s "$H" "$S/link-home"; ln -s "$S/users" "$S/link-parent"
 neg "prefix missing" 64 "$S/nope" --prefix "$S/nope" "$N"
 neg "prefix a file" 64 "$S/afile" --prefix "$S/afile" "$N"
@@ -104,11 +104,12 @@ for g in "${EMULATED[@]}"; do neg "--prefix with a $g guest" 64 "--prefix is onl
 # a start that is refused at the engine check writes nothing into the prefix (no engine: 67)
 P="$(fresh p-noeng)"
 ENGINES_DIR="$S/noeng" neg "a missing engine stops before the prefix is touched" 67 "not found" --prefix "$P" "$N"
-[ -z "$(ls -A "$P")" ] && ok "a refused start leaves the prefix empty" || fail "a refused start wrote into the prefix: $(ls -A "$P")"
+[ -z "$(ls -A "$P")" ] && ok "a refused start leaves the prefix empty (nothing written)" || fail "a refused start leaves the prefix empty (it wrote: $(ls -A "$P"))"
 
 # accepted: the folder beside and the folder inside HOME start the engine, with the resolved folder as its --root
 L="$E/dyld/out/test/dyld"
-P="$S/users/mex"; go --prefix "$P" "$N" a; started "a folder beside HOME with the same first letters is accepted" "launch|--root|$P|$L|$N|a"
+P="$S/users/mex"; go --prefix "$P" "$N" a; started "a folder beside HOME whose name begins with HOME's is accepted" "launch|--root|$P|$L|$N|a"
+P="$S/users/m"; go --prefix "$P" "$N"; started "a folder beside HOME with the same first letters is accepted" "launch|--root|$P|$L|$N"
 P="$H/inside"; go --prefix "$P" "$N"; started "a folder inside HOME is accepted" "launch|--root|$P|$L|$N"
 P="$S/users/plain"; ln -s "$P" "$S/link-plain"
 go --prefix "$S/link-plain" "$N"; started "the engine gets the resolved folder, not the link" "launch|--root|$P|$L|$N"
@@ -145,7 +146,7 @@ grep -qx "arg $P" "$S/out" && [ -z "$(ls -A "$P")" ] && [ ! -e "$S/argv" ] && ok
 
 # row 5: plain --root never writes
 P="$(fresh rootonly)"; go --root "$P" "$N"; started "plain --root starts the engine" "launch|--root|$P|$L|$N"
-[ -z "$(ls -A "$P")" ] && ok "plain --root leaves an empty folder empty" || fail "plain --root wrote into an empty folder: $(ls -A "$P")"
+[ -z "$(ls -A "$P")" ] && ok "plain --root leaves an empty folder empty (nothing written)" || fail "plain --root leaves an empty folder empty (it wrote: $(ls -A "$P"))"
 P2="$(fresh rootfull)"; mkcomplete "$P2"; tree "$P2" > "$S/tree-full"; go --root "$P2" "$N"
 [ "$(tree "$P2")" = "$(cat "$S/tree-full")" ] && ok "plain --root leaves a complete prefix as it was" || fail "plain --root changed a prefix"
 
@@ -164,6 +165,7 @@ else
 	tree "$P" > "$S/tree-part"; go --prefix "$P" "$N"
 	started "a read-only prefix with missing files still starts" "launch|--root|$P|$L|$N"
 	grep -q '^launcher: account files not written' "$GOERR" && [ "$(tree "$P")" = "$(cat "$S/tree-part")" ] && ok "a read-only prefix with missing files: reported by the launcher, nothing written" || fail "read-only incomplete prefix: $(cat "$GOERR")"
+	wipe_dir "$S/p/ro-full"; wipe_dir "$S/p/ro-part" # the folders without write permission do not stay behind
 fi
 
 # exit 72: the prefix cannot be prepared (a fork that fails leaves the account unread), and no engine starts
@@ -203,8 +205,8 @@ then
 	GODMAC="$(DMAC_SRC="$PADSRC" OUT="$S/padbin" "$REPO/src/startup/mldr/macos/dmac/build.sh" | tail -1)"
 	P="$(fresh moved)"; XENV=(LAUNCHD_SOCKET=/s GUEST_SUDO_COMMAND=x MARK=kept MARK2=also); go --prefix "$P" "$N"; XENV=(); GODMAC=
 	[ "$rc" = 0 ] && [ "$(grep -c '^DMAC_PAD_[0-9]*=x$' "$S/env")" = 300 ] && grep -qx MARK=kept "$S/env" && grep -qx MARK2=also "$S/env" && [ -z "$(seen)" ] &&
-		ok "env moved: an environment that setenv moved in dmac arrives whole and scrubbed" || fail "env moved: rc $rc, $(grep -c '^DMAC_PAD_' "$S/env") of 300 pad entries, sees: $(seen)"
-else fail "env moved: the anchor 'const struct launch *l = ctx;' is not in dmac.c once"; fi
+		ok "env moved by setenv in dmac: the environment arrives whole and scrubbed" || fail "env moved by setenv in dmac: rc $rc, $(grep -c '^DMAC_PAD_' "$S/env") of 300 pad entries, sees: $(seen)"
+else fail "env moved by setenv in dmac: the anchor 'const struct launch *l = ctx;' is not in dmac.c once"; fi
 
 # row 2: two first starts at once, released together through a pipe; both reach the engine and the prefix is the same as after one
 race() { # ROUNDS
