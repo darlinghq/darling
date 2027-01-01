@@ -509,6 +509,8 @@ endif()
 
 # HIToolbox: a window that comes in front on the classic screen has its own background
 darling_guest_test(classic_screen_dialog DISPLAY ARCHS i386 LIBRARIES Carbon)
+# HIToolbox: the clip region of the window's port limits what the controls and TextEdit draw
+darling_guest_test(hitoolbox_control_port_clip DISPLAY ARCHS i386 LIBRARIES Carbon)
 # HIToolbox: the lines of DrawGrowIcon are where the scroll bars have their border
 darling_guest_test(classic_screen_grow_icon_lines DISPLAY ARCHS i386 LIBRARIES Carbon)
 if (TARGET classic_screen_grow_icon_lines_i386)
