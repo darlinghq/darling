@@ -9,18 +9,18 @@ set -uo pipefail
 D="$(cd "$(dirname "$0")/../.." && pwd)"; REPO="$(cd "$D/../../.." && pwd)"
 . "$REPO/src/startup/mldr/macos/host/host_arch.sh"
 ARCH=$HOST_ARCH; SAN=(); MUTS=1; SECTIONS=()
-usage() { echo "usage: window.sh [--host arm64|x86_64] [--san address|thread|undefined] [--no-mut] [shm|evq|proto|win|draw|wdraw]..." >&2; exit 2; }
+usage() { echo "usage: window.sh [--host arm64|x86_64] [--san address|thread|undefined] [--no-mut] [shm|evq|proto|win|draw|wdraw|hostile]..." >&2; exit 2; }
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--host) shift; ARCH=${1:-}; case "$ARCH" in arm64 | x86_64) ;; *) usage ;; esac ;;
 	--san) shift; case "${1:-}" in address | thread | undefined) SAN=(-fsanitize="$1" -g) ;; *) usage ;; esac ;;
 	--no-mut) MUTS=0 ;;
-	shm | evq | proto | win | draw | wdraw) SECTIONS+=("$1") ;;
+	shm | evq | proto | win | draw | wdraw | hostile) SECTIONS+=("$1") ;;
 	*) usage ;;
 	esac
 	shift
 done
-[ ${#SECTIONS[@]} -gt 0 ] || SECTIONS=(shm evq proto win draw wdraw)
+[ ${#SECTIONS[@]} -gt 0 ] || SECTIONS=(shm evq proto win draw wdraw hostile)
 RUN="$(mktemp -d "${TMPDIR:-/tmp}/dh-window-$ARCH.XXXXXX")" || exit 2
 trap 'rm -rf "$RUN"' EXIT
 SRC="$RUN/src"; mkdir "$SRC" && cp "$D"/include/*.h "$D"/provider/window/*.[hc] "$D"/provider/dh_channel.h "$D"/provider/dh_region.[ch] "$D"/provider/dh_pbell.h "$D"/tests/dh_hostile.h "$D"/tests/window/*.[ch] "$D"/tests/window/standin/*.[ch] "$SRC/" 2> /dev/null
@@ -37,7 +37,7 @@ build() { # draw_test also needs the engine and the host frameworks
 	local dir=$1 test=$2 x=(); shift 2
 	[ ${#XSRC[@]} -eq 0 ] || x=(-std=gnu11 "${XSRC[@]/#/$dir/}")
 	[ "$test" = draw_test ] && x=("$dir/dh_draw.c" -framework IOSurface -framework CoreFoundation)
-	[ "$test" = win_draw ] && x+=(-framework IOSurface -framework CoreFoundation)
+	{ [ "$test" = win_draw ] || [ "$test" = win_hostile ]; } && x+=(-framework IOSurface -framework CoreFoundation)
 	clang "${CF[@]}" -I"$dir" "$@" "$dir/$test.c" ${x[@]+"${x[@]}"} -o "$dir/$test" 2> "$dir/build.log"
 }
 section() { # name test expected_cases
@@ -341,6 +341,15 @@ typedef struct { dh_win' '	pump(w);
 
 typedef struct { dh_win'
 		mutasan win_draw dh_window.c "the seam closed in close() under a draw (use after free)" '	dispatch_source_cancel(w->src);' '	if (w->seam->close) w->seam->close(w->draw); dispatch_source_cancel(w->src);'
+		;;
+	hostile)
+		XSRC=(dh_window.c dh_region.c region_wrap.c mock_core.c dh_window_draw.c dh_draw.c)
+		section hostile win_hostile 40
+		mut win_hostile dh_window_shm.h "hostile: the provider was ended" 'static inline int dhw_lock_try(dhw_region *r, uint32_t who) {
+	uint32_t *own = dhw_own_word(r, who);' 'static inline int dhw_lock_try(dhw_region *r, uint32_t who) {
+	uint32_t *own = dhw_own_word(r, who);
+	if (who == DHW_LOCK_PROVIDER) { uint32_t e = 0; return __atomic_compare_exchange_n(own, &e, 1u, 0, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED); }'
+		mut win_hostile dh_draw.c "hostile: the provider was ended" 'dh_shared_out(row, src + (size_t)j * ss + (size_t)b->x0 * 4, (size_t)(b->x1 - b->x0) * 4);' 'memcpy(row, src + (size_t)j * ss + (size_t)b->x0 * 4, (size_t)(b->x1 - b->x0) * 4);'
 		;;
 	esac
 done
