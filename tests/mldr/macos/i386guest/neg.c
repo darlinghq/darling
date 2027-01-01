@@ -59,6 +59,8 @@ int main(int argc, char **argv)
 	if (is(m, "farstat")) stat("/", (void *)0xfffffff8); /* each out-pointer leaves the window */
 	if (is(m, "farpread")) pread(open("/dev/null", 0), (void *)0xfffffff8, 64, 0);
 	if (is(m, "fartz")) { long tv[2]; gettimeofday(tv, (void *)0xfffffffc); }
+	if (is(m, "fartv")) gettimeofday((void *)0xfffffffc, 0);
+	if (is(m, "farabs")) raw(116, 0, 0, 0xfffffffc, 0, 0); /* the third argument */
 	if (is(m, "int81")) __asm__ volatile("xorl %%eax, %%eax; int $0x81" ::: "eax", "cc", "memory"); /* Mach trap gate (unsupported trap 0) */
 	if (is(m, "int82")) __asm__ volatile("int $0x82" ::: "eax", "memory"); /* machine-dependent gate */
 	if (is(m, "stackhole")) { /* the syscall's argument words are in an unmapped page: EFAULT, then a sane stack again */

@@ -60,6 +60,8 @@ int main(int argc, char **argv)
 	if (is(m, "farstat")) stat("/", (void *)0x700000000000L); /* each out-pointer leaves the window */
 	if (is(m, "farpread")) pread(open("/dev/null", 0), (void *)0x700000000000L, 64, 0);
 	if (is(m, "fartz")) { long tv[2]; gettimeofday(tv, (void *)0x700000000000L); }
+	if (is(m, "fartv")) gettimeofday((void *)0x700000000000L, 0);
+	if (is(m, "farabs")) raw(0x2000074, 0, 0, 0x700000000000L, 0, 0); /* the third argument */
 	if (is(m, "ret5")) return 5; /* main returns: the start glue exits with its value */
 	if (is(m, "exit70")) _exit(70);
 	if (is(m, "exit256")) _exit(256);

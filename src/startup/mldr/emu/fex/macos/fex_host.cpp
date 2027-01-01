@@ -567,10 +567,11 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
     const int32_t tz[2] = {g_zone.tz_minuteswest, g_zone.tz_dsttime};
     uint64_t now = 0;
     if ((err = a2 ? guest_commpage_gettimeofday(&g_clock, &tv, &now) : guest_tod(&tv) ? errno : 0)) break;
-    // As macOS: tv, tz, then the third value, and what was written before a bad pointer stays.
-    if (a0 && !put_timeval(a0, tv)) err = EFAULT;
-    else if (a1 && !write_guest_mem(a1, tz, sizeof tz)) err = EFAULT;
-    else if (a2 && !write_guest_mem(a2, &now, sizeof now)) err = EFAULT;
+    // As macOS: tv, tz, then the third value, and what was written before a bad pointer stays. guest_ok ends the guest on
+    // an address outside the window, which write_guest_mem alone would answer with EFAULT.
+    if (a0 && !(guest_ok(a0, g_is32 ? 8 : 16, GMEM_PROT_WRITE) && put_timeval(a0, tv))) err = EFAULT;
+    else if (a1 && !(guest_ok(a1, sizeof tz, GMEM_PROT_WRITE) && write_guest_mem(a1, tz, sizeof tz))) err = EFAULT;
+    else if (a2 && !(guest_ok(a2, 8, GMEM_PROT_WRITE) && write_guest_mem(a2, &now, sizeof now))) err = EFAULT;
     break;
   }
   case kSysIoctl: {
