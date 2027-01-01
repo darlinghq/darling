@@ -10,9 +10,15 @@
 #ifdef DH_TEST_KIND
 extern const dh_channel_ops dh_test_kind, dh_test_kind2;
 #endif
+#ifdef DH_KIND_VDEC // the shipped provider; a build of this file without the Objective-C sources of provider/vdec leaves it out
+extern const dh_channel_ops vdec_channel_ops;
+#endif
 static const dh_channel_ops *const kinds[] = {
 #ifdef DH_TEST_KIND
 	&dh_test_kind, &dh_test_kind2,
+#endif
+#ifdef DH_KIND_VDEC
+	&vdec_channel_ops,
 #endif
 	NULL
 };
