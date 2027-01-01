@@ -14,7 +14,7 @@ enum { TK_ECHO, TK_FAIL, TK_LATE, TK_LATE_BAD, TK_TAKE_TWICE, TK_RESERVE, TK_EAR
 
 #pragma pack(push, 4)
 typedef struct { mach_msg_header_t h; mach_msg_body_t b; mach_msg_port_descriptor_t d[2]; struct { uint32_t flags; int32_t fail; uint32_t close_ms, reserve_lo, reserve_hi, stall_ms, fault, bad; } body; } tk_open;
-typedef struct { mach_msg_header_t h; mach_msg_body_t b; mach_msg_port_descriptor_t d[TK_OPEN_REP_DESC]; struct { int32_t status; uint32_t handle, conn_id, conn_flags, provider_mode, pad; } body; } tk_open_rep;
+typedef struct { mach_msg_header_t h; mach_msg_body_t b; mach_msg_port_descriptor_t d[TK_OPEN_REP_DESC]; struct { int32_t status; uint32_t handle, conn_id, conn_flags, provider_mode, seen; } body; } tk_open_rep; // seen: dh_chan_handle() as open() saw it
 typedef struct { mach_msg_header_t h; struct { uint32_t handle, op, a_lo, a_hi; } body; } tk_ctl;
 typedef struct { mach_msg_header_t h; struct { int32_t status; uint32_t value; } body; } tk_ctl_rep;
 typedef struct { mach_msg_header_t h; uint32_t handle; } tk_destroy;

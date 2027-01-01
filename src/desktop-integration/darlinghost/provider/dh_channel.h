@@ -6,8 +6,8 @@
 // Bodies. Every reply body starts with int32_t status; an open reply continues with uint32_t handle. The core writes both.
 // Every reply has the exact size and descriptor count of its schema row, on success and on error; unused fields are 0.
 // Every control and destroy request body starts with uint32_t handle; the core resolves it against the sending connection. A handle is
-// never 0 and never used twice while the provider runs; when they run out, an open gets DH_E_LIMIT and open() is not called. That takes
-// 2^32 opens whose reply right was alive: an open without one is dropped, with no handle, no open() and no reply.
+// never 0 and never used twice while the provider runs, also when open() fails; when they run out, an open gets DH_E_LIMIT and open() is not
+// called. That takes 2^32 opens that reached open(): a request refused before it (a bad right, no live reply right, a cap) uses none.
 #ifndef DH_CHANNEL_H
 #define DH_CHANNEL_H
 #include <stddef.h>
@@ -76,7 +76,7 @@ typedef struct {
 	int32_t (*control)(dh_chan *ch, void *state, const dh_req *q, dh_rsp *r);
 
 	// Called exactly once per opened channel: destroy request, disconnect or client death (also the exit or exec of the
-	// process that sent the CONNECT, whoever holds its ports). The handle is already invalid
+	// process that sent the CONNECT, whoever holds its ports). The handle is already invalid for the client (dh_chan_handle still gives it)
 	// and no further call is made on the channel. Must only START the shutdown and return. When every thread but the
 	// caller is joined and all memory is freed, call dh_chan_closed(ch). The kind itself answers every reply right it
 	// still holds, with dh_late_reply() and DH_E_DISCONNECTED; the core does not. Not called when the provider process exits.
@@ -103,6 +103,9 @@ mach_port_t dh_take_reply(dh_chan *ch);
 // descriptors and always consumes the right. The caller guarantees one call per right. The size must match the schema row
 // of reply_id; a mismatch is a bug in the kind: it is logged and the right destroyed, so the client sees DH_E_PROVIDER_GONE.
 void dh_late_reply(mach_port_t reply, int32_t reply_id, int32_t status, const uint32_t *extra, uint32_t n_extra);
+
+// Any thread, from open() until dh_chan_closed(): the handle the client gets in the reply to the open, known to open() already. Never 0.
+uint32_t dh_chan_handle(const dh_chan *ch);
 
 // Any thread, exactly once after close() was called, and may be called from inside close(). ch is invalid afterwards. A second call is
 // a bug the core cannot always catch: the slot may already belong to another channel, which would then be ended.

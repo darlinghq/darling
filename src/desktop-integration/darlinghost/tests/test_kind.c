@@ -13,7 +13,7 @@
 #include <unistd.h>
 
 enum { HELD = 8, JOBS = 1024 };
-struct st { dh_chan *ch; uint32_t flags, close_ms; int late; mach_port_t held[HELD], req[2], mv, cp, mk; }; // late: late-reply jobs still queued
+struct st { dh_chan *ch; uint32_t handle, flags, close_ms; int late; mach_port_t held[HELD], req[2], mv, cp, mk; }; // late: late-reply jobs still queued
 struct job { struct st *s; int slot; uint64_t due; unsigned gate; int32_t reply_id; uint32_t extra; }; // slot -1: finish the close
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t cv = PTHREAD_COND_INITIALIZER;
 static struct job jobs[JOBS]; static int njobs;
@@ -51,7 +51,7 @@ static void destroy(struct st *s)
 	for (int i = 0; i < 3; i++) mach_port_mod_refs(self(), p[i], MACH_PORT_RIGHT_RECEIVE, -1);
 	free(s);
 }
-static void finish(struct st *s) { dh_chan *ch = s->ch; drop_req(s->req); destroy(s); closed++; dh_chan_closed(ch); }
+static void finish(struct st *s) { dh_chan *ch = s->ch; if (dh_chan_handle(ch) != s->handle) badrefs++; drop_req(s->req); destroy(s); closed++; dh_chan_closed(ch); }
 
 static uint64_t now(void) { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
 static int ready(const struct job *j) { return j->due <= now() && (j->slot >= 0 || (!j->s->late && (!(j->s->flags & TK_GATED) || atomic_load(&gate) != j->gate))); }
@@ -85,13 +85,13 @@ static int32_t tk_do_open(dh_chan *ch, const dh_req *q, dh_rsp *r, void **state)
 	const __typeof__(((tk_open *)0)->body) *b = q->body;
 	struct st *s = calloc(1, sizeof *s);
 	opens++;
-	*s = (struct st){ .ch = ch, .flags = b->flags, .close_ms = b->close_ms, .req = { q->ports[0], q->ports[1] }, .mv = newport(0), .cp = newport(1), .mk = newport(0) };
+	*s = (struct st){ .ch = ch, .handle = dh_chan_handle(ch), .flags = b->flags, .close_ms = b->close_ms, .req = { q->ports[0], q->ports[1] }, .mv = newport(0), .cp = newport(1), .mk = newport(0) };
 	int32_t st = dh_chan_reserve(ch, dh_u64(b->reserve_lo, b->reserve_hi));
 	if (b->stall_ms) usleep(b->stall_ms * 1000);
 	if (!st) st = b->fail;
 	if (st) { destroy(s); r->ports[0].name = self(); r->ports[0].disposition = MACH_MSG_TYPE_COPY_SEND; r->body[1] = r->body[5] = 77; return st; } // junk the core must not send
 	fill(s, r, TK_OPEN_REP_DESC); spoil(s, r, b->bad);
-	r->body[2] = q->conn_id; r->body[3] = q->conn_flags; r->body[4] = q->provider_mode;
+	r->body[2] = q->conn_id; r->body[3] = q->conn_flags; r->body[4] = q->provider_mode; r->body[5] = dh_chan_handle(ch);
 	atomic_store(&fault, (int)b->fault);
 	*state = s;
 	return DH_OK;
@@ -140,7 +140,7 @@ static int32_t tk_control(dh_chan *ch, void *state, const dh_req *q, dh_rsp *r)
 static void tk_close(dh_chan *ch, void *state)
 {
 	struct st *s = state; mach_port_t p[HELD];
-	(void)ch; closes++;
+	closes++; if (dh_chan_handle(ch) != s->handle) badrefs++; // still the same while closing, from any thread, until dh_chan_closed
 	pthread_mutex_lock(&mu);
 	for (int i = 0; i < HELD; i++) { p[i] = s->held[i]; s->held[i] = MACH_PORT_NULL; } // the jobs find nothing left to answer
 	for (int i = 0; i < njobs; i++) if (jobs[i].s == s) jobs[i].due = 0;

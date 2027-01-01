@@ -20,7 +20,7 @@ static const dh_channel_ops *const kinds[] = {
 enum phase { CH_FREE, CH_OPENING, CH_LIVE, CH_CLOSING };
 struct dh_chan {
 	enum phase phase;
-	uint32_t handle; // 0 unless live
+	uint32_t handle; // 0 only while free; set before open() runs, and kept until the channel is free
 	dh_chan_owner *o; // valid until the channel is free: the connection's slot waits for it
 	const dh_channel_ops *ops;
 	void *state;
@@ -119,7 +119,7 @@ static void release(struct dh_chan *ch)
 
 static void start_close(struct dh_chan *ch)
 {
-	ch->phase = CH_CLOSING; ch->handle = 0;
+	ch->phase = CH_CLOSING;
 	ch->ops->close(ch, ch->state);
 }
 
@@ -132,6 +132,7 @@ static void closed_on_queue(void *p)
 }
 // Always queued, also from the control queue itself, so nothing is freed under close() or its caller.
 void dh_chan_closed(dh_chan *ch) { dispatch_async_f(dispatch_get_main_queue(), ch, closed_on_queue); }
+uint32_t dh_chan_handle(const dh_chan *ch) { return ch->handle; }
 
 static struct dh_chan *find(const dh_chan_owner *o, const dh_channel_ops *k, uint32_t handle)
 {
@@ -147,11 +148,11 @@ static void open_chan(dh_chan_owner *o, const dh_channel_ops *k, const dh_req *q
 	struct dh_chan *ch = NULL; dh_rsp r = { 0 }; int32_t st = DH_E_LIMIT;
 	for (int i = 0; i < DH_CHAN_MAX_TOTAL && !ch && next_handle && o->n < DH_CHAN_MAX_PER_CONN; i++) if (chans[i].phase == CH_FREE) ch = &chans[i];
 	if (ch) {
-		*ch = (struct dh_chan){ .phase = CH_OPENING, .o = o, .ops = k, .in_call = 1 }; o->n++;
+		*ch = (struct dh_chan){ .phase = CH_OPENING, .handle = next_handle++, .o = o, .ops = k, .in_call = 1 }; o->n++; // a failed open() keeps its handle used
 		st = k->open(ch, q, &r, &ch->state);
 		ch->in_call = 0;
 		if (st) { release(ch); r = (dh_rsp){ 0 }; }
-		else { ch->phase = CH_LIVE; r.body[1] = ch->handle = next_handle++; h->msgh_bits &= ~MACH_MSGH_BITS_COMPLEX; } // the request's rights are the channel's now
+		else { ch->phase = CH_LIVE; r.body[1] = ch->handle; h->msgh_bits &= ~MACH_MSGH_BITS_COMPLEX; } // the request's rights are the channel's now
 	}
 	r.body[0] = (uint32_t)st;
 	if (answer(h, &r) && !st) start_close(ch); // nobody knows the handle

@@ -170,13 +170,16 @@ static void t_flags(const char *what, uint32_t mode)
 
 static void t_last(void) // three connection ids and three handles are left
 {
-	conn_t c[3]; uint32_t h[3]; int bad = 0; for (int i = 0; i < 3; i++) { c[i] = dial(); bad += c[i].st != 0; }
+	conn_t c[3]; uint32_t h[2]; int bad = 0; for (int i = 0; i < 3; i++) { c[i] = dial(); bad += c[i].st != 0; }
 	expect("last connection ids: three connects", bad, 0); expect("last connection ids: then DH_E_LIMIT", dial().st, DH_E_LIMIT); hangup(&c[2]); int free_slot = wait_stat("conns", 2) == 2; expect("last connection ids: also with a free slot", free_slot ? dial().st : -1, DH_E_LIMIT);
 	for (int i = 0; i < 5; i++) { set_req(R1, R2); post(c[0].conn, TK_BASE + TK_OPEN, OPEN_SIZE, 1, 0); } // no reply right: must not use a handle
-	for (int i = 0; i < 3; i++) h[i] = open1(c[i % 2].conn, 0); expect("last handles: three opens", h[0] == UINT32_MAX - 2 && h[1] == UINT32_MAX - 1 && h[2] == UINT32_MAX, 1);
+	int o1 = stat1("opens"); expect("last handles: a failed open", open_b(c[0].conn, 0, DH_E_PROVIDER, 0, 0), DH_E_PROVIDER); expect("last handles: open() was called", stat1("opens") - o1, 1);
+	int seen = 0; for (int i = 0; i < 2; i++) { h[i] = open1(c[i].conn, 0); seen += B.orep.body.seen == h[i]; }
+	expect("last handles: the kind saw the handle the client got", seen, 2);
+	expect("last handles: the failed open used one, two opens are left", h[0] == UINT32_MAX - 1 && h[1] == UINT32_MAX, 1);
 	int o0 = stat1("opens"); set_req(R1, R2); expect("last handles: then DH_E_LIMIT", rpc(c[0].conn, TK_BASE + TK_OPEN, OPEN_SIZE, 1), DH_E_LIMIT); expect("last handles: no handle, no rights", (int)B.orep.body.handle + rights(), 0); drop_rights();
-	destroy(c[0].conn, h[0]); int closed = wait_stat("chans", 2) == 2; expect("last handles: none comes back after a destroy", closed ? open_b(c[1].conn, 0, 0, 0, 0) : -1, DH_E_LIMIT);
-	expect("last handles: open() was not called", stat1("opens") - o0, 0); expect("last handles: the open channels still work", ctl(c[1].conn, h[1], TK_ECHO, 0) || ctl(c[0].conn, h[2], TK_ECHO, 0), 0);
+	destroy(c[0].conn, h[0]); int closed = wait_stat("chans", 1) == 1; expect("last handles: none comes back after a destroy", closed ? open_b(c[1].conn, 0, 0, 0, 0) : -1, DH_E_LIMIT);
+	expect("last handles: open() was not called", stat1("opens") - o0, 0); expect("last handles: the open channels still work", ctl(c[1].conn, h[1], TK_ECHO, 0), 0);
 	hangup(&c[0]); hangup(&c[1]); expect("last handles: all closed", wait_stat("chans", 0), 0);
 }
 
@@ -185,7 +188,7 @@ static void t_basic(void)
 	conn_t a = dial(), b = dial(); rebase();
 	int bad = 0;
 	set_req(R1, R2); expect("open: status and exact shape", rpc(a.conn, TK_BASE + TK_OPEN, OPEN_SIZE, 1), DH_OK);
-	uint32_t h = B.orep.body.handle, id = B.orep.body.conn_id; expect("open: 19 send rights", rights(), 19); expect("open: a handle and a connection id", h && id, 1); drop_rights();
+	uint32_t h = B.orep.body.handle, id = B.orep.body.conn_id; expect("open: 19 send rights", rights(), 19); expect("open: open() saw the handle of the reply", B.orep.body.seen == B.orep.body.handle, 1); expect("open: a handle and a connection id", h && id, 1); drop_rights();
 	set_req(R1, R2); rpc(a.conn, TK_BASE + TK_OPEN, OPEN_SIZE, 1); uint32_t h2 = B.orep.body.handle; bad += h2 == h || !h2 || B.orep.body.conn_id != id; drop_rights();
 	set_req(R1, R2); rpc(b.conn, TK_BASE + TK_OPEN, OPEN_SIZE, 1); uint32_t hb = B.orep.body.handle; bad += !hb || B.orep.body.conn_id == id; drop_rights();
 	expect("open: handles differ, the connection id is per connection", bad, 0);
@@ -218,7 +221,7 @@ static void t_basic(void)
 	expect("256 opens and destroys on two connections: no handle repeats", bad, 0);
 	int o0 = stat1("opens"), f0 = val("closes"); uint32_t x = 1; bad = 0;
 	set_req(R1, R2); B.open.body.fail = DH_E_UNSUPPORTED; expect("failed open: status and exact shape", rpc(a.conn, TK_BASE + TK_OPEN, OPEN_SIZE, 1), DH_E_UNSUPPORTED);
-	expect("failed open: no handle, no words, no rights", (B.orep.body.handle || B.orep.body.pad) + rights(), 0); drop_rights();
+	expect("failed open: no handle, no words, no rights", (B.orep.body.handle || B.orep.body.seen) + rights(), 0); drop_rights();
 	for (int i = 0; i < rounds; i++) bad += open_b(a.conn, 0, DH_E_PROVIDER, 40000, &x) != DH_E_PROVIDER || x;
 	expect("failed open: not closed", (stat1("opens") != o0 + rounds + 1) + (val("closes") != f0), 0);
 	expect("failed open, repeated: results, and back to the baseline", bad + back(2), 0);
