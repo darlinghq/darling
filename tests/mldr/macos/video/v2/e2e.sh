@@ -54,11 +54,10 @@ for spec in "420v a c a" "BGRA a a a"; do
 	for c in "$@"; do args+=("$T/$c.dump" "$T/$c.$fmt.ref"); done
 	run perl -e 'alarm 600; exec @ARGV' "$T/ship/dh-run" --provider "$T/ship/dh-provider" -- "$T/shipped" "$fmt" "${args[@]}" || { shipped="failed ($fmt $*)"; break; }
 done
-# Whether the shipped provider can decode is a question of which host services machsrv may hand out, and that is not this script's to
-# widen: a failure is printed, and fatal only with E2E_SHIPPED=1.
+# A failure here is fatal. E2E_SHIPPED=0 only prints it, for a host whose provider cannot decode yet.
 if [ "$shipped" != ok ]; then
-	[ "${E2E_SHIPPED:-}" != 1 ] || fail "$ARCH: the decode in the shipped provider $shipped"
-	echo "v2 e2e $ARCH: the decode in the shipped provider $shipped (not fatal: E2E_SHIPPED=1 makes it so)"
+	[ "${E2E_SHIPPED:-1}" = 0 ] || fail "$ARCH: the decode in the shipped provider $shipped"
+	echo "v2 e2e $ARCH: the decode in the shipped provider $shipped (not fatal: E2E_SHIPPED=0)"
 else
 	echo "v2 e2e $ARCH: the decode in the shipped provider OK"
 fi
