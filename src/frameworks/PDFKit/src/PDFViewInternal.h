@@ -107,6 +107,13 @@ extern unsigned DarlingPDFGeometryGeneration __attribute__((visibility("hidden")
 - (void)_postNotification:(NSNotificationName)name;
 @end
 
+// PDFViewMouse.m
+@interface PDFView (DarlingPointing)
+// The topmost link at a point of the view, else the topmost annotation.
+- (PDFAnnotation *)_darlingAnnotationAtPoint:(NSPoint)point;
+- (BOOL)_darlingDragButtonIsDown;
+@end
+
 // PDFViewCursor.m
 @interface PDFView (DarlingTracking)
 - (void)_darlingStartTracking;

@@ -5,6 +5,7 @@
 // text, and which cursor each area has.
 // Test: tests/src/pdfkit_view_cursor.m
 
+#import <PDFKit/PDFAnnotation.h>
 #import <PDFKit/PDFPage.h>
 #import "PDFViewInternal.h"
 #import <AppKit/NSClipView.h>
@@ -71,7 +72,12 @@
     if (page == nil)
         return kPDFNoArea;
     CGPoint inPage = NSPointToCGPoint([self convertPoint:point toPage:page]);
-    return [page characterIndexAtPoint:inPage] >= 0 ? kPDFPageArea | kPDFTextArea : kPDFPageArea;
+    PDFAreaOfInterest area = kPDFPageArea;
+    if ([page characterIndexAtPoint:inPage] >= 0)
+        area |= kPDFTextArea;
+    if ([[[self _darlingAnnotationAtPoint:point] type] isEqualToString:@"Link"])
+        area |= kPDFLinkArea;
+    return area;
 }
 
 - (PDFAreaOfInterest)areaOfInterestForMouse:(NSEvent *)event

@@ -154,7 +154,7 @@ typedef NS_OPTIONS(NSInteger, PDFAreaOfInterest) {
 - (NSRect)convertRect:(NSRect)rect fromPage:(PDFPage *)page;
 - (PDFPage *)pageForPoint:(NSPoint)point nearest:(BOOL)nearest;
 
-// Of a point of the view. Annotations and links are not told apart from the page yet.
+// Of a point of the view. Annotations other than links are not told apart from the page.
 - (PDFAreaOfInterest)areaOfInterestForPoint:(NSPoint)point;
 - (PDFAreaOfInterest)areaOfInterestForMouse:(NSEvent *)event;
 - (void)setCursorForAreaOfInterest:(PDFAreaOfInterest)area;

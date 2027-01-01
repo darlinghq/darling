@@ -352,6 +352,13 @@ static BOOL isLink(PDFAnnotation *annotation)
     _darlingState->autoscroll = nil;
 }
 
+// Whether the button of the drag is still down. Its release may go to a modal session opened in the
+// middle of the drag, or to an override of mouseUp: that does not call super.
+- (BOOL)_darlingDragButtonIsDown
+{
+    return ([NSEvent pressedMouseButtons] & 1) != 0;
+}
+
 // The drag goes on where it rests.
 - (void)_darlingAutoscroll:(NSTimer *)timer
 {
@@ -360,13 +367,14 @@ static BOOL isLink(PDFAnnotation *annotation)
     [[self retain] autorelease];
     struct DarlingPDFViewState *state = _darlingState;
     // nor in a window that was closed, which may never hear of the button
-    if (!state->dragging || !state->anchored || ([self window] != nil && ![[self window] isVisible])) {
+    if (!state->dragging || !state->anchored || ![self _darlingDragButtonIsDown] ||
+        ([self window] != nil && ![[self window] isVisible])) {
         [self _darlingStopAutoscroll];
         return;
     }
     NSPoint point = [self convertPoint:state->draggedTo fromView:nil];
-    // not after an observer of the scroll has shown another document
-    if ([self _darlingScrollTowards:point] && state->anchored)
+    // not after an observer of the scroll has ended the drag or shown another document
+    if ([self _darlingScrollTowards:point] && state->dragging && state->anchored)
         [self _darlingExtendTo:[self _darlingPositionAtPoint:point]];
 }
 
@@ -389,11 +397,13 @@ static BOOL isLink(PDFAnnotation *annotation)
         return;
     }
     NSPoint point = [self convertPoint:[event locationInWindow] fromView:nil];
-    [self _darlingScrollTowards:point];
-    [self _darlingExtendTo:[self _darlingPositionAtPoint:point]];
-
     struct DarlingPDFViewState *state = _darlingState;
-    // an observer of the scroll or the selection may have taken the view away
+    [self _darlingScrollTowards:point];
+    // an observer of the scroll may have ended the drag or shown another document
+    if (!state->dragging || !state->anchored)
+        return;
+    [self _darlingExtendTo:[self _darlingPositionAtPoint:point]];
+    // and one of the selection may have taken the view away
     if (!state->dragging || !state->anchored)
         return;
     state->draggedTo = [event locationInWindow];

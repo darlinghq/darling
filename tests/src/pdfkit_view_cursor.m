@@ -13,11 +13,13 @@
 #include <unistd.h>
 
 static int gone;
+static BOOL released; // the button, which made-up events do not hold
 
 @interface Counted : PDFView
 @end
 @implementation Counted
 - (void)dealloc { gone++; [super dealloc]; }
+- (BOOL)_darlingDragButtonIsDown { return !released; }
 @end
 
 // "abc" from (10, 48) to (25, 58) on a page of 100 by 100, in the middle of a view of 300 by 200
@@ -48,6 +50,41 @@ static void testAreas(void)
     CHECK([view areaOfInterestForMouse:event] == (kPDFPageArea | kPDFTextArea));
     [view setDocument:nil];
     CHECK([view areaOfInterestForPoint:NSMakePoint(150, 100)] == kPDFNoArea);
+}
+
+static void testMoreAreas(void)
+{
+    PDFView *view = makeView();
+    PDFPage *page = [[view document] pageAtIndex:0];
+    PDFAnnotation *link = [[[PDFAnnotation alloc] initWithBounds:NSMakeRect(5, 40, 40, 30)
+        forType:PDFAnnotationSubtypeLink withProperties:nil] autorelease];
+    [page addAnnotation:link];
+    CHECK([view areaOfInterestForPoint:onPage(view, 17, 53)] == (kPDFPageArea | kPDFTextArea | kPDFLinkArea));
+    CHECK([view areaOfInterestForPoint:onPage(view, 40, 65)] == (kPDFPageArea | kPDFLinkArea));
+    CHECK([view areaOfInterestForPoint:onPage(view, 60, 20)] == kPDFPageArea);
+    [page setDisplaysAnnotations:NO];
+    CHECK([view areaOfInterestForPoint:onPage(view, 40, 65)] == kPDFPageArea);
+
+    // twice the size, and a page turned by a quarter
+    view = makeView();
+    [view setScaleFactor:2];
+    CHECK([view areaOfInterestForPoint:onPage(view, 17, 53)] == (kPDFPageArea | kPDFTextArea));
+    CHECK([view areaOfInterestForPoint:onPage(view, 40, 53)] == kPDFPageArea);
+    [view setScaleFactor:1];
+    [[[view document] pageAtIndex:0] setRotation:90];
+    [view layoutDocumentView];
+    CHECK([view areaOfInterestForPoint:onPage(view, 17, 53)] == (kPDFPageArea | kPDFTextArea));
+    CHECK([view areaOfInterestForPoint:onPage(view, 40, 53)] == kPDFPageArea);
+
+    // two pages with a space between them
+    PDFView *two = [[[Counted alloc] initWithFrame:NSMakeRect(0, 0, 300, 400)] autorelease];
+    [two setDocument:documentOf([PDFDocument class], [NSArray arrayWithObjects:@"", @"", nil], @"")];
+    PDFDocument *document = [two document];
+    CGFloat bottom = [two convertPoint:NSMakePoint(50, 0) fromPage:[document pageAtIndex:0]].y;
+    CGFloat top = [two convertPoint:NSMakePoint(50, 100) fromPage:[document pageAtIndex:1]].y;
+    CHECK(bottom - top > 2);
+    CHECK([two areaOfInterestForPoint:NSMakePoint(150, (bottom + top) / 2)] == kPDFNoArea);
+    CHECK([two areaOfInterestForPoint:NSMakePoint(150, bottom + 2)] == kPDFPageArea);
 }
 
 static void move(PDFView *view, NSPoint at)
@@ -168,10 +205,75 @@ static void testAutoscroll(void)
         later = NSMinY([content visibleRect]);
         spin(0.3);
         CHECK(NSMinY([content visibleRect]) == later);
+
+        // nor when it went up without the view hearing of it
+        drag(view, NSLeftMouseDown, [view convertPoint:NSMakePoint(10.5, 53) fromPage:first]);
+        drag(view, NSLeftMouseDragged, NSMakePoint(50, -10));
+        released = YES;
+        later = NSMinY([content visibleRect]);
+        spin(0.3);
+        CHECK(NSMinY([content visibleRect]) == later);
+        released = NO;
+
+        // nor in another document set meanwhile
+        drag(view, NSLeftMouseDown, [view convertPoint:NSMakePoint(50, 53) fromPage:[view currentPage]]);
+        drag(view, NSLeftMouseDragged, NSMakePoint(50, -10));
+        [view setDocument:documentOf([PDFDocument class], contents, @"")];
+        later = NSMinY([[view documentView] visibleRect]);
+        spin(0.3);
+        CHECK(NSMinY([[view documentView] visibleRect]) == later);
+        drag(view, NSLeftMouseUp, NSMakePoint(50, -10));
         gone = 0;
     }
     // no timer keeps the view
     CHECK(gone == 1);
+}
+
+// An observer of the scroll lets the button go, or shows another document, in the middle of a step.
+static void testChangedWhileScrolling(void)
+{
+    NSMutableArray *contents = [NSMutableArray array];
+    for (int i = 0; i < 12; i++)
+        [contents addObject:@"BT /F1 10 Tf 10 50 Td (abc) Tj ET"];
+    for (int byTimer = 0; byTimer < 2; byTimer++) {
+        for (int another = 0; another < 2; another++) {
+            PDFView *view = [[[Counted alloc] initWithFrame:NSMakeRect(0, 0, 100, 100)] autorelease];
+            [view setDisplaysPageBreaks:NO];
+            [view setDocument:documentOf([PDFDocument class], contents, @"")];
+            PDFDocument *next = documentOf([PDFDocument class], contents, @"");
+            drag(view, NSLeftMouseDown, [view convertPoint:NSMakePoint(10.5, 53)
+                fromPage:[[view document] pageAtIndex:0]]);
+            // a first step within the page, for the timer to go on from
+            if (byTimer)
+                drag(view, NSLeftMouseDragged, NSMakePoint(50, -10));
+            __block int changes = 0;
+            __block NSString *selected = nil;
+            id observer = [[NSNotificationCenter defaultCenter]
+                addObserverForName:PDFViewVisiblePagesChangedNotification object:view queue:nil
+                usingBlock:^(NSNotification *note) {
+                    if (changes++ > 0)
+                        return;
+                    selected = [[[view currentSelection] string] copy];
+                    if (another)
+                        [view setDocument:next];
+                    else
+                        drag(view, NSLeftMouseUp, NSMakePoint(50, -10));
+                }];
+            if (byTimer)
+                spin(1.5);
+            else
+                drag(view, NSLeftMouseDragged, NSMakePoint(50, -150));
+            [[NSNotificationCenter defaultCenter] removeObserver:observer];
+            CHECK(changes > 0);
+            NSString *now = [[view currentSelection] string];
+            if (another)
+                CHECK(now == nil);
+            else
+                CHECK(now == selected || [now isEqualToString:selected]);
+            [selected release];
+            drag(view, NSLeftMouseUp, NSMakePoint(50, -10));
+        }
+    }
 }
 
 // An observer takes the view out of its window in the middle of a drag, which ends it.
@@ -192,9 +294,40 @@ static void testRemovedWhileDragging(void)
         CHECK([view window] == nil);
         [[NSNotificationCenter defaultCenter] removeObserver:observer];
     }
-    // a timer would keep it
-    spin(0.3);
+    // no timer was started, which would keep it until it fired
     CHECK(gone == 1);
+}
+
+// Goes on in the run loop modes of a tracking loop and of a modal session, and not in a closed window.
+static void testModesAndClosing(void)
+{
+    NSWindow *window = [[[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 100, 100)
+        styleMask:NSTitledWindowMask backing:NSBackingStoreBuffered defer:NO] autorelease];
+    [window setReleasedWhenClosed:NO];
+    [window orderFront:nil];
+    NSMutableArray *contents = [NSMutableArray array];
+    for (int i = 0; i < 12; i++)
+        [contents addObject:@"BT /F1 10 Tf 10 50 Td (abc) Tj ET"];
+    PDFView *view = [[[Counted alloc] initWithFrame:NSMakeRect(0, 0, 100, 100)] autorelease];
+    [view setDisplaysPageBreaks:NO];
+    [view setDocument:documentOf([PDFDocument class], contents, @"")];
+    [[window contentView] addSubview:view];
+    NSView *content = [view documentView];
+    drag(view, NSLeftMouseDown, [view convertPoint:NSMakePoint(10.5, 53) fromPage:[[view document] pageAtIndex:0]]);
+    drag(view, NSLeftMouseDragged, NSMakePoint(50, -10));
+    NSString *modes[] = {NSEventTrackingRunLoopMode, NSModalPanelRunLoopMode};
+    for (int i = 0; i < 2; i++) {
+        CGFloat before = NSMinY([content visibleRect]);
+        NSDate *until = [NSDate dateWithTimeIntervalSinceNow:0.3];
+        while ([until timeIntervalSinceNow] > 0 && [[NSRunLoop currentRunLoop] runMode:modes[i] beforeDate:until])
+            ;
+        CHECK(NSMinY([content visibleRect]) < before);
+    }
+    [window close];
+    CGFloat closed = NSMinY([content visibleRect]);
+    spin(0.3);
+    CHECK(NSMinY([content visibleRect]) == closed);
+    [view removeFromSuperview];
 }
 
 int main(void)
@@ -205,12 +338,15 @@ int main(void)
     int skipped = 0;
     @autoreleasepool {
         testAreas();
+        testMoreAreas();
         testTracking();
         testAutoscroll();
+        testChangedWhileScrolling();
         @try {
             [NSApplication sharedApplication];
             testCursors();
             testRemovedWhileDragging();
+            testModesAndClosing();
         } @catch (NSException *exception) {
             if ([[NSScreen screens] count] > 0)
                 @throw;
