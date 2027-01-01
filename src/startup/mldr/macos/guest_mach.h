@@ -40,6 +40,7 @@ struct guest_mach {
 /* What a send remembers about its message and its out-of-line ranges, until guest_mach_send_finish. */
 struct guest_mach_send {
 	uint32_t ndesc, gsize, hsize;
+	bool ports_over; /* the port arrays together reach the kernel's limit: they are sent from the guard */
 	int first_bad;    /* index of the first descriptor whose range could not be pinned, or -1 */
 	int first_rights; /* index of the first descriptor that carries a right (port, guarded port, port array), or -1 */
 	uint32_t nrights; /* how many carry one */
@@ -57,7 +58,12 @@ struct guest_mach_send {
 /* Guest message (gsize bytes, a private copy) to host layout in hmsg (hcap bytes). Out-of-line ranges are pinned and the
  * host descriptors point at them with deallocate cleared. A range the guest sent with deallocate goes out as a virtual copy
  * (the kernel refuses a physical copy from 8 MiB), so a receiver sees copy 1 where the guest wrote 0. Returns MACH_MSG_SUCCESS or a MACH_SEND_* code (nothing pinned, nothing to free).
- * After a success guest_mach_send_finish must be called exactly once. There is no limit on descriptors but the message size. */
+ * After a success guest_mach_send_finish must be called exactly once. There is no limit on descriptors but the message size.
+ * Most the host allocates for one sent message: the state list, at most 96 bytes per out-of-line descriptor (a descriptor is at
+ * least 12 bytes of the message, so 8 times gsize), plus the byte-swapped copies of PPC port arrays. The names of all port
+ * arrays of a message are counted together, in 64 bits, before anything is copied; a message whose arrays reach the kernel's limit of
+ * 0x10000 / 4 names in all sends every port array from the guard (the kernel refuses such a message), so the copies never exceed 64 KiB in all.
+ * Many descriptors on one range cost the list entry and a pin each, never a copy of the range. */
 kern_return_t guest_mach_send_prepare(const struct guest_mach *gm, const uint8_t *gmsg, uint32_t gsize,
     uint8_t *hmsg, uint32_t hcap, uint32_t *hsize, struct guest_mach_send *st);
 
@@ -77,6 +83,8 @@ kern_return_t guest_mach_send_finish(const struct guest_mach *gm, struct guest_m
 /* Host message received into hmsg (hlen bytes: message plus trailer) to guest layout in gmsg (gcap bytes), trailer included.
  * A 32-bit guest's context and AV trailers are 4 bytes shorter than the host's (56 and 64, not 60 and 68). *gtotal is the guest size.
  * Out-of-line memory and port arrays are copied into fresh guest regions and the host's copies are freed.
+ * Most the host allocates here: one 32-byte entry per out-of-line descriptor (3 times hlen at most); the regions themselves
+ * are the kernel's and are freed as they are copied.
  *
  * Who owns the message afterwards:
  *   MACH_MSG_SUCCESS     the module has consumed it: rights now belong to the guest, host copies are freed.

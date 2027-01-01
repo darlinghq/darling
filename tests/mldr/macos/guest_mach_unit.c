@@ -7,6 +7,7 @@
 #include <string.h>
 #include <malloc/malloc.h>
 #include <sys/mman.h>
+#include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -595,6 +596,53 @@ static void many_descriptors(void)
 	}
 }
 
+/* ---- P1: the names of all port arrays together count against the kernel's limit, not each array alone ---- */
+/* PPC message of k port-array descriptors on one guest range, each of n names; returns the result of prepare. */
+static kern_return_t ppc_arrays(uint32_t k, uint32_t n, uint8_t *g, uint8_t *h, uint32_t hcap, struct guest_mach_send *st, uint32_t *hs)
+{
+	struct guest_mach gm = mk(GM_ABI_PPC);
+	reset_ctx();
+	memset(g, 0, 28 + 12 * (size_t)k);
+	put_n(g, MACH_MSGH_BITS_COMPLEX | 0x13, 4, true); put_n(g + 24, k, 4, true);
+	for (uint32_t i = 0; i < k; i++) {
+		uint8_t *d = g + 28 + 12 * i;
+		put_n(d, 0x2000, 4, true); put_n(d + 4, n, 4, true); d[9] = 1; d[11] = MACH_MSG_OOL_PORTS_DESCRIPTOR;
+	}
+	uint32_t gs = 28 + 12 * k;
+	put_n(g + 4, gs, 4, true);
+	return guest_mach_send_prepare(&gm, g, gs, h, hcap, hs, st);
+}
+
+static bool arrays_of(uint32_t k, uint32_t n, bool all_guard)
+{
+	static uint8_t g[28 + 12 * 20000], h[28 + 16 * 20000];
+	struct guest_mach_send st; uint32_t hs = 0;
+	if (ppc_arrays(k, n, g, h, sizeof h, &st, &hs) != MACH_MSG_SUCCESS) return false;
+	bool ok = true;
+	for (uint32_t i = 0; i < k; i++) ok = ok && ((get_n(h + 28 + 16 * i, 8, false) == (uintptr_t)guard) == all_guard);
+	struct guest_mach gm = mk(GM_ABI_PPC);
+	guest_mach_send_finish(&gm, &st, all_guard ? MACH_SEND_TOO_LARGE : MACH_MSG_SUCCESS, NULL, NULL);
+	return ok && pins == 0 && nlive == 0;
+}
+static bool arrays_at_limit(void) { return arrays_of(2, 8192, true); }
+static bool arrays_below_limit(void) { return arrays_of(2, 8191, false) && arrays_of(1, 8191, false); }
+static bool arrays_one_above(void) { return arrays_of(2, 8193, true); }
+/* the reviewer's message: 240 KB, 20000 descriptors of one name fewer than the limit each would be 1251 MiB of copies; the child may use 200 MiB */
+static bool arrays_bounded(void)
+{
+	struct rlimit rl = { 300u << 20, 300u << 20 };
+	setrlimit(RLIMIT_AS, &rl);
+	return arrays_of(20000, 0x10000 / 4 - 1, true);
+}
+
+static void port_array_totals(void)
+{
+	CHECK(child_ok(arrays_at_limit), "two arrays of 8192 names reach the limit together");
+	CHECK(child_ok(arrays_below_limit), "8191 + 8191 names stay under the limit and are copied");
+	CHECK(child_ok(arrays_one_above), "two arrays of 8193 names");
+	CHECK(child_ok(arrays_bounded), "20000 arrays just under the limit stay within 300 MiB");
+}
+
 /* ---- who owns a received message: real ports, real rights, real host memory ---- */
 struct snap { uint32_t names, receives, refs; };
 static struct snap snap_of(mach_port_t p)
@@ -910,6 +958,7 @@ int main(void)
 	big_dealloc();
 	invalid_right();
 	many_descriptors();
+	port_array_totals();
 	ownership();
 	slot_refusal();
 	restore_cases();

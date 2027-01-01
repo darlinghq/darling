@@ -181,7 +181,7 @@ static kern_return_t ool_to_host(const struct guest_mach *gm, struct guest_mach_
 		page_range(o->gaddr, o->len, &lo, &n);
 		allowed = gm->ops.can_unmap(gm->ops.arg, lo, n);
 	}
-	if (allowed && !(ports && be_of(gm) && d->size >= OOL_PORTS_MAX)) p = gm->ops.pin(gm->ops.arg, o->gaddr, o->len, false);
+	if (allowed && !(ports && be_of(gm) && st->ports_over)) p = gm->ops.pin(gm->ops.arg, o->gaddr, o->len, false);
 	if (p && ports && be_of(gm)) { /* the kernel reads names as little endian: send a swapped copy */
 		uint8_t *buf = malloc(o->len);
 		if (!buf) {
@@ -204,6 +204,26 @@ static kern_return_t ool_to_host(const struct guest_mach *gm, struct guest_mach_
 	return MACH_MSG_SUCCESS;
 }
 
+/* Sum the names of all port arrays of the message, in 64 bits, before anything is allocated. The walk stops at the
+ * first descriptor it cannot size; prepare reports that error itself. */
+static uint64_t total_port_names(const struct guest_mach *gm, const uint8_t *gmsg, uint32_t gsize, uint32_t n)
+{
+	const bool be = be_of(gm), wide = wide_of(gm);
+	uint64_t total = 0;
+	uint32_t gi = HDR + 4;
+	for (uint32_t i = 0; i < n && gsize - gi >= 12; i++) {
+		uint8_t type = gmsg[gi + DESC_TYPE_AT];
+		if (type > MACH_MSG_DESCRIPTOR_MAX || gsize - gi < desc_size(type, wide)) break;
+		if (type == MACH_MSG_OOL_PORTS_DESCRIPTOR) {
+			struct gm_desc d;
+			desc_get(gmsg + gi, wide, be, &d);
+			total += d.size;
+		}
+		gi += desc_size(type, wide);
+	}
+	return total;
+}
+
 static kern_return_t prepare(const struct guest_mach *gm, const uint8_t *gmsg, uint32_t gsize,
     uint8_t *hmsg, uint32_t hcap, uint32_t *hsize, struct guest_mach_send *st)
 {
@@ -220,6 +240,7 @@ static kern_return_t prepare(const struct guest_mach *gm, const uint8_t *gmsg, u
 		wr32(hmsg + HDR, n, false);
 		gi = hi = HDR + 4;
 		st->ndesc = n;
+		st->ports_over = total_port_names(gm, gmsg, gsize, n) >= OOL_PORTS_MAX;
 		for (uint32_t i = 0; i < n; i++) {
 			if (gsize - gi < 12) return MACH_SEND_MSG_TOO_SMALL;
 			uint8_t type = gmsg[gi + DESC_TYPE_AT];

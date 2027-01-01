@@ -37,6 +37,7 @@ probe() { # NAME FILE SED_EXPR: the test must fail against the mutated module (O
 }
 echo "== planted defects (each must be caught)"
 # not planted: the receive-side descriptor end and first-descriptor checks, because the total behind them refuses the same messages
+probe ports_each guest_mach.c 's/ports \&\& be_of(gm) \&\& st->ports_over/ports \&\& be_of(gm) \&\& d->size >= OOL_PORTS_MAX/'
 probe trailer_size guest_mach.c 's/gsz = hsz - 4;/gsz = hsz;/'
 probe guarded_order guest_mach.c 's/d->name = rd32(p + (wide ? 12 : 4), be);/d->name = rd32(p + (wide ? 12 : 8), be);/'
 probe flags_order guest_mach.c 's/d->gflags = rd16(p + 8, be);/d->gflags = rd16(p + 8, false);/'
