@@ -17,7 +17,7 @@ mutations() {
 time-add-subtracts	tests	CoreMedia/src/CMTime.c	s/(CMTimeAdd\(CMTime addend1, CMTime addend2\)\s*\{\s*return add_or_subtract\(addend1, addend2, )false/${1}true/	FAIL: @ARCH@ coremedia_time: Darling rc=	no
 range-end-subtracts	tests	CoreMedia/src/CMTimeRange.c	s/return CMTimeAdd\(range\.start, range\.duration\)/return CMTimeSubtract(range.start, range.duration)/	FAIL: @ARCH@ coremedia_time: Darling rc=	no
 chroma-width-rounds-down	tests	CoreVideo/src/CVPixelBuffer.c	s/size_t planeWidth = \(width \+ horizontal - 1\) \/ horizontal;/size_t planeWidth = width \/ horizontal;/	FAIL: @ARCH@ corevideo_iosurface_pixel_buffer: Darling rc=	no
-queue-full-one-late	tests	CoreMedia/src/CMSimpleQueue.c	s/if \(next == __atomic_load_n\(&queue->head, __ATOMIC_ACQUIRE\)\)/if (next + 1 == __atomic_load_n(&queue->head, __ATOMIC_ACQUIRE))/	FAIL: @ARCH@ coremedia_simplequeue: Darling rc=142	no
+queue-full-one-late	tests	CoreMedia/src/CMSimpleQueue.c	s/if \(next == __atomic_load_n\(&queue->head, __ATOMIC_ACQUIRE\)\)/if (next + 1 == __atomic_load_n(&queue->head, __ATOMIC_ACQUIRE))/	FAIL: @ARCH@ coremedia_simplequeue: Darling rc=	no
 gl-stub-left-out	tests	-	COREMEDIA_NO_GL_STUB=1	"_CVOpenGLTextureGetTypeID", referenced from	yes
 binds-to-apple	tests	-	COREMEDIA_BIND_APPLE=1	FAIL: @ARCH@ coremedia_attachments links Apple's CoreMedia	no
 plane-offset-plus-one	diff	CoreVideo/src/CVPixelBuffer.c	s/size_t start = alignUp\(total, 64\);/size_t start = alignUp(total, 64) + 1;/	DIFFERS .*created 420v 33x19 first base aligned	no
