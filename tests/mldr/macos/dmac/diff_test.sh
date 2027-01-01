@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Self-test of diff.sh without an engine: a stub dmac execs the guest, and shell scripts stand in for guest and host
 # build. Each case must end ok, or FAIL with its reason; then mutated copies of diff.sh and difftree.py must each make
-# a case end differently. Env: OUT.
+# a case end differently. Env: OUT; DMAC_TEST_JOBS caps the mutations run at once (default: the CPU count, at most 8).
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 unset D_ONLY REQUIRE
@@ -41,6 +41,28 @@ prog unr_ref 'echo hello; mkdir "$1/x"; : > "$1/x/f"; chmod 000 "$1/x/f"'
 prog unr_more 'echo hello; mkdir "$1/x"; printf abc > "$1/x/f"; chmod 000 "$1/x/f"'
 prog unrdir 'echo hello; mkdir "$1/x"; chmod 000 "$1/x"'
 printf 'stdin-text\n' > "$T/stdin.txt"
+# guests for the metadata checks: the base program (as ref/same), then one extra step each; $T is expanded here
+B='echo hello; printf abc > "$1/out.txt"; ln -s out.txt "$1/l"'
+prog hl "$B; ln \"\$1/out.txt\" \"\$1/h\"; exit 0"
+prog hlcopy "$B; cp \"\$1/out.txt\" \"\$1/h\"; exit 0"
+prog hlout "$B; ln -f \"\$1/out.txt\" \"$T/outlink\"; exit 0"
+prog xa "$B; xattr -w user.k v \"\$1/out.txt\"; exit 0"
+prog xaval "$B; xattr -w user.k w \"\$1/out.txt\"; exit 0"
+prog xaname "$B; xattr -w user.j v \"\$1/out.txt\"; exit 0"
+prog xdir "$B; mkdir \"\$1/d\"; xattr -w user.k v \"\$1/d\"; exit 0"
+prog nodir "$B; mkdir \"\$1/d\"; exit 0"
+prog xlink "$B; xattr -s -w user.k v \"\$1/l\"; exit 0"
+prog fhid "$B; chflags hidden \"\$1/out.txt\"; exit 0"
+prog fdump "$B; chflags nodump \"\$1/out.txt\"; exit 0"
+prog mt1 "$B; touch -t 200101010101 \"\$1/out.txt\"; exit 0"
+prog mt2 "$B; touch -t 200202020202 \"\$1/out.txt\"; exit 0"
+# 64 MiB: APFS keeps a hole in a file only from about that size on (a smaller truncated file reads as all data)
+SP='echo hello; truncate -s 67108864 "$1/a"; printf Z | dd of="$1/a" bs=1 seek=%s conv=notrunc 2> /dev/null'
+prog sp "$(printf "$SP" 33554432)"
+prog spmove "$(printf "$SP" 33554433)"
+prog spblock "$(printf "$SP" 34603008)"
+prog spsize "$(printf "$SP" 33554432); truncate -s 67108865 \"\$1/a\""
+prog spdense 'echo hello; { head -c 33554432 /dev/zero; printf Z; head -c 33554431 /dev/zero; } > "$1/a"'
 
 # selftest DIR RUN: runs every case with DIR's diff.sh in the work dir RUN; prints one line per case, "name: ok" or "name: FAIL <reason prefix>"
 selftest() (
@@ -66,6 +88,19 @@ selftest() (
 	D_DIRECT=("$T/bin/engfail"); c direct_status 0 ref same
 	D_DIRECT=("$T/bin/engfault"); c direct_fault 0 ref same
 	D_STDERR=all; c stderr_all 0 errx erry
+	c hl_same 0 hl hl; c hl_copy 0 hl hlcopy; c hl_outside 0 ref hlout
+	c xattr_same 0 xa xa; c xattr_value 0 xa xaval; c xattr_name 0 xa xaname; c xattr_missing 0 xa same
+	c xattr_dir 0 xdir nodir; c xattr_link 0 xlink same
+	c flags_same 0 fhid fhid; c flags_hidden 0 fhid same; c flags_nodump 0 fdump same
+	c mtime_same 0 mt1 mt1; c mtime_value 0 mt1 mt2; c mtime_set 0 mt1 same
+	c sparse_same 0 sp sp; c sparse_dense 0 sp spdense; c sparse_moved 0 sp spmove; c sparse_block 0 sp spblock; c sparse_size 0 sp spsize
+	# fixture files the run did not touch have no mtime line, however old; one it touched does
+	local f="$2.ft"; mkdir -p "$f"; : > "$f/old"; touch -t 200101010101 "$f/old"; : > "$f/changed"
+	python3 -I "$1/difftree.py" --snapshot "$f" > "$f.snap"; touch -t 200001010000 "$f/changed"
+	# the attribute macOS adds to every file is not listed, whatever its value
+	: > "$f/prov"; xattr -w com.apple.provenance x "$f/prov" 2> /dev/null
+	echo "system_xattrs: $(python3 -I "$1/difftree.py" "$f" | grep -c 'xattr')"
+	echo "fixture_times: $(python3 -I "$1/difftree.py" "$f" "$f.snap" | awk -F'\t' '$2 == "mtime" { print $1 }' | tr '\n' ' ')"
 	only() { # NAME: cases a and b with D_ONLY=NAME, then the totals
 		local n; D_ONLY="$1"; echo "only $1: $({ for n in a b; do D_STATUS=0; dliteral hello; dcase "$n" "$T/bin/same" @W@; done; dsummary; echo "rc=$?"; } 2>&1 | sed 's/ (m + .*//' | tr '\n' ';')"
 	}
@@ -98,6 +133,28 @@ direct_banner: FAIL banner '"'"'fex_host: host
 direct_status: FAIL want status 0,
 direct_fault: FAIL engine fault: d
 stderr_all: FAIL stderr of r
+hl_same: ok
+hl_copy: FAIL files left by
+hl_outside: ok
+xattr_same: ok
+xattr_value: FAIL files left by
+xattr_name: FAIL files left by
+xattr_missing: FAIL files left by
+xattr_dir: FAIL files left by
+xattr_link: FAIL files left by
+flags_same: ok
+flags_hidden: FAIL files left by
+flags_nodump: FAIL files left by
+mtime_same: ok
+mtime_value: FAIL files left by
+mtime_set: FAIL files left by
+sparse_same: ok
+sparse_dense: ok
+sparse_moved: FAIL files left by
+sparse_block: FAIL files left by
+sparse_size: FAIL files left by
+system_xattrs: 0
+fixture_times: changed 
 only b: ok: b;diff: 1 ok, 0 fail (0 engine fault), 0 skip (only b);rc=0;
 only c: FAIL: no case c was run;diff: 0 ok, 0 fail (0 engine fault), 0 skip (only c);rc=1;'
 got="$(selftest "$HERE" "$T/run")"
@@ -106,7 +163,7 @@ else echo "FAIL: diff.sh self-test"; diff <(echo "$WANT") <(echo "$got"); exit 1
 
 # mutation probes: each edits a scratch copy and some case must change; up to 8 (no more than the CPUs) run at a
 # time, each in its own dir, and the results print in order. A mutation that leaves no result line fails.
-nmut=0; JOBS="$(sysctl -n hw.ncpu)"; [ "$JOBS" -le 8 ] || JOBS=8
+nmut=0; JOBS="${DMAC_TEST_JOBS:-$(sysctl -n hw.ncpu)}"; [ "$JOBS" -ge 1 ] 2> /dev/null || JOBS=1; [ "$JOBS" -le 8 ] || JOBS=8
 mut() { # NAME FILE OLD NEW
 	nmut=$((nmut + 1)); mut1 "$T/mut$nmut" "$@" > "$T/mut$nmut.log" 2>&1 &
 	[ $((nmut % JOBS)) != 0 ] || wait
@@ -148,6 +205,23 @@ mut "unreadable files dropped" difftree.py 'digest = "unreadable"' 'continue'
 mut "D_ONLY ignored" diff.sh '[ "${D_ONLY:-$name}" = "$name" ] ||' 'true ||'
 mut "D_ONLY without its case accepted" diff.sh '[ -z "${D_ONLY:-}" ] || [ $((D_OK + D_BAD)) -gt 0 ] ||' 'true ||'
 mut "fixture failure ignored" diff.sh '|| { echo "cannot set up $w from' '|| true || { echo "cannot set up $w from'
+mut "hardlinks not listed" difftree.py 'if len(names) > 1:' 'if False:'
+mut "link counts outside the tree count" difftree.py 'if len(names) > 1:' 'if len(names) > 1 or os.lstat(os.path.join(root, names[0])).st_nlink > 1:'
+mut "xattrs not listed" difftree.py 'for x in xs]' 'for x in []]'
+mut "xattr values not hashed" difftree.py 'hashlib.sha256(val).hexdigest()' '"-"'
+mut "xattr names not listed" difftree.py 'out.append((name.decode("utf-8", "backslashreplace"), len(val)' 'out.append(("-", len(val)'
+mut "xattrs of symlinks followed" difftree.py 'XATTR_NOFOLLOW = 1' 'XATTR_NOFOLLOW = 0'
+mut "system xattrs listed" difftree.py 'SYSTEM_XATTRS = {"com.apple.provenance"}' 'SYSTEM_XATTRS = set()'
+mut "unreadable xattrs fail" difftree.py 'if e.errno == errno.EACCES:' 'if False:'
+mut "flags not listed" difftree.py 'FLAGS_MASK = 0x800F' 'FLAGS_MASK = 0'
+mut "nodump flag not listed" difftree.py 'FLAGS_MASK = 0x800F' 'FLAGS_MASK = 0x800E'
+mut "hidden flag not listed" difftree.py 'FLAGS_MASK = 0x800F' 'FLAGS_MASK = 0x000F'
+mut "mtimes not listed" difftree.py 'rows.append("%s\tmtime\t%d" % (rel, st.st_mtime_ns))' 'pass'
+mut "every mtime listed" difftree.py ' and not (start - SLACK_NS <= st.st_mtime_ns <= end + SLACK_NS)' ''
+mut "fixture times not kept apart" difftree.py 'before.get(rel) != st.st_mtime_ns and ' ''
+mut "snapshot not passed" diff.sh '"$w" "$D_OUT/$tag.snap" >' '"$w" >'
+mut "zero blocks hashed" difftree.py 'if buf != ZERO[:len(buf)]:' 'if True:'
+mut "block numbers not hashed" difftree.py 'h.update(struct.pack(">QI", blk, len(buf))); h.update(buf)' 'h.update(buf)'
 wait
 bad=0
 for i in $(seq "$nmut"); do cat "$T/mut$i.log"; grep -q '^probe killed: ' "$T/mut$i.log" || { echo "FAIL: mutation $i was not killed"; bad=1; }; done

@@ -2,7 +2,7 @@
 # Differential harness for dmac, sourced by the case lists (libsys.sh, multidylib.sh, corpora.sh). One case runs a guest through
 # `dmac run`, the same guest straight through its engine (optional) and a host build of the same source (or a
 # literal stdout), each in a fresh copy of the fixture as its cwd, and compares exit status, stdout and the file
-# tree the run leaves behind. The reference must be built for the host CPU; this file never picks one.
+# tree the run leaves behind (difftree.py: modes, contents, links, hardlinks, extended attributes, flags, set times). The reference must be built for the host CPU; this file never picks one.
 #
 # Before each `dcase NAME GUEST [ARG...]` set (all are reset after the case):
 #   D_STATUS   required exit status of every run
@@ -41,9 +41,11 @@ d_run() {
 	if [ -n "$D_FIXTURE" ]; then [ -d "$D_FIXTURE" ] && cp -pR "$D_FIXTURE" "$w"; else mkdir -p "$w"; fi || { echo "cannot set up $w from '${D_FIXTURE}'" > "$D_OUT/$tag.setup"; return 1; }
 	w="$(cd "$w" && pwd -P)" && [ -n "$w" ] || { echo "cannot enter the work dir" > "$D_OUT/$tag.setup"; return 1; }
 	for x in "$@"; do a+=("${x//@W@/$w}"); done
+	# the fixture's times, and the time now, so difftree.py can tell a modification time the run set from one it got by writing
+	python3 -I "$D_HERE/difftree.py" --snapshot "$w" > "$D_OUT/$tag.snap" 2> "$D_OUT/$tag.setup" || { echo "difftree.py failed: $(tail -1 "$D_OUT/$tag.setup")" > "$D_OUT/$tag.setup"; return 1; }
 	(cd "$w" && umask 022 && perl -e 'alarm 60; exec @ARGV' -- env -i "${D_ENV[@]}" "${a[@]}" < "$D_STDIN" > "$D_OUT/$tag.out" 2> "$D_OUT/$tag.err") 2> /dev/null # bash's own "Segmentation fault" notice
 	echo $? > "$D_OUT/$tag.rc"
-	python3 -I "$D_HERE/difftree.py" "$w" > "$D_OUT/$tag.tree" 2> "$D_OUT/$tag.setup" || { echo "difftree.py failed: $(tail -1 "$D_OUT/$tag.setup")" > "$D_OUT/$tag.setup"; return 1; }
+	python3 -I "$D_HERE/difftree.py" "$w" "$D_OUT/$tag.snap" > "$D_OUT/$tag.tree" 2> "$D_OUT/$tag.setup" || { echo "difftree.py failed: $(tail -1 "$D_OUT/$tag.setup")" > "$D_OUT/$tag.setup"; return 1; }
 	rm -f "$D_OUT/$tag.setup"
 }
 d_fault() { # TAG: engine fault?
