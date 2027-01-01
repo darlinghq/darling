@@ -2202,4 +2202,4 @@ darling_listed_test(cfnetwork_cfnetservicebrowser_results src/external/cfnetwork
 darling_listed_test(cfnetwork_cfhost_reachability src/external/cfnetwork/tests/cfhost-reachability.c ARCHS x86_64 i386 LIBRARIES CoreFoundation CFNetwork SystemConfiguration)
 darling_listed_test(cfnetwork_cfhost_names_of_name src/external/cfnetwork/tests/cfhost-names-of-name.c ARCHS x86_64 i386 LIBRARIES CoreFoundation CFNetwork)
 
-darling_listed_test(cocotron_appkit_image_speech_apis src/external/cocotron/tests/appkit-image-speech-apis.m DISPLAY ARCHS x86_64 i386 arm64 LIBRARIES AppKit CoreImage CoreGraphics ColorSync SpeechSynthesis)
+darling_listed_test(cocotron_appkit_image_speech_apis src/external/cocotron/tests/appkit-image-speech-apis.m DISPLAY ARCHS x86_64 i386 arm64 LIBRARIES AppKit CoreImage CoreGraphics CoreText ColorSync SpeechSynthesis)
