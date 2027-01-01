@@ -22,7 +22,11 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #define _CS_FILES_H
 #include <CoreServices/MacTypes.h>
 #include <CoreServices/FileManager.h>
+#include <CoreFoundation/CFUUID.h>
+#include <CoreFoundation/CFRunLoop.h>
+#include <CoreFoundation/CFDictionary.h>
 #include <sys/types.h>
+#include <sys/acl.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -297,6 +301,110 @@ OSStatus FSUnmountVolumeSync(FSVolumeRefNum vRefNum, OptionBits flags, pid_t* di
 
 OSErr FSGetVolumeInfo(FSVolumeRefNum volume, ItemCount volumeIndex, FSVolumeRefNum *actualVolume, FSVolumeInfoBitmap whichInfo, FSVolumeInfo *info, HFSUniStr255 *volumeName, FSRef *rootDirectory);
 
+OSStatus FSCopyURLForVolume(FSVolumeRefNum vRefNum, CFURLRef* url);
+typedef struct __DADisk* DADiskRef;
+OSStatus FSCopyDiskIDForVolume(FSVolumeRefNum vRefNum, CFStringRef* diskID);
+OSStatus FSGetVolumeForDiskID(CFStringRef diskID, FSVolumeRefNum* vRefNum);
+OSStatus FSCopyDADiskForVolume(FSVolumeRefNum vRefNum, DADiskRef* disk);
+OSStatus FSGetVolumeForDADisk(DADiskRef disk, FSVolumeRefNum* vRefNum);
+
+typedef UInt32 FSMountStatus;
+typedef UInt32 FSUnmountStatus;
+typedef UInt32 FSEjectStatus;
+enum {
+	kAsyncMountInProgress = 1, kAsyncMountComplete = 2,
+	kAsyncUnmountInProgress = 3, kAsyncUnmountComplete = 4,
+	kAsyncEjectInProgress = 5, kAsyncEjectComplete = 6
+};
+enum {
+	kFSMountServerMarkDoNotDisplay = 1,
+	kFSMountServerMountWithoutNotification = 2,
+	kFSMountServerMountOnMountDir = 4
+};
+typedef struct OpaqueFSVolumeOperation* FSVolumeOperation;
+typedef void (*FSVolumeMountProcPtr)(FSVolumeOperation, void*, OSStatus, FSVolumeRefNum);
+typedef void (*FSVolumeUnmountProcPtr)(FSVolumeOperation, void*, OSStatus, FSVolumeRefNum, pid_t);
+typedef void (*FSVolumeEjectProcPtr)(FSVolumeOperation, void*, OSStatus, FSVolumeRefNum, pid_t);
+typedef FSVolumeMountProcPtr FSVolumeMountUPP;
+typedef FSVolumeUnmountProcPtr FSVolumeUnmountUPP;
+typedef FSVolumeEjectProcPtr FSVolumeEjectUPP;
+FSVolumeMountUPP NewFSVolumeMountUPP(FSVolumeMountProcPtr userRoutine);
+FSVolumeUnmountUPP NewFSVolumeUnmountUPP(FSVolumeUnmountProcPtr userRoutine);
+FSVolumeEjectUPP NewFSVolumeEjectUPP(FSVolumeEjectProcPtr userRoutine);
+void DisposeFSVolumeMountUPP(FSVolumeMountUPP userUPP);
+void DisposeFSVolumeUnmountUPP(FSVolumeUnmountUPP userUPP);
+void DisposeFSVolumeEjectUPP(FSVolumeEjectUPP userUPP);
+void InvokeFSVolumeMountUPP(FSVolumeOperation volumeOp, void* clientData, OSStatus err, FSVolumeRefNum mountedVolumeRefNum, FSVolumeMountUPP userUPP);
+void InvokeFSVolumeUnmountUPP(FSVolumeOperation volumeOp, void* clientData, OSStatus err, FSVolumeRefNum volumeRefNum, pid_t dissenter, FSVolumeUnmountUPP userUPP);
+void InvokeFSVolumeEjectUPP(FSVolumeOperation volumeOp, void* clientData, OSStatus err, FSVolumeRefNum volumeRefNum, pid_t dissenter, FSVolumeEjectUPP userUPP);
+OSStatus FSCreateVolumeOperation(FSVolumeOperation* volumeOp);
+OSStatus FSDisposeVolumeOperation(FSVolumeOperation volumeOp);
+OSStatus FSMountLocalVolumeSync(CFStringRef diskID, CFURLRef mountDir, FSVolumeRefNum *mountedVolumeRefNum, OptionBits flags);
+OSStatus FSMountLocalVolumeAsync(CFStringRef diskID, CFURLRef mountDir, FSVolumeOperation volumeOp, void *clientData, OptionBits flags, FSVolumeMountUPP callback, CFRunLoopRef runloop, CFStringRef runloopMode);
+OSStatus FSMountServerVolumeSync(CFURLRef url, CFURLRef mountDir, CFStringRef user, CFStringRef password, FSVolumeRefNum *mountedVolumeRefNum, OptionBits flags);
+OSStatus FSMountServerVolumeAsync(CFURLRef url, CFURLRef mountDir, CFStringRef user, CFStringRef password, FSVolumeOperation volumeOp, void *clientData, OptionBits flags, FSVolumeMountUPP callback, CFRunLoopRef runloop, CFStringRef runloopMode);
+OSStatus FSGetAsyncMountStatus(FSVolumeOperation volumeOp, FSMountStatus *status, OSStatus *volumeOpStatus, FSVolumeRefNum *mountedVolumeRefNum, void **clientData);
+OSStatus FSUnmountVolumeAsync(FSVolumeRefNum vRefNum, OptionBits flags, FSVolumeOperation volumeOp, void *clientData, FSVolumeUnmountUPP callback, CFRunLoopRef runloop, CFStringRef runloopMode);
+OSStatus FSGetAsyncUnmountStatus(FSVolumeOperation volumeOp, FSUnmountStatus *status, OSStatus *volumeOpStatus, FSVolumeRefNum *volumeRefNum, pid_t *dissenter, void **clientData);
+OSStatus FSCancelVolumeOperation(FSVolumeOperation volumeOp);
+OSStatus FSEjectVolumeAsync(FSVolumeRefNum vRefNum, OptionBits flags, FSVolumeOperation volumeOp, void *clientData, FSVolumeEjectUPP callback, CFRunLoopRef runloop, CFStringRef runloopMode);
+OSStatus FSGetAsyncEjectStatus(FSVolumeOperation volumeOp, FSEjectStatus *status, OSStatus *volumeOpStatus, FSVolumeRefNum *volumeRefNum, pid_t *dissenter, void **clientData);
+
+typedef struct __FSFileOperation* FSFileOperationRef;
+typedef UInt32 FSFileOperationStage;
+enum {
+	kFSOperationStageUndefined,
+	kFSOperationStagePreflighting,
+	kFSOperationStageRunning,
+	kFSOperationStageComplete
+};
+
+#pragma pack(push, 2)
+typedef struct FSFileOperationClientContext {
+	CFIndex version;
+	void* info;
+	CFAllocatorRetainCallBack retain;
+	CFAllocatorReleaseCallBack release;
+	CFAllocatorCopyDescriptionCallBack copyDescription;
+} FSFileOperationClientContext;
+#pragma pack(pop)
+typedef void (*FSFileOperationStatusProcPtr)(FSFileOperationRef, const FSRef*, FSFileOperationStage, OSStatus, CFDictionaryRef, void*);
+typedef void (*FSPathFileOperationStatusProcPtr)(FSFileOperationRef, const char*, FSFileOperationStage, OSStatus, CFDictionaryRef, void*);
+CFTypeID FSFileOperationGetTypeID(void);
+FSFileOperationRef FSFileOperationCreate(CFAllocatorRef alloc);
+OSStatus FSFileOperationScheduleWithRunLoop(FSFileOperationRef fileOp, CFRunLoopRef runLoop, CFStringRef runLoopMode);
+OSStatus FSFileOperationUnscheduleFromRunLoop(FSFileOperationRef fileOp, CFRunLoopRef runLoop, CFStringRef runLoopMode);
+OSStatus FSCopyObjectAsync(FSFileOperationRef fileOp, const FSRef *source, const FSRef *destDir, CFStringRef destName, OptionBits flags, FSFileOperationStatusProcPtr callback, CFTimeInterval statusChangeInterval, FSFileOperationClientContext *clientContext);
+OSStatus FSMoveObjectAsync(FSFileOperationRef fileOp, const FSRef *source, const FSRef *destDir, CFStringRef destName, OptionBits flags, FSFileOperationStatusProcPtr callback, CFTimeInterval statusChangeInterval, FSFileOperationClientContext *clientContext);
+OSStatus FSPathCopyObjectAsync(FSFileOperationRef fileOp, const char *sourcePath, const char *destDirPath, CFStringRef destName, OptionBits flags, FSPathFileOperationStatusProcPtr callback, CFTimeInterval statusChangeInterval, FSFileOperationClientContext *clientContext);
+OSStatus FSPathMoveObjectAsync(FSFileOperationRef fileOp, const char *sourcePath, const char *destDirPath, CFStringRef destName, OptionBits flags, FSPathFileOperationStatusProcPtr callback, CFTimeInterval statusChangeInterval, FSFileOperationClientContext *clientContext);
+OSStatus FSFileOperationCancel(FSFileOperationRef fileOp);
+OSStatus FSFileOperationCopyStatus(FSFileOperationRef fileOp, FSRef *currentItem, FSFileOperationStage *stage, OSStatus *error, CFDictionaryRef *statusDictionary, void **info);
+OSStatus FSPathFileOperationCopyStatus(FSFileOperationRef fileOp, char **currentItem, FSFileOperationStage *stage, OSStatus *error, CFDictionaryRef *statusDictionary, void **info);
+
+
+#if !__LP64__
+typedef struct FSPermissionInfo FSPermissionInfo;
+
+CFTypeID FSFileSecurityGetTypeID(void);
+FSFileSecurityRef FSFileSecurityCreate(CFAllocatorRef alloc);
+FSFileSecurityRef FSFileSecurityCreateWithFSPermissionInfo(CFAllocatorRef alloc, const FSPermissionInfo* permissions);
+FSFileSecurityRef FSFileSecurityRefCreateCopy(CFAllocatorRef alloc, FSFileSecurityRef fileSec);
+OSStatus FSFileSecurityGetOwnerUUID(FSFileSecurityRef fileSec, CFUUIDBytes* owner);
+OSStatus FSFileSecuritySetOwnerUUID(FSFileSecurityRef fileSec, const CFUUIDBytes* owner);
+OSStatus FSFileSecurityGetGroupUUID(FSFileSecurityRef fileSec, CFUUIDBytes* group);
+OSStatus FSFileSecuritySetGroupUUID(FSFileSecurityRef fileSec, const CFUUIDBytes* group);
+OSStatus FSFileSecurityCopyAccessControlList(FSFileSecurityRef fileSec, acl_t* accessControlList);
+OSStatus FSFileSecuritySetAccessControlList(FSFileSecurityRef fileSec, acl_t accessControlList);
+OSStatus FSFileSecurityGetOwner(FSFileSecurityRef fileSec, UInt32* owner);
+OSStatus FSFileSecuritySetOwner(FSFileSecurityRef fileSec, UInt32 owner);
+OSStatus FSFileSecurityGetGroup(FSFileSecurityRef fileSec, UInt32* group);
+OSStatus FSFileSecuritySetGroup(FSFileSecurityRef fileSec, UInt32 group);
+OSStatus FSFileSecurityGetMode(FSFileSecurityRef fileSec, UInt16* mode);
+OSStatus FSFileSecuritySetMode(FSFileSecurityRef fileSec, UInt16 mode);
+#endif
+
+
 // Version 1 to 5 layouts of the buffer PBHGetVolParmsSync fills; the version is in vMVersion.
 #pragma pack(push, 2)
 struct GetVolParmsInfoBuffer {
@@ -402,6 +510,7 @@ enum {
 	kFSFileOperationDefaultOptions = 0,
 	kFSFileOperationOverwrite = 1,
 	kFSFileOperationSkipSourcePermissionCheck = 2,
+	kFSFileOperationSkipSourcePermissionErrors = kFSFileOperationSkipSourcePermissionCheck,
 	kFSFileOperationDoNotMoveAcrossVolumes = 4,
 	kFSFileOperationSkipPreflight = 8
 };
@@ -551,7 +660,6 @@ union ParamBlockRec {
 	IOParam ioParam;
 	FileParam fileParam;
 	VolumeParam volumeParam;
-	char reserved[96];
 };
 
 struct HFileInfo {
@@ -878,6 +986,67 @@ typedef HParamBlockRec* HParmBlkPtr;
 #pragma pack(pop)
 
 
+// The Async forms in this group queue the call for a worker thread; ioResult is 1 until it has finished.
+typedef void (*IOCompletionProcPtr)(ParmBlkPtr paramBlock);
+IOCompletionUPP NewIOCompletionUPP(IOCompletionProcPtr userRoutine);
+void DisposeIOCompletionUPP(IOCompletionUPP userUPP);
+void InvokeIOCompletionUPP(ParmBlkPtr paramBlock, IOCompletionUPP userUPP);
+OSErr PBMakeFSSpecSync(HParmBlkPtr paramBlock);
+OSErr PBHGetVolParmsAsync(HParmBlkPtr paramBlock);
+OSErr PBFlushVolAsync(ParmBlkPtr paramBlock);
+OSErr PBHOpenDenyAsync(HParmBlkPtr paramBlock);
+OSErr PBHOpenRFDenyAsync(HParmBlkPtr paramBlock);
+OSErr PBHGetDirAccessAsync(HParmBlkPtr paramBlock);
+OSErr PBHSetDirAccessAsync(HParmBlkPtr paramBlock);
+OSErr PBHMapIDAsync(HParmBlkPtr paramBlock);
+OSErr PBHMapNameAsync(HParmBlkPtr paramBlock);
+OSErr PBHCopyFileAsync(HParmBlkPtr paramBlock);
+OSErr PBCreateFileIDRefAsync(HParmBlkPtr paramBlock);
+OSErr PBResolveFileIDRefAsync(HParmBlkPtr paramBlock);
+OSErr PBDeleteFileIDRefAsync(HParmBlkPtr paramBlock);
+OSErr PBXGetVolInfoAsync(XVolumeParamPtr paramBlock);
+OSErr PBAllocateAsync(ParmBlkPtr paramBlock);
+OSErr PBLockRangeAsync(ParmBlkPtr paramBlock);
+OSErr PBUnlockRangeAsync(ParmBlkPtr paramBlock);
+OSErr PBHSetVolAsync(WDPBPtr paramBlock);
+OSErr PBHGetVolAsync(WDPBPtr paramBlock);
+OSErr PBCatMoveAsync(CMovePBPtr paramBlock);
+OSErr PBDirCreateAsync(HParmBlkPtr paramBlock);
+OSErr PBAllocContigAsync(ParmBlkPtr paramBlock);
+OSErr PBHGetVInfoAsync(HParmBlkPtr paramBlock);
+OSErr PBHOpenAsync(HParmBlkPtr paramBlock);
+OSErr PBHOpenRFAsync(HParmBlkPtr paramBlock);
+OSErr PBHOpenDFAsync(HParmBlkPtr paramBlock);
+OSErr PBHCreateAsync(HParmBlkPtr paramBlock);
+OSErr PBHDeleteAsync(HParmBlkPtr paramBlock);
+OSErr PBHRenameAsync(HParmBlkPtr paramBlock);
+OSErr PBHRstFLockAsync(HParmBlkPtr paramBlock);
+OSErr PBHSetFLockAsync(HParmBlkPtr paramBlock);
+OSErr PBHGetFInfoAsync(HParmBlkPtr paramBlock);
+OSErr PBHSetFInfoAsync(HParmBlkPtr paramBlock);
+OSErr PBMakeFSSpecAsync(HParmBlkPtr paramBlock);
+OSErr PBHGetLogInInfoAsync(HParmBlkPtr paramBlock);
+OSErr PBHMoveRenameAsync(HParmBlkPtr paramBlock);
+OSErr PBExchangeFilesAsync(HParmBlkPtr paramBlock);
+OSErr PBGetForeignPrivsAsync(HParmBlkPtr paramBlock);
+OSErr PBSetForeignPrivsAsync(HParmBlkPtr paramBlock);
+OSErr PBDTAddIconAsync(DTPBPtr paramBlock);
+OSErr PBDTGetIconAsync(DTPBPtr paramBlock);
+OSErr PBDTGetIconInfoAsync(DTPBPtr paramBlock);
+OSErr PBDTAddAPPLAsync(DTPBPtr paramBlock);
+OSErr PBDTRemoveAPPLAsync(DTPBPtr paramBlock);
+OSErr PBDTGetAPPLAsync(DTPBPtr paramBlock);
+OSErr PBDTSetCommentAsync(DTPBPtr paramBlock);
+OSErr PBDTRemoveCommentAsync(DTPBPtr paramBlock);
+OSErr PBDTGetCommentAsync(DTPBPtr paramBlock);
+OSErr PBDTFlushAsync(DTPBPtr paramBlock);
+OSErr PBDTResetAsync(DTPBPtr paramBlock);
+OSErr PBDTGetInfoAsync(DTPBPtr paramBlock);
+OSErr PBDTDeleteAsync(DTPBPtr paramBlock);
+OSErr PBShareAsync(HParmBlkPtr paramBlock);
+OSErr PBUnshareAsync(HParmBlkPtr paramBlock);
+OSErr PBGetUGEntryAsync(HParmBlkPtr paramBlock);
+
 // Calls on a parameter block; the Async form completes before it returns and leaves its result in ioResult.
 OSErr PBReadSync(ParmBlkPtr paramBlock);
 OSErr PBReadAsync(ParmBlkPtr paramBlock);
@@ -1034,6 +1203,128 @@ OSErr PBExchangeObjectsSync(FSRefParam* paramBlock);
 OSErr PBRenameUnicodeSync(FSRefParam* paramBlock);
 OSErr PBSetCatalogInfoSync(FSRefParam* paramBlock);
 
+#if !__LP64__
+#pragma pack(push, 2)
+typedef struct FSRefForkIOParam {
+	QElemPtr qLink;
+	short qType, ioTrap;
+	Ptr ioCmdAddr;
+	IOCompletionUPP ioCompletion;
+	volatile OSErr ioResult;
+	const FSRef* parentRef;
+	UniCharCount nameLength;
+	const UniChar* name;
+	FSCatalogInfoBitmap whichInfo;
+	const FSCatalogInfo* catInfo;
+	UniCharCount forkNameLength;
+	const UniChar* forkName;
+	SInt8 permissions;
+	UInt8 reserved1;
+	SInt16 forkRefNum;
+	FSRef* newRef;
+} FSRefForkIOParam, *FSRefForkIOParamPtr;
+
+typedef struct FSForkCBInfoParam {
+	QElemPtr qLink;
+	short qType, ioTrap;
+	Ptr ioCmdAddr;
+	IOCompletionUPP ioCompletion;
+	volatile OSErr ioResult;
+	SInt16 desiredRefNum, volumeRefNum, iterator, actualRefNum;
+	FSRef* ref;
+	FSForkInfo* forkInfo;
+	HFSUniStr255* forkName;
+} FSForkCBInfoParam, *FSForkCBInfoParamPtr;
+
+typedef struct FSRangeLockParam {
+	QElemPtr qLink;
+	short qType, ioTrap;
+	Ptr ioCmdAddr;
+	IOCompletionUPP ioCompletion;
+	volatile OSErr ioResult;
+	SInt16 forkRefNum;
+	UInt64 requestCount;
+	UInt16 positionMode;
+	SInt64 positionOffset;
+	UInt64 rangeStart;
+} FSRangeLockParam, *FSRangeLockParamPtr;
+
+typedef struct FSVolumeInfoParam {
+	QElemPtr qLink;
+	short qType, ioTrap;
+	Ptr ioCmdAddr;
+	IOCompletionUPP ioCompletion;
+	volatile OSErr ioResult;
+	StringPtr ioNamePtr;
+	FSVolumeRefNum ioVRefNum;
+	UInt32 volumeIndex;
+	FSVolumeInfoBitmap whichInfo;
+	FSVolumeInfo* volumeInfo;
+	HFSUniStr255* volumeName;
+	FSRef* ref;
+} FSVolumeInfoParam, *FSVolumeInfoParamPtr;
+
+typedef struct XCInfoPBRec {
+	QElemPtr qLink;
+	short qType, ioTrap;
+	Ptr ioCmdAddr;
+	ProcPtr ioCompletion;
+	volatile OSErr ioResult;
+	StringPtr ioNamePtr;
+	short ioVRefNum;
+	long filler1;
+	StringPtr ioShortNamePtr;
+	short filler2;
+	short ioPDType;
+	long ioPDAuxType;
+	long filler3[2];
+	long ioDirID;
+} XCInfoPBRec, *XCInfoPBPtr;
+#pragma pack(pop)
+OSStatus PBCreateFileAndOpenForkUnicodeSync(FSRefForkIOParamPtr paramBlock);
+void PBCreateFileAndOpenForkUnicodeAsync(FSRefForkIOParamPtr paramBlock);
+OSErr PBGetForkCBInfoSync(FSForkCBInfoParam* paramBlock);
+void PBGetForkCBInfoAsync(FSForkCBInfoParam* paramBlock);
+OSStatus FSLockRange(SInt16 forkRefNum, UInt16 positionMode, SInt64 positionOffset, UInt64 requestCount, UInt64 *rangeStart);
+OSStatus PBXLockRangeSync(FSRangeLockParamPtr paramBlock);
+OSStatus PBXLockRangeAsync(FSRangeLockParamPtr paramBlock);
+OSStatus FSUnlockRange(SInt16 forkRefNum, UInt16 positionMode, SInt64 positionOffset, UInt64 requestCount, UInt64 *rangeStart);
+OSStatus PBXUnlockRangeSync(FSRangeLockParamPtr paramBlock);
+OSStatus PBXUnlockRangeAsync(FSRangeLockParamPtr paramBlock);
+OSErr PBGetVolumeInfoSync(FSVolumeInfoParam* paramBlock);
+void PBGetVolumeInfoAsync(FSVolumeInfoParam* paramBlock);
+OSErr FSSetVolumeInfo(FSVolumeRefNum volume, FSVolumeInfoBitmap whichInfo, const FSVolumeInfo *info);
+OSErr PBSetVolumeInfoSync(FSVolumeInfoParam* paramBlock);
+void PBSetVolumeInfoAsync(FSVolumeInfoParam* paramBlock);
+OSErr PBSetVInfoSync(HParmBlkPtr paramBlock);
+OSErr PBSetVInfoAsync(HParmBlkPtr paramBlock);
+OSErr PBGetXCatInfoSync(XCInfoPBPtr paramBlock);
+OSErr PBGetXCatInfoAsync(XCInfoPBPtr paramBlock);
+#endif
+
+OSErr PBCreateForkSync(FSForkIOParam* paramBlock);
+OSErr PBDeleteForkSync(FSForkIOParam* paramBlock);
+OSErr PBCompareFSRefsSync(FSRefParam* paramBlock);
+Boolean FSIsFSRefValid(const FSRef* ref);
+#if !__LP64__
+OSStatus FSCreateFileAndOpenForkUnicode(const FSRef *parentRef, UniCharCount nameLength, const UniChar *name, FSCatalogInfoBitmap whichInfo, const FSCatalogInfo *catalogInfo, UniCharCount forkNameLength, const UniChar *forkName, SInt8 permissions, SInt16 *forkRefNum, FSRef *newRef);
+#endif
+void PBMakeFSRefUnicodeAsync(FSRefParam* paramBlock);
+void PBCompareFSRefsAsync(FSRefParam* paramBlock);
+void PBCreateFileUnicodeAsync(FSRefParam* paramBlock);
+void PBCreateDirectoryUnicodeAsync(FSRefParam* paramBlock);
+void PBDeleteObjectAsync(FSRefParam* paramBlock);
+void PBMoveObjectAsync(FSRefParam* paramBlock);
+void PBExchangeObjectsAsync(FSRefParam* paramBlock);
+void PBRenameUnicodeAsync(FSRefParam* paramBlock);
+void PBGetCatalogInfoAsync(FSRefParam* paramBlock);
+void PBSetCatalogInfoAsync(FSRefParam* paramBlock);
+void PBCreateForkAsync(FSForkIOParam* paramBlock);
+void PBDeleteForkAsync(FSForkIOParam* paramBlock);
+#if !__LP64__
+void PBMakeFSRefAsync(FSRefParam* paramBlock);
+#endif
+
 
 // ---- The HFS interfaces of the File Manager (32-bit only) -------------------------------------------------
 // Parameter blocks of the calls that name items by volume, directory ID and name. The layout, field by
@@ -1063,6 +1354,7 @@ OSStatus FNUnsubscribe(FNSubscriptionRef subscription);
 OSStatus FNGetDirectoryForSubscription(FNSubscriptionRef subscription, FSRef* ref);
 FNSubscriptionUPP NewFNSubscriptionUPP(FNSubscriptionProcPtr userRoutine);
 void DisposeFNSubscriptionUPP(FNSubscriptionUPP userUPP);
+void InvokeFNSubscriptionUPP(FNMessage message, OptionBits flags, void* refcon, FNSubscriptionRef subscription, FNSubscriptionUPP userUPP);
 
 
 

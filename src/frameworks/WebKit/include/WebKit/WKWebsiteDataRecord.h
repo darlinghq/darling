@@ -19,6 +19,9 @@
 
 #include <Foundation/Foundation.h>
 
+API_AVAILABLE(macos(10.11), ios(9.0))
 @interface WKWebsiteDataRecord : NSObject
+@property (nonatomic, readonly, copy) NSString *displayName;
+@property (nonatomic, readonly, copy) NSSet<NSString *> *dataTypes;
 
 @end

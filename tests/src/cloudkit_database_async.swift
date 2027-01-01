@@ -90,6 +90,37 @@ func finish(_ modify: CKModifyRecordsOperation, _ saved: [CKRecord]?, _ deleted:
               "query: an error is thrown")
 
         answer = { operation in
+            let sent = operation as! CKQueryOperation
+            check(sent.zoneID == nil && sent.resultsLimit == 3, "query handler: zone and limit are passed on")
+            finish(sent, [record(all[2])], nil, nil)
+        }
+        let handled = await withCheckedContinuation { continuation in
+            database.fetch(withQuery: query, resultsLimit: 3) { continuation.resume(returning: $0) }
+        }
+        check((try? handled.get())?.matchResults.map(\.0) == [all[2]], "query handler: the records arrive")
+        answer = { operation in
+            check((operation as! CKQueryOperation).cursor === cursor, "cursor handler: the cursor is passed on")
+            finish(operation as! CKQueryOperation, [], nil, error(.networkFailure))
+        }
+        let resumed = await withCheckedContinuation { continuation in
+            database.fetch(withCursor: cursor) { continuation.resume(returning: $0) }
+        }
+        check(code(resumed) == CKError.Code.networkFailure.rawValue, "cursor handler: an error is passed on")
+
+        answer = { finish($0 as! CKQueryOperation, [record(all[0])], cursor, nil) }
+        let continued = try await database.records(continuingMatchFrom: cursor)
+        check(continued.matchResults.map(\.0) == [all[0]] && continued.queryCursor === cursor,
+              "continued query: records and cursor")
+        let operation = CKQueryOperation(query: query)
+        var matched: [CKRecord.ID] = []
+        var ended = 0
+        operation.recordMatchedBlock = { id, result in if succeeded(result) { matched.append(id) } }
+        operation.queryResultBlock = { if case .success(nil) = $0 { ended += 1 } }
+        check(operation.recordMatchedBlock != nil && operation.queryResultBlock != nil, "result blocks: read back")
+        finish(operation, [record(all[2])], nil, nil)
+        check(matched == [all[2]] && ended == 1, "result blocks: a record and the end of the query")
+
+        answer = { operation in
             let modify = operation as! CKModifyRecordsOperation
             check(modify.recordsToSave?.map(\.recordID) == [all[0], all[1]] && modify.recordIDsToDelete == [all[2], all[1]],
                   "modify: both lists are passed on")

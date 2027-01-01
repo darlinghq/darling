@@ -33,11 +33,6 @@
 @implementation CSKStreamArchiveStatisticsEntry
 @end
 
-@interface CSKStreamDeviceSource : NSObject
-@end
-@implementation CSKStreamDeviceSource
-@end
-
 @interface CSKStreamSQLSource : NSObject
 @end
 @implementation CSKStreamSQLSource

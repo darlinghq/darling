@@ -86,7 +86,7 @@ static const CGFloat kFooterHeight = 38;    // Apply and Revert below a section 
     NSArray<NSArray<NSString *> *> *_classicPrograms;   // @[name, creator], by name
     NSString *_classicCreator;        // the program chosen, nil without any
     NSPopUpButton *_classicPopup;
-    DPRow *_classicDepth, *_classicSize;
+    DPRow *_classicDepth, *_classicSize, *_classicLook;
     DPRememberedRow *_classicRemembered;
     NSMutableArray<NSView *> *_classicViews;            // the chosen program's rows
     CGFloat _classicBaseHeight, _classicRowsHeight;     // the section without them, and theirs
@@ -329,7 +329,7 @@ static CGFloat HeightOfText(NSString *text, NSFont *font, CGFloat width)
 
     NSFont *font = [NSFont systemFontOfSize:[NSFont systemFontSize]];
     [view addSubview:MakeLabel([setting.title stringByAppendingString:@":"], NSMakeRect(kMargin, y + 3, kLabelWidth, 17),
-                               font, [NSColor blackColor], NSTextAlignmentRight)];
+                               font, [NSColor controlTextColor], NSTextAlignmentRight)];
 
     CGFloat controlHeight = 22;
     if (setting.kind == DPKindBool || setting.kind == DPKindChoice) {
@@ -472,7 +472,7 @@ static NSString *DisplayNameOfBundle(NSBundle *bundle, NSString *path)
                   toView:view x:kMargin y:y width:fullWidth] + 12;
 
     NSFont *font = [NSFont systemFontOfSize:[NSFont systemFontSize]];
-    [view addSubview:MakeLabel(NSLocalizedString(@"Application:", nil), NSMakeRect(kMargin, y + 3, kLabelWidth, 17), font, [NSColor blackColor], NSTextAlignmentRight)];
+    [view addSubview:MakeLabel(NSLocalizedString(@"Application:", nil), NSMakeRect(kMargin, y + 3, kLabelWidth, 17), font, [NSColor controlTextColor], NSTextAlignmentRight)];
     _applicationPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(kControlX, y, kControlWidth + 60, 22) pullsDown:NO];
     _installedApplications = [self scanInstalledApplications];
     [_applicationPopup addItemWithTitle:NSLocalizedString(@"Choose an application…", nil)];
@@ -483,7 +483,7 @@ static NSString *DisplayNameOfBundle(NSBundle *bundle, NSString *path)
     [view addSubview:_applicationPopup];
     y += 22 + 8;
 
-    [view addSubview:MakeLabel(NSLocalizedString(@"Bundle identifier:", nil), NSMakeRect(kMargin, y + 3, kLabelWidth, 17), font, [NSColor blackColor], NSTextAlignmentRight)];
+    [view addSubview:MakeLabel(NSLocalizedString(@"Bundle identifier:", nil), NSMakeRect(kMargin, y + 3, kLabelWidth, 17), font, [NSColor controlTextColor], NSTextAlignmentRight)];
     _applicationField = [[NSTextField alloc] initWithFrame:NSMakeRect(kControlX, y, kControlWidth + 60, 22)];
     [[_applicationField cell] setPlaceholderString:@"com.example.Application"];
     [_applicationField setDelegate:self];
@@ -532,7 +532,7 @@ static NSString *DisplayNameOfBundle(NSBundle *bundle, NSString *path)
     row.setting = setting;
     [view addSubview:MakeLabel([setting.title stringByAppendingString:@":"], NSMakeRect(kMargin, y + 3, kLabelWidth, 17),
                                font, [NSColor grayColor], NSTextAlignmentRight)];
-    row.label = MakeLabel(nil, NSMakeRect(kControlX, y + 3, 160, 17), font, [NSColor blackColor], NSTextAlignmentLeft);
+    row.label = MakeLabel(nil, NSMakeRect(kControlX, y + 3, 160, 17), font, [NSColor controlTextColor], NSTextAlignmentLeft);
     [view addSubview:row.label];
     row.button = [[NSButton alloc] initWithFrame:NSMakeRect(kControlX + 164, y - 2, 86, 26)];
     [row.button setTitle:NSLocalizedString(@"Forget", nil)];
@@ -569,11 +569,11 @@ static NSString *DisplayNameOfBundle(NSBundle *bundle, NSString *path)
     [line setBoxType:NSBoxSeparator];
     [view addSubview:line];
     y += 12;
-    y = [self addCaption:NSLocalizedString(@"A program's own depth and size win over the settings for all programs. The popup lists the classic programs started so far, with their creator codes. A program that switches the colours of the screen itself starts with those colours the next time, unless a depth is set here; Forget makes it start as it did at first.", nil)
+    y = [self addCaption:NSLocalizedString(@"A program's own depth, size and controls win over the settings for all programs. The popup lists the classic programs started so far, with their creator codes. A program that switches the colours of the screen itself starts with those colours the next time, unless a depth is set here; Forget makes it start as it did at first.", nil)
                   toView:view x:kMargin y:y width:fullWidth] + 12;
 
     NSFont *font = [NSFont systemFontOfSize:[NSFont systemFontSize]];
-    [view addSubview:MakeLabel(NSLocalizedString(@"Program:", nil), NSMakeRect(kMargin, y + 3, kLabelWidth, 17), font, [NSColor blackColor], NSTextAlignmentRight)];
+    [view addSubview:MakeLabel(NSLocalizedString(@"Program:", nil), NSMakeRect(kMargin, y + 3, kLabelWidth, 17), font, [NSColor controlTextColor], NSTextAlignmentRight)];
     _classicPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(kControlX, y, kControlWidth + 60, 22) pullsDown:NO];
     [_classicPopup setTarget:self];
     [_classicPopup setAction:@selector(classicProgramChosen:)];
@@ -590,6 +590,8 @@ static NSString *DisplayNameOfBundle(NSBundle *bundle, NSString *path)
     [self addRememberedDepth:[DPSection classicRememberedDepthForCreator:@"????"] toView:view y:&y];
     _classicSize = [self addRowForSetting:[DPSection classicSizeSettingForCreator:@"????" title:NSLocalizedString(@"Screen size", nil)]
                                   section:section perApplication:NO toView:view y:&y];
+    _classicLook = [self addRowForSetting:[DPSection classicControlLookSettingForCreator:@"????" title:NSLocalizedString(@"Controls", nil)]
+                                  section:section perApplication:NO toView:view y:&y];
     _classicViews = [[[view subviews] subarrayWithRange:NSMakeRange(first, [[view subviews] count] - first)] mutableCopy];
     _classicRowsHeight = y - top;
     *yPointer = y;
@@ -600,7 +602,9 @@ static NSString *DisplayNameOfBundle(NSBundle *bundle, NSString *path)
 {
     DPSetting *depth = [DPSection classicDepthSettingForCreator:creator title:nil];
     DPSetting *size = [DPSection classicSizeSettingForCreator:creator title:nil];
-    return [depth storedValueInDomain:depth.domain] != nil || [size storedValueInDomain:size.domain] != nil;
+    DPSetting *look = [DPSection classicControlLookSettingForCreator:creator title:nil];
+    return [depth storedValueInDomain:depth.domain] != nil || [size storedValueInDomain:size.domain] != nil ||
+        [look storedValueInDomain:look.domain] != nil;
 }
 
 - (NSString *)classicTitleForProgram:(NSArray<NSString *> *)program
@@ -649,13 +653,17 @@ static NSString *DisplayNameOfBundle(NSBundle *bundle, NSString *path)
     _classicDepth.setting = [DPSection classicDepthSettingForCreator:program[1] title:title];
     _classicSize.setting = [DPSection classicSizeSettingForCreator:program[1]
                                                              title:[NSString stringWithFormat:NSLocalizedString(@"%@ size", nil), title]];
+    _classicLook.setting = [DPSection classicControlLookSettingForCreator:program[1]
+        title:NSLocalizedString(@"Controls", nil)];
     _classicRemembered.setting = [DPSection classicRememberedDepthForCreator:program[1]];
     [_classicDepth.control setToolTip:_classicDepth.setting.key];
     [_classicSize.control setToolTip:_classicSize.setting.key];
+    [_classicLook.control setToolTip:_classicLook.setting.key];
     [_classicRemembered.label setToolTip:_classicRemembered.setting.key];
     [_classicRemembered.button setToolTip:[_classicRemembered.setting.key stringByAppendingString:@" forget"]];
     [self refreshRow:_classicDepth];
     [self refreshRow:_classicSize];
+    [self refreshRow:_classicLook];
     [self refreshRememberedRow:_classicRemembered];
 }
 
@@ -820,7 +828,7 @@ static BOOL ValuesEqual(id a, id b)
         written = [legacy writeUserValue:nil toDomain:domain] && written;
     }
     [self refreshRow:row];
-    if (row == _classicDepth || row == _classicSize)
+    if (row == _classicDepth || row == _classicSize || row == _classicLook)
         [self markClassicPrograms];
     if (written)
         [self say:[NSString stringWithFormat:NSLocalizedString(@"%@ saved. It applies to applications started from now on.", nil), setting.title] error:NO];
@@ -1084,7 +1092,8 @@ static BOOL ValuesEqual(id a, id b)
     [_sidebarScroll setFrame:NSMakeRect(10, kStatusHeight, kSidebarWidth, height)];
     [_content setFrame:NSMakeRect(10 + kSidebarWidth + 10, kStatusHeight, kContentWidth, height)];
     if (!scrolls) {
-        // the section hangs from the top of the area
+        // the section hangs from the top of the area, also when the host makes the pane taller
+        [view setAutoresizingMask:NSViewMinYMargin];
         [view setFrame:NSMakeRect(0, height - contentHeight, kContentWidth, contentHeight)];
         [_content addSubview:view];
         [self linkKeyViews];
@@ -1109,6 +1118,8 @@ static BOOL ValuesEqual(id a, id b)
     [_sectionScroll setBorderType:NSNoBorder];
     [_sectionScroll setDrawsBackground:NO];
     CGFloat documentWidth = kContentWidth - [NSScroller scrollerWidth];
+    [_sectionScroll setAutoresizingMask:NSViewHeightSizable];
+    [view setAutoresizingMask:NSViewNotSizable];
     [view setFrame:NSMakeRect(0, 0, documentWidth, contentHeight - footer)];
     [_sectionScroll setDocumentView:view];
     [_content addSubview:_sectionScroll];

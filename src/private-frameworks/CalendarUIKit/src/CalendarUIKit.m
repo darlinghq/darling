@@ -358,8 +358,7 @@ static inline void CalendarUIKitForwardInvocation(id receiver, NSInvocation *inv
 	errno = saved_errno;
 }
 
-#define CALENDARUIKIT_FWD_CLASS(Cls) \
-	CALENDARUIKIT_EXPORT @implementation Cls \
+#define CALENDARUIKIT_FWD_METHODS \
 	+ (NSMethodSignature *)methodSignatureForSelector:(SEL)s { \
 		NSMethodSignature *sig = [super methodSignatureForSelector:s]; \
 		return sig ? sig : DarlingStubMethodSignature(s); \
@@ -369,7 +368,11 @@ static inline void CalendarUIKitForwardInvocation(id receiver, NSInvocation *inv
 		NSMethodSignature *sig = [super methodSignatureForSelector:s]; \
 		return sig ? sig : DarlingStubMethodSignature(s); \
 	} \
-	- (void)forwardInvocation:(NSInvocation *)inv { CalendarUIKitForwardInvocation(self, inv); } \
+	- (void)forwardInvocation:(NSInvocation *)inv { CalendarUIKitForwardInvocation(self, inv); }
+
+#define CALENDARUIKIT_FWD_CLASS(Cls) \
+	CALENDARUIKIT_EXPORT @implementation Cls \
+	CALENDARUIKIT_FWD_METHODS \
 	@end
 
 CALENDARUIKIT_FWD_CLASS(CUIKAccountsController)
@@ -394,7 +397,20 @@ CALENDARUIKIT_FWD_CLASS(CUIKCalendarModel)
 CALENDARUIKIT_FWD_CLASS(CUIKCalendarModelSceneState)
 CALENDARUIKIT_FWD_CLASS(CUIKCalendarSpecialDayData)
 CALENDARUIKIT_FWD_CLASS(CUIKColorDeserializer)
-CALENDARUIKIT_FWD_CLASS(CUIKCompositeEditor)
+// GUESS: retains a copy of the editors array; editing operations remain unimplemented.
+CALENDARUIKIT_EXPORT @implementation CUIKCompositeEditor
+@synthesize editors = _editors;
+- (instancetype)initWithEditors:(NSArray *)editors
+{
+	if ((self = [super init])) {
+		_editors = [editors copy];
+	}
+	return self;
+}
+- (void)dealloc { [_editors release]; [super dealloc]; }
+
+CALENDARUIKIT_FWD_METHODS
+@end
 CALENDARUIKIT_FWD_CLASS(CUIKConferenceUtils)
 CALENDARUIKIT_FWD_CLASS(CUIKCreateFamilyCalendarFlowControllerManager)
 CALENDARUIKIT_FWD_CLASS(CUIKDateFormatterCacheKey)
@@ -406,7 +422,20 @@ CALENDARUIKIT_FWD_CLASS(CUIKDeleteCalendarsDecisionManager)
 CALENDARUIKIT_FWD_CLASS(CUIKDescriptionGenerator)
 CALENDARUIKIT_FWD_CLASS(CUIKEditingContext)
 CALENDARUIKIT_FWD_CLASS(CUIKEditingContextGroup)
-CALENDARUIKIT_FWD_CLASS(CUIKEditingManager)
+// GUESS: retains the event store; editing operations remain unimplemented.
+CALENDARUIKIT_EXPORT @implementation CUIKEditingManager
+@synthesize eventStore = _eventStore;
+- (instancetype)initWithEventStore:(id)eventStore
+{
+	if ((self = [super init])) {
+		_eventStore = [eventStore retain];
+	}
+	return self;
+}
+- (void)dealloc { [_eventStore release]; [super dealloc]; }
+
+CALENDARUIKIT_FWD_METHODS
+@end
 CALENDARUIKIT_FWD_CLASS(CUIKEventEditViewControllerManager)
 CALENDARUIKIT_FWD_CLASS(CUIKEventHeuristics)
 CALENDARUIKIT_FWD_CLASS(CUIKEventLoader)
@@ -464,7 +493,20 @@ CALENDARUIKIT_FWD_CLASS(CUIKTravelAdvisoryDescriptionUtilities)
 CALENDARUIKIT_FWD_CLASS(CUIKTravelAdvisoryUtilities)
 CALENDARUIKIT_FWD_CLASS(CUIKUIAlarm)
 CALENDARUIKIT_FWD_CLASS(CUIKUndeletedObjectRecord)
-CALENDARUIKIT_FWD_CLASS(CUIKUndoableEditor)
+// GUESS: retains the editing manager; editing operations remain unimplemented.
+CALENDARUIKIT_EXPORT @implementation CUIKUndoableEditor
+@synthesize editingManager = _editingManager;
+- (instancetype)initWithEditingManager:(id)editingManager
+{
+	if ((self = [super init])) {
+		_editingManager = [editingManager retain];
+	}
+	return self;
+}
+- (void)dealloc { [_editingManager release]; [super dealloc]; }
+
+CALENDARUIKIT_FWD_METHODS
+@end
 CALENDARUIKIT_FWD_CLASS(CUIKUpdatedEventProperties)
 CALENDARUIKIT_FWD_CLASS(CUIKUserActivity)
 CALENDARUIKIT_FWD_CLASS(CUIKUserOperation)
@@ -488,7 +530,50 @@ CALENDARUIKIT_FWD_CLASS(CUIKRecurrenceRuleDescriptionGenerator)
 CALENDARUIKIT_FWD_CLASS(CUIKRevertOperation)
 CALENDARUIKIT_FWD_CLASS(CUIKSaveOperation)
 // NSUndoManager records the calls that follow prepareWithInvocationTarget: in its own forwardInvocation:.
+// GUESS: systemUndoManager returns a shared singleton; delegate/provider properties store values only.
 CALENDARUIKIT_EXPORT @implementation CUIKUndoManager
+@synthesize disableUndoForOrganizerScheduling = _disableUndoForOrganizerScheduling;
+@synthesize decisionDelegate = _decisionDelegate;
+@synthesize commitDelegate = _commitDelegate;
+
++ (instancetype)systemUndoManager
+{
+	static CUIKUndoManager *shared = nil;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		shared = [[self alloc] init];
+	});
+	return shared;
+}
+
+- (id)editingManagerProvider
+{
+	return _editingManagerProvider;
+}
+
+// Copy blocks so a stack block stays valid; store plain objects non-owning to avoid cycles with the singleton.
+- (void)setEditingManagerProvider:(id)provider
+{
+	if (provider == _editingManagerProvider) return;
+	id old = _editingManagerProvider;
+	BOOL wasOwned = _editingManagerProviderOwned;
+	Class blockClass = NSClassFromString(@"NSBlock");
+	if (blockClass != Nil && [provider isKindOfClass:blockClass]) {
+		_editingManagerProvider = [provider copy];
+		_editingManagerProviderOwned = YES;
+	} else {
+		_editingManagerProvider = provider;
+		_editingManagerProviderOwned = NO;
+	}
+	if (wasOwned) [old release];
+}
+
+- (void)dealloc
+{
+	if (_editingManagerProviderOwned) [_editingManagerProvider release];
+	[super dealloc];
+}
+
 + (NSMethodSignature *)methodSignatureForSelector:(SEL)s {
 	NSMethodSignature *sig = [super methodSignatureForSelector:s];
 	return sig ? sig : DarlingStubMethodSignature(s);
@@ -518,6 +603,7 @@ CALENDARUIKIT_FWD_CLASS(CUIKUserActivityRemindersListSharedInvitation)
 CALENDARUIKIT_FWD_CLASS(CUIKUserActivityTomorrow)
 
 #undef CALENDARUIKIT_FWD_CLASS
+#undef CALENDARUIKIT_FWD_METHODS
 
 // The functions below return what the guest probe saw; PROVENANCE.md lists the results and the gaps.
 static NSString *CUIKFormatDate(NSDate *date, NSString *format)

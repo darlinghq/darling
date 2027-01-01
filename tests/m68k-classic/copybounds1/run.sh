@@ -18,7 +18,7 @@ mkdir -p "$WORK"
 rm -f "$WORK/COPYBOUNDS1.result"
 cd "$WORK"
 set +e
-systemd-run --user --scope -q -p MemoryMax=4G env DARLING_M68K_MODEL="$MODEL" timeout 180 darling shell "$LAUNCH" "/Volumes/SystemRoot$WORK/copybounds1" > "$WORK/run.log" 2>&1
+DARLING_M68K_MODEL="$MODEL" timeout 180 darling shell "$LAUNCH" "/Volumes/SystemRoot$WORK/copybounds1" > "$WORK/run.log" 2>&1
 rc=$?
 set -e
 python3 -B -I "$HERE/check_result.py" "$WORK/COPYBOUNDS1.result" $rc

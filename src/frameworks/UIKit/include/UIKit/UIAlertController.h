@@ -20,12 +20,12 @@ typedef NS_ENUM(NSInteger, UIAlertActionStyle) {
     UIAlertActionStyleDefault = 0,
     UIAlertActionStyleCancel,
     UIAlertActionStyleDestructive,
-};
+} NS_SWIFT_NAME(UIAlertAction.Style);
 
 typedef NS_ENUM(NSInteger, UIAlertControllerStyle) {
     UIAlertControllerStyleActionSheet = 0,
     UIAlertControllerStyleAlert,
-};
+} NS_SWIFT_NAME(UIAlertController.Style);
 
 NS_ASSUME_NONNULL_BEGIN
 

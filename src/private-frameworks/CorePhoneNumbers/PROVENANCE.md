@@ -20,6 +20,6 @@ formats: [run 52008022713](https://github.com/cristim/darling/actions/runs/52008
 | Equality of numbers of other countries | on macOS `02079460958` in `gb` equals `+442079460958`; here it does not, because the international form is missing |
 | Country of a calling code that several countries share | measured for 1, 7, 39, 44, 61, 212, 358 and 379, a guess for others |
 | `+800` gives the country `xt` | measured, not done here |
-| Swift API of the framework | missing |
+| Swift API of the framework (`PhoneNumber`, `FormatLocalization`, `FormatCompression`) | names from import records; wraps `CFPhoneNumberCreate` and `CFPhoneNumberCopyFormattedRepresentation` (no Apple binary or header inspected) |
 | `_DarlingCFPhoneNumberGetCountry` | only in Darling, for CommunicationsFilter |
 | Dylib versions `1.0.0`, 64-bit only | guess |

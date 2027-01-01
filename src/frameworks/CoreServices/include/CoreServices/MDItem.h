@@ -237,6 +237,7 @@ CFTypeRef MDItemCopyAttribute(MDItemRef item, CFStringRef name);
 CFDictionaryRef MDItemCopyAttributes(MDItemRef item, CFArrayRef names);
 CFArrayRef MDItemCopyAttributesBulk(CFArrayRef items, CFArrayRef names);
 CFDictionaryRef MDItemCopyAttributeList(MDItemRef item, ...);
+CFDictionaryRef __MDItemCopyAttributesEllipsis1(MDItemRef item, ...);
 CFArrayRef MDItemCopyAttributeNames(MDItemRef item);
 
 Boolean MDItemSetAttribute(MDItemRef item, CFStringRef name, CFTypeRef value);

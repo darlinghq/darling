@@ -138,8 +138,31 @@ static void scratch_free(struct scratch *s)
 	free(s->imports);
 }
 
+/* Notes what to unmap when the fragment goes away. Without memory for the notes the regions just stay. */
+static void keep_regions(const struct pef_container *c, const struct cfm_host *host, const struct cfm_placement *placement, uint8_t *const *hosts,
+	struct cfm_fragment *out)
+{
+	out->host = host;
+	out->section_region = NULL;
+	out->region_length = NULL;
+	if (host->unmap == NULL)
+		return;
+	out->section_region = calloc((size_t)c->section_count + 1u, sizeof *out->section_region);
+	out->region_length = calloc((size_t)c->section_count + 1u, sizeof *out->region_length);
+	for (unsigned i = 0; out->section_region != NULL && out->region_length != NULL && i < c->section_count; i++) {
+		struct pef_section s;
+		uint64_t detail;
+
+		pef_section(c, i, &s);
+		if (hosts[i] == NULL || (placement != NULL && hosts[i] == placement->host))
+			continue;
+		if (cfm_region_length(&s, &out->region_length[i], &detail) == CFM_OK)
+			out->section_region[i] = hosts[i];
+	}
+}
+
 static enum cfm_status prepare(const uint8_t *file, size_t len, const struct cfm_host *host, const struct cfm_placement *placement,
-	struct cfm_fragment *out, struct cfm_error *err, int need_main)
+	struct cfm_fragment *out, struct cfm_error *err, int need_main, void (*mapped)(void *ctx, const struct cfm_fragment *), void *ctx)
 {
 	struct pef_container c;
 	struct pef_loader l;
@@ -177,6 +200,25 @@ static enum cfm_status prepare(const uint8_t *file, size_t len, const struct cfm
 	}
 	st = cfm_map_sections(&c, host, placement, s.hosts, s.sections, err);
 	if (st == CFM_OK) {
+		out->section_address = calloc(2u * (size_t)c.section_count + 1u, sizeof *out->section_address);
+		if (out->section_address == NULL)
+			st = fail(err, CFM_ERR_MEMORY);
+	}
+	if (st == CFM_OK) {
+		out->section_size = out->section_address + c.section_count;
+		for (unsigned i = 0; i < c.section_count; i++) {
+			struct pef_section sec;
+
+			pef_section(&c, i, &sec);
+			out->section_address[i] = s.sections[i].address;
+			out->section_size[i] = sec.total_size;
+		}
+		keep_regions(&c, host, placement, s.hosts, out);
+		out->arch = c.arch;
+		out->section_count = c.section_count;
+		out->loader = l;
+		if (mapped != NULL)
+			mapped(ctx, out);
 		memset(&io, 0, sizeof io);
 		memset(&r, 0, sizeof r);
 		r.host = host;
@@ -195,31 +237,20 @@ static enum cfm_status prepare(const uint8_t *file, size_t len, const struct cfm
 	}
 	if (st == CFM_OK)
 		st = cfm_protect_sections(&c, host, s.hosts, s.sections, err);
+	if (st != CFM_OK && out->section_address != NULL)
+		cfm_fragment_free(out);
 	if (st == CFM_OK) {
-		out->section_address = calloc(2u * (size_t)c.section_count + 1u, sizeof *out->section_address);
-		if (out->section_address == NULL) {
-			st = fail(err, CFM_ERR_MEMORY);
-		} else {
-			unsigned i;
+		for (unsigned i = 0; i < c.section_count; i++) {
+			struct pef_section sec;
 
-			out->section_size = out->section_address + c.section_count;
-			for (i = 0; i < c.section_count; i++) {
-				struct pef_section sec;
-
-				pef_section(&c, i, &sec);
-				out->section_address[i] = s.sections[i].address;
-				out->section_size[i] = sec.total_size;
-				if (s.sections[i].address != 0 && sec.total_size != 0) {
-					cfm_trace_section(i, sec.kind, s.sections[i].address, sec.total_size);
-					if (c.arch == PEF_ARCH_PPC && (sec.kind == PEF_SECTION_CODE || sec.kind == PEF_SECTION_EXECUTABLE_DATA))
-						code_add(s.sections[i].address, sec.total_size);
-				}
+			pef_section(&c, i, &sec);
+			if (s.sections[i].address != 0 && sec.total_size != 0) {
+				cfm_trace_section(i, sec.kind, s.sections[i].address, sec.total_size);
+				if (c.arch == PEF_ARCH_PPC && (sec.kind == PEF_SECTION_CODE || sec.kind == PEF_SECTION_EXECUTABLE_DATA))
+					code_add(s.sections[i].address, sec.total_size);
 			}
-			out->arch = c.arch;
-			out->section_count = c.section_count;
-			out->loader = l;
-			out->entries = io.entries;
 		}
+		out->entries = io.entries;
 	}
 	scratch_free(&s);
 	return st;
@@ -228,19 +259,25 @@ static enum cfm_status prepare(const uint8_t *file, size_t len, const struct cfm
 enum cfm_status cfm_prepare(const uint8_t *file, size_t len, const struct cfm_host *host,
 	struct cfm_fragment *out, struct cfm_error *err)
 {
-	return prepare(file, len, host, NULL, out, err, 1);
+	return prepare(file, len, host, NULL, out, err, 1, NULL, NULL);
 }
 
 enum cfm_status cfm_prepare_library(const uint8_t *file, size_t len, const struct cfm_host *host,
 	struct cfm_fragment *out, struct cfm_error *err)
 {
-	return prepare(file, len, host, NULL, out, err, 0);
+	return prepare(file, len, host, NULL, out, err, 0, NULL, NULL);
+}
+
+enum cfm_status cfm_prepare_mapped(const uint8_t *file, size_t len, const struct cfm_host *host,
+	struct cfm_fragment *out, void (*mapped)(void *ctx, const struct cfm_fragment *), void *ctx, struct cfm_error *err)
+{
+	return prepare(file, len, host, NULL, out, err, 0, mapped, ctx);
 }
 
 enum cfm_status cfm_prepare_placed(const uint8_t *file, size_t len, const struct cfm_host *host, const struct cfm_placement *placement,
 	struct cfm_fragment *out, struct cfm_error *err)
 {
-	return prepare(file, len, host, placement, out, err, 1);
+	return prepare(file, len, host, placement, out, err, 1, NULL, NULL);
 }
 
 /* The guest address of an export that is in an instantiated section (or absolute), by the rules cfm_find_export states; a
@@ -312,6 +349,15 @@ void cfm_fragment_free(struct cfm_fragment *f)
 	for (i = 0; f->section_address != NULL && i < f->section_count; i++)
 		if (f->section_address[i] != 0)
 			code_remove(f->section_address[i]);
+	for (i = 0; f->section_address != NULL && f->section_region != NULL && f->region_length != NULL && i < f->section_count; i++)
+		if (f->section_region[i] != NULL)
+			f->host->unmap(f->host->ctx, f->section_region[i], f->region_length[i]);
+	if (f->section_address != NULL) {
+		free(f->section_region);
+		free(f->region_length);
+	}
+	f->section_region = NULL;
+	f->region_length = NULL;
 	free(f->section_address);
 	f->section_address = NULL;
 	f->section_size = NULL;

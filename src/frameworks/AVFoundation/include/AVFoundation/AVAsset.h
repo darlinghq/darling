@@ -46,7 +46,7 @@ extern NSString * const AVAssetWasDefragmentedNotification API_AVAILABLE(macos(1
     AVAssetInternal *_asset;
 }
 
-+ (instancetype)assetWithURL:(NSURL *)URL;
++ (nonnull instancetype)assetWithURL:(nonnull NSURL *)URL;
 
 @property (nonatomic, readonly) CMTime duration;
 @property (nonatomic, readonly) float preferredRate;
@@ -56,7 +56,7 @@ extern NSString * const AVAssetWasDefragmentedNotification API_AVAILABLE(macos(1
 @property (nonatomic, readonly, getter=isReadable) BOOL readable;
 @property (nonatomic, readonly) NSArray<AVAssetTrack *> *tracks;
 
-- (NSArray<AVAssetTrack *> *)tracksWithMediaType:(AVMediaType)mediaType;
+- (nonnull NSArray<AVAssetTrack *> *)tracksWithMediaType:(nonnull AVMediaType)mediaType;
 - (NSArray<AVAssetTrack *> *)tracksWithMediaCharacteristic:(NSString *)mediaCharacteristic;
 - (AVAssetTrack *)trackWithTrackID:(CMPersistentTrackID)trackID;
 

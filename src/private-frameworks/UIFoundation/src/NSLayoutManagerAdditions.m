@@ -169,12 +169,11 @@ static const char limitsSuspiciousKey;
     return NO;
 }
 
-// Truncation is not reported.
 - (NSRange) truncatedGlyphRangeInLineFragmentForGlyphAtIndex: (NSUInteger) glyphIndex {
-    return NSMakeRange(NSNotFound, 0);
+    return [self _truncatedRangeAtGlyphIndex: glyphIndex];
 }
 
-// The insertion points of the line that holds the character, left to right: one before each character and one at the end.
+// The insertion points of the line that holds the character. The ellipsis has one point for the range it replaces.
 - (NSUInteger) getLineFragmentInsertionPointsForCharacterAtIndex: (NSUInteger) charIndex alternatePositions: (BOOL) alternate
                                                   inDisplayOrder: (BOOL) displayOrder positions: (CGFloat *) positions
                                                 characterIndexes: (NSUInteger *) characterIndexes
@@ -183,16 +182,21 @@ static const char limitsSuspiciousKey;
         return 0;
     NSRange line = NSMakeRange(0, 0);
     NSRect rect = [self lineFragmentUsedRectForGlyphAtIndex: charIndex effectiveRange: &line];
+    if (NSHeight(rect) == 0)
+        return 0;
+    NSRange hidden = [self _hiddenRangeAtGlyphIndex: charIndex];
     NSUInteger count = 0;
-    for (NSUInteger index = line.location; index < NSMaxRange(line); index++, count++) {
+    for (NSUInteger index = line.location; index < NSMaxRange(line); count++) {
         if (positions != NULL)
             positions[count] = [self lineFragmentRectForGlyphAtIndex: index effectiveRange: NULL].origin.x +
                                [self locationForGlyphAtIndex: index].x;
         if (characterIndexes != NULL)
             characterIndexes[count] = index;
+        index = hidden.length != 0 && index == hidden.location ? NSMaxRange(hidden) : index + 1;
     }
     if (positions != NULL)
-        positions[count] = NSMaxX(rect);
+        positions[count] = NSMaxX(rect) -
+                [[self textContainerForGlyphAtIndex: charIndex effectiveRange: NULL] lineFragmentPadding];
     if (characterIndexes != NULL)
         characterIndexes[count] = NSMaxRange(line);
     return count + 1;

@@ -15,7 +15,9 @@
 //   root: the Darling root (<prefix>/libexec/darling). Without libraries: dyld and the libraries Cocoa, Swift and
 //   other common applications load (the frameworks in `roots` and everything they link), most used first, as far as
 //   the area for translations goes; with -a every arm64 library under usr/lib and System/Library with a system
-//   install name. A library is given by its path in the root (usr/lib/libobjc.A.dylib).
+//   install name. A library is given by its path in the root (usr/lib/libobjc.A.dylib). The files share one area, whose
+//   places are given out anew in each run, so the files of an earlier run are removed: with a list of libraries, only
+//   those have translations afterwards.
 //
 // Usage: darling-aot [-v] --shared-cache <directory> <cache file>...
 //   Translates the blocks that programs recorded as needed from the files of a dyld shared cache. directory: where
@@ -23,9 +25,10 @@
 //
 // Usage: darling-aot [-v] --update <directory>
 //   The same for all shared caches with records in directory, if they need it: a cache file has no translations of this
-//   backend build, or its record has grown by a fifth since they were made. darlingserver runs this. Does nothing when
-//   another one is at work there or less than 2 GiB of the disk are free. Afterwards the translations that other
-//   backend builds made from these caches are removed, as far as no process has them mapped.
+//   backend build, or its record has grown by a fifth since they were made; then only the new blocks are translated and
+//   added. darlingserver runs this. Does nothing when another one is at work there or less than 2 GiB of the disk are
+//   free. Afterwards the translations that other backend builds made from these caches are removed, as far as no process
+//   has them mapped.
 
 #include "emu_arm64_backend.h"
 #include "DarlingDylibArena.h"
@@ -44,6 +47,7 @@
 #include <limits.h>
 #include <map>
 #include <numeric>
+#include <optional>
 #include <string>
 #include <sys/file.h>
 #include <sys/mman.h>
@@ -545,9 +549,11 @@ bool read_cache(void* context, uint64_t address, void* data, size_t size, bool)
 	return true;
 }
 
-// Translates the recorded blocks of one cache file (its first mapping, the code) into the start of a space.
+// Translates the recorded blocks of one cache file (its first mapping, the code) into the start of a space. With skip,
+// the file with the translations is there and has what the first skip bytes of the record name: the others are added.
+// full: some did not fit.
 bool translate_cache_file(darling_emu_arm64_process* process, const char* path, const std::string& directory, space& where,
-	bool verbose)
+	bool verbose, uint64_t skip = 0, bool* full = nullptr)
 {
 	const int fd = open(path, O_RDONLY | O_CLOEXEC);
 	darling_emu_arm64_image image;
@@ -571,8 +577,8 @@ bool translate_cache_file(darling_emu_arm64_process* process, const char* path, 
 		if (FILE* f = std::fopen((directory + "/" + name).c_str(), "rb")) {
 			std::unordered_set<uint64_t> known;
 			uint64_t block;
-			while (std::fread(&block, sizeof(block), 1, f) == 1) {
-				if (known.insert(block).second)
+			for (uint64_t at = 0; std::fread(&block, sizeof(block), 1, f) == 1; at += sizeof(block)) {
+				if (known.insert(block).second && at >= skip)
 					seeds.push_back(block);
 			}
 			std::fclose(f);
@@ -593,20 +599,23 @@ bool translate_cache_file(darling_emu_arm64_process* process, const char* path, 
 		region.pool_offset = where.pool_offset;
 		region.pool_size = where.pool_end - where.pool_offset;
 		region.seeds_only = 1;
+		region.extend = skip != 0;
 		const long blocks = cpu ? darling_emu_arm64_aot_translate(cpu, &image, image.address, image.address + image.size,
 			seeds.data(), seeds.size(), &region, directory.c_str()) : -1;
 		if (blocks == -2)
 			cannot_write(directory, errno);
 		if (cpu)
 			darling_emu_arm64_destroy(cpu);
-		ok = blocks > 0;
+		ok = blocks > 0 || (skip && blocks == 0);
+		if (full)
+			*full = region.region_used + full_margin > region.region_size;
 		if (ok) {
 			where.offset = std::min((where.offset + region.region_used + 0xFFFF) & ~uint64_t{0xFFFF}, where.end);
 			where.pool_offset = std::min((where.pool_offset + region.pool_used + 15) & ~uint64_t{15}, where.pool_end);
 		}
 		if (verbose || !ok)
-			std::printf("%s: %zu blocks recorded, %ld translated, code %llu KiB, pool %llu B, file %llu KiB\n", path,
-				seeds.size(), blocks, static_cast<unsigned long long>(region.region_used >> 10),
+			std::printf("%s: %zu %sblocks recorded, %ld translated, code %llu KiB, pool %llu B, file %llu KiB\n", path,
+				seeds.size(), skip ? "more " : "", blocks, static_cast<unsigned long long>(region.region_used >> 10),
 				static_cast<unsigned long long>(region.pool_used), static_cast<unsigned long long>(region.file_size >> 10));
 	}
 	munmap(code, image.size);
@@ -697,29 +706,69 @@ std::map<std::string, std::vector<cache_file>> recorded_caches(const std::string
 	return caches;
 }
 
-// <stem>.size has the size of the record and the cache file's time of when the translations were made.
-bool needs_translation(const std::string& store, const cache_file& file)
+// What <stem>.size says about the translations of a cache file: the size of the record they were made from, and their
+// place, with the room to add more.
+struct translated_part {
+	uint64_t recorded;
+	space where;
+};
+
+// Nothing if there are no translations, or they are for another version of the cache file.
+std::optional<translated_part> read_translated(const std::string& store, const cache_file& file)
 {
 	if (access((store + "/" + file.stem + ".aot").c_str(), F_OK) != 0)
-		return true;
+		return std::nullopt;
 	FILE* const f = std::fopen((store + "/" + file.stem + ".size").c_str(), "r");
 	if (!f)
-		return true;
-	unsigned long long size = 0;
+		return std::nullopt;
+	unsigned long long size = 0, offset = 0, end = 0, pool_offset = 0, pool_end = 0;
 	long long modified = 0;
-	const bool known = std::fscanf(f, "%llu %lld", &size, &modified) == 2;
+	const bool known = std::fscanf(f, "%llu %lld %llu %llu %llu %llu", &size, &modified, &offset, &end, &pool_offset, &pool_end) == 6;
 	std::fclose(f);
-	return !known || modified != file.modified || file.recorded > size + size / 5;
+	if (!known || !size || modified != file.modified)
+		return std::nullopt;
+	return translated_part{size, {offset, end, pool_offset, pool_end}};
 }
 
-bool remember_record(const std::string& store, const cache_file& file)
+bool has_grown(const cache_file& file, const translated_part& part)
+{
+	return file.recorded > part.recorded + part.recorded / 5;
+}
+
+// The files of a cache have places next to each other in the area. Each gets a part of it as big as its record's part of
+// all records, so that new blocks can be added to every file for as long as possible.
+std::vector<space> share_space(const space& all, const std::vector<cache_file>& files)
+{
+	constexpr uint64_t least_code = 2 * smallest_region, least_pool = 4096;
+	const uint64_t n = files.size();
+	uint64_t records = 0;
+	for (const auto& file : files)
+		records += file.recorded;
+	const auto share = [&](uint64_t size, uint64_t least, uint64_t recorded) {
+		return size > least * n ? least + static_cast<uint64_t>(static_cast<double>(size - least * n) * recorded / records) : size / n;
+	};
+	std::vector<space> parts;
+	space next = all;
+	for (const auto& file : files) {
+		space part = next;
+		part.end = std::min((next.offset + share(all.end - all.offset, least_code, file.recorded)) & ~uint64_t{0xFFFF}, all.end);
+		part.pool_end = std::min((next.pool_offset + share(all.pool_end - all.pool_offset, least_pool, file.recorded)) & ~uint64_t{15}, all.pool_end);
+		next.offset = part.end;
+		next.pool_offset = part.pool_end;
+		parts.push_back(part);
+	}
+	return parts;
+}
+
+bool remember_record(const std::string& store, const cache_file& file, const space& where)
 {
 	const std::string path = store + "/" + file.stem + ".size", temporary = path + ".tmp." + std::to_string(getpid());
 	FILE* const f = std::fopen(temporary.c_str(), "w");
 	if (!f)
 		return cannot_write(store, errno);
-	const bool written = std::fprintf(f, "%llu %lld\n", static_cast<unsigned long long>(file.recorded),
-		static_cast<long long>(file.modified)) > 0;
+	const bool written = std::fprintf(f, "%llu %lld %llu %llu %llu %llu\n", static_cast<unsigned long long>(file.recorded),
+		static_cast<long long>(file.modified), static_cast<unsigned long long>(where.offset), static_cast<unsigned long long>(where.end),
+		static_cast<unsigned long long>(where.pool_offset), static_cast<unsigned long long>(where.pool_end)) > 0;
 	if (std::fclose(f) != 0 || !written || std::rename(temporary.c_str(), path.c_str()) != 0) {
 		cannot_write(store, errno);
 		unlink(temporary.c_str());
@@ -791,8 +840,15 @@ int update(const std::string& directory, bool verbose)
 	remove_old_files(directory, build, verbose);
 	bool ok = true;
 	for (const auto& [cache, files] : recorded_caches(directory)) {
-		// The files of a cache have places in the area next to each other, so all of them are translated again.
-		if (std::none_of(files.begin(), files.end(), [&](const cache_file& f) { return needs_translation(store, f); }))
+		std::vector<translated_part> parts;
+		bool grown = false;
+		for (const auto& file : files) {
+			if (const auto part = read_translated(store, file)) {
+				grown = grown || has_grown(file, *part);
+				parts.push_back(*part);
+			}
+		}
+		if (parts.size() == files.size() && !grown)
 			continue;
 		struct statvfs disk;
 		if (statvfs(directory.c_str(), &disk) != 0 || uint64_t{disk.f_bavail} * disk.f_frsize < least_free_space) {
@@ -806,8 +862,24 @@ int update(const std::string& directory, bool verbose)
 		space where;
 		if (!shared_cache_space(process, where))
 			return 1;
-		for (const auto& file : files) {
-			ok = translate_cache_file(process, file.path.c_str(), directory, where, verbose) && remember_record(store, file) && ok;
+		// Only what is new, unless a file has no translations yet. When a file's part is full and would now be a quarter
+		// bigger, all are made again, with new parts.
+		const std::vector<space> spaces = share_space(where, files);
+		bool again = parts.size() != files.size();
+		for (size_t i = 0; i < files.size() && !again; i++) {
+			space part = parts[i].where;
+			bool full = false;
+			if (has_grown(files[i], parts[i])) {
+				again = !translate_cache_file(process, files[i].path.c_str(), directory, part, verbose, parts[i].recorded, &full) ||
+					!remember_record(store, files[i], parts[i].where);
+			}
+			again = again || (full && (spaces[i].end - spaces[i].offset) / 5 > (parts[i].where.end - parts[i].where.offset) / 4);
+		}
+		if (again) {
+			for (size_t i = 0; i < files.size(); i++) {
+				space part = spaces[i];
+				ok = translate_cache_file(process, files[i].path.c_str(), directory, part, verbose) && remember_record(store, files[i], spaces[i]) && ok;
+			}
 		}
 		darling_emu_arm64_destroy_process(process);
 	}
@@ -842,7 +914,8 @@ int main(int argc, char** argv)
 			arg = argc;
 	}
 	if (arg >= argc) {
-		std::fprintf(stderr, "usage: %s [-v] [-a] [-jN] <darling root> [library ...]\n       %s [-v] --shared-cache <directory> <cache file>...\n       %s [-v] --update <directory>\n",
+		std::fprintf(stderr, "usage: %s [-v] [-a] [-jN] <darling root> [library ...]\n       %s [-v] --shared-cache <directory> <cache file>...\n       %s [-v] --update <directory>\n"
+			"The first form replaces all translations of the root: with a list, only those libraries have some afterwards.\n",
 			argv[0], argv[0], argv[0]);
 		return 2;
 	}

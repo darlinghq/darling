@@ -141,6 +141,15 @@ void _HIMenuSetClassicAppleMenu(Boolean classic);
 // A program of the classic Mac OS: its dialogs outline the default button, another program's button has the default look
 void _HIDialogsSetClassicProgram(Boolean classic);
 
+// The look of the push buttons, check boxes, radio buttons, pop-up menus and scroll bars, set by the classic launcher from the user's
+// settings (classic_screen.h): Automatic is the classic, black and white look in a port of 1 bit and the modern one with more colours
+enum {
+	kHIClassicControlLookAutomatic = 0,
+	kHIClassicControlLookClassic = 1,
+	kHIClassicControlLookModern = 2
+};
+void _HIClassicSetControlLook(SInt32 look);
+
 // The window definition functions of a classic environment (the classic launcher): a window definition ID (NewWindow's
 // procID) whose definition function the Window Manager does not have is looked up there, as the classic Window Manager
 // loaded the 'WDEF' resource of ID procID / 16 from the resource chain (Inside Macintosh volume I and Macintosh Toolbox
@@ -169,6 +178,14 @@ void _HIWindowClearClassic(WindowRef window);
 typedef Boolean (*HIClassicControlDefLoader)(SInt16 definitionID);
 void _HISetClassicControlDefinitions(HIClassicControlDefLoader loader);
 
+// A program of the classic environment knows a window that it gave the storage for by the address of that storage, and so its port. The
+// records that such a program reads (a ControlRecord's contrlOwner, a TextEdit record's inPort, a list record's port) name the window so.
+// forProgram gives the program's address of a window or port of this framework, fromProgram the reverse; both answer NULL for the
+// addresses that are the same for both. Call _HIWindowProgramAddressChanged() when a window that exists gets such an address.
+typedef void* (*HIProgramAddressMap)(const void* address);
+void _HISetProgramWindowAddresses(HIProgramAddressMap forProgram, HIProgramAddressMap fromProgram);
+void _HIWindowProgramAddressChanged(WindowRef window);
+
 // The 'LDEF' resources of a classic environment (the classic launcher): LNew with a theProc other than 0 makes a list whose
 // definition is the 'LDEF' resource of that ID in the resource chain (Macintosh Toolbox Essentials, List Manager, "Defining
 // Your Own List"). The loader answers a procedure that runs the resource's code with the messages and parameters of a list
@@ -186,6 +203,9 @@ typedef unsigned char* (*HIClassicResourceLoader)(ResType type, SInt16 resourceI
 void _HISetClassicResourceLoader(HIClassicResourceLoader loader);
 unsigned char* _HICopyClassicResource(ResType type, SInt16 resourceID, Size* size);
 Handle _HINewClassicResourceHandle(ResType type, SInt16 resourceID);  // the copy in a new handle (DisposeHandle), or NULL
+
+// Posts an application-defined event for a classic program (ClassicEvents.c)
+OSStatus _HIPostClassicApplicationEvent(EventKind eventNum, UInt32 eventMsg);
 
 #ifdef __cplusplus
 }

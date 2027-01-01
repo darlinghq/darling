@@ -32,6 +32,7 @@
 #include <HIToolbox/Events.h>
 #include <HIToolbox/CarbonEventsCore.h>
 #include <HIToolbox/Menus.h>
+#include <HIToolbox/Drag.h>
 
 #pragma pack(push, 2)
 
@@ -40,6 +41,7 @@ extern "C" {
 #endif
 
 typedef ControlRef HIViewRef;
+enum { kControlRadioGroupPart = 27 };
 typedef SInt16 ControlPartCode;
 typedef UInt32 ControlFeatures;
 typedef UInt16 ControlSize;
@@ -104,7 +106,8 @@ typedef ControlBackgroundRec* ControlBackgroundPtr;
 typedef SInt16 ControlDefProcMessage;
 enum {
 	drawCntl = 0, testCntl = 1, calcCRgns = 2, initCntl = 3, dispCntl = 4, posCntl = 5, thumbCntl = 6, dragCntl = 7,
-	autoTrack = 8, calcCntlRgn = 10, calcThumbRgn = 11, drawThumbOutline = 12
+	autoTrack = 8, calcCntlRgn = 10, calcThumbRgn = 11, drawThumbOutline = 12,
+	kControlMsgApplyTextColor = 30
 };
 typedef SInt32 (*ControlDefProcPtr)(SInt16 varCode, ControlRef theControl, ControlDefProcMessage message, SInt32 param);
 typedef ControlDefProcPtr ControlDefUPP;
@@ -114,7 +117,10 @@ typedef struct ControlDefSpec {
 	ControlDefType defType;
 	union { ControlDefUPP defProc; void* classRef; } u;
 } ControlDefSpec;
-typedef void* ControlCNTLToCollectionUPP;
+struct OpaqueCollection;
+typedef OSStatus (*ControlCNTLToCollectionProcPtr)(const Rect* bounds, SInt16 value, Boolean visible, SInt16 max,
+	SInt16 min, SInt16 procID, SInt32 refCon, ConstStr255Param title, struct OpaqueCollection* collection);
+typedef ControlCNTLToCollectionProcPtr ControlCNTLToCollectionUPP;
 #ifndef __LP64__
 // A control whose definition ID (NewControl's procID, 16 times a resource ID plus a variation code) names inCDEFResID is drawn, hit
 // tested and disposed of by the registered function (kControlDefProcPtr), as one of a 'CDEF' resource would be
@@ -129,6 +135,7 @@ OSStatus CreateCustomControl(WindowRef owningWindow, const Rect* contRect, const
 enum {
 	kControlNoPart = 0,
 	kControlEntireControl = 0,
+	kControlStructureMetaPart = -1,
 	kControlLabelPart = 1,
 	kControlMenuPart = 2,
 	kControlTrianglePart = 4,
@@ -320,6 +327,7 @@ ControlRef FindControlUnderMouse(Point inWhere, WindowRef inWindow, ControlPartC
 #ifndef __LP64__
 ControlActionUPP NewControlActionUPP(ControlActionProcPtr userRoutine);
 void DisposeControlActionUPP(ControlActionUPP userUPP);
+void InvokeControlActionUPP(ControlRef theControl, ControlPartCode partCode, ControlActionUPP userUPP);
 void SetControlAction(ControlRef theControl, ControlActionUPP actionProc);
 ControlActionUPP GetControlAction(ControlRef theControl);
 #endif
@@ -354,6 +362,7 @@ typedef struct ControlButtonContentInfo {
 	} u;
 } ControlButtonContentInfo;
 typedef ControlButtonContentInfo* ControlButtonContentInfoPtr;
+typedef ControlButtonContentInfo ControlImageContentInfo;
 
 typedef UInt16 ControlSliderOrientation;
 enum {
@@ -412,6 +421,9 @@ OSStatus GetControlCommandID(ControlRef inControl, UInt32* outCommandID);
 #endif
 OSStatus SetControlProperty(ControlRef control, OSType propertyCreator, OSType propertyTag, ByteCount propertySize, const void* propertyData);
 OSStatus GetControlProperty(ControlRef control, OSType propertyCreator, OSType propertyTag, ByteCount bufferSize, ByteCount* actualSize, void* propertyBuffer);
+OSStatus GetControlPropertySize(ControlRef control, OSType propertyCreator, OSType propertyTag, UInt32* size);
+OSStatus GetControlPropertyAttributes(ControlRef control, OSType propertyCreator, OSType propertyTag, UInt32* attributes);
+OSStatus ChangeControlPropertyAttributes(ControlRef control, OSType propertyCreator, OSType propertyTag, UInt32 attributesToSet, UInt32 attributesToClear);
 OSStatus RemoveControlProperty(ControlRef control, OSType propertyCreator, OSType propertyTag);
 
 // Bevel button menus
@@ -420,6 +432,67 @@ SInt16 GetBevelButtonMenuValue(ControlRef inButton, MenuItemIndex* outValue);
 #endif
 #ifndef __LP64__
 OSStatus SetBevelButtonMenuValue(ControlRef inButton, MenuItemIndex inValue);
+#endif
+
+#ifndef __LP64__
+typedef SInt16 ControlKeyFilterResult;
+enum {
+	kControlKeyFilterBlockKey = 0,
+	kControlKeyFilterPassKey = 1,
+};
+typedef ControlKeyFilterResult (*ControlKeyFilterProcPtr)(ControlRef theControl, SInt16* keyCode, SInt16* charCode, EventModifiers* modifiers);
+typedef ControlKeyFilterProcPtr ControlKeyFilterUPP;
+typedef OSStatus (*ControlColorProcPtr)(ControlRef inControl, SInt16 inMessage, SInt16 inDrawDepth, Boolean inDrawInColor);
+typedef ControlColorProcPtr ControlColorUPP;
+typedef UInt32 ClickActivationResult;
+enum {
+	kDoNotActivateAndIgnoreClick = 0,
+	kDoNotActivateAndHandleClick = 1,
+	kActivateAndIgnoreClick = 2,
+	kActivateAndHandleClick = 3,
+};
+
+ControlDefUPP NewControlDefUPP(ControlDefProcPtr userRoutine);
+void DisposeControlDefUPP(ControlDefUPP userUPP);
+SInt32 InvokeControlDefUPP(SInt16 varCode, ControlRef theControl, ControlDefProcMessage message, SInt32 param, ControlDefUPP userUPP);
+ControlKeyFilterUPP NewControlKeyFilterUPP(ControlKeyFilterProcPtr userRoutine);
+void DisposeControlKeyFilterUPP(ControlKeyFilterUPP userUPP);
+ControlKeyFilterResult InvokeControlKeyFilterUPP(ControlRef theControl, SInt16* keyCode, SInt16* charCode, EventModifiers* modifiers, ControlKeyFilterUPP userUPP);
+ControlCNTLToCollectionUPP NewControlCNTLToCollectionUPP(ControlCNTLToCollectionProcPtr userRoutine);
+void DisposeControlCNTLToCollectionUPP(ControlCNTLToCollectionUPP userUPP);
+OSStatus InvokeControlCNTLToCollectionUPP(const Rect* bounds, SInt16 value, Boolean visible, SInt16 max,
+	SInt16 min, SInt16 procID, SInt32 refCon, ConstStr255Param title, struct OpaqueCollection* collection, ControlCNTLToCollectionUPP userUPP);
+ControlColorUPP NewControlColorUPP(ControlColorProcPtr userRoutine);
+void DisposeControlColorUPP(ControlColorUPP userUPP);
+OSStatus InvokeControlColorUPP(ControlRef inControl, SInt16 inMessage, SInt16 inDrawDepth, Boolean inDrawInColor, ControlColorUPP userUPP);
+OSStatus SetControlColorProc(ControlRef inControl, ControlColorUPP inProc);
+OSErr SetUpControlTextColor(ControlRef inControl, SInt16 inDepth, Boolean inIsColorDevice);
+
+Boolean IsValidControlHandle(ControlRef theControl);
+OSStatus HandleControlContextualMenuClick(ControlRef inControl, Point inWhere, Boolean* menuDisplayed);
+OSStatus GetControlClickActivation(ControlRef inControl, Point inWhere, EventModifiers inModifiers, ClickActivationResult* outResult);
+ControlPartCode HandleControlKey(ControlRef inControl, SInt16 inKeyCode, SInt16 inCharCode, EventModifiers inModifiers);
+OSStatus HandleControlSetCursor(ControlRef control, Point localPoint, EventModifiers modifiers, Boolean* cursorWasSet);
+OSStatus GetControlRegion(ControlRef inControl, ControlPartCode inPart, RgnHandle outRegion);
+SInt32 SendControlMessage(ControlRef inControl, SInt16 inMessage, void* inParam);
+void DragControl(ControlRef theControl, Point startPoint, const Rect* limitRect, const Rect* slopRect, DragConstraint axis);
+Boolean IsControlHilited(ControlRef control);
+Handle GetControlDataHandle(ControlRef control);
+void SetControlDataHandle(ControlRef control, Handle dataHandle);
+short GetControlPopupMenuID(ControlRef control);
+void SetControlPopupMenuID(ControlRef control, short menuID);
+enum {
+	kDragTrackingEnterControl = 2,
+	kDragTrackingInControl = 3,
+	kDragTrackingLeaveControl = 4,
+};
+OSErr DumpControlHierarchy(WindowRef inWindow, const FSSpec* inDumpFile);
+OSStatus HandleControlDragTracking(ControlRef inControl, DragTrackingMessage inMessage, DragReference inDrag, Boolean* outLikesDrag);
+OSStatus HandleControlDragReceive(ControlRef inControl, DragReference inDrag);
+OSStatus SetControlDragTrackingEnabled(ControlRef inControl, Boolean inTracks);
+OSStatus IsControlDragTrackingEnabled(ControlRef inControl, Boolean* outTracks);
+OSStatus SetAutomaticControlDragTrackingEnabledForWindow(WindowRef inWindow, Boolean inTracks);
+OSStatus IsAutomaticControlDragTrackingEnabledForWindow(WindowRef inWindow, Boolean* outTracks);
 #endif
 
 #ifdef __cplusplus

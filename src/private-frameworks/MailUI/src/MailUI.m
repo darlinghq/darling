@@ -2,7 +2,9 @@
 /* Copyright (C) 2026 Darling Developers */
 
 #import <MailUI/MailUI.h>
+#import <WebKit/WKProcessPool.h>
 #import <darling-stub-forwarding.h>
+#import <dispatch/dispatch.h>
 #include <errno.h>
 
 #if __has_feature(objc_arc)
@@ -309,6 +311,47 @@ MAILUI_FWD_CLASS(RichMessageChildCellView)
 @implementation MUIFlagIconFactory (Icon)
 // GUESS: what the number means is not known, so every flag has the same icon. See PROVENANCE.md.
 + (NSImage *)iconForFlag:(NSInteger)flag {
+	(void)flag;
 	return [NSImage imageWithSystemSymbolName:MFImageGlyphFilteringFlagged accessibilityDescription:nil];
+}
+@end
+
+@implementation MUIWKWebViewConfigurationManager (Compose)
++ (instancetype)sharedInstance { return DarlingStubSharedObject(self); }
++ (void)appendCommonStyles:(id)styles { (void)styles; }
+@end
+
+@implementation MUIiCloudMailCleanupService (Availability)
++ (BOOL)isFeatureAvailable { return NO; }
+@end
+
+@implementation MUIRichTableRowView (Reuse)
++ (NSString *)reusableIdentifier { return NSStringFromClass(self); }
+@end
+
+@implementation MUIRichMessageCellBase (Reuse)
++ (NSString *)reusableIdentifier { return NSStringFromClass(self); }
+@end
+
+// The names come from messages that Mail sends; the results are inferred from the names.
+@interface WKProcessPool (MailUI)
++ (WKProcessPool *)mui_processPool;
++ (NSString *)mui_remoteContentProxySchemePrefix;
+@end
+
+@implementation WKProcessPool (MailUI)
+// One pool for all web views of Mail, so that they share their processes.
++ (WKProcessPool *)mui_processPool
+{
+	static WKProcessPool *pool;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{ pool = [[WKProcessPool alloc] init]; });
+	return pool;
+}
+
+// Own text. Mail passes it on to EMRemoteContentURLSchemeHandler, which does nothing yet.
++ (NSString *)mui_remoteContentProxySchemePrefix
+{
+	return @"mail-remote-content-";
 }
 @end

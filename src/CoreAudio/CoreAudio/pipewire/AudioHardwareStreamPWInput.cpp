@@ -19,37 +19,35 @@ void AudioHardwareStreamPWInput::processBuffer(const darling_pw_buffer& buffer,
 {
 	const uint32_t bytesPerFrame = frameBytes();
 	size_t used = 0;
-	if (buffer.data && bytesPerFrame)
+	if (!running())
+		m_blocks.clear();
+	else if (buffer.data && bytesPerFrame)
 	{
-		const size_t available = std::min<size_t>(buffer.filled, buffer.capacity);
-		const uint64_t startFrame = frameCount();
+		used = std::min<size_t>(buffer.filled, buffer.capacity);
+		used -= used % bytesPerFrame;
 
-		// A PipeWire capture buffer can hold more than one HAL IOProc block.
-		// Each callback sees one block, as it would on a real audio device.
-		while (running() && used + bytesPerFrame <= available)
+		// A PipeWire capture buffer can hold more or less than one HAL IOProc block. Each callback gets exactly one
+		// block, as it does from a real audio device.
+		m_blocks.add(static_cast<const uint8_t*>(buffer.data), used, size_t(blockFrames()) * bytesPerFrame,
+			[&](const uint8_t* source, size_t bytes, ptrdiff_t offset)
 		{
-			const uint32_t frames = std::min<uint32_t>(blockFrames(),
-				PWFramesForBytes(available - used, bytesPerFrame));
-			if (!frames)
-				break;
-
-			const size_t bytes = size_t(frames) * bytesPerFrame;
-			const Timestamps stamp = timestamps(startFrame + PWFramesForBytes(used, bytesPerFrame), true);
+			const uint32_t frames = PWFramesForBytes(bytes, bytesPerFrame);
+			const Timestamps stamp = timestamps(frameCount(), true, offset / ptrdiff_t(bytesPerFrame));
 
 			AudioBufferList list{};
 			list.mNumberBuffers = 1;
 			list.mBuffers[0].mNumberChannels = channels();
 			list.mBuffers[0].mDataByteSize = static_cast<UInt32>(bytes);
-			list.mBuffers[0].mData = static_cast<uint8_t*>(buffer.data) + used;
+			list.mBuffers[0].mData = const_cast<uint8_t*>(source);
 
 			// A failing IOProc must not stop delivery of the captured audio.
 			m_callback(m_hw->id(), &stamp.now, &list, &stamp.io, &m_noBuffers, &m_noTime,
 				m_clientData);
 
-			used += bytes;
 			advanceFrames(frames);
 			m_hw->advanceSampleClock(frames);
-		}
+			return running();
+		});
 	}
 
 	queueBuffer(buffer, cookie, used);

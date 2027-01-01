@@ -463,6 +463,8 @@ static void test_show_window_activates(void)
 	CHECK(GetNextWindow(b) == a);
 	// c is put behind the others and then shown: it stays inactive, and the order is as it was
 	SendBehind(c, NULL);
+	// the QUIRK of GetNextWindow: it gives a hidden window too
+	CHECK(!IsWindowVisible(c) && GetNextWindow(a) == c);
 	ShowWindow(c);
 	CHECK(!IsWindowActive(c) && IsWindowActive(b));
 	CHECK(FrontNonFloatingWindow() == b);

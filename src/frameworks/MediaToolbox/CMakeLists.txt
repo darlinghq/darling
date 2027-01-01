@@ -20,6 +20,7 @@ add_framework(MediaToolbox
     SOURCES
         src/MediaToolbox.m
         src/MTAudioProcessingTap.c
+        src/FigVideoReceiverFailLoud.c
         src/FigCaptionLayerPrivate.m
         src/FigCaptionLayer.m
         src/FigCaptionRowLayer.m

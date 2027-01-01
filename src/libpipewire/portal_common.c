@@ -35,7 +35,7 @@
 enum
 {
 	DARLING_PORTAL_RESULT_OK = 0,
-	DARLING_PORTAL_RESULT_FAILED = -1,
+	DARLING_PORTAL_RESULT_FAILED = -3,
 	DARLING_PORTAL_RESULT_DENIED = -2,
 	DARLING_PORTAL_RESULT_CANCELLED = -4,
 };
@@ -56,6 +56,7 @@ int darling_portal_api_complete(const struct darling_portal_api* api)
 		&& dbus->message_iter_init && dbus->message_iter_get_arg_type
 		&& dbus->message_iter_get_basic && dbus->message_iter_recurse
 		&& dbus->message_iter_next && dbus->message_is_signal && dbus->message_get_path
+		&& dbus->message_get_sender
 		&& dbus->message_unref && dbus->error_init && dbus->error_free
 		&& dbus->address_escape_value && dbus->free;
 }
@@ -161,6 +162,12 @@ void darling_portal_add_request_match(const struct darling_portal_api* api,
 	api->dbus->bus_add_match(connection,
 		"type='signal',sender='" DARLING_PORTAL_NAME "',interface='"
 		DARLING_REQUEST_INTERFACE "',member='Response'", error);
+	if (error && error->name)
+		return;
+	/* A portal that leaves the bus never answers its pending requests. */
+	api->dbus->bus_add_match(connection,
+		"type='signal',sender='" DBUS_SERVICE_DBUS "',interface='" DBUS_INTERFACE_DBUS
+		"',member='NameOwnerChanged',arg0='" DARLING_PORTAL_NAME "'", error);
 }
 
 void darling_portal_options_begin(const struct darling_portal_api* api,
@@ -303,6 +310,28 @@ void darling_portal_make_token(const struct darling_portal_api* api,
 		atomic_fetch_add(&counter, 1u));
 }
 
+/* Whether the message is the bus reporting that the portal's owner is gone or replaced. */
+static int portal_left(const struct darling_portal_api* api, DBusMessage* message)
+{
+	const struct darling_dbus* dbus = api->dbus;
+	DBusMessageIter args;
+	const char* sender = dbus->message_get_sender(message);
+	const char* name = NULL;
+	const char* old_owner = NULL;
+
+	if (!sender || strcmp(sender, DBUS_SERVICE_DBUS) != 0
+		|| !dbus->message_is_signal(message, DBUS_INTERFACE_DBUS, "NameOwnerChanged")
+		|| !dbus->message_iter_init(message, &args)
+		|| dbus->message_iter_get_arg_type(&args) != DBUS_TYPE_STRING)
+		return 0;
+	dbus->message_iter_get_basic(&args, &name);
+	if (strcmp(name, DARLING_PORTAL_NAME) != 0 || !dbus->message_iter_next(&args)
+		|| dbus->message_iter_get_arg_type(&args) != DBUS_TYPE_STRING)
+		return 0;
+	dbus->message_iter_get_basic(&args, &old_owner);
+	return old_owner[0] != '\0';
+}
+
 int darling_portal_wait_response(const struct darling_portal_api* api,
 	DBusConnection* connection, const char* handle,
 	darling_portal_response_fn callback, void* user_data)
@@ -314,11 +343,14 @@ int darling_portal_wait_response(const struct darling_portal_api* api,
 	while (time(NULL) <= deadline)
 	{
 		DBusMessage* message;
+		int gone = 0;
+		dbus_bool_t connected = dbus->connection_read_write(connection, 0);
 
-		dbus->connection_read_write(connection, 0);
 		while ((message = dbus->connection_pop_message(connection)) != NULL)
 		{
 			const char* path = dbus->message_get_path(message);
+			if (portal_left(api, message))
+				gone = 1;
 			if (path && dbus->message_is_signal(message, DARLING_REQUEST_INTERFACE, "Response")
 				&& strcmp(path, handle) == 0)
 			{
@@ -340,7 +372,8 @@ int darling_portal_wait_response(const struct darling_portal_api* api,
 			}
 			dbus->message_unref(message);
 		}
-		if (result != DARLING_PORTAL_RESULT_FAILED || time(NULL) > deadline)
+		/* A response already queued counts; nothing more can arrive otherwise. */
+		if (result != DARLING_PORTAL_RESULT_FAILED || gone || !connected || time(NULL) > deadline)
 			break;
 		{
 			struct timespec pause = { 0, 1000000 };

@@ -132,7 +132,7 @@ typedef UIViewController * _Nonnull (^UITabViewControllerProvider)(__kindof UITa
 @property (nonatomic, readonly, nullable) UIAction *action;
 @end
 
-@interface UITabSidebarItem : NSObject
+@interface UITabSidebarItem : NSObject <NSCopying>
 + (nullable instancetype)itemFromRequest:(UITabSidebarItemRequest *)request NS_SWIFT_NAME(init(request:));
 @property (nonatomic, readonly, nullable) id defaultContentConfiguration NS_REFINED_FOR_SWIFT;
 @property (nonatomic, readonly, nullable) id defaultBackgroundConfiguration NS_REFINED_FOR_SWIFT;
@@ -153,9 +153,18 @@ typedef UIViewController * _Nonnull (^UITabViewControllerProvider)(__kindof UITa
 @optional
 - (void)tabBarController:(UITabBarController *)tabBarController
    sidebarVisibilityWillChange:(UITabBarControllerSidebar *)sidebar animator:(id<UITabBarControllerSidebarAnimating>)animator;
+- (UITabSidebarItem *)tabBarController:(UITabBarController *)tabBarController sidebar:(UITabBarControllerSidebar *)sidebar
+                        itemForRequest:(UITabSidebarItemRequest *)request;
+- (void)tabBarController:(UITabBarController *)tabBarController sidebar:(UITabBarControllerSidebar *)sidebar
+              updateItem:(UITabSidebarItem *)item;
+- (void)tabBarController:(UITabBarController *)tabBarController sidebar:(UITabBarControllerSidebar *)sidebar
+  willBeginDisplayingTab:(__kindof UITab *)tab;
+- (void)tabBarController:(UITabBarController *)tabBarController sidebar:(UITabBarControllerSidebar *)sidebar
+     didEndDisplayingTab:(__kindof UITab *)tab;
 @end
 
-/* Kept as configuration: no sidebar is drawn. */
+/* Shown by a controller in the sidebar mode of an application with the Mac idiom; the
+ * header and footer are kept as configuration only. */
 @interface UITabBarControllerSidebar : NSObject
 @property (nullable, nonatomic, weak) id<UITabBarControllerSidebarDelegate> delegate;
 @property (nonatomic, getter=isHidden) BOOL hidden;

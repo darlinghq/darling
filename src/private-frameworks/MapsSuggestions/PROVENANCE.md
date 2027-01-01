@@ -24,5 +24,5 @@ instance variable lists were read.
 | `MapsSuggestionsShortcutTypeStyleAttributes` | macOS returns a `GEOFeatureStyleAttributes`; here it logs the call and returns nil |
 | `CLLocationFromGEOLocation` | returns an empty location for nil, as macOS does; for an object it is unknown, it logs the call and returns nil |
 | `MapsSuggestionsShortcutSplit`, `MapsSuggestionsShortcutUniqueIdentifier`, `MapsSuggestionsLogPredictedTransportMode` | unknown, they log the call and return nil |
-| Five Swift names of the property wrapper `MapsSuggestionsThreadSafe` | missing |
+| Five Swift names of the property wrapper `MapsSuggestionsThreadSafe` | names from Maps import records; lock-backed implementation is a guess (no Apple binary or header inspected) |
 | Dylib versions `1.0.0`, 64-bit only | guess |

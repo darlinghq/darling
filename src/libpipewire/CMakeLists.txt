@@ -40,18 +40,33 @@ if (Python3_Interpreter_FOUND)
 	add_test(NAME pipe_audio_info_host
 		COMMAND ${Python3_EXECUTABLE}
 			${CMAKE_CURRENT_SOURCE_DIR}/tests/pipe_audio_info_host.py ${CMAKE_SOURCE_DIR})
+	add_test(NAME screen_capture_answers_host
+		COMMAND ${Python3_EXECUTABLE}
+			${CMAKE_CURRENT_SOURCE_DIR}/tests/screen_capture_answers_host.py ${CMAKE_SOURCE_DIR})
 	add_test(NAME camera_portal_host
 		COMMAND ${Python3_EXECUTABLE}
 			${CMAKE_CURRENT_SOURCE_DIR}/tests/camera_portal_host.py ${CMAKE_SOURCE_DIR})
 	add_test(NAME camera_frame_conversion_host
 		COMMAND ${Python3_EXECUTABLE}
 			${CMAKE_CURRENT_SOURCE_DIR}/tests/camera_frame_host.py ${CMAKE_SOURCE_DIR})
+	add_test(NAME video_buffer_marks_host
+		COMMAND ${Python3_EXECUTABLE}
+			${CMAKE_CURRENT_SOURCE_DIR}/tests/video_buffer_marks_host.py ${CMAKE_SOURCE_DIR})
 	add_test(NAME screencast_portal_host
 		COMMAND ${Python3_EXECUTABLE}
 			${CMAKE_CURRENT_SOURCE_DIR}/tests/screencast_portal_host.py ${CMAKE_SOURCE_DIR})
+	add_test(NAME screen_capture_choice_host
+		COMMAND ${Python3_EXECUTABLE}
+			${CMAKE_CURRENT_SOURCE_DIR}/tests/screen_capture_choice_host.py ${CMAKE_SOURCE_DIR})
 	add_test(NAME screen_capture_conversion_host
 		COMMAND ${Python3_EXECUTABLE}
 			${CMAKE_CURRENT_SOURCE_DIR}/tests/screen_capture_conversion_host.py ${CMAKE_SOURCE_DIR})
+	add_test(NAME screen_capture_place_host
+		COMMAND ${Python3_EXECUTABLE}
+			${CMAKE_CURRENT_SOURCE_DIR}/tests/screen_capture_place_host.py ${CMAKE_SOURCE_DIR})
+	add_test(NAME screen_capture_remote_host
+		COMMAND ${Python3_EXECUTABLE}
+			${CMAKE_CURRENT_SOURCE_DIR}/tests/screen_capture_remote_host.py ${CMAKE_SOURCE_DIR})
 	add_test(NAME screen_input_contract_host
 		COMMAND ${Python3_EXECUTABLE}
 			${CMAKE_CURRENT_SOURCE_DIR}/tests/screen_input_contract_host.py ${CMAKE_SOURCE_DIR})
