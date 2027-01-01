@@ -88,6 +88,8 @@ static const dh_msg_schema dh_schema[] = {
 // NULL for an unknown id, which the provider rejects like any schema mismatch. That ends the sender's connection, so a client never sends an id
 // or a size that the connected provider may lack: once the first PR has merged, every change of ids or sizes needs a new
 // DH_API_VERSION (until then all parts are built together and it stays 0.1).
+// The first message this will matter for is a CONN_PING with a reply right: a provider from before it drops the message, and the client would
+// take the dead reply right for a dead provider. So it needs a minor version of its own on the day all parts are no longer built together.
 static inline const dh_msg_schema *dh_schema_find(int32_t id) {
 	for (uint32_t i = 0; i < sizeof(dh_schema) / sizeof(dh_schema[0]); i++)
 		if (dh_schema[i].id == id) return &dh_schema[i];
