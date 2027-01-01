@@ -662,6 +662,11 @@ endforeach()
 # HIToolbox: NewControl with the classic definition IDs, and the auxiliary control record
 darling_guest_test(hitoolbox_classic_controls DISPLAY ARCHS i386 LIBRARIES Carbon)
 
+# File Manager, SystemConfiguration and HIToolbox calls that 64-bit applications import
+darling_guest_test(carboncore_flush_volume ARCHS x86_64 i386 LIBRARIES CoreServices CoreFoundation)
+darling_guest_test(systemconfiguration_console_user_key ARCHS x86_64 i386 LIBRARIES SystemConfiguration CoreFoundation)
+darling_guest_test(hitoolbox_search_window ARCHS x86_64 i386 LIBRARIES Carbon CoreFoundation)
+
 # UIFoundation: NSLayoutManager lays out bidirectional text in display order
 darling_guest_test(uifoundation_bidi_layout DISPLAY LIBRARIES AppKit)
 darling_guest_test(uifoundation_layoutmanager_glyph_location DISPLAY LIBRARIES AppKit)
@@ -1536,6 +1541,7 @@ foreach (entry IN ITEMS
 		"appkit_opengl_update_second_thread|cocotron/tests/appkit-opengl-update-second-thread.m|AppKit,OpenGL|DISPLAY"
 		"appkit_system_symbol_filter_bar|cocotron/tests/appkit-system-symbol-filter-bar.m|AppKit|DISPLAY"
 		"appkit_textfield_textview_command|cocotron/tests/appkit-textfield-textview-command.m|AppKit|DISPLAY"
+		"appkit_textfield_placeholder_font|cocotron/tests/appkit-textfield-placeholder-font.m|AppKit|DISPLAY"
 		"appkit_view_invalidate_tells_superview|cocotron/tests/appkit-view-invalidate-tells-superview.m|AppKit|DISPLAY"
 		"appkit_view_update_constraints_flag|cocotron/tests/appkit-view-update-constraints-flag.m|AppKit|DISPLAY"
 		"quartzcore_calayer_subclass_ivars|cocotron/tests/quartzcore-calayer-subclass-ivars.m|QuartzCore|"
