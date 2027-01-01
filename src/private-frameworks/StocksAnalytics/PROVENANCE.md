@@ -1,0 +1,20 @@
+# StocksAnalytics.framework provenance
+
+There is no public documentation. The types and signatures come from the names that an application imports. No Apple
+binary was inspected.
+
+| Fact | Status |
+|---|---|
+| Names of the types, members and protocols | from the imported names |
+| Its place in `/System/iOSSupport` | guess |
+| Settings keys and defaults; analytics are off | guess |
+| Enum cases where no name of one is imported | guess |
+| Events carry no values and use the coarsest times | guess |
+| Which protocols are class-bound | guess; if wrong, a client that stores such a value would corrupt memory or crash |
+| `SessionObserver` only keeps the window, weakly | guess |
+| `backgroundTask` runs the work at once | guess |
+| Dylib versions `1.0.0`, 64-bit only | guess |
+
+Nothing is recorded or sent.
+
+Missing: the conformance of `Assembly` to `TeaFoundation.BundleAssemblyType`, and the names that need `NewsAds`.
