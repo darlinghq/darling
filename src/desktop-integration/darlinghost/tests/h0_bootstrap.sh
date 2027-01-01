@@ -161,6 +161,13 @@ EOS
 	bound 60 "$RUN/out-orphan" "$B/h0_provider_test" "$B/dh-provider" "$RUN/orphan.log" orphan "$B/h0_boot_probe" 2> /dev/null
 	check "bootstrap: a provider whose starter exited before its main checks in" "$(grep -c '^ok   orphan: a provider whose starter' "$RUN/out-orphan")" 1
 	check "bootstrap: and ends by itself within 3 s (parent is launchd), though machsrv still lives" "$(grep -c '^ok   orphan: and ends by itself' "$RUN/out-orphan")" 1
+	# stderr is a pipe that nobody reads and that is full: the provider's lines wait on a thread of their own (dh_log.h), so no guest waits for them.
+	bound 90 "$RUN/out-pipe" "$B/h0_provider_test" "$B/dh-provider" "$RUN/pipe.log" pipe 2> /dev/null
+	check "log: stderr full and unread: connects and PINGs are answered, 3000 driver messages and the count of unlogged ones (8 cases)" "$(grep -c '^ok   pipe: ' "$RUN/out-pipe")" 8
+	bound 60 "$RUN/out-pipeend" "$B/h0_provider_test" "$B/dh-provider" "$RUN/pipeend.log" pipeend "$B/h0_boot_probe" 2> /dev/null
+	check "log: a provider with no parent and a full stderr ends within 2 s" "$(grep -c '^ok   pipeend: ' "$RUN/out-pipeend")" 2
+	bound 60 "$RUN/out-pipelast" "$B/h0_provider_test" "$B/dh-provider" "$RUN/pipelast.log" pipelast "$B/h0_boot_probe" 2> /dev/null
+	check "log: the last line of a provider that ends by itself is written (the flush at the end)" "$(grep -c '^ok   pipelast: ' "$RUN/out-pipelast")" 1
 	# No program of this run's bin folder (provider, fake providers) is left: dh-run ends its provider on every path. Other runs' are not ours.
 	local left="" pids="" t
 	for t in 1 2 3 4 5 6; do

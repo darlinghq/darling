@@ -160,10 +160,11 @@ static pid_t spawn_client(const char *me, const char *svc, const char *flags, co
 	kids[nkids++] = p; return p;
 }
 
-// Each stress cycle ends in a teardown line, counted so the next cycle starts only after the provider is done with the last.
+// Each stress cycle ends when the provider has no connection left (its stats, not a teardown line: the provider limits the lines a guest can cause),
+// so the next cycle starts only after the provider is done with the last. A PING first: it is in the service queue behind the CONNECT.
 static int cycle(mach_port_t svc, int kind)
 {
-	int base = count("teardown conn="); mach_port_t cc = newport(), rp = MACH_PORT_NULL; rep_t r;
+	mach_port_t cc = newport(), rp = MACH_PORT_NULL; rep_t r;
 	if (kind == 1) { // CONNECT, then the reply port dies before the provider answers
 		mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &rp);
 		fill_connect(cc, DH_API_VERSION, 0, MACH_MSG_TYPE_COPY_SEND); post(svc, DH_MSG_CONNECT, sizeof(dh_msg_connect), MACH_MSGH_BITS_COMPLEX, rp);
@@ -173,7 +174,9 @@ static int cycle(mach_port_t svc, int kind)
 		drop(r.conn);
 	}
 	if (kind == 0) { mach_port_mod_refs(mach_task_self(), cc, MACH_PORT_RIGHT_RECEIVE, -1); mach_port_deallocate(mach_task_self(), cc); cc = MACH_PORT_NULL; } // the client port dies right behind DISCONNECT
-	int ok = wait_for("teardown conn=", base + 1);
+	int ok = call(svc, DH_MSG_PING, 24, 0) == 0;
+	for (int i = 0; ok && i < 300 && !(stats() && conns == 0); i++) machsrv_step(&s, 10);
+	ok = ok && stats_ok && conns == 0;
 	if (cc) freeport(cc);
 	return ok;
 }
@@ -197,6 +200,61 @@ static int client_main(char **a) // --client LOG SERVICE FLAGS NCONN TDPID
 		if (a[7] && !again && !access(g2, F_OK)) { setenv("H0_P2", "1", 1); execv(a[0], a); return 1; }
 		usleep(50000);
 	}
+}
+
+// The provider's stderr is a pipe that nobody reads and that the test has filled itself (what a guest that inherits it can do): no line of the provider
+// may wait for it (provider/dh_log.h). "pipe": a second guest still connects and is answered, 3000 messages to the service port from a process that is
+// no driver do not stop it, and the count of what was not logged comes out once the pipe is read again. "pipeend": a provider that ends by itself
+// (its starter is gone) does so within 2 s although its last line cannot be written.
+static int pipe_w = -1, pipe_r = -1;
+static void pipe_start(void) { int pf[2]; if (pipe(pf)) return; pipe_r = pf[0]; pipe_w = pf[1]; fcntl(pipe_r, F_SETFL, O_NONBLOCK); s.log = fopen("/dev/null", "w"); dup2(pipe_w, 2); }
+static void pipe_fill(void) { int fl = fcntl(pipe_w, F_GETFL); fcntl(pipe_w, F_SETFL, fl | O_NONBLOCK); char z[4096]; memset(z, 'g', sizeof z); while (write(pipe_w, z, sizeof z) > 0) { } fcntl(pipe_w, F_SETFL, fl); }
+static long now_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000L + t.tv_nsec / 1000000L; }
+static char *pipe_slurp(int ms) { static char b[1 << 20]; size_t n = 0; for (long t0 = now_ms(); now_ms() - t0 < ms;) { ssize_t r = n < sizeof b - 1 ? read(pipe_r, b + n, sizeof b - 1 - n) : -1; if (r > 0) n += (size_t)r; else usleep(5000); } b[n] = 0; return b; }
+static int pipe_case(const char *p)
+{
+	pipe_start(); char *am[] = { (char *)p, "--offscreen", NULL };
+	if (dh_test_spawn_provider(&s, am, &prov)) return 3;
+	int up = 0; for (int i = 0; i < 1100 && !up; i++) { machsrv_step(&s, 10); up = s.table[0].kind == MS_CHECKED_IN; }
+	expect("pipe: the provider checks in", up, 1); if (!up) { kill(prov, SIGKILL); return 3; }
+	pipe_slurp(200); pipe_fill(); // whatever the provider wrote so far is read again and the pipe is filled to the top
+	mach_port_t svc = s.table[0].port, cp = newport(); rep_t r;
+	long t0 = now_ms(); int st = connect_ex(svc, cp, DH_API_VERSION, 0, &r) ? 1000 : r.st;
+	expect("pipe: a guest connects while stderr is full", st == 0 && now_ms() - t0 < 2000, 1);
+	if (!st) drop(r.conn);
+	expect("pipe: a PING is answered while stderr is full", call(svc, DH_MSG_PING, 24, 0) == 0 && B.h.msgh_id == DH_MSG_PING_REPLY, 1);
+	for (int i = 0; i < 3000; i++) send_driver(svc, getpid()); // no driver was named: each message is a line a guest can cause at will
+	t0 = now_ms(); int alive_reply = call(svc, DH_MSG_PING, 24, 0) == 0;
+	expect("pipe: 3000 messages of a guest that is no driver, then a PING is answered at once", alive_reply && now_ms() - t0 < 2000, 1);
+	for (int i = 0; i < 20; i++) { cp = newport(); if (!connect_ex(svc, cp, DH_API_VERSION, 0, &r) && !r.st) drop(r.conn); }
+	expect("pipe: 20 more connects while stderr is full", call(svc, DH_MSG_PING, 24, 0) == 0, 1);
+	expect("pipe: the provider is alive", waitpid(prov, NULL, WNOHANG) == 0, 1);
+	char *out = pipe_slurp(3500); char *q = strstr(out, " messages of guests not logged"); int dropped = 0;
+	if (q) { while (q > out && q[-1] != ' ') q--; dropped = atoi(q); }
+	expect("pipe: once the pipe is read, the count of messages not logged is there although the flood stopped", dropped > 0, 1);
+	int seen = 0; for (char *x = out; (x = strstr(x, "test driver message ignored")); x++) seen++;
+	expect("pipe: of 3000 lines of the guest at most the burst and the refill were written", seen > 0 && seen <= 110, 1);
+	kill(prov, SIGTERM); int w = 0; for (int i = 0; i < 300 && !waitpid(prov, &w, WNOHANG); i++) pump(10);
+	printf("CASES %d fails=%d\n", ncases, fails);
+	return fails != 0;
+}
+static int pipeend_case(const char *p, const char *probe, int full)
+{
+	char pf[600]; snprintf(pf, sizeof pf, "%s.pid", logpath); unlink(pf); pipe_start(); if (full) pipe_fill();
+	char *sv[] = { (char *)probe, "--starter", pf, (char *)p, "--offscreen", NULL };
+	pid_t ip; int w = 0, pid = 0;
+	if (dh_test_spawn_provider(&s, sv, &ip) || waitpid(ip, &w, 0) < 0) return 3;
+	FILE *f = fopen(pf, "r"); if (f) { if (fscanf(f, "%d", &pid) != 1) pid = 0; fclose(f); }
+	long t0 = now_ms(); if (pid > 1) kill(pid, SIGCONT);
+	int gone = 0; for (int i = 0; i < 1100 && !gone && pid > 1; i++) { machsrv_step(&s, 10); gone = kill(pid, 0) && errno == ESRCH; }
+	long dt = now_ms() - t0;
+	if (!full) { char *out = pipe_slurp(200); expect("pipelast: the last line of a provider that ends is written, not lost in the queue", strstr(out, "no connection left: ending") != NULL, 1); }
+	else {
+	expect("pipeend: a provider whose stderr is full and that has no parent ends by itself within 3 s", gone, 1);
+	expect("pipeend: and within 2 s of its start (the flush waits half a second at most)", gone && dt < 2000, 1); }
+	if (pid > 1 && !gone) kill(pid, SIGKILL);
+	printf("CASES %d fails=%d\n", ncases, fails);
+	return fails != 0;
 }
 
 static void bad_options(const char *p)
@@ -242,6 +300,8 @@ int main(int argc, char **argv)
 	const char *svcname = test || test2 ? "org.darlinghq.host.test" : "org.darlinghq.host";
 	if (machsrv_init(&s) || (s.log = stderr, 0) || machsrv_declare(&s, svcname) == MACH_PORT_NULL) return 2;
 	if (!strcmp(mode, "orphan")) return argc > 4 ? orphan_case(p, argv[4]) : 2;
+	if (!strcmp(mode, "pipe")) return pipe_case(p);
+	if (!strcmp(mode, "pipeend") || !strcmp(mode, "pipelast")) return argc > 4 ? pipeend_case(p, argv[4], mode[4] == 'e') : 2;
 	char *am[] = { (char *)p, "--offscreen", NULL }, *at[] = { (char *)p, "--test", "--test-mem-cap", "1048576", "--test-conn-mem-cap", "4096", NULL }, *a2[] = { (char *)p, "--test", NULL };
 	int sp = dh_test_spawn_provider(&s, test ? at : test2 ? a2 : am, &prov); // it checks in on the registered port (dh_regport.h)
 	if (sp) return 3;
