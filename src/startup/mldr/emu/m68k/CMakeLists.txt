@@ -253,10 +253,46 @@ endif()
 # The provider shim of the host-library bridge (macos/m68k_bridge.h) and its host-side tests. The shim is a plain C object that
 # the macOS host executables link; without the bridge it is called directly.
 if (APPLE)
+	# The engine for a host executable is ONE prelinked object that exports m68k_* only (emu_m68k.exports, written above): as an
+	# archive it would replace the host's operator new (emu_m68k_alloc.cpp defines them all), and a dylib needs a load path that
+	# the host's one signed executable has no story for. tests/mldr/m68kb_link.cpp and the nm test below prove that nothing leaks.
+	# What the bridged build is, in one place: no fallback that asks the C library for the time zone (the macros of emu_m68k.cpp). The
+	# JIT of the 68k engine, when it comes, is left out here too: a definition of this list, never a default or a switch at run time.
+	set(M68K_BRIDGED_DEFS M68K_BRIDGED_BUILD)
+	add_library(m68k_engine_objs OBJECT emu_m68k.cpp emu_m68k_alloc.cpp emu_m68k_trace.cpp emu_m68k_sane.cpp emu_m68k_sane_dec.cpp
+		emu_m68k_sane_elems.cpp)
+	set_target_properties(m68k_engine_objs PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON
+		CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+	target_include_directories(m68k_engine_objs PRIVATE ${M68K_ROOT}/src/frameworks/CoreServices/src/CarbonCore)
+	target_compile_definitions(m68k_engine_objs PRIVATE ${M68K_BRIDGED_DEFS})
+	target_link_libraries(m68k_engine_objs PRIVATE moira)
+	if (CMAKE_OSX_ARCHITECTURES)
+		set(M68K_LD_ARCH ${CMAKE_OSX_ARCHITECTURES})
+	else()
+		set(M68K_LD_ARCH ${CMAKE_HOST_SYSTEM_PROCESSOR})
+	endif()
+	set(M68K_PRELINKED ${CMAKE_CURRENT_BINARY_DIR}/m68k_engine_prelinked.o)
+	add_custom_command(OUTPUT ${M68K_PRELINKED}
+		COMMAND ld -r -arch ${M68K_LD_ARCH} -exported_symbols_list ${CMAKE_CURRENT_BINARY_DIR}/emu_m68k.exports
+			$<TARGET_OBJECTS:m68k_engine_objs> -force_load $<TARGET_FILE:moira> -o ${M68K_PRELINKED}
+		DEPENDS m68k_engine_objs moira ${CMAKE_CURRENT_BINARY_DIR}/emu_m68k.exports VERBATIM COMMAND_EXPAND_LISTS)
+	add_custom_target(m68k_engine_prelinked_object DEPENDS ${M68K_PRELINKED})
+	add_library(m68k_engine_prelinked INTERFACE)
+	add_dependencies(m68k_engine_prelinked m68k_engine_prelinked_object)
+	target_link_libraries(m68k_engine_prelinked INTERFACE ${M68K_PRELINKED} c++)
+	# only m68k_* are defined and visible in it, and of the JIT's names only the two that emu_m68k.map exports (listed by name, never by prefix); the script says more
+	add_test(NAME mldr_m68k_prelinked_exports COMMAND sh ${M68K_ROOT}/tests/mldr/m68k_prelinked_exports.sh ${M68K_PRELINKED})
+
 	add_library(m68k_bridge_shim STATIC macos/m68k_bridge.c)
 	target_include_directories(m68k_bridge_shim PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/macos)
 	target_compile_options(m68k_bridge_shim PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
-	target_link_libraries(m68k_bridge_shim PUBLIC darling-m68k-elf)
+	target_link_libraries(m68k_bridge_shim PUBLIC m68k_engine_prelinked)
+	add_executable(mldr_m68kb_link_test ${M68K_ROOT}/tests/mldr/m68kb_link.c ${M68K_ROOT}/tests/mldr/m68kb_link_new.cpp)
+	target_include_directories(mldr_m68kb_link_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${M68K_ROOT}/tests/mldr)
+	target_compile_options(mldr_m68kb_link_test PRIVATE $<$<COMPILE_LANGUAGE:C>:-std=gnu11> -pthread)
+	target_link_options(mldr_m68kb_link_test PRIVATE -pthread)
+	target_link_libraries(mldr_m68kb_link_test PRIVATE m68k_bridge_shim)
+	add_test(NAME mldr_m68kb_link COMMAND mldr_m68kb_link_test)
 	foreach(check flat handles safety run signals)
 		add_executable(mldr_m68kb_${check}_test ${M68K_ROOT}/tests/mldr/m68kb_${check}.c)
 		target_include_directories(mldr_m68kb_${check}_test PRIVATE ${M68K_ROOT}/tests/mldr)
