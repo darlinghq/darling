@@ -24,6 +24,7 @@ static int checks, bad;
 
 #define WIN 0x100000u
 #define ESP 0x8000u
+static uint32_t sp = ESP; /* the guest stack pointer of the next call */
 static uint8_t *m;
 static struct hl_win win;
 static const char *const abi_name[3] = { "i386", "x86_64", "ppc32" };
@@ -159,13 +160,13 @@ static int32_t call(int abi, const char *name, void *fn, const uint32_t *a)
 	if (fi < 0 || hl_bind(LIB, (size_t)fi, abi, &b, err, sizeof err)) { bad++; printf("cannot bind %s: %s\n", name, err); return 1; }
 	hl_win_reset(); hl_win_set(&win); hl_host_seal();
 	if (abi == EMU_HL_ABI_I386) {
-		for (unsigned i = 0; i < 8; i++) put(abi, ESP + 4 + 4 * i, a[i]);
-		return hl_i386_call(&b, fn, ESP);
+		for (unsigned i = 0; i < 8; i++) put(abi, sp + 4 + 4 * i, a[i]);
+		return hl_i386_call(&b, fn, sp);
 	}
 	if (abi == EMU_HL_ABI_X86_64) {
 		const uint64_t st[2] = { a[6], a[7] };
-		memcpy(m + ESP + 8, st, sizeof st);
-		struct hl_x64_frame f = { a[0], a[1], a[2], 0xdeadbeefdeadbeefull, a[4], a[5], a[3], 0, ESP };
+		memcpy(m + sp + 8, st, sizeof st); /* sp may be odd */
+		struct hl_x64_frame f = { a[0], a[1], a[2], 0xdeadbeefdeadbeefull, a[4], a[5], a[3], 0, sp };
 		int32_t rc = hl_dispatch(&b, fn, &f);
 		CHECK((uint32_t)rc == (uint32_t)f.rax);
 		return rc;
@@ -268,17 +269,31 @@ static void readback(int abi)
 	CHECK(get(abi, 0x6700) == 640 && get(abi, 0x6704) == 480 && get(abi, 0x6708) == 7);
 }
 
+/* Arguments 7 and 8 are read from the stack: the last word of the window is fine, one byte further is a fault, and the
+ * provider has not run. ppc has no stack arguments. */
+static void stack_edge(int abi)
+{
+	uint32_t a[8] = { 1, 2, 0x6600, 256, 64, 0x6700, 0x6704, 0x6708 };
+	uint32_t ok = abi == EMU_HL_ABI_I386 ? WIN - 36 : WIN - 24; /* the return address and 8 or 2 words end at WIN */
+	if (abi == EMU_HL_ABI_PPC32) return;
+	sp = ok; seen.calls = 0;
+	CHECK(call(abi, "dh_readback", (void *)dh_readback, a) == 0 && seen.calls == 1);
+	sp = ok + 1; seen.calls = 0;
+	CHECK(call(abi, "dh_readback", (void *)dh_readback, a) == HL_E_FAULT && seen.calls == 0);
+	sp = ESP;
+}
+
 int main(void)
 {
 	setvbuf(stdout, NULL, _IONBF, 0); /* a check that failed is seen even if the test crashes after it */
-	m = mmap(0, WIN, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+	m = mmap(0, WIN + HA_PAGE_SIZE, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
 	if (m == MAP_FAILED) return 2;
 	win = (struct hl_win){ m, WIN, 0 };
 	CHECK(!hl_register_engine(EMU_HL_ABI_I386, &hl_abi_i386) && !hl_register_engine(EMU_HL_ABI_X86_64, &hl_abi_x86_64)
 		&& !hl_register_engine(EMU_HL_ABI_PPC32, &hl_abi_ppc32));
 	binds();
 	for (int abi = 0; abi < 3; abi++) {
-		present(abi); window_set(abi); vdec_next(abi); copy_frame(abi); audio_open(abi); readback(abi);
+		present(abi); window_set(abi); vdec_next(abi); copy_frame(abi); audio_open(abi); readback(abi); stack_edge(abi);
 	}
 	printf("hl_dh_bind_test: %d checks, %d failed\n", checks, bad);
 	return bad != 0;

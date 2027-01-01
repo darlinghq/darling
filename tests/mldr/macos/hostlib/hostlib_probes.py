@@ -114,6 +114,18 @@ MUT = [
  ("dh_present's count becomes a plain in", "src/startup/mldr/emu/hostlib/gen/libdarlinghost.c", '\t{ 6, EMU_HL_A_COUNT_ARG, 7 },', '\t{ 6, EMU_HL_A_IN, 0 },', 'dh_bind_run.sh', 'shape of dh_present'),
  ("dh_audio_open's struct becomes out only", "src/startup/mldr/emu/hostlib/gen/libdarlinghost.c", '\t{ 2, EMU_HL_A_INOUT, 0 },', '\t{ 2, EMU_HL_A_OUT, 0 },', 'dh_bind_run.sh', 'shape of dh_audio_open'),
  ('a NULL struct pointer is a fault', "src/startup/mldr/macos/hostlib/hl_flat.c", 'if (!h && a[i]) return HL_E_FAULT;', 'if (!h) return HL_E_FAULT;', 'dh_bind_run.sh', 'call(abi, "dh_window_set"'),
+ ('the i386 stack read checks one word too few', "src/startup/mldr/macos/hostlib/hl_flat.c", 'hl_g2h((uint64_t)esp + 4, 4u * n, HL_ACC_R)', 'hl_g2h((uint64_t)esp + 4, 4u * (n - 1), HL_ACC_R)', "dh_bind_run.sh", 'dh_readback", (void *)dh_readback, a) == HL_E_FAULT'),
+ ('the i386 arguments start one word late', "src/startup/mldr/macos/hostlib/hl_flat.c", 'hl_g2h((uint64_t)esp + 4, 4u * n, HL_ACC_R)', 'hl_g2h((uint64_t)esp + 8, 4u * n, HL_ACC_R)', "dh_bind_run.sh", 'seen.v[3] == n'),
+ ('the x86_64 stack read checks 4 bytes of 8', "src/startup/mldr/macos/hostlib/hl_abi.c", 'hl_g2h(g, 8, HL_ACC_R)', 'hl_g2h(g, 4, HL_ACC_R)', "dh_bind_run.sh", 'dh_readback", (void *)dh_readback, a) == HL_E_FAULT'),
+ ('the x86_64 stack arguments start one word late', "src/startup/mldr/macos/hostlib/hl_abi.c", '8 * (i - HL_X64_REGS + 1)', '8 * (i - HL_X64_REGS + 2)', "dh_bind_run.sh", 'seen.v[3] == n'),
+ ('16 rects are over the limit', "src/startup/mldr/macos/hostlib/hl_flat.c", 'if (n > HL_COPY_MAX / p->size) return HL_E_LIMIT;', 'if (n >= HL_COPY_MAX / p->size) return HL_E_LIMIT;', "dh_bind_run.sh", 'seen.v[3] == n'),
+ ('17 rects are under the limit', "src/startup/mldr/macos/hostlib/hl_flat.c", 'if (n > HL_COPY_MAX / p->size) return HL_E_LIMIT;', 'if (n > HL_COPY_MAX / p->size + 1) return HL_E_LIMIT;', "dh_bind_run.sh", 'HL_E_LIMIT && seen.calls == 0'),
+ ('the rect array is checked as one element', "src/startup/mldr/macos/hostlib/hl_flat.c", 'hl_g2h(a[i], (uint64_t)n * p->size, HL_ACC_R)', 'hl_g2h(a[i], (uint64_t)p->size, HL_ACC_R)', "dh_bind_run.sh", 'dh_present", (void *)dh_present, a) == HL_E_FAULT'),
+ ('only the first rect is swapped on ppc', "src/startup/mldr/macos/hostlib/hl_flat.c", 'for (uint32_t e = 0; e < n; e++) swap_param', 'for (uint32_t e = 0; e < 1; e++) swap_param', "dh_bind_run.sh", 'seen.sum == want_sum'),
+ ('an in struct is not swapped on ppc', "src/startup/mldr/macos/hostlib/hl_flat.c", 'if (b->abi == EMU_HL_ABI_PPC32) swap_param(b, i, sb[ns]);', 'if (0) swap_param(b, i, sb[ns]);', "dh_bind_run.sh", 'seen.pdv[0] == 100'),
+ ('an out struct is not swapped back on ppc', "src/startup/mldr/macos/hostlib/hl_flat.c", 'if (b->abi == EMU_HL_ABI_PPC32) swap_param(b, si[k], sb[k]);', 'if (0) swap_param(b, si[k], sb[k]);', "dh_bind_run.sh", 'get(abi, 0x6400 + 12) == 555'),
+ ('out fields are not copied back', "src/startup/mldr/macos/hostlib/hl_flat.c", 'memcpy(g, sb[k], b->p[si[k]].size);', '(void)g;', "dh_bind_run.sh", 'get(abi, 0x6400 + 12) == 555'),
+ ('out fields are not copied back after a nonzero status', "src/startup/mldr/macos/hostlib/hl_flat.c", 'for (unsigned k = 0; k < ns; k++) {\n\t\tif (!(b->p[si[k]].acc', 'for (unsigned k = 0; rc == 0 && k < ns; k++) {\n\t\tif (!(b->p[si[k]].acc', "dh_bind_run.sh", 'ok && m[0x6000'),
 ]
 
 def sh(cmd, env, cwd):
