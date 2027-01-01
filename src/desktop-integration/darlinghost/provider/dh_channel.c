@@ -14,6 +14,9 @@ static const dh_channel_ops *const kinds[] = {
 #ifdef DH_TEST_KIND
 	&dh_test_kind, &dh_test_kind2, &dh_region_kind,
 #endif
+#ifdef DH_ONSCREEN
+	&dh_window_ops,
+#endif
 	NULL
 };
 

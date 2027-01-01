@@ -7,6 +7,9 @@
 #include <servers/bootstrap.h>
 #include "dh_channel_core.h"
 #include "dh_log.h"
+#ifdef DH_ONSCREEN // the provider with the window kind (tools/build_host.sh); the tests add the kind themselves
+#include "window/dh_window_draw.h"
+#endif
 #include "dh_proto.h"
 #include <dispatch/dispatch.h>
 #include <ctype.h>
@@ -435,6 +438,9 @@ int main(int argc, char **argv)
 	dispatch_source_set_event_handler(service_src, ^{ on_service_msg(); });
 	dispatch_resume(service_src);
 	dh_log("dh-provider: up mode=%u ports=%d registered=%d host=%d mem_cap=%llu conn_mem_cap=%llu\n", provider_mode, nports(), dh_regport_count(), host, mem_cap, conn_mem_cap);
+#ifdef DH_ONSCREEN
+	dhw_set_seam(&dh_window_draw_seam); // the first message is handled only after this, by the loop below
+#endif
 	dispatch_main();
 }
 
