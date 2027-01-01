@@ -16,9 +16,30 @@ wipe_dir "$S" || exit 2
 mkdir -p "$S" && S="$(cd "$S" && pwd -P)" || exit 2
 G="$S/g"; E="$S/eng"; H="$S/users/me"; bad=0
 mkdir -p "$G" "$E/dyld/out/test" "$E/fex" "$E/ppc/build" "$H"
-# The stub engines record their argv and environment. The guest dyld is mapped by the launcher, so its stub is a Mach-O header.
-stub() { printf '#!/bin/sh\nprintf "%%s\\n" "$0" "$@" > "$STUB_DIR/argv"\n/usr/bin/env > "$STUB_DIR/env"\nexit "${STUB_RC:-0}"\n' > "$1"; chmod +x "$1"; }
-for p in "$E/dyld/out/test/launch" "$E/fex/fex_host" "$E/ppc/build/ppcg_host"; do stub "$p"; done
+# The stub engines record their argv and their environment in the order the engine receives it (a shell would reorder it). They
+# are compiled for this host, so dmac finds a Mach-O of its arch; the guest dyld is mapped by the launcher, so its stub is a Mach-O header.
+cat > "$S/stub.c" <<'STUB'
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+extern char **environ;
+int main(int argc, char **argv)
+{
+	char path[4096];
+	const char *d = getenv("STUB_DIR"), *rc = getenv("STUB_RC");
+	snprintf(path, sizeof path, "%s/argv", d);
+	FILE *f = fopen(path, "w");
+	for (int i = 0; f && i < argc; i++) fprintf(f, "%s\n", argv[i]);
+	if (f) fclose(f);
+	snprintf(path, sizeof path, "%s/env", d);
+	f = fopen(path, "w");
+	for (char **e = environ; f && *e; e++) fprintf(f, "%s\n", *e);
+	if (f) fclose(f);
+	return rc ? atoi(rc) : 0;
+}
+STUB
+clang -arch "$HOST_ARCH" -O1 -o "$S/stub" "$S/stub.c" || exit 2
+for p in "$E/dyld/out/test/launch" "$E/fex/fex_host" "$E/ppc/build/ppcg_host"; do cp "$S/stub" "$p"; done
 python3 -I "$MK/ppc/macos/mkguest.py" "$G/ppc"
 if [ "$HOST_ARCH" = x86_64 ]; then
 	python3 -I "$MK/fex/macos/mkguest.py" "$G/native" --format x86_64; EMULATED=(ppc)
@@ -163,6 +184,13 @@ envrow plain LAUNCHD_SOCKET=/s __LAUNCHD_FD=3 __USE_SYSTEM_LAUNCHD=1 SUDO_COMMAN
 envrow "with GUEST_" GUEST_LAUNCHD_SOCKET=/s GUEST___LAUNCHD_FD=3 GUEST___USE_SYSTEM_LAUNCHD=1 GUEST_SUDO_COMMAND=x
 envrow "with GUEST_GUEST_" GUEST_GUEST_LAUNCHD_SOCKET=/s GUEST_GUEST___LAUNCHD_FD=3 GUEST_GUEST___USE_SYSTEM_LAUNCHD=1 GUEST_GUEST_SUDO_COMMAND=x
 envrow "plain and with GUEST_" LAUNCHD_SOCKET=/s GUEST_LAUNCHD_SOCKET=/t __LAUNCHD_FD=3 GUEST___LAUNCHD_FD=4 __USE_SYSTEM_LAUNCHD=1 GUEST___USE_SYSTEM_LAUNCHD=1 SUDO_COMMAND=x GUEST_SUDO_COMMAND=y
+# the scrub shortens the vector in place: names first, last and next to each other, plain and with GUEST_, must leave the rest in order
+P="$(fresh order)"; rm -f "$S/argv" "$S/env"
+env -i LAUNCHD_SOCKET=/s GUEST_LAUNCHD_SOCKET=/t ORD_1=a __LAUNCHD_FD=3 GUEST___USE_SYSTEM_LAUNCHD=1 SUDO_COMMAND=x ORD_2=b GUEST_GUEST_SUDO_COMMAND=y ORD_3=c \
+	HOME="$H" PATH=/usr/bin:/bin STUB_DIR="$S" ORD_4=d __USE_SYSTEM_LAUNCHD=1 GUEST___LAUNCHD_FD=4 ORD_5=e LAUNCHD_SOCKET_X=1 GUEST_SUDO_COMMAND=z __LAUNCHD_FD=5 \
+	perl -e 'alarm 20; exec @ARGV' "$DMAC" run --engines "$E" --prefix "$P" "$N" > /dev/null 2>&1; rc=$?
+[ "$rc" = 0 ] && [ -z "$(seen)" ] && [ "$(grep -E '^(ORD_[0-9]|LAUNCHD_SOCKET_X)=' "$S/env" | paste -sd' ' -)" = "ORD_1=a ORD_2=b ORD_3=c ORD_4=d ORD_5=e LAUNCHD_SOCKET_X=1" ] &&
+	ok "env scrub order: names first, last and side by side go, every other entry arrives in its order" || fail "env scrub order: rc $rc, sees '$(seen)', others: $(grep -E '^(ORD_|LAUNCHD_SOCKET_X)' "$S/env" | paste -sd' ' -)"
 # the execv must take its environment from `environ`, which a setenv in dmac moves away from the vector main was given: a copy of
 # dmac that sets 300 variables right before the execv, every one of which must arrive together with the entries set outside
 PADSRC="$S/padsrc"; mkdir -p "$PADSRC"; cp "${DMAC_SRC:-$REPO/src/startup/mldr/macos/dmac}"/*.[ch] "$PADSRC/"
@@ -193,5 +221,23 @@ race() { # ROUNDS
 	[ "$bads" = 0 ] && ok "race: $1 rounds of two first starts at once, both reach the engine, every file is complete, no temporary file is left" || fail "race: $bads of $1 rounds went wrong"
 }
 race 50
+
+# G: the real arm64 engine starts a guest in a fresh prefix. The guests in ENGINES read only LIBC_T from their environment, so the
+# rows that need a guest to print the account or the four names (getpwuid, environ) are not here; the files are checked on disk.
+# The launcher there may predate launchd_env.h: the scrub done here, before the execv, is what it relies on.
+. "$HERE/host_engines.sh"
+ENG="${ENGINES:-$REPO/build-macos}"; LCH="$ENG/dyld/out/test/launch"; ALIBC="${ARM64_LIBC:-$ENG/dyld/out/libc}"
+if why="$(no_engine arm64)"; then echo "SKIP G rows: $why"; skipped=1
+elif [ ! -x "$LCH" ] || [ ! -f "$ENG/dyld/out/test/dyld" ] || [ ! -f "$ALIBC/root/app/libc_misc" ]; then echo "SKIP G rows: src/startup/mldr/macos/dyld-port/run.sh and libc.sh leave the engine and guest under $ENG"; skipped=1
+else
+	P="$(fresh real)"; cp -R "$ALIBC/root/." "$P/"
+	env -i HOME="$H" PATH=/usr/bin:/bin LIBC_T=abc GUEST_LAUNCHD_SOCKET=/nonexistent LAUNCHD_SOCKET=/nonexistent perl -e 'alarm 30; exec @ARGV' "$DMAC" run --engines "$ENG" --prefix "$P" "$P/app/libc_misc" x > "$S/real.out" 2> "$S/real.err"; rc=$?
+	P0="$(fresh real-direct)"; cp -R "$ALIBC/root/." "$P0/"; # libc_misc's own status, for the guest run straight through the engine
+	env -i HOME="$H" PATH=/usr/bin:/bin LIBC_T=abc perl -e 'alarm 30; exec @ARGV' "$LCH" --root "$P0" "$ENG/dyld/out/test/dyld" "$P0/app/libc_misc" x > /dev/null 2>&1; want=$?
+	if [ "$rc" = "$want" ] && grep -q '^getenv LIBC_T=\[abc\]' "$S/real.out" && grep -q "^$ME:" "$P/private/etc/passwd" && [ -L "$P/private/etc/resolv.conf" ]; then
+		ok "G: the arm64 engine runs a guest in a fresh prefix (status $rc as straight through the engine), which got its files"
+	else fail "G: arm64 guest in a fresh prefix: rc $rc, direct $want: $(head -c 300 "$S/real.err")"; fi
+fi
+case ",${REQUIRE:-}," in *,arm64,*) [ -z "${skipped:-}" ] || fail "arm64 is required but the G rows did not run" ;; esac
 
 exit $bad
