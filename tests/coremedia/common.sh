@@ -20,7 +20,8 @@ cm_sources="CMTime CMTimeRange CMTimeMapping CMSampleBuffer CMCore CMAttachment 
 cv_sources="CVPixelBuffer CVPixelFormatDescription constants CVHostTime"
 frameworks_link="-framework CoreFoundation -framework IOSurface -framework CoreGraphics"
 includes="-I$here/cfruntime_shim -I$frameworks/CoreMedia/include -I$frameworks/CoreVideo/include
-	-I$frameworks/CoreMedia/src -I$frameworks/CoreVideo/src -I$frameworks/CoreVideo/private -I$frameworks/CoreImage/src"
+	-I$frameworks/CoreMedia/src -I$frameworks/CoreVideo/src -I$frameworks/CoreVideo/private -I$frameworks/CoreImage/src
+	-I$frameworks/VideoToolbox/include -I$frameworks/VideoToolbox/src"
 
 sanitize_flags="-fsanitize=address,undefined -fno-sanitize-recover=all"
 cflags="-O1 -g -fno-omit-frame-pointer -w"
@@ -92,8 +93,17 @@ link_extra() { # link_extra <arch> <test>
 link_sources() {
 	case $1 in
 	coreimage_planar_buffer_guard) echo "$frameworks/CoreImage/src/CIPlanarBuffer.m" ;;
+	videotoolbox_pixel_transfer_planes) echo "$frameworks/VideoToolbox/src/VTPixelTransferSession.c $here/vt_host_stubs.c" ;;
 	esac
 }
+
+# Tests that compile VideoToolbox's pixel transfer session need FFmpeg's libswscale and libavutil for the architecture
+# (COREMEDIA_FFMPEG, /opt/homebrew by default). They are left out, with a note, where there are none. There is no oracle
+# run for them: Apple's VideoToolbox does not say what it does with a buffer that is not valid.
+ffmpeg_prefix=${COREMEDIA_FFMPEG:-/opt/homebrew}
+needs_ffmpeg() { case $1 in videotoolbox_pixel_transfer_planes) return 0 ;; esac; return 1; }
+ffmpeg_for() { lipo -archs "$ffmpeg_prefix/lib/libswscale.dylib" 2>/dev/null | grep -qw "$1"; }
+ffmpeg_flags() { echo "-I$ffmpeg_prefix/include -L$ffmpeg_prefix/lib -lswscale -lavutil -Wl,-rpath,$ffmpeg_prefix/lib"; }
 
 # run_test <seconds> <program> [args]: a program that hangs is killed after the time.
 run_test() {

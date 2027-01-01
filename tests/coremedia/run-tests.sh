@@ -13,7 +13,7 @@ tests="coremedia_attachments coremedia_block_buffer_ranges coremedia_block_buffe
 	coremedia_sample_buffer_data coremedia_simplequeue coremedia_time_dictionary coremedia_time
 	corevideo_attachment_value_release corevideo_has_attachment corevideo_image_buffer_color_space
 	corevideo_iosurface_pixel_buffer corevideo_pixel_buffer corevideo_pixel_buffer_guard corevideo_planar_bytes
-	coreimage_planar_buffer_guard"
+	coreimage_planar_buffer_guard videotoolbox_pixel_transfer_planes"
 apple=1
 while [ $# -gt 0 ]; do
 	case $1 in
@@ -30,17 +30,25 @@ for arch in $(host_archs); do
 	mkdir -p "$bins"
 	echo "== $arch: building Darling CoreMedia and CoreVideo${COREMEDIA_SANITIZE:+ (ASan, UBSan)}"
 	build_objects "$arch" "$objs" || { fail "$arch: Darling objects do not build"; continue; }
+	runs=
 	for t in $tests; do
+		if needs_ffmpeg "$t" && ! ffmpeg_for "$arch"; then
+			note "$arch $t is not run: no FFmpeg libraries for $arch in $ffmpeg_prefix"
+			continue
+		fi
+		runs="$runs $t"
 		extra=$(link_extra "$arch" "$t")
+		needs_ffmpeg "$t" && extra="$extra $(ffmpeg_flags)"
 		par "$cc" -arch "$arch" $cflags $includes "$root/tests/src/$t.c" $(link_sources "$t") "$objs"/*.o $frameworks_link $extra \
 			${COREMEDIA_BIND_APPLE:+-framework CoreMedia -framework CoreVideo} -o "$bins/$t.dar"
+		[ -z "$apple" ] || ! needs_ffmpeg "$t" || continue
 		[ -z "$apple" ] || par "$cc" -arch "$arch" -O1 -w -I"$frameworks/CoreVideo/private" -I"$frameworks/CoreImage/src" "$root/tests/src/$t.c" $(link_sources "$t") -framework CoreMedia \
 			-framework CoreVideo $frameworks_link $extra -Wl,-U,_darling_cv_pixel_buffer_plane_storage -o "$bins/$t.apple"
 	done
 	par_wait || { fail "$arch: a test does not link"; continue; }
 
 	dar_pass=0 apple_pass=0 napple=0 ntests=0
-	for t in $tests; do
+	for t in $runs; do
 		ntests=$((ntests + 1))
 		check_binding "$bins/$t.dar" "$arch $t"
 		run_test 60 "$bins/$t.dar" >"$bins/$t.out" 2>&1
@@ -52,6 +60,7 @@ for arch in $(host_archs); do
 			grep -E 'FAIL|ERROR|Sanitizer' "$bins/$t.out" | head -5
 		fi
 		[ -n "$apple" ] || continue
+		! needs_ffmpeg "$t" || continue
 		napple=$((napple + 1))
 		if run_test 60 "$bins/$t.apple" >"$bins/$t.aout" 2>&1; then
 			apple_pass=$((apple_pass + 1))

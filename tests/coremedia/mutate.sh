@@ -53,6 +53,12 @@ image-sample-size-zero-when-planar	tests	CoreMedia/src/CMCore.c	s/return CVPixel
 ci-planar-chroma-unchecked	tests	CoreImage/src/CIPlanarBuffer.m	s/CVPixelBufferGuardPlane\(buffer, 1, 2, \(width \+ 1\) \/ 2, \(height \+ 1\) \/ 2, chroma, chromaStride\)/(*chroma = CVPixelBufferGetBaseAddressOfPlane(buffer, 1), *chromaStride = CVPixelBufferGetBytesPerRowOfPlane(buffer, 1), 1)/	FAIL: @ARCH@ coreimage_planar_buffer_guard: Darling rc=	no
 ci-planar-write-keeps-lock	tests	CoreImage/src/CIPlanarBuffer.m	s/(!planesOf\(buffer, &luma, &lumaStride, &chroma, &chromaStride\))\) \{\n        CVPixelBufferUnlockBaseAddress\(buffer, 0\);/$1) {/	FAIL: @ARCH@ coreimage_planar_buffer_guard: Darling rc=	no
 ci-planar-luma-stride-unchecked	tests	CoreImage/src/CIPlanarBuffer.m	s/CVPixelBufferGuardPlane\(buffer, 0, 1, width, height, luma, lumaStride\)/((*luma = CVPixelBufferGetBaseAddressOfPlane(buffer, 0)) != NULL \&\& (*lumaStride = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0)) > 0)/	FAIL: @ARCH@ coreimage_planar_buffer_guard: Darling rc=	no
+vt-transfer-null-plane-allowed	tests	VideoToolbox/src/VTPixelTransferSession.c	s/if \(!base \|\| stride == 0/if (stride == 0/	FAIL: @ARCH@ videotoolbox_pixel_transfer_planes: Darling rc=	no
+vt-transfer-short-stride-allowed	tests	VideoToolbox/src/VTPixelTransferSession.c	s/ \|\| offset \+ bytes > stride//	FAIL: @ARCH@ videotoolbox_pixel_transfer_planes: Darling rc=	no
+vt-transfer-plane-count-unchecked	tests	VideoToolbox/src/VTPixelTransferSession.c	s/if \(CVPixelBufferGetPlaneCount\(buffer\) != \(size_t\)\(count == 1 \? 0 : count\)\)\n\t\treturn false;\n//	FAIL: @ARCH@ videotoolbox_pixel_transfer_planes: Darling rc=	no
+vt-transfer-stride-over-int-allowed	tests	VideoToolbox/src/VTPixelTransferSession.c	s/ \|\| stride > INT_MAX//	FAIL: @ARCH@ videotoolbox_pixel_transfer_planes: Darling rc=	no
+vt-transfer-plane-rows-unchecked	tests	VideoToolbox/src/VTPixelTransferSession.c	s/end > CVPixelBufferGetHeightOfPlane\(buffer, i\) \|\|/0 ||/	FAIL: @ARCH@ videotoolbox_pixel_transfer_planes: Darling rc=	no
+vt-transfer-plane-width-unchecked	tests	VideoToolbox/src/VTPixelTransferSession.c	s/elements\(\(int\)CVPixelBufferGetWidth\(buffer\), p\.horizontal\) > CVPixelBufferGetWidthOfPlane\(buffer, i\)/0/	FAIL: @ARCH@ videotoolbox_pixel_transfer_planes: Darling rc=	no
 LIST
 }
 
@@ -78,9 +84,14 @@ done
 run_mutation() { # run_mutation <name> <runner> <file> <substitution> <expect> <build may fail>
 	local name=$1 runner=$2 file=$3 sub=$4 expect=${5//@ARCH@/$arch} may_fail=$6
 	local tree=$work/tree_$1 log=$work/$1.log
+	if [[ $file == VideoToolbox/* ]] && ! ffmpeg_for "$arch"; then
+		echo "skipped: $name needs FFmpeg libraries for $arch (none in $ffmpeg_prefix)"
+		return
+	fi
 	mkdir -p "$tree"
 	cp -R "$frameworks/CoreMedia" "$frameworks/CoreVideo" "$tree/"
-	mkdir -p "$tree/CoreImage" && cp -R "$frameworks/CoreImage/src" "$tree/CoreImage/"
+	mkdir -p "$tree/CoreImage" "$tree/VideoToolbox" && cp -R "$frameworks/CoreImage/src" "$tree/CoreImage/" &&
+		cp -R "$frameworks/VideoToolbox/include" "$frameworks/VideoToolbox/src" "$tree/VideoToolbox/"
 	local envs=(COREMEDIA_FRAMEWORKS="$tree" COREMEDIA_ARCHS="$arch")
 	if [ "$file" = - ]; then
 		envs+=("$sub")
