@@ -130,8 +130,8 @@ static void testQueues(void)
 		static char label[64]; // static, because blocks cannot use an array of the function
 		snprintf(label, sizeof(label), "com.apple.geo.global.queue..x%x", classes[i]);
 		qos_class_t reported = classes[i] == 7 ? 0 : classes[i];
-#ifdef DARLING
-		// Darling's libdispatch is built without the highest class (HAVE_PTHREAD_WORKQUEUE_QOS=0) and uses the next one.
+#if defined(DARLING) && defined(__arm64__)
+		// The arm64 build of Darling's libdispatch does not report the highest class and uses the next one.
 		if (reported == QOS_CLASS_USER_INTERACTIVE) reported = QOS_CLASS_USER_INITIATED;
 #endif
 		dispatch_queue_t own = createWithClass("own", classes[i]), queue = shared(classes[i]);
