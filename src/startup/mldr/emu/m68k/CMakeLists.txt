@@ -392,6 +392,27 @@ if (APPLE)
 		target_link_libraries(mldr_m68kb_cfm_test PRIVATE m68k_bridge_shim m68kb_cfm_host)
 		add_test(NAME mldr_m68kb_cfm COMMAND ${M68K_ROOT}/tests/mldr/with_limit.sh 170 $<TARGET_FILE:mldr_m68kb_cfm_test>)
 		set_tests_properties(mldr_m68kb_cfm PROPERTIES TIMEOUT 180)
+		# The program of the PowerPC guest proof (tests/mldr/macos/ppcguest_m68k) on the host, against the shim, through the wrapper and the
+		# model of the bridge: the same proof.c that the guest runs. Its own object libraries, as the wrapper and the program are built with
+		# other names and macros than the tests above.
+		set(PROOF_DIR ${M68K_ROOT}/tests/mldr/macos/ppcguest_m68k)
+		add_library(m68kb_proof_wrapper OBJECT ${CFM_LAUNCHER_STUB_DIR}/cfm_m68k_stub.c)
+		target_include_directories(m68kb_proof_wrapper PRIVATE ${CFM_LAUNCHER_STUB_DIR} ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/macos)
+		target_compile_options(m68kb_proof_wrapper PRIVATE -std=gnu11 -Wall -Wextra "SHELL:-include ${M68K_ROOT}/tests/mldr/m68kb_guest_hooks.h"
+			"SHELL:-include ${PROOF_DIR}/proof_bridge_rename.h")
+		target_compile_definitions(m68kb_proof_wrapper PRIVATE CFM_M68K_REGION_ALIGN=${CFM_HOST_ALIGN})
+		add_library(m68kb_proof_program OBJECT ${PROOF_DIR}/proof.c)
+		target_include_directories(m68kb_proof_program PRIVATE ${PROOF_DIR} ${CFM_LAUNCHER_STUB_DIR} ${CMAKE_CURRENT_SOURCE_DIR})
+		target_compile_options(m68kb_proof_program PRIVATE -std=gnu11 -Wall -Wextra "SHELL:-include ${M68K_ROOT}/tests/mldr/m68kb_guest_rename.h")
+		add_executable(mldr_proof_native ${PROOF_DIR}/proof_native.c ${PROOF_DIR}/proof_bridge.c
+			$<TARGET_OBJECTS:m68kb_proof_wrapper> $<TARGET_OBJECTS:m68kb_proof_program>)
+		target_include_directories(mldr_proof_native PRIVATE ${PROOF_DIR} ${M68K_ROOT}/tests/mldr ${CFM_LAUNCHER_STUB_DIR})
+		target_compile_options(mldr_proof_native PRIVATE -std=gnu11 -Wall -Wextra -pthread)
+		target_compile_definitions(mldr_proof_native PRIVATE CFM_M68K_REGION_ALIGN=${CFM_HOST_ALIGN})
+		target_link_options(mldr_proof_native PRIVATE -pthread)
+		target_link_libraries(mldr_proof_native PRIVATE m68k_bridge_shim m68kb_cfm_host)
+		add_test(NAME mldr_proof_native COMMAND ${M68K_ROOT}/tests/mldr/with_limit.sh 120 $<TARGET_FILE:mldr_proof_native>)
+		set_tests_properties(mldr_proof_native PROPERTIES TIMEOUT 150)
 	endif()
 	# the speed of the engine through the shim: run by hand, it prints (tests/mldr/m68kb_bench.c)
 	add_executable(mldr_m68kb_bench ${M68K_ROOT}/tests/mldr/m68kb_bench.c)
