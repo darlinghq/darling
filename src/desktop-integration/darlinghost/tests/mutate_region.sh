@@ -93,6 +93,16 @@ mut ring-dead-bell-says-ok client/dh_client_chan.c 's/return g ? g : DH_E_HANDLE
 mut provider-guest-port-kept tests/region_kind.c 's/^\tmach_port_deallocate(self(), s->cb\[0\]); mach_port_deallocate(self(), s->cb\[1\]);/\tmach_port_deallocate(self(), s->cb[1]);/' cross "provider's references are back"
 # the closing flag as a plain store, which only TSan can see; its report also proves that region.sh finds a report in the log the test writes to
 ARCHFLAG="${ARCHFLAG:-} --tsan" mut closing-flag-plain client/dh_client_chan.c 's/__atomic_store_n(&c->closing, 1, __ATOMIC_RELEASE);/c->closing = 1;/' table "sanitizer reports"
+# kinds and fork (macos/dh-client-fork). A mutant that hangs the child is caught by the limit of the mode
+mut kind-ignored client/dh_client_chan.c 's/if (ckind \&\& c->ckind != ckind) c = NULL; else c->uses++;/c->uses++;/' fork 'kind: the window and vdec'
+mut fork-check-off client/dh_client.c 's/if (__atomic_load_n(&fk_done, __ATOMIC_ACQUIRE) == me) return;/return;/' fork 'in the child every call'
+mut fork-slots-kept client/dh_client.c 's/tab\[i\] = (struct slot){ .gen = g };/(void)g;/' fork 'in the child every call'
+mut fork-gen-reset client/dh_client.c 's/tab\[i\] = (struct slot){ .gen = g };/tab[i] = (struct slot){ .gen = 0 }; (void)g;/' fork 'connects anew, with another handle'
+mut fork-lock-kept client/dh_client.c 's/^\t\tmu = fresh;/\t\t(void)fresh;/' fork 'connection lock'
+mut fork-chan-lock-kept client/dh_client_chan.c '/^void dh_cchan_reset_child/,/^}/s/mu = fresh; head = NULL;/head = NULL; (void)fresh;/' fork 'channel table lock'
+mut fork-chan-records-kept client/dh_client_chan.c '/^void dh_cchan_reset_child/,/^}/s/mu = fresh; head = NULL;/mu = fresh;/' fork 'in the child every call'
+mut fork-reset-twice client/dh_client.c 's/__atomic_compare_exchange_n(&fk_owner, &o, me, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)/(fk_owner = me, 1)/' fork 'four threads of a child'
+
 # a report in the log of the first of killring's 200 providers is found after the other 199 have used the same log
 ARCHFLAG="${ARCHFLAG:-} --tsan" mut killring-first-report tests/region_test.c 's/^\tstruct wt t = WT(ch, 0, 0); pthread_create(&t.th, 0, ringer, &t);$/&if (!i) dprintf(2, "WARNING: ThreadSanitizer: planted\\n");/' killring "sanitizer reports"
 for o in $ONLY; do [[ "$SEEN" == *" $o "* ]] || { echo "BROKEN $o: no mutant of this name"; bad=$((bad + 1)); }; done

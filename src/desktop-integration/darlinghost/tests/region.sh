@@ -7,8 +7,8 @@
 set -uo pipefail
 D="$(cd "$(dirname "$0")/.." && pwd)"; REPO="$(cd "$D/../../.." && pwd)"; MLDR="$REPO/src/startup/mldr/macos"
 . "$MLDR/host/host_arch.sh"
-ARCH=$HOST_ARCH; SAN=(); MODES="region cregion bell table cross kill policy killring"; ONLY=
-wantof() { case "$1" in region) echo 53 ;; cregion) echo 31 ;; bell) echo 49 ;; table) echo 59 ;; cross) echo 91 ;; kill) echo 10 ;; policy) echo 9 ;; killring) echo 1 ;; *) echo 0 ;; esac; } # cases per mode
+ARCH=$HOST_ARCH; SAN=(); MODES="region cregion bell table cross kill policy killring fork"; ONLY=
+wantof() { case "$1" in region) echo 53 ;; cregion) echo 31 ;; bell) echo 49 ;; table) echo 59 ;; cross) echo 91 ;; kill) echo 10 ;; policy) echo 9 ;; killring) echo 1 ;; fork) echo 22 ;; *) echo 0 ;; esac; } # cases per mode
 usage() { echo 'usage: region.sh [--host arm64|x86_64] [--asan | --tsan] [--only "MODE..."]' >&2; exit 2; }
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -41,6 +41,12 @@ build hostlib "$D/tools/build_client.sh" host "$ARCH" "$RUN/hostlib" -DDH_TEST_C
 build provider clang "${CF[@]}" -DDH_TEST_KIND -Dmach_msg=dh_test_mach_msg -c "$D/provider/dh_provider.c" -o "$RUN/provider.o"
 build test-provider clang "${CF[@]}" "$RUN/provider.o" "$D/provider/dh_bootstrap_raw.c" "$D/tests/test_kind.c" "$D/tests/region_kind.c" "$D/provider/dh_region.c" -o "$RUN/dh-provider-test"
 build test clang "${CF[@]}" -DDH_TEST_COUNTERS "$D/tests/region_test.c" "$D/tests/region_kind_client.c" "$D/provider/dh_region.c" "$RUN/hostlib/libdarlinghost_host.a" "$MS"/{machsrv,xpc_lookup,xpc_dict,proxy}.c -o "$RUN/region_test"
+# the guest form of the library against the private libSystem (every import in its tbd: getpid and sched_yield are there, pthread_atfork is not)
+if [ -z "$ONLY" ] || [[ " $MODES " == *" guest "* ]]; then
+	echo "== guest"; n=$((n + 1)); want=$((want + 1))
+	if bound 300 "$RUN/build-guest.log" "$D/tools/build_client.sh" guest "$RUN/guestlib"; then echo "ok   the guest library builds against the private libSystem"; else echo "FAIL the guest library does not build (see $RUN/build-guest.log)"; bad=$((bad + 1)); fi
+fi
+MODES=" $MODES "; MODES=${MODES// guest / }
 for m in $MODES; do
 	bound ${REGION_BOUND:-600} "$RUN/out-$m" "$RUN/region_test" "$m" "$RUN/dh-provider-test" "$RUN/$m-provider.log"; rc=$?
 	echo "== $m"; grep -v '^CASES' "$RUN/out-$m"
