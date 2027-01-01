@@ -10,7 +10,7 @@ private let subsystem = "org.darlinghq.TipsCore"
 private func noteGuess(_ text: StaticString) {
 	os_log(text, log: OSLog(subsystem: subsystem, category: "guess"), type: .default)
 }
-private let actionGuess: Void = noteGuess("GUESS: URL.action reads nothing from the link")
+private let actionGuess: Void = noteGuess("GUESS: URL.action parses no link and is unknown")
 private let articleGuess: Void = noteGuess("GUESS: no query item is added to mark a support article")
 private let headerlessGuess: Void = noteGuess("GUESS: the name and value of the headerless query item are made up")
 
@@ -28,20 +28,21 @@ public func log(_ log: TipsLog, _ message: String) {
 	write(message, to: log, type: .default)
 }
 
-// Not .debug: Darling drops those messages unless OS_ACTIVITY_MODE=debug is set.
 public func logDebug(_ log: TipsLog, _ message: String) {
-	write(message, to: log, type: .info)
+	write(message, to: log, type: .debug)
 }
 
 extension URL {
-	public enum TipSchemeAction {
+	public enum TipSchemeAction: Hashable {
 		case open(String?, String?, String?)
+		case userGuide(String?, String?, String?, String?)
+		case unknown
 	}
 
-	// GUESS: which links carry what is not known, so every link just opens Tips.
+	// GUESS: which links carry what is not known, so no link is recognised.
 	public var action: TipSchemeAction {
 		_ = actionGuess
-		return .open(nil, nil, nil)
+		return .unknown
 	}
 
 	public func hasQueryParams(queryItems: [URLQueryItem]) -> Bool {
@@ -64,24 +65,64 @@ extension URLQueryItem {
 	}
 }
 
-// Darling has no Tips content and nothing here creates these objects. A `let` or a
-// `var` picks between a direct getter and a dispatch thunk, as the app imports them.
-public class TPSAssetsInfo {
-	public let imageIdentifier: String? = nil
-	public let imageURL: URL? = nil
+// Darling has no Tips content: these hold only what their caller gives them. A `final`
+// or a `let` member has a direct getter, the others a dispatch thunk, as in the .tbd.
+@objc(TPSAssetsInfo)
+public class TPSAssetsInfo: NSObject {
+	let videoIdentifier: String?
+	let videoURL: URL?
+	public final var imageIdentifier: String?
+	public final var imageURL: URL?
+
+	public override convenience init() {
+		self.init(videoIdentifier: nil, videoURL: nil, imageIdentifier: nil, imageURL: nil)
+	}
+
+	public init(videoIdentifier: String?, videoURL: URL?, imageIdentifier: String?, imageURL: URL?) {
+		self.videoIdentifier = videoIdentifier
+		self.videoURL = videoURL
+		self.imageIdentifier = imageIdentifier
+		self.imageURL = imageURL
+		super.init()
+	}
 }
 
-public class LinkedDocument {
-	public internal(set) var product: String?
+@objc(TPSLinkedDocument)
+public class LinkedDocument: NSObject {
+	public var product: String?
+
+	public override init() {
+		super.init()
+	}
 }
 
 public class SupportArticle {
-	public internal(set) var identifier: String = ""
-	public internal(set) var title: String?
-	public internal(set) var body: String?
+	public private(set) var identifier: String
+	public var title: String?
+	public var body: String?
 	public let supportSiteURLString: String? = nil
+
+	public init(identifier: String) {
+		self.identifier = identifier
+	}
 }
 
-public class UserGuideTopic {
-	public internal(set) var topicId: String?
+@objc(TPSUserGuideTopic)
+public class UserGuideTopic: NSObject {
+	let productId: String?
+	let version: String?
+	public private(set) var topicId: String?
+
+	public override init() {
+		productId = nil
+		version = nil
+		super.init()
+	}
+
+	public init(productIdentifier: String, topicIdentifier: String?, version: String?) {
+		productId = productIdentifier
+		topicId = topicIdentifier
+		self.version = version
+		super.init()
+	}
 }

@@ -3,7 +3,7 @@
 
 #import <darling-stub-class.h>
 
-// GUESS: the superclasses and the value of the constant.
+// GUESS: the superclasses and the text of the constant.
 DARLING_STUB_CLASS(TPSAppController)
 DARLING_STUB_CLASS(TPSCollection)
 DARLING_STUB_CLASS(TPSCommonDefines)
@@ -12,4 +12,4 @@ DARLING_STUB_CLASS(TPSDocument)
 DARLING_STUB_CLASS(TPSTip)
 
 __attribute__((visibility("default")))
-NSString * const TPSAnalyticsLaunchTypeAppShortcuts = @"AppShortcuts";
+NSString * const TPSAnalyticsLaunchTypeAppShortcuts = @"TPSAnalyticsLaunchTypeAppShortcuts";

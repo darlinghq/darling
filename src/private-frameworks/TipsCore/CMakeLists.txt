@@ -16,6 +16,9 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET swiftFoundation AND 
 		PRIVATE_FRAMEWORK
 		SOURCES src/TipsCore.swift
 		FLAGS -Xcc -fmodule-map-file=${DARLING_TOP_DIRECTORY}/src/external/swift/overlays/shims/overlay-shims.modulemap
+			-import-underlying-module
+			-Xcc -fmodule-map-file=${CMAKE_CURRENT_SOURCE_DIR}/include/module.modulemap
+			-Xcc -I${CMAKE_CURRENT_SOURCE_DIR}/include
 		MODULES Foundation os
 		LINK_FLAGS -Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift
 		NATIVE_SOURCES src/TipsCore.m
