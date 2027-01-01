@@ -343,6 +343,37 @@ static void testNames(void)
     CHECK([doc indexForPage:[[[root childAtIndex:2] destination] page]] == 1);
     CHECK([[root childAtIndex:3] destination] == nil);
     CHECK([doc indexForPage:[[[root childAtIndex:4] destination] page]] == 2);
+
+    // malformed input is bounded
+    doc = document([NSString stringWithFormat:@"/Outlines 6 0 R /Dests << /%@ [4 0 R /Fit] >>", longName],
+        [NSArray arrayWithObjects:@"<< /First 7 0 R >>", [NSString stringWithFormat:@"<< /Dest /%@ >>", longName], nil]);
+    root = [doc outlineRoot];
+    CHECK([root numberOfChildren] == 1 && [[root childAtIndex:0] destination] == nil);
+}
+
+// A large table of contents is read whole: 10,000 items, each with a long title and an address of its own,
+// and one that goes to a long name.
+static void testLarge(void)
+{
+    const int count = 10000;
+    NSString *title = [@"" stringByPaddingToLength:300 withString:@"t" startingAtIndex:0];
+    NSString *name = [@"" stringByPaddingToLength:127 withString:@"d" startingAtIndex:0];
+    NSMutableArray *objects = [NSMutableArray arrayWithObject:@"<< /First 7 0 R >>"];
+    for (int i = 0; i < count; i++)
+        [objects addObject:[NSString stringWithFormat:
+            @"<< /Title (%@ %d) /A << /S /URI /URI (https://example.org/%@/%d) >> /Next %d 0 R >>",
+            title, i, title, i, 8 + i]];
+    [objects addObject:[NSString stringWithFormat:@"<< /Title (last) /Dest /%@ >>", name]];
+    PDFDocument *doc = document([NSString stringWithFormat:@"/Outlines 6 0 R /Dests << /%@ [4 0 R /Fit] >>", name],
+        objects);
+    PDFOutline *root = [doc outlineRoot];
+    CHECK([root numberOfChildren] == count + 1);
+    if ([root numberOfChildren] != count + 1)
+        return;
+    PDFOutline *item = [root childAtIndex:count - 1];
+    CHECK([[item label] length] == [title length] + 5 && [[item label] hasSuffix:@" 9999"]);
+    CHECK([[[(PDFActionURL *)[item action] URL] absoluteString] hasSuffix:@"/9999"]);
+    CHECK([doc indexForPage:[[[root childAtIndex:count] destination] page]] == 1);
 }
 
 @interface TestOutline : PDFOutline
@@ -568,6 +599,7 @@ int main(void)
         testBroken();
         testHostile();
         testNames();
+        testLarge();
         testTree();
         testActions();
     }
