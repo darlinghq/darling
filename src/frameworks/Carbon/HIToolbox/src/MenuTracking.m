@@ -717,7 +717,9 @@ struct ItemIcon
 
 enum { kIconGap = 4 };
 
+#if !__LP64__
 extern int _HIIconRenderPixels(const void* icon, Boolean isSuite, int width, int height, IconTransformType transform, uint8_t* argb);
+#endif
 
 static struct ItemIcon bitmapIcon(Handle picture, int side, int bits)
 {
@@ -726,6 +728,7 @@ static struct ItemIcon bitmapIcon(Handle picture, int side, int bits)
 	return (struct ItemIcon) { kMenuIconType, side, side, bits, picture, 0 };
 }
 
+#if !__LP64__
 // The size of the color icon of the resource, which is drawn as it is, or reduced to half
 static bool colorIcon(SInt16 resourceID, int shrink, struct ItemIcon* icon)
 {
@@ -741,6 +744,7 @@ static bool colorIcon(SInt16 resourceID, int shrink, struct ItemIcon* icon)
 	*icon = (struct ItemIcon) { kMenuColorIconType, (bounds[3] - bounds[1]) / shrink, (bounds[2] - bounds[0]) / shrink, 0, NULL, resourceID };
 	return icon->width > 0 && icon->height > 0 && icon->width <= 1024 && icon->height <= 1024;
 }
+#endif
 
 static struct ItemIcon itemIcon(const struct HIMenuItemInfo* info)
 {
@@ -754,6 +758,7 @@ static struct ItemIcon itemIcon(const struct HIMenuItemInfo* info)
 			return bitmapIcon(info->icon, 16, 32);
 		case kMenuSmallIconType:
 			return bitmapIcon(info->icon, 16, 16);
+#if !__LP64__
 		case kMenuColorIconType:
 		{
 			CIconHandle color = (CIconHandle) info->icon;
@@ -767,6 +772,7 @@ static struct ItemIcon itemIcon(const struct HIMenuItemInfo* info)
 			}
 			return icon;
 		}
+#endif
 		case kMenuIconSuiteType:
 		case kMenuIconRefType:
 			if (info->icon)
@@ -792,8 +798,10 @@ static struct ItemIcon itemIcon(const struct HIMenuItemInfo* info)
 	SInt16 resourceID = (SInt16) (info->iconID + 256);
 	bool reduced = info->formCode == 0x1D || info->formCode == 0x1E;
 
+#if !__LP64__
 	if (colorIcon(resourceID, reduced ? 2 : 1, &icon))
 		return icon;
+#endif
 	if (info->formCode == 0x1E)
 		return bitmapIcon(GetResource('SICN', resourceID), 16, 16);
 	return bitmapIcon(GetResource('ICON', resourceID), reduced ? 16 : 32, 32);
@@ -843,23 +851,31 @@ static void drawBitmapIcon(CGContextRef ctx, struct ItemIcon icon, CGFloat x, CG
 		}
 }
 
+// QuickDraw's color icons and the icon suites are 32-bit only
+#if !__LP64__
 // The picture of a color icon or of a suite, stretched to the size it is drawn in
 static CGImageRef createIconImage(const void* picture, bool suite, int width, int height, bool dimmed)
 {
-	NSMutableData* data = [NSMutableData dataWithLength: (NSUInteger) width * height * 4];
+	CFMutableDataRef data = CFDataCreateMutable(NULL, 0);
 
-	if (!data || !_HIIconRenderPixels(picture, suite, width, height, dimmed ? kTransformDisabled : kTransformNone, [data mutableBytes]))
+	CFDataSetLength(data, (CFIndex) width * height * 4);
+	if (!_HIIconRenderPixels(picture, suite, width, height, dimmed ? kTransformDisabled : kTransformNone, CFDataGetMutableBytePtr(data)))
+	{
+		CFRelease(data);
 		return NULL;
+	}
 
-	CGDataProviderRef provider = CGDataProviderCreateWithCFData((CFDataRef) data);
+	CGDataProviderRef provider = CGDataProviderCreateWithCFData(data);
 	CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
 	CGImageRef image = CGImageCreate(width, height, 8, 32, (size_t) width * 4, space,
 		kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Big, provider, NULL, false, kCGRenderingIntentDefault);
 
 	CGColorSpaceRelease(space);
 	CGDataProviderRelease(provider);
+	CFRelease(data);
 	return image;
 }
+#endif
 
 // Draws the icon with its left edge at x, in the y-down context of a menu. A 1-bit picture takes the fill color of the context; the
 // others have their own colors and are dimmed with the disabled transform of the Icon Manager (an image with half the opacity, GUESS).
@@ -878,6 +894,7 @@ static void drawItemIcon(CGContextRef ctx, struct ItemIcon icon, CGFloat x, CGFl
 
 	CGImageRef image = NULL;
 
+#if !__LP64__
 	if (icon.type == kMenuColorIconType)
 	{
 		CIconHandle color = icon.picture ? (CIconHandle) icon.picture : GetCIcon(icon.colorID);
@@ -891,7 +908,9 @@ static void drawItemIcon(CGContextRef ctx, struct ItemIcon icon, CGFloat x, CGFl
 	}
 	else if (icon.type == kMenuIconSuiteType)
 		image = createIconImage(icon.picture, true, icon.width, icon.height, dimmed);
-	else if (icon.type == kMenuCGImageRefType)
+	else
+#endif
+	if (icon.type == kMenuCGImageRefType)
 		image = CGImageRetain((CGImageRef) icon.picture);
 
 	CGContextSaveGState(ctx);

@@ -1457,8 +1457,6 @@ OSErr IconRefToRgn(RgnHandle theRgn, const Rect *iconRect, IconAlignmentType ali
 	return noErr;
 }
 
-#endif
-
 // ----------------------------------------------------------------------------------------------- icons of menu items
 
 // Private, for the menus of HIToolbox, which draw into a Quartz context: a color icon or an icon suite stretched to width by
@@ -1503,3 +1501,5 @@ int _HIIconRenderPixels(const void *icon, Boolean isSuite, int width, int height
 		releaseSource(&s);
 	return drawn == 1;
 }
+
+#endif
