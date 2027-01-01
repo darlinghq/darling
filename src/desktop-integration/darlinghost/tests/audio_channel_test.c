@@ -151,9 +151,9 @@ static int hostile_change(uint32_t h, int mode) // 0, or 90 / 91: the guest coul
 {
 	dh_cchan *c = dh_cchan_enter(CONN, h, DH_CK_AUDIO); uint64_t a = 0;
 	if (!c || dh_cchan_region(c, 1, &a)) return 90;
-	memory_object_size_t sz = 16384; mach_port_t e2 = MACH_PORT_NULL, y = MACH_PORT_NULL; mach_vm_address_t m = 0;
+	memory_object_size_t sz = (16 << 10); mach_port_t e2 = MACH_PORT_NULL, y = MACH_PORT_NULL; mach_vm_address_t m = 0;
 	int k = mach_make_memory_entry_64(mach_task_self(), &sz, a, 3, &e2, 0);
-	if (!k) { memory_object_size_t sz2 = 16384; k = mach_make_memory_entry_64(mach_task_self(), &sz2, 0, (mode << 24) | MAP_MEM_ONLY | 3, &y, e2); mach_vm_map(mach_task_self(), &m, 16384, 0, 1, e2, 0, 0, 3, 3, 2); }
+	if (!k) { memory_object_size_t sz2 = (16 << 10); k = mach_make_memory_entry_64(mach_task_self(), &sz2, 0, (mode << 24) | MAP_MEM_ONLY | 3, &y, e2); mach_vm_map(mach_task_self(), &m, (16 << 10), 0, 1, e2, 0, 0, 3, 3, 2); }
 	dh_cchan_leave(c);
 	return k ? 91 : 0;
 }
@@ -640,14 +640,14 @@ static void t_start(void)
 static void t_bell_kobject(void)
 {
 	mach_port_t cp, conn = raw_conn(0, &cp), ent = MACH_PORT_NULL; struct rawch c; dh_audio_desc d = { 2, DH_AFMT_S16LE, 0, 0, 256 };
-	mach_vm_address_t a = 0; memory_object_size_t z = 16384; mach_vm_allocate(T, &a, 16384, 1); mach_make_memory_entry_64(T, &z, a, 3, &ent, 0);
+	mach_vm_address_t a = 0; memory_object_size_t z = (16 << 10); mach_vm_allocate(T, &a, (16 << 10), 1); mach_make_memory_entry_64(T, &z, a, 3, &ent, 0);
 	stats(); int refs0 = val("arefs"), recv0 = val("arecv");
 	int32_t r = raw_open(conn, ent, d, 0, &c);
 	if (r == DH_OK) { *(volatile uint32_t *)(c.rw + DHA_HEAD_OFF) = 100; raw_read(conn, c.h, 100); raw_drop(&c); } // without the check the first ring of the provider ends it
 	expect("a memory entry as the doorbell: the open is refused, DH_E_INVAL", r, DH_E_INVAL);
 	int ok = dh_conn_check(CONN, 1) == 0 && stats();
 	expect("  the provider is alive, another client is served, and the rights are as before", ok && val("arefs") <= refs0 && val("arecv") <= recv0, 1);
-	hangup(conn, cp); mach_port_deallocate(T, ent); mach_vm_deallocate(T, a, 16384);
+	hangup(conn, cp); mach_port_deallocate(T, ent); mach_vm_deallocate(T, a, (16 << 10));
 }
 
 static void t_cache_mode(void)
