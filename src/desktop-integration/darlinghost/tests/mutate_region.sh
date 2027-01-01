@@ -61,5 +61,8 @@ mut chan-destroy-keeps-bell client/dh_client_chan.c 's/mach_port_mod_refs(self()
 mut kind-echo-no-ring tests/region_kind.c 's/if (put) { moved = 1; dh_bell_ring(s->cb\[0\]); }/if (put) moved = 1;/' cross 'rings:'
 mut chan-add-big-takes-over client/dh_client_chan.c '/^int32_t dh_cchan_add/,/^}/s/^\tif (n > DH_CCHAN_MAX_REGIONS || (n \&\& !reg)) return DH_E_INVAL;.*$//' table 'add: (33 regions|reg NULL)'
 mut chan-destroy-leaks-one-send client/dh_client_chan.c '/^static void destroy/,/^}/s/drop_send(c->tx\[i\]);/drop_send(i ? c->tx[i] : MACH_PORT_NULL);/' cross 'references|40 rounds'
+mut wait-gone-reads-handle client/dh_client.c '/^static int32_t lost/s/: DH_E_PROVIDER_GONE;/: DH_E_HANDLE;/' policy 'the provider dies'
+mut wait-own-close-reads-gone client/dh_client_chan.c 's/{ dh_bell_ring(c->rx\[which\]); return DH_E_HANDLE; }/{ dh_bell_ring(c->rx[which]); return DH_E_PROVIDER_GONE; }/' policy 'dh_disconnect: both end'
+mut wait-policy-reads-gone client/dh_client.c 's/return s->notice ? DH_E_DISCONNECTED : DH_E_PROVIDER_GONE;/return DH_E_PROVIDER_GONE;/' policy 'closes the connection by policy'
 echo "== $bad not red"
 [ "$bad" -eq 0 ]
