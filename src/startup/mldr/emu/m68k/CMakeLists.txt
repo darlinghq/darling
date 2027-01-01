@@ -360,6 +360,12 @@ if (APPLE)
 	add_test(NAME mldr_m68kb_zone_real COMMAND mldr_m68kb_zone_real_test)
 	set_tests_properties(mldr_m68kb_zone_real PROPERTIES TIMEOUT 60)
 	# the wrapper as a PowerPC object, with the list of what it leaves undefined; skipped (77) where PPC_PREFIX has no compiler
+	# the out parameters of the flat calls: the header's prototypes, its annotations and the wrapper's calls must agree
+	find_package(Python3 COMPONENTS Interpreter)
+	if (Python3_FOUND)
+		add_test(NAME mldr_m68kb_outs_check COMMAND ${Python3_EXECUTABLE} -I ${M68K_ROOT}/tests/mldr/m68kb_outs_check.py)
+		set_tests_properties(mldr_m68kb_outs_check PROPERTIES TIMEOUT 30)
+	endif()
 	add_test(NAME mldr_m68kb_ppc_check COMMAND ${M68K_ROOT}/tests/mldr/m68kb_ppc_check.sh)
 	set_tests_properties(mldr_m68kb_ppc_check PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
 	# LaunchCFMApp's 68k host over that wrapper: cfm_m68k.c's calls on the engine are renamed to the wrapper's (m68kb_guest_rename.h)

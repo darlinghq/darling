@@ -21,7 +21,7 @@
 
 #include "cfm_m68k_internal.h"
 #include "cfm_m68k_stub.h"
-#include "m68k_bridge.h"
+#include "m68k_bridge_flat.h"
 
 /* The shim pins by pages of the host, up to 16 KiB: the build that has this file must build cfm_m68k.c with the region aligned to
    them (cfm_m68k_internal.h), from the one place in CMake that selects this file, or the first create is refused. */
