@@ -235,6 +235,7 @@
   "pfw-AppleMediaServicesUI": {"dirs": ["src/private-frameworks/AppleMediaServicesUI"], "deps": ["gui-cluster"]},
   "pfw-AppleSRP": {"dirs": ["src/private-frameworks/AppleSRP"], "deps": ["libressl-2.8.3"]},
   "pfw-AppleSauce": {"dirs": ["src/private-frameworks/AppleSauce"], "deps": ["libcxx"]},
+  "pfw-AppStoreKit": {"dirs": ["src/private-frameworks/AppStoreKit"], "deps": ["gui-cluster", "pfw-AppleMediaServicesUI", "pfw-FeatureFlags", "pfw-GameCenterUI", "pfw-JetUI"]},
   "pfw-AppleSystemInfo": {"dirs": ["src/private-frameworks/AppleSystemInfo"], "deps": []},
   "pfw-AskToCore": {"dirs": ["src/private-frameworks/AskToCore"], "deps": []},
   "pfw-AssertionServices": {"dirs": ["src/private-frameworks/AssertionServices"], "deps": []},

@@ -904,6 +904,18 @@
         "swift-overlay-modules/JetUI"
       ]
     },
+    "pfw-AppStoreKit": {
+      "dir": "src/private-frameworks/AppStoreKit",
+      "group": "fw",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ],
+      "build_paths": [
+        "swift-overlay-modules/AppStoreKit"
+      ]
+    },
     "pfw-GameCenterUI": {
       "dir": "src/private-frameworks/GameCenterUI",
       "group": "fw",
