@@ -32,13 +32,13 @@ extern long __ls_tz_mktime(struct tm *);
 long mktime(struct tm *t) { return __ls_tz_mktime(t); }
 
 // localtime.c's own localtime and gmtime keep their struct tm under thread keys, which ppc lacks (tzshim stubs them, so both
-// return NULL). So: one static struct tm over the re-entrant ones. Not musl's files, whose time_t is 64-bit here.
+// return NULL). So: a static struct tm for each, two as on macOS, because programs hold both pointers at once, over the re-entrant ones. Not musl's files, whose time_t is 64-bit here.
 struct tm { int fields[9]; long gmtoff; const char *zone; };
 extern struct tm *localtime_r(const long *, struct tm *), *__ls_tz_gmtime_r(const long *, struct tm *);
-static struct tm static_tm;
-struct tm *localtime(const long *t) { return localtime_r(t, &static_tm); }
+static struct tm local_tm, utc_tm;
+struct tm *localtime(const long *t) { return localtime_r(t, &local_tm); }
 struct tm *gmtime_r(const long *t, struct tm *out) { return __ls_tz_gmtime_r(t, out); }
-struct tm *gmtime(const long *t) { return __ls_tz_gmtime_r(t, &static_tm); }
+struct tm *gmtime(const long *t) { return __ls_tz_gmtime_r(t, &utc_tm); }
 double difftime(long t1, long t0) { return (double)t1 - (double)t0; }
 #endif
 

@@ -271,6 +271,9 @@ static int run_tz(void)
 		printf("  strftime=%u,%s mktime=%ld\n", (unsigned)n, n ? s : "", (long)mktime(&copy));
 		print_tm("localtime", localtime(&t));
 		print_tm("gmtime", gmtime(&t));
+		const struct tm *held = localtime(&t), *held_utc = gmtime(&t); /* both before either is read: they are two buffers */
+		print_tm("held localtime", held);
+		print_tm("held gmtime", held_utc);
 		struct tm utc;
 		memset(&utc, 0xaa, sizeof utc);
 		struct tm *g = gmtime_r(&t, &utc);

@@ -245,7 +245,8 @@ mut_lib tm_field_offset libc/include/time.h 's/tm_yday, tm_isdst;/tm_isdst, tm_y
 mut_lib tz_ignored libc/glue/tz.c 's/const char \*v = getenv(name);/const char *v = 0;/' run_tz_pair
 mut_lib time_pointer_unwritten libc/glue/time.c 's/if (out) \*out = s;/(void)out;/' run_tz_pair
 mut_lib difftime_swapped libc/glue/tz.c 's/(double)t1 - (double)t0/(double)t0 - (double)t1/' run_tz_pair
-mut_lib localtime_is_utc libc/glue/tz.c 's/return localtime_r(t, \&static_tm);/return __ls_tz_gmtime_r(t, \&static_tm);/' run_tz_pair
+mut_lib localtime_is_utc libc/glue/tz.c 's/return localtime_r(t, \&local_tm);/return __ls_tz_gmtime_r(t, \&local_tm);/' run_tz_pair
+mut_lib one_static_tm libc/glue/tz.c 's/gmtime_r(t, \&utc_tm);/gmtime_r(t, \&local_tm);/' run_tz_pair
 
 mut_export() { # NAME NAME_TO_LIST: a listed internal name must be refused
 	local md="$OUT/mut_ls_$1"
