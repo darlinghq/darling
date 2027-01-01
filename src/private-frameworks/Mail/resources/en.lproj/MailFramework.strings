@@ -1,0 +1,7 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Copyright (C) 2027 Darling Developers */
+/* Our own wording for the text behind MFStringKeyMailboxDisplayFormat. */
+
+/* The mailbox only. CoreFoundation reads no argument for a position that a format skips, so the account (the first
+   argument) is read as the field width, which %@ ignores. */
+"MailboxDisplayFormat%1$@%2$@" = "%2$*1$@";
