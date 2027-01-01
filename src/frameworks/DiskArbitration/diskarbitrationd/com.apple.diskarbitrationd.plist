@@ -8,6 +8,8 @@
 	<dict>
 		<key>com.apple.DiskArbitration.diskarbitrationd</key>
 		<true/>
+		<key>com.apple.DiskArbitration.diskarbitrationd.message</key>
+		<true/>
 	</dict>
 	<key>KeepAlive</key>
 	<true/>

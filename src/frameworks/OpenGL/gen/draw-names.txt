@@ -1,6 +1,7 @@
 # The functions that draw into a framebuffer. The exported functions and the dispatch table slots of these note
 # that there is something to present (see "Single-buffered contexts" in OpenGL.c).
 glClear
+glBegin
 glEnd
 glDrawArrays
 glDrawArraysEXT
@@ -18,6 +19,29 @@ glDrawElementsInstancedEXT
 glDrawElementsBaseVertex
 glDrawRangeElementsBaseVertex
 glDrawElementsInstancedBaseVertex
+glMultiDrawElementsBaseVertex
+glDrawArraysInstanced
+glDrawElementsInstanced
+glDrawArraysInstancedBaseInstance
+glDrawElementsInstancedBaseInstance
+glDrawElementsInstancedBaseVertexBaseInstance
+glDrawArraysIndirect
+glDrawElementsIndirect
+glMultiDrawArraysIndirect
+glMultiDrawElementsIndirect
+glMultiDrawArraysIndirectCount
+glMultiDrawElementsIndirectCount
+glMultiDrawArraysIndirectCountARB
+glMultiDrawElementsIndirectCountARB
+glDrawTransformFeedback
+glDrawTransformFeedbackStream
+glDrawTransformFeedbackInstanced
+glDrawTransformFeedbackStreamInstanced
+glBlitNamedFramebuffer
+glClearNamedFramebufferiv
+glClearNamedFramebufferuiv
+glClearNamedFramebufferfv
+glClearNamedFramebufferfi
 glCallList
 glCallLists
 glDrawPixels

@@ -536,6 +536,24 @@ CIconHandle GetCIcon(SInt16 iconID)
 	return (CIconHandle) icon;
 }
 
+static void sourceOfCIcon(CIconPtr ci, struct IconSource *s)
+{
+	memset(s, 0, sizeof(*s));
+	s->width = ci->iconPMap.bounds.right - ci->iconPMap.bounds.left;
+	s->height = ci->iconPMap.bounds.bottom - ci->iconPMap.bounds.top;
+	s->depth = ci->iconPMap.pixelSize;
+	s->pixelRow = ci->iconPMap.rowBytes & 0x3FFF;
+	s->pixels = ci->iconData && *ci->iconData ? (const uint8_t *) *ci->iconData : NULL;
+	s->table = ci->iconPMap.pmTable;
+	int maskRow = ci->iconMask.rowBytes & 0x3FFF;
+	// the mask is used when it covers the image
+	if (maskRow * 8 >= s->width && (ci->iconMask.bounds.right - ci->iconMask.bounds.left) >= s->width
+		&& (ci->iconMask.bounds.bottom - ci->iconMask.bounds.top) >= s->height) {
+		s->mask = (const uint8_t *) ci->iconMaskData;
+		s->maskRow = maskRow;
+	}
+}
+
 static OSErr plotCIcon(const Rect *rect, CIconHandle icon, IconTransformType transform)
 {
 	// QUIRK: a NULL icon handle is no error and draws nothing. Not documented. Evidence: black-box observation on macOS
@@ -546,20 +564,7 @@ static OSErr plotCIcon(const Rect *rect, CIconHandle icon, IconTransformType tra
 		return paramErr;
 	CIconPtr ci = *icon;
 	struct IconSource s;
-	memset(&s, 0, sizeof(s));
-	s.width = ci->iconPMap.bounds.right - ci->iconPMap.bounds.left;
-	s.height = ci->iconPMap.bounds.bottom - ci->iconPMap.bounds.top;
-	s.depth = ci->iconPMap.pixelSize;
-	s.pixelRow = ci->iconPMap.rowBytes & 0x3FFF;
-	s.pixels = ci->iconData && *ci->iconData ? (const uint8_t *) *ci->iconData : NULL;
-	s.table = ci->iconPMap.pmTable;
-	int maskRow = ci->iconMask.rowBytes & 0x3FFF;
-	// the mask is used when it covers the image
-	if (maskRow * 8 >= s.width && (ci->iconMask.bounds.right - ci->iconMask.bounds.left) >= s.width
-		&& (ci->iconMask.bounds.bottom - ci->iconMask.bounds.top) >= s.height) {
-		s.mask = (const uint8_t *) ci->iconMaskData;
-		s.maskRow = maskRow;
-	}
+	sourceOfCIcon(ci, &s);
 	if (!s.pixels || s.width <= 0 || s.height <= 0)
 		return noErr;
 	// QUIRK: plotting a color icon leaves the addresses of its pixel map, mask and bitmap set in the record: the pixel map at the
@@ -1450,6 +1455,51 @@ OSErr IconRefToRgn(RgnHandle theRgn, const Rect *iconRect, IconAlignmentType ali
 	CopyRgn(mask, theRgn);
 	DisposeRgn(mask);
 	return noErr;
+}
+
+// ----------------------------------------------------------------------------------------------- icons of menu items
+
+// Private, for the menus of HIToolbox, which draw into a Quartz context: a color icon or an icon suite stretched to width by
+// height pixels, as premultiplied ARGB. 0 when there is nothing to draw.
+int _HIIconRenderPixels(const void *icon, Boolean isSuite, int width, int height, IconTransformType transform, uint8_t *argb)
+{
+	Rect dest = { 0, 0, (short) height, (short) width };
+	struct IconSource s;
+	struct Rendering r;
+	int label = 0;
+
+	if (!icon || !argb || width <= 0 || height <= 0 || width > 1024 || height > 1024)
+		return 0;
+	if (isSuite) {
+		struct Suite *su = suiteOf((IconSuiteRef) icon);
+		if (!su || !sourceOfSuite((IconSuiteRef) icon, &dest, &s))
+			return 0;
+		label = suiteOf((IconSuiteRef) icon)->label;
+	} else {
+		CIconHandle color = (CIconHandle) icon;
+		if (!*color)
+			return 0;
+		sourceOfCIcon(*color, &s);
+		if (!s.pixels)
+			return 0;
+	}
+	int drawn = render(&s, &dest, transform, label, 1, &r);
+	if (drawn == 1) {
+		for (long i = 0; i < (long) width * height; i++) {
+			uint8_t *p = r.argb + i * 4;
+			if (r.alpha) {
+				int a = p[0] ? r.alpha[i] : 0;
+				p[0] = (uint8_t) a;
+				for (int c = 1; c < 4; c++)
+					p[c] = (uint8_t) ((p[c] * a + 127) / 255);
+			}
+		}
+		memcpy(argb, r.argb, (size_t) width * height * 4);
+		freeRendering(&r);
+	}
+	if (isSuite)
+		releaseSource(&s);
+	return drawn == 1;
 }
 
 #endif

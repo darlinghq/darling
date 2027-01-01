@@ -52,4 +52,12 @@ const char *cfm_gate_run(uint32_t index, const uint32_t args[CFM_BRIDGE_ARGS], u
    routine could not serve). Returns r3. */
 uint32_t cfm_gate_dispatch(uint32_t index, const uint32_t args[CFM_BRIDGE_ARGS]);
 
+/* The entry through which PEF code calls a function of Darling directly (cfm_gate_frame_words, cfm_gate.c): a frame with a
+   whole parameter area between the two. */
+#define CFM_GATE_FRAME_STACK_WORDS 64  /* the most parameter words after the eighth that are handed on */
+#define CFM_GATE_FRAME_BYTES 320       /* 24 of linkage, 32 + 4 * CFM_GATE_FRAME_STACK_WORDS of parameters, to a multiple of 16 */
+#define CFM_GATE_FRAME_WORDS 26
+
+void cfm_gate_frame_words(uint32_t target, uint32_t w[CFM_GATE_FRAME_WORDS]);
+
 #endif

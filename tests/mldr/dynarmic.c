@@ -1456,6 +1456,7 @@ static void test_stop_waits_for_running(void)
  * the same file at the same address uses them instead of translating the code again.
  */
 enum { CACHE_BLOCKS = 96, CACHE_CODE_SIZE = 16384 };
+static size_t cache_code_size = CACHE_CODE_SIZE; // of the code in cache_code
 
 static uint32_t* cache_code;
 
@@ -1472,7 +1473,7 @@ static bool cache_read(void* context, uint64_t address, void* data, size_t size,
 		return true;
 	}
 	const uint64_t code = (uintptr_t)cache_code;
-	if (address < code || address - code > CACHE_CODE_SIZE - size)
+	if (address < code || address - code > cache_code_size - size)
 		return false;
 	memcpy(data, (const void*)(uintptr_t)address, size);
 	return true;
@@ -2139,6 +2140,175 @@ static void test_shared_cache_translations(void)
 		CHECK(unlink(file) == 0);
 	CHECK(rmdir(directory) == 0);
 	CHECK(munmap(cache_code, CACHE_CODE_SIZE) == 0);
+}
+
+enum { ADOPTED_BLOCKS = 6000, ADOPTED_CODE_SIZE = 0x14000, PROGRAM_BLOCKS = 200, PROGRAM_SIZE = 0x4000 };
+
+// Translates the first count of the blocks in code: an addition to x0 and a load, each in a block of its own.
+static void adoption_build(const char* directory, const struct darling_emu_arm64_image* cache, size_t count)
+{
+	static const struct darling_emu_arm64_memory callbacks = {NULL, cache_read, cache_write, cache_exchange, 0};
+	static uint64_t blocks[ADOPTED_BLOCKS];
+	for (size_t i = 0; i < count; i++)
+		blocks[i] = cache->address + 12 * i;
+	struct darling_emu_arm64_process* process =
+		darling_emu_arm64_create_process(1, DARLING_EMU_ARM64_DIRECT_MEMORY | cache_extra_flags, 0);
+	CHECK(process);
+	uint64_t area, pool_begin, pool_end;
+	darling_emu_arm64_aot_layout(process, &area, &pool_begin, &pool_end);
+	struct darling_emu_arm64* cpu = darling_emu_arm64_create(process, &callbacks);
+	CHECK(cpu);
+	struct darling_emu_arm64_aot_region region = {
+		.region_offset = area - ((uint64_t)16 << 20), .region_size = (uint64_t)16 << 20,
+		.pool_offset = pool_end - 4096, .pool_size = 4096, .seeds_only = 1,
+	};
+	CHECK(darling_emu_arm64_aot_translate(cpu, cache, cache->address, cache->address + cache->size, blocks, count,
+		&region, directory) == (long)count);
+	darling_emu_arm64_destroy(cpu);
+	darling_emu_arm64_destroy_process(process);
+}
+
+static void adoption_write_block(uint32_t* code)
+{
+	code[0] = 0x91000400; // add x0, x0, #1
+	code[1] = 0xf9400083; // ldr x3, [x4]
+	code[2] = 0x14000001; // b to the next instruction
+}
+
+static uint64_t adoption_run(struct aot_process* p, bool program)
+{
+	struct darling_emu_arm64_state state = {.pc = (uintptr_t)cache_code + (program ? ADOPTED_CODE_SIZE : 0)};
+	state.x[4] = (uintptr_t)cache_code;
+	const struct darling_emu_arm64_exit stop = darling_emu_arm64_run(p->cpu, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_SVC);
+	return state.x[0];
+}
+
+static void* adoption_loop(void* cpu)
+{
+	// The loop after the program's blocks: it ends when x1 is set through memory.
+	static struct darling_emu_arm64_state state;
+	state.pc = (uintptr_t)cache_code + ADOPTED_CODE_SIZE + 0x2000;
+	state.x[2] = (uintptr_t)cache_code + ADOPTED_CODE_SIZE + 0x3000;
+	const struct darling_emu_arm64_exit stop = darling_emu_arm64_run(cpu, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_SVC && state.x[1] == 1 && state.x[0] > 0);
+	return NULL;
+}
+
+// A process that runs when the translations of its shared cache are made takes them in place of its own, also while
+// another of its threads runs. It keeps its own when the file has too few of its blocks, and when code of the cache
+// was changed.
+static void test_shared_cache_adoption(void)
+{
+	static const struct darling_emu_arm64_memory callbacks = {NULL, cache_read, cache_write, cache_exchange, 0};
+	const char* tmp = getenv("TMPDIR");
+	char directories[2][PATH_MAX], record[PATH_MAX + 80], name[64], file[PATH_MAX], build[32], sub[PATH_MAX + 40];
+	cache_code_size = ADOPTED_CODE_SIZE + PROGRAM_SIZE;
+	cache_code = mmap(NULL, cache_code_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	CHECK(cache_code != MAP_FAILED);
+	uint32_t* const code = (uint32_t*)cache_code;
+	uint32_t* const program_code = code + ADOPTED_CODE_SIZE / 4;
+	for (size_t i = 0; i < ADOPTED_BLOCKS + PROGRAM_BLOCKS; i++)
+		adoption_write_block(i < ADOPTED_BLOCKS ? &code[3 * i] : &program_code[3 * (i - ADOPTED_BLOCKS)]);
+	code[3 * ADOPTED_BLOCKS] = program_code[3 * PROGRAM_BLOCKS] = 0xd4000001; // svc #0
+	uint32_t* const loop = program_code + 0x2000 / 4;
+	loop[0] = 0x91000400; // add x0, x0, #1
+	loop[1] = 0xf9400041; // ldr x1, [x2]
+	loop[2] = 0xb4ffffc1; // cbz x1, loop
+	loop[3] = 0xd4000001; // svc #0
+	_Atomic uint64_t* const done = (_Atomic uint64_t*)((uint8_t*)program_code + 0x3000);
+	const struct darling_emu_arm64_image cache = {
+		.address = (uintptr_t)cache_code, .size = ADOPTED_CODE_SIZE, .uuid = {0xac, 2}, .cputype = 0x0100000c,
+		.inode = 72, .file_size = 2 * ADOPTED_CODE_SIZE, .mtime_sec = 1000,
+	};
+	const struct darling_emu_arm64_image program = {
+		.address = cache.address + cache.size, .size = PROGRAM_SIZE, .uuid = {2}, .cputype = 0x0100000c, .inode = 73,
+		.file_size = PROGRAM_SIZE,
+	};
+	for (int i = 0; i < 2; i++) {
+		snprintf(directories[i], sizeof(directories[i]), "%s/mldr-dynarmic-adopt-XXXXXX", tmp && *tmp ? tmp : "/tmp");
+		CHECK(mkdtemp(directories[i]));
+	}
+
+	// A process before them, and translations of a few blocks: the first two start with a file of each kind.
+	struct aot_process earlier = shared_cache_start(directories[0], &cache, &program);
+	darling_emu_arm64_map_image(earlier.process, &program);
+	CHECK(adoption_run(&earlier, true) == PROGRAM_BLOCKS);
+	darling_emu_arm64_cache_save(earlier.process);
+	aot_stop(&earlier);
+	adoption_build(directories[0], &cache, ADOPTED_BLOCKS / 10);
+
+	// The first takes the new translations, the second has changed code, the third finds a part of its blocks only.
+	struct aot_process p[3];
+	for (int i = 0; i < 3; i++) {
+		p[i] = shared_cache_start(directories[i == 2], &cache, &program);
+		darling_emu_arm64_map_image(p[i].process, &program);
+		CHECK(adoption_run(&p[i], true) == PROGRAM_BLOCKS);
+		CHECK(adoption_run(&p[i], false) == ADOPTED_BLOCKS);
+		CHECK(aot_stats(&p[i]).regions == (i < 2) && aot_stats(&p[i]).translated > ADOPTED_BLOCKS * 9 / 10);
+	}
+	struct darling_emu_arm64* const second = darling_emu_arm64_create(p[0].process, &callbacks);
+	CHECK(second);
+	pthread_t thread;
+	CHECK(pthread_create(&thread, NULL, adoption_loop, second) == 0);
+	darling_emu_arm64_invalidate(p[1].process, cache.address, 4);
+	adoption_build(directories[0], &cache, ADOPTED_BLOCKS);
+	adoption_build(directories[1], &cache, ADOPTED_BLOCKS * 3 / 4);
+	usleep(10200 * 1000);
+	for (int i = 0; i < 3; i++)
+		CHECK(adoption_run(&p[i], false) == ADOPTED_BLOCKS); // looks after the run
+	CHECK(aot_stats(&p[0]).regions == 2 && aot_stats(&p[1]).regions == 1 && aot_stats(&p[2]).regions == 0);
+	for (int i = 0; i < 3; i++)
+		CHECK(adoption_run(&p[i], false) == ADOPTED_BLOCKS && adoption_run(&p[i], true) == PROGRAM_BLOCKS);
+	// The program's own translations come from its file, which was written just before. Neither file has the supervisor
+	// call, and the loop is translated again.
+	CHECK(aot_stats(&p[0]).translated < 20);
+	CHECK(aot_stats(&p[1]).translated > ADOPTED_BLOCKS * 9 / 10 && aot_stats(&p[2]).translated > ADOPTED_BLOCKS);
+	*done = 1;
+	CHECK(pthread_join(thread, NULL) == 0);
+
+	// What the program translates afterwards is saved with the rest.
+	for (size_t i = 0; i < PROGRAM_BLOCKS; i++)
+		adoption_write_block(&program_code[0x1000 / 4 + 3 * i]);
+	program_code[0x1000 / 4 + 3 * PROGRAM_BLOCKS] = 0xd4000001; // svc #0
+	struct darling_emu_arm64_state state = {.pc = program.address + 0x1000};
+	state.x[4] = cache.address;
+	CHECK(darling_emu_arm64_run(p[0].cpu, &state).reason == DARLING_EMU_ARM64_SVC && state.x[0] == PROGRAM_BLOCKS);
+	darling_emu_arm64_cache_save(p[0].process);
+	CHECK(adoption_run(&p[0], false) == ADOPTED_BLOCKS && adoption_run(&p[0], true) == PROGRAM_BLOCKS);
+	struct aot_process later = shared_cache_start(directories[0], &cache, &program);
+	darling_emu_arm64_map_image(later.process, &program);
+	state = (struct darling_emu_arm64_state){.pc = program.address + 0x1000};
+	state.x[4] = cache.address;
+	CHECK(darling_emu_arm64_run(later.cpu, &state).reason == DARLING_EMU_ARM64_SVC && state.x[0] == PROGRAM_BLOCKS);
+	CHECK(adoption_run(&later, false) == ADOPTED_BLOCKS && adoption_run(&later, true) == PROGRAM_BLOCKS);
+	CHECK(aot_stats(&later).translated < 20);
+	aot_stop(&later);
+
+	// Code that changes afterwards is translated again.
+	code[0] = 0x91000c00; // add x0, x0, #3
+	darling_emu_arm64_invalidate(p[0].process, cache.address, 4);
+	CHECK(adoption_run(&p[0], false) == ADOPTED_BLOCKS + 2);
+	darling_emu_arm64_destroy(second);
+	for (int i = 0; i < 3; i++)
+		aot_stop(&p[i]);
+
+	CHECK(darling_emu_arm64_shared_cache_record_name(&cache, name, sizeof(name)) > 0);
+	CHECK(darling_emu_arm64_aot_build_name(build, sizeof(build)) > 0);
+	for (int i = 0; i < 2; i++) {
+		snprintf(record, sizeof(record), "%s/%s", directories[i], name);
+		CHECK(unlink(record) == 0);
+		aot_file(directories[i], &cache, file, sizeof(file));
+		CHECK(unlink(file) == 0);
+		snprintf(sub, sizeof(sub), "%s/%s", directories[i], build);
+		CHECK(rmdir(sub) == 0);
+		bool temporary;
+		while (cache_files(directories[i], file, sizeof(file), &temporary) > 0)
+			CHECK(unlink(file) == 0);
+		CHECK(rmdir(directories[i]) == 0);
+	}
+	CHECK(munmap(cache_code, cache_code_size) == 0);
+	cache_code_size = CACHE_CODE_SIZE;
 }
 
 static void test_persistent_cache(void)
@@ -3339,6 +3509,7 @@ int main(void)
 	test_aot_translations();
 	test_aot_tagged_addresses();
 	test_shared_cache_translations();
+	test_shared_cache_adoption();
 	test_interpreter();
 	return 0;
 }

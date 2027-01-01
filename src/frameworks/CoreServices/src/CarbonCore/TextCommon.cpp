@@ -103,7 +103,7 @@ TextEncoding ResolveDefaultTextEncoding(TextEncoding encoding)
 static CFStringEncoding cfEncoding(TextEncoding encoding)
 {
 	TextEncodingBase base = GetTextEncodingBase(encoding);
-	if (!isUnicodeVersionBase(base))
+	if (!isConverterUnicodeBase(base))
 		return base;
 	static const CFStringEncoding formats[] = {
 		kCFStringEncodingUTF16, 0x04000100, kCFStringEncodingUTF8, kCFStringEncodingUTF32,
@@ -167,7 +167,7 @@ OSStatus NearestMacTextEncodings(TextEncoding generalEncoding, TextEncoding* bes
 	if (alternateMacEncoding)
 		*alternateMacEncoding = kTextEncodingUnknown;
 	const TextEncodingBase base = GetTextEncodingBase(generalEncoding);
-	if (base >= kTextEncodingUnicodeDefault && base < 0x200)
+	if (base == kTextEncodingMacUnicode || (base >= kTextEncodingUnicodeDefault && base < 0x200))
 		return paramErr;
 	CFStringEncoding encoding = cfEncoding(generalEncoding);
 	if (!CFStringIsEncodingAvailable(encoding))

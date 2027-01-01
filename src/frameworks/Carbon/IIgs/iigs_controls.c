@@ -29,10 +29,19 @@ uint16_t iigs_reference(struct iigs_invocation *call, struct iigs_managers *mana
 	if (kind == IIGS_BY_POINTER) {
 		/* As much as there is up to the size of a bank. */
 		reference &= 0xffffff;
-		uint32_t rest = 0x10000 - (reference & 0xffff);
+		/* Not across the I/O space, which begins at $C000 in bank 0. */
+		uint32_t reach = 0;
+		while (reach < 0x10000) {
+			uint32_t next = ((reference + reach) | 0xff) + 1 - reference;
+			if (next > 0x10000)
+				next = 0x10000;
+			if (!iigs_guest_range(managers->memory, reference + reach, next - reach, false))
+				break;
+			reach = next;
+		}
 		*address = reference;
-		*size = iigs_guest_range(managers->memory, reference, 0x10000, false) ? 0x10000 : rest;
-		return iigs_guest_range(managers->memory, reference, *size, false) ? 0 : IIGS_MM_HANDLE;
+		*size = reach;
+		return reach ? 0 : IIGS_MM_HANDLE;
 	}
 	if (kind == IIGS_BY_RESOURCE) {
 		const struct iigs_tool_argument arguments[] = {{2, type}, {4, reference}};
@@ -265,6 +274,8 @@ static Rect covered(const struct iigs_managers *managers, const struct iigs_cont
 		rect.right = (short)(rect.right + across);
 		++rect.bottom;
 	}
+	if (control->hooks)
+		InsetRect(&rect, (short)-control->hooks->margin, (short)-control->hooks->margin);
 	return rect;
 }
 
@@ -491,6 +502,8 @@ static void draw_line(struct iigs_managers *managers, const struct iigs_control 
 	Rect rect = iigs_unpack_rect(iigs_control_record(managers, control) + CTL_RECT);
 	struct iigs_draw draw;
 	uint16_t error;
+	if (control->hooks)
+		InsetRect(&rect, (short)-control->hooks->margin, (short)-control->hooks->margin);
 	if (iigs_draw_begin(managers->qd, &draw, &error)) {
 		RectRgn(managers->qd->drawn, &rect);
 		EraseRect(&rect);
@@ -500,46 +513,55 @@ static void draw_line(struct iigs_managers *managers, const struct iigs_control 
 	iigs_line_do(managers, control->line, IIGS_LINE_UPDATE, NULL);
 }
 
-/* The fields of a port for the background, the pen, the font and the colors */
-enum { LOOK_FIRST = PORT_BACK_PATTERN, LOOK_SIZE = PORT_PIC_SAVE - LOOK_FIRST };
-
-/* LineEdit draws texts, into the window's port. GUESS: they are black on white in the system font whatever the port has. */
-static bool plain_port(struct iigs_managers *managers, uint32_t window, uint8_t before[LOOK_SIZE])
+/* GUESS: the texts of controls are black on white in the system font whatever the port has. */
+bool iigs_look_plain(struct iigs_managers *managers, const struct iigs_control *control, struct iigs_look *before)
 {
-	uint8_t plain[LOOK_SIZE] = {0};
-	if (!iigs_window_at(managers, window) || !iigs_guest_read(managers->memory, window + LOOK_FIRST, before, LOOK_SIZE))
+	enum { FIRST = PORT_BACK_PATTERN, SIZE = sizeof(before->bytes) };
+	uint8_t plain[SIZE] = {0};
+	if (!iigs_window_at(managers, control->window) || !iigs_guest_read(managers->memory, control->window + FIRST, before->bytes, SIZE))
 		return false;
 	memset(plain, 0xff, IIGS_PATTERN_BYTES);
-	memset(plain + PORT_PEN_MASK - LOOK_FIRST, 0xff, IIGS_MASK_BYTES);
-	plain[PORT_PEN_SIZE - LOOK_FIRST] = plain[PORT_PEN_SIZE + 2 - LOOK_FIRST] = 1;
-	iigs_write(plain + PORT_FONT - LOOK_FIRST, 4, managers->qd->system_font);
-	iigs_write(plain + PORT_BACK - LOOK_FIRST, 2, 0xffff);
-	iigs_guest_write(managers->memory, window + LOOK_FIRST, plain, LOOK_SIZE);
+	memset(plain + PORT_PEN_MASK - FIRST, 0xff, IIGS_MASK_BYTES);
+	plain[PORT_PEN_SIZE - FIRST] = plain[PORT_PEN_SIZE + 2 - FIRST] = 1;
+	iigs_write(plain + PORT_FONT - FIRST, 4, managers->qd->system_font);
+	if (control->hooks)
+		memcpy(plain + PORT_FONT - FIRST, before->bytes + PORT_FONT - FIRST, 4);
+	iigs_write(plain + PORT_BACK - FIRST, 2, 0xffff);
+	iigs_guest_write(managers->memory, control->window + FIRST, plain, SIZE);
 	return true;
 }
 
-static void own_port(struct iigs_managers *managers, uint32_t window, const uint8_t before[LOOK_SIZE])
+void iigs_look_again(struct iigs_managers *managers, uint32_t window, const struct iigs_look *before)
 {
 	if (iigs_window_at(managers, window))
-		iigs_guest_write(managers->memory, window + LOOK_FIRST, before, LOOK_SIZE);
+		iigs_guest_write(managers->memory, window + PORT_BACK_PATTERN, before->bytes, sizeof(before->bytes));
 }
 
 void iigs_control_edit(struct iigs_managers *managers, const struct iigs_control *control, enum iigs_line_action action,
 	const struct iigs_event *event)
 {
-	uint8_t before[LOOK_SIZE];
-	if (!control->line || !plain_port(managers, control->window, before))
+	struct iigs_look before;
+	if (!control->line || !iigs_look_plain(managers, control, &before))
 		return;
 	iigs_line_do(managers, control->line, action, event);
-	own_port(managers, control->window, before);
+	iigs_look_again(managers, control->window, &before);
+}
+
+void iigs_control_select(struct iigs_managers *managers, const struct iigs_control *control, uint16_t from, uint16_t to)
+{
+	struct iigs_look before;
+	if (!control->line || !iigs_look_plain(managers, control, &before))
+		return;
+	iigs_line_select(managers, control->line, from, to);
+	iigs_look_again(managers, control->window, &before);
 }
 
 static void draw_text(struct iigs_invocation *call, struct iigs_managers *managers, struct iigs_control *control)
 {
 	struct iigs_window_place place;
 	uint32_t window = control->window, port = managers->qd->port;
-	uint8_t before[LOOK_SIZE];
-	if (!iigs_window_place(managers, window, &place) || !place.shown || !plain_port(managers, window, before))
+	struct iigs_look before;
+	if (!iigs_window_place(managers, window, &place) || !place.shown || !iigs_look_plain(managers, control, &before))
 		return;
 	managers->qd->port = window;
 	if (control->kind == IIGS_CONTROL_LINE)
@@ -547,7 +569,7 @@ static void draw_text(struct iigs_invocation *call, struct iigs_managers *manage
 	else
 		draw_static(call, managers, control);
 	iigs_port_again(managers, port);
-	own_port(managers, window, before);
+	iigs_look_again(managers, window, &before);
 	iigs_managers_enter(call);
 }
 
@@ -561,6 +583,8 @@ bool iigs_control_draw(struct iigs_invocation *call, struct iigs_managers *manag
 		return true;
 	if (control->kind == IIGS_CONTROL_CUSTOM)
 		return !iigs_control_visible(record) || iigs_control_ask(call, managers, control, MESSAGE_DRAW, part, &ignored);
+	if (control->kind == IIGS_CONTROL_ITEM)
+		return !iigs_control_visible(record) || control->hooks->draw(call, managers, control);
 	if (!is_text(control))
 		draw_host(call, managers, control);
 	else if (iigs_control_visible(record))
@@ -613,6 +637,40 @@ static bool show(struct iigs_invocation *call, struct iigs_managers *managers, s
 		return true;
 	record[CTL_FLAG] &= (uint8_t)~CTL_INVISIBLE;
 	return iigs_control_draw(call, managers, control, 0) && multipart(call, managers, control, MULTIPART_SHOW);
+}
+
+bool iigs_control_show(struct iigs_invocation *call, struct iigs_managers *managers, struct iigs_control *control, bool shown)
+{
+	return shown ? show(call, managers, control) : hide(call, managers, control, true);
+}
+
+void iigs_control_bold(struct iigs_invocation *call, struct iigs_managers *managers, struct iigs_control *control, bool bold)
+{
+	uint8_t *record = iigs_control_record(managers, control);
+	/* The shapes with square corners have no bold form. */
+	if (!record || control->kind != IIGS_CONTROL_BUTTON || (record[CTL_FLAG] & 3) > 1 || (record[CTL_FLAG] & 1) == bold)
+		return;
+	if (!bold && iigs_control_visible(record)) {
+		Rect rect = covered(managers, control, record);
+		erase(call, managers, control);
+		iigs_window_invalid(managers, control->window, &rect);
+	}
+	record[CTL_FLAG] = (uint8_t)((record[CTL_FLAG] & ~3) | bold);
+}
+
+bool iigs_control_flash(struct iigs_invocation *call, struct iigs_managers *managers, struct iigs_control *control)
+{
+	for (unsigned pressed = PART_BUTTON;; pressed = 0) {
+		uint8_t *record = iigs_control_record(managers, control);
+		if (!record)
+			return true;
+		record[CTL_HILITE] = (uint8_t)pressed;
+		if (!iigs_control_draw(call, managers, control, PART_BUTTON))
+			return false;
+		if (!pressed)
+			return true;
+		Delay(8, NULL); /* as in Darling's own dialogs */
+	}
 }
 
 #pragma mark Controls come and go
@@ -723,15 +781,6 @@ static void best_size(struct iigs_invocation *call, struct iigs_managers *manage
 	iigs_pack_rect(record + CTL_RECT, &rect);
 }
 
-/* What NewControl gets as parameters and NewControl2 in a template */
-struct spec {
-	uint32_t window, title, proc, refcon, color, id;
-	uint32_t template; /* its address, or 0 */
-	Rect rect;
-	uint16_t flag, value, view, data, more, just, title_width;
-	uint8_t keys[6];
-};
-
 /* The scroll bar keeps its value in its range by the rule of volume 3, page 28-4: a value that is too high makes the data size grow.
  * GUESS: a value below 0, for a program that counts with signs, is 0.
  */
@@ -748,7 +797,7 @@ static uint16_t fit_value(uint8_t *record, uint16_t value)
 	return value;
 }
 
-static void fill_record(uint8_t *record, const struct iigs_control *control, const struct spec *spec)
+static void fill_record(uint8_t *record, const struct iigs_control *control, const struct iigs_control_spec *spec)
 {
 	iigs_write(record + CTL_OWNER, 4, spec->window);
 	iigs_pack_rect(record + CTL_RECT, &spec->rect);
@@ -778,7 +827,7 @@ static void fill_record(uint8_t *record, const struct iigs_control *control, con
 	}
 }
 
-static uint16_t make_line(struct iigs_managers *managers, struct iigs_control *control, const struct spec *spec)
+static uint16_t make_line(struct iigs_managers *managers, struct iigs_control *control, const struct iigs_control_spec *spec)
 {
 	/* GUESS: the text is 3 pixels from the sides of the frame and halfway between its top and its bottom; the manual gives only the
 	 * rectangle of the control.
@@ -786,9 +835,10 @@ static uint16_t make_line(struct iigs_managers *managers, struct iigs_control *c
 	Rect inside = spec->rect;
 	int16_t info[4];
 	uint32_t port = managers->qd->port;
-	uint8_t before[LOOK_SIZE];
-	InsetRect(&inside, 3, 1);
-	if (!plain_port(managers, spec->window, before))
+	struct iigs_look before;
+	if (!spec->hooks)
+		InsetRect(&inside, 3, 1);
+	if (!iigs_look_plain(managers, control, &before))
 		return 0;
 	managers->qd->port = spec->window;
 	iigs_text_info(managers->qd, info);
@@ -796,7 +846,7 @@ static uint16_t make_line(struct iigs_managers *managers, struct iigs_control *c
 	inside.top = (short)(inside.top + (spare > 1 ? spare / 2 : 0));
 	uint16_t error = iigs_line_new(managers, &inside, &inside, spec->view, &control->line);
 	managers->qd->port = port;
-	own_port(managers, spec->window, before);
+	iigs_look_again(managers, spec->window, &before);
 	uint8_t *record = iigs_control_record(managers, control);
 	if (!error && record)
 		iigs_write(record + CTL_DATA, 4, control->line);
@@ -808,11 +858,11 @@ uint32_t iigs_control_size(enum iigs_control_kind kind, bool extended)
 	return kind == IIGS_CONTROL_POP_UP ? CTL_POP_UP_SIZE : extended ? CTL_LONG_SIZE : kind == IIGS_CONTROL_BAR ? CTL_BAR_SIZE : CTL_SHORT_SIZE;
 }
 
-static uint16_t make_control(struct iigs_invocation *call, struct iigs_managers *managers, const struct spec *spec, uint32_t *handle)
+uint16_t iigs_control_new(struct iigs_invocation *call, struct iigs_managers *managers, const struct iigs_control_spec *spec, uint32_t *handle)
 {
 	struct iigs_window_place place;
 	bool extended = spec->template != 0;
-	enum iigs_control_kind kind = kind_of(spec->proc, extended, spec->more);
+	enum iigs_control_kind kind = spec->hooks ? spec->kind : kind_of(spec->proc, extended, spec->more);
 	uint32_t size = iigs_control_size(kind, extended), answer = 0;
 	*handle = 0;
 	/* GUESS: a control for what is no window is not made; the manual has no error for it. */
@@ -831,6 +881,7 @@ static uint16_t make_control(struct iigs_invocation *call, struct iigs_managers 
 	control->window = spec->window;
 	control->extended = extended;
 	control->kind = kind;
+	control->hooks = spec->hooks;
 	uint16_t error = iigs_mm_allocate(managers->mm, size, managers->controls.owner, 0, 0, &control->handle);
 	uint8_t *record = error ? NULL : iigs_control_record(managers, control);
 	if (!record) {
@@ -865,7 +916,7 @@ static uint16_t make_control(struct iigs_invocation *call, struct iigs_managers 
 static uint16_t new_control(struct iigs_invocation *call)
 {
 	struct iigs_managers *managers = enter(call);
-	struct spec spec = {.window = call->arguments[0], .title = call->arguments[2], .flag = (uint16_t)call->arguments[3] & 0xff,
+	struct iigs_control_spec spec = {.window = call->arguments[0], .title = call->arguments[2], .flag = (uint16_t)call->arguments[3] & 0xff,
 		.value = (uint16_t)call->arguments[4], .view = (uint16_t)call->arguments[5], .data = (uint16_t)call->arguments[6],
 		.proc = call->arguments[7], .refcon = call->arguments[8], .color = call->arguments[9]};
 	uint32_t handle;
@@ -873,7 +924,7 @@ static uint16_t new_control(struct iigs_invocation *call)
 		return CTL_NOT_STARTED;
 	if (!iigs_get_rect(managers->memory, call->arguments[1], &spec.rect))
 		return iigs_bad_pointer(call);
-	uint16_t error = make_control(call, managers, &spec, &handle);
+	uint16_t error = iigs_control_new(call, managers, &spec, &handle);
 	call->value = handle;
 	return error;
 }
@@ -887,7 +938,7 @@ static uint16_t from_template(struct iigs_invocation *call, struct iigs_managers
 	if (size < TEMPLATE_HEADER || !iigs_guest_read(managers->memory, address, bytes, size))
 		return iigs_bad_pointer(call);
 	unsigned count = (unsigned)iigs_read(bytes, 2);
-	struct spec spec = {.window = window, .template = address, .id = (uint32_t)iigs_read(bytes + 2, 4), .rect = iigs_unpack_rect(bytes + 6),
+	struct iigs_control_spec spec = {.window = window, .template = address, .id = (uint32_t)iigs_read(bytes + 2, 4), .rect = iigs_unpack_rect(bytes + 6),
 		.proc = (uint32_t)iigs_read(bytes + 0x0e, 4), .flag = (uint16_t)iigs_read(bytes + 0x12, 2), .more = (uint16_t)iigs_read(bytes + 0x14, 2),
 		.refcon = (uint32_t)iigs_read(bytes + 0x16, 4)};
 	const uint8_t *rest = bytes + TEMPLATE_HEADER;
@@ -934,7 +985,7 @@ static uint16_t from_template(struct iigs_invocation *call, struct iigs_managers
 		/* The program's definition procedure gets the template, and the kinds that are not served are not drawn. */
 		break;
 	}
-	uint16_t error = make_control(call, managers, &spec, handle);
+	uint16_t error = iigs_control_new(call, managers, &spec, handle);
 	struct iigs_control *control = iigs_control_at(managers, *handle);
 	uint32_t reference = (uint32_t)iigs_read(rest + 2, 4), text, length;
 	if (!error && control && control->line && count > 7 && reference) {
@@ -991,7 +1042,7 @@ static uint16_t new_control2(struct iigs_invocation *call)
 }
 
 /* The definition procedure can say that the control stays. It can also close the window, which must not ask it again. */
-static bool dispose(struct iigs_invocation *call, struct iigs_managers *managers, struct iigs_control *control)
+bool iigs_control_dispose(struct iigs_invocation *call, struct iigs_managers *managers, struct iigs_control *control)
 {
 	uint32_t keep = 0;
 	bool told = control->leaving;
@@ -1010,7 +1061,7 @@ bool iigs_controls_dispose(struct iigs_invocation *call, struct iigs_managers *m
 	unsigned count = iigs_controls_of(managers, window, handles);
 	for (unsigned i = 0; i < count; ++i) {
 		struct iigs_control *control = iigs_control_at(managers, handles[i]);
-		if (control && !dispose(call, managers, control))
+		if (control && !iigs_control_dispose(call, managers, control))
 			return false;
 	}
 	return true;
@@ -1135,7 +1186,7 @@ static uint16_t field(struct iigs_invocation *call)
 	if (!record)
 		return 0;
 	switch (number) {
-	case 0x0a: dispose(call, managers, control); break;
+	case 0x0a: iigs_control_dispose(call, managers, control); break;
 	case 0x0c:
 		if (control->kind == IIGS_CONTROL_LINE)
 			break; /* ctlData is LineEdit's record there. */
@@ -1190,6 +1241,18 @@ bool iigs_control_invalidate(struct iigs_managers *managers, const struct iigs_c
 	return true;
 }
 
+bool iigs_controls_draw(struct iigs_invocation *call, struct iigs_managers *managers, uint32_t window)
+{
+	uint32_t handles[IIGS_CONTROLS_MOST];
+	unsigned count = iigs_controls_of(managers, window, handles);
+	for (unsigned i = 0; i < count; ++i) {
+		struct iigs_control *control = iigs_control_at(managers, handles[i]);
+		if (control && !iigs_control_draw(call, managers, control, 0))
+			return false;
+	}
+	return true;
+}
+
 static uint16_t all_of(struct iigs_invocation *call)
 {
 	struct iigs_managers *managers = enter(call);
@@ -1199,10 +1262,14 @@ static uint16_t all_of(struct iigs_invocation *call)
 		iigs_controls_dispose(call, managers, call->arguments[0]);
 		return 0;
 	}
+	if (function(call) == 0x10) {
+		iigs_controls_draw(call, managers, call->arguments[0]);
+		return 0;
+	}
 	for (unsigned i = 0; i < count; ++i) {
 		struct iigs_control *control = iigs_control_at(managers, handles[i]);
-		if (control && !(function(call) == 0x10 ? iigs_control_draw(call, managers, control, 0) : iigs_control_invalidate(managers, control)))
-			break;
+		if (control)
+			iigs_control_invalidate(managers, control);
 	}
 	return 0;
 }

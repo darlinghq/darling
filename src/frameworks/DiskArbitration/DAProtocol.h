@@ -22,6 +22,9 @@
 #ifndef DA_PROTOCOL_H
 #define DA_PROTOCOL_H
 
+#include <mach/message.h>
+#include <stdint.h>
+
 #define DA_SERVICE_NAME "com.apple.DiskArbitration.diskarbitrationd"
 
 #define DA_KEY_OP          "op"
@@ -29,6 +32,20 @@
 #define DA_KEY_PATH        "path"
 #define DA_KEY_STATUS      "status"      // a DAReturn, int64
 #define DA_KEY_DESCRIPTION "description" // data: a binary property list (see below)
+
+// The PowerPC slice of the library has no XPC. It sends describe, lookup-path, unmount and eject to a second service of
+// the daemon, one Mach message each way: a DAMessage whose bytes are a binary property list of the same keys and values
+// as the XPC dictionary. The byte count is big-endian, and the kernel interface takes care of the header's order.
+#define DA_MESSAGE_SERVICE_NAME "com.apple.DiskArbitration.diskarbitrationd.message"
+#define DA_MESSAGE_ID 0x44414d01
+#define DA_MESSAGE_LIMIT 32768
+
+typedef struct
+{
+	mach_msg_header_t header;
+	uint8_t length[4]; // of the property list
+	uint8_t bytes[DA_MESSAGE_LIMIT];
+} DAMessage;
 
 // {name} -> {description} | {status: kDAReturnNotFound}
 #define DA_OP_DESCRIBE "describe"
