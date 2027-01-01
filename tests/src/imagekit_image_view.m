@@ -375,7 +375,7 @@ static void testView2(CGImageRef image)
 	[view release];
 }
 
-// Overrides the zoom like Preview does.
+// A subclass whose setter calls the longer method.
 @interface Zooming : IKImageView2
 {
 @public

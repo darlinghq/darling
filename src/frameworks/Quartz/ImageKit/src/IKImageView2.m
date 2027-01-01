@@ -115,7 +115,7 @@
 
 - (void)setStickyZoomToFit:(BOOL)flag { [self ik_setSticky: flag]; }
 
-// Not through the simpler setters: Preview overrides -setZoomFactor: to call this method.
+// Not through the simpler setters: a subclass may override -setZoomFactor: to call this method.
 - (void)setZoomFactor:(CGFloat)zoomFactor centeredAtImagePoint:(NSPoint)point
     animate:(BOOL)animate stickyFit:(BOOL)stickyFit
 {
