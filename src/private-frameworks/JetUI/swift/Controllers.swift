@@ -36,7 +36,8 @@ open class JetTraitsViewController: NSViewController {
         NotificationCenter.default.removeObserver(self, name: Self.windowResized, object: nil)
     }
 
-    @objc private func windowDidResize(_ notification: NSNotification) {
+    // A selector of our own: a subclass that is a window delegate has its own windowDidResize:.
+    @objc(ju_windowResized:) private func observedWindowResized(_ notification: NSNotification) {
         guard isViewLoaded, let window = view.window, (notification.object as? NSWindow) === window else { return }
         compareTraits()
     }
@@ -44,7 +45,7 @@ open class JetTraitsViewController: NSViewController {
     private func compareTraits() {
         if !observesResizes {
             observesResizes = true
-            NotificationCenter.default.addObserver(self, selector: #selector(windowDidResize(_:)),
+            NotificationCenter.default.addObserver(self, selector: #selector(observedWindowResized(_:)),
                                                    name: Self.windowResized, object: nil)
         }
         let traits = traitCollection
