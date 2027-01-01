@@ -684,74 +684,130 @@ static CFStringRef copyKeyEquivalentText(const struct HIMenuItemInfo* info)
 }
 
 // The icon of an item, between the mark and the text (Inside Macintosh: Macintosh Toolbox Essentials, Menu Manager, "Icons in Menu
-// Items"): the resource whose ID is the icon number plus 256, an 'ICON' of 32 by 32 pixels, the same reduced to 16 by 16, or an 'SICN'
-// of 16 by 16; or the handle of SetMenuItemIconHandle.
+// Items"): the resource whose ID is the icon number plus 256, a color icon ('cicn') before an 'ICON' of 32 by 32 pixels, either
+// reduced to half, or an 'SICN' of 16 by 16; or what SetMenuItemIconHandle gave the item.
 struct ItemIcon
 {
-	int side;               // as it is drawn, in points; 0 for an item without an icon
-	int bits;               // the side of the picture
-	Handle picture;         // 1 bit per pixel; NULL when it is missing, which leaves the room empty
+	UInt8 type;             // a kMenu...Type of the picture; kMenuNoIcon for an item without an icon
+	int width, height;      // as it is drawn, in points
+	int bits;               // the side of a 1-bit picture
+	Handle picture;         // NULL when it is missing, which leaves the room empty
+	SInt16 colorID;         // a 'cicn' resource, when there is no picture
 };
 
 enum { kIconGap = 4 };
 
+extern int _HIIconRenderPixels(const void* icon, Boolean isSuite, int width, int height, IconTransformType transform, uint8_t* argb);
+
+static struct ItemIcon bitmapIcon(Handle picture, int side, int bits)
+{
+	if (picture && (!*picture || GetHandleSize(picture) < bits * bits / 8))
+		picture = NULL;
+	return (struct ItemIcon) { kMenuIconType, side, side, bits, picture, 0 };
+}
+
+// The size of the color icon of the resource, which is drawn as it is, or reduced to half
+static bool colorIcon(SInt16 resourceID, int shrink, struct ItemIcon* icon)
+{
+	Handle resource = GetResource('cicn', resourceID);
+
+	if (!resource || !*resource || GetHandleSize(resource) < 14)
+		return false;
+
+	// the bounds of the icon's pixel map, which the Resource Manager hands out in the byte order of this machine
+	SInt16 bounds[4];
+
+	memcpy(bounds, *resource + 6, sizeof(bounds));
+	*icon = (struct ItemIcon) { kMenuColorIconType, (bounds[3] - bounds[1]) / shrink, (bounds[2] - bounds[0]) / shrink, 0, NULL, resourceID };
+	return icon->width > 0 && icon->height > 0 && icon->width <= 1024 && icon->height <= 1024;
+}
+
 static struct ItemIcon itemIcon(const struct HIMenuItemInfo* info)
 {
-	struct ItemIcon icon = { 0, 0, NULL };
+	struct ItemIcon icon = { kMenuNoIcon, 0, 0, 0, NULL, 0 };
 
-	if (info->iconType != kMenuNoIcon)
+	switch (info->iconType)
 	{
-		// GUESS: the other types (color icons, suites, IconRefs, images) are not drawn and get no room
-		if (info->iconType == kMenuIconType)
-			icon = (struct ItemIcon) { 32, 32, info->icon };
-		else if (info->iconType == kMenuShrinkIconType)
-			icon = (struct ItemIcon) { 16, 32, info->icon };
-		else if (info->iconType == kMenuSmallIconType)
-			icon = (struct ItemIcon) { 16, 16, info->icon };
+		case kMenuIconType:
+			return bitmapIcon(info->icon, 32, 32);
+		case kMenuShrinkIconType:
+			return bitmapIcon(info->icon, 16, 32);
+		case kMenuSmallIconType:
+			return bitmapIcon(info->icon, 16, 16);
+		case kMenuColorIconType:
+		{
+			CIconHandle color = (CIconHandle) info->icon;
+
+			if (color && *color)
+			{
+				const Rect* r = &(*color)->iconPMap.bounds;
+
+				if (r->right > r->left && r->bottom > r->top && r->right - r->left <= 1024 && r->bottom - r->top <= 1024)
+					icon = (struct ItemIcon) { kMenuColorIconType, r->right - r->left, r->bottom - r->top, 0, info->icon, 0 };
+			}
+			return icon;
+		}
+		case kMenuIconSuiteType:
+		case kMenuIconRefType:
+			if (info->icon)
+				icon = (struct ItemIcon) { info->iconType, 16, 16, 0, info->icon, 0 };
+			return icon;
+		case kMenuCGImageRefType:
+		{
+			CGImageRef image = (CGImageRef) info->icon;
+
+			if (image && CGImageGetWidth(image) <= 1024 && CGImageGetHeight(image) <= 1024)
+				icon = (struct ItemIcon) { kMenuCGImageRefType, (int) CGImageGetWidth(image), (int) CGImageGetHeight(image), 0, info->icon, 0 };
+			return icon;
+		}
+		case kMenuNoIcon:
+			break;
+		default:
+			// GUESS: system icon selectors and icon resources by type are not drawn and get no room
+			return icon;
 	}
-	else if (info->formCode == 0x1E)
-		icon = (struct ItemIcon) { 16, 16, GetResource('SICN', (SInt16) (info->iconID + 256)) };
-	else if (info->formCode == 0x1D)
-		icon = (struct ItemIcon) { 16, 32, GetResource('ICON', (SInt16) (info->iconID + 256)) };
-	else if (info->iconID != 0 && info->formCode != 0x1C)
-		icon = (struct ItemIcon) { 32, 32, GetResource('ICON', (SInt16) (info->iconID + 256)) };
-	if (icon.picture && (!*icon.picture || GetHandleSize(icon.picture) < icon.bits * icon.bits / 8))
-		icon.picture = NULL;
-	return icon;
+	if (info->iconID == 0 || info->formCode == 0x1C)
+		return icon;
+
+	SInt16 resourceID = (SInt16) (info->iconID + 256);
+	bool reduced = info->formCode == 0x1D || info->formCode == 0x1E;
+
+	if (colorIcon(resourceID, reduced ? 2 : 1, &icon))
+		return icon;
+	if (info->formCode == 0x1E)
+		return bitmapIcon(GetResource('SICN', resourceID), 16, 16);
+	return bitmapIcon(GetResource('ICON', resourceID), reduced ? 16 : 32, 32);
 }
 
 static CGFloat itemIconAdvance(const struct HIMenuItemInfo* info)
 {
-	int side = itemIcon(info).side;
+	int width = itemIcon(info).width;
 
-	return side ? side + kIconGap : 0;
+	return width ? width + kIconGap : 0;
 }
 
-// QUIRK: an item with an icon of 32 points is 36 points high, one with an icon of 16 points 21, also when the resource is missing, and
-// the menu is wider by the icon and 4 points. The heights and the gap are not documented. Evidence: black-box observation on macOS 10.14.4
-// (i386, tier 2) with CalcMenuSize. Test: carbon_menu_item_icons. GUESS: on the classic screen an item with an icon of 16 pixels
-// keeps the 16 pixels of an item.
+// QUIRK: an item with an icon is 4 points higher than the icon, and 21 points high with one of 16 points; the menu is wider by the
+// icon and 4 points; a missing 'ICON' or 'SICN' keeps its room. The heights and the gap are not documented. Evidence: black-box
+// observation on macOS 10.14.4 (i386, tier 2) with CalcMenuSize, for 'ICON', 'SICN', color icons of 12, 16, 32 and 48 pixels, icon
+// suites, IconRefs and images of 16, 32 and 64 pixels. Test: carbon_menu_item_icons, carbon_menu_item_color_icons. GUESS: on the
+// classic screen an item with an icon of 16 pixels keeps the 16 pixels of an item.
 static CGFloat itemHeightWithIcon(const struct HIMenuItemInfo* info)
 {
-	int side = itemIcon(info).side;
-	CGFloat height = side == 32 ? 36 : side == 16 ? (_HIClassicScreenOn() ? 16 : 21) : 0;
+	int side = itemIcon(info).height;
+	CGFloat height = side == 0 ? 0 : side == 16 ? (_HIClassicScreenOn() ? 16 : 21) : side + 4;
 
 	return MAX(height, itemHeight());
 }
 
-// Draws the set pixels of the icon in the fill color of the context, with its left edge at x. A reduced icon has a pixel where one of the
-// four pixels it stands for is set (GUESS).
-static void drawItemIcon(CGContextRef ctx, struct ItemIcon icon, CGFloat x, CGFloat midY)
+// A 1-bit picture in the fill color of the context. A reduced icon has a pixel where one of the four pixels it stands for is set
+// (GUESS).
+static void drawBitmapIcon(CGContextRef ctx, struct ItemIcon icon, CGFloat x, CGFloat top)
 {
-	if (!icon.picture)
-		return;
-
 	const UInt8* bits = (const UInt8*) *icon.picture;
-	int rowBytes = icon.bits / 8, step = icon.bits / icon.side;
-	CGFloat top = floor(midY) - icon.side / 2;
+	int rowBytes = icon.bits / 8, step = icon.bits / icon.width;
 
-	for (int row = 0; row < icon.side; row++)
-		for (int column = 0; column < icon.side; column++)
+	for (int row = 0; row < icon.height; row++)
+		for (int column = 0; column < icon.width; column++)
 		{
 			bool set = false;
 
@@ -765,6 +821,76 @@ static void drawItemIcon(CGContextRef ctx, struct ItemIcon icon, CGFloat x, CGFl
 			if (set)
 				CGContextFillRect(ctx, CGRectMake(x + column, top + row, 1, 1));
 		}
+}
+
+// The picture of a color icon or of a suite, stretched to the size it is drawn in
+static CGImageRef createIconImage(const void* picture, bool suite, int width, int height, bool dimmed)
+{
+	NSMutableData* data = [NSMutableData dataWithLength: (NSUInteger) width * height * 4];
+
+	if (!data || !_HIIconRenderPixels(picture, suite, width, height, dimmed ? kTransformDisabled : kTransformNone, [data mutableBytes]))
+		return NULL;
+
+	CGDataProviderRef provider = CGDataProviderCreateWithCFData((CFDataRef) data);
+	CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+	CGImageRef image = CGImageCreate(width, height, 8, 32, (size_t) width * 4, space,
+		kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Big, provider, NULL, false, kCGRenderingIntentDefault);
+
+	CGColorSpaceRelease(space);
+	CGDataProviderRelease(provider);
+	return image;
+}
+
+// Draws the icon with its left edge at x, in the y-down context of a menu. A 1-bit picture takes the fill color of the context; the
+// others have their own colors and are dimmed with the disabled transform of the Icon Manager (an image with half the opacity, GUESS).
+static void drawItemIcon(CGContextRef ctx, struct ItemIcon icon, CGFloat x, CGFloat midY, bool dimmed)
+{
+	CGFloat top = floor(midY) - icon.height / 2;
+
+	if (icon.type == kMenuIconType)
+	{
+		if (icon.picture)
+			drawBitmapIcon(ctx, icon, x, top);
+		return;
+	}
+	if (icon.type == kMenuNoIcon)
+		return;
+
+	CGImageRef image = NULL;
+
+	if (icon.type == kMenuColorIconType)
+	{
+		CIconHandle color = icon.picture ? (CIconHandle) icon.picture : GetCIcon(icon.colorID);
+
+		if (color)
+		{
+			image = createIconImage(color, false, icon.width, icon.height, dimmed);
+			if (!icon.picture)
+				DisposeCIcon(color);
+		}
+	}
+	else if (icon.type == kMenuIconSuiteType)
+		image = createIconImage(icon.picture, true, icon.width, icon.height, dimmed);
+	else if (icon.type == kMenuCGImageRefType)
+		image = CGImageRetain((CGImageRef) icon.picture);
+
+	CGContextSaveGState(ctx);
+	CGContextTranslateCTM(ctx, x, top + icon.height);
+	CGContextScaleCTM(ctx, 1, -1);
+
+	CGRect bounds = CGRectMake(0, 0, icon.width, icon.height);
+
+	if (icon.type == kMenuIconRefType)
+		PlotIconRefInContext(ctx, &bounds, kAlignNone, dimmed ? kTransformDisabled : kTransformNone, NULL, kPlotIconRefNormalFlags,
+			(IconRef) icon.picture);
+	else if (image)
+	{
+		if (dimmed && icon.type == kMenuCGImageRefType)
+			CGContextSetAlpha(ctx, 0.5);
+		CGContextDrawImage(ctx, bounds, image);
+	}
+	CGContextRestoreGState(ctx);
+	CGImageRelease(image);
 }
 
 static void computeLayout(MenuRef menu, struct MenuLayout* layout)
@@ -957,7 +1083,7 @@ static void drawClassicMenu(struct MenuWindow* win, MenuRef menu, const struct M
 			CFRelease(text);
 		}
 		CGContextSetRGBFillColor(ctx, textInk.red, textInk.green, textInk.blue, 1);
-		drawItemIcon(ctx, itemIcon(&info), 14 + info.indent * 12, mid);
+		drawItemIcon(ctx, itemIcon(&info), 14 + info.indent * 12, mid, disabled || (info.attributes & kMenuItemAttrIconDisabled));
 		drawInkText(ctx, info.title, 14 + info.indent * 12 + itemIconAdvance(&info), mid, textInk, 1, false);
 
 		CFStringRef key = copyKeyEquivalentText(&info);
@@ -1040,7 +1166,7 @@ static void drawMenu(struct MenuWindow* win, MenuRef menu, const struct MenuLayo
 			CFRelease(text);
 		}
 		CGContextSetGrayFillColor(ctx, gray, alpha);
-		drawItemIcon(ctx, itemIcon(&info), kMarkColumn + info.indent * 12, mid);
+		drawItemIcon(ctx, itemIcon(&info), kMarkColumn + info.indent * 12, mid, disabled || (info.attributes & kMenuItemAttrIconDisabled));
 		drawText(ctx, info.title, kMarkColumn + info.indent * 12 + itemIconAdvance(&info), mid, gray, alpha, false);
 		CFStringRef key = copyKeyEquivalentText(&info);
 
