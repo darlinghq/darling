@@ -1749,6 +1749,7 @@ darling_guest_test(vm_remap_protection LIBRARIES CoreFoundation)
 
 # CoreFoundation
 darling_guest_test(cfnumber_small_types ARC LIBRARIES CoreFoundation)
+darling_guest_test(cfnumber_boolean LIBRARIES CoreFoundation)
 
 # The audio output unit has its device buffer frame size range
 darling_guest_test(auhal_buffer_frame_size_range LIBRARIES AudioToolbox AudioUnit CoreAudio CoreFoundation)
