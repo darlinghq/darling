@@ -33,7 +33,7 @@ Messages that stock Mail sends at start (all Rung 4 for the message):
 - GUESS, answered: a mailbox has its display name as `extendedDisplayName` and counts all its children in `numberOfSortedChildrenHidingGmail:`. `+[MFMailAccount accountsInitializingMailboxList]` is empty, as there are no accounts. `+[MFPersistenceManager mailDataSupportDirectoryURL]` is `MailData` under `+[EMPersistenceLayoutManager baseMailDirectoryPath]`, which is not made; the real layout may be versioned. `+[MFSearchableIndexManager_macOS searchableIndexBundleID]` is Mail's bundle identifier. `-[NSUserDefaults autosaveWindows]` reads the default of the same name.
 - Stub: `-[MFVIPSendersController vipManager]` is the one `EMVIPManager` that `EMDaemonInterface` answers too.
 - Left to the forwarder, which logs them and answers zero (an initializer: `[super init]`): `+allObjectsInArrayAreOffline:`, `isContainer`, `canBeRenamed`, `accountURLString`, `+resetConfigureDynamically`, `+cachePoliciesNeedUpdating`, and `initWithPersistence:userProfileProvider:vipManager:sourceApplicationBundleIdentifier:categorizationAnalyticsLogger:` and `interactionLogger` of `MFCategorySubsystem_macOS`.
-- Open: `-[MailInterfaceFactory initWithPersistence:categorySubsystem:]`. The class is not ours, and which of ours it inherits from is not known.
+- Open: `initWithPersistence:categorySubsystem:`, sent to a class of the app. Which of our classes should answer it is not known.
 
 ## Mailbox and library model (`src/MFMailboxLibrary.m`)
 
