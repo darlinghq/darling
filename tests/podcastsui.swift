@@ -64,6 +64,7 @@ let aliased = BaseObjectGraph(name: "alias", Dependency(aliasing: Thing.self, wi
 expect(aliased.optional(Thing.self) == nil, "an alias without its source is not registered")
 expect(aliased.satisfying(Box.self, with: Box(thing: Thing(value: 5))).inject(Thing.self).value == 5, "an alias resolves")
 struct Named: NamedDependency { typealias Name = String }
+// Only checks that the call with a name does not abort.
 expect(graph.satisfying(Named.self, with: Named()).inject(Named.self, named: "n") is Named, "a name is ignored")
 expect(MTImageStore().perform(NSSelectorFromString("sharedStore")) == nil, "an unknown message gives nothing")
 
