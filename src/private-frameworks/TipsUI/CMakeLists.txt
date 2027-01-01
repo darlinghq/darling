@@ -53,7 +53,6 @@ add_framework(TipsUI
 		Foundation
 		CoreFoundation
 		CoreGraphics
-		AVFoundation
 )
 target_compile_options(TipsUI PRIVATE -fno-objc-arc)
 set_target_properties(TipsUI PROPERTIES LINKER_LANGUAGE C)

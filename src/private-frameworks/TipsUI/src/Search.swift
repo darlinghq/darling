@@ -54,7 +54,7 @@ public class SearchResultsModel {
 	public init() {}
 }
 
-private let searchGuess: Void = noteGuess("GUESS: a search over no content completes at once")
+private let searchGuess: Void = noteGuess("GUESS: a search over no content completes on the next turn of the main queue")
 
 public class MacHelpContentModel: NSObject {
 	public var searchResultsModel = SearchResultsModel()

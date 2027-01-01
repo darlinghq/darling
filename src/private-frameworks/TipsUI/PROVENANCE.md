@@ -11,13 +11,13 @@ The names that Apple's Tips app imports from TipsUI and what those types need. `
 | `TipView.init(collection:tip:contentModel:)` | Imported; not in the SDK's `.tbd` |
 | `MacHelpContentModel.init()` | Not in the `.tbd`. Tips imports no initialiser of the class, so it can create one only through `alloc`/`init` |
 | Behaviour of `TipsCore` and `PegasusAPI` types | Darling's own frameworks |
-| There is no content: the model is loaded from the start, lookups and item lists are empty, searches complete at once | Darling has none and asks no service |
+| There is no content: the model is loaded from the start, lookups and item lists are empty, searches find nothing and complete later on the main queue | Darling has none and asks no service |
 | The texts of the message views | Own wording |
 | `updateContent` and `appActive` send `contentDidUpdate`, and `updateSearchResults` calls `searchQueryCompleted`, later on the main queue | GUESS |
 | The case of `ContentMessageType`; the raw values of `SearchLocation` (the case names); `tipsWindowDefaultHeight` is 600 | GUESS |
 | A message view shows the default message, else the description of the error, else our no-content text, with a title of our own for an error; `additionalContext` is not shown | GUESS |
 | `RemoteImageView` loads the URL its caller gives with `AsyncImage`; the default placeholder is clear | GUESS from the name |
-| `DocumentAssetViewModel`'s methods do nothing, its `player` stays nil and `RemoteVideoView` shows the no-content message | There is no content: `featuredAssetViewModel`, the only way Tips gets a view model, is always nil |
+| `DocumentAssetViewModel`'s methods do nothing, its `player` stays nil and `RemoteVideoView` shows the no-content message; its two bindings are never written | There is no content: `featuredAssetViewModel`, the only way Tips gets a view model, is always nil |
 | `onTipActionURL` and `onAttributionAction` never call their handler | No tip is shown |
 | `TipsAnalyticsHelper` keeps what is set, records and sends nothing | Deliberate |
 | `TPSImageAssetController` is a stub; unknown messages are logged and answer nil or zero | `<darling-stub-class.h>` |

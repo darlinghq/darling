@@ -20,6 +20,19 @@ private let noContentMessage = "Darling has no tips content."
 private let errorTitle = "Tips unavailable"
 private let contextNote: Void = noteGuess("GUESS: the additional context of a content message is not shown")
 
+private let errorLock = NSLock()
+private var loggedErrors: Set<String> = []
+
+// A view may make its message again at every redraw.
+private func noteError(_ error: NSError) {
+	errorLock.lock()
+	defer { errorLock.unlock() }
+	if loggedErrors.insert("\(error.domain) \(error.code)").inserted {
+		os_log("content message for an error: %{public}@ %ld", log: OSLog(subsystem: "org.darlinghq.TipsUI", category: "content"),
+			type: .error, error.domain as NSString, error.code)
+	}
+}
+
 @objc(ContentMessageViewModel)
 public class ContentMessageViewModel: NSObject {
 	let title: String
@@ -36,8 +49,7 @@ public class ContentMessageViewModel: NSObject {
 
 	public convenience init(error: NSError?, defaultMessage: String?) {
 		if let error {
-			os_log("content message for an error: %{public}@ %ld", log: OSLog(subsystem: "org.darlinghq.TipsUI", category: "content"),
-				type: .error, error.domain as NSString, error.code)
+			noteError(error)
 		}
 		self.init(title: error == nil ? noContentTitle : errorTitle,
 			message: defaultMessage ?? error?.localizedDescription ?? noContentMessage)
