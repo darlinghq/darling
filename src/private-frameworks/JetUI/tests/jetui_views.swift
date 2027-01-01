@@ -46,6 +46,15 @@ final class Tall: NSView {
     }
 }
 
+// Has the delegate method of a window, which the resize observer must leave alone.
+final class Delegating: JetTraitsViewController {
+    var changes: [Bool] = [], delegated = 0
+    override func traitCollectionDidChange(_ previous: JUTraitCollection?) {
+        changes.append(traitCollection.isSizeClassCompact)
+    }
+    @objc func windowDidResize(_ notification: NSNotification) { delegated += 1 }
+}
+
 func label(_ text: String) -> NSTextField {
     let field = NSTextField(frame: .zero)
     field.stringValue = text
@@ -263,6 +272,15 @@ func label(_ text: String) -> NSTextField {
     check("resize above 600 is quiet", resizing.changes == [true, false])
     otherWindow.setContentSize(NSSize(width: 300, height: 100))
     check("another window is quiet", resizing.changes == [true, false])
+
+    let delegatingWindow = plainWindow()
+    let delegating = Delegating(nibName: nil, bundle: nil)
+    delegating.view = NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 10))
+    delegatingWindow.contentView?.addSubview(delegating.view)
+    delegating.viewDidAppear()
+    delegatingWindow.setContentSize(NSSize(width: 1000, height: 100))
+    check("resize reported beside a delegate method", delegating.changes == [true, false])
+    check("delegate method left alone", delegating.delegated == 0)
 }
 
 MainActor.assumeIsolated { run() }
