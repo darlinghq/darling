@@ -207,29 +207,19 @@ int pfx_write_resolv_links(const char *prefix)
 
 void pfx_scrub_env(void)
 {
-	/* An unsetenv moves the vector, so after each one the search starts again. GUEST_X=v counts as X=v (the launcher passes it on
-	 * to the guest as X), so GUEST_LAUNCHD_SOCKET and GUEST_GUEST_LAUNCHD_SOCKET go too, by their full names. */
-	for (int found = 1; found;) {
-		char **env = *_NSGetEnviron();
+	/* It cannot fail: no allocation. The hits are removed by closing the gap in the vector of the process's environment in
+	 * place, in one pass, keeping the order, with the NULL moved down. The process has one thread at this point (see the header),
+	 * and getenv, setenv, unsetenv and execv afterwards see the shortened vector. GUEST_X=v counts as X=v (the launcher passes it
+	 * on to the guest as X), so GUEST_LAUNCHD_SOCKET and GUEST_GUEST_LAUNCHD_SOCKET go too. The removed strings are not freed. */
+	char **env = *_NSGetEnviron(), **out = env;
 
-		found = 0;
-		for (; env && *env; env++) {
-			const char *e = *env;
+	if (!env) return;
+	for (; *env; env++) {
+		const char *e = *env;
 
-			if (launchd_env_entry_is_scrubbed(&e)) {
-				size_t n = strcspn(*env, "=");
-				char *name = malloc(n + 1);
-
-				if (!name) return;
-				memcpy(name, *env, n);
-				name[n] = '\0';
-				unsetenv(name);
-				free(name);
-				found = 1;
-				break;
-			}
-		}
+		if (!launchd_env_entry_is_scrubbed(&e)) *out++ = *env;
 	}
+	*out = NULL;
 }
 
 /* What the child sends: fixed size, so a short read is detectable. */

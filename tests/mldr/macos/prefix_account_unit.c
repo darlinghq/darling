@@ -10,6 +10,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <dirent.h>
+#include <crt_externs.h>
 #include <errno.h>
 #include <pwd.h>
 #include <sched.h>
@@ -306,16 +307,19 @@ int main(int argc, char **argv)
 		const char *out = fresh("tmpout"), *p = fresh("tmpplant");
 		mkdirs(p);
 		assert(symlink(P("%s/victim", out), P("%s/private/etc/.passwd.00000001", p)) == 0);
-		int fd = open(P("%s/private/etc/.group.00000003", p), O_WRONLY | O_CREAT, 0600);
-		assert(fd >= 0 && write(fd, "left\n", 5) == 5);
-		close(fd);
+		for (int n = 3; n <= 4; n++) { /* the group file draws 4 when passwd had to retry, 3 when it did not */
+			int fd = open(P("%s/private/etc/.group.0000000%d", p, n), O_WRONLY | O_CREAT, 0600);
+			assert(fd >= 0 && write(fd, "left\n", 5) == 5);
+			close(fd);
+		}
 		rand_fixed = 1; rand_counter = 0;
 		CHECK(pfx_write_account_files(p, &ACCT) == 0);
 		rand_fixed = 0;
 		CHECK(!exists(P("%s/victim", out)));
 		CHECK(strstr(slurp(P("%s/private/etc/passwd", p)), "tester:*:501:20:") != NULL);
 		CHECK(strstr(slurp(P("%s/private/etc/group", p)), "\nstaff:*:20:root,tester\n") != NULL);
-		CHECK(!strcmp(slurp(P("%s/private/etc/.group.00000003", p)), "left\n")); /* the leftover is untouched */
+		CHECK(!strcmp(slurp(P("%s/private/etc/.group.00000004", p)), "left\n")); /* the leftovers are untouched */
+		CHECK(!strcmp(slurp(P("%s/private/etc/.group.00000003", p)), "left\n"));
 	}
 
 	/* two first launches at once, released together: both must end with the files and both links */
@@ -468,6 +472,29 @@ int main(int argc, char **argv)
 		}
 	}
 
+	/* a prefix with its account files but no resolv.conf links still gets the links, with no account read */
+	{
+		struct run l = { fresh("nolinks"), 0, 0, 0, 0, 0, 0 };
+		struct pfx_ops o = { rd, ho, &l };
+		assert(pfx_write_account_files(l.prefix, &ACCT) == 0);
+		CHECK(!exists(P("%s/private/etc/resolv.conf", l.prefix)));
+		CHECK(pfx_prepare(l.prefix, &o) == 42 && l.reads == 0);
+		char lnk[256];
+		CHECK(readlink(P("%s/private/etc/resolv.conf", l.prefix), lnk, sizeof lnk - 1) > 0 &&
+		      readlink(P("%s/private/var/run/resolv.conf", l.prefix), lnk, sizeof lnk - 1) > 0);
+	}
+
+	/* pfx_missing_account_file leaves no descriptor open on any of its paths: no private, no etc, partial, complete */
+	{
+		const char *none = fresh("fd_none"), *priv = fresh("fd_private"), *part = fresh("fd_partial"), *full = fresh("fd_full");
+		assert(mkdir(P("%s/private", priv), 0755) == 0);
+		assert(pfx_write_account_files(full, &ACCT) == 0);
+		mkdirs(part);
+		int before = open_fds();
+		CHECK(pfx_missing_account_file(none) && pfx_missing_account_file(priv) && pfx_missing_account_file(part) && !pfx_missing_account_file(full));
+		CHECK(open_fds() == before);
+	}
+
 	/* resolv.conf: the two links, with the targets the plan gives */
 	{
 		const char *p = fresh("resolv"), *out = fresh("rout");
@@ -525,6 +552,33 @@ int main(int argc, char **argv)
 		pfx_scrub_env();
 		CHECK(!getenv("GUEST_LAUNCHD_SOCKET") && !getenv("GUEST_GUEST_SUDO_COMMAND") && !getenv("GUEST_GUEST___LAUNCHD_FD"));
 		CHECK(getenv("LAUNCHD_SOCKET_X") && getenv("XGUEST_LAUNCHD_SOCKET") && getenv("GUEST_LAUNCHD") && getenv("KEEP_ME"));
+
+		/* the vector itself: hits next to each other, first and last, the same name twice, empty; the order is kept */
+		char **saved = *_NSGetEnviron();
+		char *adj[] = { "A=1", "LAUNCHD_SOCKET=x", "SUDO_COMMAND=y", "B=2", "GUEST___USE_SYSTEM_LAUNCHD=1", "GUEST_GUEST___LAUNCHD_FD=3", "C=3", NULL };
+		char *ends[] = { "SUDO_COMMAND=1", "X=1", "GUEST___LAUNCHD_FD=3", NULL };
+		char *twice[] = { "LAUNCHD_SOCKET=a", "Y=1", "LAUNCHD_SOCKET=b", "Y2=2", NULL };
+		char *alls[] = { "LAUNCHD_SOCKET=a", "SUDO_COMMAND=b", NULL };
+		char *none[] = { NULL };
+		char *like[] = { "P=1", "LAUNCHD_SOCKET_X=1", "SUDO_COMMAND", NULL };
+		*_NSGetEnviron() = adj; pfx_scrub_env();
+		CHECK(adj[0] && !strcmp(adj[0], "A=1") && !strcmp(adj[1], "B=2") && !strcmp(adj[2], "C=3") && !adj[3]);
+		*_NSGetEnviron() = ends; pfx_scrub_env();
+		CHECK(!strcmp(ends[0], "X=1") && !ends[1]);
+		*_NSGetEnviron() = twice; pfx_scrub_env();
+		CHECK(!strcmp(twice[0], "Y=1") && !strcmp(twice[1], "Y2=2") && !twice[2]);
+		*_NSGetEnviron() = alls; pfx_scrub_env();
+		CHECK(!alls[0]);
+		*_NSGetEnviron() = none; pfx_scrub_env();
+		CHECK(!none[0]);
+		*_NSGetEnviron() = like; pfx_scrub_env();
+		CHECK(!strcmp(like[0], "P=1") && !strcmp(like[1], "LAUNCHD_SOCKET_X=1") && !strcmp(like[2], "SUDO_COMMAND") && !like[3]);
+		/* the shortened vector still works for getenv, setenv and unsetenv of other names */
+		*_NSGetEnviron() = adj;
+		CHECK(getenv("B") && !strcmp(getenv("B"), "2") && !getenv("LAUNCHD_SOCKET"));
+		CHECK(setenv("NEWVAR", "n", 1) == 0 && getenv("NEWVAR") && !strcmp(getenv("NEWVAR"), "n") && getenv("A") && getenv("C"));
+		CHECK(unsetenv("B") == 0 && !getenv("B") && getenv("A") && getenv("C") && getenv("NEWVAR"));
+		*_NSGetEnviron() = saved;
 	}
 
 	/* the order: the account is read before the handoff, and at the handoff the files and links are there and the
