@@ -3,7 +3,8 @@
 // The voice processing I/O unit takes the sound it plays out of what the microphone records, as documented for
 // kAudioUnitSubType_VoiceProcessingIO; kAUVoiceIOProperty_BypassVoiceProcessing leaves it in. Needs a default input
 // device that hears the default output device (a virtual one will do); without one only the running of the unit is
-// tested. Arguments: sample rate, channels played. Prints PASS or FAIL lines.
+// tested. Arguments: sample rate, channels played, --real-microphone. Without the last one the run has to name a sound server of
+// its own (private_sound_input.h), or the test is skipped (77). Prints PASS or FAIL lines.
 #include <AudioToolbox/AudioToolbox.h>
 #include <CoreAudio/CoreAudio.h>
 #include <math.h>
@@ -11,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
+#include "private_sound_input.h"
 
 static double g_rate = 48000;
 static UInt32 g_channels = 1;
@@ -101,9 +103,11 @@ static double run(State *state, UInt32 bypass, int seconds)
 
 int main(int argc, char **argv)
 {
-	if (argc > 1)
+	if (!sound_input_allowed(argc, (const char *const *)argv))
+		return SOUND_INPUT_SKIP;
+	if (argc > 1 && argv[1][0] != '-')
 		g_rate = atof(argv[1]);
-	if (argc > 2)
+	if (argc > 2 && argv[2][0] != '-')
 		g_channels = atoi(argv[2]);
 
 	AudioComponentDescription description = { kAudioUnitType_Output, kAudioUnitSubType_VoiceProcessingIO, kAudioUnitManufacturer_Apple, 0, 0 };

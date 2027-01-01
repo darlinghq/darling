@@ -1,12 +1,11 @@
 // Copyright (C) 2026 Lubos Dolezel
 //
 // Scans of a document feeder, cancelling and closing during a scan and restarting the device browser, through
-// ImageCaptureCore and Carbon's ICA API. Needs SANE's "test" backend (SANE_CONFIG_DIR with a dll.conf naming only
-// "test"), set up as the argument says:
+// ImageCaptureCore and Carbon's ICA API. Needs SANE's "test" backend (sane_test_backend.h), set up as the argument says:
 //
-// imagecapture_scan_sessions feeder   the backend's defaults: its feeder has ten sheets
-// imagecapture_scan_sessions empty    test.conf has read-status-code "SANE_STATUS_NO_DOCS"
-// imagecapture_scan_sessions cancel   test.conf has read-delay true and read-delay-duration 200000
+// imagecapture_scan_sessions feeder   the backend's defaults (tests/src/sane): its feeder has ten sheets. Without an argument too
+// imagecapture_scan_sessions empty    test.conf has read-status-code "SANE_STATUS_NO_DOCS" (tests/src/sane-empty)
+// imagecapture_scan_sessions cancel   test.conf has read-delay true and read-delay-duration 200000 (tests/src/sane-slow)
 //
 // CFLAGS: -framework Foundation -framework Carbon -framework ImageCaptureCore
 
@@ -16,6 +15,7 @@
 #include <ImageCapture/ImageCapture.h>
 #include <stdio.h>
 #include <string.h>
+#include "sane_test_backend.h"
 
 static int failures;
 
@@ -203,7 +203,14 @@ static ICAError icaStart(ICAScannerSessionID session)
 
 int main(int argc, char **argv)
 {
-    const char *what = argc > 1 ? argv[1] : "";
+    int guard = sane_test_config_guard(&argc, argv);
+    if (!guard) {
+        guard = sane_test_device_guard();
+    }
+    if (guard) {
+        return guard;
+    }
+    const char *what = argc > 1 ? argv[1] : "feeder";
     @autoreleasepool {
         ICARegisterForEventNotificationPB registration = { { 0 } };
         registration.notificationProc = notified;
@@ -218,7 +225,7 @@ int main(int argc, char **argv)
         NSArray *devices = [dictionary objectForKey:(NSString *)kICADevicesArrayKey];
         if (![devices count]) {
             printf("no scanner: skipped\n");
-            return failures != 0;
+            return failures ? 1 : SANE_TEST_SKIP;
         }
         UInt32 object = [[[devices objectAtIndex:0] objectForKey:(NSString *)kICAObjectKey] unsignedIntValue];
 
