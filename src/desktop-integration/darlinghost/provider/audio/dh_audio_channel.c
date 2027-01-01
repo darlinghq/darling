@@ -22,7 +22,8 @@ enum { ST_NONE, ST_WAIT, ST_QUEUED, ST_DONE, START_CAP = 64 }; // a device chann
 static _Atomic uint32_t cached_period; // the last device period seen, so that an open sizes its ring without asking CoreAudio (which takes 1 to 140 ms)
 struct au {
 	dh_chan *ch;
-	dh_region reg;
+	dh_region reg, reg2;               // reg: the ring, the only object the guest may write; reg2: tail, clock and scratch, which the guest gets as a read-only entry only
+	int made2;
 	mach_port_t bell;                  // the guest's space doorbell, one send right
 	_Atomic(dh_aeng *) e;              // set once the engine exists; a space callback that comes earlier only rings
 	pthread_mutex_t pub;               // one writer of the clock page: the engine's worker, the control queue
@@ -66,6 +67,15 @@ static uint32_t ring_size(uint32_t requested, uint32_t period)
 	return need > requested ? need : requested;
 }
 
+// STAND-IN until H1 part 1 has it (same name and meaning, drop this block then): a port from a guest is a plain port, not a kernel object (memory entry, semaphore,
+// host, clock): a send to one of those kills the sender with EXC_GUARD. Checked once, when the kind takes the port over.
+static int dh_bell_target_ok(mach_port_t p)
+{
+	natural_t k = 0; mach_vm_address_t a = 0;
+	if (!MACH_PORT_VALID(p)) return 0;
+	return mach_port_kobject(mach_task_self(), p, &k, &a) != KERN_SUCCESS || !k || k == IPC_OTYPE_UNKNOWN;
+}
+
 static int32_t au_open(dh_chan *ch, const dh_req *q, dh_rsp *r, void **state)
 {
 	const __typeof__(((dha_open *)0)->body) *b = q->body;
@@ -74,6 +84,7 @@ static int32_t au_open(dh_chan *ch, const dh_req *q, dh_rsp *r, void **state)
 	int32_t st;
 	if ((x & ~(uint32_t)(DHA_X_SILENT_DEVICE | DHA_X_SLOW_START | DHA_X_FAIL_START)) || ((silent || testonly) && (!(q->conn_flags & DH_TEST) || !(q->provider_mode & DH_MODE_TEST)))) return DH_E_INVAL;
 	if ((st = dh_aeng_check(&d0))) return st;
+	if (!dh_bell_target_ok(q->ports[0])) return DH_E_INVAL; // the core destroys the ports of a refused request: not released here
 	off = !silent && ((q->conn_flags & DH_OFFSCREEN) || (q->provider_mode & DH_MODE_OFFSCREEN));
 	uint32_t pending = !off || testonly; // a device channel, or a test one: the engine comes with dha_start
 	d = d0; d.ring_frames = ring_size(d0.ring_frames, off ? 0 : atomic_load(&cached_period));
@@ -85,12 +96,16 @@ static int32_t au_open(dh_chan *ch, const dh_req *q, dh_rsp *r, void **state)
 	dh_aeng *e = NULL;
 	if (!s) return DH_E_LIMIT;
 	pthread_mutex_init(&s->pub, 0); pthread_mutex_init(&s->lk, 0);
-	if ((st = dh_region_create(&s->reg, (uint64_t)rw + ro)) || (st = dh_region_sub_readonly(&s->reg, rw, ro, &ent))) goto fail;
-	uint8_t *base = s->reg.addr;
-	s->bell = q->ports[0]; s->page = (dha_clock_page *)(base + rw + DHA_CLOCK_OFF);
-	if (off) { s->scratch = (float *)(base + rw + DHA_SCRATCH_OFF); s->scratch_frames = DHA_SCRATCH_BYTES / (d.channels * 4); }
+	// Two memory objects: the cache mode belongs to the whole object, so a guest that may write one page of the ring can change it for all of it. What the provider
+	// copies, zeroes or hands to CoreAudio (the clock page and the scratch area) and the tail word lie in an object the guest has no writable entry of.
+	if ((st = dh_region_create(&s->reg, rw)) || (st = dh_region_create(&s->reg2, ro))) goto fail;
+	s->made2 = 1;
+	if ((st = dh_region_sub_readonly(&s->reg2, 0, ro, &ent))) goto fail;
+	uint8_t *base = s->reg.addr, *base2 = s->reg2.addr;
+	s->bell = q->ports[0]; s->page = (dha_clock_page *)(base2 + DHA_CLOCK_OFF);
+	if (off) { s->scratch = (float *)(base2 + DHA_SCRATCH_OFF); s->scratch_frames = DHA_SCRATCH_BYTES / (d.channels * 4); }
 	s->cfg = (dh_aeng_cfg){ .sink = off ? DH_AENG_OFFSCREEN : DH_AENG_DEVICE, .flags = silent ? DH_AENG_MUTE : 0, .head = (const uint32_t *)(base + DHA_HEAD_OFF),
-		.tail = (uint32_t *)(base + rw + DHA_TAIL_OFF), .data = base + DHA_DATA_OFF, .data_bytes = (uint64_t)ring * fb, .space = off ? NULL : space, .ctx = s,
+		.tail = (uint32_t *)(base2 + DHA_TAIL_OFF), .data = base + DHA_DATA_OFF, .data_bytes = (uint64_t)ring * fb, .space = off ? NULL : space, .ctx = s,
 		.block_frames = d0.ring_frames / 2 ? d0.ring_frames / 2 : 1 };
 	s->d = d; s->ring = ring; s->block = s->cfg.block_frames; s->xflags = x;
 	if (!pending) { if ((st = dh_aeng_create(&s->d, &s->cfg, &e))) goto fail; atomic_store_explicit(&s->e, e, memory_order_release); publish(s); }
@@ -104,7 +119,7 @@ static int32_t au_open(dh_chan *ch, const dh_req *q, dh_rsp *r, void **state)
 	return DH_OK;
 fail:
 	if (ent != MACH_PORT_NULL) mach_port_deallocate(mach_task_self(), ent);
-	dh_region_destroy(&s->reg); pthread_mutex_destroy(&s->pub); pthread_mutex_destroy(&s->lk); free(s);
+	dh_region_destroy(&s->reg); if (s->made2) dh_region_destroy(&s->reg2); pthread_mutex_destroy(&s->pub); pthread_mutex_destroy(&s->lk); free(s);
 	return st;
 }
 
@@ -190,6 +205,7 @@ static void au_done(void *ctx)
 	dh_chan *ch = s->ch;
 	mach_port_deallocate(mach_task_self(), s->bell);
 	dh_region_destroy(&s->reg);
+	dh_region_destroy(&s->reg2);
 	pthread_mutex_destroy(&s->pub); pthread_mutex_destroy(&s->lk);
 	free(s);
 	atomic_fetch_add(&n_done, 1);
