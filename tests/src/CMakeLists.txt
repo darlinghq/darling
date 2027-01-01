@@ -3129,6 +3129,7 @@ darling_guest_test(pdfkit_links DISPLAY LIBRARIES PDFKit CoreGraphics AppKit)
 darling_guest_test(pdfkit_appearances LIBRARIES PDFKit CoreGraphics AppKit)
 darling_guest_test(pdfkit_annotation_editing DISPLAY LIBRARIES PDFKit CoreGraphics AppKit)
 darling_guest_test(pdfkit_page_thumbnail LIBRARIES PDFKit AppKit)
+darling_guest_test(pdfkit_save LIBRARIES PDFKit CoreGraphics AppKit)
 # Accounts: a request for accounts gets an answer
 darling_guest_test(accounts_store_completion ARCHS x86_64 i386 arm64 LIBRARIES Accounts)
 # Classes and constants that the tests look up with dlopen
