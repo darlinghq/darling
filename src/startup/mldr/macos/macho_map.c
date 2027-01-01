@@ -52,7 +52,7 @@ struct seg64 {
 	uint64_t vmaddr, vmsize, fileoff, filesize; uint32_t maxprot, initprot, nsects, flags;
 };
 
-#define HDR_BUF 4096
+#define HDR_BUF 65536 /* applications with 18 KB of load commands exist */
 _Static_assert(MLDR_FAT_MAX_HEADER <= HDR_BUF, "the largest fat table fits the header buffer");
 #define MAX_RANGES 64
 

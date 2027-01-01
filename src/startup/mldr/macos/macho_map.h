@@ -31,7 +31,7 @@ void macho_say(const char *msg);
 void macho_die(const char *msg) __attribute__((noreturn));
 
 #define MACHO_MAX_SEGS 16
-#define MACHO_MAX_DEPS 8
+#define MACHO_MAX_DEPS 256 /* applications that name 140 libraries exist */
 #define MACHO_NAME_MAX 128
 #define SG_READ_ONLY 0x10u /* segment flag: read-only once binding is done */
 

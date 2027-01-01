@@ -247,8 +247,16 @@ def main():
         end = max(s[1] + s[2] for s in segs(d)) + 0x10000
         add_cmds(d, b"".join(struct.pack("<II16sQQQQIIII", LC_SEGMENT_64, 72, b"__X%d" % i, end + 0x4000 * i, 0x4000, 0, 0, 3, 3, 0, 0)
                              for i in range(14)), 14)
-    elif kind == "max_deps":  # 8 more dependencies: 10 in total
-        add_cmds(d, b"".join(dylib_cmd(b"@x%d" % i) for i in range(8)), 8)
+    elif kind in ("deps_edge", "max_deps"):  # as many dependencies as MACHO_MAX_DEPS allows, and one more
+        have, off = 0, 32
+        for _ in range(struct.unpack_from("<I", d, 16)[0]):
+            cmd, size = struct.unpack_from("<II", d, off)
+            have, off = have + (cmd == LC_LOAD_DYLIB), off + size
+        more = 256 + (kind == "max_deps") - have
+        add_cmds(d, b"".join(dylib_cmd(b"@x%d" % i) for i in range(more)), more)
+    elif kind in ("cmds_edge", "max_cmds"):  # load commands that just fill the header buffer (HDR_BUF), and 8 bytes more
+        room = 65536 + 8 * (kind == "max_cmds") - 32 - struct.unpack_from("<I", d, 20)[0]
+        add_cmds(d, struct.pack("<II", UNKNOWN_LC, room) + b"\0" * (room - 8), 1)
     elif kind == "dylib_name_long":
         add_cmds(d, dylib_cmd(b"A" * 200), 1)
     elif kind == "zerofill_first":  # __PAGEZERO becomes a zerofill segment at file offset 0, before __TEXT

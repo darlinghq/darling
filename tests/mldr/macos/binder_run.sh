@@ -31,7 +31,9 @@ run_binder() {
 		clang -arch arm64 -O1 -fno-stack-protector -ffreestanding -nostdlib -Wl,-e,_start -Wl,-headerpad,0x1000 \
 			-Wl,-no_fixup_chains -Wl,-bind_at_load -L"$d/stub" -lSystem -L"$d" -lsys "$HERE/binder_$g.c" -o "$d/$g"
 	done
-	codesign -s - -f "$d/libsys.dylib" "$d/guest" "$d/synth" 2> /dev/null
+	# the same guest with room for a full header buffer of load commands
+	clang -arch arm64 -O1 -fno-stack-protector -ffreestanding -nostdlib -Wl,-e,_start -Wl,-headerpad,0x11000 -Wl,-no_fixup_chains -Wl,-bind_at_load -L"$d/stub" -lSystem -L"$d" -lsys "$HERE/binder_guest.c" -o "$d/roomy" # arch-lint: guest
+	codesign -s - -f "$d/libsys.dylib" "$d/guest" "$d/synth" "$d/roomy" 2> /dev/null
 	if otool -L "$d/guest" "$d/libsys.dylib" | grep -q '/usr/lib'; then echo "FAIL: test images link a system dylib"; exit 5; fi
 	otool -l "$d/libsys.dylib" | grep -q 'vmaddr 0x0000000000000000' || { echo "FAIL: dylib is not linked at 0, slide untested"; exit 5; }
 	echo "  ok: test images built, no system dylib dependency, dylib linked at 0 (slid by the mapper)"
@@ -79,6 +81,12 @@ run_binder() {
 	expect_ok "external symbols ending exactly at the symbol count" "hello via binder" "$d/guest" "$d/mut_sym_exact"
 	mut unixthread "$d/guest" unixthread
 	expect_ok "LC_UNIXTHREAD entry is slid" "hello via binder" "$d/mut_unixthread" "$d/libsys.dylib"
+	mut deps_edge "$d/roomy" deps_edge; mut cmds_edge "$d/roomy" cmds_edge
+	expect_ok "the largest number of dylib dependencies" "hello via binder" "$d/mut_deps_edge" "$d/libsys.dylib"
+	expect_ok "load commands that fill the header buffer" "hello via binder" "$d/mut_cmds_edge" "$d/libsys.dylib"
+	mut max_deps "$d/roomy" max_deps; mut max_cmds "$d/roomy" max_cmds
+	expect_bad "max_deps" "too many dylib dependencies" "$d/mut_max_deps" "$d/libsys.dylib"
+	expect_bad "max_cmds" "load commands exceed header buffer" "$d/mut_max_cmds" "$d/libsys.dylib"
 	echo "== negative: crafted executables (binds)"
 	local spec kind want
 	for spec in "bad_opcode:bind bad opcode" "ordinal_range:bind dylib ordinal out of range" \
@@ -95,7 +103,7 @@ run_binder() {
 		"bind_unaligned:bind target not 8-byte aligned" "bind_end:bind target outside segment" "bind_past:bind target outside segment" \
 		"bind_huge_n:bind target outside segment" "bind_run_wrap:bind run overflows" "bind_stride_wrap:bind stride overflows" \
 		"bind_post_wrap:bind stride overflows" "uleb_long:bind uleb128 overflow" "uleb_bit1:bind uleb128 overflow" "bind_vmsize4:bind target outside segment" "sleb_overflow:bind sleb128 overflow" \
-		"max_segs:too many segments in one image" "max_deps:too many dylib dependencies" "dylib_name_long:dylib name too long" \
+		"max_segs:too many segments in one image" "dylib_name_long:dylib name too long" \
 		"info_short:short LC_DYLD_INFO" "symtab_short:short LC_SYMTAB" "dysymtab_short:short LC_DYSYMTAB" "main_short:short LC_MAIN"; do
 		kind="${spec%%:*}"; want="${spec#*:}"
 		python3 -I "$HERE/binder_mutate.py" "$kind" "$d/guest" "$d/mut_$kind"

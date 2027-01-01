@@ -32,6 +32,7 @@ CHECKS = [
     ("binder.c", 'die_kind("bind", "sleb128 overflow")', "sleb_overflow"),
     ("macho_map.c", 'macho_die("too many segments in one image")', "max_segs"),
     ("macho_map.c", 'macho_die("too many dylib dependencies")', "max_deps"),
+    ("macho_map.c", 'macho_die("load commands exceed header buffer")', "max_cmds"),
     ("macho_map.c", 'macho_die("dylib name too long")', "dylib_name_long"),
     ("macho_map.c", 'macho_die("short LC_DYLD_INFO")', "info_short"),
     ("macho_map.c", 'macho_die("short LC_SYMTAB")', "symtab_short"),
@@ -59,6 +60,8 @@ CHECKS = [
 ]
 # (file, exact text, replacement): behaviour changes that must break some test
 BEHAVIOUR = [
+    ("macho_map.c", "img->ndeps == MACHO_MAX_DEPS", "img->ndeps == MACHO_MAX_DEPS - 1"),
+    ("macho_map.c", "mh.sizeofcmds > (uint64_t)got - hsize", "mh.sizeofcmds >= (uint64_t)got - hsize"),
     ("binder.c", "rd_n(img, where, 8) + img->slide", "rd_n(img, where, 8)"),
     ("binder.c", "wr_n(img, where, v, psize(img));", "wr_n(img, where, rd_n(img, where, psize(img)), psize(img));"),
     ("binder.c", "v += (uint64_t)addend;", ""),
