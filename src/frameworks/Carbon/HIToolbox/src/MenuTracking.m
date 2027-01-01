@@ -396,6 +396,9 @@ static CGFloat menuPadding(void)
 	return _HIClassicScreenOn() ? 1 : kMenuPadding;
 }
 
+// The style of the item title that is measured or drawn (SetItemStyle); everything else of a menu is plain
+static UInt8 g_textFace;
+
 static CTFontRef menuFont(void)
 {
 	static CTFontRef font, classicFont;
@@ -412,16 +415,28 @@ static CTFontRef menuFont(void)
 	return *slot;
 }
 
+// The menu font in the bold or italic of the item; the plain one when the family has no such face.
+// GUESS: outline, shadow, condense and extend are drawn on the classic screen only.
+static CTFontRef createStyledMenuFont(void)
+{
+	CTFontSymbolicTraits traits = ((g_textFace & bold) ? kCTFontBoldTrait : 0) | ((g_textFace & italic) ? kCTFontItalicTrait : 0);
+	CTFontRef styled = traits ? CTFontCreateCopyWithSymbolicTraits(menuFont(), 0, NULL, traits, traits) : NULL;
+
+	return styled ? styled : (CTFontRef) CFRetain(menuFont());
+}
+
 static CTLineRef createLine(CFStringRef text, CGColorRef color)
 {
 	CFTypeRef keys[2] = { kCTFontAttributeName, kCTForegroundColorAttributeName };
-	CFTypeRef values[2] = { menuFont(), color };
+	CTFontRef font = createStyledMenuFont();
+	CFTypeRef values[2] = { font, color };
 	CFDictionaryRef attributes = CFDictionaryCreate(NULL, keys, values, color ? 2 : 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
 	CFAttributedStringRef string = CFAttributedStringCreate(NULL, text, attributes);
 	CTLineRef line = CTLineCreateWithAttributedString(string);
 
 	CFRelease(string);
 	CFRelease(attributes);
+	CFRelease(font);
 	return line;
 }
 
@@ -500,7 +515,7 @@ static CGFloat textWidth(CFStringRef text)
 	CGFloat width = 0;
 
 	// the classic screen's menus are in the system font of the classic Mac OS, a bitmap font
-	if (_HIClassicScreenOn() && _HIClassicTextWidth(text, &classicWidth))
+	if (_HIClassicScreenOn() && _HIClassicTextWidth(text, g_textFace, &classicWidth))
 		return classicWidth;
 
 	CFIndex at = 0;
@@ -554,7 +569,7 @@ static void drawLogo(CGContextRef ctx, CGFloat x, CGFloat baseline)
 // with the origin at the top-left
 static void drawTextColor(CGContextRef ctx, CFStringRef text, CGFloat x, CGFloat midY, CGColorRef color, bool rightAligned)
 {
-	if (_HIClassicScreenOn() && _HIClassicTextDraw(ctx, text, x, midY, color, rightAligned))
+	if (_HIClassicScreenOn() && _HIClassicTextDraw(ctx, text, g_textFace, x, midY, color, rightAligned))
 		return;
 
 	CGFloat pen = rightAligned ? x - textWidth(text) : x;
@@ -585,6 +600,11 @@ static void drawTextColor(CGContextRef ctx, CFStringRef text, CGFloat x, CGFloat
 		CGContextSetTextMatrix(ctx, CGAffineTransformMakeScale(1, -1));
 		CGContextSetTextPosition(ctx, pen, midY + (ascent - descent) / 2);
 		CTLineDraw(line, ctx);
+		if (g_textFace & underline)
+		{
+			CGContextSetFillColorWithColor(ctx, color);
+			CGContextFillRect(ctx, CGRectMake(pen, floor(midY + (ascent - descent) / 2) + 1, width, 1));
+		}
 		CGContextRestoreGState(ctx);
 		CFRelease(line);
 		CFRelease(part);
@@ -921,7 +941,9 @@ static void computeLayout(MenuRef menu, struct MenuLayout* layout)
 		else
 		{
 			item->height = itemHeightWithIcon(&info);
+			g_textFace = info.style;
 			CGFloat w = textWidth(info.title) + info.indent * 12 + itemIconAdvance(&info);
+			g_textFace = 0;
 
 			if (info.submenu)
 				anySubmenu = true;
@@ -1084,7 +1106,9 @@ static void drawClassicMenu(struct MenuWindow* win, MenuRef menu, const struct M
 		}
 		CGContextSetRGBFillColor(ctx, textInk.red, textInk.green, textInk.blue, 1);
 		drawItemIcon(ctx, itemIcon(&info), 14 + info.indent * 12, mid, disabled || (info.attributes & kMenuItemAttrIconDisabled));
+		g_textFace = info.style;
 		drawInkText(ctx, info.title, 14 + info.indent * 12 + itemIconAdvance(&info), mid, textInk, 1, false);
+		g_textFace = 0;
 
 		CFStringRef key = copyKeyEquivalentText(&info);
 
@@ -1167,7 +1191,9 @@ static void drawMenu(struct MenuWindow* win, MenuRef menu, const struct MenuLayo
 		}
 		CGContextSetGrayFillColor(ctx, gray, alpha);
 		drawItemIcon(ctx, itemIcon(&info), kMarkColumn + info.indent * 12, mid, disabled || (info.attributes & kMenuItemAttrIconDisabled));
+		g_textFace = info.style;
 		drawText(ctx, info.title, kMarkColumn + info.indent * 12 + itemIconAdvance(&info), mid, gray, alpha, false);
+		g_textFace = 0;
 		CFStringRef key = copyKeyEquivalentText(&info);
 
 		if (key)
