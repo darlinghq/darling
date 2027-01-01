@@ -143,4 +143,43 @@ perl -e 'alarm 25; exec @ARGV' "$SB/fex_canary_zone" --libsystem "$X86/lib/libSy
 { [ "$rc" = 12 ] && grep -qE '^fex_host: guest thread slot 8 = 0x[1-9a-f][0-9a-f]*$' "$SB/m_zone.err"; } || { echo "FAIL: mutation zone_on_guest_thread left slot 8 at 0 (rc=$rc): $(cat "$SB/m_zone.err")"; exit 6; }
 echo "  ok: mutation 'zone_on_guest_thread' wrote slot 8: $(grep -F 'slot 8' "$SB/m_zone.err")"
 
+# 7. The canary build spoils both commpage times before the guest runs: only the refresh at a syscall can repair them.
+# The refresh is in HandleSyscall before it branches on the guest's mode, so the x86_64 guest covers both.
+printf '%s\n' '#include <mach/mach_time.h>' '#include <stdio.h>' \
+	'int main(void) { mach_timebase_info_data_t b; mach_timebase_info(&b);' \
+	'printf("%d\n", (mach_continuous_time() - mach_absolute_time()) * b.numer / b.denom >= 2000000); return 0; }' >"$SB/asleep.c"
+cc -o "$SB/asleep" "$SB/asleep.c"
+slept="$("$SB/asleep")"
+times_row() { # HOST: runs the guest's times mode, its status in $rc
+	rc=0
+	perl -e 'alarm 25; exec @ARGV' "$1" --libsystem "$X86/lib/libSystem.B.dylib" "$X86/g/commpage" times >"$SB/times.out" 2>"$SB/times.err" || rc=$?
+	grep -qxF 'fex_host: canary build: spoiled the commpage times' "$SB/times.err" || { echo "FAIL: canary row: not the canary build (rc=$rc): $(cat "$SB/times.err")"; exit 6; }
+}
+times_row "$SB/fex_host_canary"
+want=71; [ "$slept" = 0 ] || want=12
+[ "$rc" = "$want" ] || { echo "FAIL: canary build: spoiled times not repaired (rc=$rc, want $want): $(cat "$SB/times.err")"; exit 4; }
+echo "  ok: canary build ran: the refresh repaired the spoiled boot time"
+if [ "$slept" = 0 ]; then
+	echo "  NOT RUN: canary build: continuous time, this host has not slept since it booted"
+else
+	echo "  ok: canary build ran: the refresh repaired the spoiled continuous time"
+fi
+REFRESH='if (g_comm_rw) guest_commpage_refresh(g_comm_rw, \&g_clock);'
+times_mutation() { # NAME REPLACEMENT WANT_RC
+	sed "s|${REFRESH/\\/}|$2|" "$FEX_DIR/fex_host.cpp" >"$SB/fex_host_$1.cpp"
+	! cmp -s "$FEX_DIR/fex_host.cpp" "$SB/fex_host_$1.cpp" || { echo "FAIL: mutation $1 changed nothing"; exit 6; }
+	link_canary "$B" "$SB/fex_canary_$1" "$SB/fex_host_$1.cpp"
+	times_row "$SB/fex_canary_$1"
+	[ "$rc" = "$3" ] || { echo "FAIL: mutation $1 passed the canary row (rc=$rc, want $3)"; exit 6; }
+	echo "  ok: mutation '$1' failed the canary row (rc=$rc)"
+}
+KEEP="{ guest_commpage_refresh(g_comm_rw, \\&g_clock); memset(g_comm_rw +"
+times_mutation no_refresh '' 54
+times_mutation refresh_without_boot_time "if (g_comm_rw) $KEEP 0xc8, 0, 8); }" 54
+if [ "$slept" = 0 ]; then
+	echo "  NOT RUN: mutation 'refresh_without_continuous_time', this host has not slept since it booted"
+else
+	times_mutation refresh_without_continuous_time "if (g_comm_rw) $KEEP 0xc0, 0, 8); }" 71
+fi
+
 echo "fex_sandbox OK"

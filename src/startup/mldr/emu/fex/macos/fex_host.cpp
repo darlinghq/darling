@@ -2106,6 +2106,11 @@ void publish_commpage() {
   guest_commpage_put_clock(g_win + g_sys.slot, &g_clock);
   if (!(g_comm_rw = guest_commpage_alias(g_win + g_sys.slot, g_sys.slot_len))) die("cannot alias the commpage");
   if (!guest_commpage_first_times(g_comm_rw, &g_clock)) die("cannot read the host clocks for the commpage");
+#ifdef FEX_SANDBOX_CANARY_TEST
+  // Continuous minus absolute time and boot time: only a refresh can give the guest right ones now (fex_sandbox.sh).
+  memset(g_comm_rw + 0xc0, 0, 16);
+  fputs("fex_host: canary build: spoiled the commpage times\n", stderr);
+#endif
   if (gmem_protect(reinterpret_cast<uint64_t>(g_win) + g_sys.slot, g_sys.slot_len, GMEM_PROT_READ) < 0) die("protect the commpage failed");
 }
 

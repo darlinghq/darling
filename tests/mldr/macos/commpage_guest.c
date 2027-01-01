@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* x86_64 and i386 guest for the commpage and its slot: commpage read NCPUS | above | store | slot | clock, and on
- * x86_64 near | large | past. Exit 12 is success, any other number is the first check that failed; above, store and near must
+ * x86_64 near | large | past | times. Exit 12 is success, any other number is the first check that failed; above, store and near must
  * end in the harness's fault (70). */
 extern void *mmap(void *addr, unsigned long len, int prot, int flags, int fd, long long off);
 extern int munmap(void *addr, unsigned long len);
@@ -130,6 +130,9 @@ static void clock_rows(void)
 	unsigned tv[4] = { 7, 7, 7, 7 };
 	int tz[2] = { 7, 7 };
 	CHECK(57, tod(tv, tz, &before) == 0 && tv[0] != 7 && tz[0] != 7 && before >= last);
+	/* the host was asleep no longer than it is up; tv_sec fits 32 bits until 2106 */
+	const u64 now = (u64)tv[0] * 1000000 + tv[sizeof(long) / 4];
+	CHECK(68, WORD64(0xc0) <= (now - WORD64(0xc8) + 1000000) * 1000);
 }
 
 static void slot(void)
@@ -194,6 +197,9 @@ int main(int argc, char **argv)
 	} else if (argv[1][0] == 's' && argv[1][1] == 't') {
 		COMM[0] = 1;
 		exit(3);
+	} else if (argv[1][0] == 't') { /* fex_sandbox.sh: the start values are spoiled, a syscall must repair them */
+		CHECK(54, tod(0, 0, 0) == 0 && WORD64(0xc8) > 1000000000ull * 1000000);
+		exit(WORD64(0xc0) >= 1000000 ? 12 : 71); /* 71 is right only on a host that never slept */
 	} else if (argv[1][0] == 'c') {
 		clock_rows();
 	} else {
