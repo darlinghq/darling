@@ -33,4 +33,30 @@ for fmt in 420v BGRA; do
 		run "$T/e2e" "$fmt" "${args[@]}" || fail "$ARCH $fmt $group: failed"
 	done
 done
-echo "v2 e2e $ARCH OK"
+
+# The same decode in the shipped dh-provider, started by dh-run as a user starts it: the guest has machsrv as its bootstrap port and an
+# empty allowlist, and so has the provider, so a host service that VideoToolbox looks up shows up here as a failure. The guest reads
+# clips that were dumped outside dh-run, since AVFoundation would need those services too.
+"$DH/tools/build_host.sh" "$ARCH" "$T/ship" >"$T/ship.log" 2>&1 || { cat "$T/ship.log"; fail "$ARCH: the shipped provider does not build"; }
+"$DH/tools/build_client.sh" host "$ARCH" "$T/hostlib" >"$T/lib.log" 2>&1 || { cat "$T/lib.log"; fail "$ARCH: the host client library does not build"; }
+clang "${f[@]%-DVDEC_E2E}" -DDH_HOST_SIDE -I"$DH/include" "$HERE/vdec_shipped_test.m" "$T/hostlib/libdarlinghost_host.a" "$VDEC_SRC"/vdec_{engine,deliver,fmt}.m \
+    "$VDEC_SRC"/vdec_{rings,avcc}.c -framework AVFoundation -framework CoreMedia -framework CoreVideo -framework VideoToolbox -framework Foundation -o "$T/shipped"
+for c in a c; do run "$T/shipped" dump "$CLIPS/$c.mov" "$T/$c.dump"; done
+shipped=ok
+for spec in "420v a c a" "BGRA a a a"; do
+	set -- $spec
+	fmt=$1
+	shift
+	args=()
+	for c in "$@"; do args+=("$T/$c.dump" "$T/$c.$fmt.ref"); done
+	run perl -e 'alarm 600; exec @ARGV' "$T/ship/dh-run" --provider "$T/ship/dh-provider" -- "$T/shipped" "$fmt" "${args[@]}" || { shipped="failed ($fmt $*)"; break; }
+done
+# Whether the shipped provider can decode is a question of which host services machsrv may hand out, and that is not this script's to
+# widen: a failure is printed, and fatal only with E2E_SHIPPED=1.
+if [ "$shipped" != ok ]; then
+	[ "${E2E_SHIPPED:-}" != 1 ] || fail "$ARCH: the decode in the shipped provider $shipped"
+	echo "v2 e2e $ARCH: the decode in the shipped provider $shipped (not fatal: E2E_SHIPPED=1 makes it so)"
+else
+	echo "v2 e2e $ARCH: the decode in the shipped provider OK"
+fi
+echo "v2 e2e $ARCH: in-process decode OK"

@@ -1,13 +1,12 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* The guest of the end-to-end test: a small client over the helpers a guest library uses (dh_ring.h, dh_bell.h, dh_client_region) that
  * talks to vdec_ctl.m, vdec_rings.c, the engine and VideoToolbox, either behind the real channel core in this process (vdec_core_test.m
- * built with -DVDEC_E2E) or in the shipped dh-provider (vdec_shipped_test.m). The includer defines CHECK, g_argc, g_argv and the three
- * calls e2e_create, e2e_start and e2e_destroy, and e2e_closed, which waits for the channel to be gone.
+ * built with -DVDEC_E2E) or in the shipped dh-provider (vdec_shipped_test.m). The includer defines CHECK, g_argc, g_argv, e2e_load (a
+ * clip's samples, avcC and size), e2e_create, e2e_start and e2e_destroy, and e2e_closed, which waits for the channel to be gone.
  * Usage: 420v|BGRA CLIP REF [CLIP REF]...   REF: the lines of `vref reader` without the token. Clips are sent back to
  * back, with a FORMAT record between them. Every frame is copied out of the read-only slot, the slot released, and the copy's hash
  * compared with the reference by pts. Small ring, few slots: the ring fills, wraps and the slots run out, and the test counts each. */
 #import <AVFoundation/AVFoundation.h>
-#include "clip_samples.h"
 #include "dh_bell.h"
 #include "dh_client_region.h"
 #include "dh_ring.h"
@@ -117,10 +116,12 @@ static void e2e_run(void)
 	NSMutableArray *smp = [NSMutableArray array], *avcc = [NSMutableArray array], *want = [NSMutableArray array];
 	uint32_t w = 0, h = 0, total = 0;
 	for (int i = 2; i + 1 < g_argc; i += 2) {
-		AVURLAsset *a = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:@(g_argv[i])] options:nil];
-		CGSize sz = clip_track(a).naturalSize;
-		w = MAX(w, (uint32_t)sz.width), h = MAX(h, (uint32_t)sz.height);
-		[smp addObject:clip_samples(a)], [avcc addObject:clip_avcc(a)];
+		NSArray *cs;
+		NSData *ac;
+		uint32_t cw, ch;
+		e2e_load(g_argv[i], &cs, &ac, &cw, &ch);
+		w = MAX(w, cw), h = MAX(h, ch);
+		[smp addObject:cs], [avcc addObject:ac];
 		NSMutableDictionary *m = [NSMutableDictionary dictionary]; /* pts -> the reference line */
 		NSString *txt = [NSString stringWithContentsOfFile:@(g_argv[i + 1]) encoding:NSUTF8StringEncoding error:NULL];
 		for (NSString *l in [txt componentsSeparatedByString:@"\n"])

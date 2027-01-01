@@ -9,6 +9,7 @@
 #include <stdatomic.h>
 #include <stdio.h>
 
+#include "clip_samples.h"
 #include "dh_channel_core.h"
 #include "vdec_ctl.h"
 #include "vdec_proto.h"
@@ -148,6 +149,13 @@ static void stats(int *chans)
 
 #ifdef VDEC_E2E
 static mach_port_t g_rr;
+static void e2e_load(const char *path, NSArray **smp, NSData **avcc, uint32_t *w, uint32_t *h)
+{
+	AVURLAsset *a = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:@(path)] options:nil];
+	CGSize sz = clip_track(a).naturalSize;
+	*w = (uint32_t)sz.width, *h = (uint32_t)sz.height;
+	*smp = clip_samples(a), *avcc = clip_avcc(a);
+}
 static int32_t e2e_create(const dh_vdec_desc *d, mach_port_t sp, mach_port_t ds, dh_msg_vdec_create_reply *r)
 {
 	g_rr = rx_new(0);
