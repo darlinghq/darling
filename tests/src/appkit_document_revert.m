@@ -52,11 +52,16 @@ static id standInAlloc(id self, SEL _cmd)
 }
 - (void)bringBack:(NSString *)earlier;
 - (void)revertFrom:(NSString *)path;
+- (void)planRevert:(NSString *)path;
 @end
 
 @implementation RVDocument
 - (void)bringBack:(NSString *)earlier { text = [earlier copy]; }
 // An undo action that registers its inverse and then reverts.
+- (void)planRevert:(NSString *)path
+{
+    [[self undoManager] registerUndoWithTarget: self selector: @selector(revertFrom:) object: path];
+}
 - (void)revertFrom:(NSString *)path
 {
     [[self undoManager] registerUndoWithTarget: self selector: @selector(bringBack:) object: @"discarded"];
@@ -196,6 +201,44 @@ static id standInAlloc(id self, SEL _cmd)
 - (BOOL)isRegularFile { return YES; }
 - (BOOL)isDirectory { return NO; }
 - (NSData *)regularFileContents { return nil; }
+@end
+
+// An application's own -undoManager, which -setUndoManager: knows nothing of.
+@interface RVOverrider : RVDataReader {
+@public
+    NSUndoManager *mine;
+    NSUndoManager *other;
+}
+- (void)revertTwice:(NSString *)path;
+@end
+
+@implementation RVOverrider
+- (NSUndoManager *)undoManager { return mine; }
+// Reverts, and reverts again from inside an undo of a second manager.
+- (void)revertTwice:(NSString *)path
+{
+    NSUndoManager *first = mine;
+    [self revertFrom: path];
+    mine = other;
+    [mine registerUndoWithTarget: self selector: @selector(revertFrom:) object: path];
+    [mine undo];
+    mine = first;
+}
+@end
+
+// Reverts inside an undo action and then replaces its undo manager.
+@interface RVReplacer : RVDataReader {
+@public
+    NSUndoManager *next;
+}
+@end
+
+@implementation RVReplacer
+- (void)revertFrom:(NSString *)path
+{
+    [super revertFrom: path];
+    [self setUndoManager: next];
+}
 @end
 
 // An observer of the application's that raises when a group closes.
@@ -416,6 +459,59 @@ int main(void)
     while ([manager groupingLevel] > 0)
         [manager endUndoGrouping];
     expect([undoing isDocumentEdited], @"in undo: a later edit counts");
+
+    printf("step: %s\n", "reverted from inside a redo action");
+    RVDocument *redoing = changed([RVDataReader class], path);
+    manager = [redoing undoManager];
+    while ([manager groupingLevel] > 0)
+        [manager endUndoGrouping];
+    [manager removeAllActions];
+    [manager registerUndoWithTarget: redoing selector: @selector(planRevert:) object: path];
+    @try {
+        [manager undo];
+        [manager redo];
+    } @catch (NSException *exception) {
+        expect(NO, @"in redo: no exception");
+    }
+    expect(![manager isRedoing], @"in redo: the redo finished");
+    expectNothingToUndo(redoing, manager, @"in redo");
+
+    printf("step: %s\n", "an overridden -undoManager, reverted in two managers");
+    RVOverrider *overrider = [[[RVOverrider alloc] init] autorelease];
+    overrider->mine = [[[NSUndoManager alloc] init] autorelease];
+    overrider->other = [[[NSUndoManager alloc] init] autorelease];
+    overrider->text = @"first";
+    expect([overrider saveToURL: [NSURL fileURLWithPath: path] ofType: @"public.plain-text"
+        forSaveOperation: NSSaveOperation error: NULL], @"overridden: first save");
+    [@"saved" writeToFile: path atomically: NO encoding: NSUTF8StringEncoding error: NULL];
+    manager = overrider->mine;
+    [manager registerUndoWithTarget: overrider selector: @selector(revertTwice:) object: path];
+    @try {
+        [manager undo];
+    } @catch (NSException *exception) {
+        expect(NO, @"overridden: no exception");
+    }
+    expect([overrider->text isEqualToString: @"saved"] && ![overrider isDocumentEdited],
+        @"overridden: the fresh contents stay, unedited");
+
+    printf("step: %s\n", "a manager replaced during the undo");
+    RVReplacer *replacer = (RVReplacer *) changed([RVReplacer class], path);
+    manager = [[[replacer undoManager] retain] autorelease];
+    replacer->next = [[[NSUndoManager alloc] init] autorelease];
+    while ([manager groupingLevel] > 0)
+        [manager endUndoGrouping];
+    [manager removeAllActions];
+    [manager registerUndoWithTarget: replacer selector: @selector(revertFrom:) object: path];
+    [manager undo];
+    // The first manager comes back: its next undo counts as any other.
+    [replacer setUndoManager: manager];
+    [manager removeAllActions];
+    [manager registerUndoWithTarget: replacer selector: @selector(bringBack:) object: @"earlier"];
+    while ([manager groupingLevel] > 0)
+        [manager endUndoGrouping];
+    [replacer updateChangeCount: NSChangeCleared];
+    [manager undo];
+    expect([replacer isDocumentEdited], @"replaced: a later undo counts");
 
     printf("step: %s\n", "an observer that raises");
     RVDocument *observed = changed([RVDataReader class], path);
