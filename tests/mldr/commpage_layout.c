@@ -91,7 +91,7 @@ static uint64_t fill(const struct layout* l, bool is64, bool emulated_x86)
 	return caps64 & ~(l->cache64 | l->up | (0xFFULL << l->cpus_shift));
 }
 
-// The page an emulated arm64 guest gets on any host: one CPU and 16 KiB pages. Returns the number of failures.
+// The page an emulated arm64 guest gets on any host: the host's CPU counts, 16 KiB pages. Returns the failure count.
 static int check_emulated_arm64(void)
 {
 	const char* arch = "arm64 (emulator writer)";
@@ -109,14 +109,16 @@ static int check_emulated_arm64(void)
 	memcpy(&memory, page + G_ARM64_MEMORY_SIZE, sizeof(memory));
 	memcpy(&boottime, page + G_ARM64_BOOTTIME_USEC, sizeof(boottime));
 
+	const uint8_t cpus = commpage_cpu_count(sysconf(_SC_NPROCESSORS_CONF));
 	check(version == G_ARM64_THIS_VERSION, arch, "version");
 	check(caps32 == (uint32_t) caps64, arch, "both capability words agree");
-	// what the translator implements and one CPU, nothing taken from the host
+	// what the translator implements and the CPU count, no feature taken from the host
 	check(caps64 == (G_ARM64_CAP_NEON | G_ARM64_CAP_VFP | G_ARM64_CAP_FMA | G_ARM64_CAP_CRYPTO | G_ARM64_CAP_LSE
-		| G_ARM64_CAP_CRC32 | G_ARM64_CAP_CACHE64 | G_ARM64_CAP_UP | (1ULL << G_ARM64_CPUS_SHIFT)), arch, "capabilities");
-	check(page[G_ARM64_NCPUS] == 1, arch, "number of CPUs");
-	check(page[G_ARM64_ACTIVE_CPUS] == 1 && page[G_ARM64_PHYSICAL_CPUS] == 1 && page[G_ARM64_LOGICAL_CPUS] == 1, arch,
-		"CPU counts");
+		| G_ARM64_CAP_CRC32 | G_ARM64_CAP_CACHE64 | (cpus == 1 ? G_ARM64_CAP_UP : 0)
+		| ((uint64_t) cpus << G_ARM64_CPUS_SHIFT)), arch, "capabilities");
+	check(page[G_ARM64_NCPUS] == cpus, arch, "number of CPUs");
+	check(page[G_ARM64_ACTIVE_CPUS] == commpage_active_cpu_count() && page[G_ARM64_PHYSICAL_CPUS] == cpus
+		&& page[G_ARM64_LOGICAL_CPUS] == cpus, arch, "CPU counts");
 	check(page[G_ARM64_CPU_CLUSTERS] == 1, arch, "one CPU cluster");
 	static const uint8_t zero[256];
 	check(memcmp(page + G_ARM64_CPU_TO_CLUSTER, zero, sizeof(zero)) == 0, arch, "every CPU is in cluster 0");

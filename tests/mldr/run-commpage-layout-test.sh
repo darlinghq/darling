@@ -32,6 +32,7 @@ done
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/sysinfo.h>
+#include <unistd.h>
 #define PRIVATE
 #include <arm/cpu_capabilities.h>
 #include "commpage.h"
