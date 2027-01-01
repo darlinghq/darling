@@ -1811,6 +1811,8 @@ darling_guest_test(appkit_text_content_type DISPLAY LIBRARIES AppKit Foundation)
 
 # Activating a color well sends no action
 darling_guest_test(appkit_color_well_activation DISPLAY ARCHS x86_64 i386 arm64 LIBRARIES AppKit Foundation)
+# A control and its cell bound to one key write the object once
+darling_guest_test(appkit_slider_bound_twice DISPLAY ARCHS x86_64 i386 arm64 LIBRARIES AppKit Foundation)
 darling_guest_test(mapkit_pitch_button DISPLAY LIBRARIES MapKit AppKit Foundation)
 
 # AuthenticationServices
