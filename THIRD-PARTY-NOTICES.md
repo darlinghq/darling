@@ -225,6 +225,14 @@ The original file headers and Apache License 2.0 with Runtime Library Exception 
   `share/licenses/darling-swift-protobuf`, `share/licenses/darling-swift-collections` and
   `share/licenses/darling-swift-async-algorithms`.
 
+## GRDB.swift, `src/external/GRDB.swift` (submodule)
+
+- Source: <https://github.com/groue/GRDB.swift>, tag `v5.26.1`, commit
+  `dd7e7f39e8e4d7a22d258d9809a882f914690b01`.
+- Copyright (C) 2015-2020 Gwendal Roué. MIT License (`LICENSE`).
+- Built unchanged as the private framework `GRDBInternal` by darling-swift. The build installs `LICENSE` under
+  `share/licenses/darling-grdb`.
+
 ## SwiftUI sources, `src/external/OpenSwiftUI` and its companions (submodules)
 
 Not part of this repository's own files; listed here because `SwiftUI.framework` is built from them
