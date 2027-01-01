@@ -19,6 +19,8 @@ click, close it and check the guest's status. `make_root.sh` makes a fresh root 
   the watcher is there. Ctrl-C ends the script, and the script ends the session.
 - The guest's libSystem normally tries the layout of Mach messages in a child. `first_window.sh` lets a program that does nothing try it once for
   each libSystem and build of macOS, notes that in the engines folder, and tells the guest with two variables that it was done.
+  This one start may make a child. It uses the root's own libSystem, which an earlier guest could have changed, but the same sandbox, session
+  and limits hold for it.
 - An earlier guest could write in its root. The script stops when a folder it needs there is a link, and does its own work in the root under a
   profile that lets it write nowhere else. A path to the
   guest that leads out of the root over a link is refused. Two starts in one root at the same time are not tested.
