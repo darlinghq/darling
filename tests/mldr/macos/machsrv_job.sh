@@ -21,9 +21,43 @@ gen() {
 # cc ARCH ARGS...: -O2, warnings are errors; the include paths of the launchd sources, without libdispatch's core.h
 cc_() { local a="$1"; shift; clang -arch "$a" -O2 -Wall -Werror -fblocks -DDARLING_NO_LIBDISPATCH -I"$OUT/$a" -I"$LL" -I"$LD_SRC" "$@"; }
 
+echo "== refusal: a client that cannot tell its bootstrap port is machsrv's sends nothing but a look-up"
+for A in "${ARCHS[@]}"; do gen "$A"; done
+# the client is built first and refusal is tested before any call is made: a client that is not sure of its bootstrap port must send
+# nothing but a look-up. Its source may be mutated, so it is a function of the source dir.
+client() { # ARCH NAME DIR: the client and the test server built from DIR's sources (the client's is DIR/machsrv_job_client.c)
+	cc_ "$1" "$3/machsrv_job_client.c" "$OUT/$1/jobUser.o" "$LL/libbootstrap.c" -o "$OUT/$1/$2" || return 99
+}
+for A in "${ARCHS[@]}"; do
+	cc_ "$A" -c "$OUT/$A/jobUser.c" -o "$OUT/$A/jobUser.o"
+	cc_ "$A" -I"$SRC" "$SRC/test/job_service.c" "$SRC/machsrv.c" "$SRC/xpc_lookup.c" "$SRC/xpc_dict.c" "$SRC/proxy.c" -o "$OUT/$A/job_service"
+	client "$A" job_client "$HERE"
+	# sent() LOG: the job ids a server was asked (its log shows them as ignored or as served), or nothing
+	sent() { grep -Eo '(ignored id=|job id=)[0-9a-f]+' "$1" | sed 's/.*=//' | sort -u | tr '\n' ' '; }
+	refusal() { # NAME CLIENT SERVER_ARGS...: the client under a server that is not ours; it must exit 77 and send no 401, 402 or 403
+		local n="$1" c="$2"; shift 2
+		local rc=0; bound arch -"$A" "$OUT/$A/job_service" "$@" "$OUT/$A/$n.log" "$OUT/$A/$c" > "$OUT/$A/$n.out" 2>&1 || rc=$?
+		grep -Eq '(ignored id=|job id=)(191|192|193)$' "$OUT/$A/$n.log" && return 1
+		grep -q '^refused' "$OUT/$A/$n.out" && [ "$(grep -c . "$OUT/$A/$n.out")" = 1 ]
+	}
+	# 1. no nonce and the real bootstrap port: nothing is sent at all
+	rc=0; (unset MACHSRV_JOB_NONCE; bound arch -"$A" "$OUT/$A/job_client" > "$OUT/$A/nonce.out" 2>&1) || rc=$?
+	[ "$rc" = 77 ] && grep -qx 'refused: no nonce' "$OUT/$A/nonce.out" || check "$A: a client without a nonce ran (rc $rc)"
+	# 2. a nonce, the real launchd as bootstrap port: it is asked one look-up (404), does not know the name, and the client refuses
+	rc=0; MACHSRV_JOB_NONCE=0000 bound arch -"$A" "$OUT/$A/job_client" > "$OUT/$A/real.out" 2>&1 || rc=$?
+	[ "$rc" = 77 ] && grep -q '^refused: the bootstrap port does not know the sentinel' "$OUT/$A/real.out" || check "$A: the client did not refuse the real launchd (rc $rc): $(cat "$OUT/$A/real.out")"
+	# 3. a machsrv without the sentinel
+	refusal decoy job_client --decoy || check "$A: the client did not refuse a decoy, or it sent a 401, 402 or 403 to it: $(sent "$OUT/$A/decoy.log")"
+	# the same client with the check removed must be caught by 3 (it is only ever run under the decoy)
+	d="$OUT/$A/mut_noguard"; rm -rf "$d"; mkdir -p "$d"; cp "$HERE/machsrv_job_client.c" "$d"
+	sed -i '' -e 's/if (!is_machsrv()) return REFUSED;/(void)is_machsrv;/' "$d/machsrv_job_client.c"
+	cmp -s "$HERE/machsrv_job_client.c" "$d/machsrv_job_client.c" && { echo "FAIL: probe noguard changed nothing"; exit 6; }
+	client "$A" m_noguard "$d" || { echo "FAIL: probe noguard did not build"; exit 6; }
+	refusal m_noguard m_noguard --decoy && { echo "FAIL: probe noguard was not caught"; exit 6; }
+	echo "  ok: $A: refused with no nonce, by the real launchd (one look-up), by a decoy machsrv; without the check the decoy is sent ids: $(sent "$OUT/$A/m_noguard.log")"
+done
 echo "== the privileged look-up of libbootstrap.c"
 for A in "${ARCHS[@]}"; do
-	gen "$A"
 	uid() { # NAME MODE DEFINE LIBBOOTSTRAP_DIR: builds the stand-in test against that libbootstrap.c
 		# the generated stub of look_up2 is renamed, so that the stand-in's is the one libbootstrap.c calls
 		cc_ "$A" -Dvproc_mig_look_up2=generated_look_up2 -c "$OUT/$A/jobUser.c" -o "$OUT/$A/jobUser_r.o" || return 99
