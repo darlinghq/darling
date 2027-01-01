@@ -134,34 +134,35 @@ static void t_limits(AVURLAsset *a)
 	}
 }
 
-/* 8 sessions per connection and 32 in all: one more is refused with nothing created, and a close frees a place. The live list is
+/* VDEC_MAX_PER_CONN sessions per connection and VDEC_MAX_TOTAL in all: one more is refused with nothing created, and a close frees a place. The live list is
  * doubly linked: the middle, its neighbour, the oldest and the newest go, and the count stays right. */
 static void t_caps(AVURLAsset *a)
 {
-	static const int order[] = { 8, 7, 0, 31, 15 };
+	enum { P = VDEC_MAX_PER_CONN, T = VDEC_MAX_TOTAL };
+	static const int order[] = { P, P - 1, 0, T - 1, T / 2 - 1 };
 	dh_vdec_desc d = desc_of(a);
-	Sess v[32] = { 0 }, y = { 0 }, z = { 0 };
-	for (int i = 0; i < 32; i++) {
-		g_conn = 1 + i / 8;
-		CHECK(!sess_open(&v[i], &d), @"connection %u, session %d", g_conn, i % 8);
-		if (i == 7) { /* connection 1 is full, the total far from it: a ninth is refused, and the next connection still opens one */
+	Sess v[T] = { 0 }, y = { 0 }, z = { 0 };
+	for (int i = 0; i < T; i++) {
+		g_conn = 1 + i / P;
+		CHECK(!sess_open(&v[i], &d), @"connection %u, session %d", g_conn, i % P);
+		if (i == P - 1) { /* connection 1 is full, the total far from it: one more is refused, and the next connection still opens one */
 			Sess x = { 0 };
 			g_conn = 1;
-			CHECK(sess_open(&x, &d) == DH_E_LIMIT && stat_of("sessions=") == 8, @"a ninth session of one connection");
+			CHECK(sess_open(&x, &d) == DH_E_LIMIT && stat_of("sessions=") == P, @"one session too many on a connection");
 			sess_end(&x);
 		}
 	}
-	g_conn = 5;
-	CHECK(sess_open(&y, &d) == DH_E_LIMIT && stat_of("sessions=") == 32, @"a 33rd session");
+	g_conn = 1 + T / P;
+	CHECK(sess_open(&y, &d) == DH_E_LIMIT && stat_of("sessions=") == T, @"one session too many in all");
 	sess_end(&y);
 	for (int k = 0; k < 5; k++) {
 		sess_end(&v[order[k]]);
-		CHECK(stat_of("sessions=") == (unsigned)(31 - k), @"after %d closes", k + 1);
+		CHECK(stat_of("sessions=") == (unsigned)(T - 1 - k), @"after %d closes", k + 1);
 	}
 	CHECK(!sess_open(&z, &d), @"a close must free a place");
 	sess_end(&z);
-	for (int i = 0; i < 32; i++)
-		if (i != 8 && i != 7 && i != 0 && i != 31 && i != 15)
+	for (int i = 0; i < T; i++)
+		if (i != order[0] && i != order[1] && i != order[2] && i != order[3] && i != order[4])
 			sess_end(&v[i]);
 	CHECK(!stat_of("sessions=") && !g_reserved, @"left over");
 }
@@ -226,22 +227,22 @@ static void check_frames(Sess *s)
 	CHECK(frames == 8, @"%d frames", frames);
 }
 
-/* Review finding 2: with 32 sessions open (the most), 31 close at once while the last decodes. Every close completes, and the
+/* With every place taken, all but one close at once while the last decodes. Every close completes, and the
  * live session loses no frame. */
 static void t_close_many(AVURLAsset *a, NSArray<ClipSample *> *smp)
 {
 	dh_vdec_desc d = desc_of(a);
-	Sess v[32] = { 0 };
-	for (int i = 0; i < 32; i++) {
-		g_conn = 1 + i / 8;
+	Sess v[VDEC_MAX_TOTAL] = { 0 };
+	for (int i = 0; i < (int)VDEC_MAX_TOTAL; i++) {
+		g_conn = 1 + i / VDEC_MAX_PER_CONN;
 		open_fmt(&v[i], &d, 1);
 	}
 	g_conn = 1;
-	push_clip(v[31].rings, smp, 8);
-	for (int i = 0; i < 31; i++)
-		core_close(&v[i]); /* each returns at once; the 31 shutdowns overlap */
-	check_frames(&v[31]);
-	for (int i = 0; i < 32; i++)
+	push_clip(v[VDEC_MAX_TOTAL - 1].rings, smp, 8);
+	for (int i = 0; i < (int)VDEC_MAX_TOTAL - 1; i++)
+		core_close(&v[i]); /* each returns at once; the shutdowns overlap */
+	check_frames(&v[VDEC_MAX_TOTAL - 1]);
+	for (int i = 0; i < (int)VDEC_MAX_TOTAL; i++)
 		sess_end(&v[i]); /* waits for every dh_chan_closed */
 	CHECK(!stat_of("sessions=") && !stat_of("threads=") && !g_reserved, @"left behind");
 }
@@ -276,7 +277,7 @@ static void t_churn(AVURLAsset *a, NSArray<ClipSample *> *smp, int reconnect)
 		CHECK(reply_status(&v[n], DH_MSG_VDEC_START, NULL) == DH_E_DISCONNECTED, @"round %d", n);
 		most = MAX(most, stat_of("threads="));
 	}
-	CHECK(n == (reconnect ? 31 : 8) && most <= 2 * 32, @"refused at %d (expected the cap), %u threads", n, most);
+	CHECK(n == (int)(reconnect ? VDEC_MAX_TOTAL - 1 : VDEC_MAX_PER_CONN) && most <= 2 * VDEC_MAX_TOTAL, @"refused at %d (expected the cap), %u threads", n, most);
 	vdec_engine_test_release_start();
 	for (int i = 0; i < n; i++)
 		sess_end(&v[i]);
@@ -295,7 +296,7 @@ static void t_churn(AVURLAsset *a, NSArray<ClipSample *> *smp, int reconnect)
 		core_close(&v[r]);
 		most = MAX(most, stat_of("threads="));
 	}
-	CHECK(most <= 2 * 32, @"%u engine threads", most);
+	CHECK(most <= 2 * VDEC_MAX_TOTAL, @"%u engine threads", most);
 	check_frames(&live);
 	for (int r = 0; r < ROUNDS; r++)
 		if (v[r].ch)
