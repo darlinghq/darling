@@ -140,7 +140,9 @@ struct cfm_m68k {
 	m68k_ctx *ctx;
 	const struct cfm_host *host;
 	uint32_t model;
-	uint8_t *region;
+	uint8_t *region;         /* the region as the engine uses it: aligned to CFM_M68K_REGION_ALIGN, region_length long */
+	uint8_t *region_map;     /* what host->map gave, and region_map_length its length: what host->unmap gets back (the region lies inside) */
+	uint32_t region_map_length;
 	uint32_t region_address, region_length, stubs, nstubs, vectors, entry, regs, stack_top;
 	struct cfm_m68k_hooks hooks;
 	int halted;               /* a run ended with POLL: the CPU is halted by a double bus fault, and the MMU it left is the context's, so no run

@@ -125,7 +125,7 @@ static void write_entry(uint8_t *p)
 enum cfm_m68k_status cfm_m68k_open_config(struct cfm_m68k *m, const struct cfm_host *host, const struct cfm_m68k_config *c,
 	struct cfm_m68k_error *err)
 {
-	uint32_t stack_len, lowmem_at, stubs_at, ro_at, regs_at, length, i, lowmem, nstubs;
+	uint32_t stack_len, lowmem_at, stubs_at, ro_at, regs_at, length, i, lowmem, nstubs, extra, shift, map_address;
 
 	memset(m, 0, sizeof *m);
 	m->probe_pipe[0] = -1;
@@ -147,27 +147,29 @@ enum cfm_m68k_status cfm_m68k_open_config(struct cfm_m68k *m, const struct cfm_h
 	m->host = host;
 	length = round_up(regs_at + CFM_PAGE_SIZE, CFM_M68K_REGION_ALIGN);
 	m->region_length = length;
-	if (!host->map(host->ctx, length, &m->region, &m->region_address)) {
-		m->region = NULL;
+	/* a host that gives 4 KiB pieces at any multiple of 4 KiB gets a map longer by what an aligned region can be moved inside it */
+	extra = CFM_M68K_REGION_ALIGN > CFM_PAGE_SIZE ? CFM_M68K_REGION_ALIGN - CFM_PAGE_SIZE : 0;
+	if (!host->map(host->ctx, length + extra, &m->region_map, &map_address)) {
+		m->region_map = NULL;
 		return fail(err, CFM_M68K_ERR_MEMORY, 0, 0, length);
 	}
-	/* The host's map gives addresses of its own pages (cfm_host_posix.c, map_locked: multiples of sysconf's page, and what mmap
-	   gives), and the guest's memory on a bridged host is in pieces of 16 KiB; so this is a check of that contract, with an error
-	   that says which address, and not something to retry. The address and length are kept before the close, which clears m. */
-	if (m->region_address % CFM_M68K_REGION_ALIGN != 0) {
-		uint32_t bad = m->region_address;
-
+	m->region_map_length = length + extra;
+	/* The address and length are kept before the close, which clears m. */
+	if (extra != 0 && map_address % CFM_PAGE_SIZE != 0) {  /* the host's contract: its own pages, at least 4 KiB */
 		cfm_m68k_close(m);
-		return fail(err, CFM_M68K_ERR_MEMORY, 0, 0, bad);
+		return fail(err, CFM_M68K_ERR_MEMORY, 0, 0, map_address);
 	}
-	/* the caller's own low memory and stubs are pinned by pages too */
+	shift = extra != 0 ? (CFM_M68K_REGION_ALIGN - map_address % CFM_M68K_REGION_ALIGN) % CFM_M68K_REGION_ALIGN : 0;
+	m->region = m->region_map + shift;
+	m->region_address = map_address + shift;
+	/* the caller's own low memory and stubs are pinned by pages too: they are a check, the caller maps them (CFM_M68K_REGION_ALIGN) */
 	if ((c->lowmem != 0 && c->lowmem % CFM_M68K_REGION_ALIGN != 0) || (c->stubs != 0 && c->stubs % CFM_M68K_REGION_ALIGN != 0)) {
 		uint32_t bad = c->lowmem % CFM_M68K_REGION_ALIGN != 0 ? c->lowmem : c->stubs;
 
 		cfm_m68k_close(m);
 		return fail(err, CFM_M68K_ERR_MEMORY, 0, 0, bad);
 	}
-	if ((uint64_t)m->region_address + m->region_length > UINT32_MAX) {  /* stack_top would be 0 */
+	if ((uint64_t)map_address + m->region_map_length > UINT32_MAX) {  /* stack_top would be 0 (the whole map, not only the region) */
 		cfm_m68k_close(m);
 		return fail(err, CFM_M68K_ERR_MEMORY, 0, 0, length);
 	}
@@ -218,8 +220,8 @@ void cfm_m68k_close(struct cfm_m68k *m)
 {
 	if (m->ctx != NULL)
 		m68k_destroy(m->ctx);
-	if (m->region != NULL && m->host != NULL && m->host->unmap != NULL)
-		m->host->unmap(m->host->ctx, m->region, m->region_length);
+	if (m->region_map != NULL && m->host != NULL && m->host->unmap != NULL)
+		m->host->unmap(m->host->ctx, m->region_map, m->region_map_length);
 	cfm_m68k_free_stubs(m);
 	if (m->probe_pipe_open) {
 		close(m->probe_pipe[0]);
