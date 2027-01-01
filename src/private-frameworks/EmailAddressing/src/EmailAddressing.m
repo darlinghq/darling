@@ -99,6 +99,53 @@ static NSString *stripRFC5322Comments(NSString *input)
 	return out;
 }
 
+static NSString *uncommentedAndTrimmed(NSString *text)
+{
+	return [stripRFC5322Comments(text) stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+}
+
+// Whether the text, with the address in the angle brackets at angle or without them (NSNotFound), can hold one address only.
+// Quoted text and comments are not looked into, and both must be closed. Elsewhere: no stray ")", no full-width angle
+// bracket, no ":" outside "[...]"; before "<" no comma, semicolon or angle bracket, and no "@" unless all of that text is the
+// address itself; after ">" only white space. One "," or ";" may end the text: its index is put in *separator.
+static BOOL isAloneInText(NSString *full, NSRange angle, NSUInteger *separator)
+{
+	BOOL quoted = NO, escaped = NO, literal = NO, atBefore = NO;
+	NSUInteger depth = 0;
+	*separator = NSNotFound;
+	for (NSUInteger i = 0; i < full.length; ++i) {
+		unichar c = [full characterAtIndex:i];
+		if (escaped) { escaped = NO; continue; }
+		if (c == '\\' && (quoted || depth)) { escaped = YES; continue; }
+		if (quoted) { quoted = c != '"'; continue; }
+		if (depth) { if (c == '(') ++depth; else if (c == ')') --depth; continue; }
+		if (c == '(') { ++depth; continue; }
+		BOOL space = [[NSCharacterSet whitespaceAndNewlineCharacterSet] characterIsMember:c];
+		if (*separator != NSNotFound && !space) return NO;
+		if (c == ')' || c == 0xff1c || c == 0xff1e || (c == ':' && !literal)) return NO;
+		BOOL before = angle.location != NSNotFound && i < angle.location;
+		BOOL after = angle.location != NSNotFound && i >= NSMaxRange(angle);
+		if (c == '"') {
+			if (after) return NO;
+			quoted = YES;
+		} else if (c == '[' || c == ']') {
+			if (after) return NO;
+			literal = c == '[';
+		} else if (c == ',' || c == ';') {
+			if (before) return NO;
+			if (after || angle.location == NSNotFound) *separator = i;
+		} else if (before) {
+			if (c == '<' || c == '>') return NO;
+			if (c == '@') atBefore = YES;
+		} else if (after && !space) {
+			return NO;
+		}
+	}
+	if (quoted || escaped || depth || literal) return NO;
+	return !atBefore || [uncommentedAndTrimmed([full substringToIndex:angle.location])
+		isEqualToString:uncommentedAndTrimmed([full substringWithRange:NSMakeRange(angle.location + 1, angle.length - 2)])];
+}
+
 /* GUESS: RFC 5322 addr-spec and domain extraction; PROVENANCE.md says why. */
 @implementation EAEmailAddressParser (Parsing)
 + (NSRange)angleRangeInFullAddress:(NSString *)fullAddress
@@ -147,6 +194,17 @@ static NSString *stripRFC5322Comments(NSString *input)
 	}
 
 	return lastStart != NSNotFound ? NSMakeRange(lastStart - 1, lastEnd - lastStart + 2) : NSMakeRange(NSNotFound, 0);
+}
+
++ (NSString *)singleAddressPartOfFullAddress:(NSString *)fullAddress
+{
+	if (fullAddress == nil) return nil;
+	NSRange angle = [self angleRangeInFullAddress:fullAddress];
+	NSUInteger separator;
+	if (!isAloneInText(fullAddress, angle, &separator)) return nil;
+	if (angle.location != NSNotFound) return [fullAddress substringWithRange:NSMakeRange(angle.location + 1, angle.length - 2)];
+	if (separator == NSNotFound) return fullAddress;
+	return [fullAddress stringByReplacingCharactersInRange:NSMakeRange(separator, 1) withString:@""];
 }
 
 + (NSString *)rawAddressFromFullAddress:(NSString *)fullAddress

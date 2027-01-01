@@ -431,32 +431,6 @@ static NSString *displayNameOf(NSString *full)
 	return name.length ? name : nil;
 }
 
-// Whether nothing around the address in angle brackets (angle, or NSNotFound without one) could hold another one. Outside
-// quotes and comments: no comma, semicolon or angle bracket before it and only white space after it. In any text, quotes
-// and comments are closed, as an open comment would hide what follows it.
-static BOOL isAloneInText(NSString *full, NSRange angle)
-{
-	BOOL quoted = NO, escaped = NO;
-	NSUInteger depth = 0;
-	for (NSUInteger i = 0; i < full.length; ++i) {
-		if (angle.location != NSNotFound && NSLocationInRange(i, angle)) continue;
-		unichar c = [full characterAtIndex:i];
-		if (escaped) { escaped = NO; continue; }
-		if (c == '\\' && (quoted || depth)) { escaped = YES; continue; }
-		if (quoted) { quoted = c != '"'; continue; }
-		if (c == '(') { ++depth; continue; }
-		if (depth) { if (c == ')') --depth; continue; }
-		if (angle.location != NSNotFound && i > angle.location) {
-			if (![[NSCharacterSet whitespaceAndNewlineCharacterSet] characterIsMember:c]) return NO;
-		} else if (c == '"') {
-			quoted = YES;
-		} else if (angle.location != NSNotFound && (c == ',' || c == ';' || c == '<' || c == '>')) {
-			return NO;
-		}
-	}
-	return !quoted && !escaped && !depth;
-}
-
 // One address: no control character, no white space, comma, semicolon or angle bracket outside quotes, closed
 // quotes, and one "@" with text on both sides.
 static BOOL isSingleAddress(NSString *address)
@@ -499,7 +473,7 @@ static NSString *lowercaseASCII(NSString *string)
 {
 	NSString *address = self.simpleAddress, *name = self.displayName;
 	if (!name || !address) return address;
-	if ([name rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"()<>[]:;@\\,.\""]].location != NSNotFound) {
+	if ([name rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"()<>[]:;@\\,.\"\uFF1C\uFF1E"]].location != NSNotFound) {
 		name = [name stringByReplacingOccurrencesOfString:@"\\" withString:@"\\\\"];
 		name = [name stringByReplacingOccurrencesOfString:@"\"" withString:@"\\\""];
 		name = [NSString stringWithFormat:@"\"%@\"", name];
@@ -532,8 +506,9 @@ static NSString *lowercaseASCII(NSString *string)
 
 - (ECEmailAddress *)emailAddressValue
 {
-	NSString *address = [EAEmailAddressParser rawAddressFromFullAddress:self];
-	if (!address || !isSingleAddress(address) || !isAloneInText(self, [EAEmailAddressParser angleRangeInFullAddress:self])) return nil;
+	NSString *part = [EAEmailAddressParser singleAddressPartOfFullAddress:self];
+	NSString *address = part ? [EAEmailAddressParser rawAddressFromFullAddress:part] : nil;
+	if (!address || !isSingleAddress(address)) return nil;
 	ECEmailAddress *value = [[[ECEmailAddress alloc] init] autorelease];
 	objc_setAssociatedObject(value, @selector(simpleAddress), address, OBJC_ASSOCIATION_COPY);
 	objc_setAssociatedObject(value, @selector(displayName), displayNameOf(self), OBJC_ASSOCIATION_COPY);
