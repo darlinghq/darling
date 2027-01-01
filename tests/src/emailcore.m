@@ -603,6 +603,8 @@ static int check_address_values(void)
 		{@"\"Example, Ann\" <a@example.org>", @"a@example.org", @"Example, Ann"},
 		{@"no address here", nil, nil},
 		{@"", nil, nil},
+		{@"\"  Ann \" <a@example.org>", @"a@example.org", @"Ann"},
+		{@"\"   \" <a@example.org>", @"a@example.org", nil},
 		{@"a+b@x.org", @"a+b@x.org", nil},
 		{@"a@b\u00fccher.example", @"a@b\u00fccher.example", nil},
 		{@"a@[192.0.2.1]", @"a@[192.0.2.1]", nil},
@@ -625,6 +627,24 @@ static int check_address_values(void)
 		if ((value != nil) != (cases[i][1] != nil) || (cases[i][1] && ![address isEqual:cases[i][1]]) ||
 		    (cases[i][2] ? ![name isEqual:cases[i][2]] : name != nil) || [value emailAddressValue] != value) {
 			fprintf(stderr, "FAIL emailAddressValue case %zu\n", i); ++f;
+		}
+	}
+	static NSString *const texts[][2] = {
+		{@"a@example.org", @"a@example.org"},
+		{@"Ann Example <a@example.org>", @"Ann Example <a@example.org>"},
+		{@"\"  Ann \" <a@example.org>", @"Ann <a@example.org>"},
+		{@"\"   \" <a@example.org>", @"a@example.org"},
+		{@"\"Example, \\\"Ann\\\"\" <a@example.org>", @"\"Example, \\\"Ann\\\"\" <a@example.org>"},
+	};
+	NSString *plain = @"no address here";
+	if (![plain respondsToSelector:@selector(stringValue)] || [plain stringValue] != plain ||
+	    ![ECEmailAddress instancesRespondToSelector:@selector(stringValue)]) {
+		fprintf(stderr, "FAIL no stringValue\n"); return f + 1;
+	}
+	for (size_t i = 0; i < sizeof(texts) / sizeof(texts[0]); ++i) {
+		ECEmailAddress *value = [texts[i][0] emailAddressValue];
+		if (![[value stringValue] isEqual:texts[i][1]] || ![[[value stringValue] emailAddressValue] isEqual:value]) {
+			fprintf(stderr, "FAIL stringValue case %zu\n", i); ++f;
 		}
 	}
 	ECEmailAddress *one = [@"Ann <A@Example.org>" emailAddressValue], *two = [@"Ann <a@example.org>" emailAddressValue];

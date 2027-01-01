@@ -426,7 +426,8 @@ static NSString *displayNameOf(NSString *full)
 	for (NSUInteger i = 0; i < clean.length; ++i) {
 		if (isControlOrLineBreak([clean characterAtIndex:i])) [clean replaceCharactersInRange:NSMakeRange(i, 1) withString:@" "];
 	}
-	name = clean;
+	// Again: quotes can hold white space at their ends, which a second parse of the string value would lose.
+	name = [clean stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
 	return name.length ? name : nil;
 }
 
@@ -466,6 +467,19 @@ static NSString *lowercaseASCII(NSString *string)
 - (NSString *)simpleAddress { return objc_getAssociatedObject(self, @selector(simpleAddress)); }
 - (NSString *)displayName { return objc_getAssociatedObject(self, @selector(displayName)); }
 - (ECEmailAddress *)emailAddressValue { return self; }
+
+// "Name <address>", or the address alone; built from the checked parts, not from the text that was parsed.
+- (NSString *)stringValue
+{
+	NSString *address = self.simpleAddress, *name = self.displayName;
+	if (!name || !address) return address;
+	if ([name rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"()<>[]:;@\\,.\""]].location != NSNotFound) {
+		name = [name stringByReplacingOccurrencesOfString:@"\\" withString:@"\\\\"];
+		name = [name stringByReplacingOccurrencesOfString:@"\"" withString:@"\\\""];
+		name = [NSString stringWithFormat:@"\"%@\"", name];
+	}
+	return [NSString stringWithFormat:@"%@ <%@>", name, address];
+}
 // Immutable, so it is its own copy.
 - (id)copyWithZone:(NSZone *)zone { (void)zone; return [self retain]; }
 
@@ -488,6 +502,8 @@ static NSString *lowercaseASCII(NSString *string)
 @end
 
 @implementation NSString (DarlingEmailAddress)
+- (NSString *)stringValue { return self; }
+
 - (ECEmailAddress *)emailAddressValue
 {
 	NSString *address = [EAEmailAddressParser rawAddressFromFullAddress:self];

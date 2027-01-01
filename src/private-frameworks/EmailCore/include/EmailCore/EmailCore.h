@@ -386,10 +386,12 @@ EMAILCORE_EXPORT @interface ECTransferActionIMAPReplayer : ECTransferActionRepla
 - (NSString *)simpleAddress;
 - (NSString *)displayName;
 - (ECEmailAddress *)emailAddressValue;
+- (NSString *)stringValue;
 @end
 
 @interface NSString (DarlingEmailAddress)
 - (ECEmailAddress *)emailAddressValue;
+- (NSString *)stringValue;
 @end
 
 #endif
