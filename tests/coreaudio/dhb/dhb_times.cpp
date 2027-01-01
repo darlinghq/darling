@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // The time of the device: what getCurrentTime, translateTime and getNearestStartTime say, before, while and offscreen.
 #include "dhb_io.h"
+#include <cmath>
 #include <mach/mach_time.h>
 
 static AudioDeviceIOProcID mk(World &w, Io &io)
@@ -97,10 +98,17 @@ static void times()
 		}
 		AudioTimeStamp q = {};
 		q.mSampleTime = 1000; q.mFlags = kAudioTimeStampSampleTimeValid;
+		AudioTimeStamp before = cur(w);
 		CHECK("nearest: a block on", w.dev()->getNearestStartTime(&q, 0), 0);
-		CHECK("nearest: rounded up to a block", q.mSampleTime, 1024);
+		CHECK("nearest: a request in the past gives the next block from now, not the request", q.mSampleTime >= before.mSampleTime && q.mSampleTime < before.mSampleTime + 128 + 1500 && std::fmod(q.mSampleTime, 128) == 0, 1);
+		AudioTimeStamp far = {};
+		far.mSampleTime = before.mSampleTime + 10000; far.mFlags = kAudioTimeStampSampleTimeValid;
+		CHECK("nearest: a request ahead is rounded up to a block", w.dev()->getNearestStartTime(&far, 0), 0);
+		CHECK("nearest: ahead: the next block at or after it", far.mSampleTime >= before.mSampleTime + 10000 && far.mSampleTime < before.mSampleTime + 10000 + 128 && std::fmod(far.mSampleTime, 128) == 0, 1);
 		CHECK("nearest: with a host time", q.mFlags & kAudioTimeStampHostTimeValid, kAudioTimeStampHostTimeValid);
-		CHECK("nearest: a block boundary stays", w.dev()->getNearestStartTime(&q, 0) + q.mSampleTime, 1024);
+		AudioTimeStamp edge = {};
+		edge.mSampleTime = far.mSampleTime + 0; edge.mFlags = kAudioTimeStampSampleTimeValid;
+		CHECK("nearest: a block boundary ahead stays", w.dev()->getNearestStartTime(&edge, 0) + (edge.mSampleTime != far.mSampleTime), 0);
 		CHECK("nearest: an input start is refused", w.dev()->getNearestStartTime(&q, 1), kAudioHardwareUnsupportedOperationError);
 		w.dev()->stop(id);
 		cur(w, &rc);
@@ -153,4 +161,50 @@ static void times()
 	}
 }
 
-void timesSection() { times(); }
+// The time stamps of the second stream are the device's time, also when the first stream's snapshot is late; and a reading that
+// straddles a stop and a start does not fix the new line.
+static void line()
+{
+	for (int late = 0; late < 2; late++)
+	{
+		World w;
+		w.dev()->setBufferSize(8 * 128);
+		Io a, b;
+		const AudioDeviceIOProcID ia = mk(w, a), ib = mk(w, b);
+		if (late) fake->clockDelayMs = 150; // the first clock call of the older stream takes 150 ms
+		w.dev()->start(ia, nullptr, 0);
+		if (late) { sleepMs(20); fake->clockDelayMs = 0; } else { waitFor([&] { return hasTime(w); }); sleepMs(300); }
+		std::atomic<double> dev{-1};
+		b.onCall = [&](int call) { if (call == 1) { AudioTimeStamp t; if (w.dev()->getCurrentTime(&t) == 0) dev = t.mSampleTime; } };
+		w.dev()->start(ib, nullptr, 0);
+		waitFor([&] { return dev >= 0 && b.calls > 0; });
+		double now = -1;
+		{ std::lock_guard<std::mutex> g(b.mu); if (!b.nowSample.empty()) now = b.nowSample[0]; }
+		const char *n = late ? "two streams, the older one's clock is late: the second stream's inNow is the device's time" : "two streams: the second stream's inNow is the device's time";
+		CHECK(n, now >= 0 && std::abs(now - dev) < 2000 && now > 2000, 1);
+		w.dev()->stop(ia); w.dev()->stop(ib);
+	}
+	{	// a reading that took long, across a stop and a start of the device
+		World w;
+		w.dev()->setBufferSize(8 * 128);
+		Io a, b;
+		const AudioDeviceIOProcID ia = mk(w, a), ib = mk(w, b);
+		w.dev()->start(ia, nullptr, 0);
+		waitFor([&] { return hasTime(w); });
+		sleepMs(400);
+		DHGetTuning().timeGapMs = 150;
+		OSStatus rc = 99;
+		std::thread t([&] { AudioTimeStamp x; rc = w.dev()->getCurrentTime(&x); });
+		sleepMs(30);
+		DHGetTuning().timeGapMs = 0;
+		w.dev()->stop(ia);
+		w.dev()->start(ib, nullptr, 0);
+		t.join();
+		waitFor([&] { return b.calls > 3; });
+		CHECK("a reading across a stop and a start is not kept", rc, kAudioHardwareNotRunningError);
+		CHECK("the restarted device has its own time, not the old line", cur(w).mSampleTime < 48000 * 0.3, 1);
+		w.dev()->stop(ib);
+	}
+}
+
+void timesSection() { times(); line(); }

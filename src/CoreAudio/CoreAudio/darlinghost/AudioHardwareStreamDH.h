@@ -35,7 +35,9 @@ public:
 	bool clock(dhclk_t *c, int64_t *off) const; // the last snapshot of the provider and the sample offset of this stream; false before the first
 private:
 	void run();
-	void publish(const dhclk_t &c, uint64_t now, int64_t ownSample);
+	void publish(const dhclk_t &c);
+	void fixOffset(uint64_t now, int64_t ownSample);
+	int64_t offset();
 	bool closeChannel();
 	AudioHardwareImplDH *m_dev;
 	DHStreamParams m_p;
@@ -46,5 +48,5 @@ private:
 	mutable std::mutex m_tmu; // the three below; no call is made with it held
 	dhclk_t m_clk = {};
 	int64_t m_off = 0;
-	bool m_clkOk = false;
+	bool m_clkOk = false, m_offSet = false;
 };

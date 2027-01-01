@@ -175,6 +175,11 @@ static void forked()
 	{	// the child: the entries of the backend answer and call nothing of libdarlinghost (the fake leaves with 99 if it is called)
 		alarm(5);
 		int bad = 0;
+		// (before the stop: the copy of the parent's stream is still there, and must not give a time)
+		AudioTimeStamp t1 = {}, t2 = {}, t3;
+		t2.mSampleTime = 100; t2.mFlags = kAudioTimeStampSampleTimeValid;
+		if (w.dev()->getCurrentTime(&t1) != kAudioHardwareNotRunningError || w.dev()->translateTime(&t2, &t3) != kAudioHardwareNotRunningError
+			|| w.dev()->getNearestStartTime(&t2, 0) != kAudioHardwareNotRunningError) bad |= 16;
 		if (w.dev()->start(id, nullptr, 0) != kAudioHardwareBadDeviceError) bad |= 1;
 		OSStatus s = w.dev()->stop(id);
 		if (s != 0 && s != kAudioHardwareNotRunningError) bad |= 2;
@@ -186,7 +191,7 @@ static void forked()
 	}
 	int st = 0;
 	waitpid(pid, &st, 0);
-	CHECK("fork while playing: the child's start, stop, property and destroy answer and call nothing", WIFEXITED(st) ? WEXITSTATUS(st) : 255, 0);
+	CHECK("fork while playing: the child's start, stop, property, time and destroy answer and call nothing", WIFEXITED(st) ? WEXITSTATUS(st) : 255, 0);
 	CHECK("fork: the parent plays on", waitFor([&] { int n = io.calls; sleepMs(30); return io.calls > n; }), 1);
 	w.dev()->stop(id);
 }

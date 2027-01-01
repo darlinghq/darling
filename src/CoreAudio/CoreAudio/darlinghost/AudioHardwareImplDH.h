@@ -66,6 +66,7 @@ public:
 	OSStatus getCurrentTime(AudioTimeStamp*) override;
 	OSStatus translateTime(const AudioTimeStamp*, AudioTimeStamp*) override;
 	OSStatus getNearestStartTime(AudioTimeStamp*, UInt32) override;
+	bool olderWithoutClock(const AudioHardwareStreamDH *who); // a stream that started before this one and has no snapshot yet
 	int64_t clockOffsetFor(const AudioHardwareStreamDH *who, uint64_t now, int64_t ownSample); // sample offset that keeps the device time
 	void streamEnded(uint64_t seq, int end); // from the thread of a stream that gave up: its seq, and a DHEnd
 protected:
@@ -89,8 +90,10 @@ private:
 	uint64_t m_seq = 0; // the order of starts, under m_mu
 	void finishSlot(AudioDeviceIOProcID id); // the slot is over: remove it, wake the waiters, end the time line if nothing runs
 	std::mutex m_bsMu;  // m_bufferSize: the base class has no lock for it
-	std::mutex m_timeMu; // the last time answered; a leaf, nothing is called with it held
+	std::mutex m_timeMu; // the time line and its epoch; a leaf, nothing is called with it held
 	int64_t m_lastSample = INT64_MIN;
+	uint64_t m_epoch = 0; // counts the restarts of the line: an answer that was read before one is not committed after it
+	void resetLine();
 	bool deviceClock(dhclk_t *c, int64_t *off, bool *offscreen, uint32_t *period); // the oldest running stream that has a clock
 };
 

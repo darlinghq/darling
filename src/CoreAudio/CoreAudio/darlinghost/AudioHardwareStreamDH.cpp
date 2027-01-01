@@ -38,15 +38,27 @@ bool AudioHardwareStreamDH::clock(dhclk_t *c, int64_t *off) const
 	return m_clkOk;
 }
 
-// The first snapshot also fixes the offset: a stream that starts while another plays continues that one's time.
-void AudioHardwareStreamDH::publish(const dhclk_t &c, uint64_t now, int64_t ownSample)
+// The offset makes this stream's sample time continue the device's: fixed once, at the first block, against the oldest stream that
+// has a clock. Every time stamp of the stream carries it, so inNow and the output time are the device's time and the same line as
+// getCurrentTime.
+void AudioHardwareStreamDH::fixOffset(uint64_t now, int64_t ownSample)
 {
-	bool first;
-	{ std::lock_guard<std::mutex> g(m_tmu); first = !m_clkOk; }
-	const int64_t off = first ? m_dev->clockOffsetFor(this, now, ownSample) : 0;
+	const int64_t off = m_dev->clockOffsetFor(this, now, ownSample);
+	std::lock_guard<std::mutex> g(m_tmu);
+	m_off = off; m_offSet = true;
+}
+
+int64_t AudioHardwareStreamDH::offset()
+{
+	std::lock_guard<std::mutex> g(m_tmu);
+	return m_offSet ? m_off : 0;
+}
+
+void AudioHardwareStreamDH::publish(const dhclk_t &c)
+{
 	std::lock_guard<std::mutex> g(m_tmu);
 	m_clk = c;
-	if (first) { m_off = off; m_clkOk = true; }
+	m_clkOk = true;
 }
 
 void AudioHardwareStreamDH::begin()
@@ -110,7 +122,7 @@ void AudioHardwareStreamDH::run()
 	uint64_t written = 0, hostLast = 0, nowLast = 0;
 	int64_t nowSampleLast = INT64_MIN;
 	auto progress = SteadyClock::now();
-	bool armed = false; // the stall timer runs from the first frame the device took
+	bool armed = false, waited = false; // the stall timer runs from the first frame the device took
 	DHEnd end = kDHEndStopped;
 
 	while (!m_stop && end == kDHEndStopped)
@@ -133,8 +145,24 @@ void AudioHardwareStreamDH::run()
 		uint64_t hostNext = 0;
 		if (dhclk_host_of(&c, next, &hostNext) == 0) hostNext = dhclk_mono(&hostLast, hostNext); else hostNext = hostLast;
 		if (dhclk_sample_at(&c, now, &nowSample) == 0) nowSample = dhclk_mono_s(&nowSampleLast, nowSample); else nowSample = nowSampleLast;
-		if (started == 0) publish(c, now, nowSample);
-		const AudioTimeStamp tNow = stamp(nowSample, dhclk_mono(&nowLast, now)), tOut = stamp(next, hostNext);
+		if (!m_offSet)
+		{
+			// A younger stream waits a moment for the snapshot of an older one, so that it can continue that one's time; then it
+			// reads its own clock again, because what it has is from before the wait.
+			if (!waited)
+			{
+				waited = true;
+				bool slept = false;
+				for (int i = 0; i < 200 && !m_stop && m_dev->olderWithoutClock(this); i++)
+				{ slept = true; std::this_thread::sleep_for(std::chrono::milliseconds(1)); }
+				if (slept)
+					continue;
+			}
+			fixOffset(now, nowSample);
+		}
+		if (started == 0) publish(c);
+		const int64_t off = offset();
+		const AudioTimeStamp tNow = stamp(nowSample + off, dhclk_mono(&nowLast, now)), tOut = stamp(next + off, hostNext);
 
 		memset(buf.data(), 0, blockBytes);
 		if (DHGetTuning().preCallMs)

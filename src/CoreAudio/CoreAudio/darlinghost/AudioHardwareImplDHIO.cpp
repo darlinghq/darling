@@ -56,8 +56,15 @@ void AudioHardwareImplDH::finishSlot(AudioDeviceIOProcID id)
 	for (auto &r : m_slots)
 		any = any || r.second.st == kRunning;
 	if (!any)
-	{ std::lock_guard<std::mutex> t(m_timeMu); m_lastSample = INT64_MIN; }
+		resetLine();
 	m_cv.notify_all();
+}
+
+void AudioHardwareImplDH::resetLine()
+{
+	std::lock_guard<std::mutex> t(m_timeMu);
+	m_lastSample = INT64_MIN;
+	m_epoch++;
 }
 
 OSStatus AudioHardwareImplDH::start(AudioDeviceIOProcID id, AudioTimeStamp*, UInt32)
@@ -150,7 +157,7 @@ OSStatus AudioHardwareImplDH::start(AudioDeviceIOProcID id, AudioTimeStamp*, UIn
 	for (auto &r : m_slots)
 		any = any || r.second.st == kRunning;
 	if (!any)
-	{ std::lock_guard<std::mutex> t(m_timeMu); m_lastSample = INT64_MIN; }
+		resetLine();
 	std::shared_ptr<AudioHardwareStreamDH> stream;
 	{ std::lock_guard<std::mutex> b(m_bsMu); stream = std::make_shared<AudioHardwareStreamDH>(this, p); } // its base class reads m_bufferSize
 	try { stream->begin(); }
@@ -296,6 +303,18 @@ bool AudioHardwareImplDH::deviceClock(dhclk_t *c, int64_t *off, bool *offscreen,
 	return true;
 }
 
+bool AudioHardwareImplDH::olderWithoutClock(const AudioHardwareStreamDH *who)
+{
+	std::lock_guard<std::mutex> g(m_mu);
+	for (auto &r : m_slots)
+	{
+		dhclk_t t; int64_t o;
+		if (r.second.st == kRunning && r.second.s.get() != who && r.second.s->params().seq < who->params().seq && !r.second.s->clock(&t, &o))
+			return true;
+	}
+	return false;
+}
+
 int64_t AudioHardwareImplDH::clockOffsetFor(const AudioHardwareStreamDH *who, uint64_t now, int64_t ownSample)
 {
 	std::lock_guard<std::mutex> g(m_mu);
@@ -319,13 +338,23 @@ OSStatus AudioHardwareImplDH::getCurrentTime(AudioTimeStamp *out)
 {
 	dhclk_t c; int64_t off; bool offs; uint32_t period;
 	memset(out, 0, sizeof(*out));
+	if (DHForked()) return kAudioHardwareNotRunningError; // the streams of the parent are not ours
+	uint64_t epoch;
+	{ std::lock_guard<std::mutex> t(m_timeMu); epoch = m_epoch; }
 	if (!deviceClock(&c, &off, &offs, &period))
 		return kAudioHardwareNotRunningError;
 	const uint64_t now = offs ? c.ticks : mach_absolute_time();
 	int64_t s;
 	if (dhclk_sample_at(&c, now, &s))
 		return kAudioHardwareUnspecifiedError;
-	{ std::lock_guard<std::mutex> t(m_timeMu); s = dhclk_mono_s(&m_lastSample, s + off); } // a new snapshot must not move the time back
+	if (DHGetTuning().timeGapMs)
+		std::this_thread::sleep_for(std::chrono::milliseconds(DHGetTuning().timeGapMs));
+	{
+		std::lock_guard<std::mutex> t(m_timeMu);
+		if (epoch != m_epoch)
+			return kAudioHardwareNotRunningError; // the device stopped (and maybe restarted) while we read: the old line is not ours to extend
+		s = dhclk_mono_s(&m_lastSample, s + off); // a new snapshot must not move the time back
+	}
 	out->mSampleTime = Float64(s);
 	out->mHostTime = now;
 	out->mRateScalar = 1.0;
@@ -336,6 +365,8 @@ OSStatus AudioHardwareImplDH::getCurrentTime(AudioTimeStamp *out)
 OSStatus AudioHardwareImplDH::translateTime(const AudioTimeStamp *in, AudioTimeStamp *out)
 {
 	dhclk_t c; int64_t off; bool offs; uint32_t period;
+	if (DHForked())
+		return kAudioHardwareNotRunningError;
 	const bool sv = in->mFlags & kAudioTimeStampSampleTimeValid, hv = in->mFlags & kAudioTimeStampHostTimeValid;
 	if (!deviceClock(&c, &off, &offs, &period))
 		return kAudioHardwareNotRunningError;
@@ -364,20 +395,23 @@ OSStatus AudioHardwareImplDH::translateTime(const AudioTimeStamp *in, AudioTimeS
 
 static const UInt32 kDHStartTimeIsInput = 1; // kAudioDeviceStartTimeIsInputFlag
 
-// The first start the device can make at or after the request: a whole block on, in sample time. Output only.
+// The first start the device can make: the later of the request and the time now, rounded up to a whole block. Output only.
 OSStatus AudioHardwareImplDH::getNearestStartTime(AudioTimeStamp *io, UInt32 flags)
 {
 	if (flags & kDHStartTimeIsInput)
 		return kAudioHardwareUnsupportedOperationError;
-	AudioTimeStamp t;
+	AudioTimeStamp t, now;
 	OSStatus rc = translateTime(io, &t);
+	if (rc)
+		return rc;
+	rc = getCurrentTime(&now);
 	if (rc)
 		return rc;
 	dhclk_t c; int64_t off; bool offs; uint32_t period = 1;
 	deviceClock(&c, &off, &offs, &period);
 	if (!(t.mFlags & kAudioTimeStampSampleTimeValid) || t.mSampleTime < 0)
 		return kAudioHardwareIllegalOperationError;
-	const uint64_t p = period ? period : 1, s = uint64_t(t.mSampleTime);
+	const uint64_t p = period ? period : 1, s = std::max(uint64_t(t.mSampleTime), uint64_t(std::max(0.0, now.mSampleTime)));
 	AudioTimeStamp o = {};
 	o.mSampleTime = Float64((s + p - 1) / p * p);
 	o.mFlags = kAudioTimeStampSampleTimeValid;

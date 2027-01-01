@@ -23,6 +23,7 @@ struct DHTuning {
 	uint32_t stallMs = 10000;        // a device that takes no frame for this long, after the first, has stopped
 	uint32_t retryMs = 5000;         // no device or no provider: ask again after this long
 	uint32_t limitRetryMs = 500;     // a close is asynchronous: an open right after it can be DH_E_LIMIT
+	uint32_t timeGapMs = 0;          // test only: getCurrentTime waits this long between reading the clock and answering
 	bool failThread = false;         // test only: the thread of a stream cannot be made
 	uint32_t preCallMs = 0;          // test only: a stream thread waits this long before the gate of each IOProc call
 	uint32_t destroyGapMs = 0;       // test only: a destroy waits this long between the stop and the end of the ID
