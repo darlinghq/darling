@@ -145,11 +145,15 @@ enum cfm_m68k_status cfm_m68k_open_config(struct cfm_m68k *m, const struct cfm_h
 	ro_at = stubs_at + (c->stubs != 0 ? 0 : PIECE);
 	regs_at = ro_at + PIECE;
 	m->host = host;
-	length = regs_at + CFM_PAGE_SIZE;
+	length = round_up(regs_at + CFM_PAGE_SIZE, CFM_M68K_REGION_ALIGN);
 	m->region_length = length;
 	if (!host->map(host->ctx, length, &m->region, &m->region_address)) {
 		m->region = NULL;
 		return fail(err, CFM_M68K_ERR_MEMORY, 0, 0, length);
+	}
+	if (m->region_address % CFM_M68K_REGION_ALIGN != 0) {  /* the host's pages would cut the register block or low memory in two */
+		cfm_m68k_close(m);
+		return fail(err, CFM_M68K_ERR_MEMORY, 0, 0, m->region_address);
 	}
 	if ((uint64_t)m->region_address + m->region_length > UINT32_MAX) {  /* stack_top would be 0 */
 		cfm_m68k_close(m);
