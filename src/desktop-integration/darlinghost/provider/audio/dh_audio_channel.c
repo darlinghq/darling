@@ -13,10 +13,13 @@
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <unistd.h>
 #include <string.h>
 
 enum { FL_OFF = 1 };
-static atomic_int n_open, n_close, n_done;
+static atomic_int n_open, n_close, n_done, n_starts;
+enum { ST_NONE, ST_WAIT, ST_QUEUED, ST_DONE, START_CAP = 64 }; // a device channel waits for its start; at most START_CAP starts held at once
+static _Atomic uint32_t cached_period; // the last device period seen, so that an open sizes its ring without asking CoreAudio (which takes 1 to 140 ms)
 struct au {
 	dh_chan *ch;
 	dh_region reg;
@@ -26,6 +29,12 @@ struct au {
 	dha_clock_page *page;
 	float *scratch;
 	uint32_t seq, scratch_frames;      // seq: ours, the page is never read back
+	// The start of a device channel: the engine is created on the start queue, not on the control queue.
+	pthread_mutex_t lk;                // st, closing and reply
+	int st, closing;
+	mach_port_t reply;                 // the held reply of dha_start
+	dh_audio_desc d; dh_aeng_cfg cfg;  // what the start gives to dh_aeng_create
+	uint32_t ring, block, xflags;
 };
 
 // Copies the engine's clock into the page. Like the engine's own seqlock: odd, release fence, fields, even.
@@ -56,52 +65,104 @@ static uint32_t ring_size(uint32_t requested, uint32_t period)
 	uint32_t need = period ? dh_aeng_ring_for(requested / 2 ? requested / 2 : 1, period) : 0;
 	return need > requested ? need : requested;
 }
-// The device's period in frames at the rate the stream runs at, which is the device's; 0 without a device.
-static uint32_t device_period(void) { uint32_t rate, period; return dh_aeng_device_info(&rate, &period) ? 0 : period; }
 
 static int32_t au_open(dh_chan *ch, const dh_req *q, dh_rsp *r, void **state)
 {
 	const __typeof__(((dha_open *)0)->body) *b = q->body;
-	dh_audio_desc d0, d; uint32_t x = b->xflags, fb, ring, rw, ro, off, silent = x & DHA_X_SILENT_DEVICE, reserved = 0;
+	dh_audio_desc d0, d; uint32_t x = b->xflags, fb, ring, rw, ro, off, silent = x & DHA_X_SILENT_DEVICE, testonly = x & (DHA_X_SLOW_START | DHA_X_FAIL_START);
 	memcpy(&d0, &b->d, sizeof d0); // read once
 	int32_t st;
-	if ((x & ~(uint32_t)DHA_X_SILENT_DEVICE) || (silent && (!(q->conn_flags & DH_TEST) || !(q->provider_mode & DH_MODE_TEST)))) return DH_E_INVAL;
+	if ((x & ~(uint32_t)(DHA_X_SILENT_DEVICE | DHA_X_SLOW_START | DHA_X_FAIL_START)) || ((silent || testonly) && (!(q->conn_flags & DH_TEST) || !(q->provider_mode & DH_MODE_TEST)))) return DH_E_INVAL;
 	if ((st = dh_aeng_check(&d0))) return st;
 	off = !silent && ((q->conn_flags & DH_OFFSCREEN) || (q->provider_mode & DH_MODE_OFFSCREEN));
-	uint32_t period = off ? 0 : device_period();
-	for (int tries = 0;; tries++) {
-		d = d0; d.ring_frames = ring_size(d0.ring_frames, period);
-		if (!(ring = dh_aeng_ring_frames(d.ring_frames))) return DH_E_INVAL;
-		fb = dha_frame_bytes(d.channels, d.format); rw = dha_rw_bytes(ring, fb); ro = dha_ro_bytes(off);
-		if ((uint64_t)rw + ro > reserved && (st = dh_chan_reserve(ch, (uint64_t)rw + ro - reserved))) return st; // only the growth of a second try is charged
-		reserved = rw + ro;
-		struct au *s = calloc(1, sizeof *s);
-		mach_port_t ent = MACH_PORT_NULL;
-		dh_aeng *e = NULL;
-		if (!s) return DH_E_LIMIT;
-		pthread_mutex_init(&s->pub, 0);
-		if ((st = dh_region_create(&s->reg, (uint64_t)rw + ro)) || (st = dh_region_sub_readonly(&s->reg, rw, ro, &ent))) goto fail;
-		uint8_t *base = s->reg.addr;
-		s->bell = q->ports[0]; s->page = (dha_clock_page *)(base + rw + DHA_CLOCK_OFF);
-		if (off) { s->scratch = (float *)(base + rw + DHA_SCRATCH_OFF); s->scratch_frames = DHA_SCRATCH_BYTES / (d.channels * 4); }
-		dh_aeng_cfg cfg = { .sink = off ? DH_AENG_OFFSCREEN : DH_AENG_DEVICE, .flags = silent ? DH_AENG_MUTE : 0, .head = (const uint32_t *)(base + DHA_HEAD_OFF),
-			.tail = (uint32_t *)(base + rw + DHA_TAIL_OFF), .data = base + DHA_DATA_OFF, .data_bytes = (uint64_t)ring * fb, .space = off ? NULL : space, .ctx = s,
-			.block_frames = d0.ring_frames / 2 ? d0.ring_frames / 2 : 1 };
-		if ((st = dh_aeng_create(&d, &cfg, &e))) goto fail;
-		atomic_store_explicit(&s->e, e, memory_order_release);
-		publish(s);
-		r->ports[0].name = s->reg.entry; r->ports[0].disposition = MACH_MSG_TYPE_COPY_SEND;
-		r->ports[1].name = ent; r->ports[1].disposition = MACH_MSG_TYPE_MOVE_SEND;
-		r->body[2] = d.ring_frames; r->body[3] = d.rate_hz; r->body[4] = d.period_frames; r->body[5] = d.latency_us; r->body[6] = rw; r->body[7] = ro;
-		s->ch = ch; *state = s;
-		atomic_fetch_add(&n_open, 1);
-		return DH_OK;
+	uint32_t pending = !off || testonly; // a device channel, or a test one: the engine comes with dha_start
+	d = d0; d.ring_frames = ring_size(d0.ring_frames, off ? 0 : atomic_load(&cached_period));
+	if (!(ring = dh_aeng_ring_frames(d.ring_frames))) return DH_E_INVAL;
+	fb = dha_frame_bytes(d.channels, d.format); rw = dha_rw_bytes(ring, fb); ro = dha_ro_bytes(off);
+	if ((st = dh_chan_reserve(ch, (uint64_t)rw + ro))) return st;
+	struct au *s = calloc(1, sizeof *s);
+	mach_port_t ent = MACH_PORT_NULL;
+	dh_aeng *e = NULL;
+	if (!s) return DH_E_LIMIT;
+	pthread_mutex_init(&s->pub, 0); pthread_mutex_init(&s->lk, 0);
+	if ((st = dh_region_create(&s->reg, (uint64_t)rw + ro)) || (st = dh_region_sub_readonly(&s->reg, rw, ro, &ent))) goto fail;
+	uint8_t *base = s->reg.addr;
+	s->bell = q->ports[0]; s->page = (dha_clock_page *)(base + rw + DHA_CLOCK_OFF);
+	if (off) { s->scratch = (float *)(base + rw + DHA_SCRATCH_OFF); s->scratch_frames = DHA_SCRATCH_BYTES / (d.channels * 4); }
+	s->cfg = (dh_aeng_cfg){ .sink = off ? DH_AENG_OFFSCREEN : DH_AENG_DEVICE, .flags = silent ? DH_AENG_MUTE : 0, .head = (const uint32_t *)(base + DHA_HEAD_OFF),
+		.tail = (uint32_t *)(base + rw + DHA_TAIL_OFF), .data = base + DHA_DATA_OFF, .data_bytes = (uint64_t)ring * fb, .space = off ? NULL : space, .ctx = s,
+		.block_frames = d0.ring_frames / 2 ? d0.ring_frames / 2 : 1 };
+	s->d = d; s->ring = ring; s->block = s->cfg.block_frames; s->xflags = x;
+	if (!pending) { if ((st = dh_aeng_create(&s->d, &s->cfg, &e))) goto fail; atomic_store_explicit(&s->e, e, memory_order_release); publish(s); }
+	s->st = pending ? ST_WAIT : ST_NONE;
+	d = s->d;
+	r->ports[0].name = s->reg.entry; r->ports[0].disposition = MACH_MSG_TYPE_COPY_SEND;
+	r->ports[1].name = ent; r->ports[1].disposition = MACH_MSG_TYPE_MOVE_SEND;
+	r->body[2] = ring; r->body[3] = pending ? 0 : d.rate_hz; r->body[4] = pending ? 0 : d.period_frames; r->body[5] = pending ? 0 : d.latency_us; r->body[6] = rw; r->body[7] = ro; r->body[8] = pending;
+	s->ch = ch; *state = s;
+	atomic_fetch_add(&n_open, 1);
+	return DH_OK;
 fail:
-		if (ent != MACH_PORT_NULL) mach_port_deallocate(mach_task_self(), ent);
-		dh_region_destroy(&s->reg); pthread_mutex_destroy(&s->pub); free(s);
-		if (st != DH_E_INVAL || off || tries) return st;
-		period = device_period(); // the default device may have changed since the first look: once more
+	if (ent != MACH_PORT_NULL) mach_port_deallocate(mach_task_self(), ent);
+	dh_region_destroy(&s->reg); pthread_mutex_destroy(&s->pub); pthread_mutex_destroy(&s->lk); free(s);
+	return st;
+}
+
+static int32_t au_start(dh_chan *ch, struct au *s);
+// The start queue: one serial queue for every audio start, so that guests make no threads and CoreAudio is entered by one at a time. A start that waits in it
+// can be cancelled by close(). If CoreAudio hangs in one, the starts behind it stay queued: their clients get DH_E_TIMEOUT from their own call (10 s) and
+// destroy their channel, which cancels the start; the control queue is not involved, so other kinds notice nothing. The hung one keeps its channel.
+static dispatch_queue_t start_queue(void)
+{
+	static dispatch_queue_t q; static dispatch_once_t once;
+	dispatch_once(&once, ^{ q = dispatch_queue_create("dh.audio.start", DISPATCH_QUEUE_SERIAL); });
+	return q;
+}
+static void start_close(void *ctx);
+static void start_run(void *ctx)
+{
+	struct au *s = ctx;
+	dh_aeng *e = NULL;
+	int32_t st = 0; uint32_t extra[3] = { 0 };
+	pthread_mutex_lock(&s->lk); int cancel = s->closing; pthread_mutex_unlock(&s->lk);
+	if (!cancel) {
+		if (s->xflags & DHA_X_SLOW_START) usleep(500 * 1000);
+		if (s->xflags & DHA_X_FAIL_START) st = DH_E_PROVIDER;
+		else {
+			uint32_t rate, period;
+			if (s->cfg.sink == DH_AENG_DEVICE && !dh_aeng_device_info(&rate, &period)) {
+				atomic_store(&cached_period, period);
+				uint32_t need = dh_aeng_ring_for(s->block, period);
+				if (need > s->ring) { extra[1] = need; goto answer; } // too small for this device: the client opens again, the open knows the period now
+			}
+			st = dh_aeng_create(&s->d, &s->cfg, &e);
+		}
 	}
+answer:
+	pthread_mutex_lock(&s->lk);
+	if (e) atomic_store_explicit(&s->e, e, memory_order_release);
+	mach_port_t reply = s->reply; s->reply = MACH_PORT_NULL;
+	int closing = s->closing; s->st = ST_DONE;
+	pthread_mutex_unlock(&s->lk);
+	if (!st && e && !closing) { publish(s); extra[0] = s->d.rate_hz; extra[1] = s->d.period_frames; extra[2] = s->d.latency_us; }
+	dh_late_reply(reply, DHA_START + 100, closing ? DH_E_DISCONNECTED : st, extra, 3);
+	atomic_fetch_sub(&n_starts, 1);
+	if (closing) start_close(s); // close() left the end of the channel to us
+}
+// Control queue. The held reply: dh_take_reply, then the start queue answers it.
+static int32_t au_start(dh_chan *ch, struct au *s)
+{
+	mach_port_t rp;
+	pthread_mutex_lock(&s->lk);
+	if (s->st != ST_WAIT) { pthread_mutex_unlock(&s->lk); return DH_E_INVAL; } // a second start, or one that is not pending
+	rp = dh_take_reply(ch); // not inside MACH_PORT_VALID: the macro uses its argument twice
+	if (!MACH_PORT_VALID(rp)) { pthread_mutex_unlock(&s->lk); return DH_E_INVAL; }
+	if (atomic_load(&n_starts) >= START_CAP) { pthread_mutex_unlock(&s->lk); dh_late_reply(rp, DHA_START + 100, DH_E_LIMIT, (uint32_t[3]){ 0 }, 3); return DH_E_LIMIT; }
+	s->reply = rp; s->st = ST_QUEUED;
+	atomic_fetch_add(&n_starts, 1);
+	pthread_mutex_unlock(&s->lk);
+	dispatch_async_f(start_queue(), s, start_run);
+	return DH_OK; // ignored: the reply is held
 }
 
 // Offscreen only. One pull per request, at most the scratch area, so no request holds the control queue long.
@@ -110,12 +171,13 @@ static int32_t au_control(dh_chan *ch, void *state, const dh_req *q, dh_rsp *r)
 	struct au *s = state;
 	uint32_t frames, took = 0;
 	int32_t st;
-	(void)ch;
+	if (q->id == DHA_START) return au_start(ch, s);
 	memcpy(&frames, (const uint32_t *)q->body + 1, sizeof frames); // after the handle
 	if (q->id != DHA_READ) return DH_E_INVAL;
 	if (!s->scratch) return DH_E_UNSUPPORTED;
+	if (!atomic_load_explicit(&s->e, memory_order_acquire)) return DH_E_INVAL; // its start has not finished
 	if (!frames || frames > s->scratch_frames) return DH_E_INVAL;
-	st = dh_aeng_pull(atomic_load_explicit(&s->e, memory_order_relaxed), s->scratch, frames, &took);
+	st = dh_aeng_pull(atomic_load_explicit(&s->e, memory_order_acquire), s->scratch, frames, &took);
 	publish(s);
 	if (took) dh_bell_ring(s->bell); // room for the writer
 	r->body[1] = took;
@@ -128,7 +190,7 @@ static void au_done(void *ctx)
 	dh_chan *ch = s->ch;
 	mach_port_deallocate(mach_task_self(), s->bell);
 	dh_region_destroy(&s->reg);
-	pthread_mutex_destroy(&s->pub);
+	pthread_mutex_destroy(&s->pub); pthread_mutex_destroy(&s->lk);
 	free(s);
 	atomic_fetch_add(&n_done, 1);
 	dh_chan_closed(ch);
@@ -137,10 +199,18 @@ static void au_done(void *ctx)
 static void start_close(void *ctx)
 {
 	struct au *s = ctx;
-	if (dh_aeng_close(atomic_load_explicit(&s->e, memory_order_relaxed), au_done, s))
+	dh_aeng *e = atomic_load_explicit(&s->e, memory_order_acquire);
+	if (!e) { au_done(s); return; } // the start never made an engine, or failed
+	if (dh_aeng_close(e, au_done, s))
 		dispatch_after_f(dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC), dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), s, start_close);
 }
-static void au_close(dh_chan *ch, void *state) { (void)ch; atomic_fetch_add(&n_close, 1); start_close(state); }
+static void au_close(dh_chan *ch, void *state)
+{
+	struct au *s = state;
+	(void)ch; atomic_fetch_add(&n_close, 1);
+	pthread_mutex_lock(&s->lk); s->closing = 1; int held = s->st == ST_QUEUED; pthread_mutex_unlock(&s->lk);
+	if (!held) start_close(s); // else the start queue ends the channel when it gets to it, and answers the held reply
+}
 
 // The provider's counters, for the tests: what every audio channel must give back.
 static int au_stats(char *buf, size_t n)
@@ -160,7 +230,7 @@ static int au_stats(char *buf, size_t n)
 		for (unsigned i = 0; i < tc; i++) mach_port_deallocate(mach_task_self(), th[i]);
 		vm_deallocate(mach_task_self(), (vm_address_t)th, tc * sizeof *th);
 	}
-	return snprintf(buf, n, "aopens=%d acloses=%d adone=%d arefs=%d arecv=%d aentries=%d athreads=%d avirt=%d", atomic_load(&n_open), atomic_load(&n_close), atomic_load(&n_done), refs, recv, entries, threads,
+	return snprintf(buf, n, "aopens=%d acloses=%d adone=%d astarts=%d arefs=%d arecv=%d aentries=%d athreads=%d avirt=%d", atomic_load(&n_open), atomic_load(&n_close), atomic_load(&n_done), atomic_load(&n_starts), refs, recv, entries, threads,
 		task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&vi, &c) ? 0 : (int)(vi.virtual_size >> 20));
 }
 

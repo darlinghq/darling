@@ -45,7 +45,8 @@ static int32_t check_desc(const dh_audio_desc *d)
 	return DH_OK;
 }
 
-int32_t dh_audio_open_ex(uint32_t conn, dh_audio_desc *d, uint32_t xflags, uint32_t *ch)
+// retry: set when the provider's ring was too small for the device it found at the start; the caller opens once more.
+static int32_t open_once(uint32_t conn, dh_audio_desc *d, uint32_t xflags, uint32_t *ch, int *retry)
 {
 	dh_audio_desc in;
 	dha_open q; dh_reply_buf m;
@@ -60,12 +61,12 @@ int32_t dh_audio_open_ex(uint32_t conn, dh_audio_desc *d, uint32_t xflags, uint3
 	q.body.d = in; q.body.xflags = xflags;
 	r = dh_call(conn, &q.h, sizeof(dha_open_rep), 2, &m); // the MOVE_SEND right is used up, whatever happens
 	if (r) { dh_cchan_bell_free(&rx, &none); return r; }
-	struct { int32_t status; uint32_t handle, ring_frames, rate_hz, period_frames, latency_us, rw_bytes, ro_bytes; } b;
+	struct { int32_t status; uint32_t handle, ring_frames, rate_hz, period_frames, latency_us, rw_bytes, ro_bytes, pending; } b;
 	memcpy(&b, dh_reply_body(&m, 2), sizeof b); // read once
 	uint32_t fb = dha_frame_bytes(in.channels, in.format), ring = b.ring_frames;
 	int off = b.ro_bytes == dha_ro_bytes(1);
-	if (!b.handle || ring < in.ring_frames || (ring & (ring - 1)) || (ring > 256 && ring / 2 >= in.ring_frames) || ring > (1u << 20) || b.rate_hz < 8000 || b.rate_hz > 384000 ||
-	    !b.period_frames || b.period_frames > (1u << 20) || b.latency_us > 10000000u || b.rw_bytes != dha_rw_bytes(ring, fb) || (!off && b.ro_bytes != dha_ro_bytes(0)) ||
+	if (!b.handle || ring < in.ring_frames || (ring & (ring - 1)) || (ring > 256 && ring / 2 >= in.ring_frames) || ring > (1u << 20) || b.pending > 1 ||
+	    (b.pending ? (b.rate_hz || b.period_frames || b.latency_us) : (b.rate_hz < 8000 || b.rate_hz > 384000 || !b.period_frames || b.period_frames > (1u << 20) || b.latency_us > 10000000u)) || b.rw_bytes != dha_rw_bytes(ring, fb) || (!off && b.ro_bytes != dha_ro_bytes(0)) ||
 	    !MACH_PORT_VALID(dh_reply_port(&m, 0)) || !MACH_PORT_VALID(dh_reply_port(&m, 1))) {
 		mach_msg_destroy(&m.h);
 		if (b.handle) destroy_at(conn, b.handle);
@@ -97,12 +98,36 @@ int32_t dh_audio_open_ex(uint32_t conn, dh_audio_desc *d, uint32_t xflags, uint3
 		if (r) dh_cchan_remove(conn, b.handle);
 	}
 	if (r) { destroy_at(conn, b.handle); return r == DH_E_HANDLE ? DH_E_PROVIDER : r; }
+	if (b.pending) { // the engine of a device channel is made by the provider's start queue: wait for it, with no lock held
+		dha_start sq; dh_reply_buf sm;
+		memset(&sq, 0, sizeof sq);
+		sq.h.msgh_size = sizeof sq; sq.h.msgh_id = DHA_START; sq.handle = b.handle;
+		r = dh_call(conn, &sq.h, sizeof(dha_start_rep), 0, &sm);
+		uint32_t x[3] = { 0 };
+		if (!r) memcpy(x, (const uint32_t *)dh_reply_body(&sm, 0) + 1, sizeof x); // read once: rate, period, latency
+		if (!r && !x[0]) { *retry = x[1] > ring && x[1] <= (1u << 20); r = DH_E_PROVIDER; } // refused: the ring is too small for the device
+		else if (!r && (x[0] < 8000 || x[0] > 384000 || !x[1] || x[1] > (1u << 20) || x[2] > 10000000u)) r = DH_E_PROVIDER;
+		if (r) { dh_cchan_remove(conn, b.handle); destroy_at(conn, b.handle); return r; }
+		b.rate_hz = x[0]; b.period_frames = x[1]; b.latency_us = x[2];
+		dh_cchan *c = dh_cchan_enter(conn, b.handle, DH_CK_AUDIO);
+		if (!c || !au_of(c)) { if (c) dh_cchan_leave(c); destroy_at(conn, b.handle); return DH_E_PROVIDER; }
+		struct au *a = au_of(c); a->rate = b.rate_hz; a->period = b.period_frames;
+		dh_cchan_leave(c);
+	}
 	d->ring_frames = ring; d->rate_hz = b.rate_hz; d->period_frames = b.period_frames; d->latency_us = b.latency_us;
 	*ch = b.handle;
 	return DH_OK;
 }
 
 int32_t dh_audio_open(uint32_t conn, dh_audio_desc *d, uint32_t *ch) { return dh_audio_open_ex(conn, d, 0, ch); }
+
+int32_t dh_audio_open_ex(uint32_t conn, dh_audio_desc *d, uint32_t xflags, uint32_t *ch)
+{
+	int retry = 0;
+	int32_t r = open_once(conn, d, xflags, ch, &retry);
+	if (r && retry) { retry = 0; r = open_once(conn, d, xflags, ch, &retry); } // the provider has learned the device's period
+	return r;
+}
 
 int32_t dh_audio_write(uint32_t conn, uint32_t ch, const void *frames, uint32_t buf_bytes, uint32_t timeout_us, uint32_t *frames_written)
 {

@@ -46,10 +46,12 @@
   pidversion. A guest that runs many processes can still use up the totals, 256 channels and the memory cap, and starve the others. A process
   that execs gets a new pidversion and a fork is a new pid, so the count starts again while the old channels are still closing: one pid can hold
   64 channels and its share of memory per exec for as long as they close slowly, and the limit does not hold one guest to its share.
-- Audio: an open on the device sink runs dh_aeng_create on the control queue, which serves every guest of every kind, so while it runs no other client
-  (window, decoder, audio) gets an answer. Measured on the real device, muted: the first open took 200 to 220 ms, later ones 3 to 152 ms (mostly 10 to
-  60); close takes 0 to 6 ms. A guest that opens in a loop can keep the queue busy. Offscreen opens take well under 1 ms. A held reply (the channel core
-  allows one) would move the create to a worker; it is not done.
+- Audio: the engine of a device channel is made on a serial start queue of the provider (dha_start, the reply is held), not on the control queue, so that the 10 to
+  220 ms CoreAudio needs (measured muted on the real device: first open 200 to 220 ms, later ones 3 to 150 ms, of which device_info 140 ms at first and 1 to 4
+  ms later, create 10 to 55 ms) hold no other client, also no window or decoder. Starts run one at a time. If CoreAudio hangs in one, the starts behind it wait:
+  their clients get DH_E_TIMEOUT from their own call after 10 s and destroy the channel, which cancels the start; the hung one keeps its channel (and a
+  thread of the queue) until the process ends. At most 64 starts are held at once (DH_E_LIMIT above). The ring is sized from the device period of the last start
+  seen; if the device changed and the ring is too small, the client opens once more.
 - Audio: a provider killed while a device channel plays is noticed by a blocked dh_audio_write within 97 to 109 ms (one 100 ms slice of dh_cchan_wait,
   offscreen 11 to 20 ms); under heavy load it took up to 400 ms, which is the bound the tests use.
 - Audio: a per-process limit of audio channels is not there yet; one process may take all 32 of a connection and 8 connections.

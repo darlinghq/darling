@@ -16,27 +16,35 @@
 #define DH_AUDIO_PROTO_H
 #include "dh_proto.h"
 
-enum { DHA_OPEN = 1400, DHA_READ = 1401, DHA_DESTROY = 1402 }; // requests; a reply is the request + 100
-enum { DHA_X_SILENT_DEVICE = 1 };   // open, xflags: the device sink, muted. Only a --test provider and a connection with DH_TEST accept it
+enum { DHA_OPEN = 1400, DHA_READ = 1401, DHA_DESTROY = 1402, DHA_START = 1403 }; // requests; a reply is the request + 100
+enum { DHA_X_SILENT_DEVICE = 1, DHA_X_SLOW_START = 2, DHA_X_FAIL_START = 4 }; // open, xflags. SILENT_DEVICE: the device sink, muted. SLOW_START: the start (also of an
+// offscreen channel) waits 500 ms before it creates the engine. FAIL_START: the start fails with DH_E_PROVIDER. Only a --test provider and a connection with DH_TEST accept any
 enum { DHA_UNIT = 16 << 10, DHA_HEAD_OFF = 0, DHA_DATA_OFF = 128, DHA_TAIL_OFF = 0, DHA_CLOCK_OFF = 128, DHA_SCRATCH_OFF = 16 << 10, DHA_SCRATCH_BYTES = 64 << 10 };
 
 #pragma pack(push, 4)
 // The request carries the guest's space doorbell (a send right; the provider rings it after it took frames out of the ring).
 typedef struct { mach_msg_header_t h; mach_msg_body_t b; mach_msg_port_descriptor_t bell; struct { dh_audio_desc d; uint32_t xflags; } body; } dha_open;
-// Rights: the read-write entry of the region, the read-only entry of part 2. ring_frames, rate_hz, period_frames, latency_us: the granted values.
-typedef struct { mach_msg_header_t h; mach_msg_body_t b; mach_msg_port_descriptor_t d[2]; struct { int32_t status; uint32_t handle, ring_frames, rate_hz, period_frames, latency_us, rw_bytes, ro_bytes; } body; } dha_open_rep;
+// Rights: the read-write entry of the region, the read-only entry of part 2. ring_frames: the granted ring. Offscreen: rate_hz, period_frames and latency_us are
+// granted too and pending is 0. A device channel has no engine yet (creating one takes 10 to 200 ms and must not hold the control queue): the three are 0 and
+// pending is 1, and the channel is used only after its dha_start is answered.
+typedef struct { mach_msg_header_t h; mach_msg_body_t b; mach_msg_port_descriptor_t d[2]; struct { int32_t status; uint32_t handle, ring_frames, rate_hz, period_frames, latency_us, rw_bytes, ro_bytes, pending; } body; } dha_open_rep;
 // Offscreen only: pulls `frames` frames (1 to scratch bytes / (channels * 4)) into the scratch area. took: those that came from the ring.
 typedef struct { mach_msg_header_t h; struct { uint32_t handle, frames; } body; } dha_read;
 typedef struct { mach_msg_header_t h; struct { int32_t status; uint32_t took; } body; } dha_read_rep;
+// Only when pending: the provider creates the engine on its own serial queue (a start waits behind the others) and answers when it is there. At most one per
+// channel. Status DH_OK with rate_hz 0 and a ring size in period_frames: the ring was too small for this device's period; open again (the period is known now).
+typedef struct { mach_msg_header_t h; uint32_t handle; } dha_start;
+typedef struct { mach_msg_header_t h; struct { int32_t status; uint32_t rate_hz, period_frames, latency_us; } body; } dha_start_rep;
 typedef struct { mach_msg_header_t h; uint32_t handle; } dha_destroy;
 typedef struct { mach_msg_header_t h; int32_t status; } dha_destroy_rep;
 #pragma pack(pop)
-DH_STATIC_ASSERT(sizeof(dha_open) == 72 && sizeof(dha_open_rep) == 84 && sizeof(dha_read) == 32 && sizeof(dha_read_rep) == 32 && sizeof(dha_destroy) == 28 && sizeof(dha_destroy_rep) == 28, dha_sizes);
+DH_STATIC_ASSERT(sizeof(dha_open) == 72 && sizeof(dha_open_rep) == 88 && sizeof(dha_start) == 28 && sizeof(dha_start_rep) == 40 && sizeof(dha_read) == 32 && sizeof(dha_read_rep) == 32 && sizeof(dha_destroy) == 28 && sizeof(dha_destroy_rep) == 28, dha_sizes);
 
 #define DHA_ROWS { \
 	{ DHA_OPEN, DH_PORT_CONNECTION, sizeof(dha_open), 1, 1 }, { DHA_OPEN + 100, DH_PORT_REPLY, sizeof(dha_open_rep), 1, 2 }, \
 	{ DHA_READ, DH_PORT_CONNECTION, sizeof(dha_read), 0, 0 }, { DHA_READ + 100, DH_PORT_REPLY, sizeof(dha_read_rep), 0, 0 }, \
-	{ DHA_DESTROY, DH_PORT_CONNECTION, sizeof(dha_destroy), 0, 0 }, { DHA_DESTROY + 100, DH_PORT_REPLY, sizeof(dha_destroy_rep), 0, 0 } }
+	{ DHA_DESTROY, DH_PORT_CONNECTION, sizeof(dha_destroy), 0, 0 }, { DHA_DESTROY + 100, DH_PORT_REPLY, sizeof(dha_destroy_rep), 0, 0 }, \
+	{ DHA_START, DH_PORT_CONNECTION, sizeof(dha_start), 0, 0 }, { DHA_START + 100, DH_PORT_REPLY, sizeof(dha_start_rep), 0, 0 } }
 
 // The clock page at DHA_CLOCK_OFF of part 2. status: 0, or DH_E_DISCONNECTED once the stream ended for good (the ring's producer broke the rules).
 typedef struct { uint32_t seq; int32_t status; uint32_t w[12]; } dha_clock_page; // w: dh_audio_clock_t as uint32 words
