@@ -71,3 +71,8 @@ signatures and argument labels are read from those names.
 `tests/jetui_layout.swift` lays out boxes against this module and checks the frames; `tests/jetui_views.swift`
 checks fonts, text, separators, reuse and the view controllers. On a Mac, compile
 `src/JetUI.m` and `swift/*.swift` as the module JetUI (`-enable-library-evolution`), then each test against it.
+
+## Types that PodcastsUI names
+
+`swift/Podcasts.swift`: `LanguageAwareString`, from a name the Podcasts app's main executable imports from PodcastsUI. Its
+members are ours.

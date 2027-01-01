@@ -49,6 +49,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT
 			swift/CoreModels.swift
 			swift/PlaybackAndErrors.swift
 			swift/LoggerAndExtensions.swift
+			swift/TypesForPodcastsUI.swift
 		MODULES Foundation CoreFoundation os ObjectiveC Darwin
 		MODULE_SUBDIR PodcastsFoundation
 		FLAGS -enable-library-evolution

@@ -55,6 +55,7 @@ if (TARGET swiftAppKit)
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Geometry.swift"
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Loading.swift"
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Measuring.swift"
+			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Podcasts.swift"
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Positions.swift"
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Reuse.swift"
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Separator.swift"

@@ -34,3 +34,8 @@ Declarations that the imported signatures force and that have no imported name: 
 `swift/shims` declares `ACAccountStore` itself, so a source client that imports `Accounts` too does not see `activeAccount`.
 
 Tests: `tests/jetengine.swift`, run on a hosted Mac against this module built there. The checks of the presenter, intent, script and exclusion request types are newer and have only been compiled.
+
+## Types that PodcastsUI names
+
+`swift/Podcasts.swift`: `IntentDispatchTimeout`, `PageIntentInstrumentation` and `PageMetrics.Instruction`, from the names
+the Podcasts app's main executable imports from PodcastsUI. Their cases and members are ours.

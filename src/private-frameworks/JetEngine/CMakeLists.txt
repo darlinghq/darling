@@ -55,6 +55,7 @@ if (TARGET swiftDispatch AND TARGET swiftFoundation)
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Preferences.swift"
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Logging.swift"
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Games.swift"
+			"${CMAKE_CURRENT_SOURCE_DIR}/swift/Podcasts.swift"
 		MODULES Dispatch Foundation
 		# Other Swift code imports it with SUBDIR_MODULES JetEngine/JetEngine.
 		MODULE_SUBDIR JetEngine
