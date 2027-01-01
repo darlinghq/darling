@@ -47,35 +47,44 @@ static int resolve_called;
 static mach_port_t self(void) { return mach_task_self(); }
 
 // fork: see dh_client_call.h. owner: the pid that claimed the reset, done: the pid whose reset has finished. Only a CAS winner resets; a thread that lost waits for done.
-static pid_t fk_owner, fk_done;
-static void (*fk_hooks[8])(void);
-void dh_fork_hook(void (*fn)(void))
+static pid_t fk_owner, fk_done, fk_in; // fk_in: the pid whose reset is at the hooks, run by fk_thr
+static pthread_t fk_thr;
+static void (*fk_hooks[DH_FORK_HOOKS])(void);
+int32_t dh_fork_hook(void (*fn)(void))
 {
-	for (int i = 0; i < 8; i++) {
+	dh_fork_check(); // the process is claimed first: a hook registered before the first client call is there when a fork comes, and is not run by that first call
+	for (int i = 0; i < DH_FORK_HOOKS; i++) {
 		void (*o)(void) = __atomic_load_n(&fk_hooks[i], __ATOMIC_ACQUIRE);
-		if (o == fn) return;
-		if (!o && __atomic_compare_exchange_n(&fk_hooks[i], &o, fn, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return;
-		if (o == fn) return;
+		if (o == fn) return DH_OK; // the same function twice counts once
+		if (!o && __atomic_compare_exchange_n(&fk_hooks[i], &o, fn, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return DH_OK;
+		if (o == fn) return DH_OK;
 	}
+	return DH_E_LIMIT; // full: the kind sees it
 }
 void dh_fork_check(void)
 {
 	pid_t me = getpid(), o = __atomic_load_n(&fk_owner, __ATOMIC_ACQUIRE);
 	if (__atomic_load_n(&fk_done, __ATOMIC_ACQUIRE) == me) return;
 	if (o != me && __atomic_compare_exchange_n(&fk_owner, &o, me, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
-		pthread_mutex_t fresh = PTHREAD_MUTEX_INITIALIZER;
+		if (o) { // a process that used the client before: this is a child of a fork (a process that never did has nothing of a parent's, the first call only claims it)
+			pthread_mutex_t fresh = PTHREAD_MUTEX_INITIALIZER;
 #ifdef DH_TEST_COUNTERS
-		__atomic_fetch_add(&dh_test_fork_resets, 1, __ATOMIC_RELAXED);
+			__atomic_fetch_add(&dh_test_fork_resets, 1, __ATOMIC_RELAXED);
 #endif
-		mu = fresh; // no other thread of this process exists that could hold it: a lock of the parent's copy may be held for ever
-		for (int i = 0; i < SLOTS; i++) { uint32_t g = tab[i].gen; tab[i] = (struct slot){ .gen = g }; } // the parent's ports are not released, the generation stays
+			mu = fresh; // no other thread of this process exists that could hold it: a lock of the parent's copy may be held for ever
+			for (int i = 0; i < SLOTS; i++) { uint32_t g = tab[i].gen; tab[i] = (struct slot){ .gen = g }; } // the parent's ports are not released, the generation stays
 #ifdef DH_HOST_SIDE
-		resolve_called = 0; host_svc = MACH_PORT_NULL;
+			resolve_called = 0; host_svc = MACH_PORT_NULL;
 #endif
-		dh_cchan_reset_child();
-		for (int i = 0; i < 8; i++) { void (*f)(void) = __atomic_load_n(&fk_hooks[i], __ATOMIC_ACQUIRE); if (f) f(); }
+			dh_cchan_reset_child();
+			fk_thr = pthread_self(); __atomic_store_n(&fk_in, me, __ATOMIC_RELEASE); // the tables are fresh now: a hook may call the client, on this thread only
+			for (int i = 0; i < DH_FORK_HOOKS; i++) { void (*f)(void) = __atomic_load_n(&fk_hooks[i], __ATOMIC_ACQUIRE); if (f) f(); }
+		}
 		__atomic_store_n(&fk_done, me, __ATOMIC_RELEASE);
-	} else while (__atomic_load_n(&fk_done, __ATOMIC_ACQUIRE) != me) sched_yield();
+	} else while (__atomic_load_n(&fk_done, __ATOMIC_ACQUIRE) != me) {
+		if (__atomic_load_n(&fk_in, __ATOMIC_ACQUIRE) == me && pthread_equal(fk_thr, pthread_self())) return; // a hook of the reset calls the client
+		sched_yield();
+	}
 }
 static void drop_recv(mach_port_t p) { if (p != MACH_PORT_NULL) mach_port_mod_refs(self(), p, MACH_PORT_RIGHT_RECEIVE, -1); }
 static void drop_send(mach_port_t p) { if (p != MACH_PORT_NULL) mach_port_deallocate(self(), p); }

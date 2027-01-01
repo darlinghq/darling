@@ -96,12 +96,18 @@ ARCHFLAG="${ARCHFLAG:-} --tsan" mut closing-flag-plain client/dh_client_chan.c '
 # kinds and fork (macos/dh-client-fork). A mutant that hangs the child is caught by the limit of the mode
 mut kind-ignored client/dh_client_chan.c 's/if (ckind \&\& c->ckind != ckind) c = NULL; else c->uses++;/c->uses++;/' fork 'kind: the window and vdec'
 mut fork-check-off client/dh_client.c 's/if (__atomic_load_n(&fk_done, __ATOMIC_ACQUIRE) == me) return;/return;/' fork 'in the child every call'
+mut fork-check-off-port client/dh_client.c 's/if (__atomic_load_n(&fk_done, __ATOMIC_ACQUIRE) == me) return;/return;/' fork 'own ports'
 mut fork-slots-kept client/dh_client.c 's/tab\[i\] = (struct slot){ .gen = g };/(void)g;/' fork 'in the child every call'
 mut fork-gen-reset client/dh_client.c 's/tab\[i\] = (struct slot){ .gen = g };/tab[i] = (struct slot){ .gen = 0 }; (void)g;/' fork 'connects anew, with another handle'
-mut fork-lock-kept client/dh_client.c 's/^\t\tmu = fresh;/\t\t(void)fresh;/' fork 'connection lock'
+mut fork-lock-kept client/dh_client.c 's/^\t\t\tmu = fresh;/\t\t\t(void)fresh;/' fork 'connection lock'
 mut fork-chan-lock-kept client/dh_client_chan.c '/^void dh_cchan_reset_child/,/^}/s/mu = fresh; head = NULL;/head = NULL; (void)fresh;/' fork 'channel table lock'
 mut fork-chan-records-kept client/dh_client_chan.c '/^void dh_cchan_reset_child/,/^}/s/mu = fresh; head = NULL;/mu = fresh;/' fork 'in the child every call'
 mut fork-reset-twice client/dh_client.c 's/__atomic_compare_exchange_n(&fk_owner, &o, me, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)/(fk_owner = me, 1)/' fork 'four threads of a child'
+mut hook-ninth-dropped client/dh_client.c 's/return DH_E_LIMIT; \/\/ full: the kind sees it/return DH_OK;/' forkhook 'a ninth different one'
+mut hook-twice-twice client/dh_client.c '/^int32_t dh_fork_hook/,/^}/{/if (o == fn) return DH_OK;/d;}' forkhook 'each hook ran exactly once'
+mut hook-at-first-call client/dh_client.c 's/if (o) { \/\/ a process that used the client before/if (1) { \/\/ a process that used the client before/' forkhook 'runs no hook'
+mut hooks-not-run client/dh_client.c 's/if (f) f(); }/(void)f; }/' forkhook 'each hook ran exactly once|held at the fork'
+mut hook-client-call-stuck client/dh_client.c 's/if (__atomic_load_n(&fk_in, __ATOMIC_ACQUIRE) == me \&\& pthread_equal(fk_thr, pthread_self())) return;//' forkhook 'not stuck'
 
 # a report in the log of the first of killring's 200 providers is found after the other 199 have used the same log
 ARCHFLAG="${ARCHFLAG:-} --tsan" mut killring-first-report tests/region_test.c 's/^\tstruct wt t = WT(ch, 0, 0); pthread_create(&t.th, 0, ringer, &t);$/&if (!i) dprintf(2, "WARNING: ThreadSanitizer: planted\\n");/' killring "sanitizer reports"

@@ -1058,6 +1058,7 @@ static void killring_cases(const char *bin, const char *log, int n)
 // The child of a fork has the parent's tables but none of its rights or mappings: every call on a handle of the parent is DH_E_HANDLE and touches nothing, and the child
 // can connect anew. The child reports with one byte per check through a pipe (the client library is the only thing it runs). A lock that another thread of the parent holds at the
 // fork must not hang it (dh_test_lock_hook holds the table lock of the channels or of the connections on the thread that asks).
+extern uint32_t dh_test_fork_resets;
 enum { FK_N = 24 };
 static _Atomic int hold_which = -1, hold_held, hold_release; static pthread_t holder;
 static void lock_hook(int w)
@@ -1065,17 +1066,20 @@ static void lock_hook(int w)
 	if (w == atomic_load(&hold_which) && pthread_equal(pthread_self(), holder)) { atomic_store(&hold_which, -1); atomic_store(&hold_held, 1); while (!atomic_load(&hold_release)) usleep(500); }
 }
 static void *holder_thr(void *a) { uint32_t lo, hi, len, ch = (uint32_t)(uintptr_t)a; holder = pthread_self(); dh_map(conn, ch, 1, DH_MAP_READ, &lo, &hi, &len); dh_unmap(conn, ch, 1); return 0; }
+extern mach_port_t dh_test_client_port(uint32_t conn);
 static char fk_name[96];
-static int fk_child(uint32_t ch, uint64_t addr, uint32_t size, uint32_t ring_port, int full, char *res)
+static int fk_child(uint32_t ch, uint64_t addr, uint32_t size, mach_port_t ring_port, int full, char *res)
 {
-	uint32_t lo, hi, len, u, v, md, c2 = 0, ch2 = 0; int k = 0, coll = 0; mach_port_t own[12000]; int nown = 0;
+	uint32_t lo, hi, len, u, v, md, c2 = 0, ch2 = 0; int k = 0, coll = 0; mach_port_t own[201]; int nown = 0;
 	memset(res, '0', FK_N);
 	hold_which = -1;
-	if (full) { // take names and addresses that the parent's handles may mean: the child allocates ports until one has the parent's doorbell name, and memory at the parent's mapping
-		for (; nown < 12000; nown++) { if (mach_port_allocate(T, MACH_PORT_RIGHT_RECEIVE, &own[nown])) break; if (own[nown] == ring_port) { coll = 1; nown++; break; } }
+	if (full) { // take names and addresses that the parent's handles may mean: the child's own receive right under EXACTLY the name of the parent's client port (dh_test_client_port), and 200 more
+		if (mach_port_allocate_name(T, MACH_PORT_RIGHT_RECEIVE, ring_port) == KERN_SUCCESS) { own[nown++] = ring_port; coll = 1; }
+		for (int i = 0; i < 200; i++) if (!mach_port_allocate(T, MACH_PORT_RIGHT_RECEIVE, &own[nown])) nown++;
 	}
 	mach_vm_address_t own_mem = (mach_vm_address_t)addr; int have_mem = 0;
 	if (full && !mach_vm_allocate(T, &own_mem, size, VM_FLAGS_FIXED)) { memset((void *)(uintptr_t)own_mem, 0x5a, size); have_mem = 1; }
+	dh_cchan *ce = dh_cchan_enter(conn, ch, DH_CK_TEST); int en = ce == NULL; if (ce) dh_cchan_leave(ce); // first: a record of the parent's that the child still found would be released by the close below
 	res[k++] = '0' + (dh_map(conn, ch, 1, DH_MAP_READ, &lo, &hi, &len) == DH_E_HANDLE);
 	res[k++] = '0' + (dh_sync(conn, ch, 1, DH_SYNC_TO_PROVIDER, 0, 16) == DH_E_HANDLE);
 	res[k++] = '0' + (dh_unmap(conn, ch, 1) == DH_E_HANDLE);
@@ -1083,7 +1087,7 @@ static int fk_child(uint32_t ch, uint64_t addr, uint32_t size, uint32_t ring_por
 	res[k++] = '0' + (dh_test_rk_ctl(conn, ch, RK_READ, 0, 0, 0) == DH_E_HANDLE);
 	res[k++] = '0' + (dh_test_rk_close(conn, ch) == DH_E_HANDLE);
 	res[k++] = '0' + (dh_disconnect(conn) == DH_E_HANDLE);
-	res[k++] = '0' + (dh_cchan_enter(conn, ch, DH_CK_TEST) == NULL);
+	res[k++] = '0' + en;
 	int ok = 1; for (int i = 0; i < nown; i++) { mach_port_type_t ty = 0; if (mach_port_type(T, own[i], &ty) || !(ty & MACH_PORT_TYPE_RECEIVE)) ok = 0; }
 	res[k++] = '0' + ok; // the child's own ports are whole
 	ok = 1; if (have_mem) for (uint32_t i = 0; i < size; i += 4096) if (((volatile uint8_t *)(uintptr_t)own_mem)[i] != 0x5a) ok = 0;
@@ -1102,7 +1106,7 @@ static int fk_child(uint32_t ch, uint64_t addr, uint32_t size, uint32_t ring_por
 	return k;
 }
 // Forks; the child runs fk_child and writes its bytes to the pipe. 0: the child reported and ended; -1: it hung (killed after 20 s) or died.
-static int fk_run(uint32_t ch, uint64_t addr, uint32_t size, uint32_t ring_port, int full, char *res)
+static int fk_run(uint32_t ch, uint64_t addr, uint32_t size, mach_port_t ring_port, int full, char *res)
 {
 	int fd[2]; if (pipe(fd)) return -1;
 	pid_t p = fork();
@@ -1122,7 +1126,6 @@ static void *hammer(void *a)
 	while (!atomic_load(&hammer_stop)) { dh_conn_check(conn, 1); if (!dh_map(conn, ch, 1, DH_MAP_READ, &lo, &hi, &len)) dh_unmap(conn, ch, 1); atomic_fetch_add(&hammer_n, 1); }
 	return 0;
 }
-extern uint32_t dh_test_fork_resets;
 static _Atomic int thr_go; static _Atomic int thr_in;
 static void *thr_call(void *a) { (void)a; atomic_fetch_add(&thr_in, 1); while (!atomic_load(&thr_go)) { } dh_conn_check(conn, 1); return 0; }
 // The child's threads all enter the client at the same moment: the tables are reset once.
@@ -1144,8 +1147,10 @@ static int fk_threads(void)
 	char c = '0'; if (done) (void)!read(fd[0], &c, 1); close(fd[0]);
 	return done && c == '1' ? 1 : 0;
 }
+static void slow_hook(void) { usleep(20000); } // the reset takes long enough for the other threads of a child to arrive while it runs
 static void fork_cases(void)
 {
+	dh_fork_hook(slow_hook);
 	int marker = 0; mach_port_t rx[2] = { 0, 0 }; uint32_t ch = 0, lo = 0, hi = 0, len = 0; char r[FK_N];
 	// a record is found only by its own kind; the common calls take every kind
 	dh_cchan_bell_new(&rx[0], &(mach_port_t){ 0 });
@@ -1166,12 +1171,11 @@ static void fork_cases(void)
 	// the parent's channel: a mapping, a pattern, a doorbell
 	expect("fork: a channel of the test kind opens and maps", dh_test_rk_open(conn, 0, 1 << 20, 0, 0, &ch) | dh_map(conn, ch, 1, DH_MAP_READ | DH_MAP_WRITE, &lo, &hi, &len), DH_OK);
 	uint64_t addr = dh_u64(lo, hi); *(volatile uint8_t *)(uintptr_t)(addr + 100) = 0xc3;
-	dh_cchan *pc = dh_cchan_enter(conn, ch, DH_CK_TEST); uint32_t rport = 0; if (pc) { dh_doorbell_port(conn, ch, &rport); dh_cchan_leave(pc); }
+	dh_cchan *pc = dh_cchan_enter(conn, ch, DH_CK_TEST); mach_port_t rport = dh_test_client_port(conn); // a send right under the name of the client receive right
 	int ok = fk_run(ch, addr, len, rport, 1, r);
-	printf("#   the child's ports collided with the parent's doorbell name: %c\n", r[FK_N - 1]);
-	expect("fork: the child ended and reported", ok, 0);
+	expect("fork: the child ended and reported, and its own receive right under the parent's client port name was made", ok == 0 && r[FK_N - 1] == '1', 1);
 	expect("fork: in the child every call on a handle of the parent is DH_E_HANDLE, closing too (map, sync, unmap, doorbell, ctl, close, disconnect, enter)", fk_all(r, 0, 8), 1);
-	expect("fork: the child's own ports are whole after it closed the parent's handles", r[8] == '1', 1);
+	expect("fork: the child's own ports, the one under the parent's client port name too, are whole after it closed the parent's handles (dh_disconnect of the parent's handle did not destroy it)", r[8] == '1', 1);
 	expect("fork: the child's own memory at the parent's address is whole", r[9] == '1', 1);
 	expect("fork: the child connects anew, with another handle", r[10] == '1' && r[11] == '1', 1);
 	expect("fork: the new connection of the child works (open, map, write, unmap, close, disconnect)", r[12] == '1' && r[13] == '1', 1);
@@ -1197,8 +1201,55 @@ static void fork_cases(void)
 	  expect("fork: 150 forks while 4 threads call the client: no child hangs", hung, 0);
 	  expect("  and every child is refused on the parent's handles and connects anew", bad, 0); }
 	{ int good = 0; for (int i = 0; i < 20; i++) good += fk_threads(); expect("fork: four threads of a child enter together: the tables are reset exactly once (20 forks)", good, 20); }
+	mach_port_deallocate(T, rport);
 	expect("fork: after all of it the parent's channel is whole", dh_test_rk_ctl(conn, ch, RK_READ, 100, 0, w) == DH_OK && w[0] == 0xc3, 1);
 	dh_test_rk_close(conn, ch);
+}
+
+
+// ---- dh_fork_hook (mode forkhook: no provider, a process that has not used the client yet) ----
+// Order matters: the hooks are registered before the first client call of this process, and that call must not run them (no fork happened). The child reports with one byte per check.
+static pthread_mutex_t kind_mu = PTHREAD_MUTEX_INITIALIZER; static _Atomic int kind_reset_runs, hook_a_runs, hook_b_ok;
+static void hook_a(void) { atomic_fetch_add(&hook_a_runs, 1); pthread_mutex_t f = PTHREAD_MUTEX_INITIALIZER; kind_mu = f; } // a kind's reset: a fresh lock
+static void hook_b(void) { atomic_store(&hook_b_ok, dh_conn_check(0x7fff00, 1) == DH_E_HANDLE); } // a hook that calls the client must not hang
+static void hook_n(void) { }
+static void d2(void) { }
+static void d3(void) { }
+static void d4(void) { }
+static void d5(void) { }
+static void d6(void) { }
+static void d7(void) { }
+static void *kind_holder(void *a) { (void)a; pthread_mutex_lock(&kind_mu); atomic_store(&kind_reset_runs, 1); for (;;) usleep(100000); return 0; } // holds the kind's lock for ever
+static void forkhook_cases(void)
+{
+	expect("hooks: a hook is registered before the first client call", dh_fork_hook(hook_a), DH_OK);
+	expect("  the same function twice counts once (it is still OK)", dh_fork_hook(hook_a), DH_OK);
+	expect("  a hook that calls the client", dh_fork_hook(hook_b), DH_OK);
+	expect("  the first client call of a process that never forked runs no hook", dh_conn_check(0x7fff00, 1) == DH_E_HANDLE && atomic_load(&hook_a_runs) == 0 && dh_test_fork_resets == 0, 1);
+	// the table holds 8 different functions: two are in, six more fit, a ninth is refused, and the same function again is still accepted
+	int acc = dh_fork_hook(hook_n) + dh_fork_hook(d2) + dh_fork_hook(d3) + dh_fork_hook(d4) + dh_fork_hook(d5) + dh_fork_hook(d6);
+	expect("  hooks 3 to 8 are accepted", acc, DH_OK);
+	expect("  a ninth different one is DH_E_LIMIT, the same one again is still OK", dh_fork_hook(d7) == DH_E_LIMIT && dh_fork_hook(hook_a) == DH_OK && dh_fork_hook(d6) == DH_OK, 1);
+	// a kind's lock held by another thread at the fork is free in the child once its hook ran
+	pthread_t th; pthread_create(&th, 0, kind_holder, 0); while (!atomic_load(&kind_reset_runs)) usleep(200);
+	int fd[2]; if (pipe(fd)) return;
+	pid_t p = fork();
+	if (!p) {
+		close(fd[0]); signal(SIGALRM, SIG_DFL); alarm(15); char r[4] = "000";
+		dh_conn_check(0x7fff00, 1); // the first call of the child: the tables are reset and the hooks run, on this thread
+		r[0] = '0' + (atomic_load(&hook_a_runs) == 1);
+		r[1] = '0' + atomic_load(&hook_b_ok);
+		pthread_mutex_lock(&kind_mu); pthread_mutex_unlock(&kind_mu); r[2] = '1'; // does not hang: the lock is the fresh one
+		(void)!write(fd[1], r, 3); _exit(0);
+	}
+	close(fd[1]);
+	int st = 0, done = 0; for (long end = now_ms() + 20000; now_ms() < end && !(done = waitpid(p, &st, WNOHANG) == p); ) nap_ms(5);
+	if (!done) { kill(p, SIGKILL); waitpid(p, &st, 0); }
+	char r[4] = "000"; if (done) (void)!read(fd[0], r, 3); close(fd[0]);
+	expect("hooks: in the child each hook ran exactly once (the twice registered one too)", done && r[0] == '1', 1);
+	expect("  a hook that calls the client is not stuck", done && r[1] == '1', 1);
+	expect("  a kind lock that another thread held at the fork is free in the child after its hook", done && r[2] == '1', 1);
+	expect("  the parent ran none of them", atomic_load(&hook_a_runs), 0);
 }
 
 int main(int argc, char **argv)
@@ -1213,7 +1264,8 @@ int main(int argc, char **argv)
 		return fails != 0;
 	}
 	if (!strcmp(m, "killring")) { if (argc < 4) return 2; killring_cases(argv[2], argv[3], 200); printf("CASES %d\n", ncases); return fails != 0; }
-	if (!strcmp(m, "region")) region_cases();
+	if (!strcmp(m, "forkhook")) forkhook_cases();
+	else if (!strcmp(m, "region")) region_cases();
 	else if (!strcmp(m, "cregion")) cregion_cases();
 	else if (!strcmp(m, "bell")) bell_cases();
 	else { fprintf(stderr, "usage: region_test region|cregion|bell|cross|table|kill|policy [PROVIDER LOG]\n"); return 2; }
