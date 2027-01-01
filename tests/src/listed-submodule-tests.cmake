@@ -597,6 +597,7 @@ darling_listed_test(cocotron_appkit_rtf_reader_groups src/external/cocotron/test
 darling_listed_test(cocotron_appkit_rtf_special_characters src/external/cocotron/tests/appkit-rtf-special-characters.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_rtfd_data src/external/cocotron/tests/appkit-rtfd-data.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_rule_editor_macos_model src/external/cocotron/tests/appkit-rule-editor-macos-model.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
+darling_listed_test(cocotron_appkit_rule_editor_delegate_predicate src/external/cocotron/tests/appkit-rule-editor-delegate-predicate.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_rule_editor_predicate_part_keys src/external/cocotron/tests/appkit-rule-editor-predicate-part-keys.m ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_rule_editor_predicate_editor src/external/cocotron/tests/appkit-rule-editor-predicate-editor.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_ruleeditor_button_cell src/external/cocotron/tests/appkit-ruleeditor-button-cell.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
