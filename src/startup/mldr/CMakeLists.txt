@@ -299,6 +299,14 @@ if (NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
 	add_test(NAME mldr_cpu_caps_x86 COMMAND mldr_cpu_caps_x86_test)
 endif()
 
+if (DARLING_EMU_GUESTS)
+	# the direct copy of a bridged call's arguments (emu_guest_call_begin)
+	add_executable(mldr_emu_call_page_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_call_page.c emu/emu_guest_common.c)
+	target_include_directories(mldr_emu_call_page_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	add_test(NAME mldr_emu_call_page COMMAND mldr_emu_call_page_test)
+	set_tests_properties(mldr_emu_call_page PROPERTIES SKIP_RETURN_CODE 77)
+endif()
+
 if (DARLING_EMU_GUESTS AND NOT DARLING_EMU_COMPAT32)
 	# emu_bridge.c exercises the x86_64 syscall bridge and calls emu_linux_syscall_dispatch directly, which
 	# emu_syscall.c defines only under DARLING_EMU_GUEST_X86_64, so the target cannot link without that guest.
