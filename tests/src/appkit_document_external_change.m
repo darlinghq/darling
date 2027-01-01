@@ -171,6 +171,106 @@ static void close_(ECDocument *document, NSModalResponse response)
     printf("close: %d questions, decided %d, may close %d\n", questions, document->decided, document->mayClose);
 }
 
+#ifndef ON_MACOS
+// Writes that fail after touching a file. With half 1 the document's own writer leaves the file half written; with half 2
+// another program replaces the file while that writer runs.
+@interface ECHalfDocument : ECDocument {
+@public
+    int half;
+}
+@end
+
+@implementation ECHalfDocument
+- (BOOL)failHalfway:(NSString *)path
+{
+    if (half == 1) {
+        [@"ha" writeToFile: path atomically: NO encoding: NSUTF8StringEncoding error: NULL];
+        [[NSFileManager defaultManager]
+            setAttributes: [NSDictionary dictionaryWithObject: [NSDate dateWithTimeIntervalSince1970: 5000000]
+                                                       forKey: NSFileModificationDate]
+             ofItemAtPath: path error: NULL];
+    } else {
+        changeElsewhere(path, 6000000);
+    }
+    return NO;
+}
+- (BOOL)writeSafelyToURL:(NSURL *)url ofType:(NSString *)typeName forSaveOperation:(NSSaveOperationType)operation
+    error:(NSError **)error
+{
+    if (half == 0)
+        return [super writeSafelyToURL: url ofType: typeName forSaveOperation: operation error: error];
+    if (error != NULL)
+        *error = [NSError errorWithDomain: NSCocoaErrorDomain code: NSFileWriteOutOfSpaceError userInfo: nil];
+    return [self failHalfway: [url path]];
+}
+- (BOOL)writeWithBackupToFile:(NSString *)path ofType:(NSString *)typeName saveOperation:(NSSaveOperationType)operation
+{
+    if (half == 0)
+        return [super writeWithBackupToFile: path ofType: typeName saveOperation: operation];
+    return [self failHalfway: path];
+}
+@end
+
+static void failedWriteCases(void)
+{
+    SEL old = @selector(saveToFile:saveOperation:delegate:didSaveSelector:contextInfo:);
+    for (int oldPath = 0; oldPath < 2; oldPath++) {
+        for (int half = 1; half <= 2; half++) {
+            NSString *what = [NSString stringWithFormat: @"failed write %d, old path %d", half, oldPath];
+            printf("step: %s\n", [what UTF8String]);
+            NSString *path = [folder stringByAppendingPathComponent:
+                [NSString stringWithFormat: @"half%d%d.txt", half, oldPath]];
+            ECHalfDocument *document = [[[ECHalfDocument alloc] init] autorelease];
+            if (oldPath && ![document respondsToSelector: old])
+                continue;
+            expect(save(document, path, NSSaveOperation, NULL), [what stringByAppendingString: @": first save"]);
+            [document updateChangeCount: NSChangeDone];
+            document->half = half;
+            if (oldPath)
+                [document saveToFile: path saveOperation: NSSaveOperation delegate: nil didSaveSelector: NULL
+                    contextInfo: NULL];
+            else
+                expect(!save(document, path, NSAutosaveInPlaceOperation, NULL),
+                    [what stringByAppendingString: @": fails"]);
+            document->half = 0;
+            if (half == 1)
+                expect(autosave(document) == nil && holds(path, @"ours"),
+                    [what stringByAppendingString: @": half written by us, autosave writes again"]);
+            else
+                expect(autosave(document) != nil && holds(path, @"theirs"),
+                    [what stringByAppendingString: @": replaced by another program, still refused"]);
+        }
+    }
+}
+
+static void guardCases(void)
+{
+    // A date the application sets is not a change: the file still has the date of the last save.
+    printf("step: %s\n", "a date set by the application");
+    NSString *path;
+    ECDocument *document = editedDocument(@"setdate.txt", &path);
+    [document setFileModificationDate: [NSDate dateWithTimeIntervalSince1970: 500000]];
+    expect(autosave(document) == nil && holds(path, @"ours"), @"a date set by the application: autosave writes");
+
+    // The document's own file is the same file through a link, whichever side the link is on.
+    for (int own = 0; own < 2; own++) {
+        NSString *what = own ? @"the file URL is a link" : @"saved through a link";
+        printf("step: %s\n", [what UTF8String]);
+        document = editedDocument([NSString stringWithFormat: @"linked%d.txt", own], &path);
+        NSString *link = [path stringByAppendingString: @".link.txt"];
+        expect([[NSFileManager defaultManager] createSymbolicLinkAtPath: link withDestinationPath: path error: NULL],
+            [what stringByAppendingString: @": link"]);
+        if (own)
+            [document setFileURL: [NSURL fileURLWithPath: link]];
+        changeElsewhere(path, 1000000);
+        NSError *error = nil;
+        expect(!save(document, own ? path : link, NSAutosaveInPlaceOperation, &error) && [error code] == 67000,
+            [what stringByAppendingString: @": refused"]);
+        expect(holds(path, @"theirs"), [what stringByAppendingString: @": file kept"]);
+    }
+}
+#endif
+
 int main(void)
 {
     NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
@@ -260,6 +360,18 @@ int main(void)
         close_(document, NSAlertFirstButtonReturn);
         expect(panels == 4 && document->decided && document->mayClose, @"Save, then Save: closes");
         expect(holds(path, @"ours"), @"Save, then Save: written");
+        // The consent is for the version the question was about, not for a later one.
+        NSString *other;
+        ECDocument *consenting = editedDocument(@"consent.txt", &other);
+        changeElsewhere(other, 1000000);
+        panelAnswer = NSAlertAlternateReturn;
+        failWrite = YES;
+        [consenting saveDocumentWithDelegate: nil didSaveSelector: NULL contextInfo: NULL];
+        failWrite = NO;
+        expect(panels == 5 && holds(other, @"theirs"), @"consent: asked, and the save failed");
+        changeElsewhere(other, 2000000);
+        expect(!save(consenting, other, NSSaveOperation, NULL) && holds(other, @"theirs"),
+            @"consent: a later change is not covered");
         NSApp = application;
         changeElsewhere(path, 3000000);
         [document updateChangeCount: NSChangeDone];
@@ -349,6 +461,11 @@ int main(void)
     close_(document, NSAlertThirdButtonReturn);
     printf("close over a change: file ours %d, theirs %d, edited %d\n", holds(path, @"ours"), holds(path, @"theirs"),
         [document isDocumentEdited]);
+#endif
+
+#ifndef ON_MACOS
+    failedWriteCases();
+    guardCases();
 #endif
 
     [[NSFileManager defaultManager] removeItemAtPath: folder error: NULL];
