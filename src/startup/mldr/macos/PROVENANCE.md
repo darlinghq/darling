@@ -822,4 +822,5 @@ Clean-room GPL-3.0-only work; zero APSL-2.0 source touched, zero private SDK hea
 Field offsets, capability bits and the version number are those of darling-xnu `5fadaba0e6`,
 `osfmk/i386/cpu_capabilities.h` (APSL; read for the layout, no code copied). The values are the CPUID bits FEXCore
 reports to the guest and the host's `hw.logicalcpu_max`, `hw.activecpu`, `hw.physicalcpu_max` and `hw.memsize`
-(public sysctls). Not filled: cpufamily, approximate time.
+(public sysctls). An x86_64 guest reads it at `0x7fffffe00000`, which the FEX sandbox patch (MIT) redirects to a slot
+in the guest window; the slot is read-only and no guest call may change it. Not filled: cpufamily, approximate time.

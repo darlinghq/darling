@@ -45,7 +45,8 @@ link() { local name="$1" obj="$2" dylib="$3"; shift 3; "$LD64" -arch i386 -macos
 "${CC[@]}" -fPIC -c "$HERE/neg.c" -o "$G/neg.o"; link neg "$G/neg.o" "$LIB" -pie # PIE: its stubs are text-relocated
 "${CC[@]}" -fno-pic -c "$HERE/io.c" -o "$G/io.o"; link io "$G/io.o" "$LIB"
 "${CC[@]}" -fno-pic -c "$HERE/../stale.c" -o "$G/stale.o"; link stale "$G/stale.o" "$LIB"
-for g in winloop fixedwalk machvm; do "${CC[@]}" -fno-pic -c "$HERE/../$g.c" -o "$G/$g.o"; link "$g" "$G/$g.o" "$LIB"; done
+for g in winloop fixedwalk machvm commpage_guest; do "${CC[@]}" -fno-pic -c "$HERE/../$g.c" -o "$G/$g.o"; link "$g" "$G/$g.o" "$LIB"; done
+mv "$G/commpage_guest" "$G/commpage"
 link winloop_hi "$G/winloop.o" "$LIB" -image_base 0x40000000 # the executable sits at the start of the mmap area
 "${CC[@]}" -fPIC -c "$HERE/io.c" -o "$G/io_pie.o"; link io_pie "$G/io_pie.o" "$LIB" -pie
 for g in ptrs bigaddend nodone; do "${CC[@]}" -fPIC -c "$HERE/$g.c" -o "$G/$g.o"; link "$g" "$G/$g.o" "$LIB" -pie; done
@@ -136,6 +137,17 @@ for v in C D F; do # the page is gone (munmap, vm_deallocate, mprotect NONE): ca
 	[ "$rc" = 70 ] || fail "stale $v: rc=$rc (11 means the old translation ran): $(tail -2 "$OUT/o.err")"
 done
 echo "  ok: stale A, B, E, G, H, I, N, V run the new code; C and D and F fault"
+
+echo "== commpage: contents, the page above it, its read-only slot and the calls the slot refuses"
+run "$G/commpage" read "$(sysctl -n hw.logicalcpu_max)"
+{ [ "$rc" = 12 ] && [ "$(cat "$OUT/o.out")" = "commpage 32-bit" ]; } || fail "commpage read: rc=$rc stdout '$(cat "$OUT/o.out")': $(tail -2 "$OUT/o.err")"
+for v in above store; do
+	run "$G/commpage" $v
+	{ [ "$rc" = 70 ] && grep -q 'guest memory fault:\|outside the guest window\|inside the guest window' "$OUT/o.err"; } || fail "commpage $v: rc=$rc (want a fault): $(tail -2 "$OUT/o.err")"
+done
+run "$G/commpage" slot
+[ "$rc" = 12 ] || fail "commpage slot: rc=$rc (the failed check's number): $(tail -2 "$OUT/o.err")"
+echo "  ok: the guest reads the commpage; above it and a store fault; mmap, mprotect, munmap and vm_(de)allocate refuse the slot"
 
 echo "== window allocator: freed ranges are reused, and a range the guest placed is never handed out"
 run "$G/winloop"

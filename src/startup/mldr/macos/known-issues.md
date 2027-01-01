@@ -63,3 +63,12 @@
 - Host `-lSystem` 7-arg `mach_msg()` handles queue IPC in `fallback` mode, whereas kobject MIG sends (e.g. `3409`) via 7-arg `mach_msg()` still trigger `SIGKILL` (`EXC_GUARD`) on macOS 26.1. `task_get_special_port`, `task_set_special_port`, `semaphore_create`, `semaphore_destroy`, `host_get_special_port`, `host_request_notification`, `mach_port_request_notification`, `mach_make_memory_entry_64`, `thread_policy`, `mach_vm_map`, and `mach_vm_remap` therefore route via dedicated public host function pointers in `darling_mach_ops`; other future kobject MIG routines would similarly need host wrappers if fallback mode is active.
 - The fallback table assumes the launcher links host `-lSystem` (which `dyld-port/launch.c` already does) and keeps `g_mach_ops` readable in the shared address space across the `br dyld.entry` handoff.
 - guest_sys.c: a dup of a stdio descriptor does not know which one it came from (`stdio_dup` is a bool), so the one-direction rule is not applied to dups: a private map, read, pread or readv of a dup of stdout or stderr, and a write, pwrite or writev on a dup of stdin, pass when the file is open in that direction. Shared maps of such dups are refused with EACCES.
+
+# Known issues: guest commpage (`guest_commpage.h`, `guest_sys` slot)
+
+- `munmap` and `vm_deallocate` of a range that overlaps the commpage slot are refused as a whole. XNU source clamps the
+  range, removes the part below the commpage and succeeds (not measured on macOS).
+- x86_64: host calls follow `0x7fffffe00000` only for a range inside the 4 KiB page (`write` from it works); a guest
+  path or Mach message there is refused, and region walks do not show the page.
+- PPC guests have no commpage slot yet.
+- i386 libplatform always takes the commpage code path for `OSAtomicFifoEnqueue`, and this commpage has no code.

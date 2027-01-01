@@ -51,6 +51,7 @@ extern "C" mach_port_t mach_reply_port(void);
 extern "C" {
 #include "binder.h"
 #include "gmem.h"
+#include "guest_commpage.h"
 #include "guest_sys.h"
 #include "macho_map.h"
 }
@@ -221,7 +222,7 @@ struct GuestMemAccess {
   uint64_t addr, len;
   bool ok = true;
   GuestMemAccess(uint64_t g, uint64_t n, unsigned access)
-      : addr(g_macho && n ? reinterpret_cast<uint64_t>(g_win) + g : 0), len(g_macho ? n : 0) {
+      : addr(g_macho && n ? reinterpret_cast<uint64_t>(g_win) + guest_sys_xlate(&g_sys, g, n) : 0), len(g_macho ? n : 0) {
     if (len) ok = gmem_pin(addr, len, access) == 0;
   }
   ~GuestMemAccess() {
@@ -234,7 +235,7 @@ struct MultiGuestMemAccess {
   std::vector<std::pair<uint64_t, uint64_t>> pinned;
   bool add(uint64_t g, uint64_t n, unsigned access) {
     if (!g_macho || !n) return true;
-    const uint64_t a = reinterpret_cast<uint64_t>(g_win) + g;
+    const uint64_t a = reinterpret_cast<uint64_t>(g_win) + guest_sys_xlate(&g_sys, g, n);
     if (gmem_pin(a, n, access) != 0) return false;
     pinned.push_back({a, n});
     return true;
@@ -2030,6 +2031,12 @@ uint64_t load_macho(const char* path) {
   if (munmap(g_win, size) != 0) die("release guest window: %s", strerror(errno));
   long r = gmem_init(reinterpret_cast<uint64_t>(g_win), size);
   if (r < 0) die("gmem_init failed (%ld)", r);
+  // The commpage slot, before any image: one that overlaps it fails to map. publish_commpage() fills it.
+  g_sys.slot = g_is32 ? GUEST_COMMPAGE32 : GUEST_COMMPAGE64_SLOT;
+  g_sys.slot_len = GUEST_COMMPAGE_SLOT_LEN;
+  g_sys.alias = g_is32 ? 0 : GUEST_COMMPAGE64;
+  r = gmem_map(reinterpret_cast<uint64_t>(g_win) + g_sys.slot, g_sys.slot_len, GMEM_PROT_READ | GMEM_PROT_WRITE, GMEM_MAP_PRIVATE | GMEM_MAP_ANON, -1, 0);
+  if (r < 0) die("map the commpage failed (%ld)", r);
   static struct macho_image img;
   const struct macho_image* lib_ptrs[MACHO_MAX_DEPS];
   int nlibs = 0;
@@ -2067,6 +2074,17 @@ uint64_t load_macho(const char* path) {
   if (gmem_set_strict(1) < 0) die("gmem_set_strict failed");
   fprintf(stderr, "fex_host: window 0x%llx\n", (unsigned long long)base);
   return (g_is32 && g_init_entry32) ? g_init_entry32 : (!g_is32 && g_init_entry64) ? g_init_entry64 : img.entry;
+}
+
+// The commpage of a Mach-O guest, once FEX answers CPUID; read-only from here on.
+void publish_commpage() {
+  const auto id = [](uint32_t leaf) { return g_ctx->RunCPUIDFunction(leaf, 0); };
+  const auto one = id(1);
+  const guest_commpage_cpu cpu {one.ebx, one.ecx, one.edx, id(7).ebx, id(0x80000001u).edx};
+  guest_commpage_host host {};
+  if (guest_commpage_read_host(&host) != 0) die("cannot read the CPU counts and memory size");
+  guest_commpage_fill(g_win + g_sys.slot, g_is32, &cpu, &host);
+  if (gmem_protect(reinterpret_cast<uint64_t>(g_win) + g_sys.slot, g_sys.slot_len, GMEM_PROT_READ) < 0) die("protect the commpage failed");
 }
 
 } // namespace
@@ -2160,6 +2178,7 @@ int main(int argc, char** argv) {
   g_ctx->SetSignalDelegator(&delegator);
   g_ctx->SetSyscallHandler(&syscalls);
   if (!g_ctx->InitCore()) die("FEXCore InitCore failed");
+  if (macho) publish_commpage();
 
   g_thread = g_ctx->CreateThread(nullptr);
   if (!g_thread) die("FEXCore CreateThread failed");

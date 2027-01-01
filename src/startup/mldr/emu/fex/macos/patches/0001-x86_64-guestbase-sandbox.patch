@@ -22,7 +22,7 @@
      return Guest;
 --- a/FEXCore/Source/Interface/Core/JIT/MemoryOps.cpp	2026-12-24 17:17:54.652656594 +0100
 +++ b/FEXCore/Source/Interface/Core/JIT/MemoryOps.cpp	2026-12-24 17:17:54.652820637 +0100
-@@ -349,12 +349,38 @@
+@@ -349,12 +349,48 @@
    }
  }
  
@@ -39,6 +39,16 @@
 +    add(ARMEmitter::Size::i64Bit, Dst, GUESTBASE, Guest, ARMEmitter::ShiftType::LSL, 0);
 +    (void)b(&Done);
 +    (void)Bind(&Oob);
++    // The commpage page 0x7fffffe00000 is read from its slot in the window (guest_commpage.h).
++    ARMEmitter::ForwardLabel Guard {};
++    lsr(ARMEmitter::Size::i64Bit, S, Guest, 12);
++    eor(ARMEmitter::Size::i64Bit, S, S, 0x7fffffe00ULL);
++    (void)cbnz(ARMEmitter::Size::i64Bit, S, &Guard);
++    and_(ARMEmitter::Size::i64Bit, S, Guest, 0xfffULL);
++    orr(ARMEmitter::Size::i64Bit, S, S, 0xfffe00000ULL);
++    add(ARMEmitter::Size::i64Bit, Dst, GUESTBASE, S, ARMEmitter::ShiftType::LSL, 0);
++    (void)b(&Done);
++    (void)Bind(&Guard);
 +    sub(ARMEmitter::Size::i64Bit, Dst, GUESTBASE, 0x80000);
 +    (void)Bind(&Done);
 +  } else {
@@ -62,7 +72,7 @@
  #else
    mov(ARMEmitter::Size::i64Bit, Dst, Src);
  #endif
-@@ -1164,7 +1190,7 @@
+@@ -1164,7 +1200,7 @@
      }
  
  #ifdef FEX_GUEST_BASE
@@ -71,7 +81,7 @@
  #endif
      // Now that the address is calculated. Do the load.
      switch (ElementSize) {
-@@ -1504,7 +1530,8 @@
+@@ -1504,7 +1540,8 @@
    const auto Dst = GetReg(Node);
  
    sub(ARMEmitter::Size::i64Bit, TMP1, AddrSrc, ValueSize);
@@ -81,7 +91,7 @@
    switch (ValueSize) {
    case 1: strb(Src.W(), Mem); break;
    case 2: strh(Src.W(), Mem); break;
-@@ -1608,7 +1635,7 @@
+@@ -1608,7 +1645,7 @@
    const auto Dst = GetReg(Op->Addr);
  
    sub(ARMEmitter::Size::i64Bit, TMP1, Dst, 2 * ValueSize);
@@ -90,7 +100,7 @@
    switch (ValueSize) {
    case 4: stp<ARMEmitter::IndexType::OFFSET>(Src1.W(), Src2.W(), TMP2, 0); break;
    case 8: stp<ARMEmitter::IndexType::OFFSET>(Src1.X(), Src2.X(), TMP2, 0); break;
-@@ -1648,7 +1675,8 @@
+@@ -1648,7 +1685,8 @@
  
    LOGMAN_THROW_A_FMT(Dst != Addr, "Invalid");
  
@@ -100,7 +110,7 @@
    switch (Size) {
    case 1: ldrb(Dst.W(), Mem); break;
    case 2: ldrh(Dst.W(), Mem); break;
-@@ -1706,7 +1734,7 @@
+@@ -1706,7 +1744,7 @@
    LOGMAN_THROW_A_FMT(Dst1 != Addr && Dst2 != Addr, "Invalid");
    LOGMAN_THROW_A_FMT(Dst1 != Dst2, "Invalid");
  
@@ -109,7 +119,7 @@
    switch (Size) {
    case 4: ldp<ARMEmitter::IndexType::OFFSET>(Dst1.W(), Dst2.W(), TMP1, 0); break;
    case 8: ldp<ARMEmitter::IndexType::OFFSET>(Dst1.X(), Dst2.X(), TMP1, 0); break;
-@@ -1995,9 +2023,11 @@
+@@ -1995,9 +2033,11 @@
  #endif
    } else {
      const auto Prefix = GetReg(Op->Prefix);
@@ -123,7 +133,7 @@
  #endif
    }
  
-@@ -2233,8 +2263,8 @@
+@@ -2233,8 +2273,8 @@
  
    mov(TMP1, Length.X());
  #ifdef FEX_GUEST_BASE

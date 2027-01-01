@@ -34,7 +34,7 @@ mkdir -p "$L/tbdb"; sed 's/symbols: *\[/symbols:         [ _dyld_stub_bindX,/' "
 sed 's#/usr/lib/libSystem.B.dylib#/usr/lib/libother.dylib#' "$L/tbd/libSystem.tbd" > "$L/tbd/libother.tbd"
 CF=(-arch x86_64 -O1 -fno-stack-protector -ffreestanding -fno-builtin -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -Wl,-bind_at_load)
 G="$OUT/g"; rm -rf "$G"; mkdir -p "$G"
-for g in hello:"$HERE/../libsystem_hello.c" io:"$HERE/io.c" neg:"$HERE/neg.c" unalign:"$HERE/unalign.c" stale:"$HERE/../stale.c" winloop:"$HERE/../winloop.c" fixedwalk:"$HERE/../fixedwalk.c"; do
+for g in hello:"$HERE/../libsystem_hello.c" io:"$HERE/io.c" neg:"$HERE/neg.c" unalign:"$HERE/unalign.c" stale:"$HERE/../stale.c" winloop:"$HERE/../winloop.c" fixedwalk:"$HERE/../fixedwalk.c" commpage:"$HERE/../commpage_guest.c"; do
 	clang "${CF[@]}" -Wl,-headerpad,0x1000 -L"$L/tbd$([ "${g%%:*}" = neg ] && echo b)" -lSystem "${g#*:}" -o "$G/${g%%:*}"
 done
 clang "${CF[@]}" -L"$L/tbd" -lother "$HERE/../libsystem_hello.c" -o "$G/hello_other"
@@ -104,6 +104,17 @@ for v in C F; do # the page is gone (munmap, mprotect NONE): calling it must fau
 	[ "$rc" = 70 ] || fail "stale $v: rc=$rc (11 means the old translation ran): $(tail -2 "$OUT/o.err")"
 done
 echo "  ok: stale A, B, E, G, H, I, N run the new code; C and F fault"
+
+echo "== commpage: contents, the page above it, its read-only slot and the calls the slot refuses"
+run "$G/commpage" read "$(sysctl -n hw.logicalcpu_max)"
+{ [ "$rc" = 12 ] && [ "$(cat "$OUT/o.out")" = "commpage 64-bit" ]; } || fail "commpage read: rc=$rc stdout '$(cat "$OUT/o.out")': $(tail -2 "$OUT/o.err")"
+for v in above store; do
+	run "$G/commpage" $v
+	{ [ "$rc" = 70 ] && grep -q 'guest memory fault:\|outside the guest window\|inside the guest window' "$OUT/o.err"; } || fail "commpage $v: rc=$rc (want a fault): $(tail -2 "$OUT/o.err")"
+done
+run "$G/commpage" slot
+[ "$rc" = 12 ] || fail "commpage slot: rc=$rc (the failed check's number): $(tail -2 "$OUT/o.err")"
+echo "  ok: the guest reads the commpage; above it and a store fault; mmap, mprotect, munmap and vm_(de)allocate refuse the slot"
 
 echo "== window allocator: freed ranges are reused, and a range the guest placed is never handed out"
 run "$G/winloop"

@@ -165,6 +165,11 @@ M = _nums() + [
  # code on writable pages (stale.c G and H)
  ("harness: writable pages not validated", "host", "      if (q > 0 && (q & GMEM_PROT_WRITE)) return true;\n", ""),
  ("harness: validation failure does not drop the translation", "host", "override { fex_invalidate(Start, Length); }", "override {}"),
+ # the commpage and its slot
+ ('commpage: slot not protected', "host", '  g_sys.slot_len = GUEST_COMMPAGE_SLOT_LEN;\n', '  g_sys.slot_len = 0;\n'),
+ ('commpage: no alias for host reads', "host", 'g_sys.alias = g_is32 ? 0 : GUEST_COMMPAGE64;', 'g_sys.alias = 0;'),
+ ('commpage: left writable', "host", 'g_sys.slot_len, GMEM_PROT_READ) < 0) die("protect the commpage failed");', 'g_sys.slot_len, GMEM_PROT_READ | GMEM_PROT_WRITE) < 0) die("protect the commpage failed");'),
+ ('commpage: never filled', "host", '  guest_commpage_fill(g_win + g_sys.slot, g_is32, &cpu, &host);\n', ''),
 ]
 
 def run(edits, out):
