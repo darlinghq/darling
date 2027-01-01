@@ -43,7 +43,7 @@ done
 for r in C1 C2 C3 C4 C5 C6 C7; do
 	bin="$OUT/guest_thr_unit"
 	[ "$r" != C6 ] || bin="$OUT/guest_thr_unit_tsan"
-	out="$(ASAN_OPTIONS=abort_on_error=0:exitcode=66 TSAN_OPTIONS=abort_on_error=0:exitcode=66 "$bin" "$r" 2>&1)" || { echo "FAIL $r"; echo "$out" | head -20; exit 1; }
+	out="$(ASAN_OPTIONS=abort_on_error=0:exitcode=66:symbolize=0 TSAN_OPTIONS=abort_on_error=0:exitcode=66:symbolize=0 "$bin" "$r" 2>&1)" || { echo "FAIL $r"; echo "$out" | head -20; exit 1; }
 	[[ "$out" =~ "ok $r checks="[1-9] ]] || { echo "FAIL $r: $out"; exit 1; }
 	echo "$out"
 done

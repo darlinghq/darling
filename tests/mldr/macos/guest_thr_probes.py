@@ -51,7 +51,7 @@ def main():
     arch = subprocess.run(["/bin/bash", "-c", '. "$0"; echo "$HOST_ARCH"', seam], capture_output=True, text=True,
                           check=True).stdout.strip()
     out = os.environ.get("OUT", os.path.join(REPO, "build-macos", "guest_thr"))
-    env = dict(os.environ, ASAN_OPTIONS="abort_on_error=0:exitcode=66", TSAN_OPTIONS="abort_on_error=0:exitcode=66")
+    env = dict(os.environ, ASAN_OPTIONS="abort_on_error=0:exitcode=66:symbolize=0", TSAN_OPTIONS="abort_on_error=0:exitcode=66:symbolize=0")
 
     def build(where, src=None):
         e = dict(os.environ, OUT=where, GS_BUILD_ONLY="1", **({"GS_SRC": src} if src else {}))

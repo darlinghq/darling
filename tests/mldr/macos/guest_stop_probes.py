@@ -146,7 +146,7 @@ def build(env):
 
 
 def one(binary, *args):
-    env = dict(os.environ, ASAN_OPTIONS="abort_on_error=0:exitcode=66")
+    env = dict(os.environ, ASAN_OPTIONS="abort_on_error=0:exitcode=66:symbolize=0")
     try:
         r = subprocess.run([binary, *args], env=env, capture_output=True, text=True, errors="replace", timeout=90)
     except subprocess.TimeoutExpired:

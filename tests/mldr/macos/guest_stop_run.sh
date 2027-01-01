@@ -35,7 +35,7 @@ for r in ${GS_ONLY:-$("$OUT/guest_stop_unit" --rows)}; do
 	bin="$OUT/guest_stop_unit"
 	[ "$r" != U9 ] || bin="$OUT/guest_stop_unit_asan"
 	st=0
-	out="$(ASAN_OPTIONS=abort_on_error=0:exitcode=66 "$bin" "$r" 2>&1)" || st=$?
+	out="$(ASAN_OPTIONS=abort_on_error=0:exitcode=66:symbolize=0 "$bin" "$r" 2>&1)" || st=$?
 	N=$((N + 1))
 	if [ "$st" = 0 ] && [[ "$out" =~ (^|$'\n')"ok $r checks="[1-9] ]]; then
 		echo "$out"
