@@ -3,8 +3,8 @@
 // once for one change, as macOS 26.7.3 does (hosted run 53091982784); bound to two keys, once each.
 // The change is a step of tracking the mouse on the cell, which Darling writes back from the cell's value. macOS
 // writes nothing for a value that the program set.
-// Where the control does not hear of the cell's change (a text field's binder, a pop-up cell), the cell's binder
-// keeps writing.
+// The same for a checkbox. Where the control's binder does not observe the control (a text field's), the cell's
+// binder keeps writing.
 #import <Cocoa/Cocoa.h>
 #include <stdio.h>
 
@@ -45,12 +45,16 @@ static void expect(BOOL ok, NSString *what)
 }
 @end
 
-// Both bound to "value"; the change is the cell's.
-static void bindBoth(NSControl *control, SBModel *model, id given)
+// Both bound to "value".
+static void bindBoth(NSControl *control, SBModel *model)
 {
     [control bind: NSValueBinding toObject: model withKeyPath: @"value" options: nil];
     [[control cell] bind: NSValueBinding toObject: model withKeyPath: @"value" options: nil];
-    [(NSCell *) [control cell] setObjectValue: given];
+    model->valueWrites = 0;
+}
+
+static void unbindBoth(NSControl *control)
+{
     [control unbind: NSValueBinding];
     [[control cell] unbind: NSValueBinding];
 }
@@ -96,15 +100,18 @@ int main(void)
 
     model = [[[SBModel alloc] init] autorelease];
     NSTextField *field = [[[NSTextField alloc] initWithFrame: NSMakeRect(0, 0, 100, 24)] autorelease];
-    bindBoth(field, model, @"7");
+    bindBoth(field, model);
+    [(NSCell *) [field cell] setObjectValue: @"7"];
     expect(model->value == 7, @"a text field bound on both: the cell's change is written");
+    unbindBoth(field);
 
     model = [[[SBModel alloc] init] autorelease];
-    NSPopUpButton *popUp = [[[NSPopUpButton alloc] initWithFrame: NSMakeRect(0, 0, 100, 24) pullsDown: NO] autorelease];
-    [popUp addItemWithTitle: @"first"];
-    [popUp addItemWithTitle: @"second"];
-    bindBoth(popUp, model, [NSNumber numberWithInt: 1]);
-    expect(model->value == 1, @"a pop-up bound on both: the cell's change is written");
+    NSButton *checkbox = [[[NSButton alloc] initWithFrame: NSMakeRect(0, 0, 100, 24)] autorelease];
+    [checkbox setButtonType: NSSwitchButton];
+    bindBoth(checkbox, model);
+    [[checkbox cell] setNextState];
+    expect(model->valueWrites == 1 && model->value == 1, @"a checkbox bound on both: one write");
+    unbindBoth(checkbox);
 
     printf("%s\n", failures ? "FAILED" : "PASSED");
     [pool drain];
