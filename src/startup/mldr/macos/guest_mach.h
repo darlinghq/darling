@@ -70,10 +70,20 @@ kern_return_t guest_mach_send_finish(const struct guest_mach *gm, struct guest_m
 
 /* Host message received into hmsg (hlen bytes: message plus trailer) to guest layout in gmsg (gcap bytes), trailer included.
  * A 32-bit guest's context and AV trailers are 4 bytes shorter than the host's (56 and 64, not 60 and 68). *gtotal is the guest size.
- * MACH_RCV_TOO_LARGE leaves hmsg untouched and says in *gtotal how much room the guest needs. Out-of-line memory and port
- * arrays are copied into fresh guest regions and the host's copies are freed. If the window is full everything is
- * released, the message's rights are destroyed and MACH_RCV_BODY_ERROR | MACH_MSG_VM_SPACE is returned. */
+ * Out-of-line memory and port arrays are copied into fresh guest regions and the host's copies are freed.
+ *
+ * Who owns the message afterwards:
+ *   MACH_MSG_SUCCESS     the module has consumed it: rights now belong to the guest, host copies are freed.
+ *   MACH_RCV_TOO_LARGE   the caller still owns it, complete and byte for byte unchanged (it is decided before anything is
+ *                        changed, mapped or freed); *gtotal says how much room the guest needs. Keep it for a MACH_RCV_LARGE
+ *                        receive, or hand it to guest_mach_destroy_host.
+ *   every other error    (INVALID_DATA, INVALID_TYPE, BODY_ERROR | MACH_MSG_VM_SPACE) the module has already destroyed it, with
+ *                        its rights and host memory; the guest regions made so far are unmapped. Do not touch it again. */
 kern_return_t guest_mach_recv_convert(const struct guest_mach *gm, uint8_t *hmsg, uint32_t hlen, uint8_t *gmsg,
     uint32_t gcap, uint32_t *gtotal);
+
+/* Destroy a received host message (hlen bytes): all its rights, inline and in port arrays, and its out-of-line memory,
+ * VOLATILE descriptors included. Walks only inside hlen. */
+void guest_mach_destroy_host(uint8_t *hmsg, uint32_t hlen);
 
 #endif

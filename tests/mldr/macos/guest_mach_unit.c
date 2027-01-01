@@ -10,7 +10,7 @@
 #include <unistd.h>
 
 static int fails, checks;
-#define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
+#define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); fflush(stdout); } } while (0)
 
 #define LE32(v) (uint8_t)(v), (uint8_t)((v) >> 8), (uint8_t)((v) >> 16), (uint8_t)((v) >> 24)
 #define BE32(v) (uint8_t)((v) >> 24), (uint8_t)((v) >> 16), (uint8_t)((v) >> 8), (uint8_t)(v)
@@ -549,6 +549,90 @@ static void many_descriptors(void)
 	}
 }
 
+/* ---- who owns a received message: real ports, real rights, real host memory ---- */
+struct snap { uint32_t names, receives, refs; };
+static struct snap snap_of(mach_port_t p)
+{
+	struct snap s = { 0 };
+	mach_port_name_array_t n; mach_port_type_array_t ty; mach_msg_type_number_t nn, nt;
+	mach_port_names(mach_task_self(), &n, &nn, &ty, &nt);
+	s.names = nn;
+	for (uint32_t i = 0; i < nn; i++) s.receives += (ty[i] & MACH_PORT_TYPE_RECEIVE) != 0;
+	vm_deallocate(mach_task_self(), (vm_address_t)n, nn * sizeof *n);
+	vm_deallocate(mach_task_self(), (vm_address_t)ty, nt * sizeof *ty);
+	mach_port_urefs_t r = 0;
+	mach_port_get_refs(mach_task_self(), p, MACH_PORT_RIGHT_SEND, &r);
+	s.refs = r;
+	return s;
+}
+static bool same_snap(struct snap a, struct snap b) { return a.names == b.names && a.receives == b.receives && a.refs == b.refs; }
+static bool present(uint64_t a, const void *want, size_t n) { return !gone(a) && !memcmp((void *)(uintptr_t)a, want, n); }
+
+/* sends a message with an inline send right, two port arrays (send, and a receive right), memory and VOLATILE memory to a port
+ * of ours and receives it. *sent is the state while it is queued; the returned state is the one with everything delivered. */
+static struct snap deliver(uint8_t *rbuf, uint32_t *hlen, mach_port_t p, mach_port_t q, struct snap *sent, uint64_t a[4], const uint8_t *data)
+{
+	mach_port_t r1;
+	mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &r1);
+	mach_port_t sa[2] = { p, p };
+	struct { mach_msg_header_t h; mach_msg_body_t b; mach_msg_port_descriptor_t p; mach_msg_ool_ports_descriptor_t as, ar; mach_msg_ool_descriptor_t mem, vol; } m;
+	memset(&m, 0, sizeof m);
+	m.h.msgh_bits = MACH_MSGH_BITS_COMPLEX | MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, 0); m.h.msgh_size = sizeof m; m.h.msgh_remote_port = q;
+	m.b.msgh_descriptor_count = 5;
+	m.p = (mach_msg_port_descriptor_t){ .name = p, .disposition = MACH_MSG_TYPE_COPY_SEND, .type = MACH_MSG_PORT_DESCRIPTOR };
+	m.as = (mach_msg_ool_ports_descriptor_t){ .address = sa, .count = 2, .copy = MACH_MSG_VIRTUAL_COPY, .disposition = MACH_MSG_TYPE_COPY_SEND, .type = MACH_MSG_OOL_PORTS_DESCRIPTOR };
+	m.ar = (mach_msg_ool_ports_descriptor_t){ .address = &r1, .count = 1, .copy = MACH_MSG_VIRTUAL_COPY, .disposition = MACH_MSG_TYPE_MOVE_RECEIVE, .type = MACH_MSG_OOL_PORTS_DESCRIPTOR };
+	m.mem = (mach_msg_ool_descriptor_t){ .address = (void *)data, .size = 0x30, .copy = MACH_MSG_VIRTUAL_COPY, .type = MACH_MSG_OOL_DESCRIPTOR };
+	m.vol = (mach_msg_ool_descriptor_t){ .address = (void *)data, .size = 0x30, .copy = MACH_MSG_VIRTUAL_COPY, .type = MACH_MSG_OOL_VOLATILE_DESCRIPTOR };
+	mach_msg(&m.h, MACH_SEND_MSG, sizeof m, 0, MACH_PORT_NULL, MACH_MSG_TIMEOUT_NONE, MACH_PORT_NULL);
+	*sent = snap_of(p);
+	mach_msg_header_t *rh = (mach_msg_header_t *)rbuf;
+	mach_msg(rh, MACH_RCV_MSG, 0, 512, q, MACH_MSG_TIMEOUT_NONE, MACH_PORT_NULL);
+	*hlen = rh->msgh_size + 8;
+	const uint8_t *d = rbuf + 24 + 4;
+	for (int i = 0; i < 4; i++) a[i] = get_n(d + 12 + 16 * i + (i < 2 ? 0 : 0), 8, false);
+	return snap_of(p);
+}
+
+static void ownership(void)
+{
+	static const uint8_t data[0x30] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20 };
+	mach_port_t p, q;
+	mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &p);
+	mach_port_insert_right(mach_task_self(), p, p, MACH_MSG_TYPE_MAKE_SEND);
+	mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &q);
+	mach_port_insert_right(mach_task_self(), q, q, MACH_MSG_TYPE_MAKE_SEND);
+	for (unsigned c = 0; c < 3; c++) {
+		const struct abi_case *k = &cases[c];
+		struct guest_mach gm = mk(k->abi);
+		for (int variant = 0; variant < 3; variant++) {
+			reset_ctx();
+			uint8_t rbuf[512], keep[512], g[512]; uint32_t hlen, gt = 0; uint64_t a[4];
+			struct snap sent, got = deliver(rbuf, &hlen, p, q, &sent, a, data);
+			CHECK(got.refs == sent.refs + 3 && got.names == sent.names + 1 && got.receives == sent.receives + 1, "%s delivery: refs %u -> %u", k->name, sent.refs, got.refs);
+			memcpy(keep, rbuf, hlen);
+			kern_return_t kr;
+			if (variant == 0) { /* does not fit: the message is complete and unchanged, and the caller can still destroy it */
+				kr = guest_mach_recv_convert(&gm, rbuf, hlen, g, 40, &gt);
+				CHECK(kr == MACH_RCV_TOO_LARGE && !memcmp(rbuf, keep, hlen) && same_snap(snap_of(p), got), "%s too large keeps the message", k->name);
+				CHECK(present(a[2], data, 0x30) && present(a[3], data, 0x30) && present(a[0], &(uint32_t){ p }, 4), "%s host memory is still there", k->name);
+				CHECK(map_next == MAP_LO && nunmapped == 0, "%s nothing was mapped for the guest", k->name);
+				guest_mach_destroy_host(rbuf, hlen);
+			} else if (variant == 1) { /* a trailer size the kernel never sends: destroyed by the module */
+				put_n(rbuf + hlen - 8 + 4, 40, 4, false);
+				kr = guest_mach_recv_convert(&gm, rbuf, hlen, g, sizeof g, &gt);
+				CHECK(kr == MACH_RCV_INVALID_DATA, "%s bad trailer size kr=%#x", k->name, kr);
+			} else { /* window full */
+				map_limit = MAP_LO + 0x1000;
+				kr = guest_mach_recv_convert(&gm, rbuf, hlen, g, sizeof g, &gt);
+				CHECK(kr == (MACH_RCV_BODY_ERROR | MACH_MSG_VM_SPACE), "%s window full kr=%#x", k->name, kr);
+			}
+			CHECK(same_snap(snap_of(p), sent), "%s variant %d: rights are back to the state before the receive (%u refs, %u names, %u receive)", k->name, variant, snap_of(p).refs, snap_of(p).names, snap_of(p).receives);
+			CHECK(!present(a[2], data, 0x30) && !present(a[3], data, 0x30), "%s variant %d: host memory is released", k->name, variant);
+		}
+	}
+}
+
 int main(void)
 {
 	win = mmap(NULL, WIN, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
@@ -563,6 +647,7 @@ int main(void)
 	big_dealloc();
 	invalid_right();
 	many_descriptors();
+	ownership();
 	printf("%s: %d checks, %d failed\n", fails ? "FAIL" : "ok", checks, fails);
 	return fails ? 1 : 0;
 }

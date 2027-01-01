@@ -54,4 +54,10 @@ probe rightsonly guest_mach.c 's/(st->nrights == 1 \&\& i == st->first_rights)/(
 probe rightsnone guest_mach.c 's/(kr == MACH_SEND_INVALID_RIGHT \&\& /(0 \&\& /'
 probe oolindex guest_mach.c 's/st->ool\[k\].idx == i ? /st->ool[k].idx == i + 1 ? /'
 probe idxkept guest_mach.c 's/const int i = (int)o->idx;/const int i = (int)k;/'
+probe recvrights guest_mach.c 's/d.disp == MACH_MSG_TYPE_MOVE_RECEIVE/0/'
+probe noinline guest_mach.c 's/if (valid) mach_msg_destroy/if (0) mach_msg_destroy/'
+probe noarrays guest_mach.c 's/^\t\t\t\tif (d.type == MACH_MSG_OOL_PORTS_DESCRIPTOR) {$/\t\t\t\tif (0) {/'
+probe nohostfree guest_mach.c 's/^\t\t\t\tmach_vm_deallocate(mach_task_self(), d.addr, d.type/\t\t\t\tif (0) mach_vm_deallocate(mach_task_self(), d.addr, d.type/'
+probe toolargedestroys guest_mach.c 's/if (kr == MACH_RCV_INVALID_DATA ||/if (kr == MACH_RCV_TOO_LARGE || kr == MACH_RCV_INVALID_DATA ||/'
+probe nodestroyonerror guest_mach.c 's/if (kr == MACH_RCV_INVALID_DATA ||/if (0 ||/'
 echo "guest_mach_unit OK"

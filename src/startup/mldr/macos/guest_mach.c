@@ -320,30 +320,44 @@ static uint32_t trailer_from_host(const struct guest_mach *gm, const uint8_t *h,
 	return gsz;
 }
 
-/* Destroy a received host message: its rights and its out-of-line memory. mach_msg_destroy leaves port arrays mapped, so the
- * out-of-line parts are released here and their descriptors emptied before it handles the inline rights. */
-static void destroy_host(uint8_t *hmsg, uint32_t n)
+/* Destroy a received host message: its rights and its out-of-line memory. mach_msg_destroy frees the arrays of a message the
+ * kernel delivered but skips VOLATILE descriptors, so every out-of-line part is released here first (names in a port array
+ * by disposition: a receive right loses its receive reference, the others one user reference) and its descriptor emptied; then
+ * mach_msg_destroy handles the header and the inline rights. The walk stays inside hlen: a message whose descriptors do not fit
+ * or have an unknown type (the kernel never delivers one) is released as far as it goes, and mach_msg_destroy is not called. */
+void guest_mach_destroy_host(uint8_t *hmsg, uint32_t hlen)
 {
-	uint32_t at = HDR + 4;
-	for (uint32_t i = 0; i < n; i++) {
-		struct gm_desc d;
-		desc_get(hmsg + at, true, false, &d);
-		if (is_ool(d.type) && d.addr && d.size) {
-			const uint32_t *names = (const uint32_t *)(uintptr_t)d.addr;
-			if (d.type == MACH_MSG_OOL_PORTS_DESCRIPTOR) {
-				for (uint32_t w = 0; w < d.size; w++) {
-					if (!names[w]) continue;
-					if (d.disp == MACH_MSG_TYPE_MOVE_RECEIVE) mach_port_mod_refs(mach_task_self(), names[w], MACH_PORT_RIGHT_RECEIVE, -1);
-					else mach_port_deallocate(mach_task_self(), names[w]);
-				}
+	if (hlen < HDR) return;
+	uint32_t hsize = rd32(hmsg + 4, false);
+	if (hsize > hlen) hsize = hlen;
+	bool valid = true;
+	if (rd32(hmsg, false) & MACH_MSGH_BITS_COMPLEX) {
+		uint32_t at = HDR + 4, n = hsize >= at ? rd32(hmsg + HDR, false) : 0;
+		valid = hsize >= at;
+		for (uint32_t i = 0; valid && i < n; i++) {
+			if (hsize - at < 12 || hmsg[at + DESC_TYPE_AT] > MACH_MSG_DESCRIPTOR_MAX || hsize - at < desc_size(hmsg[at + DESC_TYPE_AT], true)) {
+				valid = false;
+				break;
 			}
-			mach_vm_deallocate(mach_task_self(), d.addr, d.type == MACH_MSG_OOL_PORTS_DESCRIPTOR ? (uint64_t)d.size * 4 : d.size);
-			d.addr = d.size = 0;
-			desc_put(hmsg + at, true, false, &d);
+			struct gm_desc d;
+			desc_get(hmsg + at, true, false, &d);
+			if (is_ool(d.type) && d.addr && d.size) {
+				const uint32_t *names = (const uint32_t *)(uintptr_t)d.addr;
+				if (d.type == MACH_MSG_OOL_PORTS_DESCRIPTOR) {
+					for (uint32_t w = 0; w < d.size; w++) {
+						if (!names[w]) continue;
+						if (d.disp == MACH_MSG_TYPE_MOVE_RECEIVE) mach_port_mod_refs(mach_task_self(), names[w], MACH_PORT_RIGHT_RECEIVE, -1);
+						else mach_port_deallocate(mach_task_self(), names[w]);
+					}
+				}
+				mach_vm_deallocate(mach_task_self(), d.addr, d.type == MACH_MSG_OOL_PORTS_DESCRIPTOR ? (uint64_t)d.size * 4 : d.size);
+				d.addr = d.size = 0;
+				desc_put(hmsg + at, true, false, &d);
+			}
+			at += desc_size(d.type, true);
 		}
-		at += desc_size(d.type, true);
 	}
-	mach_msg_destroy((mach_msg_header_t *)hmsg);
+	if (valid) mach_msg_destroy((mach_msg_header_t *)hmsg);
 }
 
 struct gm_region {
@@ -376,7 +390,7 @@ static bool ool_to_guest(const struct guest_mach *gm, struct gm_desc *d, struct 
 	return true;
 }
 
-kern_return_t guest_mach_recv_convert(const struct guest_mach *gm, uint8_t *hmsg, uint32_t hlen, uint8_t *gmsg,
+static kern_return_t recv_convert(const struct guest_mach *gm, uint8_t *hmsg, uint32_t hlen, uint8_t *gmsg,
     uint32_t gcap, uint32_t *gtotal)
 {
 	const bool be = be_of(gm), wide = wide_of(gm);
@@ -412,7 +426,7 @@ kern_return_t guest_mach_recv_convert(const struct guest_mach *gm, uint8_t *hmsg
 	hdr_copy(gmsg, be, hmsg, false);
 	struct gm_region *reg = calloc(nool ? nool : 1, sizeof *reg);
 	if (!reg) { /* nothing is changed yet: same outcome as a full window */
-		destroy_host(hmsg, n);
+		guest_mach_destroy_host(hmsg, hlen);
 		return MACH_RCV_BODY_ERROR | MACH_MSG_VM_SPACE;
 	}
 	uint32_t ri = 0;
@@ -428,7 +442,7 @@ kern_return_t guest_mach_recv_convert(const struct guest_mach *gm, uint8_t *hmsg
 				for (uint32_t j = 0; j < ri; j++)
 					if (reg[j].glen) gm->ops.unmap(gm->ops.arg, reg[j].gaddr, reg[j].glen);
 				free(reg);
-				destroy_host(hmsg, n);
+				guest_mach_destroy_host(hmsg, hlen);
 				return MACH_RCV_BODY_ERROR | MACH_MSG_VM_SPACE;
 			}
 			desc_put(gmsg + gsz, wide, be, &d);
@@ -444,4 +458,12 @@ kern_return_t guest_mach_recv_convert(const struct guest_mach *gm, uint8_t *hmsg
 		if (reg[i].hlen) mach_vm_deallocate(mach_task_self(), reg[i].haddr, reg[i].hlen);
 	free(reg);
 	return MACH_MSG_SUCCESS;
+}
+
+kern_return_t guest_mach_recv_convert(const struct guest_mach *gm, uint8_t *hmsg, uint32_t hlen, uint8_t *gmsg,
+    uint32_t gcap, uint32_t *gtotal)
+{
+	kern_return_t kr = recv_convert(gm, hmsg, hlen, gmsg, gcap, gtotal);
+	if (kr == MACH_RCV_INVALID_DATA || kr == MACH_RCV_INVALID_TYPE) guest_mach_destroy_host(hmsg, hlen);
+	return kr;
 }
