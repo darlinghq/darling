@@ -11,10 +11,14 @@ import AppAnalytics
 import AppIntents
 import Combine
 import Foundation
+import NewsAds
 import StocksAnalytics
 import StocksCore
 import StocksPersonalization
 import TeaSettings
+#if STOCKS_TEAUI
+import TeaUI
+#endif
 
 var failures = 0
 
@@ -63,7 +67,7 @@ expect(!client.setting(Settings.UserEventHistory.verboseLoggingEnabled), "event 
 expect(Account.storefrontID.isEmpty, "no storefront")
 expect(Caches.Charts.location != Caches.Shared.location, "cache directories differ")
 var isDirectory: ObjCBool = false
-expect(FileManager.default.fileExists(atPath: AppGroup.stocks.containerURL.path, isDirectory: &isDirectory)
+expect(FileManager.default.fileExists(atPath: StocksCore.AppGroup.stocks.containerURL.path, isDirectory: &isDirectory)
 	&& isDirectory.boolValue, "group container")
 
 // The watchlist never changes, and the default observer method does nothing.
@@ -104,6 +108,18 @@ Task.detached {
 	done.signal()
 }
 expect(done.wait(timeout: .now() + 10) == .success && threw, "intent fails")
+
+expect(AdState(bannerState: .unloaded) == .unloaded && AdState(bannerState: .loaded) == .loaded, "ad state of a banner")
+func encoded(_ data: BannerAdData) -> String {
+	(try? JSONEncoder().encode(data)).map { String(decoding: $0, as: UTF8.self) } ?? ""
+}
+expect(encoded(BannerAdData(traits: BannerAdTraits(rawValue: 3))) == #"{"traits":3}"#, "banner traits")
+expect(encoded(BannerAdData(traits: nil)) == "{}", "banner without traits")
+
+#if STOCKS_TEAUI
+expect("value".denylistDescriptorValueDebugItem.label == "Denylist Descriptor", "row of a denylisted value")
+expect(DenylistDescriptor(value: "value").debugItem.label == "Denylist Descriptor", "row of a descriptor")
+#endif
 
 if failures == 0 {
 	print("PASS stocks_swift")

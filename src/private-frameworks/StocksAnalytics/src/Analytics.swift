@@ -7,12 +7,23 @@
 
 import AppAnalytics
 import Foundation
+import NewsAds
 import UIKit
 import _AppIntents_UIKit
 
-// GUESS: the case, as no name of one is imported. NewsAds, which would give a banner's state, is missing.
+// GUESS: the cases, as no name of one is imported. Two follow the states of NewsAds' banners.
 public enum AdState: String, Codable {
 	case unknown
+	case unloaded
+	case loaded
+
+	public init(bannerState: BannerAdState) {
+		switch bannerState {
+		case .unloaded: self = .unloaded
+		case .loaded: self = .loaded
+		@unknown default: self = .unknown
+		}
+	}
 }
 
 public enum EndReason: String, Codable {
@@ -61,8 +72,14 @@ public struct AdPlacementData: DataEventType {
 	}
 }
 
-// Its initializer takes NewsAds.BannerAdTraits, which Darling lacks.
-public struct BannerAdData: DataEventType {}
+// GUESS: the traits are kept as their number.
+public struct BannerAdData: DataEventType {
+	let traits: Int?
+
+	public init(traits: BannerAdTraits?) {
+		self.traits = traits?.rawValue
+	}
+}
 
 // GUESS: the events carry no values and use the coarsest times.
 public struct AppSessionResignEvent: EventType {
