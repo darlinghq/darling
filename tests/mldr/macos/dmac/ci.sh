@@ -14,6 +14,7 @@
 # input. DMAC_TEST_CASE, D_ONLY and PPC_CORES are unset: they would shrink a step to fewer cases. The first line names the
 # commit tested, and says so when tracked files under src/startup/mldr or tests/mldr differ from it; then one line per engine
 # and private libSystem the steps hand to a guest (path, first 12 digits of its SHA-256, or "missing": information only).
+# ENGINES_STALE_OK=1 lets a run go on with engines built from other sources than HEAD (see engine_check.sh).
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../../.." && pwd)"
@@ -31,6 +32,7 @@ done
 case "$SET" in black|white|all) ;; *) echo "ci: --set must be black, white or all"; exit 64 ;; esac
 [ -n "$CI_OUT" ] || { echo "ci: --out needs a directory"; exit 64; }
 
+. "$HERE/engine_check.sh"
 if COMMIT="$(git -C "$REPO" rev-parse --short=12 HEAD 2> /dev/null)"; then
 	git -C "$REPO" diff --quiet HEAD -- src/startup/mldr tests/mldr 2> /dev/null || COMMIT="$COMMIT with local edits to tracked files under src/startup/mldr or tests/mldr"
 else COMMIT="unknown (not a git checkout)"; fi
@@ -47,6 +49,7 @@ free="$(df -k "$CI_OUT" | awk 'NR == 2 { print int($4 / 1048576) }')"
 [ "$free" -ge "$MIN" ] || { echo "ci: only $free GiB free where $CI_OUT is, below MIN_FREE_GIB=$MIN"; exit 2; }
 ENGINES="${ENGINES:-$REPO/build-macos}"; . "$HERE/paths.sh"
 [ "$SET" = white ] || print_inputs
+[ "$SET" = white ] || check_engines || { echo "ci: the engines are not built from the sources of HEAD; nothing was run"; exit 1; }
 DMAC="$(OUT="$CI_OUT/dmac" "$REPO/src/startup/mldr/macos/dmac/build.sh" 2> "$CI_OUT/build.log" | tail -1)"
 [ -x "$DMAC" ] || { cat "$CI_OUT/build.log"; echo "ci: dmac build failed"; exit 1; }
 export DMAC
@@ -88,6 +91,7 @@ if [ "$HOST_ARCH" != x86_64 ]; then
 		step white x86host-argv 120 bash -c "$COUNTED" x86host-argv "${X86HOST[@]}" "$HERE/argv_test.sh"
 	elif [ "$SET" != black ]; then echo "ci: SKIP white x86host: Rosetta 2 is not installed"; fi
 fi
+step white engine-check 120 bash "$HERE/engine_check_test.sh"
 step white docs 60 bash "$HERE/docs_check.sh"
 step white diff-selftest 7200 bash "$HERE/diff_test.sh"
 step black bundle-plist 300 env PART=plist bash "$HERE/bundle.sh"

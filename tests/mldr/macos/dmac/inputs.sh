@@ -12,6 +12,7 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../../.." && pwd)"
+. "$HERE/engine_check.sh" # record_engines: which commit each engine was built from, for ci.sh
 . "$REPO/src/startup/mldr/macos/host/host_arch.sh"
 B="$REPO/build-macos"; T="$REPO/tests/mldr/macos"; S="$REPO/src/startup/mldr"; L="$B/inputs-logs"
 MIN="${MIN_FREE_GIB:-10}"; case "$MIN" in ''|*[!0-9]*) echo "inputs: MIN_FREE_GIB must be a number of GiB"; exit 64 ;; esac
@@ -57,12 +58,13 @@ notrun() { local need="$1" n; shift; for n in "$@"; do echo "inputs: SKIP $n (ne
 if wants arm64; then
 	# run.sh's suites (libc.sh among them) only test the dyld that mach_m6.sh needs, so their failure does not stop it
 	if step dyld bash "$S/macos/dyld-port/build.sh"; then
+		record_engines "$B" dyld/out/test/launch dyld/out/test/dyld
 		step arm64-guests env SKIP_BUILD=1 bash "$S/macos/dyld-port/run.sh"
 		step arm64-vchroot bash "$T/mach_m6.sh"
 	else notrun dyld arm64-guests arm64-vchroot; fi
 fi
 if wants x86_64 || wants i386; then
-	fex=1; step fex env BUILD_ONLY=1 bash "$S/emu/fex/macos/run.sh" || fex=0 # fex/fex_host
+	fex=1; if step fex env BUILD_ONLY=1 bash "$S/emu/fex/macos/run.sh"; then record_engines "$B" fex/fex_host; else fex=0; fi # fex/fex_host
 	for a in x86_64 i386; do
 		wants "$a" || continue
 		[ "$fex" = 1 ] || { notrun fex "$a-guest" "$a-libc" "$a-corpus" "$a-multidylib"; continue; }
@@ -74,7 +76,7 @@ if wants x86_64 || wants i386; then
 	done
 fi
 if wants ppc; then
-	step ppc-guest bash "$T/ppcguest/run.sh" # also builds ppc/build/ppcg_host
+	if step ppc-guest bash "$T/ppcguest/run.sh"; then record_engines "$B" ppc/build/ppcg_host; fi # also builds ppc/build/ppcg_host
 	if [ -x "$B/ppc/build/ppcg_host" ]; then
 		step ppc-libc bash "$T/ppc_libc.sh"
 		step ppc-corpus bash "$T/ppc_cli_corpus.sh"

@@ -213,17 +213,23 @@ all run by `ci.sh`.
   engines under `ENGINES` (ppc under the interpreter and JIT cores).
 - `tests/mldr/macos/dmac/inputs.sh [ARCH]...` builds every engine, private libSystem, guest and reference the tests
   above read, by running each part's harness in turn, on an arm64 host with the `BUILD_GCC=1 tests/mldr/macos/probes/toolchain/run.sh` toolchain
-  (`LD64` for i386, `PPC_PREFIX` for ppc). Logs are in `build-macos/inputs-logs/`. After it, `REQUIRE=arm64,x86_64,i386,ppc tests/mldr/macos/dmac/ci.sh` needs no other input.
+  (`LD64` for i386, `PPC_PREFIX` for ppc). Logs are in `build-macos/inputs-logs/`. Each engine it builds (`dyld` and `launch`, `fex_host`, `ppcg_host`) gets a line in
+  `build-macos/engines-built.txt` with the commit it was built from, whether tracked files under `src/startup/mldr` had local
+  edits, and its hash; a run for one arch keeps the lines of the others. After it, `REQUIRE=arm64,x86_64,i386,ppc tests/mldr/macos/dmac/ci.sh` needs no other input.
 - `tests/mldr/macos/dmac/ci.sh [--set black|white|all] [--out DIR]` builds dmac, refuses to start below
   `MIN_FREE_GIB` (10) free where `DIR` is, runs every test above under a time bound in its own process group (killed
   whole on timeout), copies a failing test's log and output to `DIR/fail/`, and exits 0 only if all passed (with
   `REQUIRE`, a skipped arch or a skipped probe for it fails). It only wipes a `DIR` that is new, empty and listable, or an earlier
   ci.sh output. It prints the commit it tests, and for each engine and private libSystem the steps use (paths as in
   `paths.sh`) its first 12 SHA-256 digits or "missing", so a run against outdated files can be told from the log; it unsets
-  `D_ONLY`, `DMAC_TEST_CASE` and `PPC_CORES`, which would shrink a step, and a counted step (argv) that passes 0 rows fails. `black` is the launch path as a user sees it: guest output, status and files through `dmac run` and
+  `D_ONLY`, `DMAC_TEST_CASE` and `PPC_CORES`, which would shrink a step, and a counted step (argv) that passes 0 rows fails.
+  It fails before running anything when an engine was built from other sources: its recorded commit (`build-macos/engines-built.txt`, written by
+  `inputs.sh`) is in this checkout and `src/startup/mldr` (except `macos/dmac` and `*.md`) differs between it and HEAD; `ENGINES_STALE_OK=1` allows
+  that. An engine without a record only gets a warning. `engine_check_test.sh` tests this with stub engines and a scratch repository.
+  `black` is the launch path as a user sees it: guest output, status and files through `dmac run` and
   dmac's documented exit codes and refusals (`run.sh`, `libsys.sh`, `multidylib.sh`, `bundle.sh`, `corpora.sh`), the acceptance set a
   replacement implementation must pass. `white` checks dmac's own implementation (`pick.sh`, `argv_test.sh`,
-  `docs_check.sh`, `diff_test.sh`, `probes.py`); on an arm64 host with Rosetta 2 it also builds dmac for x86_64 and
+  `docs_check.sh`, `engine_check_test.sh`, `diff_test.sh`, `probes.py`); on an arm64 host with Rosetta 2 it also builds dmac for x86_64 and
   repeats `pick.sh` and `argv_test.sh` with it, which tests the host tool only, never a guest.
 
 ## Known limitations
