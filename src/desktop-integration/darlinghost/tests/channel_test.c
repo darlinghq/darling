@@ -94,14 +94,15 @@ static void drop_recv(mach_port_t p) { mach_port_mod_refs(T, p, MACH_PORT_RIGHT_
 static void freeport(mach_port_t p) { drop_recv(p); mach_port_deallocate(T, p); }
 
 // Sends B with a send-once right to rp, or none. The caller has filled in the descriptors and the body.
-static kern_return_t post(mach_port_t to, int32_t id, uint32_t size, int complex, mach_port_t rp)
+static kern_return_t postd(mach_port_t to, int32_t id, uint32_t size, int complex, mach_port_t rp, mach_msg_type_name_t how) // how: the right made of rp
 {
-	B.h.msgh_bits = (complex ? MACH_MSGH_BITS_COMPLEX : 0) | MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, rp ? MACH_MSG_TYPE_MAKE_SEND_ONCE : 0);
+	B.h.msgh_bits = (complex ? MACH_MSGH_BITS_COMPLEX : 0) | MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, rp ? how : 0);
 	B.h.msgh_size = size; B.h.msgh_remote_port = to; B.h.msgh_local_port = rp; B.h.msgh_voucher_port = 0; B.h.msgh_id = id;
 	kern_return_t kr = mach_msg(&B.h, MACH_SEND_MSG | MACH_SEND_TIMEOUT, size, 0, 0, 20000, 0);
 	if (kr == MACH_SEND_TIMED_OUT) mach_msg_destroy(&B.h);
 	return kr;
 }
+static kern_return_t post(mach_port_t to, int32_t id, uint32_t size, int complex, mach_port_t rp) { return postd(to, id, size, complex, rp, MACH_MSG_TYPE_MAKE_SEND_ONCE); }
 enum { NONE = 1000, NOTICE = 1001, SHAPE = 1002 }; // no answer in time; the kernel's send-once notice; a reply of the wrong id, size or descriptors
 // One message from rp into B, checked against the kind's schema row. Its status, or one of the above.
 static int32_t answer(mach_port_t rp, int32_t want_id, int ms)
@@ -169,11 +170,11 @@ static void t_flags(const char *what, uint32_t mode)
 static void t_last(void) // three connection ids and three handles are left
 {
 	conn_t c[3]; uint32_t h[3]; int bad = 0; for (int i = 0; i < 3; i++) { c[i] = dial(); bad += c[i].st != 0; }
-	expect("last connection ids: three connects", bad, 0); expect("last connection ids: then DH_E_LIMIT", dial().st, DH_E_LIMIT); hangup(&c[2]); wait_stat("conns", 2); expect("last connection ids: also with a free slot", dial().st, DH_E_LIMIT);
+	expect("last connection ids: three connects", bad, 0); expect("last connection ids: then DH_E_LIMIT", dial().st, DH_E_LIMIT); hangup(&c[2]); int free_slot = wait_stat("conns", 2) == 2; expect("last connection ids: also with a free slot", free_slot ? dial().st : -1, DH_E_LIMIT);
 	for (int i = 0; i < 5; i++) { set_req(R1, R2); post(c[0].conn, TK_BASE + TK_OPEN, OPEN_SIZE, 1, 0); } // no reply right: must not use a handle
 	for (int i = 0; i < 3; i++) h[i] = open1(c[i % 2].conn, 0); expect("last handles: three opens", h[0] == UINT32_MAX - 2 && h[1] == UINT32_MAX - 1 && h[2] == UINT32_MAX, 1);
 	int o0 = stat1("opens"); set_req(R1, R2); expect("last handles: then DH_E_LIMIT", rpc(c[0].conn, TK_BASE + TK_OPEN, OPEN_SIZE, 1), DH_E_LIMIT); expect("last handles: no handle, no rights", (int)B.orep.body.handle + rights(), 0); drop_rights();
-	destroy(c[0].conn, h[0]); wait_stat("chans", 2); expect("last handles: none comes back after a destroy", open_b(c[1].conn, 0, 0, 0, 0), DH_E_LIMIT);
+	destroy(c[0].conn, h[0]); int closed = wait_stat("chans", 2) == 2; expect("last handles: none comes back after a destroy", closed ? open_b(c[1].conn, 0, 0, 0, 0) : -1, DH_E_LIMIT);
 	expect("last handles: open() was not called", stat1("opens") - o0, 0); expect("last handles: the open channels still work", ctl(c[1].conn, h[1], TK_ECHO, 0) || ctl(c[0].conn, h[2], TK_ECHO, 0), 0);
 	hangup(&c[0]); hangup(&c[1]); expect("last handles: all closed", wait_stat("chans", 0), 0);
 }
@@ -363,6 +364,53 @@ static void t_rights(void)
 	mach_port_deallocate(T, gone); hangup(&other); hangup(&a);
 }
 
+// A plain send right (not send-once) as the reply port: nothing is sent to it and nothing leaks. what: 0 open, 1 control, 2 control with rights, 3 dh_take_reply twice.
+static int plain_case(conn_t *a, uint32_t h, int what)
+{
+	mach_port_t rp = newport(); int o0 = stat1("opens"), c0 = val("controls"), r0 = logcount("refused"), bad = 0;
+	for (int i = 0; i < rounds; i++) {
+		if (what == 0 || what == 2) { set_req(R1, R2); if (what == 2) B.ports.body.handle = h; }
+		else { memset(&B, 0, sizeof B); B.ctl.body.handle = h; B.ctl.body.op = what == 1 ? TK_ECHO : TK_TAKE_TWICE; }
+		bad += postd(a->conn, TK_BASE + (what == 0 ? TK_OPEN : what == 2 ? TK_PORTS : TK_CTL), what == 0 ? OPEN_SIZE : what == 2 ? sizeof(tk_ports) : sizeof(tk_ctl), what == 0 || what == 2, rp, MACH_MSG_TYPE_COPY_SEND) != 0;
+	}
+	bad += ctl(a->conn, 0, TK_ECHO, 0) != DH_E_HANDLE; // answered after all of them
+	bad += (stat1("opens") != o0) + (val("controls") - c0 != (what ? rounds : 0)) + (logcount("refused") != r0) + (answer(rp, 0, 0) != NONE);
+	freeport(rp); return bad;
+}
+static void t_plain_reply(void)
+{
+	conn_t a = dial(); rebase(); uint32_t h = open1(a.conn, 0);
+	expect("open with a plain send right as reply port: dropped without a call to open()", plain_case(&a, h, 0), 0);
+	expect("control with a plain send right as reply port: runs, no reply", plain_case(&a, h, 1), 0);
+	expect("control with rights in its reply and a plain send right as reply port: no reply", plain_case(&a, h, 2), 0);
+	expect("dh_take_reply with a plain send right as reply port: gives nothing", plain_case(&a, h, 3), 0);
+	int alive = ctl(a.conn, h, TK_ECHO, 0) + destroy(a.conn, h); // the reply rights of the second case are released, or the references drift
+	expect("plain send right as reply port: the channel lives on, rights released, back to the baseline", alive + back(1), 0); hangup(&a);
+}
+
+// A descriptor of another type at the row's size and count: the size check passes, the type check must drop it. t: 0 open with two out-of-line port arrays,
+// 1 control with rights, the same, 2 open with a port and then an array.
+static int ool_case(conn_t *a, int t)
+{
+	mach_port_t two[2] = { R1, R2 }; int o0 = stat1("opens"), c0 = val("controls"), bad = 0;
+	for (int i = 0; i < rounds; i++) {
+		memset(&B, 0, sizeof B); B.open.b.msgh_descriptor_count = 2;
+		mach_msg_ool_ports_descriptor_t o = { .address = two, .count = 2, .copy = MACH_MSG_VIRTUAL_COPY, .disposition = MACH_MSG_TYPE_COPY_SEND, .type = MACH_MSG_OOL_PORTS_DESCRIPTOR };
+		if (t == 2) B.open.d[0] = (mach_msg_port_descriptor_t){ .name = R1, .disposition = MACH_MSG_TYPE_COPY_SEND, .type = MACH_MSG_PORT_DESCRIPTOR };
+		for (int j = t == 2; j < 2; j++) memcpy((char *)B.open.d + j * (t == 2 ? 12 : 16), &o, sizeof o);
+		bad += rpc(a->conn, TK_BASE + (t == 1 ? TK_PORTS : TK_OPEN), t == 1 ? sizeof(tk_ports) : OPEN_SIZE, 1) != NOTICE;
+	}
+	return bad + (stat1("opens") != o0) + (val("controls") != c0);
+}
+static void t_ool(void)
+{
+	conn_t a = dial(); rebase();
+	expect("open with out-of-line port arrays as descriptors, at the row's size: dropped without a reply", ool_case(&a, 0), 0);
+	expect("control with out-of-line port arrays as descriptors, at the row's size: dropped without a reply", ool_case(&a, 1), 0);
+	expect("open with a port and then an out-of-line port array, at the row's size: dropped, back to the baseline", ool_case(&a, 2) + back(1), 0);
+	hangup(&a);
+}
+
 // Client processes that die while something keeps their ports alive.
 static void t_pinned(void)
 {
@@ -423,9 +471,10 @@ static void t_teardown(void)
 	// The client's own port as a channel's right: one name, and the connection must release only its own references to it.
 	bad = 0;
 	for (int i = 0; i < rounds; i++) {
+		int k1 = stat1("closes"), o1 = val("opens"); // both before the round: failed opens count in opens only
 		c = dial(); set_req(c.cp, c.cp); B.open.body.flags = TK_GATED; bad += rpc(c.conn, TK_BASE + TK_OPEN, OPEN_SIZE, 1) != 0; drop_rights(); mach_port_t cp = c.cp;
-		if (i % 2) { drop_recv(cp); wait_stat("chans", 1); usleep(20000); mach_port_deallocate(T, c.conn); mach_port_deallocate(T, cp); } else { c.cp = 0; hangup(&c); }
-		wait_stat("closes", val("opens")); usleep(20000); open_gate(); bad += wait_stat("chans", 0) != 0; if (i % 2 == 0) freeport(cp);
+		if (i % 2) { drop_recv(cp); bad += wait_stat("chans", 1) != 1; usleep(20000); mach_port_deallocate(T, c.conn); mach_port_deallocate(T, cp); } else { c.cp = 0; hangup(&c); }
+		bad += wait_stat("closes", k1 + 1) != k1 + 1 || val("opens") != o1 + 1; usleep(20000); open_gate(); bad += wait_stat("chans", 0) != 0; if (i % 2 == 0) freeport(cp);
 	}
 	expect("the client's own port held by a slow channel: back to the baseline", bad + back(1), 0);
 	// A slow close holds up nobody else.
@@ -678,7 +727,7 @@ int main(int argc, char **argv)
 	uint32_t pv = provider_pidversion(); expect("the test provider is up", pv != 0 && stats(), 1);
 	if (!pv) on_kill(0);
 	for (int i = 0; i < 20 && strcmp(mode, "last"); i++) { conn_t c = dial(); destroy(c.conn, open1(c.conn, 0)); hangup(&c); } // warm-up
-	if (!strcmp(mode, "core")) { t_flags("a --test", DH_MODE_TEST | DH_MODE_OFFSCREEN); t_basic(); t_late(); t_undelivered(); t_rights(); t_pinned(); t_teardown(); }
+	if (!strcmp(mode, "core")) { t_flags("a --test", DH_MODE_TEST | DH_MODE_OFFSCREEN); t_basic(); t_late(); t_undelivered(); t_rights(); t_plain_reply(); t_ool(); t_pinned(); t_teardown(); }
 	else if (!strcmp(mode, "caps")) t_caps(); else if (!strcmp(mode, "mem")) t_mem(); else if (!strcmp(mode, "call")) t_call(pv); else if (!strcmp(mode, "last")) t_last();
 	else if (!strcmp(mode, "plain")) t_flags("a plain", 0); else if (!strcmp(mode, "offscreen")) t_flags("an --offscreen", DH_MODE_OFFSCREEN); else return on_kill(0), 2;
 	if (prov > 0) { int st = 0, alive = waitpid(prov, &st, WNOHANG) == 0; if (alive) { kill(prov, SIGKILL); waitpid(prov, &st, 0); } prov = 0; expect("the provider lived through everything", alive, 1); }
