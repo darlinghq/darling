@@ -35,7 +35,8 @@ static struct dh_chan chans[DH_CHAN_MAX_TOTAL];
 #endif
 static uint32_t next_handle = DH_FIRST_HANDLE; // one counter for all connections, so no handle ever names a second channel; 0: used up
 static uint32_t mode;
-static uint64_t mem_cap, conn_mem_cap, mem_used;
+static uint64_t mem_cap, conn_mem_cap, proc_mem_cap, mem_used;
+static uint32_t proc_chan_cap;
 enum { REGION_UNIT = 16 << 10 }; // the protocol's unit for shared regions (darlinghost.h), the same on every host
 
 const dh_msg_schema *dh_chan_schema(int32_t id)
@@ -60,9 +61,9 @@ static int row_ok(const dh_channel_ops *k, const dh_msg_schema *s)
 	       s->size <= DH_REQUEST_MAX && (s->id == k->open_id || body >= 4);
 }
 
-int dh_chan_init(uint32_t provider_mode, uint64_t mem, uint64_t conn_mem)
+int dh_chan_init(uint32_t provider_mode, uint64_t mem, uint64_t conn_mem, uint64_t proc_mem, uint32_t proc_chans)
 {
-	mode = provider_mode; mem_cap = mem; conn_mem_cap = conn_mem;
+	mode = provider_mode; mem_cap = mem; conn_mem_cap = conn_mem; proc_mem_cap = proc_mem; proc_chan_cap = proc_chans;
 	for (int k = 0; kinds[k]; k++) {
 		const dh_channel_ops *o = kinds[k];
 		int bad = o->first_id <= DH_ID_CONN_LAST || o->last_id - o->first_id != 199 || o->open_id == o->destroy_id || !o->open || !o->control || !o->close;
@@ -110,6 +111,18 @@ static int answer(mach_msg_header_t *h, dh_rsp *r)
 	uint32_t at = (uint32_t)sizeof m.h + desc_bytes(s);
 	memcpy(m.b + at, r->body, s->size - at);
 	return dh_reply_to(&m.h, h, s->id, s->size) || bad ? -1 : 0;
+}
+
+// What the client process of o holds: every channel that is not free, closing ones and those of ended connections too (a connection's slot
+// waits for its channels, so ch->o stays valid). Nothing is allocated: the count is this scan of the fixed table, and it falls as channels are freed.
+static void proc_use(const dh_chan_owner *o, const dh_channel_ops *k, uint32_t *n, uint32_t *nk, uint64_t *bytes)
+{
+	*n = *nk = 0; *bytes = 0;
+	for (int i = 0; i < DH_CHAN_MAX_TOTAL; i++) {
+		const struct dh_chan *c = &chans[i];
+		if (c->phase == CH_FREE || c->o->pid != o->pid || c->o->pidversion != o->pidversion) continue;
+		(*n)++; *nk += c->ops == k; *bytes += c->bytes;
+	}
 }
 
 static void release(struct dh_chan *ch)
@@ -160,13 +173,18 @@ dh_chan *dh_chan_find_test(const dh_req *q, uint32_t pidversion, uint32_t handle
 	return NULL;
 }
 void *dh_chan_state(const dh_chan *ch) { return ch->state; }
+#ifdef DH_TEST_KIND
+void dh_chan_test_relabel(dh_chan *ch, uint32_t pidversion) { if (mode & DH_MODE_TEST) ch->o->pidversion = pidversion; }
+#endif
 
 static void open_chan(dh_chan_owner *o, const dh_channel_ops *k, const dh_req *q, mach_msg_header_t *h)
 {
 	// Nobody could learn the handle: not worth one, nor a call to open(). The caller destroys the request.
 	if (MACH_MSGH_BITS_REMOTE(h->msgh_bits) != MACH_MSG_TYPE_PORT_SEND_ONCE || !dh_right_alive(h->msgh_remote_port)) return;
 	struct dh_chan *ch = NULL; dh_rsp r = { 0 }; int32_t st = DH_E_LIMIT;
-	for (int i = 0; i < DH_CHAN_MAX_TOTAL && !ch && next_handle && o->n < DH_CHAN_MAX_PER_CONN; i++) if (chans[i].phase == CH_FREE) ch = &chans[i];
+	uint32_t pn, pk; uint64_t pb; proc_use(o, k, &pn, &pk, &pb);
+	int proc_full = pn >= proc_chan_cap || (k->max_per_process && pk >= k->max_per_process); // before any handle or open()
+	for (int i = 0; i < DH_CHAN_MAX_TOTAL && !ch && next_handle && o->n < DH_CHAN_MAX_PER_CONN && !proc_full; i++) if (chans[i].phase == CH_FREE) ch = &chans[i];
 	if (ch) {
 		*ch = (struct dh_chan){ .phase = CH_OPENING, .handle = next_handle++, .conn_id = o->id, .o = o, .ops = k, .in_call = 1 }; o->n++; // a failed open() keeps its handle used
 		st = k->open(ch, q, &r, &ch->state);
@@ -220,7 +238,8 @@ int32_t dh_chan_reserve(dh_chan *ch, uint64_t bytes)
 	if (!ch->in_call) return DH_E_INVAL;
 	if (bytes > UINT64_MAX - (REGION_UNIT - 1)) return DH_E_LIMIT;
 	bytes = (bytes + REGION_UNIT - 1) / REGION_UNIT * REGION_UNIT;
-	if (bytes > conn_mem_cap - ch->o->bytes || bytes > mem_cap - mem_used) return DH_E_LIMIT; // neither can wrap: what is charged never exceeds a cap
+	uint32_t pn, pk; uint64_t pb; proc_use(ch->o, ch->ops, &pn, &pk, &pb);
+	if (bytes > conn_mem_cap - ch->o->bytes || bytes > proc_mem_cap - pb || bytes > mem_cap - mem_used) return DH_E_LIMIT; // neither can wrap: what is charged never exceeds a cap
 	ch->bytes += bytes; ch->o->bytes += bytes; mem_used += bytes;
 	return DH_OK;
 }

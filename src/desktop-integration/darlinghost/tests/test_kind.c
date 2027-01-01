@@ -131,6 +131,7 @@ static int32_t tk_control(dh_chan *ch, void *state, const dh_req *q, dh_rsp *r)
 		dh_chan *f = dh_chan_find_test(q, b->a_lo, b->a_hi);
 		r->body[1] = f ? dh_chan_handle(f) : 0;
 		return f && ((struct st *)dh_chan_state(f))->ch != f ? DH_E_FAULT : DH_OK; } // the state is the found channel's own
+	case TK_RELABEL: dh_chan_test_relabel(ch, b->a_lo); return DH_OK;
 	case TK_DISC_LATER:
 		pthread_mutex_lock(&mu); s->late++; add_job((struct job){ .s = s, .slot = -2, .due = now() + b->a_hi * 1000ull, .extra = b->a_lo }); pthread_mutex_unlock(&mu);
 		return DH_OK;
@@ -186,7 +187,7 @@ static int tk_stats(char *buf, size_t n)
 
 static const dh_msg_schema rows[] = TK_ROWS(TK_BASE), rows2[] = TK_ROWS(TK_BASE2);
 #define OPS(NAME, B, ROWS) { .name = NAME, .first_id = (B), .last_id = (B) + 199, .open_id = (B) + TK_OPEN, .destroy_id = (B) + TK_DESTROY, .schema = ROWS, \
-	.n_schema = sizeof ROWS / sizeof *ROWS, .open = tk_do_open, .control = tk_control, .close = tk_close, .stats = (B) == TK_BASE ? tk_stats : 0 }
+	.n_schema = sizeof ROWS / sizeof *ROWS, .open = tk_do_open, .control = tk_control, .close = tk_close, .stats = (B) == TK_BASE ? tk_stats : 0, .max_per_process = (B) == TK_BASE2 ? 3 : 0 }
 const dh_channel_ops dh_test_kind = OPS("test", TK_BASE, rows), dh_test_kind2 = OPS("test2", TK_BASE2, rows2);
 
 static mach_port_t full; // made at start, so that it is in every baseline

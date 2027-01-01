@@ -13,7 +13,7 @@
 #include <stddef.h>
 #include "dh_proto.h"
 
-enum { DH_CHAN_MAX_DESC = DH_REPLY_MAX_DESC, DH_CHAN_MAX_BODY = DH_REPLY_MAX_BODY, DH_CHAN_MAX_PER_CONN = 32, DH_CHAN_MAX_TOTAL = 256 };
+enum { DH_CHAN_MAX_DESC = DH_REPLY_MAX_DESC, DH_CHAN_MAX_BODY = DH_REPLY_MAX_BODY, DH_CHAN_MAX_PER_CONN = 32, DH_CHAN_MAX_TOTAL = 256, DH_CHAN_MAX_PER_PROC = 64 };
 // Over either channel cap: DH_E_LIMIT, open() is not called. A channel counts, like its reserved bytes, until
 // dh_chan_closed(), not until close(): teardown can take longer than a guest needs to create the next one, so counting
 // only live channels would let a create/destroy loop pile up threads. The total also stops a loop that reconnects to
@@ -58,6 +58,11 @@ typedef struct {
 	int32_t open_id, destroy_id;     // both handled by the core: open() and close() are called for them
 	const dh_msg_schema *schema;     // rows for requests and replies of this block
 	uint32_t n_schema;
+	// The most channels of this kind that one client process may hold, 0 for none beyond the general limits. The general limits per process
+	// are DH_CHAN_MAX_PER_PROC channels and a quarter of the provider's memory cap (at most 1 GiB), over all its connections. A process is
+	// its pid and pidversion, as the audit trailer of its CONNECT gives them. Channels that are still closing count, also those of
+	// connections that have ended. Over a limit the core answers DH_E_LIMIT before it calls open(), and no handle is used up.
+	uint32_t max_per_process;
 
 	// Creates a channel. DH_OK: *state is set and the channel owns every right in q->ports. Any other status: the channel
 	// has released all it made, the core destroys q->ports, ignores *r, and sends the full-size reply with the status, handle 0 and every
@@ -87,11 +92,14 @@ typedef struct {
 	int (*stats)(char *buf, size_t n);
 } dh_channel_ops;
 
+// Test only, defined in DH_TEST_KIND builds (DH_MODE_TEST providers, else nothing): counts the channel's connection as another pidversion from now on, as if its pid had been reused.
+void dh_chan_test_relabel(dh_chan *ch, uint32_t pidversion);
+
 // A kind is added to the kinds[] table in dh_channel.c. Requests use first_id..first_id + 99 and each has a reply row at its
 // id + 100. The provider checks the rows at start-up and refuses to run with a bad one.
 
-// Control queue only, from open() or control(). Rounds up to 16 KiB and charges the connection and the provider;
-// DH_E_LIMIT if either cap would be exceeded. Calls add up. The core gives it all back on a failed open or at dh_chan_closed(), and only
+// Control queue only, from open() or control(). Rounds up to 16 KiB and charges the connection, the client process and the provider;
+// DH_E_LIMIT if any cap would be exceeded. Calls add up. The core gives it all back on a failed open or at dh_chan_closed(), and only
 // then: bytes reserved in a control() that then fails stay charged, so reserve last or reuse them.
 int32_t dh_chan_reserve(dh_chan *ch, uint64_t bytes);
 

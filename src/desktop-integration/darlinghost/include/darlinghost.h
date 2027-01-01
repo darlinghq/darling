@@ -36,9 +36,11 @@ extern "C" {
 #define DH_E_INVAL (-1)
 #define DH_E_HANDLE (-2)
 #define DH_E_VERSION (-3)
-#define DH_E_LIMIT (-4)       /* over a cap: rectangles, connections (8 per process), channels (32 per connection), shared memory (512 MiB per
-                                 connection), or a total over all clients. A channel that is still closing counts, so a create right after
-                                 a destroy can get this: then try again after a short wait */
+#define DH_E_LIMIT (-4)       /* over a cap: rectangles, connections (8 per process), channels (32 per connection, 64 per process), shared memory (512 MiB per
+                                 connection, a quarter of the provider's total, at most 1 GiB, per process), a kind's own maximum per
+                                 process, or a total over all clients. A process is its pid and pidversion, over all its connections. A
+                                 channel that is still closing counts, also when its connection has ended, so a create right after a
+                                 destroy can get this: then try again after a short wait */
 #define DH_E_TOO_BIG (-5)
 #define DH_E_TIMEOUT (-6)
 #define DH_E_DISCONNECTED (-7) /* the provider closed the connection or channel by policy */

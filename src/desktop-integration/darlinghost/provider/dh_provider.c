@@ -291,7 +291,7 @@ static void on_connect(mach_msg_header_t *h)
 		n.psrc = dispatch_source_create(DISPATCH_SOURCE_TYPE_PROC, (uintptr_t)pid, DISPATCH_PROC_EXIT | DISPATCH_PROC_EXEC, dispatch_get_main_queue()); }
 	if (!ok || !n.src || !n.nsrc || !n.psrc) { drop_source(n.src); drop_source(n.nsrc); drop_source(n.psrc); drop_port(n.port); drop_port(n.notify); refuse(h, DH_E_LIMIT); return; }
 	*c = n;
-	c->used = 1; c->o.id = next_id++; c->o.flags = q->body.flags; c->o.pidversion = (uint32_t)pv; c->pid = pid; c->who = trailer(h)->msgh_audit; c->client = client; h->msgh_bits &= ~MACH_MSGH_BITS_COMPLEX; // the right is ours now
+	c->used = 1; c->o.id = next_id++; c->o.flags = q->body.flags; c->o.pidversion = (uint32_t)pv; c->o.pid = pid; c->pid = pid; c->who = trailer(h)->msgh_audit; c->client = client; h->msgh_bits &= ~MACH_MSGH_BITS_COMPLEX; // the right is ours now
 	dispatch_source_set_event_handler(c->src, ^{ on_conn_msg(c); });
 	dispatch_source_set_event_handler(c->nsrc, ^{ on_notify_msg(c); });
 	dispatch_source_set_event_handler(c->psrc, ^{ if (dispatch_source_get_data(c->psrc) & DISPATCH_PROC_EXIT) on_client_exit(c); else on_watch(c); });
@@ -366,29 +366,34 @@ int main(int argc, char **argv)
 {
 	{ struct sigaction pa = { .sa_handler = on_sigpipe, .sa_flags = SA_RESTART }; sigemptyset(&pa.sa_mask); sigaction(SIGPIPE, &pa, 0); } // before the first output
 	int test = 0, offscreen = 0, bad = 0, hostcheck = 0;
-	uint64_t memsize = 0, want_mem = 0, want_conn = 0, mem_cap, conn_mem_cap; size_t sz = sizeof memsize;
+	uint64_t memsize = 0, want_mem = 0, want_conn = 0, want_proc = 0, mem_cap, conn_mem_cap, proc_mem_cap; uint32_t proc_chans = DH_CHAN_MAX_PER_PROC, want_chans = 0; int have_proc = 0, have_chans = 0; size_t sz = sizeof memsize;
 	if (sysctlbyname("hw.memsize", &memsize, &sz, NULL, 0) || sz != sizeof memsize) return 3;
 	mem_cap = memsize / 4 < (4ull << 30) ? memsize / 4 : (4ull << 30); // provider-wide: min(physical memory / 4, 4 GiB)
 	conn_mem_cap = 512ull << 20;
+	proc_mem_cap = mem_cap / 4 < (1ull << 30) ? mem_cap / 4 : (1ull << 30); // per client process: a quarter of the total, at most 1 GiB
 	int have_mem = 0, have_conn = 0;
 	for (int i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "--test")) test = 1; else if (!strcmp(argv[i], "--offscreen")) offscreen = 1; else if (!strcmp(argv[i], "--host-check")) hostcheck = 1;
 		else if (!strcmp(argv[i], "--test-mem-cap") && i + 1 < argc) { have_mem = 1; bad |= !parse_cap(argv[++i], &want_mem); }
 		else if (!strcmp(argv[i], "--test-conn-mem-cap") && i + 1 < argc) { have_conn = 1; bad |= !parse_cap(argv[++i], &want_conn); }
+		else if (!strcmp(argv[i], "--test-proc-mem-cap") && i + 1 < argc) { have_proc = 1; bad |= !parse_cap(argv[++i], &want_proc); }
+		else if (!strcmp(argv[i], "--test-proc-chans") && i + 1 < argc) { uint64_t v = 0; have_chans = 1; bad |= !parse_cap(argv[++i], &v) || v > DH_CHAN_MAX_TOTAL; want_chans = (uint32_t)v; }
 		else bad = 1;
 	}
 	// Test cap overrides exist only with --test, and only lower a cap.
-	if (!bad && (have_mem || have_conn) && !test) bad = 1;
+	if (!bad && (have_mem || have_conn || have_proc || have_chans) && !test) bad = 1;
 	if (!bad && have_mem && want_mem >= mem_cap) bad = 1;
 	if (!bad && have_conn && want_conn >= conn_mem_cap) bad = 1;
-	if (bad) { fprintf(stderr, "usage: dh-provider [--test [--test-mem-cap BYTES] [--test-conn-mem-cap BYTES]] [--offscreen] [--host-check]\n"); return 2; }
+	if (bad) { fprintf(stderr, "usage: dh-provider [--test [--test-mem-cap BYTES] [--test-conn-mem-cap BYTES] [--test-proc-mem-cap BYTES] [--test-proc-chans N]] [--offscreen] [--host-check]\n"); return 2; } // direct: before the service starts
 	if (have_mem) mem_cap = want_mem;
 	if (have_conn) conn_mem_cap = want_conn;
+	if (have_proc) proc_mem_cap = want_proc;
+	if (have_chans) proc_chans = want_chans;
 	test_mode = test;
 	// The client library must refuse any mode bit it did not ask for (task 3), so a production client never attaches to a test provider.
 	provider_mode = (test ? DH_MODE_TEST | DH_MODE_OFFSCREEN : 0) | (offscreen ? DH_MODE_OFFSCREEN : 0);
 	parent = getppid(); // taken before anything else can take long
-	if (dh_chan_init(provider_mode, mem_cap, conn_mem_cap)) return 3;
+	if (dh_chan_init(provider_mode, mem_cap, conn_mem_cap, proc_mem_cap, proc_chans)) return 3;
 	// The bootstrap port of this process is the Mac's own. The port to check in on (machsrv's) comes as the launcher's registered port; without
 	// it we end here and never check in at launchd in its place.
 	mach_port_t bs;
