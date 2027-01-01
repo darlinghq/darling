@@ -48,7 +48,7 @@ typedef struct {
 	dh_vdec_create_reply_body b;
 	vdec_rings *rings;
 } Sess;
-enum { Q_NONE, Q_NULL_RIGHT, Q_DEAD_RIGHT, Q_DEAD_REPLY, Q_SHORT_BODY };
+enum { Q_NONE, Q_NULL_RIGHT, Q_DEAD_RIGHT, Q_DEAD_REPLY, Q_SHORT_BODY, Q_SAME_PORT };
 
 static pthread_mutex_t g_m = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_cv = PTHREAD_COND_INITIALIZER;

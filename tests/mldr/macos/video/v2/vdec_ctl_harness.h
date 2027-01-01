@@ -85,6 +85,11 @@ static int32_t sess_open(Sess *s, const dh_vdec_desc *d)
 		mach_port_destruct(mach_task_self(), s->rr, 0, 0), s->rr = MACH_PORT_NULL;
 		mach_port_type(mach_task_self(), so, &ty);
 	}
+	if (s->quirk == Q_SAME_PORT) { /* one right as both doorbells: the request then holds two user references to one name */
+		mach_port_deallocate(mach_task_self(), s->desc);
+		CHECK(!mach_port_mod_refs(mach_task_self(), s->space, MACH_PORT_RIGHT_SEND, 1), @"second reference");
+		ports[1] = ports[0];
+	}
 	int32_t st = core_create(s, d, ports, so);
 	if (st == DH_E_PROVIDER_GONE)
 		return st;

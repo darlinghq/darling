@@ -103,8 +103,8 @@ for ARCH in "${ARCHES[@]}"; do
 		    "${ENG[@]}" -o "$B/engine_tsan" "${FW[@]}"
 		"$B/engine_tsan" self "$T/clips/a.mov" >/dev/null 2>"$B/tsan.log" || { cat "$B/tsan.log"; echo "FAIL engine self test under TSan"; bad=1; }
 		"$HERE/tsan_reuse.sh" "$T/clips/a.mov" || { echo "FAIL TSan early-reuse mutant"; bad=1; }
-		leaks --atExit -- "$B/engine" self "$T/clips/a.mov" 2>&1 | grep -q " 0 leaks for 0 total leaked bytes" ||
-		    { echo "FAIL engine leaks"; bad=1; }
+		leaks --atExit -- "$B/engine" self "$T/clips/a.mov" >"$B/leaks.log" 2>&1 || true
+		grep -q " 0 leaks for 0 total leaked bytes" "$B/leaks.log" || { echo "FAIL engine leaks"; bad=1; }
 	fi
 	[ $bad = 0 ] || fail "$ARCH: mismatches"
 	VDEC_SRC=$VDEC_SRC "$HERE/ctl.sh" "$T/clips/a.mov" "$ARCH" || fail "$ARCH: control-path test failed"

@@ -14,7 +14,7 @@ static void check_maps(Sess *s)
 	ring[rt - 1] = 0x42;
 	CHECK(c.ring_base[rt - 1] == 0x42, @"a guest write to the ring is not visible to the provider");
 	unmap(ring, rt);
-	for (uint32_t i = 0; i < s->b.slots; i += s->b.slots - 1) { /* the first slot and the last */
+	for (uint32_t i = 0; i < s->b.slots; i++) {
 		mach_port_t e = s->p[VDEC_RP_SLOT0 + i];
 		c.slots_base[(i + 1) * sb - 17] = 0x30 + i;
 		CHECK(!map_entry(e, sb, VM_PROT_READ, VM_PROT_READ, &slot) && slot[sb - 17] == 0x30 + i,
@@ -97,6 +97,17 @@ static void t_refuse(AVURLAsset *a)
 		    @"%s: status %d", bad[i].what, st);
 		sess_end(&s);
 	}
+}
+
+/* The same send right as both of the guest's doorbells: the channel holds two references to that name, and releases both at the
+ * close (sess_end checks that none is left). */
+static void t_same_port(AVURLAsset *a)
+{
+	dh_vdec_desc d = desc_of(a);
+	Sess s = { .quirk = Q_SAME_PORT };
+	CHECK(!sess_open(&s, &d), @"open");
+	CHECK(refs(s.space, 1) == 2, @"references of the shared doorbell: %u", refs(s.space, 1)); /* one for each doorbell the channel holds */
+	sess_end(&s);
 }
 
 /* A refused CREATE charges nothing; and the sizes the plan allows map whole (above 128 MiB a memory entry made over an allocation

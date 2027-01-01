@@ -33,7 +33,8 @@ for ARCH in "${ARCHES[@]}"; do
 	if [ "$ARCH" = "$HOST_ARCH" ]; then
 		cc -fsanitize=thread -o "$T/ctl_tsan"
 		"$T/ctl_tsan" "$CLIP" >/dev/null 2>"$T/tsan.log" || { cat "$T/tsan.log"; fail "ctl test failed under TSan"; }
-		leaks --atExit -- "$T/ctl" "$CLIP" 2>&1 | grep -q " 0 leaks for 0 total leaked bytes" || fail "ctl test leaks"
+		leaks --atExit -- "$T/ctl" "$CLIP" >"$T/leaks.log" 2>&1 || true # read the whole output: grep -q would close the pipe early
+		grep -q " 0 leaks for 0 total leaked bytes" "$T/leaks.log" || fail "ctl test leaks"
 	fi
 	echo "v2 ctl $ARCH OK"
 done
