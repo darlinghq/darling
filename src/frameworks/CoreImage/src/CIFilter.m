@@ -18,6 +18,7 @@
 */
 
 #import <CoreImage/CIFilter.h>
+#import <CoreImage/CIFilterConstructor.h>
 #import <CoreImage/CIColor.h>
 #import <CoreImage/CIImage.h>
 #import <CoreImage/CIVector.h>
@@ -99,6 +100,10 @@ static BOOL isInputParameter(Ivar ivar)
     const char *type = ivar_getTypeEncoding(ivar);
     return name != NULL && strncmp(name, "input", 5) == 0 && type != NULL && type[0] == '@' && type[1] != '?';
 }
+
+@interface CIFilter (Private)
+- (NSDictionary *) _classAttributes;
+@end
 
 @implementation CIFilter
 
@@ -224,6 +229,80 @@ static NSString *archiveKey(NSString *parameter) {
     [super dealloc];
 }
 
+// The constructors of the registered filters by name; used with the class locked.
+static NSMutableDictionary<NSString *, id<CIFilterConstructor>> *constructors;
+static NSMutableDictionary *registeredCategories;
+
+// Source: https://developer.apple.com/documentation/coreimage/cifilter-swift.class/registername(_:constructor:classattributes:)
+// and https://developer.apple.com/documentation/coreimage/cifilterconstructor
+// A second registration of a name replaces the first (observed on macOS 26.7.3).
+// GUESS: without a name or a constructor nothing is registered.
+// Of the attributes only the categories are used, for the lists of filters; -attributes does not give them.
+// Test: tests/src/coreimage_register_filter.m
++ (void) registerFilterName: (NSString *) name
+                constructor: (id<CIFilterConstructor>) constructor
+            classAttributes: (NSDictionary<NSString *, id> *) attributes {
+    if (name == nil || constructor == nil) {
+        return;
+    }
+    @synchronized ([CIFilter class]) {
+        if (constructors == nil) {
+            constructors = [NSMutableDictionary new];
+        }
+        [constructors setObject: constructor forKey: name];
+        if (registeredCategories == nil) {
+            registeredCategories = [NSMutableDictionary new];
+        }
+        NSArray *categories = [attributes objectForKey: kCIAttributeFilterCategories];
+        [registeredCategories setObject: categories != nil ? categories : [NSArray array] forKey: name];
+    }
+}
+
++ (NSArray<NSString *> *) filterNamesInCategory: (NSString *) category {
+    return [self filterNamesInCategories: category != nil ? [NSArray arrayWithObject: category] : nil];
+}
+
+// The filters are the classes of Core Image that give an output and describe themselves, and the registered ones.
+// The order is that of macOS 26.7.3. Test: coreimage_filter_methods
++ (NSArray<NSString *> *) filterNamesInCategories: (NSArray<NSString *> *) categories {
+    NSMutableDictionary<NSString *, NSArray *> *all = [NSMutableDictionary dictionary];
+    IMP noOutput = class_getMethodImplementation([CIFilter class], @selector(outputImage));
+    unsigned int count = 0;
+    const char **names = objc_copyClassNamesForImage(class_getImageName([CIFilter class]), &count);
+    for (unsigned int i = 0; i < count; i++) {
+        Class filterClass = objc_getClass(names[i]);
+        Class ancestor = filterClass;
+        while (ancestor != Nil && ancestor != [CIFilter class]) {
+            ancestor = class_getSuperclass(ancestor);
+        }
+        if (ancestor == Nil || filterClass == [CIFilter class]
+            || class_getMethodImplementation(filterClass, @selector(outputImage)) == noOutput) {
+            continue;
+        }
+        CIFilter *filter = [[filterClass alloc] init];
+        NSArray *its = [[filter _classAttributes] objectForKey: kCIAttributeFilterCategories];
+        if (its != nil) {
+            [all setObject: its forKey: [NSString stringWithUTF8String: names[i]]];
+        }
+        [filter release];
+    }
+    free(names);
+    @synchronized ([CIFilter class]) {
+        [all addEntriesFromDictionary: registeredCategories];
+    }
+    NSMutableArray<NSString *> *result = [NSMutableArray array];
+    for (NSString *name in [[all allKeys] sortedArrayUsingSelector: @selector(compare:)]) {
+        BOOL inAll = YES;
+        for (NSString *category in categories) {
+            inAll = inAll && [[all objectForKey: name] containsObject: category];
+        }
+        if (inAll) {
+            [result addObject: name];
+        }
+    }
+    return result;
+}
+
 + (CIFilter *) filterWithName: (NSString *) name {
     return [self filterWithName: name setDefaults: YES];
 }
@@ -232,12 +311,26 @@ static NSString *archiveKey(NSString *parameter) {
 // setDefaults YES gives inputIntensity 1; NO gives a non-nil filter whose inputIntensity is nil;
 // +filterWithName: behaves like YES; an unknown name gives nil.
 // Test: tests/src/coreimage_filter_with_name_set_defaults.m
+//
+// QUIRK: a registered constructor comes before a class of the name, one of Core Image too, and its nil is the answer. Its
+// filter gets the defaults. Not documented; black-box observation on macOS 26.7.3 through the public API (tier 2).
+// Test: tests/src/coreimage_register_filter.m
 + (CIFilter *) filterWithName: (NSString *) name setDefaults: (BOOL) setDefaults {
-    Class filterClass = NSClassFromString(name);
-    if (filterClass == Nil || filterClass == [CIFilter class] || ![filterClass isSubclassOfClass: [CIFilter class]]) {
-        return nil;
+    id<CIFilterConstructor> constructor;
+    @synchronized ([CIFilter class]) {
+        constructor = name != nil ? [[[constructors objectForKey: name] retain] autorelease] : nil;
     }
-    CIFilter *filter = [[[filterClass alloc] init] autorelease];
+    CIFilter *filter;
+    if (constructor != nil) {
+        // Not called with the class locked: a constructor may ask for other filters.
+        filter = [constructor filterWithName: name];
+    } else {
+        Class filterClass = NSClassFromString(name);
+        if (filterClass == [CIFilter class] || ![filterClass isSubclassOfClass: [CIFilter class]]) {
+            return nil;
+        }
+        filter = [[[filterClass alloc] init] autorelease];
+    }
     if (setDefaults) {
         [filter setDefaults];
     }

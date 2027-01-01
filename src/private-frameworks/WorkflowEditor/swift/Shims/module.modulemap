@@ -1,0 +1,4 @@
+module WorkflowEditorShims {
+    header "WorkflowEditorShims.h"
+    export *
+}

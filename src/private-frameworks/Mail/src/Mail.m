@@ -356,6 +356,152 @@ MAIL_FWD_CLASS(MFLibraryIMAPStore)
 }
 @end
 
+@implementation MFSpecialMailbox (Shared)
+static MFSpecialMailbox *specialMailbox(Class cls, SEL selector, NSString *name)
+{
+	@synchronized (cls) {
+		MFSpecialMailbox *mailbox = DarlingStubSharedObjectForSelector(cls, selector);
+		objc_setAssociatedObject(mailbox, @selector(displayName), name, OBJC_ASSOCIATION_RETAIN);
+		objc_setAssociatedObject(mailbox, @selector(persistentUIIdentifier), NSStringFromSelector(selector), OBJC_ASSOCIATION_RETAIN);
+		return mailbox;
+	}
+}
++ (MFSpecialMailbox *)inboxMailbox { return specialMailbox(self, _cmd, @"Inbox"); }
++ (MFSpecialMailbox *)outboxMailbox { return specialMailbox(self, _cmd, @"Outbox"); }
++ (MFSpecialMailbox *)draftsMailbox { return specialMailbox(self, _cmd, @"Drafts"); }
++ (MFSpecialMailbox *)sentMessagesMailbox { return specialMailbox(self, _cmd, @"Sent"); }
++ (MFSpecialMailbox *)junkMailbox { return specialMailbox(self, _cmd, @"Junk"); }
++ (MFSpecialMailbox *)trashMailbox { return specialMailbox(self, _cmd, @"Trash"); }
++ (MFSpecialMailbox *)archiveMailbox { return specialMailbox(self, _cmd, @"Archive"); }
++ (MFSpecialMailbox *)flagsMailbox { return specialMailbox(self, _cmd, @"Flagged"); }
++ (MFSpecialMailbox *)VIPSendersMailbox { return specialMailbox(self, _cmd, @"VIPs"); }
++ (MFSpecialMailbox *)readLaterMailbox { return specialMailbox(self, _cmd, @"Read Later"); }
++ (MFSpecialMailbox *)followUpMailbox { return specialMailbox(self, _cmd, @"Follow Up"); }
++ (MFSpecialMailbox *)sendLaterMailbox { return specialMailbox(self, _cmd, @"Send Later"); }
+- (NSString *)displayName { return objc_getAssociatedObject(self, @selector(displayName)); }
+- (NSString *)displayNameUsingAccountNameIfSpecial:(BOOL)useAccountName allowOrphanedAlertString:(BOOL)allowAlert { return self.displayName; }
+- (NSString *)persistentUIIdentifier { return objc_getAssociatedObject(self, @selector(persistentUIIdentifier)); }
+- (BOOL)isSpecialMailbox { return self.persistentUIIdentifier != nil; }
+- (BOOL)isDraftsMailbox { return [self.persistentUIIdentifier isEqual:@"draftsMailbox"]; }
+- (BOOL)isOutbox { return [self.persistentUIIdentifier isEqual:@"outboxMailbox"]; }
+- (BOOL)isSentMailbox { return [self.persistentUIIdentifier isEqual:@"sentMessagesMailbox"]; }
+- (MFMailbox *)selfOrOnlyVisibleChildHidingGmail:(BOOL)hidingGmail { (void)hidingGmail; return self; }
+- (id)account { return [MFLocalAccount localAccount]; }
+- (NSArray *)children { return @[]; }
+- (NSMutableArray *)mutableCopyOfChildren { return [NSMutableArray new]; }
+- (NSMutableArray *)mutableCopyOfChildrenIncludingHiddenChildren:(BOOL)includeHidden hidingGmail:(BOOL)hidingGmail { (void)includeHidden; (void)hidingGmail; return [NSMutableArray new]; }
+- (NSUInteger)displayCount { return 0; }
+- (BOOL)hasMessages { return NO; }
+- (BOOL)isPlaceholder { return NO; }
+- (BOOL)isSpotlightMailbox { return NO; }
+- (MFMailbox *)parent { return nil; }
+- (NSString *)accountRelativePath { return @""; }
+- (NSURL *)URL { return nil; }
+- (id)userInfoObjectForKey:(id)key { (void)key; return nil; }
+- (void)enumerateVisibleChildrenHidingGmail:(BOOL)hidingGmail usingBlock:(void (^)(id child, NSUInteger idx, BOOL *stop))block { (void)hidingGmail; (void)block; }
+@end
+
+@implementation MailFramework (Framework)
++ (void)setUserAgent:(NSString *)userAgent
+{
+	Class cls = [MailFramework class];
+	@autoreleasepool {
+		@synchronized (cls) {
+			objc_setAssociatedObject(cls, @selector(userAgent), userAgent, OBJC_ASSOCIATION_COPY);
+		}
+	}
+}
++ (NSString *)userAgent
+{
+	Class cls = [MailFramework class];
+	NSString *agent = nil;
+	@autoreleasepool {
+		@synchronized (cls) {
+			agent = [objc_getAssociatedObject(cls, @selector(userAgent)) retain];
+		}
+	}
+	return [agent autorelease];
+}
++ (NSBundle *)bundle
+{
+	return [NSBundle bundleForClass:[MailFramework class]];
+}
+@end
+
+@implementation MFDefaults (Shared)
++ (MFDefaults *)sharedInstance { return DarlingStubSharedObject(self); }
+- (NSInteger)composeMode
+{
+	NSInteger mode = 1;
+	@autoreleasepool {
+		@synchronized (self) {
+			NSNumber *stored = objc_getAssociatedObject(self, @selector(composeMode));
+			if (stored != nil) mode = [stored integerValue];
+		}
+	}
+	return mode;
+}
+- (void)setComposeMode:(NSInteger)mode
+{
+	@autoreleasepool {
+		@synchronized (self) {
+			objc_setAssociatedObject(self, @selector(composeMode), [NSNumber numberWithInteger:mode], OBJC_ASSOCIATION_RETAIN);
+		}
+	}
+}
+@end
+
+@implementation MFSignatureManager (Shared)
++ (MFSignatureManager *)sharedInstance { return DarlingStubSharedObject(self); }
+- (NSUInteger)numberOfSignatures { return 0; }
+- (BOOL)showComposeAccessoryView { return NO; }
+- (id)defaultSignatureForAccount:(id)account { (void)account; return nil; }
+- (void)configurePopUpButton:(id)popUpButton forAccount:(id)account defaultSignature:(id)signature selectionMethod:(NSInteger)method showAccount:(BOOL)showAccount
+{
+	(void)popUpButton;
+	(void)account;
+	(void)signature;
+	(void)method;
+	(void)showAccount;
+}
+@end
+
+@implementation MFLocalAccount (Shared)
++ (MFLocalAccount *)localAccount { return DarlingStubSharedObject(self); }
+- (NSString *)identifier { return @"LocalAccountId"; }
+- (MFMailbox *)rootMailbox
+{
+	MFMailbox *root = nil;
+	@autoreleasepool {
+		@synchronized (self) {
+			root = [objc_getAssociatedObject(self, @selector(rootMailbox)) retain];
+			if (!root) {
+				root = [MFMailbox new];
+				objc_setAssociatedObject(self, @selector(rootMailbox), root, OBJC_ASSOCIATION_RETAIN);
+			}
+		}
+	}
+	return [root autorelease];
+}
+@end
+
+@implementation MFMailAccount (Compose)
++ (NSArray *)mailAccounts { return @[]; }
++ (NSArray *)activeAccounts { return @[]; }
++ (NSArray *)trashMailboxes { return @[]; }
++ (NSArray *)junkMailboxes { return @[]; }
++ (BOOL)haveAccountsBeenConfigured { return NO; }
++ (void)completeDeferredAccountInitialization {}
++ (NSArray *)allEmailAddressesIncludingDisplayName:(BOOL)includeDisplayName { (void)includeDisplayName; return @[]; }
++ (MFMailAccount *)accountContainingEmailAddress:(NSString *)address { (void)address; return nil; }
++ (NSString *)preferredEmailAddressToReplyToMessage:(id)message { (void)message; return nil; }
++ (void)refreshAllEmailAliases {}
+@end
+
+@implementation MFMailbox (Compose)
++ (MFMailbox *)mailboxWithIdentifier:(NSString *)identifier { (void)identifier; return nil; }
+@end
+
 @implementation MFSnippetManager (Shared)
 + (MFSnippetManager *)sharedInstance { return DarlingStubSharedObject(self); }
 @end

@@ -38,6 +38,12 @@ extern VNBarcodeSymbology const VNBarcodeSymbologyITF14;
 extern VNBarcodeSymbology const VNBarcodeSymbologyPDF417;
 extern VNBarcodeSymbology const VNBarcodeSymbologyQR;
 extern VNBarcodeSymbology const VNBarcodeSymbologyUPCE;
+extern VNBarcodeSymbology const VNBarcodeSymbologyCodabar;
+extern VNBarcodeSymbology const VNBarcodeSymbologyGS1DataBar;
+extern VNBarcodeSymbology const VNBarcodeSymbologyGS1DataBarExpanded;
+extern VNBarcodeSymbology const VNBarcodeSymbologyGS1DataBarLimited;
+extern VNBarcodeSymbology const VNBarcodeSymbologyMicroPDF417;
+extern VNBarcodeSymbology const VNBarcodeSymbologyMicroQR;
 
 @interface VNDetectBarcodesRequest : NSObject
 

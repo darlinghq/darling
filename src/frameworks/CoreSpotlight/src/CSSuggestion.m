@@ -25,6 +25,12 @@
 
 + (BOOL)supportsSecureCoding { return YES; }
 
+// GUESS from the name: Mail sends this in a Darling guest and nothing documents the result.
++ (instancetype)emptySuggestion
+{
+    return [[[self alloc] init] autorelease];
+}
+
 // GUESS: nothing documents an initializer; this is an empty suggestion of no kind.
 - (instancetype)init
 {

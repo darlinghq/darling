@@ -19,12 +19,17 @@ add_framework(SecurityHI
 
 	SOURCES
 		src/SecurityHI.c
+		src/KeychainHI.c
+		include/SecurityHI/KeychainHI.h
 		src/URLAccess.c
+		include/SecurityHI/URLAccess.h
 
 	DEPENDENCIES
+		OSServices
+		CoreFoundation
 		system
 )
 
 if (DARLING_PPC)
-	darling_ppc_framework(SecurityHI PARENT Carbon SOURCES src/SecurityHI.c src/URLAccess.c)
+	darling_ppc_framework(SecurityHI PARENT Carbon SOURCES src/SecurityHI.c src/KeychainHI.c src/URLAccess.c LIBRARIES CoreFoundation OSServices)
 endif ()

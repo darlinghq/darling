@@ -17,6 +17,7 @@ You should have received a copy of the GNU General Public License
 along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include <CarbonCore/MixedModeCallable.h>
 #include <CarbonCore/MacMemory.h>
 #include <CarbonCore/MacErrors.h>
 #include <CarbonCore/MacRecordHeap.h>
@@ -31,6 +32,17 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <unordered_set>
 #include <atomic>
 #include <pthread.h>
+
+#if !__LP64__
+// The native Memory Manager allocates from malloc and has no classic heap zones.
+static THz g_sysZone;
+static THz g_applZone;
+
+THz LMGetSysZone(void) { return g_sysZone; }
+void LMSetSysZone(THz value) { g_sysZone = value; }
+THz LMGetApplZone(void) { return g_applZone; }
+void LMSetApplZone(THz value) { g_applZone = value; }
+#endif
 
 // The lock of a table. Unlike std::mutex it has no destructor: the tables are still used after the destructors of this library ran
 struct TableLock
@@ -156,53 +168,13 @@ static OSErr setMemErr(OSErr err)
 // the return address of i386 and x86_64 is below the stack pointer and unaffected.
 // Test: ppc_blockmove_linkage (tests/ppc-coreservices/blockmove_linkage.c)
 //
-// A function that calls anything saves the link register in the caller's linkage area, so these are written as loops
-// without a call: the MemError store is inline, the empty asm statement keeps the compiler from turning the loops back
-// into a call to memmove, and the overlap rule is the one of memmove.
+// So the MemError store is inline, and the move is the call-free one of LeafMove.h.
+#include "LeafMove.h"
 #define BLOCKMOVE_LEAF __attribute__((noinline))
 static inline __attribute__((always_inline)) void leafMove(const void* src, void* dst, size_t count)
 {
 	g_memErr.store(noErr, std::memory_order_relaxed);
-	const unsigned char* s = static_cast<const unsigned char*>(src);
-	unsigned char* d = static_cast<unsigned char*>(dst);
-	if (d == s || count == 0)
-		return;
-	bool words = ((reinterpret_cast<uintptr_t>(s) | reinterpret_cast<uintptr_t>(d) | count) & 3) == 0;
-	if (d < s || d >= s + count)
-	{
-		if (words)
-		{
-			for (size_t i = 0; i < count; i += 4)
-			{
-				*reinterpret_cast<uint32_t*>(d + i) = *reinterpret_cast<const uint32_t*>(s + i);
-				__asm__ volatile("" ::: "memory");
-			}
-		}
-		else
-		{
-			for (size_t i = 0; i < count; i++)
-			{
-				d[i] = s[i];
-				__asm__ volatile("" ::: "memory");
-			}
-		}
-	}
-	else if (words)
-	{
-		for (size_t i = count; i > 0; i -= 4)
-		{
-			*reinterpret_cast<uint32_t*>(d + i - 4) = *reinterpret_cast<const uint32_t*>(s + i - 4);
-			__asm__ volatile("" ::: "memory");
-		}
-	}
-	else
-	{
-		for (size_t i = count; i > 0; i--)
-		{
-			d[i - 1] = s[i - 1];
-			__asm__ volatile("" ::: "memory");
-		}
-	}
+	ppcLeafMove(src, dst, count);
 }
 #else
 #define BLOCKMOVE_LEAF
@@ -678,6 +650,16 @@ void HNoPurge(Handle h)
 	HPurge(h);
 }
 
+// For the Resource Manager, which marks the handles it keeps as HSetRBit() does, also while such a handle is empty, and
+// without touching MemError().
+extern "C" void _MemorySetResourceHandle(Handle h, bool resource)
+{
+	std::lock_guard<TableLock> guard(g_handlesMutex);
+	auto it = handleFlags().find(h);
+	if (it != handleFlags().end())
+		it->second = resource ? it->second | kHandleResourceBit : it->second & ~kHandleResourceBit;
+}
+
 void HSetRBit(Handle h)
 {
 	modifyHandleFlags(h, kHandleResourceBit, 0);
@@ -949,9 +931,9 @@ UserFnUPP NewUserFnUPP(UserFnProcPtr userRoutine) { return userRoutine; }
 void DisposeGrowZoneUPP(GrowZoneUPP userUPP) { (void) userUPP; }
 void DisposePurgeUPP(PurgeUPP userUPP) { (void) userUPP; }
 void DisposeUserFnUPP(UserFnUPP userUPP) { (void) userUPP; }
-long InvokeGrowZoneUPP(Size cbNeeded, GrowZoneUPP userUPP) { return userUPP(cbNeeded); }
-void InvokePurgeUPP(Handle blockToPurge, PurgeUPP userUPP) { userUPP(blockToPurge); }
-void InvokeUserFnUPP(void* parameter, UserFnUPP userUPP) { userUPP(parameter); }
+long InvokeGrowZoneUPP(Size cbNeeded, GrowZoneUPP userUPP) { return _MixedModeCallableProc(userUPP)(cbNeeded); }
+void InvokePurgeUPP(Handle blockToPurge, PurgeUPP userUPP) { _MixedModeCallableProc(userUPP)(blockToPurge); }
+void InvokeUserFnUPP(void* parameter, UserFnUPP userUPP) { _MixedModeCallableProc(userUPP)(parameter); }
 
 OSErr HandToHand(Handle* h)
 {

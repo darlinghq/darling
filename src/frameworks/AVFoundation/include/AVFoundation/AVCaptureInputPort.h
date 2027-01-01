@@ -18,7 +18,21 @@
 */
 
 #include <Foundation/Foundation.h>
+#import <CoreMedia/CMFormatDescription.h>
+#import <AVFoundation/AVMediaFormat.h>
+
+#import <AVFoundation/AVCaptureDevice.h>
+
+@class AVCaptureInput;
 
 @interface AVCaptureInputPort : NSObject
+
+@property(nonatomic, readonly) AVCaptureInput * _Nonnull input;
+@property(nonatomic, readonly) AVMediaType _Nonnull mediaType;
+@property(nonatomic, readonly, nullable) CMFormatDescriptionRef formatDescription;
+@property(nonatomic, getter=isEnabled) BOOL enabled;
+
+@property(nonatomic, readonly, nullable) AVCaptureDeviceType sourceDeviceType API_AVAILABLE(ios(13.0), macCatalyst(14.0), tvos(17.0)) API_UNAVAILABLE(macos, visionos) API_UNAVAILABLE(watchos);
+@property(nonatomic, readonly) AVCaptureDevicePosition sourceDevicePosition API_AVAILABLE(ios(13.0), macCatalyst(14.0), tvos(17.0)) API_UNAVAILABLE(macos, visionos) API_UNAVAILABLE(watchos);
 
 @end

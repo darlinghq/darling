@@ -18,3 +18,4 @@
 */
 
 #include <WebServicesCore/WSMethodInvocation.h>
+#include <WebServicesCore/WSProtocolHandler.h>

@@ -19,8 +19,15 @@
 
 #import "WKRRemoteView.h"
 #import "WKRClient.h"
+#ifdef DARLING_WEBKIT_UIKIT
+#import <UIKit/UIApplication.h>
+#import <UIKit/UIScreen.h>
+#import <UIKit/UIWindow.h>
+#import "WKRUIKitInput.h"
+#else
 #import "WKRScript.h"
 #import "WKRInput.h"
+#endif
 #include "WKRSurface.h"
 #include <math.h>
 #include <stdlib.h>
@@ -32,7 +39,11 @@
 #define WKR_STATE_INTERVAL 0.5
 
 // -[WebView drawsBackground]; a host view without it draws a background.
+#ifdef DARLING_WEBKIT_UIKIT
+@interface UIView (WKRHostViewBackground)
+#else
 @interface NSView (WKRHostViewBackground)
+#endif
 - (BOOL)drawsBackground;
 @end
 
@@ -60,7 +71,7 @@ static void writeString(WKRWriter *w, NSString *string)
     return WKRClientRunnerInstalled();
 }
 
-- (id)initWithHostView:(NSView *)hostView owner:(id)owner kind:(uint32_t)kind
+- (id)initWithHostView:(WKRHostView *)hostView owner:(id)owner kind:(uint32_t)kind
              frameName:(NSString *)frameName groupName:(NSString *)groupName
 {
     self = [super init];
@@ -79,6 +90,10 @@ static void writeString(WKRWriter *w, NSString *string)
     [self invalidate];
     [_frameName release];
     [_groupName release];
+#ifdef DARLING_WEBKIT_UIKIT
+    [_dataStoreIdentifier release];
+    [_urlSchemes release];
+#endif
     [super dealloc];
 }
 
@@ -95,12 +110,30 @@ static void unmapSurface(WKRMappedSurface *surface)
     unmapSurface(&_shown);
     unmapSurface(&_next);
     _front = 0;
+#ifdef DARLING_WEBKIT_UIKIT
+    if (_frameImage != NULL) {
+        CGImageRelease(_frameImage);
+        _frameImage = NULL;
+    }
+#endif
 }
 
 - (BOOL)_isHostVisible
 {
+#ifdef DARLING_WEBKIT_UIKIT
+    if ([_hostView window] == nil) {
+        return NO;
+    }
+    for (UIView *view = _hostView; view != nil; view = [view superview]) {
+        if ([view isHidden] || [view alpha] <= 0) {
+            return NO;
+        }
+    }
+    return YES;
+#else
     NSWindow *window = [_hostView window];
     return window != nil && [window isVisible] && ![window isMiniaturized] && ![_hostView isHiddenOrHasHiddenAncestor];
+#endif
 }
 
 - (BOOL)_hostDrawsBackground
@@ -113,6 +146,10 @@ static void unmapSurface(WKRMappedSurface *surface)
 
 - (double)_backingScale
 {
+#ifdef DARLING_WEBKIT_UIKIT
+    UIScreen *screen = [[_hostView window] screen];
+    return screen != nil ? [screen scale] : [_hostView contentScaleFactor];
+#else
     NSWindow *window = [_hostView window];
     if (window != nil && [window respondsToSelector:@selector(backingScaleFactor)]) {
         double scale = (double)[window backingScaleFactor];
@@ -121,6 +158,7 @@ static void unmapSurface(WKRMappedSurface *surface)
         }
     }
     return 1.0;
+#endif
 }
 
 // The view in the runner, created (and the runner started) if needed. 0 if there is no runner.
@@ -149,7 +187,20 @@ static void unmapSurface(WKRMappedSurface *surface)
     WKRWriteF64(&w, [self _backingScale]);
     writeString(&w, _frameName);
     writeString(&w, _groupName);
-    if (WKRChannelSendSync(channel, WKR_MSG_VIEW_CREATE, &w, MACH_PORT_NULL, 0, serial, WKR_SYNC_TIMEOUT_MS, &reply) != 0) {
+#ifdef DARLING_WEBKIT_UIKIT
+    uint32_t messageID = WKR_MSG_VIEW_CREATE_CATALYST;
+    WKRWriteU32(&w, _persistentDataStore);
+    writeString(&w, _dataStoreIdentifier);
+    if (_kind == WKR_VIEW_KIND_MODERN) {
+        WKRWriteU32(&w, (uint32_t)[_urlSchemes count]);
+        for (NSString *scheme in _urlSchemes) {
+            writeString(&w, scheme);
+        }
+    }
+#else
+    uint32_t messageID = WKR_MSG_VIEW_CREATE;
+#endif
+    if (WKRChannelSendSync(channel, messageID, &w, MACH_PORT_NULL, 0, serial, WKR_SYNC_TIMEOUT_MS, &reply) != 0) {
         WKRClientUnregisterView(viewID);
         return 0;
     }
@@ -165,6 +216,10 @@ static void unmapSurface(WKRMappedSurface *surface)
     _sentSize = bounds.size;
     _sentScale = [self _backingScale];
     _sentVisible = YES;
+#ifdef DARLING_WEBKIT_UIKIT
+    _sentKeyWindow = YES;
+    _sentActive = YES;
+#endif
     _sentDrawsBackground = YES;
     [self _syncHostState];
     _stateTimer = [NSTimer timerWithTimeInterval:WKR_STATE_INTERVAL target:self selector:@selector(_stateTimerFired:)
@@ -226,13 +281,22 @@ static void unmapSurface(WKRMappedSurface *surface)
         WKRWriteF64(&w, scale);
         WKRChannelSend(channel, WKR_MSG_VIEW_RESIZE, &w, MACH_PORT_NULL, 0);
     }
+#ifdef DARLING_WEBKIT_UIKIT
+    BOOL keyWindow = [[_hostView window] isKeyWindow];
+    BOOL active = [[UIApplication sharedApplication] applicationState] == UIApplicationStateActive;
+    if (visible != _sentVisible || keyWindow != _sentKeyWindow || active != _sentActive) {
+        _sentKeyWindow = keyWindow;
+        _sentActive = active;
+#else
     if (visible != _sentVisible) {
-        NSWindow *window = [_hostView window];
+        BOOL keyWindow = [[_hostView window] isKeyWindow];
+        BOOL active = [NSApp isActive];
+#endif
         _sentVisible = visible;
         WKRChannelBeginMessage(channel, &w, _viewID, 0);
         WKRWriteU32(&w, visible ? 1 : 0);
-        WKRWriteU32(&w, [window isKeyWindow] ? 1 : 0);
-        WKRWriteU32(&w, [NSApp isActive] ? 1 : 0);
+        WKRWriteU32(&w, keyWindow ? 1 : 0);
+        WKRWriteU32(&w, active ? 1 : 0);
         WKRChannelSend(channel, WKR_MSG_VIEW_STATE, &w, MACH_PORT_NULL, 0);
     }
     if (drawsBackground != _sentDrawsBackground) {
@@ -357,6 +421,56 @@ static void unmapSurface(WKRMappedSurface *surface)
     WKRChannelSend(channel, WKR_MSG_FRAME_ACK, &w, MACH_PORT_NULL, 0);
 }
 
+#ifdef DARLING_WEBKIT_UIKIT
+
+- (void)usePersistentDataStore:(BOOL)persistent identifier:(NSString *)identifier
+{
+    _persistentDataStore = persistent;
+    NSString *copy = [identifier copy];
+    [_dataStoreIdentifier release];
+    _dataStoreIdentifier = copy;
+}
+
+- (void)useURLSchemes:(NSArray *)schemes
+{
+    NSArray *copy = [schemes copy];
+    [_urlSchemes release];
+    _urlSchemes = copy;
+}
+
+- (CGImageRef)currentFrameImage { return _frameImage; }
+- (double)currentFrameScale { return _shown.scale; }
+
+- (void)_presentFrame
+{
+    // Core Animation may use the image after the runner reuses its buffer.
+    CFDataRef data = CFDataCreate(kCFAllocatorDefault,
+        (const UInt8 *)(_shown.address + _front * _shown.distance), (CFIndex)_shown.stride * _shown.height);
+    if (data == NULL) {
+        return;
+    }
+    CGDataProviderRef provider = CGDataProviderCreateWithCFData(data);
+    CFRelease(data);
+    if (provider == NULL) {
+        return;
+    }
+    CGColorSpaceRef colors = CGColorSpaceCreateDeviceRGB();
+    CGImageRef image = CGImageCreate(_shown.width, _shown.height, 8, 32, _shown.stride, colors,
+        kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little, provider, NULL, false,
+        kCGRenderingIntentDefault);
+    CGColorSpaceRelease(colors);
+    CGDataProviderRelease(provider);
+    if (image != NULL) {
+        if (_frameImage != NULL) {
+            CGImageRelease(_frameImage);
+        }
+        _frameImage = image;
+        WKRUIKitPresentFrame(_hostView, image, _shown.scale);
+        [_owner remoteView:self didPresentFrame:image scale:_shown.scale];
+    }
+}
+
+#else
 - (void)drawRect:(NSRect)rect
 {
     CGContextRef context;
@@ -401,6 +515,7 @@ static void unmapSurface(WKRMappedSurface *surface)
     CGContextRestoreGState(context);
     CGImageRelease(image);
 }
+#endif
 
 - (void)_handleSurface:(WKRMessage *)message
 {
@@ -440,23 +555,32 @@ static void unmapSurface(WKRMappedSurface *surface)
     uint32_t serial = WKRReadU32(r);
     double x, y, width, height;
     uint32_t buffer;
+#ifndef DARLING_WEBKIT_UIKIT
     NSRect damage, bounds;
+#endif
     WKRReadRect(r, &x, &y, &width, &height);
     buffer = WKRReadU32(r);
     if (r->failed || buffer > 1) {
         return;
     }
+#ifndef DARLING_WEBKIT_UIKIT
     bounds = [_hostView bounds];
     damage = NSMakeRect((CGFloat)x, (CGFloat)y, (CGFloat)width, (CGFloat)height);
+#endif
     if (_next.address != 0 && surfaceID == _next.surfaceID) {
         unmapSurface(&_shown);
         _shown = _next;
         memset(&_next, 0, sizeof(_next));
+#ifndef DARLING_WEBKIT_UIKIT
         damage = NSMakeRect(0, 0, NSWidth(bounds), NSHeight(bounds));
+#endif
     } else if (_shown.address == 0 || surfaceID != _shown.surfaceID) {
         return;
     }
     _front = buffer;
+#ifdef DARLING_WEBKIT_UIKIT
+    [self _presentFrame];
+#else
     // the damage has its origin at the top left
     if (![_hostView isFlipped]) {
         damage.origin.y = NSHeight(bounds) - NSMaxY(damage);
@@ -464,6 +588,7 @@ static void unmapSurface(WKRMappedSurface *surface)
     damage.origin.x += bounds.origin.x;
     damage.origin.y += bounds.origin.y;
     [_hostView setNeedsDisplayInRect:damage];
+#endif
     // From now on only the new buffer is read here: the runner may write the other one.
     [self _acknowledgeFrame:serial surfaceID:surfaceID];
 }
@@ -499,9 +624,11 @@ static void unmapSurface(WKRMappedSurface *surface)
 {
     WKRReader *r = &message->body;
     WKRChannel *channel = WKRClientCurrentChannel();
+#ifndef DARLING_WEBKIT_UIKIT
     if (WKRInputHandleMessage(self, message)) {
         return;
     }
+#endif
     switch (message->msgID) {
     case WKR_MSG_SURFACE:
         [self _handleSurface:message];
@@ -565,7 +692,11 @@ static void unmapSurface(WKRMappedSurface *surface)
             && [(NSObject *)_owner remoteView:self handleMessage:message]) {
             break;
         }
+#ifdef DARLING_WEBKIT_UIKIT
+        if (channel != NULL) {
+#else
         if (channel != NULL && !WKRScriptHandleMessage(_viewID, _hostView, channel, message)) {
+#endif
             WKRChannelReplyStatus(channel, message, WKR_STATUS_UNSUPPORTED);
         }
         break;
@@ -580,7 +711,11 @@ static void unmapSurface(WKRMappedSurface *surface)
     }
     [self _stopStateTimer];
     [self _unmapSurfaces];
+#ifdef DARLING_WEBKIT_UIKIT
+    WKRUIKitPresentFrame(_hostView, NULL, 1);
+#else
     [_hostView setNeedsDisplay:YES];
+#endif
 }
 
 - (void)tellOwnerOfDisconnect

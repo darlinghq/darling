@@ -265,12 +265,15 @@ void CopyPixMap(PixMapHandle srcPM, PixMapHandle dstPM)
 		DisposeCTable(old);
 }
 
-// QUIRK: on a color port (all ports here are) SetPortBits changes nothing: the port keeps its own pixels and bounds,
-// and drawing does not reach the bit map. Observed on macOS 10.14.4 (tier 2), probe pb1.c.
-// Test: qd_utilities (test_set_port_bits)
+// A GrafPort the program opened (OpenPort) draws into the given bit map from here on (Imaging With QuickDraw, "SetPortBits"): this is how a
+// program draws into an offscreen bit image, for one a mask for CopyMask.
+// QUIRK: on a color port SetPortBits changes nothing: the port keeps its own pixels and bounds, and drawing does not reach the bit map.
+// Observed on macOS 10.14.4 (tier 2), probe pb1.c.
+// Test: qd_utilities (test_set_port_bits), qd_set_port_bits
 void SetPortBits(const BitMap *bm)
 {
-	(void) bm;
+	if (bm)
+		QDCallerPortSetBits(bm);
 }
 
 

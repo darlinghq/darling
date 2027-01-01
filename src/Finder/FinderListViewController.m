@@ -20,6 +20,7 @@
 #import "FinderListViewController.h"
 #import "FinderDrop.h"
 #import "FinderDirectory.h"
+#import "FinderTypeSelect.h"
 
 static const CGFloat FinderListIconSize = 16;
 
@@ -78,9 +79,24 @@ static const CGFloat FinderListIconSize = 16;
 // Return (without modifier keys) asks for Rename, as in the Finder
 @interface FinderOutlineView : NSOutlineView
 @property (copy) NSMenu *(^menuProvider)(NSInteger row);
+- (void)resetTypeSelect;
 @end
 
 @implementation FinderOutlineView
+
+- (void)resetTypeSelect
+{
+    if (self.allowsTypeSelect) {
+        self.allowsTypeSelect = NO;
+        self.allowsTypeSelect = YES;
+    }
+}
+
+- (void)viewDidHide
+{
+    [super viewDidHide];
+    [self resetTypeSelect];
+}
 
 // A right-click acts on the row under it: a row outside the selection becomes the selection, the background clears it
 - (NSMenu *)menuForEvent:(NSEvent *)event
@@ -112,7 +128,7 @@ static const CGFloat FinderListIconSize = 16;
 
 @implementation FinderListViewController {
     NSURL *_editingItem;
-    NSOutlineView *_outlineView;
+    FinderOutlineView *_outlineView;
     NSMutableDictionary<NSString *, NSArray<NSURL *> *> *_children;
     NSMutableDictionary<NSString *, FinderListEntry *> *_entries;
     NSDateFormatter *_dateFormatter;
@@ -176,7 +192,7 @@ static const CGFloat FinderListIconSize = 16;
     _outlineView.usesAlternatingRowBackgroundColors = YES;
     _outlineView.sortDescriptors = @[ name.sortDescriptorPrototype ];
     __weak FinderListViewController *weakSelf = self;
-    ((FinderOutlineView *) _outlineView).menuProvider = ^NSMenu *(NSInteger row) {
+    _outlineView.menuProvider = ^NSMenu *(NSInteger row) {
         FinderListViewController *controller = weakSelf;
         if (controller.contextMenu == nil)
             return nil;
@@ -200,6 +216,13 @@ static const CGFloat FinderListIconSize = 16;
 {
     [self view];
     return _outlineView;
+}
+
+- (void)setFolderURL:(NSURL *)folderURL
+{
+    if (_folderURL != folderURL && ![_folderURL isEqual:folderURL])
+        [_outlineView resetTypeSelect];
+    _folderURL = [folderURL copy];
 }
 
 - (void)setItems:(NSArray<NSURL *> *)items
@@ -455,6 +478,32 @@ static const CGFloat FinderListIconSize = 16;
 
 #pragma mark NSOutlineViewDelegate
 
+- (NSString *)outlineView:(NSOutlineView *)outlineView typeSelectStringForTableColumn:(NSTableColumn *)column item:(id)item
+{
+    return column == outlineView.outlineTableColumn ? [self entryForURL:item].name : nil;
+}
+
+- (id)outlineView:(NSOutlineView *)outlineView
+    nextTypeSelectMatchFromItem:(id)startItem
+                         toItem:(id)endItem
+                      forString:(NSString *)search
+{
+    CFLocaleRef locale = CFLocaleCopyCurrent();
+    NSString *folded = FinderTypeSelectFold(search, locale);
+    id match = nil;
+    // Search the visible rows from the top, including children of expanded folders.
+    for (NSInteger row = 0, count = outlineView.numberOfRows; row < count; ++row) {
+        id item = [outlineView itemAtRow:row];
+        NSString *name = [self outlineView:outlineView typeSelectStringForTableColumn:outlineView.outlineTableColumn item:item];
+        if (FinderTypeSelectMatchesName(name, folded, locale)) {
+            match = item;
+            break;
+        }
+    }
+    CFRelease(locale);
+    return match;
+}
+
 - (void)outlineView:(NSOutlineView *)outlineView
     willDisplayCell:(id)cell
      forTableColumn:(NSTableColumn *)column
@@ -494,6 +543,11 @@ static const CGFloat FinderListIconSize = 16;
     NSArray<NSURL *> *items = FinderDraggedFileURLs([info draggingPasteboard]);
     if (items == nil)
         return NSDragOperationNone;
+    if ([item isKindOfClass:[NSURL class]] && index == NSOutlineViewDropOnItemIndex) {
+        NSDragOperation open = FinderDropOnApplicationOperation(items, item, [info draggingSourceOperationMask]);
+        if (open != NSDragOperationNone)
+            return open;
+    }
     NSURL *folder = [self folderForDropOnItem:item index:index outlineView:outlineView retarget:YES];
     return FinderDropOperation(items, folder, [info draggingSourceOperationMask]);
 }
@@ -503,6 +557,11 @@ static const CGFloat FinderListIconSize = 16;
     NSArray<NSURL *> *items = FinderDraggedFileURLs([info draggingPasteboard]);
     if (items == nil)
         return NO;
+    if ([item isKindOfClass:[NSURL class]] && index == NSOutlineViewDropOnItemIndex
+            && FinderDropOnApplicationOperation(items, item, [info draggingSourceOperationMask]) != NSDragOperationNone) {
+        FinderOpenDroppedItems(items, item);
+        return YES;
+    }
     NSURL *folder = [self folderForDropOnItem:item index:index outlineView:outlineView retarget:NO];
     NSDragOperation operation = FinderDropOperation(items, folder, [info draggingSourceOperationMask]);
     if (operation == NSDragOperationNone || self.dropItems == nil)

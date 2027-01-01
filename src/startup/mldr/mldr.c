@@ -57,6 +57,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include "interpreter_path.h"
 #include "dylinker_path.h"
 #include "fat_slice.h"
+#include "slice_choice.h"
 #include "exec_target.h"
 #include "emu/emu_external.h"
 #include "exec_policy.h"
@@ -447,6 +448,15 @@ void load(const char* path, cpu_type_t forced_arch, bool expect_dylinker, char**
 		exit(1);
 	}
 
+	// forced_arch is the program's here
+	char has[64];
+	if (expect_dylinker && forced_arch != 0 && mldr_loader_lacks_arch(path, forced_arch, has, sizeof(has)))
+	{
+		fprintf(stderr, "mldr: cannot run %s: %s needs a dynamic loader of that architecture, %s has: %s\n",
+			exec_path ? exec_path : "(unknown)", mldr_arch_name(forced_arch), path, has);
+		exit(1);
+	}
+
 	// We need to read argv[1] and detect whether it's a 32 or 64-bit application.
 	// Then load the appropriate version of dyld from the fat file.
 	// In case the to-be-executed executable contains both, we prefer the 64-bit version,
@@ -516,6 +526,125 @@ void load(const char* path, cpu_type_t forced_arch, bool expect_dylinker, char**
 	}
 
 	close(fd);
+}
+
+#if (DARLING_EMU_GUEST_I386 || DARLING_EMU_GUEST_X86_64) && !DARLING_EMU_COMPAT32
+// emu/emu_engine.cpp
+size_t emu_backend_candidate_paths(char* buf, size_t buf_size, size_t max_paths, const char** out, const char* self_exe);
+
+static const char* missing_fex_backend(void)
+{
+	enum { CANDIDATES = 5 };
+	static char buf[CANDIDATES * PATH_MAX];
+	char self[PATH_MAX] = "";
+	const char* paths[CANDIDATES];
+
+	if (readlink("/proc/self/exe", self, sizeof(self) - 1) < 0)
+		self[0] = '\0';
+	const size_t count = emu_backend_candidate_paths(buf, sizeof(buf), CANDIDATES, paths, self);
+	for (size_t i = 0; i < count; i++)
+	{
+		if (mldr_library_present(paths[i]))
+			return NULL;
+	}
+	return "no FEX backend library";
+}
+#endif
+
+static const char* missing_backend(uint32_t cputype)
+{
+#if DARLING_EMU_GUEST_PPC
+	if (cputype == CPU_TYPE_POWERPC)
+		return emu_ppc_missing_backend();
+#endif
+#if DARLING_EMU_COMPAT32
+	if (cputype == CPU_TYPE_X86)
+	{
+		static char why[160];
+		return emu_compat32_supported(why, sizeof(why)) ? NULL : why;
+	}
+#endif
+#if DARLING_EMU_GUEST_ARM64
+	if (cputype == CPU_TYPE_ARM64 && mldr_emulated_cputype64(cputype))
+		return emu_arm64_missing_backend();
+#endif
+#if (DARLING_EMU_GUEST_I386 || DARLING_EMU_GUEST_X86_64) && !DARLING_EMU_COMPAT32
+	if (cputype == CPU_TYPE_X86 || cputype == CPU_TYPE_X86_64)
+		return missing_fex_backend();
+#endif
+	(void)cputype;
+	return NULL;
+}
+
+struct slice_check
+{
+	int fd;
+	struct mldr_install install;
+	char why[PATH_MAX + 64];
+};
+
+static int slice_may_run(const struct mldr_fat_slice* slice, void* context)
+{
+	struct slice_check* check = context;
+
+	return mldr_slice_can_run(check->fd, slice, &check->install, check->why, sizeof(check->why)) != MLDR_SLICE_CANNOT_RUN;
+}
+
+static int slice_seen_to_run(const struct mldr_fat_slice* slice, void* context)
+{
+	struct slice_check* check = context;
+
+	return mldr_slice_can_run(check->fd, slice, &check->install, check->why, sizeof(check->why)) == MLDR_SLICE_RUNS;
+}
+
+// Replaces a slice picked by the fallback order that this installation cannot run by the first one it can. Before
+// darlingserver names the prefix only a slice seen to run replaces it, and nothing is refused here.
+static void require_runnable_slice(int fd, const uint8_t* header, size_t length, uint64_t file_size,
+		const uint32_t* fallbacks, size_t nfallbacks, uint32_t ppc_subtype,
+		const struct load_results* lr, struct mldr_fat_slice* slice)
+{
+	static char installed[2][PATH_MAX];
+	struct slice_check check = { .fd = fd, .install = { { lr->dylinker_root, lr->root_path }, missing_backend } };
+
+	if (lr->root_path == NULL)
+	{
+		// accepted limit: a loader in the prefix's upper layer is not seen here and may differ from this one
+		// the prefix is not known yet: the installation that mldr is part of, as <root>/bin/mldr or
+		// <root>/usr/libexec/darling/mldr
+		char self[PATH_MAX - 16];
+		const ssize_t got = readlink("/proc/self/exe", self, sizeof(self) - 1);
+		if (got > 0)
+		{
+			self[got] = '\0';
+			char* slash = strrchr(self, '/');
+			if (slash != NULL)
+			{
+				*slash = '\0';
+				snprintf(installed[0], PATH_MAX, "%s/..", self);
+				snprintf(installed[1], PATH_MAX, "%s/../../..", self);
+				check.install.roots[1] = installed[0];
+				check.install.roots[2] = installed[1];
+			}
+		}
+	}
+
+	const bool root_known = lr->root_path != NULL;
+
+	if (slice_may_run(slice, &check) || mldr_fat_select_runnable(header, length, file_size, fallbacks, nfallbacks,
+			ppc_subtype, root_known ? slice_may_run : slice_seen_to_run, &check, slice) == MLDR_FAT_OK || !root_known)
+		return;
+
+	fprintf(stderr, "mldr: cannot run %s:\n", exec_path ? exec_path : "(unknown)");
+	for (size_t i = 0; i < nfallbacks; i++)
+	{
+		struct mldr_fat_slice other;
+
+		if (mldr_fat_select_chain(header, length, file_size, NULL, fallbacks[i], 0, NULL, 0, ppc_subtype, &other)
+				!= MLDR_FAT_OK || slice_may_run(&other, &check))
+			continue;
+		fprintf(stderr, "  %s: %s\n", mldr_arch_name(other.cputype), check.why);
+	}
+	exit(1);
 }
 
 static void load_fat(int fd, cpu_type_t forced_arch, bool expect_dylinker, char** argv, struct load_results* lr) {
@@ -603,6 +732,15 @@ static void load_fat(int fd, cpu_type_t forced_arch, bool expect_dylinker, char*
 			fprintf(stderr, "Malformed fat file header.\n");
 			exit(1);
 	}
+
+	// the native slice runs; a dynamic loader's architecture is given by its program. A forced or preferred slice
+	// is taken as given: what it lacks is reported by the loading.
+	bool preferred = false;
+	for (int i = 0; i < 4; i++)
+		preferred = preferred || lr->bprefs[i] == slice.cputype;
+	if (!expect_dylinker && slice.cputype != native && external_guest_cputype == 0 && !preferred)
+		require_runnable_slice(fd, header, (size_t) got, (uint64_t) st.st_size, fallbacks, nfallbacks, ppc_subtype,
+			lr, &slice);
 
 	// the slice offset has to be representable as a file offset (32-bit builds
 	// without large file support cannot address more)

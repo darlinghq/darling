@@ -16,6 +16,7 @@ checks = [
      [audio + "AFAVFormatComponent/AudioFileAVFormat.cpp", audio + "AFAVFormatComponent/AudioFileFormatGeneric.cpp",
       audio + "AFAVFormatComponent/AudioFileNativeFormat.cpp"]),
     (video + "VTSessions.c", "VTFFmpegAvailable", [video + "VTSessions.c", video + "VTCompressionSession.c"]),
+    (video + "VTPixelTransferSession.c", "scaler_available", [video + "VTPixelTransferSession.c"]),
     (media + "AVAssetWriterMux.c", "ffmpeg_available", [media + "AVAssetWriterMux.c"]),
     (media + "AVPlaybackEngine.m", "ffmpeg_available", [media + "AVPlaybackEngine.m"]),
 ]
@@ -39,8 +40,10 @@ for source, check, files in checks:
     called = set(also_listed)
     if source.endswith("FFmpegAvailability.h"):
         called.add("av_log_set_level")
+    # The other checks ask for libswscale as a whole.
+    prefixes = "av|avio|avcodec|avformat|swr" + ("|sws" if any(name.startswith("sws_") for name in listed) else "")
     for path in files:
-        called |= set(re.findall(r"\b((?:av|avio|avcodec|avformat|swr)_[a-z0-9_]+)\s*\(", read(path)))
+        called |= set(re.findall(r"\b((?:" + prefixes + r")_[A-Za-z0-9_]+)\s*\(", read(path)))
     for name in sorted(called - not_called - listed):
         print("FAIL: %s in %s does not ask for %s" % (check, source, name))
         failed = True

@@ -25,7 +25,11 @@
 #include <HIToolbox/Controls.h>
 #include <HIToolbox/Appearance.h>
 #include <HIToolbox/Drag.h>
+#include <HIToolbox/MacHelp.h>
 #include <HIServices/Icons.h>
+
+#include <HIToolbox/CarbonEventsCore.h>
+#include <HIServices/AXUIElement.h>
 
 #pragma pack(push, 2)
 
@@ -211,9 +215,22 @@ typedef Boolean (*DataBrowserAddDragItemProcPtr)(ControlRef browser, DragRef the
 typedef DataBrowserAddDragItemProcPtr DataBrowserAddDragItemUPP;
 typedef Boolean (*DataBrowserAcceptDragProcPtr)(ControlRef browser, DragRef theDrag, DataBrowserItemID item);
 typedef DataBrowserAcceptDragProcPtr DataBrowserAcceptDragUPP;
-typedef DataBrowserAcceptDragProcPtr DataBrowserReceiveDragUPP;
 typedef void (*DataBrowserPostProcessDragProcPtr)(ControlRef browser, DragRef theDrag, OSStatus trackDragResult);
 typedef DataBrowserPostProcessDragProcPtr DataBrowserPostProcessDragUPP;
+
+#if !__LP64__
+typedef void (*DataBrowserItemHelpContentProcPtr)(ControlRef browser, DataBrowserItemID item, DataBrowserPropertyID property,
+	HMContentRequest inRequest, HMContentProvidedType* outContentProvided, HMHelpContentPtr ioHelpContent);
+typedef DataBrowserItemHelpContentProcPtr DataBrowserItemHelpContentUPP;
+#endif
+typedef void (*DataBrowserGetContextualMenuProcPtr)(ControlRef browser, MenuRef* menu, UInt32* helpType,
+	CFStringRef* helpItemString, AEDesc* selection);
+typedef DataBrowserGetContextualMenuProcPtr DataBrowserGetContextualMenuUPP;
+typedef void (*DataBrowserSelectContextualMenuProcPtr)(ControlRef browser, MenuRef menu, UInt32 selectionType, SInt16 menuID,
+	MenuItemIndex menuItem);
+typedef DataBrowserSelectContextualMenuProcPtr DataBrowserSelectContextualMenuUPP;
+typedef Boolean (*DataBrowserReceiveDragProcPtr)(ControlRef browser, DragReference theDrag, DataBrowserItemID item);
+typedef DataBrowserReceiveDragProcPtr DataBrowserReceiveDragUPP;
 
 enum {
 	kDataBrowserLatestCallbacks = 0
@@ -230,13 +247,20 @@ struct DataBrowserCallbacks {
 			DataBrowserAcceptDragUPP acceptDragCallback;
 			DataBrowserReceiveDragUPP receiveDragCallback;
 			DataBrowserPostProcessDragUPP postProcessDragCallback;
+#if !__LP64__
+			DataBrowserItemHelpContentUPP itemHelpContentCallback;
+#else
 			void* itemHelpContentCallback;
-			void* getContextualMenuCallback;
-			void* selectContextualMenuCallback;
+#endif
+			DataBrowserGetContextualMenuUPP getContextualMenuCallback;
+			DataBrowserSelectContextualMenuUPP selectContextualMenuCallback;
 		} v1;
 	} u;
 };
 typedef struct DataBrowserCallbacks DataBrowserCallbacks;
+
+#define InitializeDataBrowserCallbacks(callbacks, vers) \
+	do { (callbacks)->version = (vers); InitDataBrowserCallbacks(callbacks); } while (0)
 
 struct DataBrowserListViewHeaderDesc {
 	UInt32 version;
@@ -252,8 +276,8 @@ typedef struct DataBrowserListViewHeaderDesc DataBrowserListViewHeaderDesc;
 
 typedef DataBrowserPropertyDesc DataBrowserTableViewColumnDesc;
 typedef DataBrowserPropertyID DataBrowserTableViewColumnID;
-typedef unsigned long DataBrowserTableViewRowIndex;
-typedef unsigned long DataBrowserTableViewColumnIndex;
+typedef UInt32 DataBrowserTableViewRowIndex;
+typedef UInt32 DataBrowserTableViewColumnIndex;
 
 struct DataBrowserListViewColumnDesc {
 	DataBrowserTableViewColumnDesc propertyDesc;
@@ -279,6 +303,42 @@ DataBrowserItemNotificationWithItemUPP NewDataBrowserItemNotificationWithItemUPP
 void DisposeDataBrowserItemNotificationWithItemUPP(DataBrowserItemNotificationWithItemUPP userUPP);
 DataBrowserItemUPP NewDataBrowserItemUPP(DataBrowserItemProcPtr userRoutine);
 void DisposeDataBrowserItemUPP(DataBrowserItemUPP userUPP);
+
+typedef UInt32 DataBrowserMetric;
+typedef UInt32 DataBrowserSelectionAnchorDirection;
+typedef UInt32 DataBrowserEditCommand;
+typedef UInt32 DataBrowserTableViewHiliteStyle;
+
+enum {
+	kDataBrowserMetricCellContentInset = 1,
+	kDataBrowserMetricIconAndTextGap = 2,
+	kDataBrowserMetricDisclosureColumnEdgeInset = 3,
+	kDataBrowserMetricDisclosureTriangleAndContentGap = 4,
+	kDataBrowserMetricDisclosureColumnPerDepthGap = 5,
+	kDataBrowserMetricLast = kDataBrowserMetricDisclosureColumnPerDepthGap
+};
+
+enum {
+	kDataBrowserSelectionAnchorUp = 0,
+	kDataBrowserSelectionAnchorDown = 1,
+	kDataBrowserSelectionAnchorLeft = 2,
+	kDataBrowserSelectionAnchorRight = 3
+};
+
+enum {
+	kDataBrowserEditMsgUndo = kHICommandUndo,
+	kDataBrowserEditMsgRedo = kHICommandRedo,
+	kDataBrowserEditMsgCut = kHICommandCut,
+	kDataBrowserEditMsgCopy = kHICommandCopy,
+	kDataBrowserEditMsgPaste = kHICommandPaste,
+	kDataBrowserEditMsgClear = kHICommandClear,
+	kDataBrowserEditMsgSelectAll = kHICommandSelectAll
+};
+
+enum {
+	kDataBrowserTableViewMinimalHilite = 0,
+	kDataBrowserTableViewFillHilite = 1
+};
 
 OSStatus CreateDataBrowserControl(WindowRef window, const Rect* boundsRect, DataBrowserViewStyle style, ControlRef* outControl);
 OSStatus GetDataBrowserViewStyle(ControlRef browser, DataBrowserViewStyle* style);

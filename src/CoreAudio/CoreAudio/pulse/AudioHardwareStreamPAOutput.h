@@ -20,6 +20,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #ifndef AUDIOHARDWARESTREAMPAOUTPUT_H
 #define AUDIOHARDWARESTREAMPAOUTPUT_H
 #include "AudioHardwareStreamPA.h"
+#include "PAStreamClock.h"
 #include <cstdint>
 
 class AudioHardwareStreamPAOutput : public AudioHardwareStreamPA
@@ -42,6 +43,8 @@ private:
 	uint64_t m_frames = 0;
 	size_t m_blockBytes = 0;
 	uint32_t m_blockFrames = 0;
+	uint64_t m_lastOutputHost = 0;
+	PAStreamClock m_clock;
 };
 
 #endif /* AUDIOHARDWARESTREAMPA_H */

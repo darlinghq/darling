@@ -17,25 +17,24 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import <WebKit/WKWebsiteDataRecord.h>
-#import <darling-stub-forwarding.h>
+#import "WKStoreInternal.h"
+#import <objc/runtime.h>
+
+static char displayNameKey, typesKey, domainsKey;
 
 @implementation WKWebsiteDataRecord
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+- (instancetype)_initWithDisplayName:(NSString *)name types:(NSSet<NSString *> *)types cookieDomains:(NSSet<NSString *> *)domains {
+    if ((self = [super init])) {
+        objc_setAssociatedObject(self, &displayNameKey, name, OBJC_ASSOCIATION_COPY_NONATOMIC);
+        objc_setAssociatedObject(self, &typesKey, types, OBJC_ASSOCIATION_COPY_NONATOMIC);
+        objc_setAssociatedObject(self, &domainsKey, domains, OBJC_ASSOCIATION_COPY_NONATOMIC);
+    }
+    return self;
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation {
-    DarlingStubForwardInvocation(self, anInvocation);
-}
-
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
-}
-
-+ (void)forwardInvocation:(NSInvocation *)anInvocation {
-    DarlingStubForwardInvocation(self, anInvocation);
-}
+- (NSString *)displayName { return objc_getAssociatedObject(self, &displayNameKey); }
+- (NSSet<NSString *> *)dataTypes { return objc_getAssociatedObject(self, &typesKey); }
+- (NSSet<NSString *> *)cookieDomains { return objc_getAssociatedObject(self, &domainsKey); }
 
 @end

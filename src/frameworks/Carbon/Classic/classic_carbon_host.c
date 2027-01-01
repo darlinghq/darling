@@ -17,7 +17,7 @@ enum { MEM_ERROR, SET_MEM_ERROR, RES_ERROR, SET_RES_ERROR, CUR_RES_FILE, USE_RES
 	GET_RESOURCE, GET_NAMED_RESOURCE, GET_1_NAMED_RESOURCE, GET_IND_RESOURCE, GET_1_IND_RESOURCE, GET_STRING, GET_CURSOR, GET_PICTURE,
 	GET_ICON, GET_PATTERN, CHANGED_RESOURCE, WRITE_RESOURCE, DETACH_RESOURCE, LOAD_RESOURCE, ADD_RESOURCE, REMOVE_RESOURCE,
 	GET_RES_INFO, SET_RES_INFO, GET_RES_ATTRS, SET_RES_ATTRS, HOME_RES_FILE, GET_RESOURCE_SIZE_ON_DISK, SET_PTR_SIZE, NEW_EMPTY_HANDLE, RSRC_MAP_ENTRY,
-	COUNT_1_TYPES, GET_1_IND_TYPE, COUNT_1_RESOURCES, ROUTINE_COUNT };
+	COUNT_1_TYPES, GET_1_IND_TYPE, COUNT_1_RESOURCES, RESOURCES_LOCK, RESOURCES_UNLOCK, ROUTINE_COUNT };
 
 #define OPTIONAL_FROM LM_GET_RES_LOAD
 
@@ -38,6 +38,7 @@ static const char *const names[] = {
 	[GET_RESOURCE_SIZE_ON_DISK] = "GetResourceSizeOnDisk", [SET_PTR_SIZE] = "SetPtrSize", [NEW_EMPTY_HANDLE] = "NewEmptyHandle",
 	[RSRC_MAP_ENTRY] = "RsrcMapEntry", [COUNT_1_TYPES] = "Count1Types", [GET_1_IND_TYPE] = "Get1IndType",
 	[COUNT_1_RESOURCES] = "Count1Resources",
+	[RESOURCES_LOCK] = "_ResourceManagerLock", [RESOURCES_UNLOCK] = "_ResourceManagerUnlock",
 };
 _Static_assert(sizeof names / sizeof names[0] == ROUTINE_COUNT, "a name for every routine");
 _Static_assert(ROUTINE_COUNT <= CLASSIC_CARBON_ROUTINES, "room for every routine");
@@ -174,6 +175,8 @@ static int16_t r_home_file(void *ctx, void *h)
 {
 	return self(ctx)->fn[HOME_RES_FILE] ? FN(self(ctx), HOME_RES_FILE, int16_t (*)(void *))(h) : -1;
 }
+static void r_lock(void *ctx) { FN(self(ctx), RESOURCES_LOCK, void (*)(void))(); }
+static void r_unlock(void *ctx) { FN(self(ctx), RESOURCES_UNLOCK, void (*)(void))(); }
 static int32_t r_size_on_disk(void *ctx, void *h)
 {
 	return self(ctx)->fn[GET_RESOURCE_SIZE_ON_DISK] ? FN(self(ctx), GET_RESOURCE_SIZE_ON_DISK, int32_t (*)(void *))(h) : -1;
@@ -213,7 +216,8 @@ enum classic_status classic_carbon_host_bind(struct classic_carbon_host *c, cons
 	if (!c->fn[NEW_EMPTY_HANDLE])
 		c->carbon.new_empty_handle = NULL;
 	c->res = (struct classic_res_ops){ .ctx = c, r_get, r_changed, r_write, r_detach, r_load, r_add, r_remove, r_get_info, r_set_info,
-		r_get_attrs, r_set_attrs, r_home_file, r_size_on_disk, r_new_handle, r_map_entry };
+		r_get_attrs, r_set_attrs, r_home_file, r_size_on_disk, r_new_handle, r_map_entry,
+		c->fn[RESOURCES_LOCK] ? r_lock : NULL, c->fn[RESOURCES_UNLOCK] ? r_unlock : NULL };
 	return CLASSIC_OK;
 }
 

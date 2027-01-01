@@ -51,3 +51,5 @@ add_framework(GLKit
 		objc
 		Foundation
 )
+
+add_subdirectory(iOSSupport)

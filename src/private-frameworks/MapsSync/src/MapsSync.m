@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Darling Developers
+
+#import <Foundation/Foundation.h>
+#import <darling-stub-class.h>
+
+// Stubs: the methods of these classes are not known. Nothing is stored or synchronized.
+// MapsSyncObject and MapsSyncRequest are Swift classes on macOS and have the name of the module there: MapsSync.MapsSyncObject.
+DARLING_STUB_CLASS(MapsSyncObject)
+DARLING_STUB_CLASS(MapsSyncRequest)
+DARLING_STUB_SUBCLASS(MSAnonymousCredential, MapsSyncObject)
+DARLING_STUB_SUBCLASS(MSCachedCuratedCollection, MapsSyncObject)
+DARLING_STUB_SUBCLASS(MSCachedCuratedCollectionRequest, MapsSyncRequest)
+DARLING_STUB_SUBCLASS(MSCollection, MapsSyncObject)
+DARLING_STUB_SUBCLASS(MSCollectionItem, MapsSyncObject)
+DARLING_STUB_SUBCLASS(MSCollectionPlaceItem, MSCollectionItem)
+DARLING_STUB_SUBCLASS(MSCollectionPlaceItemRequest, MapsSyncRequest)
+DARLING_STUB_SUBCLASS(MSCollectionRequest, MapsSyncRequest)
+DARLING_STUB_SUBCLASS(MSCollectionTransitItem, MSCollectionItem)
+DARLING_STUB_SUBCLASS(MSCollectionTransitItemRequest, MapsSyncRequest)
+DARLING_STUB_SUBCLASS(MSCuratedCollection, MapsSyncObject)
+DARLING_STUB_SUBCLASS(MSCuratedCollectionRequest, MapsSyncRequest)
+DARLING_STUB_SUBCLASS(MSFavoriteItem, MapsSyncObject)
+DARLING_STUB_SUBCLASS(MSHistoryItem, MapsSyncObject)
+DARLING_STUB_SUBCLASS(MSHistoryCuratedCollection, MSHistoryItem)
+DARLING_STUB_SUBCLASS(MSHistoryDirectionsItem, MSHistoryItem)
+DARLING_STUB_SUBCLASS(MSHistoryEvDirectionsItem, MSHistoryDirectionsItem)
+DARLING_STUB_SUBCLASS(MSHistoryItemRequest, MapsSyncRequest)
+DARLING_STUB_SUBCLASS(MSHistoryMarkedLocation, MSHistoryItem)
+DARLING_STUB_SUBCLASS(MSHistoryMarkedLocationRequest, MapsSyncRequest)
+DARLING_STUB_SUBCLASS(MSHistoryMultiPointRoute, MSHistoryItem)
+DARLING_STUB_SUBCLASS(MSHistoryPlaceItem, MSHistoryItem)
+DARLING_STUB_SUBCLASS(MSHistoryPlaceItemRequest, MapsSyncRequest)
+DARLING_STUB_SUBCLASS(MSHistorySearchItem, MSHistoryItem)
+DARLING_STUB_SUBCLASS(MSHistoryTransitItem, MSHistoryItem)
+DARLING_STUB_SUBCLASS(MSIncidentReport, MapsSyncObject)
+DARLING_STUB_SUBCLASS(MSIncidentReportRequest, MapsSyncRequest)
+DARLING_STUB_SUBCLASS(MSRAPRecord, MapsSyncObject)
+DARLING_STUB_SUBCLASS(MSRAPRecordRequest, MapsSyncRequest)
+DARLING_STUB_SUBCLASS(MSReviewedPlace, MapsSyncObject)
+DARLING_STUB_SUBCLASS(MSReviewedPlaceRequest, MapsSyncRequest)
+DARLING_STUB_SUBCLASS(MSUserRoute, MapsSyncObject)
+DARLING_STUB_SUBCLASS(MSUserRouteRequest, MapsSyncRequest)
+DARLING_STUB_SUBCLASS(MSVehicle, MapsSyncObject)
+DARLING_STUB_SUBCLASS(MSVehicleRequest, MapsSyncRequest)
+DARLING_STUB_SUBCLASS(MSVisitedLocationRequest, MapsSyncRequest)

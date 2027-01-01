@@ -82,7 +82,7 @@ INSTALL_PREFIX=${INSTALL_PREFIX%/}
 # Keep in step with the install() rules. Only libexec/darling and share/darling
 # are Darling's own; every other directory is shared.
 rm -rf "${INSTALL_PREFIX}/libexec/darling"
-for program in darling darlingserver darling-coredump darpath darling-appinfo darling-desktop
+for program in darling darlingserver darling-coredump darpath darling-appinfo darling-desktop darling-valgrind
 do
 	rm -f "${INSTALL_PREFIX}/bin/${program}"
 	# darlingserver goes to bin whatever CMAKE_INSTALL_BINDIR says

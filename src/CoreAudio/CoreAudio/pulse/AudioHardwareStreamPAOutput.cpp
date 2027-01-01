@@ -92,7 +92,14 @@ bool AudioHardwareStreamPAOutput::renderBlock()
 	now.mFlags = kAudioTimeStampHostTimeValid | kAudioTimeStampSampleTimeValid | kAudioTimeStampRateScalarValid;
 
 	AudioTimeStamp output = now;
-	output.mHostTime = nowHost + AudioConvertNanosToHostTime(latencyNs);
+	if (rate > 0)
+	{
+		const double heardNs = m_clock.hostTime(double(AudioConvertHostTimeToNanos(nowHost)), double(latencyNs), double(m_frames) * 1e9 / rate);
+		output.mHostTime = std::max(nowHost, AudioConvertNanosToHostTime(uint64_t(std::max(0.0, heardNs))));
+	}
+	else
+		output.mHostTime = nowHost + AudioConvertNanosToHostTime(latencyNs);
+	m_lastOutputHost = output.mHostTime = std::max(m_lastOutputHost + 1, output.mHostTime);
 	output.mSampleTime = double(m_frames);
 
 	// Call the client for more data

@@ -12,7 +12,7 @@
    Every block has the header that Inside Macintosh: Memory describes ("Block Headers") in front of its contents: 8 bytes with 24-bit
    addressing, 12 with 32-bit, with the tag, the flags, the size correction, the physical size and the zone pointer or the relative
    handle. Applications are told not to use it, but one that indexes a table with a small negative number reads it: two pointer
-   blocks of one size have the same header, for example. The zone itself works on a table on the host (an address-ordered array) and
+   blocks of one size have the same header, for example. The zone itself works on a table on the host (in address order) and
    only writes the headers, so a program that overwrites one does no harm to the heap (GUESS Z1). A block's contents are at least 4
    bytes and a multiple of 4. Allocation is first fit; when nothing fits the zone compacts (slides unlocked
    relocatable blocks down over free space) and then purges purgeable unlocked blocks one at a time, and fails with
@@ -34,6 +34,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
 
 #include "classic_glue.h"
 
@@ -58,35 +59,88 @@ struct classic_zone_block {
 	uint32_t req;         /* the size the program asked for */
 	uint32_t master;      /* a relocatable block's master pointer, else 0 */
 	uint8_t kind;
+	uint8_t owner;        /* CLASSIC_ZONE_PROGRAM, _RECORD (alloc from the top) or _HELD (above a lowered limit) */
 };
+enum { CLASSIC_ZONE_PROGRAM, CLASSIC_ZONE_RECORD, CLASSIC_ZONE_HELD };
 
 struct classic_zone_master {
 	uint32_t data;  /* the block's address; 0 for a purged or empty handle */
 	uint8_t flags, used;
+	uint8_t written;  /* the flag byte the zone last wrote into the master pointer */
 	uint8_t pinned;  /* compaction leaves the block where it is (classic_zone_pin); the program does not see it */
 };
 
 struct classic_zone_chunk {
 	uint32_t addr;  /* the 64 master pointers, a nonrelocatable block of the zone */
 	struct classic_zone_master m[CLASSIC_ZONE_MASTERS];
+	/* The block in guest memory as it was last published: while it still holds these bytes the program has written none of them */
+	uint32_t shadow[CLASSIC_ZONE_MASTERS];
+	uint32_t flagged[2];  /* 24-bit: the master pointers that are published with a flag byte, one bit each */
+	uint8_t changed;  /* the table differs from what was published: absorb and publish go through every master pointer */
+#ifdef CLASSIC_ZONE_CHECK
+	struct classic_zone_master published_m[CLASSIC_ZONE_MASTERS];
+#endif
+};
+
+struct classic_zone_warning {
+	struct classic_zone_warning *next;
+	uint32_t master, token, size;
+	uint8_t bytes[];
 };
 
 struct classic_zone {
 	const struct classic_glue_env *env;
 	uint32_t base, size, reserve;  /* the region's guest address, the part that is the zone now, the part that is mapped */
 	uint32_t record;  /* the guest address of the zone record, which the block headers refer to; 0 before classic_zone_set_record: base */
-	struct classic_zone_block *blocks;
-	size_t count, cap;
+	struct classic_zone_node *root;  /* the blocks (classic_zone.c) */
+	size_t count;
+	uint32_t random;
 	struct classic_zone_chunk *chunks;
 	size_t nchunks, cap_chunks;
+	size_t free_chunk;  /* no chunk before this one has an unused master pointer */
 	uint32_t pin;  /* a master pointer that compaction and purging leave alone (the block being grown) */
 	int published;  /* the master pointers in guest memory carry their flag bytes (between publish and absorb) */
-	/* NULL, or called before a purgeable block is purged with its master pointer and bytes (the Resource Manager's purge warning
-	   procedure, SetResPurge); it must not call back into the zone */
-	void (*purge_warn)(void *ctx, uint32_t master, uint32_t addr, uint32_t size);
+	/* NULL, or asked before a block is purged whether a warning is due for it (the Resource Manager's purge warning procedure,
+	   SetResPurge): 0 if not, else a token that the warning carries. It runs under the zones' lock and may only look things up. The warning,
+	   with a copy of the block's bytes, is queued (classic_zone_take_warning). */
+	uint32_t (*purge_due)(void *ctx, uint32_t master);
 	void *purge_ctx;
+	/* set by the owner: no block moves for the sake of another (a PowerPC program's heap, where Darling's frameworks may hold a
+	   dereferenced pointer over an allocation). A block still moves when its own size changes. */
+	uint8_t still;
+	uint32_t held;  /* the logical size, when a shrink had to leave Darling's records above it in place; else 0 */
 	int16_t err;
 };
+
+/* The zones' tables are shared by all the threads of the program, so whoever reads or changes them holds the zones' lock: every function
+   below that takes a zone does so itself, and a caller that needs the zone to stay as it is between two of them does it around both. It may
+   be taken again by the thread that has it, and NULL has nothing to take.
+
+   The lock is a leaf: whoever holds it takes no other lock and calls nothing that does (the engine's, the Resource Manager's and the other
+   frameworks', logging). A thread may take it with any of those held. */
+struct classic_zone_lock {
+	int held;
+};
+
+struct classic_zone_lock classic_zone_lock(const struct classic_zone *z);
+void classic_zone_unlock(struct classic_zone_lock *lock);
+/* whether the calling thread holds it */
+int classic_zone_held_here(void);
+
+/* The oldest queued purge warning, which is the caller's to free, or NULL; and whether there is one */
+struct classic_zone_warning *classic_zone_take_warning(void);
+int classic_zone_warnings_pending(void);
+
+/* The checking build stops where a lock or a framework is entered with the zones' lock held */
+#ifdef CLASSIC_ZONE_CHECK
+#define CLASSIC_ZONE_NOT_HELD() do { if (classic_zone_held_here()) abort(); } while (0)
+#else
+#define CLASSIC_ZONE_NOT_HELD() ((void)0)
+#endif
+
+/* Holds the lock until the end of the enclosing block */
+#define CLASSIC_ZONE_LOCKED(z) \
+	struct classic_zone_lock zone_held __attribute__((cleanup(classic_zone_unlock), unused)) = classic_zone_lock(z)
 
 /* The zone is the size bytes at guest address base of the reserve mapped there (size <= reserve). 1 on success. */
 int classic_zone_init(struct classic_zone *z, const struct classic_glue_env *env, uint32_t base, uint32_t reserve, uint32_t size);
@@ -153,5 +207,6 @@ void classic_zone_reserve(struct classic_zone *z, int32_t need);
    plain addresses; publish: the master pointers get their flag bytes again. Both before and after every trap. */
 void classic_zone_absorb(struct classic_zone *z);
 void classic_zone_publish(struct classic_zone *z);
+int classic_zone_published(const struct classic_zone *z);
 
 #endif

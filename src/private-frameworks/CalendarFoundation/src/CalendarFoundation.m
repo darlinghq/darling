@@ -237,6 +237,11 @@ CALENDARFOUNDATION_EXPORT NSString * const kSubCalTitleKey = @"title";
 CALENDARFOUNDATION_EXPORT NSString * const kSubCalURLSanitized = @"URLSanitized";
 CALENDARFOUNDATION_EXPORT NSString * const kSubCalUseFTP = @"SubCalUseFTP";
 
+@implementation NSDate (CalendarFoundation)
+// GUESS: there is no way to set a simulated date, so this is the current date.
++ (NSDate *)CalSimulatedDateForNow { return [NSDate date]; }
+@end
+
 /* GUESS: functions. Rung 4 shows only that they are on executable pages; signatures and results are unknown. */
 #define CALENDARFOUNDATION_STUB_FN(fn) CALENDARFOUNDATION_EXPORT void *fn(void) { return NULL; }
 CALENDARFOUNDATION_STUB_FN(CALMajorVersionNumberFromVersion)
@@ -412,8 +417,10 @@ CALENDARFOUNDATION_EXPORT NSString *CalGenerateQualifiedIdentifierWithClassAndSu
 }
 #undef CALENDARFOUNDATION_STUB_FN
 
+// A run showed that this is called. GUESS: it returns an integer major version; zero is what an unset preference reads as.
+CALENDARFOUNDATION_EXPORT NSInteger CALPreferenceMajorVersion(void) { return 0; }
+
 /* GUESS: data by the page the probe saw or by the name (see PROVENANCE.md); type and value. */
-CALENDARFOUNDATION_EXPORT const void *CALPreferenceMajorVersion = NULL;
 CALENDARFOUNDATION_EXPORT const void *CALPreferenceMajorVersion_WeekStartMigration = NULL;
 CALENDARFOUNDATION_EXPORT const void *CALWIDGET_MAX_DAYS_PER_ENTRY = NULL;
 CALENDARFOUNDATION_EXPORT const double CalTimeInterval_OneDayInSeconds = 86400.0;
@@ -469,7 +476,13 @@ CALENDARFOUNDATION_FWD_CLASS(CalCancelableRunLoopPerformBlock)
 CALENDARFOUNDATION_FWD_CLASS(CalCancellableSearch)
 CALENDARFOUNDATION_FWD_CLASS(CalCancellationTokenSource)
 CALENDARFOUNDATION_FWD_CLASS(CalChangeHistoryCollector)
-CALENDARFOUNDATION_FWD_CLASS(CalChronometry)
+// GUESS: returns the autoupdating current calendar; no active-calendar override state is tracked.
+CALENDARFOUNDATION_EXPORT @implementation CalChronometry
++ (NSCalendar *)activeCalendar { return [NSCalendar autoupdatingCurrentCalendar]; }
+- (NSCalendar *)activeCalendar { return [[self class] activeCalendar]; }
+
+CALENDARFOUNDATION_FWD_METHODS
+@end
 CALENDARFOUNDATION_FWD_CLASS(CalCompatibility)
 CALENDARFOUNDATION_FWD_CLASS(CalConferenceDeserializationResult)
 CALENDARFOUNDATION_FWD_CLASS(CalConferencePersistence)
@@ -478,10 +491,24 @@ CALENDARFOUNDATION_FWD_CLASS(CalConferenceUtilities)
 CALENDARFOUNDATION_FWD_CLASS(CalContactsProvider)
 CALENDARFOUNDATION_FWD_CLASS(CalCrashReporter)
 CALENDARFOUNDATION_FWD_CLASS(CalDarwinNotificationListener)
-CALENDARFOUNDATION_FWD_CLASS(CalDateLocalization)
+// GUESS: class and instance methods, here and in CalWellKnownPaths; the stub log showed only the class name.
+@implementation CalDateLocalization
++ (BOOL)uses24HourTime
+{
+	NSString *hour = [NSDateFormatter dateFormatFromTemplate:@"j" options:0 locale:[NSLocale currentLocale]];
+	return [hour rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"Hk"]].length != 0;
+}
+- (BOOL)uses24HourTime { return [[self class] uses24HourTime]; }
+
+CALENDARFOUNDATION_FWD_METHODS
+@end
 @implementation CalDateRange
 @synthesize startDate = _startDate, endDate = _endDate;
 
++ (instancetype)rangeWithStartDate:(NSDate *)startDate endDate:(NSDate *)endDate
+{
+	return [[[self alloc] initWithStartDate:startDate endDate:endDate] autorelease];
+}
 - (instancetype)initWithStartDate:(NSDate *)startDate endDate:(NSDate *)endDate
 {
 	if ((self = [super init])) {
@@ -555,7 +582,16 @@ CALENDARFOUNDATION_FWD_CLASS(CalLocationBundle)
 CALENDARFOUNDATION_FWD_CLASS(CalLocationManager)
 CALENDARFOUNDATION_FWD_CLASS(CalLocationManagerDelegate)
 CALENDARFOUNDATION_FWD_CLASS(CalLocationPrediction)
-CALENDARFOUNDATION_FWD_CLASS(CalMemorySensor)
+// GUESS: parameter type is NSTimeInterval and ignored; runs no memory-pressure monitor.
+CALENDARFOUNDATION_EXPORT @implementation CalMemorySensor
+- (instancetype)initWithMonitorInterval:(NSTimeInterval)interval
+{
+	(void)interval;
+	return [super init];
+}
+
+CALENDARFOUNDATION_FWD_METHODS
+@end
 CALENDARFOUNDATION_FWD_CLASS(CalMessageTracer)
 CALENDARFOUNDATION_FWD_CLASS(CalMockCalendarDataContainerInfo)
 CALENDARFOUNDATION_FWD_CLASS(CalMockCalendarDataContainerProvider)
@@ -591,7 +627,13 @@ CALENDARFOUNDATION_FWD_CLASS(CalUMCalendarDataContainerProvider)
 CALENDARFOUNDATION_FWD_CLASS(CalVirtualConference)
 CALENDARFOUNDATION_FWD_CLASS(CalVirtualConferenceJoinMethod)
 CALENDARFOUNDATION_FWD_CLASS(CalWeakWrapperProxyObject)
-CALENDARFOUNDATION_FWD_CLASS(CalWellKnownPaths)
+// GUESS: the path of the helper's bundle, not of the executable in it.
+@implementation CalWellKnownPaths
++ (NSString *)calendarFileHandlerPath { return @"/System/Library/CoreServices/CalendarFileHandler.app"; }
+- (NSString *)calendarFileHandlerPath { return [[self class] calendarFileHandlerPath]; }
+
+CALENDARFOUNDATION_FWD_METHODS
+@end
 CALENDARFOUNDATION_FWD_CLASS(CalWidgetUtils)
 CALENDARFOUNDATION_FWD_CLASS(CalendarColors)
 CALENDARFOUNDATION_FWD_CLASS(CaliCalendarAnonymizer)

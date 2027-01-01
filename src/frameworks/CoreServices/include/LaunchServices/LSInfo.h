@@ -41,6 +41,14 @@ enum {
   kLSMultipleSessionsNotSupportedErr = -10829,
 };
 
+typedef OptionBits LSInitializeFlags;
+enum { kLSInitializeDefaults = 0x00000001 };
+
+#if !__LP64__
+OSStatus LSInit(LSInitializeFlags inFlags);
+OSStatus LSTerm(void);
+#endif
+
 typedef OptionBits LSRolesMask;
 
 enum {

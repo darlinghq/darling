@@ -44,7 +44,7 @@ static void testSpringing(void)
 	CFStringRef enabledKey = CFSTR("com.apple.springing.enabled"), delayKey = CFSTR("com.apple.springing.delay");
 	id oldEnabled = CFBridgingRelease(CFPreferencesCopyValue(enabledKey, kCFPreferencesAnyApplication, kCFPreferencesCurrentUser, kCFPreferencesAnyHost));
 	id oldDelay = CFBridgingRelease(CFPreferencesCopyValue(delayKey, kCFPreferencesAnyApplication, kCFPreferencesCurrentUser, kCFPreferencesAnyHost));
-	const struct { __unsafe_unretained id enabled, delay; BOOL isEnabled; double seconds; } rows[] = {
+	const struct { id enabled, delay; BOOL isEnabled; double seconds; } rows[] = {
 		{ nil, nil, YES, 0.5 }, { @NO, @0.25, NO, 0.25 }, { @YES, @0, YES, 0 }, { @YES, @-3, YES, 0 }, { @YES, @100, YES, 1 },
 		{ @"NO", @"0.75", YES, 0.75 }, { @2, @"abc", YES, 0 }, { @0, @YES, NO, 0.5 }, { @0.0, @[@"1"], NO, 0.5 }, { @-1, nil, YES, 0.5 },
 	};

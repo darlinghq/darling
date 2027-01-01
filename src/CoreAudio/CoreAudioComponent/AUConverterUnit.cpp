@@ -35,11 +35,7 @@ AUConverterUnit::~AUConverterUnit()
 
 void AUConverterUnit::Cleanup()
 {
-	if (m_converter)
-	{
-		AudioConverterDispose(m_converter);
-		m_converter = nullptr;
-	}
+	m_converter.Dispose();
 	AUBase::Cleanup();
 }
 
@@ -52,39 +48,14 @@ OSStatus AUConverterUnit::Initialize()
 	const CAStreamBasicDescription& in = GetStreamFormat(kAudioUnitScope_Input, 0);
 	const CAStreamBasicDescription& out = GetStreamFormat(kAudioUnitScope_Output, 0);
 
-	return AudioConverterNew(&in, &out, &m_converter);
+	return m_converter.Create(in, out, GetMaxFramesPerSlice());
 }
 
 OSStatus AUConverterUnit::Reset(AudioUnitScope inScope, AudioUnitElement inElement)
 {
 	// The converter keeps what a render callback supplied beyond the request: Render drops it
-	m_resetConverter = true;
+	m_converter.RequestReset();
 	return AUBase::Reset(inScope, inElement);
-}
-
-OSStatus AUConverterUnit::InputProc(AudioConverterRef inAudioConverter, UInt32* ioNumberDataPackets, AudioBufferList* ioData,
-	AudioStreamPacketDescription** outDataPacketDescription, void* inUserData)
-{
-	AUConverterUnit* self = static_cast<AUConverterUnit*>(inUserData);
-
-	if (outDataPacketDescription)
-		*outDataPacketDescription = nullptr;
-
-	OSStatus s = self->GetInput(0)->PullInputWithBufferList(*self->m_pullActionFlags, self->m_pullTimeStamp, 0, *ioNumberDataPackets, ioData);
-	if (s != noErr)
-	{
-		*ioNumberDataPackets = 0;
-		return s;
-	}
-
-	// PullInputWithBufferList fills in actual byte counts, which may be less
-	// than requested (e.g. at the end of a finite source); report that back
-	// as the actual packet (frame) count, not what was asked for.
-	const CAStreamBasicDescription& in = self->GetStreamFormat(kAudioUnitScope_Input, 0);
-	if (ioData->mNumberBuffers > 0 && in.mBytesPerFrame > 0)
-		*ioNumberDataPackets = ioData->mBuffers[0].mDataByteSize / in.mBytesPerFrame;
-
-	return noErr;
 }
 
 OSStatus AUConverterUnit::Render(AudioUnitRenderActionFlags& ioActionFlags, const AudioTimeStamp& inTimeStamp, UInt32 inNumberFrames)
@@ -94,17 +65,5 @@ OSStatus AUConverterUnit::Render(AudioUnitRenderActionFlags& ioActionFlags, cons
 
 	AudioBufferList& outBuffer = GetOutput(0)->GetBufferList();
 
-	// Stashed for InputProc(), which AudioConverterFillComplexBuffer calls
-	// (possibly more than once) to pull as much upstream data as it needs.
-	m_pullActionFlags = &ioActionFlags;
-	m_pullTimeStamp = inTimeStamp;
-
-	UInt32 packetSize = inNumberFrames;
-	if (m_resetConverter.exchange(false))
-	{
-		OSStatus s = AudioConverterReset(m_converter);
-		if (s != noErr)
-			return s;
-	}
-	return AudioConverterFillComplexBuffer(m_converter, InputProc, this, &packetSize, &outBuffer, nullptr);
+	return m_converter.Render(*GetInput(0), ioActionFlags, inTimeStamp, inNumberFrames, outBuffer);
 }
