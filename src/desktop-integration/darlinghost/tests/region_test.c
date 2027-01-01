@@ -689,6 +689,13 @@ static void cross_cases(void)
 	expect("40 rounds: the provider lived", kill(prov, 0), 0);
 }
 
+struct poll_t { dh_cchan *c; _Atomic int saw; };
+static void *poller(void *a) // polls for up to 5 s, taking no lock
+{
+	struct poll_t *p = a;
+	for (long end = now_ms() + 5000; now_ms() < end && !atomic_load(&p->saw);) { if (dh_cchan_closing(p->c)) atomic_store(&p->saw, 1); usleep(1000); } // a pause a poll: TSan misses the race in a tight loop
+	return 0;
+}
 static atomic_int freed;
 static void count_free(void *k) { atomic_fetch_add(&freed, 1); (void)k; }
 static mach_port_t extra_ref(mach_port_t e) { mach_port_mod_refs(T, e, MACH_PORT_RIGHT_SEND, 1); return e; } // the table takes a right of its own
@@ -727,6 +734,16 @@ static void table_cases(void)
 	mach_port_deallocate(T, tx[0]);
 	expect("remove: twice is nothing", atomic_load(&freed), 2);
 	expect("remove: the bell is released (no names left)", refs() - r0, 0);
+	// closing is read without the lock by dh_cchan_closing (waiters poll it) and stored by the close: TSan reports it if the store is not atomic
+	dh_cchan_add(conn, 903, 0, 0, none, none, 0, 0);
+	c = dh_cchan_enter(conn, 903);
+	{ struct poll_t p = { c, 0 }; pthread_t th;
+		pthread_create(&th, 0, poller, &p);
+		nap_ms(50);
+		dh_cchan_remove(conn, 903);
+		pthread_join(th, 0);
+		expect("closing: a thread that polls dh_cchan_closing sees the close", atomic_load(&p.saw), 1); }
+	dh_cchan_leave(c);
 	// an internal region: mapped once at add, hidden from dh_map and dh_sync
 	dh_region_create(&r, 4 * DH_REGION_UNIT);
 	dh_cregion_desc d[2] = { { 5, extra_ref(r.entry), r.size, DH_MAP_READ | DH_MAP_WRITE, 1 }, { 6, 0, 0, 0, 0 } };
