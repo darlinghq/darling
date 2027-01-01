@@ -782,6 +782,7 @@ darling_listed_test(opengl_iosurface_import_hygiene tests/src/opengl_iosurface_i
 darling_listed_test(opengl_iosurface_threaded_flush tests/src/opengl_iosurface_threaded_flush.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreFoundation IOSurface OpenGL)
 darling_listed_test(opengl_iosurface_writeback tests/src/opengl_iosurface_writeback.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreFoundation IOSurface OpenGL)
 darling_listed_test(opengl_mixed_mipmap_chain tests/src/opengl_mixed_mipmap_chain.c DISPLAY ARCHS x86_64 i386 LIBRARIES OpenGL)
+darling_listed_test(opengl_pixel_buffer tests/src/opengl_pixel_buffer.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit OpenGL)
 darling_listed_test(opengl_stack_arguments tests/src/opengl_stack_arguments.c DISPLAY ARCHS x86_64 i386 LIBRARIES OpenGL)
 darling_listed_test(opengles_eagl tests/src/opengles_eagl.m ARC ARCHS x86_64 LIBRARIES QuartzCore OpenGLES CoreGraphics)
 darling_listed_test(openscripting_applescript_component tests/src/openscripting_applescript_component.c ARCHS x86_64 i386 LIBRARIES CoreServices OpenScripting)
