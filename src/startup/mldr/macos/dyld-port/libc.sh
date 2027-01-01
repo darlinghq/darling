@@ -15,6 +15,7 @@ mkdir -p "$D/ls" "$D/root/usr/lib" "$D/root/app" "$D/ref" "$D/work"
 R="$(cd "$D/root" && pwd -P)"
 
 . "$HERE/lib_d0.sh"
+DL="$(darling_dir "$MUSL" "$REPO")"
 
 # --- build: our libSystem, and every test program twice (our headers + our libSystem, host defaults + host libSystem)
 "$LS/build.sh" "$LS" "$D/ls"
@@ -149,9 +150,11 @@ echo "== checks only we can make"
 check_ours "$R" || die "ours-only checks"
 echo "ok: main's envp, environ, _NSGetEnviron/_NSGetArgv, apple vector, __progname and _NSGetExecutablePath agree; the stack guard is random per run; with -fstack-protector-all an overflow dies with 'stack smashing detected' (134) and a clean frame runs"
 echo "ok: a double free and a free of a foreign pointer abort with a message (134); abort() kills with 134; exit flushes stdio but _exit does not; malloc_size covers every request; a freed big block is unmapped"
-dyld_info -fixups "$D/ls/libSystem.B.dylib" | sed -n '/segment/,$p' | tail -n +2 | grep -q . && die "the libSystem has rebase or bind fixups; the in-launcher mapper cannot load it"
+no_fixups() { ! dyld_info -fixups "$1" | sed -n '/segment/,$p' | tail -n +2 | grep -q .; }
+exports_match() { [ "$(nm -gU "$1" | awk '{print $3}' | LC_ALL=C sort | tr '\n' ' ')" = "$(python3 -I "$LS/tbd_symbols.py" "$LS/libSystem.tbd" | LC_ALL=C sort | tr '\n' ' ')" ]; }
+no_fixups "$D/ls/libSystem.B.dylib" || die "the libSystem has rebase or bind fixups; the in-launcher mapper cannot load it"
 echo "ok: libSystem.B.dylib carries no rebase or bind fixups (the in-launcher mapper has no such step)"
-[ "$(nm -gU "$D/ls/libSystem.B.dylib" | awk '{print $3}' | LC_ALL=C sort | tr '\n' ' ')" = "$(python3 -I "$LS/tbd_symbols.py" "$LS/libSystem.tbd" | LC_ALL=C sort | tr '\n' ' ')" ] || die "the dylib's exports differ from libSystem.tbd"
+exports_match "$D/ls/libSystem.B.dylib" || die "the dylib's exports differ from libSystem.tbd"
 echo "ok: the dylib exports exactly the symbols of libSystem.tbd ($(python3 -I "$LS/tbd_symbols.py" "$LS/libSystem.tbd" | wc -l | tr -d ' '))"
 
 # the syscall wrappers must not keep a value in x1 across the svc (the kernel returns a second value there); a header that does must fail
@@ -231,4 +234,78 @@ mutate tz_env_read_unlocked ours libc/glue/tz.c 's/^\tlibsystem_[unlock]*(&__env
 mutate tz_env_writes_unlocked ours libc/patches/0004-env-one-rm-add.patch 's/^+\(\t\)libsystem_[unlock]*(&__env_lock_word);/+\1(void)0;/' 'FAIL: tz probe setenv races differs'
 mutate tz_unsetenv_unlocked ours libc/patches/0004-env-one-rm-add.patch '/^+++ b\/src\/env\/unsetenv.c/,$s/^+\(\t\)libsystem_[unlock]*(&__env_lock_word);/+\1(void)0;/' 'FAIL: tz probe setenv races differs'
 mutate tz_long_name_index ours libc/darling-patches/0002-tzparse-empty-dst-index.patch 's/stdlen + 1 == sizeof sp->chars/stdlen + 1 == 0/' 'long name after a leap table: rc 0 name of 511: tzname lengths 255 255, timezone 18000'
+# variants: builds with one thing changed on purpose, for behaviour no normal process shows
+variant() { # name [file sed-expression]...: builds it and sets VR to its root
+	local M="$D/mut/$RUN/$1" n="$1" f; shift
+	mkdir -p "$M/src" "$M/root/usr/lib" "$M/root/app"; cp -R "$LS/." "$M/src/"; cp -R "$R/app/." "$M/root/app/"
+	while [ $# -gt 0 ]; do
+		f="$M/src/$1"; cp "$f" "$f.orig"; sed -i '' -e "$2" "$f"
+		cmp -s "$f" "$f.orig" && die "variant $n: the change to $1 changed nothing"
+		rm -f "$f.orig"; shift 2
+	done
+	DARLING_LIBC="$DL" MUSL_UNPINNED=1 "$M/src/build.sh" "$M/src" "$M/out" > "$M.log" 2>&1 || die "variant $n does not build"
+	cp "$M/out/libSystem.B.dylib" "$M/root/usr/lib/"; VR="$(cd "$M/root" && pwd -P)"
+}
+# setugid: a path or a name with a dot in TZ is ignored, a plain zone name is not. getpid stands in for issetugid (nonzero).
+FORCE=(libc/shim/bits/syscall.h 's/#define __NR_issetugid 327/#define __NR_issetugid 20/')
+tz_of() { run_ours "$1" tz_probe "$2"; [ "$rc" = 0 ] && sed 1d "$D/ours.out"; }
+check_setugid() { # root
+	local root="$1" unset t v
+	unset="$(tz_of "$root" -unset)" || return 1
+	for t in /usr/share/zoneinfo/Pacific/Kiritimati :/usr/share/zoneinfo/Pacific/Kiritimati ../zoneinfo/Pacific/Kiritimati; do
+		v="$(tz_of "$root" "$t")" || { echo "setugid: TZ=$t: the guest did not run"; return 1; }
+		[ "$v" = "$unset" ] || { echo "setugid: TZ=$t did not give the default zone"; return 1; }
+	done
+	[ "$(tz_of "$root" Europe/Berlin | grep -c 'zone "CEST"')" -gt 0 ] || { echo "setugid: TZ=Europe/Berlin is not read"; return 1; }
+}
+variant tz_setugid "${FORCE[@]}"
+check_setugid "$VR" || die "the forced setugid build"
+if check_setugid "$R" > /dev/null; then die "a normal process is taken for setugid"; fi
+variant tz_setugid_ignored "${FORCE[@]}" libc/glue/tz.c 's/return __syscall(SYS_issetugid) != 0;/return 0;/'
+if why="$(check_setugid "$VR")"; then die "mutation 'tz_setugid_ignored' survived"; fi
+case "$why" in *"did not give the default zone"*) ;; *) die "mutation 'tz_setugid_ignored' failed for another reason: $why" ;; esac
+echo "ok: with issetugid nonzero a path or a dotted TZ gives the default zone and Europe/Berlin is still read; a normal process reads them all; mutation 'tz_setugid_ignored' (always 0) is caught"
+# a new default zone is noticed with TZ unset: a build whose TZDEFAULT is a scratch link that is swapped to an older file
+SW="$D/work/swap-$RUN"
+check_swap() { # root: built with TZDEFAULT "$SW/localtime"
+	local root="$1" g
+	cp /usr/share/zoneinfo/Asia/Tokyo "$SW/old"; cp /usr/share/zoneinfo/Pacific/Kiritimati "$SW/new"; touch -t 200001010000 "$SW/new"
+	ln -sfn "$SW/old" "$SW/localtime"; : > "$SW/out"
+	limit env -i "$T/launch" --root "$root" "$T/dyld" "$root/app/tz_probe" -swap < "$SW/go" > "$SW/out" 2>&1 &
+	g=$!
+	exec 9> "$SW/go"
+	for _ in $(seq 200); do [ -s "$SW/out" ] && break; sleep 0.1; done
+	ln -sfn "$SW/new" "$SW/localtime"; echo go >&9; exec 9>&-
+	wait "$g" || return 1
+	[ "$(sed -n 1p "$SW/out" | grep -c ' JST ')$(sed -n 2p "$SW/out" | grep -c ' +14 ')" = 11 ]
+}
+mkdir -p "$SW"; mkfifo "$SW/go"
+DEF="s|-DTZDIR=|-DTZDEFAULT='\"$SW/localtime\"' -DTZDIR=|"
+variant tz_default_link libc/build_libc.sh "$DEF"
+check_swap "$VR" || die "a swapped default zone link is not noticed: $(cat "$SW/out")"
+variant tz_default_stat libc/build_libc.sh "$DEF" libc/build_libc.sh 's|-DTZDIR=|-Dlstat=stat -DTZDIR=|'
+if check_swap "$VR"; then die "mutation 'tz_default_stat' survived"; fi
+[ "$(grep -c ' JST ' "$SW/out")" = 2 ] || die "mutation 'tz_default_stat' failed for another reason: $(cat "$SW/out")"
+echo "ok: with TZ unset a swapped default zone link is read again; mutation 'tz_default_stat' (stat for lstat) is caught"
+# three checks outside the probes must fail too: the export list, the fixup check and the pin of the fetched sources
+M="$D/mut/$RUN/tz_hidden_symbols"; mkdir -p "$M/src"; cp -R "$LS/." "$M/src/"
+sed -i '' 's/ -Wl,-exported_symbols_list,"$OUT\/exports.txt"//' "$M/src/build.sh"
+DARLING_LIBC="$DL" "$M/src/build.sh" "$M/src" "$M/out" > "$M.log" 2>&1 || die "mutation tz_hidden_symbols does not build"
+if exports_match "$M/out/libSystem.B.dylib"; then die "mutation 'tz_hidden_symbols' survived the export check"; fi
+echo "ok: mutation 'tz_hidden_symbols' is caught (without the export list the zone code's other names are visible)"
+M="$D/mut/$RUN/tz_static_tzname"; mkdir -p "$M/src"; cp -R "$LS/." "$M/src/"
+sed -i '' 's/^for pf in "$HERE"\/darling-patches\/\*\.patch; do .*$/:/' "$M/src/libc/build_libc.sh"
+DARLING_LIBC="$DL" "$M/src/build.sh" "$M/src" "$M/out" > "$M.log" 2>&1 || die "mutation tz_static_tzname does not build"
+if no_fixups "$M/out/libSystem.B.dylib"; then die "mutation 'tz_static_tzname' survived the fixup check"; fi
+echo "ok: mutation 'tz_static_tzname' is caught (the unpatched tzname initialiser needs rebase fixups)"
+P="$D/mut/$RUN/tz_pin"; mkdir -p "$P"; cp -R "$DL" "$P/moved"; cp -R "$DL" "$P/edited"
+git -C "$P/moved" -c core.hooksPath=/dev/null -c commit.gpgsign=false -c user.name=probe -c user.email=probe@invalid commit -q --allow-empty -m moved
+echo >> "$P/edited/stdtime/FreeBSD/localtime.c"
+for t in moved edited; do
+	if "$LS/libc/fetch_darling.sh" "$P/$t" > /dev/null 2>&1; then die "a $t darling-Libc checkout passed the pin check"; fi
+done
+sed 's/ || { echo "FAIL: $DIR is not at $SHA; move it away"; exit 1; }/ || true/; s/\[ -z "$changed" \] \&\& //' "$LS/libc/fetch_darling.sh" > "$P/fetch_darling.sh"
+cmp -s "$LS/libc/fetch_darling.sh" "$P/fetch_darling.sh" && die "the pin mutation changed nothing"
+for t in moved edited; do bash "$P/fetch_darling.sh" "$P/$t" > /dev/null 2>&1 || die "mutation tz_pin_unchecked: the probe still refuses the $t checkout"; done
+echo "ok: a darling-Libc checkout at another commit or with an edited file is refused, and the script without those checks would take both"
 echo "libc PASS"
