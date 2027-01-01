@@ -1,6 +1,7 @@
 # Where GameCenterUI's names and behaviour come from
 
-Apple publishes nothing about this private framework. No Apple binary was disassembled, dumped or listed.
+Apple publishes nothing about this private framework. What was read: the names that the App Store's executable
+imports, and the answers of the hosted Mac run cited below to questions about those names.
 
 ## Names
 From the import table of the macOS App Store application: mangled Swift names and the Objective-C class
