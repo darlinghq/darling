@@ -980,6 +980,7 @@
 { "objc_setHook_lazyClassNamer", 0x1u },
 { "objc_setUncaughtExceptionHandler", 0x1u },
 { "objc_unloadModules", 0x2u },
+{ "odpw_enumerate", 0x2u },
 { "onig_capture_tree_traverse", 0x4u },
 { "onig_foreach_name", 0x2u },
 { "onig_scan", 0x20u },
