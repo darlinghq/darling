@@ -14,6 +14,7 @@
 #define PPC 18u
 #define X86_64 0x01000007u
 #define ARM64 0x0100000cu
+#define ANY 0xffffffffu
 #define SLICE 0x1000u
 
 static int failures;
@@ -143,6 +144,78 @@ static uint32_t choose(const char* program, const char* root, int aarch64)
 	return result == MLDR_FAT_OK ? slice.cputype : 0;
 }
 
+// as mldr.c's missing_backend() on a host whose address space ends below the x86_64 comm page
+static const char* small_address_space(uint32_t cputype)
+{
+	return cputype == X86_64 ? mldr_x86_64_no_address_space((uintptr_t) 1 << 62) : NULL;
+}
+
+static void check_x86_64_without_room(const char* dir)
+{
+	char used;
+	const uintptr_t page = (uintptr_t) sysconf(_SC_PAGESIZE);
+	check(mldr_x86_64_no_address_space((uintptr_t) 1 << 62) != NULL, "an address the host lacks is a reason");
+	check(mldr_x86_64_no_address_space((uintptr_t) &used & ~(page - 1)) == NULL, "a page in use is there");
+
+	char both[300], intel[300], arm[300];
+	snprintf(both, sizeof(both), "%s/x86_64_i386", dir);
+	snprintf(intel, sizeof(intel), "%s/x86_64_only", dir);
+	snprintf(arm, sizeof(arm), "%s/x86_64_arm64", dir);
+	write_fat(both, (const uint32_t[]) { X86_64, X86 }, 2, 1);
+	write_fat(intel, (const uint32_t[]) { X86_64 }, 1, 1);
+	write_fat(arm, (const uint32_t[]) { X86_64, ARM64 }, 2, 1);
+	const char* root = installation(dir, "x86", (const uint32_t[]) { X86_64, X86, ARM64 }, 3);
+
+	static uint8_t header[MLDR_FAT_MAX_HEADER];
+	static const uint32_t list[] = { X86_64, X86 };
+	for (int i = 0; i < 2; i++)
+	{
+		struct context c = { .fd = open(i ? intel : both, O_RDONLY), .install = { { NULL, root }, small_address_space } };
+		struct stat st;
+		struct mldr_fat_slice slice = { 0 };
+		fstat(c.fd, &st);
+		const ssize_t got = pread(c.fd, header, sizeof(header), 0);
+		const enum mldr_fat_result result = mldr_fat_select_runnable(header, got, st.st_size, list, 2, 0, runs, &c, &slice);
+		close(c.fd);
+		if (i == 0)
+			check(result == MLDR_FAT_OK && slice.cputype == X86, "i386 where x86_64 has no room");
+		else
+			check(result != MLDR_FAT_OK && strstr(c.why, "47-bit") != NULL, "x86_64 alone: the reason is named");
+	}
+
+	const int fd = open(arm, O_RDONLY);
+	struct stat st;
+	fstat(fd, &st);
+	const ssize_t got = pread(fd, header, sizeof(header), 0);
+	close(fd);
+	uint32_t out[4];
+	check(mldr_prefs_without_x86_64(header, got, st.st_size, (const uint32_t[4]) { X86_64, ANY }, out) && out[0] == ANY
+		&& out[1] == 0, "x86_64 preferred, anything accepted: dropped");
+	check(mldr_prefs_without_x86_64(header, got, st.st_size, (const uint32_t[4]) { X86_64, ARM64 }, out)
+		&& out[0] == ARM64 && out[1] == 0, "x86_64 preferred, arm64 also listed: dropped");
+	struct mldr_fat_slice slice = { 0 };
+	check(mldr_fat_select(header, got, st.st_size, out, 0, ARM64, 0, &slice) == MLDR_FAT_OK && slice.cputype == ARM64,
+		"the arm64 slice runs");
+	memset(out, 0, sizeof(out));
+	check(!mldr_prefs_without_x86_64(header, got, st.st_size, (const uint32_t[4]) { X86_64 }, out) && out[0] == 0,
+		"x86_64 alone asked for: kept");
+	check(!mldr_prefs_without_x86_64(header, got, st.st_size, (const uint32_t[4]) { X86_64, X86 }, out),
+		"only architectures the file lacks besides: kept");
+	check(!mldr_prefs_without_x86_64(header, got, st.st_size, (const uint32_t[4]) { ARM64, ANY }, out),
+		"x86_64 not listed: nothing to do");
+
+	unlink(both);
+	unlink(intel);
+	unlink(arm);
+	static const char* const parts[] = { "/usr/lib/dyld", "/usr/lib", "/usr", "" };
+	for (unsigned i = 0; i < 4; i++)
+	{
+		char path[300];
+		snprintf(path, sizeof(path), "%s%s", root, parts[i]);
+		remove(path);
+	}
+}
+
 int main(int argc, char** argv)
 {
 	char dir[256];
@@ -197,6 +270,8 @@ int main(int argc, char** argv)
 	check(mldr_loader_lacks_arch(dyld, X86, has, sizeof(has)) && strcmp(has, "ppc arm64") == 0
 		&& !mldr_loader_lacks_arch(dyld, PPC, has, sizeof(has))
 		&& !mldr_loader_lacks_arch("/nonexistent", PPC, has, sizeof(has)), "a loader without the architecture is named");
+
+	check_x86_64_without_room(dir);
 
 	// argv[1]: an arm64 mldr with PowerPC and i386 guests
 	if (argc > 1)
