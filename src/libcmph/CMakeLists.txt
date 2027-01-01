@@ -24,7 +24,7 @@ add_darling_library(cmph SHARED ${cmph_sources})
 target_compile_options(cmph PRIVATE -O2 -Werror=pointer-to-int-cast -Werror=int-to-pointer-cast)
 make_fat(cmph)
 target_link_libraries(cmph system)
-# Export only the names that macOS's library exports
+# Export only CMPH's public API (see PROVENANCE.md)
 set_property(TARGET cmph APPEND_STRING PROPERTY
 	LINK_FLAGS " -Wl,-exported_symbols_list,${CMAKE_CURRENT_SOURCE_DIR}/libcmph.exp")
 

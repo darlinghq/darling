@@ -22,5 +22,7 @@
   tool's `wingetopt.c` (other terms) is not built.
 - Unchecked: whether this reads a packed or dumped hash that was built by Apple's library, for
   example in macOS's language data. Only round trips within one build of this library are tested.
-- Use: `src/libcmph` builds `/usr/lib/libcmph.dylib`. `libcmph.exp` holds the 263 export names of
-  macOS's library (names only); no Apple binary was disassembled and no private header was read.
+- Use: `src/libcmph` builds `/usr/lib/libcmph.dylib`. `libcmph.exp` exports the 32 functions and
+  tables of CMPH's public API. Its sources are the public macOS SDK's `usr/lib/libcmph.tbd` and
+  upstream's public header `src/cmph.h` (with `src/cmph_types.h`, which it includes), which declare
+  the same 32 names. CMPH's internal functions are not exported.
