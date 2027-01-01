@@ -4,7 +4,8 @@
 """Checks the result record of the port pixel map fixture portpix1: usage check_result.py RESULT.
 A CGrafPort draws into the pixel map that its portPixMap field leads to, so a program that points that map at memory of its own, or stores a handle
 to another pixel map in the field, gets the drawing there and the screen stays as it was (Inside Macintosh: Imaging With QuickDraw, "OpenCPort" and
-"The Color Graphics Port"). Prints PASS or FAIL lines and exits 0 or 1."""
+"The Color Graphics Port"). SetPortPix does the same with a handle: the field has it, the port draws there, and CopyBits from the port's portBits
+reads there ("SetPortPix"). Prints PASS or FAIL lines and exits 0 or 1."""
 import struct
 import sys
 
@@ -13,10 +14,10 @@ try:
     data = open(sys.argv[1], "rb").read()
 except OSError:
     data = b""
-if len(data) != 16:
-    bad.append("the result record is %d bytes, not 16 (the application did not reach its end)" % len(data))
+if len(data) != 24:
+    bad.append("the result record is %d bytes, not 24 (the application did not reach its end)" % len(data))
 else:
-    magic, stage, depth, a_in, a_out, before, after, b_in, b_out, a_still, _pad = struct.unpack(">4sHH8B", data)
+    magic, stage, depth, a_in, a_out, before, after, b_in, b_out, a_still, _pad, field, c_in, c_out, copy_in, scr_end = struct.unpack(">4sHH8BI4B", data)
     if magic != b"CPT1":
         bad.append("bad magic %r" % magic)
     if stage != 4:
@@ -38,6 +39,16 @@ else:
         bad.append("that image has %d outside the rectangle, not 0" % b_out)
     if a_still != 0:
         bad.append("the first image was drawn into (%d) after portPixMap named another map" % a_still)
+    if field != 1:
+        bad.append("portPixMap is not the handle that SetPortPix was given")
+    if c_in != 0xFF:
+        bad.append("the image of the map given to SetPortPix has %d inside the rectangle, not 255" % c_in)
+    if c_out != 0:
+        bad.append("that image has %d outside the rectangle, not 0" % c_out)
+    if copy_in != 0xFF:
+        bad.append("CopyBits from the port's portBits copied %d, not 255 from the map given to SetPortPix" % copy_in)
+    if scr_end != before:
+        bad.append("the screen changed from %d to %d after SetPortPix" % (before, scr_end))
 if bad:
     print("FAIL: portpix1")
     for line in bad:

@@ -55,7 +55,7 @@ static long int dserver_rpc_hooks_receive_message(int socket, dserver_rpc_hooks_
 
 	if (ret >= sizeof(dserver_s2c_callhdr_t)) {
 		dserver_s2c_callhdr_t* callhdr = out_message->msg_iov->iov_base;
-		if (callhdr->call_number == 0x52cca11) {
+		if (callhdr->call_number == DSERVER_S2C_CALL_NUMBER) {
 			// this is an S2C call
 			// mldr shouldn't need to be doing S2C calls
 			fprintf(stderr, "mldr darlingserver RPC hooks received S2C call\n");

@@ -17,6 +17,9 @@ You should have received a copy of the GNU General Public License
 along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+// The headers hide from 64-bit programs much of what is implemented here and exported to them as well
+#define CARBONCORE_IMPLEMENTATION
+
 #include <CarbonCore/MacErrors.h>
 #include <CarbonCore/MacMemory.h>
 #include <CarbonCore/Script.h>
@@ -322,7 +325,6 @@ extern "C" long GetScriptVariable(short script, short selector)
 	}
 }
 
-#if !__LP64__
 // The lead and trail bytes of the double byte scripts. The Roman script and every other script have
 // single byte characters.
 static bool isLeadByte(ScriptCode script, unsigned char b)
@@ -351,7 +353,7 @@ static bool isTrailByte(ScriptCode script, unsigned char b)
 		case smTradChinese:
 			return (b >= 0x40 && b <= 0x7E) || (b >= 0xA1 && b <= 0xFE);
 		case smKorean:
-			return b >= 0xA1 && b <= 0xFE;
+			return (b >= 0x41 && b <= 0x7D) || (b >= 0x81 && b <= 0xFE);
 		case smSimpChinese:
 			return b >= 0xA1 && b <= 0xFE;
 		default:
@@ -361,10 +363,12 @@ static bool isTrailByte(ScriptCode script, unsigned char b)
 
 // The kind of byte at textOffset: smSingleByte, smFirstByte or smLastByte of a two byte character. The
 // text is read from its start, as the lead byte of a character is only known from the bytes before it.
-// QUIRK: the lead byte ranges are those observed: Japanese 0x81-0x9F and 0xE0-0xFC, traditional and
-// simplified Chinese 0xA1-0xFC, Korean 0xA1-0xFE. Not documented. Evidence: black-box observation on
-// macOS 10.14.4 i386 (tier 2), vd-upstream/mac-probes/rl1202-script-probe.c.
-// Test: tests/src/text_utilities.c (text_utilities_quirk_character_byte_type_ranges)
+// QUIRK: the byte ranges are those observed. Lead bytes: Japanese 0x81-0x9F and 0xE0-0xFC, traditional and
+// simplified Chinese 0xA1-0xFC, Korean 0xA1-0xFE. Second bytes: Japanese 0x40-0x7E and 0x80-0xFC, traditional
+// Chinese 0x40-0x7E and 0xA1-0xFE, simplified Chinese 0xA1-0xFE, Korean 0x41-0x7D and 0x81-0xFE. A lead byte is
+// reported as such whatever follows it; a byte that cannot be its second byte is then a character of its own.
+// Not documented. Evidence: black-box observation on macOS 10.14.4 i386 and x86_64 (tier 2), every byte value.
+// Test: tests/src/script_manager_64bit.c, tests/src/text_utilities.c
 short CharacterByteType(Ptr textBuf, short textOffset, ScriptCode script)
 {
 	if (!textBuf || textOffset < 0)
@@ -373,22 +377,28 @@ short CharacterByteType(Ptr textBuf, short textOffset, ScriptCode script)
 	short pos = 0;
 	while (pos <= textOffset)
 	{
-		if (isLeadByte(script, text[pos]) && isTrailByte(script, text[pos + 1]))
+		bool lead = isLeadByte(script, text[pos]);
+		if (textOffset == pos)
+			return lead ? smFirstByte : smSingleByte;
+		if (lead && isTrailByte(script, text[pos + 1]))
 		{
-			if (textOffset == pos)
-				return smFirstByte;
 			if (textOffset == pos + 1)
 				return smLastByte;
 			pos += 2;
 		}
 		else
-		{
-			if (textOffset == pos)
-				return smSingleByte;
 			pos++;
-		}
 	}
 	return smSingleByte;
+}
+
+// QUIRK: CoreServices exports TUCharacterByteType too, which no public header declares. It takes the arguments of
+// CharacterByteType and gives the same answer. Evidence: black-box observation on macOS 10.14.4 x86_64 (tier 2): equal
+// results for every first and second byte in the four double byte scripts and for the scripts 0, -1, -2 and 99.
+// Test: tests/src/script_manager_64bit.c
+extern "C" short TUCharacterByteType(Ptr textBuf, short textOffset, ScriptCode script)
+{
+	return CharacterByteType(textBuf, textOffset, script);
 }
 
 // The script of the font that text is set in (FontScript), the script of the international resources (IntlScript) and the
@@ -405,10 +415,12 @@ short IntlScript(void)
 	return smRoman;
 }
 
+#if !__LP64__
 void KeyScript(short code)
 {
 	(void) code;
 }
+#endif
 
 // The classification of the 256 characters of the Roman script as CharacterType answers it, as runs: from the character code
 // on, up to the next run, the character has this value (smcTypeMask, smcClassMask and smcUpperMask bits of CharacterType:
@@ -457,6 +469,7 @@ Boolean FillParseTable(CharByteTable table, ScriptCode script)
 	return true;
 }
 
+#if !__LP64__
 // Which script the first characters of the text belong to: a system with only the Roman script has one run, all the text.
 // Observed on macOS 10.14.4 i386 (tier 2): result 0 and the whole length used (0 for empty text).
 // Test: tests/src/script_manager_variables.c (script_manager_quirk_find_script_run)
@@ -467,6 +480,7 @@ ScriptRunStatus FindScriptRun(Ptr textPtr, long textLen, long* lenUsedp)
 	ScriptRunStatus status = { smRoman, 0 };
 	return status;
 }
+#endif
 
 // Converts the text in srcHandle into dstHandle as the target says: smTransLower or smTransUpper change the case (the
 // letters of Mac Roman, the accented ones included), smTransAscii and smTransNative change nothing in the Roman script.
@@ -517,11 +531,13 @@ short TransliterateText(Handle srcHandle, Handle dstHandle, short target, long s
 	return noErr;
 }
 
+#if !__LP64__
 // The older form of TransliterateText, for the system script
 short Transliterate(Handle srcHandle, Handle dstHandle, short target, long srcMask)
 {
 	return TransliterateText(srcHandle, dstHandle, target, srcMask, smSystemScript);
 }
+#endif
 
 // The direction SetSysDirection gave; until then the one of the preferred language
 static bool g_sysDirectionSet;
@@ -552,4 +568,30 @@ short GetSysDirection(void)
 	return direction;
 }
 
-#endif
+// The International Utilities calls about the resources (Inside Macintosh: Text, "International Resources"): GetIntlResource keeps no
+// cache of its own, so ClearIntlResourceCache has nothing to clear; a table that is not there is a NIL handle with offset and length 0.
+void ClearIntlResourceCache(void)
+{
+}
+
+void GetIntlResourceTable(ScriptCode script, short tableCode, Handle* itlHandle, long* offset, long* length)
+{
+	(void) script;
+	(void) tableCode;
+	if (itlHandle)
+		*itlHandle = NULL;
+	if (offset)
+		*offset = 0;
+	if (length)
+		*length = 0;
+}
+
+// metricSys is byte 29 of the 32 byte Intl0Rec, 0xFF for the metric system
+Boolean IsMetric(void)
+{
+	enum { kMetricSys = 29, kItl0Size = 32 };
+	Handle itl0 = GetIntlResource(0);
+
+	return itl0 && *itl0 && GetHandleSize(itl0) >= kItl0Size && (*itl0)[kMetricSys] != 0;
+}
+

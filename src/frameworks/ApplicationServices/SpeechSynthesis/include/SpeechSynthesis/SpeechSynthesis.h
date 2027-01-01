@@ -303,6 +303,31 @@ extern const CFStringRef kSpeechVoiceID;
 extern const CFStringRef kSpeechErrorCallbackSpokenString;
 extern const CFStringRef kSpeechErrorCallbackCharacterOffset;
 
+/* Exported for programs that name them. The property keys are refused; kSpeechModeTune
+   is accepted as an input mode but does not change playback */
+extern const CFStringRef kSpeechAudioGraphProperty;
+extern const CFStringRef kSpeechAudioOutputFormatProperty;
+extern const CFStringRef kSpeechAudioUnitProperty;
+extern const CFStringRef kSpeechDictionaryAbbreviations;
+extern const CFStringRef kSpeechDictionaryEntryPhonemes;
+extern const CFStringRef kSpeechDictionaryEntrySpelling;
+extern const CFStringRef kSpeechDictionaryLocaleIdentifier;
+extern const CFStringRef kSpeechDictionaryModificationDate;
+extern const CFStringRef kSpeechDictionaryPronunciations;
+extern const CFStringRef kSpeechModeTune;
+extern const CFStringRef kSpeechOutputChannelMapProperty;
+extern const CFStringRef kSpeechOutputToAudioDeviceProperty;
+extern const CFStringRef kSpeechOutputToExtAudioFileProperty;
+extern const CFStringRef kSpeechOutputToFileDescriptorProperty;
+extern const CFStringRef kSpeechPhonemeInfoExample;
+extern const CFStringRef kSpeechPhonemeInfoHiliteEnd;
+extern const CFStringRef kSpeechPhonemeInfoHiliteStart;
+extern const CFStringRef kSpeechPhonemeInfoOpcode;
+extern const CFStringRef kSpeechPhonemeInfoSymbol;
+extern const CFStringRef kSpeechPhonemeOptionsProperty;
+extern const CFStringRef kSpeechSynthExtensionProperty;
+extern const CFStringRef kSpeechSynthesizerInfoManufacturer;
+
 #ifdef __cplusplus
 }
 #endif

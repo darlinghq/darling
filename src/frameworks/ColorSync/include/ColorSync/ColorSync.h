@@ -27,8 +27,9 @@
 extern "C" {
 #endif
 
-void* CGDisplayCreateUUIDFromDisplayID(void);
-void* CGDisplayGetDisplayIDFromUUID(void);
+// ColorSyncDevice.h: the UUID of a display and the display of a UUID
+CFUUIDRef CGDisplayCreateUUIDFromDisplayID(uint32_t displayID);
+uint32_t CGDisplayGetDisplayIDFromUUID(CFUUIDRef uuid);
 void* CMProfileFromColorSyncProfile(void);
 void* ColorSyncCMMCopyCMMIdentifier(void);
 void* ColorSyncCMMCopyLocalizedName(void);
@@ -76,7 +77,6 @@ void* ColorSyncProfileCreateDisplayTransferTablesFromVCGT(void);
 void* ColorSyncProfileCreateLink(void);
 void* ColorSyncProfileCreateMutable(void);
 void* ColorSyncProfileCreateSanitizedCopy(void);
-void* ColorSyncProfileCreateWithDisplayID(void);
 void* ColorSyncProfileEstimateGamma(void);
 void* ColorSyncProfileEstimateGammaWithDisplayID(void);
 void* ColorSyncProfileFromCMProfile(void);
@@ -146,6 +146,7 @@ CFDataRef ColorSyncProfileCopyTag(ColorSyncProfileRef prof, CFStringRef signatur
 CFStringRef ColorSyncProfileCopyDescriptionString(ColorSyncProfileRef prof);
 CFArrayRef ColorSyncProfileCopyTagSignatures(ColorSyncProfileRef prof);
 bool ColorSyncProfileIsMatrixBased(ColorSyncProfileRef prof);
+ColorSyncProfileRef ColorSyncProfileCreateWithDisplayID(uint32_t displayID);
 ColorSyncProfileRef ColorSyncProfileCreateWithURL(CFURLRef url, CFErrorRef* error);
 CFURLRef ColorSyncProfileGetURL(ColorSyncProfileRef prof, CFErrorRef* error);
 ColorSyncMutableProfileRef ColorSyncProfileCreateMutableCopy(ColorSyncProfileRef prof);

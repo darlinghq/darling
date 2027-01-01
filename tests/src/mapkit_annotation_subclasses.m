@@ -1,4 +1,4 @@
-// CFLAGS: -framework MapKit -framework AppKit -framework Foundation
+// CFLAGS: -DDARLING=1 -framework MapKit -framework AppKit -framework Foundation
 /*
  This file is part of Darling.
 
@@ -21,11 +21,19 @@
 #import <AppKit/AppKit.h>
 #import <Foundation/Foundation.h>
 #import <MapKit/MapKit.h>
+#include <math.h>
 #include <stdio.h>
 
 static int failures;
 
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL line %d: %s\n", __LINE__, #cond); failures++; } } while (0)
+
+static int isSRGB(NSColor *color, int red, int green, int blue)
+{
+    NSColor *rgb = [color colorUsingColorSpace:[NSColorSpace sRGBColorSpace]];
+    return rgb != nil && fabs(rgb.redComponent - red / 255.0) < 0.001 && fabs(rgb.greenComponent - green / 255.0) < 0.001 &&
+        fabs(rgb.blueComponent - blue / 255.0) < 0.001 && fabs(rgb.alphaComponent - 1.0) < 0.001;
+}
 
 // Adds the view to a superview, moves it and removes it again.
 static void checkViewInHierarchy(NSView *view)
@@ -40,11 +48,14 @@ static void checkViewInHierarchy(NSView *view)
     CHECK(view.superview == nil);
     CHECK(parent.subviews.count == 0);
 
+#ifdef DARLING
+    // Darling's stubs answer messages they do not implement; macOS raises.
     SEL unknown = NSSelectorFromString(@"darlingUnknownSelector");
     CHECK(![view respondsToSelector:unknown]);
     CHECK([view performSelector:unknown] == nil);
     CHECK(![[view class] respondsToSelector:unknown]);
     CHECK([[view class] performSelector:unknown] == nil);
+#endif
 }
 
 static void checkPinAnnotationView(void)
@@ -60,19 +71,36 @@ static void checkPinAnnotationView(void)
     CHECK(!pin.animatesDrop);
     CHECK(pin.pinColor == MKPinAnnotationColorRed);
     CHECK([pin.pinTintColor isEqual:[MKPinAnnotationView redPinColor]]);
-    CHECK([[MKPinAnnotationView redPinColor] isEqual:[NSColor redColor]]);
-    CHECK([[MKPinAnnotationView greenPinColor] isEqual:[NSColor greenColor]]);
-    CHECK([[MKPinAnnotationView purplePinColor] isEqual:[NSColor purpleColor]]);
+    CHECK(isSRGB([MKPinAnnotationView redPinColor], 255, 56, 60));
+    CHECK(isSRGB([MKPinAnnotationView greenPinColor], 52, 199, 89));
+    CHECK(isSRGB([MKPinAnnotationView purplePinColor], 203, 48, 224));
+    CHECK(CGPointEqualToPoint(pin.centerOffset, CGPointMake(8, -15)));
+    CHECK(CGPointEqualToPoint(pin.calloutOffset, CGPointMake(-8, 0)));
+    CHECK(NSEqualSizes(pin.frame.size, NSMakeSize(32, 39)));
 
+    // pinColor and pinTintColor are one setting.
     pin.animatesDrop = YES;
+    pin.pinColor = MKPinAnnotationColorGreen;
+    CHECK(pin.pinColor == MKPinAnnotationColorGreen);
+    CHECK([pin.pinTintColor isEqual:[MKPinAnnotationView greenPinColor]]);
     pin.pinColor = MKPinAnnotationColorPurple;
+    CHECK(pin.pinColor == MKPinAnnotationColorPurple);
+    CHECK([pin.pinTintColor isEqual:[MKPinAnnotationView purplePinColor]]);
+    pin.pinColor = MKPinAnnotationColorRed;
     CHECK([pin.pinTintColor isEqual:[MKPinAnnotationView redPinColor]]);
+    pin.pinTintColor = [MKPinAnnotationView greenPinColor];
+    CHECK(pin.pinColor == MKPinAnnotationColorGreen);
+    pin.pinTintColor = [MKPinAnnotationView purplePinColor];
+    CHECK(pin.pinColor == MKPinAnnotationColorPurple);
     pin.pinTintColor = [NSColor blueColor];
     CHECK(pin.animatesDrop);
-    CHECK(pin.pinColor == MKPinAnnotationColorPurple);
+    CHECK(pin.pinColor == MKPinAnnotationColorRed);
     CHECK([pin.pinTintColor isEqual:[NSColor blueColor]]);
+    pin.pinColor = MKPinAnnotationColorGreen;
+    CHECK([pin.pinTintColor isEqual:[MKPinAnnotationView greenPinColor]]);
     pin.pinTintColor = nil;
     CHECK([pin.pinTintColor isEqual:[MKPinAnnotationView redPinColor]]);
+    CHECK(pin.pinColor == MKPinAnnotationColorRed);
     pin.pinTintColor = [NSColor blueColor];
     [pin setValue:nil forKey:@"pinTintColor"];
     CHECK([pin.pinTintColor isEqual:[MKPinAnnotationView redPinColor]]);

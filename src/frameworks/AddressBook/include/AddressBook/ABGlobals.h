@@ -71,7 +71,7 @@ extern NSString *const kABPhoneMainLabel;
 extern NSString *const kABPhoneiPhoneLabel;
 
 // Instant-message constants. macOS exports these from the private AddressBookCore and re-exports them through
-// AddressBook; Darling has no AddressBookCore. The per-service ones are deprecated since 10.7 in favour of kABInstantMessageProperty.
+// AddressBook; in Darling it is the other way round. The per-service ones are deprecated since 10.7 in favour of kABInstantMessageProperty.
 extern NSString *const kABAIMInstantProperty;
 extern NSString *const kABICQInstantProperty;
 extern NSString *const kABJabberInstantProperty;
@@ -104,3 +104,46 @@ extern NSString *const kABInstantMessageServiceYahoo;
 extern NSString *const kABDeletedRecords;
 extern NSString *const kABInsertedRecords;
 extern NSString *const kABUpdatedRecords;
+
+extern NSString *ABAddressBookErrorDomain;
+extern NSString *ABMultiValueIdentifiersErrorKey;
+extern NSString *const ABPeoplePickerDisplayedPropertyDidChangeNotification;
+extern NSString *const ABPeoplePickerGroupSelectionDidChangeNotification;
+extern NSString *const ABPeoplePickerNameSelectionDidChangeNotification;
+extern NSString *const ABPeoplePickerValueSelectionDidChangeNotification;
+extern NSString *const kABAddressCityKey;
+extern NSString *const kABAddressCountryCodeKey;
+extern NSString *const kABAddressCountryKey;
+extern NSString *const kABAddressStateKey;
+extern NSString *const kABAddressStreetKey;
+extern NSString *const kABAddressZIPKey;
+extern NSString *const kABAlternateBirthdayComponentsProperty;
+extern NSString *const kABBirthdayComponentsProperty;
+extern NSString *const kABCalendarURIsProperty;
+extern NSString *const kABCreationDateProperty;
+extern NSString *const kABEmailMobileMeLabel;
+extern NSString *const kABFirstNamePhoneticProperty;
+extern NSString *const kABLastNamePhoneticProperty;
+extern NSString *const kABMiddleNamePhoneticProperty;
+extern NSString *const kABMobileMeLabel;
+extern NSString *const kABModificationDateProperty;
+extern NSString *const kABNoteProperty;
+extern NSString *const kABOrganizationPhoneticProperty;
+extern NSString *const kABOtherDateComponentsProperty;
+extern NSString *const kABPhoneHomeFAXLabel;
+extern NSString *const kABPhonePagerLabel;
+extern NSString *const kABPhoneWorkFAXLabel;
+extern NSString *const kABRelatedNamesProperty;
+extern NSString *const kABSocialProfileProperty;
+extern NSString *const kABSocialProfileServiceFacebook;
+extern NSString *const kABSocialProfileServiceFlickr;
+extern NSString *const kABSocialProfileServiceKey;
+extern NSString *const kABSocialProfileServiceLinkedIn;
+extern NSString *const kABSocialProfileServiceMySpace;
+extern NSString *const kABSocialProfileServiceSinaWeibo;
+extern NSString *const kABSocialProfileServiceTencentWeibo;
+extern NSString *const kABSocialProfileServiceTwitter;
+extern NSString *const kABSocialProfileServiceYelp;
+extern NSString *const kABSocialProfileURLKey;
+extern NSString *const kABSocialProfileUserIdentifierKey;
+extern NSString *const kABSocialProfileUsernameKey;

@@ -1,4 +1,4 @@
-// CFLAGS: -framework MapKit -framework AppKit -framework Foundation
+// CFLAGS: -DDARLING=1 -framework MapKit -framework AppKit -framework Foundation
 /*
  This file is part of Darling.
 
@@ -44,9 +44,12 @@ int main(void)
         CHECK(parent.subviews.count == 0);
 
         CHECK([[[[MKMapView alloc] init] autorelease] isKindOfClass:[NSView class]]);
+#ifdef DARLING
+        // Darling's stubs answer messages they do not implement; macOS raises.
         SEL unknown = NSSelectorFromString(@"darlingUnknownSelector");
         CHECK(![map respondsToSelector:unknown]);
         CHECK([map performSelector:unknown] == nil);
+#endif
     }
     if (failures == 0) {
         printf("PASS\n");

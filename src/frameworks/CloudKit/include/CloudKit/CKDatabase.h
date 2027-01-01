@@ -33,7 +33,7 @@ NS_ASSUME_NONNULL_BEGIN
 // report its outcome once through their completion handler.
 @interface CKDatabase : NSObject {
 @private
-    CKContainer *_container;
+    __weak CKContainer *_container;
     CKDatabaseScope _databaseScope;
     NSOperationQueue *_operationQueue;
 }

@@ -95,5 +95,23 @@ void InvokeQDRectUPP(GrafVerb verb, const Rect *r, QDRectUPP userUPP) { userUPP(
 void InvokeQDRgnUPP(GrafVerb verb, RgnHandle rgn, QDRgnUPP userUPP) { userUPP(verb, rgn); }
 void InvokeQDLineUPP(Point newPt, QDLineUPP userUPP) { userUPP(newPt); }
 void InvokeQDPolyUPP(GrafVerb verb, PolyHandle poly, QDPolyUPP userUPP) { userUPP(verb, poly); }
+QDTextUPP NewQDTextUPP(QDTextProcPtr userRoutine) { return userRoutine; }
+void DisposeQDTextUPP(QDTextUPP userUPP) { }
+void InvokeQDTextUPP(short byteCount, const void *textBuf, Point numer, Point denom, QDTextUPP userUPP) { userUPP(byteCount, textBuf, numer, denom); }
+QDRRectUPP NewQDRRectUPP(QDRRectProcPtr userRoutine) { return userRoutine; }
+void DisposeQDRRectUPP(QDRRectUPP userUPP) { }
+void InvokeQDRRectUPP(GrafVerb verb, const Rect *r, short ovalWidth, short ovalHeight, QDRRectUPP userUPP) { userUPP(verb, r, ovalWidth, ovalHeight); }
+QDOvalUPP NewQDOvalUPP(QDOvalProcPtr userRoutine) { return userRoutine; }
+void DisposeQDOvalUPP(QDOvalUPP userUPP) { }
+void InvokeQDOvalUPP(GrafVerb verb, const Rect *r, QDOvalUPP userUPP) { userUPP(verb, r); }
+QDArcUPP NewQDArcUPP(QDArcProcPtr userRoutine) { return userRoutine; }
+void DisposeQDArcUPP(QDArcUPP userUPP) { }
+void InvokeQDArcUPP(GrafVerb verb, const Rect *r, short startAngle, short arcAngle, QDArcUPP userUPP) { userUPP(verb, r, startAngle, arcAngle); }
+QDCommentUPP NewQDCommentUPP(QDCommentProcPtr userRoutine) { return userRoutine; }
+void DisposeQDCommentUPP(QDCommentUPP userUPP) { }
+void InvokeQDCommentUPP(short kind, short dataSize, Handle dataHandle, QDCommentUPP userUPP) { userUPP(kind, dataSize, dataHandle); }
+QDPutPicUPP NewQDPutPicUPP(QDPutPicProcPtr userRoutine) { return userRoutine; }
+void DisposeQDPutPicUPP(QDPutPicUPP userUPP) { }
+void InvokeQDPutPicUPP(const void *dataPtr, short byteCount, QDPutPicUPP userUPP) { userUPP(dataPtr, byteCount); }
 
 #endif /* !__LP64__ */

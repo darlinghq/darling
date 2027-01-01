@@ -28,6 +28,7 @@
 /* Keep runtime NULL argument checks intact under -O2. */
 #define VIMAGE_NON_NULL(...)
 #include <Accelerate/vImage.h>
+#include "vImageInternal.h"
 #include <math.h>
 #include <stdbool.h>
 #include <stdlib.h>
@@ -95,7 +96,8 @@ static bool has_data(const vImage_Buffer *const buf[], unsigned count) {
 
 enum { A, R, G, B, CHANNELS };
 
-// One buffer's pixel: a little-endian integer of `bytes` bytes. A channel of width 0 is not in it.
+// One buffer's pixel: an integer of `bytes` bytes, host-endian for the 16-bit formats (as the header says) and with the
+// first channel in the first byte for the others. A channel of width 0 is not in it.
 typedef struct {
     uint8_t bytes;
     uint8_t shift[CHANNELS], width[CHANNELS];
@@ -120,6 +122,11 @@ static const uint8_t bayer[8][8] = {
     { 15, 47,  7, 39, 13, 45,  5, 37 }, { 63, 31, 55, 23, 61, 29, 53, 21 },
 };
 
+// The position in the pixel's integer of its byte i in memory.
+static inline unsigned byte_shift(const Format *f, unsigned i) {
+    return 8 * (f->bytes == 2 && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__ ? 1 - i : i);
+}
+
 // ---- the general conversion
 
 typedef struct {
@@ -141,8 +148,9 @@ static const uint8_t gaussian[32] = {
 };
 
 // The noise an ordered dither adds to a pixel before rounding down, in 128ths of a step. Uniform noise leaves
-// round-to-nearest 8% to 13% more often than Apple's does.
-static unsigned dither_noise(int dither, vImagePixelCount x, vImagePixelCount y) {
+// round-to-nearest 8% to 13% more often than Apple's does (measured on #4673; on the 1, 2 and 4 bit packing 9%, 15%
+// and 11%).
+VI_PRIVATE unsigned dither_noise(int dither, vImagePixelCount x, vImagePixelCount y) {
     unsigned rank = bayer[y & 7][x & 7];
     if ((dither & kvImageConvert_OrderedNoiseShapeMask) == kvImageConvert_OrderedUniformBlue)
         return 2 * rank + 1;
@@ -178,7 +186,7 @@ static void convert_pixels(const Conversion *c, const vImage_Buffer *region, uns
                 const uint8_t *p = (const uint8_t *)c->src[s]->data + y * c->src[s]->rowBytes + x * f->bytes;
                 uint32_t word = 0;
                 for (unsigned i = 0; i < f->bytes; i++)
-                    word |= (uint32_t)p[i] << (8 * i);
+                    word |= (uint32_t)p[i] << byte_shift(f, i);
                 for (unsigned ch = 0; ch < CHANNELS; ch++) {
                     if (f->width[ch])
                         v[ch] = (word >> f->shift[ch]) & ((1u << f->width[ch]) - 1);
@@ -207,7 +215,7 @@ static void convert_pixels(const Conversion *c, const vImage_Buffer *region, uns
                 }
                 uint8_t *p = (uint8_t *)dest->data + y * dest->rowBytes + x * f->bytes;
                 for (unsigned i = 0; i < f->bytes; i++)
-                    p[i] = (uint8_t)(word >> (8 * i));
+                    p[i] = (uint8_t)(word >> byte_shift(f, i));
             }
         }
     }

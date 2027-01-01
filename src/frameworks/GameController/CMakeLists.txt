@@ -13,6 +13,7 @@ generate_sdk_framework(GameController
 )
 
 add_framework(GameController
+    IOSSUPPORT_ALIAS
     FAT
     CURRENT_VERSION
     VERSION ${FRAMEWORK_VERSION}

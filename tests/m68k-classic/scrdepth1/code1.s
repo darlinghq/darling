@@ -3,7 +3,7 @@
 | 'CODE' 1 of the screen depth fixture scrdepth1. After the usual start-up calls it reads the depth of the main device (GetMainDevice, its pixel
 | map's pixelSize), the pixel map's base address and row size, qd.screenBits and the low-memory globals ScrnBase and ScreenRow, goes through its
 | event loop and reads the depth again. The depth is the one the launcher chose for the program (its setting, or Automatic by its resources) and
-| InitGraf set; the record goes to the file "SCRDEPTH1.result".
+| set before the program starts, so it is read once before InitGraf too; the record goes to the file "SCRDEPTH1.result".
 	.include "scrdepth1.inc"
 	.text
 seg1_start:
@@ -26,6 +26,17 @@ main:
 	dbra d0,1b
 	move.l #RECORD_MAGIC,G_RECORD + R_MAGIC(a5)
 
+	| the screen has its depth before the program initializes QuickDraw
+	clr.l -(sp)
+	.word _GetMainDevice
+	move.l (sp)+,d0
+	beq 1f
+	move.l d0,a0
+	move.l (a0),a0
+	move.l GD_PMAP(a0),a0
+	move.l (a0),a0
+	move.w PM_PIXELSIZE(a0),G_RECORD + R_DEPTH_EARLY(a5)
+1:
 	pea G_QD_THEPORT(a5)
 	.word _InitGraf
 	.word _InitFonts

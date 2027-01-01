@@ -23,6 +23,18 @@
 
 @synthesize regionOfInterest = _regionOfInterest;
 
+// Revision 1 is what macOS 26.7.3 answers to a program using the public API, as
+// the current, the default (inherited) and the only supported revision.
++ (NSUInteger)currentRevision
+{
+    return 1;
+}
+
++ (NSIndexSet *)supportedRevisions
+{
+    return [NSIndexSet indexSetWithIndex: 1];
+}
+
 // QUIRK: a region with a negative width or height is stored standardized. Not documented. Evidence:
 // black-box observation on macOS 26.7.3 (tier 2). Test: tests/src/vision_image_request_handler.m
 - (void)setRegionOfInterest:(CGRect)regionOfInterest

@@ -26,6 +26,7 @@ int main(void)
 	thread_call(&t);
 	CHECK("a glue exists for 0xA03B", run_trap(&t, 0xA03B) != NULL);
 	CHECK("Delay: the tick count of A0 reaches Darling, once", ev.n == 1 && ev.log[0] == EV_DELAY && ev.delay_n == 3u);
+	CHECK("Delay: what the program drew is shown before the wait", shown_before_delay == 1);
 	CHECK("Delay: the final count is in D0 (no offset: 1000)", cg_d(&t.r, 0) == 1000u);
 	CHECK("Delay: A0 keeps the count", cg_a(&t.r, 0) == 3u);
 	CHECK("Delay: returns to the caller, popping only the return address", pc_of(&t) == RET_ADDR && cg_a(&t.r, 7) == t.sp + 4);

@@ -52,8 +52,8 @@ int socket_bitmap_get(socket_bitmap_t* bitmap) {
 		// descriptor table to its highest descriptor, and with the slots at the top of a limit of hundreds of
 		// thousands every process carried a table of megabytes. A guest that opens more descriptors than that still
 		// gets them: a slot that is in use is never handed out or replaced.
-		if (limit.rlim_cur > 16384)
-			limit.rlim_cur = 16384;
+		if (limit.rlim_cur > SOCKET_BITMAP_MAX_LIMIT)
+			limit.rlim_cur = SOCKET_BITMAP_MAX_LIMIT;
 		bitmap->highest = limit.rlim_cur - 1;
 	}
 	if (!bitmap->bits) {

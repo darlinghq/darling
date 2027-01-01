@@ -321,6 +321,49 @@ static void test_custom_definition(void)
 	DisposeListDefUPP(spec.u.userProc);
 }
 
+// Darling's hook for a classic environment (HIToolboxPrivate.h): the definitions of a program's 'LDEF' resources
+typedef ListDefUPP (*ClassicListDefLoader)(SInt16 resourceID);
+extern void _HISetClassicListDefinitions(ClassicListDefLoader loader);
+
+static SInt16 g_askedFor;
+
+static ListDefUPP ldefLoader(SInt16 resourceID)
+{
+	g_askedFor = resourceID;
+	return resourceID == 128 ? definition : NULL;
+}
+
+// LNew with a theProc other than 0 makes a list whose definition is the 'LDEF' resource of that ID (List Manager
+// Reference, LNew; Macintosh Toolbox Essentials, "Defining Your Own List"). A native process has no such code, so there
+// is no list; in a classic environment the loader gives the definition of the resource, and an ID with no resource
+// gives no list.
+static void test_ldef_resource(void)
+{
+	Rect view = { 10, 10, 90, 160 }, bounds = { 0, 0, 2, 1 };
+	ListHandle list;
+
+	CHECK(LNew(&view, &bounds, (Point) { 20, 150 }, 128, g_window, true, false, false, false) == NULL);
+	_HISetClassicListDefinitions(ldefLoader);
+	memset(g_messages, 0, sizeof(g_messages));
+	list = LNew(&view, &bounds, (Point) { 20, 150 }, 128, g_window, true, false, false, false);
+	CHECK(list != NULL && g_askedFor == 128);
+	CHECK(g_messages[lInitMsg] == 1);
+	if (list) {
+		setText(list, 0, 0, "abc");
+		CHECK(g_messages[lDrawMsg] >= 1 && g_lastCell.v == 0 && g_lastLength == 3);
+		LDispose(list);
+		CHECK(g_messages[lCloseMsg] == 1);
+	}
+	CHECK(LNew(&view, &bounds, (Point) { 20, 150 }, 129, g_window, true, false, false, false) == NULL && g_askedFor == 129);
+	// the standard definition does not ask the loader
+	g_askedFor = 0;
+	list = LNew(&view, &bounds, (Point) { 20, 150 }, 0, g_window, true, false, false, false);
+	CHECK(list != NULL && g_askedFor == 0);
+	if (list)
+		LDispose(list);
+	_HISetClassicListDefinitions(NULL);
+}
+
 // The click is a tracking loop: it ends when the mouse button comes up. No button is pressed in a test, so the
 // mouse-up event is in the queue before the click (on macOS the click would otherwise wait for one)
 static Boolean click(Point where, EventModifiers modifiers, ListHandle list)
@@ -456,6 +499,7 @@ int main(void)
 	test_selection_and_scrolling();
 	test_navigation_and_search();
 	test_custom_definition();
+	test_ldef_resource();
 	test_clicks();
 	test_accessors();
 	DisposeWindow(g_window);

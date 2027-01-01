@@ -27,6 +27,7 @@
 
 // The access to the archive's records, for the decoders of the individual classes.
 @interface SCNSceneArchive (Records)
+- (NSString *)classNameOfRecord:(NSDictionary *)record;
 - (NSDictionary *)recordForReference:(id)reference classes:(NSArray *)classNames;
 - (NSString *)stringForKey:(NSString *)key inRecord:(NSDictionary *)record;
 - (NSNumber *)numberForKey:(NSString *)key inRecord:(NSDictionary *)record;

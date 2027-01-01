@@ -44,6 +44,7 @@
 /* Keep runtime NULL argument checks intact under -O2. */
 #define VIMAGE_NON_NULL(...)
 #include <Accelerate/vImage.h>
+#include "vImageInternal.h"
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -60,29 +61,6 @@ typedef struct {
 } Info;
 
 _Static_assert(sizeof(Info) <= sizeof(((vImage_ARGBToYpCbCr *)0)->opaque), "Info exceeds the opaque storage");
-
-// 0 for a type that does not exist.
-static int ypcbcr_depth(vImageYpCbCrType type) {
-    switch (type) {
-        case kvImage422CbYpCrYp8:
-        case kvImage422YpCbYpCr8:
-        case kvImage422CbYpCrYp8_AA8:
-        case kvImage420Yp8_Cb8_Cr8:
-        case kvImage420Yp8_CbCr8:
-        case kvImage444AYpCbCr8:
-        case kvImage444CrYpCb8:
-        case kvImage444CbYpCrA8:
-            return 8;
-        case kvImage444CrYpCb10:
-        case kvImage422CrYpCbYpCbYpCbYpCrYpCrYp10:
-            return 10;
-        case kvImage422CbYpCrYp16:
-        case kvImage444AYpCbCr16:
-            return 16;
-        default:
-            return 0;
-    }
-}
 
 // NaN entries become 0. False for a range or matrix that the generator refuses; top is the largest code. It also keeps
 // the converters' arithmetic in bounds for an info that someone else filled in.
@@ -125,11 +103,6 @@ vImage_Error vImageConvert_ARGBToYpCbCr_GenerateConversion(const vImage_ARGBToYp
 }
 
 // ---- arithmetic ----
-
-// x / 2^bits, to nearest with ties upwards.
-static inline int64_t shift_round(int64_t x, int bits) {
-    return (x + ((int64_t)1 << (bits - 1))) >> bits;
-}
 
 // QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
 // black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64

@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Lubos Dolezel
+#
+# Files of the host and their ProDOS types. Every place that finds out the type of a file is tested with this table: name is the
+# name of the file, prodos the entry 11 of its AppleDouble file (access, type, auxiliary type), finder the type and the creator of its
+# Finder information, both in hexadecimal digits, and - what the file does not have. source says what decides.
+name	prodos	finder	type	aux	source
+# no source
+Plain	-	-	00	0000	none
+Plain	-	0000000000000000	00	0000	none
+# the end of the name
+Program,B3DB03	-	-	B3	DB03	name
+program,b3db03	-	-	B3	DB03	name
+Read.Me,040000	-	-	04	0000	name
+Two,B30000,FF2000	-	-	FF	2000	name
+Short,B3DB0	-	-	00	0000	none
+Wrong,B3DB0G	-	-	00	0000	none
+,B3DB03	-	-	00	0000	none
+Notes.txt	-	-	04	0000	guess
+NOTES.TXT	-	-	04	0000	guess
+.txt	-	-	00	0000	none
+# table 15-2 of the GS/OS Reference: BINA, TEXT, PSYS, PS16, "06  ", "b0  ", p and three bytes; any other type
+Plain	-	42494E4170646F73	00	0000	finder
+Plain	-	5445585470646F73	04	0000	finder
+Plain	-	5053595370646F73	FF	0000	finder
+Plain	-	5053313670646F73	B3	0000	finder
+Plain	-	3036202070646F73	06	0000	finder
+Plain	-	6230202070646F73	B0	0000	finder
+Plain	-	70B3DB0370646F73	B3	DB03	finder
+Plain	-	7006123470646F73	06	1234	finder
+Plain	-	7070707070646F73	70	7070	finder
+Plain	-	5858585870646F73	00	0000	finder
+# the creator counts for all but TEXT and BINA
+Plain	-	5445585474747874	04	0000	finder
+Plain	-	5445585400000000	04	0000	finder
+Plain	-	42494E4174747874	00	0000	finder
+Plain	-	5053313674747874	00	0000	finder
+Plain	-	70B3DB0374747874	00	0000	finder
+Plain	-	4150504C61626364	00	0000	finder
+# the ProDOS entry
+Plain	00C300B30000DB03	-	B3	DB03	prodos
+Plain	00C3000000000000	-	00	0000	prodos
+Plain	00C301B300012345	-	01B3	12345	prodos
+# two sources that disagree, and all three
+Program,B3DB03	00C300FF00002000	-	FF	2000	prodos
+Program,B3DB03	-	5445585474747874	B3	DB03	name
+Program,000000	-	5053313670646F73	00	0000	name
+Plain	00C300FF00002000	5053313670646F73	FF	2000	prodos
+Notes.txt	-	5053313670646F73	B3	0000	finder
+Notes.txt	-	42494E4170646F73	00	0000	finder
+Notes.txt	00C3000600000000	-	06	0000	prodos
+Program,B3DB03	00C300FF00002000	5445585474747874	FF	2000	prodos

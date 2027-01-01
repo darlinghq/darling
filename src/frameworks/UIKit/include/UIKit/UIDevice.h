@@ -36,7 +36,10 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-extern NSNotificationName const UIDeviceOrientationDidChangeNotification;
+extern NSNotificationName const UIDeviceOrientationDidChangeNotification NS_SWIFT_NAME(UIDevice.orientationDidChangeNotification);
+extern NSNotificationName const UIDeviceBatteryStateDidChangeNotification NS_SWIFT_NAME(UIDevice.batteryStateDidChangeNotification);
+extern NSNotificationName const UIDeviceBatteryLevelDidChangeNotification NS_SWIFT_NAME(UIDevice.batteryLevelDidChangeNotification);
+extern NSNotificationName const UIDeviceProximityStateDidChangeNotification NS_SWIFT_NAME(UIDevice.proximityStateDidChangeNotification);
 
 typedef NS_ENUM(NSInteger, UIDeviceOrientation) {
     UIDeviceOrientationUnknown,
@@ -58,11 +61,45 @@ typedef NS_ENUM(NSInteger, UIUserInterfaceIdiom) {
     UIUserInterfaceIdiomVision = 6
 };
 
+typedef NS_ENUM(NSInteger, UIDeviceBatteryState) {
+    UIDeviceBatteryStateUnknown,
+    UIDeviceBatteryStateUnplugged,
+    UIDeviceBatteryStateCharging,
+    UIDeviceBatteryStateFull
+};
+
+typedef NS_ENUM(NSInteger, UIInterfaceOrientation) {
+    UIInterfaceOrientationUnknown = UIDeviceOrientationUnknown,
+    UIInterfaceOrientationPortrait = UIDeviceOrientationPortrait,
+    UIInterfaceOrientationPortraitUpsideDown = UIDeviceOrientationPortraitUpsideDown,
+    UIInterfaceOrientationLandscapeLeft = UIDeviceOrientationLandscapeRight,
+    UIInterfaceOrientationLandscapeRight = UIDeviceOrientationLandscapeLeft
+};
+
+typedef NS_OPTIONS(NSUInteger, UIInterfaceOrientationMask) {
+    UIInterfaceOrientationMaskPortrait = (1 << UIInterfaceOrientationPortrait),
+    UIInterfaceOrientationMaskLandscapeLeft = (1 << UIInterfaceOrientationLandscapeLeft),
+    UIInterfaceOrientationMaskLandscapeRight = (1 << UIInterfaceOrientationLandscapeRight),
+    UIInterfaceOrientationMaskPortraitUpsideDown = (1 << UIInterfaceOrientationPortraitUpsideDown),
+    UIInterfaceOrientationMaskLandscape = (UIInterfaceOrientationMaskLandscapeLeft | UIInterfaceOrientationMaskLandscapeRight),
+    UIInterfaceOrientationMaskAll = (UIInterfaceOrientationMaskPortrait | UIInterfaceOrientationMaskLandscapeLeft | UIInterfaceOrientationMaskLandscapeRight | UIInterfaceOrientationMaskPortraitUpsideDown),
+    UIInterfaceOrientationMaskAllButUpsideDown = (UIInterfaceOrientationMaskPortrait | UIInterfaceOrientationMaskLandscapeLeft | UIInterfaceOrientationMaskLandscapeRight)
+};
+
+#define UIDeviceOrientationIsPortrait(orientation) \
+    ((orientation) == UIDeviceOrientationPortrait || (orientation) == UIDeviceOrientationPortraitUpsideDown)
+#define UIDeviceOrientationIsLandscape(orientation) \
+    ((orientation) == UIDeviceOrientationLandscapeLeft || (orientation) == UIDeviceOrientationLandscapeRight)
+#define UIInterfaceOrientationIsPortrait(orientation) UIDeviceOrientationIsPortrait((UIDeviceOrientation)(orientation))
+#define UIInterfaceOrientationIsLandscape(orientation) UIDeviceOrientationIsLandscape((UIDeviceOrientation)(orientation))
+
+@class NSUUID;
+
 @interface UIDevice : NSObject {
 @package
     NSInteger _uiOrientationGenerators;
 }
-+ (UIDevice *)currentDevice;
+@property (class, nonatomic, readonly) UIDevice *currentDevice;
 
 @property(nonatomic, readonly, strong) NSString *name;
 @property(nonatomic, readonly, strong) NSString *systemVersion;
@@ -77,6 +114,30 @@ typedef NS_ENUM(NSInteger, UIUserInterfaceIdiom) {
 - (void)beginGeneratingDeviceOrientationNotifications;
 - (void)endGeneratingDeviceOrientationNotifications;
 @end
+
+@interface UIDevice (UIDeviceState)
+@property(nullable, nonatomic, readonly, strong) NSUUID *identifierForVendor;
+@property(nonatomic, getter=isBatteryMonitoringEnabled) BOOL batteryMonitoringEnabled;
+@property(nonatomic, readonly) UIDeviceBatteryState batteryState;
+@property(nonatomic, readonly) float batteryLevel;
+@property(nonatomic, getter=isProximityMonitoringEnabled) BOOL proximityMonitoringEnabled;
+@property(nonatomic, readonly) BOOL proximityState;
+- (void)playInputClick;
+@end
+
+static inline UIUserInterfaceIdiom UI_USER_INTERFACE_IDIOM(void) {
+    return [[UIDevice currentDevice] userInterfaceIdiom];
+}
+
+static inline BOOL UIDeviceOrientationIsFlat(UIDeviceOrientation orientation)
+{
+	return orientation == UIDeviceOrientationFaceUp || orientation == UIDeviceOrientationFaceDown;
+}
+
+static inline BOOL UIDeviceOrientationIsValidInterfaceOrientation(UIDeviceOrientation orientation)
+{
+	return orientation >= UIDeviceOrientationPortrait && orientation <= UIDeviceOrientationLandscapeRight;
+}
 
 NS_ASSUME_NONNULL_END
 

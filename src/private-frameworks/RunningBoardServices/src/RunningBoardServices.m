@@ -25,6 +25,29 @@ NSString *const RBSAssertionErrorDomain = @"RBSAssertionErrorDomain";
 @end
 
 @implementation RBSAcquisitionCompletionAttribute
+@synthesize policy = _policy;
+
++ (instancetype)attributeWithCompletionPolicy:(NSUInteger)policy
+{
+	RBSAcquisitionCompletionAttribute *attribute = [[[self alloc] init] autorelease];
+	attribute->_policy = policy == 1; // macOS turns every other value into 0
+	return attribute;
+}
+
+- (BOOL)isEqual:(id)object
+{
+	return [object isKindOfClass:[RBSAcquisitionCompletionAttribute class]] && [object policy] == _policy;
+}
+
+- (NSUInteger)hash
+{
+	return _policy;
+}
+
+- (NSString *)description
+{
+	return [NSString stringWithFormat:@"<%@: complete after %@>", [self class], _policy == 1 ? @"applying" : @"validating"];
+}
 @end
 
 @implementation RBSDomainAttribute

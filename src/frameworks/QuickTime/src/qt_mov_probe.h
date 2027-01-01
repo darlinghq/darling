@@ -59,6 +59,8 @@ struct qt_mov_track_info {
     uint64_t media_duration;   /* mdhd duration, media time units, when has_media */
     int edit_list;             /* QT_MOV_EDITS_* */
     uint32_t edit_count;       /* entries, when edit_list is QT_MOV_EDITS_PRESENT */
+    int16_t volume;            /* tkhd volume, 8.8 fixed point, when has_volume */
+    int has_volume;
 };
 
 /* Edit list of a track (trak/edts/elst). */
@@ -92,11 +94,16 @@ int qt_mov_track_edits(const void *data, size_t length, size_t index,
                        size_t *count);
 
 /* One sample of a track: where its bytes are and when it starts, in media
- * time units. */
+ * time units. composition_offset is added to time to get the presentation
+ * time (ctts, 0 without one). It may be negative, so presentation time needs
+ * signed arithmetic. sync is 0 or 1 (stss; every sample is sync without
+ * one). */
 struct qt_mov_sample {
     uint64_t offset;
-    uint32_t size;
     uint64_t time;
+    int64_t composition_offset;
+    uint32_t size;
+    uint8_t sync;
 };
 
 struct qt_mov_samples {
@@ -127,12 +134,13 @@ enum qt_mov_pcm_status {
 };
 
 struct qt_mov_pcm_info {
-    uint32_t format;          /* 'raw ' (unsigned 8-bit), 'twos' or 'sowt' */
-    uint32_t sample_rate;     /* Hz, integer part of the 16.16 description rate */
+    uint32_t format;          /* 'raw ' (unsigned 8-bit), 'twos' or 'sowt' (signed) */
+    uint32_t sample_rate;     /* Hz: the media time scale, the integer part of rate or rate rounded */
     uint16_t channels;        /* 1 or 2, interleaved */
-    uint16_t bits_per_sample; /* 8 or 16 */
+    uint16_t bits_per_sample; /* 8 or 16; 'raw ' is 8 */
     uint32_t frame_count;     /* media samples, one sample frame each */
     size_t byte_count;        /* bytes copied to the destination */
+    uint32_t rate;            /* the description's 16.16 sample rate */
 };
 
 __attribute__((visibility("hidden")))

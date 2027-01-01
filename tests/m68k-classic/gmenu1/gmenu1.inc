@@ -17,6 +17,7 @@
 	.set _InitCursor, 0xA850
 	.set _NewWindow, 0xA913
 	.set _GetResource, 0xA9A0
+	.set _GetNamedResource, 0xA9A1
 	.set _GetMenu, 0xA9BF
 	.set _ResError, 0xA9AF
 
@@ -32,12 +33,13 @@
 	.set ABOVE_A5, JT_OFFSET + JT_LENGTH
 | The result record, written big-endian to the file GMENU1.result.
 	.set R_MAGIC, 0			| 'GMN1'
-	.set R_ERR_MISSING, 4		| word: ResError after GetResource of a resource that does not exist (resNotFound, -192)
+	.set R_ERR_MISSING, 4		| word: ResError after GetResource of a resource of a type no file has (0), with -192 left before
 	.set R_MENU, 6			| long: the MenuHandle GetMenu(1000) gave
 	.set R_ERR_AFTER, 10		| word: ResError after that successful GetMenu (0)
 	.set R_NOMENU, 12		| long: GetMenu(1234) gave, for a menu that does not exist (NIL)
-	.set R_ERR_NOMENU, 16		| word: ResError after it (-192)
+	.set R_ERR_NOMENU, 16		| word: ResError after it (-192: the program has MENU resources, not this one)
 	.set R_ERR_RES, 18		| word: ResError after a successful GetResource, with -192 left by the call before (0)
+	.set R_ERR_NAMED, 20		| word: ResError after GetNamedResource of a name that does not exist (resNotFound, -192)
 	.set RECORD_SIZE, 32
 	.set RECORD_MAGIC, 0x474D4E31
 	.set PB_SIZE, 128

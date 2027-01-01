@@ -8,6 +8,8 @@
 #
 #   run.sh <scratch directory> [model]     model is DARLING_M68K_MODEL: 68000, 68010, 68020, 68030 (default), 68040
 #   M68K_TC_PREFIX  the m68k-elf binutils (default $HOME/opt/m68k-toolchain)
+#   CDEF_ID         the ID of the application's 'CDEF' (default 128); with 8 the application's definition must come before the System's
+#                   tab control (procID 128)
 # Prints PASS (exit 0) or FAIL.
 set -e
 HERE=$(dirname "$(realpath "$0")")

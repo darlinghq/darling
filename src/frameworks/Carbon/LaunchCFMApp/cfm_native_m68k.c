@@ -5,8 +5,14 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "cfm_mixedmode.h"
 #include "cfm_mm68k.h"
+#include "cfm_records.h"
+#include "classic_menus.h"
+#include "classic_callable.h"
+#include "classic_be.h"
 #include "classic_controls.h"
+#include "classic_lists.h"
 #include "classic_windows.h"
 #include "classic_files.h"
 #include "classic_glue.h"
@@ -20,6 +26,8 @@ _Static_assert(CFM_NATIVE_TRAP_STUBS_AT + CLASSIC_TB_STUB_AREA_BYTES + 2 <= CFM_
 
 static struct cfm_mm68k mm;
 static struct cfm_mm68k_ops ops;
+static struct cfm_native *attached;  /* the environment cfm_native_attach_m68k was given */
+static int own_engine;               /* it made ops: there is a 68K engine of the launcher's own */
 static struct classic_glue_env definitions_env;
 static char model_message[200];
 
@@ -74,6 +82,8 @@ void (*classic_glue_import(const char *name))(void)
 
 	if (found == NULL && import_host != NULL && strncmp(name, "PM", 2) == 0)
 		found = cfm_native_find_in_printing((void *)(uintptr_t)import_host, name);
+	if (found == NULL && import_host != NULL)
+		found = cfm_native_find_in_quicktime((void *)(uintptr_t)import_host, name);
 
 	if (found != NULL)
 		return found;
@@ -91,9 +101,71 @@ void *classic_glue_import_data(const char *name)
 static const char *call_back_68k(void *ctx, uint32_t proc, uint32_t proc_info, const uint32_t *args, const struct classic_cb_buf *bufs,
 	unsigned nbufs, uint32_t *result)
 {
-	(void)bufs;  /* 32-bit addressing: the native routine's blocks are reachable as they are */
-	(void)nbufs;
-	return cfm_mm68k_call_code(ctx, proc, proc_info, args, result);
+	struct cfm_procinfo info;
+	uint32_t words[CFM_MM_MAX_PARAMS] = { 0 };
+	unsigned i;
+
+	/* With 32-bit addressing the native routine's blocks are reachable as they are, so no copy is made: the argument of each block is its own
+	   address, which the caller leaves for call68k to fill in (classic_glue.h) */
+	if (nbufs == 0)
+		return cfm_mm68k_call_code(ctx, proc, proc_info, args, result);
+	if (cfm_procinfo_decode(proc_info, &info) != CFM_MM_OK)
+		return "the procedure information of the routine is not one that is served";
+	for (i = 0; i < info.count && i < CFM_MM_MAX_PARAMS; i++)
+		words[i] = args[i];
+	for (i = 0; i < nbufs; i++) {
+		if (bufs[i].arg >= CFM_MM_MAX_PARAMS)
+			return "a block is passed in a parameter that the procedure information does not have";
+		words[bufs[i].arg] = (uint32_t)(uintptr_t)bufs[i].host;
+	}
+	return cfm_mm68k_call_code(ctx, proc, proc_info, words, result);
+}
+
+/* The stubs of the System's 'LDEF' 0, 'CDEF' 0 and 'MDEF' 0 (ClassicSystem.rsrc, Lists.r, Controls.r and Windows.r), for the 68K definitions of a PowerPC
+   application that call them: _Pack0 with a selector that is not one of the package's, then the return address of the caller of the
+   definition and the definition's parameters in Pascal order (classic_run.c, serve_standard_ldef, serve_standard_cdef and serve_standard_mdef). A guest address
+   is a host address in this process. 1 when the selector on the stack is one of the three. */
+static int serve_standard_definition(uint32_t args_at)
+{
+	const uint8_t *sp = (const uint8_t *)(uintptr_t)args_at;
+
+	switch (classic_get16(sp)) {
+	case 0x7FFF:  /* message, selected, the cell's rectangle, the cell, dataOffset, dataLen, the list */
+		classic_standard_ldef((int16_t)classic_get16(sp + 24), sp[22], (void *)(uintptr_t)classic_get32(sp + 18), classic_get32(sp + 14),
+			(int16_t)classic_get16(sp + 12), (int16_t)classic_get16(sp + 10), (void *)(uintptr_t)classic_get32(sp + 6));
+		return 1;
+	case 0x7FFE:  /* the parameter, the message, the control, the variation code, then the result */
+		classic_put32((uint8_t *)(uintptr_t)args_at + 18,
+			(uint32_t)classic_standard_cdef((int16_t)classic_get16(sp + 16), (void *)(uintptr_t)classic_get32(sp + 12),
+				(int16_t)classic_get16(sp + 10), (void *)(uintptr_t)classic_get32(sp + 6)));
+		return 1;
+	case 0x7FFD:  /* message, the menu, the rectangle, the point, which item */
+		classic_standard_mdef((int16_t)classic_get16(sp + 22), (void *)(uintptr_t)classic_get32(sp + 18),
+			(void *)(uintptr_t)classic_get32(sp + 14), (int16_t)classic_get16(sp + 10), (int16_t)classic_get16(sp + 12),
+			(void *)(uintptr_t)classic_get32(sp + 6));
+		return 1;
+	default:
+		return 0;
+	}
+}
+
+/* ResLoad of the process, for the low memory of the 68K side (cfm_mm68k.h) */
+static uint8_t process_res_load(void)
+{
+	static uint8_t (*get)(void);
+
+	if (get == NULL)
+		get = (uint8_t (*)(void))classic_glue_import("LMGetResLoad");
+	return get();
+}
+
+static void process_set_res_load(uint8_t load)
+{
+	static void (*set)(uint8_t);
+
+	if (set == NULL)
+		set = (void (*)(uint8_t))classic_glue_import("SetResLoad");
+	set(load);
 }
 
 /* A trap that the generated glue serves is served by the Darling function the glue calls; the glue of a trap that the classic layer serves
@@ -104,13 +176,19 @@ static int serve_trap(void *ctx, uint16_t word, uint32_t d[8], uint32_t a[8], ui
 	const struct classic_trapcall_env env = { .ctx = ctx, .guest = trap_guest, .call = trap_named, .call_struct = trap_named_struct };
 	/* a guest address is a host address in this process */
 	const struct classic_glue_env genv = { .base = NULL, .lowmem = cfm_mm68k_lowmem(&mm), .call68k = call_back_68k, .call_ctx = &mm };
-	const struct classic_glue *g = classic_glue_find(word);
+	const struct classic_glue *g;
 
+	if (word == 0xA9E7u && serve_standard_definition(args_at)) {
+		*popped = 2;
+		return 1;
+	}
+	g = classic_glue_find(word);
 	if (g == NULL)
 		g = classic_glue_find_selector(&genv, word, d[0], args_at, 0);
 	if (g != NULL && !g->own) {
-
+		cfm_records_trap_before();
 		classic_glue_serve(g, &genv, d, a, args_at, popped);
+		cfm_records_trap_after();
 		return 1;
 	}
 	return classic_trapcall(&env, word, d, a, args_at, popped, why, cap);
@@ -136,6 +214,7 @@ const char *cfm_native_attach_m68k(struct cfm_native *n)
 	uint32_t model = M68K_MODEL_68030;
 
 	import_host = n->env.host;
+	attached = n;
 	/* A 68000 or 68010 is a model for a classic 68k application, which the launcher runs on its own engine (Classic/classic_run.c); the
 	   68K routines of a PowerPC application need a 68020 or later (cfm_m68k.h), so such a model leaves Mixed Mode without a 68K side:
 	   a PowerPC program that calls 68K code is then told so by the bridge, and a classic application is not refused here. */
@@ -160,15 +239,29 @@ const char *cfm_native_attach_m68k(struct cfm_native *n)
 	c.tb = n->env.classic;
 	c.trap = serve_trap;
 	c.trap_ctx = n;
+	c.res_load = process_res_load;
+	c.set_res_load = process_set_res_load;
 	if (!cfm_mm68k_init(&mm, &c))
 		return "no memory for the 68K side of Mixed Mode (the host cannot flush code, or has no guest memory accessor)";
 	cfm_mm68k_ops(&mm, &ops);
 	n->env.m68k = &ops;
-	/* the 68K code resources of the program that the Toolbox calls (control and window definition functions) run on this engine, nested in the
-	   Toolbox call that reaches them (a guest address is a host address in this process) */
+	own_engine = 1;
+	/* the 68K code resources of the program that the Toolbox calls (control, window and list definition functions) run on this engine, nested in
+	   the Toolbox call that reaches them (a guest address is a host address in this process) */
 	definitions_env = (struct classic_glue_env){ .base = NULL, .lowmem = cfm_mm68k_lowmem(&mm), .call68k = call_back_68k, .call_ctx = &mm };
 	classic_controls_bind(&definitions_env);
 	classic_windows_bind(&definitions_env, NULL);
+	classic_lists_bind(&definitions_env);
+	classic_menus_bind_cfm(&definitions_env);
 	classic_files_publish_tables(&definitions_env);
+	/* 68K routines that Darling calls back pass this gate (classic_cb_invoke), on the program's threads and on Darling's (the Sound Manager's).
+	   It stays open: this engine lasts as long as the process. A classic application's engine opens it again for its own run. */
+	classic_callable_begin(&definitions_env);
 	return NULL;
+}
+
+void cfm_native_route_m68k(const struct cfm_mm68k_ops *to)
+{
+	if (attached != NULL)
+		attached->env.m68k = to != NULL ? to : own_engine ? &ops : NULL;
 }

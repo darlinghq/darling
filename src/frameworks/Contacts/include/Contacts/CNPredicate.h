@@ -17,8 +17,18 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#ifndef CONTACTS_CNPREDICATE_H
+#define CONTACTS_CNPREDICATE_H
 
-@interface CNPredicate : NSObject
+#import <Foundation/Foundation.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+// The predicates that the class methods of CNContact, CNGroup and CNContainer make. Only a contact store can evaluate them.
+@interface CNPredicate : NSPredicate
 
 @end
+
+NS_ASSUME_NONNULL_END
+
+#endif

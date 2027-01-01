@@ -3,6 +3,8 @@
 | 'CODE' 1 of the own-port fixture: a pure 68k application that opens a GrafPort in its own storage (OpenPort), gives it text and rectangle
 | procedures of its own (grafProcs), makes a TextEdit record while that port is current, makes its window current again and inserts text:
 | TextEdit draws into the record's inPort through the port's procedures, which find the port in thePort and the pen in the port's record.
+| Then the port's grafProcs field gets a value that is not the address of readable memory, as when the record of a port that was never
+| closed is memory the program uses for something else, and the program makes more traps.
 | Writes the result record to the file "PORTPROCS1.result" and calls _ExitToShell.
 	.include "portprocs1.inc"
 	.text
@@ -95,6 +97,16 @@ main:
 	.word _TEDispose
 	move.l G_WIN(a5),-(sp)
 	.word _SetPort
+	| the port is not current and not closed; its record now holds something else where grafProcs was
+	move.l #STRAY,G_PORT + GRAFPROCS(a5)
+	move.l G_WIN(a5),-(sp)
+	.word _SetPort
+	pea terect(pc)
+	.word _EraseRect
+	pea terect(pc)
+	.word _FrameRect
+	move.w #1,G_RECORD + R_STRAY(a5)
+	clr.l G_PORT + GRAFPROCS(a5)
 	pea G_PORT(a5)
 	.word _ClosePort
 	move.l G_WIN(a5),-(sp)

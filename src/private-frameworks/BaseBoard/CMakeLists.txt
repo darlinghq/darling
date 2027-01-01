@@ -27,6 +27,7 @@ add_framework(BaseBoard
 		src/BSAction.m
 		src/BSAuditToken.m
 		src/BSObjCProtocol.m
+		src/BSProcessHandle.m
 		src/BSSettings.m
 
 	DEPENDENCIES

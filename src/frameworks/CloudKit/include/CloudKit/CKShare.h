@@ -28,6 +28,9 @@ extern NSString * const CKShareTitleKey NS_REFINED_FOR_SWIFT;
 extern NSString * const CKShareThumbnailImageDataKey NS_REFINED_FOR_SWIFT;
 extern NSString * const CKShareTypeKey NS_REFINED_FOR_SWIFT;
 
+// Record name of a share that covers a whole zone.
+extern NSString * const CKRecordNameZoneWideShare;
+
 // A record that controls who can see a record hierarchy or a whole zone.
 @interface CKShare : CKRecord <NSSecureCoding, NSCopying> {
 @private

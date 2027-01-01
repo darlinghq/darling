@@ -28,6 +28,17 @@ struct load_results;
 struct emu_ppc_cpu;
 struct emu_hl_guest_call;
 
+// The processor a PowerPC guest runs on: a G3 (750), or a G4 (7400), which has AltiVec
+enum emu_ppc_model {
+	EMU_PPC_MODEL_G3 = 3,
+	EMU_PPC_MODEL_G4 = 4,
+};
+
+// The processor of this process: DARLING_PPC_CPU (G3 or G4), or the default, a G4 on x86-64 hosts and a G3 on others
+enum emu_ppc_model emu_ppc_model(void);
+// "no backend library NAME" if the backend is in none of the places it is looked for, else NULL
+const char* emu_ppc_missing_backend(void);
+
 // PowerPC guests (lr->emulated_ppc): 32-bit PowerPC Mach-O images run by the PowerPC CPU backend
 // (emu_ppc_backend.h) in this 64-bit mldr, in the guest memory of the 32-bit guests (emu_guest_alloc32.h).
 //
@@ -36,9 +47,15 @@ struct emu_hl_guest_call;
 // "sc 1" (an sc whose LEV field is 1): r0 holds the number and r3 to r8 the arguments (ebx, ecx, edx, esi, edi,
 // ebp), and r3 gets the result. A plain sc, a Darwin system call made by the program itself, is not supported.
 
-// Maps the commpage of a 32-bit PowerPC process at 0xffff8000, where Mac OS X has it, and returns its address (the
-// top of the guest's main stack). Exits the process if it cannot be mapped.
+// Maps the commpage of a 32-bit PowerPC process at 0xffff8000, where Mac OS X has it, and returns its address.
+// Exits the process if it cannot be mapped.
 uint32_t emu_ppc_commpage_setup(void);
+// Top of the main thread's stack for a 32-bit PowerPC process: leaves [0xfffe0000, 0xffff8000) unmapped below the
+// commpage so libobjc can place the -fobjc-direct-dispatch trampoline at 0xfffeff00 on 4/8/16 KiB hosts.
+#define PPC_MAIN_STACK_TOP 0xfffe0000U
+// The time base that mftb reads runs at 25 MHz on CLOCK_MONOTONIC: a tick is 40 ns, which the commpage tells the
+// guest (_COMM_PAGE_TIMEBASE_NS), so that mach_absolute_time() can be the time base itself (mach_timebase_info 40/1).
+#define TIME_BASE_NS_PER_TICK 40
 
 // Whether a PowerPC guest can run on a host with this page size: a power of two from 4096 to 16384.
 int emu_ppc_host_page_size_ok(long host_page_size);

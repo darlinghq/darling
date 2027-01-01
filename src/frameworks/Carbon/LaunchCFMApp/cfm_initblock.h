@@ -35,6 +35,7 @@ _Static_assert(offsetof(struct cfm_init_block, lib_name) == 28, "lib_name is at 
 enum {
 	CFM_INIT_BLOCK_SIZE = sizeof(struct cfm_init_block),
 	CFM_INIT_NAME_MAX = 255,  /* a Pascal string holds 255 bytes */
+	CFM_FSSPEC_SIZE = 70,     /* Files.h: vRefNum, parID and a Str63 */
 	/* what cfm_init_block_fill writes: the block and, right after it, the length byte and the bytes of the name */
 	CFM_INIT_BLOCK_AREA = CFM_INIT_BLOCK_SIZE + 1 + CFM_INIT_NAME_MAX,
 };
@@ -43,5 +44,8 @@ enum {
    the Pascal string of name (cut at CFM_INIT_NAME_MAX bytes) after it, into the CFM_INIT_BLOCK_AREA bytes at b, which
    is at the guest address at. The minimal block of GUESS L1: the fragment is in memory, not in place, with the ids 1. */
 void cfm_init_block_fill(uint8_t *b, uint32_t at, uint32_t container, uint32_t container_length, const char *name);
+
+/* Replace the memory locator of a filled block. file_spec is the address of an FSSpec in guest memory. */
+void cfm_init_block_disk(uint8_t *b, uint32_t file_spec, uint32_t offset, uint32_t length);
 
 #endif

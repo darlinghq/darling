@@ -3,714 +3,1670 @@
 
 #include "../../emu_hostlib.h"
 
+static const char strings[] =
+	"\0"
+	"char *(const char *)\0"
+	"char *\0"
+	"char\0"
+	"const char *\0"
+	"const char\0"
+	"unsigned long (const struct pa_sample_spec *)\0"
+	"unsigned long\0"
+	"const struct pa_sample_spec *\0"
+	"const struct pa_sample_spec\0"
+	"enum pa_sample_format\0"
+	"unsigned int\0"
+	"unsigned char\0"
+	"char *(char *, unsigned long, unsigned int)\0"
+	"unsigned long (unsigned long, const struct pa_sample_spec *)\0"
+	"int (const struct pa_channel_map *)\0"
+	"int\0"
+	"const struct pa_channel_map *\0"
+	"const struct pa_channel_map\0"
+	"enum pa_channel_position[32]\0"
+	"enum pa_channel_position\0"
+	"int (const struct pa_channel_map *, const struct pa_sample_spec *)\0"
+	"int (const struct pa_channel_map *, const struct pa_channel_map *)\0"
+	"int (const struct pa_channel_map *, enum pa_channel_position)\0"
+	"struct pa_channel_map *(struct pa_channel_map *)\0"
+	"struct pa_channel_map *\0"
+	"struct pa_channel_map *(struct pa_channel_map *, unsigned int, enum pa_channel_map_def)\0"
+	"enum pa_channel_map_def\0"
+	"unsigned long (const struct pa_channel_map *)\0"
+	"struct pa_channel_map *(struct pa_channel_map *, const char *)\0"
+	"char *(char *, unsigned long, const struct pa_channel_map *)\0"
+	"const char *(const struct pa_channel_map *)\0"
+	"enum pa_channel_position (const char *)\0"
+	"const char *(enum pa_channel_position)\0"
+	"int (unsigned char)\0"
+	"struct pa_operation *(struct pa_context *, const char *, enum pa_autoload_type, const char *, const char *, void (*)(struct pa_context *, unsigned int, void *), void *)\0"
+	"struct pa_operation *\0"
+	"struct pa_operation\0"
+	"struct pa_context *\0"
+	"struct pa_context\0"
+	"enum pa_autoload_type\0"
+	"void (*)(struct pa_context *, unsigned int, void *)\0"
+	"void (struct pa_context *, unsigned int, void *)\0"
+	"void\0"
+	"void *\0"
+	"int (struct pa_context *, const char *, enum pa_context_flags, const struct pa_spawn_api *)\0"
+	"enum pa_context_flags\0"
+	"const struct pa_spawn_api *\0"
+	"const struct pa_spawn_api\0"
+	"void (*)(void)\0"
+	"void (void)\0"
+	"void (struct pa_context *)\0"
+	"struct pa_operation *(struct pa_context *, void (*)(struct pa_context *, void *), void *)\0"
+	"void (*)(struct pa_context *, void *)\0"
+	"void (struct pa_context *, void *)\0"
+	"int (const struct pa_context *)\0"
+	"const struct pa_context *\0"
+	"struct pa_operation *(struct pa_context *, void (*)(struct pa_context *, int, void *), void *)\0"
+	"void (*)(struct pa_context *, int, void *)\0"
+	"void (struct pa_context *, int, void *)\0"
+	"struct pa_operation *(struct pa_context *, unsigned int, void (*)(struct pa_context *, const struct pa_autoload_info *, int, void *), void *)\0"
+	"void (*)(struct pa_context *, const struct pa_autoload_info *, int, void *)\0"
+	"void (struct pa_context *, const struct pa_autoload_info *, int, void *)\0"
+	"const struct pa_autoload_info *\0"
+	"const struct pa_autoload_info\0"
+	"struct pa_operation *(struct pa_context *, const char *, enum pa_autoload_type, void (*)(struct pa_context *, const struct pa_autoload_info *, int, void *), void *)\0"
+	"struct pa_operation *(struct pa_context *, void (*)(struct pa_context *, const struct pa_autoload_info *, int, void *), void *)\0"
+	"struct pa_operation *(struct pa_context *, unsigned int, void (*)(struct pa_context *, const struct pa_card_info *, int, void *), void *)\0"
+	"void (*)(struct pa_context *, const struct pa_card_info *, int, void *)\0"
+	"void (struct pa_context *, const struct pa_card_info *, int, void *)\0"
+	"const struct pa_card_info *\0"
+	"const struct pa_card_info\0"
+	"struct pa_card_profile_info *\0"
+	"struct pa_card_profile_info\0"
+	"struct pa_proplist *\0"
+	"struct pa_proplist\0"
+	"struct pa_card_port_info **\0"
+	"struct pa_card_port_info *\0"
+	"struct pa_card_port_info\0"
+	"struct pa_card_profile_info **\0"
+	"long\0"
+	"struct pa_card_profile_info2 **\0"
+	"struct pa_card_profile_info2 *\0"
+	"struct pa_card_profile_info2\0"
+	"struct pa_operation *(struct pa_context *, const char *, void (*)(struct pa_context *, const struct pa_card_info *, int, void *), void *)\0"
+	"struct pa_operation *(struct pa_context *, void (*)(struct pa_context *, const struct pa_card_info *, int, void *), void *)\0"
+	"struct pa_operation *(struct pa_context *, unsigned int, void (*)(struct pa_context *, const struct pa_client_info *, int, void *), void *)\0"
+	"void (*)(struct pa_context *, const struct pa_client_info *, int, void *)\0"
+	"void (struct pa_context *, const struct pa_client_info *, int, void *)\0"
+	"const struct pa_client_info *\0"
+	"const struct pa_client_info\0"
+	"struct pa_operation *(struct pa_context *, void (*)(struct pa_context *, const struct pa_client_info *, int, void *), void *)\0"
+	"unsigned int (const struct pa_context *)\0"
+	"struct pa_operation *(struct pa_context *, unsigned int, void (*)(struct pa_context *, const struct pa_module_info *, int, void *), void *)\0"
+	"void (*)(struct pa_context *, const struct pa_module_info *, int, void *)\0"
+	"void (struct pa_context *, const struct pa_module_info *, int, void *)\0"
+	"const struct pa_module_info *\0"
+	"const struct pa_module_info\0"
+	"struct pa_operation *(struct pa_context *, void (*)(struct pa_context *, const struct pa_module_info *, int, void *), void *)\0"
+	"struct pa_operation *(struct pa_context *, unsigned int, void (*)(struct pa_context *, const struct pa_sample_info *, int, void *), void *)\0"
+	"void (*)(struct pa_context *, const struct pa_sample_info *, int, void *)\0"
+	"void (struct pa_context *, const struct pa_sample_info *, int, void *)\0"
+	"const struct pa_sample_info *\0"
+	"const struct pa_sample_info\0"
+	"struct pa_cvolume\0"
+	"unsigned int[32]\0"
+	"struct pa_operation *(struct pa_context *, const char *, void (*)(struct pa_context *, const struct pa_sample_info *, int, void *), void *)\0"
+	"struct pa_operation *(struct pa_context *, void (*)(struct pa_context *, const struct pa_sample_info *, int, void *), void *)\0"
+	"const char *(const struct pa_context *)\0"
+	"struct pa_operation *(struct pa_context *, void (*)(struct pa_context *, const struct pa_server_info *, void *), void *)\0"
+	"void (*)(struct pa_context *, const struct pa_server_info *, void *)\0"
+	"void (struct pa_context *, const struct pa_server_info *, void *)\0"
+	"const struct pa_server_info *\0"
+	"const struct pa_server_info\0"
+	"struct pa_operation *(struct pa_context *, unsigned int, void (*)(struct pa_context *, const struct pa_sink_info *, int, void *), void *)\0"
+	"void (*)(struct pa_context *, const struct pa_sink_info *, int, void *)\0"
+	"void (struct pa_context *, const struct pa_sink_info *, int, void *)\0"
+	"const struct pa_sink_info *\0"
+	"const struct pa_sink_info\0"
+	"enum pa_sink_flags\0"
+	"enum pa_sink_state\0"
+	"struct pa_sink_port_info **\0"
+	"struct pa_sink_port_info *\0"
+	"struct pa_sink_port_info\0"
+	"struct pa_format_info **\0"
+	"struct pa_format_info *\0"
+	"struct pa_format_info\0"
+	"enum pa_encoding\0"
+	"struct pa_operation *(struct pa_context *, const char *, void (*)(struct pa_context *, const struct pa_sink_info *, int, void *), void *)\0"
+	"struct pa_operation *(struct pa_context *, void (*)(struct pa_context *, const struct pa_sink_info *, int, void *), void *)\0"
+	"struct pa_operation *(struct pa_context *, unsigned int, void (*)(struct pa_context *, const struct pa_sink_input_info *, int, void *), void *)\0"
+	"void (*)(struct pa_context *, const struct pa_sink_input_info *, int, void *)\0"
+	"void (struct pa_context *, const struct pa_sink_input_info *, int, void *)\0"
+	"const struct pa_sink_input_info *\0"
+	"const struct pa_sink_input_info\0"
+	"struct pa_operation *(struct pa_context *, void (*)(struct pa_context *, const struct pa_sink_input_info *, int, void *), void *)\0"
+	"struct pa_operation *(struct pa_context *, unsigned int, void (*)(struct pa_context *, const struct pa_source_info *, int, void *), void *)\0"
+	"void (*)(struct pa_context *, const struct pa_source_info *, int, void *)\0"
+	"void (struct pa_context *, const struct pa_source_info *, int, void *)\0"
+	"const struct pa_source_info *\0"
+	"const struct pa_source_info\0"
+	"enum pa_source_flags\0"
+	"enum pa_source_state\0"
+	"struct pa_source_port_info **\0"
+	"struct pa_source_port_info *\0"
+	"struct pa_source_port_info\0"
+	"struct pa_operation *(struct pa_context *, const char *, void (*)(struct pa_context *, const struct pa_source_info *, int, void *), void *)\0"
+	"struct pa_operation *(struct pa_context *, void (*)(struct pa_context *, const struct pa_source_info *, int, void *), void *)\0"
+	"struct pa_operation *(struct pa_context *, unsigned int, void (*)(struct pa_context *, const struct pa_source_output_info *, int, void *), void *)\0"
+	"void (*)(struct pa_context *, const struct pa_source_output_info *, int, void *)\0"
+	"void (struct pa_context *, const struct pa_source_output_info *, int, void *)\0"
+	"const struct pa_source_output_info *\0"
+	"const struct pa_source_output_info\0"
+	"struct pa_operation *(struct pa_context *, void (*)(struct pa_context *, const struct pa_source_output_info *, int, void *), void *)\0"
+	"enum pa_context_state (const struct pa_context *)\0"
+	"enum pa_context_state\0"
+	"unsigned long (const struct pa_context *, const struct pa_sample_spec *)\0"
+	"struct pa_operation *(struct pa_context *, unsigned int, void (*)(struct pa_context *, int, void *), void *)\0"
+	"int (struct pa_context *, const char *)\0"
+	"struct pa_operation *(struct pa_context *, const char *, const char *, void (*)(struct pa_context *, unsigned int, void *), void *)\0"
+	"struct pa_operation *(struct pa_context *, unsigned int, unsigned int, void (*)(struct pa_context *, int, void *), void *)\0"
+	"struct pa_operation *(struct pa_context *, unsigned int, const char *, void (*)(struct pa_context *, int, void *), void *)\0"
+	"struct pa_context *(struct pa_mainloop_api *, const char *)\0"
+	"struct pa_mainloop_api *\0"
+	"struct pa_mainloop_api\0"
+	"struct pa_io_event *(*)(struct pa_mainloop_api *, int, enum pa_io_event_flags, void (*)(struct pa_mainloop_api *, struct pa_io_event *, int, enum pa_io_event_flags, void *), void *)\0"
+	"struct pa_io_event *(struct pa_mainloop_api *, int, enum pa_io_event_flags, void (*)(struct pa_mainloop_api *, struct pa_io_event *, int, enum pa_io_event_flags, void *), void *)\0"
+	"struct pa_io_event *\0"
+	"struct pa_io_event\0"
+	"enum pa_io_event_flags\0"
+	"void (*)(struct pa_mainloop_api *, struct pa_io_event *, int, enum pa_io_event_flags, void *)\0"
+	"void (struct pa_mainloop_api *, struct pa_io_event *, int, enum pa_io_event_flags, void *)\0"
+	"void (*)(struct pa_io_event *, enum pa_io_event_flags)\0"
+	"void (struct pa_io_event *, enum pa_io_event_flags)\0"
+	"void (*)(struct pa_io_event *)\0"
+	"void (struct pa_io_event *)\0"
+	"void (*)(struct pa_io_event *, void (*)(struct pa_mainloop_api *, struct pa_io_event *, void *))\0"
+	"void (struct pa_io_event *, void (*)(struct pa_mainloop_api *, struct pa_io_event *, void *))\0"
+	"void (*)(struct pa_mainloop_api *, struct pa_io_event *, void *)\0"
+	"void (struct pa_mainloop_api *, struct pa_io_event *, void *)\0"
+	"struct pa_time_event *(*)(struct pa_mainloop_api *, const struct timeval *, void (*)(struct pa_mainloop_api *, struct pa_time_event *, const struct timeval *, void *), void *)\0"
+	"struct pa_time_event *(struct pa_mainloop_api *, const struct timeval *, void (*)(struct pa_mainloop_api *, struct pa_time_event *, const struct timeval *, void *), void *)\0"
+	"struct pa_time_event *\0"
+	"struct pa_time_event\0"
+	"const struct timeval *\0"
+	"const struct timeval\0"
+	"void (*)(struct pa_mainloop_api *, struct pa_time_event *, const struct timeval *, void *)\0"
+	"void (struct pa_mainloop_api *, struct pa_time_event *, const struct timeval *, void *)\0"
+	"void (*)(struct pa_time_event *, const struct timeval *)\0"
+	"void (struct pa_time_event *, const struct timeval *)\0"
+	"void (*)(struct pa_time_event *)\0"
+	"void (struct pa_time_event *)\0"
+	"void (*)(struct pa_time_event *, void (*)(struct pa_mainloop_api *, struct pa_time_event *, void *))\0"
+	"void (struct pa_time_event *, void (*)(struct pa_mainloop_api *, struct pa_time_event *, void *))\0"
+	"void (*)(struct pa_mainloop_api *, struct pa_time_event *, void *)\0"
+	"void (struct pa_mainloop_api *, struct pa_time_event *, void *)\0"
+	"struct pa_defer_event *(*)(struct pa_mainloop_api *, void (*)(struct pa_mainloop_api *, struct pa_defer_event *, void *), void *)\0"
+	"struct pa_defer_event *(struct pa_mainloop_api *, void (*)(struct pa_mainloop_api *, struct pa_defer_event *, void *), void *)\0"
+	"struct pa_defer_event *\0"
+	"struct pa_defer_event\0"
+	"void (*)(struct pa_mainloop_api *, struct pa_defer_event *, void *)\0"
+	"void (struct pa_mainloop_api *, struct pa_defer_event *, void *)\0"
+	"void (*)(struct pa_defer_event *, int)\0"
+	"void (struct pa_defer_event *, int)\0"
+	"void (*)(struct pa_defer_event *)\0"
+	"void (struct pa_defer_event *)\0"
+	"void (*)(struct pa_defer_event *, void (*)(struct pa_mainloop_api *, struct pa_defer_event *, void *))\0"
+	"void (struct pa_defer_event *, void (*)(struct pa_mainloop_api *, struct pa_defer_event *, void *))\0"
+	"void (*)(struct pa_mainloop_api *, int)\0"
+	"void (struct pa_mainloop_api *, int)\0"
+	"struct pa_context *(struct pa_mainloop_api *, const char *, const struct pa_proplist *)\0"
+	"const struct pa_proplist *\0"
+	"struct pa_operation *(struct pa_context *, const char *, const char *, unsigned int, void (*)(struct pa_context *, int, void *), void *)\0"
+	"struct pa_operation *(struct pa_context *, const char *, const char *, unsigned int, const struct pa_proplist *, void (*)(struct pa_context *, unsigned int, void *), void *)\0"
+	"struct pa_operation *(struct pa_context *, const char *const *, void (*)(struct pa_context *, int, void *), void *)\0"
+	"const char *const *\0"
+	"const char *const\0"
+	"struct pa_operation *(struct pa_context *, enum pa_update_mode, const struct pa_proplist *, void (*)(struct pa_context *, int, void *), void *)\0"
+	"enum pa_update_mode\0"
+	"struct pa_context *(struct pa_context *)\0"
+	"struct pa_operation *(struct pa_context *, const char *, enum pa_autoload_type, void (*)(struct pa_context *, int, void *), void *)\0"
+	"struct pa_operation *(struct pa_context *, const char *, void (*)(struct pa_context *, int, void *), void *)\0"
+	"struct pa_time_event *(const struct pa_context *, unsigned long, void (*)(struct pa_mainloop_api *, struct pa_time_event *, const struct timeval *, void *), void *)\0"
+	"void (const struct pa_context *, struct pa_time_event *, unsigned long)\0"
+	"struct pa_operation *(struct pa_context *, const char *, const char *, const char *, void (*)(struct pa_context *, int, char *, void *), void *)\0"
+	"void (*)(struct pa_context *, int, char *, void *)\0"
+	"void (struct pa_context *, int, char *, void *)\0"
+	"struct pa_operation *(struct pa_context *, const char *, const char *, void (*)(struct pa_context *, int, void *), void *)\0"
+	"void (struct pa_context *, void (*)(struct pa_context *, const char *, struct pa_proplist *, void *), void *)\0"
+	"void (*)(struct pa_context *, const char *, struct pa_proplist *, void *)\0"
+	"void (struct pa_context *, const char *, struct pa_proplist *, void *)\0"
+	"struct pa_operation *(struct pa_context *, const char *, const char *, long, void (*)(struct pa_context *, int, void *), void *)\0"
+	"struct pa_operation *(struct pa_context *, unsigned int, int, void (*)(struct pa_context *, int, void *), void *)\0"
+	"struct pa_operation *(struct pa_context *, unsigned int, const struct pa_cvolume *, void (*)(struct pa_context *, int, void *), void *)\0"
+	"const struct pa_cvolume *\0"
+	"struct pa_operation *(struct pa_context *, const char *, int, void (*)(struct pa_context *, int, void *), void *)\0"
+	"struct pa_operation *(struct pa_context *, const char *, const struct pa_cvolume *, void (*)(struct pa_context *, int, void *), void *)\0"
+	"void (struct pa_context *, void (*)(struct pa_context *, void *), void *)\0"
+	"void (struct pa_context *, void (*)(struct pa_context *, enum pa_subscription_event_type, unsigned int, void *), void *)\0"
+	"void (*)(struct pa_context *, enum pa_subscription_event_type, unsigned int, void *)\0"
+	"void (struct pa_context *, enum pa_subscription_event_type, unsigned int, void *)\0"
+	"enum pa_subscription_event_type\0"
+	"struct pa_operation *(struct pa_context *, void (*)(struct pa_context *, const struct pa_stat_info *, void *), void *)\0"
+	"void (*)(struct pa_context *, const struct pa_stat_info *, void *)\0"
+	"void (struct pa_context *, const struct pa_stat_info *, void *)\0"
+	"const struct pa_stat_info *\0"
+	"const struct pa_stat_info\0"
+	"struct pa_operation *(struct pa_context *, enum pa_subscription_mask, void (*)(struct pa_context *, int, void *), void *)\0"
+	"enum pa_subscription_mask\0"
+	"unsigned int (const struct pa_cvolume *)\0"
+	"unsigned int (const struct pa_cvolume *, const struct pa_channel_map *, unsigned long)\0"
+	"int (const struct pa_cvolume *, unsigned int)\0"
+	"int (const struct pa_cvolume *, const struct pa_sample_spec *)\0"
+	"int (const struct pa_cvolume *, const struct pa_channel_map *)\0"
+	"struct pa_cvolume *(struct pa_cvolume *, unsigned int)\0"
+	"struct pa_cvolume *\0"
+	"int (const struct pa_cvolume *, const struct pa_cvolume *)\0"
+	"float (const struct pa_cvolume *, const struct pa_channel_map *)\0"
+	"float\0"
+	"unsigned int (const struct pa_cvolume *, const struct pa_channel_map *, enum pa_channel_position)\0"
+	"struct pa_cvolume *(struct pa_cvolume *, unsigned int, unsigned int)\0"
+	"struct pa_cvolume *(struct pa_cvolume *)\0"
+	"struct pa_cvolume *(struct pa_cvolume *, const struct pa_cvolume *, const struct pa_cvolume *)\0"
+	"struct pa_cvolume *(struct pa_cvolume *, const struct pa_channel_map *, const struct pa_channel_map *)\0"
+	"struct pa_cvolume *(struct pa_cvolume *, unsigned int, const struct pa_channel_map *, unsigned long)\0"
+	"struct pa_cvolume *(struct pa_cvolume *, const struct pa_channel_map *, float)\0"
+	"struct pa_cvolume *(struct pa_cvolume *, const struct pa_channel_map *, enum pa_channel_position, unsigned int)\0"
+	"char *(char *, unsigned long, const struct pa_cvolume *)\0"
+	"char *(char *, unsigned long, const struct pa_cvolume *, const struct pa_channel_map *, int)\0"
+	"int (const struct pa_cvolume *)\0"
+	"const char *(enum pa_direction)\0"
+	"enum pa_direction\0"
+	"int (enum pa_direction)\0"
+	"enum pa_encoding (const char *)\0"
+	"const char *(enum pa_encoding)\0"
+	"struct pa_format_info *(const struct pa_format_info *)\0"
+	"const struct pa_format_info *\0"
+	"void (struct pa_format_info *)\0"
+	"void (char **, int)\0"
+	"char **\0"
+	"struct pa_format_info *(const struct pa_sample_spec *, const struct pa_channel_map *)\0"
+	"struct pa_format_info *(const char *)\0"
+	"int (const struct pa_format_info *, struct pa_channel_map *)\0"
+	"int (const struct pa_format_info *, unsigned char *)\0"
+	"unsigned char *\0"
+	"int (const struct pa_format_info *, const char *, int *)\0"
+	"int *\0"
+	"int (const struct pa_format_info *, const char *, int **, int *)\0"
+	"int **\0"
+	"int (const struct pa_format_info *, const char *, int *, int *)\0"
+	"int (const struct pa_format_info *, const char *, char **)\0"
+	"int (const struct pa_format_info *, const char *, char ***, int *)\0"
+	"char ***\0"
+	"enum pa_prop_type_t (const struct pa_format_info *, const char *)\0"
+	"enum pa_prop_type_t\0"
+	"int (const struct pa_format_info *, unsigned int *)\0"
+	"unsigned int *\0"
+	"int (const struct pa_format_info *, enum pa_sample_format *)\0"
+	"enum pa_sample_format *\0"
+	"int (const struct pa_format_info *, const struct pa_format_info *)\0"
+	"int (const struct pa_format_info *)\0"
+	"struct pa_format_info *(void)\0"
+	"void (struct pa_format_info *, const struct pa_channel_map *)\0"
+	"void (struct pa_format_info *, int)\0"
+	"void (struct pa_format_info *, const char *, int)\0"
+	"void (struct pa_format_info *, const char *, const int *, int)\0"
+	"const int *\0"
+	"const int\0"
+	"void (struct pa_format_info *, const char *, int, int)\0"
+	"void (struct pa_format_info *, const char *, const char *)\0"
+	"void (struct pa_format_info *, const char *, const char **, int)\0"
+	"const char **\0"
+	"void (struct pa_format_info *, enum pa_sample_format)\0"
+	"char *(char *, unsigned long, const struct pa_format_info *)\0"
+	"int (const struct pa_format_info *, struct pa_sample_spec *, struct pa_channel_map *)\0"
+	"struct pa_sample_spec *\0"
+	"char *(char *, unsigned long)\0"
+	"const char *(void)\0"
+	"struct timeval *(struct timeval *)\0"
+	"struct timeval *\0"
+	"void (struct pa_mainloop_api *, void (*)(struct pa_mainloop_api *, void *), void *)\0"
+	"void (*)(struct pa_mainloop_api *, void *)\0"
+	"void (struct pa_mainloop_api *, void *)\0"
+	"int (struct pa_mainloop *)\0"
+	"struct pa_mainloop *\0"
+	"struct pa_mainloop\0"
+	"void (struct pa_mainloop *)\0"
+	"struct pa_mainloop_api *(struct pa_mainloop *)\0"
+	"int (const struct pa_mainloop *)\0"
+	"const struct pa_mainloop *\0"
+	"int (struct pa_mainloop *, int, int *)\0"
+	"struct pa_mainloop *(void)\0"
+	"int (struct pa_mainloop *, int)\0"
+	"void (struct pa_mainloop *, int)\0"
+	"int (struct pa_mainloop *, int *)\0"
+	"void (struct pa_mainloop *, int (*)(struct pollfd *, unsigned long, int, void *), void *)\0"
+	"int (*)(struct pollfd *, unsigned long, int, void *)\0"
+	"int (struct pollfd *, unsigned long, int, void *)\0"
+	"struct pollfd *\0"
+	"struct pollfd\0"
+	"int (unsigned long)\0"
+	"void (struct pa_operation *)\0"
+	"enum pa_operation_state (const struct pa_operation *)\0"
+	"enum pa_operation_state\0"
+	"const struct pa_operation *\0"
+	"struct pa_operation *(struct pa_operation *)\0"
+	"void (struct pa_operation *, void (*)(struct pa_operation *, void *), void *)\0"
+	"void (*)(struct pa_operation *, void *)\0"
+	"void (struct pa_operation *, void *)\0"
+	"enum pa_sample_format (const char *)\0"
+	"void (struct pa_proplist *)\0"
+	"int (const struct pa_proplist *, const char *)\0"
+	"struct pa_proplist *(const struct pa_proplist *)\0"
+	"int (const struct pa_proplist *, const struct pa_proplist *)\0"
+	"struct pa_proplist *(const char *)\0"
+	"int (const struct pa_proplist *, const char *, const void **, unsigned long *)\0"
+	"const void **\0"
+	"const void *\0"
+	"const void\0"
+	"unsigned long *\0"
+	"const char *(const struct pa_proplist *, const char *)\0"
+	"int (const struct pa_proplist *)\0"
+	"const char *(const struct pa_proplist *, void **)\0"
+	"void **\0"
+	"int (const char *)\0"
+	"struct pa_proplist *(void)\0"
+	"int (struct pa_proplist *, const char *, const void *, unsigned long)\0"
+	"int (struct pa_proplist *, const char *, const char *, ...)\0"
+	"int (struct pa_proplist *, const char *)\0"
+	"int (struct pa_proplist *, const char *, const char *)\0"
+	"unsigned int (const struct pa_proplist *)\0"
+	"char *(const struct pa_proplist *)\0"
+	"char *(const struct pa_proplist *, const char *)\0"
+	"int (struct pa_proplist *, const char *const *)\0"
+	"void (struct pa_proplist *, enum pa_update_mode, const struct pa_proplist *)\0"
+	"unsigned long (void)\0"
+	"int (enum pa_sample_format)\0"
+	"const char *(enum pa_sample_format)\0"
+	"int (unsigned int)\0"
+	"unsigned long (enum pa_sample_format)\0"
+	"int (const struct pa_sample_spec *, const struct pa_sample_spec *)\0"
+	"struct pa_sample_spec *(struct pa_sample_spec *)\0"
+	"char *(char *, unsigned long, const struct pa_sample_spec *)\0"
+	"int (const struct pa_sample_spec *)\0"
+	"void (struct pa_signal_event *)\0"
+	"struct pa_signal_event *\0"
+	"struct pa_signal_event\0"
+	"int (struct pa_mainloop_api *)\0"
+	"struct pa_signal_event *(int, void (*)(struct pa_mainloop_api *, struct pa_signal_event *, int, void *), void *)\0"
+	"void (*)(struct pa_mainloop_api *, struct pa_signal_event *, int, void *)\0"
+	"void (struct pa_mainloop_api *, struct pa_signal_event *, int, void *)\0"
+	"void (struct pa_signal_event *, void (*)(struct pa_mainloop_api *, struct pa_signal_event *, void *))\0"
+	"void (*)(struct pa_mainloop_api *, struct pa_signal_event *, void *)\0"
+	"void (struct pa_mainloop_api *, struct pa_signal_event *, void *)\0"
+	"int (struct pa_stream *, void **, unsigned long *)\0"
+	"struct pa_stream *\0"
+	"struct pa_stream\0"
+	"int (struct pa_stream *)\0"
+	"int (struct pa_stream *, const char *, const struct pa_buffer_attr *, enum pa_stream_flags, const struct pa_cvolume *, struct pa_stream *)\0"
+	"const struct pa_buffer_attr *\0"
+	"const struct pa_buffer_attr\0"
+	"enum pa_stream_flags\0"
+	"int (struct pa_stream *, const char *, const struct pa_buffer_attr *, enum pa_stream_flags)\0"
+	"int (struct pa_stream *, unsigned long)\0"
+	"struct pa_operation *(struct pa_stream *, int, void (*)(struct pa_stream *, int, void *), void *)\0"
+	"void (*)(struct pa_stream *, int, void *)\0"
+	"void (struct pa_stream *, int, void *)\0"
+	"struct pa_operation *(struct pa_stream *, void (*)(struct pa_stream *, int, void *), void *)\0"
+	"const struct pa_buffer_attr *(struct pa_stream *)\0"
+	"const struct pa_channel_map *(struct pa_stream *)\0"
+	"struct pa_context *(const struct pa_stream *)\0"
+	"const struct pa_stream *\0"
+	"unsigned int (const struct pa_stream *)\0"
+	"const char *(const struct pa_stream *)\0"
+	"const struct pa_format_info *(const struct pa_stream *)\0"
+	"int (struct pa_stream *, unsigned long *, int *)\0"
+	"const struct pa_sample_spec *(struct pa_stream *)\0"
+	"enum pa_stream_state (const struct pa_stream *)\0"
+	"enum pa_stream_state\0"
+	"int (struct pa_stream *, unsigned long *)\0"
+	"const struct pa_timing_info *(struct pa_stream *)\0"
+	"const struct pa_timing_info *\0"
+	"const struct pa_timing_info\0"
+	"long (const struct pa_stream *)\0"
+	"int (const struct pa_stream *)\0"
+	"struct pa_stream *(struct pa_context *, const char *, const struct pa_sample_spec *, const struct pa_channel_map *)\0"
+	"struct pa_stream *(struct pa_context *, const char *, struct pa_format_info *const *, unsigned int, struct pa_proplist *)\0"
+	"struct pa_format_info *const *\0"
+	"struct pa_format_info *const\0"
+	"struct pa_stream *(struct pa_context *, const char *, const struct pa_sample_spec *, const struct pa_channel_map *, struct pa_proplist *)\0"
+	"int (struct pa_stream *, const void **, unsigned long *)\0"
+	"struct pa_operation *(struct pa_stream *, const char *const *, void (*)(struct pa_stream *, int, void *), void *)\0"
+	"struct pa_operation *(struct pa_stream *, enum pa_update_mode, struct pa_proplist *, void (*)(struct pa_stream *, int, void *), void *)\0"
+	"unsigned long (const struct pa_stream *)\0"
+	"struct pa_stream *(struct pa_stream *)\0"
+	"struct pa_operation *(struct pa_stream *, const struct pa_buffer_attr *, void (*)(struct pa_stream *, int, void *), void *)\0"
+	"void (struct pa_stream *, void (*)(struct pa_stream *, void *), void *)\0"
+	"void (*)(struct pa_stream *, void *)\0"
+	"void (struct pa_stream *, void *)\0"
+	"void (struct pa_stream *, void (*)(struct pa_stream *, const char *, struct pa_proplist *, void *), void *)\0"
+	"void (*)(struct pa_stream *, const char *, struct pa_proplist *, void *)\0"
+	"void (struct pa_stream *, const char *, struct pa_proplist *, void *)\0"
+	"int (struct pa_stream *, unsigned int)\0"
+	"struct pa_operation *(struct pa_stream *, const char *, void (*)(struct pa_stream *, int, void *), void *)\0"
+	"void (struct pa_stream *, void (*)(struct pa_stream *, unsigned long, void *), void *)\0"
+	"void (*)(struct pa_stream *, unsigned long, void *)\0"
+	"void (struct pa_stream *, unsigned long, void *)\0"
+	"void (struct pa_stream *)\0"
+	"struct pa_operation *(struct pa_stream *, unsigned int, void (*)(struct pa_stream *, int, void *), void *)\0"
+	"int (struct pa_stream *, const void *, unsigned long, void (*)(void *), long, enum pa_seek_mode)\0"
+	"void (*)(void *)\0"
+	"void (void *)\0"
+	"enum pa_seek_mode\0"
+	"int (struct pa_stream *, const void *, unsigned long, void (*)(void *), void *, long, enum pa_seek_mode)\0"
+	"const char *(int)\0"
+	"struct pa_cvolume *(struct pa_cvolume *, const struct pa_cvolume *, unsigned int)\0"
+	"unsigned int (unsigned int, unsigned int)\0"
+	"unsigned int (double)\0"
+	"double\0"
+	"double (unsigned int)\0"
+	"int (int)\0"
+	"void (struct pa_threaded_mainloop *)\0"
+	"struct pa_threaded_mainloop *\0"
+	"struct pa_threaded_mainloop\0"
+	"struct pa_mainloop_api *(struct pa_threaded_mainloop *)\0"
+	"int (const struct pa_threaded_mainloop *)\0"
+	"const struct pa_threaded_mainloop *\0"
+	"int (struct pa_threaded_mainloop *)\0"
+	"struct pa_threaded_mainloop *(void)\0"
+	"void (struct pa_threaded_mainloop *, void (*)(struct pa_threaded_mainloop *, void *), void *)\0"
+	"void (*)(struct pa_threaded_mainloop *, void *)\0"
+	"void (struct pa_threaded_mainloop *, void *)\0"
+	"void (struct pa_threaded_mainloop *, const char *)\0"
+	"void (struct pa_threaded_mainloop *, int)\0"
+	"struct timeval *(struct timeval *, unsigned long)\0"
+	"unsigned long (const struct timeval *)\0"
+	"int (const struct timeval *, const struct timeval *)\0"
+	"unsigned long (const struct timeval *, const struct timeval *)\0"
+	"char *(char *, unsigned long, unsigned int, int)\0"
+	"void *(unsigned long)\0"
+	"void *(const void *, unsigned long)\0"
+	"void *(void *, unsigned long)\0"
+	"char *(const char *, unsigned long)\0"
+	"format\0"
+	"rate\0"
+	"channels\0"
+	"map\0"
+	"prefork\0"
+	"postfork\0"
+	"atfork\0"
+	"index\0"
+	"name\0"
+	"type\0"
+	"module\0"
+	"argument\0"
+	"description\0"
+	"n_sinks\0"
+	"n_sources\0"
+	"priority\0"
+	"available\0"
+	"direction\0"
+	"n_profiles\0"
+	"profiles\0"
+	"proplist\0"
+	"latency_offset\0"
+	"profiles2\0"
+	"availability_group\0"
+	"owner_module\0"
+	"driver\0"
+	"active_profile\0"
+	"n_ports\0"
+	"ports\0"
+	"active_profile2\0"
+	"n_used\0"
+	"auto_unload\0"
+	"values\0"
+	"volume\0"
+	"sample_spec\0"
+	"channel_map\0"
+	"duration\0"
+	"bytes\0"
+	"lazy\0"
+	"filename\0"
+	"user_name\0"
+	"host_name\0"
+	"server_version\0"
+	"server_name\0"
+	"default_sink_name\0"
+	"default_source_name\0"
+	"cookie\0"
+	"encoding\0"
+	"plist\0"
+	"mute\0"
+	"monitor_source\0"
+	"monitor_source_name\0"
+	"latency\0"
+	"flags\0"
+	"configured_latency\0"
+	"base_volume\0"
+	"state\0"
+	"n_volume_steps\0"
+	"card\0"
+	"active_port\0"
+	"n_formats\0"
+	"formats\0"
+	"client\0"
+	"sink\0"
+	"buffer_usec\0"
+	"sink_usec\0"
+	"resample_method\0"
+	"corked\0"
+	"has_volume\0"
+	"volume_writable\0"
+	"monitor_of_sink\0"
+	"monitor_of_sink_name\0"
+	"source\0"
+	"source_usec\0"
+	"tv_sec\0"
+	"tv_usec\0"
+	"userdata\0"
+	"io_new\0"
+	"io_enable\0"
+	"io_free\0"
+	"io_set_destroy\0"
+	"time_new\0"
+	"time_restart\0"
+	"time_free\0"
+	"time_set_destroy\0"
+	"defer_new\0"
+	"defer_enable\0"
+	"defer_free\0"
+	"defer_set_destroy\0"
+	"quit\0"
+	"memblock_total\0"
+	"memblock_total_size\0"
+	"memblock_allocated\0"
+	"memblock_allocated_size\0"
+	"scache_size\0"
+	"maxlength\0"
+	"tlength\0"
+	"prebuf\0"
+	"minreq\0"
+	"fragsize\0"
+	"timestamp\0"
+	"synchronized_clocks\0"
+	"transport_usec\0"
+	"playing\0"
+	"write_index_corrupt\0"
+	"write_index\0"
+	"read_index_corrupt\0"
+	"read_index\0"
+	"configured_sink_usec\0"
+	"configured_source_usec\0"
+	"since_underrun\0"
+	"pa_free_cb_t\0"
+	"pa_ascii_filter\0"
+	"pa_ascii_valid\0"
+	"pa_bytes_per_second\0"
+	"pa_bytes_snprint\0"
+	"pa_bytes_to_usec\0"
+	"pa_channel_map_can_balance\0"
+	"pa_channel_map_can_fade\0"
+	"pa_channel_map_can_lfe_balance\0"
+	"pa_channel_map_compatible\0"
+	"pa_channel_map_equal\0"
+	"pa_channel_map_has_position\0"
+	"pa_channel_map_init\0"
+	"pa_channel_map_init_auto\0"
+	"pa_channel_map_init_extend\0"
+	"pa_channel_map_init_mono\0"
+	"pa_channel_map_init_stereo\0"
+	"pa_channel_map_mask\0"
+	"pa_channel_map_parse\0"
+	"pa_channel_map_snprint\0"
+	"pa_channel_map_superset\0"
+	"pa_channel_map_to_name\0"
+	"pa_channel_map_to_pretty_name\0"
+	"pa_channel_map_valid\0"
+	"pa_channel_position_from_string\0"
+	"pa_channel_position_to_pretty_string\0"
+	"pa_channel_position_to_string\0"
+	"pa_channels_valid\0"
+	"pa_context_add_autoload\0"
+	"pa_context_connect\0"
+	"pa_context_disconnect\0"
+	"pa_context_drain\0"
+	"pa_context_errno\0"
+	"pa_context_exit_daemon\0"
+	"pa_context_get_autoload_info_by_index\0"
+	"pa_context_get_autoload_info_by_name\0"
+	"pa_context_get_autoload_info_list\0"
+	"pa_context_get_card_info_by_index\0"
+	"pa_context_get_card_info_by_name\0"
+	"pa_context_get_card_info_list\0"
+	"pa_context_get_client_info\0"
+	"pa_context_get_client_info_list\0"
+	"pa_context_get_index\0"
+	"pa_context_get_module_info\0"
+	"pa_context_get_module_info_list\0"
+	"pa_context_get_protocol_version\0"
+	"pa_context_get_sample_info_by_index\0"
+	"pa_context_get_sample_info_by_name\0"
+	"pa_context_get_sample_info_list\0"
+	"pa_context_get_server\0"
+	"pa_context_get_server_info\0"
+	"pa_context_get_server_protocol_version\0"
+	"pa_context_get_sink_info_by_index\0"
+	"pa_context_get_sink_info_by_name\0"
+	"pa_context_get_sink_info_list\0"
+	"pa_context_get_sink_input_info\0"
+	"pa_context_get_sink_input_info_list\0"
+	"pa_context_get_source_info_by_index\0"
+	"pa_context_get_source_info_by_name\0"
+	"pa_context_get_source_info_list\0"
+	"pa_context_get_source_output_info\0"
+	"pa_context_get_source_output_info_list\0"
+	"pa_context_get_state\0"
+	"pa_context_get_tile_size\0"
+	"pa_context_is_local\0"
+	"pa_context_is_pending\0"
+	"pa_context_kill_client\0"
+	"pa_context_kill_sink_input\0"
+	"pa_context_kill_source_output\0"
+	"pa_context_load_cookie_from_file\0"
+	"pa_context_load_module\0"
+	"pa_context_move_sink_input_by_index\0"
+	"pa_context_move_sink_input_by_name\0"
+	"pa_context_move_source_output_by_index\0"
+	"pa_context_move_source_output_by_name\0"
+	"pa_context_new\0"
+	"pa_context_new_with_proplist\0"
+	"pa_context_play_sample\0"
+	"pa_context_play_sample_with_proplist\0"
+	"pa_context_proplist_remove\0"
+	"pa_context_proplist_update\0"
+	"pa_context_ref\0"
+	"pa_context_remove_autoload_by_index\0"
+	"pa_context_remove_autoload_by_name\0"
+	"pa_context_remove_sample\0"
+	"pa_context_rttime_new\0"
+	"pa_context_rttime_restart\0"
+	"pa_context_send_message_to_object\0"
+	"pa_context_set_card_profile_by_index\0"
+	"pa_context_set_card_profile_by_name\0"
+	"pa_context_set_default_sink\0"
+	"pa_context_set_default_source\0"
+	"pa_context_set_event_callback\0"
+	"pa_context_set_name\0"
+	"pa_context_set_port_latency_offset\0"
+	"pa_context_set_sink_input_mute\0"
+	"pa_context_set_sink_input_volume\0"
+	"pa_context_set_sink_mute_by_index\0"
+	"pa_context_set_sink_mute_by_name\0"
+	"pa_context_set_sink_port_by_index\0"
+	"pa_context_set_sink_port_by_name\0"
+	"pa_context_set_sink_volume_by_index\0"
+	"pa_context_set_sink_volume_by_name\0"
+	"pa_context_set_source_mute_by_index\0"
+	"pa_context_set_source_mute_by_name\0"
+	"pa_context_set_source_output_mute\0"
+	"pa_context_set_source_output_volume\0"
+	"pa_context_set_source_port_by_index\0"
+	"pa_context_set_source_port_by_name\0"
+	"pa_context_set_source_volume_by_index\0"
+	"pa_context_set_source_volume_by_name\0"
+	"pa_context_set_state_callback\0"
+	"pa_context_set_subscribe_callback\0"
+	"pa_context_stat\0"
+	"pa_context_subscribe\0"
+	"pa_context_suspend_sink_by_index\0"
+	"pa_context_suspend_sink_by_name\0"
+	"pa_context_suspend_source_by_index\0"
+	"pa_context_suspend_source_by_name\0"
+	"pa_context_unload_module\0"
+	"pa_context_unref\0"
+	"pa_cvolume_avg\0"
+	"pa_cvolume_avg_mask\0"
+	"pa_cvolume_channels_equal_to\0"
+	"pa_cvolume_compatible\0"
+	"pa_cvolume_compatible_with_channel_map\0"
+	"pa_cvolume_dec\0"
+	"pa_cvolume_equal\0"
+	"pa_cvolume_get_balance\0"
+	"pa_cvolume_get_fade\0"
+	"pa_cvolume_get_lfe_balance\0"
+	"pa_cvolume_get_position\0"
+	"pa_cvolume_inc\0"
+	"pa_cvolume_inc_clamp\0"
+	"pa_cvolume_init\0"
+	"pa_cvolume_max\0"
+	"pa_cvolume_max_mask\0"
+	"pa_cvolume_merge\0"
+	"pa_cvolume_min\0"
+	"pa_cvolume_min_mask\0"
+	"pa_cvolume_remap\0"
+	"pa_cvolume_scale\0"
+	"pa_cvolume_scale_mask\0"
+	"pa_cvolume_set\0"
+	"pa_cvolume_set_balance\0"
+	"pa_cvolume_set_fade\0"
+	"pa_cvolume_set_lfe_balance\0"
+	"pa_cvolume_set_position\0"
+	"pa_cvolume_snprint\0"
+	"pa_cvolume_snprint_verbose\0"
+	"pa_cvolume_valid\0"
+	"pa_direction_to_string\0"
+	"pa_direction_valid\0"
+	"pa_encoding_from_string\0"
+	"pa_encoding_to_string\0"
+	"pa_format_info_copy\0"
+	"pa_format_info_free\0"
+	"pa_format_info_free_string_array\0"
+	"pa_format_info_from_sample_spec\0"
+	"pa_format_info_from_string\0"
+	"pa_format_info_get_channel_map\0"
+	"pa_format_info_get_channels\0"
+	"pa_format_info_get_prop_int\0"
+	"pa_format_info_get_prop_int_array\0"
+	"pa_format_info_get_prop_int_range\0"
+	"pa_format_info_get_prop_string\0"
+	"pa_format_info_get_prop_string_array\0"
+	"pa_format_info_get_prop_type\0"
+	"pa_format_info_get_rate\0"
+	"pa_format_info_get_sample_format\0"
+	"pa_format_info_is_compatible\0"
+	"pa_format_info_is_pcm\0"
+	"pa_format_info_new\0"
+	"pa_format_info_set_channel_map\0"
+	"pa_format_info_set_channels\0"
+	"pa_format_info_set_prop_int\0"
+	"pa_format_info_set_prop_int_array\0"
+	"pa_format_info_set_prop_int_range\0"
+	"pa_format_info_set_prop_string\0"
+	"pa_format_info_set_prop_string_array\0"
+	"pa_format_info_set_rate\0"
+	"pa_format_info_set_sample_format\0"
+	"pa_format_info_snprint\0"
+	"pa_format_info_to_sample_spec\0"
+	"pa_format_info_valid\0"
+	"pa_frame_size\0"
+	"pa_get_binary_name\0"
+	"pa_get_fqdn\0"
+	"pa_get_home_dir\0"
+	"pa_get_host_name\0"
+	"pa_get_library_version\0"
+	"pa_get_user_name\0"
+	"pa_gettimeofday\0"
+	"pa_locale_to_utf8\0"
+	"pa_mainloop_api_once\0"
+	"pa_mainloop_dispatch\0"
+	"pa_mainloop_free\0"
+	"pa_mainloop_get_api\0"
+	"pa_mainloop_get_retval\0"
+	"pa_mainloop_iterate\0"
+	"pa_mainloop_new\0"
+	"pa_mainloop_poll\0"
+	"pa_mainloop_prepare\0"
+	"pa_mainloop_quit\0"
+	"pa_mainloop_run\0"
+	"pa_mainloop_set_poll_func\0"
+	"pa_mainloop_wakeup\0"
+	"pa_msleep\0"
+	"pa_operation_cancel\0"
+	"pa_operation_get_state\0"
+	"pa_operation_ref\0"
+	"pa_operation_set_state_callback\0"
+	"pa_operation_unref\0"
+	"pa_parse_sample_format\0"
+	"pa_path_get_filename\0"
+	"pa_proplist_clear\0"
+	"pa_proplist_contains\0"
+	"pa_proplist_copy\0"
+	"pa_proplist_equal\0"
+	"pa_proplist_free\0"
+	"pa_proplist_from_string\0"
+	"pa_proplist_get\0"
+	"pa_proplist_gets\0"
+	"pa_proplist_isempty\0"
+	"pa_proplist_iterate\0"
+	"pa_proplist_key_valid\0"
+	"pa_proplist_new\0"
+	"pa_proplist_set\0"
+	"pa_proplist_setf\0"
+	"pa_proplist_setp\0"
+	"pa_proplist_sets\0"
+	"pa_proplist_size\0"
+	"pa_proplist_to_string\0"
+	"pa_proplist_to_string_sep\0"
+	"pa_proplist_unset\0"
+	"pa_proplist_unset_many\0"
+	"pa_proplist_update\0"
+	"pa_rtclock_now\0"
+	"pa_sample_format_is_be\0"
+	"pa_sample_format_is_le\0"
+	"pa_sample_format_to_string\0"
+	"pa_sample_format_valid\0"
+	"pa_sample_rate_valid\0"
+	"pa_sample_size\0"
+	"pa_sample_size_of_format\0"
+	"pa_sample_spec_equal\0"
+	"pa_sample_spec_init\0"
+	"pa_sample_spec_snprint\0"
+	"pa_sample_spec_valid\0"
+	"pa_signal_done\0"
+	"pa_signal_free\0"
+	"pa_signal_init\0"
+	"pa_signal_new\0"
+	"pa_signal_set_destroy\0"
+	"pa_stream_begin_write\0"
+	"pa_stream_cancel_write\0"
+	"pa_stream_connect_playback\0"
+	"pa_stream_connect_record\0"
+	"pa_stream_connect_upload\0"
+	"pa_stream_cork\0"
+	"pa_stream_disconnect\0"
+	"pa_stream_drain\0"
+	"pa_stream_drop\0"
+	"pa_stream_finish_upload\0"
+	"pa_stream_flush\0"
+	"pa_stream_get_buffer_attr\0"
+	"pa_stream_get_channel_map\0"
+	"pa_stream_get_context\0"
+	"pa_stream_get_device_index\0"
+	"pa_stream_get_device_name\0"
+	"pa_stream_get_format_info\0"
+	"pa_stream_get_index\0"
+	"pa_stream_get_latency\0"
+	"pa_stream_get_monitor_stream\0"
+	"pa_stream_get_sample_spec\0"
+	"pa_stream_get_state\0"
+	"pa_stream_get_time\0"
+	"pa_stream_get_timing_info\0"
+	"pa_stream_get_underflow_index\0"
+	"pa_stream_is_corked\0"
+	"pa_stream_is_suspended\0"
+	"pa_stream_new\0"
+	"pa_stream_new_extended\0"
+	"pa_stream_new_with_proplist\0"
+	"pa_stream_peek\0"
+	"pa_stream_prebuf\0"
+	"pa_stream_proplist_remove\0"
+	"pa_stream_proplist_update\0"
+	"pa_stream_readable_size\0"
+	"pa_stream_ref\0"
+	"pa_stream_set_buffer_attr\0"
+	"pa_stream_set_buffer_attr_callback\0"
+	"pa_stream_set_event_callback\0"
+	"pa_stream_set_latency_update_callback\0"
+	"pa_stream_set_monitor_stream\0"
+	"pa_stream_set_moved_callback\0"
+	"pa_stream_set_name\0"
+	"pa_stream_set_overflow_callback\0"
+	"pa_stream_set_read_callback\0"
+	"pa_stream_set_started_callback\0"
+	"pa_stream_set_state_callback\0"
+	"pa_stream_set_suspended_callback\0"
+	"pa_stream_set_underflow_callback\0"
+	"pa_stream_set_write_callback\0"
+	"pa_stream_trigger\0"
+	"pa_stream_unref\0"
+	"pa_stream_update_sample_rate\0"
+	"pa_stream_update_timing_info\0"
+	"pa_stream_writable_size\0"
+	"pa_stream_write\0"
+	"pa_stream_write_ext_free\0"
+	"pa_strerror\0"
+	"pa_sw_cvolume_divide\0"
+	"pa_sw_cvolume_divide_scalar\0"
+	"pa_sw_cvolume_multiply\0"
+	"pa_sw_cvolume_multiply_scalar\0"
+	"pa_sw_cvolume_snprint_dB\0"
+	"pa_sw_volume_divide\0"
+	"pa_sw_volume_from_dB\0"
+	"pa_sw_volume_from_linear\0"
+	"pa_sw_volume_multiply\0"
+	"pa_sw_volume_snprint_dB\0"
+	"pa_sw_volume_to_dB\0"
+	"pa_sw_volume_to_linear\0"
+	"pa_thread_make_realtime\0"
+	"pa_threaded_mainloop_accept\0"
+	"pa_threaded_mainloop_free\0"
+	"pa_threaded_mainloop_get_api\0"
+	"pa_threaded_mainloop_get_retval\0"
+	"pa_threaded_mainloop_in_thread\0"
+	"pa_threaded_mainloop_lock\0"
+	"pa_threaded_mainloop_new\0"
+	"pa_threaded_mainloop_once_unlocked\0"
+	"pa_threaded_mainloop_set_name\0"
+	"pa_threaded_mainloop_signal\0"
+	"pa_threaded_mainloop_start\0"
+	"pa_threaded_mainloop_stop\0"
+	"pa_threaded_mainloop_unlock\0"
+	"pa_threaded_mainloop_wait\0"
+	"pa_timeval_add\0"
+	"pa_timeval_age\0"
+	"pa_timeval_cmp\0"
+	"pa_timeval_diff\0"
+	"pa_timeval_load\0"
+	"pa_timeval_store\0"
+	"pa_timeval_sub\0"
+	"pa_usec_to_bytes\0"
+	"pa_utf8_filter\0"
+	"pa_utf8_to_locale\0"
+	"pa_utf8_valid\0"
+	"pa_volume_snprint\0"
+	"pa_volume_snprint_verbose\0"
+	"pa_xfree\0"
+	"pa_xmalloc\0"
+	"pa_xmalloc0\0"
+	"pa_xmemdup\0"
+	"pa_xrealloc\0"
+	"pa_xstrdup\0"
+	"pa_xstrndup\0"
+	;
+
 static const struct emu_hl_type types[] = {
-	/* 0 */ { EMU_HL_FUNCTION, 0, 1, 0, 1, { 0, 0, 0 }, { 0, 0, 0 }, "char *(const char *)" },
-	/* 1 */ { EMU_HL_POINTER, 0, 2, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "char *" },
-	/* 2 */ { EMU_HL_SINT, EMU_HL_F_CHAR | EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, 0, 0, 0, { 1, 1, 1 }, { 1, 1, 1 }, "char" },
-	/* 3 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 4, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const char *" },
-	/* 4 */ { EMU_HL_SINT, EMU_HL_F_CHAR | EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, 0, 0, 0, { 1, 1, 1 }, { 1, 1, 1 }, "const char" },
-	/* 5 */ { EMU_HL_FUNCTION, 0, 6, 1, 1, { 0, 0, 0 }, { 0, 0, 0 }, "unsigned long (const struct pa_sample_spec *)" },
-	/* 6 */ { EMU_HL_UINT, 0, 0, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "unsigned long" },
-	/* 7 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 8, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const struct pa_sample_spec *" },
-	/* 8 */ { EMU_HL_STRUCT, EMU_HL_F_SAME, 0, 0, 3, { 12, 12, 12 }, { 4, 4, 4 }, "const struct pa_sample_spec" },
-	/* 9 */ { EMU_HL_SINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "enum pa_sample_format" },
-	/* 10 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "unsigned int" },
-	/* 11 */ { EMU_HL_UINT, EMU_HL_F_CHAR | EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, 0, 0, 0, { 1, 1, 1 }, { 1, 1, 1 }, "unsigned char" },
-	/* 12 */ { EMU_HL_FUNCTION, 0, 1, 2, 3, { 0, 0, 0 }, { 0, 0, 0 }, "char *(char *, unsigned long, unsigned int)" },
-	/* 13 */ { EMU_HL_FUNCTION, 0, 14, 5, 2, { 0, 0, 0 }, { 0, 0, 0 }, "unsigned long (unsigned long, const struct pa_sample_spec *)" },
-	/* 14 */ { EMU_HL_UINT, 0, 0, 0, 0, { 8, 8, 8 }, { 4, 8, 8 }, "unsigned long" },
-	/* 15 */ { EMU_HL_FUNCTION, 0, 16, 7, 1, { 0, 0, 0 }, { 0, 0, 0 }, "int (const struct pa_channel_map *)" },
-	/* 16 */ { EMU_HL_SINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "int" },
-	/* 17 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 18, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const struct pa_channel_map *" },
-	/* 18 */ { EMU_HL_STRUCT, EMU_HL_F_SAME, 0, 3, 2, { 132, 132, 132 }, { 4, 4, 4 }, "const struct pa_channel_map" },
-	/* 19 */ { EMU_HL_ARRAY, EMU_HL_F_SAME, 20, 0, 32, { 128, 128, 128 }, { 4, 4, 4 }, "enum pa_channel_position[32]" },
-	/* 20 */ { EMU_HL_SINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "enum pa_channel_position" },
-	/* 21 */ { EMU_HL_FUNCTION, 0, 16, 8, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (const struct pa_channel_map *, const struct pa_sample_spec *)" },
-	/* 22 */ { EMU_HL_FUNCTION, 0, 16, 10, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (const struct pa_channel_map *, const struct pa_channel_map *)" },
-	/* 23 */ { EMU_HL_FUNCTION, 0, 16, 12, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (const struct pa_channel_map *, enum pa_channel_position)" },
-	/* 24 */ { EMU_HL_FUNCTION, 0, 25, 14, 1, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_channel_map *(struct pa_channel_map *)" },
-	/* 25 */ { EMU_HL_POINTER, 0, 18, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct pa_channel_map *" },
-	/* 26 */ { EMU_HL_FUNCTION, 0, 25, 15, 3, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_channel_map *(struct pa_channel_map *, unsigned int, enum pa_channel_map_def)" },
-	/* 27 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "enum pa_channel_map_def" },
-	/* 28 */ { EMU_HL_FUNCTION, 0, 14, 18, 1, { 0, 0, 0 }, { 0, 0, 0 }, "unsigned long (const struct pa_channel_map *)" },
-	/* 29 */ { EMU_HL_FUNCTION, 0, 25, 19, 2, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_channel_map *(struct pa_channel_map *, const char *)" },
-	/* 30 */ { EMU_HL_FUNCTION, 0, 1, 21, 3, { 0, 0, 0 }, { 0, 0, 0 }, "char *(char *, unsigned long, const struct pa_channel_map *)" },
-	/* 31 */ { EMU_HL_FUNCTION, 0, 3, 24, 1, { 0, 0, 0 }, { 0, 0, 0 }, "const char *(const struct pa_channel_map *)" },
-	/* 32 */ { EMU_HL_FUNCTION, 0, 20, 25, 1, { 0, 0, 0 }, { 0, 0, 0 }, "enum pa_channel_position (const char *)" },
-	/* 33 */ { EMU_HL_FUNCTION, 0, 3, 26, 1, { 0, 0, 0 }, { 0, 0, 0 }, "const char *(enum pa_channel_position)" },
-	/* 34 */ { EMU_HL_FUNCTION, 0, 16, 27, 1, { 0, 0, 0 }, { 0, 0, 0 }, "int (unsigned char)" },
-	/* 35 */ { EMU_HL_FUNCTION, 0, 36, 31, 7, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_context *, const char *, enum pa_autoload_type, const char *, const char *, void (*)(struct pa_context *, unsigned int, void *), void *)" },
-	/* 36 */ { EMU_HL_POINTER, 0, 37, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct pa_operation *" },
-	/* 37 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation" },
-	/* 38 */ { EMU_HL_POINTER, 0, 39, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct pa_context *" },
-	/* 39 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_context" },
-	/* 40 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "enum pa_autoload_type" },
-	/* 41 */ { EMU_HL_POINTER, 0, 42, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (*)(struct pa_context *, unsigned int, void *)" },
-	/* 42 */ { EMU_HL_FUNCTION, 0, 43, 28, 3, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_context *, unsigned int, void *)" },
-	/* 43 */ { EMU_HL_VOID, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "void" },
-	/* 44 */ { EMU_HL_POINTER, 0, 43, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void *" },
-	/* 45 */ { EMU_HL_FUNCTION, 0, 16, 38, 4, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct pa_context *, const char *, enum pa_context_flags, const struct pa_spawn_api *)" },
-	/* 46 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "enum pa_context_flags" },
-	/* 47 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 48, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const struct pa_spawn_api *" },
-	/* 48 */ { EMU_HL_STRUCT, 0, 0, 5, 3, { 12, 24, 12 }, { 4, 8, 4 }, "const struct pa_spawn_api" },
-	/* 49 */ { EMU_HL_POINTER, 0, 50, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (*)(void)" },
-	/* 50 */ { EMU_HL_FUNCTION, 0, 43, 38, 0, { 0, 0, 0 }, { 0, 0, 0 }, "void (void)" },
-	/* 51 */ { EMU_HL_FUNCTION, 0, 43, 42, 1, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_context *)" },
-	/* 52 */ { EMU_HL_FUNCTION, 0, 36, 45, 3, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_context *, void (*)(struct pa_context *, void *), void *)" },
-	/* 53 */ { EMU_HL_POINTER, 0, 54, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (*)(struct pa_context *, void *)" },
-	/* 54 */ { EMU_HL_FUNCTION, 0, 43, 43, 2, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_context *, void *)" },
-	/* 55 */ { EMU_HL_FUNCTION, 0, 16, 48, 1, { 0, 0, 0 }, { 0, 0, 0 }, "int (const struct pa_context *)" },
-	/* 56 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 39, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const struct pa_context *" },
-	/* 57 */ { EMU_HL_FUNCTION, 0, 36, 52, 3, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_context *, void (*)(struct pa_context *, int, void *), void *)" },
-	/* 58 */ { EMU_HL_POINTER, 0, 59, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (*)(struct pa_context *, int, void *)" },
-	/* 59 */ { EMU_HL_FUNCTION, 0, 43, 49, 3, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_context *, int, void *)" },
-	/* 60 */ { EMU_HL_FUNCTION, 0, 36, 59, 4, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_context *, unsigned int, void (*)(struct pa_context *, const struct pa_autoload_info *, int, void *), void *)" },
-	/* 61 */ { EMU_HL_POINTER, 0, 62, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (*)(struct pa_context *, const struct pa_autoload_info *, int, void *)" },
-	/* 62 */ { EMU_HL_FUNCTION, 0, 43, 55, 4, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_context *, const struct pa_autoload_info *, int, void *)" },
-	/* 63 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 64, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const struct pa_autoload_info *" },
-	/* 64 */ { EMU_HL_STRUCT, 0, 0, 8, 5, { 20, 40, 20 }, { 4, 8, 4 }, "const struct pa_autoload_info" },
-	/* 65 */ { EMU_HL_FUNCTION, 0, 36, 63, 5, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_context *, const char *, enum pa_autoload_type, void (*)(struct pa_context *, const struct pa_autoload_info *, int, void *), void *)" },
-	/* 66 */ { EMU_HL_FUNCTION, 0, 36, 68, 3, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_context *, void (*)(struct pa_context *, const struct pa_autoload_info *, int, void *), void *)" },
-	/* 67 */ { EMU_HL_FUNCTION, 0, 36, 75, 4, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_context *, unsigned int, void (*)(struct pa_context *, const struct pa_card_info *, int, void *), void *)" },
-	/* 68 */ { EMU_HL_POINTER, 0, 69, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (*)(struct pa_context *, const struct pa_card_info *, int, void *)" },
-	/* 69 */ { EMU_HL_FUNCTION, 0, 43, 71, 4, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_context *, const struct pa_card_info *, int, void *)" },
-	/* 70 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 71, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const struct pa_card_info *" },
-	/* 71 */ { EMU_HL_STRUCT, 0, 0, 36, 12, { 48, 96, 48 }, { 4, 8, 4 }, "const struct pa_card_info" },
-	/* 72 */ { EMU_HL_POINTER, 0, 73, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct pa_card_profile_info *" },
-	/* 73 */ { EMU_HL_STRUCT, 0, 0, 13, 5, { 20, 32, 20 }, { 4, 8, 4 }, "struct pa_card_profile_info" },
-	/* 74 */ { EMU_HL_POINTER, 0, 75, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct pa_proplist *" },
-	/* 75 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_proplist" },
-	/* 76 */ { EMU_HL_POINTER, 0, 77, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct pa_card_port_info **" },
-	/* 77 */ { EMU_HL_POINTER, 0, 78, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct pa_card_port_info *" },
-	/* 78 */ { EMU_HL_STRUCT, 0, 0, 24, 12, { 52, 80, 52 }, { 4, 8, 4 }, "struct pa_card_port_info" },
-	/* 79 */ { EMU_HL_POINTER, 0, 72, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct pa_card_profile_info **" },
-	/* 80 */ { EMU_HL_SINT, 0, 0, 0, 0, { 8, 8, 8 }, { 4, 8, 8 }, "long" },
-	/* 81 */ { EMU_HL_POINTER, 0, 82, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct pa_card_profile_info2 **" },
-	/* 82 */ { EMU_HL_POINTER, 0, 83, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct pa_card_profile_info2 *" },
-	/* 83 */ { EMU_HL_STRUCT, 0, 0, 18, 6, { 24, 32, 24 }, { 4, 8, 4 }, "struct pa_card_profile_info2" },
-	/* 84 */ { EMU_HL_FUNCTION, 0, 36, 79, 4, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_context *, const char *, void (*)(struct pa_context *, const struct pa_card_info *, int, void *), void *)" },
-	/* 85 */ { EMU_HL_FUNCTION, 0, 36, 83, 3, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_context *, void (*)(struct pa_context *, const struct pa_card_info *, int, void *), void *)" },
-	/* 86 */ { EMU_HL_FUNCTION, 0, 36, 90, 4, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_context *, unsigned int, void (*)(struct pa_context *, const struct pa_client_info *, int, void *), void *)" },
-	/* 87 */ { EMU_HL_POINTER, 0, 88, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (*)(struct pa_context *, const struct pa_client_info *, int, void *)" },
-	/* 88 */ { EMU_HL_FUNCTION, 0, 43, 86, 4, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_context *, const struct pa_client_info *, int, void *)" },
-	/* 89 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 90, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const struct pa_client_info *" },
-	/* 90 */ { EMU_HL_STRUCT, 0, 0, 48, 5, { 20, 40, 20 }, { 4, 8, 4 }, "const struct pa_client_info" },
-	/* 91 */ { EMU_HL_FUNCTION, 0, 36, 94, 3, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_context *, void (*)(struct pa_context *, const struct pa_client_info *, int, void *), void *)" },
-	/* 92 */ { EMU_HL_FUNCTION, 0, 10, 97, 1, { 0, 0, 0 }, { 0, 0, 0 }, "unsigned int (const struct pa_context *)" },
-	/* 93 */ { EMU_HL_FUNCTION, 0, 36, 102, 4, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_context *, unsigned int, void (*)(struct pa_context *, const struct pa_module_info *, int, void *), void *)" },
-	/* 94 */ { EMU_HL_POINTER, 0, 95, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (*)(struct pa_context *, const struct pa_module_info *, int, void *)" },
-	/* 95 */ { EMU_HL_FUNCTION, 0, 43, 98, 4, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_context *, const struct pa_module_info *, int, void *)" },
-	/* 96 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 97, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const struct pa_module_info *" },
-	/* 97 */ { EMU_HL_STRUCT, 0, 0, 53, 6, { 24, 40, 24 }, { 4, 8, 4 }, "const struct pa_module_info" },
-	/* 98 */ { EMU_HL_FUNCTION, 0, 36, 106, 3, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_context *, void (*)(struct pa_context *, const struct pa_module_info *, int, void *), void *)" },
-	/* 99 */ { EMU_HL_FUNCTION, 0, 36, 113, 4, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_context *, unsigned int, void (*)(struct pa_context *, const struct pa_sample_info *, int, void *), void *)" },
-	/* 100 */ { EMU_HL_POINTER, 0, 101, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (*)(struct pa_context *, const struct pa_sample_info *, int, void *)" },
-	/* 101 */ { EMU_HL_FUNCTION, 0, 43, 109, 4, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_context *, const struct pa_sample_info *, int, void *)" },
-	/* 102 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 103, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const struct pa_sample_info *" },
-	/* 103 */ { EMU_HL_STRUCT, 0, 0, 61, 10, { 308, 328, 308 }, { 4, 8, 4 }, "const struct pa_sample_info" },
-	/* 104 */ { EMU_HL_STRUCT, EMU_HL_F_SAME, 0, 59, 2, { 132, 132, 132 }, { 4, 4, 4 }, "struct pa_cvolume" },
-	/* 105 */ { EMU_HL_ARRAY, EMU_HL_F_SAME, 10, 0, 32, { 128, 128, 128 }, { 4, 4, 4 }, "unsigned int[32]" },
-	/* 106 */ { EMU_HL_FUNCTION, 0, 36, 117, 4, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_context *, const char *, void (*)(struct pa_context *, const struct pa_sample_info *, int, void *), void *)" },
-	/* 107 */ { EMU_HL_FUNCTION, 0, 36, 121, 3, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_context *, void (*)(struct pa_context *, const struct pa_sample_info *, int, void *), void *)" },
-	/* 108 */ { EMU_HL_FUNCTION, 0, 3, 124, 1, { 0, 0, 0 }, { 0, 0, 0 }, "const char *(const struct pa_context *)" },
-	/* 109 */ { EMU_HL_FUNCTION, 0, 36, 128, 3, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_context *, void (*)(struct pa_context *, const struct pa_server_info *, void *), void *)" },
-	/* 110 */ { EMU_HL_POINTER, 0, 111, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (*)(struct pa_context *, const struct pa_server_info *, void *)" },
-	/* 111 */ { EMU_HL_FUNCTION, 0, 43, 125, 3, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_context *, const struct pa_server_info *, void *)" },
-	/* 112 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 113, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const struct pa_server_info *" },
-	/* 113 */ { EMU_HL_STRUCT, 0, 0, 71, 9, { 172, 200, 172 }, { 4, 8, 4 }, "const struct pa_server_info" },
-	/* 114 */ { EMU_HL_FUNCTION, 0, 36, 135, 4, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_context *, unsigned int, void (*)(struct pa_context *, const struct pa_sink_info *, int, void *), void *)" },
-	/* 115 */ { EMU_HL_POINTER, 0, 116, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (*)(struct pa_context *, const struct pa_sink_info *, int, void *)" },
-	/* 116 */ { EMU_HL_FUNCTION, 0, 43, 131, 4, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_context *, const struct pa_sink_info *, int, void *)" },
-	/* 117 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 118, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const struct pa_sink_info *" },
-	/* 118 */ { EMU_HL_STRUCT, 0, 0, 88, 24, { 368, 416, 368 }, { 4, 8, 4 }, "const struct pa_sink_info" },
-	/* 119 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "enum pa_sink_flags" },
-	/* 120 */ { EMU_HL_SINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "enum pa_sink_state" },
-	/* 121 */ { EMU_HL_POINTER, 0, 122, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct pa_sink_port_info **" },
-	/* 122 */ { EMU_HL_POINTER, 0, 123, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct pa_sink_port_info *" },
-	/* 123 */ { EMU_HL_STRUCT, 0, 0, 80, 6, { 24, 40, 24 }, { 4, 8, 4 }, "struct pa_sink_port_info" },
-	/* 124 */ { EMU_HL_POINTER, 0, 125, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct pa_format_info **" },
-	/* 125 */ { EMU_HL_POINTER, 0, 126, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct pa_format_info *" },
-	/* 126 */ { EMU_HL_STRUCT, 0, 0, 86, 2, { 8, 16, 8 }, { 4, 8, 4 }, "struct pa_format_info" },
-	/* 127 */ { EMU_HL_SINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "enum pa_encoding" },
-	/* 128 */ { EMU_HL_FUNCTION, 0, 36, 139, 4, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_context *, const char *, void (*)(struct pa_context *, const struct pa_sink_info *, int, void *), void *)" },
-	/* 129 */ { EMU_HL_FUNCTION, 0, 36, 143, 3, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_context *, void (*)(struct pa_context *, const struct pa_sink_info *, int, void *), void *)" },
-	/* 130 */ { EMU_HL_FUNCTION, 0, 36, 150, 4, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_context *, unsigned int, void (*)(struct pa_context *, const struct pa_sink_input_info *, int, void *), void *)" },
-	/* 131 */ { EMU_HL_POINTER, 0, 132, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (*)(struct pa_context *, const struct pa_sink_input_info *, int, void *)" },
-	/* 132 */ { EMU_HL_FUNCTION, 0, 43, 146, 4, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_context *, const struct pa_sink_input_info *, int, void *)" },
-	/* 133 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 134, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const struct pa_sink_input_info *" },
-	/* 134 */ { EMU_HL_STRUCT, 0, 0, 112, 18, { 344, 376, 344 }, { 4, 8, 4 }, "const struct pa_sink_input_info" },
-	/* 135 */ { EMU_HL_FUNCTION, 0, 36, 154, 3, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_context *, void (*)(struct pa_context *, const struct pa_sink_input_info *, int, void *), void *)" },
-	/* 136 */ { EMU_HL_FUNCTION, 0, 36, 161, 4, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_context *, unsigned int, void (*)(struct pa_context *, const struct pa_source_info *, int, void *), void *)" },
-	/* 137 */ { EMU_HL_POINTER, 0, 138, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (*)(struct pa_context *, const struct pa_source_info *, int, void *)" },
-	/* 138 */ { EMU_HL_FUNCTION, 0, 43, 157, 4, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_context *, const struct pa_source_info *, int, void *)" },
-	/* 139 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 140, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const struct pa_source_info *" },
-	/* 140 */ { EMU_HL_STRUCT, 0, 0, 136, 24, { 368, 416, 368 }, { 4, 8, 4 }, "const struct pa_source_info" },
-	/* 141 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "enum pa_source_flags" },
-	/* 142 */ { EMU_HL_SINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "enum pa_source_state" },
-	/* 143 */ { EMU_HL_POINTER, 0, 144, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct pa_source_port_info **" },
-	/* 144 */ { EMU_HL_POINTER, 0, 145, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct pa_source_port_info *" },
-	/* 145 */ { EMU_HL_STRUCT, 0, 0, 130, 6, { 24, 40, 24 }, { 4, 8, 4 }, "struct pa_source_port_info" },
-	/* 146 */ { EMU_HL_FUNCTION, 0, 36, 165, 4, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_context *, const char *, void (*)(struct pa_context *, const struct pa_source_info *, int, void *), void *)" },
-	/* 147 */ { EMU_HL_FUNCTION, 0, 36, 169, 3, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_context *, void (*)(struct pa_context *, const struct pa_source_info *, int, void *), void *)" },
-	/* 148 */ { EMU_HL_FUNCTION, 0, 36, 176, 4, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_context *, unsigned int, void (*)(struct pa_context *, const struct pa_source_output_info *, int, void *), void *)" },
-	/* 149 */ { EMU_HL_POINTER, 0, 150, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (*)(struct pa_context *, const struct pa_source_output_info *, int, void *)" },
-	/* 150 */ { EMU_HL_FUNCTION, 0, 43, 172, 4, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_context *, const struct pa_source_output_info *, int, void *)" },
-	/* 151 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 152, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const struct pa_source_output_info *" },
-	/* 152 */ { EMU_HL_STRUCT, 0, 0, 160, 18, { 344, 376, 344 }, { 4, 8, 4 }, "const struct pa_source_output_info" },
-	/* 153 */ { EMU_HL_FUNCTION, 0, 36, 180, 3, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_context *, void (*)(struct pa_context *, const struct pa_source_output_info *, int, void *), void *)" },
-	/* 154 */ { EMU_HL_FUNCTION, 0, 155, 183, 1, { 0, 0, 0 }, { 0, 0, 0 }, "enum pa_context_state (const struct pa_context *)" },
-	/* 155 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "enum pa_context_state" },
-	/* 156 */ { EMU_HL_FUNCTION, 0, 6, 184, 2, { 0, 0, 0 }, { 0, 0, 0 }, "unsigned long (const struct pa_context *, const struct pa_sample_spec *)" },
-	/* 157 */ { EMU_HL_FUNCTION, 0, 36, 186, 4, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_context *, unsigned int, void (*)(struct pa_context *, int, void *), void *)" },
-	/* 158 */ { EMU_HL_FUNCTION, 0, 16, 190, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct pa_context *, const char *)" },
-	/* 159 */ { EMU_HL_FUNCTION, 0, 36, 192, 5, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_context *, const char *, const char *, void (*)(struct pa_context *, unsigned int, void *), void *)" },
-	/* 160 */ { EMU_HL_FUNCTION, 0, 36, 197, 5, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_context *, unsigned int, unsigned int, void (*)(struct pa_context *, int, void *), void *)" },
-	/* 161 */ { EMU_HL_FUNCTION, 0, 36, 202, 5, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_context *, unsigned int, const char *, void (*)(struct pa_context *, int, void *), void *)" },
-	/* 162 */ { EMU_HL_FUNCTION, 0, 38, 254, 2, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_context *(struct pa_mainloop_api *, const char *)" },
-	/* 163 */ { EMU_HL_POINTER, 0, 164, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct pa_mainloop_api *" },
-	/* 164 */ { EMU_HL_STRUCT, 0, 0, 180, 14, { 56, 112, 56 }, { 4, 8, 4 }, "struct pa_mainloop_api" },
-	/* 165 */ { EMU_HL_POINTER, 0, 166, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct pa_io_event *(*)(struct pa_mainloop_api *, int, enum pa_io_event_flags, void (*)(struct pa_mainloop_api *, struct pa_io_event *, int, enum pa_io_event_flags, void *), void *)" },
-	/* 166 */ { EMU_HL_FUNCTION, 0, 167, 212, 5, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_io_event *(struct pa_mainloop_api *, int, enum pa_io_event_flags, void (*)(struct pa_mainloop_api *, struct pa_io_event *, int, enum pa_io_event_flags, void *), void *)" },
-	/* 167 */ { EMU_HL_POINTER, 0, 168, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct pa_io_event *" },
-	/* 168 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_io_event" },
-	/* 169 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "enum pa_io_event_flags" },
-	/* 170 */ { EMU_HL_POINTER, 0, 171, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (*)(struct pa_mainloop_api *, struct pa_io_event *, int, enum pa_io_event_flags, void *)" },
-	/* 171 */ { EMU_HL_FUNCTION, 0, 43, 207, 5, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_mainloop_api *, struct pa_io_event *, int, enum pa_io_event_flags, void *)" },
-	/* 172 */ { EMU_HL_POINTER, 0, 173, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (*)(struct pa_io_event *, enum pa_io_event_flags)" },
-	/* 173 */ { EMU_HL_FUNCTION, 0, 43, 217, 2, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_io_event *, enum pa_io_event_flags)" },
-	/* 174 */ { EMU_HL_POINTER, 0, 175, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (*)(struct pa_io_event *)" },
-	/* 175 */ { EMU_HL_FUNCTION, 0, 43, 219, 1, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_io_event *)" },
-	/* 176 */ { EMU_HL_POINTER, 0, 177, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (*)(struct pa_io_event *, void (*)(struct pa_mainloop_api *, struct pa_io_event *, void *))" },
-	/* 177 */ { EMU_HL_FUNCTION, 0, 43, 223, 2, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_io_event *, void (*)(struct pa_mainloop_api *, struct pa_io_event *, void *))" },
-	/* 178 */ { EMU_HL_POINTER, 0, 179, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (*)(struct pa_mainloop_api *, struct pa_io_event *, void *)" },
-	/* 179 */ { EMU_HL_FUNCTION, 0, 43, 220, 3, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_mainloop_api *, struct pa_io_event *, void *)" },
-	/* 180 */ { EMU_HL_POINTER, 0, 181, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct pa_time_event *(*)(struct pa_mainloop_api *, const struct timeval *, void (*)(struct pa_mainloop_api *, struct pa_time_event *, const struct timeval *, void *), void *)" },
-	/* 181 */ { EMU_HL_FUNCTION, 0, 182, 229, 4, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_time_event *(struct pa_mainloop_api *, const struct timeval *, void (*)(struct pa_mainloop_api *, struct pa_time_event *, const struct timeval *, void *), void *)" },
-	/* 182 */ { EMU_HL_POINTER, 0, 183, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct pa_time_event *" },
-	/* 183 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_time_event" },
-	/* 184 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 185, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const struct timeval *" },
-	/* 185 */ { EMU_HL_STRUCT, 0, 0, 178, 2, { 8, 16, 8 }, { 4, 8, 4 }, "const struct timeval" },
-	/* 186 */ { EMU_HL_SINT, 0, 0, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "long" },
-	/* 187 */ { EMU_HL_POINTER, 0, 188, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (*)(struct pa_mainloop_api *, struct pa_time_event *, const struct timeval *, void *)" },
-	/* 188 */ { EMU_HL_FUNCTION, 0, 43, 225, 4, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_mainloop_api *, struct pa_time_event *, const struct timeval *, void *)" },
-	/* 189 */ { EMU_HL_POINTER, 0, 190, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (*)(struct pa_time_event *, const struct timeval *)" },
-	/* 190 */ { EMU_HL_FUNCTION, 0, 43, 233, 2, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_time_event *, const struct timeval *)" },
-	/* 191 */ { EMU_HL_POINTER, 0, 192, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (*)(struct pa_time_event *)" },
-	/* 192 */ { EMU_HL_FUNCTION, 0, 43, 235, 1, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_time_event *)" },
-	/* 193 */ { EMU_HL_POINTER, 0, 194, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (*)(struct pa_time_event *, void (*)(struct pa_mainloop_api *, struct pa_time_event *, void *))" },
-	/* 194 */ { EMU_HL_FUNCTION, 0, 43, 239, 2, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_time_event *, void (*)(struct pa_mainloop_api *, struct pa_time_event *, void *))" },
-	/* 195 */ { EMU_HL_POINTER, 0, 196, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (*)(struct pa_mainloop_api *, struct pa_time_event *, void *)" },
-	/* 196 */ { EMU_HL_FUNCTION, 0, 43, 236, 3, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_mainloop_api *, struct pa_time_event *, void *)" },
-	/* 197 */ { EMU_HL_POINTER, 0, 198, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct pa_defer_event *(*)(struct pa_mainloop_api *, void (*)(struct pa_mainloop_api *, struct pa_defer_event *, void *), void *)" },
-	/* 198 */ { EMU_HL_FUNCTION, 0, 199, 244, 3, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_defer_event *(struct pa_mainloop_api *, void (*)(struct pa_mainloop_api *, struct pa_defer_event *, void *), void *)" },
-	/* 199 */ { EMU_HL_POINTER, 0, 200, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct pa_defer_event *" },
-	/* 200 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_defer_event" },
-	/* 201 */ { EMU_HL_POINTER, 0, 202, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (*)(struct pa_mainloop_api *, struct pa_defer_event *, void *)" },
-	/* 202 */ { EMU_HL_FUNCTION, 0, 43, 241, 3, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_mainloop_api *, struct pa_defer_event *, void *)" },
-	/* 203 */ { EMU_HL_POINTER, 0, 204, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (*)(struct pa_defer_event *, int)" },
-	/* 204 */ { EMU_HL_FUNCTION, 0, 43, 247, 2, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_defer_event *, int)" },
-	/* 205 */ { EMU_HL_POINTER, 0, 206, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (*)(struct pa_defer_event *)" },
-	/* 206 */ { EMU_HL_FUNCTION, 0, 43, 249, 1, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_defer_event *)" },
-	/* 207 */ { EMU_HL_POINTER, 0, 208, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (*)(struct pa_defer_event *, void (*)(struct pa_mainloop_api *, struct pa_defer_event *, void *))" },
-	/* 208 */ { EMU_HL_FUNCTION, 0, 43, 250, 2, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_defer_event *, void (*)(struct pa_mainloop_api *, struct pa_defer_event *, void *))" },
-	/* 209 */ { EMU_HL_POINTER, 0, 210, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (*)(struct pa_mainloop_api *, int)" },
-	/* 210 */ { EMU_HL_FUNCTION, 0, 43, 252, 2, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_mainloop_api *, int)" },
-	/* 211 */ { EMU_HL_FUNCTION, 0, 38, 256, 3, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_context *(struct pa_mainloop_api *, const char *, const struct pa_proplist *)" },
-	/* 212 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 75, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const struct pa_proplist *" },
-	/* 213 */ { EMU_HL_FUNCTION, 0, 36, 259, 6, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_context *, const char *, const char *, unsigned int, void (*)(struct pa_context *, int, void *), void *)" },
-	/* 214 */ { EMU_HL_FUNCTION, 0, 36, 265, 7, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_context *, const char *, const char *, unsigned int, const struct pa_proplist *, void (*)(struct pa_context *, unsigned int, void *), void *)" },
-	/* 215 */ { EMU_HL_FUNCTION, 0, 36, 272, 4, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_context *, const char *const *, void (*)(struct pa_context *, int, void *), void *)" },
-	/* 216 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 217, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const char *const *" },
-	/* 217 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 4, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const char *const" },
-	/* 218 */ { EMU_HL_FUNCTION, 0, 36, 276, 5, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_context *, enum pa_update_mode, const struct pa_proplist *, void (*)(struct pa_context *, int, void *), void *)" },
-	/* 219 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "enum pa_update_mode" },
-	/* 220 */ { EMU_HL_FUNCTION, 0, 38, 281, 1, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_context *(struct pa_context *)" },
-	/* 221 */ { EMU_HL_FUNCTION, 0, 36, 282, 5, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_context *, const char *, enum pa_autoload_type, void (*)(struct pa_context *, int, void *), void *)" },
-	/* 222 */ { EMU_HL_FUNCTION, 0, 36, 287, 4, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_context *, const char *, void (*)(struct pa_context *, int, void *), void *)" },
-	/* 223 */ { EMU_HL_FUNCTION, 0, 182, 291, 4, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_time_event *(const struct pa_context *, unsigned long, void (*)(struct pa_mainloop_api *, struct pa_time_event *, const struct timeval *, void *), void *)" },
-	/* 224 */ { EMU_HL_FUNCTION, 0, 43, 295, 3, { 0, 0, 0 }, { 0, 0, 0 }, "void (const struct pa_context *, struct pa_time_event *, unsigned long)" },
-	/* 225 */ { EMU_HL_FUNCTION, 0, 36, 302, 6, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_context *, const char *, const char *, const char *, void (*)(struct pa_context *, int, char *, void *), void *)" },
-	/* 226 */ { EMU_HL_POINTER, 0, 227, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (*)(struct pa_context *, int, char *, void *)" },
-	/* 227 */ { EMU_HL_FUNCTION, 0, 43, 298, 4, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_context *, int, char *, void *)" },
-	/* 228 */ { EMU_HL_FUNCTION, 0, 36, 308, 5, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_context *, const char *, const char *, void (*)(struct pa_context *, int, void *), void *)" },
-	/* 229 */ { EMU_HL_FUNCTION, 0, 43, 317, 3, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_context *, void (*)(struct pa_context *, const char *, struct pa_proplist *, void *), void *)" },
-	/* 230 */ { EMU_HL_POINTER, 0, 231, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (*)(struct pa_context *, const char *, struct pa_proplist *, void *)" },
-	/* 231 */ { EMU_HL_FUNCTION, 0, 43, 313, 4, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_context *, const char *, struct pa_proplist *, void *)" },
-	/* 232 */ { EMU_HL_FUNCTION, 0, 36, 320, 6, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_context *, const char *, const char *, long, void (*)(struct pa_context *, int, void *), void *)" },
-	/* 233 */ { EMU_HL_FUNCTION, 0, 36, 326, 5, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_context *, unsigned int, int, void (*)(struct pa_context *, int, void *), void *)" },
-	/* 234 */ { EMU_HL_FUNCTION, 0, 36, 331, 5, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_context *, unsigned int, const struct pa_cvolume *, void (*)(struct pa_context *, int, void *), void *)" },
-	/* 235 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 104, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const struct pa_cvolume *" },
-	/* 236 */ { EMU_HL_FUNCTION, 0, 36, 336, 5, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_context *, const char *, int, void (*)(struct pa_context *, int, void *), void *)" },
-	/* 237 */ { EMU_HL_FUNCTION, 0, 36, 341, 5, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_context *, const char *, const struct pa_cvolume *, void (*)(struct pa_context *, int, void *), void *)" },
-	/* 238 */ { EMU_HL_FUNCTION, 0, 43, 346, 3, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_context *, void (*)(struct pa_context *, void *), void *)" },
-	/* 239 */ { EMU_HL_FUNCTION, 0, 43, 353, 3, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_context *, void (*)(struct pa_context *, enum pa_subscription_event_type, unsigned int, void *), void *)" },
-	/* 240 */ { EMU_HL_POINTER, 0, 241, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (*)(struct pa_context *, enum pa_subscription_event_type, unsigned int, void *)" },
-	/* 241 */ { EMU_HL_FUNCTION, 0, 43, 349, 4, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_context *, enum pa_subscription_event_type, unsigned int, void *)" },
-	/* 242 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "enum pa_subscription_event_type" },
-	/* 243 */ { EMU_HL_FUNCTION, 0, 36, 359, 3, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_context *, void (*)(struct pa_context *, const struct pa_stat_info *, void *), void *)" },
-	/* 244 */ { EMU_HL_POINTER, 0, 245, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (*)(struct pa_context *, const struct pa_stat_info *, void *)" },
-	/* 245 */ { EMU_HL_FUNCTION, 0, 43, 356, 3, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_context *, const struct pa_stat_info *, void *)" },
-	/* 246 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 247, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const struct pa_stat_info *" },
-	/* 247 */ { EMU_HL_STRUCT, EMU_HL_F_SAME, 0, 194, 5, { 20, 20, 20 }, { 4, 4, 4 }, "const struct pa_stat_info" },
-	/* 248 */ { EMU_HL_FUNCTION, 0, 36, 362, 4, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_context *, enum pa_subscription_mask, void (*)(struct pa_context *, int, void *), void *)" },
-	/* 249 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "enum pa_subscription_mask" },
-	/* 250 */ { EMU_HL_FUNCTION, 0, 10, 366, 1, { 0, 0, 0 }, { 0, 0, 0 }, "unsigned int (const struct pa_cvolume *)" },
-	/* 251 */ { EMU_HL_FUNCTION, 0, 10, 367, 3, { 0, 0, 0 }, { 0, 0, 0 }, "unsigned int (const struct pa_cvolume *, const struct pa_channel_map *, unsigned long)" },
-	/* 252 */ { EMU_HL_FUNCTION, 0, 16, 370, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (const struct pa_cvolume *, unsigned int)" },
-	/* 253 */ { EMU_HL_FUNCTION, 0, 16, 372, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (const struct pa_cvolume *, const struct pa_sample_spec *)" },
-	/* 254 */ { EMU_HL_FUNCTION, 0, 16, 374, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (const struct pa_cvolume *, const struct pa_channel_map *)" },
-	/* 255 */ { EMU_HL_FUNCTION, 0, 256, 376, 2, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_cvolume *(struct pa_cvolume *, unsigned int)" },
-	/* 256 */ { EMU_HL_POINTER, 0, 104, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct pa_cvolume *" },
-	/* 257 */ { EMU_HL_FUNCTION, 0, 16, 378, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (const struct pa_cvolume *, const struct pa_cvolume *)" },
-	/* 258 */ { EMU_HL_FUNCTION, 0, 259, 380, 2, { 0, 0, 0 }, { 0, 0, 0 }, "float (const struct pa_cvolume *, const struct pa_channel_map *)" },
-	/* 259 */ { EMU_HL_FLOAT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "float" },
-	/* 260 */ { EMU_HL_FUNCTION, 0, 10, 382, 3, { 0, 0, 0 }, { 0, 0, 0 }, "unsigned int (const struct pa_cvolume *, const struct pa_channel_map *, enum pa_channel_position)" },
-	/* 261 */ { EMU_HL_FUNCTION, 0, 256, 385, 3, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_cvolume *(struct pa_cvolume *, unsigned int, unsigned int)" },
-	/* 262 */ { EMU_HL_FUNCTION, 0, 256, 388, 1, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_cvolume *(struct pa_cvolume *)" },
-	/* 263 */ { EMU_HL_FUNCTION, 0, 256, 389, 3, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_cvolume *(struct pa_cvolume *, const struct pa_cvolume *, const struct pa_cvolume *)" },
-	/* 264 */ { EMU_HL_FUNCTION, 0, 256, 392, 3, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_cvolume *(struct pa_cvolume *, const struct pa_channel_map *, const struct pa_channel_map *)" },
-	/* 265 */ { EMU_HL_FUNCTION, 0, 256, 395, 4, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_cvolume *(struct pa_cvolume *, unsigned int, const struct pa_channel_map *, unsigned long)" },
-	/* 266 */ { EMU_HL_FUNCTION, 0, 256, 399, 3, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_cvolume *(struct pa_cvolume *, const struct pa_channel_map *, float)" },
-	/* 267 */ { EMU_HL_FUNCTION, 0, 256, 402, 4, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_cvolume *(struct pa_cvolume *, const struct pa_channel_map *, enum pa_channel_position, unsigned int)" },
-	/* 268 */ { EMU_HL_FUNCTION, 0, 1, 406, 3, { 0, 0, 0 }, { 0, 0, 0 }, "char *(char *, unsigned long, const struct pa_cvolume *)" },
-	/* 269 */ { EMU_HL_FUNCTION, 0, 1, 409, 5, { 0, 0, 0 }, { 0, 0, 0 }, "char *(char *, unsigned long, const struct pa_cvolume *, const struct pa_channel_map *, int)" },
-	/* 270 */ { EMU_HL_FUNCTION, 0, 16, 414, 1, { 0, 0, 0 }, { 0, 0, 0 }, "int (const struct pa_cvolume *)" },
-	/* 271 */ { EMU_HL_FUNCTION, 0, 3, 415, 1, { 0, 0, 0 }, { 0, 0, 0 }, "const char *(enum pa_direction)" },
-	/* 272 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "enum pa_direction" },
-	/* 273 */ { EMU_HL_FUNCTION, 0, 16, 416, 1, { 0, 0, 0 }, { 0, 0, 0 }, "int (enum pa_direction)" },
-	/* 274 */ { EMU_HL_FUNCTION, 0, 127, 417, 1, { 0, 0, 0 }, { 0, 0, 0 }, "enum pa_encoding (const char *)" },
-	/* 275 */ { EMU_HL_FUNCTION, 0, 3, 418, 1, { 0, 0, 0 }, { 0, 0, 0 }, "const char *(enum pa_encoding)" },
-	/* 276 */ { EMU_HL_FUNCTION, 0, 125, 419, 1, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_format_info *(const struct pa_format_info *)" },
-	/* 277 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 126, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const struct pa_format_info *" },
-	/* 278 */ { EMU_HL_FUNCTION, 0, 43, 420, 1, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_format_info *)" },
-	/* 279 */ { EMU_HL_FUNCTION, 0, 43, 421, 2, { 0, 0, 0 }, { 0, 0, 0 }, "void (char **, int)" },
-	/* 280 */ { EMU_HL_POINTER, 0, 1, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "char **" },
-	/* 281 */ { EMU_HL_FUNCTION, 0, 125, 423, 2, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_format_info *(const struct pa_sample_spec *, const struct pa_channel_map *)" },
-	/* 282 */ { EMU_HL_FUNCTION, 0, 125, 425, 1, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_format_info *(const char *)" },
-	/* 283 */ { EMU_HL_FUNCTION, 0, 16, 426, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (const struct pa_format_info *, struct pa_channel_map *)" },
-	/* 284 */ { EMU_HL_FUNCTION, 0, 16, 428, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (const struct pa_format_info *, unsigned char *)" },
-	/* 285 */ { EMU_HL_POINTER, 0, 11, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "unsigned char *" },
-	/* 286 */ { EMU_HL_FUNCTION, 0, 16, 430, 3, { 0, 0, 0 }, { 0, 0, 0 }, "int (const struct pa_format_info *, const char *, int *)" },
-	/* 287 */ { EMU_HL_POINTER, 0, 16, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "int *" },
-	/* 288 */ { EMU_HL_FUNCTION, 0, 16, 433, 4, { 0, 0, 0 }, { 0, 0, 0 }, "int (const struct pa_format_info *, const char *, int **, int *)" },
-	/* 289 */ { EMU_HL_POINTER, 0, 287, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "int **" },
-	/* 290 */ { EMU_HL_FUNCTION, 0, 16, 437, 4, { 0, 0, 0 }, { 0, 0, 0 }, "int (const struct pa_format_info *, const char *, int *, int *)" },
-	/* 291 */ { EMU_HL_FUNCTION, 0, 16, 441, 3, { 0, 0, 0 }, { 0, 0, 0 }, "int (const struct pa_format_info *, const char *, char **)" },
-	/* 292 */ { EMU_HL_FUNCTION, 0, 16, 444, 4, { 0, 0, 0 }, { 0, 0, 0 }, "int (const struct pa_format_info *, const char *, char ***, int *)" },
-	/* 293 */ { EMU_HL_POINTER, 0, 280, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "char ***" },
-	/* 294 */ { EMU_HL_FUNCTION, 0, 295, 448, 2, { 0, 0, 0 }, { 0, 0, 0 }, "enum pa_prop_type_t (const struct pa_format_info *, const char *)" },
-	/* 295 */ { EMU_HL_SINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "enum pa_prop_type_t" },
-	/* 296 */ { EMU_HL_FUNCTION, 0, 16, 450, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (const struct pa_format_info *, unsigned int *)" },
-	/* 297 */ { EMU_HL_POINTER, 0, 10, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "unsigned int *" },
-	/* 298 */ { EMU_HL_FUNCTION, 0, 16, 452, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (const struct pa_format_info *, enum pa_sample_format *)" },
-	/* 299 */ { EMU_HL_POINTER, 0, 9, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "enum pa_sample_format *" },
-	/* 300 */ { EMU_HL_FUNCTION, 0, 16, 454, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (const struct pa_format_info *, const struct pa_format_info *)" },
-	/* 301 */ { EMU_HL_FUNCTION, 0, 16, 456, 1, { 0, 0, 0 }, { 0, 0, 0 }, "int (const struct pa_format_info *)" },
-	/* 302 */ { EMU_HL_FUNCTION, 0, 125, 457, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_format_info *(void)" },
-	/* 303 */ { EMU_HL_FUNCTION, 0, 43, 457, 2, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_format_info *, const struct pa_channel_map *)" },
-	/* 304 */ { EMU_HL_FUNCTION, 0, 43, 459, 2, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_format_info *, int)" },
-	/* 305 */ { EMU_HL_FUNCTION, 0, 43, 461, 3, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_format_info *, const char *, int)" },
-	/* 306 */ { EMU_HL_FUNCTION, 0, 43, 464, 4, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_format_info *, const char *, const int *, int)" },
-	/* 307 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 308, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const int *" },
-	/* 308 */ { EMU_HL_SINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "const int" },
-	/* 309 */ { EMU_HL_FUNCTION, 0, 43, 468, 4, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_format_info *, const char *, int, int)" },
-	/* 310 */ { EMU_HL_FUNCTION, 0, 43, 472, 3, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_format_info *, const char *, const char *)" },
-	/* 311 */ { EMU_HL_FUNCTION, 0, 43, 475, 4, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_format_info *, const char *, const char **, int)" },
-	/* 312 */ { EMU_HL_POINTER, 0, 3, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const char **" },
-	/* 313 */ { EMU_HL_FUNCTION, 0, 43, 479, 2, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_format_info *, enum pa_sample_format)" },
-	/* 314 */ { EMU_HL_FUNCTION, 0, 1, 481, 3, { 0, 0, 0 }, { 0, 0, 0 }, "char *(char *, unsigned long, const struct pa_format_info *)" },
-	/* 315 */ { EMU_HL_FUNCTION, 0, 16, 484, 3, { 0, 0, 0 }, { 0, 0, 0 }, "int (const struct pa_format_info *, struct pa_sample_spec *, struct pa_channel_map *)" },
-	/* 316 */ { EMU_HL_POINTER, 0, 8, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct pa_sample_spec *" },
-	/* 317 */ { EMU_HL_FUNCTION, 0, 1, 487, 2, { 0, 0, 0 }, { 0, 0, 0 }, "char *(char *, unsigned long)" },
-	/* 318 */ { EMU_HL_FUNCTION, 0, 3, 489, 0, { 0, 0, 0 }, { 0, 0, 0 }, "const char *(void)" },
-	/* 319 */ { EMU_HL_FUNCTION, 0, 320, 489, 1, { 0, 0, 0 }, { 0, 0, 0 }, "struct timeval *(struct timeval *)" },
-	/* 320 */ { EMU_HL_POINTER, 0, 185, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct timeval *" },
-	/* 321 */ { EMU_HL_FUNCTION, 0, 43, 492, 3, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_mainloop_api *, void (*)(struct pa_mainloop_api *, void *), void *)" },
-	/* 322 */ { EMU_HL_POINTER, 0, 323, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (*)(struct pa_mainloop_api *, void *)" },
-	/* 323 */ { EMU_HL_FUNCTION, 0, 43, 490, 2, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_mainloop_api *, void *)" },
-	/* 324 */ { EMU_HL_FUNCTION, 0, 16, 495, 1, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct pa_mainloop *)" },
-	/* 325 */ { EMU_HL_POINTER, 0, 326, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct pa_mainloop *" },
-	/* 326 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_mainloop" },
-	/* 327 */ { EMU_HL_FUNCTION, 0, 43, 496, 1, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_mainloop *)" },
-	/* 328 */ { EMU_HL_FUNCTION, 0, 163, 497, 1, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_mainloop_api *(struct pa_mainloop *)" },
-	/* 329 */ { EMU_HL_FUNCTION, 0, 16, 498, 1, { 0, 0, 0 }, { 0, 0, 0 }, "int (const struct pa_mainloop *)" },
-	/* 330 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 326, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const struct pa_mainloop *" },
-	/* 331 */ { EMU_HL_FUNCTION, 0, 16, 499, 3, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct pa_mainloop *, int, int *)" },
-	/* 332 */ { EMU_HL_FUNCTION, 0, 325, 502, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_mainloop *(void)" },
-	/* 333 */ { EMU_HL_FUNCTION, 0, 16, 502, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct pa_mainloop *, int)" },
-	/* 334 */ { EMU_HL_FUNCTION, 0, 43, 504, 2, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_mainloop *, int)" },
-	/* 335 */ { EMU_HL_FUNCTION, 0, 16, 506, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct pa_mainloop *, int *)" },
-	/* 336 */ { EMU_HL_FUNCTION, 0, 43, 512, 3, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_mainloop *, int (*)(struct pollfd *, unsigned long, int, void *), void *)" },
-	/* 337 */ { EMU_HL_POINTER, 0, 338, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "int (*)(struct pollfd *, unsigned long, int, void *)" },
-	/* 338 */ { EMU_HL_FUNCTION, 0, 16, 508, 4, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct pollfd *, unsigned long, int, void *)" },
-	/* 339 */ { EMU_HL_POINTER, 0, 340, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct pollfd *" },
-	/* 340 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct pollfd" },
-	/* 341 */ { EMU_HL_UINT, 0, 0, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "unsigned long" },
-	/* 342 */ { EMU_HL_FUNCTION, 0, 16, 515, 1, { 0, 0, 0 }, { 0, 0, 0 }, "int (unsigned long)" },
-	/* 343 */ { EMU_HL_FUNCTION, 0, 43, 516, 1, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_operation *)" },
-	/* 344 */ { EMU_HL_FUNCTION, 0, 345, 517, 1, { 0, 0, 0 }, { 0, 0, 0 }, "enum pa_operation_state (const struct pa_operation *)" },
-	/* 345 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "enum pa_operation_state" },
-	/* 346 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 37, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const struct pa_operation *" },
-	/* 347 */ { EMU_HL_FUNCTION, 0, 36, 518, 1, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_operation *)" },
-	/* 348 */ { EMU_HL_FUNCTION, 0, 43, 521, 3, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_operation *, void (*)(struct pa_operation *, void *), void *)" },
-	/* 349 */ { EMU_HL_POINTER, 0, 350, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (*)(struct pa_operation *, void *)" },
-	/* 350 */ { EMU_HL_FUNCTION, 0, 43, 519, 2, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_operation *, void *)" },
-	/* 351 */ { EMU_HL_FUNCTION, 0, 9, 524, 1, { 0, 0, 0 }, { 0, 0, 0 }, "enum pa_sample_format (const char *)" },
-	/* 352 */ { EMU_HL_FUNCTION, 0, 43, 525, 1, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_proplist *)" },
-	/* 353 */ { EMU_HL_FUNCTION, 0, 16, 526, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (const struct pa_proplist *, const char *)" },
-	/* 354 */ { EMU_HL_FUNCTION, 0, 74, 528, 1, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_proplist *(const struct pa_proplist *)" },
-	/* 355 */ { EMU_HL_FUNCTION, 0, 16, 529, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (const struct pa_proplist *, const struct pa_proplist *)" },
-	/* 356 */ { EMU_HL_FUNCTION, 0, 74, 531, 1, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_proplist *(const char *)" },
-	/* 357 */ { EMU_HL_FUNCTION, 0, 16, 532, 4, { 0, 0, 0 }, { 0, 0, 0 }, "int (const struct pa_proplist *, const char *, const void **, unsigned long *)" },
-	/* 358 */ { EMU_HL_POINTER, 0, 359, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const void **" },
-	/* 359 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 360, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const void *" },
-	/* 360 */ { EMU_HL_VOID, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "const void" },
-	/* 361 */ { EMU_HL_POINTER, 0, 6, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "unsigned long *" },
-	/* 362 */ { EMU_HL_FUNCTION, 0, 3, 536, 2, { 0, 0, 0 }, { 0, 0, 0 }, "const char *(const struct pa_proplist *, const char *)" },
-	/* 363 */ { EMU_HL_FUNCTION, 0, 16, 538, 1, { 0, 0, 0 }, { 0, 0, 0 }, "int (const struct pa_proplist *)" },
-	/* 364 */ { EMU_HL_FUNCTION, 0, 3, 539, 2, { 0, 0, 0 }, { 0, 0, 0 }, "const char *(const struct pa_proplist *, void **)" },
-	/* 365 */ { EMU_HL_POINTER, 0, 44, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void **" },
-	/* 366 */ { EMU_HL_FUNCTION, 0, 16, 541, 1, { 0, 0, 0 }, { 0, 0, 0 }, "int (const char *)" },
-	/* 367 */ { EMU_HL_FUNCTION, 0, 74, 542, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_proplist *(void)" },
-	/* 368 */ { EMU_HL_FUNCTION, 0, 16, 542, 4, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct pa_proplist *, const char *, const void *, unsigned long)" },
-	/* 369 */ { EMU_HL_FUNCTION, EMU_HL_F_VARIADIC, 16, 546, 3, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct pa_proplist *, const char *, const char *, ...)" },
-	/* 370 */ { EMU_HL_FUNCTION, 0, 16, 549, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct pa_proplist *, const char *)" },
-	/* 371 */ { EMU_HL_FUNCTION, 0, 16, 551, 3, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct pa_proplist *, const char *, const char *)" },
-	/* 372 */ { EMU_HL_FUNCTION, 0, 10, 554, 1, { 0, 0, 0 }, { 0, 0, 0 }, "unsigned int (const struct pa_proplist *)" },
-	/* 373 */ { EMU_HL_FUNCTION, 0, 1, 555, 1, { 0, 0, 0 }, { 0, 0, 0 }, "char *(const struct pa_proplist *)" },
-	/* 374 */ { EMU_HL_FUNCTION, 0, 1, 556, 2, { 0, 0, 0 }, { 0, 0, 0 }, "char *(const struct pa_proplist *, const char *)" },
-	/* 375 */ { EMU_HL_FUNCTION, 0, 16, 558, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct pa_proplist *, const char *const *)" },
-	/* 376 */ { EMU_HL_FUNCTION, 0, 43, 560, 3, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_proplist *, enum pa_update_mode, const struct pa_proplist *)" },
-	/* 377 */ { EMU_HL_FUNCTION, 0, 14, 563, 0, { 0, 0, 0 }, { 0, 0, 0 }, "unsigned long (void)" },
-	/* 378 */ { EMU_HL_FUNCTION, 0, 16, 563, 1, { 0, 0, 0 }, { 0, 0, 0 }, "int (enum pa_sample_format)" },
-	/* 379 */ { EMU_HL_FUNCTION, 0, 3, 564, 1, { 0, 0, 0 }, { 0, 0, 0 }, "const char *(enum pa_sample_format)" },
-	/* 380 */ { EMU_HL_FUNCTION, 0, 16, 565, 1, { 0, 0, 0 }, { 0, 0, 0 }, "int (unsigned int)" },
-	/* 381 */ { EMU_HL_FUNCTION, 0, 6, 566, 1, { 0, 0, 0 }, { 0, 0, 0 }, "unsigned long (enum pa_sample_format)" },
-	/* 382 */ { EMU_HL_FUNCTION, 0, 16, 567, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (const struct pa_sample_spec *, const struct pa_sample_spec *)" },
-	/* 383 */ { EMU_HL_FUNCTION, 0, 316, 569, 1, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_sample_spec *(struct pa_sample_spec *)" },
-	/* 384 */ { EMU_HL_FUNCTION, 0, 1, 570, 3, { 0, 0, 0 }, { 0, 0, 0 }, "char *(char *, unsigned long, const struct pa_sample_spec *)" },
-	/* 385 */ { EMU_HL_FUNCTION, 0, 16, 573, 1, { 0, 0, 0 }, { 0, 0, 0 }, "int (const struct pa_sample_spec *)" },
-	/* 386 */ { EMU_HL_FUNCTION, 0, 43, 574, 1, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_signal_event *)" },
-	/* 387 */ { EMU_HL_POINTER, 0, 388, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct pa_signal_event *" },
-	/* 388 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_signal_event" },
-	/* 389 */ { EMU_HL_FUNCTION, 0, 16, 575, 1, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct pa_mainloop_api *)" },
-	/* 390 */ { EMU_HL_FUNCTION, 0, 387, 580, 3, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_signal_event *(int, void (*)(struct pa_mainloop_api *, struct pa_signal_event *, int, void *), void *)" },
-	/* 391 */ { EMU_HL_POINTER, 0, 392, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (*)(struct pa_mainloop_api *, struct pa_signal_event *, int, void *)" },
-	/* 392 */ { EMU_HL_FUNCTION, 0, 43, 576, 4, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_mainloop_api *, struct pa_signal_event *, int, void *)" },
-	/* 393 */ { EMU_HL_FUNCTION, 0, 43, 586, 2, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_signal_event *, void (*)(struct pa_mainloop_api *, struct pa_signal_event *, void *))" },
-	/* 394 */ { EMU_HL_POINTER, 0, 395, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (*)(struct pa_mainloop_api *, struct pa_signal_event *, void *)" },
-	/* 395 */ { EMU_HL_FUNCTION, 0, 43, 583, 3, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_mainloop_api *, struct pa_signal_event *, void *)" },
-	/* 396 */ { EMU_HL_FUNCTION, 0, 16, 588, 3, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct pa_stream *, void **, unsigned long *)" },
-	/* 397 */ { EMU_HL_POINTER, 0, 398, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct pa_stream *" },
-	/* 398 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_stream" },
-	/* 399 */ { EMU_HL_FUNCTION, 0, 16, 591, 1, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct pa_stream *)" },
-	/* 400 */ { EMU_HL_FUNCTION, 0, 16, 592, 6, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct pa_stream *, const char *, const struct pa_buffer_attr *, enum pa_stream_flags, const struct pa_cvolume *, struct pa_stream *)" },
-	/* 401 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 402, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const struct pa_buffer_attr *" },
-	/* 402 */ { EMU_HL_STRUCT, EMU_HL_F_SAME, 0, 199, 5, { 20, 20, 20 }, { 4, 4, 4 }, "const struct pa_buffer_attr" },
-	/* 403 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "enum pa_stream_flags" },
-	/* 404 */ { EMU_HL_FUNCTION, 0, 16, 598, 4, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct pa_stream *, const char *, const struct pa_buffer_attr *, enum pa_stream_flags)" },
-	/* 405 */ { EMU_HL_FUNCTION, 0, 16, 602, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct pa_stream *, unsigned long)" },
-	/* 406 */ { EMU_HL_FUNCTION, 0, 36, 607, 4, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_stream *, int, void (*)(struct pa_stream *, int, void *), void *)" },
-	/* 407 */ { EMU_HL_POINTER, 0, 408, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (*)(struct pa_stream *, int, void *)" },
-	/* 408 */ { EMU_HL_FUNCTION, 0, 43, 604, 3, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_stream *, int, void *)" },
-	/* 409 */ { EMU_HL_FUNCTION, 0, 36, 611, 3, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_stream *, void (*)(struct pa_stream *, int, void *), void *)" },
-	/* 410 */ { EMU_HL_FUNCTION, 0, 401, 614, 1, { 0, 0, 0 }, { 0, 0, 0 }, "const struct pa_buffer_attr *(struct pa_stream *)" },
-	/* 411 */ { EMU_HL_FUNCTION, 0, 17, 615, 1, { 0, 0, 0 }, { 0, 0, 0 }, "const struct pa_channel_map *(struct pa_stream *)" },
-	/* 412 */ { EMU_HL_FUNCTION, 0, 38, 616, 1, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_context *(const struct pa_stream *)" },
-	/* 413 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 398, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const struct pa_stream *" },
-	/* 414 */ { EMU_HL_FUNCTION, 0, 10, 617, 1, { 0, 0, 0 }, { 0, 0, 0 }, "unsigned int (const struct pa_stream *)" },
-	/* 415 */ { EMU_HL_FUNCTION, 0, 3, 618, 1, { 0, 0, 0 }, { 0, 0, 0 }, "const char *(const struct pa_stream *)" },
-	/* 416 */ { EMU_HL_FUNCTION, 0, 277, 619, 1, { 0, 0, 0 }, { 0, 0, 0 }, "const struct pa_format_info *(const struct pa_stream *)" },
-	/* 417 */ { EMU_HL_FUNCTION, 0, 16, 620, 3, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct pa_stream *, unsigned long *, int *)" },
-	/* 418 */ { EMU_HL_POINTER, 0, 14, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "unsigned long *" },
-	/* 419 */ { EMU_HL_FUNCTION, 0, 7, 623, 1, { 0, 0, 0 }, { 0, 0, 0 }, "const struct pa_sample_spec *(struct pa_stream *)" },
-	/* 420 */ { EMU_HL_FUNCTION, 0, 421, 624, 1, { 0, 0, 0 }, { 0, 0, 0 }, "enum pa_stream_state (const struct pa_stream *)" },
-	/* 421 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "enum pa_stream_state" },
-	/* 422 */ { EMU_HL_FUNCTION, 0, 16, 625, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct pa_stream *, unsigned long *)" },
-	/* 423 */ { EMU_HL_FUNCTION, 0, 424, 627, 1, { 0, 0, 0 }, { 0, 0, 0 }, "const struct pa_timing_info *(struct pa_stream *)" },
-	/* 424 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 425, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const struct pa_timing_info *" },
-	/* 425 */ { EMU_HL_STRUCT, 0, 0, 204, 13, { 88, 104, 88 }, { 4, 8, 4 }, "const struct pa_timing_info" },
-	/* 426 */ { EMU_HL_FUNCTION, 0, 80, 628, 1, { 0, 0, 0 }, { 0, 0, 0 }, "long (const struct pa_stream *)" },
-	/* 427 */ { EMU_HL_FUNCTION, 0, 16, 629, 1, { 0, 0, 0 }, { 0, 0, 0 }, "int (const struct pa_stream *)" },
-	/* 428 */ { EMU_HL_FUNCTION, 0, 397, 630, 4, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_stream *(struct pa_context *, const char *, const struct pa_sample_spec *, const struct pa_channel_map *)" },
-	/* 429 */ { EMU_HL_FUNCTION, 0, 397, 634, 5, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_stream *(struct pa_context *, const char *, struct pa_format_info *const *, unsigned int, struct pa_proplist *)" },
-	/* 430 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 431, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct pa_format_info *const *" },
-	/* 431 */ { EMU_HL_POINTER, 0, 126, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct pa_format_info *const" },
-	/* 432 */ { EMU_HL_FUNCTION, 0, 397, 639, 5, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_stream *(struct pa_context *, const char *, const struct pa_sample_spec *, const struct pa_channel_map *, struct pa_proplist *)" },
-	/* 433 */ { EMU_HL_FUNCTION, 0, 16, 644, 3, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct pa_stream *, const void **, unsigned long *)" },
-	/* 434 */ { EMU_HL_FUNCTION, 0, 36, 647, 4, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_stream *, const char *const *, void (*)(struct pa_stream *, int, void *), void *)" },
-	/* 435 */ { EMU_HL_FUNCTION, 0, 36, 651, 5, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_stream *, enum pa_update_mode, struct pa_proplist *, void (*)(struct pa_stream *, int, void *), void *)" },
-	/* 436 */ { EMU_HL_FUNCTION, 0, 6, 656, 1, { 0, 0, 0 }, { 0, 0, 0 }, "unsigned long (const struct pa_stream *)" },
-	/* 437 */ { EMU_HL_FUNCTION, 0, 397, 657, 1, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_stream *(struct pa_stream *)" },
-	/* 438 */ { EMU_HL_FUNCTION, 0, 36, 658, 4, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_stream *, const struct pa_buffer_attr *, void (*)(struct pa_stream *, int, void *), void *)" },
-	/* 439 */ { EMU_HL_FUNCTION, 0, 43, 664, 3, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_stream *, void (*)(struct pa_stream *, void *), void *)" },
-	/* 440 */ { EMU_HL_POINTER, 0, 441, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (*)(struct pa_stream *, void *)" },
-	/* 441 */ { EMU_HL_FUNCTION, 0, 43, 662, 2, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_stream *, void *)" },
-	/* 442 */ { EMU_HL_FUNCTION, 0, 43, 671, 3, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_stream *, void (*)(struct pa_stream *, const char *, struct pa_proplist *, void *), void *)" },
-	/* 443 */ { EMU_HL_POINTER, 0, 444, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (*)(struct pa_stream *, const char *, struct pa_proplist *, void *)" },
-	/* 444 */ { EMU_HL_FUNCTION, 0, 43, 667, 4, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_stream *, const char *, struct pa_proplist *, void *)" },
-	/* 445 */ { EMU_HL_FUNCTION, 0, 16, 674, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct pa_stream *, unsigned int)" },
-	/* 446 */ { EMU_HL_FUNCTION, 0, 36, 676, 4, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_stream *, const char *, void (*)(struct pa_stream *, int, void *), void *)" },
-	/* 447 */ { EMU_HL_FUNCTION, 0, 43, 683, 3, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_stream *, void (*)(struct pa_stream *, unsigned long, void *), void *)" },
-	/* 448 */ { EMU_HL_POINTER, 0, 449, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (*)(struct pa_stream *, unsigned long, void *)" },
-	/* 449 */ { EMU_HL_FUNCTION, 0, 43, 680, 3, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_stream *, unsigned long, void *)" },
-	/* 450 */ { EMU_HL_FUNCTION, 0, 43, 686, 1, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_stream *)" },
-	/* 451 */ { EMU_HL_FUNCTION, 0, 36, 687, 4, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_operation *(struct pa_stream *, unsigned int, void (*)(struct pa_stream *, int, void *), void *)" },
-	/* 452 */ { EMU_HL_FUNCTION, 0, 16, 692, 6, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct pa_stream *, const void *, unsigned long, void (*)(void *), long, enum pa_seek_mode)" },
-	/* 453 */ { EMU_HL_POINTER, 0, 454, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (*)(void *)" },
-	/* 454 */ { EMU_HL_FUNCTION, 0, 43, 691, 1, { 0, 0, 0 }, { 0, 0, 0 }, "void (void *)" },
-	/* 455 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "enum pa_seek_mode" },
-	/* 456 */ { EMU_HL_FUNCTION, 0, 16, 698, 7, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct pa_stream *, const void *, unsigned long, void (*)(void *), void *, long, enum pa_seek_mode)" },
-	/* 457 */ { EMU_HL_FUNCTION, 0, 3, 705, 1, { 0, 0, 0 }, { 0, 0, 0 }, "const char *(int)" },
-	/* 458 */ { EMU_HL_FUNCTION, 0, 256, 706, 3, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_cvolume *(struct pa_cvolume *, const struct pa_cvolume *, unsigned int)" },
-	/* 459 */ { EMU_HL_FUNCTION, 0, 10, 709, 2, { 0, 0, 0 }, { 0, 0, 0 }, "unsigned int (unsigned int, unsigned int)" },
-	/* 460 */ { EMU_HL_FUNCTION, 0, 10, 711, 1, { 0, 0, 0 }, { 0, 0, 0 }, "unsigned int (double)" },
-	/* 461 */ { EMU_HL_FLOAT, 0, 0, 0, 0, { 8, 8, 8 }, { 4, 8, 8 }, "double" },
-	/* 462 */ { EMU_HL_FUNCTION, 0, 461, 712, 1, { 0, 0, 0 }, { 0, 0, 0 }, "double (unsigned int)" },
-	/* 463 */ { EMU_HL_FUNCTION, 0, 16, 713, 1, { 0, 0, 0 }, { 0, 0, 0 }, "int (int)" },
-	/* 464 */ { EMU_HL_FUNCTION, 0, 43, 714, 1, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_threaded_mainloop *)" },
-	/* 465 */ { EMU_HL_POINTER, 0, 466, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct pa_threaded_mainloop *" },
-	/* 466 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_threaded_mainloop" },
-	/* 467 */ { EMU_HL_FUNCTION, 0, 163, 715, 1, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_mainloop_api *(struct pa_threaded_mainloop *)" },
-	/* 468 */ { EMU_HL_FUNCTION, 0, 16, 716, 1, { 0, 0, 0 }, { 0, 0, 0 }, "int (const struct pa_threaded_mainloop *)" },
-	/* 469 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 466, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const struct pa_threaded_mainloop *" },
-	/* 470 */ { EMU_HL_FUNCTION, 0, 16, 717, 1, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct pa_threaded_mainloop *)" },
-	/* 471 */ { EMU_HL_FUNCTION, 0, 465, 718, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct pa_threaded_mainloop *(void)" },
-	/* 472 */ { EMU_HL_FUNCTION, 0, 43, 720, 3, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_threaded_mainloop *, void (*)(struct pa_threaded_mainloop *, void *), void *)" },
-	/* 473 */ { EMU_HL_POINTER, 0, 474, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (*)(struct pa_threaded_mainloop *, void *)" },
-	/* 474 */ { EMU_HL_FUNCTION, 0, 43, 718, 2, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_threaded_mainloop *, void *)" },
-	/* 475 */ { EMU_HL_FUNCTION, 0, 43, 723, 2, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_threaded_mainloop *, const char *)" },
-	/* 476 */ { EMU_HL_FUNCTION, 0, 43, 725, 2, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct pa_threaded_mainloop *, int)" },
-	/* 477 */ { EMU_HL_FUNCTION, 0, 320, 727, 2, { 0, 0, 0 }, { 0, 0, 0 }, "struct timeval *(struct timeval *, unsigned long)" },
-	/* 478 */ { EMU_HL_FUNCTION, 0, 14, 729, 1, { 0, 0, 0 }, { 0, 0, 0 }, "unsigned long (const struct timeval *)" },
-	/* 479 */ { EMU_HL_FUNCTION, 0, 16, 730, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (const struct timeval *, const struct timeval *)" },
-	/* 480 */ { EMU_HL_FUNCTION, 0, 14, 732, 2, { 0, 0, 0 }, { 0, 0, 0 }, "unsigned long (const struct timeval *, const struct timeval *)" },
-	/* 481 */ { EMU_HL_FUNCTION, 0, 6, 734, 2, { 0, 0, 0 }, { 0, 0, 0 }, "unsigned long (unsigned long, const struct pa_sample_spec *)" },
-	/* 482 */ { EMU_HL_FUNCTION, 0, 1, 736, 4, { 0, 0, 0 }, { 0, 0, 0 }, "char *(char *, unsigned long, unsigned int, int)" },
-	/* 483 */ { EMU_HL_FUNCTION, 0, 44, 740, 1, { 0, 0, 0 }, { 0, 0, 0 }, "void *(unsigned long)" },
-	/* 484 */ { EMU_HL_FUNCTION, 0, 44, 741, 2, { 0, 0, 0 }, { 0, 0, 0 }, "void *(const void *, unsigned long)" },
-	/* 485 */ { EMU_HL_FUNCTION, 0, 44, 743, 2, { 0, 0, 0 }, { 0, 0, 0 }, "void *(void *, unsigned long)" },
-	/* 486 */ { EMU_HL_FUNCTION, 0, 1, 745, 2, { 0, 0, 0 }, { 0, 0, 0 }, "char *(const char *, unsigned long)" },
+	/* 0 */ { EMU_HL_FUNCTION, 0, 1, 0, 1, { 0, 0, 0 }, { 0, 0, 0 }, 1 /* char *(const char *) */ },
+	/* 1 */ { EMU_HL_POINTER, 0, 2, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 22 /* char * */ },
+	/* 2 */ { EMU_HL_SINT, EMU_HL_F_CHAR | EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, 0, 0, 0, { 1, 1, 1 }, { 1, 1, 1 }, 29 /* char */ },
+	/* 3 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 4, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 34 /* const char * */ },
+	/* 4 */ { EMU_HL_SINT, EMU_HL_F_CHAR | EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, 0, 0, 0, { 1, 1, 1 }, { 1, 1, 1 }, 47 /* const char */ },
+	/* 5 */ { EMU_HL_FUNCTION, 0, 6, 1, 1, { 0, 0, 0 }, { 0, 0, 0 }, 58 /* unsigned long (const struct pa_sample_spec *) */ },
+	/* 6 */ { EMU_HL_UINT, 0, 0, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 104 /* unsigned long */ },
+	/* 7 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 8, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 118 /* const struct pa_sample_spec * */ },
+	/* 8 */ { EMU_HL_STRUCT, EMU_HL_F_SAME, 0, 0, 3, { 12, 12, 12 }, { 4, 4, 4 }, 148 /* const struct pa_sample_spec */ },
+	/* 9 */ { EMU_HL_SINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 176 /* enum pa_sample_format */ },
+	/* 10 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 198 /* unsigned int */ },
+	/* 11 */ { EMU_HL_UINT, EMU_HL_F_CHAR | EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, 0, 0, 0, { 1, 1, 1 }, { 1, 1, 1 }, 211 /* unsigned char */ },
+	/* 12 */ { EMU_HL_FUNCTION, 0, 1, 2, 3, { 0, 0, 0 }, { 0, 0, 0 }, 225 /* char *(char *, unsigned long, unsigned int) */ },
+	/* 13 */ { EMU_HL_FUNCTION, 0, 14, 5, 2, { 0, 0, 0 }, { 0, 0, 0 }, 269 /* unsigned long (unsigned long, const struct pa_sample_spec *) */ },
+	/* 14 */ { EMU_HL_UINT, 0, 0, 0, 0, { 8, 8, 8 }, { 4, 8, 8 }, 104 /* unsigned long */ },
+	/* 15 */ { EMU_HL_FUNCTION, 0, 16, 7, 1, { 0, 0, 0 }, { 0, 0, 0 }, 330 /* int (const struct pa_channel_map *) */ },
+	/* 16 */ { EMU_HL_SINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 366 /* int */ },
+	/* 17 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 18, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 370 /* const struct pa_channel_map * */ },
+	/* 18 */ { EMU_HL_STRUCT, EMU_HL_F_SAME, 0, 3, 2, { 132, 132, 132 }, { 4, 4, 4 }, 400 /* const struct pa_channel_map */ },
+	/* 19 */ { EMU_HL_ARRAY, EMU_HL_F_SAME, 20, 0, 32, { 128, 128, 128 }, { 4, 4, 4 }, 428 /* enum pa_channel_position[32] */ },
+	/* 20 */ { EMU_HL_SINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 457 /* enum pa_channel_position */ },
+	/* 21 */ { EMU_HL_FUNCTION, 0, 16, 8, 2, { 0, 0, 0 }, { 0, 0, 0 }, 482 /* int (const struct pa_channel_map *, const struct pa_sample_spec *) */ },
+	/* 22 */ { EMU_HL_FUNCTION, 0, 16, 10, 2, { 0, 0, 0 }, { 0, 0, 0 }, 549 /* int (const struct pa_channel_map *, const struct pa_channel_map *) */ },
+	/* 23 */ { EMU_HL_FUNCTION, 0, 16, 12, 2, { 0, 0, 0 }, { 0, 0, 0 }, 616 /* int (const struct pa_channel_map *, enum pa_channel_position) */ },
+	/* 24 */ { EMU_HL_FUNCTION, 0, 25, 14, 1, { 0, 0, 0 }, { 0, 0, 0 }, 678 /* struct pa_channel_map *(struct pa_channel_map *) */ },
+	/* 25 */ { EMU_HL_POINTER, 0, 18, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 727 /* struct pa_channel_map * */ },
+	/* 26 */ { EMU_HL_FUNCTION, 0, 25, 15, 3, { 0, 0, 0 }, { 0, 0, 0 }, 751 /* struct pa_channel_map *(struct pa_channel_map *, unsigned int, enum pa_channel_map_def) */ },
+	/* 27 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 839 /* enum pa_channel_map_def */ },
+	/* 28 */ { EMU_HL_FUNCTION, 0, 14, 18, 1, { 0, 0, 0 }, { 0, 0, 0 }, 863 /* unsigned long (const struct pa_channel_map *) */ },
+	/* 29 */ { EMU_HL_FUNCTION, 0, 25, 19, 2, { 0, 0, 0 }, { 0, 0, 0 }, 909 /* struct pa_channel_map *(struct pa_channel_map *, const char *) */ },
+	/* 30 */ { EMU_HL_FUNCTION, 0, 1, 21, 3, { 0, 0, 0 }, { 0, 0, 0 }, 972 /* char *(char *, unsigned long, const struct pa_channel_map *) */ },
+	/* 31 */ { EMU_HL_FUNCTION, 0, 3, 24, 1, { 0, 0, 0 }, { 0, 0, 0 }, 1033 /* const char *(const struct pa_channel_map *) */ },
+	/* 32 */ { EMU_HL_FUNCTION, 0, 20, 25, 1, { 0, 0, 0 }, { 0, 0, 0 }, 1077 /* enum pa_channel_position (const char *) */ },
+	/* 33 */ { EMU_HL_FUNCTION, 0, 3, 26, 1, { 0, 0, 0 }, { 0, 0, 0 }, 1117 /* const char *(enum pa_channel_position) */ },
+	/* 34 */ { EMU_HL_FUNCTION, 0, 16, 27, 1, { 0, 0, 0 }, { 0, 0, 0 }, 1156 /* int (unsigned char) */ },
+	/* 35 */ { EMU_HL_FUNCTION, 0, 36, 31, 7, { 0, 0, 0 }, { 0, 0, 0 }, 1176 /* struct pa_operation *(struct pa_context *, const char *, enum pa_autoload_type, const char *, const char *, void (*)(struct pa_context *, unsigned int, void *), void *) */ },
+	/* 36 */ { EMU_HL_POINTER, 0, 37, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 1345 /* struct pa_operation * */ },
+	/* 37 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 1367 /* struct pa_operation */ },
+	/* 38 */ { EMU_HL_POINTER, 0, 39, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 1387 /* struct pa_context * */ },
+	/* 39 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 1407 /* struct pa_context */ },
+	/* 40 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 1425 /* enum pa_autoload_type */ },
+	/* 41 */ { EMU_HL_POINTER, 0, 42, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 1447 /* void (*)(struct pa_context *, unsigned int, void *) */ },
+	/* 42 */ { EMU_HL_FUNCTION, 0, 43, 28, 3, { 0, 0, 0 }, { 0, 0, 0 }, 1499 /* void (struct pa_context *, unsigned int, void *) */ },
+	/* 43 */ { EMU_HL_VOID, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 1548 /* void */ },
+	/* 44 */ { EMU_HL_POINTER, 0, 43, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 1553 /* void * */ },
+	/* 45 */ { EMU_HL_FUNCTION, 0, 16, 38, 4, { 0, 0, 0 }, { 0, 0, 0 }, 1560 /* int (struct pa_context *, const char *, enum pa_context_flags, const struct pa_spawn_api *) */ },
+	/* 46 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 1652 /* enum pa_context_flags */ },
+	/* 47 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 48, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 1674 /* const struct pa_spawn_api * */ },
+	/* 48 */ { EMU_HL_STRUCT, 0, 0, 5, 3, { 12, 24, 12 }, { 4, 8, 4 }, 1702 /* const struct pa_spawn_api */ },
+	/* 49 */ { EMU_HL_POINTER, 0, 50, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 1728 /* void (*)(void) */ },
+	/* 50 */ { EMU_HL_FUNCTION, 0, 43, 38, 0, { 0, 0, 0 }, { 0, 0, 0 }, 1743 /* void (void) */ },
+	/* 51 */ { EMU_HL_FUNCTION, 0, 43, 42, 1, { 0, 0, 0 }, { 0, 0, 0 }, 1755 /* void (struct pa_context *) */ },
+	/* 52 */ { EMU_HL_FUNCTION, 0, 36, 45, 3, { 0, 0, 0 }, { 0, 0, 0 }, 1782 /* struct pa_operation *(struct pa_context *, void (*)(struct pa_context *, void *), void *) */ },
+	/* 53 */ { EMU_HL_POINTER, 0, 54, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 1872 /* void (*)(struct pa_context *, void *) */ },
+	/* 54 */ { EMU_HL_FUNCTION, 0, 43, 43, 2, { 0, 0, 0 }, { 0, 0, 0 }, 1910 /* void (struct pa_context *, void *) */ },
+	/* 55 */ { EMU_HL_FUNCTION, 0, 16, 48, 1, { 0, 0, 0 }, { 0, 0, 0 }, 1945 /* int (const struct pa_context *) */ },
+	/* 56 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 39, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 1977 /* const struct pa_context * */ },
+	/* 57 */ { EMU_HL_FUNCTION, 0, 36, 52, 3, { 0, 0, 0 }, { 0, 0, 0 }, 2003 /* struct pa_operation *(struct pa_context *, void (*)(struct pa_context *, int, void *), void *) */ },
+	/* 58 */ { EMU_HL_POINTER, 0, 59, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 2098 /* void (*)(struct pa_context *, int, void *) */ },
+	/* 59 */ { EMU_HL_FUNCTION, 0, 43, 49, 3, { 0, 0, 0 }, { 0, 0, 0 }, 2141 /* void (struct pa_context *, int, void *) */ },
+	/* 60 */ { EMU_HL_FUNCTION, 0, 36, 59, 4, { 0, 0, 0 }, { 0, 0, 0 }, 2181 /* struct pa_operation *(struct pa_context *, unsigned int, void (*)(struct pa_context *, const struct pa_autoload_info *, int, void *), void *) */ },
+	/* 61 */ { EMU_HL_POINTER, 0, 62, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 2323 /* void (*)(struct pa_context *, const struct pa_autoload_info *, int, void *) */ },
+	/* 62 */ { EMU_HL_FUNCTION, 0, 43, 55, 4, { 0, 0, 0 }, { 0, 0, 0 }, 2399 /* void (struct pa_context *, const struct pa_autoload_info *, int, void *) */ },
+	/* 63 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 64, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 2472 /* const struct pa_autoload_info * */ },
+	/* 64 */ { EMU_HL_STRUCT, 0, 0, 8, 5, { 20, 40, 20 }, { 4, 8, 4 }, 2504 /* const struct pa_autoload_info */ },
+	/* 65 */ { EMU_HL_FUNCTION, 0, 36, 63, 5, { 0, 0, 0 }, { 0, 0, 0 }, 2534 /* struct pa_operation *(struct pa_context *, const char *, enum pa_autoload_type, void (*)(struct pa_context *, const struct pa_autoload_info *, int, void *), void *) */ },
+	/* 66 */ { EMU_HL_FUNCTION, 0, 36, 68, 3, { 0, 0, 0 }, { 0, 0, 0 }, 2699 /* struct pa_operation *(struct pa_context *, void (*)(struct pa_context *, const struct pa_autoload_info *, int, void *), void *) */ },
+	/* 67 */ { EMU_HL_FUNCTION, 0, 36, 75, 4, { 0, 0, 0 }, { 0, 0, 0 }, 2827 /* struct pa_operation *(struct pa_context *, unsigned int, void (*)(struct pa_context *, const struct pa_card_info *, int, void *), void *) */ },
+	/* 68 */ { EMU_HL_POINTER, 0, 69, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 2965 /* void (*)(struct pa_context *, const struct pa_card_info *, int, void *) */ },
+	/* 69 */ { EMU_HL_FUNCTION, 0, 43, 71, 4, { 0, 0, 0 }, { 0, 0, 0 }, 3037 /* void (struct pa_context *, const struct pa_card_info *, int, void *) */ },
+	/* 70 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 71, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 3106 /* const struct pa_card_info * */ },
+	/* 71 */ { EMU_HL_STRUCT, 0, 0, 36, 12, { 48, 96, 48 }, { 4, 8, 4 }, 3134 /* const struct pa_card_info */ },
+	/* 72 */ { EMU_HL_POINTER, 0, 73, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 3160 /* struct pa_card_profile_info * */ },
+	/* 73 */ { EMU_HL_STRUCT, 0, 0, 13, 5, { 20, 32, 20 }, { 4, 8, 4 }, 3190 /* struct pa_card_profile_info */ },
+	/* 74 */ { EMU_HL_POINTER, 0, 75, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 3218 /* struct pa_proplist * */ },
+	/* 75 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 3239 /* struct pa_proplist */ },
+	/* 76 */ { EMU_HL_POINTER, 0, 77, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 3258 /* struct pa_card_port_info ** */ },
+	/* 77 */ { EMU_HL_POINTER, 0, 78, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 3286 /* struct pa_card_port_info * */ },
+	/* 78 */ { EMU_HL_STRUCT, 0, 0, 24, 12, { 52, 80, 52 }, { 4, 8, 4 }, 3313 /* struct pa_card_port_info */ },
+	/* 79 */ { EMU_HL_POINTER, 0, 72, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 3338 /* struct pa_card_profile_info ** */ },
+	/* 80 */ { EMU_HL_SINT, 0, 0, 0, 0, { 8, 8, 8 }, { 4, 8, 8 }, 3369 /* long */ },
+	/* 81 */ { EMU_HL_POINTER, 0, 82, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 3374 /* struct pa_card_profile_info2 ** */ },
+	/* 82 */ { EMU_HL_POINTER, 0, 83, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 3406 /* struct pa_card_profile_info2 * */ },
+	/* 83 */ { EMU_HL_STRUCT, 0, 0, 18, 6, { 24, 32, 24 }, { 4, 8, 4 }, 3437 /* struct pa_card_profile_info2 */ },
+	/* 84 */ { EMU_HL_FUNCTION, 0, 36, 79, 4, { 0, 0, 0 }, { 0, 0, 0 }, 3466 /* struct pa_operation *(struct pa_context *, const char *, void (*)(struct pa_context *, const struct pa_card_info *, int, void *), void *) */ },
+	/* 85 */ { EMU_HL_FUNCTION, 0, 36, 83, 3, { 0, 0, 0 }, { 0, 0, 0 }, 3604 /* struct pa_operation *(struct pa_context *, void (*)(struct pa_context *, const struct pa_card_info *, int, void *), void *) */ },
+	/* 86 */ { EMU_HL_FUNCTION, 0, 36, 90, 4, { 0, 0, 0 }, { 0, 0, 0 }, 3728 /* struct pa_operation *(struct pa_context *, unsigned int, void (*)(struct pa_context *, const struct pa_client_info *, int, void *), void *) */ },
+	/* 87 */ { EMU_HL_POINTER, 0, 88, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 3868 /* void (*)(struct pa_context *, const struct pa_client_info *, int, void *) */ },
+	/* 88 */ { EMU_HL_FUNCTION, 0, 43, 86, 4, { 0, 0, 0 }, { 0, 0, 0 }, 3942 /* void (struct pa_context *, const struct pa_client_info *, int, void *) */ },
+	/* 89 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 90, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 4013 /* const struct pa_client_info * */ },
+	/* 90 */ { EMU_HL_STRUCT, 0, 0, 48, 5, { 20, 40, 20 }, { 4, 8, 4 }, 4043 /* const struct pa_client_info */ },
+	/* 91 */ { EMU_HL_FUNCTION, 0, 36, 94, 3, { 0, 0, 0 }, { 0, 0, 0 }, 4071 /* struct pa_operation *(struct pa_context *, void (*)(struct pa_context *, const struct pa_client_info *, int, void *), void *) */ },
+	/* 92 */ { EMU_HL_FUNCTION, 0, 10, 97, 1, { 0, 0, 0 }, { 0, 0, 0 }, 4197 /* unsigned int (const struct pa_context *) */ },
+	/* 93 */ { EMU_HL_FUNCTION, 0, 36, 102, 4, { 0, 0, 0 }, { 0, 0, 0 }, 4238 /* struct pa_operation *(struct pa_context *, unsigned int, void (*)(struct pa_context *, const struct pa_module_info *, int, void *), void *) */ },
+	/* 94 */ { EMU_HL_POINTER, 0, 95, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 4378 /* void (*)(struct pa_context *, const struct pa_module_info *, int, void *) */ },
+	/* 95 */ { EMU_HL_FUNCTION, 0, 43, 98, 4, { 0, 0, 0 }, { 0, 0, 0 }, 4452 /* void (struct pa_context *, const struct pa_module_info *, int, void *) */ },
+	/* 96 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 97, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 4523 /* const struct pa_module_info * */ },
+	/* 97 */ { EMU_HL_STRUCT, 0, 0, 53, 6, { 24, 40, 24 }, { 4, 8, 4 }, 4553 /* const struct pa_module_info */ },
+	/* 98 */ { EMU_HL_FUNCTION, 0, 36, 106, 3, { 0, 0, 0 }, { 0, 0, 0 }, 4581 /* struct pa_operation *(struct pa_context *, void (*)(struct pa_context *, const struct pa_module_info *, int, void *), void *) */ },
+	/* 99 */ { EMU_HL_FUNCTION, 0, 36, 113, 4, { 0, 0, 0 }, { 0, 0, 0 }, 4707 /* struct pa_operation *(struct pa_context *, unsigned int, void (*)(struct pa_context *, const struct pa_sample_info *, int, void *), void *) */ },
+	/* 100 */ { EMU_HL_POINTER, 0, 101, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 4847 /* void (*)(struct pa_context *, const struct pa_sample_info *, int, void *) */ },
+	/* 101 */ { EMU_HL_FUNCTION, 0, 43, 109, 4, { 0, 0, 0 }, { 0, 0, 0 }, 4921 /* void (struct pa_context *, const struct pa_sample_info *, int, void *) */ },
+	/* 102 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 103, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 4992 /* const struct pa_sample_info * */ },
+	/* 103 */ { EMU_HL_STRUCT, 0, 0, 61, 10, { 308, 328, 308 }, { 4, 8, 4 }, 5022 /* const struct pa_sample_info */ },
+	/* 104 */ { EMU_HL_STRUCT, EMU_HL_F_SAME, 0, 59, 2, { 132, 132, 132 }, { 4, 4, 4 }, 5050 /* struct pa_cvolume */ },
+	/* 105 */ { EMU_HL_ARRAY, EMU_HL_F_SAME, 10, 0, 32, { 128, 128, 128 }, { 4, 4, 4 }, 5068 /* unsigned int[32] */ },
+	/* 106 */ { EMU_HL_FUNCTION, 0, 36, 117, 4, { 0, 0, 0 }, { 0, 0, 0 }, 5085 /* struct pa_operation *(struct pa_context *, const char *, void (*)(struct pa_context *, const struct pa_sample_info *, int, void *), void *) */ },
+	/* 107 */ { EMU_HL_FUNCTION, 0, 36, 121, 3, { 0, 0, 0 }, { 0, 0, 0 }, 5225 /* struct pa_operation *(struct pa_context *, void (*)(struct pa_context *, const struct pa_sample_info *, int, void *), void *) */ },
+	/* 108 */ { EMU_HL_FUNCTION, 0, 3, 124, 1, { 0, 0, 0 }, { 0, 0, 0 }, 5351 /* const char *(const struct pa_context *) */ },
+	/* 109 */ { EMU_HL_FUNCTION, 0, 36, 128, 3, { 0, 0, 0 }, { 0, 0, 0 }, 5391 /* struct pa_operation *(struct pa_context *, void (*)(struct pa_context *, const struct pa_server_info *, void *), void *) */ },
+	/* 110 */ { EMU_HL_POINTER, 0, 111, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 5512 /* void (*)(struct pa_context *, const struct pa_server_info *, void *) */ },
+	/* 111 */ { EMU_HL_FUNCTION, 0, 43, 125, 3, { 0, 0, 0 }, { 0, 0, 0 }, 5581 /* void (struct pa_context *, const struct pa_server_info *, void *) */ },
+	/* 112 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 113, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 5647 /* const struct pa_server_info * */ },
+	/* 113 */ { EMU_HL_STRUCT, 0, 0, 71, 9, { 172, 200, 172 }, { 4, 8, 4 }, 5677 /* const struct pa_server_info */ },
+	/* 114 */ { EMU_HL_FUNCTION, 0, 36, 135, 4, { 0, 0, 0 }, { 0, 0, 0 }, 5705 /* struct pa_operation *(struct pa_context *, unsigned int, void (*)(struct pa_context *, const struct pa_sink_info *, int, void *), void *) */ },
+	/* 115 */ { EMU_HL_POINTER, 0, 116, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 5843 /* void (*)(struct pa_context *, const struct pa_sink_info *, int, void *) */ },
+	/* 116 */ { EMU_HL_FUNCTION, 0, 43, 131, 4, { 0, 0, 0 }, { 0, 0, 0 }, 5915 /* void (struct pa_context *, const struct pa_sink_info *, int, void *) */ },
+	/* 117 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 118, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 5984 /* const struct pa_sink_info * */ },
+	/* 118 */ { EMU_HL_STRUCT, 0, 0, 88, 24, { 368, 416, 368 }, { 4, 8, 4 }, 6012 /* const struct pa_sink_info */ },
+	/* 119 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 6038 /* enum pa_sink_flags */ },
+	/* 120 */ { EMU_HL_SINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 6057 /* enum pa_sink_state */ },
+	/* 121 */ { EMU_HL_POINTER, 0, 122, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 6076 /* struct pa_sink_port_info ** */ },
+	/* 122 */ { EMU_HL_POINTER, 0, 123, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 6104 /* struct pa_sink_port_info * */ },
+	/* 123 */ { EMU_HL_STRUCT, 0, 0, 80, 6, { 24, 40, 24 }, { 4, 8, 4 }, 6131 /* struct pa_sink_port_info */ },
+	/* 124 */ { EMU_HL_POINTER, 0, 125, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 6156 /* struct pa_format_info ** */ },
+	/* 125 */ { EMU_HL_POINTER, 0, 126, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 6181 /* struct pa_format_info * */ },
+	/* 126 */ { EMU_HL_STRUCT, 0, 0, 86, 2, { 8, 16, 8 }, { 4, 8, 4 }, 6205 /* struct pa_format_info */ },
+	/* 127 */ { EMU_HL_SINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 6227 /* enum pa_encoding */ },
+	/* 128 */ { EMU_HL_FUNCTION, 0, 36, 139, 4, { 0, 0, 0 }, { 0, 0, 0 }, 6244 /* struct pa_operation *(struct pa_context *, const char *, void (*)(struct pa_context *, const struct pa_sink_info *, int, void *), void *) */ },
+	/* 129 */ { EMU_HL_FUNCTION, 0, 36, 143, 3, { 0, 0, 0 }, { 0, 0, 0 }, 6382 /* struct pa_operation *(struct pa_context *, void (*)(struct pa_context *, const struct pa_sink_info *, int, void *), void *) */ },
+	/* 130 */ { EMU_HL_FUNCTION, 0, 36, 150, 4, { 0, 0, 0 }, { 0, 0, 0 }, 6506 /* struct pa_operation *(struct pa_context *, unsigned int, void (*)(struct pa_context *, const struct pa_sink_input_info *, int, void *), void *) */ },
+	/* 131 */ { EMU_HL_POINTER, 0, 132, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 6650 /* void (*)(struct pa_context *, const struct pa_sink_input_info *, int, void *) */ },
+	/* 132 */ { EMU_HL_FUNCTION, 0, 43, 146, 4, { 0, 0, 0 }, { 0, 0, 0 }, 6728 /* void (struct pa_context *, const struct pa_sink_input_info *, int, void *) */ },
+	/* 133 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 134, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 6803 /* const struct pa_sink_input_info * */ },
+	/* 134 */ { EMU_HL_STRUCT, 0, 0, 112, 18, { 344, 376, 344 }, { 4, 8, 4 }, 6837 /* const struct pa_sink_input_info */ },
+	/* 135 */ { EMU_HL_FUNCTION, 0, 36, 154, 3, { 0, 0, 0 }, { 0, 0, 0 }, 6869 /* struct pa_operation *(struct pa_context *, void (*)(struct pa_context *, const struct pa_sink_input_info *, int, void *), void *) */ },
+	/* 136 */ { EMU_HL_FUNCTION, 0, 36, 161, 4, { 0, 0, 0 }, { 0, 0, 0 }, 6999 /* struct pa_operation *(struct pa_context *, unsigned int, void (*)(struct pa_context *, const struct pa_source_info *, int, void *), void *) */ },
+	/* 137 */ { EMU_HL_POINTER, 0, 138, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 7139 /* void (*)(struct pa_context *, const struct pa_source_info *, int, void *) */ },
+	/* 138 */ { EMU_HL_FUNCTION, 0, 43, 157, 4, { 0, 0, 0 }, { 0, 0, 0 }, 7213 /* void (struct pa_context *, const struct pa_source_info *, int, void *) */ },
+	/* 139 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 140, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 7284 /* const struct pa_source_info * */ },
+	/* 140 */ { EMU_HL_STRUCT, 0, 0, 136, 24, { 368, 416, 368 }, { 4, 8, 4 }, 7314 /* const struct pa_source_info */ },
+	/* 141 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 7342 /* enum pa_source_flags */ },
+	/* 142 */ { EMU_HL_SINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 7363 /* enum pa_source_state */ },
+	/* 143 */ { EMU_HL_POINTER, 0, 144, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 7384 /* struct pa_source_port_info ** */ },
+	/* 144 */ { EMU_HL_POINTER, 0, 145, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 7414 /* struct pa_source_port_info * */ },
+	/* 145 */ { EMU_HL_STRUCT, 0, 0, 130, 6, { 24, 40, 24 }, { 4, 8, 4 }, 7443 /* struct pa_source_port_info */ },
+	/* 146 */ { EMU_HL_FUNCTION, 0, 36, 165, 4, { 0, 0, 0 }, { 0, 0, 0 }, 7470 /* struct pa_operation *(struct pa_context *, const char *, void (*)(struct pa_context *, const struct pa_source_info *, int, void *), void *) */ },
+	/* 147 */ { EMU_HL_FUNCTION, 0, 36, 169, 3, { 0, 0, 0 }, { 0, 0, 0 }, 7610 /* struct pa_operation *(struct pa_context *, void (*)(struct pa_context *, const struct pa_source_info *, int, void *), void *) */ },
+	/* 148 */ { EMU_HL_FUNCTION, 0, 36, 176, 4, { 0, 0, 0 }, { 0, 0, 0 }, 7736 /* struct pa_operation *(struct pa_context *, unsigned int, void (*)(struct pa_context *, const struct pa_source_output_info *, int, void *), void *) */ },
+	/* 149 */ { EMU_HL_POINTER, 0, 150, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 7883 /* void (*)(struct pa_context *, const struct pa_source_output_info *, int, void *) */ },
+	/* 150 */ { EMU_HL_FUNCTION, 0, 43, 172, 4, { 0, 0, 0 }, { 0, 0, 0 }, 7964 /* void (struct pa_context *, const struct pa_source_output_info *, int, void *) */ },
+	/* 151 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 152, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 8042 /* const struct pa_source_output_info * */ },
+	/* 152 */ { EMU_HL_STRUCT, 0, 0, 160, 18, { 344, 376, 344 }, { 4, 8, 4 }, 8079 /* const struct pa_source_output_info */ },
+	/* 153 */ { EMU_HL_FUNCTION, 0, 36, 180, 3, { 0, 0, 0 }, { 0, 0, 0 }, 8114 /* struct pa_operation *(struct pa_context *, void (*)(struct pa_context *, const struct pa_source_output_info *, int, void *), void *) */ },
+	/* 154 */ { EMU_HL_FUNCTION, 0, 155, 183, 1, { 0, 0, 0 }, { 0, 0, 0 }, 8247 /* enum pa_context_state (const struct pa_context *) */ },
+	/* 155 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 8297 /* enum pa_context_state */ },
+	/* 156 */ { EMU_HL_FUNCTION, 0, 6, 184, 2, { 0, 0, 0 }, { 0, 0, 0 }, 8319 /* unsigned long (const struct pa_context *, const struct pa_sample_spec *) */ },
+	/* 157 */ { EMU_HL_FUNCTION, 0, 36, 186, 4, { 0, 0, 0 }, { 0, 0, 0 }, 8392 /* struct pa_operation *(struct pa_context *, unsigned int, void (*)(struct pa_context *, int, void *), void *) */ },
+	/* 158 */ { EMU_HL_FUNCTION, 0, 16, 190, 2, { 0, 0, 0 }, { 0, 0, 0 }, 8501 /* int (struct pa_context *, const char *) */ },
+	/* 159 */ { EMU_HL_FUNCTION, 0, 36, 192, 5, { 0, 0, 0 }, { 0, 0, 0 }, 8541 /* struct pa_operation *(struct pa_context *, const char *, const char *, void (*)(struct pa_context *, unsigned int, void *), void *) */ },
+	/* 160 */ { EMU_HL_FUNCTION, 0, 36, 197, 5, { 0, 0, 0 }, { 0, 0, 0 }, 8673 /* struct pa_operation *(struct pa_context *, unsigned int, unsigned int, void (*)(struct pa_context *, int, void *), void *) */ },
+	/* 161 */ { EMU_HL_FUNCTION, 0, 36, 202, 5, { 0, 0, 0 }, { 0, 0, 0 }, 8796 /* struct pa_operation *(struct pa_context *, unsigned int, const char *, void (*)(struct pa_context *, int, void *), void *) */ },
+	/* 162 */ { EMU_HL_FUNCTION, 0, 38, 254, 2, { 0, 0, 0 }, { 0, 0, 0 }, 8919 /* struct pa_context *(struct pa_mainloop_api *, const char *) */ },
+	/* 163 */ { EMU_HL_POINTER, 0, 164, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 8979 /* struct pa_mainloop_api * */ },
+	/* 164 */ { EMU_HL_STRUCT, 0, 0, 180, 14, { 56, 112, 56 }, { 4, 8, 4 }, 9004 /* struct pa_mainloop_api */ },
+	/* 165 */ { EMU_HL_POINTER, 0, 166, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 9027 /* struct pa_io_event *(*)(struct pa_mainloop_api *, int, enum pa_io_event_flags, void (*)(struct pa_mainloop_api *, struct pa_io_event *, int, enum pa_io_event_flags, void *), void *) */ },
+	/* 166 */ { EMU_HL_FUNCTION, 0, 167, 212, 5, { 0, 0, 0 }, { 0, 0, 0 }, 9209 /* struct pa_io_event *(struct pa_mainloop_api *, int, enum pa_io_event_flags, void (*)(struct pa_mainloop_api *, struct pa_io_event *, int, enum pa_io_event_flags, void *), void *) */ },
+	/* 167 */ { EMU_HL_POINTER, 0, 168, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 9388 /* struct pa_io_event * */ },
+	/* 168 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 9409 /* struct pa_io_event */ },
+	/* 169 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 9428 /* enum pa_io_event_flags */ },
+	/* 170 */ { EMU_HL_POINTER, 0, 171, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 9451 /* void (*)(struct pa_mainloop_api *, struct pa_io_event *, int, enum pa_io_event_flags, void *) */ },
+	/* 171 */ { EMU_HL_FUNCTION, 0, 43, 207, 5, { 0, 0, 0 }, { 0, 0, 0 }, 9545 /* void (struct pa_mainloop_api *, struct pa_io_event *, int, enum pa_io_event_flags, void *) */ },
+	/* 172 */ { EMU_HL_POINTER, 0, 173, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 9636 /* void (*)(struct pa_io_event *, enum pa_io_event_flags) */ },
+	/* 173 */ { EMU_HL_FUNCTION, 0, 43, 217, 2, { 0, 0, 0 }, { 0, 0, 0 }, 9691 /* void (struct pa_io_event *, enum pa_io_event_flags) */ },
+	/* 174 */ { EMU_HL_POINTER, 0, 175, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 9743 /* void (*)(struct pa_io_event *) */ },
+	/* 175 */ { EMU_HL_FUNCTION, 0, 43, 219, 1, { 0, 0, 0 }, { 0, 0, 0 }, 9774 /* void (struct pa_io_event *) */ },
+	/* 176 */ { EMU_HL_POINTER, 0, 177, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 9802 /* void (*)(struct pa_io_event *, void (*)(struct pa_mainloop_api *, struct pa_io_event *, void *)) */ },
+	/* 177 */ { EMU_HL_FUNCTION, 0, 43, 223, 2, { 0, 0, 0 }, { 0, 0, 0 }, 9899 /* void (struct pa_io_event *, void (*)(struct pa_mainloop_api *, struct pa_io_event *, void *)) */ },
+	/* 178 */ { EMU_HL_POINTER, 0, 179, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 9993 /* void (*)(struct pa_mainloop_api *, struct pa_io_event *, void *) */ },
+	/* 179 */ { EMU_HL_FUNCTION, 0, 43, 220, 3, { 0, 0, 0 }, { 0, 0, 0 }, 10058 /* void (struct pa_mainloop_api *, struct pa_io_event *, void *) */ },
+	/* 180 */ { EMU_HL_POINTER, 0, 181, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 10120 /* struct pa_time_event *(*)(struct pa_mainloop_api *, const struct timeval *, void (*)(struct pa_mainloop_api *, struct pa_time_event *, const struct timeval *, void *), void *) */ },
+	/* 181 */ { EMU_HL_FUNCTION, 0, 182, 229, 4, { 0, 0, 0 }, { 0, 0, 0 }, 10296 /* struct pa_time_event *(struct pa_mainloop_api *, const struct timeval *, void (*)(struct pa_mainloop_api *, struct pa_time_event *, const struct timeval *, void *), void *) */ },
+	/* 182 */ { EMU_HL_POINTER, 0, 183, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 10469 /* struct pa_time_event * */ },
+	/* 183 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 10492 /* struct pa_time_event */ },
+	/* 184 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 185, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 10513 /* const struct timeval * */ },
+	/* 185 */ { EMU_HL_STRUCT, 0, 0, 178, 2, { 8, 16, 8 }, { 4, 8, 4 }, 10536 /* const struct timeval */ },
+	/* 186 */ { EMU_HL_SINT, 0, 0, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 3369 /* long */ },
+	/* 187 */ { EMU_HL_POINTER, 0, 188, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 10557 /* void (*)(struct pa_mainloop_api *, struct pa_time_event *, const struct timeval *, void *) */ },
+	/* 188 */ { EMU_HL_FUNCTION, 0, 43, 225, 4, { 0, 0, 0 }, { 0, 0, 0 }, 10648 /* void (struct pa_mainloop_api *, struct pa_time_event *, const struct timeval *, void *) */ },
+	/* 189 */ { EMU_HL_POINTER, 0, 190, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 10736 /* void (*)(struct pa_time_event *, const struct timeval *) */ },
+	/* 190 */ { EMU_HL_FUNCTION, 0, 43, 233, 2, { 0, 0, 0 }, { 0, 0, 0 }, 10793 /* void (struct pa_time_event *, const struct timeval *) */ },
+	/* 191 */ { EMU_HL_POINTER, 0, 192, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 10847 /* void (*)(struct pa_time_event *) */ },
+	/* 192 */ { EMU_HL_FUNCTION, 0, 43, 235, 1, { 0, 0, 0 }, { 0, 0, 0 }, 10880 /* void (struct pa_time_event *) */ },
+	/* 193 */ { EMU_HL_POINTER, 0, 194, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 10910 /* void (*)(struct pa_time_event *, void (*)(struct pa_mainloop_api *, struct pa_time_event *, void *)) */ },
+	/* 194 */ { EMU_HL_FUNCTION, 0, 43, 239, 2, { 0, 0, 0 }, { 0, 0, 0 }, 11011 /* void (struct pa_time_event *, void (*)(struct pa_mainloop_api *, struct pa_time_event *, void *)) */ },
+	/* 195 */ { EMU_HL_POINTER, 0, 196, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 11109 /* void (*)(struct pa_mainloop_api *, struct pa_time_event *, void *) */ },
+	/* 196 */ { EMU_HL_FUNCTION, 0, 43, 236, 3, { 0, 0, 0 }, { 0, 0, 0 }, 11176 /* void (struct pa_mainloop_api *, struct pa_time_event *, void *) */ },
+	/* 197 */ { EMU_HL_POINTER, 0, 198, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 11240 /* struct pa_defer_event *(*)(struct pa_mainloop_api *, void (*)(struct pa_mainloop_api *, struct pa_defer_event *, void *), void *) */ },
+	/* 198 */ { EMU_HL_FUNCTION, 0, 199, 244, 3, { 0, 0, 0 }, { 0, 0, 0 }, 11370 /* struct pa_defer_event *(struct pa_mainloop_api *, void (*)(struct pa_mainloop_api *, struct pa_defer_event *, void *), void *) */ },
+	/* 199 */ { EMU_HL_POINTER, 0, 200, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 11497 /* struct pa_defer_event * */ },
+	/* 200 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 11521 /* struct pa_defer_event */ },
+	/* 201 */ { EMU_HL_POINTER, 0, 202, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 11543 /* void (*)(struct pa_mainloop_api *, struct pa_defer_event *, void *) */ },
+	/* 202 */ { EMU_HL_FUNCTION, 0, 43, 241, 3, { 0, 0, 0 }, { 0, 0, 0 }, 11611 /* void (struct pa_mainloop_api *, struct pa_defer_event *, void *) */ },
+	/* 203 */ { EMU_HL_POINTER, 0, 204, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 11676 /* void (*)(struct pa_defer_event *, int) */ },
+	/* 204 */ { EMU_HL_FUNCTION, 0, 43, 247, 2, { 0, 0, 0 }, { 0, 0, 0 }, 11715 /* void (struct pa_defer_event *, int) */ },
+	/* 205 */ { EMU_HL_POINTER, 0, 206, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 11751 /* void (*)(struct pa_defer_event *) */ },
+	/* 206 */ { EMU_HL_FUNCTION, 0, 43, 249, 1, { 0, 0, 0 }, { 0, 0, 0 }, 11785 /* void (struct pa_defer_event *) */ },
+	/* 207 */ { EMU_HL_POINTER, 0, 208, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 11816 /* void (*)(struct pa_defer_event *, void (*)(struct pa_mainloop_api *, struct pa_defer_event *, void *)) */ },
+	/* 208 */ { EMU_HL_FUNCTION, 0, 43, 250, 2, { 0, 0, 0 }, { 0, 0, 0 }, 11919 /* void (struct pa_defer_event *, void (*)(struct pa_mainloop_api *, struct pa_defer_event *, void *)) */ },
+	/* 209 */ { EMU_HL_POINTER, 0, 210, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 12019 /* void (*)(struct pa_mainloop_api *, int) */ },
+	/* 210 */ { EMU_HL_FUNCTION, 0, 43, 252, 2, { 0, 0, 0 }, { 0, 0, 0 }, 12059 /* void (struct pa_mainloop_api *, int) */ },
+	/* 211 */ { EMU_HL_FUNCTION, 0, 38, 256, 3, { 0, 0, 0 }, { 0, 0, 0 }, 12096 /* struct pa_context *(struct pa_mainloop_api *, const char *, const struct pa_proplist *) */ },
+	/* 212 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 75, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 12184 /* const struct pa_proplist * */ },
+	/* 213 */ { EMU_HL_FUNCTION, 0, 36, 259, 6, { 0, 0, 0 }, { 0, 0, 0 }, 12211 /* struct pa_operation *(struct pa_context *, const char *, const char *, unsigned int, void (*)(struct pa_context *, int, void *), void *) */ },
+	/* 214 */ { EMU_HL_FUNCTION, 0, 36, 265, 7, { 0, 0, 0 }, { 0, 0, 0 }, 12348 /* struct pa_operation *(struct pa_context *, const char *, const char *, unsigned int, const struct pa_proplist *, void (*)(struct pa_context *, unsigned int, void *), void *) */ },
+	/* 215 */ { EMU_HL_FUNCTION, 0, 36, 272, 4, { 0, 0, 0 }, { 0, 0, 0 }, 12522 /* struct pa_operation *(struct pa_context *, const char *const *, void (*)(struct pa_context *, int, void *), void *) */ },
+	/* 216 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 217, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 12638 /* const char *const * */ },
+	/* 217 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 4, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 12658 /* const char *const */ },
+	/* 218 */ { EMU_HL_FUNCTION, 0, 36, 276, 5, { 0, 0, 0 }, { 0, 0, 0 }, 12676 /* struct pa_operation *(struct pa_context *, enum pa_update_mode, const struct pa_proplist *, void (*)(struct pa_context *, int, void *), void *) */ },
+	/* 219 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 12820 /* enum pa_update_mode */ },
+	/* 220 */ { EMU_HL_FUNCTION, 0, 38, 281, 1, { 0, 0, 0 }, { 0, 0, 0 }, 12840 /* struct pa_context *(struct pa_context *) */ },
+	/* 221 */ { EMU_HL_FUNCTION, 0, 36, 282, 5, { 0, 0, 0 }, { 0, 0, 0 }, 12881 /* struct pa_operation *(struct pa_context *, const char *, enum pa_autoload_type, void (*)(struct pa_context *, int, void *), void *) */ },
+	/* 222 */ { EMU_HL_FUNCTION, 0, 36, 287, 4, { 0, 0, 0 }, { 0, 0, 0 }, 13013 /* struct pa_operation *(struct pa_context *, const char *, void (*)(struct pa_context *, int, void *), void *) */ },
+	/* 223 */ { EMU_HL_FUNCTION, 0, 182, 291, 4, { 0, 0, 0 }, { 0, 0, 0 }, 13122 /* struct pa_time_event *(const struct pa_context *, unsigned long, void (*)(struct pa_mainloop_api *, struct pa_time_event *, const struct timeval *, void *), void *) */ },
+	/* 224 */ { EMU_HL_FUNCTION, 0, 43, 295, 3, { 0, 0, 0 }, { 0, 0, 0 }, 13287 /* void (const struct pa_context *, struct pa_time_event *, unsigned long) */ },
+	/* 225 */ { EMU_HL_FUNCTION, 0, 36, 302, 6, { 0, 0, 0 }, { 0, 0, 0 }, 13359 /* struct pa_operation *(struct pa_context *, const char *, const char *, const char *, void (*)(struct pa_context *, int, char *, void *), void *) */ },
+	/* 226 */ { EMU_HL_POINTER, 0, 227, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 13504 /* void (*)(struct pa_context *, int, char *, void *) */ },
+	/* 227 */ { EMU_HL_FUNCTION, 0, 43, 298, 4, { 0, 0, 0 }, { 0, 0, 0 }, 13555 /* void (struct pa_context *, int, char *, void *) */ },
+	/* 228 */ { EMU_HL_FUNCTION, 0, 36, 308, 5, { 0, 0, 0 }, { 0, 0, 0 }, 13603 /* struct pa_operation *(struct pa_context *, const char *, const char *, void (*)(struct pa_context *, int, void *), void *) */ },
+	/* 229 */ { EMU_HL_FUNCTION, 0, 43, 317, 3, { 0, 0, 0 }, { 0, 0, 0 }, 13726 /* void (struct pa_context *, void (*)(struct pa_context *, const char *, struct pa_proplist *, void *), void *) */ },
+	/* 230 */ { EMU_HL_POINTER, 0, 231, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 13836 /* void (*)(struct pa_context *, const char *, struct pa_proplist *, void *) */ },
+	/* 231 */ { EMU_HL_FUNCTION, 0, 43, 313, 4, { 0, 0, 0 }, { 0, 0, 0 }, 13910 /* void (struct pa_context *, const char *, struct pa_proplist *, void *) */ },
+	/* 232 */ { EMU_HL_FUNCTION, 0, 36, 320, 6, { 0, 0, 0 }, { 0, 0, 0 }, 13981 /* struct pa_operation *(struct pa_context *, const char *, const char *, long, void (*)(struct pa_context *, int, void *), void *) */ },
+	/* 233 */ { EMU_HL_FUNCTION, 0, 36, 326, 5, { 0, 0, 0 }, { 0, 0, 0 }, 14110 /* struct pa_operation *(struct pa_context *, unsigned int, int, void (*)(struct pa_context *, int, void *), void *) */ },
+	/* 234 */ { EMU_HL_FUNCTION, 0, 36, 331, 5, { 0, 0, 0 }, { 0, 0, 0 }, 14224 /* struct pa_operation *(struct pa_context *, unsigned int, const struct pa_cvolume *, void (*)(struct pa_context *, int, void *), void *) */ },
+	/* 235 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 104, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 14360 /* const struct pa_cvolume * */ },
+	/* 236 */ { EMU_HL_FUNCTION, 0, 36, 336, 5, { 0, 0, 0 }, { 0, 0, 0 }, 14386 /* struct pa_operation *(struct pa_context *, const char *, int, void (*)(struct pa_context *, int, void *), void *) */ },
+	/* 237 */ { EMU_HL_FUNCTION, 0, 36, 341, 5, { 0, 0, 0 }, { 0, 0, 0 }, 14500 /* struct pa_operation *(struct pa_context *, const char *, const struct pa_cvolume *, void (*)(struct pa_context *, int, void *), void *) */ },
+	/* 238 */ { EMU_HL_FUNCTION, 0, 43, 346, 3, { 0, 0, 0 }, { 0, 0, 0 }, 14636 /* void (struct pa_context *, void (*)(struct pa_context *, void *), void *) */ },
+	/* 239 */ { EMU_HL_FUNCTION, 0, 43, 353, 3, { 0, 0, 0 }, { 0, 0, 0 }, 14710 /* void (struct pa_context *, void (*)(struct pa_context *, enum pa_subscription_event_type, unsigned int, void *), void *) */ },
+	/* 240 */ { EMU_HL_POINTER, 0, 241, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 14831 /* void (*)(struct pa_context *, enum pa_subscription_event_type, unsigned int, void *) */ },
+	/* 241 */ { EMU_HL_FUNCTION, 0, 43, 349, 4, { 0, 0, 0 }, { 0, 0, 0 }, 14916 /* void (struct pa_context *, enum pa_subscription_event_type, unsigned int, void *) */ },
+	/* 242 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 14998 /* enum pa_subscription_event_type */ },
+	/* 243 */ { EMU_HL_FUNCTION, 0, 36, 359, 3, { 0, 0, 0 }, { 0, 0, 0 }, 15030 /* struct pa_operation *(struct pa_context *, void (*)(struct pa_context *, const struct pa_stat_info *, void *), void *) */ },
+	/* 244 */ { EMU_HL_POINTER, 0, 245, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 15149 /* void (*)(struct pa_context *, const struct pa_stat_info *, void *) */ },
+	/* 245 */ { EMU_HL_FUNCTION, 0, 43, 356, 3, { 0, 0, 0 }, { 0, 0, 0 }, 15216 /* void (struct pa_context *, const struct pa_stat_info *, void *) */ },
+	/* 246 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 247, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 15280 /* const struct pa_stat_info * */ },
+	/* 247 */ { EMU_HL_STRUCT, EMU_HL_F_SAME, 0, 194, 5, { 20, 20, 20 }, { 4, 4, 4 }, 15308 /* const struct pa_stat_info */ },
+	/* 248 */ { EMU_HL_FUNCTION, 0, 36, 362, 4, { 0, 0, 0 }, { 0, 0, 0 }, 15334 /* struct pa_operation *(struct pa_context *, enum pa_subscription_mask, void (*)(struct pa_context *, int, void *), void *) */ },
+	/* 249 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 15456 /* enum pa_subscription_mask */ },
+	/* 250 */ { EMU_HL_FUNCTION, 0, 10, 366, 1, { 0, 0, 0 }, { 0, 0, 0 }, 15482 /* unsigned int (const struct pa_cvolume *) */ },
+	/* 251 */ { EMU_HL_FUNCTION, 0, 10, 367, 3, { 0, 0, 0 }, { 0, 0, 0 }, 15523 /* unsigned int (const struct pa_cvolume *, const struct pa_channel_map *, unsigned long) */ },
+	/* 252 */ { EMU_HL_FUNCTION, 0, 16, 370, 2, { 0, 0, 0 }, { 0, 0, 0 }, 15610 /* int (const struct pa_cvolume *, unsigned int) */ },
+	/* 253 */ { EMU_HL_FUNCTION, 0, 16, 372, 2, { 0, 0, 0 }, { 0, 0, 0 }, 15656 /* int (const struct pa_cvolume *, const struct pa_sample_spec *) */ },
+	/* 254 */ { EMU_HL_FUNCTION, 0, 16, 374, 2, { 0, 0, 0 }, { 0, 0, 0 }, 15719 /* int (const struct pa_cvolume *, const struct pa_channel_map *) */ },
+	/* 255 */ { EMU_HL_FUNCTION, 0, 256, 376, 2, { 0, 0, 0 }, { 0, 0, 0 }, 15782 /* struct pa_cvolume *(struct pa_cvolume *, unsigned int) */ },
+	/* 256 */ { EMU_HL_POINTER, 0, 104, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 15837 /* struct pa_cvolume * */ },
+	/* 257 */ { EMU_HL_FUNCTION, 0, 16, 378, 2, { 0, 0, 0 }, { 0, 0, 0 }, 15857 /* int (const struct pa_cvolume *, const struct pa_cvolume *) */ },
+	/* 258 */ { EMU_HL_FUNCTION, 0, 259, 380, 2, { 0, 0, 0 }, { 0, 0, 0 }, 15916 /* float (const struct pa_cvolume *, const struct pa_channel_map *) */ },
+	/* 259 */ { EMU_HL_FLOAT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 15981 /* float */ },
+	/* 260 */ { EMU_HL_FUNCTION, 0, 10, 382, 3, { 0, 0, 0 }, { 0, 0, 0 }, 15987 /* unsigned int (const struct pa_cvolume *, const struct pa_channel_map *, enum pa_channel_position) */ },
+	/* 261 */ { EMU_HL_FUNCTION, 0, 256, 385, 3, { 0, 0, 0 }, { 0, 0, 0 }, 16085 /* struct pa_cvolume *(struct pa_cvolume *, unsigned int, unsigned int) */ },
+	/* 262 */ { EMU_HL_FUNCTION, 0, 256, 388, 1, { 0, 0, 0 }, { 0, 0, 0 }, 16154 /* struct pa_cvolume *(struct pa_cvolume *) */ },
+	/* 263 */ { EMU_HL_FUNCTION, 0, 256, 389, 3, { 0, 0, 0 }, { 0, 0, 0 }, 16195 /* struct pa_cvolume *(struct pa_cvolume *, const struct pa_cvolume *, const struct pa_cvolume *) */ },
+	/* 264 */ { EMU_HL_FUNCTION, 0, 256, 392, 3, { 0, 0, 0 }, { 0, 0, 0 }, 16290 /* struct pa_cvolume *(struct pa_cvolume *, const struct pa_channel_map *, const struct pa_channel_map *) */ },
+	/* 265 */ { EMU_HL_FUNCTION, 0, 256, 395, 4, { 0, 0, 0 }, { 0, 0, 0 }, 16393 /* struct pa_cvolume *(struct pa_cvolume *, unsigned int, const struct pa_channel_map *, unsigned long) */ },
+	/* 266 */ { EMU_HL_FUNCTION, 0, 256, 399, 3, { 0, 0, 0 }, { 0, 0, 0 }, 16494 /* struct pa_cvolume *(struct pa_cvolume *, const struct pa_channel_map *, float) */ },
+	/* 267 */ { EMU_HL_FUNCTION, 0, 256, 402, 4, { 0, 0, 0 }, { 0, 0, 0 }, 16573 /* struct pa_cvolume *(struct pa_cvolume *, const struct pa_channel_map *, enum pa_channel_position, unsigned int) */ },
+	/* 268 */ { EMU_HL_FUNCTION, 0, 1, 406, 3, { 0, 0, 0 }, { 0, 0, 0 }, 16685 /* char *(char *, unsigned long, const struct pa_cvolume *) */ },
+	/* 269 */ { EMU_HL_FUNCTION, 0, 1, 409, 5, { 0, 0, 0 }, { 0, 0, 0 }, 16742 /* char *(char *, unsigned long, const struct pa_cvolume *, const struct pa_channel_map *, int) */ },
+	/* 270 */ { EMU_HL_FUNCTION, 0, 16, 414, 1, { 0, 0, 0 }, { 0, 0, 0 }, 16835 /* int (const struct pa_cvolume *) */ },
+	/* 271 */ { EMU_HL_FUNCTION, 0, 3, 415, 1, { 0, 0, 0 }, { 0, 0, 0 }, 16867 /* const char *(enum pa_direction) */ },
+	/* 272 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 16899 /* enum pa_direction */ },
+	/* 273 */ { EMU_HL_FUNCTION, 0, 16, 416, 1, { 0, 0, 0 }, { 0, 0, 0 }, 16917 /* int (enum pa_direction) */ },
+	/* 274 */ { EMU_HL_FUNCTION, 0, 127, 417, 1, { 0, 0, 0 }, { 0, 0, 0 }, 16941 /* enum pa_encoding (const char *) */ },
+	/* 275 */ { EMU_HL_FUNCTION, 0, 3, 418, 1, { 0, 0, 0 }, { 0, 0, 0 }, 16973 /* const char *(enum pa_encoding) */ },
+	/* 276 */ { EMU_HL_FUNCTION, 0, 125, 419, 1, { 0, 0, 0 }, { 0, 0, 0 }, 17004 /* struct pa_format_info *(const struct pa_format_info *) */ },
+	/* 277 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 126, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 17059 /* const struct pa_format_info * */ },
+	/* 278 */ { EMU_HL_FUNCTION, 0, 43, 420, 1, { 0, 0, 0 }, { 0, 0, 0 }, 17089 /* void (struct pa_format_info *) */ },
+	/* 279 */ { EMU_HL_FUNCTION, 0, 43, 421, 2, { 0, 0, 0 }, { 0, 0, 0 }, 17120 /* void (char **, int) */ },
+	/* 280 */ { EMU_HL_POINTER, 0, 1, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 17140 /* char ** */ },
+	/* 281 */ { EMU_HL_FUNCTION, 0, 125, 423, 2, { 0, 0, 0 }, { 0, 0, 0 }, 17148 /* struct pa_format_info *(const struct pa_sample_spec *, const struct pa_channel_map *) */ },
+	/* 282 */ { EMU_HL_FUNCTION, 0, 125, 425, 1, { 0, 0, 0 }, { 0, 0, 0 }, 17234 /* struct pa_format_info *(const char *) */ },
+	/* 283 */ { EMU_HL_FUNCTION, 0, 16, 426, 2, { 0, 0, 0 }, { 0, 0, 0 }, 17272 /* int (const struct pa_format_info *, struct pa_channel_map *) */ },
+	/* 284 */ { EMU_HL_FUNCTION, 0, 16, 428, 2, { 0, 0, 0 }, { 0, 0, 0 }, 17333 /* int (const struct pa_format_info *, unsigned char *) */ },
+	/* 285 */ { EMU_HL_POINTER, 0, 11, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 17386 /* unsigned char * */ },
+	/* 286 */ { EMU_HL_FUNCTION, 0, 16, 430, 3, { 0, 0, 0 }, { 0, 0, 0 }, 17402 /* int (const struct pa_format_info *, const char *, int *) */ },
+	/* 287 */ { EMU_HL_POINTER, 0, 16, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 17459 /* int * */ },
+	/* 288 */ { EMU_HL_FUNCTION, 0, 16, 433, 4, { 0, 0, 0 }, { 0, 0, 0 }, 17465 /* int (const struct pa_format_info *, const char *, int **, int *) */ },
+	/* 289 */ { EMU_HL_POINTER, 0, 287, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 17530 /* int ** */ },
+	/* 290 */ { EMU_HL_FUNCTION, 0, 16, 437, 4, { 0, 0, 0 }, { 0, 0, 0 }, 17537 /* int (const struct pa_format_info *, const char *, int *, int *) */ },
+	/* 291 */ { EMU_HL_FUNCTION, 0, 16, 441, 3, { 0, 0, 0 }, { 0, 0, 0 }, 17601 /* int (const struct pa_format_info *, const char *, char **) */ },
+	/* 292 */ { EMU_HL_FUNCTION, 0, 16, 444, 4, { 0, 0, 0 }, { 0, 0, 0 }, 17660 /* int (const struct pa_format_info *, const char *, char ***, int *) */ },
+	/* 293 */ { EMU_HL_POINTER, 0, 280, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 17727 /* char *** */ },
+	/* 294 */ { EMU_HL_FUNCTION, 0, 295, 448, 2, { 0, 0, 0 }, { 0, 0, 0 }, 17736 /* enum pa_prop_type_t (const struct pa_format_info *, const char *) */ },
+	/* 295 */ { EMU_HL_SINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 17802 /* enum pa_prop_type_t */ },
+	/* 296 */ { EMU_HL_FUNCTION, 0, 16, 450, 2, { 0, 0, 0 }, { 0, 0, 0 }, 17822 /* int (const struct pa_format_info *, unsigned int *) */ },
+	/* 297 */ { EMU_HL_POINTER, 0, 10, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 17874 /* unsigned int * */ },
+	/* 298 */ { EMU_HL_FUNCTION, 0, 16, 452, 2, { 0, 0, 0 }, { 0, 0, 0 }, 17889 /* int (const struct pa_format_info *, enum pa_sample_format *) */ },
+	/* 299 */ { EMU_HL_POINTER, 0, 9, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 17950 /* enum pa_sample_format * */ },
+	/* 300 */ { EMU_HL_FUNCTION, 0, 16, 454, 2, { 0, 0, 0 }, { 0, 0, 0 }, 17974 /* int (const struct pa_format_info *, const struct pa_format_info *) */ },
+	/* 301 */ { EMU_HL_FUNCTION, 0, 16, 456, 1, { 0, 0, 0 }, { 0, 0, 0 }, 18041 /* int (const struct pa_format_info *) */ },
+	/* 302 */ { EMU_HL_FUNCTION, 0, 125, 457, 0, { 0, 0, 0 }, { 0, 0, 0 }, 18077 /* struct pa_format_info *(void) */ },
+	/* 303 */ { EMU_HL_FUNCTION, 0, 43, 457, 2, { 0, 0, 0 }, { 0, 0, 0 }, 18107 /* void (struct pa_format_info *, const struct pa_channel_map *) */ },
+	/* 304 */ { EMU_HL_FUNCTION, 0, 43, 459, 2, { 0, 0, 0 }, { 0, 0, 0 }, 18169 /* void (struct pa_format_info *, int) */ },
+	/* 305 */ { EMU_HL_FUNCTION, 0, 43, 461, 3, { 0, 0, 0 }, { 0, 0, 0 }, 18205 /* void (struct pa_format_info *, const char *, int) */ },
+	/* 306 */ { EMU_HL_FUNCTION, 0, 43, 464, 4, { 0, 0, 0 }, { 0, 0, 0 }, 18255 /* void (struct pa_format_info *, const char *, const int *, int) */ },
+	/* 307 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 308, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 18318 /* const int * */ },
+	/* 308 */ { EMU_HL_SINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 18330 /* const int */ },
+	/* 309 */ { EMU_HL_FUNCTION, 0, 43, 468, 4, { 0, 0, 0 }, { 0, 0, 0 }, 18340 /* void (struct pa_format_info *, const char *, int, int) */ },
+	/* 310 */ { EMU_HL_FUNCTION, 0, 43, 472, 3, { 0, 0, 0 }, { 0, 0, 0 }, 18395 /* void (struct pa_format_info *, const char *, const char *) */ },
+	/* 311 */ { EMU_HL_FUNCTION, 0, 43, 475, 4, { 0, 0, 0 }, { 0, 0, 0 }, 18454 /* void (struct pa_format_info *, const char *, const char **, int) */ },
+	/* 312 */ { EMU_HL_POINTER, 0, 3, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 18519 /* const char ** */ },
+	/* 313 */ { EMU_HL_FUNCTION, 0, 43, 479, 2, { 0, 0, 0 }, { 0, 0, 0 }, 18533 /* void (struct pa_format_info *, enum pa_sample_format) */ },
+	/* 314 */ { EMU_HL_FUNCTION, 0, 1, 481, 3, { 0, 0, 0 }, { 0, 0, 0 }, 18587 /* char *(char *, unsigned long, const struct pa_format_info *) */ },
+	/* 315 */ { EMU_HL_FUNCTION, 0, 16, 484, 3, { 0, 0, 0 }, { 0, 0, 0 }, 18648 /* int (const struct pa_format_info *, struct pa_sample_spec *, struct pa_channel_map *) */ },
+	/* 316 */ { EMU_HL_POINTER, 0, 8, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 18734 /* struct pa_sample_spec * */ },
+	/* 317 */ { EMU_HL_FUNCTION, 0, 1, 487, 2, { 0, 0, 0 }, { 0, 0, 0 }, 18758 /* char *(char *, unsigned long) */ },
+	/* 318 */ { EMU_HL_FUNCTION, 0, 3, 489, 0, { 0, 0, 0 }, { 0, 0, 0 }, 18788 /* const char *(void) */ },
+	/* 319 */ { EMU_HL_FUNCTION, 0, 320, 489, 1, { 0, 0, 0 }, { 0, 0, 0 }, 18807 /* struct timeval *(struct timeval *) */ },
+	/* 320 */ { EMU_HL_POINTER, 0, 185, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 18842 /* struct timeval * */ },
+	/* 321 */ { EMU_HL_FUNCTION, 0, 43, 492, 3, { 0, 0, 0 }, { 0, 0, 0 }, 18859 /* void (struct pa_mainloop_api *, void (*)(struct pa_mainloop_api *, void *), void *) */ },
+	/* 322 */ { EMU_HL_POINTER, 0, 323, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 18943 /* void (*)(struct pa_mainloop_api *, void *) */ },
+	/* 323 */ { EMU_HL_FUNCTION, 0, 43, 490, 2, { 0, 0, 0 }, { 0, 0, 0 }, 18986 /* void (struct pa_mainloop_api *, void *) */ },
+	/* 324 */ { EMU_HL_FUNCTION, 0, 16, 495, 1, { 0, 0, 0 }, { 0, 0, 0 }, 19026 /* int (struct pa_mainloop *) */ },
+	/* 325 */ { EMU_HL_POINTER, 0, 326, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 19053 /* struct pa_mainloop * */ },
+	/* 326 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 19074 /* struct pa_mainloop */ },
+	/* 327 */ { EMU_HL_FUNCTION, 0, 43, 496, 1, { 0, 0, 0 }, { 0, 0, 0 }, 19093 /* void (struct pa_mainloop *) */ },
+	/* 328 */ { EMU_HL_FUNCTION, 0, 163, 497, 1, { 0, 0, 0 }, { 0, 0, 0 }, 19121 /* struct pa_mainloop_api *(struct pa_mainloop *) */ },
+	/* 329 */ { EMU_HL_FUNCTION, 0, 16, 498, 1, { 0, 0, 0 }, { 0, 0, 0 }, 19168 /* int (const struct pa_mainloop *) */ },
+	/* 330 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 326, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 19201 /* const struct pa_mainloop * */ },
+	/* 331 */ { EMU_HL_FUNCTION, 0, 16, 499, 3, { 0, 0, 0 }, { 0, 0, 0 }, 19228 /* int (struct pa_mainloop *, int, int *) */ },
+	/* 332 */ { EMU_HL_FUNCTION, 0, 325, 502, 0, { 0, 0, 0 }, { 0, 0, 0 }, 19267 /* struct pa_mainloop *(void) */ },
+	/* 333 */ { EMU_HL_FUNCTION, 0, 16, 502, 2, { 0, 0, 0 }, { 0, 0, 0 }, 19294 /* int (struct pa_mainloop *, int) */ },
+	/* 334 */ { EMU_HL_FUNCTION, 0, 43, 504, 2, { 0, 0, 0 }, { 0, 0, 0 }, 19326 /* void (struct pa_mainloop *, int) */ },
+	/* 335 */ { EMU_HL_FUNCTION, 0, 16, 506, 2, { 0, 0, 0 }, { 0, 0, 0 }, 19359 /* int (struct pa_mainloop *, int *) */ },
+	/* 336 */ { EMU_HL_FUNCTION, 0, 43, 512, 3, { 0, 0, 0 }, { 0, 0, 0 }, 19393 /* void (struct pa_mainloop *, int (*)(struct pollfd *, unsigned long, int, void *), void *) */ },
+	/* 337 */ { EMU_HL_POINTER, 0, 338, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 19483 /* int (*)(struct pollfd *, unsigned long, int, void *) */ },
+	/* 338 */ { EMU_HL_FUNCTION, 0, 16, 508, 4, { 0, 0, 0 }, { 0, 0, 0 }, 19536 /* int (struct pollfd *, unsigned long, int, void *) */ },
+	/* 339 */ { EMU_HL_POINTER, 0, 340, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 19586 /* struct pollfd * */ },
+	/* 340 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 19602 /* struct pollfd */ },
+	/* 341 */ { EMU_HL_UINT, 0, 0, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 104 /* unsigned long */ },
+	/* 342 */ { EMU_HL_FUNCTION, 0, 16, 515, 1, { 0, 0, 0 }, { 0, 0, 0 }, 19616 /* int (unsigned long) */ },
+	/* 343 */ { EMU_HL_FUNCTION, 0, 43, 516, 1, { 0, 0, 0 }, { 0, 0, 0 }, 19636 /* void (struct pa_operation *) */ },
+	/* 344 */ { EMU_HL_FUNCTION, 0, 345, 517, 1, { 0, 0, 0 }, { 0, 0, 0 }, 19665 /* enum pa_operation_state (const struct pa_operation *) */ },
+	/* 345 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 19719 /* enum pa_operation_state */ },
+	/* 346 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 37, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 19743 /* const struct pa_operation * */ },
+	/* 347 */ { EMU_HL_FUNCTION, 0, 36, 518, 1, { 0, 0, 0 }, { 0, 0, 0 }, 19771 /* struct pa_operation *(struct pa_operation *) */ },
+	/* 348 */ { EMU_HL_FUNCTION, 0, 43, 521, 3, { 0, 0, 0 }, { 0, 0, 0 }, 19816 /* void (struct pa_operation *, void (*)(struct pa_operation *, void *), void *) */ },
+	/* 349 */ { EMU_HL_POINTER, 0, 350, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 19894 /* void (*)(struct pa_operation *, void *) */ },
+	/* 350 */ { EMU_HL_FUNCTION, 0, 43, 519, 2, { 0, 0, 0 }, { 0, 0, 0 }, 19934 /* void (struct pa_operation *, void *) */ },
+	/* 351 */ { EMU_HL_FUNCTION, 0, 9, 524, 1, { 0, 0, 0 }, { 0, 0, 0 }, 19971 /* enum pa_sample_format (const char *) */ },
+	/* 352 */ { EMU_HL_FUNCTION, 0, 43, 525, 1, { 0, 0, 0 }, { 0, 0, 0 }, 20008 /* void (struct pa_proplist *) */ },
+	/* 353 */ { EMU_HL_FUNCTION, 0, 16, 526, 2, { 0, 0, 0 }, { 0, 0, 0 }, 20036 /* int (const struct pa_proplist *, const char *) */ },
+	/* 354 */ { EMU_HL_FUNCTION, 0, 74, 528, 1, { 0, 0, 0 }, { 0, 0, 0 }, 20083 /* struct pa_proplist *(const struct pa_proplist *) */ },
+	/* 355 */ { EMU_HL_FUNCTION, 0, 16, 529, 2, { 0, 0, 0 }, { 0, 0, 0 }, 20132 /* int (const struct pa_proplist *, const struct pa_proplist *) */ },
+	/* 356 */ { EMU_HL_FUNCTION, 0, 74, 531, 1, { 0, 0, 0 }, { 0, 0, 0 }, 20193 /* struct pa_proplist *(const char *) */ },
+	/* 357 */ { EMU_HL_FUNCTION, 0, 16, 532, 4, { 0, 0, 0 }, { 0, 0, 0 }, 20228 /* int (const struct pa_proplist *, const char *, const void **, unsigned long *) */ },
+	/* 358 */ { EMU_HL_POINTER, 0, 359, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 20307 /* const void ** */ },
+	/* 359 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 360, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 20321 /* const void * */ },
+	/* 360 */ { EMU_HL_VOID, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 20334 /* const void */ },
+	/* 361 */ { EMU_HL_POINTER, 0, 6, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 20345 /* unsigned long * */ },
+	/* 362 */ { EMU_HL_FUNCTION, 0, 3, 536, 2, { 0, 0, 0 }, { 0, 0, 0 }, 20361 /* const char *(const struct pa_proplist *, const char *) */ },
+	/* 363 */ { EMU_HL_FUNCTION, 0, 16, 538, 1, { 0, 0, 0 }, { 0, 0, 0 }, 20416 /* int (const struct pa_proplist *) */ },
+	/* 364 */ { EMU_HL_FUNCTION, 0, 3, 539, 2, { 0, 0, 0 }, { 0, 0, 0 }, 20449 /* const char *(const struct pa_proplist *, void **) */ },
+	/* 365 */ { EMU_HL_POINTER, 0, 44, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 20499 /* void ** */ },
+	/* 366 */ { EMU_HL_FUNCTION, 0, 16, 541, 1, { 0, 0, 0 }, { 0, 0, 0 }, 20507 /* int (const char *) */ },
+	/* 367 */ { EMU_HL_FUNCTION, 0, 74, 542, 0, { 0, 0, 0 }, { 0, 0, 0 }, 20526 /* struct pa_proplist *(void) */ },
+	/* 368 */ { EMU_HL_FUNCTION, 0, 16, 542, 4, { 0, 0, 0 }, { 0, 0, 0 }, 20553 /* int (struct pa_proplist *, const char *, const void *, unsigned long) */ },
+	/* 369 */ { EMU_HL_FUNCTION, EMU_HL_F_VARIADIC, 16, 546, 3, { 0, 0, 0 }, { 0, 0, 0 }, 20623 /* int (struct pa_proplist *, const char *, const char *, ...) */ },
+	/* 370 */ { EMU_HL_FUNCTION, 0, 16, 549, 2, { 0, 0, 0 }, { 0, 0, 0 }, 20683 /* int (struct pa_proplist *, const char *) */ },
+	/* 371 */ { EMU_HL_FUNCTION, 0, 16, 551, 3, { 0, 0, 0 }, { 0, 0, 0 }, 20724 /* int (struct pa_proplist *, const char *, const char *) */ },
+	/* 372 */ { EMU_HL_FUNCTION, 0, 10, 554, 1, { 0, 0, 0 }, { 0, 0, 0 }, 20779 /* unsigned int (const struct pa_proplist *) */ },
+	/* 373 */ { EMU_HL_FUNCTION, 0, 1, 555, 1, { 0, 0, 0 }, { 0, 0, 0 }, 20821 /* char *(const struct pa_proplist *) */ },
+	/* 374 */ { EMU_HL_FUNCTION, 0, 1, 556, 2, { 0, 0, 0 }, { 0, 0, 0 }, 20856 /* char *(const struct pa_proplist *, const char *) */ },
+	/* 375 */ { EMU_HL_FUNCTION, 0, 16, 558, 2, { 0, 0, 0 }, { 0, 0, 0 }, 20905 /* int (struct pa_proplist *, const char *const *) */ },
+	/* 376 */ { EMU_HL_FUNCTION, 0, 43, 560, 3, { 0, 0, 0 }, { 0, 0, 0 }, 20953 /* void (struct pa_proplist *, enum pa_update_mode, const struct pa_proplist *) */ },
+	/* 377 */ { EMU_HL_FUNCTION, 0, 14, 563, 0, { 0, 0, 0 }, { 0, 0, 0 }, 21030 /* unsigned long (void) */ },
+	/* 378 */ { EMU_HL_FUNCTION, 0, 16, 563, 1, { 0, 0, 0 }, { 0, 0, 0 }, 21051 /* int (enum pa_sample_format) */ },
+	/* 379 */ { EMU_HL_FUNCTION, 0, 3, 564, 1, { 0, 0, 0 }, { 0, 0, 0 }, 21079 /* const char *(enum pa_sample_format) */ },
+	/* 380 */ { EMU_HL_FUNCTION, 0, 16, 565, 1, { 0, 0, 0 }, { 0, 0, 0 }, 21115 /* int (unsigned int) */ },
+	/* 381 */ { EMU_HL_FUNCTION, 0, 6, 566, 1, { 0, 0, 0 }, { 0, 0, 0 }, 21134 /* unsigned long (enum pa_sample_format) */ },
+	/* 382 */ { EMU_HL_FUNCTION, 0, 16, 567, 2, { 0, 0, 0 }, { 0, 0, 0 }, 21172 /* int (const struct pa_sample_spec *, const struct pa_sample_spec *) */ },
+	/* 383 */ { EMU_HL_FUNCTION, 0, 316, 569, 1, { 0, 0, 0 }, { 0, 0, 0 }, 21239 /* struct pa_sample_spec *(struct pa_sample_spec *) */ },
+	/* 384 */ { EMU_HL_FUNCTION, 0, 1, 570, 3, { 0, 0, 0 }, { 0, 0, 0 }, 21288 /* char *(char *, unsigned long, const struct pa_sample_spec *) */ },
+	/* 385 */ { EMU_HL_FUNCTION, 0, 16, 573, 1, { 0, 0, 0 }, { 0, 0, 0 }, 21349 /* int (const struct pa_sample_spec *) */ },
+	/* 386 */ { EMU_HL_FUNCTION, 0, 43, 574, 1, { 0, 0, 0 }, { 0, 0, 0 }, 21385 /* void (struct pa_signal_event *) */ },
+	/* 387 */ { EMU_HL_POINTER, 0, 388, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 21417 /* struct pa_signal_event * */ },
+	/* 388 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 21442 /* struct pa_signal_event */ },
+	/* 389 */ { EMU_HL_FUNCTION, 0, 16, 575, 1, { 0, 0, 0 }, { 0, 0, 0 }, 21465 /* int (struct pa_mainloop_api *) */ },
+	/* 390 */ { EMU_HL_FUNCTION, 0, 387, 580, 3, { 0, 0, 0 }, { 0, 0, 0 }, 21496 /* struct pa_signal_event *(int, void (*)(struct pa_mainloop_api *, struct pa_signal_event *, int, void *), void *) */ },
+	/* 391 */ { EMU_HL_POINTER, 0, 392, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 21609 /* void (*)(struct pa_mainloop_api *, struct pa_signal_event *, int, void *) */ },
+	/* 392 */ { EMU_HL_FUNCTION, 0, 43, 576, 4, { 0, 0, 0 }, { 0, 0, 0 }, 21683 /* void (struct pa_mainloop_api *, struct pa_signal_event *, int, void *) */ },
+	/* 393 */ { EMU_HL_FUNCTION, 0, 43, 586, 2, { 0, 0, 0 }, { 0, 0, 0 }, 21754 /* void (struct pa_signal_event *, void (*)(struct pa_mainloop_api *, struct pa_signal_event *, void *)) */ },
+	/* 394 */ { EMU_HL_POINTER, 0, 395, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 21856 /* void (*)(struct pa_mainloop_api *, struct pa_signal_event *, void *) */ },
+	/* 395 */ { EMU_HL_FUNCTION, 0, 43, 583, 3, { 0, 0, 0 }, { 0, 0, 0 }, 21925 /* void (struct pa_mainloop_api *, struct pa_signal_event *, void *) */ },
+	/* 396 */ { EMU_HL_FUNCTION, 0, 16, 588, 3, { 0, 0, 0 }, { 0, 0, 0 }, 21991 /* int (struct pa_stream *, void **, unsigned long *) */ },
+	/* 397 */ { EMU_HL_POINTER, 0, 398, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 22042 /* struct pa_stream * */ },
+	/* 398 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 22061 /* struct pa_stream */ },
+	/* 399 */ { EMU_HL_FUNCTION, 0, 16, 591, 1, { 0, 0, 0 }, { 0, 0, 0 }, 22078 /* int (struct pa_stream *) */ },
+	/* 400 */ { EMU_HL_FUNCTION, 0, 16, 592, 6, { 0, 0, 0 }, { 0, 0, 0 }, 22103 /* int (struct pa_stream *, const char *, const struct pa_buffer_attr *, enum pa_stream_flags, const struct pa_cvolume *, struct pa_stream *) */ },
+	/* 401 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 402, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 22242 /* const struct pa_buffer_attr * */ },
+	/* 402 */ { EMU_HL_STRUCT, EMU_HL_F_SAME, 0, 199, 5, { 20, 20, 20 }, { 4, 4, 4 }, 22272 /* const struct pa_buffer_attr */ },
+	/* 403 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 22300 /* enum pa_stream_flags */ },
+	/* 404 */ { EMU_HL_FUNCTION, 0, 16, 598, 4, { 0, 0, 0 }, { 0, 0, 0 }, 22321 /* int (struct pa_stream *, const char *, const struct pa_buffer_attr *, enum pa_stream_flags) */ },
+	/* 405 */ { EMU_HL_FUNCTION, 0, 16, 602, 2, { 0, 0, 0 }, { 0, 0, 0 }, 22413 /* int (struct pa_stream *, unsigned long) */ },
+	/* 406 */ { EMU_HL_FUNCTION, 0, 36, 607, 4, { 0, 0, 0 }, { 0, 0, 0 }, 22453 /* struct pa_operation *(struct pa_stream *, int, void (*)(struct pa_stream *, int, void *), void *) */ },
+	/* 407 */ { EMU_HL_POINTER, 0, 408, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 22551 /* void (*)(struct pa_stream *, int, void *) */ },
+	/* 408 */ { EMU_HL_FUNCTION, 0, 43, 604, 3, { 0, 0, 0 }, { 0, 0, 0 }, 22593 /* void (struct pa_stream *, int, void *) */ },
+	/* 409 */ { EMU_HL_FUNCTION, 0, 36, 611, 3, { 0, 0, 0 }, { 0, 0, 0 }, 22632 /* struct pa_operation *(struct pa_stream *, void (*)(struct pa_stream *, int, void *), void *) */ },
+	/* 410 */ { EMU_HL_FUNCTION, 0, 401, 614, 1, { 0, 0, 0 }, { 0, 0, 0 }, 22725 /* const struct pa_buffer_attr *(struct pa_stream *) */ },
+	/* 411 */ { EMU_HL_FUNCTION, 0, 17, 615, 1, { 0, 0, 0 }, { 0, 0, 0 }, 22775 /* const struct pa_channel_map *(struct pa_stream *) */ },
+	/* 412 */ { EMU_HL_FUNCTION, 0, 38, 616, 1, { 0, 0, 0 }, { 0, 0, 0 }, 22825 /* struct pa_context *(const struct pa_stream *) */ },
+	/* 413 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 398, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 22871 /* const struct pa_stream * */ },
+	/* 414 */ { EMU_HL_FUNCTION, 0, 10, 617, 1, { 0, 0, 0 }, { 0, 0, 0 }, 22896 /* unsigned int (const struct pa_stream *) */ },
+	/* 415 */ { EMU_HL_FUNCTION, 0, 3, 618, 1, { 0, 0, 0 }, { 0, 0, 0 }, 22936 /* const char *(const struct pa_stream *) */ },
+	/* 416 */ { EMU_HL_FUNCTION, 0, 277, 619, 1, { 0, 0, 0 }, { 0, 0, 0 }, 22975 /* const struct pa_format_info *(const struct pa_stream *) */ },
+	/* 417 */ { EMU_HL_FUNCTION, 0, 16, 620, 3, { 0, 0, 0 }, { 0, 0, 0 }, 23031 /* int (struct pa_stream *, unsigned long *, int *) */ },
+	/* 418 */ { EMU_HL_POINTER, 0, 14, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 20345 /* unsigned long * */ },
+	/* 419 */ { EMU_HL_FUNCTION, 0, 7, 623, 1, { 0, 0, 0 }, { 0, 0, 0 }, 23080 /* const struct pa_sample_spec *(struct pa_stream *) */ },
+	/* 420 */ { EMU_HL_FUNCTION, 0, 421, 624, 1, { 0, 0, 0 }, { 0, 0, 0 }, 23130 /* enum pa_stream_state (const struct pa_stream *) */ },
+	/* 421 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 23178 /* enum pa_stream_state */ },
+	/* 422 */ { EMU_HL_FUNCTION, 0, 16, 625, 2, { 0, 0, 0 }, { 0, 0, 0 }, 23199 /* int (struct pa_stream *, unsigned long *) */ },
+	/* 423 */ { EMU_HL_FUNCTION, 0, 424, 627, 1, { 0, 0, 0 }, { 0, 0, 0 }, 23241 /* const struct pa_timing_info *(struct pa_stream *) */ },
+	/* 424 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 425, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 23291 /* const struct pa_timing_info * */ },
+	/* 425 */ { EMU_HL_STRUCT, 0, 0, 204, 13, { 88, 104, 88 }, { 4, 8, 4 }, 23321 /* const struct pa_timing_info */ },
+	/* 426 */ { EMU_HL_FUNCTION, 0, 80, 628, 1, { 0, 0, 0 }, { 0, 0, 0 }, 23349 /* long (const struct pa_stream *) */ },
+	/* 427 */ { EMU_HL_FUNCTION, 0, 16, 629, 1, { 0, 0, 0 }, { 0, 0, 0 }, 23381 /* int (const struct pa_stream *) */ },
+	/* 428 */ { EMU_HL_FUNCTION, 0, 397, 630, 4, { 0, 0, 0 }, { 0, 0, 0 }, 23412 /* struct pa_stream *(struct pa_context *, const char *, const struct pa_sample_spec *, const struct pa_channel_map *) */ },
+	/* 429 */ { EMU_HL_FUNCTION, 0, 397, 634, 5, { 0, 0, 0 }, { 0, 0, 0 }, 23528 /* struct pa_stream *(struct pa_context *, const char *, struct pa_format_info *const *, unsigned int, struct pa_proplist *) */ },
+	/* 430 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 431, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 23650 /* struct pa_format_info *const * */ },
+	/* 431 */ { EMU_HL_POINTER, 0, 126, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 23681 /* struct pa_format_info *const */ },
+	/* 432 */ { EMU_HL_FUNCTION, 0, 397, 639, 5, { 0, 0, 0 }, { 0, 0, 0 }, 23710 /* struct pa_stream *(struct pa_context *, const char *, const struct pa_sample_spec *, const struct pa_channel_map *, struct pa_proplist *) */ },
+	/* 433 */ { EMU_HL_FUNCTION, 0, 16, 644, 3, { 0, 0, 0 }, { 0, 0, 0 }, 23848 /* int (struct pa_stream *, const void **, unsigned long *) */ },
+	/* 434 */ { EMU_HL_FUNCTION, 0, 36, 647, 4, { 0, 0, 0 }, { 0, 0, 0 }, 23905 /* struct pa_operation *(struct pa_stream *, const char *const *, void (*)(struct pa_stream *, int, void *), void *) */ },
+	/* 435 */ { EMU_HL_FUNCTION, 0, 36, 651, 5, { 0, 0, 0 }, { 0, 0, 0 }, 24019 /* struct pa_operation *(struct pa_stream *, enum pa_update_mode, struct pa_proplist *, void (*)(struct pa_stream *, int, void *), void *) */ },
+	/* 436 */ { EMU_HL_FUNCTION, 0, 6, 656, 1, { 0, 0, 0 }, { 0, 0, 0 }, 24155 /* unsigned long (const struct pa_stream *) */ },
+	/* 437 */ { EMU_HL_FUNCTION, 0, 397, 657, 1, { 0, 0, 0 }, { 0, 0, 0 }, 24196 /* struct pa_stream *(struct pa_stream *) */ },
+	/* 438 */ { EMU_HL_FUNCTION, 0, 36, 658, 4, { 0, 0, 0 }, { 0, 0, 0 }, 24235 /* struct pa_operation *(struct pa_stream *, const struct pa_buffer_attr *, void (*)(struct pa_stream *, int, void *), void *) */ },
+	/* 439 */ { EMU_HL_FUNCTION, 0, 43, 664, 3, { 0, 0, 0 }, { 0, 0, 0 }, 24359 /* void (struct pa_stream *, void (*)(struct pa_stream *, void *), void *) */ },
+	/* 440 */ { EMU_HL_POINTER, 0, 441, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 24431 /* void (*)(struct pa_stream *, void *) */ },
+	/* 441 */ { EMU_HL_FUNCTION, 0, 43, 662, 2, { 0, 0, 0 }, { 0, 0, 0 }, 24468 /* void (struct pa_stream *, void *) */ },
+	/* 442 */ { EMU_HL_FUNCTION, 0, 43, 671, 3, { 0, 0, 0 }, { 0, 0, 0 }, 24502 /* void (struct pa_stream *, void (*)(struct pa_stream *, const char *, struct pa_proplist *, void *), void *) */ },
+	/* 443 */ { EMU_HL_POINTER, 0, 444, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 24610 /* void (*)(struct pa_stream *, const char *, struct pa_proplist *, void *) */ },
+	/* 444 */ { EMU_HL_FUNCTION, 0, 43, 667, 4, { 0, 0, 0 }, { 0, 0, 0 }, 24683 /* void (struct pa_stream *, const char *, struct pa_proplist *, void *) */ },
+	/* 445 */ { EMU_HL_FUNCTION, 0, 16, 674, 2, { 0, 0, 0 }, { 0, 0, 0 }, 24753 /* int (struct pa_stream *, unsigned int) */ },
+	/* 446 */ { EMU_HL_FUNCTION, 0, 36, 676, 4, { 0, 0, 0 }, { 0, 0, 0 }, 24792 /* struct pa_operation *(struct pa_stream *, const char *, void (*)(struct pa_stream *, int, void *), void *) */ },
+	/* 447 */ { EMU_HL_FUNCTION, 0, 43, 683, 3, { 0, 0, 0 }, { 0, 0, 0 }, 24899 /* void (struct pa_stream *, void (*)(struct pa_stream *, unsigned long, void *), void *) */ },
+	/* 448 */ { EMU_HL_POINTER, 0, 449, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 24986 /* void (*)(struct pa_stream *, unsigned long, void *) */ },
+	/* 449 */ { EMU_HL_FUNCTION, 0, 43, 680, 3, { 0, 0, 0 }, { 0, 0, 0 }, 25038 /* void (struct pa_stream *, unsigned long, void *) */ },
+	/* 450 */ { EMU_HL_FUNCTION, 0, 43, 686, 1, { 0, 0, 0 }, { 0, 0, 0 }, 25087 /* void (struct pa_stream *) */ },
+	/* 451 */ { EMU_HL_FUNCTION, 0, 36, 687, 4, { 0, 0, 0 }, { 0, 0, 0 }, 25113 /* struct pa_operation *(struct pa_stream *, unsigned int, void (*)(struct pa_stream *, int, void *), void *) */ },
+	/* 452 */ { EMU_HL_FUNCTION, 0, 16, 692, 6, { 0, 0, 0 }, { 0, 0, 0 }, 25220 /* int (struct pa_stream *, const void *, unsigned long, void (*)(void *), long, enum pa_seek_mode) */ },
+	/* 453 */ { EMU_HL_POINTER, 0, 454, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 25317 /* void (*)(void *) */ },
+	/* 454 */ { EMU_HL_FUNCTION, 0, 43, 691, 1, { 0, 0, 0 }, { 0, 0, 0 }, 25334 /* void (void *) */ },
+	/* 455 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 25348 /* enum pa_seek_mode */ },
+	/* 456 */ { EMU_HL_FUNCTION, 0, 16, 698, 7, { 0, 0, 0 }, { 0, 0, 0 }, 25366 /* int (struct pa_stream *, const void *, unsigned long, void (*)(void *), void *, long, enum pa_seek_mode) */ },
+	/* 457 */ { EMU_HL_FUNCTION, 0, 3, 705, 1, { 0, 0, 0 }, { 0, 0, 0 }, 25471 /* const char *(int) */ },
+	/* 458 */ { EMU_HL_FUNCTION, 0, 256, 706, 3, { 0, 0, 0 }, { 0, 0, 0 }, 25489 /* struct pa_cvolume *(struct pa_cvolume *, const struct pa_cvolume *, unsigned int) */ },
+	/* 459 */ { EMU_HL_FUNCTION, 0, 10, 709, 2, { 0, 0, 0 }, { 0, 0, 0 }, 25571 /* unsigned int (unsigned int, unsigned int) */ },
+	/* 460 */ { EMU_HL_FUNCTION, 0, 10, 711, 1, { 0, 0, 0 }, { 0, 0, 0 }, 25613 /* unsigned int (double) */ },
+	/* 461 */ { EMU_HL_FLOAT, 0, 0, 0, 0, { 8, 8, 8 }, { 4, 8, 8 }, 25635 /* double */ },
+	/* 462 */ { EMU_HL_FUNCTION, 0, 461, 712, 1, { 0, 0, 0 }, { 0, 0, 0 }, 25642 /* double (unsigned int) */ },
+	/* 463 */ { EMU_HL_FUNCTION, 0, 16, 713, 1, { 0, 0, 0 }, { 0, 0, 0 }, 25664 /* int (int) */ },
+	/* 464 */ { EMU_HL_FUNCTION, 0, 43, 714, 1, { 0, 0, 0 }, { 0, 0, 0 }, 25674 /* void (struct pa_threaded_mainloop *) */ },
+	/* 465 */ { EMU_HL_POINTER, 0, 466, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 25711 /* struct pa_threaded_mainloop * */ },
+	/* 466 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 25741 /* struct pa_threaded_mainloop */ },
+	/* 467 */ { EMU_HL_FUNCTION, 0, 163, 715, 1, { 0, 0, 0 }, { 0, 0, 0 }, 25769 /* struct pa_mainloop_api *(struct pa_threaded_mainloop *) */ },
+	/* 468 */ { EMU_HL_FUNCTION, 0, 16, 716, 1, { 0, 0, 0 }, { 0, 0, 0 }, 25825 /* int (const struct pa_threaded_mainloop *) */ },
+	/* 469 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 466, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 25867 /* const struct pa_threaded_mainloop * */ },
+	/* 470 */ { EMU_HL_FUNCTION, 0, 16, 717, 1, { 0, 0, 0 }, { 0, 0, 0 }, 25903 /* int (struct pa_threaded_mainloop *) */ },
+	/* 471 */ { EMU_HL_FUNCTION, 0, 465, 718, 0, { 0, 0, 0 }, { 0, 0, 0 }, 25939 /* struct pa_threaded_mainloop *(void) */ },
+	/* 472 */ { EMU_HL_FUNCTION, 0, 43, 720, 3, { 0, 0, 0 }, { 0, 0, 0 }, 25975 /* void (struct pa_threaded_mainloop *, void (*)(struct pa_threaded_mainloop *, void *), void *) */ },
+	/* 473 */ { EMU_HL_POINTER, 0, 474, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 26069 /* void (*)(struct pa_threaded_mainloop *, void *) */ },
+	/* 474 */ { EMU_HL_FUNCTION, 0, 43, 718, 2, { 0, 0, 0 }, { 0, 0, 0 }, 26117 /* void (struct pa_threaded_mainloop *, void *) */ },
+	/* 475 */ { EMU_HL_FUNCTION, 0, 43, 723, 2, { 0, 0, 0 }, { 0, 0, 0 }, 26162 /* void (struct pa_threaded_mainloop *, const char *) */ },
+	/* 476 */ { EMU_HL_FUNCTION, 0, 43, 725, 2, { 0, 0, 0 }, { 0, 0, 0 }, 26213 /* void (struct pa_threaded_mainloop *, int) */ },
+	/* 477 */ { EMU_HL_FUNCTION, 0, 320, 727, 2, { 0, 0, 0 }, { 0, 0, 0 }, 26255 /* struct timeval *(struct timeval *, unsigned long) */ },
+	/* 478 */ { EMU_HL_FUNCTION, 0, 14, 729, 1, { 0, 0, 0 }, { 0, 0, 0 }, 26305 /* unsigned long (const struct timeval *) */ },
+	/* 479 */ { EMU_HL_FUNCTION, 0, 16, 730, 2, { 0, 0, 0 }, { 0, 0, 0 }, 26344 /* int (const struct timeval *, const struct timeval *) */ },
+	/* 480 */ { EMU_HL_FUNCTION, 0, 14, 732, 2, { 0, 0, 0 }, { 0, 0, 0 }, 26397 /* unsigned long (const struct timeval *, const struct timeval *) */ },
+	/* 481 */ { EMU_HL_FUNCTION, 0, 6, 734, 2, { 0, 0, 0 }, { 0, 0, 0 }, 269 /* unsigned long (unsigned long, const struct pa_sample_spec *) */ },
+	/* 482 */ { EMU_HL_FUNCTION, 0, 1, 736, 4, { 0, 0, 0 }, { 0, 0, 0 }, 26460 /* char *(char *, unsigned long, unsigned int, int) */ },
+	/* 483 */ { EMU_HL_FUNCTION, 0, 44, 740, 1, { 0, 0, 0 }, { 0, 0, 0 }, 26509 /* void *(unsigned long) */ },
+	/* 484 */ { EMU_HL_FUNCTION, 0, 44, 741, 2, { 0, 0, 0 }, { 0, 0, 0 }, 26531 /* void *(const void *, unsigned long) */ },
+	/* 485 */ { EMU_HL_FUNCTION, 0, 44, 743, 2, { 0, 0, 0 }, { 0, 0, 0 }, 26567 /* void *(void *, unsigned long) */ },
+	/* 486 */ { EMU_HL_FUNCTION, 0, 1, 745, 2, { 0, 0, 0 }, { 0, 0, 0 }, 26597 /* char *(const char *, unsigned long) */ },
 };
 
 static const struct emu_hl_field fields[] = {
-	{ 9, 0, 0, 0, { 0, 0, 0 }, "format" },
-	{ 10, 0, 0, 0, { 32, 32, 32 }, "rate" },
-	{ 11, 0, 0, 0, { 64, 64, 64 }, "channels" },
-	{ 11, 0, 0, 0, { 0, 0, 0 }, "channels" },
-	{ 19, 0, 0, 0, { 32, 32, 32 }, "map" },
-	{ 49, 0, 0, 0, { 0, 0, 0 }, "prefork" },
-	{ 49, 0, 0, 0, { 32, 64, 32 }, "postfork" },
-	{ 49, 0, 0, 0, { 64, 128, 64 }, "atfork" },
-	{ 10, 0, 0, 0, { 0, 0, 0 }, "index" },
-	{ 3, 0, 0, 0, { 32, 64, 32 }, "name" },
-	{ 40, 0, 0, 0, { 64, 128, 64 }, "type" },
-	{ 3, 0, 0, 0, { 96, 192, 96 }, "module" },
-	{ 3, 0, 0, 0, { 128, 256, 128 }, "argument" },
-	{ 3, 0, 0, 0, { 0, 0, 0 }, "name" },
-	{ 3, 0, 0, 0, { 32, 64, 32 }, "description" },
-	{ 10, 0, 0, 0, { 64, 128, 64 }, "n_sinks" },
-	{ 10, 0, 0, 0, { 96, 160, 96 }, "n_sources" },
-	{ 10, 0, 0, 0, { 128, 192, 128 }, "priority" },
-	{ 3, 0, 0, 0, { 0, 0, 0 }, "name" },
-	{ 3, 0, 0, 0, { 32, 64, 32 }, "description" },
-	{ 10, 0, 0, 0, { 64, 128, 64 }, "n_sinks" },
-	{ 10, 0, 0, 0, { 96, 160, 96 }, "n_sources" },
-	{ 10, 0, 0, 0, { 128, 192, 128 }, "priority" },
-	{ 16, 0, 0, 0, { 160, 224, 160 }, "available" },
-	{ 3, 0, 0, 0, { 0, 0, 0 }, "name" },
-	{ 3, 0, 0, 0, { 32, 64, 32 }, "description" },
-	{ 10, 0, 0, 0, { 64, 128, 64 }, "priority" },
-	{ 16, 0, 0, 0, { 96, 160, 96 }, "available" },
-	{ 16, 0, 0, 0, { 128, 192, 128 }, "direction" },
-	{ 10, 0, 0, 0, { 160, 224, 160 }, "n_profiles" },
-	{ 79, 0, 0, 0, { 192, 256, 192 }, "profiles" },
-	{ 74, 0, 0, 0, { 224, 320, 224 }, "proplist" },
-	{ 80, 0, 0, 0, { 256, 384, 256 }, "latency_offset" },
-	{ 81, 0, 0, 0, { 320, 448, 320 }, "profiles2" },
-	{ 3, 0, 0, 0, { 352, 512, 352 }, "availability_group" },
-	{ 10, 0, 0, 0, { 384, 576, 384 }, "type" },
-	{ 10, 0, 0, 0, { 0, 0, 0 }, "index" },
-	{ 3, 0, 0, 0, { 32, 64, 32 }, "name" },
-	{ 10, 0, 0, 0, { 64, 128, 64 }, "owner_module" },
-	{ 3, 0, 0, 0, { 96, 192, 96 }, "driver" },
-	{ 10, 0, 0, 0, { 128, 256, 128 }, "n_profiles" },
-	{ 72, 0, 0, 0, { 160, 320, 160 }, "profiles" },
-	{ 72, 0, 0, 0, { 192, 384, 192 }, "active_profile" },
-	{ 74, 0, 0, 0, { 224, 448, 224 }, "proplist" },
-	{ 10, 0, 0, 0, { 256, 512, 256 }, "n_ports" },
-	{ 76, 0, 0, 0, { 288, 576, 288 }, "ports" },
-	{ 81, 0, 0, 0, { 320, 640, 320 }, "profiles2" },
-	{ 82, 0, 0, 0, { 352, 704, 352 }, "active_profile2" },
-	{ 10, 0, 0, 0, { 0, 0, 0 }, "index" },
-	{ 3, 0, 0, 0, { 32, 64, 32 }, "name" },
-	{ 10, 0, 0, 0, { 64, 128, 64 }, "owner_module" },
-	{ 3, 0, 0, 0, { 96, 192, 96 }, "driver" },
-	{ 74, 0, 0, 0, { 128, 256, 128 }, "proplist" },
-	{ 10, 0, 0, 0, { 0, 0, 0 }, "index" },
-	{ 3, 0, 0, 0, { 32, 64, 32 }, "name" },
-	{ 3, 0, 0, 0, { 64, 128, 64 }, "argument" },
-	{ 10, 0, 0, 0, { 96, 192, 96 }, "n_used" },
-	{ 16, 0, 0, 0, { 128, 224, 128 }, "auto_unload" },
-	{ 74, 0, 0, 0, { 160, 256, 160 }, "proplist" },
-	{ 11, 0, 0, 0, { 0, 0, 0 }, "channels" },
-	{ 105, 0, 0, 0, { 32, 32, 32 }, "values" },
-	{ 10, 0, 0, 0, { 0, 0, 0 }, "index" },
-	{ 3, 0, 0, 0, { 32, 64, 32 }, "name" },
-	{ 104, 0, 0, 0, { 64, 128, 64 }, "volume" },
-	{ 8, 0, 0, 0, { 1120, 1184, 1120 }, "sample_spec" },
-	{ 18, 0, 0, 0, { 1216, 1280, 1216 }, "channel_map" },
-	{ 14, 0, 0, 0, { 2272, 2368, 2272 }, "duration" },
-	{ 10, 0, 0, 0, { 2336, 2432, 2336 }, "bytes" },
-	{ 16, 0, 0, 0, { 2368, 2464, 2368 }, "lazy" },
-	{ 3, 0, 0, 0, { 2400, 2496, 2400 }, "filename" },
-	{ 74, 0, 0, 0, { 2432, 2560, 2432 }, "proplist" },
-	{ 3, 0, EMU_HL_FA_STRING, 0, { 0, 0, 0 }, "user_name" },
-	{ 3, 0, EMU_HL_FA_STRING, 0, { 32, 64, 32 }, "host_name" },
-	{ 3, 0, EMU_HL_FA_STRING, 0, { 64, 128, 64 }, "server_version" },
-	{ 3, 0, EMU_HL_FA_STRING, 0, { 96, 192, 96 }, "server_name" },
-	{ 8, 0, 0, 0, { 128, 256, 128 }, "sample_spec" },
-	{ 3, 0, EMU_HL_FA_STRING, 0, { 224, 384, 224 }, "default_sink_name" },
-	{ 3, 0, EMU_HL_FA_STRING, 0, { 256, 448, 256 }, "default_source_name" },
-	{ 10, 0, 0, 0, { 288, 512, 288 }, "cookie" },
-	{ 18, 0, 0, 0, { 320, 544, 320 }, "channel_map" },
-	{ 3, 0, EMU_HL_FA_STRING, 0, { 0, 0, 0 }, "name" },
-	{ 3, 0, EMU_HL_FA_STRING, 0, { 32, 64, 32 }, "description" },
-	{ 10, 0, 0, 0, { 64, 128, 64 }, "priority" },
-	{ 16, 0, 0, 0, { 96, 160, 96 }, "available" },
-	{ 3, 0, EMU_HL_FA_STRING, 0, { 128, 192, 128 }, "availability_group" },
-	{ 10, 0, 0, 0, { 160, 256, 160 }, "type" },
-	{ 127, 0, 0, 0, { 0, 0, 0 }, "encoding" },
-	{ 74, 0, 0, 0, { 32, 64, 32 }, "plist" },
-	{ 3, 0, EMU_HL_FA_STRING, 0, { 0, 0, 0 }, "name" },
-	{ 10, 0, 0, 0, { 32, 64, 32 }, "index" },
-	{ 3, 0, EMU_HL_FA_STRING, 0, { 64, 128, 64 }, "description" },
-	{ 8, 0, 0, 0, { 96, 192, 96 }, "sample_spec" },
-	{ 18, 0, 0, 0, { 192, 288, 192 }, "channel_map" },
-	{ 10, 0, 0, 0, { 1248, 1344, 1248 }, "owner_module" },
-	{ 104, 0, 0, 0, { 1280, 1376, 1280 }, "volume" },
-	{ 16, 0, 0, 0, { 2336, 2432, 2336 }, "mute" },
-	{ 10, 0, 0, 0, { 2368, 2464, 2368 }, "monitor_source" },
-	{ 3, 0, EMU_HL_FA_STRING, 0, { 2400, 2496, 2400 }, "monitor_source_name" },
-	{ 14, 0, 0, 0, { 2432, 2560, 2432 }, "latency" },
-	{ 3, 0, EMU_HL_FA_STRING, 0, { 2496, 2624, 2496 }, "driver" },
-	{ 119, 0, 0, 0, { 2528, 2688, 2528 }, "flags" },
-	{ 74, 0, 0, 0, { 2560, 2752, 2560 }, "proplist" },
-	{ 14, 0, 0, 0, { 2592, 2816, 2592 }, "configured_latency" },
-	{ 10, 0, 0, 0, { 2656, 2880, 2656 }, "base_volume" },
-	{ 120, 0, 0, 0, { 2688, 2912, 2688 }, "state" },
-	{ 10, 0, 0, 0, { 2720, 2944, 2720 }, "n_volume_steps" },
-	{ 10, 0, 0, 0, { 2752, 2976, 2752 }, "card" },
-	{ 10, 0, 0, 0, { 2784, 3008, 2784 }, "n_ports" },
-	{ 121, 0, EMU_HL_FA_COUNT_FIELD, 19, { 2816, 3072, 2816 }, "ports" },
-	{ 122, 0, 0, 0, { 2848, 3136, 2848 }, "active_port" },
-	{ 11, 0, 0, 0, { 2880, 3200, 2880 }, "n_formats" },
-	{ 124, 0, EMU_HL_FA_COUNT_FIELD, 22, { 2912, 3264, 2912 }, "formats" },
-	{ 10, 0, 0, 0, { 0, 0, 0 }, "index" },
-	{ 3, 0, 0, 0, { 32, 64, 32 }, "name" },
-	{ 10, 0, 0, 0, { 64, 128, 64 }, "owner_module" },
-	{ 10, 0, 0, 0, { 96, 160, 96 }, "client" },
-	{ 10, 0, 0, 0, { 128, 192, 128 }, "sink" },
-	{ 8, 0, 0, 0, { 160, 224, 160 }, "sample_spec" },
-	{ 18, 0, 0, 0, { 256, 320, 256 }, "channel_map" },
-	{ 104, 0, 0, 0, { 1312, 1376, 1312 }, "volume" },
-	{ 14, 0, 0, 0, { 2368, 2432, 2368 }, "buffer_usec" },
-	{ 14, 0, 0, 0, { 2432, 2496, 2432 }, "sink_usec" },
-	{ 3, 0, 0, 0, { 2496, 2560, 2496 }, "resample_method" },
-	{ 3, 0, 0, 0, { 2528, 2624, 2528 }, "driver" },
-	{ 16, 0, 0, 0, { 2560, 2688, 2560 }, "mute" },
-	{ 74, 0, 0, 0, { 2592, 2752, 2592 }, "proplist" },
-	{ 16, 0, 0, 0, { 2624, 2816, 2624 }, "corked" },
-	{ 16, 0, 0, 0, { 2656, 2848, 2656 }, "has_volume" },
-	{ 16, 0, 0, 0, { 2688, 2880, 2688 }, "volume_writable" },
-	{ 125, 0, 0, 0, { 2720, 2944, 2720 }, "format" },
-	{ 3, 0, EMU_HL_FA_STRING, 0, { 0, 0, 0 }, "name" },
-	{ 3, 0, EMU_HL_FA_STRING, 0, { 32, 64, 32 }, "description" },
-	{ 10, 0, 0, 0, { 64, 128, 64 }, "priority" },
-	{ 16, 0, 0, 0, { 96, 160, 96 }, "available" },
-	{ 3, 0, EMU_HL_FA_STRING, 0, { 128, 192, 128 }, "availability_group" },
-	{ 10, 0, 0, 0, { 160, 256, 160 }, "type" },
-	{ 3, 0, EMU_HL_FA_STRING, 0, { 0, 0, 0 }, "name" },
-	{ 10, 0, 0, 0, { 32, 64, 32 }, "index" },
-	{ 3, 0, EMU_HL_FA_STRING, 0, { 64, 128, 64 }, "description" },
-	{ 8, 0, 0, 0, { 96, 192, 96 }, "sample_spec" },
-	{ 18, 0, 0, 0, { 192, 288, 192 }, "channel_map" },
-	{ 10, 0, 0, 0, { 1248, 1344, 1248 }, "owner_module" },
-	{ 104, 0, 0, 0, { 1280, 1376, 1280 }, "volume" },
-	{ 16, 0, 0, 0, { 2336, 2432, 2336 }, "mute" },
-	{ 10, 0, 0, 0, { 2368, 2464, 2368 }, "monitor_of_sink" },
-	{ 3, 0, EMU_HL_FA_STRING, 0, { 2400, 2496, 2400 }, "monitor_of_sink_name" },
-	{ 14, 0, 0, 0, { 2432, 2560, 2432 }, "latency" },
-	{ 3, 0, EMU_HL_FA_STRING, 0, { 2496, 2624, 2496 }, "driver" },
-	{ 141, 0, 0, 0, { 2528, 2688, 2528 }, "flags" },
-	{ 74, 0, 0, 0, { 2560, 2752, 2560 }, "proplist" },
-	{ 14, 0, 0, 0, { 2592, 2816, 2592 }, "configured_latency" },
-	{ 10, 0, 0, 0, { 2656, 2880, 2656 }, "base_volume" },
-	{ 142, 0, 0, 0, { 2688, 2912, 2688 }, "state" },
-	{ 10, 0, 0, 0, { 2720, 2944, 2720 }, "n_volume_steps" },
-	{ 10, 0, 0, 0, { 2752, 2976, 2752 }, "card" },
-	{ 10, 0, 0, 0, { 2784, 3008, 2784 }, "n_ports" },
-	{ 143, 0, EMU_HL_FA_COUNT_FIELD, 19, { 2816, 3072, 2816 }, "ports" },
-	{ 144, 0, 0, 0, { 2848, 3136, 2848 }, "active_port" },
-	{ 11, 0, 0, 0, { 2880, 3200, 2880 }, "n_formats" },
-	{ 124, 0, EMU_HL_FA_COUNT_FIELD, 22, { 2912, 3264, 2912 }, "formats" },
-	{ 10, 0, 0, 0, { 0, 0, 0 }, "index" },
-	{ 3, 0, 0, 0, { 32, 64, 32 }, "name" },
-	{ 10, 0, 0, 0, { 64, 128, 64 }, "owner_module" },
-	{ 10, 0, 0, 0, { 96, 160, 96 }, "client" },
-	{ 10, 0, 0, 0, { 128, 192, 128 }, "source" },
-	{ 8, 0, 0, 0, { 160, 224, 160 }, "sample_spec" },
-	{ 18, 0, 0, 0, { 256, 320, 256 }, "channel_map" },
-	{ 14, 0, 0, 0, { 1312, 1408, 1312 }, "buffer_usec" },
-	{ 14, 0, 0, 0, { 1376, 1472, 1376 }, "source_usec" },
-	{ 3, 0, 0, 0, { 1440, 1536, 1440 }, "resample_method" },
-	{ 3, 0, 0, 0, { 1472, 1600, 1472 }, "driver" },
-	{ 74, 0, 0, 0, { 1504, 1664, 1504 }, "proplist" },
-	{ 16, 0, 0, 0, { 1536, 1728, 1536 }, "corked" },
-	{ 104, 0, 0, 0, { 1568, 1760, 1568 }, "volume" },
-	{ 16, 0, 0, 0, { 2624, 2816, 2624 }, "mute" },
-	{ 16, 0, 0, 0, { 2656, 2848, 2656 }, "has_volume" },
-	{ 16, 0, 0, 0, { 2688, 2880, 2688 }, "volume_writable" },
-	{ 125, 0, 0, 0, { 2720, 2944, 2720 }, "format" },
-	{ 186, 0, 0, 0, { 0, 0, 0 }, "tv_sec" },
-	{ 186, 0, 0, 0, { 32, 64, 32 }, "tv_usec" },
-	{ 44, 0, 0, 0, { 0, 0, 0 }, "userdata" },
-	{ 165, 0, 0, 0, { 32, 64, 32 }, "io_new" },
-	{ 172, 0, 0, 0, { 64, 128, 64 }, "io_enable" },
-	{ 174, 0, 0, 0, { 96, 192, 96 }, "io_free" },
-	{ 176, 0, 0, 0, { 128, 256, 128 }, "io_set_destroy" },
-	{ 180, 0, 0, 0, { 160, 320, 160 }, "time_new" },
-	{ 189, 0, 0, 0, { 192, 384, 192 }, "time_restart" },
-	{ 191, 0, 0, 0, { 224, 448, 224 }, "time_free" },
-	{ 193, 0, 0, 0, { 256, 512, 256 }, "time_set_destroy" },
-	{ 197, 0, 0, 0, { 288, 576, 288 }, "defer_new" },
-	{ 203, 0, 0, 0, { 320, 640, 320 }, "defer_enable" },
-	{ 205, 0, 0, 0, { 352, 704, 352 }, "defer_free" },
-	{ 207, 0, 0, 0, { 384, 768, 384 }, "defer_set_destroy" },
-	{ 209, 0, 0, 0, { 416, 832, 416 }, "quit" },
-	{ 10, 0, 0, 0, { 0, 0, 0 }, "memblock_total" },
-	{ 10, 0, 0, 0, { 32, 32, 32 }, "memblock_total_size" },
-	{ 10, 0, 0, 0, { 64, 64, 64 }, "memblock_allocated" },
-	{ 10, 0, 0, 0, { 96, 96, 96 }, "memblock_allocated_size" },
-	{ 10, 0, 0, 0, { 128, 128, 128 }, "scache_size" },
-	{ 10, 0, 0, 0, { 0, 0, 0 }, "maxlength" },
-	{ 10, 0, 0, 0, { 32, 32, 32 }, "tlength" },
-	{ 10, 0, 0, 0, { 64, 64, 64 }, "prebuf" },
-	{ 10, 0, 0, 0, { 96, 96, 96 }, "minreq" },
-	{ 10, 0, 0, 0, { 128, 128, 128 }, "fragsize" },
-	{ 185, 0, 0, 0, { 0, 0, 0 }, "timestamp" },
-	{ 16, 0, 0, 0, { 64, 128, 64 }, "synchronized_clocks" },
-	{ 14, 0, 0, 0, { 96, 192, 96 }, "sink_usec" },
-	{ 14, 0, 0, 0, { 160, 256, 160 }, "source_usec" },
-	{ 14, 0, 0, 0, { 224, 320, 224 }, "transport_usec" },
-	{ 16, 0, 0, 0, { 288, 384, 288 }, "playing" },
-	{ 16, 0, 0, 0, { 320, 416, 320 }, "write_index_corrupt" },
-	{ 80, 0, 0, 0, { 352, 448, 352 }, "write_index" },
-	{ 16, 0, 0, 0, { 416, 512, 416 }, "read_index_corrupt" },
-	{ 80, 0, 0, 0, { 448, 576, 448 }, "read_index" },
-	{ 14, 0, 0, 0, { 512, 640, 512 }, "configured_sink_usec" },
-	{ 14, 0, 0, 0, { 576, 704, 576 }, "configured_source_usec" },
-	{ 80, 0, 0, 0, { 640, 768, 640 }, "since_underrun" },
+	{ 9, 0, 0, 0, { 0, 0, 0 }, 26633 /* format */ },
+	{ 10, 0, 0, 0, { 32, 32, 32 }, 26640 /* rate */ },
+	{ 11, 0, 0, 0, { 64, 64, 64 }, 26645 /* channels */ },
+	{ 11, 0, 0, 0, { 0, 0, 0 }, 26645 /* channels */ },
+	{ 19, 0, 0, 0, { 32, 32, 32 }, 26654 /* map */ },
+	{ 49, 0, 0, 0, { 0, 0, 0 }, 26658 /* prefork */ },
+	{ 49, 0, 0, 0, { 32, 64, 32 }, 26666 /* postfork */ },
+	{ 49, 0, 0, 0, { 64, 128, 64 }, 26675 /* atfork */ },
+	{ 10, 0, 0, 0, { 0, 0, 0 }, 26682 /* index */ },
+	{ 3, 0, 0, 0, { 32, 64, 32 }, 26688 /* name */ },
+	{ 40, 0, 0, 0, { 64, 128, 64 }, 26693 /* type */ },
+	{ 3, 0, 0, 0, { 96, 192, 96 }, 26698 /* module */ },
+	{ 3, 0, 0, 0, { 128, 256, 128 }, 26705 /* argument */ },
+	{ 3, 0, 0, 0, { 0, 0, 0 }, 26688 /* name */ },
+	{ 3, 0, 0, 0, { 32, 64, 32 }, 26714 /* description */ },
+	{ 10, 0, 0, 0, { 64, 128, 64 }, 26726 /* n_sinks */ },
+	{ 10, 0, 0, 0, { 96, 160, 96 }, 26734 /* n_sources */ },
+	{ 10, 0, 0, 0, { 128, 192, 128 }, 26744 /* priority */ },
+	{ 3, 0, 0, 0, { 0, 0, 0 }, 26688 /* name */ },
+	{ 3, 0, 0, 0, { 32, 64, 32 }, 26714 /* description */ },
+	{ 10, 0, 0, 0, { 64, 128, 64 }, 26726 /* n_sinks */ },
+	{ 10, 0, 0, 0, { 96, 160, 96 }, 26734 /* n_sources */ },
+	{ 10, 0, 0, 0, { 128, 192, 128 }, 26744 /* priority */ },
+	{ 16, 0, 0, 0, { 160, 224, 160 }, 26753 /* available */ },
+	{ 3, 0, 0, 0, { 0, 0, 0 }, 26688 /* name */ },
+	{ 3, 0, 0, 0, { 32, 64, 32 }, 26714 /* description */ },
+	{ 10, 0, 0, 0, { 64, 128, 64 }, 26744 /* priority */ },
+	{ 16, 0, 0, 0, { 96, 160, 96 }, 26753 /* available */ },
+	{ 16, 0, 0, 0, { 128, 192, 128 }, 26763 /* direction */ },
+	{ 10, 0, 0, 0, { 160, 224, 160 }, 26773 /* n_profiles */ },
+	{ 79, 0, 0, 0, { 192, 256, 192 }, 26784 /* profiles */ },
+	{ 74, 0, 0, 0, { 224, 320, 224 }, 26793 /* proplist */ },
+	{ 80, 0, 0, 0, { 256, 384, 256 }, 26802 /* latency_offset */ },
+	{ 81, 0, 0, 0, { 320, 448, 320 }, 26817 /* profiles2 */ },
+	{ 3, 0, 0, 0, { 352, 512, 352 }, 26827 /* availability_group */ },
+	{ 10, 0, 0, 0, { 384, 576, 384 }, 26693 /* type */ },
+	{ 10, 0, 0, 0, { 0, 0, 0 }, 26682 /* index */ },
+	{ 3, 0, 0, 0, { 32, 64, 32 }, 26688 /* name */ },
+	{ 10, 0, 0, 0, { 64, 128, 64 }, 26846 /* owner_module */ },
+	{ 3, 0, 0, 0, { 96, 192, 96 }, 26859 /* driver */ },
+	{ 10, 0, 0, 0, { 128, 256, 128 }, 26773 /* n_profiles */ },
+	{ 72, 0, 0, 0, { 160, 320, 160 }, 26784 /* profiles */ },
+	{ 72, 0, 0, 0, { 192, 384, 192 }, 26866 /* active_profile */ },
+	{ 74, 0, 0, 0, { 224, 448, 224 }, 26793 /* proplist */ },
+	{ 10, 0, 0, 0, { 256, 512, 256 }, 26881 /* n_ports */ },
+	{ 76, 0, 0, 0, { 288, 576, 288 }, 26889 /* ports */ },
+	{ 81, 0, 0, 0, { 320, 640, 320 }, 26817 /* profiles2 */ },
+	{ 82, 0, 0, 0, { 352, 704, 352 }, 26895 /* active_profile2 */ },
+	{ 10, 0, 0, 0, { 0, 0, 0 }, 26682 /* index */ },
+	{ 3, 0, 0, 0, { 32, 64, 32 }, 26688 /* name */ },
+	{ 10, 0, 0, 0, { 64, 128, 64 }, 26846 /* owner_module */ },
+	{ 3, 0, 0, 0, { 96, 192, 96 }, 26859 /* driver */ },
+	{ 74, 0, 0, 0, { 128, 256, 128 }, 26793 /* proplist */ },
+	{ 10, 0, 0, 0, { 0, 0, 0 }, 26682 /* index */ },
+	{ 3, 0, 0, 0, { 32, 64, 32 }, 26688 /* name */ },
+	{ 3, 0, 0, 0, { 64, 128, 64 }, 26705 /* argument */ },
+	{ 10, 0, 0, 0, { 96, 192, 96 }, 26911 /* n_used */ },
+	{ 16, 0, 0, 0, { 128, 224, 128 }, 26918 /* auto_unload */ },
+	{ 74, 0, 0, 0, { 160, 256, 160 }, 26793 /* proplist */ },
+	{ 11, 0, 0, 0, { 0, 0, 0 }, 26645 /* channels */ },
+	{ 105, 0, 0, 0, { 32, 32, 32 }, 26930 /* values */ },
+	{ 10, 0, 0, 0, { 0, 0, 0 }, 26682 /* index */ },
+	{ 3, 0, 0, 0, { 32, 64, 32 }, 26688 /* name */ },
+	{ 104, 0, 0, 0, { 64, 128, 64 }, 26937 /* volume */ },
+	{ 8, 0, 0, 0, { 1120, 1184, 1120 }, 26944 /* sample_spec */ },
+	{ 18, 0, 0, 0, { 1216, 1280, 1216 }, 26956 /* channel_map */ },
+	{ 14, 0, 0, 0, { 2272, 2368, 2272 }, 26968 /* duration */ },
+	{ 10, 0, 0, 0, { 2336, 2432, 2336 }, 26977 /* bytes */ },
+	{ 16, 0, 0, 0, { 2368, 2464, 2368 }, 26983 /* lazy */ },
+	{ 3, 0, 0, 0, { 2400, 2496, 2400 }, 26988 /* filename */ },
+	{ 74, 0, 0, 0, { 2432, 2560, 2432 }, 26793 /* proplist */ },
+	{ 3, 0, EMU_HL_FA_STRING, 0, { 0, 0, 0 }, 26997 /* user_name */ },
+	{ 3, 0, EMU_HL_FA_STRING, 0, { 32, 64, 32 }, 27007 /* host_name */ },
+	{ 3, 0, EMU_HL_FA_STRING, 0, { 64, 128, 64 }, 27017 /* server_version */ },
+	{ 3, 0, EMU_HL_FA_STRING, 0, { 96, 192, 96 }, 27032 /* server_name */ },
+	{ 8, 0, 0, 0, { 128, 256, 128 }, 26944 /* sample_spec */ },
+	{ 3, 0, EMU_HL_FA_STRING, 0, { 224, 384, 224 }, 27044 /* default_sink_name */ },
+	{ 3, 0, EMU_HL_FA_STRING, 0, { 256, 448, 256 }, 27062 /* default_source_name */ },
+	{ 10, 0, 0, 0, { 288, 512, 288 }, 27082 /* cookie */ },
+	{ 18, 0, 0, 0, { 320, 544, 320 }, 26956 /* channel_map */ },
+	{ 3, 0, EMU_HL_FA_STRING, 0, { 0, 0, 0 }, 26688 /* name */ },
+	{ 3, 0, EMU_HL_FA_STRING, 0, { 32, 64, 32 }, 26714 /* description */ },
+	{ 10, 0, 0, 0, { 64, 128, 64 }, 26744 /* priority */ },
+	{ 16, 0, 0, 0, { 96, 160, 96 }, 26753 /* available */ },
+	{ 3, 0, EMU_HL_FA_STRING, 0, { 128, 192, 128 }, 26827 /* availability_group */ },
+	{ 10, 0, 0, 0, { 160, 256, 160 }, 26693 /* type */ },
+	{ 127, 0, 0, 0, { 0, 0, 0 }, 27089 /* encoding */ },
+	{ 74, 0, 0, 0, { 32, 64, 32 }, 27098 /* plist */ },
+	{ 3, 0, EMU_HL_FA_STRING, 0, { 0, 0, 0 }, 26688 /* name */ },
+	{ 10, 0, 0, 0, { 32, 64, 32 }, 26682 /* index */ },
+	{ 3, 0, EMU_HL_FA_STRING, 0, { 64, 128, 64 }, 26714 /* description */ },
+	{ 8, 0, 0, 0, { 96, 192, 96 }, 26944 /* sample_spec */ },
+	{ 18, 0, 0, 0, { 192, 288, 192 }, 26956 /* channel_map */ },
+	{ 10, 0, 0, 0, { 1248, 1344, 1248 }, 26846 /* owner_module */ },
+	{ 104, 0, 0, 0, { 1280, 1376, 1280 }, 26937 /* volume */ },
+	{ 16, 0, 0, 0, { 2336, 2432, 2336 }, 27104 /* mute */ },
+	{ 10, 0, 0, 0, { 2368, 2464, 2368 }, 27109 /* monitor_source */ },
+	{ 3, 0, EMU_HL_FA_STRING, 0, { 2400, 2496, 2400 }, 27124 /* monitor_source_name */ },
+	{ 14, 0, 0, 0, { 2432, 2560, 2432 }, 27144 /* latency */ },
+	{ 3, 0, EMU_HL_FA_STRING, 0, { 2496, 2624, 2496 }, 26859 /* driver */ },
+	{ 119, 0, 0, 0, { 2528, 2688, 2528 }, 27152 /* flags */ },
+	{ 74, 0, 0, 0, { 2560, 2752, 2560 }, 26793 /* proplist */ },
+	{ 14, 0, 0, 0, { 2592, 2816, 2592 }, 27158 /* configured_latency */ },
+	{ 10, 0, 0, 0, { 2656, 2880, 2656 }, 27177 /* base_volume */ },
+	{ 120, 0, 0, 0, { 2688, 2912, 2688 }, 27189 /* state */ },
+	{ 10, 0, 0, 0, { 2720, 2944, 2720 }, 27195 /* n_volume_steps */ },
+	{ 10, 0, 0, 0, { 2752, 2976, 2752 }, 27210 /* card */ },
+	{ 10, 0, 0, 0, { 2784, 3008, 2784 }, 26881 /* n_ports */ },
+	{ 121, 0, EMU_HL_FA_COUNT_FIELD, 19, { 2816, 3072, 2816 }, 26889 /* ports */ },
+	{ 122, 0, 0, 0, { 2848, 3136, 2848 }, 27215 /* active_port */ },
+	{ 11, 0, 0, 0, { 2880, 3200, 2880 }, 27227 /* n_formats */ },
+	{ 124, 0, EMU_HL_FA_COUNT_FIELD, 22, { 2912, 3264, 2912 }, 27237 /* formats */ },
+	{ 10, 0, 0, 0, { 0, 0, 0 }, 26682 /* index */ },
+	{ 3, 0, 0, 0, { 32, 64, 32 }, 26688 /* name */ },
+	{ 10, 0, 0, 0, { 64, 128, 64 }, 26846 /* owner_module */ },
+	{ 10, 0, 0, 0, { 96, 160, 96 }, 27245 /* client */ },
+	{ 10, 0, 0, 0, { 128, 192, 128 }, 27252 /* sink */ },
+	{ 8, 0, 0, 0, { 160, 224, 160 }, 26944 /* sample_spec */ },
+	{ 18, 0, 0, 0, { 256, 320, 256 }, 26956 /* channel_map */ },
+	{ 104, 0, 0, 0, { 1312, 1376, 1312 }, 26937 /* volume */ },
+	{ 14, 0, 0, 0, { 2368, 2432, 2368 }, 27257 /* buffer_usec */ },
+	{ 14, 0, 0, 0, { 2432, 2496, 2432 }, 27269 /* sink_usec */ },
+	{ 3, 0, 0, 0, { 2496, 2560, 2496 }, 27279 /* resample_method */ },
+	{ 3, 0, 0, 0, { 2528, 2624, 2528 }, 26859 /* driver */ },
+	{ 16, 0, 0, 0, { 2560, 2688, 2560 }, 27104 /* mute */ },
+	{ 74, 0, 0, 0, { 2592, 2752, 2592 }, 26793 /* proplist */ },
+	{ 16, 0, 0, 0, { 2624, 2816, 2624 }, 27295 /* corked */ },
+	{ 16, 0, 0, 0, { 2656, 2848, 2656 }, 27302 /* has_volume */ },
+	{ 16, 0, 0, 0, { 2688, 2880, 2688 }, 27313 /* volume_writable */ },
+	{ 125, 0, 0, 0, { 2720, 2944, 2720 }, 26633 /* format */ },
+	{ 3, 0, EMU_HL_FA_STRING, 0, { 0, 0, 0 }, 26688 /* name */ },
+	{ 3, 0, EMU_HL_FA_STRING, 0, { 32, 64, 32 }, 26714 /* description */ },
+	{ 10, 0, 0, 0, { 64, 128, 64 }, 26744 /* priority */ },
+	{ 16, 0, 0, 0, { 96, 160, 96 }, 26753 /* available */ },
+	{ 3, 0, EMU_HL_FA_STRING, 0, { 128, 192, 128 }, 26827 /* availability_group */ },
+	{ 10, 0, 0, 0, { 160, 256, 160 }, 26693 /* type */ },
+	{ 3, 0, EMU_HL_FA_STRING, 0, { 0, 0, 0 }, 26688 /* name */ },
+	{ 10, 0, 0, 0, { 32, 64, 32 }, 26682 /* index */ },
+	{ 3, 0, EMU_HL_FA_STRING, 0, { 64, 128, 64 }, 26714 /* description */ },
+	{ 8, 0, 0, 0, { 96, 192, 96 }, 26944 /* sample_spec */ },
+	{ 18, 0, 0, 0, { 192, 288, 192 }, 26956 /* channel_map */ },
+	{ 10, 0, 0, 0, { 1248, 1344, 1248 }, 26846 /* owner_module */ },
+	{ 104, 0, 0, 0, { 1280, 1376, 1280 }, 26937 /* volume */ },
+	{ 16, 0, 0, 0, { 2336, 2432, 2336 }, 27104 /* mute */ },
+	{ 10, 0, 0, 0, { 2368, 2464, 2368 }, 27329 /* monitor_of_sink */ },
+	{ 3, 0, EMU_HL_FA_STRING, 0, { 2400, 2496, 2400 }, 27345 /* monitor_of_sink_name */ },
+	{ 14, 0, 0, 0, { 2432, 2560, 2432 }, 27144 /* latency */ },
+	{ 3, 0, EMU_HL_FA_STRING, 0, { 2496, 2624, 2496 }, 26859 /* driver */ },
+	{ 141, 0, 0, 0, { 2528, 2688, 2528 }, 27152 /* flags */ },
+	{ 74, 0, 0, 0, { 2560, 2752, 2560 }, 26793 /* proplist */ },
+	{ 14, 0, 0, 0, { 2592, 2816, 2592 }, 27158 /* configured_latency */ },
+	{ 10, 0, 0, 0, { 2656, 2880, 2656 }, 27177 /* base_volume */ },
+	{ 142, 0, 0, 0, { 2688, 2912, 2688 }, 27189 /* state */ },
+	{ 10, 0, 0, 0, { 2720, 2944, 2720 }, 27195 /* n_volume_steps */ },
+	{ 10, 0, 0, 0, { 2752, 2976, 2752 }, 27210 /* card */ },
+	{ 10, 0, 0, 0, { 2784, 3008, 2784 }, 26881 /* n_ports */ },
+	{ 143, 0, EMU_HL_FA_COUNT_FIELD, 19, { 2816, 3072, 2816 }, 26889 /* ports */ },
+	{ 144, 0, 0, 0, { 2848, 3136, 2848 }, 27215 /* active_port */ },
+	{ 11, 0, 0, 0, { 2880, 3200, 2880 }, 27227 /* n_formats */ },
+	{ 124, 0, EMU_HL_FA_COUNT_FIELD, 22, { 2912, 3264, 2912 }, 27237 /* formats */ },
+	{ 10, 0, 0, 0, { 0, 0, 0 }, 26682 /* index */ },
+	{ 3, 0, 0, 0, { 32, 64, 32 }, 26688 /* name */ },
+	{ 10, 0, 0, 0, { 64, 128, 64 }, 26846 /* owner_module */ },
+	{ 10, 0, 0, 0, { 96, 160, 96 }, 27245 /* client */ },
+	{ 10, 0, 0, 0, { 128, 192, 128 }, 27366 /* source */ },
+	{ 8, 0, 0, 0, { 160, 224, 160 }, 26944 /* sample_spec */ },
+	{ 18, 0, 0, 0, { 256, 320, 256 }, 26956 /* channel_map */ },
+	{ 14, 0, 0, 0, { 1312, 1408, 1312 }, 27257 /* buffer_usec */ },
+	{ 14, 0, 0, 0, { 1376, 1472, 1376 }, 27373 /* source_usec */ },
+	{ 3, 0, 0, 0, { 1440, 1536, 1440 }, 27279 /* resample_method */ },
+	{ 3, 0, 0, 0, { 1472, 1600, 1472 }, 26859 /* driver */ },
+	{ 74, 0, 0, 0, { 1504, 1664, 1504 }, 26793 /* proplist */ },
+	{ 16, 0, 0, 0, { 1536, 1728, 1536 }, 27295 /* corked */ },
+	{ 104, 0, 0, 0, { 1568, 1760, 1568 }, 26937 /* volume */ },
+	{ 16, 0, 0, 0, { 2624, 2816, 2624 }, 27104 /* mute */ },
+	{ 16, 0, 0, 0, { 2656, 2848, 2656 }, 27302 /* has_volume */ },
+	{ 16, 0, 0, 0, { 2688, 2880, 2688 }, 27313 /* volume_writable */ },
+	{ 125, 0, 0, 0, { 2720, 2944, 2720 }, 26633 /* format */ },
+	{ 186, 0, 0, 0, { 0, 0, 0 }, 27385 /* tv_sec */ },
+	{ 186, 0, 0, 0, { 32, 64, 32 }, 27392 /* tv_usec */ },
+	{ 44, 0, 0, 0, { 0, 0, 0 }, 27400 /* userdata */ },
+	{ 165, 0, 0, 0, { 32, 64, 32 }, 27409 /* io_new */ },
+	{ 172, 0, 0, 0, { 64, 128, 64 }, 27416 /* io_enable */ },
+	{ 174, 0, 0, 0, { 96, 192, 96 }, 27426 /* io_free */ },
+	{ 176, 0, 0, 0, { 128, 256, 128 }, 27434 /* io_set_destroy */ },
+	{ 180, 0, 0, 0, { 160, 320, 160 }, 27449 /* time_new */ },
+	{ 189, 0, 0, 0, { 192, 384, 192 }, 27458 /* time_restart */ },
+	{ 191, 0, 0, 0, { 224, 448, 224 }, 27471 /* time_free */ },
+	{ 193, 0, 0, 0, { 256, 512, 256 }, 27481 /* time_set_destroy */ },
+	{ 197, 0, 0, 0, { 288, 576, 288 }, 27498 /* defer_new */ },
+	{ 203, 0, 0, 0, { 320, 640, 320 }, 27508 /* defer_enable */ },
+	{ 205, 0, 0, 0, { 352, 704, 352 }, 27521 /* defer_free */ },
+	{ 207, 0, 0, 0, { 384, 768, 384 }, 27532 /* defer_set_destroy */ },
+	{ 209, 0, 0, 0, { 416, 832, 416 }, 27550 /* quit */ },
+	{ 10, 0, 0, 0, { 0, 0, 0 }, 27555 /* memblock_total */ },
+	{ 10, 0, 0, 0, { 32, 32, 32 }, 27570 /* memblock_total_size */ },
+	{ 10, 0, 0, 0, { 64, 64, 64 }, 27590 /* memblock_allocated */ },
+	{ 10, 0, 0, 0, { 96, 96, 96 }, 27609 /* memblock_allocated_size */ },
+	{ 10, 0, 0, 0, { 128, 128, 128 }, 27633 /* scache_size */ },
+	{ 10, 0, 0, 0, { 0, 0, 0 }, 27645 /* maxlength */ },
+	{ 10, 0, 0, 0, { 32, 32, 32 }, 27655 /* tlength */ },
+	{ 10, 0, 0, 0, { 64, 64, 64 }, 27663 /* prebuf */ },
+	{ 10, 0, 0, 0, { 96, 96, 96 }, 27670 /* minreq */ },
+	{ 10, 0, 0, 0, { 128, 128, 128 }, 27677 /* fragsize */ },
+	{ 185, 0, 0, 0, { 0, 0, 0 }, 27686 /* timestamp */ },
+	{ 16, 0, 0, 0, { 64, 128, 64 }, 27696 /* synchronized_clocks */ },
+	{ 14, 0, 0, 0, { 96, 192, 96 }, 27269 /* sink_usec */ },
+	{ 14, 0, 0, 0, { 160, 256, 160 }, 27373 /* source_usec */ },
+	{ 14, 0, 0, 0, { 224, 320, 224 }, 27716 /* transport_usec */ },
+	{ 16, 0, 0, 0, { 288, 384, 288 }, 27731 /* playing */ },
+	{ 16, 0, 0, 0, { 320, 416, 320 }, 27739 /* write_index_corrupt */ },
+	{ 80, 0, 0, 0, { 352, 448, 352 }, 27759 /* write_index */ },
+	{ 16, 0, 0, 0, { 416, 512, 416 }, 27771 /* read_index_corrupt */ },
+	{ 80, 0, 0, 0, { 448, 576, 448 }, 27790 /* read_index */ },
+	{ 14, 0, 0, 0, { 512, 640, 512 }, 27801 /* configured_sink_usec */ },
+	{ 14, 0, 0, 0, { 576, 704, 576 }, 27822 /* configured_source_usec */ },
+	{ 80, 0, 0, 0, { 640, 768, 640 }, 27845 /* since_underrun */ },
 };
 
 static const uint16_t params[] = {
@@ -768,379 +1724,509 @@ static const struct emu_hl_ann anns[] = {
 	{ 1, EMU_HL_A_IN, 0 },
 	{ 1, EMU_HL_A_KEEP, 0 },
 	{ 1, EMU_HL_A_IN, 0 },
+	{ 255, EMU_HL_A_VARARGS, EMU_HL_VA_PRINTF | (3 << 8) },
 	{ 2, EMU_HL_A_ASIS, 0 },
 	{ 2, EMU_HL_A_ASIS, 0 },
 };
 
 static const struct emu_hl_named named[] = {
-	{ "pa_free_cb_t", 453 },
+	{ 27860 /* pa_free_cb_t */, 453 },
 };
 
 static const struct emu_hl_func funcs[] = {
-	{ "pa_ascii_filter", 0, 0, 0 },
-	{ "pa_ascii_valid", 0, 0, 0 },
-	{ "pa_bytes_per_second", 5, 0, 0 },
-	{ "pa_bytes_snprint", 12, 0, 0 },
-	{ "pa_bytes_to_usec", 13, 0, 0 },
-	{ "pa_channel_map_can_balance", 15, 0, 0 },
-	{ "pa_channel_map_can_fade", 15, 0, 0 },
-	{ "pa_channel_map_can_lfe_balance", 15, 0, 0 },
-	{ "pa_channel_map_compatible", 21, 0, 0 },
-	{ "pa_channel_map_equal", 22, 0, 0 },
-	{ "pa_channel_map_has_position", 23, 0, 0 },
-	{ "pa_channel_map_init", 24, 0, 0 },
-	{ "pa_channel_map_init_auto", 26, 0, 0 },
-	{ "pa_channel_map_init_extend", 26, 0, 0 },
-	{ "pa_channel_map_init_mono", 24, 0, 0 },
-	{ "pa_channel_map_init_stereo", 24, 0, 0 },
-	{ "pa_channel_map_mask", 28, 0, 0 },
-	{ "pa_channel_map_parse", 29, 0, 0 },
-	{ "pa_channel_map_snprint", 30, 0, 0 },
-	{ "pa_channel_map_superset", 22, 0, 0 },
-	{ "pa_channel_map_to_name", 31, 0, 0 },
-	{ "pa_channel_map_to_pretty_name", 31, 0, 0 },
-	{ "pa_channel_map_valid", 15, 0, 0 },
-	{ "pa_channel_position_from_string", 32, 0, 0 },
-	{ "pa_channel_position_to_pretty_string", 33, 0, 0 },
-	{ "pa_channel_position_to_string", 33, 0, 0 },
-	{ "pa_channels_valid", 34, 0, 0 },
-	{ "pa_context_add_autoload", 35, 0, 0 },
-	{ "pa_context_connect", 45, 0, 0 },
-	{ "pa_context_disconnect", 51, 0, 0 },
-	{ "pa_context_drain", 52, 0, 0 },
-	{ "pa_context_errno", 55, 0, 0 },
-	{ "pa_context_exit_daemon", 57, 0, 0 },
-	{ "pa_context_get_autoload_info_by_index", 60, 0, 0 },
-	{ "pa_context_get_autoload_info_by_name", 65, 0, 0 },
-	{ "pa_context_get_autoload_info_list", 66, 0, 0 },
-	{ "pa_context_get_card_info_by_index", 67, 0, 0 },
-	{ "pa_context_get_card_info_by_name", 84, 0, 0 },
-	{ "pa_context_get_card_info_list", 85, 0, 0 },
-	{ "pa_context_get_client_info", 86, 0, 0 },
-	{ "pa_context_get_client_info_list", 91, 0, 0 },
-	{ "pa_context_get_index", 92, 0, 0 },
-	{ "pa_context_get_module_info", 93, 0, 0 },
-	{ "pa_context_get_module_info_list", 98, 0, 0 },
-	{ "pa_context_get_protocol_version", 92, 0, 0 },
-	{ "pa_context_get_sample_info_by_index", 99, 0, 0 },
-	{ "pa_context_get_sample_info_by_name", 106, 0, 0 },
-	{ "pa_context_get_sample_info_list", 107, 0, 0 },
-	{ "pa_context_get_server", 108, 0, 0 },
-	{ "pa_context_get_server_info", 109, 0, 0 },
-	{ "pa_context_get_server_protocol_version", 92, 0, 0 },
-	{ "pa_context_get_sink_info_by_index", 114, 0, 0 },
-	{ "pa_context_get_sink_info_by_name", 128, 0, 0 },
-	{ "pa_context_get_sink_info_list", 129, 0, 0 },
-	{ "pa_context_get_sink_input_info", 130, 0, 0 },
-	{ "pa_context_get_sink_input_info_list", 135, 0, 0 },
-	{ "pa_context_get_source_info_by_index", 136, 0, 0 },
-	{ "pa_context_get_source_info_by_name", 146, 0, 0 },
-	{ "pa_context_get_source_info_list", 147, 0, 0 },
-	{ "pa_context_get_source_output_info", 148, 0, 0 },
-	{ "pa_context_get_source_output_info_list", 153, 0, 0 },
-	{ "pa_context_get_state", 154, 0, 0 },
-	{ "pa_context_get_tile_size", 156, 0, 0 },
-	{ "pa_context_is_local", 55, 0, 0 },
-	{ "pa_context_is_pending", 55, 0, 0 },
-	{ "pa_context_kill_client", 157, 0, 0 },
-	{ "pa_context_kill_sink_input", 157, 0, 0 },
-	{ "pa_context_kill_source_output", 157, 0, 0 },
-	{ "pa_context_load_cookie_from_file", 158, 0, 0 },
-	{ "pa_context_load_module", 159, 0, 0 },
-	{ "pa_context_move_sink_input_by_index", 160, 0, 0 },
-	{ "pa_context_move_sink_input_by_name", 161, 0, 0 },
-	{ "pa_context_move_source_output_by_index", 160, 0, 0 },
-	{ "pa_context_move_source_output_by_name", 161, 0, 0 },
-	{ "pa_context_new", 162, 0, 2 },
-	{ "pa_context_new_with_proplist", 211, 2, 2 },
-	{ "pa_context_play_sample", 213, 4, 0 },
-	{ "pa_context_play_sample_with_proplist", 214, 4, 0 },
-	{ "pa_context_proplist_remove", 215, 4, 0 },
-	{ "pa_context_proplist_update", 218, 4, 0 },
-	{ "pa_context_ref", 220, 4, 0 },
-	{ "pa_context_remove_autoload_by_index", 157, 4, 0 },
-	{ "pa_context_remove_autoload_by_name", 221, 4, 0 },
-	{ "pa_context_remove_sample", 222, 4, 0 },
-	{ "pa_context_rttime_new", 223, 4, 0 },
-	{ "pa_context_rttime_restart", 224, 4, 0 },
-	{ "pa_context_send_message_to_object", 225, 4, 0 },
-	{ "pa_context_set_card_profile_by_index", 161, 4, 0 },
-	{ "pa_context_set_card_profile_by_name", 228, 4, 0 },
-	{ "pa_context_set_default_sink", 222, 4, 0 },
-	{ "pa_context_set_default_source", 222, 4, 0 },
-	{ "pa_context_set_event_callback", 229, 4, 0 },
-	{ "pa_context_set_name", 222, 4, 0 },
-	{ "pa_context_set_port_latency_offset", 232, 4, 0 },
-	{ "pa_context_set_sink_input_mute", 233, 4, 0 },
-	{ "pa_context_set_sink_input_volume", 234, 4, 0 },
-	{ "pa_context_set_sink_mute_by_index", 233, 4, 0 },
-	{ "pa_context_set_sink_mute_by_name", 236, 4, 0 },
-	{ "pa_context_set_sink_port_by_index", 161, 4, 0 },
-	{ "pa_context_set_sink_port_by_name", 228, 4, 0 },
-	{ "pa_context_set_sink_volume_by_index", 234, 4, 0 },
-	{ "pa_context_set_sink_volume_by_name", 237, 4, 0 },
-	{ "pa_context_set_source_mute_by_index", 233, 4, 0 },
-	{ "pa_context_set_source_mute_by_name", 236, 4, 0 },
-	{ "pa_context_set_source_output_mute", 233, 4, 0 },
-	{ "pa_context_set_source_output_volume", 234, 4, 0 },
-	{ "pa_context_set_source_port_by_index", 161, 4, 0 },
-	{ "pa_context_set_source_port_by_name", 228, 4, 0 },
-	{ "pa_context_set_source_volume_by_index", 234, 4, 0 },
-	{ "pa_context_set_source_volume_by_name", 237, 4, 0 },
-	{ "pa_context_set_state_callback", 238, 4, 0 },
-	{ "pa_context_set_subscribe_callback", 239, 4, 0 },
-	{ "pa_context_stat", 243, 4, 0 },
-	{ "pa_context_subscribe", 248, 4, 0 },
-	{ "pa_context_suspend_sink_by_index", 233, 4, 0 },
-	{ "pa_context_suspend_sink_by_name", 236, 4, 0 },
-	{ "pa_context_suspend_source_by_index", 233, 4, 0 },
-	{ "pa_context_suspend_source_by_name", 236, 4, 0 },
-	{ "pa_context_unload_module", 157, 4, 0 },
-	{ "pa_context_unref", 51, 4, 0 },
-	{ "pa_cvolume_avg", 250, 4, 0 },
-	{ "pa_cvolume_avg_mask", 251, 4, 0 },
-	{ "pa_cvolume_channels_equal_to", 252, 4, 0 },
-	{ "pa_cvolume_compatible", 253, 4, 0 },
-	{ "pa_cvolume_compatible_with_channel_map", 254, 4, 0 },
-	{ "pa_cvolume_dec", 255, 4, 0 },
-	{ "pa_cvolume_equal", 257, 4, 0 },
-	{ "pa_cvolume_get_balance", 258, 4, 0 },
-	{ "pa_cvolume_get_fade", 258, 4, 0 },
-	{ "pa_cvolume_get_lfe_balance", 258, 4, 0 },
-	{ "pa_cvolume_get_position", 260, 4, 0 },
-	{ "pa_cvolume_inc", 255, 4, 0 },
-	{ "pa_cvolume_inc_clamp", 261, 4, 0 },
-	{ "pa_cvolume_init", 262, 4, 0 },
-	{ "pa_cvolume_max", 250, 4, 0 },
-	{ "pa_cvolume_max_mask", 251, 4, 0 },
-	{ "pa_cvolume_merge", 263, 4, 0 },
-	{ "pa_cvolume_min", 250, 4, 0 },
-	{ "pa_cvolume_min_mask", 251, 4, 0 },
-	{ "pa_cvolume_remap", 264, 4, 0 },
-	{ "pa_cvolume_scale", 255, 4, 0 },
-	{ "pa_cvolume_scale_mask", 265, 4, 0 },
-	{ "pa_cvolume_set", 261, 4, 0 },
-	{ "pa_cvolume_set_balance", 266, 4, 0 },
-	{ "pa_cvolume_set_fade", 266, 4, 0 },
-	{ "pa_cvolume_set_lfe_balance", 266, 4, 0 },
-	{ "pa_cvolume_set_position", 267, 4, 0 },
-	{ "pa_cvolume_snprint", 268, 4, 0 },
-	{ "pa_cvolume_snprint_verbose", 269, 4, 0 },
-	{ "pa_cvolume_valid", 270, 4, 0 },
-	{ "pa_direction_to_string", 271, 4, 0 },
-	{ "pa_direction_valid", 273, 4, 0 },
-	{ "pa_encoding_from_string", 274, 4, 0 },
-	{ "pa_encoding_to_string", 275, 4, 0 },
-	{ "pa_format_info_copy", 276, 4, 0 },
-	{ "pa_format_info_free", 278, 4, 0 },
-	{ "pa_format_info_free_string_array", 279, 4, 0 },
-	{ "pa_format_info_from_sample_spec", 281, 4, 0 },
-	{ "pa_format_info_from_string", 282, 4, 0 },
-	{ "pa_format_info_get_channel_map", 283, 4, 0 },
-	{ "pa_format_info_get_channels", 284, 4, 0 },
-	{ "pa_format_info_get_prop_int", 286, 4, 0 },
-	{ "pa_format_info_get_prop_int_array", 288, 4, 0 },
-	{ "pa_format_info_get_prop_int_range", 290, 4, 0 },
-	{ "pa_format_info_get_prop_string", 291, 4, 0 },
-	{ "pa_format_info_get_prop_string_array", 292, 4, 0 },
-	{ "pa_format_info_get_prop_type", 294, 4, 0 },
-	{ "pa_format_info_get_rate", 296, 4, 0 },
-	{ "pa_format_info_get_sample_format", 298, 4, 0 },
-	{ "pa_format_info_is_compatible", 300, 4, 0 },
-	{ "pa_format_info_is_pcm", 301, 4, 0 },
-	{ "pa_format_info_new", 302, 4, 0 },
-	{ "pa_format_info_set_channel_map", 303, 4, 0 },
-	{ "pa_format_info_set_channels", 304, 4, 0 },
-	{ "pa_format_info_set_prop_int", 305, 4, 0 },
-	{ "pa_format_info_set_prop_int_array", 306, 4, 0 },
-	{ "pa_format_info_set_prop_int_range", 309, 4, 0 },
-	{ "pa_format_info_set_prop_string", 310, 4, 0 },
-	{ "pa_format_info_set_prop_string_array", 311, 4, 0 },
-	{ "pa_format_info_set_rate", 304, 4, 0 },
-	{ "pa_format_info_set_sample_format", 313, 4, 0 },
-	{ "pa_format_info_snprint", 314, 4, 0 },
-	{ "pa_format_info_to_sample_spec", 315, 4, 0 },
-	{ "pa_format_info_valid", 301, 4, 0 },
-	{ "pa_frame_size", 5, 4, 0 },
-	{ "pa_get_binary_name", 317, 4, 0 },
-	{ "pa_get_fqdn", 317, 4, 0 },
-	{ "pa_get_home_dir", 317, 4, 0 },
-	{ "pa_get_host_name", 317, 4, 0 },
-	{ "pa_get_library_version", 318, 4, 0 },
-	{ "pa_get_user_name", 317, 4, 0 },
-	{ "pa_gettimeofday", 319, 4, 0 },
-	{ "pa_locale_to_utf8", 0, 4, 0 },
-	{ "pa_mainloop_api_once", 321, 4, 0 },
-	{ "pa_mainloop_dispatch", 324, 4, 0 },
-	{ "pa_mainloop_free", 327, 4, 0 },
-	{ "pa_mainloop_get_api", 328, 4, 0 },
-	{ "pa_mainloop_get_retval", 329, 4, 0 },
-	{ "pa_mainloop_iterate", 331, 4, 0 },
-	{ "pa_mainloop_new", 332, 4, 0 },
-	{ "pa_mainloop_poll", 324, 4, 0 },
-	{ "pa_mainloop_prepare", 333, 4, 0 },
-	{ "pa_mainloop_quit", 334, 4, 0 },
-	{ "pa_mainloop_run", 335, 4, 0 },
-	{ "pa_mainloop_set_poll_func", 336, 4, 0 },
-	{ "pa_mainloop_wakeup", 327, 4, 0 },
-	{ "pa_msleep", 342, 4, 0 },
-	{ "pa_operation_cancel", 343, 4, 0 },
-	{ "pa_operation_get_state", 344, 4, 0 },
-	{ "pa_operation_ref", 347, 4, 0 },
-	{ "pa_operation_set_state_callback", 348, 4, 0 },
-	{ "pa_operation_unref", 343, 4, 0 },
-	{ "pa_parse_sample_format", 351, 4, 0 },
-	{ "pa_path_get_filename", 0, 4, 0 },
-	{ "pa_proplist_clear", 352, 4, 0 },
-	{ "pa_proplist_contains", 353, 4, 0 },
-	{ "pa_proplist_copy", 354, 4, 0 },
-	{ "pa_proplist_equal", 355, 4, 0 },
-	{ "pa_proplist_free", 352, 4, 0 },
-	{ "pa_proplist_from_string", 356, 4, 0 },
-	{ "pa_proplist_get", 357, 4, 0 },
-	{ "pa_proplist_gets", 362, 4, 0 },
-	{ "pa_proplist_isempty", 363, 4, 0 },
-	{ "pa_proplist_iterate", 364, 4, 0 },
-	{ "pa_proplist_key_valid", 366, 4, 0 },
-	{ "pa_proplist_new", 367, 4, 0 },
-	{ "pa_proplist_set", 368, 4, 0 },
-	{ "pa_proplist_setf", 369, 4, 0 },
-	{ "pa_proplist_setp", 370, 4, 0 },
-	{ "pa_proplist_sets", 371, 4, 0 },
-	{ "pa_proplist_size", 372, 4, 0 },
-	{ "pa_proplist_to_string", 373, 4, 0 },
-	{ "pa_proplist_to_string_sep", 374, 4, 0 },
-	{ "pa_proplist_unset", 370, 4, 0 },
-	{ "pa_proplist_unset_many", 375, 4, 0 },
-	{ "pa_proplist_update", 376, 4, 0 },
-	{ "pa_rtclock_now", 377, 4, 0 },
-	{ "pa_sample_format_is_be", 378, 4, 0 },
-	{ "pa_sample_format_is_le", 378, 4, 0 },
-	{ "pa_sample_format_to_string", 379, 4, 0 },
-	{ "pa_sample_format_valid", 380, 4, 0 },
-	{ "pa_sample_rate_valid", 380, 4, 0 },
-	{ "pa_sample_size", 5, 4, 0 },
-	{ "pa_sample_size_of_format", 381, 4, 0 },
-	{ "pa_sample_spec_equal", 382, 4, 0 },
-	{ "pa_sample_spec_init", 383, 4, 0 },
-	{ "pa_sample_spec_snprint", 384, 4, 0 },
-	{ "pa_sample_spec_valid", 385, 4, 0 },
-	{ "pa_signal_done", 50, 4, 0 },
-	{ "pa_signal_free", 386, 4, 0 },
-	{ "pa_signal_init", 389, 4, 0 },
-	{ "pa_signal_new", 390, 4, 0 },
-	{ "pa_signal_set_destroy", 393, 4, 0 },
-	{ "pa_stream_begin_write", 396, 4, 0 },
-	{ "pa_stream_cancel_write", 399, 4, 0 },
-	{ "pa_stream_connect_playback", 400, 4, 0 },
-	{ "pa_stream_connect_record", 404, 4, 0 },
-	{ "pa_stream_connect_upload", 405, 4, 0 },
-	{ "pa_stream_cork", 406, 4, 0 },
-	{ "pa_stream_disconnect", 399, 4, 0 },
-	{ "pa_stream_drain", 409, 4, 0 },
-	{ "pa_stream_drop", 399, 4, 0 },
-	{ "pa_stream_finish_upload", 399, 4, 0 },
-	{ "pa_stream_flush", 409, 4, 0 },
-	{ "pa_stream_get_buffer_attr", 410, 4, 0 },
-	{ "pa_stream_get_channel_map", 411, 4, 0 },
-	{ "pa_stream_get_context", 412, 4, 0 },
-	{ "pa_stream_get_device_index", 414, 4, 0 },
-	{ "pa_stream_get_device_name", 415, 4, 0 },
-	{ "pa_stream_get_format_info", 416, 4, 0 },
-	{ "pa_stream_get_index", 414, 4, 0 },
-	{ "pa_stream_get_latency", 417, 4, 0 },
-	{ "pa_stream_get_monitor_stream", 414, 4, 0 },
-	{ "pa_stream_get_sample_spec", 419, 4, 0 },
-	{ "pa_stream_get_state", 420, 4, 0 },
-	{ "pa_stream_get_time", 422, 4, 0 },
-	{ "pa_stream_get_timing_info", 423, 4, 0 },
-	{ "pa_stream_get_underflow_index", 426, 4, 0 },
-	{ "pa_stream_is_corked", 427, 4, 0 },
-	{ "pa_stream_is_suspended", 427, 4, 0 },
-	{ "pa_stream_new", 428, 4, 0 },
-	{ "pa_stream_new_extended", 429, 4, 0 },
-	{ "pa_stream_new_with_proplist", 432, 4, 0 },
-	{ "pa_stream_peek", 433, 4, 0 },
-	{ "pa_stream_prebuf", 409, 4, 0 },
-	{ "pa_stream_proplist_remove", 434, 4, 0 },
-	{ "pa_stream_proplist_update", 435, 4, 0 },
-	{ "pa_stream_readable_size", 436, 4, 0 },
-	{ "pa_stream_ref", 437, 4, 0 },
-	{ "pa_stream_set_buffer_attr", 438, 4, 0 },
-	{ "pa_stream_set_buffer_attr_callback", 439, 4, 0 },
-	{ "pa_stream_set_event_callback", 442, 4, 0 },
-	{ "pa_stream_set_latency_update_callback", 439, 4, 0 },
-	{ "pa_stream_set_monitor_stream", 445, 4, 0 },
-	{ "pa_stream_set_moved_callback", 439, 4, 0 },
-	{ "pa_stream_set_name", 446, 4, 0 },
-	{ "pa_stream_set_overflow_callback", 439, 4, 0 },
-	{ "pa_stream_set_read_callback", 447, 4, 0 },
-	{ "pa_stream_set_started_callback", 439, 4, 0 },
-	{ "pa_stream_set_state_callback", 439, 4, 0 },
-	{ "pa_stream_set_suspended_callback", 439, 4, 0 },
-	{ "pa_stream_set_underflow_callback", 439, 4, 0 },
-	{ "pa_stream_set_write_callback", 447, 4, 0 },
-	{ "pa_stream_trigger", 409, 4, 0 },
-	{ "pa_stream_unref", 450, 4, 0 },
-	{ "pa_stream_update_sample_rate", 451, 4, 0 },
-	{ "pa_stream_update_timing_info", 409, 4, 0 },
-	{ "pa_stream_writable_size", 436, 4, 0 },
-	{ "pa_stream_write", 452, 4, 1 },
-	{ "pa_stream_write_ext_free", 456, 5, 1 },
-	{ "pa_strerror", 457, 6, 0 },
-	{ "pa_sw_cvolume_divide", 263, 6, 0 },
-	{ "pa_sw_cvolume_divide_scalar", 458, 6, 0 },
-	{ "pa_sw_cvolume_multiply", 263, 6, 0 },
-	{ "pa_sw_cvolume_multiply_scalar", 458, 6, 0 },
-	{ "pa_sw_cvolume_snprint_dB", 268, 6, 0 },
-	{ "pa_sw_volume_divide", 459, 6, 0 },
-	{ "pa_sw_volume_from_dB", 460, 6, 0 },
-	{ "pa_sw_volume_from_linear", 460, 6, 0 },
-	{ "pa_sw_volume_multiply", 459, 6, 0 },
-	{ "pa_sw_volume_snprint_dB", 12, 6, 0 },
-	{ "pa_sw_volume_to_dB", 462, 6, 0 },
-	{ "pa_sw_volume_to_linear", 462, 6, 0 },
-	{ "pa_thread_make_realtime", 463, 6, 0 },
-	{ "pa_threaded_mainloop_accept", 464, 6, 0 },
-	{ "pa_threaded_mainloop_free", 464, 6, 0 },
-	{ "pa_threaded_mainloop_get_api", 467, 6, 0 },
-	{ "pa_threaded_mainloop_get_retval", 468, 6, 0 },
-	{ "pa_threaded_mainloop_in_thread", 470, 6, 0 },
-	{ "pa_threaded_mainloop_lock", 464, 6, 0 },
-	{ "pa_threaded_mainloop_new", 471, 6, 0 },
-	{ "pa_threaded_mainloop_once_unlocked", 472, 6, 0 },
-	{ "pa_threaded_mainloop_set_name", 475, 6, 0 },
-	{ "pa_threaded_mainloop_signal", 476, 6, 0 },
-	{ "pa_threaded_mainloop_start", 470, 6, 0 },
-	{ "pa_threaded_mainloop_stop", 464, 6, 0 },
-	{ "pa_threaded_mainloop_unlock", 464, 6, 0 },
-	{ "pa_threaded_mainloop_wait", 464, 6, 0 },
-	{ "pa_timeval_add", 477, 6, 0 },
-	{ "pa_timeval_age", 478, 6, 0 },
-	{ "pa_timeval_cmp", 479, 6, 0 },
-	{ "pa_timeval_diff", 480, 6, 0 },
-	{ "pa_timeval_load", 478, 6, 0 },
-	{ "pa_timeval_store", 477, 6, 0 },
-	{ "pa_timeval_sub", 477, 6, 0 },
-	{ "pa_usec_to_bytes", 481, 6, 0 },
-	{ "pa_utf8_filter", 0, 6, 0 },
-	{ "pa_utf8_to_locale", 0, 6, 0 },
-	{ "pa_utf8_valid", 0, 6, 0 },
-	{ "pa_volume_snprint", 12, 6, 0 },
-	{ "pa_volume_snprint_verbose", 482, 6, 0 },
-	{ "pa_xfree", 454, 6, 0 },
-	{ "pa_xmalloc", 483, 6, 0 },
-	{ "pa_xmalloc0", 483, 6, 0 },
-	{ "pa_xmemdup", 484, 6, 0 },
-	{ "pa_xrealloc", 485, 6, 0 },
-	{ "pa_xstrdup", 0, 6, 0 },
-	{ "pa_xstrndup", 486, 6, 0 },
+	{ 27873 /* pa_ascii_filter */, 0, 0, 0 },
+	{ 27889 /* pa_ascii_valid */, 0, 0, 0 },
+	{ 27904 /* pa_bytes_per_second */, 5, 0, 0 },
+	{ 27924 /* pa_bytes_snprint */, 12, 0, 0 },
+	{ 27941 /* pa_bytes_to_usec */, 13, 0, 0 },
+	{ 27958 /* pa_channel_map_can_balance */, 15, 0, 0 },
+	{ 27985 /* pa_channel_map_can_fade */, 15, 0, 0 },
+	{ 28009 /* pa_channel_map_can_lfe_balance */, 15, 0, 0 },
+	{ 28040 /* pa_channel_map_compatible */, 21, 0, 0 },
+	{ 28066 /* pa_channel_map_equal */, 22, 0, 0 },
+	{ 28087 /* pa_channel_map_has_position */, 23, 0, 0 },
+	{ 28115 /* pa_channel_map_init */, 24, 0, 0 },
+	{ 28135 /* pa_channel_map_init_auto */, 26, 0, 0 },
+	{ 28160 /* pa_channel_map_init_extend */, 26, 0, 0 },
+	{ 28187 /* pa_channel_map_init_mono */, 24, 0, 0 },
+	{ 28212 /* pa_channel_map_init_stereo */, 24, 0, 0 },
+	{ 28239 /* pa_channel_map_mask */, 28, 0, 0 },
+	{ 28259 /* pa_channel_map_parse */, 29, 0, 0 },
+	{ 28280 /* pa_channel_map_snprint */, 30, 0, 0 },
+	{ 28303 /* pa_channel_map_superset */, 22, 0, 0 },
+	{ 28327 /* pa_channel_map_to_name */, 31, 0, 0 },
+	{ 28350 /* pa_channel_map_to_pretty_name */, 31, 0, 0 },
+	{ 28380 /* pa_channel_map_valid */, 15, 0, 0 },
+	{ 28401 /* pa_channel_position_from_string */, 32, 0, 0 },
+	{ 28433 /* pa_channel_position_to_pretty_string */, 33, 0, 0 },
+	{ 28470 /* pa_channel_position_to_string */, 33, 0, 0 },
+	{ 28500 /* pa_channels_valid */, 34, 0, 0 },
+	{ 28518 /* pa_context_add_autoload */, 35, 0, 0 },
+	{ 28542 /* pa_context_connect */, 45, 0, 0 },
+	{ 28561 /* pa_context_disconnect */, 51, 0, 0 },
+	{ 28583 /* pa_context_drain */, 52, 0, 0 },
+	{ 28600 /* pa_context_errno */, 55, 0, 0 },
+	{ 28617 /* pa_context_exit_daemon */, 57, 0, 0 },
+	{ 28640 /* pa_context_get_autoload_info_by_index */, 60, 0, 0 },
+	{ 28678 /* pa_context_get_autoload_info_by_name */, 65, 0, 0 },
+	{ 28715 /* pa_context_get_autoload_info_list */, 66, 0, 0 },
+	{ 28749 /* pa_context_get_card_info_by_index */, 67, 0, 0 },
+	{ 28783 /* pa_context_get_card_info_by_name */, 84, 0, 0 },
+	{ 28816 /* pa_context_get_card_info_list */, 85, 0, 0 },
+	{ 28846 /* pa_context_get_client_info */, 86, 0, 0 },
+	{ 28873 /* pa_context_get_client_info_list */, 91, 0, 0 },
+	{ 28905 /* pa_context_get_index */, 92, 0, 0 },
+	{ 28926 /* pa_context_get_module_info */, 93, 0, 0 },
+	{ 28953 /* pa_context_get_module_info_list */, 98, 0, 0 },
+	{ 28985 /* pa_context_get_protocol_version */, 92, 0, 0 },
+	{ 29017 /* pa_context_get_sample_info_by_index */, 99, 0, 0 },
+	{ 29053 /* pa_context_get_sample_info_by_name */, 106, 0, 0 },
+	{ 29088 /* pa_context_get_sample_info_list */, 107, 0, 0 },
+	{ 29120 /* pa_context_get_server */, 108, 0, 0 },
+	{ 29142 /* pa_context_get_server_info */, 109, 0, 0 },
+	{ 29169 /* pa_context_get_server_protocol_version */, 92, 0, 0 },
+	{ 29208 /* pa_context_get_sink_info_by_index */, 114, 0, 0 },
+	{ 29242 /* pa_context_get_sink_info_by_name */, 128, 0, 0 },
+	{ 29275 /* pa_context_get_sink_info_list */, 129, 0, 0 },
+	{ 29305 /* pa_context_get_sink_input_info */, 130, 0, 0 },
+	{ 29336 /* pa_context_get_sink_input_info_list */, 135, 0, 0 },
+	{ 29372 /* pa_context_get_source_info_by_index */, 136, 0, 0 },
+	{ 29408 /* pa_context_get_source_info_by_name */, 146, 0, 0 },
+	{ 29443 /* pa_context_get_source_info_list */, 147, 0, 0 },
+	{ 29475 /* pa_context_get_source_output_info */, 148, 0, 0 },
+	{ 29509 /* pa_context_get_source_output_info_list */, 153, 0, 0 },
+	{ 29548 /* pa_context_get_state */, 154, 0, 0 },
+	{ 29569 /* pa_context_get_tile_size */, 156, 0, 0 },
+	{ 29594 /* pa_context_is_local */, 55, 0, 0 },
+	{ 29614 /* pa_context_is_pending */, 55, 0, 0 },
+	{ 29636 /* pa_context_kill_client */, 157, 0, 0 },
+	{ 29659 /* pa_context_kill_sink_input */, 157, 0, 0 },
+	{ 29686 /* pa_context_kill_source_output */, 157, 0, 0 },
+	{ 29716 /* pa_context_load_cookie_from_file */, 158, 0, 0 },
+	{ 29749 /* pa_context_load_module */, 159, 0, 0 },
+	{ 29772 /* pa_context_move_sink_input_by_index */, 160, 0, 0 },
+	{ 29808 /* pa_context_move_sink_input_by_name */, 161, 0, 0 },
+	{ 29843 /* pa_context_move_source_output_by_index */, 160, 0, 0 },
+	{ 29882 /* pa_context_move_source_output_by_name */, 161, 0, 0 },
+	{ 29920 /* pa_context_new */, 162, 0, 2 },
+	{ 29935 /* pa_context_new_with_proplist */, 211, 2, 2 },
+	{ 29964 /* pa_context_play_sample */, 213, 4, 0 },
+	{ 29987 /* pa_context_play_sample_with_proplist */, 214, 4, 0 },
+	{ 30024 /* pa_context_proplist_remove */, 215, 4, 0 },
+	{ 30051 /* pa_context_proplist_update */, 218, 4, 0 },
+	{ 30078 /* pa_context_ref */, 220, 4, 0 },
+	{ 30093 /* pa_context_remove_autoload_by_index */, 157, 4, 0 },
+	{ 30129 /* pa_context_remove_autoload_by_name */, 221, 4, 0 },
+	{ 30164 /* pa_context_remove_sample */, 222, 4, 0 },
+	{ 30189 /* pa_context_rttime_new */, 223, 4, 0 },
+	{ 30211 /* pa_context_rttime_restart */, 224, 4, 0 },
+	{ 30237 /* pa_context_send_message_to_object */, 225, 4, 0 },
+	{ 30271 /* pa_context_set_card_profile_by_index */, 161, 4, 0 },
+	{ 30308 /* pa_context_set_card_profile_by_name */, 228, 4, 0 },
+	{ 30344 /* pa_context_set_default_sink */, 222, 4, 0 },
+	{ 30372 /* pa_context_set_default_source */, 222, 4, 0 },
+	{ 30402 /* pa_context_set_event_callback */, 229, 4, 0 },
+	{ 30432 /* pa_context_set_name */, 222, 4, 0 },
+	{ 30452 /* pa_context_set_port_latency_offset */, 232, 4, 0 },
+	{ 30487 /* pa_context_set_sink_input_mute */, 233, 4, 0 },
+	{ 30518 /* pa_context_set_sink_input_volume */, 234, 4, 0 },
+	{ 30551 /* pa_context_set_sink_mute_by_index */, 233, 4, 0 },
+	{ 30585 /* pa_context_set_sink_mute_by_name */, 236, 4, 0 },
+	{ 30618 /* pa_context_set_sink_port_by_index */, 161, 4, 0 },
+	{ 30652 /* pa_context_set_sink_port_by_name */, 228, 4, 0 },
+	{ 30685 /* pa_context_set_sink_volume_by_index */, 234, 4, 0 },
+	{ 30721 /* pa_context_set_sink_volume_by_name */, 237, 4, 0 },
+	{ 30756 /* pa_context_set_source_mute_by_index */, 233, 4, 0 },
+	{ 30792 /* pa_context_set_source_mute_by_name */, 236, 4, 0 },
+	{ 30827 /* pa_context_set_source_output_mute */, 233, 4, 0 },
+	{ 30861 /* pa_context_set_source_output_volume */, 234, 4, 0 },
+	{ 30897 /* pa_context_set_source_port_by_index */, 161, 4, 0 },
+	{ 30933 /* pa_context_set_source_port_by_name */, 228, 4, 0 },
+	{ 30968 /* pa_context_set_source_volume_by_index */, 234, 4, 0 },
+	{ 31006 /* pa_context_set_source_volume_by_name */, 237, 4, 0 },
+	{ 31043 /* pa_context_set_state_callback */, 238, 4, 0 },
+	{ 31073 /* pa_context_set_subscribe_callback */, 239, 4, 0 },
+	{ 31107 /* pa_context_stat */, 243, 4, 0 },
+	{ 31123 /* pa_context_subscribe */, 248, 4, 0 },
+	{ 31144 /* pa_context_suspend_sink_by_index */, 233, 4, 0 },
+	{ 31177 /* pa_context_suspend_sink_by_name */, 236, 4, 0 },
+	{ 31209 /* pa_context_suspend_source_by_index */, 233, 4, 0 },
+	{ 31244 /* pa_context_suspend_source_by_name */, 236, 4, 0 },
+	{ 31278 /* pa_context_unload_module */, 157, 4, 0 },
+	{ 31303 /* pa_context_unref */, 51, 4, 0 },
+	{ 31320 /* pa_cvolume_avg */, 250, 4, 0 },
+	{ 31335 /* pa_cvolume_avg_mask */, 251, 4, 0 },
+	{ 31355 /* pa_cvolume_channels_equal_to */, 252, 4, 0 },
+	{ 31384 /* pa_cvolume_compatible */, 253, 4, 0 },
+	{ 31406 /* pa_cvolume_compatible_with_channel_map */, 254, 4, 0 },
+	{ 31445 /* pa_cvolume_dec */, 255, 4, 0 },
+	{ 31460 /* pa_cvolume_equal */, 257, 4, 0 },
+	{ 31477 /* pa_cvolume_get_balance */, 258, 4, 0 },
+	{ 31500 /* pa_cvolume_get_fade */, 258, 4, 0 },
+	{ 31520 /* pa_cvolume_get_lfe_balance */, 258, 4, 0 },
+	{ 31547 /* pa_cvolume_get_position */, 260, 4, 0 },
+	{ 31571 /* pa_cvolume_inc */, 255, 4, 0 },
+	{ 31586 /* pa_cvolume_inc_clamp */, 261, 4, 0 },
+	{ 31607 /* pa_cvolume_init */, 262, 4, 0 },
+	{ 31623 /* pa_cvolume_max */, 250, 4, 0 },
+	{ 31638 /* pa_cvolume_max_mask */, 251, 4, 0 },
+	{ 31658 /* pa_cvolume_merge */, 263, 4, 0 },
+	{ 31675 /* pa_cvolume_min */, 250, 4, 0 },
+	{ 31690 /* pa_cvolume_min_mask */, 251, 4, 0 },
+	{ 31710 /* pa_cvolume_remap */, 264, 4, 0 },
+	{ 31727 /* pa_cvolume_scale */, 255, 4, 0 },
+	{ 31744 /* pa_cvolume_scale_mask */, 265, 4, 0 },
+	{ 31766 /* pa_cvolume_set */, 261, 4, 0 },
+	{ 31781 /* pa_cvolume_set_balance */, 266, 4, 0 },
+	{ 31804 /* pa_cvolume_set_fade */, 266, 4, 0 },
+	{ 31824 /* pa_cvolume_set_lfe_balance */, 266, 4, 0 },
+	{ 31851 /* pa_cvolume_set_position */, 267, 4, 0 },
+	{ 31875 /* pa_cvolume_snprint */, 268, 4, 0 },
+	{ 31894 /* pa_cvolume_snprint_verbose */, 269, 4, 0 },
+	{ 31921 /* pa_cvolume_valid */, 270, 4, 0 },
+	{ 31938 /* pa_direction_to_string */, 271, 4, 0 },
+	{ 31961 /* pa_direction_valid */, 273, 4, 0 },
+	{ 31980 /* pa_encoding_from_string */, 274, 4, 0 },
+	{ 32004 /* pa_encoding_to_string */, 275, 4, 0 },
+	{ 32026 /* pa_format_info_copy */, 276, 4, 0 },
+	{ 32046 /* pa_format_info_free */, 278, 4, 0 },
+	{ 32066 /* pa_format_info_free_string_array */, 279, 4, 0 },
+	{ 32099 /* pa_format_info_from_sample_spec */, 281, 4, 0 },
+	{ 32131 /* pa_format_info_from_string */, 282, 4, 0 },
+	{ 32158 /* pa_format_info_get_channel_map */, 283, 4, 0 },
+	{ 32189 /* pa_format_info_get_channels */, 284, 4, 0 },
+	{ 32217 /* pa_format_info_get_prop_int */, 286, 4, 0 },
+	{ 32245 /* pa_format_info_get_prop_int_array */, 288, 4, 0 },
+	{ 32279 /* pa_format_info_get_prop_int_range */, 290, 4, 0 },
+	{ 32313 /* pa_format_info_get_prop_string */, 291, 4, 0 },
+	{ 32344 /* pa_format_info_get_prop_string_array */, 292, 4, 0 },
+	{ 32381 /* pa_format_info_get_prop_type */, 294, 4, 0 },
+	{ 32410 /* pa_format_info_get_rate */, 296, 4, 0 },
+	{ 32434 /* pa_format_info_get_sample_format */, 298, 4, 0 },
+	{ 32467 /* pa_format_info_is_compatible */, 300, 4, 0 },
+	{ 32496 /* pa_format_info_is_pcm */, 301, 4, 0 },
+	{ 32518 /* pa_format_info_new */, 302, 4, 0 },
+	{ 32537 /* pa_format_info_set_channel_map */, 303, 4, 0 },
+	{ 32568 /* pa_format_info_set_channels */, 304, 4, 0 },
+	{ 32596 /* pa_format_info_set_prop_int */, 305, 4, 0 },
+	{ 32624 /* pa_format_info_set_prop_int_array */, 306, 4, 0 },
+	{ 32658 /* pa_format_info_set_prop_int_range */, 309, 4, 0 },
+	{ 32692 /* pa_format_info_set_prop_string */, 310, 4, 0 },
+	{ 32723 /* pa_format_info_set_prop_string_array */, 311, 4, 0 },
+	{ 32760 /* pa_format_info_set_rate */, 304, 4, 0 },
+	{ 32784 /* pa_format_info_set_sample_format */, 313, 4, 0 },
+	{ 32817 /* pa_format_info_snprint */, 314, 4, 0 },
+	{ 32840 /* pa_format_info_to_sample_spec */, 315, 4, 0 },
+	{ 32870 /* pa_format_info_valid */, 301, 4, 0 },
+	{ 32891 /* pa_frame_size */, 5, 4, 0 },
+	{ 32905 /* pa_get_binary_name */, 317, 4, 0 },
+	{ 32924 /* pa_get_fqdn */, 317, 4, 0 },
+	{ 32936 /* pa_get_home_dir */, 317, 4, 0 },
+	{ 32952 /* pa_get_host_name */, 317, 4, 0 },
+	{ 32969 /* pa_get_library_version */, 318, 4, 0 },
+	{ 32992 /* pa_get_user_name */, 317, 4, 0 },
+	{ 33009 /* pa_gettimeofday */, 319, 4, 0 },
+	{ 33025 /* pa_locale_to_utf8 */, 0, 4, 0 },
+	{ 33043 /* pa_mainloop_api_once */, 321, 4, 0 },
+	{ 33064 /* pa_mainloop_dispatch */, 324, 4, 0 },
+	{ 33085 /* pa_mainloop_free */, 327, 4, 0 },
+	{ 33102 /* pa_mainloop_get_api */, 328, 4, 0 },
+	{ 33122 /* pa_mainloop_get_retval */, 329, 4, 0 },
+	{ 33145 /* pa_mainloop_iterate */, 331, 4, 0 },
+	{ 33165 /* pa_mainloop_new */, 332, 4, 0 },
+	{ 33181 /* pa_mainloop_poll */, 324, 4, 0 },
+	{ 33198 /* pa_mainloop_prepare */, 333, 4, 0 },
+	{ 33218 /* pa_mainloop_quit */, 334, 4, 0 },
+	{ 33235 /* pa_mainloop_run */, 335, 4, 0 },
+	{ 33251 /* pa_mainloop_set_poll_func */, 336, 4, 0 },
+	{ 33277 /* pa_mainloop_wakeup */, 327, 4, 0 },
+	{ 33296 /* pa_msleep */, 342, 4, 0 },
+	{ 33306 /* pa_operation_cancel */, 343, 4, 0 },
+	{ 33326 /* pa_operation_get_state */, 344, 4, 0 },
+	{ 33349 /* pa_operation_ref */, 347, 4, 0 },
+	{ 33366 /* pa_operation_set_state_callback */, 348, 4, 0 },
+	{ 33398 /* pa_operation_unref */, 343, 4, 0 },
+	{ 33417 /* pa_parse_sample_format */, 351, 4, 0 },
+	{ 33440 /* pa_path_get_filename */, 0, 4, 0 },
+	{ 33461 /* pa_proplist_clear */, 352, 4, 0 },
+	{ 33479 /* pa_proplist_contains */, 353, 4, 0 },
+	{ 33500 /* pa_proplist_copy */, 354, 4, 0 },
+	{ 33517 /* pa_proplist_equal */, 355, 4, 0 },
+	{ 33535 /* pa_proplist_free */, 352, 4, 0 },
+	{ 33552 /* pa_proplist_from_string */, 356, 4, 0 },
+	{ 33576 /* pa_proplist_get */, 357, 4, 0 },
+	{ 33592 /* pa_proplist_gets */, 362, 4, 0 },
+	{ 33609 /* pa_proplist_isempty */, 363, 4, 0 },
+	{ 33629 /* pa_proplist_iterate */, 364, 4, 0 },
+	{ 33649 /* pa_proplist_key_valid */, 366, 4, 0 },
+	{ 33671 /* pa_proplist_new */, 367, 4, 0 },
+	{ 33687 /* pa_proplist_set */, 368, 4, 0 },
+	{ 33703 /* pa_proplist_setf */, 369, 4, 1 },
+	{ 33720 /* pa_proplist_setp */, 370, 5, 0 },
+	{ 33737 /* pa_proplist_sets */, 371, 5, 0 },
+	{ 33754 /* pa_proplist_size */, 372, 5, 0 },
+	{ 33771 /* pa_proplist_to_string */, 373, 5, 0 },
+	{ 33793 /* pa_proplist_to_string_sep */, 374, 5, 0 },
+	{ 33819 /* pa_proplist_unset */, 370, 5, 0 },
+	{ 33837 /* pa_proplist_unset_many */, 375, 5, 0 },
+	{ 33860 /* pa_proplist_update */, 376, 5, 0 },
+	{ 33879 /* pa_rtclock_now */, 377, 5, 0 },
+	{ 33894 /* pa_sample_format_is_be */, 378, 5, 0 },
+	{ 33917 /* pa_sample_format_is_le */, 378, 5, 0 },
+	{ 33940 /* pa_sample_format_to_string */, 379, 5, 0 },
+	{ 33967 /* pa_sample_format_valid */, 380, 5, 0 },
+	{ 33990 /* pa_sample_rate_valid */, 380, 5, 0 },
+	{ 34011 /* pa_sample_size */, 5, 5, 0 },
+	{ 34026 /* pa_sample_size_of_format */, 381, 5, 0 },
+	{ 34051 /* pa_sample_spec_equal */, 382, 5, 0 },
+	{ 34072 /* pa_sample_spec_init */, 383, 5, 0 },
+	{ 34092 /* pa_sample_spec_snprint */, 384, 5, 0 },
+	{ 34115 /* pa_sample_spec_valid */, 385, 5, 0 },
+	{ 34136 /* pa_signal_done */, 50, 5, 0 },
+	{ 34151 /* pa_signal_free */, 386, 5, 0 },
+	{ 34166 /* pa_signal_init */, 389, 5, 0 },
+	{ 34181 /* pa_signal_new */, 390, 5, 0 },
+	{ 34195 /* pa_signal_set_destroy */, 393, 5, 0 },
+	{ 34217 /* pa_stream_begin_write */, 396, 5, 0 },
+	{ 34239 /* pa_stream_cancel_write */, 399, 5, 0 },
+	{ 34262 /* pa_stream_connect_playback */, 400, 5, 0 },
+	{ 34289 /* pa_stream_connect_record */, 404, 5, 0 },
+	{ 34314 /* pa_stream_connect_upload */, 405, 5, 0 },
+	{ 34339 /* pa_stream_cork */, 406, 5, 0 },
+	{ 34354 /* pa_stream_disconnect */, 399, 5, 0 },
+	{ 34375 /* pa_stream_drain */, 409, 5, 0 },
+	{ 34391 /* pa_stream_drop */, 399, 5, 0 },
+	{ 34406 /* pa_stream_finish_upload */, 399, 5, 0 },
+	{ 34430 /* pa_stream_flush */, 409, 5, 0 },
+	{ 34446 /* pa_stream_get_buffer_attr */, 410, 5, 0 },
+	{ 34472 /* pa_stream_get_channel_map */, 411, 5, 0 },
+	{ 34498 /* pa_stream_get_context */, 412, 5, 0 },
+	{ 34520 /* pa_stream_get_device_index */, 414, 5, 0 },
+	{ 34547 /* pa_stream_get_device_name */, 415, 5, 0 },
+	{ 34573 /* pa_stream_get_format_info */, 416, 5, 0 },
+	{ 34599 /* pa_stream_get_index */, 414, 5, 0 },
+	{ 34619 /* pa_stream_get_latency */, 417, 5, 0 },
+	{ 34641 /* pa_stream_get_monitor_stream */, 414, 5, 0 },
+	{ 34670 /* pa_stream_get_sample_spec */, 419, 5, 0 },
+	{ 34696 /* pa_stream_get_state */, 420, 5, 0 },
+	{ 34716 /* pa_stream_get_time */, 422, 5, 0 },
+	{ 34735 /* pa_stream_get_timing_info */, 423, 5, 0 },
+	{ 34761 /* pa_stream_get_underflow_index */, 426, 5, 0 },
+	{ 34791 /* pa_stream_is_corked */, 427, 5, 0 },
+	{ 34811 /* pa_stream_is_suspended */, 427, 5, 0 },
+	{ 34834 /* pa_stream_new */, 428, 5, 0 },
+	{ 34848 /* pa_stream_new_extended */, 429, 5, 0 },
+	{ 34871 /* pa_stream_new_with_proplist */, 432, 5, 0 },
+	{ 34899 /* pa_stream_peek */, 433, 5, 0 },
+	{ 34914 /* pa_stream_prebuf */, 409, 5, 0 },
+	{ 34931 /* pa_stream_proplist_remove */, 434, 5, 0 },
+	{ 34957 /* pa_stream_proplist_update */, 435, 5, 0 },
+	{ 34983 /* pa_stream_readable_size */, 436, 5, 0 },
+	{ 35007 /* pa_stream_ref */, 437, 5, 0 },
+	{ 35021 /* pa_stream_set_buffer_attr */, 438, 5, 0 },
+	{ 35047 /* pa_stream_set_buffer_attr_callback */, 439, 5, 0 },
+	{ 35082 /* pa_stream_set_event_callback */, 442, 5, 0 },
+	{ 35111 /* pa_stream_set_latency_update_callback */, 439, 5, 0 },
+	{ 35149 /* pa_stream_set_monitor_stream */, 445, 5, 0 },
+	{ 35178 /* pa_stream_set_moved_callback */, 439, 5, 0 },
+	{ 35207 /* pa_stream_set_name */, 446, 5, 0 },
+	{ 35226 /* pa_stream_set_overflow_callback */, 439, 5, 0 },
+	{ 35258 /* pa_stream_set_read_callback */, 447, 5, 0 },
+	{ 35286 /* pa_stream_set_started_callback */, 439, 5, 0 },
+	{ 35317 /* pa_stream_set_state_callback */, 439, 5, 0 },
+	{ 35346 /* pa_stream_set_suspended_callback */, 439, 5, 0 },
+	{ 35379 /* pa_stream_set_underflow_callback */, 439, 5, 0 },
+	{ 35412 /* pa_stream_set_write_callback */, 447, 5, 0 },
+	{ 35441 /* pa_stream_trigger */, 409, 5, 0 },
+	{ 35459 /* pa_stream_unref */, 450, 5, 0 },
+	{ 35475 /* pa_stream_update_sample_rate */, 451, 5, 0 },
+	{ 35504 /* pa_stream_update_timing_info */, 409, 5, 0 },
+	{ 35533 /* pa_stream_writable_size */, 436, 5, 0 },
+	{ 35557 /* pa_stream_write */, 452, 5, 1 },
+	{ 35573 /* pa_stream_write_ext_free */, 456, 6, 1 },
+	{ 35598 /* pa_strerror */, 457, 7, 0 },
+	{ 35610 /* pa_sw_cvolume_divide */, 263, 7, 0 },
+	{ 35631 /* pa_sw_cvolume_divide_scalar */, 458, 7, 0 },
+	{ 35659 /* pa_sw_cvolume_multiply */, 263, 7, 0 },
+	{ 35682 /* pa_sw_cvolume_multiply_scalar */, 458, 7, 0 },
+	{ 35712 /* pa_sw_cvolume_snprint_dB */, 268, 7, 0 },
+	{ 35737 /* pa_sw_volume_divide */, 459, 7, 0 },
+	{ 35757 /* pa_sw_volume_from_dB */, 460, 7, 0 },
+	{ 35778 /* pa_sw_volume_from_linear */, 460, 7, 0 },
+	{ 35803 /* pa_sw_volume_multiply */, 459, 7, 0 },
+	{ 35825 /* pa_sw_volume_snprint_dB */, 12, 7, 0 },
+	{ 35849 /* pa_sw_volume_to_dB */, 462, 7, 0 },
+	{ 35868 /* pa_sw_volume_to_linear */, 462, 7, 0 },
+	{ 35891 /* pa_thread_make_realtime */, 463, 7, 0 },
+	{ 35915 /* pa_threaded_mainloop_accept */, 464, 7, 0 },
+	{ 35943 /* pa_threaded_mainloop_free */, 464, 7, 0 },
+	{ 35969 /* pa_threaded_mainloop_get_api */, 467, 7, 0 },
+	{ 35998 /* pa_threaded_mainloop_get_retval */, 468, 7, 0 },
+	{ 36030 /* pa_threaded_mainloop_in_thread */, 470, 7, 0 },
+	{ 36061 /* pa_threaded_mainloop_lock */, 464, 7, 0 },
+	{ 36087 /* pa_threaded_mainloop_new */, 471, 7, 0 },
+	{ 36112 /* pa_threaded_mainloop_once_unlocked */, 472, 7, 0 },
+	{ 36147 /* pa_threaded_mainloop_set_name */, 475, 7, 0 },
+	{ 36177 /* pa_threaded_mainloop_signal */, 476, 7, 0 },
+	{ 36205 /* pa_threaded_mainloop_start */, 470, 7, 0 },
+	{ 36232 /* pa_threaded_mainloop_stop */, 464, 7, 0 },
+	{ 36258 /* pa_threaded_mainloop_unlock */, 464, 7, 0 },
+	{ 36286 /* pa_threaded_mainloop_wait */, 464, 7, 0 },
+	{ 36312 /* pa_timeval_add */, 477, 7, 0 },
+	{ 36327 /* pa_timeval_age */, 478, 7, 0 },
+	{ 36342 /* pa_timeval_cmp */, 479, 7, 0 },
+	{ 36357 /* pa_timeval_diff */, 480, 7, 0 },
+	{ 36373 /* pa_timeval_load */, 478, 7, 0 },
+	{ 36389 /* pa_timeval_store */, 477, 7, 0 },
+	{ 36406 /* pa_timeval_sub */, 477, 7, 0 },
+	{ 36421 /* pa_usec_to_bytes */, 481, 7, 0 },
+	{ 36438 /* pa_utf8_filter */, 0, 7, 0 },
+	{ 36453 /* pa_utf8_to_locale */, 0, 7, 0 },
+	{ 36471 /* pa_utf8_valid */, 0, 7, 0 },
+	{ 36485 /* pa_volume_snprint */, 12, 7, 0 },
+	{ 36503 /* pa_volume_snprint_verbose */, 482, 7, 0 },
+	{ 36529 /* pa_xfree */, 454, 7, 0 },
+	{ 36538 /* pa_xmalloc */, 483, 7, 0 },
+	{ 36549 /* pa_xmalloc0 */, 483, 7, 0 },
+	{ 36561 /* pa_xmemdup */, 484, 7, 0 },
+	{ 36572 /* pa_xrealloc */, 485, 7, 0 },
+	{ 36584 /* pa_xstrdup */, 0, 7, 0 },
+	{ 36595 /* pa_xstrndup */, 486, 7, 0 },
+};
+
+static const struct emu_hl_type_layout arm64_types[] = {
+	{ 0, 0 }, { 8, 8 }, { 1, 1 }, { 8, 8 }, { 1, 1 }, { 0, 0 },
+	{ 8, 8 }, { 8, 8 }, { 12, 4 }, { 4, 4 }, { 4, 4 }, { 1, 1 },
+	{ 0, 0 }, { 0, 0 }, { 8, 8 }, { 0, 0 }, { 4, 4 }, { 8, 8 },
+	{ 132, 4 }, { 128, 4 }, { 4, 4 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+	{ 0, 0 }, { 8, 8 }, { 0, 0 }, { 4, 4 }, { 0, 0 }, { 0, 0 },
+	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+	{ 8, 8 }, { 0, 0 }, { 8, 8 }, { 0, 0 }, { 4, 4 }, { 8, 8 },
+	{ 0, 0 }, { 0, 0 }, { 8, 8 }, { 0, 0 }, { 4, 4 }, { 8, 8 },
+	{ 24, 8 }, { 8, 8 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 8, 8 },
+	{ 0, 0 }, { 0, 0 }, { 8, 8 }, { 0, 0 }, { 8, 8 }, { 0, 0 },
+	{ 0, 0 }, { 8, 8 }, { 0, 0 }, { 8, 8 }, { 40, 8 }, { 0, 0 },
+	{ 0, 0 }, { 0, 0 }, { 8, 8 }, { 0, 0 }, { 8, 8 }, { 96, 8 },
+	{ 8, 8 }, { 32, 8 }, { 8, 8 }, { 0, 0 }, { 8, 8 }, { 8, 8 },
+	{ 80, 8 }, { 8, 8 }, { 8, 8 }, { 8, 8 }, { 8, 8 }, { 32, 8 },
+	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 8, 8 }, { 0, 0 }, { 8, 8 },
+	{ 40, 8 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 8, 8 }, { 0, 0 },
+	{ 8, 8 }, { 40, 8 }, { 0, 0 }, { 0, 0 }, { 8, 8 }, { 0, 0 },
+	{ 8, 8 }, { 328, 8 }, { 132, 4 }, { 128, 4 }, { 0, 0 }, { 0, 0 },
+	{ 0, 0 }, { 0, 0 }, { 8, 8 }, { 0, 0 }, { 8, 8 }, { 200, 8 },
+	{ 0, 0 }, { 8, 8 }, { 0, 0 }, { 8, 8 }, { 416, 8 }, { 4, 4 },
+	{ 4, 4 }, { 8, 8 }, { 8, 8 }, { 40, 8 }, { 8, 8 }, { 8, 8 },
+	{ 16, 8 }, { 4, 4 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 8, 8 },
+	{ 0, 0 }, { 8, 8 }, { 376, 8 }, { 0, 0 }, { 0, 0 }, { 8, 8 },
+	{ 0, 0 }, { 8, 8 }, { 416, 8 }, { 4, 4 }, { 4, 4 }, { 8, 8 },
+	{ 8, 8 }, { 40, 8 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 8, 8 },
+	{ 0, 0 }, { 8, 8 }, { 376, 8 }, { 0, 0 }, { 0, 0 }, { 4, 4 },
+	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+	{ 0, 0 }, { 8, 8 }, { 112, 8 }, { 8, 8 }, { 0, 0 }, { 8, 8 },
+	{ 0, 0 }, { 4, 4 }, { 8, 8 }, { 0, 0 }, { 8, 8 }, { 0, 0 },
+	{ 8, 8 }, { 0, 0 }, { 8, 8 }, { 0, 0 }, { 8, 8 }, { 0, 0 },
+	{ 8, 8 }, { 0, 0 }, { 8, 8 }, { 0, 0 }, { 8, 8 }, { 16, 8 },
+	{ 8, 8 }, { 8, 8 }, { 0, 0 }, { 8, 8 }, { 0, 0 }, { 8, 8 },
+	{ 0, 0 }, { 8, 8 }, { 0, 0 }, { 8, 8 }, { 0, 0 }, { 8, 8 },
+	{ 0, 0 }, { 8, 8 }, { 0, 0 }, { 8, 8 }, { 0, 0 }, { 8, 8 },
+	{ 0, 0 }, { 8, 8 }, { 0, 0 }, { 8, 8 }, { 0, 0 }, { 8, 8 },
+	{ 0, 0 }, { 0, 0 }, { 8, 8 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+	{ 8, 8 }, { 8, 8 }, { 0, 0 }, { 4, 4 }, { 0, 0 }, { 0, 0 },
+	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 8, 8 }, { 0, 0 },
+	{ 0, 0 }, { 0, 0 }, { 8, 8 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+	{ 0, 0 }, { 8, 8 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+	{ 8, 8 }, { 0, 0 }, { 4, 4 }, { 0, 0 }, { 8, 8 }, { 0, 0 },
+	{ 8, 8 }, { 20, 4 }, { 0, 0 }, { 4, 4 }, { 0, 0 }, { 0, 0 },
+	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 8, 8 }, { 0, 0 },
+	{ 0, 0 }, { 4, 4 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+	{ 0, 0 }, { 0, 0 }, { 4, 4 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+	{ 0, 0 }, { 8, 8 }, { 0, 0 }, { 0, 0 }, { 8, 8 }, { 0, 0 },
+	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 8, 8 }, { 0, 0 }, { 8, 8 },
+	{ 0, 0 }, { 8, 8 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 8, 8 },
+	{ 0, 0 }, { 4, 4 }, { 0, 0 }, { 8, 8 }, { 0, 0 }, { 8, 8 },
+	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+	{ 0, 0 }, { 8, 8 }, { 4, 4 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+	{ 8, 8 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 8, 8 }, { 0, 0 },
+	{ 0, 0 }, { 0, 0 }, { 8, 8 }, { 0, 0 }, { 8, 8 }, { 0, 0 },
+	{ 0, 0 }, { 8, 8 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+	{ 8, 8 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+	{ 0, 0 }, { 8, 8 }, { 0, 0 }, { 8, 8 }, { 0, 0 }, { 8, 8 },
+	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 4, 4 }, { 8, 8 }, { 0, 0 },
+	{ 0, 0 }, { 8, 8 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 8, 8 }, { 8, 8 },
+	{ 0, 0 }, { 8, 8 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 8, 8 },
+	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 8, 8 }, { 0, 0 }, { 0, 0 },
+	{ 0, 0 }, { 8, 8 }, { 0, 0 }, { 0, 0 }, { 8, 8 }, { 0, 0 },
+	{ 0, 0 }, { 8, 8 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 8, 8 },
+	{ 20, 4 }, { 4, 4 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 8, 8 },
+	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 8, 8 },
+	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 8, 8 }, { 0, 0 },
+	{ 0, 0 }, { 4, 4 }, { 0, 0 }, { 0, 0 }, { 8, 8 }, { 104, 8 },
+	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 8, 8 }, { 8, 8 },
+	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+	{ 0, 0 }, { 0, 0 }, { 8, 8 }, { 0, 0 }, { 0, 0 }, { 8, 8 },
+	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 8, 8 }, { 0, 0 },
+	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 8, 8 }, { 0, 0 }, { 4, 4 },
+	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 8, 8 },
+	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 8, 8 }, { 0, 0 }, { 0, 0 },
+	{ 0, 0 }, { 8, 8 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 8, 8 },
+	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+	{ 0, 0 },
+};
+static const uint32_t arm64_field_offsets[] = {
+	0, 32, 64, 0, 32, 0, 64, 128, 0, 64, 128, 192,
+	256, 0, 64, 128, 160, 192, 0, 64, 128, 160, 192, 224,
+	0, 64, 128, 160, 192, 224, 256, 320, 384, 448, 512, 576,
+	0, 64, 128, 192, 256, 320, 384, 448, 512, 576, 640, 704,
+	0, 64, 128, 192, 256, 0, 64, 128, 192, 224, 256, 0,
+	32, 0, 64, 128, 1184, 1280, 2368, 2432, 2464, 2496, 2560, 0,
+	64, 128, 192, 256, 384, 448, 512, 544, 0, 64, 128, 160,
+	192, 256, 0, 64, 0, 64, 128, 192, 288, 1344, 1376, 2432,
+	2464, 2496, 2560, 2624, 2688, 2752, 2816, 2880, 2912, 2944, 2976, 3008,
+	3072, 3136, 3200, 3264, 0, 64, 128, 160, 192, 224, 320, 1376,
+	2432, 2496, 2560, 2624, 2688, 2752, 2816, 2848, 2880, 2944, 0, 64,
+	128, 160, 192, 256, 0, 64, 128, 192, 288, 1344, 1376, 2432,
+	2464, 2496, 2560, 2624, 2688, 2752, 2816, 2880, 2912, 2944, 2976, 3008,
+	3072, 3136, 3200, 3264, 0, 64, 128, 160, 192, 224, 320, 1408,
+	1472, 1536, 1600, 1664, 1728, 1760, 2816, 2848, 2880, 2944, 0, 64,
+	0, 64, 128, 192, 256, 320, 384, 448, 512, 576, 640, 704,
+	768, 832, 0, 32, 64, 96, 128, 0, 32, 64, 96, 128,
+	0, 128, 192, 256, 320, 384, 416, 448, 512, 576, 640, 704,
+	768,
+};
+static const uint8_t arm64_field_bytes[] = {
+	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+	0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+	0, 0, 0, 0, 0, 0, 0, 0, 0,
+};
+static const bool arm64_unsupported_functions[sizeof(funcs) / sizeof(funcs[0])] = {
+	false,
+};
+static const struct emu_hl_layout darwin_arm64 = {
+	arm64_types, arm64_field_offsets, arm64_unsupported_functions, arm64_field_bytes,
 };
 
 const struct emu_hl_library emu_hl_lib_pulse = {
-	"pulse", "libpulse.so.0",
+	"pulse", "libpulse.so.0", strings,
 	types, sizeof(types) / sizeof(types[0]),
 	fields, params, anns,
 	funcs, sizeof(funcs) / sizeof(funcs[0]),
 	named, 1,
+	&darwin_arm64,
 };

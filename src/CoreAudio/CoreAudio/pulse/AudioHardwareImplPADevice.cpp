@@ -544,7 +544,7 @@ OSStatus AudioHardwareImplPADevice::getPropertyData(const AudioObjectPropertyAdd
 			return replyUInt32(ioDataSize, outData, s.card == PA_INVALID_INDEX ? 0 : s.card + 1);
 		}
 		case kAudioDevicePropertyDeviceIsAlive:
-			return replyUInt32(ioDataSize, outData, 1);
+			return replyUInt32(ioDataSize, outData, isAlive() ? 1 : 0);
 		case kAudioDevicePropertyDeviceIsRunning:
 			return replyUInt32(ioDataSize, outData, outData && isRunningHere() ? 1 : 0);
 		case kAudioDevicePropertyDeviceIsRunningSomewhere:

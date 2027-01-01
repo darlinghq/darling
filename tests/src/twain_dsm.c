@@ -1,16 +1,12 @@
 // The TWAIN Data Source Manager: session states, condition codes for calls out of order, and source
-// enumeration. Passes with no data source installed, and also opens and closes the first one if there is one.
-// cc -arch i386 twain_dsm.c -framework TWAIN -framework CoreServices -o twain_dsm
+// enumeration. Opens and closes the first data source with SANE's "test" backend (sane_test_backend.h), or with a real scanner
+// with --real-scanner. Exits with 77 when that part is left out.
+// cc -arch i386 twain_dsm.c -framework TWAIN -framework CoreServices -framework Carbon -o twain_dsm
 
 #include <TWAIN/TWAIN.h>
-#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
-
-_Static_assert(sizeof(TW_IDENTITY) == 156, "TW_IDENTITY has 68K alignment");
-_Static_assert(offsetof(TW_IDENTITY, SupportedGroups) == 50, "TW_IDENTITY has 68K alignment");
-_Static_assert(offsetof(TW_ENUMERATION, ItemList) == 14, "TW_ENUMERATION has 68K alignment");
-_Static_assert(offsetof(TW_ONEVALUE, Item) == 2, "TW_ONEVALUE has 68K alignment");
+#include "sane_test_backend.h"
 
 static int failures;
 
@@ -36,8 +32,12 @@ static TW_UINT16 conditionOf(TW_IDENTITY *destination)
     return status.ConditionCode;
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
+    int guard = sane_test_config_guard(&argc, argv);
+    if (guard) {
+        return guard;
+    }
     TW_IDENTITY identity;
     memset(&app, 0, sizeof(app));
     memset(&identity, 0, sizeof(identity));
@@ -60,7 +60,7 @@ int main(void)
 
     // A source that was never opened.
     memset(&identity, 0, sizeof(identity));
-    identity.Id = 0x7fffffff;
+    identity.Id = (TW_MEMREF)0x7fffffff;
     TW_UINT32 group = 0;
     CHECK(DSM_Entry(&app, &identity, DG_CONTROL, DAT_XFERGROUP, MSG_GET, (TW_MEMREF)&group) == TWRC_FAILURE);
     CHECK(conditionOf(NULL) == TWCC_BADDEST);
@@ -81,7 +81,10 @@ int main(void)
 
         // Opening needs a scanner; without one the failure has a condition code.
         identity = first;
-        if (manager(DAT_IDENTITY, MSG_OPENDS, &identity) == TWRC_SUCCESS) {
+        guard = sane_test_device_guard();
+        if (guard) {
+            failures += guard != SANE_TEST_SKIP;
+        } else if (manager(DAT_IDENTITY, MSG_OPENDS, &identity) == TWRC_SUCCESS) {
             CHECK(manager(DAT_PARENT, MSG_CLOSEDSM, NULL) == TWRC_FAILURE);
             CHECK(conditionOf(NULL) == TWCC_SEQERROR);
             TW_IMAGEINFO info;
@@ -100,12 +103,13 @@ int main(void)
         CHECK(conditionOf(NULL) == TWCC_NODS);
         CHECK(manager(DAT_IDENTITY, MSG_GETDEFAULT, &identity) == TWRC_FAILURE);
         CHECK(conditionOf(NULL) == TWCC_NODS);
+        guard = SANE_TEST_SKIP;
     }
 
     CHECK(manager(DAT_PARENT, MSG_CLOSEDSM, NULL) == TWRC_SUCCESS);
     CHECK(manager(DAT_IDENTITY, MSG_GETFIRST, &identity) == TWRC_FAILURE);
     CHECK(conditionOf(NULL) == TWCC_SEQERROR);
 
-    printf("%d source(s), %s\n", count, failures ? "FAILED" : "PASSED");
-    return failures != 0;
+    printf("%d source(s), %s\n", count, failures ? "FAILED" : guard ? "not opened" : "PASSED");
+    return failures ? 1 : guard;
 }

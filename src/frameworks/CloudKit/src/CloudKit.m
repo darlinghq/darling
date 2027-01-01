@@ -21,6 +21,10 @@
 #include <CloudKit/CloudKit.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include <errno.h>
+#include <signal.h>
+#include <sys/sysctl.h>
+#include <CoreFoundation/CFPriv.h>
 
 static int verbose = 0;
 
@@ -29,22 +33,50 @@ static void initme(void) {
     verbose = getenv("STUB_VERBOSE") != NULL;
 }
 
+static NSString *systemVersionValue(CFStringRef key)
+{
+    NSDictionary *version = CFBridgingRelease(_CFCopySystemVersionDictionary());
+    return version[(__bridge NSString *)key];
+}
+
+// The name of a value that counts up from 0, and the name for all other values.
+// Where there are public constants, the names are the ends of theirs. Other values are described by their
+// number. The exceptions are "Unknown" for scope 0 and the environments, which are called as in the public
+// entitlement.
+#define CK_NAME(value, other, ...) ({ \
+    static NSString *const names[] = {__VA_ARGS__}; \
+    (NSUInteger)(value) < sizeof(names) / sizeof(*names) ? names[value] : [NSString stringWithFormat:@"%@ %ld", (other), (long)(value)]; \
+})
+
 void* CKAbsoluteHostTime(void)
 {
     if (verbose) puts("STUB: CKAbsoluteHostTime called");
     return NULL;
 }
 
-void* CKAcceptablePredicateValueClasses(void)
+NSSet<Class> *CKAcceptablePredicateValueClasses(void)
 {
-    if (verbose) puts("STUB: CKAcceptablePredicateValueClasses called");
-    return NULL;
+    static NSSet<Class> *classes;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        classes = [CKAcceptableValueClasses() setByAddingObjectsFromArray:@[[CKRecord class], [CKRecordID class], [NSPredicate class]]];
+    });
+    return classes;
 }
 
-void* CKAcceptableValueClasses(void)
+NSSet<Class> *CKAcceptableValueClasses(void)
 {
-    if (verbose) puts("STUB: CKAcceptableValueClasses called");
-    return NULL;
+    static NSSet<Class> *classes;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        classes = [NSSet setWithObjects:[NSString class], [NSNumber class], [NSData class], [NSDate class], [NSArray class],
+                   [CLLocation class], [CKReference class], [CKAsset class], [CKStreamingAsset class], [CKPackage class],
+                   [CKEncryptedString class], [CKEncryptedLongLong class], [CKEncryptedDouble class], [CKEncryptedData class],
+                   [CKEncryptedDate class], [CKEncryptedLocation class], [CKEncryptedReference class],
+                   [CKEncryptedStringArray class], [CKEncryptedLongLongArray class], [CKEncryptedDoubleArray class],
+                   [CKEncryptedDateArray class], [CKEncryptedLocationArray class], [CKEncryptedEmptyArray class], nil];
+    });
+    return classes;
 }
 
 void* CKAllClientEntitlementKeys(void)
@@ -65,16 +97,16 @@ void* CKAutoBugCaptureReasonToString(void)
     return NULL;
 }
 
-void* CKBoolFromCKTernary(void)
+BOOL CKBoolFromCKTernary(NSInteger ternary)
 {
-    if (verbose) puts("STUB: CKBoolFromCKTernary called");
-    return NULL;
+    // Any other value, such as the one for "not set", ends the process on macOS too.
+    if (ternary != 0 && ternary != 1) abort();
+    return ternary == 1;
 }
 
-void* CKBuildVersion(void)
+NSString *CKBuildVersion(void)
 {
-    if (verbose) puts("STUB: CKBuildVersion called");
-    return NULL;
+    return systemVersionValue(_kCFSystemVersionBuildVersionKey);
 }
 
 void* CKCFArrayForEach(void)
@@ -89,22 +121,35 @@ void* CKCFDictionaryForEach(void)
     return NULL;
 }
 
-void* CKCanRetryForError(void)
+BOOL CKCanRetryForError(NSError *error)
 {
-    if (verbose) puts("STUB: CKCanRetryForError called");
-    return NULL;
+    if (![error.domain isEqualToString:CKErrorDomain]) return NO;
+    switch (error.code) {
+    case CKErrorNetworkUnavailable:
+    case CKErrorNetworkFailure:
+    case CKErrorBadContainer:
+    case CKErrorServiceUnavailable:
+    case CKErrorRequestRateLimited:
+    case CKErrorNotAuthenticated:
+    case CKErrorOperationCancelled:
+    case CKErrorZoneBusy:
+    case CKErrorQuotaExceeded:
+    case 115: // a private code
+        return YES;
+    default:
+        return NO;
+    }
 }
 
-void* CKContainerEnvironmentFromString(void)
+int CKContainerEnvironmentFromString(NSString *name)
 {
-    if (verbose) puts("STUB: CKContainerEnvironmentFromString called");
-    return NULL;
+    // 1 is production, also for nil; everything else is development.
+    return [name caseInsensitiveCompare:@"production"] == NSOrderedSame ? 1 : 2;
 }
 
-void* CKContainerEnvironmentString(void)
+NSString *CKContainerEnvironmentString(NSInteger environment)
 {
-    if (verbose) puts("STUB: CKContainerEnvironmentString called");
-    return NULL;
+    return CK_NAME(environment, @"container environment", @"Unknown", @"Production", @"Development");
 }
 
 void* CKContainerIdentifierIsAppleInternal(void)
@@ -125,10 +170,9 @@ void* CKCreateDirectoryAtPathWithAttributes(void)
     return NULL;
 }
 
-void* CKCreateGUID(void)
+NSString *CKCreateGUID(void)
 {
-    if (verbose) puts("STUB: CKCreateGUID called");
-    return NULL;
+    return [[NSUUID UUID] UUIDString];
 }
 
 void* CKCurrentProcessIsDaemon(void)
@@ -137,22 +181,24 @@ void* CKCurrentProcessIsDaemon(void)
     return NULL;
 }
 
-void* CKCurrentQueueIsMainQueue(void)
+BOOL CKCurrentQueueIsMainQueue(void)
 {
-    if (verbose) puts("STUB: CKCurrentQueueIsMainQueue called");
-    return NULL;
+    // True on the main queue and on queues that target it, not for other queues that borrow the main thread.
+    static char key;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ dispatch_queue_set_specific(dispatch_get_main_queue(), &key, &key, NULL); });
+    return dispatch_get_specific(&key) != NULL;
 }
 
-void* CKCurrentQueueQualityOfService(void)
+NSQualityOfService CKCurrentQueueQualityOfService(void)
 {
-    if (verbose) puts("STUB: CKCurrentQueueQualityOfService called");
-    return NULL;
+    // The same as the thread's on macOS 26.7.3, also inside dispatch_sync.
+    return CKCurrentThreadQualityOfService();
 }
 
-void* CKCurrentThreadQualityOfService(void)
+NSQualityOfService CKCurrentThreadQualityOfService(void)
 {
-    if (verbose) puts("STUB: CKCurrentThreadQualityOfService called");
-    return NULL;
+    return CKNSQualityOfServiceFromQoSClass(qos_class_self());
 }
 
 void* CKDPDateReadFrom(void)
@@ -197,16 +243,18 @@ void* CKDPRecordZoneIdentifierReadFrom(void)
     return NULL;
 }
 
-void* CKDatabaseScopeFromString(void)
+CKDatabaseScope CKDatabaseScopeFromString(NSString *name)
 {
-    if (verbose) puts("STUB: CKDatabaseScopeFromString called");
-    return NULL;
+    // nil compares equal, so it gives the first one, as on macOS.
+    if ([name caseInsensitiveCompare:@"public"] == NSOrderedSame) return CKDatabaseScopePublic;
+    if ([name caseInsensitiveCompare:@"private"] == NSOrderedSame) return CKDatabaseScopePrivate;
+    if ([name caseInsensitiveCompare:@"shared"] == NSOrderedSame) return CKDatabaseScopeShared;
+    return 0;
 }
 
-void* CKDatabaseScopeString(void)
+NSString *CKDatabaseScopeString(NSInteger scope)
 {
-    if (verbose) puts("STUB: CKDatabaseScopeString called");
-    return NULL;
+    return CK_NAME(scope, @"database scope", @"Unknown", @"Public", @"Private", @"Shared");
 }
 
 void* CKDatasAreBothNilOrEqual(void)
@@ -245,16 +293,25 @@ void* CKErrorCodeForInternalErrorCode(void)
     return NULL;
 }
 
-void* CKErrorCodeForNSURLErrorCode(void)
+CKErrorCode CKErrorCodeForNSURLErrorCode(NSInteger code)
 {
-    if (verbose) puts("STUB: CKErrorCodeForNSURLErrorCode called");
-    return NULL;
+    switch (code) {
+    case NSURLErrorCannotFindHost:
+    case NSURLErrorCannotConnectToHost:
+    case NSURLErrorDNSLookupFailed:
+    case NSURLErrorNotConnectedToInternet:
+    case NSURLErrorInternationalRoamingOff:
+    case NSURLErrorDataNotAllowed:
+    case NSURLErrorCannotLoadFromNetwork:
+        return CKErrorNetworkUnavailable;
+    default:
+        return CKErrorNetworkFailure;
+    }
 }
 
-void* CKErrorIsCode(void)
+BOOL CKErrorIsCode(NSError *error, CKErrorCode code)
 {
-    if (verbose) puts("STUB: CKErrorIsCode called");
-    return NULL;
+    return [error.domain isEqualToString:CKErrorDomain] && error.code == code;
 }
 
 void* CKFetchAPSEnvironmentFromServerOrEntitlements(void)
@@ -275,22 +332,24 @@ void* CKGetGlobalQueue(void)
     return NULL;
 }
 
-void* CKGetHomeDir(void)
+NSString *CKGetHomeDir(void)
 {
-    if (verbose) puts("STUB: CKGetHomeDir called");
-    return NULL;
+    return NSHomeDirectory();
 }
 
-void* CKGetHomeDirRealPath(void)
+NSString *CKGetHomeDirRealPath(void)
 {
-    if (verbose) puts("STUB: CKGetHomeDirRealPath called");
-    return NULL;
+    return CKGetRealPath(CKGetHomeDir());
 }
 
-void* CKGetRealPath(void)
+NSString *CKGetRealPath(NSString *path)
 {
-    if (verbose) puts("STUB: CKGetRealPath called");
-    return NULL;
+    // macOS crashes when nothing exists at the path.
+    char *resolved = path != nil ? realpath(path.fileSystemRepresentation, NULL) : NULL;
+    if (resolved == NULL) return nil;
+    NSString *result = [NSFileManager.defaultManager stringWithFileSystemRepresentation:resolved length:strlen(resolved)];
+    free(resolved);
+    return result;
 }
 
 void* CKHexCharFromBytes(void)
@@ -371,16 +430,28 @@ void* CKNSIndexSet_indexSetWithInverseIndexSet(void)
     return NULL;
 }
 
-void* CKNSQualityOfServiceFromQoSClass(void)
+NSQualityOfService CKNSQualityOfServiceFromQoSClass(qos_class_t qos)
 {
-    if (verbose) puts("STUB: CKNSQualityOfServiceFromQoSClass called");
-    return NULL;
+    switch (qos) {
+    case QOS_CLASS_BACKGROUND: return NSQualityOfServiceBackground;
+    case QOS_CLASS_UTILITY: return NSQualityOfServiceUtility;
+    case QOS_CLASS_USER_INITIATED: return NSQualityOfServiceUserInitiated;
+    case QOS_CLASS_USER_INTERACTIVE: return NSQualityOfServiceUserInteractive;
+    default: return NSQualityOfServiceDefault;
+    }
 }
 
-void* CKOperationGroupTransferSizeForBytes(void)
+BOOL CKObjectsAreBothNilOrEqual(id first, id second)
 {
-    if (verbose) puts("STUB: CKOperationGroupTransferSizeForBytes called");
-    return NULL;
+    return first == second || [first isEqual:second];
+}
+
+CKOperationGroupTransferSize CKOperationGroupTransferSizeForBytes(uint64_t bytes)
+{
+    static const uint64_t limits[] = {1ull << 20, 10ull << 20, 100ull << 20, 1ull << 30, 10ull << 30, 100ull << 30};
+    NSInteger size = CKOperationGroupTransferSizeKilobytes;
+    for (size_t i = 0; i < sizeof(limits) / sizeof(*limits) && bytes >= limits[i]; i++) size++;
+    return size;
 }
 
 void* CKOperationLoggableProgressArguments(void)
@@ -395,10 +466,9 @@ void* CKOperationProgressCallbackClasses(void)
     return NULL;
 }
 
-void* CKPIDIsStillAlive(void)
+BOOL CKPIDIsStillAlive(pid_t pid)
 {
-    if (verbose) puts("STUB: CKPIDIsStillAlive called");
-    return NULL;
+    return kill(pid, 0) == 0 || errno == EPERM;
 }
 
 void* CKProcessIndexedArrayKey(void)
@@ -407,46 +477,62 @@ void* CKProcessIndexedArrayKey(void)
     return NULL;
 }
 
-void* CKProductName(void)
+NSString *CKProductName(void)
 {
-    if (verbose) puts("STUB: CKProductName called");
-    return NULL;
+    return systemVersionValue(_kCFSystemVersionProductNameKey);
 }
 
-void* CKProductType(void)
+NSString *CKProductType(void)
 {
-    if (verbose) puts("STUB: CKProductType called");
-    return NULL;
+    char model[256];
+    size_t size = sizeof(model);
+    return sysctlbyname("hw.model", model, &size, NULL, 0) == 0 ? @(model) : nil;
 }
 
-void* CKProductVersion(void)
+NSString *CKProductVersion(void)
 {
-    if (verbose) puts("STUB: CKProductVersion called");
-    return NULL;
+    return systemVersionValue(_kCFSystemVersionProductVersionKey);
 }
 
-void* CKQoSClassFromNSQualityOfService(void)
+qos_class_t CKQoSClassFromNSQualityOfService(NSQualityOfService qos)
 {
-    if (verbose) puts("STUB: CKQoSClassFromNSQualityOfService called");
-    return NULL;
+    switch (qos) {
+    case NSQualityOfServiceBackground: return QOS_CLASS_BACKGROUND;
+    case NSQualityOfServiceUtility: return QOS_CLASS_UTILITY;
+    case NSQualityOfServiceUserInitiated: return QOS_CLASS_USER_INITIATED;
+    case NSQualityOfServiceUserInteractive: return QOS_CLASS_USER_INTERACTIVE;
+    default: return QOS_CLASS_UNSPECIFIED;
+    }
 }
 
-void* CKQoSIsBackground(void)
+BOOL CKQoSIsBackground(qos_class_t qosClass)
 {
-    if (verbose) puts("STUB: CKQoSIsBackground called");
-    return NULL;
+    return qosClass == QOS_CLASS_BACKGROUND || qosClass == QOS_CLASS_UTILITY;
 }
 
-void* CKQualityOfServiceOrdering(void)
+int CKQualityOfServiceOrdering(NSQualityOfService qos)
 {
-    if (verbose) puts("STUB: CKQualityOfServiceOrdering called");
-    return NULL;
+    switch (qos) {
+    case NSQualityOfServiceBackground: return 0;
+    case NSQualityOfServiceUtility: return 1;
+    case NSQualityOfServiceDefault: return 2;
+    case NSQualityOfServiceUserInitiated: return 3;
+    case NSQualityOfServiceUserInteractive: return 4;
+    }
+    return -1;
 }
 
-void* CKRetryAfterSecondsForError(void)
+NSTimeInterval CKRetryAfterSecondsForError(NSError *error)
 {
-    if (verbose) puts("STUB: CKRetryAfterSecondsForError called");
-    return NULL;
+    if (![error.domain isEqualToString:CKErrorDomain]) return 0;
+    if (error.code != CKErrorPartialFailure) return [error.userInfo[CKErrorRetryAfterKey] doubleValue];
+    // The shortest delay among the items that have one; the partial failure's own does not count.
+    NSNumber *shortest = nil;
+    for (NSError *itemError in [error.userInfo[CKPartialErrorsByItemIDKey] allValues]) {
+        NSNumber *delay = itemError.userInfo[CKErrorRetryAfterKey];
+        if (delay != nil && (shortest == nil || delay.doubleValue < shortest.doubleValue)) shortest = delay;
+    }
+    return shortest.doubleValue;
 }
 
 void* CKSDKVersion(void)
@@ -455,16 +541,16 @@ void* CKSDKVersion(void)
     return NULL;
 }
 
-void* CKSQLiteJournalSuffixes(void)
+NSArray<NSString *> *CKSQLiteJournalSuffixes(void)
 {
-    if (verbose) puts("STUB: CKSQLiteJournalSuffixes called");
-    return NULL;
+    return @[@"-journal", @"-wal", @"-shm"];
 }
 
-void* CKServerEnvironmentFromString(void)
+int CKServerEnvironmentFromString(NSString *name)
 {
-    if (verbose) puts("STUB: CKServerEnvironmentFromString called");
-    return NULL;
+    for (NSInteger environment = 1; environment <= 3; environment++)
+        if ([CKStringFromServerEnvironment(environment) caseInsensitiveCompare:name ?: @""] == NSOrderedSame) return environment;
+    return 0; // also for production
 }
 
 void* CKShareURLSlugForiWorkShareTitle(void)
@@ -479,16 +565,16 @@ void* CKSharingContainerSlugForContainerID(void)
     return NULL;
 }
 
-void* CKShortRandomID(void)
+NSString *CKShortRandomID(void)
 {
-    if (verbose) puts("STUB: CKShortRandomID called");
-    return NULL;
+    uint64_t value;
+    arc4random_buf(&value, sizeof(value));
+    return [NSString stringWithFormat:@"%016llX", value];
 }
 
-void* CKShouldUseNewPredicateValidation(void)
+BOOL CKShouldUseNewPredicateValidation(void)
 {
-    if (verbose) puts("STUB: CKShouldUseNewPredicateValidation called");
-    return NULL;
+    return YES;
 }
 
 void* CKShouldWrapErrorFetchingRecords(void)
@@ -497,112 +583,107 @@ void* CKShouldWrapErrorFetchingRecords(void)
     return NULL;
 }
 
-void* CKStringForDiscretionaryNetworkBehavior(void)
+NSString *CKStringForDiscretionaryNetworkBehavior(NSInteger behavior)
 {
-    if (verbose) puts("STUB: CKStringForDiscretionaryNetworkBehavior called");
-    return NULL;
+    return [NSString stringWithFormat:@"discretionary network behavior %ld", (long)behavior];
 }
 
-void* CKStringForNetworkServiceType(void)
+NSString *CKStringForNetworkServiceType(NSInteger type)
 {
-    if (verbose) puts("STUB: CKStringForNetworkServiceType called");
-    return NULL;
+    return [NSString stringWithFormat:@"network service type %ld", (long)type];
 }
 
-void* CKStringForQOS(void)
+NSString *CKStringForQOS(NSQualityOfService qos)
 {
-    if (verbose) puts("STUB: CKStringForQOS called");
-    return NULL;
+    switch (qos) {
+    case NSQualityOfServiceBackground: return @"Background";
+    case NSQualityOfServiceUtility: return @"Utility";
+    case NSQualityOfServiceDefault: return @"Default";
+    case NSQualityOfServiceUserInitiated: return @"UserInitiated";
+    case NSQualityOfServiceUserInteractive: return @"UserInteractive";
+    }
+    return [NSString stringWithFormat:@"quality of service %ld", (long)qos];
 }
 
-void* CKStringForTransferSize(void)
+NSString *CKStringForTransferSize(NSInteger size)
 {
-    if (verbose) puts("STUB: CKStringForTransferSize called");
-    return NULL;
+    return [NSString stringWithFormat:@"transfer size %ld", (long)size];
 }
 
-void* CKStringForXPCActivityState(void)
+NSString *CKStringForXPCActivityState(NSInteger state)
 {
-    if (verbose) puts("STUB: CKStringForXPCActivityState called");
-    return NULL;
+    return [NSString stringWithFormat:@"activity state %ld", (long)state];
 }
 
-void* CKStringFromAccountChangeType(void)
+NSString *CKStringFromAccountChangeType(NSInteger type)
 {
-    if (verbose) puts("STUB: CKStringFromAccountChangeType called");
-    return NULL;
+    return [NSString stringWithFormat:@"account change %ld", (long)type];
 }
 
-void* CKStringFromAccountStatus(void)
+NSString *CKStringFromAccountStatus(NSInteger status)
 {
-    if (verbose) puts("STUB: CKStringFromAccountStatus called");
-    return NULL;
+    return CK_NAME(status, @"account status", @"CouldNotDetermine", @"Available", @"Restricted", @"NoAccount", @"TemporarilyUnavailable");
 }
 
-void* CKStringFromApplicationPermissionStatus(void)
+NSString *CKStringFromApplicationPermissionStatus(NSInteger status)
 {
-    if (verbose) puts("STUB: CKStringFromApplicationPermissionStatus called");
-    return NULL;
+    return CK_NAME(status, @"permission status", @"InitialState", @"CouldNotComplete", @"Denied", @"Granted");
 }
 
-void* CKStringFromCKMMCSEncryptionSupport(void)
+NSString *CKStringFromCKMMCSEncryptionSupport(NSInteger support)
 {
-    if (verbose) puts("STUB: CKStringFromCKMMCSEncryptionSupport called");
-    return NULL;
+    return [NSString stringWithFormat:@"encryption support %ld", (long)support];
 }
 
-void* CKStringFromCapabilities(void)
+NSString *CKStringFromCapabilities(NSUInteger capabilities)
 {
-    if (verbose) puts("STUB: CKStringFromCapabilities called");
-    return NULL;
+    return [NSString stringWithFormat:@"capabilities 0x%lx", (unsigned long)capabilities];
 }
 
-void* CKStringFromDeviceToDeviceEncryptionStatus(void)
+NSString *CKStringFromDeviceToDeviceEncryptionStatus(NSUInteger status)
 {
-    if (verbose) puts("STUB: CKStringFromDeviceToDeviceEncryptionStatus called");
-    return NULL;
+    return [NSString stringWithFormat:@"device encryption 0x%lx", (unsigned long)status];
 }
 
-void* CKStringFromParticipantAcceptanceStatus(void)
+NSString *CKStringFromParticipantAcceptanceStatus(NSInteger status)
 {
-    if (verbose) puts("STUB: CKStringFromParticipantAcceptanceStatus called");
-    return NULL;
+    return CK_NAME(status, @"acceptance status", @"Unknown", @"Pending", @"Accepted", @"Removed");
 }
 
-void* CKStringFromParticipantInvitationTokenStatus(void)
+NSString *CKStringFromParticipantInvitationTokenStatus(NSInteger status)
 {
-    if (verbose) puts("STUB: CKStringFromParticipantInvitationTokenStatus called");
-    return NULL;
+    return [NSString stringWithFormat:@"invitation token status %ld", (long)status];
 }
 
-void* CKStringFromParticipantPermission(void)
+NSString *CKStringFromParticipantPermission(NSInteger permission)
 {
-    if (verbose) puts("STUB: CKStringFromParticipantPermission called");
-    return NULL;
+    return CK_NAME(permission, @"permission", @"Unknown", @"None", @"ReadOnly", @"ReadWrite");
 }
 
-void* CKStringFromParticipantRole(void)
+NSString *CKStringFromParticipantRole(NSInteger role)
 {
-    if (verbose) puts("STUB: CKStringFromParticipantRole called");
-    return NULL;
+    switch (role) {
+    case CKShareParticipantRoleUnknown: return @"Unknown";
+    case CKShareParticipantRoleOwner: return @"Owner";
+    case CKShareParticipantRolePrivateUser: return @"PrivateUser";
+    case CKShareParticipantRolePublicUser: return @"PublicUser";
+    }
+    return [NSString stringWithFormat:@"role %ld", (long)role];
 }
 
-void* CKStringFromPartition(void)
+NSString *CKStringFromPartition(NSInteger partition)
 {
-    if (verbose) puts("STUB: CKStringFromPartition called");
-    return NULL;
+    return [NSString stringWithFormat:@"partition %ld", (long)partition];
 }
 
-void* CKStringFromServerEnvironment(void)
+NSString *CKStringFromServerEnvironment(NSInteger environment)
 {
-    if (verbose) puts("STUB: CKStringFromServerEnvironment called");
-    return NULL;
+    return CK_NAME(environment, @"server environment", @"Production");
 }
 
-void* CKStringFromShareParticipantVisibility(void)
+NSString *CKStringFromShareParticipantVisibility(NSInteger visibility)
 {
-    if (verbose) puts("STUB: CKStringFromShareParticipantVisibility called");
-    return NULL;
+    return [NSString stringWithFormat:@"participant visibility %ld", (long)visibility];
 }
 
 void* CKStringWithArray(void)
@@ -731,10 +812,12 @@ void* CKValueIsAcceptableClass(void)
     return NULL;
 }
 
-void* CKValueIsAcceptablePredicateClass(void)
+BOOL CKValueIsAcceptablePredicateClass(id value)
 {
-    if (verbose) puts("STUB: CKValueIsAcceptablePredicateClass called");
-    return NULL;
+    for (Class cls in CKAcceptablePredicateValueClasses()) {
+        if ([value isKindOfClass:cls]) return YES;
+    }
+    return NO;
 }
 
 void* CKWarnForIncorrectServiceIdentity(void)

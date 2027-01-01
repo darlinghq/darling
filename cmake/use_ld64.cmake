@@ -1,4 +1,5 @@
 include(swift_dylib_map)
+include("${CMAKE_CURRENT_LIST_DIR}/darling_interface.cmake")
 
 FUNCTION(use_ld64 target)
 	# CMAKE_SKIP_RPATH does not hold on the first configure: project() replaces it with CMake's cached default.
@@ -128,6 +129,7 @@ FUNCTION(use_ld64 target)
 :${CMAKE_BINARY_DIR}/src/frameworks/ApplicationServices/ATS/ATS \
 -Wl,-dylib_file,/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ColorSyncLegacy.framework/Versions/A/ColorSyncLegacy\
 :${CMAKE_BINARY_DIR}/src/frameworks/ApplicationServices/ColorSyncLegacy/ColorSyncLegacy \
+-Wl,-dylib_file,/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/FindByContent.framework/Versions/A/FindByContent:${CMAKE_BINARY_DIR}/src/frameworks/ApplicationServices/FindByContent/FindByContent \
 -Wl,-dylib_file,/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/HIServices.framework/Versions/A/HIServices\
 :${CMAKE_BINARY_DIR}/src/frameworks/ApplicationServices/HIServices/HIServices \
 -Wl,-dylib_file,/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/LangAnalysis.framework/Versions/A/LangAnalysis\
@@ -168,6 +170,7 @@ FUNCTION(use_ld64 target)
 -Wl,-dylib_file,/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/CommonPanels.framework/Versions/A/CommonPanels:${CMAKE_BINARY_DIR}/src/frameworks/Carbon/CommonPanels/CommonPanels \
 -Wl,-dylib_file,/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/Help.framework/Versions/A/Help:${CMAKE_BINARY_DIR}/src/frameworks/Carbon/Help/Help \
 -Wl,-dylib_file,/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/HIToolbox.framework/Versions/A/HIToolbox:${CMAKE_BINARY_DIR}/src/frameworks/Carbon/HIToolbox/HIToolbox \
+-Wl,-dylib_file,/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/HTMLRendering.framework/Versions/A/HTMLRendering:${CMAKE_BINARY_DIR}/src/frameworks/Carbon/HTMLRendering/HTMLRendering \
 -Wl,-dylib_file,/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/ImageCapture.framework/Versions/A/ImageCapture:${CMAKE_BINARY_DIR}/src/frameworks/Carbon/ImageCapture/ImageCapture \
 -Wl,-dylib_file,/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/Ink.framework/Versions/A/Ink:${CMAKE_BINARY_DIR}/src/frameworks/Carbon/Ink/Ink \
 -Wl,-dylib_file,/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/NavigationServices.framework/Versions/A/NavigationServices:${CMAKE_BINARY_DIR}/src/frameworks/Carbon/NavigationServices/NavigationServices \
@@ -221,6 +224,13 @@ FUNCTION(use_ld64 target)
 		)
 		add_dependencies(${target} adhoc-sign)
 	endif (ADHOC_CODESIGN)
+
+	# The images that link a dylib depend on its interface file, not on the dylib (darling_interface.cmake)
+	darling_link_through_interfaces(${target})
+	get_target_property(target_type ${target} TYPE)
+	if (target_type STREQUAL "SHARED_LIBRARY" OR target_type STREQUAL "MODULE_LIBRARY")
+		darling_add_interface(${target})
+	endif ()
 
 ENDFUNCTION(use_ld64)
 

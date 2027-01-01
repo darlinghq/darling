@@ -179,7 +179,8 @@ static void decoded(void *refCon, void *sourceFrameRefCon, OSStatus status, VTDe
 			[[self _reader] _failWithMessage:@"The video decoder could not be created"];
 			return;
 		}
-		VTDecompressionSessionDecodeFrame(STATE(self)->_session, sample, 0, NULL, NULL);
+		// Temporal processing: the frames come out in presentation order.
+		VTDecompressionSessionDecodeFrame(STATE(self)->_session, sample, kVTDecodeFrame_EnableTemporalProcessing, NULL, NULL);
 		CFRelease(sample);
 		return;
 	}

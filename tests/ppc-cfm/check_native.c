@@ -86,14 +86,34 @@ static int16_t fake_new_gestalt_value(uint32_t selector, int32_t value)
 	return 0;
 }
 
-static int fake_hsetvol(const uint8_t *name, int vref, int dir)
+/* the folder: the path that the file reference was made from, then the volume -100 and the directory 77 of that reference */
+static int32_t fake_path_make_ref(const uint8_t *path, void *ref, void *is_directory)
 {
-	memcpy(default_dir_name, name + 1, name[0]);
-	default_dir_name[name[0]] = 0;
+	(void)is_directory;
+	snprintf(default_dir_name, sizeof default_dir_name, "%s", (const char *)path);
+	memset(ref, 0x5A, 80);
+	return strcmp(default_dir_name, "/Gone") == 0 ? -43 : 0;
+}
+
+static int16_t fake_catalog_info(const uint8_t *ref, uint32_t which, uint8_t *info, void *name, void *spec, void *parent)
+{
+	int16_t volume = -100;
+	int32_t node = 77;
+
+	(void)name; (void)spec; (void)parent;
+	if (ref[0] != 0x5A || ref[79] != 0x5A || which != (0x4 | 0x10))
+		return -50;
+	memcpy(info + 2, &volume, sizeof volume);
+	memcpy(info + 8, &node, sizeof node);
+	return 0;
+}
+
+static int16_t fake_hsetvol(const uint8_t *name, int16_t vref, int32_t dir)
+{
 	default_dir_calls++;
 	default_dir_vref = vref;
 	default_dir_dir = dir;
-	return 0;
+	return name == NULL ? 0 : -50;
 }
 
 static const char *missing;  /* the name that find does not have */
@@ -114,6 +134,10 @@ static cfm_native_fn fake_find(void *ctx, const char *name)
 			return qd[i].fn;
 	if (strcmp(name, "HSetVol") == 0)
 		return FN(fake_hsetvol);
+	if (strcmp(name, "FSPathMakeRef") == 0)
+		return FN(fake_path_make_ref);
+	if (strcmp(name, "FSGetCatalogInfo") == 0)
+		return FN(fake_catalog_info);
 	if (strcmp(name, "NewGestaltValue") == 0)
 		return FN(fake_new_gestalt_value);
 	for (i = 0; i < CFM_TOOLBOX_CARBON_COUNT; i++)
@@ -178,7 +202,7 @@ static void test_init(void)
 	CHECK("every routine is found", why == NULL);
 	if (why != NULL)
 		return;
-	CHECK("the Gestalt answers of a classic program are installed (cput, appr and proc)", gestalt_installs == 3);
+	CHECK("the Gestalt answers of a classic program are installed (appr, proc and mach)", gestalt_installs == 3);
 	CHECK("the environment has the transition vectors of Mach-O function pointers, empty", n.env.vectors == &n.vectors
 		&& n.vectors.used == 0);
 	CHECK("the environment has the source, the pool and the call", n.env.qd == &n.qd && n.env.upp == &n.upp
@@ -296,6 +320,10 @@ static void test_toolbox_source(void)
 				want = (uint32_t)(uintptr_t)qd[q].fn;
 		if (strcmp(cfm_toolbox_carbon_names[i], "HSetVol") == 0)  /* the recording one of test_default_directory */
 			want = (uint32_t)(uintptr_t)FN(fake_hsetvol);
+		if (strcmp(cfm_toolbox_carbon_names[i], "FSPathMakeRef") == 0)
+			want = (uint32_t)(uintptr_t)FN(fake_path_make_ref);
+		if (strcmp(cfm_toolbox_carbon_names[i], "FSGetCatalogInfo") == 0)
+			want = (uint32_t)(uintptr_t)FN(fake_catalog_info);
 		found += n.tb.carbon(n.tb.ctx, cfm_toolbox_carbon_names[i], &address) && address == want;
 	}
 	CHECK("every Carbon routine of the list is the stub table's", found == CFM_TOOLBOX_CARBON_COUNT);
@@ -365,6 +393,43 @@ static void test_application_name(void)
 		&& memcmp(p + 1, long_name + 3, 31) == 0);
 	p = in_block(&n, n.tb.scratch(n.tb.ctx, 1));
 	CHECK("and nothing after the 32 bytes of the name is written", p != NULL && p[0] == 0);
+	cfm_upp_destroy(&n.upp);
+}
+
+static uint8_t sharedName[32];
+
+static void fake_set_cur_ap_name(const uint8_t *name)
+{
+	memcpy(sharedName, name, 1 + name[0]);
+}
+
+static uint8_t *fake_get_cur_ap_name(void) { return sharedName; }
+
+static uint8_t sharedFinderName[16];
+
+static uint8_t *fake_get_finder_name(void) { return sharedFinderName; }
+
+static cfm_native_fn find_with_shared_name(void *ctx, const char *name)
+{
+	if (strcmp(name, "LMGetFinderName") == 0)
+		return FN(fake_get_finder_name);
+	if (strcmp(name, "LMSetCurApName") == 0)
+		return FN(fake_set_cur_ap_name);
+	if (strcmp(name, "LMGetCurApName") == 0)
+		return FN(fake_get_cur_ap_name);
+	return fake_find(ctx, name);
+}
+
+static void test_shared_application_name(void)
+{
+	static struct cfm_native n;
+	struct cfm_host h = fake_host();
+	CHECK("init with CarbonCore name accessors", init_native(&n, &h, find_with_shared_name, "/tmp/\141") == NULL);
+	CHECK("the CarbonCore setter receives the basename", sharedName[0] == 1 && sharedName[1] == 0x61);
+	CHECK("the classic bridge returns the CarbonCore address",
+		n.tb.application_name(n.tb.ctx) == (uint32_t)(uintptr_t)sharedName);
+	CHECK("and the CarbonCore Finder name",
+		n.tb.finder_name(n.tb.ctx) == (uint32_t)(uintptr_t)sharedFinderName);
 	cfm_upp_destroy(&n.upp);
 }
 
@@ -452,12 +517,18 @@ static void test_default_directory(void)
 
 	CHECK("init", init_native(&n, &h, fake_find, "/Apps/Fixture") == NULL);
 	default_dir_calls = 0;
-	CHECK("the folder of the application becomes the default directory: HSetVol of its path, with no volume and no directory ID",
+	CHECK("the folder of the application becomes the default directory: HSetVol of its volume and directory ID, with no name",
 		cfm_native_set_default_directory(&n, "/Apps/Fixture") == NULL && default_dir_calls == 1 && strcmp(default_dir_name, "/Apps") == 0
-		&& default_dir_vref == 0 && default_dir_dir == 0);
+		&& default_dir_vref == -100 && default_dir_dir == 77);
 	CHECK("an application in the root has the root", cfm_native_set_default_directory(&n, "/Fixture") == NULL && strcmp(default_dir_name, "/") == 0);
 	CHECK("a deeper path", cfm_native_set_default_directory(&n, "/Volumes/Disk/My Folder/App") == NULL
 		&& strcmp(default_dir_name, "/Volumes/Disk/My Folder") == 0);
+	CHECK("a folder whose name is not ASCII: the path goes to FSPathMakeRef as it is, in UTF-8",
+		cfm_native_set_default_directory(&n, "/Apps/Game \xC6\x92/App") == NULL && strcmp(default_dir_name, "/Apps/Game \xC6\x92") == 0
+		&& default_dir_vref == -100 && default_dir_dir == 77);
+	default_dir_calls = 0;
+	CHECK("a folder that is not there is refused, and HSetVol is not called", cfm_native_set_default_directory(&n, "/Gone/App") != NULL
+		&& default_dir_calls == 0);
 	default_dir_calls = 0;
 	CHECK("no path is refused, and HSetVol is not called", cfm_native_set_default_directory(&n, NULL) != NULL && default_dir_calls == 0);
 	CHECK("a relative path that names nothing is refused", cfm_native_set_default_directory(&n, "no/such/file/anywhere") != NULL && default_dir_calls == 0);
@@ -469,6 +540,7 @@ int main(void)
 	test_missing();
 	test_toolbox_source();
 	test_application_name();
+	test_shared_application_name();
 	test_guest();
 	test_call();
 	test_find();

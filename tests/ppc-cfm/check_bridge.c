@@ -162,6 +162,39 @@ static void test_key_thresholds(void)
 	CHECK("CarbonLib has them too", cfm_bridge_find("CarbonLib", "LMGetKeyThresh") != NULL && cfm_bridge_find("CarbonLib", "LMGetKeyRepThresh") != NULL);
 }
 
+static uint32_t flushed_at, flushed_size;
+static int flushes;
+
+static void note_flush(void *ctx, uint32_t address, uint32_t size)
+{
+	(void)ctx;
+	flushed_at = address;
+	flushed_size = size;
+	flushes++;
+}
+
+/* MakeDataExecutable(baseAddress, length): both libraries have it, and it tells the host about the new code */
+static void test_make_data_executable(void)
+{
+	static const char *const libraries[] = { "InterfaceLib", "CarbonLib" };
+	const uint32_t args[CFM_BRIDGE_ARGS] = { 0x00123450u, 64 }, none[CFM_BRIDGE_ARGS] = { 0x00123450u, 0 };
+	struct cfm_host host;
+	struct rig g;
+	uint32_t result;
+	size_t i;
+
+	memset(&host, 0, sizeof host);
+	host.flush = note_flush;
+	for (i = 0; i < sizeof libraries / sizeof libraries[0]; i++) {
+		rig_init(&g);
+		g.env.host = &host;
+		flushes = 0;
+		CHECK("MakeDataExecutable succeeds", call_through(&g, libraries[i], "MakeDataExecutable", args, &result) == NULL);
+		CHECK("it flushes the bytes it was given", flushes == 1 && flushed_at == 0x00123450u && flushed_size == 64);
+		CHECK("a length of 0 is no error", call_through(&g, libraries[i], "MakeDataExecutable", none, &result) == NULL && flushes == 1);
+	}
+}
+
 static void test_init_graf(void)
 {
 	struct rig g;
@@ -372,6 +405,7 @@ int main(void)
 	test_table();
 	test_carbonlib_set_control_font_style();
 	test_key_thresholds();
+	test_make_data_executable();
 	test_init_graf();
 	test_init_graf_failures();
 	test_others();

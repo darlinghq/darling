@@ -1,7 +1,9 @@
 // Host-side test of SHELLSPAWN_CLEARENV (darlinghq/darling#1123). shellspawn.c
 // is linked in as it is (with its main renamed); spawnShell() gets the
 // commands a launcher sends and runs env(1), whose output shows what the
-// command inherited.
+// command inherited. A cleared environment has what the client sends and SHELL,
+// which shellspawn sets from the account, as a login does.
+#include <pwd.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -9,6 +11,7 @@
 #include <sys/uio.h>
 #include <unistd.h>
 #include "shellspawn.h"
+#include "shellspawn-shell.h"
 
 void spawnShell(int fd);
 
@@ -91,8 +94,11 @@ int main(void)
 	CHECK(strstr(out, "INHERITED=1\n") != NULL);
 	CHECK(strstr(out, "SENT=1\n") != NULL);
 
+	const struct passwd* pw = getpwuid(getuid());
+	static char expected[4096];
+	snprintf(expected, sizeof(expected), "SENT=1\nSHELL=%s\n", shellspawn_choose_shell(pw != NULL ? pw->pw_shell : NULL));
 	environment_of_command(1, out, sizeof(out));
-	CHECK(strcmp(out, "SENT=1\n") == 0);
+	CHECK(strcmp(out, expected) == 0);
 
 	if (failures)
 		return 1;

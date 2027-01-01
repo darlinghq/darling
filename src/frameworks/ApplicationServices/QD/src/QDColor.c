@@ -12,6 +12,7 @@
 
 #include "QDPortPrivate.h"
 #include <CarbonCore/MacMemory.h>
+#include <CarbonCore/MacRecordHeap.h>
 #include <CarbonCore/Resources.h>
 #include <stddef.h>
 #include <string.h>
@@ -50,7 +51,9 @@ void CTabChanged(CTabHandle ctab)
 
 static CTabHandle newTable(short entries)
 {
-	CTabHandle t = (CTabHandle) NewHandleClear((long) (offsetof(ColorTable, ctTable) + (size_t) entries * sizeof(ColorSpec)));
+	// a Memory Manager handle that a program of a 24-bit address space can reach: in the record heap when one is installed (the classic
+	// launcher's, in the program's zone), else NewHandleClear
+	CTabHandle t = (CTabHandle) _RecordNewMMHandle(offsetof(ColorTable, ctTable) + (size_t) entries * sizeof(ColorSpec));
 	if (t) {
 		(*t)->ctFlags = (short) kQDColorTableDevice;
 		(*t)->ctSize = (short) (entries - 1);
@@ -149,8 +152,8 @@ static CTabHandle tableFromResource(short ctID)
 	const unsigned char *data = (const unsigned char *) *res;
 	if (size < 8)
 		return NULL;
-	int entries = ((data[6] << 8) | data[7]) + 1;
-	if (entries < 1 || size < 8 + (long) entries * 8)
+	int entries = (short) ((data[6] << 8) | data[7]) + 1; // 0 for a table with no entries, ctSize -1
+	if (entries < 0 || size < 8 + (long) entries * 8)
 		return NULL;
 	CTabHandle t = newTable((short) entries);
 	if (!t)
@@ -170,8 +173,25 @@ static CTabHandle tableFromResource(short ctID)
 // caller disposes of it with DisposeCTable.
 CTabHandle GetCTable(short ctID)
 {
+	SInt16 resError = LMGetResErr();
 	CTabHandle t = tableFromResource(ctID);
-	return t ? t : standardTable(ctID);
+	if (t)
+		return t;
+	t = standardTable(ctID);
+	// QUIRK: a standard table leaves ResError as it was, although no 'clut' resource of the ID was found. Not documented.
+	// Evidence: black-box observation on Mac OS X 10.14.4 (tier 2). Test: tests/src/qd_color_tables.c.
+	if (t)
+		LMSetResErr(resError);
+	return t;
+}
+
+// The standard table of a depth (1, 2, 4, 8) or of the grays (33, 34, 36, 40) as the system has it, whatever 'clut' resources the
+// application's own files hold: the table a screen device takes for its depth is the system's (a program's 'clut' 8, which GetCTable
+// finds first, is that program's table, not the screen's). A new handle, NULL for another ID; the caller disposes of it with
+// DisposeCTable.
+CTabHandle QDStandardColorTable(short ctID)
+{
+	return standardTable(ctID);
 }
 
 // ---------------------------------------------------------------- color and index on the current device
@@ -201,6 +221,24 @@ static CTabHandle indexedTable(GDHandle gd, PixMapPtr *pixMapOut)
 static UInt16 widen8(unsigned v) { return (UInt16) (v << 8 | v); }
 static UInt16 widen5(unsigned v) { v &= 31; return (UInt16) ((v << 11) | (v << 6) | (v << 1) | (v >> 4)); }
 
+// QUIRK: entries that are equally near a color are a tie that the first of them wins, except for black: when the nearest entry
+// is black and the last entry of the table is black too, the answer is the last entry, the place that Color QuickDraw keeps
+// for black. A program that fades its palette to black (SetEntries on all entries but the first and the last) and draws in
+// black would otherwise store the index of the first faded entry and see that entry's color after the fade. Not documented.
+// Observed black-box on Mac OS X 10.14.4 (i386, tier 2) for Color2Index and drawing on the device of an 8 bit offscreen
+// world. (There a long run of white entries after entry 0 gave white the last of the run; a few gave 0. That is not followed.)
+// Test: tests/src/qd_device_colors.c (quirk_black_is_the_last_entry)
+long QDPreferLastBlack(CTabHandle table, long position)
+{
+	long last = (*table)->ctSize;
+	if (position < 0 || position >= last)
+		return position;
+	const RGBColor *found = &(*table)->ctTable[position].rgb, *end = &(*table)->ctTable[last].rgb;
+	if (found->red || found->green || found->blue || end->red || end->green || end->blue)
+		return position;
+	return last;
+}
+
 // The entry of the table that is nearest to the color. The distance is the sum of the squares of the differences, the
 // green one weighing most. The documentation says "the best approximation" without a measure, so which of two entries is
 // nearer to a color that is not in the table is not pinned; an entry that is in the table is always found.
@@ -209,7 +247,7 @@ static long nearestEntry(CTabHandle table, const RGBColor *c, GDHandle skipReser
 	long best = 0;
 	long long bestDistance = -1;
 	for (long i = 0; i <= (*table)->ctSize; i++) {
-		if (skipReservedOf && _QDDeviceEntryMarked(skipReservedOf, i, kQDEntryReserved))
+		if (skipReservedOf && _QDDeviceEntryMarked(skipReservedOf, i, kQDEntryReserved | kQDEntryAnimated))
 			continue;
 		RGBColor e = (*table)->ctTable[i].rgb;
 		long long dr = (long long) e.red - c->red, dg = (long long) e.green - c->green, db = (long long) e.blue - c->blue;
@@ -219,11 +257,14 @@ static long nearestEntry(CTabHandle table, const RGBColor *c, GDHandle skipReser
 			best = i;
 		}
 	}
-	return best;
+	if (skipReservedOf && _QDDeviceEntryMarked(skipReservedOf, (*table)->ctSize, kQDEntryReserved | kQDEntryAnimated))
+		return best;
+	return QDPreferLastBlack(table, best);
 }
 
-// Fills the inverse table iTabH for the color table cTabH (the table of the current device when that is NULL) with iTabRes
-// bits per component: 3 to 5, and 4, the default, for any other value. The handle is made the size of the table and its seed
+// Fills the inverse table iTabH for the color table cTabH with iTabRes bits per component: 3 to 5, and 4, the default, for
+// any other value. NULL for either handle stands for the current device's (its color table, gdITable), and a resolution of
+// 0 for the current device's gdResPref (QuickDraw Reference, MakeITable). The handle is made the size of the table and its seed
 // is that of the color table. The color of a cell is its component values widened to 16 bits, and the entry is the one that
 // Color2Index would give for it. A color of the table that is the only one in its cell is found by its own cell, but a
 // cell that holds two colors gives one of them: an inverse table is an approximation, and QuickDraw'"'"'s own Color2Index does not
@@ -231,11 +272,17 @@ static long nearestEntry(CTabHandle table, const RGBColor *c, GDHandle skipReser
 // GUESS: the iTabRes range 3 to 5 and the default of 4 are the book'"'"'s; the nearness measure is that of Color2Index.
 void MakeITable(CTabHandle cTabH, ITabHandle iTabH, short res)
 {
+	GDHandle device = GetGDevice();
+
+	if (!iTabH && device && *device)
+		iTabH = (ITabHandle) (*device)->gdITable;
+	if (res == 0 && device && *device)
+		res = (*device)->gdResPref;
 	if (!iTabH) {
 		gQDError = paramErr;
 		return;
 	}
-	CTabHandle table = cTabH ? cTabH : indexedTable(GetGDevice(), NULL);
+	CTabHandle table = cTabH ? cTabH : indexedTable(device, NULL);
 	if (!table || !*table) {
 		gQDError = cDevErr;
 		return;
@@ -243,8 +290,8 @@ void MakeITable(CTabHandle cTabH, ITabHandle iTabH, short res)
 	if (res < 3 || res > 5)
 		res = 4;
 	size_t cells = (size_t) 1 << (3 * res);
-	SetHandleSize((Handle) iTabH, (long) (offsetof(struct ITab, iTTable) + cells));
-	if (!*iTabH) {
+	// the handle may be one of the record heap (that of a device, gdITable) or the program's own
+	if (_RecordSetMMHandleSize((Handle) iTabH, offsetof(struct ITab, iTTable) + cells) != 0 || !*iTabH) {
 		gQDError = cNoMemErr;
 		return;
 	}
@@ -397,6 +444,13 @@ void SetEntries(short start, short count, ColorSpec *aTable)
 	QDDeviceTableChanged(device);
 }
 
+// How many entries a table that SaveEntries and RestoreEntries work on has room for. Its ctSize does not say: a program
+// allocates the block for the entries of its request list, which alone says which entries there are, and need not set it.
+static long heldEntries(CTabHandle t)
+{
+	return (GetHandleSize((Handle) t) - (long) offsetof(ColorTable, ctTable)) / (long) sizeof(ColorSpec);
+}
+
 // Saves the entries that the request list names (positions in the table; reqLSize is one less than their number) from
 // srcTable, or from the table of the current device when that is NULL, into resultTable, in the order of the list. The
 // request that names an entry that the table does not have is set to colReqErr, and QDError says colReqErr when any is.
@@ -433,10 +487,12 @@ void SaveEntries(CTabHandle srcTable, CTabHandle resultTable, ReqListRec *select
 		gQDError = paramErr;
 		return;
 	}
+	// The entries the result holds: those its block has room for (see heldEntries)
+	const long held = heldEntries(resultTable);
 	gQDError = noErr;
 	for (int k = 0; k <= selection->reqLSize; k++) {
 		short index = selection->reqLData[k];
-		if (index < 0 || index > (*src)->ctSize || k > (*resultTable)->ctSize) {
+		if (index < 0 || index > (*src)->ctSize || k >= held) {
 			selection->reqLData[k] = colReqErr;
 			gQDError = colReqErr;
 			continue;
@@ -462,10 +518,11 @@ void RestoreEntries(CTabHandle srcTable, CTabHandle dstTable, ReqListRec *select
 		gQDError = paramErr;
 		return;
 	}
+	const long held = heldEntries(srcTable);
 	gQDError = noErr;
 	for (int k = 0; k <= selection->reqLSize; k++) {
 		short index = selection->reqLData[k];
-		if (index < 0 || index > (*dst)->ctSize || k > (*srcTable)->ctSize) {
+		if (index < 0 || index > (*dst)->ctSize || k >= held) {
 			selection->reqLData[k] = colReqErr;
 			gQDError = colReqErr;
 			continue;
@@ -621,10 +678,11 @@ void SetClientID(short id)
 // ---------------------------------------------------------------- pixel maps
 
 // A pixel map made by NewPixMap: a PixMap that is zero, with a resolution of 72 dpi, and one byte after it that
-// keeps the state of its pixels (GetPixelsState), then an (empty) color table.
+// keeps the state of its pixels (GetPixelsState), then an (empty) color table. The program dereferences the handle, so it is made
+// where the program can reach it (the record heap, MacRecordHeap.h), like the color table.
 PixMapHandle NewPixMap(void)
 {
-	PixMapHandle pm = (PixMapHandle) NewHandleClear((long) sizeof(PixMap) + 1);
+	PixMapHandle pm = (PixMapHandle) _RecordNewMMHandle(sizeof(PixMap) + 1);
 	if (!pm)
 		return NULL;
 	(*pm)->hRes = (*pm)->vRes = 72 << 16;

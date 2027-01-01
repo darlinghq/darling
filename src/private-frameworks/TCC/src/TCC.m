@@ -85,7 +85,7 @@ void* kTCCServiceFileProviderPresence = (void*)0;
 void* kTCCServiceFocusStatus = (void*)0;
 void* kTCCServiceGameCenterFriends = (void*)0;
 void* kTCCServiceLinkedIn = (void*)0;
-void* kTCCServiceListenEvent = (void*)0;
+void* kTCCServiceListenEvent = (void*)CFSTR("kTCCServiceListenEvent");
 void* kTCCServiceLiverpool = (void*)0;
 void* kTCCServiceLocation = (void*)0;
 void* kTCCServiceMediaLibrary = (void*)0;
@@ -93,7 +93,7 @@ void* kTCCServiceMicrophone = (void*)0;
 void* kTCCServiceMotion = (void*)0;
 void* kTCCServicePhotos = (void*)0;
 void* kTCCServicePhotosAdd = (void*)0;
-void* kTCCServicePostEvent = (void*)0;
+void* kTCCServicePostEvent = (void*)CFSTR("kTCCServicePostEvent");
 void* kTCCServicePrototype3Rights = (void*)0;
 void* kTCCServicePrototype4Rights = (void*)0;
 void* kTCCServiceReminders = (void*)0;
@@ -176,9 +176,12 @@ void *TCCAccessOverride(void) {
     return NULL;
 }
 
-void *TCCAccessPreflight(void) {
+// Darling keeps no permission of its own for posting and listening to input events and asks nobody, so the answer is yes.
+// It does not promise that the operation works: what Darling cannot do fails when it is tried.
+// STUB: the other services get the same answer without a check.
+TCCAccessPreflightResult TCCAccessPreflight(CFStringRef service, CFDictionaryRef options) {
     if (verbose) puts("STUB: TCCAccessPreflight called");
-    return NULL;
+    return kTCCAccessPreflightGranted;
 }
 
 void *TCCAccessPreflightWithAuditToken(void) {
@@ -186,9 +189,12 @@ void *TCCAccessPreflightWithAuditToken(void) {
     return NULL;
 }
 
-void *TCCAccessRequest(void) {
+// Requests to post and to listen to input events get the answer of TCCAccessPreflight at once.
+// STUB: requests for other services are not answered, the callback is not called.
+void TCCAccessRequest(CFStringRef service, CFDictionaryRef options, void (^callback)(Boolean granted)) {
     if (verbose) puts("STUB: TCCAccessRequest called");
-    return NULL;
+    if (service && (CFEqual(service, kTCCServicePostEvent) || CFEqual(service, kTCCServiceListenEvent)))
+        callback(true);
 }
 
 void *TCCAccessRequestIndirect(void) {

@@ -26,6 +26,12 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 // Hands out file descriptor numbers counting down from the top of RLIMIT_NOFILE,
 // so that mldr's own sockets and pipes stay out of the way of the guest's descriptors.
+
+// The numbers count down from at most this (see socket_bitmap_get). mldr raises the
+// Linux soft limit of a process to it where the hard limit allows, so that the
+// sockets of the process's threads have room above the guest's own descriptors.
+#define SOCKET_BITMAP_MAX_LIMIT 16384
+
 typedef struct socket_bitmap {
 	pthread_mutex_t mutex;
 	/**

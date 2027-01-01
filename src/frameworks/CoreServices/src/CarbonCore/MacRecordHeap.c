@@ -44,9 +44,17 @@ void* _RecordNewPtr(size_t size)
 	int installed;
 	struct MemoryRecordHeap heap = current(&installed);
 
-	if (installed)
+	if (installed && heap.newPtr)
 		return heap.newPtr(heap.ctx, (long) size);
 	return calloc(1, size ? size : 1);
+}
+
+int _RecordPtrInCurrentHeap(const void* p)
+{
+	int installed;
+	struct MemoryRecordHeap heap = current(&installed);
+
+	return !installed || !heap.newPtr || (p && heap.ownsPtr(heap.ctx, p));
 }
 
 void _RecordDisposePtr(void* p)
@@ -68,7 +76,7 @@ void** _RecordNewHandle(size_t size)
 	int installed;
 	struct MemoryRecordHeap heap = current(&installed);
 
-	if (installed)
+	if (installed && heap.newHandle)
 		return heap.newHandle(heap.ctx, (long) size);
 
 	void** h = malloc(sizeof(*h));
@@ -122,7 +130,7 @@ Handle _RecordNewMMHandle(size_t size)
 	int installed;
 	struct MemoryRecordHeap heap = current(&installed);
 
-	if (installed)
+	if (installed && heap.newHandle)
 		return (Handle) heap.newHandle(heap.ctx, (long) size);
 	return NewHandleClear((long) size);
 }
@@ -162,6 +170,39 @@ void _RecordDisposeMMHandle(Handle h)
 		DisposeHandle(h);
 }
 
+int _RecordHeapDisposeHandle(Handle h)
+{
+	int installed;
+	struct MemoryRecordHeap heap = current(&installed);
+
+	if (!installed || !h || !heap.ownsHandle(heap.ctx, (void**) h))
+		return 0;
+	heap.disposeHandle(heap.ctx, (void**) h);
+	return 1;
+}
+
+int _RecordHeapHandleSize(Handle h, long* size)
+{
+	int installed;
+	struct MemoryRecordHeap heap = current(&installed);
+
+	if (!installed || !h || !heap.ownsHandle(heap.ctx, (void**) h))
+		return 0;
+	*size = heap.handleSize(heap.ctx, (void**) h);
+	return 1;
+}
+
+int _RecordHeapSetHandleSize(Handle h, long size, long* err)
+{
+	int installed;
+	struct MemoryRecordHeap heap = current(&installed);
+
+	if (!installed || !h || !heap.ownsHandle(heap.ctx, (void**) h))
+		return 0;
+	*err = heap.setHandleSize(heap.ctx, (void**) h, size);
+	return 1;
+}
+
 extern int _MemoryHandleKnown(Handle h);
 
 long _RecordHandleBlockSize(void** h)
@@ -171,7 +212,7 @@ long _RecordHandleBlockSize(void** h)
 
 	if (!h)
 		return -1;
-	if (!installed)
+	if (!installed || (!heap.newHandle && !heap.ownsHandle(heap.ctx, h)))
 		return _MemoryHandleKnown((Handle) h) ? GetHandleSize((Handle) h) : -1;
 	return _RecordGetMMHandleSize((Handle) h);
 }

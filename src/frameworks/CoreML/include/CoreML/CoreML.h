@@ -30,19 +30,32 @@
 // MLModelErrorDomain error and predictions are never produced. Feature values,
 // feature providers and multi-arrays are working value containers.
 //
-// Not declared: MLSequence, MLState, the constraint classes, MLParameterKey and
-// the model update, compilation and model structure APIs.
+// Not declared: MLSequence, MLState, the constraint classes, MLParameterKey,
+// MLModelAsset, the detailed MLModelStructure* subclasses, and the model
+// update and compilation APIs. MLComputePlan and MLModelStructure are present
+// so apps referencing them load, and loading always fails with
+// MLModelErrorGeneric.
 
 #define ML_EXPORT extern __attribute__((visibility("default")))
 
 NS_ASSUME_NONNULL_BEGIN
 
 @class MLModelDescription;
+@class MLModelAsset;
 @class MLFeatureDescription;
 @class MLFeatureValue;
 @class MLMultiArray;
 @class MLPredictionOptions;
 @class MLModelConfiguration;
+@class MLModelStructure;
+@class MLModelStructureNeuralNetwork;
+@class MLModelStructureNeuralNetworkLayer;
+@class MLModelStructurePipeline;
+@class MLModelStructureProgram;
+@class MLModelStructureProgramOperation;
+@class MLComputePlanCost;
+@class MLComputePlanDeviceUsage;
+@class MLComputePlan;
 @protocol MLFeatureProvider;
 @protocol MLBatchProvider;
 @protocol MTLDevice;
@@ -257,6 +270,48 @@ typedef NS_ENUM(NSInteger, MLComputeUnits) {
 - (nullable id<MLBatchProvider>)predictionsFromBatch:(id<MLBatchProvider>)inputBatch
                                              options:(MLPredictionOptions *)options
                                                error:(NSError **)error;
+@end
+
+#pragma mark Compute plan and model structure
+
+@interface MLComputePlanCost : NSObject
+- (instancetype)init NS_UNAVAILABLE;
++ (instancetype)new NS_UNAVAILABLE;
+@property (readonly, assign, nonatomic) double weight;
+@end
+
+@interface MLComputePlanDeviceUsage : NSObject
+- (instancetype)init NS_UNAVAILABLE;
++ (instancetype)new NS_UNAVAILABLE;
+@property (readonly, copy, nonatomic) NSArray<id<MLComputeDeviceProtocol>> *supportedComputeDevices;
+@property (readonly, strong, nonatomic) id<MLComputeDeviceProtocol> preferredComputeDevice;
+@end
+
+@interface MLModelStructure : NSObject
+- (instancetype)init NS_UNAVAILABLE;
++ (instancetype)new NS_UNAVAILABLE;
++ (void)loadContentsOfURL:(NSURL *)url
+        completionHandler:(void (^)(MLModelStructure *_Nullable modelStructure, NSError *_Nullable error))handler;
++ (void)loadModelAsset:(MLModelAsset *)asset
+     completionHandler:(void (^)(MLModelStructure *_Nullable modelStructure, NSError *_Nullable error))handler;
+@property (readonly, strong, nullable, nonatomic) MLModelStructureNeuralNetwork *neuralNetwork;
+@property (readonly, strong, nullable, nonatomic) MLModelStructureProgram *program;
+@property (readonly, strong, nullable, nonatomic) MLModelStructurePipeline *pipeline;
+@end
+
+@interface MLComputePlan : NSObject
+- (instancetype)init NS_UNAVAILABLE;
++ (instancetype)new NS_UNAVAILABLE;
++ (void)loadContentsOfURL:(NSURL *)url
+            configuration:(MLModelConfiguration *)configuration
+        completionHandler:(void (^)(MLComputePlan *_Nullable computePlan, NSError *_Nullable error))handler;
++ (void)loadModelAsset:(MLModelAsset *)asset
+         configuration:(MLModelConfiguration *)configuration
+     completionHandler:(void (^)(MLComputePlan *_Nullable computePlan, NSError *_Nullable error))handler;
+- (nullable MLComputePlanDeviceUsage *)computeDeviceUsageForNeuralNetworkLayer:(MLModelStructureNeuralNetworkLayer *)layer;
+- (nullable MLComputePlanDeviceUsage *)computeDeviceUsageForMLProgramOperation:(MLModelStructureProgramOperation *)operation;
+- (nullable MLComputePlanCost *)estimatedCostOfMLProgramOperation:(MLModelStructureProgramOperation *)operation;
+@property (readonly, strong, nonatomic) MLModelStructure *modelStructure;
 @end
 
 NS_ASSUME_NONNULL_END

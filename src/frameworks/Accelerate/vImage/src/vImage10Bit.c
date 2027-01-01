@@ -241,13 +241,12 @@ static inline __attribute__((always_inline)) vImage_Error convert(
                     unsigned shift = (packed == RGBA1010102 ? 32 : 30) - 10 * c;
                     value[c] = from_field(type, (word >> shift) & 1023, &range, noClamp, x >= tailStart);
                 }
-                // Both architectures are little endian: the element is the low bytes of the value.
                 for (unsigned c = 0; c < 4; c++)
-                    memcpy(out + c * bytes, &value[map[c]], bytes);
+                    memcpy(out + c * bytes, VI_LOW_BYTES(value[map[c]], bytes), bytes);
             } else {
                 uint32_t element[4] = { 0 }, field[4];
                 for (unsigned c = 0; c < 4; c++)
-                    memcpy(&element[c], in + c * bytes, bytes);
+                    memcpy(VI_LOW_BYTES(element[c], bytes), in + c * bytes, bytes);
                 for (unsigned c = 0; c < 4; c++)
                     field[c] = to_field(type, c, element[map[c]], &range, noClamp);
                 uint32_t word;

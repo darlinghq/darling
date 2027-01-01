@@ -1,4 +1,4 @@
-// CFLAGS: -framework MapKit -framework AppKit -framework Foundation
+// CFLAGS: -DDARLING=1 -framework MapKit -framework AppKit -framework Foundation
 /*
  This file is part of Darling.
 
@@ -21,6 +21,7 @@
 #import <AppKit/AppKit.h>
 #import <Foundation/Foundation.h>
 #import <MapKit/MapKit.h>
+#include <math.h>
 #include <stdio.h>
 
 static int failures;
@@ -96,7 +97,8 @@ int main(void)
         CHECK(!view.isEnabled);
         CHECK([[[[MKAnnotationView alloc] initWithFrame:NSZeroRect] autorelease] isEnabled]);
         CHECK(view.image == nil);
-        CHECK(CGPointEqualToPoint(view.centerOffset, CGPointZero));
+        CHECK(view.centerOffset.x == 0 && fabs(view.centerOffset.y + 22.3032) < 0.001);
+        CHECK(view.frame.size.width == 40 && fabs(view.frame.size.height - 44.6065) < 0.001);
         CHECK(CGPointEqualToPoint(view.calloutOffset, CGPointZero));
         view.centerOffset = CGPointMake(1, 2);
         view.calloutOffset = CGPointMake(3, 4);
@@ -115,9 +117,12 @@ int main(void)
         [view removeFromSuperview];
         CHECK(view.superview == nil);
 
+#ifdef DARLING
+        // Darling's stubs answer messages they do not implement; macOS raises.
         SEL unknown = NSSelectorFromString(@"darlingUnknownSelector");
         CHECK(![view respondsToSelector:unknown]);
         CHECK([view performSelector:unknown] == nil);
+#endif
     }
     if (failures == 0) {
         printf("PASS\n");

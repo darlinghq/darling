@@ -76,6 +76,16 @@ typedef void (*fn_opcode)(const void *, const void *, uint16_t, int16_t);
 
 static uint32_t custom(unsigned kind) { return 0x00200000u + 0x100u * kind; }
 
+/* The engine's read of guest memory: the arena is mapped, nothing past it is */
+static int read_guest(void *ctx, uint32_t address, unsigned size, uint32_t *value)
+{
+	(void)ctx;
+	if (address >= ARENA_SIZE || ARENA_SIZE - address < size)
+		return 0;
+	*value = size == 4 ? classic_get32(gm(address)) : size == 2 ? classic_get16(gm(address)) : *gm(address);
+	return 1;
+}
+
 int main(void)
 {
 	struct classic_qdprocs_host host = { .port_valid = valid, .set_port_procs = set_port_procs };
@@ -212,6 +222,14 @@ int main(void)
 		CHECK("StdBits type: the bit map (14 bytes) and the two rectangles are copies, the mask region is a handle", eng.proc == custom(CLASSIC_QDPROC_BITS)
 			&& eng.info == 0xEFC0u && eng.args[3] == 1 && eng.args[4] == 0x63500u && eng.nbufs == 3 && eng.bufs[0].size == 14 && eng.bufs[1].size == 8
 			&& eng.bufs[2].size == 8);
+		classic_put16(gm(0x63300) + 4, 0x8000u | 64u);  /* rowBytes with the high bit: a PixMap */
+		((fn_bits)rec[CLASSIC_QDPROC_BITS])(gm(0x63300), gm(0x63400), gm(0x63410), 1, gm(0x63500));
+		CHECK("... and a PixMap source is copied whole (50 bytes): StdBits, to which the procedure passes it, reads all of it",
+			eng.nbufs == 3 && eng.bufs[0].size == 50 && eng.bufs[0].read_only);
+		classic_put16(gm(0x63300) + 4, 0xC000u);  /* the portBits of a CGrafPort: a BitMap's 14 bytes hold the PixMap's handle */
+		((fn_bits)rec[CLASSIC_QDPROC_BITS])(gm(0x63300), gm(0x63400), gm(0x63410), 1, gm(0x63500));
+		CHECK("... and a color port's portBits is the 14 bytes of a BitMap", eng.nbufs == 3 && eng.bufs[0].size == 14);
+		classic_put16(gm(0x63300) + 4, 0);
 		((fn_comment)rec[CLASSIC_QDPROC_COMMENT])(100, 4, gm(0x63600));
 		CHECK("StdComment type: kind, size and the data handle", eng.proc == custom(CLASSIC_QDPROC_COMMENT) && eng.info == 0xE80u && eng.args[0] == 100
 			&& eng.args[1] == 4 && eng.args[2] == 0x63600u);
@@ -228,7 +246,7 @@ int main(void)
 		((fn_opcode)rec[CLASSIC_QDPROC_OPCODE])(gm(0x63100), gm(0x63110), 0x0C00, 0x02FF);
 		CHECK("the opcode procedure of a CGrafPort: two rectangles, the opcode and the version", eng.proc == custom(CLASSIC_QDPROC_OPCODE)
 			&& eng.info == 0x2BC0u && eng.args[2] == 0x0C00u && eng.args[3] == 0x02FFu && eng.nbufs == 2);
-		CHECK("every one of the fourteen kinds called its own routine", eng.calls == 14);
+		CHECK("every one of the fourteen kinds called its own routine (the bits one three times)", eng.calls == 16);
 	}
 	classic_qdprocs_leave();
 
@@ -251,6 +269,31 @@ int main(void)
 	CHECK("24-bit addressing: the routine runs at its address with the high byte cleared", eng.proc == 0x00200000u);
 	classic_qdprocs_leave();
 	cenv.addr_mask = 0;
+
+	/* the grafProcs field of a port record the program left behind (a local variable, or a freed block) holds whatever the memory now holds:
+	   one that is not the address of readable memory stands for no record, and is not read */
+	cenv.read_guest = read_guest;
+	{
+		static int carbon;
+		const uint32_t stray = 0x74696F6Eu;  /* text ("tion") where the field was */
+
+		classic_SetStdCProcs(procs);
+		classic_put32(procs + 4 * CLASSIC_QDPROC_TEXT, custom(CLASSIC_QDPROC_TEXT));
+		classic_qdprocs_port(&cenv, &carbon, REC_AT, 1);
+		CHECK("with the engine's read: a readable record still gives the port its procedures", set.port == &carbon && set.procs != NULL
+			&& set.procs[CLASSIC_QDPROC_TEXT] != (void *)std_proc);
+		classic_qdprocs_port(&cenv, &carbon, stray, 1);
+		CHECK("a grafProcs that is not readable memory: the port draws with the standard procedures", set.port == &carbon && set.procs == NULL);
+		classic_qdprocs_port(&cenv, &carbon, ARENA_SIZE - 8u, 1);
+		CHECK("... and so does one whose record runs past the end of readable memory", set.procs == NULL);
+		classic_put32(port() + CLASSIC_GP_GRAFPROCS, stray);
+		classic_qdprocs_enter(&cenv, port());
+		CHECK("the field of the current port is left as it was", field() == stray);
+		classic_qdprocs_leave();
+		CHECK("... and after the trap", field() == stray);
+		classic_put32(port() + CLASSIC_GP_GRAFPROCS, REC_AT);
+	}
+	cenv.read_guest = NULL;
 
 	/* a port that was disposed of is not touched */
 	host.port_valid = NULL;

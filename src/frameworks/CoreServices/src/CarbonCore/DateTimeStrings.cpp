@@ -25,14 +25,17 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // Reference: Inside Macintosh: Text, chapter 5 (DateString, TimeString, LongDateString, LongTimeString, StringToDate,
 // StringToTime, ToggleDate) and appendix B (the numeric-format and long-date-format resources).
 
+// The headers hide from 64-bit programs much of what is implemented here and exported to them as well
+#define CARBONCORE_IMPLEMENTATION
+
 #include <CarbonCore/DateTimeUtils.h>
 #include <CarbonCore/Resources.h>
 #include <CarbonCore/MacMemory.h>
+#include <CarbonCore/Script.h>
 #include <ctype.h>
 #include <stdio.h>
 #include <string.h>
 
-#if !__LP64__
 
 namespace
 {
@@ -66,6 +69,12 @@ struct DefaultFormats
 			"September", "October", "November", "December" };
 
 		memset(itl0, 0, sizeof(itl0));
+		// The number formats of the record (decimal point, thousands and list separators, currency symbol and format)
+		itl0[0] = '.';
+		itl0[1] = ',';
+		itl0[2] = ';';
+		itl0[3] = '$';
+		itl0[6] = 0xD0;   // currency: leading zero, trailing zero, minus sign and symbol first, as on macOS 10.14.4
 		itl0[kItl0DateOrder] = 0;   // month, day, year
 		itl0[kItl0ShortDateFormat] = 0;
 		itl0[kItl0DateSeparator] = '/';
@@ -576,6 +585,7 @@ bool suffixIs(const Token& t, const unsigned char* field4)
 
 } // namespace
 
+#if !__LP64__
 String2DateStatus StringToDate(Ptr textPtr, long textLen, DateCachePtr theCache, long* lengthUsed, LongDateRec* dateTime)
 {
 	(void) theCache;
@@ -741,7 +751,25 @@ ToggleResults ToggleDate(LongDateTime* lSecs, LongDateField field, DateDelta del
 	LongDateToSeconds(&d, lSecs);
 	return toggleOK;
 }
+#endif
 
+// GetIntlResource (Inside Macintosh: Text, "International Resources"): the numeric-format ('itl0', ID 0) or long-date-format
+// ('itl1', ID 1) resource in use, that of the resource chain else the one with the formats DateString uses. Other IDs have no
+// data here and give NULL. The handle of the built-in formats is kept and shared, as a resource's would be.
+Handle GetIntlResource(short id)
+{
+	static Handle builtIn[2];
+
+	if (id != 0 && id != 1)
+		return NULL;
+	if (Handle resource = GetResource(id ? 'itl1' : 'itl0', 0))
+		return resource;
+	if (!builtIn[id])
+		PtrToHand(id ? defaults().itl1 : defaults().itl0, &builtIn[id], id ? kItl1Size : kItl0Size);
+	return builtIn[id];
+}
+
+#if !__LP64__
 // A date is a count of seconds read as unsigned: 1904 to 2040
 void DateString(long dateTime, DateForm longFlag, Str255 result, Handle intlHandle)
 {
@@ -786,5 +814,5 @@ void LongTimeString(const LongDateTime* dateTime, Boolean wantSeconds, Str255 re
 	}
 	formatTime(*dateTime, wantSeconds, result, intlHandle);
 }
-
 #endif
+

@@ -116,6 +116,9 @@ struct i386_rt_sigframe {
 	uint8_t info[128];
 	struct i386_ucontext uc;
 	uint8_t retcode[8];
+	// Not part of the Linux frame: the errno of the thread's last call into mldr. libsystem_kernel asks for it with a
+	// second call (elf_calls get_errno), and this handler can run in between.
+	int32_t call_errno;
 };
 
 // The x87 environment and registers in the fsave layout, in front of the FXSAVE area of an i386 frame's FPU state.
@@ -143,7 +146,7 @@ struct fxsave64 {
 _Static_assert(sizeof(struct i386_sigaction) == 20, "i386 struct sigaction");
 _Static_assert(sizeof(struct i386_sigcontext) == 88, "i386 struct sigcontext");
 _Static_assert(sizeof(struct i386_ucontext) == 116, "i386 struct ucontext");
-_Static_assert(sizeof(struct i386_rt_sigframe) == 268, "i386 struct rt_sigframe");
+_Static_assert(offsetof(struct i386_rt_sigframe, call_errno) == 268, "i386 struct rt_sigframe");
 _Static_assert(offsetof(struct i386_rt_sigframe, uc) == 144, "i386 rt_sigframe uc");
 _Static_assert(sizeof(struct i386_fpstate_head) == 112, "i386 struct _fpstate head");
 _Static_assert(sizeof(struct fxsave64) == 512, "FXSAVE area");
@@ -414,21 +417,29 @@ static void set_context_mask(ucontext_t* uc, uint64_t m)
 	memcpy(&uc->uc_sigmask, &m, sizeof(m));
 }
 
+// A signal for what the thread itself just did. Many of them have a code of their own; a general protection fault (an
+// address that is not canonical, a misaligned SSE operand) and int3 come with SI_KERNEL. Nobody can send either.
 static bool is_fault(int sig, const siginfo_t* info)
 {
 	return (sig == SIGSEGV || sig == SIGBUS || sig == SIGILL || sig == SIGFPE || sig == SIGTRAP)
-		&& info->si_code > 0 && info->si_code < LINUX_SI_KERNEL;
+		&& info->si_code > 0 && info->si_code <= LINUX_SI_KERNEL;
 }
 
-// The default action, applied by the kernel: a fault happens again when the handler returns; any other signal is
-// sent again, and arrives when the handler returns.
-static void take_default_action(int sig, ucontext_t* uc, bool fault)
+// Whether returning to the interrupted code raises the signal again. Traps are reported after the instruction.
+static bool fault_repeats(int sig, const siginfo_t* info)
+{
+	return sig != SIGTRAP && is_fault(sig, info);
+}
+
+// The default action, applied by the kernel: a fault that repeats happens again when the handler returns; any other
+// signal is sent again, and arrives when the handler returns.
+static void take_default_action(int sig, ucontext_t* uc, bool repeats)
 {
 	struct kernel_sigaction dfl;
 	memset(&dfl, 0, sizeof(dfl));
 	SYS(SYS_rt_sigaction, sig, &dfl, 0, 8);
 	set_context_mask(uc, context_mask(uc) & ~SIGBIT(sig));
-	if (!fault)
+	if (!repeats)
 		SYS(SYS_tgkill, SYS(SYS_getpid, 0), SYS(SYS_gettid, 0), sig);
 }
 
@@ -652,6 +663,7 @@ static bool deliver_frame(struct emu_compat32_thread* t, int sig, const siginfo_
 {
 	greg_t* g = uc->uc_mcontext.gregs;
 	const uint32_t esp = (uint32_t)g[REG_RSP];
+	const int call_errno = errno;
 	const struct emu_guest_stack alt = t->guest_altstack;
 	uint32_t sp = esp;
 	if ((a->flags & SA_ONSTACK) && !(alt.flags & EMU_GUEST_SS_DISABLE) && !emu_on_guest_stack(&alt, esp))
@@ -703,6 +715,7 @@ static bool deliver_frame(struct emu_compat32_thread* t, int sig, const siginfo_
 	memcpy(f.uc.uc_sigmask, &guest_mask, sizeof(guest_mask));
 	static const uint8_t retcode[8] = { 0xb8, 0xad, 0x00, 0x00, 0x00, 0xcd, 0x80, 0x00 }; // movl $173, %eax; int $0x80
 	memcpy(f.retcode, retcode, sizeof(retcode));
+	f.call_errno = call_errno;
 
 	struct i386_fpstate_head head;
 	struct iovec local[3] = { { &f, sizeof(f) } }, remote[3] = { { (void*)(uintptr_t)frame, sizeof(f) } };
@@ -746,7 +759,7 @@ static void deliver_in_guest(struct emu_compat32_thread* t, int sig, siginfo_t* 
 	if (a.handler == GUEST_SIG_IGN)
 		return; // ignored since the signal was sent
 	if (a.handler == GUEST_SIG_DFL) {
-		take_default_action(sig, uc, is_fault(sig, info));
+		take_default_action(sig, uc, fault_repeats(sig, info));
 		return;
 	}
 	const uint64_t kernel_mask = context_mask(uc);
@@ -802,7 +815,7 @@ void emu_compat32_signal_handler(int sig, siginfo_t* info, void* ucv, struct emu
 	} else if (t && cs == emu_compat32_code32_sel) {
 		deliver_in_guest(t, sig, info, uc);
 	} else if (is_fault(sig, info)) {
-		take_default_action(sig, uc, true);
+		take_default_action(sig, uc, fault_repeats(sig, info));
 	} else {
 		const struct guest_action a = load_action(sig);
 		if (a.handler == GUEST_SIG_DFL)
@@ -897,5 +910,6 @@ void emu_compat32_sigreturn(struct emu_compat32_thread* t, uint32_t guest_esp)
 	if (!(sc->ip - gate < gate_size))
 		t->step = 0;
 	set_context_mask(&hf.uc, mask);
+	errno = f.call_errno;
 	emu_compat32_sigreturn64(&hf.uc, t->block_sel);
 }

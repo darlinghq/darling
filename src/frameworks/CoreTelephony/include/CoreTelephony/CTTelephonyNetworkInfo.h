@@ -19,6 +19,45 @@
 
 #include <Foundation/Foundation.h>
 
-@interface CTTelephonyNetworkInfo : NSObject
+@class CTCarrier;
+@protocol CTTelephonyNetworkInfoDelegate;
 
+extern NSString *const CTServiceRadioAccessTechnologyDidChangeNotification;
+extern NSString *const CTRadioAccessTechnologyDidChangeNotification;
+
+extern NSString *const CTRadioAccessTechnologyGPRS;
+extern NSString *const CTRadioAccessTechnologyEdge;
+extern NSString *const CTRadioAccessTechnologyWCDMA;
+extern NSString *const CTRadioAccessTechnologyHSDPA;
+extern NSString *const CTRadioAccessTechnologyHSUPA;
+extern NSString *const CTRadioAccessTechnologyCDMA1x;
+extern NSString *const CTRadioAccessTechnologyCDMAEVDORev0;
+extern NSString *const CTRadioAccessTechnologyCDMAEVDORevA;
+extern NSString *const CTRadioAccessTechnologyCDMAEVDORevB;
+extern NSString *const CTRadioAccessTechnologyeHRPD;
+extern NSString *const CTRadioAccessTechnologyLTE;
+extern NSString *const CTRadioAccessTechnologyNRNSA;
+extern NSString *const CTRadioAccessTechnologyNR;
+
+@interface CTTelephonyNetworkInfo : NSObject {
+@private
+    void (^_serviceNotifier)(NSString *);
+    void (^_providerNotifier)(CTCarrier *);
+    id<CTTelephonyNetworkInfoDelegate> _delegate;
+}
+
+@property (nonatomic, readonly, copy) NSString *dataServiceIdentifier;
+@property (nonatomic, weak) id<CTTelephonyNetworkInfoDelegate> delegate;
+@property (readonly, retain) NSDictionary<NSString *, CTCarrier *> *serviceSubscriberCellularProviders;
+@property (copy) void (^serviceSubscriberCellularProvidersDidUpdateNotifier)(NSString *);
+@property (readonly, retain) NSDictionary<NSString *, NSString *> *serviceCurrentRadioAccessTechnology;
+@property (readonly, retain) CTCarrier *subscriberCellularProvider;
+@property (copy) void (^subscriberCellularProviderDidUpdateNotifier)(CTCarrier *);
+@property (readonly, retain) NSString *currentRadioAccessTechnology;
+
+@end
+
+@protocol CTTelephonyNetworkInfoDelegate <NSObject>
+@optional
+- (void)dataServiceIdentifierDidChange:(NSString *)identifier;
 @end

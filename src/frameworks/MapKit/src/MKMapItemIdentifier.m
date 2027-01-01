@@ -20,7 +20,61 @@
 #import <MapKit/MKMapItemIdentifier.h>
 #import <darling-stub-forwarding.h>
 
+// Observed on macOS 26.7.3. Test: tests/src/mapkit_map_items.m
 @implementation MKMapItemIdentifier
+
+@synthesize identifierString = _identifierString;
+// "I" and hexadecimal digits with capital letters.
+- (instancetype)initWithIdentifierString:(NSString *)string
+{
+    NSCharacterSet *others = [[NSCharacterSet characterSetWithCharactersInString:@"0123456789ABCDEF"] invertedSet];
+    if ([string length] < 2 || ![string hasPrefix:@"I"] || [string rangeOfCharacterFromSet:others options:0 range:NSMakeRange(1, [string length] - 1)].location != NSNotFound)
+    {
+        [self release];
+        return nil;
+    }
+    if ((self = [super init]))
+        _identifierString = [string copy];
+    return self;
+}
+
+- (void)dealloc
+{
+    [_identifierString release];
+    [super dealloc];
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+    return [self retain];
+}
+
+- (BOOL)isEqual:(id)object
+{
+    return [object isKindOfClass:[MKMapItemIdentifier class]] && [((MKMapItemIdentifier *)object)->_identifierString isEqual:_identifierString];
+}
+
+- (NSUInteger)hash
+{
+    return [_identifierString hash];
+}
+
++ (BOOL)supportsSecureCoding
+{
+    return YES;
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+    [coder encodeObject:_identifierString forKey:@"identifier"];
+}
+
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+    // Property-list values are not checked against the class given.
+    id string = [coder decodeObjectOfClass:[NSString class] forKey:@"identifier"];
+    return [self initWithIdentifierString:[string isKindOfClass:[NSString class]] ? string : nil];
+}
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {

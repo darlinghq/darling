@@ -101,6 +101,20 @@ struct PMRect {
 };
 typedef struct PMRect PMRect;
 
+// Dots per inch of the application's drawing
+struct PMResolution {
+	double hRes;
+	double vRes;
+};
+typedef struct PMResolution PMResolution;
+
+typedef UInt32 PMTag;
+enum {
+	kPMMinSquareResolution = 'mins',
+	kPMMaxSquareResolution = 'maxs',
+	kPMDefaultResolution = 'dftr'
+};
+
 #define kPMDocumentFormatPDF CFSTR("application/pdf")
 #define kPMGraphicsContextCoreGraphics CFSTR("com.apple.graphicscontext.coregraphics")
 

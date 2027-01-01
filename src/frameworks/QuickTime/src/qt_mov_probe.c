@@ -279,6 +279,13 @@ static void describe_track(struct span trak, struct qt_mov_track_info *info)
             info->track_duration = read_be64(tkhd.p + 28);
             info->has_track_duration = 1;
         }
+        /* Eight reserved bytes, the layer and the alternate group follow
+         * the duration, then the volume. */
+        size_t volume = tkhd.p[0] == 0 ? 36 : 48;
+        if ((tkhd.p[0] == 0 || tkhd.p[0] == 1) && tkhd.n >= volume + 2) {
+            info->volume = (int16_t)(tkhd.p[volume] << 8 | tkhd.p[volume + 1]);
+            info->has_volume = 1;
+        }
     }
     info->edit_list = edit_list_of(trak, &elst, &edits);
     if (info->edit_list == QT_MOV_EDITS_PRESENT)
@@ -424,6 +431,80 @@ static int counted_table(struct span stbl, const char *type, size_t entry_size,
     return QT_MOV_LIST_OK;
 }
 
+/* An optional table (ctts, stss): absent leaves out->p NULL and the count 0.
+ * Two of them are refused. QUIRK: ctts flags, and the stss version and
+ * flags, are ignored. AVFoundation on macOS 26.1 plays a ctts with nonzero
+ * flags and an stss of version 1. Pinned by version_and_flags_ignored in
+ * tests/src/quicktime_mov_samples.c. */
+static int optional_table(struct span stbl, const char *type,
+                          size_t entry_size, struct span *out,
+                          uint32_t *entries)
+{
+    unsigned n;
+
+    out->p = NULL;
+    out->n = 0;
+    *entries = 0;
+    TRY(find_children(stbl, type, out, &n));
+    if (n == 0)
+        return QT_MOV_LIST_OK;
+    if (n > 1)
+        return QT_MOV_LIST_UNSUPPORTED;
+    if (out->n < 8)
+        return QT_MOV_LIST_BAD_MOVIE;
+    *entries = read_be32(out->p + 4);
+    if ((out->n - 8) / entry_size < *entries)
+        return QT_MOV_LIST_BAD_MOVIE;
+    return QT_MOV_LIST_OK;
+}
+
+/* Apply the ctts runs and stss entries to the finished sample array. */
+static int apply_composition_and_sync(struct qt_mov_sample *items,
+                                      uint32_t samples, struct span stbl)
+{
+    struct span ctts, stss;
+    uint32_t ctts_n, stss_n;
+
+    TRY(optional_table(stbl, "ctts", 8, &ctts, &ctts_n));
+    TRY(optional_table(stbl, "stss", 4, &stss, &stss_n));
+    if (ctts.p && read_be32(ctts.p) >> 24 > 1)
+        return QT_MOV_LIST_UNSUPPORTED;
+    uint32_t at = 0;
+    for (uint32_t i = 0; i < ctts_n && at < samples; ++i) {
+        uint32_t count = read_be32(ctts.p + 8 + (size_t)i * 8);
+        /* QUIRK: offsets are signed in both versions. AVFoundation on macOS
+         * 26.1 reads a version 0 offset of 0xfffffc00 as -1024, as Apple's
+         * encoder writes it (with a cslg box). Pinned by ctts_versions. */
+        int64_t offset = (int32_t)read_be32(ctts.p + 12 + (size_t)i * 8);
+        /* QUIRK: runs that cover more samples than the track has are cut at
+         * the sample count. AVFoundation on macOS 26.1 accepts them. Pinned
+         * by ctts_run_sum. */
+        if (count > samples - at)
+            count = samples - at;
+        for (uint32_t k = 0; k < count; ++k)
+            items[at++].composition_offset = offset;
+    }
+    if (!stss.p) {
+        for (uint32_t i = 0; i < samples; ++i)
+            items[i].sync = 1;
+        return QT_MOV_LIST_OK;
+    }
+    uint32_t last = 0;
+    for (uint32_t i = 0; i < stss_n; ++i) {
+        uint32_t number = read_be32(stss.p + 8 + (size_t)i * 4);
+        if (number < 1 || number > samples)
+            return QT_MOV_LIST_BAD_MOVIE;
+        /* QUIRK: an entry that is not greater than the one before is
+         * ignored. AVFoundation on macOS 26.1 does not mark sample 13 sync
+         * for [1, 25, 13]. Pinned by stss_unsorted. */
+        if (number <= last)
+            continue;
+        last = number;
+        items[number - 1].sync = 1;
+    }
+    return QT_MOV_LIST_OK;
+}
+
 static int sample_tables(struct span trak, struct qt_mov_samples *out)
 {
     struct span mdia, minf, stbl, stsd, stsz, stts, stsc, offsets;
@@ -485,9 +566,12 @@ static int sample_tables(struct span trak, struct qt_mov_samples *out)
             }
         }
     }
-    if (done != samples) {
+    int status = done == samples
+        ? apply_composition_and_sync(items, samples, stbl)
+        : QT_MOV_LIST_BAD_MOVIE;
+    if (status != QT_MOV_LIST_OK) {
         free(items);
-        return QT_MOV_LIST_BAD_MOVIE;
+        return status;
     }
     out->items = items;
     out->count = samples;
@@ -651,7 +735,7 @@ static int find_sound_media(struct span moov, struct span *mdia)
  *
  * Resource limits apply to this in-memory importer, not to the format.
  */
-#define PCM_MAX_BYTES (64u * 1024u * 1024u)
+#define PCM_MAX_BYTES (256u * 1024u * 1024u)
 #define PCM_MAX_CHUNKS 262144u
 
 struct pcm_layout {
@@ -711,10 +795,10 @@ static int locate(const void *data, size_t length,
     if (memcmp(format, "twos", 4) != 0 && memcmp(format, "sowt", 4) != 0 &&
         memcmp(format, "raw ", 4) != 0)
         return QT_MOV_PCM_UNSUPPORTED;
+    /* The revision level and the vendor say who wrote the samples (often
+     * 'appl'); they do not change how uncompressed samples are read. */
     if (entry.n != 28 || total != 36 ||
         read_be16(entry.p + 6) != 1 ||
-        read_be16(entry.p + 10) != 0 ||
-        read_be32(entry.p + 12) != 0 ||
         read_be16(entry.p + 22) != 0)
         return QT_MOV_PCM_UNSUPPORTED;
 
@@ -722,11 +806,17 @@ static int locate(const void *data, size_t length,
     found.channels = read_be16(entry.p + 16);
     found.bits_per_sample = read_be16(entry.p + 18);
     rate = read_be32(entry.p + 24);
+    /* 'raw ' is 8-bit offset binary; 'twos' and 'sowt' are signed, 8 or 16
+     * bits (for 8-bit samples the byte order does not matter). The rate may
+     * have a fraction, as the 22254.54 and 11127.27 Hz of Macintosh sound
+     * hardware; the media time scale is then its integer part. */
     if (read_be16(entry.p + 8) != 0 || read_be16(entry.p + 20) != 0 ||
-        found.bits_per_sample != (memcmp(format, "raw ", 4) == 0 ? 8 : 16) || found.channels < 1 ||
-        found.channels > 2 || (rate & 0xFFFF) != 0 || rate == 0)
+        (memcmp(format, "raw ", 4) == 0 ? found.bits_per_sample != 8 :
+         found.bits_per_sample != 8 && found.bits_per_sample != 16) ||
+        found.channels < 1 || found.channels > 2 || rate < 0x10000)
         return QT_MOV_PCM_UNSUPPORTED;
     found.sample_rate = rate >> 16;
+    found.rate = rate;
     frame_bytes = (uint32_t)found.channels * (found.bits_per_sample / 8);
     PCM_TRY(check_local_reference(minf, read_be16(entry.p + 6)));
 
@@ -745,8 +835,10 @@ static int locate(const void *data, size_t length,
     if (stsz.n != 12)
         return QT_MOV_PCM_UNSUPPORTED;
 
+    /* A constant sample size: one sample frame, or 1 as older movies give
+     * for uncompressed sound, whose samples are sample frames either way. */
     if (read_be32(stsz.p) != 0 ||
-        read_be32(stsz.p + 4) != frame_bytes)
+        (read_be32(stsz.p + 4) != frame_bytes && read_be32(stsz.p + 4) != 1))
         return QT_MOV_PCM_UNSUPPORTED;
 
     unsigned narrow_count, wide_count;
@@ -769,10 +861,12 @@ static int locate(const void *data, size_t length,
         return QT_MOV_PCM_UNSUPPORTED;
 
     if (read_be32(stts.p + 12) != 1 ||
-        timescale != found.sample_rate ||
+        (timescale != found.sample_rate &&
+         timescale != (rate + 0x8000) >> 16) ||
         duration != frames ||
         read_be32(stsz.p + 8) != frames)
         return QT_MOV_PCM_INCONSISTENT;
+    found.sample_rate = timescale;
 
     /* Check all stsc runs before expanding any chunk. */
     uint64_t sample_total = 0;

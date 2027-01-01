@@ -23,7 +23,9 @@
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreFoundation/CFRuntime.h>
 #include <CoreVideo/CoreVideo.h>
+#if !defined(__ppc__)
 #include <IOSurface/IOSurfaceRef.h>
+#endif
 #include <pthread.h>
 #include <stdint.h>
 
@@ -37,6 +39,8 @@ struct __CVPlane {
 	size_t height;
 	size_t bytesPerRow;
 	size_t offset; // from the start of the memory (or of the IOSurface) to the plane's first row
+	size_t bytesPerElement; // 0 for a buffer made from an IOSurface or from the caller's planes
+	size_t extendedLeft, extendedRight, extendedTop, extendedBottom; // in elements of this plane
 };
 
 struct __CVBuffer {
@@ -47,11 +51,14 @@ struct __CVBuffer {
 	size_t planeCount; // 0 for a buffer that is not planar; planes[0] still describes its pixels
 	struct __CVPlane planes[kMaxPlanes];
 	size_t dataSize;
+	size_t extendedLeft, extendedRight, extendedTop, extendedBottom; // the extended pixels, in pixels
 	uint8_t* memory; // the pixels of a buffer that is not backed by an IOSurface
 	Boolean ownsMemory;
 	CVPixelBufferReleaseBytesCallback releaseCallback;
 	void* releaseRefCon;
+#if !defined(__ppc__)
 	IOSurfaceRef surface; // the buffer's pixels live in this surface when there is one; retained
+#endif
 	pthread_mutex_t lockMutex;
 	size_t lockCount;
 	CVPixelBufferLockFlags lockFlags; // the flags of the lock that took the first reference
@@ -60,5 +67,8 @@ struct __CVBuffer {
 	CFMutableDictionaryRef localAttachments;
 };
 
+#if !defined(__ppc__)
+CV_EXPORT CFTypeID CVOpenGLESTextureGetTypeID(void);
+#endif
 
 #endif

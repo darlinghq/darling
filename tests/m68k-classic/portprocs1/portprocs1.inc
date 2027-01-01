@@ -23,6 +23,8 @@
 	.set _SetStdProcs, 0xA8EA
 	.set _StdText, 0xA882
 	.set _StdRect, 0xA8A0
+	.set _EraseRect, 0xA8A3
+	.set _FrameRect, 0xA8A1
 	.set _TENew, 0xA9D2
 	.set _TEInsert, 0xA9DE
 	.set _TEDispose, 0xA9CD
@@ -62,8 +64,10 @@
 	.set R_PEN, 10			| long: pnLoc (v, h) in the port's record during the first text call
 	.set R_GETPORT, 14		| word: 1 when GetPort after SetPort gave the program's port
 	.set R_RECTCALLS, 16		| word: calls of the port's rectangle procedure by TEInsert
+	.set R_STRAY, 18		| word: 1 when traps still ran after the port's grafProcs field came to hold an address of nothing
 	.set RECORD_SIZE, 48
 	.set RECORD_MAGIC, 0x50505231
+	.set STRAY, 0x74696F6E		| what memory that once held a port record may hold later (here text, "tion"): no readable address
 
 	.set PB_SIZE, 128
 	.set IO_NAMEPTR, 18

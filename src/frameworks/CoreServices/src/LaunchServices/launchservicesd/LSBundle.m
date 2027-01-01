@@ -25,6 +25,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <zlib.h>
 #include <LaunchServices/UTType.h>
 #include "../LSDProtocol.h"
+#include "../LSClassic.h"
 
 #define DATABASE_VERSION 4
 
@@ -461,11 +462,59 @@ static FSEventStreamRef g_eventStream;
 	return success;
 }
 
+// An application of the classic system is a single file without a bundle identifier. Its documents are the files of the
+// types its file references name.
++(BOOL)registerClassicApplicationAtPath:(NSString*)path
+{
+	OSType creator = 0;
+	CFArrayRef types = NULL;
+
+	if (!g_database || !_LSCopyClassicRegistration([path fileSystemRepresentation], &creator, &types))
+		return NO;
+	[(id) types autorelease];
+	if (![g_database beginTransaction])
+		return NO;
+
+	BOOL committed = NO;
+	@try {
+		NSString* code = [(NSString*) UTCreateStringForOSType(creator) autorelease];
+		FMResultSet* rs = [g_database executeQuery:@"select id from bundle where path = ?", path];
+		int bundleId = [rs next] ? [rs intForColumn:@"id"] : 0;
+		[rs close];
+
+		if (bundleId == 0)
+		{
+			LS_UPDATE(@"insert into bundle (path, bundle_id, checksum, package_type, creator) values (?,'',0,'APPL',?)", path, code);
+			bundleId = [g_database lastInsertRowId];
+		}
+		else
+		{
+			LS_UPDATE(@"update bundle set bundle_id = '', checksum = 0, package_type = 'APPL', creator = ? where id = ?",
+				code, [NSNumber numberWithInt: bundleId]);
+			LS_UPDATE(@"delete from app_doc where bundle = ?", [NSNumber numberWithInt: bundleId]);
+		}
+
+		// LSGetApplicationForInfo finds an application through its document claims, so there is one even without types
+		LS_UPDATE(@"insert into app_doc (role, rank, bundle) values ('Editor', 'Default', ?)", [NSNumber numberWithInt: bundleId]);
+		NSNumber* claim = [NSNumber numberWithInt: [g_database lastInsertRowId]];
+
+		for (NSNumber* type in (NSArray*) types)
+			LS_UPDATE(@"insert into app_doc_ostype (doc, ostype) values (?,?)", claim,
+				[(NSString*) UTCreateStringForOSType((OSType) [type intValue]) autorelease]);
+		committed = [g_database commit];
+		return committed;
+	} @finally {
+		if (!committed)
+			[g_database rollback];
+	}
+}
+
 +(void)initialize
 {
 	if (self == [LSBundle class])
 	{
-		MONITORED_DIRECTORIES = @[
+		// Kept for as long as the daemon runs: the file event callback uses it.
+		MONITORED_DIRECTORIES = [@[
 			// Declares the system's built-in types (CoreTypes.bundle). It comes first so that the system
 			// declarations are registered before, and preferred over, those of any application.
 			@"/System/Library/CoreServices",
@@ -475,7 +524,7 @@ static FSEventStreamRef g_eventStream;
 
 			@"/Applications",
 			@"/System/Applications",
-		];
+		] retain];
 
 		FMDatabase* db = [FMDatabase databaseWithPath: @"/private/var/db/launchservices.db"];
 		if (![db open])
@@ -507,6 +556,37 @@ static FSEventStreamRef g_eventStream;
 	return [NSString stringWithCString:str encoding:NSASCIIStringEncoding];
 }
 
+// Registers the applications an application brings along in the places meant for them. Their type declarations count
+// like those of any other application.
++(void)scanForNestedApplications:(NSString*)application
+{
+	NSFileManager* files = [NSFileManager defaultManager];
+	NSString* contents = [application stringByAppendingPathComponent:@"Contents"];
+	NSMutableArray<NSString*>* directories = [NSMutableArray arrayWithObject:[contents stringByAppendingPathComponent:@"Library/LoginItems"]];
+
+	// QUIRK: applications in a directory called Applications, in Contents or one level below it, are registered with the
+	// application around them, others inside of it (Agents, Resources, frameworks) are not. Not documented. Evidence:
+	// black-box observation on macOS 26.7.3 (tier 2): which of the installed applications' own
+	// applications its registry lists.
+	// Test: tests/src/launchservices_nested_applications.m
+	[directories addObject:[contents stringByAppendingPathComponent:@"Applications"]];
+	for (NSString* name in [files contentsOfDirectoryAtPath:contents error:NULL])
+		[directories addObject:[[contents stringByAppendingPathComponent:name] stringByAppendingPathComponent:@"Applications"]];
+
+	for (NSString* directory in directories)
+	{
+		for (NSString* name in [files contentsOfDirectoryAtPath:directory error:NULL])
+		{
+			if ([[name pathExtension] caseInsensitiveCompare:@"app"] != NSOrderedSame)
+				continue;
+			@autoreleasepool
+			{
+				[LSBundle registerBundleAtPath:[directory stringByAppendingPathComponent:name]];
+			}
+		}
+	}
+}
+
 +(void)scanForBundles:(NSString*)dir
 {
 	@autoreleasepool
@@ -529,12 +609,25 @@ static FSEventStreamRef g_eventStream;
 			{
 				LSBundle* b = [[[LSBundle alloc] initWithBundle: (CFBundleRef) bundle] autorelease];
 				[b process];
+
+				NSString* path = [[(NSURL*) CFBundleCopyBundleURL((CFBundleRef) bundle) autorelease] path];
+				if ([[path pathExtension] caseInsensitiveCompare:@"app"] == NSOrderedSame)
+					[LSBundle scanForNestedApplications:path];
 			}
 
 			CFRelease((CFBundleRef) bundle);
 		}
 
 		[bundles release];
+
+		// The single-file applications of the classic system in the directory itself
+		for (NSString* name in [[NSFileManager defaultManager] contentsOfDirectoryAtPath:dir error:NULL])
+		{
+			@autoreleasepool
+			{
+				[LSBundle registerClassicApplicationAtPath:[dir stringByAppendingPathComponent:name]];
+			}
+		}
 	}
 }
 
@@ -559,11 +652,12 @@ static FSEventStreamRef g_eventStream;
 	FSEventStreamStart(g_eventStream);
 }
 
+// For the menus of the Linux desktop: an application inside another one is opened from there, not from a menu.
 +(NSArray*)desktopApplicationRegistrations
 {
 	FMResultSet* rs = [g_database executeQuery:
 		@"SELECT DISTINCT path, bundle_id FROM bundle WHERE package_type = 'APPL' "
-		 "AND path LIKE '%.app' ORDER BY path, bundle_id LIMIT ?",
+		 "AND bundle_id != '' AND path LIKE '%.app' AND path NOT LIKE '%.app/%' ORDER BY path, bundle_id LIMIT ?",
 		@(LSD_DESKTOP_MAX_APPS + 1)];
 	if (!rs)
 		return nil;
@@ -672,6 +766,7 @@ static void upgradeDBSchemaTo3(void)
 		");"
 		"CREATE INDEX `app_doc_ostype_doc_index` ON `app_doc_ostype`(`doc`);"
 		"CREATE INDEX `app_doc_ostype_index` ON `app_doc_ostype`(`ostype`);"
+		"CREATE INDEX `app_doc_ostype_nocase_index` ON `app_doc_ostype`(`ostype` COLLATE NOCASE);"
 		"UPDATE `bundle` SET `checksum` = 0;"
 		"UPDATE `globals` SET `value` = '3' WHERE `key` = 'version';"
 		"COMMIT;",
@@ -683,6 +778,25 @@ static void upgradeDBSchemaTo3(void)
 		sqlite3_free(errorMessage);
 		sqlite3_exec(g_database.sqliteHandle, "ROLLBACK;", NULL, NULL, NULL);
 		exit(1);
+	}
+}
+
+// Existing v3 databases lack the COLLATE NOCASE lookup indexes; add them in place without forcing a rescan.
+static void ensureSearchIndexes(void)
+{
+	char* errorMessage = NULL;
+
+	sqlite3_exec(g_database.sqliteHandle,
+		"CREATE INDEX IF NOT EXISTS `bundle_id_nocase_index` ON `bundle`(`bundle_id` COLLATE NOCASE);"
+		"CREATE INDEX IF NOT EXISTS `app_doc_uti_nocase_index` ON `app_doc_uti`(`uti` COLLATE NOCASE);"
+		"CREATE INDEX IF NOT EXISTS `app_doc_ostype_nocase_index` ON `app_doc_ostype`(`ostype` COLLATE NOCASE);"
+		"CREATE INDEX IF NOT EXISTS `app_doc_extension_nocase_index` ON `app_doc_extension`(`extension` COLLATE NOCASE);",
+		NULL, NULL, &errorMessage);
+
+	if (errorMessage != NULL)
+	{
+		NSLog(@"launchservicesd: ensureSearchIndexes error: %s\n", errorMessage);
+		sqlite3_free(errorMessage);
 	}
 }
 
@@ -735,6 +849,8 @@ static void setupDBSchema(void)
 		upgradeDBSchemaTo3();
 	if (version < DATABASE_VERSION)
 		upgradeDBSchemaTo4();
+	// Existing databases of any version lack the COLLATE NOCASE lookup indexes.
+	ensureSearchIndexes();
 }
 
 static void fsEventCallback(ConstFSEventStreamRef streamRef, void *clientCallBackInfo, size_t numEvents,
@@ -757,6 +873,9 @@ static void fsEventCallback(ConstFSEventStreamRef streamRef, void *clientCallBac
 
 			if (eventFlags[index] & kFSEventStreamEventFlagItemIsFile)
 			{
+				if ([MONITORED_DIRECTORIES containsObject:[change stringByDeletingLastPathComponent]])
+					[LSBundle registerClassicApplicationAtPath:change];
+
 				if ([[change lastPathComponent] caseInsensitiveCompare: @"Info.plist"] == NSOrderedSame)
 				{
 					NSString* bundlePath = [[change stringByDeletingLastPathComponent] stringByDeletingLastPathComponent];

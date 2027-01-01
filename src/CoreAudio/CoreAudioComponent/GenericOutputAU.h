@@ -20,7 +20,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #ifndef _CA_GENERIC_OUTPUT_AU_H
 #define _CA_GENERIC_OUTPUT_AU_H
 #include "AUBase.h"
-#include <AudioToolbox/AudioConverter.h>
+#include "ConverterInput.h"
 
 // 'auou'/'genr'/'appl' -- an output unit without a device. It does not run on a clock of
 // its own: whoever calls AudioUnitRender() on its output bus drives the whole chain that
@@ -35,6 +35,7 @@ public:
 	bool StreamFormatWritable(AudioUnitScope scope, AudioUnitElement element) override { return !IsInitialized(); }
 	OSStatus Initialize() override;
 	void Cleanup() override;
+	OSStatus Reset(AudioUnitScope inScope, AudioUnitElement inElement) override;
 	OSStatus Start() override;
 	OSStatus Stop() override;
 	OSStatus GetPropertyInfo(AudioUnitPropertyID inID, AudioUnitScope inScope, AudioUnitElement inElement,
@@ -42,13 +43,8 @@ public:
 	OSStatus GetProperty(AudioUnitPropertyID inID, AudioUnitScope inScope, AudioUnitElement inElement, void* outData) override;
 	OSStatus Render(AudioUnitRenderActionFlags& ioActionFlags, const AudioTimeStamp& inTimeStamp, UInt32 inNumberFrames) override;
 private:
-	static OSStatus InputProc(AudioConverterRef inAudioConverter, UInt32* ioNumberDataPackets, AudioBufferList* ioData,
-		AudioStreamPacketDescription** outDataPacketDescription, void* inUserData);
-
 	bool m_running = false;
-	AudioConverterRef m_converter = nullptr;
-	AudioUnitRenderActionFlags* m_pullActionFlags = nullptr;
-	AudioTimeStamp m_pullTimeStamp = {};
+	ConverterInput m_converter;
 };
 
 #endif

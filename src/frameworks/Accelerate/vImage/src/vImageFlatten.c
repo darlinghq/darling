@@ -45,6 +45,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
+#include "vImageInternal.h"
 
 #pragma STDC FP_CONTRACT OFF
 
@@ -134,7 +135,7 @@ static inline __attribute__((always_inline)) vImage_Error flatten(const vImage_B
     // Raw elements, so that a signalling NaN is not changed by a conversion.
     uint32_t back[4] = { 0 };
     for (unsigned c = 0; c < 4; c++)
-        memcpy(&back[c], (const uint8_t *)background + c * size, size);
+        memcpy(VI_LOW_BYTES(back[c], size), (const uint8_t *)background + c * size, size);
 
     for (vImagePixelCount y = 0; y < dest->height; y++) {
         const uint8_t *in = (const uint8_t *)src->data + y * src->rowBytes;
@@ -148,7 +149,7 @@ static inline __attribute__((always_inline)) vImage_Error flatten(const vImage_B
 
             uint32_t pixel[4] = { 0 }, result[4] = { 0 };
             for (unsigned c = 0; c < 4; c++)
-                memcpy(&pixel[c], in + (x * 4 + c) * size, size);
+                memcpy(VI_LOW_BYTES(pixel[c], size), in + (x * 4 + c) * size, size);
             const uint32_t a = pixel[alphaAt];
             float alpha = 0;
             if (type == TYPE_F)
@@ -178,7 +179,7 @@ static inline __attribute__((always_inline)) vImage_Error flatten(const vImage_B
                 }
             }
             for (unsigned k = 0; k < channels; k++)
-                memcpy(out + (x * channels + k) * size, &result[k], size);
+                memcpy(out + (x * channels + k) * size, VI_LOW_BYTES(result[k], size), size);
         }
     }
     return kvImageNoError;

@@ -4,9 +4,11 @@
  */
 // The Palette Manager (32-bit only, as on macOS): palettes of colors that a window asks of a screen that has a color
 // table, and the animation of those colors. A palette is a handle to a Palette record whose entries say the color, how it
-// is used and the tolerance of a match. ActivatePalette puts the colors of the window's palette that are explicit or
-// animated into the color table of the main screen at the position of their entry (the courteous, dithered and
-// tolerant entries are matched to what the table has, so they are not installed); AnimateEntry and AnimatePalette change
+// is used and the tolerance of a match. ActivatePalette puts the colors of the window's palette that are animated, or
+// tolerant and explicit at once, into the color table of the main screen at the position of their entry (the courteous,
+// dithered and tolerant entries are matched to what the table has, and an entry that is only explicit names the color the
+// table has at its index, so they are not installed). The first entry of a screen's table (white) and its last (black) are
+// never changed, and an entry is not installed on a screen its usage inhibits; AnimateEntry and AnimatePalette change
 // an animated entry of the palette of the window and of the screen at once. A screen that has no color table (the 16 and
 // 32 bit ones) takes the palettes and shows no change. The windows are those of the Window Manager, which tells the
 // framework when one goes away (_QDPaletteWindowDisposed), so a new window at the address of an old one starts with no
@@ -209,12 +211,15 @@ void GetEntryUsage(PaletteHandle srcPalette, short srcEntry, short *dstUsage, sh
 	}
 }
 
-// The entries of the table, in order, become the entries of the palette (as many as both have), with the usage and
-// tolerance given.
+// The colors of the table become the palette's, with the usage and tolerance given; a palette of another size than the table is resized to
+// the table's number of entries first (Inside Macintosh: Advanced Color Imaging Reference, "Palette Manager", CTab2Palette).
 void CTab2Palette(CTabHandle srcCTab, PaletteHandle dstPalette, short srcUsage, short srcTolerance)
 {
 	if (!srcCTab || !*srcCTab || !dstPalette || !*dstPalette)
 		return;
+	short entries = (short) ((*srcCTab)->ctSize + 1);
+	if (entries >= 1 && entries != (*dstPalette)->pmEntries)
+		ResizePalette(dstPalette, entries);
 	for (short i = 0; i < (*dstPalette)->pmEntries && i <= (*srcCTab)->ctSize; i++) {
 		(*dstPalette)->pmInfo[i].ciRGB = (*srcCTab)->ctTable[i].rgb;
 		(*dstPalette)->pmInfo[i].ciUsage = srcUsage;
@@ -222,12 +227,23 @@ void CTab2Palette(CTabHandle srcCTab, PaletteHandle dstPalette, short srcUsage, 
 	}
 }
 
-// The colors of the palette go into the table (as many entries as both have), keeping its size.
+// The colors of the palette go into the table, entry i at value i; a table of another size than the palette is resized to the palette's
+// number of entries first (Advanced Color Imaging Reference, Palette2CTab), so a program can hand it a handle of any size and get
+// the whole palette. The handle is resized through the Memory Manager, which also knows the handles of a classic
+// program's heap.
 void Palette2CTab(PaletteHandle srcPalette, CTabHandle dstCTab)
 {
 	if (!srcPalette || !*srcPalette || !dstCTab || !*dstCTab)
 		return;
-	for (short i = 0; i < (*srcPalette)->pmEntries && i <= (*dstCTab)->ctSize; i++) {
+	short entries = (*srcPalette)->pmEntries;
+	long wanted = (long) offsetof(ColorTable, ctTable) + (long) entries * (long) sizeof(ColorSpec);
+	if (GetHandleSize((Handle) dstCTab) != wanted || (*dstCTab)->ctSize + 1 != entries) {
+		SetHandleSize((Handle) dstCTab, wanted);
+		if (MemError() != noErr || !*dstCTab)
+			return;
+		(*dstCTab)->ctSize = (short) (entries - 1);
+	}
+	for (short i = 0; i < entries; i++) {
 		(*dstCTab)->ctTable[i].value = i;
 		(*dstCTab)->ctTable[i].rgb = (*srcPalette)->pmInfo[i].ciRGB;
 	}
@@ -236,7 +252,7 @@ void Palette2CTab(PaletteHandle srcPalette, CTabHandle dstCTab)
 
 void SetPalette(WindowRef dstWindow, PaletteHandle srcPalette, Boolean cUpdates)
 {
-	NSetPalette(dstWindow, srcPalette, cUpdates ? pmAllUpdates : pmNoUpdates);
+	NSetPalette(dstWindow, srcPalette, (short) (cUpdates ? pmAllUpdates : pmNoUpdates));
 }
 
 void NSetPalette(WindowRef dstWindow, PaletteHandle srcPalette, short nCUpdates)
@@ -274,6 +290,33 @@ PaletteHandle GetPalette(WindowRef srcWindow)
 	return p;
 }
 
+// The application's default palette: the one set with SetPalette((WindowPtr) -1, ...), else the 'pltt' resource with ID 0 of
+// the application's own resource file, read when first needed. NULL with neither.
+static PaletteHandle defaultPalette(void)
+{
+	static Boolean looked;
+	PaletteHandle p = GetPalette((WindowRef) -1);
+	if (p || looked)
+		return p;
+	looked = true;
+	short current = CurResFile();
+	UseResFile(LMGetCurApRefNum());
+	if (ResError() == noErr && Get1Resource('pltt', 0))
+		p = GetNewPalette(0);
+	UseResFile(current);
+	if (p)
+		NSetPalette((WindowRef) -1, p, (short) pmNoUpdates);
+	return p;
+}
+
+// The palette whose colors a window asks of the screen: its own, else the application's default one (Advanced Color Imaging,
+// "Palette Manager", "Designating a Default Palette for Your Application"). NULL with neither.
+static PaletteHandle shownPalette(WindowRef window)
+{
+	PaletteHandle p = GetPalette(window);
+	return p ? p : defaultPalette();
+}
+
 // The color table of the main screen when it is indexed, NULL otherwise.
 static CTabHandle screenTable(GDHandle *device)
 {
@@ -286,35 +329,100 @@ static CTabHandle screenTable(GDHandle *device)
 	return (pm->pixelSize == 8 || pm->pixelSize == 4 || pm->pixelSize == 2) && pm->pmTable && *pm->pmTable ? pm->pmTable : NULL;
 }
 
-static Boolean installed(short usage)
+// Whether an entry of the usage goes into the table of the device: an animated one, or one that is tolerant and explicit at once
+// (Advanced Color Imaging, "Combining Color Usage for an Entry"), unless its usage inhibits it on a device of that depth and kind (the
+// pmInhibit flags: 2, 4 and 8 bits, grayscale or color).
+static Boolean installed(short usage, GDHandle gd)
 {
-	return (usage & (pmAnimated | pmExplicit)) != 0;
+	short depth = (*(*gd)->gdPMap)->pixelSize;
+	Boolean color = ((*gd)->gdFlags & 1) != 0; // gdDevType
+	short inhibit = depth == 2 ? (color ? pmInhibitC2 : pmInhibitG2) : depth == 4 ? (color ? pmInhibitC4 : pmInhibitG4)
+		: depth == 8 ? (color ? pmInhibitC8 : pmInhibitG8) : 0;
+	if (usage & inhibit)
+		return false;
+	return (usage & pmAnimated) != 0 || (usage & (pmTolerant | pmExplicit)) == (pmTolerant | pmExplicit);
+}
+
+// Color QuickDraw keeps white first and black last in a device's table, and the Palette Manager never changes them (Advanced Color
+// Imaging, "Palette Manager").
+static Boolean reservedEntry(CTabHandle table, short i)
+{
+	return i == 0 || i == (*table)->ctSize;
+}
+
+// A change of the screen's color table by ActivatePalette gives update events to the windows whose palettes ask for them
+// (NSetPalette: pmFgUpdates while the window is the frontmost one, pmBkUpdates while it is not). The windows are the Window
+// Manager's, which is above QuickDraw, so it registers what does that.
+static void (*gUpdateProc)(void);
+
+void _QDSetPaletteUpdateProc(void (*proc)(void))
+{
+	gUpdateProc = proc;
+}
+
+Boolean _QDPaletteWantsUpdate(WindowRef window, Boolean frontmost)
+{
+	pthread_mutex_lock(&gLock);
+	struct WindowPalette *w = entryOf(window, false);
+	Boolean own = w && w->palette;
+	short updates = own ? w->updates : 0;
+	pthread_mutex_unlock(&gLock);
+	if (!own) {
+		PaletteHandle p = defaultPalette();
+		updates = GetPaletteUpdates(p);
+	}
+	// pmNoUpdates is the bit the three other values share with it
+	return (updates & ((frontmost ? pmFgUpdates : pmBkUpdates) & ~pmNoUpdates)) != 0;
 }
 
 void ActivatePalette(WindowRef srcWindow)
 {
-	PaletteHandle p = GetPalette(srcWindow);
+	PaletteHandle p = shownPalette(srcWindow);
 	GDHandle gd;
 	CTabHandle table = screenTable(&gd);
 	if (!p || !*p || !table)
 		return;
+	// a table that already has the colors is left alone: the screen's users are not told of a change
+	Boolean changed = false;
+	// The entries of animated colors are the palette's alone: other drawing does not get them as its nearest color (Advanced
+	// Color Imaging, "Palette Manager", animated colors). Those of the palette that was active before are given back.
+	Boolean held = false;
+	for (short i = 0; i <= (*table)->ctSize; i++) {
+		Boolean hold = i < (*p)->pmEntries && !reservedEntry(table, i) && installed((*p)->pmInfo[i].ciUsage, gd)
+				&& ((*p)->pmInfo[i].ciUsage & pmAnimated) && !_QDDeviceEntryMarked(gd, i, kQDEntryProtected);
+		if (_QDDeviceHoldAnimatedEntry(gd, i, hold))
+			held = true;
+	}
 	for (short i = 0; i < (*p)->pmEntries && i <= (*table)->ctSize; i++)
-		if (installed((*p)->pmInfo[i].ciUsage) && !_QDDeviceEntryMarked(gd, i, kQDEntryProtected))
+		if (!reservedEntry(table, i) && installed((*p)->pmInfo[i].ciUsage, gd) && !_QDDeviceEntryMarked(gd, i, kQDEntryProtected)
+				&& memcmp(&(*table)->ctTable[i].rgb, &(*p)->pmInfo[i].ciRGB, sizeof(RGBColor)) != 0) {
 			(*table)->ctTable[i].rgb = (*p)->pmInfo[i].ciRGB;
-	CTabChanged(table);
-	QDDeviceTableChanged(gd);
+			changed = true;
+		}
+	if (changed || held) {
+		CTabChanged(table);
+		QDDeviceTableChanged(gd);
+	}
+	if (changed && gUpdateProc)
+		gUpdateProc();
+}
+
+static void releaseAnimatedEntries(GDHandle gd)
+{
+	for (short i = 0; i < 256; i++)
+		_QDDeviceHoldAnimatedEntry(gd, i, false);
 }
 
 // Changes the color of an animated entry of the window's palette, and that of the screen's color table, without telling the
 // screen's users: true when the screen's table changed (and *device is its device).
 static Boolean animateEntryQuietly(WindowRef dstWindow, short dstEntry, const RGBColor *srcRGB, GDHandle *device)
 {
-	PaletteHandle p = GetPalette(dstWindow);
+	PaletteHandle p = shownPalette(dstWindow);
 	if (!p || !*p || !srcRGB || dstEntry < 0 || dstEntry >= (*p)->pmEntries || !((*p)->pmInfo[dstEntry].ciUsage & pmAnimated))
 		return false;
 	(*p)->pmInfo[dstEntry].ciRGB = *srcRGB;
 	CTabHandle table = screenTable(device);
-	if (table && dstEntry <= (*table)->ctSize && !_QDDeviceEntryMarked(*device, dstEntry, kQDEntryProtected)) {
+	if (table && dstEntry <= (*table)->ctSize && !reservedEntry(table, dstEntry) && !_QDDeviceEntryMarked(*device, dstEntry, kQDEntryProtected)) {
 		(*table)->ctTable[dstEntry].rgb = *srcRGB;
 		return true;
 	}
@@ -329,16 +437,17 @@ void AnimateEntry(WindowRef dstWindow, short dstEntry, const RGBColor *srcRGB)
 		QDDeviceTableChanged(gd);
 }
 
-// The colors srcIndex ... of the table go to the animated entries dstEntry ... (dstLength + 1 of them). The screen is told once
+// The colors srcIndex ... of the table go to the animated entries dstEntry ... (dstLength of them: Apple's PaletteAnimation
+// sample shifts a table of 256 colors down by one with source index 2, destination 1 and length 256 - 2). The screen is told once
 // for all of them: what it does about a change of its table (the framebuffer's palette, every window shown again) is the same
 // work however many entries changed, and a program that fades the whole palette calls this many times a second.
 void AnimatePalette(WindowRef dstWindow, CTabHandle srcCTab, short srcIndex, short dstEntry, short dstLength)
 {
-	if (!srcCTab || !*srcCTab || dstLength < 0 || srcIndex < 0 || srcIndex + dstLength > (*srcCTab)->ctSize)
+	if (!srcCTab || !*srcCTab || dstLength <= 0 || srcIndex < 0 || srcIndex + dstLength > (*srcCTab)->ctSize + 1)
 		return;
 	GDHandle gd = NULL;
 	Boolean changed = false;
-	for (short i = 0; i <= dstLength; i++)
+	for (short i = 0; i < dstLength; i++)
 		if (animateEntryQuietly(dstWindow, (short) (dstEntry + i), &(*srcCTab)->ctTable[srcIndex + i].rgb, &gd))
 			changed = true;
 	if (changed)
@@ -353,11 +462,12 @@ void RestoreDeviceClut(GDHandle gd)
 	CTabHandle table = screenTable(NULL);
 	if (!table || !gd || gd != GetMainDevice())
 		return;
-	CTabHandle standard = GetCTable((*(*gd)->gdPMap)->pixelSize);
+	CTabHandle standard = QDStandardColorTable((*(*gd)->gdPMap)->pixelSize); // the system's, not a 'clut' of the program
 	if (!standard)
 		return;
 	memcpy(*table, *standard, (size_t) GetHandleSize((Handle) standard));
 	DisposeCTable(standard);
+	releaseAnimatedEntries(gd);
 	CTabChanged(table);
 	QDDeviceTableChanged(gd);
 }
@@ -395,18 +505,69 @@ long Entry2Index(short entry)
 	return Color2Index(&c);
 }
 
+// The color and, where the entry has an index of the device to itself (the explicit and the animated ones), that index for a
+// palette entry of the current port: an explicit entry is whatever the device holds at its number, any other has the color of
+// the palette, whether or not the palette is active (Advanced Color Imaging, "Palette Manager", PmForeColor).
+static Boolean portColor(short entry, RGBColor *color, Boolean *ownIndex)
+{
+	GrafPtr port = NULL;
+	GetPort(&port);
+	PaletteHandle palette = port ? GetPalette((WindowRef) port) : NULL;
+	*ownIndex = false;
+	if (!palette || !*palette || entry < 0 || entry >= (*palette)->pmEntries)
+		return entryColor(entry, color);
+	short usage = (*palette)->pmInfo[entry].ciUsage;
+	*ownIndex = (usage & (pmExplicit | pmAnimated)) != 0;
+	if (usage & pmExplicit)
+		return entryColor(entry, color);
+	*color = (*palette)->pmInfo[entry].ciRGB;
+	return true;
+}
+
+// What a pixel of a map whose color table names palette entries becomes in a port with a palette (copy_pixels, QDDrawing.c). True with
+// the entry's color when the port's palette has the entry; *index is the pixel value of the main screen's table that belongs to the entry
+// (an animated or an explicit one), or -1 when the color is matched as any other.
+Boolean QDPaletteLinkedEntry(GrafPtr port, unsigned entry, RGBColor *color, short *index)
+{
+	PaletteHandle palette = port ? GetPalette((WindowRef) port) : NULL;
+	GDHandle gd;
+	*index = -1;
+	if (!palette || !*palette || entry >= (unsigned) (*palette)->pmEntries)
+		return false;
+	short usage = (*palette)->pmInfo[entry].ciUsage;
+	*color = (*palette)->pmInfo[entry].ciRGB;
+	CTabHandle table = screenTable(&gd);
+	if (!table || entry > (unsigned) (*table)->ctSize)
+		return true;
+	if ((usage & pmAnimated) && installed(usage, gd) && !reservedEntry(table, (short) entry) && !_QDDeviceEntryMarked(gd, (short) entry, kQDEntryProtected))
+		*index = (short) entry;
+	else if ((usage & pmExplicit) && !(usage & pmAnimated)) {
+		*index = (short) entry;
+		*color = (*table)->ctTable[entry].rgb;
+	}
+	return true;
+}
+
 void PmForeColor(short dstEntry)
 {
 	RGBColor c;
-	if (entryColor(dstEntry, &c))
-		RGBForeColor(&c);
+	Boolean ownIndex;
+	if (!portColor(dstEntry, &c, &ownIndex))
+		return;
+	RGBForeColor(&c);
+	if (ownIndex)
+		QDPortUsePaletteIndex(true, dstEntry);
 }
 
 void PmBackColor(short dstEntry)
 {
 	RGBColor c;
-	if (entryColor(dstEntry, &c))
-		RGBBackColor(&c);
+	Boolean ownIndex;
+	if (!portColor(dstEntry, &c, &ownIndex))
+		return;
+	RGBBackColor(&c);
+	if (ownIndex)
+		QDPortUsePaletteIndex(false, dstEntry);
 }
 
 // Not Apple API, and exported on purpose: the Window Manager (HIToolbox) says that a window is gone.
@@ -417,10 +578,22 @@ void _QDPaletteWindowDisposed(WindowRef window)
 		if ((*w)->window == window) {
 			struct WindowPalette *gone = *w;
 			*w = gone->next;
+			// its animated colors are free again, until another window's palette is activated
+			releaseAnimatedEntries(GetMainDevice());
 			free(gone);
 			break;
 		}
 	pthread_mutex_unlock(&gLock);
+}
+
+void MacAnimatePalette(WindowRef dstWindow, CTabHandle srcCTab, short srcIndex, short dstEntry, short dstLength)
+{
+	AnimatePalette(dstWindow, srcCTab, srcIndex, dstEntry, dstLength);
+}
+
+void MacResizePalette(PaletteHandle p, short size)
+{
+	ResizePalette(p, size);
 }
 
 #endif /* !__LP64__ */

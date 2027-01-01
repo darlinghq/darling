@@ -157,6 +157,21 @@ static void test_points_and_lines(TXNObject object)
 	CHECK(TXNSetTXNObjectControls(object, false, 1, &tag, &data) == noErr);
 	CHECK(TXNGetLineCount(object, &lines) == noErr && lines > 1);
 	CHECK(TXNGetLineMetrics(object, 0, &width, &height) == noErr && width > 0 && width <= (200 << 16) && height > 0);
+	// TXNSetRectBounds: the view rectangle, and a destination rectangle whose width the lines wrap at
+	Rect original, view = { 0, 0, 250, 150 }, got;
+	TXNLongRect narrow = { 0, 0, 250, 60 }, none = { 0, 0, 0, 0 };
+	ItemCount narrowLines = 0; // (lines holds the count at the view's own width)
+	TXNGetViewRect(object, &original);
+	TXNSetRectBounds(object, &view, NULL, false);
+	TXNGetViewRect(object, &got);
+	// the vertical scroll bar, 15 points wide, is inside the view rectangle
+	CHECK(got.top == 0 && got.left == 0 && got.bottom == 250 && got.right == 135 && TXNGetLineCount(object, &lines) == noErr);
+	TXNSetRectBounds(object, NULL, &narrow, true);
+	CHECK(TXNGetLineCount(object, &narrowLines) == noErr && narrowLines > lines);
+	TXNResizeFrame(object, 150, 250, 0); // (the size it has: only the destination rectangle changes)
+	CHECK(TXNGetLineCount(object, &narrowLines) == noErr && narrowLines == lines);
+	TXNSetRectBounds(object, NULL, &none, false);
+	TXNSetViewRect(object, &original);
 }
 
 static void test_attributes(TXNObject object)

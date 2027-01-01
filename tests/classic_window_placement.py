@@ -15,6 +15,8 @@
 #     past it is a toplevel of its own, related to it;
 #   - each other window is at its exact place relative to that first window: its title strip (drawn by the client)
 #     is in the screenshot where the program's rectangle puts it;
+#   - a window shown later than the one that reaches past the first window, and lying inside both, is in front of it (attached
+#     to it); one made behind it is behind it (attached to the first window and covered);
 #   - when the first window is closed the next one is the toplevel and the rest follow it at the same relative places.
 import os
 import subprocess
@@ -41,6 +43,15 @@ def strip_is_there(image, anchor, anchor_rect, window_rect, label):
     cwp.check(box[0] > 180 and box[1] < 110, label + ": the close box is at the left of the strip", "pixel %s" % (box,))
 
 
+def strip_is_covered(image, front, front_rect, window_rect, label):
+    """Where the title strip of a window behind another one would be, the window in front is seen."""
+    x = front["x"] + window_rect[0] - front_rect[0]
+    y = front["y"] + window_rect[1] - front_rect[1]
+    middle = cwp.pixel(image, x + 23, y - 11)
+    cwp.check(not all(abs(c - 219) <= 6 for c in middle), label + ": the window in front covers its title strip",
+              "pixel %s at %s,%s" % (middle, x + 23, y - 11))
+
+
 def main():
     mode, program = sys.argv[1], sys.argv[2]
     work = tempfile.mkdtemp(prefix="classic-placement-", dir=os.environ.get("TMPDIR"))
@@ -58,7 +69,8 @@ def main():
             return cwp.finish(session, guest)
         line = [l for l in cwp.read(log).splitlines() if l.startswith("WINDOWS_READY")][-1]
         values = dict(item.split("=") for item in line.split()[1:])
-        a, b, c = rect(values["a"]), rect(values["b"]), rect(values["c"])
+        a, b, c, d = rect(values["a"]), rect(values["b"]), rect(values["c"]), rect(values["d"])
+        e, f = rect(values["e"]), rect(values["f"])
         time.sleep(1)
         windows = session.windows()
         print("windows:", cwp.json.dumps(cwp.brief(windows)))
@@ -72,7 +84,15 @@ def main():
             image = cwp.ppm_pixels(session.socket)
             strip_is_there(image, anchor, a, b, "the second window")
             strip_is_there(image, anchor, a, c, "the third window")
+            front = cwp.by_caption(windows, "ClassD")
+            if front is not None:
+                strip_is_there(image, front, d, e, "the window shown after the one past the first window")
+                strip_is_covered(image, front, d, f, "the window made behind the one past the first window")
         cwp.screenshot(mode, session, "classic-before")
+
+        if not cwp.wait_for(log, "FRONT_CLOSED", 60):
+            cwp.check(False, "the program closes the windows in front")
+            return cwp.finish(session, guest)
 
         if not cwp.wait_for(log, "ANCHOR_CLOSED", 60):
             cwp.check(False, "the program closes its first window")

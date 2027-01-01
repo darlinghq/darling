@@ -43,6 +43,8 @@ typedef NS_ENUM(NSInteger, CLAccuracyAuthorization) {
 
 @protocol CLLocationManagerDelegate;
 
+NS_ASSUME_NONNULL_BEGIN
+
 @interface CLLocationManager : NSObject
 {
 @private
@@ -55,10 +57,10 @@ typedef NS_ENUM(NSInteger, CLAccuracyAuthorization) {
 }
 
 // Not retained, like other Cocoa delegates.
-@property (nonatomic, assign) id<CLLocationManagerDelegate> delegate;
+@property (nonatomic, assign, nullable) id<CLLocationManagerDelegate> delegate;
 @property (nonatomic, assign) CLLocationDistance distanceFilter;
 @property (nonatomic, assign) CLLocationAccuracy desiredAccuracy;
-@property (readonly, nonatomic, copy) CLLocation *location;
+@property (readonly, nonatomic, copy, nullable) CLLocation *location;
 
 @property (nonatomic, readonly) CLAuthorizationStatus authorizationStatus;
 @property (nonatomic, readonly) CLAccuracyAuthorization accuracyAuthorization;
@@ -66,6 +68,7 @@ typedef NS_ENUM(NSInteger, CLAccuracyAuthorization) {
 
 + (CLAuthorizationStatus)authorizationStatus;
 + (BOOL)locationServicesEnabled;
++ (BOOL)significantLocationChangeMonitoringAvailable;
 
 - (void)requestWhenInUseAuthorization;
 - (void)requestAlwaysAuthorization;
@@ -74,9 +77,15 @@ typedef NS_ENUM(NSInteger, CLAccuracyAuthorization) {
 - (void)stopUpdatingLocation;
 - (void)requestLocation;
 
+- (void)startMonitoringSignificantLocationChanges;
+- (void)stopMonitoringSignificantLocationChanges;
+
 @end
 
 // As in Apple's SDK, the delegate protocol has its own header.
+
+NS_ASSUME_NONNULL_END
+
 #import <CoreLocation/CLLocationManagerDelegate.h>
 
 #endif

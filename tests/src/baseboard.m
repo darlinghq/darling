@@ -1,9 +1,10 @@
 // Copyright (C) 2026 Darling Developers
 //
-// Guest test: BSAuditToken (real class: secure coding, equality, copy) and the BSObjCProtocol stub,
-// which forwards unimplemented selectors safely via DarlingStubForwardInvocation.
+// Guest test: BSAuditToken (secure coding, equality, copy), BSObjCProtocol stub forwarding,
+// BSProcessHandle, and BSSetMainThreadPriorityFixedForUI.
 #import <BaseBoard/BaseBoard.h>
 #include <stdio.h>
+#include <unistd.h>
 
 @interface BSObjCProtocol (DarlingStubTest)
 + (id)darlingStubClassProbe;
@@ -53,6 +54,7 @@ static int checkStubClass(Class linkedCls, NSString *name)
 
 // Test-local writer of the archive shape runningboardd produces (class BSAuditToken, key _auditToken).
 @interface NSObject (DarlingStubTest)
++ (id)darlingStubClassProbe;
 - (id)darlingStubInstanceProbe;
 @end
 
@@ -117,12 +119,44 @@ static int checkAuditToken(void)
 	return failures;
 }
 
+static int checkProcessHandle(void)
+{
+	int failures = 0;
+	Class cls = NSClassFromString(@"BSProcessHandle");
+	NSString *expectedBid = [[NSBundle mainBundle] bundleIdentifier];
+	NSString *expectedName = [[NSProcessInfo processInfo] processName];
+	BSProcessHandle *h = [BSProcessHandle processHandle];
+	BOOL bidOk = expectedBid == nil ? h.bundleIdentifier == nil : [h.bundleIdentifier isEqualToString:expectedBid];
+	struct { const char *name; BOOL ok; } checks[] = {
+		{"class lookup matches linked class", cls != Nil && cls == [BSProcessHandle class]},
+		{"superclass is NSObject", [cls superclass] == [NSObject class]},
+		{"does not conform to NSSecureCoding", ![cls conformsToProtocol:@protocol(NSSecureCoding)]},
+		{"does not conform to NSCopying", ![cls conformsToProtocol:@protocol(NSCopying)]},
+		{"respondsToSelector processHandle", [cls respondsToSelector:@selector(processHandle)]},
+		{"+processHandle returns BSProcessHandle", h != nil && [h isKindOfClass:[BSProcessHandle class]]},
+		{"pid matches getpid()", h.pid == getpid()},
+		{"name matches processName", expectedName == nil ? h.name == nil : [h.name isEqualToString:expectedName]},
+		{"bundleIdentifier matches mainBundle", bidOk},
+		{"class unknown selector forwarded to nil", ![cls respondsToSelector:@selector(darlingStubClassProbe)] && [cls performSelector:@selector(darlingStubClassProbe)] == nil},
+		{"instance unknown selector forwarded to nil", h != nil && ![h respondsToSelector:@selector(darlingStubInstanceProbe)] && [h performSelector:@selector(darlingStubInstanceProbe)] == nil},
+	};
+	for (size_t i = 0; i < sizeof(checks) / sizeof(checks[0]); i++) {
+		printf("%s BSProcessHandle %s\n", checks[i].ok ? "PASS" : "FAIL", checks[i].name);
+		failures += !checks[i].ok;
+	}
+	BSSetMainThreadPriorityFixedForUI(NO);
+	BSSetMainThreadPriorityFixedForUI(YES);
+	printf("PASS BSSetMainThreadPriorityFixedForUI callable\n");
+	return failures;
+}
+
 int main(void)
 {
 	@autoreleasepool {
 		int failures = 0;
 		failures += checkAuditToken();
 		failures += checkStubClass([BSObjCProtocol class], @"BSObjCProtocol");
+		failures += checkProcessHandle();
 		printf("%d failure(s)\n", failures);
 		return failures == 0 ? 0 : 1;
 	}

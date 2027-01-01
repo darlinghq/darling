@@ -17,38 +17,68 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#import <ImageIO/ImageIO.h>
 #import <QuickLookThumbnailing/QLThumbnailGenerator.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <dispatch/dispatch.h>
+#import "QLThumbnailImage.h"
+#import "QLThumbnailing-Private.h"
 
-// Placeholder: thumbnail generation is not implemented. Every generate and save method reports an error
-// in QLThumbnailErrorDomain with no representation, so a caller takes its ordinary failure path instead of
-// waiting for a handler that never runs. The case is the documented one for the operation (generationFailed
-// for generate, savingToURLFailed for save), and NSUnderlyingErrorKey holds NSFeatureUnsupportedError in
-// NSCocoaErrorDomain so the real reason stays visible. cancelRequest: has nothing to cancel.
+// Thumbnails of the files that QLThumbnailImageCreate can draw, made on a global queue. There is no cache, so there is
+// never a low-quality thumbnail ahead of the real one.
 //
-// GUESS: the documentation does not say on which queue handlers run; a global queue is used.
-// GUESS: generateRepresentationsForRequest:updateHandler: reports its error with the highest-quality type in
-// the request's representationTypes (Thumbnail, then LowQualityThumbnail, then Icon), or Thumbnail when the set
-// is empty; the documentation names no type for an error.
+// Not done yet: icons. A request for one ends with an error, which has NSFeatureUnsupportedError as its reason.
+//
+// Every QUIRK here is Tier 2 (black-box), macOS 26.7.3, tests/src/quicklook_thumbnails.m.
 
-static NSError *QLThumbnailingUnsupportedError(QLThumbnailError code)
+typedef QLThumbnailGenerationRequestRepresentationTypes Types;
+static const Types thumbnailTypes =
+    QLThumbnailGenerationRequestRepresentationTypeLowQualityThumbnail | QLThumbnailGenerationRequestRepresentationTypeThumbnail;
+
+static NSError *errorWithCode(QLThumbnailError code)
 {
-    NSError *reason = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFeatureUnsupportedError userInfo:nil];
-    return [NSError errorWithDomain:QLThumbnailErrorDomain code:code userInfo:@{NSUnderlyingErrorKey: reason}];
+    return [NSError errorWithDomain:QLThumbnailErrorDomain code:code userInfo:nil];
 }
 
-static QLThumbnailRepresentationType QLThumbnailingErrorType(QLThumbnailGenerationRequestRepresentationTypes types)
+static NSError *iconError(void)
 {
-    if (types & QLThumbnailGenerationRequestRepresentationTypeThumbnail) {
-        return QLThumbnailRepresentationTypeThumbnail;
+    NSError *reason = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFeatureUnsupportedError userInfo:nil];
+    return [NSError errorWithDomain:QLThumbnailErrorDomain code:QLThumbnailErrorGenerationFailed userInfo:@{NSUnderlyingErrorKey: reason}];
+}
+
+// The request is a copy, because its owner can change it in the meantime; only the original can be cancelled.
+static QLThumbnailRepresentation *thumbnail(QLThumbnailGenerationRequest *request, QLThumbnailGenerationRequest *original, NSError **error)
+{
+    NSURL *url = [request _darlingFileURL];
+    CGRect contentRect = CGRectZero;
+    *error = nil;
+    if ([original _darlingWasCancelledSinceStart:request]) {
+        *error = errorWithCode(QLThumbnailErrorRequestCancelled);
+        return nil;
     }
-    if (types & QLThumbnailGenerationRequestRepresentationTypeLowQualityThumbnail) {
-        return QLThumbnailRepresentationTypeLowQualityThumbnail;
+    // QUIRK: a missing file is an error of Cocoa's.
+    if ([url isFileURL] && ![[NSFileManager defaultManager] fileExistsAtPath:[url path]]) {
+        *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileNoSuchFileError userInfo:@{NSURLErrorKey: url}];
+        return nil;
     }
-    if (types & QLThumbnailGenerationRequestRepresentationTypeIcon) {
-        return QLThumbnailRepresentationTypeIcon;
+    CGImageRef image = _DarlingQLThumbnailCreate(url, request.contentType, request.size, request.scale, request.iconMode, &contentRect);
+    if (!image) {
+        *error = errorWithCode(QLThumbnailErrorGenerationFailed);
+        return nil;
     }
-    return QLThumbnailRepresentationTypeThumbnail;
+    if ([original _darlingWasCancelledSinceStart:request]) {
+        CGImageRelease(image);
+        *error = errorWithCode(QLThumbnailErrorRequestCancelled);
+        return nil;
+    }
+    QLThumbnailRepresentation *result = [[[QLThumbnailRepresentation alloc] _darlingInitWithImage:image scale:request.scale contentRect:contentRect] autorelease];
+    CGImageRelease(image);
+    return result;
+}
+
+static void later(dispatch_block_t block)
+{
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{ @autoreleasepool { block(); } });
 }
 
 @implementation QLThumbnailGenerator
@@ -66,25 +96,44 @@ static QLThumbnailRepresentationType QLThumbnailingErrorType(QLThumbnailGenerati
 - (void)generateBestRepresentationForRequest:(QLThumbnailGenerationRequest *)request
                            completionHandler:(void (^)(QLThumbnailRepresentation *thumbnail, NSError *error))completionHandler
 {
-    if (!completionHandler) {
+    if (!completionHandler)
         return;
-    }
-    NSError *error = QLThumbnailingUnsupportedError(QLThumbnailErrorGenerationFailed);
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        completionHandler(nil, error);
+    QLThumbnailGenerationRequest *copy = [request _darlingStart];
+    later(^{
+        Types types = copy.representationTypes;
+        NSError *error = nil;
+        QLThumbnailRepresentation *best = nil;
+        // QUIRK: without any type there is neither a thumbnail nor an error.
+        if (types & thumbnailTypes)
+            best = thumbnail(copy, request, &error);
+        else if (types != 0)
+            error = iconError();
+        completionHandler(best, error);
     });
 }
 
 - (void)generateRepresentationsForRequest:(QLThumbnailGenerationRequest *)request
                             updateHandler:(void (^)(QLThumbnailRepresentation *thumbnail, QLThumbnailRepresentationType type, NSError *error))updateHandler
 {
-    if (!updateHandler) {
+    if (!updateHandler)
         return;
-    }
-    NSError *error = QLThumbnailingUnsupportedError(QLThumbnailErrorGenerationFailed);
-    QLThumbnailRepresentationType type = QLThumbnailingErrorType(request.representationTypes);
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        updateHandler(nil, type, error);
+    QLThumbnailGenerationRequest *copy = [request _darlingStart];
+    later(^{
+        // QUIRK: one call for each type, from the icon to the thumbnail; none without any type.
+        Types types = copy.representationTypes;
+        if (types & QLThumbnailGenerationRequestRepresentationTypeIcon)
+            updateHandler(nil, QLThumbnailRepresentationTypeIcon, iconError());
+        if (!(types & thumbnailTypes))
+            return;
+        NSError *error = nil;
+        QLThumbnailRepresentation *best = thumbnail(copy, request, &error);
+        // QUIRK: a missing low-quality thumbnail matters only if the other one failed, and not for a missing file.
+        if ([error.domain isEqualToString:QLThumbnailErrorDomain] && (types & QLThumbnailGenerationRequestRepresentationTypeLowQualityThumbnail))
+            updateHandler(nil, QLThumbnailRepresentationTypeLowQualityThumbnail, errorWithCode(QLThumbnailErrorNoCachedThumbnail));
+        if (best || (types & QLThumbnailGenerationRequestRepresentationTypeThumbnail))
+            updateHandler(best, QLThumbnailRepresentationTypeThumbnail, error);
+        else if (![error.domain isEqualToString:QLThumbnailErrorDomain])
+            updateHandler(nil, QLThumbnailRepresentationTypeLowQualityThumbnail, error);
     });
 }
 
@@ -93,13 +142,7 @@ static QLThumbnailRepresentationType QLThumbnailingErrorType(QLThumbnailGenerati
                          withContentType:(NSString *)contentType
                        completionHandler:(void (^)(NSError *error))completionHandler
 {
-    if (!completionHandler) {
-        return;
-    }
-    NSError *error = QLThumbnailingUnsupportedError(QLThumbnailErrorSavingToURLFailed);
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        completionHandler(error);
-    });
+    [self saveBestRepresentationForRequest:request toFileAtURL:fileURL asContentType:[UTType typeWithIdentifier:contentType] completionHandler:completionHandler];
 }
 
 - (void)saveBestRepresentationForRequest:(QLThumbnailGenerationRequest *)request
@@ -107,17 +150,38 @@ static QLThumbnailRepresentationType QLThumbnailingErrorType(QLThumbnailGenerati
                            asContentType:(UTType *)contentType
                        completionHandler:(void (^)(NSError *error))completionHandler
 {
-    if (!completionHandler) {
-        return;
-    }
-    NSError *error = QLThumbnailingUnsupportedError(QLThumbnailErrorSavingToURLFailed);
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        completionHandler(error);
+    // QUIRK: a type that is no image is a mistake of the caller, not an error.
+    if (![contentType conformsToType:UTTypeImage])
+        [NSException raise:NSInvalidArgumentException format:@"A thumbnail cannot be saved as %@.", contentType.identifier];
+    QLThumbnailGenerationRequest *copy = [request _darlingStart];
+    later(^{
+        NSError *error = nil;
+        QLThumbnailRepresentation *best = nil;
+        if (copy.representationTypes & thumbnailTypes)
+            best = thumbnail(copy, request, &error);
+        else
+            error = iconError();
+        if (best) {
+            NSMutableData *data = [NSMutableData data];
+            CGImageDestinationRef destination = CGImageDestinationCreateWithData((CFMutableDataRef)data, (CFStringRef)contentType.identifier, 1, NULL);
+            if (destination)
+                CGImageDestinationAddImage(destination, best.CGImage, NULL);
+            if (!destination || !CGImageDestinationFinalize(destination))
+                error = errorWithCode(QLThumbnailErrorSavingToURLFailed);
+            else if (![data writeToURL:fileURL options:NSDataWritingAtomic error:&error])
+                error = error.userInfo[NSUnderlyingErrorKey] ?: error; // QUIRK: the error is that of the system.
+            if (destination)
+                CFRelease(destination);
+        }
+        if (completionHandler)
+            completionHandler(error);
     });
 }
 
+// GUESS: a cancel counts until the picture is drawn; the drawing itself is not interrupted.
 - (void)cancelRequest:(QLThumbnailGenerationRequest *)request
 {
+    [request _darlingCancel];
 }
 
 @end

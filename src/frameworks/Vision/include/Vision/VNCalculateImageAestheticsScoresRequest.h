@@ -22,7 +22,8 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-// VNCalculateImageAestheticsScoresRequestRevision1 is not declared: this class reports no revision.
+// VNCalculateImageAestheticsScoresRequestRevision1 is not declared yet. The class
+// reports revision 1, which it inherits from VNImageBasedRequest.
 @interface VNCalculateImageAestheticsScoresRequest : VNImageBasedRequest
 
 // Atomic: macOS SDK, Vision/VNCalculateImageAestheticsScoresRequest.h.

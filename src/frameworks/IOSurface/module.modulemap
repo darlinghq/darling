@@ -1,0 +1,11 @@
+framework module IOSurface [system] {
+  umbrella header "IOSurface.h"
+  export *
+  module * { export * }
+
+  module ObjC {
+    requires objc
+    header "IOSurfaceObjC.h"
+    export *
+  }
+}

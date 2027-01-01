@@ -1,4 +1,4 @@
-// CFLAGS: -framework CoreSpotlight -framework Foundation
+// CFLAGS: -DDARLING=1 -framework CoreSpotlight -framework Foundation
 // Copyright (C) 2026 Darling developers
 //
 // CoreSpotlight.framework CSSuggestion: copying and secure coding (MRC).
@@ -18,6 +18,12 @@ static int g_failures = 0;
     } \
 } while (0)
 
+#ifdef DARLING
+// Not in the public API; Mail sends it.
+@interface CSSuggestion (Private)
++ (instancetype)emptySuggestion;
+@end
+
 // A suggestion as an archive holds it; there is no public way to build one.
 static CSSuggestion *decodeSuggestion(NSString *text, NSInteger kind)
 {
@@ -29,6 +35,7 @@ static CSSuggestion *decodeSuggestion(NSString *text, NSInteger kind)
     NSKeyedUnarchiver *unarchiver = [[[NSKeyedUnarchiver alloc] initForReadingFromData:data error:NULL] autorelease];
     return [[[CSSuggestion alloc] initWithCoder:unarchiver] autorelease];
 }
+#endif
 
 int main(void)
 {
@@ -36,12 +43,20 @@ int main(void)
         CSSuggestion *suggestion = [[[CSSuggestion alloc] init] autorelease];
         CHECK(suggestion.localizedAttributedSuggestion != nil);
         CHECK(suggestion.suggestionKind == CSSuggestionKindNone);
+#ifdef DARLING
+        CSSuggestion *none = [CSSuggestion emptySuggestion];
+        CHECK([none isKindOfClass:[CSSuggestion class]] && none.suggestionKind == CSSuggestionKindNone);
+        CHECK(none.localizedAttributedSuggestion != nil && none.localizedAttributedSuggestion.length == 0);
+        // macOS does not answer NSOrderedSame here.
         CHECK([suggestion compare:suggestion] == NSOrderedSame);
+#endif
         CHECK([suggestion compareByRank:suggestion] == NSOrderedSame);
         CHECK([[[suggestion copy] autorelease] suggestionKind] == suggestion.suggestionKind);
 
         NSData *data = [NSKeyedArchiver archivedDataWithRootObject:suggestion requiringSecureCoding:YES error:NULL];
         CHECK(data != nil);
+#ifdef DARLING
+        // The rest rests on Darling's ordering and archive keys.
         CSSuggestion *decoded = [NSKeyedUnarchiver unarchivedObjectOfClass:[CSSuggestion class] fromData:data error:NULL];
         CHECK(decoded != nil && [decoded compare:suggestion] == NSOrderedSame);
 
@@ -61,6 +76,7 @@ int main(void)
         NSData *nothing = [[archiver.encodedData retain] autorelease];
         NSKeyedUnarchiver *empty = [[[NSKeyedUnarchiver alloc] initForReadingFromData:nothing error:NULL] autorelease];
         CHECK([[[CSSuggestion alloc] initWithCoder:empty] autorelease] == nil);
+#endif
     }
     if (g_failures > 0) {
         printf("%d failure(s)\n", g_failures);

@@ -8,6 +8,7 @@
 // accessors interpret the key forms and key data, including absolute ordinals, ranges and relative positions.
 // AEResolve performs the tests of formTest and formWhose itself unless the application passes kAEIDoWhose.
 
+#include <CarbonCore/MixedModeCallable.h>
 #include <AE/AE.h>
 #include <pthread.h>
 #include <stdlib.h>
@@ -193,7 +194,7 @@ OSErr AECallObjectAccessor(DescType desiredClass, const AEDesc* containerToken, 
 		AEAccessorEntry entry;
 		if (!matchAccessor(desiredClass, containerToken->descriptorType, system, &entry))
 			continue;
-		err = entry.accessor(desiredClass, containerToken, containerClass, keyForm, keyData, token, entry.refcon);
+		err = _MixedModeCallableProc(entry.accessor)(desiredClass, containerToken, containerClass, keyForm, keyData, token, entry.refcon);
 		if (err != errAEEventNotHandled)
 			break;
 	}
@@ -230,7 +231,7 @@ OSErr AEDisposeToken(AEDesc* theToken)
 
 	OSLDisposeTokenUPP dispose = callbacks().disposeToken;
 	if (dispose != NULL) {
-		OSErr err = dispose(theToken);
+		OSErr err = _MixedModeCallableProc(dispose)(theToken);
 		if (err != errAEEventNotHandled)
 			return err;
 	}
@@ -389,7 +390,7 @@ static void reportFailure(const AEDesc* specifier)
 {
 	OSLGetErrDescUPP getErrDesc = callbacks().getErrDesc;
 	AEDesc* target = NULL;
-	if (getErrDesc != NULL && getErrDesc(&target) == noErr && target != NULL && target->descriptorType == typeNull)
+	if (getErrDesc != NULL && _MixedModeCallableProc(getErrDesc)(&target) == noErr && target != NULL && target->descriptorType == typeNull)
 		AEDuplicateDesc(specifier, target);
 }
 
@@ -462,7 +463,7 @@ static OSErr evaluateComparison(const AEDesc* comparison, short flags, Boolean* 
 	err = resolveOperand(comparison, keyAEObject2, flags, &second);
 	if (err == noErr) {
 		*result = false;
-		err = compare(oper, &first.token, &second.token, result);
+		err = _MixedModeCallableProc(compare)(oper, &first.token, &second.token, result);
 		releaseOperand(comparison, keyAEObject2, &second);
 	}
 	releaseOperand(comparison, keyAEObject1, &first);
@@ -576,7 +577,7 @@ static OSErr filterElements(const AEResolved* container, DescType desiredClass, 
 		return errAEHandlerNotFound;
 
 	long count = 0;
-	OSErr err = procs.count(desiredClass, container->objectClass, &container->token, &count);
+	OSErr err = _MixedModeCallableProc(procs.count)(desiredClass, container->objectClass, &container->token, &count);
 	if (err != noErr)
 		return err;
 	if (count < 0)
@@ -585,7 +586,7 @@ static OSErr filterElements(const AEResolved* container, DescType desiredClass, 
 	AEDesc matches;
 	AEInitializeDesc(&matches);
 	if (marking)
-		err = procs.getMarkToken(&container->token, container->objectClass, &matches);
+		err = _MixedModeCallableProc(procs.getMarkToken)(&container->token, container->objectClass, &matches);
 	else
 		err = AECreateList(NULL, 0, false, &matches);
 	if (err != noErr)
@@ -615,7 +616,7 @@ static OSErr filterElements(const AEResolved* container, DescType desiredClass, 
 		if (err == noErr && passed) {
 			matched++;
 			if (marking) {
-				err = procs.mark(&element, &matches, matched);
+				err = _MixedModeCallableProc(procs.mark)(&element, &matches, matched);
 			} else {
 				// The list takes over the element
 				err = AEPutDesc(&matches, 0, &element);
@@ -632,7 +633,7 @@ static OSErr filterElements(const AEResolved* container, DescType desiredClass, 
 		long position = 0;
 		err = positionForIndex(index, matched, &position);
 		if (err == noErr && marking) {
-			err = procs.adjustMarks(position, position, &matches);
+			err = _MixedModeCallableProc(procs.adjustMarks)(position, position, &matches);
 		} else if (err == noErr) {
 			AEDesc chosen;
 			AEKeyword keyword;
@@ -823,42 +824,42 @@ OSL_UPP(GetErrDesc)
 OSErr InvokeOSLAccessorUPP(DescType desiredClass, const AEDesc* container, DescType containerClass, DescType form,
 	const AEDesc* selectionData, AEDesc* value, SRefCon accessorRefcon, OSLAccessorUPP userUPP)
 {
-	return userUPP(desiredClass, container, containerClass, form, selectionData, value, accessorRefcon);
+	return _MixedModeCallableProc(userUPP)(desiredClass, container, containerClass, form, selectionData, value, accessorRefcon);
 }
 
 OSErr InvokeOSLCompareUPP(DescType oper, const AEDesc* obj1, const AEDesc* obj2, Boolean* result, OSLCompareUPP userUPP)
 {
-	return userUPP(oper, obj1, obj2, result);
+	return _MixedModeCallableProc(userUPP)(oper, obj1, obj2, result);
 }
 
 OSErr InvokeOSLCountUPP(DescType desiredType, DescType containerClass, const AEDesc* container, long* result,
 	OSLCountUPP userUPP)
 {
-	return userUPP(desiredType, containerClass, container, result);
+	return _MixedModeCallableProc(userUPP)(desiredType, containerClass, container, result);
 }
 
 OSErr InvokeOSLDisposeTokenUPP(AEDesc* unneededToken, OSLDisposeTokenUPP userUPP)
 {
-	return userUPP(unneededToken);
+	return _MixedModeCallableProc(userUPP)(unneededToken);
 }
 
 OSErr InvokeOSLGetMarkTokenUPP(const AEDesc* dContainerToken, DescType containerClass, AEDesc* result,
 	OSLGetMarkTokenUPP userUPP)
 {
-	return userUPP(dContainerToken, containerClass, result);
+	return _MixedModeCallableProc(userUPP)(dContainerToken, containerClass, result);
 }
 
 OSErr InvokeOSLMarkUPP(const AEDesc* dToken, const AEDesc* markToken, long index, OSLMarkUPP userUPP)
 {
-	return userUPP(dToken, markToken, index);
+	return _MixedModeCallableProc(userUPP)(dToken, markToken, index);
 }
 
 OSErr InvokeOSLAdjustMarksUPP(long newStart, long newStop, const AEDesc* markToken, OSLAdjustMarksUPP userUPP)
 {
-	return userUPP(newStart, newStop, markToken);
+	return _MixedModeCallableProc(userUPP)(newStart, newStop, markToken);
 }
 
 OSErr InvokeOSLGetErrDescUPP(AEDesc** appDescPtr, OSLGetErrDescUPP userUPP)
 {
-	return userUPP(appDescPtr);
+	return _MixedModeCallableProc(userUPP)(appDescPtr);
 }

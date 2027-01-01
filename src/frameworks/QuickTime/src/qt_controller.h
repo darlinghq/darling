@@ -34,6 +34,8 @@ enum {
 /* The state behind an opaque MovieController handle. Rectangles are in the
  * local coordinates of the port. */
 struct qt_controller {
+    /* The component instance that is the program's MovieController. */
+    MovieController instance;
     Movie movie;
     CGrafPtr port;
     Rect movie_area;
@@ -45,7 +47,15 @@ struct qt_controller {
     Boolean looping;
     Boolean palindrome;
     Boolean play_selection;
+    Boolean use_badge;
+    Boolean play_every_frame;
+    TimeRecord selection_begin;
+    TimeRecord selection_duration;
     SInt32 flags;
+    /* The flags the movie was placed with, and its own size (empty without
+     * video). */
+    SInt32 placement;
+    short movie_width, movie_height;
     /* What the last drawing showed. */
     TimeValue drawn_time;
     Boolean drawn_playing;

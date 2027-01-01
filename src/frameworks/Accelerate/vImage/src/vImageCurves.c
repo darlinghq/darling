@@ -42,6 +42,7 @@
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
+#include "vImageInternal.h"
 
 #pragma STDC FP_CONTRACT OFF
 
@@ -108,9 +109,9 @@ static void apply(const Op *op, const vImage_Buffer *src, const vImage_Buffer *d
             memcpy(block, s + x * SIZE[op->in], n * SIZE[op->in]);
             for (size_t i = 0; i < n; i++) {
                 uint32_t in = 0;
-                memcpy(&in, block + i * SIZE[op->in], SIZE[op->in]);
+                memcpy(VI_LOW_BYTES(in, SIZE[op->in]), block + i * SIZE[op->in], SIZE[op->in]);
                 uint32_t out = lut ? table[in] : op->eval(op, in, x + i >= dest->width - dest->width % 16);
-                memcpy(d + (x + i) * SIZE[op->out], &out, SIZE[op->out]);
+                memcpy(d + (x + i) * SIZE[op->out], VI_LOW_BYTES(out, SIZE[op->out]), SIZE[op->out]);
             }
         }
     }

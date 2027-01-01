@@ -22,7 +22,8 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-// VNGenerateForegroundInstanceMaskRequestRevision1 is not declared: this class reports no revision.
+// VNGenerateForegroundInstanceMaskRequestRevision1 is not declared yet. The class
+// reports revision 1, which it inherits from VNImageBasedRequest.
 API_AVAILABLE(macos(14.0))
 @interface VNGenerateForegroundInstanceMaskRequest : VNImageBasedRequest
 

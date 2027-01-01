@@ -24,6 +24,7 @@
 #import <Foundation/Foundation.h>
 
 #import <AVFAudio/AVAudio3DMixing.h>
+#import <AVFAudio/AVAudioApplication.h>
 #import <AVFAudio/AVAudioMixing.h>
 #import <AVFAudio/AVAudioStereoMixing.h>
 #import <AVFAudio/AVAudioTypes.h>
@@ -82,6 +83,7 @@
 #import <AVFAudio/AVAudioPlayerNode.h>
 #import <AVFAudio/AVAudioUnit.h>
 #import <AVFAudio/AVAudioEngine.h>
+#import <AVFAudio/AVAudioSinkNode.h>
 #import <AVFAudio/AVAudioSourceNode.h>
 #import <AVFAudio/AVAudioChannelLayout.h>
 #import <AVFAudio/AVAudioRoutingArbiter.h>

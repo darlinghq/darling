@@ -56,4 +56,18 @@ reexport(vecLib Quadrature ${CMAKE_CURRENT_BINARY_DIR}/Quadrature/libQuadrature.
 reexport(vecLib BNNS ${CMAKE_CURRENT_BINARY_DIR}/BNNS/libBNNS.dylib)
 reexport(vecLib Sparse ${CMAKE_CURRENT_BINARY_DIR}/Sparse/libSparse.dylib)
 
+# The ppc slice (opt-in, see cmake/darling_ppc.cmake)
+if (DARLING_PPC)
+	darling_ppc_library(vecLib
+		SOURCES empty.c
+		OUTPUT_NAME vecLib
+		INSTALL_NAME /System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/vecLib
+		COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION}
+		CURRENT_VERSION ${DYLIB_CURRENT_VERSION}
+		LIBRARIES system
+		# LinearAlgebra (Mac OS X 10.10, Objective-C and dispatch objects) never existed on PowerPC Macs
+		REEXPORT vMisc vDSP BLAS LAPACK SparseBLAS Quadrature BNNS Sparse)
+	darling_ppc_merge(vecLib vecLib)
+endif ()
+
 InstallSymlink(Accelerate.framework/Versions/A/Frameworks/vecLib.framework ${CMAKE_INSTALL_PREFIX}/libexec/darling/System/Library/Frameworks/vecLib.framework)

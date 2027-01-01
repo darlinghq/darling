@@ -102,6 +102,9 @@ int main(void)
 	CHECK("MaxBlock is the room of the partition", D0(t) == (int32_t)PARTITION);
 	t = trap(0xA461, 0, 0);
 	CHECK("MaxBlockSys is the system heap's figure", D0(t) == CLASSIC_SYSHEAP_FREE);
+	CHECK("the 24-bit zone records say how many master pointers MoreMasters adds",
+		classic_get16(gm(app) + CLASSIC_ZONE_MOREMAST) == CLASSIC_ZONE_MASTERS
+		&& classic_get16(gm(sys) + CLASSIC_ZONE_MOREMAST) == CLASSIC_ZONE_MASTERS);
 	t = trap(0xA122, 0x1000, 0);
 	h = A0(t);
 	classic_put32(gm(h), 0x50000);  // the mock's handle has no block address: give it one, as Carbon's handles have

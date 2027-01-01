@@ -4,7 +4,8 @@
 // one of the entire main screen (Inside Macintosh: Imaging With QuickDraw, "The BitMap Record"), so once SetDepth has given the main
 // device its pixel map it holds that pixel map's base address, row size and bounds, whatever the depth is. A BitMap has no depth of its
 // own: CopyBits into the BitMap that is the screen's writes the pixels of the screen, in the screen's depth and with its color table,
-// not the 1-bit pixels that the fields of a BitMap alone would mean.
+// not the 1-bit pixels that the fields of a BitMap alone would mean. The coordinates are those of the BitMap's own bounds, also when they
+// are moved as in the portBits of a window.
 // i386 and ppc only; linked against an SDK before 10.6, where the main device has pixels in memory (see qd_screen_1bit.c):
 //   guest-cc.sh -a i386 -t 10.9 -o t qd_screen_bits_deep.c -framework ApplicationServices -framework CoreServices -Wl,-sdk_version,10.5
 // Needs a window system.
@@ -77,6 +78,16 @@ int main(void)
 		expect("the red square is the index of red in the screen's table", base[104 * rowBytes + 104] == redIndex);
 		expect("the rest of the world is the index of white", base[124 * rowBytes + 124] == whiteIndex);
 		expect("pixels outside the target are as they were", base[99 * rowBytes + 99] != redIndex || redIndex == base[0]);
+
+		// a BitMap of the screen's memory whose bounds are moved, as the portBits of a window's GrafPort is (the screen's rectangle
+		// offset by the window's place): CopyBits works in its coordinates, so its point (0, 0) is the screen's (48, 74)
+		BitMap moved = bits;
+		OffsetRect(&moved.bounds, -48, -74);
+		Rect local = {0, 0, 32, 32};
+		CopyBits(GetPortBitMapForCopyBits(world), &moved, &source, &local, srcCopy, NULL);
+		expect("CopyBits into the moved BitMap has no error", QDError() == noErr);
+		expect("the red square is at the place of the moved bounds", base[78 * rowBytes + 52] == redIndex);
+		expect("the rest of that copy is white", base[94 * rowBytes + 68] == whiteIndex);
 		DisposeGWorld(world);
 	}
 

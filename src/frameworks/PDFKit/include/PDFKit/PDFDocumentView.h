@@ -17,8 +17,15 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <AppKit/NSView.h>
 
-@interface PDFDocumentView : NSObject
+@class PDFView;
+
+// The view inside a PDFView that shows the page. See -[PDFView documentView].
+@interface PDFDocumentView : NSView
+{
+@private
+    PDFView *_pdfView; // not retained: it retains this view
+}
 
 @end

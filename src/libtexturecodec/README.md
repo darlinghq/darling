@@ -3,7 +3,7 @@
 Plain C99, no dependencies beyond libc. Working names `libtexturecodec`, prefix `dtc_`;
 the maintainers may rename them. This directory is the codec layer below ImageIO:
 `CMakeLists.txt` builds it as the static library `darling_texturecodec`, which ImageIO
-links (`src/frameworks/ImageIO/src/ImageIOASTC.m`) and which exports no symbol.
+(`src/frameworks/ImageIO/src/ImageIOASTC.m`) and libate (`src/libate`) link and which exports no symbol.
 
 ## What it does
 
@@ -25,6 +25,9 @@ See `include/texturecodec/texturecodec.h`. The main entry point is
     dtc_status dtc_astc_decode(const uint8_t *data, size_t len, uint32_t block_w,
                                uint32_t block_h, uint32_t width, uint32_t height,
                                int srgb, uint8_t *rgba_out);
+
+`dtc_astc_decode_block16` decodes one block to the UNORM16 results, for callers with 16-bit or
+floating point output (`src/libate`, which also links this library).
 
 `data` is the block payload without the `.astc` header (`dtc_astc_file_parse_2d` gives
 the dimensions, the payload starts at `DTC_ASTC_FILE_HEADER_SIZE`). `rgba_out` must hold

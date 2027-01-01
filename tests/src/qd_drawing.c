@@ -106,7 +106,7 @@ int main(void)
 	GWorldPtr w = src;
 	Rect big; SetRect(&big, 0, 0, 4, 4);
 	GWorldFlags f = UpdateGWorld(&w, 32, &big, NULL, NULL, 1L << 28);
-	CHECK(f == 1 && w != NULL);
+	CHECK(f == 0x10190000 && w != NULL);   // clipPix, reallocPix, newRowBytes, mapPix (qd_update_gworld_flags.c)
 	SetPort(w); CHECK(same(0, 0, red));
 	CGrafPtr cur; GDHandle dev; GetGWorld(&cur, &dev); CHECK(cur == w);
 	SetGWorld(g, NULL); GetGWorld(&cur, &dev); CHECK(cur == g);

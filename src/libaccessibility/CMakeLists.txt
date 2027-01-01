@@ -7,6 +7,7 @@ set(DYLIB_CURRENT_VERSION "1.0.0")
 add_darling_library(libAccessibility SHARED
 	src/Accessibility.m
 	src/AccessibilityNotifications.c
+	src/AccessibilitySettings.m
 	src/AccessibilitySupportOverrides.m
 	src/AXDefaultsObserverPostDarwinNotificationAction.m
 	src/AXDefaultsObserverExecuteBlockNotificationAction.m

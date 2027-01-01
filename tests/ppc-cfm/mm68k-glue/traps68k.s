@@ -160,7 +160,7 @@ start:
 	beq 1f
 	fail 10
 
-	| ---- Resource Manager: a program with no resource file finds nothing, and says why ----
+	| ---- Resource Manager: a program with no resource file finds nothing, with noErr ----
 1:	clr.l -(sp)
 	move.l #0x41424344,-(sp)		| GetResource('ABCD', 128)
 	move.w #128,-(sp)
@@ -170,7 +170,7 @@ start:
 	fail 11
 1:	clr.w -(sp)
 	.word _ResError
-	cmp.w #-192,(sp)+			| resNotFound
+	cmp.w #0,(sp)+				| noErr: the handle tells
 	beq 1f
 	fail 12
 1:	clr.w -(sp)

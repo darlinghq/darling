@@ -618,7 +618,7 @@ extern void* const SCNTextureOffsetYKey;
 extern void* const SCNViewTransform;
 extern void* const _SCNShadableDidCompileNotificationName;
 extern void* const _SCNShadableIssuesKey;
-extern void* const kC3DGeometryKey;
+extern NSString * const kC3DGeometryKey;
 extern void* const kC3DIOSceneSourceAutoAdjustInvalidZRange;
 extern void* const kC3DIOSceneSourceAutoLimitMemoryForImages;
 extern void* const kC3DIOSceneSourceCheckConsistency;

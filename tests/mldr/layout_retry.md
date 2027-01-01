@@ -18,6 +18,10 @@ It injects `setenv` failure with absent and existing counters and verifies that
 no exec or cleanup follows. It also covers failed exec cleanup, failed
 `readlink`, a free range, mapping errors and a probe at the wrong address.
 
+On x86_64 it also covers the second range, the shared region of a 64-bit process:
+free, occupied, with an exhausted budget, a mapping error, and a process without
+address space randomization, which must not retry.
+
 A child then repeatedly executes the test binary with real `execv` and a
 persistent simulated mapping conflict. The parent requires exactly the eight
 counter values 1 through 8, followed by termination without another exec.

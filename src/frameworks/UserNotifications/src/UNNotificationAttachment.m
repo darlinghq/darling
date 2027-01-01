@@ -28,6 +28,13 @@ NSString *const UNNotificationAttachmentOptionsTypeHintKey = @"typeHint";
 NSString *const UNNotificationAttachmentOptionsThumbnailClippingRectKey = @"thumbnailClippingRect";
 NSString *const UNNotificationAttachmentOptionsThumbnailHiddenKey = @"thumbnailHidden";
 
+// Values printed on macOS 26.7.3. Test: tests/src/usernotifications_error_domain.m
+NSString *const UNNotificationAttachmentOptionsThumbnailTimeKey = @"thumbnailTime";
+NSString *const UNErrorDomain = @"UNErrorDomain";
+
+// Value printed on macOS 26.7.3. Test: tests/src/single_app_constants.m
+NSString *const UNNotificationAttachmentOptionsHiddenFromDefaultExpandedViewKey = @"hidden";
+
 @implementation UNNotificationAttachment
 
 @synthesize identifier = _identifier;
@@ -46,7 +53,7 @@ NSString *const UNNotificationAttachmentOptionsThumbnailHiddenKey = @"thumbnailH
 {
     if (URL == nil) {
         if (error) {
-            *error = [NSError errorWithDomain:@"UNErrorDomain" code:1 userInfo:nil];
+            *error = [NSError errorWithDomain:UNErrorDomain code:1 userInfo:nil];
         }
         return nil;
     }

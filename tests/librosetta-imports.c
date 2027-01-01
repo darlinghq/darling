@@ -5,12 +5,17 @@
 #include <CoreFoundation/CoreFoundation.h>
 #include <dlfcn.h>
 #include <objc/runtime.h>
+#include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
 static const char *const functions[] = {
+    "rosetta_get_expected_version",
     "rosetta_get_runtime_location",
+    "rosetta_get_runtime_version",
     "rosetta_is_process_translated",
+    "rosetta_is_translation_available",
     "aot_address_in_shared_cache",
     "aot_get_shared_cache_fragment_type",
     "aot_get_x86_address",
@@ -35,6 +40,20 @@ int main(void)
     for (size_t i = 0; i < sizeof functions / sizeof *functions; i++) {
         if (functions[i] && !dlsym(library, functions[i])) {
             fprintf(stderr, "FAIL: %s is not exported\n", functions[i]);
+            failures++;
+        }
+    }
+    // There is no translator: not available, and no version of it.
+    bool (*available)(void) = (bool (*)(void)) dlsym(library, "rosetta_is_translation_available");
+    if (available && available()) {
+        fprintf(stderr, "FAIL: a translator is reported\n");
+        failures++;
+    }
+    static const char *const versions[] = { "rosetta_get_expected_version", "rosetta_get_runtime_version" };
+    for (size_t i = 0; i < 2; i++) {
+        uint64_t (*version)(void) = (uint64_t (*)(void)) dlsym(library, versions[i]);
+        if (version && version() != 0) {
+            fprintf(stderr, "FAIL: %s is not 0\n", versions[i]);
             failures++;
         }
     }

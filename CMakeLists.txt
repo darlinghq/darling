@@ -138,6 +138,7 @@ include(dsym)
 include(xcproj)
 include(architecture)
 include(create_symlink)
+include(write_if_different)
 include(darling_open_source_sdk)
 
 set(CLANG_RECOMMENDED_MINIMUM_VERSION 11)
@@ -278,6 +279,7 @@ option(DARLING_SKIP_EMPTY_SLICES
 	"Skip, instead of failing on, the libraries none of whose slices is in DARLING_ARCHS (for a build of some slices only)" OFF)
 option(DEBIAN_PACKAGING "Packaging for Debian" OFF)
 option(ENABLE_TESTS "Install in-prefix unit tests" OFF)
+option(DARLING_BUILD_UIDEBUG "Build and install darling-uidebug, an inspector for AppKit applications" OFF)
 option(REGENERATE_SDK "Regenerate Header Files For Open Source SDK" OFF)
 option(ADHOC_CODESIGN "Ad-hoc sign every Mach-O image Darling builds" ON)
 option(DARLING_PPC "Build a 32-bit PowerPC slice of a whitelist of libraries (needs the GCC toolchain in DARLING_PPC_TOOLCHAIN)" OFF)
@@ -287,6 +289,10 @@ option(DARLING_REEXPORT_SWIFT_OVERLAYS "Re-export the CoreGraphics, AppKit and N
 
 # Host-side unit tests, run with ctest from the build directory
 enable_testing()
+
+add_test(NAME finder_info_resource_decoder
+	COMMAND sh "${CMAKE_SOURCE_DIR}/tests/finder-info-resource-decoder-host.sh"
+		"${CMAKE_SOURCE_DIR}" "${HOST_CC}")
 
 # Compile sudo regression tests for the host, including during cross builds.
 add_test(NAME sudo_parser
@@ -311,6 +317,26 @@ add_test(NAME launchctl_loopback
 	COMMAND sh "${CMAKE_SOURCE_DIR}/tests/launchd/loopback-setup-host.sh"
 		"${CMAKE_SOURCE_DIR}" "${HOST_CC}")
 
+# the wire format between WebKit.framework's proxy slices and the WebKit runner
+add_test(NAME webkit_runner_wire
+	COMMAND sh "${CMAKE_SOURCE_DIR}/tests/webkit-runner/wire-host.sh"
+		"${CMAKE_SOURCE_DIR}" "${HOST_CC}")
+add_test(NAME webkit_runner_modern
+	COMMAND sh "${CMAKE_SOURCE_DIR}/tests/webkit-runner/modern-host.sh"
+		"${CMAKE_SOURCE_DIR}" "${HOST_CC}")
+
+add_test(NAME webkit_runner_legacy_wire
+	COMMAND sh "${CMAKE_SOURCE_DIR}/tests/webkit-runner/legacy-host.sh"
+		"${CMAKE_SOURCE_DIR}" "${HOST_CC}")
+add_test(NAME webkit_runner_input_wire
+	COMMAND sh "${CMAKE_SOURCE_DIR}/tests/webkit-runner/input-wire-host.sh"
+		"${CMAKE_SOURCE_DIR}" "${HOST_CC}")
+
+# the script value encoding of the same protocol
+add_test(NAME webkit_runner_value
+	COMMAND sh "${CMAKE_SOURCE_DIR}/tests/webkit-runner/value-host.sh"
+		"${CMAKE_SOURCE_DIR}" "${HOST_CC}")
+
 # Tests of the install and packaging scripts; they need no Darling build
 find_package(Python3 QUIET COMPONENTS Interpreter)
 if (Python3_Interpreter_FOUND)
@@ -320,12 +346,32 @@ if (Python3_Interpreter_FOUND)
 			${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/swift-toolchain.py)
 	add_test(NAME ppc_sanitize_objc_symlinks
 		COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tests/ppc-sanitize-objc-symlinks.py ${CMAKE_SOURCE_DIR}/cmake/ppc/sanitize-objc.py)
+	add_test(NAME ppc_sanitize_objc_methods
+		COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tests/ppc-sanitize-objc-methods.py ${CMAKE_SOURCE_DIR}/cmake/ppc/sanitize-objc.py)
+	add_test(NAME check_imports
+		COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tests/check-imports.py ${CMAKE_SOURCE_DIR}/tools/check-imports.py)
 	add_test(NAME darling_stub_gen
 		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/darling-stub-gen.py)
 	add_test(NAME xip_extract_cpio
 		COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tests/xip-extract-cpio.py "${HOST_CC}")
+	# USB: the sysfs and usbfs code against a made-up tree, and the connections of the IOUSBLib plug-in
+	add_test(NAME iokitd_host_usb
+		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/src/external/iokitd/tests/host-usb.py)
+	add_test(NAME iousblib_connection
+		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/src/external/IOKitUser/tests/usb-connection.py ${CMAKE_SOURCE_DIR}/src/external)
+	add_test(NAME coreaudio_ffmpeg_functions
+		COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tests/ffmpeg-functions.py)
+	add_test(NAME videotoolbox_hevc_references
+		COMMAND sh -c "\"$0\" -Wall -o videotoolbox-hevc-references \"$1\" && ./videotoolbox-hevc-references"
+			"${CMAKE_C_COMPILER}" "${CMAKE_SOURCE_DIR}/tests/videotoolbox-hevc-references.c"
+		WORKING_DIRECTORY ${CMAKE_BINARY_DIR})
 	add_test(NAME install_symlink
 		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/install-symlink.py)
+	add_test(NAME install_sdk
+		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/install-sdk.py)
+	add_test(NAME darling_valgrind
+		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/darling-valgrind.py
+			${CMAKE_SOURCE_DIR}/tools/darling-valgrind)
 	add_test(NAME android_layout
 		COMMAND ${CMAKE_COMMAND} -P ${CMAKE_SOURCE_DIR}/tests/android-layout.cmake)
 	add_test(NAME architecture
@@ -340,6 +386,9 @@ if (Python3_Interpreter_FOUND)
 	add_test(NAME cmake_link_paths
 		COMMAND ${CMAKE_COMMAND} -E env "CMAKE=${CMAKE_COMMAND}"
 			${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/cmake-link-paths.py)
+	add_test(NAME cmake_swift_depfile
+		COMMAND ${CMAKE_COMMAND} -E env "CMAKE=${CMAKE_COMMAND}"
+			${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/cmake-swift-depfile.py)
 	add_test(NAME opengl_generated
 		COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tests/opengl-generated.py ${CMAKE_SOURCE_DIR})
 	add_test(NAME uttype_newer_constants
@@ -370,11 +419,17 @@ if (Python3_Interpreter_FOUND)
 	add_test(NAME carboncore_folders_header
 		COMMAND sh ${CMAKE_SOURCE_DIR}/tests/headers/carboncore-folders-header.sh
 			${CMAKE_SOURCE_DIR}/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk)
+	add_test(NAME iosurface_module
+		COMMAND sh ${CMAKE_SOURCE_DIR}/tests/headers/iosurface-module.sh
+			${CMAKE_SOURCE_DIR}/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk)
 	add_test(NAME coreaudio_wave_layout_tags
 		COMMAND sh ${CMAKE_SOURCE_DIR}/tests/headers/coreaudio-wave-layout-tags.sh
 			${CMAKE_SOURCE_DIR}/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk)
 endif()
 
+# tools/ctest-summary.sh on a ctest project of its own
+add_test(NAME ctest_summary
+	COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tools/ctest-summary-test.sh ${CMAKE_CTEST_COMMAND})
 # tools/uninstall on fake installations
 add_test(NAME uninstall_script
 	COMMAND sh ${CMAKE_SOURCE_DIR}/tests/uninstall.sh ${CMAKE_SOURCE_DIR})
@@ -439,6 +494,7 @@ endif ()
 
 # The ppc slice of the libraries that have one; nothing happens unless DARLING_PPC is ON
 include(darling_ppc)
+add_subdirectory(tests/ld64)
 
 # Optional: builds the Swift SDK overlays in src/external/swift when a Swift toolchain is available
 include(swift_toolchain)
@@ -524,6 +580,31 @@ InstallSymlink(/usr/share/zoneinfo ${CMAKE_INSTALL_PREFIX}/libexec/darling/priva
 
 install(DIRECTORY DESTINATION libexec/darling/Library/Preferences)
 
+if (DARLING_BUILD_MACHO)
+	# Install the in-prefix SDK so clang inside a guest finds one under
+	# CommandLineTools/SDKs. Preserve intra-SDK relative symlinks while
+	# dereferencing external symlinks, exclude usr/lib (which contains build-tree
+	# symlinks), and lay build-generated headers over the installed copy.
+	set(DARLING_CLT_SDK_SRC "Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk")
+	set(DARLING_CLT_SDKS "${CMAKE_INSTALL_PREFIX}/libexec/darling/Library/Developer/CommandLineTools/SDKs")
+	set(_darling_sdk_install_code [=[
+		set(_sdk_dst "$ENV{DESTDIR}@DARLING_CLT_SDKS@/MacOSX.sdk")
+		execute_process(
+			COMMAND python3 "@DARLING_TOP_DIRECTORY@/tools/install-sdk.py"
+				"${_sdk_dst}"
+				"@CMAKE_SOURCE_DIR@/@DARLING_CLT_SDK_SRC@"
+				--exclude-prefix usr/lib
+				--overlay "@CMAKE_BINARY_DIR@/@DARLING_CLT_SDK_SRC@"
+			RESULT_VARIABLE _sdk_rc)
+		if(NOT _sdk_rc STREQUAL "0")
+			message(FATAL_ERROR "Failed to install Darling SDK to ${_sdk_dst}: ${_sdk_rc}")
+		endif()
+	]=])
+	string(CONFIGURE "${_darling_sdk_install_code}" _darling_sdk_install_code @ONLY)
+	install(CODE "${_darling_sdk_install_code}")
+	InstallSymlink("MacOSX.sdk" "${DARLING_CLT_SDKS}/MacOSX10.13.sdk")
+endif()
+
 if(NOT DEBIAN_PACKAGING)
 	# only for direct installs; staged (DESTDIR) installs are packaging and must not touch running instances
 	# a container left running would keep using the files being replaced
@@ -535,6 +616,9 @@ if(NOT DEBIAN_PACKAGING)
 		endif()
 	endif()")
 endif(NOT DEBIAN_PACKAGING)
+
+# host-side helper to run guest programs under the host's Valgrind
+install(PROGRAMS ${CMAKE_CURRENT_SOURCE_DIR}/tools/darling-valgrind DESTINATION ${CMAKE_INSTALL_BINDIR})
 
 # tools/uninstall looks in <prefix>/bin; another program directory has to be named, without ".."
 if (NOT CMAKE_INSTALL_BINDIR STREQUAL "bin")

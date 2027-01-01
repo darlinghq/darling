@@ -2050,11 +2050,64 @@ OSStatus			AUBase::SaveState(		CFPropertyListRef * outData)
 	return noErr;
 }
 
+// False if the dictionary has a value for `key` that is not of `type`.
+static bool HasTypeIfPresent(CFDictionaryRef dict, CFStringRef key, CFTypeID type)
+{
+	const void *value = CFDictionaryGetValue(dict, key);
+	return value == NULL || CFGetTypeID(value) == type;
+}
+
+struct ElementNameCheck {
+	UInt32 elements;
+	bool valid;
+};
+
+// Refuses a key that is no string, and a name of another type for an element that AUScope::RestoreElementNames
+// would give it to. It skips the others.
+static void CheckElementName(const void *key, const void *value, void *context)
+{
+	ElementNameCheck *check = static_cast<ElementNameCheck *>(context);
+	if (CFGetTypeID(key) != CFStringGetTypeID()) {
+		check->valid = false;
+		return;
+	}
+	char string[32];
+	unsigned int index = 0;
+	if (CFStringGetCString(static_cast<CFStringRef>(key), string, sizeof(string), kCFStringEncodingASCII)
+			&& sscanf(string, "%u", &index) && index < check->elements && CFGetTypeID(value) != CFStringGetTypeID())
+		check->valid = false;
+}
+
+// False if a value that RestoreState reads is of another type than it takes it for.
+static bool HasValidTypes(CFDictionaryRef dict, const UInt32 *elements, int scopes)
+{
+	const CFStringRef numbers[] = { kVersionString, kSubtypeString, kManufacturerString, kRenderQualityString, kCPULoadString };
+	for (CFStringRef key : numbers) {
+		if (!HasTypeIfPresent(dict, key, CFNumberGetTypeID())) return false;
+	}
+	if (!HasTypeIfPresent(dict, kDataString, CFDataGetTypeID())) return false;
+	if (!HasTypeIfPresent(dict, kNameString, CFStringGetTypeID())) return false;
+	if (!HasTypeIfPresent(dict, kElementNameString, CFDictionaryGetTypeID())) return false;
+
+	CFDictionaryRef nameDict = static_cast<CFDictionaryRef>(CFDictionaryGetValue(dict, kElementNameString));
+	for (int i = 0; nameDict != NULL && i < scopes; ++i) {
+		CFStringRef key = CFStringCreateWithFormat(NULL, NULL, CFSTR("%d"), i);
+		const void *names = CFDictionaryGetValue(nameDict, key);
+		CFRelease(key);
+		if (names == NULL) continue;
+		if (CFGetTypeID(names) != CFDictionaryGetTypeID()) return false;
+		ElementNameCheck check = { elements[i], true };
+		CFDictionaryApplyFunction(static_cast<CFDictionaryRef>(names), CheckElementName, &check);
+		if (!check.valid) return false;
+	}
+	return true;
+}
+
 //_____________________________________________________________________________
 //
 OSStatus			AUBase::RestoreState(	CFPropertyListRef	plist)
 {
-	if (CFGetTypeID(plist) != CFDictionaryGetTypeID()) return kAudioUnitErr_InvalidPropertyValue;
+	if (plist == NULL || CFGetTypeID(plist) != CFDictionaryGetTypeID()) return kAudioUnitErr_InvalidPropertyValue;
 	
 	AudioComponentDescription desc = GetComponentDescription();
 	
@@ -2063,6 +2116,12 @@ OSStatus			AUBase::RestoreState(	CFPropertyListRef	plist)
 // zeroeth step - make sure the Part key is NOT present, as this method is used
 // to restore the GLOBAL state of the dictionary	
 	if (CFDictionaryContainsKey (dict, kPartString))
+		return kAudioUnitErr_InvalidPropertyValue;
+
+	UInt32 elements[kNumScopes];
+	for (int i = 0; i < kNumScopes; ++i)
+		elements[i] = GetScope(i).GetNumberOfElements();
+	if (!HasValidTypes(dict, elements, kNumScopes))
 		return kAudioUnitErr_InvalidPropertyValue;
 		
 // first step -> check the saved version in the data ref
@@ -2091,21 +2150,28 @@ OSStatus			AUBase::RestoreState(	CFPropertyListRef	plist)
 	CFDataRef data = reinterpret_cast<CFDataRef>(CFDictionaryGetValue (dict, kDataString));
 	if (data != NULL) 
 	{
-		const UInt8 *p, *pend;
+		const UInt8 *begin, *pend;
 		
-		p = CFDataGetBytePtr(data);
-		pend = p + CFDataGetLength(data);
+		begin = CFDataGetBytePtr(data);
+		pend = begin + CFDataGetLength(data);
 		
 		// we have a zero length data, which may just mean there were no parameters to save!
 		//	if (p >= pend) return noErr; 
 	
-		while (p < pend) {
-            UInt32 scopeIdx = CFSwapInt32BigToHost(*(UInt32 *)p);
-            p += sizeof(UInt32);
-            
-			AUScope &scope = GetScope(scopeIdx);
-            p = scope.RestoreState(p);
-        }
+		// The first pass checks the whole data, so that bad data changes nothing.
+		for (bool apply : { false, true }) {
+			const UInt8 *p = begin;
+			while (p < pend) {
+				if (static_cast<size_t>(pend - p) < sizeof(UInt32)) return kAudioUnitErr_InvalidPropertyValue;
+				UInt32 scopeIdx = CFSwapInt32BigToHost(*(UInt32 *)p);
+				p += sizeof(UInt32);
+				
+				// Throws kAudioUnitErr_InvalidScope for a scope the unit does not have.
+				AUScope &scope = GetScope(scopeIdx);
+				p = scope.RestoreState(p, pend, apply);
+				if (p == NULL) return kAudioUnitErr_InvalidPropertyValue;
+			}
+		}
 	}
 
 //OK - now we're going to do some properties

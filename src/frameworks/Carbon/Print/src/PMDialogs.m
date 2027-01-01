@@ -32,8 +32,9 @@
 #include <stdlib.h>
 #include <dlfcn.h>
 
-// What the panels and the print info are asked (their classes are not known here)
+// What the application, the panels and the print info are asked (their classes are not known here)
 @interface NSObject (PrintPanels)
++ (id) sharedApplication;
 + (id) pageLayout;
 + (id) printPanel;
 - (NSMutableDictionary*) dictionary;
@@ -169,7 +170,7 @@ static void runSheet(CFRunLoopTimerRef timer, void* info)
 	struct SheetRun* run = (struct SheetRun*) info;
 	Boolean result = runPanel(run->session, run->pageFormat, run->printSettings, run->printPanel);
 
-	run->sheet.doneProc(run->session, run->sheet.window, result);
+	InvokePMSheetDoneUPP(run->session, run->sheet.window, result, run->sheet.doneProc);
 	PMRelease(run->session);
 	PMRelease(run->pageFormat);
 	PMRelease(run->printSettings);
@@ -192,7 +193,7 @@ static OSStatus showDialog(PMPrintSession session, PMPageFormat pageFormat, PMPr
 		CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopCommonModes, ^{
 			Boolean result = runPanel(session, pageFormat, printSettings, printPanel);
 
-			sheet.doneProc(session, sheet.window, result);
+			InvokePMSheetDoneUPP(session, sheet.window, result, sheet.doneProc);
 			PMRelease(session);
 			PMRelease(pageFormat);
 			PMRelease(printSettings);

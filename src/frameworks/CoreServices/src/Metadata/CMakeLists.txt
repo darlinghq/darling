@@ -16,9 +16,11 @@ add_framework(Metadata
 	SOURCES
 		MDQuery.c
 		MDItem.c
+		../../include/Metadata/MDItem.h
 		MDLabel.c
 		MDSchema.c
 		MDPrivate.c
+		NSMetadataConstants.c
 	RESOURCES
 		Info.plist Info.plist
 

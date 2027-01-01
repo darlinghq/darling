@@ -18,166 +18,19 @@
 */
 
 
+#if defined(__ppc__)
+// The ppc slice is the proxy subset (see CMakeLists.txt): no modern (block-taking) API, no dispatch.
+#import <Foundation/Foundation.h>
+#else
 #include <WebKit/WebKit.h>
 #include <dispatch/dispatch.h>
-#include <pthread.h>
+#endif
 #include <stdlib.h>
 #include <stdio.h>
 #import <darling-stub-forwarding.h>
 
-static pthread_mutex_t gNamedPreferencesLock = PTHREAD_MUTEX_INITIALIZER;
-static NSMutableDictionary<NSString *, WebPreferences *> *gNamedPreferences = nil;
-
-@interface WebPreferences : NSObject {
-    NSString *_identifier;
-    NSString *_standardFontFamily;
-    NSString *_fixedFontFamily;
-    int _defaultFontSize;
-    int _defaultFixedFontSize;
-    BOOL _javaScriptEnabled;
-    BOOL _javaScriptCanOpenWindowsAutomatically;
-    BOOL _loadsImagesAutomatically;
-    BOOL _allowsAnimatedImages;
-    BOOL _allowsAnimatedImageLooping;
-    BOOL _plugInsEnabled;
-    BOOL _userStyleSheetEnabled;
-    BOOL _autosaves;
-    NSURL *_userStyleSheetLocation;
-}
-@end
-
-@implementation WebPreferences
-
-+ (WebPreferences *)standardPreferences {
-    static WebPreferences *shared = nil;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        shared = [[WebPreferences alloc] init];
-    });
-    return shared;
-}
-
-- (void)_initializeDefaultsWithIdentifier:(NSString *)identifier {
-    _identifier = identifier;
-    _standardFontFamily = [@"Times" copy];
-    _fixedFontFamily = [@"Courier" copy];
-    _defaultFontSize = 16;
-    _defaultFixedFontSize = 13;
-    _javaScriptEnabled = YES;
-    _loadsImagesAutomatically = YES;
-    _allowsAnimatedImages = YES;
-    _allowsAnimatedImageLooping = YES;
-    _plugInsEnabled = YES;
-}
-
-- (instancetype)init {
-    return [self initWithIdentifier:nil];
-}
-
-- (instancetype)initWithIdentifier:(NSString *)anIdentifier {
-    if (anIdentifier != nil && [anIdentifier length] > 0) {
-        NSString *key = [anIdentifier copy];
-        pthread_mutex_lock(&gNamedPreferencesLock);
-        if (gNamedPreferences == nil) {
-            gNamedPreferences = [[NSMutableDictionary alloc] init];
-        }
-        WebPreferences *existing = [gNamedPreferences objectForKey:key];
-        if (existing != nil) {
-            [existing retain];
-            pthread_mutex_unlock(&gNamedPreferencesLock);
-            [key release];
-            [self release];
-            return existing;
-        }
-        self = [super init];
-        if (self != nil) {
-            [self _initializeDefaultsWithIdentifier:key];
-            [gNamedPreferences setObject:self forKey:_identifier];
-        } else {
-            [key release];
-        }
-        pthread_mutex_unlock(&gNamedPreferencesLock);
-        return self;
-    }
-
-    if ((self = [super init])) {
-        [self _initializeDefaultsWithIdentifier:nil];
-    }
-    return self;
-}
-
-- (void)dealloc {
-    [_identifier release];
-    [_standardFontFamily release];
-    [_fixedFontFamily release];
-    [_userStyleSheetLocation release];
-    [super dealloc];
-}
-
-- (NSString *)identifier { return [[_identifier retain] autorelease]; }
-- (BOOL)autosaves { return _autosaves; }
-- (void)setAutosaves:(BOOL)flag { _autosaves = flag; }
-
-- (NSString *)standardFontFamily { return [[_standardFontFamily retain] autorelease]; }
-- (void)setStandardFontFamily:(NSString *)family {
-    NSString *copy = [family copy] ?: [@"Times" copy];
-    [_standardFontFamily release];
-    _standardFontFamily = copy;
-}
-- (int)defaultFontSize { return _defaultFontSize; }
-- (void)setDefaultFontSize:(int)size { _defaultFontSize = size > 0 ? size : 16; }
-
-- (NSString *)fixedFontFamily { return [[_fixedFontFamily retain] autorelease]; }
-- (void)setFixedFontFamily:(NSString *)family {
-    NSString *copy = [family copy] ?: [@"Courier" copy];
-    [_fixedFontFamily release];
-    _fixedFontFamily = copy;
-}
-- (int)defaultFixedFontSize { return _defaultFixedFontSize; }
-- (void)setDefaultFixedFontSize:(int)size { _defaultFixedFontSize = size > 0 ? size : 13; }
-
-- (BOOL)isJavaScriptEnabled { return _javaScriptEnabled; }
-- (void)setJavaScriptEnabled:(BOOL)flag { _javaScriptEnabled = flag; }
-- (BOOL)javaScriptCanOpenWindowsAutomatically { return _javaScriptCanOpenWindowsAutomatically; }
-- (void)setJavaScriptCanOpenWindowsAutomatically:(BOOL)flag { _javaScriptCanOpenWindowsAutomatically = flag; }
-- (BOOL)loadsImagesAutomatically { return _loadsImagesAutomatically; }
-- (void)setLoadsImagesAutomatically:(BOOL)flag { _loadsImagesAutomatically = flag; }
-- (BOOL)allowsAnimatedImages { return _allowsAnimatedImages; }
-- (void)setAllowsAnimatedImages:(BOOL)flag { _allowsAnimatedImages = flag; }
-- (BOOL)allowsAnimatedImageLooping { return _allowsAnimatedImageLooping; }
-- (void)setAllowsAnimatedImageLooping:(BOOL)flag { _allowsAnimatedImageLooping = flag; }
-- (BOOL)arePlugInsEnabled { return _plugInsEnabled; }
-- (void)setPlugInsEnabled:(BOOL)flag { _plugInsEnabled = flag; }
-- (BOOL)userStyleSheetEnabled { return _userStyleSheetEnabled; }
-- (void)setUserStyleSheetEnabled:(BOOL)flag { _userStyleSheetEnabled = flag; }
-- (NSURL *)userStyleSheetLocation { return [[_userStyleSheetLocation retain] autorelease]; }
-- (void)setUserStyleSheetLocation:(NSURL *)loc {
-    if (loc != _userStyleSheetLocation) {
-        [_userStyleSheetLocation release];
-        _userStyleSheetLocation = [loc retain];
-    }
-}
-
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
-}
-
-- (void)forwardInvocation:(NSInvocation *)anInvocation {
-    DarlingStubForwardInvocation(self, anInvocation);
-}
-
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
-}
-
-+ (void)forwardInvocation:(NSInvocation *)anInvocation {
-    DarlingStubForwardInvocation(self, anInvocation);
-}
-
-@end
-
-NSString *WebKitErrorDomain = @"WebKitErrorDomain";
-
+#if !defined(__ppc__)
+// The stubs of the C API of WebKit 2 and the service entry points, which ppc never had
 static int verbose = 0;
 
 __attribute__((constructor))
@@ -6350,6 +6203,11 @@ void* WKPreferencesSetResourceUsageOverlayVisible(void) {
     return NULL;
 }
 
+// Deprecated: WebKit ignores the arguments and does nothing
+// (Source/WebKit/UIProcess/API/C/WKPreferences.cpp).
+void WKPreferencesSetRestrictedHTTPResponseAccess(const void *preferences, bool enabled) {
+}
+
 void* WKPreferencesSetSansSerifFontFamily(void) {
     if (verbose) puts("STUB: WKPreferencesSetSansSerifFontFamily called");
     return NULL;
@@ -7649,3 +7507,5 @@ void* _ZN6WebKit44setCrashReportApplicationSpecificInformationEPK10__CFString(vo
     if (verbose) puts("STUB: _ZN6WebKit44setCrashReportApplicationSpecificInformationEPK10__CFString called");
     return NULL;
 }
+
+#endif // !__ppc__

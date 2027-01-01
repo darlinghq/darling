@@ -45,6 +45,7 @@ static void check_default(void)
 	CHECK("'mmu ' is gestalt68030MMU", is("mmu ", 3));
 	CHECK("'addr' is 32-bit addressing, system zone and capable", is("addr", 7));
 	CHECK("'qd  ' is 32-Bit QuickDraw 1.3", is("qd  ", 0x0230));
+	CHECK("'qtim' is QuickTime 7.7.3, as for a Mach-O program", is("qtim", 0x07738000));
 	CHECK("'qdrw' has color, deep GWorlds and direct pixmaps", is("qdrw", 7));
 	CHECK("'romv' is the ROM version of the Macintosh IIci", is("romv", 0x067C));
 	CHECK("'sysa' is gestalt68k", is("sysa", 1));
@@ -55,13 +56,14 @@ static void check_default(void)
 	CHECK("the Code Fragment Manager is present for 68k code too, since _CodeFragmentDispatch is served (C7)", is("cfrg", 1));
 	CHECK("the enhanced Standard File calls are present (gestaltStandardFile58)", is("stdf", 1));
 	CHECK("'vers' is the Gestalt Manager version, 1", is("vers", 1));
+	CHECK("the Apple Event Manager is present (gestaltAppleEventsPresent)", is("evnt", 1));
 }
 
 static void check_absent(void)
 {
 	static const char *const absent[] = {
 		"sys1", "sys2", "sys3",  /* macOS version selectors */
-		"vm  ", "fold", "alis", "hdwr", "evnt", "os  ", "fs  ", "tmgr",  /* managers whose traps are not served */
+		"vm  ", "fold", "alis", "hdwr", "os  ", "fs  ", "tmgr",  /* managers whose traps are not served */
 		"bclk", "ram ", "lram", "dply", "otan", "zzzz",  /* what Darling answers for macOS, and what nobody answers */
 	};
 	size_t i;
@@ -145,7 +147,7 @@ static void check_sysenvirons(void)
 	w = world(2, &r, b);
 	CHECK("SysEnvirons 2 succeeds", r == 0);
 	CHECK("environsVersion is the version requested", classic_get16(w) == 2);
-	CHECK("machineType is envMachUnknown", classic_get16(w + 2) == 0);
+	CHECK("machineType is envMacIIci, the machine 'mach' names for the 68030", classic_get16(w + 2) == 9);
 	CHECK("systemVersion is $0761", classic_get16(w + 4) == 0x0761);
 	CHECK("processor is env68030", classic_get16(w + 6) == 4);
 	CHECK("hasFPU", w[8] == 1);
@@ -163,6 +165,19 @@ static void check_sysenvirons(void)
 	CHECK("version 0: envBadVers, the record untouched", r == -5501 && b[0] == 0xEE && b[15] == 0xEE);
 	w = world(-1, &r, b);
 	CHECK("a negative version: envBadVers", r == -5501);
+
+	configure(CLASSIC_KIND_CODE, CLASSIC_MODEL_68000);
+	w = world(2, &r, b);
+	CHECK("a 68000 is a Macintosh Plus: envMacPlus", r == 0 && classic_get16(w + 2) == 2);
+	configure(CLASSIC_KIND_CODE, CLASSIC_MODEL_68020);
+	w = world(2, &r, b);
+	CHECK("a 68020 is a Macintosh II: envMacII", r == 0 && classic_get16(w + 2) == 4);
+	configure(CLASSIC_KIND_CODE, CLASSIC_MODEL_68040);
+	w = world(2, &r, b);
+	CHECK("a 68040 is a Quadra 700, after the IIfx: envMachUnknown", r == 0 && classic_get16(w + 2) == 0);
+	configure(CLASSIC_KIND_CFM68K, CLASSIC_MODEL_68030);
+	w = world(2, &r, b);
+	CHECK("a CFM-68K process is on a PowerPC machine: envMachUnknown", r == 0 && classic_get16(w + 2) == 0);
 	CHECK("a NULL record is paramErr", ClassicSysEnvirons(2, NULL) == -50);
 
 	configure(CLASSIC_KIND_CODE, CLASSIC_MODEL_68000);
@@ -205,57 +220,37 @@ static const char *mock_call68k(void *ctx, uint32_t proc, uint32_t proc_info, co
 	return NULL;
 }
 
-static struct {
-	unsigned calls;
-	uint32_t proc, d0;
-	uint32_t answer_a0;
-	int16_t err;
-	int fail;
-} regmock;
-
-static const char *mock_call68k_regs(void *ctx, uint32_t proc, uint32_t d0, uint32_t *d0_out, uint32_t *a0_out)
-{
-	(void)ctx;
-	regmock.calls++;
-	if (regmock.fail)
-		return "the engine could not run it";
-	regmock.proc = proc;
-	regmock.d0 = d0;
-	*d0_out = (uint32_t)(int32_t)regmock.err;
-	*a0_out = regmock.answer_a0;
-	return NULL;
-}
-
-/* NewGestalt and ReplaceGestalt of the traps (register-based selector functions: D0 in; A0 and D0 out) */
-static void check_register_functions(void)
+/* NewGestalt and ReplaceGestalt of the 68k traps: the function is the Pascal one of the CFM-68K call, given by its address */
+static void check_trap_functions(void)
 {
 	struct classic_glue_env genv = { 0 };
 	int32_t v;
 	uint32_t old = 77;
 
-	genv.call68k_regs = mock_call68k_regs;
-	CHECK("init 68k code, 68030, for the register functions", configure(CLASSIC_KIND_CODE, CLASSIC_MODEL_68030));
-	regmock.answer_a0 = 0xABCDEF;
-	CHECK("NewGestalt of a trap registers a selector the table does not answer", classic_gestalt_new_reg(&genv, FOURCC("rega"), 0x00500000u) == 0);
-	CHECK("a selector function with no engine to run it is refused", classic_gestalt_new_reg(&(struct classic_glue_env){ 0 }, FOURCC("regx"), 0x500000u) == -50);
-	CHECK("a NIL function is refused", classic_gestalt_new_reg(&genv, FOURCC("regy"), 0) == -50);
-	CHECK("Gestalt runs it with the selector in D0 and takes the response from A0",
-		ask("rega", &v) == 0 && v == 0xABCDEF && regmock.calls == 1 && regmock.proc == 0x00500000u && regmock.d0 == FOURCC("rega"));
-	regmock.err = -5550;
+	genv.call68k = mock_call68k;
+	memset(&mock, 0, sizeof mock);
+	CHECK("init 68k code, 68030, for the trap functions", configure(CLASSIC_KIND_CODE, CLASSIC_MODEL_68030));
+	mock.answer = 0xABCDEF;
+	CHECK("NewGestalt of a trap registers a selector the table does not answer", classic_gestalt_new_68k(&genv, FOURCC("rega"), 0x00500000u) == 0);
+	CHECK("a selector function with no engine to run it is refused", classic_gestalt_new_68k(&(struct classic_glue_env){ 0 }, FOURCC("regx"), 0x500000u) == -50);
+	CHECK("a NIL function is refused", classic_gestalt_new_68k(&genv, FOURCC("regy"), 0) == -50);
+	CHECK("Gestalt runs it as a Pascal function of the selector and the response's address",
+		ask("rega", &v) == 0 && v == 0xABCDEF && mock.calls == 1 && mock.proc == 0x00500000u && mock.proc_info == 0x3E0
+		&& mock.args[0] == FOURCC("rega") && mock.nbufs == 1 && mock.buf_arg == 1 && mock.buf_size == 4);
+	mock.err = -5550;
 	CHECK("its error is the answer with the response 0", ask("rega", &v) == -5550 && v == 0);
-	regmock.err = 0;
-	regmock.fail = 1;
+	mock.err = 0;
+	mock.fail = 1;
 	CHECK("an engine that cannot run it is gestaltUnknownErr", ask("rega", &v) == -5550 && v == 0);
-	regmock.fail = 0;
-	CHECK("a duplicate is refused", classic_gestalt_new_reg(&genv, FOURCC("rega"), 0x600000u) == -5552
-		&& classic_gestalt_new_reg(&genv, FOURCC("sysv"), 0x600000u) == -5552);
-
+	mock.fail = 0;
+	CHECK("a duplicate is refused", classic_gestalt_new_68k(&genv, FOURCC("rega"), 0x600000u) == -5552
+		&& classic_gestalt_new_68k(&genv, FOURCC("sysv"), 0x600000u) == -5552);
 	CHECK("ReplaceGestalt gives the old function and takes the new one",
 		classic_gestalt_replace(&genv, FOURCC("rega"), 0x00700000u, &old) == 0 && old == 0x00500000u);
 	(void)ask("rega", &v);
-	CHECK("and the new one runs", regmock.proc == 0x00700000u);
+	CHECK("and the new one runs", mock.proc == 0x00700000u);
 	CHECK("a selector nobody answers is gestaltUndefSelectorErr", classic_gestalt_replace(&genv, FOURCC("regz"), 0x700000u, &old) == -5551 && old == 0);
-	regmock.answer_a0 = 0x999;
+	mock.answer = 0x999;
 	CHECK("a selector of the table can be replaced; it has no old address",
 		classic_gestalt_replace(&genv, FOURCC("sysv"), 0x00800000u, &old) == 0 && old == 0 && ask("sysv", &v) == 0 && v == 0x999);
 	CHECK("a replacement with no engine to run it is refused", classic_gestalt_replace(&(struct classic_glue_env){ 0 }, FOURCC("rega"), 0x1000u, &old) == -50);
@@ -327,7 +322,7 @@ int main(void)
 	check_null_response();
 	check_sysenvirons();
 	check_registry();
-	check_register_functions();
+	check_trap_functions();
 	if (failures)
 		printf("%d of %d checks failed\n", failures, checks);
 	return failures != 0;

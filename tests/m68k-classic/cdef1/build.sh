@@ -5,7 +5,8 @@
 # cdef.s). Writes OUTDIR/cdef1 (the empty data fork) and
 # OUTDIR/cdef1.rsrc (the resource fork, the sidecar the launcher opens).
 #   build.sh [OUTDIR]       environment: M68K_TC_PREFIX, the m68k-elf binutils (default $HOME/opt/m68k-toolchain); SIZE_FLAGS, the flags word of the SIZE
-#                           resource in hex (default 4000: acceptSuspendResumeEvents: the application is in a window of its own)
+#                           resource in hex (default 4000: acceptSuspendResumeEvents: the application is in a window of its own); CDEF_ID, the ID of
+#                           the 'CDEF' resource and so the definition ID of the control (default 128)
 set -euo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 OUT=${1:-${M68K_BUILD_DIR:-$HOME/.cache/m68k-build}/cdef1}
@@ -19,10 +20,10 @@ asm() { # asm SOURCE NAME [as options]
 	"$TC/m68k-elf-objcopy" -O binary -j .text "$OUT/$name.elf" "$OUT/$name.bin"
 }
 asm code0.s code0
-asm code1.s code1
+asm code1.s code1 --defsym CDEF_ID=${CDEF_ID:-128}
 asm cdef.s cdef
 # SIZE -1: the flags word, a 512 KB preferred and a 384 KB minimum partition; without is32BitCompatible (0x0080) the application has 24-bit addressing
-python3 -B -I "$HERE/../common/mkrsrc.py" "$OUT/cdef1.rsrc" CODE:0="$OUT/code0.bin" CODE:1:0x20="$OUT/code1.bin" CDEF:128:0x20="$OUT/cdef.bin" \
+python3 -B -I "$HERE/../common/mkrsrc.py" "$OUT/cdef1.rsrc" CODE:0="$OUT/code0.bin" CODE:1:0x20="$OUT/code1.bin" CDEF:${CDEF_ID:-128}:0x20="$OUT/cdef.bin" \
 	"SIZE:-1=hex:${SIZE_FLAGS:-4000}00080000""00060000"
 : > "$OUT/cdef1"
 echo "fixture: $OUT/cdef1, $OUT/cdef1.rsrc"

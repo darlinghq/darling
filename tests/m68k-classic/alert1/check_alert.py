@@ -28,7 +28,8 @@ import drive  # noqa: E402  the user of the dialogs, shared with the Standard Fi
 BUTTON = (226, 86, 296, 106)       # left, top, right, bottom in the alert's content
 TEXT = (20, 14, 280, 74)
 CONTENT = (300, 120)
-RING = 4                           # the default button's outline: 3 pixels, from 4 to 2 pixels outside the button
+RING = 4                           # the default button's outline: 3 pixels wide, its outer edge 4 pixels outside the button
+CORNER = 8                         # the radius of its round corners: half the height of the frame (28) and 2, halved
 SCALES = (1, 2)                    # host pixels per pixel of the alert: 1 for a window of the window system, 2 on the classic screen
 
 
@@ -47,16 +48,16 @@ def white(p):
 
 
 def ring_at(px, x0, y0, scale):
-    """Fraction of the outline of the default button that is dark, for the outline whose outer top left corner is x0, y0"""
+    """Fraction of the straight sides of the default button's outline that is dark; x0, y0 is the top left of the rectangle around it"""
     w = (BUTTON[2] - BUTTON[0] + 2 * RING) * scale
     h = (BUTTON[3] - BUTTON[1] + 2 * RING) * scale
     n = d = 0
     for t in range(3 * scale):
-        for x in range(x0 + t, x0 + w - t):
+        for x in range(x0 + CORNER * scale, x0 + w - CORNER * scale):
             for y in (y0 + t, y0 + h - 1 - t):
                 n += 1
                 d += dark(px[x, y])
-        for y in range(y0 + t, y0 + h - t):
+        for y in range(y0 + CORNER * scale, y0 + h - CORNER * scale):
             for x in (x0 + t, x0 + w - 1 - t):
                 n += 1
                 d += dark(px[x, y])
@@ -72,13 +73,15 @@ def find_alert(img):
         h = (BUTTON[3] - BUTTON[1] + 2 * RING) * scale
         for y in range(2 * scale, img.height - h - 2 * scale):
             for x in range(2 * scale, img.width - w):
-                if dark(px[x, y]) and dark(px[x + w - 1, y]) and dark(px[x, y + h - 1]) and dark(px[x + w - 1, y + h - 1]) \
-                        and ring_at(px, x, y, scale) > 0.97:
+                xm, ym = x + w // 2, y + h // 2
+                corners = ((x, y), (x + w - 1, y), (x, y + h - 1), (x + w - 1, y + h - 1))
+                sides = ((x, ym), (xm, y), (xm, y + h - 1), (x + w - 1, ym))
+                if all(dark(px[p]) for p in sides) and all(white(px[p]) for p in corners):
                     # the outline is a ring of dark pixels with the window's white outside it (not on the right: the button is at the
-                    # window's edge), so that a dark desktop is not taken for one
-                    xm, ym = x + w // 2, y + h // 2
+                    # window's edge), so that a dark desktop is not taken for one. These few pixels are looked at first: counting the
+                    # whole ring at every place of a dark desktop takes minutes.
                     near = ((x - 2 * scale, ym), (xm, y - 2 * scale), (xm, y + h + 2 * scale - 1), (x + 3 * scale, ym), (xm, y + 3 * scale))
-                    if all(white(px[p]) for p in near):
+                    if all(white(px[p]) for p in near) and ring_at(px, x, y, scale) > 0.97:
                         return x + (RING - BUTTON[0]) * scale, y + (RING - BUTTON[1]) * scale, scale
     return None
 

@@ -1,6 +1,6 @@
 // Copyright (C) 2026 Lubos Dolezel
 //
-// AnimatePalette on the 8-bit main screen: it changes dstLength + 1 animated entries of the screen's color table and shows
+// AnimatePalette on the 8-bit main screen: it changes dstLength animated entries of the screen's color table and shows
 // the screen's windows again, once for the whole call rather than once for each entry (a program that fades the palette calls it
 // many times a second, with all 254 animated entries). The windows are flushed through QDFlushPortBuffer, which posts the
 // notification the test counts. Contract: Inside Macintosh: Advanced Color Imaging, "Palette Manager" (AnimatePalette, AnimateEntry),
@@ -94,6 +94,7 @@ int main(void)
 
 	// the screen's table has the new colors
 	const ColorTable* screen = *(*(*device)->gdPMap)->pmTable;
+	expect("dstLength counts the entries: the one after the last stays", screen->ctTable[254].rgb.red != 254 * 257);
 	expect("the screen's entry 100 has the color", screen->ctTable[100].rgb.red == 100 * 257 && screen->ctTable[100].rgb.blue == 0x1234);
 	expect("the screen's entry 253 has the color", screen->ctTable[253].rgb.red == 253 * 257);
 	expect("AnimateEntry set entry 5", screen->ctTable[5].rgb.red == 9 * 257);
@@ -101,6 +102,11 @@ int main(void)
 	printf("flushes: AnimatePalette of 253 entries %d, AnimateEntry %d\n", whole, one);
 	expect("AnimatePalette of 253 entries flushes the windows no more often than a single entry does plus a few",
 		whole >= 1 && whole <= one + 4);
+
+	// The shift of Apple's PaletteAnimation sample: the source range ends at the last entry of a table of 256
+	AnimatePalette(window, table, 2, 1, 254);
+	screen = *(*(*device)->gdPMap)->pmTable;
+	expect("a range up to the table's end is taken", screen->ctTable[1].rgb.red == 2 * 257 && screen->ctTable[253].rgb.red == 254 * 257);
 
 	SetDepth(device, 32, 0, 0);
 	DisposeCTable(table);

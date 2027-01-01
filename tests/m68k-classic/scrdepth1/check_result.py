@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 Lubos Dolezel
 """Checks a run of the screen depth fixture scrdepth1: usage check_result.py RESULT LOG CASE DEPTH LINE EXIT_STATUS WIDTH HEIGHT.
-The main screen has DEPTH bits per pixel after InitGraf and after the event loop; qd.screenBits, ScrnBase and ScreenRow describe the main device's
-pixel map; the launcher's output has the one line of an Automatic depth that LINE names (bw: black and white for no colour resources (a SIZE resource
-does not count); ppat, pict2: 256 colours for that reason) or none (LINE none: a setting decided).
+The main screen has DEPTH bits per pixel before and after InitGraf and after the event loop; qd.screenBits, ScrnBase and ScreenRow describe the main device's
+pixel map; the launcher's output has one line about the depth, with the reason that LINE names (bw: black and white for no colour resources (a SIZE
+resource does not count); ppat, pict2: 256 colours for that reason; set, set-app: the setting for every program or for this one decided).
 Prints PASS or FAIL lines and exits 0 or 1."""
 import struct
 import sys
@@ -20,14 +20,16 @@ try:
     text = open(log, "r", errors="replace").read()
 except OSError:
     text = ""
-if len(data) != 32:
-    bad.append("the result record is %d bytes, not 32 (the application did not reach its end; exit status %d)" % (len(data), rc))
+if len(data) != 36:
+    bad.append("the result record is %d bytes, not 36 (the application did not reach its end; exit status %d)" % (len(data), rc))
 else:
-    magic, stage, depth, pm_base, pm_row, sb_row, sb_base, scrnbase, screenrow, later, right, bottom = struct.unpack(">4sHHIHHIIHHHH", data)
+    magic, stage, depth, pm_base, pm_row, sb_row, sb_base, scrnbase, screenrow, later, right, bottom, early = struct.unpack(">4sHHIHHIIHHHHHxx", data)
     if magic != b"SDP1":
         bad.append("bad magic %r" % magic)
     if stage != 3:
         bad.append("the application stopped at step %d of 3" % stage)
+    if early != want:
+        bad.append("the main screen has %d bits per pixel before InitGraf, not %d" % (early, want))
     if depth != want:
         bad.append("the main screen has %d bits per pixel after InitGraf, not %d" % (depth, want))
     if later != want:
@@ -47,14 +49,13 @@ expect = {
     "bw": "black-and-white screen because it has no colour resources",
     "ppat": "256-colour screen because it has colour resources (ppat)",
     "pict2": "256-colour screen because it has colour resources (version 2 PICT)",
+    "set": "because the setting ClassicScreenDepth for every program says so (Automatic would give ",
+    "set-app": "because the setting ClassicScreenDepth.SDP1 for this program says so (Automatic would give ",
 }
-if line == "none":
-    if notes:
-        bad.append("the launcher printed a line about an Automatic depth although a setting decided: %r" % notes[0])
-elif len(notes) != 1:
-    bad.append("the launcher printed %d lines about an Automatic depth, not one" % len(notes))
+if len(notes) != 1:
+    bad.append("the launcher printed %d lines about the screen's depth, not one" % len(notes))
 elif expect[line] not in notes[0] or ("gets a %dx%d" % (want_w, want_h) not in notes[0] and "%dx%d (as set)" % (want_w, want_h) not in notes[0]) or "System Settings > Darling > Classic" not in notes[0]:
-    bad.append("the line about the Automatic depth does not say %r: %r" % (expect[line], notes[0]))
+    bad.append("the line about the screen's depth does not say %r: %r" % (expect[line], notes[0]))
 if bad:
     print("FAIL: scrdepth1 %s" % case)
     for b in bad:

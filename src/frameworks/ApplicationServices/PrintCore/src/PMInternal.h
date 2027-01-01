@@ -45,6 +45,8 @@ struct __PMPageFormat
 {
 	CFRuntimeBase base;
 	Boolean valid;
+	Boolean hasAdjustedPage, hasUnadjustedPaper;
+	PMRect adjustedPage, unadjustedPaper;
 	struct __PMPaper* paper;
 	PMOrientation orientation;
 	double scale;	// in percent
@@ -54,6 +56,9 @@ struct __PMPageFormat
 	// (tier 2). Test: tests/src/printcore_session.c (test_quirk_orientation_after_validate)
 	PMOrientation appliedOrientation;
 	double appliedScale;
+	// The application drawing resolution in dots per inch, one for both directions (32-bit API only)
+	Boolean hasResolution;
+	double resolution, appliedResolution;
 	CFMutableDictionaryRef extended;	// the data of PMSetPageFormatExtendedData, by identifier
 };
 
@@ -99,6 +104,16 @@ struct __PMPrintSession
 	PMPrintSettings settings;
 	PMPageFormat format;
 	CFMutableDictionaryRef data;	// PMSessionSetDataInSession
+#ifndef __LP64__
+	Boolean colorSync;
+	GrafPtr quickDrawPage, savedPort;
+	struct GDevice **savedDevice;
+	PMRect quickDrawDestination;
+	// the current page, for a QuickDraw port that is asked for
+	PMRect quickDrawFrame;
+	OSStatus quickDrawStatus;
+	PMIdleUPP idle;
+#endif
 };
 
 CFTypeID PMPaperTypeID(void);
@@ -107,6 +122,11 @@ CFTypeID PMPrintSettingsTypeID(void);
 CFTypeID PMPrintSessionTypeID(void);
 CFTypeID PMPrinterTypeID(void);
 void PMRegisterClasses(void);
+#ifndef __LP64__
+void PMDisposeQuickDrawPage(struct __PMPrintSession *session);
+void PMPrepareQuickDrawPage(struct __PMPrintSession *session, PMPageFormat format, const PMRect *frame);
+OSStatus PMDrawQuickDrawPage(struct __PMPrintSession *session);
+#endif
 void* PMNewObject(CFTypeID type, size_t size);
 
 // The paper that a page format has by default and the papers of the generic printer
