@@ -397,7 +397,8 @@ static BOOL isWordUnit(NSString *string, NSUInteger index)
 
 - (BOOL)_darlingIsTurned
 {
-    return _pageRef != NULL && _rotation != normalizeRotation(CGPDFPageGetRotationAngle(_pageRef));
+    // a page of a locked document starts unturned
+    return _rotation != (_pageRef != NULL ? normalizeRotation(CGPDFPageGetRotationAngle(_pageRef)) : 0);
 }
 
 - (void)setRotation:(NSInteger)rotation

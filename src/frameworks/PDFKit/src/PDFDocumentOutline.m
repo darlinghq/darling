@@ -26,6 +26,7 @@
 #import <PDFKit/PDFDocument.h>
 #import <PDFKit/PDFOutline.h>
 #import <objc/runtime.h>
+#import "PDFAnnotationInternal.h"
 #import "PDFOutlineInternal.h"
 #import "PDFPageInternal.h"
 #import "PDFTargetReader.h"
@@ -183,6 +184,23 @@ static char outlineRootKey;
         objc_setAssociatedObject(self, &outlineRootKey, root, OBJC_ASSOCIATION_RETAIN);
     }
     return root == [NSNull null] ? nil : root;
+}
+
+// Of the items read so far; no table of contents is read for this.
+- (BOOL)_darlingOutlineActionChanged
+{
+    id root = objc_getAssociatedObject(self, &outlineRootKey);
+    if (!root || root == [NSNull null])
+        return NO;
+    NSMutableArray *items = [NSMutableArray arrayWithObject: root];
+    for (NSUInteger n = 0; n < [items count]; n++) {
+        PDFOutline *item = [items objectAtIndex: n];
+        if ([[item action] _darlingChanged])
+            return YES;
+        for (NSUInteger i = 0; i < [item numberOfChildren]; i++)
+            [items addObject: [item childAtIndex: i]];
+    }
+    return NO;
 }
 
 - (void)setOutlineRoot:(PDFOutline *)outlineRoot

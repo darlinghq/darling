@@ -569,7 +569,7 @@ static NSColor *colorOfValue(id value)
 {
     NSDictionary *read, *values;
     @synchronized ([self _darlingLock]) {
-        if (_darlingState->touched)
+        if (_darlingState->touched || [_darlingState->action _darlingChanged])
             return NO;
         read = [[_darlingState->read retain] autorelease];
         values = [[_darlingState->values retain] autorelease];

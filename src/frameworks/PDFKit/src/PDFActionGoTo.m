@@ -19,6 +19,7 @@
 
 #import <PDFKit/PDFActionGoTo.h>
 #import <PDFKit/PDFDestination.h>
+#import "PDFAnnotationInternal.h"
 
 @implementation PDFActionGoTo
 
@@ -42,6 +43,7 @@
 
 - (void)setDestination:(PDFDestination *)destination
 {
+    [self _darlingSetChanged];
     [destination retain];
     [_destination release];
     _destination = destination;
@@ -55,7 +57,7 @@
 - (id)copyWithZone:(NSZone *)zone
 {
     PDFActionGoTo *copy = [super copyWithZone: zone];
-    [copy setDestination: _destination];
+    copy->_destination = [_destination retain];
     return copy;
 }
 

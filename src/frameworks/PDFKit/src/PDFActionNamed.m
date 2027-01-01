@@ -18,6 +18,7 @@
 */
 
 #import <PDFKit/PDFActionNamed.h>
+#import "PDFAnnotationInternal.h"
 
 @implementation PDFActionNamed
 
@@ -35,6 +36,7 @@
 
 - (void)setName:(PDFActionNamedName)name
 {
+    [self _darlingSetChanged];
     _name = name;
 }
 
@@ -46,7 +48,7 @@
 - (id)copyWithZone:(NSZone *)zone
 {
     PDFActionNamed *copy = [super copyWithZone: zone];
-    [copy setName: _name];
+    copy->_name = _name;
     return copy;
 }
 

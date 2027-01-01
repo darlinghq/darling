@@ -19,12 +19,26 @@
 
 #import <PDFKit/PDFAction.h>
 #import <darling-stub-forwarding.h>
+#import <objc/runtime.h>
+#import "PDFAnnotationInternal.h"
+
+static char changedKey;
 
 @implementation PDFAction
 
 - (NSString *)type
 {
     return @"";
+}
+
+- (void)_darlingSetChanged
+{
+    objc_setAssociatedObject(self, &changedKey, [NSNumber numberWithBool: YES], OBJC_ASSOCIATION_RETAIN);
+}
+
+- (BOOL)_darlingChanged
+{
+    return objc_getAssociatedObject(self, &changedKey) != nil;
 }
 
 - (id)copyWithZone:(NSZone *)zone

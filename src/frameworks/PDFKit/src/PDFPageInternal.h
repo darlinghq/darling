@@ -54,6 +54,8 @@ static inline CGAffineTransform DarlingPDFPageTurn(NSInteger rotation, CGSize si
 - (PDFDocumentReader *)_reader;
 // The information dictionary of the file, as documentAttributes first gives it.
 - (NSDictionary *)_darlingFileAttributes;
+// Whether an action of the table of contents was changed where it is.
+- (BOOL)_darlingOutlineActionChanged;
 // Adds a selection for each match on the page, in the order of the text.
 - (void)_addMatchesOfString:(NSString *)string options:(NSStringCompareOptions)options
                      onPage:(PDFPage *)page to:(NSMutableArray *)found;

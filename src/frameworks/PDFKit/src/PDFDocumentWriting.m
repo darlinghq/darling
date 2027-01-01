@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Darling Developers
 // Saving. What can be written is the opened file with the text markups added since, as an incremental update; every
-// other change is refused, and the file on disk stays as it is. Nothing is reset by a save, so each one is made from
+// other change is refused, and the file on disk stays as it is. Opening or closing an outline item is how it is shown,
+// not a change. A mark taken away and added again is written where it was, not on top. Nothing is reset by a save, so
+// each one is made from
 // the opened bytes again: a file that another program changed meanwhile is overwritten, as by any save (NSDocument
 // asks first). The one place that decides is -_darlingData:.
 // Test: tests/src/pdfkit_save.m
@@ -16,22 +18,31 @@
 #import "PDFAnnotationInternal.h"
 #import "PDFPageInternal.h"
 #import "PDFMarkWriter.h"
+#include <errno.h>
 #include <fcntl.h>
 #include <math.h>
 #include <sys/stat.h>
-#include <time.h>
 #include <unistd.h>
 
-// A date as a file writes it (7.9.4), nil for one that cannot be.
+// A date as a file writes it (7.9.4), nil for one that cannot be. Computed here because time_t has 32 bits on i386.
 static NSString *fileDate(NSDate *date)
 {
     NSTimeInterval seconds = [date timeIntervalSince1970];
-    time_t when = (time_t) seconds;
-    struct tm parts;
-    if (!(fabs(seconds) < 2e11) || gmtime_r(&when, &parts) == NULL || parts.tm_year < -1900 || parts.tm_year > 8099)
+    if (!(fabs(seconds) < 2e11))
         return nil;
-    return [NSString stringWithFormat: @"D:%04d%02d%02d%02d%02d%02dZ", parts.tm_year + 1900, parts.tm_mon + 1,
-        parts.tm_mday, parts.tm_hour, parts.tm_min, parts.tm_sec];
+    long long when = (long long) floor(seconds);
+    long long days = when / 86400 - (when % 86400 < 0), left = when - days * 86400;
+    // the civil date of a day, counted in eras of 400 years that begin on 1 March
+    long long z = days + 719468, era = (z >= 0 ? z : z - 146096) / 146097, dayOfEra = z - era * 146097;
+    long long yearOfEra = (dayOfEra - dayOfEra / 1460 + dayOfEra / 36524 - dayOfEra / 146096) / 365;
+    long long dayOfYear = dayOfEra - (365 * yearOfEra + yearOfEra / 4 - yearOfEra / 100);
+    long long month = (5 * dayOfYear + 2) / 153, day = dayOfYear - (153 * month + 2) / 5 + 1;
+    month += month < 10 ? 3 : -9;
+    long long year = yearOfEra + era * 400 + (month <= 2);
+    if (year < 0 || year > 9999)
+        return nil;
+    return [NSString stringWithFormat: @"D:%04d%02d%02d%02d%02d%02dZ", (int) year, (int) month, (int) day,
+        (int) (left / 3600), (int) (left / 60 % 60), (int) (left % 60)];
 }
 
 // The mark an added annotation stands for, or nil with why it cannot be saved.
@@ -50,6 +61,17 @@ static DarlingPDFMark *markOfAnnotation(PDFAnnotation *annotation, NSUInteger pa
     for (NSString *key in values) {
         if (![written containsObject: key]) {
             *reason = [NSString stringWithFormat: @"a mark has a property that cannot be saved so far (%@)", key];
+            return nil;
+        }
+    }
+
+    // only -initWithBounds:forType:withProperties: takes a value of another type
+    for (NSString *key in [NSArray arrayWithObjects: PDFAnnotationKeyContents, PDFAnnotationKeyTextLabel,
+            PDFAnnotationKeyFlags, nil]) {
+        id value = [values objectForKey: key];
+        Class class = [key isEqualToString: PDFAnnotationKeyFlags] ? [NSNumber class] : [NSString class];
+        if (value && ![value isKindOfClass: class]) {
+            *reason = [NSString stringWithFormat: @"a mark has a %@ of a wrong type", key];
             return nil;
         }
     }
@@ -165,28 +187,22 @@ static DarlingPDFMark *markOfAnnotation(PDFAnnotation *annotation, NSUInteger pa
     }
     O2PDFDocument *document = (O2PDFDocument *) _documentRef;
     NSMutableArray *marks = [NSMutableArray array];
-    // a locked document takes no change of its pages
-    if (![self isLocked]) {
-        if ([_pages count] != CGPDFDocumentGetNumberOfPages(_documentRef)) {
-            *reason = @"pages were added or removed, which cannot be saved so far";
+    for (NSUInteger i = 0; i < [_pages count]; i++) {
+        PDFPage *page = [_pages objectAtIndex: i];
+        if ((id) page == [NSNull null])
+            continue;
+        *reason = [page _darlingAddMarksTo: marks pageIndex: i];
+        if (*reason)
             return nil;
-        }
-        for (NSUInteger i = 0; i < [_pages count]; i++) {
-            PDFPage *page = [_pages objectAtIndex: i];
-            if ((id) page == [NSNull null])
-                continue;
-            *reason = [page _darlingAddMarksTo: marks pageIndex: i];
-            if (*reason)
-                return nil;
-        }
-        if (_reader->_outlineChanged) {
-            *reason = @"the table of contents was changed, which cannot be saved so far";
-            return nil;
-        }
-        if (_attributesLoaded && ![_attributes isEqual: [self _darlingFileAttributes]]) {
-            *reason = @"the document's information was changed, which cannot be saved so far";
-            return nil;
-        }
+    }
+    if (_reader->_outlineChanged || [self _darlingOutlineActionChanged]) {
+        *reason = @"the table of contents was changed, which cannot be saved so far";
+        return nil;
+    }
+    // what a locked document had cannot be read, so whatever was set on it counts
+    if (_attributesLoaded && ([self isLocked] || ![_attributes isEqual: [self _darlingFileAttributes]])) {
+        *reason = @"the document's information was changed, which cannot be saved so far";
+        return nil;
     }
     return [marks count] ? DarlingPDFWriteMarks(document, marks, reason) : [[document xref] data];
 }
@@ -222,7 +238,8 @@ static DarlingPDFMark *markOfAnnotation(PDFAnnotation *annotation, NSUInteger pa
     return [self dataRepresentationWithOptions: nil];
 }
 
-// A file that exists is replaced by one written beside it, with its permissions; a link keeps leading to it. NSDocument
+// A file that exists is replaced by one written beside it (the replacement keeps its permissions); a link keeps
+// leading to it. NSDocument
 // gives a path where nothing is yet and replaces the original itself.
 static BOOL writeFile(NSData *data, NSString *path, NSString **reason)
 {
@@ -249,12 +266,14 @@ static BOOL writeFile(NSData *data, NSString *path, NSString **reason)
     size_t left = [data length];
     while (left > 0) {
         ssize_t wrote = write(file, bytes, left);
+        if (wrote < 0 && errno == EINTR)
+            continue;
         if (wrote <= 0)
             break;
         bytes += wrote;
         left -= wrote;
     }
-    BOOL ok = left == 0 && fchmod(file, info.st_mode & 0777) == 0 && fsync(file) == 0;
+    BOOL ok = left == 0 && fsync(file) == 0;
     ok = close(file) == 0 && ok;
     if (ok) {
         NSURL *written = [NSURL fileURLWithPath:

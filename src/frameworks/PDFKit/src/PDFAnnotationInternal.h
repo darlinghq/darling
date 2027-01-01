@@ -5,7 +5,9 @@
 #import <PDFKit/PDFAnnotation.h>
 #import <PDFKit/PDFBorder.h>
 
-@class PDFAction, PDFDocumentReader;
+#import <PDFKit/PDFAction.h>
+
+@class PDFDocumentReader;
 
 struct DarlingPDFAnnotationState {
     PDFPage *page; // a weak reference: the page keeps its annotations
@@ -40,6 +42,12 @@ typedef struct {
 - (BOOL)_darlingIsFromFile;
 // Whether an annotation of a file holds what it did when read.
 - (BOOL)_darlingIsAsRead;
+@end
+
+// An action can be changed where it is, which neither its annotation nor its outline item notices: it says so itself.
+@interface PDFAction (PDFKitInternal)
+- (void)_darlingSetChanged;
+- (BOOL)_darlingChanged;
 @end
 
 @interface PDFBorder (PDFKitInternal)

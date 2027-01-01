@@ -18,6 +18,7 @@
 */
 
 #import <PDFKit/PDFActionURL.h>
+#import "PDFAnnotationInternal.h"
 
 @implementation PDFActionURL
 
@@ -41,6 +42,7 @@
 
 - (void)setURL:(NSURL *)url
 {
+    [self _darlingSetChanged];
     NSURL *copy = [url copy];
     [_url release];
     _url = copy;
@@ -54,7 +56,7 @@
 - (id)copyWithZone:(NSZone *)zone
 {
     PDFActionURL *copy = [super copyWithZone: zone];
-    [copy setURL: _url];
+    copy->_url = [_url copy];
     return copy;
 }
 
