@@ -101,6 +101,10 @@ static atomic_int pin_gate, pin_gate_entered, pin_gate_release, pin_gate_signal;
 __attribute__((unused)) static void pin_gate_arm(void) { atomic_store(&pin_gate_entered, 0); atomic_store(&pin_gate_release, 0); atomic_store(&pin_gate, 1); }
 __attribute__((unused)) static void pin_gate_wait_entered(void) { while (!atomic_load(&pin_gate_entered)) ; }
 static atomic_int pin_calls, pin_fail_at, pin_refusals, unpin_mismatches, pin_bypass;
+// pins_in: pins not yet unpinned (two calls on one handle at once show as 2); pin_slow: the pin lingers, so that a second caller can get in
+static atomic_int pins_in, pins_in_max, pin_slow;
+// pin_past_4gib: pins asked for a range that ends beyond 4 GiB (64-bit sum): the shim must refuse such a range itself and never ask the host
+static atomic_int pin_past_4gib;
 static pthread_mutex_t pin_lock = PTHREAD_MUTEX_INITIALIZER;
 static struct { uint64_t address, length; } pinned[64];
 static unsigned npinned;
@@ -109,6 +113,8 @@ static int fake_pin(uint64_t address, uint64_t length, unsigned access)
 	uint64_t a = (uint64_t) window + address;
 	const uint64_t end = a + length;
 	const int call = atomic_fetch_add(&pin_calls, 1) + 1;
+	if (address > (1ull << 32) || length > (1ull << 32) - address)
+		atomic_fetch_add(&pin_past_4gib, 1);
 	if (atomic_exchange(&pin_gate, 0) == 1)
 	{
 		atomic_store(&pin_gate_entered, 1);
@@ -135,6 +141,13 @@ static int fake_pin(uint64_t address, uint64_t length, unsigned access)
 		atomic_fetch_add(&pin_refusals, 1);
 		return -1;
 	}
+	{
+		int in = atomic_fetch_add(&pins_in, 1) + 1, seen = atomic_load(&pins_in_max);
+		while (in > seen && !atomic_compare_exchange_weak(&pins_in_max, &seen, in))
+			;
+		for (volatile int i = 0; atomic_load(&pin_slow) && i < 200; i++)
+			;
+	}
 	pthread_mutex_lock(&pin_lock);
 	if (npinned < 64)
 	{
@@ -147,6 +160,7 @@ static int fake_pin(uint64_t address, uint64_t length, unsigned access)
 }
 static void fake_unpin(uint64_t address, uint64_t length)
 {
+	atomic_fetch_sub(&pins_in, 1);
 	pthread_mutex_lock(&pin_lock);
 	unsigned i = 0;
 	while (i < npinned && !(pinned[i].address == address && pinned[i].length == length))
@@ -163,7 +177,7 @@ __attribute__((unused)) static int pins_balanced(void)
 	pthread_mutex_lock(&pin_lock);
 	const unsigned left = npinned;
 	pthread_mutex_unlock(&pin_lock);
-	return left == 0 && atomic_load(&unpin_mismatches) == 0;
+	return left == 0 && atomic_load(&unpin_mismatches) == 0 && atomic_load(&pin_past_4gib) == 0;   // and the shim never asked to pin past 4 GiB
 }
 static const struct m68kb_host* host_window(void)
 {

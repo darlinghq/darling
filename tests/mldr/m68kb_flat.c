@@ -172,6 +172,15 @@ static void test_run_addresses(void)
 	CHECK_CODE(m68kb_run(h, last + 4, 10, &event), M68KB_E_INVAL, "run: the block ends one word past 4 GiB");
 	CHECK_CODE(m68kb_run(h, 0xFFFFFFFCu, 10, &event), M68KB_E_INVAL, "run: the block wraps around 32 bits");
 	CHECK_CODE(m68kb_run(h, 0xFFFFFFFFu & ~3u, 10, &event), M68KB_E_INVAL, "run: the block starts in the last word");
+	// the shim's own check of the range, not the host's pin: a pin that says yes to anything must not make a block past 4 GiB run
+	{
+		const int before = atomic_load(&pin_calls);
+		atomic_store(&pin_bypass, 1);
+		CHECK_CODE(m68kb_run(h, last + 4, 10, &event), M68KB_E_INVAL, "run: one word past 4 GiB, the pin says yes to anything");
+		CHECK_CODE(m68kb_run(h, 0xFFFFFFFCu, 10, &event), M68KB_E_INVAL, "run: the block wraps, the pin says yes to anything");
+		atomic_store(&pin_bypass, 0);
+		check(atomic_load(&pin_calls) == before, "run: a block past 4 GiB is refused before the pin is asked");
+	}
 	// a block that is mapped, at the edge of the mapped memory: inside
 	regs_init(base + GUEST_SIZE - size, CODE, STACK, 0x2700);
 	PUT(CODE, JMP_STUB(0));
@@ -249,6 +258,7 @@ static void test_settings(void)
 		CHECK_CODE(m68kb_trace_set_traps(h, DATA, M68K_TRACE_MAX_TRAPS + 1), M68KB_E_INVAL, "traps: one more than the engine keeps");
 		CHECK_CODE(m68kb_trace_set_traps(h, DATA, 16777216u), M68KB_E_INVAL, "traps: 16 million entries");
 		check(atomic_load(&pin_calls) == before, "traps: a table that is too long pins nothing");
+		CHECK_CODE(m68kb_trace_set_traps(h, DATA, M68K_TRACE_MAX_TRAPS), M68KB_OK, "traps: exactly the most the engine keeps");
 	}
 	// (with tracing off the engine does nothing with the tables; with it on, the valid calls above are the engine's)
 	wr32(LOWMEM + M68K_LM_TICKS, 0);

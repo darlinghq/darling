@@ -187,6 +187,44 @@ static void* stale_thread(void* arg)
 	}
 	return NULL;
 }
+// Two or more threads call on ONE live handle at the same time: at most one may be inside (its pin is taken with the slot BUSY and given
+// back before the slot is IDLE again), so the pins of that handle never overlap: pins_in_max is 1. This is what turns red when the
+// compare-exchange of a call becomes a plain load and a store (the test is a race: it is repeated in rounds, and a round with no call
+// refused as BUSY would prove nothing, so that is a failure too).
+static atomic_int tc_ok, tc_busy, tc_other;
+static uint32_t tc_handle;
+static void* twocall_thread(void* arg)
+{
+	(void) arg;
+	for (int i = 0; i < 100000; i++)
+	{
+		int r = m68kb_clock_sync(tc_handle);
+		atomic_fetch_add(r == M68KB_OK ? &tc_ok : r == M68KB_E_BUSY ? &tc_busy : &tc_other, 1);
+	}
+	return NULL;
+}
+// Limits: on a machine with one core the defect (two calls in one slot) would probably pass by luck, since a thread would have to be
+// stopped between two instructions. At macOS's background priority the threads starve and the watchdog ends the test, so do not run
+// it at that priority.
+static void test_twocall(void)
+{
+	tc_handle = create(M68K_MODEL_68020);
+	atomic_store(&pin_slow, 1);
+	for (int round = 0; round < 5; round++)
+	{
+		atomic_store(&pins_in_max, 0);
+		pthread_t t[3];
+		for (int i = 0; i < 3; i++)
+			pthread_create(&t[i], NULL, twocall_thread, NULL);
+		for (int i = 0; i < 3; i++)
+			pthread_join(t[i], NULL);
+		check(atomic_load(&pins_in_max) == 1, "twocall: two calls on one handle were inside at once");
+	}
+	atomic_store(&pin_slow, 0);
+	check(atomic_load(&tc_other) == 0, "twocall: every call gave OK or BUSY");
+	check(atomic_load(&tc_busy) > 0 && atomic_load(&tc_ok) > 0, "twocall: the threads did meet (some calls BUSY, some OK)");
+	CHECK_CODE(m68kb_destroy(tc_handle), M68KB_OK, "twocall: destroy");
+}
 // the generation never becomes 0 (a handle of generation 0 is no handle), also at the wrap, which takes 2^28 creates to reach
 static void test_generations(void)
 {
@@ -236,6 +274,7 @@ int main(void)
 	test_threads();
 	test_stale_race();
 	test_generations();
+	test_twocall();
 	check(pins_balanced(), "every unpin matches a pin, and nothing is left pinned");
 	if (atomic_load(&failures))
 	{
