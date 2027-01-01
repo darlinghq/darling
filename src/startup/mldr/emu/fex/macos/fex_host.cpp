@@ -2079,6 +2079,8 @@ int main(int argc, char** argv) {
     if ((e = guest_sys_image(image, inside, sizeof inside))) die("%s is not a program inside the root: %s", image, strerror(e));
     image = inside;
     if (g_sys.vchroot) g_gargv[0] = const_cast<char*>(guest_sys_show(&g_sys, inside, argv0, sizeof argv0));
+    for (int k = 1; k < g_gargc; k++) guest_sys_hide_root(&g_sys, g_gargv[k]);
+    for (char** v = environ; *v; v++) guest_sys_hide_root(&g_sys, *v);
   }
   const bool macho = is_macho(image);
   g_macho = macho;

@@ -62,6 +62,8 @@ int guest_sys_set_root(const char *dir);
 int guest_sys_image(const char *path, char *out, size_t cap); /* the program: a host path that must lie inside the root */
 int guest_sys_root_lookup(const char *guest, char *out, size_t cap); /* a library the guest names, inside the root */
 const char *guest_sys_show(const struct guest_sys *gs, const char *host, char *buf, size_t cap);
+/* an argument or NAME=VALUE for the guest, changed in place: the root's own path out of it, it only gets shorter */
+void guest_sys_hide_root(const struct guest_sys *gs, char *s);
 int guest_sys_enter_root(void); /* chdir into the root if the working folder is outside it */
 int guest_sys_vpath(const struct guest_sys *gs, uint64_t g, unsigned how, char *out, size_t cap);
 int guest_sys_vopen(struct guest_sys *gs, uint64_t dirfd_arg, uint64_t g, int flags, int mode, uint64_t *ret);

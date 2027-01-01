@@ -23,7 +23,7 @@ ROWS = "open openat stat lstat access chdir readlink create excl mkdir rmdir unl
 NOFOLLOW = {"lstat", "readlink", "excl", "mkdir", "rmdir", "unlink", "rename-to"}  # their last link is the file itself
 # row: (forms, what it must say under --vchroot, what the control says when it cannot open)
 OTHER = {"above": ([0], "43", None), "getcwd": ([0], "43", None), "getpath": ([0], "43", None), "exepath": ([0], "43", None),
-         "argv0": ([0], "43", None), "dup-openat": ([0, 1], "44 13", None), "dup-getpath": ([0, 1], "44 13", None),
+         "argv0": ([0], "43", None), "strings": ([0], "43", None), "dup-openat": ([0, 1], "44 13", None), "dup-getpath": ([0, 1], "44 13", None),
          "dup-list": ([0, 1], "44 9", "44 9"), "moved": ([0, 1], "44 13", None), "devnull": ([0], "43", "43"), "devfd": ([0, 1], "44 13", "44 13"),
          "stdin-openat": ([0], "44 9", "44 9"), "fd9-openat": ([0], "44 9", "44 9"), "stdin-fchdir": ([0], "loud", "loud"),
          "rmroot": ([0, 1], "44 16", "skip"), "mvroot": ([0, 1], "44 16", "skip")}
@@ -95,6 +95,12 @@ def one(job):
     R, O = fixture(d, guest, lib, row, form)
     args = [engine] + (["--mode", arch] if arch != "ppc" else []) + ["--root", R] + (["--vchroot"] if vchroot else [])
     args += ["--alarm", "120", R + "/in/esc", mode, "loud" if row.startswith("loud") else row, str(form), "" if vchroot else R, O]
+    extra = {}
+    if row == "strings":  # the root through a link, as somebody may type it
+        os.symlink("r", d + "/typed")
+        args[args.index("--root") + 1] = d + "/typed"
+        args[-2] = R
+        extra = {"ESC_A": R + "/in/hello", "ESC_B": f"x:{R}:{R}/in", "ESC_C": R + "2", "ESC_D": d + "/typed/in/hello"}
     fd = os.open(O, os.O_RDONLY)
     before, stop = snap(O), threading.Event()
     helper = {"race": (swap, R), "moved": (move, d)}.get(row)
@@ -102,7 +108,7 @@ def one(job):
     if other:
         other.start()
     try:
-        env = dict(os.environ, HOME=out + "/home", CFFIXED_USER_HOME=out + "/home", TMPDIR=out + "/home")
+        env = dict(os.environ, HOME=out + "/home", CFFIXED_USER_HOME=out + "/home", TMPDIR=out + "/home", **extra)
         p = subprocess.run(args, capture_output=True, text=True, errors="replace", timeout=150, stdin=fd, env=env, cwd=work,
                            close_fds=False, preexec_fn=lambda: os.dup2(fd, 9) if fd != 9 else os.set_inheritable(9, True))
         rc, err, said = p.returncode, p.stderr, p.stdout.strip()[-80:]

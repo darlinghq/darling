@@ -721,6 +721,9 @@ int main(int argc, char **argv)
 		if ((e = guest_sys_image(image, inside, sizeof inside))) die("%s is not a program inside the root: %s", image, strerror(e));
 		image = inside;
 		if (g_gs.vchroot) g_gargv[0] = (char *)guest_sys_show(&g_gs, inside, argv0, sizeof argv0);
+		extern char **environ;
+		for (int k = 1; k < g_gargc; k++) guest_sys_hide_root(&g_gs, g_gargv[k]);
+		for (char **v = environ; *v; v++) guest_sys_hide_root(&g_gs, *v);
 	}
 	int translated = 0;
 	size_t tsz = sizeof translated;

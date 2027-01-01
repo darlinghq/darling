@@ -292,6 +292,8 @@ static int canonical(const char *path, char out[VCHROOT_MAX])
 	return err;
 }
 
+static char g_typed[VCHROOT_MAX]; /* the root as the starter wrote it, which may differ from F_GETPATH's spelling */
+
 int guest_sys_set_root(const char *dir)
 {
 	char canon[VCHROOT_MAX];
@@ -300,7 +302,32 @@ int guest_sys_set_root(const char *dir)
 	if (err) return err;
 	if (stat(canon, &st) != 0) return errno;
 	if (!S_ISDIR(st.st_mode)) return ENOTDIR;
-	return set_root(canon) != 0 ? EINVAL : 0;
+	if (set_root(canon) != 0) return EINVAL;
+	size_t n = strlen(dir);
+	while (n > 1 && dir[n - 1] == '/') n--;
+	if (dir[0] == '/' && n > 1 && n < sizeof g_typed) memcpy(g_typed, dir, n), g_typed[n] = '\0';
+	return 0;
+}
+
+/* Cuts every `root` out of s; "/" stays where nothing follows. ROOT2 and ROOT.old are other names, so they are left. */
+static void cut_root(char *s, const char *root)
+{
+	const size_t n = strlen(root);
+	if (n < 2) return;
+	for (char *p = s; (p = strstr(p, root));) {
+		char *end = p + n;
+		if (*end && !strchr("/:;,\"'", *end)) { p = end; continue; }
+		if (*end != '/') *p++ = '/';
+		memmove(p, end, strlen(end) + 1);
+	}
+}
+
+void guest_sys_hide_root(const struct guest_sys *gs, char *s)
+{
+	if (!gs->vchroot) return;
+	cut_root(s, g_root);
+	cut_root(s, g_typed);
+	if (v_starts(g_root, "/private/")) cut_root(s, g_root + 8); /* /tmp and /var are links to there */
 }
 
 int guest_sys_image(const char *path, char *out, size_t cap)
