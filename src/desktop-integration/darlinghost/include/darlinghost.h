@@ -29,7 +29,7 @@ extern "C" {
 #define DH_STATIC_ASSERT(c, n) typedef char dh_assert_##n[(c) ? 1 : -1]
 #endif
 
-#define DH_API_VERSION ((0u << 16) | 1u) /* major << 16 | minor; a different major is DH_E_VERSION. 0.1 until the first PR merges */
+#define DH_API_VERSION ((0u << 16) | 1u) /* major << 16 | minor; a different major is DH_E_VERSION. 0.1 until the first PR merges; from then on every change of a message id or size raises it */
 
 /* status: 0 or a negative DH_E_* (video maps them to OSStatus) */
 #define DH_OK 0
@@ -176,10 +176,16 @@ typedef struct dh_screen_info_s {
 /* Key events. code is the Mac virtual key code (kVK_*). x and y are not a position.
    DH_EV_KEY_DOWN: x is the character the key press produced, y the one without modifiers other than Shift (like charactersIgnoringModifiers), each
    one Unicode scalar (1 to 0x10FFFF, no surrogate) or 0 for none. Return, Tab, Escape and Backspace give 13, 9, 27 and 127, Enter on
-   the keypad (code 76) 3. Arrows, function keys, Help, Home, End, Page Up, Page Down and Forward Delete give 0 and 0: use the key code. Ctrl and A gives x 1, y 'a'. With Cmd held x is not
+   the keypad (code 76) 3, Tab with Shift 25 in x and y. Arrows, function keys, Help, Home, End, Page Up, Page Down, Forward Delete and Clear on
+   the keypad (code 71) give 0 and 0: use the key code. Ctrl and A gives x 1, y 'a'. Ctrl with Space, or with the key that gives '@', produces U+0000,
+   which x cannot tell from none: x is 0, y is ' ' or '@', and a client that wants the NUL makes it from mods and y. With Cmd held x is not
    text to insert; the client decides that from mods. A held key repeats with DH_EVF_REPEAT and x and y filled.
-   DH_EV_KEY_UP: x and y are 0; a client that needs the character remembers it from the KEY_DOWN. When a window loses the focus, a KEY_UP comes for
-   every key still held, then DH_EV_FOCUS 0. When it gains the focus, DH_EV_FOCUS 1 comes, then a KEY_DOWN for every modifier key that is down.
+   DH_EV_KEY_UP: x and y are 0; a client that needs the character remembers it from the KEY_DOWN. KEY_DOWN and KEY_UP stay a pair: a key whose
+   KEY_DOWN was sent always gets its KEY_UP, any other key none. When a window loses the focus, a KEY_UP comes for every key whose KEY_DOWN was sent
+   and that is still held, then DH_EV_FOCUS 0. When it gains the focus, DH_EV_FOCUS 1 comes, then a KEY_DOWN for every modifier key that is down.
+   A key that an input method uses, such as the letters of a composition or the Return that ends it, is not sent at all, neither down nor up; its
+   result, if any, comes as DH_EV_TEXT. If the input method becomes active or ends while a key is held, the pair rule decides.
+   Modifier keys are always reported, also during a composition.
    DH_EV_TEXT: text that is not one key and one character: an input method, the result of a dead key, several characters. code is one Unicode scalar;
    a longer text is one event after the other. One key press never gives its text twice: if TEXT follows, its KEY_DOWN has x 0. A dead key itself has x 0
    and no TEXT. Text need not belong to a key at all; TEXT that comes from a held key carries DH_EVF_REPEAT, other text never.
