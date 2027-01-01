@@ -6432,7 +6432,8 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftAVFoundation AND TARGET swiftNetwork A
 			"coregraphics_clip_rects|CoreGraphics"
 			"nw_listener_state|Network,Foundation"
 			"localized_string_resource_codable|Foundation"
-			"avfoundation_variant_metadata|AVFoundation,CoreMedia,Foundation|-parse-as-library")
+			"avfoundation_variant_metadata|AVFoundation,CoreMedia,Foundation|-parse-as-library"
+			"foundation_comparison_result_codable|Foundation")
 		string(REPLACE "|" ";" entry "${entry};")
 		list(GET entry 0 name)
 		list(GET entry 1 modules)
