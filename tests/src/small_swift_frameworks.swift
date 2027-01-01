@@ -107,4 +107,12 @@ check(results == ["4"], "oneshot ignores later values: \(results)")
 check(cancelled, "oneshot cancels its subscription")
 check(held == nil, "oneshot releases the closure")
 
+let launchTypes = [ContinuityLaunchRequest.appLaunchType, ContinuityLaunchRequest.widgetLaunchType,
+	ContinuityLaunchRequest.notificationLaunchType, ContinuityLaunchRequest.liveActivityLaunchType]
+check(Set(launchTypes).count == 4 && !launchTypes.contains(""), "the launch types differ")
+let request = try? ContinuityLaunchRequest(decoding: Data(#"{"type":"x"}"#.utf8))
+check(request?.type == "x", "a launch request keeps its type")
+check(request?.translateIfNeeded().type == "x", "translation leaves the request unchanged")
+check((try? ContinuityLaunchRequest(decoding: Data("[1]".utf8))) == nil, "a launch request rejects an array")
+
 exit(failures == 0 ? 0 : 1)

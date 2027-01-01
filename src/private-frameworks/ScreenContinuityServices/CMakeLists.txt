@@ -12,6 +12,8 @@ set(DARLING_SWIFT_RUNTIME_DIR "${CMAKE_SOURCE_DIR}/src/external/swift")
 add_darling_swift_library(ScreenContinuityServices
 	PRIVATE_FRAMEWORK
 	SOURCES src/ContinuityLaunchRequest.swift
+	MODULES Foundation
 	LINK_FLAGS
 		"\"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\""
+	LIBRARIES Foundation
 )
