@@ -29,6 +29,7 @@
 #include "guest_sys.h"
 #include "macho_map.h"
 #include "ppc_mach.h"
+#include "ppcg_bridge.h"
 
 #define WINDOW_SIZE (1ull << 32)
 #define STACK_LO 0xEFF00000u
@@ -221,6 +222,7 @@ static enum emu_ppc_next on_syscall(struct emu_ppc_cpu *cpu, uint32_t inst)
 	const uint32_t no = cpu->gpr[0];
 	const uint32_t a0 = cpu->gpr[3], a1 = cpu->gpr[4], a2 = cpu->gpr[5], a3 = cpu->gpr[6], a4 = cpu->gpr[7];
 	g_syscalls++;
+	PPCG_BRIDGE_HOOK(cpu, no);
 	int fd;
 	ssize_t n;
 	switch (no) {
@@ -626,6 +628,7 @@ static int load_dylib(uint64_t base, const char *guest, const char *host)
 	int nmy_deps = 0;
 	load_image_deps(base, &g_loaded[idx], my_deps, &nmy_deps);
 	binder_link(&g_loaded[idx], my_deps, nmy_deps);
+	PPCG_BRIDGE_VERIFY(guest, &g_loaded[idx]);
 	g_loading[idx] = 2;
 	report_span(strcmp(guest, "/usr/lib/libSystem.B.dylib") == 0 ? "libsystem" : guest, &g_loaded[idx]);
 	return idx;
@@ -665,9 +668,11 @@ static uint32_t load_macho(const char *path, uint32_t *sp)
 	macho_map_image_as(&macho_arch_ppc, base, path, &img);
 	load_image_deps(base, &img, lib_ptrs, &nlibs);
 	binder_link(&img, lib_ptrs, nlibs);
+	PPCG_BRIDGE_VERIFY_MAIN(path, &img);
 	report_span("exe", &img);
 	r = gmem_map(base + STACK_LO, STACK_HI - STACK_LO, GMEM_PROT_READ | GMEM_PROT_WRITE, GMEM_MAP_PRIVATE | GMEM_MAP_ANON, -1, 0);
 	if (r < 0) die("map stack failed (%ld)", r);
+	PPCG_BRIDGE_OPEN(g_gs.win, WINDOW_SIZE);
 	*sp = build_start(path);
 	fprintf(stderr, "ppcg_host: window 0x%llx\n", (unsigned long long)base);
 	return (uint32_t)img.entry;
