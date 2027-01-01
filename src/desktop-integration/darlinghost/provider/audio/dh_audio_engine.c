@@ -15,6 +15,11 @@ uint32_t dh_aeng_ring_frames(uint32_t n) {
 	return g;
 }
 
+uint32_t dh_aeng_ring_for(uint32_t block, uint32_t period) {
+	uint64_t a = 2ull * block, b = 2ull * period + block, r = a > b ? a : b;
+	return r > 0xffffffffull ? 0xffffffffu : (uint32_t)r;
+}
+
 int32_t dh_aeng_check(const dh_audio_desc *d) {
 	if (!d || d->flags || d->latency_us > DH_AENG_MAX_TARGET_US || !dh_aeng_ring_frames(d->ring_frames)) return DH_E_INVAL;
 	if (!d->channels || d->channels > MAX_CHANNELS) return DH_E_INVAL;
@@ -55,13 +60,13 @@ static void convert(const dh_aeng *e, const uint8_t *in, uint32_t n, float *out,
 // store is a release store, so a reader that sees the even value sees the fields. The reader's acquire load of the first word keeps
 // its field loads after it, and its acquire fence keeps them before the second load. If both words are equal and even, no write
 // overlapped the reads. arm64 needs both fences: its loads and stores reorder freely.
-static void publish(dh_aeng *e, uint64_t ticks, uint64_t frames) {
+static void publish(dh_aeng *e, uint64_t ticks, uint64_t frames, uint64_t consumed) {
 	uint32_t s = atomic_load_explicit(&e->seq, memory_order_relaxed);
 	atomic_store_explicit(&e->seq, s + 1, memory_order_relaxed);
 	atomic_thread_fence(memory_order_release);
 	atomic_store_explicit(&e->c_ticks, ticks, memory_order_relaxed);
 	atomic_store_explicit(&e->c_frames, frames, memory_order_relaxed);
-	atomic_store_explicit(&e->c_consumed, e->consumed, memory_order_relaxed);
+	atomic_store_explicit(&e->c_consumed, consumed, memory_order_relaxed);
 	atomic_store_explicit(&e->c_underruns, e->underruns, memory_order_relaxed);
 	atomic_store_explicit(&e->seq, s + 2, memory_order_release);
 }
@@ -96,8 +101,9 @@ int32_t dh_aeng_status(const dh_aeng *e) { return e && !atomic_load_explicit(&((
 
 // Everything a callback does: no lock, no allocation, no logging. The ring's peer is hostile, so an index that breaks the rules ends
 // the stream (dead) and the rest is silence. A short pull is one underrun.
-uint32_t dh_aeng_run(dh_aeng *e, float *out, uint32_t frames, uint32_t out_ch, uint64_t ticks, uint64_t devframes) {
+uint32_t dh_aeng_run(dh_aeng *e, float *out, uint32_t frames, uint32_t out_ch, uint64_t ticks, uint64_t devframes, int at_start) {
 	uint8_t scratch[DH_AENG_CHUNK * 8];
+	uint64_t before = e->consumed;
 	uint32_t done = 0, was_dead = atomic_load_explicit(&e->dead, memory_order_acquire);
 	while (!was_dead && done < frames) {
 		uint32_t want = frames - done < DH_AENG_CHUNK ? frames - done : DH_AENG_CHUNK, got = 0;
@@ -109,9 +115,23 @@ uint32_t dh_aeng_run(dh_aeng *e, float *out, uint32_t frames, uint32_t out_ch, u
 	if (done < frames) memset(out + (size_t)done * out_ch, 0, (size_t)(frames - done) * out_ch * sizeof(float));
 	if (!atomic_load_explicit(&e->dead, memory_order_relaxed) && done < frames) e->underruns++;
 	e->consumed += done;
-	publish(e, ticks, devframes);
+	publish(e, ticks, devframes, at_start ? before : e->consumed);
 	if (e->have_worker && (done || (!was_dead && atomic_load_explicit(&e->dead, memory_order_relaxed)))) semaphore_signal(e->sem);
 	return done;
+}
+
+// The device sink's block. `st` is the output unit's sample time of the block's first frame. Device frames are counted here, from 0: a
+// gap in st (up to one second of frames) is added, a restart (st backwards, or a jump over a second, as when the default device
+// changes) adds nothing, so `frames` never goes back. The pair published is that of the block's START: the frame, and the ring count
+// before this pull, so that consumed <= frames always holds and the silence played so far is frames - consumed.
+uint32_t dh_aeng_dev_block(dh_aeng *e, float *out, uint32_t frames, uint32_t out_ch, uint64_t ticks, double st, int st_valid) {
+	uint64_t f = e->dev_next;
+	if (st_valid && st >= 0) {
+		if (e->have_prev && st - e->prev_end >= 1.0 && st - e->prev_end <= (double)e->rate) f += (uint64_t)(st - e->prev_end);
+		e->prev_end = st + frames; e->have_prev = 1;
+	} else e->have_prev = 0;
+	e->dev_next = f + frames;
+	return dh_aeng_run(e, out, frames, out_ch, ticks, f, 1);
 }
 
 static uint64_t frames_to_ns(uint64_t f, uint32_t rate) { return f / rate * 1000000000ull + f % rate * 1000000000ull / rate; }
@@ -120,7 +140,7 @@ int32_t dh_aeng_pull(dh_aeng *e, float *out, uint32_t frames, uint32_t *took) {
 	if (took) *took = 0;
 	if (!e || !out || !took || e->sink != DH_AENG_OFFSCREEN) return DH_E_INVAL;
 	e->frames += frames; // device frames: the silence of an underrun included
-	*took = dh_aeng_run(e, out, frames, e->channels, frames_to_ns(e->frames, e->rate), e->frames);
+	*took = dh_aeng_run(e, out, frames, e->channels, frames_to_ns(e->frames, e->rate), e->frames, 0);
 	return dh_aeng_status(e);
 }
 

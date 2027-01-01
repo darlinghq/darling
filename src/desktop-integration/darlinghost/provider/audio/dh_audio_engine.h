@@ -63,11 +63,18 @@ typedef struct dh_aeng_clock {
 	                   // inOutputTime. The device latency is NOT included: that frame is heard latency_frames later.
 	                   // offscreen: a virtual clock, `frames` converted to nanoseconds (timebase 1/1), moving only with pulls. Do not
 	                   // extrapolate it with the host clock.
-	uint64_t frames;   // device frames, the silence of underruns included
-	uint64_t consumed; // frames taken from the ring
+	uint64_t frames;   // device frames, the silence of underruns included: counted by the engine from 0, never goes back
+	uint64_t consumed; // the ring read count when device frame `frames` plays
+	// Invariant, both sinks: consumed <= frames; frames - consumed is the silence played before that frame; a frame written to the
+	// ring as the W-th (W >= consumed) plays at device frame W + (frames - consumed), if no underrun comes first. Device: the pair
+	// is that of the START of a callback's block (its ring count before the pull). Offscreen: the END of the pull.
 	uint32_t underruns, rate_hz, period_frames, latency_frames, timebase_numer, timebase_denom;
 } dh_aeng_clock;
 
+// The smallest ring, in frames, that the writer's blocks of `block` frames need against a device period of `period`: the writer can
+// only add whole blocks, and the device takes a period at a time. Below it playback underruns all the time. Round up with
+// dh_aeng_ring_frames; above DH_AENG_MAX_RING create refuses it.
+uint32_t dh_aeng_ring_for(uint32_t block, uint32_t period);
 // The ring size create will grant for a request, or 0 if out of range.
 uint32_t dh_aeng_ring_frames(uint32_t requested);
 // Checks d alone (no device): 0, DH_E_INVAL or DH_E_UNSUPPORTED.

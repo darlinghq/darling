@@ -18,6 +18,7 @@ struct dh_aeng {
 	uint64_t frames, consumed;
 	uint32_t underruns;
 	uint32_t tb_numer, tb_denom;
+	uint64_t dev_next; double prev_end; int have_prev; // device block accounting, see dh_aeng_dev_block
 	// The clock: a seqlock with one writer (the puller), see dh_audio_engine.c.
 	atomic_uint seq;
 	atomic_ullong c_ticks, c_frames, c_consumed;
@@ -28,8 +29,10 @@ struct dh_aeng {
 	void *dev; // the CoreAudio sink, or NULL
 };
 
-// The puller's one entry: fills `frames` frames of out_ch float channels, counts, publishes the clock at (ticks, devframes).
-uint32_t dh_aeng_run(dh_aeng *e, float *out, uint32_t frames, uint32_t out_ch, uint64_t ticks, uint64_t devframes);
+// The puller's one entry: fills `frames` frames of out_ch float channels, counts, publishes the clock at (ticks, devframes). The ring
+// count published is the one before the pull if at_start (a device block), else the one after it (an offscreen block).
+uint32_t dh_aeng_run(dh_aeng *e, float *out, uint32_t frames, uint32_t out_ch, uint64_t ticks, uint64_t devframes, int at_start);
+uint32_t dh_aeng_dev_block(dh_aeng *e, float *out, uint32_t frames, uint32_t out_ch, uint64_t ticks, double st, int st_valid);
 
 // dh_audio_device.c. probe: the device's rate, period and latency in frames. open starts the unit; stop ends the callbacks for good.
 int32_t dh_aeng_dev_probe(uint32_t *rate, uint32_t *period, uint32_t *latency);

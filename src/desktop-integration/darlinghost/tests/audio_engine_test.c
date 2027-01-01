@@ -181,7 +181,7 @@ static void t_convert(void) {
 		open_eng(&m, &d, DH_AENG_OFFSCREEN, 0, &e);
 		int16_t s[4] = { 1, -2, 300, -32768 };
 		dh_ring_push(&m.prod, s, 4, &done);
-		check("convert: run took 4", dh_aeng_run(e, out, 4, 2, 0, 0), 4);
+		check("convert: run took 4", dh_aeng_run(e, out, 4, 2, 0, 0, 0), 4);
 		uint32_t same = 0;
 		for (int i = 0; i < 4; i++) same += out[2 * i] == (float)s[i] / 32768.0f && out[2 * i + 1] == out[2 * i];
 		check("convert: mono on two channels", same, 4);

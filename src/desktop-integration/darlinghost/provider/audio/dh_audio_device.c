@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// dh_audio_device: the CoreAudio sink, C only. The render callback is real-time: it calls dh_aeng_run and nothing else that waits,
-// allocates, logs or sends a message (dh_aeng_run ends in semaphore_signal, which is a trap that does none of that).
+// dh_audio_device: the CoreAudio sink, C only. The render callback is real-time: it calls dh_aeng_dev_block and nothing else that waits,
+// allocates, logs or sends a message (dh_aeng_dev_block ends in semaphore_signal, which is a trap that does none of that).
 // The default output unit plays 2 channels of float at the device's nominal rate, which we read and never set; it follows a change of
 // the default device and converts our rate to the new one. We change no device property and no volume.
 #include "dh_audio_engine_int.h"
@@ -11,7 +11,7 @@
 #include <string.h>
 
 enum { OUT_CHANNELS = 2 };
-typedef struct { AudioComponentInstance au; int initialized, started; uint64_t next; } dev;
+typedef struct { AudioComponentInstance au; int initialized, started; } dev;
 
 static int get(AudioObjectID o, AudioObjectPropertySelector sel, AudioObjectPropertyScope scope, void *p, UInt32 n) {
 	AudioObjectPropertyAddress a = { sel, scope, kAudioObjectPropertyElementMain };
@@ -51,18 +51,15 @@ int32_t dh_aeng_dev_probe(uint32_t *rate, uint32_t *period, uint32_t *latency) {
 
 static OSStatus render(void *ref, AudioUnitRenderActionFlags *flags, const AudioTimeStamp *ts, UInt32 bus, UInt32 frames, AudioBufferList *io) {
 	dh_aeng *e = ref;
-	dev *d = e->dev;
 	AudioBuffer *b = &io->mBuffers[0];
 	uint64_t ticks = ts->mFlags & kAudioTimeStampHostTimeValid ? ts->mHostTime : mach_absolute_time();
-	uint64_t fr = ts->mFlags & kAudioTimeStampSampleTimeValid && ts->mSampleTime >= 0 ? (uint64_t)ts->mSampleTime : d->next;
 	(void)bus;
 	if (io->mNumberBuffers != 1 || b->mNumberChannels != OUT_CHANNELS || !b->mData || b->mDataByteSize / (OUT_CHANNELS * sizeof(float)) < frames) {
 		for (UInt32 i = 0; i < io->mNumberBuffers; i++) memset(io->mBuffers[i].mData, 0, io->mBuffers[i].mDataByteSize);
 		*flags |= kAudioUnitRenderAction_OutputIsSilence;
 		return noErr;
 	}
-	d->next = fr + frames;
-	dh_aeng_run(e, b->mData, frames, OUT_CHANNELS, ticks, fr);
+	dh_aeng_dev_block(e, b->mData, frames, OUT_CHANNELS, ticks, ts->mSampleTime, (ts->mFlags & kAudioTimeStampSampleTimeValid) != 0);
 	if (e->flags & DH_AENG_MUTE) { memset(b->mData, 0, (size_t)frames * OUT_CHANNELS * sizeof(float)); *flags |= kAudioUnitRenderAction_OutputIsSilence; }
 	return noErr;
 }
