@@ -7,7 +7,7 @@ Minimal LP64 Darling implementation (`version A`, `compatibility_version 1.0.0`,
 | Framework name `MailKit` | Rung 5 | The SDK's `MailKit.tbd` |
 | `compatibility_version 1.0.0`, `current_version 1.0.0` | GUESS | Darling's default; not a claim about Apple's version |
 | Bundle version `A` | Rung 5 | The install name in the SDK's `MailKit.tbd` |
-| Linked libraries: `libSystem` (C library), `libobjc` (class runtime, `NSObject`), `Foundation` (`NSString`, `NSInvocation`, superclass `NSExtensionContext`, and the class of constant strings through its re-export of `CoreFoundation`), `AppKit` (superclass `NSViewController`) | Own code | What this stub's source uses |
+| Linked libraries: `libSystem` (C library), `libobjc` (class runtime, `NSObject`), `Foundation` (`NSString`, `NSInvocation`, superclass `NSExtensionContext`, and the class of constant strings through its re-export of `CoreFoundation`), `AppKit` (superclass `NSViewController`), `EmailAddressing` (the address rules of `MEEmailAddress`) | Own code | What this stub's source uses |
 | Exact 74 exported symbol names (30 classes, 30 metaclasses, 13 `NSString` constants, 1 other symbol, 0 ivars) | Rung 5 | All names in the SDK's `MailKit.tbd` |
 | Values of 13 `NSString` constants | Rung 4 | Darling guest black-box runtime probe (collected in a Darling guest) |
 | 1 function without known signature (`MEMailExtensionsLog`), returning `NULL` | Rung 4 for the page kind, GUESS for being a function, signature and result | Darling guest black-box runtime probe: executable page |

@@ -403,7 +403,7 @@ static int check_macho(const uint8_t *base, size_t sz)
 	const struct mach_header_64 *mh = (const struct mach_header_64 *)base;
 	if (sz < sizeof(*mh) || mh->magic != MH_MAGIC_64 || mh->sizeofcmds > sz - sizeof(*mh)) { fprintf(stderr, "FAIL macho: header\n"); return 1; }
 	uint32_t off = 0, id_n = 0, load_n = 0, extra_n = 0, sym_n = 0, dysym_n = 0, csig_n = 0, csig_ok = 0;
-	uint32_t has_sys = 0, has_objc = 0, has_fnd = 0, has_ext = 0, nextdef = 0;
+	uint32_t has_sys = 0, has_objc = 0, has_fnd = 0, has_ea = 0, has_ext = 0, nextdef = 0;
 	struct symtab_command st = {0};
 	const uint8_t *cmds = base + sizeof(*mh);
 	int f = 0;
@@ -427,6 +427,7 @@ static int check_macho(const uint8_t *base, size_t sz)
 				else if (ends_with(nm, "/libobjc.A.dylib") || strcmp(nm, "libobjc.A.dylib") == 0) ++has_objc;
 				else if (strstr(nm, "/Foundation.framework/") && ends_with(nm, "/Foundation")) ++has_fnd;
 				else if (strstr(nm, "/AppKit.framework/") && ends_with(nm, "/AppKit")) ++has_ext;
+				else if (strstr(nm, "/EmailAddressing.framework/") && ends_with(nm, "/EmailAddressing")) ++has_ea;
 				else { fprintf(stderr, "FAIL macho: unexpected dep %s\n", nm); ++f; }
 			}
 		} else if (lc->cmd == LC_SYMTAB && lc->cmdsize >= sizeof(st)) { ++sym_n; memcpy(&st, lc, sizeof(st)); }
@@ -440,10 +441,10 @@ static int check_macho(const uint8_t *base, size_t sz)
 		}
 		off += lc->cmdsize;
 	}
-	if (off != mh->sizeofcmds || id_n != 1 || extra_n != 0 || load_n != 4 || has_sys != 1 || has_objc != 1 ||
+	if (off != mh->sizeofcmds || id_n != 1 || extra_n != 0 || load_n != 5 || has_ea != 1 || has_sys != 1 || has_objc != 1 ||
 	    has_fnd != 1 || has_ext != 1 || sym_n != 1 || dysym_n != 1 || nextdef != kExpectedCount || csig_n != 1 || csig_ok != 1) {
-		fprintf(stderr, "FAIL macho: id=%u load=%u(%u,%u,%u,%u) extra=%u nextdef=%u csig=%u/%u\n",
-		        id_n, load_n, has_sys, has_objc, has_fnd, has_ext, extra_n, nextdef, csig_ok, csig_n);
+		fprintf(stderr, "FAIL macho: id=%u load=%u(%u,%u,%u,%u,%u) extra=%u nextdef=%u csig=%u/%u\n",
+		        id_n, load_n, has_sys, has_objc, has_fnd, has_ea, has_ext, extra_n, nextdef, csig_ok, csig_n);
 		return f + 1;
 	}
 	if (st.symoff > sz || st.nsyms > (sz - st.symoff) / sizeof(struct nlist_64) ||
