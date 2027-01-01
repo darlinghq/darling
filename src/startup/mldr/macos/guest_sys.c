@@ -36,7 +36,18 @@ bool guest_sys_ok(const struct guest_sys *gs, uint64_t g, uint64_t len, unsigned
 int guest_sys_host_fd(const struct guest_sys *gs, uint64_t fd, unsigned stdio)
 {
 	if (fd < 3) return ((stdio >> fd) & 1u) ? (int)fd : -1;
-	return fd < sizeof gs->fds && gs->fds[fd] ? (int)fd : -1;
+	if (!(fd < sizeof gs->fds && gs->fds[fd])) return -1;
+	/* a dup keeps the direction of its stdio descriptor. Mask 0 refuses 0 to 2 but accepts their dups in any
+	 * direction: such callers must check guest_sys_shares_stdio() if they read or write */
+	if (stdio && gs->stdio_dup[fd] && !((stdio >> (gs->stdio_dup[fd] - 1)) & 1u)) return -1;
+	return (int)fd;
+}
+
+/* 0 for a descriptor that is not a stdio one or a dup of one, else that stdio number plus one. */
+static uint8_t stdio_of(const struct guest_sys *gs, uint64_t fd)
+{
+	if (fd < 3) return (uint8_t)(fd + 1);
+	return fd < sizeof gs->stdio_dup ? gs->stdio_dup[fd] : 0;
 }
 
 bool guest_sys_shares_stdio(const struct guest_sys *gs, uint64_t fd)
@@ -51,7 +62,7 @@ int guest_sys_own_fd(struct guest_sys *gs, int hfd, uint64_t *ret)
 		return EMFILE;
 	}
 	gs->fds[hfd] = true;
-	gs->stdio_dup[hfd] = false;
+	gs->stdio_dup[hfd] = 0;
 	*ret = (uint64_t)hfd;
 	return 0;
 }
@@ -129,7 +140,7 @@ int guest_sys_close(struct guest_sys *gs, uint64_t fd_arg)
 	int fd = guest_sys_host_fd(gs, fd_arg, 0);
 	if (fd < 0) return EBADF;
 	gs->fds[fd] = false;
-	gs->stdio_dup[fd] = false;
+	gs->stdio_dup[fd] = 0;
 	return close(fd) != 0 ? errno : 0;
 }
 
@@ -138,7 +149,7 @@ int guest_sys_dup(struct guest_sys *gs, uint64_t fd_arg, uint64_t *ret)
 	uint64_t a = (uint32_t)fd_arg;
 	int fd = guest_sys_host_fd(gs, a, 7);
 	if (fd < 0) return EBADF;
-	bool alias = guest_sys_shares_stdio(gs, a);
+	uint8_t alias = stdio_of(gs, a);
 	fd = dup(fd);
 	if (fd < 0) return errno;
 	int err = guest_sys_own_fd(gs, fd, ret);
@@ -151,7 +162,7 @@ int guest_sys_dup2(struct guest_sys *gs, uint64_t old_arg, uint64_t new_arg, uin
 	uint64_t from = (uint32_t)old_arg, to = (uint32_t)new_arg;
 	int fd = guest_sys_host_fd(gs, from, 7);
 	if (fd < 0 || to < 3 || to >= sizeof gs->fds || (!gs->fds[to] && fcntl((int)to, F_GETFD) != -1)) return EBADF;
-	bool alias = guest_sys_shares_stdio(gs, from);
+	uint8_t alias = stdio_of(gs, from);
 	if (dup2(fd, (int)to) < 0) return errno;
 	gs->fds[to] = true;
 	gs->stdio_dup[to] = alias;
@@ -193,7 +204,7 @@ int guest_sys_fcntl_check(struct guest_sys *gs, uint64_t fd_arg, int cmd, uint64
 	int r = fcntl(fd, cmd, (int)arg);
 	if (r < 0) return errno;
 	if (cmd == F_DUPFD || cmd == F_DUPFD_CLOEXEC) {
-		bool alias = guest_sys_shares_stdio(gs, a);
+		uint8_t alias = stdio_of(gs, a);
 		int err = guest_sys_own_fd(gs, r, out_ret);
 		if (!err) gs->stdio_dup[r] = alias;
 		return err;

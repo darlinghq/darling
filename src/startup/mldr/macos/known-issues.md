@@ -3,6 +3,8 @@
 - 4K-over-16K page protection enforcement (`gmem_set_strict(1)`, `fex_mem_emu.h`, `GuardedCodeViews`, `CanReadGuestCode`, `GuestMemAccess`) is now wired for Mach-O `x86_64` and `i386` guests (`tests/mldr/macos/x86guest/prot4k_run.sh`). Flat non-Mach-O test images still bypass `gmem`, split-lock cross-thread atomicity stays single-threaded, and x86_64 `GuestBase` address masking / sandboxing remains open (`PROVENANCE.md`).
 - Misaligned locked operations that split a cache line use FEX's dual CAS (`StrictInProcessSplitLocks` is not set), which is not
   atomic across threads. See PROVENANCE.md. The harness runs a single guest thread, so nothing observes it.
+- mmap accepts a dup of descriptors 0 to 2 in any direction: a shared map of a dup of 0 can write a stdin file that the host opened read-write, also after a later mprotect, and a private map of a dup of 1 or 2 reads its file if the host opened it read-write.
+- Writing to a dup of descriptor 0, or reading a dup of 1 or 2, gives EBADF even on a read-write terminal; macOS allows it.
 
 # Known issues: Mach layer M0 (`machsrv`, `libsystem_mach.c`)
 
