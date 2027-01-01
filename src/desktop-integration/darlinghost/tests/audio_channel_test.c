@@ -28,7 +28,7 @@
 
 #define T mach_task_self()
 #ifdef __x86_64__
-#define WOBBLE 6 // Rosetta frees the ports of dead threads late (known-issues.md)
+#define WOBBLE 12 // Rosetta frees the ports of dead threads late and moves its translation caches (known-issues.md); the 300 rounds would show any leak of a channel
 #else
 #define WOBBLE 0
 #endif
@@ -70,7 +70,7 @@ static int back(int conns)
 	while (off && now_ms() < end) {
 		if (off < 9) pause_ms(20);
 		off = !stats() || (val("conns") != conns) + (val("chans") != 0) + (val("bytes") != 0) + (val("aopens") != val("adone")) + (val("acloses") != val("aopens")) +
-		      (abs(val("arefs") - b_refs) > 2 + WOBBLE) + (abs(val("arecv") - b_recv) > 1) + (val("aentries") > b_ent) + (val("athreads") > b_thr + 3) + (val("avirt") > b_virt + 4);
+		      (val("arefs") > b_refs + 2 + WOBBLE) + (val("arecv") > b_recv + 1 + WOBBLE) + (val("aentries") > b_ent) + (val("athreads") > b_thr + 3) + (val("avirt") > b_virt + 4 + 2 * WOBBLE);
 	}
 	if (off) printf("  %s\n  base refs=%d recv=%d ent=%d thr=%d virt=%d\n", line, b_refs, b_recv, b_ent, b_thr, b_virt);
 	return off;
@@ -162,6 +162,18 @@ static int kid_main(const char *what, const char *arg)
 	close(fd); return dh_audio_close(CONN, h) ? 11 : 0;
 }
 
+static int stat1(const char *key) { return stats() ? val(key) : -1; }
+static int wait_stat(const char *key, int want) { int v; long end = now_ms() + 15000; while ((v = stat1(key)) != want && now_ms() < end) pause_ms(10); return v; }
+// The first channels make the provider's threads and dispatch queues: that is not the baseline.
+static void warm(void)
+{
+	uint32_t h, w; dh_audio_desc d; static uint8_t z[480 * 4]; static float o[480 * 2];
+	for (int i = 0; i < 5; i++) { open_a(2, DH_AFMT_S16LE, 512, &h, &d); wr(h, z, 480, 4, 0, &w); rd(h, o, 100); dh_audio_close(CONN, h); pause_ms(30); }
+	uint32_t hs[32]; int n = 0; // as many channels at once as a connection may have: the first time costs the provider memory that then stays
+	for (; n < 32 && !open_a(2, DH_AFMT_S16LE, 256, &hs[n], &d); n++) ;
+	for (int i = 0; i < n; i++) dh_audio_close(CONN, hs[i]);
+	wait_stat("chans", 0); pause_ms(300);
+}
 static void t_tone(void)
 {
 	char path[128]; static float got[48000 * 2]; snprintf(path, sizeof path, "%s.tone", logpath); unlink(path);
@@ -267,7 +279,7 @@ static void t_clock(void)
 static void t_offscreen_reads(void)
 {
 	uint32_t h, w, got = 77; dh_audio_desc d; static uint8_t z[8 * 1024 * 4]; static float out[20000 * 2];
-	open_a(2, DH_AFMT_S16LE, 65536, &h, &d); tone(DH_AFMT_S16LE, 2, 0, 30000, z);
+	open_a(2, DH_AFMT_S16LE, 65536, &h, &d);
 	static uint8_t big[30000 * 4]; tone(DH_AFMT_S16LE, 2, 0, 30000, big); wr(h, big, 30000, 4, 0, &w);
 	expect("a read of 20000 frames is split in requests and whole", dh_audio_read_offscreen(CONN, h, out, 20000 * 8, &got) | (got != 20000), 0);
 	expect("  its frames are the tone", tone_ok(out, 2, 0, 20000), 1);
@@ -283,6 +295,233 @@ static void t_offscreen_reads(void)
 	expect("a stale connection is DH_E_HANDLE", dh_audio_write(CONN + 1000, h, z, 4, 0, &w), DH_E_HANDLE);
 }
 
+static void *closer(void *a) { struct wt *t = a; pause_ms(200); t->r = t->us ? dh_audio_close(CONN, t->h) : dh_disconnect(CONN); return 0; }
+static void t_close_during_write(void)
+{
+	for (int way = 0; way < 2; way++) {
+		uint32_t h, v, md; dh_audio_desc d; open_a(2, DH_AFMT_S16LE, 256, &h, &d);
+		struct wt t = { h, 1000, DH_WAIT_FOREVER }, c = { h, 0, way == 0 }; pthread_t a, b; long t0 = now_ms(); // us: 1 closes the channel, 0 disconnects
+		pthread_create(&a, 0, writer, &t); pthread_create(&b, 0, closer, &c); pthread_join(a, 0); pthread_join(b, 0);
+		char n[100]; snprintf(n, sizeof n, "%s during a blocked write: DH_E_HANDLE, 256 frames written, at once", way ? "disconnect" : "close");
+		expect(n, t.r == DH_E_HANDLE && t.w == 256 && now_ms() - t0 < 1500, 1);
+		if (way) expect("connect again", dh_connect(DH_API_VERSION, 0, &CONN, &v, &md), 0);
+	}
+	uint32_t h; dh_audio_desc d; open_a(2, DH_AFMT_S16LE, 256, &h, &d);
+	struct wt c1 = { h, 0, 1 }, c2 = { h, 0, 1 }; pthread_t a, b; pthread_create(&a, 0, closer, &c1); pthread_create(&b, 0, closer, &c2); pthread_join(a, 0); pthread_join(b, 0);
+	expect("closed twice at once from two threads: one DH_OK and one DH_E_HANDLE", (c1.r == DH_OK && c2.r == DH_E_HANDLE) || (c2.r == DH_OK && c1.r == DH_E_HANDLE), 1);
+	expect("provider: back to the baseline after closes during writes", back(1), 0);
+}
+
+// The client killed while it plays: the provider gives everything back.
+static void t_kid_killed(void)
+{
+	if (spawn_kid("play", "")) return;
+	expect("a client that plays has a channel", wait_stat("chans", 1), 1);
+	pause_ms(300); end_kid(0, 1);
+	expect("the client killed while it plays: back to the baseline", back(1), 0);
+}
+
+static int my_refs(void)
+{
+	mach_port_name_array_t n; mach_port_type_array_t t; mach_msg_type_number_t nn, nt; int k = 0; mach_port_urefs_t u;
+	mach_port_names(T, &n, &nn, &t, &nt);
+	for (unsigned i = 0; i < nn; i++) {
+		natural_t ko = 0; mach_vm_address_t a;
+		if (!(t[i] & MACH_PORT_TYPE_DEAD_NAME) && !mach_port_kobject(T, n[i], &ko, &a) && ko && ko != IPC_OTYPE_UNKNOWN) continue;
+		for (mach_port_right_t r = MACH_PORT_RIGHT_SEND; r <= MACH_PORT_RIGHT_DEAD_NAME; r++) k += !mach_port_get_refs(T, n[i], r, &u) ? (int)u : 0;
+	}
+	vm_deallocate(T, (vm_address_t)n, nn * sizeof *n); vm_deallocate(T, (vm_address_t)t, nt * sizeof *t); return k;
+}
+static int my_threads(void) { thread_act_array_t th; mach_msg_type_number_t n = 0; if (task_threads(T, &th, &n)) return -1; for (unsigned i = 0; i < n; i++) mach_port_deallocate(T, th[i]); vm_deallocate(T, (vm_address_t)th, n * sizeof *th); return (int)n; }
+
+static mach_port_t newport(void) { mach_port_t p = recv_right(); mach_port_insert_right(T, p, p, MACH_MSG_TYPE_MAKE_SEND); return p; }
+static void freeport(mach_port_t p) { drop_recv(p); mach_port_deallocate(T, p); }
+
+
+
+// Raw access, as a hostile client has it.
+static int32_t raw(mach_port_t to, int32_t id, uint32_t size, int complex, mach_port_t rp)
+{
+	B.h.msgh_bits = (complex ? MACH_MSGH_BITS_COMPLEX : 0) | MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, rp ? MACH_MSG_TYPE_MAKE_SEND_ONCE : 0);
+	B.h.msgh_size = size; B.h.msgh_remote_port = to; B.h.msgh_local_port = rp; B.h.msgh_voucher_port = 0; B.h.msgh_id = id;
+	if (mach_msg(&B.h, MACH_SEND_MSG | MACH_SEND_TIMEOUT, size, 0, 0, 20000, 0)) { mach_msg_destroy(&B.h); return 1000; }
+	if (!rp) return 0;
+	if (mach_msg(&B.h, MACH_RCV_MSG | MACH_RCV_TIMEOUT, 0, sizeof B, rp, 3000, 0)) return 1000;
+	return *(int32_t *)(B.b + 24 + ((B.h.msgh_bits & MACH_MSGH_BITS_COMPLEX) ? 4 + 12 * B.orep.b.msgh_descriptor_count : 0));
+}
+static int32_t rpc(mach_port_t to, int32_t id, uint32_t size, int complex) { mach_port_t rp = recv_right(); int32_t st = raw(to, id, size, complex, rp); drop_recv(rp); return st; }
+struct rawch { uint32_t h; uint8_t *rw; const uint8_t *ro; uint32_t rwb, rob; mach_port_t e1, e2; };
+static mach_port_t raw_conn(uint32_t flags, mach_port_t *cp)
+{
+	mach_port_t rp = recv_right(), conn = 0; memset(&B, 0, sizeof B);
+	*cp = newport();
+	dh_msg_connect *q = (dh_msg_connect *)&B; q->b.msgh_descriptor_count = 1; q->body = (dh_connect_body){ DH_API_VERSION, flags };
+	q->client = (mach_msg_port_descriptor_t){ .name = *cp, .disposition = MACH_MSG_TYPE_COPY_SEND, .type = MACH_MSG_PORT_DESCRIPTOR };
+	if (!raw(svc, DH_MSG_CONNECT, sizeof *q, 1, rp) && B.h.msgh_id == DH_MSG_CONNECT_REPLY) conn = ((dh_msg_connect_reply *)&B)->conn.name;
+	drop_recv(rp); return conn;
+}
+static int32_t raw_open(mach_port_t conn, mach_port_t bell, dh_audio_desc d, uint32_t x, struct rawch *c)
+{
+	memset(&B, 0, sizeof B); B.o.b.msgh_descriptor_count = 1;
+	B.o.bell = (mach_msg_port_descriptor_t){ .name = bell, .disposition = MACH_MSG_TYPE_COPY_SEND, .type = MACH_MSG_PORT_DESCRIPTOR };
+	B.o.body.d = d; B.o.body.xflags = x;
+	int32_t st = rpc(conn, DHA_OPEN, sizeof(dha_open), 1);
+	memset(c, 0, sizeof *c);
+	if (st == DH_OK) {
+		c->h = B.orep.body.handle; c->rwb = B.orep.body.rw_bytes; c->rob = B.orep.body.ro_bytes; c->e1 = B.orep.d[0].name; c->e2 = B.orep.d[1].name;
+		uint64_t a = 0;
+		if (!dh_cregion_map(c->e1, c->rwb, DH_MAP_READ | DH_MAP_WRITE, &a)) c->rw = (uint8_t *)(uintptr_t)a;
+		a = 0; if (!dh_cregion_map(c->e2, c->rob, DH_MAP_READ, &a)) c->ro = (const uint8_t *)(uintptr_t)a;
+	} else if (st < 1000 && (B.h.msgh_bits & MACH_MSGH_BITS_COMPLEX)) mach_msg_destroy(&B.h);
+	return st;
+}
+static void raw_drop(struct rawch *c) { if (c->rw) mach_vm_deallocate(T, (mach_vm_address_t)(uintptr_t)c->rw, c->rwb); if (c->ro) mach_vm_deallocate(T, (mach_vm_address_t)(uintptr_t)c->ro, c->rob); mach_port_deallocate(T, c->e1); mach_port_deallocate(T, c->e2); }
+static int32_t raw_read(mach_port_t conn, uint32_t h, uint32_t frames) { memset(&B, 0, sizeof B); B.rd.body.handle = h; B.rd.body.frames = frames; return rpc(conn, DHA_READ, sizeof(dha_read), 0); }
+static int32_t raw_destroy(mach_port_t conn, uint32_t h) { memset(&B, 0, sizeof B); B.ds.handle = h; return rpc(conn, DHA_DESTROY, sizeof(dha_destroy), 0); }
+static void hangup(mach_port_t conn, mach_port_t cp) { memset(&B, 0, sizeof B); raw(conn, DH_MSG_DISCONNECT, 24, 0, 0); mach_port_deallocate(T, conn); freeport(cp); }
+
+static void t_desc(void)
+{
+	mach_port_t cp, conn = raw_conn(0, &cp), bell = newport(); struct rawch c; dh_audio_desc ok = { 2, DH_AFMT_S16LE, 0, 0, 1000 }, d;
+	struct { const char *n; dh_audio_desc d; uint32_t x; int32_t want; } k[] = {
+		{ "channels 0", { 0, 1, 0, 0, 1000 }, 0, DH_E_INVAL }, { "channels 9", { 9, 1, 0, 0, 1000 }, 0, DH_E_INVAL }, { "channels 3", { 3, 1, 0, 0, 1000 }, 0, DH_E_UNSUPPORTED },
+		{ "format 0", { 2, 0, 0, 0, 1000 }, 0, DH_E_UNSUPPORTED }, { "format 5", { 2, 5, 0, 0, 1000 }, 0, DH_E_UNSUPPORTED }, { "flags 1", { 2, 1, 1, 0, 1000 }, 0, DH_E_INVAL },
+		{ "ring 255", { 2, 1, 0, 0, 255 }, 0, DH_E_INVAL }, { "ring 2^20 + 1", { 2, 1, 0, 0, (1u << 20) + 1 }, 0, DH_E_INVAL }, { "latency 2000001", { 2, 1, 0, 2000001, 1000 }, 0, DH_E_INVAL },
+		{ "latency 100 ms in a ring of 256", { 2, 1, 0, 100000, 256 }, 0, DH_E_INVAL }, { "an unknown open flag", ok, 2, DH_E_INVAL },
+		{ "the silent device on a connection without DH_TEST", ok, DHA_X_SILENT_DEVICE, DH_E_INVAL } };
+	for (unsigned i = 0; i < sizeof k / sizeof *k; i++) { char n[120]; snprintf(n, sizeof n, "open with %s is refused by the provider", k[i].n); d = k[i].d; expect(n, raw_open(conn, bell, d, k[i].x, &c), k[i].want); }
+	expect("open with a port the provider holds as the doorbell is DH_E_INVAL", raw_open(conn, conn, ok, 0, &c), DH_E_INVAL);
+	expect("open with a plain valid request", raw_open(conn, bell, ok, 0, &c), DH_OK);
+	expect("  its region: the sizes of the reply", c.rwb == dha_rw_bytes(1024, 4) && c.rob == dha_ro_bytes(1) && c.rw && c.ro, 1);
+	uint64_t wa = 0; int32_t wr_ = dh_cregion_map(c.e2, c.rob, DH_MAP_READ | DH_MAP_WRITE, &wa);
+	expect("  the read-only entry cannot be mapped writable", wr_, DH_E_PROVIDER);
+	expect("a read of 0 frames is DH_E_INVAL", raw_read(conn, c.h, 0), DH_E_INVAL);
+	expect("a read over the scratch area (8193 stereo frames) is DH_E_INVAL", raw_read(conn, c.h, 8193), DH_E_INVAL);
+	expect("a read of 8192 frames is fine", raw_read(conn, c.h, 8192), DH_OK);
+	expect("a read with a handle of no channel is DH_E_HANDLE", raw_read(conn, c.h + 9999, 10), DH_E_HANDLE);
+	mach_port_t cp2, conn2 = raw_conn(0, &cp2);
+	int32_t x1 = raw_read(conn2, c.h, 10), x2 = raw_destroy(conn2, c.h);
+	expect("another connection's handle is DH_E_HANDLE, for read and destroy", x1 == DH_E_HANDLE && x2 == DH_E_HANDLE, 1);
+	expect("destroy of the right handle", raw_destroy(conn, c.h), DH_OK);
+	expect("destroy twice is DH_E_HANDLE", raw_destroy(conn, c.h), DH_E_HANDLE);
+	raw_drop(&c); hangup(conn2, cp2); hangup(conn, cp); freeport(bell);
+}
+
+static void t_hostile(void)
+{
+	mach_port_t cp, conn = raw_conn(0, &cp), bell = newport(); struct rawch c; dh_audio_desc d = { 2, DH_AFMT_S16LE, 0, 0, 256 };
+	raw_open(conn, bell, d, 0, &c);
+	expect("hostile: a head word far ahead of the tail", (*(volatile uint32_t *)(c.rw + DHA_HEAD_OFF) = 0x80000000u, raw_read(conn, c.h, 100)), DH_E_DISCONNECTED);
+	expect("  the clock page says so", *(volatile int32_t *)(c.ro + DHA_CLOCK_OFF + 4), DH_E_DISCONNECTED);
+	expect("  and it stays so", raw_read(conn, c.h, 100), DH_E_DISCONNECTED);
+	expect("  the channel can still be closed", raw_destroy(conn, c.h), DH_OK);
+	raw_drop(&c);
+	raw_open(conn, bell, d, 0, &c);
+	*(volatile uint32_t *)(c.rw + DHA_HEAD_OFF) = 200; int32_t r1 = raw_read(conn, c.h, 150);
+	*(volatile uint32_t *)(c.rw + DHA_HEAD_OFF) = 100; int32_t r2 = raw_read(conn, c.h, 10);
+	expect("hostile: a head word that goes back", r1 == DH_OK && r2 == DH_E_DISCONNECTED, 1);
+	raw_destroy(conn, c.h); raw_drop(&c);
+	// the tail, the clock page and the scratch area, written by the guest through the whole-region entry, harm nobody
+	raw_open(conn, bell, d, 0, &c); uint64_t a = 0;
+	expect("hostile: the whole region mapped read-write", dh_cregion_map(c.e1, c.rwb + c.rob, DH_MAP_READ | DH_MAP_WRITE, &a), DH_OK);
+	memset((void *)(uintptr_t)(a + c.rwb), 0xEE, c.rob);
+	expect("  scribbling over the tail, the clock and the scratch: the provider serves on", raw_read(conn, c.h, 100), DH_OK);
+	mach_vm_deallocate(T, a, c.rwb + c.rob);
+	raw_destroy(conn, c.h); raw_drop(&c);
+	// a flood of requests whose reply nobody wants, then a polite client
+	raw_open(conn, bell, d, 0, &c); int bad = 0;
+	for (int i = 0; i < 2000; i++) { memset(&B, 0, sizeof B); B.rd.body.handle = c.h; B.rd.body.frames = 8000; raw(conn, DHA_READ, sizeof(dha_read), 0, 0); }
+	long t0 = now_ms(); for (int i = 0; i < 20; i++) bad += raw_read(conn, c.h, 1) != DH_OK;
+	expect("flood: 2000 reads with no reply right, then a polite client is served", bad, 0);
+	expect("  in good time", now_ms() - t0 < 3000, 1);
+	raw_destroy(conn, c.h); raw_drop(&c);
+	expect("hostile: back to the baseline", (hangup(conn, cp), freeport(bell), back(1)), 0);
+}
+
+static void t_rounds(int n)
+{
+	int r0 = my_refs(), th0, bad = 0; uint32_t h; dh_audio_desc d; static uint8_t z[480 * 8]; static float o[480 * 2];
+	for (int i = 0; i < 5; i++) { open_a(2, DH_AFMT_S16LE, 512, &h, &d); dh_audio_close(CONN, h); pause_ms(30); }
+	r0 = my_refs(); th0 = my_threads(); rebase();
+	for (int i = 0; i < n; i++) {
+		int32_t r = open_a(2, i % 4 + 1, 512 << (i % 3), &h, &d), tries = 0;
+		while (r == DH_E_LIMIT && tries++ < 200) { pause_ms(5); r = open_a(2, i % 4 + 1, 512 << (i % 3), &h, &d); }
+		if (r) { bad++; continue; }
+		uint32_t w; bad += wr(h, z, 480, dha_frame_bytes(2, i % 4 + 1), 0, &w) || rd(h, o, 200) != 0;
+		bad += dh_audio_close(CONN, h) != DH_OK;
+	}
+	expect("300 rounds of open, write, read, close: all fine (DH_E_LIMIT retried)", bad, 0);
+	expect("  this process: the same ports", abs(my_refs() - r0) <= 2 + WOBBLE, 1);
+	expect("  this process: the same threads", abs(my_threads() - th0) <= 2, 1);
+	expect("  the provider: the same ports, threads, memory, nothing left", back(1), 0);
+}
+
+static void t_limits(void)
+{
+	uint32_t h[40], n = 0; dh_audio_desc d; int32_t r = 0, tries = 0;
+	while (n < 32 && !(r = open_a(1, DH_AFMT_S16LE, 256, &h[n], &d))) n++;
+	expect("32 channels on a connection", n, 32);
+	expect("the 33rd is DH_E_LIMIT", open_a(1, DH_AFMT_S16LE, 256, &h[32], &d), DH_E_LIMIT);
+	for (uint32_t i = 0; i < n; i++) dh_audio_close(CONN, h[i]);
+	while ((r = open_a(1, DH_AFMT_S16LE, 256, &h[0], &d)) == DH_E_LIMIT && tries++ < 400) pause_ms(10);
+	expect("after the closes a channel can be opened again", r, DH_OK);
+	dh_audio_close(CONN, h[0]);
+	expect("a channel of 3 and one of 9 channels: DH_E_UNSUPPORTED and DH_E_INVAL", (long)open_a(3, 1, 256, &h[0], &d) * 100 + open_a(9, 1, 256, &h[0], &d), DH_E_UNSUPPORTED * 100L + DH_E_INVAL);
+	expect("limits: back to the baseline", back(1), 0);
+}
+
+static void t_mem(void)
+{
+	uint32_t h[4], n = 0; dh_audio_desc d; int32_t r = 0;
+	for (; n < 4 && !(r = open_a(2, DH_AFMT_S16LE, 256, &h[n], &d)); n++) ;
+	expect("a cap of 200000 bytes a connection: two minimal channels (96 KiB each) fit", n, 2);
+	expect("the third is DH_E_LIMIT", r, DH_E_LIMIT);
+	expect("a ring of 2^20 frames (8 MiB) is DH_E_LIMIT at once", open_a(2, DH_AFMT_F32LE, 1 << 20, &h[3], &d), DH_E_LIMIT);
+	for (uint32_t i = 0; i < n; i++) dh_audio_close(CONN, h[i]);
+	expect("closed: the bytes come back", wait_stat("bytes", 0), 0);
+}
+
+static void t_kill(void)
+{
+	uint32_t h, w = 0, v, md; dh_audio_desc d; static uint8_t z[256 * 4]; struct wt t = { 0, 1000, DH_WAIT_FOREVER }; pthread_t th;
+	open_a(2, DH_AFMT_S16LE, 256, &h, &d); t.h = h; wr(h, z, 256, 4, 0, &w);
+	pthread_create(&th, 0, writer, &t); pause_ms(200);
+	long t0 = now_ms(); kill(prov, SIGKILL); int st; waitpid(prov, &st, 0); prov = 0; pthread_join(th, 0);
+	expect("the provider killed during a blocked write: DH_E_PROVIDER_GONE within 400 ms", t.r == DH_E_PROVIDER_GONE && now_ms() - t0 < 400, 1);
+	expect("  the frames written so far are reported", t.w, 0);
+	int32_t k1 = wr(h, z, 1, 4, 0, &w), k2 = dh_audio_clock(CONN, h, &(dh_audio_clock_t){ 0 }), k3 = open_a(2, 1, 256, &h, &d);
+	expect("a write, a clock read and an open on a dead provider: DH_E_PROVIDER_GONE", k1 == DH_E_PROVIDER_GONE && k2 == DH_E_PROVIDER_GONE && k3 == DH_E_PROVIDER_GONE, 1);
+	int32_t cr = dh_audio_close(CONN, t.h);
+	expect("close of a channel of a dead provider frees it", cr == DH_OK || cr == DH_E_PROVIDER_GONE, 1);
+	(void)v; (void)md;
+}
+
+static void t_device(void)
+{
+	uint32_t h; dh_audio_desc d = { 2, DH_AFMT_F32LE, 0, 100000, 4096 }; static float z[480 * 2];
+	int32_t r = dh_audio_open_ex(CONN, &d, DHA_X_SILENT_DEVICE, &h);
+	if (r == DH_E_PROVIDER) { printf("SKIP the device run: no output device (status %d)\n", r); return; }
+	expect("the muted device sink opens", r, DH_OK);
+	expect("  the device's rate and period", d.rate_hz >= 8000 && d.period_frames > 0, 1);
+	for (int i = 0; i < 480 * 2; i++) z[i] = 0.9f * sinf(i * 0.05f); // loud content, played as digital silence
+	uint32_t w = 0, tot = 0; long end = now_ms() + 1000; dh_audio_clock_t c0, c1;
+	dh_audio_clock(CONN, h, &c0);
+	while (now_ms() < end) { dh_audio_write(CONN, h, z, sizeof z, 100000, &w); tot += w; }
+	pause_ms(200); dh_audio_clock(CONN, h, &c1);
+	expect("  1 s of frames written, the device consumed them (the clock moves)", c1.consumed_lo > c0.consumed_lo && c1.frames_lo > 0 && tot > 20000, 1);
+	expect("  clock: ticks are host time", c1.timebase_denom != 0 && dh_u64(c1.ticks_lo, c1.ticks_hi) > 0, 1);
+	expect("  read_offscreen on a device channel is DH_E_UNSUPPORTED", dh_audio_read_offscreen(CONN, h, z, 64, &w), DH_E_UNSUPPORTED);
+	expect("  closes", dh_audio_close(CONN, h), DH_OK);
+	// a doorbell that is never drained: its queue is full, the provider's worker must not stall
+	mach_port_t bell = newport(), cp, conn = raw_conn(DH_TEST, &cp); struct rawch c; dh_audio_desc rd_ = { 2, DH_AFMT_S16LE, 0, 0, 4096 };
+	for (int i = 0; i < 20; i++) dh_bell_ring(bell);
+	expect("  a client that never drains its doorbell: open", raw_open(conn, bell, rd_, DHA_X_SILENT_DEVICE, &c), DH_OK);
+	volatile uint32_t *head = (volatile uint32_t *)(c.rw + DHA_HEAD_OFF); const volatile uint32_t *frames = (const volatile uint32_t *)(c.ro + DHA_CLOCK_OFF + 16);
+	for (int i = 0; i < 20; i++) { *head += 400; pause_ms(50); }
+	expect("  the provider plays on (the clock moves) and closes it", *frames > 5000 && raw_destroy(conn, c.h) == DH_OK, 1);
+	raw_drop(&c); hangup(conn, cp); freeport(bell);
+	expect("  back to the baseline", back(1), 0);
+}
 
 int main(int argc, char **argv)
 {
@@ -313,14 +552,22 @@ int main(int argc, char **argv)
 	if (!pv) on_kill(0);
 	char e[16]; snprintf(e, sizeof e, "%u", pv); setenv("DH_PROVIDER_PIDVERSION", e, 1);
 	resolve(name, off ? NULL : "test");
+	int dev = !strcmp(mode, "device");
+	if (dev) { memset(&B, 0, sizeof B); *(uint32_t *)(B.b + 24) = (uint32_t)getpid(); raw(svc, DH_MSG_TEST_DRIVER, sizeof(dh_msg_test_driver), 0, 0); pause_ms(200); } // the launcher names this process the driver
 	pthread_t pt; pthread_create(&pt, 0, pump, 0);
 	uint32_t v, md;
-	int r = dh_host_resolve() || dh_connect(DH_API_VERSION, off ? DH_OFFSCREEN : 0, &CONN, &v, &md);
+	int r = dh_host_resolve() || dh_connect(DH_API_VERSION, off ? DH_OFFSCREEN : dev ? DH_TEST : 0, &CONN, &v, &md);
 	expect("resolve and connect", r, 0);
 	if (!strcmp(mode, "main")) {
-		rebase(); t_tone(); t_formats(); t_ring(); t_clock(); t_offscreen_reads();
-		expect("provider: back to the baseline", back(1), 0);
-	}
+		warm(); rebase(); t_tone(); t_formats(); t_ring(); t_clock(); t_offscreen_reads(); t_desc(); t_close_during_write(); t_kid_killed(); t_limits(); t_hostile(); t_rounds(300);
+	} else if (!strcmp(mode, "mem")) t_mem();
+	else if (!strcmp(mode, "device")) t_device();
+	else if (!strcmp(mode, "offscreen")) {
+		uint32_t h; dh_audio_desc d = { 2, 1, 0, 0, 256 };
+		expect("an --offscreen provider: a channel opens, offscreen", dh_audio_open(CONN, &d, &h) | (d.rate_hz != 48000), 0);
+		expect("  the silent device is refused (not a --test provider)", dh_audio_open_ex(CONN, &d, DHA_X_SILENT_DEVICE, &(uint32_t){ 0 }), DH_E_INVAL);
+		dh_audio_close(CONN, h);
+	} else if (!strcmp(mode, "kill")) t_kill();
 	stop = 1; pthread_join(pt, 0);
 	if (strcmp(mode, "kill") && prov > 0) { int st = 0, alive = waitpid(prov, &st, WNOHANG) == 0; if (alive) { kill(prov, SIGKILL); waitpid(prov, &st, 0); } prov = 0; expect("the provider lived through everything", alive, 1); }
 	printf("CASES %d fails=%d\n", ncases, fails);
