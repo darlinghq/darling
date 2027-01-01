@@ -239,17 +239,17 @@ def check_expanded(trace, top, skipped, name, roots, known, off, lifted_props):
 
 
 def top_project(out, libdir, mods, target):
-    """The throwaway project: the root's architecture setup for arm64, Darling's modules, the cfg, the library, then the dump."""
+    """The throwaway project: the root's architecture setup for the guest, Darling's modules, the cfg, the library, then the dump."""
     return "\n".join([
         "cmake_minimum_required(VERSION 3.13)",
         "project(fwcap NONE)",
-        "# the real build's host is arm64 Linux: the machine the capture runs on (macOS, arm64 or Intel) must not reach a source list",
+        "# the real build's host is Linux of the guest's architecture: the machine the capture runs on (macOS, arm64 or Intel) must not reach a source list",
         "unset(CMAKE_HOST_APPLE)",
         "unset(CMAKE_HOST_WIN32)",
         "set(CMAKE_HOST_UNIX 1)",
         "set(CMAKE_HOST_SYSTEM_NAME Linux)",
         "set(CMAKE_HOST_SYSTEM Linux)",
-        "set(CMAKE_HOST_SYSTEM_PROCESSOR aarch64)",
+        "set(CMAKE_HOST_SYSTEM_PROCESSOR %s)" % GUEST["processor"],
         'set(CMAKE_HOST_SYSTEM_VERSION "")',
         "# what the root sets before the modules read it (CMakeLists.txt: CMAKE_OSX_DEPLOYMENT_TARGET, CMAKE_BUILD_TYPE)",
         'set(CMAKE_OSX_DEPLOYMENT_TARGET 11.0 CACHE STRING "")',
@@ -257,7 +257,7 @@ def top_project(out, libdir, mods, target):
         'set(CMAKE_MODULE_PATH "%s")' % mods,
         'set(DARLING_TOP_DIRECTORY "%s/top")' % out,
         "include(architecture)",
-        'set(DARLING_ARCHS arm64 CACHE STRING "")',
+        'set(DARLING_ARCHS %s CACHE STRING "")' % GUEST["arch"],
         "generate_architecture()",
         *["include(%s)" % m for m in MODULES],
         'set(TP_OUT "%s")' % out,

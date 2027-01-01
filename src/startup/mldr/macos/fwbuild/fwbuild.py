@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-# Builds private arm64 dylibs and frameworks from the sources CMake computes for a library's own CMakeLists.txt (capture.py) plus a macos.cfg
-# next to its CMakeLists.txt. Guest code is the arm64 guest arch against our libSystem; kind=tool with arch=host builds for HOST_ARCH.
-# usage: fwbuild.py --out OUT --libsystem DIR --darling-cmake DIR [--libc-include DIR]... [--dep NAME=PATH]... [--var NAME=PATH]... LIBDIR[::CFG]...   (README.md: macos.cfg keys)
+# Builds private dylibs and frameworks from the sources CMake computes for a library's own CMakeLists.txt (capture.py) plus a macos.cfg
+# next to its CMakeLists.txt. Guest code is arm64, or x86_64 with --arch, against the given libSystem; kind=tool with arch=host builds for HOST_ARCH.
+# usage: fwbuild.py [--arch ARCH] --out OUT --libsystem DIR --darling-cmake DIR [--libc-include DIR]... [--dep NAME=PATH]... [--var NAME=PATH]... LIBDIR[::CFG]...   (README.md: macos.cfg keys)
 import argparse
 import concurrent.futures
 import os
@@ -13,7 +13,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from capture import capture  # noqa: E402
 from layout import layout  # noqa: E402
-from util import GUEST, Fail, host_arch, nm, one, read_cfg, run, same_symbols, tbd_symbols, words, write_tbd  # noqa: E402
+from util import GUEST, Fail, host_arch, nm, one, read_cfg, run, same_symbols, set_guest, tbd_symbols, words, write_tbd  # noqa: E402
 
 LANGS = {".c": "c", ".m": "objective-c", ".mm": "objective-c++", ".cpp": "c++", ".cc": "c++", ".cxx": "c++", ".s": "assembler-with-cpp",
          ".S": "assembler-with-cpp"}
@@ -24,6 +24,9 @@ class Lib:
         libdir, _, cfg = spec.partition("::")
         self.ctx, self.dir = ctx, os.path.realpath(libdir)
         self.secs = read_cfg(os.path.realpath(cfg) if cfg else os.path.join(self.dir, "macos.cfg"))
+        for sec in self.secs.values():  # the slice's name is part of CMake's target names: target = AppKit_@ARCH@
+            for k, v in sec.items():
+                sec[k] = [x.replace("@ARCH@", GUEST["arch"]) for x in v]
         s = self.sec = self.secs["library"]
         self.name = one(s, "name")
         if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.+-]*", self.name):
@@ -221,6 +224,7 @@ class Ctx:
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--arch", default="arm64", help="the guest's architecture, arm64 (default) or x86_64; @ARCH@ in macos.cfg values. One output directory per architecture")
     ap.add_argument("--out", required=True)
     ap.add_argument("--libsystem", required=True, help="dir with libSystem.tbd (and the dylib to link against), e.g. the private libSystem or Darling's upstream one")
     ap.add_argument("--darling-cmake", required=True, help="Darling's cmake/ directory: its modules parse the arguments of add_framework and the rest")
@@ -229,6 +233,7 @@ def main():
     ap.add_argument("--var", action="append", default=[], help="NAME=PATH, used as @NAME@ in macos.cfg values")
     ap.add_argument("libdirs", nargs="+", help="LIBDIR, or LIBDIR::CFG when macos.cfg lives elsewhere (a submodule is not edited)")
     args = ap.parse_args()
+    set_guest(args.arch)
     ctx = Ctx(args)
     libs = [Lib(d, ctx) for d in args.libdirs]
     names = [l.name for l in libs]

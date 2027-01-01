@@ -9,8 +9,9 @@ KEYS = {"name", "kind", "arch", "version", "target", "set", "off", "allow", "ins
         "current_version", "compat_version", "define", "include", "sysinclude", "cflags", "cxxflags", "ldflags", "deps", "reexport",
         "upward", "exclude", "add", "file", "resource", "plist", "exports"}
 BUNDLE_KEYS = {"source", "dest", "executable", "plist", "ldflags"}
-# GUEST holds the guest's architecture facts in one place: the guest is arm64 whatever the host is
-GUEST = {"arch": "arm64", "processor": "aarch64"}
+# GUEST holds the guest's architecture facts in one place, whatever the host is: arm64, or what --arch says (set_guest, before anything is built)
+GUESTS = {"arm64": "aarch64", "x86_64": "x86_64"}
+GUEST = {"arch": "arm64", "processor": GUESTS["arm64"]}
 HOST_ARCH_SH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "host", "host_arch.sh")
 
 
@@ -23,6 +24,12 @@ def run(cmd, what):
     if r.returncode:
         raise Fail("%s failed:\n%s\n%s" % (what, " ".join(shlex.quote(c) for c in cmd), r.stdout.rstrip()))
     return r.stdout
+
+
+def set_guest(arch):
+    if arch not in GUESTS:
+        raise Fail("--arch %s: a guest is one of %s" % (arch, ", ".join(sorted(GUESTS))))
+    GUEST.update(arch=arch, processor=GUESTS[arch])
 
 
 def host_arch():
@@ -82,8 +89,8 @@ def tbd_symbols(tbd):
 
 def write_tbd(path, install, syms):
     with open(path, "w") as f:
-        f.write("--- !tapi-tbd\ntbd-version:     4\ntargets:         [ arm64-macos ]\ninstall-name:    '%s'\ncurrent-version: 1\nexports:\n"
-                "  - targets:         [ arm64-macos ]\n    symbols:         [ %s ]\n...\n" % (install, ", ".join(sorted(syms))))
+        f.write("--- !tapi-tbd\ntbd-version:     4\ntargets:         [ %s-macos ]\ninstall-name:    '%s'\ncurrent-version: 1\nexports:\n"
+                "  - targets:         [ %s-macos ]\n    symbols:         [ %s ]\n...\n" % (GUEST["arch"], install, GUEST["arch"], ", ".join(sorted(syms))))
 
 
 

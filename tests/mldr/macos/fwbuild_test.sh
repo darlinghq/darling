@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # fwbuild.py: a 3-file test framework with a resource and a backend (layout facts, no dyld needed), the capture's adversarial cases,
 # two-pass links of cycles of 2 and 3 libraries, a host tool for HOST_ARCH (also as x86_64), and mutation probes.
-# Env: OUT (build-macos/tests), HOST_ARCH. Prints "fwbuild_test OK".
+# Env: OUT (build-macos/tests), HOST_ARCH, NO_ROSETTA=1 (leaves out what needs Rosetta, and says so). Prints "fwbuild_test OK".
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
@@ -33,7 +33,7 @@ layout() {
 	[ "$(readlink "$fw/Versions/Current")" = A ] || { echo "Versions/Current"; return 1; }
 	[ "$(readlink "$fw/TestFw")" = Versions/Current/TestFw ] || { echo "top-level TestFw link"; return 1; }
 	[ "$(readlink "$fw/Resources")" = Versions/Current/Resources ] || { echo "top-level Resources link"; return 1; }
-	[ -f "$fw/TestFw" ] && lipo -archs "$fw/TestFw" | grep -qx arm64 || { echo "binary through the link, arm64"; return 1; }
+	[ -f "$fw/TestFw" ] && lipo -archs "$fw/TestFw" | grep -qx "${WANT_ARCH:-arm64}" || { echo "binary through the link, ${WANT_ARCH:-arm64}"; return 1; }
 	plutil -lint "$v/Resources/Info.plist" > /dev/null || { echo "Info.plist"; return 1; }
 	[ "$(plutil -extract CFBundleExecutable raw "$v/Resources/Info.plist")" = TestFw ] &&
 		[ "$(plutil -extract CFBundleIdentifier raw "$v/Resources/Info.plist")" = org.darlinghq.testfw ] || { echo "Info.plist keys"; return 1; }
@@ -113,6 +113,28 @@ echo "ok: an exclusion needs a reason, and one that matches no listed source is 
 echo "== CMake is the reader: the adversarial cases (adv_*.txt) give CMake's own list or fail loud"
 DARLING_CMAKE="$REPO/cmake" python3 -I "$FX/adv.py" || fail "adversarial cases"
 
+arch_of() { # --arch x86_64: CMake makes the x86_64 target and takes that branch, the sources, the framework and its backend are x86_64, and the .tbd too
+	local m="$1" o; rm -rf "$m/x86"; mkdir -p "$m/x86/ls"; cp -R "$FX/fw" "$m/x86/fw"
+	sed 's/arm64-macos/x86_64-macos/g' "$ALT/libsystem/libSystem.tbd" > "$m/x86/ls/libSystem.tbd"
+	sed 's/^target = .*/target = TestFw_@ARCH@/' "$FX/fw/macos.cfg" > "$m/x86/fw/macos.cfg"
+	printf '%s\n' 'if(DARLING_ARCHS STREQUAL "x86_64")' '	add_library(TestFw_x86_64 SHARED ${testfw_sources} src/only64.c)' 'endif()' >> "$m/x86/fw/CMakeLists.txt"
+	echo 'int only64; typedef char here[__x86_64__ ? 1 : -1];' > "$m/x86/fw/src/only64.c"
+	o="$(/usr/bin/python3 -I "$m/src/fwbuild.py" --arch x86_64 --libsystem "$m/x86/ls" --darling-cmake "$REPO/cmake" --libc-include "$ALT/include" --out "$m/x86/out" "$m/x86/fw" 2>&1)" || { echo "$o"; return 1; }
+	[ "$(ls "$m/x86/out/work/TestFw/obj" | grep -c 'only64.*\.o$')" = 1 ] || { echo "the x86_64 branch of the CMake file was not taken"; return 1; }
+	[ "$(find "$m/x86/out/root" -type f \( -name TestFw -o -name Plug \) | xargs -n1 lipo -archs | sort | uniq -c | tr -s ' ')" = " 2 x86_64" ] || { echo "framework or backend is not x86_64"; return 1; }
+	o="$(python3 -I -c "
+import sys
+sys.path.insert(0, '$m/src')
+import util
+util.set_guest('x86_64'); util.write_tbd('$m/x86/t.tbd', '/t', ['_a'])" 2>&1)" || { echo "$o"; return 1; }
+	[ "$(grep -c 'x86_64-macos' "$m/x86/t.tbd")" = 2 ] || { echo "the .tbd names another architecture"; return 1; }
+}
+echo "== --arch: the guest's architecture"
+mkdir -p "$D/arch/src"; cp "$FW"/*.py "$FW"/*.cmake "$FW"/module_warnings.txt "$D/arch/src/"; arch_of "$D/arch" > "$D/arch.log" 2>&1 || { cat "$D/arch.log"; fail "--arch x86_64"; }
+build "$FW/fwbuild.py" "$D/noarch" --arch ppc "$FX/fw" > "$D/noarch.log" 2>&1 && fail "--arch ppc was taken"
+grep -q -- '--arch ppc: a guest is one of arm64, x86_64' "$D/noarch.log" || { cat "$D/noarch.log"; fail "--arch ppc: no clear message"; }
+echo "ok: x86_64 takes its own target, branch, objects, backend and .tbd; an unknown architecture is refused"
+
 echo "== two-pass link of a 2-library cycle (P needs Q, Q needs P)"
 build "$FW/fwbuild.py" "$D/cy" "$FX/cycle/p" "$FX/cycle/q" > "$D/cy.log" 2>&1 || { cat "$D/cy.log"; fail "cycle build"; }
 grep -q "^P: pass 1 and pass 2 export the same 2 symbols; Q match their .tbd$" "$D/cy.log" || { cat "$D/cy.log"; fail "no pass check"; }
@@ -179,6 +201,7 @@ if [ "$HOST_ARCH" != x86_64 ]; then
 	rm -rf "$D/hx"; HOST_ARCH=x86_64 build "$FW/fwbuild.py" "$D/hx" "$FX/tool" > /dev/null 2>&1 || fail "HOST_ARCH=x86_64 host tool build"
 	[ "$(lipo -archs "$D/hx/bin/hosttool")" = x86_64 ] || fail "HOST_ARCH in the environment did not choose the host tool's architecture"
 	echo "ok: HOST_ARCH=x86_64 builds the host tool for x86_64 from an arm64 python"
+	if [ "${NO_ROSETTA:-0}" = 1 ]; then echo "NOT RUN (NO_ROSETTA=1): fwbuild.py, the adversarial cases and the host tool under Rosetta"; else
 	arch -x86_64 /usr/bin/true 2> /dev/null || fail "Rosetta 2 is not available: the x86_64 host build cannot be smoke-run"
 	HOST_ARCH=x86_64 arch -x86_64 /usr/bin/python3 -I "$FW/fwbuild.py" --libsystem "$ALT/libsystem" --darling-cmake "$REPO/cmake" --libc-include "$ALT/include" --out "$D/rosetta" "$FX/fw" "$FX/tool" > "$D/rosetta.log" 2>&1 || { cat "$D/rosetta.log"; fail "x86_64 build under Rosetta"; }
 	[ "$(lipo -archs "$D/rosetta/bin/hosttool")" = x86_64 ] && [ "$(arch -x86_64 "$D/rosetta/bin/hosttool")" = x86_64 ] || fail "x86_64 host tool"
@@ -187,6 +210,7 @@ if [ "$HOST_ARCH" != x86_64 ]; then
 	DARLING_CMAKE="$REPO/cmake" arch -x86_64 /usr/bin/python3 -I "$FX/adv.py" > "$D/adv_x86.log" 2>&1 || { cat "$D/adv_x86.log"; fail "adversarial cases under an x86_64 python"; }
 	echo "ok: the adversarial cases give the same lists under an x86_64 python (cmake itself is arm64 here; the host identity is fixed in the project)"
 	echo "ok: fwbuild.py under Rosetta (x86_64 python and clang) builds the x86_64 host tool, which runs, and the same arm64 guest framework layout"
+	fi
 fi
 
 echo "== mutation probes (each breaks fwbuild or the reader and the suite must notice)"
@@ -235,7 +259,7 @@ pins_enforced_of() { # with no pins at all the capture must refuse the warnings 
 }
 mutate capture_module_warning_pin_ignored capture.py 's/            if key not in pins:/            if False:/' pins_enforced_of
 mutate capture_unpinned_warnings_tolerated capture.py 's/^    if new:/    if False:/' pins_enforced_of
-mutate capture_archs_not_arm64 capture.py "s/'set(DARLING_ARCHS arm64 CACHE/'set(DARLING_ARCHS x86_64 CACHE/" adv_of
+mutate capture_archs_fixed capture.py 's/CACHE STRING "")'"'"' % GUEST\["arch"\]/CACHE STRING "")'"'"' % "x86_64"/' adv_of
 mutate capture_root_variables_unchecked capture.py 's/^                if t in roots and t not in known and t not in mine:/                if False:/' adv_of
 mutate capture_root_cmakelists_skipped capture.py 's/^    files = \[os.path.join(tree, "CMakeLists.txt"), os.path.join(tree, "src", "CMakeLists.txt")\]/    files = [os.path.join(tree, "src", "CMakeLists.txt")]/' adv_of
 mutate capture_src_cmakelists_skipped capture.py 's/^    files = \[os.path.join(tree, "CMakeLists.txt"), os.path.join(tree, "src", "CMakeLists.txt")\]/    files = [os.path.join(tree, "CMakeLists.txt")]/' adv_of
@@ -283,6 +307,9 @@ mutate capture_off_truth_unchecked capture.py 's/^    if wrong:/    if False:/' 
 mutate capture_allow_command_reason_optional capture.py 's/(execute_process|cmake_host_system_information)\\s\*:\\s\*(\\S\.\*)"/(execute_process|cmake_host_system_information)(\\s*:.*)?"/' adv_of
 mutate capture_host_apple_not_unset capture.py 's/^        "unset(CMAKE_HOST_APPLE)",$/        "",/' adv_of
 mutate capture_sdk_generators_run capture.cmake 's/^function(generate_sdk_framework)/function(generate_sdk_framework_x)/' adv_of
+mutate arch_capture_stays_arm64 capture.py 's/CACHE STRING "")'"'"' % GUEST\["arch"\]/CACHE STRING "")'"'"' % "arm64"/' arch_of
+mutate arch_tbd_stays_arm64 util.py 's/% (GUEST\["arch"\], install, GUEST\["arch"\]/% ("arm64", install, "arm64"/' arch_of
+mutate arch_not_replaced_in_cfg fwbuild.py 's/x.replace("@ARCH@", GUEST\["arch"\])/x/' arch_of
 mutate tbd_missing_a_symbol fwbuild.py 's/write_tbd(ul.tbd, ul.install, nm(scratch, "-gU"))/write_tbd(ul.tbd, ul.install, nm(scratch, "-gU")[1:])/' cycle_of
 P2='s/    run(l.link_args(objs, out, \[u.bin for u in uppers\]), "pass 2 link " + l.name)/    run(l.link_args(objs, out, [u.bin for u in uppers]) + ["-Wl,-exported_symbol,_p_fn"], "pass 2 link " + l.name)/'
 mutate pass2_exports_differ fwbuild.py "$P2" cycle_of
