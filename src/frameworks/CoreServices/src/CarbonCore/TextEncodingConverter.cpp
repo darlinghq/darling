@@ -205,7 +205,6 @@ OSStatus TECCreateConverter(TECObjectRef *newEncodingConverter, TextEncoding inp
 				obj->normalizer = unorm2_getNFDInstance(&error);
 				break;
 			}
-			case kUnicodeCanonicalCompVariant:
 			case kUnicodeNormalizationFormC:
 			{
 				UErrorCode error = U_ZERO_ERROR;
