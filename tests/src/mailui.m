@@ -503,11 +503,11 @@ static int is_swift_name(const char *nm)
 	       strncmp(nm, "_OBJC_METACLASS_$__TtC6MailUI", 29) == 0;
 }
 
-// 1 when the image is a colored (not template) image whose most opaque pixel has the color.
-static int is_flag_in_color(NSImage *image, NSColor *color)
+// 1 when the image is a colored (not template) image whose most opaque pixel, drawn at the scale, has the color.
+static int is_flag_in_color(NSImage *image, NSColor *color, CGFloat scale)
 {
 	if (![image isKindOfClass:[NSImage class]] || [image isTemplate]) return 0;
-	NSSize size = [image size];
+	NSSize size = NSMakeSize([image size].width * scale, [image size].height * scale);
 	NSBitmapImageRep *rep = [[[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:size.width
 		pixelsHigh:size.height bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO
 		colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:32] autorelease];
@@ -808,7 +808,9 @@ int main(void)
 			[NSColor systemOrangeColor], [NSColor systemRedColor], nil];
 		for (NSUInteger i = 0; i < [keys count]; i++) {
 			@try {
-				if (!is_flag_in_color([icons valueForKey:[keys objectAtIndex:i]], [colors objectAtIndex:i])) {
+				NSImage *icon = [icons valueForKey:[keys objectAtIndex:i]];
+				if (!is_flag_in_color(icon, [colors objectAtIndex:i], 1) || !is_flag_in_color(icon, [colors objectAtIndex:i], 2)
+						|| icon != [icons valueForKey:[keys objectAtIndex:i]]) {
 					fprintf(stderr, "FAIL flag icon %s\n", [[keys objectAtIndex:i] UTF8String]); ++f;
 				}
 			} @catch (NSException *exception) {
