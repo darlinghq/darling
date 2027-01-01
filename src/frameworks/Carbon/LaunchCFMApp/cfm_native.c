@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
+#define _GNU_SOURCE  /* dladdr */
 #include "cfm_native.h"
 
+#include <dlfcn.h>
 #include <limits.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -122,6 +124,15 @@ static uint32_t native_invoke(void *ctx, uint32_t code, const uint32_t args[CFM_
 	(void)ctx;
 	return cfm_native_call((uint32_t (*)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t,
 		uint32_t))(uintptr_t)code, args);
+}
+
+/* A function of an image that dyld loaded; the program's own code and the thunks are in memory that dyld does not know */
+static int native_is_native(void *ctx, uint32_t address)
+{
+	Dl_info info;
+
+	(void)ctx;
+	return dladdr((const void *)(uintptr_t)address, &info) != 0;
 }
 
 static cfm_native_fn carbon_routine(const struct cfm_native *n, const char *name)
@@ -489,7 +500,7 @@ const char *cfm_native_init(struct cfm_native *n, const struct cfm_host *host, c
 		.system_zone = native_system_zone, .trap_area = native_trap_area, .vbl_timer = native_vbl_timer };
 	n->env = (struct cfm_bridge_env){ .ctx = n, .guest = native_guest, .qd = &n->qd, .init_cursor = native_init_cursor,
 		.upp = &n->upp, .vectors = &n->vectors, .call = native_invoke, .change_port = native_change_port, .the_port_at = &n->the_port_at,
-		.tb = &n->tb, .host = host, .classic = classic_tb_process() };
+		.tb = &n->tb, .host = host, .classic = classic_tb_process(), .is_native = native_is_native };
 	n->the_port_at = 0;
 	/* the event loop's functions are optional: without them the vertical retrace tasks are installed but never run */
 	n->loop_fn[0] = find(find_ctx, "GetMainEventLoop");

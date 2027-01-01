@@ -13,7 +13,9 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
 - `cfm_libmap.c` (which Darling images back which CFM library name, GUESS L6 and L13): the library names are the
   ones in the container data of the sample files (`pefimports`, #3204) and in public documentation of the
   classic libraries (the Mac OS 9 split of InterfaceLib); the images and their install names are Darling's own
-  CMake files (`darling_ppc_library`, `darling_ppc_framework`); the walk follows `dlsym(3)`. No binary was read.
+  CMake files (`darling_ppc_library`, `darling_ppc_framework`); the walk follows `dlsym(3)`. The libraries of a single manager
+  (`AppleScriptLib` to `SpeechRecognitionLib`, GUESS L15) and their functions are the ones that the availability comments of the public
+  10.4 headers name. No binary was read.
 - `cfm_launch.c`: chapter 1, "Preparing a Closure" and "Main Symbol" (an application must define a main
   symbol); the 68K refusal follows from "no 68K emulator", not from a document.
 - `cfm_m68k.c` and `cfm_m68k_marshal.c` (tasks C2 and C4, calling CFM-68K routines and dispatching imported stubs on the 68k engine):

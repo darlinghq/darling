@@ -861,6 +861,7 @@
 { "ifnet_set_output_handler", 0x2u },
 { "ifnet_set_start_handler", 0x2u },
 { "iigs_firmware_call", 0x10u },
+{ "iigs_list_sort", 0x6u },
 { "iigs_tool_invoke", 0x20u },
 { "imp_getBlock", 0x1u },
 { "imp_removeBlock", 0x1u },

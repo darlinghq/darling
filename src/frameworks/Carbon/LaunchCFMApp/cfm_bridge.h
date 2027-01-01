@@ -56,6 +56,9 @@ struct cfm_bridge_env {
 	/* The table of code fragment connections (GetMemFragment's), or NULL: CallUniversalProc of a static routine descriptor whose
 	   PowerPC fragment needs preparing prepares it there. */
 	struct cfm_fragments *fragments;
+	/* Whether address is in an image of the process, so that it is a function of Darling and not of the program. NULL in an environment
+	   whose calls give no such addresses to the program. */
+	int (*is_native)(void *ctx, uint32_t address);
 };
 
 /* Runs the routine for one call: args are r3 to r10; *result is r3 on return, set to args[0] first, so a routine
