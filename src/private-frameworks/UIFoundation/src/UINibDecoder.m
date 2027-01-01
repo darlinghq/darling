@@ -394,6 +394,58 @@ struct UINibDecoderState {
     }
 }
 
+// For NSTextStorage: the attribute dictionary at key, or the array of them, with each value decoded on its own. An
+// attribute whose value raises or is nil (a class that does not exist) is left out and named in the log.
+- (id) _darlingAttributesForKey: (NSString *) key
+{
+    const UINibValueRecord *value = [self _valueForKey: key];
+    return value != NULL && value->type == UINibValueObject ? [self _darlingAttributesAtIndex: value->u.object
+                                                                                   inArray: NO]
+                                                           : nil;
+}
+
+- (id) _darlingAttributesAtIndex: (uint32_t) index inArray: (BOOL) inArray
+{
+    if (index >= _s->objectCount)
+        return nil;
+    const UINibObjectRecord *object = &_s->objects[index];
+    NSString *className = _s->classNames[object->classIndex];
+    BOOL isArray = !inArray && [className hasSuffix: @"Array"];
+    if (!isArray && ![className hasSuffix: @"Dictionary"])
+        return nil;
+
+    NSMutableArray *array = [NSMutableArray array];
+    NSMutableDictionary *attributes = [NSMutableDictionary dictionary];
+    id name = nil;
+    for (uint32_t i = 0; i < object->valueCount; i++) {
+        const UINibValueRecord *value = &_s->values[object->firstValue + i];
+        if (![_s->keys[value->keyIndex] isEqualToString: UINibEncoderEmptyKeyName])
+            continue;
+        if (isArray) {
+            id element = value->type == UINibValueObject
+                                 ? [self _darlingAttributesAtIndex: value->u.object inArray: YES]
+                                 : nil;
+            if (element == nil)
+                return nil;
+            [array addObject: element];
+        } else if (name == nil) {
+            name = [self _objectForValue: value];
+        } else {
+            id element = nil;
+            @try {
+                element = [self _objectForValue: value];
+            } @catch (NSException *exception) {
+            }
+            if (element != nil)
+                [attributes setObject: element forKey: name];
+            else
+                NSLog(@"NSTextStorage: attribute %@ left out, its value did not decode", name);
+            name = nil;
+        }
+    }
+    return isArray ? (id) array : (id) attributes;
+}
+
 - (id) decodeObjectForKey: (NSString *) key
 {
     const UINibValueRecord *value = [self _valueForKey: key];

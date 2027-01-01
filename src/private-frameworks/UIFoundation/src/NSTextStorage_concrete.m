@@ -18,8 +18,21 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import "NSTextStorage_concrete.h"
-#import <Foundation/NSData.h>
-#import <Foundation/NSKeyedArchiver.h>
+#import <AppKit/NSParagraphStyle.h>
+#import <AppKit/NSShadow.h>
+#import <AppKit/NSTextAttachment.h>
+#import <AppKit/NSTextList.h>
+#import <AppKit/NSTextTable.h>
+#import <Foundation/Foundation.h>
+
+@interface NSCoder (UIFTextStorageAttributes)
+- (id) _darlingAttributesForKey: (NSString *) key; // UINibDecoder
+@end
+
+// AppKit's.
+@interface NSMutableAttributedString (UIFTextStorageAttributeFixing)
+- (void) fixAttributesInRange: (NSRange) range;
+@end
 
 static BOOL readRunNumber(const uint8_t *bytes, NSUInteger count, NSUInteger *offset, NSUInteger *value) {
     *value = 0;
@@ -32,29 +45,71 @@ static BOOL readRunNumber(const uint8_t *bytes, NSUInteger count, NSUInteger *of
     return NO;
 }
 
-// Reads the attributes in the form -[NSTextStorage encodeWithCoder:] describes.
-static void decodeAttributes(NSRangeEntries *entries, NSUInteger length, NSCoder *coder) {
-    id attributes = length > 0 ? [coder decodeObjectForKey: @"NSAttributes"] : nil;
-    NSData *runs = attributes != nil ? [coder decodeObjectForKey: @"NSAttributeInfo"] : nil;
+// The classes attribute values and what they hold are made of, for an unarchiver that requires secure coding.
+static NSSet *attributeClasses(void) {
+    NSMutableSet *classes = [NSMutableSet setWithObjects: [NSDictionary class], [NSArray class], [NSSet class],
+                                                          [NSCharacterSet class], [NSString class], [NSValue class],
+                                                          [NSData class], [NSURL class], [NSParagraphStyle class],
+                                                          [NSTextTab class], [NSTextList class], [NSTextBlock class],
+                                                          [NSShadow class], [NSTextAttachment class], nil];
+    // AppKit's, which UIFoundation does not link.
+    for (NSString *name in [NSArray arrayWithObjects: @"NSFont", @"NSFontDescriptor", @"NSColor", @"NSColorSpace", nil]) {
+        Class class = NSClassFromString(name);
+        if (class != Nil)
+            [classes addObject: class];
+    }
+    return classes;
+}
 
-    if (runs == nil) {
-        NSRangeEntryInsert(entries, NSMakeRange(0, length), attributes ?: [NSDictionary dictionary]);
-        return;
+// Reads the attributes as Foundation writes them: one dictionary under NSAttributes, or for several runs an array of them
+// and the run table under NSAttributeInfo. NO when there are some that cannot be read.
+static BOOL insertAttributes(NSRangeEntries *entries, NSUInteger length, NSCoder *coder) {
+    if (length == 0 || ![coder containsValueForKey: @"NSAttributes"]) {
+        NSRangeEntryInsert(entries, NSMakeRange(0, length), [NSDictionary dictionary]);
+        return YES;
     }
 
+    id attributes = [coder respondsToSelector: @selector(_darlingAttributesForKey:)]
+                            ? [(id) coder _darlingAttributesForKey: @"NSAttributes"]
+                            : [coder decodeObjectOfClasses: attributeClasses() forKey: @"NSAttributes"];
+    if (![coder containsValueForKey: @"NSAttributeInfo"]) {
+        if (![attributes isKindOfClass: [NSDictionary class]])
+            return NO;
+        NSRangeEntryInsert(entries, NSMakeRange(0, length), attributes);
+        return YES;
+    }
+
+    NSData *runs = [coder decodeObjectOfClass: [NSData class] forKey: @"NSAttributeInfo"];
+    if (![attributes isKindOfClass: [NSArray class]] || ![runs isKindOfClass: [NSData class]])
+        return NO;
     const uint8_t *bytes = [runs bytes];
     NSUInteger offset = 0, location = 0;
     while (location < length) {
         NSUInteger runLength, slot;
         if (!readRunNumber(bytes, [runs length], &offset, &runLength) ||
             !readRunNumber(bytes, [runs length], &offset, &slot) || runLength == 0 || runLength > length - location ||
-            slot >= [attributes count])
-            [NSException raise: NSInvalidArgumentException
-                        format: @"-[NSTextStorage initWithCoder:]: bad attribute run at %lu of %lu",
-                                (unsigned long) location, (unsigned long) length];
+            slot >= [attributes count] || ![[attributes objectAtIndex: slot] isKindOfClass: [NSDictionary class]])
+            return NO;
         NSRangeEntryInsert(entries, NSMakeRange(location, runLength), [attributes objectAtIndex: slot]);
         location += runLength;
     }
+    return YES;
+}
+
+// Attributes that cannot be read do not fail the archive, which loads without them: archives holding some loaded before
+// they were read at all. UINibDecoder leaves out just the attribute concerned. NSKeyedUnarchiver cannot decode one value
+// of a dictionary, so there all of them go; catching is safe because it restores its position when a nested object raises.
+// With NSDecodingFailurePolicySetErrorAndReturn there is no exception to catch: a refused value sets the unarchiver's
+// error, and the whole archive fails, as that policy has it.
+static void decodeAttributes(NSRangeEntries *entries, NSUInteger length, NSCoder *coder) {
+    @try {
+        if (insertAttributes(entries, length, coder))
+            return;
+    } @catch (NSException *exception) {
+    }
+    NSResetRangeEntries(entries);
+    NSRangeEntryInsert(entries, NSMakeRange(0, length), [NSDictionary dictionary]);
+    NSLog(@"NSTextStorage: NSAttributes left out, a value did not decode");
 }
 
 @implementation NSTextStorage_concrete
@@ -70,12 +125,15 @@ static void decodeAttributes(NSRangeEntries *entries, NSUInteger length, NSCoder
         NSKeyedUnarchiver *keyed = (NSKeyedUnarchiver *) coder;
 
         // A mutable copy, as -initWithString: keeps: the decoded string is immutable, and edits change it in place.
-        NSString *decoded = [keyed decodeObjectForKey: @"NSString"];
+        NSString *decoded = [keyed decodeObjectOfClass: [NSString class] forKey: @"NSString"];
         _string = decoded ? [decoded mutableCopy] : [NSMutableString new];
         _rangeToAttributes = NSCreateRangeToCopiedObjectEntries(0);
-        decodeAttributes(_rangeToAttributes, [_string length], coder);
-        // Last: the delegate can lead back to this storage, which then has its text.
+        // After the string: the delegate can lead back to this storage, which then has its text.
         _delegate = [keyed decodeObjectForKey: @"NSDelegate"];
+        decodeAttributes(_rangeToAttributes, [_string length], coder);
+        // Once over the text, as an edit would: AppKit gives the characters a font lacks another one.
+        if ([self respondsToSelector: @selector(fixAttributesInRange:)])
+            [self fixAttributesInRange: NSMakeRange(0, [_string length])];
     } else {
         // QUIRK: NSArchiver (typedstream) layout of a text storage: the string,
         // then "iI" runs of (1-based attribute dictionary number, length)

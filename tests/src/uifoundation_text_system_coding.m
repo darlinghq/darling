@@ -145,13 +145,9 @@ static void test_storage_decodes_the_run_table(void)
            "runs of a hand written archive are read");
 
     const uint8_t bad[] = {0xac, 0x02, 0x00, 0x03, 0x01};
-    BOOL raised = NO;
-    @try {
-        unarchiveHandWritten(bad, sizeof bad);
-    } @catch (NSException *exception) {
-        raised = [[exception name] isEqualToString: NSInvalidArgumentException];
-    }
-    expect(raised, "a run past the end of the string is refused");
+    copy = unarchiveHandWritten(bad, sizeof bad);
+    expect([copy length] == 302 && [[copy attributesAtIndex: 0 effectiveRange: NULL] count] == 0,
+           "a run past the end of the string loses the attributes, not the text");
 }
 
 // A layout manager with two containers over the styled text. Only settings the archive has keys for differ from the
@@ -255,6 +251,133 @@ static void test_settings_of_our_own_keys(void)
     expect(NSEqualRects(usedRect(container), usedRect(other)), "a limited container lays out to the same used rect");
 }
 
+// An attribute value that cannot be read back: its initWithCoder: raises, or answers nil.
+@interface RaisingValue : NSObject <NSCoding>
+@end
+@implementation RaisingValue
+- (void) encodeWithCoder: (NSCoder *) coder {
+}
+- (instancetype) initWithCoder: (NSCoder *) coder {
+    [NSException raise: NSGenericException format: @"broken value"];
+    return nil;
+}
+@end
+
+@interface NilValue : NSObject <NSCoding>
+@end
+@implementation NilValue
+- (void) encodeWithCoder: (NSCoder *) coder {
+}
+- (instancetype) initWithCoder: (NSCoder *) coder {
+    [self release];
+    return nil;
+}
+@end
+
+// The storage and its layout manager.
+static NSArray *brokenSystem(id value)
+{
+    NSTextStorage *storage = styledStorage();
+    [storage addAttribute: @"TestBrokenValue" value: value range: NSMakeRange(2, 5)];
+    return @[ storage, textSystem(storage) ];
+}
+
+// NSKeyedUnarchiver: all the attributes go, the rest of the archive is read.
+static void expectLoadsWithoutAttributes(NSData *data, const char *what)
+{
+    NSArray *copies = [NSKeyedUnarchiver unarchiveObjectWithData: data];
+    NSLayoutManager *copy = [copies objectAtIndex: 1];
+    NSTextStorage *storage = [copy textStorage];
+    expect([storage length] > 300 && [[storage attributesAtIndex: 0 effectiveRange: NULL] count] == 0 &&
+                   [[copy textContainers] count] == 2 &&
+                   [[[copy textContainers] objectAtIndex: 1] layoutManager] == copy,
+           what);
+}
+
+static void test_broken_values_in_a_keyed_archive(void)
+{
+    expectLoadsWithoutAttributes([NSKeyedArchiver archivedDataWithRootObject: brokenSystem([[RaisingValue new] autorelease])],
+                                 "a value that raises does not fail the archive");
+    expectLoadsWithoutAttributes([NSKeyedArchiver archivedDataWithRootObject: brokenSystem([[NilValue new] autorelease])],
+                                 "a value that reads as nil does not fail the archive");
+
+    NSMutableData *data = [NSMutableData data];
+    NSKeyedArchiver *archiver = [[[NSKeyedArchiver alloc] initForWritingWithMutableData: data] autorelease];
+    [archiver setClassName: @"NoSuchAttributeClass" forClass: [NilValue class]];
+    [archiver encodeObject: brokenSystem([[NilValue new] autorelease]) forKey: @"root"];
+    [archiver finishEncoding];
+    expectLoadsWithoutAttributes(data, "a value of a missing class does not fail the archive");
+}
+
+// UINibEncoder and UINibDecoder are UIFoundation's; AppKit's headers do not declare them.
+@interface NSCoder (NibArchive)
+- (instancetype) initForWritingWithMutableData: (NSMutableData *) data;
+- (instancetype) initForReadingWithData: (NSData *) data;
+- (void) finishEncoding;
+@end
+
+static void test_broken_values_in_a_nib_archive(void)
+{
+    for (id value in @[ [[RaisingValue new] autorelease], [[NilValue new] autorelease] ]) {
+        NSMutableData *data = [NSMutableData data];
+        NSCoder *encoder = [[[NSClassFromString(@"UINibEncoder") alloc] initForWritingWithMutableData: data] autorelease];
+        NSTextStorage *storage = [brokenSystem(value) objectAtIndex: 0];
+        [encoder encodeObject: storage forKey: @"root"];
+        [encoder finishEncoding];
+        NSCoder *decoder = [[[NSClassFromString(@"UINibDecoder") alloc] initForReadingWithData: data] autorelease];
+        NSTextStorage *copy = [decoder decodeObjectForKey: @"root"];
+        [storage removeAttribute: @"TestBrokenValue" range: NSMakeRange(0, [storage length])];
+        expect(copy != nil && sameText(storage, copy), "a nib archive leaves out just the broken attribute");
+    }
+}
+
+// The decoders after a caught one still read their own object, in an XML archive too.
+static void test_broken_value_in_an_xml_archive(void)
+{
+    NSMutableData *data = [NSMutableData data];
+    NSKeyedArchiver *archiver = [[[NSKeyedArchiver alloc] initForWritingWithMutableData: data] autorelease];
+    [archiver setOutputFormat: NSPropertyListXMLFormat_v1_0];
+    [archiver encodeObject: brokenSystem([[RaisingValue new] autorelease]) forKey: @"root"];
+    [archiver finishEncoding];
+    expectLoadsWithoutAttributes(data, "a value that raises does not fail an XML archive");
+}
+
+// An archive can name a font that lacks its characters; reading it replaces the font, as an edit would.
+@interface HandWrittenFont : NSObject
+@end
+@implementation HandWrittenFont
+- (void) encodeWithCoder: (NSCoder *) coder {
+    [coder encodeObject: @"\u65e5\u672c" forKey: @"NSString"];
+    [coder encodeObject: @{ NSFontAttributeName : [NSFont fontWithName: @"Courier" size: 12] } forKey: @"NSAttributes"];
+}
+@end
+
+static void test_decoded_fonts_are_fixed(void)
+{
+    NSTextStorage *storage = [[[NSTextStorage alloc]
+            initWithString: @"\u65e5\u672c"
+                attributes: @{ NSFontAttributeName : [NSFont fontWithName: @"Courier" size: 12] }] autorelease];
+    NSMutableData *data = [NSMutableData data];
+    NSKeyedArchiver *archiver = [[[NSKeyedArchiver alloc] initForWritingWithMutableData: data] autorelease];
+    [archiver setClassName: @"NSTextStorage" forClass: [HandWrittenFont class]];
+    [archiver encodeObject: [[[HandWrittenFont alloc] init] autorelease] forKey: @"root"];
+    [archiver finishEncoding];
+    NSTextStorage *copy = [NSKeyedUnarchiver unarchiveObjectWithData: data];
+    NSFont *font = [storage attribute: NSFontAttributeName atIndex: 0 effectiveRange: NULL];
+    NSFont *decoded = [copy attribute: NSFontAttributeName atIndex: 0 effectiveRange: NULL];
+    expect(decoded != nil && [[decoded fontName] isEqual: [font fontName]], "the decoded text has the fixed font");
+}
+
+static void test_storage_under_secure_coding(void)
+{
+    NSTextStorage *storage = styledStorage();
+    NSData *data = [NSKeyedArchiver archivedDataWithRootObject: storage];
+    NSKeyedUnarchiver *unarchiver = [[[NSKeyedUnarchiver alloc] initForReadingWithData: data] autorelease];
+    [unarchiver setRequiresSecureCoding: YES];
+    NSTextStorage *copy = [unarchiver decodeObjectOfClass: [NSTextStorage class] forKey: NSKeyedArchiveRootObjectKey];
+    expect(sameText(storage, copy), "secure coding reads the attributes");
+}
+
 static void run(void (*test)(void), const char *name)
 {
     @autoreleasepool {
@@ -274,6 +397,11 @@ int main(void)
     run(test_archive_from_the_layout_manager, "test_archive_from_the_layout_manager raised");
     run(test_archive_from_a_container, "test_archive_from_a_container raised");
     run(test_settings_of_our_own_keys, "test_settings_of_our_own_keys raised");
+    run(test_broken_values_in_a_keyed_archive, "test_broken_values_in_a_keyed_archive raised");
+    run(test_broken_values_in_a_nib_archive, "test_broken_values_in_a_nib_archive raised");
+    run(test_broken_value_in_an_xml_archive, "test_broken_value_in_an_xml_archive raised");
+    run(test_decoded_fonts_are_fixed, "test_decoded_fonts_are_fixed raised");
+    run(test_storage_under_secure_coding, "test_storage_under_secure_coding raised");
     if (failures)
         printf("FAILED %d\n", failures);
     else
