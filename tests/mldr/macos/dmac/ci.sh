@@ -33,14 +33,14 @@ MIN="${MIN_FREE_GIB:-10}"; case "$MIN" in ''|*[!0-9]*) echo "ci: MIN_FREE_GIB mu
 if [ -e "$CI_OUT" ] && [ ! -e "$CI_OUT/.dmac-ci" ] && [ -n "$(ls -A "$CI_OUT" 2> /dev/null)" ]; then
 	echo "ci: $CI_OUT exists and is not a ci.sh output dir; refusing to wipe it"; exit 64
 fi
-[ ! -e "$CI_OUT" ] || chmod -R u+rwx "$CI_OUT" 2> /dev/null; rm -rf "$CI_OUT"; mkdir -p "$CI_OUT/fail" && CI_OUT="$(cd "$CI_OUT" && pwd -P)" || exit 2
+[ ! -e "$CI_OUT" ] || { python3 -I -B "$HERE/difftree.py" --clean "$CI_OUT" 2> /dev/null; chmod -R u+rwx "$CI_OUT" 2> /dev/null; }; rm -rf "$CI_OUT"; mkdir -p "$CI_OUT/fail" && CI_OUT="$(cd "$CI_OUT" && pwd -P)" || exit 2
 : > "$CI_OUT/.dmac-ci"
 free="$(df -k "$CI_OUT" | awk 'NR == 2 { print int($4 / 1048576) }')"
 [ "$free" -ge "$MIN" ] || { echo "ci: only $free GiB free where $CI_OUT is, below MIN_FREE_GIB=$MIN"; exit 2; }
 DMAC="$(OUT="$CI_OUT/dmac" "$REPO/src/startup/mldr/macos/dmac/build.sh" 2> "$CI_OUT/build.log" | tail -1)"
 [ -x "$DMAC" ] || { cat "$CI_OUT/build.log"; echo "ci: dmac build failed"; exit 1; }
 export DMAC
-unset D_ONLY # diff.sh would run a single case
+unset D_ONLY DMAC_TEST_CASE # diff.sh and diff_test.sh would run a single case and the step would still pass
 
 ok=0; bad=0
 # step SET NAME SECONDS CMD...: runs one test with OUT=$CI_OUT/NAME, bounded; its log is $CI_OUT/NAME.log
