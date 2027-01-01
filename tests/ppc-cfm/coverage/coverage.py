@@ -117,7 +117,10 @@ QUALIFIERS = {"const", "volatile", "struct", "union", "enum", "unsigned", "signe
 NEW_UPP = re.compile(r"New\w+UPP$")
 # attribute and availability macros that take arguments: never the name of the declared function
 ATTRIBUTE = re.compile(r"__attribute__|__declspec|API_\w+|NS_\w+|CF_\w+|AVAILABLE_\w+|DEPRECATED\w*|UNAVAILABLE\w*"
-                       r"|__API_\w+|__OSX_\w+|__DARWIN_\w+|__AVAILABILITY\w*|__SWIFT\w*|EXTERN_API\w*")
+                       r"|__API_\w+|__OSX_\w+|__DARWIN_\w+|__AVAILABILITY\w*|__SWIFT\w*"
+                       r"|SPI_\w+|\w+_UNAVAILABLE|DISPATCH_SWIFT\w*|EXTERN_API\w*")
+# bounds macros: SIZED_BY(*size) after a parameter's type is not a function pointer
+BOUNDS = re.compile(r"\w*(SIZED|COUNTED)_BY\w*", re.I)
 
 
 def strip_comments(text):
@@ -347,7 +350,8 @@ class HeaderIndex:
     def _params(self, inner):
         found = []
         for i, p in enumerate(split_params(inner)):
-            if any(t == "(" and p[k + 1:k + 2] == ["*"] and p[k + 2:k + 3] != ["*"] for k, t in enumerate(p)):
+            if any(t == "(" and p[k + 1:k + 2] == ["*"] and p[k + 2:k + 3] != ["*"] and not BOUNDS.fullmatch(p[k - 1])
+                   for k, t in enumerate(p)):
                 found.append((i, "raw"))  # (*name)(...), not a pointer to one
                 continue
             if "*" in p:
