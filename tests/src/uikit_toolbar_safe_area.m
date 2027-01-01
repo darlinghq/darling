@@ -58,6 +58,23 @@ static int failures, windowDrags, itemActions, contentActions, taps, moves, canc
 - (void)touchesCancelled:(NSSet *)touches withEvent:(UIEvent *)event { cancels++; }
 @end
 
+/* Answers for each touch itself, by Darling's own method. */
+@interface AnsweringView : FollowingView
+@property (nonatomic) BOOL follows, began, askedAfterBegan;
+@property (nonatomic) int asked;
+@end
+@implementation AnsweringView
+- (void)touchesBegan:(NSSet *)touches withEvent:(UIEvent *)event { _began = YES; }
+- (BOOL)_darlingFollowsTouch:(UITouch *)touch { _asked++; _askedAfterBegan = _began; return _follows; }
+@end
+
+/* Follows every touch again. */
+@interface MovingAnsweringView : AnsweringView
+@end
+@implementation MovingAnsweringView
+- (void)touchesMoved:(NSSet *)touches withEvent:(UIEvent *)event { moves++; }
+@end
+
 @interface Delegate : UIResponder <UIApplicationDelegate, NSToolbarDelegate>
 @property (nonatomic, strong) UIWindow *window;
 @property (nonatomic, strong) Page *page;
@@ -216,6 +233,33 @@ static void noteDrag(id self, SEL _cmd, id event) { windowDrags++; }
 	drag(empty, CGPointMake(40, 0));
 	EQUAL(windowDrags, 1);
 	[panned removeFromSuperview];
+	/* A view that answers keeps only the touches it says it follows, also those that began on a view inside it. */
+	AnsweringView *answering = [[AnsweringView alloc] initWithFrame:following.frame];
+	[answering addSubview:[[UIView alloc] initWithFrame:answering.bounds]];
+	[_window addSubview:answering];
+	cancels = 0;
+	drag(empty, CGPointMake(40, 0));
+	EQUAL(windowDrags, 2);
+	EQUAL(answering.asked, 1);
+	CHECK(answering.askedAfterBegan);
+	EQUAL(cancels, 1);
+	answering.follows = YES;
+	answering.asked = moves = 0;
+	drag(empty, CGPointMake(40, 0));
+	EQUAL(windowDrags, 2);
+	EQUAL(answering.asked, 1);
+	CHECK(moves > 0);
+	EQUAL(cancels, 1);
+	[answering removeFromSuperview];
+	/* An override of touchesMoved: in a subclass of a view that answers counts as ever. */
+	MovingAnsweringView *moving = [[MovingAnsweringView alloc] initWithFrame:following.frame];
+	[_window addSubview:moving];
+	moves = 0;
+	drag(empty, CGPointMake(40, 0));
+	EQUAL(windowDrags, 2);
+	EQUAL(moving.asked, 0);
+	CHECK(moves > 0);
+	[moving removeFromSuperview];
 
 	/* Hiding and showing the toolbar. */
 	_navigation.additionalSafeAreaInsets = UIEdgeInsetsZero;
