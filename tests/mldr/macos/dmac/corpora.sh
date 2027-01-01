@@ -16,6 +16,7 @@ DMAC="${DMAC:-$(env -u OUT "$REPO/src/startup/mldr/macos/dmac/build.sh" | tail -
 [ -x "$DMAC" ] && DMAC="$(cd "$(dirname "$DMAC")" && pwd -P)/$(basename "$DMAC")" || { echo "FAIL: no dmac at $DMAC"; exit 2; }
 mkdir -p "$D_OUT" && D_OUT="$(cd "$D_OUT" && pwd -P)" || { echo "FAIL: cannot create $D_OUT"; exit 2; }
 [ ! -d "$ENGINES" ] || ENGINES="$(cd "$ENGINES" && pwd -P)" # the cases run in their own work dir
+. "$HERE/paths.sh"
 . "$HERE/diff.sh"
 . "$HERE/host_engines.sh"
 
@@ -51,9 +52,8 @@ arch_dir() { # ARCH DIR ENGINE MODE_ARGS...
 		dskip "$arch" "tests/mldr/macos/${arch}_cli_corpus.sh (OUT=$d)"
 	else corpus "$arch" "$(cd "$d" && pwd -P)" "$eng" "$@"; fi
 }
-FEX="$ENGINES/fex/fex_host"
-arch_dir x86_64 "${CORPUS_X86_64:-$ENGINES/tests/x86_64_cli_corpus}" "$FEX" --mode x86_64
-arch_dir i386 "${CORPUS_I386:-$ENGINES/tests/i386_cli_corpus}" "$FEX" --mode i386
-arch_dir ppc "${CORPUS_PPC:-$ENGINES/ppc_cli_corpus}" "$ENGINES/ppc/build/ppcg_host"
+arch_dir x86_64 "$CORPUS_X86_64" "$FEX" --mode x86_64
+arch_dir i386 "$CORPUS_I386" "$FEX" --mode i386
+arch_dir ppc "$CORPUS_PPC" "$PPC"
 
 dsummary

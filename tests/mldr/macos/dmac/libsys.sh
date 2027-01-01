@@ -12,11 +12,9 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../../.." && pwd)"
 ENGINES="${ENGINES:-$REPO/build-macos}"
 D_OUT="${OUT:-$REPO/build-macos/dmac}/libsys"
-X86="${X86:-$ENGINES/x86guest}"; I386="${I386:-$ENGINES/i386guest}"; PPCG="${PPC:-$ENGINES/ppcguest}"
-ALIBC="${ARM64_LIBC:-$ENGINES/dyld/out/libc}"
+. "$HERE/paths.sh"
 DMAC="${DMAC:-$(env -u OUT "$REPO/src/startup/mldr/macos/dmac/build.sh" | tail -1)}"
 [ -x "$DMAC" ] && DMAC="$(cd "$(dirname "$DMAC")" && pwd -P)/$(basename "$DMAC")" || { echo "FAIL: no dmac at $DMAC"; exit 2; }
-LAUNCH="$ENGINES/dyld/out/test/launch"; DYLD="$ENGINES/dyld/out/test/dyld"; FEX="$ENGINES/fex/fex_host"; PPC="$ENGINES/ppc/build/ppcg_host"
 mkdir -p "$D_OUT" && D_OUT="$(cd "$D_OUT" && pwd -P)" || { echo "FAIL: cannot create $D_OUT"; exit 2; }
 . "$HERE/diff.sh"
 . "$HERE/host_engines.sh"
@@ -73,7 +71,6 @@ libcrow() { # ARCH OUT PROG_DIR ENV_NAME=VALUE STDIN ARGS(comma list) ENGINE_PRE
 }
 LFX="$D_OUT/libc-fixture"; rm -rf "$LFX"; mkdir -p "$LFX"; ln -s target_name.txt "$LFX/link"
 printf 'tok42 99 12.5\n' > "$D_OUT/libc-stdin.txt" # x86_64_libc.sh's stdin
-LX="${LIBC_X86_64:-$ENGINES/tests/x86_64_libc}"; LI="${LIBC_I386:-$ENGINES/tests/i386_libc}"; LP="${LIBC_PPC:-$ENGINES/ppc_libc}"
 libcrow x86_64 "$LX" "$LX/g" X64_LIBC_TEST=hello_env "$D_OUT/libc-stdin.txt" @W@,@W@/link "$FEX" --mode x86_64
 libcrow i386 "$LI" "$LI" I386_LIBC_TEST=hello_env /dev/null @W@,@W@/link "$FEX" --mode i386
 libcrow ppc "$LP" "$LP/g" PPC_LIBC_ENV_PROBE=darwin-ppc-ok /dev/null main,@W@,@W@/link "$PPC"

@@ -12,11 +12,9 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../../.." && pwd)"
 ENGINES="${ENGINES:-$REPO/build-macos}"
 D_OUT="${OUT:-$REPO/build-macos/dmac}/multidylib"
-X86_MULTI="${X86_MULTI:-$ENGINES/x86_64_multidylib}"; I386_MULTI="${I386_MULTI:-$ENGINES/i386_multidylib}"
-PPC_MULTI="${PPC_MULTI:-$ENGINES/ppc_multidylib}"; M6="${M6:-$ENGINES/tests/mach_m6}"
+. "$HERE/paths.sh"
 DMAC="${DMAC:-$(env -u OUT "$REPO/src/startup/mldr/macos/dmac/build.sh" | tail -1)}"
 [ -x "$DMAC" ] && DMAC="$(cd "$(dirname "$DMAC")" && pwd -P)/$(basename "$DMAC")" || { echo "FAIL: no dmac at $DMAC"; exit 2; }
-LAUNCH="$ENGINES/dyld/out/test/launch"; DYLD="$ENGINES/dyld/out/test/dyld"; FEX="$ENGINES/fex/fex_host"; PPC="$ENGINES/ppc/build/ppcg_host"
 mkdir -p "$D_OUT" && D_OUT="$(cd "$D_OUT" && pwd -P)" || { echo "FAIL: cannot create $D_OUT"; exit 2; }
 . "$HERE/diff.sh"
 . "$HERE/host_engines.sh"
