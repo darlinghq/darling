@@ -20,7 +20,8 @@ FEX_OUT = os.environ.get("FEX_OUT", os.path.join(REPO, "build-macos", "fex"))
 # (classic_binder_report_*.s), so the run fails with that line and the crash never comes. A probe names the place it expects; a run that fails with
 # another text, or by a signal, is named and is not a kill. The places were derived from the code and are NOT SEEN YET in a run.
 CB = "CLASSIC_BAD "
-# Entries: (file, code, defect, target[, expected text of the host's refusal[, why a crash is the expected outcome]]). A defect that removes a check whose
+# A probe that removes a check names the row of classic_binder_run.sh that must fail, as "neg <row> (" (the FAIL text of expect_bad), so that a row
+# that went red for another reason is not counted. Entries: (file, code, defect, target[, expected text of the host's refusal[, why a crash is the expected outcome]]). A defect that removes a check whose
 # row in classic_binder_run.sh wants the refusal with its own text is killed by that row, and needs no expected text here.
 MUTS = [
     ("binder.c", "if (img->arch->big_endian) {", "if (!img->arch->big_endian) {", "i386", CB),
@@ -36,23 +37,23 @@ MUTS = [
     # no row reaches it: the row stub_local_ind is the refusal of a local stub, not the slide of a local pointer; the library's nl_loc shows it
     ("binder.c", "where[0] = 0xe9;", "where[0] = 0xf4;", "i386", CB + "jump_stub_opcode"),
     # no row reaches it, the jump guest reads the opcode of the stub before the call
-    ("binder.c", 'if (nl[4] & 0xe0u) die_kind("bind", "unsupported relocation symbol type");', ";", "ppc"),
-    ("binder.c", 'if (img->mh_flags & MH_SPLIT_SEGS) die_kind("bind", "split segments unsupported");', ";", "ppc"),
-    ("binder.c", 'if (!(img->mh_flags & MH_TWOLEVEL)) die_kind("bind", "flat namespace unsupported");', ";", "ppc"),
-    ("binder.c", 'if (r_addr & R_SCATTERED) die_kind("bind", "scattered relocations unsupported");', ";", "ppc"),
-    ("binder.c", 'if (r_addr & R_SCATTERED) die_kind("rebase", "scattered relocations unsupported");', ";", "i386"),
+    ("binder.c", 'if (nl[4] & 0xe0u) die_kind("bind", "unsupported relocation symbol type");', ";", "ppc", "neg sym_stab ("),   # first of sym_stab, sym_abs, sym_undef_local (the one that runs first)
+    ("binder.c", 'if (img->mh_flags & MH_SPLIT_SEGS) die_kind("bind", "split segments unsupported");', ";", "ppc", "neg split_segs ("),
+    ("binder.c", 'if (!(img->mh_flags & MH_TWOLEVEL)) die_kind("bind", "flat namespace unsupported");', ";", "ppc", "neg flat ("),
+    ("binder.c", 'if (r_addr & R_SCATTERED) die_kind("bind", "scattered relocations unsupported");', ";", "ppc", "neg scattered_ext ("),
+    ("binder.c", 'if (r_addr & R_SCATTERED) die_kind("rebase", "scattered relocations unsupported");', ";", "i386", "neg scattered_loc ("),
     ("binder.c", "if (!s->mapped || slid < s->vmaddr || slid - s->vmaddr >= s->vmsize) continue;\n\t\tif (s->vmsize - (slid - s->vmaddr) < 4) continue;",
      "if (!s->mapped || slid < s->vmaddr || slid - s->vmaddr > s->vmsize) continue;\n\t\tif (s->vmsize - (slid - s->vmaddr) < 4) break;", "ppc", "rebase relocation outside mapped segment"),
     # the rows ext_oob and ext_straddle end in the same text with and without the defect; only a valid relocation at the start of the segment behind
     # another one shows it: the first word of the library's __XDATA, which starts where __DATA ends, so the host refuses a valid library
     ("binder.c", "uint64_t slid = img->reloc_base + r_addr + img->slide;", "uint64_t slid = r_addr + img->slide;", "ppc", "rebase relocation outside mapped segment"),
     # no row reaches it (every row refuses anyway): the valid library, whose first segment starts at 0x10000, is refused, with the text of a relocation outside
-    ("binder.c", 'if (is_stub && !jump5) die_kind("bind", "unsupported writable stub section");', ";", "i386"),
-    ("binder.c", 'if (is_stub) die_kind("bind", "local indirect stub unsupported");', ";", "i386"),
-    ("binder.c", 'if (!ext || pcrel || len != 2 || rtype != 0) die_kind("bind", "unsupported external relocation");', ";", "ppc"),
-    ("binder.c", 'if (ext || pcrel || len != 2 || rtype != 0) die_kind("rebase", "unsupported local relocation");', ";", "i386"),
-    ("binder.c", 'if (img->nextrel && (img->mh_flags & MH_PREBOUND)) die_kind("bind", "prebound image with external relocations unsupported");', ";", "ppc"),
-    ("binder.c", 'if (ord >= 0xfeu) die_kind("bind", "special classic ordinal unsupported");', ";", "ppc"),
+    ("binder.c", 'if (is_stub && !jump5) die_kind("bind", "unsupported writable stub section");', ";", "i386", "neg stub_bad_w ("),
+    ("binder.c", 'if (is_stub) die_kind("bind", "local indirect stub unsupported");', ";", "i386", "neg stub_local_ind ("),
+    ("binder.c", 'if (!ext || pcrel || len != 2 || rtype != 0) die_kind("bind", "unsupported external relocation");', ";", "ppc", "neg bad_ext ("),   # first of bad_ext, ext_nonext (the one that runs first)
+    ("binder.c", 'if (ext || pcrel || len != 2 || rtype != 0) die_kind("rebase", "unsupported local relocation");', ";", "i386", "neg bad_loc ("),   # first of bad_loc, loc_pcrel, loc_ext, loc_len (the one that runs first)
+    ("binder.c", 'if (img->nextrel && (img->mh_flags & MH_PREBOUND)) die_kind("bind", "prebound image with external relocations unsupported");', ";", "ppc", "neg prebound ("),
+    ("binder.c", 'if (ord >= 0xfeu) die_kind("bind", "special classic ordinal unsupported");', ";", "ppc", "neg special_ord ("),
 ]
 
 TIMEOUT = int(os.environ.get("CLASSIC_PROBE_TIMEOUT", "900"))   # seconds for one run of the suite
@@ -64,6 +65,8 @@ def judge(rc, out, expect=None, crash_note=None, timed_out=False):
     says in `crash_note` why a crash is the outcome it expects."""
     if timed_out:
         return "NOT A KILL: ended by the time limit (%d s)" % TIMEOUT
+    if not expect:
+        return "PROBE HAS NO EXPECTED TEXT"
     lines = out.strip().splitlines()
     if rc == 0 and lines and lines[-1].startswith("classic_binder") and "OK" in lines[-1]:
         return "SURVIVED"
@@ -96,16 +99,18 @@ def selftest():
     cases = [
         ("status 70 with the expected text is a kill", judge(1, "FAIL: host run: rc=70: launcher: bind symbol not found", "symbol not found"), None),
         ("status 70 with another text is not", judge(1, "FAIL: host run: rc=70: launcher: bind relocation outside mapped segment", "symbol not found"), "NOT A KILL"),
-        ("status 70 when the probe names no text is not", judge(1, "FAIL: host run: rc=70: launcher: bind x", None), "NOT A KILL"),
+        ("status 70 when the probe names no text is not", judge(1, "FAIL: host run: rc=70: launcher: bind x", None), "PROBE HAS NO"),
         ("a signal (139) is not", judge(1, "FAIL: host run: rc=139: ", "symbol not found"), "NOT A KILL"),
         ("a signal is a kill when the probe says why a crash is expected", judge(1, "FAIL: host run: rc=139: ", "x", "the guest jumps to 0"), None),
         ("a negative status (Python's signal form) is not", judge(-11, "FAIL: host run: rc=-11: ", "x"), "NOT A KILL"),
         ("the time limit is not", judge(0, "", "x", None, True), "NOT A KILL"),
         ("no output at all is not", judge(70, "", "x"), "ENDED WITHOUT"),
-        ("a wrong result named by a check is a kill", judge(4, "FAIL: ppc jit hello", None), None),
+        ("a wrong result named by a check is a kill", judge(4, "FAIL: ppc jit hello", "ppc jit hello"), None),
         ("a guest's own line with the expected place is a kill", judge(4, "FAIL: ppc jit pie: 'CLASSIC_BAD ext_plus4 got=00000004 want=00013f18'", "CLASSIC_BAD ext_plus4"), None),
         ("a guest's own line with another place is not", judge(4, "FAIL: ppc jit pie: 'CLASSIC_BAD nl_loc got=0 want=1'", "CLASSIC_BAD ext_plus4"), "NOT A KILL"),
-        ("a green run is a survivor", judge(0, ok), "SURVIVED"),
+        ("a probe without expected text is refused", judge(4, "FAIL: x", None), "PROBE HAS NO EXPECTED TEXT"),
+        ("a row that is red for another reason is not a kill", judge(4, "FAIL: neg flat (hello_ppc): rc=0", "neg sym_stab ("), "NOT A KILL"),
+        ("a green run is a survivor", judge(0, ok, "x"), "SURVIVED"),
     ]
     bad = 0
     for what, got, want in cases:
