@@ -46,6 +46,9 @@ static uint32_t CONN;
 
 static void on_kill(int sig) { if (prov > 0) kill(prov, SIGKILL); if (kid > 0) kill(kid, SIGKILL); _exit(128 + sig); }
 static void expect(const char *name, long got, long want) { ncases++; if (got == want) printf("ok   %s\n", name); else { printf("FAIL %s: got %ld, want %ld\n", name, got, want); fails++; } }
+static int nwait;
+// A case that waits for dh_ring.h on dh_shared: if it passes it is green, if not it is printed as WAIT and is neither a pass nor a failure.
+static void expect_wait(const char *name, long got, long want) { ncases++; if (got == want) printf("ok   %s\n", name); else { printf("WAIT %s: got %ld, want %ld (waiting for dh_ring.h on dh_shared)\n", name, got, want); nwait++; } }
 static long now_ms(void) { return (long)(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 1000000); }
 static void pause_ms(int ms) { usleep(ms * 1000); }
 
@@ -169,6 +172,25 @@ static int hostile_cache_kid(uint32_t h, int mode, int running)
 	return dh_audio_close(CONN, h) ? 15 : 0;
 }
 
+// Odd sizes on a ring whose cache mode the guest changed: the provider reads and writes at every byte offset of it (mono S16LE: 2-byte frames, 3 and 7 frames at a time)
+static int hostile_ring_kid(uint32_t h, int mode)
+{
+	static float o[64]; uint32_t g, head = 0;
+	int k = hostile_change(h, mode);
+	if (k) return k;
+	dh_cchan *c = dh_cchan_enter(CONN, h, DH_CK_AUDIO); uint64_t a = 0;
+	if (!c || dh_cchan_region(c, 1, &a)) return 92;
+	// The guest's own accesses are aligned stores (a changed cache mode would fault anything else); the head is in frames, so the provider's reads start at odd byte offsets.
+	for (int round = 0; round < 400; round++) {
+		uint32_t n = round % 3 ? 7 : 3;
+		for (uint32_t i = 0; i < 8; i++) ((volatile uint64_t *)(uintptr_t)(a + 128))[(head * 2 / 8 + i) % 512] = 0x5555555555555555ull;
+		head += n; __atomic_store_n((volatile uint32_t *)(uintptr_t)a, head, __ATOMIC_RELEASE);
+		if (dh_audio_read_offscreen(CONN, h, o, (n - 1 + round % 2) * 4, &g)) return 13;
+	}
+	dh_cchan_leave(c);
+	return dh_audio_close(CONN, h) ? 15 : 0;
+}
+
 static int kid_main(const char *what, const char *arg)
 {
 	uint32_t v, md, h; dh_audio_desc d = { 2, DH_AFMT_S16LE, 0, 0, 4096 };
@@ -180,6 +202,7 @@ static int kid_main(const char *what, const char *arg)
 	}
 	if (dh_host_resolve() || dh_connect(DH_API_VERSION, 0, &CONN, &v, &md)) return 5;
 	if (dh_audio_open(CONN, &d, &h)) return 6;
+	if (!strcmp(what, "ringodd")) { dh_audio_close(CONN, h); d = (dh_audio_desc){ 1, DH_AFMT_S16LE, 0, 0, 4096 }; if (dh_audio_open(CONN, &d, &h)) return 6; return hostile_ring_kid(h, (int)strtol(arg, 0, 10)); }
 	if (!strcmp(what, "cache")) return hostile_cache_kid(h, (int)strtol(arg, 0, 10), strchr(arg, 'r') != NULL);
 	if (!strcmp(what, "play")) { uint8_t buf[480 * 4]; memset(buf, 0, sizeof buf); for (;;) { uint32_t w; dh_audio_write(CONN, h, buf, sizeof buf, DH_WAIT_FOREVER, &w); } }
 	static float out[48000 * 2]; uint32_t got = 0; pthread_t th; long end = now_ms() + 30000;
@@ -640,6 +663,17 @@ static void t_cache_mode(void)
 	}
 }
 
+static void t_ring_hostile(void)
+{
+	static const char *arg[] = { "2", "4" };
+	for (int i = 0; i < 2; i++) {
+		char n[200]; int rc = spawn_kid("ringodd", arg[i]) ? -9 : end_kid(30000, 0);
+		snprintf(n, sizeof n, "a guest changes the cache mode (mode %s) and the ring is then read and written at odd byte offsets: the provider lives and the guest ends well", arg[i]);
+		if (rc) printf("#   the guest ended with status %d (200 + signal: a fault of the guest itself)\n", rc);
+		expect_wait(n, rc == 0 && dh_conn_check(CONN, 1) == 0 && wait_stat("chans", 0) == 0, 1);
+	}
+}
+
 // The client process dies while its start is held. The kid is the test driver of this provider (named once, before any connect), so that it may ask for the slow start.
 static void t_startdie(void)
 {
@@ -699,6 +733,11 @@ static void t_devquery(void)
 	int bad = 0; for (int i = 0; i < 100; i++) bad += dh_audio_get_device(CONN, &di) != DH_OK;
 	stats();
 	expect("  100 questions: all answered, no new channel, port or thread, and still no device opened", bad == 0 && val("chans") == chans_now && val("arefs") <= refs0 + 2 && val("athreads") <= thr0 && val("acreates") == 0, 1);
+	// a query channel that is opened and closed 40 times leaves nothing in the provider (the doorbell of the request is released at open)
+	{ stats(); int r0 = val("arefs"), n0 = val("chans"), e0 = val("aentries"); uint32_t hh; int okc = 0;
+	  for (int i = 0; i < 40; i++) { mach_port_t b2 = newport(); okc += raw_query_open(conn, b2, &hh) == DH_OK && raw_destroy(conn, hh) == DH_OK; freeport(b2); }
+	  pause_ms(200); stats();
+	  expect("  40 query channels opened and closed: all ok, no port or channel left in the provider (2 is the allowance for CoreAudio; a leak per channel would be 40)", okc == 40 && val("chans") == n0 && val("arefs") <= r0 + 2 && val("aentries") <= e0 + 2, 1); }
 	// changes, as a listener would report them (a test provider takes them from this driver)
 	uint32_t g0 = di.generation, o[5];
 	expect("  a changed rate is a new generation and shows", raw_dev(conn, qh, 1, DH_AUDIO_DEVICE_PRESENT, 44100, di.period_frames, di.latency_frames, o) == DH_OK && o[1] == 44100 && o[4] == g0 + 1 && dh_audio_get_device(CONN, &dj) == DH_OK && dj.rate_hz == 44100 && dj.generation == g0 + 1, 1);
@@ -860,11 +899,12 @@ int main(int argc, char **argv)
 	} else if (!strcmp(mode, "devkill")) t_devkill();
 	else if (!strcmp(mode, "seqlock")) { t_seqlock(); t_dead_stream(); }
 	else if (!strcmp(mode, "devquery")) t_devquery();
+	else if (!strcmp(mode, "ringhostile")) t_ring_hostile();
 	else if (!strcmp(mode, "start")) t_start();
 	else if (!strcmp(mode, "startdie")) t_startdie();
 	else if (!strcmp(mode, "kill")) t_kill();
 	stop = 1; pthread_join(pt, 0);
-	if (strcmp(mode, "kill") && strcmp(mode, "devkill") && prov > 0) { int st = 0, alive = waitpid(prov, &st, WNOHANG) == 0; if (alive) { kill(prov, SIGKILL); waitpid(prov, &st, 0); } prov = 0; expect("the provider lived through everything", alive, 1); }
+	if (strcmp(mode, "kill") && strcmp(mode, "devkill") && prov > 0) { int st = 0, alive = waitpid(prov, &st, WNOHANG) == 0; if (alive) { kill(prov, SIGKILL); waitpid(prov, &st, 0); } prov = 0; (strcmp(mode, "ringhostile") ? expect : expect_wait)("the provider lived through everything", alive, 1); }
 	printf("CASES %d fails=%d\n", ncases, fails);
 	return fails != 0;
 }

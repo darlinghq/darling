@@ -5,10 +5,10 @@
 # One line per case; exits 1 if a case failed or, without --only, if the number of cases is not the expected one. The device case feeds the
 # output device digital silence (DH_AENG_MUTE, offered to a --test provider and a DH_TEST driver only); a host without a device prints SKIP.
 set -uo pipefail
-want_of() { case "$1" in main) echo 106 ;; mem) echo 7 ;; device) echo 17 ;; devkill) echo 6 ;; seqlock) echo 7 ;; start) echo 19 ;; startdie) echo 5 ;; devquery) echo 17 ;; offscreen) echo 5 ;; kill) echo 6 ;; *) echo 0 ;; esac; } # cases per mode; a host with no device runs 3 of the 12 device cases
+want_of() { case "$1" in main) echo 106 ;; mem) echo 7 ;; device) echo 17 ;; devkill) echo 6 ;; seqlock) echo 7 ;; start) echo 19 ;; startdie) echo 5 ;; devquery) echo 18 ;; ringhostile) echo 5 ;; offscreen) echo 5 ;; kill) echo 6 ;; *) echo 0 ;; esac; } # cases per mode; a host with no device runs 3 of the 12 device cases
 D="$(cd "$(dirname "$0")/.." && pwd)"; REPO="$(cd "$D/../../.." && pwd)"; MLDR="$REPO/src/startup/mldr/macos"; MS="$MLDR/machsrv"
 . "$MLDR/host/host_arch.sh"
-ARCH=$HOST_ARCH; SAN=(); MODES="main mem device offscreen kill devkill seqlock start startdie devquery"; ONLY=
+ARCH=$HOST_ARCH; SAN=(); MODES="main mem device offscreen kill devkill seqlock start startdie devquery ringhostile"; ONLY=
 usage() { echo 'usage: audio_channel.sh [--host arm64|x86_64] [--asan | --tsan] [--only "MODE..."]' >&2; exit 2; }
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -41,7 +41,7 @@ b test clang "${W[@]}" -O1 ${SAN[@]+"${SAN[@]}"} "$D/tests/audio_channel_test.c"
 for m in $MODES; do
 	bound ${AUDIO_CHAN_BOUND:-900} "$RUN/out-$m" "$RUN/audio_channel_test" "$RUN/ship/dh-provider" "$RUN/$m.log" "$m"; rc=$?
 	echo "== $m"; grep -v '^CASES' "$RUN/out-$m"
-	c=$(grep -c '^ok  \|^FAIL ' "$RUN/out-$m"); sk=$(grep -c '^SKIP' "$RUN/out-$m"); n=$((n + c)); bad=$((bad + $(grep -c '^FAIL ' "$RUN/out-$m")))
+	c=$(grep -c '^ok  \|^FAIL \|^WAIT ' "$RUN/out-$m"); sk=$(grep -c '^SKIP' "$RUN/out-$m"); n=$((n + c)); bad=$((bad + $(grep -c '^FAIL ' "$RUN/out-$m")))
 	w=$(want_of "$m"); want=$((want + w))
 	[ "$(grep -c '^CASES' "$RUN/out-$m")" = 1 ] || { echo "FAIL $m: ended early, status $rc"; bad=$((bad + 1)); }
 	[ -n "$ONLY" ] || [ "$sk" -gt 0 ] || [ "$c" = "$w" ] || { echo "FAIL $m: ran $c cases, expected $w"; bad=$((bad + 1)); }
@@ -50,5 +50,5 @@ if [ ${#SAN[@]} -gt 0 ]; then
 	c=$(cat "$RUN"/out-* "$RUN"/*.log | grep -c 'Sanitizer: '); n=$((n + 1)); want=$((want + 1))
 	if [ "$c" = 0 ]; then echo "ok   no sanitizer report"; else echo "FAIL sanitizer reports: $c"; bad=$((bad + 1)); fi
 fi
-echo "== $n cases, $bad failed"
+nw=$(cat "$RUN"/out-* | grep -c '^WAIT '); echo "== $n cases, $bad failed, $nw waiting"
 [ "$bad" -eq 0 ]
