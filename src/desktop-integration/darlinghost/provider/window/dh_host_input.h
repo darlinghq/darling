@@ -150,6 +150,18 @@ static inline uint32_t dhi_char(NSString *s, uint32_t code) {
 //      insertText: or unmarkText [reasoning, W5 must measure it]. unmarkText with marked text present leaves that text as if inserted
 //      (Apple, as NSTextView does): it goes out as TEXT once, and an empty setMarkedText: is the cancel. replacementRange is ignored:
 //      text already sent stays sent.
+//   6. A window closes or hides (reason: Cocotron, draft 3104, gives keys and text for a hidden or gone window to the KEY window, so late
+//      text would land in the wrong one, worse than a lost syllable; measured: after a close with a composition pending the closed
+//      window's view gets its callback only when the next window becomes active).
+//      - The user closes it: step 5 first (deactivate, send that TEXT, discard what is left), then CLOSE_REQUEST. The program may refuse
+//        the close, so the window still gets text after CLOSE_REQUEST; if it stays key, activate again. Text stops only when the program
+//        destroys the window; what arrives after that is dropped.
+//      - The program hides or destroys the window (the provider learns it afterwards): deactivate and DROP late text.
+//      - The user minimises it, or the whole app is hidden on the host: focus is lost, step 5 as it is; the guest still takes the window
+//        as visible, so the text lands right.
+//      - A change of the input source while the window is not key needs nothing: its context is not active.
+//      unmarkText followed by insertText of the SAME text doubles it, as NSTextView does (with a replacementRange over the old text
+//      NSTextView keeps one and we send two: ranges are ignored).
 // KNOWN LIMITS for W5's first real method: a method that answers after handleEvent returned is not seen by step 2: with nothing
 // composing the key goes out as PLAIN and its text follows, so the guest has both; while composing the key is USED and a
 // doCommandBySelector: that comes later has no rule, the key is lost. Simulated only.

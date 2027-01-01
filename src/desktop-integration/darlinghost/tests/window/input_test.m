@@ -612,6 +612,8 @@ static int seq_child(int ac, char **av) {
 		printf("END %d\n", ac - 2); child_line();
 		if (!strcmp(fault, "after")) abort();
 		if (!strcmp(fault, "extra")) puts("EXTRA");
+		if (!strcmp(fault, "sanitizer")) fputs("==1==ERROR: AddressSanitizer: planted report\n", stderr);
+		if (!strcmp(fault, "noise")) fputs("2027-01-01 some system framework noise\n", stderr);
 	}
 	return 0;
 }
@@ -621,7 +623,9 @@ enum { RUN_OK = 0, RUN_FAIL = 1 };
 static int seq_exec(const char *keys, const char *fault, char *last, size_t cap, int *layout, char *why, size_t wcap) {
 	extern char ***_NSGetArgv(void); char cmd[1200]; last[0] = 0; why[0] = 0; *layout = -1;
 	int nk = 0; for (const char *q = keys; *q; q++) if (*q != ' ' && (q == keys || q[-1] == ' ')) nk++;
-	snprintf(cmd, sizeof cmd, "DHI_CHILD_FAULT='%s' exec '%s' --seq %s 2>&1", fault, (*_NSGetArgv())[0], keys);
+	char errf[1024]; snprintf(errf, sizeof errf, "%s/dhi_child_err_XXXXXX", getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp");
+	int efd = mkstemp(errf); if (efd < 0) { snprintf(why, wcap, "mkstemp failed"); return RUN_FAIL; } close(efd);
+	snprintf(cmd, sizeof cmd, "DHI_CHILD_FAULT='%s' exec '%s' --seq %s 2>'%s'", fault, (*_NSGetArgv())[0], keys, errf);
 	FILE *f = popen(cmd, "r"); if (!f) { snprintf(why, wcap, "popen failed"); return RUN_FAIL; }
 	char ln[512]; int lines = 0, slines = 0, ends = 0, bad = 0;
 	while (fgets(ln, sizeof ln, f)) {
@@ -633,14 +637,24 @@ static int seq_exec(const char *keys, const char *fault, char *last, size_t cap,
 		lines++;
 	}
 	int st_ = pclose(f);
-	if (!WIFEXITED(st_) || WEXITSTATUS(st_) != 0) { snprintf(why, wcap, "child ended with status %d (signal %d)%s%s", WIFEXITED(st_) ? WEXITSTATUS(st_) : -1, WIFSIGNALED(st_) ? WTERMSIG(st_) : 0, bad ? ", " : "", bad ? why : ""); return RUN_FAIL; }
+	// stderr is kept apart: only a sanitizer report in it is a failure (other lines of system frameworks are noise)
+	char eb[4096] = ""; FILE *ef = fopen(errf, "r"); if (ef) { size_t en = fread(eb, 1, sizeof eb - 1, ef); eb[en] = 0; fclose(ef); } unlink(errf);
+	int san = strstr(eb, "Sanitizer") || strstr(eb, "runtime error");
+	char prev[200]; snprintf(prev, sizeof prev, "%s", why);
+	if (!WIFEXITED(st_) || WEXITSTATUS(st_) != 0) { snprintf(why, wcap, "child ended with status %d (signal %d)%s%s", WIFEXITED(st_) ? WEXITSTATUS(st_) : -1, WIFSIGNALED(st_) ? WTERMSIG(st_) : 0, bad ? ", " : "", bad ? prev : ""); return RUN_FAIL; }
+	if (san) { snprintf(why, wcap, "sanitizer report in the child: %.120s", eb); return RUN_FAIL; }
 	if (bad) return RUN_FAIL;
 	if (*layout < 0 || ends != 1 || slines != nk) { snprintf(why, wcap, "child output has the wrong shape (%d key lines for %d keys, end %d)", slines, nk, ends); return RUN_FAIL; }
 	return RUN_OK;
 }
 // Whether the measured rows may be skipped at all, decided once by a probe: only where the input source is not a keyboard layout or
 // Option E makes no marked text there. Anything the probe itself gets wrong is a failure of every row.
-static int seq_skip_ok(int layout, const char *first_line) { return !layout || strncmp(first_line, "S 3 0 1 ", 8) != 0; }
+// Skips only where the input source is not a layout, or a layout on which Option E makes no marked text (the flag, not the mode: a
+// product defect that does not decide DEAD must not hide as a skip).
+static int seq_skip_ok(int layout, const char *first_line) {
+	int m, mb, ma; if (!layout) return 1;
+	return sscanf(first_line, "S %d %d %d", &m, &mb, &ma) == 3 && ma == 0;
+}
 static int g_skip_ok = -1; static char g_skip_why[200], g_probe_bad[200];
 static void seq_probe(void) {
 	char l[512], w[200]; int lay;
@@ -660,14 +674,16 @@ static void meas(const char *name, const char *keys, const char *want) {
 #define MEAS(name, keys, want) meas(name, keys, want)
 static void fault_rows(void) {
 	static const struct { const char *f, *n; } t[] = { { "before", "a child that crashes before its first line" }, { "mid", "a child that crashes in the middle" },
-		{ "after", "a child that crashes after its last line" }, { "silent", "a child that prints nothing" }, { "extra", "a child that prints one line too many" } };
+		{ "after", "a child that crashes after its last line" }, { "silent", "a child that prints nothing" }, { "extra", "a child that prints one line too many" }, { "sanitizer", "a child with a sanitizer report on stderr" } };
 	for (unsigned i = 0; i < sizeof t / sizeof *t; i++) {
 		char l[512], w[200], nm[160]; int lay; snprintf(nm, sizeof nm, "measured harness: %s is a failure, not a skip", t[i].n);
 		CHECK(nm, seq_exec("14 36", t[i].f, l, sizeof l, &lay, w, sizeof w) == RUN_FAIL && w[0]);
 	}
+	{ char l[512], w[200]; int lay; CHECK("measured harness: other stderr lines of a child are noise, not a failure", seq_exec("14 36", "noise", l, sizeof l, &lay, w, sizeof w) == RUN_OK); }
 	CHECK("measured harness: skips are allowed where the source is not a layout", seq_skip_ok(0, "S 3 0 1 1 6:0:101:14"));
 	CHECK("measured harness: skips are allowed where Option E makes no marked text", seq_skip_ok(1, "S 0 0 0 1 6:0:101:14"));
 	CHECK("measured harness: no skips where Option E is a dead key", !seq_skip_ok(1, "S 3 0 1 1 6:0:101:14"));
+	CHECK("measured harness: no skip when marked text appears but the mode is not DEAD", !seq_skip_ok(1, "S 0 0 1 1 6:0:101:14") && !seq_skip_ok(1, "garbage"));
 	{ char l[512], w[200]; int lay; CHECK("measured harness: a child that is fine is accepted", seq_exec("14 36", "", l, sizeof l, &lay, w, sizeof w) == RUN_OK && lay >= 0); }
 }
 static void measured_rows(void) {
