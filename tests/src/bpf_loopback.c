@@ -8,6 +8,9 @@
 // once, BIOCGSTATS, the read timeout, immediate mode, non-blocking reads,
 // EINVAL for a read size other than the buffer size, ENXIO for a read before
 // an interface is attached, and EBUSY for a second open of the same unit.
+// Also BIOCSDIRECTION and BIOCSSEESENT, BIOCSHDRCOMP, the extended header of
+// BIOCSEXTHDR, and that loopback packets, written ones included, are captured
+// only as outgoing (xnu's if_loop.c).
 //
 // Needs root (CAP_NET_RAW on Linux). Without it, open() must fail with
 // EACCES; the test then prints "SKIP (not root)" and exits 0.
@@ -27,6 +30,36 @@
 #include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
+
+// Declared only for PRIVATE builds, or missing from older headers.
+#ifndef BIOCSEXTHDR
+#define BIOCSEXTHDR _IOW('B', 124, u_int)
+#endif
+#ifndef BIOCSHDRCOMP
+#define BIOCSHDRCOMP _IOW('B', 135, int)
+#endif
+#ifndef BIOCGHDRCOMPON
+#define BIOCGHDRCOMPON _IOR('B', 137, int)
+#endif
+#ifndef BIOCGDIRECTION
+#define BIOCGDIRECTION _IOR('B', 138, int)
+#endif
+#ifndef BIOCSDIRECTION
+#define BIOCSDIRECTION _IOW('B', 139, int)
+#endif
+#ifndef BPF_D_IN
+#define BPF_D_IN 0x1
+#define BPF_D_OUT 0x2
+#define BPF_D_INOUT 0x3
+#endif
+#ifndef BPF_D_NONE
+#define BPF_D_NONE 0x0
+#endif
+
+// struct bpf_hdr_ext: its size, and bh_flags with its outgoing bit.
+#define EXT_HDR_SIZE 64
+#define EXT_FLAGS_OFFSET 19
+#define EXT_FLAG_DIR_OUT 0x01
 
 #define PORT_WANTED 47361
 #define PORT_OTHER 47362
@@ -150,6 +183,121 @@ static void parse(const unsigned char* buf, ssize_t n, struct seen* seen)
 	}
 }
 
+static void check_direction(int fd, u_int want, u_int want_seesent)
+{
+	u_int direction = 99, seesent = 99;
+	CHECK(ioctl(fd, BIOCGDIRECTION, &direction) == 0 && direction == want, "BIOCGDIRECTION %u, expected %u", direction, want);
+	CHECK(ioctl(fd, BIOCGSEESENT, &seesent) == 0 && seesent == want_seesent,
+		"BIOCGSEESENT %u with direction %u, expected %u", seesent, want, want_seesent);
+}
+
+// BIOCSDIRECTION and BIOCSSEESENT set the same value.
+static void check_direction_ioctls(int fd)
+{
+	check_direction(fd, BPF_D_INOUT, 1);
+	for (u_int d = BPF_D_NONE; d <= BPF_D_INOUT; d++)
+	{
+		u_int value = d;
+		CHECK(ioctl(fd, BIOCSDIRECTION, &value) == 0, "BIOCSDIRECTION %u: %s", d, strerror(errno));
+		check_direction(fd, d, (d & BPF_D_OUT) != 0);
+	}
+	u_int bad = 10;
+	CHECK(ioctl(fd, BIOCSDIRECTION, &bad) == -1 && errno == EINVAL, "BIOCSDIRECTION 10 should be EINVAL");
+	check_direction(fd, BPF_D_INOUT, 1);
+
+	u_int seesent = 0;
+	CHECK(ioctl(fd, BIOCSSEESENT, &seesent) == 0, "BIOCSSEESENT 0");
+	check_direction(fd, BPF_D_IN, 0);
+	seesent = 1;
+	CHECK(ioctl(fd, BIOCSSEESENT, &seesent) == 0, "BIOCSSEESENT 1");
+	check_direction(fd, BPF_D_INOUT, 1);
+}
+
+static void check_hdrcomp_refused(int fd, int value)
+{
+	CHECK(ioctl(fd, BIOCSHDRCOMP, &value) == -1 && errno == EINVAL, "BIOCSHDRCOMP %d should be EINVAL", value);
+}
+
+// Before BIOCSETIF, as libpcap does it.
+static void check_hdrcomp_ioctls(int fd)
+{
+	check_hdrcomp_refused(fd, 2);
+	check_hdrcomp_refused(fd, -1);
+	for (int value = 1; value >= 0; value--)
+	{
+		int request = value, on = 99;
+		CHECK(ioctl(fd, BIOCSHDRCOMP, &request) == 0, "BIOCSHDRCOMP %d: %s", value, strerror(errno));
+		CHECK(ioctl(fd, BIOCGHDRCOMPON, &on) == 0 && on == 0, "BIOCGHDRCOMPON %d after %d", on, value);
+	}
+}
+
+// Writes one datagram to PORT_WANTED through the device.
+static void write_packet(int fd)
+{
+	static const char payload[] = "bpf-test-0";
+	unsigned char pkt[4 + 20 + 8 + sizeof(payload) - 1];
+	memset(pkt, 0, sizeof(pkt));
+	uint32_t family = AF_INET;
+	memcpy(pkt, &family, sizeof(family));
+	unsigned char* ip = pkt + 4;
+	ip[0] = 0x45;
+	ip[3] = sizeof(pkt) - 4;
+	ip[8] = 64;
+	ip[9] = IPPROTO_UDP;
+	ip[12] = ip[16] = 127;
+	ip[15] = ip[19] = 1;
+	unsigned char* udp = ip + 20;
+	udp[2] = PORT_WANTED >> 8;
+	udp[3] = PORT_WANTED & 0xff;
+	udp[5] = sizeof(pkt) - 4 - 20;
+	memcpy(udp + 8, payload, sizeof(payload) - 1);
+	CHECK(write(fd, pkt, sizeof(pkt)) == (ssize_t) sizeof(pkt), "write: %s", strerror(errno));
+}
+
+// Loopback packets are tapped on output only: seen once, marked outgoing, and
+// not at all with BPF_D_IN. Also reads the extended header.
+static void check_loopback_direction(int fd, int tx, unsigned char* buf)
+{
+	u_int off = 0, on = 1;
+	CHECK(ioctl(fd, BIOCIMMEDIATE, &off) == 0, "BIOCIMMEDIATE off");
+	CHECK(ioctl(fd, BIOCSEXTHDR, &on) == 0, "BIOCSEXTHDR");
+
+	static const u_int directions[] = { BPF_D_INOUT, BPF_D_OUT, BPF_D_IN, BPF_D_NONE };
+	for (int i = 0; i < 4; i++)
+	{
+		u_int direction = directions[i];
+		int expected = (direction & BPF_D_OUT) != 0;
+		CHECK(ioctl(fd, BIOCSDIRECTION, &direction) == 0, "BIOCSDIRECTION %u", direction);
+		for (int written = 0; written <= 1; written++)
+		{
+			CHECK(ioctl(fd, BIOCFLUSH) == 0, "BIOCFLUSH");
+			if (written)
+				write_packet(fd);
+			else
+				send_to(tx, PORT_WANTED, "bpf-test-0");
+			ssize_t n = read(fd, buf, BUFLEN);
+			struct seen seen;
+			memset(&seen, 0, sizeof(seen));
+			if (n > 0)
+				parse(buf, n, &seen);
+			CHECK(n >= 0 && seen.records == expected, "direction %u, written %d: read %zd, %d records, expected %d",
+				direction, written, n, seen.records, expected);
+			if (n > 0)
+			{
+				const struct bpf_hdr* bh = (const struct bpf_hdr*) buf;
+				CHECK(bh->bh_hdrlen >= EXT_HDR_SIZE, "extended bh_hdrlen %u", bh->bh_hdrlen);
+				if (bh->bh_hdrlen >= EXT_HDR_SIZE)
+					CHECK(buf[EXT_FLAGS_OFFSET] & EXT_FLAG_DIR_OUT, "bh_flags %#x lacks the outgoing bit", buf[EXT_FLAGS_OFFSET]);
+			}
+			if (direction == BPF_D_IN && !written)
+			{
+				struct bpf_stat bs;
+				CHECK(ioctl(fd, BIOCGSTATS, &bs) == 0 && bs.bs_recv == 0, "bs_recv %u with BPF_D_IN", bs.bs_recv);
+			}
+		}
+	}
+}
+
 int main(void)
 {
 	int fd = open("/dev/bpf0", O_RDWR);
@@ -196,6 +344,9 @@ int main(void)
 	blen = BUFLEN;
 	CHECK(ioctl(fd, BIOCSBLEN, &blen) == 0 && blen == BUFLEN, "BIOCSBLEN %u", blen);
 
+	check_direction_ioctls(fd);
+	check_hdrcomp_ioctls(fd);
+
 	struct ifreq ifr;
 	const char* ifname = "lo0";
 	memset(&ifr, 0, sizeof(ifr));
@@ -231,6 +382,8 @@ int main(void)
 	blen = 4096;
 	CHECK(ioctl(fd, BIOCSBLEN, &blen) == -1 && errno == EINVAL, "BIOCSBLEN after BIOCSETIF should be EINVAL");
 	CHECK(ioctl(fd, BIOCGBLEN, &blen) == 0 && blen == BUFLEN, "BIOCGBLEN %u after BIOCSETIF", blen);
+	check_hdrcomp_refused(fd, 0);
+	check_hdrcomp_refused(fd, 1);
 
 	// A program that does not end in a return is refused.
 	struct bpf_insn bad[] = { BPF_STMT(BPF_LD | BPF_W | BPF_ABS, 0) };
@@ -325,6 +478,8 @@ int main(void)
 	if (n > 0)
 		parse(buf, n, &seen);
 	CHECK(seen.count[0] == 1 && seen.records == 1, "immediate read: %d records", seen.records);
+
+	check_loopback_direction(fd, tx, buf);
 
 	close(tx);
 	close(rx_wanted);
