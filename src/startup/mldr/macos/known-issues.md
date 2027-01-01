@@ -60,7 +60,9 @@
 - `multidylib.sh` reuses the guests of the `*_multidylib.sh` and `mach_m6.sh` harnesses in the same way. The order of
   `--dylib` options has no effect a guest can see (the engines look a mapping up by name), so only `argv_test.sh`
   checks it. The `--vchroot` row has no host build: its stdout is compared with what `mach_m6.sh` recorded.
-- dmac does not check `--dylib` specs or count them, so a bad one shows as the engine's status 70, not as dmac's 64.
+- dmac checks the `--dylib` specs only for what both engines refuse; a host file that does not exist or cannot be read
+  is still the engine's status 70. The count limit (8) is copied from the engines, not shared: `argv_test.sh` compares it.
+  The same goes for `--alarm` values the engines refuse (0, over 3600, not a number): their status 70, not dmac's 64.
 - `corpora.sh` takes its fixture from the `make_fixtures` function in each `*_cli_corpus.sh`; if that is renamed the
   arch FAILs. It does not run their `gdir_guards` mode, which has no host reference, and does
   not check that the ppc JIT rows translated a block, as `ppc_cli_corpus.sh` does.

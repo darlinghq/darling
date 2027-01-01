@@ -9,7 +9,7 @@
 #          self-test, mutation probes), and on an arm64 host the first two again as an x86_64-host build under Rosetta 2
 #          (a test of the host tool; no guest runs under Rosetta).
 # Usage: ci.sh [--set black|white|all] [--out DIR]. Env: ENGINES, REQUIRE (passed on: a skipped required arch fails),
-# MIN_FREE_GIB (default 20), and the input dirs libsys.sh, multidylib.sh and corpora.sh name. inputs.sh builds every
+# MIN_FREE_GIB (default 20), DMAC_TEST_JOBS (parallel mutant runs of probes.py, default 4), and the input dirs libsys.sh, multidylib.sh and corpora.sh name. inputs.sh builds every
 # input.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"

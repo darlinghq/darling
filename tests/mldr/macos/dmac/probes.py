@@ -61,6 +61,17 @@ PROBES = [
     ("any non-Mach-O host tool accepted", NAMED("launch empty"), ('if (!macho_only && len >= 2 && memcmp(hdr, "#!", 2) == 0) return 0;', "if (!macho_only) return 0;"), "argv_test.sh", "dmac_pick.c"),
     ("an unreadable host tool refused", NAMED("launch that may be executed but not read is left to execv"), ("return macho_only ? die(E_NO_ENGINE, \"%s: %s\", w, strerror(errno)) : 0;", "return die(E_NO_ENGINE, \"%s: %s\", w, strerror(errno));"), "argv_test.sh"),
     ("engine files opened blocking", NAMED("dyld a FIFO does not hang dmac"), ("O_RDONLY | O_NONBLOCK", "O_RDONLY"), "argv_test.sh"),
+    ("--dylib without '=' accepted", None, ("if (!eq) snprintf", "if (0) snprintf"), "argv_test.sh"),
+    ("--dylib empty guest path accepted", None, ("else if (glen == 0)", "else if (0)"), "argv_test.sh"),
+    ("--dylib guest path limit off by one", None, ("glen >= MACHO_NAME_MAX", "glen > MACHO_NAME_MAX"), "argv_test.sh"),
+    ("--dylib relative guest path accepted", None, ("else if (s[0] != '/')", "else if (0)"), "argv_test.sh"),
+    ("--dylib empty host path accepted", None, ("else if (!eq[1])", "else if (0)"), "argv_test.sh"),
+    ("duplicate --dylib guest path accepted", None, ("memcmp(spec[j], s, glen) == 0", "0"), "argv_test.sh"),
+    ("--dylib for the --libsystem path accepted", None, ("else if (libsys && glen == strlen(LIBSYSTEM_GUEST)", "else if (0 && glen == strlen(LIBSYSTEM_GUEST)"), "argv_test.sh"),
+    ("9 --dylib accepted", None, ("#define DMAC_DYLIB_MAX 8", "#define DMAC_DYLIB_MAX 9"), "argv_test.sh"),
+    ("--libsystem not counted among the mappings", None, ("(libsys ? 1 : 0) + k + 1 >", "k + 1 >"), "argv_test.sh"),
+    ("--print-engine skips the --dylib check", None, ("if (!native && bad_dylibs(", "if (!native && !print && bad_dylibs("), "argv_test.sh"),
+    ("empty --libsystem accepted", NAMED("--libsystem with an empty host path"), ("if (libsys && !*libsys)", "if (0)"), "argv_test.sh"),
     ("'..' accepted as the executable name", None, ('strcmp(name, "..") == 0', '0'), "bundle.sh", "dmac_bundle.c"),
     ("bundle containment not checked", None, ("return strncmp(p, dir, n) == 0 && p[n] == '/';", "return n || p;"), "bundle.sh", "dmac_bundle.c"),
     ("bundle prefix compared without the '/'", None, ("p[n] == '/'", "1"), "bundle.sh", "dmac_bundle.c"),
@@ -165,8 +176,12 @@ def probe(i):
     d = os.path.join(scratch, "p%d" % i)
     return verdict(name, need, *run(script, need, build(d, name, old, new, *src), os.path.join(d, "e")))
 
+try: # DMAC_TEST_JOBS caps the parallel runs; anything but a positive number means 4
+    JOBS = max(1, int(os.environ.get("DMAC_TEST_JOBS") or 4))
+except ValueError:
+    JOBS = 4
 fails = 0
-with ThreadPoolExecutor(4) as pool: # each run has its own dir
+with ThreadPoolExecutor(JOBS) as pool: # each run has its own dir; DMAC_TEST_JOBS caps them
     # every row must pass with the unmutated dmac first
     rows = list(dict.fromkeys((p[3], p[1]) for p in PROBES if not (p[1] and missing(p[1]))))
     good = build(os.path.join(scratch, "base"))

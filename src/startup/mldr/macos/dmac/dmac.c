@@ -6,6 +6,7 @@
 #include "fat_slice.h"
 #include "macos/host/ha_cpu.h"
 #include "macos/host/ha_emu.h"
+#include "macos/macho_map.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -42,6 +43,43 @@ static const char *not_found(const struct dmac_engine *e, char *buf, size_t n)
 	if (e->build) snprintf(buf, n, "not found (build it with %s)", e->build);
 	else snprintf(buf, n, "not found (no script builds it on this %s host yet)", HA_CPU_NAME);
 	return buf;
+}
+
+// What fex_host and ppcg_host both refuse in --dylib (and --libsystem, which is the mapping of LIBSYSTEM_GUEST): the guest
+// path limit comes from macho_map.h, which both include; the number of mappings is kMaxDylibs in the one and MAX_DYLIBS in the
+// other, stated here and compared with both sources by tests/mldr/macos/dmac/argv_test.sh. Whether the host file exists is theirs to say.
+#define DMAC_DYLIB_MAX 8
+#define LIBSYSTEM_GUEST "/usr/lib/libSystem.B.dylib"
+
+// Returns 0, or 1 with the reason in msg for the first spec the engines would refuse.
+static int bad_dylibs(const char *libsys, const char **spec, int n, char *msg, size_t sz)
+{
+	if (libsys && !*libsys) return snprintf(msg, sz, "--libsystem host path is empty"), 1; // both engines refuse it
+	for (int k = 0; k < n; k++) {
+		const char *s = spec[k], *eq = strchr(s, '=');
+		size_t glen = eq ? (size_t)(eq - s) : 0;
+		if (!eq) snprintf(msg, sz, "--dylib expects GUEST_PATH=HOST_PATH, got '%s'", s);
+		else if (glen == 0) snprintf(msg, sz, "--dylib guest path is empty in '%s'", s);
+		else if (glen >= MACHO_NAME_MAX) snprintf(msg, sz, "--dylib guest path is %zu bytes, the engines take at most %d", glen, MACHO_NAME_MAX - 1);
+		else if (s[0] != '/') snprintf(msg, sz, "--dylib guest path must be absolute in '%s'", s);
+		else if (!eq[1]) snprintf(msg, sz, "--dylib host path is empty in '%s'", s);
+		else if (libsys && glen == strlen(LIBSYSTEM_GUEST) && memcmp(s, LIBSYSTEM_GUEST, glen) == 0)
+			snprintf(msg, sz, "--dylib maps %s, which --libsystem already does", LIBSYSTEM_GUEST);
+		else if ((libsys ? 1 : 0) + k + 1 > DMAC_DYLIB_MAX)
+			snprintf(msg, sz, "too many --dylib mappings (the engines take %d, --libsystem counts as one)", DMAC_DYLIB_MAX);
+		else {
+			for (int j = 0; j < k; j++) {
+				const char *q = strchr(spec[j], '=');
+				if (q && (size_t)(q - spec[j]) == glen && memcmp(spec[j], s, glen) == 0) {
+					snprintf(msg, sz, "duplicate --dylib mapping for %.*s", (int)glen, s);
+					return 1;
+				}
+			}
+			continue;
+		}
+		return 1;
+	}
+	return 0;
 }
 
 // The engine file at `file` is what will run: its Mach-O slices must hold `want` (see dmac_engine_check). A host tool
@@ -136,6 +174,7 @@ int main(int argc, char **argv)
 	if (native && (libsys || alarm || ndylib)) return die(E_USAGE, "%s is not accepted for a native (%s) program", libsys ? "--libsystem" : alarm ? "--alarm" : "--dylib", dmac_arch_name(c.arch));
 	if (!native && root) return die(E_USAGE, "--root is only accepted for a native (%s) program, this one is %s", dmac_arch_name(DMAC_NATIVE), dmac_arch_name(c.arch));
 	if (!native && vchroot) return die(E_USAGE, "--vchroot is only accepted for a native (%s) program, this one is %s", dmac_arch_name(DMAC_NATIVE), dmac_arch_name(c.arch));
+	if (!native && bad_dylibs(libsys, dylibs, ndylib, why, sizeof why)) return die(E_USAGE, "%s%s", why, "");
 	if (vchroot && !root) return die(E_USAGE, "--vchroot needs --root%s%s", "", "");
 
 	char **av = calloc((size_t)(argc + 16), sizeof *av), path[4096], dyld[4096]; // 16: what dmac adds; the rest is a part of argv
