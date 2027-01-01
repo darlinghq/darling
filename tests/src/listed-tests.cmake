@@ -772,6 +772,7 @@ darling_listed_test(opencl_host_icd tests/src/opencl_host_icd.c ARCHS x86_64 i38
 darling_listed_test(opendir_errno tests/src/opendir_errno.c ARCHS x86_64 i386)
 darling_listed_test(opendirectory_local tests/src/opendirectory_local.c ARCHS x86_64 i386 LIBRARIES CoreFoundation OpenDirectory)
 darling_listed_test(opendirectory_objc tests/src/opendirectory_objc.m ARCHS x86_64 i386 LIBRARIES OpenDirectory)
+darling_listed_test(opendirectory_records tests/src/opendirectory_records.c ARCHS x86_64 i386 LIBRARIES CoreFoundation OpenDirectory)
 darling_listed_test(opendirectory_write tests/src/opendirectory_write.c ARCHS x86_64 i386 LIBRARIES CoreFoundation OpenDirectory)
 darling_listed_test(opengl_apple_vertex_array_object tests/src/opengl_apple_vertex_array_object.c DISPLAY ARCHS x86_64 i386 LIBRARIES OpenGL)
 darling_listed_test(opengl_iosurface_finish_nonblocking tests/src/opengl_iosurface_finish_nonblocking.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreFoundation IOSurface OpenGL)
