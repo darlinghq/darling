@@ -1,6 +1,6 @@
 // CFLAGS: -framework Cocoa
 // An NSDocument holds one reference to its undo manager: setting the manager it already has keeps it alive, and the
-// manager that -undoManager makes goes with the document.
+// manager that -undoManager makes goes with the document. An undo action that removes it does not free it at once.
 #import <Cocoa/Cocoa.h>
 #include <objc/runtime.h>
 #include <stdio.h>
@@ -49,6 +49,24 @@ static void spin(void)
     }
 }
 
+// An undo action that takes the document's manager away while the manager runs it.
+@interface UMDropper : NSObject {
+@public
+    NSDocument *document;
+    BOOL ran;
+}
+- (void)drop:(id)ignored;
+@end
+
+@implementation UMDropper
+- (void)drop:(id)ignored
+{
+    ran = YES;
+    [document setHasUndoManager: NO];
+    expect(freed == 0, @"removed in its undo: the manager is still there");
+}
+@end
+
 int main(void)
 {
     NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
@@ -90,6 +108,33 @@ int main(void)
     [inner drain];
     spin();
     expect(freed == 1, @"default manager: freed with the document");
+
+    printf("step: %s\n", "removed by an action of its own undo");
+    freed = 0;
+    inner = [[NSAutoreleasePool alloc] init];
+    document = [[NSDocument alloc] init];
+    UMDropper *dropper = [[UMDropper alloc] init];
+    dropper->document = document;
+    NSUndoManager *manager = [document undoManager];
+    watch(manager);
+    [manager setGroupsByEvent: NO];
+    while ([manager groupingLevel] > 0)
+        [manager endUndoGrouping];
+    [manager removeAllActions];
+    [manager beginUndoGrouping];
+    [manager registerUndoWithTarget: dropper selector: @selector(drop:) object: nil];
+    [manager endUndoGrouping];
+    [inner drain];
+    spin();
+    // Only the document holds it now.
+    inner = [[NSAutoreleasePool alloc] init];
+    [manager undo];
+    expect(dropper->ran, @"removed in its undo: the action ran");
+    [inner drain];
+    spin();
+    expect(freed == 1, @"removed in its undo: the manager goes afterwards");
+    [document release];
+    [dropper release];
 
     printf("%s\n", failures ? "FAILED" : "PASSED");
     [pool drain];
