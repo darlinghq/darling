@@ -880,6 +880,18 @@
         "swift-overlay-modules/ToolKit"
       ]
     },
+    "pfw-JetEngine": {
+      "dir": "src/private-frameworks/JetEngine",
+      "group": "fw",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ],
+      "build_paths": [
+        "swift-overlay-modules/JetEngine"
+      ]
+    },
     "rest": {
       "arches": [
         "x86_64",
