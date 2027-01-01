@@ -259,6 +259,7 @@ darling_listed_test(cgl_options tests/src/cgl_options.c DISPLAY ARCHS x86_64 i38
 darling_listed_test(cgl_pbuffer tests/src/cgl_pbuffer.c DISPLAY ARCHS x86_64 i386 LIBRARIES OpenGL)
 darling_listed_test(cgl_pointer_arrays tests/src/cgl_pointer_arrays.c DISPLAY ARCHS x86_64 i386 LIBRARIES OpenGL)
 darling_listed_test(cgl_profile_strings tests/src/cgl_profile_strings.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit OpenGL)
+darling_listed_test(cgl_surface_texture_display tests/src/cgl_surface_texture_display.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit OpenGL)
 darling_listed_test(cgl_raw_libgl_after_idle tests/src/cgl_raw_libgl_after_idle.c DISPLAY ARCHS x86_64 i386 LIBRARIES CoreFoundation OpenGL)
 darling_listed_test(cgl_renderer_info tests/src/cgl_renderer_info.c DISPLAY ARCHS x86_64 i386 LIBRARIES OpenGL)
 darling_listed_test(cgl_set_fullscreen tests/src/cgl_set_fullscreen.c DISPLAY ARCHS x86_64 i386 LIBRARIES ApplicationServices OpenGL)

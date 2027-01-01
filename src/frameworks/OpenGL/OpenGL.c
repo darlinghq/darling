@@ -6374,6 +6374,8 @@ struct surface_image {
     uint64_t generation;
     // The drawable that the frame was taken from.
     EGLSurface surface;
+    // A context of another EGL display reads the frames, which an EGL image of this one cannot give it.
+    int cpu_only;
     // Where the driver allows it, the frame stays on the GPU instead of in pixels: an EGL image, which every
     // context of the display can read whether or not it shares objects with the source, and the fence of the copy
     // into it. The image is kept from frame to frame and remade when the size changes.
@@ -6704,7 +6706,7 @@ static void captureSurfaceImage(CGLContextObj context) {
     context->surface_stale = 0;
     image->surface = surface;
 #ifndef __ppc__
-    if (surfaceCopyOf(context) == SURFACE_COPY_GPU && captureSurfaceOnGPU(context, image, width, height)) {
+    if (!image->cpu_only && surfaceCopyOf(context) == SURFACE_COPY_GPU && captureSurfaceOnGPU(context, image, width, height)) {
         image->on_gpu = 1;
         image->width = width;
         image->height = height;
@@ -6851,6 +6853,9 @@ static void tieSurfaceTexture(CGLContextObj context, GLenum target, GLint intern
         image->height = height;
         image->generation++;
         source->surface_stale = 1;
+        // The contexts that share with this one are on its display.
+        if (context->egl_display != source->egl_display)
+            image->cpu_only = 1;
         atomic_fetch_add(&image->references, 1);
         g_surfaceTextures[count] = (struct surface_texture) {
             context->share_group, (GLuint) texture, target, internalFormat, image, image->generation, width, height
