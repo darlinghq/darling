@@ -34,6 +34,9 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET WeatherCore AND TARG
 		SOURCES
 			swift/SettingsAndExtensions.swift
 			swift/OverlayAndStatistics.swift
+			swift/ProtocolsAndControllers.swift
+			swift/ButtonGroups.swift
+			swift/WeatherMapView.swift
 		MODULES TeaSettings TeaFoundation WeatherKit SwiftUI Foundation CoreGraphics os ObjectiveC
 		MODULE_SUBDIR iOSSupport
 		SUBDIR_MODULES iOSSupport/UIKit WeatherCore/WeatherCore
