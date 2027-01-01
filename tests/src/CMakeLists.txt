@@ -225,6 +225,7 @@ darling_guest_test(cb_services_osservices ARCHS i386 LIBRARIES Carbon CoreServic
 darling_guest_test(cb_services_carbon ARCHS i386 LIBRARIES Carbon)
 darling_guest_test(cb_services_nsl_dialog DISPLAY ARCHS i386 LIBRARIES Carbon)
 darling_guest_test(carbon_url_access ARCHS i386 LIBRARIES Carbon)
+darling_guest_test(carbon_navigation_set_location DISPLAY ARCHS i386 LIBRARIES Carbon objc)
 darling_guest_test(cb_services_content LIBRARIES ApplicationServices)
 darling_guest_test(cb_services_web LIBRARIES CoreServices CFNetwork WebServicesCore)
 darling_guest_test(cb_services_symbols LIBRARIES CoreServices)
