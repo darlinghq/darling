@@ -46,6 +46,7 @@ planar-chroma-margin-not-cut	tests	CoreVideo/src/CVPixelBuffer.c	s/extended\[0\]
 planar-chroma-margin-rounds-up	tests	CoreVideo/src/CVPixelBuffer.c	s/buffer->planes\[i\]\.extendedBottom = extended\[3\] \/ vertical;/buffer->planes[i].extendedBottom = (extended[3] + vertical - 1) \/ vertical;/	FAIL: @ARCH@ corevideo_planar_bytes: Darling rc=	no
 planar-storage-counts-caller-memory	tests	CoreVideo/src/CVPixelBuffer.c	s/if \(buffer->ownsMemory\)\n\t\tend = buffer->dataSize \+ PLANE_PADDING;/if (buffer->ownsMemory || buffer->externalPlanes)\n\t\tend = buffer->dataSize + PLANE_PADDING;/	FAIL: @ARCH@ corevideo_planar_bytes: Darling rc=	no
 planar-format-f420-refused	tests	CoreVideo/src/CVPixelBuffer.c	s/\t\{ 'f420', 3, [^\n]*\n//	FAIL: @ARCH@ corevideo_planar_bytes: Darling rc=	no
+planar-empty-plane-filled	diff	CoreVideo/src/CVPixelBuffer.c	s/\tif \(plane->width == 0 \|\| plane->height == 0\)\n\t\treturn;\n//	planar extended empty chroma plane	yes
 LIST
 }
 

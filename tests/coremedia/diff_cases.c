@@ -236,6 +236,219 @@ static void planar_bytes(void)
 	printf("planar non-planar format: %d out=%d\n", (int)r, pb != NULL);
 }
 
+static int planar_calls;
+static size_t planar_count;
+static int planar_args_ok;
+static uint8_t planar_data[512], planar_a[64], planar_b[64], planar_c[64];
+
+static void planar_release(void *refcon, const void *data, size_t size, size_t count, const void *planes[])
+{
+	planar_calls++;
+	planar_count = count;
+	planar_args_ok = refcon == &planar_calls && data == planar_data && size == 512 && planes[0] == planar_a
+		&& planes[1] == planar_b;
+}
+
+// The unusual calls: what is checked, in which order, and what is kept as given.
+static void planar_bytes_unusual(void)
+{
+	void *bases[20];
+	size_t widths[20], heights[20], rows[20];
+	for (int i = 0; i < 20; i++) {
+		bases[i] = planar_a;
+		widths[i] = 4;
+		heights[i] = 4;
+		rows[i] = 4;
+	}
+	bases[1] = planar_b;
+	bases[2] = planar_c;
+	OSType nv12 = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
+	for (size_t n = 0; n <= 18; n++) {
+		CVPixelBufferRef pb = NULL;
+		CVReturn r = CVPixelBufferCreateWithPlanarBytes(NULL, 8, 8, nv12, NULL, 0, n, bases, widths, heights, rows, NULL,
+			NULL, NULL, &pb);
+		printf("planar count %zu: %d planes=%zu\n", n, (int)r, pb ? CVPixelBufferGetPlaneCount(pb) : 0);
+		CVPixelBufferRelease(pb);
+	}
+	struct { const char *name; OSType format; size_t width, height, n; void **bases; size_t *w, *h, *r; } bad[] = {
+		{ "width 0", nv12, 0, 8, 2, bases, widths, heights, rows },
+		{ "height 0", nv12, 8, 0, 2, bases, widths, heights, rows },
+		{ "no bases", nv12, 8, 8, 2, NULL, widths, heights, rows },
+		{ "no widths", nv12, 8, 8, 2, bases, NULL, heights, rows },
+		{ "no heights", nv12, 8, 8, 2, bases, widths, NULL, rows },
+		{ "no rows", nv12, 8, 8, 2, bases, widths, heights, NULL },
+		{ "unknown format", 'zzzz', 8, 8, 2, bases, widths, heights, rows },
+		{ "unknown format, width 0", 'zzzz', 0, 8, 2, bases, widths, heights, rows },
+		{ "unknown format, no planes", 'zzzz', 8, 8, 0, bases, widths, heights, rows },
+		{ "packed format, one plane", kCVPixelFormatType_32BGRA, 8, 8, 1, bases, widths, heights, rows },
+		{ "packed format, no planes", kCVPixelFormatType_32BGRA, 8, 8, 0, bases, widths, heights, rows },
+	};
+	for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+		CVPixelBufferRef pb = (CVPixelBufferRef)0x10;
+		planar_calls = 0;
+		CVReturn r = CVPixelBufferCreateWithPlanarBytes(NULL, bad[i].width, bad[i].height, bad[i].format, NULL, 0,
+			bad[i].n, bad[i].bases, bad[i].w, bad[i].h, bad[i].r, planar_release, NULL, NULL, &pb);
+		printf("planar bad %s: %d out=%s callback=%d\n", bad[i].name, (int)r,
+			pb == (CVPixelBufferRef)0x10 ? "untouched" : pb ? "buffer" : "NULL", planar_calls);
+		if (r == kCVReturnSuccess)
+			CVPixelBufferRelease(pb);
+	}
+
+	// Values that do not fit the format are kept as given.
+	size_t odd_widths[2] = { 3, 1000 }, odd_heights[2] = { 0, 5 }, odd_rows[2] = { 1, SIZE_MAX / 2 + 1 };
+	void *odd_bases[2] = { NULL, planar_b };
+	CVPixelBufferRef pb = NULL;
+	CVReturn r = CVPixelBufferCreateWithPlanarBytes(NULL, 16, 8, nv12, NULL, 12345, 2, odd_bases, odd_widths, odd_heights,
+		odd_rows, NULL, NULL, NULL, &pb);
+	printf("planar odd values: %d\n", (int)r);
+	if (r == kCVReturnSuccess) {
+		CVPixelBufferLockBaseAddress(pb, kCVPixelBufferLock_ReadOnly);
+		for (size_t i = 0; i < 2; i++) {
+			printf("planar odd plane %zu: %zux%zu row %zu base is %s\n", i, CVPixelBufferGetWidthOfPlane(pb, i),
+				CVPixelBufferGetHeightOfPlane(pb, i), CVPixelBufferGetBytesPerRowOfPlane(pb, i),
+				CVPixelBufferGetBaseAddressOfPlane(pb, i) == odd_bases[i] ? "given" : "other");
+		}
+		printf("planar odd size: data %zu row %zu\n", CVPixelBufferGetDataSize(pb), CVPixelBufferGetBytesPerRow(pb));
+		CVPixelBufferUnlockBaseAddress(pb, kCVPixelBufferLock_ReadOnly);
+		CVPixelBufferRelease(pb);
+	}
+
+	// data size and row size of the whole buffer, with and without a data pointer
+	static const size_t sizes[] = { 0, 7, 8, 9, 100, 4096 };
+	for (size_t h = 3; h <= 8; h += 5) {
+		for (size_t i = 0; i < 6; i++) {
+			r = CVPixelBufferCreateWithPlanarBytes(NULL, 8, h, nv12, sizes[i] ? planar_data : NULL, sizes[i], 2, bases,
+				widths, heights, rows, NULL, NULL, NULL, &pb);
+			printf("planar whole h=%zu size=%zu: %d data %zu row %zu\n", h, sizes[i], (int)r,
+				CVPixelBufferGetDataSize(pb), CVPixelBufferGetBytesPerRow(pb));
+			CVPixelBufferRelease(pb);
+		}
+	}
+
+	// the callback, the copied arrays, and the lock
+	planar_calls = 0;
+	r = CVPixelBufferCreateWithPlanarBytes(NULL, 8, 8, nv12, planar_data, 512, 2, bases, widths, heights, rows,
+		planar_release, &planar_calls, NULL, &pb);
+	bases[0] = planar_c;
+	widths[0] = 99;
+	CVPixelBufferLockBaseAddress(pb, 0);
+	printf("planar copied arrays: width %zu base %s whole %s\n", CVPixelBufferGetWidthOfPlane(pb, 0),
+		CVPixelBufferGetBaseAddressOfPlane(pb, 0) == planar_a ? "given" : "other",
+		CVPixelBufferGetBaseAddress(pb) == planar_data ? "data" : "other");
+	CVPixelBufferUnlockBaseAddress(pb, 0);
+	printf("planar unlocked: %d\n", CVPixelBufferGetBaseAddressOfPlane(pb, 0) == NULL);
+	CFRetain(pb);
+	CVPixelBufferRelease(pb);
+	printf("planar callback after one release: %d\n", planar_calls);
+	CVPixelBufferRelease(pb);
+	printf("planar callback after the last: %d count %zu args ok %d\n", planar_calls, planar_count, planar_args_ok);
+}
+
+static CFTypeRef planar_watched;
+static long planar_watched_count;
+static uint8_t planar_block[2][64 * 24];
+
+static void planar_release_watch(void *refcon, const void *data, size_t size, size_t count, const void *planes[])
+{
+	planar_calls++;
+	planar_count = count;
+	planar_args_ok = data == NULL && size == ((size_t)1 << 40) + 5 && planes[0] == planar_a && planes[1] == planar_b
+		&& planes[2] == planar_c;
+	planar_watched_count = CFGetRetainCount(planar_watched);
+}
+
+// Three planes, no data pointer, a data size over 32 bits and a callback; the callback runs before the attachments go.
+static void planar_no_data_pointer(void)
+{
+	void *bases[3] = { planar_a, planar_b, planar_c };
+	size_t widths[3] = { 8, 4, 4 }, heights[3] = { 8, 4, 4 }, rows[3] = { 8, 4, 4 };
+	CVPixelBufferRef pb = NULL;
+	planar_calls = 0;
+	CVReturn r = CVPixelBufferCreateWithPlanarBytes(NULL, 8, 8, kCVPixelFormatType_420YpCbCr8Planar, NULL,
+		((size_t)1 << 40) + 5, 3, bases, widths, heights, rows, planar_release_watch, NULL, NULL, &pb);
+	printf("planar no data pointer: %d size %d\n", (int)r, CVPixelBufferGetDataSize(pb) == ((size_t)1 << 40) + 5);
+	planar_watched = CFDataCreate(NULL, (const UInt8 *)"x", 1);
+	CVBufferSetAttachment(pb, CFSTR("diff-planar"), planar_watched, kCVAttachmentMode_ShouldNotPropagate);
+	CVPixelBufferRelease(pb);
+	printf("planar no data pointer callback: %d count %zu args ok %d value still held %d\n", planar_calls, planar_count,
+		planar_args_ok, planar_watched_count == 2);
+	CFRelease(planar_watched);
+}
+
+// A 10 x 6 buffer of 420v in blocks of 64 x 24, the image at row 6 and byte 16 of each block. What the attributes for
+// extended pixels ask for is reported, and what the fill wrote outside the images is counted.
+static void planar_extended(const char *name, CFTypeRef left, CFTypeRef right, CFTypeRef top, CFTypeRef bottom,
+	size_t chromaWidth, size_t chromaHeight, int fill)
+{
+	memset(planar_block, 0xEE, sizeof planar_block);
+	for (int y = 0; y < 6; y++)
+		for (int x = 0; x < 10; x++)
+			planar_block[0][(6 + y) * 64 + 16 + x] = (uint8_t)(1 + y * 10 + x);
+	for (int y = 0; y < 3; y++)
+		for (int x = 0; x < 10; x++)
+			planar_block[1][(6 + y) * 64 + 16 + x] = (uint8_t)(100 + y * 10 + x);
+	void *bases[2] = { planar_block[0] + 6 * 64 + 16, planar_block[1] + 6 * 64 + 16 };
+	size_t widths[2] = { 10, chromaWidth }, heights[2] = { 6, chromaHeight }, rows[2] = { 64, 64 };
+	const void *keys[4] = { kCVPixelBufferExtendedPixelsLeftKey, kCVPixelBufferExtendedPixelsRightKey,
+		kCVPixelBufferExtendedPixelsTopKey, kCVPixelBufferExtendedPixelsBottomKey };
+	const void *values[4] = { left, right, top, bottom };
+	CFDictionaryRef attributes = CFDictionaryCreate(NULL, keys, values, 4, &kCFTypeDictionaryKeyCallBacks,
+		&kCFTypeDictionaryValueCallBacks);
+	CVPixelBufferRef pb = NULL;
+	CVReturn r = CVPixelBufferCreateWithPlanarBytes(NULL, 10, 6, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, NULL, 0, 2,
+		bases, widths, heights, rows, NULL, NULL, attributes, &pb);
+	CFRelease(attributes);
+	printf("planar extended %s: %d\n", name, (int)r);
+	if (r != kCVReturnSuccess)
+		return;
+	size_t l = 9, rr = 9, t = 9, b = 9;
+	CVPixelBufferGetExtendedPixels(pb, &l, &rr, &t, &b);
+	printf("planar extended %s values: %zu %zu %zu %zu\n", name, l, rr, t, b);
+	if (!fill) {
+		// a margin that is not there is the caller's mistake: Apple writes through it
+		CVPixelBufferRelease(pb);
+		return;
+	}
+	r = CVPixelBufferFillExtendedPixels(pb);
+	for (int plane = 0; plane < 2; plane++) {
+		int changed = 0, x0 = 99, x1 = -1, y0 = 99, y1 = -1;
+		for (int y = 0; y < 24; y++) {
+			for (int x = 0; x < 64; x++) {
+				int inside = y >= 6 && y < 6 + (plane ? 3 : 6) && x >= 16 && x < 26;
+				if (!inside && planar_block[plane][y * 64 + x] != 0xEE) {
+					changed++;
+					x0 = x < x0 ? x : x0;
+					x1 = x > x1 ? x : x1;
+					y0 = y < y0 ? y : y0;
+					y1 = y > y1 ? y : y1;
+				}
+			}
+		}
+		if (changed)
+			printf("planar extended %s fill %d plane %d: %d bytes in x %d..%d y %d..%d\n", name, (int)r, plane, changed, x0, x1, y0, y1);
+		else
+			printf("planar extended %s fill %d plane %d: nothing written\n", name, (int)r, plane);
+	}
+	CVPixelBufferRelease(pb);
+}
+
+static void planar_extended_pixels(void)
+{
+	int three = 3, five = 5, two = 2, four = 4, one = 1, zero = 0, minus = -1;
+	CFNumberRef n3 = CFNumberCreate(NULL, kCFNumberIntType, &three), n5 = CFNumberCreate(NULL, kCFNumberIntType, &five);
+	CFNumberRef n2 = CFNumberCreate(NULL, kCFNumberIntType, &two), n4 = CFNumberCreate(NULL, kCFNumberIntType, &four);
+	CFNumberRef n1 = CFNumberCreate(NULL, kCFNumberIntType, &one), n0 = CFNumberCreate(NULL, kCFNumberIntType, &zero);
+	CFNumberRef nm = CFNumberCreate(NULL, kCFNumberIntType, &minus);
+	planar_extended("3 5 2 4", n3, n5, n2, n4, 5, 3, 1);
+	planar_extended("1 1 1 1", n1, n1, n1, n1, 5, 3, 1);
+	planar_extended("0 0 0 0", n0, n0, n0, n0, 5, 3, 1);
+	planar_extended("left only", n3, n0, n0, n0, 5, 3, 1);
+	planar_extended("negative", nm, n5, n2, n4, 5, 3, 0);
+	planar_extended("not a number", CFSTR("3"), n5, n2, n4, 5, 3, 1);
+	planar_extended("empty chroma plane", n3, n5, n2, n4, 0, 0, 1);
+	CFRelease(n3); CFRelease(n5); CFRelease(n2); CFRelease(n4); CFRelease(n1); CFRelease(n0); CFRelease(nm);
+}
+
 // 2vuy: Cb Y0 Cr Y1, two bytes a pixel. The bytes are a fixed pattern, with rows padded to a stride of their own.
 static void bytes_buffer(void)
 {
@@ -444,6 +657,9 @@ int main(void)
 	created_layout("y420 34x18", kCVPixelFormatType_420YpCbCr8Planar, 34, 18);
 	created_layout("2vuy 34x5", kCVPixelFormatType_422YpCbCr8, 34, 5);
 	planar_bytes();
+	planar_bytes_unusual();
+	planar_no_data_pointer();
+	planar_extended_pixels();
 	bytes_buffer();
 	pixel_format_descriptions();
 	return 0;

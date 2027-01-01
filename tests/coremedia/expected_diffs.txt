@@ -61,6 +61,21 @@ all	D	format 0x79343230.Planes[1].BitsPerComponent: 8
 all	D	format 0x79343230.Planes[1]: dictionary of 6
 all	D	format 0x79343230.Planes[2].BitsPerComponent: 8
 all	D	format 0x79343230.Planes[2]: dictionary of 6
+all	D	planar count 10: -6661 planes=0
+all	D	planar count 11: -6661 planes=0
+all	D	planar count 12: -6661 planes=0
+all	D	planar count 13: -6661 planes=0
+all	D	planar count 14: -6661 planes=0
+all	D	planar count 15: -6661 planes=0
+all	D	planar count 16: -6661 planes=0
+all	D	planar count 4: -6661 planes=0
+all	D	planar count 5: -6661 planes=0
+all	D	planar count 6: -6661 planes=0
+all	D	planar count 7: -6661 planes=0
+all	D	planar count 8: -6661 planes=0
+all	D	planar count 9: -6661 planes=0
+all	D	planar extended empty chroma plane fill 0 plane 1: nothing written
+all	D	planar extended negative values: 0 0 0 0
 all	D	sbuf samples: 1 total size: 0
 all	K	format 0x00000020.ComponentRange
 all	K	format 0x32767579.HorizontalSubsampling
