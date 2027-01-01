@@ -705,6 +705,13 @@ if ("x86_64" IN_LIST DARLING_ARCHS)
 	set_tests_properties(iigs_files_x86_64 PROPERTIES TIMEOUT 240)
 endif()
 
+# A ProDOS image and the copy of its files that ditto makes
+if (TARGET bash)
+	add_test(NAME iigs_disk_copy COMMAND python3 -I "${CMAKE_SOURCE_DIR}/tests/iigs/check_disk_copy.py" ${DARLING_TEST_RUNNER}
+		$<TARGET_FILE:bash>)
+	set_tests_properties(iigs_disk_copy PROPERTIES TIMEOUT 240)
+endif()
+
 # The tool sets of the Apple IIgs on Darling's own frameworks. The same tests run on the host, see src/frameworks/Carbon/IIgs.
 include("${CMAKE_SOURCE_DIR}/src/frameworks/Carbon/IIgs/guest.cmake")
 if (TARGET iigs_guest)
