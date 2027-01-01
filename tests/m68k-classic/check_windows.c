@@ -67,6 +67,16 @@ int __real_pthread_mutex_unlock(pthread_mutex_t *m);
 #endif
 static int fail_realloc;
 
+/* The desk accessories' side of FindWindow: a window of an accessory has the host's address here, not the guest address that the slot holds */
+static int desk_on;
+static void *desk_seen;
+int classic_desk_window(void *window, int16_t *ref_num)
+{
+	(void)ref_num;
+	desk_seen = window;
+	return desk_on && window == find_slot_window;
+}
+
 static int fake_clock;
 static uint64_t fake_time_us, fake_asleep_us;  /* the thread's CPU time is the clock less what it spent waiting */
 enum { CPU_CLOCK_WORKS, CPU_CLOCK_FAILS, CPU_CLOCK_STUCK };
@@ -1922,6 +1932,10 @@ int main(void)
 	classic_GetGWorld(slot, NULL);
 	CHECK("GetGWorld: a window with a storage is the storage", classic_get32(slot) == g(s3));
 	CHECK("FindWindow: no slot is allowed", classic_FindWindow(0, NULL) == 4);
+	desk_on = 1;
+	find_slot_window = w1;
+	CHECK("FindWindow: a click in an accessory's window is SystemClick's, and the window is the host's, not its guest address", classic_FindWindow(0, slot) == 2 && desk_seen == w1);
+	desk_on = 0;
 
 	memcpy(saved, s1, RECORD);
 	classic_window_release_storage = mock_release_storage;

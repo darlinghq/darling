@@ -1089,7 +1089,7 @@ void classic_GetGWorld(void *port, void *gdh)
 int16_t classic_FindWindow(uint32_t where, void *window)
 {
 	int16_t part = FindWindow(where, window);
-	void *found = window != NULL ? (void *)(uintptr_t)classic_get32(window) : NULL;
+	void *found = window != NULL ? classic_alias_host(classic_get32(window)) : NULL;  /* the slot holds a guest address */
 
 	/* A click anywhere in an accessory's window is SystemClick's. The menu bar stays the program's, also where it is
 	   inside the accessory's window (inMenuBar, 1). */

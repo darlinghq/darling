@@ -2853,7 +2853,7 @@ static int run_desk_host(struct run *r)
 			continue;
 		part = classic_FindWindow(classic_get32(event + 10), window);
 		if (part == 2)
-			ClassicSystemClick(event, (void *)(uintptr_t)classic_get32(window));
+			ClassicSystemClick(event, classic_alias_host(classic_get32(window)));  /* a guest address, in a window too */
 		else if (part == 1) {
 			desk_host_selection(classic_menu_MenuSelect(classic_get32(event + 10)), apple, &quit);
 			/* the application unhighlights the title once it has handled the choice (Inside Macintosh volume I, Menu
