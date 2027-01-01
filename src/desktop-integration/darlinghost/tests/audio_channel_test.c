@@ -34,6 +34,11 @@
 #else
 #define WOBBLE 0
 #endif
+#if defined(__has_feature) && __has_feature(thread_sanitizer)
+#define VSLACK 16 // the provider runs under TSan in this build: its allocator and shadow bookkeeping move the virtual size by a few units; 300 rounds of a leak would be hundreds
+#else
+#define VSLACK 0
+#endif
 typedef union { mach_msg_header_t h; dha_open o; dha_open_rep orep; dha_read rd; dha_read_rep rrep; dha_destroy ds; char b[1024]; } buf_t;
 static struct machsrv S;
 static pthread_mutex_t sm = PTHREAD_MUTEX_INITIALIZER;
@@ -75,7 +80,7 @@ static int back(int conns)
 	while (off && now_ms() < end) {
 		if (off < 9) pause_ms(20);
 		off = !stats() || (val("conns") != conns) + (val("chans") != 0) + (val("bytes") != 0) + (val("aopens") != val("adone")) + (val("acloses") != val("aopens")) +
-		      (val("arefs") > b_refs + 2 + WOBBLE) + (val("arecv") > b_recv + 1 + WOBBLE) + (val("aentries") > b_ent) + (val("athreads") > b_thr + 3) + (val("avirt") > b_virt + 4 + 2 * WOBBLE);
+		      (val("arefs") > b_refs + 2 + WOBBLE) + (val("arecv") > b_recv + 1 + WOBBLE) + (val("aentries") > b_ent) + (val("athreads") > b_thr + 3) + (val("avirt") > b_virt + 4 + VSLACK + 2 * WOBBLE);
 	}
 	if (off) printf("  %s\n  base refs=%d recv=%d ent=%d thr=%d virt=%d\n", line, b_refs, b_recv, b_ent, b_thr, b_virt);
 	return off;
@@ -553,6 +558,7 @@ static void t_deadline(void)
 	dh_audio_close(CONN, h);
 }
 
+extern void (*dha_test_after_wait)(void);
 // The clock page is a seqlock: a publish in the middle of a read must make the client read again, not return half old and half new words.
 extern void (*dha_test_mid_clock)(void);
 static uint32_t mid_h;
@@ -569,6 +575,13 @@ static void t_seqlock(void)
 	wr(h, z, 100, 4, 0, &w); dha_test_mid_clock = mid_close;
 	r = dh_audio_clock(CONN, h, &c);
 	expect("clock: a close by another thread in the middle of the read: the read ends with a result and the channel is gone", (r == DH_OK || r == DH_E_PROVIDER || r == DH_E_HANDLE) && dh_audio_clock(CONN, h, &c) == DH_E_HANDLE, 1);
+	// the last look of a write: room that comes between the end of the wait and the decision to give up is used, not lost (without the last look this is TIMEOUT, 0 frames)
+	open_a(2, DH_AFMT_S16LE, 256, &h, &d); mid_h = h; w = 0; uint32_t full = 0;
+	wr(h, z, 100, 4, 0, &w); wr(h, z, 100, 4, 0, &w); wr(h, z, 100, 4, 0, &w); wr(h, z, 100, 4, 0, &full); // the ring is full or nearly so: fill it until nothing goes in
+	for (int i = 0; i < 20 && full; i++) { wr(h, z, 100, 4, 0, &full); }
+	dha_test_after_wait = mid_pull; w = 7; r = dh_audio_write(CONN, h, z, 100 * 4, 30000, &w); dha_test_after_wait = 0;
+	expect("write: room that comes right after the wait ran out is taken by the last look: DH_OK and all 100 frames", r == DH_OK && w == 100, 1);
+	dh_audio_close(CONN, h);
 }
 
 // The stream of a channel whose ring indices break the rules ends for good: the provider says so in the clock page, and the next write and clock read fail at once.
@@ -799,9 +812,10 @@ static void t_devquery(void)
 	expect("  two threads that ask first together: both answered, one more channel only", o1.flags == (0x80000000u | DH_OK) && o2.flags == (0x80000000u | DH_OK) && stat1("chans") == chans_now + 1, 1);
 	dh_disconnect(conn_a);
 	expect("  the end of the connection takes its query channel with it", wait_stat("chans", chans_now) == chans_now, 1);
-	// 200 questions: the provider's port references move by a few in BOTH directions while CoreAudio's own threads come and go (each owns ports: seen as 205 -> 202 -> 203
-	// with 7 -> 6 threads, and 207 -> 207 -> 203 with 8 -> 7), which is the one red this case had and is not ours. A leak of one port in ten questions would be 20 more and one
-	// per question 200, so 8 is the bound; a leak of less than one in 25 questions is not seen by this case.
+	// 200 questions: the provider's port references move by a few in BOTH directions (seen as 205 -> 202 -> 203 with 7 -> 6 threads, and 207 -> 207 -> 203 with 8 -> 7),
+	// which is the one red this case had. Most likely these are CoreAudio's own threads, which come and go and each own ports; that is plausible, not shown (no run
+	// matched the ports to the threads). The offscreen case in mode offscreen is exact, with the same 200 questions and a bound of 2, so the movement belongs to the device
+	// path. A leak of one port in ten questions would be 20 more and one per question 200, so 8 is the bound; a leak of less than one in 25 questions is not seen by this case.
 	for (int i = 0; i < 5; i++) dh_audio_get_device(CONN, &di);
 	pause_ms(400); // the listeners and their queue thread settle after the first fill
 	stats(); int refs0 = val("arefs"), thr0 = val("athreads");
@@ -821,7 +835,15 @@ static void t_devquery(void)
 	expect("  another device (period and latency) is a new generation", raw_dev(conn, qh, 1, 1, DH_AUDIO_DEVICE_PRESENT, 44100, 256, 77, o) == DH_OK && o[2] == 256 && o[3] == 77 && o[4] == g0 + 2, 1);
 	expect("  another default device with equal values is a new generation (the id is compared too)", raw_dev(conn, qh, 1, 2, DH_AUDIO_DEVICE_PRESENT, 44100, 256, 77, o) == DH_OK && o[4] == g0 + 3 && raw_dev(conn, qh, 1, 2, DH_AUDIO_DEVICE_PRESENT, 44100, 256, 77, o) == DH_OK && o[4] == g0 + 3, 1);
 	expect("  no device: DH_OK with flags and values 0, a new generation", raw_dev(conn, qh, 1, 1, 0, 0, 0, 0, o) == DH_OK && !o[0] && !o[1] && !o[2] && !o[3] && o[4] == g0 + 4 && dh_audio_get_device(CONN, &dj) == DH_OK && !dj.flags && !dj.rate_hz, 1);
-	expect("  values that make no sense from the cache's owner are still answered as given, and an unknown hook is refused", raw_dev(conn, qh, 3, 0, 0, 0, 0, 0, o) == DH_E_INVAL, 1);
+	// the device listener (not a stand-in): the buffer size of the default device is set in the provider's own process, which CoreAudio reports to the listener; the cache is
+	// refilled by it with the real values (the stand-in values above are gone) and the generation goes up. Without the listener for the buffer size the cache stays as it was.
+	{ uint32_t p0 = di.flags ? di.period_frames : 0, np = p0 > 256 ? p0 / 2 : p0 * 2; int32_t hs = p0 ? raw_dev(conn, qh, 3, 0, np, 0, 0, 0, o) : DH_E_UNSUPPORTED;
+	  if (hs != DH_OK) printf("SKIP  the device listener: no output device or the buffer size is refused (status %d)\n", hs);
+	  else {
+		int seen = 0; for (int i = 0; i < 60 && !seen; i++) { pause_ms(50); seen = dh_audio_get_device(CONN, &dj) == DH_OK && dj.flags && dj.period_frames == np && dj.latency_frames != 77; }
+		expect("  the device listener: a new buffer size set in the provider's process is in the cache within 3 s, with a new generation", seen && dj.generation > g0 + 4, 1);
+		raw_dev(conn, qh, 3, 0, p0, 0, 0, 0, o); for (int i = 0; i < 60; i++) { pause_ms(50); if (dh_audio_get_device(CONN, &dj) == DH_OK && dj.period_frames == p0) break; } } }
+	expect("  values that make no sense from the cache's owner are still answered as given, and an unknown hook is refused", raw_dev(conn, qh, 4, 0, 0, 0, 0, 0, o) == DH_E_INVAL, 1);
 	raw_destroy(conn, qh); hangup(conn, cp); freeport(bell); freeport(rp1); freeport(rp2);
 	expect("  the channels are gone at the end", wait_stat("chans", 1) == 1, 1);
 }
@@ -1013,6 +1035,9 @@ int main(int argc, char **argv)
 		expect("an --offscreen provider: a channel opens, offscreen", dh_audio_open(CONN, &d, &h) | (d.rate_hz != 48000), 0);
 		expect("  the silent device is refused (not a --test provider)", dh_audio_open_ex(CONN, &d, DHA_X_SILENT_DEVICE, &(uint32_t){ 0 }), DH_E_INVAL);
 		dh_audio_close(CONN, h);
+		{ dh_audio_device_info di; for (int i = 0; i < 5; i++) dh_audio_get_device(CONN, &di); pause_ms(200); stats(); int refs0 = val("arefs"), recv0 = val("arecv"), ent0 = val("aentries"), thr0 = val("athreads"), bad = 0;
+		  for (int i = 0; i < 200; i++) bad += dh_audio_get_device(CONN, &di) != DH_OK; pause_ms(200); stats();
+		  expect("  200 questions offscreen: all answered, and the provider's references are exact (at most 2 more, no more receive rights, entries and threads)", bad == 0 && val("arefs") <= refs0 + 2 && val("arecv") <= recv0 && val("aentries") <= ent0 && val("athreads") <= thr0, 1); }
 	} else if (!strcmp(mode, "devkill")) t_devkill();
 	else if (!strcmp(mode, "seqlock")) { t_seqlock(); t_dead_stream(); }
 	else if (!strcmp(mode, "devquery")) t_devquery();

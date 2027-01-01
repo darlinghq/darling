@@ -5,7 +5,7 @@
 # One line per case; exits 1 if a case failed or, without --only, if the number of cases is not the expected one. The device case feeds the
 # output device digital silence (DH_AENG_MUTE, offered to a --test provider and a DH_TEST driver only); a host without a device prints SKIP.
 set -uo pipefail
-want_of() { case "$1" in main) echo 106 ;; mem) echo 7 ;; device) echo 28 ;; devkill) echo 6 ;; killmany) echo $((6 * ${AUDIO_KILLS:-20})) ;; seqlock) echo 8 ;; start) echo 27 ;; startdie) echo 5 ;; devquery) echo 20 ;; devthreads) echo 9 ;; ringhostile) echo 5 ;; offscreen) echo 5 ;; kill) echo 6 ;; *) echo 0 ;; esac; } # cases per mode; a host with no device runs 3 of the 12 device cases
+want_of() { case "$1" in main) echo 106 ;; mem) echo 7 ;; device) echo 28 ;; devkill) echo 6 ;; killmany) echo $((6 * ${AUDIO_KILLS:-20})) ;; seqlock) echo 9 ;; start) echo 27 ;; startdie) echo 5 ;; devquery) echo 21 ;; devthreads) echo 9 ;; ringhostile) echo 5 ;; offscreen) echo 6 ;; kill) echo 6 ;; *) echo 0 ;; esac; } # cases per mode; a host with no device runs 3 of the 12 device cases
 D="$(cd "$(dirname "$0")/.." && pwd)"; REPO="$(cd "$D/../../.." && pwd)"; MLDR="$REPO/src/startup/mldr/macos"; MS="$MLDR/machsrv"
 . "$MLDR/host/host_arch.sh"
 ARCH=$HOST_ARCH; SAN=(); PSAN=(); MODES="main mem device offscreen kill devkill seqlock start startdie devquery devthreads ringhostile killmany"; ONLY=
@@ -14,7 +14,7 @@ while [ $# -gt 0 ]; do
 	case "$1" in
 	--host) shift; ARCH=${1:-}; case "$ARCH" in arm64 | x86_64) ;; *) usage ;; esac ;;
 	--asan) SAN=(-fsanitize=address); PSAN=("${SAN[@]}") ;;
-	--tsan) SAN=(-fsanitize=thread) ;; # the client library and the test only: a provider under TSan can die inside the sanitizer after mach_vm_deallocate (its shadow memory does not see it)
+	--tsan) SAN=(-fsanitize=thread); PSAN=("${SAN[@]}" -include "$(cd "$(dirname "$0")" && pwd)/dh_tsan_provider.h") ;; # the provider too; its region unmap is munmap in this build (dh_tsan_provider.h)
 	--only) shift; [ -n "${1:-}" ] || usage; MODES=$1; ONLY=1 ;;
 	*) usage ;;
 	esac
@@ -38,6 +38,9 @@ b() { local name=$1; shift; "$@" > "$RUN/build-$name.log" 2>&1 || { echo "FAIL b
 b provider "$D/tools/build_host.sh" "$ARCH" "$RUN/ship" ${PSAN[@]+"${PSAN[@]}"}
 b hostlib "$D/tools/build_client.sh" host "$ARCH" "$RUN/hostlib" -DDHA_TEST_HOOKS ${SAN[@]+"${SAN[@]}"}
 b test clang "${W[@]}" -O1 ${SAN[@]+"${SAN[@]}"} "$D/tests/audio_channel_test.c" "$RUN/hostlib/libdarlinghost_host.a" "$MS"/{machsrv,xpc_lookup,xpc_dict,proxy}.c -o "$RUN/audio_channel_test"
+# the guest form of the library (private libSystem headers and tbd, every import in the tbd): a host-only call such as pthread_atfork fails here
+echo "== guest"; n=$((n + 1)); want=$((want + 1))
+if "$D/tools/build_client.sh" guest "$RUN/guestlib" > "$RUN/build-guest.log" 2>&1; then echo "ok   the guest library builds against the private libSystem"; else echo "FAIL the guest library does not build (see $RUN/build-guest.log)"; bad=$((bad + 1)); fi
 KILLS=${AUDIO_KILLS:-20}
 for m in $MODES; do
 	if [ "$m" = killmany ]; then # the kill mode again and again, each time with a fresh provider: a provider that is taken down port by port must never look alive
