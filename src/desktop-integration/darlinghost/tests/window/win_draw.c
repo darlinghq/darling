@@ -10,7 +10,7 @@ static uint32_t crc32_of(const uint8_t *p, size_t n) {
 	for (size_t i = 0; i < n; i++) { c ^= p[i]; for (int k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320u ^ (c >> 1) : c >> 1; }
 	return ~c;
 }
-static uint32_t pix[64 * 64];
+static uint32_t pix[256 * 256];
 static void fill(uint32_t w, uint32_t h, uint32_t seed) { for (uint32_t i = 0; i < w * h; i++) pix[i] = 0xFF000000u | (seed * 2654435761u + i * 40503u); }
 static uint32_t want_crc(uint32_t w, uint32_t h) { return crc32_of((const uint8_t *)pix, (size_t)w * h * 4); }
 static int32_t put(G *g, uint32_t w, uint32_t h, const dh_rect *r, uint32_t n) {
@@ -20,6 +20,7 @@ static int32_t put(G *g, uint32_t w, uint32_t h, const dh_rect *r, uint32_t n) {
 }
 static int drawn_ge(void *a) { return dh_window_draw_get().count >= *(uint32_t *)a; }
 static int busy_ge(void *a) { return dh_window_draw_get().busy >= *(uint32_t *)a; }
+static int limit_ge(void *a) { return dh_window_draw_get().limit >= *(uint32_t *)a; }
 
 static dispatch_semaphore_t entered, gate; static atomic_int hook_mode; static dhw_region *hook_reg;
 static void hook(int ev) {
@@ -59,6 +60,8 @@ int main(void) {
 	atomic_store(&hook_mode, 2); fill(16, 16, 5); put(&w, 16, 16, NULL, 0);
 	dispatch_semaphore_wait(entered, DISPATCH_TIME_FOREVER);
 	CHECK("draw: a lock held by another is reported busy", wait_until(busy_ge, &b0, 30000));
+	uint32_t b5 = b0 + 4; wait_until(busy_ge, &b5, 30000); // 1, 2, 4, 8, 16 ms: the engine says 1 each time, the window doubles
+	CHECK("draw: BUSY retries double, 1 2 4 8 16 ms", dh_window_draw_get().busy_ms_max >= 16);
 	dhw_unlock(w.reg, DHW_LOCK_GUEST); wait_until(drawn_ge, &n, 30000); l = dh_window_draw_get();
 	CHECK("draw: released with no doorbell, the retry draws the frame", l.count >= n && l.crc == want_crc(16, 16));
 	gclose(&w, 1);
@@ -70,6 +73,32 @@ int main(void) {
 	mc_close(w.ch); rc = mc_wait_closed(w.ch, 30000); w.ch = NULL;
 	CHECK("draw: close with a retry pending closes once and the timer lets go", rc == 0 && mc_closed() == cl0 + 1 && mc_violations() == 0);
 	dhw_unlock(w.reg, DHW_LOCK_GUEST); gclose(&w, 1);
+
+	// One idle call follows each hand-over (the caller's rule for dhd_contents_set), on the draw queue, once.
+	{ dh_window_draw_last i0 = dh_window_draw_get();
+	  gopen(&w, 1, FOFF, 0, wb(64, 48, 64, 48));
+	  for (uint32_t k = 1; k <= 3; k++) { fill(32, 16, 10 + k); n = dh_window_draw_get().count + 1; put(&w, 32, 16, NULL, 0); wait_until(drawn_ge, &n, 30000); }
+	  gclose(&w, 1); // the window closes after its last frame call, so the counts are final
+	  dh_window_draw_last i1 = dh_window_draw_get();
+	  CHECK("draw: one idle call follows each hand-over", i1.count - i0.count >= 3 && i1.idle_first - i0.idle_first == i1.count - i0.count); }
+
+	// The shared limit: window A holds two surfaces of 256x256, window B gets one and then no second: LIMIT. It draws again, with no new
+	// present, when A closes, and when A shrinks and lets its big surfaces go. cap = three surfaces.
+	for (int how = 0; how < 2; how++) {
+		dh_window_draw_set_cap(3ull * 256 * 256 * 4);
+		G a, b; gopen(&a, 1, FOFF, 0, wb(256, 256, 256, 256));
+		for (uint32_t k = 1; k <= 2; k++) { fill(256, 256, 20 + k); n = dh_window_draw_get().count + 1; put(&a, 256, 256, NULL, 0); wait_until(drawn_ge, &n, 30000); }
+		gopen(&b, 2, FOFF, 0, wb(256, 256, 256, 256)); uint32_t l0 = dh_window_draw_get().limit + 1;
+		uint32_t bcrc = 0;
+		for (uint32_t k = 1; k <= 2; k++) { fill(256, 256, 30 + k); bcrc = want_crc(256, 256); put(&b, 256, 256, NULL, 0); if (k == 1) usleep(20000); }
+		int at_limit = wait_until(limit_ge, &l0, 30000); n = dh_window_draw_get().count + 1;
+		if (how == 0) { gclose(&a, 1); } else { fill(64, 64, 40); put(&a, 64, 64, NULL, 0); n++; } // the shrink is a draw of its own
+		int woke = wait_until(drawn_ge, &n, 30000);
+		if (how == 0) CHECK("draw: a window at LIMIT draws when another window closes", at_limit && woke && dh_window_draw_get().crc == bcrc);
+		else CHECK("draw: a window at LIMIT draws when another window shrinks", at_limit && woke && dh_window_draw_get().crc == bcrc);
+		gclose(&b, 2); if (how) gclose(&a, 1);
+		dh_window_draw_set_cap(1ull << 30);
+	}
 
 	int ok = 1; cl0 = mc_closed();
 	for (int i = 0; i < 200; i++) {

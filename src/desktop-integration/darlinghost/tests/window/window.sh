@@ -388,12 +388,16 @@ typedef struct { dh_win'
 		;;
 	wdraw)
 		XSRC=(dh_window.c dh_region.c region_wrap.c mock_core.c dh_window_draw.c dh_draw.c)
-		section wdraw win_draw 9
+		section wdraw win_draw 13
 		W=dh_window_draw.c
 		mut win_draw $W "draw: released with no doorbell, the retry draws the frame" '		*retry_ms = x->backoff_ms;
 		return DHW_DRAW_RETRY;' '		return DHW_DRAW_DONE;'
 		mut win_draw $W "draw: a present with a rect changes only the rect" 'atomic_store(&last_crc, r.crc);' 'atomic_store(&last_crc, r.crc ^ 1);'
 		mut win_draw $W "draw: a frame is drawn at its size" 'atomic_store(&last_w, r.w); atomic_store(&last_h, r.h);' 'atomic_store(&last_w, r.h); atomic_store(&last_h, r.w);'
+		mut win_draw $W "draw: BUSY retries double" 'x->backoff_ms = x->backoff_ms ? (x->backoff_ms < 64 ? x->backoff_ms * 2 : 64) : 1;' 'x->backoff_ms = 1;'
+		mut win_draw $W "draw: one idle call follows each hand-over" '	x->idle_due = 1; x->idle_tries = 0; x->idle_ms = 0;' '	x->idle_tries = 0; x->idle_ms = 0;'
+		mut win_draw $W "draw: a window at LIMIT draws when another window closes" '	if (lim_used() < before) lim_wake_all(NULL);' '	(void)before;'
+		mut win_draw $W "draw: a window at LIMIT draws when another window shrinks" '	if (lim_used() < before) lim_wake_all(x);' '	(void)before;'
 		mutasan win_draw dh_window.c "a retry timer without a reference (use after free)" 'if (go) { w->retry_armed = 1; hold(w); }' 'if (go) { w->retry_armed = 1; }' '	pump(w);
 	put(w);
 }

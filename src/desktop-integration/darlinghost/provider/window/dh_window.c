@@ -178,6 +178,25 @@ static void on_retry(void *p) {
 	put(w);
 }
 
+// The window's wake for a seam (dhw_seam_cfg.wake). Any thread; never blocks. The window may be on its last reference, so the count is raised only
+// while it is not 0. The draw itself runs on the window's own queue q, never on the control queue or on main.
+static void on_wake(void *p) {
+	dh_win *w = p;
+	w->draw_due = 1; // q only
+	pump(w);
+	put(w);
+}
+static void win_wake(void *p) {
+	dh_win *w = p; unsigned n = atomic_load(&w->refs);
+	while (n && !atomic_compare_exchange_weak(&w->refs, &n, n + 1)) ;
+	if (!n) return;
+	os_unfair_lock_lock(&w->lock);
+	int stop = w->closing;
+	os_unfair_lock_unlock(&w->lock);
+	if (stop || atomic_load(&w->dead)) { put(w); return; }
+	dispatch_async_f(w->q, w, on_wake);
+}
+
 typedef struct { dh_win *w; int frame; dh_event ev; uint32_t fw, fh, scale; } job; // frame: the SET FRAME's size and scale
 // A RESIZE that was pushed and lies at or after the guest's tail is unread. A tail that breaks the ring's rules counts as unread.
 static int resize_unread(dh_win *w) {
@@ -238,7 +257,7 @@ static int32_t win_open(dh_chan *ch, const dh_req *q, dh_rsp *r, void **state) {
 	if ((st = dh_ring_init(&w->ring, DH_RING_PRODUCER, &w->reg->head, &w->reg->tail, w->reg->events, DHW_RING_N, sizeof(dh_event)))) goto fail;
 	dhq_init(&w->evq, is_queue ? 1 : b.desc.w, is_queue ? 1 : b.desc.h, is_queue ? 100 : b.desc.scale_pct, w->max_w, w->max_h);
 	if (w->seam->open) {
-		dhw_seam_cfg sc = { w->reg, w->max_w, w->max_h, b.desc.pixel_order, b.desc.alpha };
+		dhw_seam_cfg sc = { w->reg, w->max_w, w->max_h, b.desc.pixel_order, b.desc.alpha, w, win_wake };
 		if ((st = w->seam->open(&sc, &w->draw))) goto fail;
 		seamed = 1;
 	}

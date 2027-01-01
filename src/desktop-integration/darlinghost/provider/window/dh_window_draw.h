@@ -9,6 +9,8 @@ extern const dhw_seam dh_window_draw_seam;
 // Tests only: a hook that sees the dh_draw trace points (DHD_T_*) on the window's event queue, and a switch for the CRC of each drawn surface.
 extern void (*dh_window_draw_hook)(int trace_point);
 extern int dh_window_draw_crc;
-typedef struct dh_window_draw_last { uint32_t count, w, h, crc, busy; } dh_window_draw_last;
+typedef struct dh_window_draw_last { uint32_t count, w, h, crc, busy, limit, idle_first, busy_ms_max; } dh_window_draw_last;
+// limit: how many draws answered LIMIT; idle_first: the idle calls that followed a hand-over (one each); busy_ms_max: the longest BUSY retry.
+void dh_window_draw_set_cap(uint64_t bytes); // the provider-wide limit of surface bytes, a policy; before the first window opens
 dh_window_draw_last dh_window_draw_get(void); // the newest drawn surface of any window, how many were drawn in all, and how many tries found the lock held
 #endif
