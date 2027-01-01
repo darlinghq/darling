@@ -60,5 +60,5 @@ int main(void)
 	host.map = host_map;
 	host.protect = host_protect;
 	host.unmap = host_unmap;
-	return proof_run(&host) == 0 ? 0 : 1;
+	return proof_run(&host, 0, 0) == 0 ? 0 : 1;
 }

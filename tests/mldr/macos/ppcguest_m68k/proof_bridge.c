@@ -1,9 +1,16 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* The model of the bridge for the host test of the proof: each call of the wrapper reaches the provider shim with its arguments as
-   they are, and what the shim answers in an out parameter is written to the guest's word as the guest reads it. Here the guest is the
-   host (little-endian arm64), so the word is the value itself; for a big-endian PowerPC guest the real bridge swaps it, which is what
-   the table's out columns say. Until the table exists this file is the place where the bridge's defects are planted
-   (the patches in planted/): a result not written back, an argument swapped, a wrong byte order. */
+/* A MODEL, NOT THE BRIDGE: it proves nothing about the real bridge or its table (video's m68k_bridge.hostlib). It exists for the host
+   test of the proof, as long as that table does not exist, and goes when the table's own test takes its place.
+   What it models: each call of the wrapper reaches the provider shim with its arguments as they are, and what the shim answers in an
+   out parameter is written to the guest's word. Here the guest is the host (little-endian arm64), so the word is the value itself.
+   What it hides, and the proof on this host therefore does not test: the swap of an out value to the guest's big-endian order; the
+   passing of the arguments in r3 to r8 (and their copy back); the 4 KiB pieces of a guest's mmap (the window gives 16 KiB ones, so the
+   region's alignment is the host's); calls from the host to the guest (Mixed Mode, PowerPC to 68k), which the wrapper does not offer
+   in this scope and no row exercises.
+   Outs that a row reads: m68kb_create (handle), m68kb_run (event), m68kb_fault_address. NOT covered by any row, as cfm_m68k.c does not
+   call them: m68kb_set_time_zone (the wrapper calls it once a minute, between slices), m68kb_set_address_bits and its *ok,
+   m68kb_set_stub and its *ok, m68kb_trace_enabled and its *on, m68kb_trace_set_lowmem_map, m68kb_trace_set_traps, m68kb_clock_sync.
+   The defects of the bridge are planted in this file (the patches in planted/, each with the rows it must fail). */
 #include <stdint.h>
 
 #include "m68k_bridge.h"

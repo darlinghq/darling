@@ -18,6 +18,21 @@ static void result(int ok, const char *name)
 		failures++;
 }
 
+static void say_num(int32_t v)
+{
+	char b[16];
+	unsigned n = 15, u = v < 0 ? 0u - (uint32_t)v : (uint32_t)v;
+
+	b[n] = 0;
+	do {
+		b[--n] = (char)('0' + u % 10);
+		u /= 10;
+	} while (u != 0);
+	if (v < 0)
+		b[--n] = '-';
+	proof_say(b + n);
+}
+
 static uint32_t be32(const uint8_t *p)
 {
 	return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
@@ -71,8 +86,12 @@ static const uint16_t sum_code[] = {
 	0x51C9, 0xFFFA,  /* DBRA D1,loop */
 	0x4E75           /* RTS */
 };
-/* (c) D0 counts up to D2 */
+/* (c) D0 counts up to D2; D3 is how many times this context has started the routine, kept in its own low memory at 0x300 (the engine's
+   low-memory block is one per context), which the two-contexts row reads: one shared context would count 4, not 2 */
 static const uint16_t count_code[] = {
+	0x2638, 0x0300,  /* MOVE.L $0300.W,D3 */
+	0x5283,          /* ADDQ.L #1,D3 */
+	0x21C3, 0x0300,  /* MOVE.L D3,$0300.W */
 	0x7000,          /* MOVEQ #0,D0 */
 	0x5280,          /* loop: ADDQ.L #1,D0 */
 	0xB082,          /* CMP.L D2,D0 */
@@ -268,81 +287,146 @@ static void check_fault(struct world *w)
 
 	result(cfm_m68k_call(&w->m, w->base + TV_FAULT, &arg, 1, 0, &d0, &e) == CFM_M68K_ERR_FAULT && e.address == arg,
 		"fault: a read of the guard page is a fault at its address");
+	set32(w->page + DATA_A, 1);
 	arg = w->base + DATA_A;
 	result(cfm_m68k_call(&w->m, w->base + TV_FAULT, &arg, 1, 0, &d0, &e) == CFM_M68K_OK && d0 == 1,
 		"fault: the next call on the same engine runs");
 }
 
-/* (e) Time in low memory is the guest's own clock and zone: seconds since 1904, in local time */
-static void check_zone(struct world *w)
+/* (e) Time in low memory is the guest's own clock and zone: seconds since 1904, in local time. The expected value is the clock plus a
+   zone that the caller fixed (19800 s, +5:30, not a whole hour), not what localtime_r says again; where the caller does not know the zone
+   (the guest's own), the zone used is printed, and UTC is "not shown": a zone that is lost would not show in it, so it is no pass. */
+static void check_zone(struct world *w, int32_t fixed, int known)
 {
 	struct cfm_m68k_error e;
 	struct tm tm;
 	time_t now = time(NULL);
 	uint32_t d0 = 0, want;
+	int32_t zone;
 
 	if (localtime_r(&now, &tm) == NULL) {
 		result(0, "zone: localtime_r");
 		return;
 	}
-	want = (uint32_t)now + 2082844800u + (uint32_t)tm.tm_gmtoff;
+	zone = (int32_t)tm.tm_gmtoff;
+	proof_say("zone used by the guest: ");
+	say_num(zone);
+	proof_say(" s east of UTC\n");
+	if (known && zone != fixed) {
+		result(0, "zone: the guest's zone is the one that was set");
+		return;
+	}
+	if (!known && zone == 0) {
+		proof_say("NOTSHOWN zone: the guest's zone is UTC, so a lost zone would not show; set a zone that is not UTC\n");
+		failures++;
+		return;
+	}
+	want = (uint32_t)now + 2082844800u + (uint32_t)(known ? fixed : zone);
 	result(cfm_m68k_call(&w->m, w->base + TV_TIME, NULL, 0, 0, &d0, &e) == CFM_M68K_OK && d0 - want + 5u <= 10u,
 		"zone: Time in low memory is the guest's clock plus its zone, within 5 s");
 }
 
-/* (f) two contexts, run in turns, each with its own registers and its own result */
-static void check_two(struct world *a, struct world *b)
+/* (f) two contexts, run in turns, twice: each ends with its own D0, and has counted its own two starts in its own low memory (D3) */
+static int d3_of(const struct cfm_m68k *m)
 {
-	uint32_t da = 0, db = 0, ea = M68K_EVENT(M68K_EVENT_POLL, 0), eb = ea, n = 0;
-
-	if (!start_count(a, 1000) || !start_count(b, 700)) {
-		result(0, "two: the registers were written");
-		return;
-	}
-	while ((M68K_EVENT_KIND(ea) == M68K_EVENT_POLL || M68K_EVENT_KIND(eb) == M68K_EVENT_POLL) && n++ < 200) {
-		if (M68K_EVENT_KIND(ea) == M68K_EVENT_POLL)
-			ea = m68k_run(a->m.ctx, a->m.regs, 90);
-		if (M68K_EVENT_KIND(eb) == M68K_EVENT_POLL)
-			eb = m68k_run(b->m.ctx, b->m.regs, 70);
-	}
-	result(M68K_EVENT_KIND(ea) == M68K_EVENT_RETURN && M68K_EVENT_KIND(eb) == M68K_EVENT_RETURN
-		&& d0_of(&a->m, &da) && d0_of(&b->m, &db) && da == 1000 && db == 700,
-		"two: two contexts run in turns and end with 1000 and 700");
+	return (int)be32(regs_ptr(m) + 12);
 }
 
-int proof_run(const struct cfm_host *host)
+static void check_two(struct world *a, struct world *b)
+{
+	static const uint32_t limit_a[2] = { 1000, 500 }, limit_b[2] = { 700, 300 };
+	uint32_t da = 0, db = 0, ea, eb, n, round;
+	int ok = 1;
+
+	for (round = 0; ok && round < 2; round++) {
+		if (!start_count(a, limit_a[round]) || !start_count(b, limit_b[round])) {
+			result(0, "two: the registers were written");
+			return;
+		}
+		ea = eb = M68K_EVENT(M68K_EVENT_POLL, 0);
+		for (n = 0; (M68K_EVENT_KIND(ea) == M68K_EVENT_POLL || M68K_EVENT_KIND(eb) == M68K_EVENT_POLL) && n < 200; n++) {
+			if (M68K_EVENT_KIND(ea) == M68K_EVENT_POLL)
+				ea = m68k_run(a->m.ctx, a->m.regs, 90);
+			if (M68K_EVENT_KIND(eb) == M68K_EVENT_POLL)
+				eb = m68k_run(b->m.ctx, b->m.regs, 70);
+		}
+		d0_of(&a->m, &da);
+		d0_of(&b->m, &db);
+		ok = M68K_EVENT_KIND(ea) == M68K_EVENT_RETURN && M68K_EVENT_KIND(eb) == M68K_EVENT_RETURN && da == limit_a[round]
+			&& db == limit_b[round] && d3_of(&a->m) == (int)round + 1 && d3_of(&b->m) == (int)round + 1;
+	}
+	result(ok, "two: two contexts run in turns, twice, and each ends with its own result and its own count of starts");
+}
+
+/* Every group of rows has an engine and a page of its own, so that one failure cannot carry the rows after it: if the set-up of a group
+   fails, the line is "NOTRUN <group>: <why>" and it counts as a failure, never as a pass and never as a defect that was caught. */
+static void not_run(const char *group, const char *why)
+{
+	proof_say("NOTRUN ");
+	proof_say(group);
+	proof_say(": ");
+	proof_say(why);
+	proof_say("\n");
+	failures++;
+}
+
+static int setup(struct world *w, const struct cfm_host *host, const char *group)
+{
+	struct cfm_m68k_error e;
+
+	if (cfm_m68k_open(&w->m, host, M68K_MODEL_68030, 0x10000, &e) != CFM_M68K_OK) {
+		not_run(group, "the engine does not open");
+		return 0;
+	}
+	if (!host->map(host->ctx, CFM_PAGE_SIZE, &w->page, &w->base) || w->page == NULL) {
+		not_run(group, "the host gives no page for the routines");
+		cfm_m68k_close(&w->m);
+		return 0;
+	}
+	if (!load_routines(w)) {
+		not_run(group, "the routines are not written");
+		cfm_m68k_close(&w->m);
+		return 0;
+	}
+	return 1;
+}
+
+int proof_run(const struct cfm_host *host, int32_t zone, int zone_known)
 {
 	static struct world a, b;
 	struct cfm_m68k_error e;
 
 	failures = 0;
-	if (cfm_m68k_open(&a.m, host, M68K_MODEL_68030, 0x10000, &e) != CFM_M68K_OK) {
-		result(0, "open: the engine opens");
-		return 1;
-	}
-	if (!host->map(host->ctx, CFM_PAGE_SIZE, &a.page, &a.base) || a.page == NULL) {
-		result(0, "open: the host gives a page for the routines");
+	if (setup(&a, host, "loop")) {
+		check_loop(&a);
 		cfm_m68k_close(&a.m);
-		return 1;
 	}
-	if (!load_routines(&a)) {
-		result(0, "open: the routines are written into guest memory");
+	if (setup(&a, host, "callback")) {
+		check_callback(&a);
 		cfm_m68k_close(&a.m);
-		return 1;
 	}
-	result(1, "open: the engine and its memory");
-	check_loop(&a);
-	check_callback(&a);
-	check_budget(&a);
-	check_fault(&a);
-	check_zone(&a);
-	b.base = a.base;
-	b.page = a.page;
-	if (cfm_m68k_open(&b.m, host, M68K_MODEL_68030, 0x10000, &e) != CFM_M68K_OK)
-		result(0, "two: the second engine opens");
-	else
-		check_two(&a, &b);
-	cfm_m68k_close(&b.m);
-	cfm_m68k_close(&a.m);
+	if (setup(&a, host, "budget")) {
+		check_budget(&a);
+		cfm_m68k_close(&a.m);
+	}
+	if (setup(&a, host, "fault")) {
+		check_fault(&a);
+		cfm_m68k_close(&a.m);
+	}
+	if (setup(&a, host, "zone")) {
+		check_zone(&a, zone, zone_known);
+		cfm_m68k_close(&a.m);
+	}
+	if (setup(&a, host, "two")) {
+		b.base = a.base;
+		b.page = a.page;
+		if (cfm_m68k_open(&b.m, host, M68K_MODEL_68030, 0x10000, &e) != CFM_M68K_OK) {
+			not_run("two", "the second engine does not open");
+		} else {
+			check_two(&a, &b);
+			cfm_m68k_close(&b.m);
+		}
+		cfm_m68k_close(&a.m);
+	}
 	return failures;
 }

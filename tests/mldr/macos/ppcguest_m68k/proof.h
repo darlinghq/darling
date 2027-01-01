@@ -10,7 +10,9 @@
 
 /* Writes a line to standard output. */
 void proof_say(const char *text);
-/* Runs every check, one PASS or FAIL line each; returns the number of failed ones. */
-int proof_run(const struct cfm_host *host);
+/* Runs every check, one PASS or FAIL line each (NOTRUN for a group whose set-up failed, NOTSHOWN for a zone that would not show a lost
+   zone: both count as failed); returns the number of failed ones. zone is the offset east of UTC that the caller has set for the
+   guest's localtime_r, in seconds, when zone_known; with zone_known 0 the program takes the guest's own and prints it. */
+int proof_run(const struct cfm_host *host, int32_t zone, int zone_known);
 
 #endif

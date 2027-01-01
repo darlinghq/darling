@@ -1,11 +1,11 @@
 --- a/proof_bridge.c
 +++ b/proof_bridge.c
-@@ -8,7 +8,7 @@
+@@ -31,7 +31,7 @@
+ 	uint32_t e = 0;
+ 	int32_t r = m68kb_run(handle, regs, budget, &e);
  
- #include "m68k_bridge.h"
+-	OUT(event, e);
++	OUT(event, __builtin_bswap32(e));  /* planted */
+ 	return r;
+ }
  
--#define OUT(p, v) (*(p) = (v))
-+#define OUT(p, v) (*(p) = __builtin_bswap32(v))
- 
- int32_t proof_bridge_create(uint32_t model, uint32_t lowmem, uint32_t stubs, uint32_t nstubs, uint32_t zone, uint32_t *handle)
- {

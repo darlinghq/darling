@@ -50,12 +50,12 @@ static const struct cfm_host host = { .map = host_map, .protect = host_protect, 
 
 int main(void)
 {
-	setenv("TZ", "Asia/Kolkata", 0); // a zone that is not UTC, so that a lost zone shows
+	setenv("TZ", "Asia/Kolkata", 1); // +5:30: not UTC and not a whole hour, so that a lost zone or a lost half hour shows
 	tzset();
 	if (!map_window())
 		return 1;
 	open_shim();
-	const int bad = proof_run(&host);
+	const int bad = proof_run(&host, 19800, 1);
 	check(pins_balanced(), "every unpin matches a pin, and nothing is left pinned");
 	if (bad || atomic_load(&failures))
 	{
