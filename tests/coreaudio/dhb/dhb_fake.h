@@ -52,6 +52,7 @@ struct Fake
 	std::thread player;
 	mach_timebase_info_data_t tb{};
 	// A gap of the device (its unit restarted: the frames do not count on, the ticks do) and stamps that lie ahead of now (the time the block will play).
+	std::atomic<uint32_t> clockDelayOnly{0}; // the clock delay holds this channel only (0: all)
 	std::atomic<bool> gap{false};
 	std::atomic<uint64_t> aheadUs{0};
 	std::atomic<uint64_t> lateNs{0}; // how late the block being made is (play)
@@ -153,7 +154,7 @@ struct Fake
 	{
 		own();
 		clocks++;
-		if (clockDelayMs) std::this_thread::sleep_for(std::chrono::milliseconds(clockDelayMs));
+		if (clockDelayMs && (!clockDelayOnly || clockDelayOnly == c)) std::this_thread::sleep_for(std::chrono::milliseconds(clockDelayMs));
 		std::lock_guard<std::mutex> g(mu);
 		if (!clockScript.empty()) { int32_t rc = clockScript.front(); clockScript.pop_front(); if (rc) return rc; }
 		if (stickyClock) return stickyClock;

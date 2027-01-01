@@ -395,6 +395,71 @@ static void ahead()
 	CHECK("stamps 30 ms ahead: the time never goes back", back, 0);
 }
 
+// The three properties that no order test shows (review of part A, section 3).
+static void lineProps()
+{
+	{	// offscreen: the time is held by the helper when the stream that was read further stops (the older clock of the rest says less)
+		World w;
+		fake->mode = DH_MODE_OFFSCREEN;
+		w.dev()->setBufferSize(8 * 128);
+		Io a, b;
+		const AudioDeviceIOProcID ia = mk(w, a), ib = mk(w, b);
+		w.dev()->start(ia, nullptr, 0);
+		waitFor([&] { return hasTime(w); });
+		w.dev()->start(ib, nullptr, 0);
+		waitFor([&] { return b.calls > 2; });
+		waitFor([&] { int c = a.calls; sleepMs(40); return c == a.calls; });
+		fake->pull(2, 9600);
+		waitFor([&] { return cur(w).mSampleTime == 9600; });
+		w.dev()->stop(ia);
+		OSStatus rc; AudioTimeStamp t = cur(w, &rc);
+		CHECK("offscreen: the time does not go back when the stream that was read further stops", rc == 0 && t.mSampleTime >= 9600, 1);
+		w.dev()->stop(ib);
+	}
+	{	// a clock that jitters by 5 ms: the line follows it by a tenth, never by a jump (against the host time the call returns)
+		World w;
+		w.dev()->setBufferSize(8 * 128);
+		mach_timebase_info_data_t tb; mach_timebase_info(&tb);
+		fake->jitterTicks = 5000000ull * tb.denom / tb.numer;
+		Io a;
+		const AudioDeviceIOProcID ia = mk(w, a);
+		w.dev()->start(ia, nullptr, 0);
+		waitFor([&] { return hasTime(w); });
+		sleepMs(50);
+		double worst = 0; AudioTimeStamp p = cur(w);
+		for (int i = 0; i < 800; i++)
+		{
+			std::this_thread::sleep_for(std::chrono::microseconds(700));
+			AudioTimeStamp t = cur(w);
+			const double dh = hostToNs(t.mHostTime) - hostToNs(p.mHostTime), ds = t.mSampleTime - p.mSampleTime;
+			if (dh > 0) worst = std::max(worst, ds - 1.1 * dh * 48000 / 1e9);
+			p = t;
+		}
+		w.dev()->stop(ia);
+		CHECK("a clock that jitters by 5 ms: the line never moves faster than 1.1 of the host time", worst < 3, 1);
+	}
+	{	// change of track with the clock of the new stream held: the line goes on at the nominal rate (it does not stand)
+		World w;
+		w.dev()->setBufferSize(8 * 128);
+		Io a, b;
+		const AudioDeviceIOProcID ia = mk(w, a), ib = mk(w, b);
+		w.dev()->start(ia, nullptr, 0);
+		waitFor([&] { return hasTime(w); });
+		sleepMs(100);
+		fake->clockDelayOnly = 3; fake->clockDelayMs = 1500;
+		w.dev()->start(ib, nullptr, 0);
+		sleepMs(60);
+		w.dev()->stop(ia);
+		AudioTimeStamp t0 = cur(w);
+		sleepMs(300);
+		AudioTimeStamp t1 = cur(w);
+		const double rate = (t1.mSampleTime - t0.mSampleTime) / (hostToNs(t1.mHostTime - t0.mHostTime) * 48000 / 1e9);
+		fake->clockDelayMs = 0;
+		w.dev()->stop(ib);
+		CHECK("change of track, the new clock held: the time goes on at the host's rate", rate > 0.9 && rate < 1.1, 1);
+	}
+}
+
 // What a call of `io` finds: the device's time now, taken back to the host time of the call, minus the call's inNow.
 struct Err
 {
@@ -479,4 +544,4 @@ static void rules()
 	}
 }
 
-void timesSection() { times(); line(); jitter(); skew(480); skew(4096); lateClock(100); lateClock(500); lateClock(2000); rules(); afterGap(300); afterGap(900); ahead(); }
+void timesSection() { times(); line(); jitter(); skew(480); skew(4096); lateClock(100); lateClock(500); lateClock(2000); rules(); afterGap(300); afterGap(900); ahead(); lineProps(); }

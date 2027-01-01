@@ -30,7 +30,10 @@ if [ $MUT = 1 ]; then
 		sed "$3" "$W/m/darlinghost/$2" > "$W/m/darlinghost/$2.new" && mv "$W/m/darlinghost/$2.new" "$W/m/darlinghost/$2"
 		cmp -s "$CA/darlinghost/$2" "$W/m/darlinghost/$2" && { echo "FAIL mutant $1: the edit changed nothing"; rc=1; return; }
 		if ! build "$W/tm" "$W/m" 2> "$W/mb.log"; then echo "FAIL mutant $1: does not build"; head -3 "$W/mb.log"; rc=1; return; fi
-		perl -e 'alarm 120; exec @ARGV' "$W/tm" ${ONLY:-$5} > "$W/mo.log" 2> /dev/null
+		perl -e 'alarm 120; exec @ARGV' "$W/tm" ${ONLY:-$5} > "$W/mo.log" 2> /dev/null; mrc=$?
+		if [ "$4" = "@hang" ]; then # a defect that must hang: the run is ended by the alarm (status 142), no other end counts
+			if [ $mrc = 142 ]; then echo "ok   mutant $1: hangs (ended by the alarm)"; else echo "FAIL mutant $1: did not hang (status $mrc)"; rc=1; fi; return
+		fi
 		if grep -q "^FAIL $4" "$W/mo.log"; then echo "ok   mutant $1: red at '$4'"; else echo "FAIL mutant $1: '$4' stays green"; rc=1; fi
 	}
 	. "$D/dhb_mutants.sh"

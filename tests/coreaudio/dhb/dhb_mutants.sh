@@ -13,7 +13,7 @@ mutant "buffer size unchecked" AudioHardwareImplDHProps.cpp 's/if (!bpf || bytes
 mutant "foreign rate accepted" AudioHardwareImplDHProps.cpp 's/\&\& f->mSampleRate == m_asbd.mSampleRate/\&\& true/' "a foreign rate is refused" props
 mutant "an input device is offered" AudioHardwareImplDHProps.cpp 's/return reply(ioDataSize, outData, \&none, sizeof(none));/return reply(ioDataSize, outData, \&dev, sizeof(dev));/' "default input: none" props
 mutant "no device answers properties" AudioHardwareImplDHProps.cpp 's/if (a->mSelector != kAudioDevicePropertyDeviceIsAlive)/if (false)/' "no device: a property is a bad object" props
-mutant "latency ignored" AudioHardwareImplDHProps.cpp 's/const UInt32 frames = UInt32(uint64_t(h.fmt.latencyUs) \* h.fmt.rate \/ 1000000u);/const UInt32 frames = 0;/' "latency in frames" props
+mutant "latency ignored" AudioHardwareImplDHProps.cpp 's/const UInt32 frames = h.fmt.latencyFrames;/const UInt32 frames = 0;/' "latency in frames" props
 mutant "a stream on the input scope" AudioHardwareImplDHProps.cpp 's/replyArray(ioDataSize, outData, \&stream, out ? 1 : 0, sizeof(stream))/replyArray(ioDataSize, outData, \&stream, 1, sizeof(stream))/' "none on the input scope" props
 mutant "mono is refused" AudioHardwareImplDHProps.cpp 's/(f->mChannelsPerFrame == 1 || f->mChannelsPerFrame == 2)/f->mChannelsPerFrame == 2/' "mono accepted" props
 mutant "a timeout forgets the frames taken" AudioHardwareStreamDH.cpp 's/written += n; p += n \* bpf; left -= n;/written += n; left -= n;/' "play: every frame in order" streams
@@ -34,14 +34,14 @@ mutant "an offscreen stream stalls" AudioHardwareStreamDH.cpp 's/!m_p.offscreen 
 mutant "a forked child calls the provider" AudioHardwareImplDHIO.cpp 's/if (DHForked())/if (false)/' "fork while playing: the child's start, stop, property and destroy answer and call nothing" races
 mutant "a stopped device has a time" AudioHardwareImplDHIO.cpp 's/return kAudioHardwareNotRunningError;/return noErr;/' "not running: no current time" times
 mutant "the time is known before the first callback" AudioHardwareStreamDH.cpp 's/if (started == 0) publish/if (started >= 0) publish/' "before the first device callback: no current time" times
-mutant "an offscreen time is extrapolated" AudioHardwareImplDHIO.cpp 's/const uint64_t now = offs ? c.ticks : mach_absolute_time();/const uint64_t now = mach_absolute_time();/' "offscreen: real time passes, the time does not" times
+mutant "an offscreen time is extrapolated" AudioHardwareImplDHIO.cpp 's/const uint64_t n = now ? now : c.ticks;/const uint64_t n = now ? now : mach_absolute_time();/' "offscreen: real time passes, the time does not" times
 mutant "a later stream has no offset to the line" AudioHardwareImplDHIO.cpp 's/return int64_t(std::llround(cur)) - ownNowSample;/return 0;/' "change of track: B's inNow is on the line (within a period)" times
 mutant "a start time is not rounded" AudioHardwareImplDHIO.cpp 's/(s + p - 1) \/ p \* p/s/' "nearest: ahead: the next block at or after it" times
 mutant "an input start is accepted" AudioHardwareImplDHIO.cpp 's/if (flags \& kDHStartTimeIsInput)/if (false)/' "nearest: an input start is refused" times
 mutant "the device always runs" AudioHardwareImplDHProps.cpp 's/running() ? 1 : 0/1/' "not running: DeviceIsRunning 0" times
 mutant "a lock is held across the IOProc" AudioHardwareStreamDH.cpp 's/^\(\t*\)memset(buf.data(), 0, blockBytes);/\1std::lock_guard<std::mutex> hold(m_tmu); memset(buf.data(), 0, blockBytes);/' "hang" races
 mutant "a lock is held across a notification" AudioHardwareImplDHIO.cpp 's/^\(\t*\)notifyPropertyChanged(kAudioDevicePropertyIOStoppedAbnormally);/\1{ std::lock_guard<std::mutex> hold(m_mu); notifyPropertyChanged(kAudioDevicePropertyIOStoppedAbnormally); }/' "hang" races
-mutant "a stop from an IOProc joins at once" AudioHardwareImplDHIO.cpp 's/if (s->onOwnThread() || AudioHardwareStreamDH::inIOThread())/if (false)/' "hang" races
+mutant "a stop from an IOProc joins at once" AudioHardwareImplDHIO.cpp 's/if (s->onOwnThread() || io)/if (false)/' "@hang" races
 mutant "a stop does not cancel an open" AudioHardwareImplDHIO.cpp 's/it->second.cancel = true;/;/' "destroy during the open of a start: no IOProc call, ever" life
 mutant "a start ignores the cancel" AudioHardwareImplDHIO.cpp 's/if (slot.cancel)/if (false)/' "destroy during the open of a start: no IOProc call, ever" life
 mutant "a destroy does not fence the starts" AudioHardwareImplDHIO.cpp 's/{ std::lock_guard<std::mutex> g(m_mu); m_dying.insert(id); }//' "a start between the stop and the end of a destroy of the same ID is refused" life
@@ -80,9 +80,10 @@ mutant "a start that gave up may still play" AudioHardwareImplDHIO.cpp 's/ || !j
 mutant "a read has no last value" AudioHardwareImplDHProps.cpp 's/if (DHEnsure(\&h) != kDHReady \&\& !DHLastKnown(\&h))/if (DHEnsure(\&h) != kDHReady)/' "hang 3: a read of a device that does not answer gives the last value" life
 mutant "a stream after a gap is put on the walking line" AudioHardwareImplDHIO.cpp 's/if (haveOlder \&\& m_lineReal)/if (false \&\& haveOlder \&\& m_lineReal)/' "after a gap of 300 ms a later stream is on the time of the older one (within 3 ms)" times
 mutant "a negative time is no start time" AudioHardwareImplDHIO.cpp 's/if (!(t.mFlags \& kAudioTimeStampSampleTimeValid))$/if (!(t.mFlags \& kAudioTimeStampSampleTimeValid) || t.mSampleTime < 0)/' "stamps 30 ms ahead: the nearest start time is there right after the first clock" times
-mutant "an offset is fixed before the own clock runs" AudioHardwareStreamDH.cpp 's/if (started == 0 \&\& !m_offSet)/if (!m_offSet)/' "two streams at period 4096: the second stream's inNow is within one period of the device time" times
-mutant "a late clock stops the line" AudioHardwareImplDHIO.cpp 's/\*sample = m_line + (n > m_lineHost ? double(n - m_lineHost) \* m_lineRate : 0);/*sample = m_line;/' "the older clock is 500 ms late: it stands still for no longer than 40 ms" times
-mutant "the line jumps to the clock" AudioHardwareImplDHIO.cpp 's/const double step = std::max(-0.1 \* elapsed, std::min(0.1 \* elapsed, raw - cur));/const double step = raw - cur;/' "the older clock is 500 ms late: it stands still for no longer than 40 ms" times
+
+mutant "the time may go back" AudioHardwareImplDHIO.cpp 's/s = dhclk_mono_s(\&m_lastSample, s);/s += 0;/' "offscreen: the time does not go back when the stream that was read further stops" times
+mutant "the line jumps to the clock" AudioHardwareImplDHIO.cpp 's/const double step = std::max(-0.1 \* elapsed, std::min(0.1 \* elapsed, raw - cur));/const double step = raw - cur;/' "a clock that jitters by 5 ms: the line never moves faster than 1.1 of the host time" times
+mutant "a late clock stops the line" AudioHardwareImplDHIO.cpp 's/\*sample = m_line + (n > m_lineHost ? double(n - m_lineHost) \* m_lineRate : 0);/*sample = m_line;/' "change of track, the new clock held: the time goes on at the host's rate" times
 mutant "the channel of the second open stays the job's after its close" AudioHardwareImplDHIO.cpp '/Open again, once/,/job->ch = 0;/{/job->ch = 0;/d;}' "a throw at the second open: the first channel was closed once" streams
 mutant "the channel of a rate change stays the job's after its close" AudioHardwareImplDHIO.cpp '/The default device changed since the probe/,/job->ch = 0;/{/job->ch = 0;/d;}' "a throw after a rate change: the first channel was closed once" streams
 mutant "a huge sample time of the guest is converted" AudioHardwareImplDHIO.cpp 's/if (sv \&\& !(in->mSampleTime > -9e18 \&\& in->mSampleTime < 9e18))/if (false)/' "offscreen: NaN, infinity and huge sample times are refused" times
