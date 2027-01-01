@@ -170,9 +170,22 @@ typedef struct dh_screen_info_s {
    DH_EV_RESIZE in queue order), clamped to that size. DH_EVF_INSIDE is decided before the clamping: the pointer was inside the window.
    Mouse events: code is the button, 0 left, 1 right, 2 and up the others; 0 for MOUSE_MOVE. MOUSE_DRAG comes only while a button is down.
    DH_EV_SCROLL: signs as in NSEvent deltaX and deltaY: dy above 0 scrolls up, dx above 0 left. Both 0 is never sent.
-   DH_EV_RESIZE: x, y the new size in pixels, code the new scale_pct. DH_EV_TEXT carries the DH_EVF_REPEAT of its key.
+   DH_EV_RESIZE: x, y the new size in pixels, code the new scale_pct.
    DH_EV_PRESENT_DONE comes only for a present with DH_PRESENT_NOTIFY, and to an attached test driver.
    DH_EV_APP_ACTIVATE and DH_EV_SCREEN_CHANGED come only on the connection queue (win 0), all others only on a window. */
+/* Key events. code is the Mac virtual key code (kVK_*). x and y are not a position.
+   DH_EV_KEY_DOWN: x is the character the key press produced, y the one without modifiers other than Shift (like charactersIgnoringModifiers), each
+   one Unicode scalar (1 to 0x10FFFF, no surrogate) or 0 for none. Return, Tab, Escape and Backspace give 13, 9, 27 and 127, Enter on
+   the keypad (code 76) 3. Arrows, function keys, Help, Home, End, Page Up, Page Down and Forward Delete give 0 and 0: use the key code. Ctrl and A gives x 1, y 'a'. With Cmd held x is not
+   text to insert; the client decides that from mods. A held key repeats with DH_EVF_REPEAT and x and y filled.
+   DH_EV_KEY_UP: x and y are 0; a client that needs the character remembers it from the KEY_DOWN. When a window loses the focus, a KEY_UP comes for
+   every key still held, then DH_EV_FOCUS 0. When it gains the focus, DH_EV_FOCUS 1 comes, then a KEY_DOWN for every modifier key that is down.
+   DH_EV_TEXT: text that is not one key and one character: an input method, the result of a dead key, several characters. code is one Unicode scalar;
+   a longer text is one event after the other. One key press never gives its text twice: if TEXT follows, its KEY_DOWN has x 0. A dead key itself has x 0
+   and no TEXT. Text need not belong to a key at all; TEXT that comes from a held key carries DH_EVF_REPEAT, other text never.
+   Modifier keys alone come as KEY_DOWN and KEY_UP with codes 54 to 63, x and y 0, mods as they are AFTER the change, never with DH_EVF_REPEAT. Caps Lock
+   (57) is DOWN when it goes on and UP when it goes off.
+   An injected key event with any other value in x or y, or TEXT with code 0 or no scalar, is DH_E_INVAL. A client treats such a value as 0. */
 typedef struct dh_event {
 	uint32_t type, flags;
 	int32_t x, y; /* top-left origin, surface pixels */
