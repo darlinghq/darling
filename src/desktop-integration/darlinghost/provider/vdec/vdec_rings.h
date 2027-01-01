@@ -40,11 +40,15 @@ uint64_t vdec_rings_private_bytes(uint32_t ring_bytes);
 /* Sets up the three rings over cfg's memory, which is zero; nothing is written into it. Allocates the private payload buffer.
  * Non-zero (a DH_E_* status) leaves nothing behind. */
 int32_t vdec_rings_create(const vdec_rings_cfg *cfg, vdec_rings **out);
-/* The engine's view. Valid until vdec_rings_destroy. */
+/* The engine's view. Valid until vdec_rings_destroy. The engine has no frame durations, so the descriptors carry 0 in dur_lo and dur_hi,
+ * which means unknown; the duration of a record is not passed on. A record with a flag the engine does not know is answered with a
+ * DROPPED descriptor of its own (DH_E_INVAL) and the stream goes on. */
 void vdec_rings_io(vdec_rings *r, vdec_io *io);
 /* Starts the thread that waits on the release doorbell and pokes the engine (a doorbell tells the engine that the guest consumed a
  * descriptor or released a slot). DH_E_PROVIDER if the thread cannot be made. Call once after vdec_engine_create succeeded. */
 int32_t vdec_rings_bind(vdec_rings *r, vdec_engine *e);
+/* Bell threads that are running (the engine counts its own): for the statistics, so that a thread left behind shows. */
+int vdec_rings_live_threads(void);
 /* Stops and joins that thread. Call before vdec_engine_close, which frees what the thread pokes. Safe without a bind. */
 void vdec_rings_unbind(vdec_rings *r);
 /* 1 when the first bitstream record is complete and is a FORMAT record. Never blocks. Reads guest-writable memory. */

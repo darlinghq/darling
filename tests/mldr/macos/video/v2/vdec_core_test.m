@@ -48,6 +48,7 @@ int32_t vdec_rings_create(const vdec_rings_cfg *cfg, vdec_rings **out)
 uint64_t vdec_rings_private_bytes(uint32_t ring_bytes) { return ring_bytes / 2; }
 int32_t vdec_rings_bind(vdec_rings *r, vdec_engine *e) { (void)r, (void)e; return DH_OK; }
 void vdec_rings_unbind(vdec_rings *r) { (void)r; }
+int vdec_rings_live_threads(void) { return 0; }
 void vdec_rings_destroy(vdec_rings *r) { free(r); }
 int vdec_rings_has_record0(vdec_rings *r) { (void)r; return atomic_load(&g_rec0); }
 static int io_pop(void *ctx, vdec_rec *rec, int ms)

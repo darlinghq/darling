@@ -13,8 +13,12 @@ ONLY = sys.argv[2] if len(sys.argv) > 2 else ""
 
 # name, case to run, expected text in the failure, (old, new)
 M = [
-    ("drop the flag validator", "poison", "pop did not fail",
-     ("if ((h.flags & ~REC_KNOWN) || ((h.flags & DH_VREC_FORMAT) && (h.flags != DH_VREC_FORMAT)) || len > r->buf_bytes ||", "if (len > r->buf_bytes ||")),
+    ("an unknown flag poisons the ring", "flags", "came back as flags",
+     ("	if (len > r->buf_bytes || dh_ring_read(", "	if ((h.flags & ~0x1fu) || len > r->buf_bytes || dh_ring_read(")),
+    ("a slot past the table has memory", "slot", "has memory",
+     ("return slot < r->cfg.slots ? r->cfg.slots_base + (uint64_t)slot * r->cfg.slot_bytes : NULL;",
+      "return r->cfg.slots_base + (uint64_t)slot * r->cfg.slot_bytes;")),
+    ("the bell thread is not counted", "teardown", "not counted", ("	atomic_fetch_add(&g_bell_threads, 1);\n	if (pthread_create", "	if (pthread_create")),
     ("read the length again", "peek", "pop",
      ("	/* extra and len are private copies from this peek; nothing below reads them from the ring again */\n",
       "	memcpy(&len, r->bs.data + (r->bs.own & (r->bs.cap - 1)), 4);\n")),

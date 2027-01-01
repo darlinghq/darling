@@ -404,7 +404,7 @@ static int vdec_stats(char *buf, size_t n)
 			bad += st.bad_release;
 		}
 	}
-	return snprintf(buf, n, "sessions=%u threads=%d vt_sessions=%d bad_release=%u", sessions, vdec_engine_live_threads(),
+	return snprintf(buf, n, "sessions=%u threads=%d vt_sessions=%d bad_release=%u", sessions, vdec_engine_live_threads() + vdec_rings_live_threads(),
 	    atomic_load(&g_vt_sessions), bad);
 }
 

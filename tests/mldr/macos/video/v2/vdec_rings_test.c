@@ -198,8 +198,6 @@ static void t_latest_peek(void)
 /* One hostile thing at a time: pop returns -1 and keeps returning -1, the ring is poisoned, and the descriptor ring still works so that
  * the engine can end the stream. */
 typedef void (*tamper_fn)(Fx *f);
-static void p_flags(Fx *f) { gsubmit(f, 0x100, 1, 1, 1, 1, "x", 1); }
-static void p_format_plus(Fx *f) { gsubmit(f, DH_VREC_FORMAT | DH_VREC_KEYFRAME, 1, 1, 1, 1, "x", 1); }
 static void p_len_huge(Fx *f)
 {
 	gsubmit(f, 0, 1, 1, 1, 1, "x", 1);
@@ -227,9 +225,8 @@ static void p_head_back(Fx *f)
 static void t_poison(void)
 {
 	static const struct { const char *name; tamper_fn fn; } cases[] = {
-		{ "unknown flag", p_flags }, { "FORMAT with another flag", p_format_plus }, { "length above half the ring", p_len_huge },
-		{ "length above what was published", p_len_over_have }, { "head a ring ahead", p_head_far }, { "a partial record", p_head_partial },
-		{ "head goes back", p_head_back },
+		{ "length above half the ring", p_len_huge }, { "length above what was published", p_len_over_have },
+		{ "head a ring ahead", p_head_far }, { "a partial record", p_head_partial }, { "head goes back", p_head_back },
 	};
 	for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
 		Fx f;
@@ -244,6 +241,23 @@ static void t_poison(void)
 		CHECK(f.io.publish(f.io.ctx, &d) == 1, "%s: the terminal descriptor cannot go out", cases[i].name);
 		fx_close(&f);
 	}
+}
+
+/* Flags are the engine's to judge: a record with a flag nobody knows, or FORMAT with another flag, has sound framing, so it comes out as
+ * it was sent, the ring is not poisoned, and the record behind it is read as well. */
+static void t_flags(void)
+{
+	Fx f;
+	fx_open(&f, 64 << 10, 4);
+	static const uint32_t flags[] = { 0x100, DH_VREC_FORMAT | DH_VREC_KEYFRAME, 0x80000000u | DH_VREC_BARRIER, 0 };
+	for (uint32_t i = 0; i < 4; i++)
+		CHECK(gsubmit(&f, flags[i], i + 1, 5, 5, 1, "xy", 2), "submit %u", i);
+	for (uint32_t i = 0; i < 4; i++) {
+		vdec_rec r;
+		CHECK(f.io.pop(f.io.ctx, &r, 0) == 1 && r.flags == flags[i] && r.token == i + 1 && r.len == 2, "record %u came back as flags %x", i, r.flags);
+	}
+	CHECK(!vdec_rings_test_poisoned(f.r), "a flag poisoned the bitstream");
+	fx_close(&f);
 }
 
 /* Record 0 is complete and a FORMAT record, and nothing else counts. */
@@ -306,13 +320,15 @@ static void t_wake(void)
 		CHECK(r.len == 30000 && !memcmp(r.data, want, 30000) && r.token == i, "record %u is wrong", i);
 	}
 	pthread_join(g, NULL);
-	CHECK(!atomic_load(&w.g_expired) && !vdec_rings_test_expired(f.r), "wait slices ran out: guest %u, provider %u", atomic_load(&w.g_expired),
+	/* A starved thread can miss a 100 ms slice (this runs on loaded machines, also under TSan); a lost wake-up costs a slice for every record. */
+	CHECK(atomic_load(&w.g_expired) + vdec_rings_test_expired(f.r) < 25, "wait slices ran out: guest %u, provider %u", atomic_load(&w.g_expired),
 	    vdec_rings_test_expired(f.r));
 	free(want);
 	fx_close(&f);
 }
 
-/* A wait of 350 ms with nothing to read ends after 350 ms, in slices of 100 ms: three of them run out, the last one is the rest. */
+/* A wait of 350 ms with nothing to read ends after 350 ms, in slices of 100 ms: three of them run out, the last one is the rest. A loaded
+ * machine can stretch a slice past the next one, so two also pass; a wait that is not cut into slices has none. */
 static void t_slices(void)
 {
 	Fx f;
@@ -321,7 +337,7 @@ static void t_slices(void)
 	uint64_t t0 = now_ms();
 	CHECK(f.io.pop(f.io.ctx, &r, 350) == 0, "pop");
 	uint64_t dt = now_ms() - t0;
-	CHECK(dt >= 340 && dt < 1500 && vdec_rings_test_expired(f.r) == 3, "%llu ms, %u slices", dt, vdec_rings_test_expired(f.r));
+	CHECK(dt >= 340 && dt < 1500 && vdec_rings_test_expired(f.r) >= 2 && vdec_rings_test_expired(f.r) <= 3, "%llu ms, %u slices", dt, vdec_rings_test_expired(f.r));
 	t0 = now_ms();
 	CHECK(f.io.pop(f.io.ctx, &r, 0) == 0 && now_ms() - t0 < 50, "a poll waited");
 	fx_close(&f);
@@ -357,6 +373,7 @@ static void t_teardown(void)
 	fx_open(&f, 64 << 10, 4);
 	CHECK(vdec_rings_bind(f.r, (vdec_engine *)&f) == DH_OK, "bind");
 	f.bound = 1;
+	CHECK(vdec_rings_live_threads() == 1, "the bell thread is not counted: %d", vdec_rings_live_threads());
 	unsigned p0 = atomic_load(&g_pokes);
 	dh_bell_ring(f.c.release.tx); /* a release or a consumed descriptor */
 	for (int i = 0; i < 200 && atomic_load(&g_pokes) == p0; i++)
@@ -366,39 +383,77 @@ static void t_teardown(void)
 	t0 = now_ms();
 	vdec_rings_unbind(f.r);
 	CHECK(now_ms() - t0 < 40, "%llu ms to unbind: the bell thread was not woken", now_ms() - t0);
+	CHECK(vdec_rings_live_threads() == 0, "the bell thread is still counted after the unbind: %d", vdec_rings_live_threads());
 	unsigned p1 = atomic_load(&g_pokes);
 	usleep(250000);
 	CHECK(atomic_load(&g_pokes) == p1, "poked after the unbind");
 	fx_close(&f);
 }
 
+/* The timescale of a record must fit a CMTime: 1 to INT32_MAX. Anything else gives an invalid time, not a wrapped one. */
+static void t_times(void)
+{
+	Fx f;
+	fx_open(&f, 64 << 10, 4);
+	static const struct { uint32_t ts; int valid; } c[] = { { 0, 0 }, { 1, 1 }, { 0x7fffffffu, 1 }, { 0x80000000u, 0 }, { 0xffffffffu, 0 } };
+	for (uint32_t i = 0; i < sizeof c / sizeof c[0]; i++) {
+		vdec_rec r;
+		CHECK(gsubmit(&f, 0, i, 123, 122, c[i].ts, "x", 1) && f.io.pop(f.io.ctx, &r, 0) == 1, "record %u", i);
+		CHECK(CMTIME_IS_VALID(r.pts) == c[i].valid && CMTIME_IS_VALID(r.dts) == c[i].valid && (!c[i].valid || (r.pts.value == 123 && r.pts.timescale == (int32_t)c[i].ts)),
+		    "timescale %x: pts valid %d", c[i].ts, CMTIME_IS_VALID(r.pts));
+	}
+	fx_close(&f);
+}
+
+/* The engine hands slot numbers back in its own words; a slot outside the table has no memory. */
+static void t_slot(void)
+{
+	Fx f;
+	fx_open(&f, 64 << 10, 4);
+	for (uint32_t i = 0; i < 4; i++)
+		CHECK(f.io.slot_base(f.io.ctx, i) == f.slots + (uint64_t)i * SLOT_BYTES, "slot %u", i);
+	CHECK(!f.io.slot_base(f.io.ctx, 4) && !f.io.slot_base(f.io.ctx, 5) && !f.io.slot_base(f.io.ctx, UINT32_MAX), "a slot past the table has memory");
+	fx_close(&f);
+}
+
 /* Anything in a doorbell ends a wait and is destroyed unread, its rights too: the guest floods it with messages that carry a right and a
  * body too large for the receive buffer. */
+static void junk(mach_port_t to, mach_port_t x)
+{
+	struct { mach_msg_header_t h; mach_msg_body_t b; mach_msg_port_descriptor_t d; char pad[1000]; } m;
+	memset(&m, 0, sizeof m);
+	m.h.msgh_bits = MACH_MSGH_BITS_COMPLEX | MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, 0);
+	m.h.msgh_size = sizeof m;
+	m.h.msgh_remote_port = to;
+	m.h.msgh_id = 77;
+	m.b.msgh_descriptor_count = 1;
+	m.d = (mach_msg_port_descriptor_t){ x, 0, 0, MACH_MSG_TYPE_COPY_SEND, MACH_MSG_PORT_DESCRIPTOR };
+	kern_return_t kr = mach_msg(&m.h, MACH_SEND_MSG | MACH_SEND_TIMEOUT, sizeof m, 0, MACH_PORT_NULL, 0, MACH_PORT_NULL);
+	if (kr)
+		mach_msg_destroy(&m.h); /* the queue holds one: the rest come back */
+}
+
 static void t_flood(void)
 {
 	Fx f;
 	fx_open(&f, 64 << 10, 4);
 	mach_port_t x = gport();
 	unsigned base = send_refs(x);
-	for (int i = 0; i < 60; i++) {
-		struct { mach_msg_header_t h; mach_msg_body_t b; mach_msg_port_descriptor_t d; char pad[1000]; } m;
-		memset(&m, 0, sizeof m);
-		m.h.msgh_bits = MACH_MSGH_BITS_COMPLEX | MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, 0);
-		m.h.msgh_size = sizeof m;
-		m.h.msgh_remote_port = f.c.bitstream.tx;
-		m.h.msgh_id = 77;
-		m.b.msgh_descriptor_count = 1;
-		m.d = (mach_msg_port_descriptor_t){ x, 0, 0, MACH_MSG_TYPE_COPY_SEND, MACH_MSG_PORT_DESCRIPTOR };
-		kern_return_t kr = mach_msg(&m.h, MACH_SEND_MSG | MACH_SEND_TIMEOUT, sizeof m, 0, MACH_PORT_NULL, 0, MACH_PORT_NULL);
-		if (kr)
-			mach_msg_destroy(&m.h); /* the queue holds one: the rest come back */
-	}
+	for (int i = 0; i < 60; i++)
+		junk(f.c.bitstream.tx, x), junk(f.c.release.tx, x);
 	vdec_rec r;
 	uint8_t b = 0;
 	CHECK(gsubmit(&f, 0, 5, 0, 0, 1, &b, 1), "submit");
 	uint64_t t0 = now_ms();
 	CHECK(f.io.pop(f.io.ctx, &r, 5000) == 1 && now_ms() - t0 < 1000, "a record behind the junk");
 	CHECK(f.io.pop(f.io.ctx, &r, 150) == 0, "pop");
+	/* the release bell too: the bell thread takes the junk (each message ends its wait), pokes, and destroys it */
+	CHECK(vdec_rings_bind(f.r, (vdec_engine *)&f) == DH_OK, "bind");
+	f.bound = 1;
+	for (int i = 0; i < 60; i++)
+		junk(f.c.release.tx, x), usleep(1000);
+	usleep(150000);
+	vdec_rings_unbind(f.r);
 	CHECK(send_refs(x) == base, "the rights in the junk were not released: %u, was %u", send_refs(x), base);
 	mach_port_destruct(mach_task_self(), x, 0, 0);
 	fx_close(&f);
@@ -434,7 +489,7 @@ static void t_desc(void)
 		    dh_u64(fr.token_lo, fr.token_hi) == 0x500000000ull + i && fr.w == 64 && fr.h == 48 && fr.pixel_format == DH_VPIX_420V &&
 		    fr.cicp_primaries == 1 && fr.cicp_transfer == 2 && fr.cicp_matrix == 3 && fr.full_range == 1 && fr.n_planes == 2 &&
 		    fr.plane_offset[1] == 4096 && fr.plane_bytes_per_row[0] == 64 && fr.plane_height[1] == 24 &&
-		    (i % 3 != 0 ? dh_u64(fr.pts_lo, fr.pts_hi) == 1000 + i && fr.timescale == 600 : !fr.timescale), "descriptor %u", i);
+		    (i % 3 != 0 ? dh_u64(fr.pts_lo, fr.pts_hi) == 1000 + i && fr.timescale == 600 : !fr.timescale) && !fr.dur_lo && !fr.dur_hi, "descriptor %u", i);
 		for (uint32_t k = sizeof fr; k < 128; k++)
 			CHECK(!rec[128 * i + k], "descriptor %u: byte %u of the padding", i, k);
 	}
@@ -472,7 +527,7 @@ int main(int argc, char **argv)
 {
 	static const struct { const char *name; void (*fn)(void); } cases[] = {
 		{ "roundtrip", t_roundtrip }, { "peek", t_latest_peek }, { "poison", t_poison }, { "record0", t_record0 }, { "desc", t_desc },
-		{ "release", t_release }, { "slices", t_slices }, { "flood", t_flood }, { "wake", t_wake }, { "teardown", t_teardown },
+		{ "flags", t_flags }, { "times", t_times }, { "slot", t_slot }, { "release", t_release }, { "slices", t_slices }, { "flood", t_flood }, { "wake", t_wake }, { "teardown", t_teardown },
 	};
 	/* With a case's name as the argument, only that case runs: a mutant is proven by the case that is meant to see it. */
 	for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++)

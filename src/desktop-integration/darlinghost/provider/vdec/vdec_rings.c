@@ -33,7 +33,7 @@ DH_STATIC_ASSERT(VDEC_FRAME_FRAME == DH_VFRAME_FRAME && VDEC_FRAME_DROPPED == DH
 DH_STATIC_ASSERT(VDEC_E_INVAL == DH_E_INVAL && VDEC_E_PROVIDER == DH_E_PROVIDER && VDEC_E_UNSUPPORTED == DH_E_UNSUPPORTED, vdec_status);
 
 enum { BAD_BS = 1, BAD_DESC = 2, BAD_REL = 4 };
-#define REC_KNOWN (DH_VREC_KEYFRAME | DH_VREC_DISCONTINUITY | DH_VREC_END | DH_VREC_BARRIER | DH_VREC_FORMAT)
+static atomic_int g_bell_threads;
 
 struct vdec_rings {
 	vdec_rings_cfg cfg;
@@ -148,9 +148,10 @@ static int take_record(vdec_rings *r, vdec_rec *rec)
 	memset(&h, 0, sizeof h);
 	h.len = len;
 	memcpy(&h.flags, extra, EXTRA);
-	if ((h.flags & ~REC_KNOWN) || ((h.flags & DH_VREC_FORMAT) && (h.flags != DH_VREC_FORMAT)) || len > r->buf_bytes ||
-	    dh_ring_read(&r->bs, r->buf, r->buf_bytes)) {
-		poison(r, BAD_BS); /* a record cannot be skipped */
+	/* The flags are the engine's to judge: a flag it does not know, or FORMAT with another, drops this record and the stream goes on. Only
+	 * framing that cannot be trusted (a length, an index) ends it, because then there is no next record to find. */
+	if (len > r->buf_bytes || dh_ring_read(&r->bs, r->buf, r->buf_bytes)) {
+		poison(r, BAD_BS);
 		return -1;
 	}
 	dh_bell_ring(r->cfg.space_tx); /* after EVERY release */
@@ -304,14 +305,23 @@ static void *bell_main(void *p)
 			break;
 		vdec_engine_poke(r->engine); /* also after a timeout: a slice is the backstop for a release whose bell was lost to a full queue */
 	}
+	atomic_fetch_sub(&g_bell_threads, 1);
 	return NULL;
+}
+
+int vdec_rings_live_threads(void)
+{
+	return atomic_load(&g_bell_threads);
 }
 
 int32_t vdec_rings_bind(vdec_rings *r, vdec_engine *e)
 {
 	r->engine = e;
-	if (pthread_create(&r->bell, NULL, bell_main, r))
+	atomic_fetch_add(&g_bell_threads, 1);
+	if (pthread_create(&r->bell, NULL, bell_main, r)) {
+		atomic_fetch_sub(&g_bell_threads, 1);
 		return DH_E_PROVIDER;
+	}
 	r->bell_up = 1;
 	return DH_OK;
 }

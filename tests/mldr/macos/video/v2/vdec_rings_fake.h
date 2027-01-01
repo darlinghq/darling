@@ -36,6 +36,11 @@ void vdec_rings_unbind(vdec_rings *r)
 	(void)r;
 }
 
+int vdec_rings_live_threads(void)
+{
+	return 0;
+}
+
 int32_t vdec_rings_create(const vdec_rings_cfg *cfg, vdec_rings **out)
 {
 	vdec_rings *r = calloc(1, sizeof *r);
