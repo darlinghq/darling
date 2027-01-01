@@ -41,7 +41,9 @@ private struct MagnifierView: View {
 
     @MainActor private func showCamera() async {
         if camera == nil {
-            guard let device = AVCaptureDevice.defaultDevice(withMediaType: .video) else {
+            let device = await defaultCamera()
+            guard !Task.isCancelled else { return }
+            guard let device else {
                 message = "No camera is available."
                 return
             }
@@ -54,8 +56,18 @@ private struct MagnifierView: View {
             camera = Camera(device: device)
             message = camera == nil ? "The camera cannot be used." : "Waiting for the camera picture."
         }
-        camera?.start()
+        guard let camera else { return }
+        let running = await camera.start()
+        // A cancelled task means that the view has gone and stopped the camera.
+        if !running, !Task.isCancelled {
+            message = "The camera could not be started."
+        }
     }
+}
+
+/// The first look for a camera can wait seconds for PipeWire, so it is made off the main thread.
+private func defaultCamera() async -> sending AVCaptureDevice? {
+    AVCaptureDevice.defaultDevice(withMediaType: .video)
 }
 
 /// A session with its preview. It is connected on the main thread; starting it can block for seconds, so it starts and
@@ -72,9 +84,15 @@ private struct Camera {
         preview = AVCaptureVideoPreviewLayer(session: session)
     }
 
-    func start() {
+    /// Whether the session says that it runs once the start has returned.
+    @MainActor func start() async -> Bool {
         nonisolated(unsafe) let session = session
-        queue.async { session.startRunning() }
+        return await withCheckedContinuation { done in
+            queue.async {
+                session.startRunning()
+                done.resume(returning: session.isRunning)
+            }
+        }
     }
 
     func stop() {

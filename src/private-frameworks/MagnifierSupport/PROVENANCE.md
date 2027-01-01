@@ -22,8 +22,10 @@ The names that the application's main executable imports:
 
 A camera that is removed while it runs leaves its last picture in the window: AVFoundation keeps the list of cameras it first read and sends no disconnect notice for a camera.
 
-Closing the window while the camera is still starting can wait for that start, up to about 30 seconds if the desktop's camera service does not answer.
+Closing the window while the camera is still starting can wait for that start, for several seconds if the desktop's camera service does not answer.
+
+A camera that is busy or does not answer is not noticed: AVFoundation reports the session as running all the same, so the window goes on waiting.
 
 ## Not verified
 
-The window and the camera picture have not been run.
+The camera picture and the zoom have not been run.
