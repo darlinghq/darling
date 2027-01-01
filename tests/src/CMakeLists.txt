@@ -111,6 +111,10 @@ if (DARLING_PPC)
 		set_tests_properties(classic_floppy1_${flags}_run PROPERTIES TIMEOUT 400 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE
 			ENVIRONMENT "SIZE_FLAGS=${flags}")
 	endforeach()
+	# the Standard File eject button over an attached floppy image: alone, since it counts the drives
+	add_test(NAME classic_sfeject1_run COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh
+		sh ${CMAKE_SOURCE_DIR}/tests/m68k-classic/run-fixture.sh sfeject1 ${CMAKE_CURRENT_BINARY_DIR}/m68k/sfeject1)
+	set_tests_properties(classic_sfeject1_run PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
 	add_test(NAME classic_scrap2_run COMMAND sh ${CMAKE_SOURCE_DIR}/tests/m68k-classic/scrap2/run.sh
 		${CMAKE_CURRENT_BINARY_DIR}/m68k/scrap2)
 	set_tests_properties(classic_scrap2_run PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
@@ -225,6 +229,7 @@ darling_guest_test(cb_services_osservices ARCHS i386 LIBRARIES Carbon CoreServic
 darling_guest_test(cb_services_carbon ARCHS i386 LIBRARIES Carbon)
 darling_guest_test(cb_services_nsl_dialog DISPLAY ARCHS i386 LIBRARIES Carbon)
 darling_guest_test(carbon_url_access ARCHS i386 LIBRARIES Carbon)
+darling_guest_test(carbon_navigation_set_location DISPLAY ARCHS i386 LIBRARIES Carbon objc)
 darling_guest_test(cb_services_content LIBRARIES ApplicationServices)
 darling_guest_test(cb_services_web LIBRARIES CoreServices CFNetwork WebServicesCore)
 darling_guest_test(cb_services_symbols LIBRARIES CoreServices)
@@ -411,11 +416,23 @@ darling_guest_test(qd_copybits_colors ARCHS i386 LIBRARIES Carbon)
 darling_guest_test(qd_monaco_advance ARCHS i386 LIBRARIES Carbon)
 # QuickDraw: null and return have no width and are not drawn
 darling_guest_test(qd_text_control_codes ARCHS i386 LIBRARIES ApplicationServices)
+# QuickDraw: dimmed text in the grayishTextOr mode
+darling_guest_test(qd_text_grayish ARCHS i386 ppc LIBRARIES ApplicationServices)
+foreach (arch IN ITEMS i386 ppc)
+	if (TARGET qd_text_grayish_${arch})
+		target_compile_options(qd_text_grayish_${arch} PRIVATE -fpascal-strings)
+	endif()
+endforeach()
 # QuickDraw: the colors of an indexed screen follow the palette of the front window, else the application's default one
 darling_guest_test(qd_window_palette DISPLAY ARCHS i386 LIBRARIES Carbon)
 if (TARGET qd_window_palette_i386)
 	# the 8-bit screen is offered to programs linked against an SDK before 10.6
 	target_link_options(qd_window_palette_i386 PRIVATE -Wl,-sdk_version,10.5)
+endif()
+darling_guest_test(qd_palette_update_events DISPLAY ARCHS i386 LIBRARIES Carbon)
+if (TARGET qd_palette_update_events_i386)
+	# the 8-bit screen is offered to programs linked against an SDK before 10.6
+	target_link_options(qd_palette_update_events_i386 PRIVATE -Wl,-sdk_version,10.5)
 endif()
 
 # QuickDraw: the pixel values in the port record are the ones drawn with
@@ -509,6 +526,8 @@ endif()
 
 # HIToolbox: a window that comes in front on the classic screen has its own background
 darling_guest_test(classic_screen_dialog DISPLAY ARCHS i386 LIBRARIES Carbon)
+# HIToolbox: the clip region of the window's port limits what the controls and TextEdit draw
+darling_guest_test(hitoolbox_control_port_clip DISPLAY ARCHS i386 LIBRARIES Carbon)
 # HIToolbox: the lines of DrawGrowIcon are where the scroll bars have their border
 darling_guest_test(classic_screen_grow_icon_lines DISPLAY ARCHS i386 LIBRARIES Carbon)
 if (TARGET classic_screen_grow_icon_lines_i386)
@@ -524,6 +543,18 @@ endif()
 darling_guest_test(carbon_menu_item_icons DISPLAY ARCHS i386 LIBRARIES Carbon)
 if (TARGET carbon_menu_item_icons_i386)
 	target_link_options(carbon_menu_item_icons_i386 PRIVATE -Wl,-sdk_version,10.5)
+endif()
+# HIToolbox: the style of menu items
+darling_guest_test(carbon_menu_item_styles DISPLAY ARCHS i386 LIBRARIES Carbon)
+if (TARGET carbon_menu_item_styles_i386)
+	target_link_options(carbon_menu_item_styles_i386 PRIVATE -Wl,-sdk_version,10.5)
+	target_compile_options(carbon_menu_item_styles_i386 PRIVATE -fpascal-strings)
+endif()
+# HIToolbox: color icons, icon suites, IconRefs and images of menu items
+darling_guest_test(carbon_menu_item_color_icons DISPLAY ARCHS i386 LIBRARIES Carbon)
+if (TARGET carbon_menu_item_color_icons_i386)
+	target_link_options(carbon_menu_item_color_icons_i386 PRIVATE -Wl,-sdk_version,10.5)
+	target_compile_options(carbon_menu_item_color_icons_i386 PRIVATE -fpascal-strings)
 endif()
 # HIToolbox: a menu that a definition procedure of the application draws hides what is under it
 darling_guest_test(classic_screen_menu_definition_pixels DISPLAY ARCHS i386 LIBRARIES Carbon)
@@ -697,6 +728,13 @@ if ("x86_64" IN_LIST DARLING_ARCHS)
 	set_tests_properties(iigs_files_x86_64 PROPERTIES TIMEOUT 240)
 endif()
 
+# A ProDOS image and the copy of its files that ditto makes
+if (TARGET bash)
+	add_test(NAME iigs_disk_copy COMMAND python3 -I "${CMAKE_SOURCE_DIR}/tests/iigs/check_disk_copy.py" ${DARLING_TEST_RUNNER}
+		$<TARGET_FILE:bash>)
+	set_tests_properties(iigs_disk_copy PROPERTIES TIMEOUT 240)
+endif()
+
 # The tool sets of the Apple IIgs on Darling's own frameworks. The same tests run on the host, see src/frameworks/Carbon/IIgs.
 include("${CMAKE_SOURCE_DIR}/src/frameworks/Carbon/IIgs/guest.cmake")
 if (TARGET iigs_guest)
@@ -713,17 +751,37 @@ if (TARGET iigs_guest)
 		${DARLING_TEST_RUNNER} $<TARGET_FILE:iigs_host_audio_i386>)
 	set_tests_properties(iigs_host_audio_recording_i386 PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
 	# The managers, on the classic screen in both modes of the Super Hi-Res screen; needs a display
-	foreach (test IN ITEMS windows lineedit controls menus)
+	foreach (test IN ITEMS windows lineedit controls menus dialogs alert_window scrap standard_file)
 		set(target iigs_${test}_i386)
 		add_darling_executable(${target} ARCHS i386 SOURCES "${CMAKE_SOURCE_DIR}/tests/iigs/check_${test}.c" $<TARGET_OBJECTS:iigs_guest>)
 		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/frameworks/Carbon/IIgs")
-		target_link_libraries(${target} cxx CoreServices Carbon CoreMIDI)
+		target_link_libraries(${target} cxx CoreServices Carbon CoreMIDI objc)
 		target_link_options(${target} PRIVATE -Wl,-sdk_version,10.5)
 		foreach (width IN ITEMS 320 640)
 			add_test(NAME iigs_${test}_${width}_i386 COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}> ${width})
 			set_tests_properties(iigs_${test}_${width}_i386 PROPERTIES TIMEOUT 240)
 		endforeach()
 	endforeach()
+	# How programs end in the launcher, and which ends bring an alert; needs a display
+	add_test(NAME iigs_launcher_i386 COMMAND python3 -I "${CMAKE_SOURCE_DIR}/tests/iigs/check_launcher.py"
+		${DARLING_TEST_RUNNER} $<TARGET_FILE:LaunchIIgsApp>)
+	set_tests_properties(iigs_launcher_i386 PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
+	if (TARGET bash)
+		add_test(NAME iigs_documents_i386 COMMAND python3 -I "${CMAKE_SOURCE_DIR}/tests/iigs/check_documents.py"
+			$<TARGET_FILE:LaunchIIgsApp> ${DARLING_TEST_RUNNER} $<TARGET_FILE:bash>)
+		set_tests_properties(iigs_documents_i386 PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+	endif()
+	# open and the applications of the Apple IIgs; needs a display
+	add_test(NAME iigs_open COMMAND python3 -I "${CMAKE_SOURCE_DIR}/tests/iigs/check_open.py" ${DARLING_TEST_RUNNER} $<TARGET_FILE:open>)
+	set_tests_properties(iigs_open PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
+	# Starting them by their path; needs a display
+	foreach (arch IN ITEMS i386 x86_64)
+		add_darling_executable(iigs_exec_guest_${arch} ARCHS ${arch} SOURCES "${CMAKE_SOURCE_DIR}/tests/iigs/exec_guest.c")
+		target_link_libraries(iigs_exec_guest_${arch} CoreServices CoreFoundation)
+		add_test(NAME iigs_exec_${arch} COMMAND python3 -I "${CMAKE_SOURCE_DIR}/tests/iigs/check_exec.py" $<TARGET_FILE:iigs_exec_guest_${arch}>
+			"${CMAKE_SOURCE_DIR}/tests/iigs/file_types.tsv" ${DARLING_TEST_RUNNER})
+		set_tests_properties(iigs_exec_${arch} PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
+	endforeach ()
 endif()
 
 # libsystem_kernel: <file>/..namedfork/rsrc, also of files on a mounted MFS image
@@ -1185,6 +1243,7 @@ foreach (entry IN ITEMS
 		"appkit_colorlist_insert_color|cocotron/tests/appkit-colorlist-insert-color.m|AppKit|"
 		"appkit_control_events|cocotron/tests/appkit-control-events.m|AppKit|DISPLAY"
 		"appkit_dash_from_context|cocotron/tests/appkit-dash-from-context.m|AppKit,QuartzCore,CoreGraphics|DISPLAY"
+		"appkit_glass_backing|cocotron/tests/appkit-glass-backing.m|AppKit|DISPLAY"
 		"appkit_glass_content_layout|cocotron/tests/appkit-glass-content-layout.m|AppKit|DISPLAY"
 		"appkit_glyph_arrays|cocotron/tests/appkit-glyph-arrays.m|AppKit|DISPLAY"
 		"appkit_graphics_state_without_context|cocotron/tests/appkit-graphics-state-without-context.m|AppKit|"
@@ -1791,6 +1850,7 @@ darling_guest_test(vm_remap_protection LIBRARIES CoreFoundation)
 
 # CoreFoundation
 darling_guest_test(cfnumber_small_types ARC LIBRARIES CoreFoundation)
+darling_guest_test(cfnumber_boolean LIBRARIES CoreFoundation)
 
 # The audio output unit has its device buffer frame size range
 darling_guest_test(auhal_buffer_frame_size_range LIBRARIES AudioToolbox AudioUnit CoreAudio CoreFoundation)
@@ -2161,6 +2221,14 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET CloudKit_x86_64 AND TARGET swiftCloudKit AN
 	set_tests_properties(cloudkitcode_swift_x86_64 PROPERTIES TIMEOUT 120)
 endif()
 
+# The functions of GeoServicesCore
+if (TARGET GeoServicesCore AND DARLING_ARCHS_64BIT)
+	darling_guest_test(geoservicescore ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(geoservicescore_${arch} GeoServicesCore)
+	endforeach()
+endif()
+
 # The Swift API of DeviceRegulatoryInfo
 if (TARGET swiftDeviceRegulatoryInfo AND "x86_64" IN_LIST DARLING_ARCHS)
 	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
@@ -2458,8 +2526,14 @@ endif()
 # No data section of a system image lies inside one word (conservative garbage collectors)
 darling_guest_test(image_data_sections_words ARCHS i386)
 
+# AGL: window, view, buffer and full-screen drawables
+darling_guest_test(agl_drawables DISPLAY LIBRARIES Carbon AGL OpenGL CoreGraphics)
+
 # AGL: textures from the windows of other contexts
 darling_guest_test(agl_surface_texture DISPLAY LIBRARIES Carbon AGL OpenGL)
+
+# AGL: the drawable of a window that is hidden
+darling_guest_test(agl_hidden_window_surface DISPLAY LIBRARIES Carbon AGL OpenGL)
 
 # AGL: renderer information is CGL's
 darling_guest_test(agl_renderer_info DISPLAY LIBRARIES Carbon AGL OpenGL)
@@ -2593,7 +2667,7 @@ foreach (name IN ITEMS
 	uikit_presentation_window_resize uikit_private_classes uikit_private_constants uikit_private_functions
 	uikit_private_geometry uikit_private_methods uikit_private_symbols uikit_remainder_dynamics uikit_remainder_members uikit_scene_configuration uikit_screens
 	uikit_scrolling_collectionview uikit_scrolling_indicators uikit_scrolling_scrollview uikit_scrolling_tableview uikit_split_separators uikit_subview_insets uikit_system_color_values uikit_system_black_color
-	uikit_table_cell_style uikit_double_pass_frames uikit_button_same_values uikit_cell_same_values uikit_dynamic_color_class uikit_bar_custom_views uikit_cells_laid_out_alone uikit_text_input_traits_object uikit_mac_idiom uikit_layout_transform uikit_layout_requests uikit_system_spacing uikit_baselines uikit_toolbar_safe_area
+	uikit_table_cell_style uikit_double_pass_frames uikit_first_responder_window uikit_button_same_values uikit_cell_same_values uikit_dynamic_color_class uikit_bar_custom_views uikit_cells_laid_out_alone uikit_text_input_traits_object uikit_mac_idiom uikit_layout_transform uikit_layout_requests uikit_system_spacing uikit_baselines uikit_toolbar_safe_area
 	uikit_invalidate_size uikit_search_bar_metrics uikit_tab_sidebar uikit_text_view_font uikit_table_estimated_heights uikit_popover_balloon uikit_presentation_context uikit_presentation_context_area uikit_blur_backgrounds uikit_table_index_headings uikit_view_initializer_chains uikit_sheet_size uikit_table_grouped_sections uikit_text_field_background_view uikit_search_bar_stacked
 	uikit_text_attachments uikit_text_drawing uikit_text_formatting_configuration uikit_text_input uikit_navigation_overrides uikit_tab_bar_controller_load
 	uikit_text_styles uikit_textkit2_navigation uikit_textleft_search uikit_textleft_services
@@ -5348,6 +5422,10 @@ set_tests_properties(xnu_mount_table_host PROPERTIES TIMEOUT 300)
 add_test(NAME coreautolayout_engine_host COMMAND /usr/bin/env bash
 	${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/coreautolayout-engine-host.sh)
 set_tests_properties(coreautolayout_engine_host PROPERTIES TIMEOUT 1200 SKIP_RETURN_CODE 77)
+# The same engine changing what it solved against one that solves everything again
+add_test(NAME coreautolayout_solve_compare COMMAND /usr/bin/env bash
+	${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/coreautolayout-solve-compare.sh)
+set_tests_properties(coreautolayout_solve_compare PROPERTIES TIMEOUT 1200 SKIP_RETURN_CODE 77)
 
 # Foundation: tests of the foundation submodule
 foreach (name IN ITEMS nsxpc-custom-transport nsstring-resolve-symlinks-cache filecoordinator-non-file-url
@@ -6038,6 +6116,20 @@ if (TARGET Mail AND DARLING_ARCHS_64BIT)
 	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
 		set(target mail_test_${arch})
 		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/mail.m)
+		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/private-frameworks/Mail/include"
+			"${CMAKE_SOURCE_DIR}/src/private-frameworks/MailCore/include"
+			"${CMAKE_SOURCE_DIR}/src/private-frameworks/EmailDaemon/include"
+			"${CMAKE_SOURCE_DIR}/src/private-frameworks/Email/include"
+			"${CMAKE_SOURCE_DIR}/src/private-frameworks/EmailFoundation/include"
+			"${CMAKE_SOURCE_DIR}/src/private-frameworks/AppleAccount/include")
+		target_compile_options(${target} PRIVATE -fno-objc-arc)
+		target_link_libraries(${target} system objc Foundation AppKit MailCore EmailDaemon Email Mail)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target mail_mailbox_library_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/mail_mailbox_library.m)
 		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/private-frameworks/Mail/include"
 			"${CMAKE_SOURCE_DIR}/src/private-frameworks/MailCore/include"
 			"${CMAKE_SOURCE_DIR}/src/private-frameworks/EmailDaemon/include"
@@ -6927,6 +7019,8 @@ endif()
 # OpenGL: single-buffered contexts on windows
 darling_guest_test(opengl_single_buffer DISPLAY LIBRARIES Carbon AGL OpenGL)
 darling_guest_test(opengl_single_buffer_view DISPLAY LIBRARIES AppKit OpenGL CoreFoundation)
+# GL_ATI_texture_env_combine3, from the host driver or from the framework (texture_combine3.c)
+darling_guest_test(opengl_texture_env_combine3 LIBRARIES OpenGL)
 # A context that cannot be made current leaves the current one working
 darling_guest_test(opengl_context_switch_refused LIBRARIES OpenGL)
 darling_guest_test(opengl_context_handover DISPLAY LIBRARIES Carbon AGL OpenGL)
@@ -8732,6 +8826,8 @@ darling_guest_test(avfaudio_unit_nodes LIBRARIES Foundation AVFAudio CoreAudio)
 
 # LaunchServices: the single-file applications of the classic system and their documents
 darling_guest_test(launchservices_classic_documents ARC ARCHS x86_64 LIBRARIES CoreServices)
+# and those of the Apple IIgs
+darling_guest_test(launchservices_iigs_applications ARC ARCHS x86_64 LIBRARIES CoreServices)
 
 # the CPU counts in the commpage are those of the sysctls
 darling_guest_test(commpage_cpu_count ARCHS x86_64 i386 arm64)

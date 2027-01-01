@@ -311,7 +311,11 @@ static void scan_line(void)
 	CHECK(load(0xe0c023) == 0xa2);
 	store(0xe0c032, 0xdf);
 	CHECK(load(0xe0c023) == 0x02);
-	hardware.scan_enabled = false;
+	store(0xe0c023, 0);
+	CHECK(!hardware.scan_enabled && load(0xe0c023) == 0);
+	store(0xe0c023, 2);
+	CHECK(hardware.scan_enabled && load(0xe0c023) == 2);
+	store(0xe0c023, 0);
 	hardware.scan_line = true;
 	CHECK(load(0xe0c023) == 0x20);
 	hardware.scan_line = false;

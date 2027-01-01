@@ -8,7 +8,7 @@ Every exported name comes from the list of names that the Notes app imports from
 |---|---|
 | `IC*Cast`, `ICKeyPathFromSelector`, main-thread helpers | inferred from the name; the casts accept either argument order. `ICClassAndProtocolCast` checks only the class: whether the protocols are variadic arguments is not known |
 | `TSD*`, `TSUClamp` | inferred from the name. GUESS: argument order as in the name, `CGFloat` values, y grows downwards, "normalized" means relative to the rect |
-| `ICKeyPathFromSelectors` | GUESS: variadic `NULL`-terminated `SEL` arguments joined with `"."`, returning `@""` when the first selector is `NULL` |
+| `ICKeyPathFromSelectors` | GUESS: variadic `NULL`-terminated `SEL` arguments joined with `"."`, returning `@""` when the first selector is `NULL`. Basis: the app imports the name, which is the plural of `ICKeyPathFromSelector`. In no-cache guest runs of stock `Notes.app` (2026-12-29), the run with a version that returned `NULL` (27ng) ended in an exception from Foundation's key-path code, and with this body the next run (27nh) went on. The signature (variadic, `NULL`-terminated) was not measured |
 | Switches (`ICInternalSettings*`, `ICDebugModeEnabled`, `ICUseCoreDataCoreSpotlightIntegration`) | `NO`, except as below |
 | `ICMutableBool`, `ICSelectorDelayer`, `ICNoCopyDictionary` | inferred from the name. GUESS: the selectors `boolValue`, `initWithTarget:selector:delay:`, `requestFire` |
 | Other classes | `NSObject` subclasses with only the methods below. GUESS: the superclass |
@@ -63,10 +63,10 @@ Added from the list of methods that Notes was seen to call in a guest run. The n
 | `primaryICloudAccountEnabled`, `didChooseToMigratePrimaryICloudAccount` (`ICAccountUtilities`) | GUESS: `NO` |
 | `primaryICloudACAccount` (`ICAccountUtilities`) | GUESS: `nil` |
 | `reindexIfNecessaryWithDelegate:` (`ICSearchIndexer`) | GUESS: do nothing |
-| `setValue:` (`ICMutableBool`) | GUESS: sets `boolValue` |
+| `value`, `setValue:` (`ICMutableBool`) | GUESS: read and set `boolValue`. `value` was observed as an unrecognized selector that ended a no-cache guest run of stock `Notes.app`; its `BOOL` return type is a GUESS from `setValue:` |
 | `ic_isEarlierThanDate:` (`NSDate`) | returns `YES` when `[self compare:other] == NSOrderedAscending` (`NO` for `nil`) |
 | `defaultDateHeadersType` (`ICDateHeadersUtilities`), `currentNoteListSortType`, `tagForSortType:` (`ICNoteListSortUtilities`) | GUESS: defaults to `0` (updated by `setDefaultDateHeadersType:`), `0`, and identity tag |
-| `modernViewContext`, `setModernViewContext:`, `legacyViewContext`, `setLegacyViewContext:`, `makeModernBackgroundContext`, `setMakeModernBackgroundContext:`, `makeLegacyBackgroundContext`, `setMakeLegacyBackgroundContext:`, `modernBackgroundContext`, `legacyBackgroundContext` (`ICPersistenceConfiguration`) | GUESS: retains view contexts, copies background-context factory blocks without invoking them, and returns `nil` for background contexts |
+| `modernViewContext`, `setModernViewContext:`, `setLegacyViewContext:`, `makeModernBackgroundContext`, `setMakeModernBackgroundContext:`, `makeLegacyBackgroundContext`, `setMakeLegacyBackgroundContext:`, `modernBackgroundContext`, `legacyBackgroundContext` (`ICPersistenceConfiguration`) | GUESS: retains view contexts, copies background-context factory blocks without invoking them, and returns `nil` for background contexts |
 | `shared` (`NSUndoManager`) | GUESS: shared `NSUndoManager` singleton |
 | `ic_stringByReplacingCharactersInSet:withString:` (`NSString`) | replaces each character in `set` with `replacement` (`@""` when `replacement` is `nil`; unchanged copy when `set` is `nil`). GUESS: per-character replacement rather than coalescing consecutive runs |
 | `ic_stringByRemovingAttachmentCharacters` (`NSString`) | removes `U+FFFC` (`NSAttachmentCharacter`) occurrences. GUESS: only `U+FFFC` is stripped |

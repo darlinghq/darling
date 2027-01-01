@@ -350,6 +350,31 @@ static Boolean reservedEntry(CTabHandle table, short i)
 	return i == 0 || i == (*table)->ctSize;
 }
 
+// A change of the screen's color table by ActivatePalette gives update events to the windows whose palettes ask for them
+// (NSetPalette: pmFgUpdates while the window is the frontmost one, pmBkUpdates while it is not). The windows are the Window
+// Manager's, which is above QuickDraw, so it registers what does that.
+static void (*gUpdateProc)(void);
+
+void _QDSetPaletteUpdateProc(void (*proc)(void))
+{
+	gUpdateProc = proc;
+}
+
+Boolean _QDPaletteWantsUpdate(WindowRef window, Boolean frontmost)
+{
+	pthread_mutex_lock(&gLock);
+	struct WindowPalette *w = entryOf(window, false);
+	Boolean own = w && w->palette;
+	short updates = own ? w->updates : 0;
+	pthread_mutex_unlock(&gLock);
+	if (!own) {
+		PaletteHandle p = defaultPalette();
+		updates = GetPaletteUpdates(p);
+	}
+	// pmNoUpdates is the bit the three other values share with it
+	return (updates & ((frontmost ? pmFgUpdates : pmBkUpdates) & ~pmNoUpdates)) != 0;
+}
+
 void ActivatePalette(WindowRef srcWindow)
 {
 	PaletteHandle p = shownPalette(srcWindow);
@@ -378,6 +403,8 @@ void ActivatePalette(WindowRef srcWindow)
 		CTabChanged(table);
 		QDDeviceTableChanged(gd);
 	}
+	if (changed && gUpdateProc)
+		gUpdateProc();
 }
 
 static void releaseAnimatedEntries(GDHandle gd)

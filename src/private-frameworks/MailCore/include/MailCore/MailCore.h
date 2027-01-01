@@ -379,8 +379,8 @@ MAILCORE_EXPORT @interface MCRemotePlaceholderFileWrapper : MCPlaceholderFileWra
 @end
 
 @interface MailCoreFramework (Framework)
-+ (void)setUserAgent:(NSString *)userAgent;
-+ (NSString *)userAgent;
++ (void)setUserAgent:(id)userAgent;
++ (id)userAgent;
 + (NSBundle *)bundle;
 @end
 

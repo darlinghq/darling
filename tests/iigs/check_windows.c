@@ -657,7 +657,7 @@ static void queue(void)
 static void starts(void)
 {
 	check_rows(0x06, 24);
-	check_rows(0x0e, 88);
+	check_rows(0x0e, 91);
 	CHECK(TOOL(0x0606) == 0 && TOOL(0x0406) == 0x0300 && TOOL(0x040e) == 0x0302);
 	TOOL(0x0106);
 	TOOL(0x0506);

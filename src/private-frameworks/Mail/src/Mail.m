@@ -363,6 +363,7 @@ static MFSpecialMailbox *specialMailbox(Class cls, SEL selector, NSString *name)
 		MFSpecialMailbox *mailbox = DarlingStubSharedObjectForSelector(cls, selector);
 		objc_setAssociatedObject(mailbox, @selector(displayName), name, OBJC_ASSOCIATION_RETAIN);
 		objc_setAssociatedObject(mailbox, @selector(persistentUIIdentifier), NSStringFromSelector(selector), OBJC_ASSOCIATION_RETAIN);
+		objc_setAssociatedObject(mailbox, @selector(isSpecialMailbox), @YES, OBJC_ASSOCIATION_RETAIN);
 		return mailbox;
 	}
 }
@@ -381,7 +382,7 @@ static MFSpecialMailbox *specialMailbox(Class cls, SEL selector, NSString *name)
 - (NSString *)displayName { return objc_getAssociatedObject(self, @selector(displayName)); }
 - (NSString *)displayNameUsingAccountNameIfSpecial:(BOOL)useAccountName allowOrphanedAlertString:(BOOL)allowAlert { return self.displayName; }
 - (NSString *)persistentUIIdentifier { return objc_getAssociatedObject(self, @selector(persistentUIIdentifier)); }
-- (BOOL)isSpecialMailbox { return self.persistentUIIdentifier != nil; }
+- (BOOL)isSpecialMailbox { return objc_getAssociatedObject(self, @selector(isSpecialMailbox)) != nil; }
 - (BOOL)isDraftsMailbox { return [self.persistentUIIdentifier isEqual:@"draftsMailbox"]; }
 - (BOOL)isOutbox { return [self.persistentUIIdentifier isEqual:@"outboxMailbox"]; }
 - (BOOL)isSentMailbox { return [self.persistentUIIdentifier isEqual:@"sentMessagesMailbox"]; }
@@ -402,9 +403,6 @@ static MFSpecialMailbox *specialMailbox(Class cls, SEL selector, NSString *name)
 	return 0;
 }
 - (NSInteger)type { return self.mailboxType; }
-- (NSArray *)children { return @[]; }
-- (NSMutableArray *)mutableCopyOfChildren { return [NSMutableArray new]; }
-- (NSMutableArray *)mutableCopyOfChildrenIncludingHiddenChildren:(BOOL)includeHidden hidingGmail:(BOOL)hidingGmail { (void)includeHidden; (void)hidingGmail; return [NSMutableArray new]; }
 - (NSUInteger)displayCount { return 0; }
 - (BOOL)hasMessages { return NO; }
 - (BOOL)isPlaceholder { return NO; }
@@ -413,23 +411,23 @@ static MFSpecialMailbox *specialMailbox(Class cls, SEL selector, NSString *name)
 - (NSString *)accountRelativePath { return @""; }
 - (NSURL *)URL { return nil; }
 - (id)userInfoObjectForKey:(id)key { (void)key; return nil; }
-- (void)enumerateVisibleChildrenHidingGmail:(BOOL)hidingGmail usingBlock:(void (^)(id child, NSUInteger idx, BOOL *stop))block { (void)hidingGmail; (void)block; }
 @end
 
 @implementation MailFramework (Framework)
-+ (void)setUserAgent:(NSString *)userAgent
+// Any object, kept and never copied: see PROVENANCE.md.
++ (void)setUserAgent:(id)userAgent
 {
 	Class cls = [MailFramework class];
 	@autoreleasepool {
 		@synchronized (cls) {
-			objc_setAssociatedObject(cls, @selector(userAgent), userAgent, OBJC_ASSOCIATION_COPY);
+			objc_setAssociatedObject(cls, @selector(userAgent), userAgent, OBJC_ASSOCIATION_RETAIN);
 		}
 	}
 }
-+ (NSString *)userAgent
++ (id)userAgent
 {
 	Class cls = [MailFramework class];
-	NSString *agent = nil;
+	id agent = nil;
 	@autoreleasepool {
 		@synchronized (cls) {
 			agent = [objc_getAssociatedObject(cls, @selector(userAgent)) retain];
