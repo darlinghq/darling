@@ -249,7 +249,10 @@ void* const kC3DIOSceneSourceRemoveColorArrays = (void*)0;
 void* const kC3DIOSceneSourceRemoveConstantAnimations = (void*)0;
 void* const kC3DIOSceneSourceSkipImagePathResolution = (void*)0;
 void* const kC3DIOSceneSourceSplitMeshesForGLES = (void*)0;
-void* const kC3DIOSceneSourceTriggerOptionsForRealtimeViewer = (void*)0;
+// Measured on macOS 26.7.3: a CFString whose text differs from ours (cristim/darling Actions run 53081791575).
+// Ours is the symbol's own name: by its name it is a dictionary key, so it must not be NULL. A scene file or option
+// dictionary exchanged with Apple's code would not match, which is not expected here.
+void* const kC3DIOSceneSourceTriggerOptionsForRealtimeViewer = (void*)CFSTR("kC3DIOSceneSourceTriggerOptionsForRealtimeViewer");
 void* const kC3DIOSceneSourceUseSafeMode = (void*)0;
 void* const kC3DImageInitFromPath = (void*)0;
 void* const kC3DImageLocation = (void*)0;
