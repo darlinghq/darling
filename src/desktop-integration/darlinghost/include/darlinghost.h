@@ -297,8 +297,8 @@ int32_t dh_disconnect(uint32_t conn);
      3. and only then, if that was DH_E_TIMEOUT (empty), waits again. Any other result means that no more doorbells will come. Reading the queue before taking the message can lose a wake-up. */
 int32_t dh_doorbell_port(uint32_t conn, uint32_t ch, uint32_t *port_name);
 
-/* window: GUI, Classic. The provider cannot show a window yet: on a connection that is not offscreen (see dh_connect) dh_window_create and
-   dh_screen_info return DH_E_UNSUPPORTED.
+/* window: GUI, Classic. A connection that is not offscreen (see dh_connect) shows its windows on the screen of the person at the Mac; a provider
+   that cannot, started offscreen or outside a login session, answers dh_window_create and dh_screen_info there with DH_E_UNSUPPORTED.
    dh_window_create: x, y must be 0. w, h: the size in PIXELS at scale_pct, 1..max_w and 1..max_h. max_w, max_h: the largest size the window
    will ever have, 1..DH_WINDOW_MAX_DIM, at every scale it can have; the shared memory is reserved for it. style: known DH_STYLE_* bits only.
    scale_pct: device pixels per point times 100, 50..400. pixel_order, alpha: one of DH_PIX_*, DH_ALPHA_*. Anything else is DH_E_INVAL. *win is never 0: that is the connection queue. */
