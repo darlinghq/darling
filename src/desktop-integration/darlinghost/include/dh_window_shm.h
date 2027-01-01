@@ -83,7 +83,9 @@ static inline uint32_t dhw_region_bytes(uint32_t max_w, uint32_t max_h) {
 // change the cache mode of this memory, and then a compare-exchange in the provider ends it). A side sets its word, a full fence, then looks at
 // the other word; it enters only if that is 0. So both cannot enter; both starting at once ends with the provider backing off and the guest
 // waiting until the provider's word is 0 (the provider never waits for the guest, and the guest keeps its word set while it waits, so it
-// gets in). The load of the other word is an acquire, so that the data written before the other side's release is seen. Under
+// gets in). EACH WORD HAS ONE HOLDER AT A TIME: one presenting thread of the guest at a time (the client holds a mutex for each window, and darlinghost.h
+// allows one presenting thread for each channel), and only the provider's draw path holds lock_p. A reader that is neither writes no word (dhw_readback).
+// The load of the other word is an acquire, so that the data written before the other side's release is seen. Under
 // ThreadSanitizer, which does not model fences, the set and the load are sequentially consistent accesses instead.
 #if defined(__SANITIZE_THREAD__) || __has_feature(thread_sanitizer)
 #define DHW_FENCE() ((void)0)
@@ -219,28 +221,55 @@ static inline int dhw_take(dhw_region *r, uint32_t max_w, uint32_t max_h, dhw_fr
 	return f.w < 1 || f.w > max_w || f.h < 1 || f.h > max_h || !dhw_scale_ok(f.scale_pct) ? DHW_BAD : DHW_TAKEN;
 }
 
-// Copies the frame out as BGRA rows of stride_px pixels under the lock. Too small a buffer is DH_E_TOO_BIG with w and h set;
-// a stride below the frame's width is DH_E_INVAL;
-// a window nobody has presented to yields 0x0. The lock is taken as the provider side (tries with back-off), so that it never holds the guest's word.
-static inline int32_t dhw_readback(dhw_region *r, uint32_t max_w, uint32_t max_h, uint32_t order, uint32_t alpha, void *out, uint32_t out_bytes,
-                                   uint32_t stride_px, uint32_t *w, uint32_t *h, uint32_t *count, const dhw_wait *wt) {
-	int32_t st = dhw_lock_wait(r, DHW_LOCK_PROVIDER, wt);
-	if (st != DH_OK) return st;
-	uint32_t fw = DHW_LOAD(&r->w), fh = DHW_LOAD(&r->h), fc = DHW_LOAD(&r->present_count);
-	if (fw == 0 && fh == 0) st = DH_OK;
-	else if (fw < 1 || fw > max_w || fh < 1 || fh > max_h) st = DH_E_FAULT;
-	else if (stride_px < fw) st = DH_E_INVAL;
-	else if ((((uint64_t)(fh - 1) * stride_px + fw) * 4) > out_bytes) st = DH_E_TOO_BIG;
-	else {
-		const uint8_t *px = (const uint8_t *)r + DHW_OFF_PIXELS;
-		uint8_t row[DHW_MAX_DIM * 4]; // the region is read only through dh_shared_out, into this private row
-		for (uint32_t j = 0; j < fh && st == DH_OK; j++) {
-			dh_shared_out(row, px + (size_t)j * dhw_stride(max_w), (size_t)fw * 4);
-			if (!dhw_row_to_bgra((uint8_t *)out + (size_t)j * stride_px * 4, row, fw, order, alpha)) st = DH_E_INVAL;
+// Copies the frame out as BGRA rows of stride_px pixels, WITHOUT writing any word of the region: a reader that is neither the guest nor the
+// provider (the program itself, an attached driver) must not own a lock word, because each word has ONE holder at a time. It is a sequence check:
+// load lock_g with acquire, it must be 0; note w, h and present_count; copy the rows; acquire fence; lock_g must still be 0 and present_count
+// unchanged; else look again after pause(), at most max_tries times, then DH_E_TIMEOUT. A result is only given from an attempt that passed the
+// check, so a present in the middle of a copy gives a retry, never a mixed frame.
+// Why it is enough, checked against dhw_publish line by line: the guest stores lock_g = 1, runs a seq_cst fence (dhw_lock_wait), and only
+// then stores the pixels (dhw_copy_rect), then w, h, scale, the box, then present_count + 1 (every successful present adds one), then releases
+// lock_g = 0. (1) A present that is running when the reader starts has stored lock_g = 1 before every pixel store; the reader's first load
+// is acquire, and a 0 from it means the present's release store has been seen, so all its stores are seen, or it has not begun. (2) If the
+// copy reads a pixel or a field that a present stored, that present's lock_g = 1 store precedes the store in the guest's order (the fence), and
+// the reader's acquire fence orders its pixel loads before the final load of lock_g, so the final load sees 1, or the 0 of that present's
+// release store; with that 0 the present_count store before it is seen too, and the count differs from the noted one. (3) A present that
+// begins after the noted count is taken is case (2) if it reaches the reader's loads, and invisible if not. So "lock_g 0 before and after, count
+// unchanged" means that no present stored anything that was read. The provider's word is not looked at: the provider only reads.
+// The pixel reads race with a guest that presents meanwhile, by design; a ThreadSanitizer build does not instrument this function.
+#if defined(__has_feature)
+#if __has_feature(thread_sanitizer)
+#define DHW_NO_TSAN __attribute__((no_sanitize("thread")))
+#endif
+#endif
+#ifndef DHW_NO_TSAN
+#define DHW_NO_TSAN
+#endif
+static inline int32_t DHW_NO_TSAN dhw_readback(const dhw_region *r, uint32_t max_w, uint32_t max_h, uint32_t order, uint32_t alpha, void *out,
+                                               uint32_t out_bytes, uint32_t stride_px, uint32_t *w, uint32_t *h, uint32_t *count, const dhw_wait *wt) {
+	for (uint32_t tries = 0;; tries++) {
+		if (__atomic_load_n(&r->lock_g, __ATOMIC_ACQUIRE) == 0) {
+			uint32_t fw = DHW_LOAD(&r->w), fh = DHW_LOAD(&r->h), fc = DHW_LOAD(&r->present_count);
+			int32_t st = DH_OK;
+			if (fw == 0 && fh == 0) st = DH_OK;
+			else if (fw < 1 || fw > max_w || fh < 1 || fh > max_h) st = DH_E_FAULT;
+			else if (stride_px < fw) st = DH_E_INVAL;
+			else if ((((uint64_t)(fh - 1) * stride_px + fw) * 4) > out_bytes) st = DH_E_TOO_BIG;
+			else {
+				const uint8_t *px = (const uint8_t *)r + DHW_OFF_PIXELS;
+				uint8_t row[DHW_MAX_DIM * 4]; // the region is read only through dh_shared_out, into this private row
+				for (uint32_t j = 0; j < fh && st == DH_OK; j++) {
+					dh_shared_out(row, px + (size_t)j * dhw_stride(max_w), (size_t)fw * 4);
+					if (!dhw_row_to_bgra((uint8_t *)out + (size_t)j * stride_px * 4, row, fw, order, alpha)) st = DH_E_INVAL;
+				}
+			}
+			__atomic_thread_fence(__ATOMIC_ACQUIRE);
+			if (__atomic_load_n(&r->lock_g, __ATOMIC_ACQUIRE) == 0 && DHW_LOAD(&r->present_count) == fc) {
+				if (st == DH_OK || st == DH_E_TOO_BIG || st == DH_E_INVAL) { *w = fw; *h = fh; *count = fc; }
+				return st;
+			}
 		}
+		if (tries + 1 >= wt->max_tries) return DH_E_TIMEOUT;
+		if (wt->pause) { int32_t st = wt->pause(tries, wt->ctx); if (st != DH_OK) return st; }
 	}
-	dhw_unlock(r, DHW_LOCK_PROVIDER);
-	if (st == DH_OK || st == DH_E_TOO_BIG || st == DH_E_INVAL) { *w = fw; *h = fh; *count = fc; }
-	return st;
 }
 #endif

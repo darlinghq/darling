@@ -89,7 +89,7 @@ for s in "${SECTIONS[@]}"; do
 	XSRC=()
 	case $s in
 	shm)
-		section shm shm_test 92
+		section shm shm_test 96
 		mut shm_test dh_window_shm.h "16 rects: those pixels" 'int full = n_rects == 0 ||' 'int full = 1 ||'
 		mut shm_test dh_window_shm.h "a new width alone" '|| cw != w || ch != h ||' '|| ch != h ||'
 		mut shm_test dh_window_shm.h "a new height alone" '|| cw != w || ch != h ||' '|| cw != w || ch == 12345u ||'
@@ -135,6 +135,8 @@ for s in "${SECTIONS[@]}"; do
 		mut shm_test dh_window_shm.h "readback honours stride_px" '(size_t)j * stride_px * 4,' '(size_t)j * fw * 4,'
 		mut shm_test dh_window_shm.h "readback: a stride below the width" 'else if (stride_px < fw) st = DH_E_INVAL;' ''
 		mut shm_test dh_window_shm.h "take before the first present" 'if (!(f.w | f.h | f.count)) { *out = f; return DHW_NONE; }' ''
+		mut shm_test dh_window_shm.h "readback: a present that landed in the copy is a retry" ' && DHW_LOAD(&r->present_count) == fc' ''
+		mut shm_test dh_window_shm.h "readback: a present that holds its word at the end of the copy is a retry" 'if (__atomic_load_n(&r->lock_g, __ATOMIC_ACQUIRE) == 0 && DHW_LOAD(&r->present_count) == fc) {' 'if (DHW_LOAD(&r->present_count) == fc) {'
 		mut shm_test dh_window_shm.h "a pause that reports a dead provider" 'if (st != DH_OK) { __atomic_store_n(own, 0u, __ATOMIC_RELEASE); return st; } }' '(void)st; }'
 		mut shm_test dh_window_shm.h "a descriptor changed while waiting" 'DHW_STORE(&r->w, w);' 'DHW_STORE(&r->w, d->w);'
 		mut shm_test dh_window_shm.h "a descriptor changed while waiting" 'DHW_STORE(&r->h, h);' 'DHW_STORE(&r->h, d->h);'

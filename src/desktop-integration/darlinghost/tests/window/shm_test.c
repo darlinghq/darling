@@ -21,13 +21,13 @@ enum { A_ = 0xFFFFFFFFu };
 
 static dhw_region *probe_region; // set: a copy that finds the lock free breaks the rule that a present holds it
 static int lock_free_in_copy;
-static uint32_t *poke_addr, poke_val; // written once, right after the first state load
+static uint32_t *poke_addr, poke_val; static int poke_skip; // written once, right after the first state load (after poke_skip more loads)
 static uint32_t reads[64]; static int counting;
 
 static uint32_t t_load(const uint32_t *p) {
 	uint32_t v = __atomic_load_n(p, __ATOMIC_RELAXED);
 	if (counting && probe_region) { ptrdiff_t o = (const uint8_t *)p - (const uint8_t *)probe_region; if (o >= 0 && o < 256) reads[o / 4]++; }
-	if (poke_addr) { __atomic_store_n(poke_addr, poke_val, __ATOMIC_RELAXED); poke_addr = 0; }
+	if (poke_addr && poke_skip-- <= 0) { __atomic_store_n(poke_addr, poke_val, __ATOMIC_RELAXED); poke_addr = 0; }
 	return v;
 }
 static uint8_t *cp_lo, *cp_hi; static int cp_oob;
@@ -367,16 +367,68 @@ static void test_litmus(void) {
 	CHECK("lock: two threads trying at the same moment, 2,000,000 rounds: the two never both get in", atomic_load(&sb_both) == 0);
 	munmap(sb_r, dhw_region_bytes(16, 16));
 }
+// readback writes no word and is a sequence check: a present that lands during the copy is a retry, never a mixed frame.
+static dhw_region *pr_r; static uint32_t pr_pauses;
+static int32_t pause_clear_g(uint32_t i, void *ctx) { (void)i; (void)ctx; pr_pauses++; __atomic_store_n(&pr_r->lock_g, 0u, __ATOMIC_RELEASE); return 0; }
+static int32_t pause_plain(uint32_t i, void *ctx) { (void)i; (void)ctx; pr_pauses++; return 0; }
+static void test_readback_seq(void) {
+	enum { MW = 16 };
+	dhw_region *r = mk(MW, MW); uint32_t *s = img(8, 8, 1); dh_present_desc d = D(8, 8, 8, 100); dhw_wait wt = { 6, pause_plain, 0 }, wc = { 6, pause_clear_g, 0 };
+	uint32_t w, h, c; uint8_t out[256];
+	dhw_publish(r, MW, MW, &d, s, 256, 0, 0, 0, &W); pr_r = r;
+	// the count changes right after it was read (a whole present landed in the copy): one retry, and the answer carries the new count
+	pr_pauses = 0; poke_skip = 2; poke_addr = &r->present_count; poke_val = r->present_count + 7;
+	int32_t st = dhw_readback(r, MW, MW, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, out, 256, 8, &w, &h, &c, &wt);
+	CHECK("readback: a present that landed in the copy is a retry, and the answer has its count", st == DH_OK && pr_pauses == 1 && c == 1 + 7);
+	// a guest takes its word right after the count was read: the end check sees it, one retry
+	pr_pauses = 0; poke_skip = 2; poke_addr = &r->lock_g; poke_val = 1;
+	st = dhw_readback(r, MW, MW, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, out, 256, 8, &w, &h, &c, &wc);
+	CHECK("readback: a present that holds its word at the end of the copy is a retry", st == DH_OK && pr_pauses == 1);
+	r->lock_p = 0xDEADBEEFu; r->lock_g = 0;
+	CHECK("readback looks at the guest's word only: the provider's word is not its business", dhw_readback(r, MW, MW, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, out, 256, 8, &w, &h, &c, &wt) == DH_OK && r->lock_p == 0xDEADBEEFu);
+	munmap(r, dhw_region_bytes(MW, MW));
+}
+// The acquire: after the lock is taken the provider reads the guest's data as the FIRST thing, with no other work in between. The guest writes
+// two words under its lock; the provider must never see one of them from before and one from after.
+#define AQR 3000000
+static dhw_region *aq_r; static _Atomic uint32_t aq_bad, aq_done;
+static void *aq_guest(void *a) {
+	(void)a; dhw_wait wt = { 100000000u, NULL, NULL };
+	for (uint32_t i = 1; i <= AQR; i++) {
+		dhw_lock_wait(aq_r, DHW_LOCK_GUEST, &wt);
+		__atomic_store_n(&aq_r->x0, i, __ATOMIC_RELAXED); __atomic_store_n(&aq_r->x1, i, __ATOMIC_RELAXED);
+		dhw_unlock(aq_r, DHW_LOCK_GUEST);
+	}
+	atomic_store(&aq_done, 1); return 0;
+}
+static void *aq_provider(void *a) {
+	(void)a;
+	while (!atomic_load(&aq_done)) {
+		if (!dhw_lock_try(aq_r, DHW_LOCK_PROVIDER)) continue;
+		uint32_t x = __atomic_load_n(&aq_r->x0, __ATOMIC_RELAXED), y = __atomic_load_n(&aq_r->x1, __ATOMIC_RELAXED);
+		dhw_unlock(aq_r, DHW_LOCK_PROVIDER);
+		if (x != y) atomic_store(&aq_bad, 1);
+	}
+	return 0;
+}
+static void test_acquire_data(void) {
+	aq_r = mk(16, 16); pthread_t a, b; atomic_store(&aq_bad, 0); atomic_store(&aq_done, 0);
+	pthread_create(&a, 0, aq_guest, 0); pthread_create(&b, 0, aq_provider, 0); pthread_join(a, 0); pthread_join(b, 0);
+	CHECK("lock: the data read first after the lock is never half from before and half from after", !atomic_load(&aq_bad));
+	munmap(aq_r, dhw_region_bytes(16, 16));
+}
+
 static void test_threads(void) {
-	sr = mk(SW, SW); pthread_t a, b; atomic_store(&done, 0);
-	pthread_create(&a, 0, presenter, 0); pthread_create(&b, 0, reader, 0); pthread_join(a, 0); pthread_join(b, 0);
+	sr = mk(SW, SW); pthread_t a, b, b2, b3; atomic_store(&done, 0);
+	pthread_create(&a, 0, presenter, 0); pthread_create(&b, 0, reader, 0); pthread_create(&b2, 0, reader, 0); pthread_create(&b3, 0, reader, 0);
+	pthread_join(a, 0); pthread_join(b, 0); pthread_join(b2, 0); pthread_join(b3, 0);
 	CHECK("two threads: every frame read back has one colour", !atomic_load(&bad_colour));
 	CHECK("two threads: the count never goes back, and all presents landed", !atomic_load(&count_back) && sr->present_count == ROUNDS && ((sr->lock_g | sr->lock_p) == 0));
 	munmap(sr, dhw_region_bytes(SW, SW));
 }
 
 int main(void) {
-	test_layout(); test_rects(); test_hostile_present(); test_late_change(); test_guard_page(); test_none_and_wait(); test_take(); test_lock(); test_exclusion(); test_litmus(); test_readback(); test_readback_stride(); test_threads();
+	test_layout(); test_rects(); test_hostile_present(); test_late_change(); test_guard_page(); test_none_and_wait(); test_take(); test_lock(); test_exclusion(); test_litmus(); test_acquire_data(); test_readback_seq(); test_readback(); test_readback_stride(); test_threads();
 	puts(fails ? "shm_test: FAILED" : "shm_test: ok");
 	return fails != 0;
 }
