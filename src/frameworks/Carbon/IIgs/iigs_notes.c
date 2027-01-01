@@ -49,10 +49,10 @@ static void set_tone(struct iigs_sound *sound, unsigned number)
 void iigs_notes_update(struct iigs_sound *sound)
 {
 	iigs_sequencer_interrupt(sound->audio);
-	/* An interrupt that comes while the ones before are not done is lost. GUESS: the routine has the registers of an interrupt handler
-	 * (IIGS Firmware Reference, appendix D). */
+	/* An interrupt that comes while the ones before are not done is lost. GUESS: the routine has registers of 16 bits, which the manuals do
+	 * not say. It is code of the program like any that a tool set calls, and one that a compiler makes does not set the widths itself. */
 	if (sound->routine && sound->audio->waiting < sizeof(sound->audio->routines) / sizeof(*sound->audio->routines) / 2)
-		iigs_audio_queue(sound->audio, (struct iigs_audio_routine){.address = sound->routine, .is_interrupt = true});
+		iigs_audio_queue(sound->audio, (struct iigs_audio_routine){.address = sound->routine});
 	for (unsigned i = 0; i < IIGS_NOTE_GENERATORS; ++i) {
 		struct iigs_note *note = &sound->notes[i];
 		if (!note->on)

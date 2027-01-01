@@ -264,6 +264,13 @@ MAILUI_EXPORT @interface MUICollectionView : NSView @end
 @end
 @interface MUIFlagIconFactory (Icon)
 + (NSImage *)iconForFlag:(NSInteger)flag;
+- (NSImage *)gray;
+- (NSImage *)purple;
+- (NSImage *)blue;
+- (NSImage *)green;
+- (NSImage *)yellow;
+- (NSImage *)orange;
+- (NSImage *)red;
 @end
 @interface MUIWKWebViewConfigurationManager (Compose)
 + (instancetype)sharedInstance;

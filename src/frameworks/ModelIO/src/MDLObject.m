@@ -20,6 +20,7 @@
 #import <ModelIO/MDLObject.h>
 #import <ModelIO/MDLObjectContainer.h>
 #import "MDLInternal.h"
+#import <objc/runtime.h>
 
 #ifdef __LP64__
 @implementation MDLObject {
@@ -40,12 +41,8 @@
 
 - (void)dealloc
 {
-    // The children do not keep their parent alive, so they must forget it
-    for (MDLObject *child in _children)
-    {
-        if (child->_parent == self)
-            child->_parent = nil;
-    }
+    // The runtime must forget the weak slot before its memory is freed
+    objc_storeWeak((id *)&_parent, nil);
     [_name release];
     [_children release];
     [super dealloc];
@@ -79,23 +76,23 @@
     for (MDLObject *old in _children)
     {
         if (old->_parent == self)
-            old->_parent = nil;
+            objc_storeWeak((id *)&old->_parent, nil);
     }
     [children retain];
     [_children release];
     _children = children;
     for (MDLObject *child in _children)
-        child->_parent = self;
+        objc_storeWeak((id *)&child->_parent, self);
 }
 
 - (MDLObject *)parent
 {
-    return _parent;
+    return objc_loadWeak((id *)&_parent);
 }
 
 - (void)setParent:(MDLObject *)parent
 {
-    _parent = parent;
+    objc_storeWeak((id *)&_parent, parent);
 }
 
 - (void)addChild:(MDLObject *)child
@@ -103,7 +100,7 @@
     if (child == nil)
         return;
     [_children addObject:child];
-    child->_parent = self;
+    objc_storeWeak((id *)&child->_parent, self);
 }
 
 MDL_STUB_FORWARDING

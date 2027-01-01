@@ -182,3 +182,70 @@ DARLING_STUB_CLASS(HFUtilities)
 DARLING_STUB_CLASS(HFWallpaper)
 DARLING_STUB_CLASS(HFWallpaperManager)
 DARLING_STUB_CLASS(HFWiFiExecutionEnvironmentObserver)
+
+#pragma mark Methods
+
+// Stubs for class methods and one initializer that the Home application sends. There is no home data here:
+// nothing makes a home, a room, an accessory, an account or a user.
+
+#define LOG_STUB_ONCE(what) do { \
+	static dispatch_once_t once; \
+	const char *method = __func__; \
+	dispatch_once(&once, ^{ NSLog(@"STUB: %s %s", method, what); }); \
+} while (0)
+
+// The one object of the class. It answers every other message like its class does.
+#define SHARED_OBJECT(class, selector) \
+	@implementation class (Shared) \
+	+ (instancetype)selector \
+	{ \
+		LOG_STUB_ONCE("gives an object that does nothing"); \
+		return DarlingStubSharedObject(self); \
+	} \
+	@end
+
+SHARED_OBJECT(HFCharacteristicNotificationManager, sharedManager)
+SHARED_OBJECT(HFExecutionEnvironment, sharedInstance)
+SHARED_OBJECT(HFHomeKitDispatcher, sharedDispatcher)
+SHARED_OBJECT(HFMediaAccessoryUtility, sharedInstance)
+SHARED_OBJECT(HFOpenURLRouter, sharedInstance)
+SHARED_OBJECT(HFUserNotificationCenter, sharedInstance)
+SHARED_OBJECT(HFWallpaperManager, sharedInstance)
+
+@implementation HFAccessoryTypeGroup (Methods)
++ (void)warmUp
+{
+	LOG_STUB_ONCE("does nothing");
+}
+@end
+
+@implementation HFUtilities (Methods)
++ (void)warmUpStaticPreferences
+{
+	LOG_STUB_ONCE("does nothing");
+}
+
++ (BOOL)isInternalInstall
+{
+	LOG_STUB_ONCE("answers NO");
+	return NO;
+}
+@end
+
+@implementation HFStoreLocaleAvailability (Methods)
+// GUESS: no entries. The keys and values of macOS are not known.
++ (NSDictionary *)getAvailabilityDictionary
+{
+	LOG_STUB_ONCE("gives an empty dictionary");
+	return @{};
+}
+@end
+
+@implementation HFWiFiExecutionEnvironmentObserver (Methods)
+// The arguments are not kept and nothing is observed.
+- (instancetype)initWithExecutionEnvironment:(id)environment dispatcher:(id)dispatcher
+{
+	LOG_STUB_ONCE("observes nothing");
+	return [super init];
+}
+@end

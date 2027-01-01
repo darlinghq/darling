@@ -538,6 +538,14 @@ static void window2(void)
 	window = TOOL(0x610e, 0, 0, 0, 0, 0, list, 0x800e);
 	CHECK(window && !(TOOL(0x2c0e, window) & 0x8000));
 	TOOL(0x0b0e, window);
+	/* A title by a pointer into bank 0, where a bank has the I/O space further up */
+	const uint8_t page = m.memory->page[0xc0];
+	m.memory->page[0xc0] |= IIGS_PAGE_IO;
+	CHECK(iigs_guest_write(m.memory, 0x008000, "\4 Low", 5));
+	window = TOOL(0x610e, 0x008000, 0, 0, 0, 0, list, 0x800e);
+	CHECK(window && !tool_error && ram[get_long(TOOL(0x0e0e, window) & 0x7fffffff) + 2] == 'L');
+	TOOL(0x0b0e, window);
+	m.memory->page[0xc0] = page;
 	put(list, 2, 78);
 	CHECK(!TOOL(0x610e, 0, 0, 0, 0, 0, list, 0x800e) && tool_error == 0x0e01);
 	window = keep;
