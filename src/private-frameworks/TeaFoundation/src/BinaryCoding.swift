@@ -10,16 +10,6 @@
 
 import Foundation
 
-public protocol BinaryDecodable {
-	/// Takes the value from the front of the data.
-	static func read(from data: inout Data) throws -> Self
-}
-
-public protocol BinaryEncodable {
-	/// Appends the value to the data.
-	func write(to data: inout Data) throws
-}
-
 /// Types whose bytes in memory are their encoding.
 public protocol FixedSizeTypeBinaryCodable: BinaryDecodable, BinaryEncodable {}
 

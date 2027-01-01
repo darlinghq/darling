@@ -1,61 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Darling Developers
 //
-// Identifiers, descriptions and JSON values. GUESS throughout: the names are those that applications import.
+// Identifiers and JSON values. GUESS throughout: the names are those that applications import.
 
 import Foundation
 
 public protocol Identifiable {
 	var identifier: String { get }
-}
-
-public protocol ShortDescriptionType {
-	func describe(withIndentation indentation: Int) -> String
-}
-
-public protocol ShortDescribable: CustomStringConvertible {
-	var shortDescription: ShortDescriptionType { get }
-}
-
-extension ShortDescribable {
-	public var description: String {
-		shortDescription.describe(withIndentation: 0)
-	}
-}
-
-// The descriptions that are being made on a thread, one inside the other.
-private let depthKey = "TeaFoundation.ShortDescription.depth"
-
-/// The name of the type, or the given one, and a line for each value in the order of the keys.
-public struct ShortDescription<A>: ShortDescriptionType {
-	private let name: String
-	private let values: [String: Any]
-
-	public init(name: String?, _ values: [String: Any]) {
-		self.name = name ?? String(describing: A.self)
-		self.values = values
-	}
-
-	public func describe(withIndentation indentation: Int) -> String {
-		// Objects that reach each other, directly or through a collection, would go on for ever.
-		// Darling's Foundation declares the dictionary optional, that of macOS does not.
-		let found: NSMutableDictionary? = Thread.current.threadDictionary
-		let thread = found!
-		let depth = thread[depthKey] as? Int ?? 0
-		if depth >= 4 {
-			return name
-		}
-		thread[depthKey] = depth + 1
-		defer { thread[depthKey] = depth }
-		var lines = [name]
-		let inner = indentation + 2
-		for (key, value) in values.sorted(by: { $0.key < $1.key }) {
-			let text = (value as? ShortDescribable).map { $0.shortDescription.describe(withIndentation: inner) }
-				?? String(describing: value)
-			lines.append(String(repeating: " ", count: inner) + "\(key): \(text)")
-		}
-		return lines.joined(separator: "\n")
-	}
 }
 
 /// A JSON value. A number is text. Decoding makes that text from the number that was read, so it can differ from the

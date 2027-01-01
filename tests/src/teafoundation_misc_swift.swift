@@ -26,10 +26,10 @@ struct Item: ShortDescribable, TeaFoundation.Identifiable {
 	}
 }
 
-expect("\(Item(identifier: "a"))" == "Item\n  id: a", "description: \(Item(identifier: "a"))")
+expect("\(Item(identifier: "a"))" == "Item(id: a)", "description: \(Item(identifier: "a"))")
 let nested = Item(identifier: "a", next: ["z": Item(identifier: "b")])
-expect(nested.description == "Item\n  id: a\n  z: Item\n    id: b", "nested description: \(nested)")
-expect(ShortDescription<Int>(name: "N", [:]).describe(withIndentation: 0) == "N", "given name")
+expect(nested.description == "Item(id: a, z:   Item(id: b))", "nested description: \(nested)")
+expect(ShortDescription<Int>(name: "N", [:]).describe(withIndentation: 0) == "N()", "given name")
 
 // An object can reach itself through a collection, which starts a new description, and more than once.
 final class Loop: ShortDescribable {
@@ -47,7 +47,7 @@ for loop in [Loop { ["self": $0] }, Loop { ["all": [$0]] }, Loop { ["a": $0, "b"
 	expect(length > 10 && length < 10000, "an object that refers to itself: \(length)")
 }
 // The count of the descriptions inside each other goes back down.
-expect(nested.description == "Item\n  id: a\n  z: Item\n    id: b", "after the loops: \(nested)")
+expect(nested.description == "Item(id: a, z:   Item(id: b))", "after the loops: \(nested)")
 
 let text = #"{"a":[1,-2,1.5,18446744073709551615,true,false,null,"s","1"],"o":{}}"#
 let decoded = try! JSONDecoder().decode(JSON.self, from: Data(text.utf8))
