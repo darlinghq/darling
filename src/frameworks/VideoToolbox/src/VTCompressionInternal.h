@@ -29,6 +29,12 @@ OSStatus VTCompressionSessionSetPropertiesInternal(VTSessionRef session, CFDicti
 OSStatus VTCompressionSessionCopyPropertyInternal(VTSessionRef session, CFStringRef key, CFAllocatorRef allocator, void *valueOut);
 OSStatus VTCompressionSessionCopySupportedPropertyDictionaryInternal(VTSessionRef session, CFDictionaryRef *out);
 
+// The same for pixel transfer sessions
+__attribute__((visibility("hidden"))) OSStatus VTPixelTransferSessionSetPropertyInternal(VTSessionRef session, CFStringRef key, CFTypeRef value);
+__attribute__((visibility("hidden"))) OSStatus VTPixelTransferSessionSetPropertiesInternal(VTSessionRef session, CFDictionaryRef properties);
+__attribute__((visibility("hidden"))) OSStatus VTPixelTransferSessionCopyPropertyInternal(VTSessionRef session, CFStringRef key, void *valueOut);
+__attribute__((visibility("hidden"))) OSStatus VTPixelTransferSessionCopySupportedPropertyDictionaryInternal(VTSessionRef session, CFDictionaryRef *out);
+
 // Whether the host has the FFmpeg functions that this framework calls. In VTSessions.c.
 __attribute__((visibility("hidden"))) bool VTFFmpegAvailable(void);
 

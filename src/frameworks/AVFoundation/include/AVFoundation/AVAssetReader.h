@@ -48,7 +48,7 @@ typedef NS_ENUM(NSInteger, AVAssetReaderStatus) {
 @property (nonatomic) CMTimeRange timeRange;
 
 - (BOOL)canAddOutput:(AVAssetReaderOutput *)output;
-- (void)addOutput:(AVAssetReaderOutput *)output;
+- (void)addOutput:(AVAssetReaderOutput *)output NS_SWIFT_NAME(add(_:));
 - (BOOL)startReading;
 - (void)cancelReading;
 

@@ -633,6 +633,12 @@ static NSImage *FinderBackgroundImage(NSURL *url)
     return (NSUInteger) indexPath.item < [_items count] ? _items[indexPath.item] : nil;
 }
 
+// The item a proposed drop is on, or nil
+- (NSURL *)itemForDropAtIndexPath:(NSIndexPath *)path operation:(NSCollectionViewDropOperation)operation
+{
+    return operation == NSCollectionViewDropOn && path != nil && (NSUInteger) path.item < [_items count] ? _items[path.item] : nil;
+}
+
 // The folder a proposed drop goes into: a folder item's for a drop on it; otherwise the window's, as a drop before
 // the index (a drop with no index path is never performed)
 - (NSURL *)folderForDropAtIndexPath:(NSIndexPath *)path operation:(NSCollectionViewDropOperation *)operation
@@ -654,6 +660,12 @@ static NSImage *FinderBackgroundImage(NSURL *url)
     NSArray<NSURL *> *items = FinderDraggedFileURLs([draggingInfo draggingPasteboard]);
     if (items == nil)
         return NSDragOperationNone;
+    NSURL *application = [self itemForDropAtIndexPath:*proposedDropIndexPath operation:*proposedDropOperation];
+    if (application != nil) {
+        NSDragOperation open = FinderDropOnApplicationOperation(items, application, [draggingInfo draggingSourceOperationMask]);
+        if (open != NSDragOperationNone)
+            return open;
+    }
     NSURL *folder = [self folderForDropAtIndexPath:*proposedDropIndexPath operation:proposedDropOperation];
     return FinderDropOperation(items, folder, [draggingInfo draggingSourceOperationMask]);
 }
@@ -666,6 +678,11 @@ static NSImage *FinderBackgroundImage(NSURL *url)
     NSArray<NSURL *> *items = FinderDraggedFileURLs([draggingInfo draggingPasteboard]);
     if (items == nil)
         return NO;
+    NSURL *application = [self itemForDropAtIndexPath:indexPath operation:dropOperation];
+    if (application != nil && FinderDropOnApplicationOperation(items, application, [draggingInfo draggingSourceOperationMask]) != NSDragOperationNone) {
+        FinderOpenDroppedItems(items, application);
+        return YES;
+    }
     NSURL *folder = [self folderForDropAtIndexPath:indexPath operation:&dropOperation];
     NSDragOperation operation = FinderDropOperation(items, folder, [draggingInfo draggingSourceOperationMask]);
     if (operation == NSDragOperationNone || self.dropItems == nil)

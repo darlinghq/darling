@@ -64,8 +64,9 @@ int main(void)
         expect([renamed isEqualToString:@"b 2.txt"], "renaming numbers a taken name and keeps the extension");
 
         UISearchController *search = [[UISearchController alloc] initWithSearchResultsController:nil];
-        expect(search.automaticallyShowsCancelButton && search.automaticallyShowsSearchResultsController,
-               "automatic search controller defaults");
+        /* The same on macOS 26.7.3 (Catalyst, both idioms). */
+        expect(!search.automaticallyShowsCancelButton && !search.automaticallyShowsScopeBar
+               && search.automaticallyShowsSearchResultsController, "automatic search controller defaults");
         search.showsSearchResultsController = YES;
         expect(!search.automaticallyShowsSearchResultsController, "showing results by hand turns automatic off");
 

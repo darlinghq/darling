@@ -26,6 +26,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <CarbonCore/MacMemory.h>
 #include <dirent.h>
 #include <cstdlib>
+#include <dlfcn.h>
+#include <sys/stat.h>
 #include <CoreFoundation/CFBundle.h>
 #include <CoreFoundation/CFURL.h>
 #include <CoreFoundation/CFString.h>
@@ -119,17 +121,47 @@ OSStatus ComponentManager::resFileForComponent(Component c, ResFileRefNum* resFi
 	if (cd->bundlePath.empty())
 		return resFNotFound; // This is a dynamically registered component
 
-	CFBundleRef bundle = bundleFromPath(cd->bundlePath.c_str());
-	if (!bundle)
+	FSRef ref;
+	if (FSPathMakeRef(reinterpret_cast<const UInt8*>(cd->bundlePath.c_str()), &ref, nullptr) != noErr)
 		return resFNotFound;
-
-	*resFile = resFileForBundle(bundle);
-	CFRelease(bundle);
+	bool isBundle;
+	*resFile = openComponentLibrary(&ref, cd->bundlePath.c_str(), &isBundle);
 
 	if (*resFile == kResFileNotOpened)
 		return resFNotFound;
 
 	return noErr;
+}
+
+ResFileRefNum ComponentManager::openComponentLibrary(const FSRef* ref, const char* path, bool* isBundle)
+{
+	struct stat info;
+	*isBundle = stat(path, &info) == 0 && S_ISDIR(info.st_mode);
+	if (*isBundle)
+	{
+		CFBundleRef bundle = bundleFromPath(path);
+		if (!bundle)
+			return kResFileNotOpened;
+		ResFileRefNum file = resFileForBundle(bundle);
+		CFRelease(bundle);
+		return file;
+	}
+	HFSUniStr255 fork;
+	FSGetResourceForkName(&fork);
+	ResFileRefNum previous = CurResFile();
+	ResFileRefNum file = kResFileNotOpened;
+	if (FSOpenResourceFile(ref, fork.length, fork.unicode, fsRdPerm, &file) != noErr)
+		FSOpenResourceFile(ref, 0, nullptr, fsRdPerm, &file);
+	UseResFile(previous);
+	return file;
+}
+
+static OSStatus pathRef(CFURLRef url, FSRef* ref)
+{
+	UInt8 path[4096];
+	if (!CFURLGetFileSystemRepresentation(url, true, path, sizeof(path)))
+		return fnfErr;
+	return FSPathMakeRef(path, ref, nullptr);
 }
 
 ResFileRefNum ComponentManager::resFileForBundle(CFBundleRef bundle)
@@ -147,10 +179,8 @@ ResFileRefNum ComponentManager::resFileForBundle(CFBundleRef bundle)
 	CFURLRef url = CFBundleCopyExecutableURL(bundle);
 	if (url != nullptr)
 	{
-		CFStringRef filePath = CFURLCopyFileSystemPath(url, kCFURLPOSIXPathStyle);
-
 		// Check for a resource fork to analyze
-		status = FSPathMakeRef((const uint8_t*) CFStringGetCStringPtr(filePath, kCFStringEncodingUTF8), &fsref, nullptr);
+		status = pathRef(url, &fsref);
 
 		if (status == noErr)
 		{
@@ -163,13 +193,11 @@ ResFileRefNum ComponentManager::resFileForBundle(CFBundleRef bundle)
 
 			if (status == noErr)
 			{
-				CFRelease(filePath);
 				CFRelease(url);
 				return resFile;
 			}
 		}
 
-		CFRelease(filePath);
 		CFRelease(url);
 	}
 
@@ -186,9 +214,7 @@ ResFileRefNum ComponentManager::resFileForBundle(CFBundleRef bundle)
 	// Check for a resource file
 	if (url != nullptr)
 	{
-		CFStringRef filePath = CFURLCopyFileSystemPath(url, kCFURLPOSIXPathStyle);
-
-		status = FSPathMakeRef((const uint8_t*) CFStringGetCStringPtr(filePath, kCFStringEncodingUTF8), &fsref, nullptr);
+		status = pathRef(url, &fsref);
 
 		if (status == noErr)
 		{
@@ -201,11 +227,11 @@ ResFileRefNum ComponentManager::resFileForBundle(CFBundleRef bundle)
 
 			if (status == noErr)
 			{
+				CFRelease(url);
 				return resFile;
 			}
 		}
 
-		CFRelease(filePath);
 		CFRelease(url);
 	}
 
@@ -259,93 +285,141 @@ static inline uint32_t _bswap(uint32_t v) { return __builtin_bswap32(v); }
 static std::string loadResString(ResType type, ResID id)
 {
 	Handle h = Get1Resource(type, id);
-	if (!h)
+	if (!h || !*h)
 		return std::string();
-
-	return std::string(*h, GetHandleSize(h));
+	Size size = GetHandleSize(h);
+	const char* start = *h;
+	if (type == 0x53545220 && size > 0 && static_cast<UInt8>(*start) <= size - 1)
+	{
+		size = static_cast<UInt8>(*start);
+		++start;
+	}
+	std::string value(start, size);
+	ReleaseResource(h);
+	return value;
 }
 
 void ComponentManager::analyzeComponent(CFBundleRef bundle, ResFileRefNum resFile)
 {
-	ResFileRefNum origRes = CurResFile();
+	if (resFile == kResFileNotOpened)
+		return;
+	CFURLRef url = CFBundleCopyBundleURL(bundle);
+	UInt8 path[4096];
+	bool hasPath = url && CFURLGetFileSystemRepresentation(url, true, path, sizeof(path));
+	if (url)
+		CFRelease(url);
+	if (hasPath)
+		registerResources(reinterpret_cast<const char*>(path), true, resFile, 0, nullptr, 0);
+}
+
+static bool componentMatches(const ComponentDescription& value, const ComponentDescription& filter)
+{
+	return (!filter.componentType || filter.componentType == value.componentType)
+		&& (!filter.componentSubType || filter.componentSubType == value.componentSubType)
+		&& (!filter.componentManufacturer || filter.componentManufacturer == value.componentManufacturer)
+		&& !((filter.componentFlags ^ value.componentFlags) & filter.componentFlagsMask);
+}
+
+long ComponentManager::registerResources(const char* path, bool isBundle, ResFileRefNum resFile, SInt16 flags,
+	const ComponentDescription* filter, UInt32 count)
+{
+	struct ResourceSelection {
+		ResFileRefNum previous = CurResFile();
+		~ResourceSelection() { UseResFile(previous); }
+	} selection;
 	UseResFile(resFile);
+	if (ResError() != noErr)
+		return ResError();
 
-	ResourceCount thingCount = Count1Resources('thng');
-	for (int i = 1; i <= thingCount; i++)
+	long registered = 0;
+	ResourceCount thingCount = Count1Resources(0x74686E67);
+	for (int i = 1; i <= thingCount; ++i)
 	{
-		Handle handle = Get1IndResource('thng', i);
-		if (handle && GetHandleSize(handle) >= sizeof(CarbonThng))
+		Handle handle = Get1IndResource(0x74686E67, i);
+		if (!handle || !*handle)
+			continue;
+		size_t size = GetHandleSize(handle);
+		CarbonThng thng = {};
+		if (size < offsetof(CarbonThng, ComponentVersion))
 		{
-			CarbonThng thng = *((CarbonThng*) *handle);
+			ReleaseResource(handle);
+			continue;
+		}
+		memcpy(&thng, *handle, size < sizeof(thng) ? size : sizeof(thng));
+		SWAP(thng.Type);
+		SWAP(thng.Subtype);
+		SWAP(thng.Manufacturer);
+		SWAP(thng.ComponentFlags);
+		SWAP(thng.ComponentFlagsMask);
+		SWAP(thng.CodeType);
+		SWAP(thng.CodeId);
+		SWAP(thng.NameType);
+		SWAP(thng.NameId);
+		SWAP(thng.InfoType);
+		SWAP(thng.InfoId);
+		SWAP(thng.PlatformInfoCount);
+		SWAP(thng.RegistrationFlags);
 
-			SWAP(thng.Type);
-			SWAP(thng.Subtype);
-			SWAP(thng.Manufacturer);
-
-			SWAP(thng.CodeType);
-			SWAP(thng.CodeId);
-
-			SWAP(thng.NameType);
-			SWAP(thng.NameId);
-
-			SWAP(thng.InfoType);
-			SWAP(thng.InfoId);
-
-			SWAP(thng.ComponentFlags);
-			SWAP(thng.ComponentFlagsMask);
-
-			SWAP(thng.PlatformInfoCount);
-			SWAP(thng.RegistrationFlags);
-
-			ComponentDescription cd;
-			cd.componentType = thng.Type;
-			cd.componentSubType = thng.Subtype;
-			cd.componentManufacturer = thng.Manufacturer;
-
-			std::string name, info, entryPoint;
-			name = loadResString(thng.NameType, thng.NameId);
-			info = loadResString(thng.InfoType, thng.InfoId);
-
-			for (int p = 0; p < thng.PlatformInfoCount; p++)
+		ComponentDescription cd = {thng.Type, thng.Subtype, thng.Manufacturer, thng.ComponentFlags, thng.ComponentFlagsMask};
+		ResType codeType = thng.CodeType;
+		ResID codeID = thng.CodeId;
+		bool native = !thng.PlatformInfoCount && codeType == 0x646C6C65;
+		if (size >= sizeof(thng) && thng.PlatformInfoCount <= (size - sizeof(thng)) / sizeof(PlatformInfo))
+		{
+			for (UInt32 p = 0; p < thng.PlatformInfoCount; ++p)
 			{
-				PlatformInfo pi = ((CarbonThng*) *handle)->PlatformInfos[p];
-
+				PlatformInfo pi;
+				memcpy(&pi, *handle + sizeof(thng) + p * sizeof(pi), sizeof(pi));
 				SWAP(pi.PlatformType);
-
-				if (pi.PlatformType == CURRENT_PLATFORM)
-				{
-					SWAP(pi.CodeType);
-					SWAP(pi.CodeId);
-					entryPoint = loadResString(pi.CodeType, pi.CodeId);
-				}
-			}
-
-			if (!entryPoint.empty())
-			{
-				CFURLRef url = CFBundleCopyBundleURL(bundle);
-				CFStringRef cfpath = CFURLCopyFileSystemPath(url, kCFURLPOSIXPathStyle);
-
-				CFRelease(url);
-
-				const char* path = CFStringGetCStringPtr(cfpath, kCFStringEncodingUTF8);
-				registerComponent(&cd, thng.RegistrationFlags, path, entryPoint.c_str(), name.c_str(), info.c_str(), nullptr);
-				CFRelease(cfpath);
+				if (pi.PlatformType != CURRENT_PLATFORM)
+					continue;
+				SWAP(pi.ComponentFlags);
+				SWAP(pi.CodeType);
+				SWAP(pi.CodeId);
+				cd.componentFlags = pi.ComponentFlags;
+				codeType = pi.CodeType;
+				codeID = pi.CodeId;
+				native = true;
+				break;
 			}
 		}
+		ReleaseResource(handle);
+		if (!native)
+			continue;
+		bool matched = !count;
+		for (UInt32 j = 0; j < count && !matched; ++j)
+			matched = componentMatches(cd, filter[j]);
+		if (!matched)
+			continue;
+		std::string entry = loadResString(codeType, codeID);
+		if (entry.empty())
+			continue;
+		std::string name = loadResString(thng.NameType, thng.NameId);
+		std::string info = loadResString(thng.InfoType, thng.InfoId);
+		if (registerComponent(&cd, flags, path, entry.c_str(), name.c_str(), info.c_str(), nullptr, isBundle))
+			++registered;
 	}
-
-	UseResFile(origRes);
+	return registered;
 }
 
 #undef SWAP
 
 Component ComponentManager::registerComponent(const ComponentDescription* cd, SInt16 flags, const char* bundlePath,
-	const char* entryPoint, const char* name, const char* info, void* icon)
+	const char* entryPoint, const char* name, const char* info, void* icon, bool isBundle)
 {
 	std::unique_lock<std::recursive_mutex> l(m_componentsMutex);
 
+	if (flags & registerComponentAliasesOnly)
+		return nullptr;
+	if (flags & registerComponentNoDuplicates)
+		for (const ComponentData& existing : m_components)
+			if (existing.bundlePath == bundlePath && existing.entryPointName == entryPoint
+				&& componentMatches(existing.cd, *cd))
+				return nullptr;
+
 	ComponentData data;
 	data.cd = *cd;
+	auto& typeSeed = m_lastTypeSeeds[cd->componentType];
 	data.instances = 0;
 
 	if (name)
@@ -356,6 +430,7 @@ Component ComponentManager::registerComponent(const ComponentDescription* cd, SI
 	data.entryPoint = nullptr;
 	data.entryPointName = entryPoint;
 	data.bundlePath = bundlePath;
+	data.isBundle = isBundle;
 
 	ComponentData* dataPtr;
 	if (flags & registerComponentAfterExisting)
@@ -373,6 +448,7 @@ Component ComponentManager::registerComponent(const ComponentDescription* cd, SI
 	dataPtr->component = c;
 
 	m_componentsMap.insert(std::make_pair(c, dataPtr));
+	++typeSeed;
 	m_listSeed++;
 
 	return c;
@@ -384,12 +460,15 @@ Component ComponentManager::registerComponent(const ComponentDescription* cd, Co
 	std::unique_lock<std::recursive_mutex> l(m_componentsMutex);
 	if (flags & registerComponentNoDuplicates)
 	{
-		if (!findMatching(cd).empty())
-			return nullptr;
+		// not findMatching(): it leaves out what the thread mode of the caller does not accept
+		for (const ComponentData& existing : m_components)
+			if (!existing.captureAlias && componentMatches(existing.cd, *cd))
+				return nullptr;
 	}
 
 	ComponentData data;
 	data.cd = *cd;
+	auto& typeSeed = m_lastTypeSeeds[cd->componentType];
 	data.entryPoint = entryPointIn;
 	data.instances = 0;
 
@@ -414,6 +493,7 @@ Component ComponentManager::registerComponent(const ComponentDescription* cd, Co
 	dataPtr->component = c;
 
 	m_componentsMap.insert(std::make_pair(c, dataPtr));
+	++typeSeed;
 	m_listSeed++;
 
 	return c;
@@ -436,6 +516,7 @@ void ComponentManager::setDefault(Component c, SInt16 flags)
 		{
 			// TODO: Check whether element address is unchanged after this!
 			m_components.splice(m_components.begin(), m_components, it);
+			++m_lastTypeSeeds[d->cd.componentType];
 			m_listSeed++;
 			break;
 		}
@@ -455,6 +536,7 @@ OSStatus ComponentManager::unregisterComponent(Component c)
 
 	ComponentData* data = itMap->second;
 	Component id = data->component, alias = data->captureAlias;
+	++m_lastTypeSeeds[data->cd.componentType];
 
 	for (auto it = m_components.begin(); it != m_components.end(); it++)
 	{
@@ -480,7 +562,8 @@ std::vector<Component> ComponentManager::findMatching(const ComponentDescription
 
 	for (const ComponentData& d : m_components)
 	{
-		if (d.captureAlias != nullptr)
+		if (d.captureAlias != nullptr || (CSGetComponentsThreadMode() == kCSAcceptThreadSafeComponentsOnlyMode
+			&& !(d.cd.componentFlags & cmpThreadSafe)))
 			continue;
 
 		if (!cd->componentManufacturer || cd->componentManufacturer == d.cd.componentManufacturer)
@@ -561,24 +644,38 @@ OSStatus ComponentManager::instantiate(Component c, ComponentInstance* out)
 
 	ComponentData* cd = itMap->second;
 
-	if (!cd->entryPoint)
+	if (CSGetComponentsThreadMode() == kCSAcceptThreadSafeComponentsOnlyMode && !(cd->cd.componentFlags & cmpThreadSafe))
+		return componentNotThreadSafeErr;
+	if (!cd->entryPoint && cd->isBundle)
 	{
 		CFBundleRef bundle = bundleFromPath(cd->bundlePath.c_str());
-
 		if (!bundle)
 			return invalidComponentID;
-
-		CFStringRef cfEntryPointName = CFStringCreateWithCString(nullptr, cd->entryPointName.c_str(), kCFStringEncodingUTF8);
-		cd->entryPoint = (ComponentRoutineUPP) CFBundleGetFunctionPointerForName(bundle, cfEntryPointName);
-		CFRelease(cfEntryPointName);
-
+		CFStringRef symbol = CFStringCreateWithCString(nullptr, cd->entryPointName.c_str(), kCFStringEncodingUTF8);
+		if (symbol)
+		{
+			cd->entryPoint = (ComponentRoutineUPP) CFBundleGetFunctionPointerForName(bundle, symbol);
+			CFRelease(symbol);
+		}
 		if (!cd->entryPoint)
 		{
 			CFRelease(bundle);
 			return invalidComponentID;
 		}
-
 		cd->loadedBundle = bundle;
+	}
+	else if (!cd->entryPoint)
+	{
+		void* image = dlopen(cd->bundlePath.c_str(), RTLD_LOCAL | RTLD_LAZY);
+		if (!image)
+			return invalidComponentID;
+		cd->entryPoint = reinterpret_cast<ComponentRoutineUPP>(dlsym(image, cd->entryPointName.c_str()));
+		if (!cd->entryPoint)
+		{
+			dlclose(image);
+			return invalidComponentID;
+		}
+		cd->loadedImage = image;
 	}
 
 	ComponentInstanceData cid;
@@ -631,6 +728,7 @@ OSStatus ComponentManager::dispose(ComponentInstance c)
 	}
 
 	CFBundleRef unused = nullptr;
+	void* unusedImage = nullptr;
 	{
 		std::unique_lock<std::recursive_mutex> l(m_componentsMutex);
 
@@ -642,16 +740,20 @@ OSStatus ComponentManager::dispose(ComponentInstance c)
 
 			// If this was a dynamically loaded component
 			// and there are not instances left, release the bundle.
-			if (cd->instances == 0 && cd->loadedBundle)
+			if (cd->instances == 0 && (cd->loadedBundle || cd->loadedImage))
 			{
 				cd->entryPoint = nullptr;
 				unused = cd->loadedBundle;
 				cd->loadedBundle = nullptr;
+				unusedImage = cd->loadedImage;
+				cd->loadedImage = nullptr;
 			}
 		}
 	}
 	if (unused)
 		CFRelease(unused);
+	if (unusedImage)
+		dlclose(unusedImage);
 
 	return status;
 }
@@ -768,6 +870,7 @@ Component ComponentManager::capture(Component c)
 	Component alias = Component(uintptr_t(nextComponentId++));
 	data->captureAlias = alias;
 	m_componentsMap.insert(std::make_pair(alias, data));
+	++m_lastTypeSeeds[data->cd.componentType];
 	m_listSeed++;
 	return alias;
 }
@@ -786,6 +889,7 @@ OSStatus ComponentManager::uncapture(Component alias)
 
 	data->captureAlias = nullptr;
 	m_componentsMap.erase(itMap);
+	++m_lastTypeSeeds[data->cd.componentType];
 	m_listSeed++;
 	return noErr;
 }
@@ -795,6 +899,20 @@ long ComponentManager::listSeed()
 	std::unique_lock<std::recursive_mutex> l(m_componentsMutex);
 
 	return m_listSeed;
+}
+
+long ComponentManager::typeSeed(OSType type)
+{
+	std::lock_guard<std::recursive_mutex> lock(m_componentsMutex);
+	auto it = m_lastTypeSeeds.find(type);
+	return it != m_lastTypeSeeds.end() ? (long) it->second : 0;
+}
+
+Component ComponentManager::resolveAlias(Component component)
+{
+	std::lock_guard<std::recursive_mutex> lock(m_componentsMutex);
+	auto it = m_componentsMap.find(component);
+	return it != m_componentsMap.end() ? it->second->component : nullptr;
 }
 
 ComponentResult ComponentManager::setTarget(ComponentInstance ci, ComponentInstance target)

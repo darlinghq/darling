@@ -38,6 +38,7 @@ extension UIButton {
         public var image: UIImage?
         public var imageColorTransformer: UIConfigurationColorTransformer?
         public var preferredSymbolConfigurationForImage: UIImage.SymbolConfiguration?
+        public var symbolContentTransition: UISymbolContentTransition?
         public var showsActivityIndicator = false
         public var activityIndicatorColorTransformer: UIConfigurationColorTransformer?
         private var plainTitle: String?
@@ -105,6 +106,7 @@ extension UIButton {
                 && a.titleLineBreakMode == b.titleLineBreakMode
                 && a.subtitleLineBreakMode == b.subtitleLineBreakMode
                 && a.preferredSymbolConfigurationForImage == b.preferredSymbolConfigurationForImage
+                && a.symbolContentTransition == b.symbolContentTransition
                 && a.indicator == b.indicator
                 && a.automaticallyUpdateForSelection == b.automaticallyUpdateForSelection
         }
@@ -117,6 +119,7 @@ extension UIButton {
             hasher.combine(title)
             hasher.combine(subtitle)
             hasher.combine(image)
+            hasher.combine(symbolContentTransition)
             hasher.combine(baseForegroundColor)
             hasher.combine(baseBackgroundColor)
             hasher.combine(contentInsets.top)
@@ -268,6 +271,7 @@ extension UIButton.Configuration: _ObjectiveCBridgeable {
         object.activityIndicatorColorTransformer = Self.block(activityIndicatorColorTransformer)
         object.indicatorColorTransformer = Self.block(indicatorColorTransformer)
         object.preferredSymbolConfigurationForImage = preferredSymbolConfigurationForImage
+        object.symbolContentTransition = symbolContentTransition
         object.imagePlacement = imagePlacement
         object.imagePadding = imagePadding
         object.titlePadding = titlePadding
@@ -354,6 +358,7 @@ extension UIButton.Configuration: _ObjectiveCBridgeable {
         activityIndicatorColorTransformer = object.activityIndicatorColorTransformer.map { UIConfigurationColorTransformer($0) }
         indicatorColorTransformer = object.indicatorColorTransformer.map { UIConfigurationColorTransformer($0) }
         preferredSymbolConfigurationForImage = object.preferredSymbolConfigurationForImage
+        symbolContentTransition = object.symbolContentTransition
         imagePlacement = object.imagePlacement
         imagePadding = object.imagePadding
         titlePadding = object.titlePadding

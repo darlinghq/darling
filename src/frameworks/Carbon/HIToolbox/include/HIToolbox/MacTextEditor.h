@@ -26,8 +26,10 @@
 #ifndef __LP64__
 
 #include <HIToolbox/Events.h>
+#include <HIToolbox/Drag.h>
+#include <HIToolbox/Menus.h>
 #include <HIToolbox/MacWindows.h>
-#include <HIToolbox/HIGeometry.h>
+#include <HIToolbox/HIView.h>
 #include <CoreServices/CoreServices.h>
 #include <QD/QD.h>
 
@@ -191,7 +193,15 @@ enum {
 	kTXNChangeFontAction = 4,
 	kTXNChangeFontColorAction = 5,
 	kTXNChangeFontSizeAction = 6,
-	kTXNChangeStyleAction = 7
+	kTXNChangeStyleAction = 7,
+	kTXNAlignLeftAction = 8,
+	kTXNAlignCenterAction = 9,
+	kTXNAlignRightAction = 10,
+	kTXNDropAction = 11,
+	kTXNMoveAction = 12,
+	kTXNFontFeatureAction = 13,
+	kTXNFontVariationAction = 14,
+	kTXNUndoLastAction = 1024
 };
 
 typedef struct TXNLongRect { SInt32 top, left, bottom, right; } TXNLongRect;
@@ -248,12 +258,167 @@ typedef struct TXNMatchTextRecord {
 	TextEncoding iTextEncoding;
 } TXNMatchTextRecord;
 
+typedef UInt32 TXNCommandEventSupportOptions;
+enum {
+	kTXNSupportEditCommandProcessing = 1 << 0,
+	kTXNSupportEditCommandUpdating = 1 << 1,
+	kTXNSupportSpellCheckCommandProcessing = 1 << 2,
+	kTXNSupportSpellCheckCommandUpdating = 1 << 3,
+	kTXNSupportFontCommandProcessing = 1 << 4,
+	kTXNSupportFontCommandUpdating = 1 << 5
+};
+
+#define kHITextViewClassID CFSTR("com.apple.HITextView")
+enum { kControlKindHITextView = 'hitx' };
+
+typedef OptionBits TXNCountOptions;
+enum {
+	kTXNTextInputCountBit = 0,
+	kTXNRunCountBit = 1,
+	kTXNTextInputCountMask = 1L << kTXNTextInputCountBit,
+	kTXNRunCountMask = 1L << kTXNRunCountBit,
+	kTXNAllCountMask = kTXNTextInputCountMask | kTXNRunCountMask
+};
+
+OSStatus TXNGetCountForActionType(TXNObject iTXNObject, CFStringRef iActionTypeName, ItemCount* oCount);
+OSStatus TXNClearCountForActionType(TXNObject iTXNObject, CFStringRef iActionTypeName);
+OSErr TXNDragTracker(TXNObject iTXNObject, TXNFrameID iTXNFrameID, DragTrackingMessage iMessage,
+	WindowRef iWindow, DragReference iDragReference, Boolean iDifferentObjectSameWindow);
+OSErr TXNDragReceiver(TXNObject iTXNObject, TXNFrameID iTXNFrameID, WindowRef iWindow,
+	DragReference iDragReference, Boolean iDifferentObjectSameWindow);
+OSStatus TXNSetCommandEventSupport(TXNObject iTXNObject, TXNCommandEventSupportOptions iOptions);
+OSStatus TXNGetCommandEventSupport(TXNObject iTXNObject, TXNCommandEventSupportOptions* oOptions);
+OSStatus TXNSetSpellCheckAsYouType(TXNObject iTXNObject, Boolean iActivate);
+Boolean TXNGetSpellCheckAsYouType(TXNObject iTXNObject);
+OSStatus TXNSetEventTarget(TXNObject iTXNObject, HIObjectRef iEventTarget);
+OSStatus TXNGetEventTarget(TXNObject iTXNObject, HIObjectRef* oEventTarget);
+OSStatus TXNGetAccessibilityHIObject(TXNObject iTXNObject, HIObjectRef* oHIObjectRef);
+OSStatus HITextViewCreate(const HIRect* inBoundsRect, OptionBits inOptions, TXNFrameOptions inTXNFrameOptions, HIViewRef* outTextView);
+TXNObject HITextViewGetTXNObject(HIViewRef inTextView);
+OSStatus HITextViewSetBackgroundColor(HIViewRef inTextView, CGColorRef inColor);
+OSStatus HITextViewCopyBackgroundColor(HIViewRef inTextView, CGColorRef* outColor);
+OSStatus TXNGetActionChangeCount(TXNObject iTXNObject, TXNCountOptions iOptions, ItemCount* oCount);
+OSStatus TXNClearActionChangeCount(TXNObject iTXNObject, TXNCountOptions iOptions);
+
 #pragma pack(pop)
 
 typedef OSStatus (*TXNFindProcPtr)(const TXNMatchTextRecord* matchData, TXNDataType iDataType, TXNMatchOptions iMatchOptions,
 	const void* iSearchTextPtr, TextEncoding encoding, TXNOffset absStartOffset, ByteCount searchTextLength,
 	TXNOffset* oStartMatch, TXNOffset* oEndMatch, Boolean* ofound, URefCon refCon);
 typedef TXNFindProcPtr TXNFindUPP;
+
+typedef UInt32 TXNScrollBarOrientation;
+enum { kTXNHorizontal = 0, kTXNVertical = 1 };
+
+typedef UInt32 TXNScrollUnit;
+enum {
+	kTXNScrollUnitsInPixels = 0,
+	kTXNScrollUnitsInLines = 1,
+	kTXNScrollUnitsInViewRects = 2,
+};
+
+typedef UInt32 TXNRectKey;
+enum {
+	kTXNViewRectKey = 0,
+	kTXNDestinationRectKey = 1,
+	kTXNTextRectKey = 2,
+	kTXNVerticalScrollBarRectKey = 3,
+	kTXNHorizontalScrollBarRectKey = 4,
+};
+
+typedef OptionBits TXNDrawItems;
+enum {
+	kTXNDrawItemScrollbarsBit = 0,
+	kTXNDrawItemTextBit = 1,
+	kTXNDrawItemTextAndSelectionBit = 2,
+	kTXNDrawItemScrollbarsMask = 1 << kTXNDrawItemScrollbarsBit,
+	kTXNDrawItemTextMask = 1 << kTXNDrawItemTextBit,
+	kTXNDrawItemTextAndSelectionMask = 1 << kTXNDrawItemTextAndSelectionBit,
+	kTXNDrawItemAllMask = 0xFFFFFFFFu,
+};
+
+typedef CFStringRef (*TXNActionNameMapperProcPtr)(CFStringRef actionName, UInt32 commandID, void* inUserData);
+typedef CFStringRef (*TXNActionKeyMapperProcPtr)(TXNActionKey actionKey, UInt32 commandID);
+typedef void (*TXNContextualMenuSetupProcPtr)(MenuRef iContextualMenu, TXNObject object, void* inUserData);
+typedef void (*TXNScrollInfoProcPtr)(SInt32 iValue, SInt32 iMaximumValue, TXNScrollBarOrientation iScrollBarOrientation,
+	SInt32 iRefCon);
+typedef TXNActionNameMapperProcPtr TXNActionNameMapperUPP;
+typedef TXNActionKeyMapperProcPtr TXNActionKeyMapperUPP;
+typedef TXNContextualMenuSetupProcPtr TXNContextualMenuSetupUPP;
+OSStatus TXNSetContextualMenuSetup(TXNObject iTXNObject, TXNContextualMenuSetupUPP iMenuSetupProc, const void* iUserData);
+typedef TXNScrollInfoProcPtr TXNScrollInfoUPP;
+
+TXNFindUPP NewTXNFindUPP(TXNFindProcPtr userRoutine);
+TXNActionNameMapperUPP NewTXNActionNameMapperUPP(TXNActionNameMapperProcPtr userRoutine);
+TXNContextualMenuSetupUPP NewTXNContextualMenuSetupUPP(TXNContextualMenuSetupProcPtr userRoutine);
+TXNScrollInfoUPP NewTXNScrollInfoUPP(TXNScrollInfoProcPtr userRoutine);
+void DisposeTXNFindUPP(TXNFindUPP userUPP);
+void DisposeTXNActionNameMapperUPP(TXNActionNameMapperUPP userUPP);
+void DisposeTXNContextualMenuSetupUPP(TXNContextualMenuSetupUPP userUPP);
+void DisposeTXNScrollInfoUPP(TXNScrollInfoUPP userUPP);
+OSStatus InvokeTXNFindUPP(const TXNMatchTextRecord* matchData, TXNDataType iDataType, TXNMatchOptions
+	iMatchOptions, const void* iSearchTextPtr, TextEncoding encoding, TXNOffset absStartOffset, ByteCount
+	searchTextLength, TXNOffset* oStartMatch, TXNOffset* oEndMatch, Boolean* ofound, UInt32 refCon, TXNFindUPP
+	userUPP);
+CFStringRef InvokeTXNActionNameMapperUPP(CFStringRef actionName, UInt32 commandID, void* inUserData,
+	TXNActionNameMapperUPP userUPP);
+void InvokeTXNContextualMenuSetupUPP(MenuRef iContextualMenu, TXNObject object, void* inUserData,
+	TXNContextualMenuSetupUPP userUPP);
+void InvokeTXNScrollInfoUPP(SInt32 iValue, SInt32 iMaximumValue, TXNScrollBarOrientation iScrollBarOrientation,
+	SInt32 iRefCon, TXNScrollInfoUPP userUPP);
+OSStatus TXNDrawObject(TXNObject iTXNObject, const HIRect* iClipRect, TXNDrawItems iDrawItems);
+OSStatus TXNBeginActionGroup(TXNObject iTXNObject, CFStringRef iActionGroupName);
+OSStatus TXNEndActionGroup(TXNObject iTXNObject);
+Boolean TXNCanUndoAction(TXNObject iTXNObject, CFStringRef* oActionName);
+Boolean TXNCanRedoAction(TXNObject iTXNObject, CFStringRef* oActionName);
+OSStatus TXNSetActionNameMapper(TXNObject iTXNObject, TXNActionNameMapperUPP iStringForKeyProc, const void*
+	iUserData);
+OSStatus TXNCountRunsInRange(TXNObject iTXNObject, TXNOffset iStartOffset, TXNOffset iEndOffset, ItemCount*
+	oRunCount);
+OSStatus TXNGetIndexedRunInfoFromRange(TXNObject iTXNObject, ItemCount iIndex, TXNOffset iStartOffset, TXNOffset
+	iEndOffset, TXNOffset* oRunStartOffset, TXNOffset* oRunEndOffset, TXNDataType* oRunDataType, ItemCount
+	iTypeAttributeCount, TXNTypeAttributes* ioTypeAttributes);
+OSStatus TXNFlattenObjectToCFDataRef(TXNObject iTXNObject, TXNDataType iTXNDataType, CFDataRef* oDataRef);
+void TXNSetHIRectBounds(TXNObject iTXNObject, const HIRect* iViewRect, const HIRect* iDestinationRect, Boolean
+	iUpdate);
+OSStatus TXNGetHIRect(TXNObject iTXNObject, TXNRectKey iTXNRectKey, HIRect* oRectangle);
+void TXNRecalcTextLayout(TXNObject iTXNObject);
+OSStatus TXNScroll(TXNObject iTXNObject, TXNScrollUnit iVerticalScrollUnit, TXNScrollUnit iHorizontalScrollUnit,
+	SInt32* ioVerticalDelta, SInt32* ioHorizontalDelta);
+void TXNRegisterScrollInfoProc(TXNObject iTXNObject, TXNScrollInfoUPP iTXNScrollInfoUPP, SInt32 iRefCon);
+OSStatus TXNSetScrollbarState(TXNObject iTXNObject, TXNScrollBarState iActiveState);
+OSStatus TXNHIPointToOffset(TXNObject iTXNObject, const HIPoint* iHIPoint, TXNOffset* oOffset);
+OSStatus TXNOffsetToHIPoint(TXNObject iTXNObject, TXNOffset iOffset, HIPoint* oHIPoint);
+TXNActionKeyMapperUPP NewTXNActionKeyMapperUPP(TXNActionKeyMapperProcPtr userRoutine);
+void DisposeTXNActionKeyMapperUPP(TXNActionKeyMapperUPP userUPP);
+CFStringRef InvokeTXNActionKeyMapperUPP(TXNActionKey actionKey, UInt32 commandID, TXNActionKeyMapperUPP userUPP);
+OSStatus TXNIsObjectAttachedToSpecificWindow(TXNObject iTXNObject, WindowRef iWindow, Boolean* oAttached);
+OSStatus TXNGetRectBounds(TXNObject iTXNObject, Rect* oViewRect, TXNLongRect* oDestinationRect, TXNLongRect*
+	oTextRect);
+
+typedef struct OpaqueTXNFontMenuObject* TXNFontMenuObject;
+#define TXNGetFontMenuRef TXNGetFontMenuHandle
+
+OSStatus TXNWriteRangeToCFURL(TXNObject iTXNObject, TXNOffset iStartOffset, TXNOffset iEndOffset, CFDictionaryRef
+	iDataOptions, CFDictionaryRef iDocumentAttributes, CFURLRef iFileURL);
+OSStatus TXNReadFromCFURL(TXNObject iTXNObject, TXNOffset iStartOffset, TXNOffset iEndOffset, CFDictionaryRef
+	iDataOptions, CFURLRef iFileURL, CFDictionaryRef* oDocumentAttributes);
+OSStatus TXNCopyTypeIdentifiersForRange(TXNObject iTXNObject, TXNOffset iStartOffset, TXNOffset iEndOffset,
+	CFArrayRef* oTypeIdentifiersForRange);
+OSStatus TXNPageSetup(TXNObject iTXNObject);
+OSStatus TXNPrint(TXNObject iTXNObject);
+OSStatus TXNSetFontDefaults(TXNObject iTXNObject, ItemCount iCount, const TXNMacOSPreferredFontDescription
+	iFontDefaults[]);
+OSStatus TXNGetFontDefaults(TXNObject iTXNObject, ItemCount* ioCount, TXNMacOSPreferredFontDescription
+	oFontDefaults[]);
+OSStatus TXNNewFontMenuObject(MenuRef iFontMenuHandle, SInt16 iMenuID, SInt16 iStartHierMenuID, TXNFontMenuObject*
+	oTXNFontMenuObject);
+OSStatus TXNGetFontMenuHandle(TXNFontMenuObject iTXNFontMenuObject, MenuRef* oFontMenuHandle);
+OSStatus TXNDisposeFontMenuObject(TXNFontMenuObject iTXNFontMenuObject);
+OSStatus TXNDoFontMenuSelection(TXNObject iTXNObject, TXNFontMenuObject iTXNFontMenuObject, SInt16 iMenuID, SInt16
+	iMenuItem);
+OSStatus TXNPrepareFontMenu(TXNObject iTXNObject, TXNFontMenuObject iTXNFontMenuObject);
+OSStatus TXNSetDataFromCFURLRef(TXNObject iTXNObject, CFURLRef iURL, TXNOffset iStartOffset, TXNOffset iEndOffset);
 
 OSStatus TXNInitTextension(const TXNMacOSPreferredFontDescription iDefaultFonts[], ItemCount iCountDefaultFonts, TXNInitOptions iUsageFlags);
 void TXNTerminateTextension(void);
@@ -322,6 +487,8 @@ struct TXNTextBoxOptionsData
 typedef struct TXNTextBoxOptionsData TXNTextBoxOptionsData;
 
 struct OpaqueATSUStyle;
+OSStatus TXNDrawUnicodeTextBox(const UniChar iText[], UniCharCount iLen, Rect* ioBox, struct OpaqueATSUStyle* iStyle,
+	const TXNTextBoxOptionsData* iOptions);
 OSStatus TXNDrawCFStringTextBox(CFStringRef iText, Rect* ioBox, struct OpaqueATSUStyle* iStyle, const TXNTextBoxOptionsData* iOptions);
 void TXNForceUpdate(TXNObject iTXNObject);
 void TXNZoomWindow(TXNObject iTXNObject, SInt16 iPart);

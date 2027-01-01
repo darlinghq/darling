@@ -17,6 +17,9 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+// The Mac Catalyst class is a UIKit view and is implemented in ../iOSSupport/AVKitUIKit.m.
+#if !DARLING_IOSSUPPORT
+
 #import <AVKit/AVRoutePickerView.h>
 #import <darling-stub-forwarding.h>
 
@@ -43,3 +46,5 @@
 }
 
 @end
+
+#endif

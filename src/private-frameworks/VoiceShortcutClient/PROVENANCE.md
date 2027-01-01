@@ -19,5 +19,7 @@ runner):
 | `getWFGeneralLogObject` | measured: always the same log, [run 52064977716](https://github.com/cristim/darling/actions/runs/52064977716). Its subsystem and category are guesses |
 | `VCIsInternalBuild` | measured: NO, [run 52064977716](https://github.com/cristim/darling/actions/runs/52064977716) |
 | `WFWorkflowIconDrawerGloballyCacheDrawerContext` | it only returned, [run 52064977716](https://github.com/cristim/darling/actions/runs/52064977716). The argument is a guess, and it does nothing here |
+| `ShortcutsFeatureFlags` enum (`macAutomations`, `macShowShareForNewBlankAutomations`, `isFeatureEnabled`) | names from imported Swift symbols; `isFeatureEnabled` delegates to `_os_feature_enabled_impl` with domain `"Shortcuts"` and the case name (guess) |
+| `WFLog` static subscript `(_ category: WFLogCategoryName) -> os.Logger` | signature from imported Swift symbol; `WFLogCategoryName` is `const char *` matching the measured C-string `WFLogCategory*` constants; returns `os.Logger(subsystem: WFLogSubsystem, category:)` |
 | Other names of the framework | missing |
 | Dylib versions `1.0.0`, 64-bit only | guess |

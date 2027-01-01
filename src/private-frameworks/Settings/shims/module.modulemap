@@ -1,0 +1,4 @@
+module SettingsShims {
+	header "SettingsShims.h"
+	export *
+}

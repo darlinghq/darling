@@ -22,6 +22,7 @@
 // results, the outcome of a cancelled one, and the one of the macOS framework lists files.
 
 @_exported import PhotosUI // Clang module
+import CoreGraphics
 import Foundation
 import Photos
 import ObjectiveC
@@ -59,6 +60,18 @@ public struct PHPickerConfiguration: Sendable {
         case ordered
         case continuous
         case continuousAndOrdered
+    }
+
+    /// The settings that can change while the picker is shown; nil leaves a setting as it is.
+    public struct Update: Equatable, Hashable, Sendable {
+        public var selectionLimit: Int?
+        public var edgesWithoutContentMargins: NSDirectionalRectEdge? {
+            get { edges.map { NSDirectionalRectEdge(rawValue: $0) } }
+            set { edges = newValue?.rawValue }
+        }
+        private var edges: UInt?
+
+        public init() {}
     }
 
     // Copied before each change, so that the structure is a value.
@@ -126,8 +139,30 @@ public struct PHPickerResult: Equatable, Hashable {
 
     init(_ object: __PHPickerResult) { self.object = object }
 
+    @_spi(DarlingTesting)
+    public static func _makeTestingResult(
+        itemProvider: NSItemProvider = NSItemProvider(),
+        assetIdentifier: String? = nil
+    ) -> PHPickerResult {
+        typealias AllocFn = @convention(c) (AnyClass, Selector) -> UnsafeMutableRawPointer?
+        typealias InitFn = @convention(c) (UnsafeMutableRawPointer, Selector, NSItemProvider, NSString?) -> UnsafeMutableRawPointer?
+        let allocSel = sel_registerName("alloc")
+        let initSel = sel_registerName("_initWithItemProvider:assetIdentifier:")
+        let allocIMP = unsafeBitCast(method_getImplementation(class_getClassMethod(__PHPickerResult.self, allocSel)!), to: AllocFn.self)
+        let initIMP = unsafeBitCast(method_getImplementation(class_getInstanceMethod(__PHPickerResult.self, initSel)!), to: InitFn.self)
+        let raw = allocIMP(__PHPickerResult.self, allocSel)!
+        let initialized = initIMP(raw, initSel, itemProvider, assetIdentifier as NSString?)!
+        let obj = Unmanaged<__PHPickerResult>.fromOpaque(initialized).takeRetainedValue()
+        return PHPickerResult(obj)
+    }
+
     public var itemProvider: NSItemProvider { object.itemProvider }
     public var assetIdentifier: String? { object.assetIdentifier }
+
+    // GUESS: normalized unit contents rect; Darling has no photo-library saliency/crop metadata.
+    public func _preferredContentsRect(targetSize: CGSize) -> CGRect {
+        CGRect(x: 0, y: 0, width: 1, height: 1)
+    }
 }
 
 public protocol PHPickerViewControllerDelegate: AnyObject {
@@ -161,5 +196,13 @@ extension PHPickerViewController {
             objc_setAssociatedObject(self, &delegateAdapterKey, adapter, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
             __delegate = newValue == nil ? nil : adapter
         }
+    }
+
+    public func updatePicker(using configuration: PHPickerConfiguration.Update) {
+        // An update object always has both values, and edges are not used here.
+        guard let selectionLimit = configuration.selectionLimit else { return }
+        let update = __PHPickerUpdateConfiguration()
+        update.selectionLimit = selectionLimit
+        __updatePicker(using: update)
     }
 }

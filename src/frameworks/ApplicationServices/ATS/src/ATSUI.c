@@ -16,6 +16,12 @@
 
 #ifndef __LP64__
 #include <QD/QD.h>
+#include <QD/ATSUnicodeDrawing.h>
+#include <QD/ATSUnicodeGlyphs.h>
+#include <QD/ATSUnicodeDirectAccess.h>
+#include <QD/ATSUnicodeFlattening.h>
+#include <CarbonCore/MacMemory.h>
+#include <QD/ATSUnicodeObjects.h>
 #endif
 
 #define kStyleMagic 0x41537479u   // 'ASty'
@@ -66,6 +72,12 @@ struct LineControls {
 struct OpaqueATSUTextLayout {
 	uint32_t magic;
 	const UniChar *text;
+#ifndef __LP64__
+	UniCharArrayHandle textHandle;
+	ATSUTab *tabs;
+	ItemCount tabCount;
+	CTParagraphStyleRef tabStyle;
+#endif
 	UniCharArrayOffset offset;       // the first character of the layout
 	UniCharCount length;
 	UniCharCount total;              // the length of the buffer
@@ -726,7 +738,13 @@ OSStatus ATSUClearFontFeatures(ATSUStyle iStyle, ItemCount iFeatureCount, const 
 
 static struct OpaqueATSUTextLayout *layoutOf(ATSUTextLayout l)
 {
-	return l && l->magic == kLayoutMagic ? l : NULL;
+	if (!l || l->magic != kLayoutMagic)
+		return NULL;
+#ifndef __LP64__
+	if (l->textHandle)
+		l->text = *l->textHandle;
+#endif
+	return l;
 }
 
 static UniCharArrayOffset layoutEnd(const struct OpaqueATSUTextLayout *l)
@@ -801,11 +819,18 @@ OSStatus ATSUCreateAndCopyTextLayout(ATSUTextLayout iTextLayout, ATSUTextLayout 
 	if (status != noErr)
 		return status;
 	l->text = src->text;
+#ifndef __LP64__
+	l->textHandle = src->textHandle;
+#endif
 	l->offset = src->offset;
 	l->length = src->length;
 	l->total = src->total;
 	l->transientFontMatching = src->transientFontMatching;
 	status = setCopy(&l->controls, &src->controls);
+#ifndef __LP64__
+	if (status == noErr && src->tabCount)
+		status = ATSUSetTabArray(l, src->tabs, src->tabCount);
+#endif
 	if (status == noErr && src->runCount) {
 		l->runs = malloc(src->runCount * sizeof(struct Run));
 		if (!l->runs)
@@ -854,6 +879,11 @@ OSStatus ATSUDisposeTextLayout(ATSUTextLayout iTextLayout)
 		setFree(&l->lines[i].attributes);
 	free(l->lines);
 	free(l->softBreaks);
+#ifndef __LP64__
+	free(l->tabs);
+	if (l->tabStyle)
+		CFRelease(l->tabStyle);
+#endif
 	l->magic = 0;
 	free(l);
 	return noErr;
@@ -871,6 +901,9 @@ OSStatus ATSUSetTextPointerLocation(ATSUTextLayout iTextLayout, ConstUniCharArra
 	if (iTextOffset > iTextTotalLength || iTextLength > iTextTotalLength - iTextOffset)
 		return kATSUInvalidTextRangeErr;
 	l->text = iText;
+#ifndef __LP64__
+	l->textHandle = NULL;
+#endif
 	l->offset = iTextOffset;
 	l->length = iTextLength;
 	l->total = iTextTotalLength;
@@ -1221,7 +1254,7 @@ OSStatus ATSUSetFontFallbacks(ItemCount iFontFallbacksCount, const ATSUFontID iF
 	if (iFontFallbackMethod > kATSUSequentialFallbacksExclusive || (iFontFallbacksCount && !iFontIDs))
 		return paramErr;
 	for (ItemCount i = 0; i < iFontFallbacksCount; i++)
-		if (!ATSFontDescriptorFromID(iFontIDs[i]))
+		if (!ATSFontIDIsActive(iFontIDs[i]))
 			return kATSUInvalidFontErr;
 	ATSUFontID *fonts = NULL;
 	if (iFontFallbacksCount) {
@@ -1255,20 +1288,130 @@ OSStatus ATSUGetFontFallbacks(ItemCount iMaxFontFallbacksCount, ATSUFontID oFont
 	return noErr;
 }
 
+struct OpaqueATSUFontFallbacks {
+	struct OpaqueATSUFontFallbacks *next;
+	ATSUFontID *fonts;
+	ItemCount count;
+	ATSUFontFallbackMethod method;
+};
+
+#ifndef __LP64__
+static ATSUFontFallbacks gFallbackObjects;
+
+static ATSUFontFallbacks *findFallbackObject(ATSUFontFallbacks fallback)
+{
+	ATSUFontFallbacks *link = &gFallbackObjects;
+	while (*link && *link != fallback)
+		link = &(*link)->next;
+	return link;
+}
+
+OSStatus ATSUCreateFontFallbacks(ATSUFontFallbacks *oFontFallback)
+{
+	if (!oFontFallback)
+		return paramErr;
+	ATSUFontFallbacks fallback = calloc(1, sizeof(*fallback));
+	if (!fallback)
+		return memFullErr;
+	pthread_mutex_lock(&gFallbackLock);
+	fallback->next = gFallbackObjects;
+	gFallbackObjects = fallback;
+	pthread_mutex_unlock(&gFallbackLock);
+	*oFontFallback = fallback;
+	return noErr;
+}
+
+OSStatus ATSUDisposeFontFallbacks(ATSUFontFallbacks iFontFallbacks)
+{
+	pthread_mutex_lock(&gFallbackLock);
+	ATSUFontFallbacks *link = findFallbackObject(iFontFallbacks);
+	ATSUFontFallbacks fallback = *link;
+	if (fallback)
+		*link = fallback->next;
+	pthread_mutex_unlock(&gFallbackLock);
+	if (!fallback)
+		return paramErr;
+	free(fallback->fonts);
+	free(fallback);
+	return noErr;
+}
+
+OSStatus ATSUSetObjFontFallbacks(ATSUFontFallbacks iFontFallbacks, ItemCount iFontFallbacksCount,
+		const ATSUFontID iFonts[], ATSUFontFallbackMethod iFontFallbackMethod)
+{
+	if (iFontFallbackMethod > kATSUSequentialFallbacksExclusive || (iFontFallbacksCount && !iFonts))
+		return paramErr;
+	for (ItemCount i = 0; i < iFontFallbacksCount; i++)
+		if (!ATSFontIDIsActive(iFonts[i]))
+			return kATSUInvalidFontErr;
+	ATSUFontID *fonts = NULL;
+	if (iFontFallbacksCount) {
+		fonts = calloc(iFontFallbacksCount, sizeof(*fonts));
+		if (!fonts)
+			return memFullErr;
+		memcpy(fonts, iFonts, (size_t) iFontFallbacksCount * sizeof(*fonts));
+	}
+
+	pthread_mutex_lock(&gFallbackLock);
+	ATSUFontFallbacks fallback = *findFallbackObject(iFontFallbacks);
+	if (fallback) {
+		ATSUFontID *previous = fallback->fonts;
+		fallback->fonts = fonts;
+		fallback->count = iFontFallbacksCount;
+		fallback->method = iFontFallbackMethod;
+		fonts = previous;
+	}
+	pthread_mutex_unlock(&gFallbackLock);
+	free(fonts);
+	return fallback ? noErr : paramErr;
+}
+
+OSStatus ATSUGetObjFontFallbacks(ATSUFontFallbacks iFontFallbacks, ItemCount iMaxFontFallbacksCount,
+		ATSUFontID oFonts[], ATSUFontFallbackMethod *oFontFallbackMethod, ItemCount *oActualFallbacksCount)
+{
+	pthread_mutex_lock(&gFallbackLock);
+	ATSUFontFallbacks fallback = *findFallbackObject(iFontFallbacks);
+	if (fallback) {
+		ItemCount count = iMaxFontFallbacksCount < fallback->count ? iMaxFontFallbacksCount : fallback->count;
+		if (oFonts && count)
+			memcpy(oFonts, fallback->fonts, (size_t) count * sizeof(*oFonts));
+		if (oFontFallbackMethod)
+			*oFontFallbackMethod = fallback->method;
+		if (oActualFallbacksCount)
+			*oActualFallbacksCount = fallback->count;
+	}
+	pthread_mutex_unlock(&gFallbackLock);
+	return fallback ? noErr : paramErr;
+}
+#endif
+
 // Font attributes with the fallback fonts as the cascade list, which Core Text tries before the fonts of the system. NULL
 // when the method does not use the list. Core Text then goes on with the fonts of the system, and there is no last-resort
 // font, so with the last-resort and the exclusive method a character can still be drawn in a font of the system.
-static CTFontDescriptorRef copyFallbackAttributes(void)
+static CTFontDescriptorRef copyFallbackAttributes(struct OpaqueATSUFontFallbacks *object)
 {
 	CFMutableArrayRef list = NULL;
 	pthread_mutex_lock(&gFallbackLock);
-	if (gFallbackMethod == kATSUSequentialFallbacksPreferred || gFallbackMethod == kATSUSequentialFallbacksExclusive)
-		list = gFallbackCount ? CFArrayCreateMutable(kCFAllocatorDefault, 0, &kCFTypeArrayCallBacks) : NULL;
+	ATSUFontID *fonts = gFallbackFonts;
+	ItemCount count = gFallbackCount;
+	ATSUFontFallbackMethod method = gFallbackMethod;
+#ifndef __LP64__
+	ATSUFontFallbacks fallback = *findFallbackObject(object);
+	if (fallback) {
+		fonts = fallback->fonts;
+		count = fallback->count;
+		method = fallback->method;
+	}
+#endif
+	if (method == kATSUSequentialFallbacksPreferred || method == kATSUSequentialFallbacksExclusive)
+		list = count ? CFArrayCreateMutable(kCFAllocatorDefault, 0, &kCFTypeArrayCallBacks) : NULL;
 	if (list)
-		for (ItemCount i = 0; i < gFallbackCount; i++) {
-			CTFontDescriptorRef d = ATSFontDescriptorFromID(gFallbackFonts[i]);
-			if (d)
+		for (ItemCount i = 0; i < count; i++) {
+			CTFontDescriptorRef d = ATSFontCopyDescriptorFromID(fonts[i]);
+			if (d) {
 				CFArrayAppendValue(list, d);
+				CFRelease(d);
+			}
 		}
 	pthread_mutex_unlock(&gFallbackLock);
 	if (!list)
@@ -1337,7 +1480,12 @@ static CTFontDescriptorRef copyFeatureSettings(CTFontRef font, ATSUStyle style)
 	return result;
 }
 
-static CTFontRef makeFont(ATSUStyle style)
+Boolean ATSStyleIsValid(ATSUStyle style)
+{
+	return styleOf(style) != NULL;
+}
+
+static CTFontRef styleFont(ATSUStyle style, struct OpaqueATSUFontFallbacks *fallback)
 {
 	ATSUFontID id = kATSUInvalidFontID;
 	Fixed size = FIXED(kDefaultSize);
@@ -1351,8 +1499,9 @@ static CTFontRef makeFont(ATSUStyle style)
 		ATSUGetAttribute(style, kATSUQDItalicTag, sizeof(italic), &italic, &n);
 	}
 	CGFloat points = (CGFloat) UNFIXED(size);
-	CTFontDescriptorRef d = id ? ATSFontDescriptorFromID(id) : NULL;
+	CTFontDescriptorRef d = id ? ATSFontCopyDescriptorFromID(id) : NULL;
 	CTFontRef font = d ? CTFontCreateWithFontDescriptor(d, points, NULL) : CTFontCreateUIFontForLanguage(kCTFontUIFontUser, points, NULL);
+	if (d) CFRelease(d);
 	if (!font)
 		font = CTFontCreateWithName(CFSTR("Helvetica"), points, NULL);
 	CTFontSymbolicTraits traits = (bold ? kCTFontBoldTrait : 0) | (italic ? kCTFontItalicTrait : 0);
@@ -1363,7 +1512,7 @@ static CTFontRef makeFont(ATSUStyle style)
 			font = styled;
 		}
 	}
-	CTFontDescriptorRef fallbacks = font ? copyFallbackAttributes() : NULL;
+	CTFontDescriptorRef fallbacks = font ? copyFallbackAttributes(fallback) : NULL;
 	if (fallbacks) {
 		CTFontRef cascaded = CTFontCreateCopyWithAttributes(font, points, NULL, fallbacks);
 		if (cascaded) {
@@ -1382,6 +1531,11 @@ static CTFontRef makeFont(ATSUStyle style)
 		CFRelease(features);
 	}
 	return font;
+}
+
+CTFontRef ATSMakeStyleFont(ATSUStyle style)
+{
+	return styleFont(style, NULL);
 }
 
 static CGColorRef makeColor(ATSUStyle style)
@@ -1412,6 +1566,17 @@ static CFAttributedStringRef makeAttributedString(struct OpaqueATSUTextLayout *l
 	CFMutableAttributedStringRef s = CFAttributedStringCreateMutable(kCFAllocatorDefault, 0);
 	CFAttributedStringReplaceString(s, CFRangeMake(0, 0), text);
 	CFRelease(text);
+#ifndef __LP64__
+	if (l->tabStyle && CFAttributedStringGetLength(s))
+		CFAttributedStringSetAttribute(s, CFRangeMake(0, CFAttributedStringGetLength(s)),
+			kCTParagraphStyleAttributeName, l->tabStyle);
+#endif
+	struct OpaqueATSUFontFallbacks *fallback = NULL;
+#ifndef __LP64__
+	const struct Attribute *attribute = setFind(&l->controls, kATSULineFontFallbacksTag);
+	if (attribute && attribute->size == sizeof(fallback))
+		memcpy(&fallback, attribute->data, sizeof(fallback));
+#endif
 	UniCharArrayOffset at = start, end = start + length;
 	while (at < end) {
 		const struct Run *r = runAt(l, at);
@@ -1423,7 +1588,7 @@ static CFAttributedStringRef makeAttributedString(struct OpaqueATSUTextLayout *l
 				if (l->runs[i].start > at && l->runs[i].start < next)
 					next = l->runs[i].start;
 		ATSUStyle style = r ? r->style : NULL;
-		CTFontRef font = makeFont(style);
+		CTFontRef font = styleFont(style, fallback);
 		CGColorRef color = makeColor(style);
 		Boolean underline = false;
 		ByteCount n = 0;
@@ -1680,7 +1845,7 @@ OSStatus ATSUMeasureTextImage(ATSUTextLayout iTextLayout, UniCharArrayOffset iLi
 	if (!line)
 		return memFullErr;
 	CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
-	CGContextRef scratch = CGBitmapContextCreate(NULL, 1, 1, 8, 4, space, kCGImageAlphaPremultipliedLast);
+	CGContextRef scratch = CGBitmapContextCreate(NULL, 1, 1, 8, 4, space, (CGBitmapInfo) kCGImageAlphaPremultipliedLast);
 	CGColorSpaceRelease(space);
 	CGRect ink = CTLineGetImageBounds(line, scratch);
 	if (scratch)
@@ -2470,7 +2635,7 @@ OSStatus ATSUMatchFontsToText(ATSUTextLayout iTextLayout, UniCharArrayOffset iTe
 	UniCharArrayOffset at = iTextStart, end = iTextStart + iTextLength;
 	while (at < end) {
 		const struct Run *r = runAt(l, at);
-		CTFontRef font = makeFont(r ? r->style : NULL);
+		CTFontRef font = ATSMakeStyleFont(r ? r->style : NULL);
 		UniChar c = l->text[at];
 		UniChar pair[2] = {c, 0};
 		CGGlyph glyph[2] = {0, 0};
@@ -2507,3 +2672,118 @@ OSStatus ATSUMatchFontsToText(ATSUTextLayout iTextLayout, UniCharArrayOffset iTe
 	}
 	return result;
 }
+
+#ifndef __LP64__
+OSStatus ATSUCreateTextLayoutWithTextHandle(UniCharArrayHandle iText, UniCharArrayOffset iTextOffset,
+		UniCharCount iTextLength, UniCharCount iTextTotalLength, ItemCount iNumberOfRuns,
+		const UniCharCount iRunLengths[], ATSUStyle iStyles[], ATSUTextLayout *oTextLayout)
+{
+	if (!iText || (!*iText && iTextTotalLength))
+		return paramErr;
+	OSStatus status = ATSUCreateTextLayoutWithTextPtr(*iText, iTextOffset, iTextLength, iTextTotalLength,
+		iNumberOfRuns, iRunLengths, iStyles, oTextLayout);
+	if (status == noErr)
+		(*oTextLayout)->textHandle = iText;
+	return status;
+}
+
+OSStatus ATSUSetTextHandleLocation(ATSUTextLayout iTextLayout, UniCharArrayHandle iText,
+		UniCharArrayOffset iTextOffset, UniCharCount iTextLength, UniCharCount iTextTotalLength)
+{
+	if (!iText || (!*iText && iTextTotalLength))
+		return paramErr;
+	OSStatus status = ATSUSetTextPointerLocation(iTextLayout, *iText, iTextOffset, iTextLength, iTextTotalLength);
+	if (status == noErr)
+		iTextLayout->textHandle = iText;
+	return status;
+}
+
+OSStatus ATSUIdle(ATSUTextLayout iTextLayout)
+{
+	// Line objects are released immediately after each operation.
+	return layoutOf(iTextLayout) ? noErr : kATSUInvalidTextLayoutErr;
+}
+
+OSStatus ATSUMeasureText(ATSUTextLayout iTextLayout, UniCharArrayOffset iLineStart, UniCharCount iLineLength,
+		ATSUTextMeasurement *oTextBefore, ATSUTextMeasurement *oTextAfter, ATSUTextMeasurement *oAscent,
+		ATSUTextMeasurement *oDescent)
+{
+	return ATSUGetUnjustifiedBounds(iTextLayout, iLineStart, iLineLength, oTextBefore, oTextAfter, oAscent, oDescent);
+}
+
+OSStatus ATSUSetTabArray(ATSUTextLayout iTextLayout, const ATSUTab iTabs[], ItemCount iTabCount)
+{
+	struct OpaqueATSUTextLayout *layout = layoutOf(iTextLayout);
+	if (!layout)
+		return kATSUInvalidTextLayoutErr;
+	if (iTabCount && !iTabs)
+		return paramErr;
+	for (ItemCount i = 0; i < iTabCount; i++)
+		if (iTabs[i].tabType >= kATSUNumberTabTypes || iTabs[i].tabPosition < 0)
+			return paramErr;
+
+	ATSUTab *tabs = NULL;
+	CTParagraphStyleRef style = NULL;
+	if (iTabCount) {
+		tabs = calloc(iTabCount, sizeof(*tabs));
+		CFMutableArrayRef stops = CFArrayCreateMutable(NULL, iTabCount, &kCFTypeArrayCallBacks);
+		if (!tabs || !stops) {
+			free(tabs);
+			if (stops) CFRelease(stops);
+			return memFullErr;
+		}
+		// QUIRK: the tabs are kept and returned in the order of their positions, whatever order they were
+		// given in. Black-box observation on Mac OS X 10.14.4; test graphics_carbon_legacy.
+		for (ItemCount i = 0; i < iTabCount; i++) {
+			ItemCount j = i;
+			for (; j > 0 && tabs[j - 1].tabPosition > iTabs[i].tabPosition; j--)
+				tabs[j] = tabs[j - 1];
+			tabs[j] = iTabs[i];
+		}
+		static const CTTextAlignment alignments[] = {
+			kCTLeftTextAlignment, kCTCenterTextAlignment, kCTRightTextAlignment, kCTRightTextAlignment
+		};
+		for (ItemCount i = 0; i < iTabCount; i++) {
+			CTTextTabRef stop = CTTextTabCreate(alignments[tabs[i].tabType], UNFIXED(tabs[i].tabPosition), NULL);
+			if (!stop) {
+				CFRelease(stops);
+				free(tabs);
+				return memFullErr;
+			}
+			CFArrayAppendValue(stops, stop);
+			CFRelease(stop);
+		}
+		CTParagraphStyleSetting setting = { kCTParagraphStyleSpecifierTabStops, sizeof(stops), &stops };
+		style = CTParagraphStyleCreate(&setting, 1);
+		CFRelease(stops);
+		if (!style) {
+			free(tabs);
+			return memFullErr;
+		}
+	}
+
+	free(layout->tabs);
+	if (layout->tabStyle)
+		CFRelease(layout->tabStyle);
+	layout->tabs = tabs;
+	layout->tabStyle = style;
+	layout->tabCount = iTabCount;
+	return noErr;
+}
+
+OSStatus ATSUGetTabArray(ATSUTextLayout iTextLayout, ItemCount iMaxTabCount, ATSUTab oTabs[], ItemCount *oTabCount)
+{
+	struct OpaqueATSUTextLayout *layout = layoutOf(iTextLayout);
+	if (!layout)
+		return kATSUInvalidTextLayoutErr;
+	if (!oTabCount)
+		return paramErr;
+	ItemCount count = iMaxTabCount < layout->tabCount ? iMaxTabCount : layout->tabCount;
+	if (oTabs && count)
+		memcpy(oTabs, layout->tabs, count * sizeof(*oTabs));
+	*oTabCount = layout->tabCount;
+	return noErr;
+}
+#include "ATSUAccess.inc"
+#include "ATSUFlatten.inc"
+#endif

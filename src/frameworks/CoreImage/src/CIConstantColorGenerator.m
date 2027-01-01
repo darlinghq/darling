@@ -24,6 +24,7 @@
 #import <CoreImage/CIVector.h>
 #import <darling-stub-forwarding.h>
 #import "CIImageNode.h"
+#import "CIFilterSupport.h"
 
 @implementation CIConstantColorGenerator
 
@@ -34,10 +35,10 @@
 - (NSDictionary *) _classAttributes {
     return [NSDictionary dictionaryWithObjectsAndKeys:
         @"Constant Color", kCIAttributeFilterDisplayName,
-        [NSArray arrayWithObjects: kCICategoryGenerator, kCICategoryVideo, kCICategoryStillImage, kCICategoryBuiltIn, nil], kCIAttributeFilterCategories,
+        [NSArray arrayWithObjects: kCICategoryBuiltIn, kCICategoryGenerator, kCICategoryHighDynamicRange, kCICategoryStillImage, kCICategoryVideo, nil], kCIAttributeFilterCategories,
         @"10.4", kCIAttributeFilterAvailable_Mac,
         @"5", kCIAttributeFilterAvailable_iOS,
-        [NSDictionary dictionaryWithObjectsAndKeys: @"CIColor", kCIAttributeClass, @"Color", kCIAttributeDisplayName, [CIColor colorWithRed: 1 green: 0 blue: 0 alpha: 1], kCIAttributeDefault, kCIAttributeTypeColor, kCIAttributeType, nil], @"inputColor",
+        [NSDictionary dictionaryWithObjectsAndKeys: @"CIColor", kCIAttributeClass, [CIColor colorWithRed: 1 green: 0 blue: 0 alpha: 1], kCIAttributeDefault, @"Color", kCIAttributeDisplayName, kCIAttributeTypeColor, kCIAttributeType, nil], @"inputColor",
         nil];
 }
 

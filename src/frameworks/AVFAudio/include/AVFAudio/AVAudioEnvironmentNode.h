@@ -21,12 +21,22 @@
 #define AVFAUDIO_AVAUDIOENVIRONMENTNODE_H
 
 #import <AVFAudio/AVAudioNode.h>
+#import <AVFAudio/AVAudioMixing.h>
+
+@class AVAudioEnvironmentDistanceAttenuationParameters, AVAudioEnvironmentReverbParameters;
 
 NS_ASSUME_NONNULL_BEGIN
 
 @interface AVAudioEnvironmentNode : AVAudioNode
 
+@property (nonatomic) float outputVolume;
 @property (nonatomic, readonly) AVAudioNodeBus nextAvailableInputBus;
+@property (nonatomic) AVAudio3DPoint listenerPosition;
+@property (nonatomic) AVAudio3DVectorOrientation listenerVectorOrientation;
+@property (nonatomic) AVAudio3DAngularOrientation listenerAngularOrientation;
+@property (nonatomic, readonly) AVAudioEnvironmentDistanceAttenuationParameters *distanceAttenuationParameters;
+@property (nonatomic, readonly) AVAudioEnvironmentReverbParameters *reverbParameters;
+@property (nonatomic, readonly) NSArray<NSNumber *> *applicableRenderingAlgorithms;
 
 @end
 

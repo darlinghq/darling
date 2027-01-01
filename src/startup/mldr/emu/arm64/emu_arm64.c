@@ -229,10 +229,12 @@ uintptr_t emu_arm64_setup_commpage(void)
 		exit(1);
 	}
 
+	// The counts hw.ncpu and hw.activecpu report: libdispatch, for one, takes the width of dispatch_apply() from here.
+	const uint8_t cpus = commpage_cpu_count(sysconf(_SC_NPROCESSORS_CONF));
 	// What the translator implements (GUEST_ARM64_HWCAP). Host x86 feature
 	// bits do not describe it.
 	const uint64_t caps = kHasNeon | kHasVfp | kHasFMA | kHasARMv8Crypto | kHasARMv81Atomics |
-		kHasARMv8Crc32 | kCache64 | kUP | (1 << kNumCPUsShift);
+		kHasARMv8Crc32 | kCache64 | (cpus == 1 ? kUP : 0) | ((uint64_t)cpus << kNumCPUsShift);
 	const uint32_t caps32 = (uint32_t)caps;
 	const uint16_t version = _COMM_PAGE_THIS_VERSION;
 #define FIELD(name) (page + (_COMM_PAGE_##name - _COMM_PAGE64_BASE_ADDRESS))
@@ -240,7 +242,8 @@ uintptr_t emu_arm64_setup_commpage(void)
 	memcpy(FIELD(VERSION), &version, sizeof(version));
 	memcpy(FIELD(CPU_CAPABILITIES64), &caps, sizeof(caps));
 	memcpy(FIELD(CPU_CAPABILITIES), &caps32, sizeof(caps32));
-	*FIELD(ACTIVE_CPUS) = *FIELD(PHYSICAL_CPUS) = *FIELD(LOGICAL_CPUS) = 1;
+	*FIELD(ACTIVE_CPUS) = commpage_active_cpu_count();
+	*FIELD(PHYSICAL_CPUS) = *FIELD(LOGICAL_CPUS) = cpus;
 	*FIELD(CACHE_LINESIZE) = 64;
 	*FIELD(USER_PAGE_SHIFT_64) = *FIELD(KERNEL_PAGE_SHIFT) = page_shift;
 	// User space reads the backend's counter, which counts mach time (ABI 11), and adds TIMEBASE_OFFSET (zero).

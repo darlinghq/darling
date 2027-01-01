@@ -7,7 +7,7 @@ the user clicks Cancel.
   drive.py MODE APPDIR [MODEL]
 
 MODE is x11 (the X server in $DISPLAY, with a window manager and xdotool) or wayland ($WAYLAND_DISPLAY, $XDG_RUNTIME_DIR, the headless sway of $SWAYSOCK; the keys
-are typed with wtype and the pointer is $WAYLAND_POINTER, the helper of the guest-testing scripts that reads move, press and release from its input). The fixture has the classic screen to itself, which is one window of the window system
+are typed with wtype and the pointer is $WAYLAND_POINTER, cocotron's wl-input helper, which reads move, down and up from its input). The fixture has the classic screen to itself, which is one window of the window system
 whose content is the 512 by 342 screen at a whole-number scale; the points of the dialog are in the screen's coordinates. The application writes
 DGI1.result before each dialog (the step word).
 """
@@ -76,18 +76,18 @@ class X11User:
         if w is None:
             return False
         scale = max(1, w[3] // 512)
-        subprocess.run(["xdotool", "mousemove", str(w[1] + point[0] * scale), str(w[2] + point[1] * scale), "click", "1"], timeout=30, check=True)
+        subprocess.run(["xdotool", "mousemove", str(w[1] + point[0] * scale), str(w[2] + point[1] * scale), "mousedown", "1", "sleep", "0.12", "mouseup", "1"], timeout=30, check=True)
         return True
 
 
 class WaylandUser:
     def __init__(self):
         # the pointer is one virtual pointer that lives for the whole test (a pointer made for one click is gone before the next; a headless sway has no other)
-        # the helper takes positions in an output of the size WIDTH x HEIGHT (1920x1080 unless told): tell it the size of the sway's output
+        # the helper is cocotron's tests/appkit-global-menu/wl-input (its arguments are the size of the sway's output)
         outputs = json.loads(subprocess.run(["swaymsg", "-t", "get_outputs"], capture_output=True, text=True, timeout=30).stdout)
         rect = next(o["rect"] for o in outputs if o.get("active"))
-        self.pointer = subprocess.Popen([os.environ.get("WAYLAND_POINTER", "wp")], stdin=subprocess.PIPE, text=True,
-                                        env=dict(os.environ, WIDTH=str(rect["width"]), HEIGHT=str(rect["height"])))
+        self.pointer = subprocess.Popen([os.environ["WAYLAND_POINTER"], str(rect["width"]), str(rect["height"])],
+                                        stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, text=True)
         time.sleep(1)
 
     def close(self):
@@ -125,7 +125,7 @@ class WaylandUser:
         r = w["rect"]
         scale = max(1, r["width"] // 512)
         x, y = r["x"] + point[0] * scale, r["y"] + point[1] * scale
-        for cmd in ("move %d %d" % (x, y), "press", "release"):
+        for cmd in ("move %d %d" % (x, y), "down", "up"):
             self.pointer.stdin.write(cmd + "\n")
             self.pointer.stdin.flush()
             time.sleep(0.3)
