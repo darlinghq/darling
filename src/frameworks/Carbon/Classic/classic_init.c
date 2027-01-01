@@ -9,6 +9,7 @@
 #include "classic_be.h"
 #include "classic_internal.h"
 #include "classic_mem.h"
+#include "classic_qd_native.h"
 #include "classic_windows.h"
 #include "classic_late.h"
 
@@ -122,10 +123,20 @@ static void src_arrow(void *ctx, uint8_t out[CFM_QD_CURSOR_SIZE])
 	GetQDGlobalsArrow(out);
 }
 
+/* QuickDraw's BitMap of the main screen, as the program has it: Darling writes its own (CQN_BITMAP_SIZE bytes, 18 in a 64-bit host), and the base
+   address is a guest address, 0 when the pixels are not in guest memory */
+static void screen_bits(uint8_t out[CFM_QD_BITMAP_SIZE])
+{
+	uint8_t native[CQN_BITMAP_SIZE] = { 0 };
+
+	GetQDGlobalsScreenBits(native);
+	cqn_bitmap_to_classic(bound_env, native, out);
+}
+
 static void src_screen_bits(void *ctx, uint8_t out[CFM_QD_BITMAP_SIZE])
 {
 	(void)ctx;
-	GetQDGlobalsScreenBits(out);
+	screen_bits(out);
 }
 
 /* The screen of a 68k application has the depth the launcher chose for it (classic_screen.h: the user's ClassicScreenDepth, else
@@ -147,7 +158,7 @@ static void describe_screen(void)
 	uint32_t at;
 	uint8_t *p;
 
-	GetQDGlobalsScreenBits(bits);
+	screen_bits(bits);
 	if (bound_lowmem == NULL)
 		return;
 #define LM_PUT(name, size, put, v) \
@@ -174,25 +185,25 @@ void classic_init_screen(void)
    device's whatever the depth is, as ScrnBase and ScreenRow are (Imaging With QuickDraw, "BitMap": the BitMap of the entire main screen). */
 int16_t classic_SetDepth(void *device, int16_t depth, int16_t which_flags, int16_t flags)
 {
-	enum { GD_PMAP = 22, PM_BASEADDR = 0, PM_ROWBYTES = 4, ROWBYTES_MASK = 0x3FFF };  /* offsets in a GDevice and a PixMap (Imaging With QuickDraw) */
+	enum { ROWBYTES_MASK = 0x3FFF };  /* the offsets in a GDevice and a PixMap are those of Darling's records, classic_qd_native.h */
 	int16_t err = SetDepth(device, depth, which_flags, flags);
 	const uint8_t *gd, *pixmap_handle, *pixmap;
-	uint32_t at;
+	uint32_t at, base;
 	uint8_t *p;
 
 	if (err != 0 || device == NULL || device != GetMainDevice())
 		return err;
 	if (bound_qd != NULL)
-		GetQDGlobalsScreenBits(bound_qd + CFM_QD_AT_SCREENBITS);
+		screen_bits(bound_qd + CFM_QD_AT_SCREENBITS);
 	if (bound_lowmem == NULL)
 		return err;
-	if ((gd = *(const uint8_t *const *)device) == NULL || (pixmap_handle = *(const uint8_t *const *)(gd + GD_PMAP)) == NULL
-		|| (pixmap = *(const uint8_t *const *)pixmap_handle) == NULL || classic_get32(pixmap + PM_BASEADDR) == 0)
+	if ((gd = *(const uint8_t *const *)device) == NULL || (pixmap_handle = cqn_pointer(gd + CQN_GD_PMAP)) == NULL
+		|| (pixmap = *(const uint8_t *const *)pixmap_handle) == NULL || (base = cqn_guest(bound_env, cqn_pointer(pixmap))) == 0)
 		return err;
 #define LM_PUT(name, size, put, v) \
 	do { if (classic_lowmem_address(name, size, &at, &(struct classic_error){ 0 }) == CLASSIC_OK) { p = bound_lowmem + at; put(p, v); } } while (0)
-	LM_PUT("ScrnBase", 4, classic_put32, classic_get32(pixmap + PM_BASEADDR));
-	LM_PUT("ScreenRow", 2, classic_put16, classic_get16(pixmap + PM_ROWBYTES) & ROWBYTES_MASK);
+	LM_PUT("ScrnBase", 4, classic_put32, base);
+	LM_PUT("ScreenRow", 2, classic_put16, (uint16_t)cqn_short(pixmap + CQN_ROWBYTES) & ROWBYTES_MASK);
 #undef LM_PUT
 	return err;
 }
