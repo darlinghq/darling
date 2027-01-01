@@ -4,6 +4,8 @@
 # Rows marked G run the real arm64 engine from ENGINES and SKIP without it (a REQUIRE that names arm64 turns the skip into a FAIL).
 # Env: DMAC (binary, default built by build.sh), DMAC_SRC (source of the variants some rows build), OUT, ENGINES, REQUIRE.
 set -uo pipefail
+# the variables this script reads for itself come from nowhere else; ENGINES, REQUIRE, OUT, DMAC and DMAC_SRC are its documented inputs
+unset ENGINES_DIR NEGDMAC NEGHOME GODMAC PROCLIMIT XENV SEAM_OUT STUB_RC STUB_DIR
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../../.." && pwd)"
 S="${OUT:-$REPO/build-macos/dmac}/prefix_start"
@@ -12,6 +14,7 @@ S="${OUT:-$REPO/build-macos/dmac}/prefix_start"
 MK="$REPO/src/startup/mldr/emu"
 DMAC="${DMAC:-$(env -u OUT "$REPO/src/startup/mldr/macos/dmac/build.sh" | tail -1)}"
 DMAC="$(cd "$(dirname "$DMAC")" && pwd -P)/$(basename "$DMAC")"
+[ -x "$DMAC" ] || { echo "FAIL: no dmac at $DMAC"; exit 2; }
 [ "$(id -u)" != 0 ] || { echo "SKIP: prefix_start.sh does not run as root: dmac refuses --prefix with an effective uid of 0, and the read-only rows need modes that bind"; exit 0; }
 wipe_dir "$S" || exit 2
 mkdir -p "$S" && S="$(cd "$S" && pwd -P)" || exit 2
@@ -69,9 +72,10 @@ go() {
 # (PROCLIMIT caps the user's processes, so that a fork fails; the default is one with no engine, so that a refusal that failed to happen stops at the engine check, status 67, before anything is written)
 neg() {
 	local name="$1" code="$2" msg="$3"; shift 3
-	local eng="${ENGINES_DIR:-$S/noeng}"
+	local eng="${ENGINES_DIR:-$S/noeng}" pe=(--print-engine) # --print-engine does the prefix checks and then stops, before the engine check and any write
+	[ -z "${ENGINES_DIR:-}" ] || pe=() # a row that names an engine folder runs it
 	rm -f "$S/argv"
-	( [ -z "${PROCLIMIT:-}" ] || ulimit -u "$PROCLIMIT"; exec env -i HOME="${NEGHOME:-$H}" PATH=/usr/bin:/bin STUB_DIR="$S" perl -e 'alarm 20; exec @ARGV' "${NEGDMAC:-$DMAC}" run --engines "$eng" "$@" ) > /dev/null 2> "$S/err"; rc=$?
+	( [ -z "${PROCLIMIT:-}" ] || ulimit -u "$PROCLIMIT"; exec env -i HOME="${NEGHOME-$H}" PATH=/usr/bin:/bin STUB_DIR="$S" perl -e 'alarm 20; exec @ARGV' "${NEGDMAC:-$DMAC}" run --engines "$eng" ${pe[@]+"${pe[@]}"} "$@" ) > /dev/null 2> "$S/err"; rc=$?
 	if [ "$rc" = 142 ]; then fail "$name hung: dmac gave no answer in 20 s"
 	elif [ "$rc" = "$code" ] && grep -q "^dmac: .*$msg" "$S/err"; then ok "$name (exit $code)"; else fail "$name rc=$rc want $code msg '$msg': $(cat "$S/err")"; fi
 }
@@ -248,6 +252,20 @@ chmod 700 "$S/noaccess"
 P="$S/users/plain"; XH="$H"; H="$S/absent/home"; go --prefix "$P" "$N"; started "HOME that does not exist is no home (ENOENT)" "launch|--root|$P|$L|$N"
 H="$S/afile/home"; go --prefix "$P" "$N"; started "HOME below a file is no home (ENOTDIR)" "launch|--root|$P|$L|$N"; H="$XH"
 
+# F2: the home folder is itself a link: the folder that holds the link is refused too
+mkdir -p "$S/other/home" "$S/u2"; ln -sfn "$S/other/home" "$S/u2/me"
+NEGHOME="$S/u2/me" neg "the folder that holds a HOME that is a link" 64 "$S/u2 is a home folder" --prefix "$S/u2" "$N"
+# M1: a home folder that cannot be opened is not "no home"
+mkdir -p "$S/nopen"; chmod 000 "$S/nopen"
+NEGHOME="$S/nopen" neg "a HOME that cannot be opened" 64 "cannot open the home folder" --prefix "$S/users/plain" "$N"
+chmod 700 "$S/nopen"
+# M8: --print-engine takes the same checks (every neg row above runs with it): the home folder, by name
+neg "--print-engine with the home folder is refused too" 64 "is a home folder" --print-engine --prefix "$H" "$N"
+# F3: a prefix with the three account files but no links or private/var/run: the links are made, the files stay as they are
+P="$(fresh nolinks)"; mkdir -p "$P/private/etc"; for f in passwd master.passwd group; do echo "$ME:x" > "$P/private/etc/$f"; chmod 644 "$P/private/etc/$f"; done
+go --prefix "$P" "$N"; started "a prefix with the files but no links starts" "launch|--root|$P|$L|$N"
+[ "$(readlink "$P/private/etc/resolv.conf")" = ../var/run/resolv.conf ] && [ -L "$P/private/var/run/resolv.conf" ] && [ "$(cat "$P/private/etc/passwd")" = "$ME:x" ] &&
+	ok "a prefix with the files but no links gets the two links and private/var/run, and keeps its files" || fail "links missing or files changed in a prefix without links"
 # S2 and S3 need a lookup that fails and an effective uid of 0: copies of dmac with their own getpwuid_r and geteuid, made here from the
 # source, never switches of the normal binary (which reads no variable but HOME and DMAC_ENGINES).
 seam() { # NAME C_CODE: a copy of dmac with the code after the includes; its path on stdout
@@ -272,14 +290,24 @@ PERM="$(seam eperm '#define getpwuid_r seam_getpwuid_r
 static int seam_getpwuid_r(uid_t u, struct passwd *pw, char *b, size_t n, struct passwd **res) { (void)u; (void)pw; (void)b; (void)n; *res = NULL; return 1; }')"
 NOHOME="$(seam nohome '#define getpwuid_r seam_getpwuid_r
 static int seam_getpwuid_r(uid_t u, struct passwd *pw, char *b, size_t n, struct passwd **res) { (void)u; (void)n; pw->pw_dir = b; b[0] = 0; *res = pw; return 0; }')"
+REL="$(seam relhome '#define getpwuid_r seam_getpwuid_r
+static int seam_getpwuid_r(uid_t u, struct passwd *pw, char *b, size_t n, struct passwd **res) { (void)u; (void)n; pw->pw_dir = b; strcpy(b, "relhome"); *res = pw; return 0; }')"
+LONG="$(seam longhome '#define getpwuid_r seam_getpwuid_r
+static int seam_getpwuid_r(uid_t u, struct passwd *pw, char *b, size_t n, struct passwd **res) { (void)u; if (n < 8192) return ERANGE; pw->pw_dir = b; b[0] = 47; memset(b + 1, 97, 4000); b[4001] = 0; *res = pw; return 0; }')"
+STATS="$(seam stat '#define stat(a, b) seam_stat(a, b)
+static int seam_stat(const char *p, struct stat *st) { if (strcmp(p, "/private") == 0) { errno = EACCES; return -1; } return (stat)(p, st); }')"
+PREP="$(seam prepare '#define pfx_prepare(p, o) seam_prepare(p, o)
+static int seam_prepare(const char *p, const struct pfx_ops *o) { FILE *f = fopen(getenv("SEAM_OUT"), "w"); if (f) { fputs(p, f); fclose(f); } return (pfx_prepare)(p, o); }')"
+UID0="$(seam uid0 '#define getuid seam_getuid
+static uid_t seam_getuid(void) { return 0; }')"
 ROOT="$(seam root '#define geteuid seam_geteuid
 static __attribute__((unused)) uid_t seam_geteuid(void) { return 0; }')"
-if [ -z "$PERM" ] || [ -z "$NOHOME" ] || [ -z "$RANGE" ] || [ -z "$FAILS" ] || [ -z "$EMPTY" ] || [ -z "$ROOT" ]; then fail "a seam copy of dmac did not build"
+if [ -z "$REL" ] || [ -z "$LONG" ] || [ -z "$STATS" ] || [ -z "$PREP" ] || [ -z "$UID0" ] || [ -z "$PERM" ] || [ -z "$NOHOME" ] || [ -z "$RANGE" ] || [ -z "$FAILS" ] || [ -z "$EMPTY" ] || [ -z "$ROOT" ]; then fail "a seam copy of dmac did not build"
 else
 	# ERANGE and then success is a normal lookup: the account's home ($H, with another HOME) is still refused, and a plain folder starts
 	ENGINES_DIR="$E" NEGHOME="$S/absent" NEGDMAC="$RANGE" neg "the account lookup is retried after ERANGE, its home is refused" 64 "$H is a home folder" --prefix "$H" "$N"
 	P="$(fresh seam-range)"; mkcomplete "$P"; GODMAC="$RANGE" go --prefix "$P" "$N"; started "a lookup that needs a second try starts a complete prefix" "launch|--root|$P|$L|$N"
-	for w in FAILS:"the lookup fails" EMPTY:"the lookup finds no entry" PERM:"the lookup fails with EPERM" NOHOME:"the entry has an empty home folder"; do
+	for w in FAILS:"the lookup fails" EMPTY:"the lookup finds no entry" PERM:"the lookup fails with EPERM" NOHOME:"the entry has an empty home folder" REL:"the entry has a relative home folder" LONG:"the entry has a home folder that does not fit"; do
 		var="${w%%:*}" what="${w#*:}"; bin="${!var}"
 		P="$(fresh seam-complete)"; mkcomplete "$P"; tree "$P" > "$S/tree-sc"; GODMAC="$bin" go --prefix "$P" "$N"
 		started "$what and the prefix is complete: it starts" "launch|--root|$P|$L|$N"
@@ -291,6 +319,22 @@ else
 	done
 	# S3: an effective uid of 0 refuses --prefix, plain --root is not touched
 	NEGDMAC="$ROOT" neg "an effective uid of 0 refuses --prefix" 64 "effective uid of 0" --prefix "$S/users/plain" "$N"
+	NEGDMAC="$UID0" neg "a real uid of 0 refuses --prefix" 64 "real or effective uid of 0" --prefix "$S/users/plain" "$N"
+	# a folder above home that cannot be examined (the seam refuses stat of /private, which is above the temporary home)
+	NEGDMAC="$STATS" neg "a folder above home that cannot be examined" 64 "cannot examine a folder of" --prefix "$S/users/plain" "$N"
+	# pfx_prepare gets the resolved folder, not the name as given
+	ln -sfn "$S/p/seam-prep" "$S/link-prep"; P="$(fresh seam-prep)"; XENV=(SEAM_OUT="$S/prepared"); GODMAC="$PREP" go --prefix "$S/link-prep" "$N"; XENV=()
+	started "a prefix given as a link starts" "launch|--root|$P|$L|$N"
+	[ "$(cat "$S/prepared" 2>/dev/null)" = "$P" ] && ok "pfx_prepare gets the resolved folder, not the link" || fail "pfx_prepare gets '$(cat "$S/prepared" 2>/dev/null)', not the resolved folder $P"
+	# without a known account: / and the Data volume (which hold the users' homes and have account files of their own), a HOME that
+	# is not set or does not exist, and a direct child of /Users are refused; the checks stop at --print-engine, nothing is started
+	NEGDMAC="$FAILS" neg "no account is known: / is refused" 64 "is /Users or holds it" --prefix / "$N"
+	[ ! -d "$FL" ] || NEGDMAC="$FAILS" neg "no account is known: the Data volume is refused" 64 "is /Users or holds it" --prefix "$FL" "$N"
+	[ ! -d /Users ] || NEGDMAC="$FAILS" neg "no account is known: /Users is refused" 64 "is /Users or holds it" --prefix /Users "$N"
+	NEGHOME="" NEGDMAC="$FAILS" neg "no account is known and HOME is empty" 64 "HOME is not a folder that exists" --prefix "$S/users/plain" "$N"
+	NEGHOME="$S/absent" NEGDMAC="$FAILS" neg "no account is known and HOME does not exist" 64 "HOME is not a folder that exists" --prefix "$S/users/plain" "$N"
+	if [ -d /Users/Shared ]; then NEGDMAC="$FAILS" neg "no account is known: a folder directly inside /Users is refused" 64 "directly inside /Users" --prefix /Users/Shared "$N"
+	else echo "SKIP no account and a folder inside /Users: there is no /Users/Shared"; fi
 	P="$S/users/plain"; GODMAC="$ROOT" go --root "$P" "$N"; started "an effective uid of 0 does not touch plain --root" "launch|--root|$P|$L|$N"
 fi
 # a complete prefix needs no account reader, so a start where no process can be forked (no lookup by child) still works
