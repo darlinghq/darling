@@ -43,8 +43,8 @@ mut provider-env-allows-dyld "$DR" 's/"__CF_USER_TEXT_ENCODING", 0/"__CF_USER_TE
 mut provider-takes-mac-bootstrap "$RP" 's/ \&\& a\[0\] != bootstrap_port;/;/' 'only inherited'
 mut provider-inherits-descriptors "$DR" 's/ | POSIX_SPAWN_CLOEXEC_DEFAULT//' 'no descriptor'
 mut provider-keeps-caller-cwd "$DR" 's/ || posix_spawn_file_actions_addchdir_np(&fa, "\/")//' 'working directory'
-mut provider-home-from-caller "$DR" 's/val = home; \/\/ not the caller/val = getenv("HOME"); \/\/ not the caller/' 'fixed PATH, HOME'
-mut provider-caller-tmpdir "$DR" 's/val = l > 0 \&\& l <= sizeof tmp ? tmp : NULL;/val = getenv("TMPDIR") + 0 * l;/' 'fixed PATH, HOME'
+mut provider-home-from-caller "$DR" 's/val = home; \/\/ not the caller/val = getenv("HOME") + 0 * (long)(home != 0); \/\/ not the caller/' 'fixed PATH, HOME'
+mut provider-caller-tmpdir "$DR" 's/else if (!strcmp(\*n, "TMPDIR")) val = tmp;/else if (!strcmp(*n, "TMPDIR")) val = getenv("TMPDIR") + 0 * (long)(tmp != 0);/' 'fixed PATH, HOME'
 mut provider-stdin-inherited "$DR" 's/ || posix_spawn_file_actions_addopen(&fa, 0, "\/dev\/null", O_RDONLY, 0)//' 'stdin is'
 mut provider-env-duplicates "$DR" 's/>= 0) k++;/>= 0) { k++; if (!strcmp(*n, "USER")) v[k++] = "USER=dup"; }/;s/sizeof provider_env_names \/ sizeof \*provider_env_names + 1/16/' 'every name once'
 mut run-closed-stdout "$DR" 's/^\tfor (int fd = 0; fd < 3; fd++) if (fcntl.*$//' 'closed'
@@ -58,4 +58,6 @@ mut launcher-gone-ends-at-once "$PV" 's/^\tif (!nconns()) { fprintf(stderr, "dh-
 mut launcher-gone-takes-connects "$PV" 's/^\tif (launcher_gone) { refuse(h, DH_E_PROVIDER_GONE); return; }.*$//' 'PROVIDER_GONE' # a new connection after the launcher died
 mut launcher-gone-never-ends "$PV" 's/^\tif (launcher_gone \&\& !nconns()) {.*$//' 'after the guest' # the provider waits for ever after the last guest
 mut parent-1-not-gone "$PV" 's/^\tif (parent > 1) launcher_src = /\tlauncher_src = /' 'starter exited|ends by itself within 3 s' # a starter that is gone before main, so the parent is launchd
+mut provider-no-sigpipe-handler "$PV" 's/sigaction(SIGPIPE, \&pa, 0); } \/\/ before the first output/sigaction(SIGUSR2, \&pa, 0); } \/\/ before the first output/' 'still answers PING' # a dead stderr reader ends the provider
+mut run-ignores-sigpipe "$DR" 's/\.sa_handler = on_sigpipe, \.sa_flags = SA_RESTART/.sa_handler = (on_sigpipe(0), SIG_IGN), .sa_flags = SA_RESTART/' 'default SIGPIPE' # every program dh-run starts would inherit it
 echo "== $bad not red"; [ $bad -eq 0 ]
