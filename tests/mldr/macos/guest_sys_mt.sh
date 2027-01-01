@@ -13,7 +13,7 @@ trap 'rm -rf "$D"' EXIT
 
 HANG=("fifo close" "fifo dup2" "pty close" "pty dup2" "fifo stdin")
 plain() { # GUEST_SYS_SRC OUT: the hang rows; ThreadSanitizer would report the read against the close
-	clang -arch "$HOST_ARCH" -O2 -g -Wall -Wextra -Werror -I"$MLDR" -o "$2" "$HERE/guest_sys_mt_test.c" "$1" "$MLDR/winalloc.c"
+	clang -arch "$HOST_ARCH" -O2 -g -Wall -Wextra -Werror -I"$MLDR" -DGUEST_SYS_SRC="\"$1\"" -o "$2" "$HERE/guest_sys_mt_test.c" "$MLDR/winalloc.c"
 }
 build() { # GUEST_SYS_SRC OUT
 	clang -arch "$HOST_ARCH" -O2 -g -fsanitize=thread -Wall -Wextra -Werror -I"$MLDR" -o "$2" "$HERE/guest_sys_mt_test.c" "$1" "$MLDR/winalloc.c"
@@ -83,4 +83,5 @@ hang_mutant "private copy never closed" "table" 1 "a private copy was left open"
 hang_mutant "no dup2 when no copy can be made" "table" 1 "dup2 with a full table" $'\t\tif (mark_from && g_fd_busy[from]) {' $'\t\tif (copy < 0) { fd_unlock(); return EMFILE; }\n\t\tif (mark_from && g_fd_busy[from]) {'
 hang_mutant "mark kept after a failed dup2" "table" 3 "hang: a call that must not wait did" $'\t\tfd_done(to);\n' $'\t\tif (!err) fd_done(to);\n'
 hang_mutant "source mark kept" "table" 3 "hang: a call that must not wait did" $'\t\tif (mark_from) fd_done(from);\n' ''
+hang_mutant "source never marked" "table" 1 "the source of a dup2 with a full table is not marked" 'mark_from = copy < 0 && from >= 3;' 'mark_from = false;'
 echo "guest_sys_mt: ok ($HOST_ARCH)"

@@ -9,8 +9,14 @@
  * guest_sys_mt_test hang fifo|pty close|dup2|stdin, built without ThreadSanitizer: a close or dup2 of a descriptor with a
  * read in progress, which macOS makes wait for the read, and what other threads must still be able to do meanwhile.
  * guest_sys_mt_test table, built the same way: what dup2 onto an open descriptor leaves behind, when it works, when it
- * fails and when no descriptor is free. */
+ * fails and when no descriptor is free, and what it marks busy then.
+ * The build without ThreadSanitizer names guest_sys.c or a mutant of it in GUEST_SYS_SRC and includes it, so that the
+ * table row can look at the busy marks. */
+#ifdef GUEST_SYS_SRC
+#include GUEST_SYS_SRC
+#else
 #include "guest_sys.h"
+#endif
 #include "gmem.h"
 
 #include <errno.h>
@@ -251,6 +257,7 @@ static int table(void)
 	signal(SIGALRM, on_alarm);
 	alarm(20);
 	limit(1024);
+	open_pair("fifo");
 	CHECK(!guest_sys_open(&gs, "/dev/null", O_RDONLY, 0, &a) && !guest_sys_open(&gs, "/dev/null", O_RDONLY, 0, &b), "open");
 	unsigned before = open_fds();
 	CHECK(!guest_sys_dup2(&gs, a, b, &out), "dup2 onto an open descriptor");
@@ -270,6 +277,28 @@ static int table(void)
 	CHECK(!guest_sys_dup2(&gs, a, b, &out), "dup2 with a full table");
 	CHECK(open_fds() == before, "a dup2 with a full table changed the number of descriptors");
 	CHECK(!guest_sys_close(&gs, a) && !guest_sys_close(&gs, b), "close after a dup2 with a full table");
+#ifdef GUEST_SYS_SRC
+	pthread_t reader_t, op_t;
+	/* a dup2 that waits with no number free: the marks are all that keeps its source open. Only looked at, never closed:
+	 * without the mark that close can hang the process beyond SIGKILL. */
+	CHECK(!guest_sys_open(&gs, "/dev/null", O_RDONLY, 0, &g_src), "open");
+	while (!guest_sys_open(&gs, "/dev/null", O_RDONLY, 0, &c)) {}
+	g_op = "dup2";
+	CHECK(!pthread_create(&reader_t, 0, blocked_reader, 0), "thread");
+	settle(reader_t, 0);
+	CHECK(!pthread_create(&op_t, 0, blocked_op, 0), "thread");
+	settle(op_t, &g_op_done);
+	CHECK(!g_op_done, "the dup2 did not wait for the read: nothing was tested");
+	fd_lock();
+	const bool source = g_fd_busy[g_src], target = g_fd_busy[g_r];
+	fd_unlock();
+	CHECK(write((int)g_w, "x\n", 2) == 2, "write");
+	pthread_join(reader_t, 0);
+	pthread_join(op_t, 0);
+	CHECK(source, "the source of a dup2 with a full table is not marked");
+	CHECK(target, "the target of a waiting dup2 is not marked");
+	CHECK(!g_op_err && !g_fd_busy[g_src] && !g_fd_busy[g_r], "the waiting dup2 with a full table");
+#endif
 	printf("ok guest_sys_mt table\n");
 	return 0;
 }
