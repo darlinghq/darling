@@ -403,6 +403,9 @@ static void vdec_close(dh_chan *ch, void *state)
 		dispatch_async(close_queue(), ^{ teardown(s); });
 }
 
+/* bad_release: the total of the sessions that are ended, plus that of the live ones. A session that is closing is in neither: close() takes
+ * it off the list at once and its count joins the total when its teardown ends (a drain can take 2 s). So for that time the number can be
+ * low; it is a diagnostic and complete again afterwards. */
 static int vdec_stats(char *buf, size_t n)
 {
 	unsigned sessions, bad = atomic_load(&g_bad_releases);

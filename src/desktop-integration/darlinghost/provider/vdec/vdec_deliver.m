@@ -88,6 +88,10 @@ static int fill_frame(vdec_engine *e, node *n, uint8_t *slot, vdec_desc *d)
 	return ok;
 }
 
+#ifdef DH_TEST_HOOKS
+void (*vdec_engine_test_slot_wait)(void *ctx);
+#endif
+
 static int take_slot(vdec_engine *e, uint32_t *slot)
 {
 	for (;;) {
@@ -99,6 +103,10 @@ static int take_slot(vdec_engine *e, uint32_t *slot)
 			}
 		if (atomic_load(&e->stop))
 			return 0;
+#ifdef DH_TEST_HOOKS
+		if (vdec_engine_test_slot_wait)
+			vdec_engine_test_slot_wait(e->io.ctx);
+#endif
 		idle(e, 100);
 	}
 }
