@@ -256,6 +256,18 @@ foreach(n RANGE 1 7)
 	add_test(NAME cfm_pkg${n} COMMAND test_cfm_pkg${n})
 endforeach()
 
+# The records and tables whose address the program gets or gives, with the driver of the screens itself (classic_video.c)
+add_executable(test_cfm_guest_records ${CFM_DIR}/check_guest_records.c ${CFM_LAUNCHER_DIR}/../Classic/classic_video.c)
+target_compile_options(test_cfm_guest_records PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_cfm_guest_records PRIVATE ${CFM_DIR})
+target_link_libraries(test_cfm_guest_records PRIVATE cfm_core)
+if(NOT APPLE)
+	# at base 0 the bridge's static records are the program's, as in the 32-bit process, if they are below 4 GiB
+	target_compile_options(test_cfm_guest_records PRIVATE -fno-pie)
+	target_link_options(test_cfm_guest_records PRIVATE -no-pie)
+endif()
+add_test(NAME cfm_guest_records COMMAND test_cfm_guest_records)
+
 add_executable(test_cfm_toolbox ${CFM_DIR}/check_toolbox.c)
 target_compile_options(test_cfm_toolbox PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
 target_include_directories(test_cfm_toolbox PRIVATE ${CFM_DIR})
