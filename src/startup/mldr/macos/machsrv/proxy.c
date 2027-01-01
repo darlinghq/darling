@@ -3,6 +3,7 @@
 #include "machsrv.h"
 #include <servers/bootstrap.h>
 #include <string.h>
+#include <strings.h>
 
 int machsrv_allow_load(struct machsrv *s, const char *path)
 {
@@ -21,9 +22,14 @@ int machsrv_allow_load(struct machsrv *s, const char *path)
 	return 0;
 }
 
+// Names no allowlist can open: Darling's clipboard has the service name of the Mac's own, com.apple.pasteboard.1, and a guest must never reach
+// the clipboard of the person at the Mac by it.
+static int never(const char *name) { static const char p[] = "com.apple.pasteboard"; return !strncasecmp(name, p, sizeof p - 1); }
+
 mach_port_t machsrv_proxy(struct machsrv *s, const char *name)
 {
 	int found = 0;
+	if (never(name)) return MACH_PORT_NULL;
 	for (int i = 0; i < s->nallow; i++)
 		if (!strcmp(s->allow[i], name)) found = 1;
 	if (!found) return MACH_PORT_NULL;
