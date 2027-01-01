@@ -431,7 +431,7 @@ OSStatus AudioHardwareImpl::setPropertyData(const AudioObjectPropertyAddress* in
 		}
 		case kAudioDevicePropertyStreamFormat:
 		{
-			if (inDataSize != sizeof(m_asbd))
+			if (!inData || inDataSize != sizeof(m_asbd))
 				return kAudioHardwareBadPropertySizeError;
 
 			const AudioStreamBasicDescription* setting = static_cast<const AudioStreamBasicDescription*>(inData);
