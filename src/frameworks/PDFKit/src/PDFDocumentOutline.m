@@ -29,6 +29,7 @@
 #import "PDFOutlineInternal.h"
 #import "PDFPageInternal.h"
 #import "PDFTargetReader.h"
+#import "PDFLimits.h"
 
 // GUESS: limits far above what a real table of contents has.
 static const NSUInteger maximumDepth = 64;
@@ -127,7 +128,7 @@ static char outlineRootKey;
                 NSUInteger depth = [[depths objectAtIndex: n] unsignedIntegerValue];
                 CGPDFDictionaryRef dictionary = [[dictionaries objectAtIndex: n] pointerValue];
                 const char *key = "First";
-                while (depth < maximumDepth && [items count] < maximumItems) {
+                while (depth < maximumDepth) {
                     BOOL more;
                     @synchronized (_lock) {
                         more = CGPDFDictionaryGetDictionary(dictionary, key, &dictionary)
@@ -135,6 +136,10 @@ static char outlineRootKey;
                     }
                     if (!more)
                         break;
+                    if ([items count] >= maximumItems) {
+                        DarlingPDFNoteLimit(&_lock->_limitsLogged, DarlingPDFLimitOutlineItems);
+                        break;
+                    }
                     NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
                     PDFOutline *item = [[PDFOutline alloc] init];
                     @try {
