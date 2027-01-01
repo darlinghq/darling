@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// libdarlinghost client: dh_connect/dh_disconnect over Mach messages, every other call DH_E_UNSUPPORTED in H0. One source, two builds:
+// libdarlinghost client: dh_connect/dh_disconnect over Mach messages; the channel calls are DH_E_UNSUPPORTED here, except dh_map, dh_sync, dh_unmap and dh_doorbell_port (dh_client_chan.c). One source, two builds:
 // native arm64 guest library (private libSystem, resolves through bootstrap_look_up) and -DDH_HOST_SIDE (host libSystem, resolves once
 // through dh_host_resolve, never looks up in dh_connect). Per A12 it never uses the thread's special reply port, mig_get_reply_port
 // or the SYNC options: each call allocates its own reply receive right and destroys it (dh_client_call.h).
 #include "darlinghost.h"
 #include "dh_client_call.h"
+#include "dh_client_chan.h"
 #include <mach/mach_time.h>
 #include <pthread.h>
 #include <stdlib.h>
@@ -295,9 +296,20 @@ int32_t dh_disconnect(uint32_t conn)
 	int dead = s->dead;
 	s->state = S_FREE; s->port = s->client = MACH_PORT_NULL; // the generation advances at the next connect, so this handle is stale at once
 	pthread_mutex_unlock(&mu);
+	dh_cchan_drop_conn(conn);
 	kern_return_t kr = dead ? MACH_SEND_INVALID_DEST : send_simple(port, DH_MSG_DISCONNECT);
 	drop_send(port); drop_recv(client);
 	return kr == MACH_SEND_INVALID_DEST ? DH_E_PROVIDER_GONE : DH_OK;
+}
+
+// See dh_client_chan.h. With ping, also the liveness probe that use() makes.
+int32_t dh_conn_check(uint32_t conn, int ping)
+{
+	if (ping) return use(conn);
+	pthread_mutex_lock(&mu);
+	int32_t r = find(conn) ? DH_OK : DH_E_HANDLE;
+	pthread_mutex_unlock(&mu);
+	return r;
 }
 
 // Every channel call in H0: the NULL-buffer rule, handle validation, then unsupported.
@@ -306,7 +318,6 @@ static int32_t chan(uint32_t conn, const void *buf, uint32_t n)
 	int32_t r = buf || !n ? use(conn) : DH_E_INVAL;
 	return r ? r : DH_E_UNSUPPORTED;
 }
-int32_t dh_doorbell_port(uint32_t conn, uint32_t ch, uint32_t *port_name) { return chan(conn, 0, 0); }
 int32_t dh_window_create(uint32_t conn, const dh_window_desc *d, uint32_t *win) { return chan(conn, 0, 0); }
 int32_t dh_window_set(uint32_t conn, uint32_t win, uint32_t what, const dh_window_desc *d, const void *utf8, uint32_t buf_bytes) { return chan(conn, utf8, buf_bytes); }
 int32_t dh_window_destroy(uint32_t conn, uint32_t win) { return chan(conn, 0, 0); }
@@ -329,6 +340,3 @@ int32_t dh_vdec_copy_frame(uint32_t conn, uint32_t s, uint32_t slot, void *dst, 
 int32_t dh_vdec_release(uint32_t conn, uint32_t s, uint32_t slot) { return chan(conn, 0, 0); }
 int32_t dh_vdec_flush(uint32_t conn, uint32_t s, uint32_t token_lo, uint32_t token_hi, uint32_t timeout_us) { return chan(conn, 0, 0); }
 int32_t dh_vdec_destroy(uint32_t conn, uint32_t s) { return chan(conn, 0, 0); }
-int32_t dh_map(uint32_t conn, uint32_t ch, uint32_t region, uint32_t flags, uint32_t *addr_lo, uint32_t *addr_hi, uint32_t *len) { return chan(conn, 0, 0); }
-int32_t dh_sync(uint32_t conn, uint32_t ch, uint32_t region, uint32_t dir, uint32_t offset, uint32_t bytes) { return chan(conn, 0, 0); }
-int32_t dh_unmap(uint32_t conn, uint32_t ch, uint32_t region) { return chan(conn, 0, 0); }

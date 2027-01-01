@@ -10,7 +10,7 @@
 #include <time.h>
 extern int dprintf(int, const char *, ...);
 extern void _exit(int) __attribute__((noreturn));
-enum { NCALL = 26 }; // every channel prototype in darlinghost.h; h0.sh passes the header's count as H0_NCALLS
+enum { NCALL = 22, NH1 = 4 }; // the channel prototypes that are still stubs, and dh_doorbell_port, dh_map, dh_sync and dh_unmap, which work on channels (case 1 tests them apart); h0.sh passes the header's count as H0_NCALLS
 static int fails;
 static void check(const char *name, long got, long want) { dprintf(1, got == want ? "ok   %s\n" : "FAIL %s: got %ld, want %ld\n", name, got, want); fails += got != want; }
 static long now_ms(void) { struct timeval tv; gettimeofday(&tv, 0); return tv.tv_sec * 1000L + tv.tv_usec / 1000; }
@@ -18,11 +18,11 @@ static void nap_ms(long ms) { struct timespec ts = { ms / 1000, ms % 1000 * 1000
 static int env_int(const char *n, int dflt) { const char *v = getenv(n); return v ? atoi(v) : dflt; }
 
 // Every channel call once with buf and n for the buffer arguments; isbuf marks the 9 calls that take one.
-static const char isbuf[NCALL] = { 0, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0 };
+static const char isbuf[NCALL] = { 0, 1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 1, 0, 1, 0, 0, 0 };
 static void calls(uint32_t c, const void *buf, uint32_t n, int32_t *r)
 {
 	int i = 0;
-	r[i++] = dh_doorbell_port(c, 0, 0);               r[i++] = dh_window_create(c, 0, 0);
+	r[i++] = dh_window_create(c, 0, 0);
 	r[i++] = dh_window_set(c, 0, 0, 0, buf, n);       r[i++] = dh_window_destroy(c, 0);
 	r[i++] = dh_screen_info(c, 0, 0);                 r[i++] = dh_present(c, 0, 0, buf, n, 0, 0);
 	r[i++] = dh_next_event(c, 0, 0, 0);               r[i++] = dh_readback(c, 0, (void *)buf, n, 0, 0, 0, 0);
@@ -33,8 +33,7 @@ static void calls(uint32_t c, const void *buf, uint32_t n, int32_t *r)
 	r[i++] = dh_vdec_create(c, 0, buf, n, 0);         r[i++] = dh_vdec_submit(c, 0, 0, buf, n, 0);
 	r[i++] = dh_vdec_next(c, 0, 0, 0);                r[i++] = dh_vdec_copy_frame(c, 0, 0, (void *)buf, n, 0);
 	r[i++] = dh_vdec_release(c, 0, 0);                r[i++] = dh_vdec_flush(c, 0, 0, 0, 0);
-	r[i++] = dh_vdec_destroy(c, 0);                r[i++] = dh_map(c, 0, 0, 0, 0, 0, 0);
-	r[i++] = dh_sync(c, 0, 0, 0, 0, 0);               r[i++] = dh_unmap(c, 0, 0);
+	r[i++] = dh_vdec_destroy(c, 0);
 }
 // Calls that did not give plain (withbuf for the buffer calls); the first miss is printed.
 static long wrong(uint32_t c, const void *buf, uint32_t n, int32_t plain, int32_t withbuf)
@@ -58,7 +57,9 @@ int main(void)
 	uint32_t c = 0, c2 = 0, v = 0, m = 0, u = 0, buf[4] = { 0 };
 #if CASE == 1
 	check("connect", dh_connect(DH_API_VERSION, 0, &c, &v, &m), DH_OK); check("provider_version", v, DH_API_VERSION);
-	check("the tested channel calls cover the header", NCALL, env_int("H0_NCALLS", -1));
+	check("the tested channel calls cover the header", NCALL + NH1, env_int("H0_NCALLS", -1));
+	check("dh_doorbell_port: NULL is INVAL, the connection queue is not offered, no such channel", (dh_doorbell_port(c, 0, 0) != DH_E_INVAL) + (dh_doorbell_port(c, 0, &u) != DH_E_UNSUPPORTED) + (dh_doorbell_port(c, 5, &u) != DH_E_HANDLE), 0);
+	check("dh_map, dh_sync, dh_unmap: arguments first, then the channel", (dh_map(c, 5, 1, DH_MAP_READ, &u, &v, &m) != DH_E_HANDLE) + (dh_map(c, 5, 0, DH_MAP_READ, &u, &v, &m) != DH_E_INVAL) + (dh_map(c, 5, 1, 0, &u, &v, &m) != DH_E_INVAL) + (dh_map(c, 5, 1, DH_MAP_READ, 0, &v, &m) != DH_E_INVAL) + (dh_sync(c, 5, 1, DH_SYNC_TO_PROVIDER, 0, 0) != DH_E_HANDLE) + (dh_sync(c, 5, 1, 0, 0, 0) != DH_E_INVAL) + (dh_unmap(c, 5, 1) != DH_E_HANDLE) + (dh_unmap(c, 5, 0) != DH_E_INVAL), 0);
 	check("every channel call gives DH_E_UNSUPPORTED (misses)", wrong(c, buf, 16, DH_E_UNSUPPORTED, DH_E_UNSUPPORTED), 0);
 	check("NULL buffer with a size gives DH_E_INVAL on the buffer calls (misses)", wrong(c, 0, 16, DH_E_UNSUPPORTED, DH_E_INVAL), 0);
 	check("NULL buffer with size 0 is accepted (misses)", wrong(c, 0, 0, DH_E_UNSUPPORTED, DH_E_UNSUPPORTED), 0);
@@ -68,6 +69,7 @@ int main(void)
 	check("api major mismatch", dh_connect(5u << 16, 0, &u, &v, &m), DH_E_VERSION); check("other handle is stale", dh_window_create(c + 1, 0, &u), DH_E_HANDLE);
 	check("disconnect", dh_disconnect(c), DH_OK); check("disconnect again", dh_disconnect(c), DH_E_HANDLE);
 	check("every channel call on the stale handle gives DH_E_HANDLE (misses)", wrong(c, buf, 16, DH_E_HANDLE, DH_E_HANDLE), 0);
+	check("dh_doorbell_port, dh_map, dh_sync and dh_unmap on the stale handle give DH_E_HANDLE", (dh_doorbell_port(c, 0, &u) != DH_E_HANDLE) + (dh_map(c, 5, 1, DH_MAP_READ, &u, &v, &m) != DH_E_HANDLE) + (dh_sync(c, 5, 1, DH_SYNC_TO_PROVIDER, 0, 0) != DH_E_HANDLE) + (dh_unmap(c, 5, 1) != DH_E_HANDLE), 0);
 	check("garbage handle", dh_disconnect(0xdeadbeef), DH_E_HANDLE);
 	check("reconnect gives a new handle", dh_connect(DH_API_VERSION, 0, &c2, &v, &m) + (c2 == c), DH_OK);
 	check("the old handle stays stale after reuse", dh_disconnect(c), DH_E_HANDLE); check("disconnect the new one", dh_disconnect(c2), DH_OK);
