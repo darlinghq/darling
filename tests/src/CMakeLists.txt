@@ -5393,6 +5393,14 @@ darling_guest_test(coremedia_byte_stream_names LIBRARIES CoreMedia CoreFoundatio
 darling_guest_test(coremedia_sample_buffer_data LIBRARIES CoreMedia CoreVideo CoreFoundation)
 darling_guest_test(audiotoolbox_spatialization_mode LIBRARIES AudioToolbox)
 darling_guest_test(avkit_timeline_classes LIBRARIES AppKit AVKit)
+# PrintCore: the printer list of the local server
+darling_guest_test(printcore_printer_list LIBRARIES ApplicationServices CoreFoundation)
+foreach (arch IN ITEMS x86_64 i386)
+	if (TARGET printcore_printer_list_${arch} AND TARGET PrintCore)
+		add_dependencies(printcore_printer_list_${arch} PrintCore)
+	endif()
+endforeach()
+
 darling_guest_test(printcore_printer_uuid LIBRARIES ApplicationServices CoreFoundation)
 foreach (arch IN ITEMS x86_64 i386)
 	if (TARGET printcore_printer_uuid_${arch} AND TARGET PrintCore)
