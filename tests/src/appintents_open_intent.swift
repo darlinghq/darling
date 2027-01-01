@@ -23,21 +23,15 @@ struct Open: OpenIntent {
 	@Parameter(title: "Note") var target: Note
 }
 
-// Only compiled: these get a default perform() from two protocols, and a direct call must not be ambiguous.
+// Only compiled: this gets a default perform() from two protocols, and a direct call must not be ambiguous.
 struct OpenLink: OpenIntent, URLRepresentableIntent {
 	static var title: LocalizedStringResource = "Open Link"
 	@Parameter(title: "Note") var target: Note
 	static var urlRepresentation: IntentURLRepresentation<OpenLink> { "x-note://open/\(\.$target)" }
 }
 
-struct OpenWidget: OpenIntent, WidgetConfigurationIntent {
-	static var title: LocalizedStringResource = "Open Widget"
-	@Parameter(title: "Note") var target: Note
-}
-
-func direct(_ link: OpenLink, _ widget: OpenWidget) async throws {
+func direct(_ link: OpenLink) async throws {
 	let _: Never = try await link.perform()
-	let _: Never = try await widget.perform()
 }
 
 var failures = 0

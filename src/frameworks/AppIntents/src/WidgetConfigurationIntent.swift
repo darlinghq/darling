@@ -34,15 +34,3 @@ extension WidgetConfigurationIntent {
         throw AppIntentError.Unrecoverable.notAllowed
     }
 }
-
-// Without this, an intent that also opens an item does not conform: both protocols have a default. It is compiled into
-// the caller, as the framework that applications know exports no such function.
-@available(macOS 14.0, iOS 17.0, watchOS 10.0, *)
-@available(tvOS, unavailable)
-extension WidgetConfigurationIntent where Self: OpenIntent {
-    /// Throws, as the default of an intent that configures a widget does.
-    @_alwaysEmitIntoClient
-    public func perform() async throws -> NeverResult {
-        throw AppIntentError.Unrecoverable.notAllowed
-    }
-}
