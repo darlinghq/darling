@@ -259,6 +259,10 @@ NEGHOME="$S/u2/me" neg "the folder that holds a HOME that is a link" 64 "$S/u2 i
 VOLH="/.vol/$(stat -f %d/%i "$S/other/home")"
 if [ -d "$VOLH" ]; then NEGHOME="$VOLH" neg "a HOME given by its /.vol name is not taken for no home" 64 "exists but cannot be resolved" --prefix "$S/users/plain" "$N"
 else echo "SKIP HOME by its /.vol name: $VOLH does not open"; fi
+# N1b: a /.vol name of a home below a closed folder: stat says EACCES, which is not "no home"
+mkdir -p "$S/closed/home"; VOLC="/.vol/$(stat -f %d/%i "$S/closed/home")"; chmod 000 "$S/closed"
+NEGHOME="$VOLC" neg "a HOME given by its /.vol name below a closed folder is refused" 64 "cannot check it against the home folder: cannot resolve the home folder $VOLC: Permission denied" --prefix "$S/users/plain" "$N"
+chmod 700 "$S/closed"
 # M13: a relative HOME that is a link: the folder that holds the link is refused, so the name as given is made absolute and walked
 mkdir -p "$S/u3"; ln -sfn "$S/other/home" "$S/u3/me"
 NEGCWD="$S" NEGHOME="u3/me" neg "the folder that holds a relative HOME that is a link" 64 "$S/u3 is a home folder" --prefix "$S/u3" "$N"
@@ -333,7 +337,7 @@ else
 	# pfx_prepare gets the resolved folder, not the name as given
 	ln -sfn "$S/p/seam-prep" "$S/link-prep"; P="$(fresh seam-prep)"; XENV=(SEAM_OUT="$S/prepared"); GODMAC="$PREP" go --prefix "$S/link-prep" "$N"; XENV=()
 	started "a prefix given as a link starts" "launch|--root|$P|$L|$N"
-	[ "$(cat "$S/prepared" 2>/dev/null)" = "$P" ] && ok "pfx_prepare gets the resolved folder, not the link" || fail "pfx_prepare gets the resolved folder, not the link: it got '$(cat "$S/prepared" 2>/dev/null)', want $P"
+	[ "$(cat "$S/prepared" 2>/dev/null)" = "$P" ] && ok "pfx_prepare gets the resolved folder, not the link (checked by a seam)" || fail "pfx_prepare gets the resolved folder, not the link (it got '$(cat "$S/prepared" 2>/dev/null)', want $P)"
 	# without a known account: / and the Data volume (which hold the users' homes and have account files of their own), a HOME that
 	# is not set or does not exist, and a direct child of /Users are refused; the checks stop at --print-engine, nothing is started
 	NEGDMAC="$FAILS" neg "no account is known: / is refused" 64 "is /Users or holds it" --prefix / "$N"

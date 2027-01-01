@@ -180,10 +180,11 @@ all run by `ci.sh`.
   written; the `resolv.conf` links and `private/var/run` are still made when they are missing) and one that lacks a file is
   refused. A home folder that is itself a link is checked under the name as given as well. `--prefix` is refused with a real or
   effective uid of 0 (under sudo the account's home is root's, and the user's own home would be accepted).
-  Limits of that check: a home folder reached through two links is walked by the name given and by the folder it resolves to, so
-  the folder that holds only the middle link is accepted (it is not a home folder, and nothing of the home is written into it).
-  With no account known and `HOME` naming another folder that exists, a home folder outside `/Users` that holds the three account
-  files is accepted as a prefix, and the `resolv.conf` links are then written into it; `HOME` is all there is to check against.
+  Limits of that check: a home folder reached through two or more links is walked by the name given and by the folder it resolves
+  to, so the folder that holds only the middle link is accepted (it holds only a link, and nothing is written into the home folder
+  through it). With no account known and `HOME` naming another folder that exists, a home folder that is not directly inside
+  `/Users`, or a folder that holds one, is accepted when it has the three account files, and the `resolv.conf` links are then
+  written into it; `HOME` is all there is to check against.
   The registered Mach ports are not emptied before the `execv` yet; that comes with core's helper.
   A prefix that has its account files is not changed except for the two `resolv.conf` links and `private/var/run`, which are made when they are missing. Plain `--root` never writes into DIR.
 - `fex_host` and `ppcg_host` stop a guest after 10 s with status 70; `--alarm S` changes it and

@@ -140,7 +140,10 @@ static int holds_home(const struct stat *dir, const char *home, char *why, size_
 		struct stat hs;
 		// realpath says ENOENT for a name that opens, such as /.vol/DEV/INO, so only a name that stat cannot find is nothing
 		if (e == ENOENT || e == ENOTDIR) {
-			if (stat(home, &hs) != 0) return 0;
+			if (stat(home, &hs) != 0) {
+				if (errno == ENOENT || errno == ENOTDIR) return 0;
+				return snprintf(why, sz, "cannot resolve the home folder %s: %s", home, strerror(errno)), -1;
+			}
 			return snprintf(why, sz, "the home folder %s exists but cannot be resolved to a path", home), -1;
 		}
 		errno = e;
