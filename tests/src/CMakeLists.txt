@@ -3807,11 +3807,12 @@ if (TARGET ImagePlaygroundInternal AND TARGET swiftDarwin AND DARLING_ARCHS_64BI
 		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
 			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
 		add_dependencies(${target} ImagePlaygroundInternal)
-		target_link_libraries(${target} ImagePlaygroundInternal Foundation objc
-			"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib")
+		target_link_libraries(${target} ImagePlaygroundInternal Foundation objc "${swift_dir}/libswiftCore.dylib")
 		foreach (module IN LISTS modules)
-			target_link_libraries(${target} "$<TARGET_FILE:swift${module}>")
 			add_dependencies(${target} swift${module})
+		endforeach()
+		foreach (module IN ITEMS ObjectiveC Observation CoreTransferable SwiftUI)
+			target_link_libraries(${target} "$<TARGET_FILE:swift${module}>")
 		endforeach()
 		target_link_options(${target} PRIVATE "$<TARGET_PROPERTY:swiftSwiftUI,INTERFACE_LINK_OPTIONS>")
 		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)

@@ -11,10 +11,13 @@ public enum DisplayableImage {}
 extension DisplayableImage: Transferable {
 	// GUESS: the content type.
 	public static var transferRepresentation: some TransferRepresentation {
-		DataRepresentation(exportedContentType: .png) { (image: DisplayableImage) -> Data in
-			switch image {}
-		}
+		DataRepresentation(exportedContentType: .png, exporting: refuseExport)
 	}
+}
+
+// Never called. It takes Any because the compiler warns about each body that takes a type without values.
+@Sendable private func refuseExport(_ image: Any) async throws -> Data {
+	throw CocoaError(.featureUnsupported)
 }
 
 public enum CreationViewStyle {

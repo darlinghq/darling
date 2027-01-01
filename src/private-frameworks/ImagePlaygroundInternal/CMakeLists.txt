@@ -58,7 +58,8 @@ target_compile_options(ImagePlaygroundInternal PRIVATE -fno-objc-arc)
 set_target_properties(ImagePlaygroundInternal PROPERTIES LINKER_LANGUAGE C)
 set_property(TARGET ImagePlaygroundInternal APPEND_STRING PROPERTY LINK_FLAGS
 	" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${DARLING_SWIFT_SOURCE_DIR}\"")
-target_link_libraries(ImagePlaygroundInternal PRIVATE "${DARLING_SWIFT_SOURCE_DIR}/libswiftCore.dylib")
+target_link_libraries(ImagePlaygroundInternal PRIVATE
+	"${DARLING_SWIFT_SOURCE_DIR}/libswiftCore.dylib" "${DARLING_SWIFT_SOURCE_DIR}/libswift_Concurrency.dylib")
 add_dependencies(ImagePlaygroundInternal ${ipi_targets})
 # By file: the targets would also link the libraries that they link themselves.
 foreach (module IN ITEMS os Observation UniformTypeIdentifiers CoreTransferable SwiftUI)
