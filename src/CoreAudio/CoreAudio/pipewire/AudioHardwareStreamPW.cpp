@@ -154,7 +154,11 @@ AudioHardwareStreamPW::Timestamps AudioHardwareStreamPW::timestamps(uint64_t fra
 	Timestamps result;
 	darling_pw_time time{};
 	long double delayNs = 0;
-	if (darling_pw_stream_get_time(m_stream, &time) == 0 && time.rate_num > 0
+	// Reads what PipeWire's thread writes.
+	darling_pw_stream_lock(m_stream);
+	const int got = darling_pw_stream_get_time(m_stream, &time);
+	darling_pw_stream_unlock(m_stream);
+	if (got == 0 && time.rate_num > 0
 		&& time.rate_denom > 0 && time.delay_ticks > 0)
 	{
 		// The ticks are in units of rate.num / rate.denom seconds (1/sample rate).
@@ -206,56 +210,54 @@ AudioHardwareStreamPW::Timestamps AudioHardwareStreamPW::timestamps(uint64_t fra
 
 void AudioHardwareStreamPW::pump()
 {
+	// The IOProc runs here, and the sound breaks when it waits for a processor.
+	darling_pw_stream_raise_thread(m_stream);
 	while (m_running.load(std::memory_order_relaxed))
 	{
 		// Serve whatever PipeWire has ready each time it asks for or has data, and at
 		// least every few milliseconds.
 		darling_pw_stream_wait_event(m_stream, kIdleWaitMilliseconds);
 
-		if (darling_pw_stream_lock(m_stream) == 0)
+		for (int i = 0; i < kMaxBuffersPerWake; ++i)
 		{
-			followBufferSize();
-			if (darling_pw_stream_state(m_stream) == DARLING_PW_STATE_STREAMING)
+			// The lock is held only to take and to give back a buffer. PipeWire's thread needs it every cycle, and
+			// would wait for an IOProc that runs or that lost the CPU.
+			darling_pw_lent_buffer lent{};
+			if (darling_pw_stream_lock(m_stream) != 0)
+				break;
+			if (i == 0)
+				followBufferSize();
+			const bool have = running() && darling_pw_stream_state(m_stream) == DARLING_PW_STATE_STREAMING
+				&& darling_pw_stream_lend(m_stream, &lent) > 0;
+			if (have)
 			{
-				for (int i = 0; i < kMaxBuffersPerWake && running(); ++i)
-				{
-#if DARLING_PW_BRIDGED
-					darling_pw_lent_buffer lent{};
-					if (darling_pw_stream_lend(m_stream, &lent) <= 0)
-						break;
-					m_scratch.resize(lent.capacity);
-					darling_pw_buffer buffer{};
-					buffer.data = m_scratch.data();
-					buffer.capacity = lent.capacity;
-					buffer.filled = lent.filled;
-					buffer.requested_frames = lent.requested_frames;
-					if (m_capture && lent.filled)
-						darling_pw_stream_lent_read(m_stream, buffer.data, lent.filled);
-					processBuffer(buffer, nullptr);
-#else
-					darling_pw_buffer buffer{};
-					void* cookie = nullptr;
-					if (darling_pw_stream_dequeue(m_stream, &buffer, &cookie) <= 0)
-						break;
-					processBuffer(buffer, cookie);
-#endif
-					if (m_latencyRaise)
-					{
-						sendLatency(m_latencyRaise);
-						m_latencyRaise = 0;
-					}
-				}
+				m_scratch.resize(lent.capacity);
+				if (m_capture && lent.filled)
+					darling_pw_stream_lent_read(m_stream, m_scratch.data(), lent.filled);
 			}
 			darling_pw_stream_unlock(m_stream);
+			if (!have)
+				break;
+			darling_pw_buffer buffer{};
+			buffer.data = m_scratch.data();
+			buffer.capacity = lent.capacity;
+			buffer.filled = lent.filled;
+			buffer.requested_frames = lent.requested_frames;
+			processBuffer(buffer);
+			if (m_latencyRaise)
+			{
+				sendLatency(m_latencyRaise);
+				m_latencyRaise = 0;
+			}
 		}
 	}
+	darling_pw_stream_release_thread(m_stream);
 }
 
-void AudioHardwareStreamPW::queueBuffer(const darling_pw_buffer& buffer, void* cookie, size_t bytes)
+void AudioHardwareStreamPW::queueBuffer(const darling_pw_buffer& buffer, size_t bytes)
 {
-#if DARLING_PW_BRIDGED
+	// Refused for a buffer that the stream removed while it was filled.
+	darling_pw_stream_lock(m_stream);
 	darling_pw_stream_lent_queue(m_stream, buffer.data, m_capture ? 0 : static_cast<uint32_t>(bytes));
-#else
-	darling_pw_stream_queue(m_stream, cookie, bytes);
-#endif
+	darling_pw_stream_unlock(m_stream);
 }

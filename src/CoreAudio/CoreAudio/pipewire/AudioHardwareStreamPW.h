@@ -41,9 +41,9 @@ public:
 	bool valid() const { return m_stream != nullptr; }
 
 protected:
-	// Called with the PipeWire stream lock held; the derived class renders into
-	// or reads from the buffer and returns it to PipeWire.
-	virtual void processBuffer(const darling_pw_buffer& buffer, void* cookie) = 0;
+	// Called without the PipeWire stream lock; the derived class renders into or reads from a copy of the
+	// server's buffer and gives it back with queueBuffer().
+	virtual void processBuffer(const darling_pw_buffer& buffer) = 0;
 
 	struct Timestamps
 	{
@@ -55,7 +55,7 @@ protected:
 	// the buffer before frameCount.
 	Timestamps timestamps(uint64_t frameCount, bool capture, int64_t queuedFrames = 0);
 	// Gives the buffer of processBuffer() back to the server with `bytes` of its data.
-	void queueBuffer(const darling_pw_buffer& buffer, void* cookie, size_t bytes);
+	void queueBuffer(const darling_pw_buffer& buffer, size_t bytes);
 	uint32_t blockFrames() const;
 	uint32_t frameBytes() const { return m_frameBytes; }
 	uint32_t channels() const { return m_channels; }
@@ -94,7 +94,7 @@ protected:
 	uint64_t m_lastInputHost = 0;
 	uint64_t m_lastOutputHost = 0;
 
-	// Where 32-bit code has the data of the buffer that is lent to it.
+	// The data of the buffer that is lent to us.
 	std::vector<uint8_t> m_scratch;
 
 	std::thread m_thread;

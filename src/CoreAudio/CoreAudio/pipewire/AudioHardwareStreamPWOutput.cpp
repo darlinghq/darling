@@ -15,13 +15,12 @@ the Free Software Foundation, either version 3 of the License, or
 #include <algorithm>
 #include <cstring>
 
-void AudioHardwareStreamPWOutput::processBuffer(const darling_pw_buffer& buffer,
-	void* cookie)
+void AudioHardwareStreamPWOutput::processBuffer(const darling_pw_buffer& buffer)
 {
 	const uint32_t bytesPerFrame = frameBytes();
 	if (!buffer.data || !bytesPerFrame)
 	{
-		queueBuffer(buffer, cookie, 0);
+		queueBuffer(buffer, 0);
 		return;
 	}
 
@@ -63,5 +62,5 @@ void AudioHardwareStreamPWOutput::processBuffer(const darling_pw_buffer& buffer,
 			return used;
 		});
 
-	queueBuffer(buffer, cookie, filled);
+	queueBuffer(buffer, filled);
 }

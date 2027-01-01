@@ -266,9 +266,17 @@ int darling_pw_stream_dequeue(struct darling_pw_stream* stream,
 /* used_bytes is bytes for video and frames multiplied by bytes-per-frame for audio. */
 int darling_pw_stream_queue(struct darling_pw_stream* stream, void* cookie, size_t used_bytes);
 
+/* For the thread of the caller that serves an audio stream and runs the program's code: asks rtkit, on a thread of its
+ * own, for its best nice level. Without rtkit, refused or too slow, the thread stays as it is. */
+void darling_pw_stream_raise_thread(struct darling_pw_stream* stream);
+
+/* That thread calls this before it ends: it waits, for 1.7 s at most, until rtkit has answered. */
+void darling_pw_stream_release_thread(struct darling_pw_stream* stream);
+
 /* For callers that cannot reach the buffers of the server, such as 32-bit code behind the
  * host library bridge: the same as dequeue and queue, but the data is copied. These must be
- * called with the stream lock held, and only one buffer is lent at a time. */
+ * called with the stream lock held, and only one buffer is lent at a time. The lock may be
+ * dropped between lend and lent_queue, which returns -EINVAL if the stream removed the buffer. */
 struct darling_pw_lent_buffer
 {
 	uint32_t capacity;
