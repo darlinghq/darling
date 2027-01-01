@@ -1,6 +1,6 @@
 # EmailAddressing.framework Clean-Room Provenance
 
-Minimal Darling forwarding-stub implementation (`version A`, `compatibility_version 1.0.0`, `current_version 1.0.0`). Provides link/load compatibility, `<darling-stub-forwarding.h>` forwarding, and three `EAEmailAddressParser` parsing helpers (`rawAddressFromFullAddress:`, `addressDomainFromAddress:`, and our own `angleRangeInFullAddress:`, which `EmailCore` uses for the display name, and `singleAddressPartOfFullAddress:`, with which `EmailCore` refuses text that could hold more than one address: GUESS for that rule), not full email address generation or set behavior.
+Minimal Darling forwarding-stub implementation (`version A`, `compatibility_version 1.0.0`, `current_version 1.0.0`). Provides link/load compatibility, `<darling-stub-forwarding.h>` forwarding, and four `EAEmailAddressParser` parsing helpers (`rawAddressFromFullAddress:`, `addressDomainFromAddress:`, and our own `angleRangeInFullAddress:`, which `EmailCore` uses for the display name, and `singleAddressPartOfFullAddress:`, with which `EmailCore` refuses text that could hold more than one address: GUESS for that rule), not full email address generation or set behavior.
 
 | Fact | Rung | Source |
 |---|---|---|
