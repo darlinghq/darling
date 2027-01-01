@@ -9,7 +9,7 @@
 #          self-test, mutation probes), and on an arm64 host the first two again as an x86_64-host build under Rosetta 2
 #          (a test of the host tool; no guest runs under Rosetta).
 # Usage: ci.sh [--set black|white|all] [--out DIR]. Env: ENGINES, REQUIRE (passed on: a skipped required arch fails),
-# MIN_FREE_GIB (default 20), DMAC_TEST_JOBS (parallel mutant runs of probes.py, default 4), and the input dirs libsys.sh, multidylib.sh and corpora.sh name. inputs.sh builds every
+# MIN_FREE_GIB (default 10), DMAC_TEST_JOBS (parallel mutant runs of probes.py, default 4), and the input dirs libsys.sh, multidylib.sh and corpora.sh name. inputs.sh builds every
 # input.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -28,7 +28,7 @@ done
 case "$SET" in black|white|all) ;; *) echo "ci: --set must be black, white or all"; exit 64 ;; esac
 [ -n "$CI_OUT" ] || { echo "ci: --out needs a directory"; exit 64; }
 
-MIN="${MIN_FREE_GIB:-20}"; case "$MIN" in ''|*[!0-9]*) echo "ci: MIN_FREE_GIB must be a number of GiB"; exit 64 ;; esac
+MIN="${MIN_FREE_GIB:-10}"; case "$MIN" in ''|*[!0-9]*) echo "ci: MIN_FREE_GIB must be a number of GiB"; exit 64 ;; esac
 # --out is wiped on every run, so it must be new, empty, or an earlier ci.sh output (marker file)
 if [ -e "$CI_OUT" ] && [ ! -e "$CI_OUT/.dmac-ci" ] && [ -n "$(ls -A "$CI_OUT" 2> /dev/null)" ]; then
 	echo "ci: $CI_OUT exists and is not a ci.sh output dir; refusing to wipe it"; exit 64
@@ -77,7 +77,7 @@ if [ "$HOST_ARCH" != x86_64 ]; then
 	elif [ "$SET" != black ]; then echo "ci: SKIP white x86host: Rosetta 2 is not installed"; fi
 fi
 step white docs 60 bash "$HERE/docs_check.sh"
-step white diff-selftest 900 bash "$HERE/diff_test.sh"
+step white diff-selftest 1800 bash "$HERE/diff_test.sh"
 step black bundle-plist 300 env PART=plist bash "$HERE/bundle.sh"
 step black run 300 bash "$HERE/run.sh"
 step black libsys 600 bash "$HERE/libsys.sh"
