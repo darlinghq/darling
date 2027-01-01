@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
 # run-tests.sh [--sanitize] [--no-apple] [--archs "arm64 x86_64"]
-# Builds Darling's CoreMedia and CoreVideo sources on this Mac against Apple's CoreFoundation, links the 16 tests of
+# Builds Darling's CoreMedia and CoreVideo sources on this Mac against Apple's CoreFoundation, links the 17 tests of
 # tests/src listed below against them, and runs them on the host architecture and on x86_64 through Rosetta 2. The
 # same tests are also linked against Apple's own CoreMedia and CoreVideo, as the oracle. A test passes when it exits
 # 0 (their last lines differ: PASS, OK, FAILED). A pass only counts when the binary holds Darling's CM and CV code,
@@ -12,7 +12,7 @@ tests="coremedia_attachments coremedia_block_buffer_ranges coremedia_block_buffe
 	coremedia_format_extension_keys coremedia_h264_parameter_sets coremedia_memorypool coremedia_objects
 	coremedia_sample_buffer_data coremedia_simplequeue coremedia_time_dictionary coremedia_time
 	corevideo_attachment_value_release corevideo_has_attachment corevideo_image_buffer_color_space
-	corevideo_iosurface_pixel_buffer corevideo_pixel_buffer"
+	corevideo_iosurface_pixel_buffer corevideo_pixel_buffer corevideo_pixel_buffer_guard"
 apple=1
 while [ $# -gt 0 ]; do
 	case $1 in
@@ -33,13 +33,14 @@ for arch in $(host_archs); do
 		extra=$(link_extra "$arch" "$t")
 		par "$cc" -arch "$arch" $cflags $includes "$root/tests/src/$t.c" "$objs"/*.o $frameworks_link $extra \
 			${COREMEDIA_BIND_APPLE:+-framework CoreMedia -framework CoreVideo} -o "$bins/$t.dar"
-		[ -z "$apple" ] || par "$cc" -arch "$arch" -O1 -w "$root/tests/src/$t.c" -framework CoreMedia \
+		[ -z "$apple" ] || par "$cc" -arch "$arch" -O1 -w -I"$frameworks/CoreVideo/private" "$root/tests/src/$t.c" -framework CoreMedia \
 			-framework CoreVideo $frameworks_link $extra -o "$bins/$t.apple"
 	done
 	par_wait || { fail "$arch: a test does not link"; continue; }
 
-	dar_pass=0 apple_pass=0 napple=0
+	dar_pass=0 apple_pass=0 napple=0 ntests=0
 	for t in $tests; do
+		ntests=$((ntests + 1))
 		check_binding "$bins/$t.dar" "$arch $t"
 		run_test 60 "$bins/$t.dar" >"$bins/$t.out" 2>&1
 		rc=$?
@@ -59,7 +60,7 @@ for arch in $(host_archs); do
 			note "$arch $t fails on Apple's frameworks and is not in known_apple_failures.txt"
 		fi
 	done
-	echo "$arch: Darling $dar_pass/16${apple:+, Apple $apple_pass/$napple}"
+	echo "$arch: Darling $dar_pass/$ntests${apple:+, Apple $apple_pass/$napple}"
 done
 
 finish run-tests

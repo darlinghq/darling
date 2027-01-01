@@ -29,6 +29,10 @@ bits-per-component-off-by-one	diff	CoreVideo/src/CVPixelFormatDescription.c	s/kC
 block-width-seven	diff	CoreVideo/src/CVPixelFormatDescription.c	s/kCVPixelFormatBlockWidth, spec->blockWidth\)/kCVPixelFormatBlockWidth, 7)/	DIFFERS .*BlockWidth: 7	no
 short-stride-error-code	diff	CoreVideo/src/CVPixelBuffer.c	s/(bytesPerRow \/ format->bytesPerElement\[0\]\)\s*return )kCVReturnInvalidArgument/${1}kCVReturnInvalidSize/	DIFFERS .*bytes short stride	no
 planar-data-size-plus-16	diff	CoreVideo/src/CVPixelBuffer.c	s/buffer->dataSize = total;/buffer->dataSize = total + 16;/	DIFFERS .*created 420v 33x19 data size	no
+guard-null-base-allowed	tests	CoreVideo/private/CVPixelBufferGuard.h	s/base == NULL \|\| //	FAIL: @ARCH@ corevideo_pixel_buffer_guard: Darling rc=	no
+guard-width-claim-ignored	tests	CoreVideo/private/CVPixelBufferGuard.h	s/CVPixelBufferGetWidthOfPlane\(buffer, plane\) < width/0/	FAIL: @ARCH@ corevideo_pixel_buffer_guard: Darling rc=	no
+guard-short-stride-allowed	tests	CoreVideo/private/CVPixelBufferGuard.h	s/stride < width \* bytesPerPixel/0/	FAIL: @ARCH@ corevideo_pixel_buffer_guard: Darling rc=	no
+guard-pixel-size-overflow-allowed	tests	CoreVideo/private/CVPixelBufferGuard.h	s/width > \(size_t\) PTRDIFF_MAX \/ bytesPerPixel \|\| //	FAIL: @ARCH@ corevideo_pixel_buffer_guard: Darling rc=	no
 LIST
 }
 

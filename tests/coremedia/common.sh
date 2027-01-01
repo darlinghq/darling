@@ -20,7 +20,7 @@ cm_sources="CMTime CMTimeRange CMTimeMapping CMSampleBuffer CMCore CMAttachment 
 cv_sources="CVPixelBuffer CVPixelFormatDescription constants CVHostTime"
 frameworks_link="-framework CoreFoundation -framework IOSurface -framework CoreGraphics"
 includes="-I$here/cfruntime_shim -I$frameworks/CoreMedia/include -I$frameworks/CoreVideo/include
-	-I$frameworks/CoreMedia/src -I$frameworks/CoreVideo/src"
+	-I$frameworks/CoreMedia/src -I$frameworks/CoreVideo/src -I$frameworks/CoreVideo/private"
 
 sanitize_flags="-fsanitize=address,undefined -fno-sanitize-recover=all"
 cflags="-O1 -g -fno-omit-frame-pointer -w"
