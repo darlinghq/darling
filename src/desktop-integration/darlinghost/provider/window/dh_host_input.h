@@ -117,46 +117,57 @@ static inline uint32_t dhi_char(NSString *s, uint32_t code) {
 // view observed and from the kind of the current keyboard input source, never from the return value of [NSTextInputContext handleEvent:]
 // (it is YES for plain typing, Return and arrows too, measured).
 //   PLAIN          send KEY_DOWN as usual, x the character. The inserted text, if any, is the key's own character, already in x.
-//   USED           an input method took the key (keys of a composition, a candidate pick, Return that commits, Escape that cancels):
-//                  send neither DOWN nor UP; the text it inserted goes out alone as TEXT.
+//   USED           an input method took the key (keys of a composition, a candidate pick, Return that commits, Escape that cancels) and
+//                  did not hand it back as a command: send neither DOWN nor UP; the text it inserted goes out alone as TEXT.
 //   TEXT_FOLLOWS   the key completed a dead key or inserted text other than its own character: KEY_DOWN with x 0 and y, then the text as
 //                  TEXT (dhi_text_insert), never also in x.
-//   DEAD           a dead key itself (marked text appears on a keyboard layout): KEY_DOWN with x 0 and y, no text.
-//   TEXT_THEN_KEY  a pending dead key was ended by a command key (Return, arrows, Tab): the dead key's text goes out as TEXT first, then
-//                  the key itself as a plain KEY_DOWN, so the key is not lost.
+//   DEAD           a dead key itself (marked text appears on a keyboard layout): KEY_DOWN with x 0 and y, no text. Its UP goes out too.
+//   TEXT_THEN_KEY  the text system inserted text and handed the key back as a command (doCommandBySelector:, for Return, Tab, Escape,
+//                  Delete, arrows ...: a dead key's accent, or the syllable a Korean method commits): the text goes out as TEXT first, then
+//                  the key itself as a KEY_DOWN whose x is the key's own scalar (the last one of characters, which also holds the text).
+// A command always decides first: a key that was handed back is never USED, so it is not lost.
 // layout: the current keyboard input source is a keyboard layout (dhi_input_source_is_layout); then only dead keys can compose. On an
 // input method, or when the type cannot be read (layout 0), any marked text means an input method.
-// W5's view does, for every key-down in the key window:
+// W5's view does, for every key-down in the key window (not for keys with Command: offer those to the menu, not to the text system;
+// after a dead key Command A would give x 0 and a text):
 //   1. layout = dhi_input_source_is_layout() (main thread); marked_before = [view hasMarkedText]; dhi_im im = {0}; the view's
-//      insertText:replacementRange: calls dhi_im_insert(&im, str, event) and keeps str, doCommandBySelector: calls dhi_im_command(&im);
+//      insertText:replacementRange: calls dhi_im_insert(&im, str, event) and keeps a COPY of str (AppKit may pass its own marked string, which the view then clears), doCommandBySelector: calls dhi_im_command(&im);
 //   2. [[view inputContext] handleEvent:event], ignoring its result;
 //   3. mode = dhi_key_mode(marked_before, [view hasMarkedText], &im, layout); for TEXT_THEN_KEY the kept text goes out as TEXT before the
 //      KEY_DOWN; dhi_event(..., mode, ...) gives the KEY_DOWN (nothing for USED); for TEXT_FOLLOWS and USED the kept text goes out as
-//      TEXT (dhi_text_insert), after the KEY_DOWN; for PLAIN and DEAD no text goes out.
+//      TEXT (dhi_text_insert), after the KEY_DOWN; for PLAIN and DEAD no text goes out. Each dhi_text_insert needs its own output buffer
+//      of DHI_TEXT_MAX events (two inserts of 200 scalars do not fit in one DHI_OUT_MAX).
+//   4. insertText: outside a key-down (emoji panel, dictation, a click on a candidate): send dhi_text_insert(str, 0, 0, ns, ...) at once.
+//   5. Before FOCUS 0 (dhi_focus_lost) or a change of the input source during a composition: [inputContext discardMarkedText] and clear
+//      the view's marked text, or the next key starts with "marked before". replacementRange is ignored: text already sent stays sent.
 // The press-and-hold accent menu is not covered by the two source types: W5 must settle it (probably switched off for our view).
-// KNOWN LIMIT: W5 must measure dead keys and one real input method (Pinyin or Japanese) in a real window; only rows marked "measured"
-// below were measured, in this process with a real NSTextInputContext and synthetic events (US International layout, no input method,
-// no window), and the system makes no marked text or dead-key state for those. Every row with marked text is reasoning.
-// Table (mb: marked before, ma: marked after, ins: scalars inserted, own: inserted text is the key's own characters, cmd: a command seen):
-//   layout:  (0,0,1,own,0) plain typing PLAIN [measured]; (0,0,0,0,cmd) Return, arrows, Tab, Escape, Cmd keys PLAIN [measured];
-//            (0,0,0,0,0) Option E as an empty synthetic event PLAIN [measured]; (0,1,0,0,0) dead key DEAD [reasoning];
-//            (1,0,ins>0,0,0) e, Space or X after a dead key TEXT_FOLLOWS [reasoning]; (1,0,ins>0,0,cmd) Return after a dead key
-//            TEXT_THEN_KEY [reasoning]; (1,0,0,0,any) Escape or Backspace after a dead key PLAIN [reasoning]; (1,1,0,0,0) a second dead
-//            key DEAD, (1,1,ins>0,0,0) TEXT_FOLLOWS [reasoning]; (0,0,ins>0,not own,0) TEXT_FOLLOWS [reasoning].
-//   other:   (mb or ma, any) USED [reasoning]; (0,0,1,own,0) PLAIN; (0,0,0,0,any) PLAIN; (0,0,ins>0,not own,0) USED, full-width
-//            punctuation [reasoning]. A command with no composition is always PLAIN.
+// KNOWN LIMIT: W5 must measure one real input method (Pinyin or Japanese) in a real window: the input-method rows are reasoning. The
+// keyboard-layout rows are measured (input_test.m, one child process per sequence): events made with CGEventCreateKeyboardEvent, turned
+// into NSEvents and given to [NSTextInputContext handleEvent:] in this process do make marked text, with nothing posted and no window
+// shown. Those rows need a layout where Option E is a dead key (US, ABC, US International) and are skipped, visibly, otherwise.
+// Table (mb: marked before, ma: marked after, ins: scalars inserted, own: inserted text is the key's own characters, cmd: a command seen),
+// [measured] = run on US International PC, macOS 26.1; [reasoning] = not seen:
+//   any:     (cmd, ins>0, not the key's own alone) TEXT_THEN_KEY [measured: dead key then Return, Tab, Escape, Delete, arrows, keypad
+//            Enter; reasoning: a Korean method]; (cmd, otherwise) PLAIN [measured].
+//   layout:  (0,0,1,own,0) plain typing PLAIN [measured]; (0,0,0,0,0) Option E as an empty event PLAIN [measured]; (0,1,0,0,0) dead
+//            key DEAD [measured]; (1,0,ins>0,0,0) e, Space, X or another dead key after a dead key TEXT_FOLLOWS [measured]; (1,0,0,0,0) a
+//            key after a dead key that inserts nothing PLAIN [reasoning: Escape and Backspace do insert the accent, see cmd];
+//            (1,1,0,0,0) DEAD, (1,1,ins>0,0,0) TEXT_FOLLOWS [reasoning]; (0,0,ins>0,not own,0) TEXT_FOLLOWS [reasoning].
+//   other:   (mb or ma, cmd 0) USED [reasoning]; (0,0,1,own,0) PLAIN; (0,0,ins>0,not own,0) USED, full-width punctuation [reasoning].
 enum { DHI_KEY_PLAIN = 0, DHI_KEY_USED = 1, DHI_KEY_TEXT_FOLLOWS = 2, DHI_KEY_DEAD = 3, DHI_KEY_TEXT_THEN_KEY = 4 };
 static inline int dhi_key_mode_of(int mb, int ma, unsigned ins, int own, int cmd, int layout) {
+	// A command means the text system handed the key back: it is not used. Its text, if any, first, then the key itself.
+	if (cmd) return ins > 0 && !(own && !mb && ins == 1) ? DHI_KEY_TEXT_THEN_KEY : DHI_KEY_PLAIN;
 	if (!mb && !ma) {                                                     // no composition
-		if (cmd || ins == 0) return DHI_KEY_PLAIN;
+		if (ins == 0) return DHI_KEY_PLAIN;
 		if (ins == 1 && own) return DHI_KEY_PLAIN;                        // plain typing
 		return layout ? DHI_KEY_TEXT_FOLLOWS : DHI_KEY_USED;              // other text: a dead key's result, or an input method's
 	}
 	if (!layout) return DHI_KEY_USED;                                     // an input method works on it, its text goes out alone
 	if (!mb) return ins > 0 ? DHI_KEY_TEXT_FOLLOWS : DHI_KEY_DEAD;        // a dead key starts (with text: one was already pending)
 	if (ma) return ins > 0 ? DHI_KEY_TEXT_FOLLOWS : DHI_KEY_DEAD;         // a dead key after a dead key
-	if (ins == 0) return DHI_KEY_PLAIN;                                   // Escape or Backspace ended the pending dead key
-	return cmd ? DHI_KEY_TEXT_THEN_KEY : DHI_KEY_TEXT_FOLLOWS;            // its text, then the command key itself / the completing key
+	if (!ins) return DHI_KEY_PLAIN;                                       // a pending dead key ended with nothing inserted
+	return DHI_KEY_TEXT_FOLLOWS;                                          // the completing key
 }
 // The current keyboard input source is a keyboard layout (not an input method or input mode). Main thread only. 0 if it cannot be read.
 static inline int dhi_input_source_is_layout(void) {
@@ -181,13 +192,19 @@ static inline int dhi_key_mode(int marked_before, int marked_after, const dhi_im
 
 // A key-down: KEY_DOWN with x the character produced and y the one without modifiers but Shift (0 for none). Several characters are TEXT
 // events after a KEY_DOWN whose x is 0; never both, and none with Control or Command held. held: the guest already has this key down; if
-// not, a REPEAT flag is cleared (the key came back over a focus change), so the guest sees a first press. text_follows: x is 0 and no TEXT
-// is made here, the caller sends it (dhi_text_insert).
-static inline int dhi_keydown(NSEvent *e, uint64_t ns, int held, int text_follows, dh_event *out) {
+// not, a REPEAT flag is cleared (the key came back over a focus change), so the guest sees a first press. xmode: DHI_X_CHAR as above;
+// DHI_X_ZERO: x is 0 and no TEXT is made here, the caller sends it (dhi_text_insert); DHI_X_LAST: x is the last scalar of the characters
+// (they start with a dead key's text, already sent) and no TEXT is made here.
+enum { DHI_X_CHAR = 0, DHI_X_ZERO = 1, DHI_X_LAST = 2 };
+static inline int dhi_keydown(NSEvent *e, uint64_t ns, int held, int xmode, dh_event *out) {
 	uint32_t code = e.keyCode, v[DHI_TEXT_MAX], mods = dhi_mods(e.modifierFlags), fl = e.isARepeat && held ? DH_EVF_REPEAT : 0;
 	NSString *chars = e.characters;
 	uint32_t x = code == 76 ? 3 : dhi_char(chars, code), y = code == 76 ? 3 : dhi_char(e.charactersIgnoringModifiers, code);
-	unsigned total = dhi_no_char(code) || text_follows ? 0 : dhi_scalars(chars, v, DHI_TEXT_MAX), n = 0;
+	unsigned total = dhi_no_char(code) || xmode ? 0 : dhi_scalars(chars, v, DHI_TEXT_MAX), n = 0;
+	if (xmode == DHI_X_LAST && code != 76) { // after a dead key's text: characters holds that text first, the key's own scalar is the last
+		uint32_t w[DHI_TEXT_MAX]; unsigned m = dhi_no_char(code) ? 0 : dhi_scalars(chars, w, DHI_TEXT_MAX);
+		x = m > 0 && m <= DHI_TEXT_MAX && w[m - 1] != 0 && !(w[m - 1] >= 0xF700 && w[m - 1] <= 0xF7FF) ? w[m - 1] : 0;
+	}
 	if (code != 76 && total > 1 && !(e.modifierFlags & (NSEventModifierFlagControl | NSEventModifierFlagCommand))) {
 		dh_event *o = out + 1;
 		for (unsigned i = 0; i < total && i < DHI_TEXT_MAX; i++) {
@@ -195,18 +212,19 @@ static inline int dhi_keydown(NSEvent *e, uint64_t ns, int held, int text_follow
 			o = dhi_put(o, DH_EV_TEXT, fl, 0, 0, v[i], mods, ns); n++;
 		}
 	}
-	dhi_put(out, DH_EV_KEY_DOWN, fl, text_follows ? 0 : (int32_t)x, (int32_t)y, code, mods, ns);
+	dhi_put(out, DH_EV_KEY_DOWN, fl, xmode == DHI_X_ZERO ? 0 : (int32_t)x, (int32_t)y, code, mods, ns);
 	return 1 + (int)n;
 }
 
 // TEXT for text that is not one key and one character: what an input method inserts, from insertText:replacementRange: (see above).
-// repeat: the key being handled repeats; mods: its flags, or 0. NUL, control characters, DEL and U+F700 to U+F7FF are not text. Cut at
+// repeat: the key being handled repeats; mods: its flags, or 0. TAB, LF and CR are text (pasted or dictated text holds them, sent as they are);
+// NUL, the other control characters, DEL and U+F700 to U+F7FF are not text. Cut at
 // DHI_TEXT_MAX scalars; *truncated (may be NULL) says so. Returns the number of events written.
 static inline int dhi_text_insert(NSString *str, int repeat, NSEventModifierFlags mods, uint64_t ns, int *truncated, dh_event *out) {
 	uint32_t v[DHI_TEXT_MAX]; unsigned total = dhi_scalars(str, v, DHI_TEXT_MAX), n = 0;
 	if (truncated) *truncated = total > DHI_TEXT_MAX;
 	for (unsigned i = 0; i < total && i < DHI_TEXT_MAX; i++) {
-		if (v[i] < 0x20 || v[i] == 0x7F || (v[i] >= 0xF700 && v[i] <= 0xF7FF)) continue;
+		if ((v[i] < 0x20 && v[i] != 9 && v[i] != 10 && v[i] != 13) || v[i] == 0x7F || (v[i] >= 0xF700 && v[i] <= 0xF7FF)) continue;
 		dhi_put(&out[n++], DH_EV_TEXT, repeat ? DH_EVF_REPEAT : 0, 0, 0, v[i], dhi_mods(mods), ns);
 	}
 	return (int)n;
@@ -253,7 +271,7 @@ static inline int dhi_event(dhi_state *st, NSEvent *e, NSPoint pt, CGSize view, 
 		if (e.type == NSEventTypeKeyDown) {
 			if (mode == DHI_KEY_USED) return 0;
 			dhi_key_set(st, kc, 1);
-			return dhi_keydown(e, ns, held, mode == DHI_KEY_TEXT_FOLLOWS || mode == DHI_KEY_DEAD, out);
+			return dhi_keydown(e, ns, held, mode == DHI_KEY_TEXT_FOLLOWS || mode == DHI_KEY_DEAD ? DHI_X_ZERO : mode == DHI_KEY_TEXT_THEN_KEY ? DHI_X_LAST : DHI_X_CHAR, out);
 		}
 		if (!held) return 0;
 		dhi_key_set(st, kc, 0);
