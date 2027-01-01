@@ -3772,6 +3772,29 @@ if (TARGET ScreenReaderFramework AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
+# The names of TipsCore that the Tips app imports
+if (TARGET swiftTipsCore)
+	darling_guest_test(tipscore ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES swiftTipsCore)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(tipscore_swift_test PROGRAM
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/tipscore_swift.swift"
+		MODULES TipsCore Foundation Darwin
+		FLAGS -Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target tipscore_swift_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${tipscore_swift_test_OBJECT})
+		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		add_dependencies(${target} swiftTipsCore swiftFoundation swiftDarwin)
+		target_link_libraries(${target} swiftTipsCore Foundation objc swiftFoundation swiftDarwin
+			"${swift_dir}/libswiftCore.dylib")
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
+
 # The classes and constants of small private frameworks
 if (TARGET FMCoreLite AND TARGET FMF AND TARGET FindMyDevice AND TARGET BluetoothManager AND TARGET BluetoothServices AND TARGET BackgroundTaskManagement AND TARGET CloudDocs AND TARGET CloudSharing AND TARGET FamilyCircleUI AND TARGET CoreBluetoothUI AND TARGET CoreMediaStream
 		AND DARLING_ARCHS_64BIT)
