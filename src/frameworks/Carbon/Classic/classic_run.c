@@ -1325,9 +1325,14 @@ static const char *call_powerpc(struct run *r, uint32_t tvect, const struct cfm_
 	}
 	for (i = 0; i < info->count; i++)
 		words[i] = narrow(args[i], info->size[i]);
-	for (i = 0; i < nbufs; i++)
-		if (bufs[i].arg < CFM_INVOKE_ARGS)
-			words[bufs[i].arg] = (uint32_t)(uintptr_t)bufs[i].host;
+	for (i = 0; i < nbufs; i++) {
+		if (bufs[i].arg >= CFM_INVOKE_ARGS)
+			continue;
+		/* a block on the host's stack has no guest address: over a base it would have to go through guest memory and back, which is not done yet */
+		if (!cg_reaches(env, bufs[i].host, bufs[i].size))
+			return "Mixed Mode: a block outside the program's memory passed to a PowerPC routine is not served over a base";
+		words[bufs[i].arg] = cg_guest(env, bufs[i].host);  /* a guest address: a host address is cut in a window */
+	}
 	classic_mirror_before(&r->l->mirror);
 	if (env->host_leave)
 		env->host_leave(env->call_ctx);

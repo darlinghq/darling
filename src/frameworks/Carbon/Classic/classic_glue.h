@@ -102,6 +102,14 @@ static inline uint32_t cg_guest(const struct classic_glue_env *e, const void *ho
 	return host ? (uint32_t)((uintptr_t)host - (uintptr_t)e->base) : 0;
 }
 
+/* Whether size bytes at the host address have a guest address: they are within 4 GiB above the base (0 with no base). The window is smaller, so this
+   is a bound and not a proof, and a block on the host's stack or heap of a 64-bit host is far from it, so that cg_guest would cut its address to an
+   unrelated guest address. In a 32-bit host every pointer is within reach. */
+static inline int cg_reaches(const struct classic_glue_env *e, const void *host, uint32_t size)
+{
+	return (uintptr_t)host >= (uintptr_t)e->base && (uintptr_t)host - (uintptr_t)e->base <= (uintptr_t)UINT32_MAX - size + 1u;
+}
+
 /* The code of a definition procedure of the program (a 'WDEF', 'CDEF', 'MDEF' or 'LDEF' resource) as the program's check-load vector (Resource Manager,
    trap $A0FC) makes it, for the program that keeps its resources packed: every load of a resource that 68k code is run from goes through the same path as
    GetResource, so the loader of a definition procedure asks here first. 1 with the 68k address of the code and the program's handle of the resource; 0
