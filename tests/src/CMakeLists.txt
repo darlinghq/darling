@@ -1719,6 +1719,9 @@ darling_guest_test(appkit_view_backing_flipped DISPLAY LIBRARIES AppKit Foundati
 darling_guest_test(coreaudiokit_appkit_protocols LIBRARIES AppKit Foundation)
 darling_guest_test(iobluetoothui_appkit_protocols LIBRARIES AppKit Foundation)
 darling_guest_test(appkit_text_content_type DISPLAY LIBRARIES AppKit Foundation)
+
+# A color panel with no color leaves its picker as it was
+darling_guest_test(appkit_color_panel_nil_color DISPLAY ARCHS x86_64 i386 arm64 LIBRARIES AppKit Foundation)
 darling_guest_test(mapkit_pitch_button DISPLAY LIBRARIES MapKit AppKit Foundation)
 
 # AuthenticationServices
