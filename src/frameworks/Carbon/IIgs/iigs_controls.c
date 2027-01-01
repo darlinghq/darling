@@ -379,6 +379,8 @@ static ControlPartCode to_part(uint8_t part)
 }
 
 /* Darling draws in the window. The part that is pressed while the mouse is followed is the business of the one who follows it. */
+extern void _HIClassicScreenAcceptBlock(void);
+
 static void draw_host(struct iigs_invocation *call, struct iigs_managers *managers, struct iigs_control *control)
 {
 	struct iigs_window_place place;
@@ -394,6 +396,9 @@ static void draw_host(struct iigs_invocation *call, struct iigs_managers *manage
 	iigs_control_put_parts(managers, control, &place);
 	if (!iigs_control_visible(record) || !place.shown)
 		return;
+	/* What this call has painted on the screen with QuickDraw II is taken into the windows first: a control that the host drew
+	   there before would otherwise be painted only where it differs from what the host last saw. */
+	_HIClassicScreenAcceptBlock();
 	const RGBColor black = {0, 0, 0}, white = {0xffff, 0xffff, 0xffff};
 	RGBColor old_front, old_back;
 	RgnHandle old_clip = NewRgn();
