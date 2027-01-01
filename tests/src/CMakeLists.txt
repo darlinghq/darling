@@ -2488,6 +2488,9 @@ darling_guest_test(agl_drawables DISPLAY LIBRARIES Carbon AGL OpenGL CoreGraphic
 # AGL: textures from the windows of other contexts
 darling_guest_test(agl_surface_texture DISPLAY LIBRARIES Carbon AGL OpenGL)
 
+# AGL: the drawable of a window that is hidden
+darling_guest_test(agl_hidden_window_surface DISPLAY LIBRARIES Carbon AGL OpenGL)
+
 # AGL: renderer information is CGL's
 darling_guest_test(agl_renderer_info DISPLAY LIBRARIES Carbon AGL OpenGL)
 
@@ -6958,6 +6961,8 @@ endif()
 # OpenGL: single-buffered contexts on windows
 darling_guest_test(opengl_single_buffer DISPLAY LIBRARIES Carbon AGL OpenGL)
 darling_guest_test(opengl_single_buffer_view DISPLAY LIBRARIES AppKit OpenGL CoreFoundation)
+# GL_ATI_texture_env_combine3, from the host driver or from the framework (texture_combine3.c)
+darling_guest_test(opengl_texture_env_combine3 LIBRARIES OpenGL)
 # A context that cannot be made current leaves the current one working
 darling_guest_test(opengl_context_switch_refused LIBRARIES OpenGL)
 darling_guest_test(opengl_context_handover DISPLAY LIBRARIES Carbon AGL OpenGL)

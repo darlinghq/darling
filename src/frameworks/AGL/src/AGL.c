@@ -718,6 +718,7 @@ static OSStatus viewChanged(EventHandlerCallRef next, EventRef event, void *cont
 	(void) next;
 	(void) event;
 	sizeSurface((AGLContext) context);
+	CGLUpdateContext(((AGLContext) context)->cgl);
 	return eventNotHandledErr;
 }
 
