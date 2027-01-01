@@ -5,7 +5,7 @@ project(libcmph)
 # The source list is that of upstream's src/Makefile.am.
 set(CMPH_DIR ${CMAKE_SOURCE_DIR}/src/external/cmph)
 
-set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -nostdinc -w")
+set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -nostdinc")
 
 set(cmph_sources
 	bdz.c bdz_ph.c bmz.c bmz8.c brz.c buffer_entry.c buffer_manager.c chd.c chd_ph.c chm.c
@@ -20,7 +20,8 @@ set(DYLIB_COMPAT_VERSION "1.0.0")
 set(DYLIB_CURRENT_VERSION "1.0.0")
 
 add_darling_library(cmph SHARED ${cmph_sources})
-target_compile_options(cmph PRIVATE -O2)
+# A pointer cut to 32 bits crashes only at run time, so make it a build error
+target_compile_options(cmph PRIVATE -O2 -Werror=pointer-to-int-cast -Werror=int-to-pointer-cast)
 make_fat(cmph)
 target_link_libraries(cmph system)
 # Export only the names that macOS's library exports

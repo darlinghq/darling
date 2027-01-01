@@ -302,7 +302,8 @@ organisation: `main` is the upstream history, `master` is upstream plus Darling'
 
 - Source: <https://github.com/bonitao/cmph>, the C Minimal Perfect Hashing Library by Davi de Castro Reis, Djamel
   Belazzougui, Fabiano Cupertino Botelho and Nivio Ziviani (its `AUTHORS`; the source files carry no copyright line);
-  tag v2.0.2, commit e5f83da75bfa5cf32c65615875c327de483fe64d, unmodified.
+  tag v2.0.2, commit e5f83da75bfa5cf32c65615875c327de483fe64d, with one patch: 64-bit pointers in packed BRZ on all
+  LP64 targets (`src/brz.c`).
 - Licence: GNU LGPL (`src/external/cmph/LGPL-2`), one of the two that its `COPYING` offers, the other being MPL 1.1.
   It bundles Bob Jenkins' 1996 hash function (`src/jenkins_hash.c`), free for any use by its own notice.
 - Use: `src/libcmph` builds `/usr/lib/libcmph.dylib` from it (`src/libcmph/PROVENANCE.md`).
