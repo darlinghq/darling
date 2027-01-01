@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Darling Developers
 // Clicking annotations, of which links take the mouse, and selecting with it: a click and drag, a
-// word with two clicks, a line with three, and shift to extend. Each point stands for a caret beside
-// the character nearest to it; the rectangle of two points would hold no character on a straight drag.
-// Test: tests/src/pdfkit_view_selection.m, pdfkit_links.m
+// word with two clicks, a line with three, and shift to extend. A drag held outside the view goes on
+// scrolling. Each point stands for a caret beside the character nearest to it; the rectangle of two
+// points would hold no character on a straight drag.
+// Test: tests/src/pdfkit_view_selection.m, pdfkit_view_cursor.m, pdfkit_links.m
 
 #import <PDFKit/PDFAnnotation.h>
 #import <PDFKit/PDFDocument.h>
@@ -16,6 +17,9 @@
 #import <AppKit/NSClipView.h>
 #import <AppKit/NSEvent.h>
 #include <math.h>
+
+// GUESS: how often a drag that rests outside the view scrolls on, each time by its distance from the view.
+static const NSTimeInterval autoscrollPeriod = 0.05;
 
 static BOOL comesBefore(DarlingPDFPosition a, DarlingPDFPosition b)
 {
@@ -262,6 +266,7 @@ static BOOL isLink(PDFAnnotation *annotation)
         [super mouseDown:event];
         return;
     }
+    [self _darlingStopAutoscroll];
     NSPoint point = [self convertPoint:[event locationInWindow] fromView:nil];
     [state->pressed release];
     state->pressed = [[self _darlingAnnotationAtPoint:point] retain];
@@ -310,25 +315,68 @@ static BOOL isLink(PDFAnnotation *annotation)
     [self _darlingSelectFrom:start to:end];
 }
 
-// Scrolls by as much as the point is outside the view. Only a drag event does: nothing goes on while
-// the pointer rests.
-- (void)_darlingScrollTowards:(NSPoint)point
+// How far a point is outside the view.
+- (NSSize)_darlingDistanceOutside:(NSPoint)point
+{
+    NSRect bounds = [self bounds];
+    return NSMakeSize(point.x - fmin(fmax(point.x, NSMinX(bounds)), NSMaxX(bounds)),
+                      point.y - fmin(fmax(point.y, NSMinY(bounds)), NSMaxY(bounds)));
+}
+
+// Scrolls by as much as the point is outside the view; NO when nothing moved.
+- (BOOL)_darlingScrollTowards:(NSPoint)point
 {
     NSScrollView *scroll = _darlingState->scrollView;
-    NSRect bounds = [self bounds];
-    CGFloat x = point.x - fmin(fmax(point.x, NSMinX(bounds)), NSMaxX(bounds));
-    CGFloat y = point.y - fmin(fmax(point.y, NSMinY(bounds)), NSMaxY(bounds));
-    if ((x == 0 && y == 0) || [scroll superview] != self)
-        return;
+    NSSize outside = [self _darlingDistanceOutside:point];
+    if (NSEqualSizes(outside, NSZeroSize) || [scroll superview] != self)
+        return NO;
     NSClipView *clip = [scroll contentView];
     NSPoint before = [clip bounds].origin;
     CGFloat scale = [self scaleFactor];
-    NSPoint origin = [clip constrainScrollPoint:NSMakePoint(before.x + x / scale, before.y + y / scale)];
+    NSPoint origin = [clip constrainScrollPoint:
+        NSMakePoint(before.x + outside.width / scale, before.y + outside.height / scale)];
     if (NSEqualPoints(origin, before))
-        return;
+        return NO;
     [clip setBoundsOrigin:origin];
     [scroll reflectScrolledClipView:clip];
     [self _darlingUserScrolled];
+    return YES;
+}
+
+- (void)_darlingStopAutoscroll
+{
+    if (_darlingState == NULL)
+        return;
+    [_darlingState->autoscroll invalidate];
+    [_darlingState->autoscroll release];
+    _darlingState->autoscroll = nil;
+}
+
+// The drag goes on where it rests.
+- (void)_darlingAutoscroll:(NSTimer *)timer
+{
+    (void)timer;
+    // the timer lets go of the view when stopped, and an observer of the scroll may
+    [[self retain] autorelease];
+    struct DarlingPDFViewState *state = _darlingState;
+    // nor in a window that was closed, which may never hear of the button
+    if (!state->dragging || !state->anchored || ([self window] != nil && ![[self window] isVisible])) {
+        [self _darlingStopAutoscroll];
+        return;
+    }
+    NSPoint point = [self convertPoint:state->draggedTo fromView:nil];
+    // not after an observer of the scroll has shown another document
+    if ([self _darlingScrollTowards:point] && state->anchored)
+        [self _darlingExtendTo:[self _darlingPositionAtPoint:point]];
+}
+
+- (void)viewWillMoveToWindow:(NSWindow *)window
+{
+    // no button release follows a view that has left its window
+    if (_darlingState != NULL && [self window] != nil)
+        _darlingState->dragging = NO;
+    [self _darlingStopAutoscroll];
+    [super viewWillMoveToWindow:window];
 }
 
 - (void)mouseDragged:(NSEvent *)event
@@ -343,10 +391,24 @@ static BOOL isLink(PDFAnnotation *annotation)
     NSPoint point = [self convertPoint:[event locationInWindow] fromView:nil];
     [self _darlingScrollTowards:point];
     [self _darlingExtendTo:[self _darlingPositionAtPoint:point]];
+
+    struct DarlingPDFViewState *state = _darlingState;
+    // an observer of the scroll or the selection may have taken the view away
+    if (!state->dragging || !state->anchored)
+        return;
+    state->draggedTo = [event locationInWindow];
+    if (NSEqualSizes([self _darlingDistanceOutside:point], NSZeroSize)) {
+        [self _darlingStopAutoscroll];
+    } else if (state->autoscroll == nil) {
+        state->autoscroll = [[NSTimer timerWithTimeInterval:autoscrollPeriod target:self
+            selector:@selector(_darlingAutoscroll:) userInfo:nil repeats:YES] retain];
+        [[NSRunLoop currentRunLoop] addTimer:state->autoscroll forMode:NSRunLoopCommonModes];
+    }
 }
 
 - (void)mouseUp:(NSEvent *)event
 {
+    [self _darlingStopAutoscroll];
     struct DarlingPDFViewState *state = _darlingState;
     if (state == NULL) {
         [super mouseUp:event];
