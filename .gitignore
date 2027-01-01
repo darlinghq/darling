@@ -37,6 +37,8 @@ Module.symvers
 !/tests/adhoc-sign/**
 !/tests/coreaudio/
 !/tests/coreaudio/**
+!/tests/coremedia/
+!/tests/coremedia/**
 !/tests/launcher/
 !/tests/launcher/**
 !/tests/launchd/

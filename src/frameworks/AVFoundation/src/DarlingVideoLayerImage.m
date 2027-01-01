@@ -19,6 +19,9 @@
 
 #import "DarlingVideoLayerImage.h"
 #import <VideoToolbox/VideoToolbox.h>
+#include "CVPixelBufferGuard.h"
+#include <stdlib.h>
+#include <string.h>
 
 /* The 32-bit RGB layouts Core Graphics draws; 0 for the others. */
 static CGBitmapInfo bitmapInfoForPixelFormat(OSType format)
@@ -38,9 +41,28 @@ static CGImageRef createImageFromRGB(CVPixelBufferRef buffer, CGBitmapInfo info)
 	if (CVPixelBufferLockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly) != kCVReturnSuccess)
 		return NULL;
 	size_t width = CVPixelBufferGetWidth(buffer), height = CVPixelBufferGetHeight(buffer);
-	size_t rowBytes = CVPixelBufferGetBytesPerRow(buffer);
-	CFDataRef data = CFDataCreate(NULL, CVPixelBufferGetBaseAddress(buffer), rowBytes * height);
+	uint8_t* base = NULL;
+	size_t stride = 0;
+	// A buffer around the caller's memory may have no address or a stride below a row. Rows are copied without the
+	// padding, as the last row of the caller's memory need not have any.
+	if (!CVPixelBufferGuardPlane(buffer, 0, 4, width, height, &base, &stride))
+	{
+		CVPixelBufferUnlockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly);
+		return NULL;
+	}
+	size_t rowBytes = width * 4;
+	uint8_t* pixels = malloc(rowBytes * height);
+	if (pixels != NULL)
+	{
+		for (size_t y = 0; y < height; y++)
+			memcpy(pixels + y * rowBytes, base + y * stride, rowBytes);
+	}
 	CVPixelBufferUnlockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly);
+	if (pixels == NULL)
+		return NULL;
+	CFDataRef data = CFDataCreateWithBytesNoCopy(NULL, pixels, rowBytes * height, kCFAllocatorMalloc);
+	if (data == NULL)
+		free(pixels);
 	if (data == NULL)
 		return NULL;
 	CGDataProviderRef provider = CGDataProviderCreateWithCFData(data);
