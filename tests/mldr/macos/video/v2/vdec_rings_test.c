@@ -327,6 +327,54 @@ static void t_wake(void)
 	fx_close(&f);
 }
 
+/* A lost space bell that the next bell would hide: t_wake keeps pops coming, so a lost bell is followed by another and nobody notices. Here
+ * the provider takes ONE record per round and then does nothing until the guest has woken: the guest fills the ring, is surely blocked in
+ * its wait (the provider gives it a few ms), and only that one bell can wake it. 150 rounds, so that a bell lost in 1 of 128 is hit. A
+ * wait that ran out its slice is the failure; on a loaded machine the allowance is one. */
+typedef struct {
+	Fx *f;
+	unsigned rounds;
+	atomic_uint full, woke, expired;
+} Ls;
+
+static void *lockstep_guest(void *p)
+{
+	Ls *l = p;
+	uint8_t pay[1000];
+	uint64_t tok = 0;
+	memset(pay, 0x5c, sizeof pay);
+	for (unsigned r = 0; r < l->rounds; r++) {
+		while (gsubmit(l->f, 0, tok, tok, tok, 1, pay, sizeof pay))
+			tok++;
+		atomic_store(&l->full, r + 1);
+		if (dh_bell_wait(l->f->space, 3000000) == DH_E_TIMEOUT)
+			atomic_fetch_add(&l->expired, 1);
+		atomic_store(&l->woke, r + 1);
+	}
+	return NULL;
+}
+
+static void t_wake_lockstep(void)
+{
+	Fx f;
+	Ls l = { .f = &f, .rounds = 150 };
+	fx_open(&f, 64 << 10, 4);
+	pthread_t g;
+	pthread_create(&g, NULL, lockstep_guest, &l);
+	for (unsigned r = 0; r < l.rounds; r++) {
+		vdec_rec rec;
+		while (atomic_load(&l.full) != r + 1)
+			usleep(200);
+		usleep(3000); /* the guest is blocked in its wait */
+		CHECK(f.io.pop(f.io.ctx, &rec, 5000) == 1, "round %u: no record", r);
+		while (atomic_load(&l.woke) != r + 1)
+			usleep(200);
+	}
+	pthread_join(g, NULL);
+	CHECK(!atomic_load(&l.expired), "%u of %u rounds ended by the slice, not by the space bell", atomic_load(&l.expired), l.rounds);
+	fx_close(&f);
+}
+
 /* A wait of 350 ms with nothing to read ends after 350 ms, in slices of 100 ms: three of them run out, the last one is the rest. A loaded
  * machine can stretch a slice past the next one, so two also pass; a wait that is not cut into slices has none. */
 static void t_slices(void)
@@ -527,7 +575,7 @@ int main(int argc, char **argv)
 {
 	static const struct { const char *name; void (*fn)(void); } cases[] = {
 		{ "roundtrip", t_roundtrip }, { "peek", t_latest_peek }, { "poison", t_poison }, { "record0", t_record0 }, { "desc", t_desc },
-		{ "flags", t_flags }, { "times", t_times }, { "slot", t_slot }, { "release", t_release }, { "slices", t_slices }, { "flood", t_flood }, { "wake", t_wake }, { "teardown", t_teardown },
+		{ "flags", t_flags }, { "times", t_times }, { "slot", t_slot }, { "release", t_release }, { "slices", t_slices }, { "flood", t_flood }, { "wake", t_wake }, { "lockstep", t_wake_lockstep }, { "teardown", t_teardown },
 	};
 	/* With a case's name as the argument, only that case runs: a mutant is proven by the case that is meant to see it. */
 	for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++)
