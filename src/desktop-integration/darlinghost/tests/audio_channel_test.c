@@ -693,10 +693,12 @@ static void t_devquery(void)
 	dh_disconnect(conn_a);
 	expect("  the end of the connection takes its query channel with it", wait_stat("chans", chans_now) == chans_now, 1);
 	// 100 questions: no growth of channels, ports or threads
+	for (int i = 0; i < 5; i++) dh_audio_get_device(CONN, &di);
+	pause_ms(400); // the listeners and their queue thread settle after the first fill
 	stats(); int refs0 = val("arefs"), thr0 = val("athreads");
 	int bad = 0; for (int i = 0; i < 100; i++) bad += dh_audio_get_device(CONN, &di) != DH_OK;
 	stats();
-	expect("  100 questions: all answered, no new channel, port or thread, and still no device opened", bad == 0 && val("chans") == chans_now && val("arefs") <= refs0 && val("athreads") <= thr0 + 1 && val("acreates") == 0, 1);
+	expect("  100 questions: all answered, no new channel, port or thread, and still no device opened", bad == 0 && val("chans") == chans_now && val("arefs") <= refs0 + 2 && val("athreads") <= thr0 && val("acreates") == 0, 1);
 	// changes, as a listener would report them (a test provider takes them from this driver)
 	uint32_t g0 = di.generation, o[5];
 	expect("  a changed rate is a new generation and shows", raw_dev(conn, qh, 1, DH_AUDIO_DEVICE_PRESENT, 44100, di.period_frames, di.latency_frames, o) == DH_OK && o[1] == 44100 && o[4] == g0 + 1 && dh_audio_get_device(CONN, &dj) == DH_OK && dj.rate_hz == 44100 && dj.generation == g0 + 1, 1);

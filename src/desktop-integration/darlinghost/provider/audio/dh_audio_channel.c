@@ -7,6 +7,7 @@
 #include "dh_audio_proto.h"
 #include "dh_bell.h"
 #include "dh_channel.h"
+#include "dh_pbell.h"
 #include "dh_region.h"
 #include <dispatch/dispatch.h>
 #include <mach/mach_vm.h>
@@ -67,15 +68,6 @@ static uint32_t ring_size(uint32_t requested, uint32_t period)
 {
 	uint32_t need = period ? dh_aeng_ring_for(requested / 2 ? requested / 2 : 1, period) : 0;
 	return need > requested ? need : requested;
-}
-
-// STAND-IN until H1 part 1 has it (same name and meaning, drop this block then): a port from a guest is a plain port, not a kernel object (memory entry, semaphore,
-// host, clock): a send to one of those kills the sender with EXC_GUARD. Checked once, when the kind takes the port over.
-static int dh_bell_target_ok(mach_port_t p)
-{
-	natural_t k = 0; mach_vm_address_t a = 0;
-	if (!MACH_PORT_VALID(p)) return 0;
-	return mach_port_kobject(mach_task_self(), p, &k, &a) != KERN_SUCCESS || !k || k == IPC_OTYPE_UNKNOWN;
 }
 
 // A device query channel: it holds no memory and no doorbell (the one in the request is released), and both reply entries are MACH_PORT_NULL.

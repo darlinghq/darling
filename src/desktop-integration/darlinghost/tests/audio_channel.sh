@@ -5,7 +5,7 @@
 # One line per case; exits 1 if a case failed or, without --only, if the number of cases is not the expected one. The device case feeds the
 # output device digital silence (DH_AENG_MUTE, offered to a --test provider and a DH_TEST driver only); a host without a device prints SKIP.
 set -uo pipefail
-want_of() { case "$1" in main) echo 106 ;; mem) echo 7 ;; device) echo 17 ;; devkill) echo 6 ;; seqlock) echo 7 ;; start) echo 19 ;; startdie) echo 5 ;; devquery) echo 16 ;; offscreen) echo 5 ;; kill) echo 6 ;; *) echo 0 ;; esac; } # cases per mode; a host with no device runs 3 of the 12 device cases
+want_of() { case "$1" in main) echo 106 ;; mem) echo 7 ;; device) echo 17 ;; devkill) echo 6 ;; seqlock) echo 7 ;; start) echo 19 ;; startdie) echo 5 ;; devquery) echo 17 ;; offscreen) echo 5 ;; kill) echo 6 ;; *) echo 0 ;; esac; } # cases per mode; a host with no device runs 3 of the 12 device cases
 D="$(cd "$(dirname "$0")/.." && pwd)"; REPO="$(cd "$D/../../.." && pwd)"; MLDR="$REPO/src/startup/mldr/macos"; MS="$MLDR/machsrv"
 . "$MLDR/host/host_arch.sh"
 ARCH=$HOST_ARCH; SAN=(); MODES="main mem device offscreen kill devkill seqlock start startdie devquery"; ONLY=

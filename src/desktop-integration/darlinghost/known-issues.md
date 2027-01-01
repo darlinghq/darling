@@ -71,3 +71,8 @@ Measured (h0.sh, "pipe" and "pipeend"): stderr filled by the test itself, a seco
 A request on a connection with kept closes can take up to its limit twice: once waiting until the kept closes are sent, once for its own answer. An open sent right behind closes that are still running can be refused with DH_E_LIMIT, because the provider has not yet run them; the caller tries again. One narrow gap remains: when another thread has seen the recovery between a call's own limit and its PING, the call does not mark and may report DH_E_TIMEOUT for a request that ran.
 
 A request that timed out asks the provider with a PING and waits 100 ms for the answer (`PING_MS`). On a machine under heavy load a living provider can miss that. The connection then counts as hanging, and requests return DH_E_TIMEOUT at once, until the answer is there: the next call or `dh_conn_recoveries` sees it, and nothing has to be reset.
+
+## dh-run as a command of machsrv
+
+dh-run started as a command of machsrv gives its provider machsrv's bootstrap port, not the Mac's, as before: CoreAudio then sees no device and the audio device
+channel and dh_audio_get_device report none. Start dh-run from the Mac's own shell for a device.
