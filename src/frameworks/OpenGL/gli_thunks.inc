@@ -4773,7 +4773,9 @@ static void gli_draw_elements_instanced_base_vertex(GLIContext rend, GLenum a0, 
 }
 static void gli_multi_draw_elements_base_vertex(GLIContext rend, GLenum a0, const GLsizei *a1, GLenum a2, const GLvoid* const *a3, GLsizei a4, const GLint *a5) {
     int acquired = gli_enter(rend);
+    GL_BEFORE_DRAW(GL_DRAWS_PRIMITIVES);
     ((void (*)(GLenum, const GLsizei *, GLenum, const GLvoid* const *, GLsizei, const GLint *)) gli_host(767))(a0, a1, a2, a3, a4, a5);
+    GL_AFTER_DRAW(GL_DRAWS_PRIMITIVES);
     if (acquired == 2)
         gl_release_transient();
 }
