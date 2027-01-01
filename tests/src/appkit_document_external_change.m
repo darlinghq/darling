@@ -242,6 +242,33 @@ static void failedWriteCases(void)
         }
     }
 }
+
+static void guardCases(void)
+{
+    // A date the application sets is not a change: the file still has the date of the last save.
+    printf("step: %s\n", "a date set by the application");
+    NSString *path;
+    ECDocument *document = editedDocument(@"setdate.txt", &path);
+    [document setFileModificationDate: [NSDate dateWithTimeIntervalSince1970: 500000]];
+    expect(autosave(document) == nil && holds(path, @"ours"), @"a date set by the application: autosave writes");
+
+    // The document's own file is the same file through a link, whichever side the link is on.
+    for (int own = 0; own < 2; own++) {
+        NSString *what = own ? @"the file URL is a link" : @"saved through a link";
+        printf("step: %s\n", [what UTF8String]);
+        document = editedDocument([NSString stringWithFormat: @"linked%d.txt", own], &path);
+        NSString *link = [path stringByAppendingString: @".link.txt"];
+        expect([[NSFileManager defaultManager] createSymbolicLinkAtPath: link withDestinationPath: path error: NULL],
+            [what stringByAppendingString: @": link"]);
+        if (own)
+            [document setFileURL: [NSURL fileURLWithPath: link]];
+        changeElsewhere(path, 1000000);
+        NSError *error = nil;
+        expect(!save(document, own ? path : link, NSAutosaveInPlaceOperation, &error) && [error code] == 67000,
+            [what stringByAppendingString: @": refused"]);
+        expect(holds(path, @"theirs"), [what stringByAppendingString: @": file kept"]);
+    }
+}
 #endif
 
 int main(void)
@@ -333,6 +360,18 @@ int main(void)
         close_(document, NSAlertFirstButtonReturn);
         expect(panels == 4 && document->decided && document->mayClose, @"Save, then Save: closes");
         expect(holds(path, @"ours"), @"Save, then Save: written");
+        // The consent is for the version the question was about, not for a later one.
+        NSString *other;
+        ECDocument *consenting = editedDocument(@"consent.txt", &other);
+        changeElsewhere(other, 1000000);
+        panelAnswer = NSAlertAlternateReturn;
+        failWrite = YES;
+        [consenting saveDocumentWithDelegate: nil didSaveSelector: NULL contextInfo: NULL];
+        failWrite = NO;
+        expect(panels == 5 && holds(other, @"theirs"), @"consent: asked, and the save failed");
+        changeElsewhere(other, 2000000);
+        expect(!save(consenting, other, NSSaveOperation, NULL) && holds(other, @"theirs"),
+            @"consent: a later change is not covered");
         NSApp = application;
         changeElsewhere(path, 3000000);
         [document updateChangeCount: NSChangeDone];
@@ -426,6 +465,7 @@ int main(void)
 
 #ifndef ON_MACOS
     failedWriteCases();
+    guardCases();
 #endif
 
     [[NSFileManager defaultManager] removeItemAtPath: folder error: NULL];
