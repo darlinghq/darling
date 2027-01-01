@@ -17,7 +17,7 @@ mkdir -p "$OUT/obj"
 KIND_DEF=(); KIND_OBJ=(); KIND_FW=()
 # audio: the engine over CoreAudio, and the region helper every kind with shared memory needs
 AU="$HERE/provider/audio"
-for f in "$AU"/dh_audio_{channel,engine,device}.c; do
+for f in "$AU"/dh_audio_{channel,engine,device,devinfo}.c; do
 	o="$OUT/obj/$(basename "$f").o"; clang "${CF[@]}" -I"$AU" -c "$f" -o "$o"; KIND_OBJ+=("$o")
 done
 KIND_DEF+=(-DDH_KIND_AUDIO); KIND_FW+=(-framework CoreAudio -framework AudioToolbox)

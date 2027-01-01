@@ -332,6 +332,10 @@ int32_t dh_audio_write(uint32_t conn, uint32_t ch, const void *frames, uint32_t 
 int32_t dh_audio_clock(uint32_t conn, uint32_t ch, dh_audio_clock_t *out);
 int32_t dh_audio_read_offscreen(uint32_t conn, uint32_t ch, void *out, uint32_t buf_bytes, uint32_t *frames);
 int32_t dh_audio_close(uint32_t conn, uint32_t ch);
+/* The default output device, asked without a channel: see the comment below. */
+typedef struct { uint32_t flags, rate_hz, period_frames, latency_frames, generation; } dh_audio_device_info;
+#define DH_AUDIO_DEVICE_PRESENT 1u
+int32_t dh_audio_get_device(uint32_t conn, dh_audio_device_info *out);
 /* dh_audio_open: the samples are 1 or 2 channels (3 to 8: DH_E_UNSUPPORTED) of one of the DH_AFMT_* formats, interleaved, in the byte order the
    format names; the provider converts and the bridge never swaps. ring_frames 256 to 1048576, granted as the next power of two; latency_us 0 to
    2,000,000 is the target queue depth and must fit the ring. Out: the granted ring_frames, rate_hz (the device's, or 48000 offscreen), period_frames,
@@ -343,7 +347,13 @@ int32_t dh_audio_close(uint32_t conn, uint32_t ch);
    dh_audio_clock: a consistent snapshot, with no message to the provider; see dh_audio_clock_t for the meaning of the fields.
    dh_audio_read_offscreen: only on an offscreen connection (else DH_E_UNSUPPORTED). Takes whole frames, as many as fit buf_bytes, out of the ring:
    float32, interleaved, in the channel's channels, silence where the ring is empty. *frames is out only: the frames written to out. The virtual
-   clock advances by them. Several threads are memory-safe; each call is serialised. */
+   clock advances by them. Several threads are memory-safe; each call is serialised.
+   dh_audio_get_device: the default output device. flags DH_AUDIO_DEVICE_PRESENT and rate_hz, period_frames (the device buffer) and latency_frames
+   (device plus stream latency, no target; what dh_audio_clock_t calls latency_frames) when there is one; no device: DH_OK with all fields 0.
+   Offscreen: always present, 48000 Hz, period 480, latency 0. generation changes whenever the device, its rate or its presence changes (compare it
+   for equality; it may wrap). It starts no device and changes nothing. The first answer can take up to 150 ms (the provider asks CoreAudio once);
+   then it answers from a cache the provider keeps fresh. It counts as one channel of the connection while the connection lives (DH_E_LIMIT if
+   there is none left), made by the first call; DH_E_TIMEOUT if CoreAudio hangs. */
 
 /* video decode: VideoToolbox backend */
 int32_t dh_vdec_create(uint32_t conn, const dh_vdec_desc *d, const void *extradata, uint32_t buf_bytes, uint32_t *s);

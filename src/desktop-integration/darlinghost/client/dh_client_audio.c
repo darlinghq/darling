@@ -9,6 +9,7 @@
 #include "dh_client_chan.h"
 #include "dh_ring.h"
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -243,4 +244,78 @@ int32_t dh_audio_close(uint32_t conn, uint32_t ch)
 	memset(&q, 0, sizeof q);
 	q.h.msgh_size = sizeof q; q.h.msgh_id = DHA_DESTROY; q.handle = ch;
 	return dh_call(conn, &q.h, sizeof(dha_destroy_rep), 0, &m);
+}
+
+// dh_audio_get_device: one query channel per connection, made by the first call and found again by the later ones (two threads that ask first together make one). The
+// program never sees its handle. It ends with the connection like any channel of the client table. A failed open leaves nothing, the next call tries again.
+#define QMAGIC 0x41555131u
+#define QSLOTS 16
+static pthread_mutex_t qmu = PTHREAD_MUTEX_INITIALIZER;
+static struct { uint32_t conn, ch; } qtab[QSLOTS]; // the handle of each connection's query channel; a stale entry is found out by dh_cchan_enter and replaced
+
+static int32_t query_open(uint32_t conn, uint32_t *ch)
+{
+	dha_open q; dh_reply_buf m; mach_port_t rx, tx, none = MACH_PORT_NULL; int32_t r;
+	if ((r = dh_cchan_bell_new(&rx, &tx))) return r;
+	memset(&q, 0, sizeof q);
+	q.h.msgh_bits = MACH_MSGH_BITS_COMPLEX; q.h.msgh_size = sizeof q; q.h.msgh_id = DHA_OPEN; q.b.msgh_descriptor_count = 1;
+	q.bell = (mach_msg_port_descriptor_t){ .name = tx, .disposition = MACH_MSG_TYPE_MOVE_SEND, .type = MACH_MSG_PORT_DESCRIPTOR };
+	q.body.xflags = DHA_X_QUERY;
+	r = dh_call(conn, &q.h, sizeof(dha_open_rep), 2, &m); // the doorbell right is used up; the provider needs none for a query
+	dh_cchan_bell_free(&rx, &none);
+	if (r) return r;
+	uint32_t h; memcpy(&h, (const uint32_t *)dh_reply_body(&m, 2) + 1, sizeof h); // read once
+	mach_msg_destroy(&m.h);
+	struct au *s = calloc(1, sizeof *s);
+	if (s) s->magic = QMAGIC;
+	r = dh_cchan_add(conn, h, DH_CK_AUDIO, NULL, 0, NULL, NULL, s, free); // takes the state, also when it fails
+	if (r || !h) { destroy_at(conn, h); return r ? r : DH_E_PROVIDER; }
+	*ch = h;
+	return DH_OK;
+}
+
+static int32_t query_handle(uint32_t conn, uint32_t *ch, int fresh)
+{
+	int32_t r = DH_OK; int slot = -1, freeslot = -1;
+	pthread_mutex_lock(&qmu);
+	for (int i = 0; i < QSLOTS; i++) { if (qtab[i].conn == conn + 1) slot = i; else if (!qtab[i].conn && freeslot < 0) freeslot = i; }
+	if (slot >= 0 && fresh) { qtab[slot].conn = 0; slot = -1; }
+	if (slot >= 0) { // still there? (the connection may have ended, and the record with it)
+		dh_cchan *c = dh_cchan_enter(conn, qtab[slot].ch, DH_CK_AUDIO);
+		struct au *s = c ? dh_cchan_kind(c) : NULL;
+		int ok = s && s->magic == QMAGIC;
+		if (c) dh_cchan_leave(c);
+		if (!ok) { qtab[slot].conn = 0; slot = -1; }
+	}
+	if (slot < 0) {
+		for (int i = 0; freeslot < 0 && i < QSLOTS; i++) if (!qtab[i].conn) freeslot = i;
+		if (freeslot < 0) { qtab[0].conn = 0; freeslot = 0; } // more connections than slots: the oldest query channel stays open, a new one is made
+		r = query_open(conn, &qtab[freeslot].ch);
+		if (!r) { qtab[freeslot].conn = conn + 1; slot = freeslot; }
+	}
+	if (!r) *ch = qtab[slot].ch;
+	pthread_mutex_unlock(&qmu);
+	return r;
+}
+
+int32_t dh_audio_get_device(uint32_t conn, dh_audio_device_info *out)
+{
+	int32_t r;
+	if (!out) return DH_E_INVAL;
+	if ((r = dh_conn_check(conn, 1))) return r;
+	for (int again = 0; again < 2; again++) {
+		uint32_t ch = 0; dha_device q; dh_reply_buf m;
+		if ((r = query_handle(conn, &ch, again))) return r;
+		memset(&q, 0, sizeof q);
+		q.h.msgh_size = sizeof q; q.h.msgh_id = DHA_DEVICE; q.body.handle = ch;
+		r = dh_call(conn, &q.h, sizeof(dha_device_rep), 0, &m);
+		if (r == DH_E_HANDLE || r == DH_E_DISCONNECTED || r == DH_E_INVAL) continue; // the provider ended or lost the channel: make a new one, once
+		if (r) return r;
+		uint32_t w[5]; memcpy(w, (const uint32_t *)dh_reply_body(&m, 0) + 1, sizeof w); // read once
+		if (w[0] & ~DH_AUDIO_DEVICE_PRESENT) return DH_E_PROVIDER;
+		if (w[0] ? (w[1] < 8000 || w[1] > 384000 || !w[2] || w[2] > (1u << 20) || w[3] > (1u << 24)) : (w[1] || w[2] || w[3])) return DH_E_PROVIDER;
+		*out = (dh_audio_device_info){ w[0], w[1], w[2], w[3], w[4] };
+		return DH_OK;
+	}
+	return r;
 }
