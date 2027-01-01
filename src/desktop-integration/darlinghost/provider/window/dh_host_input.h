@@ -1,0 +1,232 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// dh_host_input: NSEvent to dh_event, for the window provider. Pure: no window, screen or permission is needed, nothing is posted, and the
+// caller supplies the view geometry and the time. The per-window state (held keys and buttons, the scroll remainder) is a dhi_state.
+// Positions come out unclamped (saturated) in told pixels with INSIDE decided first; dhq_push clamps them to the told size.
+#ifndef DH_HOST_INPUT_H
+#define DH_HOST_INPUT_H
+#import <AppKit/AppKit.h>
+#include <math.h>
+#include <string.h>
+#include <time.h>
+#include "dh_evq.h"
+
+#define DHI_OUT_MAX 256u  // room for any call: a key and its text, or the releases of 128 keys, 32 buttons and the modifiers
+#define DHI_TEXT_MAX 8u   // scalars of one key-down
+#define DHI_SCALE_MIN 50u
+#define DHI_SCALE_MAX 400u
+
+typedef struct dhi_state {
+	uint32_t keys[4];     // kVK codes 0..127 the guest believes down (modifier keys included, Caps Lock while it is on)
+	uint32_t buttons;     // buttons 0..31 the guest believes down
+	int32_t last_x, last_y; // where the last pointer event was, for the release of a button
+	double acc_x, acc_y;  // scroll lines not yet sent
+} dhi_state;
+
+static inline uint64_t dhi_now_ns(void) { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
+static inline int dhi_key_held(const dhi_state *s, uint32_t c) { return c < 128 && (s->keys[c >> 5] >> (c & 31)) & 1; }
+static inline void dhi_key_set(dhi_state *s, uint32_t c, int on) {
+	if (c >= 128) return;
+	if (on) s->keys[c >> 5] |= 1u << (c & 31); else s->keys[c >> 5] &= ~(1u << (c & 31));
+}
+
+static inline uint32_t dhi_mods(NSEventModifierFlags f) {
+	return (f & NSEventModifierFlagShift ? DH_MOD_SHIFT : 0) | (f & NSEventModifierFlagControl ? DH_MOD_CTRL : 0) |
+	       (f & NSEventModifierFlagOption ? DH_MOD_ALT : 0) | (f & NSEventModifierFlagCommand ? DH_MOD_CMD : 0) |
+	       (f & NSEventModifierFlagCapsLock ? DH_MOD_CAPS : 0);
+}
+
+// One row per modifier key. dev: its device-dependent bit; devs: the bits of both keys of the class (0 for none).
+typedef struct dhi_modkey { uint16_t code; NSEventModifierFlags cls; uint32_t dev, devs, mod; } dhi_modkey;
+static const dhi_modkey dhi_modkeys[] = {
+	{ 56, NSEventModifierFlagShift, 0x2, 0x6, DH_MOD_SHIFT }, { 60, NSEventModifierFlagShift, 0x4, 0x6, DH_MOD_SHIFT },
+	{ 59, NSEventModifierFlagControl, 0x1, 0x2001, DH_MOD_CTRL }, { 62, NSEventModifierFlagControl, 0x2000, 0x2001, DH_MOD_CTRL },
+	{ 58, NSEventModifierFlagOption, 0x20, 0x60, DH_MOD_ALT }, { 61, NSEventModifierFlagOption, 0x40, 0x60, DH_MOD_ALT },
+	{ 55, NSEventModifierFlagCommand, 0x8, 0x18, DH_MOD_CMD }, { 54, NSEventModifierFlagCommand, 0x10, 0x18, DH_MOD_CMD },
+	{ 57, NSEventModifierFlagCapsLock, 0, 0, DH_MOD_CAPS }, { 63, NSEventModifierFlagFunction, 0, 0, 0 },
+};
+enum { DHI_N_MODKEYS = sizeof dhi_modkeys / sizeof *dhi_modkeys, DHI_CAPS = 57 };
+static inline const dhi_modkey *dhi_modkey_of(uint32_t code) {
+	for (unsigned i = 0; i < DHI_N_MODKEYS; i++) if (dhi_modkeys[i].code == code) return &dhi_modkeys[i];
+	return 0;
+}
+// The levels the guest sees, from the keys it believes down.
+static inline uint32_t dhi_level(const dhi_state *s) {
+	uint32_t m = 0;
+	for (unsigned i = 0; i < DHI_N_MODKEYS; i++) if (dhi_key_held(s, dhi_modkeys[i].code)) m |= dhi_modkeys[i].mod;
+	return m;
+}
+
+static inline dh_event *dhi_put(dh_event *o, uint32_t type, uint32_t flags, int32_t x, int32_t y, uint32_t code, uint32_t mods, uint64_t ns) {
+	o->type = type; o->flags = flags; o->x = x; o->y = y; o->code = code; o->mods = mods; o->time_lo = (uint32_t)ns; o->time_hi = (uint32_t)(ns >> 32);
+	return o + 1;
+}
+
+static inline int32_t dhi_sat(double v) { return v < -1e9 ? -1000000000 : v > 1e9 ? 1000000000 : (int32_t)floor(v); }
+// pt: view points, origin bottom-left. Result in told pixels, origin top-left, not clamped. 0: unusable geometry.
+static inline int dhi_point(NSPoint pt, CGSize view, uint32_t scale_pct, int32_t *x, int32_t *y, uint32_t *flags) {
+	if (!(view.width > 0) || !(view.height > 0) || !scale_pct || !isfinite(pt.x) || !isfinite(pt.y) || !isfinite(view.width) || !isfinite(view.height)) return 0;
+	*flags = pt.x >= 0 && pt.x < view.width && pt.y >= 0 && pt.y < view.height ? DH_EVF_INSIDE : 0;
+	*x = dhi_sat(pt.x * scale_pct / 100.0);
+	*y = dhi_sat((view.height - pt.y) * scale_pct / 100.0);
+	return 1;
+}
+
+// Scroll amounts in whole lines. NSEvent deltaX and deltaY are lines for a wheel and lines derived from pixels for a trackpad, so
+// both are used as they are. The fraction stays in the state per axis, so slow scrolling is sent once it adds up to a line; it is
+// dropped when the direction reverses, when a gesture begins and when the window loses the key.
+static inline int32_t dhi_lines(double *acc, double d) {
+	if (!isfinite(d)) return 0;
+	if (d * *acc < 0) *acc = 0;
+	double t = *acc + d, w = trunc(t);
+	if (w > 32767.0) { w = 32767.0; *acc = 0; } else if (w < -32768.0) { w = -32768.0; *acc = 0; } else *acc = t - w;
+	return (int32_t)w;
+}
+
+// The scalars of a string (lone surrogates skipped), at most max; returns how many there were in all.
+static inline unsigned dhi_scalars(NSString *s, uint32_t *v, unsigned max) {
+	unsigned n = 0;
+	for (NSUInteger i = 0; i < s.length;) {
+		uint32_t c = [s characterAtIndex:i++];
+		if (c >= 0xD800 && c < 0xDC00) {
+			uint32_t lo = i < s.length ? [s characterAtIndex:i] : 0;
+			if (lo < 0xDC00 || lo > 0xDFFF) continue;
+			i++;
+			c = 0x10000 + ((c - 0xD800) << 10) + (lo - 0xDC00);
+		} else if (c >= 0xDC00 && c <= 0xDFFF) continue;
+		if (n < max) v[n] = c;
+		n++;
+	}
+	return n;
+}
+// Keys that give no character, whatever the string says: arrows, Help, Home, End, Page Up and Down, Forward Delete, F1 to F20.
+static inline int dhi_no_char(uint32_t code) {
+	static const uint8_t k[] = { 114, 115, 116, 117, 119, 121, 123, 124, 125, 126, 122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111, 105, 107, 113, 106, 64, 79, 80, 90 };
+	for (unsigned i = 0; i < sizeof k; i++) if (k[i] == code) return 1;
+	return 0;
+}
+// x of a key: the one scalar a string holds, else 0 (none, several, or private use, U+F700 to U+F8FF).
+static inline uint32_t dhi_char(NSString *s, uint32_t code) {
+	uint32_t v[2];
+	if (dhi_no_char(code) || dhi_scalars(s, v, 2) != 1 || (v[0] >= 0xF700 && v[0] <= 0xF8FF)) return 0;
+	return v[0];
+}
+
+// Not produced yet: TEXT from input methods and dead keys. W5 must send it from its NSTextInputClient (insertText:).
+// A key-down: KEY_DOWN with x the character produced and y the one without modifiers but Shift (0 for none). Several characters are TEXT
+// events after a KEY_DOWN whose x is 0; never both, and none with Control or Command held.
+static inline int dhi_keydown(NSEvent *e, uint64_t ns, dh_event *out) {
+	uint32_t code = e.keyCode, v[DHI_TEXT_MAX], mods = dhi_mods(e.modifierFlags), fl = e.isARepeat ? DH_EVF_REPEAT : 0;
+	NSString *chars = e.characters;
+	uint32_t x = code == 76 ? 3 : dhi_char(chars, code), y = code == 76 ? 3 : dhi_char(e.charactersIgnoringModifiers, code);
+	unsigned total = dhi_no_char(code) ? 0 : dhi_scalars(chars, v, DHI_TEXT_MAX), n = 0;
+	if (code != 76 && total > 1 && !(e.modifierFlags & (NSEventModifierFlagControl | NSEventModifierFlagCommand))) {
+		dh_event *o = out + 1;
+		for (unsigned i = 0; i < total && i < DHI_TEXT_MAX; i++) {
+			if (v[i] < 0x20 || v[i] == 0x7F || (v[i] >= 0xF700 && v[i] <= 0xF8FF)) continue;
+			o = dhi_put(o, DH_EV_TEXT, fl, 0, 0, v[i], mods, ns); n++;
+		}
+	}
+	dhi_put(out, DH_EV_KEY_DOWN, fl, (int32_t)x, (int32_t)y, code, mods, ns);
+	return 1 + (int)n;
+}
+
+static inline int dhi_flags_changed(dhi_state *st, NSEvent *e, uint64_t ns, dh_event *out) {
+	const dhi_modkey *k = dhi_modkey_of(e.keyCode);
+	if (!k) return 0;
+	NSEventModifierFlags f = e.modifierFlags;
+	int down;
+	if (!(f & k->cls)) down = 0;
+	else if (k->code == DHI_CAPS) down = 1;
+	else if (f & k->devs) down = (f & k->dev) != 0;
+	else down = !dhi_key_held(st, k->code);
+	if (down == dhi_key_held(st, k->code)) return 0;
+	dhi_key_set(st, k->code, down);
+	dhi_put(out, down ? DH_EV_KEY_DOWN : DH_EV_KEY_UP, 0, 0, 0, k->code, dhi_mods(f), ns);
+	return 1;
+}
+
+// Converts one NSEvent; writes at most DHI_TEXT_MAX + 1 events, returns how many (0 for an event that is not input). pt is in view points.
+static inline int dhi_event(dhi_state *st, NSEvent *e, NSPoint pt, CGSize view, uint32_t scale_pct, uint64_t ns, dh_event *out) {
+	uint32_t type = 0, code = 0, mods = dhi_mods(e.modifierFlags), fl = 0;
+	int32_t x = 0, y = 0;
+	switch (e.type) {
+	case NSEventTypeMouseMoved: type = DH_EV_MOUSE_MOVE; break;
+	case NSEventTypeLeftMouseDown: type = DH_EV_MOUSE_DOWN; break;
+	case NSEventTypeRightMouseDown: type = DH_EV_MOUSE_DOWN; code = 1; break;
+	case NSEventTypeOtherMouseDown: type = DH_EV_MOUSE_DOWN; code = (uint32_t)e.buttonNumber; break;
+	case NSEventTypeLeftMouseUp: type = DH_EV_MOUSE_UP; break;
+	case NSEventTypeRightMouseUp: type = DH_EV_MOUSE_UP; code = 1; break;
+	case NSEventTypeOtherMouseUp: type = DH_EV_MOUSE_UP; code = (uint32_t)e.buttonNumber; break;
+	case NSEventTypeLeftMouseDragged: type = DH_EV_MOUSE_DRAG; break;
+	case NSEventTypeRightMouseDragged: type = DH_EV_MOUSE_DRAG; code = 1; break;
+	case NSEventTypeOtherMouseDragged: type = DH_EV_MOUSE_DRAG; code = (uint32_t)e.buttonNumber; break;
+	case NSEventTypeScrollWheel: type = DH_EV_SCROLL; break;
+	case NSEventTypeKeyDown:
+	case NSEventTypeKeyUp: {
+		int dn = e.type == NSEventTypeKeyDown;
+		dhi_key_set(st, e.keyCode, dn);
+		if (dn) return dhi_keydown(e, ns, out);
+		dhi_put(out, DH_EV_KEY_UP, 0, 0, 0, e.keyCode, mods, ns);
+		return 1;
+	}
+	case NSEventTypeFlagsChanged: return dhi_flags_changed(st, e, ns, out);
+	default: return 0;
+	}
+	if (!dhi_point(pt, view, scale_pct, &x, &y, &fl)) return 0;
+	st->last_x = x; st->last_y = y;
+	if (type == DH_EV_SCROLL) {
+		if (e.phase & (NSEventPhaseBegan | NSEventPhaseMayBegin)) st->acc_x = st->acc_y = 0;
+		int32_t dx = dhi_lines(&st->acc_x, e.deltaX), dy = dhi_lines(&st->acc_y, e.deltaY);
+		if (dx == 0 && dy == 0) return 0;
+		code = DH_SCROLL_CODE(dx, dy);
+	} else if (type == DH_EV_MOUSE_DOWN || type == DH_EV_MOUSE_UP) {
+		if (code < 32) { if (type == DH_EV_MOUSE_DOWN) st->buttons |= 1u << code; else st->buttons &= ~(1u << code); }
+	}
+	dhi_put(out, type, fl, x, y, code, mods, ns);
+	return 1;
+}
+
+// The window stops being key: release everything still held (keys, buttons, then modifier keys, each with the levels left), then FOCUS 0.
+// Caps Lock is a state, not a held key: it stays, and dhi_focus_gained settles it.
+static inline int dhi_focus_lost(dhi_state *st, uint64_t ns, dh_event *out) {
+	dh_event *o = out;
+	for (uint32_t c = 0; c < 128; c++)
+		if (dhi_key_held(st, c) && !dhi_modkey_of(c)) { dhi_key_set(st, c, 0); o = dhi_put(o, DH_EV_KEY_UP, 0, 0, 0, c, dhi_level(st), ns); }
+	for (uint32_t b = 0; b < 32; b++)
+		if (st->buttons >> b & 1) { st->buttons &= ~(1u << b); o = dhi_put(o, DH_EV_MOUSE_UP, 0, st->last_x, st->last_y, b, dhi_level(st), ns); }
+	for (unsigned i = 0; i < DHI_N_MODKEYS; i++) {
+		uint32_t c = dhi_modkeys[i].code;
+		if (c != DHI_CAPS && dhi_key_held(st, c)) { dhi_key_set(st, c, 0); o = dhi_put(o, DH_EV_KEY_UP, 0, 0, 0, c, dhi_level(st), ns); }
+	}
+	st->acc_x = st->acc_y = 0;
+	o = dhi_put(o, DH_EV_FOCUS, 0, 0, 0, 0, dhi_level(st), ns);
+	return (int)(o - out);
+}
+
+// The window becomes key: FOCUS 1, then the modifiers that are down now and the guest does not have (flags: the keyboard's state now).
+// Without device bits only the left key of a class can be told. Caps Lock that went off meanwhile is released.
+static inline int dhi_focus_gained(dhi_state *st, NSEventModifierFlags flags, uint64_t ns, dh_event *out) {
+	dh_event *o = dhi_put(out, DH_EV_FOCUS, 0, 0, 0, 1, dhi_mods(flags), ns);
+	for (unsigned i = 0; i < DHI_N_MODKEYS; i++) {
+		const dhi_modkey *k = &dhi_modkeys[i];
+		if (!k->mod) continue;
+		int want = (flags & k->cls) && (k->code == DHI_CAPS || ((flags & k->devs) ? (flags & k->dev) != 0 : i % 2 == 0));
+		if (want == dhi_key_held(st, k->code)) continue;
+		dhi_key_set(st, k->code, want);
+		o = dhi_put(o, want ? DH_EV_KEY_DOWN : DH_EV_KEY_UP, 0, 0, 0, k->code, dhi_mods(flags), ns);
+	}
+	return (int)(o - out);
+}
+
+static inline void dhi_close(uint64_t ns, dh_event *o) { dhi_put(o, DH_EV_CLOSE_REQUEST, 0, 0, 0, 0, 0, ns); }
+
+// Backing pixel size and backingScaleFactor to a RESIZE, clamped to the window's maximum and to 50..400 per cent. 0: unusable.
+static inline int dhi_resize(CGSize backing_px, CGFloat backing_scale, uint32_t max_w, uint32_t max_h, uint64_t ns, dh_event *o) {
+	double dw = (double)backing_px.width, dh = (double)backing_px.height, ds = (double)backing_scale * 100.0;
+	if (!o || !max_w || !max_h || !isfinite(dw) || !isfinite(dh) || !isfinite(ds) || dw < 1.0 || dh < 1.0 || backing_scale <= 0.0) return 0;
+	long w = dw >= (double)max_w ? (long)max_w : lround(dw), h = dh >= (double)max_h ? (long)max_h : lround(dh);
+	long s = ds >= (double)DHI_SCALE_MAX ? (long)DHI_SCALE_MAX : ds <= (double)DHI_SCALE_MIN ? (long)DHI_SCALE_MIN : lround(ds);
+	dhi_put(o, DH_EV_RESIZE, 0, (int32_t)(w < 1 ? 1 : w), (int32_t)(h < 1 ? 1 : h), (uint32_t)s, 0, ns);
+	return 1;
+}
+#endif
