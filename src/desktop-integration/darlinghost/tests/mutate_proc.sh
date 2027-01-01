@@ -29,10 +29,12 @@ mut proc-key-pid-only provider/dh_channel.c 's/ || c->o->pidversion != o->pidver
 mut proc-kind-closing-not-counted provider/dh_channel.c 's/\*nk += c->ops == k;/*nk += c->ops == k \&\& c->phase == CH_LIVE;/' 'kind maximum: (a channel that is closing|the channels of an ended)'
 mut proc-memory-in-open provider/dh_channel.c 's/bytes > proc_mem_cap - pb ||/(bytes > proc_mem_cap - pb \&\& ch->phase != CH_OPENING) ||/' 'an open\(\) that reserves over the rest'
 mut proc-opening-not-counted provider/dh_channel.c 's/c->phase == CH_FREE ||/c->phase == CH_FREE || c->phase == CH_OPENING ||/' 'reserves twice'
-mut proc-default-quarter provider/dh_provider.c 's/total \/ 4 < (1ull << 30) ? total \/ 4 :/total \/ 4 < (1ull << 30) ? total :/' 'default memory per process'
+mut proc-default-quarter provider/dh_provider.c 's/proc_mem_cap = total \/ 4;/proc_mem_cap = total;/' 'default memory per process'
 mut proc-relabel-ungated provider/dh_channel.c 's/if (mode & DH_MODE_TEST) { if (pid)/{ if (pid)/' 'plain: a connection relabelled'
 mut proc-options-need-test provider/dh_provider.c 's/(have_mem || have_conn || have_proc || have_chans) \&\& !test/(have_mem || have_conn) \&\& !test/' 'without --test is refused|shipped provider refuses'
 mut proc-chans-clamp provider/dh_provider.c 's/(!want_chans || want_chans > DH_CHAN_MAX_TOTAL)/0/' '(--test --test-proc-chans (257|0)) is refused'
 mut proc-mem-clamp provider/dh_provider.c 's/want_proc > total/0/' 'proc-mem-cap 1099511627776|proc-mem-cap 524289'
+mut proc-memory-own-kind-only provider/dh_channel.c 's/\*bytes += c->bytes;/*bytes += c->ops == k ? c->bytes : 0;/' 'memory per process: 3 more units'
+mut proc-pid-not-stored provider/dh_provider.c 's/c->o.pid = pid; //' 'pid: the real pid is stored'
 echo "== $bad not red"
 [ "$bad" -eq 0 ]

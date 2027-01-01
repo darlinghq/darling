@@ -749,6 +749,17 @@ static void t_proc(void)
 	expect("memory per process: an open() that reserves twice counts what it reserved first", open_b(k.conn, TK_TWICE, 0, 3 * UNIT, 0), DH_E_LIMIT);
 	expect("memory per process: after dh_chan_closed they are free", ctl(b.conn, m2, TK_RESERVE, 5 * UNIT), DH_OK);
 	hangup(&a); hangup(&b); hangup(&c); hangup(&k); open_gate(); expect("memory per process: back to the baseline", back(0), 0);
+	// the memory of all kinds counts, and so does the real pid: a connection relabelled to this very pid and pidversion is still this process
+	a = dial(); uint32_t hm = open1(a.conn, 0), hm2; set_req(R1, R2);
+	expect("memory per process: 6 units in the first kind", ctl(a.conn, hm, TK_RESERVE, 6 * UNIT), DH_OK);
+	set_req(R1, R2); dh_set_u64(&B.open.body.reserve_lo, &B.open.body.reserve_hi, 3 * UNIT); expect("memory per process: 3 more units in the second kind are over it", rpc(a.conn, TK_BASE2 + TK_OPEN, OPEN_SIZE, 1), DH_E_LIMIT); drop_rights();
+	set_req(R1, R2); dh_set_u64(&B.open.body.reserve_lo, &B.open.body.reserve_hi, 2 * UNIT); hm2 = rpc(a.conn, TK_BASE2 + TK_OPEN, OPEN_SIZE, 1) ? 0 : B.orep.body.handle; drop_rights();
+	expect("memory per process: 2 units in the second kind fit", hm2 != 0, 1); hangup(&a); expect("memory per process: back to the baseline after the kinds", back(0), 0);
+	a = dial(); b = dial(); k = dial(); bad = fill(&a, 0, ha, 32); hm = open1(b.conn, 0); hb[0] = hm;
+	expect("pid: a connection that names this very pid and pidversion is this process", ctl(b.conn, hm, TK_RELABEL, pv | (uint64_t)getpid() << 32), DH_OK);
+	for (int i = 1; i < 32; i++) bad += !(hb[i] = open1(b.conn, 0));
+	expect("pid: the real pid is stored, so the connections count as one process", bad + (open_b(k.conn, 0, 0, 0, 0) != DH_E_LIMIT), 0);
+	hangup(&a); hangup(&b); hangup(&k); expect("pid: back to the baseline", back(0), 0);
 	// a real second process: this one holds 64 channels and 8 units over two connections; the child must still get its own 64 and 8, and this one is still refused
 	a = dial(); b = dial(); k = dial(); bad = fill(&a, 0, ha, 32) + fill(&b, 0, hb, 32); 
 	expect("real process: this one holds 64 channels and 8 units", bad + ctl(a.conn, ha[0], TK_RESERVE, 5 * UNIT) + ctl(b.conn, hb[0], TK_RESERVE, 3 * UNIT), DH_OK);

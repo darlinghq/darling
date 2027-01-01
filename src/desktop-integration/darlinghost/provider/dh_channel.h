@@ -59,7 +59,7 @@ typedef struct {
 	const dh_msg_schema *schema;     // rows for requests and replies of this block
 	uint32_t n_schema;
 	// The most channels of this kind that one client process may hold, 0 for none beyond the general limits. The general limits per process
-	// are DH_CHAN_MAX_PER_PROC channels and a quarter of the provider's memory cap (at most 1 GiB), over all its connections. A process is
+	// are DH_CHAN_MAX_PER_PROC channels and a quarter of the provider's memory cap, over all its connections. A process is
 	// its pid and pidversion, as the audit trailer of its CONNECT gives them. Channels that are still closing count, also those of
 	// connections that have ended. Over the channel count of the process or the maximum of the kind the core answers DH_E_LIMIT before it calls
 	// open(), and no handle is used up. The memory of the process is checked in dh_chan_reserve, so inside open() or control(): a refused

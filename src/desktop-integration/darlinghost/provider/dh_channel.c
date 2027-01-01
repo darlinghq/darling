@@ -239,7 +239,7 @@ int32_t dh_chan_reserve(dh_chan *ch, uint64_t bytes)
 	if (bytes > UINT64_MAX - (REGION_UNIT - 1)) return DH_E_LIMIT;
 	bytes = (bytes + REGION_UNIT - 1) / REGION_UNIT * REGION_UNIT;
 	uint32_t pn, pk; uint64_t pb; proc_use(ch->o, ch->ops, &pn, &pk, &pb);
-	if (bytes > conn_mem_cap - ch->o->bytes || bytes > proc_mem_cap - pb || bytes > mem_cap - mem_used) return DH_E_LIMIT; // neither can wrap: what is charged never exceeds a cap
+	if (bytes > conn_mem_cap - ch->o->bytes || bytes > proc_mem_cap - pb || bytes > mem_cap - mem_used) return DH_E_LIMIT; // no sum wraps: what is charged never exceeds a cap (a test relabel that joins two processes can break that, in test builds only)
 	ch->bytes += bytes; ch->o->bytes += bytes; mem_used += bytes;
 	return DH_OK;
 }

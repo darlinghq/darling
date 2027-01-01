@@ -4,7 +4,7 @@
 # Usage: channel.sh [--host arm64|x86_64] [--asan | --tsan] [--quick] [--only "MODE..."]   modes: core caps mem call plain offscreen last disc find proc procq; --quick: 10 repetitions, not 20
 # One line per case; exits 1 if a case failed or, without --only, if the number of cases is not the expected one.
 set -uo pipefail
-EXPECT=356 # 333 + 23 of the limit per process (their 352 - 329): set by reading, not run
+EXPECT=363 # 356 + 7 of the limit per process (their 359 - 352): set by reading, not run
 D="$(cd "$(dirname "$0")/.." && pwd)"; REPO="$(cd "$D/../../.." && pwd)"; MLDR="$REPO/src/startup/mldr/macos"; MS="$MLDR/machsrv"
 . "$MLDR/host/host_arch.sh"
 ARCH=$HOST_ARCH; SAN=(); ROUNDS=20; MODES="core caps mem call plain offscreen last disc find proc procq"; ONLY=; ORPHAN=

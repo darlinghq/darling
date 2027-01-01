@@ -380,12 +380,13 @@ int main(int argc, char **argv)
 		else bad = 1;
 	}
 	// Test cap overrides exist only with --test, and only lower a cap; the two per process may also be raised, the channels up to the total (256) and the memory up to the provider's total.
+	// A --test-mem-cap below 64 KiB leaves a process less than one 16 KiB unit (a quarter of it), so a test with a small total passes --test-proc-mem-cap too.
 	if (!bad && (have_mem || have_conn || have_proc || have_chans) && !test) bad = 1;
 	if (!bad && have_mem && want_mem >= mem_cap) bad = 1;
 	if (!bad && have_conn && want_conn >= conn_mem_cap) bad = 1;
-	// per client process: a quarter of the total as it is after an override, at most 1 GiB
+	// per client process: a quarter of the total as it is after an override
 	uint64_t total = have_mem && !bad ? want_mem : mem_cap;
-	proc_mem_cap = total / 4 < (1ull << 30) ? total / 4 : (1ull << 30);
+	proc_mem_cap = total / 4;
 	if (!bad && have_proc && want_proc > total) bad = 1; // a test may raise it up to the provider's total, never above
 	if (!bad && have_chans && (!want_chans || want_chans > DH_CHAN_MAX_TOTAL)) bad = 1;
 	if (bad) { fprintf(stderr, "usage: dh-provider [--test [--test-mem-cap BYTES] [--test-conn-mem-cap BYTES] [--test-proc-mem-cap BYTES] [--test-proc-chans N]] [--offscreen] [--host-check]\n"); return 2; } // direct: before the service starts

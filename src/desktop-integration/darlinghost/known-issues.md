@@ -42,10 +42,10 @@
   tables, when the process between never used the library, is not reset and works on the old tables; that needs the first owner to be dead and the pid counter to wrap.
   In a native guest the child can dh_connect anew only when libSystem's fork refreshes mach_task_self_ and bootstrap_port; the private libSystem has no fork yet (measured
   with a raw system call: the parent's handles are DH_E_HANDLE in the child, dh_connect gives DH_E_PROVIDER until both names are the child's own).
-- The limits per client process (64 channels, a quarter of the memory cap, at most 1 GiB, and a kind's own maximum) count a process by its pid and
+- The limits per client process (64 channels, a quarter of the memory cap and a kind's own maximum) count a process by its pid and
   pidversion. A guest that runs many processes can still use up the totals, 256 channels and the memory cap, and starve the others. A process
   that execs gets a new pidversion and a fork is a new pid, so the count starts again while the old channels are still closing: one pid can hold
-  64 channels per exec for as long as they close slowly, and the limit does not hold one guest to its share.
+  64 channels and its share of memory per exec for as long as they close slowly, and the limit does not hold one guest to its share.
 
 ## A kernel object of a kind without a name passes the port checks
 
