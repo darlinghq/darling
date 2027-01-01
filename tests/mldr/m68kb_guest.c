@@ -7,6 +7,8 @@
 // swallowed; a budget of 0 runs to an event that is not POLL and is never passed on to the shim; a refusal is a FAULT of size 0;
 // and the time zone comes from the guest once a minute.
 #include <stdlib.h>
+#include <stdio.h>
+#include <unistd.h>
 #include "cfm_m68k_stub.h"
 #include "m68kb_test.h"
 
@@ -15,16 +17,30 @@ static uint32_t test_zone = 3600;
 static unsigned zone_asked;
 int64_t stub_test_time(void) { return test_time; }
 uint32_t stub_test_zone(void) { zone_asked++; return test_zone; }
+const uint8_t* stub_test_guest(uint32_t address) { return G(address); }
 
 // 200 times D0 += 1 (ADDQ, DBRA), then RETURN: some 400 instructions
 static void put_loop(void) { PUT(CODE, 0x7000, 0x323C, 199, 0x5280, 0x51C9, 0xFFFC, JMP_STUB(0)); }
-// an endless loop: BRA to itself
-static void put_spin(void) { PUT(CODE, 0x7001, 0x60FE); }
+// 60 times ADDQ.L #1,D0, then BRA.W back to the start: D0 counts the instructions run, 61 to the round
+static void put_count(void)
+{
+	for (unsigned i = 0; i < 60; i++)
+		wr16(CODE + 2 * i, 0x5280);
+	PUT(CODE + 120, 0x6000, 0xFF86);
+}
+// n ADDQ.L #1,D0 (n < 60), then RETURN
+static void put_short(unsigned n)
+{
+	for (unsigned i = 0; i < n; i++)
+		wr16(CODE + 2 * i, 0x5280);
+	PUT(CODE + 2 * n, JMP_STUB(0));
+}
 
-static uint32_t direct_run(uint32_t regs, uint32_t budget, unsigned* calls)
+// the shim's own run: one call of `budget` instructions when single, else calls of that size until an event that is not POLL
+static uint32_t direct_run(uint32_t regs, uint32_t budget, unsigned* calls, int single)
 {
 	uint32_t h = create(M68K_MODEL_68030), event;
-	event = run_sliced(h, regs, budget, calls);
+	event = single ? run(h, regs, budget) : run_sliced(h, regs, budget, calls);
 	CHECK_CODE(m68kb_destroy(h), M68KB_OK, "destroy (direct)");
 	return event;
 }
@@ -44,7 +60,7 @@ static void sliced_like_one_run(const char* name, void (*put)(void), unsigned sl
 	put();
 	regs_init(REGS_A, CODE, STACK, 0x2700);
 	unsigned calls_direct = 0;
-	const uint32_t ev_one = direct_run(REGS_A, 1000000u, &calls_direct);
+	const uint32_t ev_one = direct_run(REGS_A, 1000000u, &calls_direct, 0);
 	memcpy(one, G(REGS_A), sizeof one);
 	regs_init(REGS_A, CODE, STACK, 0x2700);
 	snprintf(what, sizeof what, "%u", slice);
@@ -63,13 +79,14 @@ static void sliced_like_one_run(const char* name, void (*put)(void), unsigned sl
 	stub_m68k_destroy(ctx);
 }
 
-// budget N: exactly N instructions, then POLL; the same as one shim run of N
+// budget N: exactly N instructions (D0 counts them, so a last slice that is too long or a count that was not reduced shows in D0
+// and pc), then POLL; the same as one shim run of N, and in calls of the slice size
 static void budget_n(unsigned slice, uint32_t n)
 {
-	char what[120];
-	put_spin();
+	char what[140];
+	put_count();
 	regs_init(REGS_A, CODE, STACK, 0x2700);
-	const uint32_t ev_one = direct_run(REGS_A, n, NULL);
+	const uint32_t ev_one = direct_run(REGS_A, n, NULL, 1);
 	uint8_t one[sizeof(struct m68k_regs)];
 	memcpy(one, G(REGS_A), sizeof one);
 	regs_init(REGS_A, CODE, STACK, 0x2700);
@@ -85,10 +102,51 @@ static void budget_n(unsigned slice, uint32_t n)
 	check(atomic_load(&pin_refusals) == refusals, what);
 	snprintf(what, sizeof what, "budget %u in slices of %u: POLL, as one shim run gives", n, slice);
 	check(ev == ev_one && M68K_EVENT_KIND(ev) == M68K_EVENT_POLL, what);
-	snprintf(what, sizeof what, "budget %u in slices of %u: the registers are those of %u instructions", n, slice, n);
+	snprintf(what, sizeof what, "budget %u in slices of %u: the registers are those of one run of %u", n, slice, n);
 	check(memcmp(one, G(REGS_A), sizeof one) == 0, what);
+	const uint32_t want_d0 = n - n / 61;
+	snprintf(what, sizeof what, "budget %u in slices of %u: D0 is %u (exactly %u instructions), not %u", n, slice, want_d0, n, reg_d(REGS_A, 0));
+	check(reg_d(REGS_A, 0) == want_d0, what);
 	snprintf(what, sizeof what, "budget %u in slices of %u: %d host calls, %u wanted", n, slice, calls, (n + slice - 1) / slice);
 	check(calls == (int) ((n + slice - 1) / slice), what);
+	stub_m68k_destroy(ctx);
+}
+
+// a program that ends before the budget: the event comes back at once and the rest of the budget is dropped
+static void budget_n_ends_early(void)
+{
+	put_short(19);
+	regs_init(REGS_A, CODE, STACK, 0x2700);
+	setenv("DARLING_M68K_SLICE", "7", 1);
+	m68k_ctx* ctx = stub_create();
+	const int before = atomic_load(&pin_calls);
+	const uint32_t ev = stub_m68k_run(ctx, REGS_A, 50);
+	check(M68K_EVENT_KIND(ev) == M68K_EVENT_RETURN, "budget 50 over a program that returns at instruction 20: RETURN");
+	check(reg_d(REGS_A, 0) == 19, "and it ran that program only");
+	check(atomic_load(&pin_calls) - before == 3, "in the 3 calls that reach it, not the 8 of the budget");
+	stub_m68k_destroy(ctx);
+}
+
+// a CPU that is halted (the bit in the block): every run ends at once with POLL and the bit. That POLL is the run's end, not a slice's:
+// with no budget the wrapper must return it, not call again for ever, and with a budget it must not count it away
+static void halted_cpu(void)
+{
+	setenv("DARLING_M68K_SLICE", "5", 1);
+	put_count();
+	m68k_ctx* ctx = stub_create();
+	for (uint32_t budget = 0; budget <= 100; budget += 100)
+	{
+		regs_init(REGS_A, CODE, STACK, 0x2700);
+		wr16(REGS_A + offsetof(struct m68k_regs, pending), M68K_PENDING_HALTED);
+		const int before = atomic_load(&pin_calls), refusals = atomic_load(&pin_refusals);
+		atomic_store(&pin_fail_at, before + 3); // the cap: a wrapper that does not end gets its third host call refused, and ends with a FAULT
+		const uint32_t ev = stub_m68k_run(ctx, REGS_A, budget);
+		atomic_store(&pin_fail_at, 0);
+		check(atomic_load(&pin_refusals) == refusals, budget ? "halted, budget 100: the run ended by itself, before the cap of 3 host calls" : "halted, no budget: the run ended by itself, before the cap of 3 host calls");
+		check(M68K_EVENT_KIND(ev) == M68K_EVENT_POLL, budget ? "halted, budget 100: POLL" : "halted, no budget: POLL (the direct engine's)");
+		check(rd16(REGS_A + offsetof(struct m68k_regs, pending)) & M68K_PENDING_HALTED, "with the halted bit still in the block");
+		check(atomic_load(&pin_calls) - before == 1, "after one host call, not one for every slice of the budget");
+	}
 	stub_m68k_destroy(ctx);
 }
 
@@ -120,6 +178,100 @@ static void fault_and_refusal(void)
 	ev = stub_m68k_run(ctx, REGS_A, 0);
 	check(M68K_EVENT_KIND(ev) == M68K_EVENT_FAULT && M68K_EVENT_ARG(ev) == 0, "a refused run is a FAULT of size 0");
 	check(stub_m68k_fault_address(ctx) == 0, "and has no fault address");
+}
+
+// a fault some slices into a run with no budget: its address survives the POLLs before it
+static void fault_after_polls(void)
+{
+	setenv("DARLING_M68K_SLICE", "3", 1);
+	for (unsigned i = 0; i < 20; i++)
+		wr16(CODE + 2 * i, 0x5280);
+	PUT(CODE + 40, 0x2239, HI(0x00F00000u), LO(0x00F00000u));
+	regs_init(REGS_A, CODE, STACK, 0x2700);
+	m68k_ctx* ctx = stub_create();
+	const uint32_t ev = stub_m68k_run(ctx, REGS_A, 0);
+	check(M68K_EVENT_KIND(ev) == M68K_EVENT_FAULT && M68K_EVENT_ARG(ev) == 4, "a fault in the 8th slice is a FAULT of size 4");
+	check(stub_m68k_fault_address(ctx) == 0x00F00000u, "with its address");
+	check(reg_d(REGS_A, 0) == 20, "after all 20 instructions before it");
+	stub_m68k_destroy(ctx);
+}
+
+// a stale handle and NULL: refused, and touching no live context of the same index; the refusals are not printed without end
+static void stale_handles(void)
+{
+	char line[256];
+	unsigned lines = 0;
+	setenv("DARLING_M68K_SLICE", "50", 1);
+	PUT(CODE, 0x7001, 0x2039, HI(0x00F00000u), LO(0x00F00000u), JMP_STUB(0));
+	m68k_ctx* a = stub_create();
+	stub_m68k_destroy(a);
+	m68k_ctx* b = stub_create();
+	check(a != b && ((uintptr_t) a & 15) == ((uintptr_t) b & 15), "the next context has the index of the destroyed one, and another handle");
+	regs_init(REGS_A, CODE, STACK, 0x2700);
+	const uint32_t ev_b = stub_m68k_run(b, REGS_A, 0);
+	check(M68K_EVENT_KIND(ev_b) == M68K_EVENT_FAULT && M68K_EVENT_ARG(ev_b) == 4, "the live context faults");
+	fflush(stderr);
+	const int saved = dup(2);
+	FILE* log = tmpfile();
+	dup2(fileno(log), 2);
+	for (unsigned i = 0; i < 6; i++)
+	{
+		const uint32_t ev = stub_m68k_run(a, REGS_A, 0);
+		check(M68K_EVENT_KIND(ev) == M68K_EVENT_FAULT && M68K_EVENT_ARG(ev) == 0, "a run on a stale handle is refused (size 0)");
+		stub_m68k_destroy(a);
+		check(stub_m68k_run(NULL, REGS_A, 0) == M68K_EVENT(M68K_EVENT_FAULT, 0), "and on NULL");
+	}
+	fflush(stderr);
+	const off_t before_null = lseek(fileno(log), 0, SEEK_CUR);
+	stub_m68k_destroy(NULL); // nothing to destroy, and nothing said
+	fflush(stderr);
+	check(lseek(fileno(log), 0, SEEK_CUR) == before_null, "destroy of NULL says nothing");
+	// a refusal of the live context after them is its own: it is said (the stale calls did not use its turn)
+	const off_t before_live = lseek(fileno(log), 0, SEEK_CUR);
+	check(M68K_EVENT_ARG(stub_m68k_run(b, 2, 0)) == 0, "a register block below the low memory is refused (size 0)");
+	fflush(stderr);
+	check(lseek(fileno(log), 0, SEEK_CUR) > before_live, "and said, though stale handles of its index were refused before");
+	dup2(saved, 2);
+	close(saved);
+	rewind(log);
+	while (fgets(line, sizeof line, log))
+		lines++;
+	fclose(log);
+	check(lines >= 1 && lines <= 4, "the refusals are printed a few times, not once for every call");
+	check(stub_m68k_fault_address(b) == 0x00F00000u, "the live context's fault address is not touched by the stale calls");
+	check(stub_m68k_set_address_bits(b, 24) == 1, "and it still works");
+	stub_m68k_destroy(b);
+}
+
+// two threads, each with its own context, code, stack and register block: the shim's contract, and the wrapper's slots
+struct thread_job { uint32_t code, regs, stack; unsigned done; };
+static void* worker(void* arg)
+{
+	struct thread_job* j = arg;
+	m68k_ctx* ctx = stub_create();
+	for (unsigned i = 0; ctx && i < 200; i++)
+	{
+		regs_init(j->regs, j->code, j->stack, 0x2700);
+		const uint32_t ev = stub_m68k_run(ctx, j->regs, 0);
+		if (M68K_EVENT_KIND(ev) != M68K_EVENT_RETURN || reg_d(j->regs, 0) != 200)
+			break;
+		j->done++;
+	}
+	stub_m68k_destroy(ctx);
+	return NULL;
+}
+static void two_threads(void)
+{
+	setenv("DARLING_M68K_SLICE", "13", 1);
+	PUT(CODE, 0x7000, 0x323C, 199, 0x5280, 0x51C9, 0xFFFC, JMP_STUB(0));
+	PUT(CODE_B, 0x7000, 0x323C, 199, 0x5280, 0x51C9, 0xFFFC, JMP_STUB(0));
+	struct thread_job jobs[2] = { { CODE, REGS_A, STACK, 0 }, { CODE_B, REGS_B, STACK + 0x8000, 0 } };
+	pthread_t t[2];
+	for (int i = 0; i < 2; i++)
+		pthread_create(&t[i], NULL, worker, &jobs[i]);
+	for (int i = 0; i < 2; i++)
+		pthread_join(t[i], NULL);
+	check(jobs[0].done == 200 && jobs[1].done == 200, "two threads with a context each run 200 times each, with the right result");
 }
 
 static void optional_calls_and_errors(void)
@@ -216,8 +368,16 @@ int main(void)
 		budget_n(slices[i], 50);
 	budget_n(7, 7);
 	budget_n(1000, 50);
+	budget_n(7, 50);
+	budget_n(20, 130);
+	budget_n(1, 61);
+	budget_n_ends_early();
+	halted_cpu();
 	budget_zero_never_reaches_the_shim();
 	fault_and_refusal();
+	fault_after_polls();
+	stale_handles();
+	two_threads();
 	optional_calls_and_errors();
 	zone_once_a_minute();
 	handle_width();

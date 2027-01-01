@@ -9,6 +9,7 @@
 
 int64_t stub_test_time(void) { return 1000; }
 uint32_t stub_test_zone(void) { return 3600; }
+const uint8_t* stub_test_guest(uint32_t address) { return G(address); }
 
 #define REGION_AT 0x10000000u
 static uint32_t next_at = REGION_AT;
@@ -18,6 +19,12 @@ static uint32_t skew; // what a mapper gives wrongly: an address that the host's
 static int host_map(void* ctx, uint32_t length, uint8_t** host, uint32_t* address)
 {
 	(void) ctx;
+	if (length % CFM_M68K_REGION_ALIGN != 0)
+	{
+		printf("FAIL: the host is asked for a length of %u, not a multiple of the host's page\n", length);
+		atomic_fetch_add(&failures, 1);
+		return 0;
+	}
 	if (map(next_at, length) != G(next_at))
 		return 0;
 	*host = G(next_at);
@@ -62,6 +69,8 @@ static void region_checks(void)
 		enum cfm_m68k_status st;
 		setenv("DARLING_M68K_SLICE", slices[i], 1);
 		CHECK_CODE(cfm_m68k_open(&m, &host, M68K_MODEL_68030, 0x10000, &err), CFM_M68K_OK, "open over the wrapper");
+		if (m.ctx == NULL)
+			continue;
 		check(m.region_address % CFM_M68K_REGION_ALIGN == 0, "the region is aligned");
 		check(m.region_length % CFM_M68K_REGION_ALIGN == 0, "and so is its length: the register block's page is rounded up");
 		call_loop(&m, &d0, &st);
@@ -71,15 +80,28 @@ static void region_checks(void)
 		check(d0 == 200, what);
 		cfm_m68k_close(&m);
 	}
-	// a region that the host's pages would cut: refused before the engine is made, and unmapped again
+	// a region that the host's pages would cut: refused before the engine is made, and unmapped again; the error says which address
 	struct cfm_m68k m;
 	struct cfm_m68k_error err;
 	const unsigned before = unmapped, pins = (unsigned) atomic_load(&pin_calls);
 	skew = 0x1000u;
+	const uint32_t bad = next_at + skew;
+	memset(&err, 0, sizeof err);
 	check(cfm_m68k_open(&m, &host, M68K_MODEL_68030, 0x10000, &err) == CFM_M68K_ERR_MEMORY, "a region at a 4 KiB address is refused");
+	check(err.value == bad, "and the error has that address, not 0 (the close clears the struct)");
 	skew = 0;
 	check(unmapped == before + 1, "and given back");
 	check((unsigned) atomic_load(&pin_calls) == pins, "and no engine was made on it");
+	// the caller's own low memory and stubs are pinned by host pages too
+	struct cfm_m68k_config cfg = { .model = M68K_MODEL_68030, .stack_size = 0x10000, .lowmem = REGION_AT + 0x1000u };
+	memset(&err, 0, sizeof err);
+	check(cfm_m68k_open_config(&m, &host, &cfg, &err) == CFM_M68K_ERR_MEMORY && err.value == cfg.lowmem, "a low memory at a 4 KiB address is refused");
+	cfg.lowmem = 0;
+	cfg.stubs = REGION_AT + 0x2000u;
+	cfg.nstubs = 512;
+	memset(&err, 0, sizeof err);
+	check(cfm_m68k_open_config(&m, &host, &cfg, &err) == CFM_M68K_ERR_MEMORY && err.value == cfg.stubs, "and stubs at an 8 KiB address");
+	check(unmapped == before + 3, "both given back");
 }
 
 int main(void)

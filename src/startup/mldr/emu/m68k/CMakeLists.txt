@@ -331,6 +331,9 @@ if (APPLE)
 		add_test(NAME mldr_m68kb_${check} COMMAND mldr_m68kb_${check}_test)
 		set_tests_properties(mldr_m68kb_${check} PROPERTIES TIMEOUT 180)
 	endforeach()
+	# What cfm_m68k.c's region must be aligned to where cfm_m68k_stub.c is built: the host's largest page (cfm_m68k_internal.h). The
+	# one place that says so: every target that builds either file takes it from here, and the stub refuses a smaller one.
+	set(CFM_HOST_ALIGN 0x4000u)
 	# The guest side of the bridge (LaunchCFMApp/cfm_m68k_stub.c) over the shim in one process: its functions under other names
 	# (tests/mldr/m68kb_guest_hooks.h), as the process has the engine's own m68k_create and the rest.
 	set(CFM_LAUNCHER_STUB_DIR ${M68K_ROOT}/src/frameworks/Carbon/LaunchCFMApp)
@@ -338,13 +341,15 @@ if (APPLE)
 	target_include_directories(mldr_m68kb_guest_test PRIVATE ${M68K_ROOT}/tests/mldr ${CFM_LAUNCHER_STUB_DIR})
 	target_compile_options(mldr_m68kb_guest_test PRIVATE -std=gnu11 -Wall -Wextra -pthread
 		-include ${M68K_ROOT}/tests/mldr/m68kb_guest_hooks.h)
+	target_compile_definitions(mldr_m68kb_guest_test PRIVATE CFM_M68K_REGION_ALIGN=${CFM_HOST_ALIGN})
 	target_link_options(mldr_m68kb_guest_test PRIVATE -pthread)
 	target_link_libraries(mldr_m68kb_guest_test PRIVATE m68k_bridge_shim)
 	add_test(NAME mldr_m68kb_guest COMMAND mldr_m68kb_guest_test)
 	set_tests_properties(mldr_m68kb_guest PROPERTIES TIMEOUT 180)
 	# LaunchCFMApp's 68k host over that wrapper: cfm_m68k.c's calls on the engine are renamed to the wrapper's (m68kb_guest_rename.h)
-	if (TARGET cfm_core)
-		set(CFM_HOST_ALIGN 0x4000u) # the largest host page, as cfm_m68k_internal.h says
+	if (NOT TARGET cfm_core)
+		message(FATAL_ERROR "the bridged cfm test (mldr_m68kb_cfm) needs the cfm_core target of src/libpef/tests")
+	else()
 		add_library(m68kb_cfm_host OBJECT ${CFM_LAUNCHER_STUB_DIR}/cfm_m68k.c ${CFM_LAUNCHER_STUB_DIR}/cfm_m68k_marshal.c)
 		target_compile_options(m68kb_cfm_host PRIVATE -std=c11 -Wall -Wextra -Wpedantic -include
 			${M68K_ROOT}/tests/mldr/m68kb_guest_rename.h)

@@ -6,3 +6,5 @@ int64_t stub_test_time(void);
 uint32_t stub_test_zone(void);
 #define CFM_M68K_STUB_TIME() stub_test_time()
 #define CFM_M68K_STUB_ZONE() stub_test_zone()
+const uint8_t* stub_test_guest(uint32_t address);
+#define CFM_M68K_STUB_GUEST(a) stub_test_guest(a)

@@ -151,9 +151,21 @@ enum cfm_m68k_status cfm_m68k_open_config(struct cfm_m68k *m, const struct cfm_h
 		m->region = NULL;
 		return fail(err, CFM_M68K_ERR_MEMORY, 0, 0, length);
 	}
-	if (m->region_address % CFM_M68K_REGION_ALIGN != 0) {  /* the host's pages would cut the register block or low memory in two */
+	/* The host's map gives addresses of its own pages (cfm_host_posix.c, map_locked: multiples of sysconf's page, and what mmap
+	   gives), and the guest's memory on a bridged host is in pieces of 16 KiB; so this is a check of that contract, with an error
+	   that says which address, and not something to retry. The address and length are kept before the close, which clears m. */
+	if (m->region_address % CFM_M68K_REGION_ALIGN != 0) {
+		uint32_t bad = m->region_address;
+
 		cfm_m68k_close(m);
-		return fail(err, CFM_M68K_ERR_MEMORY, 0, 0, m->region_address);
+		return fail(err, CFM_M68K_ERR_MEMORY, 0, 0, bad);
+	}
+	/* the caller's own low memory and stubs are pinned by pages too */
+	if ((c->lowmem != 0 && c->lowmem % CFM_M68K_REGION_ALIGN != 0) || (c->stubs != 0 && c->stubs % CFM_M68K_REGION_ALIGN != 0)) {
+		uint32_t bad = c->lowmem % CFM_M68K_REGION_ALIGN != 0 ? c->lowmem : c->stubs;
+
+		cfm_m68k_close(m);
+		return fail(err, CFM_M68K_ERR_MEMORY, 0, 0, bad);
 	}
 	if ((uint64_t)m->region_address + m->region_length > UINT32_MAX) {  /* stack_top would be 0 */
 		cfm_m68k_close(m);
@@ -824,6 +836,8 @@ int cfm_m68k_error_message(const struct cfm_m68k_error *e, char *buf, size_t cap
 	case CFM_M68K_ERR_DEPTH:
 		return snprintf(buf, cap, "calls of 68k code are nested %u deep, no more are served", (unsigned)e->value);
 	case CFM_M68K_ERR_FAULT:
+		if ((e->value & 0xFF) == 0 && e->address == 0)  /* the bridged engine's refusal (cfm_m68k_stub.c): no guest access */
+			return snprintf(buf, cap, "the 68k engine refused to run the code at 0x%08x (its reason is on stderr)", (unsigned)e->pc);
 		return snprintf(buf, cap, "68k code at 0x%08x made a %u-byte %s at 0x%08x, which is not mapped or not accessible",
 			(unsigned)e->pc, (unsigned)(e->value & 0xFF), (e->value & M68K_FAULT_WRITE) ? "write" : "read",
 			(unsigned)e->address);

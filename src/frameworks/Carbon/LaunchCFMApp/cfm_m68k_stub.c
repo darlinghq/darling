@@ -7,27 +7,42 @@
      refuses a budget of 0 and one over M68KB_BUDGET_MAX, as the engine's 0 means no limit.
    - The time zone is the guest's own (localtime_r in the guest's libc): the engine never asks the host's. It is given at create
      and again before a run when a minute has passed, so that a change of daylight saving time gets through.
-   - A call the shim refuses is reported once on stderr, and a run that cannot go on ends as a FAULT with an access size of 0 at
-     the address 0, which m68k_fault_address answers: it is not a guest fault, and the message says so. */
+   - A call the shim refuses is reported on stderr (once for a handle until a call of it succeeds), and a run that cannot go on
+     ends as a FAULT with an access size of 0 at the address 0, which is no guest's fault: cfm_m68k.c says so.
+   - The out values (a uint32_t pointer in each) are exactly these: m68kb_create's handle, m68kb_run's event,
+     m68kb_fault_address's address, m68kb_set_address_bits' and m68kb_set_stub's ok, m68kb_trace_enabled's on. The bridge table
+     must mark these, and only these, as out (a big-endian guest: the bridge swaps them back). */
+
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
+#include "cfm_m68k_internal.h"
 #include "cfm_m68k_stub.h"
 #include "m68k_bridge.h"
+
+/* The shim pins by pages of the host, up to 16 KiB: the build that has this file must build cfm_m68k.c with the region aligned to
+   them (cfm_m68k_internal.h), from the one place in CMake that selects this file, or the first create is refused. */
+#if CFM_M68K_REGION_ALIGN < 0x4000u
+#error "CFM_M68K_REGION_ALIGN must be the host's largest page (0x4000) where cfm_m68k_stub.c is built"
+#endif
 
 #ifndef CFM_M68K_STUB_TIME
 #define CFM_M68K_STUB_TIME() ((int64_t)time(NULL))
 #endif
 #ifndef CFM_M68K_STUB_ZONE
-/* seconds east of UTC now, as the guest's libc knows them */
-static uint32_t guest_zone(void)
+/* seconds east of UTC at the time t, as the guest's libc knows them (tm_gmtoff: it includes daylight saving time) */
+static uint32_t guest_zone_at(time_t t)
 {
-	time_t now = time(NULL);
 	struct tm local;
 
-	return localtime_r(&now, &local) != NULL ? (uint32_t)(int32_t)local.tm_gmtoff : 0;
+	return localtime_r(&t, &local) != NULL ? (uint32_t)(int32_t)local.tm_gmtoff : 0;
+}
+static uint32_t guest_zone(void)
+{
+	return guest_zone_at(time(NULL));
 }
 #define CFM_M68K_STUB_ZONE() guest_zone()
 #endif
@@ -35,27 +50,38 @@ static uint32_t guest_zone(void)
 #define ZONE_REFRESH_SECONDS 60
 
 /* One per handle slot (the slot is in the handle's low bits). A handle is used by one thread at a time, as the shim requires, so
-   a slot has no lock. */
+   a slot has no lock. The slot holds the WHOLE handle (its generation too), and a call on a handle that the slot does not hold, a
+   stale one or NULL, touches no slot: the slot may be a live context's, run by another thread. */
 struct slot {
+	uint32_t handle;  /* 0: free */
 	uint32_t slice;
 	int64_t zone_at;
 	uint32_t zone;
-	int refused;  /* the last run was refused by the shim: its fault address is not a guest's */
+	int reported;  /* a refusal was printed for this handle, and no call has succeeded since */
 };
 static struct slot g_slots[M68KB_MAX_HANDLES];
+static unsigned g_stray_reports;  /* refusals of handles that hold no slot, printed at most a few times */
+
+/* The handle is a 32-bit number that lives in the guest's pointer, and cfm_m68k.c keeps it there: no guest pointer is narrower */
+_Static_assert(sizeof(void *) >= sizeof(uint32_t), "a handle does not fit a pointer");
 
 static uint32_t handle_of(const m68k_ctx *ctx)
 {
 	return (uint32_t)(uintptr_t)ctx;
 }
 
+/* the slot of a live handle, or NULL for NULL, a stale or a never made one */
 static struct slot *slot_of(uint32_t handle)
 {
-	return &g_slots[handle & (M68KB_MAX_HANDLES - 1u)];
+	struct slot *s = &g_slots[handle & (M68KB_MAX_HANDLES - 1u)];
+
+	return handle != 0 && s->handle == handle ? s : NULL;
 }
 
 static const char *why(int32_t code)
 {
+	if (code <= -1 && code >= -8)  /* HL_E_*, the bridge's own codes (hostlib/hl_flat.h), not the shim's */
+		return "the host-library bridge refused the call (a stub or a table that the host did not accept)";
 	switch (code) {
 	case M68KB_E_INVAL: return "a bad argument, or memory the host would not pin";
 	case M68KB_E_HANDLE: return "a handle that is not live";
@@ -66,9 +92,33 @@ static const char *why(int32_t code)
 	}
 }
 
-static void refused(const char *call, int32_t code)
+/* One line on stderr for a refusal, then none for that handle until a call of it succeeds: a caller that retries on BUSY must not
+   print without end. */
+static void refused(struct slot *s, const char *call, uint32_t handle, int32_t code)
 {
-	fprintf(stderr, "LaunchCFMApp: the 68k engine refused %s: %s (%d)\n", call, why(code), (int)code);
+	if (s != NULL ? s->reported : g_stray_reports >= 3)
+		return;
+	if (s != NULL)
+		s->reported = 1;
+	else
+		g_stray_reports++;
+	fprintf(stderr, "LaunchCFMApp: the 68k engine refused %s of handle 0x%x: %s (%d)\n", call, (unsigned)handle, why(code), (int)code);
+}
+
+/* The guest address a as a pointer (the guest's memory is the process's memory). A host test that keeps the guest in a window says
+   where. */
+#ifndef CFM_M68K_STUB_GUEST
+#define CFM_M68K_STUB_GUEST(a) ((const uint8_t *)(uintptr_t)(a))
+#endif
+
+/* Whether the run that just ended with POLL left the CPU halted (M68K_PENDING_HALTED, in the block: big-endian, at offset
+   offsetof(struct m68k_regs, pending)). A halted CPU, or a fetch that the MMU refuses, ends a run with POLL at once however much
+   budget is left, and the next run does the same: that POLL is the run's end and not a slice's. */
+static int halted(uint32_t regs)
+{
+	const uint8_t *p = CFM_M68K_STUB_GUEST(regs + (uint32_t)offsetof(struct m68k_regs, pending));
+
+	return ((p[0] << 8 | p[1]) & M68K_PENDING_HALTED) != 0;
 }
 
 static uint32_t slice_from_env(void)
@@ -89,10 +139,11 @@ m68k_ctx *CFM_M68K_STUB_NAME(m68k_create)(uint32_t model, uint32_t lowmem, uint3
 	int32_t st = m68kb_create(model, lowmem, stubs, nstubs, zone, &handle);
 
 	if (st != M68KB_OK || handle == 0) {
-		refused("create", st != M68KB_OK ? st : M68KB_E_HANDLE);
+		refused(NULL, "create", 0, st != M68KB_OK ? st : M68KB_E_HANDLE);
 		return NULL;
 	}
-	*slot_of(handle) = (struct slot){ .slice = slice_from_env(), .zone_at = CFM_M68K_STUB_TIME(), .zone = zone };
+	g_slots[handle & (M68KB_MAX_HANDLES - 1u)] = (struct slot){ .handle = handle, .slice = slice_from_env(),
+		.zone_at = CFM_M68K_STUB_TIME(), .zone = zone };
 	return (m68k_ctx *)(uintptr_t)handle;
 }
 
@@ -114,22 +165,29 @@ uint32_t CFM_M68K_STUB_NAME(m68k_run)(m68k_ctx *ctx, uint32_t regs, uint32_t bud
 {
 	const uint32_t handle = handle_of(ctx);
 	struct slot *s = slot_of(handle);
+	const uint32_t slice = s != NULL ? s->slice : CFM_M68K_STUB_SLICE;
 	uint32_t left = budget;
 
-	s->refused = 0;
 	for (;;) {
-		uint32_t n = budget == 0 || left > s->slice ? s->slice : left;
+		uint32_t n = budget == 0 || left > slice ? slice : left;
 		uint32_t event = 0;
 		int32_t st;
 
-		refresh_zone(handle, s);
+		if (s != NULL)
+			refresh_zone(handle, s);
 		st = m68kb_run(handle, regs, n, &event);
 		if (st != M68KB_OK) {
-			refused("run", st);
-			s->refused = 1;
+			/* a FAULT of size 0 at address 0 is no guest's: cfm_m68k.c says so. No slot is written: the handle may be a stale
+			   one, and the slot a live context's that another thread runs. */
+			refused(s, "run", handle, st);
 			return M68K_EVENT(M68K_EVENT_FAULT, 0);
 		}
+		if (s != NULL)
+			s->reported = 0;
 		if (M68K_EVENT_KIND(event) != M68K_EVENT_POLL)
+			return event;
+		/* the run ends here, not the slice: the CPU is halted, and every call would end the same */
+		if (halted(regs))
 			return event;
 		if (budget != 0) {
 			left -= n;
@@ -139,21 +197,30 @@ uint32_t CFM_M68K_STUB_NAME(m68k_run)(m68k_ctx *ctx, uint32_t regs, uint32_t bud
 	}
 }
 
+/* NULL is nothing to destroy, as the engine's own m68k_destroy has it. A destroy that the shim refuses (BUSY: a call is in progress
+   on the handle) leaves the slot and the handle as they are, so that the caller can destroy again; the line on stderr says so once. */
 void CFM_M68K_STUB_NAME(m68k_destroy)(m68k_ctx *ctx)
 {
-	int32_t st = m68kb_destroy(handle_of(ctx));
+	const uint32_t handle = handle_of(ctx);
+	struct slot *s = slot_of(handle);
+	int32_t st;
 
+	if (handle == 0)
+		return;
+	st = m68kb_destroy(handle);
 	if (st != M68KB_OK)
-		refused("destroy", st);
+		refused(s, "destroy", handle, st);
+	else if (s != NULL)
+		s->handle = 0;
 }
 
+/* The address of the last fault of the context, or 0 for a handle that the shim refuses. A refused run leaves the last guest fault
+   as it was: the event (size 0) is what says that the run did not happen. */
 uint32_t CFM_M68K_STUB_NAME(m68k_fault_address)(const m68k_ctx *ctx)
 {
 	uint32_t address = 0;
 
-	if (slot_of(handle_of(ctx))->refused || m68kb_fault_address(handle_of(ctx), &address) != M68KB_OK)
-		return 0;
-	return address;
+	return m68kb_fault_address(handle_of(ctx), &address) == M68KB_OK ? address : 0;
 }
 
 /* optional calls: a refusal is the engine without the call (0), as cfm_m68k_dyn.c answers one that is missing */
