@@ -231,9 +231,10 @@ mutate scan_i_base_detection musl src/stdio/vfscanf.c 's/^\t\t\tbase = 0;$/\t\t\
 mutate scan_width_ignored musl src/stdio/vfscanf.c "s/width = 10\*width + \*p - '0';/width = 0;/" 'FAIL: sscanf over 57 format and input pairs differs'
 mutate scan_n_not_counted musl src/stdio/vfscanf.c 's/store_int(dest, size, pos);/store_int(dest, size, 0);/' 'FAIL: sscanf over 57 format and input pairs differs'
 mutate scan_eof_as_zero musl src/stdio/vfscanf.c 's/if (!matches) matches--;/;/' 'FAIL: sscanf over 57 format and input pairs differs'
-mutate utf8_from_thread_pointer ours libc/shim/locale_impl.h 's/^#define CURRENT_UTF8 1$//; s/^#undef CURRENT_UTF8$//' 'FAIL: getopt: a non-ASCII option character'
-# the same copy built as a release build is stopped by build_libc.sh before it can run
-UM="$D/mut/$RUN/utf8_from_thread_pointer"
+UTF8_TP='s/^#define CURRENT_UTF8 1$//; s/^#undef CURRENT_UTF8$//'
+mutate utf8_from_thread_pointer ours libc/shim/locale_impl.h "$UTF8_TP" 'FAIL: getopt: a non-ASCII option character'
+# the same change built as a release build is stopped by build_libc.sh before it can run; a copy of its own, mutate removes its trees
+UM="$D/mut/$RUN/thread_pointer_gate"; mkdir -p "$UM/src"; cp -R "$LS/." "$UM/src/"; sed -i '' -e "$UTF8_TP" "$UM/src/libc/shim/locale_impl.h"
 if DARLING_LIBC="$(darling_dir "$MUSL" "$REPO")" "$UM/src/build.sh" "$UM/src" "$UM/gated" > "$UM/gate.log" 2>&1; then die "a libc that reads the thread pointer passed the build gate"; fi
 grep -q "libc objects read the thread pointer: .*mbrtowc" "$UM/gate.log" || die "the thread pointer build failed for another reason: $(tail -3 "$UM/gate.log")"
 echo "ok: the build gate stops a libc whose objects read the thread pointer"
