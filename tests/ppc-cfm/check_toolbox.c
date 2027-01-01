@@ -1155,9 +1155,19 @@ static void test_partition_reports(void)
 	CHECK("without a partition Carbon's figure stays", call(&g, "FreeMem", 0, 0, 0, 0, &result) == NULL && result == 20 * MIB);
 }
 
+/* the names of package 1, the first of the packages': its first name follows the last name of the base list in cfm_toolbox_carbon_names.
+   The checks below name the last name of the base list and of package 7 literally: whoever appends to either list edits them here. */
+static const char *const package_names[] = {
+#include "cfm_pkg1_carbon.inc"
+	0 };
+
 static void test_carbon_names(void)
 {
 	unsigned i, j;
+
+	CHECK("the last name before the packages' is where CFM_TOOLBOX_CARBON_BASE_COUNT says", strcmp(cfm_toolbox_carbon_names[CFM_TOOLBOX_CARBON_BASE_COUNT - 1], "FSpCreateResFile") == 0);
+	CHECK("and the packages' first follows it", package_names[0] != NULL && strcmp(cfm_toolbox_carbon_names[CFM_TOOLBOX_CARBON_BASE_COUNT], package_names[0]) == 0);
+	CHECK("the last name of the list is the last package's", strcmp(cfm_toolbox_carbon_names[CFM_TOOLBOX_CARBON_COUNT - 1], "_DMConfigureSuspension") == 0);
 
 	for (i = 0; i < sizeof known / sizeof known[0]; i++) {
 		for (j = 0; j < CFM_TOOLBOX_CARBON_COUNT && strcmp(known[i], cfm_toolbox_carbon_names[j]) != 0; j++)
@@ -1187,7 +1197,7 @@ static void test_carbon_names(void)
 	}
 	/* the names after these are the classic-only calls' (cfm_classic_calls.c, cfm_classic_files.c) and the default directory's (cfm_native.c); run_classic_tb.c checks
 	   that every Carbon name the first of these ask for is in the list */
-	CHECK("the list has no other name but the classic-only calls' and the default directory's and low-memory calls' (66)", CFM_TOOLBOX_CARBON_BASE_COUNT == sizeof known / sizeof known[0] + 66);
+	CHECK("the list has no other name but the classic-only calls' and the default directory's and low-memory calls' (67)", CFM_TOOLBOX_CARBON_BASE_COUNT == sizeof known / sizeof known[0] + 67);
 }
 
 int main(void)
