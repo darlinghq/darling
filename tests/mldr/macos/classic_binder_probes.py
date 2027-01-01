@@ -65,13 +65,13 @@ def judge(rc, out, expect=None, crash_note=None, timed_out=False):
     says in `crash_note` why a crash is the outcome it expects."""
     if timed_out:
         return "NOT A KILL: ended by the time limit (%d s)" % TIMEOUT
-    if not expect:
-        return "PROBE HAS NO EXPECTED TEXT"
     lines = out.strip().splitlines()
     if rc == 0 and lines and lines[-1].startswith("classic_binder") and "OK" in lines[-1]:
         return "SURVIVED"
     if re.search(r"\d: (fatal )?error:", out):
         return "BROKEN BUILD"
+    if not expect:       # after the green end: the run without a defect (the baseline) has no expected text
+        return "PROBE HAS NO EXPECTED TEXT"
     m = re.search(r"^FAIL: host run: rc=(-?\d+): ?(.*)$", out, re.M)
     if m:
         hrc, text = int(m.group(1)), m.group(2)
@@ -111,6 +111,7 @@ def selftest():
         ("a probe without expected text is refused", judge(4, "FAIL: x", None), "PROBE HAS NO EXPECTED TEXT"),
         ("a row that is red for another reason is not a kill", judge(4, "FAIL: neg flat (hello_ppc): rc=0", "neg sym_stab ("), "NOT A KILL"),
         ("a green run is a survivor", judge(0, ok, "x"), "SURVIVED"),
+        ("a green run without an expected text (the baseline) is a survivor", judge(0, ok), "SURVIVED"),
     ]
     bad = 0
     for what, got, want in cases:
@@ -196,6 +197,8 @@ def main():
         bad += v is not None
         ran += 1
     print("%d probes, %d problems" % (ran, bad))
+    if not ran:
+        raise SystemExit("no probe ran: nothing is shown")
     sys.exit(1 if bad else 0)
 
 main()
