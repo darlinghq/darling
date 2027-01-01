@@ -269,6 +269,13 @@ echo "  ok: all negatives, and the fat ppc slice runs"
 done
 unset DARLING_PPC_CORE DARWIN_PPC_INTERPRETED_HITS
 
+# lldb attaches only in Developer Mode; without it the attach can open a password dialog, so it is not started.
+if ! DevToolsSecurity -status 2>&1 | grep -q 'currently enabled'; then
+	echo "  SKIPPED: region check (lldb): Developer Mode is not enabled (DevToolsSecurity -status), so nothing checked the guest window's regions"
+	echo "ppcguest OK except the skipped region check"
+	exit 0
+fi
+
 echo "== region check (lldb): the guest window holds only our images, none is a host module"
 "$HOST" --libsystem "$LIB" --alarm 40 "$G/neg" sleep 9000 > "$OUT/sleep.out" 2> "$OUT/sleep.err" < /dev/null &
 CHILD=$!
