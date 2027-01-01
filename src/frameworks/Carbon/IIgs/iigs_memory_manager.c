@@ -22,6 +22,7 @@ struct slot {
 struct range { uint32_t lower, upper; };
 
 struct iigs_mm {
+	uint64_t generation;
 	struct iigs_memory *memory;
 	struct slot slots[MASTER_COUNT + 1];
 	uint8_t active_ids[16][256];
@@ -409,6 +410,7 @@ uint16_t iigs_mm_place(struct iigs_mm *mm, uint32_t size, uint16_t id, uint16_t 
 		mm->free_slot = mm->slots[index].next;
 	else
 		mm->highest = index;
+	request.block.generation = ++mm->generation;
 	mm->slots[index] = request;
 	if (request.block.address)
 		insert_live(mm, index);
@@ -545,6 +547,7 @@ static uint16_t replace(struct iigs_mm *mm, unsigned index, struct slot request)
 		if (!request.block.address)
 			return IIGS_MM_MEMORY;
 	}
+	request.block.generation = mm->slots[index].block.generation;
 	mm->slots[index] = request;
 	if (request.block.address)
 		insert_live(mm, index);

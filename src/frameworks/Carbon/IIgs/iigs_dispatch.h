@@ -140,6 +140,7 @@ struct iigs_dispatch {
 	struct iigs_guest_frame guest[IIGS_GUEST_DEPTH];
 	size_t guest_depth;
 	unsigned runs;    /* of iigs_guest_run that are not over */
+	bool bounded_run;  /* nested routines share the filter call's time limit */
 	size_t run_depth; /* what guest_depth was when the last of them began */
 };
 

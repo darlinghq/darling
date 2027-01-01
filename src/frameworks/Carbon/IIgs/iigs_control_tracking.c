@@ -3,6 +3,7 @@
 //
 // The part of the Control Manager that follows the mouse: FindControl, TrackControl, DragControl and DragRect
 #include "iigs_controls.h"
+#include "iigs_edit.h"
 
 #include <string.h>
 
@@ -53,6 +54,29 @@ bool iigs_control_test(struct iigs_invocation *call, struct iigs_managers *manag
 	case IIGS_CONTROL_GROW: *part = PtInRect(where, &rect) ? PART_GROW : 0; return true;
 	case IIGS_CONTROL_POP_UP: *part = PtInRect(where, &rect) ? PART_POP_UP : 0; return true;
 	case IIGS_CONTROL_LINE: *part = PtInRect(where, &rect) ? PART_LINE : 0; return true;
+	case IIGS_CONTROL_EDIT: {
+		if (!PtInRect(where, &rect))
+			return true;
+		struct iigs_control *bar = iigs_control_at(managers, iigs_read(record + 0x92, 4));
+		struct iigs_control *grow = iigs_control_at(managers, control->edit_grow);
+		const uint8_t *child = iigs_control_record(managers, grow);
+		if (child && grow->kind == IIGS_CONTROL_GROW && grow->edit_owner == control->handle) {
+			Rect box = iigs_unpack_rect(child + CTL_RECT);
+			if (PtInRect(where, &box))
+				*part = PART_EDIT_GROW;
+		}
+		child = iigs_control_record(managers, bar);
+		if (!*part && child && bar->kind == IIGS_CONTROL_BAR && bar->edit_owner == control->handle && bar->window == control->window) {
+			Rect box = iigs_unpack_rect(child + CTL_RECT);
+			if (PtInRect(where, &box))
+				*part = PART_EDIT_BAR;
+		}
+		if (!*part && (iigs_control_more(control, record) & CTL_CAN_BE_TARGET)) {
+			*part = PART_EDIT_TEXT;
+			return iigs_control_make_target(call, managers, control->window, control->handle);
+		}
+		return true;
+	}
 	default: break;
 	}
 	if (!PtInRect(where, &rect) || !iigs_control_mirror(managers, control, &place))
@@ -302,8 +326,11 @@ static bool act(struct iigs_invocation *call, struct iigs_managers *managers, st
 		return true;
 	if (control->hooks && control->hooks->act)
 		return control->hooks->act(call, managers, control, part);
-	if (action & 0x80000000)
+	if (action & 0x80000000) {
 		action = (uint32_t)iigs_read(record + CTL_ACTION, 4);
+		if (!action && control->edit_owner && part)
+			return iigs_edit_bar_action(call, managers, control->edit_owner, part, 0);
+	}
 	if (!action)
 		return true;
 	if (action & 0x80000000)
@@ -404,6 +431,8 @@ static uint16_t track_bar(struct iigs_invocation *call, struct iigs_managers *ma
 		control->tracking = true; /* The page region stays. */
 		iigs_control_put_parts(managers, control, &place);
 		control->tracking = false;
+		if (control->edit_owner)
+			iigs_edit_bar_action(call, managers, control->edit_owner, PART_THUMB, (uint16_t)iigs_read(record + CTL_VALUE, 2));
 	}
 	SetControlVisibility(control->host, false, false);
 	if (iigs_window_at(managers, control->window))
@@ -490,6 +519,10 @@ static uint16_t track_line(struct iigs_invocation *call, struct iigs_managers *m
 		.modifiers = (uint16_t)GetCurrentKeyModifiers()};
 	if (!iigs_control_make_target(call, managers, control->window, control->handle))
 		return 0;
+	if (control->kind == IIGS_CONTROL_EDIT) {
+		uint16_t error = iigs_edit_control_do(call, managers, control->handle, IIGS_LINE_CLICK, &event);
+		return error ? 0 : PART_EDIT_TEXT;
+	}
 	iigs_control_edit(managers, control, IIGS_LINE_CLICK, &event);
 	return PART_LINE;
 }
@@ -521,7 +554,15 @@ uint16_t iigs_control_track(struct iigs_invocation *call, struct iigs_managers *
 		return 0;
 	if (control->kind == IIGS_CONTROL_BAR)
 		result = track_bar(call, managers, control, where, part, action);
-	else if (control->kind == IIGS_CONTROL_LINE)
+	else if (control->kind == IIGS_CONTROL_EDIT && part == PART_EDIT_BAR) {
+		struct iigs_control *bar = iigs_control_at(managers, iigs_read(record + 0x92, 4));
+		uint16_t subpart;
+		result = bar && bar->kind == IIGS_CONTROL_BAR && bar->host && bar->edit_owner == control->handle &&
+			iigs_control_test(call, managers, bar, local, &subpart) && subpart &&
+			track_bar(call, managers, bar, where, subpart, action) ? PART_EDIT_BAR : 0;
+	} else if (control->kind == IIGS_CONTROL_EDIT && part == PART_EDIT_GROW)
+		result = track_size(call, managers, control, where) ? PART_EDIT_GROW : 0;
+	else if (control->kind == IIGS_CONTROL_LINE || control->kind == IIGS_CONTROL_EDIT)
 		result = track_line(call, managers, control, where);
 	else if (control->kind == IIGS_CONTROL_POP_UP)
 		result = iigs_pop_up_track(call, managers, control, &place, where);

@@ -156,6 +156,8 @@ enum { IIGS_SYSTEM_FAMILY = 0xfffe, IIGS_SYSTEM_SIZE = 8 };
 
 /* Text (iigs_text.c) */
 uint16_t iigs_text_draw(struct iigs_qd *qd, const uint8_t *text, uint32_t length);
+uint16_t iigs_text_draw_clipped(struct iigs_qd *qd, const uint8_t *text, uint32_t length, const Rect *clip);
+bool iigs_text_metrics(struct iigs_qd *qd, uint16_t widths[256], uint16_t *ascent, uint16_t *descent);
 uint16_t iigs_text_width(struct iigs_qd *qd, const uint8_t *text, uint32_t length, int16_t *width);
 uint16_t iigs_text_bounds(struct iigs_qd *qd, const uint8_t *text, uint32_t length, Rect *bounds);
 uint16_t iigs_text_info(struct iigs_qd *qd, int16_t info[4]);
