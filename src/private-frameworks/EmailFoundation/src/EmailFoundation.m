@@ -881,8 +881,8 @@ __attribute__((visibility("hidden"))) @interface DarlingEFObservedEnd : NSObject
 // GUESS: PROVENANCE.md says why. The block runs once, with the last result, when no newer one came for the interval.
 @implementation EFDebouncer (Debounce)
 static char debouncerInterval, debouncerScheduler, debouncerBlock, debouncerTurn;
-// GUESS: the type of startAfter is not known. If it is a floating-point number and not a flag, the caller passes it in a
-// floating-point register and the block one general register earlier (arm64 and x86_64): block is then read wrongly.
+// GUESS: startAfter is a BOOL. In a cache-free run the argument was always 0 or 1 and the block a block; an integer
+// would look the same.
 - (instancetype)initWithTimeInterval:(NSTimeInterval)interval scheduler:(id)scheduler startAfter:(BOOL)startAfter block:(void (^)(id result))block
 {
 	(void)startAfter;
