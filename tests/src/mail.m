@@ -613,6 +613,40 @@ static int check_user_agent(id framework)
 	return f;
 }
 
+static int check_mail_start(void)
+{
+	int f = 0;
+	Class special = NSClassFromString(@"MFSpecialMailbox"), mailbox = NSClassFromString(@"MFMailbox");
+	Class persistence = NSClassFromString(@"MFPersistenceManager"), index = NSClassFromString(@"MFSearchableIndexManager_macOS");
+	Class account = NSClassFromString(@"MFMailAccount"), vip = NSClassFromString(@"MFVIPSendersController");
+	if (![mailbox instancesRespondToSelector:@selector(extendedDisplayName)] ||
+	    ![mailbox instancesRespondToSelector:@selector(numberOfSortedChildrenHidingGmail:)] ||
+	    ![account respondsToSelector:@selector(accountsInitializingMailboxList)] ||
+	    ![persistence respondsToSelector:@selector(mailDataSupportDirectoryURL)] ||
+	    ![index respondsToSelector:@selector(searchableIndexBundleID)] || ![vip instancesRespondToSelector:@selector(vipManager)]) {
+		fprintf(stderr, "FAIL no start methods\n"); return 1;
+	}
+	MFSpecialMailbox *inbox = [special inboxMailbox];
+	MFMailbox *stored = [[mailbox alloc] initWithDictionaryRepresentation:@{MFMailboxKeyName: @"Smart", MFMailboxChildrenKey: @[@{}, @{}]} copyUUID:NO];
+	if (![[inbox extendedDisplayName] isEqual:[inbox displayName]] || ![[stored extendedDisplayName] isEqual:@"Smart"] ||
+	    [inbox numberOfSortedChildrenHidingGmail:YES] != 0 || [stored numberOfSortedChildrenHidingGmail:YES] != 2) {
+		fprintf(stderr, "FAIL mailbox answers at start\n"); ++f;
+	}
+	[stored release];
+	id manager = [[vip sharedInstance] vipManager];
+	if (![[[persistence mailDataSupportDirectoryURL] path] hasSuffix:@"/Library/Mail/MailData"] ||
+	    ![[index searchableIndexBundleID] isEqual:@"com.apple.mail"] || [[account accountsInitializingMailboxList] count] != 0 ||
+	    ![manager isKindOfClass:NSClassFromString(@"EMVIPManager")] ||
+	    manager != [[[NSClassFromString(@"EMDaemonInterface") new] autorelease] vipManager]) {
+		fprintf(stderr, "FAIL answers at start\n"); ++f;
+	}
+	NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+	[defaults setBool:YES forKey:@"autosaveWindows"];
+	if (![defaults respondsToSelector:@selector(autosaveWindows)] || ![defaults autosaveWindows]) { fprintf(stderr, "FAIL autosaveWindows\n"); ++f; }
+	[defaults removeObjectForKey:@"autosaveWindows"];
+	return f;
+}
+
 int main(void)
 {
 	@autoreleasepool {
@@ -780,6 +814,7 @@ int main(void)
 			f += check_class(h, hdr, kExpectedSyms[i] + 14); ++classes;
 		}
 		if (classes != kClassCount) { fprintf(stderr, "FAIL class table\n"); ++f; }
+		f += check_mail_start();
 		dlclose(h);
 		if (f != 0) { fprintf(stderr, "FAIL mail_test: %d\n", f); return 1; }
 		printf("PASS: mail_test\n");
