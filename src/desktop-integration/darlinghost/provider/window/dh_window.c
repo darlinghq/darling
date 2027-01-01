@@ -12,6 +12,7 @@
 #include <string.h>
 #include <time.h>
 #include "dh_evq.h"
+#include "dh_log.h"
 #include "dh_pbell.h"
 #include "dh_region.h"
 #include "dh_ring.h"
@@ -110,7 +111,7 @@ static void put(dh_win *w) {
 // The one place that ends the connection (N5). Any thread that holds a reference; once only.
 static void win_disconnect(dh_win *w, int32_t code, const char *why) {
 	if (atomic_exchange(&w->dead, 1)) return;
-	fprintf(stderr, "dh-window: conn=%u win=%u: %s\n", w->conn_id, w->handle, why);
+	dh_log_guest("dh-window: conn=%u win=%u: %s\n", w->conn_id, w->handle, why);
 	dh_chan_disconnect(w->ch, code);
 }
 
@@ -150,14 +151,14 @@ static void take_frame(dh_win *w) {
 		return;
 	case DHW_BAD: // the box is consumed; the guest wrote a size or scale it may not
 		w->backoff_ms = 0;
-		if (!(++w->bad_frames & (w->bad_frames - 1))) fprintf(stderr, "dh-window: conn=%u win=%u: bad frame (%u so far)\n", w->conn_id, w->handle, w->bad_frames);
+		if (!(++w->bad_frames & (w->bad_frames - 1))) dh_log_guest("dh-window: conn=%u win=%u: bad frame (%u so far)\n", w->conn_id, w->handle, w->bad_frames);
 		return;
 	case DHW_TAKEN: break;
 	default: w->backoff_ms = 0; return;
 	}
 	w->backoff_ms = 0;
 	int changed = f.count != w->last_count;
-	if (changed && (w->provider_mode & DH_MODE_TEST)) fprintf(stderr, "dh-window: frame win=%u n=%u %ux%u@%u\n", w->handle, f.count, f.w, f.h, f.scale_pct);
+	if (changed && (w->provider_mode & DH_MODE_TEST)) dh_log("dh-window: frame win=%u n=%u %ux%u@%u\n", w->handle, f.count, f.w, f.h, f.scale_pct);
 	w->last_count = f.count;
 	if (changed || f.x1 > f.x0) draw_frame(w, &f);
 	if (f.notify && dhq_done(&w->evq, f.count, 0, now_ns()) == DHQ_OVERFLOW) win_disconnect(w, DHW_DISC_PRESENT_DONE_OVERFLOW, "present-done overflow");
@@ -299,7 +300,7 @@ static int32_t win_open(dh_chan *ch, const dh_req *q, dh_rsp *r, void **state) {
 	dispatch_source_set_event_handler_f(w->src, on_bell);
 	dispatch_source_set_cancel_handler_f(w->src, on_cancel);
 	atomic_fetch_add(&n_open, 1);
-	if (w->provider_mode & DH_MODE_TEST) fprintf(stderr, "dh-window: open conn=%u win=%u\n", w->conn_id, w->handle);
+	if (w->provider_mode & DH_MODE_TEST) dh_log("dh-window: open conn=%u win=%u\n", w->conn_id, w->handle);
 	*state = w;
 	dispatch_resume(w->src);
 	return DH_OK;

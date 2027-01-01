@@ -7,6 +7,7 @@
 #include <time.h>
 #include <os/lock.h>
 #include "dh_draw.h"
+#include "dh_log.h"
 #include "dh_channel.h"
 
 void (*dh_window_draw_hook)(int trace_point);
@@ -153,12 +154,12 @@ static int draw_once(wd *x, const dhw_frame *f, uint32_t *retry_ms) {
 		break;
 	case DHD_LIMIT:
 		atomic_fetch_add(&n_limit, 1);
-		if (!x->limit_logged) { x->limit_logged = 1; fprintf(stderr, "dh-window: the surfaces do not fit in the memory limit; the window is redrawn when memory is free\n"); }
+		if (!x->limit_logged) { x->limit_logged = 1; dh_log_guest("dh-window: the surfaces do not fit in the memory limit; the window is redrawn when memory is free\n"); }
 		lim_register(x); // and is retried by the next present, or when the counted bytes go down
 		if (lim_used() < before || conn_used(x) < before_c) { lim_unregister(x); *retry_ms = 8; return DHW_DRAW_RETRY; } // they went down while this call ran: the wake would have missed this window
 		break;
 	case DHD_ERR: // log once; with a retry time the engine doubles it itself (1000 ... 32000, at most 6 tries): taken as it is. Without one only a present tries again
-		if (!x->err_logged) { x->err_logged = 1; fprintf(stderr, "dh-window: IOSurface failed\n"); }
+		if (!x->err_logged) { x->err_logged = 1; dh_log_guest("dh-window: IOSurface failed\n"); }
 		x->backoff_ms = 0;
 		if (r.retry_ms) { *retry_ms = r.retry_ms; return DHW_DRAW_RETRY; }
 		return DHW_DRAW_DONE;

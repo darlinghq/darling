@@ -24,7 +24,7 @@ done
 [ ${#SECTIONS[@]} -gt 0 ] || SECTIONS=(shm evq proto win draw wdraw hostile)
 RUN="$(mktemp -d "${TMPDIR:-/tmp}/dh-window-$ARCH.XXXXXX")" || exit 2
 trap 'rm -rf "$RUN"' EXIT
-SRC="$RUN/src"; mkdir "$SRC" && cp "$D"/include/*.h "$D"/provider/window/*.[hc] "$D"/provider/dh_channel.h "$D"/provider/dh_region.[ch] "$D"/provider/dh_pbell.h "$D"/tests/dh_hostile.h "$D"/tests/window/*.[ch] "$D"/tests/window/standin/*.[ch] "$SRC/" 2> /dev/null
+SRC="$RUN/src"; mkdir "$SRC" && cp "$D"/include/*.h "$D"/provider/window/*.[hc] "$D"/provider/dh_channel.h "$D"/provider/dh_region.[ch] "$D"/provider/dh_pbell.h "$D"/provider/dh_log.[ch] "$D"/tests/dh_hostile.h "$D"/tests/window/*.[ch] "$D"/tests/window/standin/*.[ch] "$SRC/" 2> /dev/null
 # the real region code, with its dh_region_create renamed in this copy only, so that standin/region_wrap.c can sit in front of it
 sed -i '' 's/dh_region_create(/dh_region_create_real(/' "$SRC/dh_region.c"
 MUT="$D/../macos-bridge/mutate.py"
@@ -263,7 +263,7 @@ for s in "${SECTIONS[@]}"; do
 		mut proto_test dh_window_proto.h "text: a surrogate" 'if (e->type == DH_EV_TEXT && !dhw_scalar_ok(e->code)) return DH_E_INVAL;' ''
 		;;
 	win)
-		XSRC=(dh_window.c dh_region.c region_wrap.c mock_core.c)
+		XSRC=(dh_window.c dh_region.c region_wrap.c mock_core.c dh_log.c)
 		section win win_test 76
 		section life win_life 24
 		W=dh_window.c
@@ -405,7 +405,7 @@ for s in "${SECTIONS[@]}"; do
 		muttsan draw_test dh_draw.c "the limit counter is not atomic" 'static void unreserve(dhd_limit *l, uint64_t n) { if (l) __atomic_fetch_sub(&l->used, n, __ATOMIC_RELAXED); }' 'static void unreserve(dhd_limit *l, uint64_t n) { if (l) l->used -= n; }'
 		;;
 	wdraw)
-		XSRC=(dh_window.c dh_region.c region_wrap.c mock_core.c dh_window_draw.c dh_draw.c)
+		XSRC=(dh_window.c dh_region.c region_wrap.c mock_core.c dh_log.c dh_window_draw.c dh_draw.c)
 		section wdraw win_draw 20
 		W=dh_window_draw.c
 		mut win_draw $W "draw: released with no doorbell, the retry draws the frame" '		*retry_ms = x->backoff_ms;
@@ -435,7 +435,7 @@ for s in "${SECTIONS[@]}"; do
 		mutasan win_draw dh_window.c "the seam closed in close() under a draw (use after free)" '	dispatch_source_cancel(w->src);' '	if (w->seam->close) w->seam->close(w->draw); dispatch_source_cancel(w->src);'
 		;;
 	hostile)
-		XSRC=(dh_window.c dh_region.c region_wrap.c mock_core.c dh_window_draw.c dh_draw.c)
+		XSRC=(dh_window.c dh_region.c region_wrap.c mock_core.c dh_log.c dh_window_draw.c dh_draw.c)
 		section hostile win_hostile 41
 		mut win_hostile dh_window_shm.h "hostile: the provider was ended" 'static inline int dhw_lock_try(dhw_region *r, uint32_t who) {
 	uint32_t *own = dhw_own_word(r, who);' 'static inline int dhw_lock_try(dhw_region *r, uint32_t who) {
@@ -448,7 +448,7 @@ for s in "${SECTIONS[@]}"; do
 done
 if [ ${#SAN[@]} -gt 0 ]; then case "${SAN[0]}" in # the plants run with every sanitizer run: a report must turn a section red even with all case lines ok
 	-fsanitize=undefined) XSRC=(); plant undefined shm_test shm_test.c "undefined: a signed overflow in the parent" 'int main(void) {' 'int main(void) { volatile int ov = 2147483647; ov = ov + 1;' ;;
-	-fsanitize=thread) XSRC=(dh_window.c dh_region.c region_wrap.c mock_core.c dh_window_draw.c dh_draw.c); plant thread win_hostile win_proc.h "thread: a data race in the helper process only" '// ---- the helper process ----' 'static int wp_g; static void *wp_race(void *a) { (void)a; for (int i = 0; i < 200000; i++) wp_g++; return 0; }
+	-fsanitize=thread) XSRC=(dh_window.c dh_region.c region_wrap.c mock_core.c dh_log.c dh_window_draw.c dh_draw.c); plant thread win_hostile win_proc.h "thread: a data race in the helper process only" '// ---- the helper process ----' 'static int wp_g; static void *wp_race(void *a) { (void)a; for (int i = 0; i < 200000; i++) wp_g++; return 0; }
 // ---- the helper process ----' '		case WP_DRAIN: // the guest reads' '		case WP_DRAIN: { pthread_t t; pthread_create(&t, 0, wp_race, 0); for (int i = 0; i < 200000; i++) wp_g++; pthread_join(t, 0); }
 			// the guest reads' ;;
 	esac; fi
