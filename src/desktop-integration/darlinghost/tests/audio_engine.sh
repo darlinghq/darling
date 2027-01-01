@@ -5,7 +5,7 @@
 # Prints one line per case, keeps going after a failure, and exits 1 if a case failed or the number of cases is not the expected one.
 # Builds into a fresh build-macos/darlinghost/audio-* directory. Never plays a sound: the device cases feed digital silence.
 set -uo pipefail
-OFFSCREEN=220 DEVICE=35 # cases per configuration: the offscreen modes, and the device mode (a host without an output device prints one SKIP for it)
+OFFSCREEN=220 DEVICE=47 # cases per configuration: the offscreen modes, and the device mode (a host without an output device prints one SKIP for it)
 D="$(cd "$(dirname "$0")/.." && pwd)"; REPO="$(cd "$D/../../.." && pwd)"; . "$REPO/src/startup/mldr/macos/host/host_arch.sh"
 ONLY=
 case "${1:-}" in "") ;; --only) ONLY=${2:-}; case "$ONLY" in arm64 | x86_64 | asan | tsan) ;; *) ONLY=bad ;; esac ;; *) ONLY=bad ;; esac
@@ -15,7 +15,7 @@ n=0; bad=0; want=0
 on() { [ -z "$ONLY" ] || [ "$ONLY" = "$1" ]; }
 run() { # $1: configuration, $2...: compiler flags
 	local cfg=$1 out="$RUN/$1.out" l; want=$((want + OFFSCREEN)); echo "== $cfg"
-	clang -std=c11 -g -Wall -Wextra -Werror -D_DARWIN_C_SOURCE -I"$D/include" -I"$D/provider/audio" "${@:2}" "$D/tests/audio_engine_test.c" "$D/provider/audio/dh_audio_engine.c" \
+	clang -std=c11 -g -Wall -Wextra -Werror -D_DARWIN_C_SOURCE -DDH_AENG_TEST_HOOKS -I"$D/include" -I"$D/provider/audio" "${@:2}" "$D/tests/audio_engine_test.c" "$D/provider/audio/dh_audio_engine.c" \
 		"$D/provider/audio/dh_audio_device.c" -framework CoreAudio -framework AudioToolbox -o "$RUN/$cfg" > "$RUN/build-$cfg.log" 2>&1 || { echo "FAIL build $cfg (see $RUN/build-$cfg.log)"; bad=$((bad + 1)); return; }
 	relay "$cfg" "$out" check convert offscreen clock hostile wrap life devblock
 	want=$((want + DEVICE)); relay "$cfg" "$RUN/$cfg-device.out" device

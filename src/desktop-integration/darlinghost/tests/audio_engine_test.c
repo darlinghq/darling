@@ -3,6 +3,7 @@
 // One line per case: "ok   name", "FAIL name: got X, want Y" or "SKIP name: why". Exits 1 if a case failed. audio_engine.sh runs it.
 // Nothing here plays sound: the device mode feeds digital silence only, and with DH_AENG_MUTE on top.
 #include <math.h>
+#include <AudioToolbox/AudioToolbox.h>
 #include <CoreAudio/CoreAudio.h>
 #include <mach/mach_time.h>
 #include <mach/mach.h>
@@ -412,7 +413,7 @@ static void growth(const char *what, snap a, snap b, int heap) {
 	(void)heap;
 	printf("n/a  %s: heap blocks: ASan's allocator keeps its own counts; the other builds check it\n", what);
 #else
-	if (!heap) printf("n/a  %s: heap blocks: CoreAudio itself gains about 20 blocks per AudioUnit create and dispose, measured without this code\n", what);
+	if (!heap) printf("n/a  %s: heap blocks: CoreAudio itself gains about 20 blocks per AudioUnit create and dispose; compared with a bare AudioUnit loop instead\n", what);
 	else { snprintf(n, sizeof n, "%s: heap blocks grow by at most %d over a batch", what, GROWTH_MAX); check(n, (long)b.heap - (long)a.heap <= GROWTH_MAX, 1); }
 #endif
 }
@@ -656,6 +657,36 @@ static void on_done_watch(void *ctx) {
 	tail_at_done = __atomic_load_n(watch_tail, __ATOMIC_SEQ_CST);
 	__atomic_add_fetch(&done_calls, 1, __ATOMIC_SEQ_CST);
 }
+// What a bare AudioUnit costs in heap blocks per round, with none of this code: the yardstick for "the unit is disposed".
+static OSStatus silent_render(void *ref, AudioUnitRenderActionFlags *f, const AudioTimeStamp *t, UInt32 b, UInt32 n, AudioBufferList *io) {
+	(void)ref; (void)t; (void)b; (void)n;
+	for (UInt32 i = 0; i < io->mNumberBuffers; i++) if (io->mBuffers[i].mData) memset(io->mBuffers[i].mData, 0, io->mBuffers[i].mDataByteSize);
+	*f |= kAudioUnitRenderAction_OutputIsSilence;
+	return noErr;
+}
+static void bare_rounds(int n) {
+	AudioComponentDescription cd = { kAudioUnitType_Output, kAudioUnitSubType_DefaultOutput, kAudioUnitManufacturer_Apple, 0, 0 };
+	AudioStreamBasicDescription f = { 48000, kAudioFormatLinearPCM, kAudioFormatFlagsNativeFloatPacked, 8, 1, 8, 2, 32, 0 };
+	AURenderCallbackStruct cb = { silent_render, 0 };
+	for (int i = 0; i < n; i++) {
+		AudioComponentInstance au;
+		if (AudioComponentInstanceNew(AudioComponentFindNext(NULL, &cd), &au)) return;
+		AudioUnitSetProperty(au, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0, &f, sizeof f);
+		AudioUnitSetProperty(au, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0, &cb, sizeof cb);
+		AudioUnitInitialize(au); AudioOutputUnitStart(au); usleep(15000); AudioOutputUnitStop(au); AudioUnitUninitialize(au); AudioComponentInstanceDispose(au);
+	}
+}
+// Test hooks of the engine: pause the worker before its drain until close has set stop; delay after each step of destroy.
+static int hook_armed, hook_in, order_delay;
+static void test_hook(dh_aeng *e, int point) {
+	if (point == DH_AENG_HOOK_BEFORE_DRAIN && __atomic_exchange_n(&hook_armed, 0, __ATOMIC_SEQ_CST)) {
+		__atomic_store_n(&hook_in, 1, __ATOMIC_SEQ_CST);
+		for (int k = 0; k < 2000 && !atomic_load(&e->stop); k++) usleep(1000);
+		usleep(50000); // close() signals right after it sets stop: by now the signal is there for the drain to find
+	} else if (point != DH_AENG_HOOK_BEFORE_DRAIN && __atomic_load_n(&order_delay, __ATOMIC_SEQ_CST)) usleep(30000);
+}
+static uint32_t fake_rate, fake_period;
+static int32_t fake_probe(uint32_t *rate, uint32_t *period, uint32_t *latency) { *rate = fake_rate; *period = fake_period; *latency = 0; return 0; }
 static void dev_rounds(int n) {
 	for (int i = 0; i < n; i++) {
 		mem m2; dh_aeng *e2; int f = 0; dh_audio_desc d2 = desc(1 + i % 2, DH_AFMT_S16LE + i % 4, 1024);
@@ -754,12 +785,68 @@ static void t_device(void) {
 		} else check("device: close case opens", 1, 0);
 		(void)waited; space_kind = 0;
 	}
+	// the drain must not eat close()'s signal: the worker is held before its drain until close has set stop
+	{
+		dh_audio_desc d7 = desc(2, DH_AFMT_F32LE, 1u << 16); mem m7; dh_aeng *e7; int f = 0;
+		dh_aeng_hook = test_hook;
+		if (!open_dev(&m7, &d7, DH_AENG_MUTE, &e7)) {
+			__atomic_store_n(&hook_in, 0, __ATOMIC_SEQ_CST); __atomic_store_n(&hook_armed, 1, __ATOMIC_SEQ_CST);
+			top_up(&m7, 1u << 20);
+			for (int k = 0; k < 1000 && !__atomic_load_n(&hook_in, __ATOMIC_SEQ_CST); k++) usleep(5000);
+			check("device: the worker is held before its drain", __atomic_load_n(&hook_in, __ATOMIC_SEQ_CST), 1);
+			dh_aeng_close(e7, on_flag, &f); wait_done(&f);
+			check("device: close completes although the drain could eat its signal", __atomic_load_n(&f, __ATOMIC_SEQ_CST), 1);
+			mem_free(&m7);
+		} else check("device: drain case opens", 1, 0);
+		// stop the unit before anything it signals or touches is gone: delays after the join, the semaphore and the free give a
+		// callback that still runs the time to hit them (the ASan build reports it)
+		dh_audio_desc d8 = desc(2, DH_AFMT_F32LE, 1u << 16); mem m8; dh_aeng *e8; f = 0;
+		if (!open_dev(&m8, &d8, DH_AENG_MUTE, &e8)) {
+			top_up(&m8, 1u << 20); usleep(50000);
+			__atomic_store_n(&order_delay, 1, __ATOMIC_SEQ_CST);
+			dh_aeng_close(e8, on_flag, &f); for (int k = 0; k < 2000 && !f; k++) usleep(5000);
+			__atomic_store_n(&order_delay, 0, __ATOMIC_SEQ_CST);
+			check("device: close with delays after every step completes", f, 1);
+			mem_free(&m8);
+		} else check("device: order case opens", 1, 0);
+		dh_aeng_hook = 0;
+	}
+	// the device's rate and period come together, unscaled, and the ring is compared with that period: 96 kHz/512 and 44.1 kHz/512
+	{
+		static const uint32_t rates[2] = { 96000, 44100 };
+		dh_aeng_probe_fake = fake_probe;
+		for (int i = 0; i < 2; i++) {
+			uint32_t r = 0, p = 0; char n[96]; int f = 0;
+			fake_rate = rates[i]; fake_period = 512;
+			snprintf(n, sizeof n, "device: info reports %u Hz and the unscaled period 512", rates[i]);
+			check(n, dh_aeng_device_info(&r, &p) == 0 && r == rates[i] && p == 512, 1);
+			for (int blk = 512; blk <= 513; blk++) {
+				dh_aeng_cfg cfg = { .sink = DH_AENG_DEVICE, .flags = DH_AENG_MUTE, .space = on_space_kind, .block_frames = (uint32_t)blk };
+				dh_audio_desc d9 = desc(1, DH_AFMT_S16LE, 1024); mem m9; dh_aeng *e9 = 0; int32_t cr;
+				mem_new(&m9, 1024, 2); cfg.head = m9.head; cfg.tail = m9.tail; cfg.data = m9.data; cfg.data_bytes = 1024 * 2;
+				cr = dh_aeng_create(&d9, &cfg, &e9);
+				snprintf(n, sizeof n, "device: %u Hz, ring 1024, period 512, block %d", rates[i], blk);
+				check(n, cr, blk == 512 ? 0 : DH_E_INVAL);
+				if (e9) { check("device: out rate is the probe's", d9.rate_hz, rates[i]); dh_aeng_close(e9, on_flag, &f); wait_done(&f); }
+				mem_free(&m9);
+			}
+		}
+		dh_aeng_probe_fake = 0;
+	}
 	// repeated create and close: what a leak would grow, over two equal batches
 	dev_rounds(5);
 	snap s1 = take();
 	dev_rounds(25);
 	snap s2 = take();
 	growth("device", s1, s2, 0);
+	// the unit is disposed: its heap growth stays near that of a bare AudioUnit loop in this same run (a unit left alive doubles it)
+	bare_rounds(5);
+	snap b1 = take();
+	bare_rounds(25);
+	snap b2 = take();
+	long G = (long)s2.heap - (long)s1.heap, B = (long)b2.heap - (long)b1.heap;
+	printf("     heap blocks per 25 rounds: engine %ld, bare AudioUnit %ld\n", G, B);
+	check("device: heap growth stays within 1.5 times a bare AudioUnit loop", G <= B + B / 2, 1);
 	// a hostile index ends the stream; the worker hears of it
 	{
 		dh_audio_desc d3 = desc(2, DH_AFMT_F32LE, 1024); int f = 0;
