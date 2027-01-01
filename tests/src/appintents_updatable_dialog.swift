@@ -197,6 +197,11 @@ struct AppIntentsUpdatableDialogTest {
         check(UpdateStateIntent.binding == \SampleItemEntity.$readingState,
               "UpdateStateIntent.binding matches key path")
 
+        // Reading a property without a value stops the program.
+        check(item.readonlyFlag === item.readonlyFlag, "EntityProperty(title:_get:) has a deferred value")
+        check(item.flagged === item.flagged, "_IntentUpdatableEntityProperty Bool has a deferred value")
+        check(item.readingState === item.readingState, "_IntentUpdatableEntityProperty AppEnum has a deferred value")
+
         do {
             try await item._setValue(true, for: \SampleItemEntity.$flagged)
             check(box.isFlagged == true, "AppEntity._setValue updates Bool updatable property via setter")

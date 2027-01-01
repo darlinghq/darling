@@ -21,17 +21,30 @@ import Foundation
 // Deferred and updatable entity property APIs plus generated dialog builder types.
 // These underscored symbols are undocumented SPI; their names, generic layouts, and constraints
 // are derived from symbol demand analysis.
-// GUESS: availability (that of DeferredProperty(), whose values they take), runtime storage behavior, and
-// default empty/fallback dialog construction.
+// GUESS: availability of the property API (that of DeferredProperty(), whose values it takes), runtime storage
+// behavior, and default empty/fallback dialog construction.
+
+// A property holds its getter in the deferred value that is its value.
+private func deferredValue<Value: _DeferredIntentValue>(
+    _ get: @escaping (Value.Entity) async throws -> Value.Value
+) -> Value {
+    // _DeferredIntentValue says nothing about how to make one. Another conformance than ours would lose the getter,
+    // so stop here rather than when the property is read.
+    guard let value = _EntityDeferredPropertyValue<Value.Entity, Value.Value>(get: get) as? Value else {
+        fatalError("AppIntents: \(Value.self) cannot keep a getter, only _EntityDeferredPropertyValue can")
+    }
+    return value
+}
 
 @available(macOS 26.0, iOS 26.0, watchOS 26.0, tvOS 26.0, *)
 extension EntityProperty where Value: _DeferredIntentValue {
-    // GUESS: deferred getter is accepted for ABI compatibility; EntityProperty retains the title.
+    /// A property with a title, whose value keeps the getter. Nothing in Darling calls it.
     public convenience init(
         title: LocalizedStringResource,
         _get: @escaping (Value.Entity) async throws -> Value.Value
     ) {
         self.init(named: title)
+        wrappedValue = deferredValue(_get)
     }
 }
 
@@ -104,7 +117,8 @@ public final class _IntentUpdatableEntityProperty<
 
 @available(macOS 26.0, iOS 26.0, watchOS 26.0, tvOS 26.0, *)
 extension _IntentUpdatableEntityProperty where Value: _DeferredIntentValue, Value.ValueType: AppEnum {
-    // GUESS: deferred getter is accepted for ABI compatibility; setter is invoked by AppEntity._setValue(_:for:).
+    /// A property whose value keeps the getter, which nothing in Darling calls. AppEntity._setValue(_:for:) calls
+    /// the setter.
     public convenience init(
         title: LocalizedStringResource,
         get: @escaping (Value.Entity) async throws -> Value.Value,
@@ -112,12 +126,14 @@ extension _IntentUpdatableEntityProperty where Value: _DeferredIntentValue, Valu
         intent: Intent.Type
     ) {
         self.init(named: title, intentType: intent, setBlock: Self.makeSetBlock(set))
+        wrappedValue = deferredValue(get)
     }
 }
 
 @available(macOS 26.0, iOS 26.0, watchOS 26.0, tvOS 26.0, *)
 extension _IntentUpdatableEntityProperty where Value: _DeferredIntentValue, Value.ValueType == Bool {
-    // GUESS: deferred getter is accepted for ABI compatibility; setter is invoked by AppEntity._setValue(_:for:).
+    /// A property whose value keeps the getter, which nothing in Darling calls. AppEntity._setValue(_:for:) calls
+    /// the setter.
     public convenience init(
         title: LocalizedStringResource,
         get: @escaping (Value.Entity) async throws -> Value.Value,
@@ -125,6 +141,7 @@ extension _IntentUpdatableEntityProperty where Value: _DeferredIntentValue, Valu
         intent: Intent.Type
     ) {
         self.init(named: title, intentType: intent, setBlock: Self.makeSetBlock(set))
+        wrappedValue = deferredValue(get)
     }
 }
 
@@ -147,6 +164,9 @@ extension AppEntity {
         try await self[keyPath: keyPath]._invokeSet(self, value)
     }
 }
+
+// No documented API corresponds to the dialog types below. GUESS, weaker than the one above: they have the same
+// versions because _DialogBuilderEntity reads updatable properties.
 
 /// Representation of an entity or property participating in generated dialog construction.
 @available(macOS 26.0, iOS 26.0, watchOS 26.0, tvOS 26.0, *)
