@@ -174,14 +174,16 @@ static void line()
 		if (late) fake->clockDelayMs = 150; // the first clock call of the older stream takes 150 ms
 		w.dev()->start(ia, nullptr, 0);
 		if (late) { sleepMs(20); fake->clockDelayMs = 0; } else { waitFor([&] { return hasTime(w); }); sleepMs(300); }
-		std::atomic<double> dev{-1};
-		b.onCall = [&](int call) { if (call == 1) { AudioTimeStamp t; if (w.dev()->getCurrentTime(&t) == 0) dev = t.mSampleTime; } };
 		w.dev()->start(ib, nullptr, 0);
-		waitFor([&] { return dev >= 0 && b.calls > 0; });
-		double now = -1;
-		{ std::lock_guard<std::mutex> g(b.mu); if (!b.nowSample.empty()) now = b.nowSample[0]; }
-		const char *n = late ? "two streams, the older one's clock is late: the second stream's inNow is the device's time" : "two streams: the second stream's inNow is the device's time";
-		CHECK(n, now >= 0 && std::abs(now - dev) < 2000 && now > 2000, 1);
+		waitFor([&] { return b.calls > 0 && hasTime(w); });
+		sleepMs(20);
+		// (late: the line of the first 150 ms is extrapolated from the start, and the clock puts the device's own zero some 40 ms later: 3000 frames)
+		// the device's time now, taken back to the host time of the second stream's first call: that is what its inNow should have been
+		AudioTimeStamp t = cur(w);
+		double now = -1, want = -1;
+		{ std::lock_guard<std::mutex> g(b.mu); if (!b.nowSample.empty()) { now = b.nowSample[0]; want = t.mSampleTime - hostToNs(t.mHostTime - b.nowHost[0]) * 48000 / 1e9; } }
+		const char *n = late ? "two streams, the older one's clock is late: the second stream's inNow is on the device's line" : "two streams: the second stream's inNow is on the device's line";
+		CHECK(n, now >= 0 && std::abs(now - want) < (late ? 3000 : 1000) && (late || now > 2000), 1);
 		w.dev()->stop(ia); w.dev()->stop(ib);
 	}
 	{	// a reading that took long, across a stop and a start of the device
@@ -263,4 +265,74 @@ static void jitter()
 	}
 }
 
-void timesSection() { times(); line(); jitter(); }
+
+// Two streams: the second one's inNow is within one period of the device's time line, at period 480 and at 4096 (pass 2, point 3).
+static void skew(uint32_t period)
+{
+	World w;
+	fake->period = period;
+	w.dev()->setBufferSize(8 * 128);
+	Io a, b;
+	const AudioDeviceIOProcID ia = mk(w, a), ib = mk(w, b);
+	w.dev()->start(ia, nullptr, 0);
+	waitFor([&] { return hasTime(w); });
+	sleepMs(300);
+	std::atomic<double> worst{0};
+	std::atomic<int> seen{0};
+	b.onCall = [&](int call) {
+		AudioTimeStamp t;
+		if (call < 5 || w.dev()->getCurrentTime(&t) != 0) return;
+		double inNow;
+		{ std::lock_guard<std::mutex> g(b.mu); inNow = b.nowSample.back(); }
+		const double d = std::abs(t.mSampleTime - inNow - hostToNs(t.mHostTime - b.nowHost.back()) * 48000 / 1e9);
+		double w0 = worst; while (d > w0 && !worst.compare_exchange_weak(w0, d)) {}
+		seen++;
+	};
+	w.dev()->start(ib, nullptr, 0);
+	waitFor([&] { return seen >= 40; }, 20000);
+	w.dev()->stop(ia); w.dev()->stop(ib);
+	const std::string n = "two streams at period " + std::to_string(period) + ": ";
+	CHECK(n + "enough calls were measured", seen >= 40, 1);
+	CHECK(n + "the second stream's inNow is within one period of the device time", worst <= period + 128, 1); // one period, and a little for a loaded machine
+}
+
+// The older stream's clock is late by `ms`: the time of the device stands still for no longer than a moment once it is there, and the
+// second stream's stamps never go back.
+static void lateClock(int ms)
+{
+	World w;
+	w.dev()->setBufferSize(8 * 128);
+	Io a, b;
+	const AudioDeviceIOProcID ia = mk(w, a), ib = mk(w, b);
+	fake->clockDelayMs = ms;
+	w.dev()->start(ia, nullptr, 0);
+	sleepMs(20);
+	fake->clockDelayMs = 0;
+	w.dev()->start(ib, nullptr, 0);
+	waitFor([&] { return hasTime(w); }, ms + 5000);
+	double last = -1, still = 0; long stillMax = 0; int back = 0;
+	auto lastMove = std::chrono::steady_clock::now();
+	for (int i = 0; i < 300; i++)
+	{
+		AudioTimeStamp t;
+		if (w.dev()->getCurrentTime(&t) == 0)
+		{
+			if (t.mSampleTime < last) back++;
+			if (t.mSampleTime > last) lastMove = std::chrono::steady_clock::now();
+			stillMax = std::max(stillMax, long(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - lastMove).count()));
+			last = t.mSampleTime;
+		}
+		sleepMs(4);
+		beat();
+	}
+	(void)still;
+	int sback = 0;
+	{ std::lock_guard<std::mutex> g(b.mu); for (size_t i = 1; i < b.nowSample.size(); i++) sback += b.nowSample[i] < b.nowSample[i - 1]; }
+	w.dev()->stop(ia); w.dev()->stop(ib);
+	const std::string n = "the older clock is " + std::to_string(ms) + " ms late: ";
+	CHECK(n + "the device time never goes back", back, 0);
+	CHECK(n + "it stands still for no longer than 40 ms", stillMax <= 40, 1);
+	CHECK(n + "the second stream's inNow never goes back", sback, 0);
+}
+
+void timesSection() { times(); line(); jitter(); skew(480); skew(4096); lateClock(100); lateClock(500); lateClock(2000); }

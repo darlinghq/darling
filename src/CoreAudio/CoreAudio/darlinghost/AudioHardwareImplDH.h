@@ -72,8 +72,12 @@ public:
 	OSStatus getCurrentTime(AudioTimeStamp*) override;
 	OSStatus translateTime(const AudioTimeStamp*, AudioTimeStamp*) override;
 	OSStatus getNearestStartTime(AudioTimeStamp*, UInt32) override;
-	bool olderWithoutClock(const AudioHardwareStreamDH *who); // a stream that started before this one and has no snapshot yet
-	int64_t clockOffsetFor(const AudioHardwareStreamDH *who, uint64_t now, int64_t ownSample); // sample offset that keeps the device time
+	// The time of the device now (host ticks `now`, 0 = take it here), in samples: ONE line for all streams. It follows the clock of the oldest
+	// stream that has one; while that clock is late (or its stream has ended) the line goes on at the nominal rate, and a clock that comes
+	// back moves it by at most a tenth of the time since the last call, so the line never stands still and never goes back.
+	bool deviceTimeAt(uint64_t now, double *sample, uint64_t *nowUsed, bool needClock);
+	bool isReference(const AudioHardwareStreamDH *who); // no older stream runs: the line is this stream's own
+	void seedLine(uint32_t rate); // the first stream of a run starts the line, so that a later stream has a time before any clock is there
 	void streamEnded(uint64_t seq, int end); // from the thread of a stream that gave up: its seq, and a DHEnd
 protected:
 	AudioHardwareStream* createStream(AudioDeviceIOProc, void*) override { return nullptr; }
@@ -103,9 +107,10 @@ private:
 	mutable std::recursive_mutex m_bsMu; // m_bufferSize and m_asbd.mSampleRate: the base class has no lock for them; taken around its reads too
 	std::mutex m_timeMu; // the time line and its epoch; a leaf, nothing is called with it held
 	int64_t m_lastSample = INT64_MIN;
+	bool m_lineSet = false, m_lineReal = false; double m_line = 0, m_lineRate = 0; uint64_t m_lineHost = 0; // the device time line (deviceTimeAt), under m_timeMu
 	uint64_t m_epoch = 0; // counts the restarts of the line: an answer that was read before one is not committed after it
 	void resetLine();
-	bool deviceClock(dhclk_t *c, int64_t *off, bool *offscreen, uint32_t *period); // the oldest running stream that has a clock
+	bool deviceClock(dhclk_t *c, int64_t *off, bool *offscreen, uint32_t *period, bool *anyRunning = nullptr); // the oldest running stream that has a clock
 };
 
 DH_HIDDEN AudioHardwareImplDH *DHDevice();

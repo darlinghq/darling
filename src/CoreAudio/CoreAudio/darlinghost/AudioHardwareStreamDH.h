@@ -36,7 +36,8 @@ public:
 private:
 	void run();
 	void publish(const dhclk_t &c);
-	void fixOffset(uint64_t now, int64_t ownSample);
+	void fixOffset(int64_t off);
+	bool offsetSet();
 	int64_t offset();
 	bool closeChannel();
 	AudioHardwareImplDH *m_dev;

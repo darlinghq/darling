@@ -5,6 +5,7 @@
 #include "AudioHardwareStreamDH.h"
 #include <CarbonCore/MacErrors.h>
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <chrono>
 #include <mach/mach_time.h>
@@ -65,6 +66,7 @@ void AudioHardwareImplDH::resetLine()
 {
 	std::lock_guard<std::mutex> t(m_timeMu);
 	m_lastSample = INT64_MIN;
+	m_lineSet = m_lineReal = false;
 	m_epoch++;
 }
 
@@ -241,6 +243,8 @@ OSStatus AudioHardwareImplDH::startBody(AudioDeviceIOProcID id, StartJob *job)
 	if (!any)
 		resetLine();
 	std::shared_ptr<AudioHardwareStreamDH> stream;
+	if (!h.offscreen)
+		seedLine(rate);
 	{ std::lock_guard<std::recursive_mutex> b(m_bsMu); stream = std::make_shared<AudioHardwareStreamDH>(this, p); } // its base class reads m_bufferSize
 	job->ch = 0; // the stream owns the channel now (its destructor and requestStop close it)
 	try { stream->begin(); }
@@ -397,14 +401,16 @@ void AudioHardwareImplDH::streamEnded(uint64_t seq, int end)
 	});
 }
 
-bool AudioHardwareImplDH::deviceClock(dhclk_t *c, int64_t *off, bool *offscreen, uint32_t *period)
+bool AudioHardwareImplDH::deviceClock(dhclk_t *c, int64_t *off, bool *offscreen, uint32_t *period, bool *anyRunning)
 {
 	std::shared_ptr<AudioHardwareStreamDH> best;
 	{
 		std::lock_guard<std::mutex> g(m_mu);
+		if (anyRunning) *anyRunning = false;
 		for (auto &r : m_slots)
 		{
 			dhclk_t t; int64_t o;
+			if (anyRunning && r.second.st == kRunning) *anyRunning = true;
 			if (r.second.st == kRunning && r.second.s->clock(&t, &o) && (!best || r.second.s->params().seq < best->params().seq))
 				best = r.second.s;
 		}
@@ -416,57 +422,90 @@ bool AudioHardwareImplDH::deviceClock(dhclk_t *c, int64_t *off, bool *offscreen,
 	return true;
 }
 
-bool AudioHardwareImplDH::olderWithoutClock(const AudioHardwareStreamDH *who)
+void AudioHardwareImplDH::seedLine(uint32_t rate)
 {
-	std::lock_guard<std::mutex> g(m_mu);
-	for (auto &r : m_slots)
-	{
-		dhclk_t t; int64_t o;
-		if (r.second.st == kRunning && r.second.s.get() != who && r.second.s->params().seq < who->params().seq && !r.second.s->clock(&t, &o))
-			return true;
-	}
-	return false;
+	mach_timebase_info_data_t tb = {1, 1};
+	mach_timebase_info(&tb);
+	std::lock_guard<std::mutex> t(m_timeMu);
+	if (m_lineSet)
+		return;
+	m_line = 0; m_lineHost = mach_absolute_time(); m_lineRate = double(rate) * tb.numer / (double(tb.denom) * 1e9); m_lineSet = true; m_lineReal = false;
 }
 
-int64_t AudioHardwareImplDH::clockOffsetFor(const AudioHardwareStreamDH *who, uint64_t now, int64_t ownSample)
+bool AudioHardwareImplDH::isReference(const AudioHardwareStreamDH *who)
 {
 	std::lock_guard<std::mutex> g(m_mu);
-	const AudioHardwareStreamDH *oldest = nullptr;
-	dhclk_t oc = {}; int64_t oo = 0;
 	for (auto &r : m_slots)
-	{
-		dhclk_t t; int64_t o;
-		if (r.second.st == kRunning && r.second.s.get() != who && r.second.s->params().seq < who->params().seq && r.second.s->clock(&t, &o) && (!oldest || r.second.s->params().seq < oldest->params().seq))
-			{ oldest = r.second.s.get(); oc = t; oo = o; }
+		if (r.second.st == kRunning && r.second.s.get() != who && r.second.s->params().seq < who->params().seq)
+			return false; // an older stream runs: its time is the line
+	return true;
+}
+
+bool AudioHardwareImplDH::deviceTimeAt(uint64_t now, double *sample, uint64_t *nowUsed, bool needClock)
+{
+	dhclk_t c; int64_t off = 0; bool offs = false, running = false; uint32_t period = 0;
+	const bool have = deviceClock(&c, &off, &offs, &period, &running);
+	if (have && offs)
+	{	// an offscreen clock is virtual and moves only with reads: the time is its own, never extrapolated
+		const uint64_t n = now ? now : c.ticks;
+		int64_t s;
+		if (dhclk_sample_at(&c, n, &s))
+			return false;
+		*sample = double(s + off); if (nowUsed) *nowUsed = n;
+		return true;
 	}
-	int64_t s;
-	if (!oldest || dhclk_sample_at(&oc, now, &s))
-		return 0;
-	return s + oo - ownSample;
+	const uint64_t n = now ? now : mach_absolute_time();
+	if (nowUsed) *nowUsed = n;
+	double raw = 0, rate = 0;
+	if (have)
+	{
+		int64_t s;
+		if (dhclk_sample_at(&c, n, &s))
+			return false;
+		raw = double(s + off);
+		rate = double(c.numer) * c.rate / (double(c.denom) * 1e9);
+	}
+	std::lock_guard<std::mutex> t(m_timeMu);
+	if (!have)
+	{
+		if (!m_lineSet || !running || (needClock && !m_lineReal))
+			return false;   // nothing has a clock yet (for a caller that needs one), or nothing runs: no time
+		*sample = m_line + (n > m_lineHost ? double(n - m_lineHost) * m_lineRate : 0);
+		return true;        // the clock is late: the line goes on at the nominal rate
+	}
+	if (!m_lineSet || !m_lineReal)
+	{ m_line = raw; m_lineHost = n; m_lineRate = rate; m_lineSet = m_lineReal = true; *sample = raw; return true; } // the first clock is the line
+	if (n > m_lineHost)
+	{
+		const double elapsed = double(n - m_lineHost) * m_lineRate, cur = m_line + elapsed;
+		const double step = std::max(-0.1 * elapsed, std::min(0.1 * elapsed, raw - cur)); // gently, and never backwards
+		m_line = cur + step; m_lineHost = n; m_lineRate = rate;
+	}
+	*sample = m_line;
+	return true;
 }
 
 // The time of the device is that of its oldest running stream, the provider's output time stamp with no latency in it. Offscreen
 // the provider's clock is virtual, so "now" is its own ticks and is never extrapolated.
 OSStatus AudioHardwareImplDH::getCurrentTime(AudioTimeStamp *out)
 {
-	dhclk_t c; int64_t off; bool offs; uint32_t period;
 	memset(out, 0, sizeof(*out));
 	if (DHForked()) return kAudioHardwareNotRunningError; // the streams of the parent are not ours
 	uint64_t epoch;
 	{ std::lock_guard<std::mutex> t(m_timeMu); epoch = m_epoch; }
-	if (!deviceClock(&c, &off, &offs, &period))
+	double ts; uint64_t now;
+	if (!deviceTimeAt(0, &ts, &now, true))
 		return kAudioHardwareNotRunningError;
-	const uint64_t now = offs ? c.ticks : mach_absolute_time();
-	int64_t s;
-	if (dhclk_sample_at(&c, now, &s))
+	if (!(ts > -9e18 && ts < 9e18))
 		return kAudioHardwareUnspecifiedError;
+	int64_t s = int64_t(ts);
 	if (DHGetHooks().timeGapMs)
 		std::this_thread::sleep_for(std::chrono::milliseconds(DHGetHooks().timeGapMs));
 	{
 		std::lock_guard<std::mutex> t(m_timeMu);
 		if (epoch != m_epoch)
 			return kAudioHardwareNotRunningError; // the device stopped (and maybe restarted) while we read: the old line is not ours to extend
-		s = dhclk_mono_s(&m_lastSample, s + off); // a new snapshot must not move the time back
+		s = dhclk_mono_s(&m_lastSample, s); // a new snapshot must not move the time back
 	}
 	out->mSampleTime = Float64(s);
 	out->mHostTime = now;
@@ -477,31 +516,53 @@ OSStatus AudioHardwareImplDH::getCurrentTime(AudioTimeStamp *out)
 
 OSStatus AudioHardwareImplDH::translateTime(const AudioTimeStamp *in, AudioTimeStamp *out)
 {
-	dhclk_t c; int64_t off; bool offs; uint32_t period;
+	dhclk_t c; int64_t off; bool offs = false; uint32_t period;
 	if (DHForked())
 		return kAudioHardwareNotRunningError;
 	const bool sv = in->mFlags & kAudioTimeStampSampleTimeValid, hv = in->mFlags & kAudioTimeStampHostTimeValid;
-	if (!deviceClock(&c, &off, &offs, &period))
-		return kAudioHardwareNotRunningError;
+	const bool have = deviceClock(&c, &off, &offs, &period);
+	double t = 0; uint64_t nowH = 0;
 	if (!sv && !hv)
-		return kAudioHardwareIllegalOperationError;
+		return have || deviceTimeAt(0, &t, &nowH, true) ? kAudioHardwareIllegalOperationError : kAudioHardwareNotRunningError;
 	// A double of the guest becomes an integer only inside the range of the integer: NaN, infinity and huge values are undefined behaviour in that conversion.
 	if (sv && !(in->mSampleTime > -9e18 && in->mSampleTime < 9e18))
 		return kAudioHardwareIllegalOperationError;
 	*out = *in;
+	if (have && offs)
+	{	// offscreen: the clock is virtual
+		if (sv && !hv)
+		{
+			uint64_t h;
+			if (dhclk_host_of(&c, int64_t(in->mSampleTime) - off, &h))
+				return kAudioHardwareUnspecifiedError;
+			out->mHostTime = h; out->mFlags |= kAudioTimeStampHostTimeValid;
+		}
+		else if (hv && !sv)
+		{
+			int64_t s;
+			if (dhclk_sample_at(&c, in->mHostTime, &s))
+				return kAudioHardwareUnspecifiedError;
+			out->mSampleTime = Float64(s + off); out->mFlags |= kAudioTimeStampSampleTimeValid;
+		}
+		return noErr;
+	}
+	// On the device's line: the time now, and the nominal rate from it.
+	if (!deviceTimeAt(0, &t, &nowH, true))
+		return kAudioHardwareNotRunningError;
+	double rate;
+	{ std::lock_guard<std::mutex> g(m_timeMu); rate = m_lineRate; }
+	if (!(rate > 0))
+		return kAudioHardwareUnspecifiedError;
 	if (sv && !hv)
 	{
-		uint64_t h;
-		if (dhclk_host_of(&c, int64_t(in->mSampleTime) - off, &h))
+		const double h = double(nowH) + (in->mSampleTime - t) / rate;
+		if (!(h >= 0 && h < 1.8e19))
 			return kAudioHardwareUnspecifiedError;
-		out->mHostTime = h; out->mFlags |= kAudioTimeStampHostTimeValid;
+		out->mHostTime = uint64_t(h); out->mFlags |= kAudioTimeStampHostTimeValid;
 	}
 	else if (hv && !sv)
 	{
-		int64_t s;
-		if (dhclk_sample_at(&c, in->mHostTime, &s))
-			return kAudioHardwareUnspecifiedError;
-		out->mSampleTime = Float64(s + off); out->mFlags |= kAudioTimeStampSampleTimeValid;
+		out->mSampleTime = std::floor(t + (double(in->mHostTime) - double(nowH)) * rate); out->mFlags |= kAudioTimeStampSampleTimeValid;
 	}
 	return noErr;
 }
