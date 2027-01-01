@@ -987,6 +987,15 @@ void classic_tb_set_vbl_header(struct classic_tb *tb, uint8_t *header)
 	tb->vbl_header = header;
 }
 
+void classic_tb_move_vbl_header(struct classic_tb *tb, uint8_t *header)
+{
+	uint8_t *now = vbl_queue(tb);
+
+	if (now != header)
+		memmove(header, now, QHDR_SIZE);
+	tb->vbl_header = header;
+}
+
 /* QUIRK: the VBL queue a 68k program finds is not empty before its first VInstall: an element of the system's is at its head, so the
    program's own task has a predecessor. Not documented (Inside Macintosh: Processes says the Operating System's tasks are not kept in this
    queue). Evidence: inference from one application's own code, which looks for its task only as the successor of an element (weakest tier;

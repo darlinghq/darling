@@ -1,13 +1,14 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* The sizes of the PowerPC harness (pefrun.c): the arena that the guest's file, sections and stack share, and the tables
    of bridge entries, vectors and recorded bridge calls. A real application (230 to 750 KB, about 30 bridge routines, many
-   imports) did not fit the first sizes, 1 MB and 16 entries. Usage: test_pef_arena default | small | env | badenv | tiny
+   imports) did not fit the first sizes, 1 MB and 16 entries. Usage: test_pef_arena default | small | env | badenv | tiny | window
    default  the default arena maps 2 MB three times, hands out PEFRUN_MAX_BRIDGES bridge entries and not one more, 300
             vectors, and records more bridge calls than the 16 it first held
    small    an arena of 1 MB (pefrun_init_size) refuses a map of 2 MB, maps 512 KB, and the guest still has its stack
    env      PEFRUN_ARENA_BYTES=1048576 does the same as small through pefrun_init
    badenv   a PEFRUN_ARENA_BYTES that is not a number makes pefrun_init fail
-   tiny     an arena below PEFRUN_MIN_ARENA is refused */
+   tiny     an arena below PEFRUN_MIN_ARENA is refused
+   window   PEFRUN_WINDOW=1 puts the guest where its addresses are not the host's, and any value but 0 and 1 is refused */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -116,6 +117,7 @@ int main(int argc, char **argv)
 
 	setvbuf(stdout, NULL, _IOLBF, 0);
 	unsetenv("PEFRUN_ARENA_BYTES");
+	unsetenv("PEFRUN_WINDOW");
 	if (strcmp(which, "default") == 0) {
 		if (!pefrun_init()) {
 			fprintf(stderr, "test_pef_arena: cannot map guest memory or the backend's ABI version differs\n");
@@ -146,8 +148,16 @@ int main(int argc, char **argv)
 		CHECK("one that is not whole pages is refused", !pefrun_init_size(PEFRUN_MIN_ARENA + 1));
 		CHECK("one of 2 GiB (whole pages on any host) is refused as too large", !pefrun_init_size(0x80000000u));
 		CHECK("one of PEFRUN_MIN_ARENA is made", pefrun_init_size(PEFRUN_MIN_ARENA));
+	} else if (strcmp(which, "window") == 0) {
+		setenv("PEFRUN_WINDOW", "yes", 1);
+		CHECK("a PEFRUN_WINDOW that is not 0 or 1 is refused", !pefrun_init());
+		setenv("PEFRUN_WINDOW", "1", 1);
+		CHECK("an arena of 1 MB in a window is made", pefrun_init_size(0x100000));
+		CHECK("where a guest address is not the host's", pefrun_host(0x30000000u) != (uint8_t *)(uintptr_t)0x30000000u);
+		alarm(20);
+		scenario_small();
 	} else {
-		fprintf(stderr, "usage: test_pef_arena default|small|env|badenv|tiny\n");
+		fprintf(stderr, "usage: test_pef_arena default|small|env|badenv|tiny|window\n");
 		return 2;
 	}
 	printf("%d checks, %d failed\n", checks, failures);

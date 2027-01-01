@@ -756,21 +756,53 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_post_event)
 	return post_event(env, args, result, "PostEvent");
 }
 
+int cfm_tb_guest_address(const struct cfm_bridge_env *env, const void *host, uint32_t *address)
+{
+	if (env->guest_address != NULL)
+		return env->guest_address(env->ctx, host, address);
+	*address = (uint32_t)(uintptr_t)host;
+	return (uintptr_t)*address == (uintptr_t)host;
+}
+
+const char *cfm_tb_record(const struct cfm_bridge_env *env, const char *routine, enum cfm_tb_record_at at, uint8_t **host, uint32_t *address)
+{
+	static uint8_t fixed[CFM_TB_RECORDS_SIZE] __attribute__((aligned(4)));
+
+	if (env->tb != NULL && env->tb->records != NULL) {
+		uint32_t block = env->tb->records(env->tb->ctx);
+		uint8_t *p = block != 0 && env->guest != NULL ? env->guest(env->ctx, block, CFM_TB_RECORDS_SIZE) : NULL;
+
+		if (p != NULL) {
+			*host = p + at;
+			*address = block + (uint32_t)at;
+			return NULL;
+		}
+	} else if (cfm_tb_guest_address(env, fixed + at, address)) {
+		*host = fixed + at;
+		return NULL;
+	}
+	return refusal(routine, "this environment has no guest memory for ", "the system's records");
+}
+
 /* PPostEvent(eventCode, eventMsg, qEl): PostEvent that also gives the queue element it made (Inside Macintosh: Macintosh Toolbox Essentials,
    "Event Manager"). Darling's queue has no element a program can reach, so qEl gets an element of its own: a change made to it has no effect. */
 CFM_TOOLBOX_ROUTINE(cfm_tb_ppost_event)
 {
-	static uint8_t element[22] __attribute__((aligned(4)));
-	uint32_t a[CFM_INVOKE_ARGS] = { args[0], args[1] };
-	uint8_t *q_el = NULL;
+	uint32_t a[CFM_INVOKE_ARGS] = { args[0], args[1] }, element_at = 0;
+	uint8_t *q_el = NULL, *element;
 	const char *m;
 
 	if (args[2] != 0 && env->guest != NULL && (q_el = env->guest(env->ctx, args[2], 4)) == NULL)
 		return refusal("PPostEvent", "qEl does not point into guest memory", "");
+	if (q_el != NULL && (m = cfm_tb_record(env, "PPostEvent", CFM_TB_EVENT_ELEMENT, &element, &element_at)) != NULL)
+		return m;
 	if ((m = post_event(env, a, result, "PPostEvent")) != NULL)
 		return m;
-	if (q_el != NULL)
-		put32(q_el, (uint32_t)(uintptr_t)element);
+	if (q_el != NULL) {
+		if (env->tb->records != NULL)  /* the host's block need not be zeroed, as the static one is */
+			memset(element, 0, 22);
+		put32(q_el, element_at);
+	}
 	return NULL;
 }
 

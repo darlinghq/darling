@@ -696,11 +696,12 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_pb_get_wd_info)
 }
 
 /* The Device Manager's control and status calls: the driver of a screen device answers the video driver calls (classic_video.h; the
-   parameter block is in the program's memory, which is the host's), any other unit has no driver (classic_tb_pb_control). Says whether
-   a screen's driver took the call, with its result in ioResult and *err. */
-static int video_driver_pb(uint32_t pb, int is_status, int32_t *err)
+   parameter block is in the program's memory, read through env->guest), any other unit has no driver (classic_tb_pb_control). Says whether
+   a screen's driver took the call, with its result in ioResult and *err. Only the parameter block is translated here: the driver
+   translates the record that csParam names, and what the record names, once classic_video_bind has given it the program's memory. */
+static int video_driver_pb(const struct cfm_bridge_env *env, uint32_t pb, int is_status, int32_t *err)
 {
-	uint8_t *p = (uint8_t *)(uintptr_t)pb;
+	uint8_t *p = tbe_guest((void *)(uintptr_t)env, pb, 28 + 4);  /* up to the address of the call's record in csParam */
 	int16_t e;
 
 	if (p == NULL || !classic_video_driver_call(is_status, (int16_t)classic_get16(p + 24), (int16_t)classic_get16(p + 26), p + 28, &e))
@@ -715,7 +716,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_pb_control)
 	NEED_CLASSIC("PBControlSync");
 
 	m = NULL;
-	if (!video_driver_pb(args[0], 0, &err))
+	if (!video_driver_pb(env, args[0], 0, &err))
 		m = classic_tb_pb_control(tb, &ce, args[0], &err);
 	os_err(result, err);
 	return m;
@@ -731,7 +732,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_pb_control_async)
 	NEED_CLASSIC("PBControlAsync");
 
 	m = NULL;
-	if (!video_driver_pb(args[0], 0, &err))
+	if (!video_driver_pb(env, args[0], 0, &err))
 		m = classic_tb_pb_control(tb, &ce, args[0], &err);
 	os_err(result, err);
 	if (m != NULL || args[0] == 0 || env->guest == NULL || (p = env->guest(env->ctx, args[0], 16)) == NULL
@@ -798,7 +799,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_pb_status)
 	NEED_CLASSIC("PBStatusSync");
 
 	m = NULL;
-	if (!video_driver_pb(args[0], 1, &err))
+	if (!video_driver_pb(env, args[0], 1, &err))
 		m = classic_tb_pb_control(tb, &ce, args[0], &err);
 	os_err(result, err);
 	return m;
@@ -1065,14 +1066,36 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_vinstall)
 	return m;
 }
 
-/* GetVBLQHdr (Inside Macintosh: Processes, Vertical Retrace Manager): the header of the queue that VInstall and VRemove work on */
+/* GetVBLQHdr (Inside Macintosh: Processes, Vertical Retrace Manager): the header of the queue that VInstall and VRemove work on. Its links are
+   guest addresses already (the tasks are the program's own), so the header is all that has to be in guest memory: if it is not, it moves into a
+   record of the host's (cfm_tb_record), with what it holds, and stays there. Without a record that is in guest memory the call is refused. */
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_vbl_q_hdr)
 {
+	uint8_t *header, *record = NULL;
+	uint32_t at, record_at = 0;
+	int records;
+
 	NEED_CLASSIC("GetVBLQHdr");
 
 	(void)args;
-	/* the header is in the launcher's own memory, which the program addresses as it is */
-	*result = (uint32_t)(uintptr_t)classic_tb_vbl_queue_header(tb);
+	header = classic_tb_vbl_queue_header(tb);
+	records = env->tb != NULL && env->tb->records != NULL;
+	if (env->guest_address == NULL && !records) {
+		/* the header is in the launcher's own memory, which the program addresses as it is */
+		*result = (uint32_t)(uintptr_t)header;
+		return NULL;
+	}
+	if (records && cfm_tb_record(env, "GetVBLQHdr", CFM_TB_VBL_QUEUE, &record, &record_at) == NULL && header == record)
+		at = record_at;  /* moved by an earlier call */
+	else if (env->guest_address != NULL && cfm_tb_guest_address(env, header, &at))
+		;  /* in guest memory as it is */
+	else {
+		if ((m = cfm_tb_record(env, "GetVBLQHdr", CFM_TB_VBL_QUEUE, &record, &record_at)) != NULL)
+			return m;
+		classic_tb_move_vbl_header(tb, record);
+		at = record_at;
+	}
+	*result = at;
 	return NULL;
 }
 

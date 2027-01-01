@@ -131,6 +131,9 @@ uint8_t *classic_tb_global(const struct classic_tb *tb, const char *name, uint32
 void classic_tb_set_zones(struct classic_tb *tb, uint32_t appl_zone, uint32_t sys_zone);
 /* Keeps the VBL queue in the header at `header` (VBLQueue of the program's low memory), which is made empty. */
 void classic_tb_set_vbl_header(struct classic_tb *tb, uint8_t *header);
+/* Moves the queue to the header at `header`, with what it holds: the links are guest addresses, so they stay as they are.
+   Called from the thread that runs the tasks (there is no lock): VInstall and VRemove on another thread could lose a change between the copy and the switch. */
+void classic_tb_move_vbl_header(struct classic_tb *tb, uint8_t *header);
 /* Puts the system's own element (guest address task, at host, 14 bytes) at the head of the queue of classic_tb_set_vbl_header. */
 void classic_tb_set_vbl_system_task(struct classic_tb *tb, uint32_t task, uint8_t *host);
 /* The host address of the VBL queue header that VInstall and VRemove keep (qFlags, qHead, qTail: 10 bytes): what GetVBLQHdr returns */

@@ -42,7 +42,28 @@ struct cfm_toolbox_source {
 	/* Starts (on != 0) or stops the 60 Hz timer on the main event loop that runs the vertical retrace tasks. Returns 0 if the host
 	   cannot make one. */
 	int (*vbl_timer)(void *ctx, int on);
+	/* The guest address of CFM_TB_RECORDS_SIZE bytes for the system's records that the routines give the address of (cfm_tb_record), the same
+	   on every call and valid until the process ends, 4-byte aligned (it need not be zeroed). NULL where a guest address is a host address: the
+	   records are then static. A host that sets records sets struct cfm_bridge_env.guest_address too: without it a host address below 4 GiB is
+	   taken for a guest address. */
+	uint32_t (*records)(void *ctx);
 };
+
+/* The records of cfm_toolbox_source.records, by their place in it */
+enum cfm_tb_record_at {
+	CFM_TB_EVENT_QUEUE = 0,     /* LMGetEventQueue's queue header, 10 bytes */
+	CFM_TB_CRM_QUEUE = 12,      /* CRMGetHeader's, 10 bytes */
+	CFM_TB_VBL_QUEUE = 24,      /* GetVBLQHdr's, 10 bytes */
+	CFM_TB_FS_QUEUE = 36,       /* GetFSQHdr's, 10 bytes */
+	CFM_TB_EVENT_ELEMENT = 48,  /* the queue element of PPostEvent, 22 bytes */
+	CFM_TB_RECORDS_SIZE = 72
+};
+
+/* The guest address of a host address: 1, or 0 if the program cannot reach it */
+int cfm_tb_guest_address(const struct cfm_bridge_env *env, const void *host, uint32_t *address);
+
+/* The host and the guest address of the record at a place: NULL, or why there is none, with routine in the message */
+const char *cfm_tb_record(const struct cfm_bridge_env *env, const char *routine, enum cfm_tb_record_at at, uint8_t **host, uint32_t *address);
 
 /* The Carbon routines (C names) that the routines below ask struct cfm_toolbox_source for, so that a host binds them all at
    start instead of at the first call that needs one. A routine that asks for a name that is not here fails check_toolbox.c. */

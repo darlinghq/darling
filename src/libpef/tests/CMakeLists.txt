@@ -136,6 +136,13 @@ target_compile_definitions(cfm_front PRIVATE _DEFAULT_SOURCE)
 target_compile_options(cfm_front PUBLIC -pthread)
 target_link_options(cfm_front PUBLIC -pthread)
 target_link_libraries(cfm_front PUBLIC pef_host ${CMAKE_DL_LIBS} m)
+if(APPLE)
+	# cfm_toolbox.c and cfm_lm.c refer to the scrap routines of the classic layer as weak symbols (a host test of the bridge has no Classic). Mach-O's
+	# static link refuses an undefined symbol, weak or not, unless -U allows it; the symbol is then 0 at run time, as on ELF.
+	set(CFM_SCRAP_MAY_BE_UNDEFINED -Wl,-U,_classic_scrap_ZeroScrap -Wl,-U,_classic_scrap_note_put -Wl,-U,_classic_scrap_InfoScrap
+		-Wl,-U,_classic_scrap_refresh)
+	target_link_options(cfm_front PUBLIC ${CFM_SCRAP_MAY_BE_UNDEFINED})
+endif()
 
 # The classic Toolbox state (working directories, zones, trap tables, VBL queue ...) call by call on a fake of Carbon
 add_executable(test_classic_tb ${CFM_DIR}/check_classic_tb.c ${CFM_LAUNCHER_DIR}/../Classic/classic_toolbox.c)
@@ -233,6 +240,9 @@ add_test(NAME cfm_classic_absent COMMAND test_cfm_classic_absent)
 
 # The InterfaceLib low-memory accessors that Carbon does not have
 add_executable(test_cfm_lm ${CFM_DIR}/check_lm.c ${CFM_LAUNCHER_DIR}/cfm_lm.c)
+if(APPLE)
+	target_link_options(test_cfm_lm PRIVATE ${CFM_SCRAP_MAY_BE_UNDEFINED})  # it links cfm_lm.c on its own, without cfm_front
+endif()
 target_compile_options(test_cfm_lm PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
 target_include_directories(test_cfm_lm PRIVATE ${CFM_LAUNCHER_DIR} ${CFM_LAUNCHER_DIR}/../Classic)
 add_test(NAME cfm_lm COMMAND test_cfm_lm)
@@ -245,6 +255,18 @@ foreach(n RANGE 1 7)
 	target_link_libraries(test_cfm_pkg${n} PRIVATE cfm_core)
 	add_test(NAME cfm_pkg${n} COMMAND test_cfm_pkg${n})
 endforeach()
+
+# The records and tables whose address the program gets or gives, with the driver of the screens itself (classic_video.c)
+add_executable(test_cfm_guest_records ${CFM_DIR}/check_guest_records.c ${CFM_LAUNCHER_DIR}/../Classic/classic_video.c)
+target_compile_options(test_cfm_guest_records PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_cfm_guest_records PRIVATE ${CFM_DIR})
+target_link_libraries(test_cfm_guest_records PRIVATE cfm_core)
+if(NOT APPLE)
+	# at base 0 the bridge's static records are the program's, as in the 32-bit process, if they are below 4 GiB
+	target_compile_options(test_cfm_guest_records PRIVATE -fno-pie)
+	target_link_options(test_cfm_guest_records PRIVATE -no-pie)
+endif()
+add_test(NAME cfm_guest_records COMMAND test_cfm_guest_records)
 
 add_executable(test_cfm_toolbox ${CFM_DIR}/check_toolbox.c)
 target_compile_options(test_cfm_toolbox PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
@@ -280,8 +302,11 @@ add_executable(test_cfm_memfrag ${CFM_DIR}/check_memfrag.c)
 target_compile_options(test_cfm_memfrag PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
 target_include_directories(test_cfm_memfrag PRIVATE ${CFM_DIR})
 target_link_libraries(test_cfm_memfrag PRIVATE cfm_core)
-# the test runs a second thread where the table's lock is let go (test_release_all_owns)
-target_link_options(test_cfm_memfrag PRIVATE -Wl,--wrap=pthread_mutex_unlock)
+# the test runs a second thread where the table's lock is let go (test_release_all_owns, test_close_owns); Mach-O's linker has no --wrap, and the test
+# defines the function itself there
+if(NOT APPLE)
+	target_link_options(test_cfm_memfrag PRIVATE -Wl,--wrap=pthread_mutex_unlock)
+endif()
 add_test(NAME cfm_memfrag COMMAND test_cfm_memfrag)
 add_executable(test_cfm_staticrd ${CFM_DIR}/check_staticrd.c)
 target_compile_options(test_cfm_staticrd PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
@@ -448,7 +473,7 @@ if(PEF_RUN_DOLPHIN_DIR AND NOT TARGET dolphin-ppc)
 	add_executable(test_pef_arena ${CFM_DIR}/run_arena.c)
 	target_compile_options(test_pef_arena PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
 	target_link_libraries(test_pef_arena PRIVATE pefrun)
-	foreach(scenario default small env badenv tiny)
+	foreach(scenario default small env badenv tiny window)
 		add_test(NAME pef_arena_${scenario} COMMAND test_pef_arena ${scenario})
 		set_tests_properties(pef_arena_${scenario} PROPERTIES TIMEOUT 60)
 	endforeach()
@@ -461,10 +486,15 @@ if(PEF_RUN_DOLPHIN_DIR AND NOT TARGET dolphin-ppc)
 	foreach(core interpreter cached jit)
 		add_test(NAME pef_classic_tb_${core} COMMAND test_pef_classic_tb)
 		set_tests_properties(pef_classic_tb_${core} PROPERTIES TIMEOUT 120 ENVIRONMENT "DARLING_PPC_CORE=${core}")
+		add_test(NAME pef_window_classic_tb_${core} COMMAND test_pef_classic_tb)
+		set_tests_properties(pef_window_classic_tb_${core} PROPERTIES TIMEOUT 120 ENVIRONMENT "DARLING_PPC_CORE=${core};PEFRUN_WINDOW=1")
 	endforeach()
 	function(pef_classic_tb_mutant mutant expect)
 		add_test(NAME pef_classic_tb_mutant_${mutant} COMMAND test_pef_classic_tb --mutate=${mutant})
 		set_tests_properties(pef_classic_tb_mutant_${mutant} PROPERTIES TIMEOUT 120 PASS_REGULAR_EXPRESSION "${expect}")
+		add_test(NAME pef_window_classic_tb_mutant_${mutant} COMMAND test_pef_classic_tb --mutate=${mutant})
+		set_tests_properties(pef_window_classic_tb_mutant_${mutant} PROPERTIES TIMEOUT 120 ENVIRONMENT "PEFRUN_WINDOW=1"
+			PASS_REGULAR_EXPRESSION "${expect}")
 	endfunction()
 	pef_classic_tb_mutant(skip-lock "FAIL: classic-tb: LockMemory is noErr")
 	pef_classic_tb_mutant(zone-swap "FAIL: classic-tb: SystemZone is the system zone")
@@ -672,4 +702,16 @@ if(PEF_RUN_DOLPHIN_DIR AND NOT TARGET dolphin-ppc)
 	pef_run_mutant(longjmp-no-range foreign-range "FAIL: foreign-range: the guest stopped on a trap")
 	pef_run_mutant(longjmp-no-key foreign-key "FAIL: foreign-key: the guest stopped on a trap")
 	pef_run_mutant(setjmp-cap slots "FAIL: slots: 64 setjmps returned")
+
+	# The harness's programs again with the guest in a window (PEFRUN_WINDOW=1, pefrun.h), as on a host with no free low addresses:
+	# code that takes a guest address for a host pointer works in the runs above and crashes in these. The other entries of
+	# test_pef_classic_tb are beside its plain ones.
+	foreach(program run classic mixedmode adapt port toolbox scrap fragments)
+		add_test(NAME pef_window_${program} COMMAND test_pef_${program})
+	endforeach()
+	add_test(NAME pef_window_mixedmode_gate COMMAND test_pef_mixedmode --gate)
+	add_test(NAME pef_window_adapt_gate COMMAND test_pef_adapt --gate sort)
+	set_tests_properties(pef_window_run pef_window_classic pef_window_mixedmode pef_window_adapt pef_window_port pef_window_toolbox
+		pef_window_scrap pef_window_fragments pef_window_mixedmode_gate pef_window_adapt_gate
+		PROPERTIES TIMEOUT 60 ENVIRONMENT "PEFRUN_WINDOW=1")
 endif()
