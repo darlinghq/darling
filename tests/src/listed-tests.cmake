@@ -1189,3 +1189,6 @@ darling_listed_test(xpc_framework_services tests/src/xpc_framework_services.c AR
 darling_listed_test(xpc_type_constants tests/src/xpc_type_constants.c ARCHS x86_64 i386)
 darling_listed_test(zoneinfo_link tests/src/zoneinfo_link.c ARCHS x86_64 i386)
 darling_listed_test(permissions_by_uid src/external/xnu/darling/tests/permissions-by-uid.c ARCHS x86_64 i386)
+darling_listed_test(vdsp_contract src/frameworks/Accelerate/vecLib/vDSP/tests/vDSPContractTest.c ARCHS x86_64 i386 LIBRARIES Accelerate vDSP)
+darling_listed_test(vdsp_extended src/frameworks/Accelerate/vecLib/vDSP/tests/vDSPExtendedTest.c ARCHS x86_64 i386 LIBRARIES Accelerate vDSP)
+darling_listed_test(vdsp_model src/frameworks/Accelerate/vecLib/vDSP/tests/vdsp_model_test.c ARCHS x86_64 i386 LIBRARIES Accelerate vDSP)
