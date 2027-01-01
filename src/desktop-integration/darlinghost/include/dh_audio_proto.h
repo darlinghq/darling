@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// dh_audio_proto: wire format and shared-memory layout of the audio channel (provider/audio/dh_audio_channel.c, client/dh_client_audio.c).
+// Internal, not installed. Only open, read_offscreen (a control request) and destroy are Mach messages; write and clock use the region.
+//
+// One region, made by the provider, in two parts. The guest gets a read-write entry of the whole region, but maps only the first part with
+// it, and a read-only entry of the second:
+//   part 1, read-write, rw_bytes (a multiple of 16 KiB): the producer's index word (the ring head) at 0 on its own 128-byte line, then the ring
+//     data from 128: ring_frames frames of the guest's format.
+//   part 2, read-only for the guest, ro_bytes: the consumer's index word (the tail) at 0 on its own line, the clock page at 128, and on an
+//     offscreen channel the scratch area from 16 KiB, where the provider puts the floats that dha_read asks for.
+// The guest that maps more than it was told can only hurt itself: the provider never reads the guest's memory except the head word, which
+// the ring validates, and the sample data.
+// Index words are little-endian. The clock page is written by the provider only, under one lock, and read with a seqlock: seq is odd while a
+// write is on. Words are native-endian uint32, the layout of dh_audio_clock_t.
+#ifndef DH_AUDIO_PROTO_H
+#define DH_AUDIO_PROTO_H
+#include "dh_proto.h"
+
+enum { DHA_OPEN = 1400, DHA_READ = 1401, DHA_DESTROY = 1402 }; // requests; a reply is the request + 100
+enum { DHA_X_SILENT_DEVICE = 1 };   // open, xflags: the device sink, muted. Only a --test provider and a connection with DH_TEST accept it
+enum { DHA_UNIT = 16 << 10, DHA_HEAD_OFF = 0, DHA_DATA_OFF = 128, DHA_TAIL_OFF = 0, DHA_CLOCK_OFF = 128, DHA_SCRATCH_OFF = 16 << 10, DHA_SCRATCH_BYTES = 64 << 10 };
+
+#pragma pack(push, 4)
+// The request carries the guest's space doorbell (a send right; the provider rings it after it took frames out of the ring).
+typedef struct { mach_msg_header_t h; mach_msg_body_t b; mach_msg_port_descriptor_t bell; struct { dh_audio_desc d; uint32_t xflags; } body; } dha_open;
+// Rights: the read-write entry of the region, the read-only entry of part 2. ring_frames, rate_hz, period_frames, latency_us: the granted values.
+typedef struct { mach_msg_header_t h; mach_msg_body_t b; mach_msg_port_descriptor_t d[2]; struct { int32_t status; uint32_t handle, ring_frames, rate_hz, period_frames, latency_us, rw_bytes, ro_bytes; } body; } dha_open_rep;
+// Offscreen only: pulls `frames` frames (1 to scratch bytes / (channels * 4)) into the scratch area. took: those that came from the ring.
+typedef struct { mach_msg_header_t h; struct { uint32_t handle, frames; } body; } dha_read;
+typedef struct { mach_msg_header_t h; struct { int32_t status; uint32_t took; } body; } dha_read_rep;
+typedef struct { mach_msg_header_t h; uint32_t handle; } dha_destroy;
+typedef struct { mach_msg_header_t h; int32_t status; } dha_destroy_rep;
+#pragma pack(pop)
+DH_STATIC_ASSERT(sizeof(dha_open) == 72 && sizeof(dha_open_rep) == 84 && sizeof(dha_read) == 32 && sizeof(dha_read_rep) == 32 && sizeof(dha_destroy) == 28 && sizeof(dha_destroy_rep) == 28, dha_sizes);
+
+#define DHA_ROWS { \
+	{ DHA_OPEN, DH_PORT_CONNECTION, sizeof(dha_open), 1, 1 }, { DHA_OPEN + 100, DH_PORT_REPLY, sizeof(dha_open_rep), 1, 2 }, \
+	{ DHA_READ, DH_PORT_CONNECTION, sizeof(dha_read), 0, 0 }, { DHA_READ + 100, DH_PORT_REPLY, sizeof(dha_read_rep), 0, 0 }, \
+	{ DHA_DESTROY, DH_PORT_CONNECTION, sizeof(dha_destroy), 0, 0 }, { DHA_DESTROY + 100, DH_PORT_REPLY, sizeof(dha_destroy_rep), 0, 0 } }
+
+// The clock page at DHA_CLOCK_OFF of part 2. status: 0, or DH_E_DISCONNECTED once the stream ended for good (the ring's producer broke the rules).
+typedef struct { uint32_t seq; int32_t status; uint32_t w[12]; } dha_clock_page; // w: dh_audio_clock_t as uint32 words
+
+static inline uint32_t dha_frame_bytes(uint32_t channels, uint32_t format) { return channels * (format == DH_AFMT_S16LE || format == DH_AFMT_S16BE ? 2u : 4u); }
+// Part 1 for a granted ring size: head line, data, rounded up to a unit. Both values fit 32 bits for the granted sizes (at most 2^20 frames of 8 bytes).
+static inline uint32_t dha_rw_bytes(uint32_t ring_frames, uint32_t frame_bytes) { return (uint32_t)(((uint64_t)DHA_DATA_OFF + (uint64_t)ring_frames * frame_bytes + DHA_UNIT - 1) / DHA_UNIT * DHA_UNIT); }
+static inline uint32_t dha_ro_bytes(int offscreen) { return DHA_UNIT + (offscreen ? DHA_SCRATCH_BYTES : 0); }
+#endif

@@ -213,9 +213,13 @@ typedef struct dh_audio_desc {
 } dh_audio_desc;
 
 typedef struct dh_audio_clock_s {
-	uint32_t ticks_lo, ticks_hi;       /* mach_absolute_time at which device frame frames_* played */
-	uint32_t frames_lo, frames_hi;     /* device frames, silence on underrun included */
-	uint32_t consumed_lo, consumed_hi; /* ring read count */
+	uint32_t ticks_lo, ticks_hi;       /* time stamp of device frame frames_*, in timebase_numer/timebase_denom ns per tick, like an IOProc's
+	                                      output time: the device latency is NOT included, the frame is heard latency_frames later. Real device: host
+	                                      mach_absolute_time. Offscreen connection: a virtual clock in ns (timebase 1/1) that moves only when
+	                                      dh_audio_read_offscreen takes frames; do not extrapolate it with the host clock */
+	uint32_t frames_lo, frames_hi;     /* device frames counted from 0, silence on underrun included, never going back */
+	uint32_t consumed_lo, consumed_hi; /* the ring read count (frames taken out of the ring) when device frame frames_* plays; consumed <= frames,
+	                                      and frames - consumed is the silence played so far */
 	uint32_t rate_hz, period_frames, latency_frames, timebase_numer, timebase_denom, underruns;
 } dh_audio_clock_t;
 
@@ -328,6 +332,18 @@ int32_t dh_audio_write(uint32_t conn, uint32_t ch, const void *frames, uint32_t 
 int32_t dh_audio_clock(uint32_t conn, uint32_t ch, dh_audio_clock_t *out);
 int32_t dh_audio_read_offscreen(uint32_t conn, uint32_t ch, void *out, uint32_t buf_bytes, uint32_t *frames);
 int32_t dh_audio_close(uint32_t conn, uint32_t ch);
+/* dh_audio_open: the samples are 1 or 2 channels (3 to 8: DH_E_UNSUPPORTED) of one of the DH_AFMT_* formats, interleaved, in the byte order the
+   format names; the provider converts and the bridge never swaps. ring_frames 256 to 1048576, granted as the next power of two; latency_us 0 to
+   2,000,000 is the target queue depth and must fit the ring. Out: the granted ring_frames, rate_hz (the device's, or 48000 offscreen), period_frames,
+   latency_us (the larger of the target and the device's latency). A just closed channel still counts against the limits: DH_E_LIMIT, retry.
+   dh_audio_write: buf_bytes is a whole number of frames (else DH_E_INVAL). It writes what fits, and waits for room until the one absolute deadline
+   timeout_us (0 polls, a signal never shortens it); *frames_written, also after DH_E_TIMEOUT or another error, is what went into the ring. DH_E_HANDLE
+   after a close by another thread, DH_E_PROVIDER_GONE for a provider that died (within about 100 ms), DH_E_DISCONNECTED if the stream ended for good.
+   One writer thread at a time; a second one is memory-safe but its frames may interleave with the first's.
+   dh_audio_clock: a consistent snapshot, with no message to the provider; see dh_audio_clock_t for the meaning of the fields.
+   dh_audio_read_offscreen: only on an offscreen connection (else DH_E_UNSUPPORTED). Takes whole frames, as many as fit buf_bytes, out of the ring:
+   float32, interleaved, in the channel's channels, silence where the ring is empty. *frames is out only: the frames written to out. The virtual
+   clock advances by them. Several threads are memory-safe; each call is serialised. */
 
 /* video decode: VideoToolbox backend */
 int32_t dh_vdec_create(uint32_t conn, const dh_vdec_desc *d, const void *extradata, uint32_t buf_bytes, uint32_t *s);
