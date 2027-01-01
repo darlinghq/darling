@@ -1,0 +1,32 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-only
+# tests/coreaudio/dhclk.sh [--mutants]: proves src/CoreAudio/CoreAudio/darlinghost/DHClock.h. Makes dhclk_cases.h with dhclk_gen.py, builds dhclk_test.c for the host architecture, for the other one (if the host runs it), under ASan+UBSan, and the header as C++,
+# and runs them. --mutants: also breaks a scratch copy of the header four ways and expects the test to fail each time.
+# Host program: no Darling needed. Exits 1 if anything failed.
+set -uo pipefail
+D="$(cd "$(dirname "$0")" && pwd)"; H="$(cd "$D/../../src/CoreAudio/CoreAudio/darlinghost" && pwd)"
+W=$(mktemp -d "${TMPDIR:-/tmp}/dhclk.XXXXXX"); trap 'rm -rf "$W"' EXIT
+bad=0
+step() { if "${@:2}" > "$W/out" 2>&1; then echo "ok   $1: $(tail -1 "$W/out")"; else echo "FAIL $1"; grep -m8 "^FAIL\|rror" "$W/out"; bad=1; fi; }
+CF=(-std=gnu11 -O2 -Wall -Wextra -Werror -I"$H" -I"$D" -I"$W")
+step "cases from exact fractions" python3 -I "$D/dhclk_gen.py" "$W"
+step "header as C++17" bash -c 'echo "#include \"DHClock.h\"" | clang++ -std=c++17 -Wall -Wextra -Werror -I"$1" -x c++ -fsyntax-only -' _ "$H"
+build_run() { clang "$@" "$D/dhclk_test.c" -o "$W/t" && "$W/t"; }
+for a in arm64 x86_64; do
+	arch -"$a" /usr/bin/true 2> /dev/null || { echo "skip $a: this host cannot run it"; continue; }
+	step "$a" build_run -arch "$a" "${CF[@]}"
+done
+step "asan+ubsan" build_run -fsanitize=address,undefined -fno-sanitize-recover=all "${CF[@]}"
+if [ "${1:-}" = --mutants ]; then
+	mutant() { # name, sed expression
+		mkdir -p "$W/m"; sed "$2" "$H/DHClock.h" > "$W/m/DHClock.h"
+		cmp -s "$H/DHClock.h" "$W/m/DHClock.h" && { echo "FAIL mutant $1: the edit changed nothing"; bad=1; return; }
+		if clang -std=gnu11 -O2 -I"$W/m" -I"$D" -I"$W" "$D/dhclk_test.c" -o "$W/m/t" 2> /dev/null && ! "$W/m/t" > /dev/null; then echo "ok   mutant $1 is caught"
+		else echo "FAIL mutant $1 is not caught"; bad=1; fi
+	}
+	mutant "dropped timebase" 's/uint64_t num = (uint64_t)c->numer \* c->rate, den = (uint64_t)c->denom \* 1000000000u;/uint64_t num = c->rate, den = 1000000000u;/'
+	mutant "swapped numer and denom" 's/uint64_t num = (uint64_t)c->numer \* c->rate, den = (uint64_t)c->denom \* 1000000000u;/uint64_t num = (uint64_t)c->denom * c->rate, den = (uint64_t)c->numer * 1000000000u;/'
+	mutant "sign error before the snapshot" 's/\*out = before ? (int64_t)((uint64_t)f - q) : (int64_t)((uint64_t)f + q);/*out = (int64_t)((uint64_t)f + q);/'
+	mutant "truncated 32-bit half" 's/return (uint64_t)hi << 32 | lo;/return lo;/'
+fi
+exit $bad
