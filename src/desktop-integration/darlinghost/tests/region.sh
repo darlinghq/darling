@@ -3,7 +3,7 @@
 # H1 proof: regions, doorbells and the client's channel table (tests/region_test.c).
 # Usage: region.sh [--host arm64|x86_64] [--asan | --tsan] [--only "MODE..."]
 # One line per case; exits 1 if a case failed or, without --only, if the number of cases is not the expected one. Builds into a fresh
-# build-macos/darlinghost/region-* directory; old ones are left alone. Full runs go through tasks/lane-suite.sh.
+# build-macos/darlinghost/region-* directory; old ones are left alone.
 set -uo pipefail
 D="$(cd "$(dirname "$0")/.." && pwd)"; REPO="$(cd "$D/../../.." && pwd)"; MLDR="$REPO/src/startup/mldr/macos"
 . "$MLDR/host/host_arch.sh"

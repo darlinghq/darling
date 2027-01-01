@@ -157,7 +157,7 @@ static void region_cases(void)
 	expect("50 rounds: entries back", entries(), e0);
 	expect("50 rounds: references back", refs(), r0);
 	// One region is one memory object: a guest that changes the cache mode through a WRITABLE entry changes it under a read-only slice too. The
-	// expected results are those of this Mac (macOS 26.1); separate regions are independent. tests/hostile-guest/slices.c (handovers) has the survey.
+	// expected results are those of this Mac (macOS 26.1); separate regions are independent.
 	{ dh_region a, b; mach_port_t ro = 0, rb = 0; char *ma = 0, *mb = 0;
 		dh_region_create(&a, 2 * DH_REGION_UNIT); dh_region_create(&b, 2 * DH_REGION_UNIT);
 		dh_region_sub_readonly(&a, 0, DH_REGION_UNIT, &ro); dh_region_sub_readonly(&b, 0, DH_REGION_UNIT, &rb);

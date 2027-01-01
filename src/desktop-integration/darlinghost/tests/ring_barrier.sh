@@ -3,7 +3,7 @@
 # Usage: ring_barrier.sh INCLUDE_DIR. Two cases on the compiler barrier at the end of dh_shared_out. Nothing is executed.
 # Without the barrier clang may take a record from shared memory a second time, after the caller has checked its private copy. It does so
 # when it hands the record on by value (seen with clang 17, arm64, -O2), and only the compiler's output shows it.
-# It knows today's shape of that second copy. After a compiler change, check that mutate_ring.py --only copy-barrier is still caught.
+# It knows today's shape of that second copy. After a compiler change, check that this script still catches a second copy (plant one in the ring and run it).
 set -uo pipefail
 src='#include "dh_ring.h"
 typedef struct { uint32_t n, off[40]; } rec;

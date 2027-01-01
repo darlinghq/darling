@@ -36,7 +36,10 @@ channel uses them yet; shared regions (H1) and the audio channel (H2) follow.
     tests/h0.sh [--host arm64|x86_64] [--quick] [--asan]
     python3 -I tests/mutate_h0.py [--host arm64|x86_64] --jobs 4  # weakens 37 safety checks one at a time and expects a test to fail
     tests/ring.sh  # the shared-memory ring, include/dh_ring.h
-    python3 -I tests/mutate_ring.py --jobs 2  # the same for the ring, 83 checks
+    python3 -I tests/mutate_ring.py --jobs 2  # the same for the ring, 84 checks
+    tests/shared.sh  # dh_shared.h: every alignment, and the object code has no paired, vector or atomic access
+    tests/region.sh  # regions, doorbells and the client mapping
+    tests/mutate_region.sh  # weakens region, doorbell and target checks one at a time (23); each must turn a case red
     tests/channel.sh [--host arm64|x86_64] [--quick] [--asan|--tsan]  # the channel layer
 
 The native guest cases need an arm64 host, a built private libSystem (`DH_TEST_LIBSYSTEM`) and a guest dyld

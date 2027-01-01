@@ -4,7 +4,7 @@
 // above 128 MiB the kernel returns it SHORT. The returned size is always compared with the requested one. The memory is zero.
 //
 // Guest-writable memory. A region is ONE memory object, and a guest that holds a writable entry of it can change the cache mode of the WHOLE
-// object, also of the part a read-only entry shows (tests/region.sh, hostile-guest/slices.c). So a read-only entry protects only if the guest gets
+// object, also of the part a read-only entry shows (tests/region.sh, "mixed entries"). So a read-only entry protects only if the guest gets
 // no writable entry of the SAME region: keep what a guest may read and what it may write in separate regions. Nothing in dh_region enforces it.
 // Every provider access to memory a guest can write: dh_shared.h only (no memcpy, no atomic read-modify-write, no Apple framework on it).
 //

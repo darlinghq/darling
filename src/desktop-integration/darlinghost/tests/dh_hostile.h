@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // The hostile guest's part of a test: what a guest that holds a writable entry can do to the provider. Test code only: never part of the
-// provider, the client library or an installed file. Each kind may use it or write its own few lines (hostile-guest/README.md).
+// provider, the client library or an installed file. The two calls: change the cache mode of an entry the guest holds (0 if it worked, else the kernel's refusal), and make a port of a kernel object kind.
 #ifndef DH_HOSTILE_H
 #define DH_HOSTILE_H
 #include <mach/mach.h>

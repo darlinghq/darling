@@ -44,6 +44,7 @@ static inline uint64_t dh_bell_now_ns(void)
 static inline int dh_bell_take(mach_port_t rp, mach_msg_timeout_t ms, int forever)
 {
 	union { mach_msg_header_t h; char b[256]; } m;
+	m.h = (mach_msg_header_t){ 0 }; // after a header or body error mach_msg_destroy reads it: a leak at worst, never a stranger's name
 	mach_msg_option_t o = MACH_RCV_MSG | MACH_RCV_INTERRUPT | (forever ? 0 : MACH_RCV_TIMEOUT);
 	kern_return_t kr = mach_msg(&m.h, o, 0, sizeof m, rp, forever ? 0 : ms, MACH_PORT_NULL);
 	kr &= ~MACH_MSG_MASK;
