@@ -9,6 +9,7 @@
 #     payloads store a same-length placeholder on the second and later
 #     members of a group, which must not overwrite the content
 #   - in newc archives the data of a group may come on its last member only
+#   - modes come from the archive, not from the umask, without set-ID bits
 #
 # Usage: unxip-extract.sh [path-to-unxip_extract]
 # Prints PASS/FAIL lines and exits non-zero if anything failed.
@@ -49,6 +50,11 @@ odc() {
 	odc q/link $((0100444)) 5 2 'XXXXXXXX'
 	odc TRAILER!!! 0 0 1 ''
 } > "$T/placeholder.cpio"
+{
+	odc group $((0100775)) 6 1 'x'
+	odc setid $((0106755)) 7 1 'x'
+	odc TRAILER!!! 0 0 1 ''
+} > "$T/modes.cpio"
 
 # extract ARCHIVE DIR: run the extractor in DIR, keep stderr in $T/err
 extract() { mkdir -p "$2" && (cd "$2" && "$EXTRACT" < "$1" 2> "$T/err"); }
@@ -73,5 +79,11 @@ done
 status "$T/placeholder.cpio" "$T/ph" "placeholder data"
 eq "placeholder data: p/real" "$(cat "$T/ph/p/real" 2>&1)" 'content!'
 eq "placeholder data: q/link" "$(cat "$T/ph/q/link" 2>&1)" 'content!'
+
+# modes are those of the archive whatever the umask, without set-ID bits
+umask 077
+status "$T/modes.cpio" "$T/modes" "modes"
+eq "modes: group" "$(ls -l "$T/modes/group" | cut -c1-10)" -rwxrwxr-x
+eq "modes: set-ID bits are dropped" "$(ls -l "$T/modes/setid" | cut -c1-10)" -rwxr-xr-x
 
 [ "$fails" -eq 0 ]

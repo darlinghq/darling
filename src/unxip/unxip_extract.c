@@ -20,7 +20,7 @@ static int failed;
 static int errors;
 static int warnings;
 
-// counts an error and prints the first 20; Example (#bybylang): fn error(path, msg) { failed = yes; errors += 1; if errors <= 20 { print(path, msg) } }
+// counts an error and prints the first 20
 static void report_error(const char *path, const char *msg)
 {
 	failed = 1;
@@ -45,7 +45,7 @@ static void report_archive_error(const char *path, struct archive *a)
 	report_error(path, msg);
 }
 
-// counts a warning and prints the first 20; Example (#bybylang): fn warn(path, msg) { warnings += 1; if warnings <= 20 { print(path, msg) } }
+// counts a warning and prints the first 20
 static void report_warning(const char *path, const char *msg)
 {
 	warnings++;
@@ -54,7 +54,7 @@ static void report_warning(const char *path, const char *msg)
 		    msg ? msg : "warning");
 }
 
-// copies the data of one entry block by block; Example (#bybylang): fn copy(from, to) { for block in from { to.write(block) or return error } }
+// copies the data of one entry block by block
 static int copy_archive_data(struct archive *ar, struct archive *aw)
 {
 	for (;;) {
@@ -89,11 +89,12 @@ static int copy_archive_data(struct archive *ar, struct archive *aw)
  * would replace the content with the placeholder.  Not documented.
  * Evidence: black-box inspection of the payload of Xcode_26.6_Universal.xip
  * (tier 2), e.g. iPhoneOS.sdk/usr/include/os/base.h, a hard link to
- * MacOSX.sdk/usr/include/os/base.h.  This is a property of those archives,
+ * MacOSX.sdk/usr/include/os/base.h, and all 5669 hard link groups of
+ * Xcode_26.5_Universal.xip, without an exception.  This is a property of those archives,
  * not of an Apple API; it only shapes how this extractor reads them.
  * Test: tests/unxip-extract.sh, the "placeholder data" checks.
  */
-// whether the link target is a file with content; Example (#bybylang): fn has_data(t) { t is regular_file and t.size > 0 }
+// whether the link target is a file with content
 static int target_has_data(const char *target)
 {
 	struct stat st;
@@ -102,7 +103,7 @@ static int target_has_data(const char *target)
 	    S_ISREG(st.st_mode) && st.st_size > 0;
 }
 
-// writes a hard link without data when its target already has some; Example (#bybylang): fn header(e) { if e is link and has_data(e.target) { e = e.with(size: 0) }; out.write(e) }
+// writes a hard link without data when its target already has some
 static int write_header(struct archive *aw, struct archive_entry *entry,
     int *data_wanted)
 {
@@ -124,7 +125,7 @@ static int write_header(struct archive *aw, struct archive_entry *entry,
 	return r;
 }
 
-// extracts the cpio stream of stdin into this directory; Example (#bybylang): fn main() { for entry in cpio(stdin) { header(entry) and copy(data); report failures }; exit(failed) }
+// extracts the cpio stream of stdin into this directory
 int main(void)
 {
 	struct archive *ar;
@@ -152,7 +153,7 @@ int main(void)
 		return 1;
 	}
 
-	archive_write_disk_set_options(aw, ARCHIVE_EXTRACT_TIME |
+	archive_write_disk_set_options(aw, ARCHIVE_EXTRACT_TIME | ARCHIVE_EXTRACT_PERM |
 	    ARCHIVE_EXTRACT_SECURE_SYMLINKS | ARCHIVE_EXTRACT_SECURE_NODOTDOT |
 	    ARCHIVE_EXTRACT_SECURE_NOABSOLUTEPATHS);
 	archive_write_disk_set_standard_lookup(aw);
@@ -167,13 +168,20 @@ int main(void)
 		if (r == ARCHIVE_RETRY)
 			continue;
 		if (r < ARCHIVE_WARN) {
-			fprintf(stderr, "unxip: %s\n", archive_error_string(ar));
+			const char *msg = archive_error_string(ar);
+
+			fprintf(stderr, "unxip: %s\n",
+			    msg ? msg : "truncated or damaged archive");
 			failed = 1;
 			break;
 		}
 		path = archive_entry_pathname(entry);
 		if (r == ARCHIVE_WARN)
 			report_warning(path, archive_error_string(ar));
+
+		/* Keep the archive's modes whatever the umask, but no set-ID bits. */
+		archive_entry_set_perm(entry,
+		    archive_entry_perm(entry) & ~(S_ISUID | S_ISGID));
 
 		r = write_header(aw, entry, &data_wanted);
 		if (r == ARCHIVE_OK || r == ARCHIVE_WARN) {
