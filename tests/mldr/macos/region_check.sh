@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # The lldb part of the guests' region checks (x86guest, i386guest, ppcguest), to be sourced. The listing goes to
 # regions.py. A check is skipped only when lldb itself says that the attach was not permitted; anything else fails.
-# The refusal text is debugserver's ("Not allowed to attach to process", read from the strings of Xcode's binary),
-# which lldb prints after "error: attach failed:".
+# The refusal text is debugserver's (LLVM, lldb/tools/debugserver/source/RNBRemote.cpp, the vAttach reply), which lldb
+# prints after "error: attach failed: " (lldb/source/Commands/CommandObjectProcess.cpp).
 REGION=""
 
 region_lldb() { # PID OUT [more lldb commands...]: REGION=listed or skipped; returns 1 with a FAIL line
