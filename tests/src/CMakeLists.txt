@@ -385,6 +385,9 @@ if (TARGET qd_palette_recompose_i386)
 	target_link_options(qd_palette_recompose_i386 PRIVATE -Wl,-sdk_version,10.5)
 endif()
 
+# truncl() and the other long double rounding functions, also the sign of a zero result
+darling_guest_test(libm_rounding_signs ARCHS x86_64 i386 arm64 LIBRARIES system)
+
 # pow(), powf(), powl() and the vForce and vfp forms: the sign of a power of a negative number
 darling_guest_test(libm_pow_signs ARCHS x86_64 i386 arm64 LIBRARIES Accelerate)
 if (DARLING_PPC AND TARGET Accelerate_ppc)
