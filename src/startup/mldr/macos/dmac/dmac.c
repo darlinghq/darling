@@ -37,7 +37,14 @@ static int die(int code, const char *fmt, const char *a, const char *b)
 
 static int usage(const char *why)
 {
-	return die(E_USAGE, "%s\nusage: dmac run [--arch arm64|x86_64|i386|ppc] [--engines DIR] [--root DIR [--vchroot] | --prefix DIR [--vchroot]] [--libsystem DYLIB] [--dylib GUEST_PATH=HOST_PATH]... [--alarm S] [--print-engine] PROG [ARG...]", why, "");
+	return die(E_USAGE, "%s\nusage: dmac run [--arch arm64|x86_64|i386|ppc] [--engines DIR] [--root DIR [--vchroot] | --prefix DIR [--vchroot]] [--no-vchroot] [--libsystem DYLIB] [--dylib GUEST_PATH=HOST_PATH]... [--alarm S] [--print-engine] PROG [ARG...]", why, "");
+}
+
+// An application, started by its bundle or by the program inside it, whatever links lead there.
+static int in_app(const char *prog)
+{
+	char real[PATH_MAX];
+	return !realpath(prog, real) || strcasestr(real, ".app/Contents/") != NULL;
 }
 
 static const char *not_found(const struct dmac_engine *e, char *buf, size_t n)
@@ -260,7 +267,7 @@ int main(int argc, char **argv)
 {
 	const char *engines = getenv("DMAC_ENGINES"), *root = NULL, *prefix = NULL, *libsys = NULL, *alarm = NULL;
 	enum dmac_arch forced = DMAC_AUTO;
-	int print = 0, vchroot = 0, ndylib = 0, i = 2;
+	int print = 0, vchroot = 0, no_vchroot = 0, ndylib = 0, i = 2;
 
 	if (!engines || !*engines) engines = DMAC_DEFAULT_ENGINES;
 	if (argc < 2 || strcmp(argv[1], "run") != 0) return usage("first argument must be 'run'");
@@ -270,6 +277,7 @@ int main(int argc, char **argv)
 		const char *o = argv[i], **dst = NULL;
 		if (strcmp(o, "--print-engine") == 0) { print = 1; continue; }
 		if (strcmp(o, "--vchroot") == 0) { vchroot = 1; continue; }
+		if (strcmp(o, "--no-vchroot") == 0) { no_vchroot = 1; continue; }
 		if (strcmp(o, "--engines") == 0) dst = &engines;
 		else if (strcmp(o, "--root") == 0) dst = &root;
 		else if (strcmp(o, "--prefix") == 0) {
@@ -329,7 +337,11 @@ int main(int argc, char **argv)
 	if (!native && prefix) return die(E_USAGE, "--prefix is only accepted for a native (%s) program, this one is %s", dmac_arch_name(DMAC_NATIVE), dmac_arch_name(c.arch));
 	if (!native && vchroot) return die(E_USAGE, "--vchroot is only accepted for a native (%s) program, this one is %s", dmac_arch_name(DMAC_NATIVE), dmac_arch_name(c.arch));
 	if (!native && bad_dylibs(libsys, dylibs, ndylib, why, sizeof why)) return die(E_USAGE, "%s%s", why, "");
+	if (vchroot && no_vchroot) return die(E_USAGE, "--vchroot and --no-vchroot%s%s", "", "");
 	if (vchroot && !root && !prefix) return die(E_USAGE, "--vchroot needs --root or --prefix%s%s", "", "");
+	// An application deletes and writes in the home folder it is given, and an emulated one sees the real one.
+	if (!native && !print && !no_vchroot && in_app(prog))
+		return die(E_USAGE, "%s: an emulated (%s) application would work on this Mac's own folders, and its engine has no --vchroot yet; --no-vchroot starts it all the same", prog, dmac_arch_name(c.arch));
 	char prefix_dir[PATH_MAX];
 	if (prefix && check_prefix(prefix, root, prefix_dir, why, sizeof why)) return die(E_USAGE, "%s%s", why, "");
 	if (prefix) root = prefix_dir;

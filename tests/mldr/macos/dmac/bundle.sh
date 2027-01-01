@@ -151,8 +151,8 @@ erow() { # ARCH NAME STATUS GUEST OPT VAL [ARG...]
 	local b="$OUT/$arch-$name.app"; mkdir -p "$b/Contents/MacOS"; cp -p "$g" "$b/Contents/MacOS/$name"
 	exe "$name" | { printf '%s' "$HEAD"; cat; echo '</plist>'; } > "$b/Contents/Info.plist"
 	local x r1 r2; x="$(cd "$b/Contents/MacOS" && pwd -P)/$name"
-	(cd "$OUT" && lim env -i PATH=/usr/bin:/bin "$DMAC" run --engines "$ENG" "$opt" "$val" "$b" "$@" > "$b.1.out" 2> "$b.1.err" < /dev/null); r1=$?
-	(cd "$OUT" && lim env -i PATH=/usr/bin:/bin "$DMAC" run --engines "$ENG" "$opt" "$val" "$x" "$@" > "$b.2.out" 2> "$b.2.err" < /dev/null); r2=$?
+	(cd "$OUT" && lim env -i PATH=/usr/bin:/bin "$DMAC" run --no-vchroot --engines "$ENG" "$opt" "$val" "$b" "$@" > "$b.1.out" 2> "$b.1.err" < /dev/null); r1=$?
+	(cd "$OUT" && lim env -i PATH=/usr/bin:/bin "$DMAC" run --no-vchroot --engines "$ENG" "$opt" "$val" "$x" "$@" > "$b.2.out" 2> "$b.2.err" < /dev/null); r2=$?
 	if [ "$r1" = "$want" ] && [ "$r2" = "$want" ] && [ -s "$b.1.out" ] && cmp -s "$b.1.out" "$b.2.out" && same_err "$arch" "$b.1.err" "$b.2.err"; then
 		echo "ok: $arch $name.app (status $want, same stdout and $([ "$arch" = "$HOST_ARCH" ] && echo stderr || echo banner) as its executable)"
 	else echo "FAIL: $arch $name.app rc=$r1/$r2 want $want: $(tail -2 "$b.1.err" | tr '\n' ' ')"; bad=1; fi

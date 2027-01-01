@@ -162,6 +162,12 @@ neg "--dylib without a value" 64 "--dylib needs a value" --dylib /g=/h --dylib
 neg "--vchroot without --root" 64 "--vchroot needs --root" --vchroot "$N"
 neg "--vchroot on an emulated guest" 64 "--vchroot is only accepted for a native ($HOST_ARCH)" --vchroot "$M"
 neg "--root on an emulated guest" 64 "--root is only accepted for a native ($HOST_ARCH)" --root /r "$M"
+neg "--vchroot beside --no-vchroot" 64 "--vchroot and --no-vchroot" --vchroot --no-vchroot --root /r "$N"
+# An emulated application never starts on the real folders by mistake: by its bundle, by the program inside, through a link.
+A="$OUT/Emu.app"; rm -rf "$OUT/Emu.app" "$OUT/emulink"; mkdir -p "$A/Contents/MacOS"; cp "$M" "$A/Contents/MacOS/prog"; ln -s "$A/Contents/MacOS/prog" "$OUT/emulink"
+printf '<plist version="1.0"><dict><key>CFBundleExecutable</key><string>prog</string></dict></plist>' > "$A/Contents/Info.plist"
+for p in "$A" "$A/Contents/MacOS/prog" "$OUT/emulink"; do neg "emulated application ${p#"$OUT/"}" 64 "would work on this Mac's own folders" "$p"; done
+run "--no-vchroot starts an emulated application" 0 "$MV|$A/Contents/MacOS/prog|x" --no-vchroot "$A" x
 neg "PROG starting with --" 64 "unknown option" --weird
 neg "no PROG" 64 "missing PROG"
 neg "missing PROG file" 68 "$OUT/nope" "$OUT/nope"

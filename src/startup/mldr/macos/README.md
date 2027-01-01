@@ -128,7 +128,7 @@ Scripts source `host/host_arch.sh`: it sets `HOST_ARCH` (arm64 or x86_64, fails 
 
 ## dmac: one front end for the engines
 
-`dmac run [--arch arm64|x86_64|i386|ppc] [--engines DIR] [--root DIR [--vchroot] | --prefix DIR [--vchroot]] [--libsystem DYLIB] [--dylib GUEST_PATH=HOST_PATH]... [--alarm S] [--print-engine] PROG [ARG...]`
+`dmac run [--arch arm64|x86_64|i386|ppc] [--engines DIR] [--root DIR [--vchroot] | --prefix DIR [--vchroot]] [--no-vchroot] [--libsystem DYLIB] [--dylib GUEST_PATH=HOST_PATH]... [--alarm S] [--print-engine] PROG [ARG...]`
 reads the Mach-O header (thin or fat) of PROG, picks the engine, and `execv`s it, so the PID and the engine's
 status are the status. Build it with `dmac/build.sh`; tests are `tests/mldr/macos/dmac/{pick.sh,argv_test.sh,prefix_start.sh,run.sh,libsys.sh,multidylib.sh,bundle.sh,corpora.sh,diff_test.sh}`,
 all run by `ci.sh`.
@@ -166,6 +166,8 @@ all run by `ci.sh`.
   inside DIR; the launcher does the work (`dyld-port/launch.c`). PROG is still a host path. When the caller's cwd is
   outside DIR the launcher changes it to DIR, so a relative path among the guest's arguments then means one under
   DIR; an absolute one always does, except `/dev/null` and the few other devices `libsystem_vchroot.c` passes through.
+- An emulated application (a `.app` bundle, or a program whose real path lies in one) is refused with 64, because its engine has no
+  `--vchroot` yet and it would delete and write in the real home folder. `--no-vchroot` starts it all the same; the tests use it. A native guest ignores it.
 - `--prefix DIR` (native guests only; the same folder as `--root DIR`, which it sets) is for a prefix dmac may write into. It
   refuses with 64, naming the resolved path: a folder that is missing or no folder, the home folder (from `HOME` and from
   the account database) and every folder that holds it, so `/Users` and `/` too (a folder inside it is fine); `/Users` and every folder that holds it are refused whatever is known about the account; the folders are compared by device and inode under both names macOS gives them (`/Users/x` and `/System/Volumes/Data/Users/x`, joined by a firmlink), so `/System/Volumes/Data`, `/System/Volumes` and `/System` are refused as well; a second `--prefix`, a
@@ -192,7 +194,7 @@ all run by `ci.sh`.
   (engine, its options, the guest path, the guest's arguments), then a `note:` line for the default alarm.
 - Exit codes, each with a `dmac:` prefix on stderr (guests may exit 64-69 too; the prefix tells them apart):
   64 usage (also a `--dylib` the engines would refuse, `--libsystem`, `--dylib` or `--alarm` on a native guest, `--root` or `--vchroot` on an emulated one,
-  `--vchroot` without `--root`, a PROG starting with `--`),
+  `--vchroot` without `--root` or beside `--no-vchroot`, an emulated application without `--no-vchroot`, a PROG starting with `--`),
   65 unrunnable (68k, PEF, ppc64, ELF, scripts, unknown cputype, no runnable slice), 66 malformed (truncated header,
   defective fat row, slice header that is not the row's arch or has the wrong byte order or width),
   67 engine not found, none for this guest on this host, an engine file without a slice of the arch it needs, a host tool that is neither Mach-O nor a `#!` script, or a dyld that cannot be read, 68 PROG unreadable, 69 `execv` failed, 71 bundle refused, 72 prefix not prepared (`--prefix` only: `pfx_prepare` failed, for instance the host account could not be read for a prefix that lacks its files; a file that only cannot be written is reported on stderr and the guest still starts) (70 is the engines' own fault status).
