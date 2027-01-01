@@ -1,0 +1,8 @@
+module ASKShims {
+	header "ASKShims.h"
+	export *
+}
+module PrivateShims {
+	header "PrivateShims.h"
+	export *
+}
