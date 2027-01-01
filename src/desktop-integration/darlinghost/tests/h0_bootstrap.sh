@@ -40,6 +40,19 @@ bootstrap_cases()
 	rd bbp "$P" --clean "$B/dh-run" --provider "$B/dh-provider" -- "$RUN/sleeper" 1
 	ports=$(sed -n 's/^dh-provider: up .* ports=\([0-9]*\) .*/\1/p' "$RUN/err-bbp"); e=BASE_PORTS_$ARCH; want=${!e}
 	check "bootstrap: the provider starts with the port baseline ($want names): every right of the registration is released" "$ports" "$want"
+	# the provider's environment: a fixed PATH and a short list of names; a guest keeps the whole environment of dh-run
+	local dups="" i home tmp; for i in $(seq 40); do dups="$dups +USER=v$i +HOME=/tmp/h$i"; done
+	home=$(perl -e 'print((getpwuid($<))[7])'); tmp=$(getconf DARWIN_USER_TEMP_DIR)
+	( cd /tmp && exec 7</etc/hosts && { echo x; sleep 3; } | rd benv "$P" --clean DYLD_LIBRARY_PATH=/nonexistent DYLD_INSERT_LIBRARIES=/usr/lib/libSystem.B.dylib DH_PROVIDER_SERVICE=x FOO=bar PATH=/tmp/evil:/usr/bin HOME=/tmp/h TMPDIR=/tmp/t USER=u $dups \
+		"$B/dh-run" --provider "$B/h0_env_provider" -- /usr/bin/env )
+	rm -f "$RUN/closed-ran"; ( "$B/dh-run" --provider "$B/dh-provider" -- /usr/bin/touch "$RUN/closed-ran" <&- >&- 2>&- ); rc=$?
+	check "bootstrap: dh-run with descriptors 0, 1 and 2 closed still starts the provider and the guest" "$rc:$([ -e "$RUN/closed-ran" ] && echo ran)" 0:ran
+	check "bootstrap: the provider gets a fixed PATH, HOME and TMPDIR of the user's account, and the caller's USER" "$(grep '^ENV \(PATH\|HOME\|USER\|TMPDIR\)=' "$RUN/out-benv" | sort | tr '\n' ' ')" "ENV HOME=$home ENV PATH=/usr/bin:/bin:/usr/sbin:/sbin ENV TMPDIR=$tmp ENV USER=u "
+	check "bootstrap: and no name outside the short list: no DYLD variable, no DH_ name, nothing else of the caller's" "$(sed -n 's/^ENV \([^=]*\)=.*/\1/p' "$RUN/out-benv" | grep -vxE 'PATH|HOME|USER|LOGNAME|TMPDIR|LANG|LC_ALL|LC_CTYPE|__CF_USER_TEXT_ENCODING' | wc -l | tr -d ' ')" 0
+	check "bootstrap: and every name once, though the caller passed 40 entries of two" "$(sed -n 's/^ENV \([^=]*\)=.*/\1/p' "$RUN/out-benv" | sort | uniq -d | wc -l | tr -d ' ')" 0
+	check "bootstrap: the guest keeps the caller's whole environment" "$(grep -c '^FOO=bar$' "$RUN/out-benv")" 1
+	check "bootstrap: the provider has no descriptor above 2 (the caller passed fd 7)" "$(grep -c '^FD ' "$RUN/out-benv")" 0
+	check "bootstrap: and its working directory is / (the caller was in /tmp) and its stdin is /dev/null" "$(grep '^\(CWD\|STDIN\) ' "$RUN/out-benv" | tr '\n' ' ')" "CWD / STDIN eof "
 }
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
@@ -51,6 +64,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
 	bound() { local s=$1 out=$2; shift 2; perl -e 'alarm shift; exec @ARGV' "$s" "$@" > "$out"; }
 	"$D/tools/build_host.sh" "$ARCH" "$B" > "$RUN/build-host.log" 2>&1 || { echo "FAIL build host"; exit 1; }
 	clang -arch "$ARCH" -O1 -g -Wall -Wextra -Werror -Wno-unused-parameter -I"$D/provider" "$D/tests/h0_boot_probe.c" -o "$B/h0_boot_probe" > "$RUN/build-probe.log" 2>&1 || { echo "FAIL build probe"; exit 1; }
+	clang -arch "$ARCH" -O1 -g -Wall -Wextra -Werror "$D/tests/h0_env_provider.c" -o "$B/h0_env_provider" > "$RUN/build-env.log" 2>&1 || { echo "FAIL build env provider"; exit 1; }
 	ln -s /bin/sleep "$RUN/sleeper"
 	bootstrap_cases
 	echo "== $n cases, $bad failed"; [ $bad -eq 0 ]

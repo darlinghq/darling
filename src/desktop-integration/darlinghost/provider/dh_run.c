@@ -33,6 +33,10 @@
 #include "dh_proto.h"
 #include "machsrv.h"
 #include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <pwd.h>
+#include <stdio.h>
 #include <pthread.h>
 #include <signal.h>
 #include <spawn.h>
@@ -117,6 +121,28 @@ static int rebuild_env(char *const extra[])
 	return 0;
 }
 
+// What the provider gets of dh-run's environment: a fixed PATH and these names, nothing else (no DYLD_*, no DH_*, nothing a guest or a caller
+// controls). It has the Mac's bootstrap port now, so nothing may steer what it loads or which service name it uses.
+static const char *const provider_env_names[] = { "HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "__CF_USER_TEXT_ENCODING", 0 };
+static char **provider_env(void)
+{
+	size_t k = 0;
+	char **v = calloc(sizeof provider_env_names / sizeof *provider_env_names + 1, sizeof *v);
+	if (!v) return NULL;
+	v[k++] = "PATH=/usr/bin:/bin:/usr/sbin:/sbin";
+	for (const char *const *n = provider_env_names; *n; n++) {
+		char tmp[1024]; const char *val;
+		if (!strcmp(*n, "HOME")) { struct passwd *pw = getpwuid(getuid()); val = pw ? pw->pw_dir : NULL; } // not the caller's: it steers the preferences and plug-ins of Apple's frameworks
+		else if (!strcmp(*n, "TMPDIR")) { size_t l = confstr(_CS_DARWIN_USER_TEMP_DIR, tmp, sizeof tmp); val = l > 0 && l <= sizeof tmp ? tmp : NULL; }
+		else val = getenv(*n); // the first entry of that name, when the caller passed several
+		if (val && *val && asprintf(&v[k], "%s=%s", *n, val) >= 0) k++;
+	}
+	return v;
+}
+static void provider_env_free(char **v) { for (size_t i = 1; v && v[i]; i++) free(v[i]); free(v); }
+
+// addchdir_np is deprecated from macOS 26 for addchdir, which older systems lack.
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
 // Own process group; suspended only when asked. The guest and the driver get machsrv as their bootstrap port. The provider (as_provider)
 // keeps the Mac's own bootstrap port, which VideoToolbox, AppKit and CoreAudio need, and gets machsrv's port as a registered triple instead,
 // for the spawn only: every child would inherit it. Returns 0, -1 (not spawned) or -2 (spawned, but the registered set could not be emptied).
@@ -127,8 +153,22 @@ static int spawn_grp(char *const argv[], pid_t *pid, int suspended, int as_provi
 	int rc = 0;
 	if (!as_provider) rc = posix_spawnattr_setspecialport_np(&at, S.service, TASK_BOOTSTRAP_PORT);
 	if (!rc) rc = posix_spawnattr_setflags(&at, POSIX_SPAWN_SETPGROUP | (suspended ? POSIX_SPAWN_START_SUSPENDED : 0));
+	char **penv = as_provider ? provider_env() : environ;
+	posix_spawn_file_actions_t fa, *fap = NULL;
+	if (!penv) rc = -1;
+	if (!rc && as_provider) { // only 0, 1 and 2 are inherited, stdin is /dev/null, and the working directory is /: no descriptor or relative path of the caller reaches it
+		fap = &fa;
+		if (posix_spawn_file_actions_init(&fa)) rc = -1, fap = NULL;
+		else {
+			rc = posix_spawn_file_actions_addinherit_np(&fa, 1) || posix_spawn_file_actions_addinherit_np(&fa, 2)
+			  || posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0) || posix_spawn_file_actions_addchdir_np(&fa, "/")
+			  || posix_spawnattr_setflags(&at, POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT);
+		}
+	}
 	if (!rc && as_provider) rc = dh_regport_triple(S.service); // last, so that nothing but the spawn itself runs while the triple is registered
-	if (!rc) rc = posix_spawn(pid, argv[0], NULL, &at, argv, environ);
+	if (!rc) rc = posix_spawn(pid, argv[0], fap, &at, argv, penv);
+	if (fap) posix_spawn_file_actions_destroy(fap);
+	if (as_provider) provider_env_free(penv);
 	posix_spawnattr_destroy(&at);
 	if (as_provider && dh_regport_clear()) return rc ? -1 : -2; // on every path, before anything else is started
 	return rc ? -1 : 0;
@@ -147,6 +187,7 @@ static void reap(pid_t p, int grp)
 int main(int argc, char **argv)
 {
 	int test = 0, i = 1, ndrv = 0;
+	for (int fd = 0; fd < 3; fd++) if (fcntl(fd, F_GETFD) == -1 && open("/dev/null", fd ? O_WRONLY : O_RDONLY) != fd) return 3; // a closed 0, 1 or 2 would fail the spawn, and a later open would become one
 	char **drv = 0, *allow = 0, *prov = 0, *mem = 0, *conn = 0, *offscreen = 0;
 	for (; i < argc; i++) {
 		if (!strcmp(argv[i], "--test")) test = 1;
@@ -166,6 +207,9 @@ int main(int argc, char **argv)
 	char **guest = argv + i + 1;
 	if ((drv || mem || conn) && !test) return usage("--driver and the caps need --test");
 	const char *name = test ? "org.darlinghq.host.test" : "org.darlinghq.host";
+	char pbuf[PATH_MAX]; // the provider is started in /, so its path must not be relative
+	if (!prov || !realpath(prov, pbuf)) { fprintf(stderr, "dh-run: cannot resolve the provider path\n"); return 3; }
+	prov = pbuf;
 	char *pargv[10]; int pn = 0; // provider + --test + 2 caps (4 words) + --offscreen + --host-check + NULL
 	pargv[pn++] = prov;
 	if (test) pargv[pn++] = "--test";

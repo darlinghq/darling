@@ -3,7 +3,8 @@
 //   (no argument)       prints what a guest or a driver of dh-run sees of the Mac's bootstrap: regs = usable registered ports of this process,
 //                       host = 1 if a look-up of a Mac service reaches launchd, on the bootstrap port or on ANY registered port taken as a bootstrap
 //                       port (0 with machsrv as the bootstrap port and nothing registered)
-//   --clean CMD...      clears the registered ports, then execs CMD (a clean start for dh-run or dh-provider)
+//   --clean [NAME=VALUE | +NAME=VALUE]... CMD...   clears the registered ports, sets the variables (+ adds another entry of the name: duplicates) (a launcher written in sh or perl would lose every DYLD_ one), then
+//                       execs CMD (a clean start for dh-run or dh-provider)
 //   --set CMD...        registers one fresh port of our own, then runs CMD as a child (it inherits the set; an exec would not) and waits
 //   --set-boot3 CMD...  the same with the Mac's own bootstrap port in all three slots (the provider must not take that for the launcher's triple)
 //   --set-boot CMD...   the same with the Mac's own bootstrap port in slot 0, as a shell has it: a look-up on it reaches launchd
@@ -21,7 +22,12 @@ int main(int argc, char **argv)
 {
 	if (argc > 2 && (!strcmp(argv[1], "--clean") || !strcmp(argv[1], "--set") || !strcmp(argv[1], "--set-boot") || !strcmp(argv[1], "--set-boot3"))) {
 		mach_port_t own = MACH_PORT_NULL;
+		char *extra[100]; int nx = 0;
 		int a = 2;
+		if (!strcmp(argv[1], "--clean")) while (a < argc - 1 && argv[a][0] != '/' && strchr(argv[a], '=')) {
+			if (argv[a][0] == '+') { extra[nx++] = argv[a++] + 1; continue; }
+			char *v = strdup(argv[a]); *strchr(v, '=') = 0; setenv(v, argv[a] + strlen(v) + 1, 1); free(v); a++;
+		}
 		if (!strcmp(argv[1], "--set")) {
 			if (mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &own) || mach_port_insert_right(mach_task_self(), own, own, MACH_MSG_TYPE_MAKE_SEND)) return 2;
 			if (mach_ports_register(mach_task_self(), &own, 1)) return 2;
@@ -35,6 +41,14 @@ int main(int argc, char **argv)
 			pid_t pid; int st = 0;
 			if (posix_spawn(&pid, argv[2], NULL, NULL, argv + 2, environ) || waitpid(pid, &st, 0) < 0) return 2;
 			return WIFEXITED(st) ? WEXITSTATUS(st) : 2;
+		}
+		if (nx) { // the whole environment, then the duplicate entries
+			int ne = 0; while (environ[ne]) ne++;
+			char **env = calloc((size_t)ne + (size_t)nx + 1, sizeof *env);
+			if (!env) return 2;
+			memcpy(env, environ, (size_t)ne * sizeof *env); memcpy(env + ne, extra, (size_t)nx * sizeof *env);
+			execve(argv[a], argv + a, env);
+			return 2;
 		}
 		execv(argv[a], argv + a);
 		return 2;

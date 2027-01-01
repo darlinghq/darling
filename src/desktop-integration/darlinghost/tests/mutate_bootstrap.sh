@@ -36,6 +36,16 @@ mut provider-keeps-bs-right "$PV" 's/^\tmach_port_deallocate(mach_task_self(), b
 mut provider-keeps-registration "$RP" 's/if (ok \&\& dh_regport_clear())/if (ok \&\& 0)/' 'registration is cleared'
 mut provider-takes-inherited-port "$RP" 's/ok = n == 3 \&\& MACH_PORT_VALID(a\[0\]) \&\& a\[0\] == a\[1\] \&\& a\[0\] == a\[2\] \&\& a\[0\] != bootstrap_port;/ok = n >= 1 \&\& MACH_PORT_VALID(a[0]);/' 'only inherited'
 mut provider-keeps-extra-rights "$RP" 's/for (mach_msg_type_number_t i = ok ? 1 : 0; i < n; i++) if (MACH_PORT_VALID(a\[i\])) mach_port_deallocate(mach_task_self(), a\[i\]);/;/' 'port baseline'
+mut provider-gets-caller-env "$DR" 's/char \*\*penv = as_provider ? provider_env() : environ;/char **penv = as_provider ? (provider_env_free(provider_env()), environ) : environ;/;s/provider_env_free(penv);//' 'no name outside|fixed PATH'
+mut provider-path-not-fixed "$DR" 's|PATH=/usr/bin:/bin:/usr/sbin:/sbin|PATH=/tmp/evil:/usr/bin|' 'fixed PATH'
+mut provider-env-allows-dyld "$DR" 's/"__CF_USER_TEXT_ENCODING", 0/"__CF_USER_TEXT_ENCODING", "DYLD_LIBRARY_PATH", 0/;s/sizeof provider_env_names \/ sizeof \*provider_env_names + 1/16/' 'no name outside'
 mut provider-takes-mac-bootstrap "$RP" 's/ \&\& a\[0\] != bootstrap_port;/;/' 'only inherited'
+mut provider-inherits-descriptors "$DR" 's/ | POSIX_SPAWN_CLOEXEC_DEFAULT//' 'no descriptor'
+mut provider-keeps-caller-cwd "$DR" 's/ || posix_spawn_file_actions_addchdir_np(&fa, "\/")//' 'working directory'
+mut provider-home-from-caller "$DR" 's/val = pw ? pw->pw_dir : NULL;/val = getenv("HOME") + 0 * (long)pw;/' 'fixed PATH, HOME'
+mut provider-caller-tmpdir "$DR" 's/val = l > 0 \&\& l <= sizeof tmp ? tmp : NULL;/val = getenv("TMPDIR") + 0 * l;/' 'fixed PATH, HOME'
+mut provider-stdin-inherited "$DR" 's/ || posix_spawn_file_actions_addopen(&fa, 0, "\/dev\/null", O_RDONLY, 0)//' 'stdin is'
+mut provider-env-duplicates "$DR" 's/>= 0) k++;/>= 0) { k++; if (!strcmp(*n, "USER")) v[k++] = "USER=dup"; }/;s/sizeof provider_env_names \/ sizeof \*provider_env_names + 1/16/' 'every name once'
+mut run-closed-stdout "$DR" 's/^\tfor (int fd = 0; fd < 3; fd++) if (fcntl.*$//' 'closed'
 # Not reachable by a test: a failing mach_ports_register(NULL, 0). The mutant above (the clearing skipped) is what a failed clearing would look like.
 echo "== $bad not red"; [ $bad -eq 0 ]
