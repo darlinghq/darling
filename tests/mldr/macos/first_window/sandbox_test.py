@@ -85,7 +85,7 @@ def main():
         both("leave the session", "S", "leave the session")
         both("unix socket, with the network", "u", "unix socket", read=O + "/sock", net="1"); q = guest(True, "n", net="1"); row("network: REACHED" in q, "IP is open when asked for", q)
         for wall in (False, True):
-            c = ["/usr/bin/sandbox-exec", "-f", a.profile] + [x for k, v in dict(ROOT=R, HOMEDIR=R, TMP=R, ENG=R, DMAC=T + "/host", NET="0").items() for x in ("-D", k + "=" + v)] if wall else []
+            c = ["/usr/bin/sandbox-exec", "-f", a.profile] + [x for k, v in dict(ROOT=R, HOMEDIR=R, TMP=R, ENG=R, DMAC=T + "/host", NET="0", FORK="1").items() for x in ("-D", k + "=" + v)] if wall else []
             q = subprocess.run(c + [T + "/host", name], capture_output=True, text=True, timeout=60).stdout
             for t in ("Mach service", "device driver", "shared memory", "SysV memory", "a child's own session", "semaphore"): row(t + (": refused" if wall else ": REACHED") in q, t + (": refused with the profile" if wall else ": gets out without the profile"), q)
         # the script itself: what it hands to the guest, and how it ends one
@@ -137,9 +137,17 @@ def main():
         row(q.returncode != 0 and "Operation not permitted" in q.stderr and os.listdir(V) == ["prog"] and os.listdir(V + "/prog") == ["keep"], "without the look at links the write profile still holds", q.stderr); os.unlink(p); shutil.rmtree(V)
         # a link in the way to the guest program itself
         os.mkdir(V); shutil.copy(T + "/prog", V + "/private"); os.symlink(V, R + "/bin"); os.symlink(V + "/private", R + "/one")
-        for g in (R + "/bin/private", R + "/one", R + "/app/../bin/private"):
+        os.symlink(R + "/bin", T + "/tobin"); other = R.replace("sandbox-test", "SANDBOX-TEST"); data = "/System/Volumes/Data" + R
+        for g in (R + "/bin/private", R + "/one", R + "/app/../bin/private", other + "/bin/private", data + "/bin/private", T + "/tobin/private"):
             q = subprocess.run([a.script, "--no-window", "--dmac", dmac, "--engines", a.engines, "--root", R, "--out", T + "/start", g, "x"], capture_output=True, text=True, timeout=120)
-            row(q.returncode == 2 and "leads out of the root" in q.stderr and not os.path.lexists(R + "/Applications/private"), "a guest path that leaves the root is refused: " + g[len(R):], q.stderr)
+            row(q.returncode == 2 and "leads out of the root" in q.stderr and not os.path.lexists(R + "/Applications/private"), "a guest path that leaves the root is refused: " + g.replace(T, "T"), q.stderr)
+        for g in (other, data):
+            q = subprocess.run([a.script, "--no-window", "--dmac", dmac, "--engines", a.engines, "--root", R, "--out", T + "/start", g + "/app/escape", "/a", "/b", "/c", "/d", "0", "r"], capture_output=True, text=True, timeout=120)
+            row(q.returncode == 0 and "read: refused" in q.stdout, "the root by another of its names still starts: " + g.replace(T, "T"), q.stderr)
+        # a watcher that ends before it says go
+        s = open(d + "/fw_win.c").read(); assert s.count("\tsetsid();\n") == 1; open(T + "/blind/fw_win.c", "w").write(s.replace("\tsetsid();\n", "\treturn 9;\n"))
+        q = subprocess.run([T + "/blind/first_window.sh", "--no-window", "--dmac", dmac, "--engines", a.engines, "--root", R, "--out", T + "/start", R + "/app/escape", "/a", "/b", "/c", "/d", "0", "r"], capture_output=True, text=True, timeout=60)
+        row(q.returncode != 0 and "no watcher" in q.stderr and "read:" not in q.stdout, "no guest without a watcher", q.stderr)
         os.unlink(R + "/bin"); os.unlink(R + "/one"); shutil.rmtree(V)
         os.symlink(R, T + "/rootlink"); q = start(T + "/rootlink"); row(q.returncode == 2 and "is a link" in q.stderr, "a root that is a link is refused", q.stderr)
         q = start(R, "--limit", "60"); row(q.returncode == 2 and "STOP" not in q.stderr and os.path.isfile(R + "/Applications/prog"), "the same start works in a clean root", q.stderr)

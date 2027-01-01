@@ -63,12 +63,12 @@ case "$WAIT$KEEP$MEM$LIMIT" in *[!0-9]*) usage "--wait, --keep, --memory and --l
 [ -e "$1" ] || usage "no guest '$1'"
 [ ! -L "${ROOT%/}" ] || usage "--root: '$ROOT' is a link"
 ROOT="$(cd "$ROOT" && pwd -P)"
+below() { local p="$1"; while ! [ "$p" -ef "$2" ]; do [ "$p" != / ] || return 1; p="$(dirname "$p")"; done; } # PATH FOLDER: by inode, not by name
 # the sandbox opens the root and the engines folder to the guest: never the home folder or a folder above it, by any of its names
 for h in "$HOME" "$(/usr/bin/perl -e 'print +(getpwuid($<))[7]')"; do
 	h="$(cd "$h" 2> /dev/null && pwd -P)" || continue
 	for d in "$ROOT" "$(cd "$ENG" 2> /dev/null && pwd -P)"; do
-		case "$h/" in "${d%/}"/*) usage "'$d' is the home folder or lies above it" ;; esac
-		case "/System/Volumes/Data$h/" in "${d%/}"/*) usage "'$d' is the home folder or lies above it" ;; esac
+		if below "$h" "$d" || below "/System/Volumes/Data$h" "$d"; then usage "'$d' is the home folder or lies above it"; fi
 	done
 done
 [ -d "$ROOT/usr/lib" ] || usage "--root: '$ROOT' has no usr/lib, so it is no root for a guest"
@@ -90,9 +90,16 @@ START=("$DMAC" run --engines "$ENG"); [ "$EMU" = 1 ] || START+=(--root "$ROOT")
 # The guest's real path, used from here on. A path that goes through the root and comes out of it goes over a link that an earlier guest may
 # have left: the copy would take a private file of the user into the root.
 GUEST="$(/usr/bin/perl -MCwd -e '
-	my ($root, $g) = @ARGV; $g = getcwd() . "/$g" if $g !~ m{^/}; my $real = Cwd::realpath($g) // exit 1; my ($p, $in) = ("", 0);
-	for (grep { length } split m{/}, $g) { $p .= "/$_"; my $r = Cwd::realpath($p) // exit 1; $in = 1 if "$r/" =~ m{^\Q$root\E/}; }
-	exit 3 if $in && "$real/" !~ m{^\Q$root\E/}; print $real' "$ROOT" "$1")"
+	my ($root, $g) = @ARGV; my $id = join ":", (stat $root)[0, 1]; my ($p, $in, $hops) = ("", 0, 0);
+	# by device and inode, as one folder has many names: what follows the root in PATH, or undef
+	sub below { my ($q, $rest) = (shift, ""); while (1) { return $rest if join(":", (stat($q || "/"))[0, 1]) eq $id; $q =~ s{(/[^/]*)$}{} or return undef; $rest = "$1$rest"; } }
+	my @todo = split m{/}, $g =~ m{^/} ? $g : getcwd() . "/$g";
+	while (@todo) { # one step at a time, also through each link
+		my $c = shift @todo; next if $c eq "" || $c eq "."; if ($c eq "..") { $p =~ s{/[^/]*$}{}; next; }
+		if (defined(my $to = readlink "$p/$c")) { exit 1 if ++$hops > 40; $p = "" if $to =~ m{^/}; unshift @todo, split m{/}, $to; next; }
+		$p .= "/$c"; exit 1 unless -e $p; $in = 1 if defined below($p);
+	}
+	my $rest = below($p); exit 3 if $in && !defined $rest; exit 1 if defined $rest && $rest eq ""; print defined $rest ? "$root$rest" : $p' "$ROOT" "$1")"
 case $? in 0) ;; 3) echo "first_window: STOP: '$1' leads out of the root over a link, a guest may have planted it; nothing was copied" >&2; exit 2 ;; *) usage "no guest '$1'" ;; esac
 shift; case "$GUEST" in "$ROOT"/*) INROOT=1 ;; *) INROOT=0 ;; esac
 [ ${#LIBS[@]} = 0 ] || [ "$EMU" = 1 ] || usage "--libsystem and --dylib go with --emulated"
@@ -104,7 +111,7 @@ START+=(${LIBS[@]+"${LIBS[@]}"})
 [ "$EMU$SBX" != 10 ] && [ "$EMU$INROOT" != 10 ] || usage "--emulated runs in the sandbox only, and the program must lie in the root"
 [ -n "$OUT" ] || OUT="$(mktemp -d "${TMPDIR:-/tmp}/first-window.XXXXXX")"
 mkdir -p "$OUT" && OUT="$(cd "$OUT" && pwd -P)" || exit 2
-case "$OUT/" in "$ROOT"/*) usage "--out must not lie in the root, the guest could write there" ;; esac
+if below "$OUT" "$ROOT"; then usage "--out must not lie in the root, the guest could write there"; fi
 W="$OUT/fw_win"; clang -O1 -Wall -Wextra -Werror -framework ApplicationServices "$HERE/fw_win.c" -o "$W" || exit 2
 
 RUN="" PROV="" WP="" MP=""
@@ -148,8 +155,8 @@ fi
 own_session() {
 	exec /usr/bin/env -i PATH=/usr/bin:/bin USER=guest LOGNAME=guest LANG="${LANG:-C}" HOME="$GHOME" CFFIXED_USER_HOME="$GHOME" TMPDIR="$GTMP" SCDontUseServer=1 ${ENVS[@]+"${ENVS[@]}"} ${MACH[@]+"${MACH[@]}"} \
 		/usr/bin/perl -MPOSIX -MFcntl -e 'my $script = getppid(); POSIX::setsid() > 0 or die "setsid: $!\n";
-			sysopen my $g, shift, O_RDONLY | O_NONBLOCK or die "go: $!\n"; my $b; # wait for the watcher
-			until (sysread $g, $b, 1) { exit 75 if getppid() != $script; select undef, undef, undef, 0.01; }
+			sysopen my $g, shift, O_RDONLY | O_NONBLOCK or die "go: $!\n"; my ($b, $n) = ("", 0); # wait for the watcher
+			until (sysread $g, $b, 1) { exit 75 if getppid() != $script; die "no watcher after 15 s, the guest was not started\n" if ++$n > 1500; select undef, undef, undef, 0.01; }
 			opendir my $d, "/dev/fd" or die; POSIX::close($_) for grep { /^\d+$/ && $_ > 2 } readdir $d; exec @ARGV or die "exec: $!\n"' "$OUT/go" "$@"
 }
 watch() { # EXCEPT MB SECONDS: watches the session of $RUN from outside, as a guest can switch an alarm off
