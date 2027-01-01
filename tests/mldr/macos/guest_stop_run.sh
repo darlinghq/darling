@@ -15,6 +15,7 @@ mkdir -p "$OUT"
 CC=(clang -arch "$HOST_ARCH" -O2 -Wall -Wextra -Werror -I"$SRC" -I"$MLDR" -I"$HERE")
 TEST=(-DGUEST_STOP_TEST "$HERE/guest_stop_unit.c" "$SRC/guest_stop.c" "$SRC/guest_thr.c")
 "${CC[@]}" "${TEST[@]}" -o "$OUT/guest_stop_unit"
+"${CC[@]}" -g -fsanitize=address "${TEST[@]}" -o "$OUT/guest_stop_unit_asan" # U9
 [ -z "${GS_BUILD_ONLY:-}" ] || exit 0
 
 if [ -z "${GS_ONLY:-}" ]; then
@@ -31,6 +32,7 @@ RC=0
 N=0
 for r in ${GS_ONLY:-$("$OUT/guest_stop_unit" --rows)}; do
 	bin="$OUT/guest_stop_unit"
+	[ "$r" != U9 ] || bin="$OUT/guest_stop_unit_asan"
 	st=0
 	out="$(ASAN_OPTIONS=abort_on_error=0:exitcode=66 "$bin" "$r" 2>&1)" || st=$?
 	N=$((N + 1))

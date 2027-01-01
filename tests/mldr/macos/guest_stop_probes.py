@@ -14,6 +14,8 @@ RUNS = int(os.environ.get("GS_RUNS", "5"))
 S, T = "guest_stop.c", "guest_thr.c"
 
 TIMEOUT = (70, r"fex_host: stop-the-world: guest thread \d+ did not stop")
+FAULT = (70, r"fex_host: guest memory fault: signal .*pc in JIT code buffer: 0")
+ASAN = (66, r".*AddressSanitizer: heap-use-after-free.*")
 
 
 def says(row, what):
@@ -32,6 +34,7 @@ CLEAR = "atomic_store(&t->stop.pending, 0); /* first, before any state change */
 MISSED = "atomic_compare_exchange_strong(&t->stop.state, &sig, GUEST_STOP_RUN); /* missed: the stopper signals again */"
 PREV = "const uint32_t prev = self ? leave_run(self, GUEST_STOP_STOPPER) : GUEST_STOP_HOST;\n"
 NESTED = "\tif (prev == GUEST_STOP_STOPPER) die(self->id, \"started a stop inside a stop\"); /* it would wait for its own lock */\n"
+FOREIGN_IF = "if (!t || !atomic_load(&t->stop.pending)) {"
 
 # (name, row, expected, file, [(old, new)...]); every old must occur exactly once
 M = [
@@ -57,13 +60,33 @@ M = [
     ("leave_run waits only if old was SIG", "U12", says("U12", "EINTR"), S,
      [(SPIN, "while (old == GUEST_STOP_SIG && atomic_load(&t->stop.pending)) {")]),
     ("stopper sends while pending", "U13", says("U13", "own signal treated as foreign"), S, [(SEND_IF, "if (1) {")]),
+    ("foreign signal ignored", "U14", says("U14", "survived a foreign SIGEMT"), S,
+     [("signal(HA_STOP_SIGNAL, SIG_DFL);\n\t\traise(HA_STOP_SIGNAL);\n", "")]),
     ("new thread skips the gate", "U8", moved("U8"), S,
      [("\tleave_host(t);\n}", "\tatomic_store(&t->stop.state, GUEST_STOP_RUN);\n}")]),
+    ("slot removed without the table lock", "U9", ASAN, T,
+     [("\tguest_thr_lock();\n\tguest_thr_release(t);\n", "\tguest_thr_release(t);\n"),
+      ("\tguest_thr_set_current(NULL);\n\tguest_thr_unlock();\n", "\tguest_thr_set_current(NULL);\n")]),
+    ("parked thread does not reread the epoch", "U10", moved("U10"), S, [("} while (e & 1);", "} while (0);")]),
+    ("timeout returns success", "U11", says("U11", "stop returned with a running thread"), S,
+     [('die(waiting, "did not stop");', "return;")]),
+    ("timeout after 5 ms", "U11", says("U11", "died before the timeout"), S,
+     [("waited > GS_TIMEOUT_MS * 1000000ull", "waited > 5 * 1000000ull")]),
+    ("timeout names another thread", "U11", says("U11", "died naming another thread"), S,
+     [('die(waiting, "did not stop");', 'die(waiting - 1, "did not stop");')]),
     ("pending set after the mark", "U7", says("U7", "EINTR"), S,
      [("\t\t\t\tatomic_store(&t->stop.pending, 1);\n", ""),
       ("GS_HOOK(GS_BEFORE_KILL, t);\n", "GS_HOOK(GS_BEFORE_KILL, t);\n\t\t\t\t\tatomic_store(&t->stop.pending, 1);\n")]),
     ("flush gets another range", "U1", says("U1", "flush got another range"), S,
      [("g_engine.flush(engines, n, addr, len);", "g_engine.flush(engines, n, addr + 4096, len);")]),
+    ("no pending-entry test in the fault handler", "U16", FAULT, S,
+     [("return (a0 == (uint64_t)(uintptr_t)on_stop_signal", "return 0;\n\treturn (a0 == (uint64_t)(uintptr_t)on_stop_signal")]),
+    ("failed send ignored", "U17", says("U17", "stop returned without a delivery"), S,
+     [('if (GS_KILL(t) != 0) die(t->id, "could not be signalled");', "(void)GS_KILL(t);")]),
+    # state restore, wake, flush and caller cases
+    ("no gate at the end of the fault handler", "X7", TIMEOUT, S, [("if (translated_at(t, pc)) gate(t);", "(void)t;")]),
+    ("unregistered thread ignores a foreign signal", "U14", says("U14", "survived a foreign SIGEMT"), S,
+     [(FOREIGN_IF, "if (!t) return;\n\t" + FOREIGN_IF)]),
 ]
 
 

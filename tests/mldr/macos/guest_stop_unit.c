@@ -46,8 +46,8 @@ static void (*g_window)(void *const *engines, unsigned n); /* runs inside the ne
 static void (*g_hook)(enum gs_point p, struct guest_thr *t);
 static int (*g_kill)(struct guest_thr *t);
 /* what the hooks and the threads of a row tell each other */
-static _Atomic int f_go, f_release, f_spun, f_about, f_saw, f_in_second;
-static _Atomic int n_flush, n_park, n_deliver, n_done, n_send, n_req, n_round;
+static _Atomic int f_go, f_release, f_spun, f_about, f_saw, f_in_second, f_stage, f_exit, f_freed, f_prelock;
+static _Atomic int n_flush, n_park, n_deliver, n_done, n_send, n_req, n_round, n_stacked, n_fault;
 static int g_pipe[2];
 
 static void fail(const char *what)
@@ -146,6 +146,18 @@ static void window_quick(void *const *e, unsigned n) { (void)e, (void)n; window_
 TRANSLATED static void run_translated(struct worker *w)
 {
 	while (!atomic_load(&w->leave)) atomic_fetch_add(&w->counter, 1);
+}
+
+static volatile char *g_page;
+__attribute__((noinline)) static void reprotect(void) { CHECK(!mprotect((void *)g_page, (size_t)getpagesize(), PROT_NONE)); }
+
+TRANSLATED static void run_faulting(struct worker *w)
+{
+	while (!atomic_load(&w->leave)) {
+		(void)*g_page;
+		atomic_fetch_add(&w->counter, 1);
+		reprotect();
+	}
 }
 
 /* ---- bodies ---- */
@@ -489,6 +501,297 @@ static void u15(void)
 	stop_all(), join(a);
 }
 
+/* ---- U9: a thread exits while a stop is flushing its engine ---- */
+
+static pthread_t g_exiting;
+static void *exiting_main(void *arg)
+{
+	struct worker *w = arg;
+	struct guest_thr *t = w->t;
+	guest_thr_set_current(t);
+	t->pthread = pthread_self();
+	guest_stop_start(t);
+	guest_stop_enter_host();
+	atomic_store(&w->ready, 1);
+	WAIT(atomic_load(&f_exit));
+	atomic_store(&f_prelock, 1);
+	guest_thr_exit(t);
+	free(w);
+	atomic_store(&f_freed, 1);
+	return 0;
+}
+static void w_u9(void *const *engines, unsigned n)
+{
+	CHECK(n == 1);
+	atomic_store(&f_exit, 1);
+	WAIT(atomic_load(&f_freed) || (atomic_load(&f_prelock) && blocked(g_exiting)));
+	CHECK(((volatile struct worker *)engines[0])->magic == 0x51d);
+}
+static void u9(void)
+{
+	struct worker *w = calloc(1, sizeof *w);
+	w->magic = 0x51d;
+	guest_thr_lock();
+	w->t = guest_thr_claim();
+	w->t->engine = w;
+	guest_thr_unlock();
+	CHECK(!pthread_create(&g_exiting, 0, exiting_main, w));
+	WAIT(atomic_load(&w->ready));
+	g_window = w_u9;
+	guest_stop_code_change(CHANGE_AT, CHANGE_LEN);
+	CHECK(!pthread_join(g_exiting, 0));
+	CHECK(n_flush == 1 && f_freed);
+}
+
+/* ---- U10: a second stop before a parked thread is back ---- */
+
+static void h_u10(enum gs_point p, struct guest_thr *t)
+{
+	static _Atomic int woke;
+	(void)t;
+	if (p == GS_HANDLER_WOKE && !woke++) WAIT(atomic_load(&f_release));
+}
+static void w_u10(void *const *e, unsigned n)
+{
+	struct worker *a = g_w[0];
+	const uint64_t c = atomic_load(&a->counter);
+	(void)e, (void)n;
+	if (atomic_load(&f_stage) == 2) {
+		atomic_store(&f_release, 1);
+		WAIT(atomic_load(&n_park) >= 2 || atomic_load(&a->counter) != c);
+		if (atomic_load(&a->counter) != c) fail("counter moved during stop");
+	}
+	window_check(2);
+}
+static void u10(void)
+{
+	struct worker *a = spawn(b_translated);
+	advances(a);
+	g_hook = h_u10;
+	g_window = w_u10;
+	atomic_store(&f_stage, 1);
+	guest_stop_code_change(CHANGE_AT, CHANGE_LEN);
+	atomic_store(&f_stage, 2);
+	guest_stop_code_change(CHANGE_AT, CHANGE_LEN);
+	CHECK(n_flush == 2);
+	CHECK(n_park >= 2);
+	advances(a);
+	stop_all(), join(a);
+}
+
+/* ---- rows that end in a death: the scenario runs in a child ---- */
+
+static char g_out[4096];
+static int in_child(void (*fn)(void))
+{
+	int p[2], st;
+	size_t n = 0;
+	ssize_t r;
+	pid_t pid;
+	CHECK(!pipe(p));
+	fflush(stdout);
+	pid = fork();
+	CHECK(pid >= 0);
+	if (!pid) {
+		alarm(60);
+		dup2(p[1], 1);
+		dup2(p[1], 2);
+		fn();
+		fflush(stdout);
+		_exit(0);
+	}
+	close(p[1]);
+	while (n < sizeof g_out - 1 && (r = read(p[0], g_out + n, sizeof g_out - 1 - n)) > 0) n += (size_t)r;
+	g_out[n] = 0;
+	close(p[0]);
+	CHECK(waitpid(pid, &st, 0) == pid);
+	return st;
+}
+/* the child did not die the way the row expects: what it printed is the row's result */
+static void expect(int ok)
+{
+	g_checks++;
+	if (ok) return;
+	fputs(g_out, stdout);
+	if (!g_out[0]) printf("%s: ERROR the child ended without the expected death or a message\n", g_row);
+	fflush(stdout);
+	_exit(1);
+}
+
+static void b_never_stops(struct worker *w)
+{
+	guest_stop_start(w->t);
+	atomic_store(&w->ready, 1);
+	for (;;) sched_yield();
+}
+static void w_returned(void *const *e, unsigned n)
+{
+	(void)e, (void)n;
+	fail("stop returned with a running thread");
+}
+static void c_u11(void)
+{
+	spawn(b_translated); /* thread 1 parks; thread 2 is the one to name */
+	struct worker *a = spawn(b_never_stops);
+	WAIT(atomic_load(&a->ready));
+	g_window = w_returned;
+	guest_stop_code_change(CHANGE_AT, CHANGE_LEN);
+}
+static void u11(void)
+{
+	const uint64_t from = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+	const int st = in_child(c_u11);
+	const uint64_t ms = (clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - from) / 1000000;
+	expect(WIFEXITED(st) && WEXITSTATUS(st) == 70 && strstr(g_out, "did not stop"));
+	if (ms < GS_TIMEOUT_MS) fail("died before the timeout");
+	if (!strstr(g_out, "guest thread 2 did not stop")) fail("died naming another thread");
+}
+
+static void c_foreign_no_slot(void)
+{
+	kill(getpid(), SIGEMT);
+	fail("survived a foreign SIGEMT");
+}
+static void c_foreign_slot(void)
+{
+	guest_thr_lock();
+	struct guest_thr *t = guest_thr_claim();
+	guest_thr_unlock();
+	t->pthread = pthread_self();
+	guest_thr_set_current(t);
+	kill(getpid(), SIGEMT);
+	fail("survived a foreign SIGEMT");
+}
+static void u14(void)
+{
+	int st = in_child(c_foreign_no_slot);
+	expect(WIFSIGNALED(st) && WTERMSIG(st) == SIGEMT);
+	st = in_child(c_foreign_slot);
+	expect(WIFSIGNALED(st) && WTERMSIG(st) == SIGEMT);
+}
+
+static void b_u17(struct worker *w)
+{
+	guest_stop_start(w->t);
+	atomic_store(&w->ready, 1);
+	WAIT(atomic_load(&f_go));
+	guest_stop_enter_host(); /* a signal that was never sent keeps it here */
+}
+static int k_u17(struct guest_thr *t)
+{
+	atomic_store(&f_go, 1);
+	WAIT(atomic_load(&t->stop.state) == GUEST_STOP_HOST);
+	return ESRCH;
+}
+static void w_nodelivery(void *const *e, unsigned n)
+{
+	(void)e, (void)n;
+	fail("stop returned without a delivery");
+}
+static void c_u17(void)
+{
+	struct worker *a = spawn(b_u17);
+	WAIT(atomic_load(&a->ready));
+	g_kill = k_u17;
+	g_window = w_nodelivery;
+	guest_stop_code_change(CHANGE_AT, CHANGE_LEN);
+}
+static void u17(void)
+{
+	const int st = in_child(c_u17);
+	expect(WIFEXITED(st) && WEXITSTATUS(st) == 70 && strstr(g_out, "could not be signalled"));
+}
+
+/* ---- U16, X7: faults and stops ---- */
+
+static _Atomic int f_armed, f_inside, n_entry, n_delivered;
+static void on_fault(int sig, siginfo_t *si, void *uc)
+{
+	uint64_t pc, a0, a2;
+	if (guest_stop_fault_entry(uc)) {
+		n_stacked++;
+		return;
+	}
+	ha_stop_interrupted(uc, &pc, &a0, &a2);
+	if ((char *)si->si_addr != (char *)g_page || !is_translated(pc)) {
+		char m[128];
+		const int n = snprintf(m, sizeof m, "fex_host: guest memory fault: signal %d, pc in JIT code buffer: 0\n", sig);
+		write(1, m, (size_t)n);
+		_exit(70);
+	}
+	n_fault++;
+	if (atomic_load(&f_armed)) { /* X7: stay in the handler until a stop signal has been taken here */
+		const int me = ++n_entry;
+		atomic_store(&f_inside, 1);
+		WAIT(atomic_load(&n_delivered) >= me || !atomic_load(&f_armed));
+		atomic_store(&f_inside, 0);
+	}
+	mprotect((void *)g_page, (size_t)getpagesize(), PROT_READ);
+	guest_stop_fault_gate(uc);
+}
+static void b_faulting(struct worker *w)
+{
+	guest_stop_start(w->t);
+	atomic_store(&w->ready, 1);
+	run_faulting(w);
+}
+static struct worker *start_faulting(void)
+{
+	struct sigaction sa;
+	g_page = mmap(0, (size_t)getpagesize(), PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
+	CHECK(g_page != MAP_FAILED);
+	memset(&sa, 0, sizeof sa);
+	sa.sa_sigaction = on_fault;
+	sa.sa_flags = SA_SIGINFO;
+	sigemptyset(&sa.sa_mask);
+	CHECK(!sigaction(SIGBUS, &sa, 0) && !sigaction(SIGSEGV, &sa, 0));
+	struct worker *a = spawn(b_faulting);
+	advances(a);
+	return a;
+}
+static void w_quick0(void *const *e, unsigned n) { (void)e, (void)n; window_check(0); }
+static void u16(void)
+{
+	struct worker *a = start_faulting();
+	int stops = 0;
+	g_window = w_quick0;
+	while ((n_stacked < 50 || n_fault <= 100) && stops < 200000) {
+		guest_stop_code_change(CHANGE_AT, CHANGE_LEN);
+		stops++;
+		advances(a);
+	}
+	printf("U16: %d stops, %d stacked deliveries, %d faults\n", stops, n_stacked, n_fault);
+	if (n_stacked < 20) fail("too few stacked deliveries to say anything");
+	CHECK(n_fault > 100);
+	stop_all(), join(a);
+}
+static void h_x7(enum gs_point p, struct guest_thr *t)
+{
+	static int used; /* the stopper's thread only */
+	if (p == GS_BEFORE_KILL && atomic_load(&f_armed)) {
+		/* or it has left RUN on its own, and then it waits for this signal */
+		WAIT((atomic_load(&f_inside) && atomic_load(&n_entry) != used) || atomic_load(&t->stop.state) != GUEST_STOP_SIG);
+		used = n_entry;
+	}
+	if (p == GS_HANDLER_DONE && atomic_load(&f_inside)) atomic_store(&n_delivered, atomic_load(&n_entry));
+}
+static void x7(void)
+{
+	struct worker *a = start_faulting();
+	g_hook = h_x7;
+	g_window = window_quick;
+	atomic_store(&f_armed, 1);
+	for (int i = 0; i < 10; i++) {
+		WAIT(atomic_load(&f_inside)); /* a stop that finds it at a gate would test nothing */
+		guest_stop_code_change(CHANGE_AT, CHANGE_LEN);
+	}
+	CHECK(n_flush == 10);
+	CHECK(n_delivered > 0);
+	CHECK(n_park == 0);
+	atomic_store(&f_armed, 0);
+	stop_all(), join(a);
+}
+
 static void on_alarm(int sig)
 {
 	(void)sig;
@@ -499,7 +802,8 @@ static void on_alarm(int sig)
 
 static const struct { const char *name; void (*fn)(void); } rows[] = {
 	{ "U1", u1 }, { "U2", u2 }, { "U3", u3 }, { "U4", u4 }, { "U5", u5 }, { "U6", u6 }, { "U7", u7 },
-	{ "U8", u8 }, { "U12", u12 }, { "U13", u13 }, { "U15", u15 },
+	{ "U8", u8 }, { "U9", u9 }, { "U10", u10 }, { "U11", u11 }, { "U12", u12 }, { "U13", u13 }, { "U14", u14 },
+	{ "U15", u15 }, { "U16", u16 }, { "U17", u17 }, { "X7", x7 },
 };
 
 int main(int argc, char **argv)
