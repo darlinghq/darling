@@ -29,3 +29,25 @@ NSString * const CSSearchableItemActionType = @"com.apple.corespotlightitem";
 NSString * const CSSearchableItemActivityIdentifier = @"CSSearchableItemActivityIdentifier";
 NSString * const CSQueryContinuationActionType = @"CSQueryContinuationActionType";
 NSString * const CSSearchQueryString = @"CSSearchQueryString";
+
+// Imported by Mac apps. The values were read by calling dlsym on each constant of
+// macOS.
+// Test: tests/src/corespotlight_suggestion_attribute.m
+NSAttributedStringKey const CSSuggestionHighlightAttributeName = @"CSSuggestionHighlightAttribute";
+
+// Values read via dlsym on macOS 26 (arm64e).
+// Test: tests/src/corespotlight-extra-symbols.m
+__attribute__((visibility("default")))
+NSString * const CSItemSummaryTypeAttachment = @"attachment";
+__attribute__((visibility("default")))
+NSString * const CSItemSummaryTypeContact = @"contact";
+__attribute__((visibility("default")))
+NSString * const CSItemSummaryTypeDate = @"date";
+__attribute__((visibility("default")))
+NSString * const CSItemSummaryTypeText = @"text";
+__attribute__((visibility("default")))
+NSString * const MDItemContentType = @"kMDItemContentType";
+__attribute__((visibility("default")))
+NSString * const MDItemKind = @"kMDItemKind";
+__attribute__((visibility("default")))
+NSString * const MDItemUniqueIdentifier = @"_kMDItemExternalID";

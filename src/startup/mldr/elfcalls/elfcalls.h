@@ -105,6 +105,14 @@ struct elf_calls
 	// negative errno on failure. NULL when the guest's syscalls go to the
 	// kernel as they are.
 	long (*linux_signal_syscall)(int nr, long a1, long a2, long a3, long a4);
+
+	// Whether the pages that hold [address, address + length) of this process's memory were written since the last call
+	// that covered them: 1 if they were (and on the first call for a range), 0 if not, -1 if it cannot be told (a kernel
+	// without asynchronous userfaultfd write protection, Linux 6.7), when the caller has to look at the memory itself.
+	// The record is one per range a caller asks about: a range that shares pages with another (two buffers next to each
+	// other) still sees every write into it, whoever looked since. Callers that ask about the very same range share its
+	// record. For private memory of this process: writes made through another mapping of the same memory are not seen.
+	int (*memory_written)(const void* address, size_t length);
 };
 
 // Only the emulated ARM64 loader publishes this extension and its full size.
@@ -113,6 +121,19 @@ struct arm64_elf_calls {
 	// Linux guest HWCAP (word 0) and HWCAP2 (word 1).
 	uint64_t (*guest_hwcap)(unsigned int word);
 };
+
+#if defined(__APPLE__) && defined(__arm64__)
+#ifdef __cplusplus
+extern "C"
+#endif
+size_t elfcalls_get_size(void);
+
+// Whether host functions are reached through the emulated loader's bridge (an x86_64 host), which reads the arguments
+// on the stack the Apple way: packed to their size. Otherwise the arm64 host's own functions are called, which read
+// each from an 8-byte slot (AAPCS64). Only known at run time: the Mach-O packages are built once for all hosts.
+// A macro, because some files include this header inside a function.
+#define elfcalls_bridged() (elfcalls_get_size() >= sizeof(struct arm64_elf_calls))
+#endif
 
 /* Table entries and dlsym results are raw host addresses, but arm64e
  * callers authenticate function pointers before calling. ELFCALL signs

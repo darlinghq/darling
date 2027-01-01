@@ -39,7 +39,7 @@ CV_EXPORT CFTypeID CVOpenGLTextureCacheGetTypeID(void);
 CV_EXPORT CVReturn CVOpenGLTextureCacheCreate(CFAllocatorRef CV_NULLABLE allocator,
 	CFDictionaryRef CV_NULLABLE cacheAttributes, CGLContextObj CV_NONNULL cglContext,
 	CGLPixelFormatObj CV_NULLABLE cglPixelFormat, CFDictionaryRef CV_NULLABLE textureAttributes,
-	CVOpenGLTextureCacheRef CV_NULLABLE * CV_NONNULL cacheOut);
+	CV_RETURNS_RETAINED_PARAMETER CVOpenGLTextureCacheRef CV_NULLABLE * CV_NONNULL cacheOut);
 
 // Makes a texture of a pixel buffer: a pixel buffer backed by an IOSurface is bound to the
 // texture with CGLTexImageIOSurface2D, the pixels of any other packed buffer are copied. The
@@ -47,7 +47,7 @@ CV_EXPORT CVReturn CVOpenGLTextureCacheCreate(CFAllocatorRef CV_NULLABLE allocat
 // The same buffer gets the same texture name as long as the cache keeps it.
 CV_EXPORT CVReturn CVOpenGLTextureCacheCreateTextureFromImage(CFAllocatorRef CV_NULLABLE allocator,
 	CVOpenGLTextureCacheRef CV_NONNULL textureCache, CVImageBufferRef CV_NONNULL sourceImage,
-	CFDictionaryRef CV_NULLABLE attributes, CVOpenGLTextureRef CV_NULLABLE * CV_NONNULL textureOut);
+	CFDictionaryRef CV_NULLABLE attributes, CV_RETURNS_RETAINED_PARAMETER CVOpenGLTextureRef CV_NULLABLE * CV_NONNULL textureOut);
 
 CV_EXPORT CVOpenGLTextureCacheRef CV_NULLABLE CVOpenGLTextureCacheRetain(CVOpenGLTextureCacheRef CV_NULLABLE textureCache);
 CV_EXPORT void CVOpenGLTextureCacheRelease(CVOpenGLTextureCacheRef CV_NULLABLE textureCache);

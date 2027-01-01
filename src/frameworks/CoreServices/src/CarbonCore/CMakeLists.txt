@@ -1,26 +1,37 @@
 set(CarbonCore_SRCS
 	Aliases.cpp
+	AVLTree.cpp
 	CoreEndian.cpp
 	Multiprocessing.cpp
 	Threads.cpp
 	TextUtils.cpp
+	PLStringFuncs.c
 	StringCompare.cpp
 	MacMemory.cpp
 	MacRecordHeap.c
+	InterruptLevel.c
 	Collections.cpp
 	LegacyText.cpp
 	MixedModeCallable.c
 	MacLocales.cpp
 	UnicodeUtilities.cpp
 	Script.cpp
+	ScriptTokenize.cpp
 	UnicodeConverter.cpp
 	Gestalt.cpp
 	CodeFragments.cpp
 	FileManager.cpp
 	FileManagerHFS.cpp
+	FileManagerParameterBlocks.cpp
+	FileManagerSecurity.cpp
 	FileManagerVolumes.cpp
+	FileManagerVolumeOperations.cpp
+	FileManagerFileOperations.cpp
+	FileManagerWork.cpp
+	Folders.cpp
 	DateTimeUtils.cpp
 	DateTimeStrings.cpp
+	NumberFormat.cpp
 	FixMath.cpp
 	MathLib.cpp
 	ToolUtils.cpp
@@ -32,6 +43,7 @@ set(CarbonCore_SRCS
 	Timer.cpp
 	TextCommon.cpp
 	TextEncodingConverter.cpp
+	TextEncodingSniffer.cpp
 	ComponentManager.cpp
 	Files.cpp
 	Resources.cpp
@@ -75,14 +87,19 @@ add_framework(CarbonCore
 		icucore
 		iconv
 )
+# the attributes of a mounted floppy image (floppy_tracks.h)
+target_include_directories(CarbonCore PRIVATE ${CMAKE_SOURCE_DIR}/src/external/darling-dmg/include)
 
 if (ENABLE_TESTS AND "i386" IN_LIST DARLING_ARCHS)
 	add_darling_executable(carboncore_classic_alias_test ARCHS i386 SOURCES
 		${CMAKE_SOURCE_DIR}/tests/src/carboncore_classic_alias.c)
 	target_link_libraries(carboncore_classic_alias_test CarbonCore)
+	add_darling_executable(carboncore_text_date_test ARCHS i386 SOURCES
+		${CMAKE_SOURCE_DIR}/tests/src/carboncore_text_date.c)
+	target_link_libraries(carboncore_text_date_test CarbonCore)
 endif()
 
-# The parameter block of component requests, on every Intel slice that is built
+# The parameter block of component requests, calls from several threads and calls during exit(), on every Intel slice that is built
 if (ENABLE_TESTS)
 	set(DARLING_TEST_RUNNER "darling;exec" CACHE STRING
 		"Command list used to execute Darwin regression programs")
@@ -90,12 +107,24 @@ if (ENABLE_TESTS)
 		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
 			continue()
 		endif ()
-		set(component_test carboncore_component_parameters_${arch})
-		add_darling_executable(${component_test} ARCHS ${arch} SOURCES
-			${CMAKE_SOURCE_DIR}/tests/src/carboncore_component_parameters.c)
-		target_link_libraries(${component_test} CarbonCore)
-		add_test(NAME ${component_test} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${component_test}>)
-		set_tests_properties(${component_test} PROPERTIES TIMEOUT 90)
+		foreach (test IN ITEMS carboncore_component_parameters carboncore_component_parallel_calls carboncore_component_exit)
+			set(component_test ${test}_${arch})
+			add_darling_executable(${component_test} ARCHS ${arch} SOURCES
+				${CMAKE_SOURCE_DIR}/tests/src/${test}.c)
+			target_link_libraries(${component_test} CarbonCore)
+			add_test(NAME ${component_test} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${component_test}>)
+			set_tests_properties(${component_test} PROPERTIES TIMEOUT 90)
+		endforeach ()
+		# The Resource, File and Memory Managers, through CoreServices as programs use them
+		foreach (test IN ITEMS carboncore_named_resource_case.c carboncore_get_res_info.c carboncore_create_resource_file.c resource_manager_lookup_errors.c resource_manager_written_on_close.c script_manager_64bit.c resource_manager_null_name.c file_manager_finder_info.c macmemory_operator_new.cpp)
+			get_filename_component(manager_test ${test} NAME_WE)
+			set(manager_test ${manager_test}_${arch})
+			add_darling_executable(${manager_test} ARCHS ${arch} SOURCES ${CMAKE_SOURCE_DIR}/tests/src/${test})
+			target_link_libraries(${manager_test} CoreServices)
+			add_test(NAME ${manager_test} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${manager_test}>)
+			set_tests_properties(${manager_test} PROPERTIES TIMEOUT 90)
+		endforeach ()
+		target_link_libraries(macmemory_operator_new_${arch} cxx)
 	endforeach ()
 endif ()
 
@@ -107,6 +136,7 @@ if (DARLING_PPC)
 		SOURCES ${CarbonCore_SRCS} CFMLoaderHook.c
 		COMPILE_DEPENDS "${cf_ppc_mirror_dir}/corefoundation.stamp"
 		INCLUDE_DIRECTORIES "${cf_ppc_mirror_dir}/corefoundation" "${cf_ppc_mirror_dir}/corefoundation/include"
+			${CMAKE_SOURCE_DIR}/src/external/darling-dmg/include
 		DEFINITIONS -DU_SHOW_CPLUSPLUS_API=1
 		# as the other slices: C++ exceptions (the resource file parser) and run-time type information
 		COMPILE_OPTIONS -std=gnu++17 -fexceptions -frtti

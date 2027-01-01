@@ -23,6 +23,7 @@
 // Test: tests/launchservices-bundle-proxy.m.
 
 #import "LSBundleProxy.h"
+#import <LaunchServices/LSInfo.h>
 #import <Foundation/Foundation.h>
 #include <bsm/libbsm.h>
 #include <libproc.h>
@@ -99,6 +100,34 @@
     return [[_bundleURL lastPathComponent] stringByDeletingPathExtension];
 }
 
+- (NSString *)localizedShortName
+{
+    return [self localizedName];
+}
+
+- (NSString *)bundleType
+{
+    return _bundleURL != nil ? @"User" : nil;
+}
+
+- (NSString *)bundleVersion
+{
+    return [[self _bundle] objectForInfoDictionaryKey:@"CFBundleVersion"];
+}
+
+- (NSString *)canonicalExecutablePath
+{
+    return [[[self _bundle] executablePath] stringByResolvingSymlinksInPath];
+}
+
+// The path of the executable inside the bundle.
+- (NSString *)bundleExecutable
+{
+    NSString *executable = [self canonicalExecutablePath];
+    NSString *root = [[[_bundleURL path] stringByResolvingSymlinksInPath] stringByAppendingString:@"/"];
+    return [executable hasPrefix:root] ? [executable substringFromIndex:[root length]] : nil;
+}
+
 - (BOOL)isEqual:(id)other
 {
     return [other isKindOfClass:[LSBundleProxy class]] && [((LSBundleProxy *) other)->_bundleURL isEqual:_bundleURL];
@@ -154,8 +183,26 @@ static NSBundle *bundleForExecutable(NSString *path)
     return nil;
 }
 
-// The bundle of the process the audit token names. Fails with procNotFound when there is no such
-// process, and with paramErr when its executable is not a bundle's.
+// The proxy of the application whose executable the file at the path is. The name of the bundle makes
+// it an application, not its package type. A program started directly from an .xpc or .appex that is not
+// registered gets kLSApplicationNotFoundErr, and one elsewhere paramErr.
+static LSApplicationProxy *applicationForExecutable(NSString *path, NSError **outError)
+{
+    NSBundle *bundle = bundleForExecutable(path);
+    NSString *extension = [[[bundle bundlePath] pathExtension] lowercaseString];
+    if ([extension isEqualToString:@"app"])
+        return [[[LSApplicationProxy alloc] _initWithBundle:bundle] autorelease];
+    if (outError != NULL) {
+        if ([@[@"xpc", @"appex"] containsObject:extension ?: @""])
+            *outError = proxyError(kLSApplicationNotFoundErr, @"This extension or service is not registered");
+        else
+            *outError = proxyError(paramErr, bundle != nil ? @"The program does not belong to an application"
+                                                           : @"The program does not belong to a bundle");
+    }
+    return nil;
+}
+
+// The proxy of the process the audit token names. Fails with procNotFound when there is no such process.
 + (instancetype)bundleProxyWithAuditToken:(audit_token_t)auditToken error:(NSError **)outError
 {
     pid_t pid = audit_token_to_pid(auditToken);
@@ -166,19 +213,12 @@ static NSBundle *bundleForExecutable(NSString *path)
         return nil;
     }
 
-    NSBundle *bundle = bundleForExecutable([[NSFileManager defaultManager] stringWithFileSystemRepresentation:path length:strlen(path)]);
-    if (bundle == nil) {
-        if (outError != NULL)
-            *outError = proxyError(paramErr, @"This process is not the executable of a bundle.");
-        return nil;
-    }
-    return [[[self alloc] _initWithBundle:bundle] autorelease];
+    return applicationForExecutable([[NSFileManager defaultManager] stringWithFileSystemRepresentation:path length:strlen(path)], outError);
 }
 
 + (instancetype)bundleProxyForCurrentProcess
 {
-    NSBundle *bundle = bundleForExecutable([[NSBundle mainBundle] executablePath]);
-    return bundle != nil ? [[[self alloc] _initWithBundle:bundle] autorelease] : nil;
+    return applicationForExecutable([[NSBundle mainBundle] executablePath], NULL);
 }
 
 @end

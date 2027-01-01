@@ -19,6 +19,6 @@
 
 #include <Foundation/Foundation.h>
 
-@interface WKProcessPool : NSObject
+@interface WKProcessPool : NSObject <NSSecureCoding>
 
 @end

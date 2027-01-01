@@ -20,3 +20,5 @@ add_framework(SpeechObjects
         objc
         Foundation
 )
+
+target_include_directories(SpeechObjects PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")

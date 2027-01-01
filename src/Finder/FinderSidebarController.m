@@ -182,6 +182,8 @@ static const CGFloat FinderSidebarIconSize = 16;
     [_outlineView addTableColumn:column];
     _outlineView.outlineTableColumn = column;
     _outlineView.headerView = nil;
+    // A click in the sidebar leaves the keyboard with the folder's items
+    _outlineView.refusesFirstResponder = YES;
     _outlineView.selectionHighlightStyle = NSTableViewSelectionHighlightStyleSourceList;
     _outlineView.columnAutoresizingStyle = NSTableViewUniformColumnAutoresizingStyle;
     _outlineView.rowHeight = 22;

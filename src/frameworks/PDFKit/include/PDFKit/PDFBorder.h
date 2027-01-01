@@ -18,6 +18,13 @@
 */
 
 #include <Foundation/Foundation.h>
+#import <PDFKit/PDFKitExport.h>
+
+typedef NSString * const PDFBorderKey;
+
+PDFKIT_EXPORT PDFBorderKey PDFBorderKeyDashPattern API_AVAILABLE(macos(10.13));
+PDFKIT_EXPORT PDFBorderKey PDFBorderKeyLineWidth API_AVAILABLE(macos(10.13));
+PDFKIT_EXPORT PDFBorderKey PDFBorderKeyStyle API_AVAILABLE(macos(10.13));
 
 @interface PDFBorder : NSObject
 

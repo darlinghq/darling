@@ -7,7 +7,7 @@
 |   2 StandardGetFile(filter1, 1, {'TEXT'}, &reply)           the user chooses the one file the filter and the type list leave
 |   3 SFGetFile(where, prompt, NIL, -1, types, hook1, &reply) the user cancels; the hook sees its first and last call and the Cancel item
 |   4 SFPutFile(where, "Name:", "second", NIL, &reply)        the user accepts the proposed name
-|   5 SFPutFile(where, "Name:", "hooked", hook2, &reply)       the hook reads the text of the name item (putName) on its first call; the user accepts
+|   5 SFPutFile(where, "Name:", "hooked1", hook2, &reply)       the hook reads the text of the name item (putName) on its first call; the user accepts
 | filter1 (FileFilterProc) hides the names that start with "h" and records what it sees of the others.
 	.include "sf1.inc"
 	.text
@@ -322,6 +322,6 @@ prompt4:	.byte 5
 name4:	.byte 6
 	.ascii "second"
 	.even
-name5:	.byte 6
-	.ascii "hooked"
+name5:	.byte 7
+	.ascii "hooked1"
 	.even

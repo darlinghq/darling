@@ -20,6 +20,9 @@ struct cfm_posix {
 	/* Where the next map is tried: 0 lets the system choose (the guest), else the maps go at hint and then one after the
 	   other. A map that does not land there is undone and fails. */
 	uintptr_t next;
+	/* The low memory that cfm_posix_reserve_low holds, or both 0: maps placed there replace its pages, and unmap puts
+	   zero-filled ones back */
+	uintptr_t low_start, low_end;
 	uint32_t (*call)(uint32_t tvect, uint32_t arg);  /* cfm_call.s: calls the vector with r3 = arg and returns r3 */
 	uint8_t *tvect_page;  /* the page the transition vectors are cut from */
 	uint32_t tvect_address, tvect_used;
@@ -35,6 +38,14 @@ struct cfm_posix {
    handler keeps a pointer to p, and the gate and the descriptor pool a pointer to out. One p per process. The host has no
    bridge routines until cfm_posix_set_bridge. */
 void cfm_posix_init(struct cfm_posix *p, uintptr_t hint, uint32_t (*call)(uint32_t tvect, uint32_t arg), struct cfm_host *out);
+
+/* Holds [CFM_POSIX_LOW_START, CFM_POSIX_LOW_END) as zero-filled readable and writable memory: the RAM below 16 MiB of
+   the computer a classic program ran on, which it may read and write at any address above the system's globals (a pointer
+   it never initialized commonly points there). LaunchCFMApp is linked above the range (CMakeLists.txt). Call it before
+   anything else is mapped; a range that is not wholly free is left alone. */
+#define CFM_POSIX_LOW_START 0x00010000u  /* below are the system's globals, served as the low-memory window */
+#define CFM_POSIX_LOW_END 0x01000000u
+void cfm_posix_reserve_low(struct cfm_posix *p);
 
 /* Gives p's host the bridge routines of cfm_bridge.h through the gate of cfm_gate.h: env is where they run, and dispatch the
    guest address of cfm_gate_dispatch, which the entry of every routine calls. In the PowerPC process that is the address of

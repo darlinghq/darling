@@ -22,6 +22,8 @@
 
 @implementation ODMappings
 
+@synthesize comment, templateName, identifier, function, functionAttributes;
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);

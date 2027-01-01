@@ -19,6 +19,7 @@
 
 #include <Foundation/Foundation.h>
 
+extern NSString *const ASAttributeContentVersion;
 extern NSString *const ASAttributeDownloadSize;
 extern NSString *const ASAttributeUnarchivedSize;
 

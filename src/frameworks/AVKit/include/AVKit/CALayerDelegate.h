@@ -19,6 +19,4 @@
 
 #include <Foundation/Foundation.h>
 
-@protocol CALayerDelegate
-
-@end
+@protocol CALayerDelegate;

@@ -51,6 +51,10 @@
 #import <SkyLight/SLSecureCursorAssertionManager.h>
 #import <SkyLight/SLSessionOwner.h>
 
+extern const CFStringRef kSLSConnectionHasPluginPower;
+extern const uint32_t kSLSCaptureExtendedRange;
+extern const uint32_t kSLSCapturePrioritizeCaptureRectCenter;
+
 void* SLAcquireDisplayFadeReservation(void);
 void* SLAssociateMouseAndMouseCursorPosition(void);
 void* SLBeginDisplayConfiguration(void);
@@ -504,6 +508,7 @@ void* SLSDisableUpdateToken(void);
 void* SLSDisplayChangedSeed(void);
 void* SLSDisplayConfigurationOrigin(void);
 void* SLSDisplayCopyCurrentMetalDevice(void);
+float SLSDisplayGetCurrentHeadroom(uint32_t display);
 void* SLSDisplayGetRefreshTiming(void);
 void* SLSDisplayLoadUserPreferences(void);
 void* SLSDisplayMappingChangedSeed(void);

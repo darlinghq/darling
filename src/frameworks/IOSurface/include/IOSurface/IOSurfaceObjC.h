@@ -4,10 +4,9 @@
 #ifdef __OBJC__
 
 #import <IOSurface/IOSurfaceTypes.h>
-#import <Foundation/NSObject.h>
-#import <Foundation/NSDictionary.h>
+#import <Foundation/Foundation.h>
 
-typedef NSString *IOSurfacePropertyKey;
+typedef NSString *IOSurfacePropertyKey NS_STRING_ENUM;
 
 __BEGIN_DECLS
 

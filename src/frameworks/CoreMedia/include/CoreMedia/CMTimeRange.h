@@ -41,6 +41,8 @@ CMTimeRange;
 
 extern const CMTimeRange kCMTimeRangeZero;
 extern const CMTimeRange kCMTimeRangeInvalid;
+extern const CFStringRef kCMTimeRangeDurationKey API_AVAILABLE(macos(10.7));
+extern const CFStringRef kCMTimeRangeStartKey API_AVAILABLE(macos(10.7));
 
 CMTimeRange CMTimeRangeMake(CMTime start, CMTime duration) CM_SWIFT_NAME(CMTimeRangeMake(start:duration:));
 CMTimeRange CMTimeRangeFromTimeToTime(CMTime start, CMTime end) CM_SWIFT_NAME(CMTimeRangeFromTimeToTime(start:end:));

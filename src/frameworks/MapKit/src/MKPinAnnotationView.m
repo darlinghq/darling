@@ -18,28 +18,125 @@
 */
 
 #import <MapKit/MKPinAnnotationView.h>
-#import <darling-stub-forwarding.h>
+#import "MKAnnotationDrawing.h"
+#import "MKAnnotationViewSize.h"
+#import "MKOverlayInternal.h"
 
+#if MAPKIT_UIKIT
+#define SRGB(r, g, b) [UIColor colorWithRed:(r) / 255.0 green:(g) / 255.0 blue:(b) / 255.0 alpha:1.0]
+#else
+#define SRGB(r, g, b) [NSColor colorWithSRGBRed:(r) / 255.0 green:(g) / 255.0 blue:(b) / 255.0 alpha:1.0]
+#endif
+
+// Colors, offsets and size: what macOS 26.7.3 answers to a program using the
+// public API. pinColor is another view of pinTintColor, not a second setting.
+// GUESS: animatesDrop starts NO.
 @implementation MKPinAnnotationView
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+@synthesize animatesDrop = _animatesDrop;
+
++ (MKPlatformColor *)redPinColor
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    return SRGB(255, 56, 60);
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation
++ (MKPlatformColor *)greenPinColor
 {
-    DarlingStubForwardInvocation(self, anInvocation);
+    return SRGB(52, 199, 89);
 }
 
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
++ (MKPlatformColor *)purplePinColor
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+#if MAPKIT_UIKIT
+    return SRGB(201, 105, 224);
+#else
+    return SRGB(203, 48, 224);
+#endif
 }
 
-+ (void)forwardInvocation:(NSInvocation *)anInvocation
+- (instancetype)initWithAnnotation:(id<MKAnnotation>)annotation reuseIdentifier:(NSString *)reuseIdentifier
 {
-    DarlingStubForwardInvocation(self, anInvocation);
+    if ((self = [super initWithAnnotation:annotation reuseIdentifier:reuseIdentifier])) {
+        MKSetAnnotationViewSize(self, CGSizeMake(32, 39));
+        self.centerOffset = CGPointMake(8, -15);
+        self.calloutOffset = CGPointMake(-8, 0);
+    }
+    return self;
+}
+
+// QUIRK: a pin keeps its size and its look with an image. Tier 2 (black-box), macOS 26.7.3,
+// tests/src/mapkit_annotation_drawing.m.
+- (void)setImage:(MKPlatformImage *)image
+{
+    CGSize size = self.bounds.size;
+    [super setImage:image];
+    MKSetAnnotationViewSize(self, size);
+    [self _darlingPlaceAgain];
+}
+
+- (MKPlatformColor *)pinTintColor
+{
+    @synchronized (self) {
+        return [[(_pinTintColor ?: [MKPinAnnotationView redPinColor]) retain] autorelease];
+    }
+}
+
+- (void)setPinTintColor:(MKPlatformColor *)pinTintColor
+{
+    @synchronized (self) {
+        [pinTintColor retain];
+        [_pinTintColor release];
+        _pinTintColor = pinTintColor;
+    }
+    [self _darlingNeedsDisplay];
+}
+
+// A ball in the tint color on a grey needle. The needle ends at the place of the annotation.
+// Tier 2 (black-box), macOS 26.7.3, tests/src/mapkit_annotation_drawing.m: where it paints, and the tint. GUESS: the shape.
+- (void)drawRect:(CGRect)dirtyRect
+{
+    // Not super, which draws the image.
+    CGContextRef context = DarlingMKContext();
+    CGContextSaveGState(context);
+    CGContextSetFillColorWithColor(context, [MKPlatformColor colorWithRed:0.65 green:0.68 blue:0.69 alpha:1.0].CGColor);
+    CGContextFillRect(context, DarlingMKRect(self, 6.5, 12, 2, 24));
+    CGContextSetFillColorWithColor(context, self.pinTintColor.CGColor);
+    CGContextFillEllipseInRect(context, DarlingMKRect(self, 1, 1, 13, 13));
+    CGContextRestoreGState(context);
+}
+
+// A tint that is none of the three colors reads as red.
+- (MKPinAnnotationColor)pinColor
+{
+    MKPlatformColor *tint = self.pinTintColor;
+    if ([tint isEqual:[MKPinAnnotationView greenPinColor]]) {
+        return MKPinAnnotationColorGreen;
+    }
+    if ([tint isEqual:[MKPinAnnotationView purplePinColor]]) {
+        return MKPinAnnotationColorPurple;
+    }
+    return MKPinAnnotationColorRed;
+}
+
+- (void)setPinColor:(MKPinAnnotationColor)pinColor
+{
+    switch (pinColor) {
+    case MKPinAnnotationColorGreen:
+        self.pinTintColor = [MKPinAnnotationView greenPinColor];
+        break;
+    case MKPinAnnotationColorPurple:
+        self.pinTintColor = [MKPinAnnotationView purplePinColor];
+        break;
+    default:
+        self.pinTintColor = [MKPinAnnotationView redPinColor];
+        break;
+    }
+}
+
+- (void)dealloc
+{
+    [_pinTintColor release];
+    [super dealloc];
 }
 
 @end

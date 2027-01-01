@@ -22,6 +22,21 @@
 
 @implementation AVMetadataObject
 
+@synthesize time = _time;
+@synthesize duration = _duration;
+@synthesize bounds = _bounds;
+@synthesize type = _type;
+
+- (void)dealloc {
+    [_type release];
+    [super dealloc];
+}
+
+// The objects are immutable.
+- (id)copyWithZone:(NSZone *)zone {
+    return [self retain];
+}
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
 }
@@ -38,4 +53,24 @@
     DarlingStubForwardInvocation(self, anInvocation);
 }
 
+@end
+
+@implementation AVMetadataBodyObject
+@synthesize bodyID = _bodyID;
+@end
+
+@implementation AVMetadataHumanBodyObject
+@end
+
+@implementation AVMetadataHumanFullBodyObject
+@end
+
+@implementation AVMetadataCatBodyObject
+@end
+
+@implementation AVMetadataDogBodyObject
+@end
+
+@implementation AVMetadataSalientObject
+@synthesize objectID = _objectID;
 @end

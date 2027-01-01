@@ -5,8 +5,10 @@
 
 #include <pthread.h>
 #include <stdio.h>
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #include "classic_glue.h"
 
@@ -23,6 +25,7 @@ struct entry {
 	const struct classic_trap *trap;
 	const struct classic_glue *glue;
 };
+_Static_assert(offsetof(struct entry, routine) == 0, "cfm_trap_export_call casts a routine to its entry");
 
 static struct entry *entries;
 static unsigned entry_count;
@@ -151,6 +154,78 @@ static int own_is_process_wide(const char *name)
 	return 0;
 }
 
+static int is_record(const char *type, size_t length)
+{
+	static const char *const records[] = { "WindowPtr", "WindowPeek", "WindowRef", "DialogPtr", "DialogPeek", "DialogRef", "GrafPtr", "CGrafPtr",
+		"GWorldPtr", "BitMap*" };
+	unsigned i;
+
+	for (i = 0; i < sizeof records / sizeof records[0]; i++)
+		if (strlen(records[i]) == length && strncmp(type, records[i], length) == 0)
+			return 1;
+	return 0;
+}
+
+static char kind_of(const char *type)
+{
+	size_t length;
+
+	if (type == NULL)
+		return '.';
+	if (strncmp(type, "const ", 6) == 0)
+		type += 6;
+	length = strlen(type);
+	if (is_record(type, length))
+		return 'w';
+	if (length > 0 && type[length - 1] == '*' && is_record(type, length - 1))
+		return 'W';
+	return strcmp(type, "EventRecord*") == 0 ? 'e' : '.';
+}
+
+/* The arithmetic of the Toolbox Utilities: they have only numbers */
+static int only_computes(const char *name)
+{
+	static const char *const prefixes[] = { "Fix", "Frac", "Long2", "LongMul", "Bit", "HiWord", "LoWord", "X2F", "F2X", "AngleFrom", "SlopeFrom" };
+	unsigned i;
+
+	if (strcmp(name, "BitMapToRegion") == 0)
+		return 0;
+	for (i = 0; i < sizeof prefixes / sizeof prefixes[0]; i++)
+		if (strncmp(name, prefixes[i], strlen(prefixes[i])) == 0)
+			return 1;
+	return 0;
+}
+
+enum cfm_trap_class cfm_trap_signature(const char *name, char kinds[8])
+{
+	const unsigned count = sizeof classic_traps / sizeof classic_traps[0];
+	const int in_lower_case = name[0] >= 'a' && name[0] <= 'z';
+	const struct classic_trap *t;
+	unsigned i, k;
+	int records = 0, asks;
+
+	memset(kinds, 0, 8);
+	for (i = 0; i < count && strcmp(classic_traps[i].name, name) != 0; i++)
+		;
+	if (i == count && in_lower_case)
+		for (i = 0; i < count && strcasecmp(classic_traps[i].name, name) != 0; i++)
+			;
+	if (i == count)
+		return CFM_TRAP_NONE;
+	t = &classic_traps[i];
+	if (!t->toolbox)
+		return CFM_TRAP_OS;
+	for (k = 0; k < t->nargs && k < 8; k++) {
+		kinds[k] = kind_of(classic_args[t->first_arg + k].type);
+		records |= kinds[k] != '.';
+	}
+	records |= kind_of(t->ret) == 'w';
+	asks = only_computes(t->name);
+	for (i = 0; i < classic_glue_count && !asks; i++)
+		asks = classic_glue_table[i].idle_neutral && classic_glue_table[i].name != NULL && strcmp(classic_glue_table[i].name, t->name) == 0;
+	return !asks ? CFM_TRAP_TOOLBOX : records ? CFM_TRAP_ASKS_RECORD : CFM_TRAP_ASKS;
+}
+
 static const struct classic_trap *trap_of(const struct classic_glue *g)
 {
 	unsigned i;
@@ -179,7 +254,7 @@ static void build(void)
 				break;
 		if (j < count)
 			continue;
-		list[count].routine = (struct cfm_bridge_routine){ .library = LIBRARY, .name = g->name, .fn = NULL, .data = &list[count] };
+		list[count].routine = (struct cfm_bridge_routine){ .library = LIBRARY, .name = g->name, .fn = NULL };
 		list[count].trap = t;
 		list[count].glue = g;
 		count++;
@@ -220,7 +295,7 @@ const char *cfm_trap_export_call(const struct cfm_bridge_env *env, const struct 
 	const uint32_t args[CFM_BRIDGE_ARGS], uint32_t *result)
 {
 	static _Thread_local char message[200];
-	const struct entry *e = routine->data;
+	const struct entry *e = (const struct entry *)routine;
 	const struct classic_trap *t = e->trap;
 	/* a guest address is a host address in the PowerPC process; the stack is this function's own */
 	const struct classic_glue_env genv = { .base = NULL };

@@ -76,4 +76,20 @@ if languages != expectedSet { fail("supportedLanguages mismatch: \(languages)") 
 if !languages.contains(Locale.Language(identifier: "en-US")) { fail("en-US missing") }
 if languages.contains(Locale.Language(identifier: "en")) { fail("bare en should not be a member") }
 
+// A session can be made for the unavailable model; asking it to respond fails.
+let instructions = Instructions {
+    "Answer briefly."
+    "Use English."
+}
+let session = LanguageModelSession(model: .default, tools: [], instructions: instructions)
+session.prewarm(promptPrefix: nil)
+do {
+    _ = try await session.respond(to: "Hello", options: GenerationOptions(temperature: 0.5))
+    fail("respond should throw")
+} catch let error as LanguageModelSession.GenerationError {
+    guard case .assetsUnavailable = error else { fail("unexpected generation error \(error)") }
+} catch {
+    fail("unexpected error \(error)")
+}
+
 print("PASS")

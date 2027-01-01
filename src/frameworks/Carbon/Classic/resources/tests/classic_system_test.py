@@ -62,26 +62,6 @@ def read_fork(data):
 
 
 # --- 'PAT#' -------------------------------------------------------------------------------------------------------
-def pattern(fn):
-    """8 bytes, top row first, the leftmost pixel in the high bit; x is the column and y the row."""
-    return bytes(sum(0x80 >> x for x in range(8) if fn(x, y)) for y in range(8))
-
-
-def expected_patterns():
-    bayer4 = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]
-    out = [pattern(lambda x, y, k=k: bayer4[y % 4][x % 4] < k) for k in range(17)]
-    out += [pattern(lambda x, y, p=p, t=t: y % p < t) for p, t in ((2, 1), (4, 1), (4, 2), (8, 2))]
-    out += [pattern(lambda x, y, p=p, t=t: x % p < t) for p, t in ((2, 1), (4, 1), (4, 2), (8, 2))]
-    out += [pattern(lambda x, y, p=p, t=t: (x - y) % p < t) for p, t in ((4, 1), (4, 2), (8, 1), (8, 3))]
-    out += [pattern(lambda x, y, p=p, t=t: (x + y) % p < t) for p, t in ((4, 1), (4, 2), (8, 1), (8, 3))]
-    out.append(pattern(lambda x, y: x % 4 == 0 or y % 4 == 0))
-    out.append(pattern(lambda x, y: x % 8 == 0 or y % 8 == 0))
-    out.append(pattern(lambda x, y: x % 4 < 2 and y % 4 < 2))
-    out.append(pattern(lambda x, y: x % 2 == 0 and y % 4 == 0))
-    out.append(pattern(lambda x, y: y % 4 == 0 or x % 8 == (0 if (y // 4) % 2 == 0 else 4)))
-    return out
-
-
 def pat_checks(res):
     name, attrs, d = res[("PAT#", 0)]
     check("PAT# 0: name", name == "Darling standard patterns", name)
@@ -89,17 +69,21 @@ def pat_checks(res):
     check("PAT# 0: count", count == 38, count)
     check("PAT# 0: size is 2 + 8 * count (IM I p. I-476)", len(d) == 2 + 8 * count, len(d))
     pats = [d[2 + 8 * i:10 + 8 * i] for i in range(count)]
-    want = expected_patterns()
-    check("PAT# 0: 38 patterns in the formulas' order", len(want) == 38)
-    for i, (got, exp) in enumerate(zip(pats, want), 1):
-        check("PAT# 0: pattern %d from its formula" % i, got == exp, "%s != %s" % (got.hex(), exp.hex()))
-    check("PAT# 0: pattern 1 is white and 17 is black", pats[0] == bytes(8) and pats[16] == b"\xff" * 8)
-    check("PAT# 0: pattern 9 is the 50% checkerboard", pats[8] == bytes.fromhex("aa55aa55aa55aa55"), pats[8].hex())
-    check("PAT# 0: dither levels have 4 * level black pixels", [popcount(p) for p in pats[:17]] == [4 * k for k in range(17)])
+    if len(pats) != 38:
+        return
+    # The positions of the QuickDraw globals in the list of Inside Macintosh (Imaging With QuickDraw, Figure 3-28)
+    fixed = {1: "ffffffffffffffff", 3: "77dd77dd77dd77dd", 4: "aa55aa55aa55aa55", 20: "0000000000000000",
+             23: "8822882288228822"}
+    for i, want in fixed.items():
+        check("PAT# 0: pattern %d is the QuickDraw global" % i, pats[i - 1].hex() == want, pats[i - 1].hex())
     check("PAT# 0: no pattern is listed twice", len(set(pats)) == len(pats))
+    # Roles by position in the same figure: vertical lines have equal rows, horizontal lines uniform rows
+    for i in (6, 8):
+        check("PAT# 0: pattern %d is vertical lines" % i, len(set(pats[i - 1])) == 1, pats[i - 1].hex())
+    for i in (25, 27):
+        check("PAT# 0: pattern %d is horizontal lines" % i, set(pats[i - 1]) == {0x00, 0xFF}, pats[i - 1].hex())
 
 
-# --- 'CURS' -------------------------------------------------------------------------------------------------------
 def cursor(res, rid):
     name, attrs, d = res[("CURS", rid)]
     check("CURS %d: size is 16 data words, 16 mask words and a Point" % rid, len(d) == 68, len(d))
@@ -679,6 +663,20 @@ def dlog_checks(res):
         check("DLOG %d: rect, dBoxProc, visible, no close box, refCon 0, DITL ID %d, empty title" % (rid, rid), d == want, d.hex())
 
 
+def ditl_checks(res):
+    # 'DITL' format: IM Macintosh Toolbox Essentials, Dialog Manager, "Dialog Resources": the number of items minus 1, then per
+    # item 4 bytes, the rectangle, the type, the length of the data and the data padded to an even length. The item numbers and
+    # kinds are those of IM volume I, "The Standard File Package" (button 4, static text 8, edit text 16, user item 0; 128 disables).
+    for rid, kinds in ((-3999, [4, 4, 8, 0, 132, 4, 16, 0, 0]), (-4000, [4, 128, 4, 0, 132, 4, 0, 0])):
+        d = res[("DITL", rid)][2]
+        at, got = 2, []
+        for _ in range(struct.unpack(">h", d[:2])[0] + 1):
+            got.append(d[at + 12])
+            at += 14 + d[at + 13] + (d[at + 13] & 1)
+        check("DITL %d: the kinds of the items" % rid, got == kinds, got)
+        check("DITL %d: nothing after the last item" % rid, at == len(d), (at, len(d)))
+
+
 def font_checks(res):
     # 'FOND' (IM Text, "The Font Family ('FOND') Resource": a 52-byte family record, then the association table: the number of
     # entries minus 1 and entries of size, style, resource ID) and 'NFNT' (IM Text, "The Bitmapped Font ('NFNT') Resource": 13
@@ -701,7 +699,10 @@ def font_checks(res):
     check("NFNT 12: the tables follow the strike and end the resource", ow_at == loc_at + 2 * count and ow_at + 2 * count == len(d),
           (loc_at, ow_at, len(d)))
     ow = struct.unpack(">%dH" % count, d[ow_at:])
-    check("NFNT 12: from kCommandCharCode ($11)", first == 0x11, first)
+    check("NFNT 12: from $00", first == 0, first)
+    # null and return take no room, the tab is a space (IM volume I, Font Manager, "Characters in a Font")
+    check("NFNT 12: null, tab and return", [ow[c - first] & 0xFF for c in (0x00, 0x0D)] == [0, 0] and ow[0x09 - first] == ow[0x20 - first]
+          and ow[0x09 - first] != 0xFFFF, (ow[0], ow[9], ow[13], ow[32]))
     check("NFNT 12: the command, check and diamond marks and the letters have glyphs",
           all(ow[c - first] != 0xFFFF for c in (0x11, 0x12, 0x13, 0x41, 0x61, 0x80)))
     # $14 (kAppleLogoCharCode, the Apple menu's title) and $F0 (the Apple logo's place in Mac OS Roman) draw Darling's own logo, not
@@ -754,12 +755,34 @@ def snd_checks(res):
           max(abs(b - 128) for b in data[-length // 4:]) < max(abs(b - 128) for b in data[:length // 4]))
 
 
+def cdef_checks(res):
+    # 'CDEF' 0: the stub of Controls.r (CDEF-1 in PROVENANCE.md): move.w #$7FFE,-(sp); _Pack0; move.l (sp)+,a0; lea 12(sp),sp; jmp (a0)
+    n, _, d = res[("CDEF", 0)]
+    check("CDEF 0: name", n == "standard button definition", n)
+    check("CDEF 0: the stub", d == bytes.fromhex("3F3C7FFEA9E7205F4FEF000C4ED0"), d.hex())
+
+
 def ldef_checks(res):
     # 'LDEF' 0: the stub of Lists.r (LDEF-1 in PROVENANCE.md): move.w #$7FFF,-(sp); _Pack0; move.l (sp)+,a0; lea 20(sp),sp; jmp (a0). The 20 bytes
     # are the parameters of a list definition procedure (IM Macintosh Toolbox Essentials, List Manager): 2 + 2 + 4 + 4 + 2 + 2 + 4.
     n, _, d = res[("LDEF", 0)]
     check("LDEF 0: name", n == "standard list definition", n)
     check("LDEF 0: the stub", d == bytes.fromhex("3F3C7FFFA9E7205F4FEF00144ED0"), d.hex())
+
+
+def pack_checks(res):
+    # 'PACK' (Packages.r, PACK-1): the packages of the System that Inside Macintosh names, each a single RTS
+    for i in (0, 2, 3, 4, 5, 6, 7):
+        _, _, d = res[("PACK", i)]
+        check("PACK %d: the stub" % i, d == bytes.fromhex("4E75"), d.hex())
+
+
+def mdef_checks(res):
+    # 'MDEF' 0: the stub of Windows.r (MDEF-1 in PROVENANCE.md): move.w #$7FFD,-(sp); _Pack0; move.l (sp)+,a0; lea 18(sp),sp; jmp (a0). The 18
+    # bytes are the parameters of a menu definition procedure.
+    n, _, d = res[("MDEF", 0)]
+    check("MDEF 0: name", n == "standard menu definition", n)
+    check("MDEF 0: the stub", d == bytes.fromhex("3F3C7FFDA9E7205F4FEF00124ED0"), d.hex())
 
 
 def wdef_checks(res):
@@ -781,7 +804,11 @@ EXPECTED = {
     "itl2": ([0], itl2_checks),
     "itl4": ([0], itl4_checks),
     "DLOG": ([-4000, -3999], dlog_checks),
+    "DITL": ([-4000, -3999], ditl_checks),
+    "CDEF": ([0], cdef_checks),
     "LDEF": ([0], ldef_checks),
+    "MDEF": ([0], mdef_checks),
+    "PACK": ([0, 2, 3, 4, 5, 6, 7], pack_checks),
     "WDEF": ([0, 1], wdef_checks),
     "FOND": ([0], font_checks),
     "NFNT": ([12], lambda res: None),

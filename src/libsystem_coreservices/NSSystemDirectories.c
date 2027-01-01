@@ -284,10 +284,18 @@ static struct {
 	2,
 	(const void * const * const)prefixAllLibrariesDirectory,
 	(const void * const)baseAllLibrariesDirectory
+    },
+    { // HomeDirectory
+	1,
+	(const void * const * const)prefixUserOnly,
+	(const void * const)""
     }
 };
 
-#define Index(dir)	(((dir) >= NSApplicationDirectory && (dir) <= NSPreferencePanesDirectory) ? ((dir) - 1) : (((dir) >= NSAllApplicationsDirectory && (dir) <= NSAllLibrariesDirectory) ? ((dir) - NSAllApplicationsDirectory + NSPreferencePanesDirectory) : -1))
+// Not in the public headers: the user's home directory itself.
+#define HomeDirectory	103
+
+#define Index(dir)	(((dir) >= NSApplicationDirectory && (dir) <= NSPreferencePanesDirectory) ? ((dir) - 1) : (((dir) >= NSAllApplicationsDirectory && (dir) <= NSAllLibrariesDirectory) ? ((dir) - NSAllApplicationsDirectory + NSPreferencePanesDirectory) : (dir) == HomeDirectory ? (NSAllLibrariesDirectory - NSAllApplicationsDirectory + NSPreferencePanesDirectory + 1) : -1))
 
 #define invalidDomains	0x00	// some domains may be invalid on non-Mach systems
 #define ByteMask	0xff

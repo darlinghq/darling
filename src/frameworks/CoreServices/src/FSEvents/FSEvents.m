@@ -148,6 +148,13 @@ void FSEventStreamSetDispatchQueue(FSEventStreamRef streamRef, dispatch_queue_t 
 	[((FSEventsImpl*) streamRef) setDispatchQueue: q];
 }
 
+Boolean FSEventStreamSetExclusionPaths(FSEventStreamRef streamRef, CFArrayRef pathsToExclude)
+{
+	if (!streamRef)
+		return FALSE;
+	return [((FSEventsImpl*) streamRef) setExclusionPaths: (NSArray*)pathsToExclude];
+}
+
 Boolean FSEventStreamStart(FSEventStreamRef streamRef)
 {
 	[((FSEventsImpl*) streamRef) start];

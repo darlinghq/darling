@@ -1,5 +1,6 @@
 # libwayland-client, through libwayland-client.dylib (src/native)
 library wayland_client
+darwin-arm64
 soname libwayland-client.so.0
 include <wayland-client-core.h>
 # wl_proxy_marshal_array_flags, wl_proxy_add_dispatcher and wl_proxy_destroy have thunks (emu_hostlib32_wayland.c):

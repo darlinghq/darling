@@ -24,8 +24,17 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <CoreAudio/CoreAudioTypes.h>
 #include <CoreAudio/AudioHardware.h>
 #include "AudioHardwareImplPA.h"
-#include <condition_variable>
+#include "PASupport.h"
+#include <atomic>
 #include <functional>
+#include <memory>
+
+// The server's answer to the creation of a stream, waited for by AudioDeviceStart().
+struct PAStreamStartState
+{
+	PASemaphore answered;
+	std::atomic<bool> ready{false};
+};
 
 class AudioHardwareStreamPA : public AudioHardwareStream
 {
@@ -34,9 +43,18 @@ public:
 	~AudioHardwareStreamPA();
 
 	void stop(/*void(^cbDone)()*/) override;
+	// Whether the connection request could be made
+	bool isValid() const { return m_stream && m_connected; }
+	// A number no other stream of the process has
+	uint32_t serial() const { return m_serial; }
+	// For a caller that waits for the answer; without one, a refused stream counts as lost.
+	std::shared_ptr<PAStreamStartState> startState() { m_waited = true; return m_startState; }
 protected:
 	void initialize();
 	virtual void start();
+	// Requests the buffering again, after the server moved the stream to another device.
+	pa_buffer_attr m_bufferAttr = {};
+	bool m_connected = false;
 	void transformSignedUnsigned(AudioBufferList* abl) const;
 protected:
 	AudioDeviceIOProc m_callback;
@@ -46,6 +64,13 @@ protected:
 	bool m_convertSignedUnsigned = false;
 
 	bool m_running = false;
+private:
+	static void stateCB(pa_stream* stream, void* self);
+	static void movedCB(pa_stream* stream, void* self);
+	static void underflowCB(pa_stream* stream, void* self);
+	std::shared_ptr<PAStreamStartState> m_startState = std::make_shared<PAStreamStartState>();
+	const uint32_t m_serial;
+	bool m_waited = false;
 };
 
 #endif /* AUDIOHARDWARESTREAMPA_H */

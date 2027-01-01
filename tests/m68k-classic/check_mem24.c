@@ -10,6 +10,8 @@
 #define ZONE_AT 0xA0000u
 #define ZONE_RESERVE 0x20000u
 #define MASK24 0x00FFFFFFu
+#define REGION_AT 0xC0000u
+#define REGION_LENGTH 0x8000u
 
 static const struct classic_glue_env env24 = { arena, LOWMEM_AT, MASK24 };
 static struct classic_mirror mir;
@@ -120,6 +122,23 @@ static void pascal_h(uint16_t word, uint32_t h)
 	push32(&t, h);
 	thread_call(&t);
 	run24(&t, word);
+}
+
+/* the source of the record heap's regions: the ones after REGION_AT, as many as *ctx says */
+static int region_calls, region_left;
+
+static int next_region(void *ctx, uint32_t length, uint32_t *address, uint32_t *got)
+{
+	int *left = ctx;
+
+	(void)length;
+	region_calls++;
+	if (*left == 0)
+		return 0;
+	(*left)--;
+	*address = REGION_AT + REGION_LENGTH;
+	*got = REGION_LENGTH;
+	return 1;
 }
 
 int main(void)
@@ -320,15 +339,15 @@ int main(void)
 		z = h ? (uint32_t)((uint8_t *)h - arena) : 0;
 		CHECK("a record handle is a zone handle with a zeroed block", h != NULL && rh.owns_handle(rh.ctx, h)
 			&& classic_zone_deref(mem.zone, z) != 0 && gm(classic_zone_deref(mem.zone, z))[0] == 0 && gm(classic_zone_deref(mem.zone, z))[39] == 0);
-		CHECK("it is locked, so that the zone does not move its block", (classic_zone_get_state(mem.zone, z) & 0x80) != 0);
+		CHECK("it is not locked: HGetState says what it says on a Mac", classic_zone_get_state(mem.zone, z) == 0);
 		memset(gm(classic_zone_deref(mem.zone, z)), 0x77, 40);
 		CHECK("growing it succeeds", rh.set_handle_size(rh.ctx, h, 200) == 0 && classic_zone_deref(mem.zone, z) != 0);
 		CHECK("it keeps its bytes and the new ones are zero", gm(classic_zone_deref(mem.zone, z))[39] == 0x77
 			&& gm(classic_zone_deref(mem.zone, z))[40] == 0 && gm(classic_zone_deref(mem.zone, z))[199] == 0);
 		CHECK("the heap reports the size of a record handle", rh.handle_size(rh.ctx, h) == 200);
 		CHECK("a size no zone can hold fails", rh.set_handle_size(rh.ctx, h, 0x7FFFFFF0) != 0);
-		CHECK("a failed resize leaves the size and the lock", rh.handle_size(rh.ctx, h) == 200 && (classic_zone_get_state(mem.zone, z) & 0x80) != 0);
-		/* a block with another right behind it cannot grow in place: Carbon's resize moves it, and it stays locked afterwards */
+		CHECK("a failed resize leaves the size and the state", rh.handle_size(rh.ctx, h) == 200 && classic_zone_get_state(mem.zone, z) == 0);
+		/* a block with another right behind it cannot grow in place: Carbon's resize moves it, and it stays unlocked afterwards */
 		{
 			void **grown = rh.new_handle(rh.ctx, 40);
 			uint8_t *behind = rh.new_ptr(rh.ctx, 64);
@@ -338,15 +357,71 @@ int main(void)
 			memset(gm(classic_zone_deref(mem.zone, gz)), 0x66, 40);
 			memset(behind, 0x44, 64);
 			CHECK("it grows by moving", rh.set_handle_size(rh.ctx, grown, 4000) == 0 && rh.handle_size(rh.ctx, grown) == 4000);
-			CHECK("the moved handle keeps its bytes, is zero beyond them and is locked again",
+			CHECK("the moved handle keeps its bytes, is zero beyond them and is unlocked",
 				gm(classic_zone_deref(mem.zone, gz))[39] == 0x66 && gm(classic_zone_deref(mem.zone, gz))[40] == 0
-				&& gm(classic_zone_deref(mem.zone, gz))[3999] == 0 && (classic_zone_get_state(mem.zone, gz) & 0x80) != 0);
+				&& gm(classic_zone_deref(mem.zone, gz))[3999] == 0 && classic_zone_get_state(mem.zone, gz) == 0);
 			CHECK("the block behind it is untouched", behind[0] == 0x44 && behind[63] == 0x44);
 			rh.dispose_ptr(rh.ctx, behind);
 			rh.dispose_handle(rh.ctx, grown);
 		}
+		/* a program resizes such a handle itself (a TERec, its text): SetHandleSize moves it, and compaction leaves it alone */
+		{
+			void **text = rh.new_handle(rh.ctx, 40);
+			uint8_t *behind = rh.new_ptr(rh.ctx, 64);
+			uint32_t tz = text ? (uint32_t)((uint8_t *)text - arena) : 0, before;
+
+			CHECK("a second handle with a block behind it", text != NULL && behind != NULL);
+			memset(gm(classic_zone_deref(mem.zone, tz)), 0x55, 40);
+			before = classic_zone_deref(mem.zone, tz);
+			(void)classic_zone_compact(mem.zone, 0x7FFFFFF0);
+			CHECK("compaction does not move it", classic_zone_deref(mem.zone, tz) == before);
+			classic_zone_set_handle_size(mem.zone, tz, 4000);
+			CHECK("the program's SetHandleSize grows it", mem.zone->err == 0 && classic_zone_handle_size(mem.zone, tz) == 4000
+				&& gm(classic_zone_deref(mem.zone, tz))[39] == 0x55);
+			rh.dispose_ptr(rh.ctx, behind);
+			rh.dispose_handle(rh.ctx, text);
+		}
 		rh.dispose_handle(rh.ctx, h);
 		CHECK("a disposed handle is gone", classic_zone_get_state(mem.zone, z) == -1);
+	}
+
+	/* The regions of the record heap: records are the system's memory, so they do not use up the partition when a region is full */
+	{
+		struct classic_record_heap rh;
+		uint8_t *p[4];
+		long free_before;
+		int i, calls;
+
+		fixture24();
+		CHECK("the record heap for the regions", classic_mem_record_heap(&mem, &rh) == 1);
+		CHECK("a region is taken", classic_mem_record_region(&mem, REGION_AT, REGION_LENGTH) == 1);
+		region_calls = 0;
+		region_left = 1;
+		classic_mem_record_source(&mem, next_region, &region_left);
+		free_before = classic_zone_free_mem(mem.zone);
+		for (i = 0; i < 2; i++)
+			p[i] = rh.new_ptr(rh.ctx, REGION_LENGTH - 0x1000);
+		CHECK("the second record that does not fit asks for one more region", region_calls == 1 && p[0] && p[1]
+			&& (uint32_t)(p[1] - arena) >= REGION_AT + REGION_LENGTH);
+		CHECK("neither is in the partition", !IN_ZONE((uint32_t)(p[0] - arena)) && !IN_ZONE((uint32_t)(p[1] - arena))
+			&& classic_zone_free_mem(mem.zone) == free_before);
+		CHECK("both are the heap's, 8-byte aligned and zeroed", rh.owns_ptr(rh.ctx, p[0]) && rh.owns_ptr(rh.ctx, p[1])
+			&& ((p[0] - arena) & 7) == 0 && ((p[1] - arena) & 7) == 0 && p[1][0] == 0 && p[1][REGION_LENGTH - 0x1001] == 0);
+		calls = region_calls;
+		p[2] = rh.new_ptr(rh.ctx, 200);
+		CHECK("a small one goes where there is room", p[2] && region_calls == calls && !IN_ZONE((uint32_t)(p[2] - arena)));
+		rh.dispose_ptr(rh.ctx, p[0]);
+		p[3] = rh.new_ptr(rh.ctx, REGION_LENGTH - 0x1000);
+		CHECK("the room of a disposed record is used again", p[3] == p[0] && region_calls == calls);
+		p[0] = rh.new_ptr(rh.ctx, 0x2000);
+		CHECK("with no more regions the partition takes it", region_calls == calls + 1 && p[0] && IN_ZONE((uint32_t)(p[0] - arena))
+			&& classic_zone_free_mem(mem.zone) < free_before);
+		rh.dispose_ptr(rh.ctx, p[0]);
+		CHECK("and gets its room back", classic_zone_free_mem(mem.zone) == free_before);
+		CHECK("a size over 2 GiB fails", rh.new_ptr(rh.ctx, 0x7FFFFFFF) == NULL);
+		rh.dispose_ptr(rh.ctx, p[1]);
+		rh.dispose_ptr(rh.ctx, p[2]);
+		rh.dispose_ptr(rh.ctx, p[3]);
 	}
 
 	printf("%d checks, %d failures\n", checks, failures);

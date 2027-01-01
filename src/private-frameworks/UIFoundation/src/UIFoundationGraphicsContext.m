@@ -76,8 +76,17 @@ id _UIFoundationImageWithData(NSData *data)
     return [provider imageWithData: data];
 }
 
+static Class textAttachmentCellClass;
+
+void _UIFoundationSetTextAttachmentCellClass(Class cellClass)
+{
+    textAttachmentCellClass = cellClass;
+}
+
 id _UIFoundationNewTextAttachmentCell(void)
 {
+    if (textAttachmentCellClass != Nil)
+        return [[textAttachmentCellClass alloc] init];
     id<_UIFoundationGraphicsContextProvider> provider = _UIFoundationGraphicsContextProvider();
     if (![provider respondsToSelector: @selector(newTextAttachmentCell)])
         return nil;

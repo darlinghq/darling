@@ -25,7 +25,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 // Record classes of the LaunchServices database. They are not in the macOS SDK (Apple callers may send selectors these
 // lack); here a record is read from the bundle on disk: it is made for a bundle that exists, and its values are those of
-// the bundle's Info.plist.
+// the bundle's Info.plist. Include this header for them: the LaunchServices umbrella leaves it out, because it imports
+// Foundation, whose headers import CoreServices.
 
 @interface LSRecord : NSObject <NSSecureCoding, NSCopying>
 {
@@ -40,13 +41,31 @@ NS_ASSUME_NONNULL_BEGIN
 - (instancetype)init NS_UNAVAILABLE;
 @end
 
+// Values of a property list that are checked for their class
+@interface LSPropertyList : NSObject
+{
+@private
+	NSDictionary *_dictionary;
+}
+// nil when the value has another class; Nil accepts any
+- (nullable id)objectForKey:(NSString *)key ofClass:(nullable Class)valueClass;
+@end
+
 @interface LSBundleRecord : LSRecord
+{
+@private
+	LSPropertyList *_entitlements;
+}
+// A new LSApplicationRecord of the main bundle for each call, and nil when that isn't an application
++ (nullable LSBundleRecord *)bundleRecordForCurrentProcess;
 @property (nonatomic, readonly, nullable, copy) NSString *bundleIdentifier;
 @property (nonatomic, readonly, nullable, copy) NSString *bundleVersion;
 @property (nonatomic, readonly, nullable, copy) NSURL *executableURL;
 @property (nonatomic, readonly, nullable, copy) NSString *minimumSystemVersion;
 // The file name of the bundle without its extension (as -[LSBundleProxy localizedName])
 @property (nonatomic, readonly, copy) NSString *localizedName;
+// The entitlements the executable is signed with; an empty list when it has none
+@property (nonatomic, readonly) LSPropertyList *entitlements;
 @end
 
 @interface LSApplicationRecord : LSBundleRecord

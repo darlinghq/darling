@@ -40,6 +40,9 @@ typedef Ptr AEDataStorageType;
 
 typedef AEDataStorageType* AEDataStorage;
 
+#if !__LP64__
+#pragma pack(push, 2)
+#endif
 struct AEDesc {
 	DescType            descriptorType;
 	AEDataStorage       dataHandle;
@@ -48,13 +51,14 @@ struct AEDesc {
 typedef struct AEDesc                   AEDesc;
 typedef AEDesc *                        AEDescPtr;
 
-typedef AEDesc AEAddressDesc;
-
 struct AEKeyDesc {
 	AEKeyword           descKey;
 	AEDesc              descContent;
 };
 typedef struct AEKeyDesc                AEKeyDesc;
+#if !__LP64__
+#pragma pack(pop)
+#endif
 
 typedef AEDesc                          AEDescList;
 typedef AEDescList                      AERecord;
@@ -91,6 +95,7 @@ enum : DescType {
 	typeBookmarkData = 'bmrk',
 	typeApplicationBundleID = 'bund',
 	typeKernelProcessID = 'kpid',
+	typeAuditToken = 'tokn',
 	typeProcessSerialNumber = 'psn ',
 	typeAEList = 'list',
 	typeAERecord = 'reco',
@@ -113,6 +118,8 @@ enum : AEKeyword {
 	keyEventSourceAttr = 'esrc',
 	keyMissedKeywordAttr = 'miss',
 	keyOriginalAddressAttr = 'from',
+	keySenderPIDAttr = 'spid',
+	keySenderAuditTokenAttr = 'tokn',
 	keyDirectObject = '----',
 	keyErrorNumber = 'errn',
 	keyErrorString = 'errs',
@@ -134,6 +141,70 @@ typedef OSErr (*AEEventHandlerProcPtr)(
 	SRefCon handlerRefcon
 );
 typedef AEEventHandlerProcPtr           AEEventHandlerUPP;
+
+typedef void (*AEDisposeExternalProcPtr)(const void *dataPtr, Size dataLength, long refcon);
+typedef AEDisposeExternalProcPtr AEDisposeExternalUPP;
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+OSStatus AECreateDescFromExternalPtr(OSType descriptorType, const void *dataPtr, Size dataLength,
+	AEDisposeExternalUPP disposeCallback, long disposeRefcon, AEDesc *theDesc)
+	__OSX_AVAILABLE_STARTING(__MAC_10_2, __IPHONE_NA);
+OSStatus AEGetDescDataRange(const AEDesc *dataDesc, void *buffer, Size offset, Size length)
+	__OSX_AVAILABLE_STARTING(__MAC_10_2, __IPHONE_NA);
+AEDisposeExternalUPP NewAEDisposeExternalUPP(AEDisposeExternalProcPtr userRoutine)
+	__OSX_AVAILABLE_STARTING(__MAC_10_2, __IPHONE_NA);
+void DisposeAEDisposeExternalUPP(AEDisposeExternalUPP userUPP)
+	__OSX_AVAILABLE_STARTING(__MAC_10_2, __IPHONE_NA);
+void InvokeAEDisposeExternalUPP(const void *dataPtr, Size dataLength, long refcon, AEDisposeExternalUPP userUPP)
+	__OSX_AVAILABLE_STARTING(__MAC_10_2, __IPHONE_NA);
+
+#ifdef __cplusplus
+}
+#endif
+
+// Coercion handlers: one that takes the data as a descriptor, one that takes it as a pointer and a size.
+typedef OSErr (*AECoerceDescProcPtr)(const AEDesc* fromDesc, DescType toType, SRefCon handlerRefcon, AEDesc* toDesc);
+typedef OSErr (*AECoercePtrProcPtr)(DescType typeCode, const void* dataPtr, Size dataSize, DescType toType,
+	SRefCon handlerRefcon, AEDesc* result);
+typedef AECoerceDescProcPtr             AECoerceDescUPP;
+typedef AECoercePtrProcPtr              AECoercePtrUPP;
+typedef AECoerceDescUPP                 AECoercionHandlerUPP;
+
+// Arrays (AEPutArray, AEGetArray)
+enum {
+	kAEDataArray = 0,
+	kAEPackedArray = 1,
+	kAEHandleArray = 2,
+	kAEDescArray = 3,
+	kAEKeyDescArray = 4,
+};
+
+#if !__LP64__
+#pragma pack(push, 2)
+#endif
+union AEArrayData {
+	short AEDataArray[1];
+	char AEPackedArray[1];
+	Handle AEHandleArray[1];
+	AEDesc AEDescArray[1];
+	AEKeyDesc AEKeyDescArray[1];
+};
+typedef union AEArrayData               AEArrayData;
+#if !__LP64__
+#pragma pack(pop)
+#endif
+typedef AEArrayData *                   AEArrayDataPointer;
+
+// User interaction (AEInteraction.h)
+typedef SInt8 AEInteractAllowed;
+enum {
+	kAEInteractWithSelf = 0,
+	kAEInteractWithLocal = 1,
+	kAEInteractWithAll = 2,
+};
 
 // Object specifiers (AEObjects.h)
 enum : DescType {

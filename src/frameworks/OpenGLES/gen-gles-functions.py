@@ -12,7 +12,9 @@ leave every argument register alone, so one shape fits every signature.
 On arm64 the exception is a function some of whose arguments are on the stack in
 different places for Apple's arm64 ABI and the host's (AAPCS64): Apple's packs
 stack arguments by their size, AAPCS64 gives each 8 bytes. Those get a C
-wrapper that passes the stack arguments as 8-byte values.
+wrapper that passes the stack arguments as 8-byte values, unless the host is
+reached through mldr's bridge (arm64 code on an x86_64 host), which takes
+Apple's layout.
 """
 import re
 import sys
@@ -107,12 +109,18 @@ def main():
         decl = ", ".join(f"{t} {n}" for t, n, _, _ in args)
         host = ", ".join(("double" if k == "fp" else "uint64_t") if n in on_stack else t
                          for t, n, k, _ in args)
+        types = ", ".join(t for t, _, _, _ in args)
+        names = ", ".join(n for _, n, _, _ in args)
         call = ", ".join(f"gles_stack_{'fp' if k == 'fp' else 'gp'}(&{n}, sizeof({n}))" if n in on_stack else n
                          for t, n, k, _ in args)
         ret_kw = "" if ret == "void" else "return "
         print(f"{ret} {name}({decl})")
         print("{")
-        print(f"\t{ret_kw}(({ret} (*)({host}))gles_resolve(&gles_slot_{name}))({call});")
+        print(f"\tvoid *function = gles_resolve(&gles_slot_{name});")
+        print("\tif (elfcalls_bridged())")
+        print(f"\t\t{ret_kw}(({ret} (*)({types}))function)({names});")
+        print("\telse")
+        print(f"\t\t{ret_kw}(({ret} (*)({host}))function)({call});")
         print("}")
         print("#else")
         print(f"GLES_TRAMPOLINE({name})")

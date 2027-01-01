@@ -22,6 +22,8 @@
 
 @implementation ODModuleEntry
 
+@synthesize mappings, supportedOptions, name, xpcServiceName, uuidString;
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);

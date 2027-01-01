@@ -20,7 +20,7 @@ target_include_directories(darling-coredump PRIVATE
 	../startup/mldr/include
 )
 
-install(TARGETS darling-coredump DESTINATION bin)
+install(TARGETS darling-coredump DESTINATION ${CMAKE_INSTALL_BINDIR})
 
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(DBUS1 REQUIRED dbus-1)

@@ -28,6 +28,9 @@
 
 extern struct elf_calls* _elfcalls;
 
+// Darling's package tooling (elfdep) reads this section to list the library in the package's dependencies.
+__attribute__((used, section("__TEXT,__elfoptional"))) static const char hostLibrarySoname[] = "libgbm.so.1";
+
 // The host libgbm and libEGL are the layer that macOS's IOSurface driver
 // corresponds to: GL and other GPU APIs sit on top of IOSurface, and
 // IOSurface reaches the GPU through them, never through Darling's own GPU
@@ -216,7 +219,7 @@ static bool loadLibraries(void)
 	if (!_elfcalls || !_elfcalls->dlopen || !_elfcalls->dlsym)
 		return false;
 	void* libc = _elfcalls->dlopen("libc.so.6");
-	void* libgbm = _elfcalls->dlopen("libgbm.so.1");
+	void* libgbm = _elfcalls->dlopen(hostLibrarySoname);
 	void* libEGL = _elfcalls->dlopen("libEGL.so.1");
 	if (!libc || !libgbm || !libEGL)
 		return false;

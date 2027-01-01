@@ -17,6 +17,6 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// The DeviceCheck API is in DCAppAttestService.m: App Attest is reported as
+// DCDevice.m and DCAppAttestService.m report device tokens and App Attest as
 // unsupported. Nothing else of DeviceCheck is implemented; a bind to a symbol
 // that is missing still fails at load time.

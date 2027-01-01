@@ -1,0 +1,19 @@
+RunningBoardServices grants and assertion observers (RBSGrant, RBSHereditaryGrant, RBSAssertionObserving)
+
+Interface source: WebKit, Source/WebKit/Platform/spi/Cocoa/RunningBoardServicesSPI.h
+Revision: WebKit c489f044eb97d511db155205be295bb3c98a790e (2026-12-06)
+URL: https://github.com/WebKit/WebKit/blob/c489f044eb97d511db155205be295bb3c98a790e/Source/WebKit/Platform/spi/Cocoa/RunningBoardServicesSPI.h
+Licence: BSD 2-clause, Copyright (C) 2020 Apple Inc.
+Usage: class, selector, property, protocol and nullability declarations only (the non-internal-SDK
+branch of the header). No code is copied; the header is not vendored.
+
+Classes the header declares that master already had (RBSAttribute, RBSDomainAttribute, RBSTarget,
+RBSAssertion) were compared member by member. Only the missing items were added: RBSAssertion
+addObserver:/removeObserver:, the RBSAssertionObserving protocol, and the nullable handler annotation
+on acquireWithInvalidationHandler:. RBSAttribute, RBSDomainAttribute and RBSTarget needed nothing.
+The remaining classes in the header belong to the process-model branch and are not touched here.
+
+Behaviour: public APIs only. Everything the header leaves open is listed as probe data (P23 to P28)
+in the pull request.
+
+Merge note: when the process-model branch lands, fold this file into its PROVENANCE entry.

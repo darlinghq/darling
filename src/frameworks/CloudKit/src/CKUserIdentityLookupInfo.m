@@ -29,7 +29,7 @@
 - (instancetype)initWithEmailAddress:(NSString *)emailAddress
 {
     if (emailAddress == nil)
-        CKRaiseInvalid(@"CKException", @"emailAddress can not be nil");
+        CKRaiseInvalid(@"CKException", @"Looking up a user by mail needs an address");
     if ((self = [super init]))
         _emailAddress = [emailAddress copy];
     return self;
@@ -38,7 +38,7 @@
 - (instancetype)initWithPhoneNumber:(NSString *)phoneNumber
 {
     if (phoneNumber == nil)
-        CKRaiseInvalid(@"CKException", @"phoneNumber can not be nil");
+        CKRaiseInvalid(@"CKException", @"Looking up a user by telephone needs a number");
     if ((self = [super init]))
         _phoneNumber = [phoneNumber copy];
     return self;
@@ -47,7 +47,7 @@
 - (instancetype)initWithUserRecordID:(CKRecordID *)userRecordID
 {
     if (userRecordID == nil)
-        CKRaiseInvalid(@"CKException", @"userRecordID can not be nil");
+        CKRaiseInvalid(@"CKException", @"Looking up a user by record needs a record ID");
     if ((self = [super init]))
         _userRecordID = [userRecordID copy];
     return self;

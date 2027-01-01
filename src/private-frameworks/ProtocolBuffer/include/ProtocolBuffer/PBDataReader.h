@@ -38,6 +38,11 @@ typedef struct {
 - (instancetype)initWithData:(NSData*)data;
 
 @property (readonly) NSData *data;
+@property (nonatomic) size_t position;
+@property (nonatomic, readonly) size_t length;
+
+- (BOOL)hasError;
+- (void)_setError;
 
 @end
 

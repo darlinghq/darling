@@ -8,7 +8,7 @@
 
 static int failures;
 
-static void check(CFStringRef value, CFStringRef expected, const char *name)
+static void expect_string(CFStringRef value, CFStringRef expected, const char *name)
 {
 	if (!value || !CFEqual(value, expected)) {
 		printf("FAIL: %s\n", name);
@@ -18,9 +18,11 @@ static void check(CFStringRef value, CFStringRef expected, const char *name)
 
 int main(void)
 {
-	check(kCMFormatDescriptionExtension_VerbatimSampleDescription, CFSTR("VerbatimSampleDescription"), "VerbatimSampleDescription");
-	check(kCMFormatDescriptionExtension_FormatName, CFSTR("FormatName"), "FormatName");
-	check(kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms, CFSTR("SampleDescriptionExtensionAtoms"), "SampleDescriptionExtensionAtoms");
+	expect_string(kCMFormatDescriptionExtension_VerbatimSampleDescription, CFSTR("VerbatimSampleDescription"), "VerbatimSampleDescription");
+	expect_string(kCMFormatDescriptionExtension_FormatName, CFSTR("FormatName"), "FormatName");
+	expect_string(kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms, CFSTR("SampleDescriptionExtensionAtoms"), "SampleDescriptionExtensionAtoms");
+	expect_string(kCMFormatDescriptionExtension_ContainsAlphaChannel, CFSTR("ContainsAlphaChannel"), "kCMFormatDescriptionExtension_ContainsAlphaChannel");
+	expect_string(kCMFormatDescriptionExtension_VerbatimISOSampleEntry, CFSTR("VerbatimISOSampleEntry"), "kCMFormatDescriptionExtension_VerbatimISOSampleEntry");
 	printf(failures ? "FAILED\n" : "OK\n");
 	return failures ? 1 : 0;
 }

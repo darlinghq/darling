@@ -19,3 +19,6 @@ InstallSymlink(
 	Versions/A/libBLAS.dylib
 	${CMAKE_INSTALL_PREFIX}/libexec/darling/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/libBLAS.dylib
 )
+
+accelerate_ppc_dylib(BLAS
+	SOURCES src/BLAS.c src/cblas_ops.c)

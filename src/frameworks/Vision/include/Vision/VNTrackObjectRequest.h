@@ -17,8 +17,8 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <Vision/VNTrackingRequest.h>
 
-@interface VNTrackObjectRequest : NSObject
+@interface VNTrackObjectRequest : VNTrackingRequest
 
 @end

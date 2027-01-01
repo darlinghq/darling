@@ -132,8 +132,23 @@ struct classic_qd_host {
 	   port are the screen (Inside Macintosh: Imaging With QuickDraw, "OpenPort" and "OpenCPort") */
 	int (*screen_view)(void *ctx, struct classic_qd_screen *out);
 	int (*use_screen)(void *ctx, void *port);
+	/* optional: the program knows the port by the address of its record from now on (NULL: no longer), so that what QuickDraw and the
+	   Toolbox say about the port (the current port, a TextEdit record's inPort) is that address */
+	void (*set_program_address)(void *ctx, void *port, void *address);
 	/* optional: the port draws into the pixel map behind the handle pm from now on, taking the map's fields as they are now (SetPortPix) */
 	void (*set_port_pixmap)(void *ctx, void *port, void *pm);
+	/* optional: the program has addresses of the bits of mask only, and owns says whether such an address is in its own memory
+	   (QuickDraw then ignores flag bytes in the base address of a pixel map) */
+	void (*set_address_mask)(void *ctx, uint32_t mask, unsigned char (*owns)(const void *));
+	/* optional: the pixel map of the current graphics device when that is not the main screen (a device the program made), else NULL: a new
+	   color port's pixel map is a copy of the current device's (Inside Macintosh: Imaging With QuickDraw, "InitCPort") */
+	const uint8_t *(*device_pixmap)(void *ctx);
+	/* optional: the record's fgColor and bkColor as QuickDraw keeps them: pixel values in a color port, color numbers in a basic one */
+	int32_t (*get_fg_color_index)(void *ctx, void *port);
+	int32_t (*get_bk_color_index)(void *ctx, void *port);
+	/* optional: the port's visible and clip regions become a copy of the region of the handle */
+	void (*set_vis_region)(void *ctx, void *port, void *region_handle);
+	void (*set_clip_region)(void *ctx, void *port, void *region_handle);
 };
 
 struct classic_qd_state {
@@ -142,7 +157,8 @@ struct classic_qd_state {
 	int16_t pn_mode, pn_vis, tx_font, tx_mode, tx_size, pn_loc_h_frac, ch_extra;
 	uint8_t tx_face;
 	struct classic_qd_rgb fg_rgb, bk_rgb;
-	int32_t fg_index, bk_index;
+	int32_t fg_index, bk_index;    /* what the 68k's record was last seen or made to hold */
+	int32_t fg_qd, bk_qd;          /* what QuickDraw's record last held */
 	uint32_t graf_procs;
 };
 
@@ -150,6 +166,10 @@ struct classic_grafport_entry {
 	uint32_t shadow_guest;
 	uint8_t *shadow_host, *aux;
 	void *carbon_port;
+	/* The shadow's visRgn and clipRgn: region handles of the application's heap, as OpenPort makes them (Inside Macintosh: Imaging With
+	   QuickDraw, "OpenPort"), so that the program can give them to the region routines and they can be resized */
+	void *vis_rgn, *clip_rgn;
+	uint32_t vis_taken, clip_taken;  /* classic_grafport_region_sum of what the program left in them */
 	uint8_t is_color, owns_shadow, owns_carbon;
 	void *pixels_cookie;  /* set_port_pixels */
 	struct classic_qd_state base;
@@ -173,6 +193,8 @@ static inline int classic_grafport_is_color_bits(const uint8_t *shadow)
 	return (classic_get16(shadow + CLASSIC_CGP_PORTVERSION) & CLASSIC_CGRAFPORT_MASK) == CLASSIC_CGRAFPORT_MASK;
 }
 
+/* A number that changes when the data of the region of a handle do */
+uint32_t classic_grafport_region_sum(const struct classic_grafport *gp, void *handle);
 enum classic_status classic_grafport_init(struct classic_grafport *gp, const struct classic_qd_host *qd,
 	const struct classic_carbon *carbon, const struct classic_glue_env *env, struct classic_error *err);
 void classic_grafport_install(struct classic_grafport *gp);
@@ -184,6 +206,8 @@ void classic_grafport_set_rand_seed_slot(struct classic_grafport *gp, uint8_t *s
 void *classic_grafport_to_carbon(struct classic_grafport *gp, const void *shadow_host);
 uint32_t classic_grafport_from_carbon(struct classic_grafport *gp, const void *carbon_port);
 uint32_t classic_grafport_current(struct classic_grafport *gp);
+/* The address the program knows a window record by: its own storage for a window it made in its storage, the record otherwise */
+uint32_t classic_grafport_record_guest(struct classic_grafport *gp, void *record);
 uint32_t classic_grafport_wrap(struct classic_grafport *gp, void *carbon_port, void *caller_storage,
 	int is_color, int owns_carbon);
 void classic_grafport_unwrap(struct classic_grafport *gp, uint32_t shadow_guest);
@@ -202,6 +226,9 @@ void classic_SetPort(void *port);
 /* SetPortBits(bm): the current GrafPort draws into the BitMap bm (guest address): its portBits becomes bm. The port rectangle does not change
    (Imaging With QuickDraw, "SetPortBits"). A window or an offscreen world, which is a CGrafPort, keeps its own pixels (Darling's QuickDraw). */
 void classic_SetPortBits(void *bitmap);
+/* SetPortPix(pm): the portPixMap field of the current CGrafPort becomes the handle pm, whose pixel map the port draws into and CopyBits
+   finds through the record. Nothing changes when the current port is a GrafPort (Imaging With QuickDraw, "SetPortPix"). */
+void classic_SetPortPix(void *pm);
 void classic_GetPort(void *port);
 
 #endif

@@ -42,9 +42,9 @@ int main(void)
         [center postNotificationName:Symbol(library, "UIKeyboardDidShowNotification") object:nil];
         CHECK(delivered == 1);
         [center removeObserver:token];
-        // Keyboard user-info keys and the private render notification are not exported.
-        CHECK(dlsym(library, "UIKeyboardFrameEndUserInfoKey") == NULL);
-        CHECK(dlsym(library, "UIKeyboardRenderDidFinishNotification") == NULL);
+        // The user-info key strings equal their names.
+        NSString *frameEnd = Symbol(library, "UIKeyboardFrameEndUserInfoKey");
+        CHECK([frameEnd isEqualToString:@"UIKeyboardFrameEndUserInfoKey"]);
         puts("PASS UIKit keyboard notification names");
     }
     return 0;

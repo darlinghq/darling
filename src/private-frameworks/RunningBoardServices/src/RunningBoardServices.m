@@ -3,12 +3,14 @@
  */
 
 #import <RunningBoardServices/RunningBoardServices.h>
+#import "RBSInternal.h"
 #import <Foundation/NSDictionary.h>
 #import <Foundation/NSError.h>
 #import <Foundation/NSException.h>
 #import <Foundation/NSString.h>
 #include <dispatch/dispatch.h>
 #include <libproc.h>
+#include <os/log.h>
 #include <sys/proc_info.h>
 #include <unistd.h>
 #include <vproc_priv.h>
@@ -19,6 +21,32 @@ NSString *const RBSAssertionErrorDomain = @"RBSAssertionErrorDomain";
 - (id)copyWithZone:(NSZone *)zone
 {
 	return [self retain];
+}
+@end
+
+@implementation RBSAcquisitionCompletionAttribute
+@synthesize policy = _policy;
+
++ (instancetype)attributeWithCompletionPolicy:(NSUInteger)policy
+{
+	RBSAcquisitionCompletionAttribute *attribute = [[[self alloc] init] autorelease];
+	attribute->_policy = policy == 1; // macOS turns every other value into 0
+	return attribute;
+}
+
+- (BOOL)isEqual:(id)object
+{
+	return [object isKindOfClass:[RBSAcquisitionCompletionAttribute class]] && [object policy] == _policy;
+}
+
+- (NSUInteger)hash
+{
+	return _policy;
+}
+
+- (NSString *)description
+{
+	return [NSString stringWithFormat:@"<%@: complete after %@>", [self class], _policy == 1 ? @"applying" : @"validating"];
 }
 @end
 
@@ -58,7 +86,7 @@ NSString *const RBSAssertionErrorDomain = @"RBSAssertionErrorDomain";
 }
 @end
 
-static uint64_t processIdentity(pid_t pid)
+uint64_t RBSProcessUniqueIdentity(pid_t pid)
 {
 	struct proc_uniqidentifierinfo info;
 	return proc_pidinfo(pid, PROC_PIDUNIQIDENTIFIERINFO, 0, &info, sizeof(info)) == sizeof(info)
@@ -80,7 +108,7 @@ static uint64_t processIdentity(pid_t pid)
 
 	RBSTarget *target = [[[self alloc] init] autorelease];
 	target->_pid = pid;
-	target->_identity = processIdentity(pid);
+	target->_identity = RBSProcessUniqueIdentity(pid);
 	target->_environmentIdentifier = [environment copy];
 	return target;
 }
@@ -97,7 +125,7 @@ static uint64_t processIdentity(pid_t pid)
 
 - (BOOL)identifiesLiveProcess
 {
-	return _identity != 0 && _identity == processIdentity(_pid);
+	return _identity != 0 && _identity == RBSProcessUniqueIdentity(_pid);
 }
 
 - (BOOL)isEqual:(id)object
@@ -212,6 +240,27 @@ static NSError *assertionFailure(RBSAssertionFailure code, NSString *reason)
 		if (![self acquireWithError:&error] && handler)
 			handler(self, error);
 	});
+}
+
+// The interface does not say when observers are called or whether they are
+// retained; that waits for probe data P25/P26.
+static void observersUnsupported(void)
+{
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		os_log_error(OS_LOG_DEFAULT, "RBSAssertion observers: registration is ignored and callbacks are "
+		             "not delivered (contract pending probes P25, P26)");
+	});
+}
+
+- (void)addObserver:(id<RBSAssertionObserving>)observer
+{
+	observersUnsupported();
+}
+
+- (void)removeObserver:(id<RBSAssertionObserving>)observer
+{
+	observersUnsupported();
 }
 
 - (void)invalidate

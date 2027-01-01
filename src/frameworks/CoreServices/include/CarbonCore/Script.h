@@ -154,13 +154,144 @@ enum {
 	smMiddleByte = 2
 };
 
-#if !__LP64__
+Boolean IsMetric(void);
+
+#if !__LP64__ || defined(CARBONCORE_IMPLEMENTATION)
 typedef char CharByteTable[256];
 struct ScriptRunStatus
 {
 	SInt8 script;
 	SInt8 variant;
 };
+enum {
+	tokenIntl = 4,
+	tokenEmpty = -1
+};
+enum {
+	tokenUnknown = 0,
+	tokenWhite = 1,
+	tokenLeftLit = 2,
+	tokenRightLit = 3,
+	tokenAlpha = 4,
+	tokenNumeric = 5,
+	tokenNewLine = 6,
+	tokenLeftComment = 7,
+	tokenRightComment = 8,
+	tokenLiteral = 9,
+	tokenEscape = 10,
+	tokenAltNum = 11,
+	tokenRealNum = 12,
+	tokenAltReal = 13,
+	tokenReserve1 = 14,
+	tokenReserve2 = 15,
+	tokenLeftParen = 16,
+	tokenRightParen = 17,
+	tokenLeftBracket = 18,
+	tokenRightBracket = 19
+};
+enum {
+	tokenLeftCurly = 20,
+	tokenRightCurly = 21,
+	tokenLeftEnclose = 22,
+	tokenRightEnclose = 23,
+	tokenPlus = 24,
+	tokenMinus = 25,
+	tokenAsterisk = 26,
+	tokenDivide = 27,
+	tokenPlusMinus = 28,
+	tokenSlash = 29,
+	tokenBackSlash = 30,
+	tokenLess = 31,
+	tokenGreat = 32,
+	tokenEqual = 33,
+	tokenLessEqual2 = 34,
+	tokenLessEqual1 = 35,
+	tokenGreatEqual2 = 36,
+	tokenGreatEqual1 = 37,
+	token2Equal = 38,
+	tokenColonEqual = 39
+};
+enum {
+	tokenNotEqual = 40,
+	tokenLessGreat = 41,
+	tokenExclamEqual = 42,
+	tokenExclam = 43,
+	tokenTilde = 44,
+	tokenComma = 45,
+	tokenPeriod = 46,
+	tokenLeft2Quote = 47,
+	tokenRight2Quote = 48,
+	tokenLeft1Quote = 49,
+	tokenRight1Quote = 50,
+	token2Quote = 51,
+	token1Quote = 52,
+	tokenSemicolon = 53,
+	tokenPercent = 54,
+	tokenCaret = 55,
+	tokenUnderline = 56,
+	tokenAmpersand = 57,
+	tokenAtSign = 58,
+	tokenBar = 59
+};
+enum {
+	tokenQuestion = 60,
+	tokenPi = 61,
+	tokenRoot = 62,
+	tokenSigma = 63,
+	tokenIntegral = 64,
+	tokenMicro = 65,
+	tokenCapPi = 66,
+	tokenInfinity = 67,
+	tokenColon = 68,
+	tokenHash = 69,
+	tokenDollar = 70,
+	tokenNoBreakSpace = 71,
+	tokenFraction = 72,
+	tokenIntlCurrency = 73,
+	tokenLeftSingGuillemet = 74,
+	tokenRightSingGuillemet = 75,
+	tokenPerThousand = 76,
+	tokenEllipsis = 77,
+	tokenCenterDot = 78,
+	tokenNil = 127
+};
+enum {
+	delimPad = -2,
+	tokenTilda = 44,
+	tokenCarat = 55
+};
+enum { tokenOK = 0, tokenOverflow = 1, stringOverflow = 2, badDelim = 3, badEnding = 4, crash = 5 };
+typedef SInt8 TokenResults;
+typedef short ScriptTokenType;
+typedef ScriptTokenType DelimType[2];
+typedef ScriptTokenType CommentType[4];
+
+#pragma pack(push, 2)
+typedef struct TokenRec {
+	ScriptTokenType theToken;
+	Ptr position;
+	long length;
+	StringPtr stringPosition;
+} TokenRec, *TokenRecPtr;
+
+typedef struct TokenBlock {
+	Ptr source;
+	long sourceLength;
+	Ptr tokenList;
+	long tokenLength, tokenCount;
+	Ptr stringList;
+	long stringLength, stringCount;
+	Boolean doString, doAppend, doAlphanumeric, doNest;
+	DelimType leftDelims, rightDelims;
+	CommentType leftComment, rightComment;
+	ScriptTokenType escapeCode, decimalCode;
+	Handle itlResource;
+	long reserved[8];
+} TokenBlock, *TokenBlockPtr;
+#pragma pack(pop)
+
+TokenResults IntlTokenize(TokenBlockPtr tokenParam);
+
 typedef struct ScriptRunStatus ScriptRunStatus;
 short CharacterByteType(Ptr textBuf, short textOffset, ScriptCode script);
 short GetSysDirection(void);
@@ -169,7 +300,15 @@ short CharacterType(Ptr textBuf, short textOffset, ScriptCode script);
 Boolean FillParseTable(CharByteTable table, ScriptCode script);
 ScriptRunStatus FindScriptRun(Ptr textPtr, long textLen, long* lenUsedp);
 short TransliterateText(Handle srcHandle, Handle dstHandle, short target, long srcMask, ScriptCode script);
+short Transliterate(Handle srcHandle, Handle dstHandle, short target, long srcMask);
+void SetSysDirection(short newDirection);
 short IntlScript(void);
+Handle GetIntlResource(short id);
+// Nothing is cached, so there is nothing to clear
+void ClearIntlResourceCache(void);
+// The word-break and token tables of 'itl2' and 'itl4': Darling has none for CarbonCore, so the handle is NULL, the offset and length 0
+void GetIntlResourceTable(ScriptCode script, short tableCode, Handle* itlHandle, long* offset, long* length);
+// The metricSys byte of the 'itl0' resource in use
 void KeyScript(short code);
 #endif
 // In the 64-bit CarbonCore as well, although the header of Apple hides them there

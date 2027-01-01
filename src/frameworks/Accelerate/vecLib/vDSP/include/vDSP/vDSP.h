@@ -23,6 +23,10 @@
 
 #include <stdbool.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef unsigned long vDSP_Length;
 typedef long vDSP_Stride;
 
@@ -164,6 +168,7 @@ void vDSP_biquadD(vDSP_biquad_SetupD __Setup, double* __Delay, const double* __X
 vDSP_biquad_Setup vDSP_biquad_CreateSetup(const double* __Coefficients, vDSP_Length __M);
 vDSP_biquad_SetupD vDSP_biquad_CreateSetupD(const double* __Coefficients, vDSP_Length __M);
 void vDSP_biquad_DestroySetup(vDSP_biquad_Setup __Setup);
+void vDSP_biquad_SetCoefficientsDouble(vDSP_biquad_Setup __Setup, const double* __Coefficients, vDSP_Length __Start_sec, vDSP_Length __Nsec);
 void vDSP_biquad_DestroySetupD(vDSP_biquad_SetupD __Setup);
 void vDSP_biquadm(vDSP_biquadm_Setup __Setup, const float* const* __X, vDSP_Stride __IX, float* const* __Y, vDSP_Stride __IY, vDSP_Length __N);
 void* vDSP_biquadmD(void);
@@ -308,7 +313,7 @@ void* vDSP_vdbconD(void);
 void vDSP_vdist(const float* A, vDSP_Stride IA, const float* B, vDSP_Stride IB, float* C, vDSP_Stride IC, vDSP_Length N);
 void vDSP_vdistD(const double* A, vDSP_Stride IA, const double* B, vDSP_Stride IB, double* C, vDSP_Stride IC, vDSP_Length N);
 void* vDSP_vdivi(void);
-void* vDSP_vdpsp(void);
+void vDSP_vdpsp(const double* __A, vDSP_Stride __IA, float* __C, vDSP_Stride __IC, vDSP_Length __N);
 void* vDSP_venvlp(void);
 void* vDSP_venvlpD(void);
 void* vDSP_veqvi(void);
@@ -427,7 +432,7 @@ void* vDSP_vsort(void);
 void* vDSP_vsortD(void);
 void* vDSP_vsorti(void);
 void* vDSP_vsortiD(void);
-void* vDSP_vspdp(void);
+void vDSP_vspdp(const float* __A, vDSP_Stride __IA, double* __C, vDSP_Stride __IC, vDSP_Length __N);
 void* vDSP_vssq(void);
 void* vDSP_vssqD(void);
 void* vDSP_vswap(void);
@@ -499,7 +504,7 @@ void* vDSP_zvfill(void);
 void* vDSP_zvfillD(void);
 void* vDSP_zvma(void);
 void* vDSP_zvmaD(void);
-void* vDSP_zvmags(void);
+void vDSP_zvmags(const DSPSplitComplex *__A, vDSP_Stride __IA, float *__C, vDSP_Stride __IC, vDSP_Length __N);
 void* vDSP_zvmagsD(void);
 void* vDSP_zvmgsa(void);
 void* vDSP_zvmgsaD(void);
@@ -651,6 +656,17 @@ void zvmul(const DSPSplitComplex *__A, vDSP_Stride __IA, const DSPSplitComplex *
 void* zvmulD(void);
 void* zvsub(void);
 void* zvsubD(void);
+typedef DSPComplex COMPLEX;
+typedef DSPSplitComplex COMPLEX_SPLIT;
+#define FFT_RADIX2 kFFTRadix2
+#define FFT_RADIX3 kFFTRadix3
+#define FFT_RADIX5 kFFTRadix5
+#define FFT_FORWARD kFFTDirection_Forward
+#define FFT_INVERSE kFFTDirection_Inverse
 /*  END vDSP legacy names */
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

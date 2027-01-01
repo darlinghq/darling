@@ -10,6 +10,7 @@
  */
 
 #include "pipe_volume.h"
+#include "pipe_audio_info.h"
 
 #include <errno.h>
 #include <math.h>
@@ -17,6 +18,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 /* See pipe_client.c for why these shims are needed. */
 #if defined(__APPLE__) && !defined(_DARLING_PW_XLOCALE_SHIM)
@@ -64,6 +66,7 @@ struct darling_pw_volume
 	struct spa_hook registry_listener;
 	struct pw_metadata* metadata;
 	struct spa_hook metadata_listener;
+	uint32_t metadata_id;
 	struct pw_node* node;
 	struct spa_hook node_listener;
 
@@ -76,6 +79,8 @@ struct darling_pw_volume
 	/* Non-zero binds one node directly instead of following default metadata. */
 	uint32_t fixed_id;
 	int done;
+	/* The connection has ended (guarded by lock); nothing that is known about the volume is current any more. */
+	int lost;
 
 	/* Values as last published by the server (guarded by lock). */
 	pthread_mutex_t lock;
@@ -83,10 +88,12 @@ struct darling_pw_volume
 	float linear;
 	int mute;
 	uint32_t channels;
-
-	struct darling_pw_volume_events events;
-	void* user_data;
 };
+
+/* The number of changes reported to any client. */
+static pthread_mutex_t changes_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t changes_cond = PTHREAD_COND_INITIALIZER;
+static uint32_t changes;
 
 static pthread_once_t volume_init_once = PTHREAD_ONCE_INIT;
 
@@ -95,10 +102,24 @@ static void volume_init_run(void)
 	pw_init(NULL, NULL);
 }
 
-static void notify_changed(struct darling_pw_volume* volume)
+static void notify_changed(void)
 {
-	if (volume->events.changed)
-		volume->events.changed(volume->user_data);
+	pthread_mutex_lock(&changes_lock);
+	changes++;
+	pthread_cond_broadcast(&changes_cond);
+	pthread_mutex_unlock(&changes_lock);
+}
+
+uint32_t darling_pw_volume_wait(uint32_t seen)
+{
+	uint32_t result;
+
+	pthread_mutex_lock(&changes_lock);
+	while (changes == seen)
+		pthread_cond_wait(&changes_cond, &changes_lock);
+	result = changes;
+	pthread_mutex_unlock(&changes_lock);
+	return result;
 }
 
 static void node_param(void* data, int seq, uint32_t id, uint32_t index, uint32_t next,
@@ -157,7 +178,7 @@ static void node_param(void* data, int seq, uint32_t id, uint32_t index, uint32_
 		volume->have = 1;
 	pthread_mutex_unlock(&volume->lock);
 	if (changed)
-		notify_changed(volume);
+		notify_changed();
 }
 
 static const struct pw_node_events node_events = {
@@ -256,6 +277,7 @@ static int metadata_property(void* data, uint32_t subject, const char* key, cons
 	{
 		parse_default_name(value, volume->default_name, sizeof(volume->default_name));
 		reselect(volume);
+		pw_thread_loop_signal(volume->loop, false);
 	}
 	return 0;
 }
@@ -300,8 +322,11 @@ static void registry_global(void* data, uint32_t id, uint32_t permissions,
 			return;
 		volume->metadata = pw_registry_bind(volume->registry, id, type, PW_VERSION_METADATA, 0);
 		if (volume->metadata)
+		{
+			volume->metadata_id = id;
 			pw_metadata_add_listener(volume->metadata, &volume->metadata_listener,
 				&metadata_events, volume);
+		}
 	}
 }
 
@@ -309,6 +334,14 @@ static void registry_global_remove(void* data, uint32_t id)
 {
 	struct darling_pw_volume* volume = data;
 
+	/* A restarted session manager publishes new metadata. */
+	if (volume->metadata && id == volume->metadata_id)
+	{
+		spa_hook_remove(&volume->metadata_listener);
+		pw_proxy_destroy((struct pw_proxy*) volume->metadata);
+		volume->metadata = NULL;
+		return;
+	}
 	for (uint32_t i = 0; i < volume->node_count; i++)
 	{
 		if (volume->nodes[i].id == id)
@@ -335,9 +368,23 @@ static void core_done(void* data, uint32_t id, int seq)
 	pw_thread_loop_signal(volume->loop, false);
 }
 
+static void core_error(void* data, uint32_t id, int seq, int res, const char* message)
+{
+	struct darling_pw_volume* volume = data;
+
+	(void) seq; (void) message;
+	if (id != PW_ID_CORE || res != -EPIPE)
+		return;
+	pthread_mutex_lock(&volume->lock);
+	volume->lost = 1;
+	pthread_mutex_unlock(&volume->lock);
+	pw_thread_loop_signal(volume->loop, false);
+}
+
 static const struct pw_core_events core_events = {
 	.version = PW_VERSION_CORE_EVENTS,
 	.done = core_done,
+	.error = core_error,
 };
 
 /* Called with the loop locked. */
@@ -345,13 +392,17 @@ static void roundtrip(struct darling_pw_volume* volume)
 {
 	volume->done = 0;
 	pw_core_sync(volume->core, PW_ID_CORE, 0);
-	for (int i = 0; i < 3 && !volume->done; i++)
+	for (int i = 0; i < 3 && !volume->done && !volume->lost; i++)
 		pw_thread_loop_timed_wait(volume->loop, 1);
 }
 
-static int open_volume(uint32_t fixed_id, int input,
-	const struct darling_pw_volume_events* events, void* user_data,
-	struct darling_pw_volume** out)
+static int default_missing(const struct darling_pw_volume* volume)
+{
+	return !volume->fixed_id && !volume->lost && volume->metadata && volume->node_count
+		&& !volume->default_name[0];
+}
+
+static int open_volume(uint32_t fixed_id, int input, struct darling_pw_volume** out)
 {
 	struct darling_pw_volume* volume;
 
@@ -367,9 +418,6 @@ static int open_volume(uint32_t fixed_id, int input,
 	volume->default_key = input ? "default.audio.source" : "default.audio.sink";
 	volume->fixed_id = fixed_id;
 	volume->channels = 2;
-	if (events)
-		volume->events = *events;
-	volume->user_data = user_data;
 
 	volume->loop = pw_thread_loop_new("darling-pipewire-volume", NULL);
 	if (!volume->loop)
@@ -397,7 +445,25 @@ static int open_volume(uint32_t fixed_id, int input,
 	 * delivers the Props of the node that was selected from them. */
 	roundtrip(volume);
 	roundtrip(volume);
+	/* The default node is the session manager's to say, and a round trip to the
+	 * server does not always bring it. Until then the first node is followed. */
+	if (default_missing(volume))
+	{
+		struct timespec deadline;
+		pw_thread_loop_get_time(volume->loop, &deadline, DARLING_PW_DEFAULTS_WAIT_NS);
+		while (default_missing(volume)
+			&& pw_thread_loop_timed_wait_full(volume->loop, &deadline) == 0)
+			;
+		roundtrip(volume);
+	}
+	const int lost = volume->lost;
 	pw_thread_loop_unlock(volume->loop);
+	if (lost)
+	{
+		/* A server that goes away accepts connections up to its end. */
+		darling_pw_volume_close(volume);
+		return -ECONNREFUSED;
+	}
 	*out = volume;
 	return 0;
 
@@ -413,27 +479,25 @@ fail:
 	return -ECONNREFUSED;
 }
 
-int darling_pw_volume_open(int output, const struct darling_pw_volume_events* events,
-	void* user_data, struct darling_pw_volume** out)
+int darling_pw_volume_open(int output, struct darling_pw_volume** out)
 {
-	return open_volume(0, output ? 0 : 1, events, user_data, out);
+	return open_volume(0, output ? 0 : 1, out);
 }
 
 int darling_pw_volume_open_node(uint32_t node_id, int input,
-	const struct darling_pw_volume_events* events, void* user_data,
 	struct darling_pw_volume** out)
 {
 	if (!node_id)
 		return -EINVAL;
-	return open_volume(node_id, input, events, user_data, out);
+	return open_volume(node_id, input, out);
 }
 
 void darling_pw_volume_close(struct darling_pw_volume* volume)
 {
 	if (!volume)
 		return;
-	pw_thread_loop_lock(volume->loop);
-	volume->events.changed = NULL;
+	/* Nothing below may be taken away from under the running thread. */
+	pw_thread_loop_stop(volume->loop);
 	unbind_node(volume);
 	if (volume->metadata)
 	{
@@ -444,9 +508,7 @@ void darling_pw_volume_close(struct darling_pw_volume* volume)
 	pw_proxy_destroy((struct pw_proxy*) volume->registry);
 	spa_hook_remove(&volume->core_listener);
 	pw_core_disconnect(volume->core);
-	pw_thread_loop_unlock(volume->loop);
 	pw_context_destroy(volume->context);
-	pw_thread_loop_stop(volume->loop);
 	pw_thread_loop_destroy(volume->loop);
 	pthread_mutex_destroy(&volume->lock);
 	free(volume);
@@ -454,12 +516,13 @@ void darling_pw_volume_close(struct darling_pw_volume* volume)
 
 int darling_pw_volume_get(struct darling_pw_volume* volume, float* linear, int* mute)
 {
-	int have;
+	int have, lost;
 
 	if (!volume)
 		return -EINVAL;
 	pthread_mutex_lock(&volume->lock);
-	have = volume->have;
+	lost = volume->lost;
+	have = volume->have && !lost;
 	if (have)
 	{
 		if (linear)
@@ -468,7 +531,7 @@ int darling_pw_volume_get(struct darling_pw_volume* volume, float* linear, int* 
 			*mute = volume->mute;
 	}
 	pthread_mutex_unlock(&volume->lock);
-	return have ? 0 : -ENODEV;
+	return have ? 0 : lost ? -EPIPE : -ENODEV;
 }
 
 static int set_props(struct darling_pw_volume* volume, int set_volume, float linear, int mute)

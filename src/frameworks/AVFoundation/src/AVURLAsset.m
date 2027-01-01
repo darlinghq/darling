@@ -112,6 +112,8 @@
 
 - (NSURL *)URL { return [self _internal]->URL; }
 
+- (NSArray<AVAssetVariant *> *)variants { return @[]; }
+
 enum { kMaxUserDataBoxPayload = 64 << 20 };
 
 // Calls visit for each box in [start, end) with its type and payload range; stops when visit

@@ -18,49 +18,42 @@
 */
 
 #import <WebKit/WKUserScript.h>
-#import "WKStubForwarding.h"
+#import <WebKit/WKContentWorld.h>
+#import <objc/runtime.h>
 
-// The new implementation is 64-bit only, like WebKit2 on macOS; the 32-bit slice keeps the stub.
-#if __LP64__
+static char sourceKey, timeKey, mainFrameKey, worldKey;
 
-@implementation WKUserScript {
-    NSString *_source;
-    WKUserScriptInjectionTime _injectionTime;
-    BOOL _forMainFrameOnly;
-}
-
-@synthesize source = _source;
-@synthesize injectionTime = _injectionTime;
-@synthesize forMainFrameOnly = _forMainFrameOnly;
+@implementation WKUserScript
 
 - (instancetype)initWithSource:(NSString *)source injectionTime:(WKUserScriptInjectionTime)injectionTime forMainFrameOnly:(BOOL)forMainFrameOnly {
+    return [self _initWithSource:source injectionTime:injectionTime forMainFrameOnly:forMainFrameOnly inContentWorld:nil];
+}
+
+- (instancetype)initWithSource:(NSString *)source injectionTime:(WKUserScriptInjectionTime)injectionTime forMainFrameOnly:(BOOL)forMainFrameOnly inContentWorld:(WKContentWorld *)world {
+    return [self _initWithSource:source injectionTime:injectionTime forMainFrameOnly:forMainFrameOnly inContentWorld:world];
+}
+
+- (instancetype)_initWithSource:(NSString *)source injectionTime:(WKUserScriptInjectionTime)injectionTime forMainFrameOnly:(BOOL)forMainFrameOnly inContentWorld:(WKContentWorld *)world {
     if ((self = [super init])) {
-        _source = [source copy];
-        _injectionTime = injectionTime;
-        _forMainFrameOnly = forMainFrameOnly;
+        objc_setAssociatedObject(self, &sourceKey, source, OBJC_ASSOCIATION_COPY_NONATOMIC);
+        objc_setAssociatedObject(self, &timeKey, [NSNumber numberWithInteger:injectionTime], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(self, &mainFrameKey, [NSNumber numberWithBool:forMainFrameOnly], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(self, &worldKey, world, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     return self;
 }
 
-// The script is immutable, so a copy is the script itself.
+- (NSString *)source { return objc_getAssociatedObject(self, &sourceKey); }
+- (WKUserScriptInjectionTime)injectionTime { return [objc_getAssociatedObject(self, &timeKey) integerValue]; }
+- (BOOL)isForMainFrameOnly { return [objc_getAssociatedObject(self, &mainFrameKey) boolValue]; }
+- (WKContentWorld *)_contentWorld { return objc_getAssociatedObject(self, &worldKey); }
+
 - (id)copyWithZone:(NSZone *)zone {
+#if __has_feature(objc_arc)
     return self;
+#else
+    return [self retain];
+#endif
 }
 
-WK_FORWARD_UNIMPLEMENTED_SELECTORS
-
 @end
-
-#else
-
-// The properties and methods of the public headers have no implementation in the 32-bit stub.
-#pragma clang diagnostic ignored "-Wobjc-property-implementation"
-#pragma clang diagnostic ignored "-Wincomplete-implementation"
-
-@implementation WKUserScript
-
-WK_FORWARD_UNIMPLEMENTED_SELECTORS
-
-@end
-
-#endif

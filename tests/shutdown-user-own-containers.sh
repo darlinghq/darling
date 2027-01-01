@@ -3,7 +3,7 @@
 #
 # tools/shutdown-user.sh given an installation prefix must stop only the
 # containers served by that installation's darlingserver, and must do it with
-# that installation's darling launcher. Two fake installations are set up; each
+# that installation's darling launcher. Fake installations are set up; each
 # has a "darlingserver" (a copy of bash) whose child plays the container's
 # launchd (argv[0] "/sbin/launchd"). The fake launchers record who they were
 # asked to stop and then end the container.
@@ -41,6 +41,12 @@ PREFIX
 
 make_install "$work/a" bare
 make_install "$work/b" full
+# an installation with CMAKE_INSTALL_BINDIR=program: darlingserver stays in bin, the launcher does not
+make_install "$work/c" full
+mkdir "$work/c/program"
+mv "$work/c/bin/darling" "$work/c/program/darling"
+# one whose launcher is still in bin, as before the first install with that directory
+make_install "$work/d" full
 sleep 1
 
 export DARLING_NONROOT=1
@@ -58,6 +64,14 @@ kill -0 "$(cat "$work/b/launchd.pid")" 2>/dev/null \
 bash "$script" "$work/b" || { echo "FAIL: script failed for b"; fail=1; }
 [ "$(cat "$work/b/stopped" 2>/dev/null)" = "$work/b/prefix" ] \
 	|| { echo "FAIL: install b's container (full-path argv[0]) was not stopped"; fail=1; }
+
+bash "$script" "$work/c" "$work/c/program/darling" || { echo "FAIL: script failed for c"; fail=1; }
+[ "$(cat "$work/c/stopped" 2>/dev/null)" = "$work/c/prefix" ] \
+	|| { echo "FAIL: install c's container was not stopped with the launcher it was given"; fail=1; }
+
+bash "$script" "$work/d" "$work/d/program/darling" || { echo "FAIL: script failed for d"; fail=1; }
+[ "$(cat "$work/d/stopped" 2>/dev/null)" = "$work/d/prefix" ] \
+	|| { echo "FAIL: install d's container was not stopped with the launcher in bin"; fail=1; }
 
 [ "$fail" = 0 ] && echo "PASS"
 exit "$fail"

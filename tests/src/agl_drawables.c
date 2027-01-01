@@ -340,11 +340,33 @@ static void fullScreen(WindowRef window)
 		    && (CGDisplayModeGetWidth(mode) != CGDisplayModeGetWidth(current) || CGDisplayModeGetHeight(mode) != CGDisplayModeGetHeight(current)))
 			other = mode;
 	}
+	// of these one whose refresh rate is no whole number, if there is one
+	for (CFIndex i = 0; other && i < CFArrayGetCount(modes); i++) {
+		CGDisplayModeRef mode = (CGDisplayModeRef) CFArrayGetValueAtIndex(modes, i);
+		double rate = CGDisplayModeGetRefreshRate(mode);
+		if (CGDisplayModeIsUsableForDesktopGUI(mode) && rate - (int) rate > 0.5 && CGDisplayModeGetWidth(mode) != CGDisplayModeGetWidth(current)) {
+			other = mode;
+			break;
+		}
+	}
 	if (other) {
 		size_t w = CGDisplayModeGetWidth(other), h = CGDisplayModeGetHeight(other);
 		CHECK(aglSetFullScreen(ctx, (GLsizei) w, (GLsizei) h, 0, 0));
 		CGRect now = CGDisplayBounds(display);
 		CHECK((size_t) now.size.width == w && (size_t) now.size.height == h);
+		// the refresh rate is asked for in whole hertz: 59 and 60 are both 59.94
+		double rate = CGDisplayModeGetRefreshRate(other);
+		for (int up = 0; rate > 0 && up < 2; up++) {
+			CHECK(aglSetFullScreen(ctx, 0, 0, 0, 0));
+			CHECK(aglSetFullScreen(ctx, (GLsizei) w, (GLsizei) h, (GLsizei) (up ? rate + 0.99 : rate), 0));
+			CHECK_ERROR(AGL_NO_ERROR);
+			now = CGDisplayBounds(display);
+			CHECK((size_t) now.size.width == w && (size_t) now.size.height == h);
+		}
+		if (rate > 0) {
+			CHECK(!aglSetFullScreen(ctx, (GLsizei) w, (GLsizei) h, 999, 0));
+			CHECK_ERROR(AGL_BAD_VALUE);
+		}
 		CHECK(aglSetWindowRef(ctx, NULL));
 		now = CGDisplayBounds(display);
 		CHECK((size_t) now.size.width == CGDisplayModeGetWidth(current));

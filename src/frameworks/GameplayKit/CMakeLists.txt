@@ -26,6 +26,8 @@ add_framework(GameplayKit
         src/GKObstacle.m
         src/GKObstacleGraph.m
         src/GKNoiseSource.m
+        src/GKRandomSource.m
+        src/GKRandomDistribution.m
         src/GKSCNNodeComponent.m
         src/GKSKNodeComponent.m
         src/GKScene.m

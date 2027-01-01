@@ -7,10 +7,11 @@
 #
 #   ppc-undefined-symbols.py --manifest <build>/ppc-slices.manifest --toolchain-bin <toolchain>/bin
 #                            [--triple powerpc-apple-darwin8] [--extra <thin ppc image>...] [--allow <file>]
-#                            [--only <install name or file name>...]
+#                            [--only <install name or file name>...] [--without <install name>...]
 #
 # --extra names images that are installed but not in the manifest (the private libgcc_s the slices load); each is
-# known by the install name of its LC_ID_DYLIB.
+# known by the install name of its LC_ID_DYLIB. --without leaves images of the manifest out, as if they had no ppc build
+# (what they define is then missing, which tests the check itself).
 #
 # Every process has libSystem loaded before any other image, and a symbol that an image leaves to be looked up at
 # run time (-undefined dynamic_lookup) is searched in all loaded images, so what libSystem and the libraries it
@@ -101,6 +102,7 @@ def main():
                     help="the install name of the image every process has loaded (default %(default)s)")
     ap.add_argument("--allow", help="file of known gaps")
     ap.add_argument("--only", nargs="*", default=[], help="check these slices only (install name or file name)")
+    ap.add_argument("--without", nargs="*", default=[], help="leave these images out (install names)")
     args = ap.parse_args()
 
     nm = os.path.join(args.toolchain_bin, args.triple + "-nm")
@@ -122,6 +124,8 @@ def main():
                 print("ppc-undefined-symbols: malformed manifest line: %s" % line, file=sys.stderr)
                 return 2
             _, path, install_name = parts
+            if install_name in args.without:
+                continue
             if not os.path.isfile(path):
                 print("ppc-undefined-symbols: missing slice %s" % path, file=sys.stderr)
                 return 2

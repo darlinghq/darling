@@ -26,3 +26,14 @@ void GSEventSetHardwareKeyboardAttachedWithCountryCodeAndType(int attached, int 
     (void)countryCode;
     (void)keyboardType;
 }
+
+// NO on a Mac with macOS 26.7.3 as well: this is the state iOS keeps.
+BOOL GSEventIsHardwareKeyboardAttached(void)
+{
+    return NO;
+}
+
+// Tells a running iOS application that its settings were changed. Nothing here listens for that.
+void GSSendAppPreferencesChanged(CFStringRef bundleIdentifier, CFStringRef key)
+{
+}

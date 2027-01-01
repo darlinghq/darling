@@ -87,3 +87,5 @@ add_framework(CoreAudioKit
         Foundation
         AppKit
 )
+
+add_subdirectory(iOSSupport)

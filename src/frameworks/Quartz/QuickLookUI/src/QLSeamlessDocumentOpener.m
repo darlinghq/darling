@@ -32,6 +32,11 @@
 + (id)seamlessDocumentOpenerForURL:(NSURL *)url;
 + (BOOL)isSeamlesslyOpeningDocuments;
 - (void)showWindow:(NSWindow *)window contentFrame:(NSRect)frame withBlock:(void (^)(void))block;
+- (void)beginDocumentOpening;
+- (void)beginDocumentLoading;
+- (void)endDocumentOpening;
+- (void)setAutomaticallyAdjustWindowPosition:(BOOL)flag;
+- (id)displayState;
 @end
 
 static NSInteger gSeamlessOpenDepth = 0;
@@ -74,6 +79,32 @@ static NSInteger gSeamlessOpenDepth = 0;
 	} @finally {
 		__atomic_sub_fetch(&gSeamlessOpenDepth, 1, __ATOMIC_ACQ_REL);
 	}
+}
+
+// macOS Preview sends these five (seen in the log of Darling's own stubs). Recorded on macOS 26.7.3: plain calls of them,
+// also an end without a begin and two begins, do not raise: https://github.com/cristim/darling/actions/runs/51998913456
+// GUESS: the types, and that the first four do nothing. Darling has no seamless opening animation.
+- (void)beginDocumentOpening
+{
+}
+
+- (void)beginDocumentLoading
+{
+}
+
+- (void)endDocumentOpening
+{
+}
+
+- (void)setAutomaticallyAdjustWindowPosition:(BOOL)flag
+{
+}
+
+// Recorded in the same run: nil (or 0) on a fresh opener and after each of the other four. No window was shown there;
+// GUESS: nil after showWindow:contentFrame:withBlock: too.
+- (id)displayState
+{
+	return nil;
 }
 
 - (void)dealloc

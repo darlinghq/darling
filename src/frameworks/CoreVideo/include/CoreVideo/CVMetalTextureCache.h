@@ -36,7 +36,7 @@ CV_EXPORT CFTypeID CVMetalTextureCacheGetTypeID(void);
 #if defined(__OBJC__)
 @protocol MTLDevice;
 
-typedef struct __CVMetalTextureCache *CVMetalTextureCacheRef;
+typedef struct CV_BRIDGED_TYPE(id) __CVMetalTextureCache *CVMetalTextureCacheRef;
 
 // Textures are made of the IOSurface that backs the pixel buffer; a pixel buffer without one fails
 // with kCVReturnError.
@@ -44,7 +44,7 @@ CV_EXPORT CVReturn CVMetalTextureCacheCreate(CFAllocatorRef CV_NULLABLE allocato
 	CFDictionaryRef CV_NULLABLE cacheAttributes,
 	id <MTLDevice> CV_NONNULL metalDevice,
 	CFDictionaryRef CV_NULLABLE textureAttributes,
-	CVMetalTextureCacheRef CV_NULLABLE * CV_NONNULL cacheOut);
+	CV_RETURNS_RETAINED_PARAMETER CVMetalTextureCacheRef CV_NULLABLE * CV_NONNULL cacheOut);
 
 // pixelFormat is an MTLPixelFormat.
 CV_EXPORT CVReturn CVMetalTextureCacheCreateTextureFromImage(CFAllocatorRef CV_NULLABLE allocator,
@@ -55,7 +55,7 @@ CV_EXPORT CVReturn CVMetalTextureCacheCreateTextureFromImage(CFAllocatorRef CV_N
 	size_t width,
 	size_t height,
 	size_t planeIndex,
-	CVMetalTextureRef CV_NULLABLE * CV_NONNULL textureOut);
+	CV_RETURNS_RETAINED_PARAMETER CVMetalTextureRef CV_NULLABLE * CV_NONNULL textureOut);
 
 CV_EXPORT void CVMetalTextureCacheFlush(CVMetalTextureCacheRef CV_NONNULL textureCache, CVOptionFlags options);
 #endif

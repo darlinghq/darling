@@ -120,8 +120,12 @@ int main(void)
 				_exit(0);
 			}
 			read(done[0], &c, 1);
-			kill(grandchild, SIGKILL);
-			waitpid(grandchild, NULL, 0);
+			// a failed fork() is -1, which kill() takes as every process of the user
+			if (grandchild > 1)
+			{
+				kill(grandchild, SIGKILL);
+				waitpid(grandchild, NULL, 0);
+			}
 		}
 		_exit(0);
 	}

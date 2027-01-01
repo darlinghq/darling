@@ -3223,7 +3223,9 @@ void glClear(GLbitfield a0) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
+    GL_BEFORE_DRAW(GL_DRAWS_OTHER);
     ((void (*)(GLbitfield)) GL_REAL(2))(a0);
+    GL_AFTER_DRAW(GL_DRAWS_OTHER);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -3379,19 +3381,21 @@ void glGetClipPlane(GLenum a0, GLdouble *a1) {
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glDrawBuffer(GLenum a0);
 void glDrawBuffer(GLenum a0) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum)) GL_REAL(22))(a0);
+    override_glDrawBuffer(a0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glReadBuffer(GLenum a0);
 void glReadBuffer(GLenum a0) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum)) GL_REAL(23))(a0);
+    override_glReadBuffer(a0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -3400,6 +3404,7 @@ void glEnable(GLenum a0) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum)) GL_REAL(24))(a0);
+    GL_CHANGED(GL_CHANGES_ENABLE, a0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -3408,6 +3413,7 @@ void glDisable(GLenum a0) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum)) GL_REAL(25))(a0);
+    GL_CHANGED(GL_CHANGES_DISABLE, a0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -3436,11 +3442,12 @@ void glDisableClientState(GLenum a0) {
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glGetBooleanv(GLenum a0, GLboolean *a1);
 void glGetBooleanv(GLenum a0, GLboolean *a1) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLboolean *)) GL_REAL(29))(a0, a1);
+    override_glGetBooleanv(a0, a1);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -3482,6 +3489,7 @@ void glPopAttrib(void) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(void)) GL_REAL(34))();
+    GL_CHANGED(GL_CHANGES_ALL, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -3547,11 +3555,12 @@ void glFlush(void) {
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glHint(GLenum a0, GLenum a1);
 void glHint(GLenum a0, GLenum a1) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum)) GL_REAL(42))(a0, a1);
+    override_glHint(a0, a1);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -3599,7 +3608,9 @@ void glAccum(GLenum a0, GLfloat a1) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
+    GL_BEFORE_DRAW(GL_DRAWS_OTHER);
     ((void (*)(GLenum, GLfloat)) GL_REAL(48))(a0, a1);
+    GL_AFTER_DRAW(GL_DRAWS_OTHER);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -3629,8 +3640,10 @@ void glFrustum(GLdouble a0, GLdouble a1, GLdouble a2, GLdouble a3, GLdouble a4, 
 }
 void glViewport(GLint a0, GLint a1, GLsizei a2, GLsizei a3) {
     int acquired = 1;
-    if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
+    if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding())) {
+        gl_defer_viewport(a0, a1, a2, a3);
         return;
+    }
     ((void (*)(GLint, GLint, GLsizei, GLsizei)) GL_REAL(52))(a0, a1, a2, a3);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
@@ -3770,6 +3783,7 @@ void glNewList(GLuint a0, GLenum a1) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLuint, GLenum)) GL_REAL(69))(a0, a1);
+    GL_CHANGED(GL_CHANGES_ALL, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -3778,6 +3792,7 @@ void glEndList(void) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(void)) GL_REAL(70))();
+    GL_CHANGED(GL_CHANGES_ALL, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -3785,7 +3800,10 @@ void glCallList(GLuint a0) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
+    GL_BEFORE_DRAW(GL_DRAWS_PRIMITIVES);
     ((void (*)(GLuint)) GL_REAL(71))(a0);
+    GL_AFTER_DRAW(GL_DRAWS_PRIMITIVES);
+    GL_CHANGED(GL_CHANGES_ALL, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -3793,7 +3811,10 @@ void glCallLists(GLsizei a0, GLenum a1, const GLvoid *a2) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
+    GL_BEFORE_DRAW(GL_DRAWS_PRIMITIVES);
     ((void (*)(GLsizei, GLenum, const GLvoid *)) GL_REAL(72))(a0, a1, a2);
+    GL_AFTER_DRAW(GL_DRAWS_PRIMITIVES);
+    GL_CHANGED(GL_CHANGES_ALL, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -3809,7 +3830,9 @@ void glBegin(GLenum a0) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
+    GL_BEFORE_DRAW(GL_DRAWS_BEGIN);
     ((void (*)(GLenum)) GL_REAL(74))(a0);
+    GL_AFTER_DRAW(GL_DRAWS_BEGIN);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -3817,7 +3840,9 @@ void glEnd(void) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
+    GL_BEFORE_DRAW(GL_DRAWS_END);
     ((void (*)(void)) GL_REAL(75))();
+    GL_AFTER_DRAW(GL_DRAWS_END);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -4881,7 +4906,9 @@ void glRectd(GLdouble a0, GLdouble a1, GLdouble a2, GLdouble a3) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
+    GL_BEFORE_DRAW(GL_DRAWS_PRIMITIVES);
     ((void (*)(GLdouble, GLdouble, GLdouble, GLdouble)) GL_REAL(208))(a0, a1, a2, a3);
+    GL_AFTER_DRAW(GL_DRAWS_PRIMITIVES);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -4889,7 +4916,9 @@ void glRectf(GLfloat a0, GLfloat a1, GLfloat a2, GLfloat a3) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
+    GL_BEFORE_DRAW(GL_DRAWS_PRIMITIVES);
     ((void (*)(GLfloat, GLfloat, GLfloat, GLfloat)) GL_REAL(209))(a0, a1, a2, a3);
+    GL_AFTER_DRAW(GL_DRAWS_PRIMITIVES);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -4897,7 +4926,9 @@ void glRecti(GLint a0, GLint a1, GLint a2, GLint a3) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
+    GL_BEFORE_DRAW(GL_DRAWS_PRIMITIVES);
     ((void (*)(GLint, GLint, GLint, GLint)) GL_REAL(210))(a0, a1, a2, a3);
+    GL_AFTER_DRAW(GL_DRAWS_PRIMITIVES);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -4905,7 +4936,9 @@ void glRects(GLshort a0, GLshort a1, GLshort a2, GLshort a3) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
+    GL_BEFORE_DRAW(GL_DRAWS_PRIMITIVES);
     ((void (*)(GLshort, GLshort, GLshort, GLshort)) GL_REAL(211))(a0, a1, a2, a3);
+    GL_AFTER_DRAW(GL_DRAWS_PRIMITIVES);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -4913,7 +4946,9 @@ void glRectdv(const GLdouble *a0, const GLdouble *a1) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
+    GL_BEFORE_DRAW(GL_DRAWS_PRIMITIVES);
     ((void (*)(const GLdouble *, const GLdouble *)) GL_REAL(212))(a0, a1);
+    GL_AFTER_DRAW(GL_DRAWS_PRIMITIVES);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -4921,7 +4956,9 @@ void glRectfv(const GLfloat *a0, const GLfloat *a1) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
+    GL_BEFORE_DRAW(GL_DRAWS_PRIMITIVES);
     ((void (*)(const GLfloat *, const GLfloat *)) GL_REAL(213))(a0, a1);
+    GL_AFTER_DRAW(GL_DRAWS_PRIMITIVES);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -4929,7 +4966,9 @@ void glRectiv(const GLint *a0, const GLint *a1) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
+    GL_BEFORE_DRAW(GL_DRAWS_PRIMITIVES);
     ((void (*)(const GLint *, const GLint *)) GL_REAL(214))(a0, a1);
+    GL_AFTER_DRAW(GL_DRAWS_PRIMITIVES);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -4937,7 +4976,9 @@ void glRectsv(const GLshort *a0, const GLshort *a1) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
+    GL_BEFORE_DRAW(GL_DRAWS_PRIMITIVES);
     ((void (*)(const GLshort *, const GLshort *)) GL_REAL(215))(a0, a1);
+    GL_AFTER_DRAW(GL_DRAWS_PRIMITIVES);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -5009,7 +5050,9 @@ void glDrawArrays(GLenum a0, GLint a1, GLsizei a2) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
+    GL_BEFORE_DRAW(GL_DRAWS_PRIMITIVES);
     ((void (*)(GLenum, GLint, GLsizei)) GL_REAL(224))(a0, a1, a2);
+    GL_AFTER_DRAW(GL_DRAWS_PRIMITIVES);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -5017,7 +5060,9 @@ void glDrawElements(GLenum a0, GLsizei a1, GLenum a2, const GLvoid *a3) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
+    GL_BEFORE_DRAW(GL_DRAWS_PRIMITIVES);
     ((void (*)(GLenum, GLsizei, GLenum, const GLvoid *)) GL_REAL(225))(a0, a1, a2, a3);
+    GL_AFTER_DRAW(GL_DRAWS_PRIMITIVES);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -5090,6 +5135,7 @@ void glLightModelf(GLenum a0, GLfloat a1) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLfloat)) GL_REAL(234))(a0, a1);
+    GL_CHANGED(GL_CHANGES_BINDINGS, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -5098,6 +5144,7 @@ void glLightModeli(GLenum a0, GLint a1) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLint)) GL_REAL(235))(a0, a1);
+    GL_CHANGED(GL_CHANGES_BINDINGS, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -5106,6 +5153,7 @@ void glLightModelfv(GLenum a0, const GLfloat *a1) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, const GLfloat *)) GL_REAL(236))(a0, a1);
+    GL_CHANGED(GL_CHANGES_BINDINGS, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -5114,6 +5162,7 @@ void glLightModeliv(GLenum a0, const GLint *a1) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, const GLint *)) GL_REAL(237))(a0, a1);
+    GL_CHANGED(GL_CHANGES_BINDINGS, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -5181,19 +5230,21 @@ void glPixelZoom(GLfloat a0, GLfloat a1) {
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glPixelStoref(GLenum a0, GLfloat a1);
 void glPixelStoref(GLenum a0, GLfloat a1) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLfloat)) GL_REAL(246))(a0, a1);
+    override_glPixelStoref(a0, a1);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glPixelStorei(GLenum a0, GLint a1);
 void glPixelStorei(GLenum a0, GLint a1) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLint)) GL_REAL(247))(a0, a1);
+    override_glPixelStorei(a0, a1);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -5265,7 +5316,9 @@ void glBitmap(GLsizei a0, GLsizei a1, GLfloat a2, GLfloat a3, GLfloat a4, GLfloa
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
+    GL_BEFORE_DRAW(GL_DRAWS_PRIMITIVES);
     ((void (*)(GLsizei, GLsizei, GLfloat, GLfloat, GLfloat, GLfloat, const GLubyte *)) GL_REAL(256))(a0, a1, a2, a3, a4, a5, a6);
+    GL_AFTER_DRAW(GL_DRAWS_PRIMITIVES);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -5281,7 +5334,9 @@ void glDrawPixels(GLsizei a0, GLsizei a1, GLenum a2, GLenum a3, const GLvoid *a4
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
+    GL_BEFORE_DRAW(GL_DRAWS_PRIMITIVES);
     ((void (*)(GLsizei, GLsizei, GLenum, GLenum, const GLvoid *)) GL_REAL(258))(a0, a1, a2, a3, a4);
+    GL_AFTER_DRAW(GL_DRAWS_PRIMITIVES);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -5289,7 +5344,9 @@ void glCopyPixels(GLint a0, GLint a1, GLsizei a2, GLsizei a3, GLenum a4) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
+    GL_BEFORE_DRAW(GL_DRAWS_PRIMITIVES);
     ((void (*)(GLint, GLint, GLsizei, GLsizei, GLenum)) GL_REAL(259))(a0, a1, a2, a3, a4);
+    GL_AFTER_DRAW(GL_DRAWS_PRIMITIVES);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -5397,51 +5454,57 @@ void glGetTexGeniv(GLenum a0, GLenum a1, GLint *a2) {
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glTexEnvf(GLenum a0, GLenum a1, GLfloat a2);
 void glTexEnvf(GLenum a0, GLenum a1, GLfloat a2) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum, GLfloat)) GL_REAL(273))(a0, a1, a2);
+    override_glTexEnvf(a0, a1, a2);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glTexEnvi(GLenum a0, GLenum a1, GLint a2);
 void glTexEnvi(GLenum a0, GLenum a1, GLint a2) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum, GLint)) GL_REAL(274))(a0, a1, a2);
+    override_glTexEnvi(a0, a1, a2);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glTexEnvfv(GLenum a0, GLenum a1, const GLfloat *a2);
 void glTexEnvfv(GLenum a0, GLenum a1, const GLfloat *a2) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum, const GLfloat *)) GL_REAL(275))(a0, a1, a2);
+    override_glTexEnvfv(a0, a1, a2);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glTexEnviv(GLenum a0, GLenum a1, const GLint *a2);
 void glTexEnviv(GLenum a0, GLenum a1, const GLint *a2) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum, const GLint *)) GL_REAL(276))(a0, a1, a2);
+    override_glTexEnviv(a0, a1, a2);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glGetTexEnvfv(GLenum a0, GLenum a1, GLfloat *a2);
 void glGetTexEnvfv(GLenum a0, GLenum a1, GLfloat *a2) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum, GLfloat *)) GL_REAL(277))(a0, a1, a2);
+    override_glGetTexEnvfv(a0, a1, a2);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glGetTexEnviv(GLenum a0, GLenum a1, GLint *a2);
 void glGetTexEnviv(GLenum a0, GLenum a1, GLint *a2) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum, GLint *)) GL_REAL(278))(a0, a1, a2);
+    override_glGetTexEnviv(a0, a1, a2);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -5450,6 +5513,7 @@ void glTexParameterf(GLenum a0, GLenum a1, GLfloat a2) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLenum, GLfloat)) GL_REAL(279))(a0, a1, a2);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -5458,6 +5522,7 @@ void glTexParameteri(GLenum a0, GLenum a1, GLint a2) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLenum, GLint)) GL_REAL(280))(a0, a1, a2);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -5466,6 +5531,7 @@ void glTexParameterfv(GLenum a0, GLenum a1, const GLfloat *a2) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLenum, const GLfloat *)) GL_REAL(281))(a0, a1, a2);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -5474,6 +5540,7 @@ void glTexParameteriv(GLenum a0, GLenum a1, const GLint *a2) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLenum, const GLint *)) GL_REAL(282))(a0, a1, a2);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -5514,6 +5581,7 @@ void glTexImage1D(GLenum a0, GLint a1, GLint a2, GLsizei a3, GLint a4, GLenum a5
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLint, GLint, GLsizei, GLint, GLenum, GLenum, const GLvoid *)) GL_REAL(287))(a0, a1, a2, a3, a4, a5, a6, a7);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -5523,6 +5591,7 @@ void glTexImage2D(GLenum a0, GLint a1, GLint a2, GLsizei a3, GLsizei a4, GLint a
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     override_glTexImage2D(a0, a1, a2, a3, a4, a5, a6, a7, a8);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -5548,14 +5617,17 @@ void glDeleteTextures(GLsizei a0, const GLuint *a1) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     override_glDeleteTextures(a0, a1);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glBindTexture(GLenum a0, GLuint a1);
 void glBindTexture(GLenum a0, GLuint a1) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLuint)) GL_REAL(292))(a0, a1);
+    override_glBindTexture(a0, a1);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -5593,11 +5665,12 @@ void glTexSubImage1D(GLenum a0, GLint a1, GLint a2, GLsizei a3, GLenum a4, GLenu
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glTexSubImage2D(GLenum a0, GLint a1, GLint a2, GLint a3, GLsizei a4, GLsizei a5, GLenum a6, GLenum a7, const GLvoid *a8);
 void glTexSubImage2D(GLenum a0, GLint a1, GLint a2, GLint a3, GLsizei a4, GLsizei a5, GLenum a6, GLenum a7, const GLvoid *a8) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, const GLvoid *)) GL_REAL(297))(a0, a1, a2, a3, a4, a5, a6, a7, a8);
+    override_glTexSubImage2D(a0, a1, a2, a3, a4, a5, a6, a7, a8);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -5606,6 +5679,7 @@ void glCopyTexImage1D(GLenum a0, GLint a1, GLenum a2, GLint a3, GLint a4, GLsize
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLint, GLenum, GLint, GLint, GLsizei, GLint)) GL_REAL(298))(a0, a1, a2, a3, a4, a5, a6);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -5614,6 +5688,7 @@ void glCopyTexImage2D(GLenum a0, GLint a1, GLenum a2, GLint a3, GLint a4, GLsize
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLint, GLenum, GLint, GLint, GLsizei, GLsizei, GLint)) GL_REAL(299))(a0, a1, a2, a3, a4, a5, a6, a7);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -5805,7 +5880,9 @@ void glEvalMesh1(GLenum a0, GLint a1, GLint a2) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
+    GL_BEFORE_DRAW(GL_DRAWS_PRIMITIVES);
     ((void (*)(GLenum, GLint, GLint)) GL_REAL(323))(a0, a1, a2);
+    GL_AFTER_DRAW(GL_DRAWS_PRIMITIVES);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -5813,7 +5890,9 @@ void glEvalMesh2(GLenum a0, GLint a1, GLint a2, GLint a3, GLint a4) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
+    GL_BEFORE_DRAW(GL_DRAWS_PRIMITIVES);
     ((void (*)(GLenum, GLint, GLint, GLint, GLint)) GL_REAL(324))(a0, a1, a2, a3, a4);
+    GL_AFTER_DRAW(GL_DRAWS_PRIMITIVES);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -5822,6 +5901,7 @@ void glFogf(GLenum a0, GLfloat a1) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLfloat)) GL_REAL(325))(a0, a1);
+    GL_CHANGED(GL_CHANGES_BINDINGS, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -5830,6 +5910,7 @@ void glFogi(GLenum a0, GLint a1) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLint)) GL_REAL(326))(a0, a1);
+    GL_CHANGED(GL_CHANGES_BINDINGS, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -5838,6 +5919,7 @@ void glFogfv(GLenum a0, const GLfloat *a1) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, const GLfloat *)) GL_REAL(327))(a0, a1);
+    GL_CHANGED(GL_CHANGES_BINDINGS, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -5846,6 +5928,7 @@ void glFogiv(GLenum a0, const GLint *a1) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, const GLint *)) GL_REAL(328))(a0, a1);
+    GL_CHANGED(GL_CHANGES_BINDINGS, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -5909,7 +5992,9 @@ void glDrawRangeElements(GLenum a0, GLuint a1, GLuint a2, GLsizei a3, GLenum a4,
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
+    GL_BEFORE_DRAW(GL_DRAWS_PRIMITIVES);
     ((void (*)(GLenum, GLuint, GLuint, GLsizei, GLenum, const GLvoid *)) GL_REAL(336))(a0, a1, a2, a3, a4, a5);
+    GL_AFTER_DRAW(GL_DRAWS_PRIMITIVES);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -5917,7 +6002,9 @@ void glTexImage3D(GLenum a0, GLint a1, GLint a2, GLsizei a3, GLsizei a4, GLsizei
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLint, GLint, GLsizei, GLsizei, GLsizei, GLint, GLenum, unsigned long, const GLvoid *)) GL_REAL(337))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, a9);
+    GL_HOST_CALL(((void (*)(GLenum, GLint, GLint, GLsizei, GLsizei, GLsizei, GLint, GLenum, unsigned long, const GLvoid *)) GL_REAL(337))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, a9),
+        ((void (*)(GLenum, GLint, GLint, GLsizei, GLsizei, GLsizei, GLint, GLenum, GLenum, const GLvoid *)) GL_REAL(337))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9));
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -5933,7 +6020,8 @@ void glCopyTexSubImage3D(GLenum a0, GLint a1, GLint a2, GLint a3, GLint a4, GLin
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLint, GLint, GLint, GLint, GLint, GLint, GLsizei, long)) GL_REAL(339))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8);
+    GL_HOST_CALL(((void (*)(GLenum, GLint, GLint, GLint, GLint, GLint, GLint, GLsizei, long)) GL_REAL(339))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8),
+        ((void (*)(GLenum, GLint, GLint, GLint, GLint, GLint, GLint, GLsizei, GLsizei)) GL_REAL(339))(a0, a1, a2, a3, a4, a5, a6, a7, a8));
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -6214,6 +6302,7 @@ void glActiveTexture(GLenum a0) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum)) GL_REAL(374))(a0);
+    GL_CHANGED(GL_CHANGES_ACTIVE_UNIT, a0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -6230,6 +6319,7 @@ void glCompressedTexImage1D(GLenum a0, GLint a1, GLenum a2, GLsizei a3, GLint a4
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLint, GLenum, GLsizei, GLint, GLsizei, const GLvoid *)) GL_REAL(376))(a0, a1, a2, a3, a4, a5, a6);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -6239,6 +6329,7 @@ void glCompressedTexImage2D(GLenum a0, GLint a1, GLenum a2, GLsizei a3, GLsizei 
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     override_glCompressedTexImage2D(a0, a1, a2, a3, a4, a5, a6, a7);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -6247,6 +6338,7 @@ void glCompressedTexImage3D(GLenum a0, GLint a1, GLenum a2, GLsizei a3, GLsizei 
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLint, GLenum, GLsizei, GLsizei, GLsizei, GLint, GLsizei, const GLvoid *)) GL_REAL(378))(a0, a1, a2, a3, a4, a5, a6, a7, a8);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -6583,6 +6675,7 @@ void glActiveTextureARB(GLenum a0) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum)) GL_REAL(420))(a0);
+    GL_CHANGED(GL_CHANGES_ACTIVE_UNIT, a0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -6890,7 +6983,9 @@ void glMultiDrawArrays(GLenum a0, const GLint *a1, const GLsizei *a2, GLsizei a3
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
+    GL_BEFORE_DRAW(GL_DRAWS_PRIMITIVES);
     ((void (*)(GLenum, const GLint *, const GLsizei *, GLsizei)) GL_REAL(458))(a0, a1, a2, a3);
+    GL_AFTER_DRAW(GL_DRAWS_PRIMITIVES);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -6898,7 +6993,9 @@ void glMultiDrawElements(GLenum a0, const GLsizei *a1, GLenum a2, const void *co
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
+    GL_BEFORE_DRAW(GL_DRAWS_PRIMITIVES);
     ((void (*)(GLenum, const GLsizei *, GLenum, const void *const*, GLsizei)) GL_REAL(459))(a0, a1, a2, a3, a4);
+    GL_AFTER_DRAW(GL_DRAWS_PRIMITIVES);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -7685,6 +7782,7 @@ void glUseProgram(GLuint a0) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLuint)) GL_REAL(556))(a0);
+    GL_CHANGED(GL_CHANGES_BINDINGS, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -8228,6 +8326,7 @@ void glEnablei(GLenum a0, GLuint a1) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLuint)) GL_REAL(623))(a0, a1);
+    GL_CHANGED(GL_CHANGES_ALL, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -8238,6 +8337,7 @@ void glDisablei(GLenum a0, GLuint a1) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLuint)) GL_REAL(624))(a0, a1);
+    GL_CHANGED(GL_CHANGES_ALL, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -8690,6 +8790,7 @@ void glTexParameterIiv(GLenum a0, GLenum a1, const GLint *a2) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLenum, const GLint *)) GL_REAL(669))(a0, a1, a2);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -8700,6 +8801,7 @@ void glTexParameterIuiv(GLenum a0, GLenum a1, const GLuint *a2) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLenum, const GLuint *)) GL_REAL(670))(a0, a1, a2);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -8729,7 +8831,9 @@ void glClearBufferiv(GLenum a0, GLint a1, const GLint *a2) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
+    GL_BEFORE_DRAW(GL_DRAWS_OTHER);
     ((void (*)(GLenum, GLint, const GLint *)) GL_REAL(673))(a0, a1, a2);
+    GL_AFTER_DRAW(GL_DRAWS_OTHER);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -8739,7 +8843,9 @@ void glClearBufferuiv(GLenum a0, GLint a1, const GLuint *a2) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
+    GL_BEFORE_DRAW(GL_DRAWS_OTHER);
     ((void (*)(GLenum, GLint, const GLuint *)) GL_REAL(674))(a0, a1, a2);
+    GL_AFTER_DRAW(GL_DRAWS_OTHER);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -8749,7 +8855,9 @@ void glClearBufferfv(GLenum a0, GLint a1, const GLfloat *a2) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
+    GL_BEFORE_DRAW(GL_DRAWS_OTHER);
     ((void (*)(GLenum, GLint, const GLfloat *)) GL_REAL(675))(a0, a1, a2);
+    GL_AFTER_DRAW(GL_DRAWS_OTHER);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -8759,7 +8867,9 @@ void glClearBufferfi(GLenum a0, GLint a1, GLfloat a2, GLint a3) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
+    GL_BEFORE_DRAW(GL_DRAWS_OTHER);
     ((void (*)(GLenum, GLint, GLfloat, GLint)) GL_REAL(676))(a0, a1, a2, a3);
+    GL_AFTER_DRAW(GL_DRAWS_OTHER);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -8924,7 +9034,10 @@ void glBlitFramebuffer(GLint a0, GLint a1, GLint a2, GLint a3, GLint a4, GLint a
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, unsigned long, unsigned long)) GL_REAL(695))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, (unsigned long) a9);
+    GL_BEFORE_DRAW(GL_DRAWS_OTHER);
+    GL_HOST_CALL(((void (*)(GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, unsigned long, unsigned long)) GL_REAL(695))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, (unsigned long) a9),
+        ((void (*)(GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum)) GL_REAL(695))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9));
+    GL_AFTER_DRAW(GL_DRAWS_OTHER);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -9137,7 +9250,9 @@ void glDrawElementsBaseVertex(GLenum a0, GLsizei a1, GLenum a2, const void *a3, 
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
+    GL_BEFORE_DRAW(GL_DRAWS_PRIMITIVES);
     ((void (*)(GLenum, GLsizei, GLenum, const void *, GLint)) GL_REAL(716))(a0, a1, a2, a3, a4);
+    GL_AFTER_DRAW(GL_DRAWS_PRIMITIVES);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -9147,7 +9262,9 @@ void glDrawRangeElementsBaseVertex(GLenum a0, GLuint a1, GLuint a2, GLsizei a3, 
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
+    GL_BEFORE_DRAW(GL_DRAWS_PRIMITIVES);
     ((void (*)(GLenum, GLuint, GLuint, GLsizei, GLenum, const void *, GLint)) GL_REAL(717))(a0, a1, a2, a3, a4, a5, a6);
+    GL_AFTER_DRAW(GL_DRAWS_PRIMITIVES);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -9157,7 +9274,9 @@ void glDrawElementsInstancedBaseVertex(GLenum a0, GLsizei a1, GLenum a2, const v
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
+    GL_BEFORE_DRAW(GL_DRAWS_PRIMITIVES);
     ((void (*)(GLenum, GLsizei, GLenum, const void *, GLsizei, GLint)) GL_REAL(718))(a0, a1, a2, a3, a4, a5);
+    GL_AFTER_DRAW(GL_DRAWS_PRIMITIVES);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -9292,6 +9411,7 @@ void glTexImage2DMultisample(GLenum a0, GLsizei a1, GLenum a2, GLsizei a3, GLsiz
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLsizei, GLenum, GLsizei, GLsizei, GLboolean)) GL_REAL(731))(a0, a1, a2, a3, a4, a5);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -9302,6 +9422,7 @@ void glTexImage3DMultisample(GLenum a0, GLsizei a1, GLenum a2, GLsizei a3, GLsiz
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLsizei, GLenum, GLsizei, GLsizei, GLsizei, GLboolean)) GL_REAL(732))(a0, a1, a2, a3, a4, a5, a6);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -11319,6 +11440,7 @@ void glTexStorage1D(GLenum a0, GLsizei a1, GLenum a2, GLsizei a3) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLsizei, GLenum, GLsizei)) GL_REAL(934))(a0, a1, a2, a3);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -11329,6 +11451,7 @@ void glTexStorage2D(GLenum a0, GLsizei a1, GLenum a2, GLsizei a3, GLsizei a4) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLsizei, GLenum, GLsizei, GLsizei)) GL_REAL(935))(a0, a1, a2, a3, a4);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -11339,6 +11462,7 @@ void glTexStorage3D(GLenum a0, GLsizei a1, GLenum a2, GLsizei a3, GLsizei a4, GL
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLsizei, GLenum, GLsizei, GLsizei, GLsizei)) GL_REAL(936))(a0, a1, a2, a3, a4, a5);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -11408,7 +11532,8 @@ void glCopyImageSubData(GLuint a0, GLenum a1, GLint a2, GLint a3, GLint a4, GLin
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLuint, GLenum, GLint, GLint, GLint, GLint, GLuint, GLenum, long, long, long, long, long, long, long)) GL_REAL(943))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8, (long) a9, (long) a10, (long) a11, (long) a12, (long) a13, (long) a14);
+    GL_HOST_CALL(((void (*)(GLuint, GLenum, GLint, GLint, GLint, GLint, GLuint, GLenum, long, long, long, long, long, long, long)) GL_REAL(943))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8, (long) a9, (long) a10, (long) a11, (long) a12, (long) a13, (long) a14),
+        ((void (*)(GLuint, GLenum, GLint, GLint, GLint, GLint, GLuint, GLenum, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei)) GL_REAL(943))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14));
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -11612,6 +11737,7 @@ void glTexStorage2DMultisample(GLenum a0, GLsizei a1, GLenum a2, GLsizei a3, GLs
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLsizei, GLenum, GLsizei, GLsizei, GLboolean)) GL_REAL(963))(a0, a1, a2, a3, a4, a5);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -11622,6 +11748,7 @@ void glTexStorage3DMultisample(GLenum a0, GLsizei a1, GLenum a2, GLsizei a3, GLs
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLsizei, GLenum, GLsizei, GLsizei, GLsizei, GLboolean)) GL_REAL(964))(a0, a1, a2, a3, a4, a5, a6);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -11822,7 +11949,8 @@ void glClearTexSubImage(GLuint a0, GLint a1, GLint a2, GLint a3, GLint a4, GLsiz
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLuint, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, unsigned long, unsigned long, const void *)) GL_REAL(984))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, (unsigned long) a9, a10);
+    GL_HOST_CALL(((void (*)(GLuint, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, unsigned long, unsigned long, const void *)) GL_REAL(984))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, (unsigned long) a9, a10),
+        ((void (*)(GLuint, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, GLenum, GLenum, const void *)) GL_REAL(984))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10));
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -11853,6 +11981,7 @@ void glBindTextures(GLuint a0, GLsizei a1, const GLuint *a2) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLuint, GLsizei, const GLuint *)) GL_REAL(987))(a0, a1, a2);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -12255,7 +12384,8 @@ void glBlitNamedFramebuffer(GLuint a0, GLuint a1, GLint a2, GLint a3, GLint a4, 
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLuint, GLuint, GLint, GLint, GLint, GLint, GLint, GLint, long, long, unsigned long, unsigned long)) GL_REAL(1027))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8, (long) a9, (unsigned long) a10, (unsigned long) a11);
+    GL_HOST_CALL(((void (*)(GLuint, GLuint, GLint, GLint, GLint, GLint, GLint, GLint, long, long, unsigned long, unsigned long)) GL_REAL(1027))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8, (long) a9, (unsigned long) a10, (unsigned long) a11),
+        ((void (*)(GLuint, GLuint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum)) GL_REAL(1027))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11));
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -12367,6 +12497,7 @@ void glTextureStorage1D(GLuint a0, GLsizei a1, GLenum a2, GLsizei a3) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLuint, GLsizei, GLenum, GLsizei)) GL_REAL(1038))(a0, a1, a2, a3);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -12377,6 +12508,7 @@ void glTextureStorage2D(GLuint a0, GLsizei a1, GLenum a2, GLsizei a3, GLsizei a4
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLuint, GLsizei, GLenum, GLsizei, GLsizei)) GL_REAL(1039))(a0, a1, a2, a3, a4);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -12387,6 +12519,7 @@ void glTextureStorage3D(GLuint a0, GLsizei a1, GLenum a2, GLsizei a3, GLsizei a4
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLuint, GLsizei, GLenum, GLsizei, GLsizei, GLsizei)) GL_REAL(1040))(a0, a1, a2, a3, a4, a5);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -12397,6 +12530,7 @@ void glTextureStorage2DMultisample(GLuint a0, GLsizei a1, GLenum a2, GLsizei a3,
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLuint, GLsizei, GLenum, GLsizei, GLsizei, GLboolean)) GL_REAL(1041))(a0, a1, a2, a3, a4, a5);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -12407,6 +12541,7 @@ void glTextureStorage3DMultisample(GLuint a0, GLsizei a1, GLenum a2, GLsizei a3,
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLuint, GLsizei, GLenum, GLsizei, GLsizei, GLsizei, GLboolean)) GL_REAL(1042))(a0, a1, a2, a3, a4, a5, a6);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -12436,7 +12571,8 @@ void glTextureSubImage3D(GLuint a0, GLint a1, GLint a2, GLint a3, GLint a4, GLsi
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLuint, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, unsigned long, unsigned long, const void *)) GL_REAL(1045))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, (unsigned long) a9, a10);
+    GL_HOST_CALL(((void (*)(GLuint, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, unsigned long, unsigned long, const void *)) GL_REAL(1045))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, (unsigned long) a9, a10),
+        ((void (*)(GLuint, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, GLenum, GLenum, const void *)) GL_REAL(1045))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10));
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -12466,7 +12602,8 @@ void glCompressedTextureSubImage3D(GLuint a0, GLint a1, GLint a2, GLint a3, GLin
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLuint, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, unsigned long, long, const void *)) GL_REAL(1048))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, (long) a9, a10);
+    GL_HOST_CALL(((void (*)(GLuint, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, unsigned long, long, const void *)) GL_REAL(1048))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, (long) a9, a10),
+        ((void (*)(GLuint, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, GLenum, GLsizei, const void *)) GL_REAL(1048))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10));
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -12496,7 +12633,8 @@ void glCopyTextureSubImage3D(GLuint a0, GLint a1, GLint a2, GLint a3, GLint a4, 
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLuint, GLint, GLint, GLint, GLint, GLint, GLint, GLsizei, long)) GL_REAL(1051))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8);
+    GL_HOST_CALL(((void (*)(GLuint, GLint, GLint, GLint, GLint, GLint, GLint, GLsizei, long)) GL_REAL(1051))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8),
+        ((void (*)(GLuint, GLint, GLint, GLint, GLint, GLint, GLint, GLsizei, GLsizei)) GL_REAL(1051))(a0, a1, a2, a3, a4, a5, a6, a7, a8));
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -12507,6 +12645,7 @@ void glTextureParameterf(GLuint a0, GLenum a1, GLfloat a2) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLuint, GLenum, GLfloat)) GL_REAL(1052))(a0, a1, a2);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -12517,6 +12656,7 @@ void glTextureParameterfv(GLuint a0, GLenum a1, const GLfloat *a2) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLuint, GLenum, const GLfloat *)) GL_REAL(1053))(a0, a1, a2);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -12527,6 +12667,7 @@ void glTextureParameteri(GLuint a0, GLenum a1, GLint a2) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLuint, GLenum, GLint)) GL_REAL(1054))(a0, a1, a2);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -12537,6 +12678,7 @@ void glTextureParameterIiv(GLuint a0, GLenum a1, const GLint *a2) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLuint, GLenum, const GLint *)) GL_REAL(1055))(a0, a1, a2);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -12547,6 +12689,7 @@ void glTextureParameterIuiv(GLuint a0, GLenum a1, const GLuint *a2) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLuint, GLenum, const GLuint *)) GL_REAL(1056))(a0, a1, a2);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -12557,6 +12700,7 @@ void glTextureParameteriv(GLuint a0, GLenum a1, const GLint *a2) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLuint, GLenum, const GLint *)) GL_REAL(1057))(a0, a1, a2);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -12577,6 +12721,7 @@ void glBindTextureUnit(GLuint a0, GLuint a1) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLuint, GLuint)) GL_REAL(1059))(a0, a1);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -12886,7 +13031,8 @@ void glGetTextureSubImage(GLuint a0, GLint a1, GLint a2, GLint a3, GLint a4, GLs
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLuint, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, unsigned long, unsigned long, long, void *)) GL_REAL(1090))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, (unsigned long) a9, (long) a10, a11);
+    GL_HOST_CALL(((void (*)(GLuint, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, unsigned long, unsigned long, long, void *)) GL_REAL(1090))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, (unsigned long) a9, (long) a10, a11),
+        ((void (*)(GLuint, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, GLenum, GLenum, GLsizei, void *)) GL_REAL(1090))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11));
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -12896,7 +13042,8 @@ void glGetCompressedTextureSubImage(GLuint a0, GLint a1, GLint a2, GLint a3, GLi
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLuint, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, long, void *)) GL_REAL(1091))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8, a9);
+    GL_HOST_CALL(((void (*)(GLuint, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, long, void *)) GL_REAL(1091))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8, a9),
+        ((void (*)(GLuint, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, GLsizei, void *)) GL_REAL(1091))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9));
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -13452,7 +13599,9 @@ void glDrawArraysInstancedARB(GLenum a0, GLint a1, GLsizei a2, GLsizei a3) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
+    GL_BEFORE_DRAW(GL_DRAWS_PRIMITIVES);
     ((void (*)(GLenum, GLint, GLsizei, GLsizei)) GL_REAL(1146))(a0, a1, a2, a3);
+    GL_AFTER_DRAW(GL_DRAWS_PRIMITIVES);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -13462,7 +13611,9 @@ void glDrawElementsInstancedARB(GLenum a0, GLsizei a1, GLenum a2, const void *a3
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
+    GL_BEFORE_DRAW(GL_DRAWS_PRIMITIVES);
     ((void (*)(GLenum, GLsizei, GLenum, const void *, GLsizei)) GL_REAL(1147))(a0, a1, a2, a3, a4);
+    GL_AFTER_DRAW(GL_DRAWS_PRIMITIVES);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -13480,6 +13631,7 @@ void glBindProgramARB(GLenum a0, GLuint a1) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLuint)) GL_REAL(1149))(a0, a1);
+    GL_CHANGED(GL_CHANGES_BINDINGS, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -14530,6 +14682,7 @@ void glUseProgramObjectARB(GLhandleARB a0) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLhandleARB)) GL_REAL(1261))(a0);
+    GL_CHANGED(GL_CHANGES_BINDINGS, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -14862,7 +15015,8 @@ void glTexPageCommitmentARB(GLenum a0, GLint a1, GLint a2, GLint a3, GLint a4, G
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, unsigned long)) GL_REAL(1300))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8);
+    GL_HOST_CALL(((void (*)(GLenum, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, unsigned long)) GL_REAL(1300))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8),
+        ((void (*)(GLenum, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, GLboolean)) GL_REAL(1300))(a0, a1, a2, a3, a4, a5, a6, a7, a8));
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -14882,6 +15036,7 @@ void glCompressedTexImage3DARB(GLenum a0, GLint a1, GLenum a2, GLsizei a3, GLsiz
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLint, GLenum, GLsizei, GLsizei, GLsizei, GLint, GLsizei, const void *)) GL_REAL(1302))(a0, a1, a2, a3, a4, a5, a6, a7, a8);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -14891,6 +15046,7 @@ void glCompressedTexImage2DARB(GLenum a0, GLint a1, GLenum a2, GLsizei a3, GLsiz
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     override_glCompressedTexImage2DARB(a0, a1, a2, a3, a4, a5, a6, a7);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -14899,6 +15055,7 @@ void glCompressedTexImage1DARB(GLenum a0, GLint a1, GLenum a2, GLsizei a3, GLint
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLint, GLenum, GLsizei, GLint, GLsizei, const void *)) GL_REAL(1304))(a0, a1, a2, a3, a4, a5, a6);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -16200,6 +16357,7 @@ void glTexParameterxOES(GLenum a0, GLenum a1, GLfixed a2) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLenum, GLfixed)) GL_REAL(1452))(a0, a1, a2);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -16210,6 +16368,7 @@ void glTexParameterxvOES(GLenum a0, GLenum a1, const GLfixed *a2) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLenum, const GLfixed *)) GL_REAL(1453))(a0, a1, a2);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -16489,7 +16648,8 @@ void glMap2xOES(GLenum a0, GLfixed a1, GLfixed a2, GLint a3, GLint a4, GLfixed a
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLfixed, GLfixed, GLint, GLint, GLfixed, GLfixed, GLint, long, long)) GL_REAL(1481))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8, (long) a9);
+    GL_HOST_CALL(((void (*)(GLenum, GLfixed, GLfixed, GLint, GLint, GLfixed, GLfixed, GLint, long, long)) GL_REAL(1481))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8, (long) a9),
+        ((void (*)(GLenum, GLfixed, GLfixed, GLint, GLint, GLfixed, GLfixed, GLint, GLint, GLfixed)) GL_REAL(1481))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9));
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -17663,6 +17823,7 @@ void glTexStorageSparseAMD(GLenum a0, GLenum a1, GLsizei a2, GLsizei a3, GLsizei
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLenum, GLsizei, GLsizei, GLsizei, GLsizei, GLbitfield)) GL_REAL(1598))(a0, a1, a2, a3, a4, a5, a6);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -17673,6 +17834,7 @@ void glTextureStorageSparseAMD(GLuint a0, GLenum a1, GLenum a2, GLsizei a3, GLsi
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLuint, GLenum, GLenum, GLsizei, GLsizei, GLsizei, GLsizei, GLbitfield)) GL_REAL(1599))(a0, a1, a2, a3, a4, a5, a6, a7);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -18156,7 +18318,8 @@ void glColorFragmentOp2ATI(GLenum a0, GLuint a1, GLuint a2, GLuint a3, GLuint a4
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLuint, GLuint, GLuint, GLuint, GLuint, GLuint, GLuint, unsigned long, unsigned long)) GL_REAL(1653))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, (unsigned long) a9);
+    GL_HOST_CALL(((void (*)(GLenum, GLuint, GLuint, GLuint, GLuint, GLuint, GLuint, GLuint, unsigned long, unsigned long)) GL_REAL(1653))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, (unsigned long) a9),
+        ((void (*)(GLenum, GLuint, GLuint, GLuint, GLuint, GLuint, GLuint, GLuint, GLuint, GLuint)) GL_REAL(1653))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9));
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -18166,7 +18329,8 @@ void glColorFragmentOp3ATI(GLenum a0, GLuint a1, GLuint a2, GLuint a3, GLuint a4
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLuint, GLuint, GLuint, GLuint, GLuint, GLuint, GLuint, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)) GL_REAL(1654))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, (unsigned long) a9, (unsigned long) a10, (unsigned long) a11, (unsigned long) a12);
+    GL_HOST_CALL(((void (*)(GLenum, GLuint, GLuint, GLuint, GLuint, GLuint, GLuint, GLuint, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)) GL_REAL(1654))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, (unsigned long) a9, (unsigned long) a10, (unsigned long) a11, (unsigned long) a12),
+        ((void (*)(GLenum, GLuint, GLuint, GLuint, GLuint, GLuint, GLuint, GLuint, GLuint, GLuint, GLuint, GLuint, GLuint)) GL_REAL(1654))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12));
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -18186,7 +18350,8 @@ void glAlphaFragmentOp2ATI(GLenum a0, GLuint a1, GLuint a2, GLuint a3, GLuint a4
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLuint, GLuint, GLuint, GLuint, GLuint, GLuint, GLuint, unsigned long)) GL_REAL(1656))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8);
+    GL_HOST_CALL(((void (*)(GLenum, GLuint, GLuint, GLuint, GLuint, GLuint, GLuint, GLuint, unsigned long)) GL_REAL(1656))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8),
+        ((void (*)(GLenum, GLuint, GLuint, GLuint, GLuint, GLuint, GLuint, GLuint, GLuint)) GL_REAL(1656))(a0, a1, a2, a3, a4, a5, a6, a7, a8));
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -18196,7 +18361,8 @@ void glAlphaFragmentOp3ATI(GLenum a0, GLuint a1, GLuint a2, GLuint a3, GLuint a4
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLuint, GLuint, GLuint, GLuint, GLuint, GLuint, GLuint, unsigned long, unsigned long, unsigned long, unsigned long)) GL_REAL(1657))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, (unsigned long) a9, (unsigned long) a10, (unsigned long) a11);
+    GL_HOST_CALL(((void (*)(GLenum, GLuint, GLuint, GLuint, GLuint, GLuint, GLuint, GLuint, unsigned long, unsigned long, unsigned long, unsigned long)) GL_REAL(1657))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, (unsigned long) a9, (unsigned long) a10, (unsigned long) a11),
+        ((void (*)(GLenum, GLuint, GLuint, GLuint, GLuint, GLuint, GLuint, GLuint, GLuint, GLuint, GLuint, GLuint)) GL_REAL(1657))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11));
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -19334,6 +19500,7 @@ void glCopyTexImage1DEXT(GLenum a0, GLint a1, GLenum a2, GLint a3, GLint a4, GLs
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLint, GLenum, GLint, GLint, GLsizei, GLint)) GL_REAL(1773))(a0, a1, a2, a3, a4, a5, a6);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -19344,6 +19511,7 @@ void glCopyTexImage2DEXT(GLenum a0, GLint a1, GLenum a2, GLint a3, GLint a4, GLs
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLint, GLenum, GLint, GLint, GLsizei, GLsizei, GLint)) GL_REAL(1774))(a0, a1, a2, a3, a4, a5, a6, a7);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -19373,7 +19541,8 @@ void glCopyTexSubImage3DEXT(GLenum a0, GLint a1, GLint a2, GLint a3, GLint a4, G
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLint, GLint, GLint, GLint, GLint, GLint, GLsizei, long)) GL_REAL(1777))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8);
+    GL_HOST_CALL(((void (*)(GLenum, GLint, GLint, GLint, GLint, GLint, GLint, GLsizei, long)) GL_REAL(1777))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8),
+        ((void (*)(GLenum, GLint, GLint, GLint, GLint, GLint, GLint, GLsizei, GLsizei)) GL_REAL(1777))(a0, a1, a2, a3, a4, a5, a6, a7, a8));
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -19632,6 +19801,7 @@ void glTextureParameterfEXT(GLuint a0, GLenum a1, GLenum a2, GLfloat a3) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLuint, GLenum, GLenum, GLfloat)) GL_REAL(1803))(a0, a1, a2, a3);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -19642,6 +19812,7 @@ void glTextureParameterfvEXT(GLuint a0, GLenum a1, GLenum a2, const GLfloat *a3)
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLuint, GLenum, GLenum, const GLfloat *)) GL_REAL(1804))(a0, a1, a2, a3);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -19652,6 +19823,7 @@ void glTextureParameteriEXT(GLuint a0, GLenum a1, GLenum a2, GLint a3) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLuint, GLenum, GLenum, GLint)) GL_REAL(1805))(a0, a1, a2, a3);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -19662,6 +19834,7 @@ void glTextureParameterivEXT(GLuint a0, GLenum a1, GLenum a2, const GLint *a3) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLuint, GLenum, GLenum, const GLint *)) GL_REAL(1806))(a0, a1, a2, a3);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -19672,6 +19845,7 @@ void glTextureImage1DEXT(GLuint a0, GLenum a1, GLint a2, GLint a3, GLsizei a4, G
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLuint, GLenum, GLint, GLint, GLsizei, GLint, GLenum, GLenum, const void *)) GL_REAL(1807))(a0, a1, a2, a3, a4, a5, a6, a7, a8);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -19681,7 +19855,9 @@ void glTextureImage2DEXT(GLuint a0, GLenum a1, GLint a2, GLint a3, GLsizei a4, G
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLuint, GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, unsigned long, const void *)) GL_REAL(1808))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, a9);
+    GL_HOST_CALL(((void (*)(GLuint, GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, unsigned long, const void *)) GL_REAL(1808))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, a9),
+        ((void (*)(GLuint, GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const void *)) GL_REAL(1808))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9));
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -19701,7 +19877,8 @@ void glTextureSubImage2DEXT(GLuint a0, GLenum a1, GLint a2, GLint a3, GLint a4, 
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLuint, GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, unsigned long, const void *)) GL_REAL(1810))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, a9);
+    GL_HOST_CALL(((void (*)(GLuint, GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, unsigned long, const void *)) GL_REAL(1810))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, a9),
+        ((void (*)(GLuint, GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, const void *)) GL_REAL(1810))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9));
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -19712,6 +19889,7 @@ void glCopyTextureImage1DEXT(GLuint a0, GLenum a1, GLint a2, GLenum a3, GLint a4
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLuint, GLenum, GLint, GLenum, GLint, GLint, GLsizei, GLint)) GL_REAL(1811))(a0, a1, a2, a3, a4, a5, a6, a7);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -19721,7 +19899,9 @@ void glCopyTextureImage2DEXT(GLuint a0, GLenum a1, GLint a2, GLenum a3, GLint a4
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLuint, GLenum, GLint, GLenum, GLint, GLint, GLsizei, GLsizei, long)) GL_REAL(1812))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8);
+    GL_HOST_CALL(((void (*)(GLuint, GLenum, GLint, GLenum, GLint, GLint, GLsizei, GLsizei, long)) GL_REAL(1812))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8),
+        ((void (*)(GLuint, GLenum, GLint, GLenum, GLint, GLint, GLsizei, GLsizei, GLint)) GL_REAL(1812))(a0, a1, a2, a3, a4, a5, a6, a7, a8));
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -19741,7 +19921,8 @@ void glCopyTextureSubImage2DEXT(GLuint a0, GLenum a1, GLint a2, GLint a3, GLint 
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLuint, GLenum, GLint, GLint, GLint, GLint, GLint, GLsizei, long)) GL_REAL(1814))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8);
+    GL_HOST_CALL(((void (*)(GLuint, GLenum, GLint, GLint, GLint, GLint, GLint, GLsizei, long)) GL_REAL(1814))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8),
+        ((void (*)(GLuint, GLenum, GLint, GLint, GLint, GLint, GLint, GLsizei, GLsizei)) GL_REAL(1814))(a0, a1, a2, a3, a4, a5, a6, a7, a8));
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -19801,7 +19982,9 @@ void glTextureImage3DEXT(GLuint a0, GLenum a1, GLint a2, GLint a3, GLsizei a4, G
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLuint, GLenum, GLint, GLint, GLsizei, GLsizei, GLsizei, GLint, unsigned long, unsigned long, const void *)) GL_REAL(1820))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, (unsigned long) a9, a10);
+    GL_HOST_CALL(((void (*)(GLuint, GLenum, GLint, GLint, GLsizei, GLsizei, GLsizei, GLint, unsigned long, unsigned long, const void *)) GL_REAL(1820))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, (unsigned long) a9, a10),
+        ((void (*)(GLuint, GLenum, GLint, GLint, GLsizei, GLsizei, GLsizei, GLint, GLenum, GLenum, const void *)) GL_REAL(1820))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10));
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -19811,7 +19994,8 @@ void glTextureSubImage3DEXT(GLuint a0, GLenum a1, GLint a2, GLint a3, GLint a4, 
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLuint, GLenum, GLint, GLint, GLint, GLint, GLsizei, GLsizei, long, unsigned long, unsigned long, const void *)) GL_REAL(1821))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8, (unsigned long) a9, (unsigned long) a10, a11);
+    GL_HOST_CALL(((void (*)(GLuint, GLenum, GLint, GLint, GLint, GLint, GLsizei, GLsizei, long, unsigned long, unsigned long, const void *)) GL_REAL(1821))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8, (unsigned long) a9, (unsigned long) a10, a11),
+        ((void (*)(GLuint, GLenum, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, GLenum, GLenum, const void *)) GL_REAL(1821))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11));
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -19821,7 +20005,8 @@ void glCopyTextureSubImage3DEXT(GLuint a0, GLenum a1, GLint a2, GLint a3, GLint 
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLuint, GLenum, GLint, GLint, GLint, GLint, GLint, GLint, long, long)) GL_REAL(1822))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8, (long) a9);
+    GL_HOST_CALL(((void (*)(GLuint, GLenum, GLint, GLint, GLint, GLint, GLint, GLint, long, long)) GL_REAL(1822))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8, (long) a9),
+        ((void (*)(GLuint, GLenum, GLint, GLint, GLint, GLint, GLint, GLint, GLsizei, GLsizei)) GL_REAL(1822))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9));
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -19832,6 +20017,7 @@ void glBindMultiTextureEXT(GLenum a0, GLenum a1, GLuint a2) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLenum, GLuint)) GL_REAL(1823))(a0, a1, a2);
+    GL_CHANGED(GL_CHANGES_ALL, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -19852,6 +20038,7 @@ void glMultiTexEnvfEXT(GLenum a0, GLenum a1, GLenum a2, GLfloat a3) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLenum, GLenum, GLfloat)) GL_REAL(1825))(a0, a1, a2, a3);
+    GL_CHANGED(GL_CHANGES_ALL, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -19862,6 +20049,7 @@ void glMultiTexEnvfvEXT(GLenum a0, GLenum a1, GLenum a2, const GLfloat *a3) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLenum, GLenum, const GLfloat *)) GL_REAL(1826))(a0, a1, a2, a3);
+    GL_CHANGED(GL_CHANGES_ALL, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -19872,6 +20060,7 @@ void glMultiTexEnviEXT(GLenum a0, GLenum a1, GLenum a2, GLint a3) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLenum, GLenum, GLint)) GL_REAL(1827))(a0, a1, a2, a3);
+    GL_CHANGED(GL_CHANGES_ALL, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -19882,6 +20071,7 @@ void glMultiTexEnvivEXT(GLenum a0, GLenum a1, GLenum a2, const GLint *a3) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLenum, GLenum, const GLint *)) GL_REAL(1828))(a0, a1, a2, a3);
+    GL_CHANGED(GL_CHANGES_ALL, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -20002,6 +20192,7 @@ void glMultiTexParameteriEXT(GLenum a0, GLenum a1, GLenum a2, GLint a3) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLenum, GLenum, GLint)) GL_REAL(1840))(a0, a1, a2, a3);
+    GL_CHANGED(GL_CHANGES_ALL, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -20012,6 +20203,7 @@ void glMultiTexParameterivEXT(GLenum a0, GLenum a1, GLenum a2, const GLint *a3) 
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLenum, GLenum, const GLint *)) GL_REAL(1841))(a0, a1, a2, a3);
+    GL_CHANGED(GL_CHANGES_ALL, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -20022,6 +20214,7 @@ void glMultiTexParameterfEXT(GLenum a0, GLenum a1, GLenum a2, GLfloat a3) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLenum, GLenum, GLfloat)) GL_REAL(1842))(a0, a1, a2, a3);
+    GL_CHANGED(GL_CHANGES_ALL, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -20032,6 +20225,7 @@ void glMultiTexParameterfvEXT(GLenum a0, GLenum a1, GLenum a2, const GLfloat *a3
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLenum, GLenum, const GLfloat *)) GL_REAL(1843))(a0, a1, a2, a3);
+    GL_CHANGED(GL_CHANGES_ALL, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -20042,6 +20236,7 @@ void glMultiTexImage1DEXT(GLenum a0, GLenum a1, GLint a2, GLint a3, GLsizei a4, 
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLenum, GLint, GLint, GLsizei, GLint, GLenum, GLenum, const void *)) GL_REAL(1844))(a0, a1, a2, a3, a4, a5, a6, a7, a8);
+    GL_CHANGED(GL_CHANGES_ALL, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -20051,7 +20246,9 @@ void glMultiTexImage2DEXT(GLenum a0, GLenum a1, GLint a2, GLint a3, GLsizei a4, 
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, unsigned long, const void *)) GL_REAL(1845))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, a9);
+    GL_HOST_CALL(((void (*)(GLenum, GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, unsigned long, const void *)) GL_REAL(1845))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, a9),
+        ((void (*)(GLenum, GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const void *)) GL_REAL(1845))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9));
+    GL_CHANGED(GL_CHANGES_ALL, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -20062,6 +20259,7 @@ void glMultiTexSubImage1DEXT(GLenum a0, GLenum a1, GLint a2, GLint a3, GLsizei a
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLenum, GLint, GLint, GLsizei, GLenum, GLenum, const void *)) GL_REAL(1846))(a0, a1, a2, a3, a4, a5, a6, a7);
+    GL_CHANGED(GL_CHANGES_ALL, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -20071,7 +20269,9 @@ void glMultiTexSubImage2DEXT(GLenum a0, GLenum a1, GLint a2, GLint a3, GLint a4,
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, unsigned long, const void *)) GL_REAL(1847))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, a9);
+    GL_HOST_CALL(((void (*)(GLenum, GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, unsigned long, const void *)) GL_REAL(1847))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, a9),
+        ((void (*)(GLenum, GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, const void *)) GL_REAL(1847))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9));
+    GL_CHANGED(GL_CHANGES_ALL, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -20082,6 +20282,7 @@ void glCopyMultiTexImage1DEXT(GLenum a0, GLenum a1, GLint a2, GLenum a3, GLint a
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLenum, GLint, GLenum, GLint, GLint, GLsizei, GLint)) GL_REAL(1848))(a0, a1, a2, a3, a4, a5, a6, a7);
+    GL_CHANGED(GL_CHANGES_ALL, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -20091,7 +20292,9 @@ void glCopyMultiTexImage2DEXT(GLenum a0, GLenum a1, GLint a2, GLenum a3, GLint a
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum, GLint, GLenum, GLint, GLint, GLsizei, GLsizei, long)) GL_REAL(1849))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8);
+    GL_HOST_CALL(((void (*)(GLenum, GLenum, GLint, GLenum, GLint, GLint, GLsizei, GLsizei, long)) GL_REAL(1849))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8),
+        ((void (*)(GLenum, GLenum, GLint, GLenum, GLint, GLint, GLsizei, GLsizei, GLint)) GL_REAL(1849))(a0, a1, a2, a3, a4, a5, a6, a7, a8));
+    GL_CHANGED(GL_CHANGES_ALL, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -20102,6 +20305,7 @@ void glCopyMultiTexSubImage1DEXT(GLenum a0, GLenum a1, GLint a2, GLint a3, GLint
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLenum, GLint, GLint, GLint, GLint, GLsizei)) GL_REAL(1850))(a0, a1, a2, a3, a4, a5, a6);
+    GL_CHANGED(GL_CHANGES_ALL, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -20111,7 +20315,9 @@ void glCopyMultiTexSubImage2DEXT(GLenum a0, GLenum a1, GLint a2, GLint a3, GLint
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum, GLint, GLint, GLint, GLint, GLint, GLsizei, long)) GL_REAL(1851))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8);
+    GL_HOST_CALL(((void (*)(GLenum, GLenum, GLint, GLint, GLint, GLint, GLint, GLsizei, long)) GL_REAL(1851))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8),
+        ((void (*)(GLenum, GLenum, GLint, GLint, GLint, GLint, GLint, GLsizei, GLsizei)) GL_REAL(1851))(a0, a1, a2, a3, a4, a5, a6, a7, a8));
+    GL_CHANGED(GL_CHANGES_ALL, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -20171,7 +20377,9 @@ void glMultiTexImage3DEXT(GLenum a0, GLenum a1, GLint a2, GLint a3, GLsizei a4, 
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum, GLint, GLint, GLsizei, GLsizei, GLsizei, GLint, unsigned long, unsigned long, const void *)) GL_REAL(1857))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, (unsigned long) a9, a10);
+    GL_HOST_CALL(((void (*)(GLenum, GLenum, GLint, GLint, GLsizei, GLsizei, GLsizei, GLint, unsigned long, unsigned long, const void *)) GL_REAL(1857))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, (unsigned long) a9, a10),
+        ((void (*)(GLenum, GLenum, GLint, GLint, GLsizei, GLsizei, GLsizei, GLint, GLenum, GLenum, const void *)) GL_REAL(1857))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10));
+    GL_CHANGED(GL_CHANGES_ALL, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -20181,7 +20389,9 @@ void glMultiTexSubImage3DEXT(GLenum a0, GLenum a1, GLint a2, GLint a3, GLint a4,
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum, GLint, GLint, GLint, GLint, GLsizei, GLsizei, long, unsigned long, unsigned long, const void *)) GL_REAL(1858))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8, (unsigned long) a9, (unsigned long) a10, a11);
+    GL_HOST_CALL(((void (*)(GLenum, GLenum, GLint, GLint, GLint, GLint, GLsizei, GLsizei, long, unsigned long, unsigned long, const void *)) GL_REAL(1858))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8, (unsigned long) a9, (unsigned long) a10, a11),
+        ((void (*)(GLenum, GLenum, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, GLenum, GLenum, const void *)) GL_REAL(1858))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11));
+    GL_CHANGED(GL_CHANGES_ALL, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -20191,7 +20401,9 @@ void glCopyMultiTexSubImage3DEXT(GLenum a0, GLenum a1, GLint a2, GLint a3, GLint
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum, GLint, GLint, GLint, GLint, GLint, GLint, long, long)) GL_REAL(1859))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8, (long) a9);
+    GL_HOST_CALL(((void (*)(GLenum, GLenum, GLint, GLint, GLint, GLint, GLint, GLint, long, long)) GL_REAL(1859))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8, (long) a9),
+        ((void (*)(GLenum, GLenum, GLint, GLint, GLint, GLint, GLint, GLint, GLsizei, GLsizei)) GL_REAL(1859))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9));
+    GL_CHANGED(GL_CHANGES_ALL, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -20252,6 +20464,7 @@ void glEnableIndexedEXT(GLenum a0, GLuint a1) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLuint)) GL_REAL(1865))(a0, a1);
+    GL_CHANGED(GL_CHANGES_ALL, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -20262,6 +20475,7 @@ void glDisableIndexedEXT(GLenum a0, GLuint a1) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLuint)) GL_REAL(1866))(a0, a1);
+    GL_CHANGED(GL_CHANGES_ALL, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -20298,7 +20512,9 @@ void glCompressedTextureImage3DEXT(GLuint a0, GLenum a1, GLint a2, GLenum a3, GL
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLuint, GLenum, GLint, GLenum, GLsizei, GLsizei, GLsizei, GLint, long, const void *)) GL_REAL(1870))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8, a9);
+    GL_HOST_CALL(((void (*)(GLuint, GLenum, GLint, GLenum, GLsizei, GLsizei, GLsizei, GLint, long, const void *)) GL_REAL(1870))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8, a9),
+        ((void (*)(GLuint, GLenum, GLint, GLenum, GLsizei, GLsizei, GLsizei, GLint, GLsizei, const void *)) GL_REAL(1870))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9));
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -20309,6 +20525,7 @@ void glCompressedTextureImage2DEXT(GLuint a0, GLenum a1, GLint a2, GLenum a3, GL
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLuint, GLenum, GLint, GLenum, GLsizei, GLsizei, GLint, GLsizei, const void *)) GL_REAL(1871))(a0, a1, a2, a3, a4, a5, a6, a7, a8);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -20319,6 +20536,7 @@ void glCompressedTextureImage1DEXT(GLuint a0, GLenum a1, GLint a2, GLenum a3, GL
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLuint, GLenum, GLint, GLenum, GLsizei, GLint, GLsizei, const void *)) GL_REAL(1872))(a0, a1, a2, a3, a4, a5, a6, a7);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -20328,7 +20546,8 @@ void glCompressedTextureSubImage3DEXT(GLuint a0, GLenum a1, GLint a2, GLint a3, 
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLuint, GLenum, GLint, GLint, GLint, GLint, GLsizei, GLsizei, long, unsigned long, long, const void *)) GL_REAL(1873))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8, (unsigned long) a9, (long) a10, a11);
+    GL_HOST_CALL(((void (*)(GLuint, GLenum, GLint, GLint, GLint, GLint, GLsizei, GLsizei, long, unsigned long, long, const void *)) GL_REAL(1873))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8, (unsigned long) a9, (long) a10, a11),
+        ((void (*)(GLuint, GLenum, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, GLenum, GLsizei, const void *)) GL_REAL(1873))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11));
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -20338,7 +20557,8 @@ void glCompressedTextureSubImage2DEXT(GLuint a0, GLenum a1, GLint a2, GLint a3, 
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLuint, GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, long, const void *)) GL_REAL(1874))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8, a9);
+    GL_HOST_CALL(((void (*)(GLuint, GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, long, const void *)) GL_REAL(1874))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8, a9),
+        ((void (*)(GLuint, GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLsizei, const void *)) GL_REAL(1874))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9));
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -20368,7 +20588,9 @@ void glCompressedMultiTexImage3DEXT(GLenum a0, GLenum a1, GLint a2, GLenum a3, G
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum, GLint, GLenum, GLsizei, GLsizei, GLsizei, GLint, long, const void *)) GL_REAL(1877))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8, a9);
+    GL_HOST_CALL(((void (*)(GLenum, GLenum, GLint, GLenum, GLsizei, GLsizei, GLsizei, GLint, long, const void *)) GL_REAL(1877))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8, a9),
+        ((void (*)(GLenum, GLenum, GLint, GLenum, GLsizei, GLsizei, GLsizei, GLint, GLsizei, const void *)) GL_REAL(1877))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9));
+    GL_CHANGED(GL_CHANGES_ALL, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -20379,6 +20601,7 @@ void glCompressedMultiTexImage2DEXT(GLenum a0, GLenum a1, GLint a2, GLenum a3, G
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLenum, GLint, GLenum, GLsizei, GLsizei, GLint, GLsizei, const void *)) GL_REAL(1878))(a0, a1, a2, a3, a4, a5, a6, a7, a8);
+    GL_CHANGED(GL_CHANGES_ALL, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -20389,6 +20612,7 @@ void glCompressedMultiTexImage1DEXT(GLenum a0, GLenum a1, GLint a2, GLenum a3, G
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLenum, GLint, GLenum, GLsizei, GLint, GLsizei, const void *)) GL_REAL(1879))(a0, a1, a2, a3, a4, a5, a6, a7);
+    GL_CHANGED(GL_CHANGES_ALL, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -20398,7 +20622,9 @@ void glCompressedMultiTexSubImage3DEXT(GLenum a0, GLenum a1, GLint a2, GLint a3,
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum, GLint, GLint, GLint, GLint, GLsizei, GLsizei, long, unsigned long, long, const void *)) GL_REAL(1880))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8, (unsigned long) a9, (long) a10, a11);
+    GL_HOST_CALL(((void (*)(GLenum, GLenum, GLint, GLint, GLint, GLint, GLsizei, GLsizei, long, unsigned long, long, const void *)) GL_REAL(1880))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8, (unsigned long) a9, (long) a10, a11),
+        ((void (*)(GLenum, GLenum, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, GLenum, GLsizei, const void *)) GL_REAL(1880))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11));
+    GL_CHANGED(GL_CHANGES_ALL, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -20408,7 +20634,9 @@ void glCompressedMultiTexSubImage2DEXT(GLenum a0, GLenum a1, GLint a2, GLint a3,
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, long, const void *)) GL_REAL(1881))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8, a9);
+    GL_HOST_CALL(((void (*)(GLenum, GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, long, const void *)) GL_REAL(1881))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8, a9),
+        ((void (*)(GLenum, GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLsizei, const void *)) GL_REAL(1881))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9));
+    GL_CHANGED(GL_CHANGES_ALL, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -20419,6 +20647,7 @@ void glCompressedMultiTexSubImage1DEXT(GLenum a0, GLenum a1, GLint a2, GLint a3,
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLenum, GLint, GLint, GLsizei, GLenum, GLsizei, const void *)) GL_REAL(1882))(a0, a1, a2, a3, a4, a5, a6, a7);
+    GL_CHANGED(GL_CHANGES_ALL, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -20821,6 +21050,7 @@ void glTextureParameterIivEXT(GLuint a0, GLenum a1, GLenum a2, const GLint *a3) 
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLuint, GLenum, GLenum, const GLint *)) GL_REAL(1922))(a0, a1, a2, a3);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -20831,6 +21061,7 @@ void glTextureParameterIuivEXT(GLuint a0, GLenum a1, GLenum a2, const GLuint *a3
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLuint, GLenum, GLenum, const GLuint *)) GL_REAL(1923))(a0, a1, a2, a3);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -20861,6 +21092,7 @@ void glMultiTexParameterIivEXT(GLenum a0, GLenum a1, GLenum a2, const GLint *a3)
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLenum, GLenum, const GLint *)) GL_REAL(1926))(a0, a1, a2, a3);
+    GL_CHANGED(GL_CHANGES_ALL, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -20871,6 +21103,7 @@ void glMultiTexParameterIuivEXT(GLenum a0, GLenum a1, GLenum a2, const GLuint *a
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLenum, GLenum, const GLuint *)) GL_REAL(1927))(a0, a1, a2, a3);
+    GL_CHANGED(GL_CHANGES_ALL, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -21873,6 +22106,7 @@ void glTextureStorage1DEXT(GLuint a0, GLenum a1, GLsizei a2, GLenum a3, GLsizei 
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLuint, GLenum, GLsizei, GLenum, GLsizei)) GL_REAL(2027))(a0, a1, a2, a3, a4);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -21883,6 +22117,7 @@ void glTextureStorage2DEXT(GLuint a0, GLenum a1, GLsizei a2, GLenum a3, GLsizei 
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLuint, GLenum, GLsizei, GLenum, GLsizei, GLsizei)) GL_REAL(2028))(a0, a1, a2, a3, a4, a5);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -21893,6 +22128,7 @@ void glTextureStorage3DEXT(GLuint a0, GLenum a1, GLsizei a2, GLenum a3, GLsizei 
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLuint, GLenum, GLsizei, GLenum, GLsizei, GLsizei, GLsizei)) GL_REAL(2029))(a0, a1, a2, a3, a4, a5, a6);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -21903,6 +22139,7 @@ void glTextureStorage2DMultisampleEXT(GLuint a0, GLenum a1, GLsizei a2, GLenum a
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLuint, GLenum, GLsizei, GLenum, GLsizei, GLsizei, GLboolean)) GL_REAL(2030))(a0, a1, a2, a3, a4, a5, a6);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -21913,6 +22150,7 @@ void glTextureStorage3DMultisampleEXT(GLuint a0, GLenum a1, GLsizei a2, GLenum a
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLuint, GLenum, GLsizei, GLenum, GLsizei, GLsizei, GLsizei, GLboolean)) GL_REAL(2031))(a0, a1, a2, a3, a4, a5, a6, a7);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -21992,7 +22230,8 @@ void glTexturePageCommitmentEXT(GLuint a0, GLint a1, GLint a2, GLint a3, GLint a
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLuint, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, unsigned long)) GL_REAL(2039))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8);
+    GL_HOST_CALL(((void (*)(GLuint, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, unsigned long)) GL_REAL(2039))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8),
+        ((void (*)(GLuint, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, GLboolean)) GL_REAL(2039))(a0, a1, a2, a3, a4, a5, a6, a7, a8));
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -22022,7 +22261,9 @@ void glDrawArraysInstancedEXT(GLenum a0, GLint a1, GLsizei a2, GLsizei a3) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
+    GL_BEFORE_DRAW(GL_DRAWS_PRIMITIVES);
     ((void (*)(GLenum, GLint, GLsizei, GLsizei)) GL_REAL(2042))(a0, a1, a2, a3);
+    GL_AFTER_DRAW(GL_DRAWS_PRIMITIVES);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -22032,7 +22273,9 @@ void glDrawElementsInstancedEXT(GLenum a0, GLsizei a1, GLenum a2, const void *a3
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
+    GL_BEFORE_DRAW(GL_DRAWS_PRIMITIVES);
     ((void (*)(GLenum, GLsizei, GLenum, const void *, GLsizei)) GL_REAL(2043))(a0, a1, a2, a3, a4);
+    GL_AFTER_DRAW(GL_DRAWS_PRIMITIVES);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -22041,7 +22284,9 @@ void glDrawRangeElementsEXT(GLenum a0, GLuint a1, GLuint a2, GLsizei a3, GLenum 
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
+    GL_BEFORE_DRAW(GL_DRAWS_PRIMITIVES);
     ((void (*)(GLenum, GLuint, GLuint, GLsizei, GLenum, const void *)) GL_REAL(2044))(a0, a1, a2, a3, a4, a5);
+    GL_AFTER_DRAW(GL_DRAWS_PRIMITIVES);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -22109,7 +22354,10 @@ void glBlitFramebufferEXT(GLint a0, GLint a1, GLint a2, GLint a3, GLint a4, GLin
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, unsigned long, unsigned long)) GL_REAL(2052))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, (unsigned long) a9);
+    GL_BEFORE_DRAW(GL_DRAWS_OTHER);
+    GL_HOST_CALL(((void (*)(GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, unsigned long, unsigned long)) GL_REAL(2052))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, (unsigned long) a9),
+        ((void (*)(GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum)) GL_REAL(2052))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9));
+    GL_AFTER_DRAW(GL_DRAWS_OTHER);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -22602,6 +22850,7 @@ void glTexStorageMem2DEXT(GLenum a0, GLsizei a1, GLenum a2, GLsizei a3, GLsizei 
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLsizei, GLenum, GLsizei, GLsizei, GLuint, GLuint64)) GL_REAL(2107))(a0, a1, a2, a3, a4, a5, a6);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -22612,6 +22861,7 @@ void glTexStorageMem2DMultisampleEXT(GLenum a0, GLsizei a1, GLenum a2, GLsizei a
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLsizei, GLenum, GLsizei, GLsizei, GLboolean, GLuint, GLuint64)) GL_REAL(2108))(a0, a1, a2, a3, a4, a5, a6, a7);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -22622,6 +22872,7 @@ void glTexStorageMem3DEXT(GLenum a0, GLsizei a1, GLenum a2, GLsizei a3, GLsizei 
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLsizei, GLenum, GLsizei, GLsizei, GLsizei, GLuint, GLuint64)) GL_REAL(2109))(a0, a1, a2, a3, a4, a5, a6, a7);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -22632,6 +22883,7 @@ void glTexStorageMem3DMultisampleEXT(GLenum a0, GLsizei a1, GLenum a2, GLsizei a
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLsizei, GLenum, GLsizei, GLsizei, GLsizei, GLboolean, GLuint, GLuint64)) GL_REAL(2110))(a0, a1, a2, a3, a4, a5, a6, a7, a8);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -22652,6 +22904,7 @@ void glTextureStorageMem2DEXT(GLuint a0, GLsizei a1, GLenum a2, GLsizei a3, GLsi
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLuint, GLsizei, GLenum, GLsizei, GLsizei, GLuint, GLuint64)) GL_REAL(2112))(a0, a1, a2, a3, a4, a5, a6);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -22662,6 +22915,7 @@ void glTextureStorageMem2DMultisampleEXT(GLuint a0, GLsizei a1, GLenum a2, GLsiz
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLuint, GLsizei, GLenum, GLsizei, GLsizei, GLboolean, GLuint, GLuint64)) GL_REAL(2113))(a0, a1, a2, a3, a4, a5, a6, a7);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -22672,6 +22926,7 @@ void glTextureStorageMem3DEXT(GLuint a0, GLsizei a1, GLenum a2, GLsizei a3, GLsi
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLuint, GLsizei, GLenum, GLsizei, GLsizei, GLsizei, GLuint, GLuint64)) GL_REAL(2114))(a0, a1, a2, a3, a4, a5, a6, a7);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -22682,6 +22937,7 @@ void glTextureStorageMem3DMultisampleEXT(GLuint a0, GLsizei a1, GLenum a2, GLsiz
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLuint, GLsizei, GLenum, GLsizei, GLsizei, GLsizei, GLboolean, GLuint, GLuint64)) GL_REAL(2115))(a0, a1, a2, a3, a4, a5, a6, a7, a8);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -22702,6 +22958,7 @@ void glTexStorageMem1DEXT(GLenum a0, GLsizei a1, GLenum a2, GLsizei a3, GLuint a
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLsizei, GLenum, GLsizei, GLuint, GLuint64)) GL_REAL(2117))(a0, a1, a2, a3, a4, a5);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -22712,6 +22969,7 @@ void glTextureStorageMem1DEXT(GLuint a0, GLsizei a1, GLenum a2, GLsizei a3, GLui
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLuint, GLsizei, GLenum, GLsizei, GLuint, GLuint64)) GL_REAL(2118))(a0, a1, a2, a3, a4, a5);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -22750,7 +23008,9 @@ void glMultiDrawArraysEXT(GLenum a0, const GLint *a1, const GLsizei *a2, GLsizei
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
+    GL_BEFORE_DRAW(GL_DRAWS_PRIMITIVES);
     ((void (*)(GLenum, const GLint *, const GLsizei *, GLsizei)) GL_REAL(2122))(a0, a1, a2, a3);
+    GL_AFTER_DRAW(GL_DRAWS_PRIMITIVES);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -22758,7 +23018,9 @@ void glMultiDrawElementsEXT(GLenum a0, const GLsizei *a1, GLenum a2, const void 
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
+    GL_BEFORE_DRAW(GL_DRAWS_PRIMITIVES);
     ((void (*)(GLenum, const GLsizei *, GLenum, const void *const*, GLsizei)) GL_REAL(2123))(a0, a1, a2, a3, a4);
+    GL_AFTER_DRAW(GL_DRAWS_PRIMITIVES);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -23275,7 +23537,9 @@ void glTexImage3DEXT(GLenum a0, GLint a1, GLenum a2, GLsizei a3, GLsizei a4, GLs
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLint, GLenum, GLsizei, GLsizei, GLsizei, GLint, GLenum, unsigned long, const void *)) GL_REAL(2179))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, a9);
+    GL_HOST_CALL(((void (*)(GLenum, GLint, GLenum, GLsizei, GLsizei, GLsizei, GLint, GLenum, unsigned long, const void *)) GL_REAL(2179))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, a9),
+        ((void (*)(GLenum, GLint, GLenum, GLsizei, GLsizei, GLsizei, GLint, GLenum, GLenum, const void *)) GL_REAL(2179))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9));
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -23313,6 +23577,7 @@ void glTexParameterIivEXT(GLenum a0, GLenum a1, const GLint *a2) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLenum, const GLint *)) GL_REAL(2183))(a0, a1, a2);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -23321,6 +23586,7 @@ void glTexParameterIuivEXT(GLenum a0, GLenum a1, const GLuint *a2) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLenum, const GLuint *)) GL_REAL(2184))(a0, a1, a2);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -23375,6 +23641,7 @@ void glBindTextureEXT(GLenum a0, GLuint a1) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLuint)) GL_REAL(2190))(a0, a1);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -23385,6 +23652,7 @@ void glDeleteTexturesEXT(GLsizei a0, const GLuint *a1) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLsizei, const GLuint *)) GL_REAL(2191))(a0, a1);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -23531,7 +23799,9 @@ void glDrawArraysEXT(GLenum a0, GLint a1, GLsizei a2) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
+    GL_BEFORE_DRAW(GL_DRAWS_PRIMITIVES);
     ((void (*)(GLenum, GLint, GLsizei)) GL_REAL(2207))(a0, a1, a2);
+    GL_AFTER_DRAW(GL_DRAWS_PRIMITIVES);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -24913,7 +25183,8 @@ GLuint glAsyncCopyBufferSubDataNVX(GLsizei a0, const GLuint *a1, const GLuint64 
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return (GLuint) 0;
-    GLuint result = ((GLuint (*)(GLsizei, const GLuint *, const GLuint64 *, GLuint, GLbitfield, GLuint, GLuint, GLintptr, GLintptr, GLsizeiptr, long, const GLuint *, const GLuint64 *)) GL_REAL(2344))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, (long) a10, a11, a12);
+    GLuint result = GL_HOST_CALL(((GLuint (*)(GLsizei, const GLuint *, const GLuint64 *, GLuint, GLbitfield, GLuint, GLuint, GLintptr, GLintptr, GLsizeiptr, long, const GLuint *, const GLuint64 *)) GL_REAL(2344))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, (long) a10, a11, a12),
+        ((GLuint (*)(GLsizei, const GLuint *, const GLuint64 *, GLuint, GLbitfield, GLuint, GLuint, GLintptr, GLintptr, GLsizeiptr, GLsizei, const GLuint *, const GLuint64 *)) GL_REAL(2344))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12));
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
     return result;
@@ -24924,7 +25195,8 @@ GLuint glAsyncCopyImageSubDataNVX(GLsizei a0, const GLuint *a1, const GLuint64 *
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return (GLuint) 0;
-    GLuint result = ((GLuint (*)(GLsizei, const GLuint *, const GLuint64 *, GLuint, GLbitfield, GLuint, GLenum, GLint, long, long, long, unsigned long, unsigned long, long, long, long, long, long, long, long, long, const GLuint *, const GLuint64 *)) GL_REAL(2345))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8, (long) a9, (long) a10, (unsigned long) a11, (unsigned long) a12, (long) a13, (long) a14, (long) a15, (long) a16, (long) a17, (long) a18, (long) a19, (long) a20, a21, a22);
+    GLuint result = GL_HOST_CALL(((GLuint (*)(GLsizei, const GLuint *, const GLuint64 *, GLuint, GLbitfield, GLuint, GLenum, GLint, long, long, long, unsigned long, unsigned long, long, long, long, long, long, long, long, long, const GLuint *, const GLuint64 *)) GL_REAL(2345))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8, (long) a9, (long) a10, (unsigned long) a11, (unsigned long) a12, (long) a13, (long) a14, (long) a15, (long) a16, (long) a17, (long) a18, (long) a19, (long) a20, a21, a22),
+        ((GLuint (*)(GLsizei, const GLuint *, const GLuint64 *, GLuint, GLbitfield, GLuint, GLenum, GLint, GLint, GLint, GLint, GLuint, GLenum, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, GLsizei, const GLuint *, const GLuint64 *)) GL_REAL(2345))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16, a17, a18, a19, a20, a21, a22));
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
     return result;
@@ -24945,7 +25217,8 @@ void glLGPUCopyImageSubDataNVX(GLuint a0, GLbitfield a1, GLuint a2, GLenum a3, G
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLuint, GLbitfield, GLuint, GLenum, GLint, GLint, GLint, GLint, unsigned long, unsigned long, long, long, long, long, long, long, long)) GL_REAL(2347))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, (unsigned long) a9, (long) a10, (long) a11, (long) a12, (long) a13, (long) a14, (long) a15, (long) a16);
+    GL_HOST_CALL(((void (*)(GLuint, GLbitfield, GLuint, GLenum, GLint, GLint, GLint, GLint, unsigned long, unsigned long, long, long, long, long, long, long, long)) GL_REAL(2347))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, (unsigned long) a9, (long) a10, (long) a11, (long) a12, (long) a13, (long) a14, (long) a15, (long) a16),
+        ((void (*)(GLuint, GLbitfield, GLuint, GLenum, GLint, GLint, GLint, GLint, GLuint, GLenum, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei)) GL_REAL(2347))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16));
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -25445,7 +25718,8 @@ void glCopyImageSubDataNV(GLuint a0, GLenum a1, GLint a2, GLint a3, GLint a4, GL
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLuint, GLenum, GLint, GLint, GLint, GLint, GLuint, GLenum, long, long, long, long, long, long, long)) GL_REAL(2396))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8, (long) a9, (long) a10, (long) a11, (long) a12, (long) a13, (long) a14);
+    GL_HOST_CALL(((void (*)(GLuint, GLenum, GLint, GLint, GLint, GLint, GLuint, GLenum, long, long, long, long, long, long, long)) GL_REAL(2396))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8, (long) a9, (long) a10, (long) a11, (long) a12, (long) a13, (long) a14),
+        ((void (*)(GLuint, GLenum, GLint, GLint, GLint, GLint, GLuint, GLenum, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei)) GL_REAL(2396))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14));
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -25904,7 +26178,8 @@ void glMulticastCopyImageSubDataNV(GLuint a0, GLbitfield a1, GLuint a2, GLenum a
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLuint, GLbitfield, GLuint, GLenum, GLint, GLint, GLint, GLint, unsigned long, unsigned long, long, long, long, long, long, long, long)) GL_REAL(2442))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, (unsigned long) a9, (long) a10, (long) a11, (long) a12, (long) a13, (long) a14, (long) a15, (long) a16);
+    GL_HOST_CALL(((void (*)(GLuint, GLbitfield, GLuint, GLenum, GLint, GLint, GLint, GLint, unsigned long, unsigned long, long, long, long, long, long, long, long)) GL_REAL(2442))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, (unsigned long) a9, (long) a10, (long) a11, (long) a12, (long) a13, (long) a14, (long) a15, (long) a16),
+        ((void (*)(GLuint, GLbitfield, GLuint, GLenum, GLint, GLint, GLint, GLint, GLuint, GLenum, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei)) GL_REAL(2442))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16));
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -25914,7 +26189,8 @@ void glMulticastBlitFramebufferNV(GLuint a0, GLuint a1, GLint a2, GLint a3, GLin
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLuint, GLuint, GLint, GLint, GLint, GLint, GLint, GLint, long, long, unsigned long, unsigned long)) GL_REAL(2443))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8, (long) a9, (unsigned long) a10, (unsigned long) a11);
+    GL_HOST_CALL(((void (*)(GLuint, GLuint, GLint, GLint, GLint, GLint, GLint, GLint, long, long, unsigned long, unsigned long)) GL_REAL(2443))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8, (long) a9, (unsigned long) a10, (unsigned long) a11),
+        ((void (*)(GLuint, GLuint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum)) GL_REAL(2443))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11));
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -26927,7 +27203,8 @@ void glPathGlyphsNV(GLuint a0, GLenum a1, const void *a2, GLbitfield a3, GLsizei
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLuint, GLenum, const void *, GLbitfield, GLsizei, GLenum, const void *, GLenum, unsigned long, GLfloat)) GL_REAL(2544))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, a9);
+    GL_HOST_CALL(((void (*)(GLuint, GLenum, const void *, GLbitfield, GLsizei, GLenum, const void *, GLenum, unsigned long, GLfloat)) GL_REAL(2544))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, a9),
+        ((void (*)(GLuint, GLenum, const void *, GLbitfield, GLsizei, GLenum, const void *, GLenum, GLuint, GLfloat)) GL_REAL(2544))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9));
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -27530,7 +27807,8 @@ void glPresentFrameKeyedNV(GLuint a0, GLuint64EXT a1, GLuint a2, GLuint a3, GLen
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLuint, GLuint64EXT, GLuint, GLuint, GLenum, GLenum, GLuint, GLuint, unsigned long, unsigned long, unsigned long)) GL_REAL(2604))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, (unsigned long) a9, (unsigned long) a10);
+    GL_HOST_CALL(((void (*)(GLuint, GLuint64EXT, GLuint, GLuint, GLenum, GLenum, GLuint, GLuint, unsigned long, unsigned long, unsigned long)) GL_REAL(2604))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, (unsigned long) a9, (unsigned long) a10),
+        ((void (*)(GLuint, GLuint64EXT, GLuint, GLuint, GLenum, GLenum, GLuint, GLuint, GLenum, GLuint, GLuint)) GL_REAL(2604))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10));
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -27540,7 +27818,8 @@ void glPresentFrameDualFillNV(GLuint a0, GLuint64EXT a1, GLuint a2, GLuint a3, G
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLuint, GLuint64EXT, GLuint, GLuint, GLenum, GLenum, GLuint, GLenum, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)) GL_REAL(2605))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, (unsigned long) a9, (unsigned long) a10, (unsigned long) a11, (unsigned long) a12);
+    GL_HOST_CALL(((void (*)(GLuint, GLuint64EXT, GLuint, GLuint, GLenum, GLenum, GLuint, GLenum, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)) GL_REAL(2605))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, (unsigned long) a9, (unsigned long) a10, (unsigned long) a11, (unsigned long) a12),
+        ((void (*)(GLuint, GLuint64EXT, GLuint, GLuint, GLenum, GLenum, GLuint, GLenum, GLuint, GLenum, GLuint, GLenum, GLuint)) GL_REAL(2605))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12));
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -27690,7 +27969,8 @@ void glCombinerOutputNV(GLenum a0, GLenum a1, GLenum a2, GLenum a3, GLenum a4, G
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum, GLenum, GLenum, GLenum, GLenum, GLenum, GLboolean, unsigned long, unsigned long)) GL_REAL(2621))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, (unsigned long) a9);
+    GL_HOST_CALL(((void (*)(GLenum, GLenum, GLenum, GLenum, GLenum, GLenum, GLenum, GLboolean, unsigned long, unsigned long)) GL_REAL(2621))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, (unsigned long) a9),
+        ((void (*)(GLenum, GLenum, GLenum, GLenum, GLenum, GLenum, GLenum, GLboolean, GLboolean, GLboolean)) GL_REAL(2621))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9));
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -28034,6 +28314,7 @@ void glTexImage2DMultisampleCoverageNV(GLenum a0, GLsizei a1, GLsizei a2, GLint 
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLsizei, GLsizei, GLint, GLsizei, GLsizei, GLboolean)) GL_REAL(2657))(a0, a1, a2, a3, a4, a5, a6);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -28044,6 +28325,7 @@ void glTexImage3DMultisampleCoverageNV(GLenum a0, GLsizei a1, GLsizei a2, GLint 
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLsizei, GLsizei, GLint, GLsizei, GLsizei, GLsizei, GLboolean)) GL_REAL(2658))(a0, a1, a2, a3, a4, a5, a6, a7);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -28054,6 +28336,7 @@ void glTextureImage2DMultisampleNV(GLuint a0, GLenum a1, GLsizei a2, GLint a3, G
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLuint, GLenum, GLsizei, GLint, GLsizei, GLsizei, GLboolean)) GL_REAL(2659))(a0, a1, a2, a3, a4, a5, a6);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -28064,6 +28347,7 @@ void glTextureImage3DMultisampleNV(GLuint a0, GLenum a1, GLsizei a2, GLint a3, G
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLuint, GLenum, GLsizei, GLint, GLsizei, GLsizei, GLsizei, GLboolean)) GL_REAL(2660))(a0, a1, a2, a3, a4, a5, a6, a7);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -28074,6 +28358,7 @@ void glTextureImage2DMultisampleCoverageNV(GLuint a0, GLenum a1, GLsizei a2, GLs
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLuint, GLenum, GLsizei, GLsizei, GLint, GLsizei, GLsizei, GLboolean)) GL_REAL(2661))(a0, a1, a2, a3, a4, a5, a6, a7);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -28083,7 +28368,9 @@ void glTextureImage3DMultisampleCoverageNV(GLuint a0, GLenum a1, GLsizei a2, GLs
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLuint, GLenum, GLsizei, GLsizei, GLint, GLsizei, GLsizei, GLsizei, unsigned long)) GL_REAL(2662))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8);
+    GL_HOST_CALL(((void (*)(GLuint, GLenum, GLsizei, GLsizei, GLint, GLsizei, GLsizei, GLsizei, unsigned long)) GL_REAL(2662))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8),
+        ((void (*)(GLuint, GLenum, GLsizei, GLsizei, GLint, GLsizei, GLsizei, GLsizei, GLboolean)) GL_REAL(2662))(a0, a1, a2, a3, a4, a5, a6, a7, a8));
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -28741,6 +29028,7 @@ void glBindProgramNV(GLenum a0, GLuint a1) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLuint)) GL_REAL(2727))(a0, a1);
+    GL_CHANGED(GL_CHANGES_BINDINGS, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -29866,7 +30154,9 @@ void glTexImage4DSGIS(GLenum a0, GLint a1, GLenum a2, GLsizei a3, GLsizei a4, GL
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLint, GLenum, GLsizei, GLsizei, GLsizei, GLsizei, GLint, unsigned long, unsigned long, const void *)) GL_REAL(2844))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, (unsigned long) a9, a10);
+    GL_HOST_CALL(((void (*)(GLenum, GLint, GLenum, GLsizei, GLsizei, GLsizei, GLsizei, GLint, unsigned long, unsigned long, const void *)) GL_REAL(2844))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, (unsigned long) a9, a10),
+        ((void (*)(GLenum, GLint, GLenum, GLsizei, GLsizei, GLsizei, GLsizei, GLint, GLenum, GLenum, const void *)) GL_REAL(2844))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10));
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -29876,7 +30166,8 @@ void glTexSubImage4DSGIS(GLenum a0, GLint a1, GLint a2, GLint a3, GLint a4, GLin
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLint, GLint, GLint, GLint, GLint, GLsizei, GLsizei, long, long, unsigned long, unsigned long, const void *)) GL_REAL(2845))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8, (long) a9, (unsigned long) a10, (unsigned long) a11, a12);
+    GL_HOST_CALL(((void (*)(GLenum, GLint, GLint, GLint, GLint, GLint, GLsizei, GLsizei, long, long, unsigned long, unsigned long, const void *)) GL_REAL(2845))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8, (long) a9, (unsigned long) a10, (unsigned long) a11, a12),
+        ((void (*)(GLenum, GLint, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, GLsizei, GLenum, GLenum, const void *)) GL_REAL(2845))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12));
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -31262,7 +31553,8 @@ void glBlitFramebufferANGLE(GLint a0, GLint a1, GLint a2, GLint a3, GLint a4, GL
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, unsigned long, unsigned long)) GL_REAL(2983))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, (unsigned long) a9);
+    GL_HOST_CALL(((void (*)(GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, unsigned long, unsigned long)) GL_REAL(2983))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, (unsigned long) a9),
+        ((void (*)(GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum)) GL_REAL(2983))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9));
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -31272,7 +31564,8 @@ void glBlitFramebufferNV(GLint a0, GLint a1, GLint a2, GLint a3, GLint a4, GLint
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, unsigned long, unsigned long)) GL_REAL(2984))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, (unsigned long) a9);
+    GL_HOST_CALL(((void (*)(GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, unsigned long, unsigned long)) GL_REAL(2984))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, (unsigned long) a9),
+        ((void (*)(GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum)) GL_REAL(2984))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9));
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -31313,7 +31606,8 @@ void glClearTexSubImageEXT(GLuint a0, GLint a1, GLint a2, GLint a3, GLint a4, GL
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLuint, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, unsigned long, unsigned long, const void *)) GL_REAL(2988))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, (unsigned long) a9, a10);
+    GL_HOST_CALL(((void (*)(GLuint, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, unsigned long, unsigned long, const void *)) GL_REAL(2988))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, (unsigned long) a9, a10),
+        ((void (*)(GLuint, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, GLenum, GLenum, const void *)) GL_REAL(2988))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10));
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -31365,6 +31659,7 @@ void glCompressedTexImage3DNV(GLenum a0, GLint a1, GLenum a2, GLsizei a3, GLsize
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLint, GLenum, GLsizei, GLsizei, GLsizei, GLint, GLsizei, const GLvoid *)) GL_REAL(2993))(a0, a1, a2, a3, a4, a5, a6, a7, a8);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -31375,6 +31670,7 @@ void glCompressedTexImage3DOES(GLenum a0, GLint a1, GLenum a2, GLsizei a3, GLsiz
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLint, GLenum, GLsizei, GLsizei, GLsizei, GLint, GLsizei, const GLvoid *)) GL_REAL(2994))(a0, a1, a2, a3, a4, a5, a6, a7, a8);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -31384,7 +31680,8 @@ void glCompressedTexSubImage3DNV(GLenum a0, GLint a1, GLint a2, GLint a3, GLint 
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, unsigned long, long, const GLvoid *)) GL_REAL(2995))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, (long) a9, a10);
+    GL_HOST_CALL(((void (*)(GLenum, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, unsigned long, long, const GLvoid *)) GL_REAL(2995))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, (long) a9, a10),
+        ((void (*)(GLenum, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, GLenum, GLsizei, const GLvoid *)) GL_REAL(2995))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10));
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -31394,7 +31691,8 @@ void glCompressedTexSubImage3DOES(GLenum a0, GLint a1, GLint a2, GLint a3, GLint
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, unsigned long, long, const GLvoid *)) GL_REAL(2996))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, (long) a9, a10);
+    GL_HOST_CALL(((void (*)(GLenum, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, unsigned long, long, const GLvoid *)) GL_REAL(2996))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, (long) a9, a10),
+        ((void (*)(GLenum, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, GLenum, GLsizei, const GLvoid *)) GL_REAL(2996))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10));
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -31414,7 +31712,8 @@ void glCopyImageSubDataEXT(GLuint a0, GLenum a1, GLint a2, GLint a3, GLint a4, G
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLuint, GLenum, GLint, GLint, GLint, GLint, GLuint, GLenum, long, long, long, long, long, long, long)) GL_REAL(2998))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8, (long) a9, (long) a10, (long) a11, (long) a12, (long) a13, (long) a14);
+    GL_HOST_CALL(((void (*)(GLuint, GLenum, GLint, GLint, GLint, GLint, GLuint, GLenum, long, long, long, long, long, long, long)) GL_REAL(2998))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8, (long) a9, (long) a10, (long) a11, (long) a12, (long) a13, (long) a14),
+        ((void (*)(GLuint, GLenum, GLint, GLint, GLint, GLint, GLuint, GLenum, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei)) GL_REAL(2998))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14));
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -31424,7 +31723,8 @@ void glCopyImageSubDataOES(GLuint a0, GLenum a1, GLint a2, GLint a3, GLint a4, G
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLuint, GLenum, GLint, GLint, GLint, GLint, GLuint, GLenum, long, long, long, long, long, long, long)) GL_REAL(2999))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8, (long) a9, (long) a10, (long) a11, (long) a12, (long) a13, (long) a14);
+    GL_HOST_CALL(((void (*)(GLuint, GLenum, GLint, GLint, GLint, GLint, GLuint, GLenum, long, long, long, long, long, long, long)) GL_REAL(2999))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8, (long) a9, (long) a10, (long) a11, (long) a12, (long) a13, (long) a14),
+        ((void (*)(GLuint, GLenum, GLint, GLint, GLint, GLint, GLuint, GLenum, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei)) GL_REAL(2999))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14));
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -31434,7 +31734,8 @@ void glCopyTexSubImage3DNV(GLenum a0, GLint a1, GLint a2, GLint a3, GLint a4, GL
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLint, GLint, GLint, GLint, GLint, GLint, GLsizei, long)) GL_REAL(3000))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8);
+    GL_HOST_CALL(((void (*)(GLenum, GLint, GLint, GLint, GLint, GLint, GLint, GLsizei, long)) GL_REAL(3000))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8),
+        ((void (*)(GLenum, GLint, GLint, GLint, GLint, GLint, GLint, GLsizei, GLsizei)) GL_REAL(3000))(a0, a1, a2, a3, a4, a5, a6, a7, a8));
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -31444,7 +31745,8 @@ void glCopyTexSubImage3DOES(GLenum a0, GLint a1, GLint a2, GLint a3, GLint a4, G
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLint, GLint, GLint, GLint, GLint, GLint, GLsizei, long)) GL_REAL(3001))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8);
+    GL_HOST_CALL(((void (*)(GLenum, GLint, GLint, GLint, GLint, GLint, GLint, GLsizei, long)) GL_REAL(3001))(a0, a1, a2, a3, a4, a5, a6, a7, (long) a8),
+        ((void (*)(GLenum, GLint, GLint, GLint, GLint, GLint, GLint, GLsizei, GLsizei)) GL_REAL(3001))(a0, a1, a2, a3, a4, a5, a6, a7, a8));
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -31596,6 +31898,7 @@ void glDisableiEXT(GLenum a0, GLuint a1) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLuint)) GL_REAL(3016))(a0, a1);
+    GL_CHANGED(GL_CHANGES_ALL, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -31606,6 +31909,7 @@ void glDisableiNV(GLenum a0, GLuint a1) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLuint)) GL_REAL(3017))(a0, a1);
+    GL_CHANGED(GL_CHANGES_ALL, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -31796,6 +32100,7 @@ void glEnableiEXT(GLenum a0, GLuint a1) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLuint)) GL_REAL(3036))(a0, a1);
+    GL_CHANGED(GL_CHANGES_ALL, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -31806,6 +32111,7 @@ void glEnableiNV(GLenum a0, GLuint a1) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLuint)) GL_REAL(3037))(a0, a1);
+    GL_CHANGED(GL_CHANGES_ALL, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -33044,7 +33350,9 @@ void glTexImage3DNV(GLenum a0, GLint a1, GLint a2, GLsizei a3, GLsizei a4, GLsiz
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLint, GLint, GLsizei, GLsizei, GLsizei, GLint, GLenum, unsigned long, const GLvoid *)) GL_REAL(3159))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, a9);
+    GL_HOST_CALL(((void (*)(GLenum, GLint, GLint, GLsizei, GLsizei, GLsizei, GLint, GLenum, unsigned long, const GLvoid *)) GL_REAL(3159))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, a9),
+        ((void (*)(GLenum, GLint, GLint, GLsizei, GLsizei, GLsizei, GLint, GLenum, GLenum, const GLvoid *)) GL_REAL(3159))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9));
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -33054,7 +33362,9 @@ void glTexImage3DOES(GLenum a0, GLint a1, GLint a2, GLsizei a3, GLsizei a4, GLsi
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLint, GLint, GLsizei, GLsizei, GLsizei, GLint, GLenum, unsigned long, const GLvoid *)) GL_REAL(3160))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, a9);
+    GL_HOST_CALL(((void (*)(GLenum, GLint, GLint, GLsizei, GLsizei, GLsizei, GLint, GLenum, unsigned long, const GLvoid *)) GL_REAL(3160))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, a9),
+        ((void (*)(GLenum, GLint, GLint, GLsizei, GLsizei, GLsizei, GLint, GLenum, GLenum, const GLvoid *)) GL_REAL(3160))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9));
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -33065,6 +33375,7 @@ void glTexParameterIivOES(GLenum a0, GLenum a1, const GLint *a2) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLenum, const GLint *)) GL_REAL(3161))(a0, a1, a2);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -33075,6 +33386,7 @@ void glTexParameterIuivOES(GLenum a0, GLenum a1, const GLuint *a2) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLenum, const GLuint *)) GL_REAL(3162))(a0, a1, a2);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -33085,6 +33397,7 @@ void glTexStorage1DEXT(GLenum a0, GLsizei a1, GLenum a2, GLsizei a3) {
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLsizei, GLenum, GLsizei)) GL_REAL(3163))(a0, a1, a2, a3);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -33095,6 +33408,7 @@ void glTexStorage2DEXT(GLenum a0, GLsizei a1, GLenum a2, GLsizei a3, GLsizei a4)
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLsizei, GLenum, GLsizei, GLsizei)) GL_REAL(3164))(a0, a1, a2, a3, a4);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -33105,6 +33419,7 @@ void glTexStorage3DEXT(GLenum a0, GLsizei a1, GLenum a2, GLsizei a3, GLsizei a4,
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLsizei, GLenum, GLsizei, GLsizei, GLsizei)) GL_REAL(3165))(a0, a1, a2, a3, a4, a5);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -33115,6 +33430,7 @@ void glTexStorage3DMultisampleOES(GLenum a0, GLsizei a1, GLenum a2, GLsizei a3, 
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
     ((void (*)(GLenum, GLsizei, GLenum, GLsizei, GLsizei, GLsizei, GLboolean)) GL_REAL(3166))(a0, a1, a2, a3, a4, a5, a6);
+    GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -33124,7 +33440,8 @@ void glTexSubImage3DNV(GLenum a0, GLint a1, GLint a2, GLint a3, GLint a4, GLsize
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, unsigned long, unsigned long, const GLvoid *)) GL_REAL(3167))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, (unsigned long) a9, a10);
+    GL_HOST_CALL(((void (*)(GLenum, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, unsigned long, unsigned long, const GLvoid *)) GL_REAL(3167))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, (unsigned long) a9, a10),
+        ((void (*)(GLenum, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, GLenum, GLenum, const GLvoid *)) GL_REAL(3167))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10));
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -33134,7 +33451,8 @@ void glTexSubImage3DOES(GLenum a0, GLint a1, GLint a2, GLint a3, GLint a4, GLsiz
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, unsigned long, unsigned long, const GLvoid *)) GL_REAL(3168))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, (unsigned long) a9, a10);
+    GL_HOST_CALL(((void (*)(GLenum, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, unsigned long, unsigned long, const GLvoid *)) GL_REAL(3168))(a0, a1, a2, a3, a4, a5, a6, a7, (unsigned long) a8, (unsigned long) a9, a10),
+        ((void (*)(GLenum, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, GLenum, GLenum, const GLvoid *)) GL_REAL(3168))(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10));
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }

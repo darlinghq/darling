@@ -686,7 +686,10 @@ static BOOL classNameIsOneOf(NSString *className, const char *const names[])
     NSMutableArray *elements = [NSMutableArray array];
     for (uint32_t i = 0; i < object->valueCount; i++) {
         const UINibValueRecord *value = &_s->values[object->firstValue + i];
-        if (![_s->keys[value->keyIndex] isEqualToString: UINibEncoderEmptyKeyName])
+        // Sets are written with numbered keys by some versions of ibtool.
+        NSString *key = _s->keys[value->keyIndex];
+        if (![key isEqualToString: UINibEncoderEmptyKeyName]
+            && !((isSet || isOrderedSet) && [key hasPrefix: @"NS.object."]))
             continue;
         id element = [self _objectForValue: value];
         if (element == nil)

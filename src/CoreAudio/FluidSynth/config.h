@@ -3,6 +3,11 @@
 #ifndef CONFIG_H
 #define CONFIG_H
 
+/* SoundFont files are little-endian; the PowerPC slice swaps what it reads. */
+#ifdef __BIG_ENDIAN__
+#define WORDS_BIGENDIAN 1
+#endif
+
 #define DARWIN 1
 #define OSAL_cpp11 1
 #define HAVE_CXX_FILESYSTEM 1

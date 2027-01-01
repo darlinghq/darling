@@ -22,3 +22,6 @@
 @protocol ISResourceMetadata
 
 @end
+
+@interface ISResourceMetaData : NSObject
+@end

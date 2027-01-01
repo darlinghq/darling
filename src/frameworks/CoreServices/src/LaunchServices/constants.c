@@ -57,8 +57,14 @@ const CFStringRef _kLSExecutableFormatMachOKey = CFSTR("LSExecutableMachOFormat"
 const CFStringRef _kLSExecutableFormatCFMKey = CFSTR("LSExecutableCFMFormat");
 
 const CFStringRef _kLSASNKey = CFSTR("LSASN");
+// Value read from the macOS 26.6.2 (25G83) shared cache by a program run in a Darling guest.
+// Only the key: no item is returned for it.
+const CFStringRef _kLSParentASNKey = CFSTR("LSParentASN");
 
 const CFStringRef kLSItemContentType = CFSTR("LSItemContentType");
+// Value observed via clean-room black-box probe (in6-probe7-20261226, p-contactsui-cs) on macOS 26.
+// Only the key string is provided; no behavior is claimed.
+const CFStringRef LSReferrerURLKey = CFSTR("ReferrerURL");
 
 const CFStringRef kLSSharedFileListFavoriteItems = CFSTR("com.apple.LSSharedFileList.FavoriteItems");
 const CFStringRef kLSSharedFileListFavoriteVolumes = CFSTR("com.apple.LSSharedFileList.FavoriteVolumes");
@@ -262,3 +268,4 @@ const CFStringRef _kLSExecutableFilenameLowerCaseKey = CFSTR("LSExecutableFilena
 const CFStringRef _kLSLaunchBeforeTranslocationLaunchBundlePathKey = CFSTR("LSLaunchBeforeTranslocationLaunchBundlePathKey");
 const CFStringRef _kLSOpenOptionAddToRecentsKey = CFSTR("_kLSOpenOptionAddToRecentsKey");
 const CFStringRef _kLSOpenOptionHideKey = CFSTR("_kLSOpenOptionHideKey");
+const CFStringRef _kLSApplicationTypeToRestoreKey = CFSTR("LSApplicationTypeToRestore");

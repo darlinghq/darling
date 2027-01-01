@@ -17,8 +17,22 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <AVFAudio/AVAudioUnitTimeEffect.h>
 
-@interface AVAudioUnitTimePitch : NSObject
+NS_ASSUME_NONNULL_BEGIN
+
+@interface AVAudioUnitTimePitch : AVAudioUnitTimeEffect
+{
+@private
+    float _rate;
+    float _pitch;
+    float _overlap;
+}
+
+@property (nonatomic) float rate;
+@property (nonatomic) float pitch;
+@property (nonatomic) float overlap;
 
 @end
+
+NS_ASSUME_NONNULL_END

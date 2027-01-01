@@ -113,6 +113,18 @@ static void completeErrorLater(void (^handler)(NSError *))
 	});
 }
 
+// The predecessor of authenticateHandler. No player can sign in, so the handler gets the error, on the main thread.
+- (void)authenticateWithCompletionHandler:(void (^)(NSError *))completionHandler
+{
+	if (completionHandler == nil)
+		return;
+	void (^handler)(NSError *) = [completionHandler copy];
+	dispatch_async(dispatch_get_main_queue(), ^{
+		handler(gameCenterUnavailableError());
+		[handler release];
+	});
+}
+
 - (void)registerListener:(id)listener {}
 
 - (void)dealloc

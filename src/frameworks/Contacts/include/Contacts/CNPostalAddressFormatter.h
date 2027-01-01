@@ -17,8 +17,32 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#ifndef CONTACTS_CNPOSTALADDRESSFORMATTER_H
+#define CONTACTS_CNPOSTALADDRESSFORMATTER_H
 
-@interface CNPostalAddressFormatter : NSObject
+#import <Contacts/CNPostalAddress.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+typedef NS_ENUM(NSInteger, CNPostalAddressFormatterStyle) {
+	CNPostalAddressFormatterStyleMailingAddress,
+} API_AVAILABLE(macos(10.11));
+
+// Formats a postal address in the way of its country, which the ISO country code names.
+API_AVAILABLE(macos(10.11))
+@interface CNPostalAddressFormatter : NSFormatter
+
++ (NSString *)stringFromPostalAddress:(CNPostalAddress *)postalAddress style:(CNPostalAddressFormatterStyle)style;
+// The text of each part has the attributes CNPostalAddressPropertyAttribute and CNPostalAddressLocalizedPropertyNameAttribute.
++ (NSAttributedString *)attributedStringFromPostalAddress:(CNPostalAddress *)postalAddress style:(CNPostalAddressFormatterStyle)style withDefaultAttributes:(NSDictionary *)attributes;
+
+@property (NS_NONATOMIC_IOSONLY) CNPostalAddressFormatterStyle style;
+
+- (NSString *)stringFromPostalAddress:(CNPostalAddress *)postalAddress;
+- (NSAttributedString *)attributedStringFromPostalAddress:(CNPostalAddress *)postalAddress withDefaultAttributes:(NSDictionary *)attributes;
 
 @end
+
+NS_ASSUME_NONNULL_END
+
+#endif

@@ -106,6 +106,37 @@ make_fat(fluidsynth)
 
 install(TARGETS fluidsynth DESTINATION libexec/darling/usr/lib/darling)
 
+# The ppc slice, for the music device of PowerPC programs (opt-in, see cmake/darling_ppc.cmake). The sound
+# bank is little-endian; FluidSynth swaps it on a big-endian processor.
+if (DARLING_PPC)
+	set(fluidsynth_cxx_sources ${fluidsynth_sources})
+	list(FILTER fluidsynth_cxx_sources INCLUDE REGEX "\\.cpp$")
+	set_source_files_properties(${fluidsynth_cxx_sources} PROPERTIES PPC_COMPILE_FLAGS "-std=gnu++17")
+	darling_ppc_library(fluidsynth
+		SOURCES ${fluidsynth_sources}
+		INCLUDE_DIRECTORIES
+			${CMAKE_CURRENT_SOURCE_DIR}
+			${CMAKE_CURRENT_BINARY_DIR}/include
+			${FLUIDSYNTH_SOURCE_DIR}/include
+			${FLUIDSYNTH_SOURCE_DIR}/src
+			${FLUIDSYNTH_SOURCE_DIR}/src/bindings
+			${FLUIDSYNTH_SOURCE_DIR}/src/drivers
+			${FLUIDSYNTH_SOURCE_DIR}/src/midi
+			${FLUIDSYNTH_SOURCE_DIR}/src/rvoice
+			${FLUIDSYNTH_SOURCE_DIR}/src/sfloader
+			${FLUIDSYNTH_SOURCE_DIR}/src/synth
+			${FLUIDSYNTH_SOURCE_DIR}/src/utils
+			${FLUIDSYNTH_SOURCE_DIR}/gcem/include
+		COMPILE_OPTIONS -w -fvisibility=hidden
+		OUTPUT_NAME fluidsynth
+		INSTALL_NAME /usr/lib/darling/libfluidsynth.dylib
+		COMPATIBILITY_VERSION 1.0.0
+		CURRENT_VERSION ${FLUIDSYNTH_VERSION}
+		LIBRARIES system cxx gcc_s_1
+		STATIC_LIBGCC)
+	darling_ppc_merge(fluidsynth fluidsynth)
+endif ()
+
 # The headers for the music device
 set(FLUIDSYNTH_INCLUDE_DIRS
 	${CMAKE_CURRENT_BINARY_DIR}/include

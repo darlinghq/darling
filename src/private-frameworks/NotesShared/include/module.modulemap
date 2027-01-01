@@ -1,0 +1,5 @@
+module NotesShared {
+	header "NotesShared/NotesShared.h"
+	header "NotesShared/NotesSharedSwiftTypes.h"
+	export *
+}

@@ -45,6 +45,11 @@
 // is sent the percent-decoded anchor after didSelect, or while it is on show when the URL is
 // opened again. A pane without the method ignores the anchor. What an anchor names (a tab, a
 // list item) is up to the pane.
+//
+// The window never grows beyond the screen. A pane that implements
+//     - (void)setSystemPreferencesMaximumViewHeight:(CGFloat)height;
+// is told how tall its main view can be and may scroll its own content; a main view that is
+// still taller is put in a scroll view.
 - (void)showPane:(SPPane *)pane anchor:(NSString *)anchor;
 
 // Asks the shown pane whether it may go away (see above) and calls the block

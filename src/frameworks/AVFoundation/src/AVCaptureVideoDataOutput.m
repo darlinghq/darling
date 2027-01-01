@@ -99,6 +99,11 @@ static char kDarlingVideoDataOutputStateKey;
 	[self setSampleBufferDelegate: delegate queue: STATE(self)->delegateQueue];
 }
 
+- (NSArray<NSNumber *> *)availableVideoCVPixelFormatTypes
+{
+	return DarlingCameraOutputPixelFormats();
+}
+
 - (NSDictionary *)videoSettings { return STATE(self)->videoSettings; }
 - (void)setVideoSettings:(NSDictionary *)settings
 {

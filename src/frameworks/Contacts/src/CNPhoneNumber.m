@@ -19,6 +19,18 @@
 
 #import <Contacts/CNPhoneNumber.h>
 #import <darling-stub-forwarding.h>
+#import "CNContactInternal.h"
+
+// The strings are the ones Apple's library holds, read with dlsym.
+// Test: tests/src/contacts_key_constants.m
+NSString * const CNLabelPhoneNumberAppleWatch = @"Apple Watch";
+NSString * const CNLabelPhoneNumberHomeFax = @"_$!<HomeFAX>!$_";
+NSString * const CNLabelPhoneNumberMain = @"_$!<Main>!$_";
+NSString * const CNLabelPhoneNumberMobile = @"_$!<Mobile>!$_";
+NSString * const CNLabelPhoneNumberOtherFax = @"_$!<OtherFAX>!$_";
+NSString * const CNLabelPhoneNumberPager = @"_$!<Pager>!$_";
+NSString * const CNLabelPhoneNumberWorkFax = @"_$!<WorkFAX>!$_";
+NSString * const CNLabelPhoneNumberiPhone = @"iPhone";
 
 // The implementation is 64-bit only: the instance variable is declared in the @implementation, which the
 // legacy runtime of the 32-bit slice cannot do (same as ASWebAuthenticationSessionRequest). The 32-bit slice
@@ -93,10 +105,9 @@ static NSString * const kStringValueKey = @"stringValue";
 	return [_stringValue hash];
 }
 
-// The text of macOS 10.14.4 and 26.7.3; the initial country code is not kept, so it always reads (nil).
 - (NSString *)description
 {
-	return [NSString stringWithFormat:@"<%@: %p: stringValue=%@, initialCountryCode=(nil)>", [self class], self, _stringValue];
+	return CNDescribe(self, self, @[@"stringValue"]);
 }
 
 + (BOOL)supportsSecureCoding

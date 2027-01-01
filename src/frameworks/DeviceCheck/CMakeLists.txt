@@ -20,6 +20,7 @@ add_framework(DeviceCheck
     SOURCES
         src/DeviceCheck.c
         src/DCAppAttestService.m
+        src/DCDevice.m
 
     DEPENDENCIES
         system

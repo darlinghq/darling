@@ -17,8 +17,16 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <Vision/VNRequest.h>
 
-@interface VNImageBasedRequest : NSObject
+NS_ASSUME_NONNULL_BEGIN
+
+@interface VNImageBasedRequest : VNRequest {
+    CGRect _regionOfInterest;
+}
+
+@property (nonatomic, assign, readwrite) CGRect regionOfInterest;
 
 @end
+
+NS_ASSUME_NONNULL_END

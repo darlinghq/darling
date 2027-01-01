@@ -130,7 +130,8 @@ int main(int argc, char** argv)
 	OSAError err = AECreateDesc(typeUTF8Text, source, sourceLength, &text);
 	free(source);
 	if (err == noErr)
-		err = OSACompile(ci, &text, runOnly ? kOSAModePreventGetSource : kOSAModeNull, &script);
+		// a script file holds a script context, which OSAExecuteEvent can send events to
+		err = OSACompile(ci, &text, kOSAModeCompileIntoContext | (runOnly ? kOSAModePreventGetSource : kOSAModeNull), &script);
 	AEDisposeDesc(&text);
 	if (err == errOSAScriptError) {
 		osatool_report_error(ci, stderr, NULL, "script");

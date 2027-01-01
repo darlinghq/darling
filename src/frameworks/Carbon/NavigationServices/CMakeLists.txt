@@ -27,6 +27,7 @@ add_framework(NavigationServices
 		Foundation
 		objc
 		HIToolbox
+		QD
 )
 
 # The ppc slice (opt-in, see cmake/darling_ppc.cmake)
@@ -44,7 +45,7 @@ if (DARLING_PPC)
 		INSTALL_NAME /System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/NavigationServices.framework/Versions/A/NavigationServices
 		COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION}
 		CURRENT_VERSION ${DYLIB_CURRENT_VERSION}
-		LIBRARIES system objc CoreFoundation Foundation CoreServices HIToolbox
+		LIBRARIES system objc CoreFoundation Foundation CoreServices HIToolbox QD
 		STATIC_LIBGCC)
 	add_dependencies(NavigationServices_ppc cf_ppc_mirror foundation_ppc_mirror_target)
 	darling_ppc_merge(NavigationServices NavigationServices)

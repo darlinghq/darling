@@ -50,7 +50,7 @@ static void check_layout(const struct emu_hl_library* lib, const char* name, siz
 	CHECK(type->size[EMU_HL_ABI_X86_64] == size);
 	for (uint32_t i = 0; i < type->count; i++) {
 		const struct emu_hl_field* member = &lib->fields[type->first + i];
-		if (strcmp(member->name, field) == 0) {
+		if (strcmp(emu_hl_name(lib, member->name), field) == 0) {
 			CHECK(member->offset_bits[EMU_HL_ABI_X86_64] == 8 * offset);
 			return;
 		}

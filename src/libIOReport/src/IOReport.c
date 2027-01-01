@@ -1,6 +1,8 @@
 #include <CoreFoundation/CoreFoundation.h>
 #include <stdint.h>
 #include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
 
 typedef struct IOReportSubscriptionRef* IOReportSubscriptionRef;
 typedef CFDictionaryRef IOReportSampleRef;
@@ -56,6 +58,11 @@ CFStringRef IOReportChannelGetDriverName(CFDictionaryRef ch) {
 	return CFSTR("");
 }
 
+/* Presence stub: the return width and the meaning of 0 are guesses. There are no IOReport channels here. */
+uint64_t IOReportChannelGetChannelID(CFDictionaryRef ch) {
+	return 0;
+}
+
 CFStringRef IOReportChannelGetChannelName(CFDictionaryRef ch) {
 	return CFSTR("");
 }
@@ -98,4 +105,11 @@ uint64_t IOReportHistogramGetBucketHits(CFDictionaryRef ch, int index) {
 
 long IOReportArrayGetValueAtIndex(CFDictionaryRef ch, int index) {
 	return 0;
+}
+
+/* Fail-loud placeholder: signature and behavior are not publicly documented. */
+void IOReportCopyChannelsForDrivers(void) {
+	fprintf(stderr, "Darling: unimplemented private function IOReportCopyChannelsForDrivers\n");
+	fflush(stderr);
+	abort();
 }

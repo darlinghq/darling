@@ -15,9 +15,21 @@
 	result, which is consistent with a request whose outcome it does not report.
 */
 
+#include <stdio.h>
+
 typedef int libdiskunlock_translation_unit_not_empty;
 
 void DUUnlockVolume(void* volumeName)
 {
 	(void)volumeName;
+}
+
+/*
+	Disk Utility links this one. Its arguments and result are not known. It
+	unlocks nothing, and a caller may read the 0 as success, so it says so.
+*/
+void* DUUnlockVolumeWithOptions(void)
+{
+	fputs("Stub called: DUUnlockVolumeWithOptions, no volume was unlocked\n", stderr);
+	return 0;
 }

@@ -765,10 +765,15 @@ static void completeLater(void (^handler)(id, NSError *))
 		return;
 	handler = [handler copy];
 	dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-		NSError *error = nil;
-		failWithError(&error, MLModelErrorGeneric, kUnavailableDescription);
-		handler(nil, error);
-		[handler release];
+		NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+		@try {
+			NSError *error = nil;
+			failWithError(&error, MLModelErrorGeneric, kUnavailableDescription);
+			handler(nil, error);
+		} @finally {
+			[handler release];
+			[pool drain];
+		}
 	});
 }
 
@@ -897,5 +902,99 @@ NSArray<id<MLComputeDeviceProtocol>> *MLAllComputeDevices(void)
 	});
 	return devices;
 }
+
+#pragma mark Compute plan and model structure
+
+@implementation MLComputePlanCost
+
+- (double)weight
+{
+	return 0.0;
+}
+
+@end
+
+@implementation MLComputePlanDeviceUsage
+
+- (NSArray<id<MLComputeDeviceProtocol>> *)supportedComputeDevices
+{
+	return @[];
+}
+
+- (id<MLComputeDeviceProtocol>)preferredComputeDevice
+{
+	return nil;
+}
+
+@end
+
+@implementation MLModelStructure
+
++ (void)loadContentsOfURL:(NSURL *)url
+        completionHandler:(void (^)(MLModelStructure *, NSError *))handler
+{
+	completeLater((void (^)(id, NSError *)) handler);
+}
+
++ (void)loadModelAsset:(MLModelAsset *)asset
+     completionHandler:(void (^)(MLModelStructure *, NSError *))handler
+{
+	completeLater((void (^)(id, NSError *)) handler);
+}
+
+- (MLModelStructureNeuralNetwork *)neuralNetwork
+{
+	return nil;
+}
+
+- (MLModelStructureProgram *)program
+{
+	return nil;
+}
+
+- (MLModelStructurePipeline *)pipeline
+{
+	return nil;
+}
+
+@end
+
+@implementation MLComputePlan
+
++ (void)loadContentsOfURL:(NSURL *)url
+            configuration:(MLModelConfiguration *)configuration
+        completionHandler:(void (^)(MLComputePlan *, NSError *))handler
+{
+	completeLater((void (^)(id, NSError *)) handler);
+}
+
++ (void)loadModelAsset:(MLModelAsset *)asset
+         configuration:(MLModelConfiguration *)configuration
+     completionHandler:(void (^)(MLComputePlan *, NSError *))handler
+{
+	completeLater((void (^)(id, NSError *)) handler);
+}
+
+- (MLComputePlanDeviceUsage *)computeDeviceUsageForNeuralNetworkLayer:(MLModelStructureNeuralNetworkLayer *)layer
+{
+	return nil;
+}
+
+- (MLComputePlanDeviceUsage *)computeDeviceUsageForMLProgramOperation:(MLModelStructureProgramOperation *)operation
+{
+	return nil;
+}
+
+- (MLComputePlanCost *)estimatedCostOfMLProgramOperation:(MLModelStructureProgramOperation *)operation
+{
+	return nil;
+}
+
+- (MLModelStructure *)modelStructure
+{
+	return nil;
+}
+
+@end
 
 #endif /* __LP64__ */

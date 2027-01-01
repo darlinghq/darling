@@ -139,6 +139,53 @@ int main(void)
 		check(sel(buf, n, 0x4000, prefs, ARM64, &s) == MLDR_FAT_NO_MATCH, "forced architecture absent");
 	}
 
+	// PowerPC slices: the best one for the emulated processor, wherever a PowerPC slice is looked for
+	{
+		const struct arch all[] = {
+			{ PPC, 100, 0x1000, 0x10 }, { PPC, 0, 0x2000, 0x10 }, { PPC, 11, 0x3000, 0x10 },
+			{ PPC, 7, 0x4000, 0x10 }, { PPC, 9, 0x5000, 0x10 }, { PPC, 10, 0x6000, 0x10 },
+		};
+		// the slices of `all` without the 970 one, best first
+		static const uint32_t g3[] = { 9, 0, 7, 10, 11 }, g4[] = { 10, 11, 9, 0, 7 };
+		const uint32_t fb[] = { PPC }, pref[4] = { PPC, 0, 0, 0 };
+
+		for (int g = 0; g < 2; g++)
+		{
+			const uint32_t* order = g ? g4 : g3;
+			const uint32_t host = g ? MLDR_PPC_SUBTYPE_7400 : MLDR_PPC_SUBTYPE_750;
+
+			// take the best slice away each time
+			for (int gone = 0; gone <= 5; gone++)
+			{
+				struct arch left[6];
+				uint32_t n_left = 0;
+				for (int i = 0; i < 6; i++)
+				{
+					int keep = 1;
+					for (int j = 0; j < gone; j++)
+						keep &= all[i].sub != order[j];
+					if (keep)
+						left[n_left++] = all[i];
+				}
+				size_t n = build(buf, 1, 0, n_left, left, n_left);
+				for (int way = 0; way < 3; way++)
+				{
+					enum mldr_fat_result r = mldr_fat_select_chain(buf, n, 0x7000, way == 1 ? pref : nopref,
+							way == 2 ? PPC : 0, X86_64, fb, 1, host, &s);
+					if (gone == 5)
+						check(r == MLDR_FAT_NO_MATCH, "a 970 slice alone is not used");
+					else
+						check(r == MLDR_FAT_OK && s.cpusubtype == order[gone], "the best PowerPC slice left");
+				}
+			}
+		}
+		// a preferred PowerPC that cannot run leaves the choice to the native architecture
+		const struct arch mixed[] = { { PPC, 100, 0x1000, 0x10 }, { X86_64, 3, 0x2000, 0x10 } };
+		size_t n = build(buf, 1, 0, 2, mixed, 2);
+		check(mldr_fat_select_chain(buf, n, 0x3000, pref, 0, X86_64, fb, 1, MLDR_PPC_SUBTYPE_750, &s) == MLDR_FAT_OK &&
+			s.cputype == X86_64, "native slice instead of a preferred 970 one");
+	}
+
 	// malformed headers
 	{
 		struct arch ok[] = { { X86_64, 3, 0x1000, 0x10 } };
@@ -182,26 +229,26 @@ int main(void)
 		const uint32_t arm64_fb[2] = { X86_64, X86 };
 		struct arch ppc_i386[] = { { PPC, 0, 0x1000, 0x10 }, { X86, 3, 0x2000, 0x10 }, { X86, 4, 0x3000, 0x10 } };
 		size_t n = build(buf, 1, 0, 3, ppc_i386, 3);
-		check(mldr_fat_select_chain(buf, n, 0x4000, nopref, 0, ARM64, arm64_fb, 2, &s) == MLDR_FAT_OK &&
+		check(mldr_fat_select_chain(buf, n, 0x4000, nopref, 0, ARM64, arm64_fb, 2, 0, &s) == MLDR_FAT_OK &&
 			s.cputype == X86 && s.offset == 0x2000, "aarch64 fallback chain picks first x86 in [ppc, i386, i386]");
 
 		struct arch i386_x86_64[] = { { X86, 3, 0x1000, 0x10 }, { X86_64, 3, 0x2000, 0x10 }, { X86_64, 8, 0x3000, 0x10 } };
 		n = build(buf, 1, 0, 3, i386_x86_64, 3);
-		check(mldr_fat_select_chain(buf, n, 0x4000, nopref, 0, ARM64, arm64_fb, 2, &s) == MLDR_FAT_OK &&
+		check(mldr_fat_select_chain(buf, n, 0x4000, nopref, 0, ARM64, arm64_fb, 2, 0, &s) == MLDR_FAT_OK &&
 			s.cputype == X86_64 && s.offset == 0x2000, "aarch64 fallback chain prefers first x86_64 over earlier i386");
 
 		const uint32_t pref_i386[4] = { X86, 0, 0, 0 };
-		check(mldr_fat_select_chain(buf, n, 0x4000, pref_i386, 0, ARM64, arm64_fb, 2, &s) == MLDR_FAT_OK &&
+		check(mldr_fat_select_chain(buf, n, 0x4000, pref_i386, 0, ARM64, arm64_fb, 2, 0, &s) == MLDR_FAT_OK &&
 			s.cputype == X86 && s.offset == 0x1000, "bprefs overrides fallback chain order");
 
 		struct arch arm32_i386[] = { { ARM, 9, 0x1000, 0x10 }, { X86, 3, 0x2000, 0x10 } };
 		n = build(buf, 1, 0, 2, arm32_i386, 2);
-		check(mldr_fat_select_chain(buf, n, 0x3000, nopref, 0, ARM64, arm64_fb, 2, &s) == MLDR_FAT_OK &&
+		check(mldr_fat_select_chain(buf, n, 0x3000, nopref, 0, ARM64, arm64_fb, 2, 0, &s) == MLDR_FAT_OK &&
 			s.cputype == X86 && s.offset == 0x2000, "aarch64 fallback chain skips arm32 and selects i386");
 
 		struct arch all_three[] = { { X86, 3, 0x1000, 0x10 }, { X86_64, 3, 0x2000, 0x10 }, { ARM64, 0, 0x3000, 0x10 } };
 		n = build(buf, 1, 0, 3, all_three, 3);
-		check(mldr_fat_select_chain(buf, n, 0x4000, nopref, 0, ARM64, arm64_fb, 2, &s) == MLDR_FAT_OK &&
+		check(mldr_fat_select_chain(buf, n, 0x4000, nopref, 0, ARM64, arm64_fb, 2, 0, &s) == MLDR_FAT_OK &&
 			s.cputype == ARM64 && s.offset == 0x3000, "native arm64 beats both fallbacks");
 	}
 

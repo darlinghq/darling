@@ -1,0 +1,4 @@
+# Copyright (C) 2026 Darling Developers
+version: 1
+modules:
+  - name: _AppIntents_AppKit

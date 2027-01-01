@@ -77,8 +77,8 @@ int16_t __cfm_find_symbol(void *connection, const uint8_t *sym_name, void **addr
 	return 0;
 }
 
-int16_t __cfm_get_mem_fragment(const void *memory, uint32_t length, const uint8_t *frag_name, uint32_t options, void **connection,
-	void **main_address, uint8_t *err_message)
+static int16_t get_fragment(const void *memory, uint32_t length, const void *file_spec, uint32_t offset, const uint8_t *frag_name,
+	uint32_t options, void **connection, void **main_address, uint8_t *err_message)
 {
 	const struct cfm_fragment_loader *l = __atomic_load_n(&loader, __ATOMIC_ACQUIRE);
 	char name[LIBRARY_NAME_MAX + 1];
@@ -94,7 +94,9 @@ int16_t __cfm_get_mem_fragment(const void *memory, uint32_t length, const uint8_
 		return CFM_HOOK_PARAM_ERR;
 	if (l == NULL || l->get_mem_fragment == NULL)
 		return CFM_HOOK_NO_LIBRARY_ERR;
-	result = l->get_mem_fragment(l->ctx, memory, length, name, options, &found, &main_found);
+	result = file_spec != NULL && l->get_disk_fragment != NULL
+		? l->get_disk_fragment(l->ctx, memory, length, file_spec, offset, name, options, &found, &main_found)
+		: l->get_mem_fragment(l->ctx, memory, length, name, options, &found, &main_found);
 	if (result != 0) {
 		if (err_message != NULL && frag_name != NULL)
 			memcpy(err_message, frag_name, 1u + frag_name[0]);
@@ -105,6 +107,18 @@ int16_t __cfm_get_mem_fragment(const void *memory, uint32_t length, const uint8_
 	return 0;
 }
 
+int16_t __cfm_get_mem_fragment(const void *memory, uint32_t length, const uint8_t *frag_name, uint32_t options, void **connection,
+	void **main_address, uint8_t *err_message)
+{
+	return get_fragment(memory, length, NULL, 0, frag_name, options, connection, main_address, err_message);
+}
+
+int16_t __cfm_get_disk_fragment(const void *memory, uint32_t length, const void *file_spec, uint32_t offset, const uint8_t *frag_name,
+	uint32_t options, void **connection, void **main_address, uint8_t *err_message)
+{
+	return get_fragment(memory, length, file_spec, offset, frag_name, options, connection, main_address, err_message);
+}
+
 int16_t __cfm_close_connection(void *connection)
 {
 	const struct cfm_fragment_loader *l = __atomic_load_n(&loader, __ATOMIC_ACQUIRE);
@@ -112,4 +126,47 @@ int16_t __cfm_close_connection(void *connection)
 	if (l == NULL || l->close_connection == NULL)
 		return CFM_HOOK_CONNECTION_ID_ERR;
 	return l->close_connection(l->ctx, connection);
+}
+
+int16_t __cfm_count_symbols(void *connection, int32_t *count)
+{
+	const struct cfm_fragment_loader *l = __atomic_load_n(&loader, __ATOMIC_ACQUIRE);
+	uint32_t n;
+	int16_t err;
+
+	if (count == NULL)
+		return CFM_HOOK_PARAM_ERR;
+	if (l == NULL || l->count_symbols == NULL)
+		return CFM_HOOK_CONNECTION_ID_ERR;
+	if ((err = l->count_symbols(l->ctx, connection, &n)) == 0)
+		*count = (int32_t)n;
+	return err;
+}
+
+int16_t __cfm_get_ind_symbol(void *connection, int32_t index, uint8_t *sym_name, void **address, uint8_t *symbol_class)
+{
+	const struct cfm_fragment_loader *l = __atomic_load_n(&loader, __ATOMIC_ACQUIRE);
+	char name[SYMBOL_NAME_MAX + 1];
+	void *at;
+	uint8_t kind;
+	int16_t err;
+
+	if (l == NULL || l->get_ind_symbol == NULL)
+		return CFM_HOOK_CONNECTION_ID_ERR;
+	if (index < 0)
+		return CFM_HOOK_NO_SYMBOL_ERR;
+	if ((err = l->get_ind_symbol(l->ctx, connection, (uint32_t)index, name, &at, &kind)) != 0)
+		return err;
+	if (sym_name != NULL) {
+		const char *end = memchr(name, 0, SYMBOL_NAME_MAX);
+		size_t length = end != NULL ? (size_t)(end - name) : SYMBOL_NAME_MAX;
+
+		sym_name[0] = (uint8_t)length;
+		memcpy(sym_name + 1, name, length);
+	}
+	if (address != NULL)
+		*address = at;
+	if (symbol_class != NULL)
+		*symbol_class = kind;
+	return 0;
 }

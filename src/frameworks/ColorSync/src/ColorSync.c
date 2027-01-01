@@ -18,9 +18,12 @@
 */
 
 
+#include <pthread.h>
 #include <ColorSync/ColorSync.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include <dlfcn.h>
+#include <stdint.h>
 
 static int verbose = 0;
 
@@ -29,16 +32,33 @@ static void initme(void) {
     verbose = getenv("STUB_VERBOSE") != NULL;
 }
 
-void* CGDisplayCreateUUIDFromDisplayID(void)
+// CoreGraphics knows the displays and makes their UUIDs, as on macOS, where ColorSync asks CoreGraphics. Here
+// CoreGraphics links ColorSync, so it is loaded when a display is first asked about.
+static void *coreGraphicsSymbol(const char *name)
 {
-    if (verbose) puts("STUB: CGDisplayCreateUUIDFromDisplayID called");
-    return NULL;
+    static void *coreGraphics;
+    if (coreGraphics == NULL)
+        coreGraphics = dlopen("/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics", RTLD_LAZY);
+    return coreGraphics != NULL ? dlsym(coreGraphics, name) : NULL;
 }
 
-void* CGDisplayGetDisplayIDFromUUID(void)
+// QUIRK: the display ID 0 (kCGNullDirectDisplay) gives the UUID of the main display. Not documented. Evidence:
+// black-box observation on macOS 26.7.3 and 27.3 (tier 2). NULL for any other ID that is not a display.
+// Test: tests/src/colorsync_display_uuid.m.
+CFUUIDRef CGDisplayCreateUUIDFromDisplayID(uint32_t displayID)
 {
-    if (verbose) puts("STUB: CGDisplayGetDisplayIDFromUUID called");
-    return NULL;
+    CFUUIDRef (*copyUUID)(uint32_t) = coreGraphicsSymbol("_CGSDisplayCopyUUID");
+    uint32_t (*mainDisplay)(void) = coreGraphicsSymbol("CGMainDisplayID");
+    if (copyUUID == NULL || mainDisplay == NULL)
+        return NULL;
+    return copyUUID(displayID != 0 ? displayID : mainDisplay());
+}
+
+// 0 for a UUID of no display. macOS crashes on NULL; here it is one of those.
+uint32_t CGDisplayGetDisplayIDFromUUID(CFUUIDRef uuid)
+{
+    uint32_t (*displayForUUID)(CFUUIDRef) = coreGraphicsSymbol("_CGSDisplayForUUID");
+    return displayForUUID != NULL ? displayForUUID(uuid) : 0;
 }
 
 void* CMProfileFromColorSyncProfile(void)
@@ -209,18 +229,6 @@ void* ColorSyncIterateInstalledCMMs(void)
     return NULL;
 }
 
-void* ColorSyncIterateInstalledProfiles(void)
-{
-    if (verbose) puts("STUB: ColorSyncIterateInstalledProfiles called");
-    return NULL;
-}
-
-void* ColorSyncIterateInstalledProfilesWithOptions(void)
-{
-    if (verbose) puts("STUB: ColorSyncIterateInstalledProfilesWithOptions called");
-    return NULL;
-}
-
 void* ColorSyncMakeProfile(void)
 {
     if (verbose) puts("STUB: ColorSyncMakeProfile called");
@@ -335,10 +343,73 @@ void* ColorSyncProfileCreateSanitizedCopy(void)
     return NULL;
 }
 
-void* ColorSyncProfileCreateWithDisplayID(void)
+static pthread_mutex_t displayProfilesLock = PTHREAD_MUTEX_INITIALIZER;
+static CFMutableDictionaryRef displayProfiles;
+
+static CFNumberRef displayKey(uint32_t display)
 {
-    if (verbose) puts("STUB: ColorSyncProfileCreateWithDisplayID called");
-    return NULL;
+    int64_t key = display;
+    return CFNumberCreate(NULL, kCFNumberSInt64Type, &key);
+}
+
+bool _ColorSyncSetDisplayProfile(uint32_t display, ColorSyncProfileRef profile)
+{
+    if (!display || (profile && CFGetTypeID(profile) != ColorSyncProfileGetTypeID()))
+        return false;
+    CFNumberRef key = displayKey(display);
+    if (!key)
+        return false;
+    pthread_mutex_lock(&displayProfilesLock);
+    if (!displayProfiles && profile)
+        displayProfiles = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+    bool result = !profile || displayProfiles != NULL;
+    if (displayProfiles) {
+        if (profile)
+            CFDictionarySetValue(displayProfiles, key, profile);
+        else
+            CFDictionaryRemoveValue(displayProfiles, key);
+    }
+    pthread_mutex_unlock(&displayProfilesLock);
+    CFRelease(key);
+    return result;
+}
+
+ColorSyncProfileRef ColorSyncProfileCreateWithDisplayID(uint32_t display)
+{
+    CFUUIDRef uuid = CGDisplayCreateUUIDFromDisplayID(display);
+    if (!uuid)
+        return NULL;
+    display = CGDisplayGetDisplayIDFromUUID(uuid);
+    CFRelease(uuid);
+    if (!display)
+        return NULL;
+    CFNumberRef key = displayKey(display);
+    ColorSyncProfileRef profile = NULL;
+    if (key) {
+        pthread_mutex_lock(&displayProfilesLock);
+        if (displayProfiles) {
+            profile = (ColorSyncProfileRef) CFDictionaryGetValue(displayProfiles, key);
+            if (profile)
+                CFRetain(profile);
+        }
+        pthread_mutex_unlock(&displayProfilesLock);
+        CFRelease(key);
+    }
+    if (profile)
+        return profile;
+    // The Quartz display backend supplies an ICC backing when one is available.
+    CFTypeRef (*copySpace)(uint32_t) = coreGraphicsSymbol("CGDisplayCopyColorSpace");
+    CFDataRef (*copyICC)(CFTypeRef) = coreGraphicsSymbol("CGColorSpaceCopyICCData");
+    CFTypeRef space = copySpace && copyICC ? copySpace(display) : NULL;
+    if (space) {
+        CFDataRef data = copyICC(space);
+        if (data) {
+            profile = ColorSyncProfileCreate(data, NULL);
+            CFRelease(data);
+        }
+        CFRelease(space);
+    }
+    return profile;
 }
 
 void* ColorSyncProfileEstimateGamma(void)
@@ -636,6 +707,12 @@ CFStringRef kColorSyncProfileDescription = CFSTR("com.apple.ColorSync.ProfileDes
 CFStringRef kColorSyncProfileURL         = CFSTR("com.apple.ColorSync.ProfileURL");
 CFStringRef kColorSyncProfileMD5Digest   = CFSTR("com.apple.ColorSync.ProfileMD5Digest");
 
+// Printed by a program run in a Darling guest that loaded Apple's ColorSync from the macOS 26.6.2 (25G83) shared
+// cache; not checked on 27.0.1.
+CFStringRef kColorSyncBadDescription         = CFSTR("This profile has a bad description tag");
+CFStringRef kColorSyncMissingDescription     = CFSTR("This profile has no description tag");
+CFStringRef kColorSyncDoNotValidateProfiles  = CFSTR("com.apple.ColorSync.DoNotValidateProfiles");
+
 CFStringRef kColorSyncProfile                           = CFSTR("ColorSyncProfile");
 CFStringRef kColorSyncRenderingIntent                   = CFSTR("ColorSyncRenderingIntent");
 CFStringRef kColorSyncRenderingIntentUseProfileHeader   = CFSTR("ColorSyncRenderingIntentUseProfileHeader");
@@ -763,3 +840,6 @@ CFStringRef kColorSyncTransformProfileSequnce             = CFSTR("com.apple.cmm
 CFStringRef kColorSyncTransformSrcSpace                   = CFSTR("ColorSyncTransformSourceSpace");
 CFStringRef kColorSyncTransformUseITU709OETF              = CFSTR("com.apple.cmm.TransformUseITU709OETF");
 CFStringRef kColorSyncWebSafeColorsProfile                = CFSTR("com.apple.ColorSync.WebSafeColors");
+// Private transfer-function option key. GUESS: self-named CFString, not observed on macOS;
+// nothing in Darling reads it yet.
+CFStringRef kColorSyncUseBT1886ForCoreVideoGamma          = CFSTR("ColorSyncUseBT1886ForCoreVideoGamma");

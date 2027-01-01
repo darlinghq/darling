@@ -11,7 +11,9 @@
 // (parameters and attributes). Sending and handler dispatch are in AEEvents.c.
 
 #include <AE/AE.h>
+#include <AE/AEPrivate.h>
 #include <CarbonCore/MacRecordHeap.h>
+#include <CarbonCore/MixedModeCallable.h>
 #ifndef __LP64__
 #include <CarbonCore/Endian.h>
 #include <CarbonCore/Files.h>
@@ -43,7 +45,7 @@ typedef struct AEItem {
 // What a descriptor holds beyond its data: the elements of a list, the parameters and attributes of a record or an Apple Event.
 // The data of a plain descriptor needs none of it: dataHandle is a Memory Manager handle that holds the data bytes, as it is
 // in Carbon on the Mac, and a program reads it through the handle (GetHandleSize, *dataHandle) as well as through AEGetDescData.
-// The handle of a list, record or Apple Event holds no bytes (it has size 0); this structure belongs to it (see storageOf).
+// The handle of a list, record, Apple Event or external descriptor holds no bytes.
 typedef struct AEStorage {
 	struct AEStorage* next;  // the next structure in the same slot of g_structured
 	Handle handle;
@@ -54,6 +56,10 @@ typedef struct AEStorage {
 	AEItem* attributes;      // Apple Event attributes
 	long attributeCount;
 	long attributeCapacity;
+	const void* externalBytes;
+	Size externalSize;
+	AEDisposeExternalUPP externalDispose;
+	long externalRefcon;
 } AEStorage;
 
 // The structures of the lists, records and Apple Events that exist, found by their handles (a program's handle is not a record of ours)
@@ -66,7 +72,7 @@ static size_t structuredSlot(const void* handle)
 	return ((uintptr_t) handle >> 4) % kAEStructuredSlots;
 }
 
-static AEStorage* storageOf(const AEDesc* desc)
+static AEStorage* registeredStorageOf(const AEDesc* desc)
 {
 	if (desc == NULL || desc->dataHandle == NULL)
 		return NULL;
@@ -80,6 +86,12 @@ static AEStorage* storageOf(const AEDesc* desc)
 	}
 	pthread_mutex_unlock(&g_structuredLock);
 	return found;
+}
+
+static AEStorage* storageOf(const AEDesc* desc)
+{
+	AEStorage* storage = registeredStorageOf(desc);
+	return storage && storage->kind != kAEKindData ? storage : NULL;
 }
 
 static void registerStorage(AEStorage* storage)
@@ -107,8 +119,16 @@ static void unregisterStorage(AEStorage* storage)
 // or changed the size of since. False for a null descriptor, for a list, record or Apple Event, and for a handle that is not one.
 static Boolean dataOf(const AEDesc* desc, const uint8_t** bytes, Size* size)
 {
-	if (desc == NULL || desc->dataHandle == NULL || storageOf(desc) != NULL)
+	if (desc == NULL || desc->dataHandle == NULL)
 		return false;
+	AEStorage* storage = registeredStorageOf(desc);
+	if (storage) {
+		if (storage->kind != kAEKindData)
+			return false;
+		*bytes = storage->externalBytes;
+		*size = storage->externalSize;
+		return true;
+	}
 	Handle handle = (Handle) desc->dataHandle;
 	long length = _RecordHandleBlockSize((void**) handle);
 	if (length < 0)
@@ -456,33 +476,169 @@ static OSErr coerceBookmarkToFileURL(const void* data, Size size, AEDesc* result
 	return err;
 }
 
-#ifndef __LP64__
-// File specifications coerce to file references and back, as long as the file exists (the 32-bit File Manager's
-// FSSpec and the FSRef are two forms of the same file name)
-static OSErr coerceFileSpec(DescType fromType, const void* data, Size size, DescType toType, AEDesc* result)
+// The descriptor types that name a file: typeFileURL, typeFSRef, typeAlias and, in the 32-bit File Manager, typeFSS
+static Boolean isFileType(DescType type)
 {
-	if (fromType == typeFSS && toType == typeFSRef && size == sizeof(FSSpec)) {
-		FSRef ref;
-		if (FSpMakeFSRef((const FSSpec*) data, &ref) != noErr)
+#ifndef __LP64__
+	if (type == typeFSS)
+		return true;
+#endif
+	return type == typeFileURL || type == typeFSRef || type == typeAlias;
+}
+
+static OSErr fileRefFromData(DescType type, const void* data, Size size, FSRef* ref)
+{
+	if (type == typeFSRef) {
+		if (size != sizeof(FSRef))
 			return errAECoercionFail;
-		return AECreateDesc(typeFSRef, &ref, sizeof(ref), result);
+		memcpy(ref, data, sizeof(FSRef));
+		return noErr;
 	}
-	if (fromType == typeFSRef && toType == typeFSS && size == sizeof(FSRef)) {
+#ifndef __LP64__
+	if (type == typeFSS)
+		return size == sizeof(FSSpec) && FSpMakeFSRef((const FSSpec*) data, ref) == noErr ? noErr : errAECoercionFail;
+#endif
+	if (type == typeAlias) {
+		AliasHandle alias = NULL;
+		Boolean changed;
+		OSErr err = errAECoercionFail;
+		if (size > 0 && PtrToHand(data, (Handle*) &alias, size) == noErr) {
+			if (FSResolveAlias(NULL, alias, ref, &changed) == noErr)
+				err = noErr;
+			DisposeHandle((Handle) alias);
+		}
+		return err;
+	}
+
+	CFURLRef url = CFURLCreateWithBytes(kCFAllocatorDefault, data, size, kCFStringEncodingUTF8, NULL);
+	if (url == NULL)
+		return errAECoercionFail;
+	Boolean found = CFURLGetFSRef(url, ref);
+	CFRelease(url);
+	return found ? noErr : errAECoercionFail;
+}
+
+#ifndef __LP64__
+// QUIRK: a file that is not there still has a file specification if its folder is there, and that specification coerces
+// back to a file URL; it has no FSRef and no alias. Black-box observation on macOS 10.14.4 (i386, with Carbon loaded):
+// typeFileURL to typeFSS and back succeed for a missing file, to typeFSRef and typeAlias fail with errAECoercionFail.
+// Test: test_file_coercions in tests/src/ae_descriptors.c
+static OSErr missingFileSpecFromURL(const void* data, Size size, AEDesc* result)
+{
+	CFURLRef url = CFURLCreateWithBytes(kCFAllocatorDefault, data, size, kCFStringEncodingUTF8, NULL);
+	if (url == NULL)
+		return errAECoercionFail;
+	CFURLRef folder = CFURLCreateCopyDeletingLastPathComponent(kCFAllocatorDefault, url);
+	CFStringRef leaf = CFURLCopyLastPathComponent(url);
+	OSErr err = errAECoercionFail;
+	FSRef ref;
+	FSCatalogInfo info;
+	Str255 name;
+
+	if (folder != NULL && leaf != NULL && CFURLGetFSRef(folder, &ref)
+			&& FSGetCatalogInfo(&ref, kFSCatInfoVolume | kFSCatInfoNodeID, &info, NULL, NULL, NULL) == noErr
+			&& CFStringGetPascalString(leaf, name, sizeof(name), kCFStringEncodingMacRoman)) {
+		for (int i = 1; i <= name[0]; i++)
+			if (name[i] == ':')
+				name[i] = '/';
 		FSSpec spec;
-		if (FSGetCatalogInfo((const FSRef*) data, kFSCatInfoNone, NULL, NULL, &spec, NULL) != noErr)
-			return errAECoercionFail;
-		return AECreateDesc(typeFSS, &spec, sizeof(spec), result);
+		OSErr made = FSMakeFSSpec(info.volume, info.nodeID, name, &spec);
+		if (made == noErr || made == fnfErr)
+			err = AECreateDesc(typeFSS, &spec, sizeof(spec), result);
 	}
-	return errAECoercionFail;
+	if (folder != NULL)
+		CFRelease(folder);
+	if (leaf != NULL)
+		CFRelease(leaf);
+	CFRelease(url);
+	return err;
+}
+
+static CFURLRef createURLOfMissingFileSpec(const FSSpec* spec)
+{
+	// a specification without a name is its folder
+	FSSpec folderSpec = *spec;
+	folderSpec.name[0] = 0;
+	FSRef ref;
+	if (spec->name[0] == 0 || spec->name[0] >= sizeof(spec->name) || FSpMakeFSRef(&folderSpec, &ref) != noErr)
+		return NULL;
+
+	CFURLRef folder = CFURLCreateFromFSRef(kCFAllocatorDefault, &ref);
+	UInt8 bytes[256];
+	for (int i = 0; i < spec->name[0]; i++)
+		bytes[i] = spec->name[i + 1] == '/' ? ':' : spec->name[i + 1];
+	CFStringRef leaf = CFStringCreateWithBytes(kCFAllocatorDefault, bytes, spec->name[0], kCFStringEncodingMacRoman, false);
+	CFURLRef url = folder != NULL && leaf != NULL
+		? CFURLCreateCopyAppendingPathComponent(kCFAllocatorDefault, folder, leaf, false) : NULL;
+	if (folder != NULL)
+		CFRelease(folder);
+	if (leaf != NULL)
+		CFRelease(leaf);
+	return url;
 }
 #endif
 
+// The forms name the same file, so one coerces to another by way of an FSRef, as long as the file exists.
+// GUESS: macOS offers these coercions only in a process that has loaded Carbon (observed on 10.14.4); here the Apple
+// Event Manager always does.
+static OSErr coerceFile(DescType fromType, const void* data, Size size, DescType toType, AEDesc* result)
+{
+	FSRef ref;
+	CFURLRef url = NULL;
+	OSErr err = fileRefFromData(fromType, data, size, &ref);
+	if (err != noErr) {
+#ifndef __LP64__
+		if (fromType == typeFileURL && toType == typeFSS)
+			return missingFileSpecFromURL(data, size, result);
+		if (fromType == typeFSS && toType == typeFileURL && size == sizeof(FSSpec))
+			url = createURLOfMissingFileSpec((const FSSpec*) data);
+#endif
+		if (url == NULL)
+			return err;
+	}
+
+	if (toType == typeFSRef)
+		return AECreateDesc(typeFSRef, &ref, sizeof(ref), result);
+#ifndef __LP64__
+	if (toType == typeFSS) {
+		FSSpec spec;
+		if (FSGetCatalogInfo(&ref, kFSCatInfoNone, NULL, NULL, &spec, NULL) != noErr)
+			return errAECoercionFail;
+		return AECreateDesc(typeFSS, &spec, sizeof(spec), result);
+	}
+#endif
+	if (toType == typeAlias) {
+		AliasHandle alias = NULL;
+		if (FSNewAlias(NULL, &ref, &alias) != noErr)
+			return errAECoercionFail;
+		HLock((Handle) alias);
+		err = AECreateDesc(typeAlias, *alias, GetHandleSize((Handle) alias), result);
+		DisposeHandle((Handle) alias);
+		return err;
+	}
+
+	if (url == NULL)
+		url = CFURLCreateFromFSRef(kCFAllocatorDefault, &ref);
+	if (url == NULL)
+		return errAECoercionFail;
+	CFStringRef string = CFURLGetString(url);
+	CFIndex length = CFStringGetMaximumSizeForEncoding(CFStringGetLength(string), kCFStringEncodingUTF8) + 1;
+	char* utf8 = malloc(length);
+	if (utf8 == NULL)
+		err = memFullErr;
+	else if (CFStringGetCString(string, utf8, length, kCFStringEncodingUTF8))
+		err = AECreateDesc(typeFileURL, utf8, strlen(utf8), result);
+	else
+		err = errAECoercionFail;
+	free(utf8);
+	CFRelease(url);
+	return err;
+}
+
 static OSErr coerceData(DescType fromType, const void* data, Size size, DescType toType, AEDesc* result)
 {
-#ifndef __LP64__
-	if ((fromType == typeFSS && toType == typeFSRef) || (fromType == typeFSRef && toType == typeFSS))
-		return coerceFileSpec(fromType, data, size, toType, result);
-#endif
+	if (fromType != toType && isFileType(fromType) && isFileType(toType))
+		return coerceFile(fromType, data, size, toType, result);
 	if (fromType == typeBookmarkData && toType == typeFileURL)
 		return coerceBookmarkToFileURL(data, size, result);
 
@@ -500,11 +656,168 @@ static OSErr coerceData(DescType fromType, const void* data, Size size, DescType
 	return errAECoercionFail;
 }
 
+// --- Installed coercion handlers ---
+
+typedef struct AECoercionEntry {
+	DescType fromType;
+	DescType toType;
+	AECoercionHandlerUPP handler;
+	SRefCon refcon;
+	Boolean fromTypeIsDesc;
+	Boolean system;
+} AECoercionEntry;
+
+static pthread_mutex_t g_coercionLock = PTHREAD_MUTEX_INITIALIZER;
+static AECoercionEntry* g_coercions;
+static size_t g_coercionCount, g_coercionCapacity;
+
+static AECoercionEntry* findCoercion(DescType fromType, DescType toType, Boolean system)
+{
+	for (size_t i = 0; i < g_coercionCount; i++) {
+		AECoercionEntry* e = &g_coercions[i];
+		if (e->fromType == fromType && e->toType == toType && e->system == system)
+			return e;
+	}
+	return NULL;
+}
+
+OSErr AEInstallCoercionHandler(DescType fromType, DescType toType, AECoercionHandlerUPP handler, SRefCon handlerRefcon,
+	Boolean fromTypeIsDesc, Boolean isSysHandler)
+{
+	if (handler == NULL)
+		return paramErr;
+
+	OSErr err = noErr;
+	pthread_mutex_lock(&g_coercionLock);
+	AECoercionEntry* entry = findCoercion(fromType, toType, isSysHandler);
+	if (entry == NULL) {
+		if (g_coercionCount == g_coercionCapacity) {
+			size_t capacity = g_coercionCapacity ? g_coercionCapacity * 2 : 8;
+			AECoercionEntry* grown = realloc(g_coercions, capacity * sizeof(*grown));
+			if (grown != NULL) {
+				g_coercions = grown;
+				g_coercionCapacity = capacity;
+			} else
+				err = memFullErr;
+		}
+		if (err == noErr)
+			entry = &g_coercions[g_coercionCount++];
+	}
+	if (entry != NULL)
+		*entry = (AECoercionEntry) { fromType, toType, handler, handlerRefcon, fromTypeIsDesc, isSysHandler };
+	pthread_mutex_unlock(&g_coercionLock);
+	return err;
+}
+
+// Only an exact entry is returned, not a wildcard one that would serve the types.
+OSErr AEGetCoercionHandler(DescType fromType, DescType toType, AECoercionHandlerUPP* handler, SRefCon* handlerRefcon,
+	Boolean* fromTypeIsDesc, Boolean isSysHandler)
+{
+	OSErr err = errAEHandlerNotFound;
+	pthread_mutex_lock(&g_coercionLock);
+	AECoercionEntry* entry = findCoercion(fromType, toType, isSysHandler);
+	if (entry != NULL) {
+		if (handler)
+			*handler = entry->handler;
+		if (handlerRefcon)
+			*handlerRefcon = entry->refcon;
+		if (fromTypeIsDesc)
+			*fromTypeIsDesc = entry->fromTypeIsDesc;
+		err = noErr;
+	}
+	pthread_mutex_unlock(&g_coercionLock);
+	return err;
+}
+
+OSErr AERemoveCoercionHandler(DescType fromType, DescType toType, AECoercionHandlerUPP handler, Boolean isSysHandler)
+{
+	OSErr err = errAEHandlerNotFound;
+	pthread_mutex_lock(&g_coercionLock);
+	AECoercionEntry* entry = findCoercion(fromType, toType, isSysHandler);
+	if (entry != NULL && (handler == NULL || entry->handler == handler)) {
+		*entry = g_coercions[--g_coercionCount];
+		err = noErr;
+	}
+	pthread_mutex_unlock(&g_coercionLock);
+	return err;
+}
+
+// Offers the coercion to the installed handlers: the application table before the system table, and in each the exact
+// entry before the wildcard ones. A handler that answers errAECoercionFail passes the coercion on. Returns false
+// when no handler took it.
+static Boolean coerceWithHandlers(const AEDesc* desc, DescType toType, AEDesc* result, OSErr* err)
+{
+	const DescType fromType = desc->descriptorType;
+
+	for (int system = 0; system < 2; system++) {
+		for (int order = 0; order < 4; order++) {
+			AECoercionEntry entry;
+			pthread_mutex_lock(&g_coercionLock);
+			AECoercionEntry* found = findCoercion((order & 2) ? typeWildCard : fromType,
+				(order & 1) ? typeWildCard : toType, system);
+			Boolean have = found != NULL;
+			if (have)
+				entry = *found;
+			pthread_mutex_unlock(&g_coercionLock);
+			if (!have)
+				continue;
+
+			if (entry.fromTypeIsDesc) {
+				*err = _MixedModeCallableProc(entry.handler)(desc, toType, entry.refcon, result);
+			} else {
+				const uint8_t* bytes = NULL;
+				Size size = 0;
+				// a list or record has no bytes to point at
+				if (desc->dataHandle != NULL && !dataOf(desc, &bytes, &size))
+					continue;
+				*err = _MixedModeCallableProc((AECoercePtrUPP) entry.handler)(fromType, bytes, size, toType, entry.refcon, result);
+			}
+			if (*err != errAECoercionFail)
+				return true;
+			AEDisposeDesc(result);
+		}
+	}
+	return false;
+}
+
+AECoerceDescUPP NewAECoerceDescUPP(AECoerceDescProcPtr userRoutine)
+{
+	return userRoutine;
+}
+
+void DisposeAECoerceDescUPP(AECoerceDescUPP userUPP)
+{
+}
+
+OSErr InvokeAECoerceDescUPP(const AEDesc* fromDesc, DescType toType, SRefCon handlerRefcon, AEDesc* toDesc, AECoerceDescUPP userUPP)
+{
+	return _MixedModeCallableProc(userUPP)(fromDesc, toType, handlerRefcon, toDesc);
+}
+
+AECoercePtrUPP NewAECoercePtrUPP(AECoercePtrProcPtr userRoutine)
+{
+	return userRoutine;
+}
+
+void DisposeAECoercePtrUPP(AECoercePtrUPP userUPP)
+{
+}
+
+OSErr InvokeAECoercePtrUPP(DescType typeCode, const void* dataPtr, Size dataSize, DescType toType, SRefCon handlerRefcon,
+	AEDesc* result, AECoercePtrUPP userUPP)
+{
+	return _MixedModeCallableProc(userUPP)(typeCode, dataPtr, dataSize, toType, handlerRefcon, result);
+}
+
 static OSErr coerceDesc(const AEDesc* desc, DescType desiredType, AEDesc* result)
 {
 	AEInitializeDesc(result);
 	if (desiredType == typeWildCard || desiredType == desc->descriptorType)
 		return AEDuplicateDesc(desc, result);
+
+	OSErr handlerErr;
+	if (coerceWithHandlers(desc, desiredType, result, &handlerErr))
+		return handlerErr;
 
 	AEStorage* storage = storageOf(desc);
 	if (storage != NULL && storage->kind == kAEKindRecord) {
@@ -572,19 +885,71 @@ OSErr AECreateDesc(DescType typeCode, const void* dataPtr, Size dataSize, AEDesc
 	return newStorage(typeCode, kindForType(typeCode), dataPtr, dataSize, result);
 }
 
+OSStatus AECreateDescFromExternalPtr(OSType descriptorType, const void* dataPtr, Size dataLength,
+	AEDisposeExternalUPP disposeCallback, long disposeRefcon, AEDesc* theDesc)
+{
+	if (theDesc == NULL)
+		return paramErr;
+	AEInitializeDesc(theDesc);
+	// Measured on 10.14.4: NULL data is paramErr, and every type is taken, including 'list', 'reco' and 'aevt'.
+	// The bytes stay flat data whatever the type says.
+	if (dataLength < 0 || dataPtr == NULL)
+		return paramErr;
+
+	AEStorage* storage = _RecordNewPtr(sizeof(*storage));
+	if (storage == NULL)
+		return memFullErr;
+	memset(storage, 0, sizeof(*storage));
+	storage->handle = _RecordNewMMHandle(0);
+	if (storage->handle == NULL || *storage->handle == NULL) {
+		if (storage->handle)
+			_RecordDisposeMMHandle(storage->handle);
+		_RecordDisposePtr(storage);
+		return memFullErr;
+	}
+	storage->kind = kAEKindData;
+	storage->externalBytes = dataPtr;
+	storage->externalSize = dataLength;
+	storage->externalDispose = disposeCallback;
+	storage->externalRefcon = disposeRefcon;
+	registerStorage(storage);
+	theDesc->descriptorType = descriptorType;
+	theDesc->dataHandle = (AEDataStorage) storage->handle;
+	return noErr;
+}
+
+AEDisposeExternalUPP NewAEDisposeExternalUPP(AEDisposeExternalProcPtr userRoutine)
+{
+	return userRoutine;
+}
+
+void DisposeAEDisposeExternalUPP(AEDisposeExternalUPP userUPP)
+{
+}
+
+void InvokeAEDisposeExternalUPP(const void* dataPtr, Size dataLength, long refcon, AEDisposeExternalUPP userUPP)
+{
+	_MixedModeCallableProc(userUPP)(dataPtr, dataLength, refcon);
+}
+
 OSErr AEDisposeDesc(AEDesc* desc)
 {
 	if (desc == NULL)
 		return paramErr;
 	if (desc->dataHandle != NULL) {
-		AEStorage* storage = storageOf(desc);
+		AEStorage* storage = registeredStorageOf(desc);
 		Handle handle = (Handle) desc->dataHandle;
 		if (storage) {
 			unregisterStorage(storage);
+			AEInitializeDesc(desc);
 			freeItems(storage->items, storage->itemCount);
 			freeItems(storage->attributes, storage->attributeCount);
-			_RecordDisposePtr(storage);
 			_RecordDisposeMMHandle(handle);
+			if (storage->externalDispose)
+				InvokeAEDisposeExternalUPP(storage->externalBytes, storage->externalSize, storage->externalRefcon,
+					storage->externalDispose);
+			_RecordDisposePtr(storage);
+			return noErr;
 		} else if (_RecordHandleBlockSize((void**) handle) >= 0) {
 			_RecordDisposeMMHandle(handle);
 		}
@@ -648,7 +1013,90 @@ OSErr AEGetDescData(const AEDesc* desc, void* dataPtr, Size maximumSize)
 			return errAEWrongDataType;
 		return desc->descriptorType == typeNull ? noErr : errAENotAEDesc;
 	}
-	memcpy(dataPtr, bytes, size < maximumSize ? size : maximumSize);
+	if (size && maximumSize)
+		memcpy(dataPtr, bytes, size < maximumSize ? size : maximumSize);
+	return noErr;
+}
+
+OSStatus AEGetDescDataRange(const AEDesc* dataDesc, void* buffer, Size offset, Size length)
+{
+	// 10.14.4 reads before the data for a negative offset; that is not copied here.
+	if (dataDesc == NULL || offset < 0 || (length > 0 && buffer == NULL))
+		return paramErr;
+	const uint8_t* bytes;
+	Size size;
+	if (!dataOf(dataDesc, &bytes, &size)) {
+		if (storageOf(dataDesc))
+			return errAEWrongDataType;
+		if (dataDesc->descriptorType != typeNull)
+			return errAENotAEDesc;
+		size = 0;
+	}
+	// Measured on 10.14.4: an offset past the end and a negative length fail; a range that runs past the end
+	// copies what there is.
+	if (offset > size || length < 0)
+		return errAEBufferTooSmall;
+	if (length > size - offset)
+		length = size - offset;
+	if (length)
+		memmove(buffer, bytes + offset, length);
+	return noErr;
+}
+
+static Boolean sameDesc(const AEDesc* a, const AEDesc* b);
+
+// The item of b that a[index] is compared with where the order does not count: the one with the same key, and with as many
+// items of that key before it (an unflattened record can hold a key twice).
+static const AEItem* counterpart(const AEItem* a, long index, const AEItem* b, long countB)
+{
+	long earlier = 0;
+	for (long i = 0; i < index; i++)
+		earlier += a[i].key == a[index].key;
+	for (long i = 0; i < countB; i++)
+		if (b[i].key == a[index].key && earlier-- == 0)
+			return &b[i];
+	return NULL;
+}
+
+static Boolean sameItems(const AEItem* a, long countA, const AEItem* b, long countB, Boolean ordered)
+{
+	if (countA != countB)
+		return false;
+	for (long i = 0; i < countA; i++) {
+		const AEItem* other = ordered ? &b[i] : counterpart(a, i, b, countB);
+		if (other == NULL || !sameDesc(&a[i].desc, &other->desc))
+			return false;
+	}
+	return true;
+}
+
+static Boolean sameDesc(const AEDesc* a, const AEDesc* b)
+{
+	if (a->descriptorType != b->descriptorType)
+		return false;
+	const AEStorage *storageA = storageOf(a), *storageB = storageOf(b);
+	if (storageA != NULL && storageB != NULL) {
+		return storageA->kind == storageB->kind
+			&& sameItems(storageA->items, storageA->itemCount, storageB->items, storageB->itemCount, !isRecordLike(storageA))
+			&& sameItems(storageA->attributes, storageA->attributeCount, storageB->attributes, storageB->attributeCount, false);
+	}
+	if (storageA != NULL || storageB != NULL)
+		return false;
+	const uint8_t *bytesA = NULL, *bytesB = NULL;
+	Size sizeA = 0, sizeB = 0;
+	Boolean readableA = dataOf(a, &bytesA, &sizeA), readableB = dataOf(b, &bytesB, &sizeB);
+	if (!readableA && !readableB)
+		return a->dataHandle == b->dataHandle;
+	return sizeA == sizeB && (sizeA == 0 || memcmp(bytesA, bytesB, sizeA) == 0);
+}
+
+// Observed on macOS 26.7.3: the type counts as well as the data, the order of a list counts, that of a record's keys
+// does not. Test: ae_compare_desc.c
+OSErr AECompareDesc(const AEDesc* desc1, const AEDesc* desc2, Boolean* resultP)
+{
+	if (desc1 == NULL || desc2 == NULL || resultP == NULL)
+		return paramErr;
+	*resultP = sameDesc(desc1, desc2);
 	return noErr;
 }
 
@@ -840,6 +1288,171 @@ static OSErr putKeyed(AEItem** items, long* count, long* capacity, AEKeyword key
 	return noErr;
 }
 
+// --- Arrays ---
+
+// The items of a data array start on even offsets, those of a packed array follow each other.
+static Size arrayStride(AEArrayType arrayType, Size itemSize)
+{
+	return arrayType == kAEDataArray ? (itemSize + 1) & ~(Size) 1 : itemSize;
+}
+
+OSErr AEPutArray(AEDescList* list, AEArrayType arrayType, const AEArrayData* arrayPtr, DescType itemType,
+	Size itemSize, long itemCount)
+{
+	if (list == NULL || itemCount < 0 || (arrayPtr == NULL && itemCount > 0))
+		return paramErr;
+	AEStorage* storage = storageOf(list);
+	if (!isList(storage) || (arrayType == kAEKeyDescArray && !isRecordLike(storage)))
+		return errAEWrongDataType;
+	if (arrayType != kAEDataArray && arrayType != kAEPackedArray && arrayType != kAEDescArray &&
+		arrayType != kAEKeyDescArray && arrayType != kAEHandleArray)
+		return paramErr;
+	if ((arrayType == kAEDataArray || arrayType == kAEPackedArray) && itemSize < 0)
+		return paramErr;
+
+	// The new items replace the old ones once all of them exist
+	AEItem* items = NULL;
+	long count = 0, capacity = 0;
+	OSErr err = noErr;
+	for (long i = 0; i < itemCount && err == noErr; i++) {
+		if (arrayType == kAEDescArray) {
+			err = appendItem(&items, &count, &capacity, 0, &arrayPtr->AEDescArray[i]);
+		} else if (arrayType == kAEKeyDescArray) {
+			const AEKeyDesc* keyed = &arrayPtr->AEKeyDescArray[i];
+			err = putKeyed(&items, &count, &capacity, keyed->descKey, &keyed->descContent);
+		} else {
+			const void* data;
+			Size size = itemSize;
+			if (arrayType == kAEHandleArray) {
+				Handle handle = arrayPtr->AEHandleArray[i];
+				long length = handle != NULL ? _RecordHandleBlockSize((void**) handle) : -1;
+				if (length < 0) {
+					err = paramErr;
+					break;
+				}
+				data = *handle;
+				size = length;
+			} else
+				data = arrayPtr->AEPackedArray + i * arrayStride(arrayType, itemSize);
+
+			AEDesc desc;
+			err = AECreateDesc(itemType, data, size, &desc);
+			if (err == noErr) {
+				err = appendItem(&items, &count, &capacity, 0, &desc);
+				AEDisposeDesc(&desc);
+			}
+		}
+	}
+	if (err != noErr) {
+		freeItems(items, count);
+		return err;
+	}
+	freeItems(storage->items, storage->itemCount);
+	storage->items = items;
+	storage->itemCount = count;
+	storage->itemCapacity = capacity;
+	return noErr;
+}
+
+// Only whole items that fit in maximumSize are returned. Descriptors and handles are copies that the caller disposes.
+OSErr AEGetArray(const AEDescList* list, AEArrayType arrayType, AEArrayDataPointer arrayPtr, Size maximumSize,
+	DescType* itemType, Size* itemSize, long* itemCount)
+{
+	if (list == NULL || maximumSize < 0 || (arrayPtr == NULL && maximumSize > 0))
+		return paramErr;
+	AEStorage* storage = storageOf(list);
+	if (!isList(storage) || (arrayType == kAEKeyDescArray && !isRecordLike(storage)))
+		return errAEWrongDataType;
+
+	const long available = storage->itemCount;
+	long count = 0;
+	OSErr err = noErr;
+	DescType type = typeNull;
+	Size size = 0;
+
+	switch (arrayType) {
+		case kAEDataArray:
+		case kAEPackedArray: {
+			if (available == 0)
+				break;
+			// All items take the type and size of the first one
+			type = storage->items[0].desc.descriptorType;
+			size = AEGetDescDataSize(&storage->items[0].desc);
+			const Size stride = arrayStride(arrayType, size);
+			for (; count < available && count * stride + size <= maximumSize; count++) {
+				Size actual = 0;
+				err = copyCoercedData(&storage->items[count].desc, type, NULL, arrayPtr->AEPackedArray + count * stride,
+					size, &actual);
+				if (err == noErr && actual != size)
+					err = errAEWrongDataType;
+				if (err != noErr)
+					break;
+			}
+			if (itemSize)
+				*itemSize = size;
+			if (itemType)
+				*itemType = type;
+			break;
+		}
+		case kAEHandleArray:
+			if (available > 0)
+				type = storage->items[0].desc.descriptorType;
+			for (; count < available && (count + 1) * (Size) sizeof(Handle) <= maximumSize; count++) {
+				const AEDesc* item = &storage->items[count].desc;
+				const uint8_t* bytes;
+				Size length;
+				if (!dataOf(item, &bytes, &length)) {
+					err = errAEWrongDataType;
+					break;
+				}
+				Handle handle = _RecordNewMMHandle(length);
+				if (handle == NULL || *handle == NULL) {
+					if (handle != NULL)
+						_RecordDisposeMMHandle(handle);
+					err = memFullErr;
+					break;
+				}
+				memcpy(*handle, bytes, length);
+				arrayPtr->AEHandleArray[count] = handle;
+			}
+			if (err != noErr) {
+				while (count > 0)
+					_RecordDisposeMMHandle(arrayPtr->AEHandleArray[--count]);
+			}
+			if (itemType)
+				*itemType = type;
+			break;
+		case kAEDescArray:
+			for (; count < available && (count + 1) * (Size) sizeof(AEDesc) <= maximumSize; count++) {
+				err = AEDuplicateDesc(&storage->items[count].desc, &arrayPtr->AEDescArray[count]);
+				if (err != noErr)
+					break;
+			}
+			if (err != noErr) {
+				while (count > 0)
+					AEDisposeDesc(&arrayPtr->AEDescArray[--count]);
+			}
+			break;
+		case kAEKeyDescArray:
+			for (; count < available && (count + 1) * (Size) sizeof(AEKeyDesc) <= maximumSize; count++) {
+				arrayPtr->AEKeyDescArray[count].descKey = storage->items[count].key;
+				err = AEDuplicateDesc(&storage->items[count].desc, &arrayPtr->AEKeyDescArray[count].descContent);
+				if (err != noErr)
+					break;
+			}
+			if (err != noErr) {
+				while (count > 0)
+					AEDisposeDesc(&arrayPtr->AEKeyDescArray[--count].descContent);
+			}
+			break;
+		default:
+			return paramErr;
+	}
+	if (itemCount)
+		*itemCount = count;
+	return err;
+}
+
 OSErr AEPutParamDesc(AERecord* record, AEKeyword keyword, const AEDesc* desc)
 {
 	if (record == NULL || desc == NULL)
@@ -925,6 +1538,39 @@ OSErr AEDeleteParam(AERecord* record, AEKeyword keyword)
 	return noErr;
 }
 
+/* The record forms of the parameter calls (Inside Macintosh: Interapplication Communication, "Apple Event Manager"): an AE record
+   is what the parameters of an Apple event are kept in. */
+OSErr AEPutKeyDesc(AERecord* record, AEKeyword keyword, const AEDesc* desc)
+{
+	return AEPutParamDesc(record, keyword, desc);
+}
+
+OSErr AEPutKeyPtr(AERecord* record, AEKeyword keyword, DescType typeCode, const void* dataPtr, Size dataSize)
+{
+	return AEPutParamPtr(record, keyword, typeCode, dataPtr, dataSize);
+}
+
+OSErr AEGetKeyDesc(const AERecord* record, AEKeyword keyword, DescType desiredType, AEDesc* result)
+{
+	return AEGetParamDesc(record, keyword, desiredType, result);
+}
+
+OSErr AEGetKeyPtr(const AERecord* record, AEKeyword keyword, DescType desiredType, DescType* typeCode,
+	void* dataPtr, Size maximumSize, Size* actualSize)
+{
+	return AEGetParamPtr(record, keyword, desiredType, typeCode, dataPtr, maximumSize, actualSize);
+}
+
+OSErr AESizeOfKeyDesc(const AERecord* record, AEKeyword keyword, DescType* typeCode, Size* dataSize)
+{
+	return AESizeOfParam(record, keyword, typeCode, dataSize);
+}
+
+OSErr AEDeleteKeyDesc(AERecord* record, AEKeyword keyword)
+{
+	return AEDeleteParam(record, keyword);
+}
+
 // --- Apple Events ---
 
 OSErr AECreateAppleEvent(AEEventClass theAEEventClass, AEEventID theAEEventID, const AEAddressDesc* target,
@@ -985,6 +1631,22 @@ static OSErr findAttribute(const AppleEvent* theAppleEvent, AEKeyword keyword, A
 		return errAEWrongDataType;
 	*item = findItem(storage->attributes, storage->attributeCount, keyword);
 	return *item ? noErr : errAEDescNotFound;
+}
+
+// A flattened event may hold a keyword more than once
+void _AEDeleteAttribute(AppleEvent* event, AEKeyword keyword)
+{
+	AEStorage* storage = storageOf(event);
+	if (!isEvent(storage))
+		return;
+	long kept = 0;
+	for (long i = 0; i < storage->attributeCount; i++) {
+		if (storage->attributes[i].key == keyword)
+			AEDisposeDesc(&storage->attributes[i].desc);
+		else
+			storage->attributes[kept++] = storage->attributes[i];
+	}
+	storage->attributeCount = kept;
 }
 
 OSErr AEGetAttributeDesc(const AppleEvent* theAppleEvent, AEKeyword keyword, DescType desiredType, AEDesc* result)
@@ -1141,6 +1803,14 @@ OSStatus AEFlattenDesc(const AEDesc* theAEDesc, Ptr buffer, Size bufferSize, Siz
 	return noErr;
 }
 
+// The size AEFlattenDesc needs, 0 for a descriptor that cannot be flattened.
+Size AESizeOfFlattenedDesc(const AEDesc* theAEDesc)
+{
+	Size size = 0;
+	AEFlattenDesc(theAEDesc, NULL, 0, &size);
+	return size;
+}
+
 typedef struct AEFlatReader {
 	const uint8_t* bytes;
 	size_t length;
@@ -1291,12 +1961,14 @@ static OSErr unflattenNode(AEFlatReader* reader, AEDesc* result, int depth)
 	return err;
 }
 
-OSStatus AEUnflattenDesc(const void* buffer, AEDesc* result)
+OSStatus _AEUnflattenDescWithSize(const void* buffer, size_t size, AEDesc* result)
 {
 	if (buffer == NULL || result == NULL)
 		return paramErr;
 	AEInitializeDesc(result);
 	uint32_t header[3];
+	if (size < sizeof(header))
+		return errAECorruptData;
 	memcpy(header, buffer, sizeof(header));
 	Boolean swapped = header[0] == __builtin_bswap32(AE_FLAT_MAGIC);
 	if (swapped) {
@@ -1307,10 +1979,15 @@ OSStatus AEUnflattenDesc(const void* buffer, AEDesc* result)
 		return errAECorruptData;
 	if (header[1] != AE_FLAT_VERSION)
 		return errAENewerVersion;
-	if (header[2] < sizeof(header))
+	if (header[2] < sizeof(header) || header[2] > size)
 		return errAECorruptData;
 	AEFlatReader reader = { buffer, header[2], sizeof(header), swapped };
 	return unflattenNode(&reader, result, 0);
+}
+
+OSStatus AEUnflattenDesc(const void* buffer, AEDesc* result)
+{
+	return _AEUnflattenDescWithSize(buffer, SIZE_MAX, result);
 }
 
 // --- Object specifiers ---

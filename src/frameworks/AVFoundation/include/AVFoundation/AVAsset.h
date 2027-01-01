@@ -32,13 +32,21 @@
 
 extern NSString *const AVURLAssetPreferPreciseDurationAndTimingKey;
 extern NSString *const AVURLAssetShouldParseExternalSphericalTagsKey;
+extern NSString * const AVAssetChapterMetadataGroupsDidChangeNotification API_AVAILABLE(macos(10.11));
+extern NSString * const AVAssetContainsFragmentsDidChangeNotification API_AVAILABLE(macos(10.11));
+extern NSString * const AVAssetDurationDidChangeNotification API_AVAILABLE(macos(10.11));
+extern NSString * const AVAssetMediaSelectionGroupsDidChangeNotification API_AVAILABLE(macos(10.11));
+extern NSString * const AVAssetTrackSegmentsDidChangeNotification API_AVAILABLE(macos(10.11));
+extern NSString * const AVAssetTrackTimeRangeDidChangeNotification API_AVAILABLE(macos(10.11));
+extern NSString * const AVAssetTrackTrackAssociationsDidChangeNotification API_AVAILABLE(macos(10.11));
+extern NSString * const AVAssetWasDefragmentedNotification API_AVAILABLE(macos(10.11));
 
 @interface AVAsset : NSObject <AVAsynchronousKeyValueLoading> {
 @private
     AVAssetInternal *_asset;
 }
 
-+ (instancetype)assetWithURL:(NSURL *)URL;
++ (nonnull instancetype)assetWithURL:(nonnull NSURL *)URL;
 
 @property (nonatomic, readonly) CMTime duration;
 @property (nonatomic, readonly) float preferredRate;
@@ -48,7 +56,7 @@ extern NSString *const AVURLAssetShouldParseExternalSphericalTagsKey;
 @property (nonatomic, readonly, getter=isReadable) BOOL readable;
 @property (nonatomic, readonly) NSArray<AVAssetTrack *> *tracks;
 
-- (NSArray<AVAssetTrack *> *)tracksWithMediaType:(AVMediaType)mediaType;
+- (nonnull NSArray<AVAssetTrack *> *)tracksWithMediaType:(nonnull AVMediaType)mediaType;
 - (NSArray<AVAssetTrack *> *)tracksWithMediaCharacteristic:(NSString *)mediaCharacteristic;
 - (AVAssetTrack *)trackWithTrackID:(CMPersistentTrackID)trackID;
 

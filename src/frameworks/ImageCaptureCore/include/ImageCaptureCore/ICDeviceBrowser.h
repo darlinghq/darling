@@ -17,8 +17,44 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#ifndef _ICDeviceBrowser_H_
+#define _ICDeviceBrowser_H_
 
-@interface ICDeviceBrowser : NSObject
+#import <Foundation/Foundation.h>
+#import <ImageCaptureCore/ICDevice.h>
+
+@class ICDeviceBrowser;
+
+@protocol ICDeviceBrowserDelegate <NSObject>
+@required
+- (void)deviceBrowser:(ICDeviceBrowser *)browser didAddDevice:(ICDevice *)device moreComing:(BOOL)moreComing;
+- (void)deviceBrowser:(ICDeviceBrowser *)browser didRemoveDevice:(ICDevice *)device moreGoing:(BOOL)moreGoing;
+@optional
+- (void)deviceBrowser:(ICDeviceBrowser *)browser deviceDidChangeName:(ICDevice *)device;
+- (void)deviceBrowser:(ICDeviceBrowser *)browser deviceDidChangeSharingState:(ICDevice *)device;
+- (void)deviceBrowser:(ICDeviceBrowser *)browser requestsSelectDevice:(ICDevice *)device;
+- (void)deviceBrowserDidEnumerateLocalDevices:(ICDeviceBrowser *)browser;
+@end
+
+@interface ICDeviceBrowser : NSObject {
+@private
+	id<ICDeviceBrowserDelegate> _delegate;
+	ICDeviceTypeMask _browsedDeviceTypeMask;
+	NSMutableArray *_devices;
+	NSUInteger _generation;
+	BOOL _browsing;
+	BOOL _acquired;     // only used on the queue of the scanner backend
+}
+
+@property(assign) id<ICDeviceBrowserDelegate> delegate;
+@property ICDeviceTypeMask browsedDeviceTypeMask;
+@property(readonly, getter=isBrowsing) BOOL browsing;
+@property(readonly, getter=isSuspended) BOOL suspended;
+@property(readonly) NSArray<ICDevice *> *devices;
+
+- (void)start;
+- (void)stop;
 
 @end
+
+#endif

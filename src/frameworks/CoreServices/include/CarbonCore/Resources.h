@@ -42,6 +42,13 @@ enum {
 	resChanged = 2,
 };
 
+// The attributes of a resource file (GetResFileAttrs)
+enum {
+	mapReadOnly = 128,
+	mapCompact = 64,
+	mapChanged = 32,
+};
+
 typedef SInt16 ResID;
 typedef SInt16 ResAttributes;
 typedef SInt16 ResFileAttributes;
@@ -106,8 +113,17 @@ Handle Get1Resource(ResType type, ResID resId);
 
 Handle GetNamedResource(ResType type, ConstStr255Param name);
 Handle Get1NamedResource(ResType type, ConstStr255Param name);
+Handle GetNextFOND(Handle fondHandle);
 
 void LoadResource(Handle res);
+#if !__LP64__
+typedef void (*ResErrProcPtr)(OSErr thErr);
+typedef ResErrProcPtr ResErrUPP;
+ResErrUPP NewResErrUPP(ResErrProcPtr userRoutine);
+void DisposeResErrUPP(ResErrUPP userUPP);
+void InvokeResErrUPP(OSErr thErr, ResErrUPP userUPP);
+void MacLoadResource(Handle theResource);
+#endif
 void ReleaseResource(Handle res);
 void DetachResource(Handle res);
 
@@ -122,14 +138,22 @@ void AddResource(Handle data, ResType type, ResID resId, ConstStr255Param name);
 long GetResourceSizeOnDisk(Handle res);
 
 #if !__LP64__
+Boolean FSpResourceFileAlreadyOpen(const FSSpec* resourceFile, Boolean* inChain, SInt16* refNum);
+OSErr FSpOpenOrphanResFile(const FSSpec* spec, SignedByte permission, SInt16* refNum);
 ResFileRefNum FSpOpenResFile(const FSSpec* spec, SInt8 permission);
 ResFileRefNum HOpenResFile(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileName, SInt8 permission);
 void FSpCreateResFile(const FSSpec* spec, OSType creator, OSType fileType, ScriptCode scriptTag);
 void HCreateResFile(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileName);
 void CreateResFile(ConstStr255Param fileName);
 ResFileRefNum OpenResFile(ConstStr255Param fileName);
+ResFileRefNum OpenRFPerm(ConstStr255Param fileName, FSVolumeRefNum vRefNum, SInt8 permission);
 #endif
 long GetMaxResourceSize(Handle res);
+#if !__LP64__
+// The offset of the resource's reference list entry from the start of its file's resource map (Inside Macintosh: More Macintosh Toolbox,
+// Resource Manager); 0 for a resource that has no entry in the map that was read, or with ResError() resNotFound for no resource handle.
+long RsrcMapEntry(Handle res);
+#endif
 
 void SetResAttrs(Handle res, ResAttributes attrs);
 void ChangedResource(Handle res);
@@ -153,7 +177,7 @@ void FSCreateResFile(const FSRef* parentDir, UniCharCount nameLength, const UniC
 OSErr FSCreateResourceFile(const FSRef* parentDir, UniCharCount nameLength, const UniChar* name,
 	FSCatalogInfoBitmap whichInfo, const FSCatalogInfo* catalolgInfo,
 	UniCharCount forkNameLength, const UniChar* forkName,
-	FSRef* newRef, FSSpecPtr* newSpec);
+	FSRef* newRef, FSSpecPtr newSpec);
 OSErr FSCreateResourceFork(const FSRef* ref, UniCharCount forkNameLength, const UniChar* forkName, UInt32 flags);
 OSErr FSOpenResourceFile(const FSRef* ref, UniCharCount forkNameLength, const UniChar* forkName, SInt8 permissions, ResFileRefNum* refNum);
 

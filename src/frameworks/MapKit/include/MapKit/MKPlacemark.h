@@ -17,8 +17,28 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#ifndef _MapKit_MKPlacemark_H_
+#define _MapKit_MKPlacemark_H_
 
-@interface MKPlacemark : NSObject
+#import <Foundation/Foundation.h>
+#import <CoreLocation/CLPlacemark.h>
+#import <MapKit/MKAnnotation.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+@interface MKPlacemark : CLPlacemark <MKAnnotation>
+
+- (instancetype)initWithCoordinate:(CLLocationCoordinate2D)coordinate;
+- (instancetype)initWithCoordinate:(CLLocationCoordinate2D)coordinate addressDictionary:(nullable NSDictionary<NSString *, id> *)addressDictionary;
+- (instancetype)initWithCoordinate:(CLLocationCoordinate2D)coordinate postalAddress:(CNPostalAddress *)postalAddress;
+
+@property(nonatomic, readonly) CLLocationCoordinate2D coordinate;
+@property(nonatomic, readonly, nullable) NSString *countryCode;
+@property(nonatomic, readonly, copy, nullable) NSString *title;
+@property(nonatomic, readonly, copy, nullable) NSString *subtitle;
 
 @end
+
+NS_ASSUME_NONNULL_END
+
+#endif

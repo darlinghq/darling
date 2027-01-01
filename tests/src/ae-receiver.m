@@ -12,7 +12,9 @@
 
 #define IDLE_SECONDS 20.0
 
-@interface Recorder : NSObject <NSApplicationDelegate>
+@interface Recorder : NSObject <NSApplicationDelegate> {
+    NSTimer *_idle; // the i386 runtime does not synthesize instance variables
+}
 @property (retain) NSTimer *idle;
 @end
 
@@ -39,6 +41,7 @@ static NSString *describeItem(NSAppleEventDescriptor *item)
 }
 
 @implementation Recorder
+@synthesize idle = _idle;
 
 - (void)applicationWillFinishLaunching:(NSNotification *)notification
 {
