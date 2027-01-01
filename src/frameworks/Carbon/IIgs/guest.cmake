@@ -19,10 +19,16 @@ add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/iigs/iigs_calls.inc
 	COMMAND python3 ${CMAKE_CURRENT_LIST_DIR}/iigs_calls.py ${CMAKE_CURRENT_LIST_DIR}/iigs_calls.tsv ${CMAKE_CURRENT_BINARY_DIR}/iigs/iigs_calls.inc
 	DEPENDS ${CMAKE_CURRENT_LIST_DIR}/iigs_calls.py ${CMAKE_CURRENT_LIST_DIR}/iigs_calls.tsv
 	VERBATIM)
-set(iigs_sources iigs_cpu.c iigs_machine.c iigs_guest.c iigs_memory_manager.c iigs_omf.c iigs_dispatch.c iigs_memory_tools.c iigs_file_type.c
-	iigs_misc_tools.c iigs_tool_locator.c iigs_text_tools.c iigs_loader_tools.c iigs_resource.c iigs_os.c iigs_os_control.c iigs_os_device.c iigs_os_files.c
+set(iigs_sources iigs_cpu.c iigs_machine.c iigs_hardware.c iigs_doc.c iigs_text_screen.c
+	iigs_guest.c iigs_memory_manager.c iigs_omf.c iigs_dispatch.c iigs_memory_tools.c iigs_file_type.c
+	iigs_misc_tools.c iigs_tool_locator.c iigs_text_tools.c iigs_loader_tools.c iigs_resource.c iigs_tool_start.c iigs_desk.c
+	iigs_firmware.c iigs_firmware_input.c iigs_firmware_screen.c iigs_audio.c iigs_sequencer.c iigs_midi.c iigs_sound.c iigs_notes.c iigs_sound_output.c iigs_midi_port.c iigs_speech.c iigs_speech_tools.c
+	iigs_os.c iigs_os_control.c iigs_os_device.c iigs_os_files.c
 	iigs_os_host.c iigs_os_metadata.c iigs_os_open.c iigs_os_path.c
-	iigs_math.c iigs_sane.c iigs_sane_packages.cpp iigs_arithmetic.c)
+	iigs_end.c iigs_stick.c
+	iigs_math.c iigs_sane.c iigs_sane_packages.cpp iigs_arithmetic.c
+	iigs_grafport.c iigs_quickdraw.c iigs_screen.c iigs_text.c iigs_managers.c iigs_fonts.c iigs_auxiliary.c
+	iigs_events.c iigs_windows.c iigs_task_master.c iigs_lineedit.c iigs_controls.c iigs_control_tracking.c iigs_control_events.c)
 list(TRANSFORM iigs_sources PREPEND ${CMAKE_CURRENT_LIST_DIR}/)
 # SANE is that of the 68k emulation.
 set(iigs_sane_sources ${iigs_m68k}/emu_m68k_sane.cpp ${iigs_m68k}/emu_m68k_sane_dec.cpp ${iigs_m68k}/emu_m68k_sane_elems.cpp
@@ -33,3 +39,4 @@ target_include_directories(iigs_guest PRIVATE ${CMAKE_CURRENT_LIST_DIR} ${CMAKE_
 set_target_properties(iigs_guest PROPERTIES C_STANDARD 11 CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
 # It uses 128-bit integers, which clang has for i386 on request only. It expands them in place, without calls of a library.
 set_source_files_properties(${iigs_sane_sources} PROPERTIES COMPILE_OPTIONS "-w;-fforce-enable-int128")
+set_source_files_properties(${CMAKE_CURRENT_LIST_DIR}/iigs_text.c ${CMAKE_CURRENT_LIST_DIR}/iigs_fonts.c PROPERTIES COMPILE_OPTIONS "-fpascal-strings")

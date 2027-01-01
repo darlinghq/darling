@@ -21,10 +21,12 @@ struct iigs_guest_request {
 	uint32_t token; /* for resume, which finds it in returned */
 	struct iigs_guest_registers registers; /* the caller's, unless the handler changes them */
 	bool native; /* enter it in native mode, also from emulation mode */
+	bool makes_call; /* the target is the vector for calls of tool sets: see iigs_tool_invoke */
+	bool jsr; /* enter it as by JSR in emulation mode; it is in bank $00, may be an entry of the firmware, and returns by RTS */
 	bool tool_entry; /* it is a function of a tool set, which finds two return addresses */
 	/* The routine takes its arguments off the stack and leaves the result, whose space is above them. */
 	unsigned argument_size, result_size;
-	uint8_t arguments[IIGS_GUEST_STACK_BYTES]; /* from the lowest address, after the return address */
+	uint8_t arguments[2 * IIGS_GUEST_STACK_BYTES]; /* from the lowest address, after the return address; then what the result's space holds */
 };
 
 struct iigs_guest_result {
@@ -42,7 +44,7 @@ struct iigs_invocation {
 	uint8_t result[128];    /* the result instead of value, once iigs_tool_result has set it */
 	unsigned result_size;
 	void *context;          /* of a tool set that the embedder has added */
-	const struct iigs_cpu *cpu;
+	struct iigs_cpu *cpu;   /* only the firmware's routines and iigs_guest_run change its registers, the dispatcher sets them when the call is done */
 	/* SANE only: the opword says what else is on the stack. The call takes these many more bytes off it, and answers in registers. */
 	unsigned extra_bytes;
 	struct {
@@ -75,9 +77,28 @@ bool iigs_tool_result(struct iigs_invocation *call, const void *bytes, unsigned 
 /* Read the stack above the return address and the parameters in the table; offset 0 is what the program has pushed last there. */
 bool iigs_tool_stack(const struct iigs_invocation *call, unsigned offset, void *bytes, unsigned size);
 
+struct iigs_tool_argument {
+	unsigned size;
+	uint32_t value;
+};
+/* Have the guest make a call of a tool set before the call is answered: through the vector, so that tables which a program has
+ * installed count. */
+void iigs_tool_invoke(struct iigs_invocation *call, uint16_t number, const struct iigs_tool_argument *arguments, unsigned count,
+	unsigned result_size, iigs_handler resume);
+
 /* Enter a routine of the guest from where the processor stands. False, with nothing changed, if the stack or the target is not
  * usable memory or too many calls wait already. The dispatcher does it for a handler that fills in call->guest.
  */
 bool iigs_guest_enter(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu, const struct iigs_guest_request *request);
+
+/* Run a routine of the guest until it returns, for native code that calls back while it works, such as the loop that follows the mouse in
+ * a control. Where the handler can wait, guest.resume is the better way: heartbeat tasks do not run meanwhile here, and a call
+ * that has to wait (iigs_dispatch_waits) ends the program. The routine is entered in native mode with 16-bit registers, the direct page and the data bank of the
+ * caller; the arguments are on the stack from the lowest address. False when the program cannot go on; the handler returns then.
+ */
+bool iigs_guest_run(struct iigs_invocation *call, uint32_t target, const void *arguments, unsigned size);
+/* The same for a call of a tool set, with a result of up to 4 bytes. error is what the call has returned, 0 for none. */
+bool iigs_tool_run(struct iigs_invocation *call, uint16_t number, const struct iigs_tool_argument *arguments, unsigned count,
+	unsigned result_size, uint32_t *value, uint16_t *error);
 
 #endif

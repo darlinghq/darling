@@ -370,6 +370,85 @@ static void guest(void)
 	finish(s);
 }
 
+static enum iigs_dispatch_stop wait_for;
+
+static uint16_t waiting(struct iigs_invocation *call)
+{
+	call->dispatch->result.stop = wait_for;
+	return 0;
+}
+
+/* A routine that a handler runs while it works: it takes its parameter off the stack and calls the system */
+static void runs(void)
+{
+	struct system *s = start();
+	struct iigs_cpu *cpu = &s->cpu;
+	uint8_t *ram = s->m.memory->ram;
+	const uint8_t routine[] = {
+		0xa3, 4, 0x8f, 0x00, 0x70, 0x02, 0xa3, 6, 0x8f, 0x02, 0x70, 0x02, /* note the parameter */
+		0xf4, 0, 0, 0xf4, 0, 0, 0xa2, 0x02, 0x1c, 0x22, 0, 0, 0xe1,       /* MaxBlock */
+		0x68, 0x8f, 0x04, 0x70, 0x02, 0x68, 0x0b, 0x68, 0x8f, 0x06, 0x70, 0x02, /* its low word, and the direct page */
+		0xa3, 2, 0x83, 6, 0xa3, 1, 0x83, 5, 0x3b, 0x18, 0x69, 4, 0, 0x1b, 0x6b,
+	};
+	CHECK(iigs_guest_write(s->m.memory, CALLBACK, routine, sizeof(routine)));
+	enter(s, CODE, 0x1234, STACK);
+	iigs_dispatch_install(&s->dispatch, cpu);
+	cpu->e = false;
+	cpu->d = 0x1500;
+	cpu->p = IIGS_P_M | IIGS_P_D | IIGS_P_I;
+	const struct iigs_cpu before = *cpu;
+	const struct iigs_dispatch_result report = {.vector = 0xe10000, .number = 0x1b0e, .stack_size = 6};
+	s->dispatch.result = report;
+	struct iigs_invocation nested = {.dispatch = &s->dispatch, .memory = s->m.memory, .report = &s->dispatch.result, .cpu = cpu};
+	const uint8_t parameter[4] = {0x78, 0x56, 0x34, 0x12};
+	uint32_t largest;
+	CHECK(call(&s->m, 0x1c, 0, 0, 0, 0, 0, &largest) == 0);
+	CHECK(iigs_guest_run(&nested, 0xff000000u | CALLBACK, parameter, 4));
+	CHECK(iigs_read(ram + 0x27000, 4) == 0x12345678 && iigs_read(ram + 0x27004, 2) == (largest & 0xffff));
+	CHECK(iigs_read(ram + 0x27006, 2) == 0x1500);
+	CHECK(cpu->s == before.s && cpu->pc == before.pc && cpu->p == before.p && cpu->x == before.x && cpu->cycles > before.cycles);
+	CHECK(s->dispatch.result.number == report.number && s->dispatch.result.stop == IIGS_DISPATCH_NONE && !s->dispatch.runs);
+
+	/* A call of a tool set, with a result and with an error */
+	uint32_t value;
+	uint16_t error;
+	CHECK(iigs_tool_run(&nested, 0x1c02, NULL, 0, 4, &value, &error) && value == largest && !error);
+	const struct iigs_tool_argument request[] = {{4, 0x100}, {2, 0x7fff}, {2, 0}, {4, 0}};
+	CHECK(iigs_tool_run(&nested, 0x0902, request, 4, 4, &value, &error) && error == 0x0207);
+	CHECK(cpu->s == before.s && cpu->pc == before.pc && cpu->x == before.x && s->dispatch.result.stop == IIGS_DISPATCH_NONE);
+
+	/* What cannot be run stops the program. */
+	CHECK(!iigs_guest_run(&nested, 0xe10000, NULL, 0) && s->dispatch.result.stop == IIGS_DISPATCH_BAD_FRAME);
+	CHECK(!iigs_guest_run(&nested, CALLBACK, parameter, 4)); /* It has stopped already. */
+	s->dispatch.result = report;
+	s->dispatch.runs = 8;
+	CHECK(!iigs_guest_run(&nested, CALLBACK, parameter, 4) && s->dispatch.result.stop == IIGS_DISPATCH_BAD_FRAME);
+	s->dispatch.runs = 0;
+	s->dispatch.result = report;
+	ram[CALLBACK] = 0xdb;
+	CHECK(!iigs_guest_run(&nested, CALLBACK, parameter, 4) && s->dispatch.result.stop == IIGS_DISPATCH_BAD_FRAME && !s->dispatch.runs);
+	/* Nobody can bring what a call in it waits for. */
+	const enum iigs_dispatch_stop reasons[] = {IIGS_DISPATCH_TEXT_INPUT, IIGS_DISPATCH_MIDI_OUTPUT, IIGS_DISPATCH_SPEECH};
+	const uint8_t waits[] = {0xa2, 0x0e, 0x25, 0x22, 0, 0, 0xe1, 0x6b};
+	static const iigs_handler functions[] = {[0x25] = waiting};
+	static const struct iigs_handler_table table = IIGS_HANDLER_TABLE(functions);
+	const struct iigs_dispatch_result stopped = {.vector = 0xe10000, .number = 0x1b0e, .stack_size = 6};
+	CHECK(iigs_dispatch_register(&s->dispatch, 0x0e, (struct iigs_toolset){.version = 1, .handlers = &table}));
+	CHECK(iigs_guest_write(s->m.memory, CALLBACK, waits, sizeof(waits)));
+	for (unsigned i = 0; i < sizeof(reasons) / sizeof(*reasons); ++i) {
+		*cpu = before;
+		s->dispatch.result = stopped;
+		wait_for = reasons[i];
+		CHECK(iigs_dispatch_waits(wait_for));
+		CHECK(!iigs_guest_run(&nested, CALLBACK, NULL, 0) && s->dispatch.result.stop == IIGS_DISPATCH_BAD_FRAME && !s->dispatch.runs);
+	}
+	CHECK(!iigs_dispatch_waits(IIGS_DISPATCH_NONE) && !iigs_dispatch_waits(IIGS_DISPATCH_QUIT) && !iigs_dispatch_waits(IIGS_DISPATCH_BAD_FRAME));
+	/* The address where a routine ends is none for a program. */
+	enter(s, 0xe101e8, 0, 0x2000);
+	CHECK(!iigs_dispatch_trap(&s->dispatch, cpu) && s->dispatch.result.stop != IIGS_DISPATCH_RETURNED);
+	finish(s);
+}
+
 static struct iigs_omf *load(const char *path, uint8_t **bytes)
 {
 	FILE *stream = fopen(path, "rb");
@@ -447,6 +526,8 @@ int main(int argc, char **argv)
 		memory();
 	else if (strcmp(argv[1], "guest") == 0)
 		guest();
+	else if (strcmp(argv[1], "runs") == 0)
+		runs();
 	else if (strcmp(argv[1], "launch") == 0)
 		launch();
 	else if (strcmp(argv[1], "registered") == 0)

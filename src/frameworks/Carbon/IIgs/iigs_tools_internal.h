@@ -14,6 +14,7 @@
 #define IIGS_MISC_TOOLS_VERSION 0x0301u
 #define IIGS_TEXT_TOOLS_VERSION 0x0300u
 #define IIGS_RESOURCE_VERSION 0x0101u
+#define IIGS_DESK_VERSION 0x0303u
 /* GUESS: that of GS/OS, which the loader is a part of. The manual gives only the format. */
 #define IIGS_LOADER_VERSION IIGS_OS_VERSION
 
@@ -46,6 +47,16 @@ struct iigs_text_transfer {
 	bool reading, echo, line, single, done;
 };
 
+/* Where StartUpTools or ShutDownTools is, while it waits for a call of a tool set */
+struct iigs_tool_start {
+	uint32_t record, pages, path;  /* the record's address or handle, and handles */
+	uint32_t page;                 /* the address of the next tool set's direct pages */
+	uint16_t owner, kind, mode, file, error;
+	uint8_t sets[256];             /* in the order in which they start */
+	unsigned loaded, count, started; /* loaded: entries of the record; the others count in sets */
+	bool running, stopping, disposes; /* disposes: of the record, at the end */
+};
+
 struct iigs_tools {
 	struct iigs_tools_host host;
 	struct iigs_tool_slot slots[2][256], defaults[256]; /* the system's tool sets, then the user's; what TLShutDown goes back to */
@@ -59,12 +70,14 @@ struct iigs_tools {
 	struct iigs_text_transfer transfers[IIGS_GUEST_DEPTH + 1]; /* a driver of the guest can make calls too */
 	bool text_active;
 
+	struct iigs_tool_start starts[IIGS_GUEST_DEPTH + 1];
 	struct iigs_resources *resources;
+	struct iigs_desk *desk;
 
 	uint8_t battery[256];
 	bool misc_active, misc_data; /* the data that GetAddr points to is in memory */
 	uint16_t interrupts;         /* that are on, as GetIRQEnable returns them */
-	uint32_t vectors[256];
+	uint32_t vectors[256];       /* those that are not in bank $E1 */
 	uint32_t heartbeat[IIGS_HEARTBEAT_TASKS], due[IIGS_HEARTBEAT_TASKS];
 	size_t heartbeat_count, due_count, due_next;
 	uint64_t heartbeat_tick, tick_origin;
@@ -73,7 +86,10 @@ struct iigs_tools {
 };
 
 extern const struct iigs_handler_table iigs_locator_handlers, iigs_misc_handlers, iigs_text_handlers, iigs_loader_handlers;
-extern const struct iigs_handler_table iigs_resource_handlers;
+extern const struct iigs_handler_table iigs_resource_handlers, iigs_desk_handlers;
+
+uint16_t iigs_start_up_tools(struct iigs_invocation *call);
+uint16_t iigs_shut_down_tools(struct iigs_invocation *call);
 
 /* TextBootInit */
 void iigs_text_reset(struct iigs_tools *tools);
@@ -91,13 +107,30 @@ struct iigs_resources *iigs_resources_create(void);
 void iigs_resources_destroy(struct iigs_resources *resources);
 /* A converter routine will not return. */
 void iigs_resources_abandon(struct iigs_dispatch *dispatch);
+/* Make another application the current one if it has started the Resource Manager, and return which was current, or 0. */
+uint16_t iigs_resources_switch(struct iigs_resources *resources, uint16_t application);
+
+struct iigs_desk *iigs_desk_create(void);
+/* The routine of a desk accessory will not return. */
+void iigs_desk_abandon(struct iigs_dispatch *dispatch);
 
 /* What BootInit does, and Reset; memory is NULL while there is no guest yet. */
 void iigs_misc_boot(struct iigs_tools *tools, struct iigs_memory *memory);
 /* Put the data that GetAddr points to into memory, unless it is there. */
 void iigs_misc_install(struct iigs_tools *tools, struct iigs_memory *memory);
+/* Turn the interrupts of the vertical blanks on. */
+void iigs_misc_blanks_on(struct iigs_tools *tools);
+/* SysFailMgr: the dispatcher stops, and the embedder shows the failure. text is the address of the program's message, or 0, and
+ * becomes the parameter_block of the result. */
+void iigs_misc_failure(struct iigs_dispatch *dispatch, const struct iigs_memory *memory, uint16_t error, uint32_t text);
 void iigs_misc_reset(struct iigs_tools *tools, struct iigs_memory *memory);
+/* For EMStartUp: the limits of the mouse and of absolute devices, and the heartbeat, which runs while the Event Manager is active */
+void iigs_misc_start_events(struct iigs_tools *tools, struct iigs_memory *memory, const uint16_t limits[4]);
+/* A place of the mouse inside its limits, of which there is a least and a greatest one */
+uint16_t iigs_mouse_between(uint16_t place, const uint16_t *limits);
 
+/* Make sure that the tools have a user ID of their own, tools->owner. */
+bool iigs_tools_own_id(struct iigs_tools *tools, struct iigs_mm *mm);
 /* Whether native code answers a call */
 bool iigs_tool_native(const struct iigs_dispatch *dispatch, uint16_t number);
 bool iigs_tool_present(const struct iigs_dispatch *dispatch, uint16_t set);

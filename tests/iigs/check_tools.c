@@ -201,7 +201,7 @@ static void guest_tools(struct fixture *f)
 	CHECK(OK(0901, NORMAL, 0x8000, 1) == DATA);
 	/* The table of our own tool set has one routine for each function. */
 	uint32_t native = OK(0901, NORMAL, 0, 1);
-	CHECK(native && iigs_read(memory->ram + native, 4) == 0x18 && OK(0901, NORMAL, 0, 1) == native);
+	CHECK(native && iigs_read(memory->ram + native, 4) == 0x1a && OK(0901, NORMAL, 0, 1) == native);
 	CHECK(OK(0b01, NORMAL, 0, 0x0401) == iigs_read(memory->ram + native + 16, 4));
 	ERR(0b01, EDGE, 2, 0, 0x0701);
 	ERR(0901, EDGE, 1, 0x8000, 2);
@@ -275,6 +275,20 @@ static void locator_message(struct fixture *f)
 	CHECK(!OK(1501, NORMAL, 2, created & 0xffff, dst));
 	CHECK(iigs_mm_info(f->c.dispatch.mm, dst, &block) && block.size == 7);
 	CHECK(f->c.memory->ram[block.address + 6] == 0x55);
+	/* The documents that the user has opened with the program; the next ones take the place of them. */
+	struct iigs_tools *tools = f->c.dispatch.tools;
+	const char *const paths[] = {":Disk:Letter", ":Disk:Folder:Second"}, *const wrong[] = {":Disk:Letter", ""};
+	char long_path[257];
+	memset(long_path, 'a', 256);
+	long_path[256] = 0;
+	const char *const too_long[] = {long_path};
+	CHECK(iigs_tools_open_files(tools, paths, 1, false) && iigs_tools_open_files(tools, paths, 2, true));
+	CHECK(!iigs_tools_open_files(tools, wrong, 2, false) && !iigs_tools_open_files(tools, too_long, 1, false));
+	CHECK(!OK(1501, NORMAL, 2, 1, dst) && iigs_mm_info(f->c.dispatch.mm, dst, &block) && block.size == 6 + 2 + 13 + 20 + 1);
+	CHECK(!memcmp(f->c.memory->ram + block.address + 4, "\1\0\1\0\14:Disk:Letter\23:Disk:Folder:Second", 38));
+	CHECK(!f->c.memory->ram[block.address + 41]);
+	long_path[255] = 0;
+	CHECK(iigs_tools_open_files(tools, too_long, 1, false) && !OK(1501, NORMAL, 3, 1, 0));
 	put(&f->c, DATA + 2, 1, 65);
 	ERR(1701, EDGE, 0x0113, 0, DATA);
 	CHECK(!iigs_mm_dispose(f->c.dispatch.mm, dst));
@@ -469,6 +483,12 @@ static void misc(struct fixture *f)
 	CHECK(OK(1103, NORMAL, 0x1b) == ROUTINE);
 	STOP(1103, EDGE, IIGS_DISPATCH_BAD_FRAME, 0xffff);
 	CHECK(!OK(1003, NORMAL, 0x1b, 0));
+	/* Each vector has a routine from the start, but not the numbers after table 14-9. */
+	CHECK(OK(1103, NORMAL, 0x1b) == 0xe1026c && OK(1103, NORMAL, 0) == 0xe10200 && OK(1103, NORMAL, 0x2a) == 0xe102a8 && !OK(1103, NORMAL, 0x40));
+	CHECK(!OK(1003, NORMAL, 0x40, ROUTINE) && OK(1103, NORMAL, 0x40) == ROUTINE);
+	/* FWEntry: SETINV leaves $3F in Y. $F801 is no entry. */
+	CHECK(OK(2403, NORMAL, 0x12ab, 0x34cd, 0x56ef, 0xfe80) == 0x00cd003f);
+	STOP(2403, EDGE, IIGS_DISPATCH_BAD_FRAME, 0, 0, 0, 0xf801);
 	CHECK(!OK(2c03, NORMAL) && f->beeps == 1);
 	const uint8_t bell[] = {0x18, 0x6b}, silent[] = {0x38, 0x6b}; /* CLC or SEC, RTL */
 	CHECK(iigs_guest_write(f->c.memory, ROUTINE, bell, sizeof(bell)));
@@ -707,6 +727,7 @@ int main(int argc, char **argv)
 	struct fixture *f = make_fixture();
 	if (!strcmp(argv[1], "locator")) {
 		locator(f);
+		f->c.coverage[0x18][1] = f->c.coverage[0x19][1] = NORMAL | EDGE; /* check_desk.c tests them. */
 		check_coverage(&f->c, 1);
 	} else if (!strcmp(argv[1], "misc")) {
 		misc(f);

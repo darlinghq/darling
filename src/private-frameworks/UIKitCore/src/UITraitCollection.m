@@ -209,7 +209,8 @@ UITraitCollection *_UIKitSystemTraits(void)
 	traits->_idiom = [[UIDevice currentDevice] userInterfaceIdiom];
 	traits->_style = [UIMHAppearance isDark] ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
 	traits->_level = UIUserInterfaceLevelBase;
-	/* A Mac window has regular size classes in both directions. */
+	/* A Mac window has regular size classes in both directions.  GUESS: on iOS too; a phone or a narrow window has compact
+	 * ones there. */
 	traits->_horizontal = UIUserInterfaceSizeClassRegular;
 	traits->_vertical = UIUserInterfaceSizeClassRegular;
 	traits->_scale = [[UIScreen mainScreen] scale];
