@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Darling Developers
 
-// Types that signatures of PodcastsUI name. No imported name shows a case or a member of them: those are ours.
+// Types that signatures of PodcastsUI name. The app imports the cases IntentDispatchTimeout.none and
+// PageIntentInstrumentation.notInstrumented; anything else in them would be ours.
 
 public enum IntentDispatchTimeout {
 	case none
 }
 
 public enum PageIntentInstrumentation {
-	case none
+	case notInstrumented
 }
 
 extension PageMetrics {
