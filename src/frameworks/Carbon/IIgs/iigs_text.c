@@ -337,22 +337,26 @@ static struct layout lay_out(struct iigs_qd *qd, const struct text_state *state,
 /* The pattern that gives each pixel its color: a pixel value, or with bit 2 of the font flags a word of them, which lies on the words of
  * the image (Toolbox Reference 2, "Font flags option calls"). A word is in memory with its low byte first.
  */
-static void color_pattern(struct iigs_draw *draw, unsigned flags, uint32_t color)
+static void color_pattern(struct iigs_draw *draw, unsigned flags, uint32_t color, uint32_t other, bool dim)
 {
 	unsigned bits = draw->world->bits, mask = (1u << bits) - 1, per_word = 16 / bits;
-	uint32_t in_order = (color & 0xff) << 8 | color >> 8;
+	uint32_t in_order = (color & 0xff) << 8 | color >> 8, other_order = (other & 0xff) << 8 | other >> 8;
 	uint8_t bytes[IIGS_PATTERN_BYTES] = {0};
 	for (unsigned x = 0; x < 8; ++x) {
 		unsigned place = (x - (unsigned)draw->world->loc.bounds.left) & (per_word - 1);
 		unsigned value = flags & 4 ? in_order >> (16 - bits - place * bits) & mask : color & mask;
-		for (unsigned y = 0; y < 8; ++y)
-			bytes[y * bits + x * bits / 8] |= (uint8_t)(value << (8 - bits - (x * bits & 7)));
+		unsigned alternate = flags & 4 ? other_order >> (16 - bits - place * bits) & mask : other & mask;
+		for (unsigned y = 0; y < 8; ++y) {
+			/* Keep the two adjacent 640-mode pixels of a color together. */
+			unsigned pixel = dim && ((x / (bits == 2 ? 2 : 1) + y) & 1) ? alternate : value;
+			bytes[y * bits + x * bits / 8] |= (uint8_t)(pixel << (8 - bits - (x * bits & 7)));
+		}
 	}
 	iigs_set_pattern(draw->world->fill, bytes, bits, false);
 	PenPixPat(draw->world->fill);
 }
 
-static void paint_text(struct iigs_draw *draw, const struct text_state *state, const Rect *box, RgnHandle letters)
+static void paint_text(struct iigs_draw *draw, const struct text_state *state, const Rect *box, RgnHandle letters, bool dim)
 {
 	uint32_t mode = iigs_read(state->port + PORT_TEXT_MODE, 2);
 	uint32_t fore = iigs_read(state->port + PORT_FORE, 2), back = iigs_read(state->port + PORT_BACK, 2);
@@ -364,21 +368,21 @@ static void paint_text(struct iigs_draw *draw, const struct text_state *state, c
 	if (mode & 4) {
 		/* Only the foreground is painted; the inverse modes change the two before that. */
 		PenMode(pen);
-		color_pattern(draw, state->flags, fore);
+		color_pattern(draw, state->flags, fore, back, dim);
 		PaintRgn(inverse ? ground : letters);
 		return;
 	}
 	RectRgn(draw->qd->drawn, box);
 	PenMode((short)(pen + (inverse ? 4 : 0)));
-	color_pattern(draw, state->flags, fore);
+	color_pattern(draw, state->flags, fore, back, dim);
 	PaintRgn(letters);
-	color_pattern(draw, state->flags, back);
+	color_pattern(draw, state->flags, back, back, false);
 	PaintRgn(ground);
 }
 
 static const Rect one_pixel = {0, 0, 1, 1};
 
-uint16_t iigs_text_draw_clipped(struct iigs_qd *qd, const uint8_t *text, uint32_t length, const Rect *clip)
+uint16_t iigs_text_draw_shaded(struct iigs_qd *qd, const uint8_t *text, uint32_t length, const Rect *clip, bool dim)
 {
 	struct iigs_draw draw;
 	struct text_state state;
@@ -414,7 +418,7 @@ uint16_t iigs_text_draw_clipped(struct iigs_qd *qd, const uint8_t *text, uint32_
 				/* The row is padded; only the bits inside the bounds count. */
 				BitMapToRegion(qd->scratch[1], &map);
 				end(&state);
-				paint_text(&draw, &state, &box, qd->scratch[1]);
+				paint_text(&draw, &state, &box, qd->scratch[1], dim);
 			}
 		}
 		/* PaintRgn does not move the pen, so the end of the call would put the old place back. */
@@ -425,6 +429,11 @@ uint16_t iigs_text_draw_clipped(struct iigs_qd *qd, const uint8_t *text, uint32_
 	if (!error)
 		iigs_put_point(qd->memory, qd->port + PORT_PEN, (Point){(short)pen_v, (short)(pen_h + rounded(layout.advance))});
 	return error;
+}
+
+uint16_t iigs_text_draw_clipped(struct iigs_qd *qd, const uint8_t *text, uint32_t length, const Rect *clip)
+{
+	return iigs_text_draw_shaded(qd, text, length, clip, false);
 }
 
 uint16_t iigs_text_draw(struct iigs_qd *qd, const uint8_t *text, uint32_t length)

@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Lubos Dolezel
 //
-// Startup and shutdown of the Print Manager ($13; Toolbox Reference 1, chapter 15) and the List Manager ($1C; chapter 11).
+// Startup and shutdown of the Print Manager ($13; Toolbox Reference 1, chapter 15).
 // The Print Manager also supplies and checks the print record used before printing.
 #include "iigs_managers.h"
 
 #include <string.h>
 
-enum { PRINT = 1, LIST = 2 };
+enum { PRINT = 1 };
 
 static uint16_t life(struct iigs_invocation *call, uint8_t bit)
 {
@@ -80,13 +80,6 @@ static uint16_t print_record(struct iigs_invocation *call)
 	return 0;
 }
 
-static uint16_t list(struct iigs_invocation *call)
-{
-	return life(call, LIST);
-}
-
 static const iigs_handler print_calls[] = {[0x01] = print, [0x02] = print, [0x03] = print, [0x05] = print, [0x06] = print,
 	[0x09] = print_record, [0x0a] = print_record};
 const struct iigs_handler_table iigs_print_handlers = IIGS_HANDLER_TABLE(print_calls);
-static const iigs_handler list_calls[] = {[0x01] = list, [0x02] = list, [0x03] = list, [0x05] = list, [0x06] = list};
-const struct iigs_handler_table iigs_list_handlers = IIGS_HANDLER_TABLE(list_calls);

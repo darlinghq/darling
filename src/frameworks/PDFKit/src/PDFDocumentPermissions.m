@@ -22,7 +22,29 @@
 
 static const PDFAccessPermissions PDFAllPermissions = 0xFF;
 
+// cocotron's CGPDFDocumentRef is an object that knows whether the owner's rights were given
+@interface NSObject (O2PDFDocumentOwner)
+- (BOOL)isOwnerUnlocked;
+@end
+
 @implementation PDFDocument (Permissions)
+
+- (PDFDocumentPermissions)permissionsStatus
+{
+    @synchronized (_reader) {
+        CGPDFDocumentRef document = [self documentRef];
+        if (document == NULL)
+            return kPDFDocumentPermissionsOwner;
+        // A plain document needs nothing newer from CoreGraphics. A broken /Encrypt is not "encrypted" but permits
+        // nothing: User, because nobody gave the owner password (a GUESS, not measured).
+        if (![self isEncrypted])
+            return [self accessPermissions] == PDFAllPermissions ? kPDFDocumentPermissionsOwner
+                                                                 : kPDFDocumentPermissionsUser;
+        if ([(id)document isOwnerUnlocked])
+            return kPDFDocumentPermissionsOwner;
+        return [self isLocked] ? kPDFDocumentPermissionsNone : kPDFDocumentPermissionsUser;
+    }
+}
 
 - (PDFAccessPermissions)accessPermissions
 {

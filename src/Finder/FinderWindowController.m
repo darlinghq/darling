@@ -759,7 +759,7 @@ static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t 
 - (void)openItems:(NSArray<NSURL *> *)items withApplication:(NSURL *)application
 {
     for (NSURL *item in items)
-        [[NSWorkspace sharedWorkspace] openFile:[item path] withApplication:[application path]];
+        [FinderItemActions openItem:item withApplicationAtURL:application];
 }
 
 // Show in Enclosing Folder: the folder holding the first selected item, with the selection kept
