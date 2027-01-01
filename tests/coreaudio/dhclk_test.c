@@ -12,13 +12,23 @@ static int bad, ran;
 #define CHECK(name, got, want) do { long long g_ = (long long)(got), w_ = (long long)(want); ran++; \
 	if (g_ == w_) printf("ok   %s\n", name); else { bad++; printf("FAIL %s: got %lld, want %lld\n", name, g_, w_); } } while (0)
 
+static int setg(dhclk_t *c, uint64_t t, uint64_t f, uint64_t k, uint32_t r, uint32_t n, uint32_t d, uint32_t gn, uint32_t gd)
+{
+	return dhclk_set(c, (uint32_t)t, t >> 32, (uint32_t)f, f >> 32, (uint32_t)k, k >> 32, r, n, d, gn, gd);
+}
+
 static int set(dhclk_t *c, uint64_t t, uint64_t f, uint64_t k, uint32_t r, uint32_t n, uint32_t d)
 {
-	return dhclk_set(c, (uint32_t)t, t >> 32, (uint32_t)f, f >> 32, (uint32_t)k, k >> 32, r, n, d);
+	return setg(c, t, f, k, r, n, d, 0, 0);
+}
+
+static int readg(dhclk_t *c, uint64_t t, uint64_t f, uint64_t k, uint32_t r, uint32_t n, uint32_t d, uint32_t gn, uint32_t gd, int off, uint64_t now)
+{
+	return dhclk_read(c, (uint32_t)t, t >> 32, (uint32_t)f, f >> 32, (uint32_t)k, k >> 32, r, n, d, gn, gd, off, now);
 }
 
 static const struct {
-	uint64_t t, f, k; uint32_t r, n, d; uint64_t h; int64_t s; uint64_t w;
+	uint64_t t, f, k; uint32_t r, n, d, gn, gd; uint64_t h; int64_t s; uint64_t w;
 	int valid; int64_t sample; int sample_rc; uint64_t host; int host_rc; int64_t next; int next_rc; int pad;
 } cases[] = {
 #include "dhclk_cases.h"
@@ -30,7 +40,7 @@ static void table(void)
 	for (int i = 0; i < n; i++) {
 		const typeof(cases[0]) *x = &cases[i];
 		dhclk_t c; int64_t sv = 12345; uint64_t hv = 12345; int64_t nv = 12345;
-		int ok = set(&c, x->t, x->f, x->k, x->r, x->n, x->d) == 0;
+		int ok = setg(&c, x->t, x->f, x->k, x->r, x->n, x->d, x->gn, x->gd) == 0;
 		int good = ok == x->valid;
 		if (good && ok) {
 			int sr = dhclk_sample_at(&c, x->h, &sv), hr = dhclk_host_of(&c, x->s, &hv), nr = dhclk_next_sample(&c, x->w, &nv);
@@ -98,6 +108,47 @@ static void known(void)
 		CHECK("mono back", dhclk_mono(&last, 90) == 100, 1);
 		CHECK("mono forward", dhclk_mono(&last, 110) == 110, 1);
 		CHECK("mono equal", dhclk_mono(&last, 110) == 110, 1);
+	}
+	// not started, first snapshot, offscreen
+	rc = readg(&c, 0, 0, 0, 48000, 125, 3, 1, 1, 0, 5000); CHECK("not started: returns 1", rc, 1);
+	CHECK("not started: anchor at now", c.ticks, 5000);
+	rc = dhclk_sample_at(&c, 5000 + 1000000000, &s); CHECK("not started: one second on is one second of frames", rc == 0 ? s : -1, 48000);
+	rc = dhclk_sample_at(&c, 5000, &s); CHECK("not started: frame 0 at now", rc == 0 ? s : -1, 0);
+	rc = dhclk_next_sample(&c, 0, &s); CHECK("not started: next block is 0", rc == 0 ? s : -1, 0);
+	rc = readg(&c, 1, 0, 0, 48000, 1, 1, 0, 0, 0, 5000); CHECK("first snapshot: returns 0", rc, 0);
+	CHECK("first snapshot: its own time", c.ticks, 1);
+	rc = readg(&c, 0, 0, 0, 48000, 1, 1, 0, 0, 1, 5000); CHECK("offscreen ticks 0: a snapshot", rc, 0);
+	CHECK("offscreen ticks 0: stays 0", c.ticks, 0);
+	rc = readg(&c, 0, 0, 0, 48000, 1, 1, 5, 1, 1, 5000); CHECK("offscreen ignores the guest timebase", rc == 0 && c.numer == 1 && c.denom == 1, 1);
+	CHECK("not started, rate 0", readg(&c, 0, 0, 0, 0, 1, 1, 0, 0, 0, 5000), -1);
+	CHECK("not started, timebase 0", readg(&c, 0, 0, 0, 48000, 0, 1, 0, 0, 0, 5000), -1);
+	// a guest timebase of 1/1 (ns) on a provider of 125/3: 24000000 provider ticks are 1e9 ns
+	CHECK("guest 1/1, provider 125/3", setg(&c, 24000000, 100, 0, 48000, 125, 3, 1, 1), 0);
+	CHECK("T in guest ticks", c.ticks, 1000000000);
+	rc = dhclk_sample_at(&c, 2000000000, &s); CHECK("guest ticks: one second on", rc == 0 ? s : -1, 48100);
+	CHECK("guest 125/3, provider 1/1", setg(&c, 1000000000, 100, 0, 48000, 1, 1, 125, 3), 0);
+	CHECK("T in ticks of 125/3", c.ticks, 24000000);
+	rc = dhclk_sample_at(&c, 48000000, &s); CHECK("125/3 guest: 24e6 ticks later is one second", rc == 0 ? s : -1, 48100);
+	CHECK("guest half 0 alone", setg(&c, 1, 1, 0, 48000, 1, 1, 1, 0), -1);
+	CHECK("guest half 0 alone, other", setg(&c, 1, 1, 0, 48000, 1, 1, 0, 1), -1);
+	CHECK("T large but fits in guest ticks", setg(&c, (uint64_t)1 << 58, 1, 0, 48000, 125, 3, 1, 1), 0);
+	CHECK("T too large for 64 bits", setg(&c, UINT64_MAX, 1, 0, 48000, 0xffffffffu, 1, 1, 0xffffffffu), -1);
+	CHECK("consumed above written", (set(&c, 1, 10, 5, 48000, 1, 1), dhclk_next_sample(&c, 4, &s)), -1);
+	CHECK("consumed equal to written", (set(&c, 1, 10, 5, 48000, 1, 1), dhclk_next_sample(&c, 5, &s)), 0);
+	{	// the anchor moves forward (A, B) and back (D): what the caller sees never goes back
+		dhclk_t a, b, d, e; int64_t last = INT64_MIN, v1, v2, v3; uint64_t hl = 0;
+		set(&a, 0, 0, 0, 48000, 1, 1); set(&b, 1000000000, 48001, 48001, 48000, 1, 1); set(&d, 1500000000, 71990, 71990, 48000, 1, 1); set(&e, 1400000000, 71990, 71990, 48000, 1, 1);
+		dhclk_sample_at(&a, 1000000000, &v1); dhclk_sample_at(&b, 1500000000, &v2); dhclk_sample_at(&d, 1500000001, &v3);
+		CHECK("anchor forward: raw values", v1 == 48000 && v2 == 72001, 1);
+		CHECK("anchor back: raw value goes back", v3 < v2, 1);
+		dhclk_mono_s(&last, v1); dhclk_mono_s(&last, v2);
+		CHECK("anchor back: sample time held", dhclk_mono_s(&last, v3), v2);
+		CHECK("anchor forward: sample time moves on", dhclk_mono_s(&last, v2 + 5), v2 + 5);
+		uint64_t h1, h2;
+		dhclk_host_of(&b, 72001, &h1); dhclk_host_of(&e, 72001, &h2);
+		dhclk_mono(&hl, h1);
+		CHECK("anchor back: host raw goes back", h2 < h1, 1);
+		CHECK("anchor back: host time held", dhclk_mono(&hl, h2) == h1, 1);
 	}
 	{
 		dhclk_u128 q; uint64_t r = dhclk_div(dhclk_mul(UINT64_MAX, UINT64_MAX), UINT64_MAX, &q);

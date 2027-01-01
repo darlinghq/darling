@@ -27,6 +27,11 @@ if [ "${1:-}" = --mutants ]; then
 	mutant "dropped timebase" 's/uint64_t num = (uint64_t)c->numer \* c->rate, den = (uint64_t)c->denom \* 1000000000u;/uint64_t num = c->rate, den = 1000000000u;/'
 	mutant "swapped numer and denom" 's/uint64_t num = (uint64_t)c->numer \* c->rate, den = (uint64_t)c->denom \* 1000000000u;/uint64_t num = (uint64_t)c->denom * c->rate, den = (uint64_t)c->numer * 1000000000u;/'
 	mutant "sign error before the snapshot" 's/\*out = before ? (int64_t)((uint64_t)f - q) : (int64_t)((uint64_t)f + q);/*out = (int64_t)((uint64_t)f + q);/'
+	mutant "no guest timebase conversion" 's/if (gnumer != numer || gdenom != denom) {/if (0) {/'
+	mutant "not started anchored at 0" 's/c->ticks = now;/c->ticks = 0;/'
+	mutant "consumed above written accepted" 's/if (c->consumed > written) return -1;//'
+	mutant "host time may go back" 's/if (h > \*last) \*last = h;/*last = h;/'
+	mutant "sample time may go back" 's/if (v > \*last) \*last = v;/*last = v;/'
 	mutant "truncated 32-bit half" 's/return (uint64_t)hi << 32 | lo;/return lo;/'
 fi
 exit $bad
