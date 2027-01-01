@@ -23,6 +23,10 @@ struct guest_mach_ops {
 	/* Give the guest a fresh zeroed region of len bytes (rounded to its pages) in its window; 0 or an errno. */
 	int (*map)(void *arg, uint64_t len, uint64_t *gaddr);
 	int (*unmap)(void *arg, uint64_t gaddr, uint64_t len);
+	/* May the guest lose this range (whole 4 KiB guest pages, exactly what unmap will be given)? Asked once per range sent with
+	 * deallocate, for all of them, before anything is sent; false (it covers the commpage slot, say) sends that descriptor from
+	 * the guard, so the kernel refuses the message with MACH_SEND_INVALID_MEMORY and the range is never unmapped. May be NULL. */
+	bool (*can_unmap)(void *arg, uint64_t gaddr, uint64_t len);
 	/* A host address that is never readable (the PROT_NONE guard). A range we could not pin is sent from there, so the
 	 * kernel fails the send and consumes the rights as it does natively for a bad address. */
 	const void *guard;

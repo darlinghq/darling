@@ -110,6 +110,13 @@ static void hdr_copy(uint8_t *dst, bool dbe, const uint8_t *src, bool sbe)
 	for (int i = 0; i < HDR; i += 4) wr32(dst + i, rd32(src + i, sbe), dbe);
 }
 
+/* The whole guest pages a range covers: what can_unmap is asked and what unmap is given. */
+static void page_range(uint64_t addr, uint64_t len, uint64_t *lo, uint64_t *n)
+{
+	*lo = addr & ~(uint64_t)(GUEST_PAGE - 1);
+	*n = ((addr + len + GUEST_PAGE - 1) & ~(uint64_t)(GUEST_PAGE - 1)) - *lo;
+}
+
 static void release(const struct guest_mach *gm, struct guest_mach_send *st)
 {
 	for (uint32_t i = 0; i < st->nool; i++) {
@@ -152,7 +159,13 @@ static kern_return_t ool_to_host(const struct guest_mach *gm, struct guest_mach_
 		return MACH_MSG_SUCCESS;
 	}
 	const void *p = NULL;
-	if (!(ports && be_of(gm) && d->size >= OOL_PORTS_MAX)) p = gm->ops.pin(gm->ops.arg, o->gaddr, o->len, false);
+	bool allowed = true;
+	if (o->dealloc && gm->ops.can_unmap) {
+		uint64_t lo, n;
+		page_range(o->gaddr, o->len, &lo, &n);
+		allowed = gm->ops.can_unmap(gm->ops.arg, lo, n);
+	}
+	if (allowed && !(ports && be_of(gm) && d->size >= OOL_PORTS_MAX)) p = gm->ops.pin(gm->ops.arg, o->gaddr, o->len, false);
 	if (p && ports && be_of(gm)) { /* the kernel reads names as little endian: send a swapped copy */
 		uint8_t *buf = malloc(o->len);
 		if (!buf) {
@@ -235,8 +248,9 @@ kern_return_t guest_mach_send_prepare(const struct guest_mach *gm, const uint8_t
 
 static void unmap_guest(const struct guest_mach *gm, uint64_t addr, uint64_t len)
 {
-	uint64_t lo = addr & ~(uint64_t)(GUEST_PAGE - 1), hi = (addr + len + GUEST_PAGE - 1) & ~(uint64_t)(GUEST_PAGE - 1);
-	gm->ops.unmap(gm->ops.arg, lo, hi - lo);
+	uint64_t lo, n;
+	page_range(addr, len, &lo, &n);
+	gm->ops.unmap(gm->ops.arg, lo, n);
 }
 
 /* The kernel handed a timed-out or interrupted send back in hmsg: rebuild the guest's message from it. */

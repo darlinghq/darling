@@ -60,4 +60,7 @@ probe noarrays guest_mach.c 's/^\t\t\t\tif (d.type == MACH_MSG_OOL_PORTS_DESCRIP
 probe nohostfree guest_mach.c 's/^\t\t\t\tmach_vm_deallocate(mach_task_self(), d.addr, d.type/\t\t\t\tif (0) mach_vm_deallocate(mach_task_self(), d.addr, d.type/'
 probe toolargedestroys guest_mach.c 's/if (kr == MACH_RCV_INVALID_DATA ||/if (kr == MACH_RCV_TOO_LARGE || kr == MACH_RCV_INVALID_DATA ||/'
 probe nodestroyonerror guest_mach.c 's/if (kr == MACH_RCV_INVALID_DATA ||/if (0 ||/'
+probe unroundedask guest_mach.c 's/allowed = gm->ops.can_unmap(gm->ops.arg, lo, n);/allowed = gm->ops.can_unmap(gm->ops.arg, o->gaddr, o->len);/'
+probe noask guest_mach.c 's/if (o->dealloc \&\& gm->ops.can_unmap) {/if (0) {/'
+probe ignoreanswer guest_mach.c 's/allowed = gm->ops.can_unmap(gm->ops.arg, lo, n);/(void)gm->ops.can_unmap(gm->ops.arg, lo, n);/'
 echo "guest_mach_unit OK"

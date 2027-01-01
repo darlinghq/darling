@@ -59,7 +59,7 @@ static const struct abi_case cases[] = {
 };
 
 /* ---- a fake host context: a window of guest memory with a hole, a map that hands out regions, a log of unmaps ---- */
-enum { WIN = 0x100000, HOLE_LO = 0x40000, HOLE_HI = 0x48000, MAP_LO = 0x10000, MAP_HI = 0x30000 };
+enum { WIN = 0x100000, HOLE_LO = 0x40000, HOLE_HI = 0x48000, SLOT_LO = 0x80000, SLOT_HI = 0x84000, MAP_LO = 0x10000, MAP_HI = 0x30000 };
 static uint8_t *win;
 static uint64_t win_size = WIN;
 static void *guard;
@@ -67,6 +67,14 @@ static int pins;
 static uint64_t map_next = MAP_LO, map_limit = MAP_HI;
 static struct { uint64_t a, l; } unmapped[64];
 static int nunmapped;
+static struct { uint64_t a, l; } asked[64];
+static int nasked;
+static bool f_can_unmap(void *arg, uint64_t g, uint64_t len)
+{
+	(void)arg;
+	asked[nasked].a = g; asked[nasked++].l = len;
+	return g + len <= SLOT_LO || g >= SLOT_HI; /* the guest may not lose the commpage slot */
+}
 
 static void *f_pin(void *arg, uint64_t g, uint64_t len, bool w)
 {
@@ -91,11 +99,11 @@ static int f_unmap(void *arg, uint64_t g, uint64_t len) { (void)arg; unmapped[nu
 
 static struct guest_mach mk(enum guest_mach_abi abi)
 {
-	struct guest_mach gm = { .abi = abi, .ops = { NULL, f_pin, f_unpin, f_map, f_unmap, guard } };
+	struct guest_mach gm = { .abi = abi, .ops = { .pin = f_pin, .unpin = f_unpin, .map = f_map, .unmap = f_unmap, .can_unmap = f_can_unmap, .guard = guard } };
 	return gm;
 }
 
-static void reset_ctx(void) { memset(win, 0, WIN); pins = nunmapped = 0; map_next = MAP_LO; map_limit = MAP_HI; }
+static void reset_ctx(void) { memset(win, 0, WIN); pins = nunmapped = nasked = 0; map_next = MAP_LO; map_limit = MAP_HI; }
 
 static void put32(uint8_t *p, uint32_t v, bool be) { for (int i = 0; i < 4; i++) p[be ? 3 - i : i] = (uint8_t)(v >> (8 * i)); }
 
@@ -633,6 +641,48 @@ static void ownership(void)
 	}
 }
 
+/* A deallocate range over the commpage slot is refused before anything is sent, asked in whole guest pages. */
+static void slot_refusal(void)
+{
+	static const struct { uint64_t addr; uint32_t len; bool ok; const char *what; } rows[] = {
+		{ SLOT_LO - 0x40, 0x40, true, "ends right before the slot" },
+		{ SLOT_LO - 0x40, 0x41, false, "one byte into the slot" },
+		{ SLOT_HI + 0x10, 0x10, true, "starts inside the page after the slot" },
+		{ SLOT_HI - 0x10, 0x20, false, "straddles the end of the slot" },
+		{ SLOT_LO + 0x100, 0x30, false, "inside the slot" },
+	};
+	for (unsigned c = 0; c < 3; c++) {
+		const struct abi_case *k = &cases[c];
+		struct guest_mach gm = mk(k->abi);
+		const bool wide = k->abi == GM_ABI_X86_64;
+		for (unsigned r = 0; r < sizeof rows / sizeof *rows; r++) {
+			reset_ctx();
+			mach_port_t q;
+			mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &q);
+			mach_port_insert_right(mach_task_self(), q, q, MACH_MSG_TYPE_MAKE_SEND);
+			/* a good range first, the row's range, a good range after it (asked too), and one without deallocate over the slot */
+			struct model m = { .bits = MACH_MSGH_BITS_COMPLEX | MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, 0), .rp = q, .nd = 4 };
+			m.d[0] = (typeof(m.d[0])){ 2, 0, 0, 0, 0x30, 0, 0x2000, 1, 1 };
+			m.d[1] = (typeof(m.d[1])){ 2, 0, 0, 0, rows[r].len, 0, rows[r].addr, 1, 1 };
+			m.d[2] = (typeof(m.d[2])){ 2, 0, 0, 0, 0x30, 0, 0x3000, 1, 1 };
+			m.d[3] = (typeof(m.d[3])){ 2, 0, 0, 0, 0x30, 0, SLOT_LO, 0, 1 };
+			uint8_t g[128], h[128]; uint32_t goff[4], gs = render(&m, g, wide, k->be, NULL, false, goff), hs = 0;
+			struct guest_mach_send st;
+			kern_return_t kr = guest_mach_send_prepare(&gm, g, gs, h, sizeof h, &hs, &st);
+			bool aligned = true;
+			for (int i = 0; i < nasked; i++) aligned &= !(asked[i].a & 0xfff) && !(asked[i].l & 0xfff);
+			CHECK(kr == MACH_MSG_SUCCESS && nasked == 3 && aligned && asked[0].a == 0x2000 && asked[0].l == 0x1000,
+			    "%s %s: %d questions, whole pages %d", k->name, rows[r].what, nasked, aligned);
+			CHECK(get_n(h + 44, 8, false) == (rows[r].ok ? (uintptr_t)win + rows[r].addr : (uintptr_t)guard), "%s %s: host address", k->name, rows[r].what);
+			kr = kr ? kr : mach_msg((mach_msg_header_t *)h, MACH_SEND_MSG | MACH_SEND_TIMEOUT, hs, 0, MACH_PORT_NULL, 100, MACH_PORT_NULL);
+			guest_mach_send_finish(&gm, &st, kr, h, g);
+			if (rows[r].ok) CHECK(kr == MACH_MSG_SUCCESS && nunmapped == 3, "%s %s: kr=%#x unmaps %d", k->name, rows[r].what, kr, nunmapped);
+			else CHECK(kr == MACH_SEND_INVALID_MEMORY && nunmapped == 1 && unmapped[0].a == 0x2000, "%s %s: kr=%#x unmaps %d, only the range before it", k->name, rows[r].what, kr, nunmapped);
+			mach_port_mod_refs(mach_task_self(), q, MACH_PORT_RIGHT_RECEIVE, -1);
+		}
+	}
+}
+
 int main(void)
 {
 	win = mmap(NULL, WIN, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
@@ -648,6 +698,7 @@ int main(void)
 	invalid_right();
 	many_descriptors();
 	ownership();
+	slot_refusal();
 	printf("%s: %d checks, %d failed\n", fails ? "FAIL" : "ok", checks, fails);
 	return fails ? 1 : 0;
 }
