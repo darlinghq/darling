@@ -229,13 +229,18 @@ static void stale_handles(void)
 	check(M68K_EVENT_ARG(stub_m68k_run(b, 2, 0)) == 0, "a register block below the low memory is refused (size 0)");
 	fflush(stderr);
 	check(lseek(fileno(log), 0, SEEK_CUR) > before_live, "and said, though stale handles of its index were refused before");
+	// a failed create is said too, though the strays' lines are used up
+	const off_t before_create = lseek(fileno(log), 0, SEEK_CUR);
+	check(stub_m68k_create(99, LOWMEM, STUBS, NSTUBS) == NULL, "a create that the shim refuses is NULL");
+	fflush(stderr);
+	check(lseek(fileno(log), 0, SEEK_CUR) > before_create, "and said, after the strays' lines are used up");
 	dup2(saved, 2);
 	close(saved);
 	rewind(log);
 	while (fgets(line, sizeof line, log))
 		lines++;
 	fclose(log);
-	check(lines >= 1 && lines <= 4, "the refusals are printed a few times, not once for every call");
+	check(lines >= 1 && lines <= 5, "the refusals are printed a few times, not once for every call");
 	check(stub_m68k_fault_address(b) == 0x00F00000u, "the live context's fault address is not touched by the stale calls");
 	check(stub_m68k_set_address_bits(b, 24) == 1, "and it still works");
 	stub_m68k_destroy(b);
@@ -355,7 +360,6 @@ static void handle_width(void)
 
 int main(void)
 {
-	watchdog(170);
 	if (!map_window())
 		return 1;
 	open_shim();

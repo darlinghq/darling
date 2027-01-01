@@ -60,7 +60,8 @@ struct slot {
 	int reported;  /* a refusal was printed for this handle, and no call has succeeded since */
 };
 static struct slot g_slots[M68KB_MAX_HANDLES];
-static unsigned g_stray_reports;  /* refusals of handles that hold no slot, printed at most a few times */
+static unsigned g_stray_reports;  /* refusals of handles that hold no slot, printed at most 3 times */
+static unsigned g_create_reports;  /* refused creates, printed at most 3 times, apart from the strays: they cannot silence one */
 
 /* The handle is a 32-bit number that lives in the guest's pointer, and cfm_m68k.c keeps it there: no guest pointer is narrower */
 _Static_assert(sizeof(void *) >= sizeof(uint32_t), "a handle does not fit a pointer");
@@ -92,16 +93,17 @@ static const char *why(int32_t code)
 	}
 }
 
-/* One line on stderr for a refusal, then none for that handle until a call of it succeeds: a caller that retries on BUSY must not
-   print without end. */
-static void refused(struct slot *s, const char *call, uint32_t handle, int32_t code)
+/* One line on stderr for a refusal of a handle with a slot, then none for that handle until a call of it succeeds (a caller that
+   retries on BUSY must not print without end; a call that alternates refused and done prints at each refusal). A refusal with no slot
+   (a stale handle, NULL, a failed create) has its own count, `stray`, and at most 3 lines in a process. */
+static void refused(struct slot *s, unsigned *stray, const char *call, uint32_t handle, int32_t code)
 {
-	if (s != NULL ? s->reported : g_stray_reports >= 3)
+	if (s != NULL ? s->reported : *stray >= 3)
 		return;
 	if (s != NULL)
 		s->reported = 1;
 	else
-		g_stray_reports++;
+		(*stray)++;
 	fprintf(stderr, "LaunchCFMApp: the 68k engine refused %s of handle 0x%x: %s (%d)\n", call, (unsigned)handle, why(code), (int)code);
 }
 
@@ -139,7 +141,7 @@ m68k_ctx *CFM_M68K_STUB_NAME(m68k_create)(uint32_t model, uint32_t lowmem, uint3
 	int32_t st = m68kb_create(model, lowmem, stubs, nstubs, zone, &handle);
 
 	if (st != M68KB_OK || handle == 0) {
-		refused(NULL, "create", 0, st != M68KB_OK ? st : M68KB_E_HANDLE);
+		refused(NULL, &g_create_reports, "create", 0, st != M68KB_OK ? st : M68KB_E_HANDLE);
 		return NULL;
 	}
 	g_slots[handle & (M68KB_MAX_HANDLES - 1u)] = (struct slot){ .handle = handle, .slice = slice_from_env(),
@@ -152,13 +154,19 @@ static void refresh_zone(uint32_t handle, struct slot *s)
 {
 	int64_t now = CFM_M68K_STUB_TIME();
 	uint32_t zone;
+	int32_t st;
 
 	if (now - s->zone_at < ZONE_REFRESH_SECONDS && now >= s->zone_at)
 		return;
 	s->zone_at = now;
 	zone = CFM_M68K_STUB_ZONE();
-	if (zone != s->zone && m68kb_set_time_zone(handle, zone) == M68KB_OK)
+	if (zone == s->zone)
+		return;
+	st = m68kb_set_time_zone(handle, zone);
+	if (st == M68KB_OK)
 		s->zone = zone;
+	else
+		refused(s, &g_stray_reports, "set_time_zone", handle, st);  /* the old zone stays, and it is tried again in a minute */
 }
 
 uint32_t CFM_M68K_STUB_NAME(m68k_run)(m68k_ctx *ctx, uint32_t regs, uint32_t budget)
@@ -179,7 +187,7 @@ uint32_t CFM_M68K_STUB_NAME(m68k_run)(m68k_ctx *ctx, uint32_t regs, uint32_t bud
 		if (st != M68KB_OK) {
 			/* a FAULT of size 0 at address 0 is no guest's: cfm_m68k.c says so. No slot is written: the handle may be a stale
 			   one, and the slot a live context's that another thread runs. */
-			refused(s, "run", handle, st);
+			refused(s, &g_stray_reports, "run", handle, st);
 			return M68K_EVENT(M68K_EVENT_FAULT, 0);
 		}
 		if (s != NULL)
@@ -209,7 +217,7 @@ void CFM_M68K_STUB_NAME(m68k_destroy)(m68k_ctx *ctx)
 		return;
 	st = m68kb_destroy(handle);
 	if (st != M68KB_OK)
-		refused(s, "destroy", handle, st);
+		refused(s, &g_stray_reports, "destroy", handle, st);
 	else if (s != NULL)
 		s->handle = 0;
 }
