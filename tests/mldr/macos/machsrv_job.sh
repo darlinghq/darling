@@ -10,12 +10,18 @@ OUT="${OUT:-$REPO/build-macos/tests}/machsrv_job"; SRC="${MACHSRV_DIR:-$REPO/src
 LL="${LIBLAUNCH_DIR:-$REPO/src/launchd/liblaunch}"; LD_SRC="$REPO/src/launchd/src"
 mkdir -p "$OUT"
 . "$REPO/src/startup/mldr/macos/host/host_arch.sh"
-# the host's own architecture, and x86_64 as well where Rosetta can run it (an Intel Mac has only its own)
-ARCHS=("$@")
-if [ "${#ARCHS[@]}" = 0 ]; then
-	ARCHS=("$HOST_ARCH")
-	case "$HOST_ARCH" in x86_64) ;; *) ! arch -x86_64 /usr/bin/true 2> /dev/null || ARCHS+=(x86_64) ;; esac
-fi
+# The architectures: the host's own, and x86_64 as well where Rosetta is installed (its presence is looked for, nothing x86_64 is run to
+# find out). Those named as arguments are the ones that run; an architecture that is wanted and not run is printed as NOT RUN and the
+# final line is not green (exit 3), unless JOB_PARTIAL_OK is set by a caller that tests something else.
+WANT=("$HOST_ARCH")
+case "$HOST_ARCH" in x86_64) ;; *) [ ! -e /Library/Apple/usr/libexec/oah/libRosettaRuntime ] || WANT+=(x86_64) ;; esac
+ARCHS=("$@"); [ "${#ARCHS[@]}" -gt 0 ] || ARCHS=("${WANT[@]}")
+NOTRUN=()
+for w in "${WANT[@]}"; do case " ${ARCHS[*]} " in *" $w "*) ;; *) NOTRUN+=("$w") ;; esac; done
+finish() { # WHAT: the last line
+	if [ "${#NOTRUN[@]}" != 0 ] && [ -z "${JOB_PARTIAL_OK:-}" ]; then echo "NOT RUN: ${NOTRUN[*]}"; echo "$1 PARTIAL, NOT GREEN: ${NOTRUN[*]} did not run"; exit 3; fi
+	echo "$1 OK"
+}
 bound() { perl -e 'alarm 60; exec @ARGV' -- "$@"; }
 fail=0; check() { echo "FAIL: $*"; fail=1; }
 # The client without its check is dangerous outside a decoy: it is built in a folder of its own that goes away on every way out
@@ -73,7 +79,7 @@ for A in "${ARCHS[@]}"; do
 	rm -rf "$d"
 	echo "  ok: $A: refused with no nonce, by the real launchd (one look-up), by a decoy machsrv; without the check the decoy is sent ids: $sent_decoy; outside a decoy it sends none"
 done
-if [ "${JOB_ONLY:-}" = refusal ]; then [ "$fail" = 0 ] || exit 1; echo "machsrv_job (refusal only) OK"; exit 0; fi
+if [ "${JOB_ONLY:-}" = refusal ]; then [ "$fail" = 0 ] || exit 1; finish "machsrv_job (refusal only)"; exit 0; fi
 echo "== the job calls in one process: no usable reply right, no change; sizes, descriptors and the layout of the replies"
 # mutate DIR FILE EXPR: a scratch copy of the machsrv sources with one change; EXPR is a perl substitution (s/// with the /s flag)
 mutate() {
@@ -89,9 +95,13 @@ unit() { # ARCH NAME DIR: the in-process test built against DIR's machsrv source
 for A in "${ARCHS[@]}"; do
 	unit "$A" job_unit "$SRC" || { check "$A: the in-process rows"; head -20 "$OUT/$A/job_unit.out"; }
 	echo "  ok: $A: $(wc -l < "$OUT/$A/job_unit.out") line of output, no FAIL: $(head -1 "$OUT/$A/job_unit.out")"
-	uprobe() { # NAME FILE PERL: the rows must name a FAIL against that change
+	uprobe() { # NAME FILE PERL: the rows must name a FAIL against that change; a build that fails is a FAIL, and no old output is read
+		local rc=0
 		mutate "$OUT/$A/mut_$1" "$2" "$3"
-		unit "$A" "m_$1" "$OUT/$A/mut_$1" && { echo "FAIL: probe $1 was not caught"; exit 6; }
+		rm -f "$OUT/$A/m_$1" "$OUT/$A/m_$1.out"
+		unit "$A" "m_$1" "$OUT/$A/mut_$1" || rc=$?
+		[ "$rc" != 99 ] || { echo "FAIL: probe $1 did not build"; exit 6; }
+		[ "$rc" != 0 ] || { echo "FAIL: probe $1 was not caught"; exit 6; }
 		grep -q '^FAIL ' "$OUT/$A/m_$1.out" || { echo "FAIL: probe $1 was not caught by a named row: $(head -2 "$OUT/$A/m_$1.out")"; exit 6; }
 		echo "  ok: $A: probe $1 caught ($(grep -m1 '^FAIL ' "$OUT/$A/m_$1.out" | cut -c1-100))"
 	}
@@ -100,8 +110,6 @@ for A in "${ARCHS[@]}"; do
 	uprobe norightcheck machsrv.c 's/\tif \(!MACH_PORT_VALID\(m->msgh_remote_port\)[^\n]*\n//'
 	uprobe noright403 machsrv.c 's/\tif \((!MACH_PORT_VALID\(m->msgh_remote_port\)[^\n]*)\) return 0;/\tif (id != JOB_REGISTER2 && ($1)) return 0;/'
 	uprobe noright402 machsrv.c 's/\tif \((!MACH_PORT_VALID\(m->msgh_remote_port\)[^\n]*)\) return 0;/\tif (id != JOB_CHECK_IN2 && ($1)) return 0;/'
-	# no probe for the descriptor type: the kernel writes that byte of a port descriptor itself, so a request with another type cannot
-	# pass the layout checks either, and a server that does not test it is not distinguishable (the row above only shows the refusal)
 	uprobe long402 machsrv.c 's/m->msgh_size == sizeof\(struct jq_name\)/m->msgh_size >= sizeof(struct jq_name)/'
 	uprobe long404 machsrv.c 's/m->msgh_size == sizeof\(struct jq_look\)/m->msgh_size >= sizeof(struct jq_look)/'
 	uprobe long403 machsrv.c 's/m->msgh_size == sizeof \*reg/m->msgh_size >= sizeof *reg/'
@@ -112,7 +120,7 @@ for A in "${ARCHS[@]}"; do
 	uprobe nondr402 machsrv.c 's/\.ndr = NDR_record \};\n\tjob_send\(s, req, &r, instance/.ndr = { 0 } };\n\tjob_send(s, req, &r, instance/'
 	uprobe instance machsrv.c 's/\tjob_send\(s, req, &r, instance/\tmemset(r.instance, 1, sizeof r.instance);\n\tjob_send(s, req, &r, instance/'
 done
-if [ "${JOB_ONLY:-}" = unit ]; then [ "$fail" = 0 ] || exit 1; echo "machsrv_job (in-process rows only) OK"; exit 0; fi
+if [ "${JOB_ONLY:-}" = unit ]; then [ "$fail" = 0 ] || exit 1; finish "machsrv_job (in-process rows only)"; exit 0; fi
 echo "== the job calls, served by machsrv"
 service() { # ARCH NAME DIR: the test server built from DIR's machsrv sources
 	cc_ "$1" -I"$3" "$3/test/job_service.c" "$3/machsrv.c" "$3/xpc_lookup.c" "$3/xpc_dict.c" "$3/proxy.c" -o "$OUT/$1/$2" || return 99
@@ -179,4 +187,4 @@ if git -C "$REPO" show "${BASE_REV:-d8f9a26959}:src/launchd/liblaunch/libbootstr
 	diff <(pp "$OUT/libbootstrap_before.c") <(pp "$LL/libbootstrap.c" -DDARLING_HOST_XNU) > /dev/null && check "the macro changes nothing"
 else echo "  skipped: the base revision is not in this repository (set BASE_REV)"; fi
 [ "$fail" = 0 ] || exit 1
-echo "machsrv_job OK"
+finish machsrv_job
