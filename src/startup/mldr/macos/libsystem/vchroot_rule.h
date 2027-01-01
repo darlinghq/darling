@@ -118,4 +118,104 @@ static int base_dir_for(int dirfd, char *cur, unsigned long *cur_len)
 	return 0;
 }
 
+static void pop_component(char *cur, unsigned long *cur_len)
+{
+	if (*cur_len <= 1) { cur[0] = '/'; cur[1] = '\0'; *cur_len = 1; return; }
+	while (*cur_len > 1 && cur[*cur_len - 1] != '/') (*cur_len)--;
+	if (*cur_len > 1) (*cur_len)--;
+	cur[*cur_len] = '\0';
+}
+
+static int emit_path(const char *src, int want_dir, char *out, unsigned long cap)
+{
+	unsigned long len = v_slen(src);
+	int add_slash = (want_dir && !(len == 1 && src[0] == '/'));
+	if (len + (unsigned long)add_slash + 1 > cap) return V_ENAMETOOLONG;
+	v_copy(out, src, len);
+	if (add_slash) out[len++] = '/';
+	out[len] = '\0';
+	return 0;
+}
+
+static int resolve_path(const char *path, int follow_last, int allow_dev, int dirfd, char *out, unsigned long cap)
+{
+	char cur[VCHROOT_MAX], rem[VCHROOT_MAX], next_rem[VCHROOT_MAX], host[VCHROOT_MAX], linkbuf[VCHROOT_MAX];
+	unsigned long cur_len = 1;
+
+	if (!path) return V_EINVAL;
+	if (path[0] == '\0') return V_ENOENT;
+	unsigned long plen = v_slen(path);
+	if (plen >= sizeof(rem)) return V_ENAMETOOLONG;
+	v_copy(rem, path, plen + 1);
+
+	if (rem[0] == '/') {
+		cur[0] = '/'; cur[1] = '\0';
+	} else {
+		int berr = base_dir_for(dirfd, cur, &cur_len);
+		if (berr) return berr;
+	}
+
+	unsigned long pos = 0;
+	int symlinks = 0, want_dir = 0;
+	while (rem[pos]) {
+		while (rem[pos] == '/') pos++;
+		if (!rem[pos]) break;
+		unsigned long cs = pos;
+		while (rem[pos] && rem[pos] != '/') pos++;
+		unsigned long ce = pos, clen = ce - cs;
+		int has_slash = (rem[ce] == '/');
+		unsigned long after = ce;
+		while (rem[after] == '/') after++;
+		int more = (rem[after] != '\0');
+
+		if (clen == 1 && rem[cs] == '.') { if (!more) want_dir = 1; continue; }
+		if (clen == 2 && rem[cs] == '.' && rem[cs + 1] == '.') {
+			if (cur_len > 1) {
+				int jerr = join_host(cur, host, sizeof(host)); if (jerr) return jerr;
+				int derr = probe_isdir(host); if (derr) return derr;
+			}
+			pop_component(cur, &cur_len); if (!more) want_dir = 1;
+			continue;
+		}
+		unsigned long add = (cur_len > 1 ? 1 : 0) + clen;
+		if (cur_len + add >= sizeof(cur)) return V_ENAMETOOLONG;
+		if (cur_len > 1) cur[cur_len++] = '/';
+		v_copy(cur + cur_len, rem + cs, clen);
+		cur_len += clen;
+		cur[cur_len] = '\0';
+		want_dir = (has_slash && !more);
+
+		if (more || has_slash || follow_last) {
+			int jerr = join_host(cur, host, sizeof(host));
+			if (jerr) return jerr;
+			long n = probe_readlink(host, linkbuf, sizeof(linkbuf));
+			if (n >= 0) {
+				if (++symlinks > VCHROOT_MAX_SYMLINKS) return V_ELOOP;
+				if (n == 0) return V_ENOENT;
+				if ((unsigned long)n >= sizeof(linkbuf)) return V_ENAMETOOLONG;
+				linkbuf[n] = '\0';
+				if (linkbuf[0] == '/') { cur[0] = '/'; cur[1] = '\0'; cur_len = 1; }
+				else pop_component(cur, &cur_len);
+				unsigned long tail = v_slen(rem + after);
+				unsigned long sep = (has_slash && linkbuf[n - 1] != '/') ? 1 : 0;
+				if ((unsigned long)n + sep + tail >= sizeof(next_rem)) return V_ENAMETOOLONG;
+				v_copy(next_rem, linkbuf, (unsigned long)n);
+				if (sep) next_rem[n] = '/';
+				v_copy(next_rem + n + sep, rem + after, tail + 1);
+				v_copy(rem, next_rem, (unsigned long)n + sep + tail + 1);
+				pos = 0;
+			}
+		}
+	}
+
+	int jerr = join_host(cur, host, sizeof(host));
+	if (jerr) return jerr;
+	if (allow_dev && is_safe_dev(cur)) {
+		char probe[2];
+		if (probe_readlink(host, probe, sizeof(probe)) == -V_ENOENT)
+			return emit_path(cur, want_dir, out, cap);
+	}
+	return emit_path(host, want_dir && !(cur_len == 1 && cur[0] == '/'), out, cap);
+}
+
 #endif

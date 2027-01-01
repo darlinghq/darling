@@ -117,13 +117,13 @@ grep -qx 'open_sentinel=0' "$M6/m_noinit.out" && grep -qx 'execpath_unexpanded=0
 	{ echo "FAIL: no_vchroot_init did not trip expected checks"; cat "$M6/m_noinit.out"; exit 6; }
 echo "  ok: mutation 'no_vchroot_init' caught (open_sentinel=0, execpath_unexpanded=0)"
 
-mut_ls no_dotdot_clamp libsystem_vchroot.c 's/pop_component(cur, &cur_len); if (!more)/if (cur_len + 3 < sizeof(cur)) { if (cur_len > 1) cur[cur_len++] = 47; cur[cur_len++] = 46; cur[cur_len++] = 46; cur[cur_len] = 0; } if (!more)/'
+mut_ls no_dotdot_clamp vchroot_rule.h 's/pop_component(cur, &cur_len); if (!more)/if (cur_len + 3 < sizeof(cur)) { if (cur_len > 1) cur[cur_len++] = 47; cur[cur_len++] = 46; cur[cur_len++] = 46; cur[cur_len] = 0; } if (!more)/'
 if run_vchroot "$MDYLIB" "$M6/m_noclamp"; then echo "FAIL: no_dotdot_clamp survived"; exit 6; fi
 grep -qx 'dotdot_clamp=0' "$M6/m_noclamp.out" && grep -qx 'link_esc_clamped=0' "$M6/m_noclamp.out" ||
 	{ echo "FAIL: no_dotdot_clamp did not trip expected checks"; cat "$M6/m_noclamp.out"; exit 6; }
 echo "  ok: mutation 'no_dotdot_clamp' caught (dotdot_clamp=0, link_esc_clamped=0)"
 
-mut_ls no_symlink_follow libsystem_vchroot.c 's/if (more || has_slash || follow_last)/if (0)/'
+mut_ls no_symlink_follow vchroot_rule.h 's/if (more || has_slash || follow_last)/if (0)/'
 if run_vchroot "$MDYLIB" "$M6/m_nosym"; then echo "FAIL: no_symlink_follow survived"; exit 6; fi
 grep -qx 'link_abs=0' "$M6/m_nosym.out" && grep -qx 'link_esc_clamped=0' "$M6/m_nosym.out" && grep -qx 'stat_follows=0' "$M6/m_nosym.out" ||
 	{ echo "FAIL: no_symlink_follow did not trip expected checks"; cat "$M6/m_nosym.out"; exit 6; }
@@ -135,7 +135,7 @@ grep -qx 'getcwd_sub=0' "$M6/m_nounexp.out" && grep -qx 'execpath_unexpanded=0' 
 	{ echo "FAIL: no_unexpand did not trip expected checks"; cat "$M6/m_nounexp.out"; exit 6; }
 echo "  ok: mutation 'no_unexpand' caught (getcwd_sub=0, execpath_unexpanded=0)"
 
-mut_ls no_eloop libsystem_vchroot.c 's/return V_ELOOP;/return V_EINVAL;/'
+mut_ls no_eloop vchroot_rule.h 's/return V_ELOOP;/return V_EINVAL;/'
 if run_vchroot "$MDYLIB" "$M6/m_noeloop"; then echo "FAIL: no_eloop survived"; exit 6; fi
 grep -qx 'loop_eloop=0' "$M6/m_noeloop.out" ||
 	{ echo "FAIL: no_eloop did not trip loop_eloop"; cat "$M6/m_noeloop.out"; exit 6; }
