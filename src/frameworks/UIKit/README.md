@@ -124,7 +124,7 @@ action and otherwise asks `nextResponder` with the sender unchanged. It never
 invokes the action. Adapted from the Chameleon UIResponder (BSD); clean-room
 rung 3, Apple public documentation of `UIResponder`.
 
-There is one first responder per process. The chain is view, its view controller (for a
+There is one first responder per process. A view outside a visible window gets the focus when it comes into one. The chain is view, its view controller (for a
 controller's root view), superview, ..., window, window scene, application, and the
 application delegate when that is a plain UIResponder. The default touch and press handlers
 pass events to the next responder.

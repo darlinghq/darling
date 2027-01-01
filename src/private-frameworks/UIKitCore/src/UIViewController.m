@@ -169,6 +169,16 @@ static BOOL makesOwnView(UIViewController *controller)
 			[child _endAppearance:appearing animated:animated];
 }
 
+/* QUIRK: a controller whose view isn't in a window can't become the first responder; unlike a view, it doesn't get the
+ * focus later either.  Not documented.  Evidence: black-box observation in a Mac Catalyst process on macOS 27.3 (tier 2);
+ * not observed on iOS, where the call is carried out.  Test: tests/src/uikit_first_responder_window.m */
+- (BOOL)becomeFirstResponder
+{
+	if (!_UIKitIsIOS() && [[self viewIfLoaded] window] == nil)
+		return NO;
+	return [super becomeFirstResponder];
+}
+
 /* The next responder is the superview of the controller's view, or the
  * parent controller when the view is not in a hierarchy. */
 - (UIResponder *)nextResponder

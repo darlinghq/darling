@@ -1,4 +1,4 @@
-// CFLAGS: -Isrc/private-frameworks/Mail/include -Isrc/private-frameworks/MailCore/include -Isrc/private-frameworks/EmailDaemon/include -Isrc/private-frameworks/Email/include -Isrc/private-frameworks/EmailFoundation/include -Isrc/private-frameworks/AppleAccount/include -fno-objc-arc -Wall -Wextra -Werror -framework Foundation -F/System/Library/PrivateFrameworks -framework Mail -framework Email -framework EmailDaemon -framework MailCore -lobjc
+// CFLAGS: -Isrc/private-frameworks/Mail/include -Isrc/private-frameworks/MailCore/include -Isrc/private-frameworks/EmailDaemon/include -Isrc/private-frameworks/Email/include -Isrc/private-frameworks/EmailFoundation/include -Isrc/private-frameworks/AppleAccount/include -fno-objc-arc -Wall -Wextra -Werror -framework Foundation -framework AppKit -F/System/Library/PrivateFrameworks -framework Mail -framework Email -framework EmailDaemon -framework MailCore -lobjc
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Copyright (C) 2026 Darling Developers */
 
@@ -8,6 +8,7 @@
 #error "mail.m is LP64-only"
 #endif
 
+#import <AppKit/AppKit.h>
 #import <Foundation/Foundation.h>
 #import <Mail/Mail.h>
 #include <dlfcn.h>
@@ -577,6 +578,41 @@ static int check_class(void *h, const void *fbase, const char *name)
 	return f;
 }
 
+/* Neither can be copied: NSCopying is not implemented. */
+static int plainAgentDeallocs;
+
+@interface PlainAgent : NSObject @end
+@implementation PlainAgent
+- (void)dealloc { ++plainAgentDeallocs; [super dealloc]; }
+@end
+@interface AgentApplication : NSApplication @end
+@implementation AgentApplication @end
+
+/* Mail passes its application object as the user agent. The application case needs a display. */
+static int check_user_agent(id framework)
+{
+	int f = 0;
+	plainAgentDeallocs = 0;
+	PlainAgent *plain = [PlainAgent new];
+	[framework setUserAgent:plain];
+	[plain release];
+	@autoreleasepool {
+		if ([framework userAgent] != plain) { fprintf(stderr, "FAIL userAgent plain object\n"); ++f; }
+	}
+	if (plainAgentDeallocs != 0) { fprintf(stderr, "FAIL userAgent is not retained\n"); ++f; }
+	[framework setUserAgent:nil];
+	if (plainAgentDeallocs != 1) { fprintf(stderr, "FAIL userAgent is not released: %d\n", plainAgentDeallocs); ++f; }
+	if (getenv("DISPLAY") || getenv("WAYLAND_DISPLAY")) {
+		id application = [AgentApplication sharedApplication];
+		[framework setUserAgent:application];
+		if (![application isKindOfClass:[AgentApplication class]] || [framework userAgent] != application) { fprintf(stderr, "FAIL userAgent application object\n"); ++f; }
+		printf("userAgent cases run: plain object, application object\n");
+	} else {
+		printf("userAgent cases run: plain object (application object skipped: no display)\n");
+	}
+	return f;
+}
+
 int main(void)
 {
 	@autoreleasepool {
@@ -658,10 +694,7 @@ int main(void)
 			fprintf(stderr, "FAIL MailFramework selectors missing\n"); ++f;
 		} else {
 			if ([MailFramework userAgent] != nil) { fprintf(stderr, "FAIL MailFramework initial userAgent\n"); ++f; }
-			NSMutableString *ua = [NSMutableString stringWithString:@"Mail/1.0"];
-			[MailFramework setUserAgent:ua];
-			[ua appendString:@"-mut"];
-			if (![[MailFramework userAgent] isEqualToString:@"Mail/1.0"]) { fprintf(stderr, "FAIL MailFramework userAgent copy\n"); ++f; }
+			f += check_user_agent([MailFramework class]);
 			[MailFramework setUserAgent:nil];
 			if ([MailFramework userAgent] != nil) { fprintf(stderr, "FAIL MailFramework userAgent clear\n"); ++f; }
 			NSBundle *b = [MailFramework bundle];
