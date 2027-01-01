@@ -48,10 +48,14 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICNFMCNetworkController : NSObject
++ (instancetype)sharedInstance;
++ (NSInteger)networkStatus;
 @end
 
 __attribute__((visibility("default")))
 @interface NFAccount : NSManagedObject
++ (NSArray *)allAccountsWithContext:(NSManagedObjectContext *)context;
++ (NSArray *)allEnabledAccountsWithContext:(NSManagedObjectContext *)context;
 @end
 
 __attribute__((visibility("default")))
@@ -88,6 +92,7 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface NFNote : NSManagedObject
++ (BOOL)containsUnduplicatableNotes:(id)notes;
 @end
 
 __attribute__((visibility("default")))
@@ -120,6 +125,9 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface NFPersistenceManager : NSObject
+// nil: there is no HTML store.
++ (NSPersistentStoreCoordinator *)persistentStoreCoordinator;
++ (NSManagedObjectContext *)managedObjectContext;
 @end
 
 __attribute__((visibility("default")))

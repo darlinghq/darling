@@ -11,7 +11,7 @@
    - TheZone. While it is SysZone, allocations are not charged (the system heap is not capped, GUESS C24), and FreeMem,
      MaxMem and CompactMem report the fixed system figure, as the Sys variants of the traps always do.
    - Two zone records, ApplZone and SysZone, in Carbon-allocated zeroed memory. The application record keeps bkLim (the
-     zone address plus the cap), zcbFree (the room) and, as HeapEnd, bkLim current; every other field stays zero (GUESS C25).
+     zone address plus the cap), zcbFree (the room) and, as HeapEnd, bkLim current; moreMast is set in both; every other field stays zero (GUESS C25).
      The 68k reads ApplicationZone and SystemZone as the globals ApplZone and SysZone (inline code, no trap).
 
    - 24-bit addressing (classic_addressing.h). The 68K cannot reach a block above 16 MiB, nor read the flags that a master pointer's
@@ -43,6 +43,9 @@
 /* The Zone fields kept up to date (IM: Memory, Zone). */
 #define CLASSIC_ZONE_BKLIM 0
 #define CLASSIC_ZONE_ZCBFREE 12
+/* moreMast, a word: the master pointers each MoreMasters adds. A program reads it from the record that ApplZone names to work out how often
+   it has to call MoreMasters for the master pointers it wants. */
+#define CLASSIC_ZONE_MOREMAST 20
 /* What FreeMem, MaxMem and CompactMem report for the system zone, and the size its record's bkLim gives it (GUESS C24). */
 #define CLASSIC_SYSHEAP_FREE (1024 * 1024)
 /* The record heap's own room (classic_mem_record_region): at least this, plus this many displays of 1 bit (GUESS Z8: the windows and dialogs

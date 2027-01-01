@@ -25,6 +25,7 @@ add_framework(PhotosUI
         objc
         Foundation
         AppKit
+        CoreGraphics
         CoreServices
         MapKit
         Photos
@@ -38,7 +39,7 @@ InstallSymlink("Versions/Current/PhotosUI" "${photosui_macos_dir}/PhotosUI")
 # The Swift API of the photo picker is part of the framework, as on macOS.
 if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
     set(DARLING_SWIFT_STDLIB_MODULES "${DARLING_SWIFT_SOURCE_DIR}/stdlib-modules")
-    set(photosui_swift_modules Foundation)
+    set(photosui_swift_modules Foundation CoreGraphics ObjectiveC)
     if (TARGET swiftPhotos)
         list(APPEND photosui_swift_modules Photos)
     endif()
@@ -49,8 +50,8 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
     target_sources(PhotosUI_macOS PRIVATE ${PhotosUI_OBJECT})
     set_property(TARGET PhotosUI_macOS APPEND_STRING PROPERTY LINK_FLAGS
         " -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${DARLING_SWIFT_SOURCE_DIR}\"")
-    target_link_libraries(PhotosUI_macOS PRIVATE "${DARLING_SWIFT_SOURCE_DIR}/libswiftCore.dylib" swiftFoundation)
-    add_dependencies(PhotosUI_macOS swiftFoundation)
+    target_link_libraries(PhotosUI_macOS PRIVATE "${DARLING_SWIFT_SOURCE_DIR}/libswiftCore.dylib" swiftFoundation swiftCoreGraphics swiftObjectiveC)
+    add_dependencies(PhotosUI_macOS swiftFoundation swiftCoreGraphics swiftObjectiveC)
     if (TARGET swiftPhotos)
         target_link_libraries(PhotosUI_macOS PRIVATE swiftPhotos)
     endif()

@@ -22,6 +22,26 @@ add_framework(QD
     PARENT ApplicationServices
 
     SOURCES
+        src/QDNamedCursors.c
+        src/QDColorMatching.c
+        src/QDCursorComponents.c
+        include/QD/ATSUnicodeTypes.h
+        include/QD/ATSUnicodeGlyphs.h
+        include/QD/ATSUnicodeDrawing.h
+        include/QD/ATSUnicodeFlattening.h
+        include/QD/ATSUnicodeDirectAccess.h
+        include/QD/ATSUnicodeFonts.h
+        include/QD/ATSUnicodeObjects.h
+        include/QD/Quickdraw.h
+        include/QD/QuickdrawText.h
+        include/QD/Palettes.h
+        include/QD/Fonts.h
+		include/QD/FontSync.h
+        include/QD/Displays.h
+        include/QD/Video.h
+        include/QD/PictUtils.h
+        include/QD/QDPictToCGContext.h
+        src/QDLegacy.c
     	src/QD.c
     	src/QDRects.c
     	src/QDRegions.c
@@ -54,6 +74,7 @@ add_framework(QD
 	CarbonCore
 	CoreFoundation
 	CoreGraphics
+	ColorSyncLegacy
 	CoreText
         system
 )
@@ -70,7 +91,7 @@ endif ()
 
 if (DARLING_PPC)
 	set(qd_ppc_sources "")
-	foreach (source IN ITEMS QD.c QDRects.c QDRegions.c QDLines.c QDPorts.c QDCallerPorts.c QDPortState.c QDRgnDef.c QDPolygons.c QDDevices.c QDDisplayManager.c
+	foreach (source IN ITEMS QDColorMatching.c QDNamedCursors.c QDCursorComponents.c QDLegacy.c QD.c QDRects.c QDRegions.c QDLines.c QDPorts.c QDCallerPorts.c QDPortState.c QDRgnDef.c QDPolygons.c QDDevices.c QDDisplayManager.c
 			QDColor.c QDCursor.c QDProcs.c QDPictures.c QDPictInfo.c QDShapes.c QDDrawing.c QDBridge.c QDText.c QDTextFlags.c QDTextLayout.c QDFonts.c QDBitmapFont.c QDUtils.c
 			QDPixPat.c QDPalettes.c)
 		list(APPEND qd_ppc_sources "${CMAKE_CURRENT_SOURCE_DIR}/src/${source}")
@@ -89,7 +110,7 @@ if (DARLING_PPC)
 		INSTALL_NAME /System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/QD.framework/Versions/A/QD
 		COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION}
 		CURRENT_VERSION ${DYLIB_CURRENT_VERSION}
-		LIBRARIES system CarbonCore CoreFoundation CoreGraphics CoreText
+		LIBRARIES system CarbonCore CoreFoundation CoreGraphics CoreText ColorSyncLegacy
 		STATIC_LIBGCC)
 	add_dependencies(QD_ppc cf_ppc_mirror coregraphics_ppc_mirror_target onyx2d_ppc_mirror_target)
 	darling_ppc_merge(QD QD)

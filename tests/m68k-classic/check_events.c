@@ -116,7 +116,7 @@ int main(void)
 	CHECK("OSEventAvail before classic_events_init aborts", pre_init_aborts(5));
 	classic_put16(lowmem(MBARHEIGHT_AT), 20);  /* as the launcher leaves it */
 	CHECK("init binds the globals", classic_events_init(arena + LOWMEM_AT, &err) == CLASSIC_OK);
-	set_mask(0x00AE);  /* what classic_lowmem_init stores: check_lowmem.c */
+	set_mask(0x00AE);
 
 	/* Button, StillDown, WaitMouseUp, GetMouse, TickCount: one run-loop pass, then Darling's answer */
 	reset();
@@ -288,13 +288,19 @@ int main(void)
 	reg_trap(0xA02F, 0, 4);
 	CHECK("PostEvent: keyUp once the mask enables it", ran(1, EV_POSTEVENT) && ev.post_code == 4);
 	for (uint32_t code = 0; code < 0x20; code++) {
-		static const uint32_t posted = 0xBE;  /* kinds 1-5 and 7 */
+		static const uint32_t posted = 0x70BE;  /* kinds 1-5 and 7, and app1Evt to app3Evt */
 
 		reset();
 		t = reg_trap(0xA02F, 0, code);
 		CHECK("PostEvent: a kind outside the OS queue is evtNotEnb even with the mask open, and is not posted",
-			(ev.n == 1) == (code < 8 && (posted >> code & 1)) && (ev.n == 1 || cg_d(&t.r, 0) == 1));
+			(ev.n == 1) == (code < 16 && (posted >> code & 1)) && (ev.n == 1 || cg_d(&t.r, 0) == 1));
 	}
+	reset();
+	set_mask(0xFFEF);  /* what classic_lowmem_init stores: check_lowmem.c */
+	reg_trap(0xA02F, 0x00010006, 12);
+	CHECK("PostEvent: app1Evt is posted with its message under the initial system event mask",
+		ran(1, EV_POSTEVENT) && ev.post_code == 12 && ev.post_message == 0x00010006u);
+	set_mask(0xFFFF);
 	reset();
 	t = reg_trap(0xA02F, 0, 0xFFFF);  /* -1 */
 	CHECK("PostEvent: a negative code is evtNotEnb", ev.n == 0 && cg_d(&t.r, 0) == 1);
@@ -329,7 +335,7 @@ int main(void)
 		CHECK("key up is asked for once the system event mask enables it", *mask == 0x0010);
 		reset();
 		set_mask(0xFFFF);
-		reg_trap(word, 0x0040 | 0x0100 | 0x4000 | 0x8000, PB_AT);  /* update, activate, an OS event, a high-level event */
+		reg_trap(word, 0x0040 | 0x0100 | 0x0400 | 0x8000, PB_AT);  /* update, activate, a high-level event, an OS event */
 		CHECK("update, activate, operating-system and high-level events are not in the OS queue", *mask == 0);
 		reset();
 		set_mask(0x00AE);

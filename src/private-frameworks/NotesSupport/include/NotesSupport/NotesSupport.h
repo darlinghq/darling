@@ -58,8 +58,7 @@ NS_SUPPORT_EXTERN id ICClassAndProtocolCast(id first, id second, ...);
 /* Key paths and threads */
 
 NS_SUPPORT_EXTERN NSString *ICKeyPathFromSelector(SEL selector);
-/* The signature is not known: logs once and returns NULL. */
-NS_SUPPORT_EXTERN void *ICKeyPathFromSelectors(void);
+NS_SUPPORT_EXTERN NSString *ICKeyPathFromSelectors(SEL first, ...) NS_REQUIRES_NIL_TERMINATION;
 NS_SUPPORT_EXTERN void dispatchMainAfterDelay(NSTimeInterval delay, dispatch_block_t block);
 NS_SUPPORT_EXTERN void performBlockOnMainThread(dispatch_block_t block);
 NS_SUPPORT_EXTERN void performBlockOnMainThreadAndWait(dispatch_block_t block);
@@ -111,12 +110,18 @@ typedef NS_ENUM(NSInteger, ICIndexState) {
 
 @interface ICMutableBool : NSObject
 @property (nonatomic) BOOL boolValue;
+- (void)setValue:(BOOL)value;
 @end
 
 @interface ICSelectorDelayer : NSObject
 - (instancetype)initWithTarget:(id)target selector:(SEL)selector delay:(NSTimeInterval)delay;
-/* Sends the selector once, `delay` after the last request.
- * The target is kept alive until then. */
+- (instancetype)initWithTarget:(id)target
+                      selector:(SEL)selector
+                         delay:(NSTimeInterval)delay
+   waitToFireUntilRequestsStop:(BOOL)waitToFireUntilRequestsStop
+              callOnMainThread:(BOOL)callOnMainThread;
+/* Sends the selector once, `delay` after the last request, or after the first one
+ * if the delayer does not wait for requests to stop. The target is kept alive until then. */
 - (void)requestFire;
 @end
 
@@ -124,47 +129,137 @@ typedef NS_ENUM(NSInteger, ICIndexState) {
 @interface ICNoCopyDictionary : NSMutableDictionary
 @end
 
-/* The methods of these classes are not known. */
+/* Only the methods that Notes was seen to call are declared. */
 
 @interface ICAccountUtilities : NSObject
++ (instancetype)sharedInstance;
++ (void)registerStateHandler;
+- (NSArray *)allICloudACAccounts;
+- (BOOL)primaryICloudAccountEnabled;
+- (BOOL)didChooseToMigratePrimaryICloudAccount;
+- (id)primaryICloudACAccount;
 @end
 @interface ICAppGroupDefaults : NSObject
++ (NSUserDefaults *)sharedAppGroupDefaults;
 @end
 @interface ICArchive : NSObject
++ (NSString *)userDefaultsKey;
++ (NSString *)universalTypeIdentifier;
 @end
 @interface ICAssert : NSObject
++ (void)handleFailedAssertWithCondition:(const void *)condition
+                           functionName:(const void *)functionName
+                          simulateCrash:(BOOL)simulateCrash
+                              showAlert:(BOOL)showAlert
+                                 format:(NSString *)format, ...;
 @end
 @interface ICBaseSearchIndexerDataSource : NSObject
 @end
 @interface ICDateHeadersUtilities : NSObject
++ (NSInteger)defaultDateHeadersType;
++ (void)setDefaultDateHeadersType:(NSInteger)type;
 @end
 @interface ICDeviceSupport : NSObject
++ (BOOL)isRunningUnitTests;
 @end
 @interface ICFolderCustomNoteSortType : NSObject
++ (NSArray *)sortTypeOrderValues;
++ (NSInteger)tagForSortTypeDirection:(NSInteger)direction;
 @end
 @interface ICIndexerStateHandler : NSObject
++ (void)registerStateHandler;
 @end
 @interface ICLaunchConfiguration : NSObject
++ (instancetype)currentConfiguration;
+- (NSUInteger)environment;
+- (NSString *)cloudAccountArchiveName;
+- (NSString *)localAccountArchiveName;
 @end
 @interface ICModelAvailabilityManager : NSObject
++ (instancetype)sharedInstance;
+- (void)fetchAndCacheAsyncAvailabilities:(id)argument;
+- (BOOL)supportsCallTranscription;
+- (BOOL)supportsPrivateCloudComputeSummary;
 @end
 @interface ICNoteListSortUtilities : NSObject
++ (void)upgradeLegacySortTypeToNewSortTypeIfNecessary;
++ (NSArray *)sortDescriptorsForCurrentTypeIncludingPinnedNotes:(BOOL)includingPinnedNotes;
++ (NSInteger)currentNoteListSortType;
++ (NSInteger)tagForSortType:(NSInteger)sortType;
 @end
 @interface ICNoteSnippetUtilities : NSObject
 @end
 @interface ICPaths : NSObject
 @end
 @interface ICPersistenceConfiguration : NSObject
+- (id)modernViewContext;
+- (void)setModernViewContext:(id)context;
+- (id)legacyViewContext;
+- (void)setLegacyViewContext:(id)context;
+- (id)makeModernBackgroundContext;
+- (void)setMakeModernBackgroundContext:(id)block;
+- (id)makeLegacyBackgroundContext;
+- (void)setMakeLegacyBackgroundContext:(id)block;
+- (id)modernBackgroundContext;
+- (id)legacyBackgroundContext;
 @end
 @interface ICReachability : NSObject
++ (instancetype)sharedReachabilityForInternetConnection;
+- (NSInteger)currentReachabilityStatus;
+- (BOOL)startNotifier;
 @end
 @interface ICSearchIndexer : NSObject
++ (instancetype)sharedIndexer;
+- (void)reindexIfNecessaryWithDelegate:(id)delegate;
 @end
 @interface ICSettingsUtilities : NSObject
++ (void)synchronizeSettingsWithUserDefaultsForKeys:(id)keys;
++ (id)objectForKey:(NSString *)key;
++ (void)setObject:(id)object forKey:(NSString *)key;
++ (void)setBool:(BOOL)value forKey:(NSString *)key;
 @end
 @interface ICStateHandler : NSObject
++ (void)addStateHandlerWithName:(NSString *)name sysdiagnoseOnly:(BOOL)sysdiagnoseOnly stateBlock:(id)stateBlock;
 @end
 @interface ICUtilities : NSObject
 @end
 @interface ICWidget : NSObject
++ (instancetype)sharedWidget;
+- (void)setReloadsTimelinesAutomatically:(BOOL)reloads;
+@end
+
+@interface NSObject (ICObservation)
+- (void)ic_addObserver:(NSObject *)observer forKeyPath:(NSString *)keyPath context:(void *)context;
+- (void)ic_addObserver:(NSObject *)observer
+            forKeyPath:(NSString *)keyPath
+               context:(void *)context
+       explicitOptions:(NSKeyValueObservingOptions)options;
+- (BOOL)ic_didAddObserverForContext:(void *)context inScope:(const void *)scope;
+- (BOOL)ic_shouldIgnoreObserveValue:(NSDictionary *)change ofObject:(id)object forKeyPath:(NSString *)keyPath;
+@end
+
+@interface NSArray (ICPassingTest)
++ (instancetype)ic_arrayFromNonNilObject:(id)object;
+- (NSArray *)ic_objectsOfClass:(Class)cls;
+- (NSArray *)ic_objectsPassingTest:(BOOL (^)(id object, NSUInteger index, BOOL *stop))test;
+- (id)ic_objectPassingTest:(BOOL (^)(id object, NSUInteger index, BOOL *stop))test;
+- (NSArray *)ic_map:(id (^)(id object))block;
+@end
+
+@interface NSAttributedString (ICTrimming)
+- (NSAttributedString *)ic_stringByTrimmingLeadingTrailingWhitespace;
+@end
+
+@interface NSDate (ICComparison)
+- (BOOL)ic_isEarlierThanDate:(NSDate *)other;
+@end
+
+@interface NSUndoManager (ICShared)
++ (NSUndoManager *)shared;
+@end
+
+@interface NSString (ICUtilities)
+- (NSString *)ic_stringByReplacingCharactersInSet:(NSCharacterSet *)set withString:(NSString *)replacement;
+- (NSString *)ic_stringByRemovingAttachmentCharacters;
+- (NSString *)ic_trimmedString;
 @end

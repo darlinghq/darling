@@ -17,8 +17,12 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <CoreImage/CIFilter.h>
 
-@interface CIColorInvert : NSObject
+@class CIImage;
+
+@interface CIColorInvert : CIFilter {
+    CIImage *inputImage;
+}
 
 @end

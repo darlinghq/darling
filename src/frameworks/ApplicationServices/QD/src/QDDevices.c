@@ -76,6 +76,8 @@ struct QDDevice {
 static pthread_mutex_t gLock = PTHREAD_MUTEX_INITIALIZER;
 static struct QDDevice *gScreens;   // the device list, the main display first
 static GDHandle gCurrent;
+static GDHandle gMainDeviceOverride, gDeviceListOverride;
+static Boolean gMainDeviceSet, gDeviceListSet;
 static struct QDDevice *gWorldDevices;   // the devices that makeWorldDevice made and that are not disposed of yet
 
 static GDHandle handleOf(struct QDDevice *d)
@@ -232,12 +234,45 @@ static struct QDDevice *screens(void)
 GDHandle GetMainDevice(void)
 {
 	struct QDDevice *d = screens();
-	return d ? handleOf(d) : NULL;
+	pthread_mutex_lock(&gLock);
+	GDHandle main = gMainDeviceSet ? gMainDeviceOverride : (d ? handleOf(d) : NULL);
+	pthread_mutex_unlock(&gLock);
+	return main;
 }
 
 GDHandle GetDeviceList(void)
 {
-	return GetMainDevice();
+	struct QDDevice *d = screens();
+	pthread_mutex_lock(&gLock);
+	GDHandle head = gDeviceListSet ? gDeviceListOverride : (d ? handleOf(d) : NULL);
+	pthread_mutex_unlock(&gLock);
+	return head;
+}
+
+void LMSetMainDevice(GDHandle value)
+{
+	pthread_mutex_lock(&gLock);
+	gMainDeviceSet = true;
+	gMainDeviceOverride = value;
+	pthread_mutex_unlock(&gLock);
+}
+
+void LMSetDeviceList(GDHandle value)
+{
+	pthread_mutex_lock(&gLock);
+	gDeviceListSet = true;
+	gDeviceListOverride = value;
+	pthread_mutex_unlock(&gLock);
+}
+
+void ScreenRes(short *scrnHRes, short *scrnVRes)
+{
+	GDHandle main = GetMainDevice();
+	PixMapPtr map = main && (*main)->gdPMap ? *(*main)->gdPMap : NULL;
+	if (scrnHRes)
+		*scrnHRes = map ? (short) (map->hRes >> 16) : 0;
+	if (scrnVRes)
+		*scrnVRes = map ? (short) (map->vRes >> 16) : 0;
 }
 
 GDHandle GetNextDevice(GDHandle curDevice)
@@ -404,6 +439,39 @@ short HasDepth(GDHandle aDevice, short depth, short whichFlags, short flags)
 }
 
 static void pushScreenPalette(struct QDDevice *d);
+
+// The pixel value of black or white in a map with this color table. The standard tables have white at 0 and black at the last entry (Imaging
+// With QuickDraw, "Color Tables"), and that is the answer while the table has them there, or has them nowhere (a program that fades the
+// screen changes all entries for a moment). A table that has the exact color at another entry gives that one.
+unsigned QDTableInkValue(CTabHandle table, short depth, Boolean black)
+{
+	unsigned count = 1u << depth, standard = black ? count - 1 : 0, found = standard;
+	unsigned short level = black ? 0 : 0xFFFF;
+
+	if (!table || !*table)
+		return standard;
+	const ColorTable *ct = *table;
+	for (int i = ct->ctSize; i >= 0; i--) {
+		const ColorSpec *entry = &ct->ctTable[i];
+		unsigned value = ct->ctFlags & 0x8000 ? (unsigned) i : (unsigned) (unsigned short) entry->value;
+
+		if (value >= count || entry->rgb.red != level || entry->rgb.green != level || entry->rgb.blue != level)
+			continue;
+		if (value == standard)
+			return standard;
+		found = value;
+	}
+	return found;
+}
+
+// For the Window Manager (not an Apple API, exported on purpose like _QDPortOriginPixels): the same for the main screen, which paints the
+// parts of the classic screen that are not windows' pixels with it
+unsigned _QDScreenInkValue(short depth, Boolean black)
+{
+	GDHandle device = GetMainDevice();
+
+	return QDTableInkValue(device && *device && (*device)->gdPMap && *(*device)->gdPMap ? (*(*device)->gdPMap)->pmTable : NULL, depth, black);
+}
 
 // The pixel description of a screen device for a depth: indexed (1, 2, 4 or 8 bits, the standard table of GetCTable), 1-5-5-5 (16)
 // or the 32-bit BGRA of the display.
@@ -720,6 +788,32 @@ static void markEntry(short index, Boolean on, unsigned char mark)
 		d->entryFlags[index] |= mark;
 	else
 		d->entryFlags[index] &= (unsigned char) ~mark;
+	QDColorTablesChanged();
+}
+
+Boolean _QDDeviceHoldAnimatedEntry(GDHandle gd, long index, Boolean hold)
+{
+	struct QDDevice *d = ownRecordOf(gd);
+	if (!d || index < 0 || index > 255 || ((d->entryFlags[index] & kQDEntryAnimated) != 0) == (hold != false))
+		return false;
+	d->entryFlags[index] ^= kQDEntryAnimated;
+	QDColorTablesChanged();
+	return true;
+}
+
+const unsigned char *_QDMainTableMarks(CTabHandle table)
+{
+	// The color searches ask this for every color they have not met. It must not go through GetMainDevice, which also asks
+	// Quartz for the geometry of every display, and the marks do not depend on that.
+	pthread_mutex_lock(&gLock);
+	if (!gScreens)
+		buildScreens();
+	GDHandle main = gMainDeviceSet ? gMainDeviceOverride : (gScreens ? handleOf(gScreens) : NULL);
+	pthread_mutex_unlock(&gLock);
+	if (!main || !*main || !(*main)->gdPMap || !*(*main)->gdPMap || (*(*main)->gdPMap)->pmTable != table)
+		return NULL;
+	struct QDDevice *d = ownRecordOf(main);
+	return d ? d->entryFlags : NULL;
 }
 
 void ProtectEntry(short index, Boolean protect)

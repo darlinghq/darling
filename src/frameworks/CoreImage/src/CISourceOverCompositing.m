@@ -19,33 +19,55 @@
 */
 
 #import <CoreImage/CISourceOverCompositing.h>
-#import <CoreImage/CIColor.h>
-#import <CoreImage/CIImage.h>
-#import <CoreImage/CIVector.h>
 #import <darling-stub-forwarding.h>
-#import "CIImageNode.h"
+#import "CIFilterSupport.h"
+
+static void sourceOver(CIPixel *top, const CIPixel *bottom, const CIPixel *unused, long count)
+{
+    for (long i = 0; i < count; i++) {
+        CIPixel s = top[i], b = bottom[i];
+        top[i].r = s.r + b.r * (1 - s.a);
+        top[i].g = s.g + b.g * (1 - s.a);
+        top[i].b = s.b + b.b * (1 - s.a);
+        top[i].a = s.a + b.a * (1 - s.a);
+    }
+}
 
 @implementation CISourceOverCompositing
-
-- (void) setDefaults {
-}
 
 - (NSDictionary *) _classAttributes {
     return [NSDictionary dictionaryWithObjectsAndKeys:
         @"Source Over", kCIAttributeFilterDisplayName,
-        [NSArray arrayWithObjects: kCICategoryCompositeOperation, kCICategoryVideo, kCICategoryStillImage, kCICategoryInterlaced, kCICategoryNonSquarePixels, kCICategoryHighDynamicRange, kCICategoryBuiltIn, nil], kCIAttributeFilterCategories,
+        [NSArray arrayWithObjects: kCICategoryBuiltIn, kCICategoryCompositeOperation, kCICategoryHighDynamicRange, kCICategoryInterlaced, kCICategoryNonSquarePixels, kCICategoryStillImage, kCICategoryVideo, nil], kCIAttributeFilterCategories,
         @"10.4", kCIAttributeFilterAvailable_Mac,
         @"5", kCIAttributeFilterAvailable_iOS,
-        [NSDictionary dictionaryWithObjectsAndKeys: @"CIImage", kCIAttributeClass, @"Image", kCIAttributeDisplayName, kCIAttributeTypeImage, kCIAttributeType, nil], @"inputImage",
         [NSDictionary dictionaryWithObjectsAndKeys: @"CIImage", kCIAttributeClass, @"Background Image", kCIAttributeDisplayName, kCIAttributeTypeImage, kCIAttributeType, nil], @"inputBackgroundImage",
+        [NSDictionary dictionaryWithObjectsAndKeys: @"CIImage", kCIAttributeClass, @"Image", kCIAttributeDisplayName, kCIAttributeTypeImage, kCIAttributeType, nil], @"inputImage",
         nil];
 }
 
 - (CIImage *) outputImage {
-    if (inputImage == nil || inputBackgroundImage == nil) {
-        return nil;
-    }
-    return [inputImage imageByCompositingOverImage: inputBackgroundImage];
+    return CIFilterComposite(inputImage, inputBackgroundImage, sourceOver, kCIExtentUnion);
+}
+
+- (CIImage *) inputImage {
+    return (CIImage *) inputImage;
+}
+
+- (void) setInputImage: (CIImage *) value {
+    id new = [(id) value retain];
+    [(id) inputImage release];
+    inputImage = new;
+}
+
+- (CIImage *) backgroundImage {
+    return (CIImage *) inputBackgroundImage;
+}
+
+- (void) setBackgroundImage: (CIImage *) value {
+    id new = [(id) value retain];
+    [(id) inputBackgroundImage release];
+    inputBackgroundImage = new;
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {

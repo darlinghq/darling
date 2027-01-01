@@ -53,6 +53,24 @@ struct res_guard {
 	int16_t prev_ref, prev_err;
 };
 
+#ifdef CLASSIC_RUN_LOOP
+static void bind_scrap(const struct cfm_host *host, uint8_t *lowmem)
+{
+	classic_scrap_bind(lowmem);
+	if (host->find_routine) {
+		/* Start the display's clipboard bridge before the first scrap lookup. */
+		uint32_t (*main_display)(void) = (uint32_t (*)(void))host->find_routine(host->ctx, "CGMainDisplayID");
+		void (*set_refresh)(void (*)(int)) =
+			(void (*)(void (*)(int)))host->find_routine(host->ctx, "_HIClassicSetScrapRefresh");
+
+		if (main_display)
+			main_display();
+		if (set_refresh)
+			set_refresh(classic_scrap_refresh);
+	}
+}
+#endif
+
 /* 24-bit addressing: the 1-bit screen (qd.screenBits.baseAddr, a direct write to it) is a block of the display's own mapping above
    16 MiB, which the program cannot address, so the block goes in a region below 16 MiB that CoreGraphics is asked to use instead
    (_CGSDisplaySetFramebufferMemory). The region is the size of the 1-bit block: Inside Macintosh gives the rows a whole number of
@@ -831,7 +849,14 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	l->mirror.screen_before = classic_screen_before;
 	l->mirror.screen_after = classic_screen_after;
 	classic_menus_bind(&l->env, l->img.lowmem.host);
-	classic_scrap_bind(l->img.lowmem.host);
+	bind_scrap(host, l->img.lowmem.host);
+	if (host->find_routine) {
+		void (*set_suspend_resume)(uint8_t) =
+			(void (*)(uint8_t))host->find_routine(host->ctx, "_HIClassicSetSuspendResumeEvents");
+
+		if (set_suspend_resume)
+			set_suspend_resume(!l->img.size_found || (l->img.size_flags & CLASSIC_SIZE_ACCEPT_SUSPEND_RESUME) != 0);
+	}
 	classic_print_bind(l->img.lowmem.host);
 	classic_init_bind(&l->qd, l->img.a5, l->img.lowmem.host, depth);
 	classic_init_screen();
@@ -980,13 +1005,37 @@ int classic_process_lowmem(const char *path, const struct cfm_host *host, int16_
 		fprintf(err, "LaunchCFMApp: %s: %s\n", path, e.message);
 		return 0;
 	}
+#ifdef CLASSIC_RUN_LOOP
+	bind_scrap(host, block);
+#endif
 	if (host->observe_mouse != NULL)
 		host->observe_mouse(host->ctx, classic_mouse_observe);
 	return 1;
 }
 
-int classic_launch(const char *path, const struct cfm_file *file, const struct cfm_host *host, FILE *err,
-	struct classic_ppc_range *ppc)
+/* Hands the documents of the launch to the application as the Finder does when they are opened with it: one AppFile record each in the
+   Finder information (classic_segload_set_files), with the working directory, file type and name the launcher looked up (cfm_app_files.h) and a version
+   number of 0, which Inside Macintosh gives as the only one. Returns 0, or 1 after a message to err. */
+static int set_documents(struct classic_launch *l, const struct cfm_app_files *documents, struct launch_io *io)
+{
+	struct classic_app_file files[CLASSIC_MAX_APP_FILES];
+	struct classic_error e;
+	unsigned i;
+
+	for (i = 0; i < documents->count && i < CLASSIC_MAX_APP_FILES; i++) {
+		files[i] = (struct classic_app_file){ documents->file[i].vref, documents->file[i].type, 0, { 0 } };
+		memcpy(files[i].name, documents->file[i].name, sizeof files[i].name);
+	}
+	if (classic_segload_set_files(&l->seg, files, documents->count, &e) != CLASSIC_OK) {
+		fprintf(io->err, "LaunchCFMApp: %s: %s\n", io->path, e.message);
+		return 1;
+	}
+	classic_put16(l->img.app_files.host + 4, documents->message);
+	return 0;
+}
+
+int classic_launch(const char *path, const struct cfm_file *file, const struct cfm_host *host, const struct cfm_app_files *documents,
+	FILE *err, struct classic_ppc_range *ppc)
 {
 	static struct classic_launch state;  /* the Memory Manager and the accessors point into it for the life of the process */
 	static struct launch_io io;  /* as long as state: a thread of the run may use the host */
@@ -999,6 +1048,10 @@ int classic_launch(const char *path, const struct cfm_file *file, const struct c
 		*ppc = state.ppc;
 	if (status != 0)
 		return status;
+	if (documents->count > 0 && set_documents(&state, documents, &io) != 0) {
+		classic_launch_free(&state);
+		return 1;
+	}
 	state.ppc_host = host;
 	/* a CFM-68K application starts at its init and main vectors (classic_run), not at CODE 0's entry, which runs into CODE 6 (CFM68K.md 7.5) */
 #ifdef CLASSIC_RUN_LOOP

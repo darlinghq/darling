@@ -43,6 +43,11 @@
 #include <stdbool.h>
 
 // An event. The queue fields belong to CarbonEventQueue.c.
+__attribute__((visibility("hidden"))) OSStatus _HISetEventCFParameter(EventRef event, EventParamName name,
+	EventParamType type, CFTypeRef value);
+// The value of a parameter that holds a CF object; an error for a parameter of another type
+__attribute__((visibility("hidden"))) OSStatus _HIGetEventCFParameter(EventRef event, EventParamName name, CFTypeRef* value);
+
 struct EventParameter;
 struct OpaqueEventRef
 {
@@ -51,6 +56,7 @@ struct OpaqueEventRef
 	UInt32 kind;
 	EventTime time;
 	EventAttributes attributes;
+	CFAllocatorRef allocator;
 	struct EventParameter* parameters;
 	CGEventRef cgEvent;   // for the events made from a CGEvent
 
@@ -58,6 +64,13 @@ struct OpaqueEventRef
 	struct OpaqueEventRef* queueNext;
 	EventPriority queuePriority;
 };
+
+#if !__LP64__
+__attribute__((visibility("hidden"))) void _HITrackMouseRegions(WindowRef window, HIPoint global, EventTime time);
+__attribute__((visibility("hidden"))) void _HIForgetMouseRegions(WindowRef window);
+#endif
+
+__attribute__((visibility("hidden"))) OSStatus _HIInstallStandardWindowHandler(EventTargetRef target);
 
 // The event being dispatched by the calling thread (see GetCurrentEvent). Returns the
 // previous value, to be restored.
@@ -111,6 +124,7 @@ struct OpaqueEventLoopRef
 
 struct OpaqueEventLoopRef* _HIEventLoopForCurrentThread(void);
 struct OpaqueEventLoopRef* _HIMainEventLoop(void);
+__attribute__((visibility("hidden"))) void _HINoteUserEvent(EventRef event);
 void _HIWakeEventLoop(struct OpaqueEventLoopRef* loop);
 // Drops a quit of the current thread's event loop that no wait has seen yet
 void _HIClearEventLoopQuit(void);
@@ -149,6 +163,16 @@ EventTargetRef _HIApplicationEventTarget(void);
 
 // The classic Event Manager (ClassicEvents.c, MacWindows.c)
 Boolean _HIClassicEventsEnabled(void);
+#ifndef __LP64__
+void _HIClassicSetSuspendResumeEvents(Boolean accepts);
+void _HIClassicSetSuspendResumeResourceFile(SInt16 file);
+void _HIClassicSetScrapRefresh(void (*refresh)(int));
+Boolean _HIClassicAcceptsSuspendResume(void);
+OSStatus _HIClassicReceiveModalEvent(EventTimeout timeout, EventRef* event);
+UInt32 _HIScrapClipboardGeneration(void);
+OSStatus _HIClearClipboardScrap(UInt32* generation);
+#define kHIParamConvertClipboard 'cvcb'
+#endif
 Boolean _HIWindowIsClassic(WindowRef window);
 // Whether _HIDialogsSetClassicProgram() was called for a program of the classic Mac OS (Dialogs.c)
 Boolean _HIDialogsClassicProgram(void);
@@ -158,6 +182,17 @@ void _HIWindowUpdateReported(WindowRef window);
 // Whether WaitNextEvent() reports updateEvt for the window, and offers its paint or update event to the handlers first
 Boolean _HIWindowUpdatesThroughEventManager(WindowRef window);
 OSStatus _HIWindowOfferUpdate(WindowRef window, EventRef event);
+// The update event of the window was taken from the queue while a modal dialog ran, and nobody updated the window: it is asked for
+// again by _HIWindowsPostHeldUpdates() when the dialog is done, if there is something left to update then
+void _HIWindowHoldUpdate(WindowRef window);
+void _HIWindowsPostHeldUpdates(void);
+// The address of a window or its port as the program knows it, and back (_HISetProgramWindowAddresses)
+void* _HIAddressForProgram(void* windowOrPort);
+void* _HIAddressFromProgram(void* windowOrPort);
+// The first control of the window's list, for controlList of its WindowRecord
+void _HIWindowSetControlList(WindowRef window, ControlRef first);
+void _HIControlsProgramAddressChanged(WindowRef window);
+void _HIDialogsProgramAddressChanged(WindowRef window);
 // Sends a mouse down or up that WaitNextEvent() is about to hand out to its handlers; eventNotHandledErr when the
 // program gets it
 OSStatus _HIWindowOfferMouse(EventRef event);
@@ -194,7 +229,8 @@ CGSWindowID _HIWindowGetCGSWindowID(WindowRef window);
 // Takes the strips the windows should have and gives up those they should not; returns whether any
 // window changed.
 bool _HIWindowsUpdateStrips(void);
-void _HIWindowSetProgramDefinition(WindowRef window, Boolean own);
+void _HIWindowSetProgramDefinition(WindowRef window, Boolean own,
+	SInt32 (*proc)(SInt16 varCode, WindowRef window, SInt16 message, SInt32 param), SInt16 variation);
 // Whether a visible window has a strip
 bool _HIWindowsAnyStripVisible(void);
 // Calls the block with every visible window that has a strip, and the rectangle of the strip in global coordinates
@@ -216,6 +252,7 @@ CGPoint _HIClassicHostOffset(void);
 Boolean _HIClassicScreenOn(void);
 // The height GetMBarHeight() gives while the menu bar is shown, which it gives as 0 while the bar is hidden
 SInt16 _HIMenuBarPreferredHeight(void);
+SInt16 _HIClassicScreenMenuBarHeight(void);
 // Paints the part of the screen (global coordinates) again: the desk, then the windows from the back to the front
 void _HIClassicScreenInvalidate(const Rect* global);
 // The window's port changed in the part (global coordinates, in its content): that part, and the windows in front of it
@@ -231,6 +268,7 @@ Boolean _HIClassicScreenRepaintChanged(void);
 // Whether the window system's window is the classic screen's, and a close request for it (the window system's close button)
 Boolean _HIClassicScreenIsSurface(CGSWindowID window);
 void _HIClassicScreenCloseRequested(void);
+void _HIClassicScreenSetCloseHandler(void (*handler)(void));
 // Has the window system's events of the windows go to this layer (done once a window exists)
 void _HIWindowsObserveWindowSystem(void);
 // Sends the program the quit Apple event (kCoreEventClass, kAEQuitApplication), as the Finder asks a program to quit
@@ -274,8 +312,9 @@ void _HIClassicScreenGrayOutline(const Rect* r, short titleRow, short scrollColu
 // For the Menu Manager on the classic screen. The menu bar: its picture (32-bit pixels, B, G, R and A in memory, width by height),
 // which the screen shows along its top from now on, and in every painting of it; NULL takes it away.
 void _HIClassicScreenSetMenuBar(const void* pixels, size_t width, size_t height, size_t rowBytes);
-// Puts a picture (as the menu bar's) at r, global: dark pixels are black, light ones white (colours at 16 and 32 bits)
-void _HIClassicScreenPutImage(const Rect* r, const void* pixels, size_t rowBytes);
+// Puts a picture (as the menu bar's) at r, global: at 8 bits and less dark pixels are black and light ones white, or
+// with color the nearest colours of the screen's colour table
+void _HIClassicScreenPutImage(const Rect* r, const void* pixels, size_t rowBytes, bool color);
 // The pixels of the screen in r, saved (a pulled-down menu saves what is behind it, Inside Macintosh volume I, Menu Manager), and
 // put back (which frees them); NULL when the screen is off
 void* _HIClassicScreenSaveBits(const Rect* r);

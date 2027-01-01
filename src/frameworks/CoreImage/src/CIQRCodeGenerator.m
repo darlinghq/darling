@@ -57,6 +57,17 @@ static bool encode(NSData *message, enum qrcodegen_Ecc level, uint8_t *code, uin
     [self setValue: @"M" forKey: @"inputCorrectionLevel"];
 }
 
+- (NSDictionary *) _classAttributes {
+    return [NSDictionary dictionaryWithObjectsAndKeys:
+        @"QR Code Generator", kCIAttributeFilterDisplayName,
+        [NSArray arrayWithObjects: kCICategoryBuiltIn, kCICategoryGenerator, kCICategoryStillImage, nil], kCIAttributeFilterCategories,
+        @"10.9", kCIAttributeFilterAvailable_Mac,
+        @"7", kCIAttributeFilterAvailable_iOS,
+        [NSDictionary dictionaryWithObjectsAndKeys: @"NSString", kCIAttributeClass, @"M", kCIAttributeDefault, @"Correction Level", kCIAttributeDisplayName, nil], @"inputCorrectionLevel",
+        [NSDictionary dictionaryWithObjectsAndKeys: @"NSData", kCIAttributeClass, @"Message", kCIAttributeDisplayName, nil], @"inputMessage",
+        nil];
+}
+
 // One pixel a module, black on white, with a margin of one module; nil without a
 // message or with one too long for the level.
 - (CIImage *) outputImage {
@@ -101,6 +112,26 @@ static bool encode(NSData *message, enum qrcodegen_Ecc level, uint8_t *code, uin
     free(code);
     free(temp);
     return image;
+}
+
+- (NSData *) message {
+    return (NSData *) inputMessage;
+}
+
+- (void) setMessage: (NSData *) value {
+    id new = [(id) value retain];
+    [(id) inputMessage release];
+    inputMessage = new;
+}
+
+- (NSString *) correctionLevel {
+    return (NSString *) inputCorrectionLevel;
+}
+
+- (void) setCorrectionLevel: (NSString *) value {
+    id new = [(id) value retain];
+    [(id) inputCorrectionLevel release];
+    inputCorrectionLevel = new;
 }
 
 @end

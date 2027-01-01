@@ -151,6 +151,24 @@ OSStatus LSSharedFileListItemSetProperty(
     CFStringRef inPropertyName,
     CFTypeRef inPropertyData);
 
+typedef void (*LSSharedFileListChangedProcPtr)(
+    LSSharedFileListRef inList,
+    void *context);
+
+void LSSharedFileListAddObserver(
+    LSSharedFileListRef inList,
+    CFRunLoopRef inRunloop,
+    CFStringRef inRunloopMode,
+    LSSharedFileListChangedProcPtr callback,
+    void *context);
+
+void LSSharedFileListRemoveObserver(
+    LSSharedFileListRef inList,
+    CFRunLoopRef inRunloop,
+    CFStringRef inRunloopMode,
+    LSSharedFileListChangedProcPtr callback,
+    void *context);
+
 #ifdef __cplusplus
 }
 #endif

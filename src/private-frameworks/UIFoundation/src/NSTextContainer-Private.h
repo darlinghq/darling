@@ -19,6 +19,7 @@
 
 // No TextKit 2 imports: NSTextContainer.m is also built for PowerPC, which cannot take the block syntax of those headers.
 #import <AppKit/NSTextContainer.h>
+#import <AppKit/NSParagraphStyle.h>
 
 @class NSTextLayoutManager;
 
@@ -30,3 +31,9 @@
 - (void) _darlingSetTextLayoutManager: (NSTextLayoutManager *) textLayoutManager;
 - (void) _darlingDetachFromTextLayoutManager: (NSTextLayoutManager *) textLayoutManager;
 @end
+
+
+static inline BOOL UIFIsTruncatingLineBreakMode(NSLineBreakMode mode) {
+    return mode == NSLineBreakByTruncatingHead || mode == NSLineBreakByTruncatingMiddle ||
+           mode == NSLineBreakByTruncatingTail;
+}

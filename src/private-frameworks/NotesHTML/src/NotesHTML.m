@@ -53,9 +53,34 @@ void *ICNFMCDebugLog(void)
 @end
 
 @implementation ICNFMCNetworkController
++ (instancetype)sharedInstance
+{
+	static id instance;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		instance = [[self alloc] init];
+	});
+	return instance;
+}
+
++ (NSInteger)networkStatus
+{
+	return 0;
+}
 @end
 
 @implementation NFAccount
++ (NSArray *)allAccountsWithContext:(NSManagedObjectContext *)context
+{
+	(void)context;
+	return [NSArray array];
+}
+
++ (NSArray *)allEnabledAccountsWithContext:(NSManagedObjectContext *)context
+{
+	(void)context;
+	return [NSArray array];
+}
 @end
 
 @implementation NFIMAPAccountProxy
@@ -83,6 +108,11 @@ void *ICNFMCDebugLog(void)
 @end
 
 @implementation NFNote
++ (BOOL)containsUnduplicatableNotes:(id)notes
+{
+	(void)notes;
+	return NO;
+}
 @end
 
 @implementation NFEWSNote
@@ -107,6 +137,15 @@ void *ICNFMCDebugLog(void)
 @end
 
 @implementation NFPersistenceManager
++ (NSPersistentStoreCoordinator *)persistentStoreCoordinator
+{
+	return nil;
+}
+
++ (NSManagedObjectContext *)managedObjectContext
+{
+	return nil;
+}
 @end
 
 @implementation NFTrashFolder
