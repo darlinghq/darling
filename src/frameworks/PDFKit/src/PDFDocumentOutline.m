@@ -33,6 +33,7 @@
 #import <PDFKit/PDFActionNamed.h>
 #import <objc/runtime.h>
 #import "PDFOutlineInternal.h"
+#import "PDFNameList.h"
 
 // GUESS: limits far above what a real table of contents has.
 static const NSUInteger maximumDepth = 64;
@@ -61,7 +62,8 @@ static BOOL visit(CFMutableSetRef seen, const void *object)
     PDFDocument *_document;
     CGPDFDictionaryRef _catalog;
     CFMutableDictionaryRef _pageNumbers; // page dictionary -> index + 1
-    NSMutableDictionary *_names; // name bytes -> NSValue of the destination object
+    DarlingPDFNameList _names; // name -> destination object
+    BOOL _namesRead;
     // Many items may share one string object: what it makes is made once and shared.
     CFMutableDictionaryRef _labels, _urls; // string -> NSString or NSURL, NSNull if it makes none
     NSMutableIndexSet *_unreadablePages;
@@ -88,7 +90,7 @@ static BOOL visit(CFMutableSetRef seen, const void *object)
 {
     if (_pageNumbers)
         CFRelease(_pageNumbers);
-    [_names release];
+    free(_names.names);
     CFRelease(_labels);
     CFRelease(_urls);
     [_unreadablePages release];
@@ -169,7 +171,7 @@ static BOOL visit(CFMutableSetRef seen, const void *object)
 // The name tree of /Names /Dests.
 - (void)readNames
 {
-    _names = [[NSMutableDictionary alloc] init];
+    _namesRead = YES;
     CFMutableSetRef seen = CFSetCreateMutable(NULL, 0, NULL);
     @try {
         CGPDFDictionaryRef names, tree;
@@ -183,13 +185,11 @@ static BOOL visit(CFMutableSetRef seen, const void *object)
             CGPDFArrayRef array;
             if (CGPDFDictionaryGetArray(node, "Names", &array) && visit(seen, array)) {
                 size_t count = CGPDFArrayGetCount(array);
-                for (size_t i = 0; i + 1 < count && [_names count] < maximumItems; i += 2) {
+                for (size_t i = 0; i + 1 < count && _names.count < maximumItems; i += 2) {
                     CGPDFStringRef key;
                     CGPDFObjectRef value;
-                    // a repeated name is not stored again: the dictionary may copy its key
-                    if (CGPDFArrayGetString(array, i, &key) && CGPDFArrayGetObject(array, i + 1, &value) && value
-                            && ![_names objectForKey: stringBytes(key)])
-                        [_names setObject: [NSValue valueWithPointer: value] forKey: stringBytes(key)];
+                    if (CGPDFArrayGetString(array, i, &key) && CGPDFArrayGetObject(array, i + 1, &value) && value)
+                        DarlingPDFAddName(&_names, CGPDFStringGetBytePtr(key), CGPDFStringGetLength(key), value);
                 }
             }
             if (CGPDFDictionaryGetArray(node, "Kids", &array) && visit(seen, array)) {
@@ -206,6 +206,8 @@ static BOOL visit(CFMutableSetRef seen, const void *object)
     } @finally {
         CFRelease(seen);
     }
+    // what was read before an exception is kept
+    DarlingPDFSortNames(&_names);
 }
 
 - (PDFDestination *)destinationFromArray:(CGPDFArrayRef)array
@@ -254,9 +256,10 @@ static BOOL visit(CFMutableSetRef seen, const void *object)
             if (CGPDFDictionaryGetDictionary(_catalog, "Dests", &dictionary))
                 CGPDFDictionaryGetObject(dictionary, name, &object);
         } else {
-            if (!_names)
+            if (!_namesRead)
                 [self readNames];
-            object = [[_names objectForKey: stringBytes(string)] pointerValue];
+            object = (CGPDFObjectRef)DarlingPDFFindName(&_names, CGPDFStringGetBytePtr(string),
+                    CGPDFStringGetLength(string));
         }
     }
     // A name does not lead to another name, so there is no loop to follow.
