@@ -194,6 +194,7 @@ darling_guest_test(ae_receiver_gone LIBRARIES CoreServices)
 # Apple Event Manager: descriptors, lists, records and the built-in coercions
 darling_guest_test(ae_descriptors LIBRARIES CoreServices)
 darling_guest_test(coreservices_ae_dont_execute LIBRARIES CoreServices)
+darling_guest_test(coreservices_seed_stubs ARCHS x86_64 i386 arm64 LIBRARIES CoreServices)
 
 # The Resource Manager: the resource bit of the handles it keeps.
 darling_guest_test(resource_handle_state LIBRARIES Carbon)
