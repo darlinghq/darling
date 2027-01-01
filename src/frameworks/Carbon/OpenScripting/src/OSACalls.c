@@ -269,6 +269,19 @@ OSAError ASGetSourceStyleNames(ComponentInstance scriptingComponent, SInt32 mode
 	return REQUEST(scriptingComponent, kASSelectGetSourceStyleNames, L(modeFlags), L(resultingSourceStyleNamesList));
 }
 
+// The headers declare these two for 32-bit programs; elsewhere the component does not know the requests.
+struct STElement;
+
+OSAError ASGetSourceStyles(ComponentInstance scriptingComponent, struct STElement*** resultingSourceStyles)
+{
+	return REQUEST(scriptingComponent, kASSelectGetSourceStyles, L(resultingSourceStyles));
+}
+
+OSAError ASSetSourceStyles(ComponentInstance scriptingComponent, struct STElement** sourceStyles)
+{
+	return REQUEST(scriptingComponent, kASSelectSetSourceStyles, L(sourceStyles));
+}
+
 // ---- properties and handlers (ASDebugging.h) ----
 
 OSAError OSAGetProperty(ComponentInstance scriptingComponent, SInt32 modeFlags, OSAID contextID, const AEDesc* variableName, OSAID* resultingScriptValueID)
@@ -299,6 +312,11 @@ OSAError OSASetHandler(ComponentInstance scriptingComponent, SInt32 modeFlags, O
 OSAError OSAGetHandlerNames(ComponentInstance scriptingComponent, SInt32 modeFlags, OSAID contextID, AEDescList* resultingHandlerNames)
 {
 	return REQUEST(scriptingComponent, kDarlingOSASelectGetHandlerNames, L(modeFlags), L(contextID), L(resultingHandlerNames));
+}
+
+OSAError OSAGetSysTerminology(ComponentInstance scriptingComponent, SInt32 modeFlags, short terminologyID, AEDesc* terminologyList)
+{
+	return REQUEST(scriptingComponent, kDarlingOSASelectGetSysTerminology, L(modeFlags), L(terminologyID), L(terminologyList));
 }
 
 #if !__LP64__

@@ -797,6 +797,7 @@ darling_listed_test(openscripting_applescript_component tests/src/openscripting_
 darling_listed_test(openscripting_dialogs tests/src/openscripting_dialogs.c DISPLAY ARCHS x86_64 i386)
 darling_listed_test(openscripting_events tests/src/openscripting_events.c ARCHS x86_64 i386 LIBRARIES Carbon)
 darling_listed_test(openscripting_generic_component tests/src/openscripting_generic_component.c ARCHS x86_64 i386 LIBRARIES Carbon)
+darling_listed_test(openscripting_debugger tests/src/openscripting_debugger.c ARCHS x86_64 i386 LIBRARIES CoreServices OpenScripting)
 darling_listed_test(openscripting_storage_type tests/src/openscripting_storage_type.c ARCHS x86_64 i386 LIBRARIES CoreServices OpenScripting)
 darling_listed_test(os-fault-with-payload tests/src/os-fault-with-payload.c ARCHS x86_64 i386)
 darling_listed_test(os_eligibility_get_domain_answer tests/src/os_eligibility_get_domain_answer.c ARCHS x86_64 i386)
