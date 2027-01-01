@@ -140,7 +140,9 @@ uint32_t dh_aeng_run(dh_aeng *e, float *out, uint32_t frames, uint32_t out_ch, u
 	if (!atomic_load_explicit(&e->dead, memory_order_relaxed) && done < frames) e->underruns++;
 	e->consumed += done;
 	publish(e, ticks, devframes, at_start ? before : e->consumed);
-	if (e->have_worker && (done || (!was_dead && atomic_load_explicit(&e->dead, memory_order_relaxed)))) {
+	// The worker is woken by a callback that consumed frames, by the end of the stream, and by an underrun (once per callback, so about once
+	// per period): a channel that copies the clock to the guest then sees frames, ticks and underruns move while nothing is consumed.
+	if (e->have_worker && (done || (done < frames && !was_dead && !atomic_load_explicit(&e->dead, memory_order_relaxed)) || (!was_dead && atomic_load_explicit(&e->dead, memory_order_relaxed)))) {
 		kern_return_t k = semaphore_signal(e->sem);
 #ifdef DH_AENG_TEST_HOOKS
 		if (k != KERN_SUCCESS) atomic_fetch_add(&dh_aeng_signal_errors, 1); // the semaphore is gone while the unit still runs

@@ -613,6 +613,7 @@ static void t_period(void) {
 static int wakes;
 #define WAKES __atomic_load_n(&wakes, __ATOMIC_SEQ_CST)
 // The space callback, in three kinds: counting; slow once (a 0.5 s stall, then the calls that come at once are counted); slow always.
+static dh_aeng *g_eng; static uint64_t seen_first, seen_last; static uint32_t seen_underruns;
 static int space_kind, in_space, space_calls, burst; static double stall_end;
 static void on_space_kind(void *ctx) {
 	(void)ctx;
@@ -620,7 +621,10 @@ static void on_space_kind(void *ctx) {
 	__atomic_add_fetch(&wakes, 1, __ATOMIC_SEQ_CST);
 	if (space_kind == 1 && n == 1) { usleep(500000); stall_end = now(); } // stall_end: the worker is the only thread that touches it
 	else if (space_kind == 1 && now() - stall_end < 0.005) __atomic_add_fetch(&burst, 1, __ATOMIC_SEQ_CST);
-	else if (space_kind == 2) { __atomic_store_n(&in_space, 1, __ATOMIC_SEQ_CST); usleep(150000); __atomic_store_n(&in_space, 0, __ATOMIC_SEQ_CST); }
+	else if (space_kind == 3) { // the clock as a channel would copy it to the guest
+		dh_aeng *g = __atomic_load_n(&g_eng, __ATOMIC_SEQ_CST); dh_aeng_clock c;
+		if (g && !dh_aeng_clock_get(g, &c)) { if (!__atomic_load_n(&seen_first, __ATOMIC_SEQ_CST)) __atomic_store_n(&seen_first, c.frames + 1, __ATOMIC_SEQ_CST); __atomic_store_n(&seen_last, c.frames + 1, __ATOMIC_SEQ_CST); __atomic_store_n(&seen_underruns, c.underruns, __ATOMIC_SEQ_CST); }
+	} else if (space_kind == 2) { __atomic_store_n(&in_space, 1, __ATOMIC_SEQ_CST); usleep(150000); __atomic_store_n(&in_space, 0, __ATOMIC_SEQ_CST); }
 }
 static uint32_t top_up(mem *m, uint32_t n) { // zeros until the ring is full
 	static uint8_t zeros[4096 * 8]; uint32_t done = 1, total = 0;
@@ -813,6 +817,23 @@ static void t_device(void) {
 			check("device: close completes although the drain could eat its signal", __atomic_load_n(&f, __ATOMIC_SEQ_CST), 1);
 			mem_free(&m7);
 		} else check("device: drain case opens", 1, 0);
+		// an empty ring: the worker still calls space about once per period, and the clock it shows moves
+		{
+			dh_audio_desc dn = desc(2, DH_AFMT_F32LE, 1u << 16); mem mn; dh_aeng *en; int fn = 0; uint32_t rate, period;
+			space_kind = 3; __atomic_store_n(&space_calls, 0, __ATOMIC_SEQ_CST);
+			if (!open_dev(&mn, &dn, DH_AENG_MUTE, &en)) {
+				__atomic_store_n(&g_eng, en, __ATOMIC_SEQ_CST);
+				usleep(200000);
+				__atomic_store_n(&g_eng, 0, __ATOMIC_SEQ_CST); // no call reads it after this one returns: close comes next
+				dh_aeng_device_info(&rate, &period);
+				int want = (int)(0.2 * rate / period / 2); // half of the periods in 200 ms
+				check("device: an empty ring still calls space about once per period", __atomic_load_n(&space_calls, __ATOMIC_SEQ_CST) >= want && want > 0, 1);
+				check("device: the clock seen from space moves during an underrun", __atomic_load_n(&seen_last, __ATOMIC_SEQ_CST) > __atomic_load_n(&seen_first, __ATOMIC_SEQ_CST), 1);
+				check("device: and shows the underruns", __atomic_load_n(&seen_underruns, __ATOMIC_SEQ_CST) > 0, 1);
+				dh_aeng_close(en, on_flag, &fn); wait_done(&fn); mem_free(&mn);
+			} else check("device: underrun case opens", 1, 0);
+			space_kind = 0;
+		}
 		// a wait that is aborted: the signals the drain finds still lead to a space call
 		dh_audio_desc da = desc(2, DH_AFMT_F32LE, 1u << 16); mem ma; dh_aeng *ea; int fa = 0;
 		if (!open_dev(&ma, &da, DH_AENG_MUTE, &ea)) {

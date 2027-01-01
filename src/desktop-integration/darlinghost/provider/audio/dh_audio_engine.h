@@ -48,7 +48,10 @@ enum { DH_AENG_OFFSCREEN = 0, DH_AENG_DEVICE = 1 };
 #define DH_AENG_MUTE 0x1u /* device sink: plays digital silence whatever the ring holds (tests); consumption and clock go on */
 
 typedef struct dh_aeng dh_aeng;
-typedef void (*dh_aeng_space_fn)(void *ctx); // worker thread: frames were consumed or the stream ended; ring the doorbell
+// worker thread; ring the doorbell. Called after a device callback that consumed frames, that ended the stream (status), or that ran
+// into an underrun: the last one about once per period, so that a reader of the clock sees it move (frames, ticks, underruns) while
+// nothing is consumed. Several callbacks' wake-ups may become one call.
+typedef void (*dh_aeng_space_fn)(void *ctx);
 typedef void (*dh_aeng_done_fn)(void *ctx);  // once, on a thread of the engine's, after close
 
 typedef struct dh_aeng_cfg {
