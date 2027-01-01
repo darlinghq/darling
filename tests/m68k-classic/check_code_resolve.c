@@ -133,6 +133,7 @@ static int run(void)
 	tb_add_resource(TYPE('L', 'D', 'E', 'F'), 4, ldef_code, sizeof ldef_code);
 	/* where a guest address reaches a block (classic_run.c gives a PowerPC routine the address of a block): not for one on the host's stack or heap */
 	CHECK("cg_reaches: a block in guest memory", cg_reaches(&tb.env, tb.mem + TB_SCRATCH, 8));
+	CHECK("cg_reaches: a block of size 0 in guest memory", cg_reaches(&tb.env, tb.mem + TB_SCRATCH, 0));
 	if (sizeof(void *) == 8) {  /* also at base 0: a host pointer above 4 GiB has no guest address */
 		const uintptr_t base = (uintptr_t)tb.env.base;
 

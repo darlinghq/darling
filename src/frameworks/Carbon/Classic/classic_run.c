@@ -1330,7 +1330,7 @@ static const char *call_powerpc(struct run *r, uint32_t tvect, const struct cfm_
 			continue;
 		/* a block on the host's stack has no guest address: over a base it would have to go through guest memory and back, which is not done yet */
 		if (!cg_reaches(env, bufs[i].host, bufs[i].size))
-			return "Mixed Mode: a block outside the program's memory passed to a PowerPC routine is not served over a base";
+			return "Mixed Mode: a block that has no guest address (outside the program's memory) passed to a PowerPC routine is not served";
 		words[bufs[i].arg] = cg_guest(env, bufs[i].host);  /* a guest address: a host address is cut in a window */
 	}
 	classic_mirror_before(&r->l->mirror);

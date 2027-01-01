@@ -107,7 +107,7 @@ static inline uint32_t cg_guest(const struct classic_glue_env *e, const void *ho
    unrelated guest address. In a 32-bit host every pointer is within reach. */
 static inline int cg_reaches(const struct classic_glue_env *e, const void *host, uint32_t size)
 {
-	return (uintptr_t)host >= (uintptr_t)e->base && (uintptr_t)host - (uintptr_t)e->base <= (uintptr_t)UINT32_MAX - size + 1u;
+	return (uintptr_t)host >= (uintptr_t)e->base && (uint64_t)((uintptr_t)host - (uintptr_t)e->base) + size <= 0x100000000ull;
 }
 
 /* The block of a handle of the program, a host pointer to its 4-byte master pointer: the master pointer is a guest address (its flag bits, with
