@@ -166,6 +166,7 @@ tests/mldr/macos/fex_i386_mach.sh	[ "$(uname -m)" = "arm64" ] || { echo "FAIL: a
 tests/mldr/macos/fex_i386_mach.sh	clang -arch arm64 -O2 -Wall -Wextra -Werror "$OUT/tb_ref.c" -o "$OUT/tb_ref"
 tests/mldr/macos/fex_i386_mach.sh	grep -q '^fex_host: host arch=arm64 rosetta_translated=0$' "$OUT/gst.err" || fail "not native arm64"
 tests/mldr/macos/fex_sandbox.sh	-DCMAKE_DISABLE_FIND_PACKAGE_unordered_dense=ON -DCMAKE_IGNORE_PREFIX_PATH=/opt/homebrew \
+tests/mldr/macos/first_window/escape.c	__asm__ volatile("svc #0x80\n\tcset %1, cs" : "+r"(x0), "=r"(err) : "r"(x16), "r"(x1), "r"(x2) : "cc", "memory", "x3", "x4", "x17");
 tests/mldr/macos/gmem_test.c	#define FILESZ (6 * 16384 + 5000)
 tests/mldr/macos/gmem_test.c	CHECK(memcmp((void *)pg(16), filebuf + 16384, 8 * P) == 0);
 tests/mldr/macos/gmem_test.c	EQ(gmem_map(pg(0), 4 * P, R, GMEM_MAP_SHARED, fd_rw, 6 * 16384), (long)pg(0));
