@@ -148,6 +148,70 @@ static void test_storage_decodes_the_run_table(void)
     expect(raised, "a run past the end of the string is refused");
 }
 
+// A layout manager with two containers over the styled text. Only settings the archive has keys for differ from the
+// defaults.
+static NSLayoutManager *textSystem(NSTextStorage *storage)
+{
+    NSLayoutManager *manager = [[[NSLayoutManager alloc] init] autorelease];
+    [storage addLayoutManager: manager];
+    NSTextContainer *first = [[[NSTextContainer alloc] initWithContainerSize: NSMakeSize(120, 10000000)] autorelease];
+    NSTextContainer *second = [[[NSTextContainer alloc] initWithContainerSize: NSMakeSize(250, 10000000)] autorelease];
+    [first setWidthTracksTextView: YES];
+    [second setHeightTracksTextView: YES];
+    [manager addTextContainer: first];
+    [manager addTextContainer: second];
+    return manager;
+}
+
+static NSRect usedRect(NSTextContainer *container)
+{
+    [[container layoutManager] ensureLayoutForTextContainer: container];
+    return [[container layoutManager] usedRectForTextContainer: container];
+}
+
+static void expectSameSystem(NSLayoutManager *manager, NSLayoutManager *copy, const char *root)
+{
+    printf("  from the %s\n", root);
+    expect(copy != nil && copy != manager && [[copy textContainers] count] == 2, "both containers come back");
+    NSTextStorage *storage = [copy textStorage];
+    expect(storage != nil && [[storage layoutManagers] count] == 1 &&
+                   [[storage layoutManagers] objectAtIndex: 0] == copy,
+           "the storage has the one copied layout manager");
+    expect(sameText([manager textStorage], storage), "the storage keeps text and attributes");
+    for (NSUInteger i = 0; i < [[copy textContainers] count]; i++) {
+        NSTextContainer *a = [[manager textContainers] objectAtIndex: i];
+        NSTextContainer *b = [[copy textContainers] objectAtIndex: i];
+        expect([b layoutManager] == copy && [b textView] == nil, "a container leads back to the copy");
+        expect([b containerSize].width == [a containerSize].width &&
+                       [b widthTracksTextView] == [a widthTracksTextView] &&
+                       [b heightTracksTextView] == [a heightTracksTextView] &&
+                       [b lineFragmentPadding] == [a lineFragmentPadding],
+               "width and tracking flags survive");
+    }
+    NSRect original = usedRect([[manager textContainers] objectAtIndex: 0]);
+    NSRect copied = usedRect([[copy textContainers] objectAtIndex: 0]);
+    expect(NSHeight(original) > 30 && NSEqualRects(original, copied), "the copy lays out to the same used rect");
+}
+
+static void test_archive_from_the_layout_manager(void)
+{
+    NSTextStorage *storage = styledStorage();
+    NSLayoutManager *manager = textSystem(storage);
+    NSArray *copies = roundTrip(@[ storage, manager ]);
+    expectSameSystem(manager, [copies objectAtIndex: 1], "layout manager");
+}
+
+static void test_archive_from_a_container(void)
+{
+    NSTextStorage *storage = styledStorage();
+    NSLayoutManager *manager = textSystem(storage);
+    NSArray *copies = roundTrip(@[ storage, [[manager textContainers] objectAtIndex: 1] ]);
+    NSTextContainer *copy = [copies objectAtIndex: 1];
+    expect([[[copy layoutManager] textContainers] indexOfObjectIdenticalTo: copy] == 1,
+           "the archived container is one of the copied layout manager's");
+    expectSameSystem(manager, [copy layoutManager], "second container");
+}
+
 static void run(void (*test)(void), const char *name)
 {
     @autoreleasepool {
@@ -164,6 +228,8 @@ int main(void)
 {
     run(test_storage_keeps_attributes, "test_storage_keeps_attributes raised");
     run(test_storage_decodes_the_run_table, "test_storage_decodes_the_run_table raised");
+    run(test_archive_from_the_layout_manager, "test_archive_from_the_layout_manager raised");
+    run(test_archive_from_a_container, "test_archive_from_a_container raised");
     if (failures)
         printf("FAILED %d\n", failures);
     else

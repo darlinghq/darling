@@ -71,6 +71,21 @@ static NSString *const _NSTextContainerViewFrameDidChangeNotification =
     return self;
 }
 
+// The keys -initWithCoder: reads. It has none for the height, the line fragment padding, the line limit, the line break
+// mode or the exclusion paths, so those are not kept.
+- (void) encodeWithCoder: (NSCoder *) coder {
+    if (![coder allowsKeyedCoding])
+        [NSException raise: NSInvalidArgumentException
+                    format: @"-[%@ %s] is not implemented for coder %@", [self class], sel_getName(_cmd), coder];
+
+    [coder encodeFloat: _size.width forKey: @"NSWidth"];
+    [coder encodeConditionalObject: _textView forKey: @"NSTextView"];
+    [coder encodeObject: _layoutManager forKey: @"NSLayoutManager"];
+    int flags = (NS_EXTRA(NSTextContainer, self)->_widthTracksTextView ? 1 : 0) |
+                (NS_EXTRA(NSTextContainer, self)->_heightTracksTextView ? 2 : 0);
+    [coder encodeInt: flags forKey: @"NSTCFlags"];
+}
+
 // initWithSize: is the documented designated initializer (macOS 10.11); the older
 // initWithContainerSize: and -init go through it.
 - initWithSize: (NSSize) size {

@@ -374,6 +374,18 @@ static BOOL usesScreenFontsByDefault(void) {
     return self;
 }
 
+// The keys -initWithCoder: reads. The containers and the storage are written once each, however many objects lead to
+// them. It has no key for the layout manager's own settings, so those are not kept.
+- (void) encodeWithCoder: (NSCoder *) coder {
+    if (![coder allowsKeyedCoding])
+        [NSException raise: NSInvalidArgumentException
+                    format: @"-[%@ %s] is not implemented for coder %@", [self class], sel_getName(_cmd), coder];
+
+    [coder encodeObject: _textStorage forKey: @"NSTextStorage"];
+    [coder encodeConditionalObject: _delegate forKey: @"NSDelegate"];
+    [coder encodeObject: _textContainers forKey: @"NSTextContainers"];
+}
+
 - init {
     _doesNotUseScreenFonts = !usesScreenFontsByDefault();
     _defaultAttachmentScaling = NSImageScaleNone;
