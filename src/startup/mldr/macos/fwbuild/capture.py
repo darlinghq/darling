@@ -389,7 +389,8 @@ if __name__ == "__main__":  # capture.py LIBDIR CFG WORKDIR DARLING_CMAKE [PINS_
     from util import read_cfg
     d = os.path.realpath(sys.argv[1])
     try:
-        for p in capture(d, read_cfg(sys.argv[2])["library"], sys.argv[3], lambda t: t.replace("@LIBDIR@", d), os.path.basename(sys.argv[2]),
+        sec = {k: [x.replace("@ARCH@", GUEST["arch"]) for x in v] for k, v in read_cfg(sys.argv[2])["library"].items()}
+        for p in capture(d, sec, sys.argv[3], lambda t: t.replace("@LIBDIR@", d), os.path.basename(sys.argv[2]),
                          os.path.realpath(sys.argv[4])):
             print(os.path.relpath(p, d))
         if len(sys.argv) > 5:  # the pins this capture hit, one `FILE VARIABLE` per line

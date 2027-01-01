@@ -135,6 +135,19 @@ build "$FW/fwbuild.py" "$D/noarch" --arch ppc "$FX/fw" > "$D/noarch.log" 2>&1 &&
 grep -q -- '--arch ppc: a guest is one of arm64, x86_64' "$D/noarch.log" || { cat "$D/noarch.log"; fail "--arch ppc: no clear message"; }
 echo "ok: x86_64 takes its own target, branch, objects, backend and .tbd; an unknown architecture is refused"
 
+objc_of() { # objcflags reach the .m file and not the .c files next to it
+	local m="$1" o; rm -rf "$m/objc"; mkdir -p "$m/objc"; cp -R "$FX/fw" "$m/objc/fw"
+	sed 's/src\/c\.c/src\/d.m/' "$FX/fw/CMakeLists.txt" > "$m/objc/fw/CMakeLists.txt"
+	cmp -s "$FX/fw/CMakeLists.txt" "$m/objc/fw/CMakeLists.txt" && { echo "the fixture has no src/c.c to replace"; return 1; }
+	{ sed 's/^file = .*/objcflags = -DONLY_OBJC=1/' "$FX/fw/macos.cfg"; } > "$m/objc/fw/macos.cfg"
+	echo 'typedef char here[ONLY_OBJC]; int testfw_c(void) { return 7; }' > "$m/objc/fw/src/d.m"
+	printf '#ifdef ONLY_OBJC\n#error objcflags in a C file\n#endif\n' >> "$m/objc/fw/src/b.c"
+	o="$(build "$m/src/fwbuild.py" "$m/objc/out" "$m/objc/fw" 2>&1)" || { echo "$o"; return 1; }
+}
+echo "== objcflags"
+mkdir -p "$D/objc/src"; cp "$FW"/*.py "$FW"/*.cmake "$FW"/module_warnings.txt "$D/objc/src/"; objc_of "$D/objc" > "$D/objc.log" 2>&1 || { cat "$D/objc.log"; fail "objcflags"; }
+echo "ok: objcflags reach Objective-C sources only"
+
 echo "== two-pass link of a 2-library cycle (P needs Q, Q needs P)"
 build "$FW/fwbuild.py" "$D/cy" "$FX/cycle/p" "$FX/cycle/q" > "$D/cy.log" 2>&1 || { cat "$D/cy.log"; fail "cycle build"; }
 grep -q "^P: pass 1 and pass 2 export the same 2 symbols; Q match their .tbd$" "$D/cy.log" || { cat "$D/cy.log"; fail "no pass check"; }
@@ -310,6 +323,8 @@ mutate capture_sdk_generators_run capture.cmake 's/^function(generate_sdk_framew
 mutate arch_capture_stays_arm64 capture.py 's/CACHE STRING "")'"'"' % GUEST\["arch"\]/CACHE STRING "")'"'"' % "arm64"/' arch_of
 mutate arch_tbd_stays_arm64 util.py 's/% (GUEST\["arch"\], install, GUEST\["arch"\]/% ("arm64", install, "arm64"/' arch_of
 mutate arch_not_replaced_in_cfg fwbuild.py 's/x.replace("@ARCH@", GUEST\["arch"\])/x/' arch_of
+mutate objcflags_ignored fwbuild.py 's/words(s, "objcflags")/[]/' objc_of
+mutate objcflags_in_c fwbuild.py 's/if lang.startswith("objective-c"):/if True:/' objc_of
 mutate tbd_missing_a_symbol fwbuild.py 's/write_tbd(ul.tbd, ul.install, nm(scratch, "-gU"))/write_tbd(ul.tbd, ul.install, nm(scratch, "-gU")[1:])/' cycle_of
 P2='s/    run(l.link_args(objs, out, \[u.bin for u in uppers\]), "pass 2 link " + l.name)/    run(l.link_args(objs, out, [u.bin for u in uppers]) + ["-Wl,-exported_symbol,_p_fn"], "pass 2 link " + l.name)/'
 mutate pass2_exports_differ fwbuild.py "$P2" cycle_of

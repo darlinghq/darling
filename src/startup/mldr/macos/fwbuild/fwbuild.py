@@ -113,6 +113,8 @@ class Lib:
         c += [self.sub(f) for f in words(s, "cflags")]
         if lang in ("c++", "objective-c++"):
             c += [self.sub(f) for f in words(s, "cxxflags")]
+        if lang.startswith("objective-c"):
+            c += [self.sub(f) for f in words(s, "objcflags")]
         return c + shlex.split(opts.get("flags", "")) + (extra or [])
 
     def compile(self, files, tag="obj"):

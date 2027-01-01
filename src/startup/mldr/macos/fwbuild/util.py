@@ -6,7 +6,7 @@ import shlex
 import subprocess
 
 KEYS = {"name", "kind", "arch", "version", "target", "set", "off", "allow", "install_name",
-        "current_version", "compat_version", "define", "include", "sysinclude", "cflags", "cxxflags", "ldflags", "deps", "reexport",
+        "current_version", "compat_version", "define", "include", "sysinclude", "cflags", "cxxflags", "objcflags", "ldflags", "deps", "reexport",
         "upward", "exclude", "add", "file", "resource", "plist", "exports"}
 BUNDLE_KEYS = {"source", "dest", "executable", "plist", "ldflags"}
 # GUEST holds the guest's architecture facts in one place, whatever the host is: arm64, or what --arch says (set_guest, before anything is built)
