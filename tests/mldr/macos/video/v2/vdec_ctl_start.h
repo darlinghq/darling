@@ -26,6 +26,23 @@ static void t_start(AVURLAsset *a)
 	sess_end(&n);
 }
 
+/* A START that carries a right is refused before the reply right is taken: the core answers and destroys the right. Had the kind taken
+ * the reply first, the rights would be the channel's, and the core would send nothing. */
+static void t_start_ports(AVURLAsset *a)
+{
+	dh_vdec_desc d = desc_of(a);
+	Sess s = { 0 };
+	open_fmt(&s, &d, 0);
+	mach_port_t p = rx_new();
+	CHECK(!mach_port_insert_right(mach_task_self(), p, p, MACH_MSG_TYPE_MAKE_SEND), @"send right");
+	CHECK(core_control_ports(&s, DH_MSG_VDEC_START, once_of(s.rr), &p, 1) == DH_E_INVAL && !s.ch->took, @"START with a right");
+	CHECK(reply_status(&s, DH_MSG_VDEC_START, NULL) == DH_E_INVAL && !atomic_load(&g_late) && !stat_of("threads="),
+	    @"no reply from the core, a late reply, or an engine");
+	CHECK(!refs(p, 1), @"the right was not destroyed");
+	mach_port_destruct(mach_task_self(), p, 0, 0);
+	sess_end(&s);
+}
+
 /* A thread that cannot be made: one reply, DH_E_PROVIDER, no thread left, the session still closes. */
 static void t_engine_fail(AVURLAsset *a)
 {
