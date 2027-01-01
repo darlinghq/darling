@@ -30,6 +30,8 @@
      getsp      D0 = A7 as the routine sees it (MOVE.L A7,D0)
      getsr      D0 = SR (MOVE SR,D0, privileged from the 68010 on)
      jumpsp     A0 = 8(A7), A7 = 4(A7), JMP (A0): sets A7 to its first argument and jumps to its second
+     halt       (68030 only) PMOVE to TT0 (FC 6, all of memory) and TC (on, 4 KiB pages), then a read of data with no translation table: the
+                fault in the fault's own handling is a double bus fault, which halts the CPU. Its data words follow the code
      terminate  the term routine, void (void) (IM PPCSoftware-63): MOVE.L #FX68_TERM_MARK,8(A5), then MOVE.L A7,12(A5): the stack
                 pointer it was entered with */
 #ifndef FIXTURE_M68K_H
@@ -43,7 +45,7 @@
 
 enum fx68_routine {
 	FX68_MAIN, FX68_INIT, FX68_SUB3, FX68_BIGRET, FX68_LOAD, FX68_GETA5, FX68_NOGLUE, FX68_DIVZERO, FX68_ALINE, FX68_SPIN,
-	FX68_STORE, FX68_GETSP, FX68_GETSR, FX68_JUMPSP, FX68_TERMINATE, FX68_COUNT
+	FX68_STORE, FX68_GETSP, FX68_GETSR, FX68_JUMPSP, FX68_TERMINATE, FX68_HALT, FX68_COUNT
 };
 
 enum {
@@ -79,13 +81,15 @@ static const uint16_t fx68_getsp[] = { FX68_GLUE, 0x200F, 0x4E75 };
 static const uint16_t fx68_getsr[] = { FX68_GLUE, 0x40C0, 0x4E75 };
 static const uint16_t fx68_jumpsp[] = { 0x206F, 0x0008, 0x2E6F, 0x0004, 0x4ED0 };
 static const uint16_t fx68_terminate[] = { FX68_GLUE, 0x2B7C, 0x7E57, 0xC0DE, 0x0008, 0x2B4F, 0x000C, 0x4E75 };
+static const uint16_t fx68_halt[] = { FX68_GLUE, 0x41FA, 0x0012, 0x43FA, 0x0012, 0xF010, 0x0800, 0xF011, 0x4000, 0x2010, 0x4E75,
+	0x00FF, 0x8160, 0x80C0, 0xAA00 };  /* LEA data(PC),A0; LEA data+4(PC),A1; PMOVE (A0),TT0; PMOVE (A1),TC; MOVE.L (A0),D0; RTS */
 
 static const struct { const char *name; const uint16_t *words; unsigned count; } fx68_routines[FX68_COUNT] = {
 #define R(n, a) { n, a, (unsigned)(sizeof a / sizeof a[0]) }
 	R("get_magic", fx68_main), R("init", fx68_init), R("sub3", fx68_sub3), R("bigret", fx68_bigret), R("load", fx68_load),
 	R("geta5", fx68_geta5), R("noglue", fx68_noglue), R("divzero", fx68_divzero), R("aline", fx68_aline),
 	R("spin", fx68_spin), R("store", fx68_store), R("getsp", fx68_getsp), R("getsr", fx68_getsr),
-	R("jumpsp", fx68_jumpsp), R("terminate", fx68_terminate),
+	R("jumpsp", fx68_jumpsp), R("terminate", fx68_terminate), R("halt", fx68_halt),
 #undef R
 };
 
@@ -117,7 +121,7 @@ static void fx68_section(uint8_t *b, unsigned i, uint32_t total, uint32_t offset
 /* The container: architecture m68k, every routine exported by the name of fx68_routines (transition vectors) and the data at A5 + 4 as magic_data, and these
    relocations of the data section (Listing 8-6; sectionC and sectionD are sections 0 and 1, Table 8-4):
      RelocIncrPosition 0x30   0x802F   to the first vector
-     RelocTVector8 15         0x460E   the fifteen vectors, {+ code base, + data base}
+     RelocTVector8 16         0x460F   the sixteen vectors, {+ code base, + data base}
    flags: FX68_APP makes main and init the first two vectors, FX68_LIBRARY leaves both out, FX68_IMPORT adds the library and
    FX68_TERM gives the application a term routine.
    Returns the length, 0 if cap is too small. */
