@@ -48,4 +48,5 @@ mut provider-stdin-inherited "$DR" 's/ || posix_spawn_file_actions_addopen(&fa, 
 mut provider-env-duplicates "$DR" 's/>= 0) k++;/>= 0) { k++; if (!strcmp(*n, "USER")) v[k++] = "USER=dup"; }/;s/sizeof provider_env_names \/ sizeof \*provider_env_names + 1/16/' 'every name once'
 mut run-closed-stdout "$DR" 's/^\tfor (int fd = 0; fd < 3; fd++) if (fcntl.*$//' 'closed'
 # Not reachable by a test: a failing mach_ports_register(NULL, 0). The mutant above (the clearing skipped) is what a failed clearing would look like.
+mut leftover-process-in-bin "desktop-integration/darlinghost/tests/h0_bootstrap.sh" 's|^\tlocal left="" pids="" t$|\tln -s /bin/sleep "$B/leftover"; "$B/leftover" 60 \& disown; local left="" pids="" t|' 'no provider of this run' # proves that the last case sees a program of the run's bin folder (and ends it)
 echo "== $bad not red"; [ $bad -eq 0 ]
