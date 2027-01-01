@@ -45,7 +45,6 @@
 #include <termios.h>
 #include <unistd.h>
 
-extern "C" ssize_t __getdirentries64(int fd, void* buf, size_t nbytes, int64_t* position);
 extern "C" mach_port_t mach_reply_port(void);
 
 extern "C" {
@@ -479,15 +478,7 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
     ret = static_cast<uint32_t>(umask(static_cast<mode_t>(a0)));
     break;
   case kSysFtruncate:
-    if ((fd = host_fd(fdarg(a0), 0)) < 0) {
-      err = EBADF;
-      break;
-    }
-    if (guest_sys_shares_stdio(&g_sys, fdarg(a0))) {
-      err = EBADF;
-      break;
-    }
-    if (ftruncate(fd, static_cast<off_t>(a1)) != 0) err = errno;
+    err = guest_sys_ftruncate(&g_sys, a0, static_cast<off_t>(a1));
     break;
   case kSysIssetugid:
     ret = static_cast<uint64_t>(issetugid());
@@ -624,6 +615,12 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
         err = EFAULT;
         break;
       }
+    }
+    if (cmd == GS_FIONBIO) {
+      int on;
+      memcpy(&on, tmp, sizeof on);
+      err = guest_sys_fionbio(&g_sys, a0, on);
+      break;
     }
     if (ioctl(fd, cmd, tmp) != 0) {
       err = errno;
@@ -787,7 +784,8 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
       }
       tvp = tv;
     }
-    if ((nr == kSysFutimes ? futimes(fd, tvp) : utimes(path, tvp)) != 0) err = errno;
+    if (nr == kSysFutimes) err = guest_sys_futimes(&g_sys, a0, tvp);
+    else if (utimes(path, tvp) != 0) err = errno;
     break;
   }
   case kSysGetrlimit: {
@@ -824,7 +822,7 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
         err = EFAULT;
         break;
       }
-      n = __getdirentries64(fd, guest_ptr(a1, a2), static_cast<size_t>(a2), &pos);
+      n = guest_sys_getdirentries(&g_sys, a0, guest_ptr(a1, a2), static_cast<size_t>(a2), &pos);
     }
     if (n < 0) {
       err = errno;

@@ -6,6 +6,8 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <sys/time.h>
+#include <sys/types.h>
 
 /* winalloc owner of a range gmem_unmap has unmapped and whose hook has not run yet (private to guest_sys_munmap) */
 #define GS_OWNER_DYING 2u
@@ -54,6 +56,12 @@ int guest_sys_pipe(struct guest_sys *gs, uint64_t *r0, uint64_t *r1);
 int guest_sys_kill(const struct guest_sys *gs, int32_t pid, int32_t sig, uint64_t posix, const char *pc_name, uint64_t pc);
 int guest_sys_fcntl_check(struct guest_sys *gs, uint64_t fd_arg, int cmd, uint64_t arg, const char *pc_name, uint64_t pc, int *out_fd, uint64_t *out_ret);
 int guest_sys_ioctl_check(const struct guest_sys *gs, uint64_t fd_arg, uint32_t cmd, const char *pc_name, uint64_t pc, int *out_fd);
+/* These act on a number they check, and hold it meanwhile: a close or dup2 of it waits. EBADF for a number the guest does
+ * not own and for an alias of stdio. getdirentries returns -1 with errno, as the host call. */
+int guest_sys_ftruncate(const struct guest_sys *gs, uint64_t fd_arg, off_t len);
+int guest_sys_futimes(const struct guest_sys *gs, uint64_t fd_arg, const struct timeval *tv);
+ssize_t guest_sys_getdirentries(const struct guest_sys *gs, uint64_t fd_arg, void *buf, size_t len, int64_t *pos);
+int guest_sys_fionbio(const struct guest_sys *gs, uint64_t fd_arg, int on);
 /* The window area the allocator hands out from: [lo, hi) of guest addresses, multiples of GMEM_PAGE. Forgets every range. */
 int guest_sys_win_init(struct guest_sys *gs, uint64_t lo, uint64_t hi);
 /* Marks a range that was mapped without the allocator (the main image) as taken, so no map is placed on it. The part

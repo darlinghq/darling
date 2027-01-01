@@ -32,7 +32,9 @@ plain "$MLDR/guest_sys.c" "$D/h"
 for c in "${HANG[@]}"; do passes "$D/h" hang $c; done
 passes "$D/h" table
 passes "$D/h" mmap
-grep "^mmap against" "$D/out"
+grep " against " "$D/out"
+passes "$D/h" held
+grep " against " "$D/out"
 [ "${MUT:-1}" = 1 ] || exit 0
 
 # name|function: every fd_lock and fd_unlock in it is removed, and the storm of that name must report the race
@@ -86,10 +88,10 @@ hang_mutant "no dup2 when no copy can be made" "table" 1 "dup2 with a full table
 hang_mutant "mark kept after a failed dup2" "table" 3 "hang: a call that must not wait did" $'\t\tfd_done(to);\n' $'\t\tif (!err) fd_done(to);\n'
 hang_mutant "source mark kept" "table" 3 "hang: a call that must not wait did" $'\t\tif (mark_from) fd_done(from);\n' ''
 hang_mutant "source never marked" "table" 1 "the source of a dup2 with a full table is not marked" 'mark_from = copy < 0 && from >= 3;' 'mark_from = false;'
-# name|function|status|text, and old|new pairs: one edit of that function of guest_sys.c. by_number takes the place of
+# name|row|function|status|text, and old|new pairs: one edit of that function of guest_sys.c. by_number takes the place of
 # fd_hold and fd_release there: one look at the table, then the number unheld.
 fn_mutant() {
-	python3 -I - "$MLDR/guest_sys.c" "$D/m.c" "$2" "${@:5}" <<'PY'
+	python3 -I - "$MLDR/guest_sys.c" "$D/m.c" "$3" "${@:6}" <<'PY'
 import sys
 s = open(sys.argv[1]).read()
 assert s.count("\n" + sys.argv[3]) == 1, "function not unique: " + sys.argv[3]
@@ -109,21 +111,27 @@ static int by_number(const struct guest_sys *gs, uint64_t fd, bool *alias)
 	return r;
 }
 """
-k = s.index("static int own_fd(")
-head = s[:k] + peek
-out = head + s[k:i] + body + s[j:]
+out = s[:i] + body + s[j:]
+k = out.index("static int own_fd(")
+out = out[:k] + peek + out[k:]
 for f in ("static int fd_hold(", "static void fd_release(", "static int by_number("):
     out = out.replace(f, "__attribute__((unused)) " + f)
 open(sys.argv[2], "w").write(out)
 PY
 	plain "$D/m.c" "$D/m" || { echo "FAIL: mutant '$1' does not compile"; exit 1; }
 	for _ in 1 2 3 4 5; do
-		rc=0; "$D/m" mmap < /dev/null > "$D/out" 2>&1 || rc=$?
-		{ [ "$rc" = "$3" ] && grep -qF "FAIL: $4" "$D/out"; } || { echo "FAIL: mutant '$1' (rc=$rc)"; head -20 "$D/out"; exit 1; }
+		rc=0; "$D/m" $2 < /dev/null > "$D/out" 2>&1 || rc=$?
+		{ [ "$rc" = "$4" ] && grep -qF "FAIL: $5" "$D/out"; } || { echo "FAIL: mutant '$1' (rc=$rc)"; head -20 "$D/out"; exit 1; }
 	done
-	echo "  caught 5/5 (rc=$3): $1 ($(grep '^mmap against' "$D/out" | cut -d' ' -f3-))"
+	echo "  caught 5/5 (rc=$4): $1 $(grep -c ' against ' "$D/out" | sed 's/.*/;/') $(grep ' against ' "$D/out" | tail -1)"
 }
 MMAP="int guest_sys_mmap("
-fn_mutant "mmap by number" "$MMAP" 1 "the stdin file was mapped shared" 'fd_hold(' 'by_number(' '	fd_release(hfd);' ''
-fn_mutant "mmap keeps its mark" "$MMAP" 1 "an mmap left a descriptor or a mark behind" '	fd_release(hfd);' ''
+fn_mutant "mmap by number" mmap "$MMAP" 1 "the stdin file was mapped shared" 'fd_hold(' 'by_number(' '	fd_release(hfd);' ''
+fn_mutant "mmap keeps its mark" mmap "$MMAP" 1 "an mmap left a descriptor or a mark behind" '	fd_release(hfd);' ''
+for c in "ftruncate|int guest_sys_ftruncate(" "futimes|int guest_sys_futimes(" "fionbio|int guest_sys_fionbio(" \
+	"getdirentries|ssize_t guest_sys_getdirentries("; do
+	fn_mutant "${c%%|*} by number" held "${c#*|}" 1 "${c%%|*} reached the stdin file" 'fd_hold(' 'by_number(' '	fd_release(fd);' ''
+	fn_mutant "${c%%|*} keeps its mark" held "${c#*|}" 1 "a held call left its mark" '	fd_release(fd);' ''
+done
+fn_mutant "a second holder does not wait" held "static int fd_hold(" 1 "a second holder did not wait" '	fd_wait_free(fd);' ''
 echo "guest_sys_mt: ok ($HOST_ARCH)"

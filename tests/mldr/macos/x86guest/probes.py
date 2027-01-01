@@ -139,7 +139,7 @@ M = _nums() + [
  ("harness: dup of a stdio fd not tracked", "gsys", "\tif (!err) gs->stdio_dup[fd] = alias;\n", "\t(void)alias;\n"),
  ("harness: dup2 of a stdio fd not tracked", "gsys", "\tgs->stdio_dup[to] = alias;\n\t*ret = to;", "\t(void)alias;\n\t*ret = to;"),
  ("harness: F_DUPFD of a stdio fd not tracked", "gsys", "\t\tif (!err) gs->stdio_dup[r] = alias;\n", "\t\t(void)alias;\n"),
- ("harness: FIONBIO allowed on stdio", "gsys", " || (cmd == GS_FIONBIO && guest_sys_shares_stdio(gs, a))", ""),
+ ("harness: FIONBIO allowed on stdio", "gsys", "return cmd == GS_FIONBIO && alias;", "return cmd == 0 && alias;"),
  ("harness: F_SETFL allowed on stdio dups", "gsys", " || (cmd == F_SETFL && shares_stdio(gs, a))", ""),
  ("harness: only fd 0 to 2 count as stdio", "gsys", "return fd < 3 || (fd < sizeof gs->stdio_dup && gs->stdio_dup[fd]);", "return (void)gs, fd < 3;"),
  ("harness: open of /dev/fd entries allowed", "gsys", "if (guest_sys_opens_dev_fd(path, AT_FDCWD, 0)) return EACCES;", "if (0) return EACCES;"),

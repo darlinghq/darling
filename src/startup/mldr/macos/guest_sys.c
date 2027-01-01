@@ -12,8 +12,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <unistd.h>
+
+extern ssize_t __getdirentries64(int fd, void *buf, size_t nbytes, off_t *basep); /* libSystem, any host arch */
 
 /* The fd table: one lock for every read and write of fds and stdio_dup, held over no host call that can block. open can
  * (a FIFO), and so can close and a dup2 onto an open descriptor: macOS makes them wait for a read in progress on a
@@ -345,11 +348,17 @@ int guest_sys_fcntl_check(struct guest_sys *gs, uint64_t fd_arg, int cmd, uint64
 	return r;
 }
 
+/* FIONBIO changes the open file, which stdio shares with whoever started the guest */
+static bool stdio_refused(uint32_t cmd, bool alias)
+{
+	return cmd == GS_FIONBIO && alias;
+}
+
 int guest_sys_ioctl_check(const struct guest_sys *gs, uint64_t fd_arg, uint32_t cmd, const char *pc_name, uint64_t pc, int *out_fd)
 {
 	uint64_t a = (uint32_t)fd_arg;
 	int fd = guest_sys_host_fd(gs, a, cmd == GS_FIOCLEX || cmd == GS_FIONCLEX ? 0 : 7);
-	if (fd < 0 || (cmd == GS_FIONBIO && guest_sys_shares_stdio(gs, a))) return EBADF;
+	if (fd < 0 || stdio_refused(cmd, guest_sys_shares_stdio(gs, a))) return EBADF;
 	if (cmd != GS_FIONREAD && cmd != GS_FIONBIO && cmd != GS_FIOCLEX && cmd != GS_FIONCLEX &&
 	    cmd != GS_TIOCGWINSZ && cmd != GS_TIOCGETA_32 && cmd != GS_TIOCGETA_64) {
 		gs->die_fn("unsupported guest ioctl 0x%x at %s 0x%llx", cmd, pc_name, (unsigned long long)pc);
@@ -357,6 +366,53 @@ int guest_sys_ioctl_check(const struct guest_sys *gs, uint64_t fd_arg, uint32_t 
 	}
 	*out_fd = fd;
 	return 0;
+}
+
+int guest_sys_fionbio(const struct guest_sys *gs, uint64_t fd_arg, int on)
+{
+	bool alias = false;
+	const int fd = fd_hold(gs, (uint32_t)fd_arg, &alias);
+	if (fd < 0) return EBADF;
+	const int err = stdio_refused(GS_FIONBIO, alias) ? EBADF : ioctl(fd, GS_FIONBIO, &on) != 0 ? errno : 0;
+	fd_release(fd);
+	return err;
+}
+
+int guest_sys_ftruncate(const struct guest_sys *gs, uint64_t fd_arg, off_t len)
+{
+	bool alias = false;
+	const int fd = fd_hold(gs, (uint32_t)fd_arg, &alias);
+	if (fd < 0) return EBADF;
+	const int err = alias ? EBADF : ftruncate(fd, len) != 0 ? errno : 0;
+	fd_release(fd);
+	return err;
+}
+
+int guest_sys_futimes(const struct guest_sys *gs, uint64_t fd_arg, const struct timeval *tv)
+{
+	bool alias = false;
+	const int fd = fd_hold(gs, (uint32_t)fd_arg, &alias);
+	if (fd < 0) return EBADF;
+	const int err = alias ? EBADF : futimes(fd, tv) != 0 ? errno : 0;
+	fd_release(fd);
+	return err;
+}
+
+ssize_t guest_sys_getdirentries(const struct guest_sys *gs, uint64_t fd_arg, void *buf, size_t len, int64_t *pos)
+{
+	bool alias = false;
+	const int fd = fd_hold(gs, (uint32_t)fd_arg, &alias);
+	off_t base = 0;
+	ssize_t n = -1;
+	int err = EBADF;
+	if (fd >= 0 && !alias) {
+		n = __getdirentries64(fd, buf, len, &base);
+		err = errno;
+		if (n >= 0) *pos = base;
+	}
+	fd_release(fd);
+	if (n < 0) errno = err;
+	return n;
 }
 
 void guest_sys_invalidate(const struct guest_sys *gs, uint64_t addr, uint64_t len)

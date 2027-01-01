@@ -13,12 +13,8 @@
  * The build without ThreadSanitizer names guest_sys.c or a mutant of it in GUEST_SYS_SRC and includes it, so that the
  * table row can look at the busy marks.
  * guest_sys_mt_test mmap: no mmap leaves a descriptor behind, and one thread maps a number shared while another puts the
- * stdin file and an ordinary one on it in turn. */
-#ifdef GUEST_SYS_SRC
-#include GUEST_SYS_SRC
-#else
-#include "guest_sys.h"
-#endif
+ * stdin file and an ordinary one on it in turn.
+ * guest_sys_mt_test held, likewise for ftruncate, futimes, FIONBIO and getdirentries, and two of them on one number. */
 #include "gmem.h"
 
 #include <errno.h>
@@ -32,8 +28,10 @@
 #include <stdatomic.h>
 #include <string.h>
 #include <time.h>
+#include <sys/ioctl.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <unistd.h>
 
 #define THREADS 8
@@ -56,22 +54,54 @@ static void swap_gap(void)
 	const uint64_t end = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) + 200000;
 	while (atomic_load(&g_swaps) == seen && clock_gettime_nsec_np(CLOCK_UPTIME_RAW) < end) sched_yield();
 }
-long gmem_map(uint64_t addr, uint64_t len, unsigned prot, unsigned flags, long fd, long off)
+/* the file the host call is about to act on, after the swapping thread had its moment */
+static void seen(int fd)
 {
 	struct stat st;
+	if (!atomic_load(&g_swapping)) return;
+	swap_gap();
+	if (!fstat(fd, &st) && st.st_ino == g_stdin_ino) g_hits++;
+}
+long gmem_map(uint64_t addr, uint64_t len, unsigned prot, unsigned flags, long fd, long off)
+{
 	(void)len, (void)prot, (void)off;
 	if (!g_mapping) abort();
 	if (g_map_error) return g_map_error;
-	if (flags & GMEM_MAP_SHARED && atomic_load(&g_swapping)) {
-		swap_gap();
-		if (!fstat((int)fd, &st) && st.st_ino == g_stdin_ino) g_hits++;
-	}
+	if (flags & GMEM_MAP_SHARED) seen((int)fd);
 	return (long)addr;
 }
 long gmem_unmap(uint64_t addr, uint64_t len) { (void)addr, (void)len; if (!g_mapping) abort(); return 0; }
 long gmem_check(uint64_t addr, uint64_t len, unsigned access) { (void)addr, (void)len, (void)access; abort(); }
 long gmem_pin(uint64_t addr, uint64_t len, unsigned access) { (void)addr, (void)len, (void)access; abort(); }
 void gmem_unpin(uint64_t addr, uint64_t len) { (void)addr, (void)len; abort(); }
+
+#ifdef GUEST_SYS_SRC
+/* For the row with two holders: a host call stays inside until it is let go, in the order it came. */
+static _Atomic int g_parking, g_inside, g_go;
+static void park(void)
+{
+	if (!atomic_load(&g_parking)) return;
+	const int me = atomic_fetch_add(&g_inside, 1) + 1;
+	while (atomic_load(&g_go) < me) usleep(10000); /* asleep whenever settle looks */
+}
+
+extern ssize_t __getdirentries64(int fd, void *buf, size_t nbytes, off_t *basep);
+static int t_ftruncate(int fd, off_t len) { park(); seen(fd); return ftruncate(fd, len); }
+static int t_futimes(int fd, const struct timeval *tv) { seen(fd); return futimes(fd, tv); }
+static int t_ioctl(int fd, unsigned long cmd, void *arg) { seen(fd); return ioctl(fd, cmd, arg); }
+static ssize_t t_getdirentries(int fd, void *buf, size_t n, off_t *pos) { seen(fd); return __getdirentries64(fd, buf, n, pos); }
+#define ftruncate t_ftruncate
+#define futimes t_futimes
+#define ioctl(fd, cmd, arg) t_ioctl(fd, cmd, arg)
+#define __getdirentries64 t_getdirentries
+#include GUEST_SYS_SRC
+#undef ftruncate
+#undef futimes
+#undef ioctl
+#undef __getdirentries64
+#else
+#include "guest_sys.h"
+#endif
 
 static void die(const char *fmt, ...) { printf("FAIL: die: %s\n", fmt); exit(1); }
 static struct guest_sys gs = { .die_fn = die };
@@ -381,23 +411,31 @@ static int temp_file(char *path, size_t cap, int flags)
 	return fd;
 }
 
-static int maps(void)
+static char g_in_path[1024], g_path[1024];
+
+/* fd 0 on a file of its own, a dup of it, and an ordinary file */
+static void setup(void)
 {
-	char in_path[1024], path[1024];
-	uint64_t wo, nul, out, c;
 	struct stat st;
 	signal(SIGALRM, on_alarm);
 	alarm(60);
-	g_mapping = 1;
-	gs.use_gmem = true, gs.allow_shared_fixed = true, gs.win_size = 1ull << 32;
-	CHECK(!guest_sys_win_init(&gs, AT, AT + 64 * GMEM_HOST_PAGE), "window");
-	const int in = temp_file(in_path, sizeof in_path, O_RDWR);
+	const int in = temp_file(g_in_path, sizeof g_in_path, O_RDWR);
 	CHECK(!fstat(in, &st) && dup2(in, 0) == 0, "stdin");
 	g_stdin_ino = st.st_ino;
 	close(in);
 	CHECK(!guest_sys_dup(&gs, 0, &g_alias), "dup stdin");
-	close(temp_file(path, sizeof path, O_RDWR));
-	CHECK(!guest_sys_open(&gs, path, O_RDWR, 0, &g_plain) && !guest_sys_open(&gs, path, O_WRONLY, 0, &wo), "open");
+	close(temp_file(g_path, sizeof g_path, O_RDWR));
+	CHECK(!guest_sys_open(&gs, g_path, O_RDWR, 0, &g_plain), "open");
+}
+
+static int maps(void)
+{
+	uint64_t wo, nul, out, c;
+	setup();
+	g_mapping = 1;
+	gs.use_gmem = true, gs.allow_shared_fixed = true, gs.win_size = 1ull << 32;
+	CHECK(!guest_sys_win_init(&gs, AT, AT + 64 * GMEM_HOST_PAGE), "window");
+	CHECK(!guest_sys_open(&gs, g_path, O_WRONLY, 0, &wo), "open");
 	CHECK(!guest_sys_open(&gs, "/dev/null", O_RDWR, 0, &nul) && !guest_sys_dup(&gs, g_plain, &g_swapped), "open");
 
 	/* every way out of an mmap of a descriptor */
@@ -442,8 +480,8 @@ static int maps(void)
 	}
 	atomic_store(&g_swapping, 0);
 	pthread_join(t, 0);
-	unlink(in_path);
-	unlink(path);
+	unlink(g_in_path);
+	unlink(g_path);
 	printf("mmap against dup2: tries=%d hits=%lu mapped=%lu refused=%lu other=%lu\n", TRIES, g_hits, mapped, refused, other);
 	CHECK(!g_hits, "the stdin file was mapped shared");
 	CHECK(!other, "an mmap during a dup2 failed");
@@ -451,6 +489,119 @@ static int maps(void)
 	printf("ok guest_sys_mt mmap\n");
 	return 0;
 }
+
+#ifdef GUEST_SYS_SRC
+static int call_ftruncate(uint64_t fd) { return guest_sys_ftruncate(&gs, fd, GMEM_HOST_PAGE); }
+static int call_futimes(uint64_t fd) { return guest_sys_futimes(&gs, fd, NULL); }
+static int call_fionbio(uint64_t fd) { return guest_sys_fionbio(&gs, fd, 0); }
+static int call_getdirentries(uint64_t fd)
+{
+	char buf[4096];
+	int64_t pos;
+	return guest_sys_getdirentries(&gs, fd, buf, sizeof buf, &pos) < 0 ? errno : 0;
+}
+
+static void race(const char *name, int (*call)(uint64_t), uint64_t plain)
+{
+	unsigned long done = 0, refused = 0, other = 0;
+	pthread_t t;
+	CHECK(!guest_sys_dup(&gs, plain, &g_swapped), "dup");
+	g_plain = plain;
+	g_hits = 0;
+	atomic_store(&g_swapping, 1);
+	CHECK(!pthread_create(&t, 0, swapper, 0), "thread");
+	for (int i = 0; i < TRIES; i++) {
+		alarm(60);
+		const int err = call(g_swapped);
+		if (!err) done++;
+		else if (err == EBADF) refused++;
+		else other++;
+		usleep(20); /* the swapper gets its turn */
+	}
+	atomic_store(&g_swapping, 0);
+	pthread_join(t, 0);
+	CHECK(!guest_sys_close(&gs, g_swapped), "close");
+	printf("%s against dup2: tries=%d hits=%lu done=%lu refused=%lu other=%lu\n", name, TRIES, g_hits, done, refused, other);
+	if (g_hits) printf("FAIL: %s reached the stdin file\n", name), exit(1);
+	CHECK(done && refused && !other, "the swap did not show both files, or a call failed otherwise");
+}
+
+static uint64_t g_twice;
+static int g_twice_err[3];
+static _Atomic int g_closed;
+static void *holder(void *arg)
+{
+	g_twice_err[(uintptr_t)arg] = guest_sys_ftruncate(&gs, g_twice, GMEM_HOST_PAGE);
+	return 0;
+}
+static void *closer(void *arg)
+{
+	(void)arg;
+	g_twice_err[2] = guest_sys_close(&gs, g_twice);
+	g_closed = 1;
+	return 0;
+}
+
+/* A second call on a held number waits for the first; a close then waits for the second, whose mark the first did not take. */
+static void two_holders(void)
+{
+	pthread_t a, b, c;
+	CHECK(!guest_sys_dup(&gs, g_plain, &g_twice), "dup");
+	atomic_store(&g_parking, 1);
+	CHECK(!pthread_create(&a, 0, holder, 0), "thread");
+	while (atomic_load(&g_inside) < 1) usleep(100);
+	CHECK(!pthread_create(&b, 0, holder, (void *)1), "thread");
+	settle(b, 0);
+	const int early = atomic_load(&g_inside) > 1;
+	atomic_store(&g_go, 1);
+	while (atomic_load(&g_inside) < 2) usleep(100);
+	CHECK(!pthread_create(&c, 0, closer, 0), "thread");
+	settle(c, &g_closed);
+	const int closed = g_closed;
+	atomic_store(&g_go, 100);
+	pthread_join(a, 0);
+	pthread_join(b, 0);
+	pthread_join(c, 0);
+	atomic_store(&g_parking, 0);
+	CHECK(!early, "a second holder did not wait");
+	CHECK(!closed, "a close did not wait for the second holder");
+	CHECK(!g_twice_err[0] && !g_twice_err[1] && !g_twice_err[2] && !marks(), "two holders and a close");
+}
+
+static int held(void)
+{
+	uint64_t dir, c;
+	setup();
+	CHECK(!guest_sys_open(&gs, ".", O_RDONLY, 0, &dir), "open");
+	const struct { const char *name; int (*call)(uint64_t); uint64_t plain; } calls[] = {
+		{"ftruncate", call_ftruncate, g_plain}, {"futimes", call_futimes, g_plain}, {"fionbio", call_fionbio, g_plain},
+		{"getdirentries", call_getdirentries, dir},
+	};
+	/* every way out */
+	const unsigned before = open_fds();
+	for (unsigned i = 0; i < sizeof calls / sizeof *calls; i++) {
+		CHECK(!calls[i].call(calls[i].plain), "a held call failed");
+		CHECK(!marks(), "a held call left its mark");
+		CHECK(calls[i].call(g_alias) == EBADF && calls[i].call(0) == EBADF && calls[i].call(63) == EBADF, "a held call on stdio or a free number");
+		CHECK(!marks() && open_fds() == before, "a held call left its mark");
+	}
+	CHECK(guest_sys_ftruncate(&gs, g_plain, -1) == EINVAL && call_getdirentries(g_plain) && !marks(), "a failed host call left its mark");
+	struct rlimit normal;
+	CHECK(!getrlimit(RLIMIT_NOFILE, &normal), "getrlimit");
+	limit(64);
+	while (!guest_sys_open(&gs, "/dev/null", O_RDONLY, 0, &c)) {}
+	for (unsigned i = 0; i < sizeof calls / sizeof *calls; i++) CHECK(!calls[i].call(calls[i].plain), "a held call with no descriptor free");
+	for (uint64_t fd = dir + 1; fd < 64; fd++) (void)guest_sys_close(&gs, fd);
+	limit(normal.rlim_cur);
+	for (unsigned i = 0; i < sizeof calls / sizeof *calls; i++) race(calls[i].name, calls[i].call, calls[i].plain);
+	g_plain = calls[0].plain;
+	two_holders();
+	unlink(g_in_path);
+	unlink(g_path);
+	printf("ok guest_sys_mt held\n");
+	return 0;
+}
+#endif
 
 static void *worker(void *arg)
 {
@@ -480,6 +631,9 @@ int main(int argc, char **argv)
 	if (argc == 4 && !strcmp(argv[1], "hang")) return hang(argv[2], argv[3]);
 	if (argc == 2 && !strcmp(argv[1], "table")) return table();
 	if (argc == 2 && !strcmp(argv[1], "mmap")) return maps();
+#ifdef GUEST_SYS_SRC
+	if (argc == 2 && !strcmp(argv[1], "held")) return held();
+#endif
 	if (argc > 1) {
 		g_storm = argv[1];
 		return storm();

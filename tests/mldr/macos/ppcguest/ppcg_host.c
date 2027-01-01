@@ -207,12 +207,6 @@ static enum emu_ppc_next succeed(struct emu_ppc_cpu *cpu, uint32_t v)
 	return EMU_PPC_CONTINUE;
 }
 
-extern ssize_t __getdirentries64(int fd, void *buf, size_t nbytes, off_t *basep); /* libSystem, any host arch */
-static ssize_t host_getdirentries64(int fd, void *buf, size_t nbytes, off_t *basep)
-{
-	return __getdirentries64(fd, buf, nbytes, basep);
-}
-
 static enum emu_ppc_next on_syscall(struct emu_ppc_cpu *cpu, uint32_t inst)
 {
 	(void)inst;
@@ -354,9 +348,8 @@ static enum emu_ppc_next on_syscall(struct emu_ppc_cpu *cpu, uint32_t inst)
 		return r != 0 ? fail(cpu, errno) : succeed(cpu, 0);
 	}
 	case SYS_ftruncate: { /* fd, off_t in r4:r5 */
-		if ((fd = host_fd(a0, 0)) < 0 || shares_stdio(a0)) return fail(cpu, EBADF);
-		off_t len = (off_t)(((uint64_t)a1 << 32) | a2);
-		return ftruncate(fd, len) != 0 ? fail(cpu, errno) : succeed(cpu, 0);
+		const int err = guest_sys_ftruncate(&g_gs, a0, (off_t)(((uint64_t)a1 << 32) | a2));
+		return err ? fail(cpu, err) : succeed(cpu, 0);
 	}
 	case SYS_issetugid:
 		return succeed(cpu, (uint32_t)issetugid());
@@ -367,8 +360,8 @@ static enum emu_ppc_next on_syscall(struct emu_ppc_cpu *cpu, uint32_t inst)
 		if (!a1 || (uint64_t)a2 > WINDOW_SIZE - (uint64_t)a1 || !guest_ok(a1, a2, GMEM_PROT_WRITE)) return fail(cpu, EFAULT);
 		uint8_t tmp[4 * 4096]; /* getdirentries64 buffer, not a page size */
 		size_t req = a2 > sizeof tmp ? sizeof tmp : a2;
-		off_t pos = 0;
-		n = host_getdirentries64(fd, tmp, req, &pos);
+		int64_t pos = 0;
+		n = guest_sys_getdirentries(&g_gs, a0, tmp, req, &pos);
 		if (n < 0) return fail(cpu, errno);
 		size_t off = 0;
 		while (off < (size_t)n) {
@@ -421,7 +414,8 @@ static enum emu_ppc_next on_syscall(struct emu_ppc_cpu *cpu, uint32_t inst)
 		if (a1 == GS_FIONBIO) {
 			if (!guest_ok(a2, 4, GMEM_PROT_READ)) return fail(cpu, EFAULT);
 			int v = (int)be32(guest_ptr(a2, 4));
-			return ioctl(fd, a1, &v) != 0 ? fail(cpu, errno) : succeed(cpu, 0);
+			err = guest_sys_fionbio(&g_gs, a0, v);
+			return err ? fail(cpu, err) : succeed(cpu, 0);
 		}
 		if (ioctl(fd, a1, tmp) != 0) return fail(cpu, errno);
 		if (a1 == GS_FIOCLEX || a1 == GS_FIONCLEX) return succeed(cpu, 0);
