@@ -136,6 +136,13 @@ target_compile_definitions(cfm_front PRIVATE _DEFAULT_SOURCE)
 target_compile_options(cfm_front PUBLIC -pthread)
 target_link_options(cfm_front PUBLIC -pthread)
 target_link_libraries(cfm_front PUBLIC pef_host ${CMAKE_DL_LIBS} m)
+if(APPLE)
+	# cfm_toolbox.c and cfm_lm.c refer to the scrap routines of the classic layer as weak symbols (a host test of the bridge has no Classic). Mach-O's
+	# static link refuses an undefined symbol, weak or not, unless -U allows it; the symbol is then 0 at run time, as on ELF.
+	set(CFM_SCRAP_MAY_BE_UNDEFINED -Wl,-U,_classic_scrap_ZeroScrap -Wl,-U,_classic_scrap_note_put -Wl,-U,_classic_scrap_InfoScrap
+		-Wl,-U,_classic_scrap_refresh)
+	target_link_options(cfm_front PUBLIC ${CFM_SCRAP_MAY_BE_UNDEFINED})
+endif()
 
 # The classic Toolbox state (working directories, zones, trap tables, VBL queue ...) call by call on a fake of Carbon
 add_executable(test_classic_tb ${CFM_DIR}/check_classic_tb.c ${CFM_LAUNCHER_DIR}/../Classic/classic_toolbox.c)
@@ -233,6 +240,9 @@ add_test(NAME cfm_classic_absent COMMAND test_cfm_classic_absent)
 
 # The InterfaceLib low-memory accessors that Carbon does not have
 add_executable(test_cfm_lm ${CFM_DIR}/check_lm.c ${CFM_LAUNCHER_DIR}/cfm_lm.c)
+if(APPLE)
+	target_link_options(test_cfm_lm PRIVATE ${CFM_SCRAP_MAY_BE_UNDEFINED})  # it links cfm_lm.c on its own, without cfm_front
+endif()
 target_compile_options(test_cfm_lm PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
 target_include_directories(test_cfm_lm PRIVATE ${CFM_LAUNCHER_DIR} ${CFM_LAUNCHER_DIR}/../Classic)
 add_test(NAME cfm_lm COMMAND test_cfm_lm)
