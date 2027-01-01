@@ -32,12 +32,11 @@ struct vsess {
 	atomic_int vt_up;
 };
 
-/* Sessions, not bytes: each one holds engine threads and a VideoToolbox session. Under the core's cap of 32 channels per connection.
- * A place is taken in open() and given back when the teardown has ended, just before dh_chan_closed: a guest that destroys and
- * creates in a loop, or disconnects and reconnects (a new conn_id), cannot pass the caps while old sessions are still closing.
+/* Sessions, not bytes: each one holds engine threads and a VideoToolbox session. The numbers are VDEC_MAX_PER_CONN and VDEC_MAX_TOTAL
+ * (vdec_ctl.h). A place is taken in open() and given back when the teardown has ended, just before dh_chan_closed: a guest that
+ * destroys and creates in a loop, or disconnects and reconnects (a new conn_id), cannot pass the caps while old sessions are still
+ * closing. place_take and place_give are the only code that knows the limits, so a per-process limit is one more test in place_take.
  * A leaf mutex guards the places; a connection's entry is gone with its last session. */
-#define VDEC_MAX_PER_CONN 8u
-#define VDEC_MAX_TOTAL 32u
 static pthread_mutex_t g_places_lock = PTHREAD_MUTEX_INITIALIZER;
 static struct { uint32_t conn, n; } g_conns[VDEC_MAX_TOTAL];
 static uint32_t g_places;

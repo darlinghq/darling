@@ -6,6 +6,11 @@
 #include "dh_channel.h"
 #include "vdec_engine.h"
 
+/* Sessions a guest may hold: a CREATE beyond either number is DH_E_LIMIT with nothing made. The provider allows 8 connections to a process,
+ * so one process can still take every place over several connections until the provider can tell a process's connections apart. */
+#define VDEC_MAX_PER_CONN 4u
+#define VDEC_MAX_TOTAL 16u
+
 extern const dh_channel_ops vdec_channel_ops;
 #ifdef DH_TEST_HOOKS
 /* Makes the n-th allocation step of the next open() fail (1-based, 0 for none) and restarts the step count. */
