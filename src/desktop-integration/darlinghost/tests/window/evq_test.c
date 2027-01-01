@@ -133,6 +133,76 @@ static void test_geometry(void) {
 	free(q);
 }
 
+static dh_event S(int32_t x, int32_t y, int dx, int dy, uint32_t mods) { dh_event e = E(DH_EV_SCROLL, x, y, DH_SCROLL_CODE(dx, dy)); e.mods = mods; return e; }
+static dh_event R(uint32_t type, uint32_t code) { dh_event e = E(type, 0, 0, code); e.flags = DH_EVF_REPEAT; return e; }
+static void test_p2_scroll(void) {
+	dhq *q = mk(); sink s = { .room = 100 };
+	push(q, S(1, 1, 0, -1, 0)); block(q); push(q, S(10, 20, 0, -2, 0)); push(q, S(30, 40, 1, 3, 0));
+	CHECK("scroll: a waiting scroll with the same mods takes the new amounts, position and flags", q->count == 1 && DH_SCROLL_DX(dhq_last(q)->code) == 1 && DH_SCROLL_DY(dhq_last(q)->code) == 0 && dhq_last(q)->x == 30 && dhq_last(q)->y == 40);
+	free(q); q = mk(); push(q, S(1, 1, 0, 1, 0)); block(q); push(q, S(1, 1, 0, 1, 2));
+	CHECK("scroll: other mods do not join", q->count == 2);
+	free(q); q = mk(); push(q, S(1, 1, 0, 1, 0)); push(q, S(1, 1, 0, 1, 0));
+	CHECK("scroll: nothing joins while the ring took everything", q->count == 2);
+	free(q); q = mk(); push(q, S(1, 1, 0, 1, 0)); block(q); push(q, E(DH_EV_KEY_DOWN, 0, 0, 1)); push(q, S(1, 1, 0, 1, 0));
+	CHECK("scroll: never across another entry", q->count == 3);
+	free(q); q = mk(); push(q, S(1, 1, 3, 3, 0)); block(q); push(q, S(1, 1, -3, -3, 0));
+	CHECK("scroll: amounts that cancel out remove the waiting scroll", q->count == 0);
+	free(q); q = mk(); push(q, S(1, 1, 30000, -30000, 0)); block(q); push(q, S(1, 1, 30000, -30000, 0)); push(q, S(1, 1, 5, -5, 0));
+	CHECK("scroll: each axis is limited to the int16 range", q->count == 1 && DH_SCROLL_DX(dhq_last(q)->code) == 32767 && DH_SCROLL_DY(dhq_last(q)->code) == -32768);
+	free(q); q = mk(); push(q, S(1, 1, 0, 1, 0)); block(q); push(q, S(9999, -9, 0, 1, 0));
+	CHECK("scroll: the joined position is clamped", dhq_last(q)->x == 799 && dhq_last(q)->y == 0);
+	free(q); q = mk(); push(q, S(1, 1, 0, 1, 0)); block(q); push(q, S(1, 1, 0, 1, 0)); dhq_flush(q, take, &s);
+	CHECK("scroll: the flushed entry holds the sum", s.n == 1 && DH_SCROLL_DY(s.got[0].code) == 2);
+	free(q); q = mk(); int ok = 1; push(q, S(1, 1, 0, 1, 0)); block(q);
+	for (int i = 0; i < 120 * 60; i++) ok &= dhq_push(q, &(dh_event){ .type = DH_EV_SCROLL, .x = i % 800, .y = 5, .code = DH_SCROLL_CODE(i & 1, -1) }) == DHQ_OK;
+	CHECK("scroll: one minute at 120 Hz with a stopped reader stays under the limit", ok && q->count < 10 && q->count < DHQ_MAX);
+	CHECK("scroll: and nothing of it is lost", DH_SCROLL_DY(dhq_last(q)->code) == -7199 && DH_SCROLL_DX(dhq_last(q)->code) == 3600);
+	free(q);
+}
+static void test_p2_repeat(void) {
+	dhq *q = mk(); sink s = { .room = 100 }; int ok = 1;
+	push(q, E(DH_EV_KEY_DOWN, 0, 0, 7)); block(q);
+	for (int i = 0; i < 100 * 60; i++) { dh_event k = R(DH_EV_KEY_DOWN, 7), t = R(DH_EV_TEXT, 'a'); ok &= dhq_push(q, &k) == DHQ_OK && dhq_push(q, &t) == DHQ_OK; }
+	CHECK("repeat: one minute of a held key at 100 Hz with a stopped reader stays under the limit", ok && q->count == 1);
+	dh_event up = E(DH_EV_KEY_UP, 0, 0, 7); dhq_push(q, &up);
+	CHECK("repeat: the key-up is kept", q->count == 2 && dhq_last(q)->type == DH_EV_KEY_UP);
+	free(q); q = mk(); dh_event k = R(DH_EV_KEY_DOWN, 7), t = R(DH_EV_TEXT, 'a'); push(q, k); push(q, t);
+	CHECK("repeat: with room in the ring a repeat is queued", q->count == 2);
+	free(q); q = mk(); push(q, E(DH_EV_KEY_DOWN, 0, 0, 7)); block(q); k = E(DH_EV_KEY_DOWN, 0, 0, 7); t = E(DH_EV_TEXT, 0, 0, 'a'); push(q, k); push(q, t);
+	CHECK("repeat: a first press and its text are never dropped", q->count == 3);
+	free(q); q = mk(); push(q, E(DH_EV_KEY_DOWN, 0, 0, 7)); block(q); t = R(DH_EV_TEXT, 'a'); push(q, t);
+	CHECK("repeat: a repeated text alone is dropped too", q->count == 1);
+	free(q); (void)s;
+}
+static void test_p2_resize(void) {
+	dhq *q = mk(); sink s = { .room = 100 };
+	CHECK("resize: a RESIZE that joins a waiting last RESIZE replaces it", dhq_resize(q, 100, 100, 100, 1) == DHQ_OK && (block(q), dhq_resize(q, 200, 150, 100, 2) == DHQ_OK) && dhq_resize(q, 300, 250, 100, 3) == DHQ_OK && q->count == 1 && dhq_last(q)->x == 300 && dhq_last(q)->y == 250 && dhq_last(q)->time_lo == 3 && q->told.w == 300);
+	free(q); q = mk(); dhq_resize(q, 100, 100, 100, 1); dhq_resize(q, 200, 100, 100, 2);
+	CHECK("resize: nothing joins while the ring took everything", q->count == 2);
+	free(q); q = mk(); dhq_resize(q, 100, 100, 100, 1); block(q); push(q, E(DH_EV_KEY_DOWN, 0, 0, 1)); dhq_resize(q, 200, 100, 100, 2);
+	CHECK("resize: never across another entry", q->count == 3);
+	free(q); q = mk(); push(q, E(DH_EV_RESIZE, 100, 100, 100)); block(q); push(q, E(DH_EV_RESIZE, 200, 100, 100)); dhq_flush(q, take, &s);
+	CHECK("resize: a pushed RESIZE joins the same way, and it is delivered once", s.n == 1 && s.got[0].x == 200 && q->n_resize == 0);
+	free(q); q = mk(); for (uint32_t i = 0; i < DHQ_MAX - 1; i++) push(q, E(DH_EV_KEY_UP, 0, 0, i));
+	dhq_resize(q, 100, 100, 100, 1); block(q);
+	CHECK("resize: replacing a waiting RESIZE needs no room", q->count == DHQ_MAX && dhq_resize(q, 200, 100, 100, 2) == DHQ_OK && dhq_last(q)->x == 200);
+	// FRAME: req_* is what was asked, at the scale of the call
+	free(q); q = mk();
+	CHECK("frame: the result is what was asked: no event, the told size follows", dhq_frame_set(q, 400, 300, 100, 400, 300, 0, 5) == DHQ_OK && q->count == 0 && q->told.w == 400 && q->told.h == 300);
+	CHECK("frame: another size than asked sends a RESIZE with the told scale", dhq_frame_set(q, 400, 300, 100, 380, 300, 0, 6) == DHQ_OK && q->count == 1 && dhq_last(q)->x == 380 && dhq_last(q)->y == 300 && dhq_last(q)->code == 100 && dhq_last(q)->time_lo == 6 && q->told.w == 380);
+	free(q); q = mk();
+	CHECK("frame: a scale of the call that is not the told scale sends a RESIZE", dhq_frame_set(q, 400, 300, 200, 400, 300, 0, 0) == DHQ_OK && q->count == 1 && dhq_last(q)->code == 100 && q->told.scale_pct == 100);
+	free(q); q = mk();
+	CHECK("frame: an unread RESIZE in the ring sends a new one", dhq_frame_set(q, 400, 300, 100, 400, 300, 1, 0) == DHQ_OK && q->count == 1 && dhq_last(q)->type == DH_EV_RESIZE && dhq_last(q)->x == 400);
+	free(q); q = mk(); dhq_resize(q, 100, 100, 100, 1);
+	CHECK("frame: a RESIZE waiting in the queue sends a new one", dhq_frame_set(q, 400, 300, 100, 400, 300, 0, 0) == DHQ_OK && q->count == 2 && dhq_last(q)->x == 400);
+	dhq_flush(q, take, &s); s.n = 0;
+	CHECK("frame: once it is read, the next FRAME with the asked result sends nothing", dhq_frame_set(q, 400, 300, 100, 400, 300, 0, 0) == DHQ_OK && q->count == 0);
+	free(q); q = mk(); for (uint32_t i = 0; i < DHQ_MAX; i++) push(q, E(DH_EV_KEY_UP, 0, 0, i));
+	CHECK("frame: overflow is reported and the told size is unchanged", dhq_frame_set(q, 10, 10, 100, 9, 10, 0, 0) == DHQ_OVERFLOW && q->told.w == 800);
+	free(q);
+}
+
 enum { KEYS = 20000 };
 static dhq *tq; static pthread_mutex_t tm = PTHREAD_MUTEX_INITIALIZER; static atomic_int tdone, lost_wait;
 static void push_wait(const dh_event *e) { // a full queue is retried, bounded: the real provider closes the connection instead
@@ -165,7 +235,7 @@ static void test_threads(void) { // the window's event queue is serial: one lock
 }
 
 int main(void) {
-	test_joins(); test_limit(); test_done(); test_bad_push(); test_geometry(); test_threads();
+	test_joins(); test_limit(); test_done(); test_bad_push(); test_geometry(); test_p2_scroll(); test_p2_repeat(); test_p2_resize(); test_threads();
 	puts(fails ? "evq_test: FAILED" : "evq_test: ok");
 	return fails != 0;
 }

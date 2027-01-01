@@ -6,6 +6,13 @@
 #include <stdint.h>
 #include "darlinghost.h"
 
+// The same text as darlinghost.h of the audio lane; defined here until this branch is restacked onto it.
+#ifndef DH_SCROLL_CODE
+#define DH_SCROLL_CODE(dx, dy) (((uint32_t)(uint16_t)(dx) << 16) | (uint16_t)(dy))
+#define DH_SCROLL_DX(code) ((int32_t)(int16_t)((uint32_t)(code) >> 16))
+#define DH_SCROLL_DY(code) ((int32_t)(int16_t)((uint32_t)(code) & 0xffffu))
+#endif
+
 #define DHQ_MAX 4096u
 #define DHQ_DONE_MAX 32u // windows that may report to one queue: the core's limit of channels per connection
 // Every function that can refuse returns 0 or DHQ_OVERFLOW: the caller closes the connection.
@@ -15,6 +22,7 @@ typedef struct dhq_geom { uint32_t w, h, scale_pct; } dhq_geom;
 typedef struct dhq {
 	dhq_geom told;                // what the guest was last told: positions are clamped to it, at the moment they are queued
 	uint32_t max_w, max_h, head, count;
+	uint32_t n_resize;            // RESIZE events among the waiting ones
 	int blocked;                  // the last flush found the ring full, so what is queued now is waiting for room
 	uint32_t n_done; // present-done reports waiting, oldest first; one per window handle (done[].x), always the newest count
 	struct { uint32_t x, count, time_lo, time_hi; } done[DHQ_DONE_MAX];
@@ -33,11 +41,28 @@ static inline void dhq_clamp(dh_event *e, const dhq_geom *g) {
 	e->x = e->x < 0 ? 0 : e->x >= (int32_t)g->w ? (int32_t)g->w - 1 : e->x;
 	e->y = e->y < 0 ? 0 : e->y >= (int32_t)g->h ? (int32_t)g->h - 1 : e->y;
 }
+static inline dh_event *dhq_last(dhq *q) { return &q->ev[(q->head + q->count - 1) % DHQ_MAX]; }
 // A move or drag replaces the last waiting entry when that has the same type and button, and never anything further back.
 static inline int dhq_joins(const dhq *q, const dh_event *e) {
 	if (!q->blocked || q->count == 0 || (e->type != DH_EV_MOUSE_MOVE && e->type != DH_EV_MOUSE_DRAG)) return 0;
 	const dh_event *l = &q->ev[(q->head + q->count - 1) % DHQ_MAX];
 	return l->type == e->type && l->code == e->code;
+}
+static inline int32_t dhq_sat16(int32_t v) { return v < -32768 ? -32768 : v > 32767 ? 32767 : v; }
+// P2: a scroll adds its amounts to a waiting last scroll with the same mods (each axis limited to int16); the position and flags are the
+// newest. Amounts that cancel out leave nothing to send: the waiting scroll is removed. 1: the scroll is taken care of.
+static inline int dhq_scroll_joins(dhq *q, const dh_event *e) {
+	if (!q->blocked || q->count == 0 || e->type != DH_EV_SCROLL) return 0;
+	dh_event *l = dhq_last(q);
+	if (l->type != DH_EV_SCROLL || l->mods != e->mods) return 0;
+	int32_t dx = dhq_sat16(DH_SCROLL_DX(l->code) + DH_SCROLL_DX(e->code)), dy = dhq_sat16(DH_SCROLL_DY(l->code) + DH_SCROLL_DY(e->code));
+	if (dx == 0 && dy == 0) { q->count--; return 1; }
+	*l = *e; l->code = DH_SCROLL_CODE(dx, dy);
+	return 1;
+}
+// P2: while the ring is full a repeated key and its text are dropped; the key-up still comes.
+static inline int dhq_drops(const dhq *q, const dh_event *e) {
+	return q->blocked && (e->type == DH_EV_KEY_DOWN || e->type == DH_EV_TEXT) && (e->flags & DH_EVF_REPEAT);
 }
 static inline int dhq_append(dhq *q, const dh_event *e) {
 	if (q->count >= DHQ_MAX) return DHQ_OVERFLOW;
@@ -45,12 +70,19 @@ static inline int dhq_append(dhq *q, const dh_event *e) {
 	q->count++;
 	return DHQ_OK;
 }
+// P2: a RESIZE replaces a waiting last RESIZE (it needs no room then), otherwise it is appended.
+static inline int dhq_put_resize(dhq *q, const dh_event *e) {
+	if (q->blocked && q->count > 0 && dhq_last(q)->type == DH_EV_RESIZE) { *dhq_last(q) = *e; return DHQ_OK; }
+	if (dhq_append(q, e) != DHQ_OK) return DHQ_OVERFLOW;
+	q->n_resize++;
+	return DHQ_OK;
+}
 // A size or scale to tell the guest. Clamped to the maximum; no event if it is what the guest was already told.
 static inline int dhq_resize(dhq *q, uint32_t w, uint32_t h, uint32_t scale_pct, uint64_t time_ns) {
 	dhq_geom g = { dhq_clampd(w, q->max_w), dhq_clampd(h, q->max_h), scale_pct };
 	if (g.w == q->told.w && g.h == q->told.h && g.scale_pct == q->told.scale_pct) return DHQ_OK;
 	dh_event e = { DH_EV_RESIZE, 0, (int32_t)g.w, (int32_t)g.h, g.scale_pct, 0, (uint32_t)time_ns, (uint32_t)(time_ns >> 32) };
-	if (dhq_append(q, &e) != DHQ_OK) return DHQ_OVERFLOW;
+	if (dhq_put_resize(q, &e) != DHQ_OK) return DHQ_OVERFLOW;
 	q->told = g;
 	return DHQ_OK;
 }
@@ -59,6 +91,8 @@ static inline int dhq_push(dhq *q, const dh_event *ev) {
 	dh_event e = *ev;
 	if (e.type == DH_EV_RESIZE) return dhq_resize(q, e.x < 0 ? 0 : (uint32_t)e.x, e.y < 0 ? 0 : (uint32_t)e.y, e.code, dh_u64(e.time_lo, e.time_hi));
 	dhq_clamp(&e, &q->told);
+	if (dhq_drops(q, &e)) return DHQ_OK;
+	if (dhq_scroll_joins(q, &e)) return DHQ_OK;
 	if (dhq_joins(q, &e)) { q->ev[(q->head + q->count - 1) % DHQ_MAX] = e; return DHQ_OK; }
 	return dhq_append(q, &e);
 }
@@ -75,6 +109,20 @@ static inline int dhq_done(dhq *q, uint32_t count, uint32_t x, uint64_t time_ns)
 	return DHQ_OK;
 }
 
+// P2: an accepted FRAME of a window. The told size becomes the result (w, h at the told scale); the told scale stays. A RESIZE is queued if the
+// result is not what was asked for (req_*, at the scale of the call), or if an earlier RESIZE has not been read: one waiting here, or one in
+// the ring that the caller found unread (ring_unread, from the ring's tail). Otherwise nothing, so a guest that sets its frame on every RESIZE
+// does not loop. DHQ_OVERFLOW: the caller closes the connection, and the told size is unchanged.
+static inline int dhq_frame_set(dhq *q, uint32_t req_w, uint32_t req_h, uint32_t req_scale, uint32_t w, uint32_t h, int ring_unread, uint64_t time_ns) {
+	dhq_geom g = { dhq_clampd(w, q->max_w), dhq_clampd(h, q->max_h), q->told.scale_pct };
+	if (w != req_w || h != req_h || q->told.scale_pct != req_scale || q->n_resize > 0 || ring_unread) {
+		dh_event e = { DH_EV_RESIZE, 0, (int32_t)g.w, (int32_t)g.h, g.scale_pct, 0, (uint32_t)time_ns, (uint32_t)(time_ns >> 32) };
+		if (dhq_put_resize(q, &e) != DHQ_OK) return DHQ_OVERFLOW;
+	}
+	q->told = g;
+	return DHQ_OK;
+}
+
 typedef int (*dhq_push_fn)(void *ctx, const dh_event *ev); // 1: it went into the ring, 0: the ring is full, below 0: the ring is invalid
 // Moves what fits into the ring, oldest first, then the present-done reports. Stops at the first refusal, which marks what remains as
 // waiting. Returns the number delivered, or the push function's negative result (nothing is then counted as delivered by that call).
@@ -84,6 +132,7 @@ static inline int32_t dhq_flush(dhq *q, dhq_push_fn push, void *ctx) {
 	while (q->count > 0) {
 		r = push(ctx, &q->ev[q->head]);
 		if (r <= 0) { q->blocked = 1; return r < 0 ? r : n; }
+		if (q->ev[q->head].type == DH_EV_RESIZE) q->n_resize--;
 		q->head = (q->head + 1) % DHQ_MAX; q->count--; n++;
 	}
 	q->blocked = 0;
