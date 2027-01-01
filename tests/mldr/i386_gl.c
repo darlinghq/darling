@@ -224,6 +224,37 @@ static void arrays(void)
 	glReadPixels(48, 32, 1, 1, GL_RGBA, GL_UNSIGNED_INT_8_8_8_8, &packed);
 	CHECK(packed == 0xff0000ffu, "glReadPixels as GL_UNSIGNED_INT_8_8_8_8 (0x%08x)", packed);
 
+	// glArrayElement: float vertices and float colours between glBegin and glEnd, byte colours as they are, and a
+	// colour set by an element outside them
+	static const float quads[16] = { -1, -1, 0, -1, 0, 1, -1, 1, 0, -1, 1, -1, 1, 1, 0, 1 };
+	static const float blue[32] = { 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 1, 1, 0, 1, 1, 1, 0, 1, 1, 1, 0, 1,
+		1, 1, 0, 1 };
+	glClear(GL_COLOR_BUFFER_BIT);
+	glEnableClientState(GL_VERTEX_ARRAY);
+	glEnableClientState(GL_COLOR_ARRAY);
+	glVertexPointer(2, GL_FLOAT, 0, quads);
+	glColorPointer(4, GL_FLOAT, 0, blue);
+	glBegin(GL_QUADS);
+	for (int i = 0; i < 8; i++)
+		glArrayElement(i);
+	glEnd();
+	CHECK(read_rgba(16, 32) == 0x0000ffff && read_rgba(48, 32) == 0xffff00ff,
+		"glArrayElement with float vertices and colours (0x%08x 0x%08x)", read_rgba(16, 32), read_rgba(48, 32));
+	glColorPointer(4, GL_UNSIGNED_BYTE, 0, green);
+	glBegin(GL_QUADS);
+	for (int i = 0; i < 4; i++)
+		glArrayElement(i);
+	glEnd();
+	CHECK(read_rgba(16, 32) == 0x00ff00ff, "glArrayElement with byte colours (0x%08x)", read_rgba(16, 32));
+	glDisableClientState(GL_VERTEX_ARRAY);
+	glColorPointer(4, GL_FLOAT, 0, blue);
+	glArrayElement(4);
+	float current[4] = { 0 };
+	glGetFloatv(GL_CURRENT_COLOR, current);
+	CHECK(current[0] == 1 && current[1] == 1 && current[2] == 0,
+		"glArrayElement outside glBegin sets the colour (%g %g %g)", current[0], current[1], current[2]);
+	glDisableClientState(GL_COLOR_ARRAY);
+
 	// a texture of a red and a green texel, sampled at the green one by float texture coordinates
 	GLuint tex;
 	static const unsigned char texels[8] = { 255, 0, 0, 255, 0, 255, 0, 255 };
@@ -408,6 +439,104 @@ static void lists_and_feedback(void)
 		hits, selection[0], selection[3]);
 }
 
+// The colour of the left and of the right half after one glBegin block of elements 0..3
+static void element_quad(uint32_t* left, uint32_t* right)
+{
+	glClear(GL_COLOR_BUFFER_BIT);
+	glBegin(GL_QUADS);
+	for (int i = 0; i < 4; i++)
+		glArrayElement(i);
+	glEnd();
+	*left = read_rgba(16, 32);
+	*right = read_rgba(48, 32);
+}
+
+#define CHECK_QUAD(l, r, what) do { uint32_t a_, b_; element_quad(&a_, &b_); \
+		CHECK(a_ == (l) && b_ == (r), "glArrayElement after %s (0x%08x 0x%08x)", what, a_, b_); } while (0)
+
+// Changes of client array state between two glBegin blocks are seen by glArrayElement, through each call that makes one
+static void array_state(EGLDisplay display, EGLSurface surface, EGLConfig config, EGLContext context)
+{
+	const uint32_t red = 0xff0000ffu, green = 0x00ff00ffu, black = 0x000000ffu, blue = 0x0000ffffu;
+	static const float left[8] = { -1, -1, 0, -1, 0, 1, -1, 1 };
+	static const float right[8] = { 0, -1, 1, -1, 1, 1, 0, 1 };
+	static const unsigned char reds[16] = { 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255 };
+	static const unsigned char greens[16] = { 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255 };
+
+	glClearColor(0, 0, 0, 1);
+	glDisable(GL_TEXTURE_2D);
+	glColor4f(0, 0, 1, 1);
+	glEnableClientState(GL_VERTEX_ARRAY);
+	glEnableClientState(GL_COLOR_ARRAY);
+	glVertexPointer(2, GL_FLOAT, 0, left);
+	glColorPointer(4, GL_UNSIGNED_BYTE, 0, reds);
+	CHECK_QUAD(red, black, "setting the arrays");
+	glColorPointer(4, GL_UNSIGNED_BYTE, 0, greens);
+	CHECK_QUAD(green, black, "glColorPointer");
+	glVertexPointer(2, GL_FLOAT, 0, right);
+	CHECK_QUAD(black, green, "glVertexPointer");
+	glDisableClientState(GL_COLOR_ARRAY);
+	glColor4f(0, 0, 1, 1);
+	CHECK_QUAD(black, blue, "glDisableClientState");
+	glEnableClientState(GL_COLOR_ARRAY);
+	CHECK_QUAD(black, green, "glEnableClientState");
+
+	glPushClientAttrib(GL_CLIENT_VERTEX_ARRAY_BIT);
+	glVertexPointer(2, GL_FLOAT, 0, left);
+	glColorPointer(4, GL_UNSIGNED_BYTE, 0, reds);
+	CHECK_QUAD(red, black, "a change under glPushClientAttrib");
+	glPopClientAttrib();
+	CHECK_QUAD(black, green, "glPopClientAttrib");
+
+	// C4UB_V2F: a colour and a position per element, over the right half
+	struct { unsigned char c[4]; float v[2]; } interleaved[4];
+	for (int i = 0; i < 4; i++) {
+		memcpy(interleaved[i].c, reds, 4);
+		memcpy(interleaved[i].v, right + 2 * i, sizeof(interleaved[i].v));
+	}
+	glInterleavedArrays(GL_C4UB_V2F, 0, interleaved);
+	CHECK_QUAD(black, red, "glInterleavedArrays");
+
+	// generic attribute 0 takes the place of the vertex array
+	pglEnableVertexAttribArray(0);
+	pglVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, left);
+	CHECK_QUAD(red, black, "glVertexAttribPointer");
+	pglDisableVertexAttribArray(0);
+	CHECK_QUAD(black, red, "glDisableVertexAttribArray");
+
+	// a vertex array object has arrays of its own, none enabled in a new one
+	PFNGLGENVERTEXARRAYSPROC gen = (PFNGLGENVERTEXARRAYSPROC)eglGetProcAddress("glGenVertexArrays");
+	PFNGLBINDVERTEXARRAYPROC bind = (PFNGLBINDVERTEXARRAYPROC)eglGetProcAddress("glBindVertexArray");
+	if (gen != NULL && bind != NULL) {
+		GLuint object = 0;
+		gen(1, &object);
+		bind(object);
+		CHECK_QUAD(black, black, "glBindVertexArray of a new object");
+		bind(0);
+		CHECK_QUAD(black, red, "glBindVertexArray back");
+	}
+
+	// each context has its own
+	EGLContext other = eglCreateContext(display, config, EGL_NO_CONTEXT, NULL);
+	CHECK(other != EGL_NO_CONTEXT && eglMakeCurrent(display, surface, surface, other), "a second context");
+	glViewport(0, 0, SIZE, SIZE);
+	glClearColor(0, 0, 0, 1);
+	glEnableClientState(GL_VERTEX_ARRAY);
+	glEnableClientState(GL_COLOR_ARRAY);
+	glVertexPointer(2, GL_FLOAT, 0, left);
+	glColorPointer(4, GL_UNSIGNED_BYTE, 0, greens);
+	CHECK_QUAD(green, black, "setting the arrays of a second context");
+	eglMakeCurrent(display, surface, surface, context);
+	CHECK_QUAD(black, red, "a switch back to the first context");
+	eglMakeCurrent(display, surface, surface, other);
+	CHECK_QUAD(green, black, "a switch to the second context again");
+	eglMakeCurrent(display, surface, surface, context);
+	eglDestroyContext(display, other);
+
+	glDisableClientState(GL_COLOR_ARRAY);
+	glDisableClientState(GL_VERTEX_ARRAY);
+}
+
 int main(void)
 {
 	setvbuf(stdout, NULL, _IOLBF, 0);
@@ -439,6 +568,7 @@ int main(void)
 	pack_buffer();
 	vertex_buffers();
 	lists_and_feedback();
+	array_state(display, surface, config, context);
 	CHECK(glGetError() == GL_NO_ERROR, "no GL error");
 
 	eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);

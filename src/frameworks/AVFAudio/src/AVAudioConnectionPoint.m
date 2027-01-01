@@ -1,7 +1,7 @@
 /*
  This file is part of Darling.
 
- Copyright (C) 2025 Darling Developers
+ Copyright (C) 2025-2026 Darling Developers
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -18,18 +18,34 @@
 */
 
 #import <AVFAudio/AVAudioConnectionPoint.h>
-#import "AVFAudioStub.h"
+#import <objc/runtime.h>
+
+id objc_initWeak(id *location, id value);
+id objc_loadWeak(id *location);
+void objc_destroyWeak(id *location);
 
 @implementation AVAudioConnectionPoint
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+@synthesize bus = _bus;
+
+- (instancetype)initWithNode:(AVAudioNode *)node bus:(AVAudioNodeBus)bus
 {
-    return AVAudioStubSignature(aSelector);
+    if (!(self = [super init]))
+        return nil;
+    objc_initWeak(&_node, node);
+    _bus = bus;
+    return self;
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation
+- (void)dealloc
 {
-    NSLog(@"Stub called: %@ in %@", NSStringFromSelector([anInvocation selector]), [self class]);
+    objc_destroyWeak(&_node);
+    [super dealloc];
+}
+
+- (AVAudioNode *)node
+{
+    return objc_loadWeak(&_node);
 }
 
 @end

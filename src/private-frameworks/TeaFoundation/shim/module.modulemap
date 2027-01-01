@@ -1,0 +1,4 @@
+module TeaFoundationShim {
+	header "TeaFoundationShim.h"
+	export *
+}

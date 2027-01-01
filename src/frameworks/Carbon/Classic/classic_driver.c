@@ -12,6 +12,7 @@
 
 #include "classic_be.h"
 #include "classic_events.h"
+#include "classic_floppy.h"
 #include "classic_glue.h"
 #include "classic_internal.h"
 #include "classic_late.h"
@@ -41,6 +42,9 @@ CLASSIC_LATE(void *, GetGrayRgn, (void), ())
 CLASSIC_LATE(void *, GetRegionBounds, (void *region, void *bounds), (region, bounds))
 CLASSIC_LATE_VOID(GetPort, (void **port), (port))
 CLASSIC_LATE_VOID(SetPort, (void *port), (port))
+CLASSIC_LATE(int, _FSGetFloppyDisk, (int16_t drive, uint8_t *disk, int16_t *identity), (drive, disk, identity))
+CLASSIC_LATE(int32_t, _FSReadFloppyTrack, (int16_t drive, uint32_t cylinder, uint32_t side, void *buffer, uint32_t size), (drive, cylinder, side, buffer, size))
+CLASSIC_LATE(uint8_t, _FSEjectFloppy, (int16_t drive), (drive))
 #else
 extern void *GetNamedResource(uint32_t type, const uint8_t *name);
 extern void *Get1Resource(uint32_t type, int16_t id);
@@ -60,6 +64,9 @@ extern void *GetGrayRgn(void);
 extern void *GetRegionBounds(void *region, void *bounds);
 extern void GetPort(void **port);
 extern void SetPort(void *port);
+extern int _FSGetFloppyDisk(int16_t drive, uint8_t *disk, int16_t *identity);
+extern int32_t _FSReadFloppyTrack(int16_t drive, uint32_t cylinder, uint32_t side, void *buffer, uint32_t size);
+extern uint8_t _FSEjectFloppy(int16_t drive);
 #endif
 
 enum {
@@ -139,6 +146,11 @@ enum {
 	STATUS_GET_DCE = 1,
 	LOCK_BIT = 0x80,
 	PARAM_ERR = -50,
+	REMOV_ERR = -25,        /* dRemovErr: an attempt to remove an open driver */
+	NOT_OPEN_ERR = -28,
+	MEM_FULL_ERR = -108,
+	D_RAM_BASED = 0x0040,   /* dCtlFlags: dCtlDriver is a handle, not a pointer */
+	POINTER_DRIVER_MAX = 0x10000,  /* the size of a driver that is not in a handle is not known */
 };
 
 struct driver_entry {
@@ -156,6 +168,9 @@ struct driver_entry {
 	uint8_t said_goodbye;
 	uint8_t depth;          /* calls into the driver's code that have not returned */
 	uint8_t closed;         /* closed during such a call: freed when the outermost one returns */
+	uint8_t installed;      /* its DCE was made by DriverInstall and stays until DriverRemove */
+	uint8_t pointer_driver; /* resource is the driver's code itself, not a handle to it */
+	uint8_t disk_driver;    /* the Disk Driver, whose calls classic_floppy.c serves */
 };
 
 static struct {
@@ -164,6 +179,8 @@ static struct {
 	void *unit_table;
 	void *io_done;
 	struct driver_entry unit[UNIT_COUNT];
+	void *installed[UNIT_COUNT];  /* the DCE handles that DriverInstall made */
+	uint8_t was_closed[UNIT_COUNT];
 } drivers;
 
 static uint32_t guest_of(const void *p)
@@ -283,13 +300,29 @@ static int valid_routines(const uint8_t *resource, uint32_t size, uint16_t routi
 	return 1;
 }
 
+static uint8_t *driver_bytes(const struct driver_entry *entry)
+{
+	return entry->pointer_driver ? (uint8_t *)entry->resource : handle_bytes(entry->resource);
+}
+
 static void free_entry(struct driver_entry *entry)
 {
-	if (entry->held_lock)
+	if (entry->held_lock && !entry->pointer_driver)
 		classic_HSetState(entry->resource, (int8_t)entry->resource_state);
-	release_resource(entry->resource);
-	if (entry->dce_handle != NULL)
-		classic_DisposeHandle(entry->dce_handle);
+	/* an installed driver keeps its DCE and its code until DriverRemove */
+	if (entry->installed) {
+		uint8_t *dce = dce_bytes(entry);
+
+		if (dce != NULL)
+			classic_put16(dce + DCE_FLAGS, (uint16_t)(classic_get16(dce + DCE_FLAGS) & ~(D_OPENED | D_ACTIVE)));
+	} else {
+		if (entry->disk_driver)
+			classic_DisposePtr(entry->resource);
+		else
+			release_resource(entry->resource);
+		if (entry->dce_handle != NULL)
+			classic_DisposeHandle(entry->dce_handle);
+	}
 	memset(entry, 0, sizeof *entry);
 }
 
@@ -310,7 +343,7 @@ static int16_t call_entry(struct driver_entry *entry, unsigned which, uint8_t *p
 		saved_state = classic_HGetState(resource);
 		lock_handle(resource);
 	}
-	bytes = handle_bytes(resource);
+	bytes = driver_bytes(entry);
 	dce = dce_bytes(entry);
 	if (bytes == NULL || dce == NULL) {
 		if (temporary_lock)
@@ -318,7 +351,8 @@ static int16_t call_entry(struct driver_entry *entry, unsigned which, uint8_t *p
 		return OPEN_ERR;
 	}
 	entry->resource_at = guest_of(bytes);
-	classic_put32(dce + DCE_DRIVER, entry->resource_at);
+	if (!entry->installed)  /* dCtlDriver of an installed driver is what the program put there */
+		classic_put32(dce + DCE_DRIVER, entry->resource_at);
 	args[0] = guest_of(pb);
 	args[1] = entry->dce_at;
 	entry->depth++;
@@ -358,13 +392,62 @@ static void clear_entry(struct driver_entry *entry)
 	if (entry == NULL || entry->resource == NULL)
 		return;
 	unit = ~(int)entry->ref_num;
-	if (drivers.unit_table != NULL && unit >= 0 && unit < UNIT_COUNT)
+	if (!entry->installed && drivers.unit_table != NULL && unit >= 0 && unit < UNIT_COUNT) {
 		classic_put32((uint8_t *)drivers.unit_table + 4 * unit, 0);
+		drivers.was_closed[unit] = 1;
+	}
 	/* A driver may close itself (a desk accessory calling CloseDeskAcc): its code stays until it has returned. */
 	if (entry->depth != 0)
 		entry->closed = 1;
 	else
 		free_entry(entry);
+}
+
+/* The Disk Driver is open from the system's start (Inside Macintosh volume II, "The Disk Driver"). Its code is a driver header whose routines
+   make the same call of the Device Manager again, for a program that finds them through the DCE; the calls themselves are ours. */
+static void open_disk_driver(void)
+{
+	static const uint16_t code[] = {
+		D_READ_ENABLE | D_WRIT_ENABLE | D_CTL_ENABLE | D_STAT_ENABLE | D_NEED_LOCK, 0, 0, 0,
+		24, 28, 44, 48, 24,           /* open, prime, control, status, close */
+		0x052E, 0x536F, 0x6E79,       /* ".Sony" */
+		0x7000, 0x4E75,               /* 24: moveq #0,d0; rts */
+		0x0C28, 0x0003, 0x0007,       /* 28: cmpi.b #3,ioTrap+1(a0) */
+		0x6704,                       /*     beq.s 40 */
+		0xA002, 0x4E75,               /*     _Read; rts */
+		0xA003, 0x4E75,               /* 40: _Write; rts */
+		0xA004, 0x4E75,               /* 44: _Control; rts */
+		0xA005, 0x4E75,               /* 48: _Status; rts */
+	};
+	static const struct classic_floppy_source source = { _FSGetFloppyDisk, _FSReadFloppyTrack, _FSEjectFloppy };
+	const int unit = ~CLASSIC_FLOPPY_REF_NUM;
+	struct driver_entry *entry = &drivers.unit[unit];
+	uint8_t *bytes, *dce;
+	unsigned i;
+
+	if (drivers.unit_table == NULL || (bytes = classic_NewPtrSysClear(sizeof code)) == NULL)
+		return;
+	if ((entry->dce_handle = classic_NewHandleSysClear(DCE_SIZE)) == NULL) {
+		classic_DisposePtr(bytes);
+		return;
+	}
+	for (i = 0; i < sizeof code / sizeof *code; i++)
+		classic_put16(bytes + 2 * i, code[i]);
+	entry->resource = bytes;
+	entry->pointer_driver = 1;
+	entry->disk_driver = 1;
+	entry->resource_at = guest_of(bytes);
+	entry->id = (int16_t)unit;
+	entry->ref_num = CLASSIC_FLOPPY_REF_NUM;
+	entry->flags = (uint16_t)(code[0] | D_OPENED);
+	memcpy(entry->name, bytes + DRIVER_HEADER, 6);
+	classic_HSetState(entry->dce_handle, (int8_t)(classic_HGetState(entry->dce_handle) | LOCK_BIT));
+	dce = dce_bytes(entry);
+	classic_put32(dce + DCE_DRIVER, entry->resource_at);
+	classic_put16(dce + DCE_FLAGS, entry->flags);
+	classic_put16(dce + DCE_REFNUM, (uint16_t)entry->ref_num);
+	classic_put32((uint8_t *)drivers.unit_table + 4 * unit, guest_of(entry->dce_handle));
+	classic_floppy_bind(&source, drivers.lowmem, guest_ptr);
 }
 
 void classic_driver_bind(const struct classic_glue_env *env, uint8_t *lowmem)
@@ -385,6 +468,7 @@ void classic_driver_bind(const struct classic_glue_env *env, uint8_t *lowmem)
 		classic_put16(lowmem + LM_UNIT_COUNT, UNIT_COUNT);
 		classic_put16(lowmem + LM_MBAR_ENABLE, 0);
 	}
+	open_disk_driver();
 }
 
 void classic_driver_goodbye(void)
@@ -412,6 +496,9 @@ void classic_driver_shutdown(void)
 	for (i = 0; i < UNIT_COUNT; i++)
 		if (drivers.unit[i].resource != NULL)
 			free_entry(&drivers.unit[i]);
+	for (i = 0; i < UNIT_COUNT; i++)
+		if (drivers.installed[i] != NULL)
+			classic_DisposeHandle(drivers.installed[i]);
 	if (drivers.unit_table != NULL)
 		classic_DisposePtr(drivers.unit_table);
 	if (drivers.io_done != NULL)
@@ -460,7 +547,7 @@ static int install_resource(void *resource, int16_t id, const uint8_t *display_n
 		}
 		return 1;
 	}
-	if (entry->resource != NULL) {
+	if (entry->resource != NULL || drivers.installed[unit] != NULL) {
 		release_resource(resource);
 		*result = OPEN_ERR;
 		return 1;
@@ -568,6 +655,156 @@ static void *driver_named(const uint8_t *name)
 	return resource;
 }
 
+/* The unit of a reference number, -1 for one outside the unit table. */
+static int unit_of(int16_t ref_num)
+{
+	int unit = ~(int)ref_num;
+
+	return ref_num < 0 && unit < UNIT_COUNT ? unit : -1;
+}
+
+/* DriverInstall (_DrvrInstall): a DCE in the unit table with dCtlRefNum and dRAMBased set and every other field clear. The driver
+   pointer it is given is not stored: the program fills dCtlDriver and the flags (Inside Macintosh: Devices, DriverInstall). */
+int16_t classic_driver_install(int16_t ref_num)
+{
+	const int unit = unit_of(ref_num);
+	uint8_t *dce;
+	void *handle;
+
+	if (unit < 0 || drivers.unit_table == NULL || drivers.unit[unit].resource != NULL)
+		return BAD_UNIT_ERR;
+	handle = classic_NewHandleSysClear(DCE_SIZE);
+	if (handle == NULL || classic_get32(handle) == 0)
+		return MEM_FULL_ERR;
+	/* locked: programs keep the DCE's address */
+	classic_HSetState(handle, (int8_t)(classic_HGetState(handle) | LOCK_BIT));
+	dce = guest_ptr(classic_get32(handle));
+	classic_put16(dce + DCE_FLAGS, D_RAM_BASED);
+	classic_put16(dce + DCE_REFNUM, (uint16_t)ref_num);
+	if (drivers.installed[unit] != NULL)
+		classic_DisposeHandle(drivers.installed[unit]);
+	drivers.installed[unit] = handle;
+	classic_put32((uint8_t *)drivers.unit_table + 4 * unit, guest_of(handle));
+	return 0;
+}
+
+/* DriverRemove (_DrvrRemove): the DCE is disposed and, for a driver in a resource handle, the resource released. */
+int16_t classic_driver_remove(int16_t ref_num)
+{
+	const int unit = unit_of(ref_num);
+	void *handle;
+	uint8_t *dce;
+
+	if (unit < 0 || drivers.unit_table == NULL)
+		return BAD_UNIT_ERR;
+	if (drivers.unit[unit].resource != NULL)
+		return REMOV_ERR;
+	handle = drivers.installed[unit];
+	if (handle == NULL)  /* a driver that OpenDriver installed lost its DCE when it was closed */
+		return drivers.was_closed[unit] ? 0 : UNIT_EMPTY_ERR;
+	dce = guest_ptr(classic_get32(handle));
+	if (dce != NULL && (classic_get16(dce + DCE_FLAGS) & D_RAM_BASED) && classic_get32(dce + DCE_DRIVER) != 0)
+		release_resource(guest_ptr(classic_get32(dce + DCE_DRIVER)));
+	classic_DisposeHandle(handle);
+	drivers.installed[unit] = NULL;
+	classic_put32((uint8_t *)drivers.unit_table + 4 * unit, 0);
+	return 0;
+}
+
+static int same_name(const uint8_t *a, const uint8_t *b)
+{
+	unsigned i;
+
+	if (a[0] != b[0])
+		return 0;
+	for (i = 1; i <= a[0]; i++) {
+		uint8_t x = a[i], y = b[i];
+
+		if (x >= 'a' && x <= 'z')
+			x -= 'a' - 'A';
+		if (y >= 'a' && y <= 'z')
+			y -= 'a' - 'A';
+		if (x != y)
+			return 0;
+	}
+	return 1;
+}
+
+/* A driver that DriverInstall made a DCE for is opened by the name in its header: OpenDriver calls its open routine (Inside
+   Macintosh: Devices, "Installing a Device Driver"). */
+static int open_installed(const uint8_t *name, void *pb, int16_t *ref_num, int16_t *result)
+{
+	struct driver_entry *entry;
+	uint8_t *dce = NULL, *bytes = NULL;
+	void *code = NULL;
+	uint16_t flags = 0;
+	int unit, own_pb = pb == NULL;
+	int32_t size;
+	int16_t err;
+
+	for (unit = 0; unit < UNIT_COUNT; unit++) {
+		if (drivers.installed[unit] == NULL || (dce = guest_ptr(classic_get32(drivers.installed[unit]))) == NULL
+			|| classic_get32(dce + DCE_DRIVER) == 0)
+			continue;
+		flags = classic_get16(dce + DCE_FLAGS);
+		code = guest_ptr(classic_get32(dce + DCE_DRIVER));
+		bytes = flags & D_RAM_BASED ? handle_bytes(code) : code;
+		if (bytes != NULL && same_name(bytes + DRIVER_HEADER, name))
+			break;
+	}
+	if (unit == UNIT_COUNT)
+		return 0;
+	entry = &drivers.unit[unit];
+	if (entry->resource != NULL) {
+		*ref_num = entry->ref_num;
+		*result = entry->closed ? OPEN_ERR : 0;
+		return 1;
+	}
+	size = flags & D_RAM_BASED ? handle_size(code) : POINTER_DRIVER_MAX;
+	if (size <= 0 || !valid_routines(bytes, (uint32_t)size, entry->routine)) {
+		memset(entry, 0, sizeof *entry);
+		*result = OPEN_ERR;
+		return 1;
+	}
+	entry->installed = 1;
+	entry->resource = code;
+	entry->pointer_driver = !(flags & D_RAM_BASED);
+	entry->dce_handle = drivers.installed[unit];
+	entry->resource_at = guest_of(bytes);
+	entry->dce_at = classic_get32(entry->dce_handle);
+	entry->ref_num = (int16_t)~unit;
+	entry->flags = flags;
+	memcpy(entry->name, name, 1u + name[0]);
+	if (!entry->pointer_driver) {
+		entry->resource_state = (uint8_t)classic_HGetState(code);
+		entry->held_lock = (flags & D_NEED_LOCK) != 0;
+		if (entry->held_lock)
+			lock_handle(code);
+	}
+	if (pb == NULL)
+		pb = classic_NewPtrSysClear(PB_SIZE);
+	if (pb == NULL) {
+		clear_entry(entry);
+		*result = OPEN_ERR;
+		return 1;
+	}
+	classic_put16((uint8_t *)pb + PB_IOREFNUM, (uint16_t)entry->ref_num);
+	*ref_num = entry->ref_num;
+	err = call_entry(entry, 0, pb);
+	if (own_pb)
+		classic_DisposePtr(pb);
+	if (entry->resource == code) {  /* the open routine did not close it */
+		if (err != 0) {
+			clear_entry(entry);
+		} else if ((dce = dce_bytes(entry)) != NULL) {
+			entry->flags = classic_get16(dce + DCE_FLAGS) | D_OPENED | D_ACTIVE;
+			classic_put16(dce + DCE_FLAGS, entry->flags);
+		}
+	}
+	*result = err;
+	return 1;
+}
+
 int classic_driver_open_named(const uint8_t *name, void *pb, int16_t *ref_num, int16_t *result)
 {
 	void *resource;
@@ -575,6 +812,13 @@ int classic_driver_open_named(const uint8_t *name, void *pb, int16_t *ref_num, i
 
 	if (name == NULL || ref_num == NULL || result == NULL)
 		return 0;
+	if (drivers.unit[~CLASSIC_FLOPPY_REF_NUM].disk_driver && same_name(drivers.unit[~CLASSIC_FLOPPY_REF_NUM].name, name)) {
+		*ref_num = CLASSIC_FLOPPY_REF_NUM;  /* open already */
+		*result = 0;
+		return 1;
+	}
+	if (open_installed(name, pb, ref_num, result))
+		return 1;
 	resource = driver_named(name);
 	if (resource == NULL)
 		return 0;
@@ -587,9 +831,12 @@ int classic_driver_open_id(int16_t id, const uint8_t *display_name, int16_t *ref
 	return install_resource(id_resource(id), id, display_name, 1, NULL, ref_num, result);
 }
 
+/* Whether the calls for this reference number are the Device Manager's: a driver is open, or DriverInstall made its DCE. */
 int classic_driver_has_ref(int16_t ref_num)
 {
-	return entry_of(ref_num) != NULL;
+	const int unit = unit_of(ref_num);
+
+	return entry_of(ref_num) != NULL || (unit >= 0 && drivers.installed[unit] != NULL);
 }
 
 void *classic_driver_dce(int16_t ref_num)
@@ -605,8 +852,13 @@ int16_t classic_driver_close(int16_t ref_num)
 	uint8_t *pb;
 	int16_t err;
 
-	if (entry == NULL)
-		return ref_num < 0 && ~(int)ref_num < UNIT_COUNT ? UNIT_EMPTY_ERR : BAD_UNIT_ERR;
+	if (entry == NULL) {
+		if (unit_of(ref_num) < 0)
+			return BAD_UNIT_ERR;
+		return drivers.installed[unit_of(ref_num)] != NULL ? NOT_OPEN_ERR : UNIT_EMPTY_ERR;
+	}
+	if (entry->disk_driver)  /* the File Manager's volumes use it too: it stays open */
+		return 0;
 	pb = classic_NewPtrSysClear(PB_SIZE);
 	if (pb == NULL)
 		return OPEN_ERR;
@@ -631,8 +883,11 @@ int16_t classic_driver_dispatch(void *block, enum classic_driver_call call)
 	if (pb == NULL)
 		return PARAM_ERR;
 	entry = entry_of((int16_t)classic_get16(pb + PB_IOREFNUM));
-	if (entry == NULL)
-		return BAD_UNIT_ERR;
+	if (entry == NULL) {
+		const int unit = unit_of((int16_t)classic_get16(pb + PB_IOREFNUM));
+
+		return unit >= 0 && drivers.installed[unit] != NULL ? NOT_OPEN_ERR : BAD_UNIT_ERR;
+	}
 	dce = dce_bytes(entry);
 	if (dce == NULL)
 		return BAD_UNIT_ERR;
@@ -667,6 +922,12 @@ int16_t classic_driver_dispatch(void *block, enum classic_driver_call call)
 			refusal = STATUS_ERR;
 		break;
 	default: return PARAM_ERR;
+	}
+	if (entry->disk_driver && refusal == 0) {
+		const int16_t result = classic_floppy_call(pb, dce, call);
+
+		classic_put16(pb + PB_IORESULT, (uint16_t)result);
+		return result;
 	}
 	if (refusal != 0) {
 		classic_put16(pb + PB_IORESULT, (uint16_t)refusal);

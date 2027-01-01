@@ -207,7 +207,7 @@ static CVPixelBufferRef decodeFrame(NSArray *packets, NSUInteger first, CMTime w
 		CMSampleBufferRef sample = createSample(&((AVAIGPacket *)packets[i])->packet, description);
 		if (sample == NULL)
 			break;
-		OSStatus status = VTDecompressionSessionDecodeFrame(session, sample, 0, NULL, NULL);
+		OSStatus status = VTDecompressionSessionDecodeFrame(session, sample, kVTDecodeFrame_EnableTemporalProcessing, NULL, NULL);
 		CFRelease(sample);
 		if (status != noErr)
 			break;

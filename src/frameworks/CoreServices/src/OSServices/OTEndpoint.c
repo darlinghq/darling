@@ -28,6 +28,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <ctype.h>
 #include <poll.h>
 #include <sys/socket.h>
+#include <sys/uio.h>
 #include <sys/ioctl.h>
 #include <netinet/tcp.h>
 #include <arpa/inet.h>
@@ -47,34 +48,94 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 /* ---- Initialisation ---- */
 
+static struct OpaqueOTClientContextPtr* clientContexts;
+static struct OpaqueOTClientContextPtr defaultClient;
+static unsigned defaultClientCount;
+
+// Called with the engine lock held.
+struct OpaqueOTClientContextPtr* OTFindClientContext(OTClientContextPtr clientContext)
+{
+	if (!clientContext)
+		return gOTInitCount ? &defaultClient : NULL;
+	for (struct OpaqueOTClientContextPtr* context = clientContexts; context; context = context->next) {
+		if (context == clientContext)
+			return context;
+	}
+	return NULL;
+}
+
 OSStatus InitOpenTransportInContext(OTInitializationFlags flags, OTClientContextPtr* outContext)
 {
 	(void) flags;
+	struct OpaqueOTClientContextPtr* context = NULL;
+	if (outContext) {
+		*outContext = NULL;
+		context = calloc(1, sizeof(*context));
+		if (!context)
+			return kOTOutOfMemoryErr;
+	}
 	pthread_mutex_lock(&gOTLock);
 	if (gOTInitCount++ == 0)
 		OTRecordInitTime();
-	pthread_mutex_unlock(&gOTLock);
-	if (outContext)
-	{
-		struct OpaqueOTClientContextPtr* c = calloc(1, sizeof(*c));
-		c->magic = 0x4f544358u;
-		*outContext = c;
+	if (context) {
+		context->next = clientContexts;
+		clientContexts = context;
+		*outContext = context;
+	} else {
+		++defaultClientCount;
 	}
+	pthread_mutex_unlock(&gOTLock);
 	OTStartEngine();
 	return kOTNoError;
 }
 
 void CloseOpenTransportInContext(OTClientContextPtr cookie)
 {
+	struct OpaqueOTClientContextPtr* context = NULL;
 	pthread_mutex_lock(&gOTLock);
+	if (cookie) {
+		for (struct OpaqueOTClientContextPtr** link = &clientContexts; *link; link = &(*link)->next) {
+			if (*link == cookie) {
+				context = *link;
+				*link = context->next;
+				break;
+			}
+		}
+	} else if (defaultClientCount && --defaultClientCount == 0) {
+		defaultClient.notifier = NULL;
+	}
+	// Every close counts, also one that does not use the cookie of its initialisation.
 	if (gOTInitCount > 0)
 		gOTInitCount--;
 	pthread_mutex_unlock(&gOTLock);
-	if (cookie && cookie->magic == 0x4f544358u)
-	{
-		cookie->magic = 0;
-		free(cookie);
+	free(context);
+}
+
+OSStatus OTRegisterAsClientInContext(OTClientName name, OTNotifyUPP proc, OTClientContextPtr clientContext)
+{
+	if (!name || !proc)
+		return kOTBadReferenceErr;
+	pthread_mutex_lock(&gOTLock);
+	struct OpaqueOTClientContextPtr* context = OTFindClientContext(clientContext);
+	OSStatus status = context ? kOTNoError : kOTBadReferenceErr;
+	if (context) {
+		// Darling has no transport hardware changes to notify registered clients about, so the name is not kept.
+		context->notifier = proc;
 	}
+	pthread_mutex_unlock(&gOTLock);
+	return status;
+}
+
+OSStatus OTUnregisterAsClientInContext(OTClientContextPtr clientContext)
+{
+	pthread_mutex_lock(&gOTLock);
+	struct OpaqueOTClientContextPtr* context = OTFindClientContext(clientContext);
+	OSStatus status = context && context->notifier ? kOTNoError : kOTBadReferenceErr;
+	if (status == kOTNoError) {
+		context->notifier = NULL;
+	}
+	pthread_mutex_unlock(&gOTLock);
+	return status;
 }
 
 /* ---- Configurations ---- */
@@ -237,7 +298,7 @@ OSStatus OTOpenProvider(OTConfigurationRef cfg, OTOpenFlags oflag, int kindWante
 	return kOTNoError;
 }
 
-static void fillInfo(OTProv* p, TEndpointInfo* info)
+void OTFillEndpointInfo(OTProv* p, TEndpointInfo* info)
 {
 	memset(info, 0, sizeof(*info));
 	info->addr = sizeof(InetAddress);
@@ -269,7 +330,7 @@ EndpointRef OTOpenEndpointInContext(OTConfigurationRef config, OTOpenFlags oflag
 	if (e != kOTNoError)
 		return NULL;
 	if (info)
-		fillInfo(p, info);
+		OTFillEndpointInfo(p, info);
 	return p;
 }
 
@@ -290,7 +351,7 @@ static void asyncOpenRun(void* arg)
 	if (e == kOTNoError)
 	{
 		if (a->info && a->kind == OT_KIND_ENDPOINT)
-			fillInfo(p, a->info);
+			OTFillEndpointInfo(p, a->info);
 		p->async = 1;
 		pthread_mutex_lock(&gOTLock);
 		p->notify = a->upp;
@@ -507,6 +568,7 @@ static void recycleSocket(OTProv* p, int keepBound)
 	p->connecting = p->connectDone = 0;
 	p->eofSeen = p->ordrelPending = p->discPending = 0;
 	p->flowBlocked = 0;
+	p->restLen = p->restAt = 0;
 	p->armedData = 1;
 	p->listening = 0;
 	memset(&p->peer, 0, sizeof(p->peer));
@@ -542,7 +604,7 @@ OSStatus OTGetEndpointInfo(EndpointRef ref, TEndpointInfo* info)
 {
 	EP(p, ref)
 	if (info)
-		fillInfo(p, info);
+		OTFillEndpointInfo(p, info);
 	if (p->async)
 		OTPostEvent(p, T_GETINFOCOMPLETE, kOTNoError, info);
 	RET(p, kOTNoError);
@@ -590,7 +652,7 @@ OTResult OTLook(EndpointRef ref)
 	{
 		int n = 0;
 		ioctl(p->fd, FIONREAD, &n);
-		if (n > 0)
+		if (n > 0 || p->restAt < p->restLen)
 			ev = T_DATA;
 	}
 	RET(p, ev);
@@ -600,7 +662,9 @@ OTResult OTCountDataBytes(EndpointRef ref, OTByteCount* countPtr)
 {
 	EP(p, ref)
 	int n = 0;
-	if (p->fd >= 0)
+	if (p->restAt < p->restLen)
+		n = (int) (p->restLen - p->restAt);
+	else if (p->fd >= 0)
 		ioctl(p->fd, FIONREAD, &n);
 	if (countPtr)
 		*countPtr = n;
@@ -684,7 +748,7 @@ OSStatus OTUnbind(EndpointRef ref)
 	{
 		int waiting = 0;
 		ioctl(p->fd, FIONREAD, &waiting);
-		if (waiting > 0)
+		if (waiting > 0 || p->restAt < p->restLen)
 			RET(p, kOTLookErr);
 	}
 	freePending(p);
@@ -1234,6 +1298,25 @@ OSStatus OTSndUData(EndpointRef ref, TUnitData* udata)
 	RET(p, kOTNoError);
 }
 
+// No datagram is longer than this.
+#define DATAGRAM_MAX 65536
+
+// Gives the reader the next part of a datagram that did not fit at once. Only the first part carries the address.
+static void readRest(OTProv* p, TUnitData* udata, OTFlags* flags)
+{
+	size_t n = p->restLen - p->restAt;
+	if (n > udata->udata.maxlen)
+		n = udata->udata.maxlen;
+	if (n > 0)
+		memcpy(udata->udata.buf, p->rest + p->restAt, n);
+	p->restAt += n;
+	udata->udata.len = (OTByteCount) n;
+	udata->addr.len = 0;
+	udata->opt.len = 0;
+	if (flags && p->restAt < p->restLen)
+		*flags = T_MORE;
+}
+
 static int udpReady(OTProv* p)
 {
 	if (p->closing)
@@ -1255,14 +1338,34 @@ OSStatus OTRcvUData(EndpointRef ref, TUnitData* udata, OTFlags* flags)
 		RET(p, kOTBadDataErr);
 	if (flags)
 		*flags = 0;
+	if (p->restAt < p->restLen)
+	{
+		readRest(p, udata, flags);
+		RET(p, kOTNoError);
+	}
+	if (!p->rest)
+		p->rest = malloc(DATAGRAM_MAX);
 	for (;;)
 	{
 		struct sockaddr_in from;
-		socklen_t sl = sizeof(from);
-		ssize_t n = recvfrom(p->fd, udata->udata.buf, udata->udata.maxlen, 0, (struct sockaddr*) &from, &sl);
+		struct iovec into[2] = { { udata->udata.buf, udata->udata.maxlen }, { p->rest, p->rest ? DATAGRAM_MAX : 0 } };
+		struct msghdr msg = { 0 };
+		msg.msg_name = &from;
+		msg.msg_namelen = sizeof(from);
+		msg.msg_iov = into;
+		msg.msg_iovlen = 2;
+		ssize_t n = recvmsg(p->fd, &msg, 0);
 		if (n >= 0)
 		{
 			OSStatus e = kOTNoError;
+			if ((size_t) n > udata->udata.maxlen)
+			{
+				p->restAt = 0;
+				p->restLen = (size_t) n - udata->udata.maxlen;
+				n = udata->udata.maxlen;
+				if (flags)
+					*flags = T_MORE;
+			}
 			udata->udata.len = (OTByteCount) n;
 			udata->opt.len = 0;
 			if (udata->addr.buf)

@@ -1,0 +1,5 @@
+module NotesUI {
+	header "NotesUI/NotesUI.h"
+	header "NotesUI/NotesUISwiftTypes.h"
+	export *
+}

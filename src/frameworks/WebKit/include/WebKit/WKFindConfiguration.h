@@ -19,5 +19,9 @@
 
 #import <Foundation/NSObject.h>
 
-@interface WKFindConfiguration : NSObject
+API_AVAILABLE(macos(10.15.4), ios(13.4))
+@interface WKFindConfiguration : NSObject <NSCopying>
+@property (nonatomic) BOOL backwards;
+@property (nonatomic) BOOL caseSensitive;
+@property (nonatomic) BOOL wraps;
 @end

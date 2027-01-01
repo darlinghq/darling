@@ -1,0 +1,4 @@
+module CorePhoneNumbersShim {
+	header "CorePhoneNumbersShim.h"
+	export *
+}

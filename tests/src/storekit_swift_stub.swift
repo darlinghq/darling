@@ -9,6 +9,11 @@
 import Darwin
 import Foundation
 import StoreKit
+#if canImport(UIKit)
+import UIKit
+#elseif TEST_AS_CATALYST
+#error("the Mac Catalyst build of this test cannot import UIKit")
+#endif
 
 private func fail(_ message: String) -> Never {
     fputs("FAIL: \(message)\n", stderr)
@@ -114,6 +119,15 @@ struct StoreKitSwiftStubTest {
         } catch {
             fail("AppTransaction.shared threw unexpected error: \(error)")
         }
+
+#if canImport(UIKit)
+        // Mac Catalyst only. There is no scene to pass here, so this covers linking and loading: the reference
+        // is kept by a branch that the optimizer cannot prove dead.
+        if CommandLine.arguments.contains("--never-run-instance-helpers") {
+            let review: @MainActor (UIWindowScene) -> Void = AppStore.requestReview(in:)
+            print(String(describing: review))
+        }
+#endif
 
         await drain(Transaction.unfinished, name: "Transaction.unfinished")
         await drain(Transaction.currentEntitlements, name: "Transaction.currentEntitlements")

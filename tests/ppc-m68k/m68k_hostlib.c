@@ -70,7 +70,6 @@ int main(void)
 	uint32_t regs = map(4096);
 	uint32_t stack = map(4096) + 2048;
 	uint32_t hole = map(4096);
-	munmap((void*) (uintptr_t) hole, 4096);
 	for (uint32_t i = 0; i < NSTUBS; i++)
 		put16(stubs + 2 * i, ILLEGAL);
 	check(lowmem >= M68K_LOWMEM_SIZE && stubs >= M68K_LOWMEM_SIZE && regs >= M68K_LOWMEM_SIZE, "the guest memory is above 0x10000");
@@ -100,6 +99,8 @@ int main(void)
 	check(ev == M68K_EVENT(M68K_EVENT_POLL, 0) && reg_pc(regs) == prog, "a budget of 10 ends an endless loop with POLL");
 
 	// MOVE.L (abs).L,D0 from a page that is not mapped: a host fault inside the engine, which ends the run as FAULT
+	// (unmapped only now, so that nothing the engine maps for itself takes its place)
+	munmap((void*) (uintptr_t) hole, 4096);
 	CODE(prog, 0x2039, (uint16_t) (hole >> 16), (uint16_t) hole);
 	put32(regs + offsetof(struct m68k_regs, pc), prog);
 	ev = m68k_run(ctx, regs, 0);

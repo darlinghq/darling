@@ -20,7 +20,28 @@
 #import <MapKit/MKPolylineRenderer.h>
 #import <darling-stub-forwarding.h>
 
+#import "MKOverlayInternal.h"
+
 @implementation MKPolylineRenderer
+
+- (instancetype)initWithPolyline:(MKPolyline *)polyline
+{
+    return [self initWithOverlay:polyline];
+}
+
+- (MKPolyline *)polyline
+{
+    return (MKPolyline *)self.overlay;
+}
+
+- (void)createPath
+{
+    MKPolyline *polyline = self.polyline;
+    CGMutablePathRef path = CGPathCreateMutable();
+    DarlingMKAddPoints(path, self, polyline);
+    self.path = path;
+    CGPathRelease(path);
+}
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {

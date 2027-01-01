@@ -17,6 +17,9 @@
 struct DarlingSVGRenderer {
     RsvgHandle *handle;
     DarlingSVGDimensions dimensions;
+    /* The point of the document at the origin of the canvas. */
+    double origin_x;
+    double origin_y;
     int contains_wide_gamut;
 };
 
@@ -218,6 +221,49 @@ static double root_dimension(xmlNodePtr root, const char *name, double reference
     return value;
 }
 
+/*
+ * QUIRK: A root dimension that is missing or not positive is that of the
+ * viewBox. Without a viewBox it is that of the bounds of the shapes with
+ * their strokes, and bounds that start right of or below the origin are drawn
+ * at the origin. macOS 26.7.3 reference, tests/src/core-svg-document.c.
+ */
+static void complete_dimensions(DarlingSVGRenderer *renderer, xmlDocPtr xml, const RsvgRectangle *box)
+{
+    DarlingSVGDimensions *size = &renderer->dimensions;
+    if (size->width > 0 && size->height > 0) {
+        return;
+    }
+    size->width = size->width > 0 ? size->width : box->width;
+    size->height = size->height > 0 ? size->height : box->height;
+
+    /* librsvg draws nothing with a zero, and with one dimension it does not keep the scale. */
+    xmlNodePtr root = xmlDocGetRootElement(xml);
+    xmlUnsetProp(root, BAD_CAST "width");
+    xmlUnsetProp(root, BAD_CAST "height");
+    xmlChar *text = NULL;
+    int length = 0;
+    xmlDocDumpMemory(xml, &text, &length);
+    RsvgHandle *handle = text ? rsvg_handle_new_from_data(text, length, NULL) : NULL;
+    xmlFree(text);
+    if (!handle) {
+        return;
+    }
+    rsvg_handle_set_dpi(handle, 72.0);
+    g_object_unref(renderer->handle);
+    renderer->handle = handle;
+
+    const RsvgRectangle viewport = { .width = 100, .height = 100 };
+    RsvgRectangle ink;
+    if ((size->width > 0 && size->height > 0) ||
+        !rsvg_handle_get_geometry_for_layer(handle, NULL, &viewport, &ink, NULL, NULL)) {
+        return;
+    }
+    size->width = size->width > 0 ? size->width : ink.width;
+    size->height = size->height > 0 ? size->height : ink.height;
+    renderer->origin_x = fmax(ink.x, 0);
+    renderer->origin_y = fmax(ink.y, 0);
+}
+
 DarlingSVGRenderer *darling_svg_create(const uint8_t *bytes, uint32_t length)
 {
     if (!bytes || length == 0 || length > INT_MAX) {
@@ -236,7 +282,7 @@ DarlingSVGRenderer *darling_svg_create(const uint8_t *bytes, uint32_t length)
         xmlFreeDoc(xml);
         return NULL;
     }
-    DarlingSVGRenderer *renderer = malloc(sizeof(*renderer));
+    DarlingSVGRenderer *renderer = calloc(1, sizeof(*renderer));
     if (!renderer) {
         g_object_unref(handle);
         xmlFreeDoc(xml);
@@ -262,6 +308,7 @@ DarlingSVGRenderer *darling_svg_create(const uint8_t *bytes, uint32_t length)
         .height = height
     };
     renderer->contains_wide_gamut = contains_wide_gamut(root);
+    complete_dimensions(renderer, xml, &box);
     xmlFreeDoc(xml);
     return renderer;
 }
@@ -297,7 +344,9 @@ int darling_svg_layer_bounds(DarlingSVGRenderer *renderer, const char *fragment,
     if (!rsvg_handle_get_geometry_for_layer(renderer->handle, fragment, &viewport, NULL, &logical, NULL)) {
         return 0;
     }
-    *bounds = (DarlingSVGRectangle) { logical.x, logical.y, logical.width, logical.height };
+    *bounds = (DarlingSVGRectangle) {
+        logical.x - renderer->origin_x, logical.y - renderer->origin_y, logical.width, logical.height
+    };
     return 1;
 }
 
@@ -320,7 +369,10 @@ int darling_svg_render(DarlingSVGRenderer *renderer, double canvas_width, double
     }
     cairo_t *cr = cairo_create(surface);
     cairo_scale(cr, width / canvas_width, height / canvas_height);
-    RsvgRectangle viewport = { .width = canvas_width, .height = canvas_height };
+    cairo_translate(cr, -renderer->origin_x, -renderer->origin_y);
+    RsvgRectangle viewport = {
+        .width = canvas_width + renderer->origin_x, .height = canvas_height + renderer->origin_y
+    };
     int drawn = rsvg_handle_render_document(renderer->handle, cr, &viewport, NULL);
     cairo_destroy(cr);
     if (drawn) {

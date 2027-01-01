@@ -78,6 +78,7 @@ void ensureSystemAccounts(void);
 void writeAccountFiles(void);
 void ensureSystemDirLinks(void);
 void ensureZoneinfoLink(void);
+void ensureLocaltimeLink(void);
 void ensureGlobalPreferences(void);
 void ensureSharedTmpModes(void);
 

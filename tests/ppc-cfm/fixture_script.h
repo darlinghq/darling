@@ -13,9 +13,10 @@
 
 enum {
 	FS_MAX = 24576,
-	FS_MAX_ARGS = 8, FS_MAX_CALLS = 160, FS_MAX_IMPORTS = 120,
+	FS_MAX_ARGS = 10, FS_MAX_CALLS = 160, FS_MAX_IMPORTS = 120,
 	FS_SLOTS_AT = 8,
-	FS_USER_AT = 512, FS_USER_LEN = 1536,
+	FS_FRAME = 96,
+	FS_USER_AT = 512, FS_USER_LEN = 1792,
 	FS_RESULTS_AT = FS_USER_AT + FS_USER_LEN,
 	FS_NONE = 0, FS_IMM = 1, FS_PTR = 2, FS_RES = 3, FS_LD16 = 4, FS_LD32 = 5, FS_IMPORT = 6,
 };
@@ -56,6 +57,16 @@ static void fs_emit(struct fs_code *c, uint32_t insn)
 	c->w[c->n++] = insn;
 }
 
+/* Routines of the application for the Toolbox to call: count of them, one after the other in words (nwords), the first instruction of number i at
+   entry[i]. The application makes their transition vectors at vectors_at of the user area, 8 bytes each, and stores the address of the user area
+   at base_at, before the first call. NULL for an application without them. */
+struct fs_routines {
+	const uint32_t *words;
+	unsigned nwords, count, entry[4];
+	int vectors_at, base_at;
+};
+static const struct fs_routines *fs_routines;
+
 /* The code that loads the 32-bit value v into register reg */
 static void fs_li32(struct fs_code *c, unsigned reg, uint32_t v)
 {
@@ -74,7 +85,7 @@ static size_t fs_build(uint8_t *b, size_t cap, const struct fs_call *calls, unsi
 {
 	static struct fs_code code;
 	const char *names[FS_MAX_IMPORTS + 1];
-	unsigned slot_of[FS_MAX_CALLS], imports = 0, i, j, k;
+	unsigned slot_of[FS_MAX_CALLS], routine_at[4], imports = 0, i, j, k;
 	uint32_t data_len = FS_RESULTS_AT + 4 * ncalls;
 
 	if (ncalls > FS_MAX_CALLS)
@@ -93,13 +104,25 @@ static size_t fs_build(uint8_t *b, size_t cap, const struct fs_call *calls, unsi
 	memset(&code, 0, sizeof code);
 	fs_emit(&code, FX_MFLR_R0);
 	fs_emit(&code, fx_d(FX_OP_STW, 0, 1, 8));
-	fs_emit(&code, fx_d(FX_OP_STWU, 1, 1, -64));
-	fs_emit(&code, fx_d(FX_OP_STW, 31, 1, 60));
+	fs_emit(&code, fx_d(FX_OP_STWU, 1, 1, -FS_FRAME));
+	fs_emit(&code, fx_d(FX_OP_STW, 31, 1, FS_FRAME - 4));
 	fs_emit(&code, fx_x(FX_XO_OR, 2, 31, 2));  /* mr r31, r2 */
+	if (fs_routines != NULL) {
+		/* the vector of main is at the start of the data: its code address is that of the code section */
+		fs_emit(&code, fx_d(FX_OP_LWZ, 4, 2, 0));
+		for (i = 0; i < fs_routines->count; i++) {
+			routine_at[i] = code.n;
+			fs_emit(&code, fx_d(FX_OP_ADDI, 3, 4, 0));
+			fs_emit(&code, fx_d(FX_OP_STW, 3, 2, FS_USER_AT + fs_routines->vectors_at + 8 * (int)i));
+			fs_emit(&code, fx_d(FX_OP_STW, 2, 2, FS_USER_AT + fs_routines->vectors_at + 8 * (int)i + 4));
+		}
+		fs_emit(&code, fx_d(FX_OP_ADDI, 3, 2, FS_USER_AT));
+		fs_emit(&code, fx_d(FX_OP_STW, 3, 2, FS_USER_AT + fs_routines->base_at));
+	}
 	for (i = 0; i < ncalls; i++) {
 		for (k = 0; k < FS_MAX_ARGS && calls[i].a[k].kind != FS_NONE; k++) {
 			const struct fs_arg *a = &calls[i].a[k];
-			unsigned reg = 3 + k;
+			unsigned reg = k < 8 ? 3 + k : 11;  /* the ninth and the tenth go on the stack */
 
 			if (a->kind == FS_IMM)
 				fs_li32(&code, reg, (uint32_t)a->v);
@@ -118,6 +141,8 @@ static size_t fs_build(uint8_t *b, size_t cap, const struct fs_call *calls, unsi
 					return 0;
 				fs_emit(&code, fx_d(FX_OP_LWZ, reg, 2, FS_SLOTS_AT + 4 * (int)j));
 			}
+			if (k >= 8)
+				fs_emit(&code, fx_d(FX_OP_STW, reg, 1, 24 + 4 * (int)k));
 		}
 		fs_emit(&code, fx_d(FX_OP_LWZ, 12, 2, FS_SLOTS_AT + 4 * (int)slot_of[i]));
 		fs_emit(&code, fx_d(FX_OP_STW, 2, 1, 20));
@@ -145,11 +170,17 @@ static size_t fs_build(uint8_t *b, size_t cap, const struct fs_call *calls, unsi
 	fs_emit(&code, 0x7C02F800);                 /* cmpw r2, r31 */
 	fs_emit(&code, 0x41820008);                 /* beq .+8 */
 	fs_emit(&code, fx_d(FX_OP_ORI, 3, 3, 1));   /* ori r3, r3, 1: r2 did not come back */
-	fs_emit(&code, fx_d(FX_OP_LWZ, 31, 1, 60));
-	fs_emit(&code, fx_d(FX_OP_ADDI, 1, 1, 64));
+	fs_emit(&code, fx_d(FX_OP_LWZ, 31, 1, FS_FRAME - 4));
+	fs_emit(&code, fx_d(FX_OP_ADDI, 1, 1, FS_FRAME));
 	fs_emit(&code, fx_d(FX_OP_LWZ, 0, 1, 8));
 	fs_emit(&code, FX_MTLR_R0);
 	fs_emit(&code, FX_BLR);
+	if (fs_routines != NULL) {
+		for (i = 0; i < fs_routines->count; i++)
+			code.w[routine_at[i]] = fx_d(FX_OP_ADDI, 3, 4, (int)(4 * (code.n + fs_routines->entry[i])));
+		for (i = 0; i < fs_routines->nwords; i++)
+			fs_emit(&code, fs_routines->words[i]);
+	}
 	return fx_import_app(b, cap, code.w, code.n, data_len, names, imports, data);
 }
 

@@ -28,6 +28,7 @@ static NSString *const VolumeKey = @"CACHE_DELETE_VOLUME";
 static NSString *const AmountKey = @"CACHE_DELETE_AMOUNT";
 static NSString *const ErrorKey = @"CACHE_DELETE_ERROR";
 
+// The key is what callers look for. The texts are our own.
 static NSDictionary *purgeError(NSString *message)
 {
     return @{ErrorKey: message};
@@ -121,7 +122,7 @@ static uint64_t freeSpaceGoal(const struct statfs *status, int64_t amount)
 {
     NSDictionary *userInfo = underlyingError ? @{NSUnderlyingErrorKey: underlyingError} : nil;
     NSError *error = [NSError errorWithDomain:@"CacheDeleteErrorDomain" code:2 userInfo:userInfo];
-    [self finish:purgeError([NSString stringWithFormat:@"Failed to purge space: %@", error])];
+    [self finish:purgeError([NSString stringWithFormat:@"purge request not carried out: %@", error])];
 }
 
 - (void)start:(NSDictionary *)options token:(NSString *)token
@@ -130,7 +131,7 @@ static uint64_t freeSpaceGoal(const struct statfs *status, int64_t amount)
     struct statfs status;
     NSString *mountPoint = writableMountPoint(volume, &status);
     if (!mountPoint) {
-        [self finish:purgeError([NSString stringWithFormat:@"Bad volume: %@", volume])];
+        [self finish:purgeError([NSString stringWithFormat:@"cannot use this volume: %@", volume])];
         return;
     }
 
@@ -195,7 +196,7 @@ static void dispatchPurgeRequest(CFDictionaryRef options, NSString *token, Purge
     } else if (completion) {
         dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
             @autoreleasepool {
-                completion((CFDictionaryRef)purgeError(@"Failed to allocate purge request"));
+                completion((CFDictionaryRef)purgeError(@"No memory to start freeing space"));
             }
         });
     }
@@ -225,7 +226,7 @@ static NSDictionary *purgeableError(NSError *underlyingError)
 {
     NSDictionary *userInfo = underlyingError ? @{NSUnderlyingErrorKey: underlyingError} : nil;
     NSError *error = [NSError errorWithDomain:@"CacheDeleteErrorDomain" code:2 userInfo:userInfo];
-    return purgeError([NSString stringWithFormat:@"CacheDeleteCopyPurgeableSpaceWithInfo error: %@", error]);
+    return purgeError([NSString stringWithFormat:@"no answer about purgeable space: %@", error]);
 }
 
 @interface CacheDeletePurgeableRequest : NSObject {
@@ -341,7 +342,7 @@ CFDictionaryRef CacheDeleteCopyPurgeableSpaceWithInfo(CFDictionaryRef options)
         struct statfs status;
         NSString *mountPoint = volumeMountPoint(volume, &status, NO);
         if (!mountPoint) {
-            result = [purgeError([NSString stringWithFormat:@"Bad volume: %@", volume]) retain];
+            result = [purgeError([NSString stringWithFormat:@"cannot use this volume: %@", volume]) retain];
         } else {
             CacheDeletePurgeableRequest *req = [[CacheDeletePurgeableRequest alloc] init];
             if (req) {

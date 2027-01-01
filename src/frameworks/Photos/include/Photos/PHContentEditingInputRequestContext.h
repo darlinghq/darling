@@ -17,8 +17,8 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <Photos/PHMediaRequestContext.h>
 
-@interface PHContentEditingInputRequestContext : NSObject
+@interface PHContentEditingInputRequestContext : PHMediaRequestContext
 
 @end

@@ -60,7 +60,7 @@ enum {
 enum { X_ORIENTATION = 0, X_SCALE = 2 };
 
 enum { PR_ERR_NONE = 0, PR_ERR_IO = -36, PR_ERR_MEM_FULL = -108, PR_ERR_NO_DRIVER = -192 };
-enum { BJ_SPOOL_LOOP = 1, DEV_LASER = 3, PAGE_ALL = 9999, DPI = 72 };
+enum { BJ_SPOOL_LOOP = 1, DEV_LASER = 3, PAGE_ALL = 9999, DPI = 72, RECORD_VERSION = 7 };
 
 /* PMDestinationType is a UInt16 (PMDefinitions.h): the call stores two bytes */
 #define PM_DESTINATION_FILE 2u
@@ -520,7 +520,7 @@ void classic_pr_PrintDefault(void *hPrint)
 		return;
 	}
 	memset(rec, 0, TPRINT_SIZE);
-	classic_put16(rec + TP_VERSION, 7);
+	classic_put16(rec + TP_VERSION, RECORD_VERSION);
 	classic_put16(rec + TP_JOB + JOB_FST, 1);
 	classic_put16(rec + TP_JOB + JOB_LST, PAGE_ALL);
 	classic_put16(rec + TP_JOB + JOB_COPIES, 1);
@@ -547,6 +547,12 @@ uint8_t classic_pr_Validate(void *hPrint)
 		set_error(PR_ERR_MEM_FULL);
 		return 0;
 	}
+	/* A record of another printer driver, or one that was never filled in, gets the default values (Inside Macintosh: Imaging With
+	   QuickDraw, "PrValidate"). Darling's driver knows its records by the version that PrintDefault writes. */
+	if (classic_get16(rec + TP_VERSION) != RECORD_VERSION) {
+		classic_pr_PrintDefault(hPrint);
+		return 1;
+	}
 	memcpy(before, rec, TPRINT_SIZE);
 	format = format_from_record(rec);
 	if (format == NULL) {
@@ -555,7 +561,6 @@ uint8_t classic_pr_Validate(void *hPrint)
 	}
 	record_from_format(rec, format);
 	PMRelease(format);
-	classic_put16(rec + TP_VERSION, 7);
 	first = (int16_t)classic_get16(rec + TP_JOB + JOB_FST);
 	last = (int16_t)classic_get16(rec + TP_JOB + JOB_LST);
 	copies = (int16_t)classic_get16(rec + TP_JOB + JOB_COPIES);

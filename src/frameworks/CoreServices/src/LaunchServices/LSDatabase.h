@@ -64,4 +64,7 @@ __attribute__((visibility("hidden"))) FMDatabase* _LSDatabaseLeave(LSDatabaseRef
 // The registry, or nil when it cannot be opened.
 __attribute__((visibility("hidden"))) LSDatabaseRef getDatabaseQueue(void);
 
+// Waits, once per process, until launchservicesd has registered the installed applications (LaunchServices.c)
+__attribute__((visibility("hidden"))) void _LSWaitForRegistrations(void);
+
 #endif

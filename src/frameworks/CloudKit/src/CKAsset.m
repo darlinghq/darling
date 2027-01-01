@@ -29,9 +29,9 @@
 - (instancetype)initWithFileURL:(NSURL *)fileURL
 {
     if (fileURL == nil)
-        CKRaiseInvalid(NSInvalidArgumentException, @"Null fileURL");
+        CKRaiseInvalid(NSInvalidArgumentException, @"An asset needs the URL of its file");
     if (![fileURL isFileURL])
-        CKRaiseInvalid(NSInvalidArgumentException, @"Non-file URL");
+        CKRaiseInvalid(NSInvalidArgumentException, @"The URL of an asset has to lead to a file");
     if ((self = [super init]))
         _fileURL = [fileURL copy];
     return self;

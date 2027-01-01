@@ -17,7 +17,12 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#ifndef CONTACTS_CNSOCIALPROFILE_H
+#define CONTACTS_CNSOCIALPROFILE_H
+
+#import <Foundation/Foundation.h>
+
+NS_ASSUME_NONNULL_BEGIN
 
 extern NSString * const CNSocialProfileServiceFacebook API_AVAILABLE(macos(10.11));
 extern NSString * const CNSocialProfileServiceFlickr API_AVAILABLE(macos(10.11));
@@ -33,6 +38,22 @@ extern NSString * const CNSocialProfileURLStringKey API_AVAILABLE(macos(10.11));
 extern NSString * const CNSocialProfileUserIdentifierKey API_AVAILABLE(macos(10.11));
 extern NSString * const CNSocialProfileUsernameKey API_AVAILABLE(macos(10.11));
 
-@interface CNSocialProfile : NSObject
+// The account of a contact at a social network.
+API_AVAILABLE(macos(10.11))
+@interface CNSocialProfile : NSObject <NSCopying, NSSecureCoding>
+
+@property (readonly, copy, NS_NONATOMIC_IOSONLY) NSString *urlString;
+@property (readonly, copy, NS_NONATOMIC_IOSONLY) NSString *username;
+@property (readonly, copy, NS_NONATOMIC_IOSONLY) NSString *userIdentifier;
+@property (readonly, copy, NS_NONATOMIC_IOSONLY) NSString *service;
+
+- (instancetype)initWithUrlString:(nullable NSString *)urlString username:(nullable NSString *)username userIdentifier:(nullable NSString *)userIdentifier service:(nullable NSString *)service;
+
++ (NSString *)localizedStringForKey:(NSString *)key;
++ (NSString *)localizedStringForService:(NSString *)service;
 
 @end
+
+NS_ASSUME_NONNULL_END
+
+#endif

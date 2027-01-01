@@ -13,7 +13,7 @@
 - (instancetype)initWithItemProvider: (NSItemProvider *)itemProvider
 {
 	if ((self = [super initWithItemIdentifier: @"com.apple.SharedWithYou.collaborate"])) {
-		self.label = @"Collaborate";
+		self.label = @"Sharing";
 		self.itemProvider = itemProvider;
 	}
 	return self;

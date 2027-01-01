@@ -65,14 +65,16 @@ static Boolean read_fork_at(FSIORefNum fork, SInt64 offset, void *buffer, ByteCo
 	return FSReadFork(fork, fsFromStart, offset, length, buffer, &actual) == noErr && actual == length;
 }
 
-/* The resource map is at the offset the file header gives; its type list holds one entry per resource type. */
-static Boolean resource_fork_has_code(const FSRef *ref)
+/* The resource map is at the offset the file header gives; its type list holds one entry per resource type, whose reference
+   list holds the ID and the data's offset of each resource (Inside Macintosh: More Macintosh Toolbox, "Resource File
+   Format"). Finds the first of the types, and of it the resource with the ID; with data, its first length bytes are read. */
+static Boolean find_resource(const FSRef *ref, const char *const *types, int type_count, int id, uint8_t *data, uint32_t length)
 {
 	HFSUniStr255 name;
 	FSIORefNum fork;
 	SInt64 size;
 	uint8_t head[16];
-	uint32_t map_offset, map_length;
+	uint32_t data_offset, map_offset, map_length;
 	uint8_t *map = NULL;
 	Boolean found = FALSE;
 
@@ -80,6 +82,7 @@ static Boolean resource_fork_has_code(const FSRef *ref)
 		return FALSE;
 	if (FSGetForkSize(fork, &size) != noErr || size < (SInt64) sizeof(head) || !read_fork_at(fork, 0, head, sizeof(head)))
 		goto out;
+	data_offset = be32(head);
 	map_offset = be32(head + 4);
 	map_length = be32(head + 12);
 	if (map_length < 28 || map_offset > size || map_length > size - map_offset)
@@ -94,13 +97,35 @@ static Boolean resource_fork_has_code(const FSRef *ref)
 	{
 		uint32_t count = (be16(map + list) + 1) & 0xFFFF;
 
-		for (uint32_t i = 0; i < count && list + 2 + 8 * (i + 1) <= map_length; i++)
+		for (uint32_t i = 0; !found && i < count && list + 2 + 8 * (i + 1) <= map_length; i++)
 		{
 			const uint8_t *type = map + list + 2 + 8 * i;
+			int wanted = 0;
 
-			if (memcmp(type, "CODE", 4) == 0 || memcmp(type, "cfrg", 4) == 0 || memcmp(type, "DRVR", 4) == 0)
+			while (wanted < type_count && memcmp(type, types[wanted], 4) != 0)
+				wanted++;
+			if (wanted == type_count)
+				continue;
+			if (data == NULL)
 			{
 				found = TRUE;
+				break;
+			}
+
+			uint32_t resources = be16(type + 4) + 1, first = list + be16(type + 6);
+
+			for (uint32_t r = 0; r < resources && first + 12 * (r + 1) <= map_length; r++)
+			{
+				const uint8_t *entry = map + first + 12 * r;
+				uint8_t stored[4];
+
+				if ((int16_t) be16(entry) != id)
+					continue;
+
+				SInt64 at = (SInt64) data_offset + (be32(entry + 4) & 0xFFFFFF);
+
+				found = read_fork_at(fork, at, stored, sizeof(stored)) && be32(stored) >= length
+					&& read_fork_at(fork, at + 4, data, length);
 				break;
 			}
 		}
@@ -109,6 +134,33 @@ out:
 	free(map);
 	FSCloseFork(fork);
 	return found;
+}
+
+static Boolean resource_fork_has_code(const FSRef *ref)
+{
+	static const char *const code[] = { "CODE", "cfrg", "DRVR" };
+
+	return find_resource(ref, code, 3, 0, NULL, 0);
+}
+
+Boolean _LSClassicTakesAppleEvents(CFURLRef url)
+{
+	static const char *const carbon[] = { "carb", "plst" }, *const size[] = { "SIZE" };
+	char path[PATH_MAX];
+	FSRef ref;
+	uint8_t flags[2];
+
+	if (url == NULL || !CFURLGetFileSystemRepresentation(url, true, (UInt8 *) path, sizeof(path))
+			|| FSPathMakeRef((const UInt8 *) path, &ref, NULL) != noErr)
+		return FALSE;
+	if (find_resource(&ref, carbon, 2, 0, NULL, 0))
+		return TRUE;
+	/* 'SIZE' 0 (and 1) hold the user's choice and go before 'SIZE' -1, the developer's (Inside Macintosh: Processes,
+	   "The Size Resource"); isHighLevelEventAware is the bit 0x0040 of the flags */
+	for (int id = 1; id >= -1; id--)
+		if (find_resource(&ref, size, 1, id, flags, sizeof(flags)))
+			return (be16(flags) & 0x0040) != 0;
+	return FALSE;
 }
 
 /* A file with classic code: a regular file whose data fork is a PEF container or whose resource fork has CODE or cfrg resources. The Finder type does not

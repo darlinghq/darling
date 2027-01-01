@@ -30,6 +30,7 @@ int main(void)
 		expectSize([AVAssetReader class], 2);
 		expectSize([AVAssetReaderOutput class], 2);
 		expectSize([AVAssetImageGenerator class], 2);
+		expectSize([AVAssetExportSession class], 2);
 		// AVAssetReaderOutput's and its own
 		expectSize([AVAssetReaderTrackOutput class], 3);
 

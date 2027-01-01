@@ -41,6 +41,9 @@ static const struct XMPNamespace kNamespaces[] = {
 	{ "xmpRights", "http://ns.adobe.com/xap/1.0/rights/" },
 	{ "photoshop", "http://ns.adobe.com/photoshop/1.0/" },
 	{ "Iptc4xmpCore", "http://iptc.org/std/Iptc4xmpCore/1.0/xmlns/" },
+	// IPTC Photo Metadata Standard, IPTC Extension schema:
+	// https://iptc.org/std/photometadata/specification/IPTC-PhotoMetadata
+	{ "Iptc4xmpExt", "http://iptc.org/std/Iptc4xmpExt/2008-02-29/" },
 };
 
 static NSString *const kRDFNamespace = @"http://www.w3.org/1999/02/22-rdf-syntax-ns#";
@@ -305,9 +308,9 @@ CGMutableImageMetadataRef CGImageMetadataCreateMutableCopy(CGImageMetadataRef me
 static void appendEscaped(NSMutableString *out, NSString *text)
 {
 	NSMutableString *escaped = [NSMutableString stringWithString:text];
-	[escaped replaceOccurrencesOfString:@"&" withString:@"&amp;" options:0 range:NSMakeRange(0, [escaped length])];
-	[escaped replaceOccurrencesOfString:@"<" withString:@"&lt;" options:0 range:NSMakeRange(0, [escaped length])];
-	[escaped replaceOccurrencesOfString:@">" withString:@"&gt;" options:0 range:NSMakeRange(0, [escaped length])];
+	[escaped replaceOccurrencesOfString:@"&" withString:@"&amp;" options:NSLiteralSearch range:NSMakeRange(0, [escaped length])];
+	[escaped replaceOccurrencesOfString:@"<" withString:@"&lt;" options:NSLiteralSearch range:NSMakeRange(0, [escaped length])];
+	[escaped replaceOccurrencesOfString:@">" withString:@"&gt;" options:NSLiteralSearch range:NSMakeRange(0, [escaped length])];
 	[out appendString:escaped];
 }
 

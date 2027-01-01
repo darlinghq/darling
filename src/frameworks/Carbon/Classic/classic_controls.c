@@ -29,6 +29,8 @@ CLASSIC_LATE_VOID(HLock, (void *h), (h))
 CLASSIC_LATE_VOID(HNoPurge, (void *h), (h))
 CLASSIC_LATE_VOID(_HISetClassicControlDefinitions, (void *loader), (loader))
 CLASSIC_LATE_VOID(_HISetClassicResourceLoader, (void *loader), (loader))
+CLASSIC_LATE(int32_t, _HIStandardControlDefinition, (int16_t var_code, void *control, int16_t message, void *param),
+	(var_code, control, message, param))
 /* the public registration of a control definition function (HIToolbox Controls.h): kControlDefProcPtr is 0 */
 CLASSIC_LATE(int32_t, RegisterControlDefinition, (int16_t id, const void *spec, void *conversion), (id, spec, conversion))
 
@@ -143,6 +145,11 @@ static uint8_t *resource_loader(uint32_t type, int16_t id, int32_t *size)
 	memcpy(copy, bytes, length);
 	*size = (int32_t)length;
 	return copy;
+}
+
+int32_t classic_standard_cdef(int16_t var_code, void *control, int16_t message, void *param)
+{
+	return _HIStandardControlDefinition(var_code, control, message, param);
 }
 
 void classic_controls_bind(const struct classic_glue_env *env)

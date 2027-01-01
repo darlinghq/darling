@@ -62,6 +62,10 @@ typedef struct DateTimeRec DateTimeRec;
 
 OSErr ReadDateTime(unsigned long* time);
 void GetTime(DateTimeRec* d);
+#if !__LP64__
+OSErr SetDateTime(unsigned long time);
+void SetTime(const DateTimeRec* d);
+#endif
 void DateToSeconds(const DateTimeRec* d, unsigned long* secs);
 void SecondsToDate(unsigned long secs, DateTimeRec* d);
 
@@ -88,6 +92,14 @@ union LongDateRec {
 	short list[14];
 };
 typedef union LongDateRec LongDateRec;
+#if !__LP64__
+enum {
+	smallDateBit = 31, validDateFields = -1, maxDateField = 10,
+	eraMask = 1, yearMask = 2, monthMask = 4, dayMask = 8, hourMask = 16, minuteMask = 32,
+	secondMask = 64, dayOfWeekMask = 128, dayOfYearMask = 256, weekOfYearMask = 512, pmMask = 1024
+};
+short ValidDate(const LongDateRec* vDate, long flags, LongDateTime* newSecs);
+#endif
 
 // Dates and times as text, in the formats of intlHandle (an 'itl0' record for the short date and the time, an 'itl1' record
 // for the long and abbreviated dates), or with a NULL handle of resource 0 of that type, or of the United States

@@ -34,7 +34,7 @@
 - (instancetype)initWithZoneID:(CKRecordZoneID *)zoneID subscriptionID:(CKSubscriptionID)subscriptionID
 {
     if (zoneID == nil)
-        CKRaiseInvalid(@"CKException", @"zoneID can not be nil");
+        CKRaiseInvalid(@"CKException", @"A zone subscription needs the ID of its zone");
     if ((self = [self _initWithSubscriptionID:subscriptionID]))
         _zoneID = [zoneID copy];
     return self;

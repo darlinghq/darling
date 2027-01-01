@@ -19,7 +19,10 @@
 
 #include <OSServices/IconStorage.h>
 #include <OSServices/KeychainCore.h>
+#include <OSServices/NSLCore.h>
 #include <OSServices/OpenTransport.h>
 #include <OSServices/OpenTransportProviders.h>
 #include <OSServices/OpenTransportProtocol.h>
 #include <OSServices/Power.h>
+#include <OSServices/SCSI.h>
+#include <OSServices/SystemSound.h>

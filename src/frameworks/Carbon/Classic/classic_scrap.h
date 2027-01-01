@@ -15,6 +15,13 @@
 
 /* The host address of the low-memory block (the ScrapStuff record is in it) */
 void classic_scrap_bind(uint8_t *lowmem);
+enum classic_scrap_refresh_point {
+	CLASSIC_SCRAP_POLL,
+	CLASSIC_SCRAP_INPUT,
+	CLASSIC_SCRAP_INFO
+};
+void classic_scrap_refresh(int point);
+void classic_scrap_note_put(int32_t length);
 
 int32_t classic_scrap_ZeroScrap(void);
 int32_t classic_scrap_PutScrap(int32_t length, uint32_t type, void *source);

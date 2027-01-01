@@ -35,6 +35,7 @@ add_framework(AVFoundation
         src/AVPlayerLayerIntermediateLayer.m
         src/AVPlayerLayerInternal.m
         src/AVPlayerLayer.m
+        src/AVPlayerCaptionLayer.m
         src/AVPlaybackEngine.m
         src/CMTimeAsValue.m
         src/CMTimeRangeAsValue.m
@@ -336,10 +337,15 @@ add_framework(AVFoundation
         src/AVCaptureSessionInternal.m
         src/AVCaptureSessionInternalState.m
         src/AVCaptureSession.m
+        src/AVCaptureMultiCamSession.m
+        src/AVCaptureSystemPressure.m
+        src/AVCapturePhotoOutput.m
         src/AVCaptureVideoDataOutputCallbackData.m
         src/AVCaptureVideoDataOutputInternal.m
         src/AVCaptureVideoDataOutput.m
         src/camera/DarlingCameraBackend.m
+        src/audio/DarlingAudioCapture.m
+        src/audio/DarlingAudioSamples.c
         src/camera/DarlingCameraFrame.c
         src/screen/DarlingScreenCaptureBackend.m
         src/AVCaptureVideoPreviewLayerInternal.m
@@ -453,6 +459,8 @@ add_framework(AVFoundation
         src/AVAggregateAssetDownloadTask.m
         src/AVAssetDownloadSessionInternal.m
         src/AVAssetDownloadSession.m
+        src/AVAssetDownloadTask.m
+        src/AVAssetVariant.m
         src/AVPlayerItemOutputInternal.m
         src/AVPlayerItemOutput.m
         src/AVPlayerItemVideoOutputInternal.m
@@ -466,6 +474,8 @@ add_framework(AVFoundation
         src/AVSampleBufferDisplayLayerContentLayer.m
         src/AVSampleBufferDisplayLayerInternal.m
         src/AVSampleBufferDisplayLayer.m
+        src/DarlingVideoLayerImage.m
+        src/AVSampleBufferVideoRenderer.m
         src/AVVideoPerformanceMetricsInternal.m
         src/AVVideoPerformanceMetrics.m
         src/AVAssetCollectionInspector.m
@@ -540,9 +550,11 @@ add_framework(AVFoundation
         swscale
 )
 
-# The camera and screen capture backends are internal to AVFoundation, so their C functions are not exported.
+# The capture backends are internal to AVFoundation, so their C functions are not exported.
 set_source_files_properties(
     src/camera/DarlingCameraBackend.m
+    src/audio/DarlingAudioCapture.m
+    src/audio/DarlingAudioSamples.c
     src/camera/DarlingCameraFrame.c
     src/screen/DarlingScreenCaptureBackend.m
     PROPERTIES COMPILE_OPTIONS "-fvisibility=hidden"

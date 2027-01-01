@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleExecutable</key>
+	<string>UIKit</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.apple.UIKit</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>UIKit</string>
+	<key>CFBundlePackageType</key>
+	<string>FMWK</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0</string>
+	<!-- Programs compare it to tell UIKit releases apart. 9126 is UIKit of macOS 26 (the 26.5 SDK's UIKit.tbd has
+	     9126.5.5, macOS 26.7.3 has 9126.6.8). GUESS: 9126.4 for the 26.4 that Darling reports. -->
+	<key>CFBundleVersion</key>
+	<string>9126.4</string>
+</dict>
+</plist>

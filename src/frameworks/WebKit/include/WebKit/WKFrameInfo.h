@@ -19,6 +19,11 @@
 
 #include <Foundation/Foundation.h>
 
-@interface WKFrameInfo : NSObject
+@class WKSecurityOrigin, WKWebView;
 
+@interface WKFrameInfo : NSObject <NSCopying>
+@property (nonatomic, readonly, getter=isMainFrame) BOOL mainFrame;
+@property (nonatomic, readonly, copy) NSURLRequest *request;
+@property (nonatomic, readonly) WKSecurityOrigin *securityOrigin API_AVAILABLE(macos(10.11), ios(9.0));
+@property (nonatomic, readonly, weak) WKWebView *webView API_AVAILABLE(macos(10.13), ios(11.0));
 @end

@@ -82,11 +82,25 @@ func pieces(_ phrase: Any) -> [String] {
 	}
 }
 
+struct Refusals: _AssistantIntentsProvider {
+	static var intents: [_AssistantIntent] {}
+	static var negativePhrases: [_AssistantIntent.NegativeAssistantIntentPhrases] {
+		_AssistantIntent.NegativeAssistantIntentPhrases(for: ShowAlbum.self) {
+			"Hide the albums"
+			"Delete the albums"
+		}
+	}
+}
+
 func intents<P: _AssistantIntentsProvider>(_ type: P.Type) -> Int { P.intents.count }
 func others<P: _AssistantIntentsProvider>(_ type: P.Type) -> Int { P.negativePhrases.count + P.uniqueEntities.count }
 func isReserved<I: AssistantSchemaIntent>(_ type: I.Type) -> Bool { I.isAssistantOnly }
 
 check(intents(Provider.self) == 2, "the intents of a provider")
+let refused = Refusals.negativePhrases
+check(refused.count == 1 && stored(refused[0], "phrases") as? [String] == ["Hide the albums", "Delete the albums"],
+      "phrases that do not run an intent")
+check(_AssistantIntent.ParameterValueBuilder.buildBlock().isEmpty, "no examples")
 let kept = Provider.intents
 let phrases = kept.map { list(stored($0, "phrases")).map(pieces) }
 check(phrases.first == [["Show ", "[name]", " in ", "[token applicationName]"], ["Show ", "[count]", " albums"],

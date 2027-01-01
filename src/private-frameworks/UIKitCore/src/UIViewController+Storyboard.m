@@ -86,8 +86,8 @@ static NSString *defaultNibPath(UIViewController *controller, NSBundle *bundle)
 		name = [name substringFromIndex:dot.location + 1];
 	if ([name hasSuffix:@"Controller"]) {
 		NSString *shorter = [name substringToIndex:[name length] - [@"Controller" length]];
-		NSString *path = [bundle pathForResource:shorter ofType:@"nib"];
-		if (path != nil)
+		// An empty name would give any nib of the bundle.
+		if ([shorter length] > 0 && [bundle pathForResource:shorter ofType:@"nib"] != nil)
 			return shorter;
 	}
 	return [bundle pathForResource:name ofType:@"nib"] != nil ? name : nil;

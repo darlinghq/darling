@@ -179,3 +179,10 @@ extension UIBarButtonItem {
 
     public func removeAllSymbolEffects(options: SymbolEffectOptions = .default, animated: Bool = true) {}
 }
+
+extension UISymbolContentTransition {
+    public convenience init(_ transition: any ContentTransitionSymbolEffect & SymbolEffect,
+                            options: SymbolEffectOptions = .default) {
+        self.init(contentTransition: transition, options: options)
+    }
+}

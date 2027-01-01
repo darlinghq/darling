@@ -27,9 +27,13 @@
 #import <WebKit/WebFrame.h>
 #import <WebKit/WebScriptObject.h>
 #import <WebKit/DOMCore.h>
+#include <stdint.h>
+#ifndef DARLING_WEBKIT_LEGACY_UIKIT
 #include "WKRChannel.h"
+#endif
 #include "WKRValue.h"
 
+#ifndef DARLING_WEBKIT_LEGACY_UIKIT
 @interface WebView (WKRScript)
 - (NSString *)stringByEvaluatingJavaScriptFromString:(NSString *)script;
 - (WebScriptObject *)windowScriptObject;
@@ -53,6 +57,7 @@
 - (WebScriptObject *)windowObject;
 - (DOMDocument *)DOMDocument;
 @end
+#endif
 
 // The state of a WebScriptObject that stands for an object of the runner.
 @interface WebScriptObjectPrivate : NSObject {
@@ -73,7 +78,9 @@ void WKRScriptProxyWasReleased(WebScriptObject *object, WebScriptObjectPrivate *
 // The exception the client method being called by a script raises (+throwException:).
 BOOL WKRScriptSetException(NSString *description);
 
+#ifndef DARLING_WEBKIT_LEGACY_UIKIT
 // Called by the client: a script message addressed to a view (NO if it is not one), and the view
 // having gone away (destroyed, or the runner died).
 BOOL WKRScriptHandleMessage(uint32_t viewID, NSView *hostView, WKRChannel *channel, WKRMessage *message);
 void WKRScriptViewWasRemoved(uint32_t viewID);
+#endif

@@ -35,6 +35,11 @@ extern "C" {
 // The Window Manager -> the Control Manager
 
 // A window was made: a compositing window gets its root view
+#if !__LP64__
+void _HIForgetViewTrackingAreas(HIViewRef view);
+void _HIUpdateViewTrackingAreas(WindowRef window, HIPoint global, EventTime time);
+#endif
+
 void _HIControlsWindowCreated(WindowRef window);
 // The window is going away: its controls are disposed
 void _HIControlsWindowDisposing(WindowRef window);
@@ -92,6 +97,13 @@ ControlRef _HIWindowGetRootControl(WindowRef window);
 void _HIWindowSetRootControl(WindowRef window, ControlRef root);
 
 #ifndef __LP64__
+__attribute__((visibility("hidden"))) HILayoutInfo* _HIViewLayoutInfo(HIViewRef view, bool allocate);
+__attribute__((visibility("hidden"))) unsigned* _HIViewLayoutSuspension(HIViewRef view);
+__attribute__((visibility("hidden"))) OSStatus _HIViewLayoutSubviews(HIViewRef view);
+__attribute__((visibility("hidden"))) bool _HIViewIsObject(ControlRef view);
+__attribute__((visibility("hidden"))) void _HIControlSetKind(ControlRef control, OSType kind);
+__attribute__((visibility("hidden"))) void _HIControlAddFeatures(ControlRef control, UInt32 features);
+
 // Makes a control of the Data Browser's class in the window (DataBrowser.c installs its handlers on it)
 OSStatus _HIControlsCreateDataBrowser(WindowRef window, const Rect* boundsRect, ControlRef* outControl);
 #endif

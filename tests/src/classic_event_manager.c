@@ -13,6 +13,27 @@
 static int g_failures = 0;
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL %d: %s\n", __LINE__, #cond); g_failures++; } } while (0)
 
+// The time of an event record is the one the event was made at, not the one it is taken at
+static void test_time_of_events(void)
+{
+	static const EventKind kinds[] = { mouseDown, mouseUp, keyDown };
+	EventRecord record;
+
+	FlushEvents(everyEvent, 0);
+	for (unsigned i = 0; i < sizeof(kinds) / sizeof(kinds[0]); i++)
+	{
+		UInt32 posted = TickCount();
+
+		CHECK(PostEvent(kinds[i], 0) == noErr);
+		usleep(500000);
+		CHECK(EventAvail(1 << kinds[i], &record) && record.when + 1 >= posted && record.when <= posted + 5);
+		CHECK(GetNextEvent(1 << kinds[i], &record) && record.when + 1 >= posted && record.when <= posted + 5);
+	}
+	// a null event has the time of the call
+	UInt32 now = TickCount();
+	CHECK(!GetNextEvent(mDownMask, &record) && record.when >= now && record.when <= now + 5);
+}
+
 static void test_posted_events(void)
 {
 	EventRecord record;
@@ -37,6 +58,14 @@ static void test_posted_events(void)
 	CHECK(PostEvent(keyUp, 0x00006100) == noErr);
 	CHECK(PostEvent(mouseDown, 0x12345) == noErr);
 	CHECK(PostEvent(mouseUp, 0) == noErr);
+
+	// An application-defined event of a classic program keeps its message; PostEvent() of Carbon refuses the kind
+	extern OSStatus _HIPostClassicApplicationEvent(EventKind eventNum, UInt32 eventMsg);
+	enum { app1Evt = 12 };  // Events.h has the masks only
+	CHECK(PostEvent(app1Evt, 0x10006) == paramErr);
+	CHECK(_HIPostClassicApplicationEvent(app1Evt, 0x10006) == noErr);
+	CHECK(_HIPostClassicApplicationEvent(updateEvt, 0) == paramErr);
+	CHECK(GetNextEvent(app1Mask, &record) && record.what == app1Evt && record.message == 0x10006);
 
 	// EventAvail() does not take the event
 	CHECK(EventAvail(keyDownMask, &record) && record.what == keyDown && (record.message & keyCodeMask) == 0x6100 && (record.message & charCodeMask) != 0);
@@ -276,6 +305,7 @@ int main(void)
 	setvbuf(stdout, NULL, _IONBF, 0);
 	// First: the open application event is waiting for the program
 	test_apple_events();
+	test_time_of_events();
 	test_posted_events();
 	test_sleep();
 	test_mouse();

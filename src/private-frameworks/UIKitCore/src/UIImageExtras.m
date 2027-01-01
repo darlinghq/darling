@@ -39,6 +39,69 @@ static UIImage *derivedImage(UIImage *image, UIImageOrientation orientation)
 	return copy;
 }
 
+/*
+ * The pixels of a thumbnail of source that fits the larger side of size, in points at scale.
+ *
+ * QUIRK: the two sides of the size do not make a box to fit in or to fill. The longer side of the pixels is the larger of
+ * the two times the scale, rounded up, also when that enlarges the image; the other side follows the proportion of the
+ * stored pixels, rounded down, at least 1. The alpha stays of the source's kind (straight alpha becomes premultiplied,
+ * none is skipped), and gray becomes RGB. Evidence: black-box observation on macOS 26.7.3 (tier 2), UIKit for Mac.
+ * Test: tests/src/uikit_image_thumbnail.m
+ */
+static CGImageRef thumbnailPixels(CGImageRef source, CGSize size, CGFloat scale) CF_RETURNS_RETAINED
+{
+	if (source == NULL || !(size.width >= 0 && size.height >= 0))
+		return NULL;
+	CGFloat wanted = ceil(MAX(size.width, size.height) * scale);
+	// The upper bound only keeps the arithmetic and the allocation sane; it was not measured
+	if (!(wanted >= 1 && wanted <= 32768))
+		return NULL;
+
+	size_t width = CGImageGetWidth(source), height = CGImageGetHeight(source);
+	size_t longer = MAX(width, height), shorter = MIN(width, height);
+	if (longer == 0)
+		return NULL;
+	size_t longSide = wanted;
+	size_t shortSide = MAX((size_t)((uint64_t)shorter * longSide / longer), (size_t)1);
+
+	CGImageAlphaInfo alpha = CGImageGetAlphaInfo(source);
+	BOOL deep = CGImageGetBitsPerComponent(source) == 16;
+	CGBitmapInfo info;
+	switch (alpha) {
+		case kCGImageAlphaNone:
+		case kCGImageAlphaNoneSkipLast:
+			info = (CGBitmapInfo)kCGImageAlphaNoneSkipLast;
+			break;
+		case kCGImageAlphaNoneSkipFirst:
+			info = (CGBitmapInfo)(deep ? kCGImageAlphaNoneSkipLast : kCGImageAlphaNoneSkipFirst);
+			break;
+		case kCGImageAlphaPremultipliedFirst:
+		case kCGImageAlphaFirst:
+			info = (CGBitmapInfo)(deep ? kCGImageAlphaPremultipliedLast : kCGImageAlphaPremultipliedFirst);
+			break;
+		default:
+			info = (CGBitmapInfo)kCGImageAlphaPremultipliedLast;
+	}
+	if (deep)
+		info |= kCGBitmapByteOrder16Little;
+
+	CGColorSpaceRef space = CGImageGetColorSpace(source);
+	if (space != NULL && CGColorSpaceGetModel(space) == kCGColorSpaceModelRGB)
+		CGColorSpaceRetain(space);
+	else
+		space = CGColorSpaceCreateDeviceRGB();
+	CGContextRef context = CGBitmapContextCreate(NULL, width >= height ? longSide : shortSide,
+			width >= height ? shortSide : longSide, deep ? 16 : 8, 0, space, info);
+	CGColorSpaceRelease(space);
+	if (context == NULL)
+		return NULL;
+	CGContextSetInterpolationQuality(context, kCGInterpolationHigh);
+	CGContextDrawImage(context, CGRectMake(0, 0, CGBitmapContextGetWidth(context), CGBitmapContextGetHeight(context)), source);
+	CGImageRef result = CGBitmapContextCreateImage(context);
+	CGContextRelease(context);
+	return result;
+}
+
 static UIImage *withAssociation(UIImage *image, const char *key, id value)
 {
 	UIImage *copy = derivedImage(image, [image imageOrientation]);
@@ -393,12 +456,14 @@ NSData *UIImageHEICRepresentation(UIImage *image)
 
 - (UIImage *)imageByPreparingThumbnailOfSize:(CGSize)size
 {
-	if (size.width <= 0 || size.height <= 0 || [self CGImage] == NULL)
+	CGImageRef pixels = thumbnailPixels([self CGImage], size, [self scale]);
+	if (pixels == NULL)
 		return nil;
-	UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:size format:[self imageRendererFormat]];
-	return [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
-		[self drawInRect:CGRectMake(0, 0, size.width, size.height)];
-	}];
+	UIImage *thumbnail = _UIKitImageWithPixels(pixels, [self scale], [self imageOrientation]);
+	CGImageRelease(pixels);
+	if ([self renderingMode] != UIImageRenderingModeAutomatic)
+		thumbnail = [thumbnail imageWithRenderingMode:[self renderingMode]];
+	return thumbnail;
 }
 
 - (void)prepareThumbnailOfSize:(CGSize)size completionHandler:(void (^)(UIImage *))completion

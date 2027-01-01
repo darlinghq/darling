@@ -20,7 +20,78 @@
 #import <MapKit/MKOverlayRenderer.h>
 #import <darling-stub-forwarding.h>
 
+#import "MKOverlayInternal.h"
+
 @implementation MKOverlayRenderer
+
+@synthesize overlay = _overlay;
+@synthesize alpha = _alpha;
+
+- (instancetype)initWithOverlay:(id<MKOverlay>)overlay
+{
+    if ((self = [super init]))
+    {
+        _overlay = [overlay retain];
+        _alpha = 1.0;
+    }
+    return self;
+}
+
+- (void)dealloc
+{
+    [_overlay release];
+    [super dealloc];
+}
+
+- (void)setAlpha:(CGFloat)alpha
+{
+    _alpha = alpha;
+    [self setNeedsDisplay];
+}
+
+- (CGPoint)pointForMapPoint:(MKMapPoint)mapPoint
+{
+    MKMapPoint origin = _overlay.boundingMapRect.origin;
+    return CGPointMake(mapPoint.x - origin.x, mapPoint.y - origin.y);
+}
+
+- (MKMapPoint)mapPointForPoint:(CGPoint)point
+{
+    MKMapPoint origin = _overlay.boundingMapRect.origin;
+    return MKMapPointMake(origin.x + point.x, origin.y + point.y);
+}
+
+- (CGRect)rectForMapRect:(MKMapRect)mapRect
+{
+    CGPoint origin = [self pointForMapPoint:mapRect.origin];
+    return CGRectMake(origin.x, origin.y, mapRect.size.width, mapRect.size.height);
+}
+
+- (MKMapRect)mapRectForRect:(CGRect)rect
+{
+    MKMapPoint origin = [self mapPointForPoint:rect.origin];
+    return MKMapRectMake(origin.x, origin.y, rect.size.width, rect.size.height);
+}
+
+- (BOOL)canDrawMapRect:(MKMapRect)mapRect zoomScale:(MKZoomScale)zoomScale
+{
+    return YES;
+}
+
+- (void)drawMapRect:(MKMapRect)mapRect zoomScale:(MKZoomScale)zoomScale inContext:(CGContextRef)context
+{
+}
+
+- (void)setNeedsDisplay
+{
+    [[NSNotificationCenter defaultCenter] postNotificationName:DarlingMKRendererNeedsDisplay object:self];
+}
+
+// The map draws all of an overlay again.
+- (void)setNeedsDisplayInMapRect:(MKMapRect)mapRect
+{
+    [self setNeedsDisplay];
+}
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
