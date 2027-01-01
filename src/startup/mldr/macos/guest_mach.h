@@ -70,10 +70,11 @@ kern_return_t guest_mach_send_prepare(const struct guest_mach *gm, const uint8_t
 /* After the host send returned kr: unpin, and unmap the ranges the guest sent with deallocate that the kernel has taken: all
  * of them after a success, those before the unreadable one after MACH_SEND_INVALID_MEMORY, and after MACH_SEND_INVALID_RIGHT
  * those before the first descriptor that carries a right (plus that descriptor's own port array when it is the only one).
- * Known difference: with two or more such descriptors the kernel has taken ranges between them too; the module cannot tell
- * which name was bad, so those ranges stay mapped and the guest leaks them (nothing is corrupted). The same
- * deallocate range in two descriptors is refused by the kernel; the module does not look for it. A returned port array that had
- * to be put in a new region comes back with deallocate set: the guest owns it. After MACH_SEND_TIMED_OUT or
+ * Known difference: with two or more such descriptors the kernel has taken every range before the bad descriptor, the first
+ * port array included; the module cannot tell which name was bad, so it unmaps only those before the first such descriptor and the
+ * guest leaks the rest (nothing is corrupted). Known difference: the same deallocate range in two descriptors is refused by the
+ * kernel natively (MACH_SEND_INVALID_MEMORY); the module does not look for it, so the send succeeds and unmap is called twice for
+ * the range. A returned port array that had to be put in a new region comes back with deallocate set: the guest owns it. After MACH_SEND_TIMED_OUT or
  * MACH_SEND_INTERRUPTED the kernel hands the message back in hmsg; it is converted into gmsg (the guest's original size), with
  * the guest's own OOL addresses and deallocate flags, the returned port names written into the guest's port arrays (or into a
  * new array if that one is gone), and the host's new copies freed. Rights were moved back under new names: the guest must see them.
