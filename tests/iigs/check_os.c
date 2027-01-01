@@ -677,6 +677,9 @@ static void confinement(struct context *ctx, const char *directory)
 		CHECK(set_info(ctx, paths[i].path, 0xc3, 4, 0) == paths[i].error);
 		CHECK(one_path(ctx, 0x2002, paths[i].path) == paths[i].error);
 		CHECK(change_path(ctx, paths[i].path, ":Work:Elsewhere") == paths[i].error);
+		/* The last two are files of the volume, and only what goes with them is not. */
+		int fd = iigs_os_open_path(ctx->dispatch.os, paths[i].path);
+		CHECK((fd >= 0) == (i >= sizeof(paths) / sizeof(*paths) - 2) && (fd < 0 || close(fd) == 0));
 	}
 	CHECK(get_info(ctx, outside.file).error == 0x45);
 	CHECK(iigs_os_set_prefix(ctx->dispatch.os, 3, ":Work:LinkFolder:") == 0 && get_info(ctx, "3/Guard").error == 0x4e);
@@ -713,6 +716,11 @@ static void names(struct context *ctx)
 	host_file(ctx, "\xc3\xb6", "1");
 	CHECK(get_info(ctx, ":WORK:opened").eof == 5 && get_info(ctx, ".d1:OPENED").eof == 5);
 	CHECK(get_info(ctx, ":Work:\xcf\xf0\xe5\xee\xe5\xe4").eof == 5 && get_info(ctx, ":Work:\xc3\xb6").eof == 1);
+	int fd = iigs_os_open_path(ctx->dispatch.os, ":work:OPENED");
+	char bytes[8];
+	CHECK(fd >= 0 && read(fd, bytes, sizeof(bytes)) == 5 && write(fd, bytes, 1) < 0 && close(fd) == 0);
+	CHECK((fd = iigs_os_open_path(ctx->dispatch.os, ":Work:")) >= 0 && close(fd) == 0);
+	CHECK(iigs_os_open_path(ctx->dispatch.os, ":Work:Missing") < 0 && iigs_os_open_path(ctx->dispatch.os, ":None:File") < 0);
 	host_file(ctx, "OPENED", "1234567");
 	CHECK(get_info(ctx, ":Work:OPENED").eof == 7 && get_info(ctx, ":Work:Opened").eof == 5);
 	CHECK(get_info(ctx, ":Work:Missing").error == 0x46 && get_info(ctx, ":Work:Missing:File").error == 0x44);

@@ -11,7 +11,7 @@
 #include <string.h>
 #include <unistd.h>
 
-static size_t utf8_length(const uint8_t *from, size_t size, uint32_t *code)
+size_t os_utf8(const uint8_t *from, size_t size, uint32_t *code)
 {
 	static const uint32_t least[] = {0, 0, 0x80, 0x800, 0x10000};
 	uint8_t first = *from;
@@ -34,7 +34,7 @@ static const char *plain_path(const char *path, char plain[OS_PATH])
 {
 	size_t length = strnlen(path, OS_PATH), at = 0, size;
 	uint32_t code;
-	while (at < length && (size = utf8_length((const uint8_t *)path + at, length - at, &code)) != 0)
+	while (at < length && (size = os_utf8((const uint8_t *)path + at, length - at, &code)) != 0)
 		at += size;
 	if (at == length || length == OS_PATH)
 		return path;

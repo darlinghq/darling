@@ -84,6 +84,7 @@ struct MenuWindow
 	GLuint texture;
 	bool screen;            // on the classic screen: the bitmap is put into the screen (ClassicScreen.c), no window
 	bool bar;               // the menu bar
+	bool color;             // (screen) its pictures are shown in colour also at 8 bits: a menu that its definition function draws
 	void* saved;            // the classic screen's pixels behind a menu
 };
 
@@ -315,7 +316,7 @@ static void presentMenuWindow(struct MenuWindow* win)
 		if (win->bar)
 			_HIClassicScreenSetMenuBar(win->pixels, win->width, win->height, win->width * 4);
 		else
-			_HIClassicScreenPutImage(&place, win->pixels, win->width * 4);
+			_HIClassicScreenPutImage(&place, win->pixels, win->width * 4, win->color);
 		return;
 	}
 
@@ -1623,6 +1624,23 @@ static void callDefinition(struct Level* level, short message, Point hit, short*
 }
 #endif
 
+// The definition's port has 32-bit pixels, whose fourth byte is unused: QuickDraw may leave 0 there, as the pictures of a classic
+// program do (_QDSetUnusedPixelByteZero). In the window's bitmap that byte is the alpha, and a menu is opaque.
+static void presentDefined(struct Level* level)
+{
+	struct MenuWindow* win = level->window;
+	unsigned char* pixels = (unsigned char*) win->pixels;
+
+	// within the frame: the corners outside of the shadow stay clear
+	for (size_t y = 1; y + 2 < win->height; y++)
+	{
+		for (size_t x = 1; x + 2 < win->width; x++)
+			pixels[(y * win->width + x) * 4 + 3] = 0xff;
+	}
+	win->color = true;
+	presentMenuWindow(win);
+}
+
 // The definition finds the item at the global point and highlights it (0 for none)
 static void chooseDefined(struct Level* level, CGPoint point)
 {
@@ -1631,7 +1649,7 @@ static void chooseDefined(struct Level* level, CGPoint point)
 
 	callDefinition(level, kMenuChooseMsg, (Point) { (short) floor(point.y), (short) floor(point.x) }, &item);
 	level->hilited = item > 0 ? (MenuItemIndex) item : 0;
-	presentMenuWindow(level->window);
+	presentDefined(level);
 #endif
 }
 
@@ -1662,9 +1680,10 @@ static void redrawLevel(struct Level* level)
 		if (!level->drawn)
 			drawDefined(level);
 		level->drawn = true;
+		presentDefined(level);
+		return;
 	}
-	else
-		drawMenu(level->window, level->menu, &level->layout, level->hilited);
+	drawMenu(level->window, level->menu, &level->layout, level->hilited);
 	presentMenuWindow(level->window);
 }
 

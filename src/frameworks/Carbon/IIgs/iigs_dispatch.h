@@ -36,7 +36,10 @@ enum iigs_dispatch_stop {
 	IIGS_DISPATCH_MIDI_OUTPUT,    /* the program waits until its MIDI data are sent; let time pass, then run the processor again */
 	IIGS_DISPATCH_SPEECH,         /* the program waits until a text is spoken; go on as for MIDI_OUTPUT */
 	IIGS_DISPATCH_FIRMWARE,       /* the program gives the machine back: to the Monitor or to BASIC, or for a restart */
+	IIGS_DISPATCH_RETURNED,       /* only inside iigs_guest_run: the routine is done */
 };
+/* Whether the program goes on once the embedder has done something: brought a character, or let time pass. A new reason has to be there. */
+bool iigs_dispatch_waits(enum iigs_dispatch_stop stop);
 
 /* The last call. After IIGS_STOP_TRAP, stop says why the processor cannot go on. */
 struct iigs_dispatch_result {
@@ -136,6 +139,8 @@ struct iigs_dispatch {
 	struct iigs_firmware_state firmware;
 	struct iigs_guest_frame guest[IIGS_GUEST_DEPTH];
 	size_t guest_depth;
+	unsigned runs;    /* of iigs_guest_run that are not over */
+	size_t run_depth; /* what guest_depth was when the last of them began */
 };
 
 /* Add a tool set of the system. The handlers and the context stay the caller's. False if the set is there already or incomplete. */
@@ -153,6 +158,9 @@ bool iigs_dispatch_launch(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu,
 
 /* Forget what the calls of the System Loader have loaded. The embedder does it before it destroys mm or starts another program. */
 void iigs_loader_clear(struct iigs_dispatch *dispatch);
+
+/* The segment in memory, of the program or of a file that it has loaded, that an address is in. The name is good until it is unloaded. */
+bool iigs_dispatch_locate(const struct iigs_dispatch *dispatch, uint32_t address, const char **name, uint32_t *offset);
 
 /* Ask again for the character that a call of the Text Tool Set or an entry of the firmware waits for. False if there is still none, or for another reason that the
  * result tells.

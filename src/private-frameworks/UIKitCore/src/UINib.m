@@ -149,8 +149,9 @@ static NSString *archivePathInDirectory(NSString *directory)
 			version.majorVersion = [parts count] > 0 ? [parts[0] integerValue] : 0;
 			version.minorVersion = [parts count] > 1 ? [parts[1] integerValue] : 0;
 			/* iOS version numbers; a Mac Catalyst process runs the iOS
-			 * version that matches the macOS one. */
-			NSInteger iosMajor = running.majorVersion >= 26 ? running.majorVersion
+			 * version that matches the macOS one, an iOS process the
+			 * system's own. */
+			NSInteger iosMajor = _UIKitIsIOS() || running.majorVersion >= 26 ? running.majorVersion
 			                     : running.majorVersion + 3;
 			if (version.majorVersion > iosMajor)
 				continue;

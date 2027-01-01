@@ -173,6 +173,48 @@ struct text_state {
 	unsigned flags;
 };
 
+/* Darling's port gets the font that use_font has made, in the style of the guest's port. */
+static Style choose_font(struct iigs_qd *qd, const uint8_t *port)
+{
+	Style face = (Style)(iigs_read(port + PORT_TEXT_FACE, 2) & 0x1f);
+	uint32_t address, size;
+	TextFont(FAMILY);
+	TextSize(SIZE);
+	/* A style that the font was designed with is not applied again (Toolbox Reference 2, "Apple IIGS font header fields"). */
+	if (find_font(qd, iigs_read(port + PORT_FONT, 4), &address, &size) && size >= IIGS_HEADER)
+		face &= (Style)~iigs_read(qd->memory->ram + address + 4, 2);
+	TextFace(face);
+	TextMode(srcOr);
+	return face;
+}
+
+short iigs_text_use(struct iigs_qd *qd, struct iigs_draw *draw)
+{
+	short old_file = CurResFile();
+	const ColorSpec *colors = (**qd->bit_colors[draw->world->bits == 2]).ctTable;
+	unsigned mask = (1u << draw->world->bits) - 1;
+	RGBColor fore = colors[iigs_read(draw->port + PORT_FORE, 2) & mask].rgb, back = colors[iigs_read(draw->port + PORT_BACK, 2) & mask].rgb;
+	if (qd->resource_file != -1)
+		UseResFile(qd->resource_file);
+	if (use_font(qd)) {
+		UseResFile(qd->resource_file);
+		choose_font(qd, draw->port);
+	}
+	PenNormal();
+	/* The table of the world has a color of its own for each pixel value. */
+	RGBForeColor(&fore);
+	RGBBackColor(&back);
+	return old_file;
+}
+
+void iigs_text_used(short old_file)
+{
+	const RGBColor black = {0, 0, 0}, white = {0xffff, 0xffff, 0xffff};
+	RGBForeColor(&black);
+	RGBBackColor(&white);
+	UseResFile(old_file);
+}
+
 /* A world of one bit per pixel in the coordinates of the port, with the port's font */
 static bool begin(struct iigs_qd *qd, struct text_state *state, const Rect *box)
 {
@@ -195,15 +237,7 @@ static bool begin(struct iigs_qd *qd, struct text_state *state, const Rect *box)
 		return false;
 	}
 	SetGWorld(state->world, NULL);
-	TextFont(FAMILY);
-	TextSize(SIZE);
-	state->face = (Style)(iigs_read(state->port + PORT_TEXT_FACE, 2) & 0x1f);
-	/* A style that the font was designed with is not applied again (Toolbox Reference 2, "Apple IIGS font header fields"). */
-	uint32_t address, size;
-	if (find_font(qd, iigs_read(state->port + PORT_FONT, 4), &address, &size) && size >= IIGS_HEADER)
-		state->face &= (Style)~iigs_read(qd->memory->ram + address + 4, 2);
-	TextFace(state->face);
-	TextMode(srcOr);
+	state->face = choose_font(qd, state->port);
 	state->flags = iigs_read(state->port + PORT_FONT_FLAGS, 2);
 	return true;
 }
@@ -435,6 +469,41 @@ static uint16_t extent_of(int widest, int kern, unsigned width)
 {
 	int extent = (int)width + kern > widest ? (int)width + kern : widest;
 	return (uint16_t)(-kern > extent ? -kern : extent);
+}
+
+/* A handle with the 'FOND' of the system font (Inside Macintosh: Text, "The Font Family Resource"): its one font has 12 points, the size
+ * that the managers ask for.
+ */
+static Handle system_family(void)
+{
+	enum { POINTS = 12, FIRST = 2, WIDEST = 6, ASCENT = 18, DESCENT = 20, METRICS = 8, FONTS = 52, FAMILY_SIZE = 60 };
+	Handle family = NewHandleClear(FAMILY_SIZE);
+	if (!family)
+		return NULL;
+	uint8_t *bytes = (uint8_t *)*family;
+	/* ascent, descent, leading and the greatest width, in 4096ths of the size */
+	const uint8_t from[] = {ASCENT, DESCENT, 0, WIDEST};
+	bytes[0] = 0x40; /* the font has no widths of its own in the family */
+	memcpy(bytes + 4, iigs_system_nfnt + FIRST, 4);
+	for (unsigned i = 0; i < 4; ++i) {
+		unsigned value = from[i] ? be16(iigs_system_nfnt + from[i]) * 4096u / POINTS : 0;
+		bytes[METRICS + 2 * i] = (uint8_t)(value >> 8);
+		bytes[METRICS + 2 * i + 1] = (uint8_t)value;
+	}
+	bytes[FONTS + 3] = POINTS;
+	bytes[FONTS + 7] = POINTS; /* the ID of the 'NFNT' */
+	return family;
+}
+
+bool iigs_system_font_install(void)
+{
+	Handle font, family = system_family();
+	if (!family || PtrToHand(iigs_system_nfnt, &font, sizeof(iigs_system_nfnt)) != noErr || new_resource_file() == -1)
+		return false;
+	AddResource(font, 'NFNT', 12, "\p");
+	if (ResError() == noErr)
+		AddResource(family, 'FOND', 0, "\p");
+	return ResError() == noErr;
 }
 
 /* The system font in guest memory. Apple's font is not available, so the widths differ. Its descent is less than 2 (Toolbox Reference 1,
