@@ -15,7 +15,8 @@ mut() {
 	sed -i '' -e "$expr" "$F"
 	if cmp -s "$F" "$D/$file"; then echo "BROKEN $name: the expression changed nothing"; bad=$((bad + 1)); rm -rf "$S"; return; fi
 	local out; out=$("$S/src/desktop-integration/darlinghost/tests/region.sh" ${ARCHFLAG:-} --only "$mode" 2>&1)
-	if grep -qE "^FAIL .*($re)|^FAIL [a-z]+: ended early" <<<"$out"; then echo "red   $name"; else echo "GREEN $name"; bad=$((bad + 1)); fi
+	if grep -q "^FAIL build" <<<"$out"; then echo "BROKEN $name: the mutant does not build"; bad=$((bad + 1))
+	elif grep -qE "^FAIL .*($re)|^FAIL [a-z]+: ended early" <<<"$out"; then echo "red   $name"; else echo "GREEN $name"; bad=$((bad + 1)); fi
 	rm -rf "$S"
 }
 ONLY="$*"
@@ -43,5 +44,20 @@ mut pbell-close-leaks provider/dh_pbell.h 's/if (b->rx) { mach_port_mod_refs(mac
 mut target-no-kobject provider/dh_pbell.h 's/return kt == 0 || kt == (natural_t)-1;/return 1;/' bell 'target: a'
 mut target-own-receive provider/dh_pbell.h 's/ | MACH_PORT_TYPE_RECEIVE)/)/' bell 'target: one of our own'
 mut target-releases provider/dh_pbell.h 's/^\tif (!MACH_PORT_VALID(p) || mach_port_type/\tmach_port_deallocate(mach_task_self(), p);\n\tif (!MACH_PORT_VALID(p) || mach_port_type/' bell 'target: asking changed no reference'
+mut chan-wait-no-ping client/dh_client_chan.c 's/if ((r = dh_conn_check(c->conn, 1))) return r;//' kill 'the wait|within a few'
+mut chan-wait-ignores-close client/dh_client_chan.c 's/if (dh_cchan_closing(c)) { dh_bell_ring(c->rx\[which\]); return DH_E_HANDLE; }//' cross 'close: the waiter'
+mut chan-leave-keeps client/dh_client_chan.c '/^void dh_cchan_leave/,/^}/s/if (last) destroy(c);/(void)last;/' cross 'close: the last call out|close: the provider is back'
+mut chan-remove-keeps client/dh_client_chan.c '/^void dh_cchan_remove/,/^}/s/if (last) destroy(c);/(void)last;/' cross '40 rounds|close: the client.s mapping|close: the provider gives'
+mut chan-map-no-refcount client/dh_client_chan.c 's/else if (g->maps) g->maps++;/else if (g->maps) r = DH_E_LIMIT;/' cross 'map: a second map'
+mut chan-unmap-probes client/dh_client_chan.c '/^int32_t dh_unmap/,/^}/s/dh_conn_check(conn, 0)/dh_conn_check(conn, 1)/' kill 'unmap still works'
+mut chan-add-no-probe client/dh_client_chan.c 's/if ((r = dh_cregion_map(c->reg\[i\].entry, c->reg\[i\].size, c->reg\[i\].prot, \&a))) break;/if (0) break;/' table 'add: an entry shorter|add: a read-only entry'
+mut chan-sync-no-bounds client/dh_client_chan.c 's/ || offset > g->size || bytes > g->size - offset) r = DH_E_INVAL;/) r = DH_E_INVAL;/' cross 'sync: (past|an offset)'
+mut chan-internal-visible client/dh_client_chan.c '/^int32_t dh_map/,/^}/s/if (!g || g->internal)/if (!g)/' table 'internal: dh_map'
+mut chan-free-kind-twice client/dh_client_chan.c 's/if (c->free_kind) c->free_kind(c->kind);/if (c->free_kind) { c->free_kind(c->kind); c->free_kind(c->kind); }/' table 'free_kind|leave: the last|add: a failed'
+mut chan-failed-add-no-free-kind client/dh_client_chan.c 's/^\tif (r) destroy(c);/\tif (r) { c->free_kind = 0; destroy(c); }/' table 'add: a failed add runs'
+mut chan-bell-free-keeps-rx client/dh_client_chan.c 's/if (\*rx != MACH_PORT_NULL) mach_port_mod_refs(self(), \*rx, MACH_PORT_RIGHT_RECEIVE, -1);//' table 'bell_free'
+mut chan-disconnect-keeps client/dh_client.c 's/^\tdh_cchan_drop_conn(conn);//' kill 'disconnect'
+mut chan-destroy-keeps-bell client/dh_client_chan.c 's/mach_port_mod_refs(self(), c->rx\[i\], MACH_PORT_RIGHT_RECEIVE, -1); } \/\/ our own/} \/\/ our own/' cross 'references|40 rounds'
+mut kind-echo-no-ring tests/region_kind.c 's/if (put) { moved = 1; dh_bell_ring(s->cb\[0\]); }/if (put) moved = 1;/' cross 'rings:'
 echo "== $bad not red"
 [ "$bad" -eq 0 ]
