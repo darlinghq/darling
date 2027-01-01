@@ -65,7 +65,6 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 			src/IntentTargets.swift
 			src/PackageAndLifecycle.swift
 			src/UniqueEntity.swift
-			src/NSUserActivity.swift
 		MODULES
 			CoreSpotlight
 			${appintents_modules}
