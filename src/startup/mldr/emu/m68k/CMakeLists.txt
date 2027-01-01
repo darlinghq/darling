@@ -275,7 +275,8 @@ if (APPLE)
 	add_custom_command(OUTPUT ${M68K_PRELINKED}
 		COMMAND ld -r -arch ${M68K_LD_ARCH} -exported_symbols_list ${CMAKE_CURRENT_BINARY_DIR}/emu_m68k.exports
 			$<TARGET_OBJECTS:m68k_engine_objs> -force_load $<TARGET_FILE:moira> -o ${M68K_PRELINKED}
-		DEPENDS m68k_engine_objs moira ${CMAKE_CURRENT_BINARY_DIR}/emu_m68k.exports VERBATIM COMMAND_EXPAND_LISTS)
+		# the object files themselves: a target name alone does not make the command run again when a source of the engine changed
+		DEPENDS m68k_engine_objs $<TARGET_OBJECTS:m68k_engine_objs> moira $<TARGET_FILE:moira> ${CMAKE_CURRENT_BINARY_DIR}/emu_m68k.exports VERBATIM COMMAND_EXPAND_LISTS)
 	add_custom_target(m68k_engine_prelinked_object DEPENDS ${M68K_PRELINKED})
 	add_library(m68k_engine_prelinked INTERFACE)
 	add_dependencies(m68k_engine_prelinked m68k_engine_prelinked_object)
@@ -287,6 +288,8 @@ if (APPLE)
 	target_include_directories(m68k_bridge_shim PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/macos)
 	target_compile_options(m68k_bridge_shim PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
 	target_link_libraries(m68k_bridge_shim PUBLIC m68k_engine_prelinked)
+	# what links the shim must see a new prelinked object: the interface library alone is not a build dependency of the tests
+	add_dependencies(m68k_bridge_shim m68k_engine_prelinked_object)
 	add_executable(mldr_m68kb_link_test ${M68K_ROOT}/tests/mldr/m68kb_link.c ${M68K_ROOT}/tests/mldr/m68kb_link_new.cpp)
 	target_include_directories(mldr_m68kb_link_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${M68K_ROOT}/tests/mldr)
 	target_compile_options(mldr_m68kb_link_test PRIVATE $<$<COMPILE_LANGUAGE:C>:-std=gnu11> -pthread)
