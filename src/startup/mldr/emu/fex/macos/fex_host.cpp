@@ -564,22 +564,13 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
     // The third argument receives the guest's absolute time; a flat image has no clock for it.
     if (a2 && !g_comm_rw) die("unsupported guest gettimeofday with a third argument at %s 0x%llx", g_is32 ? "eip" : "rip", (unsigned long long)pc);
     struct timeval tv;
-    int32_t tz[2];
-    const uint64_t tvlen = g_is32 ? 8 : 16;
-    if ((a0 && !guest_ok(a0, tvlen, GMEM_PROT_WRITE)) || (a1 && !guest_ok(a1, sizeof tz, GMEM_PROT_WRITE)) ||
-        (a2 && !guest_ok(a2, 8, GMEM_PROT_WRITE))) {
-      err = EFAULT;
-      break;
-    }
+    const int32_t tz[2] = {g_zone.tz_minuteswest, g_zone.tz_dsttime};
     uint64_t now = 0;
     if ((err = a2 ? guest_commpage_gettimeofday(&g_clock, &tv, &now) : guest_tod(&tv) ? errno : 0)) break;
+    // As macOS: tv, tz, then the third value, and what was written before a bad pointer stays.
     if (a0 && !put_timeval(a0, tv)) err = EFAULT;
-    if (a2 && !write_guest_mem(a2, &now, sizeof now)) err = EFAULT;
-    if (a1) {
-      tz[0] = g_zone.tz_minuteswest;
-      tz[1] = g_zone.tz_dsttime;
-      if (!write_guest_mem(a1, tz, sizeof tz)) err = EFAULT;
-    }
+    else if (a1 && !write_guest_mem(a1, tz, sizeof tz)) err = EFAULT;
+    else if (a2 && !write_guest_mem(a2, &now, sizeof now)) err = EFAULT;
     break;
   }
   case kSysIoctl: {

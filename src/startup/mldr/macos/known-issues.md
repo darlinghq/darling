@@ -81,6 +81,9 @@
   seen.
 - The clock has no test yet for two guest threads, for a change of the host's timebase offset while a guest is blocked
   in a call (so a refresh at syscall entry only goes unnoticed), or for a missing `isb`: they wait for guest threads.
+- x86_64 and i386 `gettimeofday` writes `tv`, the zone and the third value in this order and stops at the first bad
+  pointer, as arm64 macOS does. A value that is only partly writable is not written at all; macOS 26 leaves a part of the
+  zone or of the third value behind.
 - PPC guests have no commpage slot and no guest clock yet: `gettimeofday` with a third argument ends a PPC guest.
 - i386 libplatform always takes the commpage code path for `OSAtomicFifoEnqueue`, and this commpage has no code.
 - The clock: a guest thread that computes without any syscall sees a continuous time and boot time from before a host

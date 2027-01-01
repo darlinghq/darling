@@ -77,6 +77,40 @@ static u64 absolute(void)
 	return ns;
 }
 
+/* The host writes tv, tz, then the third value, and stops with EFAULT at the first bad pointer (the order measured on
+ * arm64 macOS). A pointer that crosses into the read-only slot is bad and nothing of that value is written; macOS can
+ * leave a part of it (known-issues.md). */
+static void order_rows(void)
+{
+	static unsigned tv[4];
+	static int tz[2];
+	static u64 t;
+	void *const bad = SLOT;
+#define FRESH() (tv[0] = 7, tz[0] = 7, t = 7)
+	FRESH();
+	CHECK(55, tod(bad, tz, &t) == -14 && tz[0] == 7 && t == 7);
+	FRESH();
+	CHECK(56, tod(tv, bad, &t) == -14 && tv[0] != 7 && t == 7);
+	FRESH();
+	CHECK(58, tod(tv, tz, bad) == -14 && tv[0] != 7 && tz[0] != 7);
+	CHECK(59, tod(0, 0, 0) == 0);
+	FRESH();
+	CHECK(60, tod(0, tz, &t) == 0 && tz[0] != 7 && t != 7);
+	FRESH();
+	CHECK(61, tod(tv, 0, &t) == 0 && tv[0] != 7 && t != 7);
+	FRESH();
+	CHECK(62, tod(tv, tz, 0) == 0 && tv[0] != 7 && tz[0] != 7);
+	/* half in a writable guest page, half in the slot */
+	CHECK(63, map_at(SLOT - PAGE) == 0);
+	volatile unsigned *const half = (unsigned *)(SLOT - 4), *const half_tv = (unsigned *)(SLOT - sizeof(long));
+	*half_tv = 7;
+	CHECK(64, tod((void *)half_tv, 0, 0) == -14 && *half_tv == 7);
+	*half = 7;
+	CHECK(65, tod(0, (int *)half, 0) == -14 && *half == 7);
+	CHECK(66, tod(0, 0, (u64 *)half) == -14 && *half == 7);
+	CHECK(67, munmap(SLOT - PAGE, PAGE) == 0);
+}
+
 static void clock_rows(void)
 {
 	u64 before = 0, after = 0, last = 0;
@@ -92,10 +126,9 @@ static void clock_rows(void)
 		last = t;
 	}
 	CHECK(54, WORD64(0xc8) > 1000000000ull * 1000000); /* boot time, in microseconds */
+	order_rows();
 	unsigned tv[4] = { 7, 7, 7, 7 };
 	int tz[2] = { 7, 7 };
-	CHECK(55, tod(tv, 0, (u64 *)SLOT) == -14);         /* EFAULT: the slot is read-only */
-	CHECK(56, tv[0] == 7 && tv[1] == 7);               /* refused before anything is written */
 	CHECK(57, tod(tv, tz, &before) == 0 && tv[0] != 7 && tz[0] != 7 && before >= last);
 }
 
