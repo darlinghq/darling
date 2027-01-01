@@ -61,7 +61,7 @@ public struct BoolSettingKey {
 	public static var mockPlayNowFeed: BoolSettingKey { BoolSettingKey(rawValue: "mockPlayNowFeed") }
 }
 
-// Class bound or not is not known: not, as structures could conform.
+// Not class bound, as on macOS (PROVENANCE.md).
 public protocol DebugSettingsProvider {
 	func isEnabled(debugSetting: BoolSettingKey) -> Bool
 }

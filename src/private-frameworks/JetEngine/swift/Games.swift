@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Darling Developers
 
-// Types that signatures of GameStoreKit name. Their requirements are not known, so the protocols have none.
+// Types that signatures of GameStoreKit name. Their requirements are not known, so the protocols have none. None is
+// class bound on macOS (GameStoreKit/PROVENANCE.md).
 
 public protocol IntentDispatcher {}
 public protocol IntentKindTable {}

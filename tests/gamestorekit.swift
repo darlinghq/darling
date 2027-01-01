@@ -11,6 +11,12 @@ func check(_ ok: Bool, _ name: String) {
 	if !ok { failures += 1 }
 }
 
+// The sizes that macOS gives: a caller built for a class bound protocol passes two words, another one five.
+check(MemoryLayout<any AppStateController>.size == 16, "AppStateController is class bound")
+check(MemoryLayout<any AppStateDataSourceProtocol>.size == 16, "AppStateDataSourceProtocol is class bound")
+check(MemoryLayout<any DebugSettingsProvider>.size == 40, "DebugSettingsProvider is not class bound")
+check(MemoryLayout<any AppStateControllerFactory>.size == 40, "AppStateControllerFactory is not class bound")
+
 check(GSKBuildType().isAny(of: [.release]), "a released build")
 check(!GSKBuildType().isAny(of: [.debug, .internal, .convergence]), "not a debug build")
 

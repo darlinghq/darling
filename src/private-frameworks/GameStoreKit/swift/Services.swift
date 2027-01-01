@@ -102,9 +102,10 @@ public final class NetworkConnectionMonitor {
 	public var hasEverBeenConfirmedOnlineObservationIgnored: Bool { false }
 }
 
-// The app data sources report no state, as those of AppState do.
-public protocol AppStateDataSourceProtocol {}
-public protocol AppStateController {}
+// The app data sources report no state, as those of AppState do. Both protocols are class bound on macOS
+// (PROVENANCE.md).
+public protocol AppStateDataSourceProtocol: AnyObject {}
+public protocol AppStateController: AnyObject {}
 
 public protocol AppStateControllerFactory {
 	func makeAppStateController(objectGraph: BaseObjectGraph) -> AppStateController
@@ -128,7 +129,7 @@ public struct ModernAppStateDataSource: AppStateDataSource {
 	}
 }
 
-private struct IdleAppStateController: AppStateController {}
+private final class IdleAppStateController: AppStateController {}
 
 public func makeModernAppStateController(
 	deviceAppFetcher: DeviceAppFetcher, updateRegistry: UpdateRegistry, dataSources: [AppStateDataSource],
