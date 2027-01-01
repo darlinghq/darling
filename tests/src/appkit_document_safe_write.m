@@ -246,6 +246,17 @@ static id editedDocument(Class kind, NSString *path)
     return document;
 }
 
+// The old saving method. Where a writer it reaches is not implemented it raises, which must not end the test.
+static void saveOldWay(NSDocument *document, NSString *path)
+{
+    @try {
+        [document saveToFile: path saveOperation: NSSaveOperation delegate: nil didSaveSelector: NULL
+            contextInfo: NULL];
+    } @catch (NSException *exception) {
+        expect(NO, @"saveToFile: no exception");
+    }
+}
+
 static void failingWriters(void)
 {
     struct { int behaviour; NSString *name; } cases[] = {
@@ -284,8 +295,7 @@ static void failingWriters(void)
     SWDocument *document = editedDocument([SWDocument class], path);
     document->behaviour = HalfWithError;
     if ([document respondsToSelector: @selector(saveToFile:saveOperation:delegate:didSaveSelector:contextInfo:)]) {
-        [document saveToFile: path saveOperation: NSSaveOperation delegate: nil didSaveSelector: NULL
-            contextInfo: NULL];
+        saveOldWay(document, path);
         expect(writerCalls == 1 && holds(path, @"old"), @"saveToFile: old bytes");
     }
 }
@@ -405,8 +415,7 @@ static void lockedFiles(void)
     *refusal = EACCES;
     *fired = 0;
     if ([document respondsToSelector: @selector(saveToFile:saveOperation:delegate:didSaveSelector:contextInfo:)]) {
-        [document saveToFile: path saveOperation: NSSaveOperation delegate: nil didSaveSelector: NULL
-            contextInfo: NULL];
+        saveOldWay(document, path);
         expect(writerCalls == 0 && holds(path, @"old"), @"locked saveToFile: nothing written");
     }
     SWDocument *untitled = [[[SWDocument alloc] init] autorelease];
@@ -617,8 +626,7 @@ static void errorsOfOldWriters(void)
         for (int i = 0; i < 2; i++) {
             document->behaviour = behaviours[i];
             document->told = 0;
-            [document saveToFile: path saveOperation: NSSaveOperation delegate: nil didSaveSelector: NULL
-                contextInfo: NULL];
+            saveOldWay(document, path);
             expect(document->told == (i == 0 ? 1 : 0),
                 i == 0 ? @"saveToFile: the error once" : @"saveToFile: a cancel shows nothing");
         }
