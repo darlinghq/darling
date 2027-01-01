@@ -471,6 +471,7 @@ darling_listed_test(fsevents_merge tests/src/fsevents_merge.c ARCHS x86_64 i386 
 darling_listed_test(fsevents_relative_to_device tests/src/fsevents_relative_to_device.c ARCHS x86_64 i386 LIBRARIES CoreServices)
 darling_listed_test(fsevents_root_changes tests/src/fsevents_root_changes.c ARCHS x86_64 i386 LIBRARIES CoreServices)
 darling_listed_test(fsevents_root_kinds tests/src/fsevents_root_kinds.c ARCHS x86_64 i386 LIBRARIES CoreServices)
+darling_listed_test(fsevents_utf8_paths tests/src/fsevents_utf8_paths.c ARCHS x86_64 i386 LIBRARIES CoreServices)
 darling_listed_test(fsref_copy_object tests/src/fsref_copy_object.c ARCHS x86_64 i386 LIBRARIES CoreServices)
 darling_listed_test(fsref_identity tests/src/fsref_identity.c ARCHS x86_64 i386 LIBRARIES CoreServices)
 darling_listed_test(fsspec_calls tests/src/fsspec_calls.c ARCHS x86_64 i386 LIBRARIES CoreServices OPTIONS -fpascal-strings)
