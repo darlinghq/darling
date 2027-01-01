@@ -16,12 +16,11 @@ static void test_open(void) {
 	CHECK("open: the provider's doorbell has queue limit 1", l.mpl_qlimit == 1);
 	CHECK("open: the reply carries the region and the doorbell as COPY_SEND", g.disp_ok);
 	CHECK("open: the window is counted", stat_of("win_open") == 1);
-	mach_port_t entry = g.entry, bell = g.pbell, rx = g.rx; mach_port_type_t ty;
+	mach_port_t entry = g.entry, bell = g.pbell, rx = g.rx, gb = g.gbell; mach_port_type_t ty;
 	CHECK("close: dh_chan_closed comes once", gclose(&g, 0) == 0 && mc_closed() >= 1);
 	CHECK("close: nothing stays charged or counted", mc_reserved() == 0 && stat_of("win_open") == 0 && stat_of("win_closing") == 0);
 	CHECK("close: the region entry and the doorbell are gone", mach_port_type(T, entry, &ty) != KERN_SUCCESS && mach_port_type(T, bell, &ty) != KERN_SUCCESS);
-	mach_port_urefs_t u = 9; mach_port_get_refs(T, rx, MACH_PORT_RIGHT_SEND, &u);
-	CHECK("close: the guest's doorbell right was released once", u == 0);
+	CHECK("close: the guest's doorbell right was released once", mach_port_type(T, gb, &ty) != KERN_SUCCESS);
 	mach_port_mod_refs(T, rx, MACH_PORT_RIGHT_RECEIVE, -1);
 	CHECK("open and close leave the port names as they were", nports() == p0);
 }
@@ -226,8 +225,27 @@ static void test_frame_set(void) {
 	gclose(&w, 1);
 }
 
+// A doorbell the provider must never ring: a port of our own process, and one of each kind of kernel object. The open answers DH_E_INVAL,
+// the core destroys the rights of the request (our mock does the same), no window is counted and the provider goes on.
+static void test_bell_refusals(void) {
+	for (int k = 0; k < DH_HOSTILE_KINDS; k++) mach_port_deallocate(T, dh_hostile_port(k)); // the names of the kernel objects that the process keeps exist from now on
+	uint32_t n0 = nports(); portcount ro0 = ports_ro();
+	for (int k = -1; k < DH_HOSTILE_KINDS; k++) {
+		mach_port_t p = MACH_PORT_NULL; char nm[96];
+		if (k < 0) { mach_port_allocate(T, MACH_PORT_RIGHT_RECEIVE, &p); mach_port_insert_right(T, p, p, MACH_MSG_TYPE_MAKE_SEND); }
+		else p = dh_hostile_port(k);
+		snprintf(nm, sizeof nm, "bell: a %s as the doorbell is refused, and nothing is counted or left over", k < 0 ? "port of our own" : k == 0 ? "memory entry" : k == 1 ? "semaphore" : k == 2 ? "host port" : k == 3 ? "task name port" : "clock");
+		if (!p) { CHECK(nm, 0); continue; }
+		dh_chan *ch = mc_new(&dh_window_ops, 1, FOFF, 0); dhw_create_body b = wb(64, 48, 64, 48); dh_rsp r;
+		int32_t st = mc_open(ch, &b, sizeof b, &p, 1, &r);
+		if (k < 0) mach_port_mod_refs(T, p, MACH_PORT_RIGHT_RECEIVE, -1); // the mock released the send right, the receive right was ours
+		CHECK(nm, st == DH_E_INVAL && stat_of("win_open") == 0 && mc_violations() == 0);
+	}
+	CHECK("bell: the six refusals leave no port name behind, but for the per-thread names of a dispatch worker", nports() == n0 && ro_ok(ro0));
+}
+
 int main(void) {
 	{ G g; gopen(&g, 1, FOFF, 0, wb(8, 8, 8, 8)); inject(&g, ev(DH_EV_KEY_DOWN, 0, 0, 0)); gclose(&g, 1); } // the first window makes libdispatch's own ports
-	test_open(); test_create_refusals(); test_queue(); test_control(); test_events(); test_frame_set(); test_present(); test_hostile_ring();
+	test_open(); test_create_refusals(); test_queue(); test_control(); test_events(); test_frame_set(); test_bell_refusals(); test_present(); test_hostile_ring();
 	return fails ? 1 : 0;
 }

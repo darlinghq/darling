@@ -216,6 +216,7 @@ static int32_t win_open(dh_chan *ch, const dh_req *q, dh_rsp *r, void **state) {
 	dhw_create_body b; int32_t st; uint64_t bytes;
 	if (q->body_size < sizeof b) return DH_E_INVAL;
 	memcpy(&b, q->body, sizeof b);
+	if (!dh_bell_target_ok(q->ports[0])) return DH_E_INVAL; // a send to a kernel object, or to a port of ours, must never be rung; the core destroys q->ports
 	dhw_ctx c = { .offscreen = !!(q->conn_flags & DH_OFFSCREEN), .test = !!(q->conn_flags & DH_TEST), .has_queue = queue_exists(q->conn_id) };
 	if ((st = dhw_check_create(&b, &c))) return st;
 	int is_queue = b.kind == DHW_KIND_QUEUE;

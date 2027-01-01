@@ -102,23 +102,22 @@ static void test_stream(void) {
 }
 
 static void test_cycles(void) {
-	uint32_t p0 = nports(); int c0 = mc_closed(), ok = 1, gone = 1;
+	snap_ports(); uint32_t p0 = nports(); portcount ro0 = ports_ro(); int c0 = mc_closed(), ok = 1, gone = 1;
 	for (int i = 0; i < 1000; i++) {
 		G g; int queue = i % 4 == 3;
 		if (gopen(&g, 20 + i % 5, FTEST, 0, queue ? qb() : wb(32, 32, 64, 64)) != DH_OK) { ok = 0; continue; }
 		inject(&g, queue ? ev(DH_EV_APP_ACTIVATE, 0, 0, 1) : ev(DH_EV_MOUSE_MOVE, i, i, 0));
 		if (!queue && i % 2) present(&g, 32, 32, 1);
-		mach_port_t entry = g.entry, bell = g.pbell, rx = g.rx; mach_port_type_t ty; mach_port_urefs_t u = 9;
+		mach_port_t entry = g.entry, bell = g.pbell, rx = g.rx, gb = g.gbell; mach_port_type_t ty;
 		if (gclose(&g, 0) != 0) ok = 0;
-		mach_port_get_refs(T, rx, MACH_PORT_RIGHT_SEND, &u);
-		gone &= mach_port_type(T, entry, &ty) != KERN_SUCCESS && mach_port_type(T, bell, &ty) != KERN_SUCCESS && u == 0;
+		gone &= mach_port_type(T, entry, &ty) != KERN_SUCCESS && mach_port_type(T, bell, &ty) != KERN_SUCCESS && mach_port_type(T, gb, &ty) != KERN_SUCCESS;
 		mach_port_mod_refs(T, rx, MACH_PORT_RIGHT_RECEIVE, -1);
 	}
 	CHECK("cycles: 1,000 open and close, each closed once", ok && mc_closed() == c0 + 1000);
 	CHECK("cycles: windows, closing windows and charged bytes are back at 0", stat_of("win_open") == 0 && stat_of("win_closing") == 0 && mc_reserved() == 0);
 	CHECK("cycles: every cycle released its region, doorbell and the guest's right", gone);
-	if (nports() > p0 + 8) printf("  names %u, before %u\n", nports(), p0);
-	CHECK("cycles: the port names are back, but for a few of libdispatch's worker threads", nports() <= p0 + 8);
+	if (nports() != p0) { fprintf(stderr, "  names %u->%u\n", p0, nports()); dump_new(); }
+	CHECK("cycles: the port names are back exactly, the per-thread names of a dispatch worker (reply port, thread, semaphore) grew by at most one each per thread", nports() == p0 && ro_ok(ro0));
 	CHECK("no rule of dh_channel.h was broken", mc_violations() == 0);
 }
 

@@ -23,7 +23,7 @@ done
 [ ${#SECTIONS[@]} -gt 0 ] || SECTIONS=(shm evq proto win draw wdraw)
 RUN="$(mktemp -d "${TMPDIR:-/tmp}/dh-window-$ARCH.XXXXXX")" || exit 2
 trap 'rm -rf "$RUN"' EXIT
-SRC="$RUN/src"; mkdir "$SRC" && cp "$D"/include/*.h "$D"/provider/window/*.[hc] "$D"/provider/dh_channel.h "$D"/provider/dh_region.[ch] "$D"/provider/dh_pbell.h "$D"/tests/window/*.[ch] "$D"/tests/window/standin/*.[ch] "$SRC/" 2> /dev/null
+SRC="$RUN/src"; mkdir "$SRC" && cp "$D"/include/*.h "$D"/provider/window/*.[hc] "$D"/provider/dh_channel.h "$D"/provider/dh_region.[ch] "$D"/provider/dh_pbell.h "$D"/tests/dh_hostile.h "$D"/tests/window/*.[ch] "$D"/tests/window/standin/*.[ch] "$SRC/" 2> /dev/null
 # the real region code, with its dh_region_create renamed in this copy only, so that standin/region_wrap.c can sit in front of it
 sed -i '' 's/dh_region_create(/dh_region_create_real(/' "$SRC/dh_region.c"
 MUT="$D/../macos-bridge/mutate.py"
@@ -243,9 +243,10 @@ for s in "${SECTIONS[@]}"; do
 		;;
 	win)
 		XSRC=(dh_window.c dh_region.c region_wrap.c mock_core.c)
-		section win win_test 68
+		section win win_test 75
 		section life win_life 17
 		W=dh_window.c
+		mut win_test $W "bell: a port of our own as the doorbell is refused" '	if (!dh_bell_target_ok(q->ports[0])) return DH_E_INVAL;' '	(void)0;'
 		mut win_test $W "create: a window on a connection that is not offscreen" '.offscreen = !!(q->conn_flags & DH_OFFSCREEN)' '.offscreen = 1'
 		mut win_test $W "open: the bytes charged are the rounded size" '	if ((st = dh_chan_reserve(ch, dh_region_round(bytes)))) return st; // the core takes it back when this open fails
 ' ''
