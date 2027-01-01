@@ -88,6 +88,32 @@ static void memory_contract(void)
 }
 
 /* The out-of-memory queue (Toolbox Reference 3, chapter 36): routines with a header of a link, a version and a mark */
+/* QUIRK: the owner's user ID at offset 6 of the handle record (see mirror in iigs_memory_manager.c). */
+static void handle_owner(void)
+{
+	struct machine m = machine();
+	const uint8_t *ram = m.memory->ram;
+	const uint16_t aux = (uint16_t)(m.id | 0x0300);
+	uint32_t handle, other, copy;
+	CHECK(call(&m, 0x09, 0x100, aux, 0, 0, 0, &handle) == 0);
+	CHECK(iigs_read(ram + handle + 6, 2) == aux);
+	/* The field read from one record is a user ID that NewHandle takes. */
+	CHECK(call(&m, 0x09, 0x100, iigs_read(ram + handle + 6, 2), 0, 0, 0, &other) == 0);
+	CHECK(iigs_read(ram + other + 6, 2) == aux);
+	/* Changing the attributes, the size or the place keeps it. */
+	CHECK(call(&m, 0x20, handle, 0, 0, 0, 0, NULL) == 0 && iigs_read(ram + handle + 6, 2) == aux);
+	CHECK(call(&m, 0x22, handle, 0, 0, 0, 0, NULL) == 0);
+	CHECK(call(&m, 0x19, 0x20000, handle, 0, 0, 0, NULL) == 0 && iigs_read(ram + handle + 6, 2) == aux);
+	CHECK(call(&m, 0x19, 0, handle, 0, 0, 0, NULL) == 0 && iigs_read(ram + handle + 6, 2) == aux);
+	/* ReAllocHandle sets the new owner. */
+	CHECK(call(&m, 0x0a, 0x80, m.id, 0, 0, handle, NULL) == 0);
+	CHECK(iigs_read(ram + handle + 6, 2) == m.id);
+	CHECK(call(&m, 0x28, 0x030000, other, 4, 0, 0, &copy) == 0 && iigs_read(ram + other + 6, 2) == aux);
+	CHECK(call(&m, 0x10, handle, 0, 0, 0, 0, NULL) == 0 && iigs_read(ram + handle + 6, 2) == 0);
+	CHECK(call(&m, 0x11, aux, 0, 0, 0, 0, NULL) == 0 && iigs_read(ram + other + 6, 2) == 0);
+	destroy(&m);
+}
+
 static void queue_contract(void)
 {
 	struct machine m = machine();
@@ -286,6 +312,7 @@ int main(int argc, char **argv)
 	if (strcmp(argv[1], "contract") == 0) {
 		guest_contract();
 		memory_contract();
+		handle_owner();
 		queue_contract();
 	} else if (strcmp(argv[1], "model") == 0) {
 		model(5, 1000);
