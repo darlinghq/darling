@@ -4033,6 +4033,35 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET ToolKit AND TARGET VoiceShortcutClient AND 
 	endforeach()
 endif()
 
+# The names that Tips imports from PegasusAPI
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET PegasusAPI AND TARGET swiftDarwin AND DARLING_ARCHS_64BIT)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(pegasusapi_names_test PROGRAM
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/pegasusapi_names.swift"
+		MODULES Darwin
+		SUBDIR_MODULES PegasusAPI/PegasusAPI
+		FLAGS -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols
+			-Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+	set(previous)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target pegasusapi_names_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${pegasusapi_names_test_OBJECT})
+		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		if (previous)
+			add_dependencies(${target} ${previous}) # they share the Swift object
+		endif()
+		set(previous ${target})
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		add_dependencies(${target} PegasusAPI swiftDarwin)
+		target_link_libraries(${target} PegasusAPI objc system
+			"${swift_dir}/libswiftCore.dylib" "$<TARGET_FILE:swiftDarwin>")
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
+
 # The names and functions of NewsCore
 if (TARGET NewsCore AND DARLING_ARCHS_64BIT)
 	darling_guest_test(newscore ARCHS ${DARLING_ARCHS_64BIT})
