@@ -55,7 +55,10 @@ return !textLists.isEmpty
 // end
 
 // body: _$sSo16NSParagraphStyleC11AppStoreKitE8listItem8withFontABSo6NSFontC_tFZ
-return NSParagraphStyle.default
+let style = NSMutableParagraphStyle()
+style.textLists = [NSTextList(markerFormat: NSTextListMarkerDisc, options: 0)]
+style.headIndent = p0.pointSize * 1.5
+return style
 // end
 
 // body: _$sSo16NSCollectionViewC11AppStoreKitE20initialViewportCellsShy10Foundation9IndexPathVGyF
@@ -271,6 +274,7 @@ return _directionalTextAlignment
 // end
 
 // set: _$s11AppStoreKit20DynamicTypeTextFieldC011directionalF9AlignmentAA011DirectionalfI0Ovs
+logStub("DynamicTypeTextField.directionalTextAlignment")
 _directionalTextAlignment = newValue
 // end
 
@@ -279,6 +283,7 @@ return _fontUseCase
 // end
 
 // set: _$s11AppStoreKit20DynamicTypeTextFieldC11fontUseCase5JetUI04FontiJ0OSgvs
+logStub("DynamicTypeTextField.fontUseCase")
 _fontUseCase = newValue
 // end
 
@@ -287,6 +292,7 @@ return _allowsVibrancy
 // end
 
 // set: _$s11AppStoreKit20DynamicTypeTextFieldC14allowsVibrancySbvs
+logStub("DynamicTypeTextField.allowsVibrancy")
 _allowsVibrancy = newValue
 // end
 
@@ -295,6 +301,7 @@ return _contentSizeCategoryMapping
 // end
 
 // set: _$s11AppStoreKit20DynamicTypeTextFieldC26contentSizeCategoryMappingSo09JUContentiJ0aAFcSgvs
+logStub("DynamicTypeTextField.contentSizeCategoryMapping")
 _contentSizeCategoryMapping = newValue
 // end
 
@@ -331,6 +338,22 @@ private var _preferredSymbolConfiguration: NSImageSymbolConfiguration? = nil
 private var _image: NSImage? = nil
 private var _style: AppStoreKit.Artwork.Style = .unspecified
 private var _imageSize: CGSize = .zero
+
+public override func draw(_ dirtyRect: NSRect) {
+    super.draw(dirtyRect)
+    guard let picture = _image, picture.size.width > 0, picture.size.height > 0, bounds.width > 0, bounds.height > 0 else { return }
+    var target = bounds
+    if _contentMode != .scaleToFill {
+        let x = bounds.width / picture.size.width, y = bounds.height / picture.size.height
+        let scale = _contentMode == .scaleAspectFill ? max(x, y) : min(x, y)
+        let size = NSSize(width: picture.size.width * scale, height: picture.size.height * scale)
+        target = NSRect(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2, width: size.width, height: size.height)
+    }
+    NSGraphicsContext.saveGraphicsState()
+    NSBezierPath(rect: bounds).addClip()
+    picture.draw(in: target, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+    NSGraphicsContext.restoreGraphicsState()
+}
 // end
 
 // body: _$s11AppStoreKit11ArtworkViewC04carddE0ACvgZ
@@ -351,6 +374,7 @@ return _contentMode
 
 // set: _$s11AppStoreKit11ArtworkViewC11contentModeAA0D0C07ContentG0Ovs
 _contentMode = newValue
+needsDisplay = true
 // end
 
 // get: _$s11AppStoreKit11ArtworkViewC13isHighlightedSbvs
@@ -358,6 +382,7 @@ return _isHighlighted
 // end
 
 // set: _$s11AppStoreKit11ArtworkViewC13isHighlightedSbvs
+logStub("ArtworkView.isHighlighted")
 _isHighlighted = newValue
 // end
 
@@ -366,6 +391,7 @@ return _artworkTintColor
 // end
 
 // set: _$s11AppStoreKit11ArtworkViewC16artworkTintColorSo7NSColorCSgvs
+logStub("ArtworkView.artworkTintColor")
 _artworkTintColor = newValue
 // end
 
@@ -374,6 +400,7 @@ return _minificationFilter
 // end
 
 // set: _$s11AppStoreKit11ArtworkViewC18minificationFilterSo015CALayerContentsG0avs
+logStub("ArtworkView.minificationFilter")
 _minificationFilter = newValue
 // end
 
@@ -382,6 +409,7 @@ return _frameUpdatesImageSize
 // end
 
 // set: _$s11AppStoreKit11ArtworkViewC21frameUpdatesImageSizeSbvs
+logStub("ArtworkView.frameUpdatesImageSize")
 _frameUpdatesImageSize = newValue
 // end
 
@@ -398,11 +426,14 @@ return _preferredSymbolConfiguration
 // end
 
 // set: _$s11AppStoreKit11ArtworkViewC28preferredSymbolConfigurationSo07NSImagegH0CSgvs
+logStub("ArtworkView.preferredSymbolConfiguration")
 _preferredSymbolConfiguration = newValue
 // end
 
 // body: _$s11AppStoreKit11ArtworkViewC4show5image20isAnimationPermittedySo7NSImageCSg_SbtF
+// Shown at once: nothing is animated.
 _image = p0
+needsDisplay = true
 // end
 
 // get: _$s11AppStoreKit11ArtworkViewC5frameSo6CGRectVvg
@@ -419,6 +450,7 @@ return _image
 
 // set: _$s11AppStoreKit11ArtworkViewC5imageSo7NSImageCSgvs
 _image = newValue
+needsDisplay = true
 // end
 
 // get: _$s11AppStoreKit11ArtworkViewC5styleAA0D0C5StyleOvg
@@ -426,6 +458,7 @@ return _style
 // end
 
 // set: _$s11AppStoreKit11ArtworkViewC5styleAA0D0C5StyleOvs
+logStub("ArtworkView.style")
 _style = newValue
 // end
 
@@ -487,6 +520,57 @@ private var _attributedTitle = NSAttributedString(string: "")
 private var _titleFontUseCase: JetUI.FontUseCase? = nil
 private var _includeLastBaselineMeasurement: Swift.Bool = false
 private var _title: Swift.String = ""
+private var _isPressed: Swift.Bool = false
+
+private func _showTitle() {
+    if _titleLabelView.superview == nil {
+        _titleLabelView.isEditable = false
+        _titleLabelView.isSelectable = false
+        _titleLabelView.isBezeled = false
+        _titleLabelView.isBordered = false
+        _titleLabelView.drawsBackground = false
+        _titleLabelView.alignment = .center
+        addSubview(_titleLabelView)
+    }
+    _titleLabelView.textColor = _titleColor.normal
+    _titleLabelView.stringValue = _title
+    _placeTitle()
+    needsDisplay = true
+}
+private func _placeTitle() {
+    let height = min(bounds.height, 18)
+    _titleLabelView.frame = NSRect(x: 0, y: (bounds.height - height) / 2, width: bounds.width, height: height)
+}
+public override func setFrameSize(_ newSize: NSSize) {
+    super.setFrameSize(newSize)
+    _placeTitle()
+}
+public override func draw(_ dirtyRect: NSRect) {
+    let color = _background.normal
+    (_isPressed ? color.withAlphaComponent(0.7) : color).setFill()
+    let radius = _wantsPillShape ? bounds.height / 2 : 6
+    NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
+}
+// A click on the title is a click on the button.
+public override func hitTest(_ point: NSPoint) -> NSView? {
+    return super.hitTest(point) == nil ? nil : self
+}
+public override func mouseDown(with event: NSEvent) {
+    _isPressed = true
+    needsDisplay = true
+}
+public override func mouseUp(with event: NSEvent) {
+    let inside = _isPressed && bounds.contains(convert(event.locationInWindow, from: nil))
+    _isPressed = false
+    needsDisplay = true
+    if inside {
+        if let action = _actionBlock {
+            action(self)
+        } else {
+            logStub("ButtonView without an action")
+        }
+    }
+}
 // end
 
 // body: _$s11AppStoreKit10ButtonViewC010titleLabelE0AA20DynamicTypeTextFieldCvg
@@ -502,7 +586,7 @@ return (self as NSObject.Type).init() as! Self
 // end
 
 // body: _$s11AppStoreKit10ButtonViewC016updateTitleLabelE10AppearanceyyFTq
-// No-op.
+_showTitle()
 // end
 
 // get: _$s11AppStoreKit10ButtonViewC10backgroundAC8StatefulVy_So7NSColorCGvsTj
@@ -511,6 +595,7 @@ return _background
 
 // set: _$s11AppStoreKit10ButtonViewC10backgroundAC8StatefulVy_So7NSColorCGvsTj
 _background = newValue
+needsDisplay = true
 // end
 
 // get: _$s11AppStoreKit10ButtonViewC10titleColorAC8StatefulVy_So7NSColorCGvgTj
@@ -519,6 +604,7 @@ return _titleColor
 
 // set: _$s11AppStoreKit10ButtonViewC10titleColorAC8StatefulVy_So7NSColorCGvgTj
 _titleColor = newValue
+_titleLabelView.textColor = newValue.normal
 // end
 
 // get: _$s11AppStoreKit10ButtonViewC11actionBlockyACcSgvgTj
@@ -565,6 +651,7 @@ return _wantsPillShape
 
 // set: _$s11AppStoreKit10ButtonViewC14wantsPillShapeSbvsTj
 _wantsPillShape = newValue
+needsDisplay = true
 // end
 
 // get: _$s11AppStoreKit10ButtonViewC15attributedTitleSo18NSAttributedStringCvsTj
@@ -572,8 +659,10 @@ return _attributedTitle
 // end
 
 // set: _$s11AppStoreKit10ButtonViewC15attributedTitleSo18NSAttributedStringCvsTj
+// The text is shown; its attributes are not.
 _attributedTitle = newValue
 _title = newValue.string
+_showTitle()
 // end
 
 // get: _$s11AppStoreKit10ButtonViewC16titleFontUseCase5JetUI0ghI0OSgvsTj
@@ -581,6 +670,7 @@ return _titleFontUseCase
 // end
 
 // set: _$s11AppStoreKit10ButtonViewC16titleFontUseCase5JetUI0ghI0OSgvsTj
+logStub("ButtonView.titleFontUseCase")
 _titleFontUseCase = newValue
 // end
 
@@ -611,6 +701,7 @@ return _title
 // set: _$s11AppStoreKit10ButtonViewC5titleSSvgTj
 _title = newValue
 _attributedTitle = NSAttributedString(string: newValue)
+_showTitle()
 // end
 
 // body: _$s11AppStoreKit10ButtonViewC7useCaseAC5JetUI07FontUseG0O_tcfC

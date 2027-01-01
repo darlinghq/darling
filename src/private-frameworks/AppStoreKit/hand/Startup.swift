@@ -221,11 +221,15 @@ default: return false
 // end
 
 // body: _$s11AppStoreKit0A17EnterMetricsEventO8makeData9enterKind9JetEngine0eH0VAC0dJ0O_tFZ
-return JetEngine.MetricsData(fields: ["eventType": "enter"])
+// No field name is known and nothing reports the event, so it has no fields.
+logStub("EnterMetricsEvent.makeData")
+return JetEngine.MetricsData(fields: [:])
 // end
 
 // body: _$s11AppStoreKit0A16ExitMetricsEventO8makeData9JetEngine0eH0VyFZ
-return JetEngine.MetricsData(fields: ["eventType": "exit"])
+// No field name is known and nothing reports the event, so it has no fields.
+logStub("ExitMetricsEvent.makeData")
+return JetEngine.MetricsData(fields: [:])
 // end
 
 // body: _$s11AppStoreKit27ResilientDeepLinkControllerO09removeNondE5Links3bagyAA14ASKBagContractC_tFZ

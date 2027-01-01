@@ -4,7 +4,7 @@
 
 // The notification name and the build types are our own strings.
 #define ASK_STUB_ONCE() do { static dispatch_once_t once; dispatch_once(&once, ^{ \
-    fprintf(stderr, "AppStoreKit: %s is a stub in Darling and does nothing.\n", __func__); }); } while (0)
+    fprintf(stderr, "AppStoreKit: %s is a stub in Darling.\n", __func__); }); } while (0)
 
 @interface ASKCommerceAccountChangeNotifier : NSObject
 @end

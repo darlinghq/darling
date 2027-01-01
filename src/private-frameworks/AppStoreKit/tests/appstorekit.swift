@@ -37,5 +37,22 @@ expect("zero directional value can be read", true)
 expect("size helpers", CGSize(width: 40, height: 20).minDimension == 20
     && CGSize(width: 40, height: 20).sizeByModifying(width: 2, height: 1) == CGSize(width: 42, height: 21))
 
+let button = ButtonView(frame: NSRect(x: 0, y: 0, width: 120, height: 28))
+button.title = "Retry"
+expect("the button shows its title", button.titleLabelView.superview === button && button.titleLabelView.stringValue == "Retry")
+
+var clicks = 0
+let clickable = ClickableView(frame: NSRect(x: 0, y: 0, width: 40, height: 40))
+clickable.clickHandler = { clicks += 1 }
+clickable.performClick(nil)
+expect("a click calls the handler", clicks == 1)
+
+let artwork = ArtworkView(frame: NSRect(x: 0, y: 0, width: 32, height: 32))
+let picture = NSImage(size: NSSize(width: 8, height: 8))
+artwork.show(image: picture, isAnimationPermitted: false)
+expect("the artwork view keeps its image", artwork.image === picture && artwork.needsDisplay)
+
+expect("a list item style has a marker", NSParagraphStyle.listItem(withFont: .systemFont(ofSize: 12)).isListItem)
+
 print("SY checks \(checks) failures \(failures)")
 exit(failures == 0 ? 0 : 1)

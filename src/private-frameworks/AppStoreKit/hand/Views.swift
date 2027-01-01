@@ -95,6 +95,7 @@ return _roundedCorners
 // end
 
 // set: _$s11AppStoreKit14BackgroundViewC14roundedCornersAA10RectCornerVvsTj
+logStub("BackgroundView.roundedCorners")
 _roundedCorners = newValue
 // end
 
@@ -103,6 +104,7 @@ return _continuousCorners
 // end
 
 // set: _$s11AppStoreKit14BackgroundViewC17continuousCornersSbvsTj
+logStub("BackgroundView.continuousCorners")
 _continuousCorners = newValue
 // end
 
@@ -111,6 +113,7 @@ return _visualEffectMaterial
 // end
 
 // set: _$s11AppStoreKit14BackgroundViewC20visualEffectMaterialSo08NSVisualgH0VSgvsTj
+logStub("BackgroundView.visualEffectMaterial")
 _visualEffectMaterial = newValue
 // end
 
@@ -165,6 +168,7 @@ return _roundedCorners
 // end
 
 // set: _$s11AppStoreKit8BaseViewC14roundedCornersAA10RectCornerVvgTj
+logStub("BaseView.roundedCorners")
 _roundedCorners = newValue
 // end
 
@@ -185,6 +189,7 @@ return _continuousCorners
 // end
 
 // set: _$s11AppStoreKit8BaseViewC17continuousCornersSbvgTj
+logStub("BaseView.continuousCorners")
 _continuousCorners = newValue
 // end
 
@@ -195,6 +200,25 @@ private var _isUserInteractionEnabled: Swift.Bool = true
 private var _action: ObjectiveC.Selector? = nil
 private weak var _target: Swift.AnyObject? = nil
 private var _isEnabled: Swift.Bool = true
+
+public override func mouseDown(with event: NSEvent) {
+    guard _isEnabled, _isUserInteractionEnabled else {
+        super.mouseDown(with: event)
+        return
+    }
+    self.isHighlighted = true
+}
+public override func mouseDragged(with event: NSEvent) {
+    guard _isEnabled, _isUserInteractionEnabled else { return }
+    self.isHighlighted = trackingBounds.contains(convert(event.locationInWindow, from: nil))
+}
+public override func mouseUp(with event: NSEvent) {
+    guard _isHighlighted else { return }
+    self.isHighlighted = false
+    if trackingBounds.contains(convert(event.locationInWindow, from: nil)) {
+        performClick(self)
+    }
+}
 // end
 
 // get: _$s11AppStoreKit13ClickableViewC12clickHandleryycSgvgTj

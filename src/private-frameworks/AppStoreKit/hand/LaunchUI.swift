@@ -189,14 +189,19 @@ return false
 // --- SystemImage ---
 
 // body: _$s11AppStoreKit11SystemImageO4load7artwork4with20includePrivateImagesSo7NSImageCSgAA7ArtworkC_So0L19SymbolConfigurationCSgSbtFZ
-return NSImage(size: NSSize(width: 16, height: 16))
+// Darling has no system symbols to load.
+return nil
 // end
 
 // body: _$s11AppStoreKit11SystemImageO4load_4with20includePrivateImagesSo7NSImageCSS_So0K19SymbolConfigurationCSgSbtFZ
+// Darling has no system symbols, and the result is not optional: a blank image.
+logStub("SystemImage.load")
 return NSImage(size: NSSize(width: 16, height: 16))
 // end
 
 // body: _$s11AppStoreKit11SystemImageO4load_4withSo7NSImageCAC_So0H19SymbolConfigurationCSgtFZ
+// Darling has no system symbols, and the result is not optional: a blank image.
+logStub("SystemImage.load")
 return NSImage(size: NSSize(width: 16, height: 16))
 // end
 
@@ -239,11 +244,9 @@ return NSColor.controlAccentColor
 // end
 
 // body: _$sSo7NSColorC11AppStoreKitE5light4darkA2B_ABtcfC
-if let c = p0.usingColorSpace(.sRGB) {
-    self.init(srgbRed: c.redComponent, green: c.greenComponent, blue: c.blueComponent, alpha: c.alphaComponent)
-} else {
-    self.init(srgbRed: 0, green: 0, blue: 0, alpha: 1)
-}
+self.init(name: nil, dynamicProvider: { appearance in
+    appearance.name.rawValue.contains("Dark") ? p1 : p0
+})
 // end
 
 // body: _$sSo7NSColorC11AppStoreKitE7appTintABvgZ

@@ -24,7 +24,7 @@ func logStub(_ name: Swift.StaticString) {
     let text = "\(name)"
     if !loggedStubs.contains(text) {
         loggedStubs.add(text)
-        NSLog("%@", "AppStoreKit: \(text) is a stub in Darling and does nothing.")
+        NSLog("%@", "AppStoreKit: \(text) is a stub in Darling.")
     }
 }
 
