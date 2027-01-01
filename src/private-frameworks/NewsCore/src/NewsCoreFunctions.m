@@ -4,8 +4,10 @@
 #import <Foundation/Foundation.h>
 #include <Block.h>
 #include <dispatch/dispatch.h>
+#include <errno.h>
 #include <stdatomic.h>
 #include <stdlib.h>
+#include <sys/stat.h>
 
 #define FC_EXPORT extern __attribute__((visibility("default")))
 #pragma clang diagnostic ignored "-Wextern-initializer"
@@ -160,6 +162,37 @@ static NSURL *inLibrary(NSString *path, BOOL isDirectory)
 	return [NSURL fileURLWithPath:[[NSHomeDirectory() stringByAppendingPathComponent:@"Library"] stringByAppendingPathComponent:path] isDirectory:isDirectory];
 }
 
+// The Library directory of the application's container, or a directory in it. Darling has no sandbox, so ~/Library and its
+// Caches are everyone's, and an application may delete old files in what it gets here. An application gets its own
+// directory or nil. Like the other places it is not created.
+static NSURL *inContainer(NSString *subdirectory)
+{
+	NSBundle *bundle = [NSBundle mainBundle];
+	NSString *identifier = [bundle bundleIdentifier];
+	// A command line tool gets what it gets on macOS.
+	if (identifier == nil && ![@[ @"app", @"appex", @"xpc" ] containsObject:[[bundle bundlePath] pathExtension]])
+		return inLibrary(subdirectory ?: @"", YES);
+
+	NSCharacterSet *others = [[NSCharacterSet characterSetWithCharactersInString:
+		@"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._"] invertedSet];
+	if ([identifier length] == 0 || [identifier hasPrefix:@"."] || [identifier rangeOfCharacterFromSet:others].location != NSNotFound) {
+		NSLog(@"NewsCore: no container for the bundle identifier \"%@\"", identifier);
+		return nil;
+	}
+
+	NSString *path = [NSHomeDirectory() stringByAppendingPathComponent:@"Library"];
+	for (NSString *name in [NSArray arrayWithObjects:@"Containers", identifier, @"Data", @"Library", subdirectory, nil]) {
+		path = [path stringByAppendingPathComponent:name];
+		struct stat info;
+		// A link could lead to a shared directory, so nothing but a directory may be there.
+		if (lstat([path fileSystemRepresentation], &info) == 0 ? !S_ISDIR(info.st_mode) : errno != ENOENT) {
+			NSLog(@"NewsCore: no container, %@ is not a directory of it", path);
+			return nil;
+		}
+	}
+	return [NSURL fileURLWithPath:path isDirectory:YES];
+}
+
 #define CONTAINER @"com.apple.news.public-com.apple.news.private-production"
 
 FC_EXPORT NSURL *FCBaseURLForSharedPrivateData(void)
@@ -184,12 +217,12 @@ FC_EXPORT NSURL *FCURLForAccountActionQueue(void)
 
 FC_EXPORT NSURL *FCURLForContainerizedUserAccountHomeDirectory(void)
 {
-	return inLibrary(@"", YES);
+	return inContainer(nil);
 }
 
 FC_EXPORT NSURL *FCURLForContainerizedUserAccountCachesDirectory(void)
 {
-	return inLibrary(@"Caches", YES);
+	return inContainer(@"Caches");
 }
 
 FC_EXPORT NSURL *FCURLForAppleInternalLibraryBundlesDirectory(void)

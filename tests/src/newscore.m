@@ -5,11 +5,14 @@
 // Build on a Mac: clang newscore.m -framework Foundation
 
 #import <Foundation/Foundation.h>
+#include <crt_externs.h>
 #include <dlfcn.h>
 #include <objc/runtime.h>
+#include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
 
 #define CALL(type, name, ...) ((type (*)(__VA_ARGS__))dlsym(framework, #name))
 
@@ -199,6 +202,80 @@ static void testPlaces(void)
 		isEqualToString:@"file:///AppleInternal/Library/Bundles/"], "FCURLForAppleInternalLibraryBundlesDirectory");
 }
 
+#ifdef DARLING
+// Darling has no sandbox, so an application gets the directories of its container, or nil. The checks run in a copy of
+// this program in a bundle, with a home directory of its own.
+static void checkContainer(const char *const expected[2])
+{
+	static const char *const functions[] = { "FCURLForContainerizedUserAccountHomeDirectory",
+		"FCURLForContainerizedUserAccountCachesDirectory" };
+	for (int i = 0; i < 2; i++) {
+		NSURL *url = ((NSURL *(*)(void))dlsym(framework, functions[i]))();
+		NSString *path = strcmp(expected[i], "nil")
+			? [NSHomeDirectory() stringByAppendingPathComponent:[NSString stringWithUTF8String:expected[i]]] : nil;
+		expect(path ? [[url path] isEqualToString:path] : url == nil, functions[i]);
+	}
+}
+
+#define DATA @"Library/Containers/org.example.places/Data"
+
+static void testContainers(void)
+{
+	static const char home[] = "Library/Containers/org.example.places/Data/Library";
+	static const char caches[] = "Library/Containers/org.example.places/Data/Library/Caches";
+	static const struct {
+		NSString *identifier; // nil: none in Info.plist
+		NSString *directory, *link, *target; // relative to the home directory
+		const char *expected[2];
+	} cases[] = {
+		{ @"org.example.places", nil, nil, nil, { home, caches } }, // nothing there yet
+		{ @"org.example.places", DATA @"/Library/Caches", nil, nil, { home, caches } },
+		{ nil, nil, nil, nil, { "nil", "nil" } },
+		{ @"", nil, nil, nil, { "nil", "nil" } },
+		{ @".", nil, nil, nil, { "nil", "nil" } },
+		{ @"..", nil, nil, nil, { "nil", "nil" } },
+		{ @"../..", nil, nil, nil, { "nil", "nil" } },
+		{ @"org/example", nil, nil, nil, { "nil", "nil" } },
+		{ @"org.example.places", @"Library", @"Library/Containers", @".", { "nil", "nil" } },
+		{ @"org.example.places", @"Library/Containers", @"Library/Containers/org.example.places", @"..", { "nil", "nil" } },
+		{ @"org.example.places", DATA, DATA @"/Library", @"../../..", { "nil", "nil" } },
+		{ @"org.example.places", DATA @"/Library", DATA @"/Library/Caches", @"../../../../Caches", { home, "nil" } },
+	};
+	NSFileManager *files = [NSFileManager defaultManager];
+	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		NSString *folder = [NSTemporaryDirectory() stringByAppendingPathComponent:[[NSUUID UUID] UUIDString]];
+		NSString *user = [folder stringByAppendingPathComponent:@"home"];
+		NSString *contents = [folder stringByAppendingPathComponent:@"Places.app/Contents"];
+		NSString *program = [contents stringByAppendingPathComponent:@"MacOS/places"];
+		[files createDirectoryAtPath:[program stringByDeletingLastPathComponent] withIntermediateDirectories:YES attributes:nil error:NULL];
+		[files createDirectoryAtPath:user withIntermediateDirectories:YES attributes:nil error:NULL];
+		[files copyItemAtPath:[[NSBundle mainBundle] executablePath] toPath:program error:NULL];
+		NSMutableDictionary *info = [NSMutableDictionary dictionaryWithObjectsAndKeys:@"places", @"CFBundleExecutable",
+			@"APPL", @"CFBundlePackageType", nil];
+		if (cases[i].identifier) [info setObject:cases[i].identifier forKey:@"CFBundleIdentifier"];
+		[info writeToFile:[contents stringByAppendingPathComponent:@"Info.plist"] atomically:YES];
+		if (cases[i].directory)
+			[files createDirectoryAtPath:[user stringByAppendingPathComponent:cases[i].directory]
+				withIntermediateDirectories:YES attributes:nil error:NULL];
+		if (cases[i].link)
+			expect([files createSymbolicLinkAtPath:[user stringByAppendingPathComponent:cases[i].link]
+				withDestinationPath:cases[i].target error:NULL], "link in the home directory");
+
+		setenv("CFFIXED_USER_HOME", [user fileSystemRepresentation], 1);
+		pid_t pid;
+		int status = -1;
+		char *arguments[] = { (char *)[program fileSystemRepresentation], (char *)cases[i].expected[0],
+			(char *)cases[i].expected[1], NULL };
+		BOOL ran = posix_spawn(&pid, arguments[0], NULL, NULL, arguments, *_NSGetEnviron()) == 0
+			&& waitpid(pid, &status, 0) == pid && status == 0;
+		unsetenv("CFFIXED_USER_HOME");
+		if (!ran) printf("container case %zu\n", i);
+		expect(ran, "directories of an application");
+		[files removeItemAtPath:folder error:NULL];
+	}
+}
+#endif
+
 static void testQueues(void)
 {
 	__block int runs = 0;
@@ -294,7 +371,7 @@ static void testOperation(void)
 #endif
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
 	NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
 	setvbuf(stdout, NULL, _IOLBF, 0);
@@ -304,9 +381,18 @@ int main(void)
 		printf("FAIL: %s\nFAILED\n", dlerror());
 		return 1;
 	}
+#ifdef DARLING
+	if (argc == 3) {
+		checkContainer((const char *const *)argv + 1);
+		return failures != 0;
+	}
+#endif
 	testNames();
 	testValues();
 	testPlaces();
+#ifdef DARLING
+	testContainers();
+#endif
 	testQueues();
 	testOperation();
 	puts(failures ? "FAILED" : "PASS");

@@ -16,7 +16,8 @@ method or instance variable lists were read.
 | `FCRandom` is `random()` divided by 2^31 - 1 | measured, run 52038655472 |
 | `FCCheckedDynamicCast` | no difference from `FCDynamicCast` was seen; there may be one |
 | Which account actions the numbers 3 and 6 stand for | unknown; the numbers from -2 to 24 were measured |
-| Places in the home directory | measured; that they are in `NSHomeDirectory()` in a sandboxed app too is a guess |
+| Places in the home directory | measured with a command line tool; that they are in `NSHomeDirectory()` in a sandboxed app too is a guess |
+| `FCURLForContainerizedUserAccountHomeDirectory` and `...CachesDirectory` in a process with a bundle | Darling has no sandbox, so they give `~/Library/Containers/<identifier>/Data/Library` and its `Caches`, not created, and nil for an identifier that is no plain file name or when something else than a directory, such as a link, is on the way |
 | The 12 log objects | on macOS they are empty until the framework is used; here they are made at once. Subsystem and categories are guesses |
 | Methods of the classes | mostly unknown; except for `FCOperation` and `FCTaskScheduler` below, they are stubs that log every message that their superclass does not have |
 | `FCTaskScheduler` (`+lowPriorityQueue`, `+scheduleLowPriorityBlock:`, `+pushHighPriorityTaskInFlight`, `+popHighPriorityTaskInFlight`) | `+lowPriorityQueue`, `+scheduleLowPriorityBlock:`, and `+pushHighPriorityTaskInFlight` observed at runtime (`+popHighPriorityTaskInFlight` inferred by symmetry); returning a serial utility queue, dispatching scheduled blocks onto it, and treating push/pop as no-ops are guesses from the names |
