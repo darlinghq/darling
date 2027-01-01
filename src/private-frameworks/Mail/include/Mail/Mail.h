@@ -347,6 +347,10 @@ MAIL_EXPORT @interface MFLibraryIMAPStore : MFRemoteStore @end
 - (BOOL)isSentMailbox;
 - (MFMailbox *)selfOrOnlyVisibleChildHidingGmail:(BOOL)hidingGmail;
 - (id)account;
+- (BOOL)isAccountActive;
+// GUESS: the result types, and the numbers, which are our own and not checked against macOS (see PROVENANCE.md).
+- (NSInteger)mailboxType;
+- (NSInteger)type;
 - (NSUInteger)displayCount;
 - (BOOL)hasMessages;
 - (BOOL)isPlaceholder;
@@ -380,6 +384,7 @@ MAIL_EXPORT @interface MFLibraryIMAPStore : MFRemoteStore @end
 @interface MFLocalAccount (Shared)
 + (MFLocalAccount *)localAccount;
 - (NSString *)identifier;
+- (BOOL)isAccountActive;
 - (MFMailbox *)rootMailbox;
 @end
 
