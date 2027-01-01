@@ -192,6 +192,10 @@ def scratch():
             shutil.copy(src, dst)
     return d
 
+def free_mb():
+    st = os.statvfs(tempfile.gettempdir())
+    return st.f_bavail * st.f_frsize // (1 << 20)
+
 def main():
     # One copy of the sources for the whole run: a mutant changes one file in it and the file is put back afterwards, so the run
     # writes what one copy takes, not one copy per mutant. Every result is printed at once (flush), so a stopped run still tells
@@ -200,14 +204,23 @@ def main():
     only = os.environ.get("ONLY")
     d = scratch()
     survived = 0
+    floor = int(os.environ.get("MIN_FREE_MB", "0"))
+    last = "none (baseline)"
     try:
         env["SRC_ROOT"] = d
-        r = sh(["bash", os.path.join(d, T, only or "host_legs.sh")], env, d)
-        if r.returncode != 0:
-            print("baseline FAILED\n" + r.stdout[-3000:], flush=True); return 1
-        print("baseline ok", flush=True)
+        # a green baseline for every script the rows use (a script that is red by itself would "kill" every row that runs it)
+        for script in [only] if only else sorted({m[4] for m in MUT}):
+            if script == "hostlib_run.sh": env["CORES"] = os.environ.get("CORES", "interpreter")
+            r = sh(["bash", os.path.join(d, T, script)], env, d)
+            if r.returncode != 0:
+                print("baseline FAILED: %s\n" % script + r.stdout[-3000:], flush=True); return 1
+            print("baseline ok: %s" % script, flush=True)
         for name, rel, old, new, script, want in MUT:
             if only and script != only: continue
+            if floor and free_mb() < floor:
+                print("STOPPED: %d MiB free, below MIN_FREE_MB=%d; last mutant run: %s" % (free_mb(), floor, last), flush=True)
+                return 2
+            last = name
             p = os.path.join(d, rel)
             orig = open(p, "rb").read()
             s = orig.decode()
