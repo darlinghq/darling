@@ -1,0 +1,11 @@
+# names listed for IOKit: symbol, first caller. Read by stubgen.py on every build; add with --record.
+_IOConnectCallStructMethod CoreGraphics:CGSVirtualHID.m
+_IODisplayCreateInfoDictionary CoreGraphics:CGDirectDisplay.m
+_IOIteratorNext CoreGraphics:CGDirectDisplay.m
+_IOObjectRelease CoreGraphics:CGDirectDisplay.m
+_IORegistryEntryCreateCFProperty CoreGraphics:CGSVirtualHID.m
+_IOServiceClose CoreGraphics:CGSVirtualHID.m
+_IOServiceGetMatchingServices CoreGraphics:CGDirectDisplay.m
+_IOServiceMatching CoreGraphics:CGDirectDisplay.m
+_IOServiceOpen CoreGraphics:CGSVirtualHID.m
+_kIOMasterPortDefault CoreGraphics:CGDirectDisplay.m

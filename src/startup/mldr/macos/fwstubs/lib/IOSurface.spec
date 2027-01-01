@@ -6,3 +6,4 @@ install /System/Library/Frameworks/IOSurface.framework/Versions/A/IOSurface
 version 1.0.0 1.0.0
 objc
 rule object ^k[A-Z]
+claim ^_?k?IOSurface
