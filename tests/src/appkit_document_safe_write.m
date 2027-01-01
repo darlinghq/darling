@@ -78,6 +78,7 @@ static NSUInteger count(NSString *path)
     int behaviour;
     NSNumber *requestedMode;
     BOOL noAttributes;
+    NSString *makesFolderAt; // the writer puts a folder there
     int told;
     BOOL decided;
     BOOL mayClose;
@@ -90,6 +91,11 @@ static NSUInteger count(NSString *path)
 {
     writerCalls++;
     givenPath = [[url path] copy];
+    if (makesFolderAt != nil) {
+        [[NSFileManager defaultManager] createDirectoryAtPath: makesFolderAt withIntermediateDirectories: NO
+            attributes: nil error: NULL];
+        put([makesFolderAt stringByAppendingPathComponent: @"theirs"], @"theirs");
+    }
     if (behaviour == Nothing)
         return YES;
     if (behaviour == Cancels) {
@@ -268,6 +274,7 @@ static void failingWriters(void)
             expect([[error domain] isEqualToString: @"SWDomain"], @"half writer: the writer's error");
         expect(writerCalls == 1, [cases[i].name stringByAppendingString: @": the writer ran"]);
         expect(holds(path, @"old"), [cases[i].name stringByAppendingString: @": old bytes"]);
+        expect([document isDocumentEdited], [cases[i].name stringByAppendingString: @": still edited"]);
         expect(count(here) == 1, [cases[i].name stringByAppendingString: @": nothing left over"]);
         expect(![givenPath isEqualToString: path], [cases[i].name stringByAppendingString: @": not the file itself"]);
     }
@@ -416,7 +423,9 @@ static void lockedFiles(void)
     expect(savedAway && holds(away, @"new"), @"Save As from a locked file: written");
 
     printf("step: %s\n", "locked file, closed");
-    document->decided = NO;
+    document = editedDocument([SWDocument class], path);
+    questions = 0;
+    *refusal = EACCES;
     [document canCloseDocumentWithDelegate: document shouldCloseSelector: @selector(document:shouldClose:contextInfo:)
         contextInfo: NULL];
     NSDate *limit = [NSDate dateWithTimeIntervalSinceNow: 10];
@@ -495,6 +504,39 @@ static void whatMayBeOverwritten(void)
     expect(save(document, link, NSSaveOperation, NULL) && holds(real, @"new"), @"at a link: target written");
     expect([givenOriginal isEqualToString: link], @"at a link: the original is the link");
     expect(lstat([link fileSystemRepresentation], &info) == 0 && S_ISLNK(info.st_mode), @"at a link: still a link");
+}
+
+// A folder that appears where a file is to be written is left as it is.
+static void foldersThatAppear(void)
+{
+    printf("step: %s\n", "folder made by the writer");
+    NSString *here = fresh(@"appears");
+    NSString *target = [here stringByAppendingPathComponent: @"late"];
+    SWDocument *document = editedDocument([SWDocument class], [here stringByAppendingPathComponent: @"doc.txt"]);
+    document->makesFolderAt = target;
+    NSError *error = nil;
+    BOOL saved = save(document, target, NSSaveAsOperation, &error);
+    expect(writerCalls == 1 && !saved && [error code] == NSFileWriteFileExistsError,
+        @"folder made by the writer: refused");
+    expect(holds([target stringByAppendingPathComponent: @"theirs"], @"theirs") && count(here) == 2
+        && [document isDocumentEdited], @"folder made by the writer: left as it is");
+
+    printf("step: %s\n", "own file turned folder");
+    here = fresh(@"turned");
+    NSString *path = [here stringByAppendingPathComponent: @"doc.txt"];
+    document = editedDocument([SWDocument class], path);
+    [[NSFileManager defaultManager] removeItemAtPath: path error: NULL];
+    [[NSFileManager defaultManager] createDirectoryAtPath: path withIntermediateDirectories: NO attributes: nil
+        error: NULL];
+    put([path stringByAppendingPathComponent: @"theirs"], @"theirs");
+    // Not a change of another program that is asked about first.
+    [document setFileModificationDate: [[[NSFileManager defaultManager] attributesOfItemAtPath: path error: NULL]
+        fileModificationDate]];
+    error = nil;
+    saved = save(document, path, NSSaveOperation, &error);
+    expect(!saved && [error code] == NSFileWriteFileExistsError, @"own file turned folder: refused");
+    expect(holds([path stringByAppendingPathComponent: @"theirs"], @"theirs") && count(here) == 1
+        && [document isDocumentEdited], @"own file turned folder: left as it is");
 }
 
 static void failuresOnTheWay(void)
@@ -637,6 +679,7 @@ int main(int argc, char** argv)
     oldWriters();
     lockedFiles();
     whatMayBeOverwritten();
+    foldersThatAppear();
     failuresOnTheWay();
     errorsOfOldWriters();
 
