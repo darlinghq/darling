@@ -51,7 +51,7 @@ static uint16_t speech_call(struct iigs_invocation *call)
 	switch (function) {
 	case 0x02:
 		error = sound->speech.started[voice] ? STARTED : 0;
-		sound->speech.started[voice] = true;
+		sound->speech.started[voice] = sound->speech.used = true;
 		break;
 	case 0x06:
 		call->value = sound->speech.started[voice] ? 0xffff : 0;
