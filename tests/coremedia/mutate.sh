@@ -50,6 +50,9 @@ planar-empty-plane-filled	diff	CoreVideo/src/CVPixelBuffer.c	s/\tif \(plane->wid
 image-sample-size-plus-one	tests	CoreMedia/src/CMCore.c	s/return CVPixelBufferGetDataSize\(sbuf->imageBuffer\);/return CVPixelBufferGetDataSize(sbuf->imageBuffer) + 1;/	FAIL: @ARCH@ coremedia_sample_buffer_data: Darling rc=	no
 image-sample-size-rows-times-height	tests	CoreMedia/src/CMCore.c	s/return CVPixelBufferGetDataSize\(sbuf->imageBuffer\);/return CVPixelBufferGetBytesPerRow(sbuf->imageBuffer) * CVPixelBufferGetHeight(sbuf->imageBuffer);/	FAIL: @ARCH@ coremedia_sample_buffer_data: Darling rc=	no
 image-sample-size-zero-when-planar	tests	CoreMedia/src/CMCore.c	s/return CVPixelBufferGetDataSize\(sbuf->imageBuffer\);/return CVPixelBufferIsPlanar(sbuf->imageBuffer) ? 0 : CVPixelBufferGetDataSize(sbuf->imageBuffer);/	FAIL: @ARCH@ coremedia_sample_buffer_data: Darling rc=	no
+ci-planar-chroma-unchecked	tests	CoreImage/src/CIPlanarBuffer.m	s/CVPixelBufferGuardPlane\(buffer, 1, 2, \(width \+ 1\) \/ 2, \(height \+ 1\) \/ 2, chroma, chromaStride\)/(*chroma = CVPixelBufferGetBaseAddressOfPlane(buffer, 1), *chromaStride = CVPixelBufferGetBytesPerRowOfPlane(buffer, 1), 1)/	FAIL: @ARCH@ coreimage_planar_buffer_guard: Darling rc=	no
+ci-planar-write-keeps-lock	tests	CoreImage/src/CIPlanarBuffer.m	s/(!planesOf\(buffer, &luma, &lumaStride, &chroma, &chromaStride\))\) \{\n        CVPixelBufferUnlockBaseAddress\(buffer, 0\);/$1) {/	FAIL: @ARCH@ coreimage_planar_buffer_guard: Darling rc=	no
+ci-planar-luma-stride-unchecked	tests	CoreImage/src/CIPlanarBuffer.m	s/CVPixelBufferGuardPlane\(buffer, 0, 1, width, height, luma, lumaStride\)/((*luma = CVPixelBufferGetBaseAddressOfPlane(buffer, 0)) != NULL \&\& (*lumaStride = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0)) > 0)/	FAIL: @ARCH@ coreimage_planar_buffer_guard: Darling rc=	no
 LIST
 }
 
@@ -77,6 +80,7 @@ run_mutation() { # run_mutation <name> <runner> <file> <substitution> <expect> <
 	local tree=$work/tree_$1 log=$work/$1.log
 	mkdir -p "$tree"
 	cp -R "$frameworks/CoreMedia" "$frameworks/CoreVideo" "$tree/"
+	mkdir -p "$tree/CoreImage" && cp -R "$frameworks/CoreImage/src" "$tree/CoreImage/"
 	local envs=(COREMEDIA_FRAMEWORKS="$tree" COREMEDIA_ARCHS="$arch")
 	if [ "$file" = - ]; then
 		envs+=("$sub")

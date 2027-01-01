@@ -20,7 +20,7 @@ cm_sources="CMTime CMTimeRange CMTimeMapping CMSampleBuffer CMCore CMAttachment 
 cv_sources="CVPixelBuffer CVPixelFormatDescription constants CVHostTime"
 frameworks_link="-framework CoreFoundation -framework IOSurface -framework CoreGraphics"
 includes="-I$here/cfruntime_shim -I$frameworks/CoreMedia/include -I$frameworks/CoreVideo/include
-	-I$frameworks/CoreMedia/src -I$frameworks/CoreVideo/src -I$frameworks/CoreVideo/private"
+	-I$frameworks/CoreMedia/src -I$frameworks/CoreVideo/src -I$frameworks/CoreVideo/private -I$frameworks/CoreImage/src"
 
 sanitize_flags="-fsanitize=address,undefined -fno-sanitize-recover=all"
 cflags="-O1 -g -fno-omit-frame-pointer -w"
@@ -84,6 +84,14 @@ link_extra() { # link_extra <arch> <test>
 	coremedia_objects | coremedia_block_buffer_segments)
 		[ "$1" != arm64 ] || echo -Wl,-no_fixup_chains
 		;;
+	esac
+}
+
+# link_sources <test>: Darling sources that the test needs besides CoreMedia and CoreVideo. They are compiled with the
+# test, also for the oracle build against Apple's frameworks.
+link_sources() {
+	case $1 in
+	coreimage_planar_buffer_guard) echo "$frameworks/CoreImage/src/CIPlanarBuffer.m" ;;
 	esac
 }
 

@@ -12,7 +12,8 @@ tests="coremedia_attachments coremedia_block_buffer_ranges coremedia_block_buffe
 	coremedia_format_extension_keys coremedia_h264_parameter_sets coremedia_memorypool coremedia_objects
 	coremedia_sample_buffer_data coremedia_simplequeue coremedia_time_dictionary coremedia_time
 	corevideo_attachment_value_release corevideo_has_attachment corevideo_image_buffer_color_space
-	corevideo_iosurface_pixel_buffer corevideo_pixel_buffer corevideo_pixel_buffer_guard corevideo_planar_bytes"
+	corevideo_iosurface_pixel_buffer corevideo_pixel_buffer corevideo_pixel_buffer_guard corevideo_planar_bytes
+	coreimage_planar_buffer_guard"
 apple=1
 while [ $# -gt 0 ]; do
 	case $1 in
@@ -31,9 +32,9 @@ for arch in $(host_archs); do
 	build_objects "$arch" "$objs" || { fail "$arch: Darling objects do not build"; continue; }
 	for t in $tests; do
 		extra=$(link_extra "$arch" "$t")
-		par "$cc" -arch "$arch" $cflags $includes "$root/tests/src/$t.c" "$objs"/*.o $frameworks_link $extra \
+		par "$cc" -arch "$arch" $cflags $includes "$root/tests/src/$t.c" $(link_sources "$t") "$objs"/*.o $frameworks_link $extra \
 			${COREMEDIA_BIND_APPLE:+-framework CoreMedia -framework CoreVideo} -o "$bins/$t.dar"
-		[ -z "$apple" ] || par "$cc" -arch "$arch" -O1 -w -I"$frameworks/CoreVideo/private" "$root/tests/src/$t.c" -framework CoreMedia \
+		[ -z "$apple" ] || par "$cc" -arch "$arch" -O1 -w -I"$frameworks/CoreVideo/private" -I"$frameworks/CoreImage/src" "$root/tests/src/$t.c" $(link_sources "$t") -framework CoreMedia \
 			-framework CoreVideo $frameworks_link $extra -Wl,-U,_darling_cv_pixel_buffer_plane_storage -o "$bins/$t.apple"
 	done
 	par_wait || { fail "$arch: a test does not link"; continue; }
