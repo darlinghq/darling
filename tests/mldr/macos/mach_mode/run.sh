@@ -7,7 +7,7 @@ set -u
 [ $# = 4 ] || { echo "usage: run.sh DMAC ENGINES LIBSYSTEM OUT" >&2; exit 2; }
 HERE="$(cd "$(dirname "$0")" && pwd)"; TBD="$HERE/../../../../src/startup/mldr/macos/libsystem/libSystem.tbd"
 mkdir -p "$4/root/usr/lib" "$4/home/tmp" && OUT="$(cd "$4" && pwd -P)" && cp "$3" "$OUT/root/usr/lib/libSystem.B.dylib" || exit 2
-clang -target arm64-apple-macos11 -O1 -fno-builtin -nostdinc -nostdlib -Wl,-no_fixup_chains "$TBD" "$HERE/guest.c" -o "$OUT/guest" || { echo "TEST NOT BUILT"; exit 2; }
+clang -target arm64-apple-macos11 -O1 -fno-builtin -nostdinc -nostdlib -Wl,-no_fixup_chains "$TBD" "$HERE/guest.c" -o "$OUT/guest" || { echo "TEST NOT BUILT"; exit 2; } # arch-lint: guest
 printf '(version 1)\n(allow default)\n(deny process-fork)\n' > "$OUT/nofork.sb"
 B="$(sysctl -n kern.osversion)"; bad=0
 # Not through first_window.sh, because its profile lets the guest fork: the guest gets its own home and temporary folder here.
