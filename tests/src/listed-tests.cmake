@@ -513,6 +513,7 @@ darling_listed_test(hitoolbox_bevel_button_icon_content tests/src/hitoolbox_beve
 darling_listed_test(hitoolbox_bevel_button_icon_resources tests/src/hitoolbox_bevel_button_icon_resources.c DISPLAY ARCHS x86_64 i386 LIBRARIES Carbon)
 darling_listed_test(hitoolbox_bevel_button_resource_content tests/src/hitoolbox_bevel_button_resource_content.c DISPLAY ARCHS x86_64 i386 LIBRARIES Carbon)
 darling_listed_test(hitoolbox_bundle_functions tests/src/hitoolbox_bundle_functions.c ARCHS x86_64 i386 LIBRARIES Carbon)
+darling_listed_test(host_vm_statistics tests/src/host_vm_statistics.c ARCHS x86_64 i386 arm64)
 darling_listed_test(hitoolbox_classic_slider_procids tests/src/hitoolbox_classic_slider_procids.c DISPLAY ARCHS x86_64 i386 LIBRARIES Carbon)
 darling_listed_test(hitoolbox_dialog_activation_redraw tests/src/hitoolbox_dialog_activation_redraw.c DISPLAY ARCHS i386 LIBRARIES Carbon)
 darling_listed_test(hitoolbox_dialog_color_icon tests/src/hitoolbox_dialog_color_icon.c DISPLAY ARCHS x86_64 i386 LIBRARIES Carbon)
