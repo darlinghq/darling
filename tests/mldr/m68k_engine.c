@@ -21,6 +21,7 @@
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <sys/time.h>
+#include <sys/wait.h>
 #ifdef __linux__
 #include <sys/syscall.h>
 #endif
@@ -1400,6 +1401,26 @@ static void test_halted(void)
 	check(m68k_run(ctx, REGS_B, RUNS) == RETURN && d(REGS_B, 7) == 1 && PENDING(REGS_B) == 0, "a double bus fault does not halt the next block");
 	check(m68k_run(ctx, REGS_A, RUNS) == POLL && m68k_run(ctx, REGS_A, 1) == POLL && memcmp(halted, G(REGS_A), sizeof(halted)) == 0,
 		"the block that is halted stays so, with the registers it had");
+	// a run with no budget ends too, with the same registers and the same bit: the halted CPU runs nothing, so nothing else could end it. A child
+	// process with an alarm runs it, so that a run that does not end cannot hang the suite: the alarm kills the child (signal 14) where the
+	// answer is wrong it exits 1, and the two are told apart in the output
+	{
+		pid_t pid;
+		int status = 0;
+
+		fflush(stdout);
+		pid = fork();
+		if (pid == 0)
+		{
+			alarm(5);
+			_exit(m68k_run(ctx, REGS_A, 0) == POLL && memcmp(halted, G(REGS_A), sizeof(halted)) == 0 ? 0 : 1);
+		}
+		const int waited = pid > 0 && waitpid(pid, &status, 0) == pid;
+		check(waited && WIFEXITED(status) && WEXITSTATUS(status) == 0, "a halted CPU ends a run without a budget, with POLL and the same registers");
+		if (waited && !(WIFEXITED(status) && WEXITSTATUS(status) == 0))
+			printf("  the child %s %d\n", WIFSIGNALED(status) ? "was killed by signal" : "exited with status",
+				WIFSIGNALED(status) ? WTERMSIG(status) : WEXITSTATUS(status));
+	}
 	SET_PENDING(REGS_A, 0);
 	wr32(REGS_A + 64, CODE_B);
 	check(m68k_run(ctx, REGS_A, RUNS) == RETURN && d(REGS_A, 7) == 1, "a caller that clears `pending` ends the halted state");
