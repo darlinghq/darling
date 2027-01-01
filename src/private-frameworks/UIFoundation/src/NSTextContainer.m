@@ -37,6 +37,8 @@ static NSString *const kHeightKey = @"DarlingContainerHeight";
 static NSString *const kPaddingKey = @"DarlingLineFragmentPadding";
 static NSString *const kMaximumLinesKey = @"DarlingMaximumNumberOfLines";
 static NSString *const kLineBreakModeKey = @"DarlingLineBreakMode";
+// The text of a TextKit 2 container, which has no layout manager to hold it.
+static NSString *const kTextStorageKey = @"DarlingTextStorage";
 
 // AppKit's NSViewFrameDidChangeNotification. UIFoundation does not link
 // against AppKit; notification names are matched by value, so a string with
@@ -54,6 +56,12 @@ static NSString *const _NSTextContainerViewFrameDidChangeNotification =
 
 @protocol _NSTextContainerExclusion
 - (CGRect) bounds;
+@end
+
+// The content manager of a TextKit 2 stack, and the text of NSTextContentStorage.
+@interface NSObject (UIFTextContainerContentManager)
+- (id) textContentManager;
+- (NSTextStorage *) textStorage;
 @end
 
 @implementation NSTextContainer
@@ -83,6 +91,14 @@ static NSString *const _NSTextContainerViewFrameDidChangeNotification =
             objc_setAssociatedObject(self, &lineBreakModeKey,
                                      [NSNumber numberWithUnsignedInteger: [coder decodeIntegerForKey: kLineBreakModeKey]],
                                      OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        // A TextKit 2 stack comes back as a TextKit 1 one over the same text. Last: the layout manager takes this
+        // container, which is complete by now.
+        if (_layoutManager == nil && [coder containsValueForKey: kTextStorageKey]) {
+            NSTextStorage *storage = [coder decodeObjectForKey: kTextStorageKey];
+            NSLayoutManager *manager = [[[NSLayoutManager alloc] init] autorelease];
+            [storage addLayoutManager: manager];
+            [manager addTextContainer: self];
+        }
     } else {
         [NSException raise: NSInvalidArgumentException
                     format: @"-[%@ %s] is not implemented for coder %@",
@@ -100,6 +116,9 @@ static NSString *const _NSTextContainerViewFrameDidChangeNotification =
     [coder encodeDouble: _size.width forKey: @"NSWidth"];
     [coder encodeConditionalObject: _textView forKey: @"NSTextView"];
     [coder encodeObject: _layoutManager forKey: @"NSLayoutManager"];
+    id contentManager = [(id) [self textLayoutManager] textContentManager];
+    if (_layoutManager == nil && [contentManager respondsToSelector: @selector(textStorage)])
+        [coder encodeObject: [contentManager textStorage] forKey: kTextStorageKey];
     int flags = (NS_EXTRA(NSTextContainer, self)->_widthTracksTextView ? 1 : 0) |
                 (NS_EXTRA(NSTextContainer, self)->_heightTracksTextView ? 2 : 0);
     [coder encodeInt: flags forKey: @"NSTCFlags"];

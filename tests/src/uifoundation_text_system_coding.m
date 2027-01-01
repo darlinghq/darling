@@ -378,6 +378,59 @@ static void test_storage_under_secure_coding(void)
     expect(sameText(storage, copy), "secure coding reads the attributes");
 }
 
+static void test_textkit2_container_keeps_its_text(void)
+{
+    NSTextContentStorage *content = [[[NSTextContentStorage alloc] init] autorelease];
+    NSTextLayoutManager *textLayoutManager = [[[NSTextLayoutManager alloc] init] autorelease];
+    NSTextContainer *container = [[[NSTextContainer alloc] initWithSize: NSMakeSize(100, 1000)] autorelease];
+    [content addTextLayoutManager: textLayoutManager];
+    [textLayoutManager setTextContainer: container];
+    [[content textStorage] setAttributedString: styledStorage()];
+
+    NSArray *copies = roundTrip(@[ [content textStorage], container ]);
+    NSTextContainer *copy = [copies objectAtIndex: 1];
+    expect([copy layoutManager] != nil && sameText([content textStorage], [[copy layoutManager] textStorage]),
+           "a TextKit 2 container comes back with its text");
+}
+
+@interface TextDelegate : NSObject <NSCoding>
+@end
+@implementation TextDelegate
+- (void) encodeWithCoder: (NSCoder *) coder {
+}
+- (instancetype) initWithCoder: (NSCoder *) coder {
+    return [self init];
+}
+@end
+
+// Delegates are kept only when the archive holds them anyway.
+static void test_delegates_are_conditional(void)
+{
+    NSTextStorage *storage = styledStorage();
+    NSLayoutManager *manager = textSystem(storage);
+    TextDelegate *delegate = [[[TextDelegate alloc] init] autorelease];
+    [storage setDelegate: (id) delegate];
+    [manager setDelegate: (id) delegate];
+
+    NSArray *copies = roundTrip(@[ storage, manager ]);
+    NSLayoutManager *alone = [copies objectAtIndex: 1];
+    expect([alone delegate] == nil && [[alone textStorage] delegate] == nil, "a delegate alone is not archived");
+
+    NSArray *both = roundTrip(@[ storage, manager, delegate ]);
+    NSLayoutManager *copy = [both objectAtIndex: 1];
+    expect([copy delegate] == [both objectAtIndex: 2] && [[copy textStorage] delegate] == [both objectAtIndex: 2],
+           "a delegate that is archived anyway is connected");
+}
+
+static void test_storage_through_a_typedstream(void)
+{
+    NSTextStorage *storage = styledStorage();
+    [storage removeAttribute: NSAttachmentAttributeName range: NSMakeRange(0, [storage length])];
+    NSTextStorage *copy = [NSUnarchiver unarchiveObjectWithData: [NSArchiver archivedDataWithRootObject: storage]];
+    expect([copy isKindOfClass: [NSTextStorage class]] && [[copy string] isEqual: [storage string]],
+           "NSArchiver keeps the text");
+}
+
 static void run(void (*test)(void), const char *name)
 {
     @autoreleasepool {
@@ -401,6 +454,9 @@ int main(void)
     run(test_broken_values_in_a_nib_archive, "test_broken_values_in_a_nib_archive raised");
     run(test_broken_value_in_an_xml_archive, "test_broken_value_in_an_xml_archive raised");
     run(test_decoded_fonts_are_fixed, "test_decoded_fonts_are_fixed raised");
+    run(test_textkit2_container_keeps_its_text, "test_textkit2_container_keeps_its_text raised");
+    run(test_delegates_are_conditional, "test_delegates_are_conditional raised");
+    run(test_storage_through_a_typedstream, "test_storage_through_a_typedstream raised");
     run(test_storage_under_secure_coding, "test_storage_under_secure_coding raised");
     if (failures)
         printf("FAILED %d\n", failures);
