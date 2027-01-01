@@ -67,6 +67,13 @@ struct fs_routines {
 };
 static const struct fs_routines *fs_routines;
 
+/* One call, of at most 8 parameters, may be made as by a program whose frame has a parameter area of 4 words only and saved
+   registers above it: the frame is FS_SHORT_FRAME bytes, the two words at FS_SHORT_SAVED in it hold FS_SHORT_KEPT and
+   FS_SHORT_KEPT + 1 across the call, and what they are afterwards goes to two words at fs_short_at of the user area. */
+enum { FS_SHORT_FRAME = 48, FS_SHORT_SAVED = 40, FS_SHORT_KEPT = 0x5A00 };
+static unsigned fs_short_call = FS_MAX_CALLS;  /* the number of that call; FS_MAX_CALLS: none */
+static int fs_short_at;
+
 /* The code that loads the 32-bit value v into register reg */
 static void fs_li32(struct fs_code *c, unsigned reg, uint32_t v)
 {
@@ -144,6 +151,13 @@ static size_t fs_build(uint8_t *b, size_t cap, const struct fs_call *calls, unsi
 			if (k >= 8)
 				fs_emit(&code, fx_d(FX_OP_STW, reg, 1, 24 + 4 * (int)k));
 		}
+		if (i == fs_short_call) {
+			fs_emit(&code, fx_d(FX_OP_STWU, 1, 1, -FS_SHORT_FRAME));
+			for (k = 0; k < 2; k++) {
+				fs_li32(&code, 11, FS_SHORT_KEPT + k);
+				fs_emit(&code, fx_d(FX_OP_STW, 11, 1, FS_SHORT_SAVED + 4 * (int)k));
+			}
+		}
 		fs_emit(&code, fx_d(FX_OP_LWZ, 12, 2, FS_SLOTS_AT + 4 * (int)slot_of[i]));
 		fs_emit(&code, fx_d(FX_OP_STW, 2, 1, 20));
 		fs_emit(&code, fx_d(FX_OP_LWZ, 0, 12, 0));
@@ -152,6 +166,13 @@ static size_t fs_build(uint8_t *b, size_t cap, const struct fs_call *calls, unsi
 		fs_bctrl[i] = code.n;
 		fs_emit(&code, FX_BCTRL);
 		fs_emit(&code, fx_d(FX_OP_LWZ, 2, 1, 20));
+		if (i == fs_short_call) {
+			for (k = 0; k < 2; k++) {
+				fs_emit(&code, fx_d(FX_OP_LWZ, 11, 1, FS_SHORT_SAVED + 4 * (int)k));
+				fs_emit(&code, fx_d(FX_OP_STW, 11, 2, FS_USER_AT + fs_short_at + 4 * (int)k));
+			}
+			fs_emit(&code, fx_d(FX_OP_ADDI, 1, 1, FS_SHORT_FRAME));
+		}
 		fs_emit(&code, fx_d(FX_OP_STW, 3, 2, FS_RESULTS_AT + 4 * (int)i));
 	}
 	/* write(1, data + FS_USER_AT, data_len - FS_USER_AT) */
