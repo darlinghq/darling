@@ -79,6 +79,13 @@ Boolean IsHandleValid(Handle h);
 Boolean IsPointerValid(Ptr p);
 
 #ifndef __LP64__
+typedef struct Zone Zone;
+typedef Zone* THz;
+THz LMGetSysZone(void);
+void LMSetSysZone(THz value);
+THz LMGetApplZone(void);
+void LMSetApplZone(THz value);
+
 // The calls of the Mac OS 9 virtual memory manager. Mac OS X never supported holding or releasing pages, so all of
 // them succeed and do nothing, whatever the address and the count.
 OSErr HoldMemory(void* address, unsigned long count);

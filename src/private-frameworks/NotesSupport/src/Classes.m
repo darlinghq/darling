@@ -13,6 +13,31 @@
 	}
 
 @implementation ICAccountUtilities
+IC_SHARED(sharedInstance)
+
++ (void)registerStateHandler
+{
+}
+
+- (NSArray *)allICloudACAccounts
+{
+	return [NSArray array];
+}
+
+- (BOOL)primaryICloudAccountEnabled
+{
+	return NO;
+}
+
+- (BOOL)didChooseToMigratePrimaryICloudAccount
+{
+	return NO;
+}
+
+- (id)primaryICloudACAccount
+{
+	return nil;
+}
 @end
 
 @implementation ICAppGroupDefaults
@@ -26,6 +51,10 @@
 + (NSString *)userDefaultsKey
 {
 	return @"userDefaultsKey";
+}
++ (NSString *)universalTypeIdentifier
+{
+	return @"public.archive";
 }
 @end
 
@@ -49,23 +78,80 @@
 @end
 
 @implementation ICDateHeadersUtilities
+static NSInteger defaultDateHeadersType;
+
++ (NSInteger)defaultDateHeadersType
+{
+	return __atomic_load_n(&defaultDateHeadersType, __ATOMIC_RELAXED);
+}
+
++ (void)setDefaultDateHeadersType:(NSInteger)type
+{
+	__atomic_store_n(&defaultDateHeadersType, type, __ATOMIC_RELAXED);
+}
 @end
 
 @implementation ICDeviceSupport
++ (BOOL)isRunningUnitTests
+{
+	return NO;
+}
 @end
 
 @implementation ICFolderCustomNoteSortType
++ (NSArray *)sortTypeOrderValues
+{
+	return [NSArray array];
+}
+
++ (NSInteger)tagForSortTypeDirection:(NSInteger)direction
+{
+	return direction;
+}
 @end
 
 @implementation ICIndexerStateHandler
++ (void)registerStateHandler
+{
+}
 @end
 
 @implementation ICLaunchConfiguration
 IC_SHARED(currentConfiguration)
+
+- (NSUInteger)environment
+{
+	return 0;
+}
+
+- (NSString *)cloudAccountArchiveName
+{
+	return nil;
+}
+
+- (NSString *)localAccountArchiveName
+{
+	return nil;
+}
 @end
 
 @implementation ICModelAvailabilityManager
 IC_SHARED(sharedInstance)
+
+- (void)fetchAndCacheAsyncAvailabilities:(id)argument
+{
+	(void)argument;
+}
+
+- (BOOL)supportsCallTranscription
+{
+	return NO;
+}
+
+- (BOOL)supportsPrivateCloudComputeSummary
+{
+	return NO;
+}
 @end
 
 @implementation ICNoteListSortUtilities
@@ -81,6 +167,16 @@ IC_SHARED(sharedInstance)
 	});
 	return [NSArray array];
 }
+
++ (NSInteger)currentNoteListSortType
+{
+	return 0;
+}
+
++ (NSInteger)tagForSortType:(NSInteger)sortType
+{
+	return sortType;
+}
 @end
 
 @implementation ICNoteSnippetUtilities
@@ -89,33 +185,155 @@ IC_SHARED(sharedInstance)
 @implementation ICPaths
 @end
 
-@implementation ICPersistenceConfiguration
+@implementation ICPersistenceConfiguration {
+	id _modernViewContext;
+	id _legacyViewContext;
+	id _makeModernBackgroundContext;
+	id _makeLegacyBackgroundContext;
+}
+
+- (void)dealloc
+{
+	[_modernViewContext release];
+	[_legacyViewContext release];
+	[_makeModernBackgroundContext release];
+	[_makeLegacyBackgroundContext release];
+	[super dealloc];
+}
+
+- (id)modernViewContext
+{
+	return _modernViewContext;
+}
+
+- (void)setModernViewContext:(id)context
+{
+	id previous = _modernViewContext;
+	_modernViewContext = [context retain];
+	[previous release];
+}
+
+- (id)legacyViewContext
+{
+	return _legacyViewContext;
+}
+
+- (void)setLegacyViewContext:(id)context
+{
+	id previous = _legacyViewContext;
+	_legacyViewContext = [context retain];
+	[previous release];
+}
+
+- (id)makeModernBackgroundContext
+{
+	return _makeModernBackgroundContext;
+}
+
+- (void)setMakeModernBackgroundContext:(id)block
+{
+	id previous = _makeModernBackgroundContext;
+	_makeModernBackgroundContext = [block copy];
+	[previous release];
+}
+
+- (id)makeLegacyBackgroundContext
+{
+	return _makeLegacyBackgroundContext;
+}
+
+- (void)setMakeLegacyBackgroundContext:(id)block
+{
+	id previous = _makeLegacyBackgroundContext;
+	_makeLegacyBackgroundContext = [block copy];
+	[previous release];
+}
+
+- (id)modernBackgroundContext
+{
+	return nil;
+}
+
+- (id)legacyBackgroundContext
+{
+	return nil;
+}
 @end
 
 @implementation ICReachability
 IC_SHARED(sharedReachabilityForInternetConnection)
+
+- (NSInteger)currentReachabilityStatus
+{
+	return 0;
+}
+
+- (BOOL)startNotifier
+{
+	return NO;
+}
 @end
 
 @implementation ICSearchIndexer
+IC_SHARED(sharedIndexer)
+
+- (void)reindexIfNecessaryWithDelegate:(id)delegate
+{
+	(void)delegate;
+}
 @end
 
 @implementation ICSettingsUtilities
 + (void)synchronizeSettingsWithUserDefaultsForKeys:(id)keys
 {
 }
+
++ (id)objectForKey:(NSString *)key
+{
+	return key != nil ? [[ICAppGroupDefaults sharedAppGroupDefaults] objectForKey:key] : nil;
+}
+
++ (void)setObject:(id)object forKey:(NSString *)key
+{
+	if (key != nil)
+		[[ICAppGroupDefaults sharedAppGroupDefaults] setObject:object forKey:key];
+}
+
++ (void)setBool:(BOOL)value forKey:(NSString *)key
+{
+	if (key != nil)
+		[[ICAppGroupDefaults sharedAppGroupDefaults] setBool:value forKey:key];
+}
 @end
 
 @implementation ICStateHandler
++ (void)addStateHandlerWithName:(NSString *)name sysdiagnoseOnly:(BOOL)sysdiagnoseOnly stateBlock:(id)stateBlock
+{
+	(void)name;
+	(void)sysdiagnoseOnly;
+	(void)stateBlock;
+}
 @end
 
 @implementation ICUtilities
 @end
 
-@implementation ICWidget
+@implementation ICWidget {
+	BOOL _reloadsTimelinesAutomatically;
+}
 IC_SHARED(sharedWidget)
+
+- (void)setReloadsTimelinesAutomatically:(BOOL)reloads
+{
+	_reloadsTimelinesAutomatically = reloads;
+}
 @end
 
 @implementation ICMutableBool
+- (void)setValue:(BOOL)value
+{
+	_boolValue = value;
+}
 @end
 
 @implementation ICSelectorDelayer {

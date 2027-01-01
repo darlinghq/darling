@@ -189,6 +189,37 @@ static void *mock_GetNewCWindow(int16_t id, void *storage, void *behind)
 	return mock_GetNewWindow(id, storage, behind);
 }
 
+/* The Dialog Manager: the dialog is next_window */
+static void *dialog_storage, *dialog_items, *dialog_closed, *dialog_disposed;
+
+static void *mock_NewDialog(void *storage, void *bounds, void *title, uint8_t visible, int16_t proc, void *behind, uint8_t go_away, int32_t ref_con,
+	void *items)
+{
+	(void)bounds; (void)title; (void)visible; (void)proc; (void)behind; (void)go_away; (void)ref_con;
+	dialog_storage = storage;
+	dialog_items = items;
+	send_wnew(next_window);
+	return next_window;
+}
+
+static void *mock_GetNewDialog(int16_t id, void *storage, void *behind)
+{
+	(void)id; (void)behind;
+	dialog_storage = storage;
+	return next_window;
+}
+
+static void mock_CloseDialog(void *dialog) { dialog_closed = dialog; }
+static void mock_DisposeDialog(void *dialog) { dialog_disposed = dialog; }
+
+/* The clipping region of a port that has none is given to it as a region */
+static uint8_t clip_region[4];
+static unsigned clip_disposed;
+static void *mock_NewRgn(void) { return clip_region; }
+static void *mock_GetPortClipRegion(void *port, void *rgn) { (void)port; return rgn; }
+static void mock_SetPortClipRegion(void *port, void *rgn) { classic_put32((uint8_t *)port + 28, (uint32_t)(uintptr_t)rgn); }
+static void mock_DisposeRgn(void *rgn) { clip_disposed += rgn == clip_region; }
+
 static void mock_SetClassicWindowDefinitions(void *r) { resolver = (resolver_fn)r; }
 /* a 'WIND' resource is a record whose definition ID is wind_proc, any other resource is code at 1 MB */
 static uint8_t *wind_record;
@@ -212,6 +243,7 @@ static void mock_HNoPurge(void *h) { (void)h; }
 /* the program of this test has no zone of its own: resource handles are Darling's */
 struct classic_mem *classic_mem_peek(void) { return NULL; }
 uint32_t classic_zone_deref(const struct classic_zone *z, uint32_t h) { (void)z; (void)h; return 0; }
+int32_t classic_zone_ptr_size(struct classic_zone *z, uint32_t p) { (void)z; (void)p; return -1; }
 
 static const char *mock_call68k(void *ctx, uint32_t proc, uint32_t proc_info, const uint32_t *args, const struct classic_cb_buf *bufs, unsigned nbufs,
 	uint32_t *result)
@@ -352,7 +384,7 @@ static void mock__HIWaitForNewEvent(double seconds)
 static void *own_def_window;
 static int own_def_value = -1;
 static unsigned own_def_calls;
-static void mock__HIWindowSetProgramDefinition(void *window, uint8_t own)
+static void mock__HIWindowSetProgramDefinition(void *window, uint8_t own, void *proc, int16_t variation)
 {
 	own_def_window = window;
 	own_def_value = own;
@@ -412,15 +444,31 @@ static int16_t mock_FindWindow(uint32_t where, void *slot)
 	return 4;
 }
 
+/* HIToolbox's records name a window as the program does: it is told of each window that has a storage, once the table has it */
+static void *(*program_address)(const void *window);
+static void *(*from_program_address)(const void *address);
+static void *address_changed, *address_then;
+static void mock__HISetProgramWindowAddresses(void *to_program, void *from_program)
+{
+	program_address = (void *(*)(const void *))(uintptr_t)to_program;
+	from_program_address = (void *(*)(const void *))(uintptr_t)from_program;
+}
+static void mock__HIWindowProgramAddressChanged(void *window)
+{
+	address_changed = window;
+	address_then = program_address(window);
+}
+
 static int old_hitoolbox;  /* one without _HIWaitNextEventFor */
 
 void (*classic_glue_import(const char *name))(void)
 {
 	static const struct { const char *n; void (*f)(void); } t[] = {
 #define E(n) { #n, (void (*)(void))mock_##n }
-		E(NewWindow), E(GetNewWindow), E(NewCWindow), E(GetNewCWindow), E(DisposeWindow), E(SetWindowKind), E(SetWRefCon), E(GetNextEvent), E(EventAvail), E(WaitNextEvent), E(FrontWindow), E(FindWindow), E(GetResource), E(HLock), E(HNoPurge),
+		E(NewWindow), E(GetNewWindow), E(NewCWindow), E(GetNewCWindow), E(DisposeWindow), E(NewDialog), E(GetNewDialog),
+		E(CloseDialog), E(DisposeDialog), E(NewRgn), E(GetPortClipRegion), E(SetPortClipRegion), E(DisposeRgn), E(SetWindowKind), E(SetWRefCon), E(GetNextEvent), E(EventAvail), E(WaitNextEvent), E(FrontWindow), E(FindWindow), E(GetResource), E(HLock), E(HNoPurge),
 		E(_HIClassicScreenOn), E(_HIClassicScreenCheck), E(_HIClassicScreenRepaintChanged), E(_HIClassicScreenAcceptBlock), E(_QDFlushChangedPorts),
-		E(_QDWindowPortsComposeOnScreen), E(_HIWindowSetProgramDefinition), E(SizeWindow),
+		E(_QDWindowPortsComposeOnScreen), E(_HIWindowSetProgramDefinition), E(_HISetProgramWindowAddresses), E(_HIWindowProgramAddressChanged), E(SizeWindow),
 		E(CGMainDisplayID), E(CGDisplayBaseAddress), E(CGDisplayBytesPerRow), E(CGDisplayPixelsHigh),
 		E(_CGSDisplayFramebufferGeneration), E(_CGSDisplayFramebufferWrites), E(_HIWaitNextEventFor), E(_HIWaitForNewEvent), E(Microseconds),
 		{ "_HISetClassicWindowDefinitions", (void (*)(void))mock_SetClassicWindowDefinitions },
@@ -458,6 +506,80 @@ static void *hammer(void *arg)
 }
 
 static uint32_t g(const void *p) { return (uint32_t)(uintptr_t)p; }
+
+/* Dialogs in the application's storage: 170 bytes, a DialogRecord (Macintosh Toolbox Essentials, "The Dialog Record") */
+static void test_dialogs(void)
+{
+	enum { DIALOG = 170, DEF_ITEM = 168, CLIP = 28 };
+	uint8_t *d = make_window(3), *d2 = make_window(9), *plain = make_window(21), *storage = carve(DIALOG + 4), items[4];
+	uint32_t next;
+
+	memset(storage + DIALOG, 0xEE, 4);
+	next_window = d;
+	CHECK("NewDialog: the dialog is the storage", classic_NewDialog(storage, NULL, NULL, 0, 1, NULL, 0, 0, items) == storage);
+	CHECK("NewDialog: Darling's gets the storage and the item list", dialog_storage == storage && dialog_items == items);
+	CHECK("NewDialog: HIToolbox is told the storage as the program's address of the dialog", address_changed == d && address_then == storage
+		&& from_program_address(storage) == d);
+	next = classic_get32(storage + NEXT);
+	classic_put32(storage + NEXT, classic_get32(d + NEXT));
+	CHECK("NewDialog: the storage has the 170 bytes of the record", memcmp(storage, d, DIALOG) == 0);
+	classic_put32(storage + NEXT, next);
+	CHECK("NewDialog: and nothing after them is written", classic_get32(storage + DIALOG) == 0xEEEEEEEEu);
+	classic_put16(storage + DEF_ITEM, 2);
+	classic_alias_before();
+	CHECK("a default item that the application stores is the dialog's", classic_get16(d + DEF_ITEM) == 2);
+	classic_put16(d + DEF_ITEM, 3);
+	classic_alias_sync();
+	CHECK("a default item of the dialog is in the storage", classic_get16(storage + DEF_ITEM) == 3);
+	classic_put32(d + CLIP, 0);
+	classic_CloseDialog(d);
+	CHECK("CloseDialog: the storage is the application's", dialog_closed == d && classic_alias_window(storage) == NULL);
+
+	next_window = d2;
+	classic_put32(d2 + CLIP, 0);
+	CHECK("GetNewDialog: a storage that is used again", classic_GetNewDialog(128, storage, NULL) == storage && classic_alias_window(storage) == d2);
+	CHECK("a port without a clipping region gets one", classic_get32(storage + CLIP) == g(clip_region) && clip_disposed == 1);
+	classic_DisposeDialog(d2);
+	CHECK("DisposeDialog: the storage is forgotten", dialog_disposed == d2 && classic_alias_window(storage) == NULL);
+
+	next_window = plain;
+	CHECK("GetNewDialog: without storage the dialog is Darling's", classic_GetNewDialog(128, NULL, NULL) == plain && dialog_storage == NULL
+		&& classic_alias_storage(plain) == NULL);
+	CHECK("the routines that a PowerPC program gets", classic_window_cfm_routine("NewDialog") == (void (*)(void))classic_NewDialog
+		&& classic_window_cfm_routine("CloseWindow") == (void (*)(void))classic_CloseWindow && classic_window_cfm_routine("SetPort") == NULL);
+}
+
+/* the program of this test has no zone: a storage that is released goes to the hook */
+static void *released;
+static unsigned releases;
+static void mock_release_storage(void *storage)
+{
+	released = storage;
+	releases++;
+}
+
+static uint32_t observed_front;
+static void observe_front(uint32_t f) { observed_front = f; }
+
+/* WindowList of a PowerPC program is not in a block of classic_windows.c's: an observer gets it, with the names that the program knows */
+static void test_front_observer(void)
+{
+	uint8_t *behind = make_window(30), *w = make_window(31), *behind_storage = carve(RECORD);
+
+	classic_windows_bind(&env, NULL);
+	classic_put32(behind + NEXT, 0);
+	next_window = behind;
+	classic_NewWindow(behind_storage, NULL, NULL, 1, 0, NULL, 1, 0);
+	classic_put32(w + NEXT, g(behind));
+	classic_windows_observe_front(observe_front);
+	((void (*)(void *))list_observer)(w);
+	CHECK("a front window without storage is itself", observed_front == g(w));
+	CHECK("its nextWindow is the storage of the window behind", classic_get32(w + NEXT) == g(behind_storage));
+	((void (*)(void *))list_observer)(behind);
+	CHECK("a front window with a storage is the storage", observed_front == g(behind_storage));
+	((void (*)(void *))list_observer)(NULL);
+	CHECK("no window: WindowList is NIL", observed_front == 0);
+}
 
 static void set_event(uint16_t what, const void *message)
 {
@@ -1767,11 +1889,13 @@ int main(void)
 	CHECK("FindWindow: no slot is allowed", classic_FindWindow(0, NULL) == 4);
 
 	memcpy(saved, s1, RECORD);
+	classic_window_release_storage = mock_release_storage;
 	classic_DisposeWindow(w1);
+	CHECK("DisposeWindow: the storage is released", released == s1 && releases == 1);
 	CHECK("DisposeWindow: Darling's window is disposed of", seen.disposed == w1 && seen.disposed_calls == 1);
 	CHECK("DisposeWindow: the window definition function still knows the window by its storage while Darling disposes of it", seen.storage_at_dispose == s1);
 	CHECK("DisposeWindow: the entry is gone and the storage is left as it was", classic_alias_window(s1) == NULL && memcmp(s1, saved, RECORD) == 0);
-	CHECK("DisposeWindow: of a window with no storage is Darling's disposal alone", (classic_DisposeWindow(w2), seen.disposed == w2) && classic_alias_count == 1);
+	CHECK("DisposeWindow: of a window with no storage is Darling's disposal alone", (classic_DisposeWindow(w2), seen.disposed == w2) && classic_alias_count == 1 && releases == 1);
 
 	/* what the application writes into its storage: windowKind and refCon reach the window, once */
 	next_window = w1;
@@ -1863,7 +1987,10 @@ int main(void)
 
 	/* CloseWindow */
 	memcpy(saved, s3, RECORD);
+	releases = 0;
 	classic_CloseWindow(w3);
+	CHECK("CloseWindow: the storage is not released", releases == 0);
+	classic_window_release_storage = NULL;
 	CHECK("CloseWindow: Darling's window is disposed of", seen.disposed == w3 && seen.disposed_calls == 4);
 	CHECK("CloseWindow: the window definition function still knows the window by its storage while Darling disposes of it", seen.storage_at_dispose == s3);
 	CHECK("CloseWindow: the entry is gone", classic_alias_window(s3) == NULL && classic_alias_storage(w3) == NULL && classic_alias_count == 0);
@@ -2040,10 +2167,12 @@ int main(void)
 		ctab_handle = (uint8_t **)(uintptr_t)classic_get32(record + 8);
 		CHECK("GetAuxWin: its awCTable is a handle", ctab_handle != NULL);
 		ctab = *ctab_handle;
-		CHECK("GetAuxWin: the table has five entries (ctSize 4), numbered from 0", classic_get16(ctab + 6) == 4);
+		CHECK("GetAuxWin: the table has the 13 entries of System 7 (ctSize 12)", classic_get16(ctab + 6) == 12);
+		for (i = 0; i < 13; i++)
+			CHECK("GetAuxWin: the value of each entry is the part code", classic_get16(ctab + 8 + i * 8) == i);
 		for (i = 0; i < 5; i++)
-			CHECK("GetAuxWin: each entry is a gray, the value is the part code",
-				classic_get16(ctab + 8 + i * 8) == i && classic_get16(ctab + 10 + i * 8) == classic_get16(ctab + 12 + i * 8)
+			CHECK("GetAuxWin: the first entries are gray",
+				classic_get16(ctab + 10 + i * 8) == classic_get16(ctab + 12 + i * 8)
 				&& classic_get16(ctab + 12 + i * 8) == classic_get16(ctab + 14 + i * 8));
 		CHECK("GetAuxWin: the content and title bar are white, the frame, text and highlight black",
 			classic_get16(ctab + 10) == 0xFFFF && classic_get16(ctab + 18) == 0 && classic_get16(ctab + 26) == 0 && classic_get16(ctab + 34) == 0
@@ -2052,6 +2181,7 @@ int main(void)
 			&& classic_get32(out2) == classic_get32(out) && handles_made == 2);
 		CHECK("GetAuxWin: a NIL VAR argument is allowed", classic_GetAuxWin(w1, NULL) == 0);
 	}
+	test_dialogs();
 	test_old_hitoolbox(event);
 	test_idle_wait(make_window(88), carve(RECORD), event);
 	test_idle_trace(event);
@@ -2059,6 +2189,7 @@ int main(void)
 	test_idle_work(event);
 	test_idle_state_calls(event);
 	test_idle_event_calls(event);
+	test_front_observer();
 
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;

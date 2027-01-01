@@ -28,8 +28,8 @@ API_AVAILABLE(macos(12.0))
 @interface AVAssetVariant : NSObject
 + (instancetype)new NS_UNAVAILABLE;
 - (instancetype)init NS_UNAVAILABLE;
-@property (nonatomic, readonly) double peakBitRate;
-@property (nonatomic, readonly) double averageBitRate;
+@property (nonatomic, readonly) double peakBitRate NS_REFINED_FOR_SWIFT;
+@property (nonatomic, readonly) double averageBitRate NS_REFINED_FOR_SWIFT;
 @property (nonatomic, readonly, nullable) AVAssetVariantVideoAttributes *videoAttributes;
 @property (nonatomic, readonly, nullable) AVAssetVariantAudioAttributes *audioAttributes;
 @end

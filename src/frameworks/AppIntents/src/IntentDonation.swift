@@ -105,3 +105,12 @@ public struct IntentDonationManager: Sendable {
         return store.delete(matching: predicate)
     }
 }
+
+@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+extension AppIntent {
+    /// Donates this intent through `IntentDonationManager.shared`.
+    @discardableResult
+    public func donate() async throws -> IntentDonationIdentifier {
+        try await IntentDonationManager.shared.donate(intent: self)
+    }
+}

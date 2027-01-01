@@ -81,6 +81,8 @@ extern CFStringRef const kCVImageBufferDisplayHeightKey;
 
 CV_EXPORT CGSize CVImageBufferGetEncodedSize(CVImageBufferRef imageBuffer);
 CV_EXPORT CGRect CVImageBufferGetCleanRect(CVImageBufferRef imageBuffer);
+// Whether the image's first row is at the top.
+CV_EXPORT Boolean CVImageBufferIsFlipped(CVImageBufferRef imageBuffer);
 CV_EXPORT CGSize CVImageBufferGetDisplaySize(CVImageBufferRef imageBuffer);
 CV_EXPORT CGColorSpaceRef CVImageBufferGetColorSpace(CVImageBufferRef imageBuffer);
 CV_EXPORT OSType CVImageBufferGetPixelFormatType(CVImageBufferRef CV_NULLABLE imageBuffer);

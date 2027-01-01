@@ -24,6 +24,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 @interface ColorView : NSView
 @end
 @implementation ColorView
+// Fills the view with a solid colour; Example: fill(bounds, color)
 - (void) drawRect: (NSRect) dirty {
     [[NSColor colorWithCalibratedRed: 0.9 green: 0.2 blue: 0.1 alpha: 1.0] setFill];
     NSRectFill([self bounds]);
@@ -40,19 +41,23 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 - (void) raiseInBackground: (id) sender;
 @end
 @implementation Controller
+// Action of the normal button; Example: echo "action: normalPressed"
 - (void) normalPressed: (id) sender { printf("action: normalPressed\n"); fflush(stdout); }
+// Action of the hidden button; Example: echo "action: hiddenPressed"
 - (void) hiddenPressed: (id) sender { printf("action: hiddenPressed\n"); fflush(stdout); }
+// Action of the transparent button; Example: echo "action: transparentPressed"
 - (void) transparentPressed: (id) sender { printf("action: transparentPressed\n"); fflush(stdout); }
-// Blocks the main thread for a while, to try the watchdog.
+// Blocks the main thread for a while, to try the watchdog; Example: sleep(8000)
 - (void) freeze: (id) sender { sleep(8); }
-// Dereferences a null pointer, to try the fatal-signal log.
+// Dereferences a null pointer, to try the fatal-signal log; Example: cast[ptr int](nil)[] = 1
 - (void) crash: (id) sender { *(volatile int *) 0 = 1; }
-// Raises an exception nobody catches, to try the exception log.
+// Raises an exception nobody catches, to try the exception log; Example: raise newException(ValueError, "raised on request")
 - (void) raise: (id) sender { [NSException raise: @"UIDTestException" format: @"raised on request"]; }
-// Raises the same exception on a secondary thread, where nothing catches it.
+// Raises the same exception on a secondary thread, where nothing catches it; Example: spawn(raiseAction)
 - (void) raiseInBackground: (id) sender { [self performSelectorInBackground: @selector(raise:) withObject: nil]; }
 @end
 
+// Builds the window with the test controls and runs the application; Example: let w = newWindow(); w.add(controls); app.run()
 int main(int argc, char **argv) {
     @autoreleasepool {
         [NSApplication sharedApplication];

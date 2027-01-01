@@ -81,6 +81,7 @@ struct darling_screencast_stream
 	int32_t y;
 	int32_t width;
 	int32_t height;
+	int has_position; /* x and y are optional in the portal specification */
 	char id[128];
 	/* String form of serial (preferred) or node_id, for PW_KEY_TARGET_OBJECT. */
 	char target_object[48];
@@ -103,6 +104,9 @@ int darling_screencast_session_fd(const struct darling_screencast_session* sessi
 /* Returns a PipeWire remote fd that the caller owns, or -1: the session's at first, then a new one from the portal each
  * time. A remote is one connection, so two streams cannot share it. */
 int darling_screencast_session_take_fd(struct darling_screencast_session* session);
+
+/* Whether the session has ended: the user can stop the sharing at any time, and the bus may be gone. Does not wait. */
+int darling_screencast_session_ended(struct darling_screencast_session* session);
 
 /* Returns the streams announced by Start(). The returned array is owned by the
  * session and stays valid until it is destroyed. */

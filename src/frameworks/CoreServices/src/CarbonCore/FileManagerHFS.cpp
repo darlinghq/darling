@@ -2836,7 +2836,7 @@ static void deliver(FNSubscription* sub, FNMessage message, OptionBits flags)
 			if (!g_subscriptions.count(sub))
 				return;
 		}
-		_MixedModeCallableProc(callback)(message, flags, refcon, (FNSubscriptionRef) sub);
+		InvokeFNSubscriptionUPP(message, flags, refcon, (FNSubscriptionRef) sub, callback);
 	});
 	CFRunLoopWakeUp(sub->runLoop);
 }
@@ -2859,7 +2859,7 @@ static void deliverNow(CFRunLoopTimerRef timer, void* info)
 		if (!g_subscriptions.count(d->sub))
 			return;
 	}
-	_MixedModeCallableProc(d->callback)(d->message, d->flags, d->refcon, (FNSubscriptionRef) d->sub);
+	InvokeFNSubscriptionUPP(d->message, d->flags, d->refcon, (FNSubscriptionRef) d->sub, d->callback);
 }
 
 static void releaseDelivery(const void* info)
@@ -2919,6 +2919,10 @@ OSStatus FNNotifyAll(FNMessage message, OptionBits flags)
 
 FNSubscriptionUPP NewFNSubscriptionUPP(FNSubscriptionProcPtr userRoutine) { return userRoutine; }
 void DisposeFNSubscriptionUPP(FNSubscriptionUPP userUPP) { (void) userUPP; }
+void InvokeFNSubscriptionUPP(FNMessage message, OptionBits flags, void* refcon, FNSubscriptionRef subscription, FNSubscriptionUPP userUPP)
+{
+	_MixedModeCallableProc(userUPP)(message, flags, refcon, subscription);
+}
 
 #if !__LP64__
 

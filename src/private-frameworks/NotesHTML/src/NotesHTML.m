@@ -70,6 +70,17 @@ void *ICNFMCDebugLog(void)
 @end
 
 @implementation NFAccount
++ (NSArray *)allAccountsWithContext:(NSManagedObjectContext *)context
+{
+	(void)context;
+	return [NSArray array];
+}
+
++ (NSArray *)allEnabledAccountsWithContext:(NSManagedObjectContext *)context
+{
+	(void)context;
+	return [NSArray array];
+}
 @end
 
 @implementation NFIMAPAccountProxy
@@ -97,6 +108,11 @@ void *ICNFMCDebugLog(void)
 @end
 
 @implementation NFNote
++ (BOOL)containsUnduplicatableNotes:(id)notes
+{
+	(void)notes;
+	return NO;
+}
 @end
 
 @implementation NFEWSNote

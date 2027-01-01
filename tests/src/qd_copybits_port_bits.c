@@ -174,6 +174,41 @@ static void quirk_copy_of_the_pixel_map(void)
 	}
 }
 
+// The portBits of a color port holds the handle of the pixel map it draws into. When that is a map the program made, the copy is
+// still one into the current port, clipped to its clipping region (Imaging With QuickDraw, "CopyBits").
+static void test_handle_of_a_map_of_the_program(void)
+{
+	for (int other = 0; other < 2; other++) {
+		GWorldPtr src, dst, third = mk(20, 10);
+		Rect r = { 0, 0, 10, 20 }, left = { 0, 0, 10, 10 };
+		CGrafPtr port; GDHandle dev;
+		BitMap bits;
+		make_pair(&src, &dst);
+		fill(src, &r, &kRed);
+		PixMapHandle own = NewPixMap();
+		CTabHandle table = (*own)->pmTable;
+		**own = **GetGWorldPixMap(dst);
+		memset(&bits, 0, sizeof(bits));
+		bits.baseAddr = (Ptr) own;
+		bits.rowBytes = (short) 0xC000;
+		GetGWorld(&port, &dev);
+		SetGWorld(dst, NULL);
+		ClipRect(&left);
+		SetGWorld(other ? third : dst, NULL);
+		CopyBits(GetPortBitMapForCopyBits(src), &bits, &r, &r, srcCopy, NULL);
+		SetGWorld(dst, NULL);
+		ClipRect(&r);
+		SetGWorld(port, dev);
+		CHECK(is(dst, 5, 5, &kRed));
+		CHECK(is(dst, 15, 5, other ? &kRed : &kWhite));
+		(*own)->pmTable = table;
+		DisposePixMap(own);
+		DisposeGWorld(src);
+		DisposeGWorld(dst);
+		DisposeGWorld(third);
+	}
+}
+
 // A handle that names nothing is an error, not a crash
 static void test_empty_handle(void)
 {
@@ -212,6 +247,7 @@ int main(void)
 		test_own_pixmap_handle();
 		test_empty_handle();
 		quirk_copy_of_the_pixel_map();
+		test_handle_of_a_map_of_the_program();
 	}
 	if (failures == 0)
 		printf("PASS\n");

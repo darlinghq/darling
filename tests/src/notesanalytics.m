@@ -7,6 +7,18 @@
 #include <stdio.h>
 
 static int failures;
+static int trackedDeallocated;
+
+@interface TrackedObject : NSObject
+@end
+
+@implementation TrackedObject
+- (void)dealloc
+{
+	++trackedDeallocated;
+	[super dealloc];
+}
+@end
 
 static void expect(BOOL ok, const char *what)
 {
@@ -18,8 +30,37 @@ static void expect(BOOL ok, const char *what)
 
 static void checkMethods(void)
 {
-	expect([ICNAController sharedController] != nil && [ICNAController sharedController] == [ICNAController sharedController], "analytics controller");
+	ICNAController *controller = [ICNAController sharedController];
+	expect(controller != nil && controller == [ICNAController sharedController], "analytics controller");
+	expect([controller appDelegate] == nil, "app delegate starts nil");
+	id delegate = [[[NSObject alloc] init] autorelease];
+	[controller setAppDelegate:delegate];
+	expect([controller appDelegate] == delegate, "app delegate is kept");
+	[controller setAppDelegate:nil];
+	expect([controller appDelegate] == nil, "app delegate clears");
+	[controller startAppSession];
+	[controller startSessionWithReferralURL:nil referralApplication:nil];
 	expect(![ICNAEventReporter isOptedInForAnalytics], "no analytics opt-in");
+	ICNASnapshotReporter *reporter = [ICNASnapshotReporter sharedReporter];
+	expect(reporter != nil && reporter == [ICNASnapshotReporter sharedReporter], "shared snapshot reporter");
+	[reporter submitMiniSnapshot];
+	trackedDeallocated = 0;
+	TrackedObject *tController = [[TrackedObject alloc] init];
+	TrackedObject *tEvent = [[TrackedObject alloc] init];
+	TrackedObject *tSnapshot = [[TrackedObject alloc] init];
+	ICNASnapshotBackgroundTask *task = [[ICNASnapshotBackgroundTask alloc] initWithAnalyticsController:tController eventReporter:tEvent snapshotReporter:tSnapshot];
+	[tController release];
+	[tEvent release];
+	[tSnapshot release];
+	expect(task != nil
+	    && [task valueForKey:@"analyticsController"] == tController
+	    && [task valueForKey:@"eventReporter"] == tEvent
+	    && [task valueForKey:@"snapshotReporter"] == tSnapshot
+	    && trackedDeallocated == 0, "snapshot background task retains arguments");
+	[task release];
+	expect(trackedDeallocated == 3, "snapshot background task releases arguments on dealloc");
+	ICNASnapshotBackgroundTask *nilTask = [[[ICNASnapshotBackgroundTask alloc] initWithAnalyticsController:nil eventReporter:nil snapshotReporter:nil] autorelease];
+	expect(nilTask != nil && [nilTask valueForKey:@"analyticsController"] == nil, "snapshot background task handles nil arguments");
 }
 
 int main(void)

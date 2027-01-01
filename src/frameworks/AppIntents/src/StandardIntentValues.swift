@@ -91,6 +91,17 @@ extension Array: _IntentValue where Element: _IntentValue {
 }
 
 @available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+extension Set: _IntentValue where Element: _IntentValue {
+    /// The type of an element.
+    public typealias ValueType = Element
+
+    /// No other type is converted to a set.
+    public static var defaultResolverSpecification: EmptyResolverSpecification<Set<Element>> {
+        EmptyResolverSpecification()
+    }
+}
+
+@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
 extension Optional: _IntentValue where Wrapped: _IntentValue {
     /// The value type of the wrapped type.
     public typealias ValueType = Wrapped.ValueType

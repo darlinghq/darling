@@ -157,6 +157,11 @@ static CTFontRef create_font(const struct QDPort *p)
 	return create_font_for(p->txFont, p->txSize, p->txFace, NULL);
 }
 
+// The attribute of the characters that take no room and draw nothing. A font has the codes 0 and 13 for the text that a program draws with
+// the ends of its lines, usually with zero length, so they are not its missing glyph (Inside Macintosh volume I, Font Manager, "Characters
+// in a Font"); it is the same for all fonts on Mac OS X 10.14.4. The third such code, the tab, is a space. Test: tests/src/qd_text_control_codes.c
+#define kEmptyCharacter CFSTR("QDEmptyCharacter")
+
 static CTLineRef create_line_uncached(const struct QDPort *p, const unsigned char *bytes, short byteCount, const RGBColor *color)
 {
 	CFStringRef string = CFStringCreateWithBytes(NULL, bytes, byteCount, kCFStringEncodingMacRoman, false);
@@ -179,6 +184,22 @@ static CTLineRef create_line_uncached(const struct QDPort *p, const unsigned cha
 	CFDictionaryRef attributes = CFDictionaryCreate(NULL, keys, values, cgColor ? 5 : 4, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
 	CFRelease(zero);
 	CFAttributedStringRef attributed = CFAttributedStringCreate(NULL, string, attributes);
+	for (short i = 0; attributed && i < byteCount; i++) {
+		if (bytes[i] != 0 && bytes[i] != '\t' && bytes[i] != '\r')
+			continue;
+		// MacRoman has one UTF-16 unit for each byte
+		CFMutableAttributedStringRef marked = CFAttributedStringCreateMutableCopy(NULL, 0, attributed);
+		if (!marked)
+			break;
+		for (; i < byteCount; i++)
+			if (bytes[i] == 0 || bytes[i] == '\t' || bytes[i] == '\r') {
+				CFAttributedStringReplaceString(marked, CFRangeMake(i, 1), CFSTR(" "));
+				if (bytes[i] != '\t')
+					CFAttributedStringSetAttribute(marked, CFRangeMake(i, 1), kEmptyCharacter, kCFBooleanTrue);
+			}
+		CFRelease(attributed);
+		attributed = marked;
+	}
 	CTLineRef line = attributed ? CTLineCreateWithAttributedString(attributed) : NULL;
 	if (attributed) CFRelease(attributed);
 	CFRelease(attributes);
@@ -338,20 +359,56 @@ void CharExtra(Fixed extra)
 	p->chExtra = value < -32768 ? -32768 : value > 32767 ? 32767 : (short) value;
 }
 
-// With fractional widths off (the default; SetFractEnable is not implemented) every glyph is a whole number of pixels wide:
+static UInt8 gFractionalWidths; // the byte as set: LMGetFractEnable reads it back
+static Boolean gScalingDisabled;
+
+UInt8 _QDGetFractEnable(void)
+{
+	return gFractionalWidths;
+}
+
+void _QDSetFractEnable(UInt8 value)
+{
+	gFractionalWidths = value;
+}
+
+void SetFractEnable(Boolean fractEnable)
+{
+	_QDSetFractEnable(fractEnable);
+}
+
+void SetFScaleDisable(Boolean fscaleDisable)
+{
+	gScalingDisabled = fscaleDisable;
+}
+
+// With fractional widths off (the default) every glyph is a whole number of pixels wide:
 // the width of text is the sum of the rounded advances of its characters, and each is drawn that far after the last (Inside
 // Macintosh: Text, "Font Manager", fractional glyph widths). Calls the function with the glyphs of each run and their places
 // from the start of the line; returns the width of the line.
 typedef void (*GlyphRunSink)(CTFontRef font, const CGGlyph *glyphs, const CGPoint *places, CFIndex count, void *info);
 
-static int for_glyph_runs(CTLineRef line, GlyphRunSink sink, void *info)
+// The advance that every character of the port's font has, whatever the glyphs that draw it say; 0 when it is theirs.
+// QUIRK: Monaco (family 4) at 9 points is 6 pixels wide, with fractional widths off and on, and 6 is its widMax. The outlines
+// give 5.4, which rounds to 5; the other sizes agree with them. Programs that place text of this size themselves count on
+// the 6 and then draw over their own text with a narrower one. Not documented. Evidence: black-box observation on Mac OS X
+// 10.14.4 (i386, tier 2): CharWidth() of 6 to 24 point Monaco. Test: tests/src/qd_monaco_advance.c
+static CGFloat fixed_advance(const struct QDPort *p)
+{
+	enum { kMonaco = 4, kSize = 9, kAdvance = 6 };
+
+	return p->txFont == kMonaco && p->txSize == kSize ? kAdvance : 0;
+}
+
+static int for_glyph_runs(const struct QDPort *p, CTLineRef line, GlyphRunSink sink, void *info)
 {
 	CFArrayRef runs = CTLineGetGlyphRuns(line);
-	int pen = 0;
+	CGFloat fixed = fixed_advance(p);
+	double pen = 0;
 	for (CFIndex runIndex = 0; runs && runIndex < CFArrayGetCount(runs); runIndex++) {
 		CTRunRef run = (CTRunRef) CFArrayGetValueAtIndex(runs, runIndex);
 		CFIndex count = CTRunGetGlyphCount(run);
-		if (count <= 0)
+		if (count <= 0 || CFDictionaryContainsKey(CTRunGetAttributes(run), kEmptyCharacter))
 			continue;
 		CGGlyph *glyphs = malloc((size_t) count * sizeof(*glyphs));
 		CGPoint *places = malloc((size_t) count * sizeof(*places));
@@ -362,7 +419,8 @@ static int for_glyph_runs(CTLineRef line, GlyphRunSink sink, void *info)
 			CTRunGetAdvances(run, CFRangeMake(0, 0), advances);
 			for (CFIndex i = 0; i < count; i++) {
 				places[i] = CGPointMake(pen, 0);
-				pen += (int) floor(advances[i].width + 0.5);
+				pen += fixed && advances[i].width > 0 ? fixed
+						: gFractionalWidths ? advances[i].width : floor(advances[i].width + 0.5);
 			}
 			if (sink)
 				sink(font, glyphs, places, count, info);
@@ -371,12 +429,12 @@ static int for_glyph_runs(CTLineRef line, GlyphRunSink sink, void *info)
 		free(places);
 		free(advances);
 	}
-	return pen;
+	return (int) floor(pen + 0.5);
 }
 
-static int glyph_line_width(CTLineRef line)
+static int glyph_line_width(const struct QDPort *p, CTLineRef line)
 {
-	return for_glyph_runs(line, NULL, NULL);
+	return for_glyph_runs(p, line, NULL, NULL);
 }
 
 // The room the glyphs have above and below the baseline: the ascent and descent that GetFontInfo gives for the port. Zero
@@ -600,7 +658,7 @@ static void draw_glyph_line(const struct QDPort *p, CTLineRef line, CGContextRef
 			CFRelease(font);
 		}
 	}
-	for_glyph_runs(line, draw_glyph_run, &room);
+	for_glyph_runs(p, line, draw_glyph_run, &room);
 }
 
 // The width of one character, without extra width
@@ -609,7 +667,7 @@ static double ct_advance(const struct QDPort *p, const void *text, int index)
 	CTLineRef line = create_line(p, text, (short) index, 1, NULL);
 	if (!line)
 		return 0;
-	int width = glyph_line_width(line);
+	int width = glyph_line_width(p, line);
 	CFRelease(line);
 	return width;
 }
@@ -648,7 +706,7 @@ static Boolean ct_text_bounds(const struct QDPort *p, const void *text, short by
 	if (!line)
 		return false;
 	struct Ink ink = { 0, 0, 0, 0, false };
-	for_glyph_runs(line, add_glyph_ink, &ink);
+	for_glyph_runs(p, line, add_glyph_ink, &ink);
 	CFRelease(line);
 	if (ink.any) {
 		bounds->left = coordinate(floor(ink.left));
@@ -668,8 +726,11 @@ static void bitmap_text_bounds(const struct QDBitmapFont *font, struct Extras ex
 	for (short i = 0; i < byteCount; i++) {
 		struct QDBitmapGlyph glyph;
 		QDBitmapFontGlyph(font, text[i], &glyph);
-		for (int row = 0; row < font->ascent + font->descent; row++)
-			for (int column = 0; column < glyph.width; column++)
+		int first, last;
+		QDBitmapFontRows(font, &first, &last);
+		int from = -glyph.offset < 0 ? -glyph.offset : 0, to = glyph.advance - glyph.offset > glyph.width ? glyph.advance - glyph.offset : glyph.width;
+		for (int row = first + font->ascent; row < last + font->ascent; row++)
+			for (int column = from; column < to; column++)
 				if (QDBitmapGlyphBit(font, &glyph, column, row)) {
 					int gx = x + extra_offset(extras, text, i) + glyph.offset + column;
 					int gy = row - font->ascent;
@@ -747,7 +808,7 @@ static short ct_width(const struct QDPort *p, const void *text, short firstByte,
 	CTLineRef line = create_line(p, text, firstByte, byteCount, NULL);
 	if (!line)
 		return 0;
-	int width = glyph_line_width(line);
+	int width = glyph_line_width(p, line);
 	CFRelease(line);
 	return coordinate(width);
 }
@@ -812,7 +873,8 @@ static void fill_info(const struct QDPort *p, FontInfo *info)
 	info->ascent = (short) (CTFontGetAscent(font) + 0.5);
 	info->descent = (short) (CTFontGetDescent(font) + 0.5);
 	info->leading = (short) (CTFontGetLeading(font) + 0.5);
-	info->widMax = (short) (box.size.width + 0.5);
+	// (the quirk of fixed_advance())
+	info->widMax = fixed_advance(p) ? (short) fixed_advance(p) : (short) (box.size.width + 0.5);
 	CFRelease(font);
 }
 
@@ -907,7 +969,7 @@ static Boolean uses_bitmap_font(const struct QDPort *p, Point numer, Point denom
 {
 	long size = p->txSize > 0 ? p->txSize : 12;
 	struct QDBitmapFont bf;
-	if (numer.v > 0 && denom.v > 0)
+	if (!gScalingDisabled && numer.v > 0 && denom.v > 0)
 		size = size * numer.v / denom.v;
 	if (!QDBitmapFontOpen(p->txFont, coordinate(size), p->txFace, &bf))
 		return false;
@@ -1105,7 +1167,9 @@ static void draw_bitmap_text(struct QDPort *p, const struct QDBitmapFont *f, con
 		int cell = g.advance + extra_offset(extras, text, i + 1) - extra_offset(extras, text, i);
 		int imageLeft = x0 + g.offset, imageRight = imageLeft + g.width;
 		int left = x0 < imageLeft ? x0 : imageLeft, right = x0 + cell > imageRight ? x0 + cell : imageRight;
-		for (int row = -f->ascent; row < f->descent; row++) {
+		int top, bottom;
+		QDBitmapFontRows(f, &top, &bottom);
+		for (int row = top; row < bottom; row++) {
 			for (int x = left; x < right; x++) {
 				Boolean inCell = x >= x0 && x < x0 + cell;
 				Boolean glyph = QDBitmapGlyphBit(f, &g, x - imageLeft, row + f->ascent);
@@ -1159,7 +1223,7 @@ static void draw_text_pixels(struct QDPort *p, const void *text, short byteCount
 				continue;
 			CGFloat ascent, descent;
 			CTLineGetTypographicBounds(line, &ascent, &descent, NULL);
-			int width = glyph_line_width(line);
+			int width = glyph_line_width(p, line);
 			draw_text_indexed(p, line, ascent, descent, width, p->penLoc.h + (int) floor(offset + 0.5),
 					pieces == 1 ? width : i == 0 ? advance : 0);
 			CFRelease(line);
@@ -1181,7 +1245,7 @@ static void draw_text_pixels(struct QDPort *p, const void *text, short byteCount
 			continue;
 		CGFloat ascent, descent;
 		CTLineGetTypographicBounds(line, &ascent, &descent, NULL);
-		int width = glyph_line_width(line);
+		int width = glyph_line_width(p, line);
 		short height = (short) (p->portRect.bottom - p->portRect.top);
 		// The context already follows the port rectangle (x is the local x): only flip to QuickDraw's y down.
 		CGContextSaveGState(ctx);
@@ -1189,8 +1253,8 @@ static void draw_text_pixels(struct QDPort *p, const void *text, short byteCount
 		CGContextSetShouldSmoothFonts(ctx, QDTextShouldAntialias(p));
 		CGContextTranslateCTM(ctx, 0, height);
 		CGContextScaleCTM(ctx, 1, -1);
-		Rect clip = p->clipRect;
-		if (p->clipRgn || p->clipIsRect)
+		Rect clip;
+		if (p->clipRgn && GetRegionBounds(p->clipRgn, &clip))
 			CGContextClipToRect(ctx, CGRectMake(clip.left, clip.top, clip.right - clip.left, clip.bottom - clip.top));
 		if (i == 0 && (p->txMode == kQDSrcCopy || p->txMode == kQDPatCopy || p->txMode == notSrcCopy)) {
 			CGContextSetRGBFillColor(ctx, p->txMode == notSrcCopy ? fg[0] : bk[0], p->txMode == notSrcCopy ? fg[1] : bk[1],

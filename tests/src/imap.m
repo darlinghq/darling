@@ -310,6 +310,26 @@ static int check_class(void *h, const void *fbase, const char *name)
 	return f;
 }
 
+static int check_imap_user_agent(void)
+{
+	int f = 0;
+	if (![IMAPFramework respondsToSelector:@selector(setUserAgent:)] ||
+	    ![IMAPFramework respondsToSelector:@selector(userAgent)]) {
+		fprintf(stderr, "FAIL IMAPFramework userAgent selectors missing\n"); return 1;
+	}
+	if ([IMAPFramework userAgent] != nil) { fprintf(stderr, "FAIL IMAP userAgent initial nil\n"); ++f; }
+	NSMutableString *ua = [NSMutableString stringWithString:@"Mail/1.0"];
+	[IMAPFramework setUserAgent:ua];
+	[ua setString:@"Mutated"];
+	if (![[IMAPFramework userAgent] isEqualToString:@"Mail/1.0"]) { fprintf(stderr, "FAIL IMAP userAgent copy\n"); ++f; }
+	[IMAPFramework setUserAgent:(id)[NSNumber numberWithInt:1]];
+	if ([IMAPFramework userAgent] != nil) { fprintf(stderr, "FAIL IMAP userAgent non-string\n"); ++f; }
+	[IMAPFramework setUserAgent:@"Mail/2.0"];
+	[IMAPFramework setUserAgent:nil];
+	if ([IMAPFramework userAgent] != nil) { fprintf(stderr, "FAIL IMAP userAgent clear\n"); ++f; }
+	return f;
+}
+
 int main(void)
 {
 	@autoreleasepool {
@@ -338,6 +358,7 @@ int main(void)
 			f += check_class(h, hdr, kExpectedSyms[i] + 14); ++classes;
 		}
 		if (classes != kClassCount) { fprintf(stderr, "FAIL class table\n"); ++f; }
+		f += check_imap_user_agent();
 		dlclose(h);
 		if (f != 0) { fprintf(stderr, "FAIL imap_test: %d\n", f); return 1; }
 		printf("PASS: imap_test\n");

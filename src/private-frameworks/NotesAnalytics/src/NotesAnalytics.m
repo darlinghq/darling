@@ -11,7 +11,10 @@ NSString *const kICNADebugDataName = @"kICNADebugDataName";
 NSString *const kICNASubtrackerNameAppDelegate = @"kICNASubtrackerNameAppDelegate";
 NSString *const kICNASubtrackerNameDeleteDecisionController = @"kICNASubtrackerNameDeleteDecisionController";
 
-@implementation ICNAController
+@implementation ICNAController {
+	id _appDelegate;
+}
+
 + (instancetype)sharedController
 {
 	static id instance;
@@ -20,6 +23,26 @@ NSString *const kICNASubtrackerNameDeleteDecisionController = @"kICNASubtrackerN
 		instance = [[self alloc] init];
 	});
 	return instance;
+}
+
+- (id)appDelegate
+{
+	return _appDelegate;
+}
+
+- (void)setAppDelegate:(id)appDelegate
+{
+	_appDelegate = appDelegate;
+}
+
+- (void)startAppSession
+{
+}
+
+- (void)startSessionWithReferralURL:(id)referralURL referralApplication:(id)referralApplication
+{
+	(void)referralURL;
+	(void)referralApplication;
 }
 @end
 
@@ -33,8 +56,43 @@ NSString *const kICNASubtrackerNameDeleteDecisionController = @"kICNASubtrackerN
 @implementation ICNAOptedInObject
 @end
 
-@implementation ICNASnapshotBackgroundTask
+@implementation ICNASnapshotBackgroundTask {
+	id _analyticsController;
+	id _eventReporter;
+	id _snapshotReporter;
+}
+
+- (instancetype)initWithAnalyticsController:(id)controller eventReporter:(id)eventReporter snapshotReporter:(id)snapshotReporter
+{
+	if ((self = [super init])) {
+		_analyticsController = [controller retain];
+		_eventReporter = [eventReporter retain];
+		_snapshotReporter = [snapshotReporter retain];
+	}
+	return self;
+}
+
+- (void)dealloc
+{
+	[_analyticsController release];
+	[_eventReporter release];
+	[_snapshotReporter release];
+	[super dealloc];
+}
 @end
 
 @implementation ICNASnapshotReporter
++ (instancetype)sharedReporter
+{
+	static id instance;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		instance = [[self alloc] init];
+	});
+	return instance;
+}
+
+- (void)submitMiniSnapshot
+{
+}
 @end

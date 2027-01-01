@@ -4,6 +4,10 @@ Finder (`src/Finder`, installed as `/System/Library/CoreServices/Finder.app`) sh
 LaunchServices hands it folders and volumes: it declares Finder's "Folder" (`fold`) and "Volume" (`disk`) document
 types.
 
+Files dropped on the icon or row of an application that opens all of them (`LSCanURLAcceptURL`: those of its
+document declarations, and for a single-file application of the classic system also the documents with its creator
+or of the types it names) are opened with it; a drop on any other file does what it did before.
+
 ## Running the tests
 
 In-process tests, in the guest (`build/tmp/helpers/src-test.sh <mode> <file>`; each makes its own directory):
@@ -141,8 +145,9 @@ AppKit fixes these needed, each with a test in `src/external/cocotron/tests` tha
 (`appkit-tableview-drag.m`, `appkit-outlineview-drag.m`); a label passing a press up the responder chain
 (`appkit-textfield-label-mouse-down.m`).
 
-The harness, `tests/finder.sh`, runs Finder through LaunchServices (`open` in the guest) on X11 or Wayland, like
-`tests/disk-image-mounter.sh` (same environment; see the header of the script):
+The harness, `tests/finder.sh`, runs Finder through LaunchServices (`open` in the guest) on X11 or Wayland (sway or
+KWin, the latter through `tests/finder-kwin.py`), like `tests/disk-image-mounter.sh` (same environment; see the header
+of the script):
 
 | case | checks |
 |---|---|
@@ -153,7 +158,7 @@ The harness, `tests/finder.sh`, runs Finder through LaunchServices (`open` in th
 | launch | `open -a Finder` (no documents) gives a window on the home folder |
 | volume | opening a disk image gives a window on its volume (DiskImageMounter, then LaunchServices) |
 | eject | with a window of F open, Command-E in the volume's window ejects the volume; its window closes, F's stays |
-| eject button | the same with the sidebar's eject button (X11 only: a headless sway has no pointer to click with) |
+| eject button | the same with the sidebar's eject button |
 | detached outside | `hdiutil detach` in the guest closes the volume's window |
 | reveal | `open -R F/one.txt` gives a window on F |
 | reveal several | `open -R` of files in F and G gives windows on both |
@@ -175,8 +180,10 @@ The harness, `tests/finder.sh`, runs Finder through LaunchServices (`open` in th
 
 The drag cases place the windows (`xdotool windowmove`, `swaymsg move position`) and find an 800-point window's icons
 by the order of their names: the first icon row is 452 points up from the window's bottom edge, item *i* 263 + 115·*i*
-points from its left edge (measured up from the bottom, as Wayland windows have the menu bar on top). On Wayland they
-need `VIRTUAL_POINTER` (see the header of the script); Option is held with `wtype -M alt` for the whole drag. On X11
+points from its left edge (measured up from the bottom, as Wayland windows have the menu bar on top). On Wayland every
+case that clicks or drags needs `VIRTUAL_POINTER` (sway) or `KWIN_INPUT` (KWin), see the header of the script, and is
+skipped without it; Option is held for the whole drag. The Copy window on Wayland is placed by the compositor and is
+looked for on the screen. On X11
 Option is Alt, which xfwm4 takes for moving windows by default (`easy_click=Alt`): the script sets `easy_click` to
 `none` with `xfconf-query` while it runs and puts the old value back. On Wayland it tells sway to make the windows
 floating (sway keeps that rule until it is restarted): tiled windows have neither their own size nor a place.

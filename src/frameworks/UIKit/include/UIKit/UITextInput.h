@@ -59,7 +59,8 @@ typedef NSInteger UITextDirection NS_TYPED_ENUM;
 @property (nonatomic, readonly) CGAffineTransform transform;
 @end
 
-@protocol UITextInput, UITextInputTokenizer;
+@protocol UITextInput, UITextInputTokenizer, UIEditMenuInteractionAnimating;
+@class UIMenu, UIMenuElement;
 
 @protocol UITextInputDelegate <NSObject>
 - (void)selectionWillChange:(nullable id<UITextInput>)textInput;
@@ -103,6 +104,13 @@ typedef NSInteger UITextDirection NS_TYPED_ENUM;
 - (NSWritingDirection)baseWritingDirectionForPosition:(UITextPosition *)position
 	inDirection:(UITextStorageDirection)direction;
 - (void)setBaseWritingDirection:(NSWritingDirection)writingDirection forRange:(UITextRange *)range;
+@optional
+- (nullable UIMenu *)editMenuForTextRange:(UITextRange *)textRange suggestedActions:(NSArray<UIMenuElement *> *)suggestedActions;
+- (void)willPresentEditMenuWithAnimator:(id<UIEditMenuInteractionAnimating>)animator;
+- (void)willDismissEditMenuWithAnimator:(id<UIEditMenuInteractionAnimating>)animator;
+- (void)beginFloatingCursorAtPoint:(CGPoint)point;
+- (void)updateFloatingCursorAtPoint:(CGPoint)point;
+- (void)endFloatingCursor;
 @end
 
 NS_ASSUME_NONNULL_END

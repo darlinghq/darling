@@ -78,12 +78,9 @@ static NSString *DefaultsRead(NSString *domain, NSString *key)
 // `defaults write <domain> <key> -dict k1 v1 k2 v2 ...` for a dictionary of strings
 static void WriteDictionary(NSString *domain, NSString *key, NSDictionary *dict)
 {
-	NSMutableArray *args = [NSMutableArray arrayWithObjects:@"write", domain, key, @"-dict", nil];
-	for (NSString *k in dict) {
-		[args addObject:k];
-		[args addObject:[dict[k] description]];
-	}
-	Run(@"/usr/bin/defaults", args, NULL);
+	// not through the defaults tool, which reads a value with parentheses as a list: the names of programs have any character
+	CFPreferencesSetAppValue((__bridge CFStringRef)key, (__bridge CFDictionaryRef)dict, (__bridge CFStringRef)domain);
+	CFPreferencesAppSynchronize((__bridge CFStringRef)domain);
 }
 
 static NSString *DefaultsType(NSString *domain, NSString *key)
@@ -245,14 +242,15 @@ int main(int argc, char **argv)
 		CHECK([bundle load] && [[bundle principalClass] isSubclassOfClass:[NSPreferencePane class]], "the principal class is an NSPreferencePane");
 
 		// a clean start: none of the keys the test changes is set
-		for (NSString *key in @[ @"ControlKeyActsAsCommand", @"DisplayBackend", @"X11BackingScale", @"DarlingMenuBarStyle", @"DarlingInWindowMenuBar", @"TerminateAfterLastWindowClosed" ])
+		for (NSString *key in @[ @"ControlKeyActsAsCommand", @"DisplayBackend", @"X11BackingScale", @"DarlingMenuBarStyle", @"DarlingInWindowMenuBar", @"DarlingControlLook", @"TerminateAfterLastWindowClosed" ])
 			Run(@"/usr/bin/defaults", @[ @"delete", kAppKit, key ], NULL);
 		Run(@"/usr/bin/defaults", @[ @"delete", kTestApplication ], NULL);
 		// the classic launcher's list of the programs it started: the test adds two programs of its own
 		CFPreferencesAppSynchronize((__bridge CFStringRef)kClassic);
 		id knownBefore = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("ClassicKnownPrograms"), (__bridge CFStringRef)kClassic));
 		for (NSString *key in @[ @"ClassicScreenDepth", @"ClassicScreenDepth.TSTa", @"ClassicScreenDepth.TSTb", @"ClassicScreenSize", @"ClassicScreenSize.TSTa",
-		                          @"ClassicRememberedDepth.TSTa", @"ClassicRememberedDepth.TSTb" ])
+		                          @"ClassicRememberedDepth.TSTa", @"ClassicRememberedDepth.TSTb",
+		                          @"ClassicControlLook", @"ClassicControlLook.TSTa", @"ClassicControlLook.TSTb" ])
 			Run(@"/usr/bin/defaults", @[ @"delete", kClassic, key ], NULL);
 		NSMutableDictionary *known = [NSMutableDictionary dictionaryWithDictionary:[knownBefore isKindOfClass:[NSDictionary class]] ? knownBefore : @{}];
 		known[@"TSTb"] = @"Second Test Program";
@@ -380,6 +378,12 @@ int main(int argc, char **argv)
 		ChooseItem(style, 0);
 		CHECK(DefaultsRead(kAppKit, @"DarlingMenuBarStyle") == nil, "Default removes the style");
 
+		// the look of the controls, for every application
+		NSPopUpButton *controlLook = (NSPopUpButton *)Control(@"DarlingControlLook", 0);
+		CHECK([controlLook numberOfItems] == 2 && [controlLook indexOfSelectedItem] == 0 && [[controlLook titleOfSelectedItem] isEqualToString:@"Standard (macOS Mojave)"], "the look is the standard one by default: %s", [[controlLook titleOfSelectedItem] UTF8String]);
+		ChooseItem(controlLook, 1);
+		CHECK([DefaultsRead(kAppKit, @"DarlingControlLook") isEqualToString:@"rounded"], "the rounded look: %s", [DefaultsRead(kAppKit, @"DarlingControlLook") UTF8String]);
+
 		// per-application overrides
 		Anchor(@"applications");
 		NSPopUpButton *terminate = (NSPopUpButton *)Control(@"TerminateAfterLastWindowClosed", 1);
@@ -391,6 +395,14 @@ int main(int argc, char **argv)
 		CHECK([terminate isEnabled] && [[[terminate itemAtIndex:0] title] isEqualToString:@"Same as for all applications"], "a bundle identifier enables the application's popups");
 		ChooseItem(terminate, 1);
 		CHECK([DefaultsRead(kTestApplication, @"TerminateAfterLastWindowClosed") isEqualToString:@"1"] && DefaultsRead(kAppKit, @"TerminateAfterLastWindowClosed") == nil, "the application's own domain gets the value, the global one stays unset");
+		NSPopUpButton *applicationLook = (NSPopUpButton *)Control(@"DarlingControlLook", 0);
+		CHECK([applicationLook numberOfItems] == 3 && [applicationLook indexOfSelectedItem] == 0, "the look of one application: that of all, standard or rounded");
+		ChooseItem(applicationLook, 1);
+		CHECK([DefaultsRead(kTestApplication, @"DarlingControlLook") isEqualToString:@"standard"] && [DefaultsRead(kAppKit, @"DarlingControlLook") isEqualToString:@"rounded"], "an application keeps the standard look while the others have the rounded one");
+		ChooseItem(applicationLook, 0);
+		CHECK(DefaultsRead(kTestApplication, @"DarlingControlLook") == nil, "Same as for all applications removes the application's look");
+		ChooseItem(controlLook, 0);
+		CHECK(DefaultsRead(kAppKit, @"DarlingControlLook") == nil, "Standard removes the look for all applications");
 		NSPopUpButton *global = (NSPopUpButton *)Control(@"TerminateAfterLastWindowClosed", 0);
 		ChooseItem(global, 1);
 		CHECK([DefaultsRead(kAppKit, @"TerminateAfterLastWindowClosed") isEqualToString:@"1"] && [DefaultsRead(kTestApplication, @"TerminateAfterLastWindowClosed") isEqualToString:@"1"], "the global value is separate");
@@ -464,6 +476,37 @@ int main(int argc, char **argv)
 		      "640 x 480 for one program writes ClassicScreenSize.TSTa only: %s", [DefaultsRead(kClassic, @"ClassicScreenSize.TSTa") UTF8String]);
 		ChooseItem(firstSize, 0);
 		CHECK(DefaultsRead(kClassic, @"ClassicScreenSize.TSTa") == nil, "Same as for all programs removes the program's size key");
+		// the section starts at the top of the pane, also when the pane is taller than the section needs
+		{
+			NSView *main = [gPane mainView];
+			NSView *section = [Control(@"ClassicScreenDepth", 0) superview];
+			NSSize size = [main frame].size;
+			CHECK(section != nil && NSMaxY([section frame]) == NSMaxY([[section superview] bounds]), "the section starts at the top");
+			[main setFrameSize:NSMakeSize(size.width, size.height + 200)];
+			CHECK(NSMaxY([section frame]) == NSMaxY([[section superview] bounds]), "and stays there in a taller pane: %f %f",
+			      NSMaxY([section frame]), NSMaxY([[section superview] bounds]));
+			[main setFrameSize:size];
+		}
+		// the look of the controls, for every program and for one
+		NSPopUpButton *look = (NSPopUpButton *)Control(@"ClassicControlLook", 0);
+		CHECK(look != nil && [[look itemTitles] isEqualToArray:(@[ @"Automatic", @"Classic", @"Modern" ])] && [look indexOfSelectedItem] == 0,
+		      "the controls of every program: Automatic, Classic, Modern; unset is Automatic: %s", [[[look itemTitles] description] UTF8String]);
+		ChooseItem(look, 1);
+		CHECK([DefaultsRead(kClassic, @"ClassicControlLook") isEqualToString:@"classic"], "Classic writes ClassicControlLook classic: %s", [DefaultsRead(kClassic, @"ClassicControlLook") UTF8String]);
+		ChooseItem(look, 2);
+		CHECK([DefaultsRead(kClassic, @"ClassicControlLook") isEqualToString:@"modern"], "Modern writes ClassicControlLook modern");
+		ChooseItem(look, 0);
+		CHECK(DefaultsRead(kClassic, @"ClassicControlLook") == nil, "Automatic removes ClassicControlLook");
+		NSPopUpButton *firstLook = (NSPopUpButton *)Control(@"ClassicControlLook.TSTa", 0);
+		CHECK(firstLook != nil && [firstLook numberOfItems] == 4, "a program's controls popup: Same as for all programs, Automatic, Classic, Modern");
+		ChooseItem(firstLook, 2);
+		CHECK([DefaultsRead(kClassic, @"ClassicControlLook.TSTa") isEqualToString:@"classic"] && DefaultsRead(kClassic, @"ClassicControlLook") == nil,
+		      "Classic for one program writes ClassicControlLook.TSTa only: %s", [DefaultsRead(kClassic, @"ClassicControlLook.TSTa") UTF8String]);
+		CHECK([[programs titleOfSelectedItem] hasSuffix:@"(own settings)"], "a program with its own controls is marked: %s", [[programs titleOfSelectedItem] UTF8String]);
+		ChooseItem(firstLook, 1);
+		CHECK([DefaultsRead(kClassic, @"ClassicControlLook.TSTa") isEqualToString:@"auto"], "Automatic for one program writes auto");
+		ChooseItem(firstLook, 0);
+		CHECK(DefaultsRead(kClassic, @"ClassicControlLook.TSTa") == nil, "Same as for all programs removes the program's controls key");
 		// the depth that a program switched to itself: shown, and forgotten with the button
 		ChooseProgram(@"TSTa");
 		NSTextField *remembered = (NSTextField *)Control(@"ClassicRememberedDepth.TSTa", 0);

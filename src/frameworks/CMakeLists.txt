@@ -214,8 +214,11 @@ if (COMPONENT_gui_stubs)
 	add_subdirectory(LiveCommunicationKit)
 	add_subdirectory(PaperKit)
 	add_subdirectory(ImagePlayground) # after PencilKit
-	add_subdirectory(WidgetKit)
+	# WidgetKit links AppIntents, whose target has to exist first.
+	add_subdirectory(RealityFoundation)
+	add_subdirectory(RealityKit)
 	add_subdirectory(AppIntents)
+	add_subdirectory(WidgetKit)
 	add_subdirectory(_MapKit_SwiftUI)
 	add_subdirectory(AppTrackingTransparency)
 	add_subdirectory(AdSupport)
@@ -236,8 +239,10 @@ if (COMPONENT_gui_stubs)
 	darling_add_unit(fw-PushKit PushKit)
 	# Mac Catalyst frameworks of /System/iOSSupport, on UIKit
 	darling_add_unit(fw-ARKit ARKit)
+	darling_add_unit(fw-CarPlay CarPlay)
 	darling_add_unit(fw-EventKitUI EventKitUI)
 	darling_add_unit(fw-ExtensionKit ExtensionKit)
+	darling_add_unit(fw-HomeKit HomeKit)
 	darling_add_unit(fw-IntentsUI IntentsUI)
 	darling_add_unit(fw-MessageUI MessageUI)
 	darling_add_unit(fw-MobileCoreServices MobileCoreServices)
@@ -263,7 +268,8 @@ endif()
 # 32-bit applications need an i386 WebKit.framework too, and the real WebKit does not build for
 # i386. With the webkit component, the stub is built for the i386 slice alone, and the real
 # build joins it to the framework binary (see src/external/WebKit/darling).
-if (COMPONENT_webkit AND "i386" IN_LIST DARLING_ARCHS)
+# With UIKit, the directory also builds the 64-bit Catalyst twin.
+if (COMPONENT_webkit AND ("i386" IN_LIST DARLING_ARCHS OR (COMPONENT_gui AND DARLING_ARCHS_64BIT)))
 	darling_add_unit(fw-WebKit WebKit)
 endif()
 

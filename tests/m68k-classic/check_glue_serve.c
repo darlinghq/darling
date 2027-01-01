@@ -63,8 +63,8 @@ int main(void)
 	classic_glue_serve(g, &env, d, a, a[7], &popped);
 	CHECK("BlockMove: a source below 64 KiB is in the low-memory block", classic_mock_last.a[0] == (intptr_t)lowmem(0x910));
 
-	/* CloseDialog(theDialog) (0xA982): the glue calls Darling's CloseDialog (not DisposeDialog, which would free the program's item list) once with the
-	   dialog (GUESS CD1); the classic layer keeps no storage alias for a dialog, so the dialog pointer is the guest pointer */
+	/* CloseDialog(theDialog) (0xA982): the glue calls the classic layer's CloseDialog (not DisposeDialog, which would free the program's item list) once with the
+	   dialog (GUESS CD1); the dialog is in no storage of the application's, so the dialog pointer is the guest pointer */
 	memset(d, 0, sizeof d);
 	memset(a, 0, sizeof a);
 	a[7] = STACK_TOP;
@@ -74,12 +74,12 @@ int main(void)
 	a[7] -= 4;
 	classic_put32(gm(a[7]), RET_ADDR);
 	g = classic_glue_find(0xA982);
-	CHECK("CloseDialog has glue and is served by a Darling function", g != NULL && !strcmp(g->name, "CloseDialog") && g->own == 0);
+	CHECK("CloseDialog has glue", g != NULL && !strcmp(g->name, "CloseDialog"));
 	if (g != NULL) {
 		unsigned before = classic_mock_last.calls;
 
 		classic_glue_serve(g, &env, d, a, args_at, &popped);
-		CHECK("CloseDialog: CloseDialog was called once with the dialog", !strcmp(classic_mock_last.fn, "CloseDialog")
+		CHECK("CloseDialog: CloseDialog was called once with the dialog", !strcmp(classic_mock_last.fn, "classic_CloseDialog")
 			&& classic_mock_last.calls == before + 1 && classic_mock_last.a[0] == (intptr_t)(uintptr_t)gm(0x34440));
 		CHECK("CloseDialog: the dialog pointer (4 bytes) was removed", popped == 4);
 	}

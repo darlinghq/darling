@@ -21,4 +21,6 @@
 
 @interface DDActionsManager : NSObject
 
++ (instancetype)sharedManager;
+
 @end

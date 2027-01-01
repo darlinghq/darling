@@ -1,8 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Copyright (C) 2026 Darling Developers */
 
+#import <CoreData/CoreData.h>
 #import <NotesShared/NotesSharedClasses.h>
 #import <NotesShared/NotesSharedSwiftTypes.h>
+#import <darling-stub-completion.h>
 
 #define IC_SHARED(name) \
 	+(instancetype)name \
@@ -32,6 +34,10 @@
 @end
 
 @implementation ICAttachmentModel
++ (void)deletePreviewItemHardLinkURLsWithContext:(NSManagedObjectContext *)context
+{
+	(void)context;
+}
 @end
 
 @implementation ICAttachmentAudioModel
@@ -55,14 +61,50 @@
 @implementation ICAttachmentsFilterTypeSelection
 @end
 
-@implementation ICAuthenticationState
+@implementation ICAuthenticationState {
+	id _deauthenticationTimerRunLoopModes;
+}
 IC_SHARED(sharedState)
+
+- (void)setDeauthenticationTimerRunLoopModes:(id)modes
+{
+	id previous = _deauthenticationTimerRunLoopModes;
+	_deauthenticationTimerRunLoopModes = [modes retain];
+	[previous release];
+}
+
+- (void)extendDeauthenticationTimer
+{
+}
+
+- (BOOL)isAuthenticated
+{
+	return NO;
+}
+
+- (BOOL)biometricsEnabledForAccount:(id)account
+{
+	(void)account;
+	return NO;
+}
+
+- (void)dealloc
+{
+	[_deauthenticationTimerRunLoopModes release];
+	[super dealloc];
+}
 @end
 
 @implementation ICAutoCompleteSuggestionsItem
 @end
 
 @implementation ICBackgroundTaskScheduler
+IC_SHARED(sharedScheduler)
+
+- (void)registerTask:(id)task
+{
+	(void)task;
+}
 @end
 
 @implementation ICBackgroundTranscriptionHelper
@@ -75,13 +117,64 @@ IC_SHARED(sharedState)
 @end
 
 @implementation ICCloudConfiguration
+IC_SHARED(sharedConfiguration)
+
++ (void)loadSharedConfigurationWithCompletionHandler:(id)completionHandler
+{
+	DarlingStubFailCompletion(completionHandler);
+}
+
+- (BOOL)fastSyncEnabled
+{
+	return NO;
+}
+
+- (BOOL)requestUserNotificationAuthorizationAtLaunch
+{
+	return NO;
+}
+
+- (NSUInteger)launchTaskMaxRetries
+{
+	return 3;
+}
 @end
 
-@implementation ICCloudContext
+@implementation ICCloudContext {
+	id _cloudContextDelegate;
+}
 IC_SHARED(sharedContext)
+
++ (void)registerStateHandler
+{
+}
+
+- (void)setCloudContextDelegate:(id)delegate
+{
+	_cloudContextDelegate = delegate;
+}
+
+- (void)syncWithReason:(NSString *)reason completionHandler:(id)completionHandler
+{
+	(void)reason;
+	DarlingStubFailCompletion(completionHandler);
+}
 @end
 
 @implementation ICCloudNotificationsController
+IC_SHARED(sharedController)
+
+- (BOOL)isSubscribedToMentionNotificationsForAccount:(id)account
+{
+	(void)account;
+	return NO;
+}
+
+- (void)updateSubscriptionPreferenceForMentionNotifications:(BOOL)enabled forAccount:(id)account
+{
+	(void)enabled;
+	(void)account;
+}
 @end
 
 @implementation ICCloudThrottlingPolicy
@@ -100,9 +193,17 @@ IC_SHARED(sharedContext)
 @end
 
 @implementation ICCryptoStrategyFactory
++ (BOOL)shouldAuthenticateWithCustomPasswordForObject:(id)object
+{
+	(void)object;
+	return NO;
+}
 @end
 
 @implementation ICDataPersister
++ (void)deletePasteboardDataFiles
+{
+}
 @end
 
 @implementation ICDatabaseStateHandler
@@ -118,6 +219,17 @@ IC_SHARED(sharedContext)
 @end
 
 @implementation ICDefaultAccountUtilities
++ (id)accountToAddSmartFolderWithModernContext:(NSManagedObjectContext *)context
+{
+	(void)context;
+	return nil;
+}
+
++ (id)defaultAccountWithHTMLNoteContext:(NSManagedObjectContext *)context
+{
+	(void)context;
+	return nil;
+}
 @end
 
 @implementation ICFilterSelection
@@ -139,6 +251,11 @@ IC_SHARED(sharedContext)
 @end
 
 @implementation ICLegacyAccountUtilities
++ (id)legacyAccountForPrimaryICloudAccountWithContext:(NSManagedObjectContext *)context
+{
+	(void)context;
+	return nil;
+}
 @end
 
 @implementation ICLegacyAttachmentFileWrapper
@@ -158,6 +275,21 @@ IC_SHARED(sharedContext)
 + (void)refreshHasPasscode
 {
 }
+
++ (BOOL)biometricsAvailable
+{
+	return NO;
+}
+
++ (BOOL)biometricsEnrolled
+{
+	return NO;
+}
+
++ (BOOL)biometricsLockedOut
+{
+	return NO;
+}
 @end
 
 @implementation ICLockedNotesFilterTypeSelection
@@ -173,6 +305,21 @@ IC_SHARED(sharedContext)
 @end
 
 @implementation ICMigrationUtilities
++ (void)fetchAndSetMigrationStateForAccountID:(NSString *)accountID withCompletionHandler:(id)completionHandler
+{
+	(void)accountID;
+	DarlingStubFailCompletion(completionHandler);
+}
+
++ (void)updateAllLegacyAccountMigrationStatesInContext:(NSManagedObjectContext *)context
+{
+	(void)context;
+}
+
++ (void)deleteMigratedHTMLAccountsInContext:(NSManagedObjectContext *)context
+{
+	(void)context;
+}
 @end
 
 @implementation ICModernSearchIndexerDataSource
@@ -181,8 +328,27 @@ IC_SHARED(sharedContext)
 @implementation ICNoteAllAccountVisibilityTesting
 @end
 
-@implementation ICNoteContext
+@implementation ICNoteContext {
+	NSManagedObjectContext *_workerManagedObjectContext;
+	NSManagedObjectContext *_snapshotManagedObjectContext;
+}
 static void *sharedNoteContext;
+
+- (instancetype)init
+{
+	if ((self = [super init])) {
+		_workerManagedObjectContext = [[NSManagedObjectContext alloc] initWithConcurrencyType:NSPrivateQueueConcurrencyType];
+		_snapshotManagedObjectContext = [[NSManagedObjectContext alloc] initWithConcurrencyType:NSPrivateQueueConcurrencyType];
+	}
+	return self;
+}
+
+- (void)dealloc
+{
+	[_workerManagedObjectContext release];
+	[_snapshotManagedObjectContext release];
+	[super dealloc];
+}
 
 + (instancetype)startSharedContextWithOptions:(NSUInteger)options
 {
@@ -197,6 +363,46 @@ static void *sharedNoteContext;
 {
 	return (ICNoteContext *)__atomic_load_n(&sharedNoteContext, __ATOMIC_ACQUIRE);
 }
+
++ (BOOL)hasSharedContext
+{
+	return [self sharedContext] != nil;
+}
+
++ (void)markOldTrashedNotesForDeletionInContext:(NSManagedObjectContext *)context
+{
+	(void)context;
+}
+
+- (NSManagedObjectContext *)managedObjectContext
+{
+	return nil;
+}
+
+- (NSManagedObjectContext *)workerManagedObjectContext
+{
+	return _workerManagedObjectContext;
+}
+
+- (NSManagedObjectContext *)snapshotManagedObjectContext
+{
+	return _snapshotManagedObjectContext;
+}
+
+- (id)persistentContainer
+{
+	return nil;
+}
+
+- (NSError *)databaseOpenError
+{
+	return nil;
+}
+
+- (id)primaryICloudACAccount
+{
+	return nil;
+}
 @end
 
 @implementation ICNoteCryptoStrategyV2
@@ -208,7 +414,27 @@ static void *sharedNoteContext;
 @implementation ICOutlineState
 @end
 
-@implementation ICParticipantUpdater
+@implementation ICParticipantUpdater {
+	NSManagedObjectContext *_managedObjectContext;
+}
+
+- (instancetype)initWithManagedObjectContext:(NSManagedObjectContext *)context
+{
+	if ((self = [super init]))
+		_managedObjectContext = [context retain];
+	return self;
+}
+
+- (void)updateWithCompletion:(id)completion
+{
+	DarlingStubFailCompletion(completion);
+}
+
+- (void)dealloc
+{
+	[_managedObjectContext release];
+	[super dealloc];
+}
 @end
 
 @implementation ICParticipantsFilterTypeSelection
@@ -239,9 +465,20 @@ static void *sharedNoteContext;
 @end
 
 @implementation ICSearchProfiler
++ (void)logProfilingWithMessage:(NSString *)message
+{
+	(void)message;
+}
 @end
 
 @implementation ICSearchQueryOperation
++ (NSOperationQueue *)newOperationQueueWithName:(NSString *)name
+{
+	NSOperationQueue *queue = [[NSOperationQueue alloc] init];
+	if (name != nil)
+		[queue setName:name];
+	return queue;
+}
 @end
 
 @implementation ICSearchSuggestion

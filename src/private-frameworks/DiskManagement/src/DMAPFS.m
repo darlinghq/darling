@@ -22,6 +22,25 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 @implementation DMAPFS
 
+// SPI. GUESS: nil-manager behavior is not verified on macOS; retain manager when provided and return self.
+- (instancetype)initWithManager:(DMManager *)manager
+{
+    self = [super init];
+    if (self)
+    {
+        _manager = [manager retain];
+    }
+    return self;
+}
+
+- (void)dealloc
+{
+    DMManager *manager = _manager;
+    _manager = nil;
+    [manager release];
+    [super dealloc];
+}
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
 }

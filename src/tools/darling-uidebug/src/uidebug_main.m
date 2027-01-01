@@ -31,6 +31,7 @@ static NSString *gSocketPath;
 static NSString *gDumpPath;
 static int gListenFD = -1;
 
+// The text of the help command; Example: echo helpText
 static NSString *UIDHelpText(void) {
     return @"commands (coordinates are screen coordinates, origin at the bottom left of the primary screen):\n"
     @"  help                              this text\n"
@@ -50,11 +51,12 @@ static NSString *UIDHelpText(void) {
     @"window is the window[N] index printed by tree.\n";
 }
 
-// Splits a command line into words; double quotes group words and backslash escapes the next character inside quotes.
+// Splits a command line into words; double quotes group words and backslash escapes the next character inside quotes; Example: for ch in line: if ch == '"': inQuote = not inQuote elif ch == ' ' and not inQuote: words.add(cur)
 static NSArray *UIDSplitWords(NSString *line) {
     NSMutableArray *words = [NSMutableArray array];
     NSMutableString *current = nil;
     BOOL quoted = NO;
+    // Loops i over the items; Example: for i in 0 ..< n
     for (NSUInteger i = 0; i < [line length]; i++) {
         unichar c = [line characterAtIndex: i];
         if (quoted) {
@@ -77,7 +79,7 @@ static NSArray *UIDSplitWords(NSString *line) {
 
 typedef NSString *(*UIDCommandFunction)(UIDArgs *, NSString **);
 
-// Executes one command line and returns the response text: "ok\n<output>" or "error\n<message>\n".
+// Executes one command line and returns the response text: "ok\n<output>" or "error\n<message>\n"; Example: let words = splitWords(line); case words[0]: of "tree": cmdTree(words) else: error("unknown command")
 static NSString *UIDExecute(NSString *line, int clientFD, BOOL *keepOpen) {
     NSArray *words = UIDSplitWords(line);
     if ([words count] == 0) return @"error\nempty command; try 'help'\n";
@@ -89,11 +91,17 @@ static NSString *UIDExecute(NSString *line, int clientFD, BOOL *keepOpen) {
         *keepOpen = NO;
         return @"ok\n(following the trace; lines appear as they are logged. Switch it on with 'trace on' or DARLING_UIDEBUG_TRACE)\n";
     }
+    // Casts the pointer to the type the callee expects; Example: cast[pointer](x)
     NSDictionary *table = @{@"tree": [NSValue valueWithPointer: (void *) UIDCmdTree], @"buttons": [NSValue valueWithPointer: (void *) UIDCmdButtons],
+        // Casts the pointer to the type the callee expects; Example: cast[pointer](x)
         @"hit": [NSValue valueWithPointer: (void *) UIDCmdHit], @"layers": [NSValue valueWithPointer: (void *) UIDCmdLayers],
+        // Casts the pointer to the type the callee expects; Example: cast[pointer](x)
         @"snap": [NSValue valueWithPointer: (void *) UIDCmdSnap], @"click": [NSValue valueWithPointer: (void *) UIDCmdClick],
+        // Casts the pointer to the type the callee expects; Example: cast[pointer](x)
         @"perform": [NSValue valueWithPointer: (void *) UIDCmdPerform], @"sendaction": [NSValue valueWithPointer: (void *) UIDCmdSendAction],
+        // Casts the pointer to the type the callee expects; Example: cast[pointer](x)
         @"highlight": [NSValue valueWithPointer: (void *) UIDCmdHighlight], @"trace": [NSValue valueWithPointer: (void *) UIDCmdTrace],
+        // Casts the pointer to the type the callee expects; Example: cast[pointer](x)
         @"crashlog": [NSValue valueWithPointer: (void *) UIDCmdCrashlog]};
     __block NSString *response = nil;
     if ([name isEqualToString: @"ping"]) {
@@ -112,11 +120,13 @@ static NSString *UIDExecute(NSString *line, int clientFD, BOOL *keepOpen) {
     return [response autorelease];
 }
 
+// Writes the whole text to a descriptor, retrying on short writes; Example: while off < len: off = off + write(fd, p + off, len - off)
 static void UIDWriteAll(int fd, NSString *text) {
     NSData *data = [text dataUsingEncoding: NSUTF8StringEncoding allowLossyConversion: YES];
     const char *bytes = [data bytes];
     size_t left = [data length];
     while (left > 0) {
+        // Writes the bytes to the descriptor; Example: fd.write(data)
         ssize_t n = write(fd, bytes, left);
         if (n <= 0) return;
         bytes += n;
@@ -124,16 +134,20 @@ static void UIDWriteAll(int fd, NSString *text) {
     }
 }
 
+// Reads command lines from one client and answers each; Example: while line = readLine(fd): writeAll(fd, execute(line))
 static void UIDServeClient(int fd) {
     @autoreleasepool {
         // A client that disconnects early must not kill the application with SIGPIPE.
         int one = 1;
+        // Sets a socket option; Example: setSockOpt(fd, level, opt, value)
         setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
         struct timeval timeout = {5, 0};
+        // Sets a socket option; Example: setSockOpt(fd, level, opt, value)
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
         char buffer[8192];
         size_t length = 0;
         while (length < sizeof(buffer) - 1) {
+            // Reads bytes from the descriptor; Example: n = fd.read(buf)
             ssize_t n = read(fd, buffer + length, 1);
             if (n <= 0) break;
             if (buffer[length] == '\n') break;
@@ -145,9 +159,11 @@ static void UIDServeClient(int fd) {
         NSString *response = UIDExecute(line, fd, &keepOpen);
         UIDWriteAll(fd, response);
     }
+    // Closes the descriptor; Example: fd.close()
     close(fd);
 }
 
+// Accepts clients on the control socket; Example: while true: let c = accept(sock); serveClient(c)
 static void *UIDAcceptLoop(void *unused) {
     pthread_setname_np("darling-uidebug-control");
     for (;;) {
@@ -160,6 +176,7 @@ static void *UIDAcceptLoop(void *unused) {
     }
 }
 
+// Directory of the control sockets; Example: getEnv("DARLING_UIDEBUG_DIR") or getEnv("TMPDIR") or "/tmp"
 static NSString *UIDControlDirectory(void) {
     const char *dir = getenv("DARLING_UIDEBUG_DIR");
     if (dir && *dir) return [NSString stringWithUTF8String: dir];
@@ -167,24 +184,29 @@ static NSString *UIDControlDirectory(void) {
     return tmp && *tmp ? [NSString stringWithUTF8String: tmp] : @"/tmp";
 }
 
+// Removes the socket file at exit; Example: removeFile(socketPath)
 static void UIDRemoveSocket(void) {
     if (gSocketPath) unlink([gSocketPath fileSystemRepresentation]);
 }
 
+// Creates and binds the control socket and starts the accept thread; Example: bindUnix(sock, path); listen(sock); createThread(acceptLoop)
 static BOOL UIDStartServer(void) {
     NSString *name = UIDSafeProcessName();
     if ([name length] > 40) name = [name substringToIndex: 40];
     gSocketPath = [[[UIDControlDirectory() stringByAppendingPathComponent: [NSString stringWithFormat: @"darling-uidebug-%d-%@.sock", getpid(), name]] copy] retain];
     gDumpPath = [[[UIDControlDirectory() stringByAppendingPathComponent: [NSString stringWithFormat: @"darling-uidebug-%d.dump", getpid()]] copy] retain];
     struct sockaddr_un address;
+    // Zeroes address before it is used; Example: zeroMem(address)
     memset(&address, 0, sizeof(address));
     address.sun_family = AF_UNIX;
+    // Copies the text with a length limit; Example: path = src[0 ..< limit]
     if (strlcpy(address.sun_path, [gSocketPath fileSystemRepresentation], sizeof(address.sun_path)) >= sizeof(address.sun_path)) {
         fprintf(stderr, "darling-uidebug: socket path too long: %s (set DARLING_UIDEBUG_DIR to a shorter directory)\n", [gSocketPath fileSystemRepresentation]);
         return NO;
     }
     unlink(address.sun_path);
     gListenFD = socket(AF_UNIX, SOCK_STREAM, 0);
+    // Binds the socket to its address and listens; Example: bindUnix(fd, path); listen(fd, 8)
     if (gListenFD < 0 || bind(gListenFD, (struct sockaddr *) &address, sizeof(address)) != 0 || listen(gListenFD, 8) != 0) {
         fprintf(stderr, "darling-uidebug: cannot create control socket %s: %s\n", address.sun_path, strerror(errno));
         return NO;
@@ -198,7 +220,7 @@ static BOOL UIDStartServer(void) {
     return YES;
 }
 
-// SIGUSR2 writes the tree and the problem controls to the dump file.
+// SIGUSR2 writes the tree and the problem controls to the dump file; Example: signal(SIGUSR2, writeDump)
 static void UIDStartDumpSignal(void) {
     signal(SIGUSR2, SIG_IGN);
     static dispatch_source_t source;
@@ -219,9 +241,10 @@ static void UIDStartDumpSignal(void) {
     dispatch_resume(source);
 }
 
-// Removes this library from DYLD_INSERT_LIBRARIES so that child processes do not load it, unless DARLING_UIDEBUG_INHERIT is set.
+// Removes this library from DYLD_INSERT_LIBRARIES so that child processes do not load it, unless DARLING_UIDEBUG_INHERIT is set; Example: putEnv("DYLD_INSERT_LIBRARIES", old.replace(lib, ""))
 static void UIDStripInsertEntry(void) {
     const char *inherit = getenv("DARLING_UIDEBUG_INHERIT");
+    // Compares text; Example: a == b
     if (inherit && *inherit && strcmp(inherit, "0") != 0) return;
     const char *value = getenv("DYLD_INSERT_LIBRARIES");
     if (!value) return;
@@ -233,8 +256,10 @@ static void UIDStripInsertEntry(void) {
     else unsetenv("DYLD_INSERT_LIBRARIES");
 }
 
+// Library constructor: starts the server when the process asked for it; Example: if getEnv("DARLING_UIDEBUG") != "": startServer()
 __attribute__((constructor)) static void UIDEntry(void) {
     const char *enabled = getenv("DARLING_UIDEBUG");
+    // Compares text; Example: a == b
     if (!enabled || !*enabled || strcmp(enabled, "0") == 0) return;
     @autoreleasepool {
         UIDStripInsertEntry();

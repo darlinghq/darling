@@ -471,9 +471,12 @@ have kept changing for ten (as with a booted Simulator device), `darlingserver` 
 lowest priority; not while the computer runs on its battery. It finds the cache
 files through links that the programs leave next to the records
 (`<cache UUID>-100000c.file`). It translates all files of a cache when one of
-them has no translations of this backend build, when its record has grown by
-more than a fifth since they were made, or when the cache file was written
-again. It does nothing with less than 2 GiB of free space on the disk. Before
+them has no translations of this backend build, or when the cache file was
+written again. When only a record has grown, by more than a fifth since the
+translations were made, it adds the new blocks to that file: the old
+translations are taken over, and jumps from them to the new ones are linked.
+For that each file has a part of the space, by the size of its record; when
+one is full and would now get a quarter more, all are translated again. It does nothing with less than 2 GiB of free space on the disk. Before
 that it removes what other backend builds made, so only one build's translations
 stay. A running process of another build keeps the files it has mapped; when it
 maps a cache later, it translates what it runs.

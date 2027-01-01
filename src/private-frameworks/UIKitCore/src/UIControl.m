@@ -3,6 +3,7 @@
 #import <Foundation/NSException.h>
 #import <Foundation/NSNull.h>
 #import "UIKitPrivate.h"
+#import "UIInputPrivate.h"
 #import <objc/message.h>
 #import "UIKitNibCoding.h"
 
@@ -257,8 +258,12 @@ static void DarlingUIControlPruneDead(NSMutableArray *actions)
 	/* A button's primary action is a touch that ends inside it. */
 	if (_uiTouchInside && [self isKindOfClass:[UIButton class]])
 		events |= UIControlEventPrimaryActionTriggered;
+	BOOL showsMenu = _uiTouchInside && [self showsMenuAsPrimaryAction] && [self isContextMenuInteractionEnabled]
+		&& ![self isKindOfClass:[UIButton class]]; // a button shows its own
 	[self _sendActionsForControlEvents:events withEvent:event];
 	_uiTouchInside = NO;
+	if (showsMenu)
+		_UIKitPresentControlMenu(self, [touch locationInView:nil]);
 }
 
 - (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event

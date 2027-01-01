@@ -77,6 +77,8 @@ static UICollectionView *collectionOf(UIView *view)
 	BOOL _inside;                 /* a Command or Shift click, not highlighted */
 }
 
+- (BOOL)_mayBeLaidOutAlone { return YES; }
+
 - (void)_cellInit
 {
 	_contentView = [[UIView alloc] initWithFrame:[self bounds]];
@@ -1044,12 +1046,23 @@ void UICollectionViewContainerBoundsChanged(UIScrollView *container)
 		_anchor = _rangeEnd = path;
 		return;
 	}
-	if (![self _replaceSelection:path])
+	if (_UIKitIsIOS() && _allowsMultipleSelection) {
+		/* On iOS a tap adds the item to the selection or takes it away (documentation of allowsMultipleSelection). */
+		_anchor = _rangeEnd = path;
+		if ([_selected containsObject:path]) {
+			[self _userDeselect:path];
+			return;
+		}
+		if (![self _userSelect:path])
+			return;
+	} else if (![self _replaceSelection:path])
 		return;
 	if ([self selectionFollowsFocus])
 		[[UIFocusSystem focusSystemForEnvironment:self] requestFocusUpdateToEnvironment:cell];
 	[self _didSelect:path];
-	[self _primaryAction:path];
+	/* Extending a selection is no primary action. */
+	if (!_UIKitIsIOS() || [_selected count] == 1)
+		[self _primaryAction:path];
 	UINibPerformSelectionSegue(cell);
 }
 
@@ -1327,5 +1340,13 @@ static NSIndexSet *itemsOfSection(NSArray<NSIndexPath *> *paths, NSInteger secti
 	[NSException raise:NSInternalInconsistencyException format:@"a UICollectionViewController subclass must provide cells"];
 	return nil;
 }
+
+
+/* For a subclass to call super. */
+- (void)collectionView:(UICollectionView *)collectionView didBeginMultipleSelectionInteractionAtIndexPath:(NSIndexPath *)indexPath {}
+- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)recognizer { return YES; }
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)recognizer shouldReceiveTouch:(UITouch *)touch { return YES; }
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)recognizer
+	shouldRequireFailureOfGestureRecognizer:(UIGestureRecognizer *)other { return NO; }
 
 @end
