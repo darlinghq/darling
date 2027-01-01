@@ -2334,7 +2334,8 @@ OSStatus HIThemeDrawTrack(const HIThemeTrackDrawInfo *inDrawInfo, const HIRect *
 	else if (L.scrollBar)
 	{
 		CGRect whole = toLocal(L.body, frame, inOrientation);
-		fillGradientRect(inContext, whole, gray(0.97), gray(0.94));
+		Boolean flat = (inDrawInfo->attributes & kHIThemeTrackIndexedColors) != 0;
+		fillGradientRect(inContext, whole, gray(flat ? 238 / 255.0 : 0.97), gray(flat ? 238 / 255.0 : 0.94));
 		setStroke(inContext, gray(0.84));
 		CGContextSetLineWidth(inContext, 1);
 		CGContextStrokeRect(inContext, CGRectInset(whole, 0.5, 0.5));
