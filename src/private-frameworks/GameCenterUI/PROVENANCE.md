@@ -25,7 +25,8 @@ the view controllers' view and the text "Game Center is not available on this sy
   none for the presenter and `ObjectGraph`.
 - The fields of `Achievement` and `AchievementCardLayout.Metrics`.
 - `vibrant` and `appStore` are the only cases declared of their enums.
-- `GKDashboardRequest` has no methods. `GKGameRecord` is declared so that the signature can name it;
+- `GKDashboardRequest` has no methods of its own, so an application that calls an initialiser or a setter beyond
+  those of `NSObject` gets an unrecognized selector exception. `GKGameRecord` is declared so that the signature can name it;
   GameCenterFoundation defines it and nothing here links against it.
 
 ## Measured on a hosted Mac, by asking the runtime about names we already held
