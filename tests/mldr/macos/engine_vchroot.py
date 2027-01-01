@@ -89,6 +89,15 @@ def move(d, stop):  # once the guest holds the folder, it goes out of the root
         time.sleep(0.001)
 
 
+def only_fd9(fd):  # in the child: fd as 9 and no other, as a pipe of a start in another thread may have come along
+    os.dup2(fd, 9) if fd != 9 else os.set_inheritable(9, True)
+    for n in [*range(3, 9), *range(10, 256)]:
+        try:
+            os.set_inheritable(n, False)
+        except OSError:
+            pass
+
+
 def one(job):
     work, out, arch, engine, guest, lib, mode, vchroot, row, form = job
     d = f"{work}/{arch}.{mode}.{int(vchroot)}.{row}.{form}"
@@ -111,7 +120,7 @@ def one(job):
     try:
         env = dict(os.environ, HOME=out + "/home", CFFIXED_USER_HOME=out + "/home", TMPDIR=out + "/home", **extra)
         p = subprocess.run(args, capture_output=True, text=True, errors="replace", timeout=150, stdin=fd, env=env, cwd=work,
-                           close_fds=False, preexec_fn=lambda: os.dup2(fd, 9) if fd != 9 else os.set_inheritable(9, True))
+                           close_fds=False, preexec_fn=lambda: only_fd9(fd))
         rc, err, said = p.returncode, p.stderr, p.stdout.strip()[-80:]
     except subprocess.TimeoutExpired:
         rc, err, said = -1, "", "time limit"
