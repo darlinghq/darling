@@ -281,6 +281,7 @@ rc=0; perl -e 'alarm 25; exec @ARGV' "$HOST" --mode i386 --libsystem "$LIB" "$G/
 { [ "$rc" = 9 ] && [ ! -s "$OUT/fd3" ] && grep -q "fd3: EBADF" "$OUT/o.err"; } || fail "fd 3 inherited from the host must be EBADF for the guest: rc=$rc size=$(wc -c < "$OUT/fd3")"
 echo "  ok: guest 'fd3' -> 9 (host fd it did not open stays unreachable)"
 
+. "$HERE/../region_check.sh"
 echo "== region check (lldb): the guest window holds only our images, none is a host module"
 "$HOST" --mode i386 --libsystem "$LIB" --alarm 40 "$G/hello" 9 > "$OUT/sleep.out" 2> "$OUT/sleep.err" < /dev/null &
 CHILD=$!
@@ -290,19 +291,18 @@ W=$(sed -n 's/^fex_host: window \(0x[0-9a-f]*\)$/\1/p' "$OUT/sleep.err")
 LO=$(sed -n 's/^fex_host: span libsystem \(0x[0-9a-f]*\) .*/\1/p' "$OUT/sleep.err")
 [ -n "$W" ] && [ -n "$LO" ] || fail "no window or span report"
 rm -f "$OUT/guest_lib.bin"
-lldb --batch -p "$CHILD" -o "memory region --all" -o "image list" \
-	-o "memory read --force --binary --outfile $OUT/guest_lib.bin --count 4096 $(printf '0x%x' $((W + LO)))" -o "detach" \
-	2> "$OUT/lldb.err" > "$OUT/lldb.out" || true
+region_lldb "$CHILD" "$OUT" \
+	-o "memory read --force --binary --outfile $OUT/guest_lib.bin --count 4096 $(printf '0x%x' $((W + LO)))" || fail "region check (lldb)"
 kill "$CHILD" 2> /dev/null || true; wait "$CHILD" 2> /dev/null || true; CHILD=""
-grep -E '^\[0x' "$OUT/lldb.out" > "$OUT/regions.txt" || true
-[ -s "$OUT/regions.txt" ] || { cat "$OUT/lldb.err"; fail "no region listing (lldb attach failed?)"; }
-python3 -I "$HERE/../regions.py" "$OUT/sleep.err" "$OUT/regions.txt" "$OUT/lldb.out" i386
-# a foreign mapping inside the window must fail the same check (self-test of regions.py)
-{ cat "$OUT/regions.txt"; printf '[0x%x-0x%x) rw-\n' $((W + 0x20000000)) $((W + 0x20004000)); } > "$OUT/regions_bad.txt"
-if python3 -I "$HERE/../regions.py" "$OUT/sleep.err" "$OUT/regions_bad.txt" "$OUT/lldb.out" i386 > /dev/null 2>&1; then fail "regions.py accepted a foreign region in the window"; fi
-# compared with a second, independent build of the dylib: the check on the harness's own --libsystem file alone would be circular
-"$LIBSYS_DIR/build.sh" "$LIBSYS_DIR" "$OUT/lib2" i386 > /dev/null 2>&1
-cmp -s -n 4096 "$OUT/guest_lib.bin" "$OUT/lib2/libSystem.B.dylib" || fail "the guest's libSystem page differs from an independent build of our dylib"
-echo "  ok: the first page of the guest's libSystem equals a second build of our dylib; a planted foreign region is rejected"
-echo "i386guest OK"
+if [ "$REGION" = listed ]; then
+	python3 -I "$HERE/../regions.py" "$OUT/sleep.err" "$OUT/regions.txt" "$OUT/lldb.out" i386
+	# a foreign mapping inside the window must fail the same check (self-test of regions.py)
+	{ cat "$OUT/regions.txt"; printf '[0x%x-0x%x) rw-\n' $((W + 0x20000000)) $((W + 0x20004000)); } > "$OUT/regions_bad.txt"
+	if python3 -I "$HERE/../regions.py" "$OUT/sleep.err" "$OUT/regions_bad.txt" "$OUT/lldb.out" i386 > /dev/null 2>&1; then fail "regions.py accepted a foreign region in the window"; fi
+	# compared with a second, independent build of the dylib: the check on the harness's own --libsystem file alone would be circular
+	"$LIBSYS_DIR/build.sh" "$LIBSYS_DIR" "$OUT/lib2" i386 > /dev/null 2>&1
+	cmp -s -n 4096 "$OUT/guest_lib.bin" "$OUT/lib2/libSystem.B.dylib" || fail "the guest's libSystem page differs from an independent build of our dylib"
+	echo "  ok: the first page of the guest's libSystem equals a second build of our dylib; a planted foreign region is rejected"
+fi
+region_end i386guest
 echo "mutation probes (slow, run separately): FEX_OUT=$FEX_OUT LD64=$LD64 python3 -I tests/mldr/macos/i386guest/probes.py"

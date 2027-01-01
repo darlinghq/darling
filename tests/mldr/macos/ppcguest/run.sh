@@ -269,13 +269,7 @@ echo "  ok: all negatives, and the fat ppc slice runs"
 done
 unset DARLING_PPC_CORE DARWIN_PPC_INTERPRETED_HITS
 
-# lldb attaches only in Developer Mode; without it the attach can open a password dialog, so it is not started.
-if ! DevToolsSecurity -status 2>&1 | grep -q 'currently enabled'; then
-	echo "  SKIPPED: region check (lldb): Developer Mode is not enabled (DevToolsSecurity -status), so nothing checked the guest window's regions"
-	echo "ppcguest OK except the skipped region check"
-	exit 0
-fi
-
+. "$HERE/../region_check.sh"
 echo "== region check (lldb): the guest window holds only our images, none is a host module"
 "$HOST" --libsystem "$LIB" --alarm 40 "$G/neg" sleep 9000 > "$OUT/sleep.out" 2> "$OUT/sleep.err" < /dev/null &
 CHILD=$!
@@ -285,20 +279,19 @@ W=$(sed -n 's/^ppcg_host: window \(0x[0-9a-f]*\)$/\1/p' "$OUT/sleep.err")
 LO=$(sed -n 's/^ppcg_host: span libsystem \(0x[0-9a-f]*\) .*/\1/p' "$OUT/sleep.err")
 [ -n "$W" ] && [ -n "$LO" ] || fail "no window or span report"
 rm -f "$OUT/guest_lib.bin"
-lldb --batch -p "$CHILD" -o "memory region --all" -o "image list" \
-	-o "memory read --force --binary --outfile $OUT/guest_lib.bin --count 4096 $(printf '0x%x' $((W + LO)))" -o "detach" \
-	2> "$OUT/lldb.err" > "$OUT/lldb.out" || true
+region_lldb "$CHILD" "$OUT" \
+	-o "memory read --force --binary --outfile $OUT/guest_lib.bin --count 4096 $(printf '0x%x' $((W + LO)))" || fail "region check (lldb)"
 kill "$CHILD" 2> /dev/null || true; wait "$CHILD" 2> /dev/null || true; CHILD=""
-grep -E '^\[0x' "$OUT/lldb.out" > "$OUT/regions.txt" || true
-[ -s "$OUT/regions.txt" ] || { cat "$OUT/lldb.err"; fail "no region listing (lldb attach failed?)"; }
-python3 -I "$HERE/../regions.py" "$OUT/sleep.err" "$OUT/regions.txt" "$OUT/lldb.out" ppc
-{ cat "$OUT/regions.txt"; printf '[0x%x-0x%x) rw-\n' $((W + 0x7f000000)) $((W + 0x7f004000)); } > "$OUT/regions_bad.txt"
-if python3 -I "$HERE/../regions.py" "$OUT/sleep.err" "$OUT/regions_bad.txt" "$OUT/lldb.out" ppc > /dev/null 2>&1; then fail "regions.py accepted a foreign region in the window"; fi
-# an independent second build of the dylib: comparing against the harness's own --libsystem file alone would be circular
-as -o "$L/libsystem2.o" "$SRC/libsystem_ppc.s"
-ld -dylib -install_name /usr/lib/libSystem.B.dylib -o "$L/libSystem2.dylib" "$L/libsystem2.o" "$L/libsystem_exit.o"
-cmp -s -n 4096 "$OUT/guest_lib.bin" "$L/libSystem2.dylib" || fail "the guest's libSystem page differs from an independent build of our dylib"
-echo "  ok: the first page of the guest's libSystem equals a second build of our dylib; a planted foreign region is rejected"
-echo "  the differential run against the host libSystem is not possible: there is no ppc host here"
-echo "ppcguest OK"
+if [ "$REGION" = listed ]; then
+	python3 -I "$HERE/../regions.py" "$OUT/sleep.err" "$OUT/regions.txt" "$OUT/lldb.out" ppc
+	{ cat "$OUT/regions.txt"; printf '[0x%x-0x%x) rw-\n' $((W + 0x7f000000)) $((W + 0x7f004000)); } > "$OUT/regions_bad.txt"
+	if python3 -I "$HERE/../regions.py" "$OUT/sleep.err" "$OUT/regions_bad.txt" "$OUT/lldb.out" ppc > /dev/null 2>&1; then fail "regions.py accepted a foreign region in the window"; fi
+	# an independent second build of the dylib: comparing against the harness's own --libsystem file alone would be circular
+	as -o "$L/libsystem2.o" "$SRC/libsystem_ppc.s"
+	ld -dylib -install_name /usr/lib/libSystem.B.dylib -o "$L/libSystem2.dylib" "$L/libsystem2.o" "$L/libsystem_exit.o"
+	cmp -s -n 4096 "$OUT/guest_lib.bin" "$L/libSystem2.dylib" || fail "the guest's libSystem page differs from an independent build of our dylib"
+	echo "  ok: the first page of the guest's libSystem equals a second build of our dylib; a planted foreign region is rejected"
+	echo "  the differential run against the host libSystem is not possible: there is no ppc host here"
+fi
+region_end ppcguest
 echo "mutation probes (slow, run separately): PPC_OUT=$PPC_OUT PPC_PREFIX=$PPC_PREFIX python3 -I tests/mldr/macos/ppcguest/probes.py"
