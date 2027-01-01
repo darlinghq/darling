@@ -59,5 +59,7 @@ mut chan-bell-free-keeps-rx client/dh_client_chan.c 's/if (\*rx != MACH_PORT_NUL
 mut chan-disconnect-keeps client/dh_client.c 's/^\tdh_cchan_drop_conn(conn);//' kill 'disconnect'
 mut chan-destroy-keeps-bell client/dh_client_chan.c 's/mach_port_mod_refs(self(), c->rx\[i\], MACH_PORT_RIGHT_RECEIVE, -1); } \/\/ our own/} \/\/ our own/' cross 'references|40 rounds'
 mut kind-echo-no-ring tests/region_kind.c 's/if (put) { moved = 1; dh_bell_ring(s->cb\[0\]); }/if (put) moved = 1;/' cross 'rings:'
+mut chan-add-big-takes-over client/dh_client_chan.c '/^int32_t dh_cchan_add/,/^}/s/^\tif (n > DH_CCHAN_MAX_REGIONS || (n \&\& !reg)) return DH_E_INVAL;.*$//' table 'add: (33 regions|reg NULL)'
+mut chan-destroy-leaks-one-send client/dh_client_chan.c '/^static void destroy/,/^}/s/drop_send(c->tx\[i\]);/drop_send(i ? c->tx[i] : MACH_PORT_NULL);/' cross 'references|40 rounds'
 echo "== $bad not red"
 [ "$bad" -eq 0 ]

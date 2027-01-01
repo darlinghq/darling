@@ -53,28 +53,27 @@ static int entries(void)
 	return n;
 }
 #ifdef __x86_64__
-#define SLACK 5 // Rosetta: ports of dead threads are freed late, in the provider and in this process; arm64 compares exactly
 #define DISPATCH_WOBBLE 4 // Rosetta: libdispatch's own ports for the source's queue thread
-#define LAST_RIGHT MACH_PORT_RIGHT_SEND_ONCE // Rosetta frees the ports of dead threads late: their dead names would come and go (known-issues.md)
+#define LAST_RIGHT MACH_PORT_RIGHT_SEND_ONCE // Rosetta frees the ports of dead threads late: their dead names would come and go (known-issues.md); the growth over rounds counts them (refs_n(1))
 #else
-#define SLACK 0
 #define DISPATCH_WOBBLE 0
 #define LAST_RIGHT MACH_PORT_RIGHT_DEAD_NAME
 #endif
-// d, a difference of reference counts, or 0 if it is within what this host's kernel is allowed to lag by
-static __attribute__((unused)) int lag(int d) { return d > SLACK || d < -SLACK ? d : 0; }
-static int refs(void)
+static int refs_n(int dead)
 {
 	mach_port_name_array_t nm; mach_port_type_array_t ty; mach_msg_type_number_t nn = 0, nt = 0; int n = 0;
 	if (mach_port_names(T, &nm, &nn, &ty, &nt)) return -1;
 	for (unsigned i = 0; i < nn; i++) {
 		natural_t k = 0; mach_vm_address_t a; mach_port_urefs_t u = 0;
 		if (!(ty[i] & MACH_PORT_TYPE_DEAD_NAME) && !mach_port_kobject(T, nm[i], &k, &a) && k && k != IPC_OTYPE_UNKNOWN) continue; // threads and the like
-		for (mach_port_right_t r = MACH_PORT_RIGHT_SEND; r <= LAST_RIGHT; r++) if (!mach_port_get_refs(T, nm[i], r, &u)) n += (int)u;
+		for (mach_port_right_t r = MACH_PORT_RIGHT_SEND; r <= (dead ? MACH_PORT_RIGHT_DEAD_NAME : LAST_RIGHT); r++) if (!mach_port_get_refs(T, nm[i], r, &u)) n += (int)u;
 	}
 	vm_deallocate(T, (vm_address_t)nm, nn * sizeof *nm); vm_deallocate(T, (vm_address_t)ty, nt * sizeof *ty);
 	return n;
 }
+// How many references above base are left after up to 3 s: Rosetta frees the ports of dead threads late, so a count that falls back is no leak, one that stays is
+static int refs(void) { return refs_n(0); }
+static int refs_settle(int base, int dead) { int v = refs_n(dead); for (long end = now_ms() + 3000; v > base && now_ms() < end; v = refs_n(dead)) usleep(20000); return v > base ? v - base : 0; }
 // 1 if some byte of [a, a + n) is mapped.
 static int mapped(uint64_t a, uint64_t n)
 {
@@ -169,10 +168,11 @@ static void region_cases(void)
 	for (int i = 0; i < 50 && !bad; i++) {
 		if (dh_region_create(&r, 150 * MiB) || dh_region_sub_readonly(&r, 0, DH_REGION_UNIT, &ro)) { bad = 1; break; }
 		mach_port_deallocate(T, ro); dh_region_destroy(&r);
+		if (i == 4) r0 = refs_n(1); // the growth over the other 45 rounds counts: a leak of one reference a round is 45 (Rosetta keeps a few ports of its own after the first calls)
 	}
 	expect("50 rounds of 150 MiB: every create worked", bad, 0);
 	expect("50 rounds: entries back", entries(), e0);
-	expect("50 rounds: references back", refs(), r0);
+	expect("50 rounds: references back", refs_settle(r0, 1), 0);
 	// One region is one memory object: a guest that changes the cache mode through a WRITABLE entry changes it under a read-only slice too. The
 	// expected results are those of this Mac (macOS 26.1); separate regions are independent.
 	{ dh_region a, b; mach_port_t ro = 0, rb = 0; char *ma = 0, *mb = 0;
@@ -249,10 +249,11 @@ static void cregion_cases(void)
 		bad += dh_cregion_map(ro, DH_REGION_UNIT, DH_MAP_READ | DH_MAP_WRITE, &b) != DH_E_PROVIDER;
 		dh_cregion_unmap(a, r.size); dh_cregion_unmap(b, DH_REGION_UNIT); dh_cregion_release(ro); dh_region_destroy(&r);
 		bad += mapped(a, 1);
+		if (i == 4) r0 = refs_n(1); // growth over the other 45 rounds
 	}
 	expect("50 rounds: every result as expected", bad, 0);
 	expect("50 rounds: entries back", entries(), e0);
-	expect("50 rounds: references back", refs(), r0);
+	expect("50 rounds: references back", refs_settle(r0, 1), 0);
 }
 
 // A message that is not a doorbell: with a right in it (a send right to `extra`, copied), or 1 KiB long. Like a guest that holds the send right.
@@ -342,17 +343,18 @@ static void bell_cases(void)
 	expect("full queue: one wait empties a queue of several", dh_bell_wait(c, 0) + dh_bell_wait(c, 0), DH_OK + DH_E_TIMEOUT);
 	expect("full queue: references back", refs(), rf);
 	// junk: it ends a wait, is destroyed unread, and its rights go with it
-	mach_port_t xs, x; xs = plain_port(&x); rf = refs();
+	mach_port_t xs, x; xs = plain_port(&x); rf = refs_n(1);
 	expect("junk with a right: sent", send_junk(b.tx, 1, xs), 0);
 	expect("junk with a right: ends the wait", dh_bell_wait(b.rx, 0), DH_OK);
-	expect("junk with a right: destroyed with its right", refs(), rf);
+	expect("junk with a right: destroyed with its right", refs_settle(rf, 1), 0);
 	expect("junk 1 KiB: sent", send_junk(b.tx, 0, 0), 0);
 	expect("junk 1 KiB: ends the wait (too large for the buffer)", dh_bell_wait(b.rx, 0), DH_OK);
 	expect("junk 1 KiB: not left in the queue", queued(b.rx), 0);
 	expect("stop wake: after a junk message with a right, the reader ends", stop_with(1, 0), 1);
+	rf = refs_n(1); // after the first one (Rosetta keeps a dead name of the reader's thread): the others count
 	expect("stop wake: after an oversized junk message, the reader ends", stop_with(0, 0), 1);
 	expect("stop wake: while a guest floods the port with rights, the reader ends", stop_with(1, 1), 1);
-	expect("stop wake: references back", refs(), rf);
+	expect("stop wake: references back, dead names included", refs_settle(rf, 1), 0);
 	// a signal does not shorten a wait
 	struct sigaction sa = { .sa_handler = on_usr1 }; sigaction(SIGUSR1, &sa, 0);
 	struct kick k = { pthread_self(), 0 }; pthread_t kt; pthread_create(&kt, 0, kicker, &k);
@@ -511,6 +513,13 @@ static void cross_cases(void)
 	static const uint32_t MiB = 1 << 20;
 	uint32_t ch = 0, len = 0; uint8_t *p = 0, *p2 = 0;
 	expect("the provider is up and the client is connected", conn != 0 && probe != 0, 1);
+	{ // one full cycle first, with a write fault and a second thread: Rosetta makes a few ports of its own at the first fault, and the growth over the rounds is what counts
+		uint32_t wch = 0, wl = 0; uint8_t *wp = 0;
+		dh_test_rk_open(conn, 0, 1 * MiB, 0, 0, &wch); mapped_len(wch, 1, DH_MAP_READ | DH_MAP_WRITE, &wp, &wl); dh_unmap(conn, wch, 1);
+		mapped_len(wch, 2, DH_MAP_READ, &wp, &wl); write_faults(wp); dh_unmap(conn, wch, 2); dh_test_rk_close(conn, wch);
+		struct wt t = WT(0, 0, 1000); pthread_create(&t.th, 0, waiter, &t); pthread_join(t.th, 0);
+		pstat_is(0, 0);
+	}
 	int pe0 = pstat_is(0, 0), pr0 = pstat(1), ce0 = entries(), cr0 = refs();
 	expect("provider baseline: no memory entry", pe0, 0);
 	// a region above 128 MiB, the last byte written by each process and read by the other
@@ -570,7 +579,7 @@ static void cross_cases(void)
 	// an entry shorter than promised
 	expect("a shorter entry than promised: the open is refused", dh_test_rk_open(conn, RK_SHORT, 16 * MiB, 0, 0, &ch), DH_E_PROVIDER);
 	expect("a shorter entry: the provider's channel is closed again", pstat_is(2, 0) + pstat_is(0, 0), 0);
-	expect("a shorter entry: nothing is left in the client", (entries() - ce0) + lag(refs() - cr0), 0);
+	expect("a shorter entry: nothing is left in the client", (entries() - ce0) + refs_settle(cr0, 0), 0);
 	// two doorbells each way; each woken only by its own
 	expect("open 1 MiB with rings", dh_test_rk_open(conn, 0, 1 * MiB, 3 * DH_REGION_UNIT + 68, 8, &ch), DH_OK);
 	dh_cchan *c = dh_cchan_enter(conn, ch);
@@ -656,10 +665,10 @@ static void cross_cases(void)
 	dh_cchan_leave(c);
 	expect("close: the last call out unmapped it", mapped((uint64_t)(uintptr_t)p, 1), 0);
 	expect("close: the provider is back to its baseline entries", pstat_is(0, pe0), pe0);
-	expect("close: references", pstat_le(1, pr0 + 2 + SLACK) <= pr0 + 2 + SLACK, 1);
-	expect("close: client entries and references", (entries() - ce0) + lag(refs() - cr0), 0);
+	expect("close: references", pstat_le(1, pr0 + 2) <= pr0 + 2, 1);
+	expect("close: client entries and references", (entries() - ce0) + refs_settle(cr0, 0), 0);
 	// many rounds: open, map, use, unmap, close
-	uint32_t ch2 = 0; bad = 0; int pv1 = pstat(3);
+	uint32_t ch2 = 0; bad = 0; int pv1 = pstat(3), cg = 0;
 	for (int i = 0; i < 40; i++) {
 		if (dh_test_rk_open(conn, 0, 150 * MiB, 0, 0, &ch2)) { bad++; break; }
 		bad += mapped_len(ch2, 1, DH_MAP_READ | DH_MAP_WRITE, &p, &len) != DH_OK;
@@ -668,14 +677,15 @@ static void cross_cases(void)
 		if (i & 1) dh_unmap(conn, ch2, 1);
 		bad += dh_test_rk_close(conn, ch2) != DH_OK;
 		bad += mapped((uint64_t)(uintptr_t)p, 1);
+		if (i == 4) cg = refs_n(1); // dead names too: the growth over the other 35 rounds
 	}
 	expect("40 rounds of 150 MiB: every step worked", bad, 0);
 	expect("40 rounds: the provider's entries are back", pstat_is(0, pe0), pe0);
 	expect("40 rounds: the provider's live channels are back", pstat_is(2, 0), 0);
 	expect("40 rounds: the provider's mapped memory is back (within 64 MiB)", pstat_le(3, pv1 + 64) <= pv1 + 64, 1);
-	expect("40 rounds: the provider's references are back", pstat_le(1, pr0 + 2 + SLACK) <= pr0 + 2 + SLACK, 1);
+	expect("40 rounds: the provider's references are back", pstat_le(1, pr0 + 2) <= pr0 + 2, 1);
 	expect("40 rounds: the client's entries are back", entries(), ce0);
-	expect("40 rounds: the client's references are back", lag(refs() - cr0), 0);
+	expect("40 rounds: the client's references are back, dead names included", refs_settle(cg, 1), 0);
 	expect("40 rounds: the provider lived", kill(prov, 0), 0);
 }
 
@@ -747,8 +757,19 @@ static void table_cases(void)
 	expect("add: write without read is DH_E_INVAL", dh_cchan_add(conn, 902, pw, 1, none, none, 0, 0), DH_E_INVAL);
 	dh_cregion_desc id0[1] = { { 0, extra_ref(r.entry), r.size, DH_MAP_READ, 0 } };
 	expect("add: id 0 is DH_E_INVAL", dh_cchan_add(conn, 902, id0, 1, none, none, 0, 0), DH_E_INVAL);
-	dh_cregion_desc big[33]; memset(big, 0, sizeof big);
-	expect("add: 33 regions is DH_E_INVAL", dh_cchan_add(conn, 902, big, 33, none, none, 0, 0), DH_E_INVAL);
+	{ // a list that cannot be read: DH_E_INVAL, and nothing is taken over (the caller keeps entries, bells and the kind's state)
+		mach_port_t brx = 0, btx = 0, ba[2], bt[2]; dh_cregion_desc big[33]; int f0 = atomic_load(&freed); mach_port_urefs_t s0 = 0, s1 = 0, v = 0;
+		dh_cchan_bell_new(&brx, &btx); ba[0] = brx; ba[1] = MACH_PORT_NULL; bt[0] = btx; bt[1] = MACH_PORT_NULL;
+		for (uint32_t i = 0; i < 33; i++) big[i] = (dh_cregion_desc){ i + 1, r.entry, r.size, DH_MAP_READ, 0 };
+		mach_port_get_refs(T, r.entry, MACH_PORT_RIGHT_SEND, &s0);
+		expect("add: 33 regions is DH_E_INVAL", dh_cchan_add(conn, 902, big, 33, ba, bt, &marker, count_free), DH_E_INVAL);
+		mach_port_get_refs(T, r.entry, MACH_PORT_RIGHT_SEND, &s1); mach_port_get_refs(T, brx, MACH_PORT_RIGHT_RECEIVE, &v);
+		expect("add: 33 regions: the entry and the bell are still the caller's, free_kind did not run", (s1 != s0) + (v != 1) + (atomic_load(&freed) != f0), 0);
+		expect("add: reg NULL with n = 1 is DH_E_INVAL", dh_cchan_add(conn, 902, 0, 1, ba, bt, &marker, count_free), DH_E_INVAL);
+		mach_port_get_refs(T, brx, MACH_PORT_RIGHT_RECEIVE, &v);
+		expect("add: reg NULL with n = 1: the bell is still the caller's, free_kind did not run", (v != 1) + (atomic_load(&freed) != f0), 0);
+		dh_cchan_bell_free(&brx, &btx);
+	}
 	dh_cregion_desc ok1[1] = { { 1, extra_ref(r.entry), r.size, DH_MAP_READ | DH_MAP_WRITE, 0 } };
 	expect("add: a stale connection is DH_E_HANDLE", dh_cchan_add(conn + 1, 902, ok1, 1, none, none, 0, 0), DH_E_HANDLE);
 	dh_cregion_desc sh[1] = { { 1, extra_ref(s.entry), 2 * DH_REGION_UNIT, DH_MAP_READ, 0 } };
