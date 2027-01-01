@@ -246,6 +246,23 @@ func label(_ text: String) -> NSTextField {
     window.contentView?.addSubview(cell)
     check("cell in a wide window", cell.traitCollection.isSizeClassRegular)
     check("window traits", window.traitCollection.isSizeClassRegular)
+
+    func plainWindow() -> NSWindow {
+        NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 100), styleMask: [.titled, .resizable],
+                 backing: .buffered, defer: true)
+    }
+    let sizedWindow = plainWindow(), otherWindow = plainWindow()
+    let resizing = Watching(nibName: nil, bundle: nil)
+    resizing.view = NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 10))
+    sizedWindow.contentView?.addSubview(resizing.view)
+    resizing.viewDidAppear()
+    check("traits on appearing", resizing.changes == [true])
+    sizedWindow.setContentSize(NSSize(width: 1000, height: 100))
+    check("resize past 600 reports once", resizing.changes == [true, false])
+    sizedWindow.setContentSize(NSSize(width: 900, height: 100))
+    check("resize above 600 is quiet", resizing.changes == [true, false])
+    otherWindow.setContentSize(NSSize(width: 300, height: 100))
+    check("another window is quiet", resizing.changes == [true, false])
 }
 
 MainActor.assumeIsolated { run() }

@@ -7,6 +7,9 @@ import JetUIShims
 // A view controller that tells its subclass when the traits of its view change.
 open class JetTraitsViewController: NSViewController {
     private var lastTraits: JUTraitCollection?
+    private var observesResizes = false
+    // The name AppKit posts, spelled out: Darling and the SDK give the constant different Swift names.
+    private static let windowResized = NSNotification.Name("NSWindowDidResizeNotification")
 
     @objc open var traitCollection: JUTraitCollection {
         if isViewLoaded { return view.traitCollection }
@@ -20,6 +23,30 @@ open class JetTraitsViewController: NSViewController {
 
     open override func viewDidLayout() {
         super.viewDidLayout()
+        compareTraits()
+    }
+
+    // The size class is the window's, which changes without a layout of this view.
+    open override func viewDidAppear() {
+        super.viewDidAppear()
+        compareTraits()
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self, name: Self.windowResized, object: nil)
+    }
+
+    @objc private func windowDidResize(_ notification: NSNotification) {
+        guard isViewLoaded, let window = view.window, (notification.object as? NSWindow) === window else { return }
+        compareTraits()
+    }
+
+    private func compareTraits() {
+        if !observesResizes {
+            observesResizes = true
+            NotificationCenter.default.addObserver(self, selector: #selector(windowDidResize(_:)),
+                                                   name: Self.windowResized, object: nil)
+        }
         let traits = traitCollection
         if let last = lastTraits, last.layoutDirection == traits.layoutDirection,
            last.horizontalSizeClass == traits.horizontalSizeClass,
