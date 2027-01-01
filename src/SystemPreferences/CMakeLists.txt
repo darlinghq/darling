@@ -9,6 +9,15 @@ endif()
 
 add_compile_options(-nostdinc)
 
+set(preferences_remote_sources
+    SPRemoteProtocol.c
+    SPRemoteConnection.m
+    SPRemoteView.m
+    SPRemoteSurface.m
+    SPRemoteMenu.m
+)
+set(preferences_appkit_private "${CMAKE_SOURCE_DIR}/src/external/cocotron/AppKit/private-include")
+
 set(preferences_sources
 	main.m
 	SPAppDelegate.m
@@ -18,6 +27,8 @@ set(preferences_sources
 	SPPaneCatalog.m
 	SPRelaunch.m
 	SPWindowController.m
+	SPRemotePane.m
+	${preferences_remote_sources}
 )
 if ("i386" IN_LIST DARLING_ARCHS)
 	# ARCHS also records the 32-bit executable in fat-executables.txt for CI staging.
@@ -27,8 +38,9 @@ if ("i386" IN_LIST DARLING_ARCHS)
 else ()
 	add_darling_executable(SystemPreferences ${preferences_sources})
 endif ()
-target_include_directories(SystemPreferences PRIVATE "${CMAKE_SOURCE_DIR}/src/external/xnu/darling/include")
-target_link_libraries(SystemPreferences AppKit Foundation PreferencePanes objc)
+target_include_directories(SystemPreferences PRIVATE
+    "${CMAKE_SOURCE_DIR}/src/external/xnu/darling/include" "${preferences_appkit_private}")
+target_link_libraries(SystemPreferences AppKit Foundation CoreFoundation CoreGraphics PreferencePanes objc)
 set_target_properties(SystemPreferences PROPERTIES OUTPUT_NAME "System Preferences")
 
 if (DARLING_PPC)
@@ -37,7 +49,7 @@ if (DARLING_PPC)
 	set(sp_ppc_sources ${preferences_sources})
 	list(TRANSFORM sp_ppc_sources PREPEND "${sp_ppc_mirror}/")
 	darling_ppc_mirror(system_preferences_ppc_mirror "${CMAKE_CURRENT_SOURCE_DIR}" "${sp_ppc_mirror}"
-		BYPRODUCTS ${sp_ppc_sources})
+		BYPRODUCTS ${sp_ppc_sources} "${sp_ppc_mirror}/SPPaneHelper.m")
 	target_compile_definitions(SystemPreferences PRIVATE SP_PPC_SLICE=1)
 	# Keep the ppc deployment target and startup object, but record the same
 	# SDK as the other slices so AppKit uses the same appearance and sizing.
@@ -49,6 +61,36 @@ if (DARLING_PPC)
 endif ()
 
 set(SystemPreferences_contents "libexec/darling/Applications/System Preferences.app/Contents")
+set(preferences_helper_sources SPPaneHelper.m ${preferences_remote_sources})
+if ("i386" IN_LIST DARLING_ARCHS)
+    add_darling_executable(PreferencePaneHelper ARCHS i386 SOURCES ${preferences_helper_sources})
+    _darling_fat_header_dependencies(PreferencePaneHelper)
+    target_include_directories(PreferencePaneHelper PRIVATE "${preferences_appkit_private}")
+    target_link_libraries(PreferencePaneHelper AppKit Foundation CoreFoundation CoreGraphics PreferencePanes objc)
+    add_dependencies(SystemPreferences PreferencePaneHelper)
+    install(TARGETS PreferencePaneHelper DESTINATION "${SystemPreferences_contents}/Helpers" COMPONENT gui)
+endif ()
+if (DARLING_PPC)
+    set(sp_helper_ppc_sources ${preferences_helper_sources})
+    list(TRANSFORM sp_helper_ppc_sources PREPEND "${sp_ppc_mirror}/")
+    sp_ppc_image(PreferencePaneHelper SOURCES ${sp_helper_ppc_sources}
+        COMPILE_DEPENDS "${sp_ppc_mirror}.stamp"
+        START_FILE crt1.10.5 LINK_OPTIONS -sdk_version ${CMAKE_OSX_DEPLOYMENT_TARGET})
+    add_dependencies(PreferencePaneHelper_ppc system_preferences_ppc_mirror)
+    if (TARGET PreferencePaneHelper)
+        darling_ppc_merge(PreferencePaneHelper PreferencePaneHelper)
+    else ()
+        # Make the name available to the CI staging list for a ppc-only helper.
+        add_executable(PreferencePaneHelper IMPORTED GLOBAL)
+        set_target_properties(PreferencePaneHelper PROPERTIES IMPORTED_LOCATION
+            "${CMAKE_CURRENT_BINARY_DIR}/ppc/PreferencePaneHelper")
+        add_dependencies(SystemPreferences PreferencePaneHelper_ppc)
+        darling_note_fat_targets(PreferencePaneHelper)
+        install(PROGRAMS "$<TARGET_FILE:PreferencePaneHelper>"
+            DESTINATION "${SystemPreferences_contents}/Helpers" COMPONENT gui)
+    endif ()
+endif ()
+
 file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/PkgInfo "APPL????")
 
 # The icon: the .iconset becomes an .icns, as iconutil does in Xcode builds

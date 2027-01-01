@@ -5943,17 +5943,89 @@ if (TARGET SystemPreferences AND TARGET PreferencePanes)
 	set_tests_properties(systempreferences_relaunch PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
 endif ()
 
+# Exercise the helper protocol from a real AppKit window. The x86_64 helper
+# is a test executable and is never installed.
+if (TARGET SystemPreferences AND TARGET PreferencePanes)
+	add_darling_executable(systempreferences_remote_protocol ARCHS ${preferences_test_arch}
+		SOURCES systempreferences_remote_protocol.c "${preferences_dir}/SPRemoteProtocol.c")
+	target_include_directories(systempreferences_remote_protocol PRIVATE "${preferences_dir}")
+	add_test(NAME systempreferences_remote_protocol COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:systempreferences_remote_protocol>)
+
+	set(pane_test "${CMAKE_SOURCE_DIR}/tests/systempreferences/RemotePane.m")
+	set(remote_private "${CMAKE_SOURCE_DIR}/src/external/cocotron/AppKit/private-include")
+	set(remote_sources)
+	foreach (file IN ITEMS SPRemoteProtocol.c SPRemoteConnection.m SPRemoteView.m SPRemoteSurface.m SPRemoteMenu.m)
+		list(APPEND remote_sources "${preferences_dir}/${file}")
+	endforeach ()
+	function(preferences_remote_test_bundle architecture source)
+		set(DARLING_LIB_ARCHS ${architecture})
+		add_darling_bundle(preferences_remote_pane_${architecture} "" "${source}")
+		target_link_libraries(preferences_remote_pane_${architecture} system objc AppKit Foundation PreferencePanes)
+	endfunction()
+	foreach (arch IN ITEMS x86_64 i386)
+		if (arch IN_LIST DARLING_ARCHS)
+			preferences_remote_test_bundle(${arch} "${pane_test}")
+		endif ()
+	endforeach ()
+	if (DARLING_PPC)
+		sp_ppc_image(preferences_remote_pane BUNDLE SOURCES "${pane_test}")
+	endif ()
+	if ("x86_64" IN_LIST DARLING_ARCHS)
+		add_darling_executable(preferences_remote_helper_test ARCHS x86_64 SOURCES
+			"${preferences_dir}/SPPaneHelper.m" ${remote_sources})
+		target_include_directories(preferences_remote_helper_test PRIVATE "${remote_private}")
+		target_link_libraries(preferences_remote_helper_test AppKit Foundation CoreFoundation CoreGraphics PreferencePanes objc)
+	endif ()
+
+	add_darling_executable(systempreferences_remote ARCHS ${preferences_test_arch} SOURCES
+		systempreferences_remote.m "${preferences_dir}/SPRemotePane.m"
+		"${preferences_dir}/SPRelaunch.m" "${preferences_dir}/SPArchitecture.c"
+		"${preferences_dir}/SPWindowController.m" "${preferences_dir}/SPGridView.m"
+		"${preferences_dir}/SPPane.m" "${preferences_dir}/SPPaneCatalog.m" ${remote_sources})
+	target_include_directories(systempreferences_remote PRIVATE "${preferences_dir}" "${remote_private}"
+		"${CMAKE_SOURCE_DIR}/src/external/xnu/darling/include")
+	target_link_libraries(systempreferences_remote AppKit Foundation CoreFoundation CoreGraphics PreferencePanes objc)
+
+	foreach (arch IN ITEMS x86_64 i386 ppc)
+		set(helper -)
+		set(fixture -)
+		if (arch STREQUAL "x86_64" AND TARGET preferences_remote_helper_test)
+			add_dependencies(systempreferences_remote preferences_remote_helper_test)
+			set(helper "/Volumes/SystemRoot$<TARGET_FILE:preferences_remote_helper_test>")
+		elseif (TARGET PreferencePaneHelper)
+			if ((arch STREQUAL "i386" AND "i386" IN_LIST DARLING_ARCHS) OR (arch STREQUAL "ppc" AND DARLING_PPC))
+				add_dependencies(systempreferences_remote SystemPreferences)
+				set(helper "/Volumes/SystemRoot$<TARGET_FILE:PreferencePaneHelper>")
+			endif ()
+		endif ()
+		if (TARGET preferences_remote_pane_${arch})
+			add_dependencies(systempreferences_remote preferences_remote_pane_${arch})
+			if (arch STREQUAL "ppc")
+				set(fixture "/Volumes/SystemRoot$<TARGET_PROPERTY:preferences_remote_pane_ppc,PPC_FILE>")
+			else ()
+				set(fixture "/Volumes/SystemRoot$<TARGET_FILE:preferences_remote_pane_${arch}>")
+			endif ()
+		endif ()
+		add_test(NAME systempreferences_remote_${arch} COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh"
+			${DARLING_TEST_RUNNER} $<TARGET_FILE:systempreferences_remote> "${helper}" "${fixture}" "${arch}")
+		set_tests_properties(systempreferences_remote_${arch} PROPERTIES TIMEOUT 150 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+	endforeach ()
+endif ()
+
 # System Preferences: panes taller than the screen. Build the host sources with manual ownership
 # and keep ARC for the test itself.
 if (TARGET PreferencePanes AND TARGET DarlingPane AND "x86_64" IN_LIST DARLING_ARCHS)
 	set(preferences_dir ${CMAKE_SOURCE_DIR}/src/SystemPreferences)
 	add_darling_executable(darling_prefpane_scroll_x86_64 ARCHS x86_64 SOURCES darling_prefpane_scroll.m
 		${preferences_dir}/SPWindowController.m ${preferences_dir}/SPGridView.m ${preferences_dir}/SPPane.m
-		${preferences_dir}/SPPaneCatalog.m ${preferences_dir}/SPArchitecture.c ${preferences_dir}/SPRelaunch.m)
+		${preferences_dir}/SPPaneCatalog.m ${preferences_dir}/SPArchitecture.c ${preferences_dir}/SPRelaunch.m
+		${preferences_dir}/SPRemotePane.m ${preferences_dir}/SPRemoteProtocol.c ${preferences_dir}/SPRemoteConnection.m
+		${preferences_dir}/SPRemoteView.m ${preferences_dir}/SPRemoteSurface.m ${preferences_dir}/SPRemoteMenu.m)
 	set_property(SOURCE darling_prefpane_scroll.m APPEND PROPERTY COMPILE_OPTIONS -fobjc-arc)
 	target_include_directories(darling_prefpane_scroll_x86_64 PRIVATE ${preferences_dir}
-		"${CMAKE_SOURCE_DIR}/src/external/xnu/darling/include")
-	target_link_libraries(darling_prefpane_scroll_x86_64 system objc Foundation Cocoa PreferencePanes)
+		"${CMAKE_SOURCE_DIR}/src/external/xnu/darling/include"
+		"${CMAKE_SOURCE_DIR}/src/external/cocotron/AppKit/private-include")
+	target_link_libraries(darling_prefpane_scroll_x86_64 system objc CoreFoundation CoreGraphics Foundation Cocoa PreferencePanes)
 	add_dependencies(darling_prefpane_scroll_x86_64 DarlingPane)
 	add_test(NAME darling_prefpane_scroll_x86_64 COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh ${DARLING_TEST_RUNNER}
 		$<TARGET_FILE:darling_prefpane_scroll_x86_64>)

@@ -17,6 +17,7 @@ function(sp_ppc_image target)
 		INCLUDE_DIRECTORIES
 			"${prefpanes}/include"
 			"${appkit}/cocotron/Cocoa/include" "${appkit}/cocotron/AppKit/include"
+			"${appkit}/cocotron/AppKit/private-include"
 			"${CMAKE_BINARY_DIR}/src/private-frameworks/UIFoundation/ppc-mirror/uifoundation/include"
 			"${cocotron}/QuartzCore/ppc-mirror/quartzcore/include"
 			"${appkit}/coreimage-include" "${appkit}/corevideo-include"
@@ -26,7 +27,7 @@ function(sp_ppc_image target)
 			"${cf}/corefoundation" "${cf}/corefoundation/include"
 			"${foundation}/include" "${foundation}/include/Foundation"
 		COMPILE_OPTIONS -fconstant-cfstrings
-		LIBRARIES system objc Foundation CoreFoundation AppKit PreferencePanes)
+		LIBRARIES system objc Foundation CoreFoundation CoreGraphics AppKit PreferencePanes)
 	if (SP_BUNDLE)
 		darling_ppc_library(${target} BUNDLE STATIC_LIBGCC ${options})
 	else ()
