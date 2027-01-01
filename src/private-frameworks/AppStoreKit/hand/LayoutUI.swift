@@ -281,3 +281,384 @@ return _fontUseCase
 // set: _$s11AppStoreKit20DynamicTypeTextFieldC11fontUseCase5JetUI04FontiJ0OSgvs
 _fontUseCase = newValue
 // end
+
+// get: _$s11AppStoreKit20DynamicTypeTextFieldC14allowsVibrancySbvs
+return _allowsVibrancy
+// end
+
+// set: _$s11AppStoreKit20DynamicTypeTextFieldC14allowsVibrancySbvs
+_allowsVibrancy = newValue
+// end
+
+// get: _$s11AppStoreKit20DynamicTypeTextFieldC26contentSizeCategoryMappingSo09JUContentiJ0aAFcSgvs
+return _contentSizeCategoryMapping
+// end
+
+// set: _$s11AppStoreKit20DynamicTypeTextFieldC26contentSizeCategoryMappingSo09JUContentiJ0aAFcSgvs
+_contentSizeCategoryMapping = newValue
+// end
+
+// body: _$s11AppStoreKit20DynamicTypeTextFieldC29setAutoDirectionalStringValueyySSF
+self.stringValue = p0
+// end
+
+// get: _$s11AppStoreKit20DynamicTypeTextFieldC4fontSo6NSFontCSgvg
+return super.font
+// end
+
+// set: _$s11AppStoreKit20DynamicTypeTextFieldC4fontSo6NSFontCSgvs
+super.font = newValue
+// end
+
+// get: _$s11AppStoreKit20DynamicTypeTextFieldC9alignmentSo15NSTextAlignmentVvg
+return super.alignment
+// end
+
+// set: _$s11AppStoreKit20DynamicTypeTextFieldC9alignmentSo15NSTextAlignmentVvs
+super.alignment = newValue
+// end
+
+// --- ArtworkView ---
+
+// members: ArtworkView
+private var _contentMode: AppStoreKit.Artwork.ContentMode = .scaleAspectFit
+private var _isHighlighted: Swift.Bool = false
+private var _artworkTintColor: NSColor? = nil
+private var _minificationFilter: CALayerContentsFilter = .linear
+private var _frameUpdatesImageSize: Swift.Bool = false
+private var _accessibilityDescription: Swift.String? = nil
+private var _preferredSymbolConfiguration: NSImageSymbolConfiguration? = nil
+private var _image: NSImage? = nil
+private var _style: AppStoreKit.Artwork.Style = .unspecified
+private var _imageSize: CGSize = .zero
+// end
+
+// body: _$s11AppStoreKit11ArtworkViewC04carddE0ACvgZ
+return ArtworkView(frame: .zero)
+// end
+
+// body: _$s11AppStoreKit11ArtworkViewC04icondE0ACvgZ
+return ArtworkView(frame: .zero)
+// end
+
+// body: _$s11AppStoreKit11ArtworkViewC07iapIcondE0ACvgZ
+return ArtworkView(frame: .zero)
+// end
+
+// get: _$s11AppStoreKit11ArtworkViewC11contentModeAA0D0C07ContentG0Ovg
+return _contentMode
+// end
+
+// set: _$s11AppStoreKit11ArtworkViewC11contentModeAA0D0C07ContentG0Ovs
+_contentMode = newValue
+// end
+
+// get: _$s11AppStoreKit11ArtworkViewC13isHighlightedSbvs
+return _isHighlighted
+// end
+
+// set: _$s11AppStoreKit11ArtworkViewC13isHighlightedSbvs
+_isHighlighted = newValue
+// end
+
+// get: _$s11AppStoreKit11ArtworkViewC16artworkTintColorSo7NSColorCSgvg
+return _artworkTintColor
+// end
+
+// set: _$s11AppStoreKit11ArtworkViewC16artworkTintColorSo7NSColorCSgvs
+_artworkTintColor = newValue
+// end
+
+// get: _$s11AppStoreKit11ArtworkViewC18minificationFilterSo015CALayerContentsG0avs
+return _minificationFilter
+// end
+
+// set: _$s11AppStoreKit11ArtworkViewC18minificationFilterSo015CALayerContentsG0avs
+_minificationFilter = newValue
+// end
+
+// get: _$s11AppStoreKit11ArtworkViewC21frameUpdatesImageSizeSbvs
+return _frameUpdatesImageSize
+// end
+
+// set: _$s11AppStoreKit11ArtworkViewC21frameUpdatesImageSizeSbvs
+_frameUpdatesImageSize = newValue
+// end
+
+// get: _$s11AppStoreKit11ArtworkViewC24accessibilityDescriptionSSSgvg
+return _accessibilityDescription
+// end
+
+// set: _$s11AppStoreKit11ArtworkViewC24accessibilityDescriptionSSSgvs
+_accessibilityDescription = newValue
+// end
+
+// get: _$s11AppStoreKit11ArtworkViewC28preferredSymbolConfigurationSo07NSImagegH0CSgvs
+return _preferredSymbolConfiguration
+// end
+
+// set: _$s11AppStoreKit11ArtworkViewC28preferredSymbolConfigurationSo07NSImagegH0CSgvs
+_preferredSymbolConfiguration = newValue
+// end
+
+// body: _$s11AppStoreKit11ArtworkViewC4show5image20isAnimationPermittedySo7NSImageCSg_SbtF
+_image = p0
+// end
+
+// get: _$s11AppStoreKit11ArtworkViewC5frameSo6CGRectVvg
+return super.frame
+// end
+
+// set: _$s11AppStoreKit11ArtworkViewC5frameSo6CGRectVvs
+super.frame = newValue
+// end
+
+// get: _$s11AppStoreKit11ArtworkViewC5imageSo7NSImageCSgvg
+return _image
+// end
+
+// set: _$s11AppStoreKit11ArtworkViewC5imageSo7NSImageCSgvs
+_image = newValue
+// end
+
+// get: _$s11AppStoreKit11ArtworkViewC5styleAA0D0C5StyleOvg
+return _style
+// end
+
+// set: _$s11AppStoreKit11ArtworkViewC5styleAA0D0C5StyleOvs
+_style = newValue
+// end
+
+// get: _$s11AppStoreKit11ArtworkViewC9imageSizeSo6CGSizeVvg
+return _imageSize
+// end
+
+// set: _$s11AppStoreKit11ArtworkViewC9imageSizeSo6CGSizeVvs
+_imageSize = newValue
+// end
+
+// --- ButtonView ---
+
+// members: ButtonView.Stateful
+private let _normal: T0_0
+private let _highlighted: T0_0?
+private let _disabled: T0_0?
+// end
+
+// body: _$s11AppStoreKit10ButtonViewC8StatefulV6normal11highlighted8disabledAEy_xGx_xSgAJtcfC
+self._normal = p0
+self._highlighted = p1
+self._disabled = p2
+// end
+
+// body: _$s11AppStoreKit10ButtonViewC8StatefulV6normalxvg
+return _normal
+// end
+
+// body: _$s11AppStoreKit10ButtonViewC8StatefulV5value3forxAC5StateO_tF
+return _normal
+// end
+
+// body: _$s11AppStoreKit10ButtonViewC8StatefulV12primaryTitleAEy_So7NSColorCGvgZ
+return Stateful<NSColor>(normal: NSColor.white, highlighted: nil, disabled: nil)
+// end
+
+// body: _$s11AppStoreKit10ButtonViewC8StatefulV12roundedTitleAEy_So7NSColorCGvgZ
+return Stateful<NSColor>(normal: NSColor.white, highlighted: nil, disabled: nil)
+// end
+
+// body: _$s11AppStoreKit10ButtonViewC8StatefulV15borderlessTitleAEy_So7NSColorCGvgZ
+return Stateful<NSColor>(normal: NSColor.controlAccentColor, highlighted: nil, disabled: nil)
+// end
+
+// body: _$s11AppStoreKit10ButtonViewC8StatefulV17defaultBackgroundAEy_So7NSColorCGvgZ
+return Stateful<NSColor>(normal: NSColor.controlAccentColor, highlighted: nil, disabled: nil)
+// end
+
+// members: ButtonView
+private let _titleLabelView = AppStoreKit.DynamicTypeTextField()
+private var _background = AppStoreKit.ButtonView.Stateful<NSColor>.defaultBackground
+private var _titleColor = AppStoreKit.ButtonView.Stateful<NSColor>.primaryTitle
+private var _actionBlock: ((AppStoreKit.ButtonView) -> ())? = nil
+private var _minimumSize = CGSize(width: 44, height: 24)
+private var _maximumSize = CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+private var _wantsPillShape: Swift.Bool = false
+private var _attributedTitle = NSAttributedString(string: "")
+private var _titleFontUseCase: JetUI.FontUseCase? = nil
+private var _includeLastBaselineMeasurement: Swift.Bool = false
+private var _title: Swift.String = ""
+// end
+
+// body: _$s11AppStoreKit10ButtonViewC010titleLabelE0AA20DynamicTypeTextFieldCvg
+return _titleLabelView
+// end
+
+// body: _$s11AppStoreKit10ButtonViewC011makeRoundedD0ACXDyFZ
+return (self as NSObject.Type).init() as! Self
+// end
+
+// body: _$s11AppStoreKit10ButtonViewC014makeBorderlessD0ACXDyFZ
+return (self as NSObject.Type).init() as! Self
+// end
+
+// body: _$s11AppStoreKit10ButtonViewC016updateTitleLabelE10AppearanceyyFTq
+// No-op.
+// end
+
+// get: _$s11AppStoreKit10ButtonViewC10backgroundAC8StatefulVy_So7NSColorCGvsTj
+return _background
+// end
+
+// set: _$s11AppStoreKit10ButtonViewC10backgroundAC8StatefulVy_So7NSColorCGvsTj
+_background = newValue
+// end
+
+// get: _$s11AppStoreKit10ButtonViewC10titleColorAC8StatefulVy_So7NSColorCGvgTj
+return _titleColor
+// end
+
+// set: _$s11AppStoreKit10ButtonViewC10titleColorAC8StatefulVy_So7NSColorCGvgTj
+_titleColor = newValue
+// end
+
+// get: _$s11AppStoreKit10ButtonViewC11actionBlockyACcSgvgTj
+return _actionBlock
+// end
+
+// set: _$s11AppStoreKit10ButtonViewC11actionBlockyACcSgvgTj
+_actionBlock = newValue
+// end
+
+// body: _$s11AppStoreKit10ButtonViewC11defaultFontSo6NSFontCvgZ
+return NSFont.systemFont(ofSize: 13)
+// end
+
+// body: _$s11AppStoreKit10ButtonViewC11maximumSizeSo6CGSizeVvgTj
+return _maximumSize
+// end
+
+// get: _$s11AppStoreKit10ButtonViewC11minimumSizeSo6CGSizeVvgTj
+return _minimumSize
+// end
+
+// set: _$s11AppStoreKit10ButtonViewC11minimumSizeSo6CGSizeVvgTj
+_minimumSize = newValue
+// end
+
+// body: _$s11AppStoreKit10ButtonViewC12sizeThatFitsySo6CGSizeVAFFTq
+return CGSize(width: max(_minimumSize.width, min(_maximumSize.width, p0.width)), height: max(_minimumSize.height, 28))
+// end
+
+// body: _$s11AppStoreKit10ButtonViewC13estimatedSize7fitting5title4font13layoutMargins07minimumG007maximumG02inSo6CGSizeVAM_SSSo6NSFontCSo12NSEdgeInsetsVA2M5JetUI0T16TraitEnvironment_ptFZTj
+let w = max(p4.width, min(p5.width, CGFloat(p1.count) * 8 + p3.left + p3.right))
+let h = max(p4.height, min(p5.height, 24 + p3.top + p3.bottom))
+return CGSize(width: w, height: h)
+// end
+
+// body: _$s11AppStoreKit10ButtonViewC14titleLabelSize7fittingSo6CGSizeVAG_tFTj
+return CGSize(width: min(p0.width, max(44, CGFloat(_title.count) * 8)), height: min(p0.height, 20))
+// end
+
+// get: _$s11AppStoreKit10ButtonViewC14wantsPillShapeSbvsTj
+return _wantsPillShape
+// end
+
+// set: _$s11AppStoreKit10ButtonViewC14wantsPillShapeSbvsTj
+_wantsPillShape = newValue
+// end
+
+// get: _$s11AppStoreKit10ButtonViewC15attributedTitleSo18NSAttributedStringCvsTj
+return _attributedTitle
+// end
+
+// set: _$s11AppStoreKit10ButtonViewC15attributedTitleSo18NSAttributedStringCvsTj
+_attributedTitle = newValue
+_title = newValue.string
+// end
+
+// get: _$s11AppStoreKit10ButtonViewC16titleFontUseCase5JetUI0ghI0OSgvsTj
+return _titleFontUseCase
+// end
+
+// set: _$s11AppStoreKit10ButtonViewC16titleFontUseCase5JetUI0ghI0OSgvsTj
+_titleFontUseCase = newValue
+// end
+
+// body: _$s11AppStoreKit10ButtonViewC18defaultMaximumSizeSo6CGSizeVvgZ
+return CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+// end
+
+// body: _$s11AppStoreKit10ButtonViewC18defaultMinimumSizeSo6CGSizeVvgZ
+return CGSize(width: 44, height: 24)
+// end
+
+// body: _$s11AppStoreKit10ButtonViewC20defaultLayoutMarginsSo12NSEdgeInsetsVvgZ
+return NSEdgeInsets(top: 4, left: 12, bottom: 4, right: 12)
+// end
+
+// get: _$s11AppStoreKit10ButtonViewC30includeLastBaselineMeasurementSbvsTj
+return _includeLastBaselineMeasurement
+// end
+
+// set: _$s11AppStoreKit10ButtonViewC30includeLastBaselineMeasurementSbvsTj
+_includeLastBaselineMeasurement = newValue
+// end
+
+// get: _$s11AppStoreKit10ButtonViewC5titleSSvgTj
+return _title
+// end
+
+// set: _$s11AppStoreKit10ButtonViewC5titleSSvgTj
+_title = newValue
+_attributedTitle = NSAttributedString(string: newValue)
+// end
+
+// body: _$s11AppStoreKit10ButtonViewC7useCaseAC5JetUI07FontUseG0O_tcfC
+self._titleFontUseCase = p0
+super.init(frame: .zero)
+// end
+
+// body: _$s11AppStoreKit10ButtonViewC9sizeToFityyFTj
+let s = sizeThatFits(_maximumSize)
+self.frame = CGRect(origin: self.frame.origin, size: s)
+// end
+
+// --- Artwork.Style & URLTemplate ---
+
+// body: _$s11AppStoreKit7ArtworkC5StyleO10iconHeight9fromWidth12CoreGraphics7CGFloatVAJ_tF
+return p0
+// end
+
+// body: _$s11AppStoreKit7ArtworkC5StyleO9iconWidth10fromHeight12CoreGraphics7CGFloatVAJ_tF
+return p0
+// end
+
+// body: _$s11AppStoreKit7ArtworkC5StyleO13isPrerenderedSbvg
+return false
+// end
+
+// body: _$s11AppStoreKit7ArtworkC5StyleO15orIfUnspecifiedyA2EF
+if case .unspecified = self { return p0 }
+return self
+// end
+
+// body: _$s11AppStoreKit7ArtworkC5StyleO16iconCornerRadius3for13isPlaceholder12CoreGraphics7CGFloatVSo6CGSizeV_SbtF
+switch self {
+case .roundedRect: return min(p0.width, p0.height) * 0.225
+case .unspecified, .unadorned: return 0
+}
+// end
+
+// body: _$s11AppStoreKit7ArtworkC11URLTemplateV14resourceSchemeSSvgZ
+// Our own name; the scheme that macOS uses is not known.
+return "darling-resource"
+// end
+
+// body: _$s11AppStoreKit7ArtworkC11URLTemplateV17systemImageSchemeSSvgZ
+// Our own name; the scheme that macOS uses is not known.
+return "darling-system-image"
+// end
+
+// body: _$s11AppStoreKit8PageGridV16DirectionalValueVAA12CoreGraphics7CGFloatVRszrlE4zeroAEy_AHGvgZ
+return .init(0)
+// end
