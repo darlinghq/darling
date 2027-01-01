@@ -1,0 +1,4 @@
+module GameCenterUIShims {
+	header "../../include/GameCenterUI/GameCenterUI.h"
+	export *
+}
