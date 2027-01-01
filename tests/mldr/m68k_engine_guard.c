@@ -146,6 +146,47 @@ static void trace_tables_unmapped(void)
 	check(m68k_trace_set_lowmem_map_w(ctx, table, M68K_LOWMEM_SIZE / 8) == 0, "a good bitmap: 0");
 }
 
+// A guest fault leaves the handler by a jump: that must not leave the thread "on its alternate signal stack" (sigsetjmp with a saved mask
+// restores it). With the flag stuck, every later handler of the thread with SA_ONSTACK runs on the normal stack, and the host can no
+// longer handle a stack overflow.
+static char alt_memory[64 * 1024];
+static volatile int handler_on_alt;
+static void alt_handler(int sig)
+{
+	(void) sig;
+	char here;
+	handler_on_alt = &here >= alt_memory && &here < alt_memory + sizeof(alt_memory);
+}
+// fills the stack below the caller with ones, where the engine's frames of the next call will be: the guard's jump buffer is then not
+// zero by chance (on Darwin siglongjmp reads a word of it that sigsetjmp never writes)
+__attribute__((noinline)) static void dirty_stack(void)
+{
+	volatile char junk[32 * 1024];
+	memset((void*) junk, 0xFF, sizeof(junk));
+}
+static void alt_stack_kept(void)
+{
+	stack_t ss = { .ss_sp = alt_memory, .ss_size = sizeof(alt_memory), .ss_flags = 0 };
+	check(sigaltstack(&ss, NULL) == 0, "an alternate stack for the thread");
+	m68k_ctx* ctx = make(LOWMEM);
+	prepare(0);
+	wr16(CODE, 0x2039); wr32(CODE + 2, UNMAPPED); wr16(CODE + 6, 0x4EF9); wr32(CODE + 8, STUBS); // MOVE.L (UNMAPPED).L,D0; JMP stub
+	dirty_stack();
+	check(M68K_EVENT_KIND(m68k_run(ctx, REGS, 100)) == M68K_EVENT_FAULT, "the guest read of unmapped memory is a FAULT");
+	stack_t now;
+	sigaltstack(NULL, &now);
+	check(!(now.ss_flags & SS_ONSTACK), "outside a handler the thread is not on its alternate stack after a guest fault");
+	struct sigaction sa;
+	memset(&sa, 0, sizeof(sa));
+	sa.sa_handler = alt_handler;
+	sa.sa_flags = SA_ONSTACK;
+	sigemptyset(&sa.sa_mask);
+	sigaction(SIGUSR1, &sa, NULL);
+	raise(SIGUSR1);
+	check(handler_on_alt, "a handler with SA_ONSTACK runs on the alternate stack after a guest fault");
+	check(sigaltstack(&(stack_t){ .ss_sp = alt_memory, .ss_size = sizeof(alt_memory), .ss_flags = SS_DISABLE }, NULL) == 0, "the alternate stack can be taken away again");
+}
+
 typedef void (*case_fn)(void);
 static int run_case(const char* name, case_fn fn)
 {
@@ -188,6 +229,7 @@ int main(void)
 	bad += run_case("create with low memory read-only", create_lowmem_read_only);
 	bad += run_case("clock_sync and set_time_zone with low memory unmapped", clock_sync_unmapped);
 	bad += run_case("trace tables and names unmapped", trace_tables_unmapped);
+	bad += run_case("the alternate signal stack after a guest fault", alt_stack_kept);
 	printf(bad ? "%d case(s) failed\n" : "PASS m68k_engine_guard\n", bad);
 	return bad ? 1 : 0;
 }

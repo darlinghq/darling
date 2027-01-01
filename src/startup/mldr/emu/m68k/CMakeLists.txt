@@ -61,6 +61,10 @@ if (APPLE)
 	file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/emu_m68k.exports "${M68K_EXPORTS}\n")
 	target_link_options(darling-m68k-elf PRIVATE -Wl,-exported_symbols_list,${CMAKE_CURRENT_BINARY_DIR}/emu_m68k.exports)
 	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/emu_m68k.map)
+	# Only this host test build (libdarling-m68k.dylib, which the guard tests load) fills the fault guard's buffer with 0xFF before the engine zeroes it: a
+	# zeroing that is missing is then seen by every run, and not by the chance of what the stack held. Not the bridged object, not the Linux library.
+	# install(TARGETS darling-m68k-elf) is unconditional, so a macOS install would carry this define too; that is harmless, the engine zeroes the buffer right after the fill.
+	target_compile_definitions(darling-m68k-elf PRIVATE M68K_TEST_FILL_GUARD)
 else()
 	target_link_options(darling-m68k-elf PRIVATE -Wl,--no-undefined -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/emu_m68k.map)
 endif()

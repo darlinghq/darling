@@ -118,6 +118,11 @@ bool Touches(uint32_t a, size_t n, uint32_t at)
 }
 
 // The fault guard of a run: where the signal handler goes back to, and what it saw. One per m68k_run, on its stack.
+//
+// On Darwin (arm64) sigsetjmp does not record whether the thread is on its alternate signal stack: siglongjmp reads that flag from the
+// word after the mask in the buffer, which sigsetjmp never writes, and calls sigaltstack's reset or set by its low bit. A buffer
+// that is not zeroed first therefore leaves the thread "on" its alternate stack after a guest fault, or not, by what the stack held
+// (found by a test that passed or failed with an unrelated fprintf before it). So: zero the buffer, and save the mask (1).
 struct Guard
 {
 	sigjmp_buf jump;
@@ -328,11 +333,18 @@ struct m68k_ctx final : moira::Moira
 			return true;
 		}
 		Guard guard;
+#ifdef M68K_TEST_FILL_GUARD
+		// the host test build on macOS only (CMakeLists.txt): a buffer of junk that is certain to be non-zero, so that a zeroing below that is missing is always seen
+		std::memset(&guard.jump, 0xFF, sizeof(guard.jump));
+#endif
 		guard.outer = CurrentGuard();
 		guard.base = m_base;
 		guard.address = 0;
 		guard.signal = 0;
-		if (sigsetjmp(guard.jump, 0) == 0)
+		std::memset(&guard.jump, 0, sizeof(guard.jump));
+		// 1: the signal mask AND the alternate-stack state are saved and restored, so that a guest fault does not leave the thread "on" its
+		// alternate stack (with 0 macOS keeps SS_ONSTACK set after the handler's jump out, and later handlers run on the normal stack)
+		if (sigsetjmp(guard.jump, 1) == 0)
 		{
 			SetCurrentGuard(&guard);
 			f();
@@ -895,6 +907,10 @@ uint32_t m68k_ctx::Run(uint32_t regs_addr, uint32_t budget)
 	uint32_t pc;
 	bool chained;
 	Guard guard;
+#ifdef M68K_TEST_FILL_GUARD
+	// the host test build on macOS only (CMakeLists.txt): a buffer of junk that is certain to be non-zero, so that a zeroing below that is missing is always seen
+	std::memset(&guard.jump, 0xFF, sizeof(guard.jump));
+#endif
 	guard.outer = CurrentGuard();
 	guard.base = m_base;
 	// Moira throws moira::BusError (a failed MMU translation of the 68030 or 68040) and moira::AddressError, and catches them in
@@ -912,7 +928,8 @@ uint32_t m68k_ctx::Run(uint32_t regs_addr, uint32_t budget)
 	};
 	try
 	{
-		if (sigsetjmp(guard.jump, 0) == 0)
+		std::memset(&guard.jump, 0, sizeof(guard.jump));
+		if (sigsetjmp(guard.jump, 1) == 0)
 		{
 			SetCurrentGuard(&guard);
 			Load(r);
