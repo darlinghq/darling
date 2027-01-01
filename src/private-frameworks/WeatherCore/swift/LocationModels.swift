@@ -151,7 +151,7 @@ public struct LocationModelData: Codable, Equatable, Hashable, Sendable {
 	}
 }
 
-public enum LocationModel: Codable, Equatable, Hashable, Identifiable, BinaryEncodable, BinaryDecodable, Sendable {
+public enum LocationModel: Codable, Equatable, Hashable, Swift.Identifiable, BinaryEncodable, BinaryDecodable, Sendable {
 	case current(CurrentLocation, LocationModelData)
 	case saved(SavedLocation, LocationModelData)
 
