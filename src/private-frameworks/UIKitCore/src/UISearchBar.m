@@ -358,9 +358,11 @@ __attribute__((visibility("hidden")))
  * On iOS the button has a title.  Test: tests/src/uikit_table_index_headings.m */
 - (BOOL)_hasCancelButton { return _showsCancelButton && (_UIKitHasMacIdiom() || _UIKitIsIOS()); }
 
+/* The height is 44 under Mac Catalyst and 56 on iOS, since iOS 11 (https://stackoverflow.com/a/46353872).  GUESS: not
+ * looked up for iOS 26 and later. */
 - (CGFloat)_height
 {
-	return 44 + ([_prompt isHidden] || _prompt == nil ? 0 : 20) + ([self _hasScopeBar] ? 36 : 0);
+	return (_UIKitIsIOS() ? 56 : 44) + ([_prompt isHidden] || _prompt == nil ? 0 : 20) + ([self _hasScopeBar] ? 36 : 0);
 }
 
 - (CGSize)intrinsicContentSize { return CGSizeMake(UIViewNoIntrinsicMetric, [self _height]); }
@@ -378,6 +380,9 @@ __attribute__((visibility("hidden")))
 		margin = outside = _UIKitHasMacIdiom() ? 12 : 20;
 		top += 10;
 	}
+	/* GUESS: on iOS the field is in the middle of the higher bar. */
+	if (_UIKitIsIOS() && ![[self superview] isKindOfClass:[UINavigationBar class]])
+		top += 10;
 	CGFloat right = size.width - margin;
 	if ([self _hasCancelButton]) {
 		CGFloat width = _UIKitIsIOS() ? 68 : 36, gap = _UIKitIsIOS() ? 4 : 11;
