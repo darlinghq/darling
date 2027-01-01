@@ -22,6 +22,7 @@
 
 #include <CoreServices/CoreServices.h>
 #include <HIToolbox/HIGeometry.h>
+#include <HIToolbox/HIToolbar.h>
 #include <HIToolbox/CarbonEventsCore.h>
 #include "CoreServices/MacTypes.h"
 #include <CoreFoundation/CoreFoundation.h>
@@ -209,7 +210,8 @@ typedef UInt32 WindowDefType;
 enum {
 	kWindowDefProcPtr = 0,
 	kWindowDefObjectClass = 1,
-	kWindowDefProcID = 2
+	kWindowDefProcID = 2,
+	kWindowDefHIView = 3
 };
 typedef struct WindowDefSpec {
 	WindowDefType defType;
@@ -340,6 +342,10 @@ Rect* GetWindowPortBounds(WindowRef window, Rect * bounds);
 OSStatus SetWindowContentColor(WindowRef a, const RGBColor * b);
 OSStatus GetWindowContentColor(WindowRef window, RGBColor* color);
 OSStatus SetWindowGroup(WindowRef a, WindowGroupRef b);
+OSStatus SetWindowGroupParent(WindowGroupRef inGroup, WindowGroupRef inNewGroup);
+WindowGroupRef GetWindowGroupParent(WindowGroupRef inGroup);
+OSStatus DisableScreenUpdates(void);
+OSStatus EnableScreenUpdates(void);
 WindowGroupRef GetWindowGroup(WindowRef window);
 OSStatus SetWindowGroupLevel(WindowGroupRef a, SInt32 b);
 OSStatus GetWindowGroupLevel(WindowGroupRef a, SInt32 * b);
@@ -347,6 +353,227 @@ OSStatus CreateWindowGroup(WindowGroupAttributes a, WindowGroupRef *b);
 WindowGroupRef GetWindowGroupOfClass(WindowClass a);
 OSStatus RetainWindowGroup(WindowGroupRef inGroup);
 OSStatus ReleaseWindowGroup(WindowGroupRef inGroup);
+
+#if !__LP64__
+typedef OSStatus (*WindowPaintProcPtr)(GDHandle device, GrafPtr qdContext, WindowRef window,
+	RgnHandle inClientPaintRgn, RgnHandle outSystemPaintRgn, void* refCon);
+typedef WindowPaintProcPtr WindowPaintUPP;
+
+typedef UInt32 WindowLatentVisibility;
+enum {
+	kWindowLatentVisibleFloater = 1 << 0,
+	kWindowLatentVisibleSuspend = 1 << 1,
+	kWindowLatentVisibleFullScreen = 1 << 2,
+	kWindowLatentVisibleAppHidden = 1 << 3,
+	kWindowLatentVisibleCollapsedOwner = 1 << 4,
+	kWindowLatentVisibleCollapsedGroup = 1 << 5,
+};
+
+enum {
+	kWindowPropertyPersistent = 0x00000001,
+};
+
+typedef SInt16 WindowDefPartCode;
+typedef OptionBits WindowPaintProcOptions;
+typedef OptionBits HIWindowAvailability;
+typedef struct OpaqueDragRef* DragReference;
+
+enum {
+	wNoHit = 0,
+	wInContent = 1,
+	wInDrag = 2,
+	wInGrow = 3,
+	wInGoAway = 4,
+	wInZoomIn = 5,
+	wInZoomOut = 6,
+	wInCollapseBox = 9,
+	wInProxyIcon = 10,
+	wInToolbarButton = 11,
+	wInStructure = 13,
+	kWindowPaintProcOptionsNone = 0,
+	kHIWindowExposeHidden = 1,
+	kWindowGroupLevelActive = 1,
+	kWindowGroupLevelInactive = 2,
+	kWindowGroupLevelPromoted = 3,
+	kWindowGroupAttrSelectAsLayer = 1 << 0,
+	kWindowGroupAttrMoveTogether = 1 << 1,
+	kWindowGroupAttrLayerTogether = 1 << 2,
+	kWindowGroupAttrSharedActivation = 1 << 3,
+	kWindowGroupAttrHideOnCollapse = 1 << 4,
+	kWindowGroupAttrFixedLevel = 1 << 5,
+	kWindowCanGrow = 1 << 0,
+	kWindowCanZoom = 1 << 1,
+	kWindowCanCollapse = 1 << 2,
+	kWindowIsModal = 1 << 3,
+	kWindowCanGetWindowRegion = 1 << 4,
+	kWindowIsAlert = 1 << 5,
+	kWindowHasTitleBar = 1 << 6,
+	kWindowSupportsDragHilite = 1 << 7,
+	kWindowSupportsModifiedBit = 1 << 8,
+	kWindowCanDrawInCurrentPort = 1 << 9,
+	kWindowCanSetupProxyDragImage = 1 << 10,
+	kWindowCanMeasureTitle = 1 << 11,
+	kWindowWantsDisposeAtProcessDeath = 1 << 12,
+	kWindowSupportsGetGrowImageRegion = 1 << 13,
+	kWindowIsOpaque = 1 << 14,
+};
+
+OSStatus CreateWindowFromResource(SInt16 resID, WindowRef* outWindow);
+OSStatus RegisterWindowDefinition(SInt16 inResID, const WindowDefSpec* inDefSpec);
+OSStatus GetWindowWidgetHilite(WindowRef inWindow, WindowDefPartCode* outHilite);
+OSStatus ChangeWindowGroupAttributes(WindowGroupRef inGroup, WindowGroupAttributes setTheseAttributes,
+	WindowGroupAttributes clearTheseAttributes);
+OSStatus SetWindowGroupLevelOfType(WindowGroupRef inGroup, UInt32 inLevelType, CGWindowLevel inLevel);
+OSStatus GetWindowGroupLevelOfType(WindowGroupRef inGroup, UInt32 inLevelType, CGWindowLevel* outLevel);
+OSStatus SendWindowGroupBehind(WindowGroupRef inGroup, WindowGroupRef behindGroup);
+OSStatus GetWindowActivationScope(WindowRef inWindow, WindowActivationScope* outScope);
+OSStatus SetWindowActivationScope(WindowRef inWindow, WindowActivationScope inScope);
+void DebugPrintWindowGroup(WindowGroupRef inGroup);
+void DebugPrintAllWindowGroups(void);
+OSStatus SetThemeTextColorForWindow(WindowRef inWindow, Boolean inActive, SInt16 inDepth, Boolean inColorDev);
+OSStatus GetWindowContentPattern(WindowRef window, PixPatHandle outPixPat);
+OSStatus SetWindowContentPattern(WindowRef window, PixPatHandle pixPat);
+OSStatus InstallWindowContentPaintProc(WindowRef window, WindowPaintUPP paintProc, WindowPaintProcOptions options,
+	void* refCon);
+OSStatus GetWindowFeatures(WindowRef window, UInt32* outFeatures);
+OSStatus HIWindowChangeFeatures(WindowRef inWindow, UInt64 inSetThese, UInt64 inClearThese);
+OSStatus BeginWindowProxyDrag(WindowRef window, DragReference* outNewDrag, RgnHandle outDragOutlineRgn);
+OSStatus EndWindowProxyDrag(WindowRef window, DragReference theDrag);
+OSStatus TrackWindowProxyFromExistingDrag(WindowRef window, Point startPt, DragReference drag, RgnHandle
+	inDragOutlineRgn);
+Boolean IsWindowPathSelectEvent(WindowRef window, EventRef inEvent);
+OSStatus HiliteWindowFrameForDrag(WindowRef window, Boolean hilited);
+OSStatus TransitionWindowAndParent(WindowRef inWindow, WindowRef inParentWindow, WindowTransitionEffect inEffect,
+	WindowTransitionAction inAction, const Rect* inRect);
+OSStatus CreateQDContextForCollapsedWindowDockTile(WindowRef inWindow, CGrafPtr* outContext);
+OSStatus ReleaseQDContextForCollapsedWindowDockTile(WindowRef inWindow, CGrafPtr inContext);
+OSStatus UpdateCollapsedWindowDockTile(WindowRef inWindow);
+OSStatus SetWindowDockTileMenu(WindowRef inWindow, MenuRef inMenu);
+MenuRef GetWindowDockTileMenu(WindowRef inWindow);
+OSStatus SetWindowResizeLimits(WindowRef inWindow, const HISize* inMinLimits, const HISize* inMaxLimits);
+OSStatus GetWindowResizeLimits(WindowRef inWindow, HISize* outMinLimits, HISize* outMaxLimits);
+Boolean ResizeWindow(WindowRef inWindow, Point inStartPoint, const Rect* inSizeConstraints, Rect*
+	outNewContentRect);
+OSStatus HIWindowGetAvailability(HIWindowRef inWindow, HIWindowAvailability* outAvailability);
+OSStatus HIWindowChangeAvailability(HIWindowRef inWindow, HIWindowAvailability inSetAvailability,
+	HIWindowAvailability inClearAvailability);
+OSStatus SetWindowToolbar(WindowRef inWindow, HIToolbarRef inToolbar);
+OSStatus GetWindowToolbar(WindowRef inWindow, HIToolbarRef* outToolbar);
+OSStatus ShowHideWindowToolbar(WindowRef inWindow, Boolean inShow, Boolean inAnimate);
+Boolean IsWindowToolbarVisible(WindowRef inWindow);
+OSStatus HIWindowSetToolbarView(WindowRef inWindow, void* inView);
+OSStatus HIWindowInvalidateShadow(HIWindowRef inWindow);
+CGrafPtr GetWindowStructurePort(WindowRef inWindow);
+
+WindowDefUPP NewWindowDefUPP(WindowDefProcPtr userRoutine);
+WindowPaintUPP NewWindowPaintUPP(WindowPaintProcPtr userRoutine);
+void DisposeWindowDefUPP(WindowDefUPP userUPP);
+void DisposeWindowPaintUPP(WindowPaintUPP userUPP);
+long InvokeWindowDefUPP(short varCode, WindowRef window, short message, long param, WindowDefUPP userUPP);
+OSStatus InvokeWindowPaintUPP(GDHandle device, GrafPtr qdContext, WindowRef window, RgnHandle inClientPaintRgn,
+	RgnHandle outSystemPaintRgn, void* refCon, WindowPaintUPP userUPP);
+
+OSStatus GetWindowOwnerCount(WindowRef window, UInt32* outCount);
+OSStatus CloneWindow(WindowRef window);
+ItemCount GetWindowRetainCount(WindowRef inWindow);
+OSStatus RetainWindow(WindowRef inWindow);
+ItemCount GetWindowGroupRetainCount(WindowGroupRef inGroup);
+OSStatus SetWindowGroupName(WindowGroupRef inGroup, CFStringRef inName);
+OSStatus CopyWindowGroupName(WindowGroupRef inGroup, CFStringRef* outName);
+typedef UInt32 WindowGroupContentOptions;
+enum {
+	kWindowGroupContentsReturnWindows = 1 << 0,
+	kWindowGroupContentsRecurse = 1 << 1,
+	kWindowGroupContentsVisible = 1 << 2,
+	kNextWindowGroup = true,
+	kPreviousWindowGroup = false,
+};
+WindowRef GetWindowGroupOwner(WindowGroupRef inGroup);
+OSStatus SetWindowGroupOwner(WindowGroupRef inGroup, WindowRef inWindow);
+WindowGroupRef GetWindowGroupSibling(WindowGroupRef inGroup, Boolean inNextGroup);
+ItemCount CountWindowGroupContents(WindowGroupRef inGroup, WindowGroupContentOptions inOptions);
+OSStatus GetWindowGroupContents(WindowGroupRef inGroup, WindowGroupContentOptions inOptions, ItemCount inAllowedItems,
+	ItemCount* outNumItems, void** outItems);
+OSStatus GetIndexedWindow(WindowGroupRef inGroup, UInt32 inIndex, WindowGroupContentOptions inOptions, WindowRef* outWindow);
+OSStatus GetWindowIndex(WindowRef inWindow, WindowGroupRef inStartGroup, WindowGroupContentOptions inOptions, UInt32* outIndex);
+OSStatus GetWindowGroupAttributes(WindowGroupRef inGroup, WindowGroupAttributes* outAttributes);
+Boolean IsWindowContainedInGroup(WindowRef inWindow, WindowGroupRef inGroup);
+WindowPartCode MacFindWindow(Point thePoint, WindowRef* window);
+OSStatus SetWindowAlternateTitle(WindowRef inWindow, CFStringRef inTitle);
+OSStatus CopyWindowAlternateTitle(WindowRef inWindow, CFStringRef* outTitle);
+typedef UInt32 ScrollWindowOptions;
+enum {
+	kScrollWindowNoOptions = 0,
+	kScrollWindowInvalidate = 1 << 0,
+	kScrollWindowEraseToPortBackground = 1 << 1,
+};
+OSStatus ScrollWindowRect(WindowRef inWindow, const Rect* inScrollRect, SInt16 inHPixels, SInt16 inVPixels,
+	ScrollWindowOptions inOptions, RgnHandle outExposedRgn);
+OSStatus ScrollWindowRegion(WindowRef inWindow, RgnHandle inScrollRgn, SInt16 inHPixels, SInt16 inVPixels,
+	ScrollWindowOptions inOptions, RgnHandle outExposedRgn);
+enum {
+	kWindowDefinitionVersionOne = 1,
+	kWindowDefinitionVersionTwo = 2,
+	kWindowIsCollapsedState = 1,
+	kStoredWindowSystemTag = 'appl',
+	kStoredBasicWindowDescriptionID = 'sbas',
+	kStoredWindowPascalTitleID = 's255',
+	kStoredWindowTitleCFStringID = 'cfst',
+};
+typedef struct BasicWindowDescription {
+	UInt32 descriptionSize;
+	Rect windowContentRect;
+	Rect windowZoomRect;
+	UInt32 windowRefCon;
+	UInt32 windowStateFlags;
+	WindowPositionMethod windowPositionMethod;
+	UInt32 windowDefinitionVersion;
+	union {
+		struct {
+			SInt16 windowDefProc;
+			Boolean windowHasCloseBox;
+		} versionOne;
+		struct {
+			WindowClass windowClass;
+			WindowAttributes windowAttributes;
+		} versionTwo;
+	} windowDefinition;
+} BasicWindowDescription;
+
+OSStatus StoreWindowIntoCollection(WindowRef window, Collection collection);
+OSStatus CreateWindowFromCollection(Collection collection, WindowRef* outWindow);
+OSStatus ReshapeCustomWindow(WindowRef window);
+OSStatus HIWindowChangeClass(HIWindowRef inWindow, WindowClass inWindowClass);
+OSStatus SetWindowModality(WindowRef inWindow, WindowModality inModalKind, WindowRef inUnavailableWindow);
+OSStatus GetWindowModality(WindowRef inWindow, WindowModality* outModalKind, WindowRef* outUnavailableWindow);
+Boolean HIWindowIsDocumentModalTarget(HIWindowRef inWindow, HIWindowRef* outOwner);
+OSStatus FindWindowOfClass(const Point* where, WindowClass inWindowClass, WindowRef* outWindow, WindowPartCode* outWindowPart);
+Boolean IsValidWindowClass(WindowClass inClass);
+WindowAttributes GetAvailableWindowAttributes(WindowClass inClass);
+OSStatus GetDrawerOffsets(WindowRef inDrawerWindow, float* outLeadingOffset, float* outTrailingOffset);
+typedef UInt32 HIWindowScaleMode;
+enum {
+	kHIWindowScaleModeUnscaled = 0,
+	kHIWindowScaleModeMagnified = 1,
+	kHIWindowScaleModeFrameworkScaled = 2,
+	kHIWindowScaleModeApplicationScaled = 3,
+};
+OSStatus HIWindowGetScaleMode(HIWindowRef inWindow, HIWindowScaleMode* outMode, float* outScaleFactor);
+OSStatus GetWindowStructureWidths(WindowRef inWindow, Rect* outRect);
+void MacMoveWindow(WindowRef window, short hGlobal, short vGlobal, Boolean front);
+Boolean IsWindowCollapsable(WindowRef window);
+OSStatus GetWindowIdealUserState(WindowRef inWindow, Rect* outUserState);
+OSStatus SetWindowIdealUserState(WindowRef inWindow, const Rect* inUserState);
+OSStatus GetAvailableWindowPositioningRegion(GDHandle inDevice, RgnHandle ioRgn);
+void MacShowWindow(WindowRef window);
+Boolean MacIsWindowVisible(WindowRef window);
+Boolean IsWindowLatentVisible(WindowRef inWindow, WindowLatentVisibility* outLatentVisible);
+OSStatus GetWindowPropertyAttributes(WindowRef window, OSType propertyCreator, OSType propertyTag, UInt32* attributes);
+OSStatus ChangeWindowPropertyAttributes(WindowRef window, OSType propertyCreator, OSType propertyTag,
+	UInt32 attributesToSet, UInt32 attributesToClear);
+WindowRef MacGetNextWindow(WindowRef window);
+WindowRef GetPreviousWindow(WindowRef inWindow);
+#endif
 
 // Where the structure of a window and the program are 32-bit only: the classic Window Manager
 #ifndef __LP64__
@@ -380,6 +607,8 @@ enum { noConstraint = 0, hAxisOnly = 1, vAxisOnly = 2 };
 typedef UInt16 DragConstraint;
 typedef void (*DragGrayRgnProcPtr)(void);
 typedef DragGrayRgnProcPtr DragGrayRgnUPP;
+long DragTheRgn(RgnHandle theRgn, Point startPt, const Rect* limitRect, const Rect* slopRect, short axis,
+	DragGrayRgnUPP actionProc);
 DragGrayRgnUPP NewDragGrayRgnUPP(DragGrayRgnProcPtr userRoutine);
 void DisposeDragGrayRgnUPP(DragGrayRgnUPP userUPP);
 void InvokeDragGrayRgnUPP(DragGrayRgnUPP userUPP);

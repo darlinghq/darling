@@ -45,6 +45,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#include "../../slice_choice.h"
 
 #define BACKEND_LIB "libdarling-ppc.so"
 #define BACKEND_ENV "DARLING_EMU_BACKEND_PPC"
@@ -96,8 +97,36 @@ static bool try_backend(const char* path)
 	return true;
 }
 
-// The backend is installed next to mldr's libraries, as the FEX backend is (emu_engine.cpp): mldr is both
+// Calls `use` on each place the backend may be installed, until one answers true. The backend is installed next to mldr's libraries, as the FEX backend is (emu_engine.cpp): mldr is both
 // <prefix>/libexec/darling/bin/mldr and <prefix>/libexec/darling/usr/libexec/darling/mldr.
+static bool search_backend(bool (*use)(const char*))
+{
+	char self[PATH_MAX];
+	ssize_t len = readlink("/proc/self/exe", self, sizeof(self) - 1);
+	if (len > 0) {
+		self[len] = '\0';
+		char* slash = strrchr(self, '/');
+		if (slash != NULL) {
+			*slash = '\0';
+			static const char* const relative[] = { "/../lib/" BACKEND_LIB, "/../../../lib/" BACKEND_LIB };
+			for (size_t i = 0; i < sizeof(relative) / sizeof(relative[0]); i++) {
+				char path[PATH_MAX];
+				if (snprintf(path, sizeof(path), "%s%s", self, relative[i]) < (int)sizeof(path) && use(path))
+					return true;
+			}
+		}
+	}
+	return use(INSTALL_PREFIX "/libexec/darling/lib/" BACKEND_LIB) || use(BACKEND_LIB);
+}
+
+const char* emu_ppc_missing_backend(void)
+{
+	const char* override = getenv(BACKEND_ENV);
+	const bool present = override != NULL && override[0] != '\0' ? mldr_library_present(override)
+		: search_backend(mldr_library_present);
+	return present ? NULL : "no backend library " BACKEND_LIB;
+}
+
 static void load_backend(void)
 {
 	const char* override = getenv(BACKEND_ENV);
@@ -109,22 +138,7 @@ static void load_backend(void)
 		return;
 	}
 
-	char self[PATH_MAX];
-	ssize_t len = readlink("/proc/self/exe", self, sizeof(self) - 1);
-	if (len > 0) {
-		self[len] = '\0';
-		char* slash = strrchr(self, '/');
-		if (slash != NULL) {
-			*slash = '\0';
-			static const char* const relative[] = { "/../lib/" BACKEND_LIB, "/../../../lib/" BACKEND_LIB };
-			for (size_t i = 0; i < sizeof(relative) / sizeof(relative[0]); i++) {
-				char path[PATH_MAX];
-				if (snprintf(path, sizeof(path), "%s%s", self, relative[i]) < (int)sizeof(path) && try_backend(path))
-					return;
-			}
-		}
-	}
-	if (try_backend(INSTALL_PREFIX "/libexec/darling/lib/" BACKEND_LIB) || try_backend(BACKEND_LIB))
+	if (search_backend(try_backend))
 		return;
 
 	fprintf(stderr, "mldr: cannot run PowerPC code: no usable " BACKEND_LIB " (set " BACKEND_ENV

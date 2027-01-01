@@ -307,7 +307,8 @@ static MPSShape *_MPSGraphShapeWithLeadingOnes(MPSShape *baseShape, NSUInteger t
                [(id)ndarray respondsToSelector:@selector(lengthOfDimension:)]) {
         NSUInteger ndim = [obj numberOfDimensions];
         NSMutableArray<NSNumber *> *dims = [NSMutableArray arrayWithCapacity:ndim];
-        for (NSUInteger i = 0; i < ndim; i++) {
+        // dimension 0 of an MPSNDArray is the fastest one, the last of a tensor shape
+        for (NSUInteger i = ndim; i-- > 0;) {
             [dims addObject:@([obj lengthOfDimension:i])];
         }
         shape = dims;

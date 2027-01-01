@@ -66,6 +66,7 @@ void AVAudioNodeSetFormat(AVAudioNode *node, BOOL isInput, AVAudioNodeBus bus, A
 	}
 	pthread_mutex_init(&impl->lock, NULL);
 	atomic_init(&impl->volume, 1.0f);
+	atomic_init(&impl->pan, 0.0f);
 	impl->inputFormats = [[NSMutableDictionary alloc] init];
 	impl->outputFormats = [[NSMutableDictionary alloc] init];
 	_impl = impl;
@@ -155,26 +156,53 @@ void AVAudioNodeSetFormat(AVAudioNode *node, BOOL isInput, AVAudioNodeBus bus, A
 	}
 }
 
+- (float)pan
+{
+	AVAudioNodeImpl *impl = (AVAudioNodeImpl *)_impl;
+	return impl ? atomic_load_explicit(&impl->pan, memory_order_relaxed) : 0.0f;
+}
+
+- (void)setPan:(float)pan
+{
+	AVAudioNodeImpl *impl = (AVAudioNodeImpl *)_impl;
+	if (impl)
+	{
+		float clamped = pan < -1.0f ? -1.0f : (pan > 1.0f ? 1.0f : pan);
+		atomic_store_explicit(&impl->pan, clamped, memory_order_relaxed);
+	}
+}
+
 - (AVAudioFormat *)outputFormatForBus:(AVAudioNodeBus)bus
 {
 	AVAudioNodeImpl *impl = (AVAudioNodeImpl *)_impl;
 	if (!impl)
-		return nil;
+		return AVAudioDefaultStereoFormat(44100.0);
 	pthread_mutex_lock(&impl->lock);
 	AVAudioFormat *fmt = [[impl->outputFormats objectForKey:@(bus)] retain];
 	pthread_mutex_unlock(&impl->lock);
-	return [fmt autorelease];
+	return fmt ? [fmt autorelease] : AVAudioDefaultStereoFormat(44100.0);
 }
 
 - (AVAudioFormat *)inputFormatForBus:(AVAudioNodeBus)bus
 {
 	AVAudioNodeImpl *impl = (AVAudioNodeImpl *)_impl;
 	if (!impl)
-		return nil;
+		return AVAudioDefaultStereoFormat(44100.0);
 	pthread_mutex_lock(&impl->lock);
 	AVAudioFormat *fmt = [[impl->inputFormats objectForKey:@(bus)] retain];
 	pthread_mutex_unlock(&impl->lock);
-	return [fmt autorelease];
+	return fmt ? [fmt autorelease] : AVAudioDefaultStereoFormat(44100.0);
+}
+
+- (void)installTapOnBus:(AVAudioNodeBus)bus bufferSize:(AVAudioFrameCount)bufferSize format:(AVAudioFormat *)format block:(AVAudioNodeTapBlock)tapBlock
+{
+	// Not implemented: the block is never called.
+	NSLog(@"AVFAudio: taps are not implemented for %@", [self class]);
+}
+
+- (void)removeTapOnBus:(AVAudioNodeBus)bus
+{
+	(void)bus;
 }
 
 - (void)reset

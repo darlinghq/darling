@@ -215,6 +215,33 @@ int main(void)
 		CHECK(ISpTimeToMicroseconds(&t, &us) == 0 && us.lo == 5 && us.hi == 0, "time in microseconds");
 		CHECK(ISpDevices_DeactivateClass(kISpDeviceClass_Keyboard) == 0 && ISpDevice_IsActive(kb[0], &active) == 0 && !active,
 			"DeactivateClass");
+		{
+			/* the mouse's list, by place */
+			static const struct { ISpElementKind kind; ISpElementLabel label; } expected[5] = {
+				{ kISpElementKind_Delta, kISpElementLabel_Delta_X }, { kISpElementKind_Delta, kISpElementLabel_Delta_Y },
+				{ kISpElementKind_Button, kISpElementLabel_Btn_Fire }, { kISpElementKind_Axis, kISpElementLabel_Axis_XAxis },
+				{ kISpElementKind_Axis, kISpElementLabel_Axis_YAxis } };
+			int i, same = 1;
+
+			CHECK(ISpDevice_GetElementList(mo[0], &dl) == 0 && ISpElementList_Extract(dl, 32, &n, dev) == 0 && n == 5, "mouse element list");
+			for (i = 0; i < 5 && same; i++)
+				same = ISpElement_GetInfo(dev[i], &info) == 0 && info.theKind == expected[i].kind && info.theLabel == expected[i].label;
+			CHECK(same, "QUIRK: the mouse lists X movement, Y movement, button, pointer X, pointer Y");
+		}
+		{
+			ISpNeed na[2] = { need(kISpElementKind_Axis, kISpElementLabel_Axis_XAxis, kISpNeedFlag_Axis_AlreadyDelta),
+				need(kISpElementKind_Axis, kISpElementLabel_Axis_XAxis, 0) };
+			ISpElementReference ea[2];
+
+			CHECK(ISpElement_NewVirtualFromNeeds(2, na, ea, 0) == 0, "two X axes, one already a delta");
+			fakeX = 0; ISpElement_GetSimpleState(ea[0], &s);
+			ISpElement_GetSimpleState(ea[1], &s);
+			fakeX = 800; ISpElement_GetSimpleState(ea[1], &s);
+			CHECK(s != (unsigned long) kISpAxisMiddle, "the mouse moves a plain axis (%lx)", s);
+			ISpElement_GetSimpleState(ea[0], &s);
+			CHECK(s == (unsigned long) kISpAxisMiddle, "QUIRK: and leaves an axis flagged AlreadyDelta (%lx)", s);
+			ISpElement_DisposeVirtual(2, ea);
+		}
 		ISpElement_DisposeVirtual(3, e2);
 		ISpShutdown();
 		CHECK(associated, "shutting down gives the cursor back");

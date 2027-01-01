@@ -552,10 +552,18 @@ static id<MTLComputePipelineState> pipelineFor(id<MTLDevice> device, NSString *s
                                       compileError.localizedDescription ?: @"unknown error"));
         return nil;
     }
+#if __LP64__
+    MTLFunctionDescriptor *descriptor = [MTLFunctionDescriptor functionDescriptor];
+    descriptor.name = [NSString stringWithUTF8String:function];
+    id<MTLFunction> fn = [library newFunctionWithDescriptor:descriptor error:&compileError];
+#else
+    // 32-bit Metal has no function descriptors
     id<MTLFunction> fn = [library newFunctionWithName:[NSString stringWithUTF8String:function]];
+#endif
     [(id)library release];
     if (fn == nil) {
-        fail(error, MPSGraphMakeError(@"compiled kernel source has no function %s", function));
+        fail(error, MPSGraphMakeError(@"cannot create kernel function %s: %@", function,
+                                      compileError.localizedDescription ?: @"unknown error"));
         return nil;
     }
     pipeline = [device newComputePipelineStateWithFunction:fn error:&compileError];

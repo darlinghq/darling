@@ -111,6 +111,7 @@ typedef ListDefSpec* ListDefSpecPtr;
 
 ListHandle LNew(const Rect* rView, const ListBounds* dataBounds, Point cSize, short theProc, WindowRef theWindow, Boolean drawIt, Boolean hasGrow, Boolean scrollHoriz, Boolean scrollVert);
 OSStatus CreateCustomList(const Rect* rView, const ListBounds* dataBounds, Point cellSize, const ListDefSpec* theSpec, WindowRef theWindow, Boolean drawIt, Boolean hasGrow, Boolean scrollHoriz, Boolean scrollVert, ListHandle* outList);
+OSStatus RegisterListDefinition(SInt16 inResID, ListDefSpecPtr inDefSpec);
 void LDispose(ListHandle lHandle);
 
 short LAddColumn(short count, short colNum, ListHandle lHandle);

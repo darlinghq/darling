@@ -30,5 +30,10 @@ add_framework(QuickLookThumbnailing
         objc
         Foundation
         CoreFoundation
+        CoreGraphics
+        ImageIO
+        QuickLook
         UniformTypeIdentifiers
 )
+# QuickLook draws the thumbnails.
+target_include_directories(QuickLookThumbnailing PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../QuickLook/src)

@@ -14,9 +14,13 @@ static NSMutableArray *log_;
 static int failures;
 
 @interface LView : NSView
+{
+	NSString *_name;
+}
 @property (copy) NSString *name;
 @end
 @implementation LView
+@synthesize name = _name;
 - (BOOL) isFlipped { return NO; }
 - (BOOL) acceptsFirstMouse: (NSEvent *) e { return YES; }
 #define LOGM(sel, tag) - (void) sel: (NSEvent *) e { [log_ addObject: [NSString stringWithFormat: @"%@:" tag, self.name]]; }

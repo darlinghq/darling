@@ -156,10 +156,17 @@ enum classic_status classic_build_traps(const struct classic_host *host, enum cl
 		img->stubs[id].index = (uint16_t)(id - 1);
 		classic_put32(img->lowmem.host + 4 * (id - 1), classic_stub_address(img, id));
 	}
-	/* the first two vectors are the reset stack pointer and program counter: nothing raises them once the system runs. They read as zero, the
-	   null link of an empty queue, as the long at address 0 is what code that reads an empty queue head as an element finds; the stub address
-	   they would otherwise hold is a valid-looking link (test: lmq1) */
-	classic_put32(img->lowmem.host, 0);
+	/* The first two vectors are the reset stack pointer and program counter: nothing raises them once the system runs. System 7 keeps a
+	   harmless address in the long at address 0, ROMBase + $10000, so that a program that reads or writes through a NIL handle goes on:
+	   writes to the ROM are discarded (Apple's documented behaviour: develop issue 8, Macintosh Q & A,
+	   http://preserve.mactech.com/articles/develop/issue_08/082-091_Mac_Q_As.html, and Technical Note OV15,
+	   https://leopard-adc.pepas.com/technotes/ov/ov_15.html). Here it is the address of a spare block of zeros that nothing else uses:
+	   unlike the ROM, it gives back what a program wrote through NIL (maintainer approved 2026-12-29). The address is even, and below
+	   16 MiB with 24-bit addressing. It is stored once, so a program's own value stays. The long at address 4 is zero. Test: lmq1. */
+	if (classic_map(host, img->address_limit, CLASSIC_SPARE_SIZE, &img->spare, err))
+		goto done;
+	memset(img->spare.host, 0, img->spare.length);
+	classic_put32(img->lowmem.host, img->spare.address);
 	classic_put32(img->lowmem.host + 4, 0);
 	classic_put32(img->lowmem.host + 4 * CLASSIC_LINE_A_VECTOR, img->dispatcher);
 	for (i = 0; i < CLASSIC_OS_SLOTS + CLASSIC_TOOLBOX_SLOTS; i++) {

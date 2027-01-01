@@ -78,6 +78,7 @@ struct OpaqueVTCompressionSession {
 	const AVCodec *codec;
 	bool hardware; /* the codec is an encoder of the host's video hardware */
 	bool hardwareRequired;
+	bool lowLatency; /* the specification asks for the low-latency rate control */
 	enum AVPixelFormat pixFmt; /* the frame format the encoder takes: planar 4:2:0 or NV12 */
 
 	VTCompressionOutputCallback callback;
@@ -92,20 +93,27 @@ struct OpaqueVTCompressionSession {
 
 	pthread_mutex_t lock; /* protects the fields below up to "queue-only" */
 	bool invalidated;
-	bool propsDirty;
+	bool propsDirty; /* a changed property needs a new encoder instance */
+	bool rateDirty; /* the bit rate or the frame rate changed: the running encoder takes them */
 	CFMutableDictionaryRef props;
 
 	/* queue-only state */
 	AVCodecContext *avctx;
 	AVFrame *frame;
 	AVPacket *packet;
+	VTPixelTransferSessionRef transfer; /* for converting to the size and format of the encoder */
+	CFDictionaryRef transferProperties;
+	CVPixelBufferRef transferred; /* its latest image, in the size of the session */
 	CMVideoFormatDescriptionRef formatDesc;
 	EncItem *pendHead, *pendTail;
 	/* Presentation times of the latest frames by sequence number, for the decode times of the packets. */
 	CMTime ptsRing[PTS_RING];
 	int64_t nextSeq;
+	double encoderFrameRate; /* the frame rate that the current encoder instance counts with */
+	bool formatStale; /* the encoder instance is new: its parameter sets may differ from those of formatDesc */
 	int64_t encoderBaseSeq; /* the sequence number of the first frame of the current encoder instance */
 	bool fullRange;
+	bool rangeSelected;
 };
 
 static int queueKey;
@@ -609,6 +617,8 @@ static bool profile_level_valid(CMVideoCodecType codec, CFStringRef s)
 	if (!strncmp(buf, "H264_Baseline_", 14)) rest = buf + 14;
 	else if (!strncmp(buf, "H264_Main_", 10)) rest = buf + 10;
 	else if (!strncmp(buf, "H264_High_", 10)) rest = buf + 10;
+	else if (!strcmp(buf, "H264_ConstrainedBaseline_AutoLevel") || !strcmp(buf, "H264_ConstrainedHigh_AutoLevel"))
+		return true;
 	if (rest == NULL)
 		return false;
 	if (!strcmp(rest, "AutoLevel"))
@@ -634,6 +644,7 @@ static const struct { const char *key; PropKind kind; } supportedProps[] = {
 	{ "TransferFunction", PK_STRING },
 	{ "YCbCrMatrix", PK_STRING },
 	{ "PixelAspectRatio", PK_DICT },
+	{ "PixelTransferProperties", PK_DICT },
 	{ "MasteringDisplayColorVolume", PK_DATA },
 	{ "ContentLightLevelInfo", PK_DATA },
 	{ "AllowTemporalCompression", PK_BOOL },
@@ -690,11 +701,17 @@ OSStatus VTCompressionSessionSetPropertyInternal(VTSessionRef sessionRef, CFStri
 			case PK_PROFILE: ok = t == CFStringGetTypeID() && profile_level_valid(s->codecType, value); break;
 			}
 			if (value == NULL || ok) {
+				CFTypeRef old = CFDictionaryGetValue(s->props, key);
+				bool changed = old == NULL || value == NULL ? old != value : !CFEqual(old, value);
 				if (value == NULL)
 					CFDictionaryRemoveValue(s->props, key);
 				else
 					CFDictionarySetValue(s->props, key, value);
-				s->propsDirty = true;
+				if (changed && (CFEqual(key, kVTCompressionPropertyKey_AverageBitRate) ||
+					CFEqual(key, kVTCompressionPropertyKey_ExpectedFrameRate)))
+					s->rateDirty = true;
+				else if (changed && !CFEqual(key, kVTCompressionPropertyKey_DataRateLimits)) /* has no effect yet */
+					s->propsDirty = true;
 			} else {
 				st = kVTParameterErr;
 			}
@@ -854,6 +871,17 @@ static void close_encoder(VTCS s)
 	if (s->avctx) avcodec_free_context(&s->avctx);
 	if (s->frame) av_frame_free(&s->frame);
 	if (s->packet) av_packet_free(&s->packet);
+	if (s->transfer) {
+		VTPixelTransferSessionInvalidate(s->transfer);
+		CFRelease(s->transfer);
+		s->transfer = NULL;
+	}
+	if (s->transferProperties) {
+		CFRelease(s->transferProperties);
+		s->transferProperties = NULL;
+	}
+	CVPixelBufferRelease(s->transferred);
+	s->transferred = NULL;
 	EncItem *it = s->pendHead;
 	while (it) { EncItem *n = it->next; free_item(it); it = n; }
 	s->pendHead = s->pendTail = NULL;
@@ -904,6 +932,7 @@ static OSType pick_source_format(CFDictionaryRef attrs)
 	return fmt;
 }
 
+/* The buffers have the size that the attributes ask for: the encoder scales the images to the size of the session. */
 static CVPixelBufferPoolRef make_pool(int32_t w, int32_t h, OSType fmt, CFDictionaryRef srcAttrs)
 {
 	CFMutableDictionaryRef a = srcAttrs ? CFDictionaryCreateMutableCopy(NULL, 0, srcAttrs)
@@ -913,8 +942,8 @@ static CVPixelBufferPoolRef make_pool(int32_t w, int32_t h, OSType fmt, CFDictio
 	CFNumberRef nh = CFNumberCreate(NULL, kCFNumberSInt32Type, &h);
 	CFNumberRef nf = CFNumberCreate(NULL, kCFNumberSInt32Type, &fmt);
 	CFNumberRef nz = CFNumberCreate(NULL, kCFNumberSInt32Type, &zero);
-	CFDictionarySetValue(a, kCVPixelBufferWidthKey, nw);
-	CFDictionarySetValue(a, kCVPixelBufferHeightKey, nh);
+	CFDictionaryAddValue(a, kCVPixelBufferWidthKey, nw);
+	CFDictionaryAddValue(a, kCVPixelBufferHeightKey, nh);
 	CFDictionarySetValue(a, kCVPixelBufferPixelFormatTypeKey, nf);
 	if (srcAttrs == NULL) {
 		CFDictionarySetValue(a, CFSTR("ExtendedPixelsRight"), nz);
@@ -965,13 +994,14 @@ OSStatus VTCompressionSessionCreate(CFAllocatorRef allocator, int32_t width, int
 	s->codec = choice.codec;
 	s->hardware = choice.hardware;
 	s->hardwareRequired = choice.hardwareRequired;
+	spec_bool(encoderSpecification, kVTVideoEncoderSpecification_EnableLowLatencyRateControl, &s->lowLatency);
 	s->pixFmt = choice.pixFmt;
 	s->callback = outputCallback;
 	s->callbackRefCon = outputCallbackRefCon;
 	if (compressedDataAllocator != NULL)
 		s->dataAllocator = CFRetain(compressedDataAllocator);
 	s->sourceFormat = pick_source_format(sourceImageBufferAttributes);
-	s->fullRange = s->sourceFormat == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange;
+	s->fullRange = VTPixelTransferFormatRange(s->sourceFormat) == AVCOL_RANGE_JPEG;
 	s->props = CFDictionaryCreateMutable(kCFAllocatorDefault, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
 	pthread_mutex_init(&s->lock, NULL);
 	s->queue = dispatch_queue_create("org.darlinghq.videotoolbox.encode", DISPATCH_QUEUE_SERIAL);
@@ -1033,7 +1063,8 @@ static OSStatus open_selected_encoder(VTCS s)
 	get_prop_number(s, "AverageBitRate", &bitrate);
 	get_prop_number(s, "MaxKeyFrameInterval", &keyint);
 	get_prop_number(s, "MaxKeyFrameIntervalDuration", &keydur);
-	bool realtime = get_prop_bool(s, "RealTime", false);
+	/* The low-latency rate control is for live use: a frame comes out before the next one is needed. */
+	bool realtime = s->lowLatency || get_prop_bool(s, "RealTime", false);
 	bool reorder = get_prop_bool(s, "AllowFrameReordering", true);
 	bool temporal = get_prop_bool(s, "AllowTemporalCompression", true);
 	double minQP = 0, maxQP = 0, vbvRate = 0, vbvDuration = 0;
@@ -1049,14 +1080,28 @@ static OSStatus open_selected_encoder(VTCS s)
 	CFTypeRef pl = CFDictionaryGetValue(s->props, kVTCompressionPropertyKey_ProfileLevel);
 	if (pl != NULL)
 		CFStringGetCString(pl, profile, sizeof(profile), kCFStringEncodingUTF8);
+	CFDictionaryRef transferProperties = CFDictionaryGetValue(s->props, kVTCompressionPropertyKey_PixelTransferProperties);
+	CFTypeRef matrix = CFDictionaryGetValue(s->props, kVTCompressionPropertyKey_YCbCrMatrix);
+	/* GUESS: a transfer destination matrix also names the encoded matrix. */
+	if (!matrix && transferProperties)
+		matrix = CFDictionaryGetValue(transferProperties, kVTPixelTransferPropertyKey_DestinationYCbCrMatrix);
+	/* QUIRK: without a matrix property, the stream has no named matrix. Black-box observation on macOS 27.3 (tier 2).
+	 * Test: test_encode_matrix_range_27. */
+	int colorSpace = matrix ? VTPixelTransferColorSpace(matrix) : AVCOL_SPC_UNSPECIFIED;
+	if (transferProperties)
+		CFRetain(transferProperties);
 	s->propsDirty = false;
+	s->rateDirty = false;
 	pthread_mutex_unlock(&s->lock);
 
 	if (fps < 1 || fps > 1000)
 		fps = 30;
 	AVCodecContext *c = avcodec_alloc_context3(s->codec);
-	if (c == NULL)
+	if (c == NULL) {
+		if (transferProperties)
+			CFRelease(transferProperties);
 		return kVTAllocationFailedErr;
+	}
 	c->width = coded_side(s->codec, s->width);
 	c->height = coded_side(s->codec, s->height);
 	c->pix_fmt = s->pixFmt;
@@ -1064,8 +1109,9 @@ static OSStatus open_selected_encoder(VTCS s)
 	c->framerate = (AVRational){ (int)(fps + 0.5), 1 };
 	c->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
 	c->log_level_offset = 8;
-	if (s->fullRange)
-		c->color_range = AVCOL_RANGE_JPEG;
+	/* H.264 and HEVC signal the range and matrix in the SPS VUI, set when the encoder opens. */
+	c->color_range = s->fullRange ? AVCOL_RANGE_JPEG : AVCOL_RANGE_MPEG;
+	c->colorspace = colorSpace;
 	if (bitrate > 0)
 		c->bit_rate = (int64_t)bitrate;
 	int gop = keyint > 0 ? (int)keyint : (keydur > 0 ? (int)(keydur * fps + 0.5) : 250);
@@ -1084,6 +1130,7 @@ static OSStatus open_selected_encoder(VTCS s)
 
 	const char *prof = NULL;
 	if (strstr(profile, "Baseline")) { prof = "baseline"; c->max_b_frames = 0; }
+	else if (strstr(profile, "ConstrainedHigh")) { prof = "high"; c->max_b_frames = 0; }
 	else if (strstr(profile, "Main10")) prof = "main10";
 	else if (strstr(profile, "Main")) prof = "main";
 	else if (strstr(profile, "High")) prof = "high";
@@ -1116,9 +1163,14 @@ static OSStatus open_selected_encoder(VTCS s)
 
 	if (avcodec_open2(c, s->codec, NULL) < 0) {
 		avcodec_free_context(&c);
+		if (transferProperties)
+			CFRelease(transferProperties);
 		return kVTVideoEncoderMalfunctionErr;
 	}
 	s->avctx = c;
+	s->transferProperties = transferProperties;
+	s->encoderFrameRate = fps;
+	s->formatStale = s->formatDesc != NULL;
 	s->frame = av_frame_alloc();
 	s->packet = av_packet_alloc();
 	if (s->frame == NULL || s->packet == NULL) {
@@ -1128,11 +1180,44 @@ static OSStatus open_selected_encoder(VTCS s)
 	s->frame->format = s->pixFmt;
 	s->frame->width = c->width;
 	s->frame->height = c->height;
+	s->frame->color_range = c->color_range;
+	s->frame->colorspace = c->colorspace;
 	if (av_frame_get_buffer(s->frame, 0) < 0) {
 		close_encoder(s);
 		return kVTAllocationFailedErr;
 	}
 	return noErr;
+}
+
+/*
+ * Gives a new bit rate or frame rate to the running encoder, so that the stream goes on without a key frame. FFmpeg's
+ * encoders read the bit rate again with each frame, while the frame rate is fixed when they are opened: the bit rate for
+ * that frame rate stands for both. Returns false if only a new encoder instance can take the change.
+ */
+static bool update_rate(VTCS s)
+{
+	pthread_mutex_lock(&s->lock);
+	double fps = 30, bitrate = 0, keyint = 0, keydur = 0;
+	get_prop_number(s, "ExpectedFrameRate", &fps);
+	get_prop_number(s, "AverageBitRate", &bitrate);
+	get_prop_number(s, "MaxKeyFrameInterval", &keyint);
+	get_prop_number(s, "MaxKeyFrameIntervalDuration", &keydur);
+	s->rateDirty = false;
+	pthread_mutex_unlock(&s->lock);
+	if (fps < 1 || fps > 1000)
+		fps = 30;
+	bool sameFps = fps == s->encoderFrameRate;
+	if (!sameFps && keyint <= 0 && keydur > 0) /* the interval in frames follows from the frame rate */
+		return false;
+	if (bitrate <= 0 && s->avctx->bit_rate == 0)
+		return sameFps;
+	if (bitrate <= 0 || s->avctx->bit_rate == 0)
+		return false;
+	double rate = bitrate * s->encoderFrameRate / fps;
+	if (rate < 1000 || rate > INT32_MAX)
+		return false;
+	s->avctx->bit_rate = (int64_t)rate;
+	return true;
 }
 
 static OSStatus open_encoder(VTCS s)
@@ -1171,7 +1256,13 @@ static OSStatus make_format_description(VTCS s, const uint8_t *annexb, size_t si
 	CFDictionarySetValue(ext, kCMFormatDescriptionExtension_ChromaLocationTopField, kCMFormatDescriptionChromaLocation_Left);
 	CFDictionarySetValue(ext, kCMFormatDescriptionExtension_Depth, nd);
 	CFDictionarySetValue(ext, kCMFormatDescriptionExtension_FormatName, s->codecId == AV_CODEC_ID_HEVC ? CFSTR("HEVC") : CFSTR("H.264"));
-	CFDictionarySetValue(ext, kCMFormatDescriptionExtension_FullRangeVideo, s->fullRange ? kCFBooleanTrue : kCFBooleanFalse);
+	CFStringRef matrix = VTPixelTransferMatrixForColorSpace(s->frame->colorspace);
+	if (matrix)
+		CFDictionarySetValue(ext, kCVImageBufferYCbCrMatrixKey, matrix);
+	/* QUIRK: video range is absent without a matrix property. Black-box observation on macOS 27.3 (tier 2).
+	 * Test: test_encode_matrix_range_27. */
+	if (s->fullRange || matrix)
+		CFDictionarySetValue(ext, kCMFormatDescriptionExtension_FullRangeVideo, s->fullRange ? kCFBooleanTrue : kCFBooleanFalse);
 	CFDictionarySetValue(ext, kCMFormatDescriptionExtension_RevisionLevel, n0);
 	CFDictionarySetValue(ext, kCMFormatDescriptionExtension_SpatialQuality, nq);
 	CFDictionarySetValue(ext, kCMFormatDescriptionExtension_TemporalQuality, nq);
@@ -1196,6 +1287,12 @@ static OSStatus make_format_description(VTCS s, const uint8_t *annexb, size_t si
 	CFRelease(atoms); CFRelease(ext); CFRelease(record);
 	if (st != noErr)
 		return kVTAllocationFailedErr;
+	s->formatStale = false;
+	/* A stream that goes on with the same parameter sets keeps its description. */
+	if (s->formatDesc && CMFormatDescriptionEqual(s->formatDesc, fd)) {
+		CFRelease(fd);
+		return noErr;
+	}
 	if (s->formatDesc) CFRelease(s->formatDesc);
 	s->formatDesc = fd;
 	return noErr;
@@ -1251,7 +1348,7 @@ static void emit_packet(VTCS s, AVPacket *pkt)
 		return;
 
 	OSStatus st = noErr;
-	if (s->formatDesc == NULL) {
+	if (s->formatDesc == NULL || s->formatStale) {
 		const uint8_t *hdr = s->avctx->extradata;
 		size_t hl = s->avctx->extradata_size;
 		st = hdr ? make_format_description(s, hdr, hl) : kVTVideoEncoderMalfunctionErr;
@@ -1341,81 +1438,158 @@ static void fail_pending(VTCS s, OSStatus st)
 	}
 }
 
-static inline uint8_t clamp8(int v) { return v < 0 ? 0 : v > 255 ? 255 : v; }
-
-/* Copies/converts/scales the source buffer into the encoder's planar frame, replicating edges to the coded size. */
-static bool fill_frame(VTCS s, CVPixelBufferRef pb)
+static OSStatus transfer_image(VTCS s, CVPixelBufferRef source, CVPixelBufferRef *out)
 {
-	AVFrame *f = s->frame;
-	if (av_frame_make_writable(f) < 0)
-		return false;
-	OSType fmt = CVPixelBufferGetPixelFormatType(pb);
-	size_t sw = CVPixelBufferGetWidth(pb), sh = CVPixelBufferGetHeight(pb);
-	if (sw == 0 || sh == 0)
-		return false;
-	int cw = f->width, ch = f->height;
-	CVPixelBufferLockBaseAddress(pb, kCVPixelBufferLock_ReadOnly);
+	OSType type = CVPixelBufferGetPixelFormatType(source);
+	CFStringRef matrix = VTPixelTransferMatrixForColorSpace(s->frame->colorspace);
+	CFDictionaryRef properties = s->transferProperties;
+	CFIndex propertyCount = properties ? CFDictionaryGetCount(properties) : 0;
+	CFTypeRef mode = properties ? CFDictionaryGetValue(properties, kVTPixelTransferPropertyKey_ScalingMode) : NULL;
+	bool nv12 = s->pixFmt == AV_PIX_FMT_NV12;
+	OSType biPlanar = s->fullRange ? kCVPixelFormatType_420YpCbCr8BiPlanarFullRange : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
+	OSType planar = s->fullRange ? kCVPixelFormatType_420YpCbCr8PlanarFullRange : kCVPixelFormatType_420YpCbCr8Planar;
 
-	const uint8_t *sy = NULL, *suv = NULL, *su = NULL, *sv = NULL, *sp = NULL;
-	size_t ysr = 0, uvsr = 0, usr = 0, vsr = 0;
-	bool bgra = false, argb = false;
-	if (fmt == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange || fmt == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange) {
-		sy = CVPixelBufferGetBaseAddressOfPlane(pb, 0); ysr = CVPixelBufferGetBytesPerRowOfPlane(pb, 0);
-		suv = CVPixelBufferGetBaseAddressOfPlane(pb, 1); uvsr = CVPixelBufferGetBytesPerRowOfPlane(pb, 1);
-	} else if (fmt == kCVPixelFormatType_420YpCbCr8Planar) {
-		sy = CVPixelBufferGetBaseAddressOfPlane(pb, 0); ysr = CVPixelBufferGetBytesPerRowOfPlane(pb, 0);
-		su = CVPixelBufferGetBaseAddressOfPlane(pb, 1); usr = CVPixelBufferGetBytesPerRowOfPlane(pb, 1);
-		sv = CVPixelBufferGetBaseAddressOfPlane(pb, 2); vsr = CVPixelBufferGetBytesPerRowOfPlane(pb, 2);
-	} else if (fmt == kCVPixelFormatType_32BGRA || fmt == kCVPixelFormatType_32ARGB) {
-		sp = CVPixelBufferGetBaseAddress(pb); ysr = CVPixelBufferGetBytesPerRow(pb);
-		bgra = fmt == kCVPixelFormatType_32BGRA; argb = !bgra;
-	} else if (fmt == kCVPixelFormatType_OneComponent8) {
-		sy = CVPixelBufferGetBaseAddress(pb); ysr = CVPixelBufferGetBytesPerRow(pb);
+	/* QUIRK: YCbCr keeps its sample values when no matrix property is set, even if tags change.
+	 * An untagged input also keeps them when naming a matrix. Black-box observation on macOS 27.3 (tier 2).
+	 * Test: test_encode_matrix_range_27. */
+	CFTypeRef tag = matrix ? CVBufferGetAttachment(source, kCVImageBufferYCbCrMatrixKey, NULL) : NULL;
+	if ((type == planar || type == biPlanar) &&
+		CVPixelBufferGetWidth(source) == (size_t)s->width && CVPixelBufferGetHeight(source) == (size_t)s->height &&
+		(!tag || VTPixelTransferColorSpace(tag) == s->frame->colorspace) &&
+		(propertyCount == 0 || (propertyCount == 1 && mode && CFEqual(mode, kVTScalingMode_Normal)))) {
+		*out = source;
+		return noErr;
 	}
-	for (int y = 0; y < ch; y++) {
-		size_t syy = (size_t)(y < s->height ? y : s->height - 1) * sh / s->height;
-		uint8_t *dy = f->data[0] + (size_t)y * f->linesize[0];
-		for (int x = 0; x < cw; x++) {
-			size_t sxx = (size_t)(x < s->width ? x : s->width - 1) * sw / s->width;
-			if (sp) {
-				const uint8_t *px = sp + syy * ysr + sxx * 4;
-				int r = bgra ? px[2] : px[1], g = bgra ? px[1] : px[2], b = bgra ? px[0] : px[3];
-				dy[x] = clamp8(((47 * r + 157 * g + 16 * b + 128) >> 8) + 16);
+
+	if (s->transfer == NULL) {
+		OSStatus status = VTPixelTransferSessionCreate(NULL, &s->transfer);
+		if (status != noErr)
+			return status;
+		if (properties)
+			VTPixelTransferSessionSetPropertiesInternal(s->transfer, properties);
+	}
+	/* QUIRK: RGB uses BT.709 without a matrix property. Black-box observation on macOS 27.3 (tier 2).
+	 * Test: test_encode_matrix_range_27. */
+	if (!matrix && VTPixelTransferFormatRange(type) == AVCOL_RANGE_UNSPECIFIED)
+		matrix = kCVImageBufferYCbCrMatrix_ITU_R_709_2;
+	VTPixelTransferSessionSetPropertyInternal(s->transfer, kVTPixelTransferPropertyKey_DestinationYCbCrMatrix, matrix);
+	if (s->transferred == NULL &&
+		CVPixelBufferCreate(NULL, s->width, s->height, nv12 ? biPlanar : planar, NULL, &s->transferred) != kCVReturnSuccess)
+		return kVTAllocationFailedErr;
+
+	// Attachments carried from the previous source must not become inputs to this frame.
+	CVBufferRemoveAllAttachments(s->transferred);
+	OSStatus status = VTPixelTransferSessionTransferImage(s->transfer, source, s->transferred);
+	if (status == noErr)
+		*out = s->transferred;
+	return status;
+}
+
+// Copies rows at the display size, repeating the last sample into codec alignment padding.
+static void copy_frame_plane(const uint8_t *input, size_t inStride, uint8_t *output, size_t outStride,
+	int width, int height, int codedWidth, int codedHeight, int bytes)
+{
+	size_t active = (size_t)width * bytes;
+	if (width == codedWidth && height == codedHeight && inStride == active && outStride == active) {
+		memcpy(output, input, active * height);
+		return;
+	}
+	for (int y = 0; y < height; y++) {
+		uint8_t *dst = output + (size_t)y * outStride;
+		const uint8_t *src = input + (size_t)y * inStride;
+		memcpy(dst, src, active);
+		for (int x = width; x < codedWidth; x++)
+			memcpy(dst + x * bytes, src + (width - 1) * bytes, bytes);
+	}
+	for (int y = height; y < codedHeight; y++)
+		memcpy(output + (size_t)y * outStride, output + (size_t)(height - 1) * outStride, (size_t)codedWidth * bytes);
+}
+
+static OSStatus fill_frame(VTCS s, CVPixelBufferRef source)
+{
+	CVPixelBufferRef pb = NULL;
+	OSStatus status = transfer_image(s, source, &pb);
+	if (status != noErr)
+		return status;
+	AVFrame *frame = s->frame;
+	if (av_frame_make_writable(frame) < 0)
+		return kVTAllocationFailedErr;
+	if (CVPixelBufferLockBaseAddress(pb, kCVPixelBufferLock_ReadOnly) != kCVReturnSuccess)
+		return kVTPixelTransferNotSupportedErr;
+
+	const uint8_t *planes[3];
+	size_t strides[3], count = CVPixelBufferGetPlaneCount(pb);
+	bool nv12 = s->pixFmt == AV_PIX_FMT_NV12;
+	int width = (s->width + 1) / 2, height = (s->height + 1) / 2;
+	int codedWidth = (frame->width + 1) / 2, codedHeight = (frame->height + 1) / 2;
+	if (count != 2 && count != 3)
+		goto unsupported;
+	for (size_t i = 0; i < count; i++) {
+		planes[i] = CVPixelBufferGetBaseAddressOfPlane(pb, i);
+		strides[i] = CVPixelBufferGetBytesPerRowOfPlane(pb, i);
+		size_t bytes = i == 0 ? s->width : count == 2 ? 2 * width : width;
+		size_t rows = i == 0 ? s->height : height;
+		if (!planes[i] || strides[i] < bytes || rows > SIZE_MAX / strides[i] || rows > CVPixelBufferGetHeightOfPlane(pb, i))
+			goto unsupported;
+	}
+
+	copy_frame_plane(planes[0], strides[0], frame->data[0], frame->linesize[0],
+		s->width, s->height, frame->width, frame->height, 1);
+	if (nv12 == (count == 2)) {
+		for (size_t i = 1; i < count; i++)
+			copy_frame_plane(planes[i], strides[i], frame->data[i], frame->linesize[i],
+				width, height, codedWidth, codedHeight, nv12 ? 2 : 1);
+	} else {
+		// At the display size only the layout of Cb and Cr differs.
+		for (int y = 0; y < height; y++) {
+			uint8_t *u = frame->data[1] + (size_t)y * frame->linesize[1];
+			uint8_t *v = nv12 ? u + 1 : frame->data[2] + (size_t)y * frame->linesize[2];
+			const uint8_t *su = planes[1] + (size_t)y * strides[1];
+			if (nv12) {
+				const uint8_t *sv = planes[2] + (size_t)y * strides[2];
+				for (int x = 0; x < width; x++) {
+					u[2 * x] = su[x];
+					v[2 * x] = sv[x];
+				}
 			} else {
-				dy[x] = sy[syy * ysr + sxx];
+				for (int x = 0; x < width; x++) {
+					u[x] = su[2 * x];
+					v[x] = su[2 * x + 1];
+				}
+			}
+			int step = nv12 ? 2 : 1;
+			for (int x = width; x < codedWidth; x++) {
+				u[step * x] = u[step * (width - 1)];
+				v[step * x] = v[step * (width - 1)];
 			}
 		}
-	}
-	for (int y = 0; y < ch / 2; y++) {
-		size_t dh2 = (s->height + 1) / 2;
-		size_t syy = (size_t)(y < (int)dh2 ? y : (int)dh2 - 1) * ((sh + 1) / 2) / dh2;
-		/* NV12 interleaves the chroma samples in one plane */
-		bool nv12 = s->pixFmt == AV_PIX_FMT_NV12;
-		uint8_t *du = f->data[1] + (size_t)y * f->linesize[1];
-		uint8_t *dv = nv12 ? du + 1 : f->data[2] + (size_t)y * f->linesize[2];
-		int step = nv12 ? 2 : 1;
-		for (int x = 0; x < cw / 2; x++) {
-			size_t dw2 = (s->width + 1) / 2;
-			size_t sxx = (size_t)(x < (int)dw2 ? x : (int)dw2 - 1) * ((sw + 1) / 2) / dw2;
-			if (sp) {
-				size_t ry = syy * 2 < sh ? syy * 2 : sh - 1, rx = sxx * 2 < sw ? sxx * 2 : sw - 1;
-				const uint8_t *px = sp + ry * ysr + rx * 4;
-				int r = bgra ? px[2] : px[1], g = bgra ? px[1] : px[2], b = bgra ? px[0] : px[3];
-				du[x * step] = clamp8(((-26 * r - 87 * g + 112 * b + 128) >> 8) + 128);
-				dv[x * step] = clamp8(((112 * r - 102 * g - 10 * b + 128) >> 8) + 128);
-			} else if (suv) {
-				const uint8_t *p = suv + syy * uvsr + sxx * 2;
-				du[x * step] = p[0]; dv[x * step] = p[1];
-			} else if (su) {
-				du[x * step] = su[syy * usr + sxx]; dv[x * step] = sv[syy * vsr + sxx];
-			} else {
-				du[x * step] = dv[x * step] = 128;
-			}
+		for (int i = 1; i < (nv12 ? 2 : 3); i++) {
+			uint8_t *last = frame->data[i] + (size_t)(height - 1) * frame->linesize[i];
+			for (int y = height; y < codedHeight; y++)
+				memcpy(frame->data[i] + (size_t)y * frame->linesize[i], last, (size_t)codedWidth * (nv12 ? 2 : 1));
 		}
 	}
-	(void)argb;
 	CVPixelBufferUnlockBaseAddress(pb, kCVPixelBufferLock_ReadOnly);
-	return true;
+	return noErr;
+
+unsupported:
+	CVPixelBufferUnlockBaseAddress(pb, kCVPixelBufferLock_ReadOnly);
+	return kVTPixelTransferNotSupportedErr;
+}
+
+/* QUIRK: the first YCbCr format selects the stream range. RGB uses the source attributes.
+ * Black-box observation on macOS 27.3 (tier 2). Test: test_encode_matrix_range_27. */
+static bool select_encoder_range(VTCS s, CVPixelBufferRef source)
+{
+	/* GUESS: convert later images to the stream's initial range. */
+	if (s->rangeSelected)
+		return false;
+	s->rangeSelected = true;
+	int range = VTPixelTransferFormatRange(CVPixelBufferGetPixelFormatType(source));
+	bool fullRange = range == AVCOL_RANGE_UNSPECIFIED ? s->fullRange : range == AVCOL_RANGE_JPEG;
+	bool changed = fullRange != s->fullRange;
+	s->fullRange = fullRange;
+	return changed;
 }
 
 static void encode_item(VTCS s, EncItem *it)
@@ -1423,11 +1597,22 @@ static void encode_item(VTCS s, EncItem *it)
 	pthread_mutex_lock(&s->lock);
 	bool inv = s->invalidated;
 	bool dirty = s->propsDirty;
+	bool rateDirty = s->rateDirty;
 	pthread_mutex_unlock(&s->lock);
 	if (inv) {
 		free_item(it);
 		return;
 	}
+	if (!VTPixelTransferFormatSupported(CVPixelBufferGetPixelFormatType(it->pixelBuffer))) {
+		deliver(s, it, kVTPixelTransferNotSupportedErr, NULL);
+		free_item(it);
+		return;
+	}
+	// PrepareToEncodeFrames may have opened a codec before the input range was known.
+	if (select_encoder_range(s, it->pixelBuffer))
+		dirty = true;
+	if (s->avctx != NULL && !dirty && rateDirty)
+		dirty = !update_rate(s);
 	if (s->avctx != NULL && dirty) {
 		/* Changed properties apply to a new encoder instance: finish the frames of the old one first. */
 		avcodec_send_frame(s->avctx, NULL);
@@ -1440,12 +1625,16 @@ static void encode_item(VTCS s, EncItem *it)
 		st = open_encoder(s);
 		s->encoderBaseSeq = s->nextSeq;
 	}
-	if (st == noErr && !fill_frame(s, it->pixelBuffer))
-		st = kVTPixelTransferNotSupportedErr;
+	if (st == noErr)
+		st = fill_frame(s, it->pixelBuffer);
 	if (st == noErr) {
 		it->seq = s->nextSeq++;
 		s->frame->pts = it->seq;
+#if LIBAVUTIL_VERSION_MAJOR >= 58
 		s->frame->duration = 1;
+#else
+		s->frame->pkt_duration = 1;
+#endif
 		s->frame->pict_type = it->forceKey ? AV_PICTURE_TYPE_I : AV_PICTURE_TYPE_NONE;
 		if (avcodec_send_frame(s->avctx, s->frame) < 0) {
 			st = kVTVideoEncoderMalfunctionErr;
@@ -1466,15 +1655,21 @@ static void encode_item(VTCS s, EncItem *it)
 
 static void complete_all(VTCS s)
 {
-	if (s->avctx == NULL)
+	/* With no frame held back there is nothing to drain, and the stream goes on with the frames that follow. */
+	if (s->avctx == NULL || s->pendHead == NULL)
 		return;
 	avcodec_send_frame(s->avctx, NULL);
 	receive_all(s);
 	fail_pending(s, kVTVideoEncoderMalfunctionErr);
-	if (s->avctx->codec->capabilities & AV_CODEC_CAP_ENCODER_FLUSH)
+	/* libx264 says that it can be flushed, but takes no more frames once it was drained: its lookahead thread has ended.
+	 * The next frame opens a new instance. */
+#ifdef AV_CODEC_CAP_ENCODER_FLUSH
+	if (s->hardware && (s->avctx->codec->capabilities & AV_CODEC_CAP_ENCODER_FLUSH)) {
 		avcodec_flush_buffers(s->avctx);
-	else
-		close_encoder(s);
+		return;
+	}
+#endif
+	close_encoder(s);
 }
 
 #pragma mark - Public API
@@ -1516,9 +1711,9 @@ static OSStatus submit(VTCS s, CVImageBufferRef buf, CMTime pts, CMTime dur, CFD
 	if (inv)
 		return kVTInvalidSessionErr;
 	OSType f = CVPixelBufferGetPixelFormatType(buf);
-	if (f != kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange && f != kCVPixelFormatType_420YpCbCr8BiPlanarFullRange &&
-	    f != kCVPixelFormatType_420YpCbCr8Planar && f != kCVPixelFormatType_32BGRA && f != kCVPixelFormatType_32ARGB &&
-	    f != kCVPixelFormatType_OneComponent8)
+	/* QUIRK: v408 is accepted here and fails in the callback. Black-box observation on macOS 27.3 (tier 2).
+	 * Test: test_encode_formats_27. */
+	if (!VTPixelTransferFormatSupported(f) && f != kCVPixelFormatType_4444YpCbCrA8)
 		return kVTPixelTransferNotSupportedErr;
 
 	EncItem *it = calloc(1, sizeof(EncItem));

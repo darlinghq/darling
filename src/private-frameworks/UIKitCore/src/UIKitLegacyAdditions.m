@@ -18,6 +18,7 @@
 */
 
 
+#import "UIKitPrivate.h"
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 
@@ -106,17 +107,23 @@
 
 static char spacingKey;
 
-/* Stored only: the arrangement still uses the stack view's spacing. */
+@interface UIStackView (UIKitArrangement)
+- (void)_arrangementChanged;
+@end
+
 @implementation UIStackView (UIKitCustomSpacing)
 
 - (void)setCustomSpacing:(CGFloat)spacing afterView:(UIView *)view
 {
+	if ([self customSpacingAfterView:view] == spacing)
+		return;
 	NSMapTable *table = objc_getAssociatedObject(self, &spacingKey);
 	if (table == nil) {
 		table = [NSMapTable weakToStrongObjectsMapTable];
 		objc_setAssociatedObject(self, &spacingKey, table, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 	}
 	[table setObject:@(spacing) forKey:view];
+	[self _arrangementChanged];
 }
 
 - (CGFloat)customSpacingAfterView:(UIView *)view
@@ -139,8 +146,17 @@ static NSDictionary *attributesFor(UIFont *font, NSLineBreakMode mode, NSTextAli
 
 - (CGSize)sizeWithFont:(UIFont *)font
 {
+	/* GUESS: a nil font gives CGSizeZero instead of an exception; not measured on macOS. */
+	if (font == nil)
+		return CGSizeZero;
 	CGSize size = [self sizeWithAttributes:@{NSFontAttributeName: font}];
 	return CGSizeMake(ceil(size.width), ceil(size.height));
+}
+
+/* GUESS: private selector observed at runtime; same as sizeWithFont:, not measured on macOS. */
+- (CGSize)_legacy_sizeWithFont:(UIFont *)font
+{
+	return [self sizeWithFont:font];
 }
 
 - (CGSize)sizeWithFont:(UIFont *)font constrainedToSize:(CGSize)size lineBreakMode:(NSLineBreakMode)mode
@@ -239,9 +255,9 @@ static NSDictionary *attributesFor(UIFont *font, NSLineBreakMode mode, NSTextAli
 /* The sizes a Mac Catalyst process on macOS 26.7 reports. */
 @implementation UIFont (UIKitSystemSizes)
 
-+ (CGFloat)systemFontSize { return 14; }
-+ (CGFloat)labelFontSize { return 17; }
-+ (CGFloat)buttonFontSize { return 18; }
-+ (CGFloat)smallSystemFontSize { return 12; }
++ (CGFloat)systemFontSize { return _UIKitHasMacIdiom() ? 10 : 14; }
++ (CGFloat)labelFontSize { return _UIKitHasMacIdiom() ? 13 : 17; }
++ (CGFloat)buttonFontSize { return _UIKitHasMacIdiom() ? 14 : 18; }
++ (CGFloat)smallSystemFontSize { return _UIKitHasMacIdiom() ? 9 : 12; }
 
 @end

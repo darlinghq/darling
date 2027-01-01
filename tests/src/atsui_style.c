@@ -97,12 +97,12 @@ int main(void)
 
 	// Copies
 	expect("ATSUCreateAndCopyStyle", ATSUCreateAndCopyStyle(style, &copy) == noErr);
-	Boolean equal = false;
-	expect("a copy is equal", ATSUCompareStyles(style, copy, &equal) == noErr && equal);
+	ATSUStyleComparison equal = kATSUStyleUnequal;
+	expect("a copy is equal", ATSUCompareStyles(style, copy, &equal) == noErr && equal == kATSUStyleEquals);
 	Fixed newSize = 30 << 16;
 	ATSUAttributeValuePtr newValue = &newSize;
 	ATSUSetAttributes(copy, 1, &sizeTag, &customSize, &newValue);
-	expect("a changed copy is not equal", ATSUCompareStyles(style, copy, &equal) == noErr && !equal);
+	expect("a changed copy is not equal", ATSUCompareStyles(style, copy, &equal) == noErr && equal == kATSUStyleUnequal);
 	ATSUGetAttribute(style, kATSUSizeTag, sizeof(gotSize), &gotSize, &actual);
 	expect("the copy is independent", gotSize == size);
 	// Overwrite: the source's attributes win; underwrite: only what the destination lacks
@@ -114,7 +114,7 @@ int main(void)
 	ATSUGetAttribute(other, kATSUSizeTag, sizeof(gotSize), &gotSize, &actual);
 	expect("underwrite keeps what is set", gotSize == size);
 	expect("underwrite adds what is not", ATSUGetAttribute(other, kATSUColorTag, sizeof(color), &color, &actual) == noErr);
-	expect("ATSUCopyAttributes", ATSUCopyAttributes(copy, other) == noErr && ATSUCompareStyles(copy, other, &equal) == noErr && equal);
+	expect("ATSUCopyAttributes", ATSUCopyAttributes(copy, other) == noErr && ATSUCompareStyles(copy, other, &equal) == noErr && equal == kATSUStyleEquals);
 	expect("ATSUClearStyle", ATSUClearStyle(other) == noErr && ATSUGetAllAttributes(other, info, 8, &count) == noErr && count == 0);
 
 	expect("ATSUDisposeStyle", ATSUDisposeStyle(copy) == noErr);

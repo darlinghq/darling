@@ -197,6 +197,24 @@ enum mldr_fat_result mldr_fat_select_chain(const uint8_t* data, size_t len, uint
 	return MLDR_FAT_OK;
 }
 
+enum mldr_fat_result mldr_fat_select_runnable(const uint8_t* data, size_t len, uint64_t file_size,
+		const uint32_t* fallbacks, size_t nfallbacks, uint32_t ppc_subtype,
+		int (*runs)(const struct mldr_fat_slice*, void*), void* context, struct mldr_fat_slice* out)
+{
+	for (size_t i = 0; i < nfallbacks; i++)
+	{
+		struct mldr_fat_slice slice;
+
+		if (mldr_fat_select_chain(data, len, file_size, NULL, 0, 0, &fallbacks[i], 1, ppc_subtype, &slice) == MLDR_FAT_OK &&
+				runs(&slice, context))
+		{
+			*out = slice;
+			return MLDR_FAT_OK;
+		}
+	}
+	return MLDR_FAT_NO_MATCH;
+}
+
 enum mldr_fat_result mldr_fat_select(const uint8_t* data, size_t len, uint64_t file_size,
 		const uint32_t prefs[4], uint32_t forced, uint32_t native, uint32_t fallback,
 		struct mldr_fat_slice* out)

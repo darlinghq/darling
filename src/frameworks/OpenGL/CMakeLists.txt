@@ -30,6 +30,7 @@ add_framework(OpenGL
         CGLCopyContext.c
         gl_exports.c
         gl_trampolines.c
+        texture_combine3.c
 
     DEPENDENCIES
         system
@@ -89,7 +90,7 @@ if (DARLING_PPC)
 		set(egl_ppc_include_options -idirafter "${egl_ppc_header_dir}")
 	endif ()
 	darling_ppc_library(OpenGL
-		SOURCES OpenGL.c CGLCopyContext.c gl_exports.c gl_trampolines.c
+		SOURCES OpenGL.c CGLCopyContext.c gl_exports.c gl_trampolines.c texture_combine3.c
 		COMPILE_DEPENDS "${cf_ppc_mirror_dir}/corefoundation.stamp"
 		INCLUDE_DIRECTORIES "${cf_ppc_mirror_dir}/corefoundation" "${cf_ppc_mirror_dir}/corefoundation/include"
 		COMPILE_OPTIONS ${egl_ppc_include_options}

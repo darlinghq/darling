@@ -23,6 +23,7 @@
 #include <CoreGraphics/CoreGraphics.h>
 #include <dlfcn.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -176,6 +177,11 @@ static Rect map_rect(const struct mapping *m, Rect r)
 }
 
 // Unpacks one PackBits row of `want` bytes (`unit` 1: bytes, 2: 16-bit words).
+// QUIRK: a row need not unpack to exactly the bytes it has. A repeat that goes past the end of the row is cut there, and a row
+// whose data ends before the row is full is no error: its other bytes stay as the row before left them. A literal run that goes
+// past the end is still refused. Not in Inside Macintosh. Evidence: black-box observation on Mac OS X 10.14.4 (i386, tier 2):
+// pictures with such repeats and short rows draw and leave QDError() at noErr. What the rest of a short row gets there follows
+// no rule we know: keeping the row before is a GUESS. Test: tests/src/qd_picture_row_length.c
 static Boolean unpack_row(struct reader *r, size_t rowBytes, uint8_t *out, size_t want, int unit)
 {
 	size_t count = rowBytes > 250 ? u16(r) : u8(r);
@@ -192,14 +198,14 @@ static Boolean unpack_row(struct reader *r, size_t rowBytes, uint8_t *out, size_
 			n += len;
 		} else if (flag != -128) {
 			size_t len = (size_t) (1 - flag);
-			if (r->p + unit > end || n + len * unit > want) return false;
-			for (size_t i = 0; i < len; i++, n += unit)
+			if (r->p + unit > end) return false;
+			for (size_t i = 0; i < len && n + unit <= want; i++, n += unit)
 				memcpy(out + n, r->p, unit);
 			r->p += unit;
 		}
 	}
 	r->p = end;
-	return n == want;
+	return true;
 }
 
 static Boolean pixels(struct reader *r, unsigned op, struct QDPort *port, const struct mapping *m)
@@ -255,7 +261,7 @@ static Boolean pixels(struct reader *r, unsigned op, struct QDPort *port, const 
 		return false;
 	}
 	struct QDPort *t = PORT_FROM(tmp);
-	uint8_t *row = malloc(rowBytes * 4 + 8);
+	uint8_t *row = calloc(1, rowBytes * 4 + 8);
 	Boolean ok = row != NULL;
 	for (int y = 0; ok && y < height; y++) {
 		size_t want = rowBytes;
@@ -425,6 +431,47 @@ static Boolean quicktime_image(struct reader *r, struct QDPort *port, const stru
 	return ok;
 }
 
+/* Passes over an operation that draws nothing here, by the data size that the table of picture opcodes gives it (Imaging With
+   QuickDraw, appendix A, "Picture Opcodes"): the reserved opcodes, which a later system or another program may have written, and
+   the state of text and highlighting that is not implemented (PnLocHFrac, ChExtra, HiliteMode, HiliteColor, lineJustify,
+   glyphState). Opcodes $0017 to $0019 have no size in the table. False for an opcode that this does not know how to pass over. */
+static bool pass_over(struct reader *r, unsigned op)
+{
+	uint32_t n;
+
+	if (op == 0x001C || (op >= 0x003D && op <= 0x003F) || (op >= 0x004D && op <= 0x004F) || (op >= 0x005D && op <= 0x005F)
+		|| (op >= 0x007D && op <= 0x007F) || (op >= 0x008D && op <= 0x008F) || (op >= 0x00B0 && op <= 0x00CF)
+		|| (op >= 0x8000 && op <= 0x80FF))
+		n = 0;
+	else if (op == 0x0015 || op == 0x0016)
+		n = 2;
+	else if (op >= 0x006D && op <= 0x006F)
+		n = 4;
+	else if (op == 0x001D)
+		n = 6;
+	else if ((op >= 0x0035 && op <= 0x0037) || (op >= 0x0045 && op <= 0x0047) || (op >= 0x0055 && op <= 0x0057))
+		n = 8;
+	else if (op >= 0x0065 && op <= 0x0067)
+		n = 12;
+	else if ((op >= 0x0024 && op <= 0x0027) || (op >= 0x002D && op <= 0x002F) || (op >= 0x0092 && op <= 0x0097)
+		|| (op >= 0x009C && op <= 0x009F) || (op >= 0x00A2 && op <= 0x00AF))
+		n = u16(r);
+	else if ((op >= 0x0075 && op <= 0x0077) || (op >= 0x0085 && op <= 0x0087)) {
+		/* a polygon or a region: its size counts the size word */
+		n = u16(r);
+		if (n < 2)
+			return false;
+		n -= 2;
+	} else if ((op >= 0x00D0 && op <= 0x00FE) || (op >= 0x8100 && op <= 0x81FF) || (op >= 0x8202 && op <= 0xFFFF))
+		n = u32(r);
+	else if (op >= 0x0100 && op <= 0x7FFF && op != 0x02FF && op != 0x0C00)
+		n = 2 * (op >> 8);
+	else
+		return false;
+	skip(r, n);
+	return !r->bad;
+}
+
 static QDErr play(const uint8_t *data, size_t size, const Rect *dstRect)
 {
 	struct QDPort *port = PORT_FROM(gCurrentPort);
@@ -585,6 +632,7 @@ static QDErr play(const uint8_t *data, size_t size, const Rect *dstRect)
 			case 0x00A0: {                                                    // ShortComment
 				short kind = (short) u16(&r);
 				if (gStats && !r.bad) QDPictStatsComment(gStats, kind);
+				if (!r.bad) QDMatchPictureComment(kind, 0, NULL);
 				if (procs && procs->commentProc) procs->commentProc(kind, 0, NULL);
 				else StdComment(kind, 0, NULL);
 				break;
@@ -596,6 +644,7 @@ static QDErr play(const uint8_t *data, size_t size, const Rect *dstRect)
 				skip(&r, n);
 				if (r.bad) break;
 				if (gStats) QDPictStatsComment(gStats, kind);
+				QDMatchPictureComment(kind, n, bytes);
 				// the comment's data goes to the program's comment procedure, which reads it
 				Handle h = _RecordNewMMHandle(n);
 				if (!h) return cNoMemErr;
@@ -618,7 +667,9 @@ static QDErr play(const uint8_t *data, size_t size, const Rect *dstRect)
 				if (op == 0x8200) return noErr;
 				break;
 			default:
-				return kQDPictUnsupportedOpcode;
+				if (!pass_over(&r, op))
+					return kQDPictUnsupportedOpcode;
+				break;
 		}
 	}
 	return kQDPictUnsupportedOpcode;
@@ -758,6 +809,152 @@ short _QDPictureGetPixelDepth(QDPicHandle pic)
 	gQDError = savedError;
 	DisposeGWorld(scratch);
 	return depth;
+}
+
+struct QDPict {
+	atomic_uint refCount;
+	CFDataRef data;
+	size_t offset;
+	Rect frame;
+	float xRes, yRes;
+};
+
+static Boolean readPictureHeader(const uint8_t *bytes, size_t size, QDPictRef picture)
+{
+	if (size < 12)
+		return false;
+	struct reader r = { bytes, bytes + size, false };
+	u16(&r);
+	Rect frame = rect(&r);
+	unsigned version = u16(&r);
+	if (version != 0x1101 && (version != 0x0011 || u16(&r) != 0x02FF))
+		return false;
+	if (r.bad || frame.left > frame.right || frame.top > frame.bottom)
+		return false;
+	picture->frame = frame;
+	picture->xRes = picture->yRes = 72;
+	if (version == 0x0011 && r.end - r.p >= 26 && u16(&r) == 0x0C00 && (SInt16) u16(&r) == -2) {
+		skip(&r, 2);
+		picture->xRes = (Fixed) u32(&r) / 65536.0f;
+		picture->yRes = (Fixed) u32(&r) / 65536.0f;
+	}
+	return true;
+}
+
+QDPictRef QDPictCreateWithProvider(CGDataProviderRef provider)
+{
+	if (!provider)
+		return NULL;
+	CFDataRef data = CGDataProviderCopyData(provider);
+	if (!data)
+		return NULL;
+	QDPictRef picture = calloc(1, sizeof(*picture));
+	if (!picture) {
+		CFRelease(data);
+		return NULL;
+	}
+	size_t size = (size_t) CFDataGetLength(data);
+	const uint8_t *bytes = CFDataGetBytePtr(data);
+	// A PICT file can prefix the picture data with a 512-byte file header.
+	if (!readPictureHeader(bytes, size, picture)) {
+		const size_t headerSize = 512;
+		if (size <= headerSize || !readPictureHeader(bytes + headerSize, size - headerSize, picture)) {
+			CFRelease(data);
+			free(picture);
+			return NULL;
+		}
+		picture->offset = headerSize;
+	}
+	atomic_init(&picture->refCount, 1);
+	picture->data = data;
+	return picture;
+}
+
+QDPictRef QDPictCreateWithURL(CFURLRef url)
+{
+	if (!url)
+		return NULL;
+	CGDataProviderRef provider = CGDataProviderCreateWithURL(url);
+	if (!provider)
+		return NULL;
+	QDPictRef picture = QDPictCreateWithProvider(provider);
+	CGDataProviderRelease(provider);
+	return picture;
+}
+
+QDPictRef QDPictRetain(QDPictRef pictRef)
+{
+	if (pictRef)
+		atomic_fetch_add_explicit(&pictRef->refCount, 1, memory_order_relaxed);
+	return pictRef;
+}
+
+void QDPictRelease(QDPictRef pictRef)
+{
+	if (pictRef && atomic_fetch_sub_explicit(&pictRef->refCount, 1, memory_order_acq_rel) == 1) {
+		CFRelease(pictRef->data);
+		free(pictRef);
+	}
+}
+
+CGRect QDPictGetBounds(QDPictRef pictRef)
+{
+	if (!pictRef)
+		return CGRectZero;
+	Rect r = pictRef->frame;
+	return CGRectMake(r.left, r.top, r.right - r.left, r.bottom - r.top);
+}
+
+void QDPictGetResolution(QDPictRef pictRef, float *xRes, float *yRes)
+{
+	if (!pictRef)
+		return;
+	if (xRes)
+		*xRes = pictRef->xRes;
+	if (yRes)
+		*yRes = pictRef->yRes;
+}
+
+OSStatus QDPictDrawToCGContext(CGContextRef ctx, CGRect destination, QDPictRef pictRef)
+{
+	if (!ctx || !pictRef)
+		return paramErr;
+	int width = pictRef->frame.right - pictRef->frame.left;
+	int height = pictRef->frame.bottom - pictRef->frame.top;
+	if (width == 0 || height == 0 || CGRectIsEmpty(destination))
+		return noErr;
+	if (width > INT16_MAX || height > INT16_MAX)
+		return paramErr;
+	Rect bounds;
+	SetRect(&bounds, 0, 0, (short) width, (short) height);
+	GWorldPtr world;
+	OSStatus status = _QDNewSystemGWorld(&world, 32, &bounds);
+	if (status != noErr)
+		return status;
+
+	GrafPtr saved = gCurrentPort;
+	QDErr savedError = gQDError;
+	gCurrentPort = (GrafPtr) world;
+	status = play(CFDataGetBytePtr(pictRef->data) + pictRef->offset,
+		(size_t) CFDataGetLength(pictRef->data) - pictRef->offset, &bounds);
+	gCurrentPort = saved;
+	gQDError = savedError;
+	if (status == noErr) {
+		CGContextRef raster;
+		status = CreateCGContextForPort(world, &raster);
+		if (status == noErr) {
+			CGImageRef image = CGBitmapContextCreateImage(raster);
+			if (image) {
+				CGContextDrawImage(ctx, destination, image);
+				CGImageRelease(image);
+			} else {
+				status = memFullErr;
+			}
+			CGContextRelease(raster);
+		}
+	}
+	DisposeGWorld(world);
+	return status;
 }
 
 #endif /* !__LP64__ */

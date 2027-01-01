@@ -330,6 +330,10 @@
     // A carriage return and line feed end one paragraph between them, at the line feed.
     if (c == 0x0d && characterIndex + 1 < [string length] && [string characterAtIndex: characterIndex + 1] == 0x0a)
         return NSTypesetterZeroAdvancementAction;
+    // These end a line but not its paragraph, as observed on macOS 26 (black-box).
+    // Test: tests/src/uifoundation_paragraph_indents.m
+    if (c == 0x000B || c == 0x0085 || c == 0x2028)
+        return NSTypesetterLineBreakAction;
     if ([[NSCharacterSet newlineCharacterSet] characterIsMember: c]) {
         return NSTypesetterParagraphBreakAction;
     }
@@ -432,7 +436,7 @@
         raise += bounds.origin.y;
     }
     NSRect line = [layoutManager lineFragmentRectForGlyphAtIndex: glyphIndex effectiveRange: NULL];
-    return NSMaxY(line) - [layoutManager locationForGlyphAtIndex: glyphIndex].y - raise;
+    return NSHeight(line) - [layoutManager locationForGlyphAtIndex: glyphIndex].y - raise;
 }
 
 - (NSTextTab *) textTabForGlyphLocation: (CGFloat) location
@@ -545,8 +549,7 @@ static NSParagraphStyle *paragraphStyleAtGlyphIndex(NSTypesetter *self, NSUInteg
     }
 }
 
-- (BOOL) _hasPerGlyphData {
-    return NO;
+- (void) _movePerGlyphDataFromIndex: (NSUInteger) glyphIndex by: (NSInteger) delta {
 }
 
 #pragma mark NSGlyphStorage Protocol

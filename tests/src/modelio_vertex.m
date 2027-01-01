@@ -231,35 +231,67 @@ static void testObjectParentChild(void)
     MDLObject *parent = [[MDLObject alloc] init];
     MDLObject *a = [[MDLObject alloc] init];
     MDLObject *b = [[MDLObject alloc] init];
+    MDLObject *other;
     CHECK(parent.children.count == 0);
 
-    [parent addChild:nil];
-    CHECK(parent.children.count == 0 && parent.parent == nil);
+    // Reading parent autoreleases it, so the pool has to drain before a release can free the object
+    @autoreleasepool {
+        [parent addChild:nil];
+        CHECK(parent.children.count == 0 && parent.parent == nil);
 
-    [parent addChild:a];
-    CHECK(parent.children.count == 1);
-    CHECK(a.parent == parent && parent.children[0] == a);
-    [parent addChild:b];
-    CHECK(parent.children.count == 2 && b.parent == parent);
+        [parent addChild:a];
+        CHECK(parent.children.count == 1);
+        CHECK(a.parent == parent && parent.children[0] == a);
+        [parent addChild:b];
+        CHECK(parent.children.count == 2 && b.parent == parent);
 
-    NSUInteger seen = 0;
-    for (MDLObject *c in parent.children) {
-        CHECK(c.parent == parent);
-        seen++;
+        NSUInteger seen = 0;
+        for (MDLObject *c in parent.children) {
+            CHECK(c.parent == parent);
+            seen++;
+        }
+        CHECK(seen == 2);
+
+        // A child added to a second parent names that parent, and stays in the first parent's container. This is what
+        // macOS 10.14 does (mac-probes r10a), so the first parent must not clear the child's parent when it goes away.
+        other = [[MDLObject alloc] init];
+        [other addChild:a];
+        CHECK(a.parent == other && parent.children.count == 2 && other.children.count == 1);
     }
-    CHECK(seen == 2);
-
-    // A child added to a second parent names that parent, and stays in the first parent's container. This is what
-    // macOS 10.14 does (mac-probes r10a), so the first parent must not clear the child's parent when it goes away.
-    MDLObject *other = [[MDLObject alloc] init];
-    [other addChild:a];
-    CHECK(a.parent == other && parent.children.count == 2 && other.children.count == 1);
     [parent release];
-    CHECK(b.parent == nil && a.parent == other);
+    @autoreleasepool {
+        CHECK(b.parent == nil && a.parent == other);
+    }
     [other release];
     CHECK(a.parent == nil);
     [a release];
     [b release];
+}
+
+// parent is weak: a freed parent reads as nil even when the child is no longer, or never was, in its container.
+static void testObjectWeakParent(void)
+{
+    MDLObject *first = [[MDLObject alloc] init];
+    MDLObject *second = [[MDLObject alloc] init];
+    MDLObject *moved = [[MDLObject alloc] init];
+    MDLObject *byHand = [[MDLObject alloc] init];
+    @autoreleasepool {
+        [first addChild:moved];
+        [first.children removeObject:moved];
+        [second addChild:moved];
+        CHECK(moved.parent == second && first.children.count == 0);
+        byHand.parent = first;
+    }
+    [first release];
+    CHECK(byHand.parent == nil);
+    @autoreleasepool {
+        CHECK(moved.parent == second);
+        [second.children removeObject:moved];
+    }
+    [second release];
+    CHECK(moved.parent == nil);
+    [moved release];
+    [byHand release];
 }
 
 static int g_countedDeallocs = 0;
@@ -298,7 +330,9 @@ static void testObjectOwnershipEdgeCases(void)
         CHECK(g_countedDeallocs == 0);
     }
     CHECK(g_countedDeallocs == 0);
-    CHECK(p.children.count == 1 && p.children[0].parent == p);
+    @autoreleasepool {
+        CHECK(p.children.count == 1 && p.children[0].parent == p);
+    }
     [p release];
     CHECK(g_countedDeallocs == 1);
 
@@ -750,6 +784,7 @@ int main(void)
         testVertexDescriptor();
         testDescriptorInvalidEntries();
         testObjectParentChild();
+        testObjectWeakParent();
         testObjectOwnershipEdgeCases();
         testMeshBuffersAndAllocators();
         testBufferEdgeCases();

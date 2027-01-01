@@ -259,7 +259,7 @@ typedef NS_ENUM(NSInteger, SCScreenshotDynamicRange) {
 
 @interface SCScreenshotManager : NSObject
 + (void)captureImageWithFilter:(SCContentFilter *)contentFilter configuration:(SCStreamConfiguration *)config completionHandler:(void (^)(CGImageRef image, NSError *error))completionHandler;
-+ (void)captureSampleBufferWithFilter:(SCContentFilter *)contentFilter configuration:(SCStreamConfiguration *)config completionHandler:(void (^)(void *sampleBuffer, NSError *error))completionHandler;
++ (void)captureSampleBufferWithFilter:(SCContentFilter *)contentFilter configuration:(SCStreamConfiguration *)config completionHandler:(void (^)(CMSampleBufferRef sampleBuffer, NSError *error))completionHandler;
 + (void)captureImageInRect:(CGRect)rect completionHandler:(void (^)(CGImageRef image, NSError *error))completionHandler;
 + (void)captureScreenshotWithFilter:(SCContentFilter *)contentFilter configuration:(SCScreenshotConfiguration *)config completionHandler:(void (^)(id output, NSError *error))completionHandler;
 + (void)captureScreenshotWithRect:(CGRect)rect configuration:(SCScreenshotConfiguration *)config completionHandler:(void (^)(id output, NSError *error))completionHandler;

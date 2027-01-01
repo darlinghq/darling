@@ -59,7 +59,15 @@
    colours, or a depth setting of 4 and more), 512x342 for one that gets 1 or 2 bits; ClassicScreenSize.<creator> and ClassicScreenSize win
    ("auto" for an application stops the lookup).
    The launcher then prints one line on the standard error output that says which depth the program got and why, and where the user
-   chooses another (classic_screen_depth_note); none when a setting decided. It says so when the depth is the remembered one.
+   chooses another (classic_screen_depth_note). It says so when the depth is the remembered one. When a setting decided the depth, the line is
+   printed only if Automatic would have given another one, and names the setting.
+
+   ClassicControlLook.<creator>, then ClassicControlLook ("auto", "classic" or "modern") is the look of the push buttons, check boxes,
+   radio buttons, pop-up menus and scroll bars, in both modes. A value that is none of these is ignored and the next one down decides;
+   "auto" for an application stops there, and no setting at all is Automatic too. Classic draws the classic, black and white controls at
+   every depth. Automatic and Modern draw the modern ones with more colours and the classic ones in a port of 1 bit, where the modern ones
+   cannot be read (their pale grays are white there). A program that embeds the launcher can ask for the classic look whatever the
+   settings say (classic_screen_require_classic_controls).
 
    The launcher records every application it starts in ClassicKnownPrograms (a dictionary: creator code to the name of the
    application's file), for System Settings to list the programs that can be given settings of their own. */
@@ -87,6 +95,10 @@
 #define CLASSIC_SCREEN_DEPTH_KEY "ClassicScreenDepth"
 #define CLASSIC_REMEMBERED_DEPTH_KEY "ClassicRememberedDepth"
 #define CLASSIC_KNOWN_PROGRAMS_KEY "ClassicKnownPrograms"
+#define CLASSIC_CONTROL_LOOK_KEY "ClassicControlLook"
+
+/* The look of the controls, the values that _HIClassicSetControlLook takes (HIToolboxPrivate.h) */
+enum classic_control_look { CLASSIC_LOOK_AUTOMATIC = 0, CLASSIC_LOOK_CLASSIC = 1, CLASSIC_LOOK_MODERN = 2 };
 #define CLASSIC_DEPTH_AUTOMATIC (-1)       /* the depth setting says Automatic */
 #define CLASSIC_AUTO_COLOUR_DEPTH 8        /* Automatic's depth for a program of colour's time: 256 colours */
 #define CLASSIC_DISPLAY_DEPTH 32           /* the depth of the main screen that nothing set: the display's (QuickDraw) */
@@ -145,11 +157,12 @@ int classic_screen_keeps_depth(int launch_depth, int depth);
 /* Whether the depth of programs with this creator code can be remembered: a printable code that is not '????' or blank */
 int classic_screen_creator_keeps(uint32_t creator);
 
-/* The line the launcher prints when Automatic chose the depth of a 68K application, or when the depth is a remembered one: the program's
+/* The line the launcher prints when Automatic chose the depth of a 68K application, when the depth is a remembered one, or when a setting
+   (its key in setting, else NULL) gives another depth than automatic: the program's
    name, its creator code, the depth, the reason (remembered, or evidence: the colour resources found, as text, or empty) and where to
    choose another. The length snprintf gives. */
 int classic_screen_depth_note(char *text, size_t size, const char *name, uint32_t creator, int depth, int remembered, const char *evidence,
-	int width, int height, int size_set);
+	int width, int height, int size_set, const char *setting, int automatic);
 
 /* Decides for the application whose resource file is the current one, and starts the classic screen (titled name) when it is
    wanted; otherwise gives the main screen its size (above) when that is not the host display's. Before the application runs and
@@ -162,5 +175,12 @@ int classic_screen_depth_note(char *text, size_t size, const char *name, uint32_
    desk is nonzero for a desk accessory's file. carbon is nonzero for a PowerPC program that imports CarbonLib (classic_screen_pick_size). */
 int classic_screen_choose(const char *path, const struct cfm_file *file, const struct cfm_host *host, const char *name,
 	uint8_t *lowmem, int powerpc, int carbon, int desk, FILE *log, int *depth_out);
+
+/* The text of a ClassicControlLook setting, or -1 for anything that is not one */
+int classic_screen_parse_control_look(const char *spec);
+
+/* The controls of the programs that this process launches from now on have the classic look, whatever the settings say. For a program that
+   embeds the launcher; call it once, before the launch. */
+void classic_screen_require_classic_controls(void);
 
 #endif

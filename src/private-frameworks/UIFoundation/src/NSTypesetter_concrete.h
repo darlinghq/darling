@@ -66,6 +66,7 @@ static inline CGFloat NSLineBaselineOffsetForFont(NSFont *font) {
 
     NSTextContainer *_container;
     NSSize _containerSize;
+    BOOL _firstLineInContainer;
 
     NSDictionary *_attributes;
     NSRange _attributesRange;
@@ -87,7 +88,8 @@ static inline CGFloat NSLineBaselineOffsetForFont(NSFont *font) {
     NSRect _fullLineRect;
     CGFloat _maxAscender;
     CGFloat _maxDescender;
-    CGFloat _lineHeight; // as the paragraph style wants it; the container can have less room
+    CGFloat _lineHeight;
+    CGFloat _lineBaseline;
 
     NSRange _wordWrapRange;
     CGFloat _wordWrapWidth;

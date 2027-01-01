@@ -851,7 +851,7 @@ static int check_class(void *h, const void *fbase, const char *name)
 	int f = check_sym_owner(cp, fbase, csym) + check_sym_owner(mp, fbase, msym);
 	if ((Class)cp != cls || (Class)mp != object_getClass(cls)) { fprintf(stderr, "FAIL class sym mismatch %s\n", name); ++f; }
 	unsigned int ivc = 0; Ivar *iv = class_copyIvarList(cls, &ivc); free(iv);
-	if (ivc != 0) { fprintf(stderr, "FAIL ivars %s=%u\n", name, ivc); ++f; }
+	if (ivc != (strcmp(name, "CNWrappedDictionary") == 0 ? 1 : 0)) { fprintf(stderr, "FAIL ivars %s=%u\n", name, ivc); ++f; }
 	id inst = [cls alloc];
 	if (strcmp(super, "NSProxy") != 0) inst = [inst init]; // NSProxy has no init
 	if (!inst || object_getClass(inst) != cls) { if (inst) [inst release]; fprintf(stderr, "FAIL alloc %s\n", name); return f + 1; }

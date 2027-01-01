@@ -31,7 +31,7 @@
 
 @class MKMapView;
 
-// The button that tilts the map; Journal links it. MKMapView cannot pitch yet, so it draws nothing and stays hidden, as a
+// The button that tilts the map. MKMapView draws no map yet, so it draws nothing and stays hidden, as a
 // new one is in an AppKit process on macOS 26.7.3 (frame zero, visibility adaptive; Catalyst was not measured). Test: tests/src/mapkit_pitch_button.m
 @interface MKPitchButton : PLATFORM_VIEW
 {

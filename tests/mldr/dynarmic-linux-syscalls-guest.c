@@ -81,10 +81,16 @@ enum {
 	NR_sendmmsg = 269, NR_sched_getattr = 275, NR_execveat = 281, NR_membarrier = 283,
 	NR_copy_file_range = 285, NR_pkey_mprotect = 288, NR_pkey_alloc = 289, NR_memfd_create = 279,
 	NR_statx = 291, NR_rseq = 293, NR_close_range = 436, NR_faccessat2 = 439, NR_epoll_pwait2 = 441,
+	NR_nanosleep = 101, NR_tgkill = 131, NR_rt_sigaction = 134, NR_rt_sigprocmask = 135, NR_rt_sigpending = 136,
+	NR_rt_sigtimedwait = 137, NR_getpid = 172, NR_wait4 = 260,
 };
 
 #define ENOENT 2
 #define EPERM 1
+#define EINTR 4
+#define EAGAIN 11
+#define EFAULT 14
+#define EINVAL 22
 #define ENOTTY 25
 #define ENOSPC 28
 #define ENOSYS 38
@@ -341,6 +347,69 @@ static void processes(void)
 	CHECK(108, S1(NR_set_tid_address, 0) == S0(NR_gettid));
 }
 
+static volatile int handler_runs;
+
+static void on_signal(int signum)
+{
+	(void)signum;
+	handler_runs++;
+}
+
+// a child that sends its parent the signal a moment later
+static long send_later(int signum)
+{
+	const long parent = S0(NR_getpid);
+	const long child = S5(NR_clone, 17 /* SIGCHLD */, 0, 0, 0, 0);
+	if (child == 0) {
+		const struct timespec wait = { 0, 200000000 };
+		S2(NR_nanosleep, &wait, 0);
+		S3(NR_tgkill, parent, parent, signum);
+		S1(NR_exit, 0);
+	}
+	return child;
+}
+
+static void signals(void)
+{
+#define BIT(signum) (1ul << ((signum) - 1))
+	enum { USR1 = 10, SEGV = 11, USR2 = 12 };
+	const struct timespec now = { 0, 0 }, ten_seconds = { 10, 0 }, bad = { 0, -1 };
+	const u64 set = BIT(USR1) | BIT(SEGV);
+	const long self = S0(NR_getpid);
+	unsigned char info[128];
+	u64 pending = 0;
+	CHECK(110, S4(NR_rt_sigprocmask, 0 /* SIG_BLOCK */, &set, 0, 8) == 0);
+
+	// nothing pending, and calls that are wrong
+	CHECK(111, S4(NR_rt_sigtimedwait, &set, 0, &now, 8) == -EAGAIN);
+	CHECK(112, S4(NR_rt_sigtimedwait, &set, 0, &bad, 8) == -EINVAL);
+	CHECK(113, S4(NR_rt_sigtimedwait, &set, 0, &now, 4) == -EINVAL);
+	CHECK(114, S4(NR_rt_sigtimedwait, 8, 0, &now, 8) == -EFAULT);
+
+	// a pending signal is taken without its handler, and is not pending any more
+	S3(NR_tgkill, self, self, USR1);
+	memset(info, 0, sizeof(info));
+	CHECK(115, S4(NR_rt_sigtimedwait, &set, info, &now, 8) == USR1 && *(int*)info == USR1 && *(int*)(info + 16) == (int)self);
+	CHECK(116, S2(NR_rt_sigpending, &pending, 8) == 0 && !(pending & BIT(USR1)));
+	// SIGSEGV is one the backend keeps itself
+	S3(NR_tgkill, self, self, SEGV);
+	memset(info, 0, sizeof(info));
+	CHECK(117, S4(NR_rt_sigtimedwait, &set, info, 0, 8) == SEGV && *(int*)info == SEGV);
+	CHECK(118, S4(NR_rt_sigtimedwait, &set, 0, &now, 8) == -EAGAIN);
+
+	// signals that come during the wait
+	CHECK(119, send_later(USR1) > 0 && S4(NR_rt_sigtimedwait, &set, 0, &ten_seconds, 8) == USR1);
+	CHECK(120, send_later(SEGV) > 0 && S4(NR_rt_sigtimedwait, &set, 0, 0, 8) == SEGV);
+
+	// one outside the set runs its handler and ends the wait, also with SA_RESTART
+	struct { void (*handler)(int); u32 flags, pad; u64 restorer, mask; } action = { on_signal, 0x10000000, 0, 0, 0 };
+	CHECK(121, S4(NR_rt_sigaction, USR2, &action, 0, 8) == 0);
+	CHECK(122, send_later(USR2) > 0 && S4(NR_rt_sigtimedwait, &set, 0, &ten_seconds, 8) == -EINTR && handler_runs == 1);
+	while (S4(NR_wait4, -1, 0, 0, 0) > 0)
+		;
+	S4(NR_rt_sigprocmask, 1 /* SIG_UNBLOCK */, &set, 0, 8);
+}
+
 __attribute__((noreturn)) void _start(void)
 {
 	files();
@@ -350,6 +419,7 @@ __attribute__((noreturn)) void _start(void)
 	memory();
 	sockets();
 	processes();
+	signals();
 	if (!failed)
 		say("PASS\n");
 	S1(94 /* exit_group */, failed);

@@ -21,6 +21,10 @@
 #include <time.h>
 #include <unistd.h>
 
+// The system call itself. Under _DARWIN_C_SOURCE, which the CTest build defines, unistd.h names getgroups$DARWIN_EXTSN
+// instead, which macOS 10.14 lets return -1 without setting errno for a negative count.
+extern int system_getgroups(int, gid_t*) __asm("_getgroups");
+
 static int failures;
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL line %d: %s (errno %d)\n", __LINE__, #cond, errno); failures++; } } while (0)
 
@@ -140,7 +144,7 @@ static void test_argument_checks(void)
 	char* longpath = malloc(PATH_MAX + 64);
 
 	errno = 0;
-	CHECK(getgroups(-1, NULL) == -1 && errno == EINVAL);
+	CHECK(system_getgroups(-1, NULL) == -1 && errno == EINVAL);
 	errno = 0;
 	CHECK(statfs(NULL, &sf) == -1 && errno == EFAULT);
 	errno = 0;

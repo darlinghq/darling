@@ -213,11 +213,21 @@ static unsigned long pointerAxis(const struct ISpInput *in, int horizontal)
 	return (unsigned long) (((unsigned long long) pos * kISpAxisMaximum) / (size - 1));
 }
 
+/* QUIRK: the mouse leaves an axis need that is flagged kISpNeedFlag_Axis_AlreadyDelta to other devices, since the program reads the same
+   movement through a delta need, and a mouse that fed both would move the program twice. An inference from the flag's description in the
+   Universal Interfaces header (approved by the maintainer on 2026-12-28); no documentation says what a driver does with it.
+   Test: tests/ppc-inputsprocket/bindings.c */
+static int mouseLeavesOut(const struct ISpElement *e)
+{
+	return e->device == NULL && e->kind == kISpElementKind_Axis && (e->flags & kISpNeedFlag_Axis_AlreadyDelta);
+}
+
 static unsigned long mouseState(const struct ISpElement *e, const struct ISpInput *in)
 {
 	if (e->kind == kISpElementKind_Button && (e->label == kISpElementLabel_Btn_Fire || e->label == kISpElementLabel_Btn_MouseOne))
 		return in->button ? kISpButtonDown : kISpButtonUp;
-	if (e->kind == kISpElementKind_Axis && (e->label == kISpElementLabel_Axis_XAxis || e->label == kISpElementLabel_Axis_YAxis))
+	if (e->kind == kISpElementKind_Axis && (e->label == kISpElementLabel_Axis_XAxis || e->label == kISpElementLabel_Axis_YAxis)
+			&& !mouseLeavesOut(e))
 		return pointerAxis(in, e->label == kISpElementLabel_Axis_XAxis);
 	return idleState(e);
 }
@@ -1014,9 +1024,12 @@ static const struct {
 	ISpElementLabel label;
 	const char *name;
 } deviceElements[] = {
-	{ 0, kISpElementKind_Button, kISpElementLabel_Btn_Fire, "Mouse Button" },
+	/* QUIRK: the mouse's elements are in the order X movement, Y movement, button, pointer position: a program may read a device's elements
+	   by their place in its list. An inference from how programs written for Mac OS read them (approved by the maintainer on 2026-12-28);
+	   no documentation gives an order. Test: tests/ppc-inputsprocket/bindings.c */
 	{ 0, kISpElementKind_Delta, kISpElementLabel_Delta_X, "Mouse X Movement" },
 	{ 0, kISpElementKind_Delta, kISpElementLabel_Delta_Y, "Mouse Y Movement" },
+	{ 0, kISpElementKind_Button, kISpElementLabel_Btn_Fire, "Mouse Button" },
 	{ 0, kISpElementKind_Axis, kISpElementLabel_Axis_XAxis, "Pointer X" },
 	{ 0, kISpElementKind_Axis, kISpElementLabel_Axis_YAxis, "Pointer Y" },
 	{ 1, kISpElementKind_DPad, kISpElementLabel_Pad_Move, "Arrow Keys" },

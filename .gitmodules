@@ -502,6 +502,9 @@
 [submodule "src/external/moira"]
 	path = src/external/moira
 	url = ../darling-moira.git
+[submodule "src/external/sljit"]
+	path = src/external/sljit
+	url = https://github.com/zherczeg/sljit.git
 [submodule "src/external/OpenSwiftUI"]
 	path = src/external/OpenSwiftUI
 	url = ../OpenSwiftUI.git
@@ -526,6 +529,10 @@
 	path = src/external/swift-log
 	url = ../swift-log.git
 	branch = master
+[submodule "src/external/swift-runtime"]
+	path = src/external/swift-runtime
+	url = ../swift-runtime.git
+	branch = release/6.3
 [submodule "src/external/swift-runtime-headers"]
 	path = src/external/swift-runtime-headers
 	url = ../swift-runtime-headers.git
@@ -587,3 +594,6 @@
 [submodule "src/external/harfbuzz"]
 	path = src/external/harfbuzz
 	url = ../darling-harfbuzz.git
+[submodule "src/external/speexdsp"]
+	path = src/external/speexdsp
+	url = ../darling-speexdsp.git

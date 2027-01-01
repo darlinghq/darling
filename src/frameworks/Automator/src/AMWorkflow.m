@@ -18,7 +18,18 @@
 */
 
 #import <Automator/AMWorkflow.h>
+#import <Automator/AMWorkflowPersonality.h>
+#import <Automator/AMWorkflowMetaData.h>
 #import <darling-stub-forwarding.h>
+#include <objc/runtime.h>
+
+@interface AMWorkflowMetaData (DarlingPrivate)
+- (AMWorkflowPersonality *)personality;
+- (void)setPersonality:(AMWorkflowPersonality *)personality;
+@end
+
+static char kWorkflowMetaDataKey;
+static char kHasUnsavedChangesKey;
 
 @implementation AMWorkflow
 
@@ -29,10 +40,51 @@ static NSError *AMWorkflowUnsupportedError(void)
     return [NSError errorWithDomain: NSCocoaErrorDomain code: NSFeatureUnsupportedError userInfo: nil];
 }
 
+// SPI. GUESS: new workflows start with default metadata (which holds the general personality).
+- (instancetype)init
+{
+    self = [super init];
+    if (self) {
+        AMWorkflowMetaData *metaData = [[AMWorkflowMetaData alloc] init];
+        objc_setAssociatedObject(self, &kWorkflowMetaDataKey,
+            metaData, OBJC_ASSOCIATION_RETAIN);
+        [metaData release];
+    }
+    return self;
+}
+
 - (void)dealloc
 {
     [_fileURL release];
     [super dealloc];
+}
+
+// SPI. GUESS: private personality, metadata, and dirty-state accessors.
+- (AMWorkflowPersonality *)_workflowPersonality
+{
+    return [[self _workflowMetaData] personality];
+}
+
+- (void)_setWorkflowPersonality:(AMWorkflowPersonality *)personality
+{
+    [[self _workflowMetaData] setPersonality: personality];
+}
+
+- (AMWorkflowMetaData *)_workflowMetaData
+{
+    return objc_getAssociatedObject(self, &kWorkflowMetaDataKey);
+}
+
+- (BOOL)hasUnsavedChanges
+{
+    return [objc_getAssociatedObject(self, &kHasUnsavedChangesKey) boolValue];
+}
+
+- (void)setHasUnsavedChanges:(BOOL)hasUnsavedChanges
+{
+    objc_setAssociatedObject(self, &kHasUnsavedChangesKey,
+        [NSNumber numberWithBool: hasUnsavedChanges],
+        OBJC_ASSOCIATION_RETAIN);
 }
 
 - (instancetype)initWithContentsOfURL:(NSURL *)fileURL error:(NSError **)outError
@@ -52,7 +104,13 @@ static NSError *AMWorkflowUnsupportedError(void)
 
 - (NSArray *)actions
 {
-    return @[];
+    return [NSArray array];
+}
+
+// SPI. GUESS: workflow variables list for KVC bindings; returns an empty array.
+- (NSArray *)variables
+{
+    return [NSArray array];
 }
 
 - (NSArray *)loadingErrors

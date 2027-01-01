@@ -24,6 +24,9 @@ void classic_driver_goodbye(void);
 void classic_driver_shutdown(void);
 
 /* The Device Manager entry points used by the File Manager traps and by the CFM bridge. */
+/* DriverInstall and DriverRemove. */
+int16_t classic_driver_install(int16_t ref_num);
+int16_t classic_driver_remove(int16_t ref_num);
 int classic_driver_open_named(const uint8_t *name, void *pb, int16_t *ref_num, int16_t *result);
 int classic_driver_open_id(int16_t id, const uint8_t *display_name, int16_t *ref_num, int16_t *result);
 int classic_driver_has_ref(int16_t ref_num);

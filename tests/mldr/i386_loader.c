@@ -65,6 +65,8 @@ void emu_dlsym32_fork_unlock(bool is_child) { (void)is_child; }
 void emu_dlsym32_fork_reset(void) {}
 void emu_hostlib32_fork_lock(void) {}
 void emu_hostlib32_fork_unlock(bool is_child) { (void)is_child; }
+void emu_lowheap32_fork_lock(void) { emu_guest32_fork_lock(); }
+void emu_lowheap32_fork_unlock(bool is_child) { emu_guest32_fork_unlock(is_child); }
 long emu_dlsym32_dispatch(uint32_t slot, struct emu_i386_state* state) { (void)slot; (void)state; return -ENOSYS; }
 
 static int failures;

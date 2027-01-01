@@ -26,6 +26,9 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // NULL if there is none, or if __mldr_DYLD_ROOT_PATH (explicit_root) overrides it.
 const char* mldr_inherited_dylinker_root(const char* explicit_root, const char* inherited_root);
 
+// Whether the Mach-O or universal file at `path` has a slice of `cputype`
+bool mldr_file_has_arch(const char* path, uint32_t cputype);
+
 // `name` (name_size bytes) under lr->root_path; under lr->dylinker_root instead if that is set,
 // unless the file there is missing or lacks `cputype`. Static buffer.
 const char* mldr_dylinker_path(const struct load_results* lr, const char* name, size_t name_size, uint32_t cputype);

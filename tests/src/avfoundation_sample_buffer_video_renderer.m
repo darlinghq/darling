@@ -133,7 +133,7 @@ static void testRenderer(CMSampleBufferRef frame)
 	id rendererToken = [[NSNotificationCenter defaultCenter] addObserverForName:@"AVSampleBufferVideoRendererDidFailToDecodeNotification"
 		object:renderer queue:nil usingBlock:^(NSNotification *n) {
 			rendererNotes += n.userInfo[@"AVSampleBufferVideoRendererDidFailToDecodeNotificationErrorKey"] != nil; }];
-	CMSampleBufferRef undrawable = makeFrame(kCVPixelFormatType_420YpCbCr8BiPlanarFullRange);
+	CMSampleBufferRef undrawable = makeFrame(kCVPixelFormatType_4444YpCbCrA8);
 	[renderer enqueueSampleBuffer:undrawable];
 	CHECK(renderer.status == AVQueuedSampleBufferRenderingStatusFailed && renderer.error != nil);
 	CHECK(layer.status == AVQueuedSampleBufferRenderingStatusFailed && layer.error == renderer.error);
@@ -161,7 +161,7 @@ static void testThreads(CMSampleBufferRef frame)
 {
 	AVSampleBufferDisplayLayer *layer = [AVSampleBufferDisplayLayer layer];
 	id<VideoRenderer> renderer = [(id)layer sampleBufferRenderer];
-	CMSampleBufferRef undrawable = makeFrame(kCVPixelFormatType_420YpCbCr8BiPlanarFullRange);
+	CMSampleBufferRef undrawable = makeFrame(kCVPixelFormatType_4444YpCbCrA8);
 	__block volatile BOOL done = NO;
 	dispatch_group_t group = dispatch_group_create();
 	dispatch_group_async(group, dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{

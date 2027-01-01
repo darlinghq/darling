@@ -8,8 +8,10 @@
 #error "mailcore.m is LP64-only"
 #endif
 
+#import <AppKit/AppKit.h>
 #import <Foundation/Foundation.h>
 #import <MailCore/MailCore.h>
+#include <dispatch/dispatch.h>
 #include <dlfcn.h>
 #include <mach-o/getsect.h>
 #include <errno.h>
@@ -603,6 +605,41 @@ static int check_class(void *h, const void *fbase, const char *name)
 	return f;
 }
 
+/* Neither can be copied: NSCopying is not implemented. */
+static int plainAgentDeallocs;
+
+@interface PlainAgent : NSObject @end
+@implementation PlainAgent
+- (void)dealloc { ++plainAgentDeallocs; [super dealloc]; }
+@end
+@interface AgentApplication : NSApplication @end
+@implementation AgentApplication @end
+
+/* Mail passes its application object as the user agent. The application case needs a display. */
+static int check_user_agent(id framework)
+{
+	int f = 0;
+	plainAgentDeallocs = 0;
+	PlainAgent *plain = [PlainAgent new];
+	[framework setUserAgent:plain];
+	[plain release];
+	@autoreleasepool {
+		if ([framework userAgent] != plain) { fprintf(stderr, "FAIL userAgent plain object\n"); ++f; }
+	}
+	if (plainAgentDeallocs != 0) { fprintf(stderr, "FAIL userAgent is not retained\n"); ++f; }
+	[framework setUserAgent:nil];
+	if (plainAgentDeallocs != 1) { fprintf(stderr, "FAIL userAgent is not released: %d\n", plainAgentDeallocs); ++f; }
+	if (getenv("DISPLAY") || getenv("WAYLAND_DISPLAY")) {
+		id application = [AgentApplication sharedApplication];
+		[framework setUserAgent:application];
+		if (![application isKindOfClass:[AgentApplication class]] || [framework userAgent] != application) { fprintf(stderr, "FAIL userAgent application object\n"); ++f; }
+		printf("userAgent cases run: plain object, application object\n");
+	} else {
+		printf("userAgent cases run: plain object (application object skipped: no display)\n");
+	}
+	return f;
+}
+
 int main(void)
 {
 	@autoreleasepool {
@@ -644,10 +681,97 @@ int main(void)
 		const char *subsystem = MCLogSubsystem();
 		if (!subsystem || strcmp(subsystem, "com.apple.mail")) { fprintf(stderr, "FAIL MCLogSubsystem\n"); ++f; }
 		if (MCUnifiedFractionDoneIndeterminateValue != -1.0 || MCUnifiedFractionDoneInvisibleValue != 2.0) { fprintf(stderr, "FAIL C constants\n"); ++f; }
-		for (NSArray *shared in @[@[@"MCDisplayNameManager", @"sharedInstance"], @[@"MCProgressManager", @"sharedInstance"]]) {
+		for (NSArray *shared in @[@[@"MCDisplayNameManager", @"sharedInstance"], @[@"MCProgressManager", @"sharedInstance"], @[@"MCSharedPreferencesController", @"sharedInstance"]]) {
 			Class cls = NSClassFromString(shared[0]); id object = [cls performSelector:NSSelectorFromString(shared[1])];
 			if (![object isKindOfClass:cls] || object != [cls performSelector:NSSelectorFromString(shared[1])]) { fprintf(stderr, "FAIL shared %s\n", [shared[0] UTF8String]); ++f; }
 		}
+		if (![MailCoreFramework respondsToSelector:@selector(setUserAgent:)] ||
+		    ![MailCoreFramework respondsToSelector:@selector(userAgent)] ||
+		    ![MailCoreFramework respondsToSelector:@selector(bundle)]) {
+			fprintf(stderr, "FAIL MailCoreFramework selectors missing\n"); ++f;
+		} else {
+			if ([MailCoreFramework userAgent] != nil) { fprintf(stderr, "FAIL MailCoreFramework initial userAgent\n"); ++f; }
+			f += check_user_agent([MailCoreFramework class]);
+			[MailCoreFramework setUserAgent:nil];
+			if ([MailCoreFramework userAgent] != nil) { fprintf(stderr, "FAIL MailCoreFramework userAgent clear\n"); ++f; }
+			NSBundle *b = [MailCoreFramework bundle];
+			if (![b isKindOfClass:[NSBundle class]] || b != [NSBundle bundleForClass:[MailCoreFramework class]]) {
+				fprintf(stderr, "FAIL MailCoreFramework bundle\n"); ++f;
+			}
+		}
+		MCSharedPreferencesController *prefs = [MCSharedPreferencesController sharedInstance];
+		if (![prefs respondsToSelector:@selector(defaultFromAddress)] ||
+		    ![prefs respondsToSelector:@selector(disableRemoteContent)]) {
+			fprintf(stderr, "FAIL MCSharedPreferencesController selectors missing\n"); ++f;
+		} else {
+			if ([prefs defaultFromAddress] != nil || [prefs disableRemoteContent]) { fprintf(stderr, "FAIL prefs defaults\n"); ++f; }
+			NSMutableString *from = [NSMutableString stringWithString:@"user@example.com"];
+			[prefs setDefaultFromAddress:from];
+			[from appendString:@".mut"];
+			[prefs setDisableRemoteContent:YES];
+			if (![[prefs defaultFromAddress] isEqualToString:@"user@example.com"] || ![prefs disableRemoteContent]) {
+				fprintf(stderr, "FAIL prefs setters\n"); ++f;
+			}
+			[prefs setDefaultFromAddress:nil];
+			[prefs setDisableRemoteContent:NO];
+			if ([prefs defaultFromAddress] != nil || [prefs disableRemoteContent]) { fprintf(stderr, "FAIL prefs reset\n"); ++f; }
+		}
+		MCActivityMonitor *mon = [MCActivityMonitor currentMonitor];
+		if (![mon isKindOfClass:[MCActivityMonitor class]] || mon != [MCActivityMonitor currentMonitor] ||
+		    ![mon respondsToSelector:@selector(postActivityStarting)] ||
+		    ![mon respondsToSelector:@selector(postActivityFinished)] ||
+		    ![mon respondsToSelector:@selector(acquireExclusiveAccessKey)] ||
+		    ![mon respondsToSelector:@selector(setPercentDone:withKey:)] ||
+		    ![mon respondsToSelector:@selector(relinquishExclusiveAccessKey:)]) { fprintf(stderr, "FAIL currentMonitor\n"); ++f; }
+		if ([mon percentDone] != 0.0) { fprintf(stderr, "FAIL initial percentDone\n"); ++f; }
+		[mon setPercentDone:0.25];
+		if ([mon percentDone] != 0.25) { fprintf(stderr, "FAIL unkeyed setPercentDone:\n"); ++f; }
+		NSUInteger key1 = [mon acquireExclusiveAccessKey];
+		NSUInteger keyBlocked = [mon acquireExclusiveAccessKey];
+		[mon setPercentDone:0.99];
+		if ([mon percentDone] != 0.25) { fprintf(stderr, "FAIL unkeyed write while locked\n"); ++f; }
+		[mon setPercentDone:0.88 withKey:key1 + 1];
+		if ([mon percentDone] != 0.25) { fprintf(stderr, "FAIL wrong-key write while locked\n"); ++f; }
+		[mon setPercentDone:0.5 withKey:key1];
+		[mon relinquishExclusiveAccessKey:0];
+		[mon relinquishExclusiveAccessKey:key1 + 1];
+		if (key1 == 0 || keyBlocked != 0 || [mon percentDone] != 0.5 || [mon acquireExclusiveAccessKey] != 0) {
+			fprintf(stderr, "FAIL exclusiveAccessKey gating\n"); ++f;
+		}
+		[mon relinquishExclusiveAccessKey:key1];
+		[mon relinquishExclusiveAccessKey:key1]; // double relinquish is safe
+		[mon setPercentDone:0.77 withKey:key1]; // stale key rejected when unlocked
+		if ([mon percentDone] != 0.5) { fprintf(stderr, "FAIL stale-key write after relinquish\n"); ++f; }
+		NSUInteger key2 = [mon acquireExclusiveAccessKey];
+		[mon setPercentDone:1.0 withKey:key2];
+		[mon relinquishExclusiveAccessKey:key2];
+		if (key2 == 0 || key2 == key1 || [mon percentDone] != 1.0) {
+			fprintf(stderr, "FAIL exclusiveAccessKey reacquire\n"); ++f;
+		}
+		NSMutableString *taskName = [NSMutableString stringWithString:@"Compose"];
+		[mon setTaskName:taskName];
+		[taskName appendString:@"-mutated"];
+		[mon setPriority:7];
+		[mon setCanBeCancelled:YES];
+		[mon postActivityStarting];
+		[mon postActivityFinished];
+		if (![[mon taskName] isEqualToString:@"Compose"] || [mon priority] != 7 || ![mon canBeCancelled]) { fprintf(stderr, "FAIL monitor properties\n"); ++f; }
+		__block MCActivityMonitor *otherMon = nil;
+		dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+		dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+			@autoreleasepool {
+				otherMon = [[MCActivityMonitor currentMonitor] retain];
+				dispatch_semaphore_signal(sem);
+			}
+		});
+		dispatch_semaphore_wait(sem, DISPATCH_TIME_FOREVER);
+		dispatch_release(sem);
+		if (![otherMon isKindOfClass:[MCActivityMonitor class]] || otherMon == mon) { fprintf(stderr, "FAIL per-thread monitor\n"); ++f; }
+		[otherMon release];
+		MCInvocationQueue *iq = [[MCInvocationQueue alloc] initWithMaxConcurrentOperationCount:3];
+		if (![iq isKindOfClass:[MCInvocationQueue class]] || [iq maxConcurrentOperationCount] != 3) { fprintf(stderr, "FAIL MCInvocationQueue init\n"); ++f; }
+		[iq release];
+		if (![@"" containsOnlyWhitespace] || ![@" \t\r\n " containsOnlyWhitespace] || ![@"\u00a0\u2003" containsOnlyWhitespace] || [@"a" containsOnlyWhitespace] || [@" a " containsOnlyWhitespace]) { fprintf(stderr, "FAIL containsOnlyWhitespace\n"); ++f; }
 		NSDictionary *numbers = @{@"n": @3, @"s": @"4", @"no": @NO, @"a": @[]};
 		if ([numbers integerForKey:@"n"] != 3 || [numbers integerForKey:@"s"] != 4 || [numbers integerForKey:@"a"] || [numbers integerForKey:@"none"]
 			|| ![numbers boolForKey:@"n"] || [numbers boolForKey:@"no"] || [numbers boolForKey:@"a"] || [numbers boolForKey:@"none"]) { fprintf(stderr, "FAIL numbers of a dictionary\n"); ++f; }

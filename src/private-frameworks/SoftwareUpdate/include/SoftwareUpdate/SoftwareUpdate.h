@@ -11,6 +11,13 @@
 #import <Foundation/Foundation.h>
 
 @interface SUSoftwareUpdateController : NSObject
+{
+@private
+	id _delegate;
+	NSString* _localizedProductName;
+}
+- (instancetype)initWithDelegate:(id)delegate localizedProductName:(NSString*)productName;
+- (void)initiateBackgroundScanIfNecessary:(BOOL)necessary replyWhenDone:(id)reply;
 - (void)checkForUpdatesWithCompletion:(void (^)(id update))completion;
 - (BOOL)applyUpdate:(id)update error:(NSError**)error;
 @end

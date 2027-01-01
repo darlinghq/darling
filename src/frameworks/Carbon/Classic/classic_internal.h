@@ -54,13 +54,18 @@ enum classic_status classic_read_code0(const struct classic_res *res, struct cla
 enum classic_status classic_build_world(const struct classic_host *host, const struct classic_options *opt,
 	const struct classic_code0 *c, struct classic_image *img, struct classic_error *err);
 
-/* One member of cfrg 0 (Mac OS Runtime Architectures Listing 1-3): the architecture at 0, usage at 22, locator kind at 23, and
+/* One member of cfrg 0 (Mac OS Runtime Architectures Listing 1-3): the architecture at 0, update level at 7, usage at 22, locator kind at 23, and
    the locator's first and second words at 24 and 28, which for a resource locator are the resource type and ID (GUESS C70). */
 struct classic_cfrg_member {
 	uint32_t arch;
-	uint8_t usage, where;
+	uint8_t update, usage, where;
 	uint32_t type;
 	uint32_t id;
+	uint32_t current_version, old_def_version;
+	/* an application's library folder: the ID of its 'alis' resource, 0 for none */
+	int16_t app_subdir;
+	/* the fragment's name, a Pascal string inside the resource */
+	const uint8_t *name;
 };
 
 /* Calls visit for each member of cfrg 0 in order until it returns nonzero. *present is 0 (and nothing is visited) when the
