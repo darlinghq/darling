@@ -1813,6 +1813,33 @@ endif()
 # libkqueue: the child of fork() keeps its standard input whatever the parent's kqueues watch
 darling_guest_test(kqueue_fork_keeps_stdin ARCHS x86_64 i386 arm64)
 
+# dyld: the __interpose section of a library in the format of Mac OS X 10.5, without bind opcodes
+set(DYLIB_INSTALL_NAME "@executable_path/libinterpose_classic_lib.dylib")
+set(DARLING_LIB_ARCHS ${DARLING_ARCHS})
+list(FILTER DARLING_LIB_ARCHS INCLUDE REGEX "^(x86_64|i386)$")
+if (DARLING_LIB_ARCHS)
+	add_darling_library(interpose_classic_lib ${CMAKE_CURRENT_LIST_DIR}/interpose_classic_lib.c)
+	target_link_libraries(interpose_classic_lib system)
+	set_property(TARGET interpose_classic_lib APPEND_STRING PROPERTY LINK_FLAGS " -mmacosx-version-min=10.5")
+	darling_guest_test(interpose_classic ARCHS ${DARLING_LIB_ARCHS} LIBRARIES interpose_classic_lib)
+endif()
+unset(DARLING_LIB_ARCHS)
+unset(DYLIB_INSTALL_NAME)
+if (DARLING_PPC)
+	darling_ppc_library(interpose_classic_lib
+		SOURCES interpose_classic_lib.c
+		INSTALL_NAME "@executable_path/libinterpose_classic_lib.dylib"
+		LIBRARIES system)
+	darling_ppc_executable(interpose_classic
+		SOURCES interpose_classic.c
+		START_FILE crt1.10.5
+		LIBRARIES interpose_classic_lib system)
+	add_custom_target(interpose_classic_ppc_build ALL)
+	add_dependencies(interpose_classic_ppc_build interpose_classic_ppc)
+	add_test(NAME interpose_classic_ppc COMMAND ${DARLING_TEST_RUNNER} "$<TARGET_PROPERTY:interpose_classic_ppc,PPC_FILE>")
+	set_tests_properties(interpose_classic_ppc PROPERTIES TIMEOUT 120)
+endif()
+
 # dyld: fork() while dlopen() runs an initializer
 set(DYLIB_INSTALL_NAME "@executable_path/libfork_dlopen_initializer_lib.dylib")
 add_darling_library(fork_dlopen_initializer_lib ${CMAKE_CURRENT_LIST_DIR}/fork_dlopen_initializer_lib.c)
