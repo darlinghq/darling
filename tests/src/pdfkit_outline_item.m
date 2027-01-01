@@ -179,7 +179,8 @@ static void testGoToRect(void)
     [view goToRect:low onPage:third];
     CHECK([view currentPage] == third && posted == 1 && inSight(view, low, third));
 
-    // nothing happens for these; macOS 26 moves the view for all but the nil page
+    // nothing happens for these; macOS 26 moves the view for the foreign page, the null and the NaN rectangle,
+    // and for the infinite ones it was not conclusive
     before = scrolled(view);
     PDFPage *foreign = [chapters() pageAtIndex:0], *nothing = nil;
     [view goToRect:high onPage:nothing];
