@@ -19,8 +19,32 @@
 
 #import <AddressBook/ABView.h>
 #import <darling-stub-forwarding.h>
+#import <AppKit/AppKit.h>
+
+// GUESS: the root is included, and of equal identifiers the last view in a depth-first walk is kept.
+static void ABViewAddViewsByIdentifier(NSView *view, NSMutableDictionary *views)
+{
+    NSString *identifier = [view identifier];
+    if ([identifier length] != 0)
+        [views setObject: view forKey: identifier];
+    for (NSView *subview in [view subviews])
+        ABViewAddViewsByIdentifier(subview, views);
+}
 
 @implementation ABView
+
++ (NSDictionary *)viewsByIdentifierInViewHierarchy:(NSView *)view
+{
+    NSMutableDictionary *views = [NSMutableDictionary dictionary];
+    ABViewAddViewsByIdentifier(view, views);
+    return views;
+}
+
+// The log of a forwarded message does not tell a class receiver from an instance, so both are answered.
+- (NSDictionary *)viewsByIdentifierInViewHierarchy:(NSView *)view
+{
+    return [ABView viewsByIdentifierInViewHierarchy: view];
+}
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {

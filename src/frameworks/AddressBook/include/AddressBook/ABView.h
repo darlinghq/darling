@@ -19,6 +19,11 @@
 
 #include <Foundation/Foundation.h>
 
+@class NSView;
+
 @interface ABView : NSObject
+
++ (NSDictionary *)viewsByIdentifierInViewHierarchy:(NSView *)view;
+- (NSDictionary *)viewsByIdentifierInViewHierarchy:(NSView *)view;
 
 @end
