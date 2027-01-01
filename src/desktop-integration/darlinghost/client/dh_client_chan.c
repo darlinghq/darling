@@ -121,7 +121,7 @@ int32_t dh_cchan_add(uint32_t conn, uint32_t ch, const dh_cregion_desc *reg, uin
 // Unlinks the record of (conn, ch), marks it closing and wakes both bells. The last call out frees it.
 static void close_one(struct dh_cchan *c, int *last)
 {
-	c->closing = 1;
+	__atomic_store_n(&c->closing, 1, __ATOMIC_RELEASE); // dh_cchan_closing reads it without the lock
 	for (int i = 0; i < DH_CCHAN_BELLS; i++) if (c->rx[i] != MACH_PORT_NULL) dh_bell_ring(c->rx[i]); // our own send right on the same name
 	*last = c->uses == 0;
 }
