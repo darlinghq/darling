@@ -264,7 +264,10 @@ static inline void dh_set_u64(uint32_t *lo, uint32_t *hi, uint64_t v) { *lo = (u
 /* flags: DH_OFFSCREEN, DH_TEST or 0. The client refuses a provider mode it did not ask for with DH_E_PROVIDER: a --test provider unless it passes
    DH_TEST or was launched with DH_PROVIDER_MODE=test (as dh-run --test does), also if it passes DH_OFFSCREEN; an --offscreen provider if flags is 0.
    A connection is offscreen if the client asked for it OR the provider runs offscreen, so a program launched in test mode is, with flags 0 too.
-   A connection belongs to the process that made it and ends when that process exits or execs.
+   A connection belongs to the process that made it and ends when that process exits or execs. A process that forks keeps none of it in
+   the child: every handle of the parent (connection or channel) is DH_E_HANDLE there, for every call and for closing too (nothing is released, the parent's
+   rights and memory stay the parent's), and the child makes its own connection with dh_connect. A fork while another thread is inside a call does not hang the
+   child. vfork and posix_spawn are not affected.
    When the process that started the provider (dh-run) is gone, the provider takes no new connection and ends when the last one is closed: a
    dh_connect then returns DH_E_PROVIDER_GONE at once, also while other connections are alive, and one that was queued when the provider ended
    gets the same from the kernel's notice. It never waits for a provider that is ending, and there is no new provider without a new dh-run. What
@@ -273,7 +276,8 @@ int32_t dh_connect(uint32_t api_version, uint32_t flags, uint32_t *conn, uint32_
 int32_t dh_disconnect(uint32_t conn);
 /* Native guests only; emulated ones get DH_E_UNSUPPORTED and poll. ch: a channel, or 0 for the connection queue. *port_name is a port to receive
    on. It belongs to the library: do not deallocate it, destroy it or change its attributes. It is valid until the channel is closed (ch 0: until
-   dh_disconnect). Doorbells coalesce: one message can stand for several events. A caller that waits on the port itself
+   dh_disconnect). The connection queue (ch 0) exists once a call that opens it has been made (dh_screen_info, or dh_next_event with win 0, for windows); before that, and for
+   a kind with no queue, ch 0 is DH_E_UNSUPPORTED also on a native guest. Doorbells coalesce: one message can stand for several events. A caller that waits on the port itself
      1. takes the message out first,
      2. then calls the channel's own poll call (dh_next_event, dh_vdec_next) with timeout 0 until it returns something other than DH_OK,
      3. and only then, if that was DH_E_TIMEOUT (empty), waits again. Any other result means that no more doorbells will come. Reading the queue before taking the message can lose a wake-up. */

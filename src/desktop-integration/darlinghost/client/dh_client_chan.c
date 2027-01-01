@@ -12,7 +12,7 @@
 struct region { uint32_t id, size, prot, internal, maps, mflags; mach_port_t entry; uint64_t addr; };
 struct dh_cchan {
 	struct dh_cchan *next;
-	uint32_t conn, ch, uses, closing, n, selfsend; // selfsend: bit i, we hold a send right of our own to rx[i]
+	uint32_t conn, ch, ckind, uses, closing, n, selfsend; // selfsend: bit i, we hold a send right of our own to rx[i]
 	struct region *reg;
 	mach_port_t rx[DH_CCHAN_BELLS], tx[DH_CCHAN_BELLS];
 	void *kind;
@@ -76,9 +76,10 @@ static int32_t check_desc(const dh_cregion_desc *reg, uint32_t n, const mach_por
 	return DH_OK;
 }
 
-int32_t dh_cchan_add(uint32_t conn, uint32_t ch, const dh_cregion_desc *reg, uint32_t n, const mach_port_t *bell_rx, const mach_port_t *bell_tx, void *kind, void (*free_kind)(void *))
+int32_t dh_cchan_add(uint32_t conn, uint32_t ch, uint32_t ckind, const dh_cregion_desc *reg, uint32_t n, const mach_port_t *bell_rx, const mach_port_t *bell_tx, void *kind, void (*free_kind)(void *))
 {
-	if (n > DH_CCHAN_MAX_REGIONS || (n && !reg)) return DH_E_INVAL; // nothing is taken over: the list cannot be read
+	dh_fork_check();
+	if (n > DH_CCHAN_MAX_REGIONS || (n && !reg) || ckind < DH_CK_WINDOW || ckind > DH_CK_TEST) return DH_E_INVAL; // nothing is taken over: the list cannot be read, or the kind is none
 	struct dh_cchan *c = calloc(1, sizeof *c);
 	int32_t r = c ? check_desc(reg, n, bell_rx, bell_tx) : DH_E_PROVIDER;
 	if (!c) { // nothing to hang the rights on: release them here
@@ -88,7 +89,7 @@ int32_t dh_cchan_add(uint32_t conn, uint32_t ch, const dh_cregion_desc *reg, uin
 		return r;
 	}
 	// The record owns what the description lists, also when it is bad: destroy() releases it all, once per listing.
-	c->conn = conn; c->ch = ch; c->n = n; c->kind = kind; c->free_kind = free_kind;
+	c->conn = conn; c->ch = ch; c->ckind = ckind; c->n = n; c->kind = kind; c->free_kind = free_kind;
 	c->reg = calloc(c->n ? c->n : 1, sizeof *c->reg);
 	if (!c->reg) { c->n = 0; r = DH_E_PROVIDER; }
 	for (uint32_t i = 0; i < c->n; i++) c->reg[i] = (struct region){ .id = reg[i].id, .size = reg[i].size, .prot = reg[i].prot, .internal = reg[i].internal != 0, .entry = reg[i].entry };
@@ -128,6 +129,7 @@ static void close_one(struct dh_cchan *c, int *last)
 }
 void dh_cchan_remove(uint32_t conn, uint32_t ch)
 {
+	dh_fork_check();
 	struct dh_cchan **pp, *c = NULL;
 	int last = 0;
 	pthread_mutex_lock(&mu);
@@ -138,6 +140,7 @@ void dh_cchan_remove(uint32_t conn, uint32_t ch)
 }
 void dh_cchan_drop_conn(uint32_t conn)
 {
+	dh_fork_check();
 	for (;;) {
 		struct dh_cchan **pp, *c = NULL;
 		int last = 0;
@@ -150,14 +153,19 @@ void dh_cchan_drop_conn(uint32_t conn)
 	}
 }
 
-dh_cchan *dh_cchan_enter(uint32_t conn, uint32_t ch)
+static dh_cchan *enter_kind(uint32_t conn, uint32_t ch, uint32_t ckind) // ckind 0: every kind (the common calls)
 {
 	struct dh_cchan *c;
+	dh_fork_check();
 	pthread_mutex_lock(&mu);
-	for (c = head; c; c = c->next) if (c->conn == conn && c->ch == ch) { c->uses++; break; }
+#ifdef DH_TEST_COUNTERS
+	if (dh_test_lock_hook) dh_test_lock_hook(0);
+#endif
+	for (c = head; c; c = c->next) if (c->conn == conn && c->ch == ch) { if (ckind && c->ckind != ckind) c = NULL; else c->uses++; break; }
 	pthread_mutex_unlock(&mu);
 	return c;
 }
+dh_cchan *dh_cchan_enter(uint32_t conn, uint32_t ch, uint32_t ckind) { return ckind ? enter_kind(conn, ch, ckind) : NULL; }
 void dh_cchan_leave(dh_cchan *c)
 {
 	int last;
@@ -205,7 +213,7 @@ int32_t dh_map(uint32_t conn, uint32_t ch, uint32_t region, uint32_t flags, uint
 {
 	if (!addr_lo || !addr_hi || !len || !region || !(flags & DH_MAP_READ) || (flags & ~(DH_MAP_READ | DH_MAP_WRITE))) return DH_E_INVAL;
 	int32_t r = dh_conn_check(conn, 1);
-	dh_cchan *c = r ? NULL : dh_cchan_enter(conn, ch);
+	dh_cchan *c = r ? NULL : enter_kind(conn, ch, 0);
 	if (r) return r;
 	if (!c) return DH_E_HANDLE;
 	pthread_mutex_lock(&mu);
@@ -226,7 +234,7 @@ int32_t dh_sync(uint32_t conn, uint32_t ch, uint32_t region, uint32_t dir, uint3
 {
 	if (!region || !dir || (dir & ~(DH_SYNC_TO_PROVIDER | DH_SYNC_FROM_PROVIDER))) return DH_E_INVAL;
 	int32_t r = dh_conn_check(conn, 1);
-	dh_cchan *c = r ? NULL : dh_cchan_enter(conn, ch);
+	dh_cchan *c = r ? NULL : enter_kind(conn, ch, 0);
 	if (r) return r;
 	if (!c) return DH_E_HANDLE;
 	pthread_mutex_lock(&mu);
@@ -243,7 +251,7 @@ int32_t dh_unmap(uint32_t conn, uint32_t ch, uint32_t region)
 {
 	if (!region) return DH_E_INVAL;
 	int32_t r = dh_conn_check(conn, 0);
-	dh_cchan *c = r ? NULL : dh_cchan_enter(conn, ch); // no liveness probe: a dead provider must not keep anyone from unmapping
+	dh_cchan *c = r ? NULL : enter_kind(conn, ch, 0); // no liveness probe: a dead provider must not keep anyone from unmapping
 	if (r) return r;
 	if (!c) return DH_E_HANDLE;
 	pthread_mutex_lock(&mu);
@@ -264,11 +272,18 @@ int32_t dh_doorbell_port(uint32_t conn, uint32_t ch, uint32_t *port_name)
 #ifdef DH_HOST_SIDE
 	return DH_E_UNSUPPORTED; // a port name means nothing to an emulator's guest
 #else
-	dh_cchan *c = dh_cchan_enter(conn, ch);
+	dh_cchan *c = enter_kind(conn, ch, 0);
 	if (!c) return ch ? DH_E_HANDLE : DH_E_UNSUPPORTED; // ch 0 is the connection queue, which not every kind offers
 	r = c->rx[0] == MACH_PORT_NULL ? DH_E_UNSUPPORTED : DH_OK;
 	if (!r) *port_name = c->rx[0];
 	dh_cchan_leave(c);
 	return r;
 #endif
+}
+
+// The child of a fork: the parent's records are not released (their rights and mappings are not ours) and not looked at again.
+void dh_cchan_reset_child(void)
+{
+	pthread_mutex_t fresh = PTHREAD_MUTEX_INITIALIZER;
+	mu = fresh; head = NULL;
 }

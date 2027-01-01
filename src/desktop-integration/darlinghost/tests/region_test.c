@@ -29,6 +29,8 @@
 #include <time.h>
 #include <unistd.h>
 #include <sys/wait.h>
+#include <servers/bootstrap.h>
+#pragma clang diagnostic ignored "-Wdeprecated-declarations" // bootstrap_register: the test gives the child a way to the test's machsrv
 
 
 #define T mach_task_self()
@@ -531,7 +533,7 @@ static __attribute__((unused)) int pstat_le(int i, int want) { int v = -1; for (
 struct wt { uint32_t ch, which, us; _Atomic int32_t r; _Atomic int done; pthread_t th; };
 static void *waiter(void *a) // a call of a kind: enter, wait, leave
 {
-	struct wt *w = a; dh_cchan *c = dh_cchan_enter(conn, w->ch);
+	struct wt *w = a; dh_cchan *c = dh_cchan_enter(conn, w->ch, DH_CK_TEST);
 	atomic_store(&w->r, c ? dh_cchan_wait(c, w->which, w->us) : DH_E_HANDLE);
 	if (c) dh_cchan_leave(c);
 	atomic_store(&w->done, 1);
@@ -654,7 +656,7 @@ static void cross_cases(void)
 	expect("a shorter entry: nothing is left in the client", (entries() - ce0) + refs_settle(cr0, 0), 0);
 	// two doorbells each way; each woken only by its own
 	expect("open 1 MiB with rings", dh_test_rk_open(conn, 0, 1 * MiB, 3 * DH_REGION_UNIT + 68, 8, &ch), DH_OK);
-	dh_cchan *c = dh_cchan_enter(conn, ch);
+	dh_cchan *c = dh_cchan_enter(conn, ch, DH_CK_TEST);
 	struct wt a = WT(ch, 0, 3000000), b = WT(ch, 1, 3000000);
 	pthread_create(&a.th, 0, waiter, &a); pthread_create(&b.th, 0, waiter, &b);
 	nap_ms(100);
@@ -711,7 +713,7 @@ static void cross_cases(void)
 	dh_cchan_leave(c);
 	dh_test_rk_close(conn, ch);
 	expect("rings: reopen for the streaming run", dh_test_rk_open(conn, 0, 1 * MiB, 3 * DH_REGION_UNIT + 68, 8, &ch), DH_OK);
-	c = dh_cchan_enter(conn, ch); mapped_len(ch, 1, DH_MAP_READ | DH_MAP_WRITE, &p, &len);
+	c = dh_cchan_enter(conn, ch, DH_CK_TEST); mapped_len(ch, 1, DH_MAP_READ | DH_MAP_WRITE, &p, &len);
 	rt = (struct ring_t){ c, p, 3 * DH_REGION_UNIT + 68, 8, 100000, 0 }; struct ring_t rt2 = rt;
 	pthread_t tp, tc; t0 = now_ms();
 	pthread_create(&tp, 0, producer, &rt); pthread_create(&tc, 0, consumer, &rt2);
@@ -784,8 +786,8 @@ static void table_cases(void)
 	dh_region r, s;
 	uint32_t w3[3];
 	dh_cchan_bell_new(&rx[0], &tx[0]);
-	expect("add: n = 0 with one bell and a kind pointer", dh_cchan_add(conn, 900, 0, 0, rx, 0, &marker, count_free), DH_OK);
-	dh_cchan *c = dh_cchan_enter(conn, 900);
+	expect("add: n = 0 with one bell and a kind pointer", dh_cchan_add(conn, 900, DH_CK_TEST, 0, 0, rx, 0, &marker, count_free), DH_OK);
+	dh_cchan *c = dh_cchan_enter(conn, 900, DH_CK_TEST);
 	expect("enter: finds it and gives the kind's pointer", c != 0 && dh_cchan_kind(c) == &marker, 1);
 	expect("wait: nothing queued polls DH_E_TIMEOUT", dh_cchan_wait(c, 0, 0), DH_E_TIMEOUT);
 	dh_bell_ring(tx[0]);
@@ -795,7 +797,7 @@ static void table_cases(void)
 	expect("ring: a bell that does not exist is DH_E_UNSUPPORTED", dh_cchan_ring(c, 5), DH_E_UNSUPPORTED);
 	mach_port_t rx2[2] = { 0, 0 }, tx2[2] = { 0, 0 };
 	dh_cchan_bell_new(&rx2[0], &tx2[0]);
-	expect("add: the same channel twice is DH_E_INVAL", dh_cchan_add(conn, 900, 0, 0, rx2, 0, &marker, count_free), DH_E_INVAL);
+	expect("add: the same channel twice is DH_E_INVAL", dh_cchan_add(conn, 900, DH_CK_TEST, 0, 0, rx2, 0, &marker, count_free), DH_E_INVAL);
 	expect("add: a failed add runs free_kind at once, once", atomic_load(&freed), 1);
 	expect("add: and it released the bell", mach_port_mod_refs(T, rx2[0], MACH_PORT_RIGHT_RECEIVE, 0) != KERN_SUCCESS, 1);
 	mach_port_deallocate(T, tx2[0]);
@@ -803,7 +805,7 @@ static void table_cases(void)
 	expect("remove: free_kind waits for the call that is inside", atomic_load(&freed), 1);
 	expect("remove: the record is closing", dh_cchan_closing(c), 1);
 	expect("remove: the kind's pointer is still there", dh_cchan_kind(c) == &marker, 1);
-	expect("remove: a new enter finds nothing", dh_cchan_enter(conn, 900) == 0, 1);
+	expect("remove: a new enter finds nothing", dh_cchan_enter(conn, 900, DH_CK_TEST) == 0, 1);
 	expect("remove: a wait in a closing record is DH_E_HANDLE", dh_cchan_wait(c, 0, 0), DH_E_HANDLE);
 	dh_cchan_leave(c);
 	expect("leave: the last call out runs free_kind exactly once", atomic_load(&freed), 2);
@@ -812,8 +814,8 @@ static void table_cases(void)
 	expect("remove: twice is nothing", atomic_load(&freed), 2);
 	expect("remove: the bell is released (no names left)", refs() - r0, 0);
 	// closing is read without the lock by dh_cchan_closing (waiters poll it) and stored by the close: TSan reports it if the store is not atomic
-	dh_cchan_add(conn, 903, 0, 0, none, none, 0, 0);
-	c = dh_cchan_enter(conn, 903);
+	dh_cchan_add(conn, 903, DH_CK_TEST, 0, 0, none, none, 0, 0);
+	c = dh_cchan_enter(conn, 903, DH_CK_TEST);
 	{ struct poll_t p = { c, 0 }; pthread_t th;
 		pthread_create(&th, 0, poller, &p);
 		nap_ms(50);
@@ -824,8 +826,8 @@ static void table_cases(void)
 	// an internal region: mapped once at add, hidden from dh_map and dh_sync
 	dh_region_create(&r, 4 * DH_REGION_UNIT);
 	dh_cregion_desc d[2] = { { 5, extra_ref(r.entry), r.size, DH_MAP_READ | DH_MAP_WRITE, 1 }, { 6, 0, 0, 0, 0 } };
-	expect("internal: add", dh_cchan_add(conn, 901, d, 1, none, none, 0, 0), DH_OK);
-	c = dh_cchan_enter(conn, 901);
+	expect("internal: add", dh_cchan_add(conn, 901, DH_CK_TEST, d, 1, none, none, 0, 0), DH_OK);
+	c = dh_cchan_enter(conn, 901, DH_CK_TEST);
 	uint64_t addr = 0;
 	expect("internal: the address between enter and leave", dh_cchan_region(c, 5, &addr), DH_OK);
 	((volatile char *)addr)[7] = 0x44;
@@ -843,44 +845,44 @@ static void table_cases(void)
 	dh_region_create(&r, 2 * DH_REGION_UNIT); dh_region_create(&s, DH_REGION_UNIT);
 	int e1 = entries(), r1 = refs();
 	dh_cregion_desc dup[2] = { { 1, extra_ref(r.entry), r.size, DH_MAP_READ, 0 }, { 1, extra_ref(r.entry), r.size, DH_MAP_READ, 0 } };
-	expect("add: the same region id twice is DH_E_INVAL", dh_cchan_add(conn, 902, dup, 2, none, none, 0, 0), DH_E_INVAL);
+	expect("add: the same region id twice is DH_E_INVAL", dh_cchan_add(conn, 902, DH_CK_TEST, dup, 2, none, none, 0, 0), DH_E_INVAL);
 	dh_cregion_desc odd[1] = { { 1, extra_ref(r.entry), r.size - 1, DH_MAP_READ, 0 } };
-	expect("add: a size off the unit is DH_E_INVAL", dh_cchan_add(conn, 902, odd, 1, none, none, 0, 0), DH_E_INVAL);
+	expect("add: a size off the unit is DH_E_INVAL", dh_cchan_add(conn, 902, DH_CK_TEST, odd, 1, none, none, 0, 0), DH_E_INVAL);
 	dh_cregion_desc pz[1] = { { 1, extra_ref(r.entry), r.size, 0, 0 } };
-	expect("add: prot 0 is DH_E_INVAL", dh_cchan_add(conn, 902, pz, 1, none, none, 0, 0), DH_E_INVAL);
+	expect("add: prot 0 is DH_E_INVAL", dh_cchan_add(conn, 902, DH_CK_TEST, pz, 1, none, none, 0, 0), DH_E_INVAL);
 	dh_cregion_desc pw[1] = { { 1, extra_ref(r.entry), r.size, DH_MAP_WRITE, 0 } };
-	expect("add: write without read is DH_E_INVAL", dh_cchan_add(conn, 902, pw, 1, none, none, 0, 0), DH_E_INVAL);
+	expect("add: write without read is DH_E_INVAL", dh_cchan_add(conn, 902, DH_CK_TEST, pw, 1, none, none, 0, 0), DH_E_INVAL);
 	dh_cregion_desc id0[1] = { { 0, extra_ref(r.entry), r.size, DH_MAP_READ, 0 } };
-	expect("add: id 0 is DH_E_INVAL", dh_cchan_add(conn, 902, id0, 1, none, none, 0, 0), DH_E_INVAL);
+	expect("add: id 0 is DH_E_INVAL", dh_cchan_add(conn, 902, DH_CK_TEST, id0, 1, none, none, 0, 0), DH_E_INVAL);
 	{ // a list that cannot be read: DH_E_INVAL, and nothing is taken over (the caller keeps entries, bells and the kind's state)
 		mach_port_t brx = 0, btx = 0, ba[2], bt[2]; dh_cregion_desc big[33]; int f0 = atomic_load(&freed); mach_port_urefs_t s0 = 0, s1 = 0, v = 0;
 		dh_cchan_bell_new(&brx, &btx); ba[0] = brx; ba[1] = MACH_PORT_NULL; bt[0] = btx; bt[1] = MACH_PORT_NULL;
 		for (uint32_t i = 0; i < 33; i++) big[i] = (dh_cregion_desc){ i + 1, r.entry, r.size, DH_MAP_READ, 0 };
 		mach_port_get_refs(T, r.entry, MACH_PORT_RIGHT_SEND, &s0);
-		expect("add: 33 regions is DH_E_INVAL", dh_cchan_add(conn, 902, big, 33, ba, bt, &marker, count_free), DH_E_INVAL);
+		expect("add: 33 regions is DH_E_INVAL", dh_cchan_add(conn, 902, DH_CK_TEST, big, 33, ba, bt, &marker, count_free), DH_E_INVAL);
 		mach_port_get_refs(T, r.entry, MACH_PORT_RIGHT_SEND, &s1); mach_port_get_refs(T, brx, MACH_PORT_RIGHT_RECEIVE, &v);
 		expect("add: 33 regions: the entry and the bell are still the caller's, free_kind did not run", (s1 != s0) + (v != 1) + (atomic_load(&freed) != f0), 0);
-		expect("add: reg NULL with n = 1 is DH_E_INVAL", dh_cchan_add(conn, 902, 0, 1, ba, bt, &marker, count_free), DH_E_INVAL);
+		expect("add: reg NULL with n = 1 is DH_E_INVAL", dh_cchan_add(conn, 902, DH_CK_TEST, 0, 1, ba, bt, &marker, count_free), DH_E_INVAL);
 		mach_port_get_refs(T, brx, MACH_PORT_RIGHT_RECEIVE, &v);
 		expect("add: reg NULL with n = 1: the bell is still the caller's, free_kind did not run", (v != 1) + (atomic_load(&freed) != f0), 0);
 		dh_cchan_bell_free(&brx, &btx);
 	}
 	dh_cregion_desc ok1[1] = { { 1, extra_ref(r.entry), r.size, DH_MAP_READ | DH_MAP_WRITE, 0 } };
-	expect("add: a stale connection is DH_E_HANDLE", dh_cchan_add(conn + 1, 902, ok1, 1, none, none, 0, 0), DH_E_HANDLE);
+	expect("add: a stale connection is DH_E_HANDLE", dh_cchan_add(conn + 1, 902, DH_CK_TEST, ok1, 1, none, none, 0, 0), DH_E_HANDLE);
 	dh_cregion_desc sh[1] = { { 1, extra_ref(s.entry), 2 * DH_REGION_UNIT, DH_MAP_READ, 0 } };
-	expect("add: an entry shorter than promised is DH_E_PROVIDER", dh_cchan_add(conn, 902, sh, 1, none, none, 0, 0), DH_E_PROVIDER);
+	expect("add: an entry shorter than promised is DH_E_PROVIDER", dh_cchan_add(conn, 902, DH_CK_TEST, sh, 1, none, none, 0, 0), DH_E_PROVIDER);
 	dh_cregion_desc nw[1] = { { 1, 0, r.size, DH_MAP_READ | DH_MAP_WRITE, 0 } }; mach_port_t ro = 0;
 	dh_region_sub_readonly(&r, 0, r.size, &ro); nw[0].entry = ro;
-	expect("add: a read-only entry offered for write is DH_E_PROVIDER", dh_cchan_add(conn, 902, nw, 1, none, none, 0, 0), DH_E_PROVIDER);
+	expect("add: a read-only entry offered for write is DH_E_PROVIDER", dh_cchan_add(conn, 902, DH_CK_TEST, nw, 1, none, none, 0, 0), DH_E_PROVIDER);
 	mach_port_t same; dh_cchan_bell_new(&same, &tx2[0]); mach_port_t rr[2] = { same, same }; mach_port_deallocate(T, tx2[0]);
-	expect("add: one bell name twice is DH_E_INVAL", dh_cchan_add(conn, 902, 0, 0, rr, none, 0, 0), DH_E_INVAL);
+	expect("add: one bell name twice is DH_E_INVAL", dh_cchan_add(conn, 902, DH_CK_TEST, 0, 0, rr, none, 0, 0), DH_E_INVAL);
 	expect("add: every refused description released all it held (entries)", entries(), e1);
 	expect("add: and (references)", refs(), r1);
 	dh_region_destroy(&r); dh_region_destroy(&s);
 	// the connection queue, ch 0
 	dh_cchan_bell_new(&rx[0], &tx[0]);
-	expect("ch 0: add", dh_cchan_add(conn, 0, 0, 0, rx, 0, 0, 0), DH_OK);
-	c = dh_cchan_enter(conn, 0);
+	expect("ch 0: add", dh_cchan_add(conn, 0, DH_CK_TEST, 0, 0, rx, 0, 0, 0), DH_OK);
+	c = dh_cchan_enter(conn, 0, DH_CK_TEST);
 	dh_bell_ring(tx[0]);
 	expect("ch 0: its bell 0 works", dh_cchan_wait(c, 0, 2000000), DH_OK);
 	dh_cchan_leave(c);
@@ -912,16 +914,16 @@ static void table_cases(void)
 		mach_port_allocate(T, MACH_PORT_RIGHT_RECEIVE, &x); mach_port_insert_right(T, x, x, MACH_MSG_TYPE_MAKE_SEND); mach_port_mod_refs(T, x, MACH_PORT_RIGHT_RECEIVE, -1); // x: a dead name
 		dh_cchan_bell_free(&nx, &x); expect("bell_free: a tx that is a dead name is released", refs_n(1) - d0, 0);
 		dh_cchan_bell_new(&a0, &t0); mach_port_deallocate(T, t0); dup[0] = dup[1] = a0;
-		expect("add: one receive right listed twice is refused and released once", dh_cchan_add(conn, 960, 0, 0, dup, 0, 0, 0) + 100 * (refs_n(1) - d0), DH_E_INVAL);
+		expect("add: one receive right listed twice is refused and released once", dh_cchan_add(conn, 960, DH_CK_TEST, 0, 0, dup, 0, 0, 0) + 100 * (refs_n(1) - d0), DH_E_INVAL);
 	}
 	{ // two connections, and two channels on one connection, in the table at once
 		uint32_t c2, v, md; int m1 = 0, m2 = 0, m3 = 0, f0 = atomic_load(&freed); dh_connect(DH_API_VERSION, 0, &c2, &v, &md);
-		int32_t st = dh_cchan_add(conn, 950, 0, 0, 0, 0, &m1, count_free) | dh_cchan_add(c2, 950, 0, 0, 0, 0, &m2, count_free) | dh_cchan_add(c2, 951, 0, 0, 0, 0, &m3, count_free);
-		dh_cchan *x = dh_cchan_enter(conn, 950), *y = dh_cchan_enter(c2, 950), *z = dh_cchan_enter(c2, 951);
+		int32_t st = dh_cchan_add(conn, 950, DH_CK_TEST, 0, 0, 0, 0, &m1, count_free) | dh_cchan_add(c2, 950, DH_CK_TEST, 0, 0, 0, 0, &m2, count_free) | dh_cchan_add(c2, 951, DH_CK_TEST, 0, 0, 0, 0, &m3, count_free);
+		dh_cchan *x = dh_cchan_enter(conn, 950, DH_CK_TEST), *y = dh_cchan_enter(c2, 950, DH_CK_TEST), *z = dh_cchan_enter(c2, 951, DH_CK_TEST);
 		expect("table: the same channel number on two connections is two records", st + (x && y && x != y) * 10, 10);
 		expect("table: each is found by its own connection", (x && dh_cchan_kind(x) == &m1) + 2 * (y && dh_cchan_kind(y) == &m2) + 4 * (z && dh_cchan_kind(z) == &m3), 7);
 		dh_cchan_leave(x); dh_cchan_leave(y); dh_cchan_leave(z);
-		dh_disconnect(c2); dh_cchan *w = dh_cchan_enter(conn, 950), *u = dh_cchan_enter(c2, 950), *t = dh_cchan_enter(c2, 951);
+		dh_disconnect(c2); dh_cchan *w = dh_cchan_enter(conn, 950, DH_CK_TEST), *u = dh_cchan_enter(c2, 950, DH_CK_TEST), *t = dh_cchan_enter(c2, 951, DH_CK_TEST);
 		expect("table: dh_disconnect closes every record of its connection and none of another", (w != 0) + 2 * (u != 0) + 4 * (t != 0) + 10 * (atomic_load(&freed) - f0), 21);
 		if (w) dh_cchan_leave(w); dh_cchan_remove(conn, 950);
 	}
@@ -930,9 +932,9 @@ static void table_cases(void)
 		dh_cchan_bell_new(&ar[0], &at[0]); mach_port_deallocate(T, at[0]); dh_region_create(&s, DH_REGION_UNIT);
 		dh_cregion_desc dd = { 1, extra_ref(s.entry), s.size, DH_MAP_READ, 0 };
 		int32_t st = dh_connect(DH_API_VERSION, 0, &c2, &v, &md); dh_test_add_hook = hook_disconnect;
-		st |= dh_cchan_add(c2, 910, &dd, 1, ar, 0, &marker, count_free); dh_test_add_hook = 0;
+		st |= dh_cchan_add(c2, 910, DH_CK_TEST, &dd, 1, ar, 0, &marker, count_free); dh_test_add_hook = 0;
 		expect("add: the connection ended between the check and the link: add fails", st == DH_E_HANDLE, 1);
-		dh_cchan *g = dh_cchan_enter(c2, 910); if (g) dh_cchan_leave(g);
+		dh_cchan *g = dh_cchan_enter(c2, 910, DH_CK_TEST); if (g) dh_cchan_leave(g);
 		expect("add: and no record is left, the kind's state is freed", (g != 0) + 10 * (atomic_load(&freed) - f0), 10);
 		dh_region_destroy(&s); expect("add: and nothing is left of its rights or entries", (entries() - e2) + (refs() - rr), 0);
 	}
@@ -944,7 +946,7 @@ static void kill_cases(void)
 	uint32_t ch = 0, len = 0; uint8_t *p = 0;
 	expect("open with rings", dh_test_rk_open(conn, 0, 1 << 20, 3 * DH_REGION_UNIT + 68, 8, &ch), DH_OK);
 	expect("map", mapped_len(ch, 1, DH_MAP_READ | DH_MAP_WRITE, &p, &len), DH_OK);
-	dh_cchan *c = dh_cchan_enter(conn, ch);
+	dh_cchan *c = dh_cchan_enter(conn, ch, DH_CK_TEST);
 	struct wt a = WT(ch, 0, DH_WAIT_FOREVER), b = WT(ch, 1, 5000000);
 	pthread_create(&a.th, 0, waiter, &a); pthread_create(&b.th, 0, waiter, &b);
 	nap_ms(200);
@@ -959,7 +961,7 @@ static void kill_cases(void)
 	expect("unmap still works: a dead provider keeps no one from unmapping", dh_unmap(conn, ch, 1), DH_OK);
 	dh_cchan_leave(c);
 	dh_disconnect(conn);
-	expect("disconnect: the record is gone, the mapping with it", dh_cchan_enter(conn, ch) == 0 && !mapped((uint64_t)(uintptr_t)p, 1), 1);
+	expect("disconnect: the record is gone, the mapping with it", dh_cchan_enter(conn, ch, DH_CK_TEST) == 0 && !mapped((uint64_t)(uintptr_t)p, 1), 1);
 }
 
 // The connection ends under waiting threads: by the provider's policy, by this process's dh_disconnect, and by the death of the provider.
@@ -984,16 +986,16 @@ static void policy_cases(void)
 	}
 	{ // a ring gives the reasons a wait gives
 		dh_reply_buf m; rk_destroy dd = { .h = { .msgh_size = sizeof dd, .msgh_id = RK_BASE + RK_DESTROY } }; uint32_t c2; dh_cchan *c;
-		bad = dh_test_rk_open(conn, 0, 1 << 20, 0, 0, &ch) != DH_OK; c = dh_cchan_enter(conn, ch); dd.handle = ch;
+		bad = dh_test_rk_open(conn, 0, 1 << 20, 0, 0, &ch) != DH_OK; c = dh_cchan_enter(conn, ch, DH_CK_TEST); dd.handle = ch;
 		dh_call(conn, &dd.h, sizeof(rk_destroy_rep), 0, &m); nap_ms(200); // the provider closes this channel alone
 		int32_t g = dh_cchan_ring(c, 0), k = dh_conn_check(conn, 1);
 		expect("ring: the provider closed this channel alone: DH_E_HANDLE, the connection is fine", (g == DH_E_HANDLE) + 2 * (k == 0), 3);
 		dh_cchan_leave(c); dh_cchan_remove(conn, ch);
-		bad = dh_test_rk_open(conn, 0, 1 << 20, 0, 0, &ch) != DH_OK; c = dh_cchan_enter(conn, ch); dh_cchan_remove(conn, ch);
+		bad = dh_test_rk_open(conn, 0, 1 << 20, 0, 0, &ch) != DH_OK; c = dh_cchan_enter(conn, ch, DH_CK_TEST); dh_cchan_remove(conn, ch);
 		expect("ring: after this process closed the channel: DH_E_HANDLE", bad + 2 * (dh_cchan_ring(c, 0) == DH_E_HANDLE), 2); dh_cchan_leave(c);
 		int gone = 0, disc = 0, rg = 0, rd = 0; dh_disconnect(conn);
 		for (int i = 0; i < 50; i++) { // a policy disconnect, then a ring or a dh_disconnect as the first call
-			dh_connect(DH_API_VERSION, 0, &c2, &v, &md); conn = c2; dh_test_rk_open(conn, 0, 1 << 20, 0, 0, &ch); c = dh_cchan_enter(conn, ch); dh_test_rk_ctl(conn, ch, RK_DISC, 7, 0, 0);
+			dh_connect(DH_API_VERSION, 0, &c2, &v, &md); conn = c2; dh_test_rk_open(conn, 0, 1 << 20, 0, 0, &ch); c = dh_cchan_enter(conn, ch, DH_CK_TEST); dh_test_rk_ctl(conn, ch, RK_DISC, 7, 0, 0);
 			if (i & 1) { int32_t r; for (long e = now_ms() + 2000; !(r = dh_cchan_ring(c, 0)) && now_ms() < e;) {} rg += r == DH_E_PROVIDER_GONE; rd += r == DH_E_DISCONNECTED; }
 			else nap_ms(60);
 			dh_cchan_leave(c); int32_t r = dh_disconnect(conn); if (!(i & 1)) { gone += r == DH_E_PROVIDER_GONE; disc += r == DH_E_DISCONNECTED; }
@@ -1007,7 +1009,7 @@ static void policy_cases(void)
 		bad += !(wait_done(&p, 20) && wait_done(&q, 15)); pthread_join(p.th, 0); pthread_join(q.th, 0);
 		expect("close: two waiters on one bell both end at once with DH_E_HANDLE", bad + (atomic_load(&p.r) != DH_E_HANDLE) + (atomic_load(&q.r) != DH_E_HANDLE), 0);
 	}
-	bad = dh_test_rk_open(conn, RK_PROBE, 0, 0, 0, &ch) != DH_OK; dh_cchan *dc = dh_cchan_enter(conn, ch); uint32_t ch2; bad += dh_test_rk_open(conn, 0, 1 << 20, 0, 0, &ch2) != DH_OK; dh_cchan *dc2 = dh_cchan_enter(conn, ch2);
+	bad = dh_test_rk_open(conn, RK_PROBE, 0, 0, 0, &ch) != DH_OK; dh_cchan *dc = dh_cchan_enter(conn, ch, DH_CK_TEST); uint32_t ch2; bad += dh_test_rk_open(conn, 0, 1 << 20, 0, 0, &ch2) != DH_OK; dh_cchan *dc2 = dh_cchan_enter(conn, ch2, DH_CK_TEST);
 	struct wt a = WT(ch, 0, DH_WAIT_FOREVER), b = WT(ch, 1, 5000000);
 	pthread_create(&a.th, 0, waiter, &a); pthread_create(&b.th, 0, waiter, &b); nap_ms(50); kill(prov, SIGKILL);
 	bad += !(wait_done(&a, 5000) && atomic_load(&a.r) == DH_E_PROVIDER_GONE) + !(wait_done(&b, 5000) && atomic_load(&b.r) == DH_E_PROVIDER_GONE);
@@ -1022,7 +1024,7 @@ static void policy_cases(void)
 // DH_E_PROVIDER_GONE; a closed channel of a living provider is tested in policy mode ("ring: the provider closed this channel alone").
 // One kill per process, because the provider and the connection are per process: exit 0 = the ring ended with PROVIDER_GONE, 10 = with HANDLE and the next request said
 // PROVIDER_GONE, anything else is wrong.
-static void *ringer(void *a) { struct wt *w = a; dh_cchan *c = dh_cchan_enter(conn, w->ch); int32_t r = DH_OK; for (long end = now_ms() + 5000; r == DH_OK && now_ms() < end; ) r = dh_cchan_ring(c, (int)(w->us++ & 1)); atomic_store(&w->r, r); atomic_store(&w->done, 1); dh_cchan_leave(c); return 0; }
+static void *ringer(void *a) { struct wt *w = a; dh_cchan *c = dh_cchan_enter(conn, w->ch, DH_CK_TEST); int32_t r = DH_OK; for (long end = now_ms() + 5000; r == DH_OK && now_ms() < end; ) r = dh_cchan_ring(c, (int)(w->us++ & 1)); atomic_store(&w->r, r); atomic_store(&w->done, 1); dh_cchan_leave(c); return 0; }
 static int killring_one(const char *bin, const char *log, int i)
 {
 	uint32_t ch = 0; int ps = 0;
@@ -1051,13 +1053,161 @@ static void killring_cases(const char *bin, const char *log, int n)
 	expect("ring: 200 kills during rings: every end is PROVIDER_GONE, or HANDLE followed by PROVIDER_GONE", bad, 0);
 }
 
+
+// ---- fork and kinds (macos/dh-client-fork) ----
+// The child of a fork has the parent's tables but none of its rights or mappings: every call on a handle of the parent is DH_E_HANDLE and touches nothing, and the child
+// can connect anew. The child reports with one byte per check through a pipe (the client library is the only thing it runs). A lock that another thread of the parent holds at the
+// fork must not hang it (dh_test_lock_hook holds the table lock of the channels or of the connections on the thread that asks).
+enum { FK_N = 24 };
+static _Atomic int hold_which = -1, hold_held, hold_release; static pthread_t holder;
+static void lock_hook(int w)
+{
+	if (w == atomic_load(&hold_which) && pthread_equal(pthread_self(), holder)) { atomic_store(&hold_which, -1); atomic_store(&hold_held, 1); while (!atomic_load(&hold_release)) usleep(500); }
+}
+static void *holder_thr(void *a) { uint32_t lo, hi, len, ch = (uint32_t)(uintptr_t)a; holder = pthread_self(); dh_map(conn, ch, 1, DH_MAP_READ, &lo, &hi, &len); dh_unmap(conn, ch, 1); return 0; }
+static char fk_name[96];
+static int fk_child(uint32_t ch, uint64_t addr, uint32_t size, uint32_t ring_port, int full, char *res)
+{
+	uint32_t lo, hi, len, u, v, md, c2 = 0, ch2 = 0; int k = 0, coll = 0; mach_port_t own[12000]; int nown = 0;
+	memset(res, '0', FK_N);
+	hold_which = -1;
+	if (full) { // take names and addresses that the parent's handles may mean: the child allocates ports until one has the parent's doorbell name, and memory at the parent's mapping
+		for (; nown < 12000; nown++) { if (mach_port_allocate(T, MACH_PORT_RIGHT_RECEIVE, &own[nown])) break; if (own[nown] == ring_port) { coll = 1; nown++; break; } }
+	}
+	mach_vm_address_t own_mem = (mach_vm_address_t)addr; int have_mem = 0;
+	if (full && !mach_vm_allocate(T, &own_mem, size, VM_FLAGS_FIXED)) { memset((void *)(uintptr_t)own_mem, 0x5a, size); have_mem = 1; }
+	res[k++] = '0' + (dh_map(conn, ch, 1, DH_MAP_READ, &lo, &hi, &len) == DH_E_HANDLE);
+	res[k++] = '0' + (dh_sync(conn, ch, 1, DH_SYNC_TO_PROVIDER, 0, 16) == DH_E_HANDLE);
+	res[k++] = '0' + (dh_unmap(conn, ch, 1) == DH_E_HANDLE);
+	res[k++] = '0' + (dh_doorbell_port(conn, ch, &u) == DH_E_HANDLE);
+	res[k++] = '0' + (dh_test_rk_ctl(conn, ch, RK_READ, 0, 0, 0) == DH_E_HANDLE);
+	res[k++] = '0' + (dh_test_rk_close(conn, ch) == DH_E_HANDLE);
+	res[k++] = '0' + (dh_disconnect(conn) == DH_E_HANDLE);
+	res[k++] = '0' + (dh_cchan_enter(conn, ch, DH_CK_TEST) == NULL);
+	int ok = 1; for (int i = 0; i < nown; i++) { mach_port_type_t ty = 0; if (mach_port_type(T, own[i], &ty) || !(ty & MACH_PORT_TYPE_RECEIVE)) ok = 0; }
+	res[k++] = '0' + ok; // the child's own ports are whole
+	ok = 1; if (have_mem) for (uint32_t i = 0; i < size; i += 4096) if (((volatile uint8_t *)(uintptr_t)own_mem)[i] != 0x5a) ok = 0;
+	res[k++] = '0' + (ok && (have_mem || !full));
+	{ // the child reaches the test's machsrv through the registered name (a guest's own bootstrap port does it itself); the host-side library resolves again in the child
+		mach_port_t real = MACH_PORT_NULL, sp = MACH_PORT_NULL; int rr = task_get_special_port(T, TASK_BOOTSTRAP_PORT, &real) || bootstrap_look_up(real, fk_name, &sp);
+		if (!rr) { bootstrap_port = sp; rr = dh_host_resolve(); }
+		res[k++] = '0' + (!rr && dh_connect(DH_API_VERSION, 0, &c2, &v, &md) == DH_OK);
+	}
+	res[k++] = '0' + (c2 != conn);
+	ok = !dh_test_rk_open(c2, 0, 1 << 20, 0, 0, &ch2) && !dh_map(c2, ch2, 1, DH_MAP_READ | DH_MAP_WRITE, &lo, &hi, &len);
+	if (ok) { *(volatile uint8_t *)(uintptr_t)dh_u64(lo, hi) = 7; ok = !dh_unmap(c2, ch2, 1) && !dh_test_rk_close(c2, ch2); }
+	res[k++] = '0' + ok;
+	res[k++] = '0' + (dh_disconnect(c2) == DH_OK);
+	res[FK_N - 1] = '0' + coll; // not a result: did a port name collide
+	return k;
+}
+// Forks; the child runs fk_child and writes its bytes to the pipe. 0: the child reported and ended; -1: it hung (killed after 20 s) or died.
+static int fk_run(uint32_t ch, uint64_t addr, uint32_t size, uint32_t ring_port, int full, char *res)
+{
+	int fd[2]; if (pipe(fd)) return -1;
+	pid_t p = fork();
+	if (p < 0) { close(fd[0]); close(fd[1]); return -1; }
+	if (!p) { close(fd[0]); signal(SIGALRM, SIG_DFL); alarm(15); char r[FK_N]; fk_child(ch, addr, size, ring_port, full, r); (void)!write(fd[1], r, FK_N); _exit(0); }
+	close(fd[1]);
+	int st = 0, done = 0; for (long end = now_ms() + 20000; now_ms() < end && !(done = waitpid(p, &st, WNOHANG) == p); ) machsrv_step(&S, 5); // the child looks the provider up through machsrv, which this process serves
+	if (!done) { kill(p, SIGKILL); waitpid(p, &st, 0); }
+	memset(res, '0', FK_N); ssize_t n = done ? read(fd[0], res, FK_N) : 0; close(fd[0]);
+	return done && WIFEXITED(st) && WEXITSTATUS(st) == 0 && n == FK_N ? 0 : -1;
+}
+static int fk_all(const char *r, int from, int to) { for (int i = from; i < to; i++) if (r[i] != '1') return 0; return 1; }
+static _Atomic int hammer_stop; static _Atomic long hammer_n;
+static void *hammer(void *a)
+{
+	uint32_t ch = (uint32_t)(uintptr_t)a, lo, hi, len;
+	while (!atomic_load(&hammer_stop)) { dh_conn_check(conn, 1); if (!dh_map(conn, ch, 1, DH_MAP_READ, &lo, &hi, &len)) dh_unmap(conn, ch, 1); atomic_fetch_add(&hammer_n, 1); }
+	return 0;
+}
+extern uint32_t dh_test_fork_resets;
+static _Atomic int thr_go; static _Atomic int thr_in;
+static void *thr_call(void *a) { (void)a; atomic_fetch_add(&thr_in, 1); while (!atomic_load(&thr_go)) { } dh_conn_check(conn, 1); return 0; }
+// The child's threads all enter the client at the same moment: the tables are reset once.
+static int fk_threads(void)
+{
+	uint32_t before = dh_test_fork_resets; int fd[2]; if (pipe(fd)) return -1;
+	pid_t p = fork();
+	if (p < 0) return -1;
+	if (!p) {
+		close(fd[0]); signal(SIGALRM, SIG_DFL); alarm(15); pthread_t th[4]; atomic_store(&thr_go, 0); atomic_store(&thr_in, 0);
+		for (int i = 0; i < 4; i++) pthread_create(&th[i], 0, thr_call, 0);
+		while (atomic_load(&thr_in) < 4) { } atomic_store(&thr_go, 1);
+		for (int i = 0; i < 4; i++) pthread_join(th[i], 0);
+		char c = '0' + (dh_test_fork_resets == before + 1 ? 1 : 0); (void)!write(fd[1], &c, 1); _exit(0);
+	}
+	close(fd[1]);
+	int st = 0, done = 0; for (long end = now_ms() + 20000; now_ms() < end && !(done = waitpid(p, &st, WNOHANG) == p); ) nap_ms(5);
+	if (!done) { kill(p, SIGKILL); waitpid(p, &st, 0); }
+	char c = '0'; if (done) (void)!read(fd[0], &c, 1); close(fd[0]);
+	return done && c == '1' ? 1 : 0;
+}
+static void fork_cases(void)
+{
+	int marker = 0; mach_port_t rx[2] = { 0, 0 }; uint32_t ch = 0, lo = 0, hi = 0, len = 0; char r[FK_N];
+	// a record is found only by its own kind; the common calls take every kind
+	dh_cchan_bell_new(&rx[0], &(mach_port_t){ 0 });
+	expect("kind: a record of the audio kind is added", dh_cchan_add(conn, 950, DH_CK_AUDIO, 0, 0, rx, 0, &marker, 0), DH_OK);
+	expect("kind: the window and vdec kinds and the test kind do not find it", (dh_cchan_enter(conn, 950, DH_CK_WINDOW) != 0) + (dh_cchan_enter(conn, 950, DH_CK_VDEC) != 0) + (dh_cchan_enter(conn, 950, DH_CK_TEST) != 0), 0);
+	dh_cchan *c = dh_cchan_enter(conn, 950, DH_CK_AUDIO);
+	expect("kind: its own kind finds it, with its state", c != 0 && dh_cchan_kind(c) == &marker, 1);
+	if (c) dh_cchan_leave(c);
+	expect("kind: dh_map takes every kind (the record has no region: UNSUPPORTED, not HANDLE)", dh_map(conn, 950, 1, DH_MAP_READ, &lo, &hi, &len), DH_E_UNSUPPORTED);
+	dh_cchan_remove(conn, 950);
+	mach_port_t rx3[2] = { 0, 0 }, tx3[2] = { 0, 0 }; dh_cchan_bell_new(&rx3[0], &tx3[0]); int fr0 = 0; (void)fr0;
+	expect("kind: a record without a kind, or with an unknown one, is refused and takes nothing over", dh_cchan_add(conn, 951, 0, 0, 0, 0, 0, &marker, 0) + dh_cchan_add(conn, 951, 99, 0, 0, 0, 0, &marker, 0), 2 * DH_E_INVAL);
+	expect("  (and its bell is still ours)", mach_port_mod_refs(T, rx3[0], MACH_PORT_RIGHT_RECEIVE, 0), KERN_SUCCESS);
+	{ mach_port_t n = MACH_PORT_NULL; dh_cchan_bell_free(&rx3[0], &tx3[0]); (void)n; }
+
+	{ mach_port_t real = MACH_PORT_NULL; snprintf(fk_name, sizeof fk_name, "org.darlinghq.host.test.fork.%d", (int)getpid());
+	  expect("fork: the test's machsrv is registered for the child", task_get_special_port(T, TASK_BOOTSTRAP_PORT, &real) | bootstrap_register(real, fk_name, S.service), KERN_SUCCESS); }
+	// the parent's channel: a mapping, a pattern, a doorbell
+	expect("fork: a channel of the test kind opens and maps", dh_test_rk_open(conn, 0, 1 << 20, 0, 0, &ch) | dh_map(conn, ch, 1, DH_MAP_READ | DH_MAP_WRITE, &lo, &hi, &len), DH_OK);
+	uint64_t addr = dh_u64(lo, hi); *(volatile uint8_t *)(uintptr_t)(addr + 100) = 0xc3;
+	dh_cchan *pc = dh_cchan_enter(conn, ch, DH_CK_TEST); uint32_t rport = 0; if (pc) { dh_doorbell_port(conn, ch, &rport); dh_cchan_leave(pc); }
+	int ok = fk_run(ch, addr, len, rport, 1, r);
+	printf("#   the child's ports collided with the parent's doorbell name: %c\n", r[FK_N - 1]);
+	expect("fork: the child ended and reported", ok, 0);
+	expect("fork: in the child every call on a handle of the parent is DH_E_HANDLE, closing too (map, sync, unmap, doorbell, ctl, close, disconnect, enter)", fk_all(r, 0, 8), 1);
+	expect("fork: the child's own ports are whole after it closed the parent's handles", r[8] == '1', 1);
+	expect("fork: the child's own memory at the parent's address is whole", r[9] == '1', 1);
+	expect("fork: the child connects anew, with another handle", r[10] == '1' && r[11] == '1', 1);
+	expect("fork: the new connection of the child works (open, map, write, unmap, close, disconnect)", r[12] == '1' && r[13] == '1', 1);
+	uint32_t lo2, hi2, len2, w[4] = { 0 };
+	expect("fork: the parent goes on: the same mapping and its bytes, a ring from the provider and the wait for it", dh_map(conn, ch, 1, DH_MAP_READ | DH_MAP_WRITE, &lo2, &hi2, &len2) == DH_OK && dh_u64(lo2, hi2) == addr && *(volatile uint8_t *)(uintptr_t)(addr + 100) == 0xc3
+	       && dh_unmap(conn, ch, 1) == DH_OK && dh_test_rk_ctl(conn, ch, RK_RING, 0, 0, w) == DH_OK && (pc = dh_cchan_enter(conn, ch, DH_CK_TEST)) != 0 && dh_cchan_wait(pc, 0, 2000000) == DH_OK, 1);
+	if (pc) dh_cchan_leave(pc);
+	// another thread holds a lock at the fork
+	for (int which = 0; which < 2; which++) {
+		pthread_t th; atomic_store(&hold_held, 0); atomic_store(&hold_release, 0); dh_test_lock_hook = lock_hook; atomic_store(&hold_which, which);
+		pthread_create(&th, 0, holder_thr, (void *)(uintptr_t)ch);
+		for (long end = now_ms() + 5000; now_ms() < end && !atomic_load(&hold_held); ) nap_ms(1);
+		int held = atomic_load(&hold_held);
+		ok = held ? fk_run(ch, addr, len, rport, 0, r) : -2;
+		atomic_store(&hold_release, 1); pthread_join(th, 0); dh_test_lock_hook = 0;
+		expect(which ? "fork: while another thread holds the connection lock: the child does not hang, is refused on the parent's handles and connects anew" : "fork: while another thread holds the channel table lock: the child does not hang, is refused on the parent's handles and connects anew", held && ok == 0 && fk_all(r, 0, 8) && r[10] == '1' && r[12] == '1', 1);
+	}
+	expect("fork: the thread that held the lock finished, and the parent still works", dh_map(conn, ch, 1, DH_MAP_READ, &lo2, &hi2, &len2) == DH_OK && dh_unmap(conn, ch, 1) == DH_OK, 1);
+	// fork under load: 4 threads call the client all the time (the reviewer saw 4 hangs in 150 forks)
+	{ pthread_t th[4]; atomic_store(&hammer_stop, 0); for (int i = 0; i < 4; i++) pthread_create(&th[i], 0, hammer, (void *)(uintptr_t)ch);
+	  int hung = 0, bad = 0; for (int i = 0; i < 150; i++) { int e = fk_run(ch, addr, len, rport, 0, r); hung += e != 0; bad += e == 0 && !(fk_all(r, 0, 8) && r[10] == '1' && r[12] == '1' && r[13] == '1'); }
+	  atomic_store(&hammer_stop, 1); for (int i = 0; i < 4; i++) pthread_join(th[i], 0);
+	  expect("fork: 150 forks while 4 threads call the client: no child hangs", hung, 0);
+	  expect("  and every child is refused on the parent's handles and connects anew", bad, 0); }
+	{ int good = 0; for (int i = 0; i < 20; i++) good += fk_threads(); expect("fork: four threads of a child enter together: the tables are reset exactly once (20 forks)", good, 20); }
+	expect("fork: after all of it the parent's channel is whole", dh_test_rk_ctl(conn, ch, RK_READ, 100, 0, w) == DH_OK && w[0] == 0xc3, 1);
+	dh_test_rk_close(conn, ch);
+}
+
 int main(int argc, char **argv)
 {
 	const char *m = argc > 1 ? argv[1] : "";
 	setvbuf(stdout, 0, _IOLBF, 0);
-	if (!strcmp(m, "cross") || !strcmp(m, "table") || !strcmp(m, "kill") || !strcmp(m, "policy")) {
+	if (!strcmp(m, "cross") || !strcmp(m, "table") || !strcmp(m, "kill") || !strcmp(m, "policy") || !strcmp(m, "fork")) {
 		if (argc < 4 || start_provider(argv[2], argv[3])) { printf("FAIL the provider did not start\n"); printf("CASES %d\n", ncases + 1); return 1; }
-		if (!strcmp(m, "cross")) cross_cases(); else if (!strcmp(m, "table")) table_cases(); else if (!strcmp(m, "policy")) policy_cases(); else kill_cases();
+		if (!strcmp(m, "cross")) cross_cases(); else if (!strcmp(m, "table")) table_cases(); else if (!strcmp(m, "fork")) fork_cases(); else if (!strcmp(m, "policy")) policy_cases(); else kill_cases();
 		if (prov > 0) kill(prov, SIGKILL);
 		printf("CASES %d\n", ncases);
 		return fails != 0;

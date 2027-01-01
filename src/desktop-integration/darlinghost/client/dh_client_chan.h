@@ -10,7 +10,8 @@
 // closing a channel or disconnecting while another thread is in a call is memory-safe. A mapping from dh_map is gone when the last call
 // leaves after a close: the caller must not use the memory after dh_unmap, a close or a disconnect.
 //
-// After a fork the child must not use the connections and channels of the parent: Mach rights are not inherited, so the records name nothing there.
+// After a fork the child has no connection and no channel of the parent's (dh_fork_check in dh_client_call.h): Mach rights are not inherited and the regions are not mapped, so every
+// call on a handle of the parent is DH_E_HANDLE, closing included, and nothing is released. The child can dh_connect anew.
 // dh_map of a region that is already mapped returns the SAME address and length (the flags must be the same, else DH_E_INVAL) and counts one
 // more map; each dh_map needs its own dh_unmap, and the last one unmaps. So two threads may map the same region.
 #ifndef DH_CLIENT_CHAN_H
@@ -18,7 +19,14 @@
 #include "dh_client_call.h"
 
 enum { DH_CCHAN_BELLS = 2, DH_CCHAN_MAX_REGIONS = 32 };
+// The kind of a channel, given to dh_cchan_add and asked for again by dh_cchan_enter: one table serves every kind, and a call of one kind on a channel of another must not
+// reach its state (a window call on an audio channel). A record of another kind is not found: DH_E_HANDLE. The common calls (dh_map, dh_sync, dh_unmap, dh_doorbell_port)
+// take every kind. 0 is not a kind: dh_cchan_add refuses it, like a bad list, taking nothing over.
+enum { DH_CK_WINDOW = 1, DH_CK_AUDIO, DH_CK_VDEC, DH_CK_TEST };
+// After a fork (dh_client_call.h) the tables of the child are empty: nothing of the parent's is released, and every call on a handle of the parent is DH_E_HANDLE.
+DH_HIDDEN void dh_cchan_reset_child(void);
 #ifdef DH_TEST_COUNTERS
+extern void (*dh_test_lock_hook)(int which); // test only, see dh_client.c
 extern void (*dh_test_add_hook)(uint32_t conn); // test only: dh_cchan_add calls it after its mappings, before it links the record
 #endif
 typedef struct dh_cchan dh_cchan;
@@ -39,13 +47,13 @@ typedef struct { uint32_t id; mach_port_t entry; uint32_t size, prot, internal; 
 // Each region: id not 0 and unique, size a non-zero multiple of 16 KiB, prot READ or READ|WRITE, and an entry that really maps with that size and
 // protection (tried now, so the open fails, not a later dh_map). At most DH_CCHAN_MAX_REGIONS.
 // DH_OK, DH_E_HANDLE (no such connection), DH_E_INVAL (bad description, ch already registered), DH_E_PROVIDER (an entry refused).
-DH_HIDDEN int32_t dh_cchan_add(uint32_t conn, uint32_t ch, const dh_cregion_desc *reg, uint32_t n, const mach_port_t *bell_rx, const mach_port_t *bell_tx,
+DH_HIDDEN int32_t dh_cchan_add(uint32_t conn, uint32_t ch, uint32_t ckind, const dh_cregion_desc *reg, uint32_t n, const mach_port_t *bell_rx, const mach_port_t *bell_tx,
                                void *kind, void (*free_kind)(void *));
 // Closes the record of (conn, ch): closing is marked, waiters woken, everything released when the last call leaves. No such record: nothing.
 DH_HIDDEN void dh_cchan_remove(uint32_t conn, uint32_t ch);
 
 // NULL (the kind returns DH_E_HANDLE): no such channel, or it is closing. Otherwise a use is taken, and it holds until dh_cchan_leave.
-DH_HIDDEN dh_cchan *dh_cchan_enter(uint32_t conn, uint32_t ch);
+DH_HIDDEN dh_cchan *dh_cchan_enter(uint32_t conn, uint32_t ch, uint32_t ckind);
 DH_HIDDEN void dh_cchan_leave(dh_cchan *c);
 // Between enter and leave: the kind's pointer, and 1 once the channel is closing (a loop in a kind's call checks it and returns DH_E_HANDLE).
 DH_HIDDEN void *dh_cchan_kind(const dh_cchan *c);

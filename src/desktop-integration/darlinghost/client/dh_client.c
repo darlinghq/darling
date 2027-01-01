@@ -8,8 +8,10 @@
 #include "dh_client_chan.h"
 #include <mach/mach_time.h>
 #include <pthread.h>
+#include <sched.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #ifdef DH_HOST_SIDE
 #include "darlinghost_host.h"
 #include "dh_bootstrap_raw.h"
@@ -26,9 +28,16 @@ static struct slot { uint32_t gen, state, pidversion; int dead, notice; mach_por
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 #ifdef DH_TEST_COUNTERS
 uint32_t dh_test_lookups; // test only: number of bootstrap lookups made
+uint32_t dh_test_fork_resets; // test only: how many times this process reset its tables after a fork
+void (*dh_test_lock_hook)(int which); // test only: called right after the table lock is taken (0: the channel table, 1: the connection slots), to hold it while a test forks
 uint32_t dh_test_call_ms = CALL_MS; // test only: the time limit of a call
 #undef CALL_MS
 #define CALL_MS dh_test_call_ms
+#endif
+#ifdef DH_TEST_COUNTERS
+#define LOCK_HOOK(w) do { if (dh_test_lock_hook) dh_test_lock_hook(w); } while (0)
+#else
+#define LOCK_HOOK(w) ((void)0)
 #endif
 #ifdef DH_HOST_SIDE
 static mach_port_t host_svc;
@@ -36,6 +45,38 @@ static int resolve_called;
 #endif
 
 static mach_port_t self(void) { return mach_task_self(); }
+
+// fork: see dh_client_call.h. owner: the pid that claimed the reset, done: the pid whose reset has finished. Only a CAS winner resets; a thread that lost waits for done.
+static pid_t fk_owner, fk_done;
+static void (*fk_hooks[8])(void);
+void dh_fork_hook(void (*fn)(void))
+{
+	for (int i = 0; i < 8; i++) {
+		void (*o)(void) = __atomic_load_n(&fk_hooks[i], __ATOMIC_ACQUIRE);
+		if (o == fn) return;
+		if (!o && __atomic_compare_exchange_n(&fk_hooks[i], &o, fn, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return;
+		if (o == fn) return;
+	}
+}
+void dh_fork_check(void)
+{
+	pid_t me = getpid(), o = __atomic_load_n(&fk_owner, __ATOMIC_ACQUIRE);
+	if (__atomic_load_n(&fk_done, __ATOMIC_ACQUIRE) == me) return;
+	if (o != me && __atomic_compare_exchange_n(&fk_owner, &o, me, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+		pthread_mutex_t fresh = PTHREAD_MUTEX_INITIALIZER;
+#ifdef DH_TEST_COUNTERS
+		__atomic_fetch_add(&dh_test_fork_resets, 1, __ATOMIC_RELAXED);
+#endif
+		mu = fresh; // no other thread of this process exists that could hold it: a lock of the parent's copy may be held for ever
+		for (int i = 0; i < SLOTS; i++) { uint32_t g = tab[i].gen; tab[i] = (struct slot){ .gen = g }; } // the parent's ports are not released, the generation stays
+#ifdef DH_HOST_SIDE
+		resolve_called = 0; host_svc = MACH_PORT_NULL;
+#endif
+		dh_cchan_reset_child();
+		for (int i = 0; i < 8; i++) { void (*f)(void) = __atomic_load_n(&fk_hooks[i], __ATOMIC_ACQUIRE); if (f) f(); }
+		__atomic_store_n(&fk_done, me, __ATOMIC_RELEASE);
+	} else while (__atomic_load_n(&fk_done, __ATOMIC_ACQUIRE) != me) sched_yield();
+}
 static void drop_recv(mach_port_t p) { if (p != MACH_PORT_NULL) mach_port_mod_refs(self(), p, MACH_PORT_RIGHT_RECEIVE, -1); }
 static void drop_send(mach_port_t p) { if (p != MACH_PORT_NULL) mach_port_deallocate(self(), p); }
 
@@ -75,6 +116,7 @@ int32_t dh_host_resolve(void)
 {
 	uint32_t pv;
 	mach_port_t svc = MACH_PORT_NULL;
+	dh_fork_check();
 	pthread_mutex_lock(&mu);
 	int32_t r = resolve_called ? DH_E_INVAL : DH_OK;
 	resolve_called = 1;
@@ -101,6 +143,7 @@ static struct slot *find(uint32_t h)
 mach_port_t dh_test_client_port(uint32_t conn)
 {
 	mach_port_t p = MACH_PORT_NULL;
+	dh_fork_check();
 	pthread_mutex_lock(&mu);
 	struct slot *s = find(conn);
 	if (s && !mach_port_insert_right(self(), s->client, s->client, MACH_MSG_TYPE_MAKE_SEND)) p = s->client;
@@ -144,7 +187,9 @@ static int32_t lost(struct slot *s) { poll_notice(s); return s->notice ? DH_E_DI
 // Handle validation plus the liveness probe: a dead connection port stays dead (DH_E_PROVIDER_GONE) for every later call.
 static int32_t use(uint32_t conn)
 {
+	dh_fork_check();
 	pthread_mutex_lock(&mu);
+	LOCK_HOOK(1);
 	struct slot *s = find(conn);
 	int32_t r = !s ? DH_E_HANDLE : DH_OK;
 	if (s && !s->dead && !s->notice && send_simple(s->port, DH_MSG_CONN_PING) == MACH_SEND_INVALID_DEST) s->dead = 1;
@@ -233,6 +278,7 @@ static int32_t ended(uint32_t conn, int32_t r, int dead)
 
 int32_t dh_call(uint32_t conn, mach_msg_header_t *q, uint32_t size, uint32_t n_desc, dh_reply_buf *m)
 {
+	dh_fork_check();
 	mach_port_t port = MACH_PORT_NULL;
 	uint32_t pv = 0;
 	pthread_mutex_lock(&mu);
@@ -264,6 +310,7 @@ int32_t dh_call(uint32_t conn, mach_msg_header_t *q, uint32_t size, uint32_t n_d
 int32_t dh_connect(uint32_t api_version, uint32_t flags, uint32_t *conn, uint32_t *provider_version, uint32_t *provider_mode)
 {
 	uint32_t pv, idx = SLOTS;
+	dh_fork_check();
 	if (!conn || !provider_version || !provider_mode || (flags & ~(DH_OFFSCREEN | DH_TEST))) return DH_E_INVAL;
 	if (parse_pv(getenv("DH_PROVIDER_PIDVERSION"), &pv)) return DH_E_PROVIDER;
 	mach_port_t svc = MACH_PORT_NULL, client = MACH_PORT_NULL, cport = MACH_PORT_NULL;
@@ -324,6 +371,7 @@ out:
 
 int32_t dh_disconnect(uint32_t conn)
 {
+	dh_fork_check();
 	pthread_mutex_lock(&mu);
 	struct slot *s = find(conn);
 	if (!s) { pthread_mutex_unlock(&mu); return DH_E_HANDLE; }
@@ -341,6 +389,7 @@ int32_t dh_disconnect(uint32_t conn)
 // See dh_client_chan.h. With ping, also the liveness probe that use() makes.
 int32_t dh_conn_check(uint32_t conn, int ping)
 {
+	dh_fork_check();
 	pthread_mutex_lock(&mu);
 	struct slot *s = find(conn);
 	if (ping && s) poll_notice(s); // a provider that ended the connection by policy said so before it closed anything: the notice is read first

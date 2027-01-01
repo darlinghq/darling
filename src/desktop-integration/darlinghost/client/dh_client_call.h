@@ -27,6 +27,14 @@ DH_HIDDEN int32_t dh_call_port(mach_port_t port, uint32_t pidversion, mach_msg_h
 // kind's client file must turn that into DH_E_HANDLE with its own count of the calls in a channel.
 DH_HIDDEN int32_t dh_call(uint32_t conn, mach_msg_header_t *q, uint32_t size, uint32_t n_desc, dh_reply_buf *m);
 
+// fork. A child has its parent's tables but none of its rights or mappings. Every entry point of the client files calls dh_fork_check BEFORE it takes any lock
+// (dh_client.c, dh_client_chan.c do; a kind's file that has locks of its own registers a reset with dh_fork_hook and its entry points reach dh_conn_check first). In a new
+// process (pid differs from the owner's) exactly one thread resets everything (fresh locks, no connection, no channel, nothing of the parent's released: the names mean nothing
+// or something else here, and the memory is not mapped), the others wait for it. Slot generations are kept, so a handle of the parent is never the handle of a new connection.
+// vfork and posix_spawn are not touched (the child is gone or runs another program). dh_fork_hook: fn runs in the child, in the reset, after the tables (at most 8, a repeated fn once).
+DH_HIDDEN void dh_fork_check(void);
+DH_HIDDEN void dh_fork_hook(void (*fn)(void));
+
 // The body, after the descriptors.
 static inline const void *dh_reply_body(const dh_reply_buf *m, uint32_t n_desc) { return m->b + sizeof(mach_msg_header_t) + (n_desc ? 4 + 12 * n_desc : 0); }
 // The name in descriptor i: test it with MACH_PORT_VALID, it is MACH_PORT_NULL if the provider set none and MACH_PORT_DEAD if the port has died.

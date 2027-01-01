@@ -27,7 +27,7 @@ int32_t dh_test_rk_open(uint32_t conn, uint32_t flags, uint32_t size, uint32_t r
 	handle = body[1]; sz = body[2];
 	dh_cregion_desc reg[2] = { { 1, dh_reply_port(&m, 0), sz, DH_MAP_READ | DH_MAP_WRITE, 0 }, { 2, dh_reply_port(&m, 1), sz, DH_MAP_READ, 0 } };
 	ptx[0] = dh_reply_port(&m, 2); ptx[1] = dh_reply_port(&m, 3);
-	r = dh_cchan_add(conn, handle, reg, flags & RK_PROBE ? 0 : 2, rx, ptx, NULL, NULL); // takes every right, also when it fails
+	r = dh_cchan_add(conn, handle, DH_CK_TEST, reg, flags & RK_PROBE ? 0 : 2, rx, ptx, NULL, NULL); // takes every right, also when it fails
 	if (r) {
 		rk_destroy d = { .h = { .msgh_size = sizeof d, .msgh_id = RK_BASE + RK_DESTROY }, .handle = handle };
 		dh_call(conn, &d.h, sizeof(rk_destroy_rep), 0, &m);
