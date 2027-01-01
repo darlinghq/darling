@@ -21,6 +21,20 @@ static void expect(BOOL ok, NSString *what)
     }
 }
 
+// A step that raises is a failure of its own, and the steps after it still run.
+static NSString *step;
+
+static void begin(NSString *name)
+{
+    step = name;
+    printf("step: %s\n", [name UTF8String]);
+}
+
+static void threw(id exception)
+{
+    expect(NO, [NSString stringWithFormat: @"%@: exception: %@", step, exception]);
+}
+
 @interface RVPanel : NSObject
 @end
 
@@ -31,6 +45,8 @@ static void expect(BOOL ok, NSString *what)
     return self;
 }
 - (id)mainWindow { return nil; }
+// The shared document controller asks for it when it is first made, to list the recent documents.
+- (id)mainMenu { return nil; }
 - (NSInteger)runModalForWindow:(id)window { return answer; }
 @end
 
@@ -331,6 +347,7 @@ int main(void)
     }
     NSString *folder = [NSString stringWithUTF8String: name];
     NSString *path = [folder stringByAppendingPathComponent: @"doc.txt"];
+    RVDocument *document = nil;
 
     struct { NSString *name; Class kind; int oldCalls; } cases[] = {
         { @"data reader", [RVDataReader class], 0 }, { @"URL reader", [RVURLReader class], 0 },
@@ -340,98 +357,130 @@ int main(void)
     };
     answer = NSAlertDefaultReturn;
     for (int i = 0; i < (int) (sizeof(cases) / sizeof(cases[0])); i++) {
-        printf("step: %s\n", [cases[i].name UTF8String]);
-        RVDocument *document = changed(cases[i].kind, path);
-        [[NSFileManager defaultManager] changeFileAttributes:
-            [NSDictionary dictionaryWithObject: [NSDate dateWithTimeIntervalSince1970: 1000000] forKey: NSFileModificationDate]
-            atPath: path];
-        revert(document, cases[i].name);
-        expect([document->text isEqualToString: @"saved"] && ![document isDocumentEdited] && document->told == 0,
-            [cases[i].name stringByAppendingString: @": reverted"]);
-        expect(document->oldCalls == cases[i].oldCalls, [cases[i].name stringByAppendingString: @": the old method"]);
-        if (cases[i].kind == [RVBothReverter class])
-            expect(document->newCalls == 1, @"both overridden: the documented method");
-        if (cases[i].kind == [RVFileReader class] || cases[i].kind == [RVRepresentationReader class])
-            expect(document->readCalls == 1, [cases[i].name stringByAppendingString: @": read once"]);
-        expect([[document fileModificationDate] timeIntervalSince1970] == 1000000,
-            [cases[i].name stringByAppendingString: @": the file's date"]);
-        expectNothingToUndo(document, [document undoManager], cases[i].name);
+        begin(cases[i].name);
+        @try {
+            document = changed(cases[i].kind, path);
+            [[NSFileManager defaultManager] changeFileAttributes:
+                [NSDictionary dictionaryWithObject: [NSDate dateWithTimeIntervalSince1970: 1000000] forKey: NSFileModificationDate]
+                atPath: path];
+            revert(document, cases[i].name);
+            expect([document->text isEqualToString: @"saved"] && ![document isDocumentEdited] && document->told == 0,
+                [cases[i].name stringByAppendingString: @": reverted"]);
+            expect(document->oldCalls == cases[i].oldCalls, [cases[i].name stringByAppendingString: @": the old method"]);
+            if (cases[i].kind == [RVBothReverter class])
+                expect(document->newCalls == 1, @"both overridden: the documented method");
+            if (cases[i].kind == [RVFileReader class] || cases[i].kind == [RVRepresentationReader class])
+                expect(document->readCalls == 1, [cases[i].name stringByAppendingString: @": read once"]);
+            expect([[document fileModificationDate] timeIntervalSince1970] == 1000000,
+                [cases[i].name stringByAppendingString: @": the file's date"]);
+            expectNothingToUndo(document, [document undoManager], cases[i].name);
+        } @catch (id exception) {
+            threw(exception);
+        }
     }
 
-    printf("step: %s\n", "an undo manager of the application's own");
-    RVDocument *owner = [[[RVDataReader alloc] init] autorelease];
-    NSUndoManager *own = [[[NSUndoManager alloc] init] autorelease];
-    [own setGroupsByEvent: NO];
-    [owner setUndoManager: own];
-    owner->text = @"first";
-    expect([owner saveToURL: [NSURL fileURLWithPath: path] ofType: @"public.plain-text"
-        forSaveOperation: NSSaveOperation error: NULL], @"own manager: first save");
-    [@"saved" writeToFile: path atomically: NO encoding: NSUTF8StringEncoding error: NULL];
-    owner->text = @"typed";
-    // One action on the stack, one in groups still open.
-    for (int i = 0; i < 3; i++) {
-        [own beginUndoGrouping];
-        [own registerUndoWithTarget: owner selector: @selector(bringBack:) object: @"discarded"];
-        if (i == 0)
-            [own endUndoGrouping];
-    }
-    expect([owner revertToContentsOfURL: [NSURL fileURLWithPath: path] ofType: @"public.plain-text" error: NULL],
-        @"own manager: reverted");
-    expect([owner undoManager] == own, @"own manager: kept");
-    expectNothingToUndo(owner, own, @"own manager");
-
-    printf("step: %s\n", "a read that fails");
-    RVDocument *document = changed([RVDataReader class], path);
-    document->fails = YES;
-    revert(document, @"failing read");
-    expect(document->told == 1 && [document isDocumentEdited] && [document->text isEqualToString: @"typed"],
-        @"failing read: presented, document kept");
-    expect([[document undoManager] canUndo], @"failing read: the undo actions kept");
-    expect([document->shown isEqualToString: @"The document could not be reverted."], @"failing read: the text");
-
-    printf("step: %s\n", "an empty file");
-    document = changed([RVDataReader class], path);
-    [[NSData data] writeToFile: path atomically: NO];
-    revert(document, @"empty file");
-    expect(document->told == 0 && [document->text isEqualToString: @""] && ![document isDocumentEdited],
-        @"empty file: reverted to empty text");
-
-    printf("step: %s\n", "contents that cannot be read");
-    document = changed([RVDataReader class], path);
-    NSError *error = nil;
-    BOOL read = [document readFromFileWrapper: [[[RVUnreadable alloc] init] autorelease] ofType: @"public.plain-text"
-        error: &error];
-    expect(!read && [document->text isEqualToString: @"typed"]
-        && [[error localizedDescription] isEqualToString: @"The file could not be read."],
-        @"nil contents: an error, document kept");
-
-    printf("step: %s\n", "a missing file");
-    document = changed([RVDataReader class], path);
-    [[NSFileManager defaultManager] removeItemAtPath: path error: NULL];
-    revert(document, @"missing file");
-    expect(document->told == 1 && document->shownCode == NSFileReadNoSuchFileError && [document isDocumentEdited]
-        && [document->text isEqualToString: @"typed"], @"missing file: presented, document kept");
-
-    printf("step: %s\n", "a cancelled read");
-    document = changed([RVCanceller class], path);
-    revert(document, @"cancelled read");
-    expect(document->readCalls == 1 && document->told == 0 && [document isDocumentEdited],
-        @"cancelled read: nothing presented");
-    expect([[document undoManager] canUndo], @"cancelled read: the undo actions kept");
-
-    printf("step: %s\n", "untitled");
-    document = [[[RVDataReader alloc] init] autorelease];
-    document->text = @"typed";
-    [document updateChangeCount: NSChangeDone];
-    revert(document, @"untitled");
-    BOOL reverted = YES;
+    begin(@"an undo manager of the application's own");
     @try {
-        reverted = [document revertToSavedFromFile: nil ofType: @"public.plain-text"];
-    } @catch (NSException *exception) {
-        expect(NO, @"nil path: no exception");
+        RVDocument *owner = [[[RVDataReader alloc] init] autorelease];
+        NSUndoManager *own = [[[NSUndoManager alloc] init] autorelease];
+        [own setGroupsByEvent: NO];
+        [owner setUndoManager: own];
+        owner->text = @"first";
+        expect([owner saveToURL: [NSURL fileURLWithPath: path] ofType: @"public.plain-text"
+            forSaveOperation: NSSaveOperation error: NULL], @"own manager: first save");
+        [@"saved" writeToFile: path atomically: NO encoding: NSUTF8StringEncoding error: NULL];
+        owner->text = @"typed";
+        // One action on the stack, one in groups still open.
+        for (int i = 0; i < 3; i++) {
+            [own beginUndoGrouping];
+            [own registerUndoWithTarget: owner selector: @selector(bringBack:) object: @"discarded"];
+            if (i == 0)
+                [own endUndoGrouping];
+        }
+        expect([owner revertToContentsOfURL: [NSURL fileURLWithPath: path] ofType: @"public.plain-text" error: NULL],
+            @"own manager: reverted");
+        expect([owner undoManager] == own, @"own manager: kept");
+        expectNothingToUndo(owner, own, @"own manager");
+    } @catch (id exception) {
+        threw(exception);
     }
-    expect(!reverted && document->told == 0 && [document isDocumentEdited] && [document->text isEqualToString: @"typed"],
-        @"untitled: nothing happens");
+
+    begin(@"a read that fails");
+    @try {
+        document = changed([RVDataReader class], path);
+        document->fails = YES;
+        revert(document, @"failing read");
+        expect(document->told == 1 && [document isDocumentEdited] && [document->text isEqualToString: @"typed"],
+            @"failing read: presented, document kept");
+        expect([[document undoManager] canUndo], @"failing read: the undo actions kept");
+        expect([document->shown isEqualToString: @"The document could not be reverted."], @"failing read: the text");
+    } @catch (id exception) {
+        threw(exception);
+    }
+
+    begin(@"an empty file");
+    @try {
+        document = changed([RVDataReader class], path);
+        [[NSData data] writeToFile: path atomically: NO];
+        revert(document, @"empty file");
+        expect(document->told == 0 && [document->text isEqualToString: @""] && ![document isDocumentEdited],
+            @"empty file: reverted to empty text");
+    } @catch (id exception) {
+        threw(exception);
+    }
+
+    begin(@"contents that cannot be read");
+    @try {
+        document = changed([RVDataReader class], path);
+        NSError *error = nil;
+        BOOL read = [document readFromFileWrapper: [[[RVUnreadable alloc] init] autorelease] ofType: @"public.plain-text"
+            error: &error];
+        expect(!read && [document->text isEqualToString: @"typed"]
+            && [[error localizedDescription] isEqualToString: @"The file could not be read."],
+            @"nil contents: an error, document kept");
+    } @catch (id exception) {
+        threw(exception);
+    }
+
+    begin(@"a missing file");
+    @try {
+        document = changed([RVDataReader class], path);
+        [[NSFileManager defaultManager] removeItemAtPath: path error: NULL];
+        revert(document, @"missing file");
+        expect(document->told == 1 && document->shownCode == NSFileReadNoSuchFileError && [document isDocumentEdited]
+            && [document->text isEqualToString: @"typed"], @"missing file: presented, document kept");
+    } @catch (id exception) {
+        threw(exception);
+    }
+
+    begin(@"a cancelled read");
+    @try {
+        document = changed([RVCanceller class], path);
+        revert(document, @"cancelled read");
+        expect(document->readCalls == 1 && document->told == 0 && [document isDocumentEdited],
+            @"cancelled read: nothing presented");
+        expect([[document undoManager] canUndo], @"cancelled read: the undo actions kept");
+    } @catch (id exception) {
+        threw(exception);
+    }
+
+    begin(@"untitled");
+    @try {
+        document = [[[RVDataReader alloc] init] autorelease];
+        document->text = @"typed";
+        [document updateChangeCount: NSChangeDone];
+        revert(document, @"untitled");
+        BOOL reverted = YES;
+        @try {
+            reverted = [document revertToSavedFromFile: nil ofType: @"public.plain-text"];
+        } @catch (NSException *exception) {
+            expect(NO, @"nil path: no exception");
+        }
+        expect(!reverted && document->told == 0 && [document isDocumentEdited] && [document->text isEqualToString: @"typed"],
+            @"untitled: nothing happens");
+    } @catch (id exception) {
+        threw(exception);
+    }
 
     printf("step: %s\n", "a package");
     NSString *package = [folder stringByAppendingPathComponent: @"doc.rtfd"];
