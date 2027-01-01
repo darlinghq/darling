@@ -855,6 +855,7 @@ static int check_array_helpers(void)
 	id (^notB)(id) = ^id(id object) { return [object isEqual:@"b"] ? nil : object; };
 	BOOL (^isNotB)(id) = ^BOOL(id object) { return ![object isEqual:@"b"]; };
 	WANT([[abc _cn_map:twice] isEqual:(@[@"aa", @"bb", @"cc"])]);
+	WANT([[abc _cn_map:notB] isEqual:(@[@"a", [NSNull null], @"c"])]);
 	WANT([[abc _cn_compactMap:notB] isEqual:ac]);
 	WANT([[abc _cn_filter:isNotB] isEqual:ac]);
 	WANT([[[NSMutableArray arrayWithArray:abc] _cn_filter:isNotB] isEqual:ac]);
