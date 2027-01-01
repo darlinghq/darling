@@ -72,7 +72,8 @@ int main(void)
             check_changes_forbidden(open_document(classes[i], fixedFile));
 
             // Single bits, as macOS 26.7.3 answers (runs 53087713482 and 53088073816): looser than ISO 32000-1 where
-            // assembly follows from bit 4, changes from bits 6, 9 or 11, and high quality printing ignores bit 12.
+            // changes follow from bits 6, 9 or 11 and high quality printing ignores bit 12. Assembly from bit 4 is
+            // looser than qpdf's reading; ISO is ambiguous here.
             const struct {
                 const char *file;
                 NSUInteger access;
@@ -97,6 +98,14 @@ int main(void)
             check_changes_forbidden(open_document(classes[i], r2File));
             check_changes_forbidden(open_document(classes[i], r3File));
             check_changes_forbidden(open_document(classes[i], r6File));
+
+            // A /P above 32 bits, whose low 32 are those of the restricted r6 file: nothing is allowed. This is our
+            // choice; macOS was not measured.
+            PDFDocument *wide = open_document(classes[i], widePFile);
+            CHECK(wide != nil && ![wide isLocked]);
+            CHECK([wide accessPermissions] == 0);
+            CHECK(![wide allowsPrinting] && ![wide allowsCopying]);
+            CHECK(!may(wide, 0) && !may(wide, PDFAllowsContentCopying));
 
             // Opened with the empty password: a wrong one leaves it open, the owner's adds every right.
             PDFDocument *open = open_document(classes[i], fixedFile);
