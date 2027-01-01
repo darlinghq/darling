@@ -39,7 +39,6 @@ struct guest_thr *guest_thr_claim(void)
 
 void guest_thr_release(struct guest_thr *t)
 {
-	guest_thr_port_forget(t->port);
 	t->used = 0;
 	t->engine = NULL;
 	t->port = 0;

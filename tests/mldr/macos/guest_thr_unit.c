@@ -135,8 +135,7 @@ static void c7(void)
 	t->port = 0x103;
 	CHECK(!guest_thr_port_add(0x103), "a port was not added");
 	guest_thr_release(t);
-	CHECK(!guest_thr_is_port(0x103), "a dead thread's name is still a thread's");
-	CHECK(guest_thr_is_port(0x303), "release forgot another name");
+	CHECK(guest_thr_is_port(0x103), "a released slot's handed-out name was forgotten");
 	guest_thr_unlock();
 }
 

@@ -42,8 +42,9 @@ struct guest_thr *guest_thr_slot(unsigned i);
 /* The used slot whose thread has this port name, or NULL (also for 0). Table lock held. */
 struct guest_thr *guest_thr_by_port(uint32_t port);
 /* Records a thread port name handed to the guest. 0, or ENOMEM when the set is full. Table lock held, as for the next three.
- * The kernel reuses the name of a dead port, so a name must not outlive what it named: release forgets the slot's, and the
- * host calls forget for every name it newly gives the guest (a port it allocates, a right in a received message). */
+ * A handed-out name stays known after release: the host thread still runs then and its port still answers. The kernel reuses
+ * the name of a dead port, so the host calls forget for every name it newly gives the guest (a port it allocates, a right in
+ * a received message) and sweeps the rest. */
 int guest_thr_port_add(uint32_t port);
 /* Is this a guest thread's port: a used slot's, or one handed out? */
 int guest_thr_is_port(uint32_t port);
