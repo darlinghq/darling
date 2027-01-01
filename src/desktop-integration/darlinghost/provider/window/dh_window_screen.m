@@ -5,6 +5,7 @@
 #import <QuartzCore/QuartzCore.h>
 #include <math.h>
 #include <os/lock.h>
+#include "dh_log.h"
 #include "dh_window_menu.h"
 #include "dh_window_screen.h"
 
@@ -154,7 +155,7 @@ enum { DHS_TEST_MARK = 0x44485431 }; // kCGEventSourceUserData of the events of 
 static void quiet_input(void) { // and no window is ever key then, so AppKit would drop the keys a test sends to this process alone
 	NSEventMask keys = NSEventMaskKeyDown | NSEventMaskKeyUp | NSEventMaskFlagsChanged, presses = NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown | NSEventMaskOtherMouseDown;
 	(void)[NSEvent addLocalMonitorForEventsMatchingMask:keys | presses | NSEventMaskScrollWheel handler:^NSEvent *(NSEvent *e) {
-		if (!e.CGEvent || CGEventGetIntegerValueField(e.CGEvent, kCGEventSourceUserData) != DHS_TEST_MARK) { fprintf(stderr, "dh-provider: input that the test did not send, ended\n"); _exit(4); }
+		if (!e.CGEvent || CGEventGetIntegerValueField(e.CGEvent, kCGEventSourceUserData) != DHS_TEST_MARK) { dh_log("dh-provider: input that the test did not send, ended\n"); (void)dh_log_flush(200); _exit(4); }
 		if (!(keys & NSEventMaskFromType(e.type))) return e;
 		DHSWindow *o = typed_to; NSView *v = o ? o->view : nil;
 		if (e.type == NSEventTypeKeyDown) [v keyDown:e]; else if (e.type == NSEventTypeKeyUp) [v keyUp:e]; else [v flagsChanged:e];
@@ -171,7 +172,7 @@ void dhs_main(int activate) {
 		[NSApp setActivationPolicy:activate ? NSApplicationActivationPolicyRegular : NSApplicationActivationPolicyAccessory];
 #ifdef DHS_TRACE // by hand only: every mouse button event this process gets, before AppKit gives it to a window
 		(void)[NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown | NSEventMaskLeftMouseUp handler:^(NSEvent *e) {
-			NSPoint p = e.locationInWindow; fprintf(stderr, "dh-trace: type %lu window %ld at %.1f,%.1f active %d key %ld\n", (unsigned long)e.type, (long)e.windowNumber, p.x, p.y, NSApp.active, (long)NSApp.keyWindow.windowNumber);
+			NSPoint p = e.locationInWindow; dh_log("dh-trace: type %lu window %ld at %.1f,%.1f active %d key %ld\n", (unsigned long)e.type, (long)e.windowNumber, p.x, p.y, NSApp.active, (long)NSApp.keyWindow.windowNumber);
 			return e;
 		}];
 #endif

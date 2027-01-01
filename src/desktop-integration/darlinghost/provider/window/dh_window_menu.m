@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include "dh_log.h"
 #include "dh_menu_proto.h"
 #include "dh_menu_state.h"
 
@@ -33,7 +34,8 @@ static int send_event(uint32_t type, uint32_t code, int32_t x) { // under lock
 	return st.owner != NULL;
 }
 static void end_guest(const char *why) { // dh-run ends the guest when its provider is gone
-	fprintf(stderr, "dh-provider: %s, the program is ended\n", why);
+	dh_log("dh-provider: %s, the program is ended\n", why);
+	(void)dh_log_flush(200);
 	_exit(0);
 }
 
