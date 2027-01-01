@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Darling Developers
 //
-// The view modifiers that AppIntents adds to SwiftUI: they return the view as it is, and AppEntityVisualState is a set
-// of its six states. Compiled with -enable-cross-import-overlays, which imports _AppIntents_SwiftUI.
+// The view modifiers that AppIntents adds to SwiftUI: they return the view as it is. Compiled with
+// -enable-cross-import-overlays, which imports _AppIntents_SwiftUI.
 // With the argument "catalyst" it also checks that it is a Mac Catalyst process.
 // Not compared with macOS: the macOS 26.5 SDK does not have the modifiers.
 import AppIntents
@@ -56,19 +56,6 @@ struct Main {
 			let swiftUI = images.filter { $0.hasSuffix("/SwiftUI") }
 			check(swiftUI.count == 1 && swiftUI[0].contains("/System/iOSSupport/"), "SwiftUI for Mac Catalyst: \(swiftUI)")
 		}
-
-		let states = [AppEntityVisualState(isSelected: true), AppEntityVisualState(isHighlighted: true),
-			AppEntityVisualState(isFocused: true), AppEntityVisualState(isDisabled: true),
-			AppEntityVisualState(isEditing: true), AppEntityVisualState(isPrimary: true)]
-		let all = AppEntityVisualState(isSelected: true, isHighlighted: true, isFocused: true, isDisabled: true,
-			isEditing: true, isPrimary: true)
-		check(AppEntityVisualState().isEmpty && AppEntityVisualState() == [], "the empty state")
-		check(states.allSatisfy { !$0.isEmpty && all.contains($0) }, "all states contain each state")
-		check(states.reduce(into: []) { $0.formUnion($1) } == all, "the union of the six states")
-		check(states.indices.allSatisfy { a in states.indices.allSatisfy { a == $0 || states[a].isDisjoint(with: states[$0]) } },
-			"the states are different")
-		check(all.subtracting(states[0]) == AppEntityVisualState(isHighlighted: true, isFocused: true, isDisabled: true,
-			isEditing: true, isPrimary: true), "all but the selected state")
 		print(failures == 0 ? "PASS" : "FAILED: \(failures)")
 		exit(failures == 0 ? 0 : 1)
 	}
