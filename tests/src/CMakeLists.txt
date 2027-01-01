@@ -4,6 +4,13 @@
 set(DARLING_TEST_RUNNER "darling;exec" CACHE STRING
 	"Command list used to execute Darwin regression programs")
 
+# Every test that ctest starts gets a SANE set up with its "test" backend only, whatever the user's SANE_CONFIG_DIR is, so that
+# no test scans from a real scanner or webcam. ctest reads the file before it runs the tests of either folder.
+file(WRITE ${CMAKE_BINARY_DIR}/tests/ctest-environment.cmake
+	"set(ENV{SANE_CONFIG_DIR} [==[${CMAKE_CURRENT_SOURCE_DIR}/sane]==])\n")
+set_property(DIRECTORY ${CMAKE_SOURCE_DIR} APPEND PROPERTY TEST_INCLUDE_FILES ${CMAKE_BINARY_DIR}/tests/ctest-environment.cmake)
+set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES ${CMAKE_BINARY_DIR}/tests/ctest-environment.cmake)
+
 # darling_guest_test(<name> [DISPLAY] [ARC] [TEST_FONTS] [ARCHS <arch>...] LIBRARIES <framework>...)
 # builds tests/src/<name>.m (or .c, .mm) for each enabled slice named and registers one test per slice. A DISPLAY test draws with
 # OpenGL and is skipped without an X11 or Wayland display. A TEST_FONTS test sees only the fonts of the tests and those of
