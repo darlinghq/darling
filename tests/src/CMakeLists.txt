@@ -985,6 +985,7 @@ set(pending_submodule_tests
 	appkit_image_cgimage_scale
 	quartzcore_contents_scale
 	libnetwork_data_transfer_report_all_paths
+	appkit_application_no_window_server
 	appkit_event_loop_raise
 	appkit_process_commands_handlers
 	appkit_front_process_raise
@@ -1366,6 +1367,7 @@ foreach (entry IN ITEMS
 		"appkit_bitmap_context_defaults|cocotron/tests/appkit-bitmap-context-defaults.m|AppKit|"
 		"appkit_font_descriptor_matching|cocotron/tests/appkit-font-descriptor-matching.m|AppKit,CoreText|DISPLAY"
 		"foundation_nsusernotification_properties|foundation/tests/nsusernotification-properties.m|AppKit|"
+		"appkit_application_no_window_server|cocotron/tests/appkit-application-no-window-server.m|AppKit,CoreGraphics|X86_64"
 		"appkit_application_delay_reopening|cocotron/tests/appkit-application-delay-reopening.m|AppKit|DISPLAY X86_64"
 		"appkit_click_gesture_recognizer|cocotron/tests/appkit-click-gesture-recognizer.m|AppKit|DISPLAY"
 		"appkit_event_window_location|cocotron/tests/appkit-event-window-location.m|AppKit,ApplicationServices|DISPLAY"
@@ -1846,6 +1848,13 @@ darling_guest_test(appkit_view_backing_flipped DISPLAY LIBRARIES AppKit Foundati
 darling_guest_test(coreaudiokit_appkit_protocols LIBRARIES AppKit Foundation)
 darling_guest_test(iobluetoothui_appkit_protocols LIBRARIES AppKit Foundation)
 darling_guest_test(appkit_text_content_type DISPLAY LIBRARIES AppKit Foundation)
+
+# Activating a color well sends no action
+darling_guest_test(appkit_color_well_activation DISPLAY ARCHS x86_64 i386 arm64 LIBRARIES AppKit Foundation)
+# A control and its cell bound to one key write the object once
+darling_guest_test(appkit_slider_bound_twice DISPLAY ARCHS x86_64 i386 arm64 LIBRARIES AppKit Foundation)
+# A color panel with no color leaves its picker as it was
+darling_guest_test(appkit_color_panel_nil_color DISPLAY ARCHS x86_64 i386 arm64 LIBRARIES AppKit Foundation)
 darling_guest_test(mapkit_pitch_button DISPLAY LIBRARIES MapKit AppKit Foundation)
 
 # AuthenticationServices
@@ -5167,6 +5176,7 @@ darling_guest_test(contacts_vcard ARC ARCHS x86_64 LIBRARIES Contacts)
 darling_guest_test(contacts_private_symbols LIBRARIES Contacts)
 darling_guest_test(contactsui_card ARC ARCHS x86_64 DISPLAY LIBRARIES AppKit Contacts ContactsUI)
 darling_guest_test(contactsui_picker ARC ARCHS x86_64 DISPLAY LIBRARIES AppKit Contacts ContactsUI)
+darling_guest_test(contactsui_convert_person ARC ARCHS x86_64 arm64 LIBRARIES AddressBook Contacts ContactsUI)
 darling_guest_test(corelocation_placemarks ARCHS x86_64 LIBRARIES CoreLocation Contacts MapKit)
 darling_guest_test(intents-object ARC ARCHS x86_64 LIBRARIES Intents)
 if (TARGET Intents)
@@ -5407,6 +5417,14 @@ darling_guest_test(coremedia_byte_stream_names LIBRARIES CoreMedia CoreFoundatio
 darling_guest_test(coremedia_sample_buffer_data LIBRARIES CoreMedia CoreVideo CoreFoundation)
 darling_guest_test(audiotoolbox_spatialization_mode LIBRARIES AudioToolbox)
 darling_guest_test(avkit_timeline_classes LIBRARIES AppKit AVKit)
+# PrintCore: the printer list of the local server
+darling_guest_test(printcore_printer_list LIBRARIES ApplicationServices CoreFoundation)
+foreach (arch IN ITEMS x86_64 i386)
+	if (TARGET printcore_printer_list_${arch} AND TARGET PrintCore)
+		add_dependencies(printcore_printer_list_${arch} PrintCore)
+	endif()
+endforeach()
+
 darling_guest_test(printcore_printer_uuid LIBRARIES ApplicationServices CoreFoundation)
 foreach (arch IN ITEMS x86_64 i386)
 	if (TARGET printcore_printer_uuid_${arch} AND TARGET PrintCore)
@@ -5869,15 +5887,65 @@ foreach (name IN ITEMS getattrlist-extended-attributes dup2-during-open)
 	endforeach()
 endforeach()
 
-# System Preferences: panes taller than the screen. The window controller of the application is compiled into the test
-# (its instance variables are declared by their properties, which only the 64-bit runtime allows).
+# System Preferences: slice choice without AppKit, then document and URL delivery across real slices.
+if (TARGET SystemPreferences AND TARGET PreferencePanes)
+	set(preferences_dir "${CMAKE_SOURCE_DIR}/src/SystemPreferences")
+	darling_arch_from_processor("${CMAKE_SYSTEM_PROCESSOR}" preferences_test_arch)
+	if (NOT preferences_test_arch IN_LIST DARLING_ARCHS_64BIT)
+		darling_executable_archs(preferences_test_archs)
+		list(GET preferences_test_archs 0 preferences_test_arch)
+	endif ()
+	add_darling_executable(systempreferences_architecture ARCHS ${preferences_test_arch}
+		SOURCES systempreferences_architecture.c "${preferences_dir}/SPArchitecture.c")
+	target_include_directories(systempreferences_architecture PRIVATE "${preferences_dir}")
+	add_test(NAME systempreferences_architecture COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:systempreferences_architecture>)
+
+	function(systempreferences_test_pane arch)
+		set(DARLING_LIB_ARCHS ${arch})
+		set(target systempreferences_pane_${arch})
+		add_darling_bundle(${target} "" "${CMAKE_SOURCE_DIR}/tests/systempreferences/RelaunchPane.m")
+		target_link_libraries(${target} system objc AppKit Foundation PreferencePanes)
+	endfunction()
+
+	set(preferences_test_pane_args "")
+	set(preferences_test_pane_targets "")
+	foreach (arch IN ITEMS x86_64 i386 arm64)
+		if (arch IN_LIST DARLING_ARCHS)
+			systempreferences_test_pane(${arch})
+			list(APPEND preferences_test_pane_args "/Volumes/SystemRoot$<TARGET_FILE:systempreferences_pane_${arch}>")
+			list(APPEND preferences_test_pane_targets systempreferences_pane_${arch})
+		else ()
+			list(APPEND preferences_test_pane_args "-")
+		endif ()
+	endforeach ()
+	if (DARLING_PPC)
+		include("${preferences_dir}/PPC.cmake")
+		sp_ppc_image(systempreferences_pane BUNDLE SOURCES "${CMAKE_SOURCE_DIR}/tests/systempreferences/RelaunchPane.m")
+		list(APPEND preferences_test_pane_args "/Volumes/SystemRoot$<TARGET_PROPERTY:systempreferences_pane_ppc,PPC_FILE>")
+		list(APPEND preferences_test_pane_targets systempreferences_pane_ppc)
+	else ()
+		list(APPEND preferences_test_pane_args "-")
+	endif ()
+
+	add_darling_executable(systempreferences_relaunch ARCHS ${preferences_test_arch} SOURCES systempreferences_relaunch.m)
+	target_link_libraries(systempreferences_relaunch system objc AppKit Foundation CoreFoundation AE)
+	add_dependencies(systempreferences_relaunch SystemPreferences ${preferences_test_pane_targets})
+	add_test(NAME systempreferences_relaunch COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh" ${DARLING_TEST_RUNNER}
+		$<TARGET_FILE:systempreferences_relaunch> "/Volumes/SystemRoot$<TARGET_FILE:SystemPreferences>"
+		${preferences_test_pane_args})
+	set_tests_properties(systempreferences_relaunch PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+endif ()
+
+# System Preferences: panes taller than the screen. Build the host sources with manual ownership
+# and keep ARC for the test itself.
 if (TARGET PreferencePanes AND TARGET DarlingPane AND "x86_64" IN_LIST DARLING_ARCHS)
 	set(preferences_dir ${CMAKE_SOURCE_DIR}/src/SystemPreferences)
 	add_darling_executable(darling_prefpane_scroll_x86_64 ARCHS x86_64 SOURCES darling_prefpane_scroll.m
 		${preferences_dir}/SPWindowController.m ${preferences_dir}/SPGridView.m ${preferences_dir}/SPPane.m
-		${preferences_dir}/SPPaneCatalog.m)
-	target_compile_options(darling_prefpane_scroll_x86_64 PRIVATE -fobjc-arc)
-	target_include_directories(darling_prefpane_scroll_x86_64 PRIVATE ${preferences_dir})
+		${preferences_dir}/SPPaneCatalog.m ${preferences_dir}/SPArchitecture.c ${preferences_dir}/SPRelaunch.m)
+	set_property(SOURCE darling_prefpane_scroll.m APPEND PROPERTY COMPILE_OPTIONS -fobjc-arc)
+	target_include_directories(darling_prefpane_scroll_x86_64 PRIVATE ${preferences_dir}
+		"${CMAKE_SOURCE_DIR}/src/external/xnu/darling/include")
 	target_link_libraries(darling_prefpane_scroll_x86_64 system objc Foundation Cocoa PreferencePanes)
 	add_dependencies(darling_prefpane_scroll_x86_64 DarlingPane)
 	add_test(NAME darling_prefpane_scroll_x86_64 COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh ${DARLING_TEST_RUNNER}
@@ -7191,7 +7259,7 @@ if (DARLING_PPC)
 endif()
 
 # OpenGL: GL_APPLE_ycbcr_422 textures
-darling_guest_test(opengl_apple_ycbcr_422 DISPLAY LIBRARIES OpenGL)
+darling_guest_test(opengl_apple_ycbcr_422 DISPLAY ARCHS x86_64 i386 LIBRARIES CoreFoundation IOSurface OpenGL)
 if (DARLING_PPC AND TARGET OpenGL_ppc)
 	darling_ppc_executable(opengl_apple_ycbcr_422_ppc
 		SOURCES opengl_apple_ycbcr_422.c
@@ -7201,6 +7269,16 @@ if (DARLING_PPC AND TARGET OpenGL_ppc)
 	add_dependencies(opengl_apple_ycbcr_422_ppc_build opengl_apple_ycbcr_422_ppc_ppc)
 	add_test(NAME opengl_apple_ycbcr_422_ppc COMMAND ${DARLING_TEST_RUNNER}
 		"$<TARGET_PROPERTY:opengl_apple_ycbcr_422_ppc_ppc,PPC_FILE>")
+endif()
+if (DARLING_PPC AND TARGET OpenGL_ppc)
+	darling_ppc_executable(opengl_apple_rgb_422_ppc
+		SOURCES opengl_apple_rgb_422.c
+		START_FILE crt1.10.5
+		LIBRARIES OpenGL system)
+	add_custom_target(opengl_apple_rgb_422_ppc_build ALL)
+	add_dependencies(opengl_apple_rgb_422_ppc_build opengl_apple_rgb_422_ppc_ppc)
+	add_test(NAME opengl_apple_rgb_422_ppc COMMAND ${DARLING_TEST_RUNNER}
+		"$<TARGET_PROPERTY:opengl_apple_rgb_422_ppc_ppc,PPC_FILE>")
 endif()
 
 # QuickDraw cursors: the image made for the window system, in both byte orders (QuickDraw cursors are 32-bit only)
@@ -7357,6 +7435,13 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftSettings)
 	endforeach()
 endif()
 
+if (TARGET CoreUtils)
+	darling_guest_test(coreutils_strnlen ARCHS ${DARLING_ARCHS})
+	foreach (arch IN LISTS DARLING_ARCHS)
+		add_dependencies(coreutils_strnlen_${arch} CoreUtils)
+	endforeach()
+endif()
+
 if (TARGET WebKit_iOSSupport AND TARGET AuthenticationServices AND TARGET PDFKit
 	AND TARGET SceneKit AND TARGET AuthKitUI AND TARGET RecapPerformanceTesting)
 	darling_guest_test(iossupport_alias_paths DISPLAY ARCHS x86_64 arm64)
@@ -7391,6 +7476,37 @@ if (TARGET WebKit AND NOT COMPONENT_webkit)
 				${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 			set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
 		endforeach()
+	endforeach()
+endif()
+
+# NSView.appEntityIdentifier, from the AppKit cross-import overlay of AppIntents
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET swift_AppIntents_AppKit)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(appintents_appkit_test PROGRAM
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/appintents_appkit.swift"
+		MODULES AppIntents _AppIntents_AppKit AppKit Foundation ObjectiveC Darwin
+		FLAGS -Xfrontend -enable-cross-import-overlays -Xfrontend -disable-all-autolinking
+			-Xfrontend -disable-force-load-symbols -Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+	set(previous)
+	foreach (arch IN ITEMS x86_64 arm64)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target appintents_appkit_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${appintents_appkit_test_OBJECT})
+		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		if (previous)
+			add_dependencies(${target} ${previous})
+		endif()
+		set(previous ${target})
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		add_dependencies(${target} swift_AppIntents_AppKit swiftAppIntents swiftAppKit swiftFoundation swiftObjectiveC swiftDarwin)
+		target_link_libraries(${target} swift_AppIntents_AppKit swiftAppIntents AppKit Foundation objc
+			"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib" swiftAppKit swiftFoundation swiftObjectiveC swiftDarwin)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 	endforeach()
 endif()
 
@@ -9981,6 +10097,9 @@ endif()
 if (TARGET qd_window_screen_rewrite_i386)
 	set_property(TARGET qd_window_screen_rewrite_i386 APPEND_STRING PROPERTY LINK_FLAGS " -Wl,-sdk_version,10.5")
 endif()
+
+# A camera that cannot be started; the test needs neither a camera nor the desktop's services
+darling_guest_test(avfoundation_camera_start_failure ARCHS x86_64 i386 arm64 LIBRARIES AVFoundation AVFAudio CoreMedia CoreVideo)
 
 # These tests empty and fill the general pasteboard, which all programs of a session share, so they run one at a time. This is last, after
 # all tests of this directory.

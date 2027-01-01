@@ -411,7 +411,7 @@ struct run_result {
 
 /* size bytes go on the stack; the routine takes them off but for the last result_size ones, which it changes. */
 static bool run(struct iigs_invocation *call, uint32_t target, uint16_t x, const void *arguments, unsigned size, unsigned result_size,
-	struct run_result *result)
+	struct run_result *result, bool bounded)
 {
 	enum { MOST_RUNS = 8, SLICE = 10000000 }; /* Each run takes native stack. */
 	struct iigs_dispatch *dispatch = call->dispatch;
@@ -439,11 +439,14 @@ static bool run(struct iigs_invocation *call, uint32_t target, uint16_t x, const
 		return bad_guest(dispatch);
 	*cpu = entry;
 	++dispatch->runs;
+	bool outer_bounded = dispatch->bounded_run;
+	dispatch->bounded_run |= bounded;
 	dispatch->run_depth = dispatch->guest_depth;
 	enum iigs_stop stopped;
 	do
 		stopped = iigs_cpu_run(cpu, SLICE);
-	while (stopped == IIGS_STOP_BUDGET);
+	while (!dispatch->bounded_run && stopped == IIGS_STOP_BUDGET);
+	dispatch->bounded_run = outer_bounded;
 	--dispatch->runs;
 	dispatch->run_depth = outer;
 	/* What waits for the embedder can't be gone on with from here. */
@@ -473,11 +476,39 @@ bool iigs_guest_run(struct iigs_invocation *call, uint32_t target, const void *a
 	target &= 0xffffff;
 	if (!iigs_tool_target(call->cpu->memory, target))
 		return bad_guest(call->dispatch);
-	return run(call, target, call->cpu->x, arguments, size, 0, NULL);
+	return run(call, target, call->cpu->x, arguments, size, 0, NULL, false);
 }
 
-bool iigs_tool_run(struct iigs_invocation *call, uint16_t number, const struct iigs_tool_argument *arguments, unsigned count,
-	unsigned result_size, uint32_t *value, uint16_t *error)
+bool iigs_guest_run_filter(struct iigs_invocation *call, uint32_t target, const void *arguments, unsigned size, uint16_t *value)
+{
+	struct run_result result;
+	unsigned answer = value ? 2 : 0;
+	if (call->dispatch->result.stop != IIGS_DISPATCH_NONE)
+		return false;
+	if (target >= IIGS_RAM_SIZE || !iigs_tool_target(call->cpu->memory, target))
+		return bad_guest(call->dispatch);
+	if (!run(call, target, call->cpu->x, arguments, size, answer, &result, true))
+		return false;
+	if (value)
+		*value = (uint16_t)iigs_read(result.bytes, 2);
+	return true;
+}
+
+bool iigs_guest_run_carry(struct iigs_invocation *call, uint32_t target, const void *arguments, unsigned size, bool *carry)
+{
+	struct run_result result;
+	if (call->dispatch->result.stop != IIGS_DISPATCH_NONE)
+		return false;
+	if (target >= IIGS_RAM_SIZE || !iigs_tool_target(call->cpu->memory, target))
+		return bad_guest(call->dispatch);
+	if (!run(call, target, call->cpu->x, arguments, size, 0, &result, true))
+		return false;
+	*carry = result.carry;
+	return true;
+}
+
+static bool tool_run(struct iigs_invocation *call, uint16_t number, const struct iigs_tool_argument *arguments, unsigned count,
+	unsigned result_size, uint32_t *value, uint16_t *error, bool bounded)
 {
 	uint8_t bytes[IIGS_GUEST_STACK_BYTES] = {0};
 	struct run_result result;
@@ -487,12 +518,24 @@ bool iigs_tool_run(struct iigs_invocation *call, uint16_t number, const struct i
 		return false;
 	for (unsigned i = count; i-- > 0; size += arguments[i].size)
 		iigs_write(bytes + size, arguments[i].size, arguments[i].value);
-	if (!run(call, TOOL_VECTOR, number, bytes, size + result_size, result_size, &result))
+	if (!run(call, TOOL_VECTOR, number, bytes, size + result_size, result_size, &result, bounded))
 		return false;
 	if (result_size)
 		*value = iigs_read(result.bytes, result_size);
 	*error = result.carry ? result.a : 0;
 	return true;
+}
+
+bool iigs_tool_run(struct iigs_invocation *call, uint16_t number, const struct iigs_tool_argument *arguments, unsigned count,
+	unsigned result_size, uint32_t *value, uint16_t *error)
+{
+	return tool_run(call, number, arguments, count, result_size, value, error, false);
+}
+
+bool iigs_tool_run_filter(struct iigs_invocation *call, uint16_t number, const struct iigs_tool_argument *arguments, unsigned count,
+	unsigned result_size, uint32_t *value, uint16_t *error)
+{
+	return tool_run(call, number, arguments, count, result_size, value, error, true);
 }
 
 static bool return_from_guest(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu, uint32_t vector)

@@ -1,0 +1,98 @@
+# macOS 26.1
+# Written by run-diff.sh --update. Fields: scope (all, arm64 or x86_64), D or K, text.
+all	D	bytes planar format: -6680
+all	D	bytes short stride: -6661 out=0
+all	D	created 420v 33x19 data size: 1856
+all	D	created y420 34x18 data size: 2304
+all	D	description of a sample buffer: <CMSampleBuffer
+all	D	format 0x34323066.Planes[0].BitsPerComponent: 8
+all	D	format 0x34323066.Planes[0].HorizontalSubsampling: 1
+all	D	format 0x34323066.Planes[0].VerticalSubsampling: 1
+all	D	format 0x34323066.Planes[0]: dictionary of 6
+all	D	format 0x34323066.Planes[1].BitsPerComponent: 8
+all	D	format 0x34323066.Planes[1]: dictionary of 6
+all	D	format 0x34323076.Planes[0].BitsPerComponent: 8
+all	D	format 0x34323076.Planes[0].HorizontalSubsampling: 1
+all	D	format 0x34323076.Planes[0].VerticalSubsampling: 1
+all	D	format 0x34323076.Planes[0]: dictionary of 6
+all	D	format 0x34323076.Planes[1].BitsPerComponent: 8
+all	D	format 0x34323076.Planes[1]: dictionary of 6
+all	D	format 0x34323266.Planes[0].BitsPerComponent: 8
+all	D	format 0x34323266.Planes[0].HorizontalSubsampling: 1
+all	D	format 0x34323266.Planes[0].VerticalSubsampling: 1
+all	D	format 0x34323266.Planes[0]: dictionary of 6
+all	D	format 0x34323266.Planes[1].BitsPerComponent: 8
+all	D	format 0x34323266.Planes[1]: dictionary of 6
+all	D	format 0x34323276.Planes[0].BitsPerComponent: 8
+all	D	format 0x34323276.Planes[0].HorizontalSubsampling: 1
+all	D	format 0x34323276.Planes[0].VerticalSubsampling: 1
+all	D	format 0x34323276.Planes[0]: dictionary of 6
+all	D	format 0x34323276.Planes[1].BitsPerComponent: 8
+all	D	format 0x34323276.Planes[1]: dictionary of 6
+all	D	format 0x41424752 description: 1
+all	D	format 0x41424752 in all formats: 1
+all	D	format 0x41424752.BitsPerBlock: 32
+all	D	format 0x41424752.BitsPerComponent: 8
+all	D	format 0x41424752.ContainsAlpha: true
+all	D	format 0x41424752.ContainsGrayscale: false
+all	D	format 0x41424752.ContainsRGB: true
+all	D	format 0x41424752.ContainsYCbCr: false
+all	D	format 0x41424752.PixelFormat: 1094862674
+all	D	format 0x5231306b description: 0
+all	D	format 0x5231306b in all formats: 0
+all	D	format 0x52474241 description: 1
+all	D	format 0x52474241 in all formats: 1
+all	D	format 0x52474241.BitsPerBlock: 32
+all	D	format 0x52474241.BitsPerComponent: 8
+all	D	format 0x52474241.ContainsAlpha: true
+all	D	format 0x52474241.ContainsGrayscale: false
+all	D	format 0x52474241.ContainsRGB: true
+all	D	format 0x52474241.ContainsYCbCr: false
+all	D	format 0x52474241.PixelFormat: 1380401729
+all	D	format 0x62363461 description: 0
+all	D	format 0x62363461 in all formats: 0
+all	D	format 0x76323130 description: 0
+all	D	format 0x76323130 in all formats: 0
+all	D	format 0x79343230.Planes[0].BitsPerComponent: 8
+all	D	format 0x79343230.Planes[0].HorizontalSubsampling: 1
+all	D	format 0x79343230.Planes[0].VerticalSubsampling: 1
+all	D	format 0x79343230.Planes[0]: dictionary of 6
+all	D	format 0x79343230.Planes[1].BitsPerComponent: 8
+all	D	format 0x79343230.Planes[1]: dictionary of 6
+all	D	format 0x79343230.Planes[2].BitsPerComponent: 8
+all	D	format 0x79343230.Planes[2]: dictionary of 6
+all	D	planar count 10: -6661 planes=0
+all	D	planar count 11: -6661 planes=0
+all	D	planar count 12: -6661 planes=0
+all	D	planar count 13: -6661 planes=0
+all	D	planar count 14: -6661 planes=0
+all	D	planar count 15: -6661 planes=0
+all	D	planar count 16: -6661 planes=0
+all	D	planar count 4: -6661 planes=0
+all	D	planar count 5: -6661 planes=0
+all	D	planar count 6: -6661 planes=0
+all	D	planar count 7: -6661 planes=0
+all	D	planar count 8: -6661 planes=0
+all	D	planar count 9: -6661 planes=0
+all	D	planar extended empty chroma plane fill 0 plane 1: nothing written
+all	D	planar extended negative values: 0 0 0 0
+all	K	format 0x00000020.ComponentRange
+all	K	format 0x32767579.HorizontalSubsampling
+all	K	format 0x32767579.VerticalSubsampling
+all	K	format 0x34323066.BitsPerComponent
+all	K	format 0x34323076.BitsPerComponent
+all	K	format 0x34323266.BitsPerComponent
+all	K	format 0x34323276.BitsPerComponent
+all	K	format 0x42475241.ComponentRange
+all	K	format 0x4c303038.ComponentRange
+all	K	format 0x52476641.ComponentRange
+all	K	format 0x52476841.ComponentRange
+all	K	format 0x79343230.BitsPerComponent
+all	K	format 0x79757673.HorizontalSubsampling
+all	K	format 0x79757673.VerticalSubsampling
+x86_64	D	created 2vuy 34x5 data size: 640
+x86_64	D	created 2vuy 34x5 plane 0 row: 128
+x86_64	D	created BGRA 33x7 data size: 1344
+x86_64	D	created BGRA 33x7 plane 0 row: 192
+x86_64	D	created y420 34x18 plane 1 row: 64
+x86_64	D	created y420 34x18 plane 2 row: 64

@@ -121,6 +121,8 @@ struct darling_pw_stream_config
 	/* Connect without starting the data flow: it begins with the first darling_pw_stream_set_active(stream, 1).
 	 * For a source that is to send its first buffer to this start, not to a connection that is paused at once. */
 	int start_inactive;
+	/* Audio: the graph quantum to ask for (node.latency), in frames at rate; 0 sends nothing. */
+	uint32_t latency_frames;
 };
 
 struct darling_pw_stream_events
@@ -255,6 +257,8 @@ int darling_pw_stream_wait_event(struct darling_pw_stream* stream, int timeout_m
 void darling_pw_stream_wake(struct darling_pw_stream* stream);
 int darling_pw_stream_set_active(struct darling_pw_stream* stream, int active);
 int darling_pw_stream_flush(struct darling_pw_stream* stream);
+/* Changes node.latency of an audio stream to frames at its rate. Returns 0 or a negative errno. */
+int darling_pw_stream_set_latency(struct darling_pw_stream* stream, uint32_t frames);
 
 /* These must be called with the stream lock held, normally from process(). */
 int darling_pw_stream_dequeue(struct darling_pw_stream* stream,
@@ -262,9 +266,17 @@ int darling_pw_stream_dequeue(struct darling_pw_stream* stream,
 /* used_bytes is bytes for video and frames multiplied by bytes-per-frame for audio. */
 int darling_pw_stream_queue(struct darling_pw_stream* stream, void* cookie, size_t used_bytes);
 
+/* For the thread of the caller that serves an audio stream and runs the program's code: asks rtkit, on a thread of its
+ * own, for its best nice level. Without rtkit, refused or too slow, the thread stays as it is. */
+void darling_pw_stream_raise_thread(struct darling_pw_stream* stream);
+
+/* That thread calls this before it ends: it waits, for 1.7 s at most, until rtkit has answered. */
+void darling_pw_stream_release_thread(struct darling_pw_stream* stream);
+
 /* For callers that cannot reach the buffers of the server, such as 32-bit code behind the
  * host library bridge: the same as dequeue and queue, but the data is copied. These must be
- * called with the stream lock held, and only one buffer is lent at a time. */
+ * called with the stream lock held, and only one buffer is lent at a time. The lock may be
+ * dropped between lend and lent_queue, which returns -EINVAL if the stream removed the buffer. */
 struct darling_pw_lent_buffer
 {
 	uint32_t capacity;
