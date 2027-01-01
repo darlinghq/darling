@@ -25,13 +25,14 @@ static void expect(const char *what, BOOL ok)
 #define HIGHLIGHT @"<< /Subtype /Highlight /Rect [10 50 70 62] /QuadPoints [10 62 70 62 10 50 70 50] /C [1 1 0] >>"
 
 // One page with one annotation, `page` in its dictionary, `catalog` in the catalog, `trailer` in the trailer, and
-// `sixth` as object 6.
+// `sixth` as object 6. An /Annots in `page` takes the place of the one with the annotation.
 static NSData *fixtureWith(NSString *annotation, NSString *page, NSString *catalog, NSString *trailer, NSString *sixth)
 {
     NSArray *bodies = [NSArray arrayWithObjects:
         [NSString stringWithFormat: @"<< /Type /Catalog /Pages 2 0 R %@ >>", catalog],
         @"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        [NSString stringWithFormat: @"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Annots [4 0 R] %@ >>", page],
+        [NSString stringWithFormat: @"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Resources << >> %@ %@ >>",
+            [page rangeOfString: @"/Annots"].length ? @"" : @"/Annots [4 0 R]", page],
         annotation,
         @"<< /Title (before) >>", sixth, nil];
     NSMutableData *data = [NSMutableData dataWithBytes: "%PDF-1.6\n" length: 9];
@@ -350,7 +351,7 @@ static NSData *largeFile(int pages, int entries, NSString *more)
         [NSString stringWithFormat: @"<< /Type /Pages /Kids [%@ %@] /Count %d >>", kids, more, pages], annotations,
         SQUARE, @"<< /Type /Pages /Parent 2 0 R /Kids [] /Count 0 >>", nil];
     for (int i = 0; i < pages; i++)
-        [bodies addObject: @"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Annots 3 0 R >>"];
+        [bodies addObject: @"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Resources << >> /Annots 3 0 R >>"];
     NSMutableData *data = [NSMutableData dataWithBytes: "%PDF-1.6\n" length: 9];
     NSMutableString *table = [NSMutableString stringWithFormat: @"xref\n0 %lu\n0000000000 65535 f \n",
         (unsigned long) [bodies count] + 1];
