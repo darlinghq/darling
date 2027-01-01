@@ -8,6 +8,7 @@
 // are how teardowns and port counts are observed.
 #include "dh_bootstrap_raw.h"
 #include "dh_proto.h"
+#include "dh_hostile.h"
 #include "machsrv.h"
 #include "dh_test_spawn.h"
 #include <fcntl.h>
@@ -312,6 +313,15 @@ int main(int argc, char **argv)
 	expect("flags: DH_OFFSCREEN accepted", connect_ex(svc, newport(), DH_API_VERSION, DH_OFFSCREEN, &r) ? 1000 : r.st, 0); drop(r.conn); pump(300);
 	expect("test gate: DH_TEST refused without --test", connect_st(svc, DH_API_VERSION, DH_TEST), DH_E_INVAL);
 	expect("version, flags, gate: no connections, no port growth", quiet(0), 0);
+	{ const char *kn[] = { "memory entry", "semaphore", "host", "task name", "clock" }; rep_t kr; char n[96]; // a guest's client port that is a kernel object
+		for (int k = 0; k < DH_HOSTILE_KINDS; k++) {
+			mach_port_t p = dh_hostile_port(k); int c = connect_ex(svc, p, DH_API_VERSION, 0, &kr);
+			snprintf(n, sizeof n, "connect: a %s as the client port: the provider answers", kn[k]); expect(n, c, 0);
+			if (!c && kr.st == DH_OK) { drop(kr.conn); pump(3); }
+			mach_port_deallocate(mach_task_self(), p);
+		}
+		expect("connect: and another client connects after them", connect_ex(svc, newport(), DH_API_VERSION, 0, &kr) ? 1000 : kr.st, DH_OK); drop(kr.conn); pump(3);
+		expect("connect: kernel objects as client ports leave no connection", quiet(0), 0); }
 
 	rebase(); { mach_port_t held[8]; // per-pid cap: 8 held, the 9th is refused
 	  for (int i = 0; i < 8; i++) { connect_ex(svc, newport(), DH_API_VERSION, 0, &r); held[i] = r.conn; }

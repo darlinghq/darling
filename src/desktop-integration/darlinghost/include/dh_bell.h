@@ -46,15 +46,17 @@ static inline int dh_bell_take(mach_port_t rp, mach_msg_timeout_t ms, int foreve
 	union { mach_msg_header_t h; char b[256]; } m;
 	mach_msg_option_t o = MACH_RCV_MSG | MACH_RCV_INTERRUPT | (forever ? 0 : MACH_RCV_TIMEOUT);
 	kern_return_t kr = mach_msg(&m.h, o, 0, sizeof m, rp, forever ? 0 : ms, MACH_PORT_NULL);
+	kr &= ~MACH_MSG_MASK;
 	if (kr == MACH_RCV_TIMED_OUT || kr == MACH_RCV_INTERRUPTED) return 0; // the caller repeats with the time that is left
 	if (kr == MACH_RCV_TOO_LARGE) return 1; // the kernel destroyed it
-	if (kr) return -1;
+	if (kr == MACH_RCV_BODY_ERROR || kr == MACH_RCV_HEADER_ERROR) { mach_msg_destroy(&m.h); return 1; } // taken, with the rights that could be delivered
+	if (kr) return -1; // MACH_RCV_INVALID_NAME, PORT_DIED, PORT_CHANGED: nothing was taken
 	mach_msg_destroy(&m.h);
 	return 1;
 }
 
 // Waits for a doorbell on rp, a receive right, and empties the queue. DH_OK: at least one came. DH_E_TIMEOUT: none within timeout_us
-// (0 polls, DH_WAIT_FOREVER waits for ever). DH_E_HANDLE: the port is gone. One absolute deadline: a signal never shortens the wait.
+// (0 polls, DH_WAIT_FOREVER waits for ever; a client must not use it directly: nothing wakes it when the provider dies, dh_cchan_wait waits in slices). DH_E_HANDLE: the port is gone. One absolute deadline: a signal never shortens the wait.
 static inline int32_t dh_bell_wait(mach_port_t rp, uint32_t timeout_us)
 {
 	uint64_t end = timeout_us == DH_WAIT_FOREVER ? 0 : dh_bell_now_ns() + (uint64_t)timeout_us * 1000;

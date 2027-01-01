@@ -19,3 +19,9 @@
   the Mac's bootstrap port.
 - A guest that floods the provider with malformed messages loses its connection, but it can connect again, and it can flood the service port,
   where there is no connection to end. Both slow down other guests' calls and, more so, their connects; nothing stops them.
+- A region that is destroyed while a guest still has it mapped leaves its bytes in memory, held by the guest: the bytes leave the account of the
+  channel, but the provider's cap does not bound them. They are the guest's own footprint in the end.
+- A guest can change the cache mode of the whole memory object behind a writable entry; the provider's accesses to guest-writable memory are aligned
+  loads and stores only (dh_shared.h, dh_ring.h), and a read-only entry protects only if the guest has no writable entry of the same region
+  (provider/dh_region.h). dh_bell_target_ok (doorbell ports that are kernel objects) is measured only on macOS 26.1, arm64 and under Rosetta: if
+  mach_port_kobject fails on another version, every doorbell port is refused and the provider logs it once.

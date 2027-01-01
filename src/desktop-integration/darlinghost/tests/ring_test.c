@@ -507,7 +507,7 @@ static sigjmp_buf cache_jmp;
 static void cache_sig(int s) { siglongjmp(cache_jmp, s); }
 static int cache_run(unsigned mode, int bytes) { // 0 ok, 1 wrong data or status, or the number of the signal
 	mach_port_t e = dh_hostile_port(DH_HOSTILE_ENTRY); mach_vm_address_t a = 0; uint8_t pat[600], got[600]; int sg = 0, rc = 0;
-	if (e == MACH_PORT_NULL || dh_hostile_cache(e, 16384, mode, 0) || mach_vm_map(mach_task_self(), &a, 16384, 0, VM_FLAGS_ANYWHERE, e, 0, 0, 3, 3, VM_INHERIT_NONE)) return 1;
+	if (e == MACH_PORT_NULL || dh_hostile_cache(e, 16u << 10, mode, 0) || mach_vm_map(mach_task_self(), &a, 16u << 10, 0, VM_FLAGS_ANYWHERE, e, 0, 0, 3, 3, VM_INHERIT_NONE)) return 1;
 	uint32_t *h = (uint32_t *)a, *t = (uint32_t *)(a + 128); uint8_t *data = (uint8_t *)a + 256 + 3;
 	struct sigaction sa = { .sa_handler = cache_sig }, ob, oi, os; sigaction(SIGBUS, &sa, &ob); sigaction(SIGILL, &sa, &oi); sigaction(SIGSEGV, &sa, &os);
 	if ((sg = sigsetjmp(cache_jmp, 1))) rc = sg;

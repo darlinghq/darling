@@ -11,6 +11,7 @@
 #include <dispatch/dispatch.h>
 #include <mach/mach_vm.h>
 #include <pthread.h>
+#include <setjmp.h>
 #include <signal.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -80,6 +81,18 @@ static int child(void (*f)(void *), void *arg)
 }
 static void write_byte(void *p) { signal(SIGSEGV, SIG_DFL); signal(SIGBUS, SIG_DFL); *(volatile char *)p = 1; } // default actions: a sanitizer would handle the signal and print a report
 
+static sigjmp_buf pj;
+static void psig(int s) { siglongjmp(pj, s); }
+static volatile uint64_t psink;
+static int probe_unaligned(const char *p) // 0, or the number of the signal that an unaligned 8-byte load gives
+{
+	struct sigaction sa = { .sa_handler = psig }, ob, os; int s;
+	sigaction(SIGBUS, &sa, &ob); sigaction(SIGSEGV, &sa, &os);
+	if (!(s = sigsetjmp(pj, 1))) psink = *(const volatile uint64_t *)(const void *)(p + 1); // deliberately unaligned
+	sigaction(SIGBUS, &ob, 0); sigaction(SIGSEGV, &os, 0);
+	return s;
+}
+
 static void region_cases(void)
 {
 	static const uint64_t MiB = 1 << 20;
@@ -143,6 +156,21 @@ static void region_cases(void)
 	expect("50 rounds of 150 MiB: every create worked", bad, 0);
 	expect("50 rounds: entries back", entries(), e0);
 	expect("50 rounds: references back", refs(), r0);
+	// One region is one memory object: a guest that changes the cache mode through a WRITABLE entry changes it under a read-only slice too. The
+	// expected results are those of this Mac (macOS 26.1); separate regions are independent. tests/hostile-guest/slices.c (handovers) has the survey.
+	{ dh_region a, b; mach_port_t ro = 0, rb = 0; char *ma = 0, *mb = 0;
+		dh_region_create(&a, 2 * DH_REGION_UNIT); dh_region_create(&b, 2 * DH_REGION_UNIT);
+		dh_region_sub_readonly(&a, 0, DH_REGION_UNIT, &ro); dh_region_sub_readonly(&b, 0, DH_REGION_UNIT, &rb);
+		mach_vm_address_t x = 0, y = 0;
+		mach_vm_map(T, &x, DH_REGION_UNIT, 0, VM_FLAGS_ANYWHERE, ro, 0, 0, VM_PROT_READ, VM_PROT_READ, VM_INHERIT_NONE); ma = (char *)x;
+		mach_vm_map(T, &y, DH_REGION_UNIT, 0, VM_FLAGS_ANYWHERE, rb, 0, 0, VM_PROT_READ, VM_PROT_READ, VM_INHERIT_NONE); mb = (char *)y;
+		expect("mixed entries: an unaligned load through the read-only slice works", probe_unaligned(ma), 0);
+		expect("mixed entries: the guest changes the mode through the writable entry of region a", dh_hostile_cache(a.entry, a.size, DH_HOSTILE_SIGBUS, 0), 0);
+		expect("mixed entries: the read-only slice of the SAME region is now SIGBUS on an unaligned load", probe_unaligned(ma), SIGBUS);
+		expect("mixed entries: the read-only slice of ANOTHER region is not affected", probe_unaligned(mb), 0);
+		expect("mixed entries: a read-only entry refuses the mode change itself (17)", dh_hostile_cache(rb, DH_REGION_UNIT, DH_HOSTILE_SIGBUS, 0), 17);
+		mach_vm_deallocate(T, x, DH_REGION_UNIT); mach_vm_deallocate(T, y, DH_REGION_UNIT);
+		mach_port_deallocate(T, ro); mach_port_deallocate(T, rb); dh_region_destroy(&a); dh_region_destroy(&b); }
 }
 
 static void cregion_cases(void)

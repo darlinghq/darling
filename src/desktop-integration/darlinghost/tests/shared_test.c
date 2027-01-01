@@ -10,7 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define SZ 16384ul
+#define SZ (16ul << 10)
 static sigjmp_buf J;
 static void sg(int s) { siglongjmp(J, s); }
 static volatile uint8_t *SH; // the shared arena; a window of up to 64 bytes lies at SH + 128 + offset, with 8 guard bytes on both sides

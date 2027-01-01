@@ -36,7 +36,7 @@ enum { DH_HOSTILE_ENTRY, DH_HOSTILE_SEMAPHORE, DH_HOSTILE_HOST, DH_HOSTILE_TASK_
 static inline mach_port_t dh_hostile_port(int kind)
 {
 	mach_port_t p = MACH_PORT_NULL;
-	memory_object_size_t z = 16384;
+	memory_object_size_t z = 16u << 10;
 	switch (kind) {
 	case DH_HOSTILE_ENTRY: if (mach_make_memory_entry_64(mach_task_self(), &z, 0, MAP_MEM_NAMED_CREATE | 3, &p, 0)) p = MACH_PORT_NULL; break;
 	case DH_HOSTILE_SEMAPHORE: if (semaphore_create(mach_task_self(), (semaphore_t *)&p, SYNC_POLICY_FIFO, 0)) p = MACH_PORT_NULL; break;

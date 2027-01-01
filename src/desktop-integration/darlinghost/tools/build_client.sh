@@ -14,7 +14,7 @@ mode=${1:-}
 case "$mode" in
 guest)
 	[ $# -eq 2 ] || { echo "usage: build_client.sh guest OUTDIR" >&2; exit 2; }
-	OUT=$2; mkdir -p "$OUT"
+	OUT=$2; mkdir -p "$OUT"; rm -f "$OUT"/dh_client*.o # no object of an earlier build in the library
 	RES="$(clang -print-resource-dir)/include"
 	GA=(-arch arm64 -mmacosx-version-min=11.0) # arch-lint: guest (the native arm64 guest library, not a host tool)
 	for f in "$HERE"/client/*.c; do
@@ -34,7 +34,7 @@ guest)
 	;;
 host)
 	[ $# -ge 3 ] || { echo "usage: build_client.sh host ARCH OUTDIR [CFLAGS...]" >&2; exit 2; }
-	ARCH=$2 OUT=$3; shift 3; mkdir -p "$OUT"
+	ARCH=$2 OUT=$3; shift 3; mkdir -p "$OUT"; rm -f "$OUT"/host_dh_client*.o
 	[ "$ARCH" = host ] && ARCH=$HOST_ARCH
 	case "$ARCH" in arm64 | x86_64) ;; *) echo "build_client.sh: bad arch $ARCH" >&2; exit 2 ;; esac
 	CF=(-arch "$ARCH" -O2 -Wall -Wextra -Wno-unused-parameter -Werror -DDH_HOST_SIDE -I"$HERE/include" -I"$HERE/provider" "$@")
