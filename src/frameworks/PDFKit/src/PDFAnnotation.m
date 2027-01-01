@@ -28,6 +28,7 @@
 #import <darling-stub-forwarding.h>
 #import <objc/runtime.h>
 #import "PDFAnnotationInternal.h"
+#import "PDFLimits.h"
 #import "PDFTargetReader.h"
 #import "PDFPageInternal.h"
 #include <math.h>
@@ -189,8 +190,10 @@ static void collectEntry(const char *key, CGPDFObjectRef value, void *info)
 static BOOL collectEntries(CGPDFDictionaryRef dictionary, Entries *entries, DarlingPDFReadBudget *budget)
 {
     size_t size = CGPDFDictionaryGetCount(dictionary);
-    if (size > budget->values)
+    if (size > budget->values) {
+        budget->reached |= 1u << DarlingPDFLimitValues;
         return NO;
+    }
     budget->values -= size;
     CGPDFDictionaryApplyFunction(dictionary, collectEntry, entries);
     return YES;
@@ -213,6 +216,8 @@ static BOOL takeName(const char *name, DarlingPDFReadBudget *budget)
 {
     size_t length = strnlen(name, DARLING_PDF_MAXIMUM_NAME_LENGTH + 1);
     BOOL fits = length <= DARLING_PDF_MAXIMUM_NAME_LENGTH && length < budget->bytes;
+    if (!fits && length <= DARLING_PDF_MAXIMUM_NAME_LENGTH)
+        budget->reached |= 1u << DarlingPDFLimitBytes;
     budget->bytes -= MIN(length, budget->bytes);
     return fits;
 }
@@ -236,8 +241,10 @@ static void addValue(NSMutableDictionary *values, const char *key, CGPDFObjectRe
 // a stream, and once the budget is used up.
 static id objectFromPDF(CGPDFObjectRef object, NSUInteger depth, DarlingPDFReadBudget *budget)
 {
-    if (budget->values == 0)
+    if (budget->values == 0) {
+        budget->reached |= 1u << DarlingPDFLimitValues;
         return nil;
+    }
     budget->values--;
     if (!object)
         return nil;
@@ -263,9 +270,12 @@ static id objectFromPDF(CGPDFObjectRef object, NSUInteger depth, DarlingPDFReadB
     }
     case kCGPDFObjectTypeString: {
         CGPDFStringRef string;
-        if (!CGPDFObjectGetValue(object, kCGPDFObjectTypeString, &string)
-                || CGPDFStringGetLength(string) > budget->bytes)
+        if (!CGPDFObjectGetValue(object, kCGPDFObjectTypeString, &string))
             return nil;
+        if (CGPDFStringGetLength(string) > budget->bytes) {
+            budget->reached |= 1u << DarlingPDFLimitBytes;
+            return nil;
+        }
         budget->bytes -= CGPDFStringGetLength(string);
         return [(NSString *)CGPDFStringCopyTextString(string) autorelease];
     }
@@ -275,7 +285,11 @@ static id objectFromPDF(CGPDFObjectRef object, NSUInteger depth, DarlingPDFReadB
             return nil;
         NSMutableArray *result = [NSMutableArray array];
         size_t count = CGPDFArrayGetCount(array);
-        for (size_t i = 0; i < count && budget->values > 0; i++) {
+        for (size_t i = 0; i < count; i++) {
+            if (budget->values == 0) {
+                budget->reached |= 1u << DarlingPDFLimitValues;
+                break;
+            }
             CGPDFObjectRef element = NULL;
             CGPDFArrayGetObject(array, i, &element);
             // what cannot be copied keeps its place
@@ -324,6 +338,7 @@ static NSDictionary *annotationValues(CGPDFDictionaryRef dictionary, DarlingPDFR
     DarlingPDFReadBudget small = {64, 1024};
     for (size_t i = 0; i < sizeof needed / sizeof *needed; i++)
         addEntry(values, dictionary, needed[i], &small);
+    budget->reached |= small.reached;
     for (size_t i = 0; i < sizeof drawn / sizeof *drawn; i++)
         addEntry(values, dictionary, drawn[i], budget);
     // this resolves every entry before the first is seen, so one of them may lose all the others
@@ -485,6 +500,7 @@ static BOOL accepts(NSString *key, id value)
     NSDictionary *values = annotationValues(dictionary, &own);
     budget->values -= before.values - own.values;
     budget->bytes -= before.bytes - own.bytes;
+    budget->reached |= own.reached;
     if ((self = [self initWithDictionary: values forPage: page])) {
         _darlingState->reader = [reader retain];
         _darlingState->dictionary = dictionary;
