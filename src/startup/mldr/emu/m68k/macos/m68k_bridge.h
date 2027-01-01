@@ -25,41 +25,19 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // flat form of it: every function returns an int32 (0 or one of the M68KB_E_ codes) and passes values back through pointers to
 // one uint32; a context is a uint32 handle, and the window base is the host's, never the guest's.
 //
-// This one header holds all the names, types and codes. The functions are not tied to a table: they work as a table of their
+// m68k_bridge_flat.h holds the names and codes of the flat functions, this one the rest. The functions are not tied to a table: they work as a table of their
 // own, as rows of another table, or called directly. The shim holds no lock, installs no signal handler (the engine does, and
 // chains: emu_m68k.h) and does not allocate per call.
 
 #include <stddef.h>
 #include <stdint.h>
 #include "emu_m68k.h"
+#include "m68k_bridge_flat.h" // the codes, the handle rules and the eleven flat functions: the part the host-library bridge reads
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-#define M68KB_OK 0
-// The error codes are -64 and below, outside the range of the bridge's own HL_E_ codes (-1 to -8), so that a caller can tell who
-// refused. Every out value (a uint32 pointed to) is set to 0 first, whatever the result: the bridge writes them back either way.
-#define M68KB_E_INVAL (-64)  // a bad argument: unknown model, a guest address or length outside the 4 GiB, NULL out, bad bits, a budget
-                             // of 0 or over M68KB_BUDGET_MAX, or memory the shim needs to touch that the host refused to pin
-#define M68KB_E_HANDLE (-65) // 0, unknown, free, stale generation, foreign
-#define M68KB_E_WINDOW (-66) // not opened, opened twice, or the window is not valid
-#define M68KB_E_BUSY (-67)   // the handle is not idle (by any call, on any thread, or in a signal handler of the calling thread)
-#define M68KB_E_TABLE (-68)  // all M68KB_MAX_HANDLES slots are in use
-// An allocation failure in the engine ends the process (emu_m68k_alloc.cpp), so there is no code for it; a create that the engine
-// refuses after the shim's own checks (it has no other reason) is M68KB_E_INVAL.
-
-// A budget is a count of instructions: one run is one host call, and a stop waits for it. 0 is no limit in the engine, so it is
-// refused here, and so is anything above this: at about 20 to 50 million instructions a second, a million is some 20 to 50 ms.
-#define M68KB_BUDGET_MAX 1000000U
-
-// A slot is ONE atomic word: the generation and a state (FREE, CREATING, IDLE, BUSY). Every call, not only run and destroy, moves it
-// with one compare-exchange from {this handle's generation, IDLE} to {same, BUSY} and gives it back, so it never waits and holds no
-// lock, and a handle of another life, a freed slot or a generation 0 is refused without a write: a stale call cannot make a live
-// handle's calls fail. A live handle in use is BUSY, not HANDLE. m68kb_close is an addition of this header.
-#define M68KB_MAX_HANDLES 16U
-// A handle is never 0: the slot index in the low bits, the generation above.
-#define M68KB_HANDLE_INDEX_BITS 4U
 M68K_STATIC_ASSERT((1U << M68KB_HANDLE_INDEX_BITS) == M68KB_MAX_HANDLES);
 
 // The register block is the engine's, 4-byte aligned; each side that names its size keeps its own copy of these asserts, so that
@@ -103,34 +81,6 @@ int32_t m68kb_open(const struct m68kb_host* host);
 int32_t m68kb_close(void);
 // The generation that follows `generation` in a slot: 28 bits, never 0. Public so that a test can reach the wrap, which takes 2^28 creates.
 uint32_t m68kb_next_generation(uint32_t generation);
-
-// model is M68K_MODEL_*; lowmem, stubs, nstubs as in m68k_create. The guest addresses are checked against the 4 GiB (and the 24
-// bits of a 68000 or 68010) before the engine sees them, and the block of low memory is pinned for the call. The time zone is
-// `zone_seconds` east of UTC (signed, as a uint32) as the guest knows it: the engine never asks the host's C library (localtime_r binds a special reply
-// port of the thread, which breaks the guest's next synchronous Mach call). On success *handle is not 0.
-int32_t m68kb_create(uint32_t model, uint32_t lowmem, uint32_t stubs, uint32_t nstubs, uint32_t zone_seconds, uint32_t* handle);
-// The zone changes (daylight saving time): the guest wrapper calls this at most once a minute, between budgets. It touches no
-// guest memory: the engine keeps the value, and stores it in the block of low memory at the start of the next run and in the next
-// clock sync (which are pinned), so nothing is pinned here.
-int32_t m68kb_set_time_zone(uint32_t handle, uint32_t seconds_east);
-// Runs at most `budget` instructions, 1 to M68KB_BUDGET_MAX, and puts the engine's event word in *event unchanged: a guest fault is
-// M68KB_OK with M68K_EVENT_FAULT (also when the registers cannot be stored, a write at the block: the block is then partly stored).
-// `regs` is a guest address: 4-aligned, from M68K_LOWMEM_SIZE, the block inside the 4 GiB, pinned for the call. Only this call
-// blocks. Every call on a handle, of any kind, is refused with M68KB_E_BUSY while another is in progress on it, whichever thread
-// it is on; one engine may be used by several threads one at a time (under the caller's own lock).
-int32_t m68kb_run(uint32_t handle, uint32_t regs, uint32_t budget, uint32_t* event);
-int32_t m68kb_destroy(uint32_t handle);
-int32_t m68kb_fault_address(uint32_t handle, uint32_t* address);
-// *ok is the engine's 0 or 1 (a 68000 does not take 32 bits); bits other than 24 and 32 are M68KB_E_INVAL.
-int32_t m68kb_set_address_bits(uint32_t handle, uint32_t bits, uint32_t* ok);
-// stub is 1 to nstubs - 1, kind a M68K_STUB_*; otherwise M68KB_E_INVAL.
-int32_t m68kb_set_stub(uint32_t handle, uint32_t stub, uint32_t kind, uint32_t* ok);
-int32_t m68kb_trace_enabled(uint32_t handle, uint32_t* on);
-// The engine reads these tables, outside any fault guard, while the call runs: they are pinned for it. The names that the
-// descriptors point to are not: a host that turns tracing on keeps them mapped.
-int32_t m68kb_trace_set_lowmem_map(uint32_t handle, uint32_t bitmap, uint32_t bytes);
-int32_t m68kb_trace_set_traps(uint32_t handle, uint32_t entries, uint32_t count);
-int32_t m68kb_clock_sync(uint32_t handle);
 
 #ifdef __cplusplus
 }
