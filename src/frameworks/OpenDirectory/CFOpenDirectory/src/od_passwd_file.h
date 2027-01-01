@@ -29,11 +29,13 @@
 // Formats (fields separated by ':'):
 //   ODPW_PASSWD  name:passwd:uid:gid:gecos:dir:shell
 //   ODPW_MASTER  name:passwd:uid:gid:class:change:expire:gecos:dir:shell
+//   ODPW_GROUP   name:passwd:gid:members   (odpw_name_exists only)
 
 enum odpw_format
 {
 	ODPW_PASSWD,
 	ODPW_MASTER,
+	ODPW_GROUP,
 };
 
 // Fields to change; NULL keeps the field as it is, "" empties it.
@@ -58,5 +60,19 @@ struct odpw_changes
 // failing system call reported.
 int odpw_update_user(const char* path, enum odpw_format format, const char* name,
 		const struct odpw_changes* changes, bool* found);
+
+// Whether the file at `path` has a well-formed entry (the field count of its
+// format) for `name`; comments, blank lines and malformed lines do not count.
+// The file is only read. The name field is matched the way Libinfo resolves
+// it: spaces, tabs and newlines around it are ignored, and a line longer than
+// 4095 bytes is read whole here while Libinfo splits it, so only its leading
+// name is resolved the same way. Returns 0 on success (*exists says what was
+// found) or an errno value, *exists then false: ENOENT when the file does not
+// exist, any other open error (EACCES on master.passwd for a non-root caller)
+// or read error as it is, so the caller must not treat an error as "no such
+// name".
+// This is how the local node tells a flat-file account from a directory record
+// before it decides where a change goes.
+int odpw_name_exists(const char* path, enum odpw_format format, const char* name, bool* exists);
 
 #endif
