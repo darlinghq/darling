@@ -125,6 +125,12 @@ static void mirror(struct iigs_mm *mm, unsigned index)
 	const struct iigs_mm_block *block = &mm->slots[index].block;
 	iigs_write(bytes, 4, block->address);
 	iigs_write(bytes + 4, 2, block->attrs);
+	/* QUIRK: the two bytes after the attributes hold the user ID of the block's owner, and zero once the handle is disposed of.
+	 * The manuals do not describe the field. Evidence: a third-party program reads it and passes it to NewHandle, which fails with
+	 * $0207 if it holds nothing (inference tier, accepted under the maintainer's ruling on harmless guesses: the record is our own,
+	 * so filling it changes nothing for other programs). Test: handle_owner in check_memory_manager.c.
+	 */
+	iigs_write(bytes + 6, 2, block->owner);
 }
 
 static uint16_t attributes(struct iigs_mm *mm, unsigned index)
