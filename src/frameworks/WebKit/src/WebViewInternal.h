@@ -28,10 +28,13 @@
 #import <WebKit/WebBackForwardList.h>
 #import <WebKit/WebHistoryItem.h>
 #import <WebKit/WebResource.h>
-#import <WebKit/WebIconDatabase.h>
 #import <WebKit/WebFrameView.h>
+#ifndef DARLING_WEBKIT_LEGACY_UIKIT
+#import <WebKit/WebIconDatabase.h>
 #import "proxy/WKRRemoteView.h"
+#endif
 
+#ifndef DARLING_WEBKIT_LEGACY_UIKIT
 // WebView keeps its state in one object, as Apple's header declares a single private pointer: on the
 // legacy (fragile) Objective-C ABI of the i386 slice an @implementation cannot add instance variables.
 // It is also the owner of the view in the WebKit runner, when there is one.
@@ -81,11 +84,14 @@
 - (void)_tellDelegate:(SEL)selector object:(id)object;
 - (void)_tellDelegate:(SEL)selector object:(id)first object:(id)second;
 @end
+#endif
 
 @interface WebView (WebViewInternal)
+#ifndef DARLING_WEBKIT_LEGACY_UIKIT
 - (WebViewPrivate *)webViewState;
 // The view in the runner, or nil when there is no runner; made if needed.
 - (WKRRemoteView *)_remoteView;
+#endif
 - (void)_loadRequest:(NSURLRequest *)request inFrame:(WebFrame *)frame;
 - (void)_loadData:(NSData *)data MIMEType:(NSString *)MIMEType textEncodingName:(NSString *)encodingName
           baseURL:(NSURL *)baseURL inFrame:(WebFrame *)frame;
@@ -132,6 +138,7 @@
 - (void)_detachFromWebFrame;
 @end
 
+#ifndef DARLING_WEBKIT_LEGACY_UIKIT
 @interface WebHTMLView (WebHTMLViewInternal)
 - (id)_initWithWebFrame:(WebFrame *)frame;
 - (void)_detachFromWebFrame;
@@ -142,6 +149,7 @@
 @interface WebIconDatabase (WebIconDatabaseInternal)
 - (void)_setIcon:(NSImage *)icon iconURL:(NSString *)iconURL forURL:(NSString *)URL;
 @end
+#endif
 
 @interface WebBackForwardList (WebBackForwardListInternal)
 - (void)_setWebView:(WebView *)webView;

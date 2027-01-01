@@ -247,7 +247,7 @@ static long nearestEntry(CTabHandle table, const RGBColor *c, GDHandle skipReser
 	long best = 0;
 	long long bestDistance = -1;
 	for (long i = 0; i <= (*table)->ctSize; i++) {
-		if (skipReservedOf && _QDDeviceEntryMarked(skipReservedOf, i, kQDEntryReserved))
+		if (skipReservedOf && _QDDeviceEntryMarked(skipReservedOf, i, kQDEntryReserved | kQDEntryAnimated))
 			continue;
 		RGBColor e = (*table)->ctTable[i].rgb;
 		long long dr = (long long) e.red - c->red, dg = (long long) e.green - c->green, db = (long long) e.blue - c->blue;
@@ -257,7 +257,7 @@ static long nearestEntry(CTabHandle table, const RGBColor *c, GDHandle skipReser
 			best = i;
 		}
 	}
-	if (skipReservedOf && _QDDeviceEntryMarked(skipReservedOf, (*table)->ctSize, kQDEntryReserved))
+	if (skipReservedOf && _QDDeviceEntryMarked(skipReservedOf, (*table)->ctSize, kQDEntryReserved | kQDEntryAnimated))
 		return best;
 	return QDPreferLastBlack(table, best);
 }

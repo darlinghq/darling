@@ -42,3 +42,7 @@ target_include_directories(WebKit_iOSSupport BEFORE PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../src/proxy"
     "${CMAKE_SOURCE_DIR}/src/frameworks/UIKit/include")
 reexport(WebKit_iOSSupport objc ${CMAKE_BINARY_DIR}/src/external/objc4/runtime/libobjc.A.dylib)
+reexport(WebKit_iOSSupport WebKitLegacy_iOSSupport ${CMAKE_BINARY_DIR}/src/frameworks/WebKit/WebKitLegacy/WebKitLegacy)
+# ld64 reads the re-exported library when something links this framework.
+target_link_options(WebKit_iOSSupport INTERFACE
+    "-Wl,-dylib_file,/System/iOSSupport/System/Library/PrivateFrameworks/WebKitLegacy.framework/Versions/A/WebKitLegacy:${CMAKE_BINARY_DIR}/src/frameworks/WebKit/WebKitLegacy/WebKitLegacy")

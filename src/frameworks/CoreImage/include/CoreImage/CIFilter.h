@@ -81,6 +81,9 @@ extern NSString *const kCICategoryTransition;
 // The filter of that name; nil for one that is not implemented.
 + (CIFilter *) filterWithName: (NSString *) name;
 + (CIFilter *) filterWithName: (NSString *) name withInputParameters: (NSDictionary *) parameters;
+// The names of the filters that are in all of the categories, sorted; of every filter for no category.
++ (NSArray<NSString *> *) filterNamesInCategory: (NSString *) category;
++ (NSArray<NSString *> *) filterNamesInCategories: (NSArray<NSString *> *) categories;
 // NO leaves the input parameters without values, YES is what +filterWithName: does.
 + (CIFilter *) filterWithName: (NSString *) name setDefaults: (BOOL) setDefaults;
 // +filterWithName: then asks the constructor, which is retained, for the filters of that name.

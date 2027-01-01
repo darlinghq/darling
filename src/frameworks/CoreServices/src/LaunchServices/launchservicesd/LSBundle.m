@@ -513,7 +513,8 @@ static FSEventStreamRef g_eventStream;
 {
 	if (self == [LSBundle class])
 	{
-		MONITORED_DIRECTORIES = @[
+		// Kept for as long as the daemon runs: the file event callback uses it.
+		MONITORED_DIRECTORIES = [@[
 			// Declares the system's built-in types (CoreTypes.bundle). It comes first so that the system
 			// declarations are registered before, and preferred over, those of any application.
 			@"/System/Library/CoreServices",
@@ -523,7 +524,7 @@ static FSEventStreamRef g_eventStream;
 
 			@"/Applications",
 			@"/System/Applications",
-		];
+		] retain];
 
 		FMDatabase* db = [FMDatabase databaseWithPath: @"/private/var/db/launchservices.db"];
 		if (![db open])
@@ -555,6 +556,37 @@ static FSEventStreamRef g_eventStream;
 	return [NSString stringWithCString:str encoding:NSASCIIStringEncoding];
 }
 
+// Registers the applications an application brings along in the places meant for them. Their type declarations count
+// like those of any other application.
++(void)scanForNestedApplications:(NSString*)application
+{
+	NSFileManager* files = [NSFileManager defaultManager];
+	NSString* contents = [application stringByAppendingPathComponent:@"Contents"];
+	NSMutableArray<NSString*>* directories = [NSMutableArray arrayWithObject:[contents stringByAppendingPathComponent:@"Library/LoginItems"]];
+
+	// QUIRK: applications in a directory called Applications, in Contents or one level below it, are registered with the
+	// application around them, others inside of it (Agents, Resources, frameworks) are not. Not documented. Evidence:
+	// black-box observation on macOS 26.7.3 (tier 2): which of the installed applications' own
+	// applications its registry lists.
+	// Test: tests/src/launchservices_nested_applications.m
+	[directories addObject:[contents stringByAppendingPathComponent:@"Applications"]];
+	for (NSString* name in [files contentsOfDirectoryAtPath:contents error:NULL])
+		[directories addObject:[[contents stringByAppendingPathComponent:name] stringByAppendingPathComponent:@"Applications"]];
+
+	for (NSString* directory in directories)
+	{
+		for (NSString* name in [files contentsOfDirectoryAtPath:directory error:NULL])
+		{
+			if ([[name pathExtension] caseInsensitiveCompare:@"app"] != NSOrderedSame)
+				continue;
+			@autoreleasepool
+			{
+				[LSBundle registerBundleAtPath:[directory stringByAppendingPathComponent:name]];
+			}
+		}
+	}
+}
+
 +(void)scanForBundles:(NSString*)dir
 {
 	@autoreleasepool
@@ -577,6 +609,10 @@ static FSEventStreamRef g_eventStream;
 			{
 				LSBundle* b = [[[LSBundle alloc] initWithBundle: (CFBundleRef) bundle] autorelease];
 				[b process];
+
+				NSString* path = [[(NSURL*) CFBundleCopyBundleURL((CFBundleRef) bundle) autorelease] path];
+				if ([[path pathExtension] caseInsensitiveCompare:@"app"] == NSOrderedSame)
+					[LSBundle scanForNestedApplications:path];
 			}
 
 			CFRelease((CFBundleRef) bundle);
@@ -616,11 +652,12 @@ static FSEventStreamRef g_eventStream;
 	FSEventStreamStart(g_eventStream);
 }
 
+// For the menus of the Linux desktop: an application inside another one is opened from there, not from a menu.
 +(NSArray*)desktopApplicationRegistrations
 {
 	FMResultSet* rs = [g_database executeQuery:
 		@"SELECT DISTINCT path, bundle_id FROM bundle WHERE package_type = 'APPL' "
-		 "AND bundle_id != '' AND path LIKE '%.app' ORDER BY path, bundle_id LIMIT ?",
+		 "AND bundle_id != '' AND path LIKE '%.app' AND path NOT LIKE '%.app/%' ORDER BY path, bundle_id LIMIT ?",
 		@(LSD_DESKTOP_MAX_APPS + 1)];
 	if (!rs)
 		return nil;

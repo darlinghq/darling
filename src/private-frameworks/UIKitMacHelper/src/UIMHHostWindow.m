@@ -42,9 +42,57 @@ static const CGFloat pointsPerScrollLine = 10;
 @property (nonatomic, weak) UIMHHostWindow *owner;
 @end
 
+/* What AppKit asks to give the toolbar over scrolled content a background and a separator. */
+@protocol NSScrollViewSeparatorTrackingAdapter
+- (NSRect)scrollViewFrame;
+- (BOOL)hasScrolledContentsUnderTitlebar;
+@end
+
+@interface NSWindow (DarlingSeparatorTracking)
+- (BOOL)registerScrollViewSeparatorTrackingAdapter:(id<NSScrollViewSeparatorTrackingAdapter>)adapter;
+- (void)unregisterScrollViewSeparatorTrackingAdapter:(id<NSScrollViewSeparatorTrackingAdapter>)adapter;
+@end
+
+@interface UIMHScrolledContent : NSObject <NSScrollViewSeparatorTrackingAdapter>
+@property (nonatomic, weak) NSView *view;
+@end
+
+@implementation UIMHScrolledContent
+- (NSRect)scrollViewFrame { return [_view convertRect:[_view bounds] toView:nil]; }
+- (BOOL)hasScrolledContentsUnderTitlebar { return YES; }
+@end
+
 @interface UIMHHostWindow () <NSWindowDelegate>
 - (void)hostViewDidResize:(NSSize)size;
+- (void)setPress:(NSEvent *)event;
 @end
+
+/* The content of a Mac Catalyst window reaches under its title bar and toolbar. */
+@interface UIMHContentWindow : NSWindow
+@end
+
+@interface NSWindow (DarlingWindowChrome)
++ (BOOL)hasMainMenuForStyleMask:(NSWindowStyleMask)styleMask;
+@end
+
+@implementation UIMHContentWindow
+
+/* The menu strip in the window is a row of its own above the content, which leaves the room for it as in a window
+ * without full-size content. */
++ (BOOL)hasMainMenuForStyleMask:(NSWindowStyleMask)styleMask
+{
+	return [super hasMainMenuForStyleMask:styleMask & ~(NSWindowStyleMask)NSWindowStyleMaskFullSizeContentView];
+}
+
+/* Darling's AppKit asks this: the content gets the mouse where the toolbar has no item. */
+- (BOOL)_toolbarLeavesEmptyPartsToContent
+{
+	return YES;
+}
+
+@end
+
+static void *layoutRectContext = &layoutRectContext;
 
 static UIMHModifierFlags modifierFlagsOf(NSEventModifierFlags flags)
 {
@@ -100,6 +148,8 @@ static NSString *plainString(id string)
 	id<UIMHHostWindowClient> client = [owner client];
 	if (client == nil)
 		return;
+	if (phase == UIMHPointerPhaseDown)
+		[owner setPress:event];
 	UIMHPointerEvent *pointer = [[UIMHPointerEvent alloc] init];
 	pointer.phase = phase;
 	pointer.location = NSPointToCGPoint([self convertPoint:[event locationInWindow] fromView:nil]);
@@ -317,6 +367,9 @@ static UIMHKeyEvent *keyEventFrom(NSEvent *event, BOOL down)
 	NSWindow *_window;
 	UIMHHostView *_view;
 	CALayer *_rootLayer;
+	CGFloat _topInset;
+	UIMHScrolledContent *_scrolledContent;
+	NSEvent *_press;
 }
 
 - (instancetype)initWithContentSize:(CGSize)size client:(id<UIMHHostWindowClient>)client
@@ -327,11 +380,12 @@ static UIMHKeyEvent *keyEventFrom(NSEvent *event, BOOL down)
 	_client = client;
 
 	NSRect contentRect = NSMakeRect(0, 0, size.width, size.height);
-	_window = [[NSWindow alloc] initWithContentRect:contentRect
-	                                      styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
-	                                                | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable
-	                                        backing:NSBackingStoreBuffered
-	                                          defer:NO];
+	_window = [[UIMHContentWindow alloc] initWithContentRect:contentRect
+	                                               styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
+	                                                         | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable
+	                                                         | NSWindowStyleMaskFullSizeContentView
+	                                                 backing:NSBackingStoreBuffered
+	                                                   defer:NO];
 	[_window setReleasedWhenClosed:NO];
 	[_window setDelegate:self];
 	[_window setAcceptsMouseMovedEvents:YES];
@@ -349,13 +403,72 @@ static UIMHKeyEvent *keyEventFrom(NSEvent *event, BOOL down)
 	[_view setWantsLayer:YES];
 	[_window setContentView:_view];
 	[_window makeFirstResponder:_view];
+	_topInset = [self _currentTopInset];
+	[_window addObserver:self forKeyPath:@"contentLayoutRect" options:0 context:layoutRectContext];
 	return self;
 }
 
 - (void)dealloc
 {
+	[_window removeObserver:self forKeyPath:@"contentLayoutRect" context:layoutRectContext];
 	[_window setDelegate:nil];
 	[_window close];
+}
+
+- (CGFloat)_currentTopInset
+{
+	NSRect content = [_view convertRect:[_view bounds] toView:nil];
+	return MAX(NSMaxY(content) - NSMaxY([_window contentLayoutRect]), 0);
+}
+
+- (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)change context:(void *)context
+{
+	if (context != layoutRectContext) {
+		[super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
+		return;
+	}
+	CGFloat inset = [self _currentTopInset];
+	if (inset == _topInset)
+		return;
+	_topInset = inset;
+	[_client hostWindow:self didChangeTopInset:inset];
+}
+
+- (CGFloat)topInset
+{
+	return _topInset;
+}
+
+- (BOOL)contentIsScrolledUnderToolbar
+{
+	return _scrolledContent != nil;
+}
+
+- (void)setContentIsScrolledUnderToolbar:(BOOL)scrolled
+{
+	if (scrolled == (_scrolledContent != nil))
+		return;
+	if (scrolled) {
+		_scrolledContent = [[UIMHScrolledContent alloc] init];
+		[_scrolledContent setView:_view];
+		[_window registerScrollViewSeparatorTrackingAdapter:_scrolledContent];
+	} else {
+		[_window unregisterScrollViewSeparatorTrackingAdapter:_scrolledContent];
+		_scrolledContent = nil;
+	}
+}
+
+- (void)setPress:(NSEvent *)event
+{
+	_press = event;
+}
+
+/* The window system follows the press that started the drag. */
+- (void)performWindowDrag
+{
+	NSEvent *event = _press ?: [NSApp currentEvent];
+	if (event != nil)
+		[_window performWindowDragWithEvent:event];
 }
 
 - (NSWindow *)nativeWindow

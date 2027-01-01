@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 Lubos Dolezel
 # Runs the GetAuxWin fixture (fixture_auxwin.h) through the installed LaunchCFMApp on both ppc cores and checks the 24 bytes it writes: GetAuxWin
-# answers FALSE and a handle of the default auxiliary window record, whose awCTable is a handle of a window color table of five entries (ctSize 4,
-# the last entry's part code 4). Needs a Darling with ppc in DARLING_EMU_GUESTS and the `darling` command on PATH (DPREFIX set).
+# answers FALSE and a handle of the default auxiliary window record, whose awCTable is a handle of a window color table of 13 entries (ctSize 12,
+# the last entry's part code 12). Needs a Darling with ppc in DARLING_EMU_GUESTS and the `darling` command on PATH (DPREFIX set).
 #
 #   check_auxwin_pef.sh <make_fixture, built from make_fixture.c> <output directory> [NAME=value ...]
 set -eu
@@ -27,8 +27,8 @@ checks = [
     ("GetAuxWin answers FALSE for a window with no table of its own", result & 0xFF == 0),
     ("awHndl is a handle", handle != 0 and record != 0),
     ("awCTable is a handle", table_handle != 0),
-    ("the window color table has five entries (ctSize 4)", ctsize == 4),
-    ("the last entry is the part code 4", last_code == 4),
+    ("the window color table has 13 entries (ctSize 12)", ctsize == 12),
+    ("the last entry is the part code 12", last_code == 12),
 ]
 bad = 0
 for what, ok in checks:

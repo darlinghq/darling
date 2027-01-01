@@ -1372,6 +1372,9 @@ int darling_pw_stream_create(const struct darling_pw_stream_config* config,
 	 * Camera portals leave target_id at zero and let that graph choose its
 	 * single stream. */
 	target_id = config->target_id;
+	/* When the user stops the sharing, the stream must not go on with another source, such as a camera. */
+	if (remote && (target_id != 0 || (config->target_object && config->target_object[0] != '\0')))
+		flags |= PW_STREAM_FLAG_DONT_RECONNECT;
 	remote_fd = -1;
 
 	name = config->name ? config->name : "Darling";
@@ -1856,6 +1859,18 @@ int darling_pw_stream_get_time(struct darling_pw_stream* stream, struct darling_
 				/ ((uint64_t) time.rate.num * stream->config.rate));
 		if (age_ns > 0 && age_ns < 1000000000)
 			out->delay_ticks -= (int64_t) ((uint64_t) age_ns * time.rate.denom
+				/ ((uint64_t) time.rate.num * 1000000000));
+	}
+	else if (stream->config.media == DARLING_PW_MEDIA_AUDIO && time.rate.num && time.rate.denom)
+	{
+		/* What was recorded time.delay before time.now is older than that by now. */
+		struct timespec now;
+		int64_t age_ns;
+
+		clock_gettime(CLOCK_MONOTONIC, &now);
+		age_ns = (int64_t) now.tv_sec * 1000000000 + now.tv_nsec - time.now;
+		if (age_ns > 0 && age_ns < 1000000000)
+			out->delay_ticks += (int64_t) ((uint64_t) age_ns * time.rate.denom
 				/ ((uint64_t) time.rate.num * 1000000000));
 	}
 	return 0;

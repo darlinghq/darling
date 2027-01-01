@@ -71,14 +71,19 @@ static id current(NSDictionary<NSNumber *, id> *values, UIButton *button)
 	return values[@([button state])] ?: values[@(UIControlStateNormal)];
 }
 
-static void setForState(NSMutableDictionary * __strong *values, id value, UIControlState state)
+/* Answers whether the value for the state is another one now. */
+static BOOL setForState(NSMutableDictionary * __strong *values, id value, UIControlState state)
 {
+	id old = (*values)[@(state)];
+	if (old == value || [old isEqual:value])
+		return NO;
 	if (*values == nil)
 		*values = [NSMutableDictionary dictionary];
 	if (value != nil)
 		(*values)[@(state)] = value;
 	else
 		[*values removeObjectForKey:@(state)];
+	return YES;
 }
 
 /* The configuration to draw, with the state's colors. */
@@ -534,16 +539,16 @@ static void classicRects(UIButton *button, CGRect content, CGRect *imageRect, CG
 
 - (void)setBackgroundImage:(UIImage *)image forState:(UIControlState)s
 {
-	setForState(&stateOf(self)->backgrounds, image, s);
-	_UIKitButtonUpdate(self);
+	if (setForState(&stateOf(self)->backgrounds, image, s))
+		_UIKitButtonUpdate(self);
 }
 - (UIImage *)backgroundImageForState:(UIControlState)s { return stateOf(self)->backgrounds[@(s)] ?: stateOf(self)->backgrounds[@0]; }
 - (UIImage *)currentBackgroundImage { return current(stateOf(self)->backgrounds, self); }
 
 - (void)setPreferredSymbolConfiguration:(UIImageSymbolConfiguration *)configuration forImageInState:(UIControlState)s
 {
-	setForState(&stateOf(self)->symbolConfigurations, configuration, s);
-	_UIKitButtonUpdate(self);
+	if (setForState(&stateOf(self)->symbolConfigurations, configuration, s))
+		_UIKitButtonUpdate(self);
 }
 - (UIImageSymbolConfiguration *)preferredSymbolConfigurationForImageInState:(UIControlState)s
 {
@@ -553,8 +558,8 @@ static void classicRects(UIButton *button, CGRect content, CGRect *imageRect, CG
 
 - (void)setAttributedTitle:(NSAttributedString *)title forState:(UIControlState)s
 {
-	setForState(&stateOf(self)->attributedTitles, [title copy], s);
-	_UIKitButtonUpdate(self);
+	if (setForState(&stateOf(self)->attributedTitles, [title copy], s))
+		_UIKitButtonUpdate(self);
 }
 - (NSAttributedString *)attributedTitleForState:(UIControlState)s
 {
@@ -629,11 +634,29 @@ static void classicRects(UIButton *button, CGRect content, CGRect *imageRect, CG
 - (CGSize)titleShadowOffset { return stateOf(self)->shadowOffset; }
 - (void)setTitleShadowOffset:(CGSize)offset { stateOf(self)->shadowOffset = offset; }
 - (UIEdgeInsets)contentEdgeInsets { return stateOf(self)->contentInsets; }
-- (void)setContentEdgeInsets:(UIEdgeInsets)insets { stateOf(self)->contentInsets = insets; _UIKitButtonUpdate(self); }
+- (void)setContentEdgeInsets:(UIEdgeInsets)insets
+{
+	if (UIEdgeInsetsEqualToEdgeInsets(stateOf(self)->contentInsets, insets))
+		return;
+	stateOf(self)->contentInsets = insets;
+	_UIKitButtonUpdate(self);
+}
 - (UIEdgeInsets)titleEdgeInsets { return stateOf(self)->titleInsets; }
-- (void)setTitleEdgeInsets:(UIEdgeInsets)insets { stateOf(self)->titleInsets = insets; [self setNeedsLayout]; }
+- (void)setTitleEdgeInsets:(UIEdgeInsets)insets
+{
+	if (UIEdgeInsetsEqualToEdgeInsets(stateOf(self)->titleInsets, insets))
+		return;
+	stateOf(self)->titleInsets = insets;
+	[self setNeedsLayout];
+}
 - (UIEdgeInsets)imageEdgeInsets { return stateOf(self)->imageInsets; }
-- (void)setImageEdgeInsets:(UIEdgeInsets)insets { stateOf(self)->imageInsets = insets; [self setNeedsLayout]; }
+- (void)setImageEdgeInsets:(UIEdgeInsets)insets
+{
+	if (UIEdgeInsetsEqualToEdgeInsets(stateOf(self)->imageInsets, insets))
+		return;
+	stateOf(self)->imageInsets = insets;
+	[self setNeedsLayout];
+}
 - (BOOL)reversesTitleShadowWhenHighlighted { return stateOf(self)->reversesShadow; }
 - (void)setReversesTitleShadowWhenHighlighted:(BOOL)value { stateOf(self)->reversesShadow = value; }
 - (BOOL)adjustsImageWhenHighlighted { return !stateOf(self)->keepsImageWhenHighlighted; }

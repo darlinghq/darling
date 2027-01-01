@@ -122,6 +122,8 @@ enum
 };
 
 static atomic_bool g_enabled;
+// The program runs in the classic launcher (_HIClassicQueueAppleEvents)
+static atomic_bool g_classicLauncher;
 static atomic_int g_suspendResume = -1;
 static pthread_mutex_t g_stateLock = PTHREAD_MUTEX_INITIALIZER;
 static EventMask g_systemEventMask = everyEvent & ~keyUpMask;
@@ -325,6 +327,13 @@ static UInt32 suspendResumeMessageOf(EventRef event, UInt32 kind)
 	return message;
 }
 
+// The time an event was made, in ticks: the `when` of its record, however long it waited in the queue. A program tells a click from a
+// longer press by the two events' times.
+static UInt32 ticksOf(EventRef event)
+{
+	return (UInt32) (GetEventTime(event) * 60);
+}
+
 // Fills the record for the event, if it has a classic form
 static bool recordOf(EventRef event, EventRecord* record)
 {
@@ -332,7 +341,7 @@ static bool recordOf(EventRef event, EventRecord* record)
 	UInt32 kind = GetEventKind(event);
 
 	memset(record, 0, sizeof(*record));
-	record->when = TickCount();
+	record->when = ticksOf(event);
 	record->where = globalMouse();
 	record->modifiers = currentModifiers();
 
@@ -491,7 +500,7 @@ Boolean ConvertEventRefToEventRecord(EventRef inEvent, EventRecord* outEvent)
 		record.where = globalMouse();
 		converted = true;
 	}
-	record.when = (UInt32) (GetEventTime(inEvent) * 60 + 0.5);   // in ticks
+	record.when = ticksOf(inEvent);
 	*outEvent = record;
 	return converted;
 }
@@ -608,6 +617,26 @@ void _HIClassicQueueAppleEvents(void)
 	pthread_mutex_lock(&g_stateLock);
 	queueAppleEvents();
 	pthread_mutex_unlock(&g_stateLock);
+	atomic_store(&g_classicLauncher, true);
+}
+
+static Boolean notAppleEvent(EventRef event, void* info)
+{
+	return GetEventClass(event) != kEventClassAppleEvent;
+}
+
+// The next event for the loop of ModalDialog. In a program of the classic launcher a high-level event stays in the queue for the
+// program's own event loop, which gives it to AEProcessAppleEvent: the loop of the dialog would take it out and nobody would process it
+// (the event of the launch, when the program asks something before it installs its handlers).
+// QUIRK: ModalDialog leaves high-level events in the queue, and its filter function sees none.  Inside Macintosh does not say what
+// happens to them.  Black-box observation through the public API on Mac OS X 10.14.4 (i386): neither the event of the launch nor one
+// that a program sends to itself by its process number is taken by a modal dialog; the program's event loop gets them afterwards.
+// Test: classic_modal_dialog_apple_event
+OSStatus _HIClassicReceiveModalEvent(EventTimeout timeout, EventRef* event)
+{
+	if (!atomic_load(&g_classicLauncher))
+		return ReceiveNextEvent(0, NULL, timeout, true, event);
+	return _HIReceiveNextEventMatching(notAppleEvent, NULL, NULL, timeout, true, event);
 }
 
 static void enable(void)

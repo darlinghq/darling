@@ -50,6 +50,11 @@ public:
 	// (a listener's wildcard matches anything, as does a wildcard in the changed address).
 	void fire(uint32_t selector, uint32_t scope, uint32_t element, const std::function<void(void*, void*)>& cb) const;
 
+	// Whether a listener of the legacy AudioDevice API, registered for a channel and a section of a device,
+	// is concerned by a change of the given scope and element. 0xffffffff (kAudioPropertyWildcardChannel)
+	// listens to every channel, 0xff (kAudioPropertyWildcardSection) to both sections.
+	static bool legacyListenerWants(uint32_t channel, uint8_t isInput, uint32_t scope, uint32_t element);
+
 	// True when no listener is registered on any selector.
 	bool empty() const;
 

@@ -51,7 +51,9 @@ int darling_screencast_session_create(const struct darling_screencast_portal_api
 	return DARLING_SCREENCAST_OK;
 }
 
+void darling_screencast_session_destroy(struct darling_screencast_session *session) { }
 int darling_screencast_session_take_fd(struct darling_screencast_session *session) { return dup(0); }
+int darling_screencast_session_ended(struct darling_screencast_session *session) { return 0; }
 
 const struct darling_screencast_stream *darling_screencast_session_streams(
 	const struct darling_screencast_session *session, uint32_t *count)

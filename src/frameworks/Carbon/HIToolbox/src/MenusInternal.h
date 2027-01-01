@@ -43,8 +43,13 @@ struct HIMenuItemInfo
 	MenuRef submenu;
 	UInt32 indent;
 	UInt8 style;
+	SInt16 iconID;          // SetItemIcon()
+	UInt8 iconType;         // SetMenuItemIconHandle()
+	Handle icon;
+	UInt8 formCode;         // $1C to $1F in the place of the command key (SetItemCmd), or 0
 };
 
+UInt8 _HIMenuItemFormCode(MenuRef menu, MenuItemIndex index);
 CFTypeID _HIMenuGetTypeID(void);
 // Pascal text of items in the item's text encoding (the 32-bit calls SetMenuItemText and GetMenuItemText)
 void _HIMenuItemSetPascalText(MenuRef menu, MenuItemIndex index, ConstStr255Param text);
@@ -61,6 +66,9 @@ ItemCount _HIMenuItemCount(MenuRef menu);
 void _HIMenuStandardSize(MenuRef menu, SInt16* width, SInt16* height);
 void _HIMenuGetItem(MenuRef menu, MenuItemIndex index, struct HIMenuItemInfo* info);
 CFStringRef _HIMenuTitle(MenuRef menu);
+// The title's width that _HIClassicScreenSetMenuTitleWidth() has set, or 0, and the place of the first title
+SInt16 _HIMenuClassicTitleWidth(MenuRef menu);
+SInt16 _HIClassicScreenMenuBarStart(void);
 Boolean _HIMenuIsEnabled(MenuRef menu);
 MenuAttributes _HIMenuAttributes(MenuRef menu);
 void _HISetMenuID(MenuRef menu, MenuID menuID);

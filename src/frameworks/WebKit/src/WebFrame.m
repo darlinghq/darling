@@ -21,7 +21,9 @@
 #import <WebKit/WebArchive.h>
 #import <WebKit/WebFrameView.h>
 #import "WebViewInternal.h"
+#ifndef DARLING_WEBKIT_LEGACY_UIKIT
 #import "proxy/WKRLegacyDelegates.h"
+#endif
 #import "WKStubForwarding.h"
 #include "WKRLegacyWire.h"
 
@@ -143,6 +145,13 @@
     _private->provisionalDataSource = nil;
 }
 
+#ifdef DARLING_WEBKIT_LEGACY_UIKIT
+// No engine shows the pages of a Mac Catalyst WebView.
+- (NSData *)_pageData { return nil; }
+- (WebArchive *)_archiveOfKind:(uint32_t)kind { return nil; }
+- (NSData *)_PDFOfKind:(uint32_t)kind rect:(NSRect)rect documentSize:(NSSize *)size { return nil; }
+- (void)_sendArchive:(WebArchive *)archive action:(uint32_t)action {}
+#else
 - (NSData *)_pageData {
     WKRRemoteView *remote = [_private->webView webViewState]->remote;
     return _private->webView ? [remote legacyDataOfFrame:_private->frameID] : nil;
@@ -166,6 +175,7 @@
         [[webView _remoteView] legacySendArchive:data action:action toFrame:_private->frameID];
     }
 }
+#endif
 
 - (WebFrameView *)frameView {
     if (_private->frameView == nil && _private->webView != nil) {

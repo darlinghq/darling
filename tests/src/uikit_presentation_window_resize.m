@@ -5,7 +5,8 @@
  * bounds and a form sheet is centered in them again.  The presentation also
  * completes when it starts right after the window is shown, before the window
  * system has configured the window, and the presented view takes the window's
- * size also when the window changes size before the presentation completes.
+ * size also when the window changes size before the presentation completes: it
+ * has it, laid out, by the time of -viewDidAppear:.
  * A sheet is a window of its own on a Mac, so nothing in it is drawn outside it,
  * even by views that do not clip.
  * Needs a display. */
@@ -13,6 +14,15 @@
 #include <stdio.h>
 
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #c); return 1; } } while (0)
+
+/* Remembers the size its view was laid out for when it appeared. */
+@interface Presented : UIViewController
+@property (nonatomic) CGSize laidOut, appeared;
+@end
+@implementation Presented
+- (void)viewDidLayoutSubviews { [super viewDidLayoutSubviews]; _laidOut = self.view.bounds.size; }
+- (void)viewDidAppear:(BOOL)animated { [super viewDidAppear:animated]; _appeared = _laidOut; }
+@end
 
 static void Spin(NSTimeInterval seconds)
 {
@@ -74,7 +84,7 @@ int main(void)
 				[window makeKeyAndVisible];
 				if (!early)
 					Spin(0.2);
-				UIViewController *modal = [[UIViewController alloc] init];
+				Presented *modal = [[Presented alloc] init];
 				modal.modalPresentationStyle = styles[i];
 				__block BOOL presented = NO;
 				[window.rootViewController presentViewController:modal animated:animated completion:^{ presented = YES; }];
@@ -88,14 +98,16 @@ int main(void)
 				if (!presented)
 					fprintf(stderr, "style %d animated %d early %d during %d: not presented\n", (int)styles[i], animated, early, during);
 				CHECK(presented);
+				if (during && styles[i] != UIModalPresentationFormSheet)
+					CHECK(CGSizeEqualToSize(modal.appeared, CGSizeMake(600, 500)));
 
 				window.frame = CGRectMake(0, 0, 600, 500);
 				[window layoutIfNeeded];
 				Spin(0.1);
-				UIView *container = modal.view.superview;
+				UIView *container = modal.presentationController.containerView;
 				CHECK(container != nil);
 				CHECK(CGRectEqualToRect(container.bounds, CGRectMake(0, 0, 600, 500)));
-				CGRect frame = modal.view.frame;
+				CGRect frame = [modal.view convertRect:modal.view.bounds toView:container];
 				if (styles[i] == UIModalPresentationFormSheet) {
 					CHECK(CGRectGetMaxX(frame) <= 600 && CGRectGetMaxY(frame) <= 500);
 					CHECK(CGRectGetMidX(frame) == 300 && CGRectGetMidY(frame) == 250);

@@ -80,6 +80,7 @@ For build instructions, visit [Darling Docs](https://docs.darlinghq.org/build-in
 
 - Install the Linux Swift release named in `src/external/swift/version.txt` (6.3 or newer is accepted), for example `swift-6.3.3-RELEASE-debian12.tar.gz` (`-debian12-aarch64` on aarch64) from [swift.org](https://www.swift.org/install/linux/) (the archives are at [download.swift.org](https://download.swift.org)), unpack it and configure with `-DSWIFT_TOOLCHAIN=<unpacked directory>`. Without that option, `$SWIFT_TOOLCHAIN`, `/opt/swift-*`, `/usr/local/swift*` and `PATH` are searched.
 - Initialise the `src/external/swift-foundation` and `src/external/swift-cmark` submodules, which the Foundation overlay needs.
+- Optional: with the `src/external/swift-runtime` submodule, CMake 3.29 or newer and Ninja (package `ninja-build` on Debian and Ubuntu, `ninja` on Arch Linux; needed even when Darling itself is built with Make), the Swift runtime `libswiftCore.dylib` is compiled from source too, which makes Swift programs that load many libraries start faster. Otherwise CMake prints a line that says what is missing and the prebuilt one is installed. `-DDARLING_SWIFT_RUNTIME=ON` makes that an error, `OFF` always installs the prebuilt one.
 - `-DSWIFT_TOOLCHAIN_REQUIRED=ON` turns the warning into a configure error, for scripted and CI builds. `-DSWIFT_TOOLCHAIN=OFF` skips the overlays on purpose, without a warning.
 - The build never downloads anything: neither the toolchain nor sources. Everything it compiles is in a submodule.
 

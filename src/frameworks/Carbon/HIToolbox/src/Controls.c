@@ -493,6 +493,48 @@ static OSStatus updateViewDamageRect(ControlRef view, CGRect rect, bool add)
 }
 #endif
 
+#ifndef __LP64__
+// The look of the controls that the classic launcher asked for (_HIClassicSetControlLook)
+static SInt32 g_classicControlLook = kHIClassicControlLookAutomatic;
+
+void _HIClassicSetControlLook(SInt32 look)
+{
+	g_classicControlLook = look;
+}
+#endif
+
+// How far outside its bounds a control draws: the default push button of the classic look has a bold outline around it, which in a
+// classic program the Dialog Manager (or the program) draws itself
+static const CGFloat kDefaultOutlineOutset = 4;
+
+static CGFloat outlineOutset(ControlRef c)
+{
+#ifndef __LP64__
+	if (g_classicControlLook == kHIClassicControlLookClassic && c->cls == kClassPushButton && c->window && !_HIDialogsClassicProgram())
+	{
+		ControlRef root = _HIWindowGetRootControl(c->window);
+
+		if (root && root->defaultButton == c)
+			return kDefaultOutlineOutset;
+	}
+#endif
+	return 0;
+}
+
+// The pop-up button of the theme is 22 points high whatever the control's height: the frame's top and bottom edges are outside a lower
+// control (a pop-up of 20 points is the usual one), which the view's clip must not cut off
+static const CGFloat kThemePopupHeight = 22;
+
+static CGRect drawnFrame(ControlRef c)
+{
+	CGRect frame = windowFrame(c);
+	CGFloat outset = outlineOutset(c);
+
+	if (c->cls == kClassPopupButton && frame.size.height < kThemePopupHeight)
+		return CGRectInset(frame, 0, -ceil((kThemePopupHeight - frame.size.height) / 2));
+	return CGRectInset(frame, -outset, -outset);
+}
+
 static void invalidateControl(ControlRef c)
 {
 	syncRecord(c);
@@ -504,7 +546,7 @@ static void invalidateControl(ControlRef c)
 		CGRect bounds = { c->boundsOrigin, c->frame.size };
 		updateViewDamageRect(c, bounds, true);
 #endif
-		_HIWindowInvalidateRect(c->window, windowFrame(c));
+		_HIWindowInvalidateRect(c->window, drawnFrame(c));
 	}
 }
 
@@ -1457,6 +1499,22 @@ static void invalidateTree(ControlRef c)
 	}
 }
 
+#ifndef __LP64__
+// Erases the area of a control in a window that does not composite, with what it drew outset points around its bounds
+static void eraseControl(WindowRef window, ControlRef control, CGFloat outset)
+{
+	GrafPtr saved = NULL;
+	Rect bounds;
+
+	GetPort(&saved);
+	SetPortWindowPort(window);
+	GetControlBounds(control, &bounds);
+	InsetRect(&bounds, -(short) outset, -(short) outset);
+	EraseRect(&bounds);
+	SetPort(saved);
+}
+#endif
+
 void _HIControlsWindowActivationChanged(WindowRef window)
 {
 	ControlRef root = _HIWindowGetRootControl(window);
@@ -1475,14 +1533,7 @@ void _HIControlsWindowActivationChanged(WindowRef window)
 		if (root->defaultButton && !_HIDialogsClassicProgram() && IsWindowVisible(window) && isControl(root->defaultButton))
 		{
 			// erased first, or the antialiased edge of the other look stays around it
-			GrafPtr saved = NULL;
-			Rect bounds;
-
-			GetPort(&saved);
-			SetPortWindowPort(window);
-			GetControlBounds(root->defaultButton, &bounds);
-			EraseRect(&bounds);
-			SetPort(saved);
+			eraseControl(window, root->defaultButton, outlineOutset(root->defaultButton));
 			Draw1Control(root->defaultButton);
 		}
 #endif
@@ -2913,6 +2964,16 @@ static OSStatus setWindowButton(WindowRef window, ControlRef control, bool cance
 		root->defaultButton = control;
 		if (IsWindowVisible(window))
 		{
+#ifndef __LP64__
+			// the outline of the classic look is outside the button, which draws only itself
+			if (isControl(old) && g_classicControlLook == kHIClassicControlLookClassic && !_HIDialogsClassicProgram())
+			{
+				if (_HIWindowIsCompositing(window))
+					_HIWindowInvalidateRect(window, CGRectInset(windowFrame(old), -kDefaultOutlineOutset, -kDefaultOutlineOutset));
+				else
+					eraseControl(window, old, kDefaultOutlineOutset);
+			}
+#endif
 			if (isControl(old))
 				Draw1Control(old);
 			if (control)
@@ -3145,8 +3206,9 @@ static bool hiliteDisabled(ControlRef c)
 	return c->hilite == kControlDisabledPart;
 }
 
-// Whether the controls of the window are drawn in the theme's monochrome form: its port has a depth at which the
-// theme does not draw in color (IsThemeInColor), the port of one bit of a 68k program of the classic launcher
+// Whether the controls of the window are drawn in the theme's monochrome form, which is the classic look: the classic launcher asked
+// for it, or the window's port has a depth at which the theme does not draw in color (IsThemeInColor), the port of one bit of a 68k
+// program of the classic launcher. Modern is not different from Automatic there: the pale grays of the modern controls are white at 1 bit.
 static bool monochromeOf(ControlRef c)
 {
 #ifndef __LP64__
@@ -3154,10 +3216,20 @@ static bool monochromeOf(ControlRef c)
 	SInt16 depth = c->window ? _HIWindowPortDepth(c->window) : 0;
 	GDHandle device = GetMainDevice();
 
+	if (g_classicControlLook == kHIClassicControlLookClassic)
+		return true;
 	return depth > 0 && !IsThemeInColor(depth, device != NULL && TestDeviceAttribute(device, kDeviceIsColorAttribute));
 #else
 	return false;
 #endif
+}
+
+// Whether the pixels of the window's port are indexes into a colour table
+static bool hasIndexedColors(ControlRef c)
+{
+	SInt16 depth = c->window ? _HIWindowPortDepth(c->window) : 0;
+
+	return depth > 0 && depth <= 8;
 }
 
 static ThemeDrawState drawStateOf(ControlRef c, bool pressed)
@@ -3192,10 +3264,112 @@ static CTFontRef copyFont(ControlRef c, CGFloat* sizeOut)
 // How far outside the label rectangle the title of a push button is still drawn
 static const CGFloat kPushButtonTitleCutOutset = 3;
 
+#ifndef __LP64__
+// A title in the system font of the Font Manager (family 0), as the classic control definitions draw it: a program or its launcher can
+// have a system font of its own in its resources. It is drawn into a world of its own and goes through the context as a mask. False
+// when the title is not in the characters of that font, or when the font is an outline font, which comes with gray edges.
+static bool drawTitleInSystemFont(CGContextRef ctx, CFStringRef string, CGRect rect, int just, CGFloat level, CGRect cut)
+{
+	Str255 text;
+	GWorldPtr world = NULL;
+	CGrafPtr old;
+	GDHandle device;
+	FontInfo info;
+	Rect box = { 0, 0, 1, 1 };
+	bool drawn = false;
+
+	if (!CFStringGetPascalString(string, text, sizeof(text), kCFStringEncodingMacRoman))
+		return false;
+	GetGWorld(&old, &device);
+	if (NewGWorld(&world, 32, &box, NULL, NULL, 0) != noErr)
+		return false;
+	SetGWorld(world, NULL);
+	TextFont(0);
+	TextSize(0);
+	TextFace(normal);
+	GetFontInfo(&info);
+
+	short width = StringWidth(text), height = info.ascent + info.descent;
+
+	SetGWorld(old, device);
+	DisposeGWorld(world);
+	world = NULL;
+	SetRect(&box, 0, 0, width, height);
+	if (width > 0 && height > 0 && NewGWorld(&world, 32, &box, NULL, NULL, 0) == noErr)
+	{
+		PixMapHandle pixels = GetGWorldPixMap(world);
+
+		SetGWorld(world, NULL);
+		TextFont(0);
+		TextSize(0);
+		TextFace(normal);
+		EraseRect(&box);
+		MoveTo(0, info.ascent);
+		DrawString(text);
+		if (LockPixels(pixels))
+		{
+			const uint8_t* from = (const uint8_t*) GetPixBaseAddr(pixels);
+			size_t row = GetPixRowBytes(pixels);
+			CFMutableDataRef mask = CFDataCreateMutable(NULL, (CFIndex) width * height);
+
+			bool bitmap = true;
+
+			CFDataSetLength(mask, (CFIndex) width * height);
+			for (short y = 0; y < height; y++)
+				for (short x = 0; x < width; x++)
+				{
+					uint8_t gray = from[y * row + x * 4 + 1];   // black letters on white
+
+					CFDataGetMutableBytePtr(mask)[y * width + x] = gray;
+					bitmap = bitmap && (gray == 0 || gray == 255);
+				}
+			UnlockPixels(pixels);
+			if (!bitmap)
+			{
+				CFRelease(mask);
+				SetGWorld(old, device);
+				DisposeGWorld(world);
+				return false;
+			}
+
+			CGDataProviderRef provider = CGDataProviderCreateWithCFData(mask);
+			CGImageRef image = CGImageMaskCreate(width, height, 8, 8, width, provider, NULL, false);
+			CGFloat x = rect.origin.x, y = floor(rect.origin.y + (rect.size.height - height) / 2);
+
+			if (just == 0)
+				x += floor((rect.size.width - width) / 2);
+			else if (just > 0)
+				x += rect.size.width - width;
+			CGContextSaveGState(ctx);
+			CGContextClipToRect(ctx, cut);
+			CGContextSetGrayFillColor(ctx, level, 1);
+			CGContextSetInterpolationQuality(ctx, kCGInterpolationNone);
+			CGContextTranslateCTM(ctx, floor(x), y + height);
+			CGContextScaleCTM(ctx, 1, -1);
+			CGContextDrawImage(ctx, CGRectMake(0, 0, width, height), image);
+			CGContextRestoreGState(ctx);
+			CGImageRelease(image);
+			CGDataProviderRelease(provider);
+			CFRelease(mask);
+			drawn = true;
+		}
+	}
+	SetGWorld(old, device);
+	if (world)
+		DisposeGWorld(world);
+	return drawn;
+}
+#endif
+
 static void drawStringCut(CGContextRef ctx, CFStringRef string, CGRect rect, int just, ControlRef c, CGFloat level, bool crisp, CGRect cut)
 {
 	if (!string || CFStringGetLength(string) == 0)
 		return;
+#ifndef __LP64__
+	if (crisp && g_classicControlLook == kHIClassicControlLookClassic && !(c->hasFontStyle && c->fontStyle.flags) &&
+		drawTitleInSystemFont(ctx, string, rect, just, level, cut))
+		return;
+#endif
 
 	CTFontRef font = copyFont(c, NULL);
 	CGColorSpaceRef space = CGColorSpaceCreateDeviceGray();
@@ -3634,6 +3808,25 @@ static bool classicTitleCut(ControlRef c, CGRect* cut)
 	return false;
 }
 
+// The bold outline of the default button: a round-cornered frame with a pen of 3 pixels whose outer edge is 4 pixels outside the button,
+// its corner diameter half the frame's height and 2 ("Macintosh Toolbox Essentials", "Using an Application-Defined Item to Draw the Bold
+// Outline for a Default Button")
+static void drawDefaultOutline(CGContextRef ctx, CGRect button)
+{
+	CGRect frame = CGRectInset(button, -kDefaultOutlineOutset, -kDefaultOutlineOutset);
+	CGFloat radius = (floor(frame.size.height / 2) + 2) / 2;
+	CGPathRef path = CGPathCreateWithRoundedRect(CGRectInset(frame, 1.5, 1.5), radius - 1.5, radius - 1.5, NULL);
+
+	CGContextSaveGState(ctx);
+	CGContextSetShouldAntialias(ctx, false);
+	CGContextSetRGBStrokeColor(ctx, 0, 0, 0, 1);
+	CGContextSetLineWidth(ctx, 3);
+	CGContextAddPath(ctx, path);
+	CGContextStrokePath(ctx);
+	CGContextRestoreGState(ctx);
+	CGPathRelease(path);
+}
+
 static void drawButtonLike(ControlRef c, CGContextRef ctx)
 {
 	CGRect bounds = localRect(c);
@@ -3732,9 +3925,12 @@ static void drawButtonLike(ControlRef c, CGContextRef ctx)
 		drawStringCut(ctx, title, label, c->cls == kClassPushButton ? 0 : -1, c, c->cls == kClassPushButton && pressed ? 1 : 0, true, cut);
 		if (text)
 			CFRelease(text);
+		CGFloat outset = outlineOutset(c);
+		if (outset > 0)
+			drawDefaultOutline(ctx, localRect(c));
 		if (!c->enabled || hiliteInactive(c) || hiliteDisabled(c))
 		{
-			CGRect whole = localRect(c);
+			CGRect whole = CGRectInset(localRect(c), -outset, -outset);
 
 			_HIThemeDimMonochrome(ctx, &whole);
 		}
@@ -3853,6 +4049,8 @@ static void trackInfoOf(ControlRef c, HIThemeTrackDrawInfo* info)
 			info->kind = kHIThemeMonochromeScrollBar;
 		else if (!c->showsArrows)
 			info->attributes |= kThemeTrackNoScrollBarArrows;
+		if (!mono && hasIndexedColors(c))
+			info->attributes |= kHIThemeTrackIndexedColors;
 		info->trackInfo.scrollbar.viewsize = c->viewSize;
 		switch (c->hilite)
 		{
@@ -4428,7 +4626,7 @@ static void drawView(ControlRef c, CGContextRef ctx, CGRect dirty, CGRect clip, 
 		return;
 
 	CGRect frame = windowFrame(c);
-	CGRect visible = CGRectIntersection(frame, clip);
+	CGRect visible = CGRectIntersection(drawnFrame(c), clip);
 
 	if (CGRectIsNull(visible))
 		return;
@@ -4495,7 +4693,7 @@ static void drawControlsNow(ControlRef root, CGRect rect, ControlRef only)
 		return;
 	takeRecords(root);
 	if (only)
-		drawView(only, ctx, CGRectIntersection(rect, windowFrame(only)), windowFrame(root), false, false);
+		drawView(only, ctx, CGRectIntersection(rect, drawnFrame(only)), windowFrame(root), false, false);
 	else
 		drawView(root, ctx, rect, windowFrame(root), true, false);
 	_HIWindowEndDrawing(window, ctx, rect);
@@ -4529,7 +4727,7 @@ void UpdateControls(WindowRef inWindow, RgnHandle inRegion)
 void Draw1Control(ControlRef theControl)
 {
 	if (isControl(theControl) && theControl->window && _HIWindowGetRootControl(theControl->window))
-		drawControlsNow(_HIWindowGetRootControl(theControl->window), windowFrame(theControl), theControl);
+		drawControlsNow(_HIWindowGetRootControl(theControl->window), drawnFrame(theControl), theControl);
 }
 #endif
 
@@ -5884,10 +6082,36 @@ OSStatus GetControlRegion(ControlRef inControl, ControlPartCode inPart, RgnHandl
 	ReleaseEvent(event);
 	if (status != eventNotHandledErr)
 		return status;
-	if (inPart != kControlStructureMetaPart)
-		return errInvalidPartCode;
 	if (!IsValidControlHandle(inControl))
 		return controlHandleInvalidErr;
+	// QUIRK: of the parts of a scroll bar only the indicator has a region, across the whole width of the bar; the arrows and the page
+	// areas are invalid parts. Not documented. Evidence: black-box observation on Mac OS X 10.14.4, i386 (tier 2).
+	// Test: test_scroll_bar_region in tests/src/carbon_cb_controls.c
+	if (inPart == kControlIndicatorPart && inControl->cls == kClassScrollBar && !inControl->defProc)
+	{
+		HIThemeTrackDrawInfo info;
+		HIRect thumb;
+		Rect bounds;
+
+		trackInfoOf(inControl, &info);
+		if (HIThemeGetTrackPartBounds(&info, kAppearancePartIndicator, &thumb) != noErr)
+			return errInvalidPartCode;
+		GetControlBounds(inControl, &bounds);
+		if (info.attributes & kThemeTrackHorizontal)
+		{
+			bounds.right = (short) (bounds.left + lround(CGRectGetMaxX(thumb)));
+			bounds.left = (short) (bounds.left + lround(CGRectGetMinX(thumb)));
+		}
+		else
+		{
+			bounds.bottom = (short) (bounds.top + lround(CGRectGetMaxY(thumb)));
+			bounds.top = (short) (bounds.top + lround(CGRectGetMinY(thumb)));
+		}
+		RectRgn(outRegion, &bounds);
+		return noErr;
+	}
+	if (inPart != kControlStructureMetaPart)
+		return errInvalidPartCode;
 	if (inControl->defProc)
 		callDefinition(inControl, calcCntlRgn, (SInt32) (uintptr_t) outRegion);
 	else

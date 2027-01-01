@@ -192,6 +192,15 @@ adapt the corresponding files from [Swift 5.2.2](https://github.com/swiftlang/sw
 commit `d66af16429153d81a8f5791a6da9d9b3d4b61bc7`. Copyright (c) 2014–2018 Apple Inc. and the Swift project authors.
 The original file headers and Apache License 2.0 with Runtime Library Exception are retained in the Swift submodule.
 
+## Swift runtime, `src/external/swift-runtime` (submodule)
+
+- Source: <https://github.com/swiftlang/swift>, tag `swift-6.3.3-RELEASE`, commit
+  `064859e41d68596f486c5d724401cb370f260409`: the parts that `libswiftCore.dylib` is built from.
+- Copyright (c) Apple Inc. and the Swift project authors. Apache License 2.0 with Runtime Library Exception
+  (`LICENSE.txt` in the submodule).
+- Built as `/usr/lib/swift/libswiftCore.dylib` by darling-swift (`runtime/`). Darling's changes are the commits after
+  the import.
+
 ## Swift System, `src/external/swift-system` (submodule)
 
 - Source: <https://github.com/apple/swift-system>, tag `1.4.0`, commit
@@ -242,6 +251,12 @@ organisation: `main` is the upstream history, `master` is upstream plus Darling'
 - Upstream: [SANE Project](https://sane-project.gitlab.io/website/).
 - Licence: `libsane` is GPL version 2 or later with the SANE exception; the API header `sane.h` is in the public domain.
 - Use: the scanner data source of TWAIN.framework loads the host distribution's `libsane.so.1` at run time through `libdarling-sane.so`. Its declarations of the interface were written from the SANE standard. Nothing of SANE is built into or shipped with Darling.
+
+## X.Org misc-fixed font 5x8, letters of the Apple IIgs text screen
+
+- Upstream: [font-misc-misc](https://gitlab.freedesktop.org/xorg/font/misc-misc), file `5x8.bdf`.
+- Licence: public domain. The notice in the font is "Public domain font.  Share and enjoy."
+- Use: `src/frameworks/Carbon/IIgs/iigs_text_font.h` has its 95 letters from space to tilde as a table.
 
 ## Dynarmic (optional ARM64 emulator backend)
 
@@ -294,6 +309,15 @@ organisation: `main` is the upstream history, `master` is upstream plus Darling'
   links; it can be replaced by another build of FluidSynth 2.
 - Its submodule `gcem` (<https://github.com/kthohr/gcem>, Apache License 2.0), a header-only library,
   is compiled into it.
+
+
+## SpeexDSP, `src/external/speexdsp` (submodule)
+
+- Copyright 2002-2008 Xiph.org Foundation, Jean-Marc Valin, David Rowe, Analog Devices Inc., CSIRO and others.
+- Source: <https://github.com/xiph/speexdsp>, mirrored unmodified at <https://github.com/darlinghq/darling-speexdsp>.
+- Licence: three-clause BSD (`src/external/speexdsp/COPYING`).
+- Use: its echo canceller, preprocessor and resampler are compiled into the CoreAudio component, whose voice processing
+  unit removes echo and noise with them.
 
 
 ## astc-encoder, `src/external/astc-encoder` (submodule)
@@ -378,3 +402,16 @@ organisation: `main` is the upstream history, `master` is upstream plus Darling'
   The resource README records the publisher URLs, hashes and conversion changes.
 - Licence: Apache 2.0 (`src/frameworks/Vision/Resources/PersonSegmentation-LICENSE.txt`).
 - Use: packed weights installed as Vision framework resources for person segmentation.
+
+## Ark Pixel Font, `src/frameworks/Carbon/IIgs/iigs_system_font.h`
+
+- Copyright (c) 2021, TakWolf, <https://takwolf.com>.
+- Source: <https://github.com/TakWolf/ark-pixel-font>, release 2026.11.10, the 10px proportional latin font in BDF form
+  (`ark-pixel-font-10px-proportional-bdf-v2026.11.10.zip`, SHA-256
+  `4ff006d3c3566ecc744e5e89bbe3ba7ffbafd7aed7941c54970e47e767324ca5`). Modified: only the characters of Mac OS Roman, made
+  8 pixels high, in the form of a bitmap font resource. `make_system_font.py` next to it makes the file.
+- Licence: SIL Open Font License 1.1 (`src/frameworks/Carbon/Classic/resources/OFL-ArkPixel.txt`), which names no reserved font
+  name here.
+- Not part of it: ten characters that the font lacks are Darling's own work under the same licence, from
+  `src/frameworks/Carbon/Classic/resources/SystemFontSymbols.bdf`; the header of the file lists them.
+- Use: the system font that Apple IIgs programs find in their memory.

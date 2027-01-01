@@ -64,6 +64,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 			src/IntentPrediction.swift
 			src/PlacemarkIntentValue.swift
 			src/IntentTargets.swift
+			src/PackageAndLifecycle.swift
 			src/UniqueEntity.swift
 		MODULES
 			CoreSpotlight

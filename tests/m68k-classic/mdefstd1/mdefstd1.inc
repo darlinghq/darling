@@ -64,7 +64,10 @@
 	.set G_WINDOW, -398		| long: the window the standard definition draws into
 	.set G_BOUNDS, -406		| a Rect, the window's
 	.set G_OWN, -410		| long: the handle of a definition of our own
-	.set BELOW_A5, 416
+	.set G_STD, -414		| long: menuProc of the standard definition
+	.set G_SIZE, -418		| long: menuWidth and menuHeight as the standard definition gives them
+	.set G_CALLS, -420		| word: how often the definition that passes on was called
+	.set BELOW_A5, 424
 	.set ABOVE_A5, JT_OFFSET + JT_LENGTH
 	.set BLOCK_SIZE, 270		| the size of a menu record with a Str255 title
 
@@ -82,6 +85,8 @@
 	.set R_OUTSIDE, 24		| and for a point below the menu, after that
 	.set R_DISABLED, 26		| and for the first row once the item is disabled
 	.set R_GONE, 28			| 1: a definition that disposes of another menu returns and the menu it sizes keeps its item
+	.set R_CALLS, 18		| the number of calls of a definition that passes on, for one CalcMenuSize
+	.set R_PASS, 30			| 1: it gets the standard size from the standard definition and may change it
 	.set RECORD_SIZE, 32
 	.set RECORD_MAGIC, 0x4D444631
 

@@ -18,7 +18,7 @@
 */
 
 #import <AVFoundation/AVCaptureInput.h>
-#import "camera/DarlingCameraBackend.h"
+#import "DarlingCaptureGraph.h"
 #import <objc/runtime.h>
 #import <darling-stub-forwarding.h>
 
@@ -26,7 +26,7 @@
 
 - (NSArray<AVCaptureInputPort *> *)ports
 {
-	return objc_getAssociatedObject(self, &kDarlingCameraPortsKey) ?: [NSArray array];
+	return objc_getAssociatedObject(self, &kDarlingCapturePortsKey) ?: [NSArray array];
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
