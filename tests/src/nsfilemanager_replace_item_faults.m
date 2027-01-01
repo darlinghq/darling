@@ -1,8 +1,8 @@
 // -[NSFileManager replaceItemAtURL:...] when a step fails that a test cannot make fail by itself: the hard link
 // of a kept backup, the rename to the hidden backup name together with the swap that undoes the replacement, and
-// lchown. nsfilemanager_replace_item_faults_lib.c, next to this program, is inserted into it to refuse them. A
-// hook that never fired is a failure: the case then proved nothing. Exit 77 means that the group case did not run
-// because the user has no usable second group.
+// lchown; and the cases that need a user with less than root's rights or a second group (a folder that may not be
+// written, an original of another group). nsfilemanager_replace_item_faults_lib.c, next to this program, is
+// inserted into it for that. A hook that never fired is a failure: the case then proved nothing.
 #import <Foundation/Foundation.h>
 #include <dlfcn.h>
 #include <mach-o/dyld.h>
@@ -13,7 +13,7 @@
 #include <unistd.h>
 
 // the bits of darlingTestFaultArmed, and the indexes of darlingTestFaultFired
-enum { LINK, RENAME_TO_HIDDEN, SWAP_BACK, CHOWN };
+enum { LINK, RENAME_TO_HIDDEN, SWAP_BACK, CHOWN, GROUP, LOCKED_LINK, LOCKED_RENAME, LOCKED_SWAP, FAULTS };
 static int* armed;
 static int* fired;
 
@@ -47,7 +47,7 @@ static NSString* folder(NSString* name) {
 }
 
 static BOOL replace(NSString* original, NSString* item, NSString* backup, int faults, NSError** error) {
-    memset(fired, 0, 4 * sizeof(int));
+    memset(fired, 0, FAULTS * sizeof(int));
     *armed = faults;
     BOOL ok = [fm replaceItemAtURL:[NSURL fileURLWithPath:original] withItemAtURL:[NSURL fileURLWithPath:item]
                     backupItemName:backup
@@ -101,35 +101,49 @@ static void test_backup_rename_refused(BOOL undoFails) {
     EXPECT([fm contentsOfDirectoryAtPath:here error:NULL].count == 2, "no other name is left");
 }
 
-// Returns NO if the user has no group to give the original that a new file would not have anyway.
-static BOOL test_group_not_kept(void) {
+static void test_unwritable_folder(void) {
+    NSString* here = folder(@"unwritable");
+    NSString* locked = folder(@"unwritable/locked");
+    NSString* original = join(locked, @"doc");
+    NSString* backup = join(locked, @"doc.bak");
+    NSString* item = join(here, @"doc.new");
+    write_file(original, @"old", 0644);
+    write_file(backup, @"stale", 0644);
+    write_file(item, @"new", 0644);
+    NSError* error = nil;
+    EXPECT(!replace(original, item, nil, 1 << LOCKED_LINK, &error) && error != nil, "unwritable folder");
+    report(LOCKED_RENAME, "rename in the locked folder");
+    error = nil;
+    EXPECT(!replace(original, item, @"doc.bak", 1 << LOCKED_LINK, &error) && error != nil,
+           "unwritable folder with backup");
+    report(LOCKED_LINK, "linkat in the locked folder");
+    report(LOCKED_SWAP, "renamex_np in the locked folder");
+    EXPECT(holds(backup, @"stale"), "a failure leaves the stale backup");
+    EXPECT(holds(original, @"old") && holds(item, @"new"), "both left alone");
+    EXPECT([fm contentsOfDirectoryAtPath:locked error:NULL].count == 2, "no name added");
+}
+
+static void test_group_not_kept(void) {
     NSString* here = folder(@"group");
     NSString* original = join(here, @"doc");
     NSString* item = join(here, @"doc.new");
+    write_file(original, @"old", 02660);
     write_file(item, @"new", 0644);
-    gid_t newGroup = info(item).st_gid, other = newGroup;
-    gid_t groups[64];
-    int count = getgroups(64, groups);
-    for (int i = 0; i < count && other == newGroup; i++) {
-        write_file(original, @"old", 0600);
-        if (groups[i] != newGroup && chown(original.fileSystemRepresentation, (uid_t)-1, groups[i]) == 0 &&
-            chmod(original.fileSystemRepresentation, 02660) == 0 && info(original).st_gid == groups[i] &&
-            (info(original).st_mode & 07777) == 02660) {
-            other = groups[i];
-        }
-    }
-    if (other == newGroup) return NO;
+    gid_t group = info(item).st_gid;
+    EXPECT(info(original).st_gid == group && (info(original).st_mode & 07777) == 02660, "set up the original");
 
-    // Without the fault the group and the set-group-ID bit are kept, so the case below loses them to the fault.
-    EXPECT(replace(original, item, nil, 0, NULL), "replace keeping the group");
-    EXPECT(info(original).st_gid == other && (info(original).st_mode & 07777) == 02660, "group and mode kept");
-    write_file(item, @"newer", 0644);
+    // A refused lchown alone changes nothing when the group is the same, so the loss below comes from the group.
     EXPECT(replace(original, item, nil, 1 << CHOWN, NULL), "replace with a refused lchown");
     report(CHOWN, "lchown");
-    EXPECT(holds(original, @"newer"), "content with a refused lchown");
-    EXPECT(info(original).st_gid == newGroup && (info(original).st_mode & 07777) == 0600,
+    EXPECT((info(original).st_mode & 07777) == 02660, "mode kept with the same group");
+
+    write_file(item, @"newer", 0644);
+    EXPECT(replace(original, item, nil, 1 << CHOWN | 1 << GROUP, NULL), "replace an original of another group");
+    report(CHOWN, "lchown");
+    report(GROUP, "lstat");
+    EXPECT(holds(original, @"newer"), "content of another group's original");
+    EXPECT(info(original).st_gid == group && (info(original).st_mode & 07777) == 0600,
            "another group gets no more than everyone");
-    return YES;
 }
 
 int main(int argc, char** argv) {
@@ -166,11 +180,11 @@ int main(int argc, char** argv) {
         test_link_refused();
         test_backup_rename_refused(NO);
         test_backup_rename_refused(YES);
-        BOOL grouped = test_group_not_kept();
+        test_unwritable_folder();
+        test_group_not_kept();
 
         [fm removeItemAtPath:root error:NULL];
-        if (!grouped) printf("group fallback: not run, no usable second group\n");
-        printf(failures ? "FAIL\n" : grouped ? "PASS\n" : "NOT RUN IN FULL\n");
-        return failures ? 1 : grouped ? 0 : 77;
+        printf(failures ? "FAIL\n" : "PASS\n");
+        return failures ? 1 : 0;
     }
 }
