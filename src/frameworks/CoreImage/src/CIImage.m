@@ -50,6 +50,7 @@ NSString *const kCIImageColorSpace = @"CIImageColorSpace";
 #endif
 - (instancetype) _initWithNode: (CIImageNode *) node;
 - (CIImage *) _imageByChangingMetadata: (NSDictionary *) changes;
+- (CIImage *) _imageByMappingPixels: (CIPixelFunction) function;
 @end
 
 /* What an image knows about its source besides the pixels: an immutable dictionary, attached before the image is given to
@@ -226,7 +227,6 @@ static float ownHeadroom(CIImage *image) {
 + (CIImage *) imageWithTexture: (unsigned int) texture size: (CGSize) size flipped: (BOOL) flipped options: (NSDictionary * _Nullable) options {
     return [[[self alloc] initWithTexture: texture size: size flipped: flipped options: options] autorelease];
 }
-
 
 + (CIImage *) emptyImage {
     return [[[self alloc] initWithCGImage: NULL] autorelease];
@@ -509,7 +509,9 @@ static CIImage *imageWithNode(CIImageNode *node)
         return self;
     }
     CIImageNode *clamped = [node nodeByClampingToRect: node->_extent];
-    return imageWithNode(clamped);
+    CIImage *result = imageWithNode(clamped);
+    inheritMetadata(result, self, YES);
+    return result;
 }
 
 static void premultiply(CIPixel *pixels, long count, const void *context)
@@ -534,13 +536,11 @@ static void makeOpaque(CIPixel *pixels, long count, const void *context)
 }
 
 - (CIImage *) imageByPremultiplyingAlpha {
-    CIImageNode *node = [self _node];
-    return node == nil ? self : imageWithNode([node nodeByMappingPixels: premultiply context: nil]);
+    return [self _imageByMappingPixels: premultiply];
 }
 
 - (CIImage *) imageByUnpremultiplyingAlpha {
-    CIImageNode *node = [self _node];
-    return node == nil ? self : imageWithNode([node nodeByMappingPixels: unpremultiply context: nil]);
+    return [self _imageByMappingPixels: unpremultiply];
 }
 
 - (CIImage *) imageBySettingAlphaOneInExtent: (CGRect) extent {
@@ -550,7 +550,9 @@ static void makeOpaque(CIPixel *pixels, long count, const void *context)
     }
     // Opaque first: the crop then clears what is outside.
     CIImageNode *opaque = [[self _node] nodeByMappingPixels: makeOpaque context: nil];
-    return imageWithNode(CGRectIsInfinite(area) ? opaque : [opaque nodeByCroppingToRect: area]);
+    CIImage *result = imageWithNode(CGRectIsInfinite(area) ? opaque : [opaque nodeByCroppingToRect: area]);
+    inheritMetadata(result, self, NO);
+    return result;
 }
 
 /* Turns the picture about the origin and moves it by its size, so that an upright picture at the origin stays there; the
