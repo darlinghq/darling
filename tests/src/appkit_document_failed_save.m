@@ -7,7 +7,6 @@
 #include <objc/runtime.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <sys/stat.h>
 #include <unistd.h>
 
 static int failures;
@@ -61,6 +60,7 @@ static NSString *const reason = @"the test's writer fails";
     BOOL decided;
     BOOL mayClose;
     int told;
+    NSString *toldReason;
     int panels;
     NSSaveOperationType panelOperation;
 }
@@ -80,6 +80,7 @@ static NSString *const reason = @"the test's writer fails";
 - (BOOL)presentError:(NSError *)error
 {
     told++;
+    toldReason = [[error localizedDescription] copy];
     return NO;
 }
 // The panel is answered with a file beside the first one, which can be written.
@@ -104,6 +105,18 @@ static NSString *const reason = @"the test's writer fails";
 
 @implementation FSManualDocument
 + (BOOL)autosavesInPlace { return NO; }
+@end
+
+// A writer that takes over the whole safe write and fails without saying why.
+@interface FSSilentDocument : FSManualDocument
+@end
+
+@implementation FSSilentDocument
+- (BOOL)writeSafelyToURL:(NSURL *)url ofType:(NSString *)typeName forSaveOperation:(NSSaveOperationType)operation
+    error:(NSError **)error
+{
+    return !fails && [super writeSafelyToURL: url ofType: typeName forSaveOperation: operation error: error];
+}
 @end
 
 @interface FSQuit : NSObject {
@@ -219,22 +232,24 @@ int main(void)
     expect(questions == 1 && [asked rangeOfString: @"save the changes"].length > 0, @"manual: today's question");
     expect(document->told == 1 && document->decided && !document->mayClose, @"manual: failed Save is reported");
 
-    // A folder that cannot be written into, which the superuser still can.
-    printf("step: %s\n", "a folder without write permission");
-    NSString *locked = [folder stringByAppendingPathComponent: @"locked"];
-    mkdir([locked fileSystemRepresentation], 0755);
-    path = [locked stringByAppendingPathComponent: @"locked.txt"];
+    printf("step: %s\n", "a save without an error");
+    document = editedDocument([FSSilentDocument class], path, YES);
+    close_(document, NSAlertFirstButtonReturn);
+    expect(document->told == 1 && [document->toldReason length] > 0, @"a save without an error: presents one");
+    expect(document->decided && !document->mayClose && holds(path, @"old"), @"a save without an error: stays open");
+
+    // A real failure that depends on no permission: the folder is gone.
+    printf("step: %s\n", "the folder is gone");
+    NSString *gone = [folder stringByAppendingPathComponent: @"gone"];
+    [[NSFileManager defaultManager] createDirectoryAtPath: gone withIntermediateDirectories: NO attributes: nil
+        error: NULL];
+    path = [gone stringByAppendingPathComponent: @"gone.txt"];
     document = editedDocument([FSDocument class], path, NO);
-    chmod([locked fileSystemRepresentation], 0555);
-    if ([@"" writeToFile: [locked stringByAppendingPathComponent: @"probe"] atomically: NO
-            encoding: NSUTF8StringEncoding error: NULL]) {
-        printf("SKIP: a 0555 folder can be written into here (superuser)\n");
-    } else {
-        close_(document, NSAlertThirdButtonReturn);
-        expect(questions == 1 && document->decided && document->mayClose, @"locked folder: asked, Don't Save closes");
-        expect([explained length] > 0 && holds(path, @"old"), @"locked folder: says why, file kept");
-    }
-    chmod([locked fileSystemRepresentation], 0755);
+    expect([[NSFileManager defaultManager] removeItemAtPath: gone error: NULL], @"folder gone: removed");
+    close_(document, NSAlertThirdButtonReturn);
+    expect(questions == 1 && document->decided && document->mayClose, @"folder gone: asked, Don't Save closes");
+    expect([explained length] > 0 && ![[NSFileManager defaultManager] fileExistsAtPath: gone],
+        @"folder gone: says why, nothing written");
 
     // The method is private to Darling.
     SEL timer = NSSelectorFromString(@"_autosaveAfterDelay");
