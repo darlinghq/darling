@@ -741,7 +741,11 @@ static void cross_cases(void)
 	// many rounds: open, map, use, unmap, close
 	uint32_t ch2 = 0; bad = 0; int pv1 = pstat(3), cg = 0, pg = 0;
 	for (int i = 0; i < 40; i++) {
-		if (dh_test_rk_open(conn, 0, 150 * MiB, 0, 0, &ch2)) { bad++; break; }
+		// a close is answered before the provider is done with it, and until then the bytes count (dh_channel.h): three of these fit, so DH_E_LIMIT
+		// right after a close is allowed for a moment. Memory that never comes back is still red: after 5 s here, and in the rows below.
+		int32_t or; long end = now_ms() + 5000;
+		while ((or = dh_test_rk_open(conn, 0, 150 * MiB, 0, 0, &ch2)) == DH_E_LIMIT && now_ms() < end) usleep(1000);
+		if (or) { bad++; break; }
 		bad += mapped_len(ch2, 1, DH_MAP_READ | DH_MAP_WRITE, &p, &len) != DH_OK;
 		p[len - 1] = 1;
 		bad += dh_test_rk_ctl(conn, ch2, RK_READ, len - 1, 0, w) != DH_OK || w[0] != 1;
