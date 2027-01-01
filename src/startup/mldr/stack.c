@@ -25,9 +25,8 @@
 #include <unistd.h>
 #include <stdlib.h>
 #include <stdio.h>
-#include <errno.h>
-#include <sys/mman.h>
 #include "loader.h"
+#include "host_address.h"
 #include <darling-config.h>
 #include "elfcalls/elfcalls.h"
 #if defined(GEN_64BIT) && DARLING_EMU_GUEST_X86_64
@@ -177,19 +176,6 @@ static size_t strings_size(char* const* vec, size_t count)
 }
 
 #endif // MLDR_STACK_STRING_HELPERS
-
-#if defined(GEN_64BIT)
-// Whether the host kernel's user address space reaches as far as this page. A page that is taken counts as there.
-static bool host_has_address(uintptr_t address)
-{
-	const size_t size = (size_t)sysconf(_SC_PAGESIZE);
-	void* page = mmap((void*)address, size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0);
-	if (page == MAP_FAILED)
-		return errno == EEXIST;
-	munmap(page, size);
-	return page == (void*)address;
-}
-#endif
 
 void FUNCTION_NAME(const char* filepath, struct load_results* lr)
 {

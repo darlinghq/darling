@@ -2,6 +2,7 @@
 /* Copyright (C) 2026 Darling Developers */
 
 #import <MailKit/MailKit.h>
+#import <EmailAddressing/EmailAddressing.h>
 #import <darling-stub-completion.h>
 #import <darling-stub-forwarding.h>
 #include <errno.h>
@@ -201,38 +202,9 @@ static NSString *MailKitExtractAddressString(NSString *raw)
 	NSUInteger len = [trimmed length];
 	if (len == 0) return nil;
 
-	NSUInteger angleStart = NSNotFound, angleEnd = NSNotFound;
-	BOOL inQuote = NO, escaped = NO;
-	NSInteger commentDepth = 0;
-	for (NSUInteger i = 0; i < len; ++i) {
-		unichar c = [trimmed characterAtIndex:i];
-		if (commentDepth > 0) {
-			if (escaped) { escaped = NO; }
-			else if (c == '\\') { escaped = YES; }
-			else if (c == '(') { ++commentDepth; }
-			else if (c == ')') { --commentDepth; }
-		} else if (inQuote) {
-			if (escaped) { escaped = NO; }
-			else if (c == '\\') { escaped = YES; }
-			else if (c == '"') { inQuote = NO; }
-		} else if (c == '"') {
-			inQuote = YES;
-		} else if (c == '(') {
-			commentDepth = 1;
-		} else if (c == ')') {
-			return nil;
-		} else if (c == '<') {
-			if (angleStart == NSNotFound) angleStart = i;
-		} else if (c == '>') {
-			if (angleStart == NSNotFound) return nil;
-			if (angleEnd == NSNotFound) angleEnd = i;
-		}
-	}
-	if (inQuote || escaped || commentDepth != 0 || (angleStart != NSNotFound && angleEnd == NSNotFound)) return nil;
-
-	NSString *cand = (angleStart != NSNotFound)
-		? [trimmed substringWithRange:NSMakeRange(angleStart + 1, angleEnd - angleStart - 1)]
-		: trimmed;
+	// The same rule as -[NSString emailAddressValue]: nothing around the address may hold another one.
+	NSString *cand = [EAEmailAddressParser singleAddressPartOfFullAddress:trimmed];
+	if (cand == nil) return nil;
 	BOOL ok = NO;
 	cand = MailKitStripComments(cand, ws, &ok);
 	if (!ok || cand == nil) return nil;
@@ -241,8 +213,7 @@ static NSString *MailKitExtractAddressString(NSString *raw)
 	if (clen == 0) return nil;
 
 	NSUInteger atIdx = NSNotFound;
-	inQuote = NO;
-	escaped = NO;
+	BOOL inQuote = NO, escaped = NO;
 	for (NSUInteger i = 0; i < clen; ++i) {
 		unichar c = [cand characterAtIndex:i];
 		if (c < 0x20 || c == 0x7f) return nil;
@@ -377,6 +348,12 @@ MAILKIT_FWD_METHODS
 {
 	NSArray *a = objc_getAssociatedObject(self, &kMERecipientsBccKey);
 	return a != nil ? a : [NSArray array];
+}
+
+// GUESS: the recipients are To, Cc and Bcc, not Reply-To.
+- (NSArray<MEEmailAddress *> *)allRecipients
+{
+	return [[[self to] arrayByAddingObjectsFromArray:[self cc]] arrayByAddingObjectsFromArray:[self bcc]];
 }
 
 - (NSArray<MEEmailAddress *> *)replyTo
