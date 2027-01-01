@@ -266,9 +266,11 @@ W=$(sed -n 's/^fex_host: window \(0x[0-9a-f]*\)$/\1/p' "$OUT/sleep.err")
 LO=$(sed -n 's/^fex_host: span libsystem \(0x[0-9a-f]*\) .*/\1/p' "$OUT/sleep.err")
 [ -n "$W" ] && [ -n "$LO" ] || fail "no window or span report"
 rm -f "$OUT/guest_lib.bin"
+rc=0
 region_lldb "$CHILD" "$OUT" \
-	-o "memory read --force --binary --outfile $OUT/guest_lib.bin --count 4096 $(printf '0x%x' $((W + LO)))" || fail "region check (lldb)"
-kill "$CHILD" 2> /dev/null || true; wait "$CHILD" 2> /dev/null || true; CHILD=""
+	-o "memory read --force --binary --outfile $OUT/guest_lib.bin --count 4096 $(printf '0x%x' $((W + LO)))" || rc=$?
+region_stop "$CHILD"; CHILD=""
+[ "$rc" = 0 ] || fail "region check (lldb)"
 if [ "$REGION" = listed ]; then
 	python3 -I "$HERE/../regions.py" "$OUT/sleep.err" "$OUT/regions.txt" "$OUT/lldb.out"
 	# a foreign mapping inside the window must fail the same check (self-test of regions.py)

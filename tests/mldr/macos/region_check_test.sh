@@ -44,14 +44,38 @@ check() { # SCRIPT: 0 when every case ends as it must
 	return $bad
 }
 
+stop_row() { # SCRIPT HOW: a stopped child that ignores TERM, as a traced one does not act on it; HOW=deaf also makes kill do nothing, as for a process that cannot be ended
+	local rc=0
+	perl -e 'alarm 20; exec @ARGV' bash -c 'set -euo pipefail; . "$1"
+		trap "" TERM
+		sleep 40 > /dev/null 2>&1 & c=$!
+		command kill -STOP "$c"
+		if [ "$2" = deaf ]; then kill() { :; }; fi
+		region_stop "$c"
+		if command kill -0 "$c" 2> /dev/null; then echo left; else echo gone; fi
+		command kill -KILL "$c" 2> /dev/null || true' _ "$1" "$2" > "$D/stop.out" 2>&1 || rc=$?
+	echo "rc=$rc $(sed -n -e 's/^  note: .*a debugserver may be left$/note/p' -e '/^left$/p' -e '/^gone$/p' "$D/stop.out" | tr '\n' '|')"
+}
+
+check_stop() { # SCRIPT
+	local bad=0 got
+	got="$(stop_row "$1" stopped)"; [ "$got" = "rc=0 gone|" ] || { echo "stop stopped: $got"; bad=1; }
+	got="$(stop_row "$1" deaf)"; [ "$got" = "rc=0 note|left|" ] || { echo "stop deaf: $got"; bad=1; }
+	return $bad
+}
+
+check_stop "$HERE/region_check.sh" || { echo "FAIL: region_stop"; exit 1; }
+echo "  ok: a stopped guest is ended; one that stays is left after a bounded wait, with the note"
 check "$HERE/region_check.sh" || { echo "FAIL: region_check.sh"; exit 1; }
 echo "  ok: listing counts; not permitted is skipped by name; guest gone, empty output and the time limit fail"
-planted() { # NAME SED_EXPR
+planted() { # NAME SED_EXPR [CHECK]
 	sed -e "$2" "$HERE/region_check.sh" > "$D/mutant.sh"
 	! cmp -s "$HERE/region_check.sh" "$D/mutant.sh" || { echo "FAIL: mutant '$1' changed nothing"; exit 1; }
-	! check "$D/mutant.sh" > "$D/mutant.out" || { echo "FAIL: mutant '$1' was not caught"; exit 1; }
+	! "${3:-check}" "$D/mutant.sh" > "$D/mutant.out" || { echo "FAIL: mutant '$1' was not caught"; exit 1; }
 	echo "  caught: $1 ($(head -n 1 "$D/mutant.out" | cut -c1-90))"
 }
 planted "every failure counts as skipped" 's/if \[ -n "\$denied" \]; then/if true; then/'
 planted "a skip is printed as OK" 's/OK except the skipped region check/OK/'
+planted "the guest is only asked to end" 's/kill -KILL "\$1"/kill -TERM "$1"/' check_stop
+planted "the wait for the guest has no bound" 's/for _ in \$(seq 1 50); do/wait "$1" || true; for _ in 1; do/' check_stop
 echo "region_check OK"

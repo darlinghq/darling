@@ -12,7 +12,7 @@ region_lldb() { # PID OUT [more lldb commands...]: REGION=listed or skipped; ret
 	perl -e 'alarm shift; exec @ARGV' "${REGION_LIMIT:-60}" lldb --batch -p "$pid" -o "memory region --all" -o "image list" "$@" -o "detach" \
 		< /dev/null 2> "$out/lldb.err" > "$out/lldb.out" || rc=$?
 	grep -E '^\[0x' "$out/lldb.out" > "$out/regions.txt" || true
-	if [ "$rc" = 142 ]; then echo "FAIL: region check: lldb did not finish within ${REGION_LIMIT:-60} s"; return 1; fi
+	if [ "$rc" = 142 ]; then echo "FAIL: region check: lldb did not finish within ${REGION_LIMIT:-60} s; a debugserver may be left, with the guest stopped under it"; return 1; fi
 	if [ -s "$out/regions.txt" ]; then REGION=listed; return 0; fi
 	denied="$(cat "$out/lldb.err" "$out/lldb.out" | grep -E '^error: attach failed: .*Not allowed to attach to process' | head -n 1)" || true
 	if [ -n "$denied" ]; then
@@ -23,6 +23,17 @@ region_lldb() { # PID OUT [more lldb commands...]: REGION=listed or skipped; ret
 	cat "$out/lldb.err"
 	echo "FAIL: region check: no region listing (lldb exit status $rc)"
 	return 1
+}
+
+# A killed lldb can leave the guest stopped under its debugserver: TERM stays pending there and a plain wait never ends.
+region_stop() { # PID of a child of this shell
+	local _
+	kill -KILL "$1" 2> /dev/null || true
+	for _ in $(seq 1 50); do
+		case "$(ps -o state= -p "$1" 2> /dev/null)" in ""|Z*) wait "$1" 2> /dev/null || true; return 0 ;; esac
+		sleep 0.1
+	done
+	echo "  note: process $1 is still there after KILL; a debugserver may be left"
 }
 
 region_end() { # NAME: the last line of a suite

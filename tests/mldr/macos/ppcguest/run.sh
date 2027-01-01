@@ -279,9 +279,11 @@ W=$(sed -n 's/^ppcg_host: window \(0x[0-9a-f]*\)$/\1/p' "$OUT/sleep.err")
 LO=$(sed -n 's/^ppcg_host: span libsystem \(0x[0-9a-f]*\) .*/\1/p' "$OUT/sleep.err")
 [ -n "$W" ] && [ -n "$LO" ] || fail "no window or span report"
 rm -f "$OUT/guest_lib.bin"
+rc=0
 region_lldb "$CHILD" "$OUT" \
-	-o "memory read --force --binary --outfile $OUT/guest_lib.bin --count 4096 $(printf '0x%x' $((W + LO)))" || fail "region check (lldb)"
-kill "$CHILD" 2> /dev/null || true; wait "$CHILD" 2> /dev/null || true; CHILD=""
+	-o "memory read --force --binary --outfile $OUT/guest_lib.bin --count 4096 $(printf '0x%x' $((W + LO)))" || rc=$?
+region_stop "$CHILD"; CHILD=""
+[ "$rc" = 0 ] || fail "region check (lldb)"
 if [ "$REGION" = listed ]; then
 	python3 -I "$HERE/../regions.py" "$OUT/sleep.err" "$OUT/regions.txt" "$OUT/lldb.out" ppc
 	{ cat "$OUT/regions.txt"; printf '[0x%x-0x%x) rw-\n' $((W + 0x7f000000)) $((W + 0x7f004000)); } > "$OUT/regions_bad.txt"
