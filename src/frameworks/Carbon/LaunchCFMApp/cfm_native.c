@@ -356,6 +356,7 @@ const char *cfm_native_set_default_directory(struct cfm_native *n, const char *a
 	memcpy(&directory, info + NODE_ID_AT, sizeof directory);
 	if (((int16_t (*)(const uint8_t *, int16_t, int32_t))set_vol)(NULL, volume, directory) != 0)
 		return "the folder of the application cannot be made the default directory";
+	classic_tb_set_launch_directory(volume, directory);
 	return NULL;
 }
 

@@ -22,6 +22,7 @@ struct iigs_doc {
 	uint32_t accumulator[32], interrupts;
 	uint32_t phase;
 	int32_t last;                /* the output of the last scan */
+	bool used;                   /* a register was written; for the embedder, who clears it */
 };
 
 void iigs_doc_start(struct iigs_doc *doc);

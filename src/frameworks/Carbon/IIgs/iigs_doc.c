@@ -36,6 +36,7 @@ static uint8_t get(struct iigs_doc *doc, unsigned reg)
 
 void iigs_doc_set(struct iigs_doc *doc, unsigned reg, uint8_t value)
 {
+	doc->used = true;
 	reg &= 0xff;
 	if ((reg >= IIGS_DOC_DATA && reg < IIGS_DOC_POINTER) || reg == IIGS_DOC_INTERRUPT)
 		return;
@@ -68,6 +69,7 @@ uint8_t iigs_doc_read(struct iigs_doc *doc, unsigned number)
 
 void iigs_doc_write(struct iigs_doc *doc, unsigned number, uint8_t value)
 {
+	doc->used = true;
 	switch (number) {
 	case 0: doc->control = value; break;
 	case 1:

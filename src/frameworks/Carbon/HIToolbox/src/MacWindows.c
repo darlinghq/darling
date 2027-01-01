@@ -811,6 +811,8 @@ static void erasePortPattern(WindowRef window, const Rect* rect)
 static void renderCompositing(WindowRef window);
 #ifndef __LP64__
 static void eraseUpdateRegion(WindowRef window);
+static void invalidateContent(WindowRef window, RgnHandle region);
+static Point portOrigin(WindowRef window);
 #endif
 
 // The update of a window that gets no update events, on the main run loop
@@ -2135,13 +2137,17 @@ static void drawWindowPicture(WindowRef window)
 {
 	PicHandle pic = (PicHandle) classicFields(window)->windowPic;
 	GrafPtr saved;
-	RgnHandle clip = NewRgn();
+	RgnHandle clip = NewRgn(), update = NewRgn();
+	Point origin = portOrigin(window);
 
 	GetPort(&saved);
 	SetPortWindowPort(window);
 	GetClip(clip);
-	SetClip(window->updateRegion);
-	EraseRgn(window->updateRegion);
+	CopyRgn(window->updateRegion, update);
+	OffsetRgn(update, origin.h, origin.v);
+	SetClip(update);
+	EraseRgn(update);
+	DisposeRgn(update);
 	if (pic && *pic)
 	{
 		Rect frame = (*pic)->picFrame;
@@ -2545,7 +2551,7 @@ static void screenUncovered(struct ScreenVisibility* before)
 				DiffRgn(after->windows[i].visible, before->windows[j].visible, uncovered);
 #ifndef __LP64__
 				if (!EmptyRgn(uncovered) && IsValidWindowPtr(after->windows[i].window))
-					InvalWindowRgn(after->windows[i].window, uncovered);
+					invalidateContent(after->windows[i].window, uncovered);
 #endif
 				DisposeRgn(uncovered);
 			}
@@ -3578,7 +3584,14 @@ static void moveForZoom(WindowRef window, const Rect* bounds, bool standard)
 	sendWindowEvent(window, kEventWindowZoomed);
 #ifndef __LP64__
 	// The whole content is drawn again, also when its size is the same
-	InvalWindowRect(window, &(Rect) { 0, 0, window->content.bottom - window->content.top, window->content.right - window->content.left });
+	RgnHandle all = NewRgn();
+
+	if (all)
+	{
+		SetRectRgn(all, 0, 0, window->content.right - window->content.left, window->content.bottom - window->content.top);
+		invalidateContent(window, all);
+		DisposeRgn(all);
+	}
 #endif
 }
 
@@ -5336,62 +5349,86 @@ static OSStatus windowDefaultHandler(EventHandlerCallRef call, EventRef event, v
 #pragma mark Invalidation (32-bit)
 
 #ifndef __LP64__
-OSStatus InvalWindowRect(WindowRef window, const Rect* bounds)
+// The local coordinates of the window's port at its top left corner, which SetOrigin() chooses. The update region is kept in the
+// coordinates of the content, with (0, 0) there; the callers of the Window Manager give and get the port's local coordinates.
+// QUIRK: the areas of InvalWindowRect() and the like are in the port's coordinates at the time of the call, and stay at their place in
+// the window when the origin changes, before BeginUpdate() or between it and EndUpdate(), which gives the visible region back at the
+// origin of that moment. The documentation says "local coordinates" and nothing of a change. Evidence: black-box observation on Mac OS X
+// 10.14.4 i386 (tier 2). Test: tests/src/carbon_window_update_origin.c
+static Point portOrigin(WindowRef window)
+{
+	Rect bounds = { 0, 0, 0, 0 };
+
+	if (window->port)
+		GetPortBounds(window->port, &bounds);
+	return (Point) { .v = bounds.top, .h = bounds.left };
+}
+
+static short shortOf(int value)
+{
+	return (short) (value < -32768 ? -32768 : value > 32767 ? 32767 : value);
+}
+
+static void invalidateContent(WindowRef window, RgnHandle region)
+{
+	UnionRgn(window->updateRegion, region, window->updateRegion);
+	scheduleUpdate(window);
+}
+
+static void validateContent(WindowRef window, RgnHandle region)
+{
+	DiffRgn(window->updateRegion, region, window->updateRegion);
+	if (EmptyRgn(window->updateRegion))
+		cancelWindowUpdate(window);
+}
+
+// Hands the rectangle or the region, which is in the port's coordinates, to change() in those of the content
+static OSStatus changeUpdateRegion(WindowRef window, const Rect* bounds, RgnHandle region, void (*change)(WindowRef, RgnHandle))
 {
 	if (!IsValidWindowPtr(window))
 		return errInvalidWindowPtr;
-	if (!bounds)
+	if (!bounds && !region)
 		return paramErr;
 
-	RgnHandle rect = NewRgn();
+	Point origin = portOrigin(window);
+	RgnHandle area = NewRgn();
 
-	RectRgn(rect, bounds);
-	UnionRgn(window->updateRegion, rect, window->updateRegion);
-	DisposeRgn(rect);
-	scheduleUpdate(window);
+	if (!area)
+		return memFullErr;
+	if (bounds)
+	{
+		// a rectangle as large as the coordinates allow stays one
+		SetRectRgn(area, shortOf(bounds->left - origin.h), shortOf(bounds->top - origin.v), shortOf(bounds->right - origin.h),
+			shortOf(bounds->bottom - origin.v));
+	}
+	else
+	{
+		CopyRgn(region, area);
+		OffsetRgn(area, (short) -origin.h, (short) -origin.v);
+	}
+	change(window, area);
+	DisposeRgn(area);
 	return noErr;
+}
+
+OSStatus InvalWindowRect(WindowRef window, const Rect* bounds)
+{
+	return changeUpdateRegion(window, bounds, NULL, invalidateContent);
 }
 
 OSStatus InvalWindowRgn(WindowRef window, RgnHandle region)
 {
-	if (!IsValidWindowPtr(window))
-		return errInvalidWindowPtr;
-	if (!region)
-		return paramErr;
-
-	UnionRgn(window->updateRegion, region, window->updateRegion);
-	scheduleUpdate(window);
-	return noErr;
+	return changeUpdateRegion(window, NULL, region, invalidateContent);
 }
 
 OSStatus ValidWindowRect(WindowRef window, const Rect* bounds)
 {
-	if (!IsValidWindowPtr(window))
-		return errInvalidWindowPtr;
-	if (!bounds)
-		return paramErr;
-
-	RgnHandle rect = NewRgn();
-
-	RectRgn(rect, bounds);
-	DiffRgn(window->updateRegion, rect, window->updateRegion);
-	DisposeRgn(rect);
-	if (EmptyRgn(window->updateRegion))
-		cancelWindowUpdate(window);
-	return noErr;
+	return changeUpdateRegion(window, bounds, NULL, validateContent);
 }
 
 OSStatus ValidWindowRgn(WindowRef window, RgnHandle region)
 {
-	if (!IsValidWindowPtr(window))
-		return errInvalidWindowPtr;
-	if (!region)
-		return paramErr;
-
-	DiffRgn(window->updateRegion, region, window->updateRegion);
-	if (EmptyRgn(window->updateRegion))
-		cancelWindowUpdate(window);
-	return noErr;
+	return changeUpdateRegion(window, NULL, region, validateContent);
 }
 
 // Finds the first visible window, front to back, whose update region is not empty. A window picture is drawn by the Window Manager
@@ -5488,9 +5525,15 @@ void BeginUpdate(WindowRef window)
 			DisposeRgn(clipped);
 		return;
 	}
+
+	Point origin = portOrigin(window);
+
 	GetPortVisibleRegion(window->port, saved);
-	SectRgn(saved, window->updateRegion, clipped);
+	CopyRgn(window->updateRegion, clipped);
+	OffsetRgn(clipped, origin.h, origin.v);
+	SectRgn(saved, clipped, clipped);
 	SetPortVisibleRegion(window->port, clipped);
+	OffsetRgn(saved, (short) -origin.h, (short) -origin.v);
 	DisposeRgn(clipped);
 	SetEmptyRgn(window->updateRegion);
 	// An update event comes from a region that is not empty (Inside Macintosh volume I, Window Manager, BeginUpdate): one that was
@@ -5507,7 +5550,12 @@ void EndUpdate(WindowRef window)
 	if (!window->inUpdate)
 		return;
 	if (window->port && window->updateSavedVisible)
+	{
+		Point origin = portOrigin(window);
+
+		OffsetRgn(window->updateSavedVisible, origin.h, origin.v);
 		SetPortVisibleRegion(window->port, window->updateSavedVisible);
+	}
 	if (window->updateSavedVisible)
 		DisposeRgn(window->updateSavedVisible);
 	window->updateSavedVisible = NULL;
@@ -8783,11 +8831,12 @@ long GrowWindow(WindowRef window, Point startPt, const Rect* bBox)
 // nothing for a window without the grow box.
 // Test: test_classic_draw_grow_icon in tests/src/classic_window_manager.c
 // DrawGrowIcon on the classic screen (Inside Macintosh volume I, DrawGrowIcon; Macintosh Toolbox Essentials, DrawGrowIcon): the
-// lines that mark off the scroll bars, 15 pixels in from the right and the bottom of the port rectangle, and in the corner they
-// leave the size box, which an inactive window has empty. It is drawn with QuickDraw in the window's port. The size box's picture
+// lines that mark off the scroll bars, 15 pixels in from the right and the bottom of the port rectangle, where a scroll bar has its
+// border (its rectangle is that of the area and the window frame, right - 15 to right + 1), and in the corner they are the border of
+// the size box, which an inactive window has empty. It is drawn with QuickDraw in the window's port. The size box's picture
 // (two overlapping squares) is our own. It is drawn inside the port's clip region, which a program sets to the 15 by 15 corner to have
 // the size box without the lines.
-// Test: tests/m68k-classic/growclip1
+// Test: tests/m68k-classic/growclip1, tests/src/classic_screen_grow_icon_lines.c
 static void drawGrowIconOnScreen(WindowRef window)
 {
 	GrafPtr saved;
@@ -8801,10 +8850,10 @@ static void drawGrowIconOnScreen(WindowRef window)
 	Rect box = { (short) (r.bottom - 15), (short) (r.right - 15), r.bottom, r.right };
 
 	EraseRect(&box);
-	MoveTo((short) (r.right - 16), r.top);
-	LineTo((short) (r.right - 16), (short) (r.bottom - 1));
-	MoveTo(r.left, (short) (r.bottom - 16));
-	LineTo((short) (r.right - 1), (short) (r.bottom - 16));
+	MoveTo((short) (r.right - 15), r.top);
+	LineTo((short) (r.right - 15), (short) (r.bottom - 1));
+	MoveTo(r.left, (short) (r.bottom - 15));
+	LineTo((short) (r.right - 1), (short) (r.bottom - 15));
 	if (window->hilited)
 	{
 		Rect large = { (short) (box.top + 5), (short) (box.left + 5), (short) (box.top + 13), (short) (box.left + 13) };

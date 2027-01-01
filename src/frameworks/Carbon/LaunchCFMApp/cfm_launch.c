@@ -138,6 +138,29 @@ static void scratch_free(struct scratch *s)
 	free(s->imports);
 }
 
+/* Notes what to unmap when the fragment goes away. Without memory for the notes the regions just stay. */
+static void keep_regions(const struct pef_container *c, const struct cfm_host *host, const struct cfm_placement *placement, uint8_t *const *hosts,
+	struct cfm_fragment *out)
+{
+	out->host = host;
+	out->section_region = NULL;
+	out->region_length = NULL;
+	if (host->unmap == NULL)
+		return;
+	out->section_region = calloc((size_t)c->section_count + 1u, sizeof *out->section_region);
+	out->region_length = calloc((size_t)c->section_count + 1u, sizeof *out->region_length);
+	for (unsigned i = 0; out->section_region != NULL && out->region_length != NULL && i < c->section_count; i++) {
+		struct pef_section s;
+		uint64_t detail;
+
+		pef_section(c, i, &s);
+		if (hosts[i] == NULL || (placement != NULL && hosts[i] == placement->host))
+			continue;
+		if (cfm_region_length(&s, &out->region_length[i], &detail) == CFM_OK)
+			out->section_region[i] = hosts[i];
+	}
+}
+
 static enum cfm_status prepare(const uint8_t *file, size_t len, const struct cfm_host *host, const struct cfm_placement *placement,
 	struct cfm_fragment *out, struct cfm_error *err, int need_main, void (*mapped)(void *ctx, const struct cfm_fragment *), void *ctx)
 {
@@ -190,6 +213,7 @@ static enum cfm_status prepare(const uint8_t *file, size_t len, const struct cfm
 			out->section_address[i] = s.sections[i].address;
 			out->section_size[i] = sec.total_size;
 		}
+		keep_regions(&c, host, placement, s.hosts, out);
 		out->arch = c.arch;
 		out->section_count = c.section_count;
 		out->loader = l;
@@ -325,6 +349,15 @@ void cfm_fragment_free(struct cfm_fragment *f)
 	for (i = 0; f->section_address != NULL && i < f->section_count; i++)
 		if (f->section_address[i] != 0)
 			code_remove(f->section_address[i]);
+	for (i = 0; f->section_address != NULL && f->section_region != NULL && f->region_length != NULL && i < f->section_count; i++)
+		if (f->section_region[i] != NULL)
+			f->host->unmap(f->host->ctx, f->section_region[i], f->region_length[i]);
+	if (f->section_address != NULL) {
+		free(f->section_region);
+		free(f->region_length);
+	}
+	f->section_region = NULL;
+	f->region_length = NULL;
 	free(f->section_address);
 	f->section_address = NULL;
 	f->section_size = NULL;
