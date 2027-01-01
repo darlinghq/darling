@@ -1,0 +1,41 @@
+;; SPDX-License-Identifier: GPL-3.0-only
+;; What macOS itself holds around ONE guest (sandbox-exec -f guest.sb -D NAME=PATH ... dmac run ...). --vchroot maps the paths of
+;; the calls that go through the guest's libSystem; this also holds direct system calls and a folder swapped for a link.
+;; ROOT, HOMEDIR, TMP: the run's own folders, written and read. ENG, DMAC: read only, and the only programs that may start.
+;; ENGLIB, ENGLINK, ENGMID: optional. All but the last two are real paths, without links. NET is "1" when the guest may use the network.
+(version 1)
+(allow default)
+
+(deny file-write* file-read* file-ioctl)
+(allow file-read* file-write* file-ioctl (subpath (param "ROOT")) (subpath (param "HOMEDIR")) (subpath (param "TMP")))
+(deny file-write-setugid)
+;; not these folders themselves: a guest that removed one could leave a link in its place, and the next run would take the target for its root
+(deny file-write* (literal (param "ROOT")) (literal (param "HOMEDIR")) (literal (param "TMP")))
+(allow file-read* (subpath (param "ENG")) (literal (param "DMAC")))
+;; the one library outside that the ppc engine is linked with, as the real file and the two links that lead to it
+(if (param "ENGLIB") (allow file-read* (literal (param "ENGLIB")) (literal (param "ENGLINK")) (literal (param "ENGMID"))))
+(if (param "ENGLIB") (allow file-read-metadata (path-ancestors (param "ENGLIB")) (path-ancestors (param "ENGLINK"))))
+;; what dmac and the engines need of the Mac itself: its own system libraries, never /Library, /Applications, /opt, /usr/local, /etc
+(allow file-read* (literal "/") (subpath "/usr/lib") (subpath "/System/Library") (subpath "/System/Volumes/Preboot/Cryptexes") (subpath "/System/Cryptexes"))
+;; of the devices only these: a terminal would take key strokes from the guest (TIOCSTI) and give them to the shell outside
+(allow file-read* file-write-data file-ioctl (literal "/dev/null") (literal "/dev/zero") (literal "/dev/dtracehelper"))
+(allow file-read* (literal "/dev/random") (literal "/dev/urandom"))
+;; the folders above them, each by its name only: realpath asks for their metadata, never for their content
+(allow file-read-metadata (path-ancestors (param "ROOT")) (path-ancestors (param "HOMEDIR")) (path-ancestors (param "TMP"))
+	(path-ancestors (param "ENG")) (path-ancestors (param "DMAC")))
+
+(deny process-exec*)
+(allow process-exec* (literal (param "DMAC")) (subpath (param "ENG")))
+(deny signal)
+(allow signal (target same-sandbox))
+(deny process-info* (target others))
+;; the window server, sound and the rest come through dh-run's own bootstrap, which launchd does not check; the Mac's are closed
+(deny mach-lookup)
+(deny mach-priv* job-creation appleevent-send iokit-open)
+;; with the network only IP: a unix socket leads to the ssh agent, docker and the like. Names of hosts are looked up through one, so none are found.
+(deny network*)
+(if (equal? (param "NET") "1") (allow network* (local ip) (remote ip)))
+;; the script counts and ends the session of the guest, so no child may leave it
+(deny syscall-unix (syscall-number SYS_setsid))
+;; named shared memory and semaphores are a way to other programs of the user
+(deny ipc-posix* ipc-sysv*)
