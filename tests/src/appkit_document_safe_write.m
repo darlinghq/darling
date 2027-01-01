@@ -639,6 +639,49 @@ static void errorsOfOldWriters(void)
         @"old wrapper: its method is called");
 }
 
+// Another program writes into the document's file while the writer, which writes beside it, runs and then fails.
+@interface SWElsewhereDocument : SWDocument
+@end
+
+@implementation SWElsewhereDocument
+- (BOOL)writeToURL:(NSURL *)url ofType:(NSString *)typeName error:(NSError **)error
+{
+    if (behaviour != HalfWithError)
+        return [super writeToURL: url ofType: typeName error: error];
+    put([[self fileURL] path], @"theirs");
+    [[NSFileManager defaultManager]
+        setAttributes: [NSDictionary dictionaryWithObject: [NSDate dateWithTimeIntervalSince1970: 5000000]
+                                                   forKey: NSFileModificationDate]
+         ofItemAtPath: [[self fileURL] path] error: NULL];
+    return NO;
+}
+@end
+
+// A safe write that fails left the file alone, so the change in it stays another program's.
+static void changesDuringFailedWrites(void)
+{
+    SEL old = @selector(saveToFile:saveOperation:delegate:didSaveSelector:contextInfo:);
+    for (int oldPath = 0; oldPath < 2; oldPath++) {
+        NSString *what = [NSString stringWithFormat: @"changed during a failed write, old path %d", oldPath];
+        printf("step: %s\n", [what UTF8String]);
+        NSString *path = [fresh(what) stringByAppendingPathComponent: @"doc.txt"];
+        SWDocument *document = editedDocument([SWElsewhereDocument class], path);
+        if (oldPath && ![document respondsToSelector: old])
+            continue;
+        document->behaviour = HalfWithError;
+        if (oldPath)
+            saveOldWay(document, path);
+        else
+            expect(!save(document, path, NSAutosaveInPlaceOperation, NULL),
+                [what stringByAppendingString: @": fails"]);
+        document->behaviour = Writes;
+        NSError *error = nil;
+        expect(!save(document, path, NSAutosaveInPlaceOperation, &error) && [error code] == 67000,
+            [what stringByAppendingString: @": still refused"]);
+        expect(holds(path, @"theirs"), [what stringByAppendingString: @": file kept"]);
+    }
+}
+
 int main(int argc, char** argv)
 {
     refusal = dlsym(RTLD_DEFAULT, "darlingSafeWriteErrno");
@@ -690,6 +733,7 @@ int main(int argc, char** argv)
     foldersThatAppear();
     failuresOnTheWay();
     errorsOfOldWriters();
+    changesDuringFailedWrites();
 
     [[NSFileManager defaultManager] removeItemAtPath: folder error: NULL];
     printf("%s\n", failures ? "FAILED" : "PASSED");
