@@ -155,8 +155,11 @@ all run by `ci.sh`.
   engine for the slice; only the first row of a cputype counts and a defective
   row is an error, never a fallback. `--arch` forces one. arm64e is passed through to the launcher.
 - `--dylib GUEST_PATH=HOST_PATH` (repeatable, emulated guests only) maps a dylib the guest loads by install name to a
-  host file. dmac forwards every one in the order given and checks none of them: `fex_host` and `ppcg_host` refuse a
-  bad spec, a second mapping of the same guest path and more than 8 mappings, with their status 70. `--libsystem L`
+  host file. dmac forwards every one in the order given. It refuses with 64, as the engines do with their status 70, a
+  spec without `=`, an empty or relative guest path, a guest path of 128 bytes or more (`MACHO_NAME_MAX`, from
+  `macho_map.h`, which both engines include), an empty host path, a second mapping of one guest path and more than 8
+  mappings (`DMAC_DYLIB_MAX`; `fex_host` has `kMaxDylibs` and `ppcg_host` `MAX_DYLIBS`, and `argv_test.sh` fails if either
+  differs). An empty `--libsystem` value is refused the same way. Whether the host file exists is the engine's to say. `--libsystem L`
   is one of the 8 and is the same mapping as `--dylib /usr/lib/libSystem.B.dylib=L`; a guest or dylib that loads
   libSystem needs one of the two.
 - `--vchroot` (native guests only, needs `--root DIR`) makes the private libSystem in DIR resolve the guest's paths
@@ -167,7 +170,7 @@ all run by `ci.sh`.
   `--print-engine` shows the exact argv and the default: a line `arch A`, then one `arg X` line per engine argument
   (engine, its options, the guest path, the guest's arguments), then a `note:` line for the default alarm.
 - Exit codes, each with a `dmac:` prefix on stderr (guests may exit 64-69 too; the prefix tells them apart):
-  64 usage (also `--libsystem`, `--dylib` or `--alarm` on a native guest, `--root` or `--vchroot` on an emulated one,
+  64 usage (also a `--dylib` the engines would refuse, `--libsystem`, `--dylib` or `--alarm` on a native guest, `--root` or `--vchroot` on an emulated one,
   `--vchroot` without `--root`, a PROG starting with `--`),
   65 unrunnable (68k, PEF, ppc64, ELF, scripts, unknown cputype, no runnable slice), 66 malformed (truncated header,
   defective fat row, slice header that is not the row's arch or has the wrong byte order or width),
