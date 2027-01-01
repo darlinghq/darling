@@ -128,7 +128,8 @@ static O2PDFString *textString(NSString *text)
     return [O2PDFString pdfObjectWithBytes: [bytes bytes] length: [bytes length]];
 }
 
-// The form that shows the mark, in page space: its box is the rectangle of the annotation.
+// The form that shows the mark, in page space: its box is the rectangle of the annotation, which is widened to hold
+// what is painted, since a viewer clips to it.
 static O2PDFStream *appearance(DarlingPDFMark *mark)
 {
     BOOL highlight = [mark->subtype isEqualToString: @"Highlight"];
@@ -149,6 +150,10 @@ static O2PDFStream *appearance(DarlingPDFMark *mark)
                                   [[mark->quads objectAtIndex: q + 2 * i + 1] doubleValue]);
         if (!DarlingPDFMarkShape(highlight, [mark->subtype isEqualToString: @"StrikeOut"], quad, shape))
             continue;
+        for (int i = 0; i < 4; i++) {
+            mark->rect[0] = MIN(mark->rect[0], shape[i].x), mark->rect[1] = MIN(mark->rect[1], shape[i].y);
+            mark->rect[2] = MAX(mark->rect[2], shape[i].x), mark->rect[3] = MAX(mark->rect[3], shape[i].y);
+        }
         static const int order[4] = {0, 1, 3, 2};
         for (int i = 0; i < 4; i++) {
             long long x = llround(shape[order[i]].x * 10000), y = llround(shape[order[i]].y * 10000);
@@ -159,7 +164,7 @@ static O2PDFStream *appearance(DarlingPDFMark *mark)
         [content appendBytes: "h\n" length: 2];
         painted++;
     }
-    if (painted == 0)
+    if (painted == 0 || !(mark->rect[2] > mark->rect[0] && mark->rect[3] > mark->rect[1]))
         return nil;
     // one path, filled once: where two quadrilaterals overlap, the colour is not multiplied twice
     [content appendBytes: "f\n" length: 2];
@@ -222,7 +227,9 @@ static O2PDFArray *annotationsOfPage(O2PDFDictionary *page)
 {
     O2PDFArray *annotations;
     O2PDFObject *raw = [page rawObjectForKey: "Annots"];
-    if (raw == nil || [raw objectTypeNoParsing] == kO2PDFObjectTypeNull)
+    // a reference that leads nowhere is null (7.3.10)
+    O2PDFObject *object = [raw realObject];
+    if (object == nil || [object objectType] == kO2PDFObjectTypeNull)
         return [O2PDFArray pdfArray];
     return [page getArrayForKey: "Annots" value: &annotations] ? annotations : nil;
 }
