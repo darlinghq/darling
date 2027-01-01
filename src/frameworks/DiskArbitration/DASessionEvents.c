@@ -26,7 +26,8 @@
 #include "DAPrivate.h"
 #if defined(__ppc__)
 
-// The PowerPC slice has no XPC transport, so it has no daemon events to register or schedule.
+// The PowerPC slice has no XPC transport, so it has no daemon events to register or schedule. Unmount and eject go over
+// the daemon's message service (DAProtocol.h).
 void _DASessionConnect(DASessionRef session)
 {
 	(void) session;
@@ -135,9 +136,12 @@ void _DASessionComplete(DASessionRef session, const char* name, void* function, 
 void _DASessionRequest(DASessionRef session, const char* op, const char* name, uint64_t options,
 	void* function, void* context)
 {
-	(void) op;
-	(void) options;
-	_DASessionComplete(session, name, function, context, kDAReturnUnsupported, NULL);
+	// without a connection of its own the session cannot tell a later reply, so the request waits for it here
+	CFStringRef string = NULL;
+	DAReturn status = _DAClientPerform(op, name, options, &string);
+	_DASessionComplete(session, name, function, context, status, string);
+	if (string != NULL)
+		CFRelease(string);
 }
 
 #else

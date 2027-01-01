@@ -49,6 +49,11 @@ extern void _HIClassicScreenAcceptBlock(void);
 
 struct iigs_managers *iigs_managers_enter(struct iigs_invocation *call)
 {
+	/* The managers of Darling write with the system font of the Font Manager, which has to be that of the IIGS: programs lay out their
+	   controls and windows for a font of 8 lines. */
+	static bool font_installed;
+	if (!font_installed)
+		font_installed = iigs_system_font_install();
 	_HIClassicScreenAcceptBlock();
 	iigs_windows_background(call->context);
 	return call->context;
