@@ -29,10 +29,19 @@ uint16_t iigs_reference(struct iigs_invocation *call, struct iigs_managers *mana
 	if (kind == IIGS_BY_POINTER) {
 		/* As much as there is up to the size of a bank. */
 		reference &= 0xffffff;
-		uint32_t rest = 0x10000 - (reference & 0xffff);
+		/* Not across the I/O space, which begins at $C000 in bank 0. */
+		uint32_t reach = 0;
+		while (reach < 0x10000) {
+			uint32_t next = ((reference + reach) | 0xff) + 1 - reference;
+			if (next > 0x10000)
+				next = 0x10000;
+			if (!iigs_guest_range(managers->memory, reference + reach, next - reach, false))
+				break;
+			reach = next;
+		}
 		*address = reference;
-		*size = iigs_guest_range(managers->memory, reference, 0x10000, false) ? 0x10000 : rest;
-		return iigs_guest_range(managers->memory, reference, *size, false) ? 0 : IIGS_MM_HANDLE;
+		*size = reach;
+		return reach ? 0 : IIGS_MM_HANDLE;
 	}
 	if (kind == IIGS_BY_RESOURCE) {
 		const struct iigs_tool_argument arguments[] = {{2, type}, {4, reference}};
