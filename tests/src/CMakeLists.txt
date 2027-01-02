@@ -7454,10 +7454,11 @@ darling_guest_test(avfaudio_record_permission LIBRARIES Foundation AVFoundation 
 	endif()
 endif()
 
-# UIFoundation: hit testing of tabs and attachments, and the height and baseline of lines
+# UIFoundation: hit testing of tabs and attachments, the height and baseline of lines, and the text after a tab
 if (COMPONENT_gui)
 	darling_guest_test(uifoundation_hit_test_tabs DISPLAY LIBRARIES AppKit)
 	darling_guest_test(uifoundation_line_heights DISPLAY LIBRARIES AppKit)
+	darling_guest_test(uifoundation_tab_stop_alignment DISPLAY LIBRARIES AppKit)
 endif()
 
 # HealthKit without health data, from Objective-C
