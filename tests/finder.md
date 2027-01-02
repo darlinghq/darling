@@ -178,7 +178,7 @@ of the script):
 | new folder and rename | Shift-Command-N, typing `Neu` and Return make the folder `Neu` |
 | trash | Command-A and Command-Delete move an item to `~/.Trash` (the item is in a folder the guest makes on the home folder's volume) |
 
-| pathname clipboard | Option-Command-C copies the current folder with no selection. In list view each file is copied separately, then all four in display order. Fixtures cover a space, double quotes, a newline, and an umlaut. The reader requires one item of type `NSPasteboardTypeString` and compares its UTF-8 bytes, including the separators and the absence of a final newline |
+| pathname clipboard | Option-Command-C copies the current folder with no selection. In list view each file is copied separately, then all five in display order. Fixtures cover a space, double quotes, a newline, and an umlaut stored decomposed and precomposed: each name is copied as the disk has it, since a host program finds the file under no other spelling. The reader requires one item of type `NSPasteboardTypeString` and compares its UTF-8 bytes, including the separators and the absence of a final newline |
 | copy while renaming | Command-C and Option-Command-C copy the selected filename text from the inline editor |
 | path bar shortcut and moved folder | Option-Command-P changes the window's content at the same outer size. After opening a child folder, the test moves it and verifies that the window title and its copied pathname follow |
 | Go to Folder | The field opens with the current path selected for both copy shortcuts. Typing a child name replaces the selection and Return navigates into that folder |

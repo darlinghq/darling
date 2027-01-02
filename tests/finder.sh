@@ -33,6 +33,8 @@ guest_home=$(sed -n 2p "$work/whoami.out")
 home_name=$(basename "$guest_home")
 quit_finder
 detach_all
+# The path bar, which a run that was stopped can have left shown, takes room in every window
+guest no-path-bar "defaults delete com.apple.finder ShowPathBar; true"
 
 # open folder: a window titled with the folder's name
 guest open-f "open '$gw/F'"
@@ -658,7 +660,7 @@ printf -v component '%078d' 0
 for i in {1..9}; do deep="$deep/level-$i-$component"; done
 mkdir -p "$work/$deep" "$work/Pathnames/A" "$work/Pathnames/B" "$work/Clipboard Paths"
 touch "$work/$deep/sample.txt" "$work/Pathnames/sample.txt"
-names=('A space' 'B "quote"' $'C line\nbreak' $'D Umlaut a\u0308')
+names=('A space' 'B "quote"' $'C line\nbreak' $'D Umlaut a\u0308' $'E Umlaut \u00e4')
 expected=()
 for item in "${names[@]}"; do
 	touch "$work/Clipboard Paths/$item"
