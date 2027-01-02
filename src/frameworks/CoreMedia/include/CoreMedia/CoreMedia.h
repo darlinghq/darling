@@ -31,6 +31,7 @@
 #include <CoreMedia/CMSimpleQueue.h>
 #include <CoreMedia/CMSampleBuffer.h>
 #include <CoreMedia/CMSync.h>
+#include <CoreMedia/CMNotificationCenter.h>
 #include <CoreMedia/CMAttachment.h>
 #include <CoreMedia/CMMemoryPool.h>
 #include <CoreMedia/CMTag.h>
@@ -154,15 +155,6 @@ void* CMMetadataFormatDescriptionCreateWithMetadataSpecifications(void);
 void* CMMetadataFormatDescriptionGetIdentifiers(void);
 void* CMMetadataFormatDescriptionGetKeyWithLocalID(void);
 void* CMMuxedFormatDescriptionCreate(void);
-void* CMNotificationCenterAddListener(void);
-void* CMNotificationCenterBarrier(void);
-void* CMNotificationCenterCreate(void);
-void* CMNotificationCenterGetDefaultLocalCenter(void);
-void* CMNotificationCenterGetTypeID(void);
-void* CMNotificationCenterPostNotification(void);
-void* CMNotificationCenterRegisterForBarrierSupport(void);
-void* CMNotificationCenterRemoveListener(void);
-void* CMNotificationCenterUnregisterForBarrierSupport(void);
 void* CMSampleBufferCallBlockForEachSample(void);
 void* CMSampleBufferCreateCopy(void);
 void* CMSampleBufferGetAudioStreamPacketDescriptions(void);

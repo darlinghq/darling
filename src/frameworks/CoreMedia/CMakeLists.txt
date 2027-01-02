@@ -29,6 +29,7 @@ add_framework(CoreMedia
         src/CMTimebase.c
         src/CMSimpleQueue.c
         src/CMMemoryPool.c
+        src/CMNotificationCenter.c
         src/CMTag.c
         src/CMTagCollection.c
         src/CMTaggedBufferGroup.c
