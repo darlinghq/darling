@@ -16,6 +16,10 @@ struct calldef
 
 void handle_generic_entry(xtrace::String* log, const struct calldef* defs, const char* type, int nr, void* args[]);
 void handle_generic_exit(xtrace::String* log, const struct calldef* defs, const char* type, uintptr_t retval, int force_split);
+#ifdef __ppc__
+// The number of the call that the next handle_generic_exit() on this thread ends
+int xtrace_current_call(void);
+#endif
 
 void xtrace_set_gray_color(xtrace::String* log);
 void xtrace_reset_color(xtrace::String* log);
