@@ -4,16 +4,16 @@
 // endpoints and ports, delivery both ways, unique IDs, notifications and disposal.
 #include <CoreMIDI/MIDIServices.h>
 #include <CoreFoundation/CoreFoundation.h>
-#include <dispatch/dispatch.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 static int failures;
 #define CHECK(x) do { if (!(x)) { printf("FAIL: line %d: %s\n", __LINE__, #x); failures++; } } while (0)
 
 typedef struct {
-    dispatch_semaphore_t arrived;
+    int arrived; // and not looked at yet
     int count;
     MIDITimeStamp time;
     UInt16 length;
@@ -22,15 +22,19 @@ typedef struct {
     pthread_t thread;
 } Received;
 
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+
 static void record(Received *r, const MIDIPacketList *list, void *connRefCon)
 {
+    pthread_mutex_lock(&lock);
     r->time = list->packet[0].timeStamp;
     r->length = list->packet[0].length;
     memcpy(r->data, list->packet[0].data, r->length < 8 ? r->length : 8);
     r->connRefCon = connRefCon;
     r->thread = pthread_self();
     r->count++;
-    dispatch_semaphore_signal(r->arrived);
+    r->arrived++;
+    pthread_mutex_unlock(&lock);
 }
 
 static void readProc(const MIDIPacketList *list, void *refCon, void *connRefCon)
@@ -42,7 +46,16 @@ static void readProc(const MIDIPacketList *list, void *refCon, void *connRefCon)
 
 static int arrives(Received *r, int milliseconds)
 {
-    return dispatch_semaphore_wait(r->arrived, dispatch_time(DISPATCH_TIME_NOW, milliseconds * 1000000LL)) == 0;
+    for (;; milliseconds -= 5) {
+        pthread_mutex_lock(&lock);
+        int arrived = r->arrived > 0;
+        if (arrived)
+            r->arrived--;
+        pthread_mutex_unlock(&lock);
+        if (arrived || milliseconds <= 0)
+            return arrived;
+        usleep(5000);
+    }
 }
 
 static struct { int added, removed, setup, property; MIDIObjectRef child; MIDIObjectType childType; pthread_t thread; } notes;
@@ -86,9 +99,6 @@ int main(void)
     SInt32 sourceID = 0, destinationID = 0;
     CFStringRef name = NULL;
     int tag;
-
-    dest.arrived = dispatch_semaphore_create(0);
-    input.arrived = dispatch_semaphore_create(0);
 
     ItemCount sources = MIDIGetNumberOfSources(), destinations = MIDIGetNumberOfDestinations();
 

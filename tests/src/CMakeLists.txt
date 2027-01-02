@@ -8962,6 +8962,23 @@ endif()
 
 # CoreMIDI within one process, and the C AudioSession interface
 darling_guest_test(coremidi_virtual LIBRARIES CoreMIDI CoreFoundation)
+darling_guest_test(coremidi_scheduling LIBRARIES CoreMIDI CoreFoundation)
+darling_guest_test(coremidi_music_player LIBRARIES AudioToolbox CoreMIDI CoreFoundation)
+if (DARLING_PPC AND TARGET CoreMIDI_ppc)
+	foreach (test coremidi_virtual coremidi_scheduling coremidi_packet_list coremidi_music_player)
+		darling_ppc_executable(${test}_ppc
+			SOURCES ${test}.c
+			COMPILE_OPTIONS -fconstant-cfstrings
+			START_FILE crt1.10.5
+			# above the lowest address that Linux allows by default (vm.mmap_min_addr)
+			LINK_OPTIONS -pagezero_size 0x10000
+			LIBRARIES system CoreMIDI CoreFoundation AudioToolbox)
+		add_custom_target(${test}_ppc_build ALL)
+		add_dependencies(${test}_ppc_build ${test}_ppc_ppc)
+		add_test(NAME ${test}_ppc COMMAND ${DARLING_TEST_RUNNER} "$<TARGET_PROPERTY:${test}_ppc_ppc,PPC_FILE>")
+		set_tests_properties(${test}_ppc PROPERTIES TIMEOUT 240)
+	endforeach()
+endif()
 darling_guest_test(audiosession LIBRARIES AudioToolbox CoreFoundation)
 # GLKView under Mac Catalyst
 if (TARGET GLKit_iOSSupport)
