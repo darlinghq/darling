@@ -81,7 +81,7 @@ MAILKIT_EXPORT @interface MEDecodedMessageBanner : NSObject @end
 MAILKIT_EXPORT @interface MEEmailAddress : NSObject <NSCopying>
 - (instancetype)initWithRawString:(NSString *)rawString;
 - (NSString *)rawString;
-- (NSString *)addressString;
+- (NSString *)addressString; // nil unless the raw string is one address
 @end
 MAILKIT_EXPORT @interface MEEncodedOutgoingMessage : NSObject @end
 MAILKIT_EXPORT @interface MEExtensionManager : NSObject
@@ -132,6 +132,7 @@ MAILKIT_EXPORT @interface MEMessageRecipients : NSObject
 - (NSArray<MEEmailAddress *> *)cc;
 - (NSArray<MEEmailAddress *> *)bcc;
 - (NSArray<MEEmailAddress *> *)replyTo;
+- (NSArray<MEEmailAddress *> *)allRecipients;
 @end
 MAILKIT_EXPORT @interface MEMessageSecurityInformation : NSObject @end
 MAILKIT_EXPORT @interface MEMessageSenderMetadata : NSObject @end

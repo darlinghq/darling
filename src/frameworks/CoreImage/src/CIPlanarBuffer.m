@@ -22,6 +22,8 @@
 
 #ifndef __ppc__
 
+#include "CVPixelBufferGuard.h"
+
 typedef struct {
     float kr, kb;               // the shares of red and blue in luma
     float black, luma, chroma;  // luma of black, and the ranges of luma and chroma, out of 255
@@ -67,14 +69,33 @@ bool CIPlanarBufferIsSupported(CVPixelBufferRef buffer)
     return format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange || format == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange;
 }
 
+/* The two planes of a locked buffer, when they hold the pixels of the whole buffer: one of a buffer around the caller's
+   memory may be missing, have no address or have a stride below a row. */
+static bool planesOf(CVPixelBufferRef buffer, uint8_t **luma, size_t *lumaStride, uint8_t **chroma, size_t *chromaStride)
+{
+    size_t width = CVPixelBufferGetWidth(buffer), height = CVPixelBufferGetHeight(buffer);
+    return CVPixelBufferGuardPlane(buffer, 0, 1, width, height, luma, lumaStride) &&
+        CVPixelBufferGuardPlane(buffer, 1, 2, (width + 1) / 2, (height + 1) / 2, chroma, chromaStride);
+}
+
 uint8_t *CIPlanarBufferCopyRGBA(CVPixelBufferRef buffer)
 {
     size_t width = CVPixelBufferGetWidth(buffer), height = CVPixelBufferGetHeight(buffer);
     size_t chromaWidth = (width + 1) / 2, chromaHeight = (height + 1) / 2;
+    CVPixelBufferLockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly);
+    uint8_t *luma, *chroma;
+    size_t lumaStride, chromaStride;
+    // The planes are checked before anything is allocated: a buffer around the caller's memory can claim any size.
+    if (width == 0 || height == 0 || width > SIZE_MAX / 4 / height ||
+        !planesOf(buffer, &luma, &lumaStride, &chroma, &chromaStride)) {
+        CVPixelBufferUnlockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly);
+        return NULL;
+    }
     uint8_t *rgba = malloc(width * height * 4);
     // A line of Cb and one of Cr, with one more sample at each end.
     float *cb = malloc((chromaWidth + 2) * 2 * sizeof(float)), *cr = cb + chromaWidth + 2;
     if (rgba == NULL || cb == NULL) {
+        CVPixelBufferUnlockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly);
         free(rgba);
         free(cb);
         return NULL;
@@ -82,9 +103,6 @@ uint8_t *CIPlanarBufferCopyRGBA(CVPixelBufferRef buffer)
     CIMatrix m = matrixOf(buffer);
     float scale = 255 / m.luma, crToR = 2 * (1 - m.kr) * 255 / m.chroma, cbToB = 2 * (1 - m.kb) * 255 / m.chroma;
     float crToG = crToR * m.kr / (1 - m.kr - m.kb), cbToG = cbToB * m.kb / (1 - m.kr - m.kb);
-    CVPixelBufferLockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly);
-    const uint8_t *luma = CVPixelBufferGetBaseAddressOfPlane(buffer, 0), *chroma = CVPixelBufferGetBaseAddressOfPlane(buffer, 1);
-    size_t lumaStride = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0), chromaStride = CVPixelBufferGetBytesPerRowOfPlane(buffer, 1);
     for (size_t row = 0; row < height; row++) {
         // A chroma sample is in the middle of its four pixels: the nearest line has three quarters of the weight.
         size_t near = row / 2, other = row & 1 ? (near + 1 < chromaHeight ? near + 1 : near) : (near > 0 ? near - 1 : 0);
@@ -119,8 +137,12 @@ void CIPlanarBufferWriteRGBA(CVPixelBufferRef buffer, const uint8_t *rgba, size_
     float r = m.kr * scale, g = kg * scale, b = m.kb * scale;
     float toCb = m.chroma / 255 / 2 / (1 - m.kb), toCr = m.chroma / 255 / 2 / (1 - m.kr);
     CVPixelBufferLockBaseAddress(buffer, 0);
-    uint8_t *luma = CVPixelBufferGetBaseAddressOfPlane(buffer, 0), *chroma = CVPixelBufferGetBaseAddressOfPlane(buffer, 1);
-    size_t lumaStride = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0), chromaStride = CVPixelBufferGetBytesPerRowOfPlane(buffer, 1);
+    uint8_t *luma, *chroma;
+    size_t lumaStride, chromaStride;
+    if (!planesOf(buffer, &luma, &lumaStride, &chroma, &chromaStride)) {
+        CVPixelBufferUnlockBaseAddress(buffer, 0);
+        return;
+    }
     for (size_t row = 0; row < height; row++) {
         const uint8_t *p = rgba + row * width * 4;
         uint8_t *out = luma + (y + row) * lumaStride + x;

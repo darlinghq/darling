@@ -1,0 +1,4 @@
+# Tests that fail when linked against Apple's own CoreMedia and CoreVideo, as seen on macOS 26.1. They are Darling's
+# quirk checks, not Apple bugs. One "<arch> <test>" per line. A change only prints a note.
+arm64 corevideo_iosurface_pixel_buffer
+x86_64 corevideo_iosurface_pixel_buffer

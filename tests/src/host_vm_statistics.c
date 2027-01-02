@@ -6,8 +6,10 @@
 // compressor) add up to no more than the physical memory (hw.memsize), and to
 // a large part of it.
 #include <mach/mach.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 #include <sys/sysctl.h>
 
 static int failures;
@@ -26,8 +28,11 @@ int main(void)
 	vm_statistics64_data_t s64;
 	mach_msg_type_number_t count = HOST_VM_INFO64_COUNT;
 	kern_return_t kr = host_statistics64(mach_host_self(), HOST_VM_INFO64, (host_info64_t)&s64, &count);
-	CHECK(kr == KERN_SUCCESS && count == HOST_VM_INFO64_COUNT, "host_statistics64(HOST_VM_INFO64) succeeds");
-	if (kr == KERN_SUCCESS) {
+	// the server may know an older revision than the SDK; it has to reach compressor_page_count (rev1)
+	int complete = kr == KERN_SUCCESS && count <= HOST_VM_INFO64_COUNT
+		&& count >= offsetof(vm_statistics64_data_t, swapped_count) / sizeof(integer_t);
+	CHECK(complete, "host_statistics64(HOST_VM_INFO64) succeeds");
+	if (complete) {
 		uint64_t pages = (uint64_t)s64.free_count + s64.active_count + s64.inactive_count + s64.speculative_count
 			+ s64.wire_count + s64.compressor_page_count;
 		uint64_t bytes = pages * vm_page_size;
@@ -39,6 +44,17 @@ int main(void)
 		CHECK(bytes <= memsize, "the counted pages fit in physical memory");
 		CHECK(bytes >= memsize / 2, "the counted pages cover most of physical memory");
 	}
+
+	// SDKs before 10.9 only know the first revision and pass its size
+	integer_t rev0[HOST_VM_INFO64_COUNT];
+	memset(rev0, 0x5a, sizeof(rev0));
+	count = HOST_VM_INFO64_REV0_COUNT;
+	kr = host_statistics64(mach_host_self(), HOST_VM_INFO64, (host_info64_t)rev0, &count);
+	CHECK(kr == KERN_SUCCESS && count == HOST_VM_INFO64_REV0_COUNT, "HOST_VM_INFO64 succeeds with the first revision's size");
+	int untouched = 1;
+	for (unsigned i = HOST_VM_INFO64_REV0_COUNT; i < HOST_VM_INFO64_COUNT; i++)
+		untouched &= rev0[i] == 0x5a5a5a5a;
+	CHECK(untouched, "nothing is written past the first revision");
 
 	vm_statistics_data_t s32;
 	count = HOST_VM_INFO_COUNT;

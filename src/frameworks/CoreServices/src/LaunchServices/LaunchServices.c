@@ -40,8 +40,8 @@
 #ifdef LS_UNDEF_PRIVATE
 #undef PRIVATE
 #endif
-#include <darling/commpage_caps.h>
 #endif
+#include <darling/commpage_caps.h>
 #include <uuid/uuid.h>
 #include <pthread.h>
 #include "LSDProtocol.h"
@@ -53,6 +53,7 @@
 #include "LSDeliver.h"
 #include "LSClassic.h"
 #include "LSIIgs.h"
+#include "LSRunnableSlices.h"
 
 static void get_main_executable_info(CFURLRef appURL, CFStringRef *exec, CFStringRef *bundleName, CFDictionaryRef *info);
 static Boolean is_file_url(CFURLRef url);
@@ -1093,12 +1094,22 @@ static cpu_type_t ls_architecture_from_name(CFStringRef name)
 	return 0;
 }
 
+#if defined(__arm64__)
+/* What mldr says about the programs it can run besides arm64 ones (darling/commpage_caps.h) */
+static uint8_t ls_arm64_guests(void)
+{
+	return *(const volatile uint8_t *) DARLING_COMMPAGE_ARM64_GUESTS_ADDRESS;
+}
+#endif
+
 static Boolean ls_ppc_runnable(void)
 {
 #if defined(__ppc__)
 	return TRUE;
 #elif defined(__x86_64__) || defined(__i386__)
 	return (*(const uint64_t *) _COMM_PAGE_CPU_CAPABILITIES64 & DARLING_COMMPAGE_CAP_PPC_GUEST) != 0;
+#elif defined(__arm64__)
+	return (ls_arm64_guests() & DARLING_COMMPAGE_ARM64_PPC_GUEST) != 0;
 #else
 	return FALSE;
 #endif
@@ -1295,6 +1306,34 @@ static OSStatus ls_check_executable(const char *path)
 		CFRelease(url);
 	}
 	return classic ? noErr : kLSExecutableIncorrectFormat;
+}
+
+/*
+ * An arm64 system may not be able to run Intel programs: mldr has no emulator for them, or the host's kernel gives
+ * too little address space for the x86_64 one. An executable with nothing else is refused here, as an unusable one is
+ * above. A process that runs as x86_64 itself has x86_64, so it is not checked.
+ */
+static OSStatus ls_check_architectures(const char *path)
+{
+#if defined(__arm64__)
+	const uint8_t guests = ls_arm64_guests();
+	const Boolean no_x86_64 = (guests & DARLING_COMMPAGE_ARM64_NO_X86_64) != 0;
+	const Boolean no_i386 = (guests & DARLING_COMMPAGE_ARM64_NO_I386) != 0;
+	unsigned char header[1024];
+	ssize_t got;
+	int fd;
+
+	if (!no_x86_64 && !no_i386)
+		return noErr;
+	fd = open(path, O_RDONLY);
+	if (fd < 0)
+		return noErr;
+	got = read(fd, header, sizeof(header));
+	close(fd);
+	if (got > 0 && ls_no_runnable_slice(header, (size_t) got, no_x86_64, no_i386))
+		return kLSExecutableIncorrectFormat;
+#endif
+	return noErr;
 }
 
 /*
@@ -1558,6 +1597,8 @@ static OSStatus launch_application_pid(CFURLRef appPath, const struct launch_par
 	}
 
 	status = ls_check_executable(exec);
+	if (status == noErr)
+		status = ls_check_architectures(exec);
 	if (status != noErr)
 		goto cleanup;
 

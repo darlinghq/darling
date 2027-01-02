@@ -17,14 +17,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include <string>
 #include <vector>
 
-// i386 and ppc code reaches the client, a host library, through a bridge: it cannot use the
-// server's buffers, which lie above 4 GiB, and registers no callbacks, which would run on
+// i386 and ppc code reaches the client, a host library, through a bridge: it cannot use the server's buffers, which
+// lie above 4 GiB, so streams copy them (lend and lent_queue), and it registers no callbacks, which would run on
 // threads of the host library.
-#if defined(__i386__) || defined(__ppc__)
-#define DARLING_PW_BRIDGED 1
-#else
-#define DARLING_PW_BRIDGED 0
-#endif
 
 // The stream objects of this backend live outside the range used for audio
 // objects. Their low 16 bits are the ID of the device that owns the stream.
@@ -36,6 +31,9 @@ static const AudioObjectID kPWDeviceObjectBase = 0x0100u;
 static const AudioObjectID kPWDefaultOutputObject = kAudioObjectSystemObject + 1;
 static const AudioObjectID kPWDefaultInputObject = kAudioObjectSystemObject + 2;
 static const AudioObjectID kPWSystemOutputObject = kAudioObjectSystemObject + 3;
+
+// The quantum of a stock PipeWire graph: a device's default IO size, and the largest one a stream asks the graph for.
+static const uint32_t kPWStockFrames = 1024;
 
 // One device discovered on the PipeWire server.
 struct PWDeviceInfo

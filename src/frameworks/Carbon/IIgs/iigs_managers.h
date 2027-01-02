@@ -62,6 +62,21 @@ struct iigs_managers {
 	} lines;
 
 	struct {
+		uint32_t definition, keyboard;
+		uint64_t generation;
+		bool started;
+	} lists;
+
+	struct {
+		bool started;
+		uint16_t owner;
+		struct iigs_edit *list;
+		struct iigs_edit *active;
+		uint32_t definition;
+		uint64_t definition_generation;
+	} edits;
+
+	struct {
 		bool started;
 		uint16_t owner, direct_page;
 		uint32_t icons;            /* the font of SetCtlIcons */
@@ -135,6 +150,8 @@ bool iigs_event_key(struct iigs_managers *managers, uint8_t *key);
 /* What templates refer to: by a pointer, a handle or the ID of a resource of the type. size is what can be read there. */
 enum { IIGS_BY_POINTER, IIGS_BY_HANDLE, IIGS_BY_RESOURCE };
 uint16_t iigs_reference(struct iigs_invocation *call, struct iigs_managers *managers, unsigned kind, uint16_t type, uint32_t reference,
+	uint32_t *address, uint32_t *size);
+uint16_t iigs_checked_reference(struct iigs_invocation *call, struct iigs_managers *managers, unsigned kind, uint16_t type, uint32_t reference,
 	uint32_t *address, uint32_t *size);
 
 /* The address of the port that stands for a window of ours, or 0 */

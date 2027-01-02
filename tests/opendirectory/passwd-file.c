@@ -6,7 +6,8 @@
 // Pinned behavior: only the named user's shell and gecos fields change; every
 // other line and field, comments, blank lines and a missing final newline
 // stay as they were; the file keeps its mode; no temporary file is left; a
-// missing user or file or an unusable value changes nothing.
+// missing user or file or an unusable value changes nothing. The members of a
+// group are changed the same way, and all entries of a file can be listed.
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -41,6 +42,12 @@ static char* get(void)
 	if (f)
 		fclose(f);
 	return buffer;
+}
+
+static void note(const char* name, const char* number, void* context)
+{
+	char* list = context;
+	snprintf(list + strlen(list), 256 - strlen(list), "%s=%s ", name, number);
 }
 
 static int entries(void)
@@ -114,8 +121,25 @@ int main(void)
 	err = odpw_update_user(path, ODPW_MASTER, "joe", &newline, &found);
 	CHECK(err == EINVAL && !found && strcmp(get(), before) == 0);
 
+	// groups
+	put("# groups\nwheel:*:0:root\nstaff:*:20:\nbroken\nlast:*:30:a,b", 0644);
+	err = odpw_update_group(path, "staff", "joe,root", &found);
+	CHECK(err == 0 && found);
+	CHECK(strcmp(get(), "# groups\nwheel:*:0:root\nstaff:*:20:joe,root\nbroken\nlast:*:30:a,b") == 0);
+	err = odpw_update_group(path, "last", "", &found);
+	CHECK(err == 0 && found);
+	CHECK(strcmp(get(), "# groups\nwheel:*:0:root\nstaff:*:20:joe,root\nbroken\nlast:*:30:") == 0);
+	err = odpw_update_group(path, "staff", "joe:x", &found);
+	CHECK(err == EINVAL && !found);
+	err = odpw_update_group(path, "nobody", "joe", &found);
+	CHECK(err == 0 && !found);
+	char list[256] = "";
+	CHECK(odpw_enumerate(path, note, list) == 0);
+	CHECK(strcmp(list, "wheel=0 staff=20 last=30 ") == 0);
+
 	// missing file
 	unlink(path);
+	CHECK(odpw_enumerate(path, note, list) == ENOENT);
 	err = odpw_update_user(path, ODPW_MASTER, "joe", &shell, &found);
 	CHECK(err == ENOENT && !found && entries() == 0);
 

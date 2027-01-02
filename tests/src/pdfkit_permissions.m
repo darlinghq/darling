@@ -33,6 +33,11 @@ static BOOL may(PDFDocument *document, NSUInteger asked)
     return [document checkForPermissions: asked windowForSheet: nil];
 }
 
+static BOOL status(PDFDocument *document, PDFDocumentPermissions expected)
+{
+    return [document permissionsStatus] == expected;
+}
+
 static void check_all_permitted(PDFDocument *document)
 {
     CHECK([document accessPermissions] == 0xFF);
@@ -58,16 +63,25 @@ static void check_changes_forbidden(PDFDocument *document)
 int main(void)
 {
     @autoreleasepool {
+        CHECK(kPDFDocumentPermissionsNone == 0 && kPDFDocumentPermissionsUser == 1 && kPDFDocumentPermissionsOwner == 2);
         Class classes[] = { [PDFDocument class], [SubclassedDocument class] };
 
         for (int i = 0; i < 2; i++) {
             // Not encrypted, whatever is asked.
             PDFDocument *plain = [[[classes[i] alloc] init] autorelease];
             check_all_permitted(plain);
+            CHECK(status(plain, kPDFDocumentPermissionsOwner));
+            CHECK(status(open_document(classes[i], plainFile), kPDFDocumentPermissionsOwner));
             CHECK([plain allowsPrinting] && [plain allowsCopying]);
             CHECK(may(plain, 1 << 20) && may(plain, 0));
 
             check_all_permitted(open_document(classes[i], allFile));
+
+            // Everything permitted, and still not the owner until the owner password is given.
+            PDFDocument *all = open_document(classes[i], allFile);
+            CHECK(status(all, kPDFDocumentPermissionsUser));
+            CHECK([all unlockWithPassword: @"owner"]);
+            CHECK(status(all, kPDFDocumentPermissionsOwner));
             CHECK(may(open_document(classes[i], allFile), 0));
             check_changes_forbidden(open_document(classes[i], fixedFile));
 
@@ -112,27 +126,40 @@ int main(void)
             CHECK([open unlockWithPassword: @"wrong"]);
             CHECK(![open isLocked]);
             check_changes_forbidden(open);
+            CHECK(status(open, kPDFDocumentPermissionsUser));
             CHECK([open unlockWithPassword: @"owner"]);
             check_all_permitted(open);
+            CHECK(status(open, kPDFDocumentPermissionsOwner));
             CHECK([open unlockWithPassword: @"wrong"]);
             check_all_permitted(open);
+            CHECK(status(open, kPDFDocumentPermissionsOwner));
 
             PDFDocument *broken = open_document(classes[i], badEncryptFile);
             CHECK(broken != nil && ![broken isEncrypted]);
             CHECK([broken accessPermissions] == 0);
             CHECK(!may(broken, 0) && !may(broken, PDFAllowsDocumentAssembly));
+            CHECK(status(broken, kPDFDocumentPermissionsUser)); // a guess, not measured
 
             PDFDocument *locked = open_document(classes[i], lockedFile);
             CHECK([locked isLocked]);
             CHECK([locked accessPermissions] == 0);
             CHECK(!may(locked, PDFAllowsContentCopying));
             CHECK(!may(locked, 0));
+            CHECK(status(locked, kPDFDocumentPermissionsNone));
+            CHECK(![locked unlockWithPassword: @"wrong"]);
+            CHECK(status(locked, kPDFDocumentPermissionsNone));
             CHECK([locked unlockWithPassword: @"user"]);
             check_changes_forbidden(locked);
+            CHECK(status(locked, kPDFDocumentPermissionsUser));
+            CHECK([locked unlockWithPassword: @"wrong"]);
+            check_changes_forbidden(locked);
+            CHECK([locked unlockWithPassword: @"owner"]);
+            CHECK(status(locked, kPDFDocumentPermissionsOwner));
 
             PDFDocument *owned = open_document(classes[i], lockedFile);
             CHECK([owned unlockWithPassword: @"owner"]);
             check_all_permitted(owned);
+            CHECK(status(owned, kPDFDocumentPermissionsOwner));
         }
     }
     printf(failures ? "FAILED: %d\n" : "PASS\n", failures);

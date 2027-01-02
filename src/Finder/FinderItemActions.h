@@ -53,6 +53,12 @@
 // The alert for an alias whose original can't be found
 + (NSAlert *)alertForMissingOriginalOf:(NSURL *)alias;
 
+// Opens an item with an application (nil: its own), and says why when the application cannot run on this computer
++ (void)openItem:(NSURL *)item withApplicationAtURL:(NSURL *)application;
+
+// The alert for an application that has no architecture this system can run
++ (NSAlert *)alertForUnsupportedApplication:(NSURL *)application;
+
 // The alert for an item that no application is set to open, as macOS shows it when Finder is asked to open one: the
 // name of the item in the message, and the buttons Search App Store, Cancel and Choose Application…, in that order.
 // Without an App Store, Search App Store is disabled and Choose Application… is the default (Return).
