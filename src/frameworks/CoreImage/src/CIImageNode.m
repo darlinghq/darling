@@ -22,6 +22,7 @@
    (black-box renders, sRGB output). Tests: tests/src/coreimage_generators.m */
 
 #import "CIImageNode.h"
+#import "CIFilterSupport.h"
 #import <CoreImage/CIColor.h>
 #import <CoreImage/CIContext.h>
 #include <math.h>
@@ -661,6 +662,68 @@ static double held(double v, double low, double length)
 }
 @end
 
+@interface CIColorMatchNode : CIImageNode {
+@public
+    CIImageNode *_input;
+    CGColorSpaceRef _sourceSpace;
+    CGColorSpaceRef _destinationSpace;
+}
+@end
+
+@implementation CIColorMatchNode
+
+- (CIPixel) _matchPixel: (CIPixel) pixel {
+    CIPixel straight = CIStraight(pixel);
+    CGFloat components[] = {straight.r, straight.g, straight.b, straight.a};
+    if (CGColorSpaceGetModel(_sourceSpace) == kCGColorSpaceModelMonochrome) {
+        components[0] = CILuminance(straight.r, straight.g, straight.b);
+        components[1] = straight.a;
+    }
+    CGColorRef source = CGColorCreate(_sourceSpace, components);
+    CGColorRef match = source ? CGColorCreateCopyByMatchingToColorSpace(_destinationSpace,
+        kCGRenderingIntentDefault, source, NULL) : NULL;
+    const CGFloat *m = match ? CGColorGetComponents(match) : NULL;
+    CIPixel result = pixel;
+    if (m != NULL) {
+        BOOL gray = CGColorGetNumberOfComponents(match) == 2;
+        result = CIPremultiplied((CIPixel){m[0], m[gray ? 0 : 1], m[gray ? 0 : 2], straight.a});
+    }
+    CGColorRelease(match);
+    CGColorRelease(source);
+    return result;
+}
+
+- (CIPixel) pixelAtX: (double) x y: (double) y {
+    return [self _matchPixel: [_input pixelAtX: x y: y]];
+}
+
+- (void) getPixels: (CIPixel *) dst count: (long) count x: (double) x y: (double) y dx: (double) dx dy: (double) dy {
+    [_input getPixels: dst count: count x: x y: y dx: dx dy: dy];
+    // Each conversion makes two colours: one for every run of equal pixels.
+    CIPixel last = {0, 0, 0, 0}, matched = last;
+    for (long i = 0; i < count; i++) {
+        if (i == 0 || memcmp(&dst[i], &last, sizeof last) != 0) {
+            last = dst[i];
+            matched = [self _matchPixel: last];
+        }
+        dst[i] = matched;
+    }
+}
+
+- (CIImageNode *) nodeForArea: (CGRect) area {
+    CIImageNode *input = [_input nodeForArea: area];
+    return input == _input ? self : [input nodeByMatchingColorSpace: _sourceSpace toColorSpace: _destinationSpace];
+}
+
+- (void) dealloc {
+    [_input release];
+    CGColorSpaceRelease(_sourceSpace);
+    CGColorSpaceRelease(_destinationSpace);
+    [super dealloc];
+}
+
+@end
+
 @implementation CIImageNode
 - (void) getPixels: (CIPixel *) dst count: (long) count x: (double) x y: (double) y dx: (double) dx dy: (double) dy {
     for (long i = 0; i < count; i++) {
@@ -886,6 +949,15 @@ static CGRect circleExtent(CGPoint center, double radius)
     if (!CGRectIsInfinite(_extent)) {
         node->_extent = CGRectInset(_extent, -reach, -reach);
     }
+    return node;
+}
+
+- (CIImageNode *) nodeByMatchingColorSpace: (CGColorSpaceRef) from toColorSpace: (CGColorSpaceRef) to {
+    CIColorMatchNode *node = [[[CIColorMatchNode alloc] init] autorelease];
+    node->_input = [self retain];
+    node->_extent = _extent;
+    node->_sourceSpace = CGColorSpaceRetain(from);
+    node->_destinationSpace = CGColorSpaceRetain(to);
     return node;
 }
 

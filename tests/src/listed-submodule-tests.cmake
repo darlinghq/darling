@@ -2215,3 +2215,4 @@ darling_listed_test(cocotron_appkit_menu_application_title ${cocotron_tests}/app
 darling_listed_test(cocotron_appkit_nib_main_menu_title ${cocotron_tests}/appkit-nib-main-menu-title.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit ARGUMENTS ${CMAKE_SOURCE_DIR}/${cocotron_tests})
 darling_listed_test(cocotron_appkit_titlebar_accessory_view ${cocotron_tests}/appkit-titlebar-accessory-view.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_nsimage_symbol_name_bundle ${cocotron_tests}/appkit-nsimage-symbol-name-bundle.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit ARGUMENTS /Volumes/SystemRoot${CMAKE_SOURCE_DIR}/${cocotron_tests}/fixtures/assetcatalog/Assets-symbolnames.car)
+darling_listed_test(cocotron_appkit_image_speech_apis src/external/cocotron/tests/appkit-image-speech-apis.m DISPLAY ARCHS x86_64 i386 arm64 LIBRARIES AppKit CoreImage CoreGraphics CoreText ColorSync SpeechSynthesis)
