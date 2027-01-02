@@ -623,6 +623,35 @@ static BOOL classNameIsOneOf(NSString *className, const char *const names[])
     return value;
 }
 
+// The object that key of the object at index refers to, or UINT32_MAX. The parser has checked the references.
+- (uint32_t) _objectNamed: (NSString *) key ofObject: (uint32_t) index
+{
+    if (index >= _s->objectCount)
+        return UINT32_MAX;
+    const UINibValueRecord *value = [self _valueNamed: key ofObject: index];
+    return value != NULL && value->type == UINibValueObject ? value->u.object : UINT32_MAX;
+}
+
+- (BOOL) _isDecodingDestinationOfRootConnectorLabeled: (NSString *) label
+{
+    const char *wanted = [label UTF8String];
+    uint32_t root = [self _objectNamed: @"NSRoot" ofObject: [self _objectNamed: @"IB.objectdata" ofObject: 0]];
+
+    if (_s->depth == 0 || root == UINT32_MAX || wanted == NULL)
+        return NO;
+    for (uint32_t i = 0; i < _s->objectCount; i++) {
+        if ([self _objectNamed: @"NSSource" ofObject: i] != root)
+            continue;
+        uint32_t name = [self _objectNamed: @"NSLabel" ofObject: i];
+        const UINibValueRecord *bytes = name < _s->objectCount ? [self _valueNamed: @"NS.bytes" ofObject: name] : NULL;
+        if (bytes != NULL && bytes->type == UINibValueData && bytes->u.data.length == strlen(wanted) &&
+            memcmp(bytes->u.data.bytes, wanted, bytes->u.data.length) == 0 &&
+            [self _objectNamed: @"NSDestination" ofObject: i] == _s->current)
+            return YES;
+    }
+    return NO;
+}
+
 // Strings, data, numbers and collections have no initWithCoder: reading the archive's own
 // layout; build them from it directly. Returns an owned object, or nil if the object is
 // not one of those (or lacks the expected values).

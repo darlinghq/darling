@@ -59,4 +59,8 @@ struct UINibDecoderState;
 // its private -replaceObject:withObject:, which nib loading code relies on).
 - (void) replaceObject: (id) object withObject: (id) replacement;
 
+// Private, for AppKit: whether the object whose -initWithCoder: is running is the destination of a
+// nib connector with this label whose source is the nib's root object. Decodes nothing.
+- (BOOL) _isDecodingDestinationOfRootConnectorLabeled: (NSString *) label;
+
 @end
