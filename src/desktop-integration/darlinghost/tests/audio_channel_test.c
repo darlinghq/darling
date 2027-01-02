@@ -829,7 +829,7 @@ static void t_small_rings(int offscreen_flag)
 	static const uint32_t ask[] = { 256, 512, 1000, 1024, 1025 }; char n[160]; static uint8_t z[100 * 4]; static float o[100 * 2];
 	for (int i = 0; i < 5; i++) {
 		uint32_t h = 0, w = 0, g = 0; dh_audio_desc d = { 2, DH_AFMT_S16LE, 0, 0, ask[i] };
-		int32_t r = dh_audio_open_ex(CONN, &d, offscreen_flag ? DHA_X_BIG_PERIOD : DHA_X_SILENT_DEVICE, &h);
+		int32_t r = dh_audio_open_ex(CONN, &d, offscreen_flag ? (DHA_X_BIG_PERIOD | DHA_X_FAST) : DHA_X_SILENT_DEVICE, &h);
 		int ok = r == DH_OK && d.ring_frames >= ask[i] && !(d.ring_frames & (d.ring_frames - 1)) && d.ring_frames <= (1u << 20);
 		if (ok) ok = dh_audio_write(CONN, h, z, sizeof z, 0, &w) == 0 && w == 100 && (!offscreen_flag || (dh_audio_read_offscreen(CONN, h, o, sizeof o, &g) == 0 && g == 100));
 		snprintf(n, sizeof n, "a ring of %u frames asked on %s: opens (granted %u), and a write goes through", ask[i], offscreen_flag ? "an offscreen channel that needs a larger ring" : "the muted device", d.ring_frames);
