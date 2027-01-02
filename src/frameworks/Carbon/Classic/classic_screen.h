@@ -69,6 +69,15 @@
    cannot be read (their pale grays are white there). A program that embeds the launcher can ask for the classic look whatever the
    settings say (classic_screen_require_classic_controls).
 
+   ClassicFonts.<creator>, then ClassicFonts ("all" or "classic") says which fonts a program finds in its list of fonts: every font of
+   the system, or only those a classic Mac had. Some programs cannot cope with the hundreds of fonts of a system of today (their menus, or
+   tables of their own with room for a fixed number). A value that is neither is ignored and the next one down decides; without a setting it
+   is every font. With "classic" the fonts are the families of ClassicFontNames.<creator>, then ClassicFontNames (a string: family names
+   separated by commas), or without one those that Inside Macintosh: Text names and Palatino; a family that is not installed and has no
+   stand-in is left out. The font resources of the program and the system font are always there. The list is what AppendResMenu,
+   InsertResMenu, CreateStandardFontMenu and the Font Manager's iterator go by; a font that is not in it is still found by name and by number
+   (GetFNum, GetFontName, TextFont), so a document that uses it keeps it. _QDSetClassicFontFamilies (QuickDraw, QDFonts.c) does the work.
+
    The launcher records every application it starts in ClassicKnownPrograms (a dictionary: creator code to the name of the
    application's file), for System Settings to list the programs that can be given settings of their own. */
 #ifndef CLASSIC_SCREEN_H
@@ -96,6 +105,12 @@
 #define CLASSIC_REMEMBERED_DEPTH_KEY "ClassicRememberedDepth"
 #define CLASSIC_KNOWN_PROGRAMS_KEY "ClassicKnownPrograms"
 #define CLASSIC_CONTROL_LOOK_KEY "ClassicControlLook"
+#define CLASSIC_FONTS_KEY "ClassicFonts"
+#define CLASSIC_FONT_NAMES_KEY "ClassicFontNames"
+#define CLASSIC_FONT_NAMES_MAX 1024u   /* bytes of UTF-8 with the NUL; System Settings takes no more */
+
+/* The fonts in a program's list, the values that _QDSetClassicFontFamilies takes (QDFonts.c) */
+enum classic_fonts { CLASSIC_FONTS_ALL = 1, CLASSIC_FONTS_CLASSIC = 2 };
 
 /* The look of the controls, the values that _HIClassicSetControlLook takes (HIToolboxPrivate.h) */
 enum classic_control_look { CLASSIC_LOOK_AUTOMATIC = 0, CLASSIC_LOOK_CLASSIC = 1, CLASSIC_LOOK_MODERN = 2 };
@@ -178,6 +193,9 @@ int classic_screen_choose(const char *path, const struct cfm_file *file, const s
 
 /* The text of a ClassicControlLook setting, or -1 for anything that is not one */
 int classic_screen_parse_control_look(const char *spec);
+
+/* The value of a ClassicFonts setting, or 0 for anything that is not one */
+int classic_screen_parse_fonts(const char *spec);
 
 /* The controls of the programs that this process launches from now on have the classic look, whatever the settings say. For a program that
    embeds the launcher; call it once, before the launch. */

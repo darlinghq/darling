@@ -165,6 +165,10 @@ if (DARLING_PPC)
 	add_test(NAME cfm_menus_pef COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/ppc-cfm/check_menus_pef.sh
 		$<TARGET_FILE:make_pef_cfm_fixture> ${CMAKE_CURRENT_BINARY_DIR}/menus-pef)
 	set_tests_properties(cfm_menus_pef PROPERTIES TIMEOUT 600)
+	# the font menu of an InterfaceLib program, with the settings for its fonts (PEF); it writes settings, so it runs alone
+	add_test(NAME cfm_fontlist_pef COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/ppc-cfm/check_fontlist_pef.sh
+		$<TARGET_FILE:make_pef_cfm_fixture> ${CMAKE_CURRENT_BINARY_DIR}/fontlist-pef)
+	set_tests_properties(cfm_fontlist_pef PROPERTIES TIMEOUT 600 RUN_SERIAL TRUE)
 	# windows and dialogs in storage of an InterfaceLib program (PEF)
 	add_test(NAME cfm_winrecord_pef COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/ppc-cfm/check_winrecord_pef.sh
 		$<TARGET_FILE:make_pef_cfm_fixture> ${CMAKE_CURRENT_BINARY_DIR}/winrecord-pef)
@@ -203,6 +207,10 @@ if (DARLING_PPC)
 	add_test(NAME classic_menusize1_run COMMAND sh ${CMAKE_SOURCE_DIR}/tests/m68k-classic/run-fixture.sh
 		menusize1 ${CMAKE_CURRENT_BINARY_DIR}/m68k/menusize1)
 	set_tests_properties(classic_menusize1_run PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
+	# The same for a 68k program
+	add_test(NAME classic_fontlist1_run COMMAND sh ${CMAKE_SOURCE_DIR}/tests/m68k-classic/run-fixture.sh
+		fontlist1 ${CMAKE_CURRENT_BINARY_DIR}/m68k/fontlist1)
+	set_tests_properties(classic_fontlist1_run PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
 	# The standard menu definition, 'MDEF' 0, called by a program
 	add_test(NAME classic_mdefstd1_run COMMAND sh ${CMAKE_SOURCE_DIR}/tests/m68k-classic/run-fixture.sh
 		mdefstd1 ${CMAKE_CURRENT_BINARY_DIR}/m68k/mdefstd1)
@@ -445,6 +453,11 @@ endif()
 
 # QuickDraw: a row length the program stores in the pixel map of an offscreen world
 darling_guest_test(qd_gworld_row_bytes ARCHS i386 LIBRARIES Carbon)
+# The Font Manager of a classic program: documented family numbers, the standard families, a limited list of fonts
+darling_guest_test(qd_classic_font_families ARCHS i386 LIBRARIES Carbon)
+if (TARGET qd_classic_font_families_i386)
+	target_compile_options(qd_classic_font_families_i386 PRIVATE -fpascal-strings)
+endif()
 darling_guest_test(qd_text_synthetic_bold ARCHS i386 ppc LIBRARIES Carbon)
 darling_guest_test(qd_gworld_depth_zero_origin ARCHS i386 ppc LIBRARIES ApplicationServices)
 darling_guest_test(qd_default_palette_port ARCHS i386 ppc LIBRARIES Carbon)

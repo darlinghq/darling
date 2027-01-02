@@ -28,6 +28,7 @@ enum { kQDBold = 1, kQDItalic = 2 };
 enum { kQDSrcCopy = 0, kQDPatCopy = 8 };
 
 extern bool _QDFamilyName(short familyID, Str255 name);
+extern CFStringRef _QDFamilyStandIn(short familyID);
 
 static struct QDPort *text_port(void)
 {
@@ -86,7 +87,8 @@ static CTFontRef create_font_uncached(short familyID, short pointSize, Style fac
 		font = CTFontCreateUIFontForLanguage(kCTFontUIFontSystem, size, NULL);
 	} else if (familyID != kQDApplFont) {
 		Str255 name;
-		CFStringRef family = _QDFamilyName(familyID, name) ? CFStringCreateWithPascalString(NULL, name, kCFStringEncodingMacRoman) : NULL;
+		CFStringRef standIn = _QDFamilyStandIn(familyID);
+		CFStringRef family = standIn ? CFRetain(standIn) : _QDFamilyName(familyID, name) ? CFStringCreateWithPascalString(NULL, name, kCFStringEncodingMacRoman) : NULL;
 		if (!family && standard_family(familyID))
 			family = CFRetain(standard_family(familyID));
 		if (family) {
