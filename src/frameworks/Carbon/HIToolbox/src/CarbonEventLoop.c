@@ -58,7 +58,9 @@ static void initLoop(struct OpaqueEventLoopRef* loop, CFRunLoopRef runLoop)
 	loop->runLoop = (CFRunLoopRef) CFRetain(runLoop);
 
 	CFRunLoopSourceContext context = { .version = 0, .perform = wakeSourceNothing };
-	loop->wakeSource = CFRunLoopSourceCreate(NULL, 0, &context);
+	// Behind every other source: a wait ends after one source, and a program that posts an event on each turn and waits no time
+	// would otherwise never get to the sources that bring the events of the window server
+	loop->wakeSource = CFRunLoopSourceCreate(NULL, INT32_MAX, &context);
 	CFRunLoopAddSource(runLoop, loop->wakeSource, kCFRunLoopCommonModes);
 }
 
@@ -224,6 +226,11 @@ static OSStatus waitForEvent(Boolean (*match)(EventRef, void*), void* info, bool
 	struct OpaqueEventLoopRef* loop = _HIEventLoopForCurrentThread();
 	EventTime deadline = timeout < 0 ? 0 : _HICurrentTime() + timeout;
 	bool waited = false;
+	// Each run of the run loop serves one source. A program that never waits still has all of those served that are due, or what
+	// they hold (a window that was disposed of, say) would pile up when more than one becomes due for each call. Not without an
+	// end, as a source may signal itself again. GUESS: the number.
+	int furtherRuns = 32;
+	bool handled = false;
 
 	if (!mode)
 		mode = kCFRunLoopDefaultMode;
@@ -256,7 +263,7 @@ static OSStatus waitForEvent(Boolean (*match)(EventRef, void*), void* info, bool
 		if (timeout >= 0)
 		{
 			remaining = deadline - _HICurrentTime();
-			if (remaining <= 0 && waited)
+			if (remaining <= 0 && waited && (!handled || furtherRuns-- == 0))
 				return eventLoopTimedOutErr;
 			if (remaining < 0)
 				remaining = 0;
@@ -268,7 +275,7 @@ static OSStatus waitForEvent(Boolean (*match)(EventRef, void*), void* info, bool
 
 		// Returns after a source was handled, which includes the signal of a post or a quit. A
 		// timer that fires does not end the wait, but its function can post or quit.
-		CFRunLoopRunInMode(mode, remaining, true);
+		handled = CFRunLoopRunInMode(mode, remaining, true) == kCFRunLoopRunHandledSource;
 		waited = true;
 	}
 }

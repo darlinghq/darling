@@ -253,6 +253,14 @@ Boolean _HIClassicScreenOn(void);
 // The height GetMBarHeight() gives while the menu bar is shown, which it gives as 0 while the bar is hidden
 SInt16 _HIMenuBarPreferredHeight(void);
 SInt16 _HIClassicScreenMenuBarHeight(void);
+// How many pixels across are as wide as a pixel is high: 2 on a screen whose pixels are half as wide (_HIClassicScreenSetMode), else 1.
+// What the Toolbox draws itself has vertical lines of that many pixels, and its boxes, circles and marks are that much wider, so that
+// they have the same shape on every screen. Rectangles that a program gives stay as they are.
+SInt16 _HIClassicScreenPixelsAcross(void);
+// Whether the screen has fewer lines than that of any Macintosh (342), for which the standard controls are made lower
+Boolean _HIClassicScreenIsLow(void);
+// The width of the size box of a window and of the room for a vertical scroll bar
+SInt16 _HIClassicScreenSizeBoxWidth(void);
 // Paints the part of the screen (global coordinates) again: the desk, then the windows from the back to the front
 void _HIClassicScreenInvalidate(const Rect* global);
 // The window's port changed in the part (global coordinates, in its content): that part, and the windows in front of it
@@ -323,6 +331,8 @@ void _HIClassicScreenRestoreBits(void* saved);
 // into a Quartz context whose origin is at the top left, its left (or right) edge at x and the middle of its line at midY, in the
 // color. False when the text has a character the system font does not have (the caller draws it as it would elsewhere).
 bool _HIClassicTextWidth(CFStringRef text, UInt8 face, CGFloat* width);
+// The ascent and the descent of that font together
+CGFloat _HIClassicTextHeight(void);
 
 // Restores what GetGWorld gave before the Toolbox drew somewhere else. Not SetGWorld, which sets the device of the port over the
 // one given for an offscreen world: the program may have had another device current with that port (SetPort leaves the device).
