@@ -80,6 +80,8 @@ open class AccessoryControlViewController<Model>: UIViewController {
 
 	open func dismissControlView(animated: Bool, completion: (() -> Void)?) {
 		stub()
+		// Nothing is shown, so it is dismissed at once: the caller waits for the answer.
+		completion?()
 	}
 
 	public static func test_performanceTestingEnded() {
