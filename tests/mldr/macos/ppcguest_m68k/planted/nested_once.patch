@@ -1,0 +1,25 @@
+--- a/proof_bridge.c
++++ b/proof_bridge.c
+@@ -26,10 +26,21 @@
+ 	return m68kb_set_time_zone(handle, seconds);
+ }
+ 
++static struct { uint32_t handle, regs; } first[16];  /* planted */
++
+ int32_t proof_bridge_run(uint32_t handle, uint32_t regs, uint32_t budget, uint32_t *event)
+ {
+ 	uint32_t e = 0;
+-	int32_t r = m68kb_run(handle, regs, budget, &e);
++	int32_t r;
++	unsigned i = handle & 15u;
++
++	if (first[i].handle != handle) {
++		first[i].handle = handle;
++		first[i].regs = regs;
++	}
++	if (regs >= first[i].regs + 2 * 196u)
++		return M68KB_E_INVAL;  /* the third block of registers: a second nested run */
++	r = m68kb_run(handle, regs, budget, &e);
+ 
+ 	OUT(event, e);
+ 	return r;

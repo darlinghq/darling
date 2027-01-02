@@ -1,0 +1,11 @@
+--- a/proof_bridge.c
++++ b/proof_bridge.c
+@@ -15,7 +15,7 @@
+ int32_t proof_bridge_create(uint32_t model, uint32_t lowmem, uint32_t stubs, uint32_t nstubs, uint32_t zone, uint32_t *handle)
+ {
+ 	uint32_t h = 0;
+-	int32_t r = m68kb_create(model, lowmem, stubs, nstubs, zone, &h);
++	int32_t r = m68kb_create(model, lowmem, stubs, zone, nstubs, &h);
+ 
+ 	OUT(handle, h);
+ 	return r;

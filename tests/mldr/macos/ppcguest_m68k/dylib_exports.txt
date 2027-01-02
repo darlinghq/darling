@@ -1,0 +1,9 @@
+_m68k_create
+_m68k_destroy
+_m68k_fault_address
+_m68k_run
+_m68k_set_address_bits
+_m68k_set_stub
+_m68k_trace_enabled
+_m68k_trace_set_lowmem_map
+_m68k_trace_set_traps

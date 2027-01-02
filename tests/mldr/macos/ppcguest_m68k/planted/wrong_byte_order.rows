@@ -1,0 +1,11 @@
+# the event word comes back in the other byte order: every row that runs code
+loop: D0 is 8
+loop: the words are 1 to 8, most significant byte first
+callback: 68k to this program with an argument, and the result is 2 + 1 + 0
+callback: three calls, nested twice
+budget: the run goes on to its end, D0 is 1000
+budget: it stopped in the middle, D0 was neither 0 nor 1000
+fault: a read of the guard page is a fault at its address
+fault: the next call on the same engine runs
+zone: Time in low memory is the guest's clock plus its zone, within 5 s
+two: two contexts run in turns, twice, and each ends with its own result and its own count of starts

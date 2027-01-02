@@ -1,0 +1,11 @@
+--- a/proof_bridge.c
++++ b/proof_bridge.c
+@@ -29,7 +29,7 @@
+ int32_t proof_bridge_run(uint32_t handle, uint32_t regs, uint32_t budget, uint32_t *event)
+ {
+ 	uint32_t e = 0;
+-	int32_t r = m68kb_run(handle, regs, budget, &e);
++	int32_t r = m68kb_run(handle, regs, 1000000u, &e);
+ 
+ 	OUT(event, e);
+ 	return r;

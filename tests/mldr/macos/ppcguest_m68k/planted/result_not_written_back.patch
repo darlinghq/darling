@@ -1,0 +1,11 @@
+--- a/proof_bridge.c
++++ b/proof_bridge.c
+@@ -45,7 +45,7 @@
+ 	uint32_t a = 0;
+ 	int32_t r = m68kb_fault_address(handle, &a);
+ 
+-	OUT(address, a);
++	(void)a;  /* planted: the fault address is not written back */
+ 	return r;
+ }
+ 

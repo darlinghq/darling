@@ -5,6 +5,7 @@
 #include "cfm_m68k_internal.h"
 
 #include "cfm_bridge.h"
+#include "emu_m68k_window.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -59,6 +60,23 @@ static uint8_t *guest(const struct cfm_m68k *m, uint32_t a)
 	return m->region + (a - m->region_address);
 }
 
+/* the host address of any guest address a */
+static uint8_t *host_address(const struct cfm_host *host, uint32_t a)
+{
+	return (uint8_t *)(host->guest_base + a);
+}
+
+static m68k_ctx *create_engine(const struct cfm_host *host, uint32_t model, uint32_t lowmem, uint32_t stubs, uint32_t nstubs)
+{
+#if UINTPTR_MAX > UINT32_MAX  /* in the PowerPC process a guest address is a host address, and cfm_m68k_dyn.c has no m68k_create_window */
+	if (host->guest_base != 0)
+		return m68k_create_window(model, host->guest_base, host->guest_reserved, lowmem, stubs, nstubs);
+#else
+	(void)host;
+#endif
+	return m68k_create(model, lowmem, stubs, nstubs);
+}
+
 static enum cfm_m68k_status fail(struct cfm_m68k_error *err, enum cfm_m68k_status st, uint32_t pc, uint32_t address,
 	uint32_t value)
 {
@@ -93,6 +111,12 @@ static enum cfm_m68k_status fail_dispatch(struct cfm_m68k_error *err, enum cfm_m
 	return st;
 }
 
+/* An address that the open cannot use, and why; the message names the address as an address (the older refusals gave it where a size goes) */
+static enum cfm_m68k_status fail_address(struct cfm_m68k_error *err, uint32_t address, const char *why)
+{
+	return fail_dispatch(err, CFM_M68K_ERR_ADDRESS, 0, address, address, NULL, NULL, why);
+}
+
 static uint32_t round_up(uint32_t n, uint32_t to)
 {
 	return (n + to - 1) / to * to;
@@ -104,10 +128,16 @@ static void write_entry(uint8_t *p)
 	put16(p, 0x2A51u); put16(p + 2, 0x4EF1u); put16(p + 4, 0x0161u); put16(p + 6, 0xFFFCu);
 }
 
+/* [start, start + length) lies inside the 32-bit guest space; the sum is made in 64 bits, as uint32 arithmetic wraps near the top */
+static int range_ok(uint32_t start, uint64_t length)
+{
+	return (uint64_t)start + length <= (uint64_t)UINT32_MAX + 1u;
+}
+
 enum cfm_m68k_status cfm_m68k_open_config(struct cfm_m68k *m, const struct cfm_host *host, const struct cfm_m68k_config *c,
 	struct cfm_m68k_error *err)
 {
-	uint32_t stack_len, lowmem_at, stubs_at, ro_at, regs_at, length, i, lowmem, nstubs;
+	uint32_t stack_len, lowmem_at, stubs_at, ro_at, regs_at, length, i, lowmem, nstubs, extra, shift, map_address;
 
 	memset(m, 0, sizeof *m);
 	m->probe_pipe[0] = -1;
@@ -117,21 +147,58 @@ enum cfm_m68k_status cfm_m68k_open_config(struct cfm_m68k *m, const struct cfm_h
 	if (c->stack_size == 0 || c->stack_size % CFM_PAGE_SIZE != 0 || c->stack_size > 0x40000000u
 		|| (c->stubs != 0 && (c->nstubs <= CFM_M68K_FIRST_NATIVE || (c->stubs & 1u) != 0)))
 		return fail(err, CFM_M68K_ERR_MEMORY, 0, 0, c->stack_size);
+	/* a guest address is any 32-bit number, and the stubs are written below, before the engine can refuse its window */
+	/* a host with a guest base says CFM_M68K_ERR_CREATE for this (reserve, stubs past 4 GiB); every other refusal, and the same stubs on a host with no
+	   guest base, say CFM_M68K_ERR_ADDRESS below */
+	if (host->guest_base != 0 && (host->guest_reserved <= UINT32_MAX
+		|| (uint64_t)c->stubs + 2 * ((uint64_t)c->nstubs + 1) > (uint64_t)UINT32_MAX + 1))
+		return fail(err, CFM_M68K_ERR_CREATE, 0, 0, c->model);
+	/* the caller's own memory must end below 4 GiB: its low memory and its stubs, one word each and the word after the last; refused before
+	   anything is mapped or pinned. The vector table's 256 entries (stubs + 2 * n) are inside this range: nstubs is above 256 */
+	if (c->lowmem != 0 && c->lowmem < M68K_LOWMEM_SIZE)
+		return fail_address(err, c->lowmem, "the low memory lies below 0x10000, where the engine keeps its own");
+	if (c->stubs != 0 && c->stubs < M68K_LOWMEM_SIZE)
+		return fail_address(err, c->stubs, "the stubs lie below 0x10000, where the engine keeps its own");
+	if (c->lowmem != 0 && !range_ok(c->lowmem, M68K_LOWMEM_SIZE))
+		return fail_address(err, c->lowmem, "the low memory does not end below 4 GiB");
+	if (c->stubs != 0 && !range_ok(c->stubs, 2u * ((uint64_t)c->nstubs + 1u)))
+		return fail_address(err, c->stubs, "the stubs, and the word after the last, do not end below 4 GiB");
 	stack_len = round_up(c->stack_size, PIECE);
 	lowmem_at = STACK_AT + stack_len;
 	stubs_at = lowmem_at + (c->lowmem != 0 ? 0 : PIECE);
 	ro_at = stubs_at + (c->stubs != 0 ? 0 : PIECE);
 	regs_at = ro_at + PIECE;
 	m->host = host;
-	length = regs_at + CFM_PAGE_SIZE;
+	length = round_up(regs_at + CFM_PAGE_SIZE, CFM_M68K_REGION_ALIGN);
 	m->region_length = length;
-	if (!host->map(host->ctx, length, &m->region, &m->region_address)) {
-		m->region = NULL;
+	/* a host that gives 4 KiB pieces at any multiple of 4 KiB gets a map longer by what an aligned region can be moved inside it */
+	extra = CFM_M68K_REGION_ALIGN > CFM_PAGE_SIZE ? CFM_M68K_REGION_ALIGN - CFM_PAGE_SIZE : 0;
+	if (!host->map(host->ctx, length + extra, &m->region_map, &map_address)) {
+		m->region_map = NULL;
 		return fail(err, CFM_M68K_ERR_MEMORY, 0, 0, length);
 	}
-	if ((uint64_t)m->region_address + m->region_length > UINT32_MAX) {  /* stack_top would be 0 */
+	m->region_map_length = length + extra;
+	/* The address and length are kept before the close, which clears m. */
+	if (CFM_M68K_REGION_ALIGN > 1 && map_address % CFM_PAGE_SIZE != 0) {  /* the host's contract: its own pages, at least 4 KiB (also where the alignment is 4 KiB, when the map needs no extra) */
 		cfm_m68k_close(m);
-		return fail(err, CFM_M68K_ERR_MEMORY, 0, 0, length);
+		return fail_address(err, map_address, "the host's map does not start on a 4 KiB page");
+	}
+	shift = CFM_M68K_REGION_ALIGN > 1 ? (CFM_M68K_REGION_ALIGN - map_address % CFM_M68K_REGION_ALIGN) % CFM_M68K_REGION_ALIGN : 0;
+	m->region = m->region_map + shift;
+	m->region_address = map_address + shift;
+	/* the caller's own low memory and stubs are pinned by pages too: they are a check, the caller maps them (CFM_M68K_REGION_ALIGN) */
+	if ((c->lowmem != 0 && c->lowmem % CFM_M68K_REGION_ALIGN != 0) || (c->stubs != 0 && c->stubs % CFM_M68K_REGION_ALIGN != 0)) {
+		const int low = c->lowmem % CFM_M68K_REGION_ALIGN != 0;
+		const uint32_t bad = low ? c->lowmem : c->stubs;
+		char why[sizeof err->detail];
+
+		snprintf(why, sizeof why, "the %s is not a multiple of %u, the host's page", low ? "low memory" : "stubs", (unsigned)CFM_M68K_REGION_ALIGN);
+		cfm_m68k_close(m);
+		return fail_address(err, bad, why);
+	}
+	if ((uint64_t)map_address + m->region_map_length > UINT32_MAX) {  /* stack_top would be 0 (the whole map, not only the region) */
+		cfm_m68k_close(m);
+		return fail_address(err, map_address, "the host's map does not end below 4 GiB");
 	}
 	m->model = c->model;
 	m->stack_top = m->region_address + lowmem_at;
@@ -144,7 +211,7 @@ enum cfm_m68k_status cfm_m68k_open_config(struct cfm_m68k *m, const struct cfm_h
 	m->regs = m->region_address + regs_at;
 	/* every stub is a native routine's entry, stub 0 the return; vector n of the read-only table goes to stub n */
 	{
-		uint8_t *stub_host = c->stubs == 0 ? m->region + stubs_at : c->stubs_host != NULL ? c->stubs_host : (uint8_t *)(uintptr_t)c->stubs;
+		uint8_t *stub_host = c->stubs == 0 ? m->region + stubs_at : c->stubs_host != NULL ? c->stubs_host : host_address(host, c->stubs);
 
 		for (i = 0; i < nstubs; i++)
 			put16(stub_host + 2 * i, ILLEGAL);
@@ -160,7 +227,7 @@ enum cfm_m68k_status cfm_m68k_open_config(struct cfm_m68k *m, const struct cfm_h
 		cfm_m68k_close(m);
 		return fail(err, CFM_M68K_ERR_PROTECT, 0, 0, length);
 	}
-	m->ctx = m68k_create(c->model, lowmem, m->stubs, nstubs);
+	m->ctx = create_engine(host, c->model, lowmem, m->stubs, nstubs);
 	if (m->ctx == NULL) {
 		cfm_m68k_close(m);
 		return fail(err, CFM_M68K_ERR_CREATE, 0, 0, c->model);
@@ -180,8 +247,8 @@ void cfm_m68k_close(struct cfm_m68k *m)
 {
 	if (m->ctx != NULL)
 		m68k_destroy(m->ctx);
-	if (m->region != NULL && m->host != NULL && m->host->unmap != NULL)
-		m->host->unmap(m->host->ctx, m->region, m->region_length);
+	if (m->region_map != NULL && m->host != NULL && m->host->unmap != NULL)
+		m->host->unmap(m->host->ctx, m->region_map, m->region_map_length);
 	cfm_m68k_free_stubs(m);
 	if (m->probe_pipe_open) {
 		close(m->probe_pipe[0]);
@@ -214,7 +281,7 @@ enum cfm_m68k_stub_status cfm_m68k_host_stub(void *ctx, const char *library, con
 /* Probes one guest byte per 4 KiB page via kernel copy_to_user/copy_from_user to reject unmapped or read-only pages safely. */
 static int probe_external_page(struct cfm_m68k *m, uint32_t addr, int want_write)
 {
-	uint8_t *p = (uint8_t *)(uintptr_t)addr;
+	uint8_t *p = host_address(m->host, addr);
 	uint8_t b;
 
 	if (!m->probe_pipe_open) {
@@ -266,7 +333,7 @@ static enum cfm_m68k_status check_guest_access(struct cfm_m68k *m, uint32_t addr
 	}
 	if ((addr & ~(CFM_PAGE_SIZE - 1u)) != (end & ~(CFM_PAGE_SIZE - 1u)) && !probe_external_page(m, end, want_write))
 		return fail(err, CFM_M68K_ERR_FAULT, 0, end, flags);
-	*host_ptr = (void *)(uintptr_t)addr;
+	*host_ptr = host_address(m->host, addr);
 	return CFM_M68K_OK;
 }
 
@@ -302,26 +369,51 @@ enum cfm_m68k_status cfm_m68k_write_guest(struct cfm_m68k *m, uint32_t addr, con
 	return st;
 }
 
-/* the registers block of run number depth: 192 bytes each, in the register page */
+/* the registers block of run number depth, one after the other in the register page */
 static uint32_t regs_at(const struct cfm_m68k *m, unsigned depth)
 {
 	return m->regs + depth * (uint32_t)sizeof(struct m68k_regs);
 }
 
-static void store_cpu(struct cfm_m68k *m, unsigned depth, const struct cfm_m68k_cpu *cpu)
+/* the registers that struct cfm_m68k_cpu has */
+static void put_cpu(uint8_t *r, const struct cfm_m68k_cpu *cpu)
 {
-	uint8_t *r = guest(m, regs_at(m, depth));
 	unsigned i;
 
-	memset(r, 0, sizeof(struct m68k_regs));
 	for (i = 0; i < 8; i++) {
 		put32(r + offsetof(struct m68k_regs, d) + 4 * i, cpu->d[i]);
 		put32(r + offsetof(struct m68k_regs, a) + 4 * i, cpu->a[i]);
 	}
 	put32(r + offsetof(struct m68k_regs, pc), cpu->pc);
 	put16(r + offsetof(struct m68k_regs, sr), cpu->sr);
+}
+
+/* the block of a new run */
+static void store_cpu(struct cfm_m68k *m, unsigned depth, const struct cfm_m68k_cpu *cpu)
+{
+	uint8_t *r = guest(m, regs_at(m, depth));
+
+	memset(r, 0, sizeof(struct m68k_regs));
+	put_cpu(r, cpu);
 	put32(r + offsetof(struct m68k_regs, ssp), cpu->a[7]);
 	put32(r + offsetof(struct m68k_regs, vbr), m->vectors);
+}
+
+/* the block of a run that goes on after a serve hook: what cpu does not have, the FPU's registers and its pending exception among it, stays the
+   run's. A hook that takes the frame of an exception off the stack and goes back to user mode does what RTE does: cpu->a[7] is the supervisor
+   stack pointer then, and A7 the user's. */
+static void resume_cpu(struct cfm_m68k *m, unsigned depth, const struct cfm_m68k_cpu *cpu)
+{
+	uint8_t *r = guest(m, regs_at(m, depth));
+	int was_supervisor = (get16(r + offsetof(struct m68k_regs, sr)) & SR_SUPERVISOR) != 0;
+
+	put_cpu(r, cpu);
+	if (was_supervisor || (cpu->sr & SR_SUPERVISOR) != 0)
+		put32(r + offsetof(struct m68k_regs, ssp), cpu->a[7]);
+	else
+		put32(r + offsetof(struct m68k_regs, usp), cpu->a[7]);
+	if (was_supervisor && (cpu->sr & SR_SUPERVISOR) == 0)
+		put32(r + offsetof(struct m68k_regs, a) + 4 * 7, get32(r + offsetof(struct m68k_regs, usp)));
 }
 
 static void load_cpu(const struct cfm_m68k *m, unsigned depth, struct cfm_m68k_cpu *cpu)
@@ -616,7 +708,11 @@ static enum cfm_m68k_status run_block(struct cfm_m68k *m, struct cfm_m68k_error 
 	unsigned depth = m->depth - 1;
 
 	for (;;) {
-		uint32_t event = m68k_run(m->ctx, regs_at(m, depth), 0);
+		uint32_t event;
+
+		if (m->halted)  /* a nested run of a serve hook halted the CPU, and the hook went on: the outer run does not */
+			return fail(err, CFM_M68K_ERR_CPU_HALTED, m->halted_pc, m->halted_pc, 0);
+		event = m68k_run(m->ctx, regs_at(m, depth), 0);
 		uint32_t pc = get32(guest(m, regs_at(m, depth)) + offsetof(struct m68k_regs, pc));
 
 		if (pc >= m->entry && pc < m->entry + ENTRY_BYTES)
@@ -650,12 +746,16 @@ static enum cfm_m68k_status run_block(struct cfm_m68k *m, struct cfm_m68k_error 
 					snprintf(err->text, sizeof err->text, "%s", why != NULL ? why : "stopped");
 					return CFM_M68K_ERR_STOPPED;
 				}
-				store_cpu(m, depth, &cpu);
+				resume_cpu(m, depth, &cpu);
 			}
 			break;
 		}
 		case M68K_EVENT_HALT:
 			return fail(err, CFM_M68K_ERR_HALT, pc, pc, 0);
+		case M68K_EVENT_POLL:  /* a run with no budget gives POLL only for a CPU that a double bus fault halted: it is never run again */
+			m->halted = 1;
+			m->halted_pc = pc;
+			return fail(err, CFM_M68K_ERR_CPU_HALTED, pc, pc, 0);
 		default:
 			return fail(err, CFM_M68K_ERR_EVENT, pc, 0, event);
 		}
@@ -676,6 +776,8 @@ enum cfm_m68k_status cfm_m68k_exec(struct cfm_m68k *m, struct cfm_m68k_cpu *cpu,
 		return fail(err, CFM_M68K_ERR_DEPTH, 0, 0, m->depth);
 	if (import_stubs_meet_hook(m))
 		return fail_dispatch(err, CFM_M68K_ERR_DISPATCH, 0, 0, 0, NULL, NULL, "import stubs and a serve hook on one engine");
+	if (m->halted)
+		return fail(err, CFM_M68K_ERR_CPU_HALTED, m->halted_pc, m->halted_pc, 0);
 	store_cpu(m, m->depth, cpu);
 	m->depth++;
 	st = run_block(m, err);
@@ -702,6 +804,8 @@ enum cfm_m68k_status cfm_m68k_call(struct cfm_m68k *m, uint32_t tvect, const uin
 		return fail(err, CFM_M68K_ERR_DEPTH, 0, 0, m->depth);
 	if (import_stubs_meet_hook(m))
 		return fail_dispatch(err, CFM_M68K_ERR_DISPATCH, 0, 0, 0, NULL, NULL, "import stubs and a serve hook on one engine");
+	if (m->halted)
+		return fail(err, CFM_M68K_ERR_CPU_HALTED, m->halted_pc, m->halted_pc, 0);
 	/* p. 5-5, 5-7: right to left, the hidden result pointer after every visible argument, the return address last */
 	for (i = nargs; i > 0; i--) {
 		sp -= 4;
@@ -751,6 +855,8 @@ int cfm_m68k_error_message(const struct cfm_m68k_error *e, char *buf, size_t cap
 			"and CPU model %u is a 68000 or a 68010", (unsigned)e->value);
 	case CFM_M68K_ERR_MEMORY:
 		return snprintf(buf, cap, "cannot map %u bytes for the 68k engine", (unsigned)e->value);
+	case CFM_M68K_ERR_ADDRESS:
+		return snprintf(buf, cap, "cannot use the address 0x%08X for the 68k engine: %s", (unsigned)e->value, e->detail);
 	case CFM_M68K_ERR_PROTECT:
 		return snprintf(buf, cap, "cannot protect the guard page and the stubs of the %u bytes of the 68k engine",
 			(unsigned)e->value);
@@ -761,6 +867,8 @@ int cfm_m68k_error_message(const struct cfm_m68k_error *e, char *buf, size_t cap
 	case CFM_M68K_ERR_DEPTH:
 		return snprintf(buf, cap, "calls of 68k code are nested %u deep, no more are served", (unsigned)e->value);
 	case CFM_M68K_ERR_FAULT:
+		if ((e->value & 0xFF) == 0 && e->address == 0)  /* the bridged engine's refusal (cfm_m68k_stub.c): no guest access */
+			return snprintf(buf, cap, "the 68k engine refused to run the code at 0x%08x (its reason is on stderr)", (unsigned)e->pc);
 		return snprintf(buf, cap, "68k code at 0x%08x made a %u-byte %s at 0x%08x, which is not mapped or not accessible",
 			(unsigned)e->pc, (unsigned)(e->value & 0xFF), (e->value & M68K_FAULT_WRITE) ? "write" : "read",
 			(unsigned)e->address);
@@ -772,6 +880,9 @@ int cfm_m68k_error_message(const struct cfm_m68k_error *e, char *buf, size_t cap
 			(unsigned)e->value);
 	case CFM_M68K_ERR_HALT:
 		return snprintf(buf, cap, "68k code executed STOP at 0x%08x and nothing can wake it", (unsigned)e->address);
+	case CFM_M68K_ERR_CPU_HALTED:
+		return snprintf(buf, cap, "68k code halted its CPU with a double bus fault at 0x%08x (the MMU was on); nothing can run after that",
+			(unsigned)e->address);
 	case CFM_M68K_ERR_STOPPED:
 		return snprintf(buf, cap, "68k code at 0x%08x: %s", (unsigned)e->pc, e->text);
 	case CFM_M68K_ERR_EVENT:
