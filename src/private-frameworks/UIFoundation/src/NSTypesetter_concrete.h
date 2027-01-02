@@ -113,6 +113,7 @@ static inline CGFloat NSLineBaselineOffsetForFont(NSFont *font) {
                       lineSpacing: (CGFloat) lineSpacing
            paragraphSpacingBefore: (CGFloat) paragraphSpacingBefore
             paragraphSpacingAfter: (CGFloat) paragraphSpacingAfter;
+- (NSUInteger) _activeGlyphIndex;
 - (NSRange) _activeParagraphGlyphRange;
 - (NSRange) _activeParagraphSeparatorGlyphRange;
 - (void) _layoutGlyphsInLayoutManager: (NSLayoutManager *) layoutManager

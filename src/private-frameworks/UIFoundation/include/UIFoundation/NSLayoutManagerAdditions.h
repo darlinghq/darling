@@ -59,6 +59,10 @@
 - (void) enumerateEnclosingRectsForGlyphRange: (NSRange) glyphRange withinSelectedGlyphRange: (NSRange) selectedRange
                               inTextContainer: (NSTextContainer *) container
                                    usingBlock: (void (^)(NSRect rect, BOOL *stop)) block;
+@end
+
+/* Implemented with the layout manager itself: PowerPC has it too. */
+@interface NSLayoutManager (UIFoundationShowingGlyphs)
 - (void) showCGGlyphs: (const CGGlyph *) glyphs positions: (const CGPoint *) positions count: (NSInteger) count
                  font: (NSFont *) font textMatrix: (CGAffineTransform) textMatrix
            attributes: (NSDictionary *) attributes inContext: (CGContextRef) context;
