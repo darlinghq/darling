@@ -17,6 +17,7 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include <strings.h>
 #include <LaunchServices/LaunchServices.h>
 #include <LaunchServices/LaunchServicesPriv.h>
 #include "LSHostOpen.h"
@@ -66,6 +67,8 @@ struct launch_parameters
 	/* for a single-file application that takes its documents as paths when it starts (file URLs), else NULL */
 	CFArrayRef documents;
 	Boolean printDocuments;
+	/* the name of the program in Contents/MacOS to start instead of CFBundleExecutable, else NULL */
+	CFStringRef executable;
 };
 
 static OSStatus launch_application_pid(CFURLRef appPath, const struct launch_parameters *params, pid_t *outPid);
@@ -779,10 +782,41 @@ OSStatus _LSOpenFromURLSpecWithParameters(const LSLaunchURLSpec *inLaunchSpec, C
  * A URL may be relative to a base URL (a path relative to the caller's current folder, such as open gives). What leaves
  * the process, a launched program's path and the URLs of its events, has no base to resolve it against.
  */
+/*
+ * For the URL of a file in the Contents/MacOS directory of an application bundle, the bundle; *executable is then
+ * the name of the file. NULL for any other URL.
+ */
+static CFURLRef copy_bundle_of_executable(CFURLRef url, CFStringRef *executable)
+{
+	char path[PATH_MAX];
+	struct stat info;
+	char *name, *directory;
+	size_t length;
+
+	if (!CFURLGetFileSystemRepresentation(url, true, (UInt8 *) path, sizeof(path)) || stat(path, &info) != 0 || !S_ISREG(info.st_mode))
+		return NULL;
+	name = strrchr(path, '/');
+	if (name == NULL)
+		return NULL;
+	*name++ = '\0';
+	length = strlen(path);
+	directory = length > strlen("/Contents/MacOS") ? path + length - strlen("/Contents/MacOS") : NULL;
+	if (directory == NULL || strcmp(directory, "/Contents/MacOS") != 0)
+		return NULL;
+	*directory = '\0';
+	length = strlen(path);
+	if (length < 4 || strcasecmp(path + length - 4, ".app") != 0)
+		return NULL;
+	*executable = CFStringCreateWithFileSystemRepresentation(kCFAllocatorDefault, name);
+	if (*executable == NULL)
+		return NULL;
+	return CFURLCreateFromFileSystemRepresentation(kCFAllocatorDefault, (const UInt8 *) path, length, true);
+}
+
 OSStatus _LSOpenFromURLSpecWithInitialEvent(const LSLaunchURLSpec *inLaunchSpec, CFArrayRef argv,
 	CFDictionaryRef environment, const AppleEvent *initialEvent, CFURLRef *outLaunchedURL, pid_t *outApplicationPID)
 {
-	const struct launch_parameters params = { argv, environment, initialEvent };
+	struct launch_parameters params = { argv, environment, initialEvent };
 	LSLaunchURLSpec spec;
 	CFURLRef app = NULL;
 	CFMutableArrayRef items = NULL;
@@ -792,7 +826,24 @@ OSStatus _LSOpenFromURLSpecWithInitialEvent(const LSLaunchURLSpec *inLaunchSpec,
 		return open_from_url_spec(inLaunchSpec, &params, outLaunchedURL, outApplicationPID);
 	spec = *inLaunchSpec;
 	if (spec.appURL != NULL)
+	{
+		CFURLRef bundle;
+
 		spec.appURL = app = CFURLCopyAbsoluteURL(spec.appURL);
+		/*
+		 * QUIRK: the application URL may be that of a program in the Contents/MacOS directory of a bundle, the main
+		 * executable or another one. That program is started, as the application of the bundle. Not documented.
+		 * Evidence: black-box observation of -[NSWorkspace launchApplicationAtURL:options:configuration:error:] on
+		 * macOS 10.14.4 (tier 2): the running application has the bundle's identifier and URL and the named
+		 * executable, which receives the arguments. Test: tests/src/launchservices_bundle_executable.m
+		 */
+		bundle = app != NULL ? copy_bundle_of_executable(app, &params.executable) : NULL;
+		if (bundle != NULL)
+		{
+			CFRelease(app);
+			spec.appURL = app = bundle;
+		}
+	}
 	if (spec.itemURLs != NULL)
 	{
 		items = CFArrayCreateMutable(kCFAllocatorDefault, 0, &kCFTypeArrayCallBacks);
@@ -810,6 +861,8 @@ OSStatus _LSOpenFromURLSpecWithInitialEvent(const LSLaunchURLSpec *inLaunchSpec,
 		CFRelease(app);
 	if (items != NULL)
 		CFRelease(items);
+	if (params.executable != NULL)
+		CFRelease(params.executable);
 	return status;
 }
 
@@ -1519,6 +1572,12 @@ static OSStatus launch_application_pid(CFURLRef appPath, const struct launch_par
 
 	/* Read info.plist, find path to main executable */
 	get_main_executable_info(appPath, &executable, &bundleName, &infoPlist);
+	if (params != NULL && params->executable != NULL)
+	{
+		if (executable != NULL)
+			CFRelease(executable);
+		executable = CFRetain(params->executable);
+	}
 	if (executable == NULL)
 	{
 		goto cleanup;

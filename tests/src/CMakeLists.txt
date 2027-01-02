@@ -1425,6 +1425,7 @@ foreach (entry IN ITEMS
 		"appkit_modal_escape|cocotron/tests/appkit-modal-escape.m|AppKit|DISPLAY"
 		"appkit_panel_escape|cocotron/tests/appkit-panel-escape.m|AppKit|DISPLAY"
 		"appkit_popover_keyboard|cocotron/tests/appkit-popover-keyboard.m|AppKit|DISPLAY"
+		"appkit_popover_parent_window|cocotron/tests/appkit-popover-parent-window.m|AppKit|DISPLAY"
 		"appkit_table_selected_row|cocotron/tests/appkit-table-selected-row.m|AppKit|DISPLAY"
 		"appkit_textview_page_move|cocotron/tests/appkit-textview-page-move.m|AppKit|DISPLAY"
 		"appkit_textview_untracked_container|cocotron/tests/appkit-textview-untracked-container.m|AppKit|DISPLAY"

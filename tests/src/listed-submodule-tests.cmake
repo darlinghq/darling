@@ -1010,6 +1010,7 @@ darling_listed_test(cocotron_appkit_view_convert_detached_nil src/external/cocot
 darling_listed_test(cocotron_appkit_view_convert_size_flipped src/external/cocotron/tests/appkit-view-convert-size-flipped.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_view_custom_layer_redisplay src/external/cocotron/tests/appkit-view-custom-layer-redisplay.m ARCHS x86_64 i386 LIBRARIES AppKit QuartzCore)
 darling_listed_test(cocotron_appkit_view_custom_layer_single_display src/external/cocotron/tests/appkit-view-custom-layer-single-display.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit QuartzCore)
+darling_listed_test(cocotron_appkit_view_display_in_context src/external/cocotron/tests/appkit-view-display-in-context.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_view_decode_constraint_detached_item src/external/cocotron/tests/appkit-view-decode-constraint-detached-item.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_view_decode_cycle_alpha src/external/cocotron/tests/appkit-view-decode-cycle-alpha.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_view_did_load src/external/cocotron/tests/appkit-view-did-load.m ARCHS x86_64 i386 LIBRARIES AppKit)
