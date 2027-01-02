@@ -17,11 +17,4 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
-#import <AppKit/AppKitIvarLayout.h>
-
-@interface NSCollectionViewUpdateItem : NSObject {
-    NS_LEGACY_IVAR_PAD(_NSCollectionViewUpdateItemReserved, 60)
-}
-
-@end
+#import <AppKit/NSCollectionViewLayout.h>

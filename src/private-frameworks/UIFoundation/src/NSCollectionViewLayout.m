@@ -145,6 +145,46 @@ NSCollectionViewSupplementaryElementKind const NSCollectionElementKindItem =
     return proposedContentOffset;
 }
 
+- (BOOL) shouldInvalidateLayoutForPreferredLayoutAttributes: (NSCollectionViewLayoutAttributes *) preferred
+                                    withOriginalAttributes: (NSCollectionViewLayoutAttributes *) original {
+    return NO;
+}
+
+- (NSCollectionViewLayoutInvalidationContext *) invalidationContextForPreferredLayoutAttributes: (NSCollectionViewLayoutAttributes *) preferred
+                                                                        withOriginalAttributes: (NSCollectionViewLayoutAttributes *) original {
+    return [[[[[self class] invalidationContextClass] alloc] init] autorelease];
+}
+
+- (NSPoint) targetContentOffsetForProposedContentOffset: (NSPoint) proposed
+                                  withScrollingVelocity: (NSPoint) velocity {
+    return proposed;
+}
+
+// Subclasses can keep temporary state between these notifications.
+- (void) prepareForCollectionViewUpdates: (NSArray *) updateItems {}
+- (void) finalizeCollectionViewUpdates {}
+- (void) prepareForAnimatedBoundsChange: (NSRect) oldBounds {}
+- (void) finalizeAnimatedBoundsChange {}
+- (void) prepareForTransitionFromLayout: (NSCollectionViewLayout *) oldLayout {}
+- (void) prepareForTransitionToLayout: (NSCollectionViewLayout *) newLayout {}
+- (void) finalizeLayoutTransition {}
+
+- (NSCollectionViewLayoutAttributes *) initialLayoutAttributesForAppearingItemAtIndexPath: (NSIndexPath *) path { return nil; }
+- (NSCollectionViewLayoutAttributes *) finalLayoutAttributesForDisappearingItemAtIndexPath: (NSIndexPath *) path { return nil; }
+- (NSCollectionViewLayoutAttributes *) initialLayoutAttributesForAppearingSupplementaryElementOfKind: (NSCollectionViewSupplementaryElementKind) kind
+                                                                                        atIndexPath: (NSIndexPath *) path { return nil; }
+- (NSCollectionViewLayoutAttributes *) finalLayoutAttributesForDisappearingSupplementaryElementOfKind: (NSCollectionViewSupplementaryElementKind) kind
+                                                                                        atIndexPath: (NSIndexPath *) path { return nil; }
+- (NSCollectionViewLayoutAttributes *) initialLayoutAttributesForAppearingDecorationElementOfKind: (NSCollectionViewDecorationElementKind) kind
+                                                                                     atIndexPath: (NSIndexPath *) path { return nil; }
+- (NSCollectionViewLayoutAttributes *) finalLayoutAttributesForDisappearingDecorationElementOfKind: (NSCollectionViewDecorationElementKind) kind
+                                                                                     atIndexPath: (NSIndexPath *) path { return nil; }
+
+- (NSSet *) indexPathsToInsertForSupplementaryViewOfKind: (NSCollectionViewSupplementaryElementKind) kind { return [NSSet set]; }
+- (NSSet *) indexPathsToDeleteForSupplementaryViewOfKind: (NSCollectionViewSupplementaryElementKind) kind { return [NSSet set]; }
+- (NSSet *) indexPathsToInsertForDecorationViewOfKind: (NSCollectionViewDecorationElementKind) kind { return [NSSet set]; }
+- (NSSet *) indexPathsToDeleteForDecorationViewOfKind: (NSCollectionViewDecorationElementKind) kind { return [NSSet set]; }
+
 - (NSSize) collectionViewContentSize {
     return NSZeroSize;
 }

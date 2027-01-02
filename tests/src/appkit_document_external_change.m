@@ -25,6 +25,12 @@ static void waitFor(const BOOL *done)
         [[NSRunLoop currentRunLoop] runUntilDate: [NSDate dateWithTimeIntervalSinceNow: 0.01]];
 }
 
+// A document that autosaves in place starts to save after the method has returned.
+static void settle(void)
+{
+    [[NSRunLoop currentRunLoop] runUntilDate: [NSDate dateWithTimeIntervalSinceNow: 0.3]];
+}
+
 static void expect(BOOL ok, NSString *what)
 {
     if (!ok) {
@@ -325,9 +331,11 @@ int main(void)
         printf("step: %s\n", "timer");
         [document performSelector: timer];
         [document performSelector: timer];
+        settle();
         expect(document->told == 1, @"timer: told once");
         changeElsewhere(path, 2000000);
         [document performSelector: timer];
+        settle();
         expect(document->told == 1, @"timer: no second report before a save or revert");
         expect(holds(path, @"theirs"), @"timer: file kept");
     }
@@ -388,6 +396,7 @@ int main(void)
     if ([document respondsToSelector: timer]) {
         int before = document->told; // the failed save on closing reported too
         [document performSelector: timer];
+        settle();
         expect(document->told == before + 1, @"timer: told again after the revert");
     }
 #endif
@@ -449,6 +458,7 @@ int main(void)
     id application = NSApp;
     NSApp = (id) [[[ECPanel alloc] init] autorelease];
     [document saveDocumentWithDelegate: nil didSaveSelector: NULL contextInfo: NULL];
+    settle();
     NSApp = application;
     expect(panels == asked && holds(path, @"ours"), @"no date: explicit save writes without asking");
 #endif

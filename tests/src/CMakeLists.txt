@@ -1533,6 +1533,21 @@ foreach (entry IN ITEMS
 		"network_nw_framer_object_values|libnetwork/tests/nw-framer-object-values.m|Network|"
 		"appkit_accessibility_actions|cocotron/tests/appkit-accessibility-actions.m|AppKit|DISPLAY"
 		"appkit_collection_view_display_calls|cocotron/tests/appkit-collection-view-display-calls.m|AppKit|DISPLAY"
+		"appkit_list_selector_coverage|cocotron/tests/appkit-list-selector-coverage.m|AppKit,Foundation|"
+		"appkit_list_collection_apis|cocotron/tests/appkit-list-collection-apis.m|AppKit,Foundation|DISPLAY"
+		"appkit_list_controller_apis|cocotron/tests/appkit-list-controller-apis.m|AppKit,Foundation,CoreData|DISPLAY"
+		"appkit_scrubber_control|cocotron/tests/appkit-scrubber-control.m|AppKit,Foundation|DISPLAY"
+		"appkit_browser_paths|cocotron/tests/appkit-browser-paths.m|AppKit,Foundation|DISPLAY"
+		"appkit_matrix_form_settings|cocotron/tests/appkit-matrix-form-settings.m|AppKit,Foundation|DISPLAY"
+		"appkit_table_hidden_rows|cocotron/tests/appkit-table-hidden-rows.m|AppKit,Foundation|DISPLAY"
+		"appkit_diffable_data_source|cocotron/tests/appkit-diffable-data-source.m|AppKit,Foundation|DISPLAY"
+		"appkit_collection_view_updates|cocotron/tests/appkit-collection-view-updates.m|AppKit,Foundation|DISPLAY"
+		"appkit_tree_controller_editing|cocotron/tests/appkit-tree-controller-editing.m|AppKit,Foundation|DISPLAY"
+		"appkit_dictionary_controller_pairs|cocotron/tests/appkit-dictionary-controller-pairs.m|AppKit,Foundation|DISPLAY"
+		"appkit_page_controller_transitions|cocotron/tests/appkit-page-controller-transitions.m|AppKit,Foundation|DISPLAY"
+		"appkit_rule_editor_choices|cocotron/tests/appkit-rule-editor-choices.m|AppKit,Foundation|DISPLAY"
+		"appkit_collection_layout_geometry|cocotron/tests/appkit-collection-layout-geometry.c||"
+		"appkit_diffable_data_source_plan|cocotron/tests/appkit-diffable-data-source-plan.c||"
 		"appkit_light_system_font|cocotron/tests/appkit-light-system-font.m|AppKit|DISPLAY"
 		"appkit_menu_keys_empty_submenu|cocotron/tests/appkit-menu-keys-empty-submenu.m|AppKit|DISPLAY"
 		"appkit_popover_touchbar_item|cocotron/tests/appkit-popover-touchbar-item.m|AppKit|DISPLAY"
@@ -10229,6 +10244,12 @@ darling_listed_test(cocotron_appkit_layer_text_orientation src/external/cocotron
 darling_listed_test(cocotron_appkit_layout_wakeup src/external/cocotron/tests/appkit-layout-wakeup.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_menu_notification_order src/external/cocotron/tests/appkit-menu-notification-order.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_menu_popup_new_window src/external/cocotron/tests/appkit-menu-popup-new-window.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
+darling_listed_test(cocotron_appkit_document_files src/external/cocotron/tests/appkit-document-files.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
+darling_listed_test(cocotron_appkit_document_menu_selectors src/external/cocotron/tests/appkit-document-menu-selectors.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
+darling_listed_test(cocotron_appkit_document_save_order src/external/cocotron/tests/appkit-document-save-order.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
+darling_listed_test(cocotron_appkit_document_work_queue src/external/cocotron/tests/appkit-document-work-queue.c ARCHS x86_64 i386)
+darling_listed_test(cocotron_appkit_menu_selection_and_palettes src/external/cocotron/tests/appkit-menu-selection-and-palettes.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
+darling_listed_test(cocotron_appkit_panel_and_print_settings src/external/cocotron/tests/appkit-panel-and-print-settings.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit UniformTypeIdentifiers)
 darling_listed_test(cocotron_appkit_menu_submenu_arrow src/external/cocotron/tests/appkit-menu-submenu-arrow.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_menu_will_highlight_item src/external/cocotron/tests/appkit-menu-will-highlight-item.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_modal_key_equivalent src/external/cocotron/tests/appkit-modal-key-equivalent.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit Cocoa CoreGraphics CoreText QuartzCore)
