@@ -171,9 +171,18 @@
     return [_player addPeriodicObserverWithInterval:interval queue:queue block:block];
 }
 
+- (id)addBoundaryTimeObserverForTimes:(NSArray<NSValue *> *)times queue:(dispatch_queue_t)queue usingBlock:(void (^)(void))block
+{
+    return [_player addBoundaryObserverForTimes:times queue:queue block:block];
+}
+
 - (void)removeTimeObserver:(id)observer
 {
-    [_player removePeriodicObserver:observer];
+    [_player removeTimeObserver:observer];
+}
+
+- (void)_didPlayToEndWithRate:(float)rate
+{
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {

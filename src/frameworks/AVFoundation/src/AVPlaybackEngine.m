@@ -18,6 +18,7 @@
 */
 
 #include "AVPlaybackEngine.h"
+#include "AVHTTPMediaSource.h"
 
 #include <AudioToolbox/AudioToolbox.h>
 #include <CoreMedia/CoreMedia.h>
@@ -58,6 +59,7 @@ struct AVPEMedia {
 	AVFormatContext *format;
 	AVIOContext *io;
 	int fd;
+	AVHTTPMediaSource *http;
 	int64_t fileSize;
 	int videoIndex;
 	int audioIndex;
@@ -67,11 +69,13 @@ struct AVPEMedia {
 	AVPETrackInfo *tracks;
 };
 
-// Reads through the guest file descriptor, so any file the guest can open (inside the prefix or
-// under /Volumes/SystemRoot) is readable without translating its path for the host.
+// Reads through the guest file descriptor or HTTP source, so any file the guest can open (inside
+// the prefix, under /Volumes/SystemRoot, or over HTTP/HTTPS) is readable without host path translation.
 static int media_read(void *opaque, uint8_t *buffer, int size)
 {
 	AVPEMedia *media = opaque;
+	if (media->http)
+		return AVHTTPMediaSourceRead(media->http, buffer, size);
 	ssize_t n;
 	do {
 		n = read(media->fd, buffer, (size_t)size);
@@ -84,6 +88,8 @@ static int media_read(void *opaque, uint8_t *buffer, int size)
 static int64_t media_seek(void *opaque, int64_t offset, int whence)
 {
 	AVPEMedia *media = opaque;
+	if (media->http)
+		return AVHTTPMediaSourceSeek(media->http, offset, whence);
 	if (whence & AVSEEK_SIZE)
 		return media->fileSize;
 	whence &= ~AVSEEK_FORCE;
@@ -182,6 +188,12 @@ static void audio_output_format(const AudioStreamBasicDescription *source, Audio
 	out->mBytesPerFrame = out->mBytesPerPacket = 4 * out->mChannelsPerFrame;
 }
 
+void AVPEMediaCancel(AVPEMedia *media)
+{
+	if (media && media->http)
+		AVHTTPMediaSourceCancel(media->http);
+}
+
 void AVPEMediaClose(AVPEMedia *media)
 {
 	if (!media)
@@ -192,6 +204,8 @@ void AVPEMediaClose(AVPEMedia *media)
 		av_freep(&media->io->buffer);
 		avio_context_free(&media->io);
 	}
+	if (media->http)
+		AVHTTPMediaSourceClose(media->http);
 	if (media->fd >= 0)
 		close(media->fd);
 	free(media->tracks);
@@ -207,23 +221,8 @@ static void quiet_ffmpeg_log(void)
 	av_log_set_level(AV_LOG_QUIET);
 }
 
-static AVPEMedia *media_open(const char *path)
+static AVPEMedia *media_open_io(AVPEMedia *media, const char *hint, bool seekable)
 {
-	pthread_once(&logOnce, quiet_ffmpeg_log);
-
-	AVPEMedia *media = calloc(1, sizeof(*media));
-	if (!media)
-		return NULL;
-	media->fd = open(path, O_RDONLY | O_CLOEXEC);
-	media->videoIndex = -1;
-	media->audioIndex = -1;
-	struct stat st;
-	if (media->fd < 0 || fstat(media->fd, &st) != 0 || !S_ISREG(st.st_mode)) {
-		AVPEMediaClose(media);
-		return NULL;
-	}
-	media->fileSize = st.st_size;
-
 	uint8_t *buffer = av_malloc(IO_BUFFER_SIZE);
 	if (!buffer) {
 		AVPEMediaClose(media);
@@ -235,6 +234,8 @@ static AVPEMedia *media_open(const char *path)
 		AVPEMediaClose(media);
 		return NULL;
 	}
+	if (!seekable)
+		media->io->seekable = 0;
 	media->format = avformat_alloc_context();
 	if (!media->format) {
 		AVPEMediaClose(media);
@@ -245,7 +246,7 @@ static AVPEMedia *media_open(const char *path)
 
 	// The file name only serves as a format hint: the data comes from the custom I/O. On failure
 	// the context is freed and the pointer cleared.
-	if (avformat_open_input(&media->format, path, NULL, NULL) < 0 ||
+	if (avformat_open_input(&media->format, hint, NULL, NULL) < 0 ||
 	    avformat_find_stream_info(media->format, NULL) < 0) {
 		AVPEMediaClose(media);
 		return NULL;
@@ -333,6 +334,45 @@ static AVPEMedia *media_open(const char *path)
 	return media;
 }
 
+static AVPEMedia *media_open(const char *path)
+{
+	pthread_once(&logOnce, quiet_ffmpeg_log);
+
+	AVPEMedia *media = calloc(1, sizeof(*media));
+	if (!media)
+		return NULL;
+	media->fd = open(path, O_RDONLY | O_CLOEXEC);
+	media->videoIndex = -1;
+	media->audioIndex = -1;
+	struct stat st;
+	if (media->fd < 0 || fstat(media->fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+		AVPEMediaClose(media);
+		return NULL;
+	}
+	media->fileSize = st.st_size;
+	return media_open_io(media, path, true);
+}
+
+static AVPEMedia *media_open_url(const char *url, AVPECancelToken *cancelToken)
+{
+	pthread_once(&logOnce, quiet_ffmpeg_log);
+
+	AVHTTPMediaSource *http = AVHTTPMediaSourceOpen(url, cancelToken);
+	if (!http)
+		return NULL;
+	AVPEMedia *media = calloc(1, sizeof(*media));
+	if (!media) {
+		AVHTTPMediaSourceClose(http);
+		return NULL;
+	}
+	media->fd = -1;
+	media->http = http;
+	media->fileSize = AVHTTPMediaSourceSize(http);
+	media->videoIndex = -1;
+	media->audioIndex = -1;
+	return media_open_io(media, url, AVHTTPMediaSourceIsSeekable(http));
+}
+
 // The host's FFmpeg can lack functions that Darling was built with and nobody calls: then ask for the called ones
 // (see CoreAudio/FFmpegAvailability.h, also for av_log_set_callback).
 // tests/ffmpeg-functions.py compares the lists with the calls.
@@ -373,6 +413,11 @@ static bool ffmpeg_available(void)
 AVPEMedia *AVPEMediaOpen(const char *path)
 {
 	return path && ffmpeg_available() ? media_open(path) : NULL;
+}
+
+AVPEMedia *AVPEMediaOpenURL(const char *url, AVPECancelToken *cancelToken)
+{
+	return url && ffmpeg_available() ? media_open_url(url, cancelToken) : NULL;
 }
 
 AVPEMedia *AVPEMediaOpenForInspection(const char *path)
@@ -1826,6 +1871,8 @@ static void media_seek_to_keyframe(AVPEMedia *media, int index, int64_t targetUs
 static void demux_seek(AVPEEngine *engine, int64_t targetUs)
 {
 	AVPEMedia *media = engine->media;
+	if (media->io && !media->io->seekable)
+		return;
 	int index = media->videoIndex >= 0 && engine->hasVideo ? media->videoIndex : media->audioIndex;
 	if (index < 0)
 		return;
@@ -2002,6 +2049,7 @@ void AVPEEngineDestroy(AVPEEngine *engine)
 	engine->exiting = true;
 	pthread_cond_broadcast(&engine->wake);
 	pthread_mutex_unlock(&engine->lock);
+	AVPEMediaCancel(engine->media);
 	if (engine->demuxStarted)
 		pthread_join(engine->demuxThread, NULL);
 	if (engine->videoStarted)
@@ -2174,6 +2222,8 @@ bool AVPEMediaEndedEarly(const AVPEMedia *media)
 {
 	if (media->io->error < 0)
 		return true;
+	if (media->fileSize < 0)
+		return false;
 	for (unsigned i = 0; i < media->format->nb_streams; i++) {
 		AVStream *stream = media->format->streams[i];
 		for (int j = 0; j < avformat_index_get_entries_count(stream); j++) {

@@ -18,16 +18,34 @@
 */
 
 #import <AVFoundation/AVAssetInternal.h>
+#import "AVPlaybackEngine.h"
 #import <darling-stub-forwarding.h>
 
 @implementation AVAssetInternal
 
+- (instancetype)init
+{
+    if ((self = [super init])) {
+        pthread_mutex_init(&loadLock, NULL);
+        pthread_cond_init(&loadCond, NULL);
+    }
+    return self;
+}
+
 - (void)dealloc
 {
+    if (loadCancelToken) {
+        AVPECancelTokenCancel(loadCancelToken);
+        AVPECancelTokenRelease(loadCancelToken);
+    }
     [URL release];
     [options release];
     [tracks release];
     [userDataItems release];
+    [loadError release];
+    [loadHandlers release];
+    pthread_cond_destroy(&loadCond);
+    pthread_mutex_destroy(&loadLock);
     [super dealloc];
 }
 

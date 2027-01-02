@@ -17,8 +17,23 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <AVFoundation/AVPlayer.h>
 
-@interface AVQueuePlayer : NSObject
+@class AVPlayerItem;
+@class AVQueuePlayerInternal;
+
+@interface AVQueuePlayer : AVPlayer {
+@private
+    AVQueuePlayerInternal *_queuePlayer;
+}
+
++ (instancetype)queuePlayerWithItems:(NSArray<AVPlayerItem *> *)items;
+- (instancetype)initWithItems:(NSArray<AVPlayerItem *> *)items;
+- (NSArray<AVPlayerItem *> *)items;
+- (void)advanceToNextItem;
+- (BOOL)canInsertItem:(AVPlayerItem *)item afterItem:(AVPlayerItem *)afterItem;
+- (void)insertItem:(AVPlayerItem *)item afterItem:(AVPlayerItem *)afterItem;
+- (void)removeItem:(AVPlayerItem *)item;
+- (void)removeAllItems;
 
 @end

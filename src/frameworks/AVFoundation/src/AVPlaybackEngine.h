@@ -58,11 +58,20 @@ typedef struct {
 } AVPETrackInfo;
 
 typedef struct AVPEMedia AVPEMedia;
+typedef struct AVPECancelToken AVPECancelToken;
+
+AVPECancelToken *AVPECancelTokenCreate(void);
+AVPECancelToken *AVPECancelTokenRetain(AVPECancelToken *token);
+void AVPECancelTokenRelease(AVPECancelToken *token);
+void AVPECancelTokenCancel(AVPECancelToken *token);
+bool AVPECancelTokenIsCancelled(AVPECancelToken *token);
 
 // NULL if the file cannot be opened or its container is not recognized, or if the host FFmpeg
 // libraries are not available.
 AVPEMedia *AVPEMediaOpen(const char *path);
 AVPEMedia *AVPEMediaOpenForInspection(const char *path);
+AVPEMedia *AVPEMediaOpenURL(const char *url, AVPECancelToken *cancelToken);
+void AVPEMediaCancel(AVPEMedia *media);
 void AVPEMediaClose(AVPEMedia *media);
 int64_t AVPEMediaDurationUs(const AVPEMedia *media);
 int AVPEMediaTrackCount(const AVPEMedia *media);
