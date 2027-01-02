@@ -1,0 +1,4 @@
+module ImagePlaygroundInternal {
+	header "ImagePlaygroundInternal.h"
+	export *
+}
