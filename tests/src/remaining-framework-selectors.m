@@ -8,6 +8,7 @@
  */
 #import <AppKit/NSImageView.h>
 #import <Foundation/Foundation.h>
+#include <dlfcn.h>
 #include <objc/runtime.h>
 #include <stdio.h>
 #include <string.h>
@@ -503,6 +504,8 @@ int main(void)
         // Keep the framework dependencies even with dead-dylib stripping.
         if ([NSImageView class] == Nil)
             return 1;
+        // There is none for i386, or in a build without Swift.
+        BOOL hasSymbols = dlopen("/System/Library/Frameworks/Symbols.framework/Symbols", RTLD_NOW) != NULL;
         NSURLSession *session = [NSURLSession sessionWithConfiguration:[NSURLSessionConfiguration ephemeralSessionConfiguration]];
         unsigned int failures = 0;
         unsigned int pending = 0;
@@ -510,6 +513,8 @@ int main(void)
         id instance = nil;
         for (size_t i = 0; i < sizeof(selectors) / sizeof(selectors[0]); ++i) {
             const char *name = selectors[i].className;
+            if (!hasSymbols && strncmp(name, "NSSymbol", 8) == 0)
+                continue;
             Class cls = objc_getClass(name);
             if (previous == NULL || strcmp(previous, name) != 0) {
                 instance = representative(name, session);
