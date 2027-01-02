@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "cfm_gestalt.h"
 
-#define FOURCC(a, b, c, d) ((uint32_t)(a) << 24 | (uint32_t)(b) << 16 | (uint32_t)(c) << 8 | (uint32_t)(d))
+#include <string.h>
 
-enum { GESTALT_DUP_SELECTOR_ERR = -5552 };
+#define FOURCC(a, b, c, d) ((uint32_t)(a) << 24 | (uint32_t)(b) << 16 | (uint32_t)(c) << 8 | (uint32_t)(d))
 
 /* gestaltProcessorType: gestalt68020 (3). Inside Macintosh: PowerPC System Software, "The 68LC040 Emulator", says that under the emulator
    Gestalt reports gestalt68020 for this selector (the emulator has no 68040 FPU or MMU and uses 68020 exception frames), which is what a
@@ -40,8 +40,21 @@ unsigned cfm_gestalt_install(cfm_gestalt_install_fn install)
 	for (i = 0; i < sizeof answers / sizeof answers[0]; i++) {
 		int16_t err = install(answers[i].selector, answers[i].value);
 
-		if (err != 0 && err != GESTALT_DUP_SELECTOR_ERR)
+		if (err != 0)
 			refused++;
 	}
 	return refused;
+}
+
+int cfm_gestalt_imports_carbon(const struct pef_loader *l)
+{
+	uint32_t i;
+
+	for (i = 0; i < l->library_count; i++) {
+		struct pef_import_library lib;
+
+		if (pef_loader_library(l, i, &lib) == PEF_OK && strcmp(lib.name, "CarbonLib") == 0)
+			return 1;
+	}
+	return 0;
 }

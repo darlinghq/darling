@@ -8,6 +8,7 @@
 
 #include "cfm_app_files.h"
 #include "cfm_file.h"
+#include "cfm_gestalt.h"
 #include "cfm_initblock.h"
 #include "cfm_resfork.h"
 #include "cfm_unpack.h"
@@ -85,15 +86,10 @@ static int imports_carbonlib(const struct cfm_file *file)
 {
 	struct pef_container container;
 	struct pef_loader loader;
-	struct pef_import_library library;
-	uint32_t i;
 
 	if (pef_open(file->data, file->length, &container) != PEF_OK || pef_loader_open(&container, &loader) != PEF_OK)
 		return 0;
-	for (i = 0; i < loader.library_count; i++)
-		if (pef_loader_library(&loader, i, &library) == PEF_OK && !strcmp(library.name, "CarbonLib"))
-			return 1;
-	return 0;
+	return cfm_gestalt_imports_carbon(&loader);
 }
 
 /* A classic program (one that imports InterfaceLib, not CarbonLib) runs in the partition that its 'SIZE' resource asks for:
@@ -277,6 +273,10 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 		host->set_classic_program(host->ctx, !imports_carbonlib(&container));
 	if (cfm_prepare(container.data, container.length, host, &fragment, &e) != CFM_OK)
 		return fail_error(err, path, &e);
+	/* before any code of the program or its libraries runs: their initialization routines can ask */
+	if (host->set_gestalt != NULL && fragment.arch == PEF_ARCH_PPC && !cfm_gestalt_imports_carbon(&fragment.loader)
+		&& host->set_gestalt(CFM_SYSV_SELECTOR, CFM_SYSV_81) != 0)
+		return fail(err, path, "SetGestaltValue refused the system version of a classic PowerPC program");
 	update_resource_files_at_exit(host);
 	/* the import libraries of the program's files are initialized before the program (their termination routines run after its) */
 	if (program_table != NULL && cfm_fragments_run_inits(program_table, 1) != CFM_FRAG_OK)
@@ -288,7 +288,7 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 	/* the fragment is one of the file's data fork, unless the MacBinary file that holds it could not be unpacked */
 	if (!file.wrapped || file.unpacked)
 		locate_on_disk(host, path, block, block_address, ppc.found ? ppc.offset : 0, (uint32_t)container.length);
-	if (!imports_carbonlib(&container) && host->find_routine != NULL) {
+	if (!cfm_gestalt_imports_carbon(&fragment.loader) && host->find_routine != NULL) {
 		void (*classic_dialogs)(uint8_t) = (void (*)(uint8_t))host->find_routine(host->ctx, "_HIDialogsSetClassicProgram");
 
 		if (classic_dialogs != NULL)
@@ -303,7 +303,7 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 		failed = 1;
 		return 1;
 	}
-	classic_process_screen(path, &file, host, imports_carbonlib(&container));
+	classic_process_screen(path, &file, host, cfm_gestalt_imports_carbon(&fragment.loader));
 	cfm_host_window_ports_on_screen(host);
 	cfm_host_classic_pixels(host);
 	/* the program is one of the process's fragment connections: programs find their own with GetDiskFragment to look up what

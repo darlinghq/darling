@@ -5,6 +5,8 @@
    initialization block is read back from the memory the launcher gave it. */
 #define _GNU_SOURCE
 #include "cfm_host_posix.h"
+#include "cfm_fragments.h"
+#include "cfm_launch.h"
 #include "cfm_initblock.h"
 #include "cfm_low_probe.h"
 #include "cfm_main.h"
@@ -14,6 +16,7 @@
 #include "classic_launch.h"
 
 #include "fixture.h"
+#include "fixture_carbonlib.h"
 
 enum { HINT = 0x50000000u, HINT_STEP = 0x01000000u, RECORD_MAX = 8 };
 
@@ -33,17 +36,43 @@ static uint32_t fake_call(uint32_t tvect, uint32_t arg)
 	return n < RECORD_MAX ? results[n] : 0;
 }
 
+/* A CarbonLib program is prepared against a host that accepts any library and any symbol (its routines are never called) */
+static int permissive;
+
 static int fake_open(void *ctx, const char *path)
 {
 	(void)ctx;
-	return strcmp(path, "/usr/lib/libSystem.B.dylib") == 0;
+	return permissive || strcmp(path, "/usr/lib/libSystem.B.dylib") == 0;
 }
 
 static int fake_lookup(void *ctx, const char *path, const char *name, uint32_t *address)
 {
 	(void)ctx; (void)path;
 	*address = 0x5000;
-	return strcmp(name, "write") == 0;
+	return permissive || strcmp(name, "write") == 0;
+}
+
+static uint32_t fake_call0(void *ctx, uint32_t tvect)
+{
+	(void)ctx;
+	return fake_call(tvect, 0);
+}
+
+/* A 68k stub for any import */
+static enum cfm_m68k_stub_status fake_m68k_stub(void *ctx, const char *library, const char *symbol,
+	uint32_t target_address, const struct cfm_bridge_routine *routine, uint32_t *stub_address)
+{
+	(void)ctx; (void)library; (void)symbol; (void)target_address; (void)routine;
+	*stub_address = 0x7000;
+	return CFM_M68K_STUB_OK;
+}
+
+/* An entry for the routines that the launcher serves itself */
+static int fake_bridge(void *ctx, const struct cfm_bridge_routine *routine, uint32_t *address)
+{
+	(void)ctx; (void)routine;
+	*address = 0x6000;
+	return 1;
 }
 
 /* The resource file the launcher was asked to open: how often, which file, which fork, the first bytes of the file when asked
@@ -134,6 +163,22 @@ int classic_launch(const char *path, const struct cfm_file *file, const struct c
 	return cl.result;
 }
 
+/* SetGestaltValue of the fake host: the calls, and how many guest calls had been made by the first */
+static struct { uint32_t selector; int32_t value; unsigned guest_calls; } gestalt[2];
+static unsigned gestalt_calls;
+static int16_t gestalt_result;
+
+static int16_t fake_set_gestalt(uint32_t selector, int32_t value)
+{
+	if (gestalt_calls < 2) {
+		gestalt[gestalt_calls].selector = selector;
+		gestalt[gestalt_calls].value = value;
+		gestalt[gestalt_calls].guest_calls = call_count;
+	}
+	gestalt_calls++;
+	return gestalt_result;
+}
+
 /* The File Manager of CarbonCore as the launcher finds it by name: a file that is there has the volume 5 and the Finder type 'TEXT' (the
    first four bytes of the Finder information, at offset 72 of the FSCatalogInfo), one named "missing" is not found */
 static int32_t fake_path_make_ref(const char *path, void *ref, void *is_directory)
@@ -184,6 +229,10 @@ static void new_host(struct cfm_host *h)
 	h->lookup = fake_lookup;
 	h->open_resource_file = fake_open_resource_file;
 	h->open_system_resources = NULL;
+	h->set_gestalt = NULL;
+	permissive = 0;
+	gestalt_calls = 0;
+	gestalt_result = 0;
 	h->find_routine = fake_find_routine;
 	memset(&rf, 0, sizeof rf);
 	memset(&sysres, 0, sizeof sysres);
@@ -521,6 +570,71 @@ static void test_classic_handoff(void)
 	CHECK("none of them ran anything", call_count == 0);
 }
 
+/* 'sysv' is 8.1 for a PowerPC program that does not import CarbonLib, set before the program runs, and for no other (GUESS Y3) */
+static void test_sysv(void)
+{
+	struct cfm_host h;
+	uint8_t pef[FX_MAX];
+	char path[TMP_PATH];
+	size_t len = fixture_build("hello", pef, sizeof pef);
+
+	tmp_write("sysv.pef", pef, len, path);
+	new_host(&h);
+	h.set_gestalt = fake_set_gestalt;
+	gestalt_result = 0;
+	CHECK("an application of StdCLib: 'sysv' is set once, to 0x0810, before it runs",
+		run(path, &h) == 0 && call_count == 1 && gestalt_calls == 1 && gestalt[0].selector == 0x73797376u
+		&& gestalt[0].value == 0x0810 && gestalt[0].guest_calls == 0);
+
+	/* an import library of the program's files: its initialization routine already sees the value */
+	{
+		static struct cfm_fragments table;
+		static struct cfm_fragment library;
+		static uint8_t image[FX_MAX];
+		struct cfm_error e;
+
+		new_host(&h);
+		h.set_gestalt = fake_set_gestalt;
+		len = fixture_build("lifecycle", image, sizeof image);
+		CHECK("a library waits for its initialization", cfm_fragments_init(&table, &h)
+			&& cfm_prepare(image, len, &h, &library, &e) == CFM_OK && cfm_fragments_add_library(&table, "Lib", &library) != NULL);
+		cfm_main_set_fragments(&table);
+		CHECK("'sysv' is set before it", run(path, &h) == 0 && call_count == 2 && calls[0].arg != 0 && gestalt_calls == 1 && gestalt[0].guest_calls == 0);
+		cfm_main_set_fragments(NULL);
+		cfm_posix_run_term();
+	}
+
+	new_host(&h);
+	h.set_gestalt = fake_set_gestalt;
+	h.bridge = fake_bridge;
+	permissive = 1;
+	len = fx_carbonlib(pef);
+	tmp_write("sysv-carbon.pef", pef, len, path);
+	CHECK("a CarbonLib application keeps Darling's value", run(path, &h) == 0 && call_count >= 1 && gestalt_calls == 0);
+
+	new_host(&h);
+	h.set_gestalt = fake_set_gestalt;
+	h.runs_m68k = 1;
+	h.m68k_stub = fake_m68k_stub;
+	h.m68k_call0 = fake_call0;
+	len = fixture_build("lifecycle", pef, sizeof pef);
+	memcpy(pef + 8, "m68k", 4);
+	tmp_write("sysv-m68k.pef", pef, len, path);
+	CHECK("a CFM-68K application gets its answers from the classic layer, not from here", run(path, &h) == 0 && call_count >= 1 && gestalt_calls == 0);
+	cfm_posix_run_term();
+
+	new_host(&h);
+	len = fixture_build("hello", pef, sizeof pef);
+	tmp_write("sysv.pef", pef, len, path);
+	CHECK("a host with no SetGestaltValue runs the program", run(path, &h) == 0 && call_count == 1 && gestalt_calls == 0);
+
+	new_host(&h);
+	h.set_gestalt = fake_set_gestalt;
+	gestalt_result = -5552;
+	CHECK("a refusal stops the launch before the program runs, and says Gestalt",
+		run(path, &h) == 1 && gestalt_calls == 1 && call_count == 0 && said("SetGestaltValue") && said(path));
+}
+
 int main(void)
 {
 	if (!cfm_test_has_low_space(HINT))
@@ -534,6 +648,7 @@ int main(void)
 	test_lifecycle();
 	test_fragment_refusals();
 	test_classic_handoff();
+	test_sysv();
 	tmp_cleanup();
 	printf("%s: %d checks, %d failures\n", failures ? "FAIL" : "PASS", checks, failures);
 	return failures != 0;
