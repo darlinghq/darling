@@ -285,6 +285,12 @@ jobs:
               src/CoreAudio/AFAVFormatComponent/AFAVFormat)
                 rel="System/Library/Components/AFAVFormat.component/Contents/MacOS/AFAVFormat"
                 ;;
+              "src/SystemPreferences/System Preferences")
+                rel="Applications/System Preferences.app/Contents/MacOS/System Preferences"
+                ;;
+              src/SystemPreferences/PreferencePaneHelper)
+                rel="Applications/System Preferences.app/Contents/Helpers/PreferencePaneHelper"
+                ;;
               *)
                 echo "::error::manifest entry has empty install_name and no known install path: $line"
                 exit 1
