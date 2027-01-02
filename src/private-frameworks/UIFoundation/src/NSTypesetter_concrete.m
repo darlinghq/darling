@@ -55,6 +55,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 - (void) _updateBidiLevelsForRange: (NSRange) range;
 - (uint8_t) _bidiBaseLevelOfParagraph: (NSRange) paragraph;
 - (CGFloat) _spaceWidthAtCharacterIndex: (NSUInteger) characterIndex;
+- (CGFloat) _widthOfColumnAtCharacterIndex: (NSUInteger) characterIndex terminators: (NSCharacterSet *) terminators limit: (CGFloat) limit;
 - (BOOL) _spaceBetweenFragment: (NSRange) left andFragment: (NSRange) right lineEnd: (NSUInteger) lineEnd;
 @end
 
@@ -714,9 +715,22 @@ static NSArray *layoutBlocks(NSParagraphStyle *style) {
                                                 maxLocation: NSMaxX(_scanRect) - margin];
                     CGFloat nextx;
 
-                    if (tab != nil)
+                    if (tab != nil) {
+                        // The text up to the next tab ends at a right tab stop, and has its middle at a center one. With
+                        // column terminators (a decimal tab stop) what is before the first of them ends there. Text
+                        // without the room for that follows the tab directly.
+                        NSTextAlignment alignment = [tab alignment];
+                        NSCharacterSet *terminators = [[tab options] objectForKey: NSTabColumnTerminatorsAttributeName];
                         nextx = [tab location];
-                    else {
+                        if (alignment == NSRightTextAlignment || alignment == NSCenterTextAlignment ||
+                            (alignment == NSNaturalTextAlignment && terminators != nil)) {
+                            CGFloat share = alignment == NSCenterTextAlignment ? 0.5 : 1;
+                            CGFloat width = [self _widthOfColumnAtCharacterIndex: glyphIndex + 1
+                                    terminators: terminators
+                                          limit: (nextx - x) / share];
+                            nextx = MAX(x, nextx - width * share);
+                        }
+                    } else {
                         CGFloat interval =
                                 [UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle defaultTabInterval];
 
@@ -1407,6 +1421,56 @@ static NSArray *layoutBlocks(NSParagraphStyle *style) {
     NSGlyph glyph = NSNullGlyph;
     [font getGlyphs: &glyph forCharacters: &space length: 1];
     return [font advancementForGlyph: glyph].width + _UIFKerningForAttributes(attributes).spacing;
+}
+
+// The width of the text from a character to the next tab, the end of the line or the first of the terminators. The
+// measuring stops past the limit: the text does not fit before its tab stop then, however long it is.
+- (CGFloat) _widthOfColumnAtCharacterIndex: (NSUInteger) characterIndex
+                               terminators: (NSCharacterSet *) terminators
+                                     limit: (CGFloat) limit
+{
+    NSAttributedString *attributedString = UIF_EXTRA_NSTypesetter(self)->_attributedString;
+    NSString *string = [attributedString string];
+    NSUInteger length = [string length];
+    NSCharacterSet *newlines = [NSCharacterSet newlineCharacterSet];
+    NSTypesetter *target = _targetTypesetter != nil ? _targetTypesetter : self;
+    CGFloat width = 0;
+
+    while (characterIndex < length && width <= limit) {
+        NSRange run;
+        NSDictionary *attributes = [attributedString attributesAtIndex: characterIndex effectiveRange: &run];
+        NSFont *font = [target substituteFontForFont: NSFontAttributeInDictionary(attributes)];
+        _UIFKerning kerning = _UIFKerningForAttributes(attributes);
+        NSGlyph previous = NSNullGlyph;
+
+        for (; characterIndex < NSMaxRange(run) && width <= limit; characterIndex++) {
+            unichar character = [string characterAtIndex: characterIndex];
+            if (character == '\t' || [newlines characterIsMember: character] || [terminators characterIsMember: character])
+                return width;
+
+            _UIFGlyphSequence *sequence =
+                    [UIF_EXTRA_NSTypesetter(self)->_layoutManager _glyphSequenceAtCharacterIndex: characterIndex];
+            if (sequence != nil) {
+                if (characterIndex == sequence->_range.location)
+                    width += _UIFKernedAdvance(kerning, sequence->_width);
+                previous = NSNullGlyph;
+            } else if (character == NSAttachmentCharacter) {
+                NSTextAttachment *attachment = [attributes objectForKey: NSAttachmentAttributeName];
+                id<NSTextAttachmentCell> cell = [attachment attachmentCell];
+                CGRect bounds;
+                width += NSTextAttachmentLayoutBounds(attachment, cell, attributes, characterIndex, &bounds)
+                        ? bounds.size.width : [cell cellSize].width;
+                previous = NSNullGlyph;
+            } else {
+                NSGlyph glyph = [UIF_EXTRA_NSTypesetter(self)->_layoutManager glyphAtIndex: characterIndex];
+                if (glyph == NSControlGlyph || font == nil)
+                    continue;
+                width += _UIFGlyphAdvance(font, kerning, glyph, previous);
+                previous = glyph;
+            }
+        }
+    }
+    return width;
 }
 
 - (void) fetchAttributes {

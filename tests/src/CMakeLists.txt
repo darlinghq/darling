@@ -1359,6 +1359,7 @@ foreach (entry IN ITEMS
 		"appkit_outline_view_column_indentation|cocotron/tests/appkit-outline-view-column-indentation.m|AppKit|DISPLAY"
 		"appkit_posted_pointer_event_window|cocotron/tests/appkit-posted-pointer-event-window.m|AppKit,ApplicationServices,CoreGraphics|DISPLAY"
 		"appkit_print_info_settings|cocotron/tests/appkit-print-info-settings.m|AppKit|"
+		"appkit_print_header_footer|cocotron/tests/appkit-print-header-footer.m|AppKit,CoreGraphics|"
 		"appkit_progress_intrinsic_size|cocotron/tests/appkit-progress-intrinsic-size.m|AppKit|DISPLAY"
 		"appkit_ruler_mark_color|cocotron/tests/appkit-ruler-mark-color.m|AppKit|"
 		"appkit_screen_display_link|cocotron/tests/appkit-screen-display-link.m|AppKit,QuartzCore|DISPLAY"
@@ -1552,6 +1553,8 @@ foreach (entry IN ITEMS
 		"cfurlcredential|cfnetwork/tests/cfurlcredential.m|CFNetwork,CoreFoundation|"
 		"cfurlrequest_http_message|cfnetwork/tests/cfurlrequest-http-message.m|CFNetwork,CoreFoundation|"
 		"cfurlresponse_expiration_time|cfnetwork/tests/cfurlresponse-expiration-time.m|CFNetwork,CoreFoundation|"
+		"nsurlprotectionspace_traps|cfnetwork/tests/nsurlprotectionspace-traps.m|Foundation,CFNetwork,CoreFoundation|"
+		"url_set_resource_property_leak|corefoundation/tests/url-set-resource-property-leak.m|Foundation,CoreFoundation|"
 		"xnu_memorystatus_pressure|xnu/darling/tests/memorystatus-pressure.c||"
 		"foundation_nsbundle_principal_class_main|foundation/tests/nsbundle-principal-class-main.m|Foundation|"
 		"foundation_nsbundle_url_arguments|foundation/tests/nsbundle-url-arguments.m|Foundation|"
@@ -7464,10 +7467,11 @@ darling_guest_test(avfaudio_record_permission LIBRARIES Foundation AVFoundation 
 	endif()
 endif()
 
-# UIFoundation: hit testing of tabs and attachments, and the height and baseline of lines
+# UIFoundation: hit testing of tabs and attachments, the height and baseline of lines, and the text after a tab
 if (COMPONENT_gui)
 	darling_guest_test(uifoundation_hit_test_tabs DISPLAY LIBRARIES AppKit)
 	darling_guest_test(uifoundation_line_heights DISPLAY LIBRARIES AppKit)
+	darling_guest_test(uifoundation_tab_stop_alignment DISPLAY LIBRARIES AppKit)
 endif()
 
 # HealthKit without health data, from Objective-C
