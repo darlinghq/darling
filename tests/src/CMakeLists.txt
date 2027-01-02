@@ -61,6 +61,7 @@ if ("x86_64" IN_LIST DARLING_ARCHS)
 	set_tests_properties(dyld_catalyst_version_checks_forced_x86_64 PROPERTIES TIMEOUT 120)
 endif()
 
+darling_guest_test(library_standard_folders)
 darling_guest_test(contacts_change_history ARCHS x86_64 LIBRARIES Foundation Contacts)
 # LaunchServices: the types of disk images (DiskImageMounter.app must be installed, it declares them)
 if (COMPONENT_gui)
@@ -81,7 +82,15 @@ darling_guest_test(launchservices_open_relative_path LIBRARIES AppKit CoreServic
 # Which save operations leave an NSDocument edited and at its file.
 darling_guest_test(appkit_document_save_copy ARCHS x86_64 i386 arm64 LIBRARIES AppKit)
 # LaunchServices: items opened before launchservicesd has registered the applications, in a prefix of its own
-add_test(NAME launchservices_first_start COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/../launchservices-first-start.sh)
+set(first_lookups)
+foreach (arch x86_64 i386)
+	if (arch IN_LIST DARLING_ARCHS)
+		add_darling_executable(launchservices_first_lookups_${arch} ARCHS ${arch} SOURCES launchservices_first_lookups.c)
+		target_link_libraries(launchservices_first_lookups_${arch} CoreServices sqlite3)
+		list(APPEND first_lookups $<TARGET_FILE:launchservices_first_lookups_${arch}>)
+	endif()
+endforeach()
+add_test(NAME launchservices_first_start COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/../launchservices-first-start.sh darling ${first_lookups})
 set_tests_properties(launchservices_first_start PROPERTIES TIMEOUT 900 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
 # LaunchServices: the applications inside an application, and the types they declare
 darling_guest_test(launchservices_nested_applications LIBRARIES CoreServices)
@@ -392,6 +401,24 @@ darling_guest_test(qd_palette_recompose DISPLAY ARCHS i386 LIBRARIES Carbon)
 if (TARGET qd_palette_recompose_i386)
 	# SetDepth changes the screen only for a program linked against an SDK before 10.6
 	target_link_options(qd_palette_recompose_i386 PRIVATE -Wl,-sdk_version,10.5)
+endif()
+
+# truncl() and the other long double rounding functions, also the sign of a zero result
+darling_guest_test(libm_rounding_signs ARCHS x86_64 i386 arm64 LIBRARIES system)
+
+# pow(), powf(), powl() and the vForce and vfp forms: the sign of a power of a negative number
+darling_guest_test(libm_pow_signs ARCHS x86_64 i386 arm64 LIBRARIES Accelerate)
+if (DARLING_PPC AND TARGET Accelerate_ppc)
+	darling_ppc_executable(libm_pow_signs_ppc
+		SOURCES libm_pow_signs.c
+		START_FILE crt1.10.5
+		# above the lowest address that Linux allows by default (vm.mmap_min_addr)
+		LINK_OPTIONS -pagezero_size 0x10000
+		LIBRARIES Accelerate system)
+	add_custom_target(libm_pow_signs_ppc_build ALL)
+	add_dependencies(libm_pow_signs_ppc_build libm_pow_signs_ppc_ppc)
+	add_test(NAME libm_pow_signs_ppc COMMAND ${DARLING_TEST_RUNNER} "$<TARGET_PROPERTY:libm_pow_signs_ppc_ppc,PPC_FILE>")
+	set_tests_properties(libm_pow_signs_ppc PROPERTIES TIMEOUT 240)
 endif()
 
 # QuickDraw: a row length the program stores in the pixel map of an offscreen world
@@ -986,6 +1013,25 @@ if (DARLING_PPC)
 	set_tests_properties(madvise_reclaim_ppc PROPERTIES TIMEOUT 120)
 endif()
 
+# The linear algebra tests of listed-tests.cmake in a ppc process, where OpenBLAS's big-endian C kernels are used
+if (DARLING_PPC AND TARGET LAPACK_ppc)
+	foreach (test accelerate_blas accelerate_blas_interface accelerate_lapack)
+		darling_ppc_executable(${test}_ppc
+			SOURCES ${test}.c
+			INCLUDE_DIRECTORIES
+				"${CMAKE_SOURCE_DIR}/src/frameworks/Accelerate/vecLib/BLAS/include"
+				"${CMAKE_SOURCE_DIR}/src/frameworks/Accelerate/vecLib/LAPACK/include"
+			START_FILE crt1.10.5
+			# above the lowest address that Linux allows by default (vm.mmap_min_addr)
+			LINK_OPTIONS -pagezero_size 0x10000
+			LIBRARIES system BLAS LAPACK)
+		add_custom_target(${test}_ppc_build ALL)
+		add_dependencies(${test}_ppc_build ${test}_ppc_ppc)
+		add_test(NAME ${test}_ppc COMMAND ${DARLING_TEST_RUNNER} "$<TARGET_PROPERTY:${test}_ppc_ppc,PPC_FILE>")
+		set_tests_properties(${test}_ppc PROPERTIES TIMEOUT 1200)
+	endforeach()
+endif()
+
 set(pending_submodule_tests
 	appkit_layout_huge_intrinsic_size
 	appkit_layout_huge_sizes
@@ -1082,6 +1128,7 @@ foreach (entry IN ITEMS
 		"cfurl_bookmark_alias_record|corefoundation/tests/cfurl-bookmark-alias-record.m|CoreFoundation,CoreServices|"
 		"exception_identity_protected|darlingserver/tests/exception-identity-protected.c||X86_64"
 		"proc_pidpathinfo|xnu/darling/tests/proc-pidpathinfo.c||"
+		"md5_path|text_cmds/tests/md5-path.c||"
 		"xpc_decode_lifetime|libxpc/test/decode-lifetime.c||"
 		"xpc_dictionary_dropped_reply|libxpc/test/dictionary-dropped-reply.c||"
 		"xpc_dictionary_remove_value|libxpc/test/dictionary-remove-value.c||"
@@ -1955,6 +2002,40 @@ foreach (arch IN ITEMS x86_64 i386 arm64)
 		add_dependencies(fork_dlopen_initializer_${arch} fork_dlopen_initializer_lib)
 	endif()
 endforeach()
+
+# dyld: a library path spelt in another case than the file system has it
+set(DYLIB_INSTALL_NAME "@rpath/libdyld_name_lookup_lib.dylib")
+add_darling_library(dyld_name_lookup_lib ${CMAKE_CURRENT_LIST_DIR}/dyld_name_lookup_lib.c)
+target_link_libraries(dyld_name_lookup_lib system)
+unset(DYLIB_INSTALL_NAME)
+foreach (arch IN ITEMS x86_64 i386 arm64)
+	if ("${arch}" IN_LIST DARLING_ARCHS)
+		add_darling_executable(dyld_name_lookup_${arch} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_LIST_DIR}/dyld_name_lookup.c)
+		target_link_libraries(dyld_name_lookup_${arch} system)
+		set_property(TARGET dyld_name_lookup_${arch} APPEND_STRING PROPERTY LINK_FLAGS
+			" -Wl,-rpath,@executable_path/../Plugins")
+		add_dependencies(dyld_name_lookup_${arch} dyld_name_lookup_lib)
+		add_test(NAME dyld_name_lookup_${arch} COMMAND ${DARLING_TEST_RUNNER}
+			$<TARGET_FILE:dyld_name_lookup_${arch}> $<TARGET_FILE:dyld_name_lookup_lib>)
+		set_tests_properties(dyld_name_lookup_${arch} PROPERTIES TIMEOUT 240)
+	endif()
+endforeach()
+if (DARLING_PPC)
+	darling_ppc_library(dyld_name_lookup_ppc_lib
+		SOURCES dyld_name_lookup_lib.c
+		INSTALL_NAME "@rpath/libdyld_name_lookup_lib.dylib"
+		LIBRARIES system)
+	darling_ppc_executable(dyld_name_lookup
+		SOURCES dyld_name_lookup.c
+		START_FILE crt1.10.5
+		LINK_OPTIONS -rpath @executable_path/../Plugins
+		LIBRARIES system)
+	add_custom_target(dyld_name_lookup_ppc_build ALL)
+	add_dependencies(dyld_name_lookup_ppc_build dyld_name_lookup_ppc dyld_name_lookup_ppc_lib_ppc)
+	add_test(NAME dyld_name_lookup_ppc COMMAND ${DARLING_TEST_RUNNER}
+		"$<TARGET_PROPERTY:dyld_name_lookup_ppc,PPC_FILE>" "$<TARGET_PROPERTY:dyld_name_lookup_ppc_lib_ppc,PPC_FILE>")
+	set_tests_properties(dyld_name_lookup_ppc PROPERTIES TIMEOUT 240)
+endif()
 
 # libsystem_kernel: joined threads leave no memory mapped behind
 darling_guest_test(thread_exit_memory ARCHS x86_64 i386 arm64)
@@ -5815,6 +5896,37 @@ if ("x86_64" IN_LIST DARLING_ARCHS)
 		$<TARGET_FILE:cg_event_post_window_system_x86_64>)
 	set_tests_properties(cg_event_post_window_system_x86_64 PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
 endif()
+# The flags of keys typed with XTest (X11) or a virtual keyboard (Wayland), from cocotron's tests
+foreach (arch IN ITEMS x86_64 i386)
+	set(source "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/appkit-keyboard-numeric-pad.m")
+	if (NOT "${arch}" IN_LIST DARLING_ARCHS OR NOT EXISTS "${source}")
+		continue()
+	endif()
+	set(target cocotron_appkit_keyboard_numeric_pad_${arch})
+	add_darling_executable(${target} ARCHS ${arch} SOURCES "${source}")
+	target_link_libraries(${target} system objc Foundation AppKit ApplicationServices)
+	add_test(NAME cocotron_appkit_keyboard_numeric_pad_x11_${arch} COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-x11.sh
+		sh -c "command -v xdotool >/dev/null || exit 77; exec \"$@\"" sh
+		bash "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/appkit-keyboard-numeric-pad-x11.sh" ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+	add_test(NAME cocotron_appkit_keyboard_numeric_pad_wayland_${arch} COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-wayland.sh
+		sh -c "command -v wtype >/dev/null && [ -n \"$SWAYSOCK\" ] || exit 77; exec \"$@\"" sh
+		bash "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/appkit-keyboard-numeric-pad-wayland.sh" ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+	set_tests_properties(cocotron_appkit_keyboard_numeric_pad_x11_${arch} cocotron_appkit_keyboard_numeric_pad_wayland_${arch}
+		PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+endforeach()
+
+# coreaudiod, asked over Mach like a simulator runtime asks it; it plays silence
+foreach (arch IN ITEMS x86_64 i386)
+	if (NOT "${arch}" IN_LIST DARLING_ARCHS OR NOT EXISTS "${CMAKE_SOURCE_DIR}/tests/coreaudio/test_coreaudiod.c")
+		continue()
+	endif()
+	set(target coreaudiod_service_${arch})
+	add_darling_executable(${target} ARCHS ${arch} SOURCES "${CMAKE_SOURCE_DIR}/tests/coreaudio/test_coreaudiod.c")
+	target_link_libraries(${target} system CoreAudio CoreFoundation)
+	add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+	set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
+endforeach()
+
 # CoreGraphics: listening event taps see the input of other processes (needs an X server with a window manager and xdotool)
 foreach (arch IN ITEMS x86_64 i386)
 	if (NOT "${arch}" IN_LIST DARLING_ARCHS)
@@ -6786,6 +6898,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftAVFoundation AND TARGET swiftNetwork A
 			"coregraphics_clip_rects|CoreGraphics"
 			"nw_listener_state|Network,Foundation"
 			"localized_string_resource_codable|Foundation"
+			"localized_string_resource_locale|Foundation"
 			"avfoundation_variant_metadata|AVFoundation,CoreMedia,Foundation|-parse-as-library"
 			"foundation_comparison_result_codable|Foundation")
 		string(REPLACE "|" ";" entry "${entry};")

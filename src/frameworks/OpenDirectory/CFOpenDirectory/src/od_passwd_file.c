@@ -63,12 +63,10 @@ static int writeEntry(FILE* out, char* fields[MAX_FIELDS], int count)
 	return 0;
 }
 
-int odpw_update_user(const char* path, enum odpw_format format, const char* name,
-		const struct odpw_changes* changes, bool* found)
+// Replaces fields of the entry for `name`, which has `expected` fields; a NULL replacement keeps the field.
+static int updateEntry(const char* path, int expected, const char* name,
+		const char* const replacements[MAX_FIELDS], bool* found)
 {
-	const int expected = format == ODPW_MASTER ? 10 : 7;
-	const int gecosIndex = format == ODPW_MASTER ? 7 : 4;
-	const int shellIndex = expected - 1;
 	FILE* in = NULL;
 	FILE* out = NULL;
 	char* tmpPath = NULL;
@@ -79,7 +77,12 @@ int odpw_update_user(const char* path, enum odpw_format format, const char* name
 	struct stat st;
 
 	*found = false;
-	if (!valueIsValid(changes->gecos) || !valueIsValid(changes->shell) || strpbrk(name, ":\n") != NULL)
+	for (int i = 0; i < expected; i++)
+	{
+		if (!valueIsValid(replacements[i]))
+			return EINVAL;
+	}
+	if (strpbrk(name, ":\n") != NULL)
 		return EINVAL;
 
 	in = fopen(path, "r");
@@ -152,10 +155,11 @@ int odpw_update_user(const char* path, enum odpw_format format, const char* name
 		if (copy != NULL && count == expected && strcmp(fields[0], name) == 0)
 		{
 			*found = true;
-			if (changes->gecos != NULL)
-				fields[gecosIndex] = (char*) changes->gecos;
-			if (changes->shell != NULL)
-				fields[shellIndex] = (char*) changes->shell;
+			for (int i = 0; i < expected; i++)
+			{
+				if (replacements[i] != NULL)
+					fields[i] = (char*) replacements[i];
+			}
 			if (writeEntry(out, fields, count) == EOF || (hasNewline && fputc('\n', out) == EOF))
 				err = errno ? errno : EIO;
 		}
@@ -202,5 +206,50 @@ done:
 	free(line);
 	if (err != 0)
 		*found = false;
+	return err;
+}
+
+int odpw_update_user(const char* path, enum odpw_format format, const char* name,
+		const struct odpw_changes* changes, bool* found)
+{
+	const int expected = format == ODPW_MASTER ? 10 : 7;
+	const char* replacements[MAX_FIELDS] = { NULL };
+
+	replacements[format == ODPW_MASTER ? 7 : 4] = changes->gecos;
+	replacements[expected - 1] = changes->shell;
+	return updateEntry(path, expected, name, replacements, found);
+}
+
+int odpw_update_group(const char* path, const char* name, const char* members, bool* found)
+{
+	const char* replacements[MAX_FIELDS] = { NULL };
+
+	replacements[3] = members;
+	return updateEntry(path, 4, name, replacements, found);
+}
+
+int odpw_enumerate(const char* path, void (*entry)(const char* name, const char* number, void* context), void* context)
+{
+	FILE* in = fopen(path, "r");
+	char* line = NULL;
+	size_t lineSize = 0;
+	ssize_t length;
+
+	if (in == NULL)
+		return errno;
+
+	while ((length = getline(&line, &lineSize, in)) != -1)
+	{
+		char* fields[MAX_FIELDS];
+
+		if (length > 0 && line[length - 1] == '\n')
+			line[length - 1] = '\0';
+		if (line[0] != '#' && splitFields(line, fields) >= 4 && fields[0][0] != '\0')
+			entry(fields[0], fields[2], context);
+	}
+
+	int err = ferror(in) ? EIO : 0;
+	free(line);
+	fclose(in);
 	return err;
 }

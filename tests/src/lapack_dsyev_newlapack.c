@@ -159,7 +159,8 @@ int main(void) {
 
     n = 1; lda = 1; lwork = 2; a1 = NAN;
     f_new(&jn, &up, &n, &a1, &lda, &w1, work, &lwork, &info);
-    if (info != 1) return 12;
+    /* The reference routine and macOS (26.7.3 x86_64, 27.3 arm64) return the NaN as the eigenvalue. */
+    if (info != 0 || !isnan(w1)) return 12;
 
     printf("PASS lapack_dsyev_newlapack\n");
     return 0;

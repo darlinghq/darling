@@ -225,6 +225,14 @@ The original file headers and Apache License 2.0 with Runtime Library Exception 
   `share/licenses/darling-swift-protobuf`, `share/licenses/darling-swift-collections` and
   `share/licenses/darling-swift-async-algorithms`.
 
+## GRDB.swift, `src/external/GRDB.swift` (submodule)
+
+- Source: <https://github.com/groue/GRDB.swift>, tag `v5.26.1`, commit
+  `dd7e7f39e8e4d7a22d258d9809a882f914690b01`.
+- Copyright (C) 2015-2020 Gwendal Roué. MIT License (`LICENSE`).
+- Built unchanged as the private framework `GRDBInternal` by darling-swift. The build installs `LICENSE` under
+  `share/licenses/darling-grdb`.
+
 ## SwiftUI sources, `src/external/OpenSwiftUI` and its companions (submodules)
 
 Not part of this repository's own files; listed here because `SwiftUI.framework` is built from them
@@ -395,6 +403,20 @@ organisation: `main` is the upstream history, `master` is upstream plus Darling'
 - Use: the code generator of the 68k JIT. `sljit_src/sljitLir.c` and the files it includes are built into
   `libdarling-m68k.so`, configured by `src/startup/mldr/emu/m68k/sljitConfigPre.h`, with hidden symbols. The build
   installs the licence text under `usr/share/licenses/darling-sljit`.
+
+## OpenBLAS and the reference LAPACK, `src/external/openblas` (submodule)
+
+- OpenBLAS: Copyright (c) 2011-2014, The OpenBLAS Project. It is based on GotoBLAS2, Copyright 2009, 2010 The University
+  of Texas at Austin.
+- LAPACK (`lapack-netlib`): Copyright (c) 1992-2023 The University of Tennessee and The University of Tennessee Research
+  Foundation; (c) 2000-2023 The University of California Berkeley; (c) 2006-2023 The University of Colorado Denver.
+- Source: <https://github.com/OpenMathLib/OpenBLAS>, release 0.3.34, through the
+  <https://github.com/darlinghq/darling-openblas> fork, whose `darling` branch adds the build files and the thread and
+  memory code in `darling/`.
+- Licence: BSD 3-clause for OpenBLAS (`LICENSE`), BSD 2-clause for the code of GotoBLAS2 (in the files), modified BSD for
+  LAPACK (`lapack-netlib/LICENSE`).
+- Use: Accelerate's `libBLAS.dylib` and `libLAPACK.dylib` are built from it. The build installs the licence texts under
+  `usr/share/licenses/darling-openblas`.
 
 ## MediaPipe Selfie Segmentation, `src/frameworks/Vision/Resources`
 

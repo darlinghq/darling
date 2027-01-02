@@ -213,7 +213,11 @@
       ]
     },
     "DSTools": {
-      "dir": "src/external/DSTools"
+      "dir": "src/external/DSTools",
+      "extra_paths": [
+        "src/opendirectory_internal",
+        "src/external/OpenDirectory"
+      ]
     },
     "DirectoryService": {
       "dir": "src/external/DirectoryService",

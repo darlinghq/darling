@@ -537,6 +537,14 @@ float powf( float x, float y )
         return (float) d;
     }
     
+    // A negative x is left here only with an integer y. The logarithm below works
+    // on |x|, so an odd y gives the result its sign back (C99 F.9.4.4).
+    if( x < 0.0f )
+    {
+        float r = powf( fabsx, y );
+        return yOneBit ? -r : r;
+    }
+
     //deal with 
         
     //Do pow the hard way
