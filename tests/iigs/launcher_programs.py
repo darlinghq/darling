@@ -14,6 +14,7 @@ START = "c2 30 4b ab"                                         # 16-bit registers
 QUIT = ["22 a8 00 e1 29 20", ("long", "quit"), "00 00"]       # Quit of GS/OS, and a software break if it comes back
 UNKNOWN_CALL = "22 a8 00 e1 77 20 00 00 00 00"                # a call of GS/OS with a number that is not known
 MESSAGE = b"This program needs another system. Press a key to quit."
+BRANCHES = {"back": b"\xf0", "differs": b"\xd0", "less": b"\x90"}
 
 
 def word(value):
@@ -26,7 +27,7 @@ def tool(number):
 
 def program(out, name, code, data=(), pointers=()):
 	"""The parts of the code are hexadecimal text, bytes, and (kind, label): push = the address on the stack, long = the address, near = its
-	low word, here = the label itself, back = BEQ to it, less = BCC to it. The data are (label, bytes), and the pointers
+	low word, here = the label itself, back = BEQ to it, differs = BNE to it, less = BCC to it. The data are (label, bytes), and the pointers
 	in them (label, offset, label that it points to)."""
 	image, relocations, labels, wanted = bytearray(), [], {}, []
 	for part in [START, *code]:
@@ -36,8 +37,8 @@ def program(out, name, code, data=(), pointers=()):
 			image += part
 		elif part[0] == "here":
 			labels[part[1]] = len(image)
-		elif part[0] in ("back", "less"):
-			image += (b"\xf0" if part[0] == "back" else b"\x90") + bytes([labels[part[1]] - len(image) - 2 & 255])
+		elif part[0] in BRANCHES:
+			image += BRANCHES[part[0]] + bytes([labels[part[1]] - len(image) - 2 & 255])
 		elif part[0] == "push":
 			wanted += [(len(image) + 1, part[1], 2, -16), (len(image) + 4, part[1], 2, 0)]
 			image += b"\xf4\0\0\xf4\0\0"
@@ -69,6 +70,10 @@ TRY_DISK = "a2 00 60 e2 20 af e9 c0 00 af ec c0 00 c9 d5 f0 03 ca d0 f5 af e8 c0
 TICKS = [word(0), word(0), tool(0x1006), "68 fa"] # TickCount, its low word in A
 SEARCH = [*TICKS, "85 0c", ("here", "again"), TRY_DISK, word(0), word(0x000a), ("push", "event"), tool(0x0a06), "68", *TICKS,
 	"38 e5 0c c9 60 09", ("less", "again")]
+# 300 times: another color, so that the screen is drawn again, and then a wait until the count of the ticks is one more than it was. A count that
+# has gone past that number would not come back to it before the time of the test is over.
+EACH_TICK = ["a9 2c 01 85 0c", ("here", "next"), word(0), word(0), "a5 0c 48", tool(0x1004), *TICKS, "1a 85 0e",
+	("here", "same"), *TICKS, "c5 0e", ("differs", "same"), "c6 0c", ("differs", "next")]
 
 # Line 100 asks for an interrupt; the program goes on until the routine has run 60 times. The routine adds one to the byte behind it: PHB, PHK, PLB,
 # PER, LDY #0, LDA (1,S),Y, INC, STA (1,S),Y, PLX twice, PLB, CLC, RTL
@@ -111,6 +116,7 @@ def write(out):
 	program(out, "Tries the disk and waits", [TRY_DISK, *MANAGERS, *SAY, *WAIT, *QUIT], WORDS)
 	program(out, "Reads the disk and looks for events", [*MANAGERS, *SAY, *SEARCH, *QUIT], WORDS)
 	program(out, "Reads the disk", ["e2 20 af e9 c0 00 af ec c0 00 c9 d5 d0 f8 db"])
+	program(out, "Waits for each tick", [*MANAGERS, *EACH_TICK, *QUIT])
 	program(out, "Waits for a line of the screen", [*MANAGERS, *LINES, *QUIT], ROUTINE)
 	# MessageCenter deletes the message with the files that were opened with the program. There is a software break if there is none.
 	program(out, "Wants a document", [word(3), word(1), word(0), word(0), tool(0x1501), "90 02 00 00", *QUIT])

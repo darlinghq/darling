@@ -105,9 +105,17 @@ static Point limited(const struct iigs_managers *managers, Point where)
 	return where;
 }
 
+uint32_t iigs_event_ticks(const struct iigs_managers *managers)
+{
+	const struct iigs_tools_host *host = &managers->dispatch->tools->host;
+	return host->ticks ? (uint32_t)host->ticks(host->context) : (uint32_t)TickCount();
+}
+
 static struct iigs_event from_record(const struct iigs_managers *managers, const EventRecord *record)
 {
-	struct iigs_event event = {.what = record->what, .when = (uint32_t)record->when, .where = limited(managers, record->where),
+	/* A program compares the time of an event with the tick count, so it is as far behind as that is. */
+	uint32_t behind = (uint32_t)TickCount() - iigs_event_ticks(managers);
+	struct iigs_event event = {.what = record->what, .when = (uint32_t)record->when - behind, .where = limited(managers, record->where),
 		.modifiers = (uint16_t)((record->modifiers & 0x1f81) | SECOND_BUTTON_UP)};
 	if (record->what == KEY_DOWN || record->what == AUTO_KEY) {
 		event.message = key_code((uint32_t)record->message);
@@ -440,7 +448,7 @@ static uint16_t clock_value(struct iigs_invocation *call)
 {
 	unsigned number = function(call);
 	look(managers_of(call));
-	call->value = number == 0x10 ? (uint32_t)TickCount() : number == 0x11 ? (uint32_t)GetDblTime() : (uint32_t)GetCaretTime();
+	call->value = number == 0x10 ? iigs_event_ticks(managers_of(call)) : number == 0x11 ? (uint32_t)GetDblTime() : (uint32_t)GetCaretTime();
 	return 0;
 }
 
