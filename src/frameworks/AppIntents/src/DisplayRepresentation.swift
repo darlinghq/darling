@@ -63,9 +63,15 @@ public struct DisplayRepresentation: Equatable, ExpressibleByStringLiteral, Send
 @available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
 extension DisplayRepresentation {
     /// The parts of a representation that a caller asks for.
-    // Not in Apple's documentation: only the type's name is known, from the symbols applications import, so it has
-    // no public members.
-    public struct Components: Sendable {
+    // Not in the public SDK; the names are those Notes imports.
+    // GUESS: that it is an option set, its raw values, and that text stands for the title and subtitle.
+    public struct Components: OptionSet, Sendable {
+        public let rawValue: Int
+        public init(rawValue: Int) { self.rawValue = rawValue }
+        /// The title and subtitle.
+        public static var text: Components { Components(rawValue: 1) }
+        /// The image.
+        public static var image: Components { Components(rawValue: 2) }
     }
 
     /// An image named by its file, its symbol or its data. Nothing is loaded until the image is drawn.

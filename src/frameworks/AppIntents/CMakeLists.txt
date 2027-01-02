@@ -33,6 +33,8 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 			src/IntentPerson.swift
 			src/IntentDialog.swift
 			src/ParameterOptions.swift
+			src/SearchIntents.swift
+			src/Confirmation.swift
 			src/AppIntentError.swift
 			src/IntentParameter.swift
 			src/EntityProperty.swift
