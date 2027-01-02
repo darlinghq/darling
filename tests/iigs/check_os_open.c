@@ -432,7 +432,8 @@ static void resources(struct context *ctx)
 	CHECK(fstatat(ctx->dir, "Forked", &before, 0) == 0);
 	fork = opened(ctx, ":Work:Forked", 0, 1);
 	CHECK(close_number(ctx, fork) == 0 && fstatat(ctx->dir, "Forked", &after, 0) == 0);
-	CHECK(before.st_ctim.tv_sec == after.st_ctim.tv_sec && before.st_ctim.tv_nsec == after.st_ctim.tv_nsec);
+	struct timespec before_ctim = os_test_ctim(&before), after_ctim = os_test_ctim(&after);
+	CHECK(before_ctim.tv_sec == after_ctim.tv_sec && before_ctim.tv_nsec == after_ctim.tv_nsec);
 
 	/* The fork that it had before is there while it is written to. */
 	fork = opened(ctx, ":Work:Forked", 3, 1);

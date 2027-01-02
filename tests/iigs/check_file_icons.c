@@ -353,6 +353,21 @@ static void writeFile(const char *path, const uint8_t *bytes, size_t length)
 	assert(close(fd) == 0);
 }
 
+static int set_attr(const char *path, const char *name, const void *value, size_t size)
+{
+#ifdef __APPLE__
+	return setxattr(path, name, value, size, 0, 0);
+#else
+	char full[64];
+	int length = snprintf(full, sizeof(full), "user.%s", name);
+	if (length < 0 || (size_t)length >= sizeof(full)) {
+		errno = ENAMETOOLONG;
+		return -1;
+	}
+	return setxattr(path, full, value, size, 0);
+#endif
+}
+
 static void writeIcon(const char *path, uint8_t fill)
 {
 	uint8_t bytes[256];
@@ -361,7 +376,7 @@ static void writeIcon(const char *path, uint8_t fill)
 	put16(bytes + at, 0);
 	writeFile(path, bytes, at + 2);
 	uint8_t info[32] = "CA  pdos";
-	assert(setxattr(path, "user.com.apple.FinderInfo", info, sizeof(info), 0) == 0);
+	assert(set_attr(path, "com.apple.FinderInfo", info, sizeof(info)) == 0);
 }
 
 static uint8_t *findIcon(const char *path, uint32_t creator)
@@ -414,7 +429,7 @@ static void testRecognition(void)
 	put16(bytes + at, 0);
 	writeFile("metadata/Icons/._Hidden,CA0000", bytes, at + 2);
 	uint8_t info[32] = "CA  pdos";
-	assert(setxattr("metadata/Icons/._Hidden,CA0000", "user.com.apple.FinderInfo", info, sizeof(info), 0) == 0);
+	assert(set_attr("metadata/Icons/._Hidden,CA0000", "com.apple.FinderInfo", info, sizeof(info)) == 0);
 
 	unsigned before = reads;
 	const char *const refused[] = {"metadata/NAME,B3000", "metadata/,B30000", "metadata/Plain.txt",
@@ -473,18 +488,30 @@ static void *concurrentLookup(void *path)
 	return NULL;
 }
 
+static int isCaseSensitive(void)
+{
+	int fd = open("case-probe", O_WRONLY | O_CREAT | O_EXCL, 0600);
+	assert(fd >= 0 && close(fd) == 0);
+	int missing = access("CASE-PROBE", F_OK) != 0;
+	assert(!missing || errno == ENOENT);
+	assert(unlink("case-probe") == 0);
+	return missing;
+}
+
 static void testCache(void)
 {
+	int caseSensitive = isCaseSensitive();
 	assert(mkdir("volume", 0700) == 0);
 	assert(mkdir("volume/iCoNs", 0700) == 0);
 	assert(mkdir("volume/files", 0700) == 0);
 	assert(mkdir("volume/files/Icons", 0700) == 0);
 	assert(mkdir("external", 0700) == 0);
 	writeIcon("external/Finder.Icons", 0);
-	assert(symlink("../external", "volume/Icons") == 0);
+	if (caseSensitive)
+		assert(symlink("../external", "volume/Icons") == 0);
 	writeFile("volume/files/Icons/Damaged", (const uint8_t *) "bad", 3);
 	uint8_t info[32] = "CA  pdos";
-	assert(setxattr("volume/files/Icons/Damaged", "user.com.apple.FinderInfo", info, sizeof(info), 0) == 0);
+	assert(set_attr("volume/files/Icons/Damaged", "com.apple.FinderInfo", info, sizeof(info)) == 0);
 	writeIcon("volume/iCoNs/Finder.Icons", 0x55);
 	writeIcon("volume/iCoNs/Aardvark", 0);
 	assert(symlink("../iCoNs/Finder.Icons", "volume/files/Icons/Finder.Icons") == 0);
@@ -524,7 +551,8 @@ static void testCache(void)
 	expectPixel(family, 32, 0, 0, black);
 	free(family);
 
-	assert(setxattr("volume/iCoNs/Aardvark", "user.com.apple.FinderInfo", "TEXTpdos", 8, 0) == 0);
+	uint8_t text[32] = "TEXTpdos";
+	assert(set_attr("volume/iCoNs/Aardvark", "com.apple.FinderInfo", text, sizeof(text)) == 0);
 	assert(!findIcon(example, pdos) && reads == 6);
 
 	writeIcon("volume/iCoNs/Aardvark", 0);
@@ -571,7 +599,9 @@ static void testDirectoryLimits(void)
 	concurrentLookup("many/Item");
 	concurrentLookup("many/Item");
 	assert(reads == before + 64);
-	writeIcon("many/Icons/FINDER.ICONS", 0);
+	// Exact-case precedence (Finder.Icons over FINDER.ICONS) only applies where both names can coexist.
+	if (isCaseSensitive())
+		writeIcon("many/Icons/FINDER.ICONS", 0);
 	writeIcon("many/Icons/Finder.Icons", 0x55);
 	uint8_t *family = findIcon("many/Item", pdos);
 	assert(family && reads == before + 128);
@@ -610,7 +640,7 @@ int main(void)
 	// The fixtures carry extended attributes, which not every file system has.
 	char folder[] = "iigs-file-icons.XXXXXX";
 	assert(mkdtemp(folder) && chdir(folder) == 0);
-	if (setxattr(".", "user.darling.test", "", 0, 0) != 0 && errno == ENOTSUP) {
+	if (set_attr(".", "darling.test", "", 0) != 0 && errno == ENOTSUP) {
 		assert(chdir("..") == 0 && rmdir(folder) == 0);
 		puts("skipped: the build folder's file system has no extended attributes");
 		return 77;

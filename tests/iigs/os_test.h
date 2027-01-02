@@ -231,14 +231,43 @@ static inline void outside_snapshot(struct outside *outside)
 	CHECK(fstatat(outside->fd, "Guard", &outside->before, AT_SYMLINK_NOFOLLOW) == 0);
 }
 
+static inline struct timespec os_test_atim(const struct stat *st)
+{
+#ifdef __APPLE__
+	return st->st_atimespec;
+#else
+	return st->st_atim;
+#endif
+}
+
+static inline struct timespec os_test_mtim(const struct stat *st)
+{
+#ifdef __APPLE__
+	return st->st_mtimespec;
+#else
+	return st->st_mtim;
+#endif
+}
+
+static inline struct timespec os_test_ctim(const struct stat *st)
+{
+#ifdef __APPLE__
+	return st->st_ctimespec;
+#else
+	return st->st_ctim;
+#endif
+}
+
 static inline void outside_finish(const struct outside *outside)
 {
 	struct stat after;
 	const struct stat *before = &outside->before;
 	CHECK(fstatat(outside->fd, "Guard", &after, AT_SYMLINK_NOFOLLOW) == 0);
 	CHECK(after.st_ino == before->st_ino && after.st_size == before->st_size && after.st_mode == before->st_mode);
-	CHECK(after.st_atim.tv_sec == before->st_atim.tv_sec && after.st_atim.tv_nsec == before->st_atim.tv_nsec);
-	CHECK(after.st_mtim.tv_sec == before->st_mtim.tv_sec && after.st_mtim.tv_nsec == before->st_mtim.tv_nsec);
+	struct timespec before_atim = os_test_atim(before), after_atim = os_test_atim(&after);
+	struct timespec before_mtim = os_test_mtim(before), after_mtim = os_test_mtim(&after);
+	CHECK(after_atim.tv_sec == before_atim.tv_sec && after_atim.tv_nsec == before_atim.tv_nsec);
+	CHECK(after_mtim.tv_sec == before_mtim.tv_sec && after_mtim.tv_nsec == before_mtim.tv_nsec);
 	int reader = openat(outside->fd, "Guard", O_RDONLY | O_NOFOLLOW);
 	char contents[8] = {0};
 	CHECK(reader >= 0 && read(reader, contents, sizeof(contents)) == 7 && close(reader) == 0);
