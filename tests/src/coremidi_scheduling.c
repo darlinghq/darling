@@ -215,6 +215,16 @@ static void testSysex(MIDIEndpointRef destination)
     for (int i = 0; i < 600 && !completions; i++)
         usleep(5000);
     CHECK(completions == 1 && request.bytesToSend > 0);
+
+    // To nobody, which is no error
+    request.destination = 0x7ffff;
+    request.data = message;
+    request.bytesToSend = sizeof(message);
+    completions = 0;
+    CHECK(MIDISendSysex(&request) == noErr);
+    for (int i = 0; i < 600 && !completions; i++)
+        usleep(5000);
+    CHECK(completions == 1 && request.complete && request.bytesToSend == 0);
 }
 
 static void testNoDevices(MIDIEndpointRef destination)
@@ -223,6 +233,9 @@ static void testNoDevices(MIDIEndpointRef destination)
     MIDIDeviceRef device = 77;
     MIDIThruConnectionParams params;
     CFDataRef connections = NULL;
+    MIDISetupRef setup = 0;
+    CFArrayRef drivers = NULL;
+    CFStringRef driver = NULL;
 
     CHECK(MIDIEndpointGetEntity(destination, &entity) == kMIDIObjectNotFound && entity == 0);
     CHECK(MIDIEntityGetDevice(0, &device) == kMIDIObjectNotFound && device == 0);
@@ -230,6 +243,8 @@ static void testNoDevices(MIDIEndpointRef destination)
     CHECK(MIDIEntityGetSource(0, 0) == 0 && MIDIEntityGetDestination(0, 0) == 0);
     CHECK(MIDIGetNumberOfExternalDevices() == 0 && MIDIGetExternalDevice(0) == 0);
     CHECK(MIDIRestart() == noErr);
+    CHECK(MIDISetupGetCurrent(&setup) == -4 && MIDIGetSerialPortDrivers(&drivers) == -4);
+    CHECK(MIDIGetSerialPortOwner(CFSTR("port"), &driver) == -4);
     CHECK(offsetof(MIDIThruConnectionParams, channelMap) == 140 && sizeof(params) == 204);
     memset(&params, 0xAA, sizeof(params));
     MIDIThruConnectionParamsInitialize(&params);

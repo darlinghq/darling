@@ -1484,6 +1484,8 @@ OSStatus MIDIFlushOutput(MIDIEndpointRef dest)
     pthread_mutex_lock(&gMIDILock);
     if (dest) {
         DarlingMIDIObject *obj = findObjectLocked(dest);
+        /* QUIRK: an unknown destination gives paramErr, where other calls give kMIDIUnknownEndpoint. Not documented.
+         * Evidence: black-box observation on macOS 10.14.4 (tier 2). Test: coremidi_scheduling, testSchedule(). */
         if (!obj || obj->kind != DARLING_MIDI_DESTINATION) {
             pthread_mutex_unlock(&gMIDILock);
             return paramErr;
@@ -1510,6 +1512,10 @@ OSStatus MIDIRestart(void) { return 0; }
 /*
  * System exclusive messages go out in packets of up to 256 bytes, no faster than the
  * destination takes them.
+ *
+ * QUIRK: the packets have 256 bytes and the time stamp 0, and a request for an unknown destination succeeds and is
+ * completed in the same time as any other. Not documented. Evidence: black-box observation on macOS 10.14.4 (tier 2).
+ * Test: coremidi_scheduling, testSysex().
  */
 #define SYSEX_PACKET_BYTES 256
 #define SYSEX_DEFAULT_SPEED 3125 /* bytes per second, that of a MIDI 1.0 cable */
@@ -1645,6 +1651,13 @@ int32_t MIDIReceivedEventList(MIDIEndpointRef src, const MIDIEventList *evtlist)
 }
 
 /* ==================== Setups, Drivers & Thru Connections ==================== */
+
+/*
+ * QUIRK: the functions for setups and serial ports return unimpErr. Not documented, apart from being deprecated. Evidence:
+ * black-box observation of MIDISetupGetCurrent, MIDIGetSerialPortDrivers and MIDIGetSerialPortOwner on macOS 10.14.4
+ * (tier 2). GUESS: the other ones do the same. Those that create devices do it here because there are no devices.
+ * Test: coremidi_scheduling, testNoDevices().
+ */
 
 OSStatus MIDISetupCreate(MIDISetupRef *outSetup) { if (outSetup) *outSetup = 0; return unimpErr; }
 OSStatus MIDISetupDispose(MIDISetupRef setup) { (void)setup; return unimpErr; }
