@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: APSL-2.0 */
-/* Mach traps dyld calls, over raw svc. Trap numbers are the public syscall_sw.h values.
+/* Mach traps dyld calls, over raw system calls. Trap numbers are the public syscall_sw.h values.
  * Host fallback ops support added 2026-12-17 under the same APSL-2.0 terms (no GPL headers included). */
 #include "rt.h"
 
@@ -26,7 +26,7 @@ _Static_assert(__builtin_offsetof(rt_mach_host_ops_t, mach_msg_fn) == 8 &&
 	__builtin_offsetof(rt_mach_host_ops_t, mach_msg_overwrite_fn) == 16, "host ops layout drifted from libsystem/mach_host_ops.h");
 
 port_t mach_task_self_;
-unsigned long vm_page_size = 16384, vm_kernel_page_mask = 16383;
+unsigned long vm_page_size = RT_PAGE, vm_kernel_page_mask = RT_PAGE - 1;
 static const rt_mach_host_ops_t *g_rt_ops;
 static int g_rt_fallback;
 
@@ -67,8 +67,14 @@ static const rt_mach_host_ops_t *rt_parse_ops(const char *s)
 }
 
 /* dyld calls this after it fixed itself up; reads optional host fallback ops and mode from apple[]. */
+#if defined(__x86_64__)
+void _pthread_set_self(void *p); /* libpthread, built as dyld's variant: thread data of the main thread, which __pthread_init takes over */
+#endif
 void mach_init(const char **apple)
 {
+#if defined(__x86_64__)
+	_pthread_set_self(0);
+#endif
 	mach_task_self_ = (port_t)rt_trap(T_TASK_SELF, 0, 0, 0, 0, 0, 0, 0, 0);
 	g_rt_ops = 0;
 	g_rt_fallback = 0;
@@ -97,6 +103,7 @@ int vm_allocate(port_t t, unsigned long *a, unsigned long n, int flags) { return
 int vm_deallocate(port_t t, unsigned long a, unsigned long n) { return (int)rt_trap(T_VM_DEALLOCATE, t, (long)a, (long)n, 0, 0, 0, 0, 0); }
 int vm_protect(port_t t, unsigned long a, unsigned long n, int max, int prot) { return (int)rt_trap(T_VM_PROTECT, t, (long)a, (long)n, max, prot, 0, 0, 0); }
 void *memmove(void *, const void *, unsigned long);
+void *memset(void *, int, unsigned long);
 int vm_copy(port_t t, unsigned long src, unsigned long n, unsigned long dst) { (void)t; memmove((void *)dst, (void *)src, n); return KR_OK; }
 int mach_port_allocate(port_t t, int right, port_t *name) { return (int)rt_trap(T_PORT_ALLOCATE, t, right, (long)name, 0, 0, 0, 0, 0); }
 int mach_port_deallocate(port_t t, port_t name) { return (int)rt_trap(T_PORT_DEALLOCATE, t, name, 0, 0, 0, 0, 0, 0); }
@@ -191,6 +198,22 @@ int mach_msg_overwrite(void *m, int opt, unsigned ssz, unsigned rsz, port_t rn, 
 	if (rl) memmove(rm, tmp, rl);
 	return kr;
 }
+#if defined(__x86_64__)
+unsigned long vm_page_mask = RT_PAGE - 1;
+port_t mach_host_self(void) { return 0; }
+/* dyld asks only for the type of the processor: an x86_64 that is no Haswell, so that it takes x86_64 slices and never x86_64h */
+int host_info(port_t h, int flavor, int *out, unsigned *n)
+{
+	(void)h;
+	if (flavor != 1 /* HOST_BASIC_INFO */ || *n < 5) return KR_INVALID_ARGUMENT;
+	memset(out, 0, *n * sizeof *out);
+	out[0] = out[1] = 1; /* processors, the least that is true */
+	out[3] = 7; /* CPU_TYPE_I386, as the kernel says also to a 64-bit program */
+	out[4] = 3; /* CPU_SUBTYPE_X86_64_ALL */
+	*n = 5;
+	return KR_OK;
+}
+#endif
 void mach_msg_destroy(void *m) { (void)m; }
 int task_info(port_t t, int flavor, void *out, unsigned *n) { (void)t; (void)flavor; (void)out; (void)n; return KR_NOT_SUPPORTED; }
 int thread_info(port_t t, int flavor, void *out, unsigned *n) { (void)t; (void)flavor; (void)out; (void)n; return KR_NOT_SUPPORTED; }

@@ -1,17 +1,20 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
 # Builds the guest dyld ($OUT/dyld) from the sources fetch.sh pins plus our patches and rt/. Everything else goes to $OUT/dyld-build.
-# Env: EXT (build-macos/dyld/ext), OUT (build-macos/dyld/out), JOBS (4), ONLY=compile|link, HDRS=darling|sdk, SDK (HDRS=sdk only).
+# Env: GUEST_ARCH (arm64 or x86_64), EXT (build-macos/dyld/ext), OUT (build-macos/dyld/out), JOBS (4), ONLY=compile|link, HDRS=darling|sdk, SDK (HDRS=sdk only).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../../../.." && pwd)"
 EXT="${EXT:-$REPO/build-macos/dyld/ext}"
+GUEST_ARCH="${GUEST_ARCH:-arm64}" # x86_64: the dyld of a guest that an emulator runs
+export GUEST_ARCH
+case "$GUEST_ARCH" in arm64) ;; x86_64) OUT="${OUT:-$REPO/build-macos/dyld/out-x86_64}" ;; *) echo "GUEST_ARCH is arm64 or x86_64"; exit 64 ;; esac
 OUT="${OUT:-$REPO/build-macos/dyld/out}"
 SDK="${SDK:-$(xcrun --sdk macosx --show-sdk-path)}" # HDRS=darling uses it only to grep the objects for SDK paths
 JOBS="${JOBS:-4}"
 ONLY="${ONLY:-link}"
 . "$HERE/../host/host_arch.sh"
-require_host_arch arm64 "the guest dyld is built and run by the arm64-native path"
+require_host_arch arm64 "the guest dyld is built on an arm64 Mac"
 . "$HERE/../libsystem/libc/shared_cache.sh"
 refuse_shared "$OUT" "$OUT/dyld-build"
 mkdir -p "$OUT"
@@ -44,6 +47,7 @@ wrapper System/sys/kdebug.h "$X/bsd/sys/kdebug.h"
 wrapper System/sys/mman.h "$X/bsd/sys/mman.h"
 wrapper System/machine/cpu_capabilities.h "$X/osfmk/machine/cpu_capabilities.h"
 wrapper System/arm/cpu_capabilities.h "$X/osfmk/arm/cpu_capabilities.h"
+wrapper System/i386/cpu_capabilities.h "$X/osfmk/i386/cpu_capabilities.h"
 wrapper machine/cpu_capabilities.h "$X/osfmk/machine/cpu_capabilities.h"
 wrapper System/kern/cs_blobs.h "$X/osfmk/kern/cs_blobs.h"
 wrapper sys/kdebug_private.h "$X/bsd/sys_private/kdebug_private.h"
@@ -55,6 +59,7 @@ wrapper os/base_private.h "$X/libkern/os/base_private.h"
 wrapper os/tsd.h "$X/libsyscall/os/tsd.h"
 wrapper os/lock_private.h "$P/private/os/lock_private.h"
 wrapper os/once_private.h "$P/private/os/once_private.h"
+[ "$GUEST_ARCH" != x86_64 ] || wrapper os/alloc_once_private.h "$EXT/libsystem/alloc_once_private.h"
 
 SRCS="src/dyld2.cpp src/dyldAPIs.cpp src/dyld_debugger.cpp src/dyldInitialization.cpp src/dyldLock.cpp
 src/dyldNew.cpp src/ImageLoader.cpp src/ImageLoaderMachOCompressed.cpp src/ImageLoaderMachOClassic.cpp
@@ -64,6 +69,7 @@ dyld3/ClosureWriter.cpp dyld3/Tracing.cpp dyld3/Loading.cpp dyld3/Diagnostics.cp
 dyld3/SharedCacheRuntime.cpp dyld3/shared-cache/DyldSharedCache.cpp dyld3/MachOAnalyzer.cpp dyld3/MachOAnalyzerSet.cpp
 dyld3/MachOFile.cpp dyld3/MachOLoaded.cpp dyld3/PathOverrides.cpp dyld3/RootsChecker.cpp
 src/dyldStartup.S src/start_glue.S version.c"
+[ "$GUEST_ARCH" = arm64 ] || SRCS="$SRCS src/stub_binding_helper.S" # the lazy binder of x86_64 programs
 INC=(-I"$HERE/shim" -I"$W/shim" -I"$SRC/launch-cache" -I"$SRC" -I"$SRC/include" -I"$SRC/include/mach-o"
 	-I"$SRC/dyld3/shared-cache" -I"$SRC/dyld3" -I"$SRC/src")
 # bridgeos is gone from this SDK's Availability.h; inDenyList sits in a branch Darling compiles out
@@ -77,7 +83,7 @@ if [ "${HDRS:-darling}" = darling ]; then
 else
 	SYSINC=(-isysroot "$SDK" -I"$HERE/shim-sdk")
 fi
-CF=(-arch arm64 -mmacosx-version-min=11.0 -O2 -fPIC -fno-stack-check -w -ferror-limit=0)
+CF=(-arch $GUEST_ARCH -mmacosx-version-min=11.0 -O2 -fPIC -fno-stack-check -w -ferror-limit=0)
 
 compile_one() {
 	local f="$1" n="${1//\//_}"
@@ -92,7 +98,7 @@ compile_one() {
 
 # Runtime sets (rt, plat, abi, cxx, unw): each source builds into $W/obj/<set>_<file>.o
 CXXI=(-nostdinc++ -isystem "$EXT/libcxx/include")
-RT_FLAGS=(-arch arm64 -mmacosx-version-min=11.0 -O2 -fPIC -w -ffreestanding -fno-builtin -fno-stack-protector)
+RT_FLAGS=(-arch $GUEST_ARCH -mmacosx-version-min=11.0 -O2 -fPIC -w -ffreestanding -fno-builtin -fno-stack-protector)
 rt_one() { # label kind src extra-flags...
 	local label="$1" kind="$2" src="$3"; shift 3
 	local n="${label}_$(basename "$src")"
@@ -107,7 +113,17 @@ rt_one() { # label kind src extra-flags...
 ABI="$EXT/libcxxabi"; UNW="$EXT/libunwind"; PLAT="$EXT/libplatform"
 . "$HERE/cxxrt-sources.sh"
 throttle() { while [ "$(jobs -r | wc -l)" -ge "$JOBS" ]; do sleep 0.2; done; }
+# libpthread's own start of the main thread (_pthread_set_self), which libSystem expects from the dyld. Only for an emulated
+# guest: an arm64 guest runs on the host's thread and must leave its thread register alone.
+rt_pthread() {
+	local T="$EXT/libpthread-main"
+	rt_one rt c "$HERE/rt/rt_pthread.c"
+	rt_one rt c "$T/src/pthread.c" -Wno-error=int-conversion -ffunction-sections -DVARIANT_DYLD=1 -DDARLING=1 -DPRIVATE=1 -D__LIBC__ -D__DARWIN_UNIX03=1 -D__DARWIN_64_BIT_INO_T=1 \
+		-D__DARWIN_NON_CANCELABLE=1 -D_FORTIFY_SOURCE=0 -D__PTHREAD_BUILDING_PTHREAD__=1 -D__PTHREAD_EXPOSE_INTERNALS__ -D__POSIX_LIB__ \
+		-I"$T/src" -I"$T/src/resolver" -I"$T/private" -I"$T/include" -I"$T" -I"$W/shim" -I"$X/libsyscall" -I"$PLAT/private" -I"$PLAT/include"
+}
 rt_all() {
+	[ "$GUEST_ARCH" = arm64 ] || { throttle; rt_pthread & }
 	for f in rt_libc rt_sys rt_mach; do throttle; rt_one rt c "$HERE/rt/$f.c" & done
 	for f in string_io getenv; do
 		throttle; rt_one plat c "$PLAT/src/simple/$f.c" -I"$W/shim" -I"$PLAT/internal" -I"$PLAT/private" -I"$PLAT/include" -I"$PLAT/src/string" & done
@@ -144,7 +160,7 @@ echo "compile: $errs error lines, $(ls "$W"/obj/*.o | wc -l) objects"
 [ "$fail" = 0 ] || exit 1
 [ "$ONLY" = compile ] && exit 0
 # a dylinker at 0x1fe00000 with its own chained fixups, as Darling links it; no dylib dependencies
-clang -arch arm64 -nostdlib -mmacosx-version-min=11.0 -Wl,-dylinker -Wl,-dead_strip -Wl,-data_const -Wl,-e,__dyld_start \
+clang -arch $GUEST_ARCH -nostdlib -mmacosx-version-min=11.0 -Wl,-dylinker -Wl,-dead_strip -Wl,-data_const -Wl,-e,__dyld_start \
 	-Wl,-fixup_chains -Wl,-image_base,0x1fe00000 -Wl,-exported_symbols_list,"$SRC/src/dyld.exp" "$W"/obj/src_*.o "$W"/obj/dyld3_*.o "$W"/obj/version.c.o "$W"/lib*.a -o "$OUT/dyld" 2> "$W/link.err" || {
 	grep -c 'Undefined symbols\|^  "' "$W/link.err" || true; head -80 "$W/link.err"; exit 1; }
 echo "linked $OUT/dyld"

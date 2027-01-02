@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: APSL-2.0 */
-/* BSD syscalls dyld calls, and the Darling hooks it expects, as raw svc on macOS arm64. Numbers are the public SYS_* values. */
+/* BSD syscalls dyld calls, and the Darling hooks it expects, as raw system calls on macOS. Numbers are the public SYS_* values. */
 #include <sys/syscall.h>
 #include <sys/types.h>
 #include <sys/ioccom.h>
@@ -118,6 +118,14 @@ int mremap_encrypted(void *a, size_t n, uint32_t id, uint32_t cpu, uint32_t sub)
 void *opendir(const char *p) { (void)p; rt_errno = ENOSYS; return 0; }
 int readdir_r(void *d, void *e, void **r) { (void)d; (void)e; *r = 0; return ENOSYS; }
 int closedir(void *d) { (void)d; return 0; }
+#if defined(__x86_64__) /* the names that the headers give these two there */
+void *opendir64(const char *p) __asm__("_opendir$INODE64");
+void *opendir64(const char *p) { return opendir(p); }
+int readdir_r64(void *d, void *e, void **r) __asm__("_readdir_r$INODE64");
+int readdir_r64(void *d, void *e, void **r) { return readdir_r(d, e, r); }
+/* dyld calls syscall only for the three calls of Rosetta (0x7000001 to 4), which no emulator of ours has */
+int syscall(int n, ...) { (void)n; rt_errno = ENOSYS; return -1; }
+#endif
 
 /* Darling libsystem_kernel hooks: macOS enforces maxprot itself, has no mseal and no Darling server. */
 void __darling_maxprot_init(int on) { (void)on; }
@@ -126,7 +134,11 @@ void *__darling_maxprot_table_pointer(void) { return 0; }
 int __darling_mseal_range(void *a, size_t n, int prot) { (void)a; (void)n; (void)prot; return -ENOSYS; }
 void *elfcalls_get_pointer(void) { return 0; }
 size_t elfcalls_get_size(void) { return 0; }
+#if defined(__arm64__)
 void *sys_thread_get_tsd_base(void) { void *p; __asm__("mrs %0, tpidrro_el0" : "=r"(p)); return (void *)((uintptr_t)p & ~7ul); }
+#else /* the gs base cannot be read before libpthread set it: the number of the thread, only ever compared */
+void *sys_thread_get_tsd_base(void) { return (void *)sys_call6(SYS_thread_selfid, 0, 0, 0, 0, 0, 0); }
+#endif
 int sys_thread_get_native_tsd_slot_offset(void) { return 0; }
 void sigexc_setup(void) {}
 void _subsystem_init(const char **apple) { (void)apple; }

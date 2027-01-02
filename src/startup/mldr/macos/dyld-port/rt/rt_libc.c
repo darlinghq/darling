@@ -96,7 +96,10 @@ void qsort(void *base, size_t n, size_t sz, int (*cmp)(const void *, const void 
 				for (size_t k = 0; k < sz; k++) { uc t = b[j * sz + k]; b[j * sz + k] = b[(j - gap) * sz + k]; b[(j - gap) * sz + k] = t; }
 }
 
-int getpagesize(void) { return 16384; }
+#if defined(__x86_64__)
+void __bzero(void *p, size_t n) { memset(p, 0, n); } /* the compiler calls it there */
+#endif
+int getpagesize(void) { return RT_PAGE; }
 static void rt_die(const char *msg)
 {
 	write(2, "dyld rt: ", 9);
@@ -138,7 +141,7 @@ char *realpath_DARWIN_EXTSN(const char *p, char *out)
 /* KNOWN GAP (needed before a threaded guest runs): these do not lock. They only trap a second thread entering while the lock is held
  * (dyldLock.cpp:49,56 is the global dlopen lock); libSystem's helper table must supply real locks first. */
 static void *lock_owner; static int lock_depth;
-void *sys_thread_get_tsd_base(void); /* rt_sys.c: tpidrro_el0 without the CPU number in its low bits */
+void *sys_thread_get_tsd_base(void); /* rt_sys.c: one value per thread */
 static void *self_tsd(void) { return sys_thread_get_tsd_base(); }
 int pthread_mutex_lock(void *m)
 {
@@ -158,6 +161,7 @@ _Bool OSAtomicCompareAndSwapPtrBarrier(void *o, void *n, void *volatile *p)
 
 void sys_icache_invalidate(void *start, size_t len)
 {
+#if defined(__arm64__)
 	unsigned long ctr; __asm__("mrs %0, ctr_el0" : "=r"(ctr));
 	unsigned long dl = 4ul << ((ctr >> 16) & 15), il = 4ul << (ctr & 15);
 	unsigned long a = (unsigned long)start, e = a + len;
@@ -165,6 +169,9 @@ void sys_icache_invalidate(void *start, size_t len)
 	__asm__ volatile("dsb ish" ::: "memory");
 	for (unsigned long p = a & ~(il - 1); p < e; p += il) __asm__ volatile("ic ivau, %0" :: "r"(p) : "memory");
 	__asm__ volatile("dsb ish\n\tisb" ::: "memory");
+#else
+	(void)start; (void)len; /* x86 keeps code and data caches the same */
+#endif
 }
 void __clear_cache(void *s, void *e) { sys_icache_invalidate(s, (size_t)((char *)e - (char *)s)); }
 

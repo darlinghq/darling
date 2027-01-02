@@ -49,6 +49,11 @@ fetch_at libunwind darling-libunwind dc0d2ed79370de632b6ef56e3719dc2b355dadf8
 fetch_at libcxx darling-libcxx df392543c42c6eb9e149331d1ed4c767f685d14e /include /src
 fetch_at libc darling-Libc 522e7b8714283007e158591e97585c32cf074125 /include /libdarwin /os /gen /darwin /locale /stdtime /nls
 fetch_at libpthread darling-libpthread 349491644e4a400592e6013a405f7592c2f574e2 /include /private
+# the main thread of an x86_64 guest: the commit that the root's libsystem_pthread is built from, both use one struct pthread_s
+if [ "${GUEST_ARCH:-arm64}" = x86_64 ]; then
+	fetch_at libpthread-main darling-libpthread 795d382b718715fdac2e5c16ca3d5c11488fa6f9 /include /private /src /kern
+	fetch_at libsystem darling-libsystem 1b0507057a4d0fc820a55be0f2274589aa67be22 /alloc_once_private.h
+fi
 fetch_at libdispatch darling-libdispatch 820e37e0e7937d8649e384bf5804f34365ae3646 /dispatch /os /private
 fetch_at libmalloc darling-libmalloc 8a3279fa18b3f2ecc26996a13f2dcc5059c570a7 /include /private
 fetch_at cctools darling-cctools 4939165c9e0b7ead460aebe4e9210f653103e60d /include
