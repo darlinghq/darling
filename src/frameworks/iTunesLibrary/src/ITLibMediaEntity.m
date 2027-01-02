@@ -17,6 +17,22 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <stddef.h>
+#import <iTunesLibrary/ITLibMediaEntity.h>
 
-/* Load-only stub: lets dyld load apps that link this framework; add symbols as repros show them (see darlinghq/darling#4446). */
+// GUESS: an entity made by alloc and init has no properties.
+@implementation ITLibMediaEntity
+
+- (id)valueForProperty:(NSString *)property
+{
+    return nil;
+}
+
+- (void)enumerateValuesForProperties:(NSSet<NSString *> *)properties usingBlock:(void (^)(NSString *, id, BOOL *))block
+{
+}
+
+- (void)enumerateValuesExceptForProperties:(NSSet<NSString *> *)properties usingBlock:(void (^)(NSString *, id, BOOL *))block
+{
+}
+
+@end
