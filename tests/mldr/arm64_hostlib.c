@@ -23,6 +23,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <unistd.h>
 
 enum {
 	U64, I8, I16, DOUBLE, FLOAT, FUNCTION, I32, CHAR, STRING, GREETING,
@@ -32,7 +33,7 @@ enum {
 	GET_TYPE, GET_PTR, VOIDP, HO_TYPE, HO_PTR, F_HAND_OVER,
 	OP_TYPE, OP_PTR, OPS, OPS_PTR, F_USE_OPS,
 	SPAN, SPAN_CPTR, SPAN_PTR, F_SPAN_END, VOID, F_SPAN_GROW,
-	F_SUM_LIST, CHARP, F_FORMAT,
+	F_SUM_LIST, CHARP, F_FORMAT, F_SUM_KINDS, F_PRINT_VALUE,
 	NTYPES
 };
 
@@ -40,7 +41,8 @@ enum {
 enum {
 	P_MIXED = 0, P_GREETING = 20, P_PAIR_VALUE = 21, P_PAIR_MAKE = 22, P_VEC3_SCALE = 24, P_BIG_SUM = 26,
 	P_BIG_MAKE = 28, P_MIXED_VALUE = 29, P_CB = 30, P_APPLY = 32, P_HO = 34, P_HAND_OVER = 36, P_OP = 38,
-	P_USE_OPS = 39, P_SPAN_END = 41, P_SPAN_GROW = 42, P_SUM_LIST = 44, P_FORMAT = 45, P_END = 48
+	P_USE_OPS = 39, P_SPAN_END = 41, P_SPAN_GROW = 42, P_SUM_LIST = 44, P_FORMAT = 45, P_SUM_KINDS = 48, P_PRINT_VALUE = 49,
+	P_END = 51
 };
 
 // fields
@@ -79,6 +81,8 @@ static const struct emu_hl_type types[NTYPES] = {
 	[F_SUM_LIST] = { .kind = EMU_HL_FUNCTION, .flags = EMU_HL_F_VARIADIC, .ref = I64, .first = P_SUM_LIST, .count = 1 },
 	[CHARP] = PTR(CHAR),
 	[F_FORMAT] = { .kind = EMU_HL_FUNCTION, .flags = EMU_HL_F_VARIADIC, .ref = I32, .first = P_FORMAT, .count = 3 },
+	[F_SUM_KINDS] = { .kind = EMU_HL_FUNCTION, .flags = EMU_HL_F_VARIADIC, .ref = DOUBLE, .first = P_SUM_KINDS, .count = 1 },
+	[F_PRINT_VALUE] = FN(VOID, P_PRINT_VALUE, 2),
 };
 
 // The names of the description, each in a slot of its own; a name is the offset of its slot
@@ -100,6 +104,8 @@ static const char names[][NAME_SIZE] = {
 	[12] = "span_grow",
 	[13] = "sum_list",
 	[14] = "format_text",
+	[30] = "sum_kinds",
+	[31] = "print_value",
 	[15] = "a",
 	[16] = "b",
 	[17] = "x",
@@ -143,13 +149,14 @@ static const uint16_t params[P_END] = {
 	[P_BIG_SUM] = BIG, I64, [P_BIG_MAKE] = I64, [P_MIXED_VALUE] = MIXED, [P_CB] = I64, DOUBLE,
 	[P_APPLY] = CB_PTR, I64, [P_HO] = VOIDP, GET_PTR, [P_HAND_OVER] = HO_PTR, VOIDP, [P_OP] = I64,
 	[P_USE_OPS] = OPS_PTR, I64, [P_SPAN_END] = SPAN_CPTR, [P_SPAN_GROW] = SPAN_PTR, I64, [P_SUM_LIST] = I64,
-	[P_FORMAT] = CHARP, U64, STRING,
+	[P_FORMAT] = CHARP, U64, STRING, [P_SUM_KINDS] = STRING, [P_PRINT_VALUE] = VOIDP, I64,
 };
 
 static const struct emu_hl_ann annotations[] = {
 	{ .arg = 0, .kind = EMU_HL_A_STRING },
 	{ .arg = EMU_HL_VA_ARG, .kind = EMU_HL_A_VARARGS, .value = EMU_HL_VA_NULLTERM },
 	{ .arg = EMU_HL_VA_ARG, .kind = EMU_HL_A_VARARGS, .value = EMU_HL_VA_PRINTF | (3 << 8) },
+	{ .arg = EMU_HL_VA_ARG, .kind = EMU_HL_A_VARARGS, .value = EMU_HL_VA_REGISTERS | (3 << 8) },
 };
 
 static const struct emu_hl_func functions[] = {
@@ -163,6 +170,8 @@ static const struct emu_hl_func functions[] = {
 	{ .name = NAME(12), .type = F_SPAN_GROW },
 	{ .name = NAME(13), .type = F_SUM_LIST, .ann_first = 1, .ann_count = 1 },
 	{ .name = NAME(14), .type = F_FORMAT, .ann_first = 2, .ann_count = 1 },
+	{ .name = NAME(30), .type = F_SUM_KINDS, .ann_first = 3, .ann_count = 1 },
+	{ .name = NAME(31), .type = F_PRINT_VALUE },
 };
 #define NFUNCS (sizeof(functions) / sizeof(functions[0]))
 
@@ -469,6 +478,49 @@ static void test_variadic(void)
 	assert(!emu_arm64_vm_read_string(&vm, out, result, sizeof(result)) && !strcmp(result, "7-x-2.5"));
 }
 
+static void test_variadic_registers(void)
+{
+	const uintptr_t kinds = page + 3072;
+	const uintptr_t sum = symbol("sum_kinds");
+	assert(emu_arm64_vm_write(&vm, kinds, "ipd", sizeof("ipd")));
+	struct darling_emu_arm64_state s = fresh();
+	s.x[0] = kinds;
+	s.x[1] = 0xabcdef00fffffffeULL; // an int: the upper half of its register is anything
+	s.x[2] = 1000;
+	set_double(&s, 0, 0.25);
+	assert(call(sum, &s) == 0 && get_double(&s, 0) == 998.25);
+
+	assert(emu_arm64_vm_write(&vm, kinds, "ddd", sizeof("ddd")));
+	s = fresh();
+	s.x[0] = kinds;
+	set_double(&s, 0, 1);
+	set_double(&s, 1, 2);
+	set_double(&s, 2, 4);
+	assert(call(sum, &s) == 0 && get_double(&s, 0) == 7);
+
+	assert(emu_arm64_vm_write(&vm, kinds, "ppp", sizeof("ppp")));
+	s = fresh();
+	s.x[0] = kinds;
+	s.x[1] = 1;
+	s.x[2] = 2;
+	s.x[3] = 4;
+	assert(call(sum, &s) == 0 && get_double(&s, 0) == 7);
+}
+
+// a FILE argument is the host's own, which the wrapper of the function got for the guest's (guest_file.h)
+static void test_file(void)
+{
+	char* text = NULL;
+	size_t size = 0;
+	FILE* file = open_memstream(&text, &size);
+	struct darling_emu_arm64_state s = fresh();
+	s.x[0] = (uintptr_t)file;
+	s.x[1] = 42;
+	assert(file && call(symbol("print_value"), &s) == 0);
+	assert(fclose(file) == 0 && !strcmp(text, "value 42\n"));
+	free(text);
+}
+
 // va_list conversions: a Darwin ARM64 va_list (an 8-byte slot per argument) for a host function that takes a
 // System V one, and a host va_list as Darwin ARM64 slots for a guest function
 static bool darwin_slots(uint64_t* slots, size_t capacity, const char* format, ...)
@@ -591,6 +643,8 @@ int main(void)
 	test_callbacks();
 	test_translated_struct();
 	test_variadic();
+	test_variadic_registers();
+	test_file();
 	test_va_list();
 	test_host_memory();
 	test_close();

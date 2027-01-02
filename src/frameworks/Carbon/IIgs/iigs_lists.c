@@ -141,9 +141,6 @@ static void scroll_to(struct iigs_managers *managers, struct iigs_control *contr
 	}
 }
 
-/* GUESS: the bar is as wide as the other scroll bars that Darling draws, in both modes; a narrower one has arrows cut off. */
-enum { LIST_BAR_WIDTH = 16 };
-
 static short coordinate(int value)
 {
 	return (short)(value < SHRT_MIN ? SHRT_MIN : value > SHRT_MAX ? SHRT_MAX : value);
@@ -151,8 +148,9 @@ static short coordinate(int value)
 
 static Rect bar_rect(Rect rect)
 {
-	rect.left = coordinate((int)rect.right - 1);
-	rect.right = coordinate((int)rect.left + LIST_BAR_WIDTH);
+	/* The line between them belongs to both. */
+	rect.left = coordinate((int)rect.right - _HIClassicScreenPixelsAcross());
+	rect.right = coordinate((int)rect.left + iigs_bar_width());
 	return rect;
 }
 
@@ -218,7 +216,7 @@ uint16_t iigs_list_make(struct iigs_invocation *call, struct iigs_managers *mana
 		return IIGS_MM_HANDLE;
 	Rect rect = iigs_unpack_rect(record + CTL_RECT);
 	if (spec->type & IIGS_LIST_INSIDE)
-		rect.right = coordinate((int)rect.right - LIST_BAR_WIDTH + 1);
+		rect.right = coordinate((int)rect.right - iigs_bar_width() + _HIClassicScreenPixelsAcross());
 	int height = rect.bottom - rect.top;
 	if (rect.right <= rect.left || height < 2)
 		return 0x0411;
@@ -267,7 +265,8 @@ static void bar_arrow(struct iigs_draw *draw, Rect rect, unsigned color, bool do
 	if (EmptyRect(&rect))
 		return;
 	short center = (short)((rect.left + rect.right) / 2);
-	int width = rect.right - rect.left, height = rect.bottom - rect.top;
+	const int across = _HIClassicScreenPixelsAcross();
+	int width = (rect.right - rect.left) / across, height = rect.bottom - rect.top;
 	int radius = (width - 1) / 2;
 	if (radius > (height - 1) / 2)
 		radius = (height - 1) / 2;
@@ -275,8 +274,8 @@ static void bar_arrow(struct iigs_draw *draw, Rect rect, unsigned color, bool do
 	PenSize(1, 1);
 	for (int line = 0; line < radius; ++line) {
 		short y = (short)((rect.top + rect.bottom) / 2 + (down ? -line : line));
-		MoveTo((short)(center - line), y);
-		LineTo((short)(center + line), y);
+		MoveTo((short)(center - line * across), y);
+		LineTo((short)(center + line * across), y);
 	}
 }
 
@@ -295,6 +294,7 @@ void iigs_list_draw_bar(struct iigs_managers *managers, const struct iigs_contro
 	if (EmptyRect(&rect))
 		return;
 	unsigned hilite = record[CTL_HILITE];
+	const short across = _HIClassicScreenPixelsAcross();
 	struct iigs_qd *qd = managers->qd;
 	uint32_t port = qd->port;
 	qd->port = control->window;
@@ -306,7 +306,7 @@ void iigs_list_draw_bar(struct iigs_managers *managers, const struct iigs_contro
 		PaintRect(&rect);
 		if (hilite != CTL_INACTIVE) {
 			Rect inside = rect;
-			InsetRect(&inside, 1, 1);
+			InsetRect(&inside, across, 1);
 			Rect up = inside, down = inside;
 			up.bottom = page.top;
 			down.top = page.bottom;
@@ -334,14 +334,14 @@ void iigs_list_draw_bar(struct iigs_managers *managers, const struct iigs_contro
 				iigs_draw_word_pattern(&draw, bar_tone(colors[4] >> 4));
 				PaintRect(&thumb);
 				iigs_draw_word_pattern(&draw, bar_tone(colors[0] >> 4));
-				PenSize(1, 1);
+				PenSize(across, 1);
 				FrameRect(&thumb);
 			}
 			bar_arrow(&draw, up, hilite == PART_UP ? colors[2] >> 4 : colors[1], false);
 			bar_arrow(&draw, down, hilite == PART_DOWN ? colors[2] >> 4 : colors[1], true);
 		}
 		iigs_draw_word_pattern(&draw, bar_tone(colors[0] >> 4));
-		PenSize(1, 1);
+		PenSize(across, 1);
 		FrameRect(&rect);
 		iigs_draw_end(&draw);
 	}

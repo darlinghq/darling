@@ -90,13 +90,116 @@ static void system_font(void)
 	TOOL(0x1010, window);
 	int first = -1, last = -1;
 	for (int v = 58; v < 73; ++v)
-		for (int h = 165; h < 260; ++h)
+		for (int h = 150 + 12 * desk_width / 320; h < 260; ++h)
 			if (pixel_of(x + h, y + v) != white) {
 				first = first < 0 ? v : first;
 				last = v;
 			}
 	CHECK(last - first + 1 == 8);
 	TOOL(0x0a10, radio);
+}
+
+/* The ink in a rectangle of the window */
+static Rect bounds_of(short top, short left, short bottom, short right)
+{
+	const short x = (short)-get_word(window + PORT_BOUNDS + 2), y = (short)-get_word(window + PORT_BOUNDS);
+	Rect rect = {(short)(y + top), (short)(x + left), (short)(y + bottom), (short)(x + right)};
+	rect = ink_bounds(rect);
+	OffsetRect(&rect, (short)-x, (short)-y);
+	return rect;
+}
+
+static bool is_rect(Rect rect, int top, int left, int bottom, int right)
+{
+	const bool good = rect.top == top && rect.left == left && rect.bottom == bottom && rect.right == right;
+	if (!good)
+		fprintf(stderr, "ink in %d %d %d %d, not in %d %d %d %d\n", rect.top, rect.left, rect.bottom, rect.right, top, left, bottom, right);
+	return good;
+}
+
+/* The pixels of 640 mode are half as wide as those of 320 mode, so a circle, a square and an arrow have twice as many of them across. The
+ * titles are whole and inside of the controls.
+ */
+static void shapes(void)
+{
+	const short across = (short)(desk_width / 320);
+	const uint32_t radio = control(10, 10, 20, 150, title_at(0, "Hg"), 1, 0, 0, 0, 0x04000000),
+		check = control(25, 10, 35, 150, title_at(1, "Hg"), 0, 0, 0, 0, 0x02000000),
+		button = control(40, 10, 53, 150, title_at(2, "Hg"), 0, 0, 0, 0, 0);
+	TOOL(0x1010, window);
+	for (short top = 10; top <= 25; top += 15) {
+		/* 9 lines high, and the title 12 lines' width from the left: 7 lines above the base line and 1 below. Its ink begins
+		 * 1 pixel later, so that it does not touch the mark. */
+		CHECK(is_rect(bounds_of(top, 10, (short)(top + 10), (short)(10 + 11 * across)), top, 10, top + 9, 10 + 9 * across));
+		const Rect title = bounds_of(top, (short)(10 + 11 * across), (short)(top + 10), 150);
+		CHECK(title.top == top + 1 && title.bottom == top + 9 && title.left == 11 + 12 * across);
+	}
+	/* the corners: open in a circle, closed in a square, and 2 pixels of a vertical line where they are half as wide */
+	CHECK(blank((Rect){10, 10, 11, (short)(10 + 2 * across)}) && !blank((Rect){25, 10, 26, 11}));
+	CHECK(!blank((Rect){29, (short)(9 + across), 30, (short)(10 + across)}) && blank((Rect){29, (short)(10 + across), 30, (short)(10 + 8 * across)}));
+	/* A radio button and a check box that are on */
+	TOOL(0x1910, 1, radio);
+	TOOL(0x1910, 1, check);
+	const Rect dot = bounds_of(12, (short)(10 + 2 * across), 17, (short)(10 + 7 * across));
+	CHECK(is_rect(dot, 12, 10 + 2 * across, 17, 10 + 7 * across) && !blank((Rect){29, (short)(10 + 4 * across), 30, (short)(10 + 5 * across)}));
+	/* a button of 13 lines: 3 lines of its corners are rounded, and the title is in the middle */
+	CHECK(is_rect(bounds_of(38, 0, 56, 160), 40, 10, 53, 150));
+	CHECK(blank((Rect){40, 10, 41, (short)(10 + 2 * across)}) && !blank((Rect){43, 10, 44, 11}));
+	const Rect title = bounds_of(41, (short)(10 + 4 * across), 52, (short)(150 - 4 * across));
+	CHECK(title.top == 42 && title.bottom == 50 && abs(title.left - 10 - (150 - title.right)) <= 3);
+	TOOL(0x0a10, radio);
+	TOOL(0x0a10, check);
+	/* A title is whole though the rectangle has only room for a part of it, and goes with the control. */
+	const uint32_t narrow = control(60, 10, 70, (short)(10 + 20 * across), title_at(3, "Historical"), 0, 0, 0, 0, 0x04000000);
+	const int end = 10 + 12 * across + iigs_system_width(m.memory->ram + title_at(3, "Historical"));
+	TOOL(0x1010, window);
+	const Rect whole = bounds_of(60, 0, 70, 200);
+	CHECK(whole.right > end - 4 && whole.right <= end);
+	TOOL(0x0e10, narrow);
+	CHECK(blank((Rect){60, 0, 70, 200}));
+	TOOL(0x0a10, narrow);
+	TOOL(0x0a10, button);
+	TOOL(0x5504, rectangle_at(0, 0, 150, 280));
+}
+
+/* The bold outline of a default button: a line of 1 pixel after a gap of 1, each twice as many across in 640 mode */
+static void default_outline(void)
+{
+	const short across = (short)(desk_width / 320);
+	const uint32_t button = control(40, 20, 53, 150, title_at(2, "OK"), 1, 0, 0, 0, 0);
+	TOOL(0x1010, window);
+	CHECK(is_rect(bounds_of(30, 0, 63, 170), 38, 20 - 2 * across, 55, 150 + 2 * across));
+	CHECK(blank((Rect){39, 60, 40, 100}) && blank((Rect){44, (short)(20 - across), 49, 20}));
+	TOOL(0x0a10, button);
+	TOOL(0x5504, rectangle_at(0, 0, 150, 280));
+}
+
+/* A scroll bar: the boxes of its arrows are square on the screen, and the thumb is as long a part of the track as the view is of all there
+ * is (Toolbox Reference 1, page 4-6)
+ */
+static void bars(void)
+{
+	const short across = (short)(desk_width / 320);
+	const uint32_t flat = control(10, 10, 23, 250, 0, 0x1c, 0, 50, 100, 0x06000000),
+		upright = control(30, 10, 130, (short)(10 + 13 * across), 0, 3, 0, 10, 1000, 0x06000000);
+	TOOL(0x1010, window);
+	const int box = 13 * across, track = 240 - 2 * (box - across);
+	Rect thumb = iigs_unpack_rect(m.memory->ram + get_long(flat) + 0x28), page = iigs_unpack_rect(m.memory->ram + get_long(flat) + 0x30);
+	CHECK(is_rect(page, 10, 10 + box - across, 23, 250 - box + across));
+	CHECK(thumb.left == page.left && abs(thumb.right - thumb.left - track / 2) <= 1);
+	/* the arrows, whole between the lines of their boxes */
+	Rect arrow = bounds_of(11, (short)(10 + across), 22, (short)(10 + box - across));
+	CHECK(arrow.top >= 11 && arrow.bottom <= 22 && arrow.right - arrow.left == 10 * across);
+	TOOL(0x1910, 50, flat);
+	thumb = iigs_unpack_rect(m.memory->ram + get_long(flat) + 0x28);
+	CHECK(thumb.right == page.right);
+	/* not too short to be taken */
+	thumb = iigs_unpack_rect(m.memory->ram + get_long(upright) + 0x28);
+	page = iigs_unpack_rect(m.memory->ram + get_long(upright) + 0x30);
+	CHECK(page.top == 30 + 12 && page.bottom == 130 - 12 && thumb.bottom - thumb.top == 7);
+	TOOL(0x0a10, flat);
+	TOOL(0x0a10, upright);
+	TOOL(0x5504, rectangle_at(0, 0, 150, 280));
 }
 
 /* The first of the window's record, and each handle after it */
@@ -119,7 +222,7 @@ static void records(void)
 	CHECK(blank((Rect){5, 5, 30, 95}));
 	TOOL(0x2510, button);
 	CHECK(!blank((Rect){10, 10, 24, 90}) && blank((Rect){0, 0, 6, 110}) && blank((Rect){28, 0, 34, 110}) &&
-		blank((Rect){5, desk_width == 640 ? 98 : 94, 30, 110}) && !blank((Rect){7, 40, 8, 41}) && !blank((Rect){15, 91, 16, 94}));
+		blank((Rect){5, desk_width == 640 ? 98 : 94, 30, 110}) && !blank((Rect){8, 40, 9, 41}) && blank((Rect){7, 40, 8, 41}) && blank((Rect){9, 40, 10, 41}) && !blank((Rect){15, 91, 16, 94}));
 	TOOL(0x2210, 0x55, button);
 	TOOL(0x2010, 0x66, button);
 	CHECK(TOOL(0x2310, button) == 0x55 && TOOL(0x2110, button) == 0x66);
@@ -586,7 +689,7 @@ int main(int count, char **names)
 	CHECK(TOOL(0x0910, 0, RECTS, 0, 0, 0, 0, 0, 0, 0, 0) == 0 && tool_error == 0x1002);
 	TOOL(0x0210, m.id, 0x1200);
 	TOOL(0x0214, m.id, 0x1300);
-	CHECK(!tool_error && TOOL(0x0610) == 0xffff && TOOL(0x1f10) == 0x1200 && TOOL(0x1e10) == 0x100010);
+	CHECK(!tool_error && TOOL(0x0610) == 0xffff && TOOL(0x1f10) == 0x1200 && TOOL(0x1e10) == (desk_width == 640 ? 0x180010u : 0x100010u));
 	TOOL(0x2610);
 	CHECK(tool_error == 0x100c);
 	memset(m.memory->ram + DATA + 0x100, 0, 78);
@@ -604,6 +707,9 @@ int main(int count, char **names)
 	records();
 	values();
 	system_font();
+	shapes();
+	default_outline();
+	bars();
 	custom();
 	clicks();
 	closing();

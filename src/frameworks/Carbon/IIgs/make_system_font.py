@@ -1,75 +1,90 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Lubos Dolezel
-"""Makes iigs_system_font.h, the font that Apple IIgs programs find as the system font.
+"""Makes iigs_system_font.h, the font that Apple IIgs programs find as the system font, from the drawings in iigs_system_font.txt.
 
-usage: make_system_font.py ark-pixel-10px-proportional-latin.bdf > iigs_system_font.h
+usage: make_system_font.py > iigs_system_font.h
 
-It is not run at build time, since the source font is not in the tree: Ark Pixel Font, release 2026.11.10,
-https://github.com/TakWolf/ark-pixel-font/releases/download/2026.11.10/ark-pixel-font-10px-proportional-bdf-v2026.11.10.zip
-(SHA-256 4ff006d3c3566ecc744e5e89bbe3ba7ffbafd7aed7941c54970e47e767324ca5). Characters that it lacks come from Darling's own
-SystemFontSymbols.bdf. The converter and the symbols are those of the classic system font, in ../Classic/resources.
-
-The screen has 200 lines, so the characters get 7 lines above the base line and 1 below. One that is higher or goes lower, such as a
-capital with an accent or a "g", loses the lines that look like their neighbours until it fits. The last line moves up, for "_".
+It is not run at build time. The 'NFNT' is made by the converter of the classic system font, in ../Classic/resources.
 """
 import os
 import sys
+import unicodedata
 
 ASCENT, DESCENT = 7, 1
-RESOURCES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "Classic", "resources")
+HERE = os.path.dirname(os.path.abspath(__file__))
+RESOURCES = os.path.join(HERE, "..", "Classic", "resources")
+ACCENTS = {"\u0300": "grave", "\u0301": "acute", "\u0302": "circumflex", "\u0303": "tilde", "\u0308": "dieresis", "\u030a": "ring",
+           "\u0327": "cedilla"}
 
 
-def squeeze(glyph):
-    advance, (width, height, left, bottom), rows = glyph
-    rows = list(rows)
-    while rows and rows[0] == 0:
-        rows.pop(0)
-    while rows and rows[-1] == 0:
-        rows.pop()
-        bottom += 1
-    if not rows:
-        return advance, (0, 0, 0, 0), []
-    while bottom < -DESCENT:
-        same = [i for i in range(1, len(rows)) if rows[i] == rows[i - 1]]
-        if len(rows) > 1:
-            rows.pop(same[-1] if same else -1)
-        bottom += 1
-    while bottom + len(rows) > ASCENT:
-        same = [i for i in range(1, len(rows)) if rows[i] == rows[i - 1]]
-        rows.pop(same[-1] if same else 0)
-    return advance, (width, len(rows), left, bottom), rows
+def read_drawings(path):
+    """{name: the 8 lines of its cell}"""
+    drawings = {}
+    with open(path, encoding="utf-8") as file:
+        lines = [line.split() for line in file if line.strip() and not line.startswith(";")]
+    for at in range(0, len(lines), 1 + ASCENT + DESCENT):
+        names, rows = lines[at][1:], lines[at + 1:at + 1 + ASCENT + DESCENT]
+        if lines[at][0] != "=" or any(len(row) != len(names) for row in rows):
+            sys.exit("%s: a row with another number of cells than names: %s" % (path, " ".join(names)))
+        for column, name in enumerate(names):
+            cell = [row[column] for row in rows]
+            if len(set(map(len, cell))) != 1 or set("".join(cell)) - set(".#") or name in drawings:
+                sys.exit("%s: the cell of %s" % (path, name))
+            drawings[chr(int(name[2:], 16)) if name.startswith("U+") else name] = cell
+    return drawings
 
 
-def main(path):
+def composed(drawings, character):
+    """A letter with an accent: a small capital or a small letter, and the accent in the lines that it leaves"""
+    letter, accent = unicodedata.normalize("NFD", character)
+    accent = drawings[ACCENTS[accent]]
+    name = {"i": "\u0131"}.get(letter, letter)
+    cell = drawings[name + ".low"] if name + ".low" in drawings and accent is not drawings["cedilla"] else drawings[name]
+    ink = max(row.rfind("#") for row in cell) + 1
+    columns = [row.find("#") for row in accent if "#" in row]
+    left, right = min(columns), max(row.rfind("#") for row in accent) + 1
+    wide = right - left
+    cell = [row.rjust(len(row) + max(0, (wide - ink + 1) // 2), ".") for row in cell]
+    at = max(0, (ink - wide) // 2)
+    size = max(len(cell[0]), at + wide + 1)
+    rows = []
+    for row, mark in zip(cell, accent):
+        row, mark = row.ljust(size, "."), ("." * at + mark[left:right]).ljust(size, ".")
+        rows.append("".join("#" if "#" in pair else "." for pair in zip(row, mark)))
+    return rows
+
+
+def glyph(cell):
+    """The form of the converter: the pen's advance, the box of the ink (width, height, left, bottom) and its rows"""
+    if all(row[-1] == "." for row in cell):  # the margin on the left, see iigs_system_font.txt
+        cell = ["." + row[:-1] for row in cell]
+    inked = [y for y, row in enumerate(cell) if "#" in row]
+    if not inked:
+        return len(cell[0]), (0, 0, 0, 0), []
+    left, right = min(row.find("#") for row in cell if "#" in row), max(row.rfind("#") for row in cell) + 1
+    rows = [int(row[left:right].replace(".", "0").replace("#", "1"), 2) for row in cell[inked[0]:inked[-1] + 1]]
+    return len(cell[0]), (right - left, len(rows), left, ASCENT - 1 - inked[-1]), rows
+
+
+def main():
     sys.path.insert(0, RESOURCES)
     sys.dont_write_bytecode = True
     import bdf_to_nfnt as bdf
-    properties, font = bdf.read_bdf(path)
-    symbols = bdf.read_bdf(os.path.join(RESOURCES, "SystemFontSymbols.bdf"))[1]
-    glyphs, own = {}, []
-    for code, point in sorted(bdf.mac_roman_code_points().items()):
-        if point in font:
-            glyphs[code] = squeeze(font[point])
-        elif point in symbols:
-            glyphs[code] = squeeze(symbols[point])
-            own.append("$%02X" % code)
-    nfnt = bdf.build_nfnt((glyphs, squeeze(font[properties["DEFAULT_CHAR"]])), ASCENT, DESCENT, 0)[0]
+    drawings = read_drawings(os.path.join(HERE, "iigs_system_font.txt"))
+    glyphs = {code: glyph(drawings[chr(point)] if chr(point) in drawings else composed(drawings, chr(point)))
+              for code, point in bdf.mac_roman_code_points().items()}
+    nfnt = bdf.build_nfnt((glyphs, glyph(drawings["missing"])), ASCENT, DESCENT, 0)[0]
     print("""// SPDX-License-Identifier: OFL-1.1
-// Copyright (c) 2021, TakWolf (https://takwolf.com)
 // Copyright (C) 2026 Lubos Dolezel
 //
-// Generated by make_system_font.py; run it again instead of editing this file. The characters are those of Ark Pixel Font, 10px
-// proportional (latin), release 2026.11.10, https://github.com/TakWolf/ark-pixel-font, which reserves no font name. This is a modified
-// version: Mac OS Roman only, some characters made lower, as a bitmap font in the form of an 'NFNT' resource. Its licence is the SIL
-// Open Font License 1.1, ../Classic/resources/OFL-ArkPixel.txt.
-// Darling's own characters, from ../Classic/resources/SystemFontSymbols.bdf under the same licence:
-// %s
+// Generated by make_system_font.py from iigs_system_font.txt; change that and run it again instead of editing this file. A bitmap font in
+// the form of an 'NFNT' resource. Its licence is the SIL Open Font License 1.1, ../Classic/resources/OFL-ArkPixel.txt.
 
-static const uint8_t iigs_system_nfnt[] = {""" % " ".join(own))
+static const uint8_t iigs_system_nfnt[] = {""")
     for i in range(0, len(nfnt), 24):
         print("\t" + ", ".join("0x%02x" % byte for byte in nfnt[i:i + 24]) + ",")
     print("};")
 
 
-main(*sys.argv[1:])
+main()

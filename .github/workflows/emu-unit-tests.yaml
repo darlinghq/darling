@@ -138,14 +138,14 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     steps:
-    # The tests need only files of this repository, and the dolphin-ppc interpreter.
+    # The tests need only files of this repository, the dolphin-ppc interpreter, and xnu's darling/commpage_caps.h.
     - name: Checkout Darling
       uses: actions/checkout@v4
       with:
         submodules: false
 
-    - name: Checkout dolphin-ppc
-      run: git submodule update --init --depth 1 src/external/dolphin-ppc
+    - name: Checkout dolphin-ppc and xnu
+      run: git submodule update --init --depth 1 src/external/dolphin-ppc src/external/xnu
 
     # dolphin-ppc is C++23 and includes <fmt/format.h>; the image's libstdc++ is recent enough.
     - name: Install clang, the X11 headers and libfmt

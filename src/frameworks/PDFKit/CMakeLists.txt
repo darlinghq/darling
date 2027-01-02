@@ -28,6 +28,9 @@ add_framework(PDFKit
         src/PDFDocument.m
         src/PDFDocumentPermissions.m
         src/PDFDocumentFind.m
+        src/PDFDocumentOutline.m
+        src/PDFDocumentWriting.m
+        src/PDFMarkWriter.m
         src/SelectionRectInfo.m
         src/PDFPageLayerEffectPrivate.m
         src/PDFSelectionLayer.m
@@ -144,6 +147,8 @@ add_framework(PDFKit
         src/PDFPrintView.m
         src/PDFPagePrivate.m
         src/PDFPage.m
+        src/PDFPageAnnotations.m
+        src/PDFTargetReader.m
         src/PDFPasswordLayerControllerPrivate.m
         src/PDFPasswordLayerController.m
         src/PDFPageRangePrivate.m
@@ -151,6 +156,7 @@ add_framework(PDFKit
         src/PDFAnnotationCGPDFObject.m
         src/PDFAnnotationPrivateVars.m
         src/PDFAnnotation.m
+        src/PDFAnnotationAppearance.m
         src/PDFActionResetFormPrivateVars.m
         src/PDFActionResetForm.m
         src/PDFRenderingPropertiesPrivate.m

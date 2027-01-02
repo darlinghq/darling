@@ -17,8 +17,35 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <PDFKit/PDFAction.h>
 
-@interface PDFActionNamed : NSObject
+// The documentation lists these names without their values: the numbers are a GUESS.
+typedef NS_ENUM(NSInteger, PDFActionNamedName) {
+    kPDFActionNamedNone = 0,
+    kPDFActionNamedNextPage = 1,
+    kPDFActionNamedPreviousPage = 2,
+    kPDFActionNamedFirstPage = 3,
+    kPDFActionNamedLastPage = 4,
+    kPDFActionNamedGoBack = 5,
+    kPDFActionNamedGoForward = 6,
+    kPDFActionNamedGoToPage = 7,
+    kPDFActionNamedFind = 8,
+    kPDFActionNamedPrint = 9,
+    kPDFActionNamedZoomIn = 10,
+    kPDFActionNamedZoomOut = 11,
+};
+
+NS_ASSUME_NONNULL_BEGIN
+
+@interface PDFActionNamed : PDFAction
+{
+@private
+    PDFActionNamedName _name;
+}
+
+- (instancetype)initWithName:(PDFActionNamedName)name;
+@property (nonatomic) PDFActionNamedName name;
 
 @end
+
+NS_ASSUME_NONNULL_END
