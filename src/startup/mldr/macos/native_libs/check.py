@@ -144,7 +144,10 @@ def main():
             c.wrong("harfbuzz.o", "libSystem does not export %s" % name)
         if "_hb_shape" not in {l.split()[-1] for l in c.nm(hb, "-Uj") if l.strip()}:
             c.wrong("harfbuzz.o", "has no hb_shape")
-        exported = sorted({l.split()[-1] for l in c.nm(hb, "-gUj") if l.strip() and not l.rstrip().endswith(":")})
+        exported = sorted({
+            l.split()[-1] for l in c.nm(hb, "-gm")
+            if " external " in l and "private external " not in l and "(undefined)" not in l and not l.rstrip().endswith(":")
+        })
         if exported:
             c.wrong("harfbuzz.o", "exports %s instead of staying hidden" % exported[0])
         print("harfbuzz.o: %d undefined names" % len(need))

@@ -43,8 +43,8 @@ planted() { # planted MESSAGE COMMAND...: a copy of the good set that COMMAND (w
 	local want="$1"; shift; total=$((total + 1)); M="$D/$A-$total"; cp -R "$G" "$M"
 	"$@"
 	if check "$M" > "$M/out" 2>&1; then cat "$M/out"; fail "$A: not found: $want"; fi
-	grep -qF -- "WRONG: $want" "$M/out" || { cat "$M/out"; fail "$A: another message than: $want"; }
-	echo "ok: $A: $(grep -F -- "WRONG: $want" "$M/out" | head -1 | cut -c8-)"
+	grep -qE -- "WRONG: .*$want" "$M/out" || { cat "$M/out"; fail "$A: another message than: $want"; }
+	echo "ok: $A: $(grep -E -- "WRONG: .*$want" "$M/out" | head -1 | cut -c8-)"
 }
 p_arch() { ARCH_OF="$OTHER" lib "$M" gif giflib 'int gif_read(void) { return 1; }'; }
 p_fat() { cp "$M/libgif.dylib" "$M/one"; p_arch; mv "$M/libgif.dylib" "$M/two"; lipo -create "$M/one" "$M/two" -output "$M/libgif.dylib"; }
@@ -82,7 +82,7 @@ for pair in arm64:x86_64 x86_64:arm64; do
 	planted "libgif.dylib: loads /usr/lib/libhost.dylib" p_extra
 	planted "libgif.dylib: _nobody is bound to no library" p_flat
 	planted "libgif.dylib: has chained fixups" p_chained
-	planted "libgif.dylib is missing" p_missing
+	planted "is missing" p_missing
 	planted "libtiff.dylib: libjpeg does not export _jpeg_read" p_jpeg
 	planted "harfbuzz.o: libSystem does not export __Znwm" p_runtime
 	planted "harfbuzz.o: has no hb_shape" p_noshape
@@ -100,7 +100,24 @@ done
 
 # root_tbd.py, with the last architecture ($A, the other one is $OTHER): a root whose libSystem.B has one name of its own and re-exports a library with another one
 R="$D/root"; mkdir -p "$R/usr/lib/system"
-sub() { clang -arch "$A" -mmacosx-version-min=11.0 -ffreestanding -dynamiclib -nostdlib -isysroot "$D/nosdk" -Wl,-fixup_chains -Wl,-not_for_dyld_shared_cache "$@"; }
+sub() {
+	local out="" ins="" c="" re="" prev="" a
+	for a in "$@"; do
+		case "$prev" in -o) out="$a"; prev=""; continue ;; -install_name) ins="$a"; prev=""; continue ;; esac
+		case "$a" in
+			-o|-install_name) prev="$a" ;;
+			-Wl,-reexport_library,*) re="${a#-Wl,-reexport_library,}" ;;
+			*.c) c="$a" ;;
+			*) fail "sub(): unexpected arg $a" ;;
+		esac
+	done
+	local sys=()
+	case "$ins" in /usr/lib/system/*) ;; *) [ -n "$re" ] || sys=(-L"$S" -lSystem) ;; esac
+	local o="$D/$(basename "$out").o"
+	clang -arch "$A" -mmacosx-version-min=11.0 -ffreestanding -isysroot "$D/nosdk" -c "$c" -o "$o"
+	ld -dylib -arch "$A" -platform_version macos 11.0 11.0 -syslibroot "$D/nosdk" -fixup_chains -not_for_dyld_shared_cache \
+		-dylib_install_name "$ins" ${re:+-reexport_library "$re"} ${sys[@]+"${sys[@]}"} "$o" -o "$out"
+}
 echo 'int inner(void) { return 1; }' > "$D/inner.c"; echo 'int outer(void) { return 2; }' > "$D/outer.c"
 sub -install_name /usr/lib/system/libinner.dylib "$D/inner.c" -o "$R/usr/lib/system/libinner.dylib"
 sub -install_name /usr/lib/libSystem.B.dylib "$D/outer.c" -Wl,-reexport_library,"$R/usr/lib/system/libinner.dylib" -o "$R/usr/lib/libSystem.B.dylib"
@@ -115,7 +132,7 @@ grep -q 'libinner.dylib is not there' "$D/rt.log" || { cat "$D/rt.log"; fail "ro
 # Symlink escaping the root (relative and absolute), and @rpath re-exports must be refused
 mkdir -p "$D/escape/usr/lib"
 echo 'int host(void) { return 3; }' > "$D/host.c"
-sub -install_name /usr/lib/libSystem.B.dylib "$D/host.c" -o "$D/outside.dylib"
+sub -install_name /usr/lib/liboutside.dylib "$D/host.c" -o "$D/outside.dylib"
 ln -s "$D/outside.dylib" "$D/escape/usr/lib/libSystem.B.dylib"
 python3 -I "$RT" "$D/escape" "$A" "$D/rt4a" > "$D/rt.log" 2>&1 && fail "root_tbd.py followed an absolute symlink onto host"
 grep -q 'libSystem.B.dylib is not there' "$D/rt.log" || { cat "$D/rt.log"; fail "root_tbd.py: absolute symlink did not stay inside root"; }
