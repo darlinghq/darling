@@ -583,6 +583,63 @@ InstallSymlink(/usr/share/zoneinfo ${CMAKE_INSTALL_PREFIX}/libexec/darling/priva
 
 install(DIRECTORY DESTINATION libexec/darling/Library/Preferences)
 
+# The other folders of /Library that a freshly installed macOS has: installers write into them without
+# creating them. Test: tests/src/library_standard_folders.c
+foreach(folder
+		"Application Support"
+		"Audio"
+		"Bundles"
+		"ColorPickers"
+		"ColorSync"
+		"Components"
+		"Compositions"
+		"Contextual Menu Items"
+		"CoreMediaIO"
+		"Desktop Pictures"
+		"DirectoryServices"
+		"Documentation"
+		"Extensions"
+		"Filesystems"
+		"Frameworks"
+		"Graphics"
+		"Image Capture"
+		"Input Methods"
+		"Internet Plug-Ins"
+		"Java"
+		"Keyboard Layouts"
+		"Keychains"
+		"LaunchAgents"
+		"LaunchDaemons"
+		"Logs"
+		"Modem Scripts"
+		"PDF Services"
+		"PreferencePanes"
+		"Printers"
+		"QuickLook"
+		"QuickTime"
+		"Screen Savers"
+		"ScriptingAdditions"
+		"Scripts"
+		"Security"
+		"Speech"
+		"Spotlight"
+		"StartupItems"
+		"User Pictures"
+		"Video"
+		"WebServer"
+		"Widgets"
+)
+	install(DIRECTORY DESTINATION "libexec/darling/Library/${folder}")
+endforeach()
+# Caches is open to all users, Fonts and Receipts to administrators. install() cannot set the sticky bit.
+foreach(folder_mode "Caches:1777" "Fonts:1775" "Receipts:775")
+	string(REPLACE ":" ";" folder_mode "${folder_mode}")
+	list(GET folder_mode 0 folder)
+	list(GET folder_mode 1 mode)
+	install(DIRECTORY DESTINATION "libexec/darling/Library/${folder}")
+	install(CODE "execute_process(COMMAND chmod ${mode} \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/libexec/darling/Library/${folder}\")")
+endforeach()
+
 if (DARLING_BUILD_MACHO)
 	# Install the in-prefix SDK so clang inside a guest finds one under
 	# CommandLineTools/SDKs. Preserve intra-SDK relative symlinks while
