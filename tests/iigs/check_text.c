@@ -182,6 +182,23 @@ static void styles(void)
 	TOOL(0x9a04, 0);
 }
 
+/* The system font is about as wide as Apple's, so that texts fill the room that programs leave for them. The widths of Apple's are those of
+ * the ink of words in a picture of an Apple IIgs screen in 640 mode, and the font is the same in 320 mode.
+ */
+static void widths(void)
+{
+	static const struct { const char *word; int wide; } words[] = {{"\x0b" "Experienced", 83}, {"\x0a" "Player Two", 74}, {"\x0c" "Player Three", 88},
+		{"\x08" "Beginner", 59}, {"\x07" "Veteran", 53}, {"\x0a" "Restart...", 65}, {"\x13" "Production Costs...", 133}, {"\x04" "File", 27},
+		{"\x04" "Edit", 27}};
+	for (unsigned i = 0; i < sizeof(words) / sizeof(*words); ++i) {
+		iigs_guest_write(m.memory, NAME, words[i].word, (uint32_t)strlen(words[i].word));
+		const int width = (int)TOOL(0xa904, NAME);
+		if (width < words[i].wide * 85 / 100 || width > words[i].wide * 105 / 100)
+			fprintf(stderr, "%s is %d pixels wide\n", words[i].word + 1, width);
+		CHECK(width >= words[i].wide * 85 / 100 && width <= words[i].wide * 105 / 100);
+	}
+}
+
 /* Every character of ASCII has an image of its own in the system font. */
 static void characters(void)
 {
@@ -577,6 +594,7 @@ int main(void)
 		text();
 		styles();
 		characters();
+		widths();
 		copied_pixels();
 		icons();
 		framed_rectangles();

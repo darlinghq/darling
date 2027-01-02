@@ -42,7 +42,6 @@ struct iigs_control_hooks {
 	/* in place of an action procedure */
 	bool (*act)(struct iigs_invocation *call, struct iigs_managers *managers, struct iigs_control *control, uint16_t part);
 	uint16_t part; /* of an IIGS_CONTROL_ITEM */
-	short margin;  /* how far the frame of a line is outside the rectangle */
 };
 
 struct iigs_control {
@@ -56,6 +55,7 @@ struct iigs_control {
 	uint32_t line;   /* LineEdit's record */
 	uint32_t edit_owner, edit_bar, edit_grow, edit_external_bar; /* the TextEdit control and its parts */
 	const struct iigs_control_hooks *hooks; /* NULL but for an item of a dialog */
+	short beyond;    /* how far the title of a check box or radio button reaches to the right of its rectangle */
 	bool extended;
 	bool tracking;
 	bool leaving;    /* Its definition procedure has been told that it goes. */
@@ -135,6 +135,8 @@ struct iigs_look {
 bool iigs_look_plain(struct iigs_managers *managers, const struct iigs_control *control, struct iigs_look *before);
 void iigs_look_again(struct iigs_managers *managers, uint32_t window, const struct iigs_look *before);
 
+/* A line of text whose rectangle is another one now */
+void iigs_control_place_line(struct iigs_managers *managers, const struct iigs_control *control, Rect rect);
 /* LineEdit's work for the control of a line, with the port as its text is drawn */
 void iigs_control_edit(struct iigs_managers *managers, const struct iigs_control *control, enum iigs_line_action action,
 	const struct iigs_event *event);

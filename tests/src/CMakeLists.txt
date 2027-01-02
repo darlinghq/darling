@@ -824,12 +824,33 @@ foreach (arch IN ITEMS x86_64 i386)
 	if (NOT "${arch}" IN_LIST DARLING_ARCHS)
 		continue()
 	endif()
-	set(target xattr_appledouble_${arch})
-	add_darling_executable(${target} ARCHS ${arch} SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/xattr_appledouble.c")
-	target_link_libraries(${target} CoreServices)
-	add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
-	set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	foreach (name IN ITEMS xattr_appledouble xattr_overflow_hidden)
+		set(target ${name}_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/${name}.c")
+		target_link_libraries(${target} CoreServices)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
 endforeach()
+
+if (DARLING_PPC AND TARGET CoreServices_ppc)
+	foreach (name IN ITEMS xattr_appledouble xattr_overflow_hidden)
+		darling_ppc_executable(${name}
+			SOURCES ${name}.c
+			START_FILE crt1.10.5
+			LIBRARIES CoreServices system)
+		add_custom_target(${name}_ppc_build ALL)
+		add_dependencies(${name}_ppc_build ${name}_ppc)
+		add_test(NAME ${name}_ppc COMMAND ${DARLING_TEST_RUNNER} "$<TARGET_PROPERTY:${name}_ppc,PPC_FILE>")
+		set_tests_properties(${name}_ppc PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
+	endforeach()
+endif()
+
+# libsystem_kernel: what holds overflowed attributes is no part of a signed bundle
+list(GET DARLING_TEST_RUNNER 0 xattr_test_launcher)
+add_test(NAME xattr_overflow_signature COMMAND ${xattr_test_launcher} shell /bin/sh
+	/Volumes/SystemRoot${CMAKE_SOURCE_DIR}/tests/xattr-overflow-signature.sh)
+set_tests_properties(xattr_overflow_signature PROPERTIES TIMEOUT 120)
 
 # The files of Apple IIgs programs: their types and resource forks as the File Manager and ditto have them
 if ("x86_64" IN_LIST DARLING_ARCHS)
@@ -1012,7 +1033,7 @@ endforeach()
 
 # installer and pkgutil with packages that the scripts make in the guest
 if (TARGET darling-installer AND TARGET bash)
-	foreach (name IN ITEMS nopayload-package scripted-package pkgutil-verbose)
+	foreach (name IN ITEMS nopayload-package scripted-package pkgutil-expand pkgutil-receipts pkgutil-signature pkgutil-verbose)
 		string(REPLACE "-" "_" target "installer_${name}")
 		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:bash>
 			"/Volumes/SystemRoot${CMAKE_SOURCE_DIR}/src/external/installer/tests/${name}.sh")
@@ -10317,9 +10338,9 @@ darling_listed_test(cocotron_appkit_tablet_cgevents src/external/cocotron/tests/
 darling_listed_test(cocotron_appkit_text_finder_client src/external/cocotron/tests/appkit-text-finder-client.m DISPLAY ARC ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_text_finder_panel src/external/cocotron/tests/appkit-text-finder-panel.m DISPLAY ARC ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_text_finder src/external/cocotron/tests/appkit-text-finder.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
-darling_listed_test(cocotron_appkit_tracking_area_in_visible_rect src/external/cocotron/tests/appkit-tracking-area-in-visible-rect.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
-darling_listed_test(cocotron_appkit_tracking_area_mouse_moved_inside src/external/cocotron/tests/appkit-tracking-area-mouse-moved-inside.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
-darling_listed_test(cocotron_appkit_tracking_area_without_accepts_mouse_moved src/external/cocotron/tests/appkit-tracking-area-without-accepts-mouse-moved.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
+darling_listed_test(cocotron_appkit_tracking_area_in_visible_rect src/external/cocotron/tests/appkit-tracking-area-in-visible-rect.m WARPS ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
+darling_listed_test(cocotron_appkit_tracking_area_mouse_moved_inside src/external/cocotron/tests/appkit-tracking-area-mouse-moved-inside.m WARPS ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
+darling_listed_test(cocotron_appkit_tracking_area_without_accepts_mouse_moved src/external/cocotron/tests/appkit-tracking-area-without-accepts-mouse-moved.m WARPS ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_viewcontroller_update_view_constraints src/external/cocotron/tests/appkit-viewcontroller-update-view-constraints.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_windows_need_update src/external/cocotron/tests/appkit-windows-need-update.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit Cocoa CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_x11_cursor_hidden_until_moves src/external/cocotron/tests/appkit-x11-cursor-hidden-until-moves.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit ApplicationServices CoreGraphics CoreText QuartzCore)

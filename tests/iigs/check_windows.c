@@ -400,10 +400,10 @@ static uint32_t click(int x, int y, uint16_t modifiers)
 /* A click that is over before the program looks: press and release are both in the queue when TaskMaster follows the mouse. */
 static void quick_click(uint32_t window)
 {
-	static const struct {
+	const struct {
 		int x, y;
 		uint32_t code;
-	} places[] = {{32, 50, 0x16}, {180, 50, 0}, {100, 50, 0}};
+	} places[] = {{desk_width == 640 ? 45 : 32, 50, 0x16}, {desk_width == 640 ? 168 : 180, 50, 0}, {100, 50, 0}};
 	for (unsigned i = 0; i < 3; ++i) {
 		drain();
 		TOOL(0x1506, 0xffff, 0);
@@ -442,7 +442,7 @@ static void clicks(void)
 	/* dragging: to the front after it, but not with the Apple key */
 	CHECK(click(100, 45, 0x100) == 0 && get_word(EVENT + 16) == 0x14 && TOOL(0x150e) == other);
 	CHECK(click(100, 45, 0) == 0 && TOOL(0x150e) == window && get_word(window + PORT_BOUNDS) == -60);
-	CHECK(click(32, 50, 0) == 0x16 && get_long(EVENT + 16) == window);
+	CHECK(click(desk_width == 640 ? 45 : 32, 50, 0) == 0x16 && get_long(EVENT + 16) == window);
 	CHECK(click(300, 190, 0) == 0x10 && click(100, 5, 0) == 0x11);
 	CHECK(click(5, 90, 0) == 0x10);
 	/* the arrows of the right bar, and the parts between them and the thumb */

@@ -136,16 +136,7 @@ void iigs_menu_show(struct iigs_managers *managers, struct iigs_menu *menu)
 short iigs_menu_title_width(struct iigs_managers *managers, struct iigs_menu *menu)
 {
 	uint8_t title[256];
-	CGrafPtr old, port = CreateNewPort();
-	if (!port)
-		return 0;
-	GetPort(&old);
-	SetPort(port);
-	/* A new port has the system font, which the bar uses. */
-	short width = iigs_menu_title(managers, menu, title) ? StringWidth(title) : 0;
-	SetPort(old);
-	DisposePort(port);
-	return width;
+	return iigs_menu_title(managers, menu, title) ? iigs_system_width(title) : 0;
 }
 
 /* The text of a title is at its left end, and the next title begins where its width ends (page 13-20). All the room between titles comes
