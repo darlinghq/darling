@@ -254,7 +254,8 @@ static void testShapes(NSData *base)
     close(saved);
     pread(file, said, sizeof said - 1, 0);
     close(file);
-    expect("two /Annots in a page", data == nil && strstr(said, "the document was not saved") != NULL);
+    expect("two /Annots in a page",
+           data == nil && strstr(said, "the document was not saved") != NULL && strstr(said, "/Annots") != NULL);
 
     document = open_(fixtureWith(SQUARE, @"/Rotate 0 /Rotate 0", @"", @"", @"null"));
     addMark(document, @"Highlight", 10, 50);
