@@ -124,16 +124,26 @@ struct _IOSurfaceLockUnlock
 // nothing. finish may be NULL. Callbacks registered with
 // _IOSURFACE_GPU_CALLBACKS_VERSION have no finish; their writeback is
 // called before every lock, kIOSurfaceLockAvoidSync or not.
+//
+// _IOSURFACE_GPU_CALLBACKS_VERSION_COMPLETES_WRITES adds complete, which waits
+// for all the GPU work that was submitted and writes the surface, in its
+// memory or in a copy, and reports it. Copies are not written back. Locks do
+// not call it, as they are also taken where such a wait would never end
+// (handlers of completed work): see _IOSurfaceCompleteGPUWrites. complete may
+// be NULL.
 #define _IOSURFACE_GPU_CALLBACKS_VERSION 1
 #define _IOSURFACE_GPU_CALLBACKS_VERSION_REPORTS_WRITES 2
+#define _IOSURFACE_GPU_CALLBACKS_VERSION_COMPLETES_WRITES 3
 
 typedef struct
 {
 	uint32_t version;
 	void (*writeback)(IOSurfaceRef surface);
 	void (*forget)(IOSurfaceRef surface);
-	// _IOSURFACE_GPU_CALLBACKS_VERSION_REPORTS_WRITES only.
+	// From _IOSURFACE_GPU_CALLBACKS_VERSION_REPORTS_WRITES on.
 	void (*finish)(IOSurfaceRef surface);
+	// From _IOSURFACE_GPU_CALLBACKS_VERSION_COMPLETES_WRITES on.
+	void (*complete)(IOSurfaceRef surface);
 } _IOSurfaceGPUCallbacks;
 
 // Private interface between IOSurface.framework and a GPU API that can use
@@ -270,6 +280,10 @@ void _IOSurfaceGPUDidWriteMemory(IOSurfaceRef surface);
 // Whether rendering reported with _IOSurfaceGPUDidWrite has yet to reach the surface's memory. A writeback
 // callback can ask it, to leave such rendering alone.
 bool _IOSurfaceHasPendingGPUWrite(IOSurfaceRef surface);
+// Waits for the GPU work of this process that was submitted and writes the surface. Whoever shows a surface calls it
+// before reading the surface with another API: a program may hand a surface over once the work is scheduled. Not to be
+// called from a handler of GPU work. A lock afterwards has the results, also those in copies.
+void _IOSurfaceCompleteGPUWrites(IOSurfaceRef surface);
 // A number that changes when a write to the surface's memory ends: at the
 // unlock of a CPU write, and when GPU rendering has reached the memory, in
 // any process. (The seed changes when the lock for writing is taken.) A GPU
