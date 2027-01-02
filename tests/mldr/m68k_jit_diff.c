@@ -701,7 +701,7 @@ static void directed_edges(void)
 		// a new context, so that the block is compiled up to its end again and not as the fault left it
 		if (mapped)
 			fresh("eager", 32);
-		if (mapped && mmap(second, page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0)
+		if (mapped && map_exact(second, page)
 			!= second)
 		{
 			check(0, "cannot map the page after the edge");
@@ -728,7 +728,7 @@ static void directed_edges(void)
 	fresh("eager", 32);
 	for (int mapped = 1; mapped >= 0; mapped--)
 	{
-		if (mapped && mmap(second, page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0)
+		if (mapped && map_exact(second, page)
 			!= second)
 		{
 			check(0, "cannot map the page after the edge");
@@ -791,7 +791,7 @@ static void directed_lowmem(void)
 	check(compiled_instructions() == count, "code in low memory is not compiled");
 
 	uint8_t* const first = at(0x10000);
-	if (mmap(first, page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) != first)
+	if (map_exact(first, page) != first)
 	{
 		check(0, "cannot map the page at 0x10000");
 		return;
@@ -823,7 +823,7 @@ static void directed_trace(void)
 
 int map_at(uint32_t a, size_t n)
 {
-	const int ok = mmap(at(a), n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) == at(a);
+	const int ok = map_exact(at(a), n) == at(a);
 	if (!ok)
 		check(0, "cannot map a page for a directed case");
 	return ok;
@@ -1018,7 +1018,7 @@ static void directed_clock(void)
 
 static void directed(void)
 {
-	if (mmap(at(EDGE), page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) != at(EDGE))
+	if (map_exact(at(EDGE), page) != at(EDGE))
 	{
 		check(0, "cannot map the edge page");
 		return;
@@ -1073,9 +1073,14 @@ int main(int argc, char** argv)
 		seed = strtoull(argv[2], NULL, 0);
 	setvbuf(stdout, NULL, _IOLBF, 0);
 	printf("%s, seed %llu\n", mode, (unsigned long long) seed);
+#ifndef M68K_JIT
+	// no JIT in this build: there is nothing to compare, and nothing is mapped (on arm64 macOS the addresses below 4 GiB are not ours)
+	printf("SKIP: the engine has no JIT\n");
+	return 77;
+#endif
 	page = (uint32_t) sysconf(_SC_PAGESIZE);
 	for (size_t i = 0; i < sizeof(bases) / sizeof(bases[0]) && !base; i++)
-		if (mmap(at(bases[i]), GUEST_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0)
+		if (map_exact(at(bases[i]), GUEST_SIZE)
 			== at(bases[i]))
 			base = bases[i];
 	if (!base)

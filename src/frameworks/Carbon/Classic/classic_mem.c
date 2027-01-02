@@ -875,6 +875,12 @@ uint32_t classic_mem_addr_mask(void)
 	return m ? m->env->addr_mask : 0;
 }
 
+/* The environment (where guest memory is) of the installed application's heap, NULL when none is installed */
+const struct classic_glue_env *classic_mem_env(void)
+{
+	return installed ? installed->env : NULL;
+}
+
 /* ---- what the other layers allocate through, and the 24-bit application's own handle traps ---- */
 
 struct classic_mem *classic_mem_installed(void)

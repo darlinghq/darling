@@ -13,6 +13,7 @@
 #include "classic_be.h"
 #include "classic_grafport.h"
 #include "classic_late.h"
+#include "classic_qd_native.h"
 #include "classic_qdprocs.h"
 
 /* QuickDraw (QDPorts.c): a world whose pixels are the system's, not a block of the program's heap */
@@ -340,23 +341,38 @@ static int q_set_record_bits(void *ctx, void *port, void *base, uint16_t row_byt
 	return _QDPortSetBitMap(port, (char *)base, (int16_t)row_bytes, r);
 }
 
-/* The main graphics device is a GDevice record (Imaging With QuickDraw, "The Graphics Device Record"): gdPMap, the handle of its pixel
-   map, at offset 22 and gdRect at 34 */
-#define GD_PMAP 22
-#define GD_RECT 34
+/* The main graphics device is a GDevice record (Imaging With QuickDraw, "The Graphics Device Record"): Darling's own, laid out as the host does (gdPMap, the
+   handle of its pixel map, and gdRect: classic_qd_native.h). What the seam gives is the classic 50-byte big-endian pixel map, with guest
+   addresses, and the rectangle as native numbers, in a record of its own (valid until the next call, as the callers use it at once) */
+static const struct classic_glue_env *screen_env(void)
+{
+	static const struct classic_glue_env none;
+	const struct classic_glue_env *env = classic_mem_env();
+
+	return env != NULL ? env : &none;
+}
+
+static struct classic_qd_rect native_rect(const uint8_t *p)
+{
+	return (struct classic_qd_rect){ cqn_short(p), cqn_short(p + 2), cqn_short(p + 4), cqn_short(p + 6) };
+}
 
 static int q_screen_view(void *ctx, struct classic_qd_screen *out)
 {
+	static uint8_t pixmap[CLASSIC_PIXMAP_SIZE];
 	uint8_t **device = GetMainDevice(), **pixels;
 
 	(void)ctx;
 	if (!device || !*device)
 		return 0;
-	pixels = (uint8_t **)(uintptr_t)classic_get32(*device + GD_PMAP);
-	if (!pixels || !*pixels || classic_get32(*pixels) == 0)
+	pixels = cqn_pointer(*device + CQN_GD_PMAP);
+	if (!pixels || !*pixels || cqn_pointer(*pixels) == NULL)
 		return 0;
-	out->pixmap = *pixels;
-	out->rect = get_rect(*device + GD_RECT);
+	cqn_pixmap_to_classic(screen_env(), *pixels, pixmap);
+	if (classic_get32(pixmap) == 0)  /* the pixels are not in guest memory */
+		return 0;
+	out->pixmap = pixmap;
+	out->rect = native_rect(*device + CQN_GD_RECT);
 	return 1;
 }
 
@@ -367,19 +383,27 @@ static int q_use_screen(void *ctx, void *port)
 	(void)ctx;
 	if (!device || !*device)
 		return 0;
-	_QDPortUsePixels(port, (void **)(uintptr_t)classic_get32(*device + GD_PMAP));
+	_QDPortUsePixels(port, cqn_pointer(*device + CQN_GD_PMAP));
 	return 1;
 }
 
 static const uint8_t *q_device_pixmap(void *ctx)
 {
+	static uint8_t pixmap[CLASSIC_PIXMAP_SIZE];
 	uint8_t **device = GetGDevice(), **pixels;
 
 	(void)ctx;
 	if (!device || !*device || device == GetMainDevice())
 		return NULL;
-	pixels = (uint8_t **)(uintptr_t)classic_get32(*device + GD_PMAP);
-	return pixels && *pixels ? *pixels : NULL;
+	pixels = cqn_pointer(*device + CQN_GD_PMAP);
+	if (!pixels || !*pixels)
+		return NULL;
+	cqn_pixmap_to_classic(screen_env(), *pixels, pixmap);
+	/* a map whose baseAddr is NULL in Darling's own record is a map without pixels (NewGDevice makes one, with a color table of its own) and is given,
+	   as before; only a base that is not NULL and has no guest address (outside the program's memory) gives no map */
+	if (classic_get32(pixmap) == 0 && cqn_pointer(*pixels) != NULL)
+		return NULL;
+	return pixmap;
 }
 
 static void q_set_port_pixmap(void *ctx, void *port, void *pm)
@@ -442,29 +466,39 @@ const struct classic_qd_host *classic_qd_carbon_host(void)
    "Master Pointers"). The routine works on copies without the flag bytes and stores the advanced addresses back with the flag bytes the
    variables had. With 32-bit addressing every bit is address (the zone is below 2 GiB, the windows' pixels may be anywhere), and the
    pointers are used as they are. */
-static void bits24(void (*run)(void **, void **, int16_t), void *srcp, void *dstp, int16_t count)
+static void bits24(void (*run)(void **, void **, int16_t), void *srcp, void *dstp, int16_t count, unsigned src_factor, unsigned dst_factor)
 {
 	uint8_t *sv = srcp, *dv = dstp;
-	uint32_t src = classic_get32(sv), dst = classic_get32(dv), mask = classic_mem_addr_mask();
+	const struct classic_glue_env *env = classic_mem_env();
+	uint32_t src, dst, mask = classic_mem_addr_mask();
 	void *s, *d;
 
 	if (!sv || !dv)
 		return;
+	src = classic_get32(sv);
+	dst = classic_get32(dv);
 	if (mask == 0)
 		mask = 0xFFFFFFFFu;
-	s = (void *)(uintptr_t)(src & mask);
-	d = (void *)(uintptr_t)(dst & mask);
+	/* the variables hold guest addresses: Darling's routine takes host pointers, which are the guest address past the base of a window */
+	/* The routine reads src_factor * count bytes at most from the source and writes dst_factor * count at most (PackBits: one and two, a literal of
+	   one byte takes two; UnpackBits: two and one). A block that would pass the 4 GiB of the guest is not run: past them lie the guard page of the window
+	   and then the host's own memory, and the routine is not under the engine's fault guard. The variables keep their values, as for a NULL pointer. */
+	if (count > 0 && env != NULL && ((uint64_t)(src & mask) + (uint64_t)src_factor * (uint32_t)count > 0x100000000ull
+		|| (uint64_t)(dst & mask) + (uint64_t)dst_factor * (uint32_t)count > 0x100000000ull))
+		return;
+	s = (src & mask) == 0 ? NULL : env != NULL ? (void *)cg_host(env, src & mask) : (void *)(uintptr_t)(src & mask);
+	d = (dst & mask) == 0 ? NULL : env != NULL ? (void *)cg_host(env, dst & mask) : (void *)(uintptr_t)(dst & mask);
 	run(&s, &d, count);
-	classic_put32(sv, (src & ~mask) | ((uint32_t)(uintptr_t)s & mask));
-	classic_put32(dv, (dst & ~mask) | ((uint32_t)(uintptr_t)d & mask));
+	classic_put32(sv, (src & ~mask) | ((env != NULL ? cg_guest(env, s) : (uint32_t)(uintptr_t)s) & mask));
+	classic_put32(dv, (dst & ~mask) | ((env != NULL ? cg_guest(env, d) : (uint32_t)(uintptr_t)d) & mask));
 }
 
 void classic24_PackBits(void *srcp, void *dstp, int16_t count)
 {
-	bits24(PackBits, srcp, dstp, count);
+	bits24(PackBits, srcp, dstp, count, 1, 2);
 }
 
 void classic24_UnpackBits(void *srcp, void *dstp, int16_t count)
 {
-	bits24(UnpackBits, srcp, dstp, count);
+	bits24(UnpackBits, srcp, dstp, count, 2, 1);
 }

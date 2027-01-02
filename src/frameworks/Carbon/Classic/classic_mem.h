@@ -119,6 +119,15 @@ void classic_mem_record_source(struct classic_mem *m, int (*more)(void *ctx, uin
 struct classic_mem *classic_mem_installed(void);
 /* The same, or NULL where no heap is installed (a PowerPC program's process, whose memory is Carbon's), where the one above aborts */
 struct classic_mem *classic_mem_peek(void);
+/* Whether the code of a definition procedure ('WDEF', 'CDEF', 'LDEF') must come as a handle of the zone (classic_reshandle.h): 24-bit addressing, or guest
+   memory over a base, where a Carbon handle has an 8-byte master pointer that the program cannot read. Without a base a 32-bit program keeps Darling's
+   handle. */
+static inline int classic_code_from_zone(const struct classic_glue_env *env)
+{
+	const struct classic_mem *m = env->base != NULL ? classic_mem_peek() : NULL;
+
+	return env->addr_mask != 0 || (m != NULL && m->zone != NULL);
+}
 /* The bytes of a handle or pointer that the program may dereference: does a guest address belong to the heap (24-bit only) */
 int classic_mem_in_zone(const struct classic_mem *m, uint32_t address);
 /* The 24-bit application's traps on handles of its zone (classic_zone.h), which would otherwise reach Carbon's Memory Manager. */
@@ -209,6 +218,7 @@ int32_t classic_TempMaxMem(int32_t *grow);
 void *classic_TempTopMem(void);
 uint32_t classic_StripAddress(uint32_t address);
 uint32_t classic_mem_addr_mask(void);
+const struct classic_glue_env *classic_mem_env(void);
 /* The traps of the Memory Manager Utilities, which have their arguments in registers (Inside Macintosh: Memory, "Memory Manager Utilities"):
    HandToHand (A0 the handle; on return A0 is a new handle with a copy of its bytes), PtrToHand (A0 the pointer, D0 the size; A0 the new
    handle), PtrToXHand (A0 the pointer, A1 a handle that is resized to D0 bytes and receives them), HandAndHand (A0 a handle whose bytes are

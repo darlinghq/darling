@@ -1,13 +1,15 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* CFM-68K imports by name (task C4): end-to-end PEF resolution, dual-architecture hosts, bridge dispatch,
    supplemental descriptors, G1b Pascal & C-convention marshalling, fail-loud errors and boundary guards.
-   Exits 77 if no low-4 GiB addresses can be mapped. */
+   The guest's memory is at its own addresses or, where the host has none of them to give (macOS) or with CLASSIC_TEST_WINDOW=1 in the
+   environment, in a window of cfm_host_posix.h. */
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
 #include "cfm_bridge.h"
 #include "cfm_host_posix.h"
 #include "cfm_launch.h"
+#include "cfm_low_probe.h"
 #include "cfm_m68k.h"
 #include "cfm_qd.h"
 #include "cfm_resolve.h"
@@ -19,21 +21,23 @@
 #include <unistd.h>
 
 #define STACK_SZ 0x10000u
+#define WIN_HINT 0x00100000u
 
 static const uintptr_t hints[] = { 0x10000000u, 0x30000000u, 0x50000000u, 0x70000000u };
 static struct cfm_posix posix_state;
 static struct cfm_host host;
 static struct cfm_m68k eng;
+static int windowed;
 
 static uint32_t read32(uint32_t a)
 {
-	const uint8_t *p = (const uint8_t *)(uintptr_t)a;
+	const uint8_t *p = cfm_posix_guest_to_host(&posix_state, a);
 	return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
 }
 
 static uint16_t read16(uint32_t a)
 {
-	const uint8_t *p = (const uint8_t *)(uintptr_t)a;
+	const uint8_t *p = cfm_posix_guest_to_host(&posix_state, a);
 	return (uint16_t)((uint16_t)p[0] << 8 | p[1]);
 }
 
@@ -66,7 +70,9 @@ static uint8_t *br_guest(void *c, uint32_t addr, uint32_t len)
 	(void)c;
 	if (addr < M68K_LOWMEM_SIZE || (len > 0 && addr > UINT32_MAX - (len - 1u)))
 		return NULL;
-	return (uint8_t *)(uintptr_t)addr;
+	if (windowed && (addr >= posix_state.window_size || len > posix_state.window_size - addr))
+		return NULL;
+	return cfm_posix_guest_to_host(&posix_state, addr);
 }
 static uint32_t br_the_port(void *c) { (void)c; return 0x44332211u; }
 static void br_pattern(void *c, enum cfm_qd_pattern w, uint8_t out[CFM_QD_PATTERN_SIZE])
@@ -274,16 +280,33 @@ static size_t build_pef(uint8_t *b, size_t cap, const char *arch4, const uint16_
 
 static uint32_t make_hole(void)
 {
-	static const uintptr_t where[] = { 0xA0000000u, 0xB0000000u, 0xC0000000u };
 	size_t pg = (size_t)sysconf(_SC_PAGESIZE);
-	unsigned i;
-	for (i = 0; i < sizeof where / sizeof where[0]; i++)
-		if (mmap((void *)(where[i] - pg), 2 * pg, PROT_READ | PROT_WRITE,
-			MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) == (void *)(where[i] - pg)) {
-			if (mprotect((void *)where[i], pg, PROT_NONE) == 0)
-				return (uint32_t)where[i];
-			munmap((void *)(where[i] - pg), 2 * pg);
-		}
+
+	if (windowed) {
+		uint8_t *base = NULL;
+		uint32_t addr = 0;
+
+		if (!host.map(host.ctx, (uint32_t)(2 * pg), &base, &addr))
+			return 0;
+		if (mprotect(base + pg, pg, PROT_NONE) == 0)
+			return addr + (uint32_t)pg;
+		host.unmap(host.ctx, base, (uint32_t)(2 * pg));
+		return 0;
+	}
+#ifdef MAP_FIXED_NOREPLACE
+	{
+		static const uintptr_t where[] = { 0xA0000000u, 0xB0000000u, 0xC0000000u };
+		unsigned i;
+
+		for (i = 0; i < sizeof where / sizeof where[0]; i++)
+			if (mmap((void *)(where[i] - pg), 2 * pg, PROT_READ | PROT_WRITE,
+				MAP_PRIVATE | MAP_ANON | MAP_FIXED_NOREPLACE, -1, 0) == (void *)(where[i] - pg)) {
+				if (mprotect((void *)where[i], pg, PROT_NONE) == 0)
+					return (uint32_t)where[i];
+				munmap((void *)(where[i] - pg), 2 * pg);
+			}
+	}
+#endif
 	return 0;
 }
 
@@ -411,18 +434,30 @@ static uint32_t mock_ppc_call(uint32_t tvect, uint32_t arg)
 	return 0x55551234u;
 }
 
+static uint32_t dual_ppc_host_call(void *ctx, uint32_t tvect, uint32_t arg)
+{
+	(void)ctx;
+	return mock_ppc_call(tvect, arg);
+}
+
 static void test_dual_arch(void)
 {
 	static const uint16_t ret_code[] = { 0x2A51u, 0x702Au, 0x4E75u }; /* D0 = 42; RTS */
 	static const uint16_t mrelocs[] = { 0xA000u, 0x0020u, 0x4600u }; /* RelocSetPos 0x20, RelocTVector8 x 1 */
 	uint32_t off0 = 0, ppc_res = 0, m68k_res = 0;
 	uint8_t ppc_file[2048], m68k_file[2048];
-	struct cfm_posix dpos; struct cfm_host dhost;
+	struct cfm_posix dpos = { 0 }; struct cfm_host dhost;
 	struct cfm_fragment pfrag, mfrag; struct cfm_error err;
 	size_t plen = build_pef(ppc_file, sizeof ppc_file, "pwpc", ret_code, 3, 0x80u, 0x20u, &off0, 1, NULL, 0, NULL, 0, 1);
 	size_t mlen = build_pef(m68k_file, sizeof m68k_file, "m68k", ret_code, 3, 0x80u, 0x20u, &off0, 1, NULL, 0, mrelocs, 3, 1);
 
-	cfm_posix_init(&dpos, hints[1], mock_ppc_call, &dhost);
+	if (windowed) {
+		/* reuse posix_state's window so eng and dhost share one guest address space */
+		dhost = host;
+		dhost.call = dual_ppc_host_call;
+	} else {
+		cfm_posix_init(&dpos, hints[1], mock_ppc_call, &dhost);
+	}
 	cfm_m68k_attach_dual(&dhost, &eng);
 	CHECK("dual-arch attaches with runs_m68k==0", dhost.runs_m68k == 0 && dhost.m68k_ctx == &eng
 		&& dhost.m68k_call != NULL);
@@ -547,7 +582,7 @@ static void test_c_conventions_and_guards(void)
 	unsigned k;
 	for (k = 0; k < 6; k++) {
 		if (k == 5 && bad_ptrs[5] == 0) continue;
-		if (k == 5) w32((uint8_t *)(uintptr_t)bad_ptrs[5], 0x11223344u);
+		if (k == 5) w32(cfm_posix_guest_to_host(&posix_state, bad_ptrs[5]), 0x11223344u);
 		int prev_calls = disp.calls;
 		hs_args[0] = bad_ptrs[k];
 		CHECK("bad hidden_ptr faults before dispatch",
@@ -829,6 +864,249 @@ static void test_hook_exclusion(void)
 	eng.hooks.serve = NULL;
 }
 
+/* Serves the routine at the first native stub as a trap is: the 68k code goes on at the return address. An FPU exception goes back to the
+   instruction that took it, as RTE does, and an A-line word to the one after it. */
+static struct { int calls, dz, lines, stopped; uint32_t dz_pc; } served;
+static int fpu_serve(void *ctx, struct cfm_m68k *m, uint32_t stub, struct cfm_m68k_cpu *cpu, const char **why)
+{
+	struct cfm_m68k_error e;
+	uint8_t w[8];
+
+	(void)ctx;
+	if ((stub != CFM_M68K_FIRST_NATIVE && stub != 50u && stub != 10u)
+		|| cfm_m68k_read_guest(m, cpu->a[7], w, stub < CFM_M68K_FIRST_NATIVE ? 8 : 4, &e) != CFM_M68K_OK) {
+		served.stopped++;
+		*why = "an unexpected stop";
+		return CFM_M68K_SERVE_STOP;
+	}
+	if (stub < CFM_M68K_FIRST_NATIVE) {
+		cpu->sr = (uint16_t)((uint16_t)w[0] << 8 | w[1]);
+		cpu->pc = (uint32_t)w[2] << 24 | (uint32_t)w[3] << 16 | (uint32_t)w[4] << 8 | w[5];
+		cpu->a[7] += 8;
+		if (stub == 50u) {
+			served.dz++;
+			served.dz_pc = cpu->pc;
+		} else {
+			served.lines++;
+			cpu->pc += 2;
+		}
+		return CFM_M68K_SERVE_RESUME;
+	}
+	served.calls++;
+	cpu->d[0] = 0x77u;
+	cpu->pc = (uint32_t)w[0] << 24 | (uint32_t)w[1] << 16 | (uint32_t)w[2] << 8 | w[3];
+	cpu->a[7] += 4;
+	return CFM_M68K_SERVE_RESUME;
+}
+
+/* What the hook does not see of a run stays with it while a call is served: the FPU's registers, and an exception that waits for the next FPU
+   instruction */
+static void test_served_fpu(void)
+{
+	static const uint16_t code[] = {
+		0xF23C, 0x9000, 0x0000, 0x0410,  /* FMOVE.L #$410,FPCR: DZ enabled, round to zero */
+		0xF23C, 0x4200, 0x0000, 0x0004,  /* FMOVE.L #4,FP4, and so on to FP7 */
+		0xF23C, 0x4280, 0x0000, 0x0005,
+		0xF23C, 0x4300, 0x0000, 0x0006,
+		0xF23C, 0x4380, 0x0000, 0x0007,
+		0x4EB9, 0x0000, 0x0000,          /* JSR the native routine */
+		0xF204, 0x6200, 0xF205, 0x6280,  /* FMOVE.L FP4,D4, and so on to FP7,D7 */
+		0xF206, 0x6300, 0xF207, 0x6380,
+		0xF203, 0xB000,                  /* FMOVE.L FPCR,D3 */
+		0xF23C, 0x4000, 0x0000, 0x0001,  /* FMOVE.L #1,FP0 */
+		0xF23C, 0x4020, 0x0000, 0x0000,  /* FDIV.L #0,FP0 */
+		0x4EB9, 0x0000, 0x0000,
+		0xF280, 0x0000,                  /* FNOP */
+		0x4E75,                          /* RTS */
+	};
+	enum { JSR1 = 20, JSR2 = 41, FNOP_AT = 44 };
+	struct cfm_m68k other;
+	struct cfm_m68k_cpu cpu;
+	struct cfm_m68k_error merr;
+	uint8_t *page = NULL, w[4];
+	uint32_t at = 0;
+	size_t i;
+
+	CHECK("an engine for a served call opens", cfm_m68k_open(&other, &host, M68K_MODEL_68030, STACK_SZ, &merr) == CFM_M68K_OK);
+	CHECK("a page for its code", host.map(host.ctx, CFM_PAGE_SIZE, &page, &at));
+	if (page == NULL) {
+		cfm_m68k_close(&other);
+		return;
+	}
+	for (i = 0; i < sizeof code / sizeof code[0]; i++)
+		w16(page + 2 * i, code[i]);
+	w32(page + 2 * (JSR1 + 1), cfm_m68k_native_address(&other, CFM_M68K_FIRST_NATIVE));
+	w32(page + 2 * (JSR2 + 1), cfm_m68k_native_address(&other, CFM_M68K_FIRST_NATIVE));
+	memset(&served, 0, sizeof served);
+	other.hooks.serve = fpu_serve;
+	memset(&cpu, 0, sizeof cpu);
+	cpu.sr = 0x2000u;
+	cpu.pc = at;
+	cpu.a[7] = cfm_m68k_stack(&other) - 4u;
+	w32(w, cfm_m68k_return_address(&other));
+	CHECK("its return address is written", cfm_m68k_write_guest(&other, cpu.a[7], w, 4, &merr) == CFM_M68K_OK);
+	CHECK("68k code that calls a served routine twice returns", cfm_m68k_exec(&other, &cpu, &merr) == CFM_M68K_OK
+		&& served.calls == 2 && served.stopped == 0 && cpu.d[0] == 0x77u && cpu.a[7] == cfm_m68k_stack(&other));
+	CHECK("FP4 to FP7 survive the call", cpu.d[4] == 4u && cpu.d[5] == 5u && cpu.d[6] == 6u && cpu.d[7] == 7u);
+	CHECK("and so does FPCR", cpu.d[3] == 0x410u);
+	CHECK("a division by zero before the call is taken by the FPU instruction after it, once", served.dz == 1
+		&& served.dz_pc == at + 2 * FNOP_AT);
+	cfm_m68k_close(&other);
+}
+
+/* A routine called back from a served call halts the CPU (the MMU of a 68030 on), and the hook goes on as if nothing had happened: the nested call and
+   any other call then end at once with CFM_M68K_ERR_CPU_HALTED, and so does the outer run, which must not go on with the MMU the halted routine left.
+   What must not run after the halt is STOP #$2000: the outer code ends with it, and so does the routine that the second nested call starts. The
+   halted routine leaves TT0 on for program space, so the engine still fetches code, and only a data access fails: a run that starts anyway
+   would not end with CPU_HALTED but with CFM_M68K_ERR_HALT (the STOP), which is how a missing refusal shows. The CPU_HALTED of the refusals
+   names the pc of the halt. Last case of its engine. */
+static struct { int calls; enum cfm_m68k_status nested, again; uint32_t halt_at, stop_at, nested_pc, again_pc; char again_text[160]; } halted_serve;
+static int halt_hook(void *ctx, struct cfm_m68k *m, uint32_t stub, struct cfm_m68k_cpu *cpu, const char **why)
+{
+	struct cfm_m68k_error e;
+	struct cfm_m68k_cpu inner;
+	uint8_t w[4];
+
+	(void)ctx;
+	if (stub != CFM_M68K_FIRST_NATIVE || cfm_m68k_read_guest(m, cpu->a[7], w, 4, &e) != CFM_M68K_OK) {
+		*why = "an unexpected stop";
+		return CFM_M68K_SERVE_STOP;
+	}
+	halted_serve.calls++;
+	cpu->pc = (uint32_t)w[0] << 24 | (uint32_t)w[1] << 16 | (uint32_t)w[2] << 8 | w[3];
+	cpu->a[7] += 4;
+	memset(&inner, 0, sizeof inner);
+	inner.sr = 0x2000u;
+	inner.pc = halted_serve.halt_at;
+	inner.a[7] = cfm_m68k_stack(m) - 4u;
+	w32(w, cfm_m68k_return_address(m));
+	cfm_m68k_write_guest(m, inner.a[7], w, 4, &e);
+	halted_serve.nested = cfm_m68k_exec(m, &inner, &e);
+	halted_serve.nested_pc = e.address;
+	inner.pc = halted_serve.stop_at;
+	inner.a[7] = cfm_m68k_stack(m) - 4u;
+	halted_serve.again = cfm_m68k_exec(m, &inner, &e);
+	halted_serve.again_pc = e.address;
+	cfm_m68k_error_message(&e, halted_serve.again_text, sizeof halted_serve.again_text);
+	return CFM_M68K_SERVE_RESUME;
+}
+
+static void test_served_halt(void)
+{
+	static const uint16_t code[] = {
+		0x4EB9, 0x0000, 0x0000,          /* JSR the native routine */
+		0x4E72, 0x2000,                  /* STOP #$2000: the outer run must not get here */
+	};
+	static const uint16_t halt[] = {
+		0x41FA, 0x0012, 0x43FA, 0x0012,  /* LEA data(PC),A0; LEA data+4(PC),A1 */
+		0xF010, 0x0800, 0xF011, 0x4000,  /* PMOVE (A0),TT0; PMOVE (A1),TC */
+		0x2010, 0x4E75,                  /* MOVE.L (A0),D0: no translation table, the second fault halts the CPU; RTS */
+		0x00FF, 0x8160, 0x80C0, 0xAA00,  /* TT0: FC 6, all of memory; TC: on, 4 KiB pages */
+	};
+	struct cfm_m68k other;
+	struct cfm_m68k_cpu cpu;
+	struct cfm_m68k_error merr;
+	uint8_t *page = NULL, w[4];
+	uint32_t at = 0;
+	size_t i;
+	enum cfm_m68k_status st;
+	char text[160];
+
+	CHECK("an engine for the halt opens", cfm_m68k_open(&other, &host, M68K_MODEL_68030, STACK_SZ, &merr) == CFM_M68K_OK);
+	CHECK("a page for its code", host.map(host.ctx, CFM_PAGE_SIZE, &page, &at));
+	if (page == NULL) {
+		cfm_m68k_close(&other);
+		return;
+	}
+	for (i = 0; i < sizeof code / sizeof code[0]; i++)
+		w16(page + 2 * i, code[i]);
+	for (i = 0; i < sizeof halt / sizeof halt[0]; i++)
+		w16(page + 0x100 + 2 * i, halt[i]);
+	w32(page + 2, cfm_m68k_native_address(&other, CFM_M68K_FIRST_NATIVE));
+	w16(page + 0x200, 0x4E72);  /* STOP #$2000, for the second nested call */
+	w16(page + 0x202, 0x2000);
+	memset(&halted_serve, 0, sizeof halted_serve);
+	halted_serve.halt_at = at + 0x100;
+	halted_serve.stop_at = at + 0x200;
+	other.hooks.serve = halt_hook;
+	memset(&cpu, 0, sizeof cpu);
+	cpu.sr = 0x2000u;
+	cpu.pc = at;
+	cpu.a[7] = cfm_m68k_stack(&other) - 4u;
+	w32(w, cfm_m68k_return_address(&other));
+	CHECK("its return address is written", cfm_m68k_write_guest(&other, cpu.a[7], w, 4, &merr) == CFM_M68K_OK);
+	alarm(10);
+	st = cfm_m68k_exec(&other, &cpu, &merr);
+	alarm(0);
+	cfm_m68k_error_message(&merr, text, sizeof text);
+	CHECK("the outer run ends with CPU_HALTED when a nested routine halted the CPU, and does not run its STOP", st == CFM_M68K_ERR_CPU_HALTED
+		&& halted_serve.calls == 1);
+	if (st != CFM_M68K_ERR_CPU_HALTED)
+		printf("  the outer run said: %s\n", text);
+	CHECK("the nested call ended with CPU_HALTED, at a pc of the halted routine", halted_serve.nested == CFM_M68K_ERR_CPU_HALTED
+		&& halted_serve.nested_pc >= halted_serve.halt_at && halted_serve.nested_pc < halted_serve.halt_at + 0x40);
+	CHECK("a call after the halt ends at once with it, without running its STOP", halted_serve.again == CFM_M68K_ERR_CPU_HALTED);
+	if (halted_serve.again != CFM_M68K_ERR_CPU_HALTED)
+		printf("  the second nested call said: %s\n", halted_serve.again_text);
+	CHECK("and the outer run and that call name the pc of the halt, not 0", merr.address == halted_serve.nested_pc
+		&& halted_serve.again_pc == halted_serve.nested_pc);
+	cfm_m68k_close(&other);
+}
+
+/* The registers of the block that the hook does not see at all: VBR and the stack pointer that is not in use. In user mode an exception is on
+   the supervisor's stack, and the program goes on with its own. */
+static void test_served_stacks(void)
+{
+	static const uint16_t code[] = {
+		0x4E7B, 0x1801,                  /* MOVEC D1,VBR */
+		0x207C, 0x1234, 0x5678, 0x4E60,  /* MOVEA.L #$12345678,A0; MOVE A0,USP */
+		0x4EB9, 0x0000, 0x0000,          /* JSR the native routine */
+		0x4E69, 0x4E7A, 0x2801,          /* MOVE USP,A1; MOVEC VBR,D2 */
+		0x4E67, 0x46FC, 0x0000,          /* MOVE A7,USP; MOVE #0,SR: user mode, with A7 and SSP the same */
+		0xA000, 0x280F, 0xA000, 0x2A0F,  /* an A-line word; MOVE.L A7,D4; another one; MOVE.L A7,D5 */
+		0x4FEF, 0xFFC0, 0xA000, 0x2C0F,  /* LEA -64(A7),A7; an A-line word; MOVE.L A7,D6 */
+		0x4EB9, 0x0000, 0x0000, 0x2E0F,  /* JSR the native routine; MOVE.L A7,D7 */
+		0x4FEF, 0x0040, 0x4E75,          /* LEA 64(A7),A7; RTS */
+	};
+	enum { JSR1 = 6, JSR2 = 23, TABLE = 0x400 };
+	struct cfm_m68k other;
+	struct cfm_m68k_cpu cpu;
+	struct cfm_m68k_error merr;
+	uint8_t *page = NULL, w[4];
+	uint32_t at = 0, sp;
+	size_t i;
+
+	CHECK("an engine for the stacks opens", cfm_m68k_open(&other, &host, M68K_MODEL_68030, STACK_SZ, &merr) == CFM_M68K_OK);
+	CHECK("a page for its code", host.map(host.ctx, CFM_PAGE_SIZE, &page, &at));
+	if (page == NULL) {
+		cfm_m68k_close(&other);
+		return;
+	}
+	for (i = 0; i < sizeof code / sizeof code[0]; i++)
+		w16(page + 2 * i, code[i]);
+	w32(page + 2 * (JSR1 + 1), cfm_m68k_native_address(&other, CFM_M68K_FIRST_NATIVE));
+	w32(page + 2 * (JSR2 + 1), cfm_m68k_native_address(&other, CFM_M68K_FIRST_NATIVE));
+	for (i = 0; i < 256; i++)
+		w32(page + TABLE + 4 * i, cfm_m68k_native_address(&other, (uint32_t)i));
+	memset(&served, 0, sizeof served);
+	other.hooks.serve = fpu_serve;
+	memset(&cpu, 0, sizeof cpu);
+	sp = cfm_m68k_stack(&other) - 4u;
+	cpu.sr = 0x2000u;
+	cpu.pc = at;
+	cpu.a[7] = sp;
+	cpu.d[1] = at + TABLE;
+	w32(w, cfm_m68k_return_address(&other));
+	CHECK("its return address is written", cfm_m68k_write_guest(&other, sp, w, 4, &merr) == CFM_M68K_OK);
+	CHECK("68k code that goes to user mode returns", cfm_m68k_exec(&other, &cpu, &merr) == CFM_M68K_OK
+		&& served.calls == 2 && served.lines == 3 && served.stopped == 0 && (cpu.sr & 0x2000u) == 0);
+	CHECK("USP and VBR survive a served call", cpu.a[1] == 0x12345678u && cpu.d[2] == at + TABLE);
+	CHECK("A7 is the same after each of two exceptions in user mode", cpu.d[4] == sp && cpu.d[5] == sp);
+	CHECK("also when the user's stack is not the supervisor's", cpu.d[6] == sp - 64u && cpu.d[7] == sp - 64u && cpu.a[7] == sp + 4u);
+	CHECK("and SSP is where it was", read32(other.regs + (uint32_t)offsetof(struct m68k_regs, ssp)) == sp);
+	cfm_m68k_close(&other);
+}
+
 /* A call at the very top of the stack, and the checks that keep the arguments of an import and the guest accessors inside it */
 static void test_frame_bounds(void)
 {
@@ -876,17 +1154,32 @@ int main(void)
 {
 	struct cfm_m68k_error merr;
 	unsigned h;
-	int opened = 0;
+	int opened = 0, low = 0;
 
-	for (h = 0; h < sizeof hints / sizeof hints[0] && !opened; h++) {
+	for (h = 0; h < sizeof hints / sizeof hints[0] && !opened && !cfm_test_window_asked(); h++) {
+		if (!cfm_test_probe_low_space(hints[h]))
+			continue;
+		low = 1;
 		cfm_posix_init(&posix_state, hints[h], NULL, &host);
 		host.open_library = fake_open_lib;
 		host.lookup = fake_lookup;
 		if (cfm_m68k_open(&eng, &host, M68K_MODEL_68020, STACK_SZ, &merr) == CFM_M68K_OK)
 			opened = 1;
 	}
-	if (!opened)
-		return 77;
+	if (!low) {
+		if (!cfm_test_engine_window(&posix_state, WIN_HINT, &host))
+			return cfm_test_window_refused();
+		windowed = 1;
+		host.open_library = fake_open_lib;
+		host.lookup = fake_lookup;
+		if (cfm_m68k_open(&eng, &host, M68K_MODEL_68020, STACK_SZ, &merr) == CFM_M68K_OK)
+			opened = 1;
+	}
+	if (!opened) {
+		cfm_posix_destroy_window(&posix_state);
+		printf("FAIL: the engine could not be created at any of the addresses tried\n");
+		return 1;
+	}
 	cfm_m68k_attach(&eng, &host);
 	cfm_m68k_set_bridge_env(&eng, &br_env);
 	cfm_m68k_set_dispatch(&eng, test_dispatch, NULL);
@@ -896,10 +1189,14 @@ int main(void)
 	test_c_conventions_and_guards();
 	test_failures_and_oob_pef();
 	test_stub_capacity();
+	test_served_fpu();
+	test_served_stacks();
+	test_served_halt();
 	test_frame_bounds();
 	test_hook_exclusion();
 
 	cfm_m68k_close(&eng);
+	cfm_posix_destroy_window(&posix_state);
 	printf("%d/%d checks passed\n", checks - failures, checks);
 	return failures ? 1 : 0;
 }

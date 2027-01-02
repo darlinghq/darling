@@ -14,6 +14,8 @@
 #include "classic_glue.h"
 #include "classic_late.h"
 #include "classic_lists.h"
+#include "classic_mem.h"
+#include "classic_reshandle.h"
 
 CLASSIC_LATE_VOID(_HIListStandardDefinition, (int16_t message, uint8_t selected, void *rect, uint32_t cell, int16_t offset, int16_t length, void *list),
 	(message, selected, rect, cell, offset, length, list))
@@ -72,10 +74,16 @@ static void *ldef_resolve(int16_t id)
 	/* a program that keeps its resources packed has the routine in the Resource Manager's check-load vector unpack the code (classic_glue.h) */
 	if (!classic_checked_code(ldef_env, LDEF_TYPE, id, &code, &handle)) {
 		/* the code stays where it is while lists use it (a locked block is neither moved nor purged) */
-		if ((h = GetResource(LDEF_TYPE, id)) == NULL)
-			return NULL;
-		HNoPurge(h);
-		HLock(h);
+		if (classic_code_from_zone(ldef_env)) {  /* over a base: the copy in the zone, which the program can read */
+			if ((h = classic24_GetResource((int32_t)LDEF_TYPE, id)) == NULL)
+				return NULL;
+			classic24_HLock(h);
+		} else {
+			if ((h = GetResource(LDEF_TYPE, id)) == NULL)
+				return NULL;
+			HNoPurge(h);
+			HLock(h);
+		}
 		code = classic_get32(h);  /* the master pointer, as the 68k code sees it */
 	}
 	if (code == 0)

@@ -70,6 +70,7 @@ struct classic_qd_rgb { uint16_t red, green, blue; };
 
 /* The main screen as the main graphics device describes it: its pixel map record (CLASSIC_PIXMAP_SIZE bytes, with the screen's own
    baseAddr, rowBytes, bounds and depth) and its rectangle */
+/* pixmap is valid until the next call of screen_view (the seam keeps one record); a caller copies or compares it at once */
 struct classic_qd_screen {
 	const uint8_t *pixmap;
 	struct classic_qd_rect rect;
