@@ -51,6 +51,9 @@ ret
 pushl %ebp
 movl %esp, %ebp
 
+# the second result register: pipe() and calls with a 64-bit result use it
+pushl %edx
+
 # align the stack
 andl $$~15, %esp
 
@@ -87,6 +90,7 @@ pushl %eax
 .macro trampoline_leave
 # restore eax (i.e. the call number or return value)
 popl %eax
+movl -4(%ebp), %edx
 leave
 ret
 .endmacro
