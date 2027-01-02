@@ -22,6 +22,7 @@ struct slot {
 struct range { uint32_t lower, upper; };
 
 struct iigs_mm {
+	uint64_t generation;
 	struct iigs_memory *memory;
 	struct slot slots[MASTER_COUNT + 1];
 	uint8_t active_ids[16][256];
@@ -114,6 +115,16 @@ uint16_t iigs_id_status(const struct iigs_mm *mm, uint16_t id)
 	return mm->active_ids[id >> 12][id & 0xff] ? 0 : 0x030b;
 }
 
+/* Toolbox Reference 1, Memory Manager: the calls that take a user ID answer an invalid one with idErr, without saying what is invalid.
+ * QUIRK: only zero is invalid. An ID that the User ID Manager never gave out, such as one whose main ID is zero, owns blocks like any
+ * other. Evidence: a third-party program passes another value where LEStartUp takes the ID and goes on only if the call succeeds
+ * (inference tier, accepted by the maintainer). Test: unissued_id in check_memory_manager.c.
+ */
+static bool id_valid(uint16_t id)
+{
+	return id != 0;
+}
+
 static uint32_t master(unsigned index)
 {
 	return MASTER_BASE + (index - 1) * MASTER_STRIDE;
@@ -125,6 +136,12 @@ static void mirror(struct iigs_mm *mm, unsigned index)
 	const struct iigs_mm_block *block = &mm->slots[index].block;
 	iigs_write(bytes, 4, block->address);
 	iigs_write(bytes + 4, 2, block->attrs);
+	/* QUIRK: the two bytes after the attributes hold the user ID of the block's owner, and zero once the handle is disposed of.
+	 * The manuals do not describe the field. Evidence: a third-party program reads it and passes it to NewHandle, which fails with
+	 * $0207 if it holds nothing (inference tier, accepted under the maintainer's ruling on harmless guesses: the record is our own,
+	 * so filling it changes nothing for other programs). Test: handle_owner in check_memory_manager.c.
+	 */
+	iigs_write(bytes + 6, 2, block->owner);
 }
 
 static uint16_t attributes(struct iigs_mm *mm, unsigned index)
@@ -370,7 +387,7 @@ uint16_t iigs_mm_place(struct iigs_mm *mm, uint32_t size, uint16_t id, uint16_t 
 	uint32_t location, struct iigs_mm_placement limits, uint32_t *handle)
 {
 	*handle = 0;
-	if (iigs_id_status(mm, id))
+	if (!id_valid(id))
 		return IIGS_MM_ID;
 	if (!valid_placement(attrs, location, limits) || size > IIGS_RAM_SIZE)
 		return IIGS_MM_MEMORY;
@@ -393,6 +410,7 @@ uint16_t iigs_mm_place(struct iigs_mm *mm, uint32_t size, uint16_t id, uint16_t 
 		mm->free_slot = mm->slots[index].next;
 	else
 		mm->highest = index;
+	request.block.generation = ++mm->generation;
 	mm->slots[index] = request;
 	if (request.block.address)
 		insert_live(mm, index);
@@ -421,7 +439,7 @@ uint16_t iigs_mm_dispose(struct iigs_mm *mm, uint32_t handle)
 	return 0;
 }
 
-static uint32_t find_handle(const struct iigs_mm *mm, uint32_t address)
+uint32_t iigs_mm_find_handle(const struct iigs_mm *mm, uint32_t address)
 {
 	for (unsigned index = mm->first; index; index = mm->slots[index].next) {
 		const struct iigs_mm_block *block = &mm->slots[index].block;
@@ -490,7 +508,7 @@ static void change_attrs(struct iigs_mm *mm, unsigned index, uint16_t clear, uin
 
 static uint16_t all(struct iigs_mm *mm, uint8_t function, uint16_t id, uint16_t level)
 {
-	if (iigs_id_status(mm, id))
+	if (!id_valid(id))
 		return IIGS_MM_ID;
 	uint16_t error = 0;
 	for (unsigned index = 1; index <= mm->highest; ++index) {
@@ -529,6 +547,7 @@ static uint16_t replace(struct iigs_mm *mm, unsigned index, struct slot request)
 		if (!request.block.address)
 			return IIGS_MM_MEMORY;
 	}
+	request.block.generation = mm->slots[index].block.generation;
 	mm->slots[index] = request;
 	if (request.block.address)
 		insert_live(mm, index);
@@ -683,7 +702,7 @@ uint16_t iigs_mm_call(struct iigs_mm *mm, uint8_t function, uint32_t caller,
 		mm->oom_count = 0;
 		return 0;
 	case 0x02: {
-		unsigned index = slot_index(mm, find_handle(mm, caller));
+		unsigned index = slot_index(mm, iigs_mm_find_handle(mm, caller));
 		if (!index)
 			return IIGS_MM_ID;
 		*result = mm->slots[index].block.owner & 0xf0ffu;
@@ -701,7 +720,7 @@ uint16_t iigs_mm_call(struct iigs_mm *mm, uint8_t function, uint32_t caller,
 		return all(mm, function, (uint16_t)args[0], 0);
 	case 0x25: return all(mm, function, (uint16_t)args[1], (uint16_t)args[0]);
 	case 0x10: return iigs_mm_dispose(mm, args[0]);
-	case 0x1a: *result = find_handle(mm, args[0]); return 0;
+	case 0x1a: *result = iigs_mm_find_handle(mm, args[0]); return 0;
 	case 0x1b: case 0x1c: case 0x1d: case 0x2f:
 		*result = totals(mm, function);
 		return 0;
@@ -719,7 +738,7 @@ uint16_t iigs_mm_call(struct iigs_mm *mm, uint8_t function, uint32_t caller,
 	case 0x0a:
 		if (slot->block.address)
 			return IIGS_MM_NOT_EMPTY;
-		if (iigs_id_status(mm, (uint16_t)args[1]))
+		if (!id_valid((uint16_t)args[1]))
 			return IIGS_MM_ID;
 		return replace(mm, index, (struct slot){
 			.block = { .size = args[0], .owner = (uint16_t)args[1], .attrs = (uint16_t)args[2] },

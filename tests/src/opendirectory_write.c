@@ -3,13 +3,13 @@
 // Changing the calling user's own account through the CFOpenDirectory local
 // node, as chsh(1) and chfn(1) do:
 // - ODRecordSetValue() changes the record at hand (ODRecordCopyValues()
-//   shows the new value) and ODRecordSynchronize() stores it, so that
-//   getpwnam() returns the new shell and gecos;
+//   shows the new value) and stores the value, so that getpwnam() returns
+//   the new shell and gecos;
 // - the gecos parts are the full name, building, phone and home phone
 //   attributes; an empty value list removes an attribute;
 // - a user may not change another user's record unless root
-//   (kODErrorRecordPermissionError), group records are read-only
-//   (kODErrorRecordReadOnlyNode), values with ':' or a line break and more
+//   (kODErrorRecordPermissionError), a group of the flat file takes nothing but
+//   members (kODErrorRecordReadOnlyNode), and those from root only, values with ':' or a line break and more
 //   than one value are kODErrorRecordAttributeValueSchemaError;
 // - ODRecordSetNodeCredentials() fails with kODErrorCredentialsInvalid for an
 //   unknown account.
@@ -139,13 +139,9 @@ int main(void)
 		original[i] = ODRecordCopyValues(record, gecosAttributes[i], NULL);
 	original[4] = ODRecordCopyValues(record, kODAttributeTypeUserShell, NULL);
 
-	// Not changed until written: another record of the user still has the old shell
+	// Stored at once
 	CHECK(ODRecordSetValue(record, kODAttributeTypeUserShell, testShellStr, &error) && error_is(error, 0));
 	CHECK(first_value_is(record, kODAttributeTypeUserShell, testShell));
-	pw = getpwnam(name);
-	CHECK(pw != NULL && strcmp(pw->pw_shell, testShell) != 0);
-
-	CHECK(ODRecordSynchronize(record, &error) && error_is(error, 0));
 	pw = getpwnam(name);
 	CHECK(pw != NULL && strcmp(pw->pw_shell, testShell) == 0);
 	ODRecordRef again = copy_user(node, name);
@@ -197,7 +193,7 @@ int main(void)
 	pw = getpwnam(name);
 	CHECK(pw != NULL && strcmp(pw->pw_shell, testShell) == 0 && pw->pw_uid == getuid());
 
-	// Group records are read-only
+	// The flat file has nothing but members for a group
 	CFStringRef groupName = str("wheel");
 	ODRecordRef group = ODNodeCopyRecord(node, kODRecordTypeGroups, groupName, NULL, &error);
 	CHECK(error_is(error, 0));
@@ -205,6 +201,11 @@ int main(void)
 	{
 		CHECK(!ODRecordSetValue(group, kODAttributeTypeFullName, CFSTR("x"), &error));
 		CHECK(error_is(error, kODErrorRecordReadOnlyNode));
+		if (geteuid() != 0)
+		{
+			CHECK(!ODRecordAddValue(group, kODAttributeTypeGroupMembership, CFSTR("nobody"), &error));
+			CHECK(error_is(error, kODErrorRecordPermissionError));
+		}
 		CFRelease(group);
 	}
 	CFRelease(groupName);

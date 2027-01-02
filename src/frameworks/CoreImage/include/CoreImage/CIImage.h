@@ -20,12 +20,16 @@
 #include <Foundation/Foundation.h>
 #include <CoreGraphics/CoreGraphics.h>
 #include <CoreVideo/CVPixelBuffer.h>
+#include <CoreVideo/CVImageBuffer.h>
 #include <ImageIO/CGImageProperties.h>
+#import <ImageIO/CGImageSource.h>
 #include <IOSurface/IOSurfaceRef.h>
 
 extern NSString *const kCIImageColorSpace;
 
-@class CIColor;
+@class CIColor, CIFilter, CIFilterShape;
+@class AVDepthData, AVPortraitEffectsMatte, AVSemanticSegmentationMatte;
+@protocol MTLTexture;
 @class CIImageNode;
 
 typedef int CIFormat;
@@ -38,7 +42,7 @@ extern const CIFormat kCIFormatRGBAh;
 extern const CIFormat kCIFormatRGBA16;
 extern const CIFormat kCIFormatRGBAf;
 
-@interface CIImage : NSObject {
+@interface CIImage : NSObject <NSCopying> {
     /* Named as <QuartzCore/CIImage.h> names it, so a subclass built against either
        header finds the ivar. See the commit body. */
     CGImageRef _cgImage;
@@ -87,7 +91,7 @@ extern const CIFormat kCIFormatRGBAf;
 // The pixels this image is made of; NULL for the empty image and for an infinite one.
 - (CGImageRef) CGImage;
 // Orientation values use the TIFF/EXIF numbering (1 to 8), as CGImagePropertyOrientation does.
-- (CIImage *) imageByApplyingCGOrientation: (int) orientation;
+- (CIImage *) imageByApplyingCGOrientation: (CGImagePropertyOrientation) orientation;
 - (CIImage *) imageByApplyingTransform: (CGAffineTransform) transform;
 - (CIImage *) imageBySamplingNearest;
 - (CIImage *) imageBySamplingLinear;
@@ -99,6 +103,89 @@ extern const CIFormat kCIFormatRGBAf;
 
 // Orientation values use the TIFF/EXIF numbering also used by ImageIO.
 - (CIImage *) imageByApplyingOrientation: (int) orientation;
+
++ (CIImage *) blackImage API_AVAILABLE(macos(10.13));
++ (CIImage *) blueImage API_AVAILABLE(macos(10.13));
++ (CIImage *) clearImage API_AVAILABLE(macos(10.13));
++ (CIImage *) cyanImage API_AVAILABLE(macos(10.13));
++ (CIImage *) grayImage API_AVAILABLE(macos(10.13));
++ (CIImage *) greenImage API_AVAILABLE(macos(10.13));
++ (CIImage *) magentaImage API_AVAILABLE(macos(10.13));
++ (CIImage *) redImage API_AVAILABLE(macos(10.13));
++ (CIImage *) whiteImage API_AVAILABLE(macos(10.13));
++ (CIImage *) yellowImage API_AVAILABLE(macos(10.13));
++ (nullable CIImage *) imageWithBitmapData: (NSData *) data bytesPerRow: (size_t) rowBytes size: (CGSize) size format: (CIFormat) format colorSpace: (CGColorSpaceRef _Nullable) space;
+- (nullable instancetype) initWithBitmapData: (NSData *) data bytesPerRow: (size_t) rowBytes size: (CGSize) size format: (CIFormat) format colorSpace: (CGColorSpaceRef _Nullable) space;
++ (nullable CIImage *) imageWithCGImage: (CGImageRef) image options: (NSDictionary * _Nullable) options;
+- (nullable instancetype) initWithCGImage: (CGImageRef) image options: (NSDictionary * _Nullable) options;
++ (nullable CIImage *) imageWithCGImageSource: (CGImageSourceRef) source index: (size_t) index options: (NSDictionary * _Nullable) options API_AVAILABLE(macos(10.11));
+- (nullable instancetype) initWithCGImageSource: (CGImageSourceRef) source index: (size_t) index options: (NSDictionary * _Nullable) options API_AVAILABLE(macos(10.11));
++ (nullable CIImage *) imageWithCGLayer: (CGLayerRef) layer;
+- (nullable instancetype) initWithCGLayer: (CGLayerRef) layer;
++ (nullable CIImage *) imageWithCGLayer: (CGLayerRef) layer options: (NSDictionary * _Nullable) options;
+- (nullable instancetype) initWithCGLayer: (CGLayerRef) layer options: (NSDictionary * _Nullable) options;
++ (nullable CIImage *) imageWithCVImageBuffer: (CVImageBufferRef) buffer;
+- (nullable instancetype) initWithCVImageBuffer: (CVImageBufferRef) buffer;
++ (nullable CIImage *) imageWithCVImageBuffer: (CVImageBufferRef) buffer options: (NSDictionary * _Nullable) options;
+- (nullable instancetype) initWithCVImageBuffer: (CVImageBufferRef) buffer options: (NSDictionary * _Nullable) options;
++ (nullable CIImage *) imageWithCVPixelBuffer: (CVPixelBufferRef) buffer options: (NSDictionary * _Nullable) options;
+- (nullable instancetype) initWithCVPixelBuffer: (CVPixelBufferRef) buffer options: (NSDictionary * _Nullable) options;
++ (nullable CIImage *) imageWithData: (NSData *) data;
+- (nullable instancetype) initWithData: (NSData *) data;
++ (nullable CIImage *) imageWithData: (NSData *) data options: (NSDictionary * _Nullable) options;
+- (nullable instancetype) initWithData: (NSData *) data options: (NSDictionary * _Nullable) options;
++ (nullable CIImage *) imageWithDepthData: (AVDepthData *) depth API_AVAILABLE(macos(10.13));
+- (nullable instancetype) initWithDepthData: (AVDepthData *) depth API_AVAILABLE(macos(10.13));
++ (nullable CIImage *) imageWithDepthData: (AVDepthData *) depth options: (NSDictionary * _Nullable) options API_AVAILABLE(macos(10.13));
+- (nullable instancetype) initWithDepthData: (AVDepthData *) depth options: (NSDictionary * _Nullable) options API_AVAILABLE(macos(10.13));
++ (nullable CIImage *) imageWithMTLTexture: (id<MTLTexture>) texture options: (NSDictionary * _Nullable) options API_AVAILABLE(macos(10.11));
+- (nullable instancetype) initWithMTLTexture: (id<MTLTexture>) texture options: (NSDictionary * _Nullable) options API_AVAILABLE(macos(10.11));
++ (nullable CIImage *) imageWithPortaitEffectsMatte: (AVPortraitEffectsMatte *) matte API_AVAILABLE(macos(10.14));
+- (nullable instancetype) initWithPortaitEffectsMatte: (AVPortraitEffectsMatte *) matte API_AVAILABLE(macos(10.14));
++ (nullable CIImage *) imageWithPortaitEffectsMatte: (AVPortraitEffectsMatte *) matte options: (NSDictionary * _Nullable) options API_AVAILABLE(macos(10.14));
+- (nullable instancetype) initWithPortaitEffectsMatte: (AVPortraitEffectsMatte *) matte options: (NSDictionary * _Nullable) options API_AVAILABLE(macos(10.14));
++ (nullable CIImage *) imageWithSemanticSegmentationMatte: (AVSemanticSegmentationMatte *) matte API_AVAILABLE(macos(10.15));
+- (nullable instancetype) initWithSemanticSegmentationMatte: (AVSemanticSegmentationMatte *) matte API_AVAILABLE(macos(10.15));
++ (nullable CIImage *) imageWithSemanticSegmentationMatte: (AVSemanticSegmentationMatte *) matte options: (NSDictionary * _Nullable) options API_AVAILABLE(macos(10.15));
+- (nullable instancetype) initWithSemanticSegmentationMatte: (AVSemanticSegmentationMatte *) matte options: (NSDictionary * _Nullable) options API_AVAILABLE(macos(10.15));
++ (nullable CIImage *) imageWithTexture: (unsigned int) texture size: (CGSize) size flipped: (BOOL) flipped colorSpace: (CGColorSpaceRef _Nullable) space;
+- (nullable instancetype) initWithTexture: (unsigned int) texture size: (CGSize) size flipped: (BOOL) flipped colorSpace: (CGColorSpaceRef _Nullable) space;
++ (nullable CIImage *) imageWithTexture: (unsigned int) texture size: (CGSize) size flipped: (BOOL) flipped options: (NSDictionary * _Nullable) options API_AVAILABLE(macos(10.10));
+- (nullable instancetype) initWithTexture: (unsigned int) texture size: (CGSize) size flipped: (BOOL) flipped options: (NSDictionary * _Nullable) options API_AVAILABLE(macos(10.10));
+
+- (NSArray<CIFilter *> *) autoAdjustmentFilters;
+- (NSArray<CIFilter *> *) autoAdjustmentFiltersWithOptions: (nullable NSDictionary *) options;
+- (nullable CGColorSpaceRef) colorSpace;
+- (float) contentAverageLightLevel API_AVAILABLE(macos(15.0));
+- (float) contentHeadroom API_AVAILABLE(macos(15.0));
+- (nullable CIFilterShape *) definition;
+- (nullable AVDepthData *) depthData API_AVAILABLE(macos(10.13));
+- (nullable CIImage *) imageByApplyingGainMap: (CIImage *) gainMap API_AVAILABLE(macos(15.0));
+- (nullable CIImage *) imageByApplyingGainMap: (CIImage *) gainMap headroom: (float) headroom API_AVAILABLE(macos(15.0));
+- (CIImage *) imageByApplyingTransform: (CGAffineTransform) transform highQualityDownsample: (BOOL) highQualityDownsample API_AVAILABLE(macos(10.13));
+- (CIImage *) imageByClampingToRect: (CGRect) rect;
+- (nullable CIImage *) imageByColorMatchingColorSpaceToWorkingSpace: (CGColorSpaceRef) colorSpace;
+- (nullable CIImage *) imageByColorMatchingWorkingSpaceToColorSpace: (CGColorSpaceRef) colorSpace;
+- (CIImage *) imageByConvertingLabToWorkingSpace API_AVAILABLE(macos(13.0));
+- (CIImage *) imageByConvertingWorkingSpaceToLab API_AVAILABLE(macos(13.0));
+- (CIImage *) imageByInsertingIntermediate API_AVAILABLE(macos(10.15));
+- (CIImage *) imageByInsertingIntermediate: (BOOL) cache API_AVAILABLE(macos(10.15));
+- (CIImage *) imageByInsertingTiledIntermediate API_AVAILABLE(macos(15.0));
+- (CIImage *) imageBySettingContentAverageLightLevel: (float) level API_AVAILABLE(macos(15.0));
+- (CIImage *) imageBySettingContentHeadroom: (float) headroom API_AVAILABLE(macos(15.0));
+- (CIImage *) imageBySettingProperties: (nullable NSDictionary *) properties;
+- (CGAffineTransform) imageTransformForCGOrientation: (CGImagePropertyOrientation) orientation API_AVAILABLE(macos(10.13));
+- (CGAffineTransform) imageTransformForOrientation: (int) orientation;
+- (nullable instancetype) initWithIOSurface: (IOSurfaceRef) surface plane: (size_t) plane format: (CIFormat) format
+                                    options: (nullable NSDictionary *) options API_AVAILABLE(macos(10.11));
+- (BOOL) isOpaque API_AVAILABLE(macos(10.14));
+- (nullable id<MTLTexture>) metalTexture API_AVAILABLE(macos(10.15));
+- (nullable CVPixelBufferRef) pixelBuffer API_AVAILABLE(macos(10.13));
+- (nullable AVPortraitEffectsMatte *) portraitEffectsMatte API_AVAILABLE(macos(10.14));
+- (NSDictionary *) properties;
+- (CGRect) regionOfInterestForImage: (CIImage *) image inRect: (CGRect) rect;
+- (nullable AVSemanticSegmentationMatte *) semanticSegmentationMatte API_AVAILABLE(macos(10.15));
+- (nullable NSURL *) url;
 
 @end
 

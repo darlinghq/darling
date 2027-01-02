@@ -71,14 +71,14 @@ static bool systemFontText(CFStringRef text, Str255 out)
 }
 
 // Selects the system font in the current port
-static void useSystemFont(void)
+static void useSystemFont(UInt8 face)
 {
 	TextFont(0);	// the system font
 	TextSize(kSystemFontSize);
-	TextFace(normal);
+	TextFace((Style) face);
 }
 
-bool _HIClassicTextWidth(CFStringRef text, CGFloat* width)
+bool _HIClassicTextWidth(CFStringRef text, UInt8 face, CGFloat* width)
 {
 	Str255 string;
 	Rect one = { 0, 0, 1, 1 };
@@ -90,14 +90,33 @@ bool _HIClassicTextWidth(CFStringRef text, CGFloat* width)
 		return false;
 	GetGWorld(&savedPort, &savedDevice);
 	SetGWorld(scratch, NULL);
-	useSystemFont();
+	useSystemFont(face);
 	*width = StringWidth(string);
 	_HIRestorePortAndDevice(savedPort, savedDevice);
 	DisposeGWorld(scratch);
 	return true;
 }
 
-bool _HIClassicTextDraw(CGContextRef ctx, CFStringRef text, CGFloat x, CGFloat midY, CGColorRef color, bool rightAligned)
+CGFloat _HIClassicTextHeight(void)
+{
+	Rect one = { 0, 0, 1, 1 };
+	GWorldPtr scratch = NULL;
+	CGrafPtr savedPort;
+	GDHandle savedDevice;
+	FontInfo info;
+
+	if (_QDNewSystemGWorld(&scratch, 32, &one) != noErr)
+		return 0;
+	GetGWorld(&savedPort, &savedDevice);
+	SetGWorld(scratch, NULL);
+	useSystemFont(0);
+	GetFontInfo(&info);
+	_HIRestorePortAndDevice(savedPort, savedDevice);
+	DisposeGWorld(scratch);
+	return info.ascent + info.descent;
+}
+
+bool _HIClassicTextDraw(CGContextRef ctx, CFStringRef text, UInt8 face, CGFloat x, CGFloat midY, CGColorRef color, bool rightAligned)
 {
 	Str255 string;
 	GWorldPtr scratch = NULL;
@@ -109,7 +128,7 @@ bool _HIClassicTextDraw(CGContextRef ctx, CFStringRef text, CGFloat x, CGFloat m
 		return false;
 	GetGWorld(&savedPort, &savedDevice);
 	SetGWorld(scratch, NULL);
-	useSystemFont();
+	useSystemFont(face);
 
 	FontInfo info;
 	short width = StringWidth(string);
@@ -120,14 +139,16 @@ bool _HIClassicTextDraw(CGContextRef ctx, CFStringRef text, CGFloat x, CGFloat m
 	scratch = NULL;
 
 	short height = (short) (info.ascent + info.descent);
-	Rect area = { 0, 0, height, width };
+	// an italic, outlined, shadowed or underlined text reaches beyond its width and descent
+	short spill = face ? 4 : 0;
+	Rect area = { 0, 0, (short) (height + spill), (short) (width + spill) };
 
 	if (width <= 0 || height <= 0)
 		return true;
 	if (_QDNewSystemGWorld(&scratch, 32, &area) != noErr)
 		return false;
 	SetGWorld(scratch, NULL);
-	useSystemFont();
+	useSystemFont(face);
 	ForeColor(blackColor);
 	BackColor(whiteColor);
 	EraseRect(&area);
@@ -144,9 +165,9 @@ bool _HIClassicTextDraw(CGContextRef ctx, CFStringRef text, CGFloat x, CGFloat m
 
 	CGContextSaveGState(ctx);
 	CGContextSetFillColorWithColor(ctx, color);
-	for (int y = 0; base && y < height; y++)
+	for (int y = 0; base && y < area.bottom; y++)
 	{
-		for (int column = 0; column < width; column++)
+		for (int column = 0; column < area.right; column++)
 		{
 			uint32_t pixel;
 
@@ -163,12 +184,17 @@ bool _HIClassicTextDraw(CGContextRef ctx, CFStringRef text, CGFloat x, CGFloat m
 
 #else
 
-bool _HIClassicTextWidth(CFStringRef text, CGFloat* width)
+bool _HIClassicTextWidth(CFStringRef text, UInt8 face, CGFloat* width)
 {
 	return false;
 }
 
-bool _HIClassicTextDraw(CGContextRef ctx, CFStringRef text, CGFloat x, CGFloat midY, CGColorRef color, bool rightAligned)
+CGFloat _HIClassicTextHeight(void)
+{
+	return 0;
+}
+
+bool _HIClassicTextDraw(CGContextRef ctx, CFStringRef text, UInt8 face, CGFloat x, CGFloat midY, CGColorRef color, bool rightAligned)
 {
 	return false;
 }

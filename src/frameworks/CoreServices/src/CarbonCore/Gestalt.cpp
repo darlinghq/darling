@@ -65,10 +65,15 @@ static int packedSystemVersion(int maj, int min, int patch)
 // (fold: gestaltFindFolderPresent and the folder descriptor bit) answer the same way: observed black-box on macOS 10.14.4 i386 (tier 2).
 // The Carbon version (cbon, gestaltCarbonVersion) is 0x160, noErr, to i386 and x86_64 processes of macOS 10.14.4 and to x86_64
 // processes of macOS 26.7.3 (black-box observation, tier 2); Carbon programs refuse to start when it is not answered.
+// AppleScript (ascr, gestaltAppleScriptAttr: present; ascv, gestaltAppleScriptVersion: a NumVersion like the component's own
+// version) is answered the same way: 1 and 0x01100270 to i386 and x86_64 processes of macOS 10.14.4, 1 and 0x01100280 to an
+// x86_64 process of macOS 26.7.3 (black-box observation, tier 2).
 // Test: tests/src/gestalt_standard_selectors.c
 static const struct { OSType selector; SInt32 value; } kStandardSelectors[] = {
 	{ 'addr', 0x00000007 },
 	{ 'apvr', 0x00000300 },
+	{ 'ascr', 0x00000001 },
+	{ 'ascv', 0x01100270 },
 	{ 'bclk', 0x7fffffff },
 	{ 'cbon', 0x00000160 },
 	{ 'cfrg', 0x00000001 },

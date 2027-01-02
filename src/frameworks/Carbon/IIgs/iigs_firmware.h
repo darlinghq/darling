@@ -81,6 +81,8 @@ bool iigs_firmware_finish(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu, 
 bool iigs_firmware_print(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu, uint8_t character);
 /* The user's sound, or the routine that the program has for it. y: leave 0 in Y, as the entries BELL1 to BELL2 do */
 enum iigs_firmware_done iigs_firmware_bell(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu, bool y);
+/* INCBUSYFLG (more) and DECBUSYFLG, of the Scheduler */
+enum iigs_firmware_done iigs_scheduler_flag(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu, bool more);
 /* Wait for a key if wanted, or if the user has typed Control-S. */
 enum iigs_firmware_done iigs_firmware_pause(struct iigs_cpu *cpu, bool resumed, bool wanted);
 bool iigs_firmware_key(struct iigs_cpu *cpu, uint8_t *key);

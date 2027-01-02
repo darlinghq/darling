@@ -110,6 +110,7 @@ typedef NS_ENUM(NSInteger, ICIndexState) {
 
 @interface ICMutableBool : NSObject
 @property (nonatomic) BOOL boolValue;
+- (BOOL)value;
 - (void)setValue:(BOOL)value;
 @end
 
@@ -194,7 +195,6 @@ typedef NS_ENUM(NSInteger, ICIndexState) {
 @interface ICPersistenceConfiguration : NSObject
 - (id)modernViewContext;
 - (void)setModernViewContext:(id)context;
-- (id)legacyViewContext;
 - (void)setLegacyViewContext:(id)context;
 - (id)makeModernBackgroundContext;
 - (void)setMakeModernBackgroundContext:(id)block;

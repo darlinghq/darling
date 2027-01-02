@@ -72,6 +72,8 @@ extern m68k_ctx* jit;
 extern uint32_t event;
 
 void check(int ok, const char* what);
+// The host's monotonic clock in seconds. time() and clock_gettime() stand still in this test, for the engine's sake.
+long real_seconds(void);
 // the random numbers from now on are those of case c
 void reseed(long c);
 // Random registers: the address registers and the stacks point into the window. `trace` allows the T bits of SR.

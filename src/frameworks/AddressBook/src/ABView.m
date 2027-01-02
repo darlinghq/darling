@@ -19,6 +19,17 @@
 
 #import <AddressBook/ABView.h>
 #import <darling-stub-forwarding.h>
+#import <AppKit/AppKit.h>
+
+// GUESS: the root is included, and of equal identifiers the last view in a depth-first walk is kept.
+static void ABViewAddViewsByIdentifier(NSView *view, NSMutableDictionary *views)
+{
+    NSString *identifier = [view identifier];
+    if ([identifier length] != 0)
+        [views setObject: view forKey: identifier];
+    for (NSView *subview in [view subviews])
+        ABViewAddViewsByIdentifier(subview, views);
+}
 
 @implementation ABView
 
@@ -40,6 +51,13 @@
 + (void)forwardInvocation:(NSInvocation *)anInvocation
 {
     DarlingStubForwardInvocation(self, anInvocation);
+}
+
++ (NSDictionary *)viewsByIdentifierInViewHierarchy:(NSView *)view
+{
+    NSMutableDictionary *views = [NSMutableDictionary dictionary];
+    ABViewAddViewsByIdentifier(view, views);
+    return views;
 }
 
 @end

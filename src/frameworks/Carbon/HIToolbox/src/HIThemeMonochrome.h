@@ -27,7 +27,8 @@
 #include <HIToolbox/HITheme.h>
 
 // A scroll bar kind of HIThemeTrackDrawInfo that only the Control Manager passes: the scroll bar of the monochrome form.
-// Its arrows are at both ends and as long as the bar is thick, its thumb is a square as thick as the bar, the track
+// Its arrows are at both ends and as long as the bar is thick, its thumb is a square as thick as the bar, or as long a part of the track as
+// the view is of all when the bar has a view size, the track
 // between the arrows is a 50% gray pattern while the bar is active; an inactive bar is its outline only. Every HITheme
 // track call (drawing, parts, hit testing, thumb positions) takes it, so that what is drawn is what is hit.
 #define kHIThemeMonochromeScrollBar ((ThemeTrackKind) 0x7F00)

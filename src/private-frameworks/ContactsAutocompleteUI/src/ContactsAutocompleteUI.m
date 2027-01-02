@@ -5,6 +5,9 @@
 #import <darling-stub-class.h>
 
 // Stubs: the methods of these classes are not known.
+// GUESS: NSObject is the superclass of the first two.
+DARLING_STUB_CLASS(CNAutocompleteSearchController)
+DARLING_STUB_CLASS(CNComposeRecipient)
 DARLING_STUB_CLASS_OF(CNAutocompleteResultFormatter, NSFormatter)
 DARLING_STUB_CLASS_OF(CNAutocompleteSuggestionsViewController, NSViewController)
 DARLING_STUB_CLASS_OF(CNAutocompleteResultWindowBase, NSWindow)

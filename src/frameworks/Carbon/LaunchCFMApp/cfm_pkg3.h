@@ -33,6 +33,8 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_ppc_browser);
 CFM_TOOLBOX_ROUTINE(cfm_tb_ppc_default_user);
 CFM_TOOLBOX_ROUTINE(cfm_tb_ppc_delete_user);
 CFM_TOOLBOX_ROUTINE(cfm_tb_ppc_not_init);
+CFM_TOOLBOX_ROUTINE(cfm_tb_ppc_not_init_sync);
+CFM_TOOLBOX_ROUTINE(cfm_tb_ppc_not_init_async);
 CFM_TOOLBOX_ROUTINE(cfm_tb_ppc_secure_session);
 CFM_TOOLBOX_ROUTINE(cfm_tb_pb_open_slot);
 CFM_TOOLBOX_ROUTINE(cfm_tb_driver_status);

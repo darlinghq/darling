@@ -159,6 +159,12 @@ static uint8_t process_res_load(void)
 	return get();
 }
 
+/* The fragment of a routine descriptor that 68K code calls: a PowerPC definition procedure that is a resource with a descriptor at its start */
+static const char *prepare_fragment(void *ctx, uint32_t container, uint32_t *vector)
+{
+	return cfm_bridge_prepare_fragment(&((struct cfm_native *)ctx)->env, container, vector);
+}
+
 static void process_set_res_load(uint8_t load)
 {
 	static void (*set)(uint8_t);
@@ -241,6 +247,8 @@ const char *cfm_native_attach_m68k(struct cfm_native *n)
 	c.trap_ctx = n;
 	c.res_load = process_res_load;
 	c.set_res_load = process_set_res_load;
+	c.prepare = prepare_fragment;
+	c.prepare_ctx = n;
 	if (!cfm_mm68k_init(&mm, &c))
 		return "no memory for the 68K side of Mixed Mode (the host cannot flush code, or has no guest memory accessor)";
 	cfm_mm68k_ops(&mm, &ops);

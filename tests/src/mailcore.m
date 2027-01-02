@@ -8,6 +8,7 @@
 #error "mailcore.m is LP64-only"
 #endif
 
+#import <AppKit/AppKit.h>
 #import <Foundation/Foundation.h>
 #import <MailCore/MailCore.h>
 #include <dispatch/dispatch.h>
@@ -604,6 +605,41 @@ static int check_class(void *h, const void *fbase, const char *name)
 	return f;
 }
 
+/* Neither can be copied: NSCopying is not implemented. */
+static int plainAgentDeallocs;
+
+@interface PlainAgent : NSObject @end
+@implementation PlainAgent
+- (void)dealloc { ++plainAgentDeallocs; [super dealloc]; }
+@end
+@interface AgentApplication : NSApplication @end
+@implementation AgentApplication @end
+
+/* Mail passes its application object as the user agent. The application case needs a display. */
+static int check_user_agent(id framework)
+{
+	int f = 0;
+	plainAgentDeallocs = 0;
+	PlainAgent *plain = [PlainAgent new];
+	[framework setUserAgent:plain];
+	[plain release];
+	@autoreleasepool {
+		if ([framework userAgent] != plain) { fprintf(stderr, "FAIL userAgent plain object\n"); ++f; }
+	}
+	if (plainAgentDeallocs != 0) { fprintf(stderr, "FAIL userAgent is not retained\n"); ++f; }
+	[framework setUserAgent:nil];
+	if (plainAgentDeallocs != 1) { fprintf(stderr, "FAIL userAgent is not released: %d\n", plainAgentDeallocs); ++f; }
+	if (getenv("DISPLAY") || getenv("WAYLAND_DISPLAY")) {
+		id application = [AgentApplication sharedApplication];
+		[framework setUserAgent:application];
+		if (![application isKindOfClass:[AgentApplication class]] || [framework userAgent] != application) { fprintf(stderr, "FAIL userAgent application object\n"); ++f; }
+		printf("userAgent cases run: plain object, application object\n");
+	} else {
+		printf("userAgent cases run: plain object (application object skipped: no display)\n");
+	}
+	return f;
+}
+
 int main(void)
 {
 	@autoreleasepool {
@@ -655,10 +691,7 @@ int main(void)
 			fprintf(stderr, "FAIL MailCoreFramework selectors missing\n"); ++f;
 		} else {
 			if ([MailCoreFramework userAgent] != nil) { fprintf(stderr, "FAIL MailCoreFramework initial userAgent\n"); ++f; }
-			NSMutableString *ua = [NSMutableString stringWithString:@"Mail/1.0"];
-			[MailCoreFramework setUserAgent:ua];
-			[ua appendString:@"-mut"];
-			if (![[MailCoreFramework userAgent] isEqualToString:@"Mail/1.0"]) { fprintf(stderr, "FAIL MailCoreFramework userAgent copy\n"); ++f; }
+			f += check_user_agent([MailCoreFramework class]);
 			[MailCoreFramework setUserAgent:nil];
 			if ([MailCoreFramework userAgent] != nil) { fprintf(stderr, "FAIL MailCoreFramework userAgent clear\n"); ++f; }
 			NSBundle *b = [MailCoreFramework bundle];

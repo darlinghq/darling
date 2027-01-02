@@ -1397,12 +1397,6 @@ void* PMServerCreateDeviceList(void)
     return NULL;
 }
 
-void* PMServerCreatePrinterList(void)
-{
-    if (verbose) puts("STUB: PMServerCreatePrinterList called");
-    return NULL;
-}
-
 void* PMServerFavoritesListHasChanged(void)
 {
     if (verbose) puts("STUB: PMServerFavoritesListHasChanged called");

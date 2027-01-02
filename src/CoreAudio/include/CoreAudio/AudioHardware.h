@@ -275,6 +275,7 @@ OSStatus AudioDeviceDuck(AudioDeviceID inDevice, Float32 inDuckedLevel,
 		const AudioTimeStamp* inStartTime, Float32 inRampDuration);
 
 OSStatus AudioHardwareGetProperty(AudioHardwarePropertyID inPropId, UInt32* ioPropertyDataSize, void* outPropertyData);
+OSStatus AudioHardwareSetProperty(AudioHardwarePropertyID inPropertyID, UInt32 inPropertyDataSize, const void* inPropertyData);
 OSStatus AudioHardwareGetPropertyInfo(AudioHardwarePropertyID inPropertyID, UInt32* outSize, Boolean* outWritable);
 
 // Deprecated: AudioObjectAddPropertyListener on kAudioObjectSystemObject does the same.

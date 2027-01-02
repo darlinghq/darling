@@ -591,9 +591,16 @@
 [submodule "src/external/swift-collections"]
 	path = src/external/swift-collections
 	url = https://github.com/apple/swift-collections.git
+[submodule "src/external/GRDB.swift"]
+	path = src/external/GRDB.swift
+	url = https://github.com/groue/GRDB.swift.git
 [submodule "src/external/harfbuzz"]
 	path = src/external/harfbuzz
 	url = ../darling-harfbuzz.git
 [submodule "src/external/speexdsp"]
 	path = src/external/speexdsp
 	url = ../darling-speexdsp.git
+[submodule "src/external/openblas"]
+	path = src/external/openblas
+	url = ../darling-openblas.git
+	branch = darling

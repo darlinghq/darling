@@ -49,6 +49,16 @@
    Darling serves the Sound Manager without a system glue handle, so publish that unavailable sentinel rather than a NIL value the client
    dereferences (GUESS.tsv C158). */
 #define CLASSIC_SOUND_GLUE_UNAVAILABLE 0xFFFFFFFFu
+/* TimeDBRA, TimeSCCDB and TimeSCSIDB: how often the DBRA instruction runs, and the SCC and the SCSI chip can be accessed, in a millisecond. System
+   initialization sets them before any program runs (Inside Macintosh: Operating System Utilities, Start Manager, "Global Timing Variables"), so a
+   program divides by them without a test. The book gives no numbers and says that TimeDBRA does not measure the computer's speed; these are
+   those of the Macintosh that the default CPU model stands for (GUESS.tsv C176). */
+#define CLASSIC_TIME_DBRA 4166
+#define CLASSIC_TIME_SCC_DB 1000
+#define CLASSIC_TIME_SCSI_DB 1000
+/* ScrVRes and ScrHRes: the dots per inch of the screen, which ScreenRes returns (Inside Macintosh volume I, Toolbox Utilities); a pixel map's
+   resolution is 72 (Imaging With QuickDraw, "Graphics Devices") */
+#define CLASSIC_SCREEN_DPI 72
 /* everyEvent - keyUpMask, the initial system event mask (Toolbox Essentials 2-28) */
 #define CLASSIC_SYS_EVT_MASK 0xFFEFu
 
@@ -103,6 +113,30 @@ static void cursor_vectors(struct classic_image *img)
 	classic_put32(low + CLASSIC_JSHIELDCURSOR, img->support.address + CLASSIC_DISPATCH_OFFSET + CLASSIC_DISPATCH_SHIELD_CURSOR);
 }
 
+/* The globals that system initialization sets to the same numbers for every program, in the block that starts at the guest address 0 */
+static enum classic_status startup_globals(uint8_t *block, struct classic_error *err)
+{
+	static const struct {
+		const char *name;
+		uint16_t value;
+	} words[] = {
+		{ "TimeDBRA", CLASSIC_TIME_DBRA },
+		{ "TimeSCCDB", CLASSIC_TIME_SCC_DB },
+		{ "TimeSCSIDB", CLASSIC_TIME_SCSI_DB },
+		{ "ScrVRes", CLASSIC_SCREEN_DPI },
+		{ "ScrHRes", CLASSIC_SCREEN_DPI },
+	};
+	uint32_t address;
+	size_t i;
+
+	for (i = 0; i < sizeof words / sizeof words[0]; i++) {
+		if (classic_lowmem_address(words[i].name, 2, &address, err) != CLASSIC_OK)
+			return err->status;
+		classic_put16(block + address, words[i].value);
+	}
+	return CLASSIC_OK;
+}
+
 enum classic_status classic_lowmem_init(struct classic_image *img, const struct classic_options *opt,
 	struct classic_error *err)
 {
@@ -152,7 +186,7 @@ enum classic_status classic_lowmem_init(struct classic_image *img, const struct 
 	*p = CLASSIC_MMU_32BIT;
 #undef LM16
 #undef LM32
-	return CLASSIC_OK;
+	return startup_globals(img->lowmem.host, err);
 }
 
 /* The pointer of the low-memory global called name in the block that starts at the guest address 0 */
@@ -214,7 +248,7 @@ enum classic_status classic_lowmem_fill_process(uint8_t *block, const char *app_
 	if (!(p = block_global(block, "SoundGlue", 4, err)))
 		return err->status;
 	classic_put32(p, CLASSIC_SOUND_GLUE_UNAVAILABLE);
-	return CLASSIC_OK;
+	return startup_globals(block, err);
 }
 
 enum classic_status classic_lowmem_set_sound_base(uint8_t *block, uint32_t buffer, struct classic_error *err)

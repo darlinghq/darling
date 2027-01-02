@@ -25,6 +25,7 @@
 #include <stdlib.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -37,6 +38,9 @@ extern CFTypeRef ColorSyncProfileCreateWithDisplayID(UInt32 displayID);
 extern CFURLRef ColorSyncProfileGetURL(CFTypeRef prof, CFErrorRef* error);
 
 static int verbose = 0;
+
+// The answer of the calls that return a CMError and are not implemented: an error, not a success without a result
+#define NOT_HERE ((void*) (intptr_t) cmMethodNotFound)
 
 
 __attribute__((constructor))
@@ -65,7 +69,7 @@ void* CMConvertXYZFloatBitmap(void)
 void* CMCopyProfile(void)
 {
     if (verbose) puts("STUB: CMCopyProfile called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* CMCopyProfileDescriptionString(void)
@@ -77,19 +81,19 @@ void* CMCopyProfileDescriptionString(void)
 void* CMCopyProfileLocalizedString(void)
 {
     if (verbose) puts("STUB: CMCopyProfileLocalizedString called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* CMCopyProfileLocalizedStringDictionary(void)
 {
     if (verbose) puts("STUB: CMCopyProfileLocalizedStringDictionary called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* CMCountProfileElements(void)
 {
     if (verbose) puts("STUB: CMCountProfileElements called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* CMFloatBitmapMakeChunky(void)
@@ -101,7 +105,7 @@ void* CMFloatBitmapMakeChunky(void)
 void* CMGetColorSyncVersion(void)
 {
     if (verbose) puts("STUB: CMGetColorSyncVersion called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* CMGetDefaultDevice(void)
@@ -151,91 +155,91 @@ void* CMGetDeviceTrackingByUse(void)
 void* CMGetGammaByAVID(void)
 {
     if (verbose) puts("STUB: CMGetGammaByAVID called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* CMGetIndNamedColorValue(void)
 {
     if (verbose) puts("STUB: CMGetIndNamedColorValue called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* CMGetIndProfileElement(void)
 {
     if (verbose) puts("STUB: CMGetIndProfileElement called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* CMGetIndProfileElementInfo(void)
 {
     if (verbose) puts("STUB: CMGetIndProfileElementInfo called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* CMGetNamedColorIndex(void)
 {
     if (verbose) puts("STUB: CMGetNamedColorIndex called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* CMGetNamedColorInfo(void)
 {
     if (verbose) puts("STUB: CMGetNamedColorInfo called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* CMGetNamedColorName(void)
 {
     if (verbose) puts("STUB: CMGetNamedColorName called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* CMGetNamedColorValue(void)
 {
     if (verbose) puts("STUB: CMGetNamedColorValue called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* CMGetPS2ColorRendering(void)
 {
     if (verbose) puts("STUB: CMGetPS2ColorRendering called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* CMGetPS2ColorRenderingIntent(void)
 {
     if (verbose) puts("STUB: CMGetPS2ColorRenderingIntent called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* CMGetPS2ColorRenderingVMSize(void)
 {
     if (verbose) puts("STUB: CMGetPS2ColorRenderingVMSize called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* CMGetPS2ColorSpace(void)
 {
     if (verbose) puts("STUB: CMGetPS2ColorSpace called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* CMGetPartialProfileElement(void)
 {
     if (verbose) puts("STUB: CMGetPartialProfileElement called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* CMGetProfileDescriptions(void)
 {
     if (verbose) puts("STUB: CMGetProfileDescriptions called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* CMGetProfileElement(void)
 {
     if (verbose) puts("STUB: CMGetProfileElement called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* CMGetProfileGamma(void)
@@ -247,13 +251,13 @@ void* CMGetProfileGamma(void)
 void* CMGetProfileHeader(void)
 {
     if (verbose) puts("STUB: CMGetProfileHeader called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* CMGetProfileLocation(void)
 {
     if (verbose) puts("STUB: CMGetProfileLocation called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* CMGetProfileMD5(void)
@@ -265,7 +269,7 @@ void* CMGetProfileMD5(void)
 void* CMGetProfileRefCount(void)
 {
     if (verbose) puts("STUB: CMGetProfileRefCount called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* CMGetProfileTransformInfo(void)
@@ -290,7 +294,7 @@ void* CMGetSystemProfilePriv(void)
 void* CMIterateCMMInfo(void)
 {
     if (verbose) puts("STUB: CMIterateCMMInfo called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* CMIterateColorDevices(void)
@@ -302,7 +306,7 @@ void* CMIterateColorDevices(void)
 void* CMIterateColorSyncFolder(void)
 {
     if (verbose) puts("STUB: CMIterateColorSyncFolder called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* CMIterateDeviceProfiles(void)
@@ -314,7 +318,7 @@ void* CMIterateDeviceProfiles(void)
 void* CMLaunchControlPanel(void)
 {
     if (verbose) puts("STUB: CMLaunchControlPanel called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* CMMakeProfile(void)
@@ -332,7 +336,7 @@ void* CMMatchFloatBitmap(void)
 void* CMNewProfile(void)
 {
     if (verbose) puts("STUB: CMNewProfile called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* CMPostLegacyDeviceNotification(void)
@@ -350,13 +354,13 @@ void* CMProfileCopyICCData(void)
 void* CMProfileElementExists(void)
 {
     if (verbose) puts("STUB: CMProfileElementExists called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* CMProfileModified(void)
 {
     if (verbose) puts("STUB: CMProfileModified called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* CMProfileWriteToFile(void)
@@ -374,7 +378,7 @@ void* CMRegisterColorDevice(void)
 void* CMRemoveProfileElement(void)
 {
     if (verbose) puts("STUB: CMRemoveProfileElement called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* CMSetDefaultDevice(void)
@@ -416,61 +420,61 @@ void* CMSetDeviceTrackingByUse(void)
 void* CMSetGammaByAVID(void)
 {
     if (verbose) puts("STUB: CMSetGammaByAVID called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* CMSetPartialProfileElement(void)
 {
     if (verbose) puts("STUB: CMSetPartialProfileElement called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* CMSetProfileByAVID(void)
 {
     if (verbose) puts("STUB: CMSetProfileByAVID called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* CMSetProfileDescriptions(void)
 {
     if (verbose) puts("STUB: CMSetProfileDescriptions called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* CMSetProfileElement(void)
 {
     if (verbose) puts("STUB: CMSetProfileElement called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* CMSetProfileElementReference(void)
 {
     if (verbose) puts("STUB: CMSetProfileElementReference called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* CMSetProfileElementSize(void)
 {
     if (verbose) puts("STUB: CMSetProfileElementSize called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* CMSetProfileHeader(void)
 {
     if (verbose) puts("STUB: CMSetProfileHeader called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* CMSetProfileLocalizedStringDictionary(void)
 {
     if (verbose) puts("STUB: CMSetProfileLocalizedStringDictionary called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* CMSetSystemProfile(void)
 {
     if (verbose) puts("STUB: CMSetSystemProfile called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* CMSetSystemProfileAVID(void)
@@ -488,13 +492,13 @@ void* CMUnregisterColorDevice(void)
 void* CMUpdateProfile(void)
 {
     if (verbose) puts("STUB: CMUpdateProfile called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* CMValidateProfile(void)
 {
     if (verbose) puts("STUB: CMValidateProfile called");
-    return NULL;
+    return NOT_HERE;
 }
 
 
@@ -530,7 +534,7 @@ void* CWGetCMMSignature(void)
 void* CWNewLinkProfile(void)
 {
     if (verbose) puts("STUB: CWNewLinkProfile called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* CreateCMProfileFromColorSyncProfile(void)
@@ -580,20 +584,20 @@ void* InvokeCMProfileIterateUPP(void)
 void* NCMGetProfileLocation(void)
 {
     if (verbose) puts("STUB: NCMGetProfileLocation called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* NCWConcatColorWorld(void)
 {
     if (verbose) puts("STUB: NCWConcatColorWorld called");
-    return NULL;
+    return NOT_HERE;
 }
 
 
 void* NCWNewLinkProfile(void)
 {
     if (verbose) puts("STUB: NCWNewLinkProfile called");
-    return NULL;
+    return NOT_HERE;
 }
 
 
@@ -653,37 +657,37 @@ void* _CWColorWorldSetProperty(void)
 void* CMGetDefaultProfileBySpace(void)
 {
     if (verbose) puts("STUB: CMGetDefaultProfileBySpace called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* CMGetDefaultProfileByUse(void)
 {
     if (verbose) puts("STUB: CMGetDefaultProfileByUse called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* CMGetSystemProfile(void)
 {
     if (verbose) puts("STUB: CMGetSystemProfile called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* CWCheckBitmap(void)
 {
     if (verbose) puts("STUB: CWCheckBitmap called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* CWCheckColors(void)
 {
     if (verbose) puts("STUB: CWCheckColors called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* CWConcatColorWorld(void)
 {
     if (verbose) puts("STUB: CWConcatColorWorld called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* CWDisposeColorWorld(void)
@@ -695,13 +699,13 @@ void* CWDisposeColorWorld(void)
 void* CWMatchBitmap(void)
 {
     if (verbose) puts("STUB: CWMatchBitmap called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* CWMatchColors(void)
 {
     if (verbose) puts("STUB: CWMatchColors called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* DisposeCMBitmapCallBackUPP(void)
@@ -755,7 +759,7 @@ void* InvokeCMProfileAccessUPP(void)
 void* NCWNewColorWorld(void)
 {
     if (verbose) puts("STUB: NCWNewColorWorld called");
-    return NULL;
+    return NOT_HERE;
 }
 
 void* NewCMBitmapCallBackUPP(void)

@@ -158,7 +158,7 @@ for spec in "${specs[@]}"; do
 			timeout 60 darling shell defaults delete org.darlinghq.classic $key > /dev/null 2>&1 < /dev/null
 		done
 	fi
-	echo "$name rc=$rc $((SECONDS - start))s $(grep -E '^(PASS|FAIL)' "$OUT/$name.log" | tail -1)" | tee -a "$OUT/summary"
+	echo "$name rc=$rc $((SECONDS - start))s $(grep -E '^(PASS|FAIL|SKIP)' "$OUT/$name.log" | tail -1)" | tee -a "$OUT/summary"
 done
 echo "run-all.sh: ${#specs[@]} runs, $failed failed"
 [ $failed = 0 ]

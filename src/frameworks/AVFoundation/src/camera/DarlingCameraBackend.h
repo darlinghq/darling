@@ -24,6 +24,7 @@
 #import <AVFoundation/AVCaptureConnection.h>
 #import <AVFoundation/AVCaptureVideoDataOutput.h>
 #import <AVFoundation/AVCaptureSession.h>
+#import <AVFoundation/AVError.h>
 
 #include "DarlingCameraFrame.h"
 
@@ -138,7 +139,8 @@ NSArray<NSNumber *> *DarlingCameraOutputPixelFormats(void);
 	format:(AVCaptureDeviceFormat *)format
 	videoSettings:(NSDictionary *)videoSettings
 	alwaysDiscardsLateVideoFrames:(BOOL)alwaysDiscardsLateVideoFrames;
-- (void)start;
+/* Returns 0 once pictures can arrive, and otherwise leaves nothing open. */
+- (AVError)start;
 - (void)stop;
 @end
 

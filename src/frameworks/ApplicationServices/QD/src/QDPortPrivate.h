@@ -254,6 +254,9 @@ QD_HIDDEN void QDPortColorsBegin(struct QDPort *p);
 QD_HIDDEN void QDPortColorsEnd(void);
 // The current port's foreground (fore) or background color is the palette entry that has the index of the device to itself
 QD_HIDDEN void QDPortUsePaletteIndex(Boolean fore, short entry);
+enum { kQDColorTablePalette = 0x4000 };	// ctFlags: the value fields of the table are palette entries
+// Whether the port has a palette, its own or the application's default one
+QD_HIDDEN Boolean QDPortHasPalette(GrafPtr port);
 QD_HIDDEN Boolean QDPaletteLinkedEntry(GrafPtr port, unsigned entry, RGBColor *color, short *index);
 QD_HIDDEN void QDRecordColor(struct QDPort *p, Boolean fore, const RGBColor *c);
 QD_HIDDEN void QDRecordRect(struct QDPort *p, unsigned op, const Rect *r, const QDPattern *pat);
@@ -283,7 +286,7 @@ QD_HIDDEN QDPixPatHandle QDPixPatNew(void);
 QD_HIDDEN QDPixPatHandle QDPixPatClone(QDPixPatHandle pp);
 QD_HIDDEN void QDPixPatDispose(QDPixPatHandle pp);
 QD_HIDDEN void QDPixPatRelease(QDPixPatHandle *slot, Boolean *owned);
-QD_HIDDEN int QDPixPatColor(QDPixPatHandle pp, int x, int y, RGBColor *color, Boolean *bit);
+QD_HIDDEN int QDPixPatColor(QDPixPatHandle pp, GrafPtr port, int x, int y, RGBColor *color, short *index, Boolean *bit);
 QD_HIDDEN Boolean QDPortIsLive(const struct QDPort *port);
 QD_HIDDEN struct QDPort *QDPortCurrent(void);
 QD_HIDDEN void QDPortSetClip(struct QDPort *port, RgnHandle rgn);
@@ -387,4 +390,9 @@ void CopyBits(const BitMap *srcBits, const BitMap *dstBits, const Rect *srcRect,
 		short mode, RgnHandle maskRgn);
 
 #endif
+// NewGWorld with the bounds rectangle kept as given at depth 0 too, which is how UpdateGWorld makes the replacement of a world.
+__attribute__((visibility("hidden")))
+QDErr QDNewWorldAt(GWorldPtr *offscreenGWorld, short PixelDepth, const Rect *boundsRect, CTabHandle cTable, GDHandle aGDevice,
+		GWorldFlags flags);
+
 #endif

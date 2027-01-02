@@ -27,9 +27,11 @@ add_framework(MailKit
 		objc
 		Foundation
 		AppKit
+		EmailAddressing
 
 	LINK_FLAGS "-Wl,-no_implicit_dylibs"
 )
 
 target_compile_options(MailKit PRIVATE -fvisibility=hidden -fno-objc-arc)
-target_include_directories(MailKit PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+target_include_directories(MailKit PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include"
+	"${CMAKE_SOURCE_DIR}/src/private-frameworks/EmailAddressing/include")

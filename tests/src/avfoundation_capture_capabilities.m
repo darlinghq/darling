@@ -8,6 +8,7 @@
 #include <float.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #import <objc/runtime.h>
 
 static int failures;
@@ -599,7 +600,8 @@ static void checkCamera(AVCaptureDevice *device)
 	checkPreview(device, YES);
 }
 
-int main(void)
+// --camera: also take pictures from the default camera. ctest runs the test without it, and then no camera is looked for.
+int main(int argc, char **argv)
 {
 	@autoreleasepool
 	{
@@ -608,7 +610,8 @@ int main(void)
 			return EXIT_FAILURE;
 		checkConstants();
 		checkWithoutCamera();
-		AVCaptureDevice *camera = [AVCaptureDevice defaultDeviceWithMediaType: AVMediaTypeVideo];
+		AVCaptureDevice *camera = argc > 1 && !strcmp(argv[1], "--camera")
+			? [AVCaptureDevice defaultDeviceWithMediaType: AVMediaTypeVideo] : nil;
 		if (camera)
 			checkCamera(camera);
 		else

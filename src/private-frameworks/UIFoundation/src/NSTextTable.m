@@ -21,11 +21,22 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSTextTable.h>
 #import <Foundation/NSCoder.h>
 #import <Foundation/NSException.h>
+#import <AppKit/NSTextTableBlock.h>
+#import "NSTextBlockGeometry.h"
 #include <limits.h>
 
 @interface NSTextBlock (UIFoundationCoding)
 - initWithCoder: (NSCoder *) coder;
 - (void) encodeWithCoder: (NSCoder *) coder;
+@end
+
+@interface NSTextTableBlock (UIFoundationIndividualBlockGeometry)
+- (NSRect) _rectForLayoutAtPoint: (NSPoint) point inRect: (NSRect) rect
+                   textContainer: (NSTextContainer *) container characterRange: (NSRange) range;
+- (NSRect) _boundsRectForContentRect: (NSRect) content inRect: (NSRect) rect
+                      textContainer: (NSTextContainer *) container characterRange: (NSRange) range;
+- (void) _drawBackgroundWithFrame: (NSRect) frame inView: (NSView *) view
+                    characterRange: (NSRange) range layoutManager: (NSLayoutManager *) manager;
 @end
 
 @implementation NSTextTable
@@ -109,6 +120,42 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 - (void) setLayoutAlgorithm: (NSTextTableLayoutAlgorithm) algorithm {
     UIF_EXTRA_NSTextTable(self)->_layoutAlgorithm = algorithm;
+}
+
+static NSRect columnRect(NSTextTable *table, NSTextTableBlock *block, NSRect rect) {
+    NSInteger start = [block startingColumn], span = [block columnSpan];
+    double offset, extent;
+    if (block == nil || [block table] != table || start < 0 || span <= 0 ||
+        !NSTextBlockColumnInterval([table numberOfColumns], start, span, NSWidth(rect), &offset, &extent))
+        return NSZeroRect;
+    rect.origin.x += offset;
+    rect.size.width = extent;
+    return rect;
+}
+
+- (NSRect) rectForBlock: (NSTextTableBlock *) block layoutAtPoint: (NSPoint) point inRect: (NSRect) rect
+          textContainer: (NSTextContainer *) container characterRange: (NSRange) range {
+    NSRect column = columnRect(self, block, rect);
+    if (NSIsEmptyRect(column))
+        return NSZeroRect;
+    // Known gap, not macOS behaviour: the columns are equally wide whatever the widths of the cells say.
+    point.x = MAX(point.x, NSMinX(column));
+    return [block _rectForLayoutAtPoint: point inRect: column textContainer: container characterRange: range];
+}
+
+- (NSRect) boundsRectForBlock: (NSTextTableBlock *) block contentRect: (NSRect) content inRect: (NSRect) rect
+            textContainer: (NSTextContainer *) container characterRange: (NSRange) range {
+    NSRect column = columnRect(self, block, rect);
+    if (NSIsEmptyRect(column))
+        return NSZeroRect;
+    return [block _boundsRectForContentRect: content inRect: column textContainer: container characterRange: range];
+}
+
+- (void) drawBackgroundForBlock: (NSTextTableBlock *) block withFrame: (NSRect) frame inView: (NSView *) view
+                  characterRange: (NSRange) range layoutManager: (NSLayoutManager *) manager {
+    if ([block table] != self || ([self hidesEmptyCells] && range.length == 0))
+        return;
+    [block _drawBackgroundWithFrame: frame inView: view characterRange: range layoutManager: manager];
 }
 
 UIF_EXTRA_DEALLOC(NSTextTable)
