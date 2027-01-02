@@ -518,6 +518,7 @@
 { "_CFStringCreateWithFormatAndArgumentsReturningMetadata", 0x6u },
 { "_CFURLSetPackageProvider", 0x1u },
 { "_CFURLSetPackageTypeProvider", 0x1u },
+{ "_CGLResizeWindowSurface", 0x8u },
 { "_CGSAddFrontProcessObserver", 0x1u },
 { "_CGSDisplaySetFramebufferDamageHandler", 0x2u },
 { "_CGSDisplaySetFramebufferRowConverter", 0x2u },

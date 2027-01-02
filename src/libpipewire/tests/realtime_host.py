@@ -247,7 +247,8 @@ def fake_rtkit(address, log, answer):
         "<arg type='t' direction='in'/><arg type='t' direction='in'/><arg type='u' direction='in'/>"
         "</method><method name='MakeThreadHighPriorityWithPID'>"
         "<arg type='t' direction='in'/><arg type='t' direction='in'/><arg type='i' direction='in'/>"
-        "</method><property name='MinNiceLevel' type='i' access='read'/></interface></node>")
+        "</method><property name='MinNiceLevel' type='i' access='read'/>"
+        "<property name='RTTimeUSecMax' type='x' access='read'/></interface></node>")
 
     def call(connection, sender, path, interface, method, parameters, invocation):
         high = method == "MakeThreadHighPriorityWithPID"
@@ -262,7 +263,8 @@ def fake_rtkit(address, log, answer):
 
     # A level of its own, so that a fixed one would show.
     bus.register_object("/org/freedesktop/RealtimeKit1", node.interfaces[0], call,
-                        lambda *a: GLib.Variant("i", -7), None)
+                        lambda *a: GLib.Variant("x", 200000) if a[4] == "RTTimeUSecMax" else GLib.Variant("i", -7),
+                        None)
     Gio.bus_own_name_on_connection(bus, "org.freedesktop.RealtimeKit1", Gio.BusNameOwnerFlags.NONE,
                                    lambda *a: print("ready", flush=True), None)
     GLib.MainLoop().run()

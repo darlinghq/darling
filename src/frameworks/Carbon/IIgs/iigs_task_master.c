@@ -45,7 +45,7 @@ static uint16_t find(struct iigs_managers *managers, Point where, struct iigs_wi
 			code = CONTENT;
 		else if (where.v < place.top)
 			code = INFO_BAR;
-		else if ((window->frame & GROW_BOX) && where.h >= whole.right - BAR && where.v >= whole.bottom - BAR)
+		else if ((window->frame & GROW_BOX) && where.h >= whole.right - iigs_window_room(window, 'r') && where.v >= whole.bottom - BAR)
 			/* The size box belongs to the active window. */
 			code = window->window == FrontWindow() ? GROW : FRAME;
 		break;

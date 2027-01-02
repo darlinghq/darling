@@ -641,7 +641,7 @@ static const struct emu_hl_type types[] = {
 	/* 57 */ { EMU_HL_FUNCTION, 0, 6, 22, 4, { 0, 0, 0 }, { 0, 0, 0 }, 1367 /* struct _XkbRF_Rules *(char *, char *, int, int) */ },
 	/* 58 */ { EMU_HL_FUNCTION, 0, 3, 26, 2, { 0, 0, 0 }, { 0, 0, 0 }, 1415 /* int (struct _IO_FILE *, struct _XkbRF_Rules *) */ },
 	/* 59 */ { EMU_HL_POINTER, 0, 60, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 1462 /* struct _IO_FILE * */ },
-	/* 60 */ { EMU_HL_STRUCT, EMU_HL_F_BITFIELDS, 0, 133, 32, { 148, 216, 128 }, { 4, 8, 4 }, 1480 /* struct _IO_FILE */ },
+	/* 60 */ { EMU_HL_STRUCT, EMU_HL_F_BITFIELDS | EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, 0, 133, 32, { 148, 216, 128 }, { 4, 8, 4 }, 1480 /* struct _IO_FILE */ },
 	/* 61 */ { EMU_HL_POINTER, 0, 62, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 1496 /* struct _IO_marker * */ },
 	/* 62 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 1516 /* struct _IO_marker */ },
 	/* 63 */ { EMU_HL_ARRAY, EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, 5, 0, 1, { 1, 1, 1 }, { 1, 1, 1 }, 1534 /* char[1] */ },
@@ -1852,7 +1852,7 @@ static const struct emu_hl_type_layout arm64_types[] = {
 	{ 0, 0 }, { 8, 8 }, { 0, 0 }, { 8, 8 }, { 8, 8 }, { 0, 0 },
 	{ 8, 8 }, { 24, 8 }, { 8, 8 }, { 0, 0 }, { 8, 8 }, { 0, 0 },
 	{ 8, 8 }, { 128, 8 }, { 8, 8 }, { 16, 8 }, { 8, 8 }, { 56, 8 },
-	{ 8, 8 }, { 0, 0 }, { 8, 8 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+	{ 8, 8 }, { 0, 0 }, { 8, 8 }, { 0, 0 }, { 0, 0 }, { 8, 8 },
 	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 8, 8 },
 	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
 	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 192, 8 },
@@ -1961,8 +1961,7 @@ static const uint32_t arm64_field_offsets[] = {
 	416, 448, 512, 576,
 };
 static const bool arm64_unsupported_functions[sizeof(funcs) / sizeof(funcs[0])] = {
-	[11] = true, // XkbRF_LoadDescriptions
-	[13] = true, // XkbRF_LoadRules
+	false,
 };
 static const struct emu_hl_layout darwin_arm64 = {
 	arm64_types, arm64_field_offsets, arm64_unsupported_functions, 0,

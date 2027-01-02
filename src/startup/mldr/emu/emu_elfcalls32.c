@@ -43,11 +43,11 @@ static const char* const g_names[DARLING_EMU_ELFCALL_COUNT] = {
 	EC_NAME(dserver_per_thread_socket_refresh), EC_NAME(dserver_close_socket), EC_NAME(dserver_get_process_lifetime_pipe),
 	EC_NAME(dserver_process_lifetime_pipe_refresh), EC_NAME(dserver_close_process_lifetime_pipe), EC_NAME(native_fork),
 	EC_NAME(inherited_nofile_limit), EC_NAME(postfork_child), EC_NAME(free_host_block), EC_NAME(linux_signal_syscall),
-	EC_NAME(memory_written),
+	EC_NAME(memory_written), EC_NAME(host_file), EC_NAME(host_file_close), EC_NAME(guest_file),
 };
 
 #define STUB_SIZE EMU_STUB32_SIZE
-#define TABLE_OFFSET 1024 // after the stubs (37 * 16 bytes), in the same page
+#define TABLE_OFFSET 1024 // after the stubs (40 * 16 bytes), in the same page
 _Static_assert(DARLING_EMU_ELFCALL_COUNT * STUB_SIZE <= TABLE_OFFSET, "the stubs must end before the table");
 _Static_assert(TABLE_OFFSET + DARLING_EMU_ELFCALL_COUNT * 4 <= 4096, "the stubs and the table must fit one page");
 
@@ -130,6 +130,7 @@ static long failure_value(uint32_t index)
 	case EC_INDEX(darling_thread_get_stack): case EC_INDEX(dlopen_fatal): case EC_INDEX(dlsym_fatal):
 	case EC_INDEX(sem_open): case EC_INDEX(malloc): case EC_INDEX(realloc): case EC_INDEX(dserver_socket_address):
 	case EC_INDEX(free): case EC_INDEX(postfork_child): case EC_INDEX(exit): case EC_INDEX(free_host_block):
+	case EC_INDEX(host_file): case EC_INDEX(host_file_close): case EC_INDEX(guest_file):
 		return 0;
 	case EC_INDEX(dlclose): case EC_INDEX(dlclose_fatal): case EC_INDEX(darling_thread_terminate):
 	case EC_INDEX(sem_wait): case EC_INDEX(sem_trywait): case EC_INDEX(sem_post): case EC_INDEX(sem_close):
@@ -254,6 +255,51 @@ static uint32_t socket_address(uint32_t index)
 	const uint32_t result = copy;
 	pthread_mutex_unlock(&g_socket_addr_lock);
 	return result;
+}
+
+// The operations of a host FILE that stands for one of the guest's (host_file). `cookie` holds the guest's FILE in its low
+// half and the guest's function in the high one. The data is copied through memory the guest can reach, as the host
+// library's may be on its stack; an offset is in the guest's byte order there.
+static int transfer_guest_file32(void* cookie, int operation, void* data, int size)
+{
+	const bool seek = operation >= ELF_FILE_SEEK_SET;
+	const bool big_endian = emu_hostlib32_guest_abi() == EMU_HL_ABI_PPC32;
+	const uint64_t packed = (uintptr_t)cookie;
+	uint8_t* const lent = malloc(size > 0 ? (size_t)size : 1);
+	if (!lent || (uintptr_t)lent + (size_t)size > EMU_GUEST32_TOP) {
+		free(lent);
+		return operation == ELF_FILE_WRITE || operation == ELF_FILE_WRITE_THROUGH ? 0 : -1;
+	}
+	if (seek) {
+		uint64_t offset;
+		memcpy(&offset, data, sizeof(offset));
+		emu_hostlib32_store32(lent, (uint32_t)(big_endian ? offset >> 32 : offset));
+		emu_hostlib32_store32(lent + 4, (uint32_t)(big_endian ? offset : offset >> 32));
+	} else if (operation != ELF_FILE_READ) {
+		memcpy(lent, data, (size_t)size);
+	}
+	const uint32_t args[4] = { (uint32_t)packed, (uint32_t)operation, (uint32_t)(uintptr_t)lent, (uint32_t)size };
+	const int result = (int)emu_hostlib32_invoke_guest((uint32_t)(packed >> 32), args, 4);
+	if (seek && result == 0) {
+		const uint64_t first = emu_hostlib32_load32(lent), second = emu_hostlib32_load32(lent + 4);
+		const uint64_t offset = big_endian ? first << 32 | second : second << 32 | first;
+		memcpy(data, &offset, sizeof(offset));
+	} else if (operation == ELF_FILE_READ && result > 0 && result <= size) {
+		memcpy(data, lent, (size_t)result);
+	}
+	free(lent);
+	return result;
+}
+
+static uint32_t host_file32(uint32_t file, uint32_t transfer, int kept, int descriptor)
+{
+	void* const host = g_host.host_file((void*)(uintptr_t)((uint64_t)transfer << 32 | file), transfer_guest_file32, kept,
+		descriptor);
+	if ((uintptr_t)host < EMU_GUEST32_TOP)
+		return (uint32_t)(uintptr_t)host;
+	if (!kept)
+		g_host.host_file_close(host);
+	return 0;
 }
 
 #define MAX_CBS32_SLOTS 8u
@@ -953,6 +999,18 @@ long emu_elfcalls32_dispatch(uint32_t index, struct emu_i386_state* state)
 		break;
 	case EC_INDEX(memory_written):
 		ret = CALL(memory_written, (const void*)(uintptr_t)arg[0], (size_t)arg[1]);
+		break;
+	case EC_INDEX(host_file): {
+		uint32_t a[4];
+		ret = !g_host.host_file || copy_stack_args(state->esp, a, 4) != 0 ? 0 :
+			(long)host_file32(a[0], a[1], (int)a[2], (int)a[3]);
+		break;
+	}
+	case EC_INDEX(host_file_close):
+		ret = CALL_VOID(host_file_close, (void*)(uintptr_t)arg[0]);
+		break;
+	case EC_INDEX(guest_file): // the low half of what host_file32 gave as the guest's FILE
+		ret = CALL(guest_file, (void*)(uintptr_t)arg[0]);
 		break;
 #if DARLING_EMU_COMPAT32
 	case EC_INDEX(linux_signal_syscall): { // nr and the syscall's first four arguments

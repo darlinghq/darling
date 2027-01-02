@@ -22,6 +22,7 @@
 #import "FinderInfoResourceDecoder.h"
 #import "FinderItemActions.h"
 #import "FinderOperationQueue.h"
+#import "FinderPathname.h"
 #import <CoreServices/CoreServices.h>
 #include <grp.h>
 #include <math.h>
@@ -48,6 +49,112 @@ static NSTextField *FinderInfoText(NSString *text, NSRect frame, NSTextAlignment
     field.lineBreakMode = NSLineBreakByTruncatingMiddle;
     return field;
 }
+
+@interface FinderInfoValueField : NSTextField {
+    NSAttributedString *_displayPath;
+}
+- (CGFloat)setPath:(NSString *)path;
+@end
+
+@implementation FinderInfoValueField
+
+- (NSMenu *)menuForEvent:(NSEvent *)event
+{
+    NSMenu *menu = [[NSMenu alloc] initWithTitle:@""];
+    [menu addItemWithTitle:@"Copy" action:@selector(copyValue:) keyEquivalent:@""].target = self;
+    return menu;
+}
+
+- (void)copyValue:(id)sender
+{
+    NSText *editor = [self currentEditor];
+    if (editor != nil && editor.selectedRange.length > 0) {
+        [editor copy:sender];
+        return;
+    }
+    NSPasteboard *pasteboard = [NSPasteboard generalPasteboard];
+    [pasteboard clearContents];
+    [pasteboard writeObjects:@[ self.stringValue ]];
+}
+
+static CGFloat FinderInfoPathHeight(NSString *text, CGFloat width, NSDictionary *attributes)
+{
+    return ceil(NSHeight([text boundingRectWithSize:NSMakeSize(width, CGFLOAT_MAX)
+                                           options:NSStringDrawingUsesLineFragmentOrigin
+                                        attributes:attributes]));
+}
+
+// The field editor keeps the full value, even when the resting field shows an ellipsis.
+- (CGFloat)setPath:(NSString *)path
+{
+    self.stringValue = path;
+    [[self cell] setScrollable:NO];
+    self.lineBreakMode = NSLineBreakByCharWrapping;
+
+    NSMutableParagraphStyle *style = [[NSMutableParagraphStyle alloc] init];
+    style.lineBreakMode = NSLineBreakByCharWrapping;
+    NSDictionary *attributes = @{ NSFontAttributeName: self.font, NSParagraphStyleAttributeName: style,
+                                  NSForegroundColorAttributeName: [NSColor controlTextColor] };
+    CGFloat width = NSWidth([self.cell drawingRectForBounds:self.bounds]);
+    CGFloat limit = FinderInfoPathHeight(@"X\nX\nX\nX", width, attributes);
+    CGFloat height = FinderInfoPathHeight(path, width, attributes);
+    NSString *display = path;
+    if (height > limit) {
+        NSUInteger low = 0, high = path.length - 1;
+        display = @"…";
+        while (low <= high) {
+            NSUInteger kept = low + (high - low) / 2;
+            NSUInteger left = (kept + 1) / 2, right = path.length - kept / 2;
+            if (left > 0)
+                left = [path rangeOfComposedCharacterSequenceAtIndex:left].location;
+            if (right < path.length) {
+                NSRange boundary = [path rangeOfComposedCharacterSequenceAtIndex:right];
+                if (boundary.location != right)
+                    right = NSMaxRange(boundary);
+            }
+            NSString *candidate = [NSString stringWithFormat:@"%@…%@", [path substringToIndex:left],
+                                                                      [path substringFromIndex:right]];
+            if (FinderInfoPathHeight(candidate, width, attributes) <= limit) {
+                display = candidate;
+                low = kept + 1;
+            } else {
+                if (kept == 0)
+                    break;
+                high = kept - 1;
+            }
+        }
+        height = limit;
+    }
+    _displayPath = [[NSAttributedString alloc] initWithString:display attributes:attributes];
+    return MAX(16, height + 2);
+}
+
+- (void)drawRect:(NSRect)dirtyRect
+{
+    if (_displayPath == nil)
+        [super drawRect:dirtyRect];
+    else if ([self currentEditor] == nil)
+        [_displayPath drawWithRect:[self.cell drawingRectForBounds:self.bounds] options:NSStringDrawingUsesLineFragmentOrigin];
+}
+
+@end
+
+@interface FinderInfoIconView : NSImageView
+@property (nonatomic) NSURL *item;
+@end
+
+@implementation FinderInfoIconView
+
+- (NSMenu *)menuForEvent:(NSEvent *)event
+{
+    if (self.item == nil)
+        return nil;
+    NSMenu *menu = [[NSMenu alloc] initWithTitle:@""];
+    [FinderContextMenu addCopyPathnameToMenu:menu forItems:@[ self.item ]];
+    return menu;
+}
+
+@end
 
 static NSString *FinderInfoDate(NSDate *date)
 {
@@ -338,7 +445,7 @@ static BOOL FinderSameApplication(NSURL *a, NSURL *b)
     NSMutableDictionary<NSString *, NSTextField *> *_values;
     FinderInfoCancellation *_cancellation;
     NSString *_key;
-    NSImageView *_icon;
+    FinderInfoIconView *_icon;
     NSTextField *_nameField, *_commentsField, *_ownerField, *_groupField;
     NSButton *_lockedButton, *_changeAllButton;
     NSArray<NSButton *> *_permissionButtons;
@@ -380,6 +487,30 @@ static BOOL FinderSameApplication(NSURL *a, NSURL *b)
     [content addSubview:value];
     _values[row] = value;
     return value;
+}
+
+- (void)addSelectableRow:(NSString *)row label:(NSString *)label path:(NSString *)path at:(CGFloat *)y in:(NSView *)content
+{
+    const CGFloat margin = 16, labelWidth = 92;
+    CGFloat x = margin + labelWidth + 6;
+    CGFloat width = NSWidth(content.bounds) - x - margin;
+    FinderInfoValueField *value = [[FinderInfoValueField alloc] initWithFrame:NSMakeRect(x, 0, width, 16)];
+    value.font = [NSFont systemFontOfSize:[NSFont smallSystemFontSize]];
+    value.bezeled = NO;
+    value.bordered = NO;
+    value.drawsBackground = NO;
+    value.editable = NO;
+    value.selectable = YES;
+    value.lineBreakMode = NSLineBreakByTruncatingMiddle;
+
+    CGFloat height = path == nil ? 16 : [value setPath:path];
+    [content addSubview:FinderInfoText(label, NSMakeRect(margin, *y - 20, labelWidth, 16), NSTextAlignmentRight)];
+    *y -= height + 4;
+    value.frame = NSMakeRect(x, *y, width, height);
+    if (path != nil)
+        value.toolTip = path;
+    [content addSubview:value];
+    _values[row] = value;
 }
 
 // A resource or bundle string may contain line breaks or need wrapping; show up to six lines and give them room.
@@ -456,7 +587,7 @@ static BOOL FinderSameApplication(NSURL *a, NSURL *b)
         // Laid out from the top of a tall content view, which is then cut to what it holds
         CGFloat y = NSHeight(content.bounds) - margin;
 
-        _icon = [[NSImageView alloc] initWithFrame:NSMakeRect(margin, y - 32, 32, 32)];
+        _icon = [[FinderInfoIconView alloc] initWithFrame:NSMakeRect(margin, y - 32, 32, 32)];
         _icon.imageScaling = NSImageScaleProportionallyUpOrDown;
         [content addSubview:_icon];
         _nameField = [[NSTextField alloc] initWithFrame:NSMakeRect(margin + 40, y - 26, width - margin * 2 - 40, 22)];
@@ -468,12 +599,13 @@ static BOOL FinderSameApplication(NSURL *a, NSURL *b)
         _values[@"name"] = _nameField;
         y -= 40;
 
-        [self addRow:@"kind" label:@"Kind:" at:&y in:content];
-        [self addRow:@"size" label:@"Size:" at:&y in:content];
-        [self addRow:@"where" label:@"Where:" at:&y in:content];
-        [self addRow:@"created" label:@"Created:" at:&y in:content];
-        [self addRow:@"modified" label:@"Modified:" at:&y in:content];
-        [self addRow:@"opened" label:@"Last opened:" at:&y in:content];
+        NSString *where = [FinderPathname(item) isEqual:@"/"] ? @"/" : FinderPathname([item URLByDeletingLastPathComponent]);
+        [self addSelectableRow:@"kind" label:@"Kind:" path:nil at:&y in:content];
+        [self addSelectableRow:@"size" label:@"Size:" path:nil at:&y in:content];
+        [self addSelectableRow:@"where" label:@"Where:" path:where at:&y in:content];
+        [self addSelectableRow:@"created" label:@"Created:" path:nil at:&y in:content];
+        [self addSelectableRow:@"modified" label:@"Modified:" path:nil at:&y in:content];
+        [self addSelectableRow:@"opened" label:@"Last opened:" path:nil at:&y in:content];
 
         for (NSArray<NSString *> *entry in @[
             @[ @"version", @"Version:" ], @[ @"product", @"Product:" ], @[ @"copyright", @"Copyright:" ],
@@ -527,6 +659,8 @@ static BOOL FinderSameApplication(NSURL *a, NSURL *b)
             [view setFrameOrigin:NSMakePoint(NSMinX(view.frame), NSMinY(view.frame) - cut)];
 
         [self fillValues];
+        [panel recalculateKeyViewLoop];
+        panel.initialFirstResponder = content;
         [panel center];
     }
     return self;
@@ -604,10 +738,10 @@ static BOOL FinderSameApplication(NSURL *a, NSURL *b)
     ] error:NULL];
     NSString *name = [[NSFileManager defaultManager] displayNameAtPath:[_item path]];
     self.window.title = [NSString stringWithFormat:@"%@ Info", name];
+    _icon.item = _item;
     _icon.image = [[NSWorkspace sharedWorkspace] iconForFile:[_item path]];
     [self setValue:[_item lastPathComponent] forRow:@"name"];
     [self setValue:values[NSURLLocalizedTypeDescriptionKey] ?: @"--" forRow:@"kind"];
-    [self setValue:[[_item URLByDeletingLastPathComponent] path] forRow:@"where"];
     [self setValue:FinderInfoDate(values[NSURLCreationDateKey]) forRow:@"created"];
     [self setValue:FinderInfoDate(values[NSURLContentModificationDateKey]) forRow:@"modified"];
     [self setValue:FinderInfoDate(values[NSURLContentAccessDateKey]) forRow:@"opened"];

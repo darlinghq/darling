@@ -75,8 +75,13 @@ The .hostlib file has one directive per line ("#" starts a comment):
                                    result, or the pointer an out argument receives, points to an array as long as the
                                    integer argument <arg> points to after the call)
     fn <function> va:<kind>        how the variadic arguments are read: nullterm (pointer-sized arguments up to a null
-                                   one), pairs (name and value pairs up to a null name) or printf=<arg> (as the format
-                                   string argument <arg> says)
+                                   one), pairs (name and value pairs up to a null name), printf=<arg> (as the format
+                                   string argument <arg> says) or registers=<n> (the function reads what another argument,
+                                   such as a tag, calls for: up to n pointer-sized and n floating-point arguments, which
+                                   Darwin ARM64 code passes in registers, as named ones; no other bridge takes these)
+
+A FILE is the host's own on both sides and passed as it is: the wrappers of the functions that take one give them a host
+FILE that stands for the guest's (../../elfcalls/guest_file.h).
 
 Needs python3 with the clang bindings (clang.cindex) and the library's development headers. The library is looked for in
 the directories of HOSTLIB_GEN_LIBDIR (separated as PATH is), then the system's. The generator is run by hand when a
@@ -85,7 +90,7 @@ library is added or its API changes, and its output is checked in: building Darl
 For a library with a darwin-arm64 directive, set HOSTLIB_GEN_DARWIN_ARM64_FLAGS to its ARM64 Mach-O header search flags.
 Point to Darwin's C library headers first, followed by any host library headers, for example
     -isysroot <darling>/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk -idirafter /usr/include
-A function whose Darwin declaration takes or returns a type the two C libraries define differently (FILE, va_list,
+A function whose Darwin declaration takes or returns a type the two C libraries define differently (va_list,
 struct stat, struct tm), or a scalar argument whose Darwin type is of another kind (GLhandleARB: a pointer on Darwin),
 is left out of the Darwin ARM64 description by itself. A pointer to such a type inside a struct is kept, as only its
 size matters there, and an asis type (a jmp_buf only the guest reads) may differ. A struct field whose scalar type
@@ -471,7 +476,8 @@ class Arm64OtherPrototype(Arm64Unsupported):
     out, as the host prototype stays usable for the others."""
 
 
-LIBC_RECORDS = {"struct _IO_FILE", "FILE", "struct __sFILE", "struct __va_list_tag", "__va_list_tag", "struct tm"}
+HOST_FILE = "struct _IO_FILE"
+LIBC_RECORDS = {HOST_FILE, "FILE", "struct __sFILE", "struct __va_list_tag", "__va_list_tag", "struct tm"}
 
 
 class DarwinArm64Layouts:
@@ -541,6 +547,8 @@ class DarwinArm64Layouts:
     def visit_type(self, idx, guest):
         row = self.types.types[idx]
         name = row["name"]
+        if name == HOST_FILE:
+            return   # the guest only passes the host's on
         libc = self.libc_type(idx, guest)
         if libc is not None:
             raise Arm64Unsupported(libc)
@@ -746,9 +754,9 @@ def main():
             ", ".join("%s.%s" % k for k in sorted(types.field_anns)))
     types.ppc32()
     types.same_flags()
-    for name in cfg["asis"]:
+    for name in [HOST_FILE] + cfg["asis"]:
         hits = [t for t in types.types if t["name"] == name]
-        if not hits:
+        if not hits and name != HOST_FILE:
             die("asis type %s is not used by any function" % name)
         for t in hits:
             for flag in ("EMU_HL_F_SAME", "EMU_HL_F_SAME_PPC32"):
@@ -812,14 +820,16 @@ def main():
         first = len(anns)
         nparams = types.types[tid]["count"]
         for a in cfg["fn"].get(n, []):
-            va = re.fullmatch(r"va:(nullterm|pairs|printf=(\d+))", a)
+            va = re.fullmatch(r"va:(nullterm|pairs|printf=(\d+)|registers=([1-4]))", a)
             if va:
                 if "EMU_HL_F_VARIADIC" not in types.types[tid]["flags"]:
                     die("%s: va: on a function that is not variadic" % n)
                 if va.group(2) and not 1 <= int(va.group(2)) <= nparams:
                     die("%s: annotation %r names argument %s of %d" % (n, a, va.group(2), nparams))
-                kind = {"nullterm": "EMU_HL_VA_NULLTERM", "pairs": "EMU_HL_VA_PAIRS"}.get(va.group(1), "EMU_HL_VA_PRINTF")
-                anns.append((EMU_HL_VA_ARG, "EMU_HL_A_VARARGS", "%s | (%d << 8)" % (kind, int(va.group(2) or 0))))
+                kind = {"nullterm": "EMU_HL_VA_NULLTERM", "pairs": "EMU_HL_VA_PAIRS"}.get(va.group(1),
+                    "EMU_HL_VA_REGISTERS" if va.group(3) else "EMU_HL_VA_PRINTF")
+                anns.append((EMU_HL_VA_ARG, "EMU_HL_A_VARARGS",
+                             "%s | (%d << 8)" % (kind, int(va.group(2) or va.group(3) or 0))))
                 continue
             m = re.fullmatch(r"(ret|\d+):([a-z]+)(?:=(\d+)(?:\*(\d+))?)?", a)
             if not m or m.group(2) not in ANN_WORDS or (m.group(4) and m.group(2) != "count"):

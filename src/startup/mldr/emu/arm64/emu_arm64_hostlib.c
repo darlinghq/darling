@@ -238,9 +238,8 @@ enum special_op_kind {
 	FFMPEG_VA_LIST,         // a printf format and the va_list of its arguments
 	FFMPEG_LOG_CALLBACK,    // av_log_set_callback()
 	FFMPEG_FILE,            // writes to the FILE that is its first argument
-	FFMPEG_FOPEN,           // av_fopen_utf8(), which returns a FILE
+	FFMPEG_FOPEN,           // av_fopen_utf8(), which returns a FILE: the wrapper opens one of the guest's instead
 	TIFF_SET_HANDLER,       // sets the handler for libtiff's errors or warnings
-	TIFF_GET_FIELD,         // variadic arguments that are all pointers, as many as the tag has
 	TIFF_CALL_HANDLER,      // a handler of the host's own, which TIFF_SET_HANDLER gave to the guest
 };
 
@@ -277,10 +276,6 @@ static const struct special_op tiff_setters[] = {
 	{ "TIFFSetErrorHandlerExt", TIFF_SET_HANDLER, 2, 3 },
 	{ "TIFFSetWarningHandlerExt", TIFF_SET_HANDLER, 2, 3 },
 };
-static const struct special_op tiff_getters[] = {
-	{ "TIFFGetField", TIFF_GET_FIELD },
-	{ "TIFFGetFieldDefaulted", TIFF_GET_FIELD },
-};
 #define TIFF_SETTER_COUNT (sizeof(tiff_setters) / sizeof(*tiff_setters))
 
 static const struct special_op* special_op_for(const struct emu_hl_library* lib, const struct emu_hl_func* fn)
@@ -289,10 +284,6 @@ static const struct special_op* special_op_for(const struct emu_hl_library* lib,
 		for (size_t i = 0; i < TIFF_SETTER_COUNT; ++i) {
 			if (!strcmp(emu_hl_name(lib, fn->name), tiff_setters[i].name))
 				return &tiff_setters[i];
-		}
-		for (size_t i = 0; i < sizeof(tiff_getters) / sizeof(*tiff_getters); ++i) {
-			if (!strcmp(emu_hl_name(lib, fn->name), tiff_getters[i].name))
-				return &tiff_getters[i];
 		}
 		return NULL;
 	}
@@ -449,33 +440,15 @@ static void ffmpeg_set_log_callback(struct emu_arm64_vm* vm, const struct darlin
 	set(log_to_guest);
 }
 
-// The guest's FILE is its C library's, which the host's stdio cannot use; what the function writes goes to the
-// file descriptor the FILE writes to. Darwin's struct __sFILE (<_stdio.h>) has the descriptor as the short _file
-// after the buffer pointer, two ints and the short flags. The guest's buffered output is not flushed first.
-#define DARWIN_FILE_DESCRIPTOR_OFFSET 18
-
-static int ffmpeg_file_call(struct emu_arm64_vm* vm, struct darling_emu_arm64_state* state,
-	const struct hostlib_symbol* symbol, uintptr_t* fault_address)
+// A function whose first argument is a FILE, which is the host's own here (guest_file.h), so that the arguments need no
+// conversion.
+static void ffmpeg_file_call(struct darling_emu_arm64_state* state, const struct hostlib_symbol* symbol)
 {
-	int16_t descriptor;
-	if (!emu_arm64_vm_read(vm, state->x[0] + DARWIN_FILE_DESCRIPTOR_OFFSET, &descriptor, sizeof(descriptor), false)) {
-		*fault_address = state->x[0];
-		return -EFAULT;
-	}
-	const int copy = descriptor >= 0 ? dup(descriptor) : -1;
-	FILE* file = copy >= 0 ? fdopen(copy, "w") : NULL;
-	if (!file) {
-		if (copy >= 0)
-			close(copy);
-		return 0;
-	}
 	struct emu_host_call call = {0};
 	const unsigned count = symbol->library->types[symbol->function->type].count;
 	for (unsigned i = 0; i < count; ++i)
-		emu_host_call_add(&call, false, i == 0 ? (uintptr_t)file : state->x[i]);
+		emu_host_call_add(&call, false, state->x[i]);
 	emu_host_call_run(&call, symbol->target);
-	fclose(file);
-	return 0;
 }
 
 static bool allocate_stubs(struct emu_arm64_vm* vm)
@@ -591,20 +564,6 @@ static void tiff_set_handler(struct emu_arm64_vm* vm, struct darling_emu_arm64_s
 	else
 		state->x[0] = 0;
 	pthread_mutex_unlock(&lock);
-}
-
-// TIFFGetField(tiff, tag, ...): the arguments after the tag say where the values go, at most three of them (a colour map).
-// Darling's ARM64 code passes them in the registers after the named ones, as AAPCS64 on Linux takes them. For a tag with
-// fewer, libtiff does not read the others. A value that is a pointer points to libtiff's own memory, which the guest can
-// read.
-static void tiff_get_field(struct darling_emu_arm64_state* state, const struct hostlib_symbol* symbol)
-{
-	struct emu_host_call call = {0};
-	emu_host_call_add(&call, false, state->x[0]);
-	emu_host_call_add(&call, false, (uint32_t)state->x[1]);
-	for (unsigned i = 2; i < 5; ++i)
-		emu_host_call_add(&call, false, state->x[i]);
-	state->x[0] = (uint32_t)emu_host_call_run(&call, symbol->target).x0;
 }
 
 static void tiff_call_handler(struct emu_arm64_vm* vm, const struct darling_emu_arm64_state* state,
@@ -745,16 +704,14 @@ static int dispatch_symbol(struct emu_arm64_vm* vm, struct darling_emu_arm64_sta
 		ffmpeg_set_log_callback(vm, state, &symbol);
 		return 0;
 	case FFMPEG_FILE:
-		return ffmpeg_file_call(vm, state, &symbol, fault_address);
+		ffmpeg_file_call(state, &symbol);
+		return 0;
 	case FFMPEG_FOPEN:
 		// The FILE would be the host's, which the guest's stdio cannot use: the call fails, as fopen() can.
 		state->x[0] = 0;
 		return 0;
 	case TIFF_SET_HANDLER:
 		tiff_set_handler(vm, state, &symbol);
-		return 0;
-	case TIFF_GET_FIELD:
-		tiff_get_field(state, &symbol);
 		return 0;
 	case TIFF_CALL_HANDLER:
 		tiff_call_handler(vm, state, &symbol);

@@ -363,7 +363,7 @@ static const struct emu_hl_type types[] = {
 	/* 47 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 1717 /* enum xkb_compose_compile_flags */ },
 	/* 48 */ { EMU_HL_FUNCTION, 0, 19, 29, 5, { 0, 0, 0 }, { 0, 0, 0 }, 1748 /* struct xkb_compose_table *(struct xkb_context *, struct _IO_FILE *, const char *, enum xkb_compose_format, enum xkb_compose_compile_flags) */ },
 	/* 49 */ { EMU_HL_POINTER, 0, 50, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 1887 /* struct _IO_FILE * */ },
-	/* 50 */ { EMU_HL_STRUCT, EMU_HL_F_BITFIELDS, 0, 10, 32, { 148, 216, 128 }, { 4, 8, 4 }, 1905 /* struct _IO_FILE */ },
+	/* 50 */ { EMU_HL_STRUCT, EMU_HL_F_BITFIELDS | EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, 0, 10, 32, { 148, 216, 128 }, { 4, 8, 4 }, 1905 /* struct _IO_FILE */ },
 	/* 51 */ { EMU_HL_POINTER, 0, 52, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 1921 /* struct _IO_marker * */ },
 	/* 52 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 1941 /* struct _IO_marker */ },
 	/* 53 */ { EMU_HL_ARRAY, EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, 12, 0, 1, { 1, 1, 1 }, { 1, 1, 1 }, 1959 /* char[1] */ },
@@ -662,7 +662,7 @@ static const struct emu_hl_type_layout arm64_types[] = {
 	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 8, 8 }, { 0, 0 }, { 0, 0 },
 	{ 8, 8 }, { 4, 4 }, { 8, 8 }, { 0, 0 }, { 0, 0 }, { 8, 8 },
 	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 4, 4 }, { 4, 4 },
-	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+	{ 0, 0 }, { 8, 8 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
 	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 8, 8 }, { 0, 0 }, { 0, 0 },
 	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
 	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 4, 4 },
@@ -689,9 +689,7 @@ static const uint32_t arm64_field_offsets[] = {
 	0, 0, 0, 0, 0, 0,
 };
 static const bool arm64_unsupported_functions[sizeof(funcs) / sizeof(funcs[0])] = {
-	[17] = true, // xkb_compose_table_new_from_file
 	[32] = true, // xkb_context_set_log_fn
-	[56] = true, // xkb_keymap_new_from_file
 };
 static const struct emu_hl_layout darwin_arm64 = {
 	arm64_types, arm64_field_offsets, arm64_unsupported_functions, 0,

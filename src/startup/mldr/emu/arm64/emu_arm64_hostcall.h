@@ -19,6 +19,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include "emu_arm64_hostlib.h"
 
 struct emu_hl_library;
