@@ -25,8 +25,9 @@
 
 const CGFloat FinderPathBarHeight = 24;
 static const CGFloat FinderPathBarInset = 6;
-static const CGFloat FinderPathPartMinimum = 46;
-static const CGFloat FinderPathEllipsisWidth = 22;
+static const CGFloat FinderPathPartMinimum = 52;
+static const CGFloat FinderPathSeparatorWidth = 14; // the arrow, with the same room on both sides
+static const CGFloat FinderPathEllipsisWidth = 30;
 
 @interface FinderPathPart : NSView {
     NSURL *_url;
@@ -70,7 +71,7 @@ static const CGFloat FinderPathEllipsisWidth = 22;
 
 - (CGFloat)preferredWidth
 {
-    return _url == nil ? FinderPathEllipsisWidth : ceil(_title.size.width) + (_showsSeparator ? 32 : 24);
+    return _url == nil ? FinderPathEllipsisWidth : ceil(_title.size.width) + 24 + (_showsSeparator ? FinderPathSeparatorWidth : 0);
 }
 
 - (void)setFrameSize:(NSSize)size
@@ -86,16 +87,16 @@ static const CGFloat FinderPathEllipsisWidth = 22;
     NSRect bounds = self.bounds;
     CGFloat textHeight = ceil(_title.size.height);
     CGFloat baseline = floor((NSHeight(bounds) - textHeight) / 2);
-    if (_url == nil) {
-        [_title drawInRect:NSMakeRect(4, baseline, NSWidth(bounds) - 4, textHeight)];
-        return;
+    CGFloat textStart = 4, textEnd = NSWidth(bounds) - (_showsSeparator ? FinderPathSeparatorWidth : 0);
+    if (_url != nil) {
+        [_icon drawInRect:NSMakeRect(2, 4, 16, 16) fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1];
+        textStart = 21;
+        textEnd -= 3;
     }
-    [_icon drawInRect:NSMakeRect(2, 4, 16, 16) fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1];
-    CGFloat padding = _showsSeparator ? 32 : 24;
-    if (NSWidth(bounds) > padding)
-        [_title drawInRect:NSMakeRect(21, baseline, NSWidth(bounds) - padding, textHeight)];
-    if (_showsSeparator && NSWidth(bounds) > 28) {
-        CGFloat x = NSMaxX(bounds) - 7, y = NSMidY(bounds);
+    if (textEnd > textStart)
+        [_title drawInRect:NSMakeRect(textStart, baseline, textEnd - textStart, textHeight)];
+    if (_showsSeparator && textEnd > textStart) {
+        CGFloat x = NSMaxX(bounds) - 8, y = NSMidY(bounds);
         NSBezierPath *separator = [NSBezierPath bezierPath];
         [separator moveToPoint:NSMakePoint(x - 2, y - 3)];
         [separator lineToPoint:NSMakePoint(x + 1, y)];
@@ -169,7 +170,7 @@ static const CGFloat FinderPathEllipsisWidth = 22;
         [self addSubview:part];
     }
     _parts = [parts copy];
-    _ellipsis = [[FinderPathPart alloc] initWithURL:nil title:@"…" inBar:self showsSeparator:NO];
+    _ellipsis = [[FinderPathPart alloc] initWithURL:nil title:@"…" inBar:self showsSeparator:YES];
     [self addSubview:_ellipsis];
     [self layoutParts];
 }
