@@ -19,34 +19,40 @@
 
 #import "SPPaneCatalog.h"
 
-@implementation SPPaneCatalog {
-    NSArray<NSString *> *_directories;
-    NSArray<NSDictionary *> *_groupDefinitions;
-    NSString *_catchAll;
-    NSMutableArray<SPPane *> *_panes;
-    NSMutableDictionary<NSString *, SPPane *> *_byIdentifier;
-    NSMutableArray<SPPane *> *_added;
+@implementation SPPaneCatalog
+
+- (void)dealloc
+{
+    [_directories release];
+    [_groupDefinitions release];
+    [_catchAll release];
+    [_panes release];
+    [_added release];
+    [_byIdentifier release];
+    [super dealloc];
 }
 
-+ (NSArray<NSString *> *)defaultSearchDirectories
++ (NSArray *)defaultSearchDirectories
 {
-    return @[
+    return [NSArray arrayWithObjects:
         @"/System/Library/PreferencePanes",
         @"/Library/PreferencePanes",
         [NSHomeDirectory() stringByAppendingPathComponent:@"Library/PreferencePanes"],
-    ];
+        nil];
 }
 
-- (instancetype)initWithSearchDirectories:(NSArray<NSString *> *)directories groupsPath:(NSString *)groupsPath
+- (instancetype)initWithSearchDirectories:(NSArray *)directories groupsPath:(NSString *)groupsPath
 {
     self = [super init];
     if (self == nil)
         return nil;
     _directories = [directories copy];
     NSDictionary *groups = groupsPath != nil ? [NSDictionary dictionaryWithContentsOfFile:groupsPath] : nil;
-    _groupDefinitions = [groups[@"groups"] isKindOfClass:[NSArray class]] ? groups[@"groups"] : @[];
-    _catchAll = [groups[@"catchAllGroupID"] isKindOfClass:[NSString class]] ? [groups[@"catchAllGroupID"] copy] : @"addons";
-    _added = [NSMutableArray array];
+    id definitions = [groups objectForKey:@"groups"];
+    id catchAll = [groups objectForKey:@"catchAllGroupID"];
+    _groupDefinitions = [definitions isKindOfClass:[NSArray class]] ? [definitions copy] : [[NSArray alloc] init];
+    _catchAll = [catchAll isKindOfClass:[NSString class]] ? [catchAll copy] : @"addons";
+    _added = [[NSMutableArray alloc] init];
     [self reload];
     return self;
 }
@@ -58,8 +64,8 @@
 
 - (void)reload
 {
-    NSMutableArray *panes = [NSMutableArray array];
-    NSMutableDictionary *byIdentifier = [NSMutableDictionary dictionary];
+    NSMutableArray *panes = [[NSMutableArray alloc] init];
+    NSMutableDictionary *byIdentifier = [[NSMutableDictionary alloc] init];
     NSFileManager *manager = [NSFileManager defaultManager];
 
     for (NSString *directory in _directories) {
@@ -69,15 +75,16 @@
                 continue;
             SPPane *pane = [[SPPane alloc] initWithPath:[directory stringByAppendingPathComponent:name]];
             // an earlier directory wins over a later one with the same identifier
-            if (pane == nil || byIdentifier[pane.identifier] != nil)
-                continue;
-            byIdentifier[pane.identifier] = pane;
-            [panes addObject:pane];
+            if (pane != nil && [byIdentifier objectForKey:pane.identifier] == nil) {
+                [byIdentifier setObject:pane forKey:pane.identifier];
+                [panes addObject:pane];
+            }
+            [pane release];
         }
     }
     for (SPPane *pane in _added) {
-        if (byIdentifier[pane.identifier] == nil) {
-            byIdentifier[pane.identifier] = pane;
+        if ([byIdentifier objectForKey:pane.identifier] == nil) {
+            [byIdentifier setObject:pane forKey:pane.identifier];
             [panes addObject:pane];
         }
     }
@@ -85,10 +92,10 @@
     // group membership: the listed groups first, the rest in the catch-all group
     NSMutableSet *listed = [NSMutableSet set];
     for (NSDictionary *group in _groupDefinitions) {
-        for (NSString *identifier in group[@"panes"]) {
-            SPPane *pane = byIdentifier[identifier];
+        for (NSString *identifier in [group objectForKey:@"panes"]) {
+            SPPane *pane = [byIdentifier objectForKey:identifier];
             if (pane != nil) {
-                pane.groupIdentifier = group[@"identifier"];
+                pane.groupIdentifier = [group objectForKey:@"identifier"];
                 [listed addObject:identifier];
             }
         }
@@ -97,15 +104,17 @@
         if (![listed containsObject:pane.identifier])
             pane.groupIdentifier = _catchAll;
     }
+    [_panes release];
     _panes = panes;
+    [_byIdentifier release];
     _byIdentifier = byIdentifier;
 }
 
-- (NSArray<NSString *> *)groupIdentifiers
+- (NSArray *)groupIdentifiers
 {
     NSMutableArray *result = [NSMutableArray array];
     for (NSDictionary *group in _groupDefinitions) {
-        NSString *identifier = group[@"identifier"];
+        NSString *identifier = [group objectForKey:@"identifier"];
         if ([[self panesInGroup:identifier] count] != 0 && ![result containsObject:identifier])
             [result addObject:identifier];
     }
@@ -114,15 +123,15 @@
     return result;
 }
 
-- (NSArray<SPPane *> *)panesInGroup:(NSString *)groupIdentifier
+- (NSArray *)panesInGroup:(NSString *)groupIdentifier
 {
     NSMutableArray *result = [NSMutableArray array];
     for (NSDictionary *group in _groupDefinitions) {
-        if (![group[@"identifier"] isEqualToString:groupIdentifier])
+        if (![[group objectForKey:@"identifier"] isEqualToString:groupIdentifier])
             continue;
         // the group's own order
-        for (NSString *identifier in group[@"panes"]) {
-            SPPane *pane = _byIdentifier[identifier];
+        for (NSString *identifier in [group objectForKey:@"panes"]) {
+            SPPane *pane = [_byIdentifier objectForKey:identifier];
             if (pane != nil && [pane.groupIdentifier isEqualToString:groupIdentifier])
                 [result addObject:pane];
         }
@@ -133,35 +142,36 @@
             if ([pane.groupIdentifier isEqualToString:_catchAll] && ![result containsObject:pane])
                 [others addObject:pane];
         }
-        [others sortUsingComparator:^NSComparisonResult(SPPane *a, SPPane *b) {
-            return [a.label localizedCaseInsensitiveCompare:b.label];
-        }];
+        [others sortUsingSelector:@selector(compareLabel:)];
         [result addObjectsFromArray:others];
     }
     return result;
 }
 
-- (NSArray<SPPane *> *)allPanes
+- (NSArray *)allPanes
 {
-    return _panes;
+    return [[_panes retain] autorelease];
 }
 
 - (SPPane *)paneWithIdentifier:(NSString *)identifier
 {
-    return identifier != nil ? _byIdentifier[identifier] : nil;
+    return identifier != nil ? [[[_byIdentifier objectForKey:identifier] retain] autorelease] : nil;
 }
 
-- (SPPane *)paneByAddingBundleAtPath:(NSString *)path
+- (SPPane *)paneAtPath:(NSString *)path
 {
-    SPPane *pane = [[SPPane alloc] initWithPath:path];
-    if (pane == nil)
-        return nil;
-    SPPane *known = _byIdentifier[pane.identifier];
-    if (known != nil)
-        return known;
+    SPPane *pane = [[[SPPane alloc] initWithPath:path] autorelease];
+    SPPane *known = [self paneWithIdentifier:pane.identifier];
+    return known != nil ? known : pane;
+}
+
+- (BOOL)addPane:(SPPane *)pane
+{
+    if ([self paneWithIdentifier:pane.identifier] != nil)
+        return NO;
     [_added addObject:pane];
     [self reload];
-    return [self paneWithIdentifier:pane.identifier];
+    return YES;
 }
 
 @end

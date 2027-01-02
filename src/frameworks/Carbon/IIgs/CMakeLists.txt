@@ -72,6 +72,10 @@ add_executable(test_iigs_stick ${IIGS_TESTS}/check_stick.c iigs_stick.c)
 target_link_libraries(test_iigs_stick PRIVATE iigs_hardware iigs_cpu)
 add_test(NAME iigs_stick COMMAND test_iigs_stick)
 
+add_executable(test_iigs_pad ${IIGS_TESTS}/check_pad.c iigs_pad.c)
+target_link_libraries(test_iigs_pad PRIVATE iigs_hardware iigs_cpu)
+add_test(NAME iigs_pad COMMAND test_iigs_pad)
+
 # The Memory Manager and the loader of OMF files
 add_library(iigs_loader STATIC iigs_guest.c iigs_memory_manager.c iigs_omf.c)
 target_include_directories(iigs_loader PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
@@ -82,6 +86,21 @@ add_test(NAME iigs_memory_manager COMMAND test_iigs_memory_manager contract)
 add_test(NAME iigs_memory_model COMMAND test_iigs_memory_manager model)
 add_test(NAME iigs_memory_model_long COMMAND test_iigs_memory_manager model-long)
 set_tests_properties(iigs_memory_model_long PROPERTIES LABELS long)
+
+# TextEdit's storage, layout and checked guest data formats
+add_executable(test_iigs_edit_text ${IIGS_TESTS}/check_edit_text.c iigs_edit_text.c iigs_edit_data.c)
+target_link_libraries(test_iigs_edit_text PRIVATE iigs_loader iigs_cpu)
+foreach(check contract model fuzz)
+	add_test(NAME iigs_edit_${check} COMMAND test_iigs_edit_text ${check})
+endforeach()
+
+# List Manager selection, checked member storage and resource layouts
+add_executable(test_iigs_list_core ${IIGS_TESTS}/check_list_core.c iigs_list_core.c iigs_control_data.c)
+target_link_libraries(test_iigs_list_core PRIVATE iigs_loader iigs_cpu)
+foreach(check contract model fuzz)
+	add_test(NAME iigs_list_${check} COMMAND test_iigs_list_core ${check})
+	set_tests_properties(iigs_list_${check} PROPERTIES TIMEOUT 60)
+endforeach()
 
 # The ProDOS types of host files
 add_executable(test_iigs_file_type ${IIGS_TESTS}/check_file_type.c iigs_file_type.c)
@@ -110,7 +129,7 @@ if (Python3_Interpreter_FOUND)
 			${CMAKE_CURRENT_SOURCE_DIR}/iigs_calls.tsv ${CMAKE_CURRENT_BINARY_DIR}/iigs_calls.inc
 		DEPENDS iigs_calls.py iigs_calls.tsv
 		VERBATIM)
-	add_library(iigs_system STATIC iigs_dispatch.c iigs_memory_tools.c iigs_tool_locator.c iigs_misc_tools.c iigs_text_tools.c iigs_loader_tools.c iigs_resource.c iigs_tool_start.c iigs_desk.c
+	add_library(iigs_system STATIC iigs_dispatch.c iigs_memory_tools.c iigs_tool_locator.c iigs_misc_tools.c iigs_text_tools.c iigs_loader_tools.c iigs_resource.c iigs_tool_start.c iigs_desk.c iigs_scheduler.c iigs_adb.c
 		iigs_firmware.c iigs_firmware_input.c iigs_firmware_screen.c iigs_scan.c iigs_audio.c iigs_sequencer.c iigs_midi.c iigs_file_type.c iigs_os.c iigs_os_files.c
 		iigs_os_control.c iigs_os_device.c iigs_os_host.c iigs_os_metadata.c iigs_os_open.c iigs_os_path.c ${CMAKE_CURRENT_BINARY_DIR}/iigs_calls.inc)
 	target_include_directories(iigs_system PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
@@ -188,7 +207,7 @@ if (Python3_Interpreter_FOUND)
 
 	add_executable(test_iigs_tools ${IIGS_TESTS}/check_tools.c)
 	target_link_libraries(test_iigs_tools PRIVATE iigs_system)
-	foreach(check locator misc packing text random)
+	foreach(check locator misc adb packing text random)
 		add_test(NAME iigs_tools_${check} COMMAND test_iigs_tools ${check})
 	endforeach()
 
@@ -204,6 +223,10 @@ if (Python3_Interpreter_FOUND)
 		add_test(NAME iigs_resources_${check} COMMAND test_iigs_resources ${check} ${CMAKE_CURRENT_BINARY_DIR})
 	endforeach()
 
+	add_executable(test_iigs_scheduler ${IIGS_TESTS}/check_scheduler.c)
+	target_link_libraries(test_iigs_scheduler PRIVATE iigs_system)
+	add_test(NAME iigs_scheduler COMMAND test_iigs_scheduler)
+
 	add_executable(test_iigs_desk ${IIGS_TESTS}/check_desk.c)
 	target_link_libraries(test_iigs_desk PRIVATE iigs_system)
 	foreach(check accessories start_tools random)
@@ -212,7 +235,7 @@ if (Python3_Interpreter_FOUND)
 
 	add_executable(test_iigs_os ${IIGS_TESTS}/check_os.c)
 	target_link_libraries(test_iigs_os PRIVATE iigs_system -Wl,--wrap=os_host_attribute -Wl,--wrap=os_host_set_attribute)
-	foreach(check types written sidecar forks dates system bounds confinement names random)
+	foreach(check types written sidecar forks dates system bounds confinement names host_paths random)
 		add_test(NAME iigs_os_${check} COMMAND test_iigs_os ${check} ${CMAKE_CURRENT_BINARY_DIR} ${IIGS_TESTS}/file_types.tsv)
 		set_tests_properties(iigs_os_${check} PROPERTIES SKIP_RETURN_CODE 77)
 	endforeach()

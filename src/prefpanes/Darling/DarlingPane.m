@@ -33,11 +33,11 @@
 // by Apply.
 
 static const CGFloat kSidebarWidth = 160;
-static const CGFloat kContentWidth = 620;
+static const CGFloat kContentWidth = 660;
 static const CGFloat kPaneWidth = 10 + kSidebarWidth + 10 + kContentWidth;
 static const CGFloat kMargin = 16;
-static const CGFloat kLabelWidth = 220;
-static const CGFloat kControlX = 244;
+static const CGFloat kLabelWidth = 260;     // the longest title fits on its one line (tests/src/darling_prefpane.m)
+static const CGFloat kControlX = 284;
 static const CGFloat kControlWidth = 250;
 static const CGFloat kHelpWidth = 350;
 static const CGFloat kStatusHeight = 30;

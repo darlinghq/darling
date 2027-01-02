@@ -181,6 +181,37 @@ static void test_oracle(void)
 	}
 }
 
+/* The words of cfm_gate_frame_words, from their text */
+static void test_frame_oracle(void)
+{
+	char source[N * 700 + 16] = "\t.text\n";
+	uint8_t bytes[N * 4 * CFM_GATE_FRAME_WORDS];
+	size_t size = 0;
+	unsigned i;
+	int rc;
+
+	for (i = 0; i < N; i++)
+		snprintf(source + strlen(source), sizeof source - strlen(source),
+			"\tmflr r0\n\tstw r0,8(r1)\n\tmr r12,r1\n\tstwu r1,-%d(r1)\n\tlwz r11,0(r12)\n\tsubf r11,r12,r11\n"
+			"\taddi r11,r11,-56\n\tsrawi. r11,r11,2\n\tble L%u\n\tcmpwi r11,%d\n\tble L%ucount\n\tli r11,%d\n"
+			"L%ucount:\n\tmtctr r11\n\taddi r12,r12,52\n\taddi r11,r1,52\nL%ucopy:\n\tlwzu r0,4(r12)\n\tstwu r0,4(r11)\n"
+			"\tbdnz L%ucopy\nL%u:\n\tlis r12,hi16(0x%08x)\n\tori r12,r12,lo16(0x%08x)\n\tmtctr r12\n\tbctrl\n"
+			"\tlwz r1,0(r1)\n\tlwz r0,8(r1)\n\tmtlr r0\n\tblr\n",
+			CFM_GATE_FRAME_BYTES, i, CFM_GATE_FRAME_STACK_WORDS, i, CFM_GATE_FRAME_STACK_WORDS, i, i, i, i, addresses[i], addresses[i]);
+	rc = ppc_assemble_text(source, bytes, sizeof bytes, &size);
+	if (rc == 0) {
+		skipped = 1;
+		return;
+	}
+	CHECK("the assembler ran and made every frame entry", rc == 1 && size == sizeof bytes);
+	for (i = 0; rc == 1 && size == sizeof bytes && i < N; i++) {
+		uint32_t w[CFM_GATE_FRAME_WORDS];
+
+		cfm_gate_frame_words(addresses[i], w);
+		CHECK("the frame entry is what as produced", same_bytes(bytes + i * sizeof w, w, CFM_GATE_FRAME_WORDS));
+	}
+}
+
 /* ---- the gate over a host ---- */
 
 static void test_routines(void)
@@ -424,6 +455,7 @@ int main(void)
 	test_before();
 	test_words();
 	test_oracle();
+	test_frame_oracle();
 	test_routines();
 	test_run();
 	test_dispatch();

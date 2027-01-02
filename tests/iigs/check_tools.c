@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Lubos Dolezel
 //
-// The Tool Locator, the Miscellaneous Tool Set and the Text Tool Set: each call is made by a guest program, through both vectors, with what the manuals
+// The Tool Locator, the Miscellaneous Tool Set, the Text Tool Set and the Apple Desktop Bus Tool Set: each call is made by a guest program, through both vectors, with what the manuals
 // allow and with what they do not
 
 #include "tool_test.h"
@@ -137,7 +137,7 @@ static struct fixture *make_fixture(void)
 		.mouse = mouse, .mount_volume = mount, .battery_checksum = checksum, .text_state = text_state,
 		.text_device = text_device,
 	};
-	uint8_t battery[256] = {[0x20] = 0x28};
+	uint8_t battery[256] = {[0x20] = 0x28, [0x29] = 2, [0x2a] = 1, [0x2c] = 3, [0x2d] = 4};
 	f->c.dispatch.tools = iigs_tools_create(host, battery);
 	CHECK(f->c.dispatch.tools);
 	f->time = (struct iigs_clock_time){.year = 1986, .month = 2, .day = 5, .hour = 10, .minute = 25};
@@ -150,6 +150,22 @@ static void free_fixture(struct fixture *f)
 	iigs_os_destroy(f->c.dispatch.os);
 	destroy(&f->m);
 	free(f);
+}
+
+/* The Status call of a tool set that is not there, here the MIDI Synth ($23): an error and FALSE, through both vectors. */
+static void absent_tool_set(struct fixture *f)
+{
+	static const struct iigs_call status = {.result_bytes = 2};
+	static const struct iigs_call other = {.result_bytes = 2};
+	for (int alternate = 0; alternate < 2; ++alternate) {
+		f->c.alternate = alternate;
+		struct outcome out = execute(&f->c, IIGS_CALL_TOOL, 0x0623, &status, NULL);
+		error_impl(out, 0x0001);
+		CHECK(!iigs_read(out.bytes, 2));
+		/* What else such a tool set has cannot be answered, since the sizes of its parameters are not known. */
+		stopped_impl(execute(&f->c, IIGS_CALL_TOOL, 0x0923, &other, NULL), IIGS_DISPATCH_MISSING);
+	}
+	f->c.alternate = false;
 }
 
 static void registration(struct fixture *f)
@@ -426,6 +442,28 @@ static void heartbeat(struct fixture *f)
 	put(&f->c, ROUTINE, 4, second);
 	ERR(1303, EDGE, 0x0305, ROUTINE);
 	CHECK(!OK(1403, NORMAL) && OK(2903, NORMAL) == 0);
+
+	/* With the Event Manager active, each blank leaves the mouse in the screen holes. */
+	const uint8_t *holes = f->c.memory->ram + 0xe00000;
+	const uint16_t limits[] = {0, 639, 0, 199};
+	iigs_misc_start_events(f->c.dispatch.tools, f->c.memory, limits);
+	f->mouse = true;
+	f->x = 700;
+	f->y = 100;
+	f->down = true;
+	++f->ticks;
+	CHECK(iigs_tools_poll(&f->c.dispatch, &f->c.cpu));
+	CHECK(holes[0x47c] == (639 & 0xff) && holes[0x57c] == 639 >> 8 && holes[0x4fc] == 100 && !holes[0x5fc] && holes[0x77c] == 0xa0);
+	++f->ticks;
+	CHECK(iigs_tools_poll(&f->c.dispatch, &f->c.cpu) && holes[0x77c] == 0xc0);
+	f->down = false;
+	++f->ticks;
+	CHECK(iigs_tools_poll(&f->c.dispatch, &f->c.cpu) && holes[0x77c] == 0x40);
+	iigs_misc_stop_events(f->c.dispatch.tools);
+	f->down = true;
+	++f->ticks;
+	CHECK(iigs_tools_poll(&f->c.dispatch, &f->c.cpu) && holes[0x77c] == 0x40);
+	f->mouse = f->down = false;
 	f->ticks = UINT64_C(0x100000000);
 	CHECK(OK(2503, EDGE) == 0);
 }
@@ -722,12 +760,46 @@ static void text_driver(struct fixture *f)
 	f->c.alternate = false;
 }
 
+/* Toolbox Reference 1, chapter 3, and 3, page 26-2: puzzle and other programs ask the keyboard's microcontroller how it is set. */
+static void desktop_bus(struct fixture *f)
+{
+	const uint8_t *data = f->c.memory->ram + DATA;
+	CHECK(!OK(0109, NORMAL) && !OK(0109, EDGE));
+	CHECK(!OK(0609, NORMAL) && !OK(0209, NORMAL) && OK(0609, EDGE) == 0xffff);
+	CHECK(OK(0409, NORMAL) == 0x0300 && OK(0409, EDGE) == 0x0300);
+	/* The configuration is what the battery RAM says, until the program sends another one. */
+	put(&f->c, DATA, 4, 0x55555555);
+	CHECK(!OK(0a09, NORMAL, 3, DATA, 0x0b));
+	CHECK(data[0] == 0x32 && data[1] == 0x21 && data[2] == 0x43 && data[3] == 0x55);
+	put(&f->c, DATA + 0x10, 4, 0x00563412);
+	CHECK(!OK(0909, NORMAL, 3, DATA + 0x10, 6));
+	CHECK(!OK(0a09, NORMAL, 3, DATA, 0x0b) && data[0] == 0x12 && data[1] == 0x34 && data[2] == 0x56);
+	/* Set and cleared modes, and no more bytes than are asked for */
+	put(&f->c, DATA + 0x10, 1, 0x0c);
+	CHECK(!OK(0909, EDGE, 1, DATA + 0x10, 4));
+	put(&f->c, DATA + 0x10, 1, 0x04);
+	CHECK(!OK(0909, EDGE, 1, DATA + 0x10, 5));
+	put(&f->c, DATA, 4, 0x55555555);
+	CHECK(!OK(0a09, NORMAL, 1, DATA, 0x0a) && data[0] == 0x08 && data[1] == 0x55);
+	CHECK(!OK(0a09, EDGE, 0, DATA, 0x0a) && !OK(0a09, EDGE, 1, DATA, 0x0c) && !data[0]);
+	CHECK(!OK(0a09, EDGE, 1, DATA, 0x0d) && data[0] == 6);
+	/* Nothing is on the bus; a command that is not known is not completed. */
+	CHECK(!OK(0909, EDGE, 0, 0, 0x52));
+	ERR(0909, EDGE, 0x0910, 0, 0, 0x11);
+	ERR(0909, EDGE, 0x0910, 0, DATA, 4);
+	ERR(0a09, EDGE, 0x0910, 1, DATA, 0x0e);
+	CHECK(!OK(0509, NORMAL) && !OK(0509, EDGE) && !OK(0609, NORMAL));
+	CHECK(!OK(0a09, NORMAL, 3, DATA, 0x0b) && data[1] == 0x21);
+	CHECK(!OK(0209, EDGE) && !OK(0309, NORMAL) && !OK(0309, EDGE));
+}
+
 int main(int argc, char **argv)
 {
 	CHECK(argc == 2);
 	struct fixture *f = make_fixture();
 	if (!strcmp(argv[1], "locator")) {
 		locator(f);
+		absent_tool_set(f);
 		f->c.coverage[0x18][1] = f->c.coverage[0x19][1] = NORMAL | EDGE; /* check_desk.c tests them. */
 		check_coverage(&f->c, 1);
 	} else if (!strcmp(argv[1], "misc")) {
@@ -740,12 +812,16 @@ int main(int argc, char **argv)
 		text_reads(f);
 		text_driver(f);
 		check_coverage(&f->c, 12);
+	} else if (!strcmp(argv[1], "adb")) {
+		desktop_bus(f);
+		check_coverage(&f->c, 9);
 	} else if (!strcmp(argv[1], "packing")) {
 		packing(f);
 	} else {
 		CHECK(!strcmp(argv[1], "random"));
 		random_calls(&f->c, 1, 1);
 		random_calls(&f->c, 3, 1);
+		random_calls(&f->c, 9, 1);
 		random_calls(&f->c, 12, 1);
 	}
 	free_fixture(f);

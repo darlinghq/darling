@@ -179,7 +179,8 @@ static void items(uint32_t dialog)
 	WORDS(RECTS, 42, 64, 55, 190);
 	TOOL(0x2915, dialog, 4, RECTS);
 	const uint32_t line = get_long(get_long(TOOL(0x1e15, dialog, 4)) + 0x1c);
-	CHECK(get_word(get_long(line) + 8) == 42 && get_word(get_long(line) + 0x16) == 190);
+	/* LineEdit has what is inside the frame, and the text is halfway between its lines. */
+	CHECK(get_word(get_long(line) + 8) == 44 && get_word(get_long(line) + 0x16) == 190 - 3 * desk_width / 320);
 	WORDS(RECTS, 40, 60, 53, 200);
 	TOOL(0x2915, dialog, 4, RECTS);
 	/* the default button */
@@ -223,6 +224,19 @@ static void items(uint32_t dialog)
 	TOOL(0x0e15, dialog, 22);
 }
 
+/* The frame of a line of text is on the edge of its rectangle, with vertical lines of 2 pixels in 640 mode, and the text is whole inside. */
+static void frames_of_lines(uint32_t dialog)
+{
+	const short across = (short)(desk_width / 320), x = (short)-get_word(dialog + PORT_BOUNDS + 2), y = (short)-get_word(dialog + PORT_BOUNDS);
+	CHECK(ink(dialog, (Rect){40, 190, 41, 191}) && ink(dialog, (Rect){52, 190, 53, 191}) && !ink(dialog, (Rect){41, 180, 52, 190}) &&
+		!ink(dialog, (Rect){37, 60, 40, 200}) && !ink(dialog, (Rect){53, 60, 56, 200}));
+	CHECK(ink(dialog, (Rect){45, 60, 46, 61}) && ink(dialog, (Rect){45, (short)(59 + across), 46, (short)(60 + across)}) &&
+		!ink(dialog, (Rect){45, (short)(60 + across), 46, (short)(60 + 3 * across)}));
+	Rect text = {(short)(y + 41), (short)(x + 60 + 3 * across), (short)(y + 52), (short)(x + 190)};
+	text = ink_bounds(text);
+	CHECK(text.top == y + 42 && text.bottom == y + 50 && text.left == x + 60 + 3 * across);
+}
+
 static void drawing(uint32_t dialog)
 {
 	WORDS(LOG, 0, 0, 0, 0);
@@ -236,14 +250,13 @@ static void drawing(uint32_t dialog)
 	const int width = (int)TOOL(0xab04, OUT, 15);
 	CHECK(ink(dialog, (Rect){5, (short)(60 + width - 5), 17, (short)(60 + width)}) && !ink(dialog, (Rect){5, (short)(60 + width), 17, 255}));
 	/* The outline of the default button lies outside of it, and goes when another is the default. */
-	const Rect left = {113, desk_width == 640 ? 163 : 167, 120, desk_width == 640 ? 167 : 169};
+	const Rect left = {113, desk_width == 640 ? 166 : 168, 120, desk_width == 640 ? 168 : 169};
 	CHECK(ink(dialog, left) && !ink(dialog, (Rect){113, 77, 120, 79}));
 	TOOL(0x3815, 2, dialog);
-	CHECK(!ink(dialog, left) && ink(dialog, (Rect){113, desk_width == 640 ? 73 : 77, 120, desk_width == 640 ? 77 : 79}));
+	CHECK(!ink(dialog, left) && ink(dialog, (Rect){113, desk_width == 640 ? 76 : 78, 120, desk_width == 640 ? 78 : 79}));
 	TOOL(0x3815, 1, dialog);
 	CHECK(ink(dialog, left) && !ink(dialog, (Rect){113, 70, 120, 79}));
-	/* The frame of a line of text is outside its rectangle. */
-	CHECK(ink(dialog, (Rect){37, 100, 38, 101}) && ink(dialog, (Rect){55, 100, 56, 101}) && !ink(dialog, (Rect){38, 100, 40, 101}));
+	frames_of_lines(dialog);
 	TOOL(0x2215, dialog, 3);
 	CHECK(!ink(dialog, (Rect){5, 60, 32, 200}));
 	TOOL(0x2315, dialog, 3);

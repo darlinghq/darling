@@ -60,11 +60,9 @@ FFTSetup create_fftsetup(vDSP_Length __Log2n, FFTRadix __Radix)
 	return vDSP_create_fftsetup(__Log2n, __Radix);
 }
 
-/*  vDSP_create_fftsetupD - the vDSP_create_fftsetupD is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* create_fftsetupD(void)
+FFTSetupD create_fftsetupD(vDSP_Length log2n, FFTRadix radix)
 {
-	if (verbose) puts("STUB: create_fftsetupD called");
-	return NULL;
+	return vDSP_create_fftsetupD(log2n, radix);
 }
 
 /**  32-bit-era name of vDSP_ctoz(); see Apple's vecLib/vDSP_translate.h. */
@@ -73,11 +71,9 @@ void ctoz(const DSPComplex *__C, vDSP_Stride __IC, const DSPSplitComplex *__Z, v
 	vDSP_ctoz(__C, __IC, __Z, __IZ, __N);
 }
 
-/*  vDSP_ctozD - the vDSP_ctozD is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* ctozD(void)
+void ctozD(const DSPDoubleComplex *a, vDSP_Stride ia, const DSPDoubleSplitComplex *out, vDSP_Stride iout, vDSP_Length n)
 {
-	if (verbose) puts("STUB: ctozD called");
-	return NULL;
+	vDSP_ctozD(a, ia, out, iout, n);
 }
 
 /**  32-bit-era name of vDSP_destroy_fftsetup(); see Apple's vecLib/vDSP_translate.h. */
@@ -86,11 +82,9 @@ void destroy_fftsetup(FFTSetup __setup)
 	vDSP_destroy_fftsetup(__setup);
 }
 
-/*  vDSP_destroy_fftsetupD - the vDSP_destroy_fftsetupD is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* destroy_fftsetupD(void)
+void destroy_fftsetupD(FFTSetupD setup)
 {
-	if (verbose) puts("STUB: destroy_fftsetupD called");
-	return NULL;
+	vDSP_destroy_fftsetupD(setup);
 }
 
 /**  32-bit-era name of vDSP_dotpr(); see Apple's vecLib/vDSP_translate.h. */
@@ -105,172 +99,124 @@ void dotprD(const double *__A, vDSP_Stride __IA, const double *__B, vDSP_Stride 
 	vDSP_dotprD(__A, __IA, __B, __IB, __C, __N);
 }
 
-/*  vDSP_f3x3 - the vDSP_f3x3 is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* f3x3(void)
+void f3x3(const float *a, vDSP_Length rows, vDSP_Length columns, const float *kernel, float *out)
 {
-	if (verbose) puts("STUB: f3x3 called");
-	return NULL;
+	vDSP_f3x3(a, rows, columns, kernel, out);
 }
 
-/*  vDSP_f3x3D - the vDSP_f3x3D is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* f3x3D(void)
+void f3x3D(const double *a, vDSP_Length rows, vDSP_Length columns, const double *kernel, double *out)
 {
-	if (verbose) puts("STUB: f3x3D called");
-	return NULL;
+	vDSP_f3x3D(a, rows, columns, kernel, out);
 }
 
-/*  vDSP_f5x5 - the vDSP_f5x5 is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* f5x5(void)
+void f5x5(const float *a, vDSP_Length rows, vDSP_Length columns, const float *kernel, float *out)
 {
-	if (verbose) puts("STUB: f5x5 called");
-	return NULL;
+	vDSP_f5x5(a, rows, columns, kernel, out);
 }
 
-/*  vDSP_f5x5D - the vDSP_f5x5D is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* f5x5D(void)
+void f5x5D(const double *a, vDSP_Length rows, vDSP_Length columns, const double *kernel, double *out)
 {
-	if (verbose) puts("STUB: f5x5D called");
-	return NULL;
+	vDSP_f5x5D(a, rows, columns, kernel, out);
 }
 
-/*  vDSP_fft2d_zip - the vDSP_fft2d_zip is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* fft2d_zip(void)
+void fft2d_zip(FFTSetup setup, const DSPSplitComplex *data, vDSP_Stride idata, vDSP_Stride dataDistance, vDSP_Length log2columns, vDSP_Length log2rows, FFTDirection direction)
 {
-	if (verbose) puts("STUB: fft2d_zip called");
-	return NULL;
+	vDSP_fft2d_zip(setup, data, idata, dataDistance, log2columns, log2rows, direction);
 }
 
-/*  vDSP_fft2d_zipD - the vDSP_fft2d_zipD is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* fft2d_zipD(void)
+void fft2d_zipD(FFTSetupD setup, const DSPDoubleSplitComplex *data, vDSP_Stride idata, vDSP_Stride dataDistance, vDSP_Length log2columns, vDSP_Length log2rows, FFTDirection direction)
 {
-	if (verbose) puts("STUB: fft2d_zipD called");
-	return NULL;
+	vDSP_fft2d_zipD(setup, data, idata, dataDistance, log2columns, log2rows, direction);
 }
 
-/*  vDSP_fft2d_zipt - the vDSP_fft2d_zipt is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* fft2d_zipt(void)
+void fft2d_zipt(FFTSetup setup, const DSPSplitComplex *data, vDSP_Stride idata, vDSP_Stride dataDistance, const DSPSplitComplex *scratch, vDSP_Length log2columns, vDSP_Length log2rows, FFTDirection direction)
 {
-	if (verbose) puts("STUB: fft2d_zipt called");
-	return NULL;
+	vDSP_fft2d_zipt(setup, data, idata, dataDistance, scratch, log2columns, log2rows, direction);
 }
 
-/*  vDSP_fft2d_ziptD - the vDSP_fft2d_ziptD is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* fft2d_ziptD(void)
+void fft2d_ziptD(FFTSetupD setup, const DSPDoubleSplitComplex *data, vDSP_Stride idata, vDSP_Stride dataDistance, const DSPDoubleSplitComplex *scratch, vDSP_Length log2columns, vDSP_Length log2rows, FFTDirection direction)
 {
-	if (verbose) puts("STUB: fft2d_ziptD called");
-	return NULL;
+	vDSP_fft2d_ziptD(setup, data, idata, dataDistance, scratch, log2columns, log2rows, direction);
 }
 
-/*  vDSP_fft2d_zop - the vDSP_fft2d_zop is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* fft2d_zop(void)
+void fft2d_zop(FFTSetup setup, const DSPSplitComplex *input, vDSP_Stride iinput, vDSP_Stride inputDistance, const DSPSplitComplex *out, vDSP_Stride iout, vDSP_Stride outDistance, vDSP_Length log2columns, vDSP_Length log2rows, FFTDirection direction)
 {
-	if (verbose) puts("STUB: fft2d_zop called");
-	return NULL;
+	vDSP_fft2d_zop(setup, input, iinput, inputDistance, out, iout, outDistance, log2columns, log2rows, direction);
 }
 
-/*  vDSP_fft2d_zopD - the vDSP_fft2d_zopD is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* fft2d_zopD(void)
+void fft2d_zopD(FFTSetupD setup, const DSPDoubleSplitComplex *input, vDSP_Stride iinput, vDSP_Stride inputDistance, const DSPDoubleSplitComplex *out, vDSP_Stride iout, vDSP_Stride outDistance, vDSP_Length log2columns, vDSP_Length log2rows, FFTDirection direction)
 {
-	if (verbose) puts("STUB: fft2d_zopD called");
-	return NULL;
+	vDSP_fft2d_zopD(setup, input, iinput, inputDistance, out, iout, outDistance, log2columns, log2rows, direction);
 }
 
-/*  vDSP_fft2d_zopt - the vDSP_fft2d_zopt is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* fft2d_zopt(void)
+void fft2d_zopt(FFTSetup setup, const DSPSplitComplex *input, vDSP_Stride iinput, vDSP_Stride inputDistance, const DSPSplitComplex *out, vDSP_Stride iout, vDSP_Stride outDistance, const DSPSplitComplex *scratch, vDSP_Length log2columns, vDSP_Length log2rows, FFTDirection direction)
 {
-	if (verbose) puts("STUB: fft2d_zopt called");
-	return NULL;
+	vDSP_fft2d_zopt(setup, input, iinput, inputDistance, out, iout, outDistance, scratch, log2columns, log2rows, direction);
 }
 
-/*  vDSP_fft2d_zoptD - the vDSP_fft2d_zoptD is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* fft2d_zoptD(void)
+void fft2d_zoptD(FFTSetupD setup, const DSPDoubleSplitComplex *input, vDSP_Stride iinput, vDSP_Stride inputDistance, const DSPDoubleSplitComplex *out, vDSP_Stride iout, vDSP_Stride outDistance, const DSPDoubleSplitComplex *scratch, vDSP_Length log2columns, vDSP_Length log2rows, FFTDirection direction)
 {
-	if (verbose) puts("STUB: fft2d_zoptD called");
-	return NULL;
+	vDSP_fft2d_zoptD(setup, input, iinput, inputDistance, out, iout, outDistance, scratch, log2columns, log2rows, direction);
 }
 
-/*  vDSP_fft2d_zrip - the vDSP_fft2d_zrip is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* fft2d_zrip(void)
+void fft2d_zrip(FFTSetup setup, const DSPSplitComplex *data, vDSP_Stride idata, vDSP_Stride dataDistance, vDSP_Length log2columns, vDSP_Length log2rows, FFTDirection direction)
 {
-	if (verbose) puts("STUB: fft2d_zrip called");
-	return NULL;
+	vDSP_fft2d_zrip(setup, data, idata, dataDistance, log2columns, log2rows, direction);
 }
 
-/*  vDSP_fft2d_zripD - the vDSP_fft2d_zripD is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* fft2d_zripD(void)
+void fft2d_zripD(FFTSetupD setup, const DSPDoubleSplitComplex *data, vDSP_Stride idata, vDSP_Stride dataDistance, vDSP_Length log2columns, vDSP_Length log2rows, FFTDirection direction)
 {
-	if (verbose) puts("STUB: fft2d_zripD called");
-	return NULL;
+	vDSP_fft2d_zripD(setup, data, idata, dataDistance, log2columns, log2rows, direction);
 }
 
-/*  vDSP_fft2d_zript - the vDSP_fft2d_zript is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* fft2d_zript(void)
+void fft2d_zript(FFTSetup setup, const DSPSplitComplex *data, vDSP_Stride idata, vDSP_Stride dataDistance, const DSPSplitComplex *scratch, vDSP_Length log2columns, vDSP_Length log2rows, FFTDirection direction)
 {
-	if (verbose) puts("STUB: fft2d_zript called");
-	return NULL;
+	vDSP_fft2d_zript(setup, data, idata, dataDistance, scratch, log2columns, log2rows, direction);
 }
 
-/*  vDSP_fft2d_zriptD - the vDSP_fft2d_zriptD is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* fft2d_zriptD(void)
+void fft2d_zriptD(FFTSetupD setup, const DSPDoubleSplitComplex *data, vDSP_Stride idata, vDSP_Stride dataDistance, const DSPDoubleSplitComplex *scratch, vDSP_Length log2columns, vDSP_Length log2rows, FFTDirection direction)
 {
-	if (verbose) puts("STUB: fft2d_zriptD called");
-	return NULL;
+	vDSP_fft2d_zriptD(setup, data, idata, dataDistance, scratch, log2columns, log2rows, direction);
 }
 
-/*  vDSP_fft2d_zrop - the vDSP_fft2d_zrop is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* fft2d_zrop(void)
+void fft2d_zrop(FFTSetup setup, const DSPSplitComplex *input, vDSP_Stride iinput, vDSP_Stride inputDistance, const DSPSplitComplex *out, vDSP_Stride iout, vDSP_Stride outDistance, vDSP_Length log2columns, vDSP_Length log2rows, FFTDirection direction)
 {
-	if (verbose) puts("STUB: fft2d_zrop called");
-	return NULL;
+	vDSP_fft2d_zrop(setup, input, iinput, inputDistance, out, iout, outDistance, log2columns, log2rows, direction);
 }
 
-/*  vDSP_fft2d_zropD - the vDSP_fft2d_zropD is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* fft2d_zropD(void)
+void fft2d_zropD(FFTSetupD setup, const DSPDoubleSplitComplex *input, vDSP_Stride iinput, vDSP_Stride inputDistance, const DSPDoubleSplitComplex *out, vDSP_Stride iout, vDSP_Stride outDistance, vDSP_Length log2columns, vDSP_Length log2rows, FFTDirection direction)
 {
-	if (verbose) puts("STUB: fft2d_zropD called");
-	return NULL;
+	vDSP_fft2d_zropD(setup, input, iinput, inputDistance, out, iout, outDistance, log2columns, log2rows, direction);
 }
 
-/*  vDSP_fft2d_zropt - the vDSP_fft2d_zropt is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* fft2d_zropt(void)
+void fft2d_zropt(FFTSetup setup, const DSPSplitComplex *input, vDSP_Stride iinput, vDSP_Stride inputDistance, const DSPSplitComplex *out, vDSP_Stride iout, vDSP_Stride outDistance, const DSPSplitComplex *scratch, vDSP_Length log2columns, vDSP_Length log2rows, FFTDirection direction)
 {
-	if (verbose) puts("STUB: fft2d_zropt called");
-	return NULL;
+	vDSP_fft2d_zropt(setup, input, iinput, inputDistance, out, iout, outDistance, scratch, log2columns, log2rows, direction);
 }
 
-/*  vDSP_fft2d_zroptD - the vDSP_fft2d_zroptD is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* fft2d_zroptD(void)
+void fft2d_zroptD(FFTSetupD setup, const DSPDoubleSplitComplex *input, vDSP_Stride iinput, vDSP_Stride inputDistance, const DSPDoubleSplitComplex *out, vDSP_Stride iout, vDSP_Stride outDistance, const DSPDoubleSplitComplex *scratch, vDSP_Length log2columns, vDSP_Length log2rows, FFTDirection direction)
 {
-	if (verbose) puts("STUB: fft2d_zroptD called");
-	return NULL;
+	vDSP_fft2d_zroptD(setup, input, iinput, inputDistance, out, iout, outDistance, scratch, log2columns, log2rows, direction);
 }
 
-/*  vDSP_fft3_zop - the vDSP_fft3_zop is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* fft3_zop(void)
+void fft3_zop(FFTSetup setup, const DSPSplitComplex *input, vDSP_Stride iinput, const DSPSplitComplex *out, vDSP_Stride iout, vDSP_Length log2n, FFTDirection direction)
 {
-	if (verbose) puts("STUB: fft3_zop called");
-	return NULL;
+	vDSP_fft3_zop(setup, input, iinput, out, iout, log2n, direction);
 }
 
-/*  vDSP_fft3_zopD - the vDSP_fft3_zopD is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* fft3_zopD(void)
+void fft3_zopD(FFTSetupD setup, const DSPDoubleSplitComplex *input, vDSP_Stride iinput, const DSPDoubleSplitComplex *out, vDSP_Stride iout, vDSP_Length log2n, FFTDirection direction)
 {
-	if (verbose) puts("STUB: fft3_zopD called");
-	return NULL;
+	vDSP_fft3_zopD(setup, input, iinput, out, iout, log2n, direction);
 }
 
-/*  vDSP_fft5_zop - the vDSP_fft5_zop is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* fft5_zop(void)
+void fft5_zop(FFTSetup setup, const DSPSplitComplex *input, vDSP_Stride iinput, const DSPSplitComplex *out, vDSP_Stride iout, vDSP_Length log2n, FFTDirection direction)
 {
-	if (verbose) puts("STUB: fft5_zop called");
-	return NULL;
+	vDSP_fft5_zop(setup, input, iinput, out, iout, log2n, direction);
 }
 
-/*  vDSP_fft5_zopD - the vDSP_fft5_zopD is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* fft5_zopD(void)
+void fft5_zopD(FFTSetupD setup, const DSPDoubleSplitComplex *input, vDSP_Stride iinput, const DSPDoubleSplitComplex *out, vDSP_Stride iout, vDSP_Length log2n, FFTDirection direction)
 {
-	if (verbose) puts("STUB: fft5_zopD called");
-	return NULL;
+	vDSP_fft5_zopD(setup, input, iinput, out, iout, log2n, direction);
 }
 
 /*  vDSP_fft_cip - the Apple declared no prototype and there is no vDSP_ counterpart.  Stub, like its counterpart; forward to it once implemented. */
@@ -307,53 +253,39 @@ void fft_zip(FFTSetup __Setup, const DSPSplitComplex *__C, vDSP_Stride __IC, vDS
 	vDSP_fft_zip(__Setup, __C, __IC, __Log2N, __Direction);
 }
 
-/*  vDSP_fft_zipD - the vDSP_fft_zipD is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* fft_zipD(void)
+void fft_zipD(FFTSetupD setup, const DSPDoubleSplitComplex *data, vDSP_Stride idata, vDSP_Length log2n, FFTDirection direction)
 {
-	if (verbose) puts("STUB: fft_zipD called");
-	return NULL;
+	vDSP_fft_zipD(setup, data, idata, log2n, direction);
 }
 
-/*  vDSP_fft_zipt - the vDSP_fft_zipt is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* fft_zipt(void)
+void fft_zipt(FFTSetup setup, const DSPSplitComplex *data, vDSP_Stride idata, const DSPSplitComplex *scratch, vDSP_Length log2n, FFTDirection direction)
 {
-	if (verbose) puts("STUB: fft_zipt called");
-	return NULL;
+	vDSP_fft_zipt(setup, data, idata, scratch, log2n, direction);
 }
 
-/*  vDSP_fft_ziptD - the vDSP_fft_ziptD is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* fft_ziptD(void)
+void fft_ziptD(FFTSetupD setup, const DSPDoubleSplitComplex *data, vDSP_Stride idata, const DSPDoubleSplitComplex *scratch, vDSP_Length log2n, FFTDirection direction)
 {
-	if (verbose) puts("STUB: fft_ziptD called");
-	return NULL;
+	vDSP_fft_ziptD(setup, data, idata, scratch, log2n, direction);
 }
 
-/*  vDSP_fft_zop - the vDSP_fft_zop is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* fft_zop(void)
+void fft_zop(FFTSetup setup, const DSPSplitComplex *input, vDSP_Stride iinput, const DSPSplitComplex *out, vDSP_Stride iout, vDSP_Length log2n, FFTDirection direction)
 {
-	if (verbose) puts("STUB: fft_zop called");
-	return NULL;
+	vDSP_fft_zop(setup, input, iinput, out, iout, log2n, direction);
 }
 
-/*  vDSP_fft_zopD - the vDSP_fft_zopD is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* fft_zopD(void)
+void fft_zopD(FFTSetupD setup, const DSPDoubleSplitComplex *input, vDSP_Stride iinput, const DSPDoubleSplitComplex *out, vDSP_Stride iout, vDSP_Length log2n, FFTDirection direction)
 {
-	if (verbose) puts("STUB: fft_zopD called");
-	return NULL;
+	vDSP_fft_zopD(setup, input, iinput, out, iout, log2n, direction);
 }
 
-/*  vDSP_fft_zopt - the vDSP_fft_zopt is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* fft_zopt(void)
+void fft_zopt(FFTSetup setup, const DSPSplitComplex *input, vDSP_Stride iinput, const DSPSplitComplex *out, vDSP_Stride iout, const DSPSplitComplex *scratch, vDSP_Length log2n, FFTDirection direction)
 {
-	if (verbose) puts("STUB: fft_zopt called");
-	return NULL;
+	vDSP_fft_zopt(setup, input, iinput, out, iout, scratch, log2n, direction);
 }
 
-/*  vDSP_fft_zoptD - the vDSP_fft_zoptD is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* fft_zoptD(void)
+void fft_zoptD(FFTSetupD setup, const DSPDoubleSplitComplex *input, vDSP_Stride iinput, const DSPDoubleSplitComplex *out, vDSP_Stride iout, const DSPDoubleSplitComplex *scratch, vDSP_Length log2n, FFTDirection direction)
 {
-	if (verbose) puts("STUB: fft_zoptD called");
-	return NULL;
+	vDSP_fft_zoptD(setup, input, iinput, out, iout, scratch, log2n, direction);
 }
 
 /**  32-bit-era name of vDSP_fft_zrip(); see Apple's vecLib/vDSP_translate.h. */
@@ -362,207 +294,149 @@ void fft_zrip(FFTSetup __Setup, const DSPSplitComplex *__C, vDSP_Stride __IC, vD
 	vDSP_fft_zrip(__Setup, __C, __IC, __Log2N, __Direction);
 }
 
-/*  vDSP_fft_zripD - the vDSP_fft_zripD is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* fft_zripD(void)
+void fft_zripD(FFTSetupD setup, const DSPDoubleSplitComplex *data, vDSP_Stride idata, vDSP_Length log2n, FFTDirection direction)
 {
-	if (verbose) puts("STUB: fft_zripD called");
-	return NULL;
+	vDSP_fft_zripD(setup, data, idata, log2n, direction);
 }
 
-/*  vDSP_fft_zript - the vDSP_fft_zript is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* fft_zript(void)
+void fft_zript(FFTSetup setup, const DSPSplitComplex *data, vDSP_Stride idata, const DSPSplitComplex *scratch, vDSP_Length log2n, FFTDirection direction)
 {
-	if (verbose) puts("STUB: fft_zript called");
-	return NULL;
+	vDSP_fft_zript(setup, data, idata, scratch, log2n, direction);
 }
 
-/*  vDSP_fft_zriptD - the vDSP_fft_zriptD is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* fft_zriptD(void)
+void fft_zriptD(FFTSetupD setup, const DSPDoubleSplitComplex *data, vDSP_Stride idata, const DSPDoubleSplitComplex *scratch, vDSP_Length log2n, FFTDirection direction)
 {
-	if (verbose) puts("STUB: fft_zriptD called");
-	return NULL;
+	vDSP_fft_zriptD(setup, data, idata, scratch, log2n, direction);
 }
 
-/*  vDSP_fft_zrop - the vDSP_fft_zrop is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* fft_zrop(void)
+void fft_zrop(FFTSetup setup, const DSPSplitComplex *input, vDSP_Stride iinput, const DSPSplitComplex *out, vDSP_Stride iout, vDSP_Length log2n, FFTDirection direction)
 {
-	if (verbose) puts("STUB: fft_zrop called");
-	return NULL;
+	vDSP_fft_zrop(setup, input, iinput, out, iout, log2n, direction);
 }
 
-/*  vDSP_fft_zropD - the vDSP_fft_zropD is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* fft_zropD(void)
+void fft_zropD(FFTSetupD setup, const DSPDoubleSplitComplex *input, vDSP_Stride iinput, const DSPDoubleSplitComplex *out, vDSP_Stride iout, vDSP_Length log2n, FFTDirection direction)
 {
-	if (verbose) puts("STUB: fft_zropD called");
-	return NULL;
+	vDSP_fft_zropD(setup, input, iinput, out, iout, log2n, direction);
 }
 
-/*  vDSP_fft_zropt - the vDSP_fft_zropt is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* fft_zropt(void)
+void fft_zropt(FFTSetup setup, const DSPSplitComplex *input, vDSP_Stride iinput, const DSPSplitComplex *out, vDSP_Stride iout, const DSPSplitComplex *scratch, vDSP_Length log2n, FFTDirection direction)
 {
-	if (verbose) puts("STUB: fft_zropt called");
-	return NULL;
+	vDSP_fft_zropt(setup, input, iinput, out, iout, scratch, log2n, direction);
 }
 
-/*  vDSP_fft_zroptD - the vDSP_fft_zroptD is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* fft_zroptD(void)
+void fft_zroptD(FFTSetupD setup, const DSPDoubleSplitComplex *input, vDSP_Stride iinput, const DSPDoubleSplitComplex *out, vDSP_Stride iout, const DSPDoubleSplitComplex *scratch, vDSP_Length log2n, FFTDirection direction)
 {
-	if (verbose) puts("STUB: fft_zroptD called");
-	return NULL;
+	vDSP_fft_zroptD(setup, input, iinput, out, iout, scratch, log2n, direction);
 }
 
-/*  vDSP_fftm_zip - the vDSP_fftm_zip is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* fftm_zip(void)
+void fftm_zip(FFTSetup setup, const DSPSplitComplex *data, vDSP_Stride idata, vDSP_Stride dataDistance, vDSP_Length log2n, vDSP_Length count, FFTDirection direction)
 {
-	if (verbose) puts("STUB: fftm_zip called");
-	return NULL;
+	vDSP_fftm_zip(setup, data, idata, dataDistance, log2n, count, direction);
 }
 
-/*  vDSP_fftm_zipD - the vDSP_fftm_zipD is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* fftm_zipD(void)
+void fftm_zipD(FFTSetupD setup, const DSPDoubleSplitComplex *data, vDSP_Stride idata, vDSP_Stride dataDistance, vDSP_Length log2n, vDSP_Length count, FFTDirection direction)
 {
-	if (verbose) puts("STUB: fftm_zipD called");
-	return NULL;
+	vDSP_fftm_zipD(setup, data, idata, dataDistance, log2n, count, direction);
 }
 
-/*  vDSP_fftm_zipt - the vDSP_fftm_zipt is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* fftm_zipt(void)
+void fftm_zipt(FFTSetup setup, const DSPSplitComplex *data, vDSP_Stride idata, vDSP_Stride dataDistance, const DSPSplitComplex *scratch, vDSP_Length log2n, vDSP_Length count, FFTDirection direction)
 {
-	if (verbose) puts("STUB: fftm_zipt called");
-	return NULL;
+	vDSP_fftm_zipt(setup, data, idata, dataDistance, scratch, log2n, count, direction);
 }
 
-/*  vDSP_fftm_ziptD - the vDSP_fftm_ziptD is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* fftm_ziptD(void)
+void fftm_ziptD(FFTSetupD setup, const DSPDoubleSplitComplex *data, vDSP_Stride idata, vDSP_Stride dataDistance, const DSPDoubleSplitComplex *scratch, vDSP_Length log2n, vDSP_Length count, FFTDirection direction)
 {
-	if (verbose) puts("STUB: fftm_ziptD called");
-	return NULL;
+	vDSP_fftm_ziptD(setup, data, idata, dataDistance, scratch, log2n, count, direction);
 }
 
-/*  vDSP_fftm_zop - the vDSP_fftm_zop is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* fftm_zop(void)
+void fftm_zop(FFTSetup setup, const DSPSplitComplex *input, vDSP_Stride iinput, vDSP_Stride inputDistance, const DSPSplitComplex *out, vDSP_Stride iout, vDSP_Stride outDistance, vDSP_Length log2n, vDSP_Length count, FFTDirection direction)
 {
-	if (verbose) puts("STUB: fftm_zop called");
-	return NULL;
+	vDSP_fftm_zop(setup, input, iinput, inputDistance, out, iout, outDistance, log2n, count, direction);
 }
 
-/*  vDSP_fftm_zopD - the vDSP_fftm_zopD is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* fftm_zopD(void)
+void fftm_zopD(FFTSetupD setup, const DSPDoubleSplitComplex *input, vDSP_Stride iinput, vDSP_Stride inputDistance, const DSPDoubleSplitComplex *out, vDSP_Stride iout, vDSP_Stride outDistance, vDSP_Length log2n, vDSP_Length count, FFTDirection direction)
 {
-	if (verbose) puts("STUB: fftm_zopD called");
-	return NULL;
+	vDSP_fftm_zopD(setup, input, iinput, inputDistance, out, iout, outDistance, log2n, count, direction);
 }
 
-/*  vDSP_fftm_zopt - the vDSP_fftm_zopt is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* fftm_zopt(void)
+void fftm_zopt(FFTSetup setup, const DSPSplitComplex *input, vDSP_Stride iinput, vDSP_Stride inputDistance, const DSPSplitComplex *out, vDSP_Stride iout, vDSP_Stride outDistance, const DSPSplitComplex *scratch, vDSP_Length log2n, vDSP_Length count, FFTDirection direction)
 {
-	if (verbose) puts("STUB: fftm_zopt called");
-	return NULL;
+	vDSP_fftm_zopt(setup, input, iinput, inputDistance, out, iout, outDistance, scratch, log2n, count, direction);
 }
 
-/*  vDSP_fftm_zoptD - the vDSP_fftm_zoptD is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* fftm_zoptD(void)
+void fftm_zoptD(FFTSetupD setup, const DSPDoubleSplitComplex *input, vDSP_Stride iinput, vDSP_Stride inputDistance, const DSPDoubleSplitComplex *out, vDSP_Stride iout, vDSP_Stride outDistance, const DSPDoubleSplitComplex *scratch, vDSP_Length log2n, vDSP_Length count, FFTDirection direction)
 {
-	if (verbose) puts("STUB: fftm_zoptD called");
-	return NULL;
+	vDSP_fftm_zoptD(setup, input, iinput, inputDistance, out, iout, outDistance, scratch, log2n, count, direction);
 }
 
-/*  vDSP_fftm_zrip - the vDSP_fftm_zrip is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* fftm_zrip(void)
+void fftm_zrip(FFTSetup setup, const DSPSplitComplex *data, vDSP_Stride idata, vDSP_Stride dataDistance, vDSP_Length log2n, vDSP_Length count, FFTDirection direction)
 {
-	if (verbose) puts("STUB: fftm_zrip called");
-	return NULL;
+	vDSP_fftm_zrip(setup, data, idata, dataDistance, log2n, count, direction);
 }
 
-/*  vDSP_fftm_zripD - the vDSP_fftm_zripD is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* fftm_zripD(void)
+void fftm_zripD(FFTSetupD setup, const DSPDoubleSplitComplex *data, vDSP_Stride idata, vDSP_Stride dataDistance, vDSP_Length log2n, vDSP_Length count, FFTDirection direction)
 {
-	if (verbose) puts("STUB: fftm_zripD called");
-	return NULL;
+	vDSP_fftm_zripD(setup, data, idata, dataDistance, log2n, count, direction);
 }
 
-/*  vDSP_fftm_zript - the vDSP_fftm_zript is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* fftm_zript(void)
+void fftm_zript(FFTSetup setup, const DSPSplitComplex *data, vDSP_Stride idata, vDSP_Stride dataDistance, const DSPSplitComplex *scratch, vDSP_Length log2n, vDSP_Length count, FFTDirection direction)
 {
-	if (verbose) puts("STUB: fftm_zript called");
-	return NULL;
+	vDSP_fftm_zript(setup, data, idata, dataDistance, scratch, log2n, count, direction);
 }
 
-/*  vDSP_fftm_zriptD - the vDSP_fftm_zriptD is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* fftm_zriptD(void)
+void fftm_zriptD(FFTSetupD setup, const DSPDoubleSplitComplex *data, vDSP_Stride idata, vDSP_Stride dataDistance, const DSPDoubleSplitComplex *scratch, vDSP_Length log2n, vDSP_Length count, FFTDirection direction)
 {
-	if (verbose) puts("STUB: fftm_zriptD called");
-	return NULL;
+	vDSP_fftm_zriptD(setup, data, idata, dataDistance, scratch, log2n, count, direction);
 }
 
-/*  vDSP_fftm_zrop - the vDSP_fftm_zrop is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* fftm_zrop(void)
+void fftm_zrop(FFTSetup setup, const DSPSplitComplex *input, vDSP_Stride iinput, vDSP_Stride inputDistance, const DSPSplitComplex *out, vDSP_Stride iout, vDSP_Stride outDistance, vDSP_Length log2n, vDSP_Length count, FFTDirection direction)
 {
-	if (verbose) puts("STUB: fftm_zrop called");
-	return NULL;
+	vDSP_fftm_zrop(setup, input, iinput, inputDistance, out, iout, outDistance, log2n, count, direction);
 }
 
-/*  vDSP_fftm_zropD - the vDSP_fftm_zropD is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* fftm_zropD(void)
+void fftm_zropD(FFTSetupD setup, const DSPDoubleSplitComplex *input, vDSP_Stride iinput, vDSP_Stride inputDistance, const DSPDoubleSplitComplex *out, vDSP_Stride iout, vDSP_Stride outDistance, vDSP_Length log2n, vDSP_Length count, FFTDirection direction)
 {
-	if (verbose) puts("STUB: fftm_zropD called");
-	return NULL;
+	vDSP_fftm_zropD(setup, input, iinput, inputDistance, out, iout, outDistance, log2n, count, direction);
 }
 
-/*  vDSP_fftm_zropt - the vDSP_fftm_zropt is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* fftm_zropt(void)
+void fftm_zropt(FFTSetup setup, const DSPSplitComplex *input, vDSP_Stride iinput, vDSP_Stride inputDistance, const DSPSplitComplex *out, vDSP_Stride iout, vDSP_Stride outDistance, const DSPSplitComplex *scratch, vDSP_Length log2n, vDSP_Length count, FFTDirection direction)
 {
-	if (verbose) puts("STUB: fftm_zropt called");
-	return NULL;
+	vDSP_fftm_zropt(setup, input, iinput, inputDistance, out, iout, outDistance, scratch, log2n, count, direction);
 }
 
-/*  vDSP_fftm_zroptD - the vDSP_fftm_zroptD is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* fftm_zroptD(void)
+void fftm_zroptD(FFTSetupD setup, const DSPDoubleSplitComplex *input, vDSP_Stride iinput, vDSP_Stride inputDistance, const DSPDoubleSplitComplex *out, vDSP_Stride iout, vDSP_Stride outDistance, const DSPDoubleSplitComplex *scratch, vDSP_Length log2n, vDSP_Length count, FFTDirection direction)
 {
-	if (verbose) puts("STUB: fftm_zroptD called");
-	return NULL;
+	vDSP_fftm_zroptD(setup, input, iinput, inputDistance, out, iout, outDistance, scratch, log2n, count, direction);
 }
 
-/*  vDSP_imgfir - the vDSP_imgfir is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* imgfir(void)
+void imgfir(const float *a, vDSP_Length rows, vDSP_Length columns, const float *kernel, float *out, vDSP_Length height, vDSP_Length width)
 {
-	if (verbose) puts("STUB: imgfir called");
-	return NULL;
+	vDSP_imgfir(a, rows, columns, kernel, out, height, width);
 }
 
-/*  vDSP_imgfirD - the vDSP_imgfirD is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* imgfirD(void)
+void imgfirD(const double *a, vDSP_Length rows, vDSP_Length columns, const double *kernel, double *out, vDSP_Length height, vDSP_Length width)
 {
-	if (verbose) puts("STUB: imgfirD called");
-	return NULL;
+	vDSP_imgfirD(a, rows, columns, kernel, out, height, width);
 }
 
-/*  vDSP_mmul - the vDSP_mmul is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* mmul(void)
+void mmul(const float *a, vDSP_Stride ia, const float *b, vDSP_Stride ib, float *out, vDSP_Stride iout, vDSP_Length rows, vDSP_Length columns, vDSP_Length inner)
 {
-	if (verbose) puts("STUB: mmul called");
-	return NULL;
+	vDSP_mmul(a, ia, b, ib, out, iout, rows, columns, inner);
 }
 
-/*  vDSP_mmulD - the vDSP_mmulD is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* mmulD(void)
+void mmulD(const double *a, vDSP_Stride ia, const double *b, vDSP_Stride ib, double *out, vDSP_Stride iout, vDSP_Length rows, vDSP_Length columns, vDSP_Length inner)
 {
-	if (verbose) puts("STUB: mmulD called");
-	return NULL;
+	vDSP_mmulD(a, ia, b, ib, out, iout, rows, columns, inner);
 }
 
-/*  vDSP_mtrans - the vDSP_mtrans is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* mtrans(void)
+void mtrans(const float *a, vDSP_Stride ia, float *out, vDSP_Stride iout, vDSP_Length columns, vDSP_Length rows)
 {
-	if (verbose) puts("STUB: mtrans called");
-	return NULL;
+	vDSP_mtrans(a, ia, out, iout, columns, rows);
 }
 
-/*  vDSP_mtransD - the vDSP_mtransD is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* mtransD(void)
+void mtransD(const double *a, vDSP_Stride ia, double *out, vDSP_Stride iout, vDSP_Length columns, vDSP_Length rows)
 {
-	if (verbose) puts("STUB: mtransD called");
-	return NULL;
+	vDSP_mtransD(a, ia, out, iout, columns, rows);
 }
 
 /**  32-bit-era name of vDSP_vadd(); see Apple's vecLib/vDSP_translate.h. */
@@ -577,18 +451,14 @@ void vaddD(const double *__A, vDSP_Stride __IA, const double *__B, vDSP_Stride _
 	vDSP_vaddD(__A, __IA, __B, __IB, __C, __IC, __N);
 }
 
-/*  vDSP_vam - the vDSP_vam is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* vam(void)
+void vam(const float *a, vDSP_Stride ia, const float *b, vDSP_Stride ib, const float *c, vDSP_Stride ic, float *out, vDSP_Stride iout, vDSP_Length n)
 {
-	if (verbose) puts("STUB: vam called");
-	return NULL;
+	vDSP_vam(a, ia, b, ib, c, ic, out, iout, n);
 }
 
-/*  vDSP_vamD - the vDSP_vamD is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* vamD(void)
+void vamD(const double *a, vDSP_Stride ia, const double *b, vDSP_Stride ib, const double *c, vDSP_Stride ic, double *out, vDSP_Stride iout, vDSP_Length n)
 {
-	if (verbose) puts("STUB: vamD called");
-	return NULL;
+	vDSP_vamD(a, ia, b, ib, c, ic, out, iout, n);
 }
 
 /**  32-bit-era name of vDSP_vmul(); see Apple's vecLib/vDSP_translate.h. */
@@ -627,18 +497,14 @@ void vsqD(const double *__A, vDSP_Stride __IA, double *__C, vDSP_Stride __IC, vD
 	vDSP_vsqD(__A, __IA, __C, __IC, __N);
 }
 
-/*  vDSP_vssq - the vDSP_vssq is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* vssq(void)
+void vssq(const float *a, vDSP_Stride ia, float *out, vDSP_Stride iout, vDSP_Length n)
 {
-	if (verbose) puts("STUB: vssq called");
-	return NULL;
+	vDSP_vssq(a, ia, out, iout, n);
 }
 
-/*  vDSP_vssqD - the vDSP_vssqD is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* vssqD(void)
+void vssqD(const double *a, vDSP_Stride ia, double *out, vDSP_Stride iout, vDSP_Length n)
 {
-	if (verbose) puts("STUB: vssqD called");
-	return NULL;
+	vDSP_vssqD(a, ia, out, iout, n);
 }
 
 /**  32-bit-era name of vDSP_vsub(); see Apple's vecLib/vDSP_translate.h. */
@@ -653,46 +519,34 @@ void vsubD(const double *__B, vDSP_Stride __IB, const double *__A, vDSP_Stride _
 	vDSP_vsubD(__B, __IB, __A, __IA, __C, __IC, __N);
 }
 
-/*  vDSP_zconv - the vDSP_zconv is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* zconv(void)
+void zconv(const DSPSplitComplex *a, vDSP_Stride ia, const DSPSplitComplex *filter, vDSP_Stride ifilter, const DSPSplitComplex *out, vDSP_Stride iout, vDSP_Length n, vDSP_Length taps)
 {
-	if (verbose) puts("STUB: zconv called");
-	return NULL;
+	vDSP_zconv(a, ia, filter, ifilter, out, iout, n, taps);
 }
 
-/*  vDSP_zconvD - the vDSP_zconvD is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* zconvD(void)
+void zconvD(const DSPDoubleSplitComplex *a, vDSP_Stride ia, const DSPDoubleSplitComplex *filter, vDSP_Stride ifilter, const DSPDoubleSplitComplex *out, vDSP_Stride iout, vDSP_Length n, vDSP_Length taps)
 {
-	if (verbose) puts("STUB: zconvD called");
-	return NULL;
+	vDSP_zconvD(a, ia, filter, ifilter, out, iout, n, taps);
 }
 
-/*  vDSP_zdotpr - the vDSP_zdotpr is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* zdotpr(void)
+void zdotpr(const DSPSplitComplex *a, vDSP_Stride ia, const DSPSplitComplex *b, vDSP_Stride ib, const DSPSplitComplex *out, vDSP_Length n)
 {
-	if (verbose) puts("STUB: zdotpr called");
-	return NULL;
+	vDSP_zdotpr(a, ia, b, ib, out, n);
 }
 
-/*  vDSP_zdotprD - the vDSP_zdotprD is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* zdotprD(void)
+void zdotprD(const DSPDoubleSplitComplex *a, vDSP_Stride ia, const DSPDoubleSplitComplex *b, vDSP_Stride ib, const DSPDoubleSplitComplex *out, vDSP_Length n)
 {
-	if (verbose) puts("STUB: zdotprD called");
-	return NULL;
+	vDSP_zdotprD(a, ia, b, ib, out, n);
 }
 
-/*  vDSP_zidotpr - the vDSP_zidotpr is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* zidotpr(void)
+void zidotpr(const DSPSplitComplex *a, vDSP_Stride ia, const DSPSplitComplex *b, vDSP_Stride ib, const DSPSplitComplex *out, vDSP_Length n)
 {
-	if (verbose) puts("STUB: zidotpr called");
-	return NULL;
+	vDSP_zidotpr(a, ia, b, ib, out, n);
 }
 
-/*  vDSP_zidotprD - the vDSP_zidotprD is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* zidotprD(void)
+void zidotprD(const DSPDoubleSplitComplex *a, vDSP_Stride ia, const DSPDoubleSplitComplex *b, vDSP_Stride ib, const DSPDoubleSplitComplex *out, vDSP_Length n)
 {
-	if (verbose) puts("STUB: zidotprD called");
-	return NULL;
+	vDSP_zidotprD(a, ia, b, ib, out, n);
 }
 
 /*  vDSP_zmma - the vDSP_zmma is still a stub.  Stub, like its counterpart; forward to it once implemented. */
@@ -723,18 +577,14 @@ void* zmmsD(void)
 	return NULL;
 }
 
-/*  vDSP_zmmul - the vDSP_zmmul is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* zmmul(void)
+void zmmul(const DSPSplitComplex *a, vDSP_Stride ia, const DSPSplitComplex *b, vDSP_Stride ib, const DSPSplitComplex *out, vDSP_Stride iout, vDSP_Length rows, vDSP_Length columns, vDSP_Length inner)
 {
-	if (verbose) puts("STUB: zmmul called");
-	return NULL;
+	vDSP_zmmul(a, ia, b, ib, out, iout, rows, columns, inner);
 }
 
-/*  vDSP_zmmulD - the vDSP_zmmulD is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* zmmulD(void)
+void zmmulD(const DSPDoubleSplitComplex *a, vDSP_Stride ia, const DSPDoubleSplitComplex *b, vDSP_Stride ib, const DSPDoubleSplitComplex *out, vDSP_Stride iout, vDSP_Length rows, vDSP_Length columns, vDSP_Length inner)
 {
-	if (verbose) puts("STUB: zmmulD called");
-	return NULL;
+	vDSP_zmmulD(a, ia, b, ib, out, iout, rows, columns, inner);
 }
 
 /*  vDSP_zmsm - the vDSP_zmsm is still a stub.  Stub, like its counterpart; forward to it once implemented. */
@@ -751,60 +601,44 @@ void* zmsmD(void)
 	return NULL;
 }
 
-/*  vDSP_zrdotpr - the vDSP_zrdotpr is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* zrdotpr(void)
+void zrdotpr(const DSPSplitComplex *a, vDSP_Stride ia, const float *b, vDSP_Stride ib, const DSPSplitComplex *out, vDSP_Length n)
 {
-	if (verbose) puts("STUB: zrdotpr called");
-	return NULL;
+	vDSP_zrdotpr(a, ia, b, ib, out, n);
 }
 
-/*  vDSP_zrdotprD - the vDSP_zrdotprD is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* zrdotprD(void)
+void zrdotprD(const DSPDoubleSplitComplex *a, vDSP_Stride ia, const double *b, vDSP_Stride ib, const DSPDoubleSplitComplex *out, vDSP_Length n)
 {
-	if (verbose) puts("STUB: zrdotprD called");
-	return NULL;
+	vDSP_zrdotprD(a, ia, b, ib, out, n);
 }
 
-/*  vDSP_zrvadd - the vDSP_zrvadd is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* zrvadd(void)
+void zrvadd(const DSPSplitComplex *a, vDSP_Stride ia, const float *b, vDSP_Stride ib, const DSPSplitComplex *out, vDSP_Stride iout, vDSP_Length n)
 {
-	if (verbose) puts("STUB: zrvadd called");
-	return NULL;
+	vDSP_zrvadd(a, ia, b, ib, out, iout, n);
 }
 
-/*  vDSP_zrvaddD - the vDSP_zrvaddD is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* zrvaddD(void)
+void zrvaddD(const DSPDoubleSplitComplex *a, vDSP_Stride ia, const double *b, vDSP_Stride ib, const DSPDoubleSplitComplex *out, vDSP_Stride iout, vDSP_Length n)
 {
-	if (verbose) puts("STUB: zrvaddD called");
-	return NULL;
+	vDSP_zrvaddD(a, ia, b, ib, out, iout, n);
 }
 
-/*  vDSP_zrvmul - the vDSP_zrvmul is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* zrvmul(void)
+void zrvmul(const DSPSplitComplex *a, vDSP_Stride ia, const float *b, vDSP_Stride ib, const DSPSplitComplex *out, vDSP_Stride iout, vDSP_Length n)
 {
-	if (verbose) puts("STUB: zrvmul called");
-	return NULL;
+	vDSP_zrvmul(a, ia, b, ib, out, iout, n);
 }
 
-/*  vDSP_zrvmulD - the vDSP_zrvmulD is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* zrvmulD(void)
+void zrvmulD(const DSPDoubleSplitComplex *a, vDSP_Stride ia, const double *b, vDSP_Stride ib, const DSPDoubleSplitComplex *out, vDSP_Stride iout, vDSP_Length n)
 {
-	if (verbose) puts("STUB: zrvmulD called");
-	return NULL;
+	vDSP_zrvmulD(a, ia, b, ib, out, iout, n);
 }
 
-/*  vDSP_zrvsub - the vDSP_zrvsub is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* zrvsub(void)
+void zrvsub(const DSPSplitComplex *a, vDSP_Stride ia, const float *b, vDSP_Stride ib, const DSPSplitComplex *out, vDSP_Stride iout, vDSP_Length n)
 {
-	if (verbose) puts("STUB: zrvsub called");
-	return NULL;
+	vDSP_zrvsub(a, ia, b, ib, out, iout, n);
 }
 
-/*  vDSP_zrvsubD - the vDSP_zrvsubD is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* zrvsubD(void)
+void zrvsubD(const DSPDoubleSplitComplex *a, vDSP_Stride ia, const double *b, vDSP_Stride ib, const DSPDoubleSplitComplex *out, vDSP_Stride iout, vDSP_Length n)
 {
-	if (verbose) puts("STUB: zrvsubD called");
-	return NULL;
+	vDSP_zrvsubD(a, ia, b, ib, out, iout, n);
 }
 
 /**  32-bit-era name of vDSP_ztoc(); see Apple's vecLib/vDSP_translate.h. */
@@ -813,39 +647,29 @@ void ztoc(const DSPSplitComplex *__Z, vDSP_Stride __IZ, DSPComplex *__C, vDSP_St
 	vDSP_ztoc(__Z, __IZ, __C, __IC, __N);
 }
 
-/*  vDSP_ztocD - the vDSP_ztocD is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* ztocD(void)
+void ztocD(const DSPDoubleSplitComplex *a, vDSP_Stride ia, DSPDoubleComplex *out, vDSP_Stride iout, vDSP_Length n)
 {
-	if (verbose) puts("STUB: ztocD called");
-	return NULL;
+	vDSP_ztocD(a, ia, out, iout, n);
 }
 
-/*  vDSP_zvadd - the vDSP_zvadd is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* zvadd(void)
+void zvadd(const DSPSplitComplex *a, vDSP_Stride ia, const DSPSplitComplex *b, vDSP_Stride ib, const DSPSplitComplex *out, vDSP_Stride iout, vDSP_Length n)
 {
-	if (verbose) puts("STUB: zvadd called");
-	return NULL;
+	vDSP_zvadd(a, ia, b, ib, out, iout, n);
 }
 
-/*  vDSP_zvaddD - the vDSP_zvaddD is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* zvaddD(void)
+void zvaddD(const DSPDoubleSplitComplex *a, vDSP_Stride ia, const DSPDoubleSplitComplex *b, vDSP_Stride ib, const DSPDoubleSplitComplex *out, vDSP_Stride iout, vDSP_Length n)
 {
-	if (verbose) puts("STUB: zvaddD called");
-	return NULL;
+	vDSP_zvaddD(a, ia, b, ib, out, iout, n);
 }
 
-/*  vDSP_zvcma - the vDSP_zvcma is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* zvcma(void)
+void zvcma(const DSPSplitComplex *a, vDSP_Stride ia, const DSPSplitComplex *b, vDSP_Stride ib, const DSPSplitComplex *c, vDSP_Stride ic, const DSPSplitComplex *out, vDSP_Stride iout, vDSP_Length n)
 {
-	if (verbose) puts("STUB: zvcma called");
-	return NULL;
+	vDSP_zvcma(a, ia, b, ib, c, ic, out, iout, n);
 }
 
-/*  vDSP_zvcmaD - the vDSP_zvcmaD is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* zvcmaD(void)
+void zvcmaD(const DSPDoubleSplitComplex *a, vDSP_Stride ia, const DSPDoubleSplitComplex *b, vDSP_Stride ib, const DSPDoubleSplitComplex *c, vDSP_Stride ic, const DSPDoubleSplitComplex *out, vDSP_Stride iout, vDSP_Length n)
 {
-	if (verbose) puts("STUB: zvcmaD called");
-	return NULL;
+	vDSP_zvcmaD(a, ia, b, ib, c, ic, out, iout, n);
 }
 
 /**  32-bit-era name of vDSP_zvmul(); see Apple's vecLib/vDSP_translate.h. */
@@ -854,25 +678,19 @@ void zvmul(const DSPSplitComplex *__A, vDSP_Stride __IA, const DSPSplitComplex *
 	vDSP_zvmul(__A, __IA, __B, __IB, __C, __IC, __N, __Conjugate);
 }
 
-/*  vDSP_zvmulD - the vDSP_zvmulD is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* zvmulD(void)
+void zvmulD(const DSPDoubleSplitComplex *a, vDSP_Stride ia, const DSPDoubleSplitComplex *b, vDSP_Stride ib, const DSPDoubleSplitComplex *out, vDSP_Stride iout, vDSP_Length n, int conjugate)
 {
-	if (verbose) puts("STUB: zvmulD called");
-	return NULL;
+	vDSP_zvmulD(a, ia, b, ib, out, iout, n, conjugate);
 }
 
-/*  vDSP_zvsub - the vDSP_zvsub is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* zvsub(void)
+void zvsub(const DSPSplitComplex *a, vDSP_Stride ia, const DSPSplitComplex *b, vDSP_Stride ib, const DSPSplitComplex *out, vDSP_Stride iout, vDSP_Length n)
 {
-	if (verbose) puts("STUB: zvsub called");
-	return NULL;
+	vDSP_zvsub(a, ia, b, ib, out, iout, n);
 }
 
-/*  vDSP_zvsubD - the vDSP_zvsubD is still a stub.  Stub, like its counterpart; forward to it once implemented. */
-void* zvsubD(void)
+void zvsubD(const DSPDoubleSplitComplex *a, vDSP_Stride ia, const DSPDoubleSplitComplex *b, vDSP_Stride ib, const DSPDoubleSplitComplex *out, vDSP_Stride iout, vDSP_Length n)
 {
-	if (verbose) puts("STUB: zvsubD called");
-	return NULL;
+	vDSP_zvsubD(a, ia, b, ib, out, iout, n);
 }
 
 #endif  /* __i386__; Apple exports no legacy name in any other slice. */

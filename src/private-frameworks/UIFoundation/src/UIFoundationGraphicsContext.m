@@ -52,6 +52,12 @@ BOOL _UIFoundationCurrentContextIsDrawingToScreen(void)
     return provider ? [provider currentContextIsDrawingToScreen] : NO;
 }
 
+id _UIFoundationCurrentGraphicsContext(void)
+{
+    id<_UIFoundationGraphicsContextProvider> provider = _UIFoundationGraphicsContextProvider();
+    return [provider respondsToSelector: @selector(currentGraphicsContext)] ? [provider currentGraphicsContext] : nil;
+}
+
 id _UIFoundationTextColorForRole(_UIFoundationTextColorRole role)
 {
     id<_UIFoundationGraphicsContextProvider> provider = _UIFoundationGraphicsContextProvider();

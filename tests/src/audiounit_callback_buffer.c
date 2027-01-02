@@ -121,6 +121,63 @@ static void test(const char* name, OSType type, OSType subType, Float64 inputRat
 	AudioComponentInstanceDispose(u);
 }
 
+// A converter that nothing feeds fails the render, before a callback was set and after it was removed.
+// The status follows the public header and GenericOutputAU; macOS's value for this unit is not measured.
+// Each render has its own sample time: the unit does not render a time twice, even after a failure.
+static void test_no_input(void)
+{
+	AudioComponentDescription d = { kAudioUnitType_FormatConverter, kAudioUnitSubType_AUConverter, kAudioUnitManufacturer_Apple, 0, 0 };
+	AudioComponent c = AudioComponentFindNext(NULL, &d);
+	AudioUnit u = NULL;
+	AudioStreamBasicDescription in = { 96000, kAudioFormatLinearPCM,
+		kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked | kAudioFormatFlagIsNonInterleaved, 4, 1, 4, 1, 32, 0 };
+	AudioStreamBasicDescription out = in;
+	AURenderCallbackStruct cb = { source, NULL }, none = { NULL, NULL };
+	static float samples[2][512];
+	static union { AudioBufferList list; char room[sizeof(AudioBufferList) + sizeof(AudioBuffer)]; } io;
+	AudioUnitRenderActionFlags flags = 0;
+	AudioTimeStamp ts;
+
+	out.mSampleRate = 44100;
+	out.mChannelsPerFrame = 2;
+	g_case = "converter without input";
+	g_channels = 1;
+	memset(&ts, 0, sizeof(ts));
+	ts.mFlags = kAudioTimeStampSampleTimeValid;
+	io.list.mNumberBuffers = 2;
+	for (UInt32 b = 0; b < 2; b++)
+	{
+		io.list.mBuffers[b].mNumberChannels = 1;
+		io.list.mBuffers[b].mDataByteSize = sizeof(samples[b]);
+		io.list.mBuffers[b].mData = samples[b];
+	}
+	// Shows how far it got, and keeps what was already reported, if a render crashes
+	printf("INFO %s\n", g_case);
+	fflush(stdout);
+
+	CHECK_EQ(AudioComponentInstanceNew(c, &u), noErr);
+	if (!u)
+		return;
+	CHECK_EQ(AudioUnitSetProperty(u, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0, &in, sizeof(in)), noErr);
+	CHECK_EQ(AudioUnitSetProperty(u, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, 0, &out, sizeof(out)), noErr);
+	CHECK_EQ(AudioUnitInitialize(u), noErr);
+	CHECK_EQ(AudioUnitRender(u, &flags, &ts, 0, 512, &io.list), kAudioUnitErr_NoConnection);
+
+	CHECK_EQ(AudioUnitSetProperty(u, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0, &cb, sizeof(cb)), noErr);
+	ts.mSampleTime = g_time = 512;
+	g_calls = 0;
+	CHECK_EQ(AudioUnitRender(u, &flags, &ts, 0, 512, &io.list), noErr);
+	CHECK_EQ(g_calls > 0, 1);
+
+	CHECK_EQ(AudioUnitSetProperty(u, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0, &none, sizeof(none)), noErr);
+	g_calls = 0;
+	ts.mSampleTime = 1024;
+	CHECK_EQ(AudioUnitRender(u, &flags, &ts, 0, 512, &io.list), kAudioUnitErr_NoConnection);
+	CHECK_EQ(g_calls, 0);
+	AudioUnitUninitialize(u);
+	AudioComponentInstanceDispose(u);
+}
+
 int main(void)
 {
 	const OSType converterType = kAudioUnitType_FormatConverter, converter = kAudioUnitSubType_AUConverter;
@@ -132,6 +189,7 @@ int main(void)
 	test("generic output, same rate", outputType, generic, 44100, 1, 0, 512);
 	test("generic output, resampled", outputType, generic, 96000, 1, 512, 512);
 	test("generic output, raised slice", outputType, generic, 44100, 1, kMaxRender, kMaxRender);
+	test_no_input();
 
 	if (!g_failures)
 		printf("PASS\n");

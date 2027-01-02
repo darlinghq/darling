@@ -26,6 +26,7 @@ add_framework(QuickLookUI
 	SOURCES
 		src/QLSeamlessOpener.m
 		src/QLSeamlessDocumentCloser.m
+		src/QLPreviewDocument.m
 		src/QLPreviewItem.m
 		src/QLPreviewMenuItem.m
 		src/QLPreviewPanel.m

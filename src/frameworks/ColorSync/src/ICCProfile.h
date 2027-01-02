@@ -56,6 +56,8 @@ bool ICCProfileValidate(const uint8_t* data, size_t length);
 // and the Profile ID field (84 to 99) taken as zero. Returns false, and writes nothing, if `length` is below 100.
 // Requires data that ICCProfileValidate accepted.
 bool ICCProfileComputeID(const uint8_t* data, size_t length, uint8_t outDigest[16]);
+// MD5 of opaque ICC-related data without the profile-header field substitutions.
+void ICCDigestBytes(const uint8_t* data, size_t length, uint8_t outDigest[16]);
 
 // The remaining functions require data that ICCProfileValidate accepted.
 uint32_t ICCProfileTagCount(const uint8_t* data);

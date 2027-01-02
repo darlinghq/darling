@@ -25,6 +25,7 @@ static void test_rows(void)
 		{ "ThreadsLib", "SetThreadScheduler", 0 }, { "ThreadsLib", "SetThreadSwitcher", 1 }, { "ThreadsLib", "SetThreadTerminator", 1 },
 		{ "CarbonLib", "SetThreadScheduler", 0 }, { "CarbonLib", "SetThreadSwitcher", 1 }, { "CarbonLib", "SetThreadTerminator", 1 },
 		{ "CarbonLib", "LMSetLvl2DT", 0 }, { "CarbonLib", "MPRemoteCallCFM", 0 },
+		{ "MPLibrary", "MPCreateTask", 0 }, { "MPLibrary", "MPRemoteCall", 0 }, { "MPLibrary", "MPRemoteCallCFM", 0 }, { "NSLPPCLib", "NSLNewThread", 1 },
 	};
 	unsigned i;
 
@@ -268,7 +269,7 @@ static void test_tables(void)
 	unsigned i;
 
 	CHECK("cfm_callbacks.inc is strictly sorted, as the search needs", cfm_callbacks_in_order());
-	CHECK("the adapters are numbered after the bridge routines, from 0", cfm_adapter_count() == 18 && cfm_adapter_at(0) != NULL
+	CHECK("the adapters are numbered after the bridge routines, from 0", cfm_adapter_count() == 22 && cfm_adapter_at(0) != NULL
 		&& cfm_adapter_at(cfm_adapter_count()) == NULL);
 	for (i = 0; i < cfm_adapter_count(); i++)
 		CHECK("a routine of an adapter finds its number again, and its parameter is a register an adapter sees",

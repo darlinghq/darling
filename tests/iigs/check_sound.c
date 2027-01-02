@@ -410,6 +410,19 @@ static void run_routines(struct fixture *f)
 /* The update routine of the program, and a sequence that plays notes */
 static void sequence(struct fixture *f)
 {
+	/* The update routine begins with registers of 16 bits: LDA #$1234, LDX #$5678 and what they store. */
+	const uint32_t seen = DATA, code = ROUTINE + 0x40;
+	const uint8_t widths[] = {0xa9, 0x34, 0x12, 0x8f, (uint8_t)seen, (uint8_t)(seen >> 8), (uint8_t)(seen >> 16), 0xa2, 0x78, 0x56, 0x8a,
+		0x8f, (uint8_t)(seen + 2), (uint8_t)((seen + 2) >> 8), (uint8_t)((seen + 2) >> 16), 0x6b};
+	memcpy(ram(f, code), widths, sizeof(widths));
+	OK(0208, NORMAL, PAGE);
+	OK(0219, NORMAL, 250, code);
+	iigs_sound_render(&f->sound, f->samples, SECOND / 10);
+	run_routines(f);
+	CHECK(iigs_read(ram(f, seen), 2) == 0x1234 && iigs_read(ram(f, seen + 2), 2) == 0x5678);
+	OK(0319, NORMAL);
+	OK(0308, NORMAL);
+
 	OK(0208, NORMAL, PAGE);
 	OK(0219, NORMAL, 250, ROUTINE);
 	for (unsigned i = 0; i < 10; ++i) {

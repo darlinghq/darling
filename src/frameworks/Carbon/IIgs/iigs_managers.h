@@ -62,6 +62,21 @@ struct iigs_managers {
 	} lines;
 
 	struct {
+		uint32_t definition, keyboard;
+		uint64_t generation;
+		bool started;
+	} lists;
+
+	struct {
+		bool started;
+		uint16_t owner;
+		struct iigs_edit *list;
+		struct iigs_edit *active;
+		uint32_t definition;
+		uint64_t definition_generation;
+	} edits;
+
+	struct {
 		bool started;
 		uint16_t owner, direct_page;
 		uint32_t icons;            /* the font of SetCtlIcons */
@@ -87,6 +102,20 @@ struct iigs_managers {
 		struct iigs_dialog *list;
 	} dialogs;
 
+	struct {
+		bool started, unloaded; /* unloaded: UnloadScrap was the last call */
+		uint16_t count;
+		uint32_t path, path_block; /* of the Clipboard file, which is never made, and our block with the usual path */
+		struct iigs_scrap_copy *copies;
+		PasteboardRef clipboard;
+	} scrap;
+
+	struct {
+		bool started, invisible; /* invisible: SFShowInvisible */
+		uint16_t owner;
+	} files;
+
+	uint8_t others; /* which of the sets of iigs_others.c are started */
 	bool auxiliary; /* QuickDraw II Auxiliary is started. */
 };
 
@@ -96,7 +125,8 @@ void iigs_managers_destroy(struct iigs_managers *managers);
 bool iigs_managers_register(struct iigs_managers *managers, struct iigs_dispatch *dispatch);
 
 extern const struct iigs_handler_table iigs_event_handlers, iigs_window_handlers, iigs_auxiliary_handlers, iigs_font_handlers,
-	iigs_line_handlers, iigs_control_handlers, iigs_menu_handlers, iigs_dialog_handlers;
+	iigs_line_handlers, iigs_control_handlers, iigs_menu_handlers, iigs_dialog_handlers, iigs_scrap_handlers,
+	iigs_standard_file_handlers, iigs_print_handlers, iigs_list_handlers, iigs_edit_handlers;
 
 /* Every call of a tool set on top of the windows begins with it: what the program has drawn into the screen since the last call is no
  * damage to repair, and the background of new parts of windows is the program's.
@@ -120,6 +150,8 @@ bool iigs_event_key(struct iigs_managers *managers, uint8_t *key);
 /* What templates refer to: by a pointer, a handle or the ID of a resource of the type. size is what can be read there. */
 enum { IIGS_BY_POINTER, IIGS_BY_HANDLE, IIGS_BY_RESOURCE };
 uint16_t iigs_reference(struct iigs_invocation *call, struct iigs_managers *managers, unsigned kind, uint16_t type, uint32_t reference,
+	uint32_t *address, uint32_t *size);
+uint16_t iigs_checked_reference(struct iigs_invocation *call, struct iigs_managers *managers, unsigned kind, uint16_t type, uint32_t reference,
 	uint32_t *address, uint32_t *size);
 
 /* The address of the port that stands for a window of ours, or 0 */
@@ -180,5 +212,7 @@ bool iigs_controls_activated(struct iigs_invocation *call, struct iigs_managers 
 
 /* A window goes, and with it the dialog that it may be. */
 void iigs_dialog_gone(struct iigs_managers *managers, uint32_t window);
+
+void iigs_scrap_close(struct iigs_managers *managers);
 
 #endif

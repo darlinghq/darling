@@ -1226,7 +1226,7 @@ static int check_daemon_interface(void)
 		objc_setAssociatedObject(snd1, &kRepoCanaryKey, cSnd, OBJC_ASSOCIATION_RETAIN); [cSnd release];
 		EMDaemonInterface *other = [[EMDaemonInterface alloc] initWithListenerEndpoint:nil];
 		if (!other || [other listenerEndpoint] != nil ||
-		    [other vipManager] == vip1 || [other mailboxRepository] == mb1 ||
+		    [other vipManager] != vip1 || [other mailboxRepository] == mb1 ||
 		    [other messageRepository] == msg1 || [other senderRepository] == snd1) {
 			fprintf(stderr, "FAIL EMDaemonInterface per-instance isolation\n"); ++f;
 		}
@@ -1236,7 +1236,7 @@ static int check_daemon_interface(void)
 			fprintf(stderr, "FAIL daemon interface getter autorelease: %d/%d/%d/%d/%d\n", ep3Dealloc, vipDealloc, mbDealloc, msgDealloc, sndDealloc); ++f;
 		}
 	}
-	if (ep3Dealloc != 1 || vipDealloc != 1 || mbDealloc != 1 || msgDealloc != 1 || sndDealloc != 1) {
+	if (ep3Dealloc != 1 || vipDealloc != 0 /* one VIP manager for all interfaces */ || mbDealloc != 1 || msgDealloc != 1 || sndDealloc != 1) {
 		fprintf(stderr, "FAIL daemon interface dealloc: %d/%d/%d/%d/%d\n", ep3Dealloc, vipDealloc, mbDealloc, msgDealloc, sndDealloc); ++f;
 	}
 	return f;

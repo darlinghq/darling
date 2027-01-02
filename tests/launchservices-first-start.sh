@@ -4,9 +4,12 @@
 # Items opened as the first thing after the system starts, before launchservicesd has registered the installed
 # applications (the registry is removed first): a document still reaches the application that claims its type, a
 # folder reaches Finder (there is no host file manager to fall back to here), and a type that no application handles
-# fails promptly, also where no daemon answers. Uses a prefix of its own. Prints PASS or FAIL lines.
-# usage: launchservices-first-start.sh [darling]
+# fails promptly, also where no daemon answers. Programs that look an application up first of all, or while the
+# registry is locked, find it (launchservices_first_lookups, one for each architecture). Uses a prefix of its own.
+# Prints PASS or FAIL lines.
+# usage: launchservices-first-start.sh [darling [launchservices_first_lookups...]]
 darling=${1:-darling}
+[ $# = 0 ] || shift
 command -v "$darling" >/dev/null 2>&1 || exit 77
 
 work=$(mktemp -d) || exit 2
@@ -45,6 +48,20 @@ prepare() {
 	"$darling" shutdown >/dev/null 2>&1
 	if [ $status != 0 ]; then echo "FAIL the prefix cannot be prepared"; exit 1; fi
 }
+
+for program in "$@"; do
+	prepare
+	out=$(guest "/Volumes/SystemRoot$program parallel 2>&1")
+	status=$?
+	printf '%s\n' "$out" | grep -E 'FAIL|DB Error' | sort | uniq -c
+	check $status "lookups made first of all find the application (${program##*/})"
+	out=$(guest "sudo launchctl unload /System/Library/LaunchDaemons/com.apple.coreservices.launchservicesd.plist &&
+		sudo /Volumes/SystemRoot$program locked 2>&1")
+	status=$?
+	printf '%s\n' "$out" | grep -E 'FAIL|DB Error' | sort | uniq -c
+	check $status "a lookup while the registry is locked waits and finds the application (${program##*/})"
+	"$darling" shutdown >/dev/null 2>&1
+done
 
 prepare
 guest 'open /Users/Shared/lsfs/document.lsfirststart'

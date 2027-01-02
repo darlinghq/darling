@@ -26,7 +26,11 @@
  * Accelerate <vecLib/vForce.h> interface. Safe for in-place (z == x) calls.
  */
 
+#if defined(__clang__)
 #pragma STDC FP_CONTRACT OFF
+#elif defined(__GNUC__)
+#pragma GCC optimize ("fp-contract=off")
+#endif
 
 #include <libvMisc/libvMisc.h>
 
@@ -322,6 +326,35 @@ void VVTANHF_(float* z, const float* x, const int* n) { vvtanhf(z, x, n); }
 	VFORCE_ALIASES(name, upper, (type *sines, type *cosines, const type *input, const int *count), \
 			(sines, cosines, input, count))
 
+#define VFORCE_COSISIN(name, upper, type, complex_type, sine, cosine) \
+	void name(complex_type *output, const type *input, const int *count) \
+	{ \
+		const int n = count ? *count : 0; \
+		/* Read backwards so an exactly aliased input can expand in place. */ \
+		for (int i = n; i > 0;) \
+		{ \
+			const type value = input[--i]; \
+			const type parts[2] = { cosine(value), sine(value) }; \
+			/* C11 gives complex values the same representation as two scalars. */ \
+			memcpy(output + i, parts, sizeof(parts)); \
+		} \
+	} \
+	VFORCE_ALIASES(name, upper, (complex_type *output, const type *input, const int *count), \
+			(output, input, count))
+
+#define VFORCE_POWS(name, upper, type, power) \
+	void name(type *output, const type *exponent, const type *base, const int *count) \
+	{ \
+		const int n = count ? *count : 0; \
+		if (n <= 0) \
+			return; \
+		const type scalar = *exponent; \
+		for (int i = 0; i < n; ++i) \
+			output[i] = power(base[i], scalar); \
+	} \
+	VFORCE_ALIASES(name, upper, (type *output, const type *exponent, const type *base, const int *count), \
+			(output, exponent, base, count))
+
 /*
  * The scalar pair reduces exactly at integer and half-integer arguments.
  * The public vector routines have their own conventions for signed zeros.
@@ -431,6 +464,36 @@ VFORCE_BINARY(vvremainderf, VVREMAINDERF, float, numerator, denominator, remaind
 VFORCE_SINCOS(vvsincos, VVSINCOS, double, sin, cos)
 VFORCE_SINCOS(vvsincosf, VVSINCOSF, float, sinf, cosf)
 
+/* The inputs are ordinate and abscissa, in atan2 order. */
+VFORCE_BINARY(vvatan2, VVATAN2, double, y, x, atan2(y[i], x[i]))
+VFORCE_BINARY(vvatan2f, VVATAN2F, float, y, x, atan2f(y[i], x[i]))
+/* The wider scalar cube root avoids accumulating error in double precision. */
+VFORCE_UNARY(vvcbrt, VVCBRT, double, (double)cbrtl(input[i]))
+VFORCE_UNARY(vvcbrtf, VVCBRTF, float, cbrtf(input[i]))
+/* Each result occupies two elements in real, imaginary order. */
+VFORCE_COSISIN(vvcosisin, VVCOSISIN, double, __double_complex_t, sin, cos)
+VFORCE_COSISIN(vvcosisinf, VVCOSISINF, float, __float_complex_t, sinf, cosf)
+VFORCE_BINARY(vvdiv, VVDIV, double, numerator, denominator, numerator[i] / denominator[i])
+VFORCE_BINARY(vvdivf, VVDIVF, float, numerator, denominator, numerator[i] / denominator[i])
+VFORCE_UNARY(vvfabs, VVFABS, double, fabs(input[i]))
+VFORCE_UNARY(vvfabsf, VVFABSF, float, fabsf(input[i]))
+VFORCE_UNARY(vvlog, VVLOG, double, log(input[i]))
+VFORCE_UNARY(vvlogf, VVLOGF, float, logf(input[i]))
+VFORCE_UNARY(vvlog1p, VVLOG1P, double, log1p(input[i]))
+VFORCE_UNARY(vvlog1pf, VVLOG1PF, float, log1pf(input[i]))
+VFORCE_BINARY(vvnextafter, VVNEXTAFTER, double, from, toward, nextafter(from[i], toward[i]))
+VFORCE_BINARY(vvnextafterf, VVNEXTAFTERF, float, from, toward, nextafterf(from[i], toward[i]))
+/* The first input points to the common exponent. */
+VFORCE_POWS(vvpows, VVPOWS, double, pow)
+VFORCE_POWS(vvpowsf, VVPOWSF, float, powf)
+
+/* An older spelling of vvfabsf. macOS 10.14.4 and 26.7.3 on x86_64 compute the absolute values,
+ * while macOS 27.3 on arm64 leaves the output untouched. This follows the former.
+ */
+VFORCE_UNARY(vvfabf, VVFABF, float, fabsf(input[i]))
+
+#undef VFORCE_POWS
+#undef VFORCE_COSISIN
 #undef VFORCE_SINCOS
 #undef VFORCE_BINARY
 #undef VFORCE_UNARY

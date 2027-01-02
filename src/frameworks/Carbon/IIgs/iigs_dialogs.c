@@ -221,10 +221,9 @@ static bool scroll(struct iigs_invocation *call, struct iigs_managers *managers,
 		&value) && iigs_control_set_value(call, managers, control, value);
 }
 
-/* The frame of a line is outside of its rectangle. GUESS: 3 pixels, as on the Macintosh; the manual has no number. */
 static const struct iigs_control_hooks static_text = {.draw = draw_text, .part = PART_TEXT},
 	long_text = {.draw = draw_text, .part = PART_LONG_TEXT}, long_text2 = {.draw = draw_text, .part = PART_LONG_TEXT2},
-	user_item = {.draw = draw_user_item, .part = PART_USER_ITEM}, edit_line = {.margin = 3}, scroll_bar = {.act = scroll};
+	user_item = {.draw = draw_user_item, .part = PART_USER_ITEM}, edit_line = {.part = 0}, scroll_bar = {.act = scroll};
 
 #pragma mark The line that gets the keys
 
@@ -547,7 +546,15 @@ static void draw_icon(struct iigs_managers *managers, const struct iigs_dialog *
 
 static bool draw(struct iigs_invocation *call, struct iigs_managers *managers, const struct iigs_dialog *dialog)
 {
+	const Point place = {8, managers->qd->master_scb & IIGS_SCB_640 ? 16 : 8};
 	draw_icon(managers, dialog);
+	if (dialog->picture.image) {
+		const uint32_t port = managers->qd->port;
+		managers->qd->port = dialog->window;
+		iigs_pixels_to_port(call, managers->qd, &dialog->picture, &dialog->picture.bounds, place, 0 /* modeCopy */, 0);
+		iigs_port_again(managers, port);
+		iigs_managers_enter(call);
+	}
 	return iigs_controls_draw(call, managers, dialog->window);
 }
 
@@ -661,7 +668,7 @@ static uint16_t click(struct iigs_invocation *call, struct iigs_managers *manage
 	case IIGS_ITEM_LONG_TEXT2:
 	case IIGS_ITEM_USER: return id;
 	}
-	*part = iigs_control_track(call, managers, handle, event->where, 0xffffffff);
+	*part = iigs_control_track(call, managers, handle, event->where, 0xffffffff, event->modifiers);
 	if (*part == PART_THUMB && iigs_dialog_at(managers, window)) {
 		struct iigs_control *control = iigs_control_at(managers, handle);
 		if (control && control->kind == IIGS_CONTROL_BAR)
@@ -810,8 +817,10 @@ uint16_t iigs_dialog_ask(struct iigs_invocation *call, struct iigs_managers *man
 		IIGS_MM_LOCKED | IIGS_MM_FIXED | IIGS_MM_NO_CROSS, 0, &handle);
 	if (error)
 		return error;
-	if (!iigs_guest_block(managers->qd, handle, &room, &size))
+	if (!iigs_guest_block(managers->qd, handle, &room, &size)) {
+		iigs_mm_dispose(managers->mm, handle);
 		return IIGS_MM_MEMORY;
+	}
 	const struct iigs_tool_argument arguments[] = {{2, 0xffff}, {4, room}};
 	while (can_go_on(call) && iigs_dialog_at(managers, window)) {
 		if (iigs_tool_present(call->dispatch, 5) && !iigs_tool_run(call, 0x1905, NULL, 0, 0, &ignored, &error)) /* SystemTask */
@@ -995,7 +1004,7 @@ static uint16_t item_call(struct iigs_invocation *call)
 			return iigs_bad_pointer(call);
 		iigs_pack_rect(record + CTL_RECT, &rect);
 		if (control->line)
-			iigs_line_place(managers, control->line, &rect);
+			iigs_control_place_line(managers, control, rect);
 		break;
 	case 0x2e: call->value = (uint32_t)iigs_read(record + CTL_VALUE, 2); break;
 	case 0x2f: iigs_control_set_value(call, managers, control, (uint16_t)other); break;

@@ -332,6 +332,26 @@ static int posix_bridge(void *ctx, const struct cfm_bridge_routine *routine, uin
 	return cfm_gate_routine(&p->gate, routine, address);
 }
 
+static int posix_frame_wrap(void *ctx, uint32_t address, uint32_t *wrapped)
+{
+#if defined(__ppc__)
+	struct cfm_posix *p = ctx;
+	uint32_t words[CFM_GATE_FRAME_WORDS];
+	int ok;
+
+	cfm_gate_frame_words(address, words);
+	pthread_mutex_lock(&p->frames_lock);  /* not p->lock, which map takes */
+	if (p->frames.host == NULL)
+		cfm_codepool_init(&p->frames, p->host);
+	ok = cfm_codepool_put(&p->frames, words, CFM_GATE_FRAME_WORDS, wrapped);
+	pthread_mutex_unlock(&p->frames_lock);
+	return ok;
+#else
+	(void)ctx; (void)address; (void)wrapped;
+	return 0;
+#endif
+}
+
 static int posix_trace_wrap(void *ctx, const char *library, const char *name, uint32_t address, uint32_t *wrapped)
 {
 	struct cfm_posix *p = ctx;
@@ -348,6 +368,7 @@ void cfm_posix_init(struct cfm_posix *p, uintptr_t hint, uint32_t (*call)(uint32
 {
 	*p = (struct cfm_posix){ .next = hint, .call = call, .host = out };
 	pthread_mutex_init(&p->lock, NULL);
+	pthread_mutex_init(&p->frames_lock, NULL);
 	term_owner = p;
 	*out = (struct cfm_host){ .ctx = p, .map = posix_map, .protect = posix_protect, .open_library = posix_open_library, .library_error = posix_library_error,
 		.lookup = posix_lookup, .alloc_tvect = posix_alloc_tvect, .call = posix_call, .at_exit = posix_at_exit,
@@ -355,6 +376,7 @@ void cfm_posix_init(struct cfm_posix *p, uintptr_t hint, uint32_t (*call)(uint32
 		.bridge = posix_bridge, .flush = posix_flush, .open_resource_file = posix_open_resource_file,
 		.open_system_resources = posix_open_system_resources,
 		.place_low = posix_place_low, .unmap = posix_unmap, .find_routine = posix_find_routine, .trace_wrap = posix_trace_wrap,
+		.frame_wrap = posix_frame_wrap,
 		.observe_windows = posix_observe_windows,
 		.observe_mouse = posix_observe_mouse,
 #if defined(__ppc__)

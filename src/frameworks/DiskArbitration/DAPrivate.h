@@ -104,4 +104,9 @@ DA_HIDDEN void _DASessionRequest(DASessionRef session, const char* op, const cha
 DA_HIDDEN void _DASessionComplete(DASessionRef session, const char* name, void* function, void* context,
 	DAReturn status, CFStringRef string);
 
+#if defined(__ppc__)
+// Unmounts or ejects through the daemon's message service; the caller releases the dissenter's string.
+DA_HIDDEN DAReturn _DAClientPerform(const char* op, const char* name, uint64_t options, CFStringRef* string);
+#endif
+
 #endif

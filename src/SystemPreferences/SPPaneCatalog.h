@@ -30,26 +30,33 @@
 // keys "groups" (each with "identifier" and an ordered list of pane
 // identifiers "panes") and "catchAllGroupID", the group for every pane no
 // other group lists, which is where third-party panes land.
-@interface SPPaneCatalog : NSObject
+@interface SPPaneCatalog : NSObject {
+    NSArray *_directories, *_groupDefinitions;
+    NSString *_catchAll;
+    NSMutableArray *_panes, *_added;
+    NSMutableDictionary *_byIdentifier;
+}
 
-+ (NSArray<NSString *> *)defaultSearchDirectories;
++ (NSArray *)defaultSearchDirectories;
 
-- (instancetype)initWithSearchDirectories:(NSArray<NSString *> *)directories groupsPath:(NSString *)groupsPath;
+- (instancetype)initWithSearchDirectories:(NSArray *)directories groupsPath:(NSString *)groupsPath;
 
 // Scans the directories again.
 - (void)reload;
 
 // Group identifiers in display order; groups without a pane are left out.
-@property (readonly, copy) NSArray<NSString *> *groupIdentifiers;
-- (NSArray<SPPane *> *)panesInGroup:(NSString *)groupIdentifier;
+@property (readonly, copy) NSArray *groupIdentifiers;
+- (NSArray *)panesInGroup:(NSString *)groupIdentifier;
 @property (readonly, copy) NSString *catchAllGroupIdentifier;
 
-@property (readonly, copy) NSArray<SPPane *> *allPanes;
+@property (readonly, copy) NSArray *allPanes;
 - (SPPane *)paneWithIdentifier:(NSString *)identifier;
 
-// Adds (or returns the known pane for) a bundle that is not in a search
-// directory, such as a .prefPane opened as a document; it is listed with the
-// catch-all group. Returns nil for something that is not a pane bundle.
-- (SPPane *)paneByAddingBundleAtPath:(NSString *)path;
+// Resolves a document without adding it to the catalog. An existing entry
+// with the same identifier keeps its place.
+- (SPPane *)paneAtPath:(NSString *)path;
+
+// Lists a successfully opened document with the catch-all group.
+- (BOOL)addPane:(SPPane *)pane;
 
 @end

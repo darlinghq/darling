@@ -229,6 +229,31 @@ static void drawing(uint32_t window)
 		TOOL(0x0a14, line);
 		CHECK(TOOL(0x2314, line) == 0);
 	}
+	/* A line is drawn with the font of its port: here one of the program's own, the system font with its images inverted. */
+	enum { OWN = 0x030000 };
+	uint32_t address, size, system = TOOL(0x9504);
+	CHECK(iigs_guest_block(&qd, system, &address, &size));
+	uint8_t pointer[4];
+	iigs_write(pointer, 4, OWN);
+	iigs_guest_write(m.memory, OWN, m.memory->ram + address, size);
+	iigs_guest_write(m.memory, OWN - 4, pointer, 4);
+	uint32_t font = OWN + 2u * (uint16_t)get_word(OWN), images = font + 26;
+	uint32_t length = 2u * (uint16_t)get_word(font + 24) * (uint32_t)(get_word(font + 18) + get_word(font + 20));
+	for (uint32_t i = 0; i < length; ++i)
+		m.memory->ram[images + i] ^= 0xff;
+	TOOL(0x9404, OWN - 4);
+	uint32_t line = line_in(30, 10, 46, 10 + width - 20, 60), record = get_long(line);
+	TOOL(0x0b14, TEXT, 10, line);
+	TOOL(0x5504, rectangle_at(28, 5, 28 + height, 5 + width));
+	TOOL(0x3a04, 10, (uint32_t)(30 + get_word(record + 0x1e)));
+	TOOL(0xa704, TEXT, 10);
+	take(want, y + 28, x + 5, y + 28 + height, x + 5 + width);
+	TOOL(0x5504, rectangle_at(28, 5, 28 + height, 5 + width));
+	TOOL(0x1714, line);
+	take(have, y + 28, x + 5, y + 28 + height, x + 5 + width);
+	CHECK(!memcmp(want, have, (size_t)(width * height)));
+	TOOL(0x0a14, line);
+	TOOL(0x9404, system);
 }
 
 static int ink_rows(int x, int y, int width, int height, int *left, int *right)
@@ -348,6 +373,7 @@ static void clicks(uint32_t window)
 	click(line, two + 1, y + 40, 50000, 0, 0);
 	CHECK(selected(line, 4, 14));
 	TOOL(0x0a14, line);
+	TOOL(0x9404, system);
 }
 
 /* A password field gives nothing to the scrap and does not show where its words end. */

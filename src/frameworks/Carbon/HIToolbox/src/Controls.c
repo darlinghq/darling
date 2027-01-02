@@ -696,7 +696,7 @@ OSStatus ClipCGContextToRegion(CGContextRef context, const Rect* portRect, RgnHa
 // Macintosh volume I, QuickDraw, "GrafPorts": no drawing in the port is outside clipRgn). The context is that of
 // _HIWindowBeginDrawing(), whose y axis points down.
 // Test: tests/src/hitoolbox_control_port_clip.c
-static void clipToPort(CGContextRef context, WindowRef window)
+void _HIControlsClipToPort(CGContextRef context, WindowRef window)
 {
 	const Rect origin = { 0, 0, 0, 0 };
 	RgnHandle clip;
@@ -936,7 +936,7 @@ SInt32 _HIStandardControlDefinition(SInt16 varCode, ControlRef c, SInt16 message
 			int own = c->cls;
 
 			CGContextSaveGState(ctx);
-			clipToPort(ctx, c->window);
+			_HIControlsClipToPort(ctx, c->window);
 			CGContextClipToRect(ctx, frame);
 			CGContextTranslateCTM(ctx, frame.origin.x, frame.origin.y);
 			c->cls = classes[variant];
@@ -4715,7 +4715,7 @@ static void drawControlsNow(ControlRef root, CGRect rect, ControlRef only)
 		return;
 	takeRecords(root);
 #ifndef __LP64__
-	clipToPort(ctx, window);
+	_HIControlsClipToPort(ctx, window);
 #endif
 	if (only)
 		drawView(only, ctx, CGRectIntersection(rect, drawnFrame(only)), windowFrame(root), false, false);

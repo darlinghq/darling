@@ -14,8 +14,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "PWConfig.h"
 #include <algorithm>
 
-void AudioHardwareStreamPWInput::processBuffer(const darling_pw_buffer& buffer,
-	void* cookie)
+void AudioHardwareStreamPWInput::processBuffer(const darling_pw_buffer& buffer)
 {
 	const uint32_t bytesPerFrame = frameBytes();
 	size_t used = 0;
@@ -50,5 +49,5 @@ void AudioHardwareStreamPWInput::processBuffer(const darling_pw_buffer& buffer,
 		});
 	}
 
-	queueBuffer(buffer, cookie, used);
+	queueBuffer(buffer, used);
 }

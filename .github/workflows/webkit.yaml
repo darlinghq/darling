@@ -35,17 +35,14 @@ concurrency:
   cancel-in-progress: ${{ github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}
 
 jobs:
-  # As in actions.yaml: branches of this repository wait for a maintainer in the
+  # As in actions.yaml: pull requests, from forks too, wait for a maintainer in the
   # ci-approval environment, so nobody can spend hours of runner time unreviewed.
-  # Pushes to the default branch, the weekly schedule and manual dispatches skip
-  # it, and pull requests from forks are left to the repository's fork approval
-  # setting so they are not approved twice.
+  # Pushes to the default branch, the weekly schedule and manual dispatches skip it.
   approval:
     if: >-
       !(github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) &&
       github.event_name != 'schedule' &&
-      github.event_name != 'workflow_dispatch' &&
-      !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)
+      github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     environment: ci-approval
     steps:

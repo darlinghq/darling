@@ -163,7 +163,7 @@ struct __NavDialog
 	DescType itemType;	// typeFSRef for the dialogs, typeFSS for the first API
 	NavAskSaveChangesAction saveAction;
 	ItemCount documentCount;
-	NSURL* directory;
+	NSURL* directory;	// the folder that the panel begins with, owned
 	OSStatus error;	// what a call of the first API answers
 	NavReplyRecord reply;
 	DialogRef custom;	// the hidden dialog of the custom area, NULL for none
@@ -364,8 +364,17 @@ static void sendEvent(NavDialogRef dialog, NavEventCallbackMessage message)
 	sendEventRecord(dialog, message, NULL, 0);
 }
 
-// The controls of the custom area are added to its dialog, and the name field is the panel's. The messages that would
-// drive the file browser cannot be carried out.
+static BOOL resolveDefaultLocation(const AEDesc* location, NSURL** url);
+
+static void setDirectory(NavDialogRef dialog, NSURL* directory)
+{
+	[directory retain];
+	[dialog->directory release];
+	dialog->directory = directory;
+}
+
+// The controls of the custom area are added to its dialog, and the name field and the folder are the panel's. The other
+// messages that would drive the file browser cannot be carried out.
 OSErr NavCustomControl(NavDialogRef dialog, NavCustomControlMessage selector, void* parms)
 {
 	if (!dialog || dialog != g_inCallback)
@@ -397,6 +406,23 @@ OSErr NavCustomControl(NavDialogRef dialog, NavCustomControlMessage selector, vo
 				break;
 			*(UInt16*) parms = 0;
 			return noErr;
+		case kNavCtlSetLocation:
+		{
+			// a program sends it when the dialog starts, since the later API has no other way to name the first folder
+			NSAutoreleasePool* pool = [[NSAutoreleasePool alloc] init];
+			NSURL* directory = nil;
+			BOOL found = resolveDefaultLocation((const AEDesc*) parms, &directory);
+
+			if (found)
+			{
+				setDirectory(dialog, directory);
+				[dialog->panel setDirectoryURL: directory];
+			}
+			[pool drain];
+			if (!found)
+				break;
+			return noErr;
+		}
 		case kNavCtlGetEditFileName:
 		case kNavCtlSetEditFileName:
 		{
@@ -1368,6 +1394,7 @@ static void performAlert(struct __NavDialog* dialog)
 static void destroyDialog(NavDialogRef dialog)
 {
 	clearReply(dialog);
+	setDirectory(dialog, nil);
 	if (dialog->saveFileName)
 		CFRelease(dialog->saveFileName);
 	if (dialog->windowTitle)
@@ -1620,6 +1647,7 @@ static OSErr runCall(struct __NavDialog* dialog, NavReplyRecord* reply)
 		}
 	}
 	clearReply(dialog);
+	setDirectory(dialog, nil);
 	if (dialog->saveFileName)
 		CFRelease(dialog->saveFileName);
 	if (dialog->windowTitle)
@@ -1652,7 +1680,7 @@ static OSErr runChooser(int kind, const AEDesc* defaultLocation, NavReplyRecord*
 		dialog.filterProc = objectFilter;
 		dialog.typeList = typeList;
 		if (resolveDefaultLocation(defaultLocation, &directory))
-			dialog.directory = directory;
+			setDirectory(&dialog, directory);
 		result = runCall(&dialog, reply);
 	}
 	[pool drain];

@@ -20,12 +20,15 @@ struct SniffEncoding
 };
 
 // QUIRK: Unicode has no sniffer: it is not listed, and a sniffer object that is asked about it reports both counts as all
-// ones. Observed on Mac OS X 10.14.4 (i386, tier 2). Test: carboncore_text_paths.
+// ones. Observed on Mac OS X 10.14.4 (i386, tier 2), and for UTF-7 and UTF-32 on macOS 26.7.3 (x86_64, tier 2).
+// Test: carboncore_text_paths, carbon_tec_mac_unicode.
 static const SniffEncoding* sniffEncodings()
 {
 	static const SniffEncoding entries[] = {
 		{CreateTextEncoding(kTextEncodingUnicodeDefault, 0, kUnicodeUTF8Format), ""},
 		{CreateTextEncoding(kTextEncodingUnicodeDefault, 0, kUnicodeUTF16Format), ""},
+		{CreateTextEncoding(kTextEncodingUnicodeDefault, 0, kUnicodeUTF7Format), ""},
+		{CreateTextEncoding(kTextEncodingUnicodeDefault, 0, kUnicodeUTF32Format), ""},
 		{kTextEncodingISO_2022_JP, "ISO-2022-JP"},
 		{kTextEncodingShiftJIS, "Shift_JIS"},
 		{kTextEncodingEUC_JP, "EUC-JP"},
@@ -90,7 +93,7 @@ OSStatus TECCreateSniffer(TECSnifferObjectRef* encodingSniffer, const TextEncodi
 		for (ItemCount i = 0; i < numTextEncodings; ++i)
 		{
 			TextEncodingBase base = GetTextEncodingBase(testEncodings[i]);
-			if (isUnicodeVersionBase(base))
+			if (isConverterUnicodeBase(base))
 				base = kTextEncodingUnicodeDefault;
 			TextEncoding encoding = CreateTextEncoding(base, 0, GetTextEncodingFormat(testEncodings[i]));
 			const SniffEncoding* row = sniffEncodings();

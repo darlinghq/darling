@@ -1,6 +1,6 @@
 # EmailAddressing.framework Clean-Room Provenance
 
-Minimal Darling forwarding-stub implementation (`version A`, `compatibility_version 1.0.0`, `current_version 1.0.0`). Provides link/load compatibility, `<darling-stub-forwarding.h>` forwarding, and two `EAEmailAddressParser` parsing helpers (`rawAddressFromFullAddress:`, `addressDomainFromAddress:`), not full email address generation or set behavior.
+Minimal Darling forwarding-stub implementation (`version A`, `compatibility_version 1.0.0`, `current_version 1.0.0`). Provides link/load compatibility, `<darling-stub-forwarding.h>` forwarding, and four `EAEmailAddressParser` parsing helpers (`rawAddressFromFullAddress:`, `addressDomainFromAddress:`, and our own `angleRangeInFullAddress:`, which `EmailCore` uses for the display name, and `singleAddressPartOfFullAddress:`, with which `EmailCore` refuses text that could hold more than one address: GUESS for that rule), not full email address generation or set behavior.
 
 | Fact | Rung | Source |
 |---|---|---|
@@ -15,5 +15,5 @@ Minimal Darling forwarding-stub implementation (`version A`, `compatibility_vers
 | Forwarding-stub behavior (`<darling-stub-forwarding.h>`, MRC, superclass-first `methodSignatureForSelector:` and `errno`-preserving `forwardInvocation:` on `+` and `-`) | Rung 6 | Darling repository convention |
 | `+[EAEmailAddressParser rawAddressFromFullAddress:]` and `+[EAEmailAddressParser addressDomainFromAddress:]` | Rung 4 for the selectors, GUESS for parsing behavior | Mail called both in a Darling guest while opening a compose window; RFC 5322 angle-addr, comment-stripping, and domain extraction are our own implementation |
 
-Zero ivars, properties, protocols, or methods beyond forwarding and the two parser methods above are fabricated.
+Zero ivars, properties, protocols, or methods beyond forwarding and the three parser methods above are fabricated.
 Internal layout, properties, protocols, and remaining methods of all 6 classes remain unknown.

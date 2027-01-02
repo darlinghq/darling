@@ -16,6 +16,7 @@ struct iigs_dialog {
 	bool modal;
 	uint16_t default_id, line; /* the button, and the line that gets the keys, or 0 */
 	short icon;                /* of an alert, or -1 */
+	struct iigs_loc picture;   /* in its place, if image is not 0 */
 	struct item *items;        /* in the order in which they were made */
 };
 

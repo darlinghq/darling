@@ -12,6 +12,8 @@
 /* Technical Note 100 */
 #define IIGS_TOOL_LOCATOR_VERSION 0x0300u
 #define IIGS_MISC_TOOLS_VERSION 0x0301u
+#define IIGS_SCHEDULER_VERSION 0x0300u
+#define IIGS_ADB_VERSION 0x0300u
 #define IIGS_TEXT_TOOLS_VERSION 0x0300u
 #define IIGS_RESOURCE_VERSION 0x0101u
 #define IIGS_DESK_VERSION 0x0303u
@@ -57,6 +59,12 @@ struct iigs_tool_start {
 	bool running, stopping, disposes; /* disposes: of the record, at the end */
 };
 
+struct iigs_scheduler {
+	bool stopped;
+	unsigned count;
+	uint32_t tasks[4]; /* the oldest first */
+};
+
 struct iigs_tools {
 	struct iigs_tools_host host;
 	struct iigs_tool_slot slots[2][256], defaults[256]; /* the system's tool sets, then the user's; what TLShutDown goes back to */
@@ -73,6 +81,9 @@ struct iigs_tools {
 	struct iigs_tool_start starts[IIGS_GUEST_DEPTH + 1];
 	struct iigs_resources *resources;
 	struct iigs_desk *desk;
+	struct iigs_scheduler scheduler;
+	/* The Apple Desktop Bus Tool Set: what the program has set, configured once it has sent a configuration */
+	struct { uint8_t modes, configuration[3]; bool started, configured; } adb;
 
 	uint8_t battery[256];
 	bool misc_active, misc_data; /* the data that GetAddr points to is in memory */
@@ -83,10 +94,11 @@ struct iigs_tools {
 	uint64_t heartbeat_tick, tick_origin;
 	uint16_t mouse_clamp[4], absolute_clamp[4]; /* least and greatest X, then of Y */
 	struct { uint16_t x, y, mode; bool down; } mouse; /* as last read */
+	bool events_read_mouse; /* the Event Manager is active */
 };
 
 extern const struct iigs_handler_table iigs_locator_handlers, iigs_misc_handlers, iigs_text_handlers, iigs_loader_handlers;
-extern const struct iigs_handler_table iigs_resource_handlers, iigs_desk_handlers;
+extern const struct iigs_handler_table iigs_resource_handlers, iigs_desk_handlers, iigs_scheduler_handlers, iigs_adb_handlers;
 
 uint16_t iigs_start_up_tools(struct iigs_invocation *call);
 uint16_t iigs_shut_down_tools(struct iigs_invocation *call);
@@ -126,6 +138,7 @@ void iigs_misc_failure(struct iigs_dispatch *dispatch, const struct iigs_memory 
 void iigs_misc_reset(struct iigs_tools *tools, struct iigs_memory *memory);
 /* For EMStartUp: the limits of the mouse and of absolute devices, and the heartbeat, which runs while the Event Manager is active */
 void iigs_misc_start_events(struct iigs_tools *tools, struct iigs_memory *memory, const uint16_t limits[4]);
+void iigs_misc_stop_events(struct iigs_tools *tools);
 /* A place of the mouse inside its limits, of which there is a least and a greatest one */
 uint16_t iigs_mouse_between(uint16_t place, const uint16_t *limits);
 

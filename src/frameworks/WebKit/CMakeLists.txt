@@ -21,6 +21,7 @@ set(DYLIB_CURRENT_VERSION "605.1.33")
 set(FRAMEWORK_VERSION "A")
 
 set(webkit_modern_sources
+    src/WKMailMessages.m
     src/NSAttributedString.m
     src/WKBackForwardList.m
     src/WKBackForwardListItem.m
@@ -58,6 +59,7 @@ set(webkit_modern_sources
     src/WKWindowFeatures.m
 )
 set(webkit_arc_sources
+    src/WKMailMessages.m
     src/WKURLSchemeTaskImpl.m
     src/WKFrameInfo.m
     src/WKNavigationAction.m

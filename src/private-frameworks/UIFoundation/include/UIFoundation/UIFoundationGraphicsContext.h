@@ -78,6 +78,9 @@ typedef NS_ENUM(NSInteger, _UIFoundationTextColorRole) {
 
 @optional
 
+// The object of the framework above for the current context (AppKit: an NSGraphicsContext), or nil.
+- (id)currentGraphicsContext;
+
 // A colour object for the role, or nil. Not retained for the caller.
 - (id)textColorForRole:(_UIFoundationTextColorRole)role;
 
@@ -110,6 +113,7 @@ FOUNDATION_EXPORT id<_UIFoundationGraphicsContextProvider> _UIFoundationGraphics
 FOUNDATION_EXPORT CGContextRef _UIFoundationCurrentCGContext(void);
 FOUNDATION_EXPORT BOOL _UIFoundationCurrentContextIsFlipped(void);
 FOUNDATION_EXPORT BOOL _UIFoundationCurrentContextIsDrawingToScreen(void);
+FOUNDATION_EXPORT id _UIFoundationCurrentGraphicsContext(void);
 
 // Wrappers for the optional methods: nil when no provider is registered or it
 // does not implement the method. Ownership is as for the methods.

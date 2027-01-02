@@ -17,6 +17,7 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include <strings.h>
 #include <LaunchServices/LaunchServices.h>
 #include <LaunchServices/LaunchServicesPriv.h>
 #include "LSHostOpen.h"
@@ -40,8 +41,8 @@
 #ifdef LS_UNDEF_PRIVATE
 #undef PRIVATE
 #endif
-#include <darling/commpage_caps.h>
 #endif
+#include <darling/commpage_caps.h>
 #include <uuid/uuid.h>
 #include <pthread.h>
 #include "LSDProtocol.h"
@@ -53,6 +54,7 @@
 #include "LSDeliver.h"
 #include "LSClassic.h"
 #include "LSIIgs.h"
+#include "LSRunnableSlices.h"
 
 static void get_main_executable_info(CFURLRef appURL, CFStringRef *exec, CFStringRef *bundleName, CFDictionaryRef *info);
 static Boolean is_file_url(CFURLRef url);
@@ -65,6 +67,8 @@ struct launch_parameters
 	/* for a single-file application that takes its documents as paths when it starts (file URLs), else NULL */
 	CFArrayRef documents;
 	Boolean printDocuments;
+	/* the name of the program in Contents/MacOS to start instead of CFBundleExecutable, else NULL */
+	CFStringRef executable;
 };
 
 static OSStatus launch_application_pid(CFURLRef appPath, const struct launch_parameters *params, pid_t *outPid);
@@ -778,10 +782,41 @@ OSStatus _LSOpenFromURLSpecWithParameters(const LSLaunchURLSpec *inLaunchSpec, C
  * A URL may be relative to a base URL (a path relative to the caller's current folder, such as open gives). What leaves
  * the process, a launched program's path and the URLs of its events, has no base to resolve it against.
  */
+/*
+ * For the URL of a file in the Contents/MacOS directory of an application bundle, the bundle; *executable is then
+ * the name of the file. NULL for any other URL.
+ */
+static CFURLRef copy_bundle_of_executable(CFURLRef url, CFStringRef *executable)
+{
+	char path[PATH_MAX];
+	struct stat info;
+	char *name, *directory;
+	size_t length;
+
+	if (!CFURLGetFileSystemRepresentation(url, true, (UInt8 *) path, sizeof(path)) || stat(path, &info) != 0 || !S_ISREG(info.st_mode))
+		return NULL;
+	name = strrchr(path, '/');
+	if (name == NULL)
+		return NULL;
+	*name++ = '\0';
+	length = strlen(path);
+	directory = length > strlen("/Contents/MacOS") ? path + length - strlen("/Contents/MacOS") : NULL;
+	if (directory == NULL || strcmp(directory, "/Contents/MacOS") != 0)
+		return NULL;
+	*directory = '\0';
+	length = strlen(path);
+	if (length < 4 || strcasecmp(path + length - 4, ".app") != 0)
+		return NULL;
+	*executable = CFStringCreateWithFileSystemRepresentation(kCFAllocatorDefault, name);
+	if (*executable == NULL)
+		return NULL;
+	return CFURLCreateFromFileSystemRepresentation(kCFAllocatorDefault, (const UInt8 *) path, length, true);
+}
+
 OSStatus _LSOpenFromURLSpecWithInitialEvent(const LSLaunchURLSpec *inLaunchSpec, CFArrayRef argv,
 	CFDictionaryRef environment, const AppleEvent *initialEvent, CFURLRef *outLaunchedURL, pid_t *outApplicationPID)
 {
-	const struct launch_parameters params = { argv, environment, initialEvent };
+	struct launch_parameters params = { argv, environment, initialEvent };
 	LSLaunchURLSpec spec;
 	CFURLRef app = NULL;
 	CFMutableArrayRef items = NULL;
@@ -791,7 +826,24 @@ OSStatus _LSOpenFromURLSpecWithInitialEvent(const LSLaunchURLSpec *inLaunchSpec,
 		return open_from_url_spec(inLaunchSpec, &params, outLaunchedURL, outApplicationPID);
 	spec = *inLaunchSpec;
 	if (spec.appURL != NULL)
+	{
+		CFURLRef bundle;
+
 		spec.appURL = app = CFURLCopyAbsoluteURL(spec.appURL);
+		/*
+		 * QUIRK: the application URL may be that of a program in the Contents/MacOS directory of a bundle, the main
+		 * executable or another one. That program is started, as the application of the bundle. Not documented.
+		 * Evidence: black-box observation of -[NSWorkspace launchApplicationAtURL:options:configuration:error:] on
+		 * macOS 10.14.4 (tier 2): the running application has the bundle's identifier and URL and the named
+		 * executable, which receives the arguments. Test: tests/src/launchservices_bundle_executable.m
+		 */
+		bundle = app != NULL ? copy_bundle_of_executable(app, &params.executable) : NULL;
+		if (bundle != NULL)
+		{
+			CFRelease(app);
+			spec.appURL = app = bundle;
+		}
+	}
 	if (spec.itemURLs != NULL)
 	{
 		items = CFArrayCreateMutable(kCFAllocatorDefault, 0, &kCFTypeArrayCallBacks);
@@ -809,6 +861,8 @@ OSStatus _LSOpenFromURLSpecWithInitialEvent(const LSLaunchURLSpec *inLaunchSpec,
 		CFRelease(app);
 	if (items != NULL)
 		CFRelease(items);
+	if (params.executable != NULL)
+		CFRelease(params.executable);
 	return status;
 }
 
@@ -1093,12 +1147,22 @@ static cpu_type_t ls_architecture_from_name(CFStringRef name)
 	return 0;
 }
 
+#if defined(__arm64__)
+/* What mldr says about the programs it can run besides arm64 ones (darling/commpage_caps.h) */
+static uint8_t ls_arm64_guests(void)
+{
+	return *(const volatile uint8_t *) DARLING_COMMPAGE_ARM64_GUESTS_ADDRESS;
+}
+#endif
+
 static Boolean ls_ppc_runnable(void)
 {
 #if defined(__ppc__)
 	return TRUE;
 #elif defined(__x86_64__) || defined(__i386__)
 	return (*(const uint64_t *) _COMM_PAGE_CPU_CAPABILITIES64 & DARLING_COMMPAGE_CAP_PPC_GUEST) != 0;
+#elif defined(__arm64__)
+	return (ls_arm64_guests() & DARLING_COMMPAGE_ARM64_PPC_GUEST) != 0;
 #else
 	return FALSE;
 #endif
@@ -1298,6 +1362,34 @@ static OSStatus ls_check_executable(const char *path)
 }
 
 /*
+ * An arm64 system may not be able to run Intel programs: mldr has no emulator for them, or the host's kernel gives
+ * too little address space for the x86_64 one. An executable with nothing else is refused here, as an unusable one is
+ * above. A process that runs as x86_64 itself has x86_64, so it is not checked.
+ */
+static OSStatus ls_check_architectures(const char *path)
+{
+#if defined(__arm64__)
+	const uint8_t guests = ls_arm64_guests();
+	const Boolean no_x86_64 = (guests & DARLING_COMMPAGE_ARM64_NO_X86_64) != 0;
+	const Boolean no_i386 = (guests & DARLING_COMMPAGE_ARM64_NO_I386) != 0;
+	unsigned char header[1024];
+	ssize_t got;
+	int fd;
+
+	if (!no_x86_64 && !no_i386)
+		return noErr;
+	fd = open(path, O_RDONLY);
+	if (fd < 0)
+		return noErr;
+	got = read(fd, header, sizeof(header));
+	close(fd);
+	if (got > 0 && ls_no_runnable_slice(header, (size_t) got, no_x86_64, no_i386))
+		return kLSExecutableIncorrectFormat;
+#endif
+	return noErr;
+}
+
+/*
  * A classic application (a single file) is a launchd job like any application, run by the classic launcher with
  * the path of the file. Documents reach an application that takes high-level events as Apple events; one that takes
  * none gets them as further paths of the launcher, which hands them on as its application parameters.
@@ -1480,6 +1572,12 @@ static OSStatus launch_application_pid(CFURLRef appPath, const struct launch_par
 
 	/* Read info.plist, find path to main executable */
 	get_main_executable_info(appPath, &executable, &bundleName, &infoPlist);
+	if (params != NULL && params->executable != NULL)
+	{
+		if (executable != NULL)
+			CFRelease(executable);
+		executable = CFRetain(params->executable);
+	}
 	if (executable == NULL)
 	{
 		goto cleanup;
@@ -1558,6 +1656,8 @@ static OSStatus launch_application_pid(CFURLRef appPath, const struct launch_par
 	}
 
 	status = ls_check_executable(exec);
+	if (status == noErr)
+		status = ls_check_architectures(exec);
 	if (status != noErr)
 		goto cleanup;
 
