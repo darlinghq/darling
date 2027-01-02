@@ -53,7 +53,17 @@ set_target_properties(darling-m68k-elf PROPERTIES
 # the decimal arithmetic and the financial functions that CarbonCore's fp.h shares (SaneDecimal.h, SaneFinancial.h)
 target_include_directories(darling-m68k-elf PRIVATE ${M68K_ROOT}/src/frameworks/CoreServices/src/CarbonCore)
 target_link_libraries(darling-m68k-elf PRIVATE moira)
-target_link_options(darling-m68k-elf PRIVATE -Wl,--no-undefined -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/emu_m68k.map)
+if (APPLE)
+	# a host test build on macOS: the names of the version script as Mach-O's linker wants them
+	file(STRINGS emu_m68k.map M68K_EXPORTS REGEX "^[ \t]*m68k_[a-z0-9_]+;")
+	list(TRANSFORM M68K_EXPORTS REPLACE "^[ \t]*(m68k_[a-z0-9_]+);.*" "_\\1")
+	list(JOIN M68K_EXPORTS "\n" M68K_EXPORTS)
+	file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/emu_m68k.exports "${M68K_EXPORTS}\n")
+	target_link_options(darling-m68k-elf PRIVATE -Wl,-exported_symbols_list,${CMAKE_CURRENT_BINARY_DIR}/emu_m68k.exports)
+	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/emu_m68k.map)
+else()
+	target_link_options(darling-m68k-elf PRIVATE -Wl,--no-undefined -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/emu_m68k.map)
+endif()
 # next to libdarling-ppc.so. A PowerPC program reaches it through libdarling-m68k.dylib (src/native), whose dlopen of the
 # soname finds it there through dlopen_host (src/startup/mldr/elfcalls/dlopen_host.c).
 install(TARGETS darling-m68k-elf DESTINATION libexec/darling/lib)
@@ -128,6 +138,22 @@ set_tests_properties(mldr_m68k_engine PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<
 	SKIP_RETURN_CODE 77)
 m68k_add_jit_variants(mldr_m68k_engine mldr_m68k_engine_test)
 
+# The window mode of the same test (a guest base other than 0, as on macOS arm64), which Linux can run too: a context with a window has no
+# JIT and no translated block, whatever DARLING_M68K_JIT says (test_window_has_no_jit), so that a change that gives it one is seen here.
+add_executable(mldr_m68k_engine_window_test ${M68K_ROOT}/tests/mldr/m68k_engine.c)
+target_include_directories(mldr_m68k_engine_window_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_options(mldr_m68k_engine_window_test PRIVATE -pthread)
+target_link_options(mldr_m68k_engine_window_test PRIVATE -pthread)
+target_link_libraries(mldr_m68k_engine_window_test PRIVATE darling-m68k-elf)
+target_compile_definitions(mldr_m68k_engine_window_test PRIVATE M68K_TEST_WINDOW=1)
+if (EXISTS ${SLJIT_DIR}/sljit_src/sljitLir.c)
+	target_compile_definitions(mldr_m68k_engine_window_test PRIVATE M68K_JIT=1)
+endif()
+add_test(NAME mldr_m68k_engine_window COMMAND mldr_m68k_engine_window_test)
+set_tests_properties(mldr_m68k_engine_window PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>"
+	SKIP_RETURN_CODE 77 TIMEOUT 120)
+m68k_add_jit_variants(mldr_m68k_engine_window mldr_m68k_engine_window_test)
+
 add_executable(mldr_m68k_sane_test ${M68K_ROOT}/tests/mldr/m68k_sane.c)
 target_include_directories(mldr_m68k_sane_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(mldr_m68k_sane_test PRIVATE darling-m68k-elf)
@@ -167,13 +193,42 @@ foreach(seed 1 2 3 4)
 		SKIP_RETURN_CODE 77 TIMEOUT 300)
 endforeach()
 
+# The same tests with guest memory in a window at another host address (tests/mldr/m68k_test_window.h). macOS has no addresses
+# below 4 GiB to give, so there they are always built so.
+foreach(check engine sane sane_pack)
+	set_tests_properties(mldr_m68k_${check} PROPERTIES TIMEOUT 120)
+	if (APPLE)
+		target_compile_definitions(mldr_m68k_${check}_test PRIVATE M68K_TEST_WINDOW)
+	elseif (NOT TARGET mldr_m68k_${check}_window_test)   # the engine test's window program is made above, with its JIT switch and variants
+		add_executable(mldr_m68k_${check}_window_test ${M68K_ROOT}/tests/mldr/m68k_${check}.c)
+		target_include_directories(mldr_m68k_${check}_window_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+		target_compile_definitions(mldr_m68k_${check}_window_test PRIVATE M68K_TEST_WINDOW)
+		target_compile_options(mldr_m68k_${check}_window_test PRIVATE -pthread)
+		target_link_options(mldr_m68k_${check}_window_test PRIVATE -pthread)
+		target_link_libraries(mldr_m68k_${check}_window_test PRIVATE darling-m68k-elf)
+		add_test(NAME mldr_m68k_${check}_window COMMAND mldr_m68k_${check}_window_test)
+		set_tests_properties(mldr_m68k_${check}_window PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>"
+			SKIP_RETURN_CODE 77 TIMEOUT 120)
+	endif()
+endforeach()
+
+# The 68000 instruction tests of SingleStepTests, whose files tests/mldr/m68k_conform.sh fetches: ctest runs only the
+# runner's check of itself, as they are not in this repository
+add_executable(mldr_m68k_conform ${M68K_ROOT}/tests/mldr/m68k_conform.c)
+target_include_directories(mldr_m68k_conform PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(mldr_m68k_conform PRIVATE M68K_TEST_WINDOW)
+target_link_libraries(mldr_m68k_conform PRIVATE darling-m68k-elf)
+add_test(NAME mldr_m68k_conform_self_check COMMAND mldr_m68k_conform --self-check)
+set_tests_properties(mldr_m68k_conform_self_check PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>"
+	TIMEOUT 120)
+
 # The trap dispatcher in the stub page (src/frameworks/Carbon/Classic/classic_dispatch.s), run on this engine over an image
 # from the classic image builder.
 if (TARGET classic_image)
 	add_executable(classic_dispatch_test ${M68K_ROOT}/tests/m68k-classic/check_dispatch.c)
 	target_include_directories(classic_dispatch_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${M68K_ROOT}/tests/m68k-classic)
 	target_compile_options(classic_dispatch_test PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
-	target_link_libraries(classic_dispatch_test PRIVATE darling-m68k-elf classic_image)
+	target_link_libraries(classic_dispatch_test PRIVATE darling-m68k-elf classic_image cfm_front)
 	add_test(NAME classic_dispatch COMMAND classic_dispatch_test)
 	set_tests_properties(classic_dispatch PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>")
 	m68k_add_jit_variants(classic_dispatch classic_dispatch_test)
@@ -182,7 +237,7 @@ if (TARGET classic_image)
 	add_executable(classic_segload_test ${M68K_ROOT}/tests/m68k-classic/check_segload.c)
 	target_include_directories(classic_segload_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${M68K_ROOT}/tests/m68k-classic)
 	target_compile_options(classic_segload_test PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
-	target_link_libraries(classic_segload_test PRIVATE darling-m68k-elf classic_image)
+	target_link_libraries(classic_segload_test PRIVATE darling-m68k-elf classic_image cfm_front)
 	add_test(NAME classic_segload COMMAND classic_segload_test)
 	set_tests_properties(classic_segload PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>")
 	m68k_add_jit_variants(classic_segload classic_segload_test)
@@ -230,7 +285,7 @@ if (TARGET classic_image)
 	add_executable(classic_trace_test ${M68K_ROOT}/tests/m68k-classic/check_trace.c)
 	target_include_directories(classic_trace_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${M68K_ROOT}/tests/m68k-classic)
 	target_compile_options(classic_trace_test PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
-	target_link_libraries(classic_trace_test PRIVATE darling-m68k-elf classic_image)
+	target_link_libraries(classic_trace_test PRIVATE darling-m68k-elf classic_image cfm_front)
 	add_test(NAME classic_trace COMMAND classic_trace_test)
 	set_tests_properties(classic_trace PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>")
 
@@ -239,7 +294,7 @@ if (TARGET classic_image)
 	add_executable(classic_glue_68k_test ${M68K_ROOT}/tests/m68k-classic/check_glue_68k.c)
 	target_include_directories(classic_glue_68k_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${M68K_ROOT}/tests/m68k-classic)
 	target_compile_options(classic_glue_68k_test PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
-	target_link_libraries(classic_glue_68k_test PRIVATE darling-m68k-elf classic_glue classic_image)
+	target_link_libraries(classic_glue_68k_test PRIVATE darling-m68k-elf classic_glue classic_image cfm_front)
 	add_test(NAME classic_glue_68k COMMAND classic_glue_68k_test)
 	set_tests_properties(classic_glue_68k PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>")
 	m68k_add_jit_variants(classic_glue_68k classic_glue_68k_test)
@@ -247,7 +302,7 @@ if (TARGET classic_image)
 	add_executable(classic_sane_test ${M68K_ROOT}/tests/m68k-classic/check_sane.c)
 	target_include_directories(classic_sane_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${M68K_ROOT}/tests/m68k-classic)
 	target_compile_options(classic_sane_test PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
-	target_link_libraries(classic_sane_test PRIVATE darling-m68k-elf classic_image)
+	target_link_libraries(classic_sane_test PRIVATE darling-m68k-elf classic_image cfm_front)
 	add_test(NAME classic_sane COMMAND classic_sane_test)
 	set_tests_properties(classic_sane PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>")
 	m68k_add_jit_variants(classic_sane classic_sane_test)
@@ -295,6 +350,24 @@ if (TARGET classic_image)
 	add_test(NAME classic_cfm68k_start COMMAND classic_cfm68k_start_test ${CFM68K_GEN_DIR} ${CFM68K_FIXTURE}/prebuilt)
 	set_tests_properties(classic_cfm68k_start PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "PASS: [0-9]+ checks" ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>")
 	m68k_add_jit_variants(classic_cfm68k_start classic_cfm68k_start_test ${CFM68K_GEN_DIR} ${CFM68K_FIXTURE}/prebuilt)
+
+	# The same tests with guest memory in a window at another host address, as on a host that has no addresses below 4 GiB to give
+	# (macOS, where they always run so: tests/m68k-classic/classic_engine_test.h)
+	if (NOT APPLE)
+		foreach(check dispatch segload trace glue_68k sane run cfm_run cfm68k_run cfm68k_start)
+			set(CHECK_ARGS)
+			if (check MATCHES "^cfm68k_")
+				set(CHECK_ARGS ${CFM68K_GEN_DIR} ${CFM68K_FIXTURE}/prebuilt)
+			endif()
+			add_test(NAME classic_${check}_window COMMAND classic_${check}_test ${CHECK_ARGS})
+			set_tests_properties(classic_${check}_window PROPERTIES TIMEOUT 60
+				ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>;CLASSIC_TEST_WINDOW=1")
+			# the tests that say so when they are done: a program that ends its run early may exit with 0
+			if (check MATCHES "run$|start$")
+				set_tests_properties(classic_${check}_window PROPERTIES PASS_REGULAR_EXPRESSION "PASS: [0-9]+ checks, 0 failures")
+			endif()
+		endforeach()
+	endif()
 endif()
 
 # LaunchCFMApp's CFM-68K call (task C2): cfm_m68k.c runs a CFM-68K routine on this engine. Its host test prepares a byte-built
@@ -331,6 +404,17 @@ if (TARGET classic_cfm68k_marshal)
 	set_tests_properties(cfm_m68k_imports PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>"
 		SKIP_RETURN_CODE 77 TIMEOUT 60)
 	m68k_add_jit_variants(cfm_m68k_imports test_cfm_m68k_imports)
+endif()
+
+# The same tests with guest memory in a window at another host address, as macOS always runs them (tests/ppc-cfm/cfm_low_probe.h)
+if (NOT APPLE)
+	foreach(check call imports)
+		if (TARGET test_cfm_m68k_${check})
+			add_test(NAME cfm_m68k_${check}_window COMMAND test_cfm_m68k_${check})
+			set_tests_properties(cfm_m68k_${check}_window PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60
+				ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>;CLASSIC_TEST_WINDOW=1")
+		endif()
+	endforeach()
 endif()
 
 # The proof of task C2: PowerPC code (the main of tests/ppc-cfm/call68k_main.s, assembled by the ppc toolchain's as) calls an

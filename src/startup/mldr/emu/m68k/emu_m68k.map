@@ -1,6 +1,7 @@
 {
 	global:
 		m68k_create;
+		m68k_create_window;
 		m68k_run;
 		m68k_instructions;
 		m68k_destroy;

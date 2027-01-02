@@ -50,8 +50,10 @@ static struct classic_carbon_host *self(void *ctx)
 	return ctx;
 }
 
-static int in_guest_range(uintptr_t at, uint32_t length, uint64_t limit)
+static int in_guest_range(const struct classic_carbon_host *c, const void *block, uint32_t length, uint64_t limit)
 {
+	const uintptr_t at = (uintptr_t)block - c->guest_base;  /* a block under the base wraps to an address past any limit */
+
 	return at >= CLASSIC_LOWMEM_SIZE && (uint64_t)at < limit && (uint64_t)length <= limit - (uint64_t)at;
 }
 
@@ -81,8 +83,8 @@ static void *c_new_handle(void *ctx, int32_t size, int clear)
 	void **h = FN(c, clear ? NEW_HANDLE_CLEAR : NEW_HANDLE, void **(*)(int32_t))(size);
 	uint32_t bytes = size > 0 ? (uint32_t)size : 1u;
 
-	if (h && (!in_guest_range((uintptr_t)h, (uint32_t)sizeof *h, c->address_limit)
-		|| (*h && !in_guest_range((uintptr_t)*h, bytes, c->address_limit)))) {
+	if (h && (!in_guest_range(c, h, (uint32_t)sizeof *h, c->address_limit)
+		|| (*h && !in_guest_range(c, *h, bytes, c->address_limit)))) {
 		c_dispose_handle(c, h);
 		c_set_mem_error(c, CLASSIC_MEM_FULL);
 		return NULL;
@@ -96,7 +98,7 @@ static void *c_new_ptr(void *ctx, int32_t size, int clear)
 	void *p = FN(c, clear ? NEW_PTR_CLEAR : NEW_PTR, void *(*)(int32_t))(size);
 	uint32_t bytes = size > 0 ? (uint32_t)size : 1u;
 
-	if (p && !in_guest_range((uintptr_t)p, bytes, c->address_limit)) {
+	if (p && !in_guest_range(c, p, bytes, c->address_limit)) {
 		c_dispose_ptr(c, p);
 		c_set_mem_error(c, CLASSIC_MEM_FULL);
 		return NULL;
@@ -197,6 +199,7 @@ enum classic_status classic_carbon_host_bind(struct classic_carbon_host *c, cons
 			c_handle_size, c_release_resource, c_h_get_state, c_h_set_state, c_reallocate_handle, c_empty_handle, c_set_ptr_size,
 			c_new_empty_handle },
 		.address_limit = DEFAULT_ADDRESS_LIMIT,
+		.guest_base = host->guest_base,
 	};
 	if (!host->find_routine)
 		return classic_fail(err, CLASSIC_ERR_HOST, "the host has no CarbonCore to find the Memory Manager and the Resource Manager in");
@@ -300,7 +303,6 @@ int classic_carbon_host_load_code(struct classic_carbon_host *c, int16_t id, uin
 	uint32_t *length)
 {
 	void **h = get_app_code(c, id);
-	uintptr_t at;
 	int32_t size;
 
 	if (!h || !*h)
@@ -309,13 +311,12 @@ int classic_carbon_host_load_code(struct classic_carbon_host *c, int16_t id, uin
 	if (size <= 0)
 		return 0;
 	FN(c, H_LOCK, void (*)(void *))(h);
-	at = (uintptr_t)*h;
-	if (!in_guest_range(at, (uint32_t)size, limit)) {
+	if (!in_guest_range(c, *h, (uint32_t)size, limit)) {
 		FN(c, H_UNLOCK, void (*)(void *))(h);
 		return 0;
 	}
 	*host = (uint8_t *)*h;
-	*address = (uint32_t)at;
+	*address = (uint32_t)((uintptr_t)*h - c->guest_base);
 	*length = (uint32_t)size;
 	return 1;
 }

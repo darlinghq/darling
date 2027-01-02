@@ -6,7 +6,7 @@ These are read by `LaunchCFMApp` when it runs a 68K program. None of them is nee
 |---|---|---|
 | `DARLING_M68K_MODEL` | `68000` to `68040` | the CPU model the program runs on (default 68030) |
 | `DARLING_M68K_ADDRESSING` | `24`, `32` | the addressing mode, over the rule of `classic_addressing.h` |
-| `DARLING_M68K_JIT` | `0`, `1`, `eager` | the engine's JIT for 68K code. Unset, empty or `1`: on, a block is compiled once it has run often enough; `eager`: at its first run; `0`: off. Any other value is reported and `1` is used. Where the system refuses executable memory, that is reported and the program is interpreted. The 68000 and 68010 models and traced programs are always interpreted |
+| `DARLING_M68K_JIT` | `0`, `1`, `eager` | the engine's JIT for 68K code. Unset, empty or `1`: on, a block is compiled once it has run often enough; `eager`: at its first run; `0`: off. Any other value is reported and `1` is used. Where the system refuses executable memory, that is reported and the program is interpreted. The 68000 and 68010 models, traced programs and contexts with a guest window (`m68k_create_window` with a base other than 0, as on macOS arm64) are always interpreted: for a window every value other than `0` is ignored (one line on stderr if it was set by hand) |
 | `DARLING_M68K_TRACE` | `traps` | the engine names each trap and says how it is served: a cumulative summary every few seconds while the program runs, and at its end, to standard error or to the file `DARLING_M68K_TRACE_OUT` names (appended) |
 | `DARLING_M68K_UNSERVED` | `report` | the untranslated-trap report, below |
 | `DARLING_CLASSIC_IDLE_TRACE` | any | how the program polls, below |
