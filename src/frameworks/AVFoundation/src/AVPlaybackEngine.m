@@ -54,6 +54,14 @@ extern int darling_avutil_available_for(const char* const*, size_t) __attribute_
 
 #pragma mark - Media
 
+static int64_t avpe_rescale(int64_t v, int64_t num, int64_t den)
+{
+	if (den <= 0)
+		return 0;
+	__int128 q = ((__int128)v * (__int128)num) / den;
+	return q > INT64_MAX ? INT64_MAX : (q < INT64_MIN ? INT64_MIN : (int64_t)q);
+}
+
 struct AVPEMedia {
 	AVFormatContext *format;
 	AVIOContext *io;
@@ -61,6 +69,8 @@ struct AVPEMedia {
 	int64_t fileSize;
 	int videoIndex;
 	int audioIndex;
+	int videoTrack;
+	int audioTrack;
 	int64_t durationUs;
 	int64_t startUs; // media time zero in the container's own timeline
 	int trackCount;
@@ -217,6 +227,8 @@ static AVPEMedia *media_open(const char *path)
 	media->fd = open(path, O_RDONLY | O_CLOEXEC);
 	media->videoIndex = -1;
 	media->audioIndex = -1;
+	media->videoTrack = -1;
+	media->audioTrack = -1;
 	struct stat st;
 	if (media->fd < 0 || fstat(media->fd, &st) != 0 || !S_ISREG(st.st_mode)) {
 		AVPEMediaClose(media);
@@ -286,6 +298,7 @@ static AVPEMedia *media_open(const char *path)
 			track->decodable = video_codec_type(par->codec_id) != 0 && par->width > 0 && par->height > 0;
 			if (media->videoIndex < 0 && track->decodable) {
 				media->videoIndex = (int)i;
+				media->videoTrack = media->trackCount - 1;
 				media->startUs = stream_start_us(stream);
 			}
 		}
@@ -305,8 +318,10 @@ static AVPEMedia *media_open(const char *path)
 			} else if (par->codec_tag != 0) {
 				track->codecType = __builtin_bswap32(par->codec_tag);
 			}
-			if (media->audioIndex < 0 && track->decodable)
+			if (media->audioIndex < 0 && track->decodable) {
 				media->audioIndex = (int)i;
+				media->audioTrack = media->trackCount - 1;
+			}
 		}
 		if (type == AVPETrackMetadata || type == AVPETrackTimecode) {
 			if (par->codec_tag != 0)
@@ -484,7 +499,8 @@ const AVPETrackInfo *AVPEMediaTrack(const AVPEMedia *media, int index)
 
 typedef struct PNode {
 	struct PNode *next;
-	AVPacket *packet; // NULL for a seek marker
+	bool hasPacket; // false for a seek marker
+	AVPEPacket pkt;
 	int64_t targetUs;
 	uint64_t token;
 	uint64_t gen;
@@ -504,8 +520,8 @@ static void pq_push(PQueue *queue, PNode *node)
 		queue->head = node;
 	queue->tail = node;
 	queue->count++;
-	if (node->packet)
-		queue->bytes += (size_t)node->packet->size;
+	if (node->hasPacket)
+		queue->bytes += node->pkt.size;
 }
 
 static PNode *pq_pop(PQueue *queue)
@@ -517,15 +533,15 @@ static PNode *pq_pop(PQueue *queue)
 	if (!queue->head)
 		queue->tail = NULL;
 	queue->count--;
-	if (node->packet)
-		queue->bytes -= (size_t)node->packet->size;
+	if (node->hasPacket)
+		queue->bytes -= node->pkt.size;
 	return node;
 }
 
 static void node_free(PNode *node)
 {
-	if (node->packet)
-		av_packet_free(&node->packet);
+	if (node->hasPacket)
+		free(node->pkt.data);
 	free(node);
 }
 
@@ -534,7 +550,7 @@ static void pq_flush(PQueue *queue, uint64_t *tokens, size_t *tokenCount, size_t
 {
 	PNode *node;
 	while ((node = pq_pop(queue))) {
-		if (!node->packet && node->token != 0 && tokens && *tokenCount < tokenCapacity)
+		if (!node->hasPacket && node->token != 0 && tokens && *tokenCount < tokenCapacity)
 			tokens[(*tokenCount)++] = node->token;
 		node_free(node);
 	}
@@ -570,7 +586,8 @@ typedef struct {
 	bool needFirstPosition;
 	int64_t streamFrame;     // the media frame the converter's next output frame belongs to
 
-	AVPacket *inPacket;      // the packet the converter is working on
+	bool hasInPacket;        // whether inPacket holds a packet the converter is working on
+	AVPEPacket inPacket;
 	size_t inOffset;         // bytes of it given (linear PCM is given in slices)
 	AudioStreamPacketDescription inDescription;
 
@@ -768,7 +785,7 @@ static void decoded_frame(void *refCon, void *sourceFrameRefCon, OSStatus status
 	AVPEEngine *engine = refCon;
 	if (status != noErr || !imageBuffer || !CMTIME_IS_VALID(pts))
 		return;
-	int64_t ptsUs = pts.timescale == US_PER_SEC ? pts.value : av_rescale(pts.value, US_PER_SEC, pts.timescale);
+	int64_t ptsUs = pts.timescale == US_PER_SEC ? pts.value : avpe_rescale(pts.value, US_PER_SEC, pts.timescale);
 	if (ptsUs < 0 || interrupted(engine, engine->videoGen))
 		return;
 
@@ -902,51 +919,50 @@ static CMVideoFormatDescriptionRef video_format_description(const AVCodecParamet
 static bool create_format_description(AVPEEngine *engine)
 {
 	AVPEMedia *media = engine->media;
-	if (media->videoIndex < 0)
+	if (media->videoTrack < 0)
 		return false;
-	engine->formatDescription = video_format_description(media->format->streams[media->videoIndex]->codecpar);
+	engine->formatDescription = (CMVideoFormatDescriptionRef)AVPEMediaCopyFormatDescription(media, media->videoTrack);
 	return engine->formatDescription != NULL;
 }
 
-static void decode_packet(AVPEEngine *engine, const AVPacket *packet)
+static void decode_packet(AVPEEngine *engine, const AVPEPacket *pkt)
 {
-	if (!engine->session || packet->size <= 0)
+	if (!engine->session || pkt->size == 0 || pkt->timeScale <= 0)
 		return;
-	AVPEMedia *media = engine->media;
-	const AVStream *stream = media->format->streams[media->videoIndex];
-	const AVRational micro = { 1, US_PER_SEC };
-
-	int64_t pts = packet->pts != AV_NOPTS_VALUE ? packet->pts : packet->dts;
-	if (pts == AV_NOPTS_VALUE)
-		return;
-	int64_t dts = packet->dts != AV_NOPTS_VALUE ? packet->dts : pts;
 
 	CMSampleTimingInfo timing;
-	timing.presentationTimeStamp = CMTimeMake(av_rescale_q(pts, stream->time_base, micro) - media->startUs, US_PER_SEC);
-	timing.decodeTimeStamp = CMTimeMake(av_rescale_q(dts, stream->time_base, micro) - media->startUs, US_PER_SEC);
-	timing.duration = packet->duration > 0 ? CMTimeMake(av_rescale_q(packet->duration, stream->time_base, micro), US_PER_SEC)
-	                                       : kCMTimeInvalid;
+	timing.presentationTimeStamp = CMTimeMake(avpe_rescale(pkt->pts, US_PER_SEC, pkt->timeScale), US_PER_SEC);
+	timing.decodeTimeStamp = CMTimeMake(avpe_rescale(pkt->dts, US_PER_SEC, pkt->timeScale), US_PER_SEC);
+	timing.duration = pkt->duration > 0 ? CMTimeMake(avpe_rescale(pkt->duration, US_PER_SEC, pkt->timeScale), US_PER_SEC)
+	                                    : kCMTimeInvalid;
 
-	void *copy = malloc((size_t)packet->size);
+	void *copy = malloc(pkt->size);
 	if (!copy)
 		return;
-	memcpy(copy, packet->data, (size_t)packet->size);
+	memcpy(copy, pkt->data, pkt->size);
 
 	CMBlockBufferRef block = NULL;
-	OSStatus status = CMBlockBufferCreateWithMemoryBlock(kCFAllocatorDefault, copy, (size_t)packet->size,
-		kCFAllocatorMalloc, NULL, 0, (size_t)packet->size, 0, &block);
+	OSStatus status = CMBlockBufferCreateWithMemoryBlock(kCFAllocatorDefault, copy, pkt->size,
+		kCFAllocatorMalloc, NULL, 0, pkt->size, 0, &block);
 	if (status != noErr || !block) {
 		free(copy);
 		return;
 	}
 
-	size_t size = (size_t)packet->size;
+	size_t size = pkt->size;
 	CMSampleBufferRef sample = NULL;
 	status = CMSampleBufferCreate(kCFAllocatorDefault, block, true, NULL, NULL, engine->formatDescription,
 		1, 1, &timing, 1, &size, &sample);
 	CFRelease(block);
 	if (status != noErr || !sample)
 		return;
+
+	if (!pkt->keyFrame) {
+		CFArrayRef att = CMSampleBufferGetSampleAttachmentsArray(sample, true);
+		if (att && CFArrayGetCount(att) > 0)
+			CFDictionarySetValue((CFMutableDictionaryRef)CFArrayGetValueAtIndex(att, 0),
+				kCMSampleAttachmentKey_NotSync, kCFBooleanTrue);
+	}
 
 	// Synchronous: the frames this packet completes come out through decoded_frame before it returns (those
 	// the decoder's threads and B-frame reordering hold back come out with later packets, or in flush_decoder).
@@ -994,17 +1010,13 @@ static PNode *queue_take(AVPEEngine *engine, PQueue *queue);
 // keyframe is returned and *skipped is set. Returns first when no keyframe qualifies.
 static PNode *skip_to_keyframe_locked(AVPEEngine *engine, PNode *first, bool *skipped)
 {
-	AVPEMedia *media = engine->media;
-	const AVStream *stream = media->format->streams[media->videoIndex];
-	const AVRational micro = { 1, US_PER_SEC };
 	PNode *last = NULL;
 	for (PNode *node = engine->videoQueue.head; node; node = node->next) {
-		if (!node->packet)
+		if (!node->hasPacket)
 			break; // a seek marker: what follows belongs to another seek
-		if (!(node->packet->flags & AV_PKT_FLAG_KEY))
+		if (!node->pkt.keyFrame || node->pkt.timeScale <= 0)
 			continue;
-		int64_t pts = node->packet->pts != AV_NOPTS_VALUE ? node->packet->pts : node->packet->dts;
-		if (pts != AV_NOPTS_VALUE && av_rescale_q(pts, stream->time_base, micro) - media->startUs <= engine->prerollTargetUs)
+		if (avpe_rescale(node->pkt.pts, US_PER_SEC, node->pkt.timeScale) <= engine->prerollTargetUs)
 			last = node;
 	}
 	if (!last)
@@ -1029,7 +1041,7 @@ static void *video_main(void *arg)
 				break;
 			if (engine->videoQueue.head) {
 				node = queue_take(engine, &engine->videoQueue);
-				if (node->packet && engine->prerolling) {
+				if (node->hasPacket && engine->prerolling) {
 					node = skip_to_keyframe_locked(engine, node, &skipped);
 				}
 				break;
@@ -1046,7 +1058,7 @@ static void *video_main(void *arg)
 
 		if (end) {
 			video_reach_end(engine);
-		} else if (!node->packet) {
+		} else if (!node->hasPacket) {
 			video_begin_seek(engine, node);
 		} else {
 			if (skipped) {
@@ -1054,7 +1066,7 @@ static void *video_main(void *arg)
 				create_session(engine);
 				release_held(engine);
 			}
-			decode_packet(engine, node->packet);
+			decode_packet(engine, &node->pkt);
 		}
 		if (node)
 			node_free(node);
@@ -1065,6 +1077,15 @@ static void *video_main(void *arg)
 
 #pragma mark - Audio
 
+static void audio_drop_packet(AudioState *audio)
+{
+	if (audio->hasInPacket) {
+		free(audio->inPacket.data);
+		memset(&audio->inPacket, 0, sizeof(audio->inPacket));
+		audio->hasInPacket = false;
+	}
+}
+
 // Linear PCM is handed over in slices of what the converter asks for; compressed audio in whole packets.
 static OSStatus audio_input(AudioConverterRef converter, UInt32 *packets, AudioBufferList *data,
                             AudioStreamPacketDescription **descriptions, void *context)
@@ -1073,15 +1094,15 @@ static OSStatus audio_input(AudioConverterRef converter, UInt32 *packets, AudioB
 	AudioState *audio = &engine->audio;
 	const bool pcm = audio->source.mFormatID == kAudioFormatLinearPCM;
 
-	if (audio->inPacket && audio->inOffset >= (size_t)audio->inPacket->size)
-		av_packet_free(&audio->inPacket);
+	if (audio->hasInPacket && audio->inOffset >= audio->inPacket.size)
+		audio_drop_packet(audio);
 
-	if (!audio->inPacket) {
+	if (!audio->hasInPacket) {
 		pthread_mutex_lock(&engine->lock);
 		PNode *head = engine->audioQueue.head;
 		bool end = false;
 		PNode *node = NULL;
-		if (head && head->packet)
+		if (head && head->hasPacket)
 			node = queue_take(engine, &engine->audioQueue);
 		else if (!head)
 			end = engine->demuxEOF;
@@ -1100,25 +1121,24 @@ static OSStatus audio_input(AudioConverterRef converter, UInt32 *packets, AudioB
 			return end ? noErr : AUDIO_NO_DATA_YET;
 		}
 
-		audio->inPacket = node->packet;
-		node->packet = NULL;
+		audio->inPacket = node->pkt;
+		audio->hasInPacket = true;
+		node->hasPacket = false;
+		node->pkt.data = NULL;
 		node_free(node);
 		audio->inOffset = 0;
 
 		if (audio->needFirstPosition) {
-			AVPEMedia *media = engine->media;
-			const AVStream *stream = media->format->streams[media->audioIndex];
-			int64_t pts = audio->inPacket->pts != AV_NOPTS_VALUE ? audio->inPacket->pts : audio->inPacket->dts;
-			if (pts != AV_NOPTS_VALUE) {
-				int64_t us = av_rescale_q(pts, stream->time_base, (AVRational){ 1, US_PER_SEC }) - media->startUs;
-				audio->streamFrame = av_rescale(us, (int64_t)audio->output.mSampleRate, US_PER_SEC);
+			if (audio->inPacket.timeScale > 0) {
+				int64_t us = avpe_rescale(audio->inPacket.pts, US_PER_SEC, audio->inPacket.timeScale);
+				audio->streamFrame = avpe_rescale(us, (int64_t)audio->output.mSampleRate, US_PER_SEC);
 			}
 			audio->needFirstPosition = false;
 		}
 	}
 
-	AVPacket *packet = audio->inPacket;
-	size_t bytes = (size_t)packet->size - audio->inOffset;
+	const AVPEPacket *packet = &audio->inPacket;
+	size_t bytes = packet->size - audio->inOffset;
 	if (pcm) {
 		size_t frameBytes = audio->source.mBytesPerFrame;
 		size_t frames = bytes / frameBytes;
@@ -1141,7 +1161,7 @@ static OSStatus audio_input(AudioConverterRef converter, UInt32 *packets, AudioB
 	}
 	audio->inOffset += bytes;
 	if (pcm && bytes == 0)
-		audio->inOffset = (size_t)packet->size; // a fragment of a frame at the end
+		audio->inOffset = packet->size; // a fragment of a frame at the end
 	return noErr;
 }
 
@@ -1253,8 +1273,7 @@ static void audio_close(AVPEEngine *engine)
 	if (audio->converter)
 		AudioConverterDispose(audio->converter);
 	audio->converter = NULL;
-	if (audio->inPacket)
-		av_packet_free(&audio->inPacket);
+	audio_drop_packet(audio);
 	free(audio->src);
 	free(audio->decoded);
 	audio->src = audio->decoded = NULL;
@@ -1368,11 +1387,10 @@ static void audio_begin_seek(AVPEEngine *engine, const PNode *marker)
 		AudioConverterReset(audio->converter);
 		audio_clear_output(engine);
 	}
-	if (audio->inPacket)
-		av_packet_free(&audio->inPacket);
+	audio_drop_packet(audio);
 	audio->inOffset = 0;
 	int64_t targetFrame = audio->converter
-		? av_rescale(marker->targetUs, (int64_t)audio->output.mSampleRate, US_PER_SEC) : 0;
+		? avpe_rescale(marker->targetUs, (int64_t)audio->output.mSampleRate, US_PER_SEC) : 0;
 	audio->srcBase = targetFrame;
 	audio->srcCount = 0;
 	audio->srcPos = 0;
@@ -1546,7 +1564,7 @@ static bool audio_produce(AVPEEngine *engine, int index, double rate)
 static void audio_restart_at(AVPEEngine *engine, int64_t mediaUs)
 {
 	AudioState *audio = &engine->audio;
-	int64_t frame = av_rescale(mediaUs, (int64_t)audio->output.mSampleRate, US_PER_SEC);
+	int64_t frame = avpe_rescale(mediaUs, (int64_t)audio->output.mSampleRate, US_PER_SEC);
 	if (frame < audio->srcBase || frame > audio->srcBase + audio->srcCount)
 		return;
 	audio_clear_output(engine);
@@ -1562,7 +1580,7 @@ static void audio_discard_packets(AVPEEngine *engine)
 		pthread_mutex_unlock(&engine->lock);
 		if (!node)
 			return;
-		bool marker = !node->packet;
+		bool marker = !node->hasPacket;
 		if (marker) {
 			AudioState *audio = &engine->audio;
 			audio_finish_preroll(engine, false);
@@ -1620,7 +1638,7 @@ static void *audio_main(void *arg)
 		const bool algorithmChanged = engine->algorithmChanged;
 		const AVPEAudioAlgorithm algorithm = engine->audioAlgorithm;
 		engine->algorithmChanged = false;
-		bool markerNext = engine->audioQueue.head && !engine->audioQueue.head->packet;
+		bool markerNext = engine->audioQueue.head && !engine->audioQueue.head->hasPacket;
 		int freeIndex = -1;
 		for (int i = 0; i < AUDIO_BUFFERS; i++) {
 			if (!audio->busy[i]) {
@@ -1712,7 +1730,7 @@ static void *audio_main(void *arg)
 
 		if (markerNext) {
 			pthread_mutex_lock(&engine->lock);
-			PNode *node = engine->audioQueue.head && !engine->audioQueue.head->packet ? queue_take(engine, &engine->audioQueue) : NULL;
+			PNode *node = engine->audioQueue.head && !engine->audioQueue.head->hasPacket ? queue_take(engine, &engine->audioQueue) : NULL;
 			pthread_mutex_unlock(&engine->lock);
 			if (node) {
 				audio_begin_seek(engine, node);
@@ -1729,11 +1747,11 @@ static void *audio_main(void *arg)
 
 		// Nothing to do until a packet or a free buffer shows up, or something changes.
 		pthread_mutex_lock(&engine->lock);
-		bool work = engine->audioQueue.head && (!engine->audioQueue.head->packet || audio->streamDone == false);
+		bool work = engine->audioQueue.head && (!engine->audioQueue.head->hasPacket || audio->streamDone == false);
 		bool freeNow = false;
 		for (int i = 0; i < AUDIO_BUFFERS; i++)
 			freeNow |= !audio->busy[i];
-		if (!engine->exiting && !(work && freeNow) && !(engine->audioQueue.head && !engine->audioQueue.head->packet) &&
+		if (!engine->exiting && !(work && freeNow) && !(engine->audioQueue.head && !engine->audioQueue.head->hasPacket) &&
 		    !(engine->rateChanged || engine->volumeDirty || engine->algorithmChanged))
 			wait_locked(engine, 20000);
 		pthread_mutex_unlock(&engine->lock);
@@ -1793,17 +1811,16 @@ static void media_seek_to_keyframe(AVPEMedia *media, int index, int64_t targetUs
 static void demux_seek(AVPEEngine *engine, int64_t targetUs)
 {
 	AVPEMedia *media = engine->media;
-	int index = media->videoIndex >= 0 && engine->hasVideo ? media->videoIndex : media->audioIndex;
-	if (index < 0)
+	int track = media->videoTrack >= 0 && engine->hasVideo ? media->videoTrack : media->audioTrack;
+	if (track < 0)
 		return;
-	media_seek_to_keyframe(media, index, targetUs);
+	AVPEMediaSeek(media, track, targetUs);
 }
 
 static void *demux_main(void *arg)
 {
 	AVPEEngine *engine = arg;
 	AVPEMedia *media = engine->media;
-	AVPacket *packet = av_packet_alloc();
 
 	for (;;) {
 		pthread_mutex_lock(&engine->lock);
@@ -1875,7 +1892,9 @@ static void *demux_main(void *arg)
 			continue;
 		}
 
-		if (!packet || av_read_frame(media->format, packet) < 0) {
+		AVPEPacket pkt;
+		memset(&pkt, 0, sizeof(pkt));
+		if (!AVPEMediaReadPacket(media, &pkt)) {
 			pthread_mutex_lock(&engine->lock);
 			engine->demuxEOF = true;
 			pthread_cond_broadcast(&engine->wake);
@@ -1884,31 +1903,27 @@ static void *demux_main(void *arg)
 		}
 
 		PQueue *queue = NULL;
-		if (engine->hasVideo && packet->stream_index == media->videoIndex)
+		if (engine->hasVideo && pkt.streamIndex == media->videoIndex)
 			queue = &engine->videoQueue;
-		else if (engine->hasAudio && packet->stream_index == media->audioIndex)
+		else if (engine->hasAudio && pkt.streamIndex == media->audioIndex)
 			queue = &engine->audioQueue;
 		if (!queue) {
-			av_packet_unref(packet);
+			free(pkt.data);
 			continue;
 		}
 		PNode *node = calloc(1, sizeof(*node));
-		AVPacket *owned = av_packet_alloc();
-		if (!node || !owned) {
-			free(node);
-			av_packet_free(&owned);
-			av_packet_unref(packet);
+		if (!node) {
+			free(pkt.data);
 			continue;
 		}
-		av_packet_move_ref(owned, packet);
-		node->packet = owned;
+		node->hasPacket = true;
+		node->pkt = pkt;
 		pthread_mutex_lock(&engine->lock);
 		pq_push(queue, node);
 		pthread_cond_broadcast(&engine->wake);
 		pthread_mutex_unlock(&engine->lock);
 	}
 
-	av_packet_free(&packet);
 	return NULL;
 }
 
