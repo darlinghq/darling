@@ -135,6 +135,7 @@ id ABMake(Class class)
     return [[[class alloc] init] autorelease];
 }
 
+#if __BLOCKS__
 void ABRunWithLock(id<NSLocking> lock, void (^block)(void))
 {
     [lock lock];
@@ -144,6 +145,7 @@ void ABRunWithLock(id<NSLocking> lock, void (^block)(void))
         [lock unlock];
     }
 }
+#endif
 
 // Keeps the proportions and never enlarges.
 NSSize ABScaleDownSizeToFitSize(NSSize size, NSSize fit)
@@ -175,6 +177,7 @@ NSDictionary *_ABDictionaryOfMetrics(NSString *names, ...)
     return metrics;
 }
 
+#if __BLOCKS__
 BOOL (^ABValueIsNotNull)(id<NSCopying> key, id value) = ^BOOL(id<NSCopying> key, id value) { return value != [NSNull null]; };
 BOOL (^ABTableEntryIsPersonEntry)(id entry) = ^BOOL(id entry) { return [entry isKindOfClass:[ABPersonEntry class]]; };
 BOOL (^sABRecordIsReadOnly)(id record) = ^BOOL(id record) { return [record isReadOnly]; };
@@ -186,3 +189,4 @@ id (^ABRecordToUniqueIdTransform)(id record) = ^id(id record) {
 NSArray *(^ABPersonEntryBackingRecordIdentifiersTransform)(id entry) = ^NSArray *(id entry) {
     return [entry isKindOfClass:[ABPersonEntry class]] ? [NSArray array] : nil;
 };
+#endif

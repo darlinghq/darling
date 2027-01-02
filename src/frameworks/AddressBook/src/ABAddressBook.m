@@ -21,16 +21,21 @@
 #import <AddressBook/ABPerson.h>
 #import <AddressBook/ABGlobals.h>
 #import <darling-stub-forwarding.h>
+#include <pthread.h>
+
+static ABAddressBook *shared;
+
+static void createShared(void)
+{
+    shared = [[ABAddressBook alloc] init];
+}
 
 @implementation ABAddressBook
 
 + (ABAddressBook *) sharedAddressBook
 {
-    static ABAddressBook *shared = nil;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        shared = [[ABAddressBook alloc] init];
-    });
+    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    pthread_once(&once, createShared);
     return shared;
 }
 

@@ -19,9 +19,16 @@
 
 #import <OSAKit/OSALanguageInstance.h>
 #import <OSAKit/OSALanguage.h>
-#include <dispatch/dispatch.h>
+#include <pthread.h>
 #include <OpenScripting/OpenScripting.h>
 #import <darling-stub-forwarding.h>
+
+static ComponentInstance defaultInstance;
+
+static void openDefaultInstance(void)
+{
+    defaultInstance = OpenDefaultComponent(kOSAComponentType, kAppleScriptSubtype);
+}
 
 // A language instance is one instance of its language's scripting component, opened when first asked for.
 @implementation OSALanguageInstance
@@ -33,12 +40,9 @@
 
 + (ComponentInstance)defaultAppleScriptComponentInstance
 {
-    static ComponentInstance instance;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        instance = OpenDefaultComponent(kOSAComponentType, kAppleScriptSubtype);
-    });
-    return instance;
+    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    pthread_once(&once, openDefaultInstance);
+    return defaultInstance;
 }
 
 - (instancetype)initWithLanguage:(OSALanguage *)language

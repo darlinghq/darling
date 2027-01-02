@@ -89,3 +89,8 @@ add_framework(CoreAudioKit
 )
 
 add_subdirectory(iOSSupport)
+
+# The ppc slice (opt-in, see cmake/darling_ppc.cmake)
+if (DARLING_PPC)
+	darling_ppc_objc_framework(CoreAudioKit LIBRARIES AppKit)
+endif ()

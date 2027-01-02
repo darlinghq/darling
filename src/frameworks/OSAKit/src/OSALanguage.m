@@ -18,28 +18,32 @@
 */
 
 #import <OSAKit/OSALanguage.h>
-#include <dispatch/dispatch.h>
+#include <pthread.h>
 #include <OpenScripting/OpenScripting.h>
 #import <darling-stub-forwarding.h>
 
 // OSAKit reports the AppleScript language; its features are the OSA feature flags of Darling's AppleScript component.
 static const OSType kOSAScriptingComponentType = 'osa ';
 
+static OSALanguage *appleScript;
+
+static void createAppleScript(void)
+{
+    appleScript = [[OSALanguage alloc] init];
+}
+
 @implementation OSALanguage
 
 + (OSALanguage *)appleScriptLanguage
 {
-    static OSALanguage *appleScript;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        appleScript = [[OSALanguage alloc] init];
-    });
+    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    pthread_once(&once, createAppleScript);
     return appleScript;
 }
 
 + (NSArray *)availableLanguages
 {
-    return @[ [self appleScriptLanguage] ];
+    return [NSArray arrayWithObject:[self appleScriptLanguage]];
 }
 
 + (OSALanguage *)defaultLanguage

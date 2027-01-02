@@ -131,3 +131,29 @@ target_include_directories(OpenAL BEFORE PRIVATE
 )
 target_compile_definitions(OpenAL PRIVATE AL_BUILD_LIBRARY AL_ALEXT_PROTOTYPES)
 set_target_properties(OpenAL PROPERTIES CXX_STANDARD 14 CXX_STANDARD_REQUIRED ON)
+
+# The ppc slice (opt-in, see cmake/darling_ppc.cmake)
+if (DARLING_PPC)
+	set(cf_ppc_mirror_dir "${CMAKE_BINARY_DIR}/src/external/corefoundation/ppc-mirror")
+	darling_ppc_library(OpenAL
+		SOURCES ${openal_sources}
+		COMPILE_DEPENDS "${openal_gen_dir}/bsinc_inc.h" "${cf_ppc_mirror_dir}/corefoundation.stamp"
+		DEFINITIONS -DAL_BUILD_LIBRARY -DAL_ALEXT_PROTOTYPES
+		INCLUDE_DIRECTORIES
+			"${CMAKE_CURRENT_SOURCE_DIR}/config"
+			"${openal_gen_dir}"
+			"${OPENAL_SOFT_DIR}/include"
+			"${OPENAL_SOFT_DIR}/common"
+			"${OPENAL_SOFT_DIR}/alc"
+			"${OPENAL_SOFT_DIR}"
+			"${cf_ppc_mirror_dir}/corefoundation" "${cf_ppc_mirror_dir}/corefoundation/include"
+		LINK_OPTIONS -exported_symbols_list "${CMAKE_CURRENT_SOURCE_DIR}/OpenAL.exp"
+		OUTPUT_NAME OpenAL
+		INSTALL_NAME /System/Library/Frameworks/OpenAL.framework/Versions/A/OpenAL
+		COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION}
+		CURRENT_VERSION ${DYLIB_CURRENT_VERSION}
+		LIBRARIES system cxx CoreFoundation CoreAudio AudioToolbox gcc_s_1
+		STATIC_LIBGCC)
+	add_dependencies(OpenAL_ppc cf_ppc_mirror)
+	darling_ppc_merge(OpenAL OpenAL)
+endif ()

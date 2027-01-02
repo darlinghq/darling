@@ -20,7 +20,14 @@
 #import <Automator/AMWorkflowPersonality.h>
 #import <Automator/AMGeneralWorkflowPersonality.h>
 #import <darling-stub-forwarding.h>
-#include <dispatch/dispatch.h>
+#include <pthread.h>
+
+static AMGeneralWorkflowPersonality *shared;
+
+static void createShared(void)
+{
+    shared = [[AMGeneralWorkflowPersonality alloc] init];
+}
 
 @implementation AMWorkflowPersonality
 
@@ -28,11 +35,8 @@
 // measured on a real Mac whether a fresh instance or singleton is returned.
 + (AMWorkflowPersonality *)generalWorkflowPersonality
 {
-    static AMGeneralWorkflowPersonality *shared = nil;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        shared = [[AMGeneralWorkflowPersonality alloc] init];
-    });
+    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    pthread_once(&once, createShared);
     return shared;
 }
 

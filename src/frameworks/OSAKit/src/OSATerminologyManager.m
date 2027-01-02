@@ -19,17 +19,21 @@
 
 #import <OSAKit/OSATerminologyManager.h>
 #import <darling-stub-forwarding.h>
-#include <dispatch/dispatch.h>
+#include <pthread.h>
+
+static OSATerminologyManager *shared;
+
+static void createShared(void)
+{
+    shared = [[OSATerminologyManager alloc] init];
+}
 
 @implementation OSATerminologyManager
 
 + (instancetype)sharedTerminologyManager
 {
-    static OSATerminologyManager *shared;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        shared = [[OSATerminologyManager alloc] init];
-    });
+    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    pthread_once(&once, createShared);
     return shared;
 }
 

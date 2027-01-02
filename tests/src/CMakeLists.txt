@@ -8960,6 +8960,38 @@ if (TARGET FindMyCore AND TARGET FindMyBase AND TARGET swiftos AND SWIFT_TOOLCHA
 	endforeach()
 endif()
 
+# Frameworks that programs link and may use little of
+if (TARGET AddressBook AND TARGET OpenAL AND TARGET InputMethodKit)
+	darling_guest_test(framework_slices_load)
+	if (DARLING_PPC AND TARGET AddressBook_ppc)
+		darling_ppc_executable(framework_slices_load_ppc
+			SOURCES framework_slices_load.c
+			START_FILE crt1.10.5
+			LINK_OPTIONS -pagezero_size 0x10000
+			LIBRARIES system objc)
+		add_custom_target(framework_slices_load_ppc_build ALL)
+		add_dependencies(framework_slices_load_ppc_build framework_slices_load_ppc_ppc)
+		add_test(NAME framework_slices_load_ppc COMMAND ${DARLING_TEST_RUNNER} "$<TARGET_PROPERTY:framework_slices_load_ppc_ppc,PPC_FILE>")
+		set_tests_properties(framework_slices_load_ppc PROPERTIES TIMEOUT 240)
+	endif()
+endif()
+
+# OpenAL rendered into memory
+if (TARGET OpenAL)
+	darling_guest_test(openal_loopback LIBRARIES OpenAL)
+	if (DARLING_PPC)
+		darling_ppc_executable(openal_loopback_ppc
+			SOURCES openal_loopback.c
+			START_FILE crt1.10.5
+			LINK_OPTIONS -pagezero_size 0x10000
+			LIBRARIES system OpenAL)
+		add_custom_target(openal_loopback_ppc_build ALL)
+		add_dependencies(openal_loopback_ppc_build openal_loopback_ppc_ppc)
+		add_test(NAME openal_loopback_ppc COMMAND ${DARLING_TEST_RUNNER} "$<TARGET_PROPERTY:openal_loopback_ppc_ppc,PPC_FILE>")
+		set_tests_properties(openal_loopback_ppc PROPERTIES TIMEOUT 240)
+	endif()
+endif()
+
 # CoreMIDI within one process, and the C AudioSession interface
 darling_guest_test(coremidi_virtual LIBRARIES CoreMIDI CoreFoundation)
 darling_guest_test(coremidi_scheduling LIBRARIES CoreMIDI CoreFoundation)

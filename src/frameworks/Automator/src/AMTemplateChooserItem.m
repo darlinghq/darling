@@ -24,7 +24,7 @@
 
 + (NSArray *)templateChooserItems
 {
-    return @[ [[[self alloc] init] autorelease] ];
+    return [NSArray arrayWithObject:[[[self alloc] init] autorelease]];
 }
 
 - (NSString *)imageTitle
