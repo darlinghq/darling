@@ -38,6 +38,7 @@ set(mldr_sources
 	elfcalls/threads.c
 	elfcalls/thread_stack.c
 	elfcalls/write_watch.c
+	elfcalls/host_file.c
 )
 
 if (NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
@@ -399,6 +400,11 @@ target_link_libraries(mldr_write_watch_test PRIVATE -lpthread)
 add_test(NAME mldr_write_watch COMMAND mldr_write_watch_test)
 set_tests_properties(mldr_write_watch PROPERTIES SKIP_RETURN_CODE 77)
 
+# the host FILEs that stand for the guest's
+add_executable(mldr_host_file_test ${CMAKE_SOURCE_DIR}/tests/mldr/host_file.c elfcalls/host_file.c)
+target_include_directories(mldr_host_file_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/elfcalls)
+add_test(NAME mldr_host_file COMMAND mldr_host_file_test)
+
 if (DARLING_EMU_GUESTS)
 	add_executable(mldr_emu_hostobj32_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_hostobj32.c emu/emu_hostobj32.c
 		emu/emu_guest_alloc32.c)
@@ -442,7 +448,7 @@ if (DARLING_EMU_GUESTS)
 
 	# the same for a ppc guest, with the free_host_block elf call of elfcalls.c (which the test includes)
 	add_executable(mldr_emu_lowheap32_ppc_test ${CMAKE_SOURCE_DIR}/tests/mldr/lowheap32_ppc.c emu/emu_lowheap32.c
-		emu/emu_guest_alloc32.c elfcalls/dlopen_host.c)
+		emu/emu_guest_alloc32.c elfcalls/dlopen_host.c elfcalls/host_file.c)
 	target_include_directories(mldr_emu_lowheap32_ppc_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 	target_compile_options(mldr_emu_lowheap32_ppc_test PRIVATE -pthread)
 	target_link_options(mldr_emu_lowheap32_ppc_test PRIVATE -pthread

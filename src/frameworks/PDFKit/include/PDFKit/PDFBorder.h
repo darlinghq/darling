@@ -18,6 +18,7 @@
 */
 
 #include <Foundation/Foundation.h>
+#include <CoreGraphics/CoreGraphics.h>
 #import <PDFKit/PDFKitExport.h>
 
 typedef NSString * const PDFBorderKey;
@@ -26,6 +27,24 @@ PDFKIT_EXPORT PDFBorderKey PDFBorderKeyDashPattern API_AVAILABLE(macos(10.13));
 PDFKIT_EXPORT PDFBorderKey PDFBorderKeyLineWidth API_AVAILABLE(macos(10.13));
 PDFKIT_EXPORT PDFBorderKey PDFBorderKeyStyle API_AVAILABLE(macos(10.13));
 
+// The documentation names the styles in this order and gives no values: GUESS.
+typedef NS_ENUM(NSInteger, PDFBorderStyle) {
+    kPDFBorderStyleSolid = 0,
+    kPDFBorderStyleDashed = 1,
+    kPDFBorderStyleBeveled = 2,
+    kPDFBorderStyleInset = 3,
+    kPDFBorderStyleUnderline = 4,
+};
+
+// The border of an annotation.
+// https://developer.apple.com/documentation/pdfkit/pdfborder
 @interface PDFBorder : NSObject
+{
+@private
+    struct DarlingPDFBorderState *_darlingState;
+}
+@property (nonatomic, readonly) CGFloat lineWidth;
+@property (nonatomic, readonly) PDFBorderStyle style;
+@property (nonatomic, readonly) NSArray *dashPattern;
 
 @end

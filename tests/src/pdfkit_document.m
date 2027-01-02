@@ -33,6 +33,7 @@ static int g_failures = 0;
 @end
 
 static NSString *g_count = @"1";
+static NSString *g_keywords = @"alpha, beta; gamma";
 
 static NSData *buildSamplePDF(BOOL encrypted)
 {
@@ -47,9 +48,9 @@ static NSData *buildSamplePDF(BOOL encrypted)
             "/O <92FE0F4454AD4C9644693F33C07CB54F587DCE1E2682FE9ECEA6107A1EF630DD> "
             "/U <A2D98DD93474875EC95C60445C51FE1DF35FFAAC7DA1BACA629058B1C08A8E39> >>"];
     } else {
-        [objects addObject:@"<< /Title (Sample Title) /Author (Alice) /Subject (Testing) "
-            "/Creator (UnitTest) /Producer (DarlingPDFTest) /Keywords (alpha, beta; gamma) "
-            "/CreationDate (D:20240315132435Z) /ModDate (D:20240316000000Z) >>"];
+        [objects addObject:[NSString stringWithFormat:@"<< /Title (Sample Title) /Author (Alice) /Subject (Testing) "
+            "/Creator (UnitTest) /Producer (DarlingPDFTest) /Keywords (%@) "
+            "/CreationDate (D:20240315132435Z) /ModDate (D:20240316000000Z) >>", g_keywords]];
     }
 
     NSMutableData *data = [NSMutableData dataWithData:[@"%PDF-1.4\n" dataUsingEncoding:NSASCIIStringEncoding]];
@@ -374,6 +375,12 @@ int main(void)
             CHECK([encDoc pageAtIndex:0] != nil);
             [encDoc release];
         }
+
+        // More keywords than are read: the first ones are kept.
+        g_keywords = [@"" stringByPaddingToLength:2 * 10001 withString:@"k," startingAtIndex:0];
+        PDFDocument *many = [[PDFDocument alloc] initWithData:buildSamplePDF(NO)];
+        CHECK([[many.documentAttributes objectForKey:PDFDocumentKeywordsAttribute] count] == 10000);
+        [many release];
     }
 
     printf(g_failures ? "FAILED %d\n" : "PASS: pdfkit_document\n", g_failures);

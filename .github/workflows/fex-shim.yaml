@@ -127,6 +127,10 @@ jobs:
       with:
         submodules: false
 
+    # mldr's commpage.c includes xnu's darling/commpage_caps.h
+    - name: Checkout xnu
+      run: git submodule update --init --depth 1 src/external/xnu
+
     - name: Read the pinned FEX commit
       id: pin
       run: |

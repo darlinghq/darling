@@ -27,12 +27,38 @@
     CGPDFDocumentRef _documentRef;
     NSCache *_pageTexts; // by page index; read again when evicted
     id _find;            // the search under way, see PDFDocumentFind.m
+    BOOL _outlineChanged;
+    // Of the annotations of all pages, what has been read so far, see PDFPageAnnotations.m.
+    NSUInteger _annotationsRead, _annotationValuesRead, _annotationBytesRead;
+    unsigned _limitsLogged;
 }
 - (instancetype)initWithDocumentRef:(nullable CGPDFDocumentRef)documentRef;
 @end
 
+// What PDFPage keeps besides what its header declares.
+struct DarlingPDFPageState {
+    NSArray *annotations; // read on first use
+    NSArray *read;        // as first read, for saving
+    BOOL hidesAnnotations;
+};
+
+// From the space of a box of this unrotated size, its origin at zero, to the page turned by rotation.
+static inline CGAffineTransform DarlingPDFPageTurn(NSInteger rotation, CGSize size)
+{
+    switch (rotation) {
+        case 90:  return CGAffineTransformMake(0, -1, 1, 0, 0, size.width);
+        case 180: return CGAffineTransformMake(-1, 0, 0, -1, size.width, size.height);
+        case 270: return CGAffineTransformMake(0, 1, -1, 0, size.height, 0);
+        default:  return CGAffineTransformIdentity;
+    }
+}
+
 @interface PDFDocument (PDFKitInternal)
 - (PDFDocumentReader *)_reader;
+// The information dictionary of the file, as documentAttributes first gives it.
+- (NSDictionary *)_darlingFileAttributes;
+// Whether an action of the table of contents was changed where it is.
+- (BOOL)_darlingOutlineActionChanged;
 // Adds a selection for each match on the page, in the order of the text.
 - (void)_addMatchesOfString:(NSString *)string options:(NSStringCompareOptions)options
                      onPage:(PDFPage *)page to:(NSMutableArray *)found;
@@ -41,10 +67,16 @@
 @interface PDFPage (PDFKitInternal)
 - (nullable instancetype)_initWithCGPDFPage:(CGPDFPageRef)pageRef document:(nullable PDFDocument *)document;
 - (void)_setDocument:(nullable PDFDocument *)document;
+// Without a page, or in a locked document, nothing can be read.
+- (BOOL)_isUnreadable;
+// Whether the rotation is another one than the file gives.
+- (BOOL)_darlingIsTurned;
 // The place of the page in its document, NSNotFound without one.
 - (NSUInteger)_pageIndex;
 - (void)_setPageIndex:(NSUInteger)index;
 - (nullable PDFPageText *)_pageText;
+// Over the drawn page, into a box of this unrotated size.
+- (void)_drawAnnotationsWithBox:(PDFDisplayBox)box size:(CGSize)size context:(CGContextRef)context;
 // Of the characters fully inside the rectangle, the one closest to its upper left corner, or with
 // atEnd to its lower right corner; lines come first. NSNotFound when there is none.
 - (NSUInteger)_characterIndexInRect:(CGRect)rect atEnd:(BOOL)atEnd;

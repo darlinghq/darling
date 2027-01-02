@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <string>
 #include <iostream>
+#include <map>
 #include <set>
 #include <string.h>
 #include <unistd.h>
@@ -33,6 +34,120 @@ Elf64_Off vaddr_to_offset(const Elf64_Ehdr* ehdr, Elf64_Addr vaddr);
 static const std::set<std::string> packed_gl_uploads = {
 	"glTexSubImage3D", "glTexSubImage3DEXT", "glCompressedTexSubImage3D", "glCompressedTexSubImage3DARB"
 };
+
+// How a function uses the FILE it takes
+enum file_use
+{
+	FILE_CALL,       // until it returns
+	FILE_KEEP,       // until its library is done with what the other argument stands for
+	FILE_DESCRIPTOR, // its descriptor, to map the file
+	FILE_KEPT,       // it returns what such a function kept, which may be a FILE
+	FILE_OPEN        // it opens a file by a name and a mode and returns the FILE
+};
+
+struct file_function
+{
+	int arguments;     // none of them is a floating-point value or wider than a pointer
+	int file_argument; // 1-based, 0 if it takes none
+	file_use use;
+};
+
+// The functions of the wrapped libraries that take or return a C library FILE, by their public prototypes. The guest's
+// FILE is another struct than the host's, so these get a wrapper that passes a host FILE in its place (guest_file.h).
+static const std::map<std::string, file_function> file_functions = {
+	// libtiff
+	{ "TIFFPrintDirectory", { 3, 2, FILE_CALL } },
+	// libjpeg
+	{ "jpeg_stdio_dest", { 2, 2, FILE_KEEP } },
+	{ "jpeg_stdio_src", { 2, 2, FILE_KEEP } },
+	// libpng; png_get_io_ptr returns what png_init_io was given
+	{ "png_get_io_ptr", { 1, 0, FILE_KEPT } },
+	{ "png_image_begin_read_from_stdio", { 2, 2, FILE_KEEP } },
+	{ "png_image_write_to_stdio", { 6, 2, FILE_CALL } },
+	{ "png_init_io", { 2, 2, FILE_KEEP } },
+	// libXcursor
+	{ "XcursorFileLoad", { 3, 1, FILE_CALL } },
+	{ "XcursorFileLoadAllImages", { 1, 1, FILE_CALL } },
+	{ "XcursorFileLoadImage", { 2, 1, FILE_CALL } },
+	{ "XcursorFileLoadImages", { 2, 1, FILE_CALL } },
+	{ "XcursorFileSave", { 3, 1, FILE_CALL } },
+	{ "XcursorFileSaveImages", { 2, 1, FILE_CALL } },
+	// libxkbfile; an XkbFileAddOnFunc passed to the XkbWriteXKB functions still gets the host FILE
+	{ "XkbRF_LoadDescriptions", { 2, 1, FILE_CALL } },
+	{ "XkbRF_LoadRules", { 2, 1, FILE_CALL } },
+	{ "XkbWriteCFile", { 3, 1, FILE_CALL } },
+	{ "XkbWriteXKBCompatMap", { 6, 1, FILE_CALL } },
+	{ "XkbWriteXKBFile", { 5, 1, FILE_CALL } },
+	{ "XkbWriteXKBGeometry", { 6, 1, FILE_CALL } },
+	{ "XkbWriteXKBKeyTypes", { 6, 1, FILE_CALL } },
+	{ "XkbWriteXKBKeycodes", { 6, 1, FILE_CALL } },
+	{ "XkbWriteXKBKeymap", { 6, 1, FILE_CALL } },
+	{ "XkbWriteXKBKeymapForNames", { 6, 1, FILE_CALL } },
+	{ "XkbWriteXKBLayout", { 6, 1, FILE_CALL } },
+	{ "XkbWriteXKBSemantics", { 6, 1, FILE_CALL } },
+	{ "XkbWriteXKBSymbols", { 6, 1, FILE_CALL } },
+	{ "XkbWriteXKMFile", { 2, 1, FILE_CALL } },
+	{ "XkmProbe", { 1, 1, FILE_CALL } },
+	{ "XkmReadFile", { 4, 1, FILE_CALL } },
+	{ "XkmReadFileSection", { 4, 1, FILE_CALL } },
+	{ "XkmReadFileSectionName", { 2, 1, FILE_CALL } },
+	{ "XkmReadTOC", { 4, 1, FILE_CALL } },
+	// libxkbcommon
+	{ "xkb_compose_table_new_from_file", { 5, 2, FILE_DESCRIPTOR } },
+	{ "xkb_keymap_new_from_file", { 4, 2, FILE_DESCRIPTOR } },
+	// FFmpeg
+	{ "av_fopen_utf8", { 2, 0, FILE_OPEN } },
+	{ "av_hex_dump", { 3, 1, FILE_CALL } },
+	{ "av_pkt_dump2", { 4, 1, FILE_CALL } },
+	// PipeWire
+	{ "pw_properties_serialize_dict", { 3, 1, FILE_CALL } },
+};
+
+// The wrapper of one of file_functions. Integers and pointers all travel as longs, which every calling convention the
+// wrappers are built for passes like the narrower types; what the upper half of a narrower result holds is the
+// caller's to ignore.
+static void generate_file_function(std::ofstream& output, const std::string& sym, const file_function& function)
+{
+	std::string parameters, types, arguments;
+	for (int i = 1; i <= function.arguments; i++)
+	{
+		const std::string separator = i > 1 ? ", " : "", name = "a" + std::to_string(i);
+		parameters += separator + "long " + name;
+		types += separator + "long";
+		arguments += separator + (i == function.file_argument ? "(long)host_file" : name);
+	}
+	output << "long " << sym << "(" << parameters << ") {\n";
+	if (function.use == FILE_OPEN)
+	{
+		output << "\treturn (long)fopen((const char*)a1, (const char*)a2);\n"
+			"}\n\n";
+		return;
+	}
+	output << "\tstatic void* function;\n"
+		"\tvoid* address = __atomic_load_n(&function, __ATOMIC_ACQUIRE);\n"
+		"\tif (!address) {\n"
+		"\t\topen_library();\n"
+		"\t\taddress = _elfcalls->dlsym_fatal(__atomic_load_n(&lib_handle, __ATOMIC_ACQUIRE), \"" << sym << "\");\n"
+		"\t\t__atomic_store_n(&function, address, __ATOMIC_RELEASE);\n"
+		"\t}\n";
+	const std::string call = "((long (*)(" + types + "))ELFCALLS_SIGN(address))(" + arguments + ")";
+	if (function.use == FILE_KEPT)
+	{
+		output << "\treturn (long)guest_file_kept((void*)" << call << ");\n"
+			"}\n\n";
+		return;
+	}
+	const std::string file = "a" + std::to_string(function.file_argument);
+	output << "\tvoid* host_file = " << (function.use == FILE_KEEP ? "guest_file_for_keeping" :
+			function.use == FILE_DESCRIPTOR ? "guest_file_for_descriptor" : "guest_file_for_call") << "((FILE*)" << file << ");\n"
+		"\tif (" << file << " && !host_file)\n"
+		"\t\treturn 0;\n"
+		"\tlong result = " << call << ";\n";
+	if (function.use != FILE_KEEP)
+		output << "\tguest_file_done(host_file);\n";
+	output << "\treturn result;\n"
+		"}\n\n";
+}
 
 int main(int argc, const char** argv)
 {
@@ -473,8 +588,17 @@ void generate_wrapper(std::ofstream& output, const char* soname, const std::set<
 			"#endif\n\n";
 	}
 
+	if (std::any_of(symbols.begin(), symbols.end(), [](const std::string& s) { return file_functions.count(s) != 0; }))
+		output << "#include <guest_file.h>\n\n";
+
 	for (const std::string& sym : symbols)
 	{
+		const auto file = file_functions.find(sym);
+		if (file != file_functions.end())
+		{
+			generate_file_function(output, sym, file->second);
+			continue;
+		}
 		// ABI adapters for every caller of these four GL entry points, not for
 		// any particular application. Their prototypes (OpenGL/glext.h) have
 		// eight register arguments followed by two 32-bit scalars and a

@@ -1554,6 +1554,7 @@ foreach (entry IN ITEMS
 		"cfurlresponse_expiration_time|cfnetwork/tests/cfurlresponse-expiration-time.m|CFNetwork,CoreFoundation|"
 		"xnu_memorystatus_pressure|xnu/darling/tests/memorystatus-pressure.c||"
 		"foundation_nsbundle_principal_class_main|foundation/tests/nsbundle-principal-class-main.m|Foundation|"
+		"foundation_nsbundle_url_arguments|foundation/tests/nsbundle-url-arguments.m|Foundation|"
 		"foundation_nsfilehandle_handler_when_closed|foundation/tests/nsfilehandle-handler-when-closed.m|Foundation|"
 		"foundation_nsfilehandle_read_to_end_in_background|foundation/tests/nsfilehandle-read-to-end-in-background.m|Foundation|"
 		"foundation_nsindexset_add_remove_range|foundation/tests/nsindexset-add-remove-range.m|Foundation|"
@@ -2158,6 +2159,41 @@ darling_guest_test(tiff_message_handlers ARCHS x86_64 arm64)
 
 # what follows the tag of TIFFSetField and TIFFGetField, and a directory printed to a FILE
 darling_guest_test(tiff_fields ARCHS x86_64 arm64)
+
+# a program's FILE passed to functions of the host's libraries, which are declared by the host's headers
+set(host_library_headers TRUE)
+foreach (header jpeglib.h png.h tiffio.h X11/Xcursor/Xcursor.h)
+	string(MAKE_C_IDENTIFIER "HOST_HEADER_${header}" variable)
+	find_path(${variable} ${header})
+	mark_as_advanced(${variable})
+	if (NOT ${variable})
+		set(host_library_headers FALSE)
+	endif()
+endforeach()
+if (COMPONENT_gui AND host_library_headers)
+	darling_guest_test(host_library_files ARCHS x86_64 i386 arm64)
+	set(host_header_options "SHELL:-idirafter /usr/include")
+	if (CMAKE_LIBRARY_ARCHITECTURE)
+		list(APPEND host_header_options "SHELL:-idirafter /usr/include/${CMAKE_LIBRARY_ARCHITECTURE}")
+	endif()
+	foreach (arch x86_64 i386 arm64)
+		if (TARGET host_library_files_${arch})
+			target_compile_options(host_library_files_${arch} PRIVATE ${host_header_options})
+		endif()
+	endforeach()
+	if (DARLING_PPC)
+		list(TRANSFORM host_header_options REPLACE "^SHELL:-idirafter " "-idirafter;")
+		darling_ppc_executable(host_library_files
+			SOURCES host_library_files.c
+			COMPILE_OPTIONS ${host_header_options}
+			START_FILE crt1.10.5
+			LIBRARIES system)
+		add_custom_target(host_library_files_ppc_build ALL)
+		add_dependencies(host_library_files_ppc_build host_library_files_ppc)
+		add_test(NAME host_library_files_ppc COMMAND ${DARLING_TEST_RUNNER} "$<TARGET_PROPERTY:host_library_files_ppc,PPC_FILE>")
+		set_tests_properties(host_library_files_ppc PROPERTIES TIMEOUT 240)
+	endif()
+endif()
 
 # proc_info: the listed threads can be asked about
 darling_guest_test(proc_list_threads ARCHS x86_64 i386 arm64)
@@ -5730,6 +5766,7 @@ darling_guest_test(pdfkit_document LIBRARIES PDFKit CoreGraphics)
 darling_guest_test(pdfkit_encryption LIBRARIES PDFKit)
 darling_guest_test(pdfkit_permissions LIBRARIES PDFKit)
 darling_guest_test(pdfkit_view DISPLAY LIBRARIES PDFKit CoreGraphics AppKit)
+darling_guest_test(pdfkit_outline DISPLAY LIBRARIES PDFKit CoreGraphics AppKit)
 darling_guest_test(pdfkit_constants LIBRARIES PDFKit)
 darling_guest_test(pdfkit_destination LIBRARIES PDFKit)
 darling_guest_test(pdfkit_documented_constants LIBRARIES PDFKit)
@@ -5747,7 +5784,11 @@ darling_guest_test(pdfkit_text LIBRARIES PDFKit CoreGraphics)
 darling_guest_test(pdfkit_selection LIBRARIES PDFKit CoreGraphics)
 darling_guest_test(pdfkit_find LIBRARIES PDFKit CoreGraphics)
 darling_guest_test(pdfkit_view_selection LIBRARIES PDFKit CoreGraphics AppKit)
+darling_guest_test(pdfkit_links DISPLAY LIBRARIES PDFKit CoreGraphics AppKit)
+darling_guest_test(pdfkit_appearances LIBRARIES PDFKit CoreGraphics AppKit)
+darling_guest_test(pdfkit_annotation_editing DISPLAY LIBRARIES PDFKit CoreGraphics AppKit)
 darling_guest_test(pdfkit_page_thumbnail LIBRARIES PDFKit AppKit)
+darling_guest_test(pdfkit_save LIBRARIES PDFKit CoreGraphics AppKit)
 # Accounts: a request for accounts gets an answer
 darling_guest_test(accounts_store_completion ARCHS x86_64 i386 arm64 LIBRARIES Accounts)
 # Classes and constants that the tests look up with dlopen

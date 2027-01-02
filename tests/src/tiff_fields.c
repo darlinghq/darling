@@ -3,8 +3,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * TIFFSetField, TIFFGetField and TIFFPrintDirectory of the host's libtiff: what follows the tag (integers, floating-point
- * values, two values, arrays with and without a count) and, for ARM64 programs in the emulator, a directory printed
- * to a FILE of the program. On x86_64 the host's libtiff gets the program's own FILE, which its stdio cannot use.
+ * values, two values, arrays with and without a count) and a directory printed to a FILE of the program.
  */
 
 #include <dlfcn.h>
@@ -155,7 +154,6 @@ int main(void)
 	CHECK(((call_three_out)get)(tiff, COLOR_MAP, &maps[0], &maps[1], &maps[2]) == 1);
 	CHECK(maps[0] && maps[0][255] == 65535 && maps[1] && maps[1][255] == 0 && maps[2] && maps[2][7] == 0x1234);
 
-#ifdef __arm64__
 	FILE* out = tmpfile();
 	CHECK(out != NULL);
 	if (out) {
@@ -169,9 +167,6 @@ int main(void)
 		CHECK(strstr(text, "Page Number: 3-7") != NULL);
 		fclose(out);
 	}
-#else
-	(void)print;
-#endif
 	close_tiff(tiff);
 
 	if (!failures)

@@ -75,7 +75,7 @@ need('session', r'isKindOfClass:\s*\[AVCaptureScreenInput class\]',
      'session recognizes screen inputs')
 need('session', r'DarlingScreenCaptureEngine alloc\]\s*\n\s*initWithOutput:',
      'session creates a screen capture engine')
-need('session', r'screenInput:\s*screenInput', 'session passes the screen input to its engine')
+need('session', r'screenInput:\s*(\(AVCaptureScreenInput\s*\*\)\s*)?(screenInput|input)\b', 'session passes the screen input to its engine')
 need('session', r'\[engine stop\]', 'session stops capture engines')
 
 # The engine takes frames from CGDisplayStream and applies the documented
