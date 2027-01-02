@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Darling Developers
 //
-// The classes of TelephonyUtilities with their superclasses, and the text of its string constants, as on macOS 26.7.3.
+// The classes of TelephonyUtilities with their superclasses, the text of its string constants and the
+// scheme of its settings address, as on macOS 26.7.3.
 // Build on a Mac: clang telephonyutilities_names.m -framework Foundation
 
 #import <Foundation/Foundation.h>
@@ -94,6 +95,12 @@ int main(void)
 			printf("FAIL: %s is %s\n", strings[i][0], text);
 			failures++;
 		}
+	}
+	NSURL *(*blocklist)(void) = (NSURL *(*)(void))dlsym(handle, "TUBlocklistURL");
+	NSURL *url = blocklist ? blocklist() : nil;
+	if (![url isKindOfClass:[NSURL class]] || ![url.scheme isEqual:@"x-apple.systempreferences"]) {
+		printf("FAIL: TUBlocklistURL is not an address of the settings\n");
+		failures++;
 	}
 	puts(failures ? "FAILED" : "PASS");
 	return failures != 0;

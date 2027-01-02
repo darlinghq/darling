@@ -24,7 +24,8 @@ runners): [run 51998541980](https://github.com/cristim/darling/actions/runs/5199
 | Methods of the classes | unknown, they are stubs that log every message |
 | When the notifications are posted | unknown, never posted |
 | Results of `TUBundle`, `TUHomeCountryCode`, `TUStringKeyForNetworkAndProduct`, `TUCallScreeningRTTEnabled`, `_TUIsInternalInstall`, `_TUAssertShouldCrashApplication` | measured; the last three may depend on the machine |
-| `TUBlocklistURL` | missing here (handled separately in #6367) |
+| `TUBlocklistURL` is a function without arguments that returns an `NSURL` of the scheme `x-apple.systempreferences` | measured ([run 52208269448](https://github.com/cristim/darling/actions/runs/52208269448)) |
+| The rest of that address | unknown, left out here |
 | `TUAddLocalNSObserver` takes an observer, a selector, a name and an object | measured |
 | `TUCountryCodeForIncomingCall` gives the home country for nil and for an object that is not a call | measured; for a real call unknown |
 | `TUFormattedPhoneNumber` for the countries `us` and `ca` and for numbers that begin with +1 | measured for the inputs of the test, the rule between them is inferred |

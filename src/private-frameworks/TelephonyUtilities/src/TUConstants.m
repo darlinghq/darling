@@ -17,3 +17,10 @@ NSString *const TUMetadataCacheDidFinishUpdatingNotification = @"com.apple.telep
 NSString *const TUPrivacyRulesChangedNotification = @"com.apple.TelephonyUtilities.TUPrivacyManager.RulesChanged";
 NSString *const TUVideoDeviceControllerDeviceDidReceiveErrorErrorKey = @"TUVideoDeviceControllerDeviceDidReceiveErrorError";
 NSString *const TUVideoDeviceControllerReceivedFirstPreviewFrameNotification = @"TUVideoDeviceControllerReceivedFirstPreviewFrame";
+
+// The address of the settings pane that lists the blocked callers.
+// GUESS: macOS names a pane in the address. Which one is unknown, so this opens the settings without a pane.
+NSURL *TUBlocklistURL(void)
+{
+	return [NSURL URLWithString:@"x-apple.systempreferences:"];
+}

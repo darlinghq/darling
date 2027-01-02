@@ -20,6 +20,8 @@
 #import <CloudKit/CKInternalError.h>
 #import <darling-stub-forwarding.h>
 
+NSString *const CKInternalErrorDomain = @"CKInternalErrorDomain";
+
 // Test: tests/src/cloudkit_internal_error.m
 @implementation CKInternalError
 
@@ -29,7 +31,7 @@
     va_start(arguments, format);
     NSString *text = [[NSString alloc] initWithFormat:format arguments:arguments];
     va_end(arguments);
-    return [[self alloc] initWithDomain:@"CKInternalErrorDomain" code:code
+    return [[self alloc] initWithDomain:CKInternalErrorDomain code:code
                                userInfo:@{ NSLocalizedDescriptionKey : text, @"CKErrorDescription" : text }];
 }
 
