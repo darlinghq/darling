@@ -1951,6 +1951,22 @@ foreach (arch IN ITEMS x86_64 i386)
 		ENVIRONMENT "DARLING=${darling_launcher};PYTHONUNBUFFERED=1;QT_LOGGING_RULES=kwin_scripting.debug=true;QT_FORCE_STDERR_LOGGING=1;KWIN_FAKE_INPUT_XML=${KWIN_FAKE_INPUT_XML}")
 endforeach()
 
+# AppKit: a menu that an application draws itself is where the compositor put its window. The test runs its own sway.
+foreach (arch IN ITEMS x86_64 i386)
+	if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+		continue()
+	endif()
+	set(target appkit_wayland_popup_panel_${arch})
+	set(dir ${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/wayland-placed-windows)
+	add_darling_executable(${target} ARCHS ${arch} SOURCES ${dir}/appkit.m)
+	target_link_libraries(${target} system objc Foundation AppKit)
+	add_test(NAME ${target} COMMAND sh -c
+		"command -v sway && command -v swaymsg && command -v grim && command -v wayland-scanner || exit 77; exec python3 \"$@\""
+		sh ${dir}/popup-panel.py $<TARGET_FILE:${target}> sway)
+	set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE
+		ENVIRONMENT "DARLING=${darling_launcher};PYTHONUNBUFFERED=1")
+endforeach()
+
 # libdispatch: data objects are destroyed with their last reference, dispatch's or Objective-C's
 darling_guest_test(libdispatch_data_release LIBRARIES CoreFoundation)
 # libdispatch: global and created queues run their work with the class that was asked for
