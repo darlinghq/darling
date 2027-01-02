@@ -33,12 +33,21 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
         NSKeyedUnarchiver *keyed = (NSKeyedUnarchiver *) coder;
 
         _delegate = [keyed decodeObjectForKey: @"NSDelegate"];
+        NSAttributedString *decoded = [[NSAttributedString alloc] initWithCoder: coder];
         // A mutable copy, as -initWithString: keeps: the decoded string is immutable, and edits change it in place.
-        NSString *decoded = [keyed decodeObjectForKey: @"NSString"];
-        _string = decoded ? [decoded mutableCopy] : [NSMutableString new];
+        NSString *string = decoded != nil ? [decoded string] : [keyed decodeObjectForKey: @"NSString"];
+        _string = string != nil ? [string mutableCopy] : [NSMutableString new];
         _rangeToAttributes = NSCreateRangeToCopiedObjectEntries(0);
-        NSRangeEntryInsert(_rangeToAttributes, NSMakeRange(0, [_string length]),
-                           [NSDictionary dictionary]);
+        NSUInteger length = [_string length];
+        if (length == 0)
+            NSRangeEntryInsert(_rangeToAttributes, NSMakeRange(0, 0), [NSDictionary dictionary]);
+        for (NSUInteger location = 0; location < length;) {
+            NSRange run = NSMakeRange(0, length);
+            NSDictionary *attributes = [decoded attributesAtIndex: location effectiveRange: &run];
+            NSRangeEntryInsert(_rangeToAttributes, run, attributes ?: [NSDictionary dictionary]);
+            location = NSMaxRange(run);
+        }
+        [decoded release];
     } else {
         // QUIRK: NSArchiver (typedstream) layout of a text storage: the string,
         // then "iI" runs of (1-based attribute dictionary number, length)

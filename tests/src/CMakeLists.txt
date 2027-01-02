@@ -393,6 +393,24 @@ if (TARGET qd_palette_recompose_i386)
 	target_link_options(qd_palette_recompose_i386 PRIVATE -Wl,-sdk_version,10.5)
 endif()
 
+# truncl() and the other long double rounding functions, also the sign of a zero result
+darling_guest_test(libm_rounding_signs ARCHS x86_64 i386 arm64 LIBRARIES system)
+
+# pow(), powf(), powl() and the vForce and vfp forms: the sign of a power of a negative number
+darling_guest_test(libm_pow_signs ARCHS x86_64 i386 arm64 LIBRARIES Accelerate)
+if (DARLING_PPC AND TARGET Accelerate_ppc)
+	darling_ppc_executable(libm_pow_signs_ppc
+		SOURCES libm_pow_signs.c
+		START_FILE crt1.10.5
+		# above the lowest address that Linux allows by default (vm.mmap_min_addr)
+		LINK_OPTIONS -pagezero_size 0x10000
+		LIBRARIES Accelerate system)
+	add_custom_target(libm_pow_signs_ppc_build ALL)
+	add_dependencies(libm_pow_signs_ppc_build libm_pow_signs_ppc_ppc)
+	add_test(NAME libm_pow_signs_ppc COMMAND ${DARLING_TEST_RUNNER} "$<TARGET_PROPERTY:libm_pow_signs_ppc_ppc,PPC_FILE>")
+	set_tests_properties(libm_pow_signs_ppc PROPERTIES TIMEOUT 240)
+endif()
+
 # QuickDraw: a row length the program stores in the pixel map of an offscreen world
 darling_guest_test(qd_gworld_row_bytes ARCHS i386 LIBRARIES Carbon)
 darling_guest_test(qd_text_synthetic_bold ARCHS i386 ppc LIBRARIES Carbon)
@@ -985,6 +1003,25 @@ if (DARLING_PPC)
 	set_tests_properties(madvise_reclaim_ppc PROPERTIES TIMEOUT 120)
 endif()
 
+# The linear algebra tests of listed-tests.cmake in a ppc process, where OpenBLAS's big-endian C kernels are used
+if (DARLING_PPC AND TARGET LAPACK_ppc)
+	foreach (test accelerate_blas accelerate_blas_interface accelerate_lapack)
+		darling_ppc_executable(${test}_ppc
+			SOURCES ${test}.c
+			INCLUDE_DIRECTORIES
+				"${CMAKE_SOURCE_DIR}/src/frameworks/Accelerate/vecLib/BLAS/include"
+				"${CMAKE_SOURCE_DIR}/src/frameworks/Accelerate/vecLib/LAPACK/include"
+			START_FILE crt1.10.5
+			# above the lowest address that Linux allows by default (vm.mmap_min_addr)
+			LINK_OPTIONS -pagezero_size 0x10000
+			LIBRARIES system BLAS LAPACK)
+		add_custom_target(${test}_ppc_build ALL)
+		add_dependencies(${test}_ppc_build ${test}_ppc_ppc)
+		add_test(NAME ${test}_ppc COMMAND ${DARLING_TEST_RUNNER} "$<TARGET_PROPERTY:${test}_ppc_ppc,PPC_FILE>")
+		set_tests_properties(${test}_ppc PROPERTIES TIMEOUT 1200)
+	endforeach()
+endif()
+
 set(pending_submodule_tests
 	appkit_layout_huge_intrinsic_size
 	appkit_layout_huge_sizes
@@ -1136,6 +1173,15 @@ foreach (entry IN ITEMS
 		"libmalloc_huge_free|libmalloc/tests/darling_huge_free.c||"
 		"appkit_box_title_geometry|cocotron/tests/appkit-box-title-geometry.m|AppKit|DISPLAY"
 		"appkit_draw_first_line|cocotron/tests/appkit-draw-first-line.m|AppKit|DISPLAY"
+		"appkit_grid_view|cocotron/tests/appkit-grid-view.m|AppKit|DISPLAY"
+		"appkit_grid_view_layout|cocotron/tests/appkit-grid-view-layout.m|AppKit|DISPLAY"
+		"appkit_grid_view_settling|cocotron/tests/appkit-grid-view-settling.m|AppKit|DISPLAY"
+		"appkit_grid_view_identity|cocotron/tests/appkit-grid-view-identity.m|AppKit|DISPLAY"
+		"appkit_grid_view_content|cocotron/tests/appkit-grid-view-content.m|AppKit|DISPLAY"
+		"appkit_grid_in_stack_view|cocotron/tests/appkit-grid-in-stack-view.m|AppKit|DISPLAY"
+		"appkit_grid_view_removed_content|cocotron/tests/appkit-grid-view-removed-content.m|AppKit|DISPLAY"
+		"appkit_grid_view_nested_layout|cocotron/tests/appkit-grid-view-nested-layout.m|AppKit|DISPLAY"
+		"appkit_layout_rtl_distances|cocotron/tests/appkit-layout-rtl-distances.m|AppKit|DISPLAY"
 		"appkit_fix_paragraph_style|cocotron/tests/appkit-fix-paragraph-style.m|AppKit|"
 		"appkit_image_flipped_draw|cocotron/tests/appkit-image-flipped-draw.m|AppKit|DISPLAY"
 		"appkit_path_exact_box|cocotron/tests/appkit-path-exact-box.m|AppKit|"
@@ -1250,6 +1296,7 @@ foreach (entry IN ITEMS
 		"appkit_workspace_desktop_image|cocotron/tests/appkit-workspace-desktop-image.m|AppKit|DISPLAY"
 		"appkit_workspace_running_applications|cocotron/tests/appkit-workspace-running-applications.m|AppKit|DISPLAY"
 		"cg_screen_capture_sharing|cocotron/tests/cg-screen-capture-sharing.m|Cocoa,CoreGraphics,IOSurface|X11"
+		"cg_screen_capture_sharing_new|cocotron/tests/cg-screen-capture-sharing-new.m|Cocoa,CoreGraphics|X11"
 		"cg_screen_capture_sharing_gone|cocotron/tests/cg-screen-capture-sharing-gone.m|Cocoa,CoreGraphics,IOSurface|X11"
 		"cg_screen_capture_sharing_stale|cocotron/tests/cg-screen-capture-sharing-stale.m|Cocoa,CoreGraphics,OpenGL|X11"
 		"cg_screen_capture_window|cocotron/tests/cg-screen-capture-window.m|Cocoa,CoreGraphics,IOSurface|X11"
@@ -1485,6 +1532,21 @@ foreach (entry IN ITEMS
 		"network_nw_framer_object_values|libnetwork/tests/nw-framer-object-values.m|Network|"
 		"appkit_accessibility_actions|cocotron/tests/appkit-accessibility-actions.m|AppKit|DISPLAY"
 		"appkit_collection_view_display_calls|cocotron/tests/appkit-collection-view-display-calls.m|AppKit|DISPLAY"
+		"appkit_list_selector_coverage|cocotron/tests/appkit-list-selector-coverage.m|AppKit,Foundation|"
+		"appkit_list_collection_apis|cocotron/tests/appkit-list-collection-apis.m|AppKit,Foundation|DISPLAY"
+		"appkit_list_controller_apis|cocotron/tests/appkit-list-controller-apis.m|AppKit,Foundation,CoreData|DISPLAY"
+		"appkit_scrubber_control|cocotron/tests/appkit-scrubber-control.m|AppKit,Foundation|DISPLAY"
+		"appkit_browser_paths|cocotron/tests/appkit-browser-paths.m|AppKit,Foundation|DISPLAY"
+		"appkit_matrix_form_settings|cocotron/tests/appkit-matrix-form-settings.m|AppKit,Foundation|DISPLAY"
+		"appkit_table_hidden_rows|cocotron/tests/appkit-table-hidden-rows.m|AppKit,Foundation|DISPLAY"
+		"appkit_diffable_data_source|cocotron/tests/appkit-diffable-data-source.m|AppKit,Foundation|DISPLAY"
+		"appkit_collection_view_updates|cocotron/tests/appkit-collection-view-updates.m|AppKit,Foundation|DISPLAY"
+		"appkit_tree_controller_editing|cocotron/tests/appkit-tree-controller-editing.m|AppKit,Foundation|DISPLAY"
+		"appkit_dictionary_controller_pairs|cocotron/tests/appkit-dictionary-controller-pairs.m|AppKit,Foundation|DISPLAY"
+		"appkit_page_controller_transitions|cocotron/tests/appkit-page-controller-transitions.m|AppKit,Foundation|DISPLAY"
+		"appkit_rule_editor_choices|cocotron/tests/appkit-rule-editor-choices.m|AppKit,Foundation|DISPLAY"
+		"appkit_collection_layout_geometry|cocotron/tests/appkit-collection-layout-geometry.c||"
+		"appkit_diffable_data_source_plan|cocotron/tests/appkit-diffable-data-source-plan.c||"
 		"appkit_light_system_font|cocotron/tests/appkit-light-system-font.m|AppKit|DISPLAY"
 		"appkit_menu_keys_empty_submenu|cocotron/tests/appkit-menu-keys-empty-submenu.m|AppKit|DISPLAY"
 		"appkit_popover_touchbar_item|cocotron/tests/appkit-popover-touchbar-item.m|AppKit|DISPLAY"
@@ -5853,6 +5915,37 @@ if ("x86_64" IN_LIST DARLING_ARCHS)
 		$<TARGET_FILE:cg_event_post_window_system_x86_64>)
 	set_tests_properties(cg_event_post_window_system_x86_64 PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
 endif()
+# The flags of keys typed with XTest (X11) or a virtual keyboard (Wayland), from cocotron's tests
+foreach (arch IN ITEMS x86_64 i386)
+	set(source "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/appkit-keyboard-numeric-pad.m")
+	if (NOT "${arch}" IN_LIST DARLING_ARCHS OR NOT EXISTS "${source}")
+		continue()
+	endif()
+	set(target cocotron_appkit_keyboard_numeric_pad_${arch})
+	add_darling_executable(${target} ARCHS ${arch} SOURCES "${source}")
+	target_link_libraries(${target} system objc Foundation AppKit ApplicationServices)
+	add_test(NAME cocotron_appkit_keyboard_numeric_pad_x11_${arch} COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-x11.sh
+		sh -c "command -v xdotool >/dev/null || exit 77; exec \"$@\"" sh
+		bash "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/appkit-keyboard-numeric-pad-x11.sh" ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+	add_test(NAME cocotron_appkit_keyboard_numeric_pad_wayland_${arch} COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-wayland.sh
+		sh -c "command -v wtype >/dev/null && [ -n \"$SWAYSOCK\" ] || exit 77; exec \"$@\"" sh
+		bash "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/appkit-keyboard-numeric-pad-wayland.sh" ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+	set_tests_properties(cocotron_appkit_keyboard_numeric_pad_x11_${arch} cocotron_appkit_keyboard_numeric_pad_wayland_${arch}
+		PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+endforeach()
+
+# coreaudiod, asked over Mach like a simulator runtime asks it; it plays silence
+foreach (arch IN ITEMS x86_64 i386)
+	if (NOT "${arch}" IN_LIST DARLING_ARCHS OR NOT EXISTS "${CMAKE_SOURCE_DIR}/tests/coreaudio/test_coreaudiod.c")
+		continue()
+	endif()
+	set(target coreaudiod_service_${arch})
+	add_darling_executable(${target} ARCHS ${arch} SOURCES "${CMAKE_SOURCE_DIR}/tests/coreaudio/test_coreaudiod.c")
+	target_link_libraries(${target} system CoreAudio CoreFoundation)
+	add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+	set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
+endforeach()
+
 # CoreGraphics: listening event taps see the input of other processes (needs an X server with a window manager and xdotool)
 foreach (arch IN ITEMS x86_64 i386)
 	if (NOT "${arch}" IN_LIST DARLING_ARCHS)
@@ -10154,6 +10247,12 @@ darling_listed_test(cocotron_appkit_layer_text_orientation src/external/cocotron
 darling_listed_test(cocotron_appkit_layout_wakeup src/external/cocotron/tests/appkit-layout-wakeup.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_menu_notification_order src/external/cocotron/tests/appkit-menu-notification-order.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_menu_popup_new_window src/external/cocotron/tests/appkit-menu-popup-new-window.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
+darling_listed_test(cocotron_appkit_document_files src/external/cocotron/tests/appkit-document-files.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
+darling_listed_test(cocotron_appkit_document_menu_selectors src/external/cocotron/tests/appkit-document-menu-selectors.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
+darling_listed_test(cocotron_appkit_document_save_order src/external/cocotron/tests/appkit-document-save-order.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
+darling_listed_test(cocotron_appkit_document_work_queue src/external/cocotron/tests/appkit-document-work-queue.c ARCHS x86_64 i386)
+darling_listed_test(cocotron_appkit_menu_selection_and_palettes src/external/cocotron/tests/appkit-menu-selection-and-palettes.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
+darling_listed_test(cocotron_appkit_panel_and_print_settings src/external/cocotron/tests/appkit-panel-and-print-settings.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit UniformTypeIdentifiers)
 darling_listed_test(cocotron_appkit_menu_submenu_arrow src/external/cocotron/tests/appkit-menu-submenu-arrow.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_menu_will_highlight_item src/external/cocotron/tests/appkit-menu-will-highlight-item.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_modal_key_equivalent src/external/cocotron/tests/appkit-modal-key-equivalent.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit Cocoa CoreGraphics CoreText QuartzCore)

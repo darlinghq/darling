@@ -49,6 +49,12 @@ static void waitFor(const int *count)
     [[NSRunLoop currentRunLoop] runUntilDate: [NSDate dateWithTimeIntervalSinceNow: 0.2]];
 }
 
+// A document that autosaves in place starts to save after the method has returned.
+static void settle(void)
+{
+    [[NSRunLoop currentRunLoop] runUntilDate: [NSDate dateWithTimeIntervalSinceNow: 0.3]];
+}
+
 // A real alert makes a panel, which needs a window server.
 @interface FSAlert : NSObject
 @end
@@ -755,13 +761,16 @@ int main(void)
         printf("step: %s\n", "timer");
         [document performSelector: timer];
         [document performSelector: timer];
+        settle();
         expect(document->told == 1, @"timer: a failing autosave is reported once");
         document->fails = NO;
         [document performSelector: timer];
+        settle();
         expect(document->told == 1 && ![document isDocumentEdited], @"timer: a good autosave says nothing");
         document->fails = YES;
         [document updateChangeCount: NSChangeDone];
         [document performSelector: timer];
+        settle();
         expect(document->told == 2, @"timer: reported again after a save");
     }
 

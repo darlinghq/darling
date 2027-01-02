@@ -120,6 +120,38 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     return UIF_EXTRA_NSTextTableBlock(self)->_columnSpan;
 }
 
+- (NSRect) rectForLayoutAtPoint: (NSPoint) point inRect: (NSRect) rect
+                  textContainer: (NSTextContainer *) container characterRange: (NSRange) range {
+    return [[self table] rectForBlock: self layoutAtPoint: point inRect: rect
+                        textContainer: container characterRange: range];
+}
+
+- (NSRect) boundsRectForContentRect: (NSRect) content inRect: (NSRect) rect
+                     textContainer: (NSTextContainer *) container characterRange: (NSRange) range {
+    return [[self table] boundsRectForBlock: self contentRect: content inRect: rect
+                          textContainer: container characterRange: range];
+}
+
+- (void) drawBackgroundWithFrame: (NSRect) frame inView: (NSView *) view
+                  characterRange: (NSRange) range layoutManager: (NSLayoutManager *) manager {
+    [[self table] drawBackgroundForBlock: self withFrame: frame inView: view characterRange: range layoutManager: manager];
+}
+
+- (NSRect) _rectForLayoutAtPoint: (NSPoint) point inRect: (NSRect) rect
+                   textContainer: (NSTextContainer *) container characterRange: (NSRange) range {
+    return [super rectForLayoutAtPoint: point inRect: rect textContainer: container characterRange: range];
+}
+
+- (NSRect) _boundsRectForContentRect: (NSRect) content inRect: (NSRect) rect
+                      textContainer: (NSTextContainer *) container characterRange: (NSRange) range {
+    return [super boundsRectForContentRect: content inRect: rect textContainer: container characterRange: range];
+}
+
+- (void) _drawBackgroundWithFrame: (NSRect) frame inView: (NSView *) view
+                    characterRange: (NSRange) range layoutManager: (NSLayoutManager *) manager {
+    [super drawBackgroundWithFrame: frame inView: view characterRange: range layoutManager: manager];
+}
+
 - (void) dealloc {
     [UIF_EXTRA_NSTextTableBlock(self)->_table release];
     UIF_EXTRA_FREE(NSTextTableBlock, self);

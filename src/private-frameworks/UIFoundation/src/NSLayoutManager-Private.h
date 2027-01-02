@@ -86,6 +86,21 @@ static inline CGFloat _UIFGlyphAdvance(NSFont *font, _UIFKerning kerning, NSGlyp
 @end
 
 
+@interface NSLayoutManager (UIFoundationTypesetterLayout)
+- (NSRange) _layoutCharactersInRange: (NSRange) range usingTypesetter: (NSTypesetter *) typesetter
+              maximumNumberOfLineFragments: (NSUInteger) limit;
+@end
+
+@interface NSLayoutManager (UIFoundationTextStorage)
+// The text storage, which is not retained, is being deallocated.
+- (void) _textStorageIsGone: (NSTextStorage *) textStorage;
+@end
+
+@interface NSLayoutManager (UIFoundationTextBlockLayout)
+- (void) _addLine: (NSRange) range toTextBlock: (NSTextBlock *) block depth: (NSUInteger) depth bounds: (NSRect) bounds
+           layout: (NSRect) layout inTextContainer: (NSTextContainer *) container;
+@end
+
 @interface NSLayoutManager (UIFoundationContainerLayout)
 - (NSTextContainer *) _laidTextContainerBeforeGlyphAtIndex: (NSUInteger) index
                                                 lineCount: (NSUInteger *) lineCount

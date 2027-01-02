@@ -73,6 +73,8 @@ typedef struct {
 - (BOOL) isColor: (CIPixel *) color;
 /* The pixels of the rect, which is finite, with those of its edges going on outwards over all of the plane. */
 - (CIImageNode *) nodeByClampingToRect: (CGRect) rect;
+/* The straight components taken as those of one RGB or gray space and replaced by those of the other. */
+- (CIImageNode *) nodeByMatchingColorSpace: (CGColorSpaceRef) from toColorSpace: (CGColorSpaceRef) to;
 /* One colour everywhere, given in the working space. */
 + (CIImageNode *) nodeWithPixel: (CIPixel) pixel;
 /* The average of the square of pixels that go `reach` to each side; this node itself for a reach below 1. */
