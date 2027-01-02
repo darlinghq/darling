@@ -24,7 +24,10 @@
 #include "cfm_bridge.h"
 #include "cfm_gate.h"
 #include "cfm_libmap.h"
+#include "cfm_low_probe.h"
 #include "emu/ppc/emu_ppc_backend.h"
+
+#define PEFRUN_WINDOW_BYTES ((uint64_t)1 << 32)
 
 uint32_t darling_ppc_abi_version(void);
 void darling_ppc_run(struct emu_ppc_cpu *cpu, const struct emu_ppc_host_ops *ops);
@@ -52,6 +55,7 @@ enum {
 
 struct pefrun pefrun;
 static uint8_t *arena;
+static uintptr_t window_base;
 static uint32_t arena_size;
 static uint32_t stub_next, tvect_next, section_next, host_page, resets;
 static int returned;
@@ -96,17 +100,52 @@ static uint32_t stack_top(void)
 
 int pefrun_init_size(uint32_t arena_bytes)
 {
-	void *mem;
+	void *mem = MAP_FAILED;
 
 	host_page = (uint32_t)sysconf(_SC_PAGESIZE);
 	if (arena != NULL || arena_bytes < PEFRUN_MIN_ARENA || arena_bytes > PEFRUN_MAX_ARENA || arena_bytes % host_page != 0)
 		return 0;
 	if (darling_ppc_abi_version() != EMU_PPC_BACKEND_ABI_VERSION)
 		return 0;
-	mem = mmap((void *)(uintptr_t)ARENA_BASE, arena_bytes, PROT_READ | PROT_WRITE,
-		MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
-	if (mem != (void *)(uintptr_t)ARENA_BASE)
-		return 0;
+#ifdef MAP_FIXED_NOREPLACE
+	if (cfm_test_probe_low_space(ARENA_BASE)) {
+		mem = mmap((void *)(uintptr_t)ARENA_BASE, arena_bytes, PROT_READ | PROT_WRITE,
+			MAP_PRIVATE | MAP_ANON | MAP_FIXED_NOREPLACE, -1, 0);
+		if (mem != (void *)(uintptr_t)ARENA_BASE) {
+			if (mem != MAP_FAILED)
+				munmap(mem, arena_bytes);
+			mem = MAP_FAILED;
+		}
+	}
+#endif
+	if (mem == MAP_FAILED) {
+		size_t win_bytes;
+		void *win;
+		uintptr_t base;
+
+		if (PEFRUN_WINDOW_BYTES > SIZE_MAX - host_page)
+			return 0;
+		win_bytes = (size_t)(PEFRUN_WINDOW_BYTES + host_page);
+		win = mmap(NULL, win_bytes, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
+		if (win == MAP_FAILED)
+			return 0;
+		base = (uintptr_t)win;
+		if (base <= UINT32_MAX || (base & 4095u) != 0
+			|| UINTPTR_MAX - base < PEFRUN_WINDOW_BYTES + 4095u
+			|| !darling_ppc_set_guest_base(base, 1)
+			|| darling_ppc_guest_base() != base) {
+			munmap(win, win_bytes);
+			return 0;
+		}
+		mem = mmap((void *)(base + ARENA_BASE), arena_bytes, PROT_READ | PROT_WRITE,
+			MAP_PRIVATE | MAP_ANON | MAP_FIXED, -1, 0);
+		if (mem != (void *)(base + ARENA_BASE)) {
+			darling_ppc_set_guest_base(0, 0);
+			munmap(win, win_bytes);
+			return 0;
+		}
+		window_base = base;
+	}
 	arena = mem;
 	arena_size = arena_bytes;
 	pefrun_reset();
@@ -135,7 +174,7 @@ void pefrun_reset(void)
 
 	for (i = 0; i < pefrun.region_count; i++)  /* the last fragment's regions were protected */
 		mprotect(pefrun.regions[i].host, round_up(pefrun.regions[i].length, host_page), PROT_READ | PROT_WRITE);
-	darling_ppc_protect(ARENA_BASE, arena_size, PROT_READ | PROT_WRITE);
+	darling_ppc_protect((uint64_t)(uintptr_t)arena, arena_size, PROT_READ | PROT_WRITE);
 	memset(arena, 0, arena_size);
 	memset(&pefrun, 0, sizeof pefrun);
 	bridge_count = 0;
@@ -147,7 +186,7 @@ void pefrun_reset(void)
 	section_next = SECTIONS_AT + (resets++ % 16) * 0x2000;
 	pefrun_put32(pefrun_host(RETURN_TRAP), INSN_LI_R0 | TRAP_RETURN);
 	pefrun_put32(pefrun_host(RETURN_TRAP + 4), INSN_SC);
-	darling_ppc_invalidate(ARENA_BASE, arena_size);
+	darling_ppc_invalidate((uint64_t)(uintptr_t)arena, arena_size);
 }
 
 /* The record has room for the fixtures; running out is the harness's bug, not a result */
@@ -332,10 +371,22 @@ static int host_map(void *ctx, uint32_t length, uint8_t **host, uint32_t *addres
 	return 1;
 }
 
-static int to_host_prot(unsigned prot)
+static int to_posix_prot(unsigned prot)
 {
 	return (prot & CFM_PROT_READ ? PROT_READ : 0) | (prot & CFM_PROT_WRITE ? PROT_WRITE : 0)
 		| (prot & CFM_PROT_EXEC ? PROT_EXEC : 0);
+}
+
+static int to_host_prot(unsigned prot)
+{
+	int mprot = to_posix_prot(prot);
+
+#if defined(__APPLE__) && defined(__arm64__)
+	/* Apple Silicon W^X forbids RWX on non-MAP_JIT anon pages; emulated guest code is data. */
+	if (window_base != 0 && (prot & (CFM_PROT_WRITE | CFM_PROT_EXEC)) == (CFM_PROT_WRITE | CFM_PROT_EXEC))
+		mprot &= ~PROT_EXEC;
+#endif
+	return mprot;
 }
 
 /* A real mprotect, so that a core that protects a section before relocating it dies writing the relocations */
@@ -343,7 +394,7 @@ static int host_protect(void *ctx, uint8_t *host, uint32_t length, unsigned prot
 {
 	unsigned i;
 	uint32_t aligned = round_up(length, host_page);
-	int host_prot = to_host_prot(prot);
+	int guest_prot = to_posix_prot(prot), host_prot = to_host_prot(prot);
 
 	(void)ctx;
 	for (i = 0; i < pefrun.region_count; i++) {
@@ -353,7 +404,7 @@ static int host_protect(void *ctx, uint8_t *host, uint32_t length, unsigned prot
 			if (mprotect(host, aligned, host_prot) != 0)
 				return 0;
 			pefrun.regions[i].prot = prot;
-			darling_ppc_protect((uint64_t)(uintptr_t)host, aligned, host_prot);
+			darling_ppc_protect((uint64_t)(uintptr_t)host, aligned, guest_prot);
 			return 1;
 		}
 		/* some pages inside a region (cfm_m68k.c protects a guard page and its stub page that way); the record keeps the
@@ -361,7 +412,7 @@ static int host_protect(void *ctx, uint8_t *host, uint32_t length, unsigned prot
 		if (host >= r && host + length <= r + round_up(pefrun.regions[i].length, host_page)) {
 			if (mprotect(host, aligned, host_prot) != 0)
 				return 0;
-			darling_ppc_protect((uint64_t)(uintptr_t)host, aligned, host_prot);
+			darling_ppc_protect((uint64_t)(uintptr_t)host, aligned, guest_prot);
 			return 1;
 		}
 	}
@@ -387,14 +438,15 @@ void pefrun_patch(uint32_t guest, uint32_t word)
 
 		if (pefrun_host(guest) >= r && pefrun_host(guest) + 4 <= r + pefrun.regions[i].length) {
 			uint32_t aligned = round_up(pefrun.regions[i].length, host_page);
+			int guest_prot = to_posix_prot(pefrun.regions[i].prot);
 			int orig_prot = to_host_prot(pefrun.regions[i].prot);
 
 			mprotect(r, aligned, PROT_READ | PROT_WRITE);
 			darling_ppc_protect((uint64_t)(uintptr_t)r, aligned, PROT_READ | PROT_WRITE);
 			pefrun_put32(pefrun_host(guest), word);
-			darling_ppc_invalidate(guest, 4);
+			darling_ppc_invalidate((uint64_t)(uintptr_t)pefrun_host(guest), 4);
 			mprotect(r, aligned, orig_prot);
-			darling_ppc_protect((uint64_t)(uintptr_t)r, aligned, orig_prot);
+			darling_ppc_protect((uint64_t)(uintptr_t)r, aligned, guest_prot);
 			return;
 		}
 	}
@@ -635,7 +687,7 @@ static void host_flush(void *ctx, uint32_t address, uint32_t length)
 			&& pefrun_host(address) < pefrun.regions[i].host + pefrun.regions[i].length)
 			pefrun.flushes[k].prot = pefrun.regions[i].prot;
 	pefrun.flush_count++;
-	darling_ppc_invalidate(address, length);
+	darling_ppc_invalidate((uint64_t)(uintptr_t)pefrun_host(address), length);
 }
 
 static void host_at_exit(void *ctx, uint32_t tvect)

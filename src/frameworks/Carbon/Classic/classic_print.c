@@ -343,7 +343,7 @@ static uint8_t *print_record(void *h)
 	uint8_t *block;
 	int32_t size;
 
-	if (h == NULL || (uintptr_t)h < CLASSIC_GLUE_LOWMEM_SIZE)
+	if (h == NULL || guest_address(h) < CLASSIC_GLUE_LOWMEM_SIZE)
 		return NULL;
 	if (zone != NULL && zone->zone != NULL) {
 		uint32_t at;
@@ -355,7 +355,7 @@ static uint8_t *print_record(void *h)
 		return at < CLASSIC_GLUE_LOWMEM_SIZE ? NULL : cg_host(zone->env, at);
 	}
 	block = *(uint8_t *const *)h;
-	return (uintptr_t)block < CLASSIC_GLUE_LOWMEM_SIZE ? NULL : block;
+	return guest_address(block) < CLASSIC_GLUE_LOWMEM_SIZE ? NULL : block;
 }
 
 /* ---- the session */

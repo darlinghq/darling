@@ -28,7 +28,8 @@ extern "C" {
 #endif
 
 // The 68k engine of the classic Mac OS layer (libdarling-m68k.so): Moira, a 68000 to 68040 interpreter, behind a C
-// interface. The guest's memory is the low 4 GiB of the process (a guest address is the host address), big-endian, with
+// interface. The guest's memory is the low 4 GiB of the process (a guest address is the host address; emu_m68k_window.h has
+// the engine for hosts that cannot map there, where it is a window of the host's address space), big-endian, with
 // one exception: the addresses below 0x10000, which Linux does not let a process map, go to a 64 KiB block of the
 // low-memory globals at guest address `lowmem` (m68k_create).
 //
@@ -62,8 +63,10 @@ extern "C" {
 // darling_ns_to_mach(darling_monotonic_ns()), and darling_monotonic_ns() is CLOCK_MONOTONIC in nanoseconds (lkm.c:196-205);
 // the timebase is chosen for the guest's architecture, 125/3 for arm64 and 1/1 elsewhere (emulation/include/xnu_syscall/
 // mach/impl/mach_time.h:13-19), and a PowerPC guest's is 1/1. So it is CLOCK_MONOTONIC in nanoseconds, unrounded.
+// On Darwin, where TickCount's CLOCK_UPTIME_RAW is mach_absolute_time and does not count the time the machine sleeps (which
+// CLOCK_MONOTONIC does), the engine uses CLOCK_UPTIME_RAW in the formula above, so Ticks is TickCount there too.
 // The zone is tm_gmtoff, read when the engine is created and by m68k_clock_sync, and again by a read or write of Time
-// when it is older than M68K_TIME_ZONE_MAX_AGE seconds (CLOCK_MONOTONIC, stamped at M68K_LM_TIME_ZONE_STAMP), so that a
+// when it is older than M68K_TIME_ZONE_MAX_AGE seconds (on the clock of Ticks, CLOCK_UPTIME_RAW on Darwin, CLOCK_MONOTONIC elsewhere, stamped at M68K_LM_TIME_ZONE_STAMP), so that a
 // change of daylight saving time gets through. Never in the signal handler.
 // A write by the 68k code to any byte of Ticks or Time takes the current value, replaces those bytes and sets the
 // offset so that the clock goes on from the result, so `Ticks := 0` and a clock set by the program work, and a write of
@@ -86,6 +89,14 @@ extern "C" {
 
 // The registers of a 68k thread, in guest memory in big-endian byte order, as m68k_run loads and stores them. The
 // block is at an address of 4-byte alignment, above M68K_LOWMEM_SIZE.
+//
+// `pending` is what a run left for the next run of the same block. M68K_PENDING_STOP and M68K_PENDING_TRACE belong to pc and
+// are the last instruction's of a run that ended with POLL: every other event stores 0 in them, and a trace exception that is
+// pending there is dropped. A caller that runs the block from another pc after a POLL clears these two. M68K_PENDING_FPU
+// belongs to the program's FPU, like fpsr: every event stores it, and a caller that goes on with the program, from whatever pc,
+// leaves it. M68K_PENDING_HALTED is the CPU's, and every event stores it too. A caller that starts another program, or copies a
+// block to start a nested run from it, stores 0 in the whole of `pending`: that starts fresh, and the block that was copied
+// keeps what is its own.
 struct m68k_regs {
 	uint32_t d[8];
 	// a[7] is the active stack pointer. On a load it overrides the one of usp and ssp that sr makes the active one; the
@@ -94,7 +105,8 @@ struct m68k_regs {
 	// the address of the next instruction
 	uint32_t pc;
 	uint16_t sr;
-	uint16_t reserved;
+	// M68K_PENDING_* bits; a load ignores the others
+	uint16_t pending;
 	// ssp is the interrupt stack pointer; the master stack pointer of the 68020 and later models is not carried, so the
 	// M bit of sr must be clear
 	uint32_t usp;
@@ -107,7 +119,30 @@ struct m68k_regs {
 	uint32_t fpcr;
 	uint32_t fpsr;
 	uint32_t fpiar;
+	// the address of the instruction that the pending trace exception is for, which the 68020 and later models stack. Read and
+	// written only with M68K_PENDING_TRACE.
+	uint32_t trace_address;
 };
+
+// The CPU executed STOP: the next run ends with HALT, before any instruction, unless a trace exception is pending too
+#define M68K_PENDING_STOP 1U
+// The next run begins with the guest's trace exception, which ends the stopped state
+#define M68K_PENDING_TRACE 2U
+// The vector (49 to 54) of an FPU exception that an instruction raised while fpcr enabled it, 0 for none. It is taken as
+// a pre-instruction exception, with the pc and sr of that moment, when the next FPU instruction starts, whichever it is but
+// FSAVE and FRESTORE, which discard it. A load ignores every other value, and on a model without an FPU all of them.
+// That is what Moira does. The hardware differs (M68000 Family Programmer's Reference Manual): on a 68881 a move of a control
+// register and FMOVEM do not report the exception, FSAVE saves it in a BUSY frame, or on a 68040 an UNIMP or BUSY one, and
+// FRESTORE of that frame brings it back. Two things that Moira's FSAVE saves are not in the block, but the context's: whether
+// the frame is a NULL one, and the 68040's frame of an unimplemented instruction.
+#define M68K_PENDING_FPU 0xff00U
+// A double bus fault halted the CPU (a guest can cause one with the MMU of a 68030, 68LC040 or 68040 only). Nothing runs until a
+// reset: each run of the block ends with POLL at once, whatever its budget, with the same registers and this bit. Clearing the bit is
+// not a reset: the instruction at pc, the one that faulted, runs again. Other blocks of the context run still, with the MMU as the
+// halted program left it: its registers are the context's. Known limit: a bus error while the stack frame of a trace exception is
+// written, or while the first instruction of a run is fetched, is not caught and is no halt: the C++ exception leaves
+// m68k_run, which ends the process.
+#define M68K_PENDING_HALTED 4U
 
 #ifdef __cplusplus
 #define M68K_STATIC_ASSERT(c) static_assert(c, #c)
@@ -117,13 +152,15 @@ struct m68k_regs {
 M68K_STATIC_ASSERT(offsetof(struct m68k_regs, a) == 32);
 M68K_STATIC_ASSERT(offsetof(struct m68k_regs, pc) == 64);
 M68K_STATIC_ASSERT(offsetof(struct m68k_regs, sr) == 68);
+M68K_STATIC_ASSERT(offsetof(struct m68k_regs, pending) == 70);
 M68K_STATIC_ASSERT(offsetof(struct m68k_regs, usp) == 72);
 M68K_STATIC_ASSERT(offsetof(struct m68k_regs, ssp) == 76);
 M68K_STATIC_ASSERT(offsetof(struct m68k_regs, vbr) == 80);
 M68K_STATIC_ASSERT(offsetof(struct m68k_regs, fp) == 84);
 M68K_STATIC_ASSERT(offsetof(struct m68k_regs, fpcr) == 180);
 M68K_STATIC_ASSERT(offsetof(struct m68k_regs, fpiar) == 188);
-M68K_STATIC_ASSERT(sizeof(struct m68k_regs) == 192);
+M68K_STATIC_ASSERT(offsetof(struct m68k_regs, trace_address) == 192);
+M68K_STATIC_ASSERT(sizeof(struct m68k_regs) == 196);
 
 // What m68k_run returns: the kind in the top byte, an argument in the low 24 bits
 #define M68K_EVENT(kind, arg) (((uint32_t) (kind) << 24) | ((arg) & 0xffffffU))
@@ -136,23 +173,32 @@ M68K_STATIC_ASSERT(sizeof(struct m68k_regs) == 192);
 #define M68K_EVENT_NATIVE 1U
 // The ILLEGAL instruction at stub 0: the end of a nested run
 #define M68K_EVENT_RETURN 2U
-// The instruction budget of m68k_run is used up
+// The instruction budget of m68k_run is used up. A STOP or a trace exception that the last instruction left behind is in
+// `pending` of the block, for the next run. So is the halted state (M68K_PENDING_HALTED), which no later run ends.
 #define M68K_EVENT_POLL 3U
 // The CPU executed STOP, and nothing can wake it: there is nothing to run until the caller changes the registers. The
-// argument is 1 (other values are reserved).
+// argument is 1 (other values are reserved). A STOP that began with T1 set is no HALT: the guest's trace exception
+// follows it.
 #define M68K_EVENT_HALT 4U
 // A host fault in a memory access of the guest ended the run: an address that is not mapped, or not readable or writable
 // (a SIGSEGV or SIGBUS of the host). The argument is the size of the access (1, 2 or 4) with M68K_FAULT_WRITE for a
 // write and M68K_FAULT_BUS for a SIGBUS; the address is m68k_fault_address. The registers are those from before the
 // instruction that faulted, which an instruction that stored to memory may have partly carried out: all of D0 to D7,
 // A0 to A7 and SR as they were, and pc its address, so the caller can report where it happened, or repair the cause
-// (map the page) and run again. The floating-point registers, FPCR, FPSR and FPIAR are not rolled back: an FPU
-// instruction that faulted on its memory operand may have changed them. A pc that is not mapped is a fault of the run's
-// first fetch, or of the fetch that the jump to it makes: the former leaves the block as it was. So does an unreadable
-// register block, a fault of size 4 at its address (an unwritable one is the caller's: the registers are stored after the
-// guard is off, and a fault there kills the process).
+// (map the page) and run again. The floating-point registers, FPCR, FPSR, FPIAR and M68K_PENDING_FPU are those from before the
+// instruction too: an FPU exception whose frame could not be written is taken by the next run. A pc that is not mapped is a
+// fault of the run's first fetch, or of the fetch that the jump to it makes: the former leaves the block as it was. A run that
+// starts stopped, halted or with a trace exception pending does not fetch at pc first, so an unmapped pc is no fault until the
+// CPU goes on there. An unreadable register block leaves the block as it was too, with a fault of size 4 at its address (an unwritable one is the caller's:
+// the registers are stored after the guard is off, and a fault there kills the process).
+// A fault while a trace exception is taken, in writing its frame say, drops it, whether the traced instruction was in this run or
+// a POLL left the exception pending: neither bit is in `pending` and pc is the next instruction. A run after the repair goes on
+// there, without the exception, and without the STOP if the traced instruction was one.
 #define M68K_EVENT_FAULT 5U
 #define M68K_FAULT_WRITE 0x100U
+// M68K_FAULT_BUS is set on Linux only. Darwin raises SIGBUS for an inaccessible page, a read-only page and a page past the end
+// of a file alike (SIGSEGV only for an address that is not mapped), so a SIGBUS there says nothing about the cause and the
+// engine never sets the flag: a fault on Darwin is FAULT with the size and direction, and the address.
 #define M68K_FAULT_BUS 0x200U
 
 typedef struct m68k_ctx m68k_ctx;
@@ -185,6 +231,8 @@ m68k_ctx* m68k_create(uint32_t model, uint32_t lowmem, uint32_t stubs, uint32_t 
 // Loads the registers at guest address `regs` (a struct m68k_regs), runs until an event, stores the registers back and
 // returns the event. A `budget` other than 0 ends the run with POLL after that many instructions (an exception counts
 // as one); 0 is no budget. The CPU starts in the mode sr says: classic Mac OS ran its programs in supervisor mode.
+// A register block that does not end at or below 4 GiB (`regs` + sizeof(struct m68k_regs) above 0x100000000) is not run: the
+// result is FAULT, size 4, at `regs`, without touching anything.
 //
 // An ILLEGAL instruction outside the stubs, and every other exception, is the guest's: it goes through the guest's vector
 // table (vbr, at the guest's low memory with vbr 0).
