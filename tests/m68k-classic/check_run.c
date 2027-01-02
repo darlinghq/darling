@@ -16,6 +16,9 @@
 #include <spawn.h>
 #include <sys/mman.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 
 #include "classic_engine_test.h"
 #include "classic_gestalt.h"
@@ -231,7 +234,7 @@ static int32_t mock_draw_theme_menu_item(const void *menu, const void *item, int
 /* a region handle is read and written in place: the program's master pointer is the one the native side follows */
 static int32_t mock_draw_theme_focus_region(void *handle, unsigned char focus)
 {
-	const uint8_t *rgn = (const uint8_t *)(uintptr_t)classic_get32(handle);
+	const uint8_t *rgn = eng_host(current, classic_get32(handle));
 	unsigned i;
 
 	cbk.calls++, cbk.focus = focus;
@@ -242,7 +245,7 @@ static int32_t mock_draw_theme_focus_region(void *handle, unsigned char focus)
 
 static int32_t mock_get_theme_menu_background_region(const void *menu_rect, uint16_t type, void *handle)
 {
-	uint8_t *rgn = (uint8_t *)(uintptr_t)classic_get32(handle);
+	uint8_t *rgn = eng_host(current, classic_get32(handle));
 
 	cbk.calls++, cbk.type = type;
 	memcpy(rgn + 2, menu_rect, 8);
@@ -341,7 +344,7 @@ void RmvTime(void *task)
 
 static void *fire_thread(void *p)
 {
-	uint8_t *t = (uint8_t *)(uintptr_t)tmfire.rec;
+	uint8_t *t = eng_host(current, tmfire.rec);
 	void *native = tmhook.callable(tmhook.ctx, (void *)(uintptr_t)classic_get32(t + TM_ADDR));
 
 	(void)p;
@@ -352,7 +355,7 @@ static void *fire_thread(void *p)
 	classic_put16(t + TM_QTYPE, classic_get16(t + TM_QTYPE) & ~TM_ACTIVE);
 	((void (*)(void *))native)(t);
 	if (tmfire.done_at != 0)
-		classic_put32((uint8_t *)(uintptr_t)tmfire.done_at, 1);
+		classic_put32(eng_host(current, tmfire.done_at), 1);
 	tmfire.finished = 1;
 	return NULL;
 }
@@ -724,7 +727,7 @@ void ModalDialog(void *filter, void *item)
 	(void)item;
 	modal.called = filter != NULL;
 	if (filter != NULL)
-		modal.result = ((uint8_t (*)(void *, void *, void *))filter)((void *)(uintptr_t)0x1234, modal.event, modal.item);
+		modal.result = ((uint8_t (*)(void *, void *, void *))filter)(eng_host(current, 0x1234), modal.event, modal.item);
 }
 
 /* TrackControl(control, point, actionProc) as Carbon runs it: the action procedure the generated glue bound is a native thunk, called once
@@ -774,7 +777,8 @@ static int setup(struct sc *s, enum classic_model model)
 	s->l.seg.nsegs = 1;
 	s->l.model = model;
 	s->l.img = s->e.img;
-	s->l.env = (struct classic_glue_env){ .base = NULL, .lowmem = s->e.img.lowmem.address };
+	s->l.create_engine = eng_engine;
+	s->l.env = (struct classic_glue_env){ .base = eng_base(&s->e), .lowmem = s->e.img.lowmem.address };
 	CHECK("the low-memory accessors bind", classic_lm_bind(&s->l.lm, s->e.img.lowmem.host, &err) == CLASSIC_OK);
 	classic_mirror_init(&s->l.mirror, &mock_carbon, &s->l.lm, &s->mem);
 	current = s;
@@ -1440,10 +1444,10 @@ static void check_mixedmode(enum classic_model model, const char *label)
 
 		PUT(&s, at, 0xAAFE, 0x0700, 0, 0, 0, 0);
 		mm_case(&s, at, WORD_TO_WORD, 1, 0);
-		CHECK("the last page of the work region is protected", mprotect((void *)(uintptr_t)end, page, PROT_NONE) == 0);
+		CHECK("the last page of the work region is protected", mprotect(eng_host(&s, end), page, PROT_NONE) == 0);
 		snprintf(what, sizeof what, "%s: a descriptor cut off by unreadable memory is refused", label);
 		CHECK(what, run_at(&s, APP(&s)) == 0 && mm.why != NULL && strstr(mm.why, "cannot be read") != NULL);
-		mprotect((void *)(uintptr_t)end, page, PROT_READ | PROT_WRITE);
+		mprotect(eng_host(&s, end), page, PROT_READ | PROT_WRITE);
 	}
 	teardown(&s);
 }
@@ -1551,8 +1555,8 @@ static void check_modal_filter(enum classic_model model, const char *label)
 	put_descriptor(&s, DESC(&s), 0x0FD0, VEC(&s));
 	/* MOVE.L #DESC,-(A7); MOVE.L #ITEM,-(A7); _ModalDialog; RTS */
 	PUT(&s, APP(&s), 0x2F3C, HI(DESC(&s)), LO(DESC(&s)), 0x2F3C, HI(ITEM_AT(&s)), LO(ITEM_AT(&s)), 0xA991, 0x4E75);
-	modal.event = (uint8_t *)(uintptr_t)EVENT_AT(&s);
-	modal.item = (uint8_t *)(uintptr_t)ITEM_AT(&s);
+	modal.event = eng_host(&s, EVENT_AT(&s));
+	modal.item = eng_host(&s, ITEM_AT(&s));
 	modal.called = 0;
 	modal.result = 0;
 	wr16(&s, EVENT_AT(&s), 0x0003);
@@ -1625,8 +1629,8 @@ static void *pool_new_ptr(void *ctx, int32_t size, int clear)
 
 	(void)clear;
 	pool_next += ((uint32_t)size + 3u) & ~3u;
-	memset((void *)(uintptr_t)(POOL((struct sc *)ctx) + at), 0, (size_t)size);
-	return (void *)(uintptr_t)(POOL((struct sc *)ctx) + at);
+	memset(eng_host(ctx, POOL((struct sc *)ctx) + at), 0, (size_t)size);
+	return eng_host(ctx, POOL((struct sc *)ctx) + at);
 }
 
 static uint32_t import_stub(const struct sc *s, enum classic_mm_import which)
@@ -2070,8 +2074,8 @@ static void check_menu_callbacks(enum classic_model model, const char *label)
 			LO(routine), 0x2F3C, 0, 0x5678, 0x4EB9, HI(app_stub(&s, "DrawThemeMenuTitle")), LO(app_stub(&s, "DrawThemeMenuTitle")), 0x2A0F, 0x261F);
 		put_tail(&s, at);
 		snprintf(what, sizeof what, "%s: DrawThemeMenuTitle gets the two rectangles in place, the state, the attributes and the data from the frame", label);
-		CHECK(what, run_at(&s, APP(&s)) == 0 && s.msglen == 0 && cbk.calls == 1 && cbk.bar_or_menu == (void *)(uintptr_t)RECT_A(&s)
-			&& cbk.rect == (void *)(uintptr_t)RECT_B(&s) && cbk.state == 2 && cbk.attributes == 0x1234 && cbk.data == 0x5678 && rd32(&s, OUT(&s)) == 0);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && s.msglen == 0 && cbk.calls == 1 && cbk.bar_or_menu == eng_host(&s, RECT_A(&s))
+			&& cbk.rect == eng_host(&s, RECT_B(&s)) && cbk.state == 2 && cbk.attributes == 0x1234 && cbk.data == 0x5678 && rd32(&s, OUT(&s)) == 0);
 		snprintf(what, sizeof what, "%s: the 68k routine is bound to a native thunk, not handed on as its address", label);
 		CHECK(what, cbk.proc != NULL && (uintptr_t)cbk.proc != routine && cbk.called_back == 1);
 		snprintf(what, sizeof what, "%s: the 68k routine ran with its Pascal frame in order (data, depth, color flag in the high byte) and a copy of the rectangle", label);
@@ -2432,6 +2436,116 @@ static void check_irq(enum classic_model model, const char *label)
 	teardown(&s);
 }
 
+/* A routine that is called back between two slices of the application's run, when the last instruction of the slice was a STOP, was traced
+   or raised an FPU exception: all three are the application's, and the routine's block, a copy of the application's, does not get them. GetKeys, which the run
+   loop calls after each slice, calls the routine: on the engine's thread, or on another thread, which gets the
+   engine when the run loop lets go of it right after. */
+enum slice_call { SLICE_CALL, SLICE_CALL_THREAD, SLICE_CALLS };
+static struct {
+	enum slice_call how;
+	int called;
+	const char *why;
+	pthread_t th;
+	volatile int started;
+	unsigned map;       /* the index of the application's register block in the host's maps: the first that classic_run makes */
+	uint32_t pc;        /* what the block held at the first poll */
+	uint16_t pending;
+} slice;
+
+static void *slice_thread(void *p)
+{
+	uint32_t arg = 0, result;
+	struct classic_launch *l = &current->l;
+
+	(void)p;
+	slice.started = 1;
+	slice.why = l->env.call68k(l->env.call_ctx, CB_B(current), IRQ_PROC_INFO, &arg, NULL, 0, &result);
+	return NULL;
+}
+
+static void slice_hook(void)
+{
+	uint32_t arg = 0, result;
+	struct classic_launch *l = &current->l;
+
+	if (slice.called || l->env.call68k == NULL)
+		return;
+	slice.called = 1;
+	slice.pc = rd32(current, current->e.host.maps[slice.map].at + (uint32_t)offsetof(struct m68k_regs, pc));
+	slice.pending = rd16(current, current->e.host.maps[slice.map].at + (uint32_t)offsetof(struct m68k_regs, pending));
+	if (slice.how == SLICE_CALL)
+		slice.why = l->env.call68k(l->env.call_ctx, CB_B(current), IRQ_PROC_INFO, &arg, NULL, 0, &result);
+	else if (pthread_create(&slice.th, NULL, slice_thread, NULL) == 0)
+		waited(&slice.started, 1);  /* and 100 ms for it to wait for the engine; when it is later than that, the application waits for the routine */
+}
+
+enum slice_end { SLICE_TRACED, SLICE_STOP, SLICE_FPU, SLICE_ENDS };
+
+static void check_slice_end(enum classic_model model, const char *label)
+{
+	static const char *const hows[SLICE_CALLS] = { "a routine", "a routine on another thread" };
+	static struct sc s;
+	char what[200];
+	int how, end;
+
+	for (how = 0; how < SLICE_CALLS; how++)
+		for (end = 0; end < SLICE_ENDS; end++) {
+			const int stop = end == SLICE_STOP, fpu = end == SLICE_FPU;
+			uint32_t at, trace, loops, taken, i;
+
+			if (stop && how == SLICE_CALL_THREAD)
+				continue;  /* the run ends with the STOP, so a thread that is late would find it over */
+			if (fpu && model == CLASSIC_MODEL_68000)
+				continue;
+			if (setup(&s, model)) {
+				at = APP(&s);
+				trace = at + 0x200;
+				for (i = 0; i < 0x30; i += 4)
+					wr32(&s, OUT(&s) + i, 0);
+				s.l.img.sr = 0x2000;
+				/* the trace handler: counts in OUT+0x20 and stores the pc of the frame in OUT+0x24; RTE */
+				PUT(&s, trace, 0x52B9, HI(OUT(&s) + 0x20), LO(OUT(&s) + 0x20), 0x23EF, 2, HI(OUT(&s) + 0x24), LO(OUT(&s) + 0x24), 0x4E73);
+				/* FNOP, or NOP; NOP; MOVE.L #$1234,OUT; RTS */
+				PUT(&s, CB_B(&s), fpu ? 0xF280 : 0x4E71, fpu ? 0 : 0x4E71, 0x23FC, 0, 0x1234, HI(OUT(&s)), LO(OUT(&s)), 0x4E75);
+				/* MOVE.L #trace,($24).W or, for the FPU's DZ, ($C8).W; MOVE.W #n,D1; DBRA D1,*: the slice has room for the STOP, or for the two
+				   instructions of the else, or the three of the FPU */
+				loops = CLASSIC_RUN_BUDGET - 2 - (stop ? 1 : fpu ? 3 : 2);
+				PUT(&s, at, 0x21FC, HI(trace), LO(trace), fpu ? 0x00C8 : 0x0024, 0x323C, (uint16_t)(loops - 1), 0x51C9, 0xFFFE);
+				at += 16;
+				taken = at + (fpu ? 44 : 8);
+				if (stop)
+					PUT(&s, at, 0x4E72, 0x2000, 0x4E75);
+				else if (fpu)  /* FMOVE.L #$400,FPCR; FMOVE.L #1,FP0; FDIV.L #0,FP0; wait for OUT as below; FNOP; RTS */
+					PUT(&s, at, 0xF23C, 0x9000, 0, 0x0400, 0xF23C, 0x4000, 0, 1, 0xF23C, 0x4020, 0, 0,
+						0x223C, 0x0400, 0x0000, 0x4AB9, HI(OUT(&s)), LO(OUT(&s)), 0x6604, 0x5381, 0x66F4, 0x4E71, 0xF280, 0, 0x4E75);
+				else  /* MOVE #$A000,SR; MOVE #$2000,SR, which is traced and clears T1, so that the routine does not start with T1; then wait for OUT */
+					PUT(&s, at, 0x46FC, 0xA000, 0x46FC, 0x2000, 0x223C, 0x0400, 0x0000, 0x4AB9, HI(OUT(&s)), LO(OUT(&s)), 0x6604, 0x5381, 0x66F4, 0x4E75);
+				memset(&slice, 0, sizeof slice);
+				slice.how = (enum slice_call)how;
+				slice.map = s.e.host.nmaps;
+				ev.keys_hook = slice_hook;
+				i = (uint32_t)run_at(&s, APP(&s));
+				ev.keys_hook = NULL;
+				if (how == SLICE_CALL_THREAD && slice.started)
+					pthread_join(slice.th, NULL);
+				snprintf(what, sizeof what, "%s: %s: the slice ends right after the instruction that it is for", label, hows[how]);
+				CHECK(what, slice.called && slice.pc == at + (stop ? 4 : fpu ? 24 : 8)
+					&& slice.pending == (stop ? M68K_PENDING_STOP : fpu ? 50 << 8 : M68K_PENDING_TRACE));
+				if (stop) {
+					snprintf(what, sizeof what, "%s: %s after a slice that ends with STOP runs, and the application is stopped still", label, hows[how]);
+					CHECK(what, i == CLASSIC_EXIT_FAILURE && said(&s, "executed STOP") && slice.called && slice.why == NULL
+						&& rd32(&s, OUT(&s)) == 0x1234 && rd32(&s, OUT(&s) + 0x20) == 0);
+				} else {
+					snprintf(what, sizeof what, "%s: %s after a slice whose last instruction %s runs, and the exception is the application's", label,
+						hows[how], fpu ? "raises an FPU exception" : "is traced");
+					CHECK(what, i == 0 && slice.called && slice.why == NULL && rd32(&s, OUT(&s)) == 0x1234 && rd32(&s, OUT(&s) + 0x20) == 1
+						&& rd32(&s, OUT(&s) + 0x24) == taken);
+				}
+			}
+			teardown(&s);
+		}
+}
+
 /* A thread that outlives its run must not feed a later run its state. Two runs from this one function, so that classic_run's frame (and with it
    the run structure) is at the same address in both. In run 1 the keeper thread calls a routine, which gives it a state whose registers are
    mapped in run 1's host; the host goes with the run. Variant 1: the keeper ends in run 2 and a thread of run 2 calls a routine (it must not
@@ -2506,7 +2620,7 @@ static __attribute__((noinline)) int scribble(const void *at)
 	return (uintptr_t)at >= lo && (uintptr_t)at < hi;
 }
 
-/* A scenario that runs classic_run in a process of its own: posix_spawn of /proc/self/exe with a flag that main() handles first and exits with the
+/* A scenario that runs classic_run in a process of its own: posix_spawn of this program with a flag that main() handles first and exits with the
    scenario's result. A fork of this threaded test could inherit a lock (states_lock) held at that moment by a stray thread of an earlier check
    (a keeper or VBL thread leaving through tstate_release) and block on it until the alarm. The child's stderr comes back in msg, its wait status in
    *status; returns 0 when it could not be started. */
@@ -2518,6 +2632,18 @@ static __attribute__((noinline)) int scribble(const void *at)
 #define SCENARIO_ALARM 60
 
 extern char **environ;
+
+static const char *self_path(void)
+{
+#ifdef __APPLE__
+	static char path[4096];
+	uint32_t size = sizeof path;
+
+	return _NSGetExecutablePath(path, &size) == 0 ? path : "";
+#else
+	return "/proc/self/exe";
+#endif
+}
 
 static int run_self_scenario(const char *flag, int a, int b, int *status, char *msg, size_t msgsz)
 {
@@ -2540,7 +2666,7 @@ static int run_self_scenario(const char *flag, int a, int b, int *status, char *
 	posix_spawn_file_actions_adddup2(&fa, fds[1], 2);
 	posix_spawn_file_actions_addclose(&fa, fds[0]);
 	fflush(stdout);
-	started = posix_spawn(&pid, "/proc/self/exe", &fa, NULL, argv, environ) == 0;
+	started = posix_spawn(&pid, self_path(), &fa, NULL, argv, environ) == 0;
 	posix_spawn_file_actions_destroy(&fa);
 	close(fds[1]);
 	if (started) {
@@ -2648,6 +2774,66 @@ static void check_vbl_irq(enum classic_model model, const char *label)
 	snprintf(what, sizeof what, "%s: VRemove stops the timer", label);
 	CHECK(what, classic_VRemove(vbl.task) == 0);
 	teardown(&s);
+}
+
+/* A task that is removed and installed again before the tick thread wakes: one thread ticks after that, not one more for each time */
+static struct { pthread_mutex_t lock; uint8_t *mem; unsigned runs, others; pthread_t first; } again = { .lock = PTHREAD_MUTEX_INITIALIZER };
+
+static const char *again_irq(void *ctx, uint32_t proc, uint32_t proc_info, const uint32_t *args, const struct classic_cb_buf *bufs, unsigned nbufs,
+	uint32_t *result, int (*go)(void *go_ctx), void *go_ctx)
+{
+	(void)ctx; (void)proc; (void)proc_info; (void)bufs; (void)nbufs; (void)result;
+	if (go != NULL && !go(go_ctx))
+		return NULL;
+	pthread_mutex_lock(&again.lock);
+	if (again.runs == 0)
+		again.first = pthread_self();
+	else if (!pthread_equal(again.first, pthread_self()))
+		again.others++;
+	again.runs++;
+	pthread_mutex_unlock(&again.lock);
+	classic_put16(again.mem + args[0] + 10, 1);  /* vblCount: at the next tick again */
+	return NULL;
+}
+
+static unsigned again_runs(int reset)
+{
+	unsigned n;
+
+	pthread_mutex_lock(&again.lock);
+	if (reset)
+		again.runs = again.others = 0;
+	n = again.runs;
+	pthread_mutex_unlock(&again.lock);
+	return n;
+}
+
+static void check_vbl_again(void)
+{
+	static struct classic_glue_env env;
+	const uint32_t at = 0x30000;
+	uint8_t *task;
+	unsigned i;
+
+	again.mem = calloc(1, 0x40000);
+	env = (struct classic_glue_env){ .base = again.mem, .lowmem = 0x20000, .call68k_irq = again_irq };
+	task = again.mem + at;
+	classic_put16(task + 4, 1);         /* qType: vType */
+	classic_put32(task + 6, 0x38000);   /* vblAddr */
+	classic_put16(task + 10, 1);        /* vblCount */
+	classic_vbl_bind(&env);
+	classic_callable_begin(&env);
+	CHECK("a VBL task is installed", classic_VInstall(at) == 0);
+	usleep(40000);
+	for (i = 0; i < 3; i++)
+		CHECK("it is removed and installed again", classic_VRemove(at) == 0 && classic_VInstall(at) == 0);
+	again_runs(1);
+	for (i = 0; i < 500 && again_runs(0) < 12; i++)
+		usleep(10000);
+	CHECK("the task is removed", classic_VRemove(at) == 0);
+	classic_callable_end();  /* waits for a call that is under way */
+	CHECK("one thread ticks for a task that was removed and installed again", again.runs >= 12 && again.others == 0);
+	free(again.mem);
 }
 
 static void check_vbl_end(enum classic_model model, const char *label)
@@ -2768,7 +2954,7 @@ static int tm_scenario(enum classic_model model, int reprime)
 	   record's trailing long untouched; RmvTime of a task that fired leaves tmCount 0 */
 	if (setup(&s, model)) {
 		tm_reset(&s, 0);
-		classic_put16((uint8_t *)(uintptr_t)REC(&s) + TM_QTYPE, TM_ACTIVE);  /* garbage in a fresh record: InsTime clears it (P-66) */
+		classic_put16(at(&s, REC(&s), 2 + TM_QTYPE) + TM_QTYPE, TM_ACTIVE);  /* garbage in a fresh record: InsTime clears it (P-66) */
 		put_tm_routine(&s, CB_B(&s), reprime);
 		at = APP(&s);
 		TM_CALL(&s, at, 0xA058);
@@ -2821,7 +3007,7 @@ static void check_tmgr(enum classic_model model, const char *label)
 	/* InsTime alone: bit 15 of a fresh record's qType (garbage) is cleared (P-66), which Darling's InsTime does not do */
 	if (setup(&s, model)) {
 		tm_reset(&s, 0);
-		classic_put16((uint8_t *)(uintptr_t)REC(&s) + TM_QTYPE, TM_ACTIVE);
+		classic_put16(at(&s, REC(&s), 2 + TM_QTYPE) + TM_QTYPE, TM_ACTIVE);
 		at = APP(&s);
 		TM_CALL(&s, at, 0xA058);
 		EMIT(&s, at, 0x4E75);
@@ -2872,7 +3058,7 @@ static void check_xtime(enum classic_model model, const char *label)
 
 	if (setup(&s, model)) {
 		tm_reset(&s, CB_B(&s) + 0x40);  /* an address no other test registers */
-		classic_put16((uint8_t *)(uintptr_t)REC(&s) + TM_QTYPE, TM_ACTIVE);
+		classic_put16(at(&s, REC(&s), 2 + TM_QTYPE) + TM_QTYPE, TM_ACTIVE);
 		wr32(&s, REC(&s) + 14, 0x11223344u);
 		wr32(&s, REC(&s) + 18, 0x55667788u);
 		at = APP(&s);
@@ -2914,8 +3100,8 @@ static void nm_scene(struct sc *s, uint16_t qtype, uint32_t resp, int remove_ins
 	memset(&nmfake, 0, sizeof nmfake);
 	memset(eng_must_at(&s->e, OUT(s), 0x200), 0, 0x200);
 	memset(eng_must_at(&s->e, REC(s), 40), 0, 40);
-	classic_put16((uint8_t *)(uintptr_t)REC(s) + NM_QTYPE, qtype);
-	classic_put16((uint8_t *)(uintptr_t)REC(s) + NM_MARK, (uint16_t)(kind == 3));
+	classic_put16(at(s, REC(s), 2 + NM_QTYPE) + NM_QTYPE, qtype);
+	classic_put16(at(s, REC(s), 2 + NM_MARK) + NM_MARK, (uint16_t)(kind == 3));
 	wr32(s, REC(s) + NM_RESP, resp);
 	wr32(s, REC(s) + NM_REFCON, 0x1234);
 	classic_callable_install();
@@ -3044,6 +3230,7 @@ static void check_vbl_schedule(void)
 
 int main(int argc, char **argv)
 {
+	setvbuf(stdout, NULL, _IONBF, 0);  /* a check that failed shows even if the program crashes later */
 	if (argc == 4) {  /* a scenario of run_self_scenario: its flag, its model, its second argument */
 		enum classic_model model = (enum classic_model)atoi(argv[2]);
 
@@ -3094,6 +3281,8 @@ int main(int argc, char **argv)
 	check_cfm_dispatch(CLASSIC_MODEL_68030, "68030");
 	check_irq(CLASSIC_MODEL_68000, "68000");
 	check_irq(CLASSIC_MODEL_68030, "68030");
+	check_slice_end(CLASSIC_MODEL_68000, "68000");
+	check_slice_end(CLASSIC_MODEL_68030, "68030");
 	check_is_68k_address(CLASSIC_MODEL_68000, "68000");
 	check_is_68k_address(CLASSIC_MODEL_68030, "68030");
 	check_tmgr(CLASSIC_MODEL_68000, "68000");
@@ -3104,6 +3293,7 @@ int main(int argc, char **argv)
 	check_nmgr(CLASSIC_MODEL_68000, "68000");
 	check_nmgr(CLASSIC_MODEL_68030, "68030");
 	check_nmgr_refused();
+	check_vbl_again();
 	check_vbl_irq(CLASSIC_MODEL_68000, "68000");
 	check_vbl_end(CLASSIC_MODEL_68000, "68000");
 	check_vbl_irq(CLASSIC_MODEL_68030, "68030");

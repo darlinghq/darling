@@ -111,7 +111,8 @@ struct cfm_m68k_stub_entry;
 #define CFM_M68K_FIRST_NATIVE 256u
 
 /* The registers of a 68k thread, in host byte order: what a serve hook (below) reads and changes, and what cfm_m68k_exec starts
-   from and returns. The floating-point registers are not carried (they keep what the engine holds). */
+   from and returns. The floating-point registers are not carried: a run starts with them zero, keeps its own while a hook serves it, and
+   what it leaves in them is lost when it returns. */
 struct cfm_m68k_cpu {
 	uint32_t d[8], a[8], pc;
 	uint16_t sr;
@@ -122,8 +123,9 @@ struct cfm_m68k;
 /* What serves the 68k code's calls of the host: an exception (stub below CFM_M68K_FIRST_NATIVE, the vector number) or a native routine
    (the stub itself) ran, and cpu holds the registers at that moment (pc is the one after the ILLEGAL of the stub: for an exception
    it is the address of the vector's stub, the frame of the exception being on the stack). The hook may change cpu and returns
-   CFM_M68K_SERVE_RESUME to go on from it, or CFM_M68K_SERVE_STOP, with *why a one-line message, to end the run. It may call
-   cfm_m68k_exec: a nested run on the stack below the one in use. */
+   CFM_M68K_SERVE_RESUME to go on from it, or CFM_M68K_SERVE_STOP, with *why a one-line message, to end the run. A hook that
+   takes sr from supervisor to user mode leaves the supervisor's stack pointer in a[7], as an RTE would: the program's own A7
+   comes from its USP, which a hook does not see. It may call cfm_m68k_exec: a nested run on the stack below the one in use. */
 enum { CFM_M68K_SERVE_RESUME = 0, CFM_M68K_SERVE_STOP = 1 };
 struct cfm_m68k_hooks {
 	void *ctx;

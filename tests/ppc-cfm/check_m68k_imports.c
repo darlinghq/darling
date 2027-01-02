@@ -829,6 +829,150 @@ static void test_hook_exclusion(void)
 	eng.hooks.serve = NULL;
 }
 
+/* Serves the routine at the first native stub as a trap is: the 68k code goes on at the return address. An FPU exception goes back to the
+   instruction that took it, as RTE does, and an A-line word to the one after it. */
+static struct { int calls, dz, lines, stopped; uint32_t dz_pc; } served;
+static int fpu_serve(void *ctx, struct cfm_m68k *m, uint32_t stub, struct cfm_m68k_cpu *cpu, const char **why)
+{
+	struct cfm_m68k_error e;
+	uint8_t w[8];
+
+	(void)ctx;
+	if ((stub != CFM_M68K_FIRST_NATIVE && stub != 50u && stub != 10u)
+		|| cfm_m68k_read_guest(m, cpu->a[7], w, stub < CFM_M68K_FIRST_NATIVE ? 8 : 4, &e) != CFM_M68K_OK) {
+		served.stopped++;
+		*why = "an unexpected stop";
+		return CFM_M68K_SERVE_STOP;
+	}
+	if (stub < CFM_M68K_FIRST_NATIVE) {
+		cpu->sr = (uint16_t)((uint16_t)w[0] << 8 | w[1]);
+		cpu->pc = (uint32_t)w[2] << 24 | (uint32_t)w[3] << 16 | (uint32_t)w[4] << 8 | w[5];
+		cpu->a[7] += 8;
+		if (stub == 50u) {
+			served.dz++;
+			served.dz_pc = cpu->pc;
+		} else {
+			served.lines++;
+			cpu->pc += 2;
+		}
+		return CFM_M68K_SERVE_RESUME;
+	}
+	served.calls++;
+	cpu->d[0] = 0x77u;
+	cpu->pc = (uint32_t)w[0] << 24 | (uint32_t)w[1] << 16 | (uint32_t)w[2] << 8 | w[3];
+	cpu->a[7] += 4;
+	return CFM_M68K_SERVE_RESUME;
+}
+
+/* What the hook does not see of a run stays with it while a call is served: the FPU's registers, and an exception that waits for the next FPU
+   instruction */
+static void test_served_fpu(void)
+{
+	static const uint16_t code[] = {
+		0xF23C, 0x9000, 0x0000, 0x0410,  /* FMOVE.L #$410,FPCR: DZ enabled, round to zero */
+		0xF23C, 0x4200, 0x0000, 0x0004,  /* FMOVE.L #4,FP4, and so on to FP7 */
+		0xF23C, 0x4280, 0x0000, 0x0005,
+		0xF23C, 0x4300, 0x0000, 0x0006,
+		0xF23C, 0x4380, 0x0000, 0x0007,
+		0x4EB9, 0x0000, 0x0000,          /* JSR the native routine */
+		0xF204, 0x6200, 0xF205, 0x6280,  /* FMOVE.L FP4,D4, and so on to FP7,D7 */
+		0xF206, 0x6300, 0xF207, 0x6380,
+		0xF203, 0xB000,                  /* FMOVE.L FPCR,D3 */
+		0xF23C, 0x4000, 0x0000, 0x0001,  /* FMOVE.L #1,FP0 */
+		0xF23C, 0x4020, 0x0000, 0x0000,  /* FDIV.L #0,FP0 */
+		0x4EB9, 0x0000, 0x0000,
+		0xF280, 0x0000,                  /* FNOP */
+		0x4E75,                          /* RTS */
+	};
+	enum { JSR1 = 20, JSR2 = 41, FNOP_AT = 44 };
+	struct cfm_m68k other;
+	struct cfm_m68k_cpu cpu;
+	struct cfm_m68k_error merr;
+	uint8_t *page = NULL, w[4];
+	uint32_t at = 0;
+	size_t i;
+
+	CHECK("an engine for a served call opens", cfm_m68k_open(&other, &host, M68K_MODEL_68030, STACK_SZ, &merr) == CFM_M68K_OK);
+	CHECK("a page for its code", host.map(host.ctx, CFM_PAGE_SIZE, &page, &at));
+	if (page == NULL) {
+		cfm_m68k_close(&other);
+		return;
+	}
+	for (i = 0; i < sizeof code / sizeof code[0]; i++)
+		w16(page + 2 * i, code[i]);
+	w32(page + 2 * (JSR1 + 1), cfm_m68k_native_address(&other, CFM_M68K_FIRST_NATIVE));
+	w32(page + 2 * (JSR2 + 1), cfm_m68k_native_address(&other, CFM_M68K_FIRST_NATIVE));
+	memset(&served, 0, sizeof served);
+	other.hooks.serve = fpu_serve;
+	memset(&cpu, 0, sizeof cpu);
+	cpu.sr = 0x2000u;
+	cpu.pc = at;
+	cpu.a[7] = cfm_m68k_stack(&other) - 4u;
+	w32(w, cfm_m68k_return_address(&other));
+	CHECK("its return address is written", cfm_m68k_write_guest(&other, cpu.a[7], w, 4, &merr) == CFM_M68K_OK);
+	CHECK("68k code that calls a served routine twice returns", cfm_m68k_exec(&other, &cpu, &merr) == CFM_M68K_OK
+		&& served.calls == 2 && served.stopped == 0 && cpu.d[0] == 0x77u && cpu.a[7] == cfm_m68k_stack(&other));
+	CHECK("FP4 to FP7 survive the call", cpu.d[4] == 4u && cpu.d[5] == 5u && cpu.d[6] == 6u && cpu.d[7] == 7u);
+	CHECK("and so does FPCR", cpu.d[3] == 0x410u);
+	CHECK("a division by zero before the call is taken by the FPU instruction after it, once", served.dz == 1
+		&& served.dz_pc == at + 2 * FNOP_AT);
+	cfm_m68k_close(&other);
+}
+
+/* The registers of the block that the hook does not see at all: VBR and the stack pointer that is not in use. In user mode an exception is on
+   the supervisor's stack, and the program goes on with its own. */
+static void test_served_stacks(void)
+{
+	static const uint16_t code[] = {
+		0x4E7B, 0x1801,                  /* MOVEC D1,VBR */
+		0x207C, 0x1234, 0x5678, 0x4E60,  /* MOVEA.L #$12345678,A0; MOVE A0,USP */
+		0x4EB9, 0x0000, 0x0000,          /* JSR the native routine */
+		0x4E69, 0x4E7A, 0x2801,          /* MOVE USP,A1; MOVEC VBR,D2 */
+		0x4E67, 0x46FC, 0x0000,          /* MOVE A7,USP; MOVE #0,SR: user mode, with A7 and SSP the same */
+		0xA000, 0x280F, 0xA000, 0x2A0F,  /* an A-line word; MOVE.L A7,D4; another one; MOVE.L A7,D5 */
+		0x4FEF, 0xFFC0, 0xA000, 0x2C0F,  /* LEA -64(A7),A7; an A-line word; MOVE.L A7,D6 */
+		0x4EB9, 0x0000, 0x0000, 0x2E0F,  /* JSR the native routine; MOVE.L A7,D7 */
+		0x4FEF, 0x0040, 0x4E75,          /* LEA 64(A7),A7; RTS */
+	};
+	enum { JSR1 = 6, JSR2 = 23, TABLE = 0x400 };
+	struct cfm_m68k other;
+	struct cfm_m68k_cpu cpu;
+	struct cfm_m68k_error merr;
+	uint8_t *page = NULL, w[4];
+	uint32_t at = 0, sp;
+	size_t i;
+
+	CHECK("an engine for the stacks opens", cfm_m68k_open(&other, &host, M68K_MODEL_68030, STACK_SZ, &merr) == CFM_M68K_OK);
+	CHECK("a page for its code", host.map(host.ctx, CFM_PAGE_SIZE, &page, &at));
+	if (page == NULL) {
+		cfm_m68k_close(&other);
+		return;
+	}
+	for (i = 0; i < sizeof code / sizeof code[0]; i++)
+		w16(page + 2 * i, code[i]);
+	w32(page + 2 * (JSR1 + 1), cfm_m68k_native_address(&other, CFM_M68K_FIRST_NATIVE));
+	w32(page + 2 * (JSR2 + 1), cfm_m68k_native_address(&other, CFM_M68K_FIRST_NATIVE));
+	for (i = 0; i < 256; i++)
+		w32(page + TABLE + 4 * i, cfm_m68k_native_address(&other, (uint32_t)i));
+	memset(&served, 0, sizeof served);
+	other.hooks.serve = fpu_serve;
+	memset(&cpu, 0, sizeof cpu);
+	sp = cfm_m68k_stack(&other) - 4u;
+	cpu.sr = 0x2000u;
+	cpu.pc = at;
+	cpu.a[7] = sp;
+	cpu.d[1] = at + TABLE;
+	w32(w, cfm_m68k_return_address(&other));
+	CHECK("its return address is written", cfm_m68k_write_guest(&other, sp, w, 4, &merr) == CFM_M68K_OK);
+	CHECK("68k code that goes to user mode returns", cfm_m68k_exec(&other, &cpu, &merr) == CFM_M68K_OK
+		&& served.calls == 2 && served.lines == 3 && served.stopped == 0 && (cpu.sr & 0x2000u) == 0);
+	CHECK("USP and VBR survive a served call", cpu.a[1] == 0x12345678u && cpu.d[2] == at + TABLE);
+	CHECK("A7 is the same after each of two exceptions in user mode", cpu.d[4] == sp && cpu.d[5] == sp);
+	CHECK("also when the user's stack is not the supervisor's", cpu.d[6] == sp - 64u && cpu.d[7] == sp - 64u && cpu.a[7] == sp + 4u);
+	CHECK("and SSP is where it was", read32(other.regs + (uint32_t)offsetof(struct m68k_regs, ssp)) == sp);
+	cfm_m68k_close(&other);
+}
+
 /* A call at the very top of the stack, and the checks that keep the arguments of an import and the guest accessors inside it */
 static void test_frame_bounds(void)
 {
@@ -896,6 +1040,8 @@ int main(void)
 	test_c_conventions_and_guards();
 	test_failures_and_oob_pef();
 	test_stub_capacity();
+	test_served_fpu();
+	test_served_stacks();
 	test_frame_bounds();
 	test_hook_exclusion();
 
