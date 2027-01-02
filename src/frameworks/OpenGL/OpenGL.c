@@ -1518,7 +1518,7 @@ static CGLWindowRef createWindow(EGLDisplay owner, EGLConfig owner_config, void 
                                  int opaque) {
     if (!native_window || owner == EGL_NO_DISPLAY)
         return NULL;
-    struct _CGLWindow *window = malloc(sizeof(*window));
+    struct _CGLWindow *window = calloc(1, sizeof(*window));
     if (!window)
         return NULL;
     window->display = owner;
