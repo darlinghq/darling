@@ -128,10 +128,11 @@ static void shapes(void)
 		button = control(40, 10, 53, 150, title_at(2, "Hg"), 0, 0, 0, 0, 0);
 	TOOL(0x1010, window);
 	for (short top = 10; top <= 25; top += 15) {
-		/* 9 lines high, and the title 12 lines' width from the left: 7 lines above the base line and 1 below */
+		/* 9 lines high, and the title 12 lines' width from the left: 7 lines above the base line and 1 below. Its ink begins
+		 * 1 pixel later, so that it does not touch the mark. */
 		CHECK(is_rect(bounds_of(top, 10, (short)(top + 10), (short)(10 + 11 * across)), top, 10, top + 9, 10 + 9 * across));
 		const Rect title = bounds_of(top, (short)(10 + 11 * across), (short)(top + 10), 150);
-		CHECK(title.top == top + 1 && title.bottom == top + 9 && title.left == 10 + 12 * across);
+		CHECK(title.top == top + 1 && title.bottom == top + 9 && title.left == 11 + 12 * across);
 	}
 	/* the corners: open in a circle, closed in a square, and 2 pixels of a vertical line where they are half as wide */
 	CHECK(blank((Rect){10, 10, 11, (short)(10 + 2 * across)}) && !blank((Rect){25, 10, 26, 11}));

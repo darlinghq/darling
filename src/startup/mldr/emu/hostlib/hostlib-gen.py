@@ -71,12 +71,15 @@ The .hostlib file has one directive per line ("#" starts a comment):
                                    integer is the size of what the argument points to), asis (pass the pointer as it
                                    is) and upto=<n> (it points to an array whose length only the library knows, and
                                    which it only reads: it gets a copy of as much as is readable, at most n elements,
-                                   which is not written back), countp=<arg> (the
+                                   which is not written back), file (a FILE the function writes to: Darwin ARM64 programs only, whose
+                                   FILE is not the host's; the function gets a host FILE on the same descriptor), countp=<arg> (the
                                    result, or the pointer an out argument receives, points to an array as long as the
                                    integer argument <arg> points to after the call)
     fn <function> va:<kind>        how the variadic arguments are read: nullterm (pointer-sized arguments up to a null
-                                   one), pairs (name and value pairs up to a null name) or printf=<arg> (as the format
-                                   string argument <arg> says)
+                                   one), pairs (name and value pairs up to a null name), printf=<arg> (as the format
+                                   string argument <arg> says) or registers=<n> (the function reads what another argument,
+                                   such as a tag, calls for: up to n pointer-sized and n floating-point arguments, which
+                                   Darwin ARM64 code passes in registers, as named ones; no other bridge takes these)
 
 Needs python3 with the clang bindings (clang.cindex) and the library's development headers. The library is looked for in
 the directories of HOSTLIB_GEN_LIBDIR (separated as PATH is), then the system's. The generator is run by hand when a
@@ -114,7 +117,7 @@ EMU_HL_VA_ARG = 255  # the argument number of a va: annotation (emu_hostlib.h)
 ANN_WORDS = {"in": "EMU_HL_A_IN", "out": "EMU_HL_A_OUT", "inout": "EMU_HL_A_INOUT", "string": "EMU_HL_A_STRING",
              "count": "EMU_HL_A_COUNT_ARG", "n": "EMU_HL_A_COUNT_CONST", "release": "EMU_HL_A_RELEASE",
              "keep": "EMU_HL_A_KEEP", "sizeof": "EMU_HL_A_SIZEOF", "asis": "EMU_HL_A_ASIS", "upto": "EMU_HL_A_COUNT_UPTO",
-             "countp": "EMU_HL_A_COUNT_DEREF"}
+             "countp": "EMU_HL_A_COUNT_DEREF", "file": "EMU_HL_A_FILE"}
 
 
 def die(msg):
@@ -485,6 +488,7 @@ class DarwinArm64Layouts:
         self.layouts = [(0, 0)] * len(types.types)
         self.offsets = [0] * len(types.fields)
         self.field_bytes = [0] * len(types.fields)
+        self.files = set()   # the arguments of the function being visited that are FILEs the bridge replaces
 
     def libc_type(self, idx, guest):
         row = self.types.types[idx]
@@ -509,6 +513,21 @@ class DarwinArm64Layouts:
             self.bad[key] = str(e)
             self.seen.pop(idx, None)
             raise
+
+    def visit_function(self, idx, guest, files):
+        row = self.types.types[idx]
+        arguments = list(guest.get_canonical().argument_types()) if files else []
+        for arg in files:
+            if not 1 <= arg <= min(row["count"], len(arguments)):
+                die("file annotation on argument %d of %d" % (arg, row["count"]))
+            pointer = arguments[arg - 1].get_canonical()
+            host = self.types.types[self.types.params[row["first"] + arg - 1]]
+            if pointer.kind != K.POINTER or host["kind"] != "POINTER" or \
+                    self.libc_type(host["ref"], pointer.get_pointee()) is None:
+                die("file annotation on argument %d, which is not a FILE" % arg)
+        self.files = files
+        self.visit(idx, guest)
+        self.files = set()
 
     def scalar_field(self, field_id, spec_type, guest):
         """A scalar field: True if handled here (the same type, or a scalar of another size or kind on Darwin)."""
@@ -609,7 +628,11 @@ class DarwinArm64Layouts:
                     "EMU_HL_F_VARIADIC" in row["flags"]):
                 mismatch()
             self.visit(row["ref"], guest.get_result())
+            files, self.files = self.files, set()
             for i, t in enumerate(arguments, row["first"]):
+                if i - row["first"] + 1 in files:
+                    self.layouts[self.types.params[i]] = t.get_canonical().get_size(), t.get_canonical().get_align()
+                    continue
                 self.visit(self.types.params[i], t)
             return
         elif kind == "ARRAY":
@@ -792,7 +815,8 @@ def main():
             if name not in arm_functions:
                 die("Darwin ARM64 has no declaration for %s" % name)
             try:
-                arm64.visit(tid, arm_functions[name].type)
+                files = {int(a.split(":")[0]) for a in cfg["fn"].get(name, []) if a.endswith(":file")}
+                arm64.visit_function(tid, arm_functions[name].type, files)
             except Arm64Unsupported as e:
                 arm64_skips.add(name)
                 arm64_auto.append("%s (%s)" % (name, e))
@@ -812,14 +836,16 @@ def main():
         first = len(anns)
         nparams = types.types[tid]["count"]
         for a in cfg["fn"].get(n, []):
-            va = re.fullmatch(r"va:(nullterm|pairs|printf=(\d+))", a)
+            va = re.fullmatch(r"va:(nullterm|pairs|printf=(\d+)|registers=([1-4]))", a)
             if va:
                 if "EMU_HL_F_VARIADIC" not in types.types[tid]["flags"]:
                     die("%s: va: on a function that is not variadic" % n)
                 if va.group(2) and not 1 <= int(va.group(2)) <= nparams:
                     die("%s: annotation %r names argument %s of %d" % (n, a, va.group(2), nparams))
-                kind = {"nullterm": "EMU_HL_VA_NULLTERM", "pairs": "EMU_HL_VA_PAIRS"}.get(va.group(1), "EMU_HL_VA_PRINTF")
-                anns.append((EMU_HL_VA_ARG, "EMU_HL_A_VARARGS", "%s | (%d << 8)" % (kind, int(va.group(2) or 0))))
+                kind = {"nullterm": "EMU_HL_VA_NULLTERM", "pairs": "EMU_HL_VA_PAIRS"}.get(va.group(1),
+                    "EMU_HL_VA_REGISTERS" if va.group(3) else "EMU_HL_VA_PRINTF")
+                anns.append((EMU_HL_VA_ARG, "EMU_HL_A_VARARGS",
+                             "%s | (%d << 8)" % (kind, int(va.group(2) or va.group(3) or 0))))
                 continue
             m = re.fullmatch(r"(ret|\d+):([a-z]+)(?:=(\d+)(?:\*(\d+))?)?", a)
             if not m or m.group(2) not in ANN_WORDS or (m.group(4) and m.group(2) != "count"):
