@@ -500,7 +500,20 @@ static NSImage *FinderBackgroundImage(NSURL *url)
 - (NSArray<NSURL *> *)selectedItems
 {
     NSMutableArray<NSIndexPath *> *paths = [[self.collectionView.selectionIndexPaths allObjects] mutableCopy];
-    [paths sortUsingSelector:@selector(compare:)];
+    NSCollectionView *view = self.collectionView;
+    if ([view.collectionViewLayout isKindOfClass:[FinderFreeformLayout class]]) {
+        [paths sortUsingComparator:^NSComparisonResult(NSIndexPath *a, NSIndexPath *b) {
+            NSRect first = [view layoutAttributesForItemAtIndexPath:a].frame;
+            NSRect second = [view layoutAttributesForItemAtIndexPath:b].frame;
+            if (NSMinY(first) != NSMinY(second))
+                return NSMinY(first) < NSMinY(second) ? NSOrderedAscending : NSOrderedDescending;
+            if (NSMinX(first) != NSMinX(second))
+                return NSMinX(first) < NSMinX(second) ? NSOrderedAscending : NSOrderedDescending;
+            return [a compare:b];
+        }];
+    } else {
+        [paths sortUsingSelector:@selector(compare:)];
+    }
     NSMutableArray<NSURL *> *selected = [NSMutableArray arrayWithCapacity:[paths count]];
     for (NSIndexPath *path in paths) {
         if ((NSUInteger) path.item < [_items count])

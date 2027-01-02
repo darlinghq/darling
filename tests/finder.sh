@@ -33,6 +33,8 @@ guest_home=$(sed -n 2p "$work/whoami.out")
 home_name=$(basename "$guest_home")
 quit_finder
 detach_all
+# The path bar, which a run that was stopped can have left shown, takes room in every window
+guest no-path-bar "defaults delete com.apple.finder ShowPathBar; true"
 
 # open folder: a window titled with the folder's name
 guest open-f "open '$gw/F'"
@@ -619,5 +621,130 @@ else
 	fail "context menu: no window C: $(outputs open-c)"
 fi
 quit_finder
+
+# Pathnames. The reader writes exact bytes and checks the item count and flavour for pathname copies.
+finder_sources=()
+for source in "$here/../src/Finder/"*.m; do
+	[ "${source##*/}" = main.m ] || finder_sources+=("$source")
+done
+path_copy() { # <case> <expected text> [pathname or text]
+	local label=$1 mode=${3:-pathname}
+	printf '%s' "$2" >"$work/path-expected"
+	guest read-path "'$gw/finder-path-ui' '$mode'"
+	if [ "$(rc read-path)" = 0 ] && cmp -s "$work/path-expected" "$work/read-path.out"; then
+		pass "$label"
+	else
+		fail "$label: clipboard bytes or types did not match"
+	fi
+}
+sheet_key() { # The sheet already has the keyboard. Leave its parent window alone.
+	if [ $display = x11 ]; then
+		case $1 in
+			cmd+*) xdotool key "super+${1#cmd+}" ;;
+			*) xdotool key "$1" ;;
+		esac
+	elif [ $compositor = kwin ]; then
+		chord "$1"
+	else
+		case $1 in
+			cmd+alt+*) wtype -M logo -M alt -k "${1#cmd+alt+}" -m alt -m logo ;;
+			cmd+*) wtype -M logo -k "${1#cmd+}" -m logo ;;
+			*) wtype -k "$1" ;;
+		esac
+	fi
+	sleep 1
+}
+
+deep=Pathnames
+printf -v component '%078d' 0
+for i in {1..9}; do deep="$deep/level-$i-$component"; done
+mkdir -p "$work/$deep" "$work/Pathnames/A" "$work/Pathnames/B" "$work/Clipboard Paths"
+touch "$work/$deep/sample.txt" "$work/Pathnames/sample.txt"
+names=('A space' 'B "quote"' $'C line\nbreak' $'D Umlaut a\u0308' $'E Umlaut \u00e4')
+expected=()
+for item in "${names[@]}"; do
+	touch "$work/Clipboard Paths/$item"
+	expected+=("$gw/Clipboard Paths/$item")
+done
+
+if build finder-pathnames "$here/src/finder_pathnames.m" "$here/../src/Finder/FinderPathname.m" \
+	-fobjc-arc -framework Foundation -I"$here/../src/Finder"; then
+	guest pathname-unit "'$gw/finder-pathnames'"
+	if [ "$(rc pathname-unit)" = 0 ]; then pass "pathname strings and titles"; else fail "$(outputs pathname-unit)"; fi
+else
+	fail "build the pathname string test"
+fi
+if build finder-path-ui "$here/src/finder_path_ui.m" "${finder_sources[@]}" "$here/../src/Finder/FinderInfoResourceDecoder.c" \
+	-fobjc-arc -framework AppKit -framework Foundation -framework CoreServices -framework ImageIO \
+	-I"$here/../src/Finder" -I"$here/../src/external/xnu/darling/include"; then
+	guest pathname-ui "'$gw/finder-path-ui' '$gw/Pathnames' '$gw/$deep'"
+	if [ "$(rc pathname-ui)" = 0 ]; then pass "pathname menus, path bar and Get Info"; else fail "$(outputs pathname-ui)"; fi
+
+	guest open-paths "open '$gw/Clipboard Paths'"
+	if window "Clipboard Paths" 30; then
+		key cmd+alt+c
+		path_copy "pathname shortcut without a selection" "$gw/Clipboard Paths"
+		key cmd+2
+		for i in "${!names[@]}"; do
+			letter=${names[i]:0:1}
+			key "${letter,,}"
+			key cmd+alt+c
+			path_copy "pathname shortcut preserves filename $((i + 1))" "${expected[i]}"
+		done
+		key cmd+a
+		key cmd+alt+c
+		printf -v paths '%s\n' "${expected[@]}"
+		path_copy "pathname shortcut copies the selected rows in order" "${paths%$'\n'}"
+
+		key a
+		key Return
+		key cmd+a
+		key cmd+c
+		path_copy "Copy in the rename editor" "${names[0]}" text
+		guest clear-path "'$gw/finder-path-ui' clear"
+		key cmd+alt+c
+		path_copy "Copy as Pathname in the rename editor" "${names[0]}" text
+		key Escape
+
+		shot path-bar-before
+		size_before=$(client_size)
+		key cmd+alt+p
+		shot path-bar-after
+		keep path-bar-after
+		if differ path-bar-before path-bar-after && [ "$size_before" = "$(client_size)" ]; then
+			pass "path bar shortcut changes the content without resizing the window"
+		else
+			fail "path bar shortcut did not change the content at the same size"
+		fi
+
+		mkdir "$work/Clipboard Paths/GoHere"
+		key cmd+shift+g
+		sheet_key cmd+c
+		path_copy "Go to Folder starts with the current path selected" "$gw/Clipboard Paths" text
+		guest clear-path "'$gw/finder-path-ui' clear"
+		sheet_key cmd+alt+c
+		path_copy "Go to Folder's editor handles Copy as Pathname" "$gw/Clipboard Paths" text
+		typed GoHere
+		sheet_key Return
+		if window GoHere 15; then
+			pass "Go to Folder replaces its selected path with typed text"
+			mv "$work/Clipboard Paths/GoHere" "$work/Clipboard Paths/GoMoved"
+			if window GoMoved 15; then
+				key cmd+alt+c
+				path_copy "the window follows a folder moved while it is open" "$gw/Clipboard Paths/GoMoved"
+			else
+				fail "the open folder does not follow its move"
+			fi
+			key cmd+alt+p
+		else
+			fail "Go to Folder did not navigate to the replacement path"
+		fi
+	else
+		fail "no pathname test window"
+	fi
+	quit_finder
+else
+	fail "build the pathname menu and clipboard test"
+fi
 
 [ $failures = 0 ]

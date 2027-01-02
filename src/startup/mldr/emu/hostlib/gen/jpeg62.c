@@ -635,7 +635,7 @@ static const struct emu_hl_type types[] = {
 	/* 169 */ { EMU_HL_FUNCTION, 0, 4, 96, 1, { 0, 0, 0 }, { 0, 0, 0 }, 5829 /* struct jpeg_error_mgr *(struct jpeg_error_mgr *) */ },
 	/* 170 */ { EMU_HL_FUNCTION, 0, 1, 97, 2, { 0, 0, 0 }, { 0, 0, 0 }, 5878 /* void (struct jpeg_compress_struct *, struct _IO_FILE *) */ },
 	/* 171 */ { EMU_HL_POINTER, 0, 172, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 5934 /* struct _IO_FILE * */ },
-	/* 172 */ { EMU_HL_STRUCT, EMU_HL_F_BITFIELDS, 0, 242, 30, { 148, 216, 128 }, { 4, 8, 4 }, 5952 /* struct _IO_FILE */ },
+	/* 172 */ { EMU_HL_STRUCT, EMU_HL_F_BITFIELDS | EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, 0, 242, 30, { 148, 216, 128 }, { 4, 8, 4 }, 5952 /* struct _IO_FILE */ },
 	/* 173 */ { EMU_HL_POINTER, 0, 174, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 5968 /* struct _IO_marker * */ },
 	/* 174 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 5988 /* struct _IO_marker */ },
 	/* 175 */ { EMU_HL_ARRAY, EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, 49, 0, 1, { 1, 1, 1 }, { 1, 1, 1 }, 6006 /* char[1] */ },

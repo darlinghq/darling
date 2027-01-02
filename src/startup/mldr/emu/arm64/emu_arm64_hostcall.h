@@ -56,10 +56,6 @@ const struct emu_arm64_active_call* emu_arm64_hostcall_active(void);
 bool emu_arm64_hostcall_supported(const struct emu_hl_library* lib, uint16_t fn_type,
 	const struct emu_hl_ann* anns, size_t nanns, const char** reason);
 
-// A host FILE writing to the descriptor of the guest's FILE at guest, for the caller to close; NULL if it has none, or
-// with *error and *fault_address set.
-FILE* emu_arm64_hostcall_file(struct emu_arm64_vm* vm, uintptr_t guest, uintptr_t* fault_address, int* error);
-
 // Calls the host function target, of the function type fn_type of lib, with the arguments of the guest call in
 // state, and puts the result in state. func is the description of the function, or NULL if only its type is known.
 // 0, -EFAULT with *fault_address set, or -ENOSYS for a value it cannot pass.

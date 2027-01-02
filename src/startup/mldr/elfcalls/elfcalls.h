@@ -16,6 +16,18 @@ struct darling_thread_create_callbacks {
 
 typedef const struct darling_thread_create_callbacks* darling_thread_create_callbacks_t;
 
+// What a host FILE that stands for a guest's asks the guest to do with its FILE (host_file)
+enum elf_file_operation {
+	ELF_FILE_READ,          // up to size bytes into data: the count, 0 at the end, -1 on an error
+	ELF_FILE_WRITE,         // size bytes from data: the count, a smaller one on an error
+	ELF_FILE_WRITE_THROUGH, // the same, and nothing of it stays in the FILE's buffer
+	ELF_FILE_SEEK_SET,      // to the int64_t offset at data, which becomes the new position: 0, or -1 on an error
+	ELF_FILE_SEEK_CUR,
+	ELF_FILE_SEEK_END,
+};
+
+typedef int (*elf_file_transfer_t)(void* file, int operation, void* data, int size);
+
 struct elf_calls
 {
 	// ELF dynamic loader access
@@ -113,6 +125,17 @@ struct elf_calls
 	// other) still sees every write into it, whoever looked since. Callers that ask about the very same range share its
 	// record. For private memory of this process: writes made through another mapping of the same memory are not seen.
 	int (*memory_written)(const void* address, size_t length);
+
+	// A host FILE for a host library function that takes one, standing for the guest's FILE `file`, whose operations
+	// `transfer` carries out. NULL if there is no memory for it. host_file_close closes it after the call, without closing
+	// the guest's. With `kept` the function keeps the FILE: it stays, and the same one is returned the next time for
+	// `file`. With a `descriptor` other than -1 the function wants the descriptor itself (to map the file): the host
+	// FILE is then one on a duplicate of it, and NULL if that cannot be had.
+	void* (*host_file)(void* file, elf_file_transfer_t transfer, int kept, int descriptor);
+	void (*host_file_close)(void* host_file);
+
+	// The guest's FILE if `pointer` is a host FILE made for keeping, otherwise `pointer`
+	void* (*guest_file)(void* pointer);
 };
 
 // Only the emulated ARM64 loader publishes this extension and its full size.
