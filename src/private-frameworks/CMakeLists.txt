@@ -651,6 +651,8 @@ if (COMPONENT_gui)
 		add_subdirectory(FaceTimeMac)
 
 		add_subdirectory(HomeDataModel)
+		darling_add_unit(pfw-HomeAccessoryControlUI HomeAccessoryControlUI)
+		darling_add_unit(pfw-HomeUI HomeUI)
 
 		add_subdirectory(TelephonyUI)
 		add_subdirectory(ScreenContinuityServices)

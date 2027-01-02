@@ -172,6 +172,8 @@ DARLING_STUB_SUBCLASS(HFRoomItem, HFItem)
 DARLING_STUB_SUBCLASS(HFServiceItemProvider, HFItemProvider)
 DARLING_STUB_CLASS(HFServiceMigrationController)
 DARLING_STUB_CLASS(HFStateRestorationSettings)
+// The superclass of a class of HomeUI
+DARLING_STUB_SUBCLASS(HFStaticItem, HFItem)
 DARLING_STUB_SUBCLASS(HFStaticItemProvider, HFItemProvider)
 DARLING_STUB_CLASS(HFStoreLocaleAvailability)
 DARLING_STUB_SUBCLASS(HFTriggerItem, HFItem)
