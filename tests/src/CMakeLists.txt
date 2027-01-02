@@ -425,6 +425,24 @@ if (DARLING_PPC AND TARGET Accelerate_ppc)
 	set_tests_properties(libm_pow_signs_ppc PROPERTIES TIMEOUT 240)
 endif()
 
+# Foundation: decoding an archive leaves nothing behind when the pool around it is drained
+darling_guest_test(foundation_unarchive_memory ARCHS x86_64 i386 arm64 LIBRARIES Foundation)
+if (DARLING_PPC AND TARGET Foundation_ppc)
+	# The headers from the copies that GCC reads (darling_ppc_mirror)
+	darling_ppc_executable(foundation_unarchive_memory_ppc
+		SOURCES foundation_unarchive_memory.m
+		INCLUDE_DIRECTORIES
+			"${CMAKE_BINARY_DIR}/src/external/foundation/ppc-mirror/foundation/include"
+			"${CMAKE_BINARY_DIR}/src/external/corefoundation/ppc-mirror/corefoundation/include"
+		START_FILE crt1.10.5
+		LIBRARIES Foundation CoreFoundation objc system)
+	add_dependencies(foundation_unarchive_memory_ppc_ppc foundation_ppc_mirror_target cf_ppc_mirror)
+	add_custom_target(foundation_unarchive_memory_ppc_build ALL)
+	add_dependencies(foundation_unarchive_memory_ppc_build foundation_unarchive_memory_ppc_ppc)
+	add_test(NAME foundation_unarchive_memory_ppc COMMAND ${DARLING_TEST_RUNNER} "$<TARGET_PROPERTY:foundation_unarchive_memory_ppc_ppc,PPC_FILE>")
+	set_tests_properties(foundation_unarchive_memory_ppc PROPERTIES TIMEOUT 240)
+endif()
+
 # QuickDraw: a row length the program stores in the pixel map of an offscreen world
 darling_guest_test(qd_gworld_row_bytes ARCHS i386 LIBRARIES Carbon)
 darling_guest_test(qd_text_synthetic_bold ARCHS i386 ppc LIBRARIES Carbon)
@@ -743,12 +761,20 @@ darling_guest_test(carbon_window_focus DISPLAY LIBRARIES Carbon)
 darling_guest_test(carbon_menu_empty_bar_click DISPLAY LIBRARIES Carbon)
 # Windows that touch the screen or lie past it
 darling_guest_test(carbon_window_screen_edge DISPLAY LIBRARIES Carbon)
+# File dialogs leave no panels behind in a program that gets its events from the Carbon Event Manager
+darling_guest_test(carbon_file_dialog_memory DISPLAY ARCHS i386 LIBRARIES Carbon objc)
 # The menu bar hidden and shown again leaves the active window and the keys; Carbon windows are 32-bit only
 darling_guest_test(carbon_menu_bar_focus DISPLAY ARCHS i386 LIBRARIES Carbon)
 list(APPEND carbon_window_tests carbon_menu_bar_focus)
 # The Close command of the standard application handler
 darling_guest_test(carbon_command_close DISPLAY ARCHS i386 LIBRARIES Carbon)
 list(APPEND carbon_window_tests carbon_command_close)
+# Drawing, windows, menus and controls leave nothing on the heap of a program without an autorelease pool
+darling_guest_test(carbon_drawing_memory DISPLAY ARCHS i386 LIBRARIES Carbon)
+list(APPEND carbon_window_tests carbon_drawing_memory)
+# The run loop sources of a program that posts an event on each turn of its event loop
+darling_guest_test(carbon_event_post_run_loop_sources DISPLAY LIBRARIES Carbon)
+list(APPEND carbon_window_tests carbon_event_post_run_loop_sources)
 if (DARLING_PPC AND TARGET Carbon_ppc)
 	foreach (name IN LISTS carbon_window_tests carbon_api_tests)
 		darling_ppc_executable(${name}
@@ -768,7 +794,7 @@ endif()
 # The two with windows click and drag on the screen, which another test's window on the same display would get
 foreach (name IN ITEMS carbon_popup_quick_click carbon_window_placement carbon_menus_same_id
 		carbon_menu_keys_after carbon_key_events carbon_window_focus carbon_menu_bar_focus carbon_menu_empty_bar_click
-		carbon_command_close)
+		carbon_command_close carbon_drawing_memory)
 	foreach (arch IN ITEMS x86_64 i386 ppc)
 		if (TEST ${name}_${arch})
 			set_tests_properties(${name}_${arch} PROPERTIES RUN_SERIAL TRUE)
@@ -1369,6 +1395,7 @@ foreach (entry IN ITEMS
 		"cg_screen_capture_window|cocotron/tests/cg-screen-capture-window.m|Cocoa,CoreGraphics,IOSurface|X11"
 		"cgbitmapcontext_16bit|cocotron/tests/cgbitmapcontext-16bit.m|CoreGraphics|"
 		"coredata_accessor_race|cocotron/tests/coredata-accessor-race.m|CoreData|"
+		"coredata_change_memory|cocotron/tests/coredata-change-memory.m|CoreData|"
 		"coregraphics_glyph_origin_row|cocotron/tests/coregraphics-glyph-origin-row.c|CoreGraphics,CoreText|"
 		"coregraphics_pdf_broken_file|cocotron/tests/coregraphics-pdf-broken-file.m|CoreGraphics|"
 		"coregraphics_pdf_context_tags|cocotron/tests/coregraphics-pdf-context-tags.m|CoreGraphics|"
@@ -5857,6 +5884,7 @@ foreach (arch IN ITEMS x86_64 i386 arm64)
 endforeach()
 # libsystem_kernel: fsgetpath()
 darling_guest_test(fsgetpath_by_id LIBRARIES CoreFoundation)
+darling_guest_test(fsgetpath_rename_stat_race ARCHS x86_64 i386 arm64)
 darling_guest_test(iohid_service_ancestry DISPLAY LIBRARIES Carbon IOKit CoreFoundation)
 if ("i386" IN_LIST DARLING_ARCHS)
 	darling_guest_test(drawsprocket_context DISPLAY ARCHS i386 LIBRARIES DrawSprocket Carbon)
@@ -10322,6 +10350,7 @@ darling_listed_test(cocotron_appkit_menu_will_highlight_item src/external/cocotr
 darling_listed_test(cocotron_appkit_modal_key_equivalent src/external/cocotron/tests/appkit-modal-key-equivalent.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit Cocoa CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_nib_application_subclass src/external/cocotron/tests/appkit-nib-application-subclass.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_open_panel_first_responder src/external/cocotron/tests/appkit-open-panel-first-responder.m DISPLAY ARC ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
+darling_listed_test(cocotron_appkit_file_panels_released src/external/cocotron/tests/appkit-file-panels-released.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_pan_gesture_recognizer src/external/cocotron/tests/appkit-pan-gesture-recognizer.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_private_fail_loud_batch3 src/external/cocotron/tests/appkit-private-fail-loud-batch3.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_private_fail_loud_batch4 src/external/cocotron/tests/appkit-private-fail-loud-batch4.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
