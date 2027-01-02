@@ -176,6 +176,81 @@ DARLING_STUB_CLASS(FCTaskScheduler)
 }
 
 @end
+@interface FCAppleAccount (Methods)
++ (instancetype)sharedAccount;
+@end
+
+@implementation FCAppleAccount (Methods)
+
+// GUESS from the name: one account object for the process.
++ (instancetype)sharedAccount
+{
+	return DarlingStubSharedObject(self);
+}
+
+@end
+
+@interface FCAccountActionQueue (Methods)
+- (instancetype)initWithFileURL:(NSURL *)fileURL;
+@end
+
+@implementation FCAccountActionQueue (Methods)
+
+// The URL is only kept: what the queue stores there is not known.
+- (instancetype)initWithFileURL:(NSURL *)fileURL
+{
+	if ((self = [super init]))
+		objc_setAssociatedObject(self, @selector(initWithFileURL:), fileURL, OBJC_ASSOCIATION_RETAIN);
+	return self;
+}
+
+@end
+
+@interface NSDate (FCAdditions)
+- (BOOL)fc_isEarlierThan:(NSDate *)date;
+@end
+
+@implementation NSDate (FCAdditions)
+
+// GUESS from the name: strictly before. NO without a date to compare with.
+- (BOOL)fc_isEarlierThan:(NSDate *)date
+{
+	return date != nil && [self compare:date] == NSOrderedAscending;
+}
+
+@end
+
+@interface NSProcessInfo (FCAdditions)
+- (NSDate *)fc_processLaunchDate;
+@end
+
+@implementation NSProcessInfo (FCAdditions)
+
+// A stub on purpose. News compares file dates with it, apparently to remove older files, and which directory it takes is
+// not known. With nil the comparison is NO.
+- (NSDate *)fc_processLaunchDate
+{
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{ NSLog(@"NewsCore: -[NSProcessInfo fc_processLaunchDate] is a stub"); });
+	return nil;
+}
+
+@end
+
+@interface NSURLRequest (FCAdditions)
++ (void)setupFeldsparUserAgent;
+@end
+
+@implementation NSURLRequest (FCAdditions)
+
+// The user agent that this sets up is not known, so none is set.
++ (void)setupFeldsparUserAgent
+{
+	NSLog(@"NewsCore: +[NSURLRequest setupFeldsparUserAgent] is a stub");
+}
+
+@end
+
 DARLING_STUB_CLASS(FCThreadSafeMutableArray)
 DARLING_STUB_CLASS(FCVanityURLRedirectService)
 
