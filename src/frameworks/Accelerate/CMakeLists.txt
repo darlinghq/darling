@@ -5,9 +5,9 @@ set(DYLIB_CURRENT_VERSION "4.0.0")
 
 remove_sdk_framework(Accelerate)
 
-# The ppc slice (opt-in, see cmake/darling_ppc.cmake) of one of the dylibs of vecLib, linked with libSystem. Takes the sources, install name and versions of the calling directory.
+# The ppc slice (opt-in, see cmake/darling_ppc.cmake) of one of the dylibs of vecLib, linked with libSystem and LIBRARIES. Takes the sources, install name and versions of the calling directory.
 function(accelerate_ppc_dylib name)
-	cmake_parse_arguments(LIB "" "" "SOURCES" ${ARGN})
+	cmake_parse_arguments(LIB "" "" "SOURCES;INCLUDE_DIRECTORIES;LIBRARIES;LINK_OPTIONS" ${ARGN})
 	if (NOT DARLING_PPC)
 		return()
 	endif ()
@@ -16,7 +16,9 @@ function(accelerate_ppc_dylib name)
 		INSTALL_NAME ${DYLIB_INSTALL_NAME}
 		COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION}
 		CURRENT_VERSION ${DYLIB_CURRENT_VERSION}
-		LIBRARIES system
+		INCLUDE_DIRECTORIES ${LIB_INCLUDE_DIRECTORIES}
+		LIBRARIES ${LIB_LIBRARIES} system
+		LINK_OPTIONS ${LIB_LINK_OPTIONS}
 		STATIC_LIBGCC)
 	darling_ppc_merge(${name} ${name})
 endfunction()
