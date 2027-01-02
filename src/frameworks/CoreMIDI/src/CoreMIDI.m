@@ -18,10 +18,15 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import <CoreMIDI/CoreMIDI.h>
-#import <Foundation/Foundation.h>
-#include <dispatch/dispatch.h>
+#include <CoreMIDI/MIDIServices.h>
+#include <CoreMIDI/MIDISetup.h>
+#include <CoreMIDI/MIDIThruConnection.h>
+#include <CoreMIDI/MIDIDriver.h>
+#include <CoreServices/CoreServices.h>
+#include <mach/mach_time.h>
+#if __BLOCKS__
 #include <Block.h>
+#endif
 #include <pthread.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -68,12 +73,15 @@ typedef struct DarlingMIDIObject {
     /* Callbacks */
     MIDINotifyProc notifyProc;
     void *notifyRefCon;
-    MIDINotifyBlock notifyBlock;
 
     MIDIReadProc readProc;
     void *readRefCon;
+
+#if __BLOCKS__
+    MIDINotifyBlock notifyBlock;
     MIDIReadBlock readBlock;
     MIDIReceiveBlock receiveBlock;
+#endif
 
     /* Input port source connections */
     DarlingMIDIConnection *connections;
@@ -149,12 +157,14 @@ static void freeObject(DarlingMIDIObject *obj)
         return;
     if (obj->properties)
         CFRelease(obj->properties);
+#if __BLOCKS__
     if (obj->notifyBlock)
         Block_release(obj->notifyBlock);
     if (obj->readBlock)
         Block_release(obj->readBlock);
     if (obj->receiveBlock)
         Block_release(obj->receiveBlock);
+#endif
     DarlingMIDIConnection *c = obj->connections;
     while (c) {
         DarlingMIDIConnection *next = c->next;
@@ -186,7 +196,9 @@ static void deliverNotice(CFRunLoopTimerRef timer, void *info)
         DarlingMIDIObject *client = NULL;
         MIDINotifyProc proc = NULL;
         void *refCon = NULL;
+#if __BLOCKS__
         MIDINotifyBlock block = NULL;
+#endif
 
         /* The next client after the last one told; callbacks run unlocked and may dispose. */
         pthread_mutex_lock(&gMIDILock);
@@ -198,7 +210,9 @@ static void deliverNotice(CFRunLoopTimerRef timer, void *info)
             last = client->ref;
             proc = client->notifyProc;
             refCon = client->notifyRefCon;
+#if __BLOCKS__
             block = client->notifyBlock ? Block_copy(client->notifyBlock) : NULL;
+#endif
         }
         pthread_mutex_unlock(&gMIDILock);
 
@@ -206,10 +220,12 @@ static void deliverNotice(CFRunLoopTimerRef timer, void *info)
             break;
         if (proc)
             proc(&notice->header, refCon);
+#if __BLOCKS__
         if (block) {
             block(&notice->header);
             Block_release(block);
         }
+#endif
     }
     if (notice->header.messageID == kMIDIMsgPropertyChanged)
         CFRelease(notice->property.propertyName);
@@ -426,19 +442,34 @@ static void eventListToPacketList(const MIDIEventList *evtlist, MIDIPacketList *
 typedef struct DeliveryTarget {
     MIDIReadProc readProc;
     void *readRefCon;
+#if __BLOCKS__
     MIDIReadBlock readBlock;
     MIDIReceiveBlock receiveBlock;
+#endif
     void *connRefCon;
 } DeliveryTarget;
 
+static void setTarget(DeliveryTarget *target, const DarlingMIDIObject *obj, void *connRefCon)
+{
+    target->readProc = obj->readProc;
+    target->readRefCon = obj->readRefCon;
+#if __BLOCKS__
+    target->readBlock = obj->readBlock ? Block_copy(obj->readBlock) : NULL;
+    target->receiveBlock = obj->receiveBlock ? Block_copy(obj->receiveBlock) : NULL;
+#endif
+    target->connRefCon = connRefCon;
+}
+
 static void releaseTargets(DeliveryTarget *targets, size_t count)
 {
+#if __BLOCKS__
     for (size_t i = 0; i < count; i++) {
         if (targets[i].readBlock)
             Block_release(targets[i].readBlock);
         if (targets[i].receiveBlock)
             Block_release(targets[i].receiveBlock);
     }
+#endif
     free(targets);
 }
 
@@ -447,12 +478,15 @@ static void deliverPacketListToTargets(DeliveryTarget *targets, size_t count, co
     if (!targets || count == 0 || !pktlist)
         return;
 
+#if __BLOCKS__
     uint8_t evtBuf[4096];
     MIDIEventList *evtList = NULL;
+#endif
 
     for (size_t i = 0; i < count; i++) {
         if (targets[i].readProc) {
             targets[i].readProc(pktlist, targets[i].readRefCon, targets[i].connRefCon);
+#if __BLOCKS__
         } else if (targets[i].readBlock) {
             targets[i].readBlock(pktlist, targets[i].connRefCon);
         } else if (targets[i].receiveBlock) {
@@ -462,6 +496,7 @@ static void deliverPacketListToTargets(DeliveryTarget *targets, size_t count, co
             }
             if (evtList->numPackets > 0)
                 targets[i].receiveBlock(evtList, targets[i].connRefCon);
+#endif
         }
     }
 }
@@ -475,19 +510,23 @@ static void deliverEventListToTargets(DeliveryTarget *targets, size_t count, con
     MIDIPacketList *pktList = NULL;
 
     for (size_t i = 0; i < count; i++) {
+#if __BLOCKS__
         if (targets[i].receiveBlock) {
             targets[i].receiveBlock(evtlist, targets[i].connRefCon);
-        } else if (targets[i].readProc || targets[i].readBlock) {
-            if (!pktList) {
-                pktList = (MIDIPacketList *)pktBuf;
-                eventListToPacketList(evtlist, pktList, sizeof(pktBuf));
-            }
-            if (pktList->numPackets > 0) {
-                if (targets[i].readProc)
-                    targets[i].readProc(pktList, targets[i].readRefCon, targets[i].connRefCon);
-                else if (targets[i].readBlock)
-                    targets[i].readBlock(pktList, targets[i].connRefCon);
-            }
+            continue;
+        }
+#endif
+        if (!pktList) {
+            pktList = (MIDIPacketList *)pktBuf;
+            eventListToPacketList(evtlist, pktList, sizeof(pktBuf));
+        }
+        if (pktList->numPackets > 0) {
+            if (targets[i].readProc)
+                targets[i].readProc(pktList, targets[i].readRefCon, targets[i].connRefCon);
+#if __BLOCKS__
+            else if (targets[i].readBlock)
+                targets[i].readBlock(pktList, targets[i].connRefCon);
+#endif
         }
     }
 }
@@ -498,16 +537,10 @@ static DeliveryTarget *snapshotDestinationTargetLocked(MIDIEndpointRef dest, siz
     DarlingMIDIObject *obj = findObjectLocked(dest);
     if (!obj || obj->kind != DARLING_MIDI_DESTINATION)
         return NULL;
-    if (!obj->readProc && !obj->readBlock && !obj->receiveBlock)
-        return NULL;
     DeliveryTarget *t = (DeliveryTarget *)calloc(1, sizeof(DeliveryTarget));
     if (!t)
         return NULL;
-    t->readProc = obj->readProc;
-    t->readRefCon = obj->readRefCon;
-    t->readBlock = obj->readBlock ? Block_copy(obj->readBlock) : NULL;
-    t->receiveBlock = obj->receiveBlock ? Block_copy(obj->receiveBlock) : NULL;
-    t->connRefCon = NULL;
+    setTarget(t, obj, NULL);
     *outCount = 1;
     return t;
 }
@@ -535,12 +568,7 @@ static DeliveryTarget *snapshotSourceSubscribersLocked(MIDIEndpointRef src, size
             continue;
         for (DarlingMIDIConnection *c = o->connections; c != NULL; c = c->next) {
             if (c->source == src && idx < cap) {
-                arr[idx].readProc = o->readProc;
-                arr[idx].readRefCon = o->readRefCon;
-                arr[idx].readBlock = o->readBlock ? Block_copy(o->readBlock) : NULL;
-                arr[idx].receiveBlock = o->receiveBlock ? Block_copy(o->receiveBlock) : NULL;
-                arr[idx].connRefCon = c->connRefCon;
-                idx++;
+                setTarget(&arr[idx++], o, c->connRefCon);
             }
         }
     }
@@ -568,6 +596,7 @@ OSStatus MIDIClientCreate(CFStringRef name, MIDINotifyProc notifyProc, void *not
     return 0;
 }
 
+#if __BLOCKS__
 OSStatus MIDIClientCreateWithBlock(CFStringRef name, MIDIClientRef *outClient, MIDINotifyBlock notifyBlock)
 {
     if (!outClient) return -50;
@@ -584,6 +613,7 @@ OSStatus MIDIClientCreateWithBlock(CFStringRef name, MIDIClientRef *outClient, M
     pthread_mutex_unlock(&gMIDILock);
     return 0;
 }
+#endif
 
 OSStatus MIDIClientDispose(MIDIClientRef client)
 {
@@ -636,6 +666,7 @@ OSStatus MIDIDestinationCreate(MIDIClientRef client, CFStringRef name, MIDIReadP
     return 0;
 }
 
+#if __BLOCKS__
 OSStatus MIDIDestinationCreateWithBlock(MIDIClientRef client, CFStringRef name, MIDIEndpointRef *outDest, MIDIReadBlock readBlock)
 {
     if (!outDest) return -50;
@@ -678,6 +709,7 @@ int32_t MIDIDestinationCreateWithProtocol(MIDIClientRef client, CFStringRef name
     pthread_mutex_unlock(&gMIDILock);
     return 0;
 }
+#endif
 
 OSStatus MIDISourceCreate(MIDIClientRef client, CFStringRef name, MIDIEndpointRef *outSrc)
 {
@@ -736,6 +768,7 @@ OSStatus MIDIInputPortCreate(MIDIClientRef client, CFStringRef portName, MIDIRea
     return 0;
 }
 
+#if __BLOCKS__
 OSStatus MIDIInputPortCreateWithBlock(MIDIClientRef client, CFStringRef portName, MIDIPortRef *outPort, MIDIReadBlock readBlock)
 {
     if (!outPort) return -50;
@@ -776,6 +809,7 @@ int32_t MIDIInputPortCreateWithProtocol(MIDIClientRef client, CFStringRef portNa
     pthread_mutex_unlock(&gMIDILock);
     return 0;
 }
+#endif
 
 OSStatus MIDIOutputPortCreate(MIDIClientRef client, CFStringRef portName, MIDIPortRef *outPort)
 {
@@ -926,8 +960,29 @@ ItemCount MIDIGetNumberOfDevices(void) { return 0; }
 MIDIDeviceRef MIDIGetDevice(ItemCount deviceIndex) { (void)deviceIndex; return 0; }
 ItemCount MIDIGetNumberOfExternalDevices(void) { return 0; }
 MIDIDeviceRef MIDIGetExternalDevice(ItemCount deviceIndex) { (void)deviceIndex; return 0; }
+ItemCount MIDIDeviceGetNumberOfEntities(MIDIDeviceRef device) { (void)device; return 0; }
+MIDIEntityRef MIDIDeviceGetEntity(MIDIDeviceRef device, ItemCount entityIndex) { (void)device; (void)entityIndex; return 0; }
 ItemCount MIDIEntityGetNumberOfDestinations(MIDIEntityRef entity) { (void)entity; return 0; }
 ItemCount MIDIEntityGetNumberOfSources(MIDIEntityRef entity) { (void)entity; return 0; }
+MIDIEndpointRef MIDIEntityGetSource(MIDIEntityRef entity, ItemCount sourceIndex) { (void)entity; (void)sourceIndex; return 0; }
+MIDIEndpointRef MIDIEntityGetDestination(MIDIEntityRef entity, ItemCount destIndex) { (void)entity; (void)destIndex; return 0; }
+
+OSStatus MIDIEntityGetDevice(MIDIEntityRef entity, MIDIDeviceRef *outDevice)
+{
+    (void)entity;
+    if (outDevice)
+        *outDevice = 0;
+    return kMIDIObjectNotFound;
+}
+
+/* Virtual endpoints belong to no entity, and there are no other endpoints. */
+OSStatus MIDIEndpointGetEntity(MIDIEndpointRef endpoint, MIDIEntityRef *outEntity)
+{
+    (void)endpoint;
+    if (outEntity)
+        *outEntity = 0;
+    return kMIDIObjectNotFound;
+}
 
 /* ==================== Properties & Lookup ==================== */
 
@@ -1175,22 +1230,36 @@ MIDIPacket *MIDIPacketListInit(MIDIPacketList *pktlist)
 
 /*
  * Read procedures run on a thread of CoreMIDI's own, not on the sender's: MIDISend and
- * MIDIReceived copy the list and return. Who receives is decided at delivery, so a port
- * or endpoint disposed in between is not called.
+ * MIDIReceived copy the packets and return. A packet whose time stamp is in the future is
+ * delivered at that time. Who receives is decided at delivery, so a port or endpoint
+ * disposed in between is not called.
  */
 typedef struct DarlingMIDIDelivery {
+    struct DarlingMIDIDelivery *next;
+    uint64_t time; /* when it is due */
+    struct DarlingMIDISysex *sysex; /* not a list, but the next step of a system exclusive message */
     MIDIEndpointRef endpoint;
     Boolean toDestination;
     Boolean isEventList;
     _Alignas(8) char list[1];
 } DarlingMIDIDelivery;
 
-static void deliverQueued(void *info)
+static void continueSysex(DarlingMIDIDelivery *delivery);
+
+/* By time, and by order of sending for the same time. */
+static DarlingMIDIDelivery *gDeliveries = NULL;
+static pthread_cond_t gDeliveryCondition = PTHREAD_COND_INITIALIZER;
+static Boolean gDeliveryThreadRuns = false;
+
+static void deliver(DarlingMIDIDelivery *delivery)
 {
-    DarlingMIDIDelivery *delivery = (DarlingMIDIDelivery *)info;
     size_t count = 0;
     DeliveryTarget *targets;
 
+    if (delivery->sysex) {
+        continueSysex(delivery);
+        return;
+    }
     pthread_mutex_lock(&gMIDILock);
     if (delivery->toDestination)
         targets = snapshotDestinationTargetLocked(delivery->endpoint, &count);
@@ -1207,60 +1276,191 @@ static void deliverQueued(void *info)
     free(delivery);
 }
 
-static dispatch_queue_t gDeliveryQueue;
-
-static void createDeliveryQueue(void *unused)
+/* The time until a later host time, or an hour if that is sooner. */
+static struct timespec intervalUntil(uint64_t time, uint64_t now)
 {
-    (void)unused;
-    gDeliveryQueue = dispatch_queue_create("com.apple.coremidi.delivery", NULL);
-    dispatch_set_target_queue(gDeliveryQueue, dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_HIGH, 0));
+    const double longest = 3600e9;
+    mach_timebase_info_data_t base;
+    struct timespec interval;
+    double nanoseconds;
+
+    mach_timebase_info(&base);
+    nanoseconds = (double)(time - now) * base.numer / base.denom;
+    if (nanoseconds > longest)
+        nanoseconds = longest;
+    interval.tv_sec = (time_t)(nanoseconds / 1e9);
+    interval.tv_nsec = (long)(nanoseconds - (double)interval.tv_sec * 1e9);
+    return interval;
 }
 
-static OSStatus queueDelivery(MIDIEndpointRef endpoint, Boolean toDestination, Boolean isEventList,
-    const void *list, size_t bytes)
+static void *deliveryThread(void *unused)
 {
-    static dispatch_once_t once;
-    DarlingMIDIDelivery *delivery;
-
+    (void)unused;
+    pthread_setname_np("com.apple.coremidi.delivery");
     pthread_mutex_lock(&gMIDILock);
-    DarlingMIDIObject *obj = findObjectLocked(endpoint);
-    Boolean known = obj && obj->kind == (toDestination ? DARLING_MIDI_DESTINATION : DARLING_MIDI_SOURCE);
-    pthread_mutex_unlock(&gMIDILock);
-    if (!known)
-        return kMIDIUnknownEndpoint;
+    for (;;) {
+        DarlingMIDIDelivery *delivery = gDeliveries;
+        uint64_t now = mach_absolute_time();
 
-    delivery = (DarlingMIDIDelivery *)malloc(offsetof(DarlingMIDIDelivery, list) + bytes);
+        if (!delivery) {
+            pthread_cond_wait(&gDeliveryCondition, &gMIDILock);
+        } else if (delivery->time > now) {
+            struct timespec interval = intervalUntil(delivery->time, now);
+            pthread_cond_timedwait_relative_np(&gDeliveryCondition, &gMIDILock, &interval);
+        } else {
+            gDeliveries = delivery->next;
+            pthread_mutex_unlock(&gMIDILock);
+            deliver(delivery);
+            pthread_mutex_lock(&gMIDILock);
+        }
+    }
+    return NULL;
+}
+
+static Boolean startDeliveryThreadLocked(void)
+{
+    pthread_attr_t attributes;
+    struct sched_param priority;
+    pthread_t thread;
+
+    if (gDeliveryThreadRuns)
+        return true;
+    pthread_attr_init(&attributes);
+    pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED);
+    if (pthread_attr_getschedparam(&attributes, &priority) == 0) {
+        priority.sched_priority = sched_get_priority_max(SCHED_OTHER);
+        pthread_attr_setschedparam(&attributes, &priority);
+    }
+    gDeliveryThreadRuns = pthread_create(&thread, &attributes, deliveryThread, NULL) == 0;
+    pthread_attr_destroy(&attributes);
+    return gDeliveryThreadRuns;
+}
+
+static void addDeliveryLocked(DarlingMIDIDelivery *delivery)
+{
+    DarlingMIDIDelivery **pp = &gDeliveries;
+
+    while (*pp && (*pp)->time <= delivery->time)
+        pp = &(*pp)->next;
+    delivery->next = *pp;
+    *pp = delivery;
+    if (gDeliveries == delivery)
+        pthread_cond_signal(&gDeliveryCondition);
+}
+
+/* A destination that asks for its messages in advance does its own scheduling. */
+static Boolean schedulesItselfLocked(const DarlingMIDIObject *obj)
+{
+    CFTypeRef value = CFDictionaryGetValue(obj->properties, kMIDIPropertyAdvanceScheduleTimeMuSec);
+    SInt32 advance = 0;
+
+    if (obj->kind != DARLING_MIDI_DESTINATION || !value || CFGetTypeID(value) != CFNumberGetTypeID())
+        return false;
+    CFNumberGetValue((CFNumberRef)value, kCFNumberSInt32Type, &advance);
+    return advance != 0;
+}
+
+/* The two kinds of lists, seen as a header and a number of packets of varying length. */
+static size_t listHeaderBytes(Boolean isEventList)
+{
+    return isEventList ? offsetof(MIDIEventList, packet) : offsetof(MIDIPacketList, packet);
+}
+
+static UInt32 listCount(const void *list, Boolean isEventList)
+{
+    return isEventList ? ((const MIDIEventList *)list)->numPackets : ((const MIDIPacketList *)list)->numPackets;
+}
+
+static MIDITimeStamp packetTime(const void *packet, Boolean isEventList)
+{
+    return isEventList ? ((const MIDIEventPacket *)packet)->timeStamp : ((const MIDIPacket *)packet)->timeStamp;
+}
+
+static const char *packetEnd(const void *packet, Boolean isEventList)
+{
+    if (isEventList)
+        return (const char *)MIDIEventPacketNext((const MIDIEventPacket *)packet);
+    return (const char *)&((const MIDIPacket *)packet)->data[((const MIDIPacket *)packet)->length];
+}
+
+static const char *packetAfter(const void *packet, Boolean isEventList)
+{
+    if (isEventList)
+        return (const char *)MIDIEventPacketNext((const MIDIEventPacket *)packet);
+    return (const char *)MIDIPacketNext((const MIDIPacket *)packet);
+}
+
+/* A delivery of count packets of a list, which are the bytes from first to end. */
+static DarlingMIDIDelivery *createDelivery(MIDIEndpointRef endpoint, Boolean toDestination, Boolean isEventList,
+    const void *list, UInt32 count, const char *first, const char *end, uint64_t time)
+{
+    size_t header = listHeaderBytes(isEventList);
+    DarlingMIDIDelivery *delivery = (DarlingMIDIDelivery *)malloc(
+        offsetof(DarlingMIDIDelivery, list) + header + (size_t)(end - first));
+
     if (!delivery)
-        return kMIDIMessageSendErr;
+        return NULL;
+    delivery->next = NULL;
+    delivery->time = time;
+    delivery->sysex = NULL;
     delivery->endpoint = endpoint;
     delivery->toDestination = toDestination;
     delivery->isEventList = isEventList;
-    memcpy(delivery->list, list, bytes);
-    dispatch_once_f(&once, NULL, createDeliveryQueue);
-    dispatch_async_f(gDeliveryQueue, delivery, deliverQueued);
+    memcpy(delivery->list, list, header);
+    memcpy(delivery->list + header, first, (size_t)(end - first));
+    if (isEventList)
+        ((MIDIEventList *)delivery->list)->numPackets = count;
+    else
+        ((MIDIPacketList *)delivery->list)->numPackets = count;
+    return delivery;
+}
+
+static OSStatus queueDelivery(MIDIEndpointRef endpoint, Boolean toDestination, Boolean isEventList, const void *list)
+{
+    UInt32 count = listCount(list, isEventList), i = 0;
+    const char *packet = (const char *)list + listHeaderBytes(isEventList);
+    uint64_t now, latest;
+
+    pthread_mutex_lock(&gMIDILock);
+    DarlingMIDIObject *obj = findObjectLocked(endpoint);
+    if (!obj || obj->kind != (toDestination ? DARLING_MIDI_DESTINATION : DARLING_MIDI_SOURCE)) {
+        pthread_mutex_unlock(&gMIDILock);
+        return kMIDIUnknownEndpoint;
+    }
+    if (!startDeliveryThreadLocked()) {
+        pthread_mutex_unlock(&gMIDILock);
+        return kMIDIMessageSendErr;
+    }
+    now = mach_absolute_time();
+    latest = schedulesItselfLocked(obj) ? UINT64_MAX : now; /* of the time stamps that are delivered now */
+    do {
+        /* Packets that are due stay together in one list; each later one is a list of its own. */
+        const char *first = packet, *end = packet;
+        uint64_t time = now;
+        UInt32 run = 0;
+
+        while (i < count) {
+            MIDITimeStamp stamp = packetTime(packet, isEventList);
+            if (stamp > latest && run > 0)
+                break;
+            end = packetEnd(packet, isEventList);
+            packet = packetAfter(packet, isEventList);
+            run++;
+            i++;
+            if (stamp > latest) {
+                time = stamp;
+                break;
+            }
+        }
+        DarlingMIDIDelivery *delivery = createDelivery(endpoint, toDestination, isEventList, list, run, first, end, time);
+        if (!delivery) {
+            pthread_mutex_unlock(&gMIDILock);
+            return kMIDIMessageSendErr;
+        }
+        addDeliveryLocked(delivery);
+    } while (i < count);
+    pthread_mutex_unlock(&gMIDILock);
     return 0;
-}
-
-static size_t packetListBytes(const MIDIPacketList *pktlist)
-{
-    const MIDIPacket *pkt = &pktlist->packet[0];
-
-    for (UInt32 i = 1; i < pktlist->numPackets; i++)
-        pkt = MIDIPacketNext(pkt);
-    if (pktlist->numPackets == 0)
-        return offsetof(MIDIPacketList, packet);
-    return (size_t)((const char *)&pkt->data[pkt->length] - (const char *)pktlist);
-}
-
-static size_t eventListBytes(const MIDIEventList *evtlist)
-{
-    const MIDIEventPacket *pkt = &evtlist->packet[0];
-
-    for (UInt32 i = 1; i < evtlist->numPackets; i++)
-        pkt = MIDIEventPacketNext(pkt);
-    if (evtlist->numPackets == 0)
-        return offsetof(MIDIEventList, packet);
-    return (size_t)((const char *)&pkt->words[pkt->wordCount] - (const char *)evtlist);
 }
 
 OSStatus MIDISend(MIDIPortRef port, MIDIEndpointRef dest, const MIDIPacketList *pktlist)
@@ -1268,14 +1468,129 @@ OSStatus MIDISend(MIDIPortRef port, MIDIEndpointRef dest, const MIDIPacketList *
     (void)port;
     if (!pktlist)
         return -50;
-    return queueDelivery(dest, true, false, pktlist, packetListBytes(pktlist));
+    return queueDelivery(dest, true, false, pktlist);
 }
 
 OSStatus MIDIReceived(MIDIEndpointRef src, const MIDIPacketList *pktlist)
 {
     if (!pktlist)
         return -50;
-    return queueDelivery(src, false, false, pktlist, packetListBytes(pktlist));
+    return queueDelivery(src, false, false, pktlist);
+}
+
+/* Forgets what was sent to the destination, or to all of them, and is not due yet. */
+OSStatus MIDIFlushOutput(MIDIEndpointRef dest)
+{
+    pthread_mutex_lock(&gMIDILock);
+    if (dest) {
+        DarlingMIDIObject *obj = findObjectLocked(dest);
+        /* QUIRK: an unknown destination gives paramErr, where other calls give kMIDIUnknownEndpoint. Not documented.
+         * Evidence: black-box observation on macOS 10.14.4 (tier 2). Test: coremidi_scheduling, testSchedule(). */
+        if (!obj || obj->kind != DARLING_MIDI_DESTINATION) {
+            pthread_mutex_unlock(&gMIDILock);
+            return paramErr;
+        }
+    }
+    DarlingMIDIDelivery **pp = &gDeliveries;
+    uint64_t now = mach_absolute_time();
+    while (*pp) {
+        DarlingMIDIDelivery *delivery = *pp;
+        if (delivery->time > now && !delivery->sysex && delivery->toDestination && (!dest || delivery->endpoint == dest)) {
+            *pp = delivery->next;
+            free(delivery);
+        } else {
+            pp = &delivery->next;
+        }
+    }
+    pthread_mutex_unlock(&gMIDILock);
+    return 0;
+}
+
+/* Asks the drivers to look for their devices again; there are no drivers. */
+OSStatus MIDIRestart(void) { return 0; }
+
+/*
+ * System exclusive messages go out in packets of up to 256 bytes, no faster than the
+ * destination takes them.
+ *
+ * QUIRK: the packets have 256 bytes and the time stamp 0, and a request for an unknown destination succeeds and is
+ * completed in the same time as any other. Not documented. Evidence: black-box observation on macOS 10.14.4 (tier 2).
+ * Test: coremidi_scheduling, testSysex().
+ */
+#define SYSEX_PACKET_BYTES 256
+#define SYSEX_DEFAULT_SPEED 3125 /* bytes per second, that of a MIDI 1.0 cable */
+
+typedef struct DarlingMIDISysex {
+    MIDISysexSendRequest *request;
+    UInt32 speed;
+} DarlingMIDISysex;
+
+/* Sends the next packet, and has the delivery thread go on when the destination has had the time to take it. */
+static void sendSysexPacket(DarlingMIDISysex *sysex, DarlingMIDIDelivery *step)
+{
+    MIDISysexSendRequest *request = sysex->request;
+    UInt32 bytes = request->bytesToSend < SYSEX_PACKET_BYTES ? request->bytesToSend : SYSEX_PACKET_BYTES;
+    mach_timebase_info_data_t base;
+    MIDIPacketList list;
+
+    if (bytes) {
+        MIDIPacketListAdd(&list, sizeof(list), MIDIPacketListInit(&list), 0, bytes, request->data);
+        queueDelivery(request->destination, true, false, &list);
+        request->data += bytes;
+        request->bytesToSend -= bytes;
+    }
+    mach_timebase_info(&base);
+    step->time = mach_absolute_time() + (uint64_t)bytes * 1000000000 / sysex->speed * base.denom / base.numer;
+    pthread_mutex_lock(&gMIDILock);
+    addDeliveryLocked(step);
+    pthread_mutex_unlock(&gMIDILock);
+}
+
+static void continueSysex(DarlingMIDIDelivery *step)
+{
+    DarlingMIDISysex *sysex = step->sysex;
+    MIDISysexSendRequest *request = sysex->request;
+
+    if (!request->complete && request->bytesToSend) {
+        sendSysexPacket(sysex, step);
+        return;
+    }
+    free(sysex);
+    free(step);
+    /* Who waits for complete without a procedure may free the request at once. */
+    MIDICompletionProc completionProc = request->completionProc;
+    request->complete = true;
+    if (completionProc)
+        completionProc(request);
+}
+
+OSStatus MIDISendSysex(MIDISysexSendRequest *request)
+{
+    DarlingMIDISysex *sysex;
+    DarlingMIDIDelivery *step;
+    Boolean running;
+    SInt32 speed = 0;
+
+    if (!request || (!request->data && request->bytesToSend))
+        return paramErr;
+    if (MIDIObjectGetIntegerProperty(request->destination, kMIDIPropertyMaxSysExSpeed, &speed) != 0 || speed <= 0)
+        speed = SYSEX_DEFAULT_SPEED;
+    pthread_mutex_lock(&gMIDILock);
+    running = startDeliveryThreadLocked();
+    pthread_mutex_unlock(&gMIDILock);
+    sysex = (DarlingMIDISysex *)calloc(1, sizeof(*sysex));
+    step = (DarlingMIDIDelivery *)calloc(1, sizeof(*step));
+    if (!running || !sysex || !step) {
+        free(sysex);
+        free(step);
+        return kMIDIMessageSendErr;
+    }
+    sysex->request = request;
+    sysex->speed = (UInt32)speed;
+    step->sysex = sysex;
+    request->complete = false;
+    sendSysexPacket(sysex, step);
+    return 0;
 }
 
 #define MIDI_EVENT_PACKET_HEADER_BYTES (offsetof(MIDIEventPacket, words))
@@ -1325,17 +1640,134 @@ int32_t MIDISendEventList(MIDIPortRef port, MIDIEndpointRef dest, const MIDIEven
     (void)port;
     if (!evtlist)
         return -50;
-    return queueDelivery(dest, true, true, evtlist, eventListBytes(evtlist));
+    return queueDelivery(dest, true, true, evtlist);
 }
 
 int32_t MIDIReceivedEventList(MIDIEndpointRef src, const MIDIEventList *evtlist)
 {
     if (!evtlist)
         return -50;
-    return queueDelivery(src, false, true, evtlist, eventListBytes(evtlist));
+    return queueDelivery(src, false, true, evtlist);
 }
 
-/* ==================== Remaining Legacy / Driver Stubs ==================== */
+/* ==================== Setups, Drivers & Thru Connections ==================== */
+
+/*
+ * QUIRK: the functions for setups and serial ports return unimpErr. Not documented, apart from being deprecated. Evidence:
+ * black-box observation of MIDISetupGetCurrent, MIDIGetSerialPortDrivers and MIDIGetSerialPortOwner on macOS 10.14.4
+ * (tier 2). GUESS: the other ones do the same. Those that create devices do it here because there are no devices.
+ * Test: coremidi_scheduling, testNoDevices().
+ */
+
+OSStatus MIDISetupCreate(MIDISetupRef *outSetup) { if (outSetup) *outSetup = 0; return unimpErr; }
+OSStatus MIDISetupDispose(MIDISetupRef setup) { (void)setup; return unimpErr; }
+OSStatus MIDISetupInstall(MIDISetupRef setup) { (void)setup; return unimpErr; }
+OSStatus MIDISetupGetCurrent(MIDISetupRef *outSetup) { if (outSetup) *outSetup = 0; return unimpErr; }
+OSStatus MIDISetupToData(MIDISetupRef setup, CFDataRef *outData) { (void)setup; if (outData) *outData = NULL; return unimpErr; }
+OSStatus MIDISetupFromData(CFDataRef data, MIDISetupRef *outSetup) { (void)data; if (outSetup) *outSetup = 0; return unimpErr; }
+
+OSStatus MIDIDeviceAddEntity(MIDIDeviceRef device, CFStringRef name, Boolean embedded, ItemCount numSourceEndpoints,
+    ItemCount numDestinationEndpoints, MIDIEntityRef *newEntity)
+{
+    (void)device; (void)name; (void)embedded; (void)numSourceEndpoints; (void)numDestinationEndpoints;
+    if (newEntity)
+        *newEntity = 0;
+    return unimpErr;
+}
+
+OSStatus MIDIDeviceRemoveEntity(MIDIDeviceRef device, MIDIEntityRef entity) { (void)device; (void)entity; return unimpErr; }
+
+OSStatus MIDIEntityAddOrRemoveEndpoints(MIDIEntityRef entity, ItemCount numSourceEndpoints, ItemCount numDestinationEndpoints)
+{
+    (void)entity; (void)numSourceEndpoints; (void)numDestinationEndpoints;
+    return unimpErr;
+}
+
+OSStatus MIDISetupAddDevice(MIDIDeviceRef device) { (void)device; return unimpErr; }
+OSStatus MIDISetupRemoveDevice(MIDIDeviceRef device) { (void)device; return unimpErr; }
+OSStatus MIDISetupAddExternalDevice(MIDIDeviceRef device) { (void)device; return unimpErr; }
+OSStatus MIDISetupRemoveExternalDevice(MIDIDeviceRef device) { (void)device; return unimpErr; }
+
+OSStatus MIDIGetSerialPortOwner(CFStringRef portName, CFStringRef *outDriverName)
+{
+    (void)portName;
+    if (outDriverName)
+        *outDriverName = NULL;
+    return unimpErr;
+}
+
+OSStatus MIDISetSerialPortOwner(CFStringRef portName, CFStringRef driverName) { (void)portName; (void)driverName; return unimpErr; }
+OSStatus MIDIGetSerialPortDrivers(CFArrayRef *outDriverNames) { if (outDriverNames) *outDriverNames = NULL; return unimpErr; }
+
+OSStatus MIDIExternalDeviceCreate(CFStringRef name, CFStringRef manufacturer, CFStringRef model, MIDIDeviceRef *outDevice)
+{
+    (void)name; (void)manufacturer; (void)model;
+    if (outDevice)
+        *outDevice = 0;
+    return unimpErr;
+}
+
+OSStatus MIDIDeviceCreate(MIDIDriverRef owner, CFStringRef name, CFStringRef manufacturer, CFStringRef model, MIDIDeviceRef *outDevice)
+{
+    (void)owner;
+    return MIDIExternalDeviceCreate(name, manufacturer, model, outDevice);
+}
+
+OSStatus MIDIDeviceDispose(MIDIDeviceRef device) { (void)device; return kMIDIObjectNotFound; }
+ItemCount MIDIDeviceListGetNumberOfDevices(MIDIDeviceListRef list) { (void)list; return 0; }
+MIDIDeviceRef MIDIDeviceListGetDevice(MIDIDeviceListRef list, ItemCount index) { (void)list; (void)index; return 0; }
+OSStatus MIDIDeviceListAddDevice(MIDIDeviceListRef list, MIDIDeviceRef device) { (void)list; (void)device; return kMIDIObjectNotFound; }
+OSStatus MIDIDeviceListDispose(MIDIDeviceListRef list) { (void)list; return kMIDIObjectNotFound; }
+/* The reference constants are those of a driver's endpoints. */
+OSStatus MIDIEndpointSetRefCons(MIDIEndpointRef endpoint, void *ref1, void *ref2) { (void)endpoint; (void)ref1; (void)ref2; return paramErr; }
+OSStatus MIDIEndpointGetRefCons(MIDIEndpointRef endpoint, void **ref1, void **ref2) { (void)endpoint; (void)ref1; (void)ref2; return paramErr; }
+CFRunLoopRef MIDIGetDriverIORunLoop(void) { return NULL; }
+MIDIDeviceListRef MIDIGetDriverDeviceList(MIDIDriverRef driver) { (void)driver; return 0; }
+OSStatus MIDIDriverEnableMonitoring(MIDIDriverRef driver, Boolean enabled) { (void)driver; (void)enabled; return unimpErr; }
+
+/* No endpoints and no changes: zeroes, except that every channel is mapped to itself. */
+void MIDIThruConnectionParamsInitialize(MIDIThruConnectionParams *params)
+{
+    memset(params, 0, sizeof(*params));
+    for (UInt8 channel = 0; channel < 16; channel++)
+        params->channelMap[channel] = channel;
+}
+
+OSStatus MIDIThruConnectionCreate(CFStringRef persistentOwnerID, CFDataRef params, MIDIThruConnectionRef *outConnection)
+{
+    (void)persistentOwnerID; (void)params;
+    if (outConnection)
+        *outConnection = 0;
+    return unimpErr;
+}
+
+OSStatus MIDIThruConnectionDispose(MIDIThruConnectionRef connection) { (void)connection; return kMIDIObjectNotFound; }
+
+OSStatus MIDIThruConnectionGetParams(MIDIThruConnectionRef connection, CFDataRef *outParams)
+{
+    (void)connection;
+    if (outParams)
+        *outParams = NULL;
+    return kMIDIObjectNotFound;
+}
+
+OSStatus MIDIThruConnectionSetParams(MIDIThruConnectionRef connection, CFDataRef params)
+{
+    (void)connection; (void)params;
+    return kMIDIObjectNotFound;
+}
+
+/* The list of connections, which is an empty one. */
+OSStatus MIDIThruConnectionFind(CFStringRef persistentOwnerID, CFDataRef *outConnectionList)
+{
+    (void)persistentOwnerID;
+    if (!outConnectionList)
+        return paramErr;
+    *outConnectionList = CFDataCreate(kCFAllocatorDefault, NULL, 0);
+    return *outConnectionList ? 0 : kMIDIUnknownError;
+}
+
+/* ==================== Private Stubs ==================== */
 
 void* MIDIConfigCheckVirginState(void) { return NULL; }
 void* MIDIConfigDelete(void) { return NULL; }
@@ -1346,56 +1778,13 @@ void* MIDIConfigGetList(void) { return NULL; }
 void* MIDIConfigInstall(void) { return NULL; }
 void* MIDIConfigNew(void) { return NULL; }
 void* MIDIConfigRename(void) { return NULL; }
-void* MIDIDeviceAddEntity(void) { return NULL; }
-void* MIDIDeviceCreate(void) { return NULL; }
 void* MIDIDeviceDBGetManufModelProperties(void) { return NULL; }
 void* MIDIDeviceDBGetManufacturers(void) { return NULL; }
 void* MIDIDeviceDBGetModels(void) { return NULL; }
-void* MIDIDeviceDispose(void) { return NULL; }
-void* MIDIDeviceGetEntity(void) { return NULL; }
-void* MIDIDeviceGetNumberOfEntities(void) { return NULL; }
-void* MIDIDeviceListAddDevice(void) { return NULL; }
-void* MIDIDeviceListDispose(void) { return NULL; }
-void* MIDIDeviceListGetDevice(void) { return NULL; }
-void* MIDIDeviceListGetNumberOfDevices(void) { return NULL; }
-void* MIDIDeviceRemoveEntity(void) { return NULL; }
-void* MIDIDriverEnableMonitoring(void) { return NULL; }
-void* MIDIEndpointGetEntity(void) { return NULL; }
-void* MIDIEndpointGetRefCons(void) { return NULL; }
-void* MIDIEndpointSetRefCons(void) { return NULL; }
-void* MIDIEntityAddOrRemoveEndpoints(void) { return NULL; }
-void* MIDIEntityGetDestination(void) { return NULL; }
-void* MIDIEntityGetDevice(void) { return NULL; }
-void* MIDIEntityGetSource(void) { return NULL; }
-void* MIDIExternalDeviceCreate(void) { return NULL; }
-void* MIDIFlushOutput(void) { return NULL; }
 void* MIDIGet32BitOnlyDrivers(void) { return NULL; }
-void* MIDIGetDriverDeviceList(void) { return NULL; }
-void* MIDIGetDriverIORunLoop(void) { return NULL; }
-void* MIDIGetSerialPortDrivers(void) { return NULL; }
-void* MIDIGetSerialPortOwner(void) { return NULL; }
-void* MIDIRestart(void) { return NULL; }
-void* MIDISendSysex(void) { return NULL; }
 void* MIDIServerIs32Bit(void) { return NULL; }
 void* MIDIServerRun(void) { return NULL; }
 void* MIDISetNotificationRunLoop(void) { return NULL; }
-void* MIDISetSerialPortOwner(void) { return NULL; }
-void* MIDISetupAddDevice(void) { return NULL; }
-void* MIDISetupAddExternalDevice(void) { return NULL; }
-void* MIDISetupCreate(void) { return NULL; }
-void* MIDISetupDispose(void) { return NULL; }
-void* MIDISetupFromData(void) { return NULL; }
-void* MIDISetupGetCurrent(void) { return NULL; }
-void* MIDISetupInstall(void) { return NULL; }
-void* MIDISetupRemoveDevice(void) { return NULL; }
-void* MIDISetupRemoveExternalDevice(void) { return NULL; }
-void* MIDISetupToData(void) { return NULL; }
-void* MIDIThruConnectionCreate(void) { return NULL; }
-void* MIDIThruConnectionDispose(void) { return NULL; }
-void* MIDIThruConnectionFind(void) { return NULL; }
-void* MIDIThruConnectionGetParams(void) { return NULL; }
-void* MIDIThruConnectionParamsInitialize(void) { return NULL; }
-void* MIDIThruConnectionSetParams(void) { return NULL; }
 void* MIDITimerTaskCreate(void) { return NULL; }
 void* MIDITimerTaskDispose(void) { return NULL; }
 void* MIDITimerTaskSetNextWakeTime(void) { return NULL; }

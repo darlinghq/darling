@@ -33,3 +33,8 @@ add_framework(GLUT
         objc
         Foundation
 )
+
+# The ppc slice (opt-in, see cmake/darling_ppc.cmake)
+if (DARLING_PPC)
+	darling_ppc_objc_framework(GLUT)
+endif ()

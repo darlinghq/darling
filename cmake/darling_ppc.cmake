@@ -980,6 +980,70 @@ function(darling_ppc_framework name)
 	darling_ppc_merge(${name} ${name})
 endfunction()
 
+# darling_ppc_objc_framework(<name>
+#     [SOURCES <file>...]            relative to the calling directory; default: the sources of the target <name>
+#     [EXCLUDE <regex>]              leaves out the sources that match
+#     [LIBRARIES <ppc library>...]   besides system, objc, CoreFoundation and Foundation
+#     [VERSION <letter>]             the framework version in the install name; default A
+#     [INCLUDE_DIRECTORIES <dir>...] [COMPILE_OPTIONS <opt>...])
+#
+# The ppc slice of an Objective-C framework that add_framework() builds, with the versions of the calling directory. It is
+# compiled from a copy of the directory that GCC can parse (darling_ppc_mirror()), against the copies of the headers of
+# Foundation, AppKit and what AppKit's headers include.
+function(darling_ppc_objc_framework name)
+	cmake_parse_arguments(PPCFW "" "VERSION;EXCLUDE" "SOURCES;LIBRARIES;INCLUDE_DIRECTORIES;COMPILE_OPTIONS" ${ARGN})
+	if (NOT PPCFW_VERSION)
+		set(PPCFW_VERSION A)
+	endif ()
+	if (NOT PPCFW_SOURCES)
+		get_target_property(PPCFW_SOURCES ${name} SOURCES)
+	endif ()
+	if (PPCFW_EXCLUDE)
+		list(FILTER PPCFW_SOURCES EXCLUDE REGEX "${PPCFW_EXCLUDE}")
+	endif ()
+
+	set(cocotron "${CMAKE_BINARY_DIR}/src/external/cocotron")
+	set(cf "${CMAKE_BINARY_DIR}/src/external/corefoundation/ppc-mirror")
+	set(foundation "${CMAKE_BINARY_DIR}/src/external/foundation/ppc-mirror/foundation")
+	set(uifoundation "${CMAKE_BINARY_DIR}/src/private-frameworks/UIFoundation/ppc-mirror/uifoundation")
+	set(stamps "${cocotron}/AppKit/ppc-mirror/cocotron.stamp" "${uifoundation}.stamp"
+		"${cocotron}/AppKit/ppc-mirror/coreimage-include.stamp" "${cocotron}/AppKit/ppc-mirror/corevideo-include.stamp"
+		"${cf}/corefoundation.stamp" "${foundation}.stamp")
+	set(includes "${cocotron}/AppKit/ppc-mirror/cocotron/Cocoa/include" "${cocotron}/AppKit/ppc-mirror/cocotron/AppKit/include"
+		"${uifoundation}/include"
+		"${cocotron}/AppKit/ppc-mirror/coreimage-include" "${cocotron}/AppKit/ppc-mirror/corevideo-include")
+	foreach (framework IN ITEMS QuartzCore CoreData CoreText CoreGraphics Onyx2D)
+		string(TOLOWER "${framework}" lower)
+		list(APPEND stamps "${cocotron}/${framework}/ppc-mirror/${lower}.stamp")
+		list(APPEND includes "${cocotron}/${framework}/ppc-mirror/${lower}/include")
+	endforeach ()
+	list(APPEND includes "${cf}/corefoundation" "${cf}/corefoundation/include"
+		"${foundation}/include" "${foundation}/include/Foundation")
+
+	string(TOLOWER "${name}" lower)
+	set(mirror "${CMAKE_CURRENT_BINARY_DIR}/ppc-mirror/${lower}")
+	list(TRANSFORM PPCFW_SOURCES PREPEND "${mirror}/")
+	darling_ppc_mirror(${lower}_ppc_mirror_target "${CMAKE_CURRENT_SOURCE_DIR}" "${mirror}" BYPRODUCTS ${PPCFW_SOURCES})
+	darling_ppc_library(${name}
+		SOURCES ${PPCFW_SOURCES}
+		COMPILE_DEPENDS "${mirror}.stamp" ${stamps}
+		DEFINITIONS -DDEPLOYMENT_TARGET_MACOSX=1 -D__CONSTANT_CFSTRINGS__=1 -D__CONSTANT_STRINGS__=1
+			-DOBJC_OLD_DISPATCH_PROTOTYPES=1
+		INCLUDE_DIRECTORIES ${PPCFW_INCLUDE_DIRECTORIES} "${mirror}/include" "${mirror}/src" ${includes}
+		COMPILE_OPTIONS -fnext-runtime -fobjc-exceptions -fconstant-cfstrings ${PPCFW_COMPILE_OPTIONS}
+		OUTPUT_NAME ${name}
+		INSTALL_NAME "/System/Library/Frameworks/${name}.framework/Versions/${PPCFW_VERSION}/${name}"
+		COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION}
+		CURRENT_VERSION ${DYLIB_CURRENT_VERSION}
+		LIBRARIES system objc CoreFoundation Foundation ${PPCFW_LIBRARIES}
+		STATIC_LIBGCC)
+	add_dependencies(${name}_ppc ${lower}_ppc_mirror_target appkit_ppc_mirror_target appkit_ci_ppc_mirror_target
+		appkit_cv_ppc_mirror_target uifoundation_ppc_mirror_target quartzcore_ppc_mirror_target coredata_ppc_mirror_target
+		coretext_ppc_mirror_target coregraphics_ppc_mirror_target onyx2d_ppc_mirror_target cf_ppc_mirror
+		foundation_ppc_mirror_target)
+	darling_ppc_merge(${name} ${name})
+endfunction()
+
 # The headers the ppc compiles read that the build generates: the MIG interfaces of Mach (libsyscall) and of
 # asl, which the SDK's usr/include has symlinks to (create_symlink() in xnu/libsyscall and syslog). The clang
 # slices get them from the order the units are built in; a build of the ppc slices alone has no such order, so

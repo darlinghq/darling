@@ -124,3 +124,8 @@ add_framework(SyncServices
 		objc
 		Foundation
 )
+
+# The ppc slice (opt-in, see cmake/darling_ppc.cmake)
+if (DARLING_PPC)
+	darling_ppc_objc_framework(SyncServices)
+endif ()

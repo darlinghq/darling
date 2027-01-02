@@ -19,17 +19,21 @@
 
 #import <OSAKit/OSARecordingController.h>
 #import <darling-stub-forwarding.h>
-#include <dispatch/dispatch.h>
+#include <pthread.h>
+
+static OSARecordingController *shared;
+
+static void createShared(void)
+{
+    shared = [[OSARecordingController alloc] init];
+}
 
 @implementation OSARecordingController
 
 + (instancetype)sharedRecordingController
 {
-    static OSARecordingController *shared;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        shared = [[OSARecordingController alloc] init];
-    });
+    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    pthread_once(&once, createShared);
     return shared;
 }
 

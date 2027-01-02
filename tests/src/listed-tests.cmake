@@ -830,6 +830,7 @@ darling_listed_test(osakit_constants tests/src/osakit_constants.m ARCHS x86_64 i
 darling_listed_test(osakit_error_dictionary_keys tests/src/osakit_error_dictionary_keys.m ARCHS x86_64 i386 LIBRARIES OSAKit)
 darling_listed_test(osakit_script_classes tests/src/osakit_script_classes.m ARCHS x86_64 i386 LIBRARIES AppKit OSAKit)
 darling_listed_test(osakit_script_run tests/src/osakit_script_run.m ARCHS x86_64 i386 LIBRARIES OSAKit Carbon)
+darling_listed_test(osakit_text_storage_undo tests/src/osakit_text_storage_undo.m ARCHS x86_64 i386 LIBRARIES OSAKit Cocoa)
 darling_listed_test(osalanguage_class_methods tests/src/osalanguage_class_methods.m ARCHS x86_64 i386 LIBRARIES OSAKit)
 darling_listed_test(osanalytics_osalog_class tests/src/osanalytics_osalog_class.m ARCHS x86_64 i386)
 darling_listed_test(oslogeventstore_prepare tests/src/oslogeventstore_prepare.m ARCHS x86_64 i386)

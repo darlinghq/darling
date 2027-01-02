@@ -1,4 +1,5 @@
 #import <CoreMIDI/MIDIServices.h>
+#import <CoreMIDI/MIDIDriver.h>
 
 // The string values are those macOS reports for the public constants (black-box observation, see the
 // test); the headers do not document them. The values listed in the test as unchanged equal the
@@ -22,6 +23,9 @@ const CFStringRef kMIDIPropertyNameConfigurationDictionary = CFSTR("nameConfigur
 const CFStringRef kMIDIPropertyMaxSysExSpeed = CFSTR("maxSysExSpeed");
 const CFStringRef kMIDIPropertyDriverDeviceEditorApp = CFSTR("editorApp");
 const CFStringRef kMIDIPropertyNameConfiguration = CFSTR("nameConfiguration");
+
+const CFStringRef kMIDIPropertyFactoryPatchNameFile = CFSTR("factoryPatchFile");
+const CFStringRef kMIDIPropertyUserPatchNameFile = CFSTR("userPatchFile");
 
 /* Presentation */
 const CFStringRef kMIDIPropertyImage = CFSTR("image");
@@ -57,6 +61,7 @@ const CFStringRef kMIDIPropertyPrivate = CFSTR("private");
 /* Drivers */
 const CFStringRef kMIDIPropertyDriverOwner = CFSTR("driver");
 const CFStringRef kMIDIPropertyDriverVersion = CFSTR("driverVersion");
+const CFStringRef kMIDIDriverPropertyUsesSerial = CFSTR("MIDIDriverUsesSerial");
 
 /* Connections */
 const CFStringRef kMIDIPropertyCanRoute = CFSTR("can route");

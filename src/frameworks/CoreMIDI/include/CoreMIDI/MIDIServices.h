@@ -26,6 +26,9 @@ extern const CFStringRef kMIDIPropertyMaxSysExSpeed               API_AVAILABLE(
 extern const CFStringRef kMIDIPropertyDriverDeviceEditorApp       API_AVAILABLE(macos(10.3));
 extern const CFStringRef kMIDIPropertyNameConfiguration           API_AVAILABLE(macos(10.2)); // @deprecated at macos >= 10.15 && ios >= 13.0
 
+extern const CFStringRef kMIDIPropertyFactoryPatchNameFile        API_AVAILABLE(macos(10.1)); // replaced by kMIDIPropertyNameConfiguration
+extern const CFStringRef kMIDIPropertyUserPatchNameFile           API_AVAILABLE(macos(10.1)); // replaced by kMIDIPropertyNameConfiguration
+
 /* Presentation */
 extern const CFStringRef kMIDIPropertyImage                       API_AVAILABLE(macos(10.2));
 extern const CFStringRef kMIDIPropertyDisplayName                 API_AVAILABLE(macos(10.4));
@@ -211,7 +214,7 @@ extern OSStatus MIDIClientCreateWithBlock(CFStringRef name, MIDIClientRef *outCl
 #endif
 extern OSStatus MIDIClientDispose(MIDIClientRef client);
 
-/* Devices, entities and endpoints: there are none yet. */
+/* Devices and entities: there are none yet. */
 
 extern ItemCount MIDIGetNumberOfDevices(void);
 extern MIDIDeviceRef MIDIGetDevice(ItemCount deviceIndex0);
@@ -221,6 +224,12 @@ extern ItemCount MIDIGetNumberOfSources(void);
 extern MIDIEndpointRef MIDIGetSource(ItemCount sourceIndex0);
 extern ItemCount MIDIGetNumberOfDestinations(void);
 extern MIDIEndpointRef MIDIGetDestination(ItemCount destIndex0);
+extern ItemCount MIDIDeviceGetNumberOfEntities(MIDIDeviceRef device);
+extern MIDIEntityRef MIDIDeviceGetEntity(MIDIDeviceRef device, ItemCount entityIndex0);
+extern MIDIEndpointRef MIDIEntityGetSource(MIDIEntityRef entity, ItemCount sourceIndex0);
+extern MIDIEndpointRef MIDIEntityGetDestination(MIDIEntityRef entity, ItemCount destIndex0);
+extern OSStatus MIDIEntityGetDevice(MIDIEntityRef inEntity, MIDIDeviceRef *outDevice);
+extern OSStatus MIDIEndpointGetEntity(MIDIEndpointRef inEndpoint, MIDIEntityRef *outEntity);
 extern ItemCount MIDIEntityGetNumberOfSources(MIDIEntityRef entity);
 extern ItemCount MIDIEntityGetNumberOfDestinations(MIDIEntityRef entity);
 
@@ -247,6 +256,25 @@ extern OSStatus MIDIDestinationCreateWithBlock(MIDIClientRef client, CFStringRef
 extern OSStatus MIDIEndpointDispose(MIDIEndpointRef endpt);
 extern OSStatus MIDISend(MIDIPortRef port, MIDIEndpointRef dest, const MIDIPacketList *pktlist);
 extern OSStatus MIDIReceived(MIDIEndpointRef src, const MIDIPacketList *pktlist);
+extern OSStatus MIDIFlushOutput(MIDIEndpointRef dest);
+extern OSStatus MIDIRestart(void);
+
+typedef struct MIDISysexSendRequest MIDISysexSendRequest;
+typedef void (*MIDICompletionProc)(MIDISysexSendRequest * _Nonnull request);
+
+/* data and bytesToSend advance while the message is sent; the sender may set complete to abort. */
+struct MIDISysexSendRequest
+{
+    MIDIEndpointRef destination;
+    const Byte * _Nonnull data;
+    UInt32 bytesToSend;
+    Boolean complete;
+    Byte reserved[3];
+    MIDICompletionProc _Nullable completionProc;
+    void * _Nullable completionRefCon;
+};
+
+extern OSStatus MIDISendSysex(MIDISysexSendRequest *request);
 
 extern OSStatus MIDIObjectGetIntegerProperty(MIDIObjectRef obj, CFStringRef propertyID, SInt32 *outValue);
 extern OSStatus MIDIObjectSetIntegerProperty(MIDIObjectRef obj, CFStringRef propertyID, SInt32 value);

@@ -145,8 +145,6 @@ OSStatus guarded(F f)
 	}
 }
 
-#if !defined(__ppc__) && !defined(__ppc64__)
-// CoreMIDI has no PowerPC slice here, so a PowerPC player sends nothing to MIDI endpoints.
 MIDIPortRef outputPort()
 {
 	static const MIDIPortRef port = [] {
@@ -158,11 +156,9 @@ MIDIPortRef outputPort()
 	}();
 	return port;
 }
-#endif
 
 void sendToEndpoint(const Action& action)
 {
-#if !defined(__ppc__) && !defined(__ppc64__)
 	const size_t size = action.bytes.size();
 	if (size > 0xFFFF)
 		return;
@@ -171,9 +167,6 @@ void sendToEndpoint(const Action& action)
 	MIDIPacket* packet = MIDIPacketListInit(list);
 	if (MIDIPacketListAdd(list, buffer.size(), packet, action.hostTime, size, action.bytes.data()))
 		MIDISend(outputPort(), action.target.endpoint, list);
-#else
-	(void) action;
-#endif
 }
 
 // Carries out a batch, without musicimpl::lock(), until the player is stopped or moved.

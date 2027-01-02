@@ -114,12 +114,16 @@
 {
     NSAttributedString *previous = [self attributedSubstringFromRange:range];
     NSRange replaced = NSMakeRange(range.location, [string length]);
-    // __block keeps the block from retaining the undo manager that owns it.
-    __block NSUndoManager *manager = undoManager;
-    [undoManager registerUndoWithTarget:self handler:^(OSATextStorage *storage) {
-        [storage replaceCharactersInRange:replaced withAttributedString:previous withUndoManager:manager];
-    }];
+    // The value keeps the undo manager from being retained by the action it owns.
+    [undoManager registerUndoWithTarget:self selector:@selector(_undoReplacement:) object:[NSArray arrayWithObjects:
+        [NSValue valueWithRange:replaced], previous, [NSValue valueWithNonretainedObject:undoManager], nil]];
     [self replaceCharactersInRange:range withAttributedString:string];
+}
+
+- (void)_undoReplacement:(NSArray *)replacement
+{
+    [self replaceCharactersInRange:[[replacement objectAtIndex:0] rangeValue] withAttributedString:[replacement objectAtIndex:1]
+        withUndoManager:[[replacement objectAtIndex:2] nonretainedObjectValue]];
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
