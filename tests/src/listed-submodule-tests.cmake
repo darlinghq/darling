@@ -486,6 +486,8 @@ darling_listed_test(cocotron_appkit_open_panel_large_directory src/external/coco
 darling_listed_test(cocotron_appkit_open_panel_list_icons src/external/cocotron/tests/appkit-open-panel-list-icons.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_open_panel_look src/external/cocotron/tests/appkit-open-panel-look.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_open_panel_navigation src/external/cocotron/tests/appkit-open-panel-navigation.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
+darling_listed_test(cocotron_appkit_nonkeyed_containers src/external/cocotron/tests/appkit-nonkeyed-containers.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit ARGUMENTS /Volumes/SystemRoot${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/fixtures/nonkeyed)
+darling_listed_test(cocotron_appkit_nonkeyed_controls src/external/cocotron/tests/appkit-nonkeyed-controls.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit ARGUMENTS /Volumes/SystemRoot${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/fixtures/nonkeyed)
 darling_listed_test(cocotron_appkit_outline_view_archive src/external/cocotron/tests/appkit-outline-view-archive.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_page_controller src/external/cocotron/tests/appkit-page-controller.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_panel_message src/external/cocotron/tests/appkit-panel-message.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
@@ -775,7 +777,17 @@ darling_listed_test(cocotron_appkit_standard_named_images src/external/cocotron/
 darling_listed_test(cocotron_appkit_stepper_aqua src/external/cocotron/tests/appkit-stepper-aqua.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_stepper_arrows_drawn src/external/cocotron/tests/appkit-stepper-arrows-drawn.m DISPLAY ARC ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_stepper_touch_bar_item src/external/cocotron/tests/appkit-stepper-touch-bar-item.m ARCHS x86_64 i386 LIBRARIES AppKit)
-darling_listed_test(cocotron_appkit_storyboard_creator src/external/cocotron/tests/appkit-storyboard-creator.m ARCHS x86_64 i386 LIBRARIES AppKit)
+# The storyboard that appkit-storyboard-creator reads is written by a script.
+set(storyboard_creator "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/appkit-storyboard-creator.py")
+if (EXISTS "${storyboard_creator}")
+	set(storyboard_creator_dir "${CMAKE_CURRENT_BINARY_DIR}/storyboard-creator")
+	add_custom_command(OUTPUT "${storyboard_creator_dir}/Creator.storyboardc/Info.plist"
+		COMMAND "${CMAKE_COMMAND}" -E make_directory "${storyboard_creator_dir}"
+		COMMAND python3 -B "${storyboard_creator}" "${storyboard_creator_dir}"
+		DEPENDS "${storyboard_creator}" "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/nibfixture.py")
+	add_custom_target(storyboard_creator_fixture ALL DEPENDS "${storyboard_creator_dir}/Creator.storyboardc/Info.plist")
+endif()
+darling_listed_test(cocotron_appkit_storyboard_creator src/external/cocotron/tests/appkit-storyboard-creator.m ARCHS x86_64 i386 LIBRARIES AppKit ARGUMENTS /Volumes/SystemRoot${CMAKE_CURRENT_BINARY_DIR}/storyboard-creator)
 darling_listed_test(cocotron_appkit_string_drawer_cache src/external/cocotron/tests/appkit-string-drawer-cache.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_string_drawing_context_private_state src/external/cocotron/tests/appkit-string-drawing-context-private-state.m ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_string_drawing_wrapped_truncation src/external/cocotron/tests/appkit-string-drawing-wrapped-truncation.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
@@ -1412,6 +1424,7 @@ darling_listed_test(cocotron_coretext_font_descriptor_language_attribute src/ext
 darling_listed_test(cocotron_coretext_font_descriptor_matching_with_options src/external/cocotron/tests/coretext-font-descriptor-matching-with-options.c ARCHS x86_64 i386 LIBRARIES CoreText)
 darling_listed_test(cocotron_coretext_font_descriptor_names src/external/cocotron/tests/coretext-font-descriptor-names.m ARCHS x86_64 i386 LIBRARIES CoreText)
 darling_listed_test(cocotron_coretext_font_descriptor_progress_handler src/external/cocotron/tests/coretext-font-descriptor-progress-handler.m ARCHS x86_64 i386 LIBRARIES CoreText CoreFoundation)
+darling_listed_test(cocotron_coretext_font_manager_postscript_names src/external/cocotron/tests/coretext-font-manager-postscript-names.m ARCHS x86_64 i386 LIBRARIES CoreText CoreGraphics ARGUMENTS /Volumes/SystemRoot${CMAKE_SOURCE_DIR}/src/external/cocotron/tests /tmp)
 darling_listed_test(cocotron_coretext_font_descriptor_visible src/external/cocotron/tests/coretext-font-descriptor-visible.m ARCHS x86_64 i386 LIBRARIES CoreText)
 darling_listed_test(cocotron_coretext_font_descriptor_weights src/external/cocotron/tests/coretext-font-descriptor-weights.m ARCHS x86_64 i386 LIBRARIES AppKit CoreText)
 darling_listed_test(cocotron_coretext_font_faces_named src/external/cocotron/tests/coretext-font-faces-named.c ARCHS x86_64 i386 LIBRARIES ApplicationServices)
