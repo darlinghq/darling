@@ -6,7 +6,7 @@
 // callback runs when a surface is freed. Each GPU API (OpenGL and Metal)
 // registers its own callbacks, and all of them run, in registration order;
 // registering the same functions twice, or with an unknown version, does
-// nothing.
+// nothing. The complete callback runs for _IOSurfaceCompleteGPUWrites only.
 //
 // The program loads no GPU framework, so its registrations are the only
 // ones in the process.
@@ -36,7 +36,8 @@ static void on_alarm(int sig)
 }
 
 static int g_writebacks, g_forgets, g_ignoredCalls;
-static int g_secondWritebacks, g_secondForgets;
+static int g_secondWritebacks, g_secondForgets, g_secondCompletes;
+static IOSurfaceRef g_lastComplete;
 // 1 if the first registrant's writeback ran before the second's every time.
 static int g_inOrder = 1;
 static IOSurfaceRef g_lastWriteback, g_lastForget;
@@ -74,6 +75,12 @@ static void secondForget(IOSurfaceRef surface)
 	g_secondForgets++;
 }
 
+static void secondComplete(IOSurfaceRef surface)
+{
+	g_secondCompletes++;
+	g_lastComplete = surface;
+}
+
 static void ignored(IOSurfaceRef surface)
 {
 	(void) surface;
@@ -106,7 +113,7 @@ int main(void)
 
 	// An unknown version does not claim the registration.
 	_IOSurfaceGPUCallbacks future = {
-		.version = _IOSURFACE_GPU_CALLBACKS_VERSION_REPORTS_WRITES + 1,
+		.version = _IOSURFACE_GPU_CALLBACKS_VERSION_COMPLETES_WRITES + 1,
 		.writeback = ignored,
 		.forget = ignored,
 	};
@@ -126,15 +133,17 @@ int main(void)
 	// A second GPU API registers its own; neither registration depends on
 	// the caller's structure staying alive.
 	_IOSurfaceGPUCallbacks second = {
-		.version = _IOSURFACE_GPU_CALLBACKS_VERSION,
+		.version = _IOSURFACE_GPU_CALLBACKS_VERSION_COMPLETES_WRITES,
 		.writeback = secondWriteback,
 		.forget = secondForget,
+		.complete = secondComplete,
 	};
 	_IOSurfaceSetGPUCallbacks(&second);
 	callbacks.writeback = ignored;
 	callbacks.forget = ignored;
 	second.writeback = ignored;
 	second.forget = ignored;
+	second.complete = ignored;
 
 	IOSurfaceRef surface = createSurface();
 	CHECK(surface != NULL);
@@ -174,6 +183,16 @@ int main(void)
 		printf("FAIL %d: IOSurfaceCreateMachPort returned no port\n", __LINE__);
 		g_failures++;
 	}
+
+	// None of this asked for the scheduled work to be completed. Doing so is
+	// not a writeback, and a registrant without the callback is left out.
+	CHECK(g_secondCompletes == 0);
+	int writebacks = g_writebacks;
+	_IOSurfaceCompleteGPUWrites(surface);
+	CHECK(g_secondCompletes == 1 && g_lastComplete == surface);
+	CHECK(g_writebacks == writebacks);
+	_IOSurfaceCompleteGPUWrites(NULL);
+	CHECK(g_secondCompletes == 1);
 
 	// Freeing the surface calls forget with it.
 	CHECK(g_forgets == 0);
