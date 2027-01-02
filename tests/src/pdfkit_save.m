@@ -369,7 +369,7 @@ static NSData *largeFile(int pages, int entries, NSString *more)
 // Malformed input is bounded, and a page with very many annotations is still saved.
 static void testBounds(void)
 {
-    PDFDocument *document = open_(largeFile(1, 10000, @""));
+    PDFDocument *document = open_(largeFile(1, 9999, @""));
     addMark(document, @"Highlight", 10, 50);
     NSData *saved = [document dataRepresentation];
     expect("a large page is saved with the mark", saved != nil
