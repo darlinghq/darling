@@ -7,6 +7,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
+#include <string.h>
 #include <sys/stat.h>
 #include <sys/xattr.h>
 #include <unistd.h>
@@ -44,6 +45,14 @@ ssize_t os_host_attribute(int fd, const char *name, void *value, size_t size)
 
 int os_host_set_attribute(int fd, const char *name, const void *value, size_t size)
 {
+	/* APFS keeps stale tail bytes when shrinking com.apple.ResourceFork; removal is non-atomic on write failure. */
+	if (strcmp(name, "com.apple.ResourceFork") == 0) {
+		ssize_t existing = fgetxattr(fd, name, NULL, 0, 0, 0);
+		if (existing < 0 && errno != ENOATTR)
+			return -1;
+		if (existing > 0 && (size_t)existing > size && fremovexattr(fd, name, 0) < 0 && errno != ENOATTR)
+			return -1;
+	}
 	return fsetxattr(fd, name, value, size, 0, 0);
 }
 
