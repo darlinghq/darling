@@ -407,10 +407,16 @@ static inline UInt16* flagsLow(SndDoubleBuffer* buffer)
 #endif
 }
 
+static inline SInt32* flagsAlignedPtr(SndDoubleBuffer* buffer)
+{
+	// SndDoubleBuffer uses mac68k (2-byte) alignment; callers check flagsAligned() first so dbFlags is 4-byte aligned.
+	return static_cast<SInt32*>(__builtin_assume_aligned(&buffer->dbFlags, 4));
+}
+
 SInt32 loadFlags(SndDoubleBufferPtr buffer)
 {
 	if (flagsAligned(buffer))
-		return __atomic_load_n(&buffer->dbFlags, __ATOMIC_ACQUIRE);
+		return __atomic_load_n(flagsAlignedPtr(buffer), __ATOMIC_ACQUIRE);
 	UInt32 high = __atomic_load_n(flagsHigh(buffer), __ATOMIC_ACQUIRE);
 	UInt32 low = __atomic_load_n(flagsLow(buffer), __ATOMIC_ACQUIRE);
 	return (SInt32) (high << 16 | low);
@@ -420,7 +426,7 @@ SInt32 loadFlags(SndDoubleBufferPtr buffer)
 static inline void clearBufferReady(SndDoubleBufferPtr buffer)
 {
 	if (flagsAligned(buffer))
-		__atomic_and_fetch(&buffer->dbFlags, ~(SInt32) dbBufferReady, __ATOMIC_RELEASE);
+		__atomic_and_fetch(flagsAlignedPtr(buffer), ~(SInt32) dbBufferReady, __ATOMIC_RELEASE);
 	else
 		__atomic_and_fetch(flagsLow(buffer), (UInt16) ~dbBufferReady, __ATOMIC_RELEASE);
 }

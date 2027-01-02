@@ -38,6 +38,8 @@ static void displayMode(void) {
     CGDisplayModeRelease(mode);
 }
 
+static void baseAddress(void) { (void) CGDisplayBaseAddress(display); (void) CGDisplayIsCaptured(display); }
+
 static void unflippedLocation(void) {
     static CGEventRef event;
     if (event == NULL)
@@ -88,6 +90,7 @@ int main(void) {
     failures += check("CGGetActiveDisplayList", activeList);
     failures += check("CGGetDisplaysWithPoint", withPoint);
     failures += check("CGDisplayCopyDisplayMode", displayMode);
+    failures += check("CGDisplayBaseAddress and CGDisplayIsCaptured", baseAddress);
     failures += check("CGEventGetUnflippedLocation", unflippedLocation);
     printf("%d failures\n", failures);
     return failures == 0 ? 0 : 1;
