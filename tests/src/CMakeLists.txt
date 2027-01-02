@@ -1926,6 +1926,16 @@ darling_guest_test(libdispatch_data_release LIBRARIES CoreFoundation)
 # libdispatch: global and created queues run their work with the class that was asked for
 darling_guest_test(libdispatch_queue_classes ARCHS x86_64 i386 arm64)
 
+# libcmph, through its documented API
+if (TARGET cmph)
+	darling_guest_test(cmph_public_api ARCHS x86_64 i386 arm64 LIBRARIES system cmph)
+	foreach (arch IN ITEMS x86_64 i386 arm64)
+		if (TARGET cmph_public_api_${arch})
+			target_include_directories(cmph_public_api_${arch} PRIVATE "${CMAKE_SOURCE_DIR}/src/external/cmph/src")
+		endif()
+	endforeach()
+endif()
+
 # libm: the functions behind the simd round()
 foreach (arch IN ITEMS x86_64 i386 arm64)
 	if (NOT "${arch}" IN_LIST DARLING_ARCHS)
