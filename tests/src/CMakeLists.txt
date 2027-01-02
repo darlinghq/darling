@@ -5750,6 +5750,7 @@ darling_guest_test(pdfkit_view_selection LIBRARIES PDFKit CoreGraphics AppKit)
 darling_guest_test(pdfkit_links DISPLAY LIBRARIES PDFKit CoreGraphics AppKit)
 darling_guest_test(pdfkit_appearances LIBRARIES PDFKit CoreGraphics AppKit)
 darling_guest_test(pdfkit_annotation_editing DISPLAY LIBRARIES PDFKit CoreGraphics AppKit)
+darling_guest_test(pdfkit_view_cursor DISPLAY LIBRARIES PDFKit CoreGraphics AppKit)
 darling_guest_test(pdfkit_page_thumbnail LIBRARIES PDFKit AppKit)
 darling_guest_test(pdfkit_save LIBRARIES PDFKit CoreGraphics AppKit)
 # Accounts: a request for accounts gets an answer
