@@ -3,6 +3,9 @@
 //
 // What volume 3 of the Toolbox Reference adds to the Control Manager: the identifiers of controls, the target of the keys, and events
 #include "iigs_controls.h"
+#include "iigs_edit.h"
+#include "iigs_lists.h"
+#include "iigs_tools_internal.h"
 
 enum { KEY_LEFT = 8, KEY_TAB = 9, KEY_RETURN = 13, KEY_RIGHT = 21, KEY_ESCAPE = 27 };
 enum { FLASH_TICKS = 8 }; /* GUESS: how long a key shows its button pressed; Inside Macintosh has it for the buttons of dialogs. */
@@ -76,6 +79,10 @@ static bool tell_target(struct iigs_invocation *call, struct iigs_managers *mana
 		return true;
 	if (control->line)
 		iigs_control_edit(managers, control, target ? IIGS_LINE_ACTIVATE : IIGS_LINE_DEACTIVATE, NULL);
+	else if (control->kind == IIGS_CONTROL_EDIT)
+		iigs_edit_control_do(call, managers, control->handle, target ? IIGS_LINE_ACTIVATE : IIGS_LINE_DEACTIVATE, NULL);
+	if (call->dispatch->result.stop != IIGS_DISPATCH_NONE)
+		return false;
 	return iigs_control_ask(call, managers, control, MESSAGE_TARGET, 0, &ignored);
 }
 
@@ -96,6 +103,22 @@ bool iigs_control_make_target(struct iigs_invocation *call, struct iigs_managers
 	if (control && control->extended)
 		set_target_flag(managers, control, true);
 	return tell_target(call, managers, old, false) && tell_target(call, managers, control, true);
+}
+
+/* Toolbox Reference 3, chapter 52: TaskMaster sends standard Edit menu choices to the target. */
+bool iigs_control_edit_menu(struct iigs_invocation *call, struct iigs_managers *managers, uint32_t window, uint16_t item, uint32_t *target)
+{
+	static const enum iigs_line_action actions[] = {IIGS_LINE_CUT, IIGS_LINE_COPY, IIGS_LINE_PASTE, IIGS_LINE_DELETE};
+	uint16_t ignored;
+	struct iigs_control *control = search(managers, window, 0, CTL_IS_TARGET, CTL_NO_TARGET, &ignored);
+	if (!control || control->kind != IIGS_CONTROL_EDIT || item < 250 || item > 254)
+		return false;
+	*target = control->handle;
+	if (item == 250)
+		iigs_edit_control_undo(call, managers, control->handle);
+	else
+		iigs_edit_control_do(call, managers, control->handle, actions[item - 251], NULL);
+	return true;
 }
 
 /* The next control in the list, which goes on at its start after its end; the present target if there is no other, or 0. */
@@ -163,7 +186,7 @@ static bool has_key(const uint8_t *record, const struct iigs_event *event)
 static bool flash(struct iigs_invocation *call, struct iigs_managers *managers, struct iigs_control *control)
 {
 	uint8_t *record = iigs_control_record(managers, control);
-	uint8_t part = control->kind == IIGS_CONTROL_BUTTON ? PART_BUTTON : control->kind == IIGS_CONTROL_CHECK ? PART_CHECK : PART_RADIO;
+	uint8_t part = (control->kind == IIGS_CONTROL_BUTTON || control->kind == IIGS_CONTROL_ICON) ? PART_BUTTON : control->kind == IIGS_CONTROL_CHECK ? PART_CHECK : PART_RADIO;
 	record[CTL_HILITE] = part;
 	if (!iigs_control_draw(call, managers, control, part))
 		return false;
@@ -192,6 +215,22 @@ static uint32_t to_target(struct iigs_invocation *call, struct iigs_managers *ma
 {
 	uint32_t said = 0;
 	uint8_t key = (uint8_t)event->message;
+	if (target->kind == IIGS_CONTROL_EDIT) {
+		const uint8_t *record = iigs_control_record(managers, target);
+		if (!record || record[CTL_HILITE] == CTL_INACTIVE || !(iigs_control_more(target, record) & CTL_CAN_BE_TARGET))
+			return 0;
+		if (event->what == nullEvent)
+			iigs_edit_control_do(call, managers, target->handle, IIGS_LINE_IDLE, NULL);
+		else if (event->what != keyDown && event->what != autoKey)
+			return 0;
+		else if (key == KEY_TAB && iigs_edit_tab_switch(managers, target->handle))
+			tab(call, managers, target->window);
+		else if (event->modifiers & cmdKey && key >= ' ')
+			return 0;
+		else
+			iigs_edit_control_do(call, managers, target->handle, IIGS_LINE_KEY, event);
+		return TAKEN;
+	}
 	if (!target->line) {
 		iigs_control_ask(call, managers, target, MESSAGE_EVENT, address, &said);
 		return said;
@@ -227,13 +266,17 @@ uint32_t iigs_control_event(struct iigs_invocation *call, struct iigs_managers *
 	for (unsigned i = 0; i < count; ++i) {
 		struct iigs_control *control = iigs_control_at(managers, handles[i]);
 		const uint8_t *record = iigs_control_record(managers, control);
-		if (!record || (iigs_control_more(control, record) & (CTL_WANTS_EVENTS | CTL_CAN_BE_TARGET)) != CTL_WANTS_EVENTS ||
-			!iigs_control_visible(record) || record[CTL_HILITE] == CTL_INACTIVE)
+		if (!record || !iigs_control_visible(record) || record[CTL_HILITE] == CTL_INACTIVE)
+			continue;
+		/* The icon template reserves fCtlWantEvents even when it contains a key equivalent. */
+		if (control->kind != IIGS_CONTROL_ICON &&
+			(iigs_control_more(control, record) & (CTL_WANTS_EVENTS | CTL_CAN_BE_TARGET)) != CTL_WANTS_EVENTS)
 			continue;
 		if (control->kind == IIGS_CONTROL_CUSTOM) {
 			if (!iigs_control_ask(call, managers, control, MESSAGE_EVENT, address, said))
 				return 0;
-		} else if (key && (control->kind == IIGS_CONTROL_BUTTON || control->kind == IIGS_CONTROL_CHECK || control->kind == IIGS_CONTROL_RADIO) &&
+		} else if (key && (control->kind == IIGS_CONTROL_BUTTON || control->kind == IIGS_CONTROL_CHECK ||
+			control->kind == IIGS_CONTROL_RADIO || control->kind == IIGS_CONTROL_ICON) &&
 			has_key(record, &event)) {
 			if (!flash(call, managers, control))
 				return 0;
@@ -246,6 +289,13 @@ uint32_t iigs_control_event(struct iigs_invocation *call, struct iigs_managers *
 	}
 	struct iigs_control *target = search(managers, window, 0, CTL_IS_TARGET, CTL_NO_TARGET, &error);
 	if (!target && key && !target_only) {
+		struct iigs_control *list = iigs_control_at(managers, managers->lists.keyboard);
+		const uint8_t *record = iigs_control_record(managers, list);
+		if (record && list->kind == IIGS_CONTROL_LIST && list->window == window && iigs_control_visible(record) &&
+			record[CTL_HILITE] != CTL_INACTIVE && iigs_list_key(call, managers, list, &event)) {
+			*said = TAKEN;
+			return list->handle;
+		}
 		/* GUESS: "an edit field control that can become the target" is looked for then, so the first one becomes it. */
 		if (!iigs_control_make_target(call, managers, window, next_target(managers, window)))
 			return 0;
@@ -305,6 +355,10 @@ static uint32_t standard_message(struct iigs_invocation *call, struct iigs_manag
 		return part;
 	case MESSAGE_RECORD_SIZE:
 		return iigs_control_size(control->kind, control->extended);
+	case MESSAGE_BOUNDS:
+		if (control->kind == IIGS_CONTROL_LIST)
+			iigs_list_resize(managers, control);
+		break;
 	case MESSAGE_TAB: iigs_control_edit(managers, control, IIGS_LINE_SELECT_ALL, NULL); break;
 	}
 	return 0;
@@ -314,12 +368,55 @@ static uint32_t message_to(struct iigs_invocation *call, struct iigs_managers *m
 {
 	struct iigs_control *control = iigs_control_at(managers, handle);
 	uint32_t result = 0;
-	if (!iigs_control_record(managers, control))
+	const uint8_t *record = iigs_control_record(managers, control);
+	if (!record)
 		return 0;
 	if (control->kind != IIGS_CONTROL_CUSTOM)
 		return standard_message(call, managers, control, message, param);
-	iigs_control_ask(call, managers, control, message, param, &result);
+	/* A borrowed List Manager adapter can only act on a List Manager control. */
+	uint32_t list_definition = iigs_list_definition(managers);
+	if (!list_definition || iigs_read(record + CTL_PROC, 4) != list_definition)
+		iigs_control_ask(call, managers, control, message, param, &result);
 	return result;
+}
+
+/* Toolbox Reference 3, chapter 28: adapt the CDEF stack to CallCtlDefProc's Pascal order. */
+uint16_t iigs_control_definition(struct iigs_invocation *call, uint32_t *definition, uint64_t *generation, uint32_t *address)
+{
+	static const uint8_t routine[] = {
+		0xf4, 0, 0, 0xf4, 0, 0,                  /* PEA twice: result space */
+		0xa3, 10, 0x48, 0xa3, 10, 0x48,        /* Handle, high word then low */
+		0xa3, 20, 0x48,                        /* Message */
+		0xa3, 20, 0x48, 0xa3, 20, 0x48,        /* Parameter, high word then low */
+		0xa2, 0x10, 0x2c, 0x22, 0, 0, 0xe1,    /* LDX #$2C10; JSL $E10000 */
+		0x68, 0x83, 16, 0x68, 0x83, 16,        /* Place the result in the caller's space */
+		0xa3, 2, 0x83, 12, 0xa3, 1, 0x83, 11,  /* Move the return address up past the arguments */
+		0x3b, 0x18, 0x69, 10, 0, 0x1b, 0x6b   /* TSC; CLC; ADC #10; TCS; RTL */
+	};
+	struct iigs_managers *managers = call->context;
+	struct iigs_mm_block block;
+	uint32_t handle = *definition;
+	*address = 0;
+	if (!iigs_mm_info(managers->mm, handle, &block) || block.generation != *generation ||
+		block.size < sizeof(routine)) {
+		struct iigs_tools *tools = call->dispatch->tools;
+		if (iigs_mm_info(managers->mm, handle, &block) && block.generation == *generation)
+			iigs_mm_dispose(managers->mm, handle);
+		*definition = 0;
+		if (!iigs_tools_own_id(tools, managers->mm))
+			return IIGS_MM_MEMORY;
+		uint16_t error = iigs_mm_allocate(managers->mm, sizeof(routine), tools->owner,
+			IIGS_MM_FIXED | IIGS_MM_LOCKED | IIGS_MM_NO_CROSS | IIGS_MM_NO_SPECIAL, 0, &handle);
+		if (error)
+			return error;
+		iigs_mm_info(managers->mm, handle, &block);
+		*definition = handle;
+		*generation = block.generation;
+	}
+	if (!iigs_guest_write(managers->memory, block.address, routine, sizeof(routine)))
+		return IIGS_MM_HANDLE;
+	*address = block.address;
+	return 0;
 }
 
 /* CallCtlDefProc, and NotifyCtls for all controls of a window that have a flag of the mask */

@@ -42,7 +42,18 @@ permissions:
   contents: read
 
 jobs:
+  # Same gate as actions.yaml: pull requests wait for a maintainer's approval in the
+  # ci-approval environment; every other run goes without it.
+  approval:
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    environment: ci-approval
+    steps:
+    - run: echo "Approved"
+
   build-ppc:
+    needs: approval
+    if: ${{ !cancelled() && (needs.approval.result == 'success' || needs.approval.result == 'skipped') }}
     name: Build the ppc slice
     runs-on: ubuntu-24.04
     timeout-minutes: 340

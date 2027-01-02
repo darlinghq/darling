@@ -837,6 +837,32 @@ static int check_implemented(void)
 	return f;
 }
 
+@interface NSArray (ContactsFoundationUnderTest)
+- (void)_cn_each:(void (^)(id object))block;
+- (NSArray *)_cn_map:(id (^)(id object))transform;
+- (NSArray *)_cn_compactMap:(id (^)(id object))transform;
+- (NSArray *)_cn_filter:(BOOL (^)(id object))test;
+@end
+
+static int check_array_helpers(void)
+{
+	int f = 0;
+	NSArray *abc = @[@"a", @"b", @"c"], *ac = @[@"a", @"c"];
+	NSMutableArray *seen = [NSMutableArray array];
+	[abc _cn_each:^(id object) { [seen addObject:object]; }];
+	WANT([seen isEqual:abc]);
+	id (^twice)(id) = ^id(id object) { return [object stringByAppendingString:object]; };
+	id (^notB)(id) = ^id(id object) { return [object isEqual:@"b"] ? nil : object; };
+	BOOL (^isNotB)(id) = ^BOOL(id object) { return ![object isEqual:@"b"]; };
+	WANT([[abc _cn_map:twice] isEqual:(@[@"aa", @"bb", @"cc"])]);
+	WANT([[abc _cn_map:notB] isEqual:(@[@"a", [NSNull null], @"c"])]);
+	WANT([[abc _cn_compactMap:notB] isEqual:ac]);
+	WANT([[abc _cn_filter:isNotB] isEqual:ac]);
+	WANT([[[NSMutableArray arrayWithArray:abc] _cn_filter:isNotB] isEqual:ac]);
+	WANT([[@[] _cn_map:twice] isEqual:@[]] && [[@[] _cn_compactMap:notB] isEqual:@[]] && [[@[] _cn_filter:isNotB] isEqual:@[]]);
+	return f;
+}
+
 static int check_class(void *h, const void *fbase, const char *name)
 {
 	Class cls = objc_getClass(name);
@@ -891,6 +917,7 @@ int main(void)
 			if (fn && fn()) { fprintf(stderr, "FAIL %s returned a value\n", kFunctions[i]); ++f; }
 		}
 		f += check_implemented();
+		f += check_array_helpers();
 		int classes = 0;
 		for (int i = 0; i < kExpectedCount; ++i) {
 			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;

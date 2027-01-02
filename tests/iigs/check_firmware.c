@@ -252,6 +252,19 @@ static void utility(void)
 		}
 	}
 	iigs_hardware_stick(&hardware, 0, 0, false);
+	/* A game controller: each place of its sticks, with a second stick on the other two paddles */
+	static const uint8_t places[4] = {3, 250, 77, 128};
+	struct iigs_pad pad = {.attached = true, .second = true};
+	memcpy(pad.paddle, places, sizeof(places));
+	iigs_hardware_pad(&hardware, &pad);
+	for (unsigned speed = 0; speed < 2; ++speed) {
+		hardware.speed = speed ? 0x80 : 0;
+		for (unsigned paddle = 0; paddle < 4; ++paddle) {
+			ok(0xfb21, 0, (uint16_t)paddle, 0);
+			CHECK(cpu.y == places[paddle] && cpu.x == paddle);
+		}
+	}
+	iigs_hardware_pad(&hardware, &(struct iigs_pad){0});
 	ok(0xfca8, 10, 2, 3);
 	CHECK(cpu.a == 0 && cpu.x == 2 && cpu.y == 3 && cpu.cycles >= 1090);
 	memory.ram[0x3f3] = 0x5a;

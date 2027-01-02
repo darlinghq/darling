@@ -17,7 +17,13 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import <Cocoa/Cocoa.h>
+#import "SPWindowController.h"
 
-@interface SPAppDelegate : NSObject <NSApplicationDelegate>
+@interface SPAppDelegate : NSObject <NSApplicationDelegate, SPWindowControllerDelegate> {
+    SPPaneCatalog *_catalog;
+    SPWindowController *_controller;
+    NSMenu *_viewMenu, *_helpMenu;
+    BOOL _opened;  // something was asked for (a document or URL) since launch
+    NSArray *_relaunchArguments;
+}
 @end

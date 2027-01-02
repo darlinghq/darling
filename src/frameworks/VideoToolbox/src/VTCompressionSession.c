@@ -1522,14 +1522,19 @@ static OSStatus fill_frame(VTCS s, CVPixelBufferRef source)
 	bool nv12 = s->pixFmt == AV_PIX_FMT_NV12;
 	int width = (s->width + 1) / 2, height = (s->height + 1) / 2;
 	int codedWidth = (frame->width + 1) / 2, codedHeight = (frame->height + 1) / 2;
-	if (count != 2 && count != 3)
+	// The layout goes by the format, not by what the buffer has: a 3-plane buffer of a bi-planar format, or the
+	// reverse, would be read as the other one.
+	OSType type = CVPixelBufferGetPixelFormatType(pb);
+	bool threePlanes = type == kCVPixelFormatType_420YpCbCr8Planar || type == kCVPixelFormatType_420YpCbCr8PlanarFullRange;
+	if (count != (threePlanes ? 3 : 2))
 		goto unsupported;
 	for (size_t i = 0; i < count; i++) {
 		planes[i] = CVPixelBufferGetBaseAddressOfPlane(pb, i);
 		strides[i] = CVPixelBufferGetBytesPerRowOfPlane(pb, i);
 		size_t bytes = i == 0 ? s->width : count == 2 ? 2 * width : width;
 		size_t rows = i == 0 ? s->height : height;
-		if (!planes[i] || strides[i] < bytes || rows > SIZE_MAX / strides[i] || rows > CVPixelBufferGetHeightOfPlane(pb, i))
+		if (!planes[i] || strides[i] < bytes || rows > SIZE_MAX / strides[i] || rows > CVPixelBufferGetHeightOfPlane(pb, i) ||
+			CVPixelBufferGetWidthOfPlane(pb, i) < (i == 0 ? (size_t)s->width : (size_t)width))
 			goto unsupported;
 	}
 

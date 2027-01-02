@@ -20,7 +20,11 @@
 #import <Cocoa/Cocoa.h>
 
 // One preference pane found on disk (a .prefPane bundle).
-@interface SPPane : NSObject
+@interface SPPane : NSObject {
+    NSString *_path, *_identifier, *_label, *_title, *_searchKeywords, *_groupIdentifier;
+    NSBundle *_bundle;
+    NSImage *_icon;
+}
 
 // Reads the bundle at the path; nil when it is not a bundle with an identifier.
 - (instancetype)initWithPath:(NSString *)path;
@@ -32,15 +36,16 @@
 // The title of the window while the pane is shown: the bundle's (localized) CFBundleName, as on macOS where
 // the grid shows the shorter NSPrefPaneIconLabel (which may span lines); the label when there is no name.
 @property (readonly, copy) NSString *title;
-@property (readonly, strong) NSBundle *bundle;
+@property (readonly, retain) NSBundle *bundle;
 // The icon from NSPrefPaneIconFile (or CFBundleIconFile); nil when the bundle
 // has none or the file cannot be read.
-@property (readonly, strong) NSImage *icon;
+@property (readonly, retain) NSImage *icon;
 // Extra words the search matches (NSPrefPaneSearchParameters).
 @property (readonly, copy) NSString *searchKeywords;
 // The identifier of the group the pane is listed in, see SPPaneCatalog.
 @property (copy) NSString *groupIdentifier;
 
+- (NSComparisonResult)compareLabel:(SPPane *)other;
 - (BOOL)matchesSearch:(NSString *)text;
 
 @end

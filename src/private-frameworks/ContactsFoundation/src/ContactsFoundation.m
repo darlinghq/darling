@@ -131,6 +131,46 @@ CONTACTSFOUNDATION_EXPORT NSString * const kDACardDAVAccountAltDSID = @"DACardDA
 CONTACTSFOUNDATION_EXPORT NSString * const kDACardDAVAccountAppleID = @"DACardDAVAccountAppleID";
 CONTACTSFOUNDATION_EXPORT NSString * const kDACardDAVAccountDSID = @"DACardDAVAccountDSID";
 
+// GUESS: only the selectors are known. The blocks are not checked for nil; _cn_map: puts NSNull for a nil result.
+@implementation NSArray (ContactsFoundation)
+
+- (void)_cn_each:(void (^)(id object))block {
+	for (id object in self) {
+		block(object);
+	}
+}
+
+- (NSArray *)_cn_map:(id (^)(id object))transform {
+	NSMutableArray *result = [NSMutableArray array];
+	for (id object in self) {
+		[result addObject:transform(object) ?: [NSNull null]];
+	}
+	return result;
+}
+
+- (NSArray *)_cn_compactMap:(id (^)(id object))transform {
+	NSMutableArray *result = [NSMutableArray array];
+	for (id object in self) {
+		id mapped = transform(object);
+		if (mapped != nil) {
+			[result addObject:mapped];
+		}
+	}
+	return result;
+}
+
+- (NSArray *)_cn_filter:(BOOL (^)(id object))test {
+	NSMutableArray *result = [NSMutableArray array];
+	for (id object in self) {
+		if (test(object)) {
+			[result addObject:object];
+		}
+	}
+	return result;
+}
+
+@end
+
 /* GUESS: functions. Rung 4 shows only that they are on executable pages; signatures and results are unknown. */
 #define CONTACTSFOUNDATION_STUB_FN(fn) CONTACTSFOUNDATION_EXPORT void *fn(void) { return NULL; }
 CONTACTSFOUNDATION_STUB_FN(CNAggregateComparator)
