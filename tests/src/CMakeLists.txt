@@ -2104,6 +2104,9 @@ darling_guest_test(thread_exit_memory ARCHS x86_64 i386 arm64)
 # the message handlers of the host libtiff; i386 and ppc programs get no error handlers
 darling_guest_test(tiff_message_handlers ARCHS x86_64 arm64)
 
+# what follows the tag of TIFFSetField and TIFFGetField, and a directory printed to a FILE
+darling_guest_test(tiff_fields ARCHS x86_64 arm64)
+
 # proc_info: the listed threads can be asked about
 darling_guest_test(proc_list_threads ARCHS x86_64 i386 arm64)
 
