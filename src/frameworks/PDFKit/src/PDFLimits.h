@@ -14,6 +14,10 @@ typedef enum {
     DarlingPDFLimitKeywords,
 } DarlingPDFLimit;
 
+// How many entries of a page's /Annots are read. A page that would have more after a save is not saved: what was added
+// stands behind the others and would be gone when the file is opened again. GUESS: far more than a real page has.
+enum { DarlingPDFMaximumAnnotationsOfPage = 100000 };
+
 // `logged` is the document's own, zero at first.
 static inline void DarlingPDFNoteLimit(unsigned *logged, DarlingPDFLimit limit)
 {

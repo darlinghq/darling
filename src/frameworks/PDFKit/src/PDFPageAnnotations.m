@@ -13,7 +13,6 @@
 #import "PDFLimits.h"
 
 // GUESS: limits far above what a real page has.
-static const size_t maximumAnnotations = 10000;
 static const NSUInteger maximumValuesOfPage = 400000;
 static const NSUInteger maximumBytesOfPage = 16 << 20;
 static const NSTimeInterval maximumSecondsOfPage = 10;
@@ -50,8 +49,8 @@ static const NSUInteger maximumBytesOfDocument = 128 << 20;
                 MIN(maximumBytesOfPage, maximumBytesOfDocument - _reader->_annotationBytesRead)};
             DarlingPDFReadBudget before = budget;
             size_t count = CGPDFArrayGetCount(array);
-            if (count > maximumAnnotations) {
-                count = maximumAnnotations;
+            if (count > DarlingPDFMaximumAnnotationsOfPage) {
+                count = DarlingPDFMaximumAnnotationsOfPage;
                 DarlingPDFNoteLimit(&_reader->_limitsLogged, DarlingPDFLimitPageAnnotations);
             }
             size_t left = maximumAnnotationsOfDocument - _reader->_annotationsRead;

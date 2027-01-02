@@ -18,6 +18,7 @@
 #import "PDFAnnotationInternal.h"
 #import "PDFPageInternal.h"
 #import "PDFMarkWriter.h"
+#import "PDFLimits.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <math.h>
@@ -154,14 +155,21 @@ static DarlingPDFMark *markOfAnnotation(PDFAnnotation *annotation, NSUInteger pa
     if (!read)
         return nil;
     NSArray *current = [self annotations];
+    // by identity; a page may have very many
+    NSHashTable *known = [NSHashTable hashTableWithOptions: NSPointerFunctionsObjectPointerPersonality];
+    for (PDFAnnotation *annotation in current)
+        [known addObject: annotation];
     for (PDFAnnotation *annotation in read) {
-        if ([current indexOfObjectIdenticalTo: annotation] == NSNotFound)
+        if (![known containsObject: annotation])
             return @"an annotation of the file was removed, which cannot be saved so far";
         if (![annotation _darlingIsAsRead])
             return @"an annotation of the file was changed, which cannot be saved so far";
     }
+    [known removeAllObjects];
+    for (PDFAnnotation *annotation in read)
+        [known addObject: annotation];
     for (PDFAnnotation *annotation in current) {
-        if ([read indexOfObjectIdenticalTo: annotation] != NSNotFound)
+        if ([known containsObject: annotation])
             continue;
         if ([annotation _darlingIsFromFile])
             return @"an annotation was moved or copied from another page or document, which cannot be saved so far";
@@ -202,6 +210,13 @@ static DarlingPDFMark *markOfAnnotation(PDFAnnotation *annotation, NSUInteger pa
     // what a locked document had cannot be read, so whatever was set on it counts
     if (_attributesLoaded && ([self isLocked] || ![_attributes isEqual: [self _darlingFileAttributes]])) {
         *reason = @"the document's information was changed, which cannot be saved so far";
+        return nil;
+    }
+    // the added marks come last, so a file that is not read to the end would lose them when it is opened again
+    const unsigned left = 1u << DarlingPDFLimitDocumentAnnotations | 1u << DarlingPDFLimitValues
+        | 1u << DarlingPDFLimitBytes;
+    if ([marks count] && (_reader->_limitsLogged & left)) {
+        *reason = @"the document has more annotations than are read, so the added ones would be lost";
         return nil;
     }
     return [marks count] ? DarlingPDFWriteMarks(document, marks, reason) : [[document xref] data];

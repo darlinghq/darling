@@ -6,6 +6,7 @@
 
 #import "PDFMarkWriter.h"
 #import "PDFMarkShape.h"
+#import "PDFLimits.h"
 #import <Onyx2D/O2PDFArray.h>
 #import <Onyx2D/O2PDFDictionary.h>
 #import <Onyx2D/O2PDFDocument.h>
@@ -263,6 +264,10 @@ static long addToPage(O2PDFDocument *document, O2PDFUpdate *update, O2PDFObject_
     // malformed input is bounded
     if ([before count] > *room) {
         *reason = @"the file has too many annotations to be saved";
+        return -1;
+    }
+    if ([before count] + [marks count] > DarlingPDFMaximumAnnotationsOfPage) {
+        *reason = @"a page has more annotations than are read, so the added ones would be lost";
         return -1;
     }
     *room -= [before count];

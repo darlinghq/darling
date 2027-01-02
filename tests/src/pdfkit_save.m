@@ -392,6 +392,28 @@ static void testBounds(void)
     expect("a large page is saved with the mark", saved != nil
         && [[[open_(saved) pageAtIndex: 0] annotations] count] == 2);
 
+    // what is added stands behind the annotations of the file: a page of which only the first ones are read would
+    // lose it
+    document = open_(largeFile(1, 99999, @""));
+    addMark(document, @"Highlight", 10, 50);
+    saved = [document dataRepresentation];
+    PDFAnnotation *last = [[[open_(saved) pageAtIndex: 0] annotations] lastObject];
+    expect("the last mark that a page can take is read back", saved != nil && [[last type] isEqualToString: @"Highlight"]);
+    addMark(document, @"Underline", 10, 20);
+    expect("one more is refused", [document dataRepresentation] == nil);
+    NSData *full = largeFile(1, 100001, @"");
+    document = open_(full);
+    expect("such a page is saved without a mark", [[document dataRepresentation] isEqualToData: full]);
+    addMark(document, @"Highlight", 10, 50);
+    expect("and not with one", [document dataRepresentation] == nil);
+
+    // three pages with more entries than are read of a whole document
+    document = open_(largeFile(3, 90000, @""));
+    for (int i = 0; i < 3; i++)
+        [[document pageAtIndex: i] annotations];
+    addMark(document, @"Highlight", 10, 50);
+    expect("a document that is not read in full takes no mark", [document dataRepresentation] == nil);
+
     // malformed input is bounded
     document = open_(largeFile(101, 10000, @""));
     for (int i = 0; i < 101; i++) {

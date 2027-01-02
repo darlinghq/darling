@@ -162,7 +162,7 @@ static void testLimits(void)
 {
     CHECK(limitsSaid(kinds()) == 0);
     // two pages, each with one more entry than a page's annotations are read
-    NSString *entries = [NSString stringWithFormat:@"/Annots [%@]", repeated(@"0 ", 10001)];
+    NSString *entries = [NSString stringWithFormat:@"/Annots [%@]", repeated(@"0 ", 100001)];
     CHECK(limitsSaid(linkedDocument(@"", [NSArray arrayWithObjects:entries, entries, nil], [NSArray array])) == 1);
 }
 
