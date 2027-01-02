@@ -92,6 +92,7 @@ target_compile_definitions(classic_cfm68k_marshal INTERFACE CLASSIC_HAVE_CFM68K_
 
 add_library(classic_image STATIC classic_image.c classic_addressing.c classic_lowmem.c classic_traps.c classic_trapcall.c classic_trace.c classic_kind.c classic_cfm68k.c classic_world.c classic_trapaddr.c classic_segload.c classic_lm.c classic_rfork.c ${CLASSIC_GEN_HEADERS})
 add_dependencies(classic_image classic_gen_tables)
+set_target_properties(classic_image PROPERTIES POSITION_INDEPENDENT_CODE ON)  # for test_classic_components_high, as in classic_glue
 target_include_directories(classic_image PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE ${CLASSIC_GEN_DIR})
 target_compile_options(classic_image PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
 
@@ -138,9 +139,21 @@ add_test(NAME classic_nm1_check COMMAND ${Python3_EXECUTABLE} -B -I ${CLASSIC_RO
 add_library(classic_glue STATIC classic_glue.c classic_adb.c classic_callback.c classic_callable.c classic_gestalt.c classic_events.c classic_strings.c classic_fixconv.c classic_toolutil.c ${CLASSIC_GEN_DIR}/classic_glue_gen.c
 	classic_components.c ${CLASSIC_TESTS}/component_mocks.c ${CLASSIC_TESTS}/vbl_mocks.c ${CLASSIC_GEN_DIR}/classic_glue_mocks.c)
 add_dependencies(classic_glue classic_gen_tables)
+set_target_properties(classic_glue PROPERTIES POSITION_INDEPENDENT_CODE ON)
 # -pthread, not find_package(Threads): see src/libpef/tests/CMakeLists.txt (FindThreads can fail under the Darwin target flags).
 target_compile_options(classic_glue PUBLIC -pthread)
 target_link_options(classic_glue PUBLIC -pthread)
+if(APPLE)
+	# Mach-O's linker takes a weak reference that nothing defines only by name: classic_callable.c's, which is NULL in a test without the hook
+	target_link_options(classic_glue PUBLIC -Wl,-U,__MixedModeSetCallableHook)
+	# The same for the other weak references of the glue's sources, which are used only when they are not NULL (classic_toolutil.c: the driver calls;
+	# classic_files.c: the floppy; classic_menus.c and classic_windows.c: the desk accessories; classic_events.c: the menu bar). A test that does not link
+	# the file that defines them has them at 0, as on Linux, where the linker leaves an undefined weak symbol alone. For every target made after this line, not
+	# only for classic_glue's users (whose programs get the list from the library, INTERFACE): test_classic_events, _time and _glue_m1 compile classic_events.c and the glue themselves.
+	set(CLASSIC_WEAK_REFS -Wl,-U,_classic_driver_install -Wl,-U,_classic_driver_remove -Wl,-U,_classic_driver_open_named -Wl,-U,_classic_driver_has_ref -Wl,-U,_classic_driver_close -Wl,-U,_classic_driver_dispatch -Wl,-U,_classic_floppy_empty_drive -Wl,-U,_classic_desk_menu_selection -Wl,-U,_classic_desk_click -Wl,-U,_classic_desk_close -Wl,-U,_classic_desk_edit -Wl,-U,_classic_desk_event -Wl,-U,_classic_desk_menu -Wl,-U,_classic_desk_open -Wl,-U,_classic_desk_task -Wl,-U,_classic_desk_window -Wl,-U,_classic_scrap_refresh -Wl,-U,_HideMenuBar -Wl,-U,_ShowMenuBar)
+	target_link_options(classic_glue INTERFACE ${CLASSIC_WEAK_REFS})
+	add_link_options(${CLASSIC_WEAK_REFS})
+endif()
 target_link_libraries(classic_glue PUBLIC classic_image ${CMAKE_DL_LIBS})
 target_include_directories(classic_glue PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE ${CLASSIC_ROOT}/src/startup/mldr/emu/m68k)
 target_compile_options(classic_glue PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
@@ -313,6 +326,23 @@ foreach(check mem mem24 ppcmem memfam resmem mirror grafport menus qdprocs)
 	add_test(NAME classic_${check} COMMAND test_classic_${check})
 endforeach()
 
+# The launcher's core (LaunchCFMApp), for its host with guest memory. In a combined configure cfm_front already exists
+# (src/libpef/tests, without cfm_classic_stub).
+set(CLASSIC_CFM_DIR ${CLASSIC_ROOT}/src/frameworks/Carbon/LaunchCFMApp)
+if(NOT TARGET cfm_front)
+	# This directory configured on its own: the launcher's core comes from src/libpef/tests, as in the main build
+	add_subdirectory(${CLASSIC_ROOT}/src/libpef/tests ${CMAKE_CURRENT_BINARY_DIR}/pef-tests)
+endif()
+set(CLASSIC_CFM_LIB cfm_front)
+
+# The same test with guest memory in a window at another host address, as macOS always runs it (tests/ppc-cfm/cfm_low_probe.h)
+function(classic_window_test check)
+	if(NOT APPLE)
+		add_test(NAME classic_${check}_window COMMAND test_classic_${check})
+		set_tests_properties(classic_${check}_window PROPERTIES TIMEOUT 60 ENVIRONMENT "CLASSIC_TEST_WINDOW=1")
+	endif()
+endfunction()
+
 # The Standard File Package (classic_stdfile.c) on mocks of Navigation Services and of the file calls it makes: the records it fills in, the file filter,
 # the type list, the dialog hook and a cancel. The source is compiled as it is in LaunchCFMApp, where Carbon's functions are found by name at run time.
 add_executable(test_classic_stdfile ${CLASSIC_TESTS}/check_stdfile.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_stdfile.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_toolbox.c)
@@ -338,8 +368,9 @@ add_test(NAME classic_nav COMMAND test_classic_nav)
 add_executable(test_classic_print ${CLASSIC_TESTS}/check_print.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_print.c)
 target_compile_options(test_classic_print PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
 target_include_directories(test_classic_print PRIVATE ${CLASSIC_TESTS})
-target_link_libraries(test_classic_print PRIVATE classic_mem classic_image m)
+target_link_libraries(test_classic_print PRIVATE classic_mem classic_image ${CLASSIC_CFM_LIB} m)
 add_test(NAME classic_print COMMAND test_classic_print)
+classic_window_test(print)
 # The Component Manager trap (classic_components.c) through the generated glue.
 add_executable(test_classic_components ${CLASSIC_TESTS}/check_components.c)
 target_link_libraries(test_classic_components PRIVATE classic_glue)
@@ -347,6 +378,15 @@ target_link_libraries(test_classic_components PRIVATE classic_glue)
 set_target_properties(test_classic_components PROPERTIES POSITION_INDEPENDENT_CODE OFF)
 target_link_options(test_classic_components PRIVATE -no-pie)
 add_test(NAME classic_components COMMAND test_classic_components)
+if(NOT APPLE)
+	# and high, as macOS always links it, where a 32-bit parameter cannot name the functions
+	add_executable(test_classic_components_high ${CLASSIC_TESTS}/check_components.c)
+	target_compile_definitions(test_classic_components_high PRIVATE CLASSIC_TEST_HIGH)
+	set_target_properties(test_classic_components_high PROPERTIES POSITION_INDEPENDENT_CODE ON)
+	target_link_options(test_classic_components_high PRIVATE -pie)
+	target_link_libraries(test_classic_components_high PRIVATE classic_glue)
+	add_test(NAME classic_components_high COMMAND test_classic_components_high)
+endif()
 # The Disk Initialization Package (classic_diskinit.c), which needs nothing else:
 add_executable(test_classic_diskinit ${CLASSIC_TESTS}/check_diskinit.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_diskinit.c)
 target_compile_options(test_classic_diskinit PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
@@ -370,8 +410,9 @@ target_link_options(test_classic_files PRIVATE -no-pie)
 target_compile_options(test_classic_files PRIVATE -fno-pie)
 target_compile_options(test_classic_files PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
 target_include_directories(test_classic_files PRIVATE ${CLASSIC_TESTS})
-target_link_libraries(test_classic_files PRIVATE classic_mem)
+target_link_libraries(test_classic_files PRIVATE classic_mem ${CLASSIC_CFM_LIB})
 add_test(NAME classic_files COMMAND test_classic_files)
+classic_window_test(files)
 
 # DRVR resources and Desk Manager dispatch on a synthetic driver resource and guest memory.
 add_executable(test_classic_driver ${CLASSIC_TESTS}/check_driver.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_driver.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_floppy.c)
@@ -402,21 +443,39 @@ add_executable(test_classic_windows ${CLASSIC_TESTS}/check_windows.c ${CMAKE_CUR
 	${CMAKE_CURRENT_SOURCE_DIR}/classic_idle_trace.c)
 target_compile_definitions(test_classic_windows PRIVATE CLASSIC_LATE_BIND)
 # the test makes the table's allocation fail, checks that the table's lock is held while it grows, and drives the idle-wait clock
-target_link_options(test_classic_windows PRIVATE -Wl,--wrap=realloc -Wl,--wrap=pthread_mutex_lock -Wl,--wrap=pthread_mutex_unlock -Wl,--wrap=gettimeofday -Wl,--wrap=clock_gettime -pthread)
+target_link_options(test_classic_windows PRIVATE -pthread)
+if(NOT APPLE)
+	target_link_options(test_classic_windows PRIVATE -Wl,--wrap=realloc -Wl,--wrap=pthread_mutex_lock -Wl,--wrap=pthread_mutex_unlock -Wl,--wrap=gettimeofday -Wl,--wrap=clock_gettime)
+endif()
 target_compile_options(test_classic_windows PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
 target_include_directories(test_classic_windows PRIVATE ${CLASSIC_TESTS})
-target_link_libraries(test_classic_windows PRIVATE classic_glue classic_grafport)
+target_link_libraries(test_classic_windows PRIVATE classic_glue classic_grafport ${CLASSIC_CFM_LIB})
 add_test(NAME classic_windows COMMAND test_classic_windows)
+classic_window_test(windows)
+# The code of 'WDEF', 'CDEF' and 'LDEF' resources on the real zone heap (tests/m68k-classic/toolbox_mocks.h), at base 0 and in a window.
+add_executable(test_classic_code_resolve ${CLASSIC_TESTS}/check_code_resolve.c ${CLASSIC_TESTS}/toolbox_mocks.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_windows.c
+	${CMAKE_CURRENT_SOURCE_DIR}/classic_controls.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_lists.c
+	${CMAKE_CURRENT_SOURCE_DIR}/classic_idle_trace.c)
+target_compile_definitions(test_classic_code_resolve PRIVATE CLASSIC_LATE_BIND _GNU_SOURCE)
+target_compile_options(test_classic_code_resolve PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_link_options(test_classic_code_resolve PRIVATE -pthread)
+target_include_directories(test_classic_code_resolve PRIVATE ${CLASSIC_TESTS})
+target_link_libraries(test_classic_code_resolve PRIVATE classic_mem classic_glue classic_grafport ${CLASSIC_CFM_LIB})
+add_test(NAME classic_code_resolve COMMAND test_classic_code_resolve)
+set_tests_properties(classic_code_resolve PROPERTIES TIMEOUT 60)
+classic_window_test(code_resolve)
+# The handles that classic_menus.c reads and makes, on the same zone heap and mocks of Darling's Menu Manager.
+add_executable(test_classic_menus_handles ${CLASSIC_TESTS}/check_menus_handles.c ${CLASSIC_TESTS}/toolbox_mocks.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_menus.c)
+target_compile_definitions(test_classic_menus_handles PRIVATE CLASSIC_LATE_BIND _GNU_SOURCE)
+target_compile_options(test_classic_menus_handles PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_link_options(test_classic_menus_handles PRIVATE -pthread)
+target_include_directories(test_classic_menus_handles PRIVATE ${CLASSIC_TESTS})
+target_link_libraries(test_classic_menus_handles PRIVATE classic_mem classic_glue classic_grafport ${CLASSIC_CFM_LIB})
+add_test(NAME classic_menus_handles COMMAND test_classic_menus_handles)
+set_tests_properties(classic_menus_handles PROPERTIES TIMEOUT 120)
+classic_window_test(menus_handles)
 
-# The classic 68k launcher back end (plan task L5, first half). In a combined configure cfm_front already exists
-# (src/libpef/tests, without cfm_classic_stub).
-set(CLASSIC_CFM_DIR ${CLASSIC_ROOT}/src/frameworks/Carbon/LaunchCFMApp)
-if(NOT TARGET cfm_front)
-	# This directory configured on its own: the launcher's core comes from src/libpef/tests, as in the main build
-	add_subdirectory(${CLASSIC_ROOT}/src/libpef/tests ${CMAKE_CURRENT_BINARY_DIR}/pef-tests)
-endif()
-set(CLASSIC_CFM_LIB cfm_front)
-
+# The classic 68k launcher back end (plan task L5, first half).
 # The host adapter that prepares a CFM-68K container over a classic image (plan task C3).
 # classic_mm.c includes the generated AppearanceLib and NavigationLib imports: their thunk pools and cg_ptr are classic_glue's, and the late-bound wrappers
 # find Darling's functions through classic_glue_import, which the program or test that links this library defines
@@ -438,6 +497,7 @@ target_include_directories(test_classic_launch PRIVATE ${CLASSIC_TESTS} ${CLASSI
 target_link_libraries(test_classic_launch PRIVATE ${CLASSIC_CFM_LIB} classic_launch)
 target_sources(test_classic_launch PRIVATE ${CLASSIC_TESTS}/glue_import_data.c)  # the real resolver is the program's own (cfm_native_m68k.c)
 add_test(NAME classic_launch COMMAND test_classic_launch)
+classic_window_test(launch)
 
 # Mixed Mode on the classic image (plan task C6): the RoutineDescriptor parser shared with the PowerPC side and the resolver of a UPP
 add_executable(test_classic_mm ${CLASSIC_TESTS}/check_mm.c classic_mm.c classic_nav.c ${CLASSIC_TESTS}/glue_import_data.c)

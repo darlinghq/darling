@@ -119,6 +119,15 @@ void classic_mem_record_source(struct classic_mem *m, int (*more)(void *ctx, uin
 struct classic_mem *classic_mem_installed(void);
 /* The same, or NULL where no heap is installed (a PowerPC program's process, whose memory is Carbon's), where the one above aborts */
 struct classic_mem *classic_mem_peek(void);
+/* Whether the code of a definition procedure ('WDEF', 'CDEF', 'LDEF') must come as a handle of the zone (classic_reshandle.h): 24-bit addressing, or guest
+   memory over a base, where a Carbon handle has an 8-byte master pointer that the program cannot read. Without a base a 32-bit program keeps Darling's
+   handle. */
+static inline int classic_code_from_zone(const struct classic_glue_env *env)
+{
+	const struct classic_mem *m = env->base != NULL ? classic_mem_peek() : NULL;
+
+	return env->addr_mask != 0 || (m != NULL && m->zone != NULL);
+}
 /* The bytes of a handle or pointer that the program may dereference: does a guest address belong to the heap (24-bit only) */
 int classic_mem_in_zone(const struct classic_mem *m, uint32_t address);
 /* The 24-bit application's traps on handles of its zone (classic_zone.h), which would otherwise reach Carbon's Memory Manager. */

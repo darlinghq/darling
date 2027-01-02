@@ -56,7 +56,7 @@ static int serve(struct sc *s, uint32_t n)
 {
 	const struct classic_stub *st = &s->e.img.stubs[n];
 	const struct classic_glue *g;
-	const struct classic_glue_env env = { NULL, s->e.img.lowmem.address };
+	const struct classic_glue_env env = { .base = eng_base(&s->e), .lowmem = s->e.img.lowmem.address };
 	uint16_t word;
 
 	if (st->kind != CLASSIC_STUB_TOOLBOX && st->kind != CLASSIC_STUB_OS)
@@ -124,6 +124,8 @@ static uint32_t pascal(struct sc *s, uint16_t word, unsigned ret, const struct a
 	return ret == K_L ? rd32(s, CELL(s, 0)) : ret == K_W ? rd16(s, CELL(s, 0)) : ret == K_B ? (uint32_t)rd16(s, CELL(s, 0)) >> 8 : 0;
 }
 
+/* the pointer that native code is given for the guest address x */
+#define HP(s, x) ((intptr_t)eng_host(s, x))
 #define A32(x) ((intptr_t)(int32_t)(x))
 #define A16(x) ((intptr_t)(int16_t)(x))
 
@@ -148,7 +150,7 @@ static int saw(const char *fn, unsigned n, const intptr_t *a)
 
 /* ---- the cases ---- */
 
-static const uint32_t P1 = 0x00100000u, P2 = 0x00101000u;  /* guest addresses in the work region: pointers pass through unchanged */
+static const uint32_t P1 = 0x00100000u, P2 = 0x00101000u;  /* guest addresses: a pointer passes through as its host address */
 
 /* ToolUtils and the fixed-point maths: Pascal functions of LONGINT, Fixed and Fract (all 4 bytes) and of INTEGER. */
 static void tool_utils(struct sc *s)
@@ -168,14 +170,14 @@ static void tool_utils(struct sc *s)
 	CHECK("BitShift: the count is an INTEGER and keeps its sign", SAW("BitShift", 0x100, -8) && r == 0x12345678);
 	classic_mock_ret = 1;
 	r = CALL(s, 0xA85D, K_B, L(P1), L(9));
-	CHECK("BitTst: a pointer, a bit number, a Boolean result in the high byte of its slot", SAW("BitTst", (intptr_t)P1, 9) && r == 1);
+	CHECK("BitTst: a pointer, a bit number, a Boolean result in the high byte of its slot", SAW("BitTst", HP(s, P1), 9) && r == 1);
 	classic_mock_ret = 0;
 	r = CALL(s, 0xA85D, K_B, L(P1), L(0));
 	CHECK("BitTst: FALSE is 0", r == 0);
 	CALL(s, 0xA85E, K_NONE, L(P1), L(15));
-	CHECK("BitSet: a procedure, a pointer and a bit number", SAW("BitSet", (intptr_t)P1, 15));
+	CHECK("BitSet: a procedure, a pointer and a bit number", SAW("BitSet", HP(s, P1), 15));
 	CALL(s, 0xA85F, K_NONE, L(P2), L(0));
-	CHECK("BitClr", SAW("BitClr", (intptr_t)P2, 0));
+	CHECK("BitClr", SAW("BitClr", HP(s, P2), 0));
 	classic_mock_ret = 0x00012345;
 	r = CALL(s, 0xA86A, K_W, L(0xFFFE0001u));
 	CHECK("HiWord: an INTEGER result in a word slot", SAW("HiWord", A32(0xFFFE0001u)) && r == 0x2345);
@@ -224,11 +226,11 @@ static void handles_and_strings(struct sc *s)
 {
 	uint32_t r;
 
-	classic_mock_ret = (intptr_t)P2;
+	classic_mock_ret = HP(s, P2);
 	r = CALL(s, 0xA906, K_L, L(P1));
-	CHECK("NewString: a Pascal string pointer in, a handle out", SAW("NewString", (intptr_t)P1) && r == P2);
+	CHECK("NewString: a Pascal string pointer in, a handle out", SAW("NewString", HP(s, P1)) && r == P2);
 	CALL(s, 0xA907, K_NONE, L(P2), L(P1));
-	CHECK("SetString: handle then string", SAW("SetString", (intptr_t)P2, (intptr_t)P1));
+	CHECK("SetString: handle then string", SAW("SetString", HP(s, P2), HP(s, P1)));
 	r = CALL(s, 0xA9BA, K_L, W(0xFF80));
 	CHECK("GetString: a resource ID, a negative one sign-extended", SAW("GetString", A16(0xFF80)) && r == P2);
 	r = CALL(s, 0xA9B9, K_L, W(128));
@@ -240,12 +242,12 @@ static void handles_and_strings(struct sc *s)
 	CHECK("GetPicture: a missing resource is NIL, not the base of memory", SAW("GetPicture", 130) && r == 0);
 	classic_mock_ret = 24;
 	r = CALL(s, 0xA9E0, K_L, L(P1), L(2), L(P2), L(3), L(0), L(0xFFFFFFFF));
-	CHECK("Munger: six arguments, NIL pointers stay NIL, a negative length is kept", SAW("Munger", (intptr_t)P1, 2, (intptr_t)P2, 3, 0, -1) && r == 24);
+	CHECK("Munger: six arguments, NIL pointers stay NIL, a negative length is kept", SAW("Munger", HP(s, P1), 2, HP(s, P2), 3, 0, -1) && r == 24);
 	CALL(s, 0xA8CF, K_NONE, L(P1), L(P2), W(100));
-	CHECK("PackBits: two pointers to pointers and a byte count", SAW("PackBits", (intptr_t)P1, (intptr_t)P2, 100));
+	CHECK("PackBits: two pointers to pointers and a byte count", SAW("PackBits", HP(s, P1), HP(s, P2), 100));
 	CALL(s, 0xA8D0, K_NONE, L(P2), L(P1), W(7));
-	CHECK("UnpackBits", SAW("UnpackBits", (intptr_t)P2, (intptr_t)P1, 7));
-	classic_mock_ret = (intptr_t)P2;
+	CHECK("UnpackBits", SAW("UnpackBits", HP(s, P2), HP(s, P1), 7));
+	classic_mock_ret = HP(s, P2);
 	r = CALL(s, 0xA9A0 /* GetResource, a trap that already had glue, as the control */, K_L, L(0x44415441), W(5));
 	CHECK("control: GetResource still reaches the glue after the new traps", r == P2);
 }
@@ -273,13 +275,13 @@ static void check_row(struct sc *s, const struct row *r, unsigned variant)
 		case 'L': a[i] = (struct arg)L(0x81000000u + 0x111 * i + variant); want[i] = A32(0x81000000u + 0x111 * i + variant); break;
 		case 'B': a[i] = (struct arg)B(1u - variant); want[i] = (intptr_t)(1u - variant); break;
 		case 'Q': a[i] = (struct arg)L(0x00120034u + i); want[i] = (intptr_t)(uint32_t)(0x00120034u + i); break;
-		default: a[i] = (struct arg)L(ptr_at(s, i)); want[i] = (intptr_t)ptr_at(s, i); break;
+		default: a[i] = (struct arg)L(ptr_at(s, i)); want[i] = HP(s, ptr_at(s, i)); break;
 		}
 	}
 	switch (r->ret) {
 	case 'B': classic_mock_ret = (intptr_t)(variant & 1); expect = variant & 1; break;
 	case 'W': classic_mock_ret = A16(0x8234u + variant); expect = 0x8234u + variant; break;
-	case 'P': classic_mock_ret = (intptr_t)ptr_at(s, 12); expect = ptr_at(s, 12); break;
+	case 'P': classic_mock_ret = HP(s, ptr_at(s, 12)); expect = ptr_at(s, 12); break;
 	case 'L': classic_mock_ret = A32(0x00123450u + variant); expect = 0x00123450u + variant; break;
 	default: classic_mock_ret = 0;
 	}
@@ -312,7 +314,7 @@ static void test_offset_rect_quirk_a1_past_rect(struct sc *s)
 	unsigned i;
 
 	CALL(s, 0xA8A8, K_NONE, L(P1), W(3), W(0xFFFC));
-	CHECK("OffsetRect: the rectangle, dh and dv", SAW("OffsetRect", (intptr_t)P1, 3, -4));
+	CHECK("OffsetRect: the rectangle, dh and dv", SAW("OffsetRect", HP(s, P1), 3, -4));
 	CHECK("OffsetRect quirk: A1 points past the rectangle", reg32(s, R_A(1)) == P1 + 8);
 	for (i = 3; i <= 7; i++)
 		CHECK("OffsetRect: D3-D7 are preserved", reg32(s, R_D(i)) == s->e.init_d[i]);
@@ -450,7 +452,7 @@ static void memory_traps(struct sc *s)
 	for (i = 0; i < sizeof handle_only / sizeof handle_only[0]; i++) {
 		classic_mock_memerr = 0;
 		o = os_trap(s, handle_only[i].word, 0x77777777, ptr_at(s, 3));
-		CHECK(handle_only[i].name, SAW(handle_only[i].name, (intptr_t)ptr_at(s, 3)) && o.d0 == 0);
+		CHECK(handle_only[i].name, SAW(handle_only[i].name, HP(s, ptr_at(s, 3))) && o.d0 == 0);
 		classic_mock_memerr = -109;
 		o = os_trap(s, handle_only[i].word, 0x77777777, ptr_at(s, 3));
 		CHECK(handle_only[i].name, o.d0 == 0xFFFFFF93u);  /* nilHandleErr: D0 is the result code */
@@ -458,16 +460,16 @@ static void memory_traps(struct sc *s)
 	classic_mock_memerr = 0;
 	classic_mock_ret = 0x1234;
 	o = os_trap(s, 0xA021, 0x55555555, ptr_at(s, 4));
-	CHECK("GetPtrSize: the pointer in A0, the size in D0", SAW("GetPtrSize", (intptr_t)ptr_at(s, 4)) && o.d0 == 0x1234);
+	CHECK("GetPtrSize: the pointer in A0, the size in D0", SAW("GetPtrSize", HP(s, ptr_at(s, 4))) && o.d0 == 0x1234);
 	classic_mock_memerr = -111;
 	classic_mock_ret = 0;
 	o = os_trap(s, 0xA021, 0x55555555, ptr_at(s, 4));
 	CHECK("GetPtrSize: an error replaces the size in D0", o.d0 == 0xFFFFFF91u);
 	classic_mock_memerr = 0;
 	/* HPurge, HNoPurge, HGetState and HSetState are the classic layer's own (the purgeable bit, GUESS MM1): check_mem.c */
-	classic_mock_ret = (intptr_t)ptr_at(s, 6);
+	classic_mock_ret = HP(s, ptr_at(s, 6));
 	o = os_trap(s, 0xA128, 0x55555555, ptr_at(s, 7));
-	CHECK("RecoverHandle: the pointer in A0, the handle in A0", SAW("RecoverHandle", (intptr_t)ptr_at(s, 7)) && o.a0 == ptr_at(s, 6) && o.d0 == 0);
+	CHECK("RecoverHandle: the pointer in A0, the handle in A0", SAW("RecoverHandle", HP(s, ptr_at(s, 7))) && o.a0 == ptr_at(s, 6) && o.d0 == 0);
 	classic_mock_ret = 0;
 	classic_mock_memerr = -49;  /* memBCErr: not a block */
 	o = os_trap(s, 0xA128, 0x55555555, ptr_at(s, 7));
@@ -507,7 +509,7 @@ static void file_traps(struct sc *s)
 		classic_mock_ret = 0;
 		o = os_trap(s, pbs[i].word, 0x55555555, ptr_at(s, 2));
 		snprintf(what, sizeof what, "%s: the block in A0, noErr in D0", pbs[i].name);
-		CHECK(what, SAW(pbs[i].name, (intptr_t)ptr_at(s, 2)) && o.d0 == 0);
+		CHECK(what, SAW(pbs[i].name, HP(s, ptr_at(s, 2))) && o.d0 == 0);
 		classic_mock_ret = -43;  /* fnfErr */
 		o = os_trap(s, pbs[i].word, 0x55555555, ptr_at(s, 2));
 		snprintf(what, sizeof what, "%s: an error in D0 as a sign-extended word", pbs[i].name);
