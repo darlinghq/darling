@@ -26,7 +26,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include "AudioComponentManager.h"
 #include "AudioComponentPlaceholder.h"
 #include "AudioUnitUtilitiesInternal.h"
-#include <iostream>
+#include <cstdio>
 #include <vector>
 
 static AudioComponent registerNamed(const AudioComponentDescription *inDesc, CFStringRef inName,
@@ -88,7 +88,11 @@ AudioComponent AudioComponentFindNext(AudioComponent inComponent, const AudioCom
 		}
 	}
 
+#if defined(DARLING_NO_COMPONENT_MANAGER) && DARLING_NO_COMPONENT_MANAGER
+	return nullptr;
+#else
 	return (AudioComponent) ::FindNextComponent(Component(inComponent), (ComponentDescription*) desc);
+#endif
 }
 
 AudioComponent ATFindRealComponent(const AudioComponentDescription *inDesc)
@@ -103,13 +107,20 @@ AudioComponent ATFindRealComponent(const AudioComponentDescription *inDesc)
 			return component;
 	}
 
+#if defined(DARLING_NO_COMPONENT_MANAGER) && DARLING_NO_COMPONENT_MANAGER
+	return nullptr;
+#else
 	return (AudioComponent) ::FindNextComponent(nullptr, (ComponentDescription*) desc);
+#endif
 }
 
 UInt32 AudioComponentCount(const AudioComponentDescription* inDesc)
 {
 	AudioComponentDescription storage;
 	const AudioComponentDescription* desc = resolveRemoteIO(inDesc, &storage);
+#if defined(DARLING_NO_COMPONENT_MANAGER) && DARLING_NO_COMPONENT_MANAGER
+	return AudioComponentManager::instance()->findMatching(desc).size();
+#else
 	const UInt32 carbonComponents = ::CountComponents((ComponentDescription*) desc);
 	UInt32 numDuplicates = 0;
 	Component carbonComponent = nullptr;
@@ -125,6 +136,7 @@ UInt32 AudioComponentCount(const AudioComponentDescription* inDesc)
 	}
 	
 	return AudioComponentManager::instance()->findMatching(desc).size() + carbonComponents - numDuplicates;
+#endif
 }
 
 OSStatus AudioComponentCopyName(AudioComponent component, CFStringRef* outName)
@@ -143,6 +155,10 @@ OSStatus AudioComponentCopyName(AudioComponent component, CFStringRef* outName)
 	}
 	else
 	{
+#if defined(DARLING_NO_COMPONENT_MANAGER) && DARLING_NO_COMPONENT_MANAGER
+		if (outName) *outName = nullptr;
+		return invalidComponentID;
+#else
 		Handle handle = ::NewEmptyHandle();
 		OSStatus status = ::GetComponentInfo(Component(component), nullptr, handle, nullptr, nullptr);
 
@@ -158,6 +174,7 @@ OSStatus AudioComponentCopyName(AudioComponent component, CFStringRef* outName)
 			::DisposeHandle(handle);
 			return noErr;
 		}
+#endif
 	}
 }
 
@@ -169,7 +186,11 @@ OSStatus AudioComponentGetDescription(AudioComponent component, AudioComponentDe
 	}
 	else
 	{
+#if defined(DARLING_NO_COMPONENT_MANAGER) && DARLING_NO_COMPONENT_MANAGER
+		return invalidComponentID;
+#else
 		return ::GetComponentInfo(Component(component), (ComponentDescription*) outDesc, nullptr, nullptr, nullptr);
+#endif
 	}
 }
 
@@ -224,6 +245,9 @@ OSStatus AudioComponentGetVersion(AudioComponent component, UInt32* outVersion)
 	}
 	else
 	{
+#if defined(DARLING_NO_COMPONENT_MANAGER) && DARLING_NO_COMPONENT_MANAGER
+		return invalidComponentID;
+#else
 		ResFileRefNum resFile, oldFile;
 		AudioComponentDescription desc;
 		OSStatus status;
@@ -267,6 +291,7 @@ OSStatus AudioComponentGetVersion(AudioComponent component, UInt32* outVersion)
 		::CloseComponentResFile(resFile);
 
 		return found ? noErr : invalidComponentID;
+#endif
 	}
 }
 
@@ -294,14 +319,19 @@ OSStatus AudioComponentInstanceNew(AudioComponent component, AudioComponentInsta
 	}
 	else
 	{
+#if defined(DARLING_NO_COMPONENT_MANAGER) && DARLING_NO_COMPONENT_MANAGER
+		if (outInstance) *outInstance = nullptr;
+		return invalidComponentID;
+#else
 		return ::OpenAComponent(Component(component), (ComponentInstance*) outInstance);
+#endif
 	}
 }
 
 #if __BLOCKS__
 void AudioComponentInstantiate(AudioComponent component, AudioComponentInstantiationOptions opts, void(^handler)(AudioComponentInstance, OSStatus))
 {
-	std::cerr << "AudioComponentInstantiate(): NOT IMPLEMENTED\n";
+	fprintf(stderr, "AudioComponentInstantiate(): NOT IMPLEMENTED\n");
 }
 #endif
 
@@ -315,7 +345,11 @@ OSStatus AudioComponentInstanceDispose(AudioComponentInstance inst)
 	}
 	else
 	{
+#if defined(DARLING_NO_COMPONENT_MANAGER) && DARLING_NO_COMPONENT_MANAGER
+		return badComponentInstance;
+#else
 		return ::CloseComponent(inst);
+#endif
 	}
 }
 
@@ -327,7 +361,11 @@ AudioComponent AudioComponentInstanceGetComponent(AudioComponentInstance inst)
 	}
 	else
 	{
+#if defined(DARLING_NO_COMPONENT_MANAGER) && DARLING_NO_COMPONENT_MANAGER
+		return nullptr;
+#else
 		return (AudioComponent) ::GetComponentIDFromComponentInstance(inst);
+#endif
 	}
 }
 
@@ -340,13 +378,17 @@ Boolean AudioComponentInstanceCanDo(AudioComponentInstance inst, SInt16 sel)
 	}
 	else
 	{
+#if defined(DARLING_NO_COMPONENT_MANAGER) && DARLING_NO_COMPONENT_MANAGER
+		return false;
+#else
 		return ::CallComponentCanDo(inst, sel);
+#endif
 	}
 }
 
 OSStatus AudioComponentCopyConfigurationInfo(AudioComponent component, CFDictionaryRef* outInfo)
 {
-	std::cerr << "AudioComponentCopyConfigurationInfo(): NOT IMPLEMENTED\n";
+	fprintf(stderr, "AudioComponentCopyConfigurationInfo(): NOT IMPLEMENTED\n");
 	*outInfo = CFDictionaryCreate(nullptr, nullptr, nullptr, 0, nullptr, nullptr);
 	return noErr;
 }
