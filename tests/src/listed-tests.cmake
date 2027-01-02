@@ -655,6 +655,7 @@ darling_listed_test(launchservices_parent_asn tests/src/launchservices_parent_as
 darling_listed_test(launchservices_record_entitlements tests/src/launchservices_record_entitlements.m ARC ARCHS x86_64 i386 LIBRARIES CoreServices)
 darling_listed_test(launchservices_register_url tests/src/launchservices_register_url.m ARC ARCHS x86_64 i386 LIBRARIES CoreServices)
 darling_listed_test(launchservices_removed_bundles tests/src/launchservices_removed_bundles.m ARC ARCHS x86_64 i386 LIBRARIES CoreServices)
+darling_listed_test(launchservices_bundle_executable tests/src/launchservices_bundle_executable.m ARCHS x86_64 i386 LIBRARIES Cocoa CoreServices)
 darling_listed_test(launchservices_unusable_executable tests/src/launchservices_unusable_executable.m ARCHS x86_64 i386 LIBRARIES CoreServices)
 darling_listed_test(launchservices_version_numbers tests/src/launchservices_version_numbers.c ARCHS x86_64 i386 LIBRARIES CoreFoundation CoreServices MobileGestalt)
 darling_listed_test(launchservicesd_register tests/src/launchservicesd_register.c ARCHS x86_64 i386)
