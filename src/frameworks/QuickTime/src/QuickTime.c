@@ -500,22 +500,15 @@ static struct MovieTrackStorage *video_track(const struct MovieStorage *s)
     return NULL;
 }
 
-/* Draw the picture of the current time into the movie box of the movie's
- * port. Unless forced, only a picture that is not on the screen is drawn. */
-static void video_draw(struct MovieStorage *s, Boolean force)
+/* The media time shown at a movie time, or -1 if outside the track's edits. */
+static int64_t movie_media_time(const struct MovieStorage *s,
+                                const struct MovieTrackStorage *t,
+                                TimeValue now)
 {
-    struct MovieTrackStorage *t = video_track(s);
-    TimeValue now;
     int64_t start = 0;
-    size_t sample;
-    int width, height;
 
-    if (!t || !s->port || !s->active || EmptyRect(&s->box) ||
-        t->media.scale <= 0 || s->value.timeline.scale <= 0)
-        return;
-    now = (TimeValue)s->value.timeline.position;
-    /* The media time shown at this movie time. */
-    int64_t media = -1;
+    if (t->media.scale <= 0 || s->value.timeline.scale <= 0)
+        return -1;
     for (uint32_t k = 0; k < t->edits.count; ++k) {
         const struct qt_edit *edit = &t->edits.edits[k];
         const Boolean last = k + 1 == t->edits.count;
@@ -523,12 +516,27 @@ static void video_draw(struct MovieStorage *s, Boolean force)
         if (now < start + edit->duration ||
             (last && now == start + edit->duration)) {
             if (edit->media_time >= 0)
-                media = edit->media_time + (now - start) *
+                return edit->media_time + (now - start) *
                     t->media.scale / (int64_t)s->value.timeline.scale;
             break;
         }
         start += edit->duration;
     }
+    return -1;
+}
+
+/* Draw the picture of the current time into the movie box of the movie's
+ * port. Unless forced, only a picture that is not on the screen is drawn. */
+static void video_draw(struct MovieStorage *s, Boolean force)
+{
+    struct MovieTrackStorage *t = video_track(s);
+    int64_t media;
+    size_t sample;
+    int width, height;
+
+    if (!t || !s->port || !s->active || EmptyRect(&s->box))
+        return;
+    media = movie_media_time(s, t, (TimeValue)s->value.timeline.position);
     if (media < 0)
         return;
     sample = qt_video_sample_at(t->video, (uint64_t)media);
@@ -537,6 +545,8 @@ static void video_draw(struct MovieStorage *s, Boolean force)
 
     qt_video_size(t->video, &width, &height);
     const uint8_t *pixels = qt_video_frame(t->video, sample);
+    if (!pixels)
+        return;
     const Rect source = { 0, 0, (short)height, (short)width };
     GWorldPtr picture = NULL;
     CGrafPtr saved_port;
@@ -6304,11 +6314,81 @@ void* GetMovieParentTrack(void)
     return NULL;
 }
 
+#if !__LP64__
+PicHandle GetMoviePict(Movie theMovie, TimeValue time)
+{
+    struct MovieStorage *s = movie_lookup(theMovie);
+    struct MovieTrackStorage *t;
+    int64_t media;
+    size_t sample;
+    int width, height;
+    const uint8_t *pixels;
+    GWorldPtr picture = NULL, canvas = NULL;
+    CGrafPtr saved_port;
+    GDHandle saved_device;
+    PicHandle pic = NULL;
+    const RGBColor black = { 0, 0, 0 }, white = { 0xFFFF, 0xFFFF, 0xFFFF };
+
+    if (!s)
+        return NULL;
+    t = video_track(s);
+    if (!t) {
+        movies_error = noErr;
+        return NULL;
+    }
+    media = movie_media_time(s, t, time);
+    if (media < 0) {
+        movies_error = noErr;
+        return NULL;
+    }
+    sample = qt_video_sample_at(t->video, (uint64_t)media);
+    qt_video_size(t->video, &width, &height);
+    pixels = qt_video_frame(t->video, sample);
+    if (!pixels || width <= 0 || height <= 0 || width > 4095 || height > 32767) {
+        movies_error = memFullErr;
+        return NULL;
+    }
+
+    const Rect source = { 0, 0, (short)height, (short)width };
+    if (NewGWorld(&canvas, 32, &source, NULL, NULL, 0) != noErr || !canvas) {
+        movies_error = memFullErr;
+        return NULL;
+    }
+    if (NewGWorldFromPtr(&picture, k32ARGBPixelFormat, &source, NULL, NULL, 0,
+                         (Ptr)pixels, width * 4) != noErr || !picture) {
+        DisposeGWorld(canvas);
+        movies_error = memFullErr;
+        return NULL;
+    }
+
+    GetGWorld(&saved_port, &saved_device);
+    SetGWorld(canvas, NULL);
+    RGBForeColor(&black);
+    RGBBackColor(&white);
+    pic = OpenPicture(&source);
+    if (pic) {
+        CopyBits(GetPortBitMapForCopyBits(picture),
+                 GetPortBitMapForCopyBits(canvas), &source, &source, srcCopy,
+                 NULL);
+        ClosePicture();
+        if (QDError() != noErr) {
+            KillPicture(pic);
+            pic = NULL;
+        }
+    }
+    SetGWorld(saved_port, saved_device);
+    DisposeGWorld(picture);
+    DisposeGWorld(canvas);
+    movies_error = pic ? noErr : memFullErr;
+    return pic;
+}
+#else
 void* GetMoviePict(void)
 {
     if (verbose) puts("STUB: GetMoviePict called");
     return NULL;
 }
+#endif
 
 void* GetMoviePosterPict(void)
 {

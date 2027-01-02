@@ -212,6 +212,7 @@ OSErr CreateMovieFile(const FSSpec *fileSpec, OSType creator,
                       ScriptCode scriptTag, SInt32 createMovieFileFlags,
                       short *resRefNum, Movie *newmovie);
 void GetMovieBox(Movie movie, Rect *boxRect);
+PicHandle GetMoviePict(Movie theMovie, TimeValue time);
 Track NewMovieTrack(Movie theMovie, Fixed width, Fixed height,
                     short trackVolume);
 Media NewTrackMedia(Track theTrack, OSType mediaType, TimeScale timeScale,
@@ -1267,7 +1268,9 @@ void* GetMovieModificationTime(void);
 void* GetMovieNaturalBoundsRect(void);
 void* GetMovieNextInterestingTime(void);
 void* GetMovieParentTrack(void);
+#if __LP64__
 void* GetMoviePict(void);
+#endif
 void* GetMoviePosterPict(void);
 void* GetMoviePosterTime(void);
 Fixed GetMoviePreferredRate(Movie theMovie);
