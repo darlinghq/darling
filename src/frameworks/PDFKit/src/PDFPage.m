@@ -98,6 +98,7 @@ static const CGFloat maxThumbnailSide = 4096;
     if ((self = [super init])) {
         _rotation = 0;
         _pageIndex = NSNotFound;
+        _darlingState = calloc(1, sizeof *_darlingState);
     }
     return self;
 }
@@ -128,6 +129,11 @@ static const CGFloat maxThumbnailSide = 4096;
     if (_pageRef != NULL) {
         CGPDFPageRelease(_pageRef);
         _pageRef = NULL;
+    }
+    if (_darlingState != NULL) {
+        [_darlingState->annotations release];
+        [_darlingState->read release];
+        free(_darlingState);
     }
     [_reader release]; // after the page: it keeps the CGPDFDocument
     [super dealloc];
@@ -389,6 +395,12 @@ static BOOL isWordUnit(NSString *string, NSUInteger index)
     return _rotation;
 }
 
+- (BOOL)_darlingIsTurned
+{
+    // a page of a locked document starts unturned
+    return _rotation != (_pageRef != NULL ? normalizeRotation(CGPDFPageGetRotationAngle(_pageRef)) : 0);
+}
+
 - (void)setRotation:(NSInteger)rotation
 {
     _rotation = normalizeRotation(rotation);
@@ -415,6 +427,7 @@ static BOOL isWordUnit(NSString *string, NSUInteger index)
     if (context == NULL || [self _isUnreadable])
         return;
 
+    CGSize size;
     @synchronized (_reader) {
         CGRect boxRect = CGPDFPageGetBoxRect(_pageRef, cgBox);
         if (CGRectIsEmpty(boxRect) && cgBox != kCGPDFMediaBox) {
@@ -437,7 +450,10 @@ static BOOL isWordUnit(NSString *string, NSUInteger index)
         CGContextConcatCTM(context, transform);
         CGContextDrawPDFPage(context, _pageRef);
         CGContextRestoreGState(context);
+        size = boxRect.size;
     }
+    // outside the lock: an override may wait for a thread that reads the document
+    [self _drawAnnotationsWithBox: box size: size context: context];
 }
 
 // GUESS: the documentation does not say how size is used. The image has the aspect ratio of the turned box
