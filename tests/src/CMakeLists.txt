@@ -9368,6 +9368,55 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET swiftRealityFoundati
 	endforeach()
 endif()
 
+# What Darling decided for StocksCore, StocksAnalytics and StocksPersonalization
+set(missing)
+foreach(target swiftStocksCore StocksAnalytics swiftStocksPersonalization)
+	if (NOT TARGET ${target})
+		list(APPEND missing ${target})
+	endif()
+endforeach()
+
+if (NOT SWIFT_TOOLCHAIN_FOUND)
+	message(STATUS "Skipping the Stocks test: no Swift toolchain")
+elseif (missing)
+	message(STATUS "Skipping the Stocks test: missing targets ${missing}")
+elseif ("x86_64" IN_LIST DARLING_ARCHS)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	set(modules Foundation CoreGraphics ObjectiveC Dispatch Combine AppIntents AppAnalytics TeaSettings TeaFoundation
+		StocksCore StocksPersonalization)
+	set(subdir_modules iOSSupport/StocksAnalytics iOSSupport/UIKit iOSSupport/_AppIntents_UIKit iOSSupport/NewsAds
+		iOSSupport/TeaUI)
+	set(flags -D STOCKS_TEST -F "${DARLING_SWIFT_SDK}/System/iOSSupport/System/Library/Frameworks"
+		-Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap -disable-cross-import-overlays
+		-Xcc -fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/TeaFoundation/shim/module.modulemap
+		-Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols)
+	set(libraries NewsAds TeaUI swiftCoreGraphics "${swift_dir}/libswift_Concurrency.dylib" swiftDispatch
+		swiftObjectiveC swiftDarwin)
+	if (TARGET swiftSwiftUI)
+		get_directory_property(swiftui_flags DIRECTORY "${swift_dir}" DEFINITION osui_swiftui_test_flags)
+		list(APPEND modules SwiftUI)
+		list(APPEND flags ${swiftui_flags})
+		list(APPEND libraries swiftSwiftUI)
+	endif()
+	add_darling_swift_object(stocks_swift_test PROGRAM
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/stocks_swift.swift"
+		MODULES ${modules}
+		SUBDIR_MODULES ${subdir_modules}
+		FLAGS ${flags})
+	add_darling_executable(stocks_swift_x86_64 ARCHS x86_64 SOURCES ${stocks_swift_test_OBJECT})
+	set_target_properties(stocks_swift_x86_64 PROPERTIES LINKER_LANGUAGE C)
+	set_property(TARGET stocks_swift_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
+		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+	add_dependencies(stocks_swift_x86_64 swiftStocksCore StocksAnalytics swiftStocksPersonalization ${libraries})
+	target_link_libraries(stocks_swift_x86_64 swiftStocksCore StocksAnalytics swiftStocksPersonalization swiftTeaSettings swiftTeaFoundation
+		swiftAppAnalytics swiftAppIntents swiftCombine Foundation objc "${swift_dir}/libswiftCore.dylib" swiftFoundation
+		${libraries})
+	add_test(NAME stocks_swift_x86_64
+		COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:stocks_swift_x86_64>)
+	set_tests_properties(stocks_swift_x86_64 PROPERTIES TIMEOUT 120)
+endif()
+
 # MapsSync Swift APIs
 if (TARGET MapsSync AND TARGET GeoServices AND SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET swiftFoundation AND TARGET swiftObjectiveC AND TARGET swiftDarwin)
 	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
