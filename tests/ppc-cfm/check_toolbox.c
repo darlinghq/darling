@@ -14,11 +14,11 @@ static const char *const known[] = { "EnableMenuItem", "DisableMenuItem", "Check
 	"GetWindowFromPort", "GetWindowPort", "InvalWindowRect", "ValidWindowRect", "PBGetFCBInfoSync", "TextWidth",
 	"GetCurrentScrap", "GetScrapFlavorSize", "GetScrapFlavorData", "PutScrapFlavor", "ClearCurrentScrap", "SetHandleSize",
 	"MemError", "TickCount", "CopyWindowTitleAsCFString", "CFStringGetPascalString", "CFRelease", "DrawDialog",
-	"SetControlFontStyle", "InitOpenTransportInContext", "CloseOpenTransportInContext", "OTOpenEndpointInContext", "OTCloseProvider",
+	"SetControlFontStyle", "InitOpenTransportInContext", "CloseOpenTransportInContext", "OTOpenEndpointInContext", "OTOpenInternetServicesInContext", "OTCloseProvider",
 	"OTAllocMemInContext", "SndSoundManagerVersion", "SPBVersion", "TextOrder", "CloseDialog",
 	"GetMCInfo", "SetMCInfo", "DisposeMCInfo", "FreeMem", "MaxBlock", "MaxMem", "PurgeSpace", "CompactMem" };
 enum { CODE_BASE = 0x7000u, I_ENABLE = 0, I_DISABLE, I_CHECK, I_COUNT, I_WINDOW_OF_PORT, I_WINDOW_PORT, I_INVAL, I_VALID, I_PB_FCB, I_TEXTWIDTH,
-	I_CUR_SCRAP, I_SCRAP_SIZE, I_SCRAP_DATA, I_PUT_FLAVOR, I_CLEAR_SCRAP, I_SET_HSIZE, I_MEM_ERROR, I_TICKCOUNT, I_COPY_TITLE, I_PASCAL_STRING, I_CF_RELEASE, I_DRAW_DIALOG, I_SET_CTL_STYLE, I_OT_INIT, I_OT_CLOSE, I_OT_OPEN, I_OT_CLOSE_PROV, I_OT_ALLOC, I_SND_VERSION, I_SPB_VERSION, I_TEXT_ORDER, I_CLOSE_DIALOG,
+	I_CUR_SCRAP, I_SCRAP_SIZE, I_SCRAP_DATA, I_PUT_FLAVOR, I_CLEAR_SCRAP, I_SET_HSIZE, I_MEM_ERROR, I_TICKCOUNT, I_COPY_TITLE, I_PASCAL_STRING, I_CF_RELEASE, I_DRAW_DIALOG, I_SET_CTL_STYLE, I_OT_INIT, I_OT_CLOSE, I_OT_OPEN, I_OT_OPEN_INET, I_OT_CLOSE_PROV, I_OT_ALLOC, I_SND_VERSION, I_SPB_VERSION, I_TEXT_ORDER, I_CLOSE_DIALOG,
 	I_GET_MCINFO, I_SET_MCINFO, I_DISPOSE_MCINFO,
 	I_FREE_MEM, I_MAX_BLOCK, I_MAX_MEM, I_PURGE_SPACE, I_COMPACT_MEM };
 enum { SCRAP_REF = 0x5C5C0001, SCRAP_TYPE = 0x54455854 /* 'TEXT' */ };
@@ -970,6 +970,7 @@ static void test_open_transport(void)
 		{ "OTClientUtilLib", "CloseOpenTransportPriv", I_OT_CLOSE, { 0 }, 5 }  /* a void routine leaves r3 alone */,
 		{ "OTClientUtilLib", "OTAllocMemPriv", I_OT_ALLOC, { 0xC1 }, 0xFFFFF01Cu },
 		{ "OTClientLib", "OTOpenEndpointPriv", I_OT_OPEN, { 0xC1, 0xC2, 0xC3, 0xC4 }, 0xFFFFF01Cu },
+		{ "OTInetClientLib", "OTOpenInternetServicesPriv", I_OT_OPEN_INET, { 0xC1, 0xC2, 0xC3 }, 0xFFFFF01Cu },
 		{ "OTClientLib", "OTCloseProviderPriv", I_OT_CLOSE_PROV, { 0xC1 }, 0xFFFFF01Cu },
 	};
 	struct rig g;

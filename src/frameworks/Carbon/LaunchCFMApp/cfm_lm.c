@@ -157,6 +157,20 @@ CFM_TOOLBOX_ROUTINE(cfm_lm_set_GNEFilter)
 	return NULL;
 }
 
+/* The queue headers: the accessors answer with the address of the header, which in this process is the address of the block */
+#define LM_QUEUE(name) \
+	CFM_TOOLBOX_ROUTINE(cfm_lm_get_##name) \
+	{ \
+		const char *why; \
+		uint8_t *at = global(env, #name, 10, &why); \
+		(void)args; \
+		*result = (uint32_t)(uintptr_t)at; \
+		return why; \
+	}
+LM_QUEUE(VBLQueue)
+LM_QUEUE(DTQueue)
+LM_QUEUE(FSQHdr)
+
 /* DAStrings, the four handles to the strings of ParamText (Inside Macintosh volume I, Dialog Manager). The Dialog Manager keeps the strings
    (GUESS T31): GetParamText and ParamText are the way to them. */
 enum { DA_STRINGS = 4, DA_TEXT = 256 };

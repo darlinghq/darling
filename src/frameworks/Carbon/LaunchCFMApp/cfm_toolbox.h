@@ -48,7 +48,7 @@ struct cfm_toolbox_source {
    start instead of at the first call that needs one. A routine that asks for a name that is not here fails check_toolbox.c. */
 /* The names of cfm_toolbox.c come first (BASE); each InterfaceLib package adds its own after them, in cfm_pkgN_carbon.inc. */
 enum {
-	CFM_TOOLBOX_CARBON_BASE_COUNT = 110,
+	CFM_TOOLBOX_CARBON_BASE_COUNT = 111,
 	CFM_TOOLBOX_CARBON_COUNT = CFM_TOOLBOX_CARBON_BASE_COUNT + sizeof (const char *const[]){
 #include "cfm_pkg1_carbon.inc"
 #include "cfm_pkg2_carbon.inc"
@@ -392,6 +392,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_midi_nothing);
 CFM_TOOLBOX_ROUTINE(cfm_tb_init_open_transport);
 CFM_TOOLBOX_ROUTINE(cfm_tb_close_open_transport);
 CFM_TOOLBOX_ROUTINE(cfm_tb_open_endpoint);
+CFM_TOOLBOX_ROUTINE(cfm_tb_open_internet_services);
 CFM_TOOLBOX_ROUTINE(cfm_tb_close_provider);
 CFM_TOOLBOX_ROUTINE(cfm_tb_alloc_mem);
 

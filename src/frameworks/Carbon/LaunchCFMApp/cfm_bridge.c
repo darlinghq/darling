@@ -736,6 +736,7 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "GetDrvQHdr", cfm_tb_get_drv_q_hdr },
 	/* the same as the accessor of the low-memory global DrvQHdr */
 	{ "InterfaceLib", "LMGetDrvQHdr", cfm_tb_get_drv_q_hdr },
+	{ "InterfaceLib", "LMSetTheZone", cfm_tb_set_zone },
 	{ "InterfaceLib", "LMGetCurrentA5", cfm_tb_lm_get_current_a5 },
 	{ "InterfaceLib", "InitCM", cfm_tb_unimplemented },
 	{ "InterfaceLib", "InitCRM", cfm_tb_unimplemented },
@@ -916,6 +917,7 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "OTClientUtilLib", "OTExitPatchPriv", nothing_to_do },  /* the process ends with its endpoints (GUESS T22) */
 	{ "OTClientLib", "OTOpenEndpointPriv", cfm_tb_open_endpoint },
 	{ "OTClientLib", "OTCloseProviderPriv", cfm_tb_close_provider },
+	{ "OTInetClientLib", "OTOpenInternetServicesPriv", cfm_tb_open_internet_services },
 	/* package 1: Script Manager, Text Utilities (and their old names), Text Services Manager, Dictionary Manager */
 #include "cfm_pkg1_rows.inc"
 	/* package 2: AppleTalk and Ethernet, Slot Manager */
