@@ -1,0 +1,2 @@
+# after a guest fault the handle refuses every run
+fault: the next call on the same engine runs

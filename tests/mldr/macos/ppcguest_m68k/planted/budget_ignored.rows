@@ -1,0 +1,2 @@
+# the budget is ignored: the run never stops in the middle
+budget: it stopped in the middle, D0 was neither 0 nor 1000

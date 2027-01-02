@@ -29,6 +29,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include "emu_m68k_jit.h"
 #include "emu_m68k_test.h"
 #include "emu_m68k_trace.h"
+#include "emu_m68k_window.h"
 
 #include <atomic>
 #include <cerrno>
@@ -36,10 +37,13 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <csignal>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <mutex>
+#include <pthread.h>
 #include <time.h>
+#include <unistd.h>
 
 #include "Moira.h"
 #include "emu_m68k_sane.h"
@@ -75,11 +79,20 @@ void Store16(uint8_t* p, uint16_t v)
 	std::memcpy(p, &v, 2);
 }
 
+// The clock of Ticks and of the time zone's age. On Darwin CLOCK_MONOTONIC counts the time the machine slept; Darling's
+// TickCount (CarbonCore/OSUtils.cpp:64-71) counts Microseconds, which is mach_absolute_time (CarbonCore/Timer.cpp:36-47) and
+// does not. CLOCK_UPTIME_RAW is that clock, so it is the one there.
+#ifdef __APPLE__
+constexpr clockid_t kTicksClock = CLOCK_UPTIME_RAW;
+#else
+constexpr clockid_t kTicksClock = CLOCK_MONOTONIC;
+#endif
+
 // The host's ticks of 1/60 s, in the formula of TickCount in HIToolbox's Events.cpp, and the host's seconds since 1904, UTC
 uint32_t HostTicks()
 {
 	timespec ts;
-	clock_gettime(CLOCK_MONOTONIC, &ts);
+	clock_gettime(kTicksClock, &ts);
 	const uint64_t ns = static_cast<uint64_t>(ts.tv_sec) * 1000000000ull + static_cast<uint64_t>(ts.tv_nsec);
 	return static_cast<uint32_t>((ns / 1000) * 60 / 1000000);
 }
@@ -87,7 +100,7 @@ uint32_t HostTicks()
 uint32_t MonotonicSeconds()
 {
 	timespec ts;
-	clock_gettime(CLOCK_MONOTONIC, &ts);
+	clock_gettime(kTicksClock, &ts);
 	return static_cast<uint32_t>(ts.tv_sec);
 }
 
@@ -105,17 +118,61 @@ bool Touches(uint32_t a, size_t n, uint32_t at)
 }
 
 // The fault guard of a run: where the signal handler goes back to, and what it saw. One per m68k_run, on its stack.
+//
+// The handler leaves by siglongjmp while the thread is on its alternate signal stack, and afterwards the thread must not count as being on
+// it. Measured with m68k_engine_guard.c on macOS 26.1 (arm64): with the mask flag 0 the thread stays marked after a guest fault; with 1 it
+// does or does not, by what the buffer held before sigsetjmp; with 1 and a zeroed buffer it is never marked. So: zero the buffer, and save
+// the mask (1). This is for guarded code that runs on the thread's normal stack. The engine must not be run from a signal handler that is
+// on the alternate stack: see m68k_bridge.h.
 struct Guard
 {
 	sigjmp_buf jump;
 	uint64_t address;
 	int signal;
 	Guard* outer;
+	// the host address of the guest's address 0, of the context that runs: the faults it takes are those from base + 0x10000
+	// to base + 4 GiB
+	uintptr_t base;
 };
 
-// Read by the signal handler, which must not allocate: the initial-exec model is a fixed offset in the thread's static
-// TLS block, which a thread that never ran the engine has too.
+// Read by the signal handler, which must not allocate. On Linux the initial-exec model is a fixed offset in the thread's
+// static TLS block, which a thread that never ran the engine has too. Darwin's thread-local storage is allocated lazily, on
+// a thread's first access, which a handler must not do (it may call malloc): the guard is a pthread key's value there, and
+// the key is created before the first handler is installed.
+#ifdef __APPLE__
+pthread_key_t g_guard_key;
+pthread_once_t g_guard_once = PTHREAD_ONCE_INIT;
+bool g_guard_key_ok;
+
+void CreateGuardKey()
+{
+	g_guard_key_ok = pthread_key_create(&g_guard_key, nullptr) == 0;
+}
+
+// false when there is no key: no handler may be installed then. That the key exists before the first sigaction and that
+// the handler never touches lazily allocated TLS cannot be tested: either failing is a crash that depends on timing.
+bool InitGuardKey()
+{
+	pthread_once(&g_guard_once, CreateGuardKey);
+	return g_guard_key_ok;
+}
+
+Guard* CurrentGuard()
+{
+	return g_guard_key_ok ? static_cast<Guard*>(pthread_getspecific(g_guard_key)) : nullptr;
+}
+
+void SetCurrentGuard(Guard* guard)
+{
+	pthread_setspecific(g_guard_key, guard);
+}
+#else
 thread_local Guard* t_guard __attribute__((tls_model("initial-exec")));
+
+bool InitGuardKey() { return true; }
+Guard* CurrentGuard() { return t_guard; }
+void SetCurrentGuard(Guard* guard) { t_guard = guard; }
+#endif
 
 std::mutex g_handler_lock;
 unsigned g_engines;
@@ -156,14 +213,22 @@ void Chain(int sig, siginfo_t* info, void* context)
 		prev->sa_handler(sig);
 }
 
-// Async-signal-safe: reads thread-locals and the signal's information, then jumps
+// Async-signal-safe: reads the thread's guard (a thread-local, on Darwin a pthread key's value) and the signal's information,
+// then jumps. Darwin gives a SIGSEGV that kill or pthread_kill sends si_code 2 and the address of the thread's last fault, so
+// it could pass for a fault in the window: there the engine takes SIGBUS only, which a window without holes always gets (a
+// page that is PROT_NONE, read-only or past the end of a file; SIGSEGV is for an address that is not mapped at all).
 void OnFault(int sig, siginfo_t* info, void* context)
 {
-	Guard* guard = t_guard;
+	Guard* guard = CurrentGuard();
 	const uint64_t address = reinterpret_cast<uintptr_t>(info->si_addr);
-	if (guard && info->si_code > 0 && address >= M68K_LOWMEM_SIZE && address < kFourGiB)
+#ifdef __APPLE__
+	const bool ours = sig == SIGBUS;
+#else
+	const bool ours = true;
+#endif
+	if (ours && guard && info->si_code > 0 && address >= guard->base + M68K_LOWMEM_SIZE && address < guard->base + kFourGiB)
 	{
-		guard->address = address;
+		guard->address = address - guard->base;
 		guard->signal = sig;
 		siglongjmp(guard->jump, 1);
 	}
@@ -171,8 +236,10 @@ void OnFault(int sig, siginfo_t* info, void* context)
 }
 
 // The first engine takes the handlers of SIGSEGV and SIGBUS, the last gives them back unless others went on top of them
-void InstallHandlers()
+bool InstallHandlers()
 {
+	if (!InitGuardKey())
+		return false;
 	std::lock_guard<std::mutex> lock(g_handler_lock);
 	if (g_engines++ == 0 && !g_handlers_installed)
 	{
@@ -185,6 +252,7 @@ void InstallHandlers()
 		sigaction(SIGBUS, &act, Previous(SIGBUS));
 		g_handlers_installed = true;
 	}
+	return true;
 }
 
 void RemoveHandlers()
@@ -207,27 +275,100 @@ void RemoveHandlers()
 bool m68k_guarded_copy(void* dst, const void* src, size_t n)
 {
 	Guard guard;
-	guard.outer = t_guard;
-	const bool readable = sigsetjmp(guard.jump, 0) == 0;
+#ifdef M68K_TEST_FILL_GUARD
+	// the host test build on macOS only (CMakeLists.txt): junk that is certain to be non-zero, so that a zeroing below that is missing is always seen
+	std::memset(&guard.jump, 0xFF, sizeof(guard.jump));
+#endif
+	guard.outer = CurrentGuard();
+	guard.base = 0;  // the JIT reads guest code as host addresses, which is right at base 0 only (a context with a base has no JIT)
+	// the reader of guest code that the JIT uses: a fault here leaves the signal handler by the same jump as the guards below do (see Guard)
+	std::memset(&guard.jump, 0, sizeof(guard.jump));
+	const bool readable = sigsetjmp(guard.jump, 1) == 0;
 	if (readable)
 	{
-		t_guard = &guard;
+		SetCurrentGuard(&guard);
 		// the handler is to see the guard while the copy runs
 		std::atomic_signal_fence(std::memory_order_seq_cst);
 		std::memcpy(dst, src, n);
 		std::atomic_signal_fence(std::memory_order_seq_cst);
 	}
-	t_guard = guard.outer;
+	SetCurrentGuard(guard.outer);
 	return readable;
 }
 
 struct m68k_ctx final : moira::Moira
 {
-	m68k_ctx(uint8_t* lowmem, uint32_t stubs, uint32_t nstubs, uint32_t trace_flags)
-		: m_lowmem(lowmem), m_stubs(stubs), m_nstubs(nstubs), m_trace_flags(trace_flags),
-		  m_trace(trace_flags & M68K_TRACE_TRAPS ? std::make_unique<m68k_trace_state>() : nullptr)
+	m68k_ctx(uintptr_t base, uint32_t lowmem, uint32_t stubs, uint32_t nstubs, uint32_t trace_flags)
+		: m_base(base), m_lowmem(reinterpret_cast<uint8_t*>(base + lowmem)), m_stubs(stubs), m_nstubs(nstubs),
+		  m_trace_flags(trace_flags),
+		  m_trace(trace_flags & M68K_TRACE_TRAPS ? std::make_unique<m68k_trace_state>(base) : nullptr)
 	{
-		StoreZone();
+	}
+
+	// The context's first accesses to the block of low memory: the reset (it reads the vectors there), the time zone and its stamp. False if the block cannot be written:
+	// in a window (base not 0) that is a fault the guard takes, where at base 0 it is the process's, as it always was.
+	// `zone` is the zone that the caller gave, or null for the host's.
+	bool Init(const int32_t* zone)
+	{
+		if (zone)
+		{
+			m_zone_fixed = true;
+			m_zone = *zone;
+		}
+		// the reset reads the vectors at address 0, which is the block of low memory too: it is under the guard as well
+		return Guarded([this] {
+			reset();
+			StoreZone();
+		});
+	}
+	// Keeps the zone in the context only, never touching guest memory: the block of low memory gets it at the start of the next run
+	// and in the next clock sync, both under the fault guard
+	void SetZone(int32_t zone)
+	{
+		if (!m_zone_fixed)
+			return;
+		m_zone = zone;
+		m_zone_dirty = true;
+	}
+	// Runs f with the fault guard of this context's window armed, in a window; false if it took a fault. f does only plain loads and
+	// stores of the guest's memory (a fault skips the rest of it, without unwinding).
+	template <class F> bool Guarded(F f, uint32_t* fault_address = nullptr) const
+	{
+		if (m_base == 0)
+		{
+			f();
+			return true;
+		}
+		Guard guard;
+#ifdef M68K_TEST_FILL_GUARD
+		// the host test build on macOS only (CMakeLists.txt): a buffer of junk that is certain to be non-zero, so that a zeroing below that is missing is always seen
+		std::memset(&guard.jump, 0xFF, sizeof(guard.jump));
+#endif
+		guard.outer = CurrentGuard();
+		guard.base = m_base;
+		guard.address = 0;
+		guard.signal = 0;
+		std::memset(&guard.jump, 0, sizeof(guard.jump));
+		// 1 and the zeroed buffer: after a fault the mask is as before, and the thread is not marked as on its alternate stack; see Guard
+		if (sigsetjmp(guard.jump, 1) == 0)
+		{
+			SetCurrentGuard(&guard);
+			f();
+			SetCurrentGuard(guard.outer);
+			return true;
+		}
+		SetCurrentGuard(guard.outer);
+		if (fault_address)
+			*fault_address = static_cast<uint32_t>(guard.address);
+		return false;
+	}
+	bool ClockSync() const
+	{
+		return Guarded([this] {
+			StoreZone();
+			StoreTicks();
+			StoreTime();
+		});
 	}
 
 	uint32_t Run(uint32_t regs_addr, uint32_t budget);
@@ -241,9 +382,19 @@ struct m68k_ctx final : moira::Moira
 		m_jit->Stop();
 		return false;
 	}
-	// the 68000 and the 68010 always interpret, and so does a traced program
+	// The only place that makes a JIT. The 68000 and the 68010 always interpret, and so does a traced program, and so does a
+	// context with a window (m_base other than 0), whatever DARLING_M68K_JIT says: compiled code reads and writes guest
+	// memory at the bare guest address (emu_m68k_jit_emit.h, emu_m68k_jit.cpp), which is the host's only at base 0.
 	void CreateJit()
 	{
+		if (m_base)
+		{
+			const char* env = std::getenv("DARLING_M68K_JIT");
+			static std::atomic_flag told = ATOMIC_FLAG_INIT;
+			if (env && env[0] && std::strcmp(env, "0") && !told.test_and_set())
+				std::fprintf(stderr, "libdarling-m68k: DARLING_M68K_JIT=%s is ignored: a context with a guest window runs on the interpreter\n", env);
+			return;
+		}
 		if (!m_trace)
 			m_jit = M68kJit::Create(this, &reg, m_lowmem);
 	}
@@ -257,10 +408,25 @@ struct m68k_ctx final : moira::Moira
 	void StoreTime() const { Store32(m_lowmem + M68K_LM_TIME, LocalSeconds() + Load32(m_lowmem + M68K_LM_TIME_OFFSET)); }
 	void StoreZone() const
 	{
+		// a window's caller that gave the zone (m68k_create_window_zone) is never asked the C library: localtime_r binds a special
+		// reply port of the thread on macOS
+		if (m_zone_fixed)
+		{
+			Store32(m_lowmem + M68K_LM_TIME_ZONE, static_cast<uint32_t>(m_zone));
+			Store32(m_lowmem + M68K_LM_TIME_ZONE_STAMP, MonotonicSeconds());
+			m_zone_dirty = false;
+			return;
+		}
+#ifdef M68K_BRIDGED_BUILD
+		// the build that a host executable links (M68K_BRIDGED_DEFS in CMakeLists.txt) has no such fallback at all: no context is
+		// made without a zone, and the C library is never asked on a guest's thread
+		return;
+#else
 		const time_t now = time(nullptr);
 		tm local;
 		Store32(m_lowmem + M68K_LM_TIME_ZONE, static_cast<uint32_t>(localtime_r(&now, &local) ? local.tm_gmtoff : 0));
 		Store32(m_lowmem + M68K_LM_TIME_ZONE_STAMP, MonotonicSeconds());
+#endif
 	}
 	// the host's seconds since 1904 in the local time zone, which is read again when it is old
 	uint32_t LocalSeconds() const
@@ -274,10 +440,11 @@ struct m68k_ctx final : moira::Moira
 	// with 24-bit addressing (m68k_set_address_bits), where the 68020 and later mask their addresses to 24 bits as well
 	uint32_t Mask() const { return m_mask24 ? 0x00FFFFFFu : getAddrMask(); }
 
-	// The guest address a to its host address. The addresses below 0x10000 are the block of low memory.
+	// The guest address a to its host address: the window's base plus a, which is a itself for the base 0 of m68k_create. The
+	// addresses below 0x10000 are the block of low memory.
 	uint8_t* Host(uint32_t a) const
 	{
-		return a < M68K_LOWMEM_SIZE ? m_lowmem + a : reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(a));
+		return a < M68K_LOWMEM_SIZE ? m_lowmem + a : reinterpret_cast<uint8_t*>(m_base + a);
 	}
 
 	// An access that crosses the end of the low-memory block, or wraps around the CPU's address space, goes byte by byte:
@@ -490,13 +657,26 @@ private:
 		return true;
 	}
 
+	// jump() with a note of where to: when Moira throws inside it (the MMU cannot translate the first fetch), reg.pc is left at the target,
+	// which getPC() reports two bytes short (Moira.cpp jump(): reg.pc = addr, then the prefetch throws before pc0 is set), so the halt
+	// path below puts the pc that was jumped to. An exception from anywhere else (Step(): the trace exception) keeps the pc it has.
+	void JumpTo(uint32_t pc)
+	{
+		// jump() clears bit 0 of its target for every core (no address error for an odd one), so the pc that a halt reports does too
+		m_jump_to = pc & ~1u;
+		m_jumping = true;
+		jump(pc);
+		m_jumping = false;
+	}
+
 	// The interpreter goes on at pc, after compiled code: the registers there are those a fault of the jump reports
 	void Resume(uint32_t pc)
 	{
 		reg.pc = pc + 2;
 		reg.pc0 = pc;
 		m_saved = reg;
-		jump(pc);
+		m_fpu_saved = false;   // a fault in jump() runs nothing again, and must not bring back the FPU of an instruction before
+		JumpTo(pc);
 	}
 
 	// One instruction on the interpreter
@@ -504,6 +684,10 @@ private:
 	{
 		m_in_exception = false;
 		m_saved = reg;
+		// and the FPU, for the opcodes of line F only (compiled code never changes it)
+		m_fpu_saved = queue.ird >> 12 == 0xF;
+		if (m_fpu_saved)
+			m_saved_fpu = fpu;
 		execute();
 		m_left--;
 	}
@@ -526,6 +710,8 @@ private:
 	void Store(uint8_t* r) const;
 	bool HasFpu() const { return hasFPU(); }
 
+	// the host address of the guest's address 0 (m68k_create_window), and the block of low memory in it
+	const uintptr_t m_base;
 	uint8_t* const m_lowmem;
 	const uint32_t m_stubs;
 	const uint32_t m_nstubs;
@@ -547,8 +733,17 @@ private:
 	bool m_loaded = false;
 	// 24-bit addressing on a model that has 32 address bits (m68k_set_address_bits)
 	bool m_mask24 = false;
+	bool m_zone_fixed = false;
+	int32_t m_zone = 0;
+	mutable bool m_zone_dirty = false;
+	bool m_jumping = false;
+	uint32_t m_jump_to = 0;
 	// the registers before the instruction that runs now, for a fault
 	moira::Registers m_saved {};
+	// and the FPU before it, if its opcode is of line F. No other one changes the FPU, except for an RTE on a 68030 that
+	// completes the bus fault of an FPU instruction (a guest that uses the MMU): what a fault in it leaves is not undone
+	moira::FPU m_saved_fpu {};
+	bool m_fpu_saved = false;
 	// the address after the ILLEGAL word of the stub that ended the run
 	uint32_t m_after_stub = 0;
 	// the instructions that the run's budget still allows; a member, as a fault's siglongjmp has to find it
@@ -607,10 +802,29 @@ void m68k_ctx::Load(const uint8_t* r)
 		fpu.setFPSR(Load32(r + 184));
 		fpu.setFPIAR(Load32(r + 188));
 	}
-	// new registers end a STOP, a loop mode and a trace exception that the last instruction of the previous run left
-	// pending: it belongs to the old registers
-	flags &= ~(moira::State::STOPPED | moira::State::LOOPING | moira::State::TRACE_EXC);
-	jump(Load32(r + 64));
+	// new registers end a STOP, a loop mode, a double bus fault and a trace exception that the last instruction of the
+	// previous run left pending: it belongs to the old registers
+	flags &= ~(moira::State::HALTED | moira::State::STOPPED | moira::State::LOOPING | moira::State::TRACE_EXC);
+	const uint16_t pending = Load16(r + 70);
+	// so does an FPU exception that waits for the next FPU instruction. A vector that Moira never leaves pending is none: 48
+	// (BSUN) is taken at once
+	const uint16_t vector = pending >> 8;
+	fpu.pendingTrap = HasFpu() && vector >= 49 && vector <= 54 ? vector : 0;
+	if (!(pending & (M68K_PENDING_STOP | M68K_PENDING_TRACE | M68K_PENDING_HALTED)))
+		return JumpTo(Load32(r + 64));
+	// but an earlier run left it in the block. The instruction at pc does not run next, so it is not fetched: a stopped 68000
+	// has not fetched it either, and it may be unmapped
+	setPC(Load32(r + 64) & ~1u);
+	setPC0(getPC());
+	if (pending & M68K_PENDING_STOP)
+		flags |= moira::State::STOPPED;
+	if (pending & M68K_PENDING_TRACE)
+	{
+		flags |= moira::State::TRACE_EXC;
+		reg.prev_pc0 = Load32(r + 192);
+	}
+	if (pending & M68K_PENDING_HALTED)
+		flags |= moira::State::HALTED;
 }
 
 void m68k_ctx::Store(uint8_t* r) const
@@ -625,7 +839,24 @@ void m68k_ctx::Store(uint8_t* r) const
 	Store32(r + 64, M68K_EVENT_KIND(m_event) == M68K_EVENT_NATIVE || M68K_EVENT_KIND(m_event) == M68K_EVENT_RETURN
 		? m_after_stub : getPC());
 	Store16(r + 68, getSR());
-	Store16(r + 70, 0);
+	// what the next run of the block takes up. An FPU exception waits for the next FPU instruction, however long the program
+	// is served in between, so every event stores it (0 without an FPU), and a halted CPU stays so. The rest is due at once, and
+	// only a POLL ends a run between two instructions with nothing to serve. The trace exception is the flag's, not T1's: the
+	// instruction may have changed T1, and T0 traces a change of flow
+	uint16_t pending = fpu.pendingTrap << 8;
+	if (isHalted())
+		pending |= M68K_PENDING_HALTED;
+	if (M68K_EVENT_KIND(m_event) == M68K_EVENT_POLL)
+	{
+		if (isStopped())
+			pending |= M68K_PENDING_STOP;
+		if (flags & moira::State::TRACE_EXC)
+		{
+			pending |= M68K_PENDING_TRACE;
+			Store32(r + 192, getPrevPC0());
+		}
+	}
+	Store16(r + 70, pending);
 	Store32(r + 72, getUSP());
 	Store32(r + 76, getISP());
 	Store32(r + 80, getVBR());
@@ -646,19 +877,29 @@ void m68k_ctx::Store(uint8_t* r) const
 }
 
 // The guard is armed from the load of the registers on (the first instruction is fetched there). A fault ends the run at
-// the instruction, with the registers it had before it (Moira's integer registers and SR; the FPU's are not saved);
-// one while the registers load leaves the block as it was. The registers are stored after the guard is off, so the block
-// has to be writable.
+// the instruction, with the registers it had before it (Moira's integer registers and SR, and the FPU with the exception that was
+// pending, which the instruction may have taken or raised. The FPU is 200 bytes or so, so it is saved only for the opcodes of
+// line F, see m_saved_fpu);
+// one while the registers load leaves the block as it was. The registers are stored after that guard is off, under another one
+// in a window (base not 0); at base 0 the block has to be writable.
 //
 // Latent: siglongjmp skips the end of any catch block between here and the fault. Moira runs processException inside
 // a catch handler (Moira.cpp:305-313, e.g. an FPU IllegalInstruction), and the memory hooks run in it when it stacks the
 // exception frame: a fault there leaves the caught exception undestroyed (a small leak, nothing else).
 uint32_t m68k_ctx::Run(uint32_t regs_addr, uint32_t budget)
 {
+	// a block that ends past 4 GiB would fault outside the range the guard takes
+	if (static_cast<uint64_t>(regs_addr) + sizeof(struct m68k_regs) > kFourGiB)
+	{
+		m_fault_address = regs_addr;
+		return m_event = M68K_EVENT(M68K_EVENT_FAULT, 4);
+	}
 	uint8_t* const r = Host(regs_addr);
 	m_event = 0;
 	m_loaded = false;
+	m_fpu_saved = false;
 	m_in_exception = false;
+	m_jumping = false;
 	if (m_trace)
 	{
 		m_trace->has_run = true;
@@ -672,46 +913,104 @@ uint32_t m68k_ctx::Run(uint32_t regs_addr, uint32_t budget)
 	uint32_t pc;
 	bool chained;
 	Guard guard;
-	guard.outer = t_guard;
-	if (sigsetjmp(guard.jump, 0) == 0)
-	{
-		t_guard = &guard;
-		Load(r);
+#ifdef M68K_TEST_FILL_GUARD
+	// the host test build on macOS only (CMakeLists.txt): a buffer of junk that is certain to be non-zero, so that a zeroing below that is missing is always seen
+	std::memset(&guard.jump, 0xFF, sizeof(guard.jump));
+#endif
+	guard.outer = CurrentGuard();
+	guard.base = m_base;
+	// Moira throws moira::BusError (a failed MMU translation of the 68030 or 68040) and moira::AddressError, and catches them in
+	// execute() except in two places (the trace exception, outside every try block, and the jump to pc in Load): there they would
+	// cross this extern "C" function and end the process. The CPU is halted, as after any double bus fault: the run ends with POLL
+	// and M68K_PENDING_HALTED, the registers as they are. Only these two types are caught: any other exception (std::bad_alloc, say)
+	// leaves m68k_run as before and ends the process, and is not taken for a halted CPU.
+	const auto halt = [this] {
+		if (m_jumping)
+			setPC(m_jump_to);
+		m_jumping = false;
+		flags |= moira::State::HALTED;
 		m_loaded = true;
-	}
-	else if (m_jit && m_jit->DroppedBlock(m_left, pc, chained))
+		m_event = M68K_EVENT(M68K_EVENT_POLL, 0);
+	};
+	try
 	{
-		// the loop goes on as if there had been no block, behind the blocks that ran before it
-		if (chained)
+		std::memset(&guard.jump, 0, sizeof(guard.jump));
+		if (sigsetjmp(guard.jump, 1) == 0)
+		{
+			SetCurrentGuard(&guard);
+			Load(r);
+			// the zone that a m68k_set_time_zone left is stored before the run counts as loaded: a fault here (the block of low memory is
+			// read-only, say) is a write of 4 bytes and must leave the caller's block as it is, and with m_loaded set the fault path would
+			// restore m_saved of the run before and Store() would write that into it. Load() only reads the block.
+			if (m_zone_dirty)
+			{
+				m_access = 4 | M68K_FAULT_WRITE;
+				StoreZone();
+			}
+			m_loaded = true;
+		}
+		else if (m_jit && m_jit->DroppedBlock(m_left, pc, chained))
+		{
+			// the loop goes on as if there had been no block, behind the blocks that ran before it
+			if (chained)
+				Resume(pc);
+		}
+		else if (m_jit && m_jit->Faulted(m_left, pc))
+		{
+			// the interpreter runs the instruction again, and reports its fault; a compiled block would only fault again
 			Resume(pc);
-	}
-	else if (m_jit && m_jit->Faulted(m_left, pc))
-	{
-		// the interpreter runs the instruction again, and reports its fault; a compiled block would only fault again
-		Resume(pc);
-		Step();
-	}
-	else
-	{
-		m_in_exception = false;
-		if (m_loaded)
-			reg = m_saved;
-		m_fault_address = static_cast<uint32_t>(guard.address);
-		m_event = M68K_EVENT(M68K_EVENT_FAULT, m_access | (guard.signal == SIGBUS ? M68K_FAULT_BUS : 0));
-	}
-	while (!m_event)
-	{
-		if (!m_left)
-			m_event = M68K_EVENT(M68K_EVENT_POLL, 0);
-		else if (isStopped())
-			m_event = M68K_EVENT(M68K_EVENT_HALT, 1);
-		else if (!RunCompiled())
 			Step();
+		}
+		else
+		{
+			m_in_exception = false;
+			if (m_loaded)
+			{
+				reg = m_saved;
+				if (m_fpu_saved)
+					fpu = m_saved_fpu;
+			}
+			m_fault_address = static_cast<uint32_t>(guard.address);
+#ifdef __APPLE__
+			// never marked as a bus error: Darwin raises SIGBUS for an inaccessible page and for one past the end of a file alike
+			m_event = M68K_EVENT(M68K_EVENT_FAULT, m_access);
+#else
+			m_event = M68K_EVENT(M68K_EVENT_FAULT, m_access | (guard.signal == SIGBUS ? M68K_FAULT_BUS : 0));
+#endif
+		}
+		while (!m_event)
+		{
+			if (!m_left)
+				m_event = M68K_EVENT(M68K_EVENT_POLL, 0);
+			// a halted CPU runs nothing, whatever the budget: without this a run with no budget never ends, and one with a budget
+			// idles through all of it (a halted CPU is never compiled: MayRunCompiled)
+			else if (isHalted())
+				m_event = M68K_EVENT(M68K_EVENT_POLL, 0);
+			// a trace exception that is due after the STOP ends the stopped state: execute() takes it
+			else if (isStopped() && !(flags & moira::State::TRACE_EXC))
+				m_event = M68K_EVENT(M68K_EVENT_HALT, 1);
+			else if (!RunCompiled())
+				Step();
+		}
 	}
-	t_guard = guard.outer;
+	catch (const moira::BusError&)
+	{
+		halt();
+	}
+	catch (const moira::AddressError&)
+	{
+		halt();
+	}
+	SetCurrentGuard(guard.outer);
 	m_instructions += static_cast<uint32_t>(allowed - m_left);
-	if (m_loaded)
-		Store(r);
+	// the registers are stored under a guard of their own (in a window): a block that cannot be written, because the host took the
+	// page away or made it read-only, is a FAULT event for a write of 4 bytes, with the block partly stored
+	uint32_t store_fault = 0;
+	if (m_loaded && !Guarded([&] { Store(r); }, &store_fault))
+	{
+		m_fault_address = store_fault;
+		m_event = M68K_EVENT(M68K_EVENT_FAULT, 4 | M68K_FAULT_WRITE);
+	}
 	if (m_trace)
 		m_trace->DumpIfDue();
 	return m_event;
@@ -720,6 +1019,18 @@ uint32_t m68k_ctx::Run(uint32_t regs_addr, uint32_t budget)
 extern "C"
 {
 __attribute__((visibility("default"))) m68k_ctx* m68k_create(uint32_t model, uint32_t lowmem, uint32_t stubs, uint32_t nstubs)
+{
+#ifdef M68K_BRIDGED_BUILD
+	(void) model, (void) lowmem, (void) stubs, (void) nstubs;
+	std::fprintf(stderr, "libdarling-m68k: this build makes no context without a time zone (m68k_create_window_zone)\n");
+	return nullptr;
+#endif
+	// the host's low 4 GiB and the page after it, which nothing maps
+	return m68k_create_window(model, 0, kFourGiB + static_cast<uint64_t>(sysconf(_SC_PAGESIZE)), lowmem, stubs, nstubs);
+}
+
+static m68k_ctx* CreateWindow(uint32_t model, uint64_t base, uint64_t size, uint32_t lowmem, uint32_t stubs, uint32_t nstubs,
+	const int32_t* zone)
 {
 	moira::CPUModel cpu;
 	moira::CPModel fpu = moira::CPModel::NONE;
@@ -735,6 +1046,16 @@ __attribute__((visibility("default"))) m68k_ctx* m68k_create(uint32_t model, uin
 			std::fprintf(stderr, "libdarling-m68k: unknown CPU model %u\n", model);
 			return nullptr;
 	}
+	// the window is whole host pages, with the 4 GiB of the guest's addresses and a page after them that is PROT_NONE like the
+	// rest: an access that the engine did not wrap would land there. Nothing in it is a hole (the caller keeps unused pages
+	// PROT_NONE), so a fault is always in a mapping.
+	const uint64_t page = static_cast<uint64_t>(sysconf(_SC_PAGESIZE));
+	if (base & (page - 1) || base > UINT64_MAX - size || size < kFourGiB + page || base + size > UINTPTR_MAX)
+	{
+		std::fprintf(stderr, "libdarling-m68k: bad window at 0x%llx of 0x%llx bytes\n", static_cast<unsigned long long>(base),
+			static_cast<unsigned long long>(size));
+		return nullptr;
+	}
 	// the 68000 and 68010 have 24-bit addresses: the stubs must be where their instruction fetches find them
 	const uint64_t limit = model <= M68K_MODEL_68010 ? 1ull << 24 : kFourGiB;
 	if (lowmem < M68K_LOWMEM_SIZE || (lowmem & 3) || static_cast<uint64_t>(lowmem) + M68K_LOWMEM_SIZE > kFourGiB
@@ -744,15 +1065,51 @@ __attribute__((visibility("default"))) m68k_ctx* m68k_create(uint32_t model, uin
 		return nullptr;
 	}
 
-	auto* ctx = new m68k_ctx(reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(lowmem)), stubs, nstubs,
-		m68k_parse_trace_env());
+	auto* ctx = new m68k_ctx(static_cast<uintptr_t>(base), lowmem, stubs, nstubs, m68k_parse_trace_env());
 	ctx->setModel(cpu);
 	ctx->setCPModel(fpu);
-	ctx->reset();
+	// the handlers come first: the context's first stores to the block of low memory are under the guard of a window
+	if (!InstallHandlers())
+	{
+		std::fprintf(stderr, "libdarling-m68k: cannot create the thread key of the fault guard\n");
+		delete ctx;
+		return nullptr;
+	}
+	if (!ctx->Init(zone))
+	{
+		std::fprintf(stderr, "libdarling-m68k: the block of low memory at 0x%x cannot be written\n", lowmem);
+		delete ctx;
+		RemoveHandlers();
+		return nullptr;
+	}
 	if (model >= M68K_MODEL_68020)
 		ctx->CreateJit();
-	InstallHandlers();
 	return ctx;
+}
+
+__attribute__((visibility("default"))) m68k_ctx* m68k_create_window(uint32_t model, uint64_t base, uint64_t size, uint32_t lowmem,
+	uint32_t stubs, uint32_t nstubs)
+{
+#ifdef M68K_BRIDGED_BUILD
+	// a zone is the caller's to give here (m68k_create_window_zone): the time zone is not looked up by the engine
+	(void) model, (void) base, (void) size, (void) lowmem, (void) stubs, (void) nstubs;
+	std::fprintf(stderr, "libdarling-m68k: this build makes no context without a time zone (m68k_create_window_zone)\n");
+	return nullptr;
+#else
+	return CreateWindow(model, base, size, lowmem, stubs, nstubs, nullptr);
+#endif
+}
+
+__attribute__((visibility("default"))) m68k_ctx* m68k_create_window_zone(uint32_t model, uint64_t base, uint64_t size, uint32_t lowmem,
+	uint32_t stubs, uint32_t nstubs, int32_t zone_seconds)
+{
+	return CreateWindow(model, base, size, lowmem, stubs, nstubs, &zone_seconds);
+}
+
+__attribute__((visibility("default"))) void m68k_set_time_zone(m68k_ctx* ctx, int32_t zone_seconds)
+{
+	if (ctx)
+		ctx->SetZone(zone_seconds);
 }
 
 __attribute__((visibility("default"))) uint32_t m68k_run(m68k_ctx* ctx, uint32_t regs, uint32_t budget)
@@ -795,9 +1152,12 @@ __attribute__((visibility("default"))) uint32_t m68k_fault_address(const m68k_ct
 
 __attribute__((visibility("default"))) void m68k_clock_sync(const m68k_ctx* ctx)
 {
-	ctx->StoreZone();
-	ctx->StoreTicks();
-	ctx->StoreTime();
+	ctx->ClockSync();
+}
+
+__attribute__((visibility("default"))) uint32_t m68k_clock_sync_w(const m68k_ctx* ctx)
+{
+	return ctx && ctx->ClockSync() ? 0U : 1U;
 }
 
 __attribute__((visibility("default"))) uint32_t m68k_trace_enabled(const m68k_ctx* ctx)
@@ -815,6 +1175,22 @@ __attribute__((visibility("default"))) void m68k_trace_set_traps(m68k_ctx* ctx, 
 {
 	if (ctx && ctx->Trace())
 		ctx->Trace()->SetTraps(entries_addr, count);
+}
+
+// The tables are read under the guard in a window, the names that the descriptors point to included. A fault ends the call with 1,
+// with the tables as the reads that did not fault left them (what the call had allocated so far is not given back).
+__attribute__((visibility("default"))) uint32_t m68k_trace_set_lowmem_map_w(m68k_ctx* ctx, uint32_t bitmap_addr, uint32_t bitmap_bytes)
+{
+	if (!ctx || !ctx->Trace())
+		return 0;
+	return ctx->Guarded([&] { ctx->Trace()->SetLowmemMap(bitmap_addr, bitmap_bytes); }) ? 0U : 1U;
+}
+
+__attribute__((visibility("default"))) uint32_t m68k_trace_set_traps_w(m68k_ctx* ctx, uint32_t entries_addr, uint32_t count)
+{
+	if (!ctx || !ctx->Trace())
+		return 0;
+	return ctx->Guarded([&] { ctx->Trace()->SetTraps(entries_addr, count); }) ? 0U : 1U;
 }
 
 __attribute__((visibility("default"))) void m68k_trace_dump(m68k_ctx* ctx)

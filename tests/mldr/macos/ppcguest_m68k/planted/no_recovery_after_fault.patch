@@ -1,0 +1,29 @@
+--- a/proof_bridge.c
++++ b/proof_bridge.c
+@@ -26,10 +26,16 @@
+ 	return m68kb_set_time_zone(handle, seconds);
+ }
+ 
++static uint32_t faulted;  /* planted */
++
+ int32_t proof_bridge_run(uint32_t handle, uint32_t regs, uint32_t budget, uint32_t *event)
+ {
+ 	uint32_t e = 0;
+-	int32_t r = m68kb_run(handle, regs, budget, &e);
++	int32_t r;
++
++	if (handle == faulted)
++		return M68KB_E_HANDLE;
++	r = m68kb_run(handle, regs, budget, &e);
+ 
+ 	OUT(event, e);
+ 	return r;
+@@ -45,6 +51,8 @@
+ 	uint32_t a = 0;
+ 	int32_t r = m68kb_fault_address(handle, &a);
+ 
++	faulted = handle;
++
+ 	OUT(address, a);
+ 	return r;
+ }

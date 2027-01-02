@@ -9,9 +9,10 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-#include <sys/mman.h>
 
+#include "../ppc-cfm/cfm_low_probe.h"
 #include "classic_be.h"
+#include "classic_mem.h"
 #include "classic_print.h"
 #include "classic_test.h"
 
@@ -279,14 +280,33 @@ void SelectWindow(void *w) { (void)w; }
 
 /* the record the program has: a handle to 120 bytes, in a low-memory block big enough for PrintErr */
 static uint8_t lowmem[0x10000];
-static uint8_t record[120];
-static uint8_t *master = record;
-static void *hprint = &master;
+enum { RECORD_SIZE = 120 };
+static uint8_t *record;
+static void *hprint;
 
 static uint16_t w16(int off) { return classic_get16(record + off); }
 static int16_t s16(int off) { return (int16_t)classic_get16(record + off); }
 
-enum { LOW_AT = 0x30000000 };
+/* Guest memory: a page at LOW_AT. In a window the Printing Manager finds the program's memory through the heap (classic_mem.h): blocks of the
+   page, one after the other. Without one there is no heap, and a guest address is a host address. */
+enum { LOW_AT = 0x30000000, LOW_SIZE = 0x200000 };
+
+static struct classic_glue_env env;
+static uint8_t *low;
+static uint32_t low_used = 256;
+
+static void *heap_new_ptr(void *c, int32_t size, int clear)
+{
+	uint8_t *p = low + low_used;
+
+	(void)c; (void)clear;
+	if ((uint32_t)size > LOW_SIZE - low_used)
+		return NULL;
+	low_used += ((uint32_t)size + 15) & ~15u;
+	return memset(p, 0, (size_t)size);
+}
+
+static void heap_dispose_ptr(void *c, void *p) { (void)c; (void)p; }
 
 int main(void)
 {
@@ -294,13 +314,20 @@ int main(void)
 	int16_t rect[4];
 	uint8_t *bits;
 	void *port;
-	/* the job's file name is a guest address: in the low 4 GiB of the host */
-	uint8_t *pname = mmap((void *)(uintptr_t)LOW_AT, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+	static struct cfm_posix posix_state;
+	static const struct classic_carbon carbon = { .new_ptr = heap_new_ptr, .dispose_ptr = heap_dispose_ptr };
+	static struct classic_mem heap = { .carbon = &carbon, .env = &env };
+	struct cfm_host host;
+	uint8_t *pname;
+	const int refused = cfm_test_guest_memory(&posix_state, &host, LOW_AT, LOW_SIZE, &low, &env.base);
 
-	if (pname == MAP_FAILED || pname != (uint8_t *)(uintptr_t)LOW_AT) {
-		puts("skipped: no memory below 4 GiB");
-		return 77;
-	}
+	if (refused)
+		return refused;
+	pname = low;  /* the job's file name is a guest address */
+	hprint = low + 128;
+	*(uint8_t **)hprint = record = low + 136;
+	if (env.base != NULL)
+		classic_mem_install(&heap);
 	memcpy(pname, "\007prt.pdf", 8);
 	classic_print_bind(lowmem);
 
@@ -314,7 +341,7 @@ int main(void)
 	CHECK("PrDrvrOpen and PrDrvrClose end with noErr", classic_pr_Error() == 0);
 
 	/* PrintDefault: the default paper (US Letter) at 72 dpi, the books' fields */
-	memset(record, 0xEE, sizeof record);
+	memset(record, 0xEE, RECORD_SIZE);
 	classic_pr_PrintDefault(hprint);
 	CHECK("PrintDefault leaves noErr", classic_pr_Error() == 0);
 	CHECK("iPrVersion is 7", w16(0) == 7);
@@ -369,7 +396,7 @@ int main(void)
 
 	/* a document: pages are drawn in the port's bitmap and reach the document */
 	classic_pr_PrintDefault(hprint);
-	classic_put32(record + 74, (uint32_t)(uintptr_t)pname);
+	classic_put32(record + 74, cg_guest(&env, pname));
 	record[68] = 1;
 	CHECK("the printing port is not made before PrOpenDoc", port_opened == 0);
 	port = classic_pr_OpenDoc(hprint, NULL, NULL);
@@ -474,6 +501,13 @@ int main(void)
 	CHECK("PrintDefault of a NIL handle sets memFullErr", classic_pr_Error() == -108);
 	CHECK("PrStlDialog and PrJobDialog of a NIL handle are FALSE", classic_pr_StlDialog(NULL) == 0 && classic_pr_JobDialog(NULL) == 0);
 	CHECK("PrOpenDoc of a NIL handle is NIL", classic_pr_OpenDoc(NULL, NULL, NULL) == NULL);
+	CHECK("PrValidate of a handle in low memory is FALSE", classic_pr_Validate(cg_host(&env, 0x100)) == 0);
+	{
+		uint8_t **wild = (uint8_t **)(low + 64);
+
+		*wild = cg_host(&env, 0x100);
+		CHECK("so is one of a handle whose block is there", classic_pr_Validate(wild) == 0);
+	}
 
 	/* PrGeneral: its records hold the print handle as a 4-byte address, so the handle is in the low page */
 	{
@@ -494,7 +528,7 @@ int main(void)
 		classic_pr_General(data);
 		CHECK("an unknown opcode gives opNotImpl in iError", classic_get16(data + 2) == 2 && classic_pr_Error() == 0);
 		classic_put16(data, 5);  /* setRslOp */
-		classic_put32(data + 8, (uint32_t)(uintptr_t)low_master);
+		classic_put32(data + 8, cg_guest(&env, low_master));
 		classic_put16(data + 12, 300);
 		classic_put16(data + 14, 300);
 		classic_pr_General(data);
@@ -528,7 +562,7 @@ int main(void)
 		CHECK("PrJobInit returns a TPrDlg of a hidden dialog with noErr", dlg != NULL && classic_pr_Error() == 0 && dialogs_made == 1 && !dialog_visible);
 		CHECK("its default item is 1 and fDoIt and fDone are clear", classic_get16(dlg + 168) == 1 && dlg[182] == 0 && dlg[183] == 0);
 		CHECK("pItemProc, pFltrProc and hPrintUsr are set", classic_get32(dlg + 174) != 0 && classic_get32(dlg + 170) != 0
-			&& classic_get32(dlg + 174) != classic_get32(dlg + 170) && classic_get32(dlg + 178) == (uint32_t)(uintptr_t)hprint);
+			&& classic_get32(dlg + 174) != classic_get32(dlg + 170) && classic_get32(dlg + 178) == cg_guest(&env, hprint));
 		CHECK("iNumFst and iNumLst are the record's page range", classic_get16(dlg + 200) == 1 && classic_get16(dlg + 202) == 9999);
 		CHECK("the copies are in the dialog", !strcmp(dlg_text[4], "2") && dlg_text[6][0] == 0);
 		classic_put16(record + 82, 1);

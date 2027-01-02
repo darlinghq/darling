@@ -66,14 +66,25 @@ static int is_68k(void *ctx, uint32_t address)
 }
 
 enum { THREADS = 8, PER_THREAD = 7 };
-static pthread_barrier_t start;
+/* what a barrier does, which macOS has none of: the threads go on when all of them have come */
+static struct { pthread_mutex_t lock; pthread_cond_t all; unsigned come; } start = { PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, 0 };
+
+static void start_together(void)
+{
+	pthread_mutex_lock(&start.lock);
+	if (++start.come == THREADS)
+		pthread_cond_broadcast(&start.all);
+	while (start.come < THREADS)
+		pthread_cond_wait(&start.all, &start.lock);
+	pthread_mutex_unlock(&start.lock);
+}
 
 static void *register_run(void *arg)
 {
 	uint32_t base = (uint32_t)(uintptr_t)arg, i;
 	unsigned bad = 0;
 
-	pthread_barrier_wait(&start);
+	start_together();
 	for (i = 0; i < PER_THREAD; i++)
 		bad += classic_callable_register(base + 2 * i, (void *)tm_fire) != NULL;
 	return (void *)(uintptr_t)bad;
@@ -131,7 +142,6 @@ int main(void)
 		&& convert(STACK_AT + 0x20) == (void *)nm_respond);
 
 	/* eight threads register 7 different routines each, started together: none is lost */
-	pthread_barrier_init(&start, NULL, THREADS);
 	for (i = 0; i < THREADS; i++)
 		pthread_create(&th[i], NULL, register_run, (void *)(uintptr_t)(0x10000 + 0x100 * i));
 	for (i = 0; i < THREADS; i++) {

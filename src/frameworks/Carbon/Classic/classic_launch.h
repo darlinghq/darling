@@ -69,6 +69,7 @@ struct classic_launch {
 	enum classic_kind kind;                 /* CODE, or CFM68K: prepared by classic_cfm68k_load into cfm68k */
 	struct classic_cfm68k_app *cfm68k;      /* a CFM-68K application's prepared container (kind CFM68K only; allocated, freed by classic_launch_free) */
 	struct classic_region init_block;       /* CFM68K: the fragment initialization block at its start (cfm_initblock.h), then a copy of the container it locates */
+	struct classic_region file_names;       /* the names block of classic_files_bind, where guest memory has a base (env.base), else empty */
 	uint32_t main_result;                   /* CFM68K: what the application's main returned (D0), once it has run */
 	uint32_t app_term;                      /* CFM68K: the vector of the application's termination routine, once its init succeeded (0: none yet); task C5-4a runs it at quit */
 	struct classic_lm lm;
@@ -91,6 +92,9 @@ struct classic_launch {
 	/* The launcher's PowerPC host (cfm_host_posix.h), set by classic_launch: the fragments of PowerPC code a 68k program loads are prepared and
 	   called through it (classic_cfm_set_powerpc, the Mixed Mode switch of classic_run.c). NULL where nothing can run PowerPC code (the host tests). */
 	const struct cfm_host *ppc_host;
+	/* Optional: makes the 68k engine for classic_run where a guest address is not a host address (env.base is not NULL): what m68k_create does,
+	   over the guest memory at env.base. The arguments are m68k_create's. NULL where a guest address is a host address, as in LaunchCFMApp. */
+	struct m68k_ctx *(*create_engine)(const struct classic_glue_env *env, uint32_t model, uint32_t lowmem, uint32_t stubs, uint32_t nstubs);
 };
 
 /* Prepares the program at path (file is cfm_file_load's unwrapped MacBinary record when loaded, else NULL): 0 if it is ready to
