@@ -264,7 +264,8 @@ int main(int argc, char **argv)
 		id knownBefore = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("ClassicKnownPrograms"), (__bridge CFStringRef)kClassic));
 		for (NSString *key in @[ @"ClassicScreenDepth", @"ClassicScreenDepth.TSTa", @"ClassicScreenDepth.TSTb", @"ClassicScreenSize", @"ClassicScreenSize.TSTa",
 		                          @"ClassicRememberedDepth.TSTa", @"ClassicRememberedDepth.TSTb",
-		                          @"ClassicControlLook", @"ClassicControlLook.TSTa", @"ClassicControlLook.TSTb" ])
+		                          @"ClassicControlLook", @"ClassicControlLook.TSTa", @"ClassicControlLook.TSTb",
+		                          @"ClassicFonts", @"ClassicFonts.TSTa", @"ClassicFonts.TSTb", @"ClassicFontNames" ])
 			Run(@"/usr/bin/defaults", @[ @"delete", kClassic, key ], NULL);
 		NSMutableDictionary *known = [NSMutableDictionary dictionaryWithDictionary:[knownBefore isKindOfClass:[NSDictionary class]] ? knownBefore : @{}];
 		known[@"TSTb"] = @"Second Test Program";
@@ -528,6 +529,29 @@ int main(int argc, char **argv)
 		CHECK([DefaultsRead(kClassic, @"ClassicControlLook.TSTa") isEqualToString:@"auto"], "Automatic for one program writes auto");
 		ChooseItem(firstLook, 0);
 		CHECK(DefaultsRead(kClassic, @"ClassicControlLook.TSTa") == nil, "Same as for all programs removes the program's controls key");
+		// the fonts in the programs' lists, for every program and for one, and the names of the classic ones
+		NSPopUpButton *fonts = (NSPopUpButton *)Control(@"ClassicFonts", 0);
+		CHECK(fonts != nil && [[fonts itemTitles] isEqualToArray:(@[ @"All fonts", @"Only classic fonts" ])] && [fonts indexOfSelectedItem] == 0,
+		      "the fonts of every program: all or only classic ones; unset is all: %s", [[[fonts itemTitles] description] UTF8String]);
+		ChooseItem(fonts, 1);
+		CHECK([DefaultsRead(kClassic, @"ClassicFonts") isEqualToString:@"classic"], "Only classic fonts writes ClassicFonts classic: %s", [DefaultsRead(kClassic, @"ClassicFonts") UTF8String]);
+		NSPopUpButton *firstFonts = (NSPopUpButton *)Control(@"ClassicFonts.TSTa", 0);
+		CHECK(firstFonts != nil && [[firstFonts itemTitles] isEqualToArray:(@[ @"Same as for all programs", @"All fonts", @"Only classic fonts" ])],
+		      "a program's fonts popup: %s", [[[firstFonts itemTitles] description] UTF8String]);
+		ChooseItem(firstFonts, 1);
+		CHECK([DefaultsRead(kClassic, @"ClassicFonts.TSTa") isEqualToString:@"all"] && [DefaultsRead(kClassic, @"ClassicFonts") isEqualToString:@"classic"],
+		      "a program can have all fonts while the others have the classic ones: %s", [DefaultsRead(kClassic, @"ClassicFonts.TSTa") UTF8String]);
+		CHECK([[programs titleOfSelectedItem] hasSuffix:@"(own settings)"], "a program with its own fonts is marked: %s", [[programs titleOfSelectedItem] UTF8String]);
+		ChooseItem(firstFonts, 0);
+		CHECK(DefaultsRead(kClassic, @"ClassicFonts.TSTa") == nil, "Same as for all programs removes the program's fonts key");
+		ChooseItem(fonts, 0);
+		CHECK(DefaultsRead(kClassic, @"ClassicFonts") == nil, "All fonts removes ClassicFonts");
+		NSTextField *fontNames = (NSTextField *)Control(@"ClassicFontNames", 0);
+		CHECK([fontNames isKindOfClass:[NSTextField class]] && [fontNames isEditable] && [[fontNames stringValue] length] == 0, "the names of the classic fonts: a field, empty when unset");
+		TypeInto(fontNames, @"Times, Geneva");
+		CHECK([DefaultsRead(kClassic, @"ClassicFontNames") isEqualToString:@"Times, Geneva"], "typed names are written: %s", [DefaultsRead(kClassic, @"ClassicFontNames") UTF8String]);
+		TypeInto(fontNames, @"");
+		CHECK(DefaultsRead(kClassic, @"ClassicFontNames") == nil, "an empty field removes the names");
 		// the depth that a program switched to itself: shown, and forgotten with the button
 		ChooseProgram(@"TSTa");
 		NSTextField *remembered = (NSTextField *)Control(@"ClassicRememberedDepth.TSTa", 0);

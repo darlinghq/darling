@@ -86,7 +86,7 @@ static const CGFloat kFooterHeight = 38;    // Apply and Revert below a section 
     NSArray<NSArray<NSString *> *> *_classicPrograms;   // @[name, creator], by name
     NSString *_classicCreator;        // the program chosen, nil without any
     NSPopUpButton *_classicPopup;
-    DPRow *_classicDepth, *_classicSize, *_classicLook;
+    DPRow *_classicDepth, *_classicSize, *_classicLook, *_classicFonts;
     DPRememberedRow *_classicRemembered;
     NSMutableArray<NSView *> *_classicViews;            // the chosen program's rows
     CGFloat _classicBaseHeight, _classicRowsHeight;     // the section without them, and theirs
@@ -569,7 +569,7 @@ static NSString *DisplayNameOfBundle(NSBundle *bundle, NSString *path)
     [line setBoxType:NSBoxSeparator];
     [view addSubview:line];
     y += 12;
-    y = [self addCaption:NSLocalizedString(@"A program's own depth, size and controls win over the settings for all programs. The popup lists the classic programs started so far, with their creator codes. A program that switches the colours of the screen itself starts with those colours the next time, unless a depth is set here; Forget makes it start as it did at first.", nil)
+    y = [self addCaption:NSLocalizedString(@"A program's own depth, size, controls and fonts win over the settings for all programs. The popup lists the classic programs started so far, with their creator codes. A program that switches the colours of the screen itself starts with those colours the next time, unless a depth is set here; Forget makes it start as it did at first.", nil)
                   toView:view x:kMargin y:y width:fullWidth] + 12;
 
     NSFont *font = [NSFont systemFontOfSize:[NSFont systemFontSize]];
@@ -592,6 +592,8 @@ static NSString *DisplayNameOfBundle(NSBundle *bundle, NSString *path)
                                   section:section perApplication:NO toView:view y:&y];
     _classicLook = [self addRowForSetting:[DPSection classicControlLookSettingForCreator:@"????" title:NSLocalizedString(@"Controls", nil)]
                                   section:section perApplication:NO toView:view y:&y];
+    _classicFonts = [self addRowForSetting:[DPSection classicFontsSettingForCreator:@"????" title:NSLocalizedString(@"Fonts", nil)]
+                                   section:section perApplication:NO toView:view y:&y];
     _classicViews = [[[view subviews] subarrayWithRange:NSMakeRange(first, [[view subviews] count] - first)] mutableCopy];
     _classicRowsHeight = y - top;
     *yPointer = y;
@@ -603,8 +605,9 @@ static NSString *DisplayNameOfBundle(NSBundle *bundle, NSString *path)
     DPSetting *depth = [DPSection classicDepthSettingForCreator:creator title:nil];
     DPSetting *size = [DPSection classicSizeSettingForCreator:creator title:nil];
     DPSetting *look = [DPSection classicControlLookSettingForCreator:creator title:nil];
+    DPSetting *fonts = [DPSection classicFontsSettingForCreator:creator title:nil];
     return [depth storedValueInDomain:depth.domain] != nil || [size storedValueInDomain:size.domain] != nil ||
-        [look storedValueInDomain:look.domain] != nil;
+        [look storedValueInDomain:look.domain] != nil || [fonts storedValueInDomain:fonts.domain] != nil;
 }
 
 - (NSString *)classicTitleForProgram:(NSArray<NSString *> *)program
@@ -655,15 +658,18 @@ static NSString *DisplayNameOfBundle(NSBundle *bundle, NSString *path)
                                                              title:[NSString stringWithFormat:NSLocalizedString(@"%@ size", nil), title]];
     _classicLook.setting = [DPSection classicControlLookSettingForCreator:program[1]
         title:NSLocalizedString(@"Controls", nil)];
+    _classicFonts.setting = [DPSection classicFontsSettingForCreator:program[1] title:NSLocalizedString(@"Fonts", nil)];
     _classicRemembered.setting = [DPSection classicRememberedDepthForCreator:program[1]];
     [_classicDepth.control setToolTip:_classicDepth.setting.key];
     [_classicSize.control setToolTip:_classicSize.setting.key];
     [_classicLook.control setToolTip:_classicLook.setting.key];
+    [_classicFonts.control setToolTip:_classicFonts.setting.key];
     [_classicRemembered.label setToolTip:_classicRemembered.setting.key];
     [_classicRemembered.button setToolTip:[_classicRemembered.setting.key stringByAppendingString:@" forget"]];
     [self refreshRow:_classicDepth];
     [self refreshRow:_classicSize];
     [self refreshRow:_classicLook];
+    [self refreshRow:_classicFonts];
     [self refreshRememberedRow:_classicRemembered];
 }
 
@@ -828,7 +834,7 @@ static BOOL ValuesEqual(id a, id b)
         written = [legacy writeUserValue:nil toDomain:domain] && written;
     }
     [self refreshRow:row];
-    if (row == _classicDepth || row == _classicSize || row == _classicLook)
+    if (row == _classicDepth || row == _classicSize || row == _classicLook || row == _classicFonts)
         [self markClassicPrograms];
     if (written)
         [self say:[NSString stringWithFormat:NSLocalizedString(@"%@ saved. It applies to applications started from now on.", nil), setting.title] error:NO];

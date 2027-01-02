@@ -44,4 +44,5 @@
 + (DPSetting *)classicRememberedDepthForCreator:(NSString *)creator;
 + (DPSetting *)classicSizeSettingForCreator:(NSString *)creator title:(NSString *)title;
 + (DPSetting *)classicControlLookSettingForCreator:(NSString *)creator title:(NSString *)title;
++ (DPSetting *)classicFontsSettingForCreator:(NSString *)creator title:(NSString *)title;
 @end

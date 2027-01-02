@@ -166,6 +166,37 @@ static DPSetting *Identity(NSString *key, NSString *title, NSString *help, NSStr
     return s;
 }
 
+// The fonts in the list of a classic program (classic_screen.h): for every program, or (with a creator
+// code) for the programs of that creator, which can have all fonts while the others have the classic ones.
++ (DPSetting *)classicFontsSettingForCreator:(NSString *)creator title:(NSString *)title
+{
+    NSString *all = NSLocalizedString(@"All fonts", nil), *classic = NSLocalizedString(@"Only classic fonts", nil);
+    if (creator == nil) {
+        DPSetting *s = Choice(@"ClassicFonts", kClassic, DPScopeUser,
+            NSLocalizedString(@"Fonts of classic programs", nil),
+            NSLocalizedString(@"Some programs cannot cope with hundreds of fonts. A document still gets a font that is not listed.", nil),
+            all, @[ @"classic" ], @[ classic ]);
+        s.defaultTitle = all;
+        return s;
+    }
+    DPSetting *s = Choice([@"ClassicFonts." stringByAppendingString:creator], kClassic, DPScopeUser, title, nil,
+        NSLocalizedString(@"as for all programs", nil), @[ @"all", @"classic" ], @[ all, classic ]);
+    s.defaultTitle = NSLocalizedString(@"Same as for all programs", nil);
+    return s;
+}
+
+// The names of the classic fonts, separated by commas; the Font Manager's own list (QDFonts.c) when it is not set
++ (DPSetting *)classicFontNamesSetting
+{
+    DPSetting *s = [DPSetting settingWithKey:@"ClassicFontNames" domain:kClassic kind:DPKindText scope:DPScopeUser
+        title:NSLocalizedString(@"Classic fonts", nil)
+        help:nil
+        defaultText:NSLocalizedString(@"the fonts of the first Macs", nil)];
+    s.stringLimit = 1024;
+    s.placeholder = NSLocalizedString(@"Chicago, Geneva, Monaco, Times...", nil);
+    return s;
+}
+
 + (NSArray<DPSetting *> *)applicationSettings
 {
     return @[
@@ -392,7 +423,7 @@ static DPSetting *Identity(NSString *key, NSString *title, NSString *help, NSStr
         section.title = NSLocalizedString(@"Classic", nil);
         section.note = NSLocalizedString(@"Classic Mac OS programs (68K and PowerPC) read these settings when they start: a change applies to programs started afterwards.", nil);
         section.userSettings = @[ [self classicDepthSettingForCreator:nil title:nil], [self classicSizeSettingForCreator:nil title:nil],
-            [self classicControlLookSettingForCreator:nil title:nil] ];
+            [self classicControlLookSettingForCreator:nil title:nil], [self classicFontsSettingForCreator:nil title:nil], [self classicFontNamesSetting] ];
         [list addObject:section];
 
         // Application lifecycle (the section's own controls are the global value and the per-application list)
