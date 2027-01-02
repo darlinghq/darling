@@ -1416,6 +1416,7 @@ darling_listed_test(cocotron_coretext_cjk_fallback_language src/external/cocotro
 darling_listed_test(cocotron_coretext_collection_constants src/external/cocotron/tests/coretext-collection-constants.c ARCHS x86_64 i386 LIBRARIES CoreText)
 darling_listed_test(cocotron_coretext_collection_monospace_trait src/external/cocotron/tests/coretext-collection-monospace-trait.m ARCHS x86_64 i386 LIBRARIES AppKit CoreText)
 darling_listed_test(cocotron_coretext_copy_image_for_glyph src/external/cocotron/tests/coretext-copy-image-for-glyph.c ARCHS x86_64 i386 LIBRARIES CoreText)
+darling_listed_test(cocotron_coretext_coregraphics_calls_memory src/external/cocotron/tests/coretext-coregraphics-calls-memory.c ARCHS x86_64 i386 LIBRARIES CoreText CoreGraphics CoreFoundation)
 darling_listed_test(cocotron_coretext_ctfont_nsfont_messages src/external/cocotron/tests/coretext-ctfont-nsfont-messages.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreText)
 darling_listed_test(cocotron_coretext_default_weights src/external/cocotron/tests/coretext-default-weights.c ARCHS x86_64 i386 LIBRARIES CoreText)
 darling_listed_test(cocotron_coretext_draw_glyphs_state src/external/cocotron/tests/coretext-draw-glyphs-state.m ARCHS x86_64 i386 LIBRARIES CoreFoundation CoreGraphics CoreText)

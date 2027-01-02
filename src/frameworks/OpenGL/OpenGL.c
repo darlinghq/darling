@@ -1319,6 +1319,12 @@ struct _CGLWindow {
     int swapping, surface_changes;
     // The size of the buffer that the last swap attached, on Wayland; 0 before one (guarded by g_windowsMutex).
     EGLint swapped_width, swapped_height;
+    // The thread of the last swap and when it was made (guarded by g_windowsMutex; 0 before one).
+    pthread_t swapper;
+    uint64_t swapped_at;
+    // A size that _CGLResizeWindowSurface() left for the swapper to give to the window; NULL resize: none.
+    void (*resize)(void *native_window, int width, int height, int dx, int dy);
+    int resize_width, resize_height;
     struct _CGLWindow *next;
 };
 
@@ -1391,6 +1397,13 @@ static EGLBoolean swapWindowSurface(EGLDisplay owner, EGLSurface surface, const 
             window->swapped_width = width;
             window->swapped_height = height;
         }
+        window->swapper = pthread_self();
+        window->swapped_at = cgl_monotonic_ns();
+        // Between two frames of this thread, so nothing of it is drawing into a buffer of the old size.
+        if (window->resize != NULL) {
+            window->resize(window->native_window, window->resize_width, window->resize_height, 0, 0);
+            window->resize = NULL;
+        }
         if (window->surface_changes > 0)
             pthread_cond_broadcast(&g_windowsChanged);
     }
@@ -1426,6 +1439,26 @@ CGL_EXPORT void _CGLEndWindowSurfaceChange(void *native_window) {
     struct _CGLWindow *window = findWindow(EGL_NO_SURFACE, native_window);
     if (window != NULL && window->surface_changes > 0 && --window->surface_changes == 0)
         pthread_cond_broadcast(&g_windowsChanged);
+    pthread_mutex_unlock(&g_windowsMutex);
+}
+
+// The EGL platform library is not safe against a new size of the window while another thread draws a frame for it: it can
+// attach a buffer of the old size and report the new one. So while another thread is drawing, the size is left for it to
+// apply after its swap. A thread that has not swapped for a while is taken to be between frames.
+CGL_EXPORT void _CGLResizeWindowSurface(void *native_window, int width, int height,
+    void (*resize)(void *native_window, int width, int height, int dx, int dy)) {
+    pthread_mutex_lock(&g_windowsMutex);
+    struct _CGLWindow *window = findWindow(EGL_NO_SURFACE, native_window);
+    if (window != NULL && window->swapped_at != 0 && !pthread_equal(window->swapper, pthread_self())
+        && cgl_monotonic_ns() - window->swapped_at < 250000000ull) {
+        window->resize = resize;
+        window->resize_width = width;
+        window->resize_height = height;
+    } else {
+        if (window != NULL)
+            window->resize = NULL;
+        resize(native_window, width, height, 0, 0);
+    }
     pthread_mutex_unlock(&g_windowsMutex);
 }
 
@@ -1485,7 +1518,7 @@ static CGLWindowRef createWindow(EGLDisplay owner, EGLConfig owner_config, void 
                                  int opaque) {
     if (!native_window || owner == EGL_NO_DISPLAY)
         return NULL;
-    struct _CGLWindow *window = malloc(sizeof(*window));
+    struct _CGLWindow *window = calloc(1, sizeof(*window));
     if (!window)
         return NULL;
     window->display = owner;
