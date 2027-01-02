@@ -1159,6 +1159,7 @@ foreach (entry IN ITEMS
 		"appkit_layout_huge_sizes|cocotron/tests/appkit-layout-huge-sizes.m|AppKit|DISPLAY"
 		"appkit_layout_wakeup|cocotron/tests/appkit-layout-wakeup.m|AppKit|DISPLAY"
 		"appkit_layout_solver_rounding|cocotron/tests/appkit-layout-solver-rounding.m|AppKit|DISPLAY"
+		"appkit_window_dealloc_views|cocotron/tests/appkit-window-dealloc-views.m|AppKit|DISPLAY"
 		"quartzcore_change_inside_layout|cocotron/tests/quartzcore-change-inside-layout.m|QuartzCore|"
 		"coregraphics_one_bit_text_position|cocotron/tests/coregraphics-one-bit-text-position.c|ApplicationServices|"
 		"coretext_feature_font_shaping_reuse|cocotron/tests/coretext-feature-font-shaping-reuse.m|CoreText|"
@@ -1320,6 +1321,7 @@ foreach (entry IN ITEMS
 		"appkit_button_perform_click_disabled|cocotron/tests/appkit-button-perform-click-disabled.m|AppKit|DISPLAY"
 		"appkit_button_rounded_disclosure|cocotron/tests/appkit-button-rounded-disclosure.m|AppKit|DISPLAY"
 		"appkit_cache_display_scaled_bounds|cocotron/tests/appkit-cache-display-scaled-bounds.m|AppKit|DISPLAY"
+		"appkit_cache_display_focus_ring|cocotron/tests/appkit-cache-display-focus-ring.m|AppKit,CoreGraphics|DISPLAY"
 		"appkit_color_panel_layout|cocotron/tests/appkit-color-panel-layout.m|AppKit|DISPLAY"
 		"appkit_child_window_shown_with_parent|cocotron/tests/appkit-child-window-shown-with-parent.m|AppKit|DISPLAY"
 		"appkit_ciimage_drawing|cocotron/tests/appkit-ciimage-drawing.m|AppKit,CoreGraphics,QuartzCore|"
@@ -1524,6 +1526,7 @@ foreach (entry IN ITEMS
 		"xnu_tracer_exit_status|xnu/darling/tests/tracer-exit-status.c||"
 		"xnu_ptrace_attach_starting|xnu/darling/tests/ptrace-attach-starting.c||"
 		"libkqueue_signal_two_kqueues|libkqueue/tests/signal-two-kqueues.c||"
+		"libkqueue_signal_filter_observes|libkqueue/tests/signal-filter-observes.c||"
 		"appkit_bitmap_context_defaults|cocotron/tests/appkit-bitmap-context-defaults.m|AppKit|"
 		"appkit_font_descriptor_matching|cocotron/tests/appkit-font-descriptor-matching.m|AppKit,CoreText|DISPLAY"
 		"foundation_nsusernotification_properties|foundation/tests/nsusernotification-properties.m|AppKit|"
@@ -1720,6 +1723,7 @@ foreach (entry IN ITEMS
 		"appkit_process_command_at_start|cocotron/tests/appkit-process-command-at-start.m|AppKit|DISPLAY"
 		"appkit_accessibility_server|cocotron/tests/appkit-accessibility-server.m|AppKit,ApplicationServices|DISPLAY"
 		"appkit_wayland_queued_raise|cocotron/tests/appkit-wayland-queued-raise.m|AppKit,CoreGraphics|DISPLAY"
+		"appkit_wayland_attached_sheet|cocotron/tests/appkit-wayland-attached-sheet.m|AppKit|DISPLAY"
 		"appkit_workspace_front_from_threads|cocotron/tests/appkit-workspace-front-from-threads.m|AppKit,ApplicationServices|DISPLAY"
 		"cg_display_stream_420|cocotron/tests/cg-display-stream-420.m|Cocoa,CoreGraphics,IOSurface|DISPLAY X11"
 		"foundation_keyed_unarchiver_class_hints|foundation/tests/keyed-unarchiver-class-hints.m|Foundation|")
@@ -2151,6 +2155,9 @@ darling_guest_test(thread_exit_memory ARCHS x86_64 i386 arm64)
 
 # the message handlers of the host libtiff; i386 and ppc programs get no error handlers
 darling_guest_test(tiff_message_handlers ARCHS x86_64 arm64)
+
+# what follows the tag of TIFFSetField and TIFFGetField, and a directory printed to a FILE
+darling_guest_test(tiff_fields ARCHS x86_64 arm64)
 
 # proc_info: the listed threads can be asked about
 darling_guest_test(proc_list_threads ARCHS x86_64 i386 arm64)
