@@ -3,6 +3,8 @@
 //
 // The part of the Control Manager that follows the mouse: FindControl, TrackControl, DragControl and DragRect
 #include "iigs_controls.h"
+#include "iigs_edit.h"
+#include "iigs_lists.h"
 
 #include <string.h>
 
@@ -52,7 +54,40 @@ bool iigs_control_test(struct iigs_invocation *call, struct iigs_managers *manag
 	case IIGS_CONTROL_TEXT: *part = PtInRect(where, &rect) ? PART_TEXT : 0; return true;
 	case IIGS_CONTROL_GROW: *part = PtInRect(where, &rect) ? PART_GROW : 0; return true;
 	case IIGS_CONTROL_POP_UP: *part = PtInRect(where, &rect) ? PART_POP_UP : 0; return true;
+	case IIGS_CONTROL_ICON: *part = PtInRect(where, &rect) ? PART_BUTTON : 0; return true;
+	case IIGS_CONTROL_LIST:
+		if (iigs_list_hit(managers, control, where))
+			*part = PART_LIST;
+		else {
+			struct iigs_control *bar = iigs_list_bar(managers, control);
+			if (bar)
+				return iigs_control_test(call, managers, bar, where, part);
+		}
+		return true;
 	case IIGS_CONTROL_LINE: *part = PtInRect(where, &rect) ? PART_LINE : 0; return true;
+	case IIGS_CONTROL_EDIT: {
+		if (!PtInRect(where, &rect))
+			return true;
+		struct iigs_control *bar = iigs_control_at(managers, iigs_read(record + 0x92, 4));
+		struct iigs_control *grow = iigs_control_at(managers, control->edit_grow);
+		const uint8_t *child = iigs_control_record(managers, grow);
+		if (child && grow->kind == IIGS_CONTROL_GROW && grow->edit_owner == control->handle) {
+			Rect box = iigs_unpack_rect(child + CTL_RECT);
+			if (PtInRect(where, &box))
+				*part = PART_EDIT_GROW;
+		}
+		child = iigs_control_record(managers, bar);
+		if (!*part && child && bar->kind == IIGS_CONTROL_BAR && bar->edit_owner == control->handle && bar->window == control->window) {
+			Rect box = iigs_unpack_rect(child + CTL_RECT);
+			if (PtInRect(where, &box))
+				*part = PART_EDIT_BAR;
+		}
+		if (!*part && (iigs_control_more(control, record) & CTL_CAN_BE_TARGET)) {
+			*part = PART_EDIT_TEXT;
+			return iigs_control_make_target(call, managers, control->window, control->handle);
+		}
+		return true;
+	}
 	default: break;
 	}
 	if (!PtInRect(where, &rect) || !iigs_control_mirror(managers, control, &place))
@@ -80,6 +115,8 @@ uint16_t iigs_control_find(struct iigs_invocation *call, struct iigs_managers *m
 	for (unsigned i = iigs_controls_of(managers, window, handles); i-- > 0;) {
 		struct iigs_control *control = iigs_control_at(managers, handles[i]);
 		uint16_t part = 0;
+		if (control && control->list_owner)
+			continue;
 		if (control && !iigs_control_test(call, managers, control, where, &part))
 			return 0;
 		if (part) {
@@ -302,8 +339,16 @@ static bool act(struct iigs_invocation *call, struct iigs_managers *managers, st
 		return true;
 	if (control->hooks && control->hooks->act)
 		return control->hooks->act(call, managers, control, part);
-	if (action & 0x80000000)
+	if (control->list_owner && part && !iigs_list_bar_action(call, managers, control, part, 0))
+		return false;
+	if (action & 0x80000000) {
+		record = iigs_control_record(managers, control);
+		if (!record)
+			return false;
 		action = (uint32_t)iigs_read(record + CTL_ACTION, 4);
+		if (!action && control->edit_owner && part)
+			return iigs_edit_bar_action(call, managers, control->edit_owner, part, 0);
+	}
 	if (!action)
 		return true;
 	if (action & 0x80000000)
@@ -311,7 +356,9 @@ static bool act(struct iigs_invocation *call, struct iigs_managers *managers, st
 	iigs_write(stack, 4, control->handle);
 	iigs_write(stack + 4, 2, part);
 	managers->qd->port = control->window;
-	bool go_on = iigs_guest_run(call, action, stack, sizeof(stack));
+	bool bounded = control->kind == IIGS_CONTROL_ICON || control->kind == IIGS_CONTROL_LIST || control->list_owner;
+	bool go_on = bounded ? iigs_guest_run_filter(call, action & 0xffffff, stack, sizeof(stack), NULL) :
+		iigs_guest_run(call, action, stack, sizeof(stack));
 	iigs_port_again(managers, port);
 	iigs_managers_enter(call);
 	return go_on;
@@ -323,7 +370,8 @@ static uint16_t track_part(struct iigs_invocation *call, struct iigs_managers *m
 {
 	uint16_t now = 0;
 	uint8_t *record;
-	for (struct mouse mouse = follow(managers, click);; next_place(&mouse)) {
+	struct mouse mouse = follow(managers, click);
+	for (unsigned ticks = 0;; ++ticks, next_place(&mouse)) {
 		struct iigs_window_place place;
 		uint16_t inside;
 		if (!iigs_window_place(managers, control->window, &place))
@@ -340,6 +388,11 @@ static uint16_t track_part(struct iigs_invocation *call, struct iigs_managers *m
 		}
 		if (mouse.over)
 			break;
+		if (control->kind == IIGS_CONTROL_ICON && ticks == 3600) {
+			record[CTL_HILITE] = 0;
+			iigs_control_draw(call, managers, control, part);
+			return 0;
+		}
 		if (!act(call, managers, control, action, now))
 			return 0;
 	}
@@ -392,7 +445,7 @@ static uint16_t track_bar(struct iigs_invocation *call, struct iigs_managers *ma
 	tracked.failed = false;
 	control->tracking = true;
 	const Point point = {.v = (short)(click.v - place.whole.top), .h = (short)(click.h - place.whole.left)};
-	ControlActionUPP upp = (action || (control->hooks && control->hooks->act)) && part != PART_THUMB ? NewControlActionUPP(bar_action) : NULL;
+	ControlActionUPP upp = (action || control->list_owner || (control->hooks && control->hooks->act)) && part != PART_THUMB ? NewControlActionUPP(bar_action) : NULL;
 	uint16_t result = from_part(control, TrackControl(control->host, point, upp));
 	if (upp)
 		DisposeControlActionUPP(upp);
@@ -404,8 +457,17 @@ static uint16_t track_bar(struct iigs_invocation *call, struct iigs_managers *ma
 		control->tracking = true; /* The page region stays. */
 		iigs_control_put_parts(managers, control, &place);
 		control->tracking = false;
+		if (control->list_owner)
+			iigs_list_bar_action(call, managers, control, PART_THUMB, (uint16_t)iigs_read(record + CTL_VALUE, 2));
+		else if (control->edit_owner)
+			iigs_edit_bar_action(call, managers, control->edit_owner, PART_THUMB, (uint16_t)iigs_read(record + CTL_VALUE, 2));
 	}
 	SetControlVisibility(control->host, false, false);
+	record = iigs_control_record(managers, control);
+	if (control->list_owner && record && record[CTL_HILITE] != CTL_INACTIVE) {
+		record[CTL_HILITE] = 0;
+		iigs_control_draw(call, managers, control, 0);
+	}
 	if (iigs_window_at(managers, control->window))
 		QDFlushPortBuffer(GetWindowPort(place.window), NULL);
 	SetClip(clip);
@@ -490,6 +552,10 @@ static uint16_t track_line(struct iigs_invocation *call, struct iigs_managers *m
 		.modifiers = (uint16_t)GetCurrentKeyModifiers()};
 	if (!iigs_control_make_target(call, managers, control->window, control->handle))
 		return 0;
+	if (control->kind == IIGS_CONTROL_EDIT) {
+		uint16_t error = iigs_edit_control_do(call, managers, control->handle, IIGS_LINE_CLICK, &event);
+		return error ? 0 : PART_EDIT_TEXT;
+	}
 	iigs_control_edit(managers, control, IIGS_LINE_CLICK, &event);
 	return PART_LINE;
 }
@@ -506,7 +572,29 @@ static uint16_t track_size(struct iigs_invocation *call, struct iigs_managers *m
 	return PART_GROW;
 }
 
-uint16_t iigs_control_track(struct iigs_invocation *call, struct iigs_managers *managers, uint32_t handle, Point where, uint32_t action)
+static uint16_t track_list(struct iigs_invocation *call, struct iigs_managers *managers, struct iigs_control *control, Point click,
+	uint16_t modifiers, uint32_t action)
+{
+	enum iigs_list_mode mode = iigs_list_click_mode(control, modifiers);
+	unsigned previous = 0;
+	struct mouse mouse = follow(managers, click);
+	for (unsigned ticks = 0; ticks < 3600; ++ticks, next_place(&mouse)) {
+		struct iigs_window_place place;
+		if (!iigs_window_place(managers, control->window, &place))
+			return 0;
+		Point local = {(short)(mouse.where.v + place.local.v), (short)(mouse.where.h + place.local.h)};
+		bool drag = ticks != 0 && (!mouse.over || iigs_list_hit(managers, control, local));
+		if (!iigs_list_click(call, managers, control, local, mode, drag, &previous) && !mouse.over)
+			return 0;
+		if (mouse.over)
+			return previous ? PART_LIST : 0;
+		if (!act(call, managers, control, action, PART_LIST) || !can_go_on(call))
+			return 0;
+	}
+	return 0;
+}
+
+uint16_t iigs_control_track(struct iigs_invocation *call, struct iigs_managers *managers, uint32_t handle, Point where, uint32_t action, uint16_t modifiers)
 {
 	struct iigs_control *control = iigs_control_at(managers, handle);
 	struct iigs_window_place place;
@@ -519,9 +607,26 @@ uint16_t iigs_control_track(struct iigs_invocation *call, struct iigs_managers *
 	const uint8_t *record = iigs_control_record(managers, control);
 	if (!record)
 		return 0;
-	if (control->kind == IIGS_CONTROL_BAR)
+	if (control->kind == IIGS_CONTROL_LIST) {
+		/* GUESS: arrows follow the last list clicked in the front window if there is no editor target. */
+		managers->lists.keyboard = handle;
+		if (part == PART_LIST)
+			result = track_list(call, managers, control, where, modifiers, action);
+		else {
+			struct iigs_control *bar = iigs_list_bar(managers, control);
+			result = bar ? track_bar(call, managers, bar, where, part, action) : 0;
+		}
+	} else if (control->kind == IIGS_CONTROL_BAR)
 		result = track_bar(call, managers, control, where, part, action);
-	else if (control->kind == IIGS_CONTROL_LINE)
+	else if (control->kind == IIGS_CONTROL_EDIT && part == PART_EDIT_BAR) {
+		struct iigs_control *bar = iigs_control_at(managers, iigs_read(record + 0x92, 4));
+		uint16_t subpart;
+		result = bar && bar->kind == IIGS_CONTROL_BAR && bar->host && bar->edit_owner == control->handle &&
+			iigs_control_test(call, managers, bar, local, &subpart) && subpart &&
+			track_bar(call, managers, bar, where, subpart, action) ? PART_EDIT_BAR : 0;
+	} else if (control->kind == IIGS_CONTROL_EDIT && part == PART_EDIT_GROW)
+		result = track_size(call, managers, control, where) ? PART_EDIT_GROW : 0;
+	else if (control->kind == IIGS_CONTROL_LINE || control->kind == IIGS_CONTROL_EDIT)
 		result = track_line(call, managers, control, where);
 	else if (control->kind == IIGS_CONTROL_POP_UP)
 		result = iigs_pop_up_track(call, managers, control, &place, where);
@@ -540,7 +645,7 @@ uint16_t iigs_control_track_call(struct iigs_invocation *call)
 {
 	struct iigs_managers *managers = iigs_windows_enter(call);
 	const Point where = {.v = (short)call->arguments[1], .h = (short)call->arguments[0]};
-	call->value = iigs_control_track(call, managers, call->arguments[3], where, call->arguments[2]);
+	call->value = iigs_control_track(call, managers, call->arguments[3], where, call->arguments[2], (uint16_t)GetCurrentKeyModifiers());
 	return 0;
 }
 

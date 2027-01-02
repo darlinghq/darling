@@ -66,8 +66,8 @@ const char *cfm_mm_message(enum cfm_mm_status status)
 	case CFM_MM_ERR_CONVENTION:
 		return "the procedure information does not describe a stack-based routine";
 	case CFM_MM_ERR_STACK_PARAMS:
-		return "the routine takes more parameters than the six that fit in registers, and stack parameters are not "
-			"supported";
+		return "the routine takes more than eight parameters, or more than the six in registers and the caller's stack is "
+			"not known";
 	case CFM_MM_ERR_NOT_DESCRIPTOR:
 		return "the pointer is not a routine descriptor made by NewRoutineDescriptor (68K code and static descriptors are "
 			"not supported)";
@@ -97,23 +97,35 @@ enum cfm_mm_status cfm_new_routine_descriptor(struct cfm_upp *u, uint32_t proc, 
 	return cfm_upp_thunk(u, proc, descriptor) ? CFM_MM_OK : CFM_MM_ERR_MEMORY;
 }
 
-enum cfm_mm_status cfm_call_universal(struct cfm_upp *u, cfm_invoke invoke, void *ctx, uint32_t proc,
-	uint32_t proc_info, const uint32_t *args, uint32_t *result)
+enum cfm_mm_status cfm_call_native(cfm_invoke invoke, void *ctx, uint32_t code, uint32_t proc_info, const uint32_t *args,
+	unsigned available, uint32_t *result)
 {
 	struct cfm_procinfo info;
 	uint32_t slots[CFM_INVOKE_ARGS] = { 0 }, r3;
 	enum cfm_mm_status st = cfm_procinfo_decode(proc_info, &info);
 
+	_Static_assert(CFM_MM_CALL_PARAMS <= CFM_INVOKE_ARGS, "the parameters fit in the registers of the call");
 	if (st != CFM_MM_OK)
 		return st;
-	if (info.count > CFM_MM_REG_PARAMS)
+	if (info.count > available || info.count > CFM_MM_CALL_PARAMS)
 		return CFM_MM_ERR_STACK_PARAMS;
-	if (!cfm_upp_is_thunk(u, proc))
-		return CFM_MM_ERR_NOT_DESCRIPTOR;
 	memcpy(slots, args, info.count * sizeof slots[0]);
-	r3 = invoke(ctx, proc, slots);
+	r3 = invoke(ctx, code, slots);
 	*result = info.result_size == 0 ? 0 : info.result_size == 4 ? r3 : r3 & ((1u << (8 * info.result_size)) - 1);
 	return CFM_MM_OK;
+}
+
+enum cfm_mm_status cfm_call_universal(struct cfm_upp *u, cfm_invoke invoke, void *ctx, uint32_t proc,
+	uint32_t proc_info, const uint32_t *args, unsigned available, uint32_t *result)
+{
+	struct cfm_procinfo info;
+	enum cfm_mm_status st = cfm_procinfo_decode(proc_info, &info);
+
+	if (st != CFM_MM_OK)
+		return st;
+	if (!cfm_upp_is_thunk(u, proc))
+		return CFM_MM_ERR_NOT_DESCRIPTOR;
+	return cfm_call_native(invoke, ctx, proc, proc_info, args, available, result);
 }
 
 int cfm_rd_nth(cfm_rd_read read, void *ctx, uint32_t upp, unsigned n, struct cfm_rd_record *out)

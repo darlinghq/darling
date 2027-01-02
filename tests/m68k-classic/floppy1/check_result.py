@@ -89,10 +89,9 @@ EXPECTED = [
     call("SetVol to drive 1", 0),
     call("PBHGetVInfo of the default volume", 0, struct.pack(">hh", 1, -5)),
     call("SetVol to the first volume", 0),
-    # The File Manager cannot take a volume away in the PowerPC slice, which has no DiskArbitration: the disk stays, as one that is in use does.
-    # check_floppy.c ejects one.
-    call("Eject of drive 2", -17),
-    good("drive 2 after it", 40, gcr=False),
+    # Eject unmounts the volume and empties the drive: the driver then answers offLinErr there and leaves the buffer alone
+    call("Eject of drive 2", 0),
+    read("drive 2 after it", -65, 0, 40 * 512, NONE, NONE, tags=NONE),
     good("drive 1 after all that", 48),
 ]
 

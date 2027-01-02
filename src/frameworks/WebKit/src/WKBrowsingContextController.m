@@ -20,6 +20,8 @@
 #import <WebKit/WKBrowsingContextController.h>
 #import <darling-stub-forwarding.h>
 
+// The forwarding below answers the methods of the public header.
+#pragma clang diagnostic ignored "-Wincomplete-implementation"
 @implementation WKBrowsingContextController
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {

@@ -21,6 +21,14 @@
 #ifndef _SpeechRecognition_H_
 #define _SpeechRecognition_H_
 
+#include <MacTypes.h>
+
+// SRRecognitionSystem is the class of the object; the other calls are still declared with placeholder types.
+typedef struct OpaqueSRSpeechObject* SRRecognitionSystem;
+enum {
+	kSRNotAvailable = -5100,
+};
+
 void* DisposeSRCallBackUPP(void);
 void* InvokeSRCallBackUPP(void);
 void* NewSRCallBackUPP(void);
@@ -99,7 +107,7 @@ void* SRNewPath(void);
 void* SRNewPhrase(void);
 void* SRNewRecognizer(void);
 void* SRNewWord(void);
-void* SROpenRecognitionSystem(void);
+OSErr SROpenRecognitionSystem(SRRecognitionSystem* system, OSType systemID);
 void* SRProcessBegin(void);
 void* SRProcessEnd(void);
 void* SRPutLanguageObjectIntoDataFile(void);

@@ -198,7 +198,7 @@ static NSString *FinderFolderKey(NSURL *url)
         [self reportNoApplicationForItem:item];
         return;
     }
-    [[NSWorkspace sharedWorkspace] openURL:item];
+    [FinderItemActions openItem:item withApplicationAtURL:nil];
 }
 
 // What macOS does for an item no application is set to open: an alert, which offers a search in the App Store and
@@ -224,7 +224,7 @@ static NSString *FinderFolderKey(NSURL *url)
         panel.message = [NSString stringWithFormat:@"Choose an application to open \u201c%@\u201d.",
                                                    [FinderDirectory displayNameForURL:item]];
         if ([panel runModal] == NSModalResponseOK && panel.URL != nil)
-            [[NSWorkspace sharedWorkspace] openFile:[item path] withApplication:[panel.URL path]];
+            [FinderItemActions openItem:item withApplicationAtURL:panel.URL];
     }
 }
 

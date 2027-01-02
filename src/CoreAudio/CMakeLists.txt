@@ -35,6 +35,7 @@ add_subdirectory(FluidSynth)
 add_subdirectory(CoreAudioComponent)
 add_subdirectory(AFAVFormatComponent)
 add_subdirectory(AudioFileTools)
+add_subdirectory(coreaudiod)
 
 generate_sdk_framework(AudioToolbox
     VERSION ${FRAMEWORK_AUDIOTOOLBOX_VERSION}

@@ -48,6 +48,7 @@ componentHasMultiplePlatforms = 8
 
 # Components.h platform types
 PLATFORMS = [
+    5,  # platformPowerPCNativeEntryPoint
     8,  # platformX86_64NativeEntryPoint
     6,  # platformIA32NativeEntryPoint
     9,  # platformARM64NativeEntryPoint

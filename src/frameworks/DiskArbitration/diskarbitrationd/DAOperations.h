@@ -21,10 +21,15 @@
 #ifndef DA_OPERATIONS_H
 #define DA_OPERATIONS_H
 
+#include <sys/types.h>
 #include <xpc/xpc.h>
 
-// Each takes the request and a reply made for it, and sends the reply (retaining it) once the request is done.
-void DAOperationUnmount(xpc_connection_t peer, xpc_object_t message, xpc_object_t reply);
-void DAOperationEject(xpc_connection_t peer, xpc_object_t message, xpc_object_t reply);
+// Sends the reply of a request to whoever made it.
+typedef void (^DAReplySend)(xpc_object_t reply);
+
+// Each takes the user that asks, the request and a reply made for it, and sends the reply (retaining it) once the request
+// is done.
+void DAOperationUnmount(uid_t requester, xpc_object_t message, xpc_object_t reply, DAReplySend send);
+void DAOperationEject(uid_t requester, xpc_object_t message, xpc_object_t reply, DAReplySend send);
 
 #endif

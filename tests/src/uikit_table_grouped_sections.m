@@ -50,6 +50,25 @@ static int failures;
 - (UIView *)tableView:(UITableView *)table viewForFooterInSection:(NSInteger)section { return nil; }
 @end
 
+/* Estimates of 0: headers and footers that the delegate has heights and views for, but doesn't want */
+static int heightsAsked;
+@interface NoneEstimated : Source <UITableViewDelegate>
+@end
+@implementation NoneEstimated
+- (CGFloat)tableView:(UITableView *)table estimatedHeightForHeaderInSection:(NSInteger)section { return 0; }
+- (CGFloat)tableView:(UITableView *)table estimatedHeightForFooterInSection:(NSInteger)section { return 0; }
+- (CGFloat)tableView:(UITableView *)table heightForHeaderInSection:(NSInteger)section { heightsAsked++; return 20; }
+- (CGFloat)tableView:(UITableView *)table heightForFooterInSection:(NSInteger)section { heightsAsked++; return 6; }
+- (UIView *)tableView:(UITableView *)table viewForHeaderInSection:(NSInteger)section { return nil; }
+- (UIView *)tableView:(UITableView *)table viewForFooterInSection:(NSInteger)section { return nil; }
+@end
+
+@interface SomeEstimated : ViewsAndHeights
+@end
+@implementation SomeEstimated
+- (CGFloat)tableView:(UITableView *)table estimatedHeightForHeaderInSection:(NSInteger)section { return 50; }
+@end
+
 /* On a display with one pixel a point 17.5 is 18. */
 static CGFloat Pixels(CGFloat height)
 {
@@ -124,6 +143,17 @@ int main(void)
 		table = Table(parent, Source.class, 0, grouped);
 		table.tableHeaderView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 480, 30)];
 		Check("a table header", table, 30, head, foot, 30 + 3 * (84 + foot) + 2 * head + 20);
+
+		/* A quirk: an estimate of exactly 0 does away with the delegate's other answers. */
+		Check("estimates of 0", Table(parent, NoneEstimated.class, 0, grouped), 35, head, foot, 35 + 3 * (84 + foot) + 2 * head + 20);
+		table = Table(parent, NoneEstimated.class, 0, grouped);
+		table.tableHeaderView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 480, 1)];
+		Check("estimates of 0 and a table header", table, 1, head, foot, 1 + 3 * (84 + foot) + 2 * head + 20);
+		if (heightsAsked != 0) {
+			printf("FAIL estimates of 0: asked for %d heights\n", heightsAsked);
+			failures++;
+		}
+		Check("estimates of 50", Table(parent, SomeEstimated.class, 0, grouped), 20, 20, foot, 3 * (104 + foot) + 20);
 
 		/* Rows keep clear of the margins, and those are at least the view controller's. */
 		table = Table(parent, Source.class, 0, UITableViewStyleInsetGrouped);

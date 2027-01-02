@@ -19,6 +19,10 @@ struct cfm_library_group {
    name (GUESS L6), punctuation included. */
 const struct cfm_library_group *cfm_library_group(const char *name);
 
+/* The group used for a symbol lookup, including functions backed by a lazy image of CarbonLib. */
+const struct cfm_library_group *cfm_symbol_group(const struct cfm_library_group *group,
+	const char *library, const char *name);
+
 /* The address of name in the first image of the group that has it, in walk order (GUESS L13): nonzero if one does */
 int cfm_lookup_in_group(const struct cfm_host *host, const struct cfm_library_group *group, const char *name,
 	uint32_t *address);

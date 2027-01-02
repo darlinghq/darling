@@ -232,7 +232,7 @@ int main(void)
         PDFDocument *empty = [[PDFDocument alloc] init];
         CHECK(empty != nil && empty.pageCount == 0 && empty.documentRef == NULL);
         CHECK(empty.majorVersion == 0 && empty.minorVersion == 0);
-        CHECK(!empty.isEncrypted && !empty.isLocked && !empty.allowsCopying && !empty.allowsPrinting);
+        CHECK(!empty.isEncrypted && !empty.isLocked && empty.allowsCopying && empty.allowsPrinting);
         CHECK(empty.documentAttributes != nil && [empty.documentAttributes count] == 0);
         PDFPage *blank = [[PDFPage alloc] init];
         CGRect letter = [blank boundsForBox:kPDFDisplayBoxCropBox];

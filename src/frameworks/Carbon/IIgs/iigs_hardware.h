@@ -36,6 +36,11 @@ struct iigs_hardware {
 	int stick_x, stick_y;
 	bool stick_button, paddles_used;
 	uint64_t paddles_started;    /* the time of the last $C070, in cycles */
+	/* A game controller of the host: the positions of the four paddles, 128 in the middle, and three buttons */
+	struct iigs_pad {
+		bool attached, second;   /* second: it has a second stick, on paddles 2 and 3, and the third button */
+		uint8_t paddle[4], buttons;
+	} pad;
 	uint8_t new_video, shadow, speed, border, text_color, language, monochrome, dma_bank;
 	bool text, mixed, page2, hires, column80, store80, alternate_charset;
 	bool aux_read, aux_write, aux_zero; /* where bank $00 leads to */
@@ -58,6 +63,8 @@ void iigs_hardware_key(struct iigs_hardware *hardware, uint8_t character);
 void iigs_hardware_mouse(struct iigs_hardware *hardware, int x, int y, bool down);
 /* The joystick on paddles 0 and 1: left and up are negative. The button counts only while the program uses the paddles. */
 void iigs_hardware_stick(struct iigs_hardware *hardware, int x, int y, bool button);
+/* The controller has this state now; attached is false without one. The joystick that the keys stand for stays as it is. */
+void iigs_hardware_pad(struct iigs_hardware *hardware, const struct iigs_pad *pad);
 /* The state register at $C068. With the auxiliary memory in the place of main memory, bank $00 is not what native code finds in it. */
 uint8_t iigs_hardware_state(const struct iigs_hardware *hardware);
 void iigs_hardware_set_state(struct iigs_hardware *hardware, uint8_t state);

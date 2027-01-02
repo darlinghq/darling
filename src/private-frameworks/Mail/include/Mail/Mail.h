@@ -417,6 +417,39 @@ MAIL_EXPORT @interface MFLibraryIMAPStore : MFRemoteStore @end
 + (MFVIPSendersController *)sharedInstance;
 @end
 
+// GUESS: the types of these (see PROVENANCE.md).
+@interface MFMailbox (Start)
+- (NSString *)extendedDisplayName;
+- (NSUInteger)numberOfSortedChildrenHidingGmail:(BOOL)hidingGmail;
+@end
+
+@interface MFMailAccount (Start)
++ (NSArray *)accountsInitializingMailboxList;
+@end
+
+@interface MFLocalAccount (Start)
+- (NSString *)displayName;
+- (NSString *)username;
+- (NSString *)hostname;
+- (BOOL)getDefaultEmailAliasDisplayName:(NSString **)displayName emailAddress:(NSString **)emailAddress;
+@end
+
+@interface MFPersistenceManager (Start)
++ (NSURL *)mailDataSupportDirectoryURL;
+@end
+
+@interface MFSearchableIndexManager_macOS (Start)
++ (NSString *)searchableIndexBundleID;
+@end
+
+@interface MFVIPSendersController (Start)
+- (id)vipManager;
+@end
+
+@interface NSUserDefaults (MailStart)
+- (BOOL)autosaveWindows;
+@end
+
 @interface MFLibrary (Library)
 + (BOOL)isInitialized;
 - (void)setInitialized:(BOOL)initialized;
@@ -432,7 +465,7 @@ MAIL_EXPORT @interface MFLibraryIMAPStore : MFRemoteStore @end
 + (NSUInteger)defaultLoadOptions;
 @end
 
-@interface MFMailbox (Library)
+@interface MFMailbox (Library) <NSCopying>
 + (NSArray *)smartMailboxes;
 + (void)setSmartMailboxes:(NSArray *)mailboxes;
 + (NSDictionary *)_switchMailboxTypesFromPersistedTypesForMailboxDictionary:(NSDictionary *)dictionary;

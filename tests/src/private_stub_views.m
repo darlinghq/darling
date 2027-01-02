@@ -22,6 +22,11 @@ static const char *const classes[][3] = {
 	{ "/System/iOSSupport TeaSnappy", "SNAssembly", "NSObject" },
 	{ "/System/iOSSupport TeaSnappy", "SNTestRunner", "NSObject" },
 #endif
+#ifdef DARLING
+	// The superclasses are guesses.
+	{ "/System/iOSSupport ContactsAutocompleteUI", "CNAutocompleteSearchController", "NSObject" },
+	{ "/System/iOSSupport ContactsAutocompleteUI", "CNComposeRecipient", "NSObject" },
+#endif
 #if !TARGET_OS_MACCATALYST
 	{ " AOSUI", "MMUpsellWebKitViewController", "NSObject" },
 	{ " CharacterPicker", "CPKEmojiDataSource", "CPKDefaultDataSource" },

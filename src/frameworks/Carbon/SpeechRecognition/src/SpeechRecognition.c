@@ -19,10 +19,15 @@
 
 
 #include <SpeechRecognition/SpeechRecognition.h>
+#include <CarbonCore/MacErrors.h>
 #include <stdlib.h>
+#include <stdint.h>
 #include <stdio.h>
 
 static int verbose = 0;
+
+// There is no speech recognizer. Every call that returns an OSErr answers the documented error for that.
+#define NOT_AVAILABLE ((void*) (intptr_t) kSRNotAvailable)
 
 __attribute__((constructor))
 static void initme(void) {
@@ -368,211 +373,213 @@ void* SFSUtilityWindowVisible(void)
 void* SRAddLanguageObject(void)
 {
     if (verbose) puts("STUB: SRAddLanguageObject called");
-    return NULL;
+    return NOT_AVAILABLE;
 }
 
 void* SRAddText(void)
 {
     if (verbose) puts("STUB: SRAddText called");
-    return NULL;
+    return NOT_AVAILABLE;
 }
 
 void* SRCancelRecognition(void)
 {
     if (verbose) puts("STUB: SRCancelRecognition called");
-    return NULL;
+    return NOT_AVAILABLE;
 }
 
 void* SRChangeLanguageObject(void)
 {
     if (verbose) puts("STUB: SRChangeLanguageObject called");
-    return NULL;
+    return NOT_AVAILABLE;
 }
 
 void* SRCloseRecognitionSystem(void)
 {
     if (verbose) puts("STUB: SRCloseRecognitionSystem called");
-    return NULL;
+    return NOT_AVAILABLE;
 }
 
 void* SRContinueRecognition(void)
 {
     if (verbose) puts("STUB: SRContinueRecognition called");
-    return NULL;
+    return NOT_AVAILABLE;
 }
 
 void* SRCountItems(void)
 {
     if (verbose) puts("STUB: SRCountItems called");
-    return NULL;
+    return NOT_AVAILABLE;
 }
 
 void* SRDrawRecognizedText(void)
 {
     if (verbose) puts("STUB: SRDrawRecognizedText called");
-    return NULL;
+    return NOT_AVAILABLE;
 }
 
 void* SRDrawText(void)
 {
     if (verbose) puts("STUB: SRDrawText called");
-    return NULL;
+    return NOT_AVAILABLE;
 }
 
 void* SREmptyLanguageObject(void)
 {
     if (verbose) puts("STUB: SREmptyLanguageObject called");
-    return NULL;
+    return NOT_AVAILABLE;
 }
 
 void* SRGetIndexedItem(void)
 {
     if (verbose) puts("STUB: SRGetIndexedItem called");
-    return NULL;
+    return NOT_AVAILABLE;
 }
 
 void* SRGetLanguageModel(void)
 {
     if (verbose) puts("STUB: SRGetLanguageModel called");
-    return NULL;
+    return NOT_AVAILABLE;
 }
 
 void* SRGetProperty(void)
 {
     if (verbose) puts("STUB: SRGetProperty called");
-    return NULL;
+    return NOT_AVAILABLE;
 }
 
 void* SRGetReference(void)
 {
     if (verbose) puts("STUB: SRGetReference called");
-    return NULL;
+    return NOT_AVAILABLE;
 }
 
 void* SRIdle(void)
 {
     if (verbose) puts("STUB: SRIdle called");
-    return NULL;
+    return NOT_AVAILABLE;
 }
 
 void* SRNewLanguageModel(void)
 {
     if (verbose) puts("STUB: SRNewLanguageModel called");
-    return NULL;
+    return NOT_AVAILABLE;
 }
 
 void* SRNewLanguageObjectFromDataFile(void)
 {
     if (verbose) puts("STUB: SRNewLanguageObjectFromDataFile called");
-    return NULL;
+    return NOT_AVAILABLE;
 }
 
 void* SRNewLanguageObjectFromHandle(void)
 {
     if (verbose) puts("STUB: SRNewLanguageObjectFromHandle called");
-    return NULL;
+    return NOT_AVAILABLE;
 }
 
 void* SRNewPath(void)
 {
     if (verbose) puts("STUB: SRNewPath called");
-    return NULL;
+    return NOT_AVAILABLE;
 }
 
 void* SRNewPhrase(void)
 {
     if (verbose) puts("STUB: SRNewPhrase called");
-    return NULL;
+    return NOT_AVAILABLE;
 }
 
 void* SRNewRecognizer(void)
 {
     if (verbose) puts("STUB: SRNewRecognizer called");
-    return NULL;
+    return NOT_AVAILABLE;
 }
 
 void* SRNewWord(void)
 {
     if (verbose) puts("STUB: SRNewWord called");
-    return NULL;
+    return NOT_AVAILABLE;
 }
 
-void* SROpenRecognitionSystem(void)
+OSErr SROpenRecognitionSystem(SRRecognitionSystem* system, OSType systemID)
 {
-    if (verbose) puts("STUB: SROpenRecognitionSystem called");
-    return NULL;
+    if (system == NULL)
+        return paramErr;
+    *system = NULL;
+    return kSRNotAvailable;
 }
 
 void* SRProcessBegin(void)
 {
     if (verbose) puts("STUB: SRProcessBegin called");
-    return NULL;
+    return NOT_AVAILABLE;
 }
 
 void* SRProcessEnd(void)
 {
     if (verbose) puts("STUB: SRProcessEnd called");
-    return NULL;
+    return NOT_AVAILABLE;
 }
 
 void* SRPutLanguageObjectIntoDataFile(void)
 {
     if (verbose) puts("STUB: SRPutLanguageObjectIntoDataFile called");
-    return NULL;
+    return NOT_AVAILABLE;
 }
 
 void* SRPutLanguageObjectIntoHandle(void)
 {
     if (verbose) puts("STUB: SRPutLanguageObjectIntoHandle called");
-    return NULL;
+    return NOT_AVAILABLE;
 }
 
 void* SRReleaseObject(void)
 {
     if (verbose) puts("STUB: SRReleaseObject called");
-    return NULL;
+    return NOT_AVAILABLE;
 }
 
 void* SRRemoveIndexedItem(void)
 {
     if (verbose) puts("STUB: SRRemoveIndexedItem called");
-    return NULL;
+    return NOT_AVAILABLE;
 }
 
 void* SRRemoveLanguageObject(void)
 {
     if (verbose) puts("STUB: SRRemoveLanguageObject called");
-    return NULL;
+    return NOT_AVAILABLE;
 }
 
 void* SRSetIndexedItem(void)
 {
     if (verbose) puts("STUB: SRSetIndexedItem called");
-    return NULL;
+    return NOT_AVAILABLE;
 }
 
 void* SRSetLanguageModel(void)
 {
     if (verbose) puts("STUB: SRSetLanguageModel called");
-    return NULL;
+    return NOT_AVAILABLE;
 }
 
 void* SRSetProperty(void)
 {
     if (verbose) puts("STUB: SRSetProperty called");
-    return NULL;
+    return NOT_AVAILABLE;
 }
 
 void* SRSpeakAndDrawText(void)
 {
     if (verbose) puts("STUB: SRSpeakAndDrawText called");
-    return NULL;
+    return NOT_AVAILABLE;
 }
 
 void* SRSpeakText(void)
 {
     if (verbose) puts("STUB: SRSpeakText called");
-    return NULL;
+    return NOT_AVAILABLE;
 }
 
 void* SRSpeechBusy(void)
@@ -584,17 +591,17 @@ void* SRSpeechBusy(void)
 void* SRStartListening(void)
 {
     if (verbose) puts("STUB: SRStartListening called");
-    return NULL;
+    return NOT_AVAILABLE;
 }
 
 void* SRStopListening(void)
 {
     if (verbose) puts("STUB: SRStopListening called");
-    return NULL;
+    return NOT_AVAILABLE;
 }
 
 void* SRStopSpeech(void)
 {
     if (verbose) puts("STUB: SRStopSpeech called");
-    return NULL;
+    return NOT_AVAILABLE;
 }

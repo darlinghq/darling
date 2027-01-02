@@ -16,6 +16,7 @@
  * You should have received a copy of the GNU General Public License
  * along with Darling.  If not, see <http://www.gnu.org/licenses/>.
  */
+#import "FinderItemActions.h"
 #import "FinderDrop.h"
 
 NSURL *FinderDropFolderForItem(NSURL *item)
@@ -40,7 +41,7 @@ NSDragOperation FinderDropOnApplicationOperation(NSArray<NSURL *> *items, NSURL 
 void FinderOpenDroppedItems(NSArray<NSURL *> *items, NSURL *application)
 {
     for (NSURL *item in items)
-        [[NSWorkspace sharedWorkspace] openFile:[item path] withApplication:[application path]];
+        [FinderItemActions openItem:item withApplicationAtURL:application];
 }
 
 NSArray<NSURL *> *FinderDraggedFileURLs(NSPasteboard *pasteboard)

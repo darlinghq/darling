@@ -35,22 +35,10 @@ OSAError ASCopySourceAttributes(ComponentInstance scriptingComponent, CFArrayRef
     return badComponentInstance;
 }
 
-void* ASGetSourceStyles(void)
-{
-    if (verbose) puts("STUB: ASGetSourceStyles called");
-    return NULL;
-}
-
 OSAError ASSetSourceAttributes(ComponentInstance scriptingComponent, CFArrayRef sourceAttributes)
 {
     if (verbose) puts("STUB: ASSetSourceAttributes called");
     return badComponentInstance;
-}
-
-void* ASSetSourceStyles(void)
-{
-    if (verbose) puts("STUB: ASSetSourceStyles called");
-    return NULL;
 }
 
 void* OSAAuthorizeEvent(void)
@@ -113,88 +101,83 @@ void* OSACreateFile(void)
     return NULL;
 }
 
+/* Darling's scripting components have no OSA debugger. Preserve the Component
+   Manager's error for an invalid instance. */
+static OSAError debuggerUnavailable(ComponentInstance scriptingComponent)
+{
+    if (GetComponentVersion(scriptingComponent) == badComponentInstance)
+        return badComponentInstance;
+    return badComponentSelector;
+}
+
 OSAError OSADebuggerCreateSession(ComponentInstance scriptingComponent, OSAID inScript, OSAID inContext, OSADebugSessionRef* outSession)
 {
-    if (verbose) puts("STUB: OSADebuggerCreateSession called");
-    return badComponentInstance;
+    return debuggerUnavailable(scriptingComponent);
 }
 
 OSAError OSADebuggerDisposeCallFrame(ComponentInstance scriptingComponent, OSADebugCallFrameRef inCallFrame)
 {
-    if (verbose) puts("STUB: OSADebuggerDisposeCallFrame called");
-    return badComponentInstance;
+    return debuggerUnavailable(scriptingComponent);
 }
 
 OSAError OSADebuggerDisposeSession(ComponentInstance scriptingComponent, OSADebugSessionRef inSession)
 {
-    if (verbose) puts("STUB: OSADebuggerDisposeSession called");
-    return badComponentInstance;
+    return debuggerUnavailable(scriptingComponent);
 }
 
 OSAError OSADebuggerGetBreakpoint(ComponentInstance scriptingComponent, OSADebugSessionRef inSession, UInt32 inSrcOffset, OSAID* outBreakpoint)
 {
-    if (verbose) puts("STUB: OSADebuggerGetBreakpoint called");
-    return badComponentInstance;
+    return debuggerUnavailable(scriptingComponent);
 }
 
 OSAError OSADebuggerGetCallFrameState(ComponentInstance scriptingComponent, OSADebugCallFrameRef inCallFrame, AERecord* outState)
 {
-    if (verbose) puts("STUB: OSADebuggerGetCallFrameState called");
-    return badComponentInstance;
+    return debuggerUnavailable(scriptingComponent);
 }
 
 OSAError OSADebuggerGetCurrentCallFrame(ComponentInstance scriptingComponent, OSADebugSessionRef inSession, OSADebugCallFrameRef* outCallFrame)
 {
-    if (verbose) puts("STUB: OSADebuggerGetCurrentCallFrame called");
-    return badComponentInstance;
+    return debuggerUnavailable(scriptingComponent);
 }
 
 OSAError OSADebuggerGetDefaultBreakpoint(ComponentInstance scriptingComponent, OSADebugSessionRef inSession, OSAID* outBreakpoint)
 {
-    if (verbose) puts("STUB: OSADebuggerGetDefaultBreakpoint called");
-    return badComponentInstance;
+    return debuggerUnavailable(scriptingComponent);
 }
 
 OSAError OSADebuggerGetPreviousCallFrame(ComponentInstance scriptingComponent, OSADebugCallFrameRef inCurrentFrame, OSADebugCallFrameRef* outPrevFrame)
 {
-    if (verbose) puts("STUB: OSADebuggerGetPreviousCallFrame called");
-    return badComponentInstance;
+    return debuggerUnavailable(scriptingComponent);
 }
 
 OSAError OSADebuggerGetSessionState(ComponentInstance scriptingComponent, OSADebugSessionRef inSession, AERecord* outState)
 {
-    if (verbose) puts("STUB: OSADebuggerGetSessionState called");
-    return badComponentInstance;
+    return debuggerUnavailable(scriptingComponent);
 }
 
 OSAError OSADebuggerGetStatementRanges(ComponentInstance scriptingComponent, OSADebugSessionRef inSession, AEDescList* outStatementRangeArray)
 {
-    if (verbose) puts("STUB: OSADebuggerGetStatementRanges called");
-    return badComponentInstance;
+    return debuggerUnavailable(scriptingComponent);
 }
 
 OSAError OSADebuggerGetVariable(ComponentInstance scriptingComponent, OSADebugCallFrameRef inCallFrame, const AEDesc* inVariableName, OSAID* outVariable)
 {
-    if (verbose) puts("STUB: OSADebuggerGetVariable called");
-    return badComponentInstance;
+    return debuggerUnavailable(scriptingComponent);
 }
 
 OSAError OSADebuggerSessionStep(ComponentInstance scriptingComponent, OSADebugSessionRef inSession, OSADebugStepKind inKind)
 {
-    if (verbose) puts("STUB: OSADebuggerSessionStep called");
-    return badComponentInstance;
+    return debuggerUnavailable(scriptingComponent);
 }
 
 OSAError OSADebuggerSetBreakpoint(ComponentInstance scriptingComponent, OSADebugSessionRef inSession, UInt32 inSrcOffset, OSAID inBreakpoint)
 {
-    if (verbose) puts("STUB: OSADebuggerSetBreakpoint called");
-    return badComponentInstance;
+    return debuggerUnavailable(scriptingComponent);
 }
 
 OSAError OSADebuggerSetVariable(ComponentInstance scriptingComponent, OSADebugCallFrameRef inCallFrame, const AEDesc* inVariableName, OSAID inVariable)
 {
-    if (verbose) puts("STUB: OSADebuggerSetVariable called");
-    return badComponentInstance;
+    return debuggerUnavailable(scriptingComponent);
 }
 
 void* OSAFindEventHandler(void)
@@ -228,12 +211,6 @@ void* OSAGetScriptDataFromURL(void)
     return NULL;
 }
 #endif
-
-OSAError OSAGetSysTerminology(ComponentInstance scriptingComponent, SInt32 modeFlags, short terminologyID, AEDesc* terminologyList)
-{
-    if (verbose) puts("STUB: OSAGetSysTerminology called");
-    return badComponentInstance;
-}
 
 void* OSAInstallEventHandler(void)
 {

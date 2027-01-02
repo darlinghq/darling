@@ -10,7 +10,7 @@
 #     [COMPONENT <component>])
 #
 # Builds the sources into the bundle's executable (a Mach-O bundle that System Preferences loads
-# with NSBundle; 64-bit slices only, like the application) and installs the .prefPane directory:
+# with NSBundle; 64-bit slices only) and installs the .prefPane directory:
 #     <INSTALL_DIR>/<name>.prefPane/Contents/{Info.plist,PkgInfo,MacOS/<name>,Resources/...}
 # The principal class and the pane's identifier, label, icon (NSPrefPaneIconFile) and search words
 # are in the Info.plist, which the caller writes.
@@ -30,7 +30,7 @@ function(add_darling_prefpane target)
 	endif ()
 	set(contents ${PANE_INSTALL_DIR}/${PANE_BUNDLE_NAME}.prefPane/Contents)
 
-	# System Preferences is a 64-bit application, so is every pane it loads
+	# The panes shipped with Darling use the 64-bit slices.
 	set(DARLING_LIB_64BIT_ONLY TRUE)
 	add_darling_bundle(${target} "" ${PANE_SOURCES})
 	darling_return_if_skipped(${target})

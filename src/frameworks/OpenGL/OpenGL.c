@@ -6,7 +6,6 @@
 
 #include <pthread.h>
 #include <stdatomic.h>
-#include <darling-ycbcr.h>
 #include <dlfcn.h>
 #include <limits.h>
 #include <IOKit/IOKitLib.h>
@@ -52,9 +51,12 @@
 #define EGL_PLATFORM_X11_KHR 0x31D5
 #endif
 
+#include "pixel_transfer.h"
 #include "swap_pacing.h"
 #include "gl_exports.h"
 #include "texture_combine3.h"
+#include "vertex_state.h"
+#include "block_3dc.h"
 #include "drm_formats.h"
 
 #ifndef EGL_PLATFORM_WAYLAND_KHR
@@ -710,6 +712,14 @@ static pthread_cond_t g_bindingCond = PTHREAD_COND_INITIALIZER;
 
 struct cgl_profile_strings;
 
+// Pixel store state that hosts do not have (GL_APPLE_row_bytes, GL_APPLE_client_storage)
+struct apple_pixel_store {
+    GLint rowBytes[2];  // for unpacking and for packing
+    GLint clientStorage;
+};
+
+#define CGL_CLIENT_ATTRIB_STACK_DEPTH 16  // as on macOS, and the least that OpenGL requires
+
 struct _CGLContextObject {
     // The first four members are the public layout (see CGLContext.h): code
     // built with CGLMacro.h reads rend and calls through disp.
@@ -791,8 +801,29 @@ struct _CGLContextObject {
     // Contexts that share object state (textures among them) have the same
     // share group number.
     uint64_t share_group;
+    struct vertex_group *vertex_group;
+    struct vertex_state *vertex_state;
+    struct vertex_element default_element;
+    int in_begin;
+    struct apple_fence *apple_fences;
+    GLuint next_fence;
+    int fence_backend;
+    GLint format_3dc;
+    int compressed_pixel_storage;
+    int compressed_pixel_buffers;
+    int map_buffer_range;
     // What the drawable showed last, once a texture was made of it (see "Surface textures" below).
     struct surface_image *surface_image;
+    struct apple_pixel_store apple_pixel_store;
+    // What glPopClientAttrib brings back of it. saved tells for each level if it was pushed with pixel store state.
+    struct {
+        int saved;
+        struct apple_pixel_store store;
+        int host_vertex;
+        struct vertex_snapshot *vertex;
+        struct vertex_element element;
+    } client_attribs[CGL_CLIENT_ATTRIB_STACK_DEPTH];
+    int client_attrib_depth;
     // GL_MAX_COLOR_ATTACHMENTS, found out on first use (0 until then).
     GLint max_color_attachments;
     // The draw and read buffers of the default framebuffer (see
@@ -822,6 +853,10 @@ struct _CGLContextObject {
     int front_dirty;
     // The back buffer was swapped out and nothing was drawn since, so it holds no frame.
     int back_undefined;
+    // Something was drawn into the drawable since its frame was last taken for the textures of it.
+    int surface_stale;
+    // How the frames are taken (enum surface_copy), found out on first use.
+    int surface_copy;
     // the program's draw framebuffer: drawing into a framebuffer object leaves the drawable as it was
     GLuint draw_framebuffer;
     int drawable_hidden;
@@ -1282,6 +1317,14 @@ struct _CGLWindow {
     // Whether a swap of the surface is under way, and how many callers of _CGLBeginWindowSurfaceChange() wait for its end
     // or are changing the surface (guarded by g_windowsMutex; g_windowsChanged tells when they get less).
     int swapping, surface_changes;
+    // The size of the buffer that the last swap attached, on Wayland; 0 before one (guarded by g_windowsMutex).
+    EGLint swapped_width, swapped_height;
+    // The thread of the last swap and when it was made (guarded by g_windowsMutex; 0 before one).
+    pthread_t swapper;
+    uint64_t swapped_at;
+    // A size that _CGLResizeWindowSurface() left for the swapper to give to the window; NULL resize: none.
+    void (*resize)(void *native_window, int width, int height, int dx, int dy);
+    int resize_width, resize_height;
     struct _CGLWindow *next;
 };
 
@@ -1297,9 +1340,39 @@ static struct _CGLWindow *findWindow(EGLSurface surface, void *native_window) {
     return NULL;
 }
 
+// EGL_KHR_swap_buffers_with_damage or its EXT twin: the swap shows a frame that differs from the last one only in the
+// rectangles, x, y (from the bottom), width and height each. NULL when the display has neither.
+static PFNEGLSWAPBUFFERSWITHDAMAGEKHRPROC swapWithDamageFunction(EGLDisplay display) {
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    static EGLDisplay asked = EGL_NO_DISPLAY;
+    static PFNEGLSWAPBUFFERSWITHDAMAGEKHRPROC function;
+    pthread_mutex_lock(&lock);
+    if (asked != display) {
+        const char *extensions = p_eglQueryString(display, EGL_EXTENSIONS);
+        function = NULL;
+        if (extensionListHas(extensions, "EGL_KHR_swap_buffers_with_damage"))
+            function = (PFNEGLSWAPBUFFERSWITHDAMAGEKHRPROC) p_eglGetProcAddress("eglSwapBuffersWithDamageKHR");
+        else if (extensionListHas(extensions, "EGL_EXT_swap_buffers_with_damage"))
+            function = (PFNEGLSWAPBUFFERSWITHDAMAGEKHRPROC) p_eglGetProcAddress("eglSwapBuffersWithDamageEXT");
+        asked = display;
+    }
+    PFNEGLSWAPBUFFERSWITHDAMAGEKHRPROC result = function;
+    pthread_mutex_unlock(&lock);
+    return result;
+}
+
+static EGLBoolean swapSurface(EGLDisplay display, EGLSurface surface, const GLint *damage) {
+    PFNEGLSWAPBUFFERSWITHDAMAGEKHRPROC swapWithDamage = damage != NULL ? swapWithDamageFunction(display) : NULL;
+    if (swapWithDamage == NULL)
+        return p_eglSwapBuffers(display, surface);
+    EGLint rect[4];
+    memcpy(rect, damage, sizeof(rect));
+    return swapWithDamage(display, surface, rect, 1);
+}
+
 // Swaps the surface, not while the backend changes it (see _CGLBeginWindowSurfaceChange). The window is looked for again
-// after each wait and after the swap, as it may be destroyed meanwhile.
-static EGLBoolean swapWindowSurface(EGLDisplay owner, EGLSurface surface) {
+// after each wait and after the swap, as it may be destroyed meanwhile. damage is what changed in the frame, or NULL.
+static EGLBoolean swapWindowSurface(EGLDisplay owner, EGLSurface surface, const GLint *damage) {
     struct _CGLWindow *window;
     pthread_mutex_lock(&g_windowsMutex);
     while ((window = findWindow(surface, NULL)) != NULL && window->surface_changes > 0)
@@ -1308,12 +1381,29 @@ static EGLBoolean swapWindowSurface(EGLDisplay owner, EGLSurface surface) {
         window->swapping = 1;
     pthread_mutex_unlock(&g_windowsMutex);
 
-    EGLBoolean ok = p_eglSwapBuffers(owner, surface);
+    // Asked before the swap: after a resize the frame under way keeps the size it was begun with.
+    EGLint width = 0, height = 0;
+    if (window != NULL && registered_platform == EGL_PLATFORM_WAYLAND_KHR) {
+        p_eglQuerySurface(owner, surface, EGL_WIDTH, &width);
+        p_eglQuerySurface(owner, surface, EGL_HEIGHT, &height);
+    }
+    EGLBoolean ok = swapSurface(owner, surface, damage);
 
     pthread_mutex_lock(&g_windowsMutex);
     window = findWindow(surface, NULL);
     if (window != NULL) {
         window->swapping = 0;
+        if (ok && width > 0 && height > 0) {
+            window->swapped_width = width;
+            window->swapped_height = height;
+        }
+        window->swapper = pthread_self();
+        window->swapped_at = cgl_monotonic_ns();
+        // Between two frames of this thread, so nothing of it is drawing into a buffer of the old size.
+        if (window->resize != NULL) {
+            window->resize(window->native_window, window->resize_width, window->resize_height, 0, 0);
+            window->resize = NULL;
+        }
         if (window->surface_changes > 0)
             pthread_cond_broadcast(&g_windowsChanged);
     }
@@ -1350,6 +1440,38 @@ CGL_EXPORT void _CGLEndWindowSurfaceChange(void *native_window) {
     if (window != NULL && window->surface_changes > 0 && --window->surface_changes == 0)
         pthread_cond_broadcast(&g_windowsChanged);
     pthread_mutex_unlock(&g_windowsMutex);
+}
+
+// The EGL platform library is not safe against a new size of the window while another thread draws a frame for it: it can
+// attach a buffer of the old size and report the new one. So while another thread is drawing, the size is left for it to
+// apply after its swap. A thread that has not swapped for a while is taken to be between frames.
+CGL_EXPORT void _CGLResizeWindowSurface(void *native_window, int width, int height,
+    void (*resize)(void *native_window, int width, int height, int dx, int dy)) {
+    pthread_mutex_lock(&g_windowsMutex);
+    struct _CGLWindow *window = findWindow(EGL_NO_SURFACE, native_window);
+    if (window != NULL && window->swapped_at != 0 && !pthread_equal(window->swapper, pthread_self())
+        && cgl_monotonic_ns() - window->swapped_at < 250000000ull) {
+        window->resize = resize;
+        window->resize_width = width;
+        window->resize_height = height;
+    } else {
+        if (window != NULL)
+            window->resize = NULL;
+        resize(native_window, width, height, 0, 0);
+    }
+    pthread_mutex_unlock(&g_windowsMutex);
+}
+
+CGL_EXPORT int _CGLGetWindowBufferSize(void *native_window, int *width, int *height) {
+    pthread_mutex_lock(&g_windowsMutex);
+    struct _CGLWindow *window = findWindow(EGL_NO_SURFACE, native_window);
+    const int known = window != NULL && window->swapped_width > 0;
+    if (known) {
+        *width = window->swapped_width;
+        *height = window->swapped_height;
+    }
+    pthread_mutex_unlock(&g_windowsMutex);
+    return known;
 }
 
 // After a swap on a window surface, tells whoever presents that native
@@ -1396,7 +1518,7 @@ static CGLWindowRef createWindow(EGLDisplay owner, EGLConfig owner_config, void 
                                  int opaque) {
     if (!native_window || owner == EGL_NO_DISPLAY)
         return NULL;
-    struct _CGLWindow *window = malloc(sizeof(*window));
+    struct _CGLWindow *window = calloc(1, sizeof(*window));
     if (!window)
         return NULL;
     window->display = owner;
@@ -3098,6 +3220,8 @@ GLuint CGLGetPixelFormatRetainCount(CGLPixelFormatObj pixelFormat) {
     return pixelFormat->retain_count;
 }
 
+static void ensure_host_gl(void);
+
 static CGLError createContext(CGLPixelFormatObj pixelFormat, CGLContextObj share,
                               const struct _CGLWindow *window, CGLContextObj *resultp) {
 
@@ -3136,14 +3260,9 @@ static CGLError createContext(CGLPixelFormatObj pixelFormat, CGLContextObj share
         context_attribs[attr_idx++] = EGL_CONTEXT_CLIENT_VERSION;
         context_attribs[attr_idx++] = 3;
     } else if (pixelFormat && CGLDescribePixelFormat(pixelFormat, 0, kCGLPFAOpenGLProfile, &profile) == kCGLNoError) {
-        if (profile == kCGLOGLPVersion_3_2_Core) {
-            context_attribs[attr_idx++] = EGL_CONTEXT_MAJOR_VERSION;
-            context_attribs[attr_idx++] = 3;
-            context_attribs[attr_idx++] = EGL_CONTEXT_MINOR_VERSION;
-            context_attribs[attr_idx++] = 2;
-            context_attribs[attr_idx++] = EGL_CONTEXT_OPENGL_PROFILE_MASK;
-            context_attribs[attr_idx++] = EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT;
-        } else if (profile == kCGLOGLPVersion_GL4_Core) {
+        if (profile == kCGLOGLPVersion_3_2_Core || profile == kCGLOGLPVersion_GL4_Core) {
+            // A 3.2 core request gets a 4.1 context too, as it does on macOS (see makeProfileStrings()); not every
+            // driver gives a later version than the one asked for.
             context_attribs[attr_idx++] = EGL_CONTEXT_MAJOR_VERSION;
             context_attribs[attr_idx++] = 4;
             context_attribs[attr_idx++] = EGL_CONTEXT_MINOR_VERSION;
@@ -3160,6 +3279,13 @@ static CGLError createContext(CGLPixelFormatObj pixelFormat, CGLContextObj share
     // and a share context the new one cannot share with is an error.
     EGLContext egl_context = p_eglCreateContext(owner, contextsNeedNoConfig(owner) ? EGL_NO_CONFIG_KHR : owner_config,
                                                 egl_share, attr_idx > 0 ? context_attribs : NULL);
+    // a host without OpenGL 4.1 still serves a 3.2 core request
+    if (egl_context == EGL_NO_CONTEXT && profile == kCGLOGLPVersion_3_2_Core) {
+        context_attribs[1] = 3;
+        context_attribs[3] = 2;
+        egl_context = p_eglCreateContext(owner, contextsNeedNoConfig(owner) ? EGL_NO_CONFIG_KHR : owner_config,
+                                         egl_share, context_attribs);
+    }
     if (egl_context == EGL_NO_CONTEXT && cgl_gles_mode) {
         EGLint es2_attribs[] = { EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE };
         egl_context = p_eglCreateContext(owner, owner_config, egl_share, es2_attribs);
@@ -3175,6 +3301,23 @@ static CGLError createContext(CGLPixelFormatObj pixelFormat, CGLContextObj share
         return kCGLBadAlloc;
     }
 
+    context->vertex_group = vertex_group_retain(share ? share->vertex_group : NULL);
+    if (!context->vertex_group) {
+        free(context);
+        p_eglDestroyContext(owner, egl_context);
+        return kCGLBadAlloc;
+    }
+    context->vertex_state = NULL;
+    context->default_element = (struct vertex_element) { NULL, GL_UNSIGNED_INT, GL_FALSE };
+    context->in_begin = 0;
+    context->apple_fences = NULL;
+    context->next_fence = 1;
+    context->fence_backend = 0;
+    context->format_3dc = -1;
+    context->compressed_pixel_storage = 0;
+    context->compressed_pixel_buffers = 0;
+    context->map_buffer_range = 0;
+    ensure_host_gl();
     context->rend = (GLIContext) context;
     memcpy(&context->disp, gli_template, sizeof(context->disp));
     context->priv = NULL;
@@ -3245,6 +3388,10 @@ static CGLError createContext(CGLPixelFormatObj pixelFormat, CGLContextObj share
     context->share_group = share ? share->share_group : atomic_fetch_add(&lastShareGroup, 1) + 1;
     context->max_color_attachments = 0;
     context->surface_image = NULL;
+    context->apple_pixel_store = (struct apple_pixel_store) { { 0, 0 }, 0 };
+    context->client_attrib_depth = 0;
+    context->surface_stale = 1;
+    context->surface_copy = 0;  // not known yet
 
     pthread_mutex_lock(&g_activeContextsMutex);
     context->prev_active = NULL;
@@ -3285,14 +3432,21 @@ static void forgetSurfaceBindings(CGLContextObj context);
 static void finishUnflushedBindings(CGLContextObj context, GLuint texture);
 static void freeProfileStrings(struct cgl_profile_strings *strings);
 static void deleteKept(CGLContextObj context);
+static void deleteAppleFences(CGLContextObj context);
+static void forgetAppleBufferParameters(uint64_t group, GLsizei n, const GLuint *names);
+
+enum { VERTEX_STATE_USED = 1, BUFFER_PARAMETERS_USED = 2 };
+static _Atomic unsigned g_bufferStateUsed;
 
 static CGLError release_context(CGLContextObj context) {
     if (context == NULL) {
         return kCGLBadContext;
     }
 
-    if (__atomic_load_n(&context->retain_count, __ATOMIC_ACQUIRE) == 1)
+    if (__atomic_load_n(&context->retain_count, __ATOMIC_ACQUIRE) == 1) {
+        deleteAppleFences(context);
         deleteKept(context);
+    }
 
     // Do not free a context while EGL/TLS still identify it as current.
     // A failed unbind leaves ownership with the caller for a later retry.
@@ -3324,6 +3478,13 @@ static CGLError release_context(CGLContextObj context) {
     }
     context->prev_active = NULL;
     context->next_active = NULL;
+    if (atomic_load_explicit(&g_bufferStateUsed, memory_order_relaxed) & BUFFER_PARAMETERS_USED) {
+        CGLContextObj shared = g_activeContexts;
+        while (shared && shared->share_group != context->share_group)
+            shared = shared->next_active;
+        if (!shared)
+            forgetAppleBufferParameters(context->share_group, 0, NULL);
+    }
     pthread_mutex_unlock(&g_activeContextsMutex);
     forgetContextSurfaceTextures(context);
 
@@ -3345,6 +3506,8 @@ static CGLError release_context(CGLContextObj context) {
 
     if (context->pixel_format != NULL)
         CGLReleasePixelFormat(context->pixel_format);
+    vertex_state_destroy(context->vertex_state);
+    vertex_group_release(context->vertex_group);
     free(context->combine3);
     freeProfileStrings(context->profile_strings);
     pthread_mutex_destroy(&context->profile_lock);
@@ -3437,6 +3600,7 @@ CGLError CGLUnlockContext(CGLContextObj context) {
 }
 
 static int isBufferSurface(CGLContextObj context, EGLSurface surface);
+static int windowedDrawableSize(CGLContextObj context, EGLint *width, EGLint *height);
 static void presentSingleBuffered(CGLContextObj context);
 static void readBackOffScreen(CGLContextObj context);
 static void readBackCurrentOffScreen(void);
@@ -3461,7 +3625,24 @@ void _CGLEndUnpacedFlushes(void) {
     t_unpacedFlushes--;
 }
 
-static CGLError flushDrawable(CGLContextObj context) {
+GLint _CGLGetBackBufferAge(CGLContextObj context, GLint *width, GLint *height) {
+    *width = *height = 0;
+    if (context == NULL || context->single_buffered)
+        return 0;
+    pthread_mutex_lock(&g_bindingMutex);
+    int bound_here = threadHoldsBinding(context);
+    pthread_mutex_unlock(&g_bindingMutex);
+    EGLint age = 0;
+    // The age comes first: asking for it is what takes the buffer that the next frame is drawn in.
+    if (bound_here && extensionListHas(p_eglQueryString(context->egl_display, EGL_EXTENSIONS), "EGL_EXT_buffer_age")) {
+        EGLSurface surface = atomic_load_explicit(&context->egl_surface, memory_order_acquire);
+        if (surface == EGL_NO_SURFACE || !p_eglQuerySurface(context->egl_display, surface, EGL_BUFFER_AGE_EXT, &age))
+            age = 0;
+    }
+    return windowedDrawableSize(context, width, height) && age > 0 ? age : 0;
+}
+
+static CGLError flushDrawable(CGLContextObj context, const GLint *damage) {
     EGLSurface surf = atomic_load_explicit(&context->egl_surface, memory_order_acquire);
     if (surf == EGL_NO_SURFACE) {
         flushCurrent();
@@ -3493,7 +3674,13 @@ static CGLError flushDrawable(CGLContextObj context) {
     if (context->paced && t_unpacedFlushes == 0)
         cgl_swap_pace(&context->pacer, context->swap_interval);
     postWindowWillFirstSwap(surf);
-    EGLBoolean ok = swapWindowSurface(context->egl_display, surf);
+    // Where EGL paces the swaps itself, a flush that is not to be paced has to turn that off for its own swap.
+    int unpaced = !context->paced && context->swap_interval > 0 && t_unpacedFlushes != 0;
+    if (unpaced)
+        p_eglSwapInterval(context->egl_display, 0);
+    EGLBoolean ok = swapWindowSurface(context->egl_display, surf, damage);
+    if (unpaced)
+        p_eglSwapInterval(context->egl_display, context->swap_interval);
     if (ok) {
         context->back_undefined = 1;
         postWindowDidSwap(surf);
@@ -3502,6 +3689,10 @@ static CGLError flushDrawable(CGLContextObj context) {
 }
 
 CGLError CGLFlushDrawable(CGLContextObj context) {
+    return _CGLFlushDrawableWithDamage(context, NULL);
+}
+
+CGLError _CGLFlushDrawableWithDamage(CGLContextObj context, const GLint *damage) {
     if (context == NULL) {
         return kCGLBadContext;
     }
@@ -3511,7 +3702,7 @@ CGLError CGLFlushDrawable(CGLContextObj context) {
     int acquired = 1;
     if (!GL_BOUND_HERE() && CGLGetCurrentContext() == context)
         acquired = gl_acquire_binding();
-    CGLError error = flushDrawable(context);
+    CGLError error = flushDrawable(context, damage);
     if (CGLGetCurrentContext() == context)
         releaseWantedBindingUnlocked(context);
     if (acquired == 2)
@@ -3548,19 +3739,96 @@ void glFinishRenderAPPLE(void) {
     X(glFinish) \
     X(glHint) \
     X(glFenceSync) \
+    X(glDeleteSync) \
+    X(glClientWaitSync) \
+    X(glGenFencesNV) \
+    X(glDeleteFencesNV) \
+    X(glSetFenceNV) \
+    X(glFinishFenceNV) \
+    X(glTestFenceNV) \
+    X(glIsTexture) \
+    X(glIsVertexArray) \
+    X(glIsBuffer) \
+    X(glIsRenderbuffer) \
+    X(glStencilFuncSeparate) \
+    X(glStencilOpSeparate) \
+    X(glVertexPointer) \
+    X(glNormalPointer) \
+    X(glColorPointer) \
+    X(glIndexPointer) \
+    X(glTexCoordPointer) \
+    X(glEdgeFlagPointer) \
+    X(glSecondaryColorPointer) \
+    X(glFogCoordPointer) \
+    X(glEnableClientState) \
+    X(glDisableClientState) \
+    X(glEnableVertexAttribArray) \
+    X(glDisableVertexAttribArray) \
+    X(glVertexAttribPointer) \
+    X(glVertexAttribIPointer) \
+    X(glClientActiveTexture) \
+    X(glInterleavedArrays) \
+    X(glBindBuffer) \
+    X(glDeleteBuffers) \
+    X(glBegin) \
+    X(glDrawElements) \
+    X(glDrawRangeElements) \
+    X(glGetPointerv) \
+    X(glIsEnabled) \
+    X(glEnd) \
+    X(glEndList) \
     X(glDeleteTextures) \
     X(glBindTexture) \
     X(glTexImage2D) \
+    X(glTexImage1D) \
+    X(glTexImage3D) \
+    X(glTexSubImage1D) \
     X(glTexSubImage2D) \
+    X(glTexSubImage3D) \
+    X(glDrawPixels) \
+    X(glReadPixels) \
+    X(glGetTexImage) \
+    X(glGetError) \
+    X(glCopyTexImage2D) \
+    X(glColorTable) \
+    X(glColorSubTable) \
+    X(glGetColorTable) \
+    X(glConvolutionFilter1D) \
+    X(glConvolutionFilter2D) \
+    X(glSeparableFilter2D) \
+    X(glGetConvolutionFilter) \
+    X(glGetSeparableFilter) \
+    X(glGetHistogram) \
+    X(glGetMinmax) \
     X(glPixelStorei) \
     X(glPixelStoref) \
     X(glCompressedTexImage2D) \
+    X(glCompressedTexSubImage2D) \
+    X(glGetCompressedTexImage) \
+    X(glGetTexLevelParameteriv) \
+    X(glGetTexLevelParameterfv) \
+    X(glGetBufferParameteriv) \
+    X(glMapBuffer) \
+    X(glMapBufferRange) \
+    X(glGetBufferParameteri64v) \
+    X(glGetBufferSubData) \
+    X(glBufferSubData) \
     X(glTexParameteri) \
     X(glBindFramebuffer) \
     X(glBindFramebufferEXT) \
     X(glDrawBuffer) \
     X(glReadBuffer) \
     X(glGetBooleanv) \
+    X(glGetFloatv) \
+    X(glGetDoublev) \
+    X(glGetInteger64v) \
+    X(glPushClientAttrib) \
+    X(glPopClientAttrib) \
+    X(glTexParameterf) \
+    X(glTexParameteriv) \
+    X(glTexParameterfv) \
+    X(glGetTexParameteriv) \
+    X(glGetTexParameterfv) \
     X(glDeleteFramebuffers) \
     X(glDeleteFramebuffersEXT) \
     X(glGetFramebufferAttachmentParameteriv)
@@ -3606,12 +3874,138 @@ static void ensure_host_gl(void) {
         if (p_host_##name) \
             p_host_##name args; \
     }
+// These entry points always hold a context, which loads the host table at creation.
+#define CGL_BOUND_GL_CALL(result, name, params, args) \
+    static result host_##name params { \
+        return p_host_##name ? p_host_##name args : (result) 0; \
+    }
+#define CGL_BOUND_GL_CALL_VOID(name, params, args) \
+    static void host_##name params { \
+        if (p_host_##name) \
+            p_host_##name args; \
+    }
 CGL_HOST_GL_CALL_VOID(glFlush, (void), ())
 CGL_HOST_GL_CALL_VOID(glFinish, (void), ())
 CGL_HOST_GL_CALL_VOID(glHint, (GLenum target, GLenum mode), (target, mode))
+CGL_BOUND_GL_CALL_VOID(glVertexPointer, (GLint size, GLenum type, GLsizei stride, const GLvoid *pointer), (size, type, stride, pointer))
+CGL_BOUND_GL_CALL_VOID(glNormalPointer, (GLenum type, GLsizei stride, const GLvoid *pointer), (type, stride, pointer))
+CGL_BOUND_GL_CALL_VOID(glColorPointer, (GLint size, GLenum type, GLsizei stride, const GLvoid *pointer), (size, type, stride, pointer))
+CGL_BOUND_GL_CALL_VOID(glIndexPointer, (GLenum type, GLsizei stride, const GLvoid *pointer), (type, stride, pointer))
+CGL_BOUND_GL_CALL_VOID(glTexCoordPointer, (GLint size, GLenum type, GLsizei stride, const GLvoid *pointer), (size, type, stride, pointer))
+CGL_BOUND_GL_CALL_VOID(glEdgeFlagPointer, (GLsizei stride, const GLvoid *pointer), (stride, pointer))
+CGL_BOUND_GL_CALL_VOID(glSecondaryColorPointer, (GLint size, GLenum type, GLsizei stride, const GLvoid *pointer), (size, type, stride, pointer))
+CGL_BOUND_GL_CALL_VOID(glFogCoordPointer, (GLenum type, GLsizei stride, const GLvoid *pointer), (type, stride, pointer))
+CGL_BOUND_GL_CALL_VOID(glEnableClientState, (GLenum array), (array))
+CGL_BOUND_GL_CALL_VOID(glDisableClientState, (GLenum array), (array))
+CGL_BOUND_GL_CALL_VOID(glEnableVertexAttribArray, (GLuint index), (index))
+CGL_BOUND_GL_CALL_VOID(glDisableVertexAttribArray, (GLuint index), (index))
+CGL_BOUND_GL_CALL_VOID(glVertexAttribPointer, (GLuint index, GLint size, GLenum type, GLboolean normalized, GLsizei stride, const GLvoid *pointer), (index, size, type, normalized, stride, pointer))
+CGL_BOUND_GL_CALL_VOID(glVertexAttribIPointer, (GLuint index, GLint size, GLenum type, GLsizei stride, const GLvoid *pointer), (index, size, type, stride, pointer))
+CGL_BOUND_GL_CALL_VOID(glClientActiveTexture, (GLenum texture), (texture))
+CGL_BOUND_GL_CALL_VOID(glInterleavedArrays, (GLenum format, GLsizei stride, const GLvoid *pointer), (format, stride, pointer))
+CGL_BOUND_GL_CALL_VOID(glBindBuffer, (GLenum target, GLuint buffer), (target, buffer))
+CGL_BOUND_GL_CALL_VOID(glDeleteBuffers, (GLsizei n, const GLuint *buffers), (n, buffers))
+CGL_BOUND_GL_CALL_VOID(glBegin, (GLenum mode), (mode))
+CGL_HOST_GL_CALL_VOID(glDrawElements, (GLenum mode, GLsizei count, GLenum type, const GLvoid *indices),
+                     (mode, count, type, indices))
+CGL_HOST_GL_CALL_VOID(glDrawRangeElements, (GLenum mode, GLuint start, GLuint end, GLsizei count,
+                                           GLenum type, const GLvoid *indices),
+                     (mode, start, end, count, type, indices))
+CGL_BOUND_GL_CALL_VOID(glGetPointerv, (GLenum name, GLvoid **value), (name, value))
+CGL_BOUND_GL_CALL(GLboolean, glIsEnabled, (GLenum name), (name))
+CGL_BOUND_GL_CALL_VOID(glEnd, (void), ())
+CGL_BOUND_GL_CALL_VOID(glEndList, (void), ())
+CGL_HOST_GL_CALL_VOID(glGetCompressedTexImage, (GLenum target, GLint level, GLvoid *data), (target, level, data))
+CGL_BOUND_GL_CALL_VOID(glGetTexLevelParameteriv, (GLenum target, GLint level, GLenum name, GLint *value), (target, level, name, value))
+CGL_BOUND_GL_CALL_VOID(glGetTexLevelParameterfv, (GLenum target, GLint level, GLenum name, GLfloat *value), (target, level, name, value))
+CGL_BOUND_GL_CALL(GLvoid *, glMapBuffer, (GLenum target, GLenum access), (target, access))
+CGL_HOST_GL_CALL(GLvoid *, glMapBufferRange, (GLenum target, GLintptr offset, GLsizeiptr size, GLbitfield access),
+                 (target, offset, size, access))
+CGL_BOUND_GL_CALL_VOID(glGetBufferParameteriv, (GLenum target, GLenum name, GLint *value), (target, name, value))
+CGL_HOST_GL_CALL_VOID(glGetBufferParameteri64v, (GLenum target, GLenum name, GLint64 *value), (target, name, value))
+CGL_HOST_GL_CALL_VOID(glGetBufferSubData, (GLenum target, GLintptr offset, GLsizeiptr length, GLvoid *data), (target, offset, length, data))
+CGL_HOST_GL_CALL_VOID(glBufferSubData, (GLenum target, GLintptr offset, GLsizeiptr length, const GLvoid *data), (target, offset, length, data))
+// The final pointer already occupies an 8-byte stack slot on arm64.
+CGL_HOST_GL_CALL_VOID(glCompressedTexSubImage2D, (GLenum target, GLint level, GLint x, GLint y,
+                                                GLsizei width, GLsizei height, GLenum format,
+                                                GLsizei imageSize, const GLvoid *data),
+                     (target, level, x, y, width, height, format, imageSize, data))
+CGL_HOST_GL_CALL_VOID(glStencilOpSeparate, (GLenum face, GLenum sfail, GLenum dpfail, GLenum dppass),
+                     (face, sfail, dpfail, dppass))
+CGL_HOST_GL_CALL_VOID(glStencilFuncSeparate, (GLenum face, GLenum func, GLint ref, GLuint mask),
+                     (face, func, ref, mask))
+CGL_HOST_GL_CALL_VOID(glDeleteSync, (GLsync sync), (sync))
+CGL_HOST_GL_CALL(GLenum, glClientWaitSync, (GLsync sync, GLbitfield flags, GLuint64 timeout), (sync, flags, timeout))
+CGL_HOST_GL_CALL_VOID(glGenFencesNV, (GLsizei n, GLuint *names), (n, names))
+CGL_HOST_GL_CALL_VOID(glDeleteFencesNV, (GLsizei n, const GLuint *names), (n, names))
+CGL_HOST_GL_CALL_VOID(glSetFenceNV, (GLuint name, GLenum condition), (name, condition))
+CGL_HOST_GL_CALL_VOID(glFinishFenceNV, (GLuint name), (name))
+CGL_HOST_GL_CALL(GLboolean, glTestFenceNV, (GLuint name), (name))
+CGL_HOST_GL_CALL(GLboolean, glIsTexture, (GLuint name), (name))
+CGL_HOST_GL_CALL(GLboolean, glIsVertexArray, (GLuint name), (name))
+CGL_HOST_GL_CALL(GLboolean, glIsBuffer, (GLuint name), (name))
+CGL_HOST_GL_CALL(GLboolean, glIsRenderbuffer, (GLuint name), (name))
 CGL_HOST_GL_CALL(GLsync, glFenceSync, (GLenum condition, GLbitfield flags), (condition, flags))
 CGL_HOST_GL_CALL_VOID(glDeleteTextures, (GLsizei n, const GLuint *textures), (n, textures))
 CGL_HOST_GL_CALL_VOID(glBindTexture, (GLenum target, GLuint texture), (target, texture))
+CGL_HOST_GL_CALL(GLenum, glGetError, (void), ())
+CGL_HOST_GL_CALL_VOID(glCopyTexImage2D, (GLenum target, GLint level, GLenum internalFormat, GLint x, GLint y,
+                                         GLsizei width, GLsizei height, GLint border),
+                      (target, level, internalFormat, x, y, width, height, border))
+CGL_HOST_GL_CALL_VOID(glTexImage1D, (GLenum target, GLint level, GLint internalFormat, GLsizei width, GLint border,
+                                     GLenum format, GLenum type, const GLvoid *pixels),
+                      (target, level, internalFormat, width, border, format, type, pixels))
+// type is the ninth integer argument (see GL_HOST_CALL)
+static void host_glTexImage3D(GLenum target, GLint level, GLint internalFormat, GLsizei width, GLsizei height,
+                              GLsizei depth, GLint border, GLenum format, GLenum type, const GLvoid *pixels) {
+    ensure_host_gl();
+    if (p_host_glTexImage3D)
+        GL_HOST_CALL(((void (*)(GLenum, GLint, GLint, GLsizei, GLsizei, GLsizei, GLint, GLenum, unsigned long,
+                                const GLvoid *)) p_host_glTexImage3D)(target, level, internalFormat, width, height,
+                                                                     depth, border, format, type, pixels),
+                     p_host_glTexImage3D(target, level, internalFormat, width, height, depth, border, format, type,
+                                         pixels));
+}
+CGL_HOST_GL_CALL_VOID(glTexSubImage1D, (GLenum target, GLint level, GLint x, GLsizei width, GLenum format,
+                                        GLenum type, const GLvoid *pixels),
+                      (target, level, x, width, format, type, pixels))
+CGL_HOST_GL_CALL_VOID(glTexSubImage3D, (GLenum target, GLint level, GLint x, GLint y, GLint z, GLsizei width,
+                                        GLsizei height, GLsizei depth, GLenum format, GLenum type,
+                                        const GLvoid *pixels),
+                      (target, level, x, y, z, width, height, depth, format, type, pixels))
+CGL_HOST_GL_CALL_VOID(glDrawPixels, (GLsizei width, GLsizei height, GLenum format, GLenum type, const GLvoid *pixels),
+                      (width, height, format, type, pixels))
+CGL_HOST_GL_CALL_VOID(glReadPixels, (GLint x, GLint y, GLsizei width, GLsizei height, GLenum format, GLenum type,
+                                     GLvoid *pixels),
+                      (x, y, width, height, format, type, pixels))
+CGL_HOST_GL_CALL_VOID(glGetTexImage, (GLenum target, GLint level, GLenum format, GLenum type, GLvoid *pixels),
+                      (target, level, format, type, pixels))
+CGL_HOST_GL_CALL_VOID(glColorTable, (GLenum target, GLenum internalFormat, GLsizei width, GLenum format, GLenum type,
+                                     const GLvoid *pixels),
+                      (target, internalFormat, width, format, type, pixels))
+CGL_HOST_GL_CALL_VOID(glColorSubTable, (GLenum target, GLsizei start, GLsizei width, GLenum format, GLenum type,
+                                        const GLvoid *pixels),
+                      (target, start, width, format, type, pixels))
+CGL_HOST_GL_CALL_VOID(glGetColorTable, (GLenum target, GLenum format, GLenum type, GLvoid *pixels),
+                      (target, format, type, pixels))
+CGL_HOST_GL_CALL_VOID(glConvolutionFilter1D, (GLenum target, GLenum internalFormat, GLsizei width, GLenum format,
+                                              GLenum type, const GLvoid *pixels),
+                      (target, internalFormat, width, format, type, pixels))
+CGL_HOST_GL_CALL_VOID(glConvolutionFilter2D, (GLenum target, GLenum internalFormat, GLsizei width, GLsizei height,
+                                              GLenum format, GLenum type, const GLvoid *pixels),
+                      (target, internalFormat, width, height, format, type, pixels))
+CGL_HOST_GL_CALL_VOID(glSeparableFilter2D, (GLenum target, GLenum internalFormat, GLsizei width, GLsizei height,
+                                            GLenum format, GLenum type, const GLvoid *row, const GLvoid *column),
+                      (target, internalFormat, width, height, format, type, row, column))
+CGL_HOST_GL_CALL_VOID(glGetConvolutionFilter, (GLenum target, GLenum format, GLenum type, GLvoid *pixels),
+                      (target, format, type, pixels))
+CGL_HOST_GL_CALL_VOID(glGetSeparableFilter, (GLenum target, GLenum format, GLenum type, GLvoid *row, GLvoid *column,
+                                             GLvoid *span),
+                      (target, format, type, row, column, span))
+CGL_HOST_GL_CALL_VOID(glGetHistogram, (GLenum target, GLboolean reset, GLenum format, GLenum type, GLvoid *pixels),
+                      (target, reset, format, type, pixels))
+CGL_HOST_GL_CALL_VOID(glGetMinmax, (GLenum target, GLboolean reset, GLenum format, GLenum type, GLvoid *pixels),
+                      (target, reset, format, type, pixels))
 CGL_HOST_GL_CALL_VOID(glTexImage2D, (GLenum target, GLint level, GLint internalFormat, GLsizei width,
                                      GLsizei height, GLint border, GLenum format, GLenum type,
                                      const GLvoid *pixels),
@@ -3635,8 +4029,20 @@ CGL_HOST_GL_CALL_VOID(glGetFramebufferAttachmentParameteriv,
 CGL_HOST_GL_CALL_VOID(glDrawBuffer, (GLenum mode), (mode))
 CGL_HOST_GL_CALL_VOID(glReadBuffer, (GLenum mode), (mode))
 CGL_HOST_GL_CALL_VOID(glGetBooleanv, (GLenum pname, GLboolean *params), (pname, params))
+CGL_HOST_GL_CALL_VOID(glGetFloatv, (GLenum pname, GLfloat *params), (pname, params))
+CGL_HOST_GL_CALL_VOID(glGetDoublev, (GLenum pname, GLdouble *params), (pname, params))
+CGL_HOST_GL_CALL_VOID(glGetInteger64v, (GLenum pname, GLint64 *params), (pname, params))
+CGL_HOST_GL_CALL_VOID(glPushClientAttrib, (GLbitfield mask), (mask))
+CGL_HOST_GL_CALL_VOID(glPopClientAttrib, (void), ())
+CGL_HOST_GL_CALL_VOID(glTexParameterf, (GLenum target, GLenum pname, GLfloat value), (target, pname, value))
+CGL_HOST_GL_CALL_VOID(glTexParameteriv, (GLenum target, GLenum pname, const GLint *params), (target, pname, params))
+CGL_HOST_GL_CALL_VOID(glTexParameterfv, (GLenum target, GLenum pname, const GLfloat *params), (target, pname, params))
+CGL_HOST_GL_CALL_VOID(glGetTexParameteriv, (GLenum target, GLenum pname, GLint *params), (target, pname, params))
+CGL_HOST_GL_CALL_VOID(glGetTexParameterfv, (GLenum target, GLenum pname, GLfloat *params), (target, pname, params))
 #undef CGL_HOST_GL_CALL
 #undef CGL_HOST_GL_CALL_VOID
+#undef CGL_BOUND_GL_CALL
+#undef CGL_BOUND_GL_CALL_VOID
 
 // IOSurface-backed textures.
 //
@@ -4028,53 +4434,83 @@ static GLenum textureBindingQuery(GLenum target) {
     }
 }
 
-// The size of one pixel of client memory in format and type, or 0 if the
-// combination is not one this implementation knows.
-static size_t pixelSize(GLenum format, GLenum type) {
+// The size of one element of client memory of type, or 0 if there is no such type
+static size_t pixelDatumSize(GLenum type) {
     switch (type) {
-    case GL_UNSIGNED_INT_8_8_8_8:
-    case GL_UNSIGNED_INT_8_8_8_8_REV:
-    case GL_UNSIGNED_INT_2_10_10_10_REV:
-    case GL_UNSIGNED_INT_10_10_10_2:
-        return 4;
-    case GL_UNSIGNED_SHORT_5_6_5:
-    case GL_UNSIGNED_SHORT_5_6_5_REV:
-    case GL_UNSIGNED_SHORT_4_4_4_4:
-    case GL_UNSIGNED_SHORT_4_4_4_4_REV:
-    case GL_UNSIGNED_SHORT_5_5_5_1:
-    case GL_UNSIGNED_SHORT_1_5_5_5_REV:
-    case GL_UNSIGNED_SHORT_8_8_APPLE:
-    case GL_UNSIGNED_SHORT_8_8_REV_APPLE:
+    case GL_BYTE: case GL_UNSIGNED_BYTE: case GL_UNSIGNED_BYTE_3_3_2: case GL_UNSIGNED_BYTE_2_3_3_REV: case GL_BITMAP:
+        return 1;
+    case GL_SHORT: case GL_UNSIGNED_SHORT: case GL_HALF_FLOAT:
+    case GL_UNSIGNED_SHORT_5_6_5: case GL_UNSIGNED_SHORT_5_6_5_REV:
+    case GL_UNSIGNED_SHORT_4_4_4_4: case GL_UNSIGNED_SHORT_4_4_4_4_REV:
+    case GL_UNSIGNED_SHORT_5_5_5_1: case GL_UNSIGNED_SHORT_1_5_5_5_REV:
+    case GL_UNSIGNED_SHORT_8_8_APPLE: case GL_UNSIGNED_SHORT_8_8_REV_APPLE:
         return 2;
-    }
-
-    size_t component;
-    switch (type) {
-    case GL_UNSIGNED_BYTE: case GL_BYTE: component = 1; break;
-    case GL_UNSIGNED_SHORT: case GL_SHORT: case GL_HALF_FLOAT: component = 2; break;
-    case GL_UNSIGNED_INT: case GL_INT: case GL_FLOAT: component = 4; break;
-    default: return 0;
-    }
-
-    switch (format) {
-    case GL_RED: case GL_RED_INTEGER: case GL_ALPHA: case GL_LUMINANCE:
-        return component;
-    case GL_RG: case GL_RG_INTEGER: case GL_LUMINANCE_ALPHA:
-        return 2 * component;
-    case GL_RGB: case GL_BGR: case GL_RGB_INTEGER:
-        return 3 * component;
-    case GL_RGBA: case GL_BGRA: case GL_RGBA_INTEGER: case GL_BGRA_INTEGER:
-        return 4 * component;
+    case GL_FLOAT: case GL_INT: case GL_UNSIGNED_INT:
+    case GL_UNSIGNED_INT_8_8_8_8: case GL_UNSIGNED_INT_8_8_8_8_REV:
+    case GL_UNSIGNED_INT_10_10_10_2: case GL_UNSIGNED_INT_2_10_10_10_REV:
+    case GL_UNSIGNED_INT_24_8: case GL_UNSIGNED_INT_10F_11F_11F_REV: case GL_UNSIGNED_INT_5_9_9_9_REV:
+        return 4;
+    case GL_FLOAT_32_UNSIGNED_INT_24_8_REV:
+        return 8;
     default:
         return 0;
     }
+}
+
+// The size of one pixel of client memory in format and type, or 0 if the
+// combination is not one this implementation knows.
+static size_t pixelSize(GLenum format, GLenum type) {
+    size_t datum = pixelDatumSize(type);
+    switch (type) {
+    case GL_UNSIGNED_BYTE: case GL_BYTE: case GL_UNSIGNED_SHORT: case GL_SHORT: case GL_HALF_FLOAT:
+    case GL_UNSIGNED_INT: case GL_INT: case GL_FLOAT:
+        break;
+    case GL_BITMAP:
+        return 0;
+    default:
+        return datum;  // a packed type: one datum has all components
+    }
+
+    switch (format) {
+    case GL_RED: case GL_GREEN: case GL_BLUE: case GL_ALPHA: case GL_LUMINANCE: case GL_RED_INTEGER:
+    case GL_GREEN_INTEGER: case GL_BLUE_INTEGER: case GL_COLOR_INDEX: case GL_STENCIL_INDEX: case GL_DEPTH_COMPONENT:
+        return datum;
+    case GL_RG: case GL_RG_INTEGER: case GL_LUMINANCE_ALPHA:
+        return 2 * datum;
+    case GL_RGB: case GL_BGR: case GL_RGB_INTEGER: case GL_BGR_INTEGER:
+        return 3 * datum;
+    case GL_RGBA: case GL_BGRA: case GL_RGBA_INTEGER: case GL_BGRA_INTEGER: case GL_ABGR_EXT:
+        return 4 * datum;
+    default:
+        return 0;
+    }
+}
+
+static int packed422Type(GLenum type) {
+    return type == GL_UNSIGNED_SHORT_8_8_APPLE || type == GL_UNSIGNED_SHORT_8_8_REV_APPLE;
+}
+
+// Whether the host may not know what to do with a transfer. Everything else costs a program only this check.
+static int needsPixelStage(GLenum format, GLenum type) {
+    return __builtin_expect(format == GL_YCBCR_422_APPLE || format == GL_RGB_422_APPLE || packed422Type(type), 0);
 }
 
 // Pixel store state that a transfer between a surface plane and a texture
 // sets for itself, restored afterwards so the application's state is kept.
 struct pixel_store {
     GLint buffer, rowLength, skipRows, skipPixels, alignment;
+    GLint rowBytes;  // GL_APPLE_row_bytes
 };
+
+// Set once a program uses GL_APPLE_row_bytes; until then transfers need not look at the context.
+static _Atomic int g_rowBytesUsed;
+
+static GLint *rowBytesOfContext(int pack) {
+    if (!atomic_load_explicit(&g_rowBytesUsed, memory_order_relaxed))
+        return NULL;
+    CGLContextObj context = CGLGetCurrentContext();
+    return context != NULL ? &context->apple_pixel_store.rowBytes[pack] : NULL;
+}
 
 static void savePixelStore(int pack, struct pixel_store *saved) {
     glGetIntegerv(pack ? GL_PIXEL_PACK_BUFFER_BINDING : GL_PIXEL_UNPACK_BUFFER_BINDING, &saved->buffer);
@@ -4082,6 +4518,8 @@ static void savePixelStore(int pack, struct pixel_store *saved) {
     glGetIntegerv(pack ? GL_PACK_SKIP_ROWS : GL_UNPACK_SKIP_ROWS, &saved->skipRows);
     glGetIntegerv(pack ? GL_PACK_SKIP_PIXELS : GL_UNPACK_SKIP_PIXELS, &saved->skipPixels);
     glGetIntegerv(pack ? GL_PACK_ALIGNMENT : GL_UNPACK_ALIGNMENT, &saved->alignment);
+    const GLint *rowBytes = rowBytesOfContext(pack);
+    saved->rowBytes = rowBytes != NULL ? *rowBytes : 0;
 }
 
 static void setPixelStore(int pack, const struct pixel_store *store) {
@@ -4090,6 +4528,9 @@ static void setPixelStore(int pack, const struct pixel_store *store) {
     glPixelStorei(pack ? GL_PACK_SKIP_ROWS : GL_UNPACK_SKIP_ROWS, store->skipRows);
     glPixelStorei(pack ? GL_PACK_SKIP_PIXELS : GL_UNPACK_SKIP_PIXELS, store->skipPixels);
     glPixelStorei(pack ? GL_PACK_ALIGNMENT : GL_UNPACK_ALIGNMENT, store->alignment);
+    GLint *rowBytes = rowBytesOfContext(pack);
+    if (rowBytes != NULL)
+        *rowBytes = store->rowBytes;
 }
 
 // Checks that width x height pixels of format and type fit in the plane, and
@@ -4144,6 +4585,8 @@ static PFNEGLDESTROYIMAGEKHRPROC p_eglDestroyImageKHR;
 // do not declare.
 typedef void (*cgl_image_target_texture_proc)(GLenum target, void *image);
 static cgl_image_target_texture_proc p_glEGLImageTargetTexture2DOES;
+// eglWaitSyncKHR (EGL_KHR_wait_sync): makes the GPU, not the caller, wait for a fence of another context.
+static PFNEGLWAITSYNCKHRPROC p_eglWaitSyncKHR;
 // eglQueryDmaBufModifiersEXT (EGL_EXT_image_dma_buf_import_modifiers).
 typedef EGLBoolean (*cgl_query_modifiers_proc)(EGLDisplay display, EGLint format, EGLint maxModifiers,
                                                uint64_t *modifiers, EGLBoolean *externalOnly,
@@ -4182,6 +4625,7 @@ static void load_image_functions(void) {
     p_eglCreateSyncKHR = (PFNEGLCREATESYNCKHRPROC) p_eglGetProcAddress("eglCreateSyncKHR");
     p_eglDestroySyncKHR = (PFNEGLDESTROYSYNCKHRPROC) p_eglGetProcAddress("eglDestroySyncKHR");
     p_eglClientWaitSyncKHR = (PFNEGLCLIENTWAITSYNCKHRPROC) p_eglGetProcAddress("eglClientWaitSyncKHR");
+    p_eglWaitSyncKHR = (PFNEGLWAITSYNCKHRPROC) p_eglGetProcAddress("eglWaitSyncKHR");
     p_glEGLImageTargetTexture2DOES =
         (cgl_image_target_texture_proc) p_eglGetProcAddress("glEGLImageTargetTexture2DOES");
     p_eglQueryDmaBufModifiersEXT =
@@ -4373,7 +4817,13 @@ static const char *version_vendor_text(const char *version) {
 
 // The extensions of the list that this framework provides itself, whatever the host has.
 static int providedHere(const char *name) {
-    return !strcmp(name, "GL_APPLE_client_storage") || !strcmp(name, "GL_APPLE_ycbcr_422");
+    return !strcmp(name, "GL_APPLE_client_storage") || !strcmp(name, "GL_APPLE_ycbcr_422")
+        // OpenGL ES hosts lack some of the functions that take these
+        || (!cgl_gles_mode && (!strcmp(name, "GL_APPLE_rgb_422") || !strcmp(name, "GL_APPLE_row_bytes")
+                               || !strcmp(name, "GL_APPLE_texture_range")
+                               || !strcmp(name, "GL_APPLE_vertex_array_object")
+                               || !strcmp(name, "GL_APPLE_element_array") || !strcmp(name, "GL_APPLE_fence")
+                               || !strcmp(name, "GL_APPLE_flush_buffer_range")));
 }
 
 static int host_list_has(const char *list, const char *name) {
@@ -4410,6 +4860,8 @@ void *_CGLHostFunction(const char *name) {
 
 // Names of extensions for something that the host has under another name, with the same tokens.
 static int listedAs(const char *list, const char *name) {
+    if (!strcmp(name, "GL_ATI_texture_compression_3dc"))
+        return !cgl_gles_mode && host_list_has(list, "GL_EXT_texture_compression_latc");
     if (!strcmp(name, "GL_EXT_texture_rectangle"))
         return host_list_has(list, "GL_ARB_texture_rectangle") || host_list_has(list, "GL_NV_texture_rectangle");
     if (!strcmp(name, "GL_SGIS_texture_edge_clamp"))
@@ -4468,6 +4920,7 @@ static struct cgl_profile_strings *makeProfileStrings(CGLContextObj context) {
         for (size_t i = 0; i < sizeof(legacy_extensions) / sizeof(legacy_extensions[0]); i++) {
             const char *name = legacy_extensions[i];
             if (!providedHere(name) && !host_list_has(hostList, name) && !listedAs(hostList, name) &&
+                !(!cgl_gles_mode && major >= 2 && !strcmp(name, "GL_ATI_separate_stencil")) &&
                 !(combine3Of(context) != NULL && !strcmp(name, "GL_ATI_texture_env_combine3")))
                 continue;
             size_t length = strlen(legacy_extensions[i]);
@@ -4486,6 +4939,10 @@ static struct cgl_profile_strings *makeProfileStrings(CGLContextObj context) {
         GLint hostCount = 0;
         host_glGetIntegerv(GL_NUM_EXTENSIONS, &hostCount);
         for (size_t i = 0; i < count; i++) {
+            if (providedHere(core_extensions[i])) {
+                strings->core_list[strings->core_count++] = core_extensions[i];
+                continue;
+            }
             for (GLint j = 0; j < hostCount; j++) {
                 const char *name = (const char *) host_glGetStringi(GL_EXTENSIONS, (GLuint) j);
                 if (name && strcmp(name, core_extensions[i]) == 0) {
@@ -4547,7 +5004,85 @@ static CGLContextObj singleBufferedWindow(void);
 static void singleBufferedState(GLenum pname, GLint *params);
 static int doubleBufferedWindow(void);
 
+static int raiseGLError(GLenum error);
+
+static struct vertex_element currentElement(CGLContextObj context) {
+    return context->vertex_state ? vertex_get_element(context->vertex_state) : context->default_element;
+}
+
+static int appleVertexArrayValue(GLenum pname, GLuint *value) {
+    if ((pname != GL_VERTEX_ARRAY_BINDING_APPLE && pname != GL_ELEMENT_ARRAY_TYPE_APPLE) || cgl_gles_mode)
+        return 0;
+    CGLContextObj context = gl_tls_bound;
+    if (!context || context->profile != 0)
+        return 0;
+    if (context->in_begin) {
+        raiseGLError(GL_INVALID_OPERATION);
+        return -1;
+    }
+    *value = pname == GL_VERTEX_ARRAY_BINDING_APPLE ? vertex_binding(context->vertex_state) : currentElement(context).type;
+    return 1;
+}
+
+static const GLint *applePixelStoreValue(GLenum pname) {
+    if (pname != GL_UNPACK_ROW_BYTES_APPLE && pname != GL_PACK_ROW_BYTES_APPLE && pname != GL_UNPACK_CLIENT_STORAGE_APPLE)
+        return NULL;
+    CGLContextObj context = CGLGetCurrentContext();
+    return context == NULL ? NULL : pname == GL_UNPACK_CLIENT_STORAGE_APPLE ? &context->apple_pixel_store.clientStorage
+        : &context->apple_pixel_store.rowBytes[pname == GL_PACK_ROW_BYTES_APPLE];
+}
+
+void override_glGetFloatv(GLenum pname, GLfloat *params) {
+    GLuint apple;
+    int handled = appleVertexArrayValue(pname, &apple);
+    if (handled) {
+        if (handled > 0)
+            *params = (GLfloat) apple;
+        return;
+    }
+    const GLint *value = applePixelStoreValue(pname);
+    if (value != NULL)
+        *params = (GLfloat) *value;
+    else
+        host_glGetFloatv(pname, params);
+}
+
+void override_glGetDoublev(GLenum pname, GLdouble *params) {
+    GLuint apple;
+    int handled = appleVertexArrayValue(pname, &apple);
+    if (handled) {
+        if (handled > 0)
+            *params = (GLdouble) apple;
+        return;
+    }
+    const GLint *value = applePixelStoreValue(pname);
+    if (value != NULL)
+        *params = *value;
+    else
+        host_glGetDoublev(pname, params);
+}
+
+void override_glGetInteger64v(GLenum pname, GLint64 *params) {
+    const GLint *value = applePixelStoreValue(pname);
+    if (value != NULL)
+        *params = *value;
+    else
+        host_glGetInteger64v(pname, params);
+}
+
 void override_glGetIntegerv(GLenum pname, GLint *params) {
+    GLuint apple;
+    int handled = appleVertexArrayValue(pname, &apple);
+    if (handled) {
+        if (handled > 0)
+            *params = (GLint) apple;
+        return;
+    }
+    const GLint *value = applePixelStoreValue(pname);
+    if (value != NULL) {
+        *params = *value;
+        return;
+    }
     if (pname == GL_MAJOR_VERSION || pname == GL_MINOR_VERSION || pname == GL_NUM_EXTENSIONS) {
         struct cgl_profile_strings *strings = currentProfileStrings();
         if (strings && strings->core) {
@@ -5662,6 +6197,11 @@ static void uploadPlane(GLenum target, GLenum internal_format, GLsizei width, GL
     savePixelStore(0, &saved);
     setPixelStore(0, &transfer);
 
+    // A format that the host may not know is converted by the glTexSubImage2D here.
+    if (!allocated && needsPixelStage(format, type)) {
+        host_glTexImage2D(target, 0, (GLint) internal_format, width, height, 0, GL_BGRA, GL_UNSIGNED_BYTE, NULL);
+        allocated = 1;
+    }
     if (rowLength == 0) {
         // Rows that are not a whole number of pixels apart go up one by one.
         if (!allocated)
@@ -5706,6 +6246,12 @@ static CGLError texImageIOSurface2D(CGLContextObj ctx, GLenum target, GLenum int
     GLenum bindingQuery = textureBindingQuery(target);
     if (!bindingQuery)
         return kCGLBadEnumeration;
+    // The packed 4:2:2 formats go into RGB textures only (the combinations that CGLIOSurface.h lists); macOS 10.14.4 and
+    // 26.7.3 return this error for others, and for GL_YCBCR_422_APPLE in a core context, which does not have it.
+    if (needsPixelStage(format, type)
+        && ((format == GL_YCBCR_422_APPLE ? ctx->profile != 0 : format != GL_RGB_422_APPLE || width % 2 != 0)
+            || !packed422Type(type) || (internal_format != GL_RGB && internal_format != GL_RGB8)))
+        return kCGLBadValue;
 
     void *pixels;
     GLint rowLength;
@@ -6303,6 +6849,18 @@ struct surface_image {
     GLsizei width, height;
     // Changes with each frame taken.
     uint64_t generation;
+    // The drawable that the frame was taken from.
+    EGLSurface surface;
+    // A context of another EGL display reads the frames, which an EGL image of this one cannot give it.
+    int cpu_only;
+    // Where the driver allows it, the frame stays on the GPU instead of in pixels: an EGL image, which every
+    // context of the display can read whether or not it shares objects with the source, and the fence of the copy
+    // into it. The image is kept from frame to frame and remade when the size changes.
+    int on_gpu;
+    EGLDisplay display;
+    EGLImageKHR gpu_image;
+    EGLSyncKHR gpu_fence;
+    GLsizei gpu_width, gpu_height;
 };
 
 struct surface_texture {
@@ -6326,6 +6884,12 @@ static void releaseSurfaceImage(struct surface_image *image) {
     if (image == NULL || atomic_fetch_sub(&image->references, 1) != 1)
         return;
     pthread_mutex_destroy(&image->lock);
+#ifndef __ppc__
+    if (image->gpu_fence != EGL_NO_SYNC_KHR)
+        p_eglDestroySyncKHR(image->display, image->gpu_fence);
+    if (image->gpu_image != EGL_NO_IMAGE_KHR)
+        p_eglDestroyImageKHR(image->display, image->gpu_image);
+#endif
     free(image->pixels);
     free(image);
 }
@@ -6373,6 +6937,8 @@ static void forgetRespecifiedSurfaceTexture(GLenum target, GLint level) {
         forgetSurfaceTexture(context->share_group, (GLuint) texture, target);
 }
 
+static void forgetTextureRanges(CGLContextObj context, GLuint texture, int last);
+
 // A released context gives no more frames, and the textures of its share group go with the last context of it.
 static void forgetContextSurfaceTextures(CGLContextObj context) {
     int shared = 0;
@@ -6382,6 +6948,7 @@ static void forgetContextSurfaceTextures(CGLContextObj context) {
             shared = 1;
     }
     pthread_mutex_unlock(&g_activeContextsMutex);
+    forgetTextureRanges(context, 0, !shared);
     pthread_mutex_lock(&g_surfaceTexturesMutex);
     for (size_t i = atomic_load(&g_surfaceTextureCount); i-- > 0;) {
         if ((context->surface_image != NULL && g_surfaceTextures[i].image == context->surface_image)
@@ -6443,7 +7010,165 @@ static int windowedDrawableSize(CGLContextObj context, EGLint *width, EGLint *he
         && *width <= CGL_MAX_BUFFER_SIZE && *height <= CGL_MAX_BUFFER_SIZE;
 }
 
-// Takes what the current context has drawn, if a texture is tied to it.
+// The frames of a surface stay on the GPU where a copy there is possible and cheaper than reading the pixels back,
+// which waits for the drawing to finish and moves them twice. The PowerPC slice reads them back.
+enum surface_copy {
+    SURFACE_COPY_UNKNOWN = 0,
+    SURFACE_COPY_CPU,
+    SURFACE_COPY_GPU,
+};
+
+#ifndef __ppc__
+static enum surface_copy surfaceCopyOf(CGLContextObj context) {
+    if (context->surface_copy != SURFACE_COPY_UNKNOWN)
+        return (enum surface_copy) context->surface_copy;
+    pthread_once(&image_functions_once, load_image_functions);
+    context->surface_copy = SURFACE_COPY_CPU;
+    const char *egl = p_eglQueryString(context->egl_display, EGL_EXTENSIONS);
+    const char *version = (const char *) host_glGetString(GL_VERSION);
+    int major = 0;
+    // A multisampled drawable cannot be copied upside down, which the row order of a surface texture needs. On a
+    // software renderer the copy through the image costs more than reading the pixels.
+    GLint samples = 0;
+    host_glGetIntegerv(GL_SAMPLE_BUFFERS, &samples);
+    if (!cgl_gles_mode && samples == 0 && version && sscanf(version, "%d", &major) == 1 && egl
+        && has_extension(egl, "EGL_KHR_gl_texture_2D_image") && has_extension(egl, "EGL_KHR_fence_sync")
+        && p_eglCreateImageKHR && p_eglDestroyImageKHR && p_eglCreateSyncKHR && p_eglDestroySyncKHR
+        && p_eglClientWaitSyncKHR && p_glBlitFramebuffer && p_glEGLImageTargetTexture2DOES
+        && (major >= 3 || has_gl_extension(major, "GL_EXT_framebuffer_blit"))
+        && has_gl_extension(major, "GL_OES_EGL_image") && !softwareRenderer(context))
+        context->surface_copy = SURFACE_COPY_GPU;
+    return (enum surface_copy) context->surface_copy;
+}
+
+// A texture of the current context with the storage of the image, for the time of one copy (deleting it leaves the
+// image as it is). Its framebuffer attachment is the read framebuffer on return; endImageTexture() undoes both.
+struct image_texture {
+    GLuint texture;
+    GLint read_framebuffer, draw_framebuffer;
+};
+
+static void beginImageTexture(CGLContextObj context, EGLImageKHR image, GLenum framebuffer,
+                              struct image_texture *use) {
+    GLint bound = 0;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
+    glGenTextures(1, &use->texture);
+    host_glBindTexture(GL_TEXTURE_2D, use->texture);
+    p_glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, image);
+    host_glBindTexture(GL_TEXTURE_2D, (GLuint) bound);
+    if (context->copy_framebuffers[0] == 0)
+        glGenFramebuffers(2, context->copy_framebuffers);
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &use->read_framebuffer);
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &use->draw_framebuffer);
+    host_glBindFramebuffer(framebuffer,
+                           context->copy_framebuffers[framebuffer == GL_READ_FRAMEBUFFER ? 0 : 1]);
+    glFramebufferTexture2D(framebuffer, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, use->texture, 0);
+}
+
+static void endImageTexture(GLenum framebuffer, const struct image_texture *use) {
+    // detached, so that the framebuffer keeps no texture alive
+    glFramebufferTexture2D(framebuffer, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
+    host_glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint) use->read_framebuffer);
+    host_glBindFramebuffer(GL_DRAW_FRAMEBUFFER, (GLuint) use->draw_framebuffer);
+    host_glDeleteTextures(1, &use->texture);
+}
+
+// Makes the image of a frame of this size, with the context current.
+static int makeSurfaceGPUImage(CGLContextObj context, struct surface_image *image, GLsizei width, GLsizei height) {
+    if (image->gpu_image != EGL_NO_IMAGE_KHR && image->display == context->egl_display
+        && image->gpu_width == width && image->gpu_height == height)
+        return 1;
+    if (image->gpu_image != EGL_NO_IMAGE_KHR) {
+        p_eglDestroyImageKHR(image->display, image->gpu_image);
+        image->gpu_image = EGL_NO_IMAGE_KHR;
+    }
+    GLint bound = 0;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
+    GLuint texture = 0;
+    glGenTextures(1, &texture);
+    host_glBindTexture(GL_TEXTURE_2D, texture);
+    struct pixel_store saved, plain = { 0, 0, 0, 0, 1 };
+    savePixelStore(0, &saved);
+    setPixelStore(0, &plain);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+    host_glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    setPixelStore(0, &saved);
+    const EGLint attributes[] = { EGL_IMAGE_PRESERVED_KHR, EGL_TRUE, EGL_NONE };
+    image->display = context->egl_display;
+    image->gpu_image = p_eglCreateImageKHR(context->egl_display, context->egl_context, EGL_GL_TEXTURE_2D_KHR,
+                                           (EGLClientBuffer) (uintptr_t) texture, attributes);
+    image->gpu_width = width;
+    image->gpu_height = height;
+    host_glBindTexture(GL_TEXTURE_2D, (GLuint) bound);
+    host_glDeleteTextures(1, &texture);
+    return image->gpu_image != EGL_NO_IMAGE_KHR;
+}
+
+// Copies the back buffer of the current context's drawable into the image, upside down: the row order of a surface
+// texture. Called with image->lock held.
+static int captureSurfaceOnGPU(CGLContextObj context, struct surface_image *image, GLsizei width, GLsizei height) {
+    struct gl_errors errors;
+    saveGLErrors(&errors);
+    int made = makeSurfaceGPUImage(context, image, width, height);
+    if (made) {
+        struct image_texture use;
+        beginImageTexture(context, image->gpu_image, GL_DRAW_FRAMEBUFFER, &use);
+        GLboolean scissor = glIsEnabled(GL_SCISSOR_TEST), srgb = glIsEnabled(GL_FRAMEBUFFER_SRGB);
+        glDisable(GL_SCISSOR_TEST);
+        if (srgb)
+            glDisable(GL_FRAMEBUFFER_SRGB);
+        GLint read_buffer = GL_BACK;
+        host_glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+        host_glGetIntegerv(GL_READ_BUFFER, &read_buffer);
+        host_glReadBuffer(GL_BACK);
+        GL_HOST_CALL(((cgl_blit_framebuffer_direct_proc) p_glBlitFramebuffer)(0, 0, width, height, 0, height, width, 0,
+                                                                              GL_COLOR_BUFFER_BIT, GL_NEAREST),
+                     p_glBlitFramebuffer(0, 0, width, height, 0, height, width, 0, GL_COLOR_BUFFER_BIT, GL_NEAREST));
+        host_glReadBuffer((GLenum) read_buffer);
+        endImageTexture(GL_DRAW_FRAMEBUFFER, &use);
+        if (scissor)
+            glEnable(GL_SCISSOR_TEST);
+        if (srgb)
+            glEnable(GL_FRAMEBUFFER_SRGB);
+        if (image->gpu_fence != EGL_NO_SYNC_KHR)
+            p_eglDestroySyncKHR(image->display, image->gpu_fence);
+        image->gpu_fence = p_eglCreateSyncKHR(image->display, EGL_SYNC_FENCE_KHR, NULL);
+        // another context can wait for the fence once it is submitted
+        host_glFlush();
+        if (image->gpu_fence == EGL_NO_SYNC_KHR)
+            host_glFinish();
+    }
+    restoreGLErrors(&errors);
+    return made;
+}
+
+// Gives level 0 of the texture bound to target in the current context the frame of the image. Called with
+// image->lock held.
+static void copySurfaceImageOnGPU(CGLContextObj context, struct surface_image *image, GLenum target,
+                                  GLint internal_format, int respecify) {
+    pthread_once(&image_functions_once, load_image_functions);
+    struct gl_errors errors;
+    saveGLErrors(&errors);
+    if (image->gpu_fence != EGL_NO_SYNC_KHR
+        && !(p_eglWaitSyncKHR && p_eglWaitSyncKHR(image->display, image->gpu_fence, 0) == EGL_TRUE))
+        p_eglClientWaitSyncKHR(image->display, image->gpu_fence, 0, EGL_FOREVER_KHR);
+    struct image_texture use;
+    beginImageTexture(context, image->gpu_image, GL_READ_FRAMEBUFFER, &use);
+    if (respecify) {
+        struct pixel_store saved, plain = { 0, 0, 0, 0, 1 };
+        savePixelStore(0, &saved);
+        setPixelStore(0, &plain);
+        host_glTexImage2D(target, 0, internal_format, image->width, image->height, 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                          NULL);
+        setPixelStore(0, &saved);
+    }
+    glCopyTexSubImage2D(target, 0, 0, 0, 0, 0, image->width, image->height);
+    endImageTexture(GL_READ_FRAMEBUFFER, &use);
+    restoreGLErrors(&errors);
+}
+#endif
+
+// Takes what the current context has drawn, if a texture is tied to it and something was drawn since the last time.
 static void captureSurfaceImage(CGLContextObj context) {
     struct surface_image *image = context->surface_image;
     EGLint width = 0, height = 0;
@@ -6451,8 +7176,29 @@ static void captureSurfaceImage(CGLContextObj context) {
     if (image == NULL || context->back_undefined || atomic_load(&image->references) < 2
         || !windowedDrawableSize(context, &width, &height))
         return;
+    EGLSurface surface = atomic_load_explicit(&context->egl_surface, memory_order_acquire);
     pthread_mutex_lock(&image->lock);
-    if (width != image->width || height != image->height) {
+    // a flush and leaving the context take the same frame, which is not to be copied twice
+    if (!context->surface_stale && surface == image->surface && width == image->width && height == image->height) {
+        pthread_mutex_unlock(&image->lock);
+        return;
+    }
+    context->surface_stale = 0;
+    image->surface = surface;
+#ifndef __ppc__
+    if (!image->cpu_only && surfaceCopyOf(context) == SURFACE_COPY_GPU && captureSurfaceOnGPU(context, image, width, height)) {
+        image->on_gpu = 1;
+        image->width = width;
+        image->height = height;
+        free(image->pixels);
+        image->pixels = NULL;
+        image->generation++;
+        pthread_mutex_unlock(&image->lock);
+        return;
+    }
+#endif
+    if (image->on_gpu || image->pixels == NULL || width != image->width || height != image->height) {
+        image->on_gpu = 0;
         unsigned char *pixels = realloc(image->pixels, (size_t) width * (size_t) height * 4);
         if (pixels == NULL) {
             pthread_mutex_unlock(&image->lock);
@@ -6479,8 +7225,19 @@ static void updateSurfaceTexture(struct surface_texture *tied) {
     struct surface_image *image = tied->image;
     pthread_mutex_lock(&image->lock);
     int power_of_two = (image->width & (image->width - 1)) == 0 && (image->height & (image->height - 1)) == 0;
-    if (image->generation != tied->generation && (tied->target != GL_TEXTURE_2D || power_of_two)
-        && (!isCubeFace(tied->target) || image->width == image->height)) {
+    int takes = image->generation != tied->generation && (tied->target != GL_TEXTURE_2D || power_of_two)
+        && (!isCubeFace(tied->target) || image->width == image->height);
+#ifndef __ppc__
+    CGLContextObj context = CGLGetCurrentContext();
+    if (takes && image->on_gpu && context->egl_display == image->display) {
+        copySurfaceImageOnGPU(context, image, tied->target, tied->internal_format,
+                              image->width != tied->width || image->height != tied->height);
+        tied->width = image->width;
+        tied->height = image->height;
+        tied->generation = image->generation;
+    }
+#endif
+    if (takes && !image->on_gpu) {
         struct pixel_store saved, plain = { 0, 0, 0, 0, 1 };
         savePixelStore(0, &saved);
         setPixelStore(0, &plain);
@@ -6571,9 +7328,14 @@ static void tieSurfaceTexture(CGLContextObj context, GLenum target, GLint intern
         pthread_mutex_lock(&image->lock);
         free(image->pixels);
         image->pixels = pixels;
+        image->on_gpu = 0;
         image->width = width;
         image->height = height;
         image->generation++;
+        source->surface_stale = 1;
+        // The contexts that share with this one are on its display.
+        if (context->egl_display != source->egl_display)
+            image->cpu_only = 1;
         atomic_fetch_add(&image->references, 1);
         g_surfaceTextures[count] = (struct surface_texture) {
             context->share_group, (GLuint) texture, target, internalFormat, image, image->generation, width, height
@@ -6832,6 +7594,7 @@ static void noteDrawing(void) {
     if (context->draw_framebuffer != 0)
         return;
     context->back_undefined = 0;
+    context->surface_stale = 1;
     if (context->single_buffered)
         context->front_dirty = 1;
 }
@@ -6992,7 +7755,7 @@ static void swapKeepingContents(CGLContextObj context, EGLSurface surface) {
     // never wait for the display: a program may flush many times a frame
     p_eglSwapInterval(context->egl_display, 0);
     postWindowWillFirstSwap(surface);
-    if (swapWindowSurface(context->egl_display, surface))
+    if (swapWindowSurface(context->egl_display, surface, NULL))
         postWindowDidSwap(surface);
     copyKept(context, mask, 1);
 
@@ -7060,6 +7823,18 @@ static void singleBufferedState(GLenum pname, GLint *params) {
 }
 
 void override_glGetBooleanv(GLenum pname, GLboolean *params) {
+    GLuint apple;
+    int handled = appleVertexArrayValue(pname, &apple);
+    if (handled) {
+        if (handled > 0)
+            *params = apple != 0;
+        return;
+    }
+    const GLint *value = applePixelStoreValue(pname);
+    if (value != NULL) {
+        *params = *value != 0;
+        return;
+    }
     if ((pname == GL_DOUBLEBUFFER) && singleBufferedWindow()) {
         *params = GL_FALSE;
         return;
@@ -7177,6 +7952,279 @@ void override_glFinish(void) {
 GLsync override_glFenceSync(GLenum condition, GLbitfield flags) {
     writeBackCurrentContext();
     return host_glFenceSync(condition, flags);
+}
+
+enum apple_fence_backend {
+    APPLE_FENCE_UNKNOWN, APPLE_FENCE_SYNC, APPLE_FENCE_NV, APPLE_FENCE_FINISH,
+};
+
+struct apple_fence {
+    struct apple_fence *next;
+    GLuint name;
+    GLboolean set, pending;
+    GLsync sync;
+    GLuint nv;
+};
+
+static enum apple_fence_backend fenceBackend(CGLContextObj context) {
+    if (context->fence_backend == APPLE_FENCE_UNKNOWN) {
+        const char *version = (const char *) host_glGetString(GL_VERSION);
+        int major = 0, minor = 0;
+        if (version)
+            sscanf(version, "%d.%d", &major, &minor);
+        pthread_once(&image_functions_once, load_image_functions);
+        if (major > 3 || (major == 3 && minor >= 2) || has_gl_extension(major, "GL_ARB_sync"))
+            context->fence_backend = APPLE_FENCE_SYNC;
+        else if (has_gl_extension(major, "GL_NV_fence"))
+            context->fence_backend = APPLE_FENCE_NV;
+        else
+            context->fence_backend = APPLE_FENCE_FINISH;
+    }
+    return context->fence_backend;
+}
+
+static void clearFence(struct apple_fence *fence) {
+    if (fence->sync)
+        host_glDeleteSync(fence->sync);
+    if (fence->nv)
+        host_glDeleteFencesNV(1, &fence->nv);
+    fence->sync = NULL;
+    fence->nv = 0;
+    fence->pending = GL_FALSE;
+}
+
+static int startFence(enum apple_fence_backend backend, struct apple_fence *fence) {
+    switch (backend) {
+    case APPLE_FENCE_SYNC:
+        fence->sync = host_glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+        if (!fence->sync)
+            return 0;
+        break;
+    case APPLE_FENCE_NV:
+        host_glGenFencesNV(1, &fence->nv);
+        if (!fence->nv)
+            return 0;
+        host_glSetFenceNV(fence->nv, GL_ALL_COMPLETED_NV);
+        break;
+    default:
+        host_glFlush();
+        break;
+    }
+    fence->set = fence->pending = GL_TRUE;
+    return 1;
+}
+
+static GLboolean waitFence(struct apple_fence *fence, GLboolean finish) {
+    if (!fence->pending)
+        return GL_TRUE;
+    if (fence->sync) {
+        GLenum status;
+        do {
+            status = host_glClientWaitSync(fence->sync, GL_SYNC_FLUSH_COMMANDS_BIT, finish ? 1000000000 : 0);
+        } while (finish && status == GL_TIMEOUT_EXPIRED);
+        if (status == GL_TIMEOUT_EXPIRED)
+            return GL_FALSE;
+        // a sync that cannot be waited for would stay unfinished forever
+        if (status == GL_WAIT_FAILED)
+            host_glFinish();
+    } else if (fence->nv) {
+        if (finish)
+            host_glFinishFenceNV(fence->nv);
+        else {
+            host_glFlush();
+            if (!host_glTestFenceNV(fence->nv))
+                return GL_FALSE;
+        }
+    } else {
+        host_glFinish();
+    }
+    clearFence(fence);
+    return GL_TRUE;
+}
+
+static void deleteAppleFences(CGLContextObj context) {
+    if (!context->apple_fences)
+        return;
+    struct context_scope scope;
+    int entered = enterContext(context, &scope, 1) == kCGLNoError;
+    if (!entered) {
+        // A window drawable may already be gone. A viewless context can still delete shareable syncs.
+        CGLClearDrawable(context);
+        entered = enterContext(context, &scope, 1) == kCGLNoError;
+    }
+    while (context->apple_fences) {
+        struct apple_fence *fence = context->apple_fences;
+        context->apple_fences = fence->next;
+        // If EGL cannot make the context current, the driver releases its remaining resources
+        // when the relevant context or share group is destroyed.
+        if (entered)
+            clearFence(fence);
+        free(fence);
+    }
+    if (entered)
+        leaveContext(context, &scope);
+}
+
+static struct apple_fence **fenceLink(CGLContextObj context, GLuint name) {
+    struct apple_fence **link = &context->apple_fences;
+    while (*link && (*link)->name != name)
+        link = &(*link)->next;
+    return link;
+}
+
+static CGLContextObj fenceContext(void) {
+    CGLContextObj context = gl_tls_bound;
+    if (context && context->in_begin) {
+        raiseGLError(GL_INVALID_OPERATION);
+        return NULL;
+    }
+    return context;
+}
+
+void override_glGenFencesAPPLE(GLsizei n, GLuint *names) {
+    CGLContextObj context = fenceContext();
+    if (!context || n == 0)
+        return;
+    if (n < 0) {
+        raiseGLError(GL_INVALID_VALUE);
+        return;
+    }
+    struct apple_fence *old_head = context->apple_fences;
+    GLuint next = context->next_fence;
+    for (GLsizei i = 0; i < n; i++) {
+        while (!next || *fenceLink(context, next))
+            next++;
+        struct apple_fence *fence = calloc(1, sizeof(*fence));
+        if (!fence) {
+            while (context->apple_fences != old_head) {
+                fence = context->apple_fences;
+                context->apple_fences = fence->next;
+                free(fence);
+            }
+            raiseGLError(GL_OUT_OF_MEMORY);
+            return;
+        }
+        fence->name = next++;
+        fence->next = context->apple_fences;
+        context->apple_fences = fence;
+    }
+    context->next_fence = next;
+    struct apple_fence *fence = context->apple_fences;
+    for (GLsizei i = n; i > 0; i--, fence = fence->next)
+        names[i - 1] = fence->name;
+}
+
+void override_glDeleteFencesAPPLE(GLsizei n, const GLuint *names) {
+    CGLContextObj context = fenceContext();
+    if (!context)
+        return;
+    if (n < 0) {
+        raiseGLError(GL_INVALID_VALUE);
+        return;
+    }
+    for (GLsizei i = 0; i < n; i++) {
+        if (!names[i])
+            continue;
+        struct apple_fence **link = fenceLink(context, names[i]);
+        if (*link) {
+            struct apple_fence *fence = *link;
+            *link = fence->next;
+            clearFence(fence);
+            free(fence);
+        }
+    }
+}
+
+// A limit: macOS compiles the set and finish calls into a display list, here they are executed at once.
+void override_glSetFenceAPPLE(GLuint name) {
+    CGLContextObj context = fenceContext();
+    if (!context)
+        return;
+    struct apple_fence **link = fenceLink(context, name);
+    struct apple_fence *fence = *link;
+    if (!fence && !(fence = calloc(1, sizeof(*fence)))) {
+        raiseGLError(GL_OUT_OF_MEMORY);
+        return;
+    }
+    struct apple_fence replacement = { .next = fence->next, .name = name };
+    writeBackCurrentContext();
+    if (!startFence(fenceBackend(context), &replacement)) {
+        if (!*link)
+            free(fence);
+        return;
+    }
+    clearFence(fence);
+    *fence = replacement;
+    *link = fence;
+}
+
+GLboolean override_glIsFenceAPPLE(GLuint name) {
+    CGLContextObj context = fenceContext();
+    struct apple_fence *fence = context ? *fenceLink(context, name) : NULL;
+    return fence && fence->set;
+}
+
+static GLboolean checkFence(CGLContextObj context, GLuint name, GLboolean finish) {
+    struct apple_fence *fence = *fenceLink(context, name);
+    if (!fence || !fence->set) {
+        raiseGLError(GL_INVALID_OPERATION);
+        return GL_TRUE;
+    }
+    return waitFence(fence, finish);
+}
+
+GLboolean override_glTestFenceAPPLE(GLuint name) {
+    CGLContextObj context = fenceContext();
+    return context ? checkFence(context, name, GL_FALSE) : GL_TRUE;
+}
+
+void override_glFinishFenceAPPLE(GLuint name) {
+    CGLContextObj context = fenceContext();
+    if (context)
+        checkFence(context, name, GL_TRUE);
+}
+
+static GLboolean validFenceObject(CGLContextObj context, GLenum object, GLuint name) {
+    switch (object) {
+    case GL_TEXTURE: return name == 0 || host_glIsTexture(name);
+    case GL_VERTEX_ARRAY: return name == 0 || (context->profile != 0
+        ? host_glIsVertexArray(name) : vertex_exists(context->vertex_group, name));
+    case GL_DRAW_PIXELS_APPLE: return GL_TRUE;
+    // QUIRK: buffer objects and renderbuffers are accepted, although the extension does not list them. Not documented.
+    // Evidence: black-box observation on macOS 10.14.4, 26.7.3 and 27.3 (tier 2). Test: opengl_apple_fence.
+    case GL_BUFFER_OBJECT_APPLE: return host_glIsBuffer(name);
+    case GL_RENDERBUFFER: return host_glIsRenderbuffer(name);
+    default: return GL_FALSE;
+    }
+}
+
+static GLboolean checkFenceObject(GLenum object, GLuint name, GLboolean finish) {
+    CGLContextObj context = fenceContext();
+    if (!context)
+        return GL_TRUE;
+    if (object == GL_FENCE_APPLE)
+        return checkFence(context, name, finish);
+    if (!validFenceObject(context, object, name)) {
+        raiseGLError(GL_INVALID_OPERATION);
+        return GL_TRUE;
+    }
+    // Which draws use the object is not recorded, so both calls wait for everything that was issued: the test never says
+    // that the object is free while it is not, and a program that polls never does so forever.
+    struct apple_fence fence = {0};
+    writeBackCurrentContext();
+    if (startFence(fenceBackend(context), &fence))
+        waitFence(&fence, GL_TRUE);
+    else
+        host_glFinish();
+    return GL_TRUE;
+}
+
+GLboolean override_glTestObjectAPPLE(GLenum object, GLuint name) {
+    return checkFenceObject(object, name, GL_FALSE);
+}
+
+void override_glFinishObjectAPPLE(GLenum object, GLint name) {
+    checkFenceObject(object, (GLuint) name, GL_TRUE);
 }
 
 static void noteCurrentDrawFramebuffer(GLenum target) {
@@ -7333,8 +8381,10 @@ void override_glDeleteTextures(GLsizei n, const GLuint *textures) {
         forgetMipmapChains(n, textures);
         CGLContextObj current = CGLGetCurrentContext();
         for (GLsizei i = 0; current != NULL && i < n; i++) {
-            if (textures[i] != 0)
+            if (textures[i] != 0) {
                 forgetSurfaceTexture(current->share_group, textures[i], 0);
+                forgetTextureRanges(current, textures[i], 0);
+            }
         }
     }
     CGLContextObj context = contextWithCopies();
@@ -7348,188 +8398,591 @@ void override_glDeleteTextures(GLsizei n, const GLuint *textures) {
     host_glDeleteTextures(n, textures);
 }
 
-// GL_APPLE_vertex_array_object: the host has no entry points of that name, so the calls did nothing and every
-// array object an application made was the default one (the names stayed unwritten and the arrays an object
-// recorded were overwritten by the next). The host's own array objects cannot stand in for them: with a non-default
-// one, drivers do not take the arrays from client memory, which is what applications of that time set (a draw
-// call reads address 0). The array objects are therefore kept here: binding one makes the fixed-function client
-// arrays of the context (vertex, normal, colour and the texture coordinates of each unit, with their enables,
-// formats, pointers and buffers, and the element array buffer) those it recorded, after recording the ones of the
-// object that was bound.
-// Evidence: black-box observation on macOS 10.14.4 (tier 2), probe of two array objects that record client memory
-// arrays, each drawing its own; a name exists for glIsVertexArrayAPPLE after its first bind. Test: tests/src/opengl_apple_vertex_array_object.c
-#define APPLE_VAO_UNITS 8
+void override_glStencilOpSeparateATI(GLenum face, GLenum sfail, GLenum dpfail, GLenum dppass) {
+    host_glStencilOpSeparate(face, sfail, dpfail, dppass);
+}
 
-struct apple_array {
-    GLboolean enabled;
-    GLint size, type, stride, buffer;
-    GLvoid *pointer;
-};
-
-struct apple_vao {
-    GLuint name;
-    int recorded;                 // the arrays were captured at least once; before that the object has none
-    int bound;                    // the object was bound once: only then does it exist for glIsVertexArrayAPPLE
-    struct apple_array vertex, normal, color, texcoord[APPLE_VAO_UNITS];
-    GLint elementBuffer;
-};
-
-static pthread_mutex_t g_appleVaoMutex = PTHREAD_MUTEX_INITIALIZER;
-static struct apple_vao **g_appleVaos;
-static size_t g_appleVaoCount, g_appleVaoCapacity;
-static GLuint g_appleVaoNext = 1;
-static __thread GLuint t_appleVaoBound;
-static struct apple_vao g_defaultAppleVao;
-
-static struct apple_vao *appleVaoOf(GLuint name) {
-    if (name == 0)
-        return &g_defaultAppleVao;
-    for (size_t i = 0; i < g_appleVaoCount; i++) {
-        if (g_appleVaos[i]->name == name)
-            return g_appleVaos[i];
+void override_glStencilFuncSeparateATI(GLenum front, GLenum back, GLint ref, GLuint mask) {
+    CGLContextObj context = CGLGetCurrentContext();
+    if (context && context->profile != 0) {
+        raiseGLError(GL_INVALID_OPERATION);
+        return;
     }
-    return NULL;
-}
-
-static void captureArray(struct apple_array *a, GLenum cap, GLenum size, GLenum type, GLenum stride, GLenum pointer,
-                         GLenum buffer) {
-    GLint v = 0;
-    a->enabled = glIsEnabled(cap);
-    a->size = a->type = a->stride = a->buffer = 0;
-    a->pointer = NULL;
-    if (size) { glGetIntegerv(size, &v); a->size = v; }
-    glGetIntegerv(type, &v); a->type = v;
-    glGetIntegerv(stride, &v); a->stride = v;
-    glGetPointerv(pointer, &a->pointer);
-    glGetIntegerv(buffer, &v); a->buffer = v;
-}
-
-static GLint appleVaoUnits(void) {
-    GLint units = 1;
-    glGetIntegerv(0x84E2 /* GL_MAX_TEXTURE_UNITS */, &units);
-    return units < 1 ? 1 : units > APPLE_VAO_UNITS ? APPLE_VAO_UNITS : units;
-}
-
-static void captureAppleVao(struct apple_vao *vao) {
-    GLint client = 0, units = appleVaoUnits();
-    glGetIntegerv(0x84E1 /* GL_CLIENT_ACTIVE_TEXTURE */, &client);
-    captureArray(&vao->vertex, 0x8074, 0x807A, 0x807B, 0x807C, 0x808E, 0x8896);
-    captureArray(&vao->normal, 0x8075, 0, 0x807E, 0x807F, 0x808F, 0x8897);
-    captureArray(&vao->color, 0x8076, 0x8081, 0x8082, 0x8083, 0x8090, 0x8898);
-    for (GLint u = 0; u < units; u++) {
-        glClientActiveTexture(0x84C0 + u);
-        captureArray(&vao->texcoord[u], 0x8078, 0x8088, 0x8089, 0x808A, 0x8092, 0x889A);
+    // Submit only the invalid command so that neither face changes, even in a display list.
+    if (front < GL_NEVER || front > GL_ALWAYS)
+        host_glStencilFuncSeparate(GL_FRONT, front, ref, mask);
+    else if (back < GL_NEVER || back > GL_ALWAYS)
+        host_glStencilFuncSeparate(GL_BACK, back, ref, mask);
+    else {
+        host_glStencilFuncSeparate(GL_FRONT, front, ref, mask);
+        host_glStencilFuncSeparate(GL_BACK, back, ref, mask);
     }
-    glClientActiveTexture(client ? (GLenum) client : 0x84C0);
-    glGetIntegerv(0x8895 /* GL_ELEMENT_ARRAY_BUFFER_BINDING */, &vao->elementBuffer);
-    vao->recorded = 1;
 }
 
-static void replayArray(const struct apple_array *a, GLenum cap, int kind) {
-    glBindBuffer(0x8892 /* GL_ARRAY_BUFFER */, (GLuint) a->buffer);
-    if (a->enabled || a->pointer || a->buffer) {
-        switch (kind) {
-        case 0: glVertexPointer(a->size ? a->size : 4, (GLenum) a->type, a->stride, a->pointer); break;
-        case 1: glNormalPointer((GLenum) a->type, a->stride, a->pointer); break;
-        case 2: glColorPointer(a->size ? a->size : 4, (GLenum) a->type, a->stride, a->pointer); break;
-        default: glTexCoordPointer(a->size ? a->size : 4, (GLenum) a->type, a->stride, a->pointer); break;
-        }
+// GL_APPLE_vertex_array_object: the host's array objects cannot stand in for these, as drivers refuse arrays in client
+// memory while one is bound, and that is what programs of that time set. The host stays at its default object, and
+// vertex_state.c keeps the objects and sets the host's arrays when one is bound.
+
+static struct vertex_state *currentVertexState(void) {
+    CGLContextObj context = gl_tls_bound;
+    return context && context->vertex_state && !context->in_begin ? context->vertex_state : NULL;
+}
+
+static CGLContextObj appleVertexContext(void) {
+    CGLContextObj context = gl_tls_bound;
+    if (!context)
+        return NULL;
+    if (context->profile != 0 || context->in_begin || cgl_gles_mode) {
+        raiseGLError(GL_INVALID_OPERATION);
+        return NULL;
     }
-    if (a->enabled)
-        glEnableClientState(cap);
+    return context;
+}
+
+static void setElement(CGLContextObj context, const struct vertex_element *element) {
+    if (context->vertex_state)
+        vertex_set_element(context->vertex_state, element);
     else
-        glDisableClientState(cap);
+        context->default_element = *element;
 }
 
-static void replayAppleVao(const struct apple_vao *vao) {
-    GLint client = 0, units = appleVaoUnits(), buffer = 0;
-    glGetIntegerv(0x84E1, &client);
-    glGetIntegerv(0x8894 /* GL_ARRAY_BUFFER_BINDING */, &buffer);
-    if (!vao->recorded) {
-        // a new object has no arrays
-        glDisableClientState(0x8074);
-        glDisableClientState(0x8075);
-        glDisableClientState(0x8076);
-        for (GLint u = 0; u < units; u++) {
-            glClientActiveTexture(0x84C0 + u);
-            glDisableClientState(0x8078);
-        }
-    } else {
-        replayArray(&vao->vertex, 0x8074, 0);
-        replayArray(&vao->normal, 0x8075, 1);
-        replayArray(&vao->color, 0x8076, 2);
-        for (GLint u = 0; u < units; u++) {
-            glClientActiveTexture(0x84C0 + u);
-            replayArray(&vao->texcoord[u], 0x8078, 3);
-        }
-        glBindBuffer(0x8893 /* GL_ELEMENT_ARRAY_BUFFER */, (GLuint) vao->elementBuffer);
+static int enableElement(GLenum array, GLboolean enabled) {
+    if (array != GL_ELEMENT_ARRAY_APPLE)
+        return 0;
+    CGLContextObj context = appleVertexContext();
+    if (context) {
+        struct vertex_element element = currentElement(context);
+        element.enabled = enabled;
+        setElement(context, &element);
     }
-    glClientActiveTexture(client ? (GLenum) client : 0x84C0);
-    glBindBuffer(0x8892, (GLuint) buffer);
+    return 1;
+}
+
+GLboolean override_glIsEnabled(GLenum array) {
+    CGLContextObj context = gl_tls_bound;
+    if (array != GL_ELEMENT_ARRAY_APPLE || !context || context->profile != 0 || cgl_gles_mode)
+        return host_glIsEnabled(array);
+    return appleVertexContext() ? currentElement(context).enabled : GL_FALSE;
+}
+
+void override_glGetPointerv(GLenum name, GLvoid **value) {
+    CGLContextObj context = gl_tls_bound;
+    if (name != GL_ELEMENT_ARRAY_POINTER_APPLE || !context || cgl_gles_mode) {
+        host_glGetPointerv(name, value);
+        return;
+    }
+    if (appleVertexContext())
+        *value = (GLvoid *) currentElement(context).pointer;
+}
+
+void override_glElementPointerAPPLE(GLenum type, const GLvoid *pointer) {
+    CGLContextObj context = appleVertexContext();
+    if (!context)
+        return;
+    if (type != GL_UNSIGNED_BYTE && type != GL_UNSIGNED_SHORT && type != GL_UNSIGNED_INT) {
+        raiseGLError(GL_INVALID_ENUM);
+        return;
+    }
+    struct vertex_element element = currentElement(context);
+    element.type = type;
+    element.pointer = pointer;
+    setElement(context, &element);
+}
+
+static void drawElementArray(GLenum mode, GLuint start, GLuint end, const GLint *first, const GLsizei *count,
+                             GLsizei primcount, int ranged, int multi) {
+    CGLContextObj context = appleVertexContext();
+    if (!context)
+        return;
+    struct vertex_element element = currentElement(context);
+    // With no draw to submit, the modes of the legacy profile are checked here; macOS reports a wrong one first.
+    if (!element.enabled) {
+        raiseGLError(mode > GL_POLYGON ? GL_INVALID_ENUM : GL_INVALID_OPERATION);
+        return;
+    }
+    int invalid_value = primcount < 0 || (ranged && start > end) || (!multi && (*first < 0 || *count < 0));
+    if (invalid_value) {
+        raiseGLError(mode > GL_POLYGON ? GL_INVALID_ENUM : GL_INVALID_VALUE);
+        return;
+    }
+    int submitted = 0;
+    for (GLsizei i = 0; i < primcount; i++) {
+        if (first[i] < 0 || count[i] <= 0)
+            continue;
+        const void *indices = vertex_element_offset(&element, first[i]);
+        if (ranged)
+            host_glDrawRangeElements(mode, start, end, count[i], element.type, indices);
+        else
+            host_glDrawElements(mode, count[i], element.type, indices);
+        submitted = 1;
+    }
+    if (!submitted && mode > GL_POLYGON)
+        raiseGLError(GL_INVALID_ENUM);
+}
+
+void override_glDrawElementArrayAPPLE(GLenum mode, GLint first, GLsizei count) {
+    drawElementArray(mode, 0, 0, &first, &count, 1, 0, 0);
+}
+
+void override_glDrawRangeElementArrayAPPLE(GLenum mode, GLuint start, GLuint end, GLint first, GLsizei count) {
+    drawElementArray(mode, start, end, &first, &count, 1, 1, 0);
+}
+
+void override_glMultiDrawElementArrayAPPLE(GLenum mode, const GLint *first, const GLsizei *count, GLsizei primcount) {
+    drawElementArray(mode, 0, 0, first, count, primcount, 0, 1);
+}
+
+void override_glMultiDrawRangeElementArrayAPPLE(GLenum mode, GLuint start, GLuint end, const GLint *first,
+                                               const GLsizei *count, GLsizei primcount) {
+    drawElementArray(mode, start, end, first, count, primcount, 1, 1);
 }
 
 void override_glGenVertexArraysAPPLE(GLsizei n, GLuint *arrays) {
-    if (n <= 0 || !arrays)
-        return;
-    pthread_mutex_lock(&g_appleVaoMutex);
-    for (GLsizei i = 0; i < n; i++) {
-        struct apple_vao *vao = calloc(1, sizeof(*vao));
-        struct apple_vao **grown = vao ? realloc(g_appleVaos, (g_appleVaoCount + 1) * sizeof(*grown)) : NULL;
-        if (!grown) {
-            free(vao);
-            arrays[i] = 0;
-            continue;
-        }
-        g_appleVaos = grown;
-        vao->name = g_appleVaoNext++;
-        g_appleVaos[g_appleVaoCount++] = vao;
-        arrays[i] = vao->name;
-    }
-    pthread_mutex_unlock(&g_appleVaoMutex);
+    CGLContextObj context = appleVertexContext();
+    if (context && (n < 0 || (n > 0 && !vertex_gen(context->vertex_group, n, arrays))))
+        raiseGLError(n < 0 ? GL_INVALID_VALUE : GL_OUT_OF_MEMORY);
 }
 
 void override_glBindVertexArrayAPPLE(GLuint array) {
-    pthread_mutex_lock(&g_appleVaoMutex);
-    struct apple_vao *next = appleVaoOf(array);
-    if (!next) {
-        pthread_mutex_unlock(&g_appleVaoMutex);
+    CGLContextObj context = appleVertexContext();
+    if (!context)
         return;
+    if (!context->vertex_state && array) {
+        atomic_fetch_or_explicit(&g_bufferStateUsed, VERTEX_STATE_USED, memory_order_relaxed);
+        context->vertex_state = vertex_state_create(context->vertex_group);
+        if (!context->vertex_state) {
+            raiseGLError(GL_OUT_OF_MEMORY);
+            return;
+        }
+        vertex_set_element(context->vertex_state, &context->default_element);
     }
-    next->bound = 1;
-    if (array != t_appleVaoBound) {
-        struct apple_vao *previous = appleVaoOf(t_appleVaoBound);
-        if (previous)
-            captureAppleVao(previous);
-        replayAppleVao(next);
-        t_appleVaoBound = array;
-    }
-    pthread_mutex_unlock(&g_appleVaoMutex);
+    if (context->vertex_state && !vertex_bind(context->vertex_state, array))
+        raiseGLError(GL_OUT_OF_MEMORY);
 }
 
 void override_glDeleteVertexArraysAPPLE(GLsizei n, const GLuint *arrays) {
-    if (n <= 0 || !arrays)
+    CGLContextObj context = appleVertexContext();
+    if (!context)
         return;
-    pthread_mutex_lock(&g_appleVaoMutex);
-    for (GLsizei i = 0; i < n; i++) {
-        for (size_t k = 0; k < g_appleVaoCount; k++) {
-            if (g_appleVaos[k]->name == arrays[i] && arrays[i] != 0) {
-                if (t_appleVaoBound == arrays[i])
-                    t_appleVaoBound = 0;
-                free(g_appleVaos[k]);
-                g_appleVaos[k] = g_appleVaos[--g_appleVaoCount];
-                break;
-            }
-        }
-    }
-    pthread_mutex_unlock(&g_appleVaoMutex);
+    if (n < 0)
+        raiseGLError(GL_INVALID_VALUE);
+    else if (n > 0)
+        vertex_delete(context->vertex_group, context->vertex_state, n, arrays);
 }
 
 GLboolean override_glIsVertexArrayAPPLE(GLuint array) {
-    pthread_mutex_lock(&g_appleVaoMutex);
-    struct apple_vao *vao = array != 0 ? appleVaoOf(array) : NULL;
-    GLboolean is = vao != NULL && vao->bound;
-    pthread_mutex_unlock(&g_appleVaoMutex);
-    return is;
+    CGLContextObj context = appleVertexContext();
+    return context && array ? vertex_exists(context->vertex_group, array) : GL_FALSE;
+}
+
+void override_glVertexPointer(GLint size, GLenum type, GLsizei stride, const GLvoid *pointer) {
+    struct vertex_state *state = currentVertexState();
+    GLenum error = state ? vertex_pointer(state, GL_VERTEX_ARRAY, size, type, stride, pointer) : GL_NO_ERROR;
+    if (error)
+        raiseGLError(error);
+    else
+        host_glVertexPointer(size, type, stride, pointer);
+}
+
+void override_glVertexPointerEXT(GLint size, GLenum type, GLsizei stride, GLsizei count, const GLvoid *pointer) {
+    if (count < 0)
+        raiseGLError(GL_INVALID_VALUE);
+    else
+        override_glVertexPointer(size, type, stride, pointer);
+}
+
+void override_glNormalPointer(GLenum type, GLsizei stride, const GLvoid *pointer) {
+    struct vertex_state *state = currentVertexState();
+    GLenum error = state ? vertex_pointer(state, GL_NORMAL_ARRAY, 0, type, stride, pointer) : GL_NO_ERROR;
+    if (error)
+        raiseGLError(error);
+    else
+        host_glNormalPointer(type, stride, pointer);
+}
+
+void override_glNormalPointerEXT(GLenum type, GLsizei stride, GLsizei count, const GLvoid *pointer) {
+    if (count < 0)
+        raiseGLError(GL_INVALID_VALUE);
+    else
+        override_glNormalPointer(type, stride, pointer);
+}
+
+void override_glColorPointer(GLint size, GLenum type, GLsizei stride, const GLvoid *pointer) {
+    struct vertex_state *state = currentVertexState();
+    GLenum error = state ? vertex_pointer(state, GL_COLOR_ARRAY, size, type, stride, pointer) : GL_NO_ERROR;
+    if (error)
+        raiseGLError(error);
+    else
+        host_glColorPointer(size, type, stride, pointer);
+}
+
+void override_glColorPointerEXT(GLint size, GLenum type, GLsizei stride, GLsizei count, const GLvoid *pointer) {
+    if (count < 0)
+        raiseGLError(GL_INVALID_VALUE);
+    else
+        override_glColorPointer(size, type, stride, pointer);
+}
+
+void override_glIndexPointer(GLenum type, GLsizei stride, const GLvoid *pointer) {
+    struct vertex_state *state = currentVertexState();
+    GLenum error = state ? vertex_pointer(state, GL_INDEX_ARRAY, 0, type, stride, pointer) : GL_NO_ERROR;
+    if (error)
+        raiseGLError(error);
+    else
+        host_glIndexPointer(type, stride, pointer);
+}
+
+void override_glIndexPointerEXT(GLenum type, GLsizei stride, GLsizei count, const GLvoid *pointer) {
+    if (count < 0)
+        raiseGLError(GL_INVALID_VALUE);
+    else
+        override_glIndexPointer(type, stride, pointer);
+}
+
+void override_glTexCoordPointer(GLint size, GLenum type, GLsizei stride, const GLvoid *pointer) {
+    struct vertex_state *state = currentVertexState();
+    GLenum error = state ? vertex_pointer(state, GL_TEXTURE_COORD_ARRAY, size, type, stride, pointer) : GL_NO_ERROR;
+    if (error)
+        raiseGLError(error);
+    else
+        host_glTexCoordPointer(size, type, stride, pointer);
+}
+
+void override_glTexCoordPointerEXT(GLint size, GLenum type, GLsizei stride, GLsizei count, const GLvoid *pointer) {
+    if (count < 0)
+        raiseGLError(GL_INVALID_VALUE);
+    else
+        override_glTexCoordPointer(size, type, stride, pointer);
+}
+
+void override_glEdgeFlagPointer(GLsizei stride, const GLvoid *pointer) {
+    struct vertex_state *state = currentVertexState();
+    GLenum error = state ? vertex_pointer(state, GL_EDGE_FLAG_ARRAY, 0, GL_FLOAT, stride, pointer) : GL_NO_ERROR;
+    if (error)
+        raiseGLError(error);
+    else
+        host_glEdgeFlagPointer(stride, pointer);
+}
+
+void override_glEdgeFlagPointerEXT(GLsizei stride, GLsizei count, const GLboolean *pointer) {
+    if (count < 0)
+        raiseGLError(GL_INVALID_VALUE);
+    else
+        override_glEdgeFlagPointer(stride, pointer);
+}
+
+void override_glSecondaryColorPointer(GLint size, GLenum type, GLsizei stride, const GLvoid *pointer) {
+    struct vertex_state *state = currentVertexState();
+    GLenum error = state ? vertex_pointer(state, GL_SECONDARY_COLOR_ARRAY, size, type, stride, pointer) : GL_NO_ERROR;
+    if (error)
+        raiseGLError(error);
+    else
+        host_glSecondaryColorPointer(size, type, stride, pointer);
+}
+
+void override_glFogCoordPointer(GLenum type, GLsizei stride, const GLvoid *pointer) {
+    struct vertex_state *state = currentVertexState();
+    GLenum error = state ? vertex_pointer(state, GL_FOG_COORD_ARRAY, 0, type, stride, pointer) : GL_NO_ERROR;
+    if (error)
+        raiseGLError(error);
+    else
+        host_glFogCoordPointer(type, stride, pointer);
+}
+
+void override_glEnableClientState(GLenum array) {
+    if (enableElement(array, GL_TRUE))
+        return;
+    host_glEnableClientState(array);
+    struct vertex_state *state = currentVertexState();
+    if (state)
+        vertex_enable(state, array, GL_TRUE);
+}
+
+void override_glDisableClientState(GLenum array) {
+    if (enableElement(array, GL_FALSE))
+        return;
+    host_glDisableClientState(array);
+    struct vertex_state *state = currentVertexState();
+    if (state)
+        vertex_enable(state, array, GL_FALSE);
+}
+
+void override_glEnableVertexAttribArray(GLuint index) {
+    host_glEnableVertexAttribArray(index);
+    struct vertex_state *state = currentVertexState();
+    if (state)
+        vertex_attrib_enable(state, index, GL_TRUE);
+}
+
+void override_glDisableVertexAttribArray(GLuint index) {
+    host_glDisableVertexAttribArray(index);
+    struct vertex_state *state = currentVertexState();
+    if (state)
+        vertex_attrib_enable(state, index, GL_FALSE);
+}
+
+void override_glVertexAttribPointer(GLuint index, GLint size, GLenum type, GLboolean normalized, GLsizei stride, const GLvoid *pointer) {
+    struct vertex_state *state = currentVertexState();
+    GLenum error = state ? vertex_attrib_pointer(state, index, size, type, normalized, stride, pointer, GL_FALSE) : GL_NO_ERROR;
+    if (error)
+        raiseGLError(error);
+    else
+        host_glVertexAttribPointer(index, size, type, normalized, stride, pointer);
+}
+
+void override_glVertexAttribIPointer(GLuint index, GLint size, GLenum type, GLsizei stride, const GLvoid *pointer) {
+    struct vertex_state *state = currentVertexState();
+    GLenum error = state ? vertex_attrib_pointer(state, index, size, type, GL_FALSE, stride, pointer, GL_TRUE) : GL_NO_ERROR;
+    if (error)
+        raiseGLError(error);
+    else
+        host_glVertexAttribIPointer(index, size, type, stride, pointer);
+}
+
+void override_glClientActiveTexture(GLenum texture) {
+    host_glClientActiveTexture(texture);
+    struct vertex_state *state = currentVertexState();
+    if (state)
+        vertex_client_texture(state, texture);
+}
+
+void override_glInterleavedArrays(GLenum format, GLsizei stride, const GLvoid *pointer) {
+    host_glInterleavedArrays(format, stride, pointer);
+    struct vertex_state *state = currentVertexState();
+    if (state)
+        vertex_interleaved(state, format, stride, pointer);
+}
+
+void override_glBindBuffer(GLenum target, GLuint buffer) {
+    host_glBindBuffer(target, buffer);
+    struct vertex_state *state = currentVertexState();
+    if (state)
+        vertex_bind_buffer(state, target, buffer);
+}
+
+void override_glDeleteBuffers(GLsizei n, const GLuint *buffers) {
+    // Before the host frees the names: another context of the share group may get them for new buffers at once.
+    unsigned features = atomic_load_explicit(&g_bufferStateUsed, memory_order_relaxed);
+    if (features && n > 0) {
+        CGLContextObj context = gl_tls_bound;
+        if (context && !context->in_begin) {
+            if (features & VERTEX_STATE_USED)
+                vertex_delete_buffers(context->vertex_group, context->vertex_state, n, buffers);
+            if (features & BUFFER_PARAMETERS_USED)
+                forgetAppleBufferParameters(context->share_group, n, buffers);
+        }
+    }
+    host_glDeleteBuffers(n, buffers);
+}
+
+struct apple_buffer_parameters {
+    struct apple_buffer_parameters *next;
+    uint64_t group;
+    GLuint buffer;
+    unsigned disabled;
+};
+
+static pthread_mutex_t g_bufferParametersLock = PTHREAD_MUTEX_INITIALIZER;
+static struct apple_buffer_parameters *g_bufferParameters;
+
+static struct apple_buffer_parameters **bufferParametersLink(uint64_t group, GLuint name) {
+    struct apple_buffer_parameters **link = &g_bufferParameters;
+    while (*link && ((*link)->group != group || (*link)->buffer != name))
+        link = &(*link)->next;
+    return link;
+}
+
+static void removeBufferParameters(struct apple_buffer_parameters **link) {
+    struct apple_buffer_parameters *entry = *link;
+    *link = entry->next;
+    free(entry);
+}
+
+static void forgetAppleBufferParameters(uint64_t group, GLsizei n, const GLuint *names) {
+    pthread_mutex_lock(&g_bufferParametersLock);
+    if (names) {
+        for (GLsizei i = 0; i < n; i++) {
+            struct apple_buffer_parameters **link = bufferParametersLink(group, names[i]);
+            if (*link)
+                removeBufferParameters(link);
+        }
+    } else {
+        struct apple_buffer_parameters **link = &g_bufferParameters;
+        while (*link) {
+            if ((*link)->group == group)
+                removeBufferParameters(link);
+            else
+                link = &(*link)->next;
+        }
+    }
+    pthread_mutex_unlock(&g_bufferParametersLock);
+}
+
+static GLenum appleBufferBinding(GLenum target) {
+    switch (target) {
+    case GL_ARRAY_BUFFER: return GL_ARRAY_BUFFER_BINDING;
+    case GL_ELEMENT_ARRAY_BUFFER: return GL_ELEMENT_ARRAY_BUFFER_BINDING;
+    case GL_PIXEL_PACK_BUFFER: return GL_PIXEL_PACK_BUFFER_BINDING;
+    case GL_PIXEL_UNPACK_BUFFER: return GL_PIXEL_UNPACK_BUFFER_BINDING;
+    // QUIRK: not in the extension, which is older than uniform buffers. Not documented. Evidence: black-box observation
+    // on macOS 10.14.4, 26.7.3 and 27.3 (tier 2). Test: opengl_apple_flush_buffer_range.
+    case GL_UNIFORM_BUFFER: return GL_UNIFORM_BUFFER_BINDING;
+    default: return 0;
+    }
+}
+
+static GLuint boundAppleBuffer(GLenum binding) {
+    GLint name = 0;
+    host_glGetIntegerv(binding, &name);
+    return (GLuint) name;
+}
+
+static unsigned appleBufferParameterBit(GLenum name) {
+    return name == GL_BUFFER_SERIALIZED_MODIFY_APPLE ? 1 : name == GL_BUFFER_FLUSHING_UNMAP_APPLE ? 2 : 0;
+}
+
+static unsigned disabledBufferParameters(uint64_t group, GLuint name) {
+    pthread_mutex_lock(&g_bufferParametersLock);
+    struct apple_buffer_parameters *entry = *bufferParametersLink(group, name);
+    unsigned disabled = entry ? entry->disabled : 0;
+    pthread_mutex_unlock(&g_bufferParametersLock);
+    return disabled;
+}
+
+void override_glBufferParameteriAPPLE(GLenum target, GLenum pname, GLint parameter) {
+    CGLContextObj context = appleVertexContext();
+    if (!context)
+        return;
+    unsigned bit = appleBufferParameterBit(pname);
+    GLenum binding = appleBufferBinding(target);
+    if (!binding || !bit) {
+        raiseGLError(GL_INVALID_ENUM);
+        return;
+    }
+    GLuint name = boundAppleBuffer(binding);
+    if (!name) {
+        raiseGLError(GL_INVALID_OPERATION);
+        return;
+    }
+    pthread_mutex_lock(&g_bufferParametersLock);
+    struct apple_buffer_parameters **link = bufferParametersLink(context->share_group, name);
+    if (!parameter && !*link) {
+        struct apple_buffer_parameters *entry = calloc(1, sizeof(*entry));
+        if (!entry) {
+            pthread_mutex_unlock(&g_bufferParametersLock);
+            raiseGLError(GL_OUT_OF_MEMORY);
+            return;
+        }
+        entry->group = context->share_group;
+        entry->buffer = name;
+        *link = entry;
+        atomic_fetch_or_explicit(&g_bufferStateUsed, BUFFER_PARAMETERS_USED, memory_order_relaxed);
+    }
+    if (*link) {
+        if (parameter)
+            (*link)->disabled &= ~bit;
+        else
+            (*link)->disabled |= bit;
+        if (!(*link)->disabled)
+            removeBufferParameters(link);
+    }
+    pthread_mutex_unlock(&g_bufferParametersLock);
+}
+
+void override_glGetBufferParameteriv(GLenum target, GLenum pname, GLint *value) {
+    unsigned bit = appleBufferParameterBit(pname);
+    CGLContextObj context = gl_tls_bound;
+    if (!bit || !context || context->profile != 0 || cgl_gles_mode) {
+        host_glGetBufferParameteriv(target, pname, value);
+        return;
+    }
+    if (!appleVertexContext())
+        return;
+    GLenum binding = appleBufferBinding(target);
+    if (!binding) {
+        raiseGLError(GL_INVALID_ENUM);
+        return;
+    }
+    GLuint name = boundAppleBuffer(binding);
+    if (!name)
+        raiseGLError(GL_INVALID_OPERATION);
+    else
+        *value = !(disabledBufferParameters(context->share_group, name) & bit);
+}
+
+static GLint64 hostBufferSize(GLenum target);
+
+void override_glFlushMappedBufferRangeAPPLE(GLenum target, GLintptr offset, GLsizeiptr length) {
+    if (!appleVertexContext())
+        return;
+    if (!appleBufferBinding(target)) {
+        raiseGLError(GL_INVALID_ENUM);
+        return;
+    }
+    GLint mapped = GL_FALSE;
+    if (boundAppleBuffer(appleBufferBinding(target)))
+        host_glGetBufferParameteriv(target, GL_BUFFER_MAPPED, &mapped);
+    if (!mapped) {
+        raiseGLError(GL_INVALID_OPERATION);
+        return;
+    }
+    GLint64 size = hostBufferSize(target);
+    if (offset < 0 || length < 0 || offset > size || length > size - offset)
+        raiseGLError(GL_INVALID_VALUE);
+    // All writes become visible on unmap. Leave the host mapping open and let
+    // unmap commit the whole range, including bytes outside this hint.
+}
+
+static int hasMapBufferRange(CGLContextObj context) {
+    if (!context->map_buffer_range) {
+        const char *version = (const char *) host_glGetString(GL_VERSION);
+        int major = 0;
+        if (version)
+            sscanf(version, "%d", &major);
+        int supported = major >= 3 || has_gl_extension(major, "GL_ARB_map_buffer_range");
+        context->map_buffer_range = supported ? 1 : -1;
+    }
+    return context->map_buffer_range > 0;
+}
+
+GLvoid *override_glMapBuffer(GLenum target, GLenum access) {
+    if ((atomic_load_explicit(&g_bufferStateUsed, memory_order_relaxed) & BUFFER_PARAMETERS_USED)
+        && access == GL_WRITE_ONLY) {
+        CGLContextObj context = gl_tls_bound;
+        GLenum binding = appleBufferBinding(target);
+        if (context && !context->profile && !context->in_begin && !cgl_gles_mode && binding) {
+            GLuint name = boundAppleBuffer(binding);
+            if (name && (disabledBufferParameters(context->share_group, name) & 1) && hasMapBufferRange(context)) {
+                GLint64 size = hostBufferSize(target);
+                if (size > 0 && size <= INTPTR_MAX)
+                    return host_glMapBufferRange(target, 0, (GLsizeiptr) size,
+                                                 GL_MAP_WRITE_BIT | GL_MAP_UNSYNCHRONIZED_BIT);
+            }
+        }
+    }
+    return host_glMapBuffer(target, access);
+}
+
+void override_glBegin(GLenum mode) {
+    host_glBegin(mode);
+    CGLContextObj context = gl_tls_bound;
+    if (context && context->profile == 0 && mode <= GL_POLYGON)
+        context->in_begin = 1;
+}
+
+// A list may hold a glBegin without its glEnd.
+void override_glEndList(void) {
+    host_glEndList();
+    CGLContextObj context = gl_tls_bound;
+    if (context)
+        context->in_begin = 0;
+}
+
+void override_glEnd(void) {
+    host_glEnd();
+    CGLContextObj context = gl_tls_bound;
+    if (context)
+        context->in_begin = 0;
 }
 
 // QUIRK: a mipmap chain whose levels are not all compressed or all uncompressed is complete. The host driver calls
@@ -7628,141 +9081,928 @@ static void noteMipmapLevel(GLenum target, GLint level, int compressed) {
         host_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, limit >= 0 ? limit : 1000);
 }
 
+static GLenum host3DcFormat(void) {
+    CGLContextObj context = gl_tls_bound;
+    if (!context || context->in_begin || cgl_gles_mode)
+        return 0;
+    if (context->format_3dc < 0) {
+        const char *extensions = context->profile == 0 ? (const char *) host_glGetString(GL_EXTENSIONS) : NULL;
+        int ati, latc;
+        if (context->profile == 0) {
+            const char *version = (const char *) host_glGetString(GL_VERSION);
+            int major = 0, minor = 0;
+            if (version)
+                sscanf(version, "%d.%d", &major, &minor);
+            context->compressed_pixel_buffers = major > 2 || (major == 2 && minor >= 1)
+                || host_list_has(extensions, "GL_ARB_pixel_buffer_object")
+                || host_list_has(extensions, "GL_EXT_pixel_buffer_object");
+            ati = host_list_has(extensions, "GL_ATI_texture_compression_3dc");
+            latc = host_list_has(extensions, "GL_EXT_texture_compression_latc");
+            context->compressed_pixel_storage = host_list_has(extensions, "GL_ARB_compressed_texture_pixel_storage");
+        } else {
+            pthread_once(&image_functions_once, load_image_functions);
+            ati = has_gl_extension(3, "GL_ATI_texture_compression_3dc");
+            latc = has_gl_extension(3, "GL_EXT_texture_compression_latc");
+            context->compressed_pixel_buffers = 1;
+            context->compressed_pixel_storage = has_gl_extension(3, "GL_ARB_compressed_texture_pixel_storage");
+        }
+        context->format_3dc = ati ? APPLE_3DC_FORMAT : latc ? GL_COMPRESSED_LUMINANCE_ALPHA_LATC2_EXT : 0;
+    }
+    return context->format_3dc;
+}
+
+static GLenum translated3DcFormat(GLenum format) {
+    if (format == APPLE_3DC_FORMAT) {
+        GLenum host = host3DcFormat();
+        if (host)
+            return host;
+    }
+    return format;
+}
+
+// Use tightly packed blocks even when the host exposes compressed pixel storage.
+static GLint saveCompressedBlockSize(GLenum pname) {
+    CGLContextObj context = gl_tls_bound;
+    GLint size = 0;
+    if (context->compressed_pixel_storage) {
+        host_glGetIntegerv(pname, &size);
+        if (size)
+            host_glPixelStorei(pname, 0);
+    }
+    return size;
+}
+
+static GLuint compressedBufferBinding(int pack) {
+    CGLContextObj context = gl_tls_bound;
+    if (!context->compressed_pixel_buffers)
+        return 0;
+    GLint buffer = 0;
+    host_glGetIntegerv(pack ? GL_PIXEL_PACK_BUFFER_BINDING : GL_PIXEL_UNPACK_BUFFER_BINDING, &buffer);
+    return (GLuint) buffer;
+}
+
+static GLint64 hostBufferSize(GLenum target) {
+    GLint size = 0;
+    host_glGetBufferParameteriv(target, GL_BUFFER_SIZE, &size);
+    if (size >= 0 && size != INT_MAX)
+        return size;
+    const char *version = (const char *) host_glGetString(GL_VERSION);
+    int major = 0, minor = 0;
+    if (version)
+        sscanf(version, "%d.%d", &major, &minor);
+    if (major < 3 || (major == 3 && minor < 2))
+        return size;
+    GLint64 wide = 0;
+    host_glGetBufferParameteri64v(target, GL_BUFFER_SIZE, &wide);
+    return wide;
+}
+
+static int compressedBufferHolds(GLenum target, const void *offset, GLsizei length) {
+    GLint mapped = GL_FALSE;
+    host_glGetBufferParameteriv(target, GL_BUFFER_MAPPED, &mapped);
+    if (mapped)
+        return 0;
+    GLint64 size = hostBufferSize(target);
+    uint64_t start = (uintptr_t) offset;
+    return size >= 0 && start <= (uint64_t) size && start <= INTPTR_MAX
+        && (uint64_t) length <= (uint64_t) size - start;
+}
+
+struct compressed_3dc {
+    GLuint buffer;
+    void *bytes;
+};
+
+static int prepare3DcUpload(struct compressed_3dc *stage, GLsizei width, GLsizei height,
+                            GLsizei imageSize, const void **data) {
+    if (imageSize <= 0 || width <= 0 || height <= 0)
+        return 1;
+    uint64_t blocks = (((uint64_t) width + 3) / 4) * (((uint64_t) height + 3) / 4);
+    if (blocks * 16 != (uint64_t) imageSize)
+        return 1;
+    GLuint buffer = compressedBufferBinding(0);
+    if (buffer && !compressedBufferHolds(GL_PIXEL_UNPACK_BUFFER, *data, imageSize))
+        return raiseGLError(GL_INVALID_OPERATION);
+    if (!buffer && !*data)
+        return 1;
+    stage->bytes = malloc((size_t) imageSize);
+    if (!stage->bytes)
+        return raiseGLError(GL_OUT_OF_MEMORY);
+    if (buffer) {
+        host_glGetBufferSubData(GL_PIXEL_UNPACK_BUFFER, (GLintptr) (uintptr_t) *data, imageSize, stage->bytes);
+        exchange3DcBlocks(stage->bytes, stage->bytes, imageSize);
+        host_glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+        stage->buffer = buffer;
+    } else {
+        exchange3DcBlocks(stage->bytes, *data, imageSize);
+    }
+    *data = stage->bytes;
+    return 1;
+}
+
+static void finish3DcUpload(const struct compressed_3dc *stage) {
+    if (stage->buffer)
+        host_glBindBuffer(GL_PIXEL_UNPACK_BUFFER, stage->buffer);
+    free(stage->bytes);
+}
+
 void override_glCompressedTexImage2D(GLenum target, GLint level, GLenum internalFormat, GLsizei width, GLsizei height,
-                                      GLint border, GLsizei imageSize, const GLvoid *data) {
-    host_glCompressedTexImage2D(target, level, internalFormat, width, height, border, imageSize, data);
+                                    GLint border, GLsizei imageSize, const GLvoid *data) {
+    GLenum hostFormat = internalFormat == APPLE_3DC_FORMAT ? host3DcFormat() : 0;
+    if (hostFormat) {
+        struct compressed_3dc stage = {0};
+        if (!prepare3DcUpload(&stage, width, height, imageSize, &data))
+            return;
+        GLint block = saveCompressedBlockSize(GL_UNPACK_COMPRESSED_BLOCK_SIZE);
+        host_glCompressedTexImage2D(target, level, hostFormat, width, height, border, imageSize, data);
+        if (block)
+            host_glPixelStorei(GL_UNPACK_COMPRESSED_BLOCK_SIZE, block);
+        finish3DcUpload(&stage);
+    } else {
+        host_glCompressedTexImage2D(target, level, internalFormat, width, height, border, imageSize, data);
+    }
     noteMipmapLevel(target, level, 1);
 }
 
 void override_glCompressedTexImage2DARB(GLenum target, GLint level, GLenum internalFormat, GLsizei width,
-                                         GLsizei height, GLint border, GLsizei imageSize, const GLvoid *data) {
-    host_glCompressedTexImage2D(target, level, internalFormat, width, height, border, imageSize, data);
-    noteMipmapLevel(target, level, 1);
+                                       GLsizei height, GLint border, GLsizei imageSize, const GLvoid *data) {
+    override_glCompressedTexImage2D(target, level, internalFormat, width, height, border, imageSize, data);
+}
+
+void override_glCompressedTexSubImage2D(GLenum target, GLint level, GLint x, GLint y, GLsizei width,
+                                       GLsizei height, GLenum format, GLsizei imageSize, const GLvoid *data) {
+    GLenum hostFormat = format == APPLE_3DC_FORMAT ? host3DcFormat() : 0;
+    if (hostFormat) {
+        struct compressed_3dc stage = {0};
+        if (!prepare3DcUpload(&stage, width, height, imageSize, &data))
+            return;
+        GLint block = saveCompressedBlockSize(GL_UNPACK_COMPRESSED_BLOCK_SIZE);
+        host_glCompressedTexSubImage2D(target, level, x, y, width, height, hostFormat, imageSize, data);
+        if (block)
+            host_glPixelStorei(GL_UNPACK_COMPRESSED_BLOCK_SIZE, block);
+        finish3DcUpload(&stage);
+    } else {
+        host_glCompressedTexSubImage2D(target, level, x, y, width, height, format, imageSize, data);
+    }
+}
+
+static int matchesHost3DcFormat(GLenum format, GLenum hostFormat) {
+    // Drivers may report LATC2 as the internal format even for an ATI upload.
+    return hostFormat && (format == hostFormat || format == GL_COMPRESSED_LUMINANCE_ALPHA_LATC2_EXT);
+}
+
+void override_glGetCompressedTexImage(GLenum target, GLint level, GLvoid *data) {
+    GLenum hostFormat = host3DcFormat();
+    GLint format = 0;
+    if (hostFormat && (target == GL_TEXTURE_1D || target == GL_TEXTURE_2D || target == GL_TEXTURE_3D
+        || target == GL_TEXTURE_1D_ARRAY || target == GL_TEXTURE_2D_ARRAY
+        || (target >= GL_TEXTURE_CUBE_MAP_POSITIVE_X && target <= GL_TEXTURE_CUBE_MAP_NEGATIVE_Z)))
+        host_glGetTexLevelParameteriv(target, level, GL_TEXTURE_INTERNAL_FORMAT, &format);
+    if (!matchesHost3DcFormat((GLenum) format, hostFormat)) {
+        host_glGetCompressedTexImage(target, level, data);
+        return;
+    }
+    GLint size = 0;
+    host_glGetTexLevelParameteriv(target, level, GL_TEXTURE_COMPRESSED_IMAGE_SIZE, &size);
+    GLuint buffer = compressedBufferBinding(1);
+    if (buffer && size > 0 && !compressedBufferHolds(GL_PIXEL_PACK_BUFFER, data, size)) {
+        raiseGLError(GL_INVALID_OPERATION);
+        return;
+    }
+    if (!buffer || size <= 0) {
+        GLint block = saveCompressedBlockSize(GL_PACK_COMPRESSED_BLOCK_SIZE);
+        host_glGetCompressedTexImage(target, level, data);
+        if (block)
+            host_glPixelStorei(GL_PACK_COMPRESSED_BLOCK_SIZE, block);
+        if (!buffer && data && size > 0)
+            exchange3DcBlocks(data, data, size);
+        return;
+    }
+    void *bytes = malloc((size_t) size);
+    if (!bytes) {
+        raiseGLError(GL_OUT_OF_MEMORY);
+        return;
+    }
+    host_glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+    GLint block = saveCompressedBlockSize(GL_PACK_COMPRESSED_BLOCK_SIZE);
+    host_glGetCompressedTexImage(target, level, bytes);
+    if (block)
+        host_glPixelStorei(GL_PACK_COMPRESSED_BLOCK_SIZE, block);
+    host_glBindBuffer(GL_PIXEL_PACK_BUFFER, buffer);
+    exchange3DcBlocks(bytes, bytes, size);
+    host_glBufferSubData(GL_PIXEL_PACK_BUFFER, (GLintptr) (uintptr_t) data, size, bytes);
+    free(bytes);
+}
+
+void override_glGetTexLevelParameteriv(GLenum target, GLint level, GLenum name, GLint *value) {
+    if (name != GL_TEXTURE_INTERNAL_FORMAT) {
+        host_glGetTexLevelParameteriv(target, level, name, value);
+        return;
+    }
+    GLint format = -1;
+    host_glGetTexLevelParameteriv(target, level, name, &format);
+    if (format != -1) {
+        if (format == GL_COMPRESSED_LUMINANCE_ALPHA_LATC2_EXT && matchesHost3DcFormat(format, host3DcFormat()))
+            format = APPLE_3DC_FORMAT;
+        *value = format;
+    }
+}
+
+void override_glGetTexLevelParameterfv(GLenum target, GLint level, GLenum name, GLfloat *value) {
+    if (name != GL_TEXTURE_INTERNAL_FORMAT) {
+        host_glGetTexLevelParameterfv(target, level, name, value);
+        return;
+    }
+    GLint format = -1;
+    override_glGetTexLevelParameteriv(target, level, name, &format);
+    if (format != -1)
+        *value = (GLfloat) format;
 }
 
 // GL_APPLE_ycbcr_422: pixels in GL_YCBCR_422_APPLE are 16-bit values that hold a pixel's luma and, in turn, Cb (even
 // pixels) and Cr (odd pixels) of the pair. GL_UNSIGNED_SHORT_8_8_APPLE has the luma in the high byte and
-// GL_UNSIGNED_SHORT_8_8_REV_APPLE in the low byte. Few hosts take the format, so it is converted to BGRA when it is
-// specified; the extension leaves the conversion to the implementation (BT.601 studio range here, as for CoreVideo's
-// 4:2:2 buffers).
+// GL_UNSIGNED_SHORT_8_8_REV_APPLE in the low byte. Few hosts take the format, so an image of it goes through a buffer of
+// BGRA bytes: the program's image is converted to it before an upload, and from it after a readback. The extension
+// leaves the conversion to the implementation. Uploads take BT.601 studio range here, as CoreVideo's 4:2:2 buffers do
+// and as macOS does.
 // https://registry.khronos.org/OpenGL/extensions/APPLE/APPLE_ycbcr_422.txt
+//
+// GL_APPLE_rgb_422: the same with GL_RGB_422_APPLE, but nothing is converted. G holds the luma, B Cb and R Cr, for a
+// shader of the program to work with.
+// https://registry.khronos.org/OpenGL/extensions/APPLE/APPLE_rgb_422.txt
 
-static int isYcbcr422(GLenum format, GLenum type) {
-    return format == GL_YCBCR_422_APPLE
-        && (type == GL_UNSIGNED_SHORT_8_8_APPLE || type == GL_UNSIGNED_SHORT_8_8_REV_APPLE);
-}
-
-struct unpack_state {
-    GLint alignment, rowLength, skipRows, skipPixels, swapBytes, buffer;
+// The pixel store state that a transfer uses
+struct transfer_state {
+    struct pixel_store store;
+    GLint swapBytes, imageHeight, skipImages;
 };
 
-static void setUnpackState(const struct unpack_state *state) {
-    host_glPixelStorei(GL_UNPACK_ALIGNMENT, state->alignment);
-    host_glPixelStorei(GL_UNPACK_ROW_LENGTH, state->rowLength);
-    host_glPixelStorei(GL_UNPACK_SKIP_ROWS, state->skipRows);
-    host_glPixelStorei(GL_UNPACK_SKIP_PIXELS, state->skipPixels);
-    host_glPixelStorei(GL_UNPACK_SWAP_BYTES, state->swapBytes);
-    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, (GLuint) state->buffer);
+static void saveTransferState(int pack, int dimensions, struct transfer_state *state) {
+    memset(state, 0, sizeof(*state));
+    savePixelStore(pack, &state->store);
+    if (!cgl_gles_mode)
+        host_glGetIntegerv(pack ? GL_PACK_SWAP_BYTES : GL_UNPACK_SWAP_BYTES, &state->swapBytes);
+    if (dimensions == 3) {
+        host_glGetIntegerv(pack ? GL_PACK_IMAGE_HEIGHT : GL_UNPACK_IMAGE_HEIGHT, &state->imageHeight);
+        host_glGetIntegerv(pack ? GL_PACK_SKIP_IMAGES : GL_UNPACK_SKIP_IMAGES, &state->skipImages);
+    }
 }
 
-// Reads the width x height image that the unpack state selects from pixels (or from the bound unpack buffer) and
-// returns it as BGRA bytes, to be freed by the caller, with the unpack state set to take them; *saved is what
-// setUnpackState restores afterwards. Returns NULL, with nothing changed, when there is no image to read (no pixels
-// and no buffer, or a size that the host call is to reject) or no memory.
-static uint8_t *unpackYcbcr422(GLsizei width, GLsizei height, GLenum type, const GLvoid *pixels,
-                               struct unpack_state *saved) {
-    glGetIntegerv(GL_UNPACK_ALIGNMENT, &saved->alignment);
-    glGetIntegerv(GL_UNPACK_ROW_LENGTH, &saved->rowLength);
-    glGetIntegerv(GL_UNPACK_SKIP_ROWS, &saved->skipRows);
-    glGetIntegerv(GL_UNPACK_SKIP_PIXELS, &saved->skipPixels);
-    glGetIntegerv(GL_UNPACK_SWAP_BYTES, &saved->swapBytes);
-    glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &saved->buffer);
-    if (width <= 0 || height <= 0 || width > 1 << 16 || height > 1 << 16 || (!pixels && !saved->buffer))
-        return NULL;
-
-    size_t alignment = saved->alignment > 0 ? (size_t) saved->alignment : 1;
-    size_t rowBytes = (size_t) (saved->rowLength > 0 ? saved->rowLength : width) * 2;
-    rowBytes = (rowBytes + alignment - 1) / alignment * alignment;
-    size_t offset = (size_t) saved->skipRows * rowBytes + (size_t) saved->skipPixels * 2;
-    size_t length = (size_t) (height - 1) * rowBytes + (size_t) width * 2;
-
-    uint8_t *source = NULL;
-    const uint8_t *image = (const uint8_t *) pixels + offset;
-    if (saved->buffer) {
-        source = (uint8_t *) malloc(length);
-        if (!source)
-            return NULL;
-        glGetBufferSubData(GL_PIXEL_UNPACK_BUFFER, (GLintptr) ((uintptr_t) pixels + offset), (GLsizeiptr) length,
-                           source);
-        image = source;
+static void setTransferState(int pack, int dimensions, const struct transfer_state *state) {
+    setPixelStore(pack, &state->store);
+    if (!cgl_gles_mode)
+        host_glPixelStorei(pack ? GL_PACK_SWAP_BYTES : GL_UNPACK_SWAP_BYTES, state->swapBytes);
+    if (dimensions == 3) {
+        host_glPixelStorei(pack ? GL_PACK_IMAGE_HEIGHT : GL_UNPACK_IMAGE_HEIGHT, state->imageHeight);
+        host_glPixelStorei(pack ? GL_PACK_SKIP_IMAGES : GL_UNPACK_SKIP_IMAGES, state->skipImages);
     }
+}
 
-    uint8_t *converted = (uint8_t *) malloc((size_t) width * height * 4);
-    if (!converted) {
-        free(source);
-        return NULL;
-    }
-    uint8_t *out = converted;
-    for (GLsizei y = 0; y < height; y++) {
-        const uint8_t *row = image + (size_t) y * rowBytes;
-        for (GLsizei x = 0; x < width; x += 2) {
-            int luma[2] = { 0, 0 }, chroma[2] = { 128, 128 };
-            int pixelsInPair = width - x < 2 ? 1 : 2;
-            for (int i = 0; i < pixelsInPair; i++) {
-                uint16_t value;
-                memcpy(&value, row + (size_t) (x + i) * 2, sizeof(value));
-                if (saved->swapBytes)
-                    value = (uint16_t) (value << 8 | value >> 8);
-                luma[i] = type == GL_UNSIGNED_SHORT_8_8_APPLE ? value >> 8 : value & 0xff;
-                chroma[i] = type == GL_UNSIGNED_SHORT_8_8_APPLE ? value & 0xff : value >> 8;
-            }
-            for (int i = 0; i < pixelsInPair; i++, out += 4) {
-                int r, g, b;
-                yuvToRgb(luma[i], chroma[0], chroma[1], &r, &g, &b);
-                out[0] = (uint8_t) b;
-                out[1] = (uint8_t) g;
-                out[2] = (uint8_t) r;
-                out[3] = 255;
-            }
+// A transfer that goes through a buffer of the framework. Zero it, call beginPixelStage, give the host bytes (if it is
+// not NULL) in place of the program's pixels, and call endPixelStage or finishRead.
+struct pixel_stage {
+    uint8_t *bytes;  // the image as the host reads or writes it, without gaps
+    int pack, dimensions, lumaFirst, raw, failed;
+    size_t plainRow;  // bytes of a row that is only copied (GL_APPLE_row_bytes), 0 for the packed formats
+    int pitched;      // the host got the row bytes as a row length
+    size_t width, height, depth;
+    struct pixel_layout layout;
+    struct transfer_state saved;
+    struct gl_errors errors;
+};
+
+// Makes glGetError return error, in addition to what it has to return already. Returns 0. There is no harmless call that
+// raises GL_OUT_OF_MEMORY, so a buffer that cannot be had is reported as GL_INVALID_OPERATION.
+static int raiseGLError(GLenum error) {
+    if (error == GL_INVALID_ENUM)
+        host_glGetIntegerv(0, &(GLint) { 0 });
+    else if (error == GL_INVALID_VALUE)
+        glGenTextures(-1, NULL);
+    else
+        glUniform1i(-2, 0);
+    return 0;
+}
+
+// Copies the image between bytes and memory, where its first row is
+static void copyStageRows(const struct pixel_stage *stage, uint8_t *memory) {
+    uint8_t *bytes = stage->bytes;
+    size_t stride = stage->plainRow ? stage->plainRow : stage->width * 4;
+    for (size_t z = 0; z < stage->depth; z++) {
+        for (size_t y = 0; y < stage->height; y++, bytes += stride) {
+            uint8_t *row = memory + z * stage->layout.image + y * stage->layout.row;
+            if (stage->plainRow)
+                memcpy(stage->pack ? row : bytes, stage->pack ? bytes : row, stride);
+            else if (stage->raw && stage->pack)
+                packRaw422Row(row, bytes, stage->width, stage->lumaFirst);
+            else if (stage->raw)
+                unpackRaw422Row(bytes, row, stage->width, stage->lumaFirst);
+            else if (stage->pack)
+                // QUIRK: readbacks give full-range values, although uploads take studio range: a red pixel is read as
+                // luma 76 and not 81. Not documented (the extension leaves both conversions open). Evidence: black-box
+                // observation on macOS 10.14.4, 26.7.3 (Apple Software Renderer) and 27.3 (also an Apple GPU), tier 2,
+                // glReadPixels and glGetTexImage. Test: opengl_apple_ycbcr_422 (readback values). What is written back
+                // into a surface keeps the range that the surface's video format has, as the Apple GPU does.
+                pack422Row(row, bytes, stage->width, stage->lumaFirst, !t_readingBack);
+            else
+                unpack422Row(bytes, row, stage->width, stage->lumaFirst);
         }
     }
-    free(source);
+}
 
-    struct unpack_state packed = { 4, 0, 0, 0, 0, 0 };
-    setUnpackState(&packed);
-    return converted;
+// Copies between bytes and the program's image at pixels, which is an offset if a pixel buffer object is bound
+static int copyStage(const struct pixel_stage *stage, const void *pixels) {
+    if (!stage->saved.store.buffer) {
+        copyStageRows(stage, (uint8_t *) pixels + stage->layout.offset);
+        return 1;
+    }
+    GLenum target = stage->pack ? GL_PIXEL_PACK_BUFFER : GL_PIXEL_UNPACK_BUFFER;
+    GLintptr offset = (GLintptr) ((uintptr_t) pixels + stage->layout.offset);
+    size_t length = stage->layout.end - stage->layout.offset;
+    uint8_t *copy = malloc(length);
+    if (!copy)
+        return 0;
+    // for a readback, too: the bytes between the rows stay as they are
+    glGetBufferSubData(target, offset, (GLsizeiptr) length, copy);
+    copyStageRows(stage, copy);
+    if (stage->pack)
+        glBufferSubData(target, offset, (GLsizeiptr) length, copy);
+    free(copy);
+    return 1;
+}
+
+// Whether the image is inside the bound pixel buffer object, at an offset that suits its type, and the object not mapped
+static int pixelBufferHolds(const struct pixel_stage *stage, const void *pixels, size_t datum) {
+    GLenum target = stage->pack ? GL_PIXEL_PACK_BUFFER : GL_PIXEL_UNPACK_BUFFER;
+    GLint size = 0, mapped = GL_FALSE;
+    glGetBufferParameteriv(target, GL_BUFFER_SIZE, &size);
+    glGetBufferParameteriv(target, GL_BUFFER_MAPPED, &mapped);
+    size_t end;
+    // a size of 2 GB or more does not fit in size; the transfer from the object checks it then
+    return !mapped && (uintptr_t) pixels % datum == 0
+        && !__builtin_add_overflow((uintptr_t) pixels, stage->layout.end, &end)
+        && (size < 0 || size == INT_MAX || end <= (size_t) size);
+}
+
+// Whether a transfer has to go through beginPixelStage. Programs that do not use what it is for pay only for this.
+static int usesPixelStage(int pack, GLenum format, GLenum type) {
+    if (needsPixelStage(format, type))
+        return 1;
+    const GLint *rowBytes = rowBytesOfContext(pack);
+    return rowBytes != NULL && *rowBytes != 0;
+}
+
+// Prepares a transfer of an image that usesPixelStage names: for an upload, converts it. Changes format and type to what
+// the host gets. Returns 0 if the call is an error, which has been raised; the host is not to be called then. Images that
+// need no buffer (there are no pixels, or a size that the host is to reject) leave bytes NULL.
+static int beginPixelStage(struct pixel_stage *stage, int pack, int dimensions, GLsizei width, GLsizei height,
+                           GLsizei depth, GLenum *format, GLenum *type, const void *pixels) {
+    CGLContextObj context = CGLGetCurrentContext();
+    if (!context)
+        return 0;
+    stage->pack = pack;
+    stage->dimensions = dimensions;
+    size_t datum = pixelDatumSize(*type), pixelBytes = pixelSize(*format, *type);
+    int packed = needsPixelStage(*format, *type);
+    if (packed) {
+        // The errors are those of macOS (black-box observation on 10.14.4, 26.7.3 and 27.3), where core contexts do not
+        // have GL_YCBCR_422_APPLE. An unknown type is GL_INVALID_ENUM and one that does not go with the format
+        // GL_INVALID_OPERATION.
+        if ((*format == GL_YCBCR_422_APPLE && context->profile != 0) || datum == 0)
+            return raiseGLError(GL_INVALID_ENUM);
+        if ((*format != GL_YCBCR_422_APPLE && *format != GL_RGB_422_APPLE) || !packed422Type(*type)
+            || (*format == GL_RGB_422_APPLE && width > 0 && width % 2 != 0))
+            return raiseGLError(GL_INVALID_OPERATION);
+    } else if (dimensions == 1 || pixelBytes == 0) {
+        return 1;  // one row has no pitch, and the host decides on a format unknown here
+    }
+
+    saveTransferState(pack, dimensions, &stage->saved);
+    const struct pixel_store *store = &stage->saved.store;
+    struct transfer_state tight = { .store = { .alignment = 1 } };
+    if (packed) {
+#ifdef __BIG_ENDIAN__
+        stage->lumaFirst = *type == GL_UNSIGNED_SHORT_8_8_APPLE;
+#else
+        stage->lumaFirst = *type != GL_UNSIGNED_SHORT_8_8_APPLE;
+#endif
+        if (stage->saved.swapBytes)
+            stage->lumaFirst = !stage->lumaFirst;
+        stage->raw = *format == GL_RGB_422_APPLE;
+        *format = GL_BGRA;
+        *type = GL_UNSIGNED_BYTE;
+    } else if ((size_t) store->rowBytes % pixelBytes == 0) {
+        host_glPixelStorei(pack ? GL_PACK_ROW_LENGTH : GL_UNPACK_ROW_LENGTH, store->rowBytes / (GLint) pixelBytes);
+        host_glPixelStorei(pack ? GL_PACK_ALIGNMENT : GL_UNPACK_ALIGNMENT, 1);
+        stage->pitched = 1;
+        return 1;
+    } else {
+        tight.swapBytes = stage->saved.swapBytes;
+    }
+    // (no alignment can be read between glBegin and glEnd, where the host's call is the error)
+    if (width <= 0 || height <= 0 || depth <= 0 || store->alignment <= 0 || (!pixels && !store->buffer))
+        return 1;
+
+    stage->width = (size_t) width;
+    stage->height = (size_t) height;
+    stage->depth = (size_t) depth;
+    struct pixel_layout bytes;
+    if (!pixelLayout(&stage->layout, stage->width, stage->height, stage->depth, pixelBytes, (size_t) store->rowBytes,
+                     (size_t) store->rowLength, (size_t) stage->saved.imageHeight, (size_t) store->alignment,
+                     (size_t) store->skipPixels, dimensions > 1 ? (size_t) store->skipRows : 0,
+                     (size_t) stage->saved.skipImages)
+        || !pixelLayout(&bytes, stage->width, stage->height, stage->depth, packed ? 4 : pixelBytes, 0, 0, 0, 1, 0, 0, 0)
+        || (store->buffer && !pixelBufferHolds(stage, pixels, datum))
+        || !(stage->bytes = malloc(bytes.end)))
+        return raiseGLError(GL_INVALID_OPERATION);
+    stage->plainRow = packed ? 0 : bytes.row;
+    if (!pack && !copyStage(stage, pixels)) {
+        free(stage->bytes);
+        return raiseGLError(GL_INVALID_OPERATION);
+    }
+    if (pack)
+        saveGLErrors(&stage->errors);
+    setTransferState(pack, dimensions, &tight);
+    return 1;
+}
+
+static void endPixelStage(struct pixel_stage *stage) {
+    if (stage->pitched) {
+        host_glPixelStorei(stage->pack ? GL_PACK_ROW_LENGTH : GL_UNPACK_ROW_LENGTH, stage->saved.store.rowLength);
+        host_glPixelStorei(stage->pack ? GL_PACK_ALIGNMENT : GL_UNPACK_ALIGNMENT, stage->saved.store.alignment);
+    }
+    if (!stage->bytes)
+        return;
+    setTransferState(stage->pack, stage->dimensions, &stage->saved);
+    free(stage->bytes);
+}
+
+// After the host was to read an image back: hands it to the program. Returns 1 if the same call is to be made again:
+// it failed, which has to be found out with glGetError, and raises its error once more for the program.
+static int finishRead(struct pixel_stage *stage, void *pixels) {
+    if (stage->bytes && !stage->failed) {
+        stage->failed = host_glGetError() != GL_NO_ERROR;
+        restoreGLErrors(&stage->errors);
+        if (stage->failed)
+            return 1;
+        setTransferState(1, stage->dimensions, &stage->saved);
+        if (!copyStage(stage, pixels))
+            raiseGLError(GL_INVALID_OPERATION);
+    }
+    endPixelStage(stage);
+    return 0;
+}
+
+static int isProxyTexture(GLenum target) {
+    return target == GL_PROXY_TEXTURE_1D || target == GL_PROXY_TEXTURE_2D || target == GL_PROXY_TEXTURE_3D
+        || target == GL_PROXY_TEXTURE_RECTANGLE || target == GL_PROXY_TEXTURE_CUBE_MAP
+        || target == GL_PROXY_TEXTURE_1D_ARRAY || target == GL_PROXY_TEXTURE_2D_ARRAY;
+}
+
+// GL_RGB_RAW_422_APPLE leaves it to the implementation how the values are kept. They are kept as GL_RGB8, which is also
+// what macOS' software renderer says it uses.
+static GLint hostInternalFormat(GLint internalFormat) {
+    return internalFormat == GL_RGB_RAW_422_APPLE ? GL_RGB8 : internalFormat;
+}
+
+// Makes an upload of an image of width x height x depth pixels, call being the host's function with pixels as its last
+// argument.
+#define STAGED_UPLOAD(dimensions, width, height, depth, call) \
+    do { \
+        struct pixel_stage stage; \
+        stage.bytes = NULL; \
+        stage.pitched = 0; \
+        if (usesPixelStage(0, format, type)) { \
+            memset(&stage, 0, sizeof(stage)); \
+            if (!beginPixelStage(&stage, 0, dimensions, width, height, depth, &format, &type, pixels)) \
+                return; \
+            if (stage.bytes) \
+                pixels = stage.bytes; \
+        } \
+        call; \
+        endPixelStage(&stage); \
+    } while (0)
+
+// The same for a readback
+#define STAGED_READ(dimensions, width, height, depth, call) \
+    do { \
+        struct pixel_stage stage; \
+        void *image = pixels; \
+        memset(&stage, 0, sizeof(stage)); \
+        if (!beginPixelStage(&stage, 1, dimensions, width, height, depth, &format, &type, pixels)) \
+            return; \
+        if (stage.bytes) \
+            pixels = stage.bytes; \
+        do \
+            call; \
+        while (finishRead(&stage, image)); \
+    } while (0)
+
+void override_glTexImage1D(GLenum target, GLint level, GLint internalFormat, GLsizei width, GLint border,
+                           GLenum format, GLenum type, const GLvoid *pixels) {
+    STAGED_UPLOAD(1, isProxyTexture(target) ? 0 : width, 1, 1,
+                  host_glTexImage1D(target, level, hostInternalFormat(translated3DcFormat(internalFormat)), width, border, format, type,
+                                    pixels));
+}
+
+void override_glTexImage3D(GLenum target, GLint level, GLint internalFormat, GLsizei width, GLsizei height,
+                           GLsizei depth, GLint border, GLenum format, GLenum type, const GLvoid *pixels) {
+    STAGED_UPLOAD(3, isProxyTexture(target) ? 0 : width, height, depth,
+                  host_glTexImage3D(target, level, hostInternalFormat(internalFormat), width, height, depth, border,
+                                    format, type, pixels));
+}
+
+void override_glTexSubImage1D(GLenum target, GLint level, GLint x, GLsizei width, GLenum format, GLenum type,
+                              const GLvoid *pixels) {
+    STAGED_UPLOAD(1, width, 1, 1, host_glTexSubImage1D(target, level, x, width, format, type, pixels));
 }
 
 void override_glTexSubImage2D(GLenum target, GLint level, GLint x, GLint y, GLsizei width, GLsizei height,
                               GLenum format, GLenum type, const GLvoid *pixels) {
-    if (!isYcbcr422(format, type)) {
-        host_glTexSubImage2D(target, level, x, y, width, height, format, type, pixels);
+    STAGED_UPLOAD(2, width, height, 1,
+                  host_glTexSubImage2D(target, level, x, y, width, height, format, type, pixels));
+}
+
+void override_glTexSubImage3D(GLenum target, GLint level, GLint x, GLint y, GLint z, GLsizei width, GLsizei height,
+                              GLsizei depth, GLenum format, GLenum type, const GLvoid *pixels) {
+    STAGED_UPLOAD(3, width, height, depth,
+                  host_glTexSubImage3D(target, level, x, y, z, width, height, depth, format, type, pixels));
+}
+
+void override_glDrawPixels(GLsizei width, GLsizei height, GLenum format, GLenum type, const GLvoid *pixels) {
+    STAGED_UPLOAD(2, width, height, 1, host_glDrawPixels(width, height, format, type, pixels));
+}
+
+void override_glReadPixels(GLint x, GLint y, GLsizei width, GLsizei height, GLenum format, GLenum type,
+                           GLvoid *pixels) {
+    if (usesPixelStage(1, format, type))
+        STAGED_READ(2, width, height, 1, host_glReadPixels(x, y, width, height, format, type, pixels));
+    else
+        host_glReadPixels(x, y, width, height, format, type, pixels);
+}
+
+void override_glGetTexImage(GLenum target, GLint level, GLenum format, GLenum type, GLvoid *pixels) {
+    if (!usesPixelStage(1, format, type)) {
+        host_glGetTexImage(target, level, format, type, pixels);
         return;
     }
-    struct unpack_state saved;
-    uint8_t *converted = unpackYcbcr422(width, height, type, pixels, &saved);
-    // Without an image the host still validates the other arguments (a negative size among them).
-    if (!converted) {
-        width = width < 0 ? width : 0;
-        height = height < 0 ? height : 0;
+    // A bad target or level is an error of these queries already, and leaves the sizes 0.
+    GLint width = 0, height = 0, depth = 0;
+    glGetTexLevelParameteriv(target, level, GL_TEXTURE_WIDTH, &width);
+    if (width == 0)
+        return;
+    glGetTexLevelParameteriv(target, level, GL_TEXTURE_HEIGHT, &height);
+    glGetTexLevelParameteriv(target, level, GL_TEXTURE_DEPTH, &depth);
+    STAGED_READ(target == GL_TEXTURE_1D ? 1 : target == GL_TEXTURE_3D || target == GL_TEXTURE_2D_ARRAY ? 3 : 2,
+                width, height, depth, host_glGetTexImage(target, level, format, type, pixels));
+}
+
+void override_glCopyTexImage2D(GLenum target, GLint level, GLenum internalFormat, GLint x, GLint y, GLsizei width,
+                               GLsizei height, GLint border) {
+    host_glCopyTexImage2D(target, level, (GLenum) hostInternalFormat(translated3DcFormat(internalFormat)), x, y, width, height,
+                          border);
+}
+
+// The imaging subset (GL_ARB_imaging) takes the packed formats as well. Hosts without it have none of these functions.
+
+void override_glColorTable(GLenum target, GLenum internalFormat, GLsizei width, GLenum format, GLenum type,
+                           const GLvoid *pixels) {
+    STAGED_UPLOAD(1, width, 1, 1, host_glColorTable(target, internalFormat, width, format, type, pixels));
+}
+
+void override_glColorSubTable(GLenum target, GLsizei start, GLsizei width, GLenum format, GLenum type,
+                              const GLvoid *pixels) {
+    STAGED_UPLOAD(1, width, 1, 1, host_glColorSubTable(target, start, width, format, type, pixels));
+}
+
+void override_glConvolutionFilter1D(GLenum target, GLenum internalFormat, GLsizei width, GLenum format, GLenum type,
+                                    const GLvoid *pixels) {
+    STAGED_UPLOAD(1, width, 1, 1, host_glConvolutionFilter1D(target, internalFormat, width, format, type, pixels));
+}
+
+void override_glConvolutionFilter2D(GLenum target, GLenum internalFormat, GLsizei width, GLsizei height, GLenum format,
+                                    GLenum type, const GLvoid *pixels) {
+    STAGED_UPLOAD(2, width, height, 1,
+                  host_glConvolutionFilter2D(target, internalFormat, width, height, format, type, pixels));
+}
+
+void override_glSeparableFilter2D(GLenum target, GLenum internalFormat, GLsizei width, GLsizei height, GLenum format,
+                                  GLenum type, const GLvoid *row, const GLvoid *column) {
+    if (!usesPixelStage(0, format, type)) {
+        host_glSeparableFilter2D(target, internalFormat, width, height, format, type, row, column);
+        return;
     }
-    host_glTexSubImage2D(target, level, x, y, width, height, GL_BGRA, GL_UNSIGNED_BYTE, converted);
-    if (converted) {
-        setUnpackState(&saved);
-        free(converted);
+    struct pixel_stage rows = { 0 }, columns = { 0 };
+    GLenum columnFormat = format, columnType = type;
+    // The second stage finds the pixel store state that the first has set, so the first ends before it.
+    uint8_t *converted = NULL;
+    if (!beginPixelStage(&rows, 0, 1, width, 1, 1, &format, &type, row))
+        return;
+    if (rows.bytes) {
+        converted = rows.bytes;
+        setTransferState(0, 1, &rows.saved);
     }
+    if (beginPixelStage(&columns, 0, 1, height, 1, 1, &columnFormat, &columnType, column)) {
+        host_glSeparableFilter2D(target, internalFormat, width, height, format, type, converted ? converted : row,
+                                 columns.bytes ? columns.bytes : column);
+        endPixelStage(&columns);
+    }
+    free(converted);
+}
+
+static void getSeparableFilterPart(GLenum target, GLenum format, GLenum type, GLsizei length, GLvoid *pixels, int column,
+                                   GLvoid *other) {
+    STAGED_READ(1, length, 1, 1,
+                host_glGetSeparableFilter(target, format, type, column ? other : pixels, column ? pixels : other, NULL));
+}
+
+void override_glGetSeparableFilter(GLenum target, GLenum format, GLenum type, GLvoid *row, GLvoid *column,
+                                   GLvoid *span) {
+    if (!usesPixelStage(1, format, type)) {
+        host_glGetSeparableFilter(target, format, type, row, column, span);
+        return;
+    }
+    // One filter at a time; the other goes where nobody reads it.
+    GLint width = 0, height = 0;
+    glGetConvolutionParameteriv(target, GL_CONVOLUTION_WIDTH, &width);
+    glGetConvolutionParameteriv(target, GL_CONVOLUTION_HEIGHT, &height);
+    void *other = calloc((size_t) (width > height ? width : height) + 1, 4);
+    if (!other) {
+        raiseGLError(GL_INVALID_OPERATION);
+        return;
+    }
+    getSeparableFilterPart(target, format, type, width, row, 0, other);
+    getSeparableFilterPart(target, format, type, height, column, 1, other);
+    free(other);
+}
+
+void override_glGetColorTable(GLenum target, GLenum format, GLenum type, GLvoid *pixels) {
+    if (!usesPixelStage(1, format, type)) {
+        host_glGetColorTable(target, format, type, pixels);
+        return;
+    }
+    GLint width = 0;
+    glGetColorTableParameteriv(target, GL_COLOR_TABLE_WIDTH, &width);
+    STAGED_READ(1, width, 1, 1, host_glGetColorTable(target, format, type, pixels));
+}
+
+void override_glGetConvolutionFilter(GLenum target, GLenum format, GLenum type, GLvoid *pixels) {
+    if (!usesPixelStage(1, format, type)) {
+        host_glGetConvolutionFilter(target, format, type, pixels);
+        return;
+    }
+    GLint width = 0, height = 1;
+    glGetConvolutionParameteriv(target, GL_CONVOLUTION_WIDTH, &width);
+    if (target == GL_CONVOLUTION_2D)
+        glGetConvolutionParameteriv(target, GL_CONVOLUTION_HEIGHT, &height);
+    STAGED_READ(2, width, height, 1, host_glGetConvolutionFilter(target, format, type, pixels));
+}
+
+void override_glGetHistogram(GLenum target, GLboolean reset, GLenum format, GLenum type, GLvoid *pixels) {
+    if (!usesPixelStage(1, format, type)) {
+        host_glGetHistogram(target, reset, format, type, pixels);
+        return;
+    }
+    GLint width = 0;
+    glGetHistogramParameteriv(target, GL_HISTOGRAM_WIDTH, &width);
+    STAGED_READ(1, width, 1, 1, host_glGetHistogram(target, reset, format, type, pixels));
+}
+
+void override_glGetMinmax(GLenum target, GLboolean reset, GLenum format, GLenum type, GLvoid *pixels) {
+    if (usesPixelStage(1, format, type))
+        STAGED_READ(1, 2, 1, 1, host_glGetMinmax(target, reset, format, type, pixels));
+    else
+        host_glGetMinmax(target, reset, format, type, pixels);
 }
 
 // GL_APPLE_client_storage lets the implementation keep using the application's memory for a texture instead of copying
-// it. Copying is allowed, and is what the host does, so the switch for it is accepted and has no effect.
+// it. Copying is allowed, and is what the host does, so the switch for it has no effect besides being kept.
+// https://registry.khronos.org/OpenGL/extensions/APPLE/APPLE_client_storage.txt
 void override_glPixelStorei(GLenum name, GLint value) {
-    if (name != GL_UNPACK_CLIENT_STORAGE_APPLE)
+    GLint *state = (GLint *) applePixelStoreValue(name);
+    if (state == NULL) {
         host_glPixelStorei(name, value);
+    } else if (name == GL_UNPACK_CLIENT_STORAGE_APPLE) {
+        *state = value != 0;
+    } else if (value < 0) {
+        raiseGLError(GL_INVALID_VALUE);
+    } else {
+        *state = value;
+        if (value != 0)
+            atomic_store_explicit(&g_rowBytesUsed, 1, memory_order_relaxed);
+    }
 }
 
+// GL_APPLE_row_bytes has its names for glPixelStorei only, so the host gets them here and raises GL_INVALID_ENUM.
 void override_glPixelStoref(GLenum name, GLfloat value) {
-    if (name != GL_UNPACK_CLIENT_STORAGE_APPLE)
+    if (name == GL_UNPACK_CLIENT_STORAGE_APPLE)
+        override_glPixelStorei(name, value != 0);
+    else
         host_glPixelStoref(name, value);
+}
+
+// Core contexts have no client attributes; their calls are errors of the host.
+void override_glPushClientAttrib(GLbitfield mask) {
+    CGLContextObj context = gl_tls_bound;
+    if (context && context->profile == 0 && !context->in_begin && context->client_attrib_depth < CGL_CLIENT_ATTRIB_STACK_DEPTH) {
+        int level = context->client_attrib_depth;
+        struct vertex_snapshot *snapshot = NULL;
+        if ((mask & GL_CLIENT_VERTEX_ARRAY_BIT) && context->vertex_state) {
+            snapshot = vertex_save(context->vertex_state);
+            if (!snapshot) {
+                raiseGLError(GL_OUT_OF_MEMORY);
+                return;
+            }
+        }
+        context->client_attribs[level].vertex = snapshot;
+        context->client_attribs[level].element = context->default_element;
+        context->client_attribs[level].host_vertex = !snapshot && (mask & GL_CLIENT_VERTEX_ARRAY_BIT);
+        context->client_attribs[level].saved = (mask & GL_CLIENT_PIXEL_STORE_BIT) != 0;
+        context->client_attribs[level].store = context->apple_pixel_store;
+        context->client_attrib_depth++;
+        if (snapshot)
+            mask &= ~GL_CLIENT_VERTEX_ARRAY_BIT;
+    }
+    host_glPushClientAttrib(mask);
+}
+
+void override_glPopClientAttrib(void) {
+    CGLContextObj context = gl_tls_bound;
+    host_glPopClientAttrib();
+    if (context && !context->in_begin && context->client_attrib_depth > 0) {
+        int level = --context->client_attrib_depth;
+        if (context->client_attribs[level].saved)
+            context->apple_pixel_store = context->client_attribs[level].store;
+        struct vertex_snapshot *snapshot = context->client_attribs[level].vertex;
+        if (snapshot) {
+            if (!vertex_restore(context->vertex_state, snapshot))
+                raiseGLError(GL_OUT_OF_MEMORY);
+            vertex_snapshot_destroy(snapshot);
+        } else if (context->client_attribs[level].host_vertex) {
+            // The host saved these arrays before the first nonzero Apple binding.
+            if (context->vertex_state)
+                vertex_recapture(context->vertex_state);
+            setElement(context, &context->client_attribs[level].element);
+        }
+    }
+}
+
+// GL_APPLE_texture_range: a program names the memory that a texture comes from, and how it likes the texture to be
+// stored. The host copies textures, so these are only kept, for the texture that is bound to the target. Texture 0 is
+// one of each context's own. Textures without an entry have the initial values; that of the storage hint is not in the
+// extension's text, and is GL_STORAGE_PRIVATE_APPLE on macOS 10.14.4, 26.7.3 and 27.3 (black-box observation).
+// https://registry.khronos.org/OpenGL/extensions/APPLE/APPLE_texture_range.txt
+struct texture_range {
+    struct texture_range *next;
+    CGLContextObj context;  // for texture 0
+    uint64_t shareGroup;
+    GLuint texture;
+    GLenum target;
+    GLint hint;
+    GLsizei length;
+    const GLvoid *pointer;
+};
+
+static _Atomic(struct texture_range *) g_textureRanges;
+static pthread_mutex_t g_textureRangesMutex = PTHREAD_MUTEX_INITIALIZER;
+
+// Drops the entries of a deleted texture, or, with texture 0, those of a context that goes away: of its own textures,
+// and of its share group's if it is the last one.
+static void forgetTextureRanges(CGLContextObj context, GLuint texture, int last) {
+    if (atomic_load_explicit(&g_textureRanges, memory_order_relaxed) == NULL)
+        return;
+    pthread_mutex_lock(&g_textureRangesMutex);
+    struct texture_range *kept = NULL, *next;
+    for (struct texture_range *range = g_textureRanges; range != NULL; range = next) {
+        next = range->next;
+        if (range->shareGroup == context->share_group
+            && (texture != 0 ? range->texture == texture : last || range->context == context)) {
+            free(range);
+        } else {
+            range->next = kept;
+            kept = range;
+        }
+    }
+    g_textureRanges = kept;
+    pthread_mutex_unlock(&g_textureRangesMutex);
+}
+
+static GLenum rangeBindingQuery(GLenum target) {
+    switch (target) {
+    case GL_TEXTURE_1D: return GL_TEXTURE_BINDING_1D;
+    case GL_TEXTURE_2D: return GL_TEXTURE_BINDING_2D;
+    case GL_TEXTURE_3D: return GL_TEXTURE_BINDING_3D;
+    case GL_TEXTURE_RECTANGLE: return GL_TEXTURE_BINDING_RECTANGLE;
+    case GL_TEXTURE_CUBE_MAP: return GL_TEXTURE_BINDING_CUBE_MAP;
+    case GL_TEXTURE_1D_ARRAY: return GL_TEXTURE_BINDING_1D_ARRAY;
+    case GL_TEXTURE_2D_ARRAY: return GL_TEXTURE_BINDING_2D_ARRAY;
+    default: return 0;
+    }
+}
+
+// Reads the values of the texture bound to target into *values, or, with the parameter that changes, sets that one from
+// there. Returns 0 with an error raised if there is no such target.
+static int textureRange(GLenum target, GLenum changed, struct texture_range *values) {
+    CGLContextObj context = CGLGetCurrentContext();
+    GLenum query = rangeBindingQuery(target);
+    if (context == NULL)
+        return 0;
+    if (query == 0)
+        return raiseGLError(GL_INVALID_ENUM);
+    GLint texture = 0;
+    host_glGetIntegerv(query, &texture);
+    struct texture_range initial = { .context = texture == 0 ? context : NULL, .shareGroup = context->share_group,
+                                     .texture = (GLuint) texture, .target = target, .hint = GL_STORAGE_PRIVATE_APPLE };
+    int ok = 1;
+    pthread_mutex_lock(&g_textureRangesMutex);
+    struct texture_range *range = g_textureRanges;
+    while (range != NULL && (range->shareGroup != initial.shareGroup || range->texture != initial.texture
+                             || range->context != initial.context || range->target != target))
+        range = range->next;
+    if (range == NULL && changed != 0 && (range = malloc(sizeof(*range))) != NULL) {
+        *range = initial;
+        range->next = g_textureRanges;
+        g_textureRanges = range;
+    }
+    if (changed == 0) {
+        *values = range != NULL ? *range : initial;
+    } else if (range == NULL) {
+        ok = 0;
+    } else if (changed == GL_TEXTURE_STORAGE_HINT_APPLE) {
+        range->hint = values->hint;
+    } else {
+        range->length = values->length;
+        range->pointer = values->pointer;
+    }
+    pthread_mutex_unlock(&g_textureRangesMutex);
+    return ok || raiseGLError(GL_INVALID_OPERATION);
+}
+
+void override_glTextureRangeAPPLE(GLenum target, GLsizei length, const GLvoid *pointer) {
+    struct texture_range values = { .length = length, .pointer = pointer };
+    if (length < 0)
+        raiseGLError(GL_INVALID_VALUE);
+    else
+        textureRange(target, GL_TEXTURE_RANGE_LENGTH_APPLE, &values);
+}
+
+void override_glGetTexParameterPointervAPPLE(GLenum target, GLenum pname, GLvoid **params) {
+    struct texture_range values;
+    if (pname != GL_TEXTURE_RANGE_POINTER_APPLE)
+        raiseGLError(GL_INVALID_ENUM);
+    else if (textureRange(target, 0, &values))
+        *params = (GLvoid *) values.pointer;
+}
+
+static void setStorageHint(GLenum target, GLint hint) {
+    struct texture_range values = { .hint = hint };
+    if (hint != GL_STORAGE_PRIVATE_APPLE && hint != GL_STORAGE_CACHED_APPLE && hint != GL_STORAGE_SHARED_APPLE)
+        raiseGLError(GL_INVALID_ENUM);
+    else
+        textureRange(target, GL_TEXTURE_STORAGE_HINT_APPLE, &values);
+}
+
+void override_glTexParameteri(GLenum target, GLenum pname, GLint value) {
+    if (pname == GL_TEXTURE_STORAGE_HINT_APPLE)
+        setStorageHint(target, value);
+    else
+        host_glTexParameteri(target, pname, value);
+}
+
+void override_glTexParameterf(GLenum target, GLenum pname, GLfloat value) {
+    if (pname == GL_TEXTURE_STORAGE_HINT_APPLE)
+        setStorageHint(target, value > 0 && value < 0x10000 ? (GLint) value : 0);
+    else
+        host_glTexParameterf(target, pname, value);
+}
+
+void override_glTexParameteriv(GLenum target, GLenum pname, const GLint *params) {
+    if (pname == GL_TEXTURE_STORAGE_HINT_APPLE)
+        setStorageHint(target, *params);
+    else
+        host_glTexParameteriv(target, pname, params);
+}
+
+void override_glTexParameterfv(GLenum target, GLenum pname, const GLfloat *params) {
+    if (pname == GL_TEXTURE_STORAGE_HINT_APPLE)
+        override_glTexParameterf(target, pname, *params);
+    else
+        host_glTexParameterfv(target, pname, params);
+}
+
+void override_glGetTexParameteriv(GLenum target, GLenum pname, GLint *params) {
+    struct texture_range values;
+    if (pname != GL_TEXTURE_STORAGE_HINT_APPLE && pname != GL_TEXTURE_RANGE_LENGTH_APPLE)
+        host_glGetTexParameteriv(target, pname, params);
+    else if (textureRange(target, 0, &values))
+        *params = pname == GL_TEXTURE_STORAGE_HINT_APPLE ? values.hint : values.length;
+}
+
+void override_glGetTexParameterfv(GLenum target, GLenum pname, GLfloat *params) {
+    struct texture_range values;
+    if (pname != GL_TEXTURE_STORAGE_HINT_APPLE && pname != GL_TEXTURE_RANGE_LENGTH_APPLE)
+        host_glGetTexParameterfv(target, pname, params);
+    else if (textureRange(target, 0, &values))
+        *params = (GLfloat) (pname == GL_TEXTURE_STORAGE_HINT_APPLE ? values.hint : values.length);
 }
 
 // QUIRK: glTexImage2D on level 0 of a texture specified from a surface
@@ -7775,8 +10015,8 @@ void override_glPixelStoref(GLenum name, GLfloat value) {
 // tests/src/opengl_iosurface_writeback.m.
 // The host carries the call out, so what was rendered before is written
 // back first and the texture is then specified from the surface again.
-void override_glTexImage2D(GLenum target, GLint level, GLint internalFormat, GLsizei width, GLsizei height,
-                             GLint border, GLenum format, GLenum type, const GLvoid *pixels) {
+static void texImage2D(GLenum target, GLint level, GLint internalFormat, GLsizei width, GLsizei height, GLint border,
+                       GLenum format, GLenum type, const GLvoid *pixels) {
     CGLContextObj context = NULL;
     GLint texture = 0;
     struct surface_binding binding;
@@ -7791,17 +10031,7 @@ void override_glTexImage2D(GLenum target, GLint level, GLint internalFormat, GLs
                 CFRetain(binding.surface);
         }
     }
-    if (isYcbcr422(format, type)) {
-        struct unpack_state saved;
-        uint8_t *converted = unpackYcbcr422(width, height, type, pixels, &saved);
-        host_glTexImage2D(target, level, internalFormat, width, height, border, GL_BGRA, GL_UNSIGNED_BYTE, converted);
-        if (converted) {
-            setUnpackState(&saved);
-            free(converted);
-        }
-    } else {
-        host_glTexImage2D(target, level, internalFormat, width, height, border, format, type, pixels);
-    }
+    host_glTexImage2D(target, level, internalFormat, width, height, border, format, type, pixels);
     noteMipmapLevel(target, level, 0);
     forgetRespecifiedSurfaceTexture(target, level);
     if (bound) {
@@ -7826,6 +10056,13 @@ void override_glTexImage2D(GLenum target, GLint level, GLint internalFormat, GLs
 #endif
         CFRelease(binding.surface);
     }
+}
+
+void override_glTexImage2D(GLenum target, GLint level, GLint internalFormat, GLsizei width, GLsizei height,
+                             GLint border, GLenum format, GLenum type, const GLvoid *pixels) {
+    STAGED_UPLOAD(2, isProxyTexture(target) ? 0 : width, height, 1,
+                  texImage2D(target, level, hostInternalFormat(translated3DcFormat(internalFormat)), width, height, border, format, type,
+                             pixels));
 }
 
 CGLError CGLSetDrawableRefreshRate(CGLContextObj context, uint32_t millihertz) {

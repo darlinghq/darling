@@ -31,6 +31,7 @@ add_framework(EmailCore
 		objc
 		Foundation
 		EmailFoundation
+		EmailAddressing
 
 	LINK_FLAGS "-Wl,-no_implicit_dylibs"
 )
@@ -39,4 +40,5 @@ target_compile_options(EmailCore PRIVATE -fvisibility=hidden -fno-objc-arc)
 target_include_directories(EmailCore PRIVATE
 	"${CMAKE_CURRENT_SOURCE_DIR}/include"
 	"${CMAKE_SOURCE_DIR}/src/private-frameworks/EmailFoundation/include"
+	"${CMAKE_SOURCE_DIR}/src/private-frameworks/EmailAddressing/include"
 )

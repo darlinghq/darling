@@ -266,21 +266,39 @@ static uint8_t mouse_data(struct iigs_hardware *hardware)
    GUESS: the start of timers that still run starts them again. */
 enum { MIDDLE = 128, MOST = 255, STICK_PADDLES = 2 };
 
+/* The paddles are on the side of the machine that runs at 1 MHz: at the fast speed an access waits to get in step with it and then takes
+   one of its cycles (Technical Note 68). A loop of a program that counts while a timer runs depends on it: without the wait it is about
+   a tenth faster, and the far end of the joystick no longer fits in a byte. GUESS: half a slow cycle for the wait, 3 fast cycles in all. */
+static void slow_access(const struct iigs_hardware *hardware)
+{
+	enum { MORE = 3 };
+	if (hardware->speed & 0x80)
+		((struct iigs_cpu *)hardware->cpu)->cycles += MORE;
+}
+
 static void start_paddles(struct iigs_hardware *hardware)
 {
+	slow_access(hardware);
 	hardware->paddles_started = hardware->cpu->cycles;
 	hardware->paddles_used = true;
 }
 
 static bool paddle_runs(const struct iigs_hardware *hardware, unsigned paddle)
 {
-	/* The other two have nothing connected, so that their timers never end. */
-	if (paddle >= STICK_PADDLES)
+	const struct iigs_pad *pad = &hardware->pad;
+	/* Without a second stick the other two have nothing connected, so that their timers never end. */
+	if (paddle >= STICK_PADDLES && !(pad->attached && pad->second))
 		return true;
 	if (!hardware->paddles_used)
 		return false;
-	int way = paddle ? hardware->stick_y : hardware->stick_x;
-	unsigned position = way < 0 ? 0 : way ? MOST : MIDDLE;
+	unsigned position;
+	/* A stick of a controller that is out of the middle wins over the keys. */
+	if (paddle >= STICK_PADDLES || (pad->attached && (pad->paddle[0] != MIDDLE || pad->paddle[1] != MIDDLE))) {
+		position = pad->paddle[paddle];
+	} else {
+		int way = paddle ? hardware->stick_y : hardware->stick_x;
+		position = way < 0 ? 0 : way ? MOST : MIDDLE;
+	}
 	uint64_t passed = hardware->cpu->cycles - hardware->paddles_started, speed = iigs_hardware_speed(hardware);
 	/* The longest takes much less than a second; that also keeps the product small. */
 	return passed < speed && passed * 1000000 < (uint64_t)position * IIGS_PADDLE_STEP * speed;
@@ -292,6 +310,11 @@ static bool stick_button(const struct iigs_hardware *hardware)
 {
 	return hardware->stick_button && hardware->paddles_used &&
 		hardware->cpu->cycles - hardware->paddles_started < iigs_hardware_speed(hardware);
+}
+
+static bool pad_button(const struct iigs_hardware *hardware, unsigned button)
+{
+	return hardware->pad.attached && hardware->pad.buttons >> button & 1;
 }
 
 static uint8_t io_read(void *context, uint32_t address)
@@ -369,14 +392,17 @@ static uint8_t io_read(void *context, uint32_t address)
 	case 0x36: return hardware->speed;
 	case 0x37: return hardware->dma_bank;
 	case 0x3c: case 0x3d: case 0x3e: case 0x3f: return iigs_doc_read(&hardware->doc, number - 0x3c);
-	case 0x61: return flag(hardware->button || (hardware->modifiers & IIGS_KEY_COMMAND) || stick_button(hardware));
-	case 0x62: return flag(hardware->modifiers & IIGS_KEY_OPTION);
+	case 0x61: return flag(hardware->button || (hardware->modifiers & IIGS_KEY_COMMAND) || stick_button(hardware) || pad_button(hardware, 0));
+	case 0x62: return flag((hardware->modifiers & IIGS_KEY_OPTION) || pad_button(hardware, 1));
 	case 0x31: return hardware->disk_interface;
 	case 0x32: return 0;
 	case 0x68: return iigs_hardware_state(hardware);
-	/* The joystick has two buttons. */
-	case 0x60: case 0x63: return 0;
-	case 0x64: case 0x65: case 0x66: case 0x67: return flag(paddle_runs(hardware, number - 0x64));
+	/* Firmware Reference, appendix D: switches 2 and 3. The joystick has two buttons, and a second one brings the third. */
+	case 0x60: return 0;
+	case 0x63: return flag(hardware->pad.second && pad_button(hardware, 2));
+	case 0x64: case 0x65: case 0x66: case 0x67:
+		slow_access(hardware);
+		return flag(paddle_runs(hardware, number - 0x64));
 	case 0x70:
 		start_paddles(hardware);
 		return 0;
@@ -509,6 +535,11 @@ void iigs_hardware_stick(struct iigs_hardware *hardware, int x, int y, bool butt
 	hardware->stick_button = button;
 }
 
+void iigs_hardware_pad(struct iigs_hardware *hardware, const struct iigs_pad *pad)
+{
+	hardware->pad = *pad;
+}
+
 void iigs_hardware_install(struct iigs_hardware *hardware, struct iigs_memory *memory, const struct iigs_cpu *cpu)
 {
 	hardware->memory = memory;
@@ -521,6 +552,7 @@ void iigs_hardware_install(struct iigs_hardware *hardware, struct iigs_memory *m
 	hardware->mouse_full = hardware->mouse_second = hardware->mouse_button = false;
 	hardware->stick_x = hardware->stick_y = 0;
 	hardware->stick_button = hardware->paddles_used = false;
+	memset(&hardware->pad, 0, sizeof(hardware->pad));
 	hardware->text = true;
 	/* GUESS: white on black; the user of the machine chooses the colors in its Control Panel. */
 	hardware->text_color = 0xf0;

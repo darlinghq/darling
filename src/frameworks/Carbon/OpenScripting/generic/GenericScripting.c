@@ -691,8 +691,14 @@ static ProcPtr routineFor(SInt16 what)
 	return NULL;
 }
 
-static ComponentResult doCanDo(Generic* g, SInt16 what)
+static ComponentResult doCanDo(Generic* g, long selector)
 {
+#ifdef __ppc__
+	/* CarbonCore stores the can-do selector in the high half of the PPC argument word. */
+	SInt16 what = (SInt16)((unsigned long)selector >> 16);
+#else
+	SInt16 what = (SInt16)selector;
+#endif
 	switch (what) {
 	case kComponentOpenSelect:
 	case kComponentCloseSelect:
@@ -714,7 +720,8 @@ ComponentResult GenericScriptingComponentDispatch(ComponentParameters* params, H
 #if __LP64__
 		ComponentInstance self = (ComponentInstance) params->params[0];
 #else
-		ComponentInstance self = (ComponentInstance) params->params[params->paramSize / sizeof(long) - 1];
+		ComponentInstance self;
+		memcpy(&self, (const char*) params->params + params->paramSize, sizeof(self));
 #endif
 		g = (Generic*) calloc(1, sizeof(Generic));
 		if (g == NULL)
