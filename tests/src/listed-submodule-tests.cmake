@@ -2208,3 +2208,5 @@ darling_listed_test(cfnetwork_nsurlrequest_wrapped_url src/external/cfnetwork/te
 darling_listed_test(cfnetwork_cfnetservicebrowser_results src/external/cfnetwork/tests/cfnetservicebrowser-results.c ARCHS x86_64 i386 LIBRARIES CoreFoundation CFNetwork CoreServices OPTIONS -DDARLING=1)
 darling_listed_test(cfnetwork_cfhost_reachability src/external/cfnetwork/tests/cfhost-reachability.c ARCHS x86_64 i386 LIBRARIES CoreFoundation CFNetwork SystemConfiguration)
 darling_listed_test(cfnetwork_cfhost_names_of_name src/external/cfnetwork/tests/cfhost-names-of-name.c ARCHS x86_64 i386 LIBRARIES CoreFoundation CFNetwork)
+darling_listed_test(cocotron_appkit_text_system_apis src/external/cocotron/tests/appkit-text-system-apis.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText)
+darling_listed_test(cocotron_appkit_text_system_selector_coverage src/external/cocotron/tests/appkit-text-system-selector-coverage.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)

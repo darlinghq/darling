@@ -23,7 +23,7 @@
 }
 
 + (NSTypesetterBehavior) defaultTypesetterBehavior {
-    return NSTypesetterLatestBehavior;
+    return NSTypesetterBehavior_10_4;
 }
 
 + (NSSize) printingAdjustmentInLayoutManager: (NSLayoutManager *) layoutManager
@@ -44,6 +44,12 @@
 + sharedSystemTypesetter {
     return [self sharedSystemTypesetterForBehavior:
                          [self defaultTypesetterBehavior]];
+}
+
+- (instancetype) init {
+    if ((self = [super init]) != nil)
+        UIF_EXTRA_NSTypesetter(self)->_behavior = [[self class] defaultTypesetterBehavior];
+    return self;
 }
 
 - (void) dealloc {
@@ -369,7 +375,7 @@
 }
 
 - (NSFont *) substituteFontForFont: (NSFont *) font {
-    return [UIF_EXTRA_NSTypesetter(self)->_layoutManager _layoutFontForFont: font] ?: font;
+    return [UIF_EXTRA_NSTypesetter(self)->_layoutManager substituteFontForFont: font] ?: font;
 }
 
 - (void) setAttributedString: (NSAttributedString *) text {
@@ -516,6 +522,21 @@ static NSParagraphStyle *paragraphStyleAtGlyphIndex(NSTypesetter *self, NSUInteg
 
     [self endParagraph];
     return 0;
+}
+
+- (NSRange) layoutCharactersInRange: (NSRange) range
+                    forLayoutManager: (NSLayoutManager *) layoutManager
+        maximumNumberOfLineFragments: (NSUInteger) maximumNumberOfLineFragments
+{
+    NSUInteger length = [[layoutManager textStorage] length];
+    if (range.location > length || range.length > length - range.location)
+        [NSException raise: NSInvalidArgumentException format: @"character range %@ is outside the text storage",
+                     NSStringFromRange(range)];
+    if (range.length == 0)
+        return range;
+
+    return [layoutManager _layoutCharactersInRange: range usingTypesetter: self
+                       maximumNumberOfLineFragments: maximumNumberOfLineFragments];
 }
 
 - (void) layoutGlyphsInLayoutManager: (NSLayoutManager *) layoutManager
