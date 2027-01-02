@@ -29,8 +29,8 @@ extern "C" {
 
 // What mldr and the PowerPC CPU backend (libdarling-ppc.so, emu/ppc/backend/) share. The backend runs 32-bit
 // PowerPC code in user mode; the guest's memory is the low 4 GiB of the process (a guest address is the host
-// address), in big-endian byte order. Everything else is mldr's: the guest's system calls, its faults and the
-// time base.
+// address) unless darling_ppc_set_guest_base moved it, in big-endian byte order. Everything else is mldr's: the
+// guest's system calls, its faults and the time base.
 //
 // The backend exports darling_ppc_abi_version, which returns this number; mldr refuses a backend with another.
 // Bump it on any change below.
@@ -155,21 +155,33 @@ typedef uint64_t (*emu_ppc_thread_id_fn)(void);
 // handler (it takes a lock).
 typedef void (*emu_ppc_interrupt_thread_fn)(uint64_t id);
 
-// The guest's code changed, or went away: [start, start + length) of the guest's memory (the part below 4 GiB) holds
-// other instructions now, in every thread's translated code. Call it after the new code is written, and, for a page
-// that became writable, after darling_ppc_protect reported that. Any thread may call it, one that never ran guest
-// code included; the threads that are running pick it up at their next block boundary.
+// The guest's code changed, or went away: [start, start + length) intersected with the guest's 4 GiB window (below 4 GiB
+// when guest_base is 0, or [base, base + 2^32) after darling_ppc_set_guest_base) holds other instructions now, in every
+// thread's translated code. Call it after the new code is written, and, for a page that became writable, after
+// darling_ppc_protect reported that. Any thread may call it, one that never ran guest code included; the threads that
+// are running pick it up at their next block boundary.
 typedef void (*emu_ppc_invalidate_fn)(uint64_t start, uint64_t length);
-// The protection (PROT_READ, PROT_WRITE, PROT_EXEC) the guest's pages [start, start + length) have now, from an mmap,
-// mprotect, munmap (PROT_NONE) or mremap. Pages known to be read-only run without a check for their code changing,
-// because that takes an mprotect, so report every change. Any thread may call it.
+// The protection (PROT_READ, PROT_WRITE, PROT_EXEC) the guest's pages [start, start + length) (intersected with the
+// guest's 4 GiB window) have now, from an mmap, mprotect, munmap (PROT_NONE) or mremap. Pages known to be read-only
+// run without a check for their code changing, because that takes an mprotect, so report every change. Any thread may
+// call it.
 typedef void (*emu_ppc_protect_fn)(uint64_t start, uint64_t length, int prot);
 
-// Copies `length` bytes from `src` to `dst`, one of which is guest memory (the part below 4 GiB): 0, or -EFAULT if
+// Copies `length` bytes from `src` to `dst`, one of which is guest memory (the guest's 4 GiB window, the low 4 GiB
+// unless darling_ppc_set_guest_base moved it): 0, or -EFAULT if
 // the guest memory is not mapped there, or not with the access the copy needs (the bytes before the fault may have
 // been copied). The backend's fault handler takes the fault, so any thread may call it, one that never ran guest
 // code included; not a signal handler.
 typedef int (*emu_ppc_copy_fn)(void* dst, const void* src, size_t length);
+
+// Optional additive guest-base window hooks (the ABI version is unchanged; default base is 0, low 4 GiB).
+// Sets the host base of the guest's 4 GiB window (must be 0, or page-aligned and >= 2^32 with room for the 4096-byte
+// guard page at base + 2^32) before the first darling_ppc_run, darling_ppc_invalidate, or darling_ppc_protect, which
+// lock it, and before the first darling_ppc_copy, which uses the base but does not lock it. When caller_owns_guard is
+// nonzero, the caller owns the PROT_NONE guard page at base + 2^32. Returns 1 on success, or 0 for an invalid base or if
+// already locked with a different (base, caller_owns_guard != 0).
+int darling_ppc_set_guest_base(uintptr_t base, int caller_owns_guard);
+uintptr_t darling_ppc_guest_base(void);
 
 #ifdef __cplusplus
 }
