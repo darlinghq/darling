@@ -245,10 +245,29 @@ static void engineStarted(void *context)
     [(AVPlayerInternal *)context _engineStarted];
 }
 
+static BOOL mediaHasPlayableTrack(const AVPEMedia *media)
+{
+    BOOL hasVideo = NO, hasDecodableVideo = NO, hasDecodableAudio = NO;
+    for (int i = 0; i < AVPEMediaTrackCount(media); i++) {
+        const AVPETrackInfo *info = AVPEMediaTrack(media, i);
+        if (info->type == AVPETrackVideo) {
+            hasVideo = YES;
+            hasDecodableVideo |= info->decodable;
+        } else if (info->type == AVPETrackAudio) {
+            hasDecodableAudio |= info->decodable;
+        }
+    }
+    return hasVideo ? hasDecodableVideo : hasDecodableAudio;
+}
+
 @implementation AVPlayerInternal
 
 - (void)dealloc
 {
+    if (loadCancelToken) {
+        AVPECancelTokenCancel(loadCancelToken);
+        AVPECancelTokenRelease(loadCancelToken);
+    }
     if (latestFrame)
         CVPixelBufferRelease(latestFrame);
     if (latestImage)
@@ -308,6 +327,16 @@ static void engineStarted(void *context)
 
 - (void)_stopEngine
 {
+    pthread_mutex_lock(&lock);
+    loadGeneration++;
+    struct AVPECancelToken *oldToken = loadCancelToken;
+    loadCancelToken = NULL;
+    pthread_mutex_unlock(&lock);
+    if (oldToken) {
+        AVPECancelTokenCancel(oldToken);
+        AVPECancelTokenRelease(oldToken);
+    }
+
     struct AVPEEngine *old = engine;
     engine = NULL;
     // Joins the engine's thread: no frame or seek callback runs after this, and none of them may
@@ -391,6 +420,75 @@ static void engineStarted(void *context)
         assetURL = [(AVURLAsset *)asset URL];
     else if ([asset isKindOfClass:[AVComposition class]])
         assetURL = [(AVComposition *)asset _playbackURL];
+    if (assetURL && AVPlaybackIsHTTPURL(assetURL)) {
+        pthread_mutex_lock(&lock);
+        uint32_t gen = ++loadGeneration;
+        struct AVPECancelToken *tok = AVPECancelTokenCreate();
+        loadCancelToken = tok;
+        AVPECancelTokenRetain(tok);
+        pthread_mutex_unlock(&lock);
+
+        AVPlayerItem *current = [item retain];
+        AVURLAsset *urlAsset = [asset isKindOfClass:[AVURLAsset class]] ? [(AVURLAsset *)asset retain] : nil;
+        NSString *urlStr = [[assetURL absoluteString] copy];
+        dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+            @autoreleasepool {
+                AVPEMedia *media = AVPEMediaOpenURL([urlStr UTF8String], tok);
+                if (media) {
+                    [urlAsset _populateIfNeededFromMedia:media];
+                    if (!mediaHasPlayableTrack(media)) {
+                        AVPEMediaClose(media);
+                        media = NULL;
+                    }
+                }
+                if (AVPECancelTokenIsCancelled(tok)) {
+                    AVPEMediaClose(media);
+                    media = NULL;
+                } else {
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        pthread_mutex_lock(&ownerLock);
+                        pthread_mutex_lock(&lock);
+                        BOOL active = (player != nil && !invalidated && loadGeneration == gen && item == current);
+                        float rateToApply = requestedRate;
+                        pthread_mutex_unlock(&lock);
+                        if (active) {
+                            NSError *result = nil;
+                            if (media) {
+                                AVPECallbacks callbacks = { self, engineFrame, engineEnded, engineSeekDone, engineStarted };
+                                engine = AVPEEngineCreate(media, callbacks);
+                                [self updateVolume];
+                                [self updateAudioTimePitchAlgorithm];
+                                if (engine && rateToApply != 0.0f)
+                                    AVPEEngineSetRate(engine, rateToApply);
+                            }
+                            if (!engine) {
+                                result = [NSError errorWithDomain:AVFoundationErrorDomain
+                                                             code:AVPlaybackErrorFileFormatNotRecognized
+                                                         userInfo:@{ NSLocalizedDescriptionKey: @"Cannot Open" }];
+                            }
+                            [player willChangeValueForKey:@"status"];
+                            [player willChangeValueForKey:@"error"];
+                            status = result ? AVPlayerStatusFailed : AVPlayerStatusReadyToPlay;
+                            [error release];
+                            error = [result retain];
+                            [player didChangeValueForKey:@"error"];
+                            [player didChangeValueForKey:@"status"];
+                            [current _setStatus:result ? AVPlayerItemStatusFailed : AVPlayerItemStatusReadyToPlay error:result];
+                        } else if (media) {
+                            AVPEMediaClose(media);
+                        }
+                        pthread_mutex_unlock(&ownerLock);
+                    });
+                }
+            }
+            AVPECancelTokenRelease(tok);
+        });
+        [urlStr release];
+        [urlAsset release];
+        [current release];
+        return;
+    }
+
     if (assetURL && [asset isPlayable] && [assetURL isFileURL]) {
         AVPEMedia *media = AVPEMediaOpen([[assetURL path] fileSystemRepresentation]);
         // A composition of one file plays that file: not when it holds only a part of it.

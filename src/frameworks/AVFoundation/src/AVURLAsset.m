@@ -20,18 +20,126 @@
 
 #import "AVPlaybackPrivate.h"
 #import "AVPlaybackEngine.h"
+#include <dispatch/dispatch.h>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#import <AVFoundation/AVError.h>
 #import <AVFoundation/AVURLAsset.h>
 #import <CoreMedia/CMFormatDescription.h>
 #import <darling-stub-forwarding.h>
+
+BOOL AVPlaybackIsHTTPURL(NSURL *URL)
+{
+    NSString *scheme = [URL scheme];
+    return scheme && ([scheme caseInsensitiveCompare:@"http"] == NSOrderedSame ||
+                      [scheme caseInsensitiveCompare:@"https"] == NSOrderedSame);
+}
 
 @implementation AVURLAsset
 
 + (instancetype)URLAssetWithURL:(NSURL *)URL options:(NSDictionary<NSString *, id> *)options
 {
     return [[[self alloc] initWithURL:URL options:options] autorelease];
+}
+
+- (void)_populateStateLockedFromMedia:(AVPEMedia *)media
+{
+    AVAssetInternal *state = [self _internal];
+    state->duration = CMTimeMake(AVPEMediaDurationUs(media), 1000000);
+    NSMutableArray *tracks = [[NSMutableArray alloc] init];
+    BOOL hasVideo = NO, hasDecodableVideo = NO, hasDecodableAudio = NO;
+    for (int i = 0; i < AVPEMediaTrackCount(media); i++) {
+        const AVPETrackInfo *info = AVPEMediaTrack(media, i);
+        AVMediaType type = AVMediaTypeVideo;
+        if (info->type == AVPETrackAudio)
+            type = AVMediaTypeAudio;
+        else if (info->type == AVPETrackTimecode)
+            type = AVMediaTypeTimecode;
+        else if (info->type == AVPETrackMetadata)
+            type = AVMediaTypeMetadata;
+        if (info->type == AVPETrackVideo) {
+            hasVideo = YES;
+            hasDecodableVideo |= info->decodable;
+            if (CGSizeEqualToSize(state->naturalSize, CGSizeZero) && info->decodable)
+                state->naturalSize = CGSizeMake(info->width, info->height);
+        } else if (info->type == AVPETrackAudio) {
+            hasDecodableAudio |= info->decodable;
+        }
+        NSMutableArray *formatDescs = [NSMutableArray array];
+        CFTypeRef engineDesc = AVPEMediaCopyFormatDescription(media, i);
+        if (engineDesc) {
+            [formatDescs addObject:(id)engineDesc];
+            CFRelease(engineDesc);
+        } else if (info->type == AVPETrackVideo && info->codecType != 0) {
+            CMVideoFormatDescriptionRef vdesc = NULL;
+            if (CMVideoFormatDescriptionCreate(kCFAllocatorDefault, info->codecType,
+                                               info->width, info->height, NULL, &vdesc) == noErr && vdesc) {
+                [formatDescs addObject:(id)vdesc];
+                CFRelease(vdesc);
+            }
+        } else if (info->type == AVPETrackAudio && info->codecType != 0) {
+            AudioStreamBasicDescription asbd = {0};
+            asbd.mSampleRate = info->sampleRate;
+            asbd.mFormatID = info->codecType;
+            asbd.mChannelsPerFrame = info->channels > 0 ? (UInt32)info->channels : 2;
+            CMAudioFormatDescriptionRef adesc = NULL;
+            if (CMAudioFormatDescriptionCreate(kCFAllocatorDefault, &asbd, 0, NULL, 0, NULL, NULL, &adesc) == noErr && adesc) {
+                [formatDescs addObject:(id)adesc];
+                CFRelease(adesc);
+            }
+        }
+        AVAssetTrack *track = [[AVAssetTrack alloc] _initWithAsset:self
+                                                           trackID:(CMPersistentTrackID)info->trackID
+                                                         mediaType:type
+                                                       naturalSize:CGSizeMake(info->width, info->height)
+                                                  nominalFrameRate:info->frameRate
+                                                         timeRange:CMTimeRangeMake(kCMTimeZero, CMTimeMake(info->durationUs, 1000000))
+                                                formatDescriptions:formatDescs];
+        [tracks addObject:track];
+        [track release];
+    }
+    [state->tracks release];
+    state->tracks = tracks;
+    state->playable = hasVideo ? hasDecodableVideo : hasDecodableAudio;
+    state->readable = [tracks count] > 0;
+}
+
+- (void)_populateIfNeededFromMedia:(AVPEMedia *)media
+{
+    if (!media)
+        return;
+    AVAssetInternal *state = [self _internal];
+    pthread_mutex_lock(&state->loadLock);
+    if (state->loadState != 1) {
+        pthread_mutex_unlock(&state->loadLock);
+        return;
+    }
+    [self _populateStateLockedFromMedia:media];
+    state->loadState = 0;
+    AVPECancelToken *tok = state->loadCancelToken;
+    state->loadCancelToken = NULL;
+    NSArray *handlers = [state->loadHandlers copy];
+    [state->loadHandlers removeAllObjects];
+    pthread_cond_broadcast(&state->loadCond);
+    pthread_mutex_unlock(&state->loadLock);
+
+    if (tok) {
+        AVPECancelTokenCancel(tok);
+        AVPECancelTokenRelease(tok);
+    }
+    for (void (^h)(void) in handlers)
+        h();
+    [handlers release];
+}
+
+- (void)_waitForLoad
+{
+    AVAssetInternal *state = [self _internal];
+    pthread_mutex_lock(&state->loadLock);
+    while (state->loadState == 1)
+        pthread_cond_wait(&state->loadCond, &state->loadLock);
+    pthread_mutex_unlock(&state->loadLock);
 }
 
 - (instancetype)initWithURL:(NSURL *)URL options:(NSDictionary<NSString *, id> *)options
@@ -41,73 +149,95 @@
         state->URL = [URL copy];
         state->options = [options copy];
 
-        // Only local files can be read for now.
-        AVPEMedia *media = [URL isFileURL] ? AVPEMediaOpen([[URL path] fileSystemRepresentation]) : NULL;
-        if (media) {
-            state->duration = CMTimeMake(AVPEMediaDurationUs(media), 1000000);
-            NSMutableArray *tracks = [[NSMutableArray alloc] init];
-            BOOL hasVideo = NO, hasDecodableVideo = NO, hasDecodableAudio = NO;
-            for (int i = 0; i < AVPEMediaTrackCount(media); i++) {
-                const AVPETrackInfo *info = AVPEMediaTrack(media, i);
-                AVMediaType type = AVMediaTypeVideo;
-                if (info->type == AVPETrackAudio)
-                    type = AVMediaTypeAudio;
-                else if (info->type == AVPETrackTimecode)
-                    type = AVMediaTypeTimecode;
-                else if (info->type == AVPETrackMetadata)
-                    type = AVMediaTypeMetadata;
-                if (info->type == AVPETrackVideo) {
-                    hasVideo = YES;
-                    hasDecodableVideo |= info->decodable;
-                    if (CGSizeEqualToSize(state->naturalSize, CGSizeZero) && info->decodable)
-                        state->naturalSize = CGSizeMake(info->width, info->height);
-                } else if (info->type == AVPETrackAudio) {
-                    hasDecodableAudio |= info->decodable;
-                }
-                NSMutableArray *formatDescs = [NSMutableArray array];
-                // The same description the reader delivers (codec configuration, range, colour).
-                CFTypeRef engineDesc = AVPEMediaCopyFormatDescription(media, i);
-                if (engineDesc) {
-                    [formatDescs addObject:(id)engineDesc];
-                    CFRelease(engineDesc);
-                } else if (info->type == AVPETrackVideo && info->codecType != 0) {
-                    // The engine builds none for a codec it has no mapping for; keep the bare description.
-                    CMVideoFormatDescriptionRef vdesc = NULL;
-                    if (CMVideoFormatDescriptionCreate(kCFAllocatorDefault, info->codecType,
-                                                       info->width, info->height, NULL, &vdesc) == noErr && vdesc) {
-                        [formatDescs addObject:(id)vdesc];
-                        CFRelease(vdesc);
-                    }
-                } else if (info->type == AVPETrackAudio && info->codecType != 0) {
-                    AudioStreamBasicDescription asbd = {0};
-                    asbd.mSampleRate = info->sampleRate;
-                    asbd.mFormatID = info->codecType;
-                    asbd.mChannelsPerFrame = info->channels > 0 ? (UInt32)info->channels : 2;
-                    CMAudioFormatDescriptionRef adesc = NULL;
-                    if (CMAudioFormatDescriptionCreate(kCFAllocatorDefault, &asbd, 0, NULL, 0, NULL, NULL, &adesc) == noErr && adesc) {
-                        [formatDescs addObject:(id)adesc];
-                        CFRelease(adesc);
-                    }
-                }
-                AVAssetTrack *track = [[AVAssetTrack alloc] _initWithAsset:self
-                                                                    trackID:(CMPersistentTrackID)info->trackID
-                                                                  mediaType:type
-                                                                naturalSize:CGSizeMake(info->width, info->height)
-                                                           nominalFrameRate:info->frameRate
-                                                                  timeRange:CMTimeRangeMake(kCMTimeZero, CMTimeMake(info->durationUs, 1000000))
-                                                         formatDescriptions:formatDescs];
-                [tracks addObject:track];
-                [track release];
+        if ([URL isFileURL]) {
+            AVPEMedia *media = AVPEMediaOpen([[URL path] fileSystemRepresentation]);
+            if (media) {
+                [self _populateStateLockedFromMedia:media];
+                AVPEMediaClose(media);
             }
-            [state->tracks release];
-            state->tracks = tracks;
-            // Video needs a decoder; media without video is playable if its audio can be decoded.
-            state->playable = hasVideo ? hasDecodableVideo : hasDecodableAudio;
-            state->readable = [tracks count] > 0;
-            AVPEMediaClose(media);
+        } else if (AVPlaybackIsHTTPURL(URL)) {
+            state->loadState = 1;
+            state->loadHandlers = [[NSMutableArray alloc] init];
+            state->loadCancelToken = AVPECancelTokenCreate();
+            AVPECancelToken *token = AVPECancelTokenRetain(state->loadCancelToken);
+            NSString *urlStr = [[URL absoluteString] copy];
+            dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+                @autoreleasepool {
+                    AVPEMedia *media = AVPEMediaOpenURL([urlStr UTF8String], token);
+                    pthread_mutex_lock(&state->loadLock);
+                    NSArray *handlers = nil;
+                    if (state->loadState == 1) {
+                        if (media) {
+                            [self _populateStateLockedFromMedia:media];
+                            state->loadState = 0;
+                        } else {
+                            state->loadState = 2;
+                            state->loadError = [[NSError errorWithDomain:AVFoundationErrorDomain
+                                                                    code:-11828
+                                                                userInfo:@{ NSLocalizedDescriptionKey: @"Cannot Open" }] retain];
+                        }
+                        handlers = [state->loadHandlers copy];
+                        [state->loadHandlers removeAllObjects];
+                        pthread_cond_broadcast(&state->loadCond);
+                    }
+                    pthread_mutex_unlock(&state->loadLock);
+                    if (media)
+                        AVPEMediaClose(media);
+                    for (void (^h)(void) in handlers)
+                        h();
+                    [handlers release];
+                }
+                AVPECancelTokenRelease(token);
+            });
+            [urlStr release];
         }
     }
     return self;
+}
+
+- (CMTime)duration { [self _waitForLoad]; return [super duration]; }
+- (CGSize)naturalSize { [self _waitForLoad]; return [super naturalSize]; }
+- (BOOL)isPlayable { [self _waitForLoad]; return [super isPlayable]; }
+- (BOOL)isReadable { [self _waitForLoad]; return [super isReadable]; }
+- (NSArray<AVAssetTrack *> *)tracks { [self _waitForLoad]; return [super tracks]; }
+
+- (AVKeyValueStatus)statusOfValueForKey:(NSString *)key error:(NSError **)outError
+{
+    AVAssetInternal *state = [self _internal];
+    pthread_mutex_lock(&state->loadLock);
+    int st = state->loadState;
+    NSError *err = st == 2 ? [state->loadError retain] : nil;
+    pthread_mutex_unlock(&state->loadLock);
+    if (st == 1) {
+        if (outError)
+            *outError = nil;
+        return AVKeyValueStatusLoading;
+    }
+    if (st == 2) {
+        if (outError)
+            *outError = [err autorelease];
+        else
+            [err release];
+        return AVKeyValueStatusFailed;
+    }
+    return [super statusOfValueForKey:key error:outError];
+}
+
+- (void)loadValuesAsynchronouslyForKeys:(NSArray<NSString *> *)keys completionHandler:(void (^)(void))handler
+{
+    if (!handler)
+        return;
+    AVAssetInternal *state = [self _internal];
+    pthread_mutex_lock(&state->loadLock);
+    if (state->loadState == 1) {
+        void (^copy)(void) = [handler copy];
+        [state->loadHandlers addObject:copy];
+        [copy release];
+        pthread_mutex_unlock(&state->loadLock);
+        return;
+    }
+    pthread_mutex_unlock(&state->loadLock);
+    [super loadValuesAsynchronouslyForKeys:keys completionHandler:handler];
 }
 
 - (NSURL *)URL { return [self _internal]->URL; }

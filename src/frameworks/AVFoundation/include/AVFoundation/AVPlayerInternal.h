@@ -26,6 +26,7 @@
 @class AVPlayer;
 @class AVPlayerItem;
 struct AVPEEngine;
+struct AVPECancelToken;
 
 // Private state of AVPlayer.
 @interface AVPlayerInternal : NSObject {
@@ -65,6 +66,8 @@ struct AVPEEngine;
     // for the i386 slice: a 64-bit atomic on a 4-byte aligned ivar there is a call into a runtime library
     // that Darling does not have.
     uint32_t rateRequests;
+    uint32_t loadGeneration;
+    struct AVPECancelToken *loadCancelToken;
 }
 
 // Like -_onMain: (private), after the delay. The block is not run if the player went away meanwhile,

@@ -25,6 +25,7 @@
 
 #import <AVFoundation/AVAsset.h>
 #import <AVFoundation/AVAssetInternal.h>
+#import <AVFoundation/AVURLAsset.h>
 #import <AVFoundation/AVAssetTrack.h>
 #import <AVFoundation/AVAssetTrackInternal.h>
 #import <AVFoundation/AVMetadataItem.h>
@@ -44,13 +45,20 @@
 
 AVKeyValueStatus AVPlaybackStatusOfKey(id object, NSString *key, NSError **outError);
 void AVPlaybackLoadKeys(NSArray *keys, void (^handler)(void));
+BOOL AVPlaybackIsHTTPURL(NSURL *URL);
 
 // A CGImage over the pixels of a 32BGRA pixel buffer, without copying them. NULL if the buffer
 // cannot be mapped. The buffer stays locked and retained until the image is released.
 CGImageRef AVPlaybackCreateImageFromPixelBuffer(CVPixelBufferRef pixelBuffer);
 
+struct AVPEMedia;
+
 @interface AVAsset (AVPlaybackPrivate)
 - (AVAssetInternal *)_internal;
+@end
+
+@interface AVURLAsset (AVPlaybackHTTPPrivate)
+- (void)_populateIfNeededFromMedia:(struct AVPEMedia *)media;
 @end
 
 @interface AVAsset (AVMetadataPrivate)
