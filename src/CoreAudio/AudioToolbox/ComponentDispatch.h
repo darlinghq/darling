@@ -58,6 +58,10 @@ OSStatus dispatchCall(AudioComponentInstance inUnit, SInt16 sel, Args... args)
     }
     else
     {
+#if defined(DARLING_NO_COMPONENT_MANAGER) && DARLING_NO_COMPONENT_MANAGER
+        (void)sel;
+        return badComponentInstance;
+#else
         ComponentParameters* cp = (ComponentParameters*) alloca(sizeof(ComponentParameters) + sizeof...(Args) * sizeof(long));
         constexpr size_t totalArgs = sizeof...(Args)+1;
 
@@ -72,6 +76,7 @@ OSStatus dispatchCall(AudioComponentInstance inUnit, SInt16 sel, Args... args)
         cp->flags = 0;
 
         return CallComponentDispatch(cp);
+#endif
     }
 }
 
