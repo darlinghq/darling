@@ -9,6 +9,8 @@ darling_iossupport_twin(AVKit
         objc
         Foundation
         AppKit
+        AVFoundation
+        QuartzCore
 )
 
 # Keeps the macOS AVRoutePickerView out of the twin, which has its own.
