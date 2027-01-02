@@ -147,6 +147,12 @@ if (DARLING_PPC)
 	add_test(NAME cfm_macbinary_pef COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/ppc-cfm/check_macbinary_pef.sh
 		$<TARGET_FILE:make_pef_cfm_fixture> ${CMAKE_CURRENT_BINARY_DIR}/macbinary-pef)
 	set_tests_properties(cfm_macbinary_pef PROPERTIES TIMEOUT 600)
+	add_test(NAME cfm_osa_pef COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/ppc-cfm/check_osa_pef.sh
+		$<TARGET_FILE:make_pef_cfm_fixture> ${CMAKE_CURRENT_BINARY_DIR}/osa-pef)
+	set_tests_properties(cfm_osa_pef PROPERTIES TIMEOUT 600)
+	add_test(NAME cfm_upps_pef COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/ppc-cfm/check_upps_pef.sh
+		$<TARGET_FILE:make_pef_cfm_fixture> ${CMAKE_CURRENT_BINARY_DIR}/upps-pef)
+	set_tests_properties(cfm_upps_pef PROPERTIES TIMEOUT 600)
 	# fragments at offsets of a data fork, named by cfrg 0: the launch, the disk locator, GetDiskFragment and UnmountVol
 	add_test(NAME cfm_cfrgdisk_pef COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/ppc-cfm/check_cfrgdisk_pef.sh
 		$<TARGET_FILE:make_pef_cfm_fixture> ${CMAKE_CURRENT_BINARY_DIR}/cfrgdisk-pef)
@@ -178,6 +184,9 @@ if (DARLING_PPC)
 	add_test(NAME cfm_cwtitle_pef COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/ppc-cfm/check_cwtitle_pef.sh
 		$<TARGET_FILE:make_pef_cfm_fixture> ${CMAKE_CURRENT_BINARY_DIR}/cwtitle-pef)
 	set_tests_properties(cfm_cwtitle_pef PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
+	add_test(NAME cfm_cforms_pef COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/ppc-cfm/check_cforms_pef.sh
+		$<TARGET_FILE:make_pef_cfm_fixture> ${CMAKE_CURRENT_BINARY_DIR}/cforms-pef)
+	set_tests_properties(cfm_cforms_pef PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
 	# PEF code whose frame has a parameter area of 4 words calls a function of Darling that stores 8
 	add_test(NAME cfm_shortframe_pef COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/ppc-cfm/check_shortframe_pef.sh
 		$<TARGET_FILE:make_pef_cfm_fixture> ${CMAKE_CURRENT_BINARY_DIR}/shortframe-pef)
@@ -186,6 +195,10 @@ if (DARLING_PPC)
 	add_test(NAME cfm_sane68k_pef COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/ppc-cfm/check_sane68k_pef.sh
 		$<TARGET_FILE:make_pef_cfm_fixture> ${CMAKE_CURRENT_BINARY_DIR}/sane68k-pef)
 	set_tests_properties(cfm_sane68k_pef PROPERTIES TIMEOUT 600)
+	# 68K code of a PowerPC application reads the globals that system initialization sets, and divides by one
+	add_test(NAME cfm_lowmem68k_pef COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/ppc-cfm/check_lowmem68k_pef.sh
+		$<TARGET_FILE:make_pef_cfm_fixture> ${CMAKE_CURRENT_BINARY_DIR}/lowmem68k-pef)
+	set_tests_properties(cfm_lowmem68k_pef PROPERTIES TIMEOUT 600)
 	# CalcMenuSize on a menu record of the program's own
 	add_test(NAME classic_menusize1_run COMMAND sh ${CMAKE_SOURCE_DIR}/tests/m68k-classic/run-fixture.sh
 		menusize1 ${CMAKE_CURRENT_BINARY_DIR}/m68k/menusize1)
@@ -1412,6 +1425,7 @@ foreach (entry IN ITEMS
 		"appkit_modal_escape|cocotron/tests/appkit-modal-escape.m|AppKit|DISPLAY"
 		"appkit_panel_escape|cocotron/tests/appkit-panel-escape.m|AppKit|DISPLAY"
 		"appkit_popover_keyboard|cocotron/tests/appkit-popover-keyboard.m|AppKit|DISPLAY"
+		"appkit_popover_parent_window|cocotron/tests/appkit-popover-parent-window.m|AppKit|DISPLAY"
 		"appkit_table_selected_row|cocotron/tests/appkit-table-selected-row.m|AppKit|DISPLAY"
 		"appkit_textview_page_move|cocotron/tests/appkit-textview-page-move.m|AppKit|DISPLAY"
 		"appkit_textview_untracked_container|cocotron/tests/appkit-textview-untracked-container.m|AppKit|DISPLAY"

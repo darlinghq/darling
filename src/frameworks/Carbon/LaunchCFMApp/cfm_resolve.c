@@ -232,6 +232,10 @@ static const char *system_heap_name(const char *name)
 {
 	static const char *const names[][2] = { { "RecoverHandleSys", "RecoverHandle" }, { "NewPtrSys", "NewPtr" },
 		{ "NewPtrSysClear", "NewPtrClear" }, { "NewHandleSys", "NewHandle" }, { "NewHandleSysClear", "NewHandleClear" },
+		{ "ReallocateHandleSys", "ReallocateHandle" }, { "ReserveMemSys", "ReserveMem" }, { "PurgeSpaceSysTotal", "PurgeSpaceTotal" },
+		{ "PurgeSpaceSysContiguous", "PurgeSpaceContiguous" },
+		/* the trap of GetHandleSize without its glue (MacMemory.h) */
+		{ "InlineGetHandleSize", "GetHandleSize" },
 #include "cfm_pkg1_aliases.inc"
 #include "cfm_pkg2_aliases.inc"
 #include "cfm_pkg3_aliases.inc"
@@ -261,6 +265,12 @@ static int cfm_manager_symbol(const char *name)
 		if (strcmp(name, names[i]) == 0)
 			return 1;
 	return 0;
+}
+
+/* The Code Fragment Manager's library and the name of the fragment in the System file */
+static int is_fragment_manager(const char *library)
+{
+	return strcmp(library, "CodeFragmentMgr") == 0 || strcmp(library, "CFragManager") == 0;
 }
 
 /* these keep the frame of their caller, or return to it more than once */
@@ -305,7 +315,7 @@ static int find_symbol(void *ctx, const struct pef_import_library *lib, const st
 		&& group == cfm_library_group("InterfaceLib") && r->host->program_routine(r->host->ctx, sym->name, &p)) {
 		routine = NULL;
 		found = 1;
-	} else if (strcmp(lib->name, "CodeFragmentMgr") == 0 && !cfm_manager_symbol(sym->name)) {
+	} else if (is_fragment_manager(lib->name) && !cfm_manager_symbol(sym->name)) {
 		found = 0;
 	} else if (kind != CFM_STDCLIB_NONE) {
 		/* runtime_address has recorded its own miss */
@@ -322,7 +332,8 @@ static int find_symbol(void *ctx, const struct pef_import_library *lib, const st
 			found = r->host->bridge != NULL && r->host->bridge(r->host->ctx, routine, &p);
 		}
 	} else {
-		found = group != NULL && cfm_lookup_in_group(r->host, group, system_heap_name(sym->name), &p);
+		found = group != NULL && cfm_lookup_in_group(r->host, cfm_symbol_group(group, lib->name, sym->name),
+			system_heap_name(sym->name), &p);
 		/* a Toolbox routine that nothing of Darling has but the classic layer serves as a trap for 68K code: the last resort */
 		if (!found && !m68k && group == cfm_library_group("InterfaceLib") && sym->symbol_class != PEF_SYMBOL_DATA
 			&& (routine = cfm_trap_export_find(sym->name)) != NULL)

@@ -36,6 +36,20 @@ static const char *const hiservices[] = { HISERVICES };
 static const char *const ats[] = { ATS };
 static const char *const opentransport[] = { OSSERVICES };
 static const char *const navigation[] = { NAVIGATIONSERVICES };
+#define CARBON(name) FRAMEWORKS "Carbon.framework/Versions/A/Frameworks/" name ".framework/Versions/A/" name
+#define APPLICATIONSERVICES(name) FRAMEWORKS "ApplicationServices.framework/Versions/A/Frameworks/" name ".framework/Versions/A/" name
+
+static const char *const iconservices[] = { HISERVICES, LAUNCHSERVICES };
+static const char *const scripting[] = { CARBON("OpenScripting") };
+static const char *const colorpicker[] = { COMMONPANELS };
+static const char *const colorsync[] = { APPLICATIONSERVICES("ColorSyncLegacy"), QD };
+static const char *const findbycontent[] = { APPLICATIONSERVICES("FindByContent") };
+static const char *const fontmanager[] = { ATS, QD };
+static const char *const htmlrendering[] = { CARBON("HTMLRendering") };
+static const char *const keychain[] = { CARBON("SecurityHI"), OSSERVICES };
+static const char *const nsl[] = { OSSERVICES, COMMONPANELS };
+static const char *const securityhi[] = { CARBON("SecurityHI") };
+static const char *const speechrecognition[] = { CARBON("SpeechRecognition") };
 static const char *const quicktime[] = { FRAMEWORKS "QuickTime.framework/Versions/A/QuickTime" };
 static const char *const quickdraw3d[] = { FRAMEWORKS "Quesa.framework/Versions/A/Quesa" };
 static const char *const rave[] = { FRAMEWORKS "RAVE.framework/Versions/A/RAVE" };
@@ -68,7 +82,7 @@ static const struct { const char *name; const char *const *images; size_t count;
 	{ "TextCommon", carboncore, N(carboncore) },
 	{ "UnicodeUtilitiesLib", carboncore, N(carboncore) },
 	{ "ThreadsLib", carboncore, N(carboncore) },
-	{ "IconServicesLib", hiservices, N(hiservices) },
+	{ "IconServicesLib", iconservices, N(iconservices) },
 	{ "InternetConfigLib", hiservices, N(hiservices) },
 	{ "ICAp;InternetConfigLib", hiservices, N(hiservices) },
 	{ "ATSUnicodeLib", ats, N(ats) },
@@ -92,6 +106,39 @@ static const struct { const char *name; const char *const *images; size_t count;
 	{ "OpenGLLibrary", opengl, N(opengl) },
 	{ "OpenGLMemory", opengl_memory, N(opengl_memory) },
 	{ "OpenGLUtility", opengl_utility, N(opengl_utility) },
+	{ "AppleScriptLib", scripting, N(scripting) },
+	{ "DialogsLib", toolbox, N(toolbox) },
+	{ "DisplayLib68k", toolbox, N(toolbox) },
+	{ "KeyboardsLib", toolbox, N(toolbox) },
+	{ "MenusLib", toolbox, N(toolbox) },
+	{ "NQD", toolbox, N(toolbox) },
+	{ "PowerMgrLib", toolbox, N(toolbox) },
+	{ "QuickDrawText", toolbox, N(toolbox) },
+	{ "Textension", toolbox, N(toolbox) },
+	{ "Translation", toolbox, N(toolbox) },
+	{ "CFragManager", carboncore, N(carboncore) },
+	{ "CollectionsLib", carboncore, N(carboncore) },
+	{ "DebugLib", carboncore, N(carboncore) },
+	{ "FoldersLib", carboncore, N(carboncore) },
+	{ "LocalesLib", carboncore, N(carboncore) },
+	{ "MPDiagnostics", carboncore, N(carboncore) },
+	{ "MPLibrary", carboncore, N(carboncore) },
+	{ "TextEncodingConverter", carboncore, N(carboncore) },
+	{ "UTCUtils", carboncore, N(carboncore) },
+	{ "UnicodeUtilitiesCoreLib", carboncore, N(carboncore) },
+	{ "InternetConfig", hiservices, N(hiservices) },
+	{ "ColorPickerLib", colorpicker, N(colorpicker) },
+	{ "ColorSyncLib", colorsync, N(colorsync) },
+	{ "CSScriptingLib", colorsync, N(colorsync) },
+	{ "FindByContent", findbycontent, N(findbycontent) },
+	{ "FontManager", fontmanager, N(fontmanager) },
+	{ "FontSyncLib", ats, N(ats) },
+	{ "HTMLRenderingLib", htmlrendering, N(htmlrendering) },
+	{ "KeychainLib", keychain, N(keychain) },
+	{ "NSLPPCLib", nsl, N(nsl) },
+	{ "URLAccessLib", securityhi, N(securityhi) },
+	{ "QuickTimeVRLib", quicktime, N(quicktime) },
+	{ "SpeechRecognitionLib", speechrecognition, N(speechrecognition) },
 };
 
 static int same_images(const struct cfm_library_group *g, const char *const *images, size_t count)
@@ -141,7 +188,9 @@ static void test_missing(void)
 {
 	static const char *const names[] = { "Vdmc;NoSuchLib", "NoSuchLib",
 		/* the library of QuickDraw 3D with the trademark sign as UTF-8 or as plain text, its Viewer library and names that RAVE is not imported by */
-		"QuickDraw\342\204\242 3D", "QuickDraw(TM) 3D", "QuickDraw\252 3D Viewer", "QuickDraw\252 3D RAVE", "RAVE", "QuickDraw 3D Accelerator" };
+		"QuickDraw\342\204\242 3D", "QuickDraw(TM) 3D", "QuickDraw\252 3D Viewer", "QuickDraw\252 3D RAVE", "RAVE", "QuickDraw 3D Accelerator",
+		/* libraries of the public headers whose calls do nothing here and would report success (cfm_libmap.c) */
+		"ImageCaptureLib", "QTStreamLib", "DictionaryMgrLib", "LanguageAnalysisLib" };
 	size_t i;
 
 	for (i = 0; i < N(names); i++)
@@ -158,8 +207,19 @@ static void test_exact(void)
 		&& cfm_library_group("") == NULL);
 }
 
+static void test_stdclib_pascal_strings(void)
+{
+	const struct cfm_library_group *c = cfm_library_group("StdCLib"), *math_library = cfm_library_group("MathLib");
+
+	CHECK("PLstrcpy of StdCLib is looked up in CarbonCore only", cfm_symbol_group(c, "StdCLib", "PLstrcpy")->image_count == 1
+		&& strcmp(cfm_symbol_group(c, "StdCLib", "PLstrcpy")->images[0], CARBONCORE) == 0);
+	CHECK("the other names of StdCLib and PLstrcpy of another library are not", cfm_symbol_group(c, "StdCLib", "strcpy") == c
+		&& cfm_symbol_group(math_library, "MathLib", "PLstrcpy") == math_library);
+}
+
 int main(void)
 {
+	test_stdclib_pascal_strings();
 	test_rows();
 	test_shape();
 	test_missing();

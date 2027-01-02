@@ -39,6 +39,9 @@ int main(void)
 	CHECK("PaintWhite starts TRUE (GUESS C44)", classic_get16(lm + 0x9DC) == 0xFFFF);
 	CHECK("MonkeyLives starts as all ones, non-negative meaning no Monkey run (396146cc6)", classic_get16(lm + 0x100) == 0xFFFF);
 	CHECK("MouseMask is all ones and MouseOffset 0, an identity (GUESS C44)", classic_get32(lm + 0x8D6) == 0xFFFFFFFFu && classic_get32(lm + 0x8DA) == 0);
+	CHECK("the global timing variables are set (GUESS C176)", classic_get16(lm + 0xD00) == 4166 && classic_get16(lm + 0xD02) == 1000
+		&& classic_get16(lm + 0xDA6) == 1000);
+	CHECK("ScrVRes and ScrHRes are 72 dots per inch", classic_get16(lm + 0x102) == 72 && classic_get16(lm + 0x104) == 72);
 	CHECK("an unlisted address stays 0", classic_get32(lm + 0x1FFC) == 0);
 	CHECK("MinusOne is the Memory Manager's long constant -1", classic_get32(lm + 0xA06) == 0xFFFFFFFFu);
 	CHECK("OneOne is the long constant $00010001", classic_get32(lm + 0xA02) == 0x00010001u);
@@ -70,6 +73,9 @@ int main(void)
 		CHECK("its MMU32Bit says 32-bit addressing (GUESS C83)", block[0xCB2] == 1);
 		CHECK("its PaintWhite and MouseMask are those of an image", classic_get16(block + 0x9DC) == 0xFFFF && classic_get32(block + 0x8D6) == 0xFFFFFFFFu
 			&& classic_get32(block + 0x8DA) == 0);
+		CHECK("its global timing variables are those of an image (GUESS C176)", classic_get16(block + 0xD00) == 4166
+			&& classic_get16(block + 0xD02) == 1000 && classic_get16(block + 0xDA6) == 1000);
+		CHECK("its ScrVRes and ScrHRes are 72 dots per inch", classic_get16(block + 0x102) == 72 && classic_get16(block + 0x104) == 72);
 		CHECK("an unlisted address of it stays 0", classic_get32(block + 0x1FFC) == 0);
 		CHECK("its MinusOne is the Memory Manager's long constant -1", classic_get32(block + 0xA06) == 0xFFFFFFFFu);
 		CHECK("its OneOne is the long constant $00010001", classic_get32(block + 0xA02) == 0x00010001u);

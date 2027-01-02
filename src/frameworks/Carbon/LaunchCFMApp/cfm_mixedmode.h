@@ -16,7 +16,8 @@
 
 enum { CFM_ISA_M68K = 0, CFM_ISA_POWERPC = 1 };  /* kM68kISA, kPowerPCISA */
 enum { CFM_MM_MAX_PARAMS = 13 };                  /* the parameters a ProcInfoType can describe */
-enum { CFM_MM_REG_PARAMS = 6 };                   /* those CallUniversalProc takes: the ones in r5 to r10 (GUESS M4) */
+enum { CFM_MM_REG_PARAMS = 6 };                   /* those of CallUniversalProc that are in registers, r5 to r10 */
+enum { CFM_MM_CALL_PARAMS = 8 };                  /* those CallUniversalProc takes: what the routine gets in r3 to r10 (GUESS M4) */
 enum { CFM_INVOKE_ARGS = 8 };                     /* the registers of a Mach-O call, r3 to r10: what a cfm_invoke passes */
 
 enum cfm_mm_status {
@@ -24,7 +25,7 @@ enum cfm_mm_status {
 	CFM_MM_ERR_M68K,            /* the ISA is 68K: nothing here can run it */
 	CFM_MM_ERR_ISA,             /* an ISA that is neither */
 	CFM_MM_ERR_CONVENTION,      /* a calling convention that is not stack based */
-	CFM_MM_ERR_STACK_PARAMS,    /* CallUniversalProc with more than CFM_MM_REG_PARAMS parameters */
+	CFM_MM_ERR_STACK_PARAMS,    /* CallUniversalProc with more parameters than it takes or its caller's frame gives */
 	CFM_MM_ERR_NOT_DESCRIPTOR,  /* CallUniversalProc of a pointer that cfm_new_routine_descriptor did not return */
 	CFM_MM_ERR_MEMORY,          /* no memory for the thunk */
 };
@@ -138,11 +139,16 @@ enum cfm_mm_status cfm_new_routine_descriptor(struct cfm_upp *u, uint32_t proc, 
    casts and calls; a test records. Every slot is passed, the unused ones 0. */
 typedef uint32_t (*cfm_invoke)(void *ctx, uint32_t code, const uint32_t args[CFM_INVOKE_ARGS]);
 
-/* CallUniversalProc(proc, procInfo, ...), with the parameters r5 to r10 held (args, CFM_MM_REG_PARAMS of them). proc must
-   be a descriptor of u, and proc_info must describe at most CFM_MM_REG_PARAMS parameters: a bridge routine sees r3 to
-   r10 only, so a call with more fails with CFM_MM_ERR_STACK_PARAMS rather than reading the stack. *result is the routine's r3 narrowed to the result size (0 for none),
+/* CallUniversalProc(proc, procInfo, ...), with the first `available` parameters of the routine in args: CFM_MM_REG_PARAMS from the
+   registers, or CFM_MM_CALL_PARAMS when the caller's stack is known too. proc must be a descriptor of u, and a proc_info that describes
+   more parameters than that fails with CFM_MM_ERR_STACK_PARAMS. *result is the routine's r3 narrowed to the result size (0 for none),
    zero-extended (GUESS M3). */
 enum cfm_mm_status cfm_call_universal(struct cfm_upp *u, cfm_invoke invoke, void *ctx, uint32_t proc,
-	uint32_t proc_info, const uint32_t *args, uint32_t *result);
+	uint32_t proc_info, const uint32_t *args, unsigned available, uint32_t *result);
+
+/* The same for code of the process, which needs no descriptor: a function of Darling that a call gave to the program, such as the default
+   send procedure of a scripting component (GUESS M14) */
+enum cfm_mm_status cfm_call_native(cfm_invoke invoke, void *ctx, uint32_t code, uint32_t proc_info, const uint32_t *args,
+	unsigned available, uint32_t *result);
 
 #endif
