@@ -30,30 +30,10 @@
 #import "FinderPathname.h"
 #import "FinderSidebarController.h"
 #import <CoreServices/CoreServices.h>
-#include <fcntl.h>
-#include <sys/param.h>
-#include <sys/stat.h>
-#include <unistd.h>
 
 static NSString *const FinderPathBarShown = @"ShowPathBar";
 static NSString *const FinderPathBarVisibilityDidChange = @"FinderPathBarVisibilityDidChange";
 static void *FinderIconSelectionObservation = &FinderIconSelectionObservation;
-
-static BOOL FinderDescriptorMatches(int fd, const struct stat *named)
-{
-    struct stat opened;
-    return fd < 0 || (fstat(fd, &opened) == 0 && opened.st_dev == named->st_dev && opened.st_ino == named->st_ino);
-}
-
-static NSURL *FinderURLForDescriptor(int fd, BOOL directory)
-{
-    char path[MAXPATHLEN];
-    struct stat named;
-    // F_GETPATH can still give the old name after an unlink, so check that the name still leads to this object.
-    if (fd < 0 || fcntl(fd, F_GETPATH, path) < 0 || lstat(path, &named) != 0 || !FinderDescriptorMatches(fd, &named))
-        return nil;
-    return [NSURL fileURLWithFileSystemRepresentation:path isDirectory:directory relativeToURL:nil];
-}
 
 static NSToolbarItemIdentifier const FinderViewStyleItem = @"FinderViewStyle";
 static NSToolbarItemIdentifier const FinderHistoryItem = @"FinderHistory";
@@ -63,9 +43,10 @@ static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t 
 
 @implementation FinderWindowController {
     FSEventStreamRef _watch;
-    int _folderFD;
-    int _selectionFD;
-    NSURL *_trackedSelection;
+    // File reference URLs: they lead to the folder and the selected item after a move or a rename. Not descriptors, which
+    // would keep the volume from being ejected.
+    NSURL *_folderReference;
+    NSURL *_selectionReference;
     FinderDirectory *_directory;
     FinderIconViewController *_icons;
     FinderListViewController *_list;
@@ -91,7 +72,6 @@ static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t 
     window.releasedWhenClosed = NO;
     self = [super initWithWindow:window];
     if (self != nil) {
-        _folderFD = _selectionFD = -1;
         _back = [NSMutableArray array];
         _forward = [NSMutableArray array];
         window.delegate = self;
@@ -292,18 +272,7 @@ static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t 
 {
     NSArray<NSURL *> *selection = self.selectedItems;
     NSURL *item = selection.count == 1 ? selection[0] : nil;
-    if (item != _trackedSelection && ![item isEqual:_trackedSelection]) {
-        if (_selectionFD >= 0)
-            close(_selectionFD);
-        _selectionFD = -1;
-        _trackedSelection = item;
-        if (item != nil) {
-            const char *path = [item fileSystemRepresentation];
-            struct stat st;
-            if (lstat(path, &st) == 0 && (S_ISREG(st.st_mode) || S_ISDIR(st.st_mode) || S_ISLNK(st.st_mode)))
-                _selectionFD = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_SYMLINK);
-        }
-    }
+    _selectionReference = [item fileReferenceURL];
     if (!_pathBar.hidden && _folderURL != nil)
         [_pathBar showFolder:_folderURL selectedItem:item];
 }
@@ -388,10 +357,8 @@ static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t 
     }
     _reloadPending = NO;
     NSArray<NSURL *> *selected = self.selectedItems;
-    struct stat named;
-    if (_selectionFD >= 0 && selected.count == 1 &&
-        (lstat([_trackedSelection fileSystemRepresentation], &named) != 0 || !FinderDescriptorMatches(_selectionFD, &named))) {
-        NSURL *moved = FinderURLForDescriptor(_selectionFD, [_trackedSelection hasDirectoryPath]);
+    if (selected.count == 1 && ![selected[0] checkResourceIsReachableAndReturnError:NULL]) {
+        NSURL *moved = [_selectionReference filePathURL];
         selected = moved != nil ? @[ moved ] : @[];
     }
     if (![_directory reload:NULL])
@@ -403,11 +370,11 @@ static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t 
 
 #pragma mark Watching the folder
 
-// WatchRoot also reports a move of the folder itself. Keep a descriptor so the window can find its new name.
+// WatchRoot also reports a move of the folder itself
 - (void)watchFolder
 {
     [self stopWatching];
-    _folderFD = open([_folderURL fileSystemRepresentation], O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    _folderReference = [_folderURL fileReferenceURL];
     FSEventStreamContext context = { 0, (__bridge void *)self, NULL, NULL, NULL };
     _watch = FSEventStreamCreate(NULL, FinderFolderEvents, &context, (__bridge CFArrayRef) @[ [_folderURL path] ],
                                  kFSEventStreamEventIdSinceNow, 0.3, kFSEventStreamCreateFlagWatchRoot);
@@ -419,10 +386,6 @@ static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t 
 
 - (void)stopWatching
 {
-    if (_folderFD >= 0) {
-        close(_folderFD);
-        _folderFD = -1;
-    }
     if (_watch == NULL)
         return;
     FSEventStreamStop(_watch);
@@ -433,16 +396,17 @@ static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t 
 
 - (void)folderChanged
 {
-    struct stat named;
-    if (stat([_folderURL fileSystemRepresentation], &named) == 0 && S_ISDIR(named.st_mode) &&
-        FinderDescriptorMatches(_folderFD, &named)) {
+    BOOL directory = NO;
+    if ([[NSFileManager defaultManager] fileExistsAtPath:[_folderURL path] isDirectory:&directory] && directory) {
+        _folderReference = [_folderURL fileReferenceURL]; // another folder can have taken its place
         [self reloadFolder];
         return;
     }
 
-    NSURL *moved = FinderURLForDescriptor(_folderFD, YES);
-    NSURL *selection = FinderURLForDescriptor(_selectionFD, [_trackedSelection hasDirectoryPath]);
-    if (moved != nil && ![FinderPathname(moved) isEqual:FinderPathname(_folderURL)] && [self displayFolder:moved]) {
+    NSURL *moved = [_folderReference filePathURL];
+    NSURL *selection = _selectionReference;
+    if (moved != nil && [self displayFolder:moved]) {
+        selection = [selection filePathURL];
         if (selection != nil)
             [self selectItems:@[ selection ]];
     } else {
@@ -459,8 +423,6 @@ static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t 
 {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
     [_icons.collectionView removeObserver:self forKeyPath:@"selectionIndexPaths" context:FinderIconSelectionObservation];
-    if (_selectionFD >= 0)
-        close(_selectionFD);
     [self stopWatching];
     // What the window still points at must not outlive this controller (the window can outlive it)
     NSWindow *window = self.window;
@@ -973,7 +935,7 @@ static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t 
     if (item.action == @selector(paste:) || item.action == @selector(moveItemHere:)) {
         NSUInteger count = [[self pasteboardItems] count];
         if (item.action == @selector(paste:) && [item.title hasPrefix:@"Paste Item"])
-            item.title = count == 1 ? @"Paste Item" : [NSString stringWithFormat:@"Paste %lu Items", (unsigned long) count];
+            item.title = count <= 1 ? @"Paste Item" : [NSString stringWithFormat:@"Paste %lu Items", (unsigned long) count];
         return ![self folderIsReadOnly] && count > 0;
     }
     if (item.action == @selector(newFolder:))
