@@ -481,6 +481,7 @@ static int sample_tables(struct span trak, struct qt_mov_samples *out)
             items[done].size = size ? size : read_be32(stsz.p + 12 + (size_t)done * 4);
             items[done].offset = offset;
             items[done].time = time;
+            items[done].is_sync = 1;
             offset += items[done].size;
             while (time_run < times && time_used == read_be32(stts.p + 8 + (size_t)time_run * 8)) {
                 ++time_run;
@@ -496,6 +497,77 @@ static int sample_tables(struct span trak, struct qt_mov_samples *out)
         free(items);
         return QT_MOV_LIST_BAD_MOVIE;
     }
+
+    struct span ctts, stss;
+    unsigned ctts_count = 0, stss_count = 0;
+    if (find_children(stbl, "ctts", &ctts, &ctts_count) != QT_MOV_LIST_OK) {
+        free(items);
+        return QT_MOV_LIST_BAD_MOVIE;
+    }
+    if (ctts_count > 1) {
+        free(items);
+        return QT_MOV_LIST_UNSUPPORTED;
+    }
+    if (ctts_count == 1) {
+        if (ctts.n < 8) {
+            free(items);
+            return QT_MOV_LIST_BAD_MOVIE;
+        }
+        uint32_t vf = read_be32(ctts.p);
+        uint8_t ver = (uint8_t)(vf >> 24);
+        if ((ver != 0 && ver != 1) || (vf & 0x00FFFFFFu) != 0) {
+            free(items);
+            return QT_MOV_LIST_UNSUPPORTED;
+        }
+        uint32_t entries = read_be32(ctts.p + 4);
+        if ((ctts.n - 8) / 8 < entries) {
+            free(items);
+            return QT_MOV_LIST_BAD_MOVIE;
+        }
+        size_t idx = 0;
+        for (uint32_t i = 0; i < entries && idx < samples; ++i) {
+            uint32_t cnt = read_be32(ctts.p + 8 + (size_t)i * 8);
+            uint32_t raw = read_be32(ctts.p + 12 + (size_t)i * 8);
+            int64_t delta = ver == 1 ? (int64_t)(int32_t)raw : (int64_t)raw;
+            for (uint32_t k = 0; k < cnt && idx < samples; ++k, ++idx)
+                items[idx].cts_offset = delta;
+        }
+    }
+
+    if (find_children(stbl, "stss", &stss, &stss_count) != QT_MOV_LIST_OK) {
+        free(items);
+        return QT_MOV_LIST_BAD_MOVIE;
+    }
+    if (stss_count > 1) {
+        free(items);
+        return QT_MOV_LIST_UNSUPPORTED;
+    }
+    if (stss_count == 1) {
+        if (stss.n < 8) {
+            free(items);
+            return QT_MOV_LIST_BAD_MOVIE;
+        }
+        if (read_be32(stss.p) != 0) {
+            free(items);
+            return QT_MOV_LIST_UNSUPPORTED;
+        }
+        uint32_t entries = read_be32(stss.p + 4);
+        if ((stss.n - 8) / 4 < entries) {
+            free(items);
+            return QT_MOV_LIST_BAD_MOVIE;
+        }
+        for (uint32_t i = 0; i < samples; ++i)
+            items[i].is_sync = 0;
+        for (uint32_t i = 0; i < entries; ++i) {
+            uint32_t s1 = read_be32(stss.p + 8 + (size_t)i * 4);
+            if (s1 == 0 || s1 > samples) {
+                free(items);
+                return QT_MOV_LIST_BAD_MOVIE;
+            }
+            items[s1 - 1].is_sync = 1;
+        }
+    }
+
     out->items = items;
     out->count = samples;
     out->description = stsd.p + 8;
@@ -1141,4 +1213,37 @@ int qt_sound_description_find_extension(const void *desc, size_t size,
         off += atom;
     }
     return QT_SOUND_EXTENSION_NOT_FOUND;
+}
+
+int qt_video_description_find_extension(const void *desc, size_t size,
+                                        uint32_t type, size_t *offset,
+                                        size_t *length)
+{
+    const uint8_t *p = desc;
+    size_t off;
+    uint32_t desc_size;
+
+    if (!desc || !offset || !length)
+        return QT_VIDEO_EXTENSION_INVALID_ARGUMENT;
+    if (size < 86)
+        return QT_VIDEO_EXTENSION_BAD_DESCRIPTION;
+    desc_size = read_be32(p);
+    if (desc_size < 86 || desc_size > size)
+        return QT_VIDEO_EXTENSION_BAD_DESCRIPTION;
+
+    for (off = 86; desc_size - off >= 8; ) {
+        struct qt_atom atom;
+
+        if (read_be32(p + off) == 0)
+            break;
+        if (parse_atom(p + off, desc_size - off, &atom) != QT_MOV_OK)
+            return QT_VIDEO_EXTENSION_BAD_DESCRIPTION;
+        if (read_be32(atom.type) == type) {
+            *offset = off + atom.header_length;
+            *length = atom.length - atom.header_length;
+            return QT_VIDEO_EXTENSION_OK;
+        }
+        off += atom.length;
+    }
+    return QT_VIDEO_EXTENSION_NOT_FOUND;
 }

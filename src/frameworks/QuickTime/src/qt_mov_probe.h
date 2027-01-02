@@ -98,7 +98,9 @@ int qt_mov_track_edits(const void *data, size_t length, size_t index,
 struct qt_mov_sample {
     uint64_t offset;
     uint32_t size;
-    uint64_t time;
+    uint64_t time;       /* decode time (DTS) in media time units */
+    int64_t cts_offset;  /* ctts composition offset (0 when absent) */
+    uint8_t is_sync;     /* 1 if sync sample (stss), or 1 when stss absent */
 };
 
 struct qt_mov_samples {
@@ -183,6 +185,22 @@ enum qt_sound_extension_status {
 __attribute__((visibility("hidden")))
 int qt_sound_description_find_extension(const void *desc, size_t size,
                                         uint32_t desc_size, int version,
+                                        uint32_t type, size_t *offset,
+                                        size_t *length);
+
+enum qt_video_extension_status {
+    QT_VIDEO_EXTENSION_OK = 0,
+    QT_VIDEO_EXTENSION_INVALID_ARGUMENT = -1,
+    QT_VIDEO_EXTENSION_BAD_DESCRIPTION = -2,
+    QT_VIDEO_EXTENSION_NOT_FOUND = -3
+};
+
+/* Find an extension atom (such as 'avcC') after the 86-byte fixed part of an
+ * in-memory video sample description (QTFF, Image Descriptions). Stops at a
+ * 4-byte zero terminator or tail shorter than 8 bytes. On success *offset and
+ * *length locate the atom payload within desc; unchanged on failure. */
+__attribute__((visibility("hidden")))
+int qt_video_description_find_extension(const void *desc, size_t size,
                                         uint32_t type, size_t *offset,
                                         size_t *length);
 
