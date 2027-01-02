@@ -20,6 +20,7 @@
 #import <AVFAudio/AVAudioConverter.h>
 #import <AudioToolbox/AudioConverter.h>
 #import "AVFAudioStub.h"
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -87,7 +88,7 @@ static OSStatus AVAudioConverterInputProc(AudioConverterRef inAudioConverter,
 	if (!formatsMatch(buffer.format, ctx->inputFormat))
 		return emptyInput(ioNumberDataPackets, ioData, kAudioConverterErr_FormatNotSupported);
 	const AudioBufferList *srcList = buffer.audioBufferList;
-	if (!srcList || srcList->mNumberBuffers == 0 || srcList->mNumberBuffers > ioData->mNumberBuffers)
+	if (!ioData || !srcList || srcList->mNumberBuffers == 0 || srcList->mNumberBuffers > ioData->mNumberBuffers)
 		return emptyInput(ioNumberDataPackets, ioData, kAudio_ParamError);
 	UInt32 packets = 0;
 	if ([buffer isKindOfClass:[AVAudioPCMBuffer class]]) {
@@ -198,23 +199,28 @@ static OSStatus AVAudioConverterInputProc(AudioConverterRef inAudioConverter,
 
 - (void)setChannelMap:(NSArray<NSNumber *> *)channelMap
 {
-	if (!channelMap)
+	if (!_converter || !channelMap)
+		return;
+	NSUInteger count = channelMap.count;
+	if (count == 0 || count > UINT32_MAX / sizeof(SInt32))
+		return;
+	for (NSUInteger i = 0; i < count; i++) {
+		if (![channelMap[i] isKindOfClass:[NSNumber class]])
+			return;
+	}
+	SInt32 *rawMap = malloc((size_t)count * sizeof(SInt32));
+	if (!rawMap)
+		return;
+	for (NSUInteger i = 0; i < count; i++)
+		rawMap[i] = (SInt32)[channelMap[i] intValue];
+	OSStatus status = AudioConverterSetProperty((AudioConverterRef)_converter, kAudioConverterChannelMap,
+		(UInt32)(count * sizeof(SInt32)), rawMap);
+	free(rawMap);
+	if (status != noErr)
 		return;
 	NSArray<NSNumber *> *copy = [channelMap copy];
 	[_channelMap release];
 	_channelMap = copy;
-
-	if (_converter && copy.count > 0) {
-		UInt32 count = (UInt32)copy.count;
-		SInt32 *rawMap = malloc(count * sizeof(SInt32));
-		if (rawMap) {
-			for (UInt32 i = 0; i < count; i++)
-				rawMap[i] = (SInt32)[copy[i] intValue];
-			AudioConverterSetProperty((AudioConverterRef)_converter, kAudioConverterChannelMap,
-				count * (UInt32)sizeof(SInt32), rawMap);
-			free(rawMap);
-		}
-	}
 }
 
 - (void)setMagicCookie:(NSData *)magicCookie
@@ -284,16 +290,20 @@ static OSStatus AVAudioConverterInputProc(AudioConverterRef inAudioConverter,
 
 - (AVAudioConverterOutputStatus)convertToBuffer:(AVAudioBuffer *)outputBuffer error:(NSError **)outError withInputFromBlock:(AVAudioConverterInputBlock)inputBlock
 {
+	AVAudioPCMBuffer *pcmOut = [outputBuffer isKindOfClass:[AVAudioPCMBuffer class]] ? (AVAudioPCMBuffer *)outputBuffer : nil;
 	if (!_converter || !outputBuffer || !inputBlock) {
+		if (pcmOut)
+			pcmOut.frameLength = 0;
 		failWithStatus(kAudio_ParamError, outError);
 		return AVAudioConverterOutputStatus_Error;
 	}
 	if (!formatsMatch(outputBuffer.format, _outputFormat)) {
+		if (pcmOut)
+			pcmOut.frameLength = 0;
 		failWithStatus(kAudioConverterErr_FormatNotSupported, outError);
 		return AVAudioConverterOutputStatus_Error;
 	}
 
-	AVAudioPCMBuffer *pcmOut = [outputBuffer isKindOfClass:[AVAudioPCMBuffer class]] ? (AVAudioPCMBuffer *)outputBuffer : nil;
 	UInt32 outPackets = 0;
 	AudioBufferList *outList = NULL;
 
@@ -308,6 +318,8 @@ static OSStatus AVAudioConverterInputProc(AudioConverterRef inAudioConverter,
 			outPackets = outList->mBuffers[0].mDataByteSize / asbd->mBytesPerPacket;
 	}
 	if (!outList) {
+		if (pcmOut)
+			pcmOut.frameLength = 0;
 		failWithStatus(kAudio_ParamError, outError);
 		return AVAudioConverterOutputStatus_Error;
 	}
@@ -325,19 +337,20 @@ static OSStatus AVAudioConverterInputProc(AudioConverterRef inAudioConverter,
 	}
 	[ctx.retainedBuffers release];
 
-	if (pcmOut)
-		pcmOut.frameLength = outPackets > pcmOut.frameCapacity ? pcmOut.frameCapacity : outPackets;
-
-	if (outPackets > 0 && (err == noErr || err == kAVAudioConverterNoDataNowSentinel))
-		return AVAudioConverterOutputStatus_HaveData;
-	if (ctx.sawNoDataNow)
-		return AVAudioConverterOutputStatus_InputRanDry;
-	if (ctx.sawEndOfStream)
-		return AVAudioConverterOutputStatus_EndOfStream;
-	if (err != noErr) {
+	if (err != noErr && err != kAVAudioConverterNoDataNowSentinel) {
+		if (pcmOut)
+			pcmOut.frameLength = 0;
 		failWithStatus(err, outError);
 		return AVAudioConverterOutputStatus_Error;
 	}
+
+	if (pcmOut)
+		pcmOut.frameLength = outPackets > pcmOut.frameCapacity ? pcmOut.frameCapacity : outPackets;
+
+	if (outPackets > 0)
+		return AVAudioConverterOutputStatus_HaveData;
+	if (ctx.sawNoDataNow)
+		return AVAudioConverterOutputStatus_InputRanDry;
 	return AVAudioConverterOutputStatus_EndOfStream;
 }
 

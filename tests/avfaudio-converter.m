@@ -258,6 +258,108 @@ static void testNoDataNowAndProperties(void)
 	CHECK(err == nil && outBuf.frameLength == 16);
 	CHECK(fabsf(outBuf.floatChannelData[0][0] - (-0.75f)) < 1e-5f);
 	CHECK(fabsf(outBuf.floatChannelData[1][0] - 0.25f) < 1e-5f);
+
+	// Rejected short channelMap must leave existing channelMap unchanged.
+	conv.channelMap = @[@0];
+	CHECK([conv.channelMap isEqualToArray:swap]);
+}
+
+static void testPullEdgeCases(void)
+{
+	AVAudioFormat *f44 = [[[AVAudioFormat alloc] initStandardFormatWithSampleRate:44100.0 channels:2] autorelease];
+	AVAudioFormat *f48 = [[[AVAudioFormat alloc] initStandardFormatWithSampleRate:48000.0 channels:2] autorelease];
+	AVAudioConverter *conv = [[[AVAudioConverter alloc] initFromFormat:f44 toFormat:f44] autorelease];
+	CHECK(conv != nil);
+
+	// Partial output followed by NoDataNow mid-fill -> HaveData(20), then InputRanDry(0).
+	__block int callCount = 0;
+	AVAudioPCMBuffer *outBuf = [[[AVAudioPCMBuffer alloc] initWithPCMFormat:f44 frameCapacity:64] autorelease];
+	NSError *err = nil;
+	AVAudioConverterOutputStatus st = [conv convertToBuffer:outBuf error:&err
+		withInputFromBlock:^AVAudioBuffer *(AVAudioPacketCount inPackets, AVAudioConverterInputStatus *outStatus) {
+			(void)inPackets;
+			if (callCount++ == 0) {
+				AVAudioPCMBuffer *part = [[[AVAudioPCMBuffer alloc] initWithPCMFormat:f44 frameCapacity:20] autorelease];
+				part.frameLength = 20;
+				for (AVAudioFrameCount i = 0; i < 20; i++) {
+					part.floatChannelData[0][i] = 0.25f;
+					part.floatChannelData[1][i] = -0.25f;
+				}
+				*outStatus = AVAudioConverterInputStatus_HaveData;
+				return part;
+			}
+			*outStatus = AVAudioConverterInputStatus_NoDataNow;
+			return nil;
+		}];
+	CHECK(st == AVAudioConverterOutputStatus_HaveData);
+	CHECK(err == nil && outBuf.frameLength == 20);
+	CHECK(fabsf(outBuf.floatChannelData[0][19] - 0.25f) < 1e-5f);
+
+	err = nil;
+	st = [conv convertToBuffer:outBuf error:&err
+		withInputFromBlock:^AVAudioBuffer *(AVAudioPacketCount inPackets, AVAudioConverterInputStatus *outStatus) {
+			(void)inPackets;
+			*outStatus = AVAudioConverterInputStatus_NoDataNow;
+			return nil;
+		}];
+	CHECK(st == AVAudioConverterOutputStatus_InputRanDry);
+	CHECK(err == nil && outBuf.frameLength == 0);
+
+	// Non-resampling pull with input chunk (128) > output capacity (32) and nested autoreleasepool.
+	[conv reset];
+	__block BOOL supplied = NO;
+	AVAudioPCMBuffer *smallOut = [[[AVAudioPCMBuffer alloc] initWithPCMFormat:f44 frameCapacity:32] autorelease];
+	for (int chunk = 0; chunk < 4; chunk++) {
+		@autoreleasepool {
+			NSError *pullErr = nil;
+			AVAudioConverterOutputStatus pullSt = [conv convertToBuffer:smallOut error:&pullErr
+				withInputFromBlock:^AVAudioBuffer *(AVAudioPacketCount inPackets, AVAudioConverterInputStatus *outStatus) {
+					(void)inPackets;
+					if (!supplied) {
+						supplied = YES;
+						AVAudioPCMBuffer *big = [[[AVAudioPCMBuffer alloc] initWithPCMFormat:f44 frameCapacity:128] autorelease];
+						big.frameLength = 128;
+						for (AVAudioFrameCount i = 0; i < 128; i++) {
+							big.floatChannelData[0][i] = (float)i / 128.0f;
+							big.floatChannelData[1][i] = -(float)i / 128.0f;
+						}
+						*outStatus = AVAudioConverterInputStatus_HaveData;
+						return big;
+					}
+					*outStatus = AVAudioConverterInputStatus_EndOfStream;
+					return nil;
+				}];
+			CHECK(pullSt == AVAudioConverterOutputStatus_HaveData);
+			CHECK(pullErr == nil && smallOut.frameLength == 32);
+			int bad = 0;
+			for (AVAudioFrameCount i = 0; i < 32; i++) {
+				float expected = (float)(chunk * 32 + (int)i) / 128.0f;
+				if (fabsf(smallOut.floatChannelData[0][i] - expected) > 1e-5f ||
+					fabsf(smallOut.floatChannelData[1][i] - (-expected)) > 1e-5f)
+					bad++;
+			}
+			CHECK(bad == 0);
+		}
+	}
+
+	// Format mismatch and nil inputBlock reset output frameLength to 0 and return Error.
+	AVAudioPCMBuffer *badOut = [[[AVAudioPCMBuffer alloc] initWithPCMFormat:f48 frameCapacity:32] autorelease];
+	badOut.frameLength = 10;
+	err = nil;
+	st = [conv convertToBuffer:badOut error:&err
+		withInputFromBlock:^AVAudioBuffer *(AVAudioPacketCount inPackets, AVAudioConverterInputStatus *outStatus) {
+			(void)inPackets;
+			*outStatus = AVAudioConverterInputStatus_EndOfStream;
+			return nil;
+		}];
+	CHECK(st == AVAudioConverterOutputStatus_Error);
+	CHECK(err != nil && [err.domain isEqualToString:NSOSStatusErrorDomain]);
+	CHECK(badOut.frameLength == 0);
+
+	smallOut.frameLength = 10;
+	err = nil;
+	st = [conv convertToBuffer:smallOut error:&err withInputFromBlock:(id)nil];
+	CHECK(st == AVAudioConverterOutputStatus_Error && err != nil && smallOut.frameLength == 0);
 }
 
 int main(void)
@@ -267,6 +369,7 @@ int main(void)
 		testSimpleConversion();
 		testPullResamplingAndReset();
 		testNoDataNowAndProperties();
+		testPullEdgeCases();
 	}
 	if (g_failures == 0)
 		printf("PASS\n");
