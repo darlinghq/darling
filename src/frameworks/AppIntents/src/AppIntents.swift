@@ -197,7 +197,17 @@ extension AppIntent {
 
     // GUESS: the documentation only says the identifier is stable; the type's name is.
     public static var persistentIdentifier: String { String(describing: Self.self) }
+
+    // GUESS: not documented; the name and the type are those Print Center imports. Darling has no object that
+    // describes an action, so this holds an empty optional.
+    public var lnAction: Any {
+        lnActionNotice
+        return Optional<AnyObject>.none as Any
+    }
 }
+
+// A global, so that it is logged only once.
+private let lnActionNotice: Void = NSLog("%@", "AppIntents: STUB: AppIntent.lnAction has no action")
 
 /// An intent that adopts a system-defined behavior.
 public protocol SystemIntent: AppIntent {
