@@ -749,6 +749,9 @@ list(APPEND carbon_window_tests carbon_menu_bar_focus)
 # The Close command of the standard application handler
 darling_guest_test(carbon_command_close DISPLAY ARCHS i386 LIBRARIES Carbon)
 list(APPEND carbon_window_tests carbon_command_close)
+# Drawing, windows, menus and controls leave nothing on the heap of a program without an autorelease pool
+darling_guest_test(carbon_drawing_memory DISPLAY ARCHS i386 LIBRARIES Carbon)
+list(APPEND carbon_window_tests carbon_drawing_memory)
 # The run loop sources of a program that posts an event on each turn of its event loop
 darling_guest_test(carbon_event_post_run_loop_sources DISPLAY LIBRARIES Carbon)
 list(APPEND carbon_window_tests carbon_event_post_run_loop_sources)
@@ -771,7 +774,7 @@ endif()
 # The two with windows click and drag on the screen, which another test's window on the same display would get
 foreach (name IN ITEMS carbon_popup_quick_click carbon_window_placement carbon_menus_same_id
 		carbon_menu_keys_after carbon_key_events carbon_window_focus carbon_menu_bar_focus carbon_menu_empty_bar_click
-		carbon_command_close)
+		carbon_command_close carbon_drawing_memory)
 	foreach (arch IN ITEMS x86_64 i386 ppc)
 		if (TEST ${name}_${arch})
 			set_tests_properties(${name}_${arch} PROPERTIES RUN_SERIAL TRUE)
