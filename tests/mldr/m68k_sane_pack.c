@@ -14,6 +14,7 @@
 #include <string.h>
 #include <sys/mman.h>
 #include "emu_m68k.h"
+#include "m68k_test_window.h"
 
 #define GUEST_SIZE 0x200000u
 static const uint32_t bases[] = { 0x00C00000u, 0x00A00000u, 0x00800000u, 0x00D00000u };
@@ -69,7 +70,7 @@ static void check(int ok, const char* what)
 	}
 }
 
-static uint8_t* host(uint32_t a) { return a < M68K_LOWMEM_SIZE ? (uint8_t*)(uintptr_t)(LOWMEM + a) : (uint8_t*)(uintptr_t)a; }
+static uint8_t* host(uint32_t a) { return G(a < M68K_LOWMEM_SIZE ? LOWMEM + a : a); }
 static uint16_t rd16(uint32_t a) { uint16_t v; memcpy(&v, host(a), 2); return __builtin_bswap16(v); }
 static uint32_t rd32(uint32_t a) { uint32_t v; memcpy(&v, host(a), 4); return __builtin_bswap32(v); }
 static uint64_t rd64(uint32_t a) { return ((uint64_t)rd32(a) << 32) | rd32(a + 4); }
@@ -104,7 +105,7 @@ static uint32_t call(uint32_t stub, uint16_t op, int n, const uint32_t* a)
 	PUT(at, 0x3F3C, op, 0x4EB9, HI(STUB(stub)), LO(STUB(stub)),
 		0x40F9, HI(DATA + 0x100), LO(DATA + 0x100),
 		0x4EF9, HI(STUB(0)), LO(STUB(0)));
-	memset((void*)(uintptr_t)REGS, 0, sizeof(struct m68k_regs));
+	memset(G(REGS), 0, sizeof(struct m68k_regs));
 	wr32(REGS + 32 + 4 * 7, STACK);
 	wr32(REGS + 64, CODE);
 	wr16(REGS + 68, 0x2000);
@@ -851,30 +852,16 @@ static int cmp_flags(uint16_t op, x80 dst, x80 src)
 
 int main(void)
 {
-	for (size_t i = 0; i < sizeof(bases) / sizeof(bases[0]); i++)
-	{
-		void* p = mmap((void*)(uintptr_t)bases[i], GUEST_SIZE, PROT_READ | PROT_WRITE,
-			MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
-		if (p == (void*)(uintptr_t)bases[i])
-		{
-			base = bases[i];
-			break;
-		}
-		if (p != MAP_FAILED)
-			munmap(p, GUEST_SIZE);
-	}
+	base = map_guest(bases, sizeof(bases) / sizeof(bases[0]), GUEST_SIZE);
 	if (!base)
-	{
-		printf("FAIL: no guest memory\n");
 		return 1;
-	}
 	for (uint32_t i = 0; i < NSTUBS; i++)
 		wr16(STUB(i), 0x4AFC);
 
 	const uint32_t models[] = { M68K_MODEL_68000, M68K_MODEL_68030 };
 	for (size_t m = 0; m < 2; m++)
 	{
-		ctx = m68k_create(models[m], LOWMEM, STUBS, NSTUBS);
+		ctx = CREATE(models[m], LOWMEM, STUBS, NSTUBS);
 		check(ctx != NULL, "m68k_create");
 		if (!ctx)
 			return 1;
