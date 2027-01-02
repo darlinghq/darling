@@ -43,6 +43,9 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include "Core/PowerPC/Interpreter/ExceptionUtils.h"
 #include "Core/PowerPC/PowerPC.h"
 
+// Where the guest's memory sits is the host's choice: the low 4 GiB, unless darling_ppc_set_guest_base (emu_ppc_backend.h) moved it to a window at
+// a base of the host's.
+
 namespace darling_ppc_backend
 {
 // The VSCR bits: non-Java mode (denormalized numbers are taken as zero), and saturation

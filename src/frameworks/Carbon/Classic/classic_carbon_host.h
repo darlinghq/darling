@@ -22,6 +22,7 @@ struct classic_carbon_host {
 	/* Exclusive upper bound for pointers and handles handed to the 68k guest (4 GiB by default; narrowed to 16 MiB on 24-bit
 	   68000 and 68010 models). Any block outside [CLASSIC_LOWMEM_SIZE, address_limit) is freed and refused with memFullErr. */
 	uint64_t address_limit;
+	uintptr_t guest_base;  /* the host's (cfm_host.guest_base): the bounds above are those of guest addresses */
 	/* the reference number of the application's own resource file (CurApRefNum), 0 until the launcher has opened it */
 	int16_t app_ref;
 };

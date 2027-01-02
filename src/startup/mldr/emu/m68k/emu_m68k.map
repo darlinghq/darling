@@ -1,6 +1,9 @@
 {
 	global:
 		m68k_create;
+		m68k_create_window;
+		m68k_create_window_zone;
+		m68k_set_time_zone;
 		m68k_run;
 		m68k_instructions;
 		m68k_destroy;
@@ -10,9 +13,12 @@
 		m68k_jit_stats;
 		m68k_jit_links;
 		m68k_clock_sync;
+		m68k_clock_sync_w;
 		m68k_trace_enabled;
 		m68k_trace_set_lowmem_map;
 		m68k_trace_set_traps;
+		m68k_trace_set_lowmem_map_w;
+		m68k_trace_set_traps_w;
 		m68k_trace_dump;
 		m68k_set_stub;
 		m68k_set_address_bits;

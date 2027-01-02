@@ -9,6 +9,7 @@
 #include "classic_be.h"
 #include "classic_internal.h"
 #include "classic_mem.h"
+#include "classic_qd_native.h"
 #include "classic_windows.h"
 #include "classic_late.h"
 
@@ -66,18 +67,36 @@ int16_t CharWidth(int16_t ch);
 int16_t SetDepth(void *device, int16_t depth, int16_t which_flags, int16_t flags);
 #endif
 
+static const struct classic_glue_env *bound_env;  /* where guest memory is (the launch's environment, never NULL once bound) */
 static struct classic_grafport *bound_gp;
 static uint32_t bound_a5;
 static uint8_t *bound_lowmem;
 static uint8_t *bound_qd;   /* the application's QuickDraw globals that InitGraf filled (cfm_qd_init's block), NULL before InitGraf */
 static int bound_depth = 1; /* the depth the main screen has when the application starts */
 
-void classic_init_bind(struct classic_grafport *gp, uint32_t a5, uint8_t *lowmem, int depth)
+void classic_init_bind(const struct classic_glue_env *env, struct classic_grafport *gp, uint32_t a5, uint8_t *lowmem, int depth)
 {
+	bound_env = env;
 	bound_gp = gp;
 	bound_a5 = a5;
 	bound_lowmem = lowmem;
 	bound_depth = depth > 0 ? depth : 1;
+}
+
+/* A guest address and a host pointer, and the block that a handle of the program names (its master pointer is a guest address) */
+static uint8_t *host_of(uint32_t guest)
+{
+	return guest == 0 ? NULL : cg_host(bound_env, guest);
+}
+
+static uint32_t guest_of(const void *host)
+{
+	return cg_guest(bound_env, host);
+}
+
+static uint8_t *data_of(const void *handle)
+{
+	return cg_handle_data(bound_env, handle);
 }
 
 static uint32_t src_the_port(void *ctx)
@@ -104,10 +123,20 @@ static void src_arrow(void *ctx, uint8_t out[CFM_QD_CURSOR_SIZE])
 	GetQDGlobalsArrow(out);
 }
 
+/* QuickDraw's BitMap of the main screen, as the program has it: Darling writes its own (CQN_BITMAP_SIZE bytes, 18 in a 64-bit host), and the base
+   address is a guest address, 0 when the pixels are not in guest memory */
+static void screen_bits(uint8_t out[CFM_QD_BITMAP_SIZE])
+{
+	uint8_t native[CQN_BITMAP_SIZE] = { 0 };
+
+	GetQDGlobalsScreenBits(native);
+	cqn_bitmap_to_classic(bound_env, native, out);
+}
+
 static void src_screen_bits(void *ctx, uint8_t out[CFM_QD_BITMAP_SIZE])
 {
 	(void)ctx;
-	GetQDGlobalsScreenBits(out);
+	screen_bits(out);
 }
 
 /* The screen of a 68k application has the depth the launcher chose for it (classic_screen.h: the user's ClassicScreenDepth, else
@@ -129,7 +158,7 @@ static void describe_screen(void)
 	uint32_t at;
 	uint8_t *p;
 
-	GetQDGlobalsScreenBits(bits);
+	screen_bits(bits);
 	if (bound_lowmem == NULL)
 		return;
 #define LM_PUT(name, size, put, v) \
@@ -156,25 +185,25 @@ void classic_init_screen(void)
    device's whatever the depth is, as ScrnBase and ScreenRow are (Imaging With QuickDraw, "BitMap": the BitMap of the entire main screen). */
 int16_t classic_SetDepth(void *device, int16_t depth, int16_t which_flags, int16_t flags)
 {
-	enum { GD_PMAP = 22, PM_BASEADDR = 0, PM_ROWBYTES = 4, ROWBYTES_MASK = 0x3FFF };  /* offsets in a GDevice and a PixMap (Imaging With QuickDraw) */
+	enum { ROWBYTES_MASK = 0x3FFF };  /* the offsets in a GDevice and a PixMap are those of Darling's records, classic_qd_native.h */
 	int16_t err = SetDepth(device, depth, which_flags, flags);
 	const uint8_t *gd, *pixmap_handle, *pixmap;
-	uint32_t at;
+	uint32_t at, base;
 	uint8_t *p;
 
 	if (err != 0 || device == NULL || device != GetMainDevice())
 		return err;
 	if (bound_qd != NULL)
-		GetQDGlobalsScreenBits(bound_qd + CFM_QD_AT_SCREENBITS);
+		screen_bits(bound_qd + CFM_QD_AT_SCREENBITS);
 	if (bound_lowmem == NULL)
 		return err;
-	if ((gd = *(const uint8_t *const *)device) == NULL || (pixmap_handle = *(const uint8_t *const *)(gd + GD_PMAP)) == NULL
-		|| (pixmap = *(const uint8_t *const *)pixmap_handle) == NULL || classic_get32(pixmap + PM_BASEADDR) == 0)
+	if ((gd = *(const uint8_t *const *)device) == NULL || (pixmap_handle = cqn_pointer(gd + CQN_GD_PMAP)) == NULL
+		|| (pixmap = *(const uint8_t *const *)pixmap_handle) == NULL || (base = cqn_guest(bound_env, cqn_pointer(pixmap))) == 0)
 		return err;
 #define LM_PUT(name, size, put, v) \
 	do { if (classic_lowmem_address(name, size, &at, &(struct classic_error){ 0 }) == CLASSIC_OK) { p = bound_lowmem + at; put(p, v); } } while (0)
-	LM_PUT("ScrnBase", 4, classic_put32, classic_get32(pixmap + PM_BASEADDR));
-	LM_PUT("ScreenRow", 2, classic_put16, classic_get16(pixmap + PM_ROWBYTES) & ROWBYTES_MASK);
+	LM_PUT("ScrnBase", 4, classic_put32, base);
+	LM_PUT("ScreenRow", 2, classic_put16, (uint16_t)cqn_short(pixmap + CQN_ROWBYTES) & ROWBYTES_MASK);
 #undef LM_PUT
 	return err;
 }
@@ -182,19 +211,19 @@ int16_t classic_SetDepth(void *device, int16_t depth, int16_t which_flags, int16
 void classic_InitGraf(void *the_port_address)
 {
 	const struct cfm_qd_source src = { NULL, src_the_port, src_pattern, src_arrow, src_screen_bits };
-	uint32_t at = (uint32_t)(uintptr_t)the_port_address;
+	uint8_t *const the_port = the_port_address;  /* the glue has made the guest address a host pointer */
+	const uint32_t at = guest_of(the_port);
 
 	if (bound_gp == NULL || at < CFM_QD_BELOW_THEPORT) {
 		fputs("classic: InitGraf ran with no launch bound, or its pointer is not above the QuickDraw globals\n", stderr);
 		return;
 	}
 	describe_screen();
-	/* a guest address is a host address, below 4 GiB */
-	bound_qd = (uint8_t *)(uintptr_t)(at - CFM_QD_BELOW_THEPORT);
+	bound_qd = the_port - CFM_QD_BELOW_THEPORT;
 	cfm_qd_init(bound_qd, &src);
-	classic_put32((uint8_t *)(uintptr_t)bound_a5, at);
-	classic_grafport_set_the_port_slot(bound_gp, (uint8_t *)(uintptr_t)at);
-	classic_grafport_set_rand_seed_slot(bound_gp, (uint8_t *)(uintptr_t)(at - CFM_QD_BELOW_THEPORT));
+	classic_put32(host_of(bound_a5), at);
+	classic_grafport_set_the_port_slot(bound_gp, the_port);
+	classic_grafport_set_rand_seed_slot(bound_gp, bound_qd);
 }
 
 void classic_InitFonts(void)
@@ -397,12 +426,12 @@ static void make_width_table(const uint8_t *in)
 		if (tables[i].handle == NULL && (tables[i].handle = classic_NewHandleSysClear(WT_SIZE)) == NULL)
 			return;
 		fill_width_table(t, in, port);
-		memcpy(*(void **)tables[i].handle, t, WT_SIZE);
+		memcpy(data_of(tables[i].handle), t, WT_SIZE);
 		memcpy(tables[i].made_for, in, FM_INPUT_SIZE);
 	}
 	tables[i].used = ++clock;
-	set_low_memory_pointer("WidthTabHandle", (uint32_t)(uintptr_t)tables[i].handle);
-	set_low_memory_pointer("WidthPtr", (uint32_t)(uintptr_t)*(uint8_t **)tables[i].handle);
+	set_low_memory_pointer("WidthTabHandle", guest_of(tables[i].handle));
+	set_low_memory_pointer("WidthPtr", guest_of(data_of(tables[i].handle)));
 }
 
 void *classic_FMSwapFont(const void *in_rec)
@@ -457,7 +486,7 @@ void classic_ParamText(const uint8_t *p0, const uint8_t *p1, const uint8_t *p2, 
 		return;
 	for (i = 0; i < 4; i++) {
 		uint8_t *slot = bound_lowmem + at + 4 * i;
-		void *h = (void *)(uintptr_t)classic_get32(slot);
+		void *h = host_of(classic_get32(slot));
 		int32_t size = params[i] ? params[i][0] + 1 : 1;
 
 		/* a StringHandle, as NewString makes and SetString changes it: as long as the string (a program may take the length from the
@@ -466,15 +495,15 @@ void classic_ParamText(const uint8_t *p0, const uint8_t *p1, const uint8_t *p2, 
 			h = classic_NewHandle(size);
 			if (!h)
 				continue;
-			classic_put32(slot, (uint32_t)(uintptr_t)h);
+			classic_put32(slot, guest_of(h));
 		} else {
 			classic_SetHandleSize(h, size);
 			if (MemError() != 0)
 				continue;
 		}
 		if (params[i])
-			memcpy(*(void **)h, params[i], (size_t)size);
+			memcpy(data_of(h), params[i], (size_t)size);
 		else
-			**(uint8_t **)h = 0;
+			*data_of(h) = 0;
 	}
 }
