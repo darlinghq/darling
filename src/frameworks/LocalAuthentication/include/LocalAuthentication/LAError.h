@@ -21,7 +21,12 @@ typedef NS_ENUM(NSInteger, LAError)
 
     LAErrorAppCancel        NS_ENUM_AVAILABLE(10_11, 9_0) = kLAErrorAppCancel,
 
-    LAErrorInvalidContext   NS_ENUM_AVAILABLE(10_11, 9_0) = kLAErrorInvalidContext
+    LAErrorInvalidContext   NS_ENUM_AVAILABLE(10_11, 9_0) = kLAErrorInvalidContext,
+
+    LAErrorBiometryNotAvailable API_AVAILABLE(macos(10.13.2), ios(11.0)) = kLAErrorTouchIDNotAvailable,
+    LAErrorBiometryNotEnrolled  API_AVAILABLE(macos(10.13.2), ios(11.0)) = kLAErrorTouchIDNotEnrolled,
+    LAErrorBiometryLockout      API_AVAILABLE(macos(10.13.2), ios(11.0)) = kLAErrorTouchIDLockout,
+    LAErrorNotInteractive       NS_ENUM_AVAILABLE(10_11, 8_0) = kLAErrorNotInteractive
 } NS_ENUM_AVAILABLE(10_10, 8_0) __WATCHOS_AVAILABLE(3.0) __TVOS_AVAILABLE(10.0);
 
 extern NSString *const __nonnull LAErrorDomain

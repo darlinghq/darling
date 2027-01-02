@@ -63,6 +63,8 @@ static const char* const serverEnvAllowlist[] = {
 	// itself never reads it. Without it, a daemon can only guess the usual
 	// $XDG_RUNTIME_DIR/bus, which fails when the session bus lives elsewhere.
 	"DBUS_SESSION_BUS_ADDRESS",
+	// The authentication agent contacts the host system bus through launchd.
+	"DBUS_SYSTEM_BUS_ADDRESS",
 	// The host's PulseAudio server and cookie, as the user chose them or as the launcher found them for
 	// a host without XDG_RUNTIME_DIR. Like the display variables they are paths and addresses that the
 	// container's own processes use with the user's ids; darlingserver never reads them.

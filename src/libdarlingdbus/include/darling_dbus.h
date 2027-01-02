@@ -37,6 +37,7 @@ extern "C" {
 
 /* X(name, return type, parameter list): the libdbus function dbus_<name>. */
 #define DARLING_DBUS_FUNCTIONS(X) \
+	X(threads_init_default, dbus_bool_t, (void)) \
 	X(connection_open_private, DBusConnection*, (const char*, DBusError*)) \
 	X(bus_register, dbus_bool_t, (DBusConnection*, DBusError*)) \
 	X(bus_get_unique_name, const char*, (DBusConnection*)) \
@@ -68,6 +69,8 @@ extern "C" {
 	X(message_iter_next, dbus_bool_t, (DBusMessageIter*)) \
 	X(message_is_signal, dbus_bool_t, (DBusMessage*, const char*, const char*)) \
 	X(message_is_method_call, dbus_bool_t, (DBusMessage*, const char*, const char*)) \
+	X(message_get_reply_serial, dbus_uint32_t, (DBusMessage*)) \
+	X(message_get_error_name, const char*, (DBusMessage*)) \
 	X(message_get_type, int, (DBusMessage*)) \
 	X(message_get_path, const char*, (DBusMessage*)) \
 	X(message_get_sender, const char*, (DBusMessage*)) \

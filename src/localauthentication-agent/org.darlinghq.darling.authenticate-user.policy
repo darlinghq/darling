@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright (C) 2027 Lubos Dolezel -->
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD polkit Policy Configuration 1.0//EN" "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+	<vendor>Darling</vendor>
+	<action id="org.darlinghq.darling.authenticate-user">
+		<description>Authenticate the user for a Darling application</description>
+		<message>Authentication is required to confirm your presence for a Darling application.</message>
+		<defaults>
+			<allow_any>auth_self</allow_any>
+			<allow_inactive>auth_self</allow_inactive>
+			<allow_active>auth_self</allow_active>
+		</defaults>
+	</action>
+</policyconfig>

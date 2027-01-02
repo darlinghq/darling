@@ -177,6 +177,9 @@ static void contractChecks(void)
 	LAContext *context = [[LAContext alloc] init];
 	CHECK(context.localizedFallbackTitle == nil);
 	CHECK(context.localizedCancelTitle == nil);
+	CHECK(context.localizedReason == nil);
+	CHECK(!context.interactionNotAllowed);
+	CHECK(context.evaluatedPolicyDomainState == nil);
 	CHECK(context.touchIDAuthenticationAllowableReuseDuration == 0);
 
 	NSMutableString *title = [NSMutableString stringWithString:@"a"];
@@ -265,7 +268,7 @@ static void policyChecks(void)
 	[first release];
 	[second release];
 
-	// Every known policy fails. The context may be released while the reply is pending.
+	// Without the host's services every known policy fails. The context may be released while the reply is pending.
 	static const struct { int policy; int code; } policies[] = {
 		{ 1, -6 }, { 2, -5 }, { 3, -11 }, { 4, -6 },
 	};
@@ -274,9 +277,20 @@ static void policyChecks(void)
 		LAContext *context = newContext();
 		NSError *error = nil;
 
+		if (i < 2 && [context canEvaluatePolicy:policy error:&error]) {
+			printf("policy %d not checked: the host's services can authenticate the user\n", policies[i].policy);
+			CHECK(error == nil);
+			[context release];
+			continue;
+		}
 		CHECK(![context canEvaluatePolicy:policy error:&error]);
-		CHECK(isLAError(error, policies[i].code));
-		expectFailure(__LINE__, policies[i].code, ^(Reply reply) {
+		// A reader without an enrolled finger, or after too many failures, has its own code.
+		NSInteger code = [error code];
+		BOOL reader = policy == LAPolicyDeviceOwnerAuthenticationWithBiometrics && (code == -7 || code == -8);
+		CHECK(isLAError(error, policies[i].code) || (reader && isLAError(error, code)));
+		if (!reader)
+			code = policies[i].code;
+		expectFailure(__LINE__, code, ^(Reply reply) {
 			[context evaluatePolicy:policy localizedReason:@"test" reply:reply];
 			[context release];
 		});

@@ -821,6 +821,7 @@ if (COMPONENT_gui)
 	add_subdirectory(distnoted)
 	add_subdirectory(settingsd)
 	add_subdirectory(locationd)
+	add_subdirectory(localauthentication-agent)
 
 	# /Applications
 	add_subdirectory(external/TextEdit)

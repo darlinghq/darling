@@ -16,7 +16,8 @@ conflicts=(darling-bin darling-git darling-{cli,cli-devenv,cli-devenv-gui-common
 install=darling.install
 # depends comes from the files themselves, see _set_dependencies
 optdepends=('ocl-icd: OpenCL programs' 'pulse-native-provider: sound'
-	'libxtst: Mac programs sending mouse and keyboard input to other programs on X11')
+	'libxtst: Mac programs sending mouse and keyboard input to other programs on X11'
+	'fprintd: fingerprint prompts of Mac programs' 'polkit: password prompts of Mac programs')
 # Mach-O files must stay as built, and the *.pod, .packlist, *.a, *.la and empty directories that
 # makepkg would drop are part of the guest system
 options=('!strip' '!debug' '!zipman' '!purge' 'staticlibs' 'libtool' 'emptydirs')

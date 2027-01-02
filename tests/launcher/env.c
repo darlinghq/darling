@@ -57,6 +57,7 @@ static char* g_userEnv[] = {
 	"XDG_RUNTIME_DIR=/run/user/1000",
 	"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus",
 	"DBUS_SESSION_BUS_PID=1234",
+	"DBUS_SYSTEM_BUS_ADDRESS=unix:path=/run/dbus/system_bus_socket",
 	"PULSE_SERVER=unix:/run/user/1000/pulse/native",
 	"PULSE_RUNTIME_PATH=/tmp/pulse-abc",
 	"PULSE_COOKIE=/home/user/.config/pulse/cookie",
@@ -121,16 +122,17 @@ static void test_restricted(void)
 	CHECK(indexOf(env, "XDG_RUNTIME_DIR=/run/user/1000") == 13);
 	CHECK(indexOf(env, "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus") == 14);
 	CHECK(!hasName(env, "DBUS_SESSION_BUS_PID"));
-	CHECK(indexOf(env, "PULSE_SERVER=unix:/run/user/1000/pulse/native") == 15);
-	CHECK(indexOf(env, "PULSE_RUNTIME_PATH=/tmp/pulse-abc") == 16);
-	CHECK(indexOf(env, "PULSE_COOKIE=/home/user/.config/pulse/cookie") == 17);
-	CHECK(indexOf(env, "KRB5_CONFIG=/home/user/krb5.conf") == 18);
-	CHECK(indexOf(env, "VK_DRIVER_FILES=/opt/vk/a_icd.json") == 19);
-	CHECK(indexOf(env, "VK_ICD_FILENAMES=/opt/vk/b_icd.json") == 20);
-	CHECK(indexOf(env, "VK_ADD_DRIVER_FILES=/opt/vk/c_icd.json") == 21);
+	CHECK(indexOf(env, "DBUS_SYSTEM_BUS_ADDRESS=unix:path=/run/dbus/system_bus_socket") == 15);
+	CHECK(indexOf(env, "PULSE_SERVER=unix:/run/user/1000/pulse/native") == 16);
+	CHECK(indexOf(env, "PULSE_RUNTIME_PATH=/tmp/pulse-abc") == 17);
+	CHECK(indexOf(env, "PULSE_COOKIE=/home/user/.config/pulse/cookie") == 18);
+	CHECK(indexOf(env, "KRB5_CONFIG=/home/user/krb5.conf") == 19);
+	CHECK(indexOf(env, "VK_DRIVER_FILES=/opt/vk/a_icd.json") == 20);
+	CHECK(indexOf(env, "VK_ICD_FILENAMES=/opt/vk/b_icd.json") == 21);
+	CHECK(indexOf(env, "VK_ADD_DRIVER_FILES=/opt/vk/c_icd.json") == 22);
 	CHECK(!hasName(env, "VK_LAYER_PATH"));
 	CHECK(!hasName(env, "PULSE_SINK"));
-	CHECK(countOf(env) == 22);
+	CHECK(countOf(env) == 23);
 	CHECK(!hasName(env, "DISPLAYS"));
 
 	// In particular, none of these.
