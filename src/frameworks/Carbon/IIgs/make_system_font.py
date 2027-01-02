@@ -57,6 +57,8 @@ def composed(drawings, character):
 
 def glyph(cell):
     """The form of the converter: the pen's advance, the box of the ink (width, height, left, bottom) and its rows"""
+    if all(row[-1] == "." for row in cell):  # the margin on the left, see iigs_system_font.txt
+        cell = ["." + row[:-1] for row in cell]
     inked = [y for y, row in enumerate(cell) if "#" in row]
     if not inked:
         return len(cell[0]), (0, 0, 0, 0), []
