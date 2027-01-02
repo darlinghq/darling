@@ -1,0 +1,4 @@
+module JetUIShims {
+	header "../../include/JetUI/JetUI.h"
+	export *
+}
