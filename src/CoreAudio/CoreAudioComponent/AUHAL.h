@@ -128,6 +128,11 @@ protected:
 	// The device takes only the interleaved float32 format (the PipeWire HAL) and the client format is another one: the
 	// samples are converted from the client format in doPlayback(). Set in Start().
 	bool m_convertPlayback = false;
+	// Set in Start() when the device also requires a fixed sample rate or channel count (e.g. AudioHardwareImplDH).
+	Float64 m_playbackDeviceRate = 0;
+	UInt32 m_playbackDeviceChannels = 0;
+	double m_resamplePos = 0.0;
+	std::vector<float> m_resampleBuf;
 	// The same for recording: the device delivers float32, doRecord() converts to the client's sample type. Set in Start().
 	bool m_convertRecord = false;
 	std::vector<unsigned char> m_recordConverted;

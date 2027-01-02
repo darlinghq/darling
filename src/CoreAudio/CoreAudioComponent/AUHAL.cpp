@@ -19,6 +19,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "AUHAL.h"
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstring>
 #include <mach/mach_time.h>
@@ -278,7 +279,8 @@ bool AUHAL::ValidFormat(AudioUnitScope inScope, AudioUnitElement inElement, cons
 	const UInt32 flags = inNewFormat.mFormatFlags;
 	const UInt32 bits = inNewFormat.mBitsPerChannel;
 	if (inNewFormat.mFormatID != kAudioFormatLinearPCM || inNewFormat.mFramesPerPacket != 1
-		|| inNewFormat.mSampleRate <= 0 || inNewFormat.mChannelsPerFrame < 1 || inNewFormat.mChannelsPerFrame > 32
+		|| !std::isfinite(inNewFormat.mSampleRate) || inNewFormat.mSampleRate <= 0
+		|| inNewFormat.mChannelsPerFrame < 1 || inNewFormat.mChannelsPerFrame > 32
 		|| (flags & kAudioFormatFlagIsBigEndian) != (kAudioFormatFlagsNativeEndian & kAudioFormatFlagIsBigEndian))
 		return false;
 
@@ -344,6 +346,10 @@ OSStatus AUHAL::Start()
 
 		const CAStreamBasicDescription& client = GetStreamFormat(kAudioUnitScope_Input, kOutputBus);
 		m_convertPlayback = false;
+		m_playbackDeviceRate = 0;
+		m_playbackDeviceChannels = 0;
+		m_resamplePos = 0.0;
+		m_resampleBuf.clear();
 		status = setFormat(m_outputDevice, false, client);
 		if (status == kAudioDeviceUnsupportedFormatError)
 		{
@@ -351,6 +357,51 @@ OSStatus AUHAL::Start()
 			// of the client's format, rate and channels kept, to the unit, as the HAL output units of macOS do.
 			status = setDeviceFormat(m_outputDevice, false, floatFormat(client));
 			m_convertPlayback = status == noErr;
+		}
+		if (status == kAudioDeviceUnsupportedFormatError)
+		{
+			// Fixed-rate / stereo-max devices (e.g. darlinghost): match the device's rate and channel cap
+			// and resample in doPlayback().
+			AudioObjectPropertyAddress rateAddr = { kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeOutput, kAudioObjectPropertyElementMaster };
+			Float64 devRate = 0;
+			UInt32 rateSize = sizeof(devRate);
+			if (AudioObjectGetPropertyData(m_outputDevice, &rateAddr, 0, nullptr, &rateSize, &devRate) == noErr
+				&& devRate > 0 && std::isfinite(devRate))
+			{
+				UInt32 devCh = std::min<UInt32>(client.mChannelsPerFrame, 2);
+				const bool formatDiffers = devRate != client.mSampleRate || devCh != client.mChannelsPerFrame;
+				if (formatDiffers)
+				{
+					CAStreamBasicDescription devFmt = floatFormat(client);
+					devFmt.mSampleRate = devRate;
+					devFmt.mChannelsPerFrame = devCh;
+					devFmt.mBytesPerFrame = devCh * sizeof(Float32);
+					devFmt.mBytesPerPacket = devFmt.mBytesPerFrame;
+					status = setDeviceFormat(m_outputDevice, false, devFmt);
+				}
+				if (status == kAudioDeviceUnsupportedFormatError && devCh == 1)
+				{
+					devCh = 2;
+					CAStreamBasicDescription devFmt = floatFormat(client);
+					devFmt.mSampleRate = devRate;
+					devFmt.mChannelsPerFrame = devCh;
+					devFmt.mBytesPerFrame = devCh * sizeof(Float32);
+					devFmt.mBytesPerPacket = devFmt.mBytesPerFrame;
+					status = setDeviceFormat(m_outputDevice, false, devFmt);
+				}
+				if (status == noErr && (devRate != client.mSampleRate || devCh != client.mChannelsPerFrame))
+				{
+					m_convertPlayback = true;
+					m_playbackDeviceRate = devRate;
+					m_playbackDeviceChannels = devCh;
+					AudioObjectPropertyAddress bufAddr = { kAudioDevicePropertyBufferFrameSize, kAudioObjectPropertyScopeOutput, kAudioObjectPropertyElementMaster };
+					UInt32 bufFrames = 1024, bufSize = sizeof(bufFrames);
+					if (AudioObjectGetPropertyData(m_outputDevice, &bufAddr, 0, nullptr, &bufSize, &bufFrames) != noErr || !bufFrames)
+						bufFrames = 1024;
+					const size_t reserveFrames = size_t(std::ceil(double(bufFrames) * client.mSampleRate / devRate)) + 16;
+					m_resampleBuf.reserve(reserveFrames * client.mChannelsPerFrame);
+				}
+			}
 		}
 		if (status == noErr)
 			status = AudioDeviceStart(m_outputDevice, m_outputProcID);
@@ -713,6 +764,25 @@ OSStatus AUHAL::recordCallback(AudioObjectID inObjectID,
 	return This->doRecord(inNow, inInputData, inInputTime);
 }
 
+static inline Float32 readSampleAsFloat(const uint8_t* sample, bool isFloat, UInt32 sampleBytes)
+{
+	if (isFloat)
+	{
+		Float32 value;
+		memcpy(&value, sample, sizeof(value));
+		return value;
+	}
+	if (sampleBytes == 2)
+	{
+		SInt16 integer;
+		memcpy(&integer, sample, sizeof(integer));
+		return Float32(integer) / 32768.0f;
+	}
+	SInt32 integer;
+	memcpy(&integer, sample, sizeof(integer));
+	return Float32(double(integer) / 2147483648.0);
+}
+
 OSStatus AUHAL::doPlayback(const AudioTimeStamp* inNow, AudioBufferList* outOutputData, const AudioTimeStamp* inOutputTime)
 {
 	// std::cout << "AUHAL::DoPlayback()\n";
@@ -731,11 +801,107 @@ OSStatus AUHAL::doPlayback(const AudioTimeStamp* inNow, AudioBufferList* outOutp
 	if (outOutputData->mNumberBuffers != 1 || !frameBytes || desc.mBitsPerChannel % 8)
 		return kAudioUnitErr_FormatNotSupported;
 
-	// The device's frame: the client's, unless the device takes interleaved float32 only
+	// The device's frame: the client's, unless the device takes interleaved float32 (and possibly a fixed rate/channel count) only
 	const bool convert = m_convertPlayback;
 	const bool planar = (desc.mFormatFlags & kAudioFormatFlagIsNonInterleaved) != 0;
-	const UInt32 deviceFrameBytes = convert ? desc.mChannelsPerFrame * sizeof(Float32) : frameBytes;
-	const UInt32 nFrames = outOutputData->mBuffers[0].mDataByteSize / deviceFrameBytes;
+	const bool resample = convert && m_playbackDeviceRate > 0 && m_playbackDeviceChannels > 0
+		&& (m_playbackDeviceRate != desc.mSampleRate || m_playbackDeviceChannels != desc.mChannelsPerFrame);
+	const UInt32 deviceFrameBytes = resample ? m_playbackDeviceChannels * sizeof(Float32)
+		: (convert ? desc.mChannelsPerFrame * sizeof(Float32) : frameBytes);
+	const UInt32 outFrames = outOutputData->mBuffers[0].mDataByteSize / deviceFrameBytes;
+
+	if (resample)
+	{
+		if (outFrames == 0)
+			return noErr;
+		const UInt32 srcCh = desc.mChannelsPerFrame;
+		const UInt32 dstCh = m_playbackDeviceChannels;
+		const double step = desc.mSampleRate / m_playbackDeviceRate;
+		if (!std::isfinite(step) || step <= 0)
+			return kAudioUnitErr_FormatNotSupported;
+		const double lastPos = m_resamplePos + double(outFrames - 1) * step;
+		const double newPos = m_resamplePos + double(outFrames) * step;
+		const size_t needTotal = std::max(size_t(std::floor(lastPos)) + 2, size_t(std::floor(newPos)) + 1);
+		const size_t have = m_resampleBuf.size() / srcCh;
+		const size_t deficit = needTotal > have ? needTotal - have : 0;
+		const UInt32 pullFrames = deficit > UINT32_MAX ? UINT32_MAX : UInt32(deficit);
+
+		if (pullFrames > 0)
+		{
+			const UInt32 maxSlice = std::max<UInt32>(GetMaxFramesPerSlice(), 1);
+			const bool isFloat = (desc.mFormatFlags & kAudioFormatFlagIsFloat) != 0;
+			AudioTimeStamp ts = *inNow;
+			UInt32 remaining = pullFrames;
+			while (remaining > 0)
+			{
+				const UInt32 chunk = std::min(remaining, maxSlice);
+				m_playbackSamples.assign(size_t(chunk) * frameBytes, 0);
+				const UInt32 buffers = planar ? srcCh : 1;
+				m_playbackBufferList.resize(offsetof(AudioBufferList, mBuffers) + buffers * sizeof(AudioBuffer));
+				AudioBufferList* rendered = reinterpret_cast<AudioBufferList*>(m_playbackBufferList.data());
+				rendered->mNumberBuffers = buffers;
+				for (UInt32 c = 0; c < buffers; c++)
+				{
+					rendered->mBuffers[c].mNumberChannels = planar ? 1 : srcCh;
+					rendered->mBuffers[c].mDataByteSize = planar ? chunk * sampleBytes : chunk * frameBytes;
+					rendered->mBuffers[c].mData = m_playbackSamples.data() + (planar ? size_t(c) * chunk * sampleBytes : 0);
+				}
+				AudioUnitRenderActionFlags chunkFlags = kAudioUnitRenderAction_PreRender;
+				result = GetInput(kOutputBus)->PullInputWithBufferList(chunkFlags, ts, kOutputBus, chunk, rendered);
+				if (result != noErr)
+				{
+					m_resampleBuf.clear();
+					m_resamplePos = 0.0;
+					memset(outOutputData->mBuffers[0].mData, 0, outOutputData->mBuffers[0].mDataByteSize);
+					return result;
+				}
+
+				const size_t base = m_resampleBuf.size();
+				m_resampleBuf.resize(base + size_t(chunk) * srcCh, 0.0f);
+				float* dst = m_resampleBuf.data() + base;
+				for (UInt32 f = 0; f < chunk; f++)
+				{
+					for (UInt32 c = 0; c < srcCh; c++)
+					{
+						const uint8_t* data = static_cast<const uint8_t*>(rendered->mBuffers[planar ? c : 0].mData);
+						if (!data)
+							continue;
+						const uint8_t* sample = data + (planar ? size_t(f) * sampleBytes : size_t(f) * frameBytes + c * sampleBytes);
+						dst[size_t(f) * srcCh + c] = readSampleAsFloat(sample, isFloat, sampleBytes);
+					}
+				}
+				ts.mSampleTime += chunk;
+				remaining -= chunk;
+			}
+		}
+
+		Float32* out = reinterpret_cast<Float32*>(outOutputData->mBuffers[0].mData);
+		for (UInt32 f = 0; f < outFrames; f++)
+		{
+			const double pos = m_resamplePos + double(f) * step;
+			const size_t i0 = size_t(pos);
+			const float frac = float(pos - double(i0));
+			const float* a = m_resampleBuf.data() + i0 * srcCh;
+			const float* b = a + srcCh;
+			for (UInt32 c = 0; c < dstCh; c++)
+			{
+				// Duplicate mono to all output channels; truncate channels above dstCh when srcCh > dstCh.
+				const UInt32 sc = (srcCh == 1) ? 0 : c;
+				out[size_t(f) * dstCh + c] = a[sc] + (b[sc] - a[sc]) * frac;
+			}
+		}
+		m_resamplePos = newPos;
+		const size_t drop = size_t(std::floor(m_resamplePos));
+		if (drop > 0)
+		{
+			const size_t erased = std::min(drop, m_resampleBuf.size() / srcCh);
+			m_resampleBuf.erase(m_resampleBuf.begin(), m_resampleBuf.begin() + erased * srcCh);
+			m_resamplePos -= double(erased);
+		}
+		return noErr;
+	}
+
+	const UInt32 nFrames = outFrames;
 
 	if (planar || convert)
 	{
@@ -780,26 +946,10 @@ OSStatus AUHAL::doPlayback(const AudioTimeStamp* inNow, AudioBufferList* outOutp
 			{
 				for (UInt32 c = 0; c < desc.mChannelsPerFrame; c++)
 				{
-					const uint8_t* sample = static_cast<const uint8_t*>(rendered->mBuffers[planar ? c : 0].mData)
-						+ (planar ? size_t(f) * sampleBytes : size_t(f) * frameBytes + c * sampleBytes);
-					Float32 value;
-					if (isFloat)
-					{
-						memcpy(&value, sample, sizeof(value));
-					}
-					else if (sampleBytes == 2)
-					{
-						SInt16 integer;
-						memcpy(&integer, sample, sizeof(integer));
-						value = Float32(integer) / 32768.0f;
-					}
-					else
-					{
-						SInt32 integer;
-						memcpy(&integer, sample, sizeof(integer));
-						value = Float32(double(integer) / 2147483648.0);
-					}
-					out[size_t(f) * desc.mChannelsPerFrame + c] = value;
+					const uint8_t* data = static_cast<const uint8_t*>(rendered->mBuffers[planar ? c : 0].mData);
+					out[size_t(f) * desc.mChannelsPerFrame + c] = data
+						? readSampleAsFloat(data + (planar ? size_t(f) * sampleBytes : size_t(f) * frameBytes + c * sampleBytes), isFloat, sampleBytes)
+						: 0.0f;
 				}
 			}
 		}
