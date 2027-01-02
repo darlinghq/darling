@@ -21,7 +21,7 @@
 #import <CoreGraphics/CoreGraphics.h>
 #import <PDFKit/PDFKitExport.h>
 
-@class NSImage, PDFDocument, PDFDocumentReader, PDFSelection;
+@class NSImage, PDFAnnotation, PDFDocument, PDFDocumentReader, PDFSelection;
 
 typedef NS_ENUM(NSInteger, PDFDisplayBox) {
     kPDFDisplayBoxMediaBox = 0,
@@ -57,6 +57,7 @@ NS_ASSUME_NONNULL_BEGIN
     NSInteger _rotation;
     PDFDocumentReader * _Nullable _reader;
     NSUInteger _pageIndex;
+    struct DarlingPDFPageState * _Nullable _darlingState; // see PDFPageAnnotations.m
 }
 
 - (instancetype)init;
@@ -87,6 +88,17 @@ NS_ASSUME_NONNULL_BEGIN
 // cut to whole pixels; empty for a size or a box without an area, or where a side is below one pixel.
 - (NSImage *)thumbnailOfSize:(NSSize)size forBox:(PDFDisplayBox)box;
 
+@end
+
+// https://developer.apple.com/documentation/pdfkit/pdfpage
+@interface PDFPage (Annotations)
+// In the order of the file, read on first use.
+@property (nonatomic, readonly) NSArray<PDFAnnotation *> *annotations;
+@property (nonatomic) BOOL displaysAnnotations;
+- (void)addAnnotation:(PDFAnnotation *)annotation;
+- (void)removeAnnotation:(PDFAnnotation *)annotation;
+// The topmost one that is displayed at a point in page space; not a pop-up.
+- (nullable PDFAnnotation *)annotationAtPoint:(CGPoint)point;
 @end
 
 NS_ASSUME_NONNULL_END

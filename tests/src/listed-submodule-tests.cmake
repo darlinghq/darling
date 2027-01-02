@@ -1547,6 +1547,7 @@ darling_listed_test(cocotron_onyx2d_image_pixel_copy src/external/cocotron/tests
 darling_listed_test(cocotron_onyx2d_lazy_rasterizer_buffers src/external/cocotron/tests/onyx2d-lazy-rasterizer-buffers.c ARCHS x86_64 i386 LIBRARIES CoreGraphics)
 darling_listed_test(cocotron_onyx2d_neon_blit_and_rect_fill src/external/cocotron/tests/onyx2d-neon-blit-and-rect-fill.m ARCHS x86_64 i386 LIBRARIES CoreGraphics Onyx2D)
 darling_listed_test(cocotron_onyx2d_path_clip src/external/cocotron/tests/onyx2d-path-clip.m ARCHS x86_64 i386 LIBRARIES CoreGraphics)
+darling_listed_test(cocotron_onyx2d_pdf_update src/external/cocotron/tests/onyx2d-pdf-update.m ARCHS x86_64 i386 LIBRARIES Onyx2D)
 darling_listed_test(cocotron_onyx2d_quirk_fill_non_finite_coordinate src/external/cocotron/tests/onyx2d-quirk-fill-non-finite-coordinate.c ARCHS x86_64 i386 LIBRARIES CoreGraphics)
 darling_listed_test(cocotron_onyx2d_quirk_path_non_finite_point src/external/cocotron/tests/onyx2d-quirk-path-non-finite-point.c ARCHS x86_64 i386 LIBRARIES CoreGraphics)
 darling_listed_test(cocotron_onyx2d_shading_clip_path_leak src/external/cocotron/tests/onyx2d-shading-clip-path-leak.c ARCHS x86_64 i386 LIBRARIES CoreGraphics)
