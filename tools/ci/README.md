@@ -16,6 +16,7 @@ be compared with `debs` of the legacy workflow.
 | `costs.json`, `shards.json` | the measured cost of a unit and its shard (see Shards) |
 | `subrepo_ci.py` | the helper every step calls (plan, build, pack, restore, merge, publish) |
 | `compare_debs.py` | compares two sets of packages: names, file lists, the slices of each Mach-O file |
+| `build-failure-summary.sh` | the first compiler, linker, CMake and test errors of a failed DEB build, for the job summary (Darling CI and WebKit) |
 | `.github/workflows/subrepo-collect.yaml` | plan, one pipeline per slice, collect |
 | `.github/workflows/subrepo-arch.yaml`, `subrepo-build.yaml` | the layers of one slice, and the job of one shard |
 | `.github/workflows/build-image.yaml`, `ci/Debian.Dockerfile` | the image the unit jobs run in (see Build image) |
