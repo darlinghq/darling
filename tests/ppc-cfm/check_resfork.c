@@ -8,6 +8,7 @@
 #include "cfm_tmp.h"
 
 #include <dirent.h>
+#include <limits.h>
 
 static struct {
 	unsigned calls;
@@ -18,7 +19,7 @@ static struct {
 	enum cfm_resfork_status answer, sidecar_answer;
 	unsigned stand_calls;  /* calls of __ResourceFileStandsFor */
 	int stand_refnum;
-	char stand_path[TMP_PATH];
+	char stand_path[PATH_MAX];  /* a resolved path, which can be longer than the one the test made */
 } fake;
 
 enum { FAKE_CURRENT_RESFILE = 7 };
@@ -86,6 +87,16 @@ static unsigned files_in(const char *dir)
 	return n;
 }
 
+/* The application file is named by its resolved path (cfm_resfork.c), and the test's folder can be behind a symbolic link: macOS has
+   $TMPDIR under /var, which is one. */
+static int stands_for_file(const char *path)
+{
+	char real[PATH_MAX];
+
+	return realpath(path, real) != NULL && fake.stand_calls == 1 && fake.stand_refnum == FAKE_CURRENT_RESFILE
+		&& strcmp(fake.stand_path, real) == 0;
+}
+
 static void test_bare(void)
 {
 	struct cfm_host h;
@@ -124,7 +135,20 @@ static void test_bare(void)
 			&& strcmp(fake.path, sidecar) == 0 && fake.data_fork == 1 && fake.seen_length == sizeof bytes);
 		CHECK("and the open resource file stands for the application file, not for the sidecar (a program finds its own file's name "
 			"and folder with PBGetFCBInfo on its resource file and opens it)",
-			fake.stand_calls == 1 && fake.stand_refnum == FAKE_CURRENT_RESFILE && strcmp(fake.stand_path, app) == 0);
+			stands_for_file(app));
+		{
+			char link[TMP_PATH], linked[TMP_PATH + 16], real[PATH_MAX];
+
+			snprintf(link, sizeof link, "%s/link", tmp_dir);
+			snprintf(linked, sizeof linked, "%s/sideapp", link);
+			new_host(&h, CFM_RESFORK_NONE);
+			fake.sidecar_answer = CFM_RESFORK_OPENED;
+			CHECK("an application reached through a symbolic link to its folder is named by its resolved path",
+				symlink(".", link) == 0 && realpath(app, real) != NULL && strcmp(real, linked) != 0
+				&& cfm_resfork_open(linked, NULL, &h, err, sizeof err) == CFM_RESFORK_OPENED
+				&& strncmp(fake.path, linked, strlen(linked)) == 0 && stands_for_file(app));
+			unlink(link);
+		}
 		new_host(&h, CFM_RESFORK_NONE);
 		fake.sidecar_answer = CFM_RESFORK_NONE;
 		CHECK("a .rsrc sidecar that is not a resource file is a failure",
@@ -197,7 +221,7 @@ static void test_appledouble(void)
 		&& strcmp(fake.path, sidecar) != 0 && fake.data_fork == 1 && fake.seen_length == sizeof fork
 		&& memcmp(fake.seen, fork, sizeof fork) == 0);
 	CHECK("the open resource file stands for the application file, not for the temporary file",
-		fake.stand_calls == 1 && fake.stand_refnum == FAKE_CURRENT_RESFILE && strcmp(fake.stand_path, app) == 0);
+		stands_for_file(app));
 	CHECK("and the temporary file stays, as the path of the open resource file", files_in(tmp_dir) == 3);
 	cfm_resfork_remove_temporaries();
 	CHECK("until it is removed (at exit)", files_in(tmp_dir) == 2);
@@ -219,7 +243,7 @@ static void test_appledouble(void)
 	new_host(&h, CFM_RESFORK_NONE);
 	fake.sidecar_answer = CFM_RESFORK_OPENED;
 	CHECK("an AppleDouble sidecar with no resource fork entry is no fork, and nothing is opened",
-		cfm_resfork_open(app, NULL, &h, err, sizeof err) == CFM_RESFORK_NONE && fake.calls == 1);
+		cfm_resfork_open(app, NULL, &h, err, sizeof err) == CFM_RESFORK_NONE && fake.calls == 1 && fake.stand_calls == 0);
 
 	len = appledouble(b, 0x00051607u, fork, sizeof fork, 8);
 	tmp_write("dblapp.rsrc", b, len, sidecar);

@@ -22,16 +22,18 @@ struct classic_regs {
 	uint32_t a[8];
 	uint32_t pc;
 	uint16_t sr;
-	uint16_t reserved;
+	uint16_t pending;
 	uint32_t usp, ssp, vbr;
 	uint8_t fp[8][12];
 	uint32_t fpcr, fpsr, fpiar;
+	uint32_t trace_address;
 };
 _Static_assert(offsetof(struct classic_regs, a) == 32 && offsetof(struct classic_regs, pc) == 64
-	&& offsetof(struct classic_regs, sr) == 68 && offsetof(struct classic_regs, usp) == 72
+	&& offsetof(struct classic_regs, sr) == 68 && offsetof(struct classic_regs, pending) == 70 && offsetof(struct classic_regs, usp) == 72
 	&& offsetof(struct classic_regs, ssp) == 76 && offsetof(struct classic_regs, vbr) == 80
 	&& offsetof(struct classic_regs, fp) == 84 && offsetof(struct classic_regs, fpcr) == 180
-	&& offsetof(struct classic_regs, fpiar) == 188 && sizeof(struct classic_regs) == 192,
+	&& offsetof(struct classic_regs, fpiar) == 188 && offsetof(struct classic_regs, trace_address) == 192
+	&& sizeof(struct classic_regs) == 196,
 	"struct classic_regs must match struct m68k_regs (emu_m68k.h)");
 
 /* The low-memory block the 68k sees below this address (CLASSIC_LOWMEM_SIZE in classic_image.h, M68K_LOWMEM_SIZE). */
@@ -118,6 +120,16 @@ static inline int classic_checked_code(const struct classic_glue_env *e, uint32_
 /* Windows in the application's own storage (classic_windows.h): the table from the storage the application gave NewWindow to Darling's window.
    The number of entries is 0 for an application with none, so that cg_ptr skips the lookup. */
 extern unsigned classic_alias_count;
+/* The host address of guest address 0 (struct classic_glue_env.base) for the addresses that the records of windows hold, and the two directions */
+extern uint8_t *classic_alias_base;
+static inline void *classic_alias_host(uint32_t guest)
+{
+	return guest ? (void *)((uintptr_t)classic_alias_base + guest) : NULL;
+}
+static inline uint32_t classic_alias_guest(const void *host)
+{
+	return host ? (uint32_t)((uintptr_t)host - (uintptr_t)classic_alias_base) : 0;
+}
 void *classic_alias_add(void *storage, void *window);  /* registers, copies the window record to the storage; returns the storage (the window if there is
                                                           no storage or no window), or NULL when the table cannot grow */
 void *classic_alias_add_dialog(void *storage, void *dialog);  /* the same for a dialog, whose record is the 170 bytes of a DialogRecord */

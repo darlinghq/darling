@@ -3,6 +3,7 @@
 /* The Component Manager trap (classic_components.c) through the generated glue: the 68k stack of FindNextComponent,
    OpenComponent and of calls of a component's functions, and the ComponentParameters block the component gets. The frames are
    those of the 68K inlines of Components.h and Movies.h and of Inside Macintosh: More Macintosh Toolbox, chapter 6. */
+#undef NDEBUG  /* the checks are assertions */
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -112,6 +113,14 @@ static void component_call(int16_t what, const uint8_t *params, uint8_t size, ui
 	assert(classic_get32(memory + STACK + 4 + 8 + size) == expected_result);
 }
 
+/* A component gets a 68k filter as a native function in a 32-bit parameter. In the 32-bit program, and in this test where it can be linked
+   low, the thunk has such an address. */
+#if defined(__APPLE__) || defined(CLASSIC_TEST_HIGH)
+enum { THUNKS_FIT = 0 };
+#else
+enum { THUNKS_FIT = 1 };
+#endif
+
 int main(void)
 {
 	uint8_t frame[16], params[16];
@@ -166,9 +175,20 @@ int main(void)
 	   function (mc, VAR action, params): Boolean */
 	classic_callable_begin(&env);
 	classic_put32(params, 0x4000);
-	component_call(8, params, 4, 0x01020304);
-	assert(seen.what == 8 && seen.param_size == 4 && seen.params[0] != 0 && seen.params[0] != 0x4000);
-	{
+	assert(((uintptr_t)main <= UINT32_MAX) == THUNKS_FIT);
+	if (!THUNKS_FIT) {
+		/* the request is refused: the component is not given a cut address */
+		calls = 0;
+		component_call(8, params, 4, 0x80008002u);
+		classic_put32(params, 77);
+		classic_put32(params + 4, 0x5000);
+		component_call(45, params, 8, 0x80008002u);
+		assert(calls == 0);
+		puts("SKIP: no run of the filters, whose functions are above 4 GiB in this program");
+	} else {
+		component_call(8, params, 4, 0x01020304);
+		assert(seen.what == 8 && seen.param_size == 4 && seen.params[0] != 0 && seen.params[0] != 0x4000);
+
 		const action_filter filter = (action_filter)(uintptr_t)seen.params[0];
 		int16_t action = 8;
 
@@ -182,9 +202,10 @@ int main(void)
 	   as a block */
 	classic_put32(params, 77);
 	classic_put32(params + 4, 0x5000);
-	component_call(45, params, 8, 0x01020304);
-	assert(seen.what == 45 && seen.param_size == 8 && seen.params[0] == 77 && seen.params[1] != 0);
-	{
+	if (THUNKS_FIT) {
+		component_call(45, params, 8, 0x01020304);
+		assert(seen.what == 45 && seen.param_size == 8 && seen.params[0] == 77 && seen.params[1] != 0);
+
 		const refcon_filter filter = (refcon_filter)(uintptr_t)seen.params[1];
 		static uint8_t time_record[16] = { 1, 2, 3 };
 

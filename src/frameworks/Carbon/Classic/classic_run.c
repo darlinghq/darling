@@ -1152,6 +1152,15 @@ static int run_engine(struct run *r, struct tstate *t)
 		case M68K_EVENT_RETURN:
 			return PUMP_RETURN;
 		case M68K_EVENT_POLL:
+			/* a CPU that a double bus fault halted (the MMU of a 68030 on, a fault in the handling of a fault) runs nothing until a reset, and
+			   every run of its block ends with POLL at the same pc: the engine polled for ever, and the application looked frozen. A real 68030
+			   stops too, so the run ends with a message. This is the one place every run passes, the application's own, a routine called
+			   back, a VBL task or a Time Manager task: each ends the process the way a failed run does (call_routine_on and
+			   run_resource_hook exit with CLASSIC_EXIT_FAILURE) */
+			if (classic_get16(t->regs + offsetof(struct m68k_regs, pending)) & M68K_PENDING_HALTED) {
+				stop(r, "nothing can run after the application halted its CPU (the MMU was on) with a double bus fault", pc);
+				return PUMP_FAIL;
+			}
 			/* the refresh runs Darling's run loop and flushes the windows' ports, which read the program's handles: a 24-bit program's
 			   master pointers carry their flag bytes here, as they do around a trap, so they are the zone's for the duration */
 			classic_mirror_before_screen(&r->l->mirror, 0);
@@ -1331,6 +1340,15 @@ static const char *call_powerpc(struct run *r, uint32_t tvect, const struct cfm_
 	return NULL;
 }
 
+/* The register block of a nested run, from the block it starts from: the same registers, without the STOP or the trace exception that a POLL
+   may have left pending there, and without an FPU exception that waits for the next FPU instruction (emu_m68k.h, M68K_PENDING_*). They belong to
+   the run that was interrupted, whose own block keeps them: with the FPU exception in both it would be taken twice. */
+static void nested_block(struct m68k_regs *regs, const uint8_t *from)
+{
+	memcpy(regs, from, sizeof *regs);
+	regs->pending = 0;
+}
+
 /* Runs the 68k routine at proc, which the Toolbox called through a procedure pointer the application gave, on the engine again
    (m68k_run takes another register block for a nested run): the registers of the trap that is being served are the starting point, the
    parameters are laid out as the procInfo says (Pascal: result space first, then the parameters left to right; C: right to left as
@@ -1371,7 +1389,7 @@ static const char *call_routine_on(struct run *r, struct tstate *t, uint32_t pro
 		&& !r->host->map(r->host->ctx, REG_BLOCK_BYTES, &t->nest[t->depth].regs, &t->nest[t->depth].regs_at))
 		return "no memory for the engine's registers";
 	regs = (struct m68k_regs *)t->nest[t->depth].regs;
-	memcpy(regs, saved_regs, sizeof *regs);
+	nested_block(regs, saved_regs);
 	if (irq)  /* GUESS C114: an interrupt routine runs with mask 1 in its own block, so that a task that arrives meanwhile waits for it */
 		classic_put16((uint8_t *)&regs->sr, (uint16_t)((classic_get16((const uint8_t *)&regs->sr) & ~SR_MASK_BITS) | SR_MASK_ONE));
 	sp = classic_get32((const uint8_t *)&regs->a[7]);
@@ -1706,7 +1724,7 @@ static uint32_t run_resource_hook(struct run *r, struct tstate *t, uint32_t hook
 		&& !r->host->map(r->host->ctx, REG_BLOCK_BYTES, &t->nest[t->depth].regs, &t->nest[t->depth].regs_at))
 		return handle;
 	regs = (struct m68k_regs *)t->nest[t->depth].regs;
-	memcpy(regs, saved_regs, sizeof *regs);
+	nested_block(regs, saved_regs);
 	ref = master_of(r, r->cl.map_handle) + offset;
 	sp = classic_get32((const uint8_t *)&regs->a[7]);
 	sp = (sp - 4) & ~1u;
@@ -1994,7 +2012,7 @@ static int descriptor_alloc(void *ctx, uint32_t size, uint8_t **host, uint32_t *
 	if (p == NULL)
 		return 0;
 	*host = p;
-	*guest = (uint32_t)(uintptr_t)p;  /* a guest address is a host address */
+	*guest = cg_guest(&r->l->env, p);
 	return 1;
 }
 
@@ -2778,7 +2796,7 @@ static int run_desk_host(struct run *r)
 
 	/* The accessory finds QuickDraw's globals as in any application: A5 points at the pointer to the port, which is the
 	   last of the globals, below A5 (Inside Macintosh volume I, QuickDraw, "InitGraf") */
-	classic_InitGraf((void *)(uintptr_t)(r->l->img.a5 - 4));
+	classic_InitGraf(cg_host(&r->l->env, r->l->img.a5 - 4));  /* a guest address, in a window too */
 	classic_InitFonts();
 	classic_InitWindows();
 	classic_InitMenus();
@@ -2835,7 +2853,7 @@ static int run_desk_host(struct run *r)
 			continue;
 		part = classic_FindWindow(classic_get32(event + 10), window);
 		if (part == 2)
-			ClassicSystemClick(event, (void *)(uintptr_t)classic_get32(window));
+			ClassicSystemClick(event, classic_alias_host(classic_get32(window)));  /* a guest address, in a window too */
 		else if (part == 1) {
 			desk_host_selection(classic_menu_MenuSelect(classic_get32(event + 10)), apple, &quit);
 			/* the application unhighlights the title once it has handled the choice (Inside Macintosh volume I, Menu
@@ -2866,7 +2884,9 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 		fprintf(err, "LaunchCFMApp: %s: %s\n", path, e.message);
 		return CLASSIC_EXIT_FAILURE;
 	}
-	r.ctx = m68k_create(engine_model(l->model), l->img.lowmem.address, l->img.native_base, l->img.nstubs);
+	r.ctx = l->create_engine != NULL
+		? l->create_engine(&l->env, engine_model(l->model), l->img.lowmem.address, l->img.native_base, l->img.nstubs)
+		: m68k_create(engine_model(l->model), l->img.lowmem.address, l->img.native_base, l->img.nstubs);
 	if (r.ctx == NULL) {
 		fprintf(err, "LaunchCFMApp: %s: the 68k engine could not be created\n", path);
 		return CLASSIC_EXIT_FAILURE;

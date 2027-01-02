@@ -7,6 +7,9 @@
 #include "cfm_initblock.h"
 #include "cfm_test.h"
 
+#ifdef __APPLE__
+#include <dlfcn.h>
+#endif
 #include <stdlib.h>
 #include <time.h>
 #include <unistd.h>
@@ -456,10 +459,31 @@ static void test_release_all(void)
 	fake_release(&fk);
 }
 
-/* The link wraps pthread_mutex_unlock (-Wl,--wrap), so that a test can let a second thread run where the table's lock is let go: the one
-   place where another thread can get in between two steps of a call. No routine of a fragment runs there, so a hook of the fake host cannot. */
+/* The test stands in for pthread_mutex_unlock, so that it can let a second thread run where the table's lock is let go: the one place where
+   another thread can get in between two steps of a call. No routine of a fragment runs there, so a hook of the fake host cannot. ELF linkers
+   do it with -Wl,--wrap. Mach-O's has no such option, but there the calls of cfm_fragments.c, which is linked into this same image, go to
+   the image's own definition, and the system's is the next one. */
+#ifdef __APPLE__
+#define UNLOCK pthread_mutex_unlock
+static int real_unlock(pthread_mutex_t *mutex)
+{
+	static int (*_Atomic next)(pthread_mutex_t *);
+	int (*fn)(pthread_mutex_t *) = next;
+
+	if (fn == NULL) {
+		*(void **)&fn = dlsym(RTLD_NEXT, "pthread_mutex_unlock");
+		if (fn == NULL)
+			abort();
+		next = fn;
+	}
+	return fn(mutex);
+}
+#else
+#define UNLOCK __wrap_pthread_mutex_unlock
 int __real_pthread_mutex_unlock(pthread_mutex_t *mutex);
 int __wrap_pthread_mutex_unlock(pthread_mutex_t *mutex);
+#define real_unlock __real_pthread_mutex_unlock
+#endif
 
 static struct {
 	pthread_mutex_t *lock;   /* when set, the next time `thread` lets this lock go a second thread closes `target` and is joined */
@@ -480,9 +504,9 @@ static void *closes_in_gap(void *arg)
 	return NULL;
 }
 
-int __wrap_pthread_mutex_unlock(pthread_mutex_t *mutex)
+int UNLOCK(pthread_mutex_t *mutex)
 {
-	int result = __real_pthread_mutex_unlock(mutex);
+	int result = real_unlock(mutex);
 
 	if (gap.lock == mutex && pthread_equal(gap.thread, pthread_self())) {
 		pthread_t closer;
@@ -529,6 +553,39 @@ static void test_release_all_owns(void)
 	CHECK("it found no such connection, took no use and ran no term", gap.result == CFM_FRAG_CONNECTION && gap.calls_after == 0);
 	CHECK("the release ran each term once, the first one's first, each followed by its released", strcmp(fk.order, "TRTR") == 0
 		&& fk.call_count == 2 && fk.call_tvect[0] == term_a && fk.call_tvect[1] == term_b && fr.count == 0 && fk.released_calls == 2);
+	cfm_fragments_destroy(&fr);
+	fake_release(&fk);
+}
+
+/* The same moment in a close: the connection whose last use has ended is out of the table when the lock is let go, so that a second
+   thread's close of it finds none and does not end it again. */
+static void test_close_owns(void)
+{
+	struct fake fk;
+	struct cfm_host h;
+	struct cfm_fragments fr;
+	struct cfm_connection *a = NULL;
+	uint8_t file[CAP];
+	uint32_t main_at = 0;
+	size_t len = fixture_build("lifecycle", file, sizeof file);
+
+	fake_init(&fk);
+	h = host_of(&fk);
+	cfm_fragments_init(&fr, &h);
+	hook(&fr, &fk);
+	CHECK("a fragment with one use is made", cfm_get_mem_fragment(&fr, file, (uint32_t)len, "First", CFM_LOAD_REFERENCE, &a, &main_at)
+		== CFM_FRAG_OK);
+	memset(fk.order, 0, sizeof fk.order);
+	fk.call_count = 0;
+	fk.released_calls = 0;
+	memset(&gap, 0, sizeof gap);
+	gap.table = &fr;
+	gap.target = a;
+	gap.thread = pthread_self();
+	gap.lock = &fr.lock;
+	CHECK("its close ends it", cfm_close_connection(&fr, a) == CFM_FRAG_OK && strcmp(fk.order, "TR") == 0 && fr.count == 0);
+	CHECK("a second thread's close, where the first let the lock go, found no such connection and ran no term", gap.ran && gap.lock == NULL
+		&& gap.result == CFM_FRAG_CONNECTION && gap.calls_after == 0 && fk.call_count == 1 && fk.released_calls == 1);
 	cfm_fragments_destroy(&fr);
 	fake_release(&fk);
 }
@@ -1082,6 +1139,7 @@ int main(void)
 	test_init_reentry();
 	test_release_all();
 	test_release_all_owns();
+	test_close_owns();
 	test_dual_arch();
 	test_symbols();
 	test_failures();

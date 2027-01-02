@@ -506,6 +506,9 @@ static int movie_controller_parameters(const struct classic_glue_env *e, int16_t
 
 				if (thunk == NULL)
 					return -1;  /* no engine that could run the routine */
+				/* CarbonCore's 32-bit parameter cannot name a native function above 4 GiB, and a cut address would be called */
+				if ((uintptr_t)thunk > UINT32_MAX)
+					return -1;
 				p->params[i] = (uint32_t)(uintptr_t)thunk;
 			}
 			if (kind == 'P')

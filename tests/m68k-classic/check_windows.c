@@ -2,23 +2,25 @@
 /* Windows in the application's own storage (classic_windows.c, and the alias table of classic_glue.c) over mocks of Darling's Window
    Manager: NewWindow and GetNewWindow with a wStorage return it and copy the window record to it, a pointer the 68k passes that equals a
    storage is Darling's window, the calls that give a window back give the storage (Macintosh Toolbox Essentials, "The Window
-   Manager"). Guest addresses are host addresses below 4 GiB here, as they are in the ppc guest. */
+   Manager"). Guest memory is at host addresses below 4 GiB, as in the ppc guest, or in a window. */
 #define _GNU_SOURCE
+#include <dlfcn.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <pthread.h>
 #include <sched.h>
 #include <string.h>
-#include <sys/mman.h>
 #include <sys/time.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include "../ppc-cfm/cfm_low_probe.h"
 #include "classic_be.h"
 #include "classic_glue.h"
 #include "classic_grafport.h"
 #include "classic_idle_trace.h"
+#include "classic_internal.h"
 #include "classic_mem.h"
 #include "classic_zone.h"
 #include "classic_test.h"
@@ -28,7 +30,8 @@ enum { LOW_AT = 0x30000000, RECORD = 156, KIND = 108, HILITED = 111, DEF_PROC = 
 
 static uint8_t *low;
 static size_t low_used;
-static const struct classic_glue_env env;  /* guest address = host address */
+static struct classic_glue_env env;
+static uint32_t g(const void *p) { return cg_guest(&env, p); }
 
 static struct {
 	void *new_storage, *get_storage, *disposed, *storage_at_dispose;
@@ -44,17 +47,43 @@ static void *find_slot_window;     /* what the mock FindWindow leaves in the slo
 static uint8_t next_event[EVENT];  /* what the mock event calls give, when they give one */
 static uint8_t event_got;
 
-/* The table's allocations, which --wrap=realloc routes here (CMakeLists.txt): the test makes the next one fail */
+/* The table's allocations, which --wrap=realloc routes here (CMakeLists.txt): the test makes the next one fail. Mach-O's linker has no --wrap:
+   there the test defines the functions themselves, which the calls of the code linked with it go to, and the system's are the next ones. */
+#ifdef __APPLE__
+#define __wrap_realloc realloc
+#define __wrap_gettimeofday gettimeofday
+#define __wrap_clock_gettime clock_gettime
+#define __wrap_pthread_mutex_lock pthread_mutex_lock
+#define __wrap_pthread_mutex_unlock pthread_mutex_unlock
+#define NEXT(name, ...) (((__typeof__(&name))dlsym(RTLD_NEXT, #name))(__VA_ARGS__))
+#define __real_realloc(p, size) NEXT(realloc, p, size)
+#define __real_gettimeofday(tv, tz) NEXT(gettimeofday, tv, tz)
+#define __real_clock_gettime(clock, ts) NEXT(clock_gettime, clock, ts)
+#define __real_pthread_mutex_lock(m) NEXT(pthread_mutex_lock, m)
+#define __real_pthread_mutex_unlock(m) NEXT(pthread_mutex_unlock, m)
+#else
 void *__real_realloc(void *p, size_t size);
+int __real_gettimeofday(struct timeval *tv, void *tz);
+int __real_clock_gettime(clockid_t clock, struct timespec *ts);
+int __real_pthread_mutex_lock(pthread_mutex_t *m);
+int __real_pthread_mutex_unlock(pthread_mutex_t *m);
+#endif
 static int fail_realloc;
 
-int __real_gettimeofday(struct timeval *tv, void *tz);
+/* The desk accessories' side of FindWindow: a window of an accessory has the host's address here, not the guest address that the slot holds */
+static int desk_on;
+static void *desk_seen;
+int classic_desk_window(void *window, int16_t *ref_num)
+{
+	(void)ref_num;
+	desk_seen = window;
+	return desk_on && window == find_slot_window;
+}
+
 static int fake_clock;
 static uint64_t fake_time_us, fake_asleep_us;  /* the thread's CPU time is the clock less what it spent waiting */
 enum { CPU_CLOCK_WORKS, CPU_CLOCK_FAILS, CPU_CLOCK_STUCK };
 static int cpu_clock;
-
-int __real_clock_gettime(clockid_t clock, struct timespec *ts);
 
 int __wrap_clock_gettime(clockid_t clock, struct timespec *ts)
 {
@@ -83,8 +112,6 @@ int __wrap_gettimeofday(struct timeval *tv, void *tz)
 }
 
 /* The table's lock, which --wrap=pthread_mutex_lock and --wrap=pthread_mutex_unlock route here: how deep the calling thread is in locks */
-int __real_pthread_mutex_lock(pthread_mutex_t *m);
-int __real_pthread_mutex_unlock(pthread_mutex_t *m);
 static _Thread_local unsigned lock_depth, lock_calls;
 static unsigned realloc_unlocked;
 
@@ -217,7 +244,7 @@ static uint8_t clip_region[4];
 static unsigned clip_disposed;
 static void *mock_NewRgn(void) { return clip_region; }
 static void *mock_GetPortClipRegion(void *port, void *rgn) { (void)port; return rgn; }
-static void mock_SetPortClipRegion(void *port, void *rgn) { classic_put32((uint8_t *)port + 28, (uint32_t)(uintptr_t)rgn); }
+static void mock_SetPortClipRegion(void *port, void *rgn) { classic_put32((uint8_t *)port + 28, g(rgn)); }
 static void mock_DisposeRgn(void *rgn) { clip_disposed += rgn == clip_region; }
 
 static void mock_SetClassicWindowDefinitions(void *r) { resolver = (resolver_fn)r; }
@@ -226,16 +253,20 @@ static uint8_t *wind_record;
 static uint32_t wdef_handle;  /* the handle of the last 'WDEF' asked for */
 static void *mock_GetResource(uint32_t type, int16_t id)
 {
-	static uint8_t master[4], wind_master[4];
+	static uint8_t *master, *wind_master;
 
 	(void)id;
+	if (!master) {
+		master = carve(4);
+		wind_master = carve(4);
+	}
 	if (type == 0x57494E44 && wind_record) {
-		classic_put32(wind_master, (uint32_t)(uintptr_t)wind_record);
+		classic_put32(wind_master, g(wind_record));
 		return wind_master;
 	}
 	classic_put32(master, 0x00100000u);
 	if (type == 0x57444546)
-		wdef_handle = (uint32_t)(uintptr_t)master;
+		wdef_handle = g(master);
 	return master;
 }
 static void mock_HLock(void *h) { (void)h; }
@@ -440,7 +471,7 @@ static int16_t mock_FindWindow(uint32_t where, void *slot)
 {
 	(void)where;
 	if (slot)
-		classic_put32(slot, (uint32_t)(uintptr_t)find_slot_window);
+		classic_put32(slot, g(find_slot_window));
 	return 4;
 }
 
@@ -461,6 +492,18 @@ static void mock__HIWindowProgramAddressChanged(void *window)
 
 static int old_hitoolbox;  /* one without _HIWaitNextEventFor */
 
+/* the current port is find_slot_window too, and so is the Window Manager's */
+static void mock_GetGWorld(void *port, void *gdh) { (void)gdh; classic_put32(port, g(find_slot_window)); }
+static void mock__HIWindowGetWMgrPort(void **port) { *port = find_slot_window; }
+static void *mock_GetGrayRgn(void) { return front; }
+static char *port_bits_base;
+static uint8_t mock__QDPortSetBitMap(void *port, char *base, int16_t row_bytes, const int16_t *bounds)
+{
+	(void)port; (void)row_bytes; (void)bounds;
+	port_bits_base = base;
+	return 1;
+}
+
 void (*classic_glue_import(const char *name))(void)
 {
 	static const struct { const char *n; void (*f)(void); } t[] = {
@@ -468,7 +511,7 @@ void (*classic_glue_import(const char *name))(void)
 		E(NewWindow), E(GetNewWindow), E(NewCWindow), E(GetNewCWindow), E(DisposeWindow), E(NewDialog), E(GetNewDialog),
 		E(CloseDialog), E(DisposeDialog), E(NewRgn), E(GetPortClipRegion), E(SetPortClipRegion), E(DisposeRgn), E(SetWindowKind), E(SetWRefCon), E(GetNextEvent), E(EventAvail), E(WaitNextEvent), E(FrontWindow), E(FindWindow), E(GetResource), E(HLock), E(HNoPurge),
 		E(_HIClassicScreenOn), E(_HIClassicScreenCheck), E(_HIClassicScreenRepaintChanged), E(_HIClassicScreenAcceptBlock), E(_QDFlushChangedPorts),
-		E(_QDWindowPortsComposeOnScreen), E(_HIWindowSetProgramDefinition), E(_HISetProgramWindowAddresses), E(_HIWindowProgramAddressChanged), E(SizeWindow),
+		E(_QDWindowPortsComposeOnScreen), E(_HIWindowSetProgramDefinition), E(_HISetProgramWindowAddresses), E(_HIWindowProgramAddressChanged), E(SizeWindow), E(GetGWorld), E(_HIWindowGetWMgrPort), E(GetGrayRgn), E(_QDPortSetBitMap),
 		E(CGMainDisplayID), E(CGDisplayBaseAddress), E(CGDisplayBytesPerRow), E(CGDisplayPixelsHigh),
 		E(_CGSDisplayFramebufferGeneration), E(_CGSDisplayFramebufferWrites), E(_HIWaitNextEventFor), E(_HIWaitForNewEvent), E(Microseconds),
 		{ "_HISetClassicWindowDefinitions", (void (*)(void))mock_SetClassicWindowDefinitions },
@@ -504,8 +547,6 @@ static void *hammer(void *arg)
 	}
 	return NULL;
 }
-
-static uint32_t g(const void *p) { return (uint32_t)(uintptr_t)p; }
 
 /* Dialogs in the application's storage: 170 bytes, a DialogRecord (Macintosh Toolbox Essentials, "The Dialog Record") */
 static void test_dialogs(void)
@@ -688,7 +729,13 @@ static void test_idle_trace(uint8_t *event)
 	classic_idle_trace_init();
 
 	fflush(stderr);
-	log_fd = memfd_create("classic-idle", 0);
+	{
+		FILE *tf = tmpfile();  /* memfd_create is Linux only */
+
+		log_fd = tf != NULL ? dup(fileno(tf)) : -1;
+		if (tf != NULL)
+			fclose(tf);
+	}
 	real_stderr = dup(2);
 	dup2(log_fd, 2);
 
@@ -1750,12 +1797,14 @@ static void test_idle_state_calls(uint8_t *event)
 int main(void)
 {
 	uint8_t *w1, *w2, *w3, *s1, *s2, *s3, *plain, event[EVENT], slot[4], saved[RECORD];
+	static struct cfm_posix posix_state;
+	struct cfm_host host;
+	int refused;
 
-	low = mmap((void *)(uintptr_t)LOW_AT, 1 << 20, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
-	if (low == MAP_FAILED || low != (uint8_t *)(uintptr_t)LOW_AT) {
-		puts("skipped: no memory below 4 GiB");
-		return 77;
-	}
+	refused = cfm_test_guest_memory(&posix_state, &host, LOW_AT, 1 << 20, &low, &env.base);
+	if (refused)
+		return refused;
+	classic_alias_base = env.base;
 	w1 = make_window(1);
 	w2 = make_window(2);
 	w3 = make_window(3);
@@ -1886,7 +1935,14 @@ int main(void)
 	find_slot_window = w2;
 	classic_FindWindow(0, slot);
 	CHECK("FindWindow: a window with no storage stays", classic_get32(slot) == g(w2));
+	find_slot_window = w3;
+	classic_GetGWorld(slot, NULL);
+	CHECK("GetGWorld: a window with a storage is the storage", classic_get32(slot) == g(s3));
 	CHECK("FindWindow: no slot is allowed", classic_FindWindow(0, NULL) == 4);
+	desk_on = 1;
+	find_slot_window = w1;
+	CHECK("FindWindow: a click in an accessory's window is SystemClick's, and the window is the host's, not its guest address", classic_FindWindow(0, slot) == 2 && desk_seen == w1);
+	desk_on = 0;
 
 	memcpy(saved, s1, RECORD);
 	classic_window_release_storage = mock_release_storage;
@@ -1968,6 +2024,11 @@ int main(void)
 	classic_put16(s1 + 20, 342);
 	classic_alias_before();
 	CHECK("before: a port rectangle moved, not resized, does not resize the window", sized_calls == 1 && classic_get16(w1 + 16) == 10);
+
+	classic_put32(s1 + 2, g(plain));
+	classic_put16(s1 + 6, 64);
+	classic_alias_before();
+	CHECK("before: the pixels of a BitMap written into portBits are given to QuickDraw", port_bits_base == (char *)plain);
 
 	/* nextWindow: the window behind is named by its storage, when it has one */
 	classic_put32(w1 + NEXT, g(w3));
@@ -2071,6 +2132,7 @@ int main(void)
 		static const char *const name[4] = { "NewWindow", "GetNewWindow", "NewCWindow", "GetNewCWindow" };
 		uint8_t *storage_of_call[4];
 
+		wdef_env = env;
 		wdef_env.call68k = mock_call68k;
 		classic_grafport_install(&port_manager);
 		classic_windows_bind(&wdef_env, low);
@@ -2103,6 +2165,24 @@ int main(void)
 			classic_alias_remove(ww);
 		}
 		wdef_proc = NULL;
+
+		/* the Window Manager port, and the globals that name it and the desktop region */
+		{
+			uint8_t *globals = carve(0x10000);
+			uint32_t wmgr_port, gray_rgn;
+			struct classic_error e;
+
+			classic_windows_bind(&wdef_env, globals);
+			find_slot_window = w1;
+			front = w2;
+			classic_GetWMgrPort(slot);
+			CHECK("GetWMgrPort: the port, in the variable and in the global, and the desktop region", classic_get32(slot) == g(w1)
+				&& classic_lowmem_address("WMgrPort", 4, &wmgr_port, &e) == CLASSIC_OK && classic_get32(globals + wmgr_port) == g(w1)
+				&& classic_lowmem_address("GrayRgn", 4, &gray_rgn, &e) == CLASSIC_OK && classic_get32(globals + gray_rgn) == g(w2));
+			classic_GetCWMgrPort(slot);
+			CHECK("GetCWMgrPort: the same port", classic_get32(slot) == g(w1));
+			front = NULL;
+		}
 	}
 
 	/* the table is shared with other threads (a callback that runs traps while a trap runs the Toolbox): every call takes the lock, the table
@@ -2160,12 +2240,12 @@ int main(void)
 
 		memset(out, 0xEE, sizeof out);
 		CHECK("GetAuxWin: a window with no color table of its own gives FALSE", classic_GetAuxWin(w1, out) == 0);
-		aux = (uint8_t **)(uintptr_t)classic_get32(out);
-		CHECK("GetAuxWin: and the handle of the default record", aux != NULL);
+		aux = (uint8_t **)(void *)cg_host(&env, classic_get32(out));
+		CHECK("GetAuxWin: and the handle of the default record", classic_get32(out) != 0);
 		record = *aux;
 		CHECK("GetAuxWin: the default record has no owner and no next record", classic_get32(record) == 0 && classic_get32(record + 4) == 0);
-		ctab_handle = (uint8_t **)(uintptr_t)classic_get32(record + 8);
-		CHECK("GetAuxWin: its awCTable is a handle", ctab_handle != NULL);
+		ctab_handle = (uint8_t **)(void *)cg_host(&env, classic_get32(record + 8));
+		CHECK("GetAuxWin: its awCTable is a handle", classic_get32(record + 8) != 0);
 		ctab = *ctab_handle;
 		CHECK("GetAuxWin: the table has the 13 entries of System 7 (ctSize 12)", classic_get16(ctab + 6) == 12);
 		for (i = 0; i < 13; i++)

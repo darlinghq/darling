@@ -4,6 +4,7 @@
    slots that the old-style and HFS records share. */
 #include "classic_files.h"
 
+#include <assert.h>
 #include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -126,6 +127,34 @@ CLASSIC_LATE(int16_t, FSpExchangeFiles, (const void *source, const void *dest), 
 CLASSIC_LATE(int16_t, FSpRename, (const void *spec, const void *new_name), (spec, new_name))
 
 static const struct classic_glue_env *files_env;
+
+/* A pointer field of a record holds a guest address, in a record of the program and in one of this file: the block it names, and the address
+   of a block. The glue has already moved a field that names low memory (cg_pb_in). */
+static uint8_t *named_by(const uint8_t *field)
+{
+	const uint32_t guest = classic_get32(field);
+
+	return guest == 0 ? NULL : files_env != NULL ? cg_host(files_env, guest) : (uint8_t *)(uintptr_t)guest;
+}
+
+static uint32_t address_of(const void *block)
+{
+	return files_env != NULL ? cg_guest(files_env, block) : (uint32_t)(uintptr_t)block;
+}
+
+/* The name buffers of this file that a record names, so they have a guest address: static ones, as in the 32-bit program, or where guest memory
+   has a base, those that classic_files_bind got. */
+enum { LIMIT_BUFFER, VERSION_BUFFER, NAME_BUFFERS };
+_Static_assert(NAME_BUFFERS * NAME_BUFFER == CLASSIC_FILES_NAMES_SIZE, "the block of name buffers (classic_files.h)");
+
+static uint8_t *files_names;
+
+static uint8_t *name_buffer(unsigned which)
+{
+	static uint8_t fixed[CLASSIC_FILES_NAMES_SIZE];
+
+	return (files_names != NULL ? files_names : fixed) + which * NAME_BUFFER;
+}
 
 static int16_t finish(uint8_t *pb, int16_t err)
 {
@@ -271,24 +300,26 @@ static int16_t old_record(int16_t (*serve)(void *), void *block, size_t old_size
    while the host's names are up to 255 characters. Carbon's File Manager shortens the names these calls return to 31 characters itself (as macOS does, with
    the item's ID), so this is the guard of the program's buffer for a name that still comes back longer. The call writes the name into a buffer of its own, which
    holds the name given at first (a name may be an argument as well), and the program's buffer gets the name only if the call changed it, cut to 31
-   characters. The scratch is static: the classic layer runs on one thread, and the address stays below 4 GiB as the 32-bit pointer field needs. */
+   characters. The classic layer runs on one thread, so one buffer is enough (name_buffer). */
 static int16_t limit_name(int16_t (*call)(void *), void *block, unsigned offset)
 {
-	static uint8_t given[NAME_BUFFER];
+	uint8_t *const given = name_buffer(LIMIT_BUFFER);
 	uint8_t *pb = block, *name, before[NAME_BUFFER];
+	uint32_t name_at;
 	int16_t err;
 
 	if (pb == NULL)
 		return PARAM_ERR;
-	name = (uint8_t *)(uintptr_t)classic_get32(pb + offset);
+	name_at = classic_get32(pb + offset);
+	name = named_by(pb + offset);
 	if (name == NULL)
 		return call(pb);
-	memset(given, 0, sizeof given);
+	memset(given, 0, NAME_BUFFER);
 	memcpy(given, name, 1u + name[0]);
 	memcpy(before, given, sizeof before);
-	classic_put32(pb + offset, (uint32_t)(uintptr_t)given);
+	classic_put32(pb + offset, address_of(given));
 	err = call(pb);
-	classic_put32(pb + offset, (uint32_t)(uintptr_t)name);
+	classic_put32(pb + offset, name_at);
 	if (memcmp(given, before, sizeof before) != 0) {
 		name[0] = given[0] > OLD_NAME_MAX ? OLD_NAME_MAX : given[0];
 		memcpy(name + 1, given + 1, name[0]);
@@ -309,7 +340,7 @@ static int16_t serve_PBOpenSync(void *block)
 {
 	uint8_t *pb = block;
 	int16_t ref, result;
-	const uint8_t *name = (const uint8_t *)(uintptr_t)classic_get32(pb + PB_IONAMEPTR);
+	const uint8_t *name = named_by(pb + PB_IONAMEPTR);
 
 	if (classic_sd_open_by_name(name, &ref)) {
 		classic_put16(pb + PB_IOREFNUM, (uint16_t)ref);
@@ -374,7 +405,7 @@ static int16_t extra_ptrs(int16_t (*call)(void *), void *block, const uint8_t *o
 	for (i = 0; i < count; i++) {
 		saved[i] = classic_get32(pb + offsets[i]);
 		if (files_env != NULL)
-			classic_put32(pb + offsets[i], (uint32_t)(uintptr_t)cg_ptr(files_env, saved[i]));
+			classic_put32(pb + offsets[i], cg_guest(files_env, cg_ptr(files_env, saved[i])));
 	}
 	err = call(pb);
 	for (i = 0; i < count; i++)
@@ -570,7 +601,7 @@ static int16_t serve_PBSetVolSync(void *block)
 		return finish(pb, PARAM_ERR);
 	if ((err = resolve(vref, &vol, &dir)) != 0)
 		return finish(pb, err);
-	s = (const uint8_t *)(uintptr_t)name;
+	s = named_by(pb + PB_IONAMEPTR);
 	if (vref != 0 && s != NULL && memchr(s + 1, ':', s[0]) == NULL)
 		classic_put32(pb + PB_IONAMEPTR, 0);
 	slot = classic_get32(pb + PB_IODIRID);
@@ -590,17 +621,17 @@ int16_t classic_PBSetVolSync(void *block) { return old_record(serve_PBSetVolSync
    look-up runs on a copy, so that the caller's block and name stay as they are. */
 int16_t classic_PBSetFVersSync(void *block)
 {
-	static uint8_t name[NAME_BUFFER];
+	uint8_t *const name = name_buffer(VERSION_BUFFER);
 	uint8_t *pb = block, copy[PB_FILEPARAM_END];
 	const uint8_t *given;
 
 	if (pb == NULL)
 		return PARAM_ERR;
 	memset(copy, 0, sizeof copy);
-	given = (const uint8_t *)(uintptr_t)classic_get32(pb + PB_IONAMEPTR);
+	given = named_by(pb + PB_IONAMEPTR);
 	if (given != NULL) {
 		memcpy(name, given, 1u + given[0]);
-		classic_put32(copy + PB_IONAMEPTR, (uint32_t)(uintptr_t)name);
+		classic_put32(copy + PB_IONAMEPTR, address_of(name));
 	}
 	classic_put16(copy + PB_IOVREFNUM, classic_get16(pb + PB_IOVREFNUM));
 	return finish(pb, classic_PBGetFInfoSync(copy));
@@ -666,7 +697,7 @@ int16_t classic_PBOpenWDSync(void *block)
 	}
 	if (dir == 0)
 		dir = base;
-	name = (const uint8_t *)(uintptr_t)classic_get32(pb + PB_IONAMEPTR);
+	name = named_by(pb + PB_IONAMEPTR);
 	/* the directory must exist: the specification of its (empty) name is made, which fnfErr refuses */
 	if (name != NULL && name[0] != 0)
 		err = named_dir(vol, dir, name, &dir);
@@ -774,7 +805,7 @@ static int16_t serve_PBGetWDInfoSync(void *block)
 	if (index < 0)
 		return finish(pb, PARAM_ERR);
 	/* the volume, which names the one volume (and fills the name asked for) */
-	if ((err = HGetVol((void *)(uintptr_t)classic_get32(pb + PB_IONAMEPTR), &def_vol, &def_dir)) != 0)
+	if ((err = HGetVol(named_by(pb + PB_IONAMEPTR), &def_vol, &def_dir)) != 0)
 		return finish(pb, err);
 	/* the number of another volume that the File Manager knows names that volume (its root directory): it is the volume of the answer then, and
 	   its name is the one asked for */
@@ -840,9 +871,12 @@ void classic_CreateResFile(const void *name)
    parameter in A0, whose register code is 4 as in classic_vbl.c). */
 enum { PB_IOCOMPLETION = 12, IO_COMPLETION_PROC_INFO = 0x131002, IN_PROGRESS = 1 };
 
-void classic_files_bind(const struct classic_glue_env *env)
+void classic_files_bind(const struct classic_glue_env *env, uint8_t *names)
 {
+	/* the address of a static buffer would be cut in a program over a base */
+	assert(env == NULL || (env->base == NULL) == (names == NULL));
 	files_env = env;
+	files_names = names;
 }
 
 static int16_t async(int16_t (*call)(void *), void *block)
@@ -946,11 +980,11 @@ int16_t classic_PBMakeFSSpecSync(void *block)
 
 	if (pb == NULL)
 		return PARAM_ERR;
-	spec = (void *)(uintptr_t)classic_get32(pb + PB_IOMISC);
+	spec = named_by(pb + PB_IOMISC);
 	if (spec == NULL)
 		return finish(pb, PARAM_ERR);
 	return finish(pb, classic_FSMakeFSSpec((int16_t)classic_get16(pb + PB_IOVREFNUM), (int32_t)classic_get32(pb + PB_IODIRID),
-		(const void *)(uintptr_t)classic_get32(pb + PB_IONAMEPTR), spec));
+		named_by(pb + PB_IONAMEPTR), spec));
 }
 
 /* FSMakeFSSpec(vRefNum, dirID, fileName, spec): a working directory reference number with a dirID of 0 stands for the working directory's
