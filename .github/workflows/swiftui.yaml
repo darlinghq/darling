@@ -119,7 +119,19 @@ jobs:
           file "$bin" | grep -q "arm64" || exit 1
           cp -a "$fw" dist/
         done
-        for lib in libLogging libOpenObservation libOpenAttributeGraph libOpenRenderBox; do
+        # The build leaves the binary of this private framework without its directories, which only the install makes.
+        bin=$(find build -type f -name AttributeGraph -path '*swift*' | head -n 1)
+        test -n "$bin" || { echo "no AttributeGraph in the build tree"; exit 1; }
+        file "$bin"
+        file "$bin" | grep -q "universal binary with 2 architectures" || exit 1
+        file "$bin" | grep -q "x86_64" || exit 1
+        file "$bin" | grep -q "arm64" || exit 1
+        fw=dist/AttributeGraph.framework
+        mkdir -p "$fw/Versions/A"
+        cp -a "$bin" "$fw/Versions/A/"
+        ln -s A "$fw/Versions/Current"
+        ln -s Versions/Current/AttributeGraph "$fw/AttributeGraph"
+        for lib in libLogging libOpenObservation libOpenRenderBox; do
           p=$(find build -name "$lib.dylib" | head -n 1)
           test -n "$p" || { echo "no $lib.dylib"; exit 1; }
           cp -a "$p" dist/
