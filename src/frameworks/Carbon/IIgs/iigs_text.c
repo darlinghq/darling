@@ -544,8 +544,25 @@ bool iigs_system_font_install(void)
 	return ResError() == noErr;
 }
 
-/* The system font in guest memory. Apple's font is not available, so the widths differ. Its descent is less than 2 (Toolbox Reference 1,
- * chapter 13, underlined menu items). GUESS: 7 lines above the base line and 1 below, so that it is as high as its size says.
+short iigs_system_width(const uint8_t *string)
+{
+	CGrafPtr old, port = CreateNewPort();
+	if (!port)
+		return 0;
+	GetPort(&old);
+	SetPort(port);
+	/* A new port has the system font. */
+	const short width = StringWidth(string);
+	SetPort(old);
+	DisposePort(port);
+	return width;
+}
+
+/* The system font in guest memory. Apple's font is not available, so the widths differ a little.
+ * GUESS: those of letters, digits and spaces are as close to the widths of whole words in a picture of an Apple IIgs screen as Darling's own
+ * letters allow.
+ * Its descent is less than 2 (Toolbox Reference 1, chapter 13, underlined menu items). GUESS: 7 lines above the base line and 1 below, so
+ * that it is as high as its size says.
  */
 uint16_t iigs_system_font(struct iigs_qd *qd, uint32_t *handle)
 {

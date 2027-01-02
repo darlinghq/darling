@@ -97,6 +97,25 @@ bool _HIClassicTextWidth(CFStringRef text, UInt8 face, CGFloat* width)
 	return true;
 }
 
+CGFloat _HIClassicTextHeight(void)
+{
+	Rect one = { 0, 0, 1, 1 };
+	GWorldPtr scratch = NULL;
+	CGrafPtr savedPort;
+	GDHandle savedDevice;
+	FontInfo info;
+
+	if (_QDNewSystemGWorld(&scratch, 32, &one) != noErr)
+		return 0;
+	GetGWorld(&savedPort, &savedDevice);
+	SetGWorld(scratch, NULL);
+	useSystemFont(0);
+	GetFontInfo(&info);
+	_HIRestorePortAndDevice(savedPort, savedDevice);
+	DisposeGWorld(scratch);
+	return info.ascent + info.descent;
+}
+
 bool _HIClassicTextDraw(CGContextRef ctx, CFStringRef text, UInt8 face, CGFloat x, CGFloat midY, CGColorRef color, bool rightAligned)
 {
 	Str255 string;
@@ -168,6 +187,11 @@ bool _HIClassicTextDraw(CGContextRef ctx, CFStringRef text, UInt8 face, CGFloat 
 bool _HIClassicTextWidth(CFStringRef text, UInt8 face, CGFloat* width)
 {
 	return false;
+}
+
+CGFloat _HIClassicTextHeight(void)
+{
+	return 0;
 }
 
 bool _HIClassicTextDraw(CGContextRef ctx, CFStringRef text, UInt8 face, CGFloat x, CGFloat midY, CGColorRef color, bool rightAligned)

@@ -177,6 +177,8 @@ uint16_t iigs_system_font(struct iigs_qd *qd, uint32_t *handle);
  * the font that the program draws with.
  */
 bool iigs_system_font_install(void);
+/* The width of a Pascal string in the plain system font, whatever the current port has; 0 without memory */
+short iigs_system_width(const uint8_t *string);
 void iigs_system_font_dispose(struct iigs_qd *qd);
 /* Darling's font of the family number, plain, as a font of the guest in a new block */
 uint16_t iigs_make_font(struct iigs_qd *qd, uint16_t family, uint8_t size, uint16_t owner, uint32_t *handle);
