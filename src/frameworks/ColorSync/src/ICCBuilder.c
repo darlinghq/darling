@@ -291,6 +291,30 @@ ICCDisplayProfileSpec ICCNamedProfileSpec(ICCNamedProfile which)
 				.isGray = true,
 				.curve = { 0, { 1.8 } },
 			};
+		// Display P3 primaries, D65 and the sRGB transfer function (CSS Color 4).
+		case ICCNamedDCIP3:
+			// SMPTE RP 431-2 reference projector primaries, white and exponent.
+			return (ICCDisplayProfileSpec) {
+				.description = "DCI P3",
+				.primaries = { { .680, .320 }, { .265, .690 }, { .150, .060 } },
+				.white = { .314, .351 },
+				.curve = { 0, { 2.6 } },
+			};
+		case ICCNamedROMMRGB:
+			// ISO 22028-2 ROMM RGB has a linear toe below 1/32 in the encoded domain.
+			return (ICCDisplayProfileSpec) {
+				.description = "ROMM RGB",
+				.primaries = { { .7347, .2653 }, { .1596, .8404 }, { .0366, .0001 } },
+				.white = { .3457, .3585 },
+				.curve = { 3, { 1.8, 1, 0, 1./16, 1./32 } },
+			};
+		case ICCNamedDisplayP3:
+			return (ICCDisplayProfileSpec) {
+				.description = "Display P3",
+				.primaries = { { 0.680, 0.320 }, { 0.265, 0.690 }, { 0.150, 0.060 } },
+				.white = d65,
+				.curve = { 3, { 2.4, 1.0 / 1.055, 0.055 / 1.055, 1.0 / 12.92, 0.04045 } },
+			};
 		case ICCNamedSRGB:
 			return (ICCDisplayProfileSpec) {
 				.description = "sRGB IEC61966-2.1",

@@ -101,4 +101,10 @@ bool iigs_guest_run(struct iigs_invocation *call, uint32_t target, const void *a
 bool iigs_tool_run(struct iigs_invocation *call, uint16_t number, const struct iigs_tool_argument *arguments, unsigned count,
 	unsigned result_size, uint32_t *value, uint16_t *error);
 
+/* Synchronous edit filters and their tool calls must finish in one CPU slice. The stack result of a filter is optional. */
+bool iigs_guest_run_filter(struct iigs_invocation *call, uint32_t target, const void *arguments, unsigned size, uint16_t *value);
+bool iigs_guest_run_carry(struct iigs_invocation *call, uint32_t target, const void *arguments, unsigned size, bool *carry);
+bool iigs_tool_run_filter(struct iigs_invocation *call, uint16_t number, const struct iigs_tool_argument *arguments, unsigned count,
+	unsigned result_size, uint32_t *value, uint16_t *error);
+
 #endif

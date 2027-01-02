@@ -17,8 +17,7 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// Native test: compile with src/vforce.c and run on the host:
-//   cc -O2 -I include tests/vMiscTest.c src/vforce.c -lm -o vMiscTest
+// Link with vMisc in the guest or with vforce.c and the scalar math entry points on the host.
 
 #include <libvMisc/libvMisc.h>
 #include <stdint.h>
@@ -51,8 +50,65 @@ static void expectBits(const char* what, int idx, float actual, uint32_t expecte
 	}
 }
 
+static void test_vforce_array_arguments(void)
+{
+	float numerators[] = { 12, 0, -0.0f };
+	const float denominators[] = { 3, 5, 2 };
+	const float exponents[] = { 2, 0, 3 };
+	float out[6];
+	const int count = 3;
+	const int empty = 0;
+	const int negative = -1;
+
+	vvdivf(numerators, numerators, denominators, &count);
+	expectBits("vvdivf in-place", 0, numerators[0], 0x40800000u);
+	expectBits("vvdivf", 2, numerators[2], 0x80000000u);
+
+	vvpowf(out, exponents, denominators, &count);
+	expectBits("vvpowf", 0, out[0], 0x41100000u);
+	expectBits("vvpowf", 1, out[1], 0x3f800000u);
+	expectBits("vvpowf", 2, out[2], 0x41000000u);
+	VVPOWSF_(out, exponents, denominators, &count);
+	expectBits("VVPOWSF_", 0, out[0], 0x41100000u);
+	expectBits("VVPOWSF_", 1, out[1], 0x41c80000u);
+	expectBits("VVPOWSF_", 2, out[2], 0x40800000u);
+
+	VVATAN2F_(out, numerators, denominators, &count);
+	expectBits("VVATAN2F_", 1, out[1], 0x00000000u);
+	expectBits("VVATAN2F_", 2, out[2], 0x80000000u);
+
+	vvlogf(out, numerators, &empty);
+	vvpowsf(out, exponents, denominators, &negative);
+	expectBits("nonpositive count", 2, out[2], 0x80000000u);
+
+	__float_complex_t pairs[3];
+	vvcosisinf(pairs, numerators, &count);
+	memcpy(out, pairs, sizeof(pairs));
+	expectBits("vvcosisinf real", 2, out[2], 0x3f800000u);
+	expectBits("vvcosisinf imaginary", 3, out[3], 0x00000000u);
+	expectBits("vvcosisinf imaginary", 5, out[5], 0x80000000u);
+}
+
+static void test_vvfabf_computes_absolute_values(void)
+{
+	void (*const aliases[])(float *, const float *, const int *) =
+		{ vvfabf, vvfabf_, VVFABF, VVFABF_ };
+	const float input[] = {-4, 3, -0.0f};
+	const int n = 3;
+	const uint32_t expected[] = {0x40800000u, 0x40400000u, 0x00000000u};
+	for (unsigned i = 0; i < sizeof(aliases) / sizeof(aliases[0]); ++i)
+	{
+		float out[] = {1, 2, 3};
+		aliases[i](out, input, &n);
+		for (int j = 0; j < n; ++j)
+			expectBits("vvfabf", j, out[j], expected[j]);
+	}
+}
+
 int main(void)
 {
+	test_vforce_array_arguments();
+	test_vvfabf_computes_absolute_values();
 	/* vvexpf goldens & edge cases + in-place + aliases */
 	float in_exp[] = {
 		0.0f, u2f(0x80000000u), 1.0f, u2f(0xbe45c3b2u), u2f(0xc1efc400u),

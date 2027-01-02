@@ -306,8 +306,15 @@ static void errors(void)
 static void others(void)
 {
 	check_rows(0x13, 8);
-	check_rows(0x1c, 6);
-	check_rows(0x22, 6);
+	check_rows(0x1c, 20);
+	/* Every call of TextEdit has a handler but TEGetInternalProc, which the manual reserves. */
+	unsigned edit_rows = 0;
+	for (unsigned function = 1; function < 256; ++function) {
+		const struct iigs_call *row = iigs_call_lookup(IIGS_CALL_TOOL, (uint16_t)(function << 8 | 0x22));
+		CHECK(!row || function == 0x26 || iigs_handler_for(&dispatch, row));
+		edit_rows += row != NULL;
+	}
+	CHECK(edit_rows == 37);
 	CHECK(TOOL(0x0413) == 0x0300 && TOOL(0x041c) == 0x0302 && TOOL(0x0422) == 0x0102);
 	TOOL(0x0213, m.id, 0x1800);
 	CHECK(!tool_error && TOOL(0x0613) == 0xffff && TOOL(0x061c) == 0);

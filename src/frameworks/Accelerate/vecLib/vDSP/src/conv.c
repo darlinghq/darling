@@ -375,3 +375,48 @@ void vDSP_convD(const double* A, vDSP_Stride IA, const double* F, vDSP_Stride IF
         vDSP_dotprD(A + (vDSP_Stride)n * IA, IA, F, IF, &C[(vDSP_Stride)n * IC], P);
     }
 }
+
+// Levinson recursion for a symmetric Toeplitz system. The predictor and
+// solution are updated together, using the caller's two output vectors.
+#define WIENER(T, S) \
+void vDSP_wiener##S(vDSP_Length n, const T *autocorrelation, const T *crossCorrelation, \
+                    T *out, T *auxiliary, int mode, int *status) \
+{ \
+	(void)mode; \
+	if (n == 0) \
+	{ \
+		*status = -1; \
+		return; \
+	} \
+	T residual = autocorrelation[0]; \
+	auxiliary[0] = 1; \
+	out[0] = crossCorrelation[0] / residual; \
+	for (vDSP_Length k = 1; k < n; ++k) \
+	{ \
+		T reflection = -autocorrelation[k]; \
+		T target = crossCorrelation[k]; \
+		for (vDSP_Length j = 0; j < k; ++j) \
+		{ \
+			target -= out[j] * autocorrelation[k - j]; \
+			if (j != 0) \
+				reflection -= auxiliary[j] * autocorrelation[k - j]; \
+		} \
+		reflection /= residual; \
+		for (vDSP_Length j = 1; j <= k / 2; ++j) \
+		{ \
+			const vDSP_Length mirror = k - j; \
+			const T left = auxiliary[j], right = auxiliary[mirror]; \
+			auxiliary[j] = left + reflection * right; \
+			auxiliary[mirror] = right + reflection * left; \
+		} \
+		auxiliary[k] = reflection; \
+		residual *= 1 - reflection * reflection; \
+		out[k] = target / residual; \
+		for (vDSP_Length j = 0; j < k; ++j) \
+			out[j] += out[k] * auxiliary[k - j]; \
+	} \
+	*status = 0; \
+}
+
+WIENER(float, )
+WIENER(double, D)

@@ -3,8 +3,8 @@ name: PPC toolchain recipe
 # Proves tools/ppc-toolchain/build.sh from scratch: it downloads GCC, builds the pinned cctools-port,
 # and checks the result. `recipe` stops at the stage 1 GCC; `toolchain` builds the final one (the sysroot
 # from the in-tree SDK headers, GCC with the shared libgcc and libstdc++, normalised install names) and
-# runs smoke.sh on it. Kept out of actions.yaml on purpose: that workflow's jobs sit behind the approval
-# gate and a single 5 hour DEB build. Nothing is uploaded but the logs of a failure: the toolchain is not
+# runs smoke.sh on it. Kept out of actions.yaml on purpose: that workflow's jobs sit behind a
+# single 5 hour DEB build. Nothing is uploaded but the logs of a failure: the toolchain is not
 # an artifact.
 
 on:
@@ -25,7 +25,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Same gate as actions.yaml: pull requests wait for a maintainer's approval in the
+  # ci-approval environment; every other run goes without it.
+  approval:
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    environment: ci-approval
+    steps:
+    - run: echo "Approved"
+
   recipe:
+    needs: approval
+    if: ${{ !cancelled() && (needs.approval.result == 'success' || needs.approval.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -52,6 +63,8 @@ jobs:
       run: tools/ppc-toolchain/smoke.sh stage1
 
   toolchain:
+    needs: approval
+    if: ${{ !cancelled() && (needs.approval.result == 'success' || needs.approval.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     steps:

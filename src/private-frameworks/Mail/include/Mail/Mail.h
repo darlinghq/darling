@@ -427,6 +427,13 @@ MAIL_EXPORT @interface MFLibraryIMAPStore : MFRemoteStore @end
 + (NSArray *)accountsInitializingMailboxList;
 @end
 
+@interface MFLocalAccount (Start)
+- (NSString *)displayName;
+- (NSString *)username;
+- (NSString *)hostname;
+- (BOOL)getDefaultEmailAliasDisplayName:(NSString **)displayName emailAddress:(NSString **)emailAddress;
+@end
+
 @interface MFPersistenceManager (Start)
 + (NSURL *)mailDataSupportDirectoryURL;
 @end

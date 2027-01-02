@@ -24,6 +24,7 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <math.h>
 #include <pwd.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -33,6 +34,8 @@
 #include <unistd.h>
 #include "ICCBuilder.h"
 #include "ICCProfile.h"
+#include "ICCBytes.h"
+#include "ICCTransform.h"
 
 #define SIG(a, b, c, d) (((uint32_t) (a) << 24) | ((uint32_t) (b) << 16) | ((uint32_t) (c) << 8) | (uint32_t) (d))
 
@@ -41,7 +44,9 @@ struct __ColorSyncProfile
 	CFRuntimeBase base;
 	CFDataRef data;
 	CFURLRef url;
+	char* installedPath;
 	bool isMutable;
+	bool needsHeader;
 };
 
 static void ColorSyncProfileFinalize(CFTypeRef cf)
@@ -50,6 +55,7 @@ static void ColorSyncProfileFinalize(CFTypeRef cf)
 	CFRelease(profile->data);
 	if (profile->url)
 		CFRelease(profile->url);
+	free(profile->installedPath);
 }
 
 static const CFRuntimeClass ColorSyncProfileClass = {
@@ -94,11 +100,15 @@ ColorSyncProfileRef ColorSyncProfileCreate(CFDataRef data, CFErrorRef* error)
 	if (error)
 		*error = NULL;
 
-	if (!data || !ICCProfileValidate(CFDataGetBytePtr(data), (size_t) CFDataGetLength(data)))
+	if (!data || CFGetTypeID(data) != CFDataGetTypeID())
 	{
 		setInvalidDataError(error);
 		return NULL;
 	}
+	// QUIRK: malformed ICC data fails with an empty error output. Observed on macOS
+	// 27.3 arm64, tier 2. Test: ColorSyncMacCompatibility.c, test_profile_open_errors.
+	if (!ICCProfileValidate(CFDataGetBytePtr(data), (size_t)CFDataGetLength(data)))
+		return NULL;
 
 	// An immutable copy, so the profile does not change if the caller's data is mutable and changes.
 	CFDataRef copy = CFDataCreateCopy(kCFAllocatorDefault, data);
@@ -131,6 +141,9 @@ ColorSyncProfileRef ColorSyncProfileCreateWithName(CFStringRef name)
 {
 	static const struct { CFStringRef* name; ICCNamedProfile which; } names[] = {
 		{ &kColorSyncSRGBProfile, ICCNamedSRGB },
+		{ &kColorSyncDisplayP3Profile, ICCNamedDisplayP3 },
+		{ &kColorSyncDCIP3Profile, ICCNamedDCIP3 },
+		{ &kColorSyncROMMRGBProfile, ICCNamedROMMRGB },
 		{ &kColorSyncAdobeRGB1998Profile, ICCNamedAdobeRGB1998 },
 		{ &kColorSyncITUR2020Profile, ICCNamedITUR2020 },
 		{ &kColorSyncGenericGrayGamma22Profile, ICCNamedGrayGamma22 },
@@ -172,6 +185,11 @@ ColorSyncProfileRef ColorSyncProfileCreateWithName(CFStringRef name)
 }
 
 // GUESS: a NULL or non-profile argument fails with NULL and the same error as invalid data; the page does not say.
+// The SDK annotation is non-null even on the observed draft failure path.
+#if defined(__clang__)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wnonnull"
+#endif
 CFDataRef ColorSyncProfileCopyData(ColorSyncProfileRef prof, CFErrorRef* error)
 {
 	if (error)
@@ -183,8 +201,16 @@ CFDataRef ColorSyncProfileCopyData(ColorSyncProfileRef prof, CFErrorRef* error)
 		setInvalidDataError(error);
 		return NULL;
 	}
+	// QUIRK: a new mutable profile has no serialized data until a header is set.
+	// Observed on macOS 27.3 arm64, tier 2. Test: ColorSyncMacCompatibility.c, test_profile_draft.
+	if (profile->needsHeader)
+		return NULL;
 	return CFRetain(profile->data);
 }
+
+#if defined(__clang__)
+#pragma clang diagnostic pop
+#endif
 
 // The page says the digest is "calculated as defined by the ICC specification" (ICC.1:2022, 7.2.18): MD5 over the profile with
 // the flags, rendering intent and Profile ID header fields zero. The digest is always computed: a Profile ID already stored in
@@ -195,7 +221,7 @@ ColorSyncMD5 ColorSyncProfileGetMD5(ColorSyncProfileRef prof)
 	ColorSyncMD5 md5;
 	memset(&md5, 0, sizeof md5);
 	const struct __ColorSyncProfile* profile = profileOrNull(prof);
-	if (profile && !ICCProfileComputeID(CFDataGetBytePtr(profile->data), (size_t) CFDataGetLength(profile->data), md5.digest))
+	if (profile && !profile->needsHeader && !ICCProfileComputeID(CFDataGetBytePtr(profile->data), (size_t) CFDataGetLength(profile->data), md5.digest))
 		memset(&md5, 0, sizeof md5);
 	return md5;
 }
@@ -206,7 +232,7 @@ static bool signatureFromString(CFStringRef string, uint32_t* outSignature)
 {
 	uint8_t bytes[4];
 	CFIndex used = 0;
-	if (!string || CFStringGetLength(string) != 4)
+	if (!string || CFGetTypeID(string) != CFStringGetTypeID() || CFStringGetLength(string) != 4)
 		return false;
 	if (CFStringGetBytes(string, CFRangeMake(0, 4), kCFStringEncodingISOLatin1, 0, false, bytes, sizeof bytes, &used) != 4 || used != 4)
 		return false;
@@ -389,7 +415,7 @@ ColorSyncProfileRef ColorSyncProfileCreateWithURL(CFURLRef url, CFErrorRef* erro
 {
 	if (error)
 		*error = NULL;
-	if (!url)
+	if (!url || CFGetTypeID(url) != CFURLGetTypeID())
 		return NULL;
 
 	CFDataRef data = copyFileData(url);
@@ -401,6 +427,29 @@ ColorSyncProfileRef ColorSyncProfileCreateWithURL(CFURLRef url, CFErrorRef* erro
 	if (prof)
 		((struct __ColorSyncProfile*) prof)->url = CFRetain(url);
 	return prof;
+}
+
+ColorSyncProfileRef ColorSyncProfileCreateWithURLAndOptions(CFURLRef url, CFDictionaryRef options, CFErrorRef* error)
+{
+	if (options && CFGetTypeID(options) != CFDictionaryGetTypeID())
+	{
+		setInvalidDataError(error);
+		return NULL;
+	}
+	CFTypeRef skip = options ? CFDictionaryGetValue(options, kColorSyncDoNotValidateProfiles) : NULL;
+	if (skip && CFGetTypeID(skip) != CFBooleanGetTypeID())
+	{
+		setInvalidDataError(error);
+		return NULL;
+	}
+	// The loader always checks tag bounds. An explicit validation request also checks ICC structure.
+	ColorSyncProfileRef profile = ColorSyncProfileCreateWithURL(url, error);
+	if (profile && skip && !CFBooleanGetValue(skip) && !ColorSyncProfileVerify(profile, error, NULL))
+	{
+		CFRelease(profile);
+		return NULL;
+	}
+	return profile;
 }
 
 // Observed on macOS 26.7.3 and 10.14.4: a profile that was not created from a URL, a NULL argument and an argument
@@ -425,7 +474,10 @@ ColorSyncMutableProfileRef ColorSyncProfileCreateMutableCopy(ColorSyncProfileRef
 		return NULL;
 	ColorSyncProfileRef copy = ColorSyncProfileCreate(source->data, NULL);
 	if (copy)
-		((struct __ColorSyncProfile*) copy)->isMutable = true;
+	{
+		copy->isMutable = true;
+		copy->needsHeader = source->needsHeader;
+	}
 	return copy;
 }
 
@@ -436,15 +488,26 @@ ColorSyncMutableProfileRef ColorSyncProfileCreateMutableCopy(ColorSyncProfileRef
 // (CMDateTime), and the device attributes are two 32-bit words (`UInt32 deviceAttributes[2]`), not one 64-bit number;
 // the Profile ID and the reserved bytes are bytes. See ICCHeaderSwapFields. A NULL or non-profile argument gives NULL, which
 // the page says is the failure result.
+// The SDK annotation is non-null even on the observed draft failure path.
+#if defined(__clang__)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wnonnull"
+#endif
 CFDataRef ColorSyncProfileCopyHeader(ColorSyncProfileRef prof)
 {
 	const struct __ColorSyncProfile* profile = profileOrNull(prof);
-	if (!profile)
+	// QUIRK: before SetHeader, a new mutable profile has no header to copy.
+	// Observed on macOS 27.3 arm64, tier 2. Test: ColorSyncMacCompatibility.c, test_profile_draft.
+	if (!profile || profile->needsHeader)
 		return NULL;
 	uint8_t header[ICC_HEADER_SIZE];
 	ICCHeaderSwapFields(CFDataGetBytePtr(profile->data), header);
 	return CFDataCreate(kCFAllocatorDefault, header, sizeof header);
 }
+
+#if defined(__clang__)
+#pragma clang diagnostic pop
+#endif
 
 // The function has no result. Observed on macOS 26.7.3 and 10.14.4: a profile that is not mutable, a NULL profile, a non-profile
 // and a header that is not 128 bytes leave the profile as it was, without a result. The header, taken in the layout of
@@ -455,7 +518,7 @@ CFDataRef ColorSyncProfileCopyHeader(ColorSyncProfileRef prof)
 void ColorSyncProfileSetHeader(ColorSyncMutableProfileRef prof, CFDataRef header)
 {
 	struct __ColorSyncProfile* profile = (struct __ColorSyncProfile*) profileOrNull(prof);
-	if (!profile || !profile->isMutable || !header || CFDataGetLength(header) != ICC_HEADER_SIZE)
+	if (!profile || !profile->isMutable || !header || CFGetTypeID(header) != CFDataGetTypeID() || CFDataGetLength(header) != ICC_HEADER_SIZE)
 		return;
 
 	const CFIndex length = CFDataGetLength(profile->data);
@@ -471,6 +534,7 @@ void ColorSyncProfileSetHeader(ColorSyncMutableProfileRef prof, CFDataRef header
 		return;
 	CFRelease(profile->data);
 	profile->data = frozen;
+	profile->needsHeader = false;
 }
 
 #ifndef __LP64__
@@ -485,6 +549,7 @@ bool _ColorSyncProfileReplaceData(ColorSyncProfileRef reference, CFDataRef data)
 		return false;
 	CFRelease(profile->data);
 	profile->data = copy;
+	profile->needsHeader = false;
 	return true;
 }
 #endif
@@ -610,6 +675,22 @@ static CFDictionaryRef createProfileInfo(ColorSyncProfileRef prof)
 // returns false stops the iteration. A seed is written when the pointer is not NULL: it changes when the set of profile files,
 // their sizes or their modification times change (GUESS: the original's seed is a counter of its cache, not a hash). Every call lists
 // all profiles, so kColorSyncWaitForCacheReply, the only option the header names, changes nothing. The error is cleared.
+static void userProfileFolder(char userFolder[PATH_MAX])
+{
+	const char* home = getenv("HOME");
+	struct passwd pwEntry, *pw = NULL;
+	char pwBuffer[4096];
+	if (!(home && home[0]) && getpwuid_r(getuid(), &pwEntry, pwBuffer, sizeof pwBuffer, &pw) == 0 && pw)
+		home = pw->pw_dir;
+	userFolder[0] = 0;
+	if (home && home[0])
+	{
+		const int written = snprintf(userFolder, PATH_MAX, "%s/Library/ColorSync/Profiles", home);
+		if (written < 0 || (size_t) written >= PATH_MAX)
+			userFolder[0] = '\0'; // truncated: skip the user folder
+	}
+}
+
 void ColorSyncIterateInstalledProfilesWithOptions(ColorSyncProfileIterateCallback callBack, uint32_t* seed, void* userInfo, CFDictionaryRef options, CFErrorRef* error)
 {
 	(void) options;
@@ -617,18 +698,8 @@ void ColorSyncIterateInstalledProfilesWithOptions(ColorSyncProfileIterateCallbac
 		*error = NULL;
 
 	struct profileList list = { .seed = 2166136261u };
-	const char* home = getenv("HOME");
-	struct passwd pwEntry, *pw = NULL;
-	char pwBuffer[4096];
-	if (!(home && home[0]) && getpwuid_r(getuid(), &pwEntry, pwBuffer, sizeof pwBuffer, &pw) == 0 && pw)
-		home = pw->pw_dir;
-	char userFolder[PATH_MAX] = "";
-	if (home && home[0])
-	{
-		const int written = snprintf(userFolder, sizeof userFolder, "%s/Library/ColorSync/Profiles", home);
-		if (written < 0 || (size_t) written >= sizeof userFolder)
-			userFolder[0] = '\0'; // truncated: skip the user folder
-	}
+	char userFolder[PATH_MAX];
+	userProfileFolder(userFolder);
 	const char* folders[3] = { "/System/Library/ColorSync/Profiles", "/Library/ColorSync/Profiles", userFolder };
 	for (int i = 0; i < 3; i++)
 	{
@@ -636,7 +707,8 @@ void ColorSyncIterateInstalledProfilesWithOptions(ColorSyncProfileIterateCallbac
 			continue;
 		const size_t first = list.count;
 		collectProfileFiles(&list, folders[i]);
-		qsort(list.paths + first, list.count - first, sizeof(char*), comparePaths);
+		if (list.count > first)
+			qsort(list.paths + first, list.count - first, sizeof(char*), comparePaths);
 	}
 	for (size_t i = 0; i < list.count; i++)
 	{
@@ -676,4 +748,611 @@ void ColorSyncIterateInstalledProfilesWithOptions(ColorSyncProfileIterateCallbac
 void ColorSyncIterateInstalledProfiles(ColorSyncProfileIterateCallback callBack, uint32_t* seed, void* userInfo, CFErrorRef* error)
 {
 	ColorSyncIterateInstalledProfilesWithOptions(callBack, seed, userInfo, NULL, error);
+}
+
+// A new editable profile has an ICC v4 header and an empty tag table.
+ColorSyncMutableProfileRef ColorSyncProfileCreateMutable(void)
+{
+	uint8_t bytes[ICC_HEADER_SIZE + 4] = {0};
+	ICCWrite32(bytes, sizeof bytes);
+	ICCWrite32(bytes + 8, 0x04300000);
+	ICCWrite32(bytes + 36, SIG('a','c','s','p'));
+	ICCWrite32(bytes + 68, 0xf6d6);
+	ICCWrite32(bytes + 72, 0x10000);
+	ICCWrite32(bytes + 76, 0xd32d);
+	CFDataRef data = CFDataCreate(NULL, bytes, sizeof bytes);
+	if (!data)
+		return NULL;
+	ColorSyncMutableProfileRef profile = ColorSyncProfileCreate(data, NULL);
+	CFRelease(data);
+	if (profile)
+	{
+		profile->isMutable = true;
+		profile->needsHeader = true;
+	}
+	return profile;
+}
+
+typedef struct {
+	ICCTag tag;
+	uint32_t newOffset, index;
+	bool added;
+} EditableTag;
+
+static int compareTagOffsets(const void* lhs, const void* rhs)
+{
+	const EditableTag* a = lhs;
+	const EditableTag* b = rhs;
+	if (a->added != b->added)
+		return a->added ? 1 : -1;
+	if (a->tag.offset != b->tag.offset)
+		return a->tag.offset < b->tag.offset ? -1 : 1;
+	if (a->tag.size != b->tag.size)
+		return a->tag.size < b->tag.size ? -1 : 1;
+	return 0;
+}
+
+static void changeTag(ColorSyncMutableProfileRef ref, CFStringRef signature, CFDataRef replacement)
+{
+	struct __ColorSyncProfile* profile = (struct __ColorSyncProfile*)profileOrNull(ref);
+	uint32_t sig;
+	if (!profile || !profile->isMutable || !signatureFromString(signature, &sig) ||
+		(replacement && CFGetTypeID(replacement) != CFDataGetTypeID()))
+		return;
+	const CFIndex length = CFDataGetLength(profile->data);
+	const uint8_t* old = CFDataGetBytePtr(profile->data);
+	const uint32_t count = ICCProfileTagCount(old);
+	const size_t replacementSize = replacement ? (size_t)CFDataGetLength(replacement) : 0;
+	if ((size_t)count >= SIZE_MAX / sizeof(EditableTag) || replacementSize > UINT32_MAX)
+		return;
+	EditableTag* entries = calloc((size_t)count + 1, sizeof *entries);
+	if (!entries)
+		return;
+	size_t n = 0;
+	bool changed = replacement != NULL;
+	for (uint32_t i = 0; i < count; i++)
+	{
+		ICCTag tag = ICCProfileTagAt(old, i);
+		if (tag.signature == sig)
+		{
+			changed = true;
+			continue;
+		}
+		entries[n] = (EditableTag){ .tag = tag, .index = n };
+		n++;
+	}
+	if (replacement)
+	{
+		entries[n] = (EditableTag){ .tag = { sig, 0, replacementSize }, .index = n, .added = true };
+		n++;
+	}
+	if (!changed || n > (LONG_MAX - ICC_HEADER_SIZE - 4)/12)
+	{
+		free(entries);
+		return;
+	}
+	qsort(entries, n, sizeof *entries, compareTagOffsets);
+
+	const size_t maxSize = LONG_MAX < UINT32_MAX ? LONG_MAX : UINT32_MAX;
+	size_t end = ICC_HEADER_SIZE + 4 + 12*n;
+	for (size_t i = 0; i < n; i++)
+	{
+		EditableTag* entry = &entries[i];
+		const size_t size = entry->tag.size, pad = (4 - size%4)%4;
+		if (i && !compareTagOffsets(entry, entry - 1))
+		{
+			entry->newOffset = entries[i-1].newOffset; // ICC permits several signatures to share their data.
+			continue;
+		}
+		if ((!entry->added && (entry->tag.offset > (size_t)length || size > (size_t)length - entry->tag.offset)) ||
+			(i && !entry->added && entry->tag.offset - entries[i-1].tag.offset < entries[i-1].tag.size) ||
+			end > maxSize || size > maxSize - end || pad > maxSize - end - size)
+		{
+			free(entries);
+			return;
+		}
+		entry->newOffset = end;
+		end += size + pad;
+	}
+
+	uint8_t* bytes = calloc(1, end);
+	if (bytes)
+	{
+		memcpy(bytes, old, ICC_HEADER_SIZE);
+		ICCWrite32(bytes, end);
+		ICCWrite32(bytes + ICC_HEADER_SIZE, n);
+		for (size_t i = 0; i < n; i++)
+		{
+			const EditableTag* e = &entries[i];
+			uint8_t* table = bytes + ICC_HEADER_SIZE + 4 + 12*e->index;
+			ICCWrite32(table, e->tag.signature);
+			ICCWrite32(table + 4, e->newOffset);
+			ICCWrite32(table + 8, e->tag.size);
+			if (e->tag.size && (!i || compareTagOffsets(e, e - 1)))
+				memcpy(bytes + e->newOffset, e->added ? CFDataGetBytePtr(replacement) : old + e->tag.offset, e->tag.size);
+		}
+		if (bytes[8] == 4)
+			ICCProfileComputeID(bytes, end, bytes + 84);
+		CFDataRef data = CFDataCreate(NULL, bytes, (CFIndex)end);
+		if (data)
+		{
+			CFRelease(profile->data);
+			profile->data = data;
+		}
+		free(bytes);
+	}
+	free(entries);
+}
+
+void ColorSyncProfileSetTag(ColorSyncMutableProfileRef prof, CFStringRef signature, CFDataRef data)
+{
+	if (data)
+		changeTag(prof, signature, data);
+}
+
+void ColorSyncProfileRemoveTag(ColorSyncMutableProfileRef prof, CFStringRef signature)
+{
+	changeTag(prof, signature, NULL);
+}
+
+bool ColorSyncProfileVerify(ColorSyncProfileRef prof, CFErrorRef* errors, CFErrorRef* warnings)
+{
+	const struct __ColorSyncProfile* profile = profileOrNull(prof);
+	if (errors)
+		*errors = NULL;
+	if (warnings)
+		*warnings = NULL;
+	bool valid = profile && !profile->needsHeader && ICCVerifyProfile(CFDataGetBytePtr(profile->data), CFDataGetLength(profile->data));
+	if (!valid)
+		setInvalidDataError(errors);
+	return valid;
+}
+
+static double estimateCurve(const ICCTransferCurve* curve)
+{
+	if (!curve->count && !curve->function)
+		return curve->p[0] ? curve->p[0] : 1;
+
+	// QUIRK: nominal estimates for piecewise and sampled curves are rounded to tenths,
+	// and a lifted black does not give a gamma estimate. Observed on macOS 27.3 arm64,
+	// tier 2. Test: ColorSyncMacCompatibility.c, test_profile_gamma.
+	if (fabs(ICCEvaluateCurve(curve, 0)) > 1e-6)
+		return 0;
+	double sum = 0, weight = 0;
+	// GUESS: use a midtone fit to estimate the equivalent power for non-power curves.
+	for (unsigned j = 16; j <= 20; j++)
+	{
+		double x = log(j/64.), y = ICCEvaluateCurve(curve, j/64.);
+		if (y <= 0 || y > 1)
+			return 0;
+		sum += x*log(y);
+		weight += x*x;
+	}
+	return round(10*sum/weight)/10;
+}
+
+float ColorSyncProfileEstimateGamma(ColorSyncProfileRef prof, CFErrorRef* error)
+{
+	const struct __ColorSyncProfile* profile = profileOrNull(prof);
+	if (error)
+		*error = NULL;
+	if (!profile)
+	{
+		setInvalidDataError(error);
+		return 0;
+	}
+
+	const uint8_t* bytes = CFDataGetBytePtr(profile->data);
+	uint32_t colorSpace = ICCRead32(bytes + 16);
+	unsigned n = colorSpace == ICC_GRAY ? 1 : colorSpace == ICC_RGB ? 3 : 0;
+	const char* channels = n == 1 ? "k" : "rgb";
+	double sum = 0;
+	for (unsigned i = 0; i < n; i++)
+	{
+		ICCTag tag;
+		size_t used;
+		ICCTransferCurve curve;
+		if (!ICCProfileFindTag(bytes, SIG(channels[i],'T','R','C'), &tag) ||
+			!ICCReadCurve(bytes + tag.offset, tag.size, &curve, &used))
+			return 0;
+		double estimated = estimateCurve(&curve);
+		if (!estimated)
+			return 0;
+		sum += estimated;
+	}
+	return n ? (float)(sum/n) : 0;
+}
+
+float ColorSyncProfileEstimateGammaWithDisplayID(const int32_t displayID, CFErrorRef* error)
+{
+	ColorSyncProfileRef profile = ColorSyncProfileCreateWithDisplayID((uint32_t)displayID);
+	// QUIRK: an unknown display supplies the default sRGB gamma without an error.
+	// Observed on macOS 27.3 arm64, tier 2. Test: ColorSyncMacCompatibility.c, test_profile_gamma.
+	if (!profile)
+		profile = ColorSyncProfileCreateWithName(kColorSyncSRGBProfile);
+	if (!profile)
+	{
+		setInvalidDataError(error);
+		return 0;
+	}
+	float gamma = ColorSyncProfileEstimateGamma(profile, error);
+	CFRelease(profile);
+	return gamma;
+}
+
+static bool hasCodedTransfer(ColorSyncProfileRef prof, unsigned characteristic)
+{
+	const struct __ColorSyncProfile* profile = profileOrNull(prof);
+	if (!profile)
+		return false;
+	const uint8_t* bytes = CFDataGetBytePtr(profile->data);
+	const uint32_t signature = ICC_SIG('c','i','c','p');
+	ICCTag tag;
+	if (!ICCProfileFindTag(bytes, signature, &tag) || tag.size != 12)
+		return false;
+	const uint8_t* data = bytes + tag.offset;
+	// ITU-T H.273 defines the transfer characteristic in the second CICP field.
+	// CICP classification of edited profiles was observed on macOS 27.3.
+	return ICCRead32(data) == signature && data[9] == characteristic;
+}
+
+bool ColorSyncProfileIsHLGBased(ColorSyncProfileRef prof)
+{
+	return hasCodedTransfer(prof, 18);
+}
+
+bool ColorSyncProfileIsPQBased(ColorSyncProfileRef prof)
+{
+	return hasCodedTransfer(prof, 16);
+}
+
+bool ColorSyncProfileIsWideGamut(ColorSyncProfileRef prof)
+{
+	const struct __ColorSyncProfile* profile = profileOrNull(prof);
+	if (!profile)
+		return false;
+	const uint8_t* data = CFDataGetBytePtr(profile->data);
+	double xy[3][2];
+	for (unsigned i = 0; i < 3; i++)
+	{
+		double xyz[3];
+		if (!ICCReadXYZTag(data, SIG("rgb"[i],'X','Y','Z'), xyz))
+			return false;
+		double sum = xyz[0] + xyz[1] + xyz[2];
+		if (sum <= 0)
+			return false;
+		xy[i][0] = xyz[0] / sum;
+		xy[i][1] = xyz[1] / sum;
+	}
+	// GUESS: use a fixed area threshold just above the D50-adapted sRGB primary triangle.
+	double twiceArea = (xy[1][0] - xy[0][0])*(xy[2][1] - xy[0][1]) -
+		(xy[2][0] - xy[0][0])*(xy[1][1] - xy[0][1]);
+	return fabs(twiceArea) > .244;
+}
+
+static const uint8_t* videoGammaTag(ColorSyncProfileRef prof, size_t* length)
+{
+	const struct __ColorSyncProfile* profile = profileOrNull(prof);
+	if (!profile)
+		return NULL;
+	const uint8_t* bytes = CFDataGetBytePtr(profile->data);
+	ICCTag tag;
+	uint32_t signature = SIG('v','c','g','t');
+	if (!ICCProfileFindTag(bytes, signature, &tag) || tag.size < 12 ||
+		ICCRead32(bytes + tag.offset) != signature)
+		return NULL;
+	*length = tag.size;
+	return bytes + tag.offset;
+}
+
+bool ColorSyncProfileGetDisplayTransferFormulaFromVCGT(ColorSyncProfileRef prof,
+	float* redMin, float* redMax, float* redGamma, float* greenMin, float* greenMax,
+	float* greenGamma, float* blueMin, float* blueMax, float* blueGamma)
+{
+	size_t length;
+	const uint8_t* tag = videoGammaTag(prof, &length);
+	if (!tag || length < 48 || ICCRead32(tag + 8) != 1)
+		return false;
+	float* outputs[] = { redGamma, redMin, redMax, greenGamma, greenMin, greenMax, blueGamma, blueMin, blueMax };
+	float values[9];
+	for (unsigned i = 0; i < 9; i++)
+		values[i] = ICCRead32(tag + 12 + 4*i) / 65536.f;
+	for (unsigned c = 0; c < 3; c++)
+		if (values[c*3] <= 0 || values[c*3+1] > values[c*3+2] || values[c*3+2] > 1)
+			return false;
+	for (unsigned i = 0; i < 9; i++)
+		if (outputs[i])
+			*outputs[i] = values[i];
+	return true;
+}
+
+CFDataRef ColorSyncProfileCreateDisplayTransferTablesFromVCGT(ColorSyncProfileRef prof, size_t* nSamples)
+{
+	if (nSamples)
+		*nSamples = 0;
+	size_t length;
+	const uint8_t* tag = videoGammaTag(prof, &length);
+	// QUIRK: only a sampled VCGT gives tables. A formula and a three-entry table
+	// both return NULL and clear the count. Observed on macOS 27.3 arm64, tier 2.
+	// Test: ColorSyncRobustness.c, vcgt.
+	if (!tag || length < 18 || ICCRead32(tag + 8) != 0)
+		return NULL;
+	unsigned channels = ICCRead16(tag + 12), count = ICCRead16(tag + 14), width = ICCRead16(tag + 16);
+	// GUESS: reject counts below the verified lower bound. Counts 10 through 14 remain unmeasured.
+	if ((channels != 1 && channels != 3) || (width != 1 && width != 2) ||
+		count < 15 || count > (length - 18)/(channels*width))
+		return NULL;
+
+	// Three native-endian float planes were observed on macOS 27.3.
+	float* samples = malloc(3 * count * sizeof *samples);
+	if (!samples)
+		return NULL;
+	for (unsigned c = 0; c < 3; c++)
+		for (unsigned i = 0; i < count; i++)
+		{
+			const size_t j = (channels == 1 ? 0 : c)*count + i;
+			samples[c*count+i] = width == 1 ? tag[18+j]/255.f : ICCRead16(tag+18+2*j)/65535.f;
+		}
+	CFDataRef data = CFDataCreate(NULL, (const uint8_t*)samples, 3 * count * sizeof *samples);
+	free(samples);
+	if (data && nSamples)
+		*nSamples = count;
+	return data;
+}
+
+// Darling cannot decode or create adaptive gain curve metadata without a defined representation.
+bool ColorSyncProfileContainsHeadroomAdaptiveGainCurve(ColorSyncProfileRef prof)
+{
+	(void)prof;
+	return false;
+}
+
+CFDictionaryRef ColorSyncProfileCopyHeadroomAdaptiveGainCurveInfoDictionary(ColorSyncProfileRef prof)
+{
+	(void)prof;
+	return NULL;
+}
+
+CFDataRef ColorSyncProfileCopyHeadroomAdaptiveGainCurveMetadata(ColorSyncProfileRef prof)
+{
+	(void)prof;
+	return NULL;
+}
+
+ColorSyncProfileRef ColorSyncProfileCreateCopyWithHeadroomAdaptiveGainCurveInfoDictionary(
+	ColorSyncProfileRef prof, CFDictionaryRef info)
+{
+	(void)prof;
+	(void)info;
+	return NULL;
+}
+
+ColorSyncProfileRef ColorSyncProfileCreateCopyWithHeadroomAdaptiveGainCurveMetadata(
+	ColorSyncProfileRef prof, CFDataRef metadata, CFDictionaryRef options)
+{
+	(void)prof;
+	(void)metadata;
+	(void)options;
+	return NULL;
+}
+
+// Open each directory relative to the preceding one so a path cannot escape through a symlink.
+static int openProfileParent(char* path, bool create, const char** name)
+{
+	if (path[0] != '/')
+	{
+		errno = EINVAL;
+		return -1;
+	}
+	int fd = open("/", O_RDONLY | O_DIRECTORY);
+	char* p = path + 1;
+	while (fd >= 0)
+	{
+		char* end = strchr(p, '/');
+		if (end)
+			*end = 0;
+		if (!p[0] || !strcmp(p, ".") || !strcmp(p, ".."))
+		{
+			close(fd);
+			errno = EINVAL;
+			return -1;
+		}
+		if (!end)
+		{
+			*name = p;
+			return fd;
+		}
+		int next = openat(fd, p, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+		if (next < 0 && create && errno == ENOENT && (mkdirat(fd, p, 0755) == 0 || errno == EEXIST))
+			next = openat(fd, p, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+		close(fd);
+		*end = '/';
+		fd = next;
+		p = end + 1;
+	}
+	return -1;
+}
+
+static void ioError(CFErrorRef* error, int code)
+{
+	if (error)
+		*error = CFErrorCreate(NULL, kCFErrorDomainPOSIX, code, NULL);
+}
+
+static bool writeProfile(int dir, const char* name, CFDataRef data)
+{
+	static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+	static unsigned serial;
+	char temp[64];
+	int fd = -1;
+	// Exclusive creation and linking give all-or-nothing publication and keep any older profile.
+	for (unsigned i = 0; i < 128; i++)
+	{
+		pthread_mutex_lock(&lock);
+		const unsigned number = serial++;
+		pthread_mutex_unlock(&lock);
+		snprintf(temp, sizeof temp, ".colorsync-%ld-%u", (long)getpid(), number);
+		fd = openat(dir, temp, O_WRONLY | O_CREAT | O_EXCL, 0644);
+		if (fd >= 0 || errno != EEXIST)
+			break;
+	}
+	if (fd < 0)
+		return false;
+	const uint8_t* p = CFDataGetBytePtr(data);
+	size_t remaining = CFDataGetLength(data);
+	bool ok = true;
+	while (remaining)
+	{
+		ssize_t n = write(fd, p, remaining < 65536 ? remaining : 65536);
+		if (n < 0 && errno == EINTR)
+			continue;
+		if (n <= 0)
+		{
+			ok = false;
+			break;
+		}
+		p += n;
+		remaining -= (size_t)n;
+	}
+	int saved = errno;
+	if (close(fd) && ok)
+	{
+		ok = false;
+		saved = errno;
+	}
+	if (ok && linkat(dir, temp, dir, name, 0))
+	{
+		ok = false;
+		saved = errno;
+	}
+	unlinkat(dir, temp, 0);
+	errno = saved;
+	return ok;
+}
+
+static bool profileSubpath(CFStringRef string, char relative[PATH_MAX])
+{
+	CFIndex count, length = CFStringGetLength(string);
+	if (!length || CFStringGetBytes(string, CFRangeMake(0, length), kCFStringEncodingUTF8, 0,
+		false, (uint8_t*)relative, PATH_MAX - 1, &count) != length || memchr(relative, 0, (size_t)count))
+		return false;
+	relative[count] = 0;
+	for (const char* start = relative;;)
+	{
+		const char* slash = strchr(start, '/');
+		size_t n = slash ? (size_t)(slash - start) : strlen(start);
+		if (!n || (n == 1 && start[0] == '.') || (n == 2 && start[0] == '.' && start[1] == '.'))
+			return false;
+		if (!slash)
+			return true;
+		start = slash + 1;
+	}
+}
+
+static pthread_mutex_t repositoryLock = PTHREAD_MUTEX_INITIALIZER;
+
+bool ColorSyncProfileInstall(ColorSyncProfileRef prof, CFStringRef domain, CFStringRef subpath, CFErrorRef* error)
+{
+	if (error)
+		*error = NULL;
+	struct __ColorSyncProfile* profile = (struct __ColorSyncProfile*)profileOrNull(prof);
+	char folder[PATH_MAX] = "/Library/ColorSync/Profiles";
+	if (!profile || !domain || CFGetTypeID(domain) != CFStringGetTypeID() ||
+		!subpath || CFGetTypeID(subpath) != CFStringGetTypeID())
+	{
+		setInvalidDataError(error);
+		return false;
+	}
+	if (CFEqual(domain, kColorSyncProfileUserDomain))
+		userProfileFolder(folder);
+	else if (!CFEqual(domain, kColorSyncProfileComputerDomain))
+		folder[0] = 0;
+	char relative[PATH_MAX], path[PATH_MAX];
+	if (!folder[0] || !profileSubpath(subpath, relative) || !ColorSyncProfileVerify(prof, NULL, NULL))
+	{
+		setInvalidDataError(error);
+		return false;
+	}
+	// GUESS: subpath is a relative filename with optional parent directories.
+	const char* basename = strrchr(relative, '/');
+	const char* extension = hasProfileExtension(basename ? basename + 1 : relative) ? "" : ".icc";
+	int n = snprintf(path, sizeof path, "%s/%s%s", folder, relative, extension);
+	if (n < 0 || (size_t)n >= sizeof path)
+	{
+		ioError(error, ENAMETOOLONG);
+		return false;
+	}
+	char* saved = strdup(path);
+	if (!saved)
+	{
+		ioError(error, ENOMEM);
+		return false;
+	}
+	const char* name;
+	int dir = openProfileParent(path, true, &name);
+	bool ok = dir >= 0 && writeProfile(dir, name, profile->data);
+	int code = errno;
+	if (dir >= 0)
+		close(dir);
+	if (!ok)
+	{
+		free(saved);
+		ioError(error, code);
+		return false;
+	}
+	pthread_mutex_lock(&repositoryLock);
+	free(profile->installedPath);
+	profile->installedPath = saved;
+	pthread_mutex_unlock(&repositoryLock);
+	return true;
+}
+
+static bool pathInFolder(const char* path, const char* folder)
+{
+	size_t n = strlen(folder);
+	return n && strncmp(path, folder, n) == 0 && path[n] == '/';
+}
+
+bool ColorSyncProfileUninstall(ColorSyncProfileRef prof, CFErrorRef* error)
+{
+	if (error)
+		*error = NULL;
+	struct __ColorSyncProfile* profile = (struct __ColorSyncProfile*)profileOrNull(prof);
+	char path[PATH_MAX], folder[PATH_MAX];
+	if (!profile)
+	{
+		setInvalidDataError(error);
+		return false;
+	}
+	pthread_mutex_lock(&repositoryLock);
+	if (profile->installedPath)
+		memcpy(path, profile->installedPath, strlen(profile->installedPath)+1);
+	else if (!profile->url || !CFURLGetFileSystemRepresentation(profile->url, true, (uint8_t*)path, sizeof path))
+	{
+		pthread_mutex_unlock(&repositoryLock);
+		setInvalidDataError(error);
+		return false;
+	}
+	userProfileFolder(folder);
+	if (!pathInFolder(path, folder) && !pathInFolder(path, "/Library/ColorSync/Profiles"))
+	{
+		pthread_mutex_unlock(&repositoryLock);
+		ioError(error, EACCES);
+		return false;
+	}
+	const char* name;
+	int dir = openProfileParent(path, false, &name);
+	bool ok = dir >= 0 && unlinkat(dir, name, 0) == 0;
+	int code = errno;
+	if (dir >= 0)
+		close(dir);
+	if (ok)
+	{
+		free(profile->installedPath);
+		profile->installedPath = NULL;
+	}
+	pthread_mutex_unlock(&repositoryLock);
+	if (!ok)
+		ioError(error, code);
+	return ok;
 }

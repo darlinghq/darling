@@ -102,6 +102,11 @@ bool ICCProfileValidate(const uint8_t* data, size_t length)
 	return true;
 }
 
+// ICC profile IDs and ColorSync fragment identifiers require MD5 for compatibility.
+#if defined(__clang__)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+#endif
 static void ICCDigestUpdate(CC_MD5_CTX* context, const uint8_t* bytes, size_t length)
 {
 	// CC_MD5_Update takes a 32-bit length.
@@ -112,6 +117,14 @@ static void ICCDigestUpdate(CC_MD5_CTX* context, const uint8_t* bytes, size_t le
 		bytes += chunk;
 		length -= chunk;
 	}
+}
+
+void ICCDigestBytes(const uint8_t* data, size_t length, uint8_t outDigest[16])
+{
+	CC_MD5_CTX context;
+	CC_MD5_Init(&context);
+	ICCDigestUpdate(&context, data, length);
+	CC_MD5_Final(outDigest, &context);
 }
 
 // QUIRK: the digest covers every byte held, not only the number of bytes the size field gives, and the size field never
@@ -145,6 +158,10 @@ bool ICCProfileComputeID(const uint8_t* data, size_t length, uint8_t outDigest[1
 	CC_MD5_Final(outDigest, &context);
 	return true;
 }
+
+#if defined(__clang__)
+#pragma clang diagnostic pop
+#endif
 
 // QUIRK: duplicate signatures are invalid under ICC.1:2022, 7.3.1, but are accepted, and the last entry of a
 // signature is the one that ColorSyncProfileContainsTag and ColorSyncProfileCopyTag see. Not documented.

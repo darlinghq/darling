@@ -27,7 +27,7 @@
 // For an emulated arm64 process (an x86-64 host with the arm64 guest), it checks
 // that the vector names the TSD slot and the CPU number word of the thread
 // pointer page, and has "ptrauth_disabled=1" for an arm64e program. Every 64-bit process, native x86-64 too, gets
-// "MallocNanoZone=1", which turns libmalloc's nano zone on.
+// "MallocNanoZone=1", which turns libmalloc's nano zone on, unless the host's address space ends below that zone.
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
@@ -38,6 +38,11 @@
 #include <string.h>
 #include <sys/mman.h>
 #include "loader.h"
+
+// Where the nano zone would be; the real place, or one beyond the host's address space.
+#define REAL_NANO_BASE 0x600000000000UL
+static uintptr_t g_nano_base = REAL_NANO_BASE;
+#define MLDR_NANO_BASE g_nano_base
 
 #define GEN_64BIT
 #include "stack.c"
@@ -167,11 +172,37 @@ static void check_common(char** apple, size_t count, const char* what)
 		vector_has_prefix(apple, count, "elf_calls="), text);
 }
 
+// A host whose address space ends below the nano zone: no such entry, and no gap where it would be.
+static void check_small_address_space(void)
+{
+	char* apple[16];
+	bool terminated;
+	size_t with = build_apple_vector(true, true, apple, 16, &terminated, false);
+	g_nano_base = 1UL << 62;
+	size_t without = build_apple_vector(true, true, apple, 16, &terminated, false);
+	g_nano_base = REAL_NANO_BASE;
+	check(without == with - 1 && terminated, "no nano address: one entry fewer, NULL after the last");
+	check(!vector_has_prefix(apple, without, "MallocNanoZone"), "no nano address: no MallocNanoZone");
+	check(vector_has(apple, without, "executable_path=/bin/prog") && vector_has(apple, without, "kernfd=3") &&
+		vector_has_prefix(apple, without, "elf_calls="), "no nano address: executable_path, kernfd and elf_calls intact");
+
+	// An address in use is there all the same.
+	char used;
+	check(host_has_address((uintptr_t)&used & ~((uintptr_t)sysconf(_SC_PAGESIZE) - 1)), "a page in use counts as there");
+}
+
 int main(void)
 {
 	char* apple[16];
 	size_t count;
 	bool terminated;
+	if (!host_has_address(REAL_NANO_BASE))
+	{
+		// The counts below are those of a host with the address.
+		printf("SKIP: this host has no address for the nano zone\n");
+		return 77;
+	}
+	check_small_address_space();
 #if !defined(__aarch64__)
 	// A native x86-64 process.
 	count = build_apple_vector(false, false, apple, 16, &terminated, false);

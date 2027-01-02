@@ -26,6 +26,7 @@ add_framework(PDFKit
         src/PDFAnnotationFreeText.m
         src/PDFDocumentPrivate.m
         src/PDFDocument.m
+        src/PDFDocumentPermissions.m
         src/PDFDocumentFind.m
         src/SelectionRectInfo.m
         src/PDFPageLayerEffectPrivate.m

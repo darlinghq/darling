@@ -142,6 +142,9 @@ OSStatus PMGetPrintSettingsExtendedData(PMPrintSettings printSettings, OSType da
 OSStatus PMPrintSettingsCreateDataRepresentation(PMPrintSettings printSettings, CFDataRef* data, PMDataFormat format);
 OSStatus PMPrintSettingsCreateWithDataRepresentation(CFDataRef data, PMPrintSettings* printSettings);
 
+typedef struct OpaquePMServer *PMServer;
+#define kPMServerLocal ((PMServer) NULL)
+
 #ifndef __LP64__
 typedef struct OpaquePMPrintContext *PMPrintContext;
 typedef struct OpaqueGrafPtr *GrafPtr;

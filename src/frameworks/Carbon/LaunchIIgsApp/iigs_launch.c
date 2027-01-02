@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Lubos Dolezel
+#include "iigs_gamepad.h"
 #include "iigs_session.h"
 
 #include <dlfcn.h>
@@ -480,6 +481,7 @@ bool iigs_session_start(struct iigs_session *session, const struct iigs_launch_o
 	session->hardware = (struct iigs_hardware){.context = session, .want_key = iigs_run_want_key, .unserved = iigs_requests_register,
 		.disk = iigs_run_disk};
 	iigs_hardware_install(&session->hardware, &session->memory, &session->cpu);
+	iigs_gamepad_open(&session->hardware);
 	iigs_text_clear(&session->memory);
 	iigs_end_watch(&session->memory);
 	if (!open_volume(session, options, program, sizeof(program)))
@@ -495,6 +497,7 @@ bool iigs_session_start(struct iigs_session *session, const struct iigs_launch_o
 
 void iigs_session_end(struct iigs_session *session)
 {
+	iigs_gamepad_close();
 	iigs_output_close(session->output);
 	iigs_sound_close(&session->sound);
 	iigs_audio_close(&session->audio);

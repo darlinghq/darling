@@ -725,12 +725,16 @@ PACK_EXCLUDE = ["*.o", "*.d", "*.dSYM", "*.dSYM/*", "*/CMakeFiles/*", "*/cmake_i
 def unit_buildtree_names(build, description, dirs, u):
     """What a unit puts in its pack of the build tree: its description, the files of its directories, and the
     "build_paths" of its definition, which its targets write outside their directories (the certificate bundle
-    of openssl_certificates is made in <build>/certs and installed by the hostcerts directory of `rest`)."""
+    of openssl_certificates is made in <build>/certs and installed by the hostcerts directory of `rest`).
+    A build path is a directory or a single file."""
     names = [description]
     for d in dirs:
         names += buildtree_names(build, PACK_EXCLUDE, [], os.path.join(build, d))
     for p in u.get("build_paths", []):
-        names += buildtree_names(build, [], [], os.path.join(build, p))
+        path = os.path.join(build, p)
+        if not os.path.exists(path):
+            print("%s: no build path %s" % (description, p))
+        names += [p] if os.path.isfile(path) else buildtree_names(build, [], [], path)
     return names
 
 

@@ -534,14 +534,15 @@ static FSEventStreamRef g_eventStream;
 		}
 		g_database = [db retain];
 
-		setupDBSchema();
-
 		// Readers must not fail while a registration is being written, however long the disk
-		// takes to commit it: with a write-ahead log they read the last committed state.
+		// takes to commit it: with a write-ahead log they read the last committed state. Before
+		// the schema: a new registry is looked up in while it is being set up.
 		FMResultSet* mode = [g_database executeQuery:@"PRAGMA journal_mode=WAL"];
 		if (![mode next] || ![[mode stringForColumnIndex:0] isEqualToString:@"wal"])
 			NSLog(@"launchservicesd: cannot use a write-ahead log for the registry: %@", [g_database lastErrorMessage]);
 		[mode close];
+
+		setupDBSchema();
 	}
 }
 

@@ -296,10 +296,25 @@ static RGBColor ctab_lookup(CTabHandle t, unsigned index, unsigned depth)
 	return (RGBColor) {g, g, g};
 }
 
-// What the pattern puts at the pixel x, y of the port: 0 nothing (an unusable pattern), 1 a bit of the bit pattern
-// (patType 0, in *bit: drawn in the foreground or background color), 2 a color in *color.
-int QDPixPatColor(QDPixPatHandle pp, int x, int y, RGBColor *color, Boolean *bit)
+// The color of a pixel value of a pattern whose color table names palette entries (bit 14 of ctFlags): the position in the table is
+// the pixel value, as in a pixel map that CopyBits copies (palette_link, QDDrawing.c), and the value field names the entry of the palette
+// of the port that is drawn into. A port without any palette takes the table's own color.
+static RGBColor palette_ctab_lookup(CTabHandle t, unsigned position, unsigned depth, GrafPtr port, short *index)
 {
+	if (position > (unsigned) (*t)->ctSize)
+		return ctab_lookup(NULL, position, depth);
+	RGBColor color;
+	if (QDPaletteLinkedEntry(port, (unsigned) (uint16_t) (*t)->ctTable[position].value, &color, index))
+		return color;
+	return (*t)->ctTable[position].rgb;
+}
+
+// What the pattern puts at the pixel x, y of the port: 0 nothing (an unusable pattern), 1 a bit of the bit pattern
+// (patType 0, in *bit: drawn in the foreground or background color), 2 a color in *color, with in *index the pixel value of the
+// screen that belongs to it (a palette entry that has one) or -1.
+int QDPixPatColor(QDPixPatHandle pp, GrafPtr port, int x, int y, RGBColor *color, short *index, Boolean *bit)
+{
+	*index = -1;
 	if (!pp || !*pp)
 		return 0;
 	QDPixPatRec *r = *pp;
@@ -334,8 +349,10 @@ int QDPixPatColor(QDPixPatHandle pp, int x, int y, RGBColor *color, Boolean *bit
 	if (off + (depth >= 8 ? depth / 8 : 1) > size)
 		return 0;
 	if (depth <= 8) {
-		unsigned mask = (1u << depth) - 1, index = (d[off] >> (8 - depth - (bitOffset & 7))) & mask;
-		*color = ctab_lookup(m->pmTable, index, (unsigned) depth);
+		unsigned mask = (1u << depth) - 1, value = (d[off] >> (8 - depth - (bitOffset & 7))) & mask;
+		CTabHandle t = m->pmTable;
+		*color = t && *t && ((*t)->ctFlags & kQDColorTablePalette) ? palette_ctab_lookup(t, value, (unsigned) depth, port, index)
+			: ctab_lookup(t, value, (unsigned) depth);
 		return 2;
 	}
 	if (depth == 16) {
