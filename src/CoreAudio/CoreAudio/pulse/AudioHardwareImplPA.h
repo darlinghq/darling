@@ -67,6 +67,7 @@ public:
 	OSStatus start(AudioDeviceIOProcID inProcID, AudioTimeStamp* ioRequestedStartTime, UInt32 inFlags) override;
 	OSStatus stop(AudioDeviceIOProcID inProcID) override;
 	static pa_sample_spec paSampleSpecForASBD(const AudioStreamBasicDescription& asbd, bool* convertSignedUnsigned = nullptr);
+	static bool paAvailable();
 	// Set by output streams: frames queued ahead of the block being rendered, 0 if not measured yet.
 	void setMeasuredOutputLatency(uint32_t frames) { m_measuredOutputLatency.store(frames, std::memory_order_relaxed); }
 

@@ -43,11 +43,15 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 extern "C" {
 struct elf_calls;
+#ifdef __APPLE__
+extern struct elf_calls* _elfcalls __attribute__((weak_import));
+#else
 extern struct elf_calls* _elfcalls __attribute__((weak));
+#endif
 }
 
 // On macOS (no Linux elf_calls table), nightly libpulse wrapgen trampolines jump through NULL _elfcalls.
-static inline bool paAvailable()
+bool AudioHardwareImplPA::paAvailable()
 {
 	return &_elfcalls && _elfcalls;
 }
@@ -376,9 +380,11 @@ OSStatus AudioHardwareImplPA::getPropertyData(const AudioObjectPropertyAddress* 
 			return kAudioHardwareNoError;
 		}
 		case kAudioHardwarePropertyDefaultSystemOutputDevice:
+			if (id() != kAudioObjectSystemObject)
+				break;
 			if (AudioDeviceID* devId = static_cast<AudioDeviceID*>(outData); devId && *ioDataSize >= sizeof(AudioDeviceID))
 			{
-				*devId = kAudioObjectSystemObject + 3;
+				*devId = paAvailable() ? kAudioObjectSystemObject + 3 : kAudioObjectUnknown;
 			}
 			*ioDataSize = sizeof(AudioDeviceID);
 			return kAudioHardwareNoError;
@@ -404,6 +410,12 @@ OSStatus AudioHardwareImplPA::getPropertyData(const AudioObjectPropertyAddress* 
 			// Only the system object exposes the full device list.
 			if (id() != kAudioObjectSystemObject)
 				break;
+
+			if (!paAvailable())
+			{
+				*ioDataSize = 0;
+				return kAudioHardwareNoError;
+			}
 
 			refreshDeviceList();
 
@@ -469,6 +481,9 @@ static void paServerInfoCB(pa_context*, const pa_server_info* info, void* userda
 
 AudioObjectID AudioHardwareImplPA::deviceForUID(CFStringRef wanted)
 {
+	if (!paAvailable())
+		return kAudioObjectUnknown;
+
 	refreshDeviceList();
 
 	std::vector<AudioHardwareImpl*> devices;
@@ -571,6 +586,9 @@ static void paSuccessCB(pa_context*, int success, void* userdata)
 
 OSStatus AudioHardwareImplPA::setDefaultDevice(AudioObjectID device, bool input)
 {
+	if (!paAvailable())
+		return kAudioHardwareBadObjectError;
+
 	// The objects that stand for the default follow it already.
 	if (device == kAudioObjectSystemObject + 1 || device == kAudioObjectSystemObject + 2)
 		return kAudioHardwareNoError;
