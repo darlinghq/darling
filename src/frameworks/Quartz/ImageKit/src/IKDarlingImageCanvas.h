@@ -23,7 +23,7 @@
 // state of the documented IKImageView API and draws the image with Core Graphics.
 //
 // Apple's documentation gives the names and signatures. Everything else here is a GUESS:
-// image coordinates are pixels with the origin at the lower left, a zoom factor is view
+// image coordinates are stored pixels with the origin at the lower left, a zoom factor is view
 // points per pixel, angles are radians (counter-clockwise), flips apply to the image
 // before its rotation, and centerPoint: names an image point to keep in place. The rectangle
 // conversions give the bounding box, which at an oblique angle is larger than the rectangle.
@@ -35,8 +35,10 @@
     CGFloat _angle;
     BOOL _flipHorizontal;
     BOOL _flipVertical;
-    BOOL _fits;
 @public
+    BOOL _fits; // fit again when the host view is resized
+    CGFloat _minimumZoom;
+    CGFloat _maximumZoom;
     BOOL _autoresizes;
     BOOL _supportsDragAndDrop;
     BOOL _editable;
@@ -50,15 +52,25 @@
 - (void)relayout;
 - (void)setImage:(CGImageRef)image imageProperties:(NSDictionary *)properties;
 - (void)setImageWithURL:(NSURL *)url;
+// NO, and nothing changes, if the file has no such image.
+- (BOOL)setImageWithURL:(NSURL *)url index:(NSUInteger)index;
 - (CGImageRef)image;
+// As shown: the sides are swapped by an EXIF orientation with a quarter turn.
 - (NSSize)imageSize;
+// Of the stored pixels, which image coordinates count.
+- (NSSize)pixelSize;
 - (NSDictionary *)imageProperties;
 - (CGFloat)zoomFactor;
 // Both do nothing with a nil center.
 - (void)setZoomFactor:(CGFloat)zoom center:(const NSPoint *)imagePoint;
+// Sets the zoom, if it is one, and puts the image point in the middle of the view.
+- (void)setZoomFactor:(CGFloat)zoom middle:(NSPoint)imagePoint;
 - (void)setRotationAngle:(CGFloat)angle center:(const NSPoint *)imagePoint;
 - (CGFloat)rotationAngle;
 - (void)zoomToFit;
+- (CGFloat)fittingZoom;
+// 0 or less stands for the default limit; NaN and infinity are refused.
+- (void)setMinimumZoom:(CGFloat)minimum maximumZoom:(CGFloat)maximum;
 - (void)zoomToImageRect:(NSRect)rect;
 - (void)flipHorizontal:(BOOL)horizontal;
 - (void)scrollToImagePoint:(NSPoint)point;

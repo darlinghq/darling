@@ -27,6 +27,11 @@ static const CGFloat IKDarlingMaximumZoom = 100;
 
 @implementation IKDarlingImageCanvas
 
+- (CGFloat)limitZoom:(CGFloat)zoom
+{
+    return MIN(MAX(zoom, _minimumZoom), _maximumZoom);
+}
+
 // Every change of the zoom factor goes through here: it is limited, and what is not a positive
 // finite number is refused. Callers tell the observers of the host view, before and once the
 // layout has followed: an observer may convert points. They tell them only of a real change, so
@@ -35,13 +40,13 @@ static const CGFloat IKDarlingMaximumZoom = 100;
 {
     if (!isfinite(zoom) || zoom <= 0)
         return NO;
-    _zoom = MIN(MAX(zoom, IKDarlingMinimumZoom), IKDarlingMaximumZoom);
+    _zoom = [self limitZoom: zoom];
     return YES;
 }
 
 - (BOOL)willChangeZoomTo:(CGFloat)zoom
 {
-    if (!isfinite(zoom) || zoom <= 0 || MIN(MAX(zoom, IKDarlingMinimumZoom), IKDarlingMaximumZoom) == _zoom)
+    if (!isfinite(zoom) || zoom <= 0 || [self limitZoom: zoom] == _zoom)
         return NO;
     [[_scroll superview] willChangeValueForKey: @"zoomFactor"];
     return YES;
@@ -54,6 +59,8 @@ static const CGFloat IKDarlingMaximumZoom = 100;
     if ((self = [super initWithFrame: NSZeroRect])) {
         _scroll = scroll;
         _zoom = 1;
+        _minimumZoom = IKDarlingMinimumZoom;
+        _maximumZoom = IKDarlingMaximumZoom;
         _autoresizes = YES;
     }
     return self;
@@ -74,10 +81,29 @@ static const CGFloat IKDarlingMaximumZoom = 100;
     return CGRectMake(0, 0, CGImageGetWidth(_image), CGImageGetHeight(_image));
 }
 
+// From the stored pixels to the picture as the EXIF orientation in its properties says to show it.
+// Image coordinates stay those of the stored pixels, as in IKImageView on macOS 26.7.3.
+- (CGAffineTransform)orientation
+{
+    static const signed char m[8][4] = {
+        {1, 0, 0, 1}, {-1, 0, 0, 1}, {-1, 0, 0, -1}, {1, 0, 0, -1},
+        {0, -1, -1, 0}, {0, -1, 1, 0}, {0, 1, 1, 0}, {0, 1, -1, 0}
+    };
+    NSInteger value = [[_imageProperties objectForKey: (id)kCGImagePropertyOrientation] integerValue];
+    const signed char *o = m[value >= 1 && value <= 8 ? value - 1 : 0];
+    return CGAffineTransformMake(o[0], o[1], o[2], o[3], 0, 0);
+}
+
+- (NSSize)pixelSize
+{
+    return _image ? NSSizeFromCGSize([self imageBounds].size) : NSZeroSize;
+}
+
 // The size of a rectangle of the image once scaled and rotated.
 - (NSSize)extentOfSize:(NSSize)size zoom:(CGFloat)zoom
 {
-    CGAffineTransform t = CGAffineTransformRotate(CGAffineTransformMakeScale(zoom, zoom), _angle);
+    CGAffineTransform t = CGAffineTransformConcat([self orientation],
+        CGAffineTransformRotate(CGAffineTransformMakeScale(zoom, zoom), _angle));
     CGRect r = CGRectApplyAffineTransform(CGRectMake(0, 0, size.width, size.height), t);
     // Not rounded up: a fitted image must not get larger than a view of fractional size.
     // Rounding noise of quarter turns must not produce a scroller either.
@@ -92,6 +118,7 @@ static const CGFloat IKDarlingMaximumZoom = 100;
     t = CGAffineTransformScale(t, _zoom, _zoom);
     t = CGAffineTransformRotate(t, _angle);
     t = CGAffineTransformScale(t, _flipHorizontal ? -1 : 1, _flipVertical ? -1 : 1);
+    t = CGAffineTransformConcat([self orientation], t);
     return CGAffineTransformTranslate(t, -image.size.width / 2, -image.size.height / 2);
 }
 
@@ -102,7 +129,7 @@ static const CGFloat IKDarlingMaximumZoom = 100;
     if (![_scroll autohidesScrollers])
         available = [[_scroll contentView] frame].size;
     NSSize extent = CGRectApplyAffineTransform(CGRectMake(0, 0, size.width, size.height),
-        CGAffineTransformMakeRotation(_angle)).size;
+        CGAffineTransformConcat([self orientation], CGAffineTransformMakeRotation(_angle))).size;
     if (available.width <= 0 || available.height <= 0 || extent.width <= 0 || extent.height <= 0)
         return 0;
     return MIN(available.width / extent.width, available.height / extent.height);
@@ -135,8 +162,15 @@ static const CGFloat IKDarlingMaximumZoom = 100;
     [self scrollClipToOrigin: NSMakePoint(point.x - visible.width / 2, point.y - visible.height / 2)];
 }
 
-// Follows the size of the host view, keeping the middle of the visible area.
-- (void)relayout
+- (void)centerPicture
+{
+    [self centerCanvasPoint: NSMakePoint(NSMidX([self bounds]), NSMidY([self bounds]))];
+}
+
+// Follows the size of the host view, keeping the middle of the visible area, or showing the middle of a new picture.
+- (void)relayout { [self relayoutCentered: NO]; }
+
+- (void)relayoutCentered:(BOOL)centered
 {
     NSRect visible = [[_scroll contentView] bounds];
     NSPoint keep = NSZeroPoint;
@@ -152,7 +186,9 @@ static const CGFloat IKDarlingMaximumZoom = 100;
         [self takeZoom: zoom];
     }
     [self tileDocument];
-    if (_image)
+    if (centered)
+        [self centerPicture];
+    else if (_image)
         [self centerCanvasPoint: [self canvasPointFromImagePoint: keep]];
     if (changes)
         [self didChangeZoom];
@@ -166,31 +202,40 @@ static const CGFloat IKDarlingMaximumZoom = 100;
     [_imageProperties autorelease];
     _imageProperties = [properties copy];
     _fits = _autoresizes;
-    [self relayout];
-    [self centerCanvasPoint: NSMakePoint(NSMidX([self bounds]), NSMidY([self bounds]))];
+    [self relayoutCentered: YES];
 }
 
-// GUESS: a URL that cannot be read leaves the view as it is. No EXIF orientation is applied.
+// GUESS: a URL that cannot be read leaves the view as it is.
 - (void)setImageWithURL:(NSURL *)url
+{
+    [self setImageWithURL: url index: 0];
+}
+
+- (BOOL)setImageWithURL:(NSURL *)url index:(NSUInteger)index
 {
     CGImageSourceRef source = url ? CGImageSourceCreateWithURL((CFURLRef)url, NULL) : NULL;
     if (!source)
-        return;
-    CGImageRef image = CGImageSourceCreateImageAtIndex(source, 0, NULL);
+        return NO;
+    CGImageRef image = index < CGImageSourceGetCount(source)
+        ? CGImageSourceCreateImageAtIndex(source, index, NULL) : NULL;
+    BOOL loaded = image != NULL;
     if (image) {
-        NSDictionary *properties = (NSDictionary *)CGImageSourceCopyPropertiesAtIndex(source, 0, NULL);
+        NSDictionary *properties = (NSDictionary *)CGImageSourceCopyPropertiesAtIndex(source, index, NULL);
         [self setImage: image imageProperties: properties];
         [properties release];
         CGImageRelease(image);
     }
     CFRelease(source);
+    return loaded;
 }
 
 - (CGImageRef)image { return _image; }
 
 - (NSSize)imageSize
 {
-    return _image ? NSSizeFromCGSize([self imageBounds].size) : NSZeroSize;
+    NSSize size = [self pixelSize];
+    // A quarter turn swaps the sides.
+    return [self orientation].b ? NSMakeSize(size.height, size.width) : size;
 }
 
 - (NSDictionary *)imageProperties { return _imageProperties; }
@@ -202,6 +247,7 @@ static const CGFloat IKDarlingMaximumZoom = 100;
 // visible origin is taken in the coordinates of this view: those of the scroll view are
 // flipped.
 - (void)changeZoom:(CGFloat)zoom angle:(CGFloat)angle center:(const NSPoint *)imagePoint
+    middle:(const NSPoint *)middle
 {
     NSPoint keep = NSZeroPoint;
     NSRect visible = [[_scroll contentView] bounds];
@@ -218,6 +264,8 @@ static const CGFloat IKDarlingMaximumZoom = 100;
     [self tileDocument];
     NSPoint after = [self canvasPointFromImagePoint: keep];
     [self scrollClipToOrigin: NSMakePoint(after.x - offset.width, after.y - offset.height)];
+    if (middle && _image)
+        [self centerCanvasPoint: [self canvasPointFromImagePoint: *middle]];
     if (changes)
         [self didChangeZoom];
 }
@@ -227,13 +275,23 @@ static const CGFloat IKDarlingMaximumZoom = 100;
     if (!isfinite(zoom) || zoom <= 0)
         return;
     _fits = NO;
-    [self changeZoom: zoom angle: _angle center: imagePoint];
+    [self changeZoom: zoom angle: _angle center: imagePoint middle: NULL];
+}
+
+// Centered before the observers are told, so that what they convert is where it ends up.
+- (void)setZoomFactor:(CGFloat)zoom middle:(NSPoint)imagePoint
+{
+    if (isfinite(zoom) && zoom > 0)
+        _fits = NO;
+    else
+        zoom = _zoom;
+    [self changeZoom: zoom angle: _angle center: NULL middle: &imagePoint];
 }
 
 - (void)setRotationAngle:(CGFloat)angle center:(const NSPoint *)imagePoint
 {
     if (isfinite(angle))
-        [self changeZoom: _zoom angle: angle center: imagePoint];
+        [self changeZoom: _zoom angle: angle center: imagePoint middle: NULL];
 }
 
 - (void)zoomToFit
@@ -243,8 +301,30 @@ static const CGFloat IKDarlingMaximumZoom = 100;
     BOOL changes = [self willChangeZoomTo: zoom];
     [self takeZoom: zoom];
     [self tileDocument];
+    [self centerPicture];
     if (changes)
         [self didChangeZoom];
+}
+
+// Our choice: not limited, so that a minimum taken from it can go down again for a larger picture.
+// The limits apply when the zoom is set.
+- (CGFloat)fittingZoom
+{
+    CGFloat zoom = _image ? [self zoomFittingSize: [self imageBounds].size] : 0;
+    return zoom > 0 ? zoom : _zoom;
+}
+
+- (void)setMinimumZoom:(CGFloat)minimum maximumZoom:(CGFloat)maximum
+{
+    if (minimum <= 0)
+        minimum = IKDarlingMinimumZoom;
+    if (maximum <= 0)
+        maximum = IKDarlingMaximumZoom;
+    if (!isfinite(minimum) || !isfinite(maximum))
+        return;
+    _minimumZoom = minimum;
+    _maximumZoom = maximum;
+    [self changeZoom: _fits ? [self fittingZoom] : _zoom angle: _angle center: NULL middle: NULL];
 }
 
 - (void)zoomToImageRect:(NSRect)rect

@@ -99,13 +99,13 @@ void* const IKImageBrowserQTMovieRepresentationType = (void*)0;
 void* const IKImageBrowserQuickLookPathRepresentationType = (void*)0;
 void* const IKImageBrowserSelectionColorKey = (void*)0;
 void* const IKImageBrowserZoomValueBinding = (void*)0;
-void* const IKImageCompletedInitialLoadingNotification = (void*)0;
+NSString * const IKImageCompletedInitialLoadingNotification = @"IKImageCompletedInitialLoadingNotification";
 void* const IKImageCompletedTileLoadNotification = (void*)0;
 void* const IKImageFlowSubtitleAttributesKey = (void*)0;
 void* const IKImageFlowTitleAttributesKey = (void*)0;
 void* const IKImageViewLoadingDidFailNotification = (void*)0;
-// The values of the overlay type and tool mode constants below are our own choice (each
-// constant's name), not Apple's.
+// The values of the NSString constants (overlay types, tool modes, IKImageView2's display
+// properties and notifications) are our own choice (each constant's name), not Apple's.
 NSString * const IKOverlayTypeBackground = @"IKOverlayTypeBackground";
 NSString * const IKOverlayTypeImage = @"IKOverlayTypeImage";
 void* const IKPictureTakerAllowsEditingKey = (void*)0;
@@ -180,18 +180,18 @@ void* const IK_iPhotoBundleIdentifier = (void*)0;
 void* const kIKAllowLowPowerRendering = (void*)0;
 void* const kIKColorSpace = (void*)0;
 void* const kIKEnableImageSourceHardwareAcceleration = (void*)0;
-void* const kIKGeometryChanged = (void*)0;
+NSString * const kIKGeometryChanged = @"kIKGeometryChanged";
 void* const kIKInitialBackingScale = (void*)0;
-void* const kIKInitialCenter = (void*)0;
-void* const kIKInitialZoomFactor = (void*)0;
-void* const kIKKeepZoomToFitSticky = (void*)0;
+NSString * const kIKInitialCenter = @"kIKInitialCenter";
+NSString * const kIKInitialZoomFactor = @"kIKInitialZoomFactor";
+NSString * const kIKKeepZoomToFitSticky = @"kIKKeepZoomToFitSticky";
 void* const kIKOutputImageChangedNotification = (void*)0;
 void* const kIKPictureTakenNotification = (void*)0;
 void* const kIKTakePictureAbortedNotification = (void*)0;
 void* const kIKThumbnailLowResFactor = (void*)0;
 void* const kIKWebImageURL = (void*)0;
 void* const kIKWebPageURL = (void*)0;
-void* const kIKZoomToFitOnStart = (void*)0;
+NSString * const kIKZoomToFitOnStart = @"kIKZoomToFitOnStart";
 void* const kIKZoomToFitOnStartIgnoreWindowSize = (void*)0;
 
 void *IKBestRepresentationFromNSImageForPhysicalSize(void) {
