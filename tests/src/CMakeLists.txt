@@ -5114,6 +5114,16 @@ if (TARGET CoreRecognition AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
+# iTunesLibrary without a music library
+if (TARGET iTunesLibrary)
+	darling_guest_test(ituneslibrary_library ARCHS x86_64 i386 arm64 LIBRARIES iTunesLibrary)
+	foreach (arch IN ITEMS x86_64 i386 arm64)
+		if (TARGET ituneslibrary_library_${arch})
+			target_compile_definitions(ituneslibrary_library_${arch} PRIVATE DARLING=1)
+		endif()
+	endforeach()
+endif()
+
 # iTunesCloud minimal stub (LP64-only)
 if (TARGET iTunesCloud AND DARLING_ARCHS_64BIT)
 	foreach (arch IN LISTS DARLING_ARCHS_64BIT)

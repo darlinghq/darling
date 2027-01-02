@@ -20,6 +20,8 @@
 #ifndef _iTunesLibrary_H_
 #define _iTunesLibrary_H_
 
-/* Intentionally empty: see src/iTunesLibrary.c. */
+#import <iTunesLibrary/ITLibrary.h>
+#import <iTunesLibrary/ITLibMediaEntity.h>
+#import <iTunesLibrary/ITLibMediaItem.h>
 
 #endif

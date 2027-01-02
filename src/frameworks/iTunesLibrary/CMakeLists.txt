@@ -18,8 +18,12 @@ add_framework(iTunesLibrary
     VERSION ${FRAMEWORK_VERSION}
 
     SOURCES
-        src/iTunesLibrary.c
+        src/ITLibrary.m
+        src/ITLibMediaEntity.m
+        src/ITLibMediaItem.m
 
     DEPENDENCIES
         system
+        objc
+        Foundation
 )
