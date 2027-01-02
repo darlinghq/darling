@@ -2,8 +2,7 @@
 # signature checks (the parser and page verification used under the `enforce` policy)
 
 add_executable(adhoc-sign-check check.c)
-target_include_directories(adhoc-sign-check PRIVATE ${CMAKE_SOURCE_DIR}/src/external/cctools-port/cctools/include)
-target_link_libraries(adhoc-sign-check PRIVATE darlingserver_dc_codesign)
+target_link_libraries(adhoc-sign-check PRIVATE cctools_host_headers darlingserver_dc_codesign)
 
 # darlingserver's fixtures, signed by Apple's codesign on macOS
 add_test(NAME adhoc_sign_fixtures

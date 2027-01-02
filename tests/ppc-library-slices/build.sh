@@ -19,7 +19,7 @@ HERE=$(dirname "$(realpath "$0")")
 S=$(realpath "$HERE/../..")
 ROOT=$(realpath "${4:-$S/install/libexec/darling}")
 SDK=$S/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk
-LD=$B/src/external/cctools-port/cctools/ld64/src/x86_64-apple-darwin20-ld
+LD=$T-ld
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
 mkdir -p "$OUT"
@@ -76,7 +76,7 @@ link_ppc ncurses "$B/src/external/ncurses/ncurses/form/ppc/libform.5.4.dylib" \
 	-c "$HERE/qtkit.m" -o "$W/qtkit.ppc.o"
 link_ppc qtkit "$B/src/frameworks/QTKit/ppc/QTKit" -framework Foundation -framework AppKit -framework QuartzCore -lobjc
 
-ln -s "$LD" "$W/ld"
+ln -s "$B/src/external/cctools-port/cctools/ld64/src/x86_64-apple-darwin20-ld" "$W/ld"
 INTEL_FLAGS=(-target x86_64-apple-macos10.13 -w -DTARGET_OS_WASI=0 -isysroot "$SDK" -B "$W"
 	-I"$S/framework-include" -I"$S/src/frameworks/DiskArbitration/include"
 	-I"$S/src/frameworks/CoreVideo/include" -I"$S/src/frameworks/QTKit/include"

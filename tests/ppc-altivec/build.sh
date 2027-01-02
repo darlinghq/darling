@@ -31,7 +31,7 @@ for f in saveFP restFP saveGPR restGPR; do
 done
 LIBGCC=$("$T-gcc" -print-libgcc-file-name)
 CRT=$B/src/external/csu/ppc/crt1.10.5.o
-LD=$B/src/external/cctools-port/cctools/ld64/src/x86_64-apple-darwin20-ld
+LD=$T-ld
 LIPO=$B/src/external/cctools-port/cctools/misc/lipo
 link() {
 	"$LD" -arch ppc -macosx_version_min 10.5 -syslibroot "$ROOT" "$@" "${HELPERS[@]}" -lSystem "$LIBGCC"

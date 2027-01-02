@@ -138,7 +138,7 @@ override_dh_auto_configure-indep override_dh_auto_configure-arch override_dh_aut
 # make-shlibdeps reads the Mach-O files' host libraries with elfdep, which a source build compiles
 override_dh_auto_build-indep:
 	mkdir -p debbuild/src/buildtools
-	clang -Isrc/external/cctools-port/cctools/include src/buildtools/elfdep.c -o debbuild/src/buildtools/elfdep
+	clang -Isrc/external/cctools-port/cctools/include -idirafter src/external/cctools-port/cctools/include/foreign src/buildtools/elfdep.c -o debbuild/src/buildtools/elfdep
 
 override_dh_auto_install-indep:
 	set -e; $(foreach INDEX,$(INDICES), \

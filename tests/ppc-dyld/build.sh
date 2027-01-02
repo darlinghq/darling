@@ -28,7 +28,7 @@ for f in saveFP restFP saveGPR restGPR; do
 	HELPERS+=("$W/$f.o")
 done
 link() {
-	"$B/src/external/cctools-port/cctools/ld64/src/x86_64-apple-darwin20-ld" -arch ppc -macosx_version_min 10.5 \
+	"$T-ld" -arch ppc -macosx_version_min 10.5 \
 		-syslibroot "$ROOT" "$@" "${HELPERS[@]}" -lSystem "$("$T-gcc" -print-libgcc-file-name)"
 }
 "$T-gcc" "${CFLAGS[@]}" -mdynamic-no-pic -c "$HERE/textreloc.c" -o "$W/textreloc.o"

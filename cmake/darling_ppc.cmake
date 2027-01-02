@@ -15,7 +15,7 @@
 #
 # Tools used, and where they come from:
 #   compiler, assembler        the GCC toolchain in DARLING_PPC_TOOLCHAIN (gcc, as, ar, ranlib)
-#   linker                     Darling's own ld64, built from src/external/cctools-port
+#   linker                     the toolchain's ld, the ld64-512.4 of src/external/cctools-port-ppc
 #   lipo (merging the slice)   the toolchain's lipo, unless DARLING_PPC_LIPO names another one
 
 if (NOT DARLING_PPC)
@@ -48,8 +48,11 @@ set(DARLING_PPC_GXX "${DARLING_PPC_TOOLCHAIN}/bin/${DARLING_PPC_TRIPLE}-g++")
 set(DARLING_PPC_AR "${DARLING_PPC_TOOLCHAIN}/bin/${DARLING_PPC_TRIPLE}-ar")
 set(DARLING_PPC_RANLIB "${DARLING_PPC_TOOLCHAIN}/bin/${DARLING_PPC_TRIPLE}-ranlib")
 
-# Darling's ld64 is one binary for every architecture; it is selected with -arch.
-set(DARLING_PPC_LD "${CMAKE_BINARY_DIR}/src/external/cctools-port/cctools/ld64/src/${APPLE_TARGET_TRIPLET_PRIMARY}-ld")
+# Darling's own ld64 (src/external/cctools-port) does not link PowerPC.
+set(DARLING_PPC_LD "${DARLING_PPC_TOOLCHAIN}/bin/${DARLING_PPC_TRIPLE}-ld")
+if (NOT EXISTS "${DARLING_PPC_LD}")
+	message(FATAL_ERROR "DARLING_PPC_TOOLCHAIN: ${DARLING_PPC_LD} does not exist")
+endif ()
 
 # GCC's own headers (stddef.h, stdarg.h, ...); -nostdinc drops them together with the default SDK.
 execute_process(COMMAND "${DARLING_PPC_GCC}" -print-file-name=include

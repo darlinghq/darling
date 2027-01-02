@@ -12,7 +12,7 @@
 #   fat-ppc      ppc and i386 slices
 #   thin.ppc, thin.i386, thin.x86_64   the slices alone
 # The i386 and x86_64 slices are built by the host's clang against the SDK of the source tree and linked with the
-# ld64 of the build, as the other guest tests are; the ppc slice by the GCC of the toolchain, as tests/ppc-hello.
+# ld64 of the build, as the other guest tests are; the ppc slice by the toolchain's GCC and ld, as tests/ppc-hello.
 set -e
 B=$(realpath "$1")
 T="$2/bin/powerpc-apple-darwin8"
@@ -21,7 +21,7 @@ ROOT=$(realpath "${4:-/usr/local/libexec/darling}")
 HERE=$(dirname "$(realpath "$0")")
 S=$(realpath "$HERE/../..")
 SDK=$S/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk
-LD=$B/src/external/cctools-port/cctools/ld64/src/x86_64-apple-darwin20-ld
+LD=$T-ld
 LIPO=$B/src/external/cctools-port/cctools/misc/lipo
 SIGN=$B/src/buildtools/adhoc-sign
 W=$(mktemp -d)
@@ -29,7 +29,7 @@ trap 'rm -rf "$W"' EXIT
 mkdir -p "$OUT"
 
 # the Intel slices
-ln -s "$LD" "$W/ld"
+ln -s "$B/src/external/cctools-port/cctools/ld64/src/x86_64-apple-darwin20-ld" "$W/ld"
 for arch in i386 x86_64; do
 	flags=()
 	for u in "$SDK"/System/Library/Frameworks/*.framework/Frameworks; do flags+=(-iframework "$u"); done

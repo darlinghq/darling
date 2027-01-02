@@ -31,7 +31,7 @@ for f in saveFP restFP saveGPR restGPR; do
 	"$T-gcc" -c -x assembler-with-cpp "$S/src/external/compiler-rt/lib/builtins/ppc/$f.S" -o "$W/$f.o"
 	HELPERS="$HELPERS $W/$f.o"
 done
-LD=$B/src/external/cctools-port/cctools/ld64/src/x86_64-apple-darwin20-ld
+LD=$T-ld
 link() {
 	local name=$1 src=$2; shift 2
 	"$T-gcc" "${CFLAGS[@]}" -c "$src" -o "$W/$name.o"

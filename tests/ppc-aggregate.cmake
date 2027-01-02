@@ -38,6 +38,9 @@ function(expect_failure name pattern)
 	endif ()
 endfunction()
 
+expect_failure(no-linker "powerpc-apple-darwin8-ld[ \n]+does[ \n]+not[ \n]+exist")
+file(WRITE "${WORK}/toolchain/bin/powerpc-apple-darwin8-ld" "")
+
 configure(complete)
 if (NOT rc EQUAL 0)
 	message(FATAL_ERROR "ppc-aggregate: the complete project does not configure:\n${log}")
