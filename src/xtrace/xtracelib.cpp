@@ -188,24 +188,24 @@ static void setup_hook(struct hook* hook, void* fnptr, bool jump)
 	//   mtctr r12
 	//   bctrl
 	// the call turns into a jump (bctr) if `jump` is true
-	// load the high half into r12; Example (#bybylang): lis r12 hi(fnptr)
+	// load the high half into r12
 	hook->lis = 0x3d800000 | ((uint32_t)fnptr >> 16);
-	// add the low half to r12; Example (#bybylang): ori r12 lo(fnptr)
+	// add the low half to r12
 	hook->ori = 0x618c0000 | ((uint32_t)fnptr & 0xffff);
 	hook->mtctr = 0x7d8903a6;
-	// bctr keeps lr for a jump, bctrl sets it for a call; Example (#bybylang): branch = jump ? bctr : bctrl
+	// bctr keeps lr for a jump, bctrl sets it for a call
 	hook->bctr = jump ? 0x4e800420 : 0x4e800421;
 
 	// PPC does not keep the instruction cache coherent with stores: write the new words back and drop the old ones
-	// first 32-byte cache line of the hook; Example (#bybylang): line = hook & ~31
+	// first 32-byte cache line of the hook
 	uintptr_t first = (uintptr_t)hook & ~(uintptr_t)31;
-	// one past the hook; Example (#bybylang): end = hook + size(hook)
+	// one past the hook
 	uintptr_t end = (uintptr_t)(hook + 1);
-	// write each data cache line back to memory; Example (#bybylang): for line in first..<end by 32: dcbst line
+	// write each data cache line back to memory
 	for (uintptr_t line = first; line < end; line += 32)
 		__asm__ volatile("dcbst 0,%0" : : "r"(line) : "memory");
 	__asm__ volatile("sync");
-	// drop each instruction cache line; Example (#bybylang): for line in first..<end by 32: icbi line
+	// drop each instruction cache line
 	for (uintptr_t line = first; line < end; line += 32)
 		__asm__ volatile("icbi 0,%0" : : "r"(line) : "memory");
 	__asm__ volatile("sync; isync");
@@ -367,10 +367,10 @@ void handle_generic_entry(xtrace::String* log, const struct calldef* defs, const
 }
 
 #ifdef __ppc__
-// number of the innermost call still open on this thread; Example (#bybylang): nrs[level - 1] or -1
+// number of the innermost call still open on this thread
 int xtrace_current_call(void)
 {
-	// the per-thread stack of open calls; Example (#bybylang): calls = nested_call()
+	// the per-thread stack of open calls
 	struct nested_call_struct* calls = get_ptr_nested_call();
 	return calls->current_level > 0 ? calls->nrs[calls->current_level - 1] : -1;
 }

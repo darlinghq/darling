@@ -57,11 +57,11 @@ void xtrace_setup_mig_tracing(void)
 			continue;
 		}
 #ifdef __ppc__
-		// these have no PPC slice (their headers need clang, see cmake/mig.cmake); Example (#bybylang): if name in unbuilt { skip }
+		// these have no PPC slice (their headers need clang, see cmake/mig.cmake)
 		if (!strcmp(dirent->d_name, "libfirehose_xtrace_mig.dylib") || !strcmp(dirent->d_name, "libfirehose_reply_xtrace_mig.dylib")
 			|| !strcmp(dirent->d_name, "libtokend_xtrace_mig.dylib"))
 		{
-			// its calls are traced without decoded arguments; Example (#bybylang): subsystem[i] = none
+			// its calls are traced without decoded arguments
 			subsystems[i] = NULL;
 			continue;
 		}

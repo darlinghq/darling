@@ -43,7 +43,7 @@ enum xtrace_lock_state {
 
 XTRACE_INLINE
 uint32_t cmpxchg_wrapper_u32(uint32_t* atom, uint32_t expected, uint32_t desired) {
-	// swap atom to desired if it holds expected, which gets the old value; Example (#bybylang): cas(atom expected desired)
+	// swap atom to desired if it holds expected, which gets the old value
 	__atomic_compare_exchange_n(atom, &expected, desired, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
 	return expected;
 };
@@ -89,7 +89,7 @@ void xtrace_lock_unlock(xtrace_lock_t* _lock) {
 
 	xtrace_lock_debug("unlocking");
 
-	// release the lock, keeping what it was; Example (#bybylang): prev = swap(lock.state unlocked)
+	// release the lock, keeping what it was
 	uint32_t prev = __atomic_exchange_n(&lock->state, xtrace_lock_state_unlocked, __ATOMIC_ACQ_REL);
 
 	xtrace_lock_debug("previous state was %u", prev);
@@ -132,7 +132,7 @@ void xtrace_once(xtrace_once_t* _once, xtrace_once_callback callback) {
 	xtrace_once_debug("evaluating...");
 
 	uint32_t prev = xtrace_once_state_untriggered;
-	// the first caller claims the callback; Example (#bybylang): claimed = cas(once.state untriggered uncontended)
+	// the first caller claims the callback
 	bool exchanged = __atomic_compare_exchange_n(&once->state, &prev, xtrace_once_state_triggered_uncontended, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
 
 	xtrace_once_debug("previous state was %u", prev);
@@ -146,7 +146,7 @@ void xtrace_once(xtrace_once_t* _once, xtrace_once_callback callback) {
 		xtrace_once_debug("callback done; updating state...");
 
 		// now let's update the state to tell everyone we're done
-		// mark it done and see whether anyone waits; Example (#bybylang): prev = swap(once.state completed)
+		// mark it done and see whether anyone waits
 		prev = __atomic_exchange_n(&once->state, xtrace_once_state_completed, __ATOMIC_ACQ_REL);
 
 		xtrace_once_debug("previous state was %u", prev);
@@ -177,7 +177,7 @@ void xtrace_once(xtrace_once_t* _once, xtrace_once_callback callback) {
 				// somebody is already performing the callback;
 				// now we're waiting, so let's update the state for that
 				xtrace_once_debug("someone is already performing the callback with no waiters; becoming first waiter...");
-				// say that someone waits now; Example (#bybylang): claimed = cas(once.state uncontended contended)
+				// say that someone waits now
 				exchanged = __atomic_compare_exchange_n(&once->state, &prev, xtrace_once_state_triggered_contended, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
 				if (!exchanged) {
 					xtrace_once_debug("state changed from uncontended; re-evaluating...");
@@ -196,7 +196,7 @@ void xtrace_once(xtrace_once_t* _once, xtrace_once_callback callback) {
 
 				// we got woken up, but that may have been spurious;
 				// let's loop again to re-evaluate
-				// read the state again after waking; Example (#bybylang): prev = load(once.state)
+				// read the state again after waking
 				prev = __atomic_load_n(&once->state, __ATOMIC_ACQUIRE);
 				xtrace_once_debug("previous state was %u; going to re-evaluate...", prev);
 			} break;

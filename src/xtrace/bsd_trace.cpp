@@ -1078,7 +1078,7 @@ void darling_bsd_syscall_entry_print(int nr, void* args[])
 
 extern "C"
 #ifdef __ppc__
-// prints the result of a BSD call from r3 and r4; Example (#bybylang): proc exit_print(retval r4: uint)
+// prints the result of a BSD call from r3 and r4
 void darling_bsd_syscall_exit_print(uintptr_t retval, uintptr_t low)
 #else
 void darling_bsd_syscall_exit_print(uintptr_t retval)
@@ -1086,7 +1086,7 @@ void darling_bsd_syscall_exit_print(uintptr_t retval)
 {
 	xtrace::String log;
 #ifdef __ppc__
-	// lseek returns a 64-bit off_t in r3:r4, big-endian, so the low word is r4; Example (#bybylang): if lseek: retval = r4
+	// lseek returns a 64-bit off_t in r3:r4, big-endian, so the low word is r4
 	if (xtrace_current_call() == 199)
 		retval = low;
 #endif
