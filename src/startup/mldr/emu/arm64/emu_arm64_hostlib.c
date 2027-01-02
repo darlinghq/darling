@@ -238,7 +238,7 @@ enum special_op_kind {
 	FFMPEG_VA_LIST,         // a printf format and the va_list of its arguments
 	FFMPEG_LOG_CALLBACK,    // av_log_set_callback()
 	FFMPEG_FILE,            // writes to the FILE that is its first argument
-	FFMPEG_FOPEN,           // av_fopen_utf8(), which returns a FILE
+	FFMPEG_FOPEN,           // av_fopen_utf8(), which returns a FILE: the wrapper opens one of the guest's instead
 	TIFF_SET_HANDLER,       // sets the handler for libtiff's errors or warnings
 	TIFF_CALL_HANDLER,      // a handler of the host's own, which TIFF_SET_HANDLER gave to the guest
 };
@@ -440,21 +440,15 @@ static void ffmpeg_set_log_callback(struct emu_arm64_vm* vm, const struct darlin
 	set(log_to_guest);
 }
 
-// A function that writes to the FILE that is its first argument.
-static int ffmpeg_file_call(struct emu_arm64_vm* vm, struct darling_emu_arm64_state* state,
-	const struct hostlib_symbol* symbol, uintptr_t* fault_address)
+// A function whose first argument is a FILE, which is the host's own here (guest_file.h), so that the arguments need no
+// conversion.
+static void ffmpeg_file_call(struct darling_emu_arm64_state* state, const struct hostlib_symbol* symbol)
 {
-	int error;
-	FILE* file = emu_arm64_hostcall_file(vm, state->x[0], fault_address, &error);
-	if (!file)
-		return error;
 	struct emu_host_call call = {0};
 	const unsigned count = symbol->library->types[symbol->function->type].count;
 	for (unsigned i = 0; i < count; ++i)
-		emu_host_call_add(&call, false, i == 0 ? (uintptr_t)file : state->x[i]);
+		emu_host_call_add(&call, false, state->x[i]);
 	emu_host_call_run(&call, symbol->target);
-	fclose(file);
-	return 0;
 }
 
 static bool allocate_stubs(struct emu_arm64_vm* vm)
@@ -710,7 +704,8 @@ static int dispatch_symbol(struct emu_arm64_vm* vm, struct darling_emu_arm64_sta
 		ffmpeg_set_log_callback(vm, state, &symbol);
 		return 0;
 	case FFMPEG_FILE:
-		return ffmpeg_file_call(vm, state, &symbol, fault_address);
+		ffmpeg_file_call(state, &symbol);
+		return 0;
 	case FFMPEG_FOPEN:
 		// The FILE would be the host's, which the guest's stdio cannot use: the call fails, as fopen() can.
 		state->x[0] = 0;

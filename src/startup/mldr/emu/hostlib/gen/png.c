@@ -770,7 +770,7 @@ static const struct emu_hl_type types[] = {
 	/* 139 */ { EMU_HL_VOID, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 7241 /* const void */ },
 	/* 140 */ { EMU_HL_FUNCTION, 0, 9, 253, 2, { 0, 0, 0 }, { 0, 0, 0 }, 7252 /* int (png_image *, struct _IO_FILE *) */ },
 	/* 141 */ { EMU_HL_POINTER, 0, 142, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 7289 /* struct _IO_FILE * */ },
-	/* 142 */ { EMU_HL_STRUCT, EMU_HL_F_BITFIELDS, 0, 59, 32, { 148, 216, 128 }, { 4, 8, 4 }, 7307 /* struct _IO_FILE */ },
+	/* 142 */ { EMU_HL_STRUCT, EMU_HL_F_BITFIELDS | EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, 0, 59, 32, { 148, 216, 128 }, { 4, 8, 4 }, 7307 /* struct _IO_FILE */ },
 	/* 143 */ { EMU_HL_POINTER, 0, 144, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 7323 /* struct _IO_marker * */ },
 	/* 144 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 7343 /* struct _IO_marker */ },
 	/* 145 */ { EMU_HL_ARRAY, EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, 30, 0, 1, { 1, 1, 1 }, { 1, 1, 1 }, 7361 /* char[1] */ },
@@ -1366,7 +1366,7 @@ static const struct emu_hl_type_layout arm64_types[] = {
 	{ 56, 8 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 8, 8 },
 	{ 8, 8 }, { 32, 8 }, { 5, 1 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
 	{ 8, 8 }, { 104, 8 }, { 8, 8 }, { 0, 0 }, { 64, 1 }, { 0, 0 },
-	{ 8, 8 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+	{ 8, 8 }, { 0, 0 }, { 0, 0 }, { 8, 8 }, { 0, 0 }, { 0, 0 },
 	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
 	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
 	{ 0, 0 }, { 8, 8 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 8, 8 },
@@ -1404,9 +1404,6 @@ static const uint32_t arm64_field_offsets[] = {
 };
 static const bool arm64_unsupported_functions[sizeof(funcs) / sizeof(funcs[0])] = {
 	[7] = true, // png_convert_from_struct_tm
-	[112] = true, // png_image_begin_read_from_stdio
-	[117] = true, // png_image_write_to_stdio
-	[119] = true, // png_init_io
 };
 static const struct emu_hl_layout darwin_arm64 = {
 	arm64_types, arm64_field_offsets, arm64_unsupported_functions, 0,
