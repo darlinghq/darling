@@ -474,9 +474,12 @@ for s in "${SECTIONS[@]}"; do
 		mut win_hostile dh_draw.c "hostile: the provider was ended" 'dh_shared_out(row, src + (size_t)j * ss + (size_t)b->x0 * 4, (size_t)(b->x1 - b->x0) * 4);' 'memcpy(row, src + (size_t)j * ss + (size_t)b->x0 * 4, (size_t)(b->x1 - b->x0) * 4);'
 		;;
 	input)
-		section input input_test 274
+		section input input_test 280
 		M() { mut input_test dh_host_input.h "$@"; }
 		M2() { mut input_test input_test.m "$@"; }
+		M "text input: Command bypasses inputContext" 'return active && !drop_text && !(modifier_flags & NSEventModifierFlagCommand);' 'return active && !drop_text;'
+		M "text input: dropText bypasses inputContext" 'return active && !drop_text && !(modifier_flags & NSEventModifierFlagCommand);' 'return active && !(modifier_flags & NSEventModifierFlagCommand);'
+		M "text input: inactive bypasses inputContext" 'return active && !drop_text && !(modifier_flags & NSEventModifierFlagCommand);' 'return !drop_text && !(modifier_flags & NSEventModifierFlagCommand);'
 		M "f7: a key-up with Command in the key window of ours is forwarded" 'return is_key_up && (modifier_flags & NSEventModifierFlagCommand) && key_window_is_ours;' 'return 0 && is_key_up && (modifier_flags & NSEventModifierFlagCommand) && key_window_is_ours;'
 		M "f7: not a key-down" 'return is_key_up && (modifier_flags' 'return (modifier_flags'
 		M "f7: not without Command" 'return is_key_up && (modifier_flags & NSEventModifierFlagCommand) &&' 'return is_key_up && ((modifier_flags & NSEventModifierFlagCommand) || modifier_flags != 0) &&'

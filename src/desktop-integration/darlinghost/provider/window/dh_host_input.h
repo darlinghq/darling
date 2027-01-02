@@ -377,6 +377,11 @@ static inline int dhi_forward_keyup(int is_key_up, uint64_t modifier_flags, int 
 	return is_key_up && (modifier_flags & NSEventModifierFlagCommand) && key_window_is_ours;
 }
 
+// A key-down goes through NSTextInputContext only when active, accepting text, and without Command held (rule above).
+static inline int dhi_use_text_input(int active, int drop_text, uint64_t modifier_flags) {
+	return active && !drop_text && !(modifier_flags & NSEventModifierFlagCommand);
+}
+
 // Backing pixel size and backingScaleFactor to a RESIZE, clamped to the window's maximum and to 50..400 per cent. 0: unusable.
 static inline int dhi_resize(CGSize backing_px, CGFloat backing_scale, uint32_t max_w, uint32_t max_h, uint64_t ns, dh_event *o) {
 	double dw = (double)backing_px.width, dh = (double)backing_px.height, ds = (double)backing_scale * 100.0;

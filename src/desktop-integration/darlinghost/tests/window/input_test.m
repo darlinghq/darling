@@ -738,6 +738,12 @@ static void f7_rows(void) {
 	CHECK("f7: delivered again by AppKit it is not sent twice", n == 0);
 	n = dhi_event(&z, key(NSEventTypeKeyUp, @"v", 9, NO, NSEventModifierFlagCommand), NSZeroPoint, V, 100, 0, DHI_KEY_PLAIN, o);
 	CHECK("f7: a key whose down was not sent gets no up", n == 0);
+	CHECK("text input: active, accepting text, no Command uses inputContext", dhi_use_text_input(1, 0, 0));
+	CHECK("text input: Command bypasses inputContext", !dhi_use_text_input(1, 0, NSEventModifierFlagCommand));
+	CHECK("text input: Command with Shift bypasses inputContext", !dhi_use_text_input(1, 0, NSEventModifierFlagCommand | NSEventModifierFlagShift));
+	CHECK("text input: Option, Shift, Control without Command use inputContext", dhi_use_text_input(1, 0, NSEventModifierFlagOption | NSEventModifierFlagShift | NSEventModifierFlagControl));
+	CHECK("text input: inactive bypasses inputContext", !dhi_use_text_input(0, 0, 0));
+	CHECK("text input: dropText bypasses inputContext", !dhi_use_text_input(1, 1, 0));
 }
 static void survivor_rows(void) {
 	memset(&st, 0, sizeof st);

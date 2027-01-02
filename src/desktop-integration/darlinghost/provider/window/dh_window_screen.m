@@ -129,13 +129,13 @@ static CGSize view_size(DHSView *v) { return v.bounds.size; }
 
 // Keys: dh_host_input.h, with the text input system in between (see its header, steps 1 to 6). Without activation (test runs) no window is key and
 // AppKit makes no callbacks, so a key is sent as it is.
-- (void)sendTexts:(NSEvent *)e {
+- (void)sendTexts:(NSEvent *)e repeat:(int)rep {
 	DHSWindow *s = o; uint64_t ns = (uint64_t)(e.timestamp * 1e9);
-	for (NSString *t in texts) { dh_event b[DHI_TEXT_MAX]; int n = dhi_text_insert(t, e.isARepeat, e.modifierFlags, ns, NULL, b); [s sendEvents:b count:n]; }
+	for (NSString *t in texts) { dh_event b[DHI_TEXT_MAX]; int n = dhi_text_insert(t, rep, e.modifierFlags, ns, NULL, b); [s sendEvents:b count:n]; }
 }
 - (void)keyDown:(NSEvent *)e {
 	DHSWindow *s = o; if (!s) return;
-	int mode = DHI_KEY_PLAIN; NSTextInputContext *c = activates && !s->dropText ? self.inputContext : nil;
+	int mode = DHI_KEY_PLAIN; NSTextInputContext *c = dhi_use_text_input(activates, s->dropText, e.modifierFlags) ? self.inputContext : nil;
 	if (c) {
 		int layout = dhi_input_source_is_layout(), mb = marked.length > 0;
 		im = (dhi_im){ 0 }; [texts removeAllObjects]; curKey = e; inKey = YES;
@@ -143,11 +143,12 @@ static CGSize view_size(DHSView *v) { return v.bounds.size; }
 		inKey = NO; curKey = nil;
 		mode = dhi_key_mode(mb, marked.length > 0, &im, layout);
 	}
+	int rep = e.isARepeat && dhi_key_held(&s->st, e.keyCode);
 	dh_event out[DHI_OUT_MAX];
-	if (mode == DHI_KEY_TEXT_THEN_KEY) [self sendTexts:e];
+	if (mode == DHI_KEY_TEXT_THEN_KEY) [self sendTexts:e repeat:rep];
 	int n = dhi_event(&s->st, e, NSZeroPoint, view_size(self), s->scale, (uint64_t)(e.timestamp * 1e9), mode, out);
 	[s sendEvents:out count:n];
-	if (mode == DHI_KEY_TEXT_FOLLOWS || mode == DHI_KEY_USED) [self sendTexts:e];
+	if (mode == DHI_KEY_TEXT_FOLLOWS || mode == DHI_KEY_USED) [self sendTexts:e repeat:rep];
 }
 - (void)keyUp:(NSEvent *)e { dh_event out[DHI_OUT_MAX]; DHSWindow *s = o; if (!s) return; [s sendEvents:out count:dhi_event(&s->st, e, NSZeroPoint, view_size(self), s->scale, (uint64_t)(e.timestamp * 1e9), DHI_KEY_PLAIN, out)]; }
 - (void)flagsChanged:(NSEvent *)e { [self keyUp:e]; } // dhi_event tells a modifier key's press from its release
@@ -165,12 +166,16 @@ static CGSize view_size(DHSView *v) { return v.bounds.size; }
 	dh_event b[DHI_TEXT_MAX]; int n = dhi_text_insert(t, 0, 0, (uint64_t)(NSProcessInfo.processInfo.systemUptime * 1e9), NULL, b);
 	[s sendEvents:b count:n];
 }
+static NSString *str_of(id str) {
+	if ([str isKindOfClass:NSAttributedString.class]) return [(NSAttributedString *)str string] ?: @"";
+	return [str isKindOfClass:NSString.class] ? (NSString *)str : @"";
+}
 - (void)insertText:(id)str replacementRange:(NSRange)r { (void)r; // a copy: AppKit may pass its own marked string, which is cleared next
-	NSString *t = [NSString stringWithString:[str isKindOfClass:NSAttributedString.class] ? [(NSAttributedString *)str string] : (NSString *)str];
+	NSString *t = [NSString stringWithString:str_of(str)];
 	[marked setString:@""]; [self putText:t];
 }
 - (void)setMarkedText:(id)str selectedRange:(NSRange)sr replacementRange:(NSRange)rr { (void)sr; (void)rr;
-	[marked setString:[str isKindOfClass:NSAttributedString.class] ? [(NSAttributedString *)str string] : (NSString *)str];
+	[marked setString:str_of(str)];
 }
 - (void)unmarkText { // Apple: the marked text stays as if inserted, so it is text, once
 	NSString *t = marked.length ? [NSString stringWithString:marked] : nil; [marked setString:@""]; if (t) [self putText:t];
@@ -223,11 +228,29 @@ void dhs_main(int activate) {
 		(void)[NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidResignActiveNotification object:nil queue:nil usingBlock:^(NSNotification *n) { (void)n; left = 1; popups_check(); }];
 		(void)[NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidBecomeActiveNotification object:nil queue:nil usingBlock:^(NSNotification *n) { (void)n; left = 0; }];
 		if (!activate) quiet_input();
-		else (void)[NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyUp handler:^NSEvent *(NSEvent *e) { // a key-up with Command held does not reach the view
-			NSWindow *kw = NSApp.keyWindow; NSView *v = kw.contentView; BOOL ours = [v isKindOfClass:DHSView.class] && (!e.window || e.window == kw);
-			if (dhi_forward_keyup(e.type == NSEventTypeKeyUp, e.modifierFlags, ours)) [(DHSView *)v keyUp:e];
-			return e;
-		}];
+		else {
+			(void)[NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyUp handler:^NSEvent *(NSEvent *e) { // a key-up with Command held does not reach the view
+				NSWindow *kw = NSApp.keyWindow; NSView *v = kw.contentView; BOOL ours = [v isKindOfClass:DHSView.class] && (!e.window || e.window == kw);
+				if (dhi_forward_keyup(e.type == NSEventTypeKeyUp, e.modifierFlags, ours)) [(DHSView *)v keyUp:e];
+				return e;
+			}];
+			(void)[NSNotificationCenter.defaultCenter addObserverForName:NSTextInputContextKeyboardSelectionDidChangeNotification object:nil queue:nil usingBlock:^(NSNotification *n) {
+				(void)n; static BOOL in_change = NO;
+				if (in_change || !NSApp.active) return;
+				NSWindow *kw = NSApp.keyWindow; NSView *v = kw.contentView;
+				if (![v isKindOfClass:DHSView.class]) return;
+				DHSView *dv = (DHSView *)v;
+				DHSWindow *s = dv->o;
+				if (!s || s->dropText) return;
+				in_change = YES;
+				@try {
+					[dv commitText];
+					if (kw.keyWindow && NSApp.active && dv->o && !dv->o->dropText) [dv.inputContext activate];
+				} @finally {
+					in_change = NO;
+				}
+			}];
+		}
 		dhs_menu_start();
 		[NSApp run];
 	}
