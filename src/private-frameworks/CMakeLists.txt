@@ -383,6 +383,7 @@ if (COMPONENT_gui_stubs)
 	darling_add_unit(pfw-TVLibrary TVLibrary)
 
 	darling_add_unit(pfw-PhotosImagingFoundation PhotosImagingFoundation)
+	darling_add_unit(pfw-PhotosIntelligence PhotosIntelligence)
 	darling_add_unit(pfw-Geode Geode)
 
 	darling_add_unit(pfw-PhotosUIFoundation PhotosUIFoundation)
