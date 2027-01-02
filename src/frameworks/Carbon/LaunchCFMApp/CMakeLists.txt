@@ -123,6 +123,13 @@ if (classic_depends)
 		INCLUDE_DIRECTORIES ${classic_includes} ${CMAKE_CURRENT_SOURCE_DIR}/../NavigationServices/include)
 endif ()
 
+# And for the layout of Darling's BitMap, PixMap and GDevice that classic_qd_native.h holds (the 32-bit half of the check: the host's half is the test
+# test_classic_qd_native, which builds the same file for a 64-bit host).
+darling_ppc_object_file(classic_qd_native_check
+	SOURCES ${classic_dir}/classic_qd_native_check.c
+	OUTPUT_NAME classic_qd_native_check.o
+	INCLUDE_DIRECTORIES ${classic_includes} ${CMAKE_CURRENT_SOURCE_DIR}/../../ApplicationServices/QD/include)
+
 # darling_ppc_executable() makes a target that is not part of all
 add_custom_target(LaunchCFMApp_build ALL)
 add_dependencies(LaunchCFMApp_build LaunchCFMApp_ppc)

@@ -29,6 +29,7 @@ static const struct classic_glue_env *vbl_env;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static int timer_on;
 static pthread_t thread;
+static int thread_live;  /* the tick thread has not left its loop: it goes on when the timer starts again before it has seen it off */
 /* what keeps the tick going: the VBL queue has tasks (the Toolbox state's timer), the slot interrupt queue has elements */
 static int tb_timer;
 static uint32_t sint[SINT_MAX];  /* the elements, guest addresses, highest priority first */
@@ -153,7 +154,6 @@ static int64_t now_ns(void)
 
 static void *tick_thread(void *arg)
 {
-	struct classic_tb_env env = { .ctx = (void *)vbl_env, .guest = tb_guest };
 	int64_t due = now_ns();
 
 	(void)arg;
@@ -170,11 +170,15 @@ static void *tick_thread(void *arg)
 			nanosleep(&ts, NULL);
 		}
 		pthread_mutex_lock(&lock);
-		if (timer_on && tb_timer)
+		if (timer_on && tb_timer) {
+			struct classic_tb_env env = { .ctx = (void *)vbl_env, .guest = tb_guest };  /* of the run that is bound now */
+
 			classic_tb_vbl_tick(classic_tb_process(), &env, run_task, (void *)vbl_env);
+		}
 		if (timer_on && nsint)
 			run_slot_interrupts();
 	}
+	thread_live = 0;
 	pthread_mutex_unlock(&lock);
 	return NULL;
 }
@@ -186,11 +190,14 @@ static int update_timer(void)
 
 	if (want && !timer_on) {
 		timer_on = 1;
-		if (pthread_create(&thread, NULL, tick_thread, NULL) != 0) {
-			timer_on = 0;
-			return 0;
+		if (!thread_live) {
+			if (pthread_create(&thread, NULL, tick_thread, NULL) != 0) {
+				timer_on = 0;
+				return 0;
+			}
+			thread_live = 1;
+			pthread_detach(thread);
 		}
-		pthread_detach(thread);
 	} else if (!want) {
 		timer_on = 0;
 	}

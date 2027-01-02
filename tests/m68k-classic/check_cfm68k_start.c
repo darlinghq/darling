@@ -93,8 +93,8 @@ static void *pool_new_ptr(void *ctx, int32_t size, int clear)
 
 	(void)clear;
 	pool_next += ((uint32_t)size + 3u) & ~3u;
-	memset((void *)(uintptr_t)at, 0, (size_t)size);
-	return (void *)(uintptr_t)at;
+	memset(eng_host(ctx, at), 0, (size_t)size);
+	return eng_host(ctx, at);
 }
 
 #define APP(s) (REGS(s) + 0x1000)
@@ -119,7 +119,7 @@ void *GetResource(int32_t type, int16_t id)
 		memcpy(host, bytes, length);
 	}
 	wr32(s, MASTERS(s) + 4u * (uint32_t)id, s->code_at[id]);
-	return (void *)(uintptr_t)(MASTERS(s) + 4u * (uint32_t)id);
+	return eng_host(s, MASTERS(s) + 4u * (uint32_t)id);
 }
 
 void HLock(void *h) { (void)h; }
@@ -305,11 +305,12 @@ static int setup(struct sc *s, const char *gen, const char *prebuilt, const char
 	s->l.model = CLASSIC_MODEL_68030;
 	s->l.kind = CLASSIC_KIND_CFM68K;
 	s->l.img = s->e.img;
+	s->l.create_engine = eng_engine;
 	s->l.seam = (struct classic_carbon){ .ctx = s, .new_ptr = pool_new_ptr };
 	pool_next = 0;
 	s->l.cfm68k = &s->app;
 	s->l.init_block = s->block;
-	s->l.env = (struct classic_glue_env){ .base = NULL, .lowmem = s->e.img.lowmem.address };
+	s->l.env = (struct classic_glue_env){ .base = eng_base(&s->e), .lowmem = s->e.img.lowmem.address };
 	if (classic_lm_bind(&s->l.lm, s->e.img.lowmem.host, &s->err) != CLASSIC_OK) {
 		printf("FAIL: lm: %s\n", s->err.message);
 		failures++;
@@ -558,8 +559,8 @@ static int quit_case(const char *gen, const char *prebuilt, const uint16_t *init
 		for (unsigned k = 0; k < 2; k++) {
 			if (q_container[k] == NULL)
 				continue;
-			memcpy((void *)(uintptr_t)CONTAINER(&child, k), q_container[k], q_container_len[k]);
-			memcpy((void *)(uintptr_t)(LIBNAME(&child) + 0x10 * k), k == 0 ? "\x04Lib1" : "\x04Lib2", 5);
+			memcpy(eng_host(&child, CONTAINER(&child, k)), q_container[k], q_container_len[k]);
+			memcpy(eng_host(&child, LIBNAME(&child) + 0x10 * k), k == 0 ? "\x04Lib1" : "\x04Lib2", 5);
 		}
 		alarm(20);  /* a run that hangs fails the case */
 		f = fdopen(fds[1], "w");

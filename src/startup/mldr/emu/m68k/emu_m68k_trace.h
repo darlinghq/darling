@@ -41,7 +41,7 @@ struct m68k_trace_state
 	static constexpr uint32_t kOsSlots = 256;
 	static constexpr uint32_t kToolboxSlots = 1024;
 	static constexpr uint32_t kTotalSlots = kOsSlots + kToolboxSlots;
-	static constexpr uint32_t kMaxTraps = 16384;
+	static constexpr uint32_t kMaxTraps = M68K_TRACE_MAX_TRAPS;
 
 	uint64_t trap_counts[kNumOpcodes] {};
 	uint8_t lowmem_known[M68K_LOWMEM_SIZE / 8] {};
@@ -57,8 +57,10 @@ struct m68k_trace_state
 	uint64_t traps_recorded = 0;
 	uint64_t traps_dumped = 0;
 	timespec last_dump {};
+	const uintptr_t base;
 
-	m68k_trace_state();
+	// base is the host address of the guest's address 0 (m68k_create_window): the guest tables are read through it
+	explicit m68k_trace_state(uintptr_t base);
 
 	void SetLowmemMap(uint32_t bitmap_addr, uint32_t bitmap_bytes);
 	void SetTraps(uint32_t entries_addr, uint32_t count);
