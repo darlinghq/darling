@@ -21,14 +21,16 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include "AudioFileNativeFormat.h"
 #include <cstring>
 #include <set>
-#include <sstream>
 #include <string>
 #include <CarbonCore/MacErrors.h>
 #include "../FFmpegAvailability.h"
 
+#if !defined(DARLING_NO_FFMPEG) || !DARLING_NO_FFMPEG
+#include <sstream>
 extern "C" {
 #include <libavformat/avformat.h>
 }
+#endif
 
 AudioFileFormatGeneric::AudioFileFormatGeneric(const Description& description)
 : AudioFileFormat(description.fileType), m_description(description)
@@ -100,6 +102,9 @@ UncertainResult AudioFileFormatGeneric::FileDataIsThisFormat(UInt32 inDataByteSi
 			return kFalse;
 	}
 
+#if defined(DARLING_NO_FFMPEG) && DARLING_NO_FFMPEG
+	return kFalse;
+#else
 	if (!ffmpegContainersAvailable())
 		return kFalse;
 
@@ -127,6 +132,7 @@ UncertainResult AudioFileFormatGeneric::FileDataIsThisFormat(UInt32 inDataByteSi
 	}
 
 	return kFalse;
+#endif
 }
 
 AudioFileObject* AudioFileFormatGeneric::New()

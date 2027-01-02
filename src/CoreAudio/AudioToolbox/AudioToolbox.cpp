@@ -18,10 +18,11 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include <AudioToolbox/AudioToolbox.h>
-#include <iostream>
+#include <cstdio>
 
 void CAShow(void* inObject)
 {
 	// TODO: print something useful
-	std::cout << "CAShow: " << inObject << std::endl;
+	printf("CAShow: %p\n", inObject);
+	fflush(stdout);
 }

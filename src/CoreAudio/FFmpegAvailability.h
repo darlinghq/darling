@@ -20,6 +20,20 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #ifndef COREAUDIO_FFMPEG_AVAILABILITY_H
 #define COREAUDIO_FFMPEG_AVAILABILITY_H
 
+#if defined(DARLING_NO_FFMPEG) && DARLING_NO_FFMPEG
+
+static inline bool ffmpegCodecsAvailable()
+{
+	return false;
+}
+
+static inline bool ffmpegContainersAvailable()
+{
+	return false;
+}
+
+#else
+
 extern "C" {
 #include <libavutil/log.h>
 }
@@ -111,5 +125,7 @@ static inline bool ffmpegContainersAvailable()
 	ffmpegSilenceLog();
 	return true;
 }
+
+#endif
 
 #endif

@@ -24,12 +24,14 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <cstdint>
 #include <vector>
 
+#if !defined(DARLING_NO_FFMPEG) || !DARLING_NO_FFMPEG
 extern "C" {
 #include <libavformat/version.h>
 }
 
 struct AVFormatContext;
 struct AVIOContext;
+#endif
 
 // Reads and writes audio containers through libavformat.
 //
@@ -65,6 +67,7 @@ protected:
 	// For objects that handle some files themselves: this one never writes through libavformat
 	void markNative() { m_finished = true; }
 
+#if !defined(DARLING_NO_FFMPEG) || !DARLING_NO_FFMPEG
 private:
 	OSStatus startMuxer();
 	OSStatus finishMuxer();
@@ -80,13 +83,16 @@ private:
 	static int ioWrite(void* opaque, uint8_t* buf, int size);
 #endif
 	static int64_t ioSeek(void* opaque, int64_t offset, int whence);
+#endif
 private:
+#if !defined(DARLING_NO_FFMPEG) || !DARLING_NO_FFMPEG
 	const char* m_demuxer;
 	const char* m_muxer;
 	AVFormatContext* m_output = nullptr;
 	AVIOContext* m_io = nullptr;
 	int64_t m_ioPosition = 0;
 	int64_t m_framesWritten = 0;
+#endif
 	bool m_opened = false;
 	bool m_finished = false;
 	std::vector<uint8_t> m_cookie;

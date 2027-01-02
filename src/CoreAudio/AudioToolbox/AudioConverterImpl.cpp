@@ -20,13 +20,89 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include "AudioConverterImpl.h"
 #include "PCMConverter.h"
 #include <CarbonCore/MacErrors.h>
+#include "stub.h"
+
+#if defined(DARLING_NO_FFMPEG) && DARLING_NO_FFMPEG
+
+AudioConverter::AudioConverter(const AudioStreamBasicDescription* inSourceFormat, const AudioStreamBasicDescription* inDestinationFormat)
+    : m_sourceFormat(*inSourceFormat), m_destinationFormat(*inDestinationFormat)
+{
+}
+
+void AudioConverter::flush()
+{
+	TRACE();
+	m_splitInput = false;
+	if (m_pcm)
+		m_pcm->reset();
+}
+
+OSStatus AudioConverter::create(const AudioStreamBasicDescription* inSourceFormat, const AudioStreamBasicDescription* inDestinationFormat, AudioConverter** out)
+{
+	TRACE2(inSourceFormat, inDestinationFormat);
+	if (!out)
+		return paramErr;
+	*out = nullptr;
+	if (!inSourceFormat || !inDestinationFormat)
+		return paramErr;
+
+	if (inSourceFormat->mFormatID == kAudioFormatLinearPCM && inDestinationFormat->mFormatID == kAudioFormatLinearPCM)
+	{
+		OSStatus status = PCMConverter::validate(inSourceFormat, inDestinationFormat);
+		if (status != noErr)
+			return status;
+
+		*out = new AudioConverter(inSourceFormat, inDestinationFormat);
+		(*out)->m_pcm = new PCMConverter(inSourceFormat, inDestinationFormat);
+		return noErr;
+	}
+
+	return kAudioConverterErr_FormatNotSupported;
+}
+
+AudioConverter::~AudioConverter()
+{
+	TRACE();
+	delete m_pcm;
+}
+
+OSStatus AudioConverter::setProperty(AudioConverterPropertyID inPropertyID, UInt32 inPropertyDataSize, const void *inPropertyData)
+{
+	if (m_pcm)
+		return m_pcm->setProperty(inPropertyID, inPropertyDataSize, inPropertyData);
+	return kAudioConverterErr_UnspecifiedError;
+}
+
+OSStatus AudioConverter::getPropertyInfo(AudioConverterPropertyID inPropertyID, UInt32 *outSize, Boolean *outWritable)
+{
+	if (m_pcm)
+		return m_pcm->getPropertyInfo(inPropertyID, outSize, outWritable);
+	return kAudioConverterErr_UnspecifiedError;
+}
+
+OSStatus AudioConverter::getProperty(AudioConverterPropertyID inPropertyID, UInt32 *ioPropertyDataSize, void *outPropertyData)
+{
+	if (m_pcm)
+		return m_pcm->getProperty(inPropertyID, ioPropertyDataSize, outPropertyData);
+	return kAudioConverterErr_UnspecifiedError;
+}
+
+OSStatus AudioConverter::fillComplex(AudioConverterComplexInputDataProc dataProc, void* opaque,
+	UInt32* ioOutputDataPacketSize, AudioBufferList *outOutputData, AudioStreamPacketDescription* outPacketDescription)
+{
+	if (m_pcm)
+		return m_pcm->fillComplex(AudioConverterRef(this), dataProc, opaque, ioOutputDataPacketSize, outOutputData, outPacketDescription);
+	return kAudioConverterErr_UnspecifiedError;
+}
+
+#else
+
 #include <algorithm>
-#include <stdexcept>
-#include <cstring>
 #include <cassert>
+#include <cstring>
 #include <iostream>
 #include <sstream>
-#include "stub.h"
+#include <stdexcept>
 #include "../FFmpegAvailability.h"
 
 extern "C" {
@@ -1280,4 +1356,6 @@ enum AVCodecID AudioConverter::CACodecToAV(const AudioStreamBasicDescription* de
 			return AV_CODEC_ID_NONE;
 	}
 }
+
+#endif
 

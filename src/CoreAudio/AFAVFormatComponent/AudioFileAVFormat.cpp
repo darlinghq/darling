@@ -21,6 +21,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <algorithm>
 #include <cstring>
 
+#if !defined(DARLING_NO_FFMPEG) || !DARLING_NO_FFMPEG
 extern "C" {
 #include <libavformat/avformat.h>
 #include "../FFmpegAvailability.h"
@@ -131,16 +132,27 @@ static bool formatForCodec(const AVCodecParameters* par, AudioStreamBasicDescrip
 
 	return false;
 }
+#endif
 
 AudioFileAVFormat::AudioFileAVFormat(UInt32 fileType, const char* demuxer, const char* muxer)
+#if defined(DARLING_NO_FFMPEG) && DARLING_NO_FFMPEG
+: AudioFileObject(fileType)
+{
+	(void)demuxer;
+	(void)muxer;
+}
+#else
 : AudioFileObject(fileType), m_demuxer(demuxer), m_muxer(muxer)
 {
 }
+#endif
 
 AudioFileAVFormat::~AudioFileAVFormat()
 {
+#if !defined(DARLING_NO_FFMPEG) || !DARLING_NO_FFMPEG
 	finishMuxer();
 	freeIO();
+#endif
 }
 
 Boolean AudioFileAVFormat::IsDataFormatSupported(const AudioStreamBasicDescription* inFormat)
@@ -148,6 +160,9 @@ Boolean AudioFileAVFormat::IsDataFormatSupported(const AudioStreamBasicDescripti
 	// Whatever the demuxer found is supported
 	if (m_opened)
 		return true;
+#if defined(DARLING_NO_FFMPEG) && DARLING_NO_FFMPEG
+	return false;
+#else
 	if (!m_muxer || !ffmpegContainersAvailable())
 		return false;
 
@@ -158,8 +173,10 @@ Boolean AudioFileAVFormat::IsDataFormatSupported(const AudioStreamBasicDescripti
 		return false;
 
 	return avformat_query_codec(muxer, codec, FF_COMPLIANCE_NORMAL) == 1;
+#endif
 }
 
+#if !defined(DARLING_NO_FFMPEG) || !DARLING_NO_FFMPEG
 int AudioFileAVFormat::ioRead(void* opaque, uint8_t* buf, int size)
 {
 	AudioFileAVFormat* self = static_cast<AudioFileAVFormat*>(opaque);
@@ -525,15 +542,31 @@ OSStatus AudioFileAVFormat::finishMuxer()
 
 	return status;
 }
+#else
+OSStatus AudioFileAVFormat::OpenFromDataSource()
+{
+	return kAudioFileUnsupportedFileTypeError;
+}
+#endif
 
 OSStatus AudioFileAVFormat::Close()
 {
+#if defined(DARLING_NO_FFMPEG) && DARLING_NO_FFMPEG
+	OSStatus status = noErr;
+	if (!m_finished && !m_opened && GetDataSource())
+	{
+		m_finished = true;
+		status = kAudioFileUnsupportedDataFormatError;
+	}
+#else
 	OSStatus status = finishMuxer();
+#endif
 	OSStatus closeStatus = AudioFileObject::Close();
 
 	return (status != noErr) ? status : closeStatus;
 }
 
+#if !defined(DARLING_NO_FFMPEG) || !DARLING_NO_FFMPEG
 OSStatus AudioFileAVFormat::writePacket(const void* data, UInt32 size, UInt32 frames)
 {
 	AVPacket* packet = av_packet_alloc();
@@ -602,6 +635,7 @@ OSStatus AudioFileAVFormat::appendPackets(UInt32 numBytes, const AudioStreamPack
 
 	return noErr;
 }
+#endif
 
 OSStatus AudioFileAVFormat::ReadPacketData(Boolean inUseCache, UInt32* ioNumBytes, AudioStreamPacketDescription* outPacketDescriptions,
 	SInt64 inStartingPacket, UInt32* ioNumPackets, void* outBuffer)
@@ -624,11 +658,15 @@ OSStatus AudioFileAVFormat::WriteBytes(Boolean inUseCache, SInt64 inStartingByte
 
 	if (!m_opened)
 	{
+#if defined(DARLING_NO_FFMPEG) && DARLING_NO_FFMPEG
+		return kAudioFileUnsupportedDataFormatError;
+#else
 		OSStatus status = startMuxer();
 		if (status != noErr)
 			return status;
 
 		avio_flush(m_io);
+#endif
 	}
 
 	return AudioFileObject::WriteBytes(inUseCache, inStartingByte, ioNumBytes, inBuffer);
@@ -650,9 +688,13 @@ OSStatus AudioFileAVFormat::WritePackets(Boolean inUseCache, UInt32 inNumBytes, 
 
 	if (!m_opened)
 	{
+#if defined(DARLING_NO_FFMPEG) && DARLING_NO_FFMPEG
+		return kAudioFileUnsupportedDataFormatError;
+#else
 		OSStatus status = startMuxer();
 		if (status != noErr)
 			return status;
+#endif
 	}
 
 	// Existing packets of a fixed size can be replaced in place
@@ -675,11 +717,15 @@ OSStatus AudioFileAVFormat::WritePackets(Boolean inUseCache, UInt32 inNumBytes, 
 	if (remaining == 0)
 		return noErr;
 
+#if defined(DARLING_NO_FFMPEG) && DARLING_NO_FFMPEG
+	return kAudioFileOperationNotSupportedError;
+#else
 	// The muxer is what keeps the headers correct as the file grows, and an opened file has none
 	if (m_opened)
 		return kAudioFileOperationNotSupportedError;
 
 	return appendPackets(inNumBytes, inPacketDescriptions, remaining, bytes);
+#endif
 }
 
 OSStatus AudioFileAVFormat::FrameToPacket(SInt64 inFrame, SInt64& outPacket, UInt32& outFrameOffsetInPacket)
@@ -730,7 +776,11 @@ OSStatus AudioFileAVFormat::GetMagicCookieDataSize(UInt32* outDataSize, UInt32* 
 	if (outDataSize)
 		*outDataSize = UInt32(m_cookie.size());
 	if (isWritable)
+#if defined(DARLING_NO_FFMPEG) && DARLING_NO_FFMPEG
+		*isWritable = !m_opened;
+#else
 		*isWritable = !m_opened && !m_output;
+#endif
 	return noErr;
 }
 
@@ -749,8 +799,13 @@ OSStatus AudioFileAVFormat::GetMagicCookieData(UInt32* ioDataSize, void* ioPrope
 OSStatus AudioFileAVFormat::SetMagicCookieData(UInt32 inDataSize, const void* inPropertyData)
 {
 	// It goes in the headers, and these are written before the first packet
+#if defined(DARLING_NO_FFMPEG) && DARLING_NO_FFMPEG
+	if (m_opened)
+		return kAudioFileOperationNotSupportedError;
+#else
 	if (m_opened || m_output)
 		return kAudioFileOperationNotSupportedError;
+#endif
 
 	const uint8_t* bytes = static_cast<const uint8_t*>(inPropertyData);
 	m_cookie.assign(bytes, bytes + inDataSize);

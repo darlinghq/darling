@@ -1,8 +1,10 @@
 #ifndef AUDIOCONVERTERINTERNAL_H
 #define AUDIOCONVERTERINTERNAL_H
 #include "AudioConverter.h"
-#include "ConsumableBuffer.h"
 #include <stdint.h>
+
+#if !defined(DARLING_NO_FFMPEG) || !DARLING_NO_FFMPEG
+#include "ConsumableBuffer.h"
 #include <fstream>
 #include <vector>
 
@@ -10,6 +12,7 @@ extern "C" {
 #include <libswresample/swresample.h>
 #include <libavcodec/avcodec.h>
 }
+#endif
 
 class PCMConverter;
 
@@ -33,6 +36,7 @@ public:
 	OSStatus setProperty(AudioConverterPropertyID inPropertyID, UInt32 inPropertyDataSize, const void *inPropertyData);
 	OSStatus getProperty(AudioConverterPropertyID inPropertyID, UInt32 *ioPropertyDataSize, void *outPropertyData);
 	OSStatus getPropertyInfo(AudioConverterPropertyID inPropertyID, UInt32 *outSize, Boolean *outWritable);
+#if !defined(DARLING_NO_FFMPEG) || !DARLING_NO_FFMPEG
 private:
 	static enum AVCodecID CACodecToAV(const AudioStreamBasicDescription* desc);
 	static enum AVSampleFormat CACodecSampleFormat(const AudioStreamBasicDescription* desc);
@@ -51,9 +55,11 @@ private:
 	bool feedEncoder();
 	void drainDecoder();
 	int resample(const uint8_t** input, int samples);
+#endif
 private:
 	AudioStreamBasicDescription m_sourceFormat, m_destinationFormat;
 	PCMConverter* m_pcm = nullptr;
+#if !defined(DARLING_NO_FFMPEG) || !DARLING_NO_FFMPEG
 	UInt32 m_inputChannelLayout, m_outputChannelLayout;
 	AVSampleFormat m_targetFormat;
 	AVCodecContext* m_decoder;
@@ -81,6 +87,7 @@ private:
 
 #ifdef DEBUG_AUDIOCONVERTER
 	std::ofstream m_resamplerInput, m_resamplerOutput, m_encoderOutput;
+#endif
 #endif
 };
 
