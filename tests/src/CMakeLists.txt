@@ -2155,6 +2155,41 @@ darling_guest_test(tiff_message_handlers ARCHS x86_64 arm64)
 # what follows the tag of TIFFSetField and TIFFGetField, and a directory printed to a FILE
 darling_guest_test(tiff_fields ARCHS x86_64 arm64)
 
+# a program's FILE passed to functions of the host's libraries, which are declared by the host's headers
+set(host_library_headers TRUE)
+foreach (header jpeglib.h png.h tiffio.h X11/Xcursor/Xcursor.h)
+	string(MAKE_C_IDENTIFIER "HOST_HEADER_${header}" variable)
+	find_path(${variable} ${header})
+	mark_as_advanced(${variable})
+	if (NOT ${variable})
+		set(host_library_headers FALSE)
+	endif()
+endforeach()
+if (COMPONENT_gui AND host_library_headers)
+	darling_guest_test(host_library_files ARCHS x86_64 i386 arm64)
+	set(host_header_options "SHELL:-idirafter /usr/include")
+	if (CMAKE_LIBRARY_ARCHITECTURE)
+		list(APPEND host_header_options "SHELL:-idirafter /usr/include/${CMAKE_LIBRARY_ARCHITECTURE}")
+	endif()
+	foreach (arch x86_64 i386 arm64)
+		if (TARGET host_library_files_${arch})
+			target_compile_options(host_library_files_${arch} PRIVATE ${host_header_options})
+		endif()
+	endforeach()
+	if (DARLING_PPC)
+		list(TRANSFORM host_header_options REPLACE "^SHELL:-idirafter " "-idirafter;")
+		darling_ppc_executable(host_library_files
+			SOURCES host_library_files.c
+			COMPILE_OPTIONS ${host_header_options}
+			START_FILE crt1.10.5
+			LIBRARIES system)
+		add_custom_target(host_library_files_ppc_build ALL)
+		add_dependencies(host_library_files_ppc_build host_library_files_ppc)
+		add_test(NAME host_library_files_ppc COMMAND ${DARLING_TEST_RUNNER} "$<TARGET_PROPERTY:host_library_files_ppc,PPC_FILE>")
+		set_tests_properties(host_library_files_ppc PROPERTIES TIMEOUT 240)
+	endif()
+endif()
+
 # proc_info: the listed threads can be asked about
 darling_guest_test(proc_list_threads ARCHS x86_64 i386 arm64)
 

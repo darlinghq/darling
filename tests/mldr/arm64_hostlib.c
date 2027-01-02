@@ -157,7 +157,6 @@ static const struct emu_hl_ann annotations[] = {
 	{ .arg = EMU_HL_VA_ARG, .kind = EMU_HL_A_VARARGS, .value = EMU_HL_VA_NULLTERM },
 	{ .arg = EMU_HL_VA_ARG, .kind = EMU_HL_A_VARARGS, .value = EMU_HL_VA_PRINTF | (3 << 8) },
 	{ .arg = EMU_HL_VA_ARG, .kind = EMU_HL_A_VARARGS, .value = EMU_HL_VA_REGISTERS | (3 << 8) },
-	{ .arg = 1, .kind = EMU_HL_A_FILE },
 };
 
 static const struct emu_hl_func functions[] = {
@@ -172,7 +171,7 @@ static const struct emu_hl_func functions[] = {
 	{ .name = NAME(13), .type = F_SUM_LIST, .ann_first = 1, .ann_count = 1 },
 	{ .name = NAME(14), .type = F_FORMAT, .ann_first = 2, .ann_count = 1 },
 	{ .name = NAME(30), .type = F_SUM_KINDS, .ann_first = 3, .ann_count = 1 },
-	{ .name = NAME(31), .type = F_PRINT_VALUE, .ann_first = 4, .ann_count = 1 },
+	{ .name = NAME(31), .type = F_PRINT_VALUE },
 };
 #define NFUNCS (sizeof(functions) / sizeof(functions[0]))
 
@@ -508,36 +507,18 @@ static void test_variadic_registers(void)
 	assert(call(sum, &s) == 0 && get_double(&s, 0) == 7);
 }
 
-// a FILE argument: the host function gets a FILE of its own on the descriptor of the guest's
+// a FILE argument is the host's own, which the wrapper of the function got for the guest's (guest_file.h)
 static void test_file(void)
 {
-	// Darwin's struct __sFILE: the descriptor is the short after a pointer, two ints and a short
-	const uintptr_t file = page + 3072;
-	const uintptr_t print = symbol("print_value");
-	int ends[2];
-	assert(pipe(ends) == 0 && ends[1] < 0x7fff);
-	int16_t descriptor = (int16_t)ends[1];
-	assert(emu_arm64_vm_write(&vm, file + 18, &descriptor, sizeof(descriptor)));
+	char* text = NULL;
+	size_t size = 0;
+	FILE* file = open_memstream(&text, &size);
 	struct darling_emu_arm64_state s = fresh();
-	s.x[0] = file;
+	s.x[0] = (uintptr_t)file;
 	s.x[1] = 42;
-	assert(call(print, &s) == 0);
-	char text[16] = {0};
-	assert(read(ends[0], text, sizeof(text)) == 9 && !strcmp(text, "value 42\n"));
-
-	// a FILE with no descriptor (funopen()): nothing is written
-	descriptor = -1;
-	assert(emu_arm64_vm_write(&vm, file + 18, &descriptor, sizeof(descriptor)));
-	s = fresh();
-	s.x[0] = file;
-	assert(call(print, &s) == 0);
-	close(ends[1]);
-	assert(read(ends[0], text, sizeof(text)) == 0);
-	close(ends[0]);
-
-	s = fresh();
-	s.x[0] = 8;
-	assert(call(print, &s) == -EFAULT);
+	assert(file && call(symbol("print_value"), &s) == 0);
+	assert(fclose(file) == 0 && !strcmp(text, "value 42\n"));
+	free(text);
 }
 
 // va_list conversions: a Darwin ARM64 va_list (an 8-byte slot per argument) for a host function that takes a

@@ -1539,6 +1539,16 @@ long emu_elfcalls_dispatch(uint32_t index, struct emu_x86_64_state* state)
 				? (uint64_t)(int64_t)g_host_elfcalls.memory_written((const void*)(uintptr_t)state->rdi, (size_t)state->rsi)
 				: (uint64_t)(int64_t)-1;
 			break;
+		case 37: // host_file
+			ret = (uintptr_t)g_host_elfcalls.host_file((void*)(uintptr_t)state->rdi,
+				(elf_file_transfer_t)(uintptr_t)host_callback_for(state->rsi), (int)state->rdx, (int)state->r10);
+			break;
+		case 38: // host_file_close
+			g_host_elfcalls.host_file_close((void*)(uintptr_t)state->rdi);
+			break;
+		case 39: // guest_file
+			ret = (uintptr_t)g_host_elfcalls.guest_file((void*)(uintptr_t)state->rdi);
+			break;
 		default:
 			return -ENOSYS;
 	}
