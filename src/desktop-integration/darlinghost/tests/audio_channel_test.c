@@ -615,8 +615,14 @@ static void t_dead_stream(void)
 static char cap_base[400];
 static uint64_t clk_consumed(const dh_audio_clock_t *c) { return ((uint64_t)c->consumed_hi << 32) | c->consumed_lo; }
 static volatile uint32_t *hostile_head; // the head word of a ring, set by a helper thread: the stream is then ended by its next pull
-static volatile long smash_at;
-static void *head_smasher(void *a) { (void)a; pause_ms(300); __atomic_store_n(&smash_at, now_ms(), __ATOMIC_SEQ_CST); __atomic_store_n(hostile_head, 0x7fffffffu, __ATOMIC_SEQ_CST); return 0; }
+static _Atomic long smash_at;
+static _Atomic int stop_smash;
+static void *head_smasher(void *a)
+{
+	(void)a; pause_ms(50); atomic_store(&smash_at, now_ms());
+	while (!atomic_load(&stop_smash)) { __atomic_store_n(hostile_head, 0x7fffffffu, __ATOMIC_SEQ_CST); usleep(1000); }
+	return 0;
+}
 static int cap_files(void)
 {
 	char dir[400], pre[100]; int n = 0; snprintf(dir, sizeof dir, "%s", cap_base); char *sl = strrchr(dir, '/'); if (!sl) return -1; *sl = 0;
@@ -656,11 +662,12 @@ static void t_clocked(void)
 	{ uint32_t hd, ww = 0; uint64_t ha = 0; static uint8_t fz[512 * 2]; pthread_t th;
 	  expect("  a channel for the dead stream", open_a(1, DH_AFMT_S16LE, 256, &hd, &d), DH_OK);
 	  dh_cchan *cc = dh_cchan_enter(CONN, hd, DH_CK_AUDIO);
+	  atomic_store(&stop_smash, 0); atomic_store(&smash_at, 0);
 	  if (cc && !dh_cchan_region(cc, 1, &ha)) { hostile_head = (volatile uint32_t *)(uintptr_t)ha; pthread_create(&th, 0, head_smasher, 0); }
 	  long tw = now_ms(); int32_t rw = DH_OK; while (rw == DH_OK && now_ms() - tw < 5000) rw = wr(hd, fz, 200, 2, 3000000, &ww);
-	  long tdone = now_ms();
+	  long tdone = now_ms(); atomic_store(&stop_smash, 1);
 	  if (cc) { pthread_join(th, 0); dh_cchan_leave(cc); }
-	  long dw = smash_at ? tdone - smash_at : 99999;
+	  long sat = atomic_load(&smash_at), dw = sat ? tdone - sat : 99999;
 	  expect("  a writer that waits learns at once that the stream ended: DH_E_DISCONNECTED in under 1 s", rw == DH_E_DISCONNECTED && dw < 1000, 1);
 	  dh_audio_close(CONN, hd); }
 	g_fast = DHA_X_FAST;

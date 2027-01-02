@@ -83,8 +83,14 @@ static void capture_open(struct au *s)
 {
 	const char *base = getenv("DH_AUDIO_CAPTURE"); char path[1100];
 	s->capfd = -1;
-	if (base && *base && atomic_load(&n_captures) >= CAPTURE_FILES_MAX) { if (atomic_exchange(&n_capfull, 1) == 0) dh_log("dh-provider: audio capture: %d files made, no more (DH_AUDIO_CAPTURE)\n", CAPTURE_FILES_MAX); return; }
-	if (!base || !*base || snprintf(path, sizeof path, "%s.%u", base, atomic_fetch_add(&n_captures, 1)) >= (int)sizeof path) return;
+	if (!base || !*base) return;
+	uint32_t idx;
+	for (;;) {
+		idx = atomic_load(&n_captures);
+		if (idx >= CAPTURE_FILES_MAX) { if (atomic_exchange(&n_capfull, 1) == 0) dh_log("dh-provider: audio capture: %d files made, no more (DH_AUDIO_CAPTURE)\n", CAPTURE_FILES_MAX); return; }
+		if (atomic_compare_exchange_weak(&n_captures, &idx, idx + 1)) break;
+	}
+	if (snprintf(path, sizeof path, "%s.%u", base, idx) >= (int)sizeof path) return;
 	const char *fr = getenv("DH_AUDIO_CAPTURE_FRAMES");
 	s->cap_max = fr && *fr ? strtoull(fr, NULL, 10) : (uint64_t)CAPTURE_SECONDS * DH_AENG_OFFSCREEN_RATE;
 	s->cap_bytes_max = CAPTURE_BYTES_MAX;
@@ -101,8 +107,8 @@ static void capture_write(struct au *s, const float *f, uint32_t frames)
 }
 static uint64_t now_ns(void)
 {
-	static mach_timebase_info_data_t tb;
-	if (!tb.denom) mach_timebase_info(&tb);
+	static mach_timebase_info_data_t tb; static dispatch_once_t once;
+	dispatch_once(&once, ^{ mach_timebase_info(&tb); });
 	return mach_absolute_time() * tb.numer / tb.denom;
 }
 static void pace_tick(void *ctx)
@@ -118,7 +124,8 @@ static void pace_tick(void *ctx)
 	pthread_mutex_unlock(&s->pm);
 	if (took_all) dh_bell_ring(s->bell);
 }
-// Before the engine is made, so that a failure refuses the open: the buffer of one tick, the lock, the capture file. An offscreen engine is always 48000 Hz with a period of 480 frames.
+// Before the engine is made, so that a failure refuses the open: the buffer of one tick, the timer (suspended until pace_start), the lock, the capture file.
+// An offscreen engine is always 48000 Hz with a period of 480 frames.
 static int32_t pace_prepare(struct au *s)
 {
 	if (!s->clocked) return DH_OK;
@@ -126,17 +133,19 @@ static int32_t pace_prepare(struct au *s)
 	s->period_ns = (uint64_t)s->tick_frames * 1000000000ull / DH_AENG_OFFSCREEN_RATE;
 	s->tbuf = calloc((size_t)s->tick_frames * s->d.channels, sizeof(float));
 	if (!s->tbuf) return DH_E_LIMIT;
+	s->tmr = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0));
+	if (!s->tmr) { free(s->tbuf); s->tbuf = NULL; return DH_E_LIMIT; }
 	pthread_mutex_init(&s->pm, 0); capture_open(s);
 	return DH_OK;
 }
-// After the engine exists: the timer. dispatch_source_create does not fail but by a bug of the caller.
+// After the engine exists: arm and resume the timer prepared by pace_prepare.
+static void pace_cancelled(void *ctx);
 static void pace_start(struct au *s)
 {
-	if (!s->clocked || s->tmr) return;
+	if (!s->clocked || !s->tmr || s->t0) return;
 	s->t0 = now_ns(); s->done_ticks = 0;
-	s->tmr = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0));
-	if (!s->tmr) { dh_log("dh-provider: audio: no timer for an offscreen channel\n"); return; }
 	dispatch_source_set_event_handler(s->tmr, ^{ pace_tick(s); }); // a block, not the _f form: ThreadSanitizer knows the ordering of the block handlers
+	dispatch_source_set_cancel_handler(s->tmr, ^{ pace_cancelled(s); });
 	dispatch_source_set_timer(s->tmr, dispatch_time(DISPATCH_TIME_NOW, (int64_t)s->period_ns), s->period_ns, s->period_ns / 10);
 	dispatch_resume(s->tmr);
 }
@@ -156,6 +165,7 @@ static int32_t au_open_query(dh_chan *ch, const dh_req *q, dh_rsp *r, void **sta
 	if (x != DHA_X_QUERY) return DH_E_INVAL;
 	struct au *s = calloc(1, sizeof *s);
 	if (!s) return DH_E_LIMIT;
+	s->capfd = -1;
 	pthread_mutex_init(&s->pub, 0); pthread_mutex_init(&s->lk, 0);
 	// offscreen: the connection or the provider is; a test driver on a --test provider sees the real device (and may set the cache with hook 1)
 	s->query = 1; s->off = !((q->provider_mode & DH_MODE_TEST) && (q->conn_flags & DH_TEST)) && ((q->conn_flags & DH_OFFSCREEN) || (q->provider_mode & DH_MODE_OFFSCREEN)); s->ch = ch;
@@ -187,6 +197,7 @@ static int32_t au_open(dh_chan *ch, const dh_req *q, dh_rsp *r, void **state)
 	mach_port_t ent = MACH_PORT_NULL;
 	dh_aeng *e = NULL;
 	if (!s) return DH_E_LIMIT;
+	s->capfd = -1;
 	pthread_mutex_init(&s->pub, 0); pthread_mutex_init(&s->lk, 0);
 	// Two memory objects: the cache mode belongs to the whole object, so a guest that may write one page of the ring can change it for all of it. What the provider
 	// copies, zeroes or hands to CoreAudio (the clock page and the scratch area) and the tail word lie in an object the guest has no writable entry of.
@@ -213,8 +224,9 @@ static int32_t au_open(dh_chan *ch, const dh_req *q, dh_rsp *r, void **state)
 	return DH_OK;
 fail:
 	if (ent != MACH_PORT_NULL) mach_port_deallocate(mach_task_self(), ent);
+	if (s->tmr) { dispatch_source_cancel(s->tmr); dispatch_resume(s->tmr); dispatch_release(s->tmr); s->tmr = NULL; }
 	if (s->tbuf) pthread_mutex_destroy(&s->pm);
-	if (s->capfd > 0) close(s->capfd);
+	if (s->capfd >= 0) close(s->capfd);
 	free(s->tbuf);
 	dh_region_destroy(&s->reg); if (s->made2) dh_region_destroy(&s->reg2); pthread_mutex_destroy(&s->pub); pthread_mutex_destroy(&s->lk); free(s);
 	return st;
@@ -358,7 +370,7 @@ static void au_done(void *ctx)
 	dh_region_destroy(&s->reg2);
 	pthread_mutex_destroy(&s->pub); pthread_mutex_destroy(&s->lk);
 	if (s->tbuf) pthread_mutex_destroy(&s->pm);
-	if (s->capfd > 0) close(s->capfd);
+	if (s->capfd >= 0) close(s->capfd);
 	free(s->tbuf); free(s);
 	atomic_fetch_add(&n_done, 1);
 	dh_chan_closed(ch);
@@ -371,8 +383,16 @@ static void start_close(void *ctx)
 	struct au *s = ctx;
 	dh_aeng *e = atomic_load_explicit(&s->e, memory_order_acquire);
 	if (s->tmr) { // the offscreen clock ends first: after its cancel handler no tick runs or will run, and the engine can close
-		dispatch_source_t t = s->tmr; s->tmr = NULL; s->tmr_dead = t;
-		dispatch_source_set_cancel_handler(t, ^{ pace_cancelled(s); }); dispatch_source_cancel(t); return;
+		dispatch_source_t t = s->tmr; int started = s->t0 != 0;
+		s->tmr = NULL; s->tmr_dead = t;
+		if (!started) {
+			dispatch_source_set_cancel_handler(t, ^{ pace_cancelled(s); });
+			dispatch_source_cancel(t);
+			dispatch_resume(t); // prepared in pace_prepare, never resumed by pace_start
+		} else {
+			dispatch_source_cancel(t);
+		}
+		return;
 	}
 	if (!e) { au_done(s); return; } // the start never made an engine, or failed
 	if (dh_aeng_close(e, au_done, s))
