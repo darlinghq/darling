@@ -654,6 +654,19 @@ static void queue(void)
 	CHECK(x < desk_width && y < 200 && !down);
 }
 
+/* The time of an event is that of the machine, whose tick count can be behind Darling's. */
+static void times(void)
+{
+	desk_ticks = 5000;
+	TOOL(0x1506, 0xffff, 0);
+	TOOL(0x1406, 3, 0x41);
+	CHECK(TOOL(0x0a06, 8, EVENT) && get_word(EVENT) == 3);
+	CHECK(get_long(EVENT + 6) <= 5000 && get_long(EVENT + 6) > 5000 - 60);
+	CHECK(TOOL(0x1006) == 5000);
+	desk_ticks = 0;
+	TOOL(0x1506, 0xffff, 0);
+}
+
 static void starts(void)
 {
 	check_rows(0x06, 24);
@@ -694,6 +707,7 @@ int main(int count, char **names)
 	iigs_guest_write(m.memory, TITLE_AT, "\6 Name ", 7);
 	starts();
 	queue();
+	times();
 	regions();
 	drawing();
 	values();

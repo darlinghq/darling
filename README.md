@@ -70,6 +70,19 @@ Official packages for some distributions are available under [releases](https://
 
 For a list of community packages, see the [Community Packages](https://docs.darlinghq.org/community/packages.html) section in the Darling documentation.
 
+### Optional: fingerprint and password prompts
+
+Mac programs can ask the user to confirm an action with a finger or a password (LocalAuthentication, Touch ID on a Mac). Darling passes the question to the host. Without the services below, programs are told that it is not available.
+
+- **fprintd** (package `fprintd` on Arch Linux and on Debian) checks the finger. It needs a reader that libfprint supports and a finger enrolled for your user, with your desktop's settings or `fprintd-enroll`.
+- **polkit** (`polkit` on Arch Linux, `polkitd` on Debian) asks for the password, with the dialog of your desktop's polkit agent. It has to know Darling's action, `org.darlinghq.darling.authenticate-user.policy`, which is installed in `<prefix>/share/polkit-1/actions`. polkit reads `/usr/share/polkit-1/actions` and, in newer versions such as 126, `/usr/local/share/polkit-1/actions`, `/etc/polkit-1/actions` and `/run/polkit-1/actions`. For any other prefix, copy the file, for example:
+
+  ````
+  sudo install -Dm644 /opt/darling/share/polkit-1/actions/org.darlinghq.darling.authenticate-user.policy -t /etc/polkit-1/actions
+  ````
+
+This only confirms that you are present. Keychain items and administrator actions ask no more than before. Details: [src/localauthentication-agent/README.md](src/localauthentication-agent/README.md).
+
 ## Build Instructions
 
 For build instructions, visit [Darling Docs](https://docs.darlinghq.org/build-instructions.html).

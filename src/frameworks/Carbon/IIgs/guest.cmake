@@ -49,7 +49,7 @@ set(iigs_sources iigs_cpu.c iigs_machine.c iigs_hardware.c iigs_doc.c iigs_text_
 	iigs_firmware.c iigs_firmware_input.c iigs_firmware_screen.c iigs_scan.c iigs_audio.c iigs_sequencer.c iigs_midi.c iigs_sound.c iigs_notes.c iigs_sound_output.c iigs_midi_port.c iigs_speech.c iigs_speech_tools.c
 	iigs_os.c iigs_os_control.c iigs_os_device.c iigs_os_files.c
 	iigs_os_host.c iigs_os_metadata.c iigs_os_open.c iigs_os_path.c
-	iigs_end.c iigs_stick.c iigs_pad.c
+	iigs_end.c iigs_clock.c iigs_stick.c iigs_pad.c
 	iigs_math.c iigs_sane.c iigs_sane_packages.cpp iigs_arithmetic.c
 	iigs_grafport.c iigs_quickdraw.c iigs_screen.c iigs_text.c iigs_managers.c iigs_fonts.c iigs_auxiliary.c
 	iigs_events.c iigs_windows.c iigs_task_master.c iigs_lineedit.c iigs_edit.c iigs_edit_text.c iigs_edit_data.c iigs_controls.c iigs_control_tracking.c iigs_control_events.c

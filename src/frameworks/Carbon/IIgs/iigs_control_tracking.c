@@ -548,7 +548,7 @@ static uint16_t track_indicator(struct iigs_invocation *call, struct iigs_manage
 
 static uint16_t track_line(struct iigs_invocation *call, struct iigs_managers *managers, struct iigs_control *control, Point click)
 {
-	const struct iigs_event event = {.what = mouseDown, .when = TickCount(), .where = click,
+	const struct iigs_event event = {.what = mouseDown, .when = iigs_event_ticks(managers), .where = click,
 		.modifiers = (uint16_t)GetCurrentKeyModifiers()};
 	if (!iigs_control_make_target(call, managers, control->window, control->handle))
 		return 0;
