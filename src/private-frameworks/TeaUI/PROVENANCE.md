@@ -28,4 +28,4 @@ No Apple binary, SDK header, or interface file was used.
 
 ## Missing
 
-14 imported names depend on `TeaFoundation` types not yet merged (`URLHandlerManager`, `SceneConnectionOptions`, `StateMachineEvent`/`StateMachineState`, `JSON`, and `ApplicationStateLaunchOptionKey` cases) and will follow once those land.
+14 imported names are missing. They use these types of `TeaFoundation`: `URLHandlerManager`, `SceneConnectionOptions` and `JSON`, which exist by now, and `StateMachineEvent`/`StateMachineState` and cases of `ApplicationStateLaunchOptionKey`.

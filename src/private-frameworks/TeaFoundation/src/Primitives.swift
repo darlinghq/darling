@@ -186,8 +186,11 @@ public protocol ShortDescriptionType {
 	func describe(withIndentation indentation: Int) -> String
 }
 
+// The descriptions that are being made on a thread, one inside the other.
+private let depthKey = "TeaFoundation.ShortDescription.depth"
+
 public struct ShortDescription<A>: ShortDescriptionType {
-	private static var maxDepth: Int { 32 }
+	private static var maxDepth: Int { 4 }
 
 	private let name: String?
 	private let fields: [String: Any]
@@ -201,9 +204,17 @@ public struct ShortDescription<A>: ShortDescriptionType {
 		let level = min(max(0, indentation), Self.maxDepth)
 		let pad = String(repeating: "  ", count: level)
 		let header = name ?? String(describing: A.self)
-		if indentation >= Self.maxDepth {
+		// A value can reach itself through a collection, whose description starts again without indentation, and
+		// more than once, so the limit has to be small.
+		// Darling's Foundation declares the dictionary optional, that of macOS does not.
+		let found: NSMutableDictionary? = Thread.current.threadDictionary
+		let thread = found!
+		let depth = thread[depthKey] as? Int ?? 0
+		if level >= Self.maxDepth || depth >= Self.maxDepth {
 			return "\(pad)\(header)(...)"
 		}
+		thread[depthKey] = depth + 1
+		defer { thread[depthKey] = depth }
 		if fields.isEmpty {
 			return "\(pad)\(header)()"
 		}
