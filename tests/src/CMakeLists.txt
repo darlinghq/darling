@@ -61,6 +61,7 @@ if ("x86_64" IN_LIST DARLING_ARCHS)
 	set_tests_properties(dyld_catalyst_version_checks_forced_x86_64 PROPERTIES TIMEOUT 120)
 endif()
 
+darling_guest_test(library_standard_folders)
 darling_guest_test(contacts_change_history ARCHS x86_64 LIBRARIES Foundation Contacts)
 # LaunchServices: the types of disk images (DiskImageMounter.app must be installed, it declares them)
 if (COMPONENT_gui)
@@ -1118,6 +1119,7 @@ foreach (entry IN ITEMS
 		"cfurl_bookmark_alias_record|corefoundation/tests/cfurl-bookmark-alias-record.m|CoreFoundation,CoreServices|"
 		"exception_identity_protected|darlingserver/tests/exception-identity-protected.c||X86_64"
 		"proc_pidpathinfo|xnu/darling/tests/proc-pidpathinfo.c||"
+		"md5_path|text_cmds/tests/md5-path.c||"
 		"xpc_decode_lifetime|libxpc/test/decode-lifetime.c||"
 		"xpc_dictionary_dropped_reply|libxpc/test/dictionary-dropped-reply.c||"
 		"xpc_dictionary_remove_value|libxpc/test/dictionary-remove-value.c||"
