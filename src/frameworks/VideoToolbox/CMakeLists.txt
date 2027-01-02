@@ -12,12 +12,32 @@ generate_sdk_framework(VideoToolbox
     HEADER "include/VideoToolbox"
 )
 
-find_package(FFmpeg REQUIRED)
+option(DARLING_VDEC_DARLINGHOST "Use libdarlinghost video decode backend" OFF)
 
-include_directories(
-    ${FFMPEG_INCLUDE_DIR}
-    ${CMAKE_SOURCE_DIR}/src/CoreAudio
-)
+if (DARLING_VDEC_DARLINGHOST)
+    find_package(FFmpeg)
+    include_directories(
+        ${CMAKE_SOURCE_DIR}/src/desktop-integration/darlinghost/include
+        ${CMAKE_SOURCE_DIR}/src/CoreAudio
+    )
+    add_compile_definitions(DARLING_VDEC_DARLINGHOST)
+    set(VT_EXTRA_SOURCES src/vt_backend_darlinghost.c)
+    set(VT_EXTRA_DEPS darlinghost) # provided by src/desktop-integration/darlinghost (PR #7490)
+    if (FFMPEG_FOUND)
+        include_directories(${FFMPEG_INCLUDE_DIR})
+        add_compile_definitions(DARLING_VT_HAS_COMPRESSION)
+        list(APPEND VT_EXTRA_SOURCES src/VTCompressionSession.c)
+        list(APPEND VT_EXTRA_DEPS avcodec avutil swscale)
+    endif()
+else()
+    find_package(FFmpeg REQUIRED)
+    include_directories(
+        ${FFMPEG_INCLUDE_DIR}
+        ${CMAKE_SOURCE_DIR}/src/CoreAudio
+    )
+    set(VT_EXTRA_SOURCES src/VTCompressionSession.c)
+    set(VT_EXTRA_DEPS avcodec avutil swscale)
+endif()
 
 add_framework(VideoToolbox
     FAT
@@ -34,8 +54,8 @@ add_framework(VideoToolbox
         src/FigMetalTransferHelper.m
         src/VTFrameProcessor.m
         src/VTSessions.c
-        src/VTCompressionSession.c
         src/VTUtilities.c
+        ${VT_EXTRA_SOURCES}
 
     DEPENDENCIES
         system
@@ -44,8 +64,6 @@ add_framework(VideoToolbox
         CoreMedia
         CoreVideo
         CoreGraphics
-        avcodec
-        avutil
-        swscale
+        ${VT_EXTRA_DEPS}
 )
 

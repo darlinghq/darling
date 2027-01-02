@@ -18,7 +18,9 @@
 */
 
 #include <VideoToolbox/VideoToolbox.h>
+#if !defined(DARLING_VDEC_DARLINGHOST) || defined(DARLING_VT_HAS_COMPRESSION)
 #include "VTCompressionInternal.h"
+#endif
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreFoundation/CFRuntime.h>
 #include <CoreMedia/CoreMedia.h>
@@ -28,12 +30,19 @@
 #include <os/log.h>
 #include <pthread.h>
 #include <stdatomic.h>
+#ifdef DARLING_VDEC_DARLINGHOST
+#include "vt_backend.h"
+#ifndef AV_INPUT_BUFFER_PADDING_SIZE
+#define AV_INPUT_BUFFER_PADDING_SIZE 64
+#endif
+#else
 #include <libavcodec/avcodec.h>
 #include <libavutil/avutil.h>
 #include <libavutil/cpu.h>
 #include <libavutil/imgutils.h>
 #include <libavutil/pixdesc.h>
 #include <libswscale/swscale.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -53,6 +62,7 @@ const CFStringRef kVTPropertyType_Boolean = CFSTR("Boolean");
 const CFStringRef kVTPropertyType_Enumeration = CFSTR("Enumeration");
 const CFStringRef kVTPropertyType_Number = CFSTR("Number");
 
+#ifndef DARLING_VDEC_DARLINGHOST
 extern int darling_avcodec_available(void);
 extern int darling_avutil_available(void);
 extern int darling_swscale_available(void);
@@ -98,6 +108,7 @@ static enum AVCodecID map_fourcc_to_avcodecid(CMVideoCodecType codecType)
 		return AV_CODEC_ID_NONE;
 	}
 }
+#endif
 
 #pragma mark - Pending Frames Tracking
 
@@ -117,9 +128,13 @@ struct OpaqueVTDecompressionSession {
 	CFRuntimeBase base;
 
 	CMVideoFormatDescriptionRef formatDesc;
+#ifdef DARLING_VDEC_DARLINGHOST
+	vt_dh_session *dh;
+#else
 	enum AVCodecID codecId;
 	const AVCodec *codec;
 	AVCodecContext *avctx;
+#endif
 	bool extradataIsAvcC;
 
 	int32_t width;
@@ -135,9 +150,11 @@ struct OpaqueVTDecompressionSession {
 	bool isRealTime;
 	atomic_flag reportedPlainBuffers;
 
+#ifndef DARLING_VDEC_DARLINGHOST
 	// The libswscale contexts of the YUV to RGB conversion, one per band of rows, kept from frame to frame; used under lock.
 	struct SwsContext *sws[MAX_SWS_BANDS];
 	atomic_flag reportedNoSwscale;
+#endif
 
 	CFMutableDictionaryRef customProperties;
 
@@ -147,7 +164,9 @@ struct OpaqueVTDecompressionSession {
 	int32_t framesInDecoder;
 	int64_t nextOpaqueId;
 	int threads; // the thread count asked for: FFmpeg lowers avctx->thread_count for a codec without threads
+#ifndef DARLING_VDEC_DARLINGHOST
 	int threadsRequested; // a count set from the decode queue, taken up before the next frame is decoded; 0 for none
+#endif
 };
 
 static void free_pending_frame(PendingFrame *pf)
@@ -188,6 +207,7 @@ static void add_pending_frame(struct OpaqueVTDecompressionSession *session, Pend
 	}
 }
 
+#ifndef DARLING_VDEC_DARLINGHOST
 static PendingFrame* pop_pending_frame(struct OpaqueVTDecompressionSession *session, int64_t opaqueId)
 {
 	PendingFrame *prev = NULL;
@@ -251,6 +271,7 @@ static void remove_pending_frame(struct OpaqueVTDecompressionSession *session, P
 		curr = curr->next;
 	}
 }
+#endif
 
 #pragma mark - CFRuntime Class
 
@@ -270,6 +291,12 @@ static void VTDecompressionSessionFinalize(CFTypeRef cf)
 	}
 
 	pthread_mutex_lock(&session->lock);
+#ifdef DARLING_VDEC_DARLINGHOST
+	if (session->dh) {
+		vt_dh_close(session->dh);
+		session->dh = NULL;
+	}
+#else
 	if (session->avctx) {
 		avcodec_free_context(&session->avctx);
 		session->avctx = NULL;
@@ -280,6 +307,7 @@ static void VTDecompressionSessionFinalize(CFTypeRef cf)
 			session->sws[i] = NULL;
 		}
 	}
+#endif
 
 	PendingFrame *curr = session->pendingFramesHead;
 	while (curr) {
@@ -351,9 +379,16 @@ void VTDecompressionSessionInvalidate(VTDecompressionSessionRef session)
 	if (session->decodeQueue) {
 		dispatch_sync(session->decodeQueue, ^{
 			pthread_mutex_lock(&session->lock);
+#ifdef DARLING_VDEC_DARLINGHOST
+			if (session->dh) {
+				vt_dh_close(session->dh);
+				session->dh = NULL;
+			}
+#else
 			if (session->avctx) {
 				avcodec_flush_buffers(session->avctx);
 			}
+#endif
 			pthread_mutex_unlock(&session->lock);
 		});
 	}
@@ -465,10 +500,12 @@ static void propagate_format_attachments_to_pixel_buffer(CMVideoFormatDescriptio
 	if (val) CVBufferSetAttachment((CVBufferRef)pixbuf, kCVImageBufferYCbCrMatrixKey, val, kCVAttachmentMode_ShouldPropagate);
 }
 
+#ifndef DARLING_VDEC_DARLINGHOST
 static inline uint8_t clamp_u8(int v)
 {
 	return (uint8_t)(v < 0 ? 0 : (v > 255 ? 255 : v));
 }
+#endif
 
 static bool output_format_supported(OSType format)
 {
@@ -485,6 +522,7 @@ static bool output_format_supported(OSType format)
 }
 
 // Whether the conversion below can turn a decoded frame of this format into the output format.
+#ifndef DARLING_VDEC_DARLINGHOST
 static bool frame_convertible(int frameFormat, OSType outputFormat)
 {
 	switch (outputFormat) {
@@ -614,6 +652,7 @@ static void convert_yuv420_to_rgb32(struct OpaqueVTDecompressionSession *session
 		convert_yuv420_to_rgb32_box(frame, dst, dstStride, argb, coreWidth, width, 0, coreHeight);
 	convert_yuv420_to_rgb32_box(frame, dst, dstStride, argb, 0, width, coreHeight, height);
 }
+#endif
 
 // Allocates the pixel buffer a decoded frame is written into, with its base address locked. The buffer is
 // IOSurface-backed, so that consumers such as Metal and OpenGL can use it without a copy. When the
@@ -669,6 +708,78 @@ static OSStatus create_locked_decode_buffer(
 	return noErr;
 }
 
+#ifdef DARLING_VDEC_DARLINGHOST
+static PendingFrame *pop_pending_frame_exact(struct OpaqueVTDecompressionSession *session, int64_t opaqueId)
+{
+	if (opaqueId == 0)
+		return NULL;
+	PendingFrame *prev = NULL, *curr = session->pendingFramesHead;
+	while (curr) {
+		if (curr->opaqueId == opaqueId) {
+			if (prev) prev->next = curr->next;
+			else session->pendingFramesHead = curr->next;
+			if (session->pendingFramesTail == curr) session->pendingFramesTail = prev;
+			curr->next = NULL;
+			session->pendingFrameCount--;
+			return curr;
+		}
+		prev = curr;
+		curr = curr->next;
+	}
+	return NULL;
+}
+
+static void fail_pending_frames_locked(struct OpaqueVTDecompressionSession *session, OSStatus err)
+{
+	while (session->pendingFramesHead) {
+		PendingFrame *left = session->pendingFramesHead;
+		session->pendingFramesHead = left->next;
+		if (left->outputHandler)
+			left->outputHandler(err, 0, NULL, left->pts, left->duration);
+		else if (session->outputCallbackRecord.decompressionOutputCallback)
+			session->outputCallbackRecord.decompressionOutputCallback(
+				session->outputCallbackRecord.decompressionOutputRefCon,
+				left->sourceFrameRefCon, err, 0, NULL, left->pts, left->duration);
+		free_pending_frame(left);
+	}
+	session->pendingFramesTail = NULL;
+	session->pendingFrameCount = 0;
+	session->framesInDecoder = 0;
+}
+
+static OSStatus dh_alloc_buf_cb(void *ctx, size_t w, size_t h, OSType fmt, CVPixelBufferRef *out)
+{
+	return create_locked_decode_buffer((struct OpaqueVTDecompressionSession *)ctx, w, h, fmt, out);
+}
+
+static void dh_deliver_cb(void *ctx, int64_t opaqueId, OSStatus status, bool dropped, CVPixelBufferRef pixbuf)
+{
+	struct OpaqueVTDecompressionSession *session = (struct OpaqueVTDecompressionSession *)ctx;
+	PendingFrame *pf = pop_pending_frame_exact(session, opaqueId);
+	if (!pf) {
+		if (pixbuf)
+			CVPixelBufferRelease(pixbuf);
+		return;
+	}
+	if (session->framesInDecoder > 0)
+		session->framesInDecoder--;
+	bool drop = dropped || (pf->decodeFlags & kVTDecodeFrame_DoNotOutputFrame);
+	VTDecodeInfoFlags infoFlags = drop ? kVTDecodeInfo_FrameDropped : 0;
+	if (pf->decodeFlags & kVTDecodeFrame_EnableAsynchronousDecompression)
+		infoFlags |= kVTDecodeInfo_Asynchronous;
+	OSStatus outStatus = drop ? noErr : status;
+	CVPixelBufferRef outBuf = (!drop && status == noErr) ? pixbuf : NULL;
+	if (pf->outputHandler)
+		pf->outputHandler(outStatus, infoFlags, outBuf, pf->pts, pf->duration);
+	else if (session->outputCallbackRecord.decompressionOutputCallback)
+		session->outputCallbackRecord.decompressionOutputCallback(
+			session->outputCallbackRecord.decompressionOutputRefCon,
+			pf->sourceFrameRefCon, outStatus, infoFlags, outBuf, pf->pts, pf->duration);
+	if (pixbuf)
+		CVPixelBufferRelease(pixbuf);
+	free_pending_frame(pf);
+}
+#else
 static OSStatus create_pixel_buffer_from_avframe(
 	struct OpaqueVTDecompressionSession *session,
 	AVFrame *frame,
@@ -810,6 +921,7 @@ static OSStatus reopen_decoder_locked(struct OpaqueVTDecompressionSession *sessi
 	}
 	return result;
 }
+#endif
 
 #pragma mark - Session Properties
 
@@ -835,6 +947,12 @@ OSStatus VTDecompressionSessionSetProperty(VTDecompressionSessionRef session, CF
 		int count = 0;
 		if (!CFNumberGetValue((CFNumberRef)propertyValue, kCFNumberIntType, &count) || count < 0)
 			return kVTParameterErr;
+#ifdef DARLING_VDEC_DARLINGHOST
+		pthread_mutex_lock(&session->lock);
+		session->threads = count > 0 ? count : 1;
+		pthread_mutex_unlock(&session->lock);
+		return noErr;
+#else
 		// A decoder's threads are made when it is opened, so a new count means a new decoder: the frames the
 		// old one holds are delivered first. 0 stands for the default, and a count above the limit of
 		// decode_threads_for() is brought down to it.
@@ -856,6 +974,7 @@ OSStatus VTDecompressionSessionSetProperty(VTDecompressionSessionRef session, CF
 			pthread_mutex_unlock(&session->lock);
 		});
 		return result;
+#endif
 	}
 
 	pthread_mutex_lock(&session->lock);
@@ -907,12 +1026,20 @@ OSStatus VTDecompressionSessionCopyProperty(VTDecompressionSessionRef session, C
 		return noErr;
 	}
 	if (CFEqual(propertyKey, kVTDecompressionPropertyKey_UsingHardwareAcceleratedVideoDecoder)) {
+#ifdef DARLING_VDEC_DARLINGHOST
+		*(CFTypeRef *)propertyValueOut = CFRetain(kCFBooleanTrue);
+#else
 		*(CFTypeRef *)propertyValueOut = CFRetain(kCFBooleanFalse);
+#endif
 		return noErr;
 	}
 	if (CFEqual(propertyKey, kVTDecompressionPropertyKey_ThreadCount)) {
 		pthread_mutex_lock(&session->lock);
+#ifdef DARLING_VDEC_DARLINGHOST
+		int count = session->threads;
+#else
 		int count = session->avctx ? session->avctx->thread_count : 0;
+#endif
 		pthread_mutex_unlock(&session->lock);
 		*(CFTypeRef *)propertyValueOut = CFNumberCreate(allocator, kCFNumberIntType, &count);
 		return noErr;
@@ -1034,8 +1161,10 @@ OSStatus VTSessionSetProperty(VTSessionRef session, CFStringRef propertyKey, CFT
 		return kVTParameterErr;
 	if (CFGetTypeID(session) == VTDecompressionSessionGetTypeID())
 		return VTDecompressionSessionSetProperty((VTDecompressionSessionRef)session, propertyKey, propertyValue);
+#if !defined(DARLING_VDEC_DARLINGHOST) || defined(DARLING_VT_HAS_COMPRESSION)
 	if (CFGetTypeID(session) == VTCompressionSessionGetTypeID())
 		return VTCompressionSessionSetPropertyInternal(session, propertyKey, propertyValue);
+#endif
 	return kVTInvalidSessionErr;
 }
 
@@ -1045,8 +1174,10 @@ OSStatus VTSessionSetProperties(VTSessionRef session, CFDictionaryRef propertyDi
 		return kVTParameterErr;
 	if (CFGetTypeID(session) == VTDecompressionSessionGetTypeID())
 		return VTDecompressionSessionSetProperties((VTDecompressionSessionRef)session, propertyDictionary);
+#if !defined(DARLING_VDEC_DARLINGHOST) || defined(DARLING_VT_HAS_COMPRESSION)
 	if (CFGetTypeID(session) == VTCompressionSessionGetTypeID())
 		return VTCompressionSessionSetPropertiesInternal(session, propertyDictionary);
+#endif
 	return kVTInvalidSessionErr;
 }
 
@@ -1059,8 +1190,10 @@ OSStatus VTSessionCopyProperty(VTSessionRef session, CFStringRef propertyKey, CF
 		return kVTParameterErr;
 	if (CFGetTypeID(session) == VTDecompressionSessionGetTypeID())
 		return VTDecompressionSessionCopyProperty((VTDecompressionSessionRef)session, propertyKey, allocator, propertyValueOut);
+#if !defined(DARLING_VDEC_DARLINGHOST) || defined(DARLING_VT_HAS_COMPRESSION)
 	if (CFGetTypeID(session) == VTCompressionSessionGetTypeID())
 		return VTCompressionSessionCopyPropertyInternal(session, propertyKey, allocator, propertyValueOut);
+#endif
 	return kVTInvalidSessionErr;
 }
 
@@ -1072,13 +1205,16 @@ OSStatus VTSessionCopySupportedPropertyDictionary(VTSessionRef session, CFDictio
 		return kVTParameterErr;
 	if (CFGetTypeID(session) == VTDecompressionSessionGetTypeID())
 		return VTDecompressionSessionCopySupportedPropertyDictionary((VTDecompressionSessionRef)session, supportedPropertyDictionaryOut);
+#if !defined(DARLING_VDEC_DARLINGHOST) || defined(DARLING_VT_HAS_COMPRESSION)
 	if (CFGetTypeID(session) == VTCompressionSessionGetTypeID())
 		return VTCompressionSessionCopySupportedPropertyDictionaryInternal(session, supportedPropertyDictionaryOut);
+#endif
 	return kVTInvalidSessionErr;
 }
 
 #pragma mark - Decompression Session Creation
 
+#ifndef DARLING_VDEC_DARLINGHOST
 // The thread count a client gets when it sets kVTDecompressionPropertyKey_ThreadCount to 0: one per core of the
 // host, but not more than eight, which is where the frames a decoder holds back (one per thread but the first)
 // start to cost more memory and latency than the extra speed is worth. A new session has one thread.
@@ -1163,6 +1299,39 @@ static OSStatus open_decoder(const AVCodec *codec, enum AVCodecID codecId, CMVid
 	*avctxOut = avctx;
 	return noErr;
 }
+#endif
+
+static bool pick_output_pixel_format(CFDictionaryRef attrs, OSType *outFmt)
+{
+	*outFmt = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
+	if (attrs == NULL)
+		return true;
+	CFTypeRef fmt = CFDictionaryGetValue(attrs, kCVPixelBufferPixelFormatTypeKey);
+	if (fmt == NULL)
+		return true;
+	if (CFGetTypeID(fmt) == CFNumberGetTypeID()) {
+		OSType candidate = 0;
+		if (CFNumberGetValue((CFNumberRef)fmt, kCFNumberSInt32Type, &candidate) && output_format_supported(candidate)) {
+			*outFmt = candidate;
+			return true;
+		}
+		return false;
+	}
+	if (CFGetTypeID(fmt) == CFArrayGetTypeID() && CFArrayGetCount((CFArrayRef)fmt) > 0) {
+		for (CFIndex i = 0; i < CFArrayGetCount((CFArrayRef)fmt); i++) {
+			CFTypeRef entry = CFArrayGetValueAtIndex((CFArrayRef)fmt, i);
+			OSType candidate = 0;
+			if (entry && CFGetTypeID(entry) == CFNumberGetTypeID() &&
+			    CFNumberGetValue((CFNumberRef)entry, kCFNumberSInt32Type, &candidate) &&
+			    output_format_supported(candidate)) {
+				*outFmt = candidate;
+				return true;
+			}
+		}
+		return false;
+	}
+	return true;
+}
 
 OSStatus VTDecompressionSessionCreateWithOptions(
 	CFAllocatorRef allocator,
@@ -1177,6 +1346,21 @@ OSStatus VTDecompressionSessionCreateWithOptions(
 		return kVTParameterErr;
 	*decompressionSessionOut = NULL;
 
+	OSType outputPixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
+	if (!pick_output_pixel_format(destinationImageBufferAttributes, &outputPixelFormat))
+		return kVTPixelTransferNotSupportedErr;
+
+	CMVideoCodecType codecType = CMFormatDescriptionGetMediaSubType(videoFormatDescription);
+	CMVideoDimensions dims = CMVideoFormatDescriptionGetDimensions(videoFormatDescription);
+
+#ifdef DARLING_VDEC_DARLINGHOST
+	if (!vt_dh_codec_supported(codecType))
+		return kVTCouldNotFindVideoDecoderErr;
+	vt_dh_session *dh = NULL;
+	OSStatus openStatus = vt_dh_open(videoFormatDescription, outputPixelFormat, true, &dh);
+	if (openStatus != noErr)
+		return openStatus;
+#else
 	if (videoDecoderSpecification != NULL) {
 		CFTypeRef reqHW = CFDictionaryGetValue(videoDecoderSpecification, kVTVideoDecoderSpecification_RequireHardwareAcceleratedVideoDecoder);
 		if (reqHW != NULL && CFGetTypeID(reqHW) == CFBooleanGetTypeID() && CFBooleanGetValue((CFBooleanRef)reqHW)) {
@@ -1188,7 +1372,6 @@ OSStatus VTDecompressionSessionCreateWithOptions(
 		return kVTCouldNotFindVideoDecoderErr;
 	}
 
-	CMVideoCodecType codecType = CMFormatDescriptionGetMediaSubType(videoFormatDescription);
 	enum AVCodecID codecId = map_fourcc_to_avcodecid(codecType);
 	if (codecId == AV_CODEC_ID_NONE) {
 		return kVTCouldNotFindVideoDecoderErr;
@@ -1199,12 +1382,12 @@ OSStatus VTDecompressionSessionCreateWithOptions(
 		return kVTCouldNotFindVideoDecoderErr;
 	}
 
-	CMVideoDimensions dims = CMVideoFormatDescriptionGetDimensions(videoFormatDescription);
 	AVCodecContext *avctx = NULL;
 	bool extradataIsAvcC = false;
 	OSStatus openStatus = open_decoder(codec, codecId, videoFormatDescription, 1, &avctx, &extradataIsAvcC);
 	if (openStatus != noErr)
 		return openStatus;
+#endif
 
 	VTDecompressionSessionRef session = (VTDecompressionSessionRef)_CFRuntimeCreateInstance(
 		allocator,
@@ -1212,7 +1395,11 @@ OSStatus VTDecompressionSessionCreateWithOptions(
 		sizeof(struct OpaqueVTDecompressionSession) - sizeof(CFRuntimeBase),
 		NULL);
 	if (session == NULL) {
+#ifdef DARLING_VDEC_DARLINGHOST
+		vt_dh_close(dh);
+#else
 		avcodec_free_context(&avctx);
+#endif
 		return kVTAllocationFailedErr;
 	}
 
@@ -1221,14 +1408,21 @@ OSStatus VTDecompressionSessionCreateWithOptions(
 	session->formatDesc = (CMVideoFormatDescriptionRef)CFRetain(videoFormatDescription);
 	session->width = dims.width;
 	session->height = dims.height;
+#ifdef DARLING_VDEC_DARLINGHOST
+	session->dh = dh;
+	session->extradataIsAvcC = true;
+#else
 	session->codecId = codecId;
 	session->codec = codec;
 	session->avctx = avctx;
 	session->extradataIsAvcC = extradataIsAvcC;
+#endif
 	session->threads = 1;
 	session->isRealTime = true;
 	session->decodeQueue = dispatch_queue_create("org.darlinghq.videotoolbox.decode", DISPATCH_QUEUE_SERIAL);
+#ifndef DARLING_VDEC_DARLINGHOST
 	dispatch_queue_set_specific(session->decodeQueue, &decodeQueueKey, session, NULL);
+#endif
 	/*
 	 * Recursive: output callbacks run with the lock held and may call back into the session
 	 * (for instance to read a property).
@@ -1246,40 +1440,9 @@ OSStatus VTDecompressionSessionCreateWithOptions(
 		session->outputCallbackRecord = *outputCallback;
 	}
 
-	session->outputPixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
-	bool outputFormatRequested = false;
-	bool outputFormatFound = false;
-	if (destinationImageBufferAttributes != NULL) {
+	session->outputPixelFormat = outputPixelFormat;
+	if (destinationImageBufferAttributes != NULL)
 		session->destinationAttributes = (CFDictionaryRef)CFRetain(destinationImageBufferAttributes);
-		CFTypeRef fmt = CFDictionaryGetValue(destinationImageBufferAttributes, kCVPixelBufferPixelFormatTypeKey);
-		if (fmt != NULL) {
-			// A single format or a list in order of preference: the first one that can be produced is used.
-			if (CFGetTypeID(fmt) == CFNumberGetTypeID()) {
-				OSType candidate = 0;
-				outputFormatRequested = true;
-				if (CFNumberGetValue((CFNumberRef)fmt, kCFNumberSInt32Type, &candidate) && output_format_supported(candidate)) {
-					session->outputPixelFormat = candidate;
-					outputFormatFound = true;
-				}
-			} else if (CFGetTypeID(fmt) == CFArrayGetTypeID() && CFArrayGetCount((CFArrayRef)fmt) > 0) {
-				outputFormatRequested = true;
-				for (CFIndex i = 0; i < CFArrayGetCount((CFArrayRef)fmt) && !outputFormatFound; i++) {
-					CFTypeRef entry = CFArrayGetValueAtIndex((CFArrayRef)fmt, i);
-					OSType candidate = 0;
-					if (entry && CFGetTypeID(entry) == CFNumberGetTypeID() &&
-					    CFNumberGetValue((CFNumberRef)entry, kCFNumberSInt32Type, &candidate) &&
-					    output_format_supported(candidate)) {
-						session->outputPixelFormat = candidate;
-						outputFormatFound = true;
-					}
-				}
-			}
-		}
-	}
-	if (outputFormatRequested && !outputFormatFound) {
-		CFRelease(session);
-		return kVTPixelTransferNotSupportedErr;
-	}
 
 	*decompressionSessionOut = session;
 	return noErr;
@@ -1402,6 +1565,24 @@ OSStatus VTDecompressionSessionCopyBlackPixelBuffer(VTDecompressionSessionRef se
 
 static OSStatus VTDecompressionSessionDrainFrames_locked(struct OpaqueVTDecompressionSession *session)
 {
+#ifdef DARLING_VDEC_DARLINGHOST
+	OSStatus ret = noErr;
+	if (session->dh)
+		ret = vt_dh_drain(session->dh, session->outputPixelFormat, session->formatDesc, dh_alloc_buf_cb, dh_deliver_cb, session);
+	if (ret != noErr) {
+		fail_pending_frames_locked(session, ret);
+	} else {
+		session->framesInDecoder = 0;
+		while (session->pendingFramesHead) {
+			PendingFrame *left = session->pendingFramesHead;
+			session->pendingFramesHead = left->next;
+			free_pending_frame(left);
+		}
+		session->pendingFramesTail = NULL;
+		session->pendingFrameCount = 0;
+	}
+	return ret;
+#else
 	if (!session->avctx)
 		return noErr;
 
@@ -1475,6 +1656,7 @@ static OSStatus VTDecompressionSessionDrainFrames_locked(struct OpaqueVTDecompre
 	session->pendingFramesTail = NULL;
 	session->pendingFrameCount = 0;
 	return noErr;
+#endif
 }
 
 OSStatus VTDecompressionSessionFinishDelayedFrames(VTDecompressionSessionRef session)
@@ -1526,7 +1708,11 @@ static void execute_decode_item(DecodeWorkItem *item)
 	VTDecompressionOutputHandler handler = item->outputHandler;
 
 	pthread_mutex_lock(&session->lock);
+#ifdef DARLING_VDEC_DARLINGHOST
+	if (session->invalidated || !session->dh) {
+#else
 	if (session->invalidated || !session->avctx) {
+#endif
 		pthread_mutex_unlock(&session->lock);
 		if (handler) {
 			handler(kVTInvalidSessionErr, 0, NULL, kCMTimeInvalid, kCMTimeInvalid);
@@ -1542,6 +1728,7 @@ static void execute_decode_item(DecodeWorkItem *item)
 		return;
 	}
 
+#ifndef DARLING_VDEC_DARLINGHOST
 	if (session->threadsRequested != 0) {
 		// Set from an output callback: taken up here, with no frame being received.
 		int wanted = session->threadsRequested;
@@ -1551,6 +1738,7 @@ static void execute_decode_item(DecodeWorkItem *item)
 			fprintf(stderr, "VideoToolbox: the decoder could not be opened with %d threads (%d), it keeps %d\n",
 				wanted, (int)reopened, session->threads);
 	}
+#endif
 
 	CMBlockBufferRef blockBuffer = CMSampleBufferGetDataBuffer(sampleBuffer);
 	size_t dataLength = CMBlockBufferGetDataLength(blockBuffer);
@@ -1580,6 +1768,67 @@ static void execute_decode_item(DecodeWorkItem *item)
 	size_t packetLen = dataLength;
 	bool mustFreePacketData = false;
 	uint8_t *packetData = rawBuf;
+#ifdef DARLING_VDEC_DARLINGHOST
+	packetData = prepare_packet_data(rawBuf, dataLength, true, &packetLen, &mustFreePacketData);
+	bool keyframe = true;
+	CFArrayRef att = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, false);
+	if (att && CFArrayGetCount(att) > 0) {
+		CFDictionaryRef d0 = (CFDictionaryRef)CFArrayGetValueAtIndex(att, 0);
+		CFTypeRef ns = d0 ? CFDictionaryGetValue(d0, kCMSampleAttachmentKey_NotSync) : NULL;
+		if (ns && CFGetTypeID(ns) == CFBooleanGetTypeID() && CFBooleanGetValue((CFBooleanRef)ns))
+			keyframe = false;
+	}
+	CMTime dts = CMSampleBufferGetDecodeTimeStamp(sampleBuffer);
+	PendingFrame *pf = (PendingFrame*)calloc(1, sizeof(PendingFrame));
+	if (!pf) {
+		free(rawBuf);
+		if (mustFreePacketData) free(packetData);
+		pthread_mutex_unlock(&session->lock);
+		if (handler) {
+			handler(kVTAllocationFailedErr, 0, NULL, pts, duration);
+			Block_release(handler);
+		} else if (session->outputCallbackRecord.decompressionOutputCallback) {
+			session->outputCallbackRecord.decompressionOutputCallback(
+				session->outputCallbackRecord.decompressionOutputRefCon,
+				refCon, kVTAllocationFailedErr, 0, NULL, pts, duration);
+		}
+		CFRelease(sampleBuffer);
+		CFRelease(session);
+		free(item);
+		return;
+	}
+	int64_t opaqueId = session->nextOpaqueId++;
+	pf->sourceFrameRefCon = refCon;
+	pf->pts = pts;
+	pf->duration = duration;
+	pf->decodeFlags = decodeFlags;
+	pf->opaqueId = opaqueId;
+	if (handler)
+		pf->outputHandler = Block_copy(handler);
+	add_pending_frame(session, pf);
+	session->framesInDecoder++;
+	OSStatus subErr = vt_dh_submit(session->dh, packetData, packetLen, pts, dts, duration, keyframe,
+		opaqueId, session->outputPixelFormat, session->formatDesc, dh_alloc_buf_cb, dh_deliver_cb, session);
+	free(rawBuf);
+	if (mustFreePacketData)
+		free(packetData);
+	if (subErr != noErr) {
+		/* Re-find by opaqueId: vt_dh_submit may have already delivered and freed pf before failing. */
+		PendingFrame *cur = pop_pending_frame_exact(session, opaqueId);
+		if (cur) {
+			if (session->framesInDecoder > 0)
+				session->framesInDecoder--;
+			if (cur->outputHandler)
+				cur->outputHandler(subErr, 0, NULL, pts, duration);
+			else if (session->outputCallbackRecord.decompressionOutputCallback)
+				session->outputCallbackRecord.decompressionOutputCallback(
+					session->outputCallbackRecord.decompressionOutputRefCon, refCon, subErr, 0, NULL, pts, duration);
+			free_pending_frame(cur);
+		}
+		if (vt_dh_is_terminal(session->dh))
+			fail_pending_frames_locked(session, subErr);
+	}
+#else
 	if (session->codecId == AV_CODEC_ID_H264 || session->codecId == AV_CODEC_ID_HEVC) {
 		packetData = prepare_packet_data(rawBuf, dataLength, session->extradataIsAvcC, &packetLen, &mustFreePacketData);
 	}
@@ -1715,6 +1964,7 @@ static void execute_decode_item(DecodeWorkItem *item)
 		av_frame_unref(frame);
 	}
 	av_frame_free(&frame);
+#endif
 
 	pthread_mutex_unlock(&session->lock);
 	if (handler) Block_release(handler);
@@ -1837,7 +2087,11 @@ OSStatus VTDecompressionSessionDecodeFrameWithOptionsAndOutputHandler(
 
 Boolean VTIsHardwareDecodeSupported(CMVideoCodecType codecType)
 {
+#ifdef DARLING_VDEC_DARLINGHOST
+	return vt_dh_codec_supported(codecType);
+#else
 	return false;
+#endif
 }
 
 // Darling has no MV-HEVC decoder (test videotoolbox-stereo-mvhevc-decode.c).
