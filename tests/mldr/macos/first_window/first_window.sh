@@ -17,6 +17,7 @@
 #     --activate      the window takes the keyboard, as a started app does; without it the window only comes to the front
 #     --click         send one click to the middle and wait for a line that starts with "click" from the guest
 #     --close         at the end press the window's close button and wait until the guest ends by itself with status 0
+#     --vchroot       with --emulated or --emulated-window: pass --root and --vchroot to dmac
 #     --no-vchroot    the guest sees the Mac's own folders and gets only a home and a temporary folder of its own (default: it is
 #                     copied into the root and sees only the root, with /Users/guest and /tmp; a compatibility layer, no sandbox)
 #     --no-sandbox    without guest.sb, the macOS sandbox profile around the guest alone: reads and writes only the run's folders
@@ -27,7 +28,7 @@
 #     --limit S       with --no-window or --offscreen: the guest is ended after S seconds, status 142 (60; 0: no limit, for an emulated one an hour)
 #     --env NAME=VALUE  one more variable for the guest; it gets a short list named here and nothing of the caller's environment
 #     --emulated      --no-window for a small x86_64, i386 or ppc program of our own, no app, that lies in the root; --engines needs the
-#                     emulators; they have no --vchroot, so its paths are the Mac's, which the sandbox refuses
+#                     emulators; without --vchroot, its paths are the Mac's, which the sandbox refuses
 #     --emulated-window   the same kind of program with a window, through dh-run and the provider; the engine ends it after an hour
 #     --offscreen     a dry run: the provider draws, nothing comes on the screen and no window is looked for; output and status are the guest's,
 #                     --limit counts
@@ -36,17 +37,18 @@
 # Exit: 0 all asked-for things happened, 1 no, 2 usage; with --no-window or --offscreen the guest's own status.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
-BIN="$HERE/../bin" ROOT="" DMAC="$HERE/dmac" ENG="${ENGINES:-$HERE/../../../../build-macos}" WAIT=120 KEEP=5 COLOUR="" CLICK=0 CLOSE=0 VCH=1 SBX=1 NET=0 MEM=4096 EMU=0 NOWIN=0 OFF=0 LIMIT=60 OUT="" FRONT=(--no-activate) LIBS=() ENVS=()
-usage() { echo "first_window: $1" >&2; sed -n '6,36s/^# *//p' "$0" >&2; exit 2; }
+BIN="$HERE/../bin" ROOT="" DMAC="$HERE/dmac" ENG="${ENGINES:-$HERE/../../../../build-macos}" WAIT=120 KEEP=5 COLOUR="" CLICK=0 CLOSE=0 VCH="" SBX=1 NET=0 MEM=4096 EMU=0 NOWIN=0 OFF=0 LIMIT=60 OUT="" FRONT=(--no-activate) LIBS=() ENVS=()
+usage() { echo "first_window: $1" >&2; sed -n '6,37s/^# *//p' "$0" >&2; exit 2; }
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--click) CLICK=1; shift; continue ;;
 	--close) CLOSE=1; shift; continue ;;
 	--no-vchroot) VCH=0; shift; continue ;;
+	--vchroot) VCH=1; shift; continue ;;
 	--no-sandbox) SBX=0; shift; continue ;;
 	--no-window) NOWIN=1; shift; continue ;;
-	--emulated) EMU=1 NOWIN=1 VCH=0; shift; continue ;;
-	--emulated-window) EMU=1 NOWIN=0 VCH=0; shift; continue ;;
+	--emulated) EMU=1 NOWIN=1; shift; continue ;;
+	--emulated-window) EMU=1 NOWIN=0; shift; continue ;;
 	--offscreen) OFF=1; shift; continue ;;
 	--network) NET=1; shift; continue ;;
 	--activate) FRONT=(); shift; continue ;;
@@ -59,6 +61,7 @@ while [ $# -gt 0 ]; do
 	shift 2
 done
 [ $# -ge 1 ] || usage "no guest"
+[ -n "$VCH" ] || { [ "$EMU" = 1 ] && VCH=0 || VCH=1; }
 case "$WAIT$KEEP$MEM$LIMIT" in *[!0-9]*) usage "--wait, --keep, --memory and --limit take whole numbers" ;; esac
 [ "${MEM:-0}" -gt 0 ] || usage "--memory must be above 0"
 if [ "$OFF" = 1 ]; then
@@ -95,7 +98,8 @@ in_root() { /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny file-write
 	usage "dmac, or its engines under '$ENG', are missing"
 real() { (cd "$(dirname "$1")" && echo "$(pwd -P)/$(basename "$1")"); }
 DMAC="$(real "$DMAC")" ENG="$(cd "$ENG" && pwd -P)"
-START=("$DMAC" run --engines "$ENG"); [ "$EMU" = 1 ] || START+=(--root "$ROOT")
+START=("$DMAC" run --engines "$ENG")
+[ "$EMU$VCH" = 10 ] || START+=(--root "$ROOT")
 # The guest's real path, used from here on. A path that goes through the root and comes out of it goes over a link that an earlier guest may
 # have left: the copy would take a private file of the user into the root.
 GUEST="$(/usr/bin/perl -MCwd -e '

@@ -6,7 +6,7 @@ click, close it and check the guest's status. `make_root.sh` makes a fresh root 
 - `--no-window` starts a guest without dh-run and provider, in the same sandbox; its output and status are the script's. Start guests through
   one of the two ways: a guest started directly with dmac has the user's real home folder.
 - `--offscreen` is a dry run: the provider draws, nothing comes on the screen, and the guest's output and status are the script's.
-- `--emulated` (no window) and `--emulated-window` start a small x86_64, i386 or ppc program of our own that lies in the root.
+- `--emulated` (no window) and `--emulated-window` start a small x86_64, i386 or ppc program of our own that lies in the root. Add `--vchroot` to pass `--root` and `--vchroot` to `dmac` when the engine maps guest paths into the root.
 - The first start from a fresh root takes 10 to 60 s (measured), the next one from the same root about 2 s. The guest waits in `fcntl`
   while dyld registers the code signature of each new library; that macOS checks the new files there is our reading. The script prints the seconds.
 - Two things keep the guest away from the user's files. `--vchroot` maps the paths of calls that go through the guest's libSystem; it is
