@@ -12,6 +12,11 @@ set(DARLING_SWIFT_RUNTIME_DIR "${CMAKE_SOURCE_DIR}/src/external/swift")
 add_darling_swift_library(ScreenContinuityServices
 	PRIVATE_FRAMEWORK
 	SOURCES src/ContinuityLaunchRequest.swift
+	MODULES Foundation
+	FLAGS
+		-Xcc -fmodule-map-file=${CMAKE_SOURCE_DIR}/src/external/swift/overlays/shims/overlay-shims.modulemap
+		-Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols
 	LINK_FLAGS
 		"\"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\""
+	LIBRARIES Foundation
 )
