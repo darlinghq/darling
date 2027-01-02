@@ -37,6 +37,7 @@ add_framework(AVFoundation
         src/AVPlayerLayerInternal.m
         src/AVPlayerLayer.m
         src/AVPlayerCaptionLayer.m
+        src/AVHTTPMediaSource.m
         src/AVPlaybackEngine.m
         src/CMTimeAsValue.m
         src/CMTimeRangeAsValue.m

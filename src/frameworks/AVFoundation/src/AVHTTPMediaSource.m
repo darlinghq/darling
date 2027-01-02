@@ -13,6 +13,7 @@
 
 #define HTTP_PROBE_BYTES (64 * 1024)
 #define HTTP_READAHEAD_BYTES (256 * 1024)
+#define HTTP_RING_CAPACITY (2 * 1024 * 1024)
 
 static NSString *httpHeader(NSHTTPURLResponse *resp, NSString *name)
 {
@@ -101,15 +102,134 @@ bool AVPECancelTokenIsCancelled(AVPECancelToken *t) {
 }
 @end
 
+@interface AVHTTPStreamState : NSObject {
+@public
+    pthread_mutex_t lock;
+    pthread_cond_t cond;
+    BOOL cancelled, probeDone, probeFailed, isRange, streamEOF, streamError;
+    int64_t totalSize, streamReceived;
+    NSMutableData *probeData;
+    uint8_t *ring;
+    size_t ringCap, ringHead, ringLen;
+}
+@end
+
+@implementation AVHTTPStreamState
+- (instancetype)init {
+    if ((self = [super init])) {
+        pthread_mutex_init(&lock, NULL);
+        pthread_cond_init(&cond, NULL);
+        totalSize = -1;
+    }
+    return self;
+}
+- (void)dealloc {
+    [probeData release]; free(ring);
+    pthread_cond_destroy(&cond); pthread_mutex_destroy(&lock);
+    [super dealloc];
+}
+@end
+
+@interface AVHTTPStreamDelegate : NSObject <NSURLSessionDataDelegate> {
+@public
+    AVHTTPStreamState *state;
+}
+@end
+
+@implementation AVHTTPStreamDelegate
+- (void)dealloc { [state release]; [super dealloc]; }
+
+- (void)URLSession:(NSURLSession *)s dataTask:(NSURLSessionDataTask *)t
+didReceiveResponse:(NSURLResponse *)resp completionHandler:(void (^)(NSURLSessionResponseDisposition))cb
+{
+    NSHTTPURLResponse *http = [resp isKindOfClass:[NSHTTPURLResponse class]] ? (NSHTTPURLResponse *)resp : nil;
+    NSInteger code = http ? [http statusCode] : 0;
+    NSURLSessionResponseDisposition disp = NSURLSessionResponseCancel;
+    pthread_mutex_lock(&state->lock);
+    if (state->cancelled) {
+        state->probeFailed = state->probeDone = YES;
+    } else if (code == 206) {
+        int64_t total = parseContentRangeTotal(httpHeader(http, @"Content-Range"));
+        if (total > 0) {
+            state->isRange = YES;
+            state->totalSize = total;
+            state->probeData = [[NSMutableData alloc] init];
+            disp = NSURLSessionResponseAllow;
+        } else {
+            state->probeFailed = state->probeDone = YES;
+        }
+    } else if (code == 200) {
+        int64_t len = [resp expectedContentLength];
+        if (len < 0) {
+            NSString *cl = httpHeader(http, @"Content-Length");
+            char *end = NULL;
+            long long v = cl ? strtoll([cl UTF8String], &end, 10) : -1;
+            if (cl && end && *end == '\0' && v >= 0) len = (int64_t)v;
+        }
+        state->totalSize = len;
+        state->ring = malloc(HTTP_RING_CAPACITY);
+        state->ringCap = state->ring ? HTTP_RING_CAPACITY : 0;
+        if (state->ring) disp = NSURLSessionResponseAllow;
+        else state->probeFailed = YES;
+        state->probeDone = YES;
+    } else {
+        state->probeFailed = state->probeDone = YES;
+    }
+    pthread_cond_broadcast(&state->cond);
+    pthread_mutex_unlock(&state->lock);
+    cb(disp);
+}
+
+- (void)URLSession:(NSURLSession *)s dataTask:(NSURLSessionDataTask *)t didReceiveData:(NSData *)data
+{
+    const uint8_t *bytes = [data bytes];
+    size_t len = [data length];
+    if (!bytes || len == 0) return;
+    pthread_mutex_lock(&state->lock);
+    if (state->cancelled) { pthread_mutex_unlock(&state->lock); return; }
+    if (state->isRange) { [state->probeData appendBytes:bytes length:len]; pthread_mutex_unlock(&state->lock); return; }
+    for (size_t off = 0; off < len && !state->cancelled; ) {
+        while (state->ringLen == state->ringCap && !state->cancelled)
+            pthread_cond_wait(&state->cond, &state->lock);
+        if (state->cancelled) break;
+        size_t chunk = (len - off < state->ringCap - state->ringLen) ? (len - off) : (state->ringCap - state->ringLen);
+        size_t tail = (state->ringHead + state->ringLen) % state->ringCap;
+        size_t first = (state->ringCap - tail < chunk) ? (state->ringCap - tail) : chunk;
+        memcpy(state->ring + tail, bytes + off, first);
+        if (chunk > first) memcpy(state->ring, bytes + off + first, chunk - first);
+        state->ringLen += chunk;
+        state->streamReceived += (int64_t)chunk;
+        off += chunk;
+        pthread_cond_broadcast(&state->cond);
+    }
+    pthread_mutex_unlock(&state->lock);
+}
+
+- (void)URLSession:(NSURLSession *)s task:(NSURLSessionTask *)t didCompleteWithError:(NSError *)error
+{
+    pthread_mutex_lock(&state->lock);
+    if (!state->probeDone) {
+        if (error || !state->isRange || [state->probeData length] == 0) state->probeFailed = YES;
+        state->probeDone = YES;
+    } else if (!state->isRange) {
+        if (error || (state->totalSize > 0 && state->streamReceived < state->totalSize)) state->streamError = YES;
+        state->streamEOF = YES;
+    }
+    pthread_cond_broadcast(&state->cond);
+    pthread_mutex_unlock(&state->lock);
+}
+@end
+
 struct AVHTTPMediaSource {
     pthread_mutex_t lock;
     bool cancelled, seekable;
     int64_t totalSize, pos, cacheOffset;
     NSURL *url;
     AVPECancelToken *cancelToken;
-    NSURLSession *rangeSession;
+    NSURLSession *streamSession, *rangeSession;
     NSURLSessionDataTask *activeTask;
     AVHTTPFetchResult *activeFetch;
+    AVHTTPStreamState *streamState;
     uint8_t *cache;
     size_t cacheLen;
 };
@@ -187,7 +307,6 @@ AVHTTPMediaSource *AVHTTPMediaSourceOpen(const char *urlStr, AVPECancelToken *ca
         pthread_mutex_init(&src->lock, NULL);
         src->totalSize = -1;
         src->url = [url retain];
-        src->rangeSession = [[NSURLSession sessionWithConfiguration:[NSURLSessionConfiguration ephemeralSessionConfiguration]] retain];
 
         if (cancelToken) {
             src->cancelToken = AVPECancelTokenRetain(cancelToken);
@@ -201,32 +320,46 @@ AVHTTPMediaSource *AVHTTPMediaSourceOpen(const char *urlStr, AVPECancelToken *ca
             pthread_mutex_unlock(&cancelToken->lock);
         }
 
-        NSData *data = nil;
-        NSHTTPURLResponse *resp = nil;
-        int err = range_fetch(src, 0, HTTP_PROBE_BYTES - 1, &data, &resp);
-        if (err < 0 || [resp statusCode] != 206 || [data length] == 0) {
-            [data release];
-            [resp release];
-            AVHTTPMediaSourceClose(src);
-            return NULL;
+        AVHTTPStreamState *state = [[AVHTTPStreamState alloc] init];
+        AVHTTPStreamDelegate *del = [[AVHTTPStreamDelegate alloc] init];
+        del->state = [state retain];
+        src->streamState = state;
+        NSOperationQueue *q = [[NSOperationQueue alloc] init];
+        [q setMaxConcurrentOperationCount:1];
+        src->streamSession = [[NSURLSession sessionWithConfiguration:[NSURLSessionConfiguration ephemeralSessionConfiguration]
+                                                            delegate:del delegateQueue:q] retain];
+        [del release]; [q release];
+
+        NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url];
+        [req setHTTPMethod:@"GET"];
+        [req setValue:[NSString stringWithFormat:@"bytes=0-%d", HTTP_PROBE_BYTES - 1] forHTTPHeaderField:@"Range"];
+        NSURLSessionDataTask *task = [src->streamSession dataTaskWithRequest:req];
+        pthread_mutex_lock(&src->lock);
+        if (src->cancelled) { pthread_mutex_unlock(&src->lock); AVHTTPMediaSourceClose(src); return NULL; }
+        src->activeTask = [task retain];
+        pthread_mutex_unlock(&src->lock);
+        [task resume];
+
+        pthread_mutex_lock(&state->lock);
+        while (!state->probeDone && !state->cancelled) pthread_cond_wait(&state->cond, &state->lock);
+        BOOL failed = state->probeFailed || state->cancelled;
+        BOOL isRange = state->isRange;
+        int64_t totalSize = state->totalSize;
+        NSData *initial = isRange ? [state->probeData copy] : nil;
+        pthread_mutex_unlock(&state->lock);
+        if (failed) { [initial release]; AVHTTPMediaSourceClose(src); return NULL; }
+
+        src->seekable = isRange;
+        src->totalSize = totalSize;
+        if (isRange) {
+            pthread_mutex_lock(&src->lock); [src->activeTask release]; src->activeTask = nil; pthread_mutex_unlock(&src->lock);
+            [src->streamSession invalidateAndCancel]; [src->streamSession release]; src->streamSession = nil;
+            size_t len = [initial length];
+            src->cache = len > 0 ? malloc(len) : NULL;
+            if (src->cache) { memcpy(src->cache, [initial bytes], len); src->cacheOffset = 0; src->cacheLen = len; }
+            [initial release];
+            src->rangeSession = [[NSURLSession sessionWithConfiguration:[NSURLSessionConfiguration ephemeralSessionConfiguration]] retain];
         }
-        int64_t total = parseContentRangeTotal(httpHeader(resp, @"Content-Range"));
-        [resp release];
-        if (total <= 0) {
-            [data release];
-            AVHTTPMediaSourceClose(src);
-            return NULL;
-        }
-        src->seekable = true;
-        src->totalSize = total;
-        size_t len = [data length];
-        src->cache = malloc(len);
-        if (src->cache) {
-            memcpy(src->cache, [data bytes], len);
-            src->cacheOffset = 0;
-            src->cacheLen = len;
-        }
-        [data release];
         return src;
     }
 }
@@ -240,7 +373,15 @@ void AVHTTPMediaSourceCancel(AVHTTPMediaSource *src)
         src->cancelled = true;
         NSURLSessionDataTask *task = [src->activeTask retain];
         AVHTTPFetchResult *box = [src->activeFetch retain];
+        AVHTTPStreamState *state = [src->streamState retain];
         pthread_mutex_unlock(&src->lock);
+        if (state) {
+            pthread_mutex_lock(&state->lock);
+            state->cancelled = YES;
+            pthread_cond_broadcast(&state->cond);
+            pthread_mutex_unlock(&state->lock);
+            [state release];
+        }
         if (task) { [task cancel]; [task release]; }
         if (box) {
             pthread_mutex_lock(&box->lock);
@@ -268,10 +409,13 @@ void AVHTTPMediaSourceClose(AVHTTPMediaSource *src)
             src->cancelToken = NULL;
         }
         AVHTTPMediaSourceCancel(src);
+        [src->streamSession invalidateAndCancel];
+        [src->streamSession release];
         [src->rangeSession invalidateAndCancel];
         [src->rangeSession release];
         [src->activeTask release];
         [src->activeFetch release];
+        [src->streamState release];
         [src->url release];
         free(src->cache);
         pthread_mutex_destroy(&src->lock);
@@ -283,6 +427,28 @@ int AVHTTPMediaSourceRead(AVHTTPMediaSource *src, uint8_t *buffer, int size)
 {
     if (!src || !buffer || size <= 0)
         return AVERROR(EINVAL);
+    if (!src->seekable) {
+        AVHTTPStreamState *state = src->streamState;
+        pthread_mutex_lock(&state->lock);
+        while (state->ringLen == 0 && !state->streamEOF && !state->cancelled)
+            pthread_cond_wait(&state->cond, &state->lock);
+        if (state->cancelled) { pthread_mutex_unlock(&state->lock); return AVERROR_EXIT; }
+        if (state->ringLen == 0) {
+            int e = state->streamError ? AVERROR(EIO) : AVERROR_EOF;
+            pthread_mutex_unlock(&state->lock);
+            return e;
+        }
+        size_t take = (size_t)size < state->ringLen ? (size_t)size : state->ringLen;
+        size_t first = (state->ringCap - state->ringHead < take) ? (state->ringCap - state->ringHead) : take;
+        memcpy(buffer, state->ring + state->ringHead, first);
+        if (take > first) memcpy(buffer + first, state->ring, take - first);
+        state->ringHead = (state->ringHead + take) % state->ringCap;
+        state->ringLen -= take;
+        src->pos += (int64_t)take;
+        pthread_cond_broadcast(&state->cond);
+        pthread_mutex_unlock(&state->lock);
+        return (int)take;
+    }
     pthread_mutex_lock(&src->lock);
     bool cancelled = src->cancelled;
     pthread_mutex_unlock(&src->lock);
