@@ -28,7 +28,8 @@ extern "C" {
 #endif
 
 // The 68k engine of the classic Mac OS layer (libdarling-m68k.so): Moira, a 68000 to 68040 interpreter, behind a C
-// interface. The guest's memory is the low 4 GiB of the process (a guest address is the host address), big-endian, with
+// interface. The guest's memory is the low 4 GiB of the process (a guest address is the host address; emu_m68k_window.h has
+// the engine for hosts that cannot map there, where it is a window of the host's address space), big-endian, with
 // one exception: the addresses below 0x10000, which Linux does not let a process map, go to a 64 KiB block of the
 // low-memory globals at guest address `lowmem` (m68k_create).
 //
@@ -62,8 +63,10 @@ extern "C" {
 // darling_ns_to_mach(darling_monotonic_ns()), and darling_monotonic_ns() is CLOCK_MONOTONIC in nanoseconds (lkm.c:196-205);
 // the timebase is chosen for the guest's architecture, 125/3 for arm64 and 1/1 elsewhere (emulation/include/xnu_syscall/
 // mach/impl/mach_time.h:13-19), and a PowerPC guest's is 1/1. So it is CLOCK_MONOTONIC in nanoseconds, unrounded.
+// On Darwin, where TickCount's CLOCK_UPTIME_RAW is mach_absolute_time and does not count the time the machine sleeps (which
+// CLOCK_MONOTONIC does), the engine uses CLOCK_UPTIME_RAW in the formula above, so Ticks is TickCount there too.
 // The zone is tm_gmtoff, read when the engine is created and by m68k_clock_sync, and again by a read or write of Time
-// when it is older than M68K_TIME_ZONE_MAX_AGE seconds (CLOCK_MONOTONIC, stamped at M68K_LM_TIME_ZONE_STAMP), so that a
+// when it is older than M68K_TIME_ZONE_MAX_AGE seconds (on the clock of Ticks, CLOCK_UPTIME_RAW on Darwin, CLOCK_MONOTONIC elsewhere, stamped at M68K_LM_TIME_ZONE_STAMP), so that a
 // change of daylight saving time gets through. Never in the signal handler.
 // A write by the 68k code to any byte of Ticks or Time takes the current value, replaces those bytes and sets the
 // offset so that the clock goes on from the result, so `Ticks := 0` and a clock set by the program work, and a write of
@@ -153,6 +156,9 @@ M68K_STATIC_ASSERT(sizeof(struct m68k_regs) == 192);
 // guard is off, and a fault there kills the process).
 #define M68K_EVENT_FAULT 5U
 #define M68K_FAULT_WRITE 0x100U
+// M68K_FAULT_BUS is set on Linux only. Darwin raises SIGBUS for an inaccessible page, a read-only page and a page past the end
+// of a file alike (SIGSEGV only for an address that is not mapped), so a SIGBUS there says nothing about the cause and the
+// engine never sets the flag: a fault on Darwin is FAULT with the size and direction, and the address.
 #define M68K_FAULT_BUS 0x200U
 
 typedef struct m68k_ctx m68k_ctx;
@@ -185,6 +191,8 @@ m68k_ctx* m68k_create(uint32_t model, uint32_t lowmem, uint32_t stubs, uint32_t 
 // Loads the registers at guest address `regs` (a struct m68k_regs), runs until an event, stores the registers back and
 // returns the event. A `budget` other than 0 ends the run with POLL after that many instructions (an exception counts
 // as one); 0 is no budget. The CPU starts in the mode sr says: classic Mac OS ran its programs in supervisor mode.
+// A register block that does not end at or below 4 GiB (`regs` + sizeof(struct m68k_regs) above 0x100000000) is not run: the
+// result is FAULT, size 4, at `regs`, without touching anything.
 //
 // An ILLEGAL instruction outside the stubs, and every other exception, is the guest's: it goes through the guest's vector
 // table (vbr, at the guest's low memory with vbr 0).

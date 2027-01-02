@@ -29,6 +29,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include "emu_m68k_jit.h"
 #include "emu_m68k_test.h"
 #include "emu_m68k_trace.h"
+#include "emu_m68k_window.h"
 
 #include <atomic>
 #include <cerrno>
@@ -36,10 +37,13 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <csignal>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <mutex>
+#include <pthread.h>
 #include <time.h>
+#include <unistd.h>
 
 #include "Moira.h"
 #include "emu_m68k_sane.h"
@@ -75,11 +79,20 @@ void Store16(uint8_t* p, uint16_t v)
 	std::memcpy(p, &v, 2);
 }
 
+// The clock of Ticks and of the time zone's age. On Darwin CLOCK_MONOTONIC counts the time the machine slept; Darling's
+// TickCount (CarbonCore/OSUtils.cpp:64-71) counts Microseconds, which is mach_absolute_time (CarbonCore/Timer.cpp:36-47) and
+// does not. CLOCK_UPTIME_RAW is that clock, so it is the one there.
+#ifdef __APPLE__
+constexpr clockid_t kTicksClock = CLOCK_UPTIME_RAW;
+#else
+constexpr clockid_t kTicksClock = CLOCK_MONOTONIC;
+#endif
+
 // The host's ticks of 1/60 s, in the formula of TickCount in HIToolbox's Events.cpp, and the host's seconds since 1904, UTC
 uint32_t HostTicks()
 {
 	timespec ts;
-	clock_gettime(CLOCK_MONOTONIC, &ts);
+	clock_gettime(kTicksClock, &ts);
 	const uint64_t ns = static_cast<uint64_t>(ts.tv_sec) * 1000000000ull + static_cast<uint64_t>(ts.tv_nsec);
 	return static_cast<uint32_t>((ns / 1000) * 60 / 1000000);
 }
@@ -87,7 +100,7 @@ uint32_t HostTicks()
 uint32_t MonotonicSeconds()
 {
 	timespec ts;
-	clock_gettime(CLOCK_MONOTONIC, &ts);
+	clock_gettime(kTicksClock, &ts);
 	return static_cast<uint32_t>(ts.tv_sec);
 }
 
@@ -111,11 +124,49 @@ struct Guard
 	uint64_t address;
 	int signal;
 	Guard* outer;
+	// the host address of the guest's address 0, of the context that runs: the faults it takes are those from base + 0x10000
+	// to base + 4 GiB
+	uintptr_t base;
 };
 
-// Read by the signal handler, which must not allocate: the initial-exec model is a fixed offset in the thread's static
-// TLS block, which a thread that never ran the engine has too.
+// Read by the signal handler, which must not allocate. On Linux the initial-exec model is a fixed offset in the thread's
+// static TLS block, which a thread that never ran the engine has too. Darwin's thread-local storage is allocated lazily, on
+// a thread's first access, which a handler must not do (it may call malloc): the guard is a pthread key's value there, and
+// the key is created before the first handler is installed.
+#ifdef __APPLE__
+pthread_key_t g_guard_key;
+pthread_once_t g_guard_once = PTHREAD_ONCE_INIT;
+bool g_guard_key_ok;
+
+void CreateGuardKey()
+{
+	g_guard_key_ok = pthread_key_create(&g_guard_key, nullptr) == 0;
+}
+
+// false when there is no key: no handler may be installed then. That the key exists before the first sigaction and that
+// the handler never touches lazily allocated TLS cannot be tested: either failing is a crash that depends on timing.
+bool InitGuardKey()
+{
+	pthread_once(&g_guard_once, CreateGuardKey);
+	return g_guard_key_ok;
+}
+
+Guard* CurrentGuard()
+{
+	return g_guard_key_ok ? static_cast<Guard*>(pthread_getspecific(g_guard_key)) : nullptr;
+}
+
+void SetCurrentGuard(Guard* guard)
+{
+	pthread_setspecific(g_guard_key, guard);
+}
+#else
 thread_local Guard* t_guard __attribute__((tls_model("initial-exec")));
+
+bool InitGuardKey() { return true; }
+Guard* CurrentGuard() { return t_guard; }
+void SetCurrentGuard(Guard* guard) { t_guard = guard; }
+#endif
 
 std::mutex g_handler_lock;
 unsigned g_engines;
@@ -156,14 +207,22 @@ void Chain(int sig, siginfo_t* info, void* context)
 		prev->sa_handler(sig);
 }
 
-// Async-signal-safe: reads thread-locals and the signal's information, then jumps
+// Async-signal-safe: reads the thread's guard (a thread-local, on Darwin a pthread key's value) and the signal's information,
+// then jumps. Darwin gives a SIGSEGV that kill or pthread_kill sends si_code 2 and the address of the thread's last fault, so
+// it could pass for a fault in the window: there the engine takes SIGBUS only, which a window without holes always gets (a
+// page that is PROT_NONE, read-only or past the end of a file; SIGSEGV is for an address that is not mapped at all).
 void OnFault(int sig, siginfo_t* info, void* context)
 {
-	Guard* guard = t_guard;
+	Guard* guard = CurrentGuard();
 	const uint64_t address = reinterpret_cast<uintptr_t>(info->si_addr);
-	if (guard && info->si_code > 0 && address >= M68K_LOWMEM_SIZE && address < kFourGiB)
+#ifdef __APPLE__
+	const bool ours = sig == SIGBUS;
+#else
+	const bool ours = true;
+#endif
+	if (ours && guard && info->si_code > 0 && address >= guard->base + M68K_LOWMEM_SIZE && address < guard->base + kFourGiB)
 	{
-		guard->address = address;
+		guard->address = address - guard->base;
 		guard->signal = sig;
 		siglongjmp(guard->jump, 1);
 	}
@@ -171,8 +230,10 @@ void OnFault(int sig, siginfo_t* info, void* context)
 }
 
 // The first engine takes the handlers of SIGSEGV and SIGBUS, the last gives them back unless others went on top of them
-void InstallHandlers()
+bool InstallHandlers()
 {
+	if (!InitGuardKey())
+		return false;
 	std::lock_guard<std::mutex> lock(g_handler_lock);
 	if (g_engines++ == 0 && !g_handlers_installed)
 	{
@@ -185,6 +246,7 @@ void InstallHandlers()
 		sigaction(SIGBUS, &act, Previous(SIGBUS));
 		g_handlers_installed = true;
 	}
+	return true;
 }
 
 void RemoveHandlers()
@@ -207,25 +269,27 @@ void RemoveHandlers()
 bool m68k_guarded_copy(void* dst, const void* src, size_t n)
 {
 	Guard guard;
-	guard.outer = t_guard;
+	guard.outer = CurrentGuard();
+	guard.base = 0;  // the JIT reads guest code as host addresses, which is right at base 0 only (a context with a base has no JIT)
 	const bool readable = sigsetjmp(guard.jump, 0) == 0;
 	if (readable)
 	{
-		t_guard = &guard;
+		SetCurrentGuard(&guard);
 		// the handler is to see the guard while the copy runs
 		std::atomic_signal_fence(std::memory_order_seq_cst);
 		std::memcpy(dst, src, n);
 		std::atomic_signal_fence(std::memory_order_seq_cst);
 	}
-	t_guard = guard.outer;
+	SetCurrentGuard(guard.outer);
 	return readable;
 }
 
 struct m68k_ctx final : moira::Moira
 {
-	m68k_ctx(uint8_t* lowmem, uint32_t stubs, uint32_t nstubs, uint32_t trace_flags)
-		: m_lowmem(lowmem), m_stubs(stubs), m_nstubs(nstubs), m_trace_flags(trace_flags),
-		  m_trace(trace_flags & M68K_TRACE_TRAPS ? std::make_unique<m68k_trace_state>() : nullptr)
+	m68k_ctx(uintptr_t base, uint32_t lowmem, uint32_t stubs, uint32_t nstubs, uint32_t trace_flags)
+		: m_base(base), m_lowmem(reinterpret_cast<uint8_t*>(base + lowmem)), m_stubs(stubs), m_nstubs(nstubs),
+		  m_trace_flags(trace_flags),
+		  m_trace(trace_flags & M68K_TRACE_TRAPS ? std::make_unique<m68k_trace_state>(base) : nullptr)
 	{
 		StoreZone();
 	}
@@ -241,9 +305,19 @@ struct m68k_ctx final : moira::Moira
 		m_jit->Stop();
 		return false;
 	}
-	// the 68000 and the 68010 always interpret, and so does a traced program
+	// The only place that makes a JIT. The 68000 and the 68010 always interpret, and so does a traced program, and so does a
+	// context with a window (m_base other than 0), whatever DARLING_M68K_JIT says: compiled code reads and writes guest
+	// memory at the bare guest address (emu_m68k_jit_emit.h, emu_m68k_jit.cpp), which is the host's only at base 0.
 	void CreateJit()
 	{
+		if (m_base)
+		{
+			const char* env = std::getenv("DARLING_M68K_JIT");
+			static std::atomic_flag told = ATOMIC_FLAG_INIT;
+			if (env && env[0] && std::strcmp(env, "0") && !told.test_and_set())
+				std::fprintf(stderr, "libdarling-m68k: DARLING_M68K_JIT=%s is ignored: a context with a guest window runs on the interpreter\n", env);
+			return;
+		}
 		if (!m_trace)
 			m_jit = M68kJit::Create(this, &reg, m_lowmem);
 	}
@@ -274,10 +348,11 @@ struct m68k_ctx final : moira::Moira
 	// with 24-bit addressing (m68k_set_address_bits), where the 68020 and later mask their addresses to 24 bits as well
 	uint32_t Mask() const { return m_mask24 ? 0x00FFFFFFu : getAddrMask(); }
 
-	// The guest address a to its host address. The addresses below 0x10000 are the block of low memory.
+	// The guest address a to its host address: the window's base plus a, which is a itself for the base 0 of m68k_create. The
+	// addresses below 0x10000 are the block of low memory.
 	uint8_t* Host(uint32_t a) const
 	{
-		return a < M68K_LOWMEM_SIZE ? m_lowmem + a : reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(a));
+		return a < M68K_LOWMEM_SIZE ? m_lowmem + a : reinterpret_cast<uint8_t*>(m_base + a);
 	}
 
 	// An access that crosses the end of the low-memory block, or wraps around the CPU's address space, goes byte by byte:
@@ -526,6 +601,8 @@ private:
 	void Store(uint8_t* r) const;
 	bool HasFpu() const { return hasFPU(); }
 
+	// the host address of the guest's address 0 (m68k_create_window), and the block of low memory in it
+	const uintptr_t m_base;
 	uint8_t* const m_lowmem;
 	const uint32_t m_stubs;
 	const uint32_t m_nstubs;
@@ -655,6 +732,12 @@ void m68k_ctx::Store(uint8_t* r) const
 // exception frame: a fault there leaves the caught exception undestroyed (a small leak, nothing else).
 uint32_t m68k_ctx::Run(uint32_t regs_addr, uint32_t budget)
 {
+	// a block that ends past 4 GiB would fault outside the range the guard takes
+	if (static_cast<uint64_t>(regs_addr) + sizeof(struct m68k_regs) > kFourGiB)
+	{
+		m_fault_address = regs_addr;
+		return m_event = M68K_EVENT(M68K_EVENT_FAULT, 4);
+	}
 	uint8_t* const r = Host(regs_addr);
 	m_event = 0;
 	m_loaded = false;
@@ -672,10 +755,11 @@ uint32_t m68k_ctx::Run(uint32_t regs_addr, uint32_t budget)
 	uint32_t pc;
 	bool chained;
 	Guard guard;
-	guard.outer = t_guard;
+	guard.outer = CurrentGuard();
+	guard.base = m_base;
 	if (sigsetjmp(guard.jump, 0) == 0)
 	{
-		t_guard = &guard;
+		SetCurrentGuard(&guard);
 		Load(r);
 		m_loaded = true;
 	}
@@ -697,7 +781,12 @@ uint32_t m68k_ctx::Run(uint32_t regs_addr, uint32_t budget)
 		if (m_loaded)
 			reg = m_saved;
 		m_fault_address = static_cast<uint32_t>(guard.address);
+#ifdef __APPLE__
+		// never marked as a bus error: Darwin raises SIGBUS for an inaccessible page and for one past the end of a file alike
+		m_event = M68K_EVENT(M68K_EVENT_FAULT, m_access);
+#else
 		m_event = M68K_EVENT(M68K_EVENT_FAULT, m_access | (guard.signal == SIGBUS ? M68K_FAULT_BUS : 0));
+#endif
 	}
 	while (!m_event)
 	{
@@ -708,7 +797,7 @@ uint32_t m68k_ctx::Run(uint32_t regs_addr, uint32_t budget)
 		else if (!RunCompiled())
 			Step();
 	}
-	t_guard = guard.outer;
+	SetCurrentGuard(guard.outer);
 	m_instructions += static_cast<uint32_t>(allowed - m_left);
 	if (m_loaded)
 		Store(r);
@@ -720,6 +809,13 @@ uint32_t m68k_ctx::Run(uint32_t regs_addr, uint32_t budget)
 extern "C"
 {
 __attribute__((visibility("default"))) m68k_ctx* m68k_create(uint32_t model, uint32_t lowmem, uint32_t stubs, uint32_t nstubs)
+{
+	// the host's low 4 GiB and the page after it, which nothing maps
+	return m68k_create_window(model, 0, kFourGiB + static_cast<uint64_t>(sysconf(_SC_PAGESIZE)), lowmem, stubs, nstubs);
+}
+
+__attribute__((visibility("default"))) m68k_ctx* m68k_create_window(uint32_t model, uint64_t base, uint64_t size, uint32_t lowmem,
+	uint32_t stubs, uint32_t nstubs)
 {
 	moira::CPUModel cpu;
 	moira::CPModel fpu = moira::CPModel::NONE;
@@ -735,6 +831,16 @@ __attribute__((visibility("default"))) m68k_ctx* m68k_create(uint32_t model, uin
 			std::fprintf(stderr, "libdarling-m68k: unknown CPU model %u\n", model);
 			return nullptr;
 	}
+	// the window is whole host pages, with the 4 GiB of the guest's addresses and a page after them that is PROT_NONE like the
+	// rest: an access that the engine did not wrap would land there. Nothing in it is a hole (the caller keeps unused pages
+	// PROT_NONE), so a fault is always in a mapping.
+	const uint64_t page = static_cast<uint64_t>(sysconf(_SC_PAGESIZE));
+	if (base & (page - 1) || base > UINT64_MAX - size || size < kFourGiB + page || base + size > UINTPTR_MAX)
+	{
+		std::fprintf(stderr, "libdarling-m68k: bad window at 0x%llx of 0x%llx bytes\n", static_cast<unsigned long long>(base),
+			static_cast<unsigned long long>(size));
+		return nullptr;
+	}
 	// the 68000 and 68010 have 24-bit addresses: the stubs must be where their instruction fetches find them
 	const uint64_t limit = model <= M68K_MODEL_68010 ? 1ull << 24 : kFourGiB;
 	if (lowmem < M68K_LOWMEM_SIZE || (lowmem & 3) || static_cast<uint64_t>(lowmem) + M68K_LOWMEM_SIZE > kFourGiB
@@ -744,14 +850,18 @@ __attribute__((visibility("default"))) m68k_ctx* m68k_create(uint32_t model, uin
 		return nullptr;
 	}
 
-	auto* ctx = new m68k_ctx(reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(lowmem)), stubs, nstubs,
-		m68k_parse_trace_env());
+	auto* ctx = new m68k_ctx(static_cast<uintptr_t>(base), lowmem, stubs, nstubs, m68k_parse_trace_env());
 	ctx->setModel(cpu);
 	ctx->setCPModel(fpu);
 	ctx->reset();
+	if (!InstallHandlers())
+	{
+		std::fprintf(stderr, "libdarling-m68k: cannot create the thread key of the fault guard\n");
+		delete ctx;
+		return nullptr;
+	}
 	if (model >= M68K_MODEL_68020)
 		ctx->CreateJit();
-	InstallHandlers();
 	return ctx;
 }
 

@@ -1,0 +1,55 @@
+/*
+This file is part of Darling.
+
+Copyright (C) 2026 Darling contributors
+
+Darling is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+Darling is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+#ifndef _MLDR_EMU_M68K_WINDOW_H_
+#define _MLDR_EMU_M68K_WINDOW_H_
+
+#include "emu_m68k.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// The engine with its guest memory in a window of the host's address space, for hosts where the guest's low 4 GiB cannot be
+// mapped (macOS on arm64). This is not in emu_m68k.h, which the i386 host-library bridge is generated from
+// (emu/hostlib/m68k.hostlib allows 32-bit arguments only).
+
+// Like m68k_create, with the guest address a at the host address base + a. The window is the range from base up, `size` bytes:
+// it is the caller's, reserved and never unmapped inside (a page that holds nothing is PROT_NONE, not a hole), because the
+// engine takes a fault for a guest access only in a mapping of the window.
+// - `base` is a multiple of the host's page size, and base + size does not wrap around the address space.
+// - `size` is at least 4 GiB and a host page: the 4 GiB that 32-bit guest addresses reach, for every CPU model (a 68000's
+//   24-bit addresses are masked inside them), and a page after them, which is PROT_NONE like the rest.
+// - `lowmem` (the guest address of the block that stands for the addresses below M68K_LOWMEM_SIZE), `stubs` and `nstubs` as
+//   in m68k_create: guest addresses, not host ones. The host address of the block is base + lowmem.
+// All the guest addresses of the engine's interface (m68k_run's `regs`, m68k_fault_address, the tables of the trace calls) are
+// guest addresses. A fault ends a run only when its address is in [base + 0x10000, base + 4 GiB) of the innermost run on the
+// thread; m68k_create is m68k_create_window with base 0.
+// - A context with a window (base other than 0) never has the JIT: compiled code reads and writes guest memory at the bare guest
+//   address (emu_m68k_jit_emit.h, emu_m68k_jit.cpp), which is the host's only at base 0. That is decided in the engine, in one
+//   place (m68k_ctx::CreateJit), and neither DARLING_M68K_JIT=1 nor =eager changes it; a hand-set variable is answered by one
+//   line on stderr. Only base 0, m68k_create, can have the JIT.
+// Returns NULL, after a message on stderr, for an unknown model, a window or an address that is not valid.
+m68k_ctx* m68k_create_window(uint32_t model, uint64_t base, uint64_t size, uint32_t lowmem, uint32_t stubs, uint32_t nstubs);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif // _MLDR_EMU_M68K_WINDOW_H_
