@@ -830,12 +830,33 @@ foreach (arch IN ITEMS x86_64 i386)
 	if (NOT "${arch}" IN_LIST DARLING_ARCHS)
 		continue()
 	endif()
-	set(target xattr_appledouble_${arch})
-	add_darling_executable(${target} ARCHS ${arch} SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/xattr_appledouble.c")
-	target_link_libraries(${target} CoreServices)
-	add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
-	set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	foreach (name IN ITEMS xattr_appledouble xattr_overflow_hidden)
+		set(target ${name}_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/${name}.c")
+		target_link_libraries(${target} CoreServices)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
 endforeach()
+
+if (DARLING_PPC AND TARGET CoreServices_ppc)
+	foreach (name IN ITEMS xattr_appledouble xattr_overflow_hidden)
+		darling_ppc_executable(${name}
+			SOURCES ${name}.c
+			START_FILE crt1.10.5
+			LIBRARIES CoreServices system)
+		add_custom_target(${name}_ppc_build ALL)
+		add_dependencies(${name}_ppc_build ${name}_ppc)
+		add_test(NAME ${name}_ppc COMMAND ${DARLING_TEST_RUNNER} "$<TARGET_PROPERTY:${name}_ppc,PPC_FILE>")
+		set_tests_properties(${name}_ppc PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
+	endforeach()
+endif()
+
+# libsystem_kernel: what holds overflowed attributes is no part of a signed bundle
+list(GET DARLING_TEST_RUNNER 0 xattr_test_launcher)
+add_test(NAME xattr_overflow_signature COMMAND ${xattr_test_launcher} shell /bin/sh
+	/Volumes/SystemRoot${CMAKE_SOURCE_DIR}/tests/xattr-overflow-signature.sh)
+set_tests_properties(xattr_overflow_signature PROPERTIES TIMEOUT 120)
 
 # The files of Apple IIgs programs: their types and resource forks as the File Manager and ditto have them
 if ("x86_64" IN_LIST DARLING_ARCHS)
@@ -1018,7 +1039,7 @@ endforeach()
 
 # installer and pkgutil with packages that the scripts make in the guest
 if (TARGET darling-installer AND TARGET bash)
-	foreach (name IN ITEMS nopayload-package scripted-package pkgutil-verbose)
+	foreach (name IN ITEMS nopayload-package scripted-package pkgutil-expand pkgutil-receipts pkgutil-signature pkgutil-verbose)
 		string(REPLACE "-" "_" target "installer_${name}")
 		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:bash>
 			"/Volumes/SystemRoot${CMAKE_SOURCE_DIR}/src/external/installer/tests/${name}.sh")
@@ -1354,6 +1375,7 @@ foreach (entry IN ITEMS
 		"cg_screen_capture_window|cocotron/tests/cg-screen-capture-window.m|Cocoa,CoreGraphics,IOSurface|X11"
 		"cgbitmapcontext_16bit|cocotron/tests/cgbitmapcontext-16bit.m|CoreGraphics|"
 		"coredata_accessor_race|cocotron/tests/coredata-accessor-race.m|CoreData|"
+		"coredata_change_memory|cocotron/tests/coredata-change-memory.m|CoreData|"
 		"coregraphics_glyph_origin_row|cocotron/tests/coregraphics-glyph-origin-row.c|CoreGraphics,CoreText|"
 		"coregraphics_pdf_broken_file|cocotron/tests/coregraphics-pdf-broken-file.m|CoreGraphics|"
 		"coregraphics_pdf_context_tags|cocotron/tests/coregraphics-pdf-context-tags.m|CoreGraphics|"
@@ -5842,6 +5864,7 @@ foreach (arch IN ITEMS x86_64 i386 arm64)
 endforeach()
 # libsystem_kernel: fsgetpath()
 darling_guest_test(fsgetpath_by_id LIBRARIES CoreFoundation)
+darling_guest_test(fsgetpath_rename_stat_race ARCHS x86_64 i386 arm64)
 darling_guest_test(iohid_service_ancestry DISPLAY LIBRARIES Carbon IOKit CoreFoundation)
 if ("i386" IN_LIST DARLING_ARCHS)
 	darling_guest_test(drawsprocket_context DISPLAY ARCHS i386 LIBRARIES DrawSprocket Carbon)

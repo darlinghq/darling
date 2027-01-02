@@ -26,6 +26,16 @@ enum { NO_HIT = 0, DESK = 0x10, MENU_BAR = 0x11, CLICK_CALLED = 0x12, CONTENT = 
 enum { LIST_ERROR = 0x0e01, NO_MEMORY = 0x0e02, MASK_ERROR = 0x0e03 };
 /* A bar is beside the content: its border is the line there, and on the other side it lies under the frame of the window. */
 enum { BAR = 15, SCROLL_BAR = 16 /* scrollBarProc */ };
+/* How many pixels across are as wide as a pixel is high, and the width of the room for a vertical bar (HIToolbox, ClassicScreen.c) */
+extern SInt16 _HIClassicScreenPixelsAcross(void);
+extern SInt16 _HIClassicScreenSizeBoxWidth(void);
+/* GUESS: the width of a vertical scroll bar and of a size box that are controls; the manual has no number. 24 pixels of the 640 mode are as
+ * wide as 12 lines are high.
+ */
+static inline short iigs_bar_width(void)
+{
+	return _HIClassicScreenPixelsAcross() > 1 ? 24 : 16;
+}
 /* wmTaskMask (Toolbox Reference 2, figure 25-7, and 3, chapter 52) */
 enum { TM_MENU_KEY = 1, TM_UPDATE = 2, TM_FIND = 4, TM_MENU = 8, TM_DESK_ITEM = 0x10, TM_SYSTEM = 0x20, TM_DRAG = 0x40, TM_CONTENT = 0x80,
 	TM_CLOSE = 0x100, TM_ZOOM = 0x200, TM_GROW = 0x400, TM_SCROLL = 0x800, TM_SPECIAL = 0x1000, TM_REDRAW = 0x2000, TM_INACTIVE = 0x4000, TM_INFO = 0x8000,
