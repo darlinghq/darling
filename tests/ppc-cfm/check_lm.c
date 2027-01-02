@@ -98,6 +98,10 @@ int main(void)
 	CHECK("RawMouseLocation is the MouseLocation global", (call("LMSetRawMouseLocation", 0x00010002u), classic_tb_global(NULL, "MouseLocation", 4)[3] == 2));
 	CHECK("MouseLocation is MouseLocation2", (call("LMSetMouseLocation", 0x00030004u), classic_tb_global(NULL, "MouseLocation2", 4)[3] == 4));
 
+	call("LMSetTheMenu", 0x12345u);
+	CHECK("LMSetTheMenu writes the low word", memcmp(classic_tb_global(NULL, "TheMenu", 2), "\x23\x45", 2) == 0);
+	CHECK("LMGetVBLQueue is the address of the header", call("LMGetVBLQueue", 0) == (uint32_t)(uintptr_t)classic_tb_global(NULL, "VBLQueue", 10));
+
 	call("LMSetDlgFont", 4);
 	CHECK("LMSetDlgFont sets the dialog font", strcmp(carbon_calls, "SetDialogFont(4) ") == 0 && call("LMGetDlgFont", 0) == 4);
 	carbon_calls[0] = 0;

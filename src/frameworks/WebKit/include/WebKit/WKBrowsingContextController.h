@@ -21,4 +21,10 @@
 
 @interface WKBrowsingContextController : NSObject
 
+// Only accepted and logged: web view loads do not go through NSURLProtocol.
++ (void)registerSchemeForCustomProtocol:(NSString *)scheme
+    API_DEPRECATED_WITH_REPLACEMENT("WKURLSchemeHandler", macos(10.10, 10.14.4), ios(8.0, 12.2));
++ (void)unregisterSchemeForCustomProtocol:(NSString *)scheme
+    API_DEPRECATED_WITH_REPLACEMENT("WKURLSchemeHandler", macos(10.10, 10.14.4), ios(8.0, 12.2));
+
 @end

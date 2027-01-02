@@ -52,12 +52,17 @@ struct cfm_mm68k_config {
 	   byte that 68K code stores there is passed to the second */
 	uint8_t (*res_load)(void);
 	void (*set_res_load)(uint8_t load);
+	/* Prepares the PowerPC fragment at a guest address and gives the transition vector of its main symbol, for a routine descriptor with
+	   kFragmentNeedsPreparing that 68K code calls. NULL on success, or why not; NULL as the pointer: such descriptors are refused */
+	const char *(*prepare)(void *ctx, uint32_t container, uint32_t *vector);
+	void *prepare_ctx;
 };
 
 /* One descriptor made by NewRoutineDescriptor: the guest address of its thunk, the routine, its procedure information and its ISA */
 struct cfm_mm68k_desc {
 	uint32_t thunk, proc, proc_info;
 	uint32_t isa;
+	int needs_preparing;               /* proc is a PEF container (a static descriptor only) */
 };
 
 struct cfm_mm68k {

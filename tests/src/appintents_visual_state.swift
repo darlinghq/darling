@@ -54,7 +54,14 @@ MainActor.assumeIsolated {
     check(!flags.contains(.highlighted) && !flags.contains(.disabled) && !flags.contains(.primary), "flag init clears unset bits")
     let unioned = flags.union(.primary)
     check(unioned.contains(.primary) && unioned.intersection(.selected) == .selected, "SetAlgebra union and intersection work")
-    check(AppEntityVisualState(isSelected: true) == .selected, "single-flag init equals static member")
+    let states: [AppEntityVisualState] = [.selected, .highlighted, .focused, .disabled, .editing, .primary]
+    let single = [AppEntityVisualState(isSelected: true), AppEntityVisualState(isHighlighted: true),
+        AppEntityVisualState(isFocused: true), AppEntityVisualState(isDisabled: true),
+        AppEntityVisualState(isEditing: true), AppEntityVisualState(isPrimary: true)]
+    check(single == states, "each single-flag init equals its static member")
+    check(states.allSatisfy { !$0.isEmpty }, "no state is empty")
+    check(states.indices.allSatisfy { a in states.indices.allSatisfy { a == $0 || states[a].isDisjoint(with: states[$0]) } },
+        "the states are pairwise disjoint")
 
     // 2. AppEntityViewAnnotation + NSView.annotate(with:) + NSView.updateAppEntityAnnotation(with:)
     let entity = SampleEntity(id: "sample-1")

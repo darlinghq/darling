@@ -3,6 +3,9 @@
 //
 // QuickDraw II Auxiliary (Toolbox Reference 2, chapter 17, and 3, chapter 44): pixels in another size, icons and framed rectangles
 #include "iigs_managers.h"
+#include "iigs_icon_data.h"
+
+#include <stdlib.h>
 
 #include <string.h>
 
@@ -102,32 +105,43 @@ static uint16_t copy_pixels(struct iigs_invocation *call)
 	return error;
 }
 
+uint16_t iigs_icon_size(struct iigs_memory *memory, uint32_t address, uint32_t available, unsigned *width, unsigned *height)
+{
+	uint8_t head[ICON_HEAD];
+	if (!address || available < ICON_HEAD || !iigs_guest_read(memory, address, head, sizeof(head)) ||
+		!iigs_icon_layout(head, available, width, height) || *height > 32767 ||
+		!iigs_guest_range(memory, address, ICON_HEAD + 2 * iigs_read(head + 2, 2), false))
+		return IIGS_MM_HANDLE;
+	return 0;
+}
+
 /* The icon record: type, size, height and width, the image and the mask, both of four bits per pixel */
-static uint16_t draw_icon(struct iigs_invocation *call)
+uint16_t iigs_draw_icon(struct iigs_invocation *call, uint32_t icon, uint32_t available, unsigned mode, Point at)
 {
 	struct iigs_managers *managers = call->context;
 	struct iigs_qd *qd = managers->qd;
-	uint32_t icon = call->arguments[0];
-	unsigned mode = call->arguments[1], y, x;
-	uint8_t head[ICON_HEAD], scb[2];
-	if (!iigs_guest_read(qd->memory, icon, head, sizeof(head)) || !iigs_guest_read(qd->memory, qd->port + PORT_SCB, scb, 2))
-		return iigs_bad_pointer(call);
-	uint32_t size = iigs_read(head + 2, 2), rows = iigs_read(head + 4, 2), columns = iigs_read(head + 6, 2);
-	uint32_t width = columns ? 1 + (columns - 1) / 2 : 0;
-	if (!rows || !width || rows > 400 || columns > 1280)
-		return 0;
-	if (!iigs_guest_range(qd->memory, icon + ICON_HEAD, 2 * size, false) || width * rows > size)
-		return iigs_bad_pointer(call);
+	unsigned y, x, rows, columns;
+	uint8_t scb[2];
+	uint16_t error = iigs_icon_size(qd->memory, icon, available, &columns, &rows);
+	if (error || !iigs_guest_read(qd->memory, qd->port + PORT_SCB, scb, 2))
+		return error ? error : IIGS_MM_HANDLE;
+	const uint8_t *head = qd->memory->ram + icon;
+	uint32_t size = iigs_read(head + 2, 2), width = (columns + 1) / 2;
+	bool black_white = !(iigs_read(head, 2) & COLOR_ICON);
+	/* Creating temporary pixmaps can move the guest block holding the icon. */
+	uint8_t *from = malloc(2 * size);
+	if (!from)
+		return IIGS_MM_MEMORY;
+	memcpy(from, head + ICON_HEAD, 2 * size);
 	/* GUESS: in 640 mode a pixel of the icon is the two pixels of the screen that its four bits fill. */
-	bool wide = scb[0] & IIGS_SCB_640, black_white = !(iigs_read(head, 2) & COLOR_ICON);
+	bool wide = (scb[0] & IIGS_SCB_640) != 0;
 	Rect bounds = {0, 0, (short)rows, (short)(columns * (wide ? 2 : 1))};
 	struct iigs_loc image, mask;
 	uint32_t handles[2] = {0, 0};
-	uint16_t error = new_image(managers, &bounds, iigs_read(scb, 2) & 0xff, &image, &handles[0]);
+	error = new_image(managers, &bounds, iigs_read(scb, 2) & 0xff, &image, &handles[0]);
 	if (!error)
 		error = new_image(managers, &bounds, iigs_read(scb, 2) & 0xff, &mask, &handles[1]);
 	uint8_t *ram = qd->memory->ram;
-	const uint8_t *from = ram + icon + ICON_HEAD;
 	unsigned fore = mode >> 8 & 15, back = mode >> 12 & 15;
 	for (y = 0; !error && y < rows; ++y) {
 		uint8_t *line = ram + image.image + y * image.width, *cut = ram + mask.image + y * mask.width;
@@ -150,7 +164,7 @@ static uint16_t draw_icon(struct iigs_invocation *call)
 			set_pixel(cut, x, 4, through);
 		}
 	}
-	Point at = {(short)call->arguments[3], (short)call->arguments[2]};
+	free(from);
 	if (!error)
 		error = iigs_pixels_to_port(call, qd, &mask, &bounds, at, 3 /* modeBIC */, 0);
 	if (!error && !call->report->stop)
@@ -159,6 +173,18 @@ static uint16_t draw_icon(struct iigs_invocation *call)
 		if (handles[i])
 			iigs_mm_dispose(managers->mm, handles[i]);
 	return error;
+}
+
+static uint16_t draw_icon(struct iigs_invocation *call)
+{
+	struct iigs_managers *managers = call->context;
+	uint32_t icon = call->arguments[0], available = icon < IIGS_RAM_SIZE ? IIGS_RAM_SIZE - icon : 0;
+	struct iigs_mm_block block;
+	uint32_t handle = iigs_mm_find_handle(managers->mm, icon);
+	if (handle && iigs_mm_info(managers->mm, handle, &block))
+		available = block.size - (icon - block.address);
+	Point at = {(short)call->arguments[3], (short)call->arguments[2]};
+	return iigs_draw_icon(call, icon, available, call->arguments[1], at);
 }
 
 static uint16_t auxiliary(struct iigs_invocation *call)

@@ -20,7 +20,7 @@ class AudioHardwareStreamPWOutput : public AudioHardwareStreamPW
 public:
 	using AudioHardwareStreamPW::AudioHardwareStreamPW;
 private:
-	void processBuffer(const darling_pw_buffer& buffer, void* cookie) override;
+	void processBuffer(const darling_pw_buffer& buffer) override;
 
 	PWOutputBlocks m_blocks;
 };

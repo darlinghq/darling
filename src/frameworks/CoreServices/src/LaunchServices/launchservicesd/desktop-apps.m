@@ -13,6 +13,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include "../LSDMachProtocol.h"
+#define LS_UNSUPPORTED_ALERT
+#import "../LSUnsupportedReason.h"
 
 static NSString* canonicalPath(NSString* path, BOOL* incomplete)
 {
@@ -207,6 +209,8 @@ static int launchApplication(NSString* path, NSString* identifier)
 	// requested URL so a different registered copy cannot receive this launch.
 	spec.launchFlags = kLSLaunchNewInstance;
 	OSStatus status = LSOpenFromURLSpec(&spec, NULL);
+	if (status == kLSExecutableIncorrectFormat)
+		ls_show_unsupported_alert([[path lastPathComponent] stringByDeletingPathExtension]);
 	if (status != noErr)
 		fprintf(stderr, "darling-desktop: LaunchServices returned %d\n", (int) status);
 	return status == noErr ? 0 : 1;
@@ -222,6 +226,11 @@ int main(int argc, char** argv)
 				fprintf(stderr, "darling-desktop: cannot obtain a complete LaunchServices snapshot\n");
 			return result;
 		}
+		// for open, which does not wait for the dialog
+		if (argc == 3 && strcmp(argv[1], "unsupported") == 0) {
+			ls_show_unsupported_alert([NSString stringWithUTF8String:argv[2]]);
+			return 0;
+		}
 		if (argc == 4 && strcmp(argv[1], "launch") == 0) {
 			result = launchApplication([NSString stringWithUTF8String:argv[2]],
 				[NSString stringWithUTF8String:argv[3]]);
@@ -229,7 +238,7 @@ int main(int argc, char** argv)
 				fprintf(stderr, "darling-desktop: cannot launch the registered application\n");
 			return result;
 		}
-		fprintf(stderr, "usage: desktop-apps snapshot | launch PATH BUNDLE-ID\n");
+		fprintf(stderr, "usage: desktop-apps snapshot | launch PATH BUNDLE-ID | unsupported NAME\n");
 		return 2;
 	}
 }

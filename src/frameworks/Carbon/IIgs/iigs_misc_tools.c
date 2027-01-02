@@ -85,6 +85,7 @@ void iigs_misc_reset(struct iigs_tools *tools, struct iigs_memory *memory)
 {
 	const uint8_t absent = 0xff;
 	tools->heartbeat_count = tools->due_count = tools->due_next = 0;
+	tools->events_read_mouse = false;
 	if (memory && tools->misc_data)
 		iigs_guest_write(memory, MOUSE_SLOT, &absent, 1);
 }
@@ -443,6 +444,27 @@ static void copy_text(struct iigs_memory *memory)
 	memcpy(memory->ram + 0xe00000 + TEXT_PAGE_2, memory->ram + TEXT_PAGE_2, TEXT_PAGE_SIZE);
 }
 
+/* The active Event Manager reads the mouse with the firmware (Firmware Reference, chapter 10, mouse interrupts), and that leaves the place
+ * and the button in the screen holes of slot 4 (table 10-3, figure 10-1), where programs look from their heartbeat tasks.
+ * GUESS: the holes of bank $E0; the manual gives them without a bank.
+ */
+static void publish_mouse_holes(const struct iigs_tools *tools, struct iigs_memory *memory)
+{
+	uint8_t *holes = memory->ram + 0xe00000;
+	uint16_t x = 0, y = 0;
+	bool down = false;
+	if (!tools->host.mouse || !tools->host.mouse(tools->host.context, &x, &y, &down))
+		return;
+	x = iigs_mouse_between(x, tools->mouse_clamp);
+	y = iigs_mouse_between(y, tools->mouse_clamp + 2);
+	bool moved = x != (holes[0x47c] | holes[0x57c] << 8) || y != (holes[0x4fc] | holes[0x5fc] << 8);
+	holes[0x77c] = (uint8_t)((down ? 0x80u : 0) | (holes[0x77c] & 0x80u) >> 1 | (moved ? 0x20u : 0));
+	holes[0x47c] = (uint8_t)x;
+	holes[0x57c] = (uint8_t)(x >> 8);
+	holes[0x4fc] = (uint8_t)y;
+	holes[0x5fc] = (uint8_t)(y >> 8);
+}
+
 /* Have the guest run a routine between two instructions of the program. */
 static bool interrupt(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu, struct iigs_guest_request request)
 {
@@ -473,6 +495,8 @@ bool iigs_tools_poll(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu)
 		count_heartbeat(tools, cpu->memory);
 		if (dispatch->firmware.text_copy)
 			copy_text(cpu->memory);
+		if (tools->events_read_mouse)
+			publish_mouse_holes(tools, cpu->memory);
 		/* The program's own handler, with the registers that appendix D gives. The tasks that are due come with the next calls. */
 		struct iigs_guest_request request = {.registers = {.a = cpu->a, .x = cpu->x, .y = cpu->y}};
 		if (iigs_firmware_patched(cpu->memory, IIGS_VECTOR_BLANK, &request.target))
@@ -550,10 +574,16 @@ void iigs_misc_start_events(struct iigs_tools *tools, struct iigs_memory *memory
 {
 	clamp(tools, memory, false, limits);
 	clamp(tools, memory, true, limits);
+	tools->events_read_mouse = true;
 	if (!(tools->interrupts & VBL_INTERRUPTS)) {
 		tools->interrupts |= VBL_INTERRUPTS;
 		tools->heartbeat_tick = host_ticks(tools);
 	}
+}
+
+void iigs_misc_stop_events(struct iigs_tools *tools)
+{
+	tools->events_read_mouse = false;
 }
 
 /* The bits of figure 14-2: the button, the button at the last reading, and a movement since then. No interrupt comes from the mouse. */

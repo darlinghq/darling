@@ -3,7 +3,9 @@
 
 #import <EmailCore/EmailCore.h>
 #import <darling-stub-forwarding.h>
+#import <EmailAddressing/EmailAddressing.h>
 #include <errno.h>
+#include <objc/runtime.h>
 
 #if __has_feature(objc_arc)
 #error "EmailCore.m must be compiled with MRC (-fno-objc-arc)"
@@ -402,3 +404,114 @@ EMAILCORE_FWD_CLASS(ECMessageBodyOriginalTextSubparser)
 EMAILCORE_FWD_CLASS(ECTransferActionIMAPReplayer)
 
 #undef EMAILCORE_FWD_CLASS
+
+// C0, DEL, C1 and the line and paragraph separators. Format characters, as the joiners in names, are not meant.
+static BOOL isControlOrLineBreak(unichar c)
+{
+	return c < 0x20 || (c >= 0x7f && c <= 0x9f) || c == 0x2028 || c == 0x2029;
+}
+
+// The text before the "<" of the address, without the quotes around it and without line breaks, or nil.
+static NSString *displayNameOf(NSString *full)
+{
+	NSRange angle = [EAEmailAddressParser angleRangeInFullAddress:full];
+	if (angle.location == NSNotFound) return nil;
+	NSString *name = [[full substringToIndex:angle.location] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+	if (name.length >= 2 && [name hasPrefix:@"\""] && [name hasSuffix:@"\""]) {
+		name = [name substringWithRange:NSMakeRange(1, name.length - 2)];
+		name = [name stringByReplacingOccurrencesOfString:@"\\\"" withString:@"\""];
+		name = [name stringByReplacingOccurrencesOfString:@"\\\\" withString:@"\\"];
+	}
+	NSMutableString *clean = [NSMutableString stringWithString:name];
+	for (NSUInteger i = 0; i < clean.length; ++i) {
+		if (isControlOrLineBreak([clean characterAtIndex:i])) [clean replaceCharactersInRange:NSMakeRange(i, 1) withString:@" "];
+	}
+	// Again: quotes can hold white space at their ends, which a second parse of the string value would lose.
+	name = [clean stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+	return name.length ? name : nil;
+}
+
+// One address: no control character, no white space, comma, semicolon or angle bracket outside quotes, closed
+// quotes, and one "@" with text on both sides.
+static BOOL isSingleAddress(NSString *address)
+{
+	BOOL quoted = NO, escaped = NO;
+	NSUInteger length = address.length, at = NSNotFound;
+	for (NSUInteger i = 0; i < length; ++i) {
+		unichar c = [address characterAtIndex:i];
+		if (isControlOrLineBreak(c)) return NO;
+		if (escaped) { escaped = NO; continue; }
+		if (quoted && c == '\\') { escaped = YES; continue; }
+		if (c == '"') { quoted = !quoted; continue; }
+		if (quoted) continue;
+		if (c == ',' || c == ';' || c == '<' || c == '>' || [[NSCharacterSet whitespaceCharacterSet] characterIsMember:c]) return NO;
+		if (c == '@') {
+			if (at != NSNotFound) return NO;
+			at = i;
+		}
+	}
+	return !quoted && at != NSNotFound && at > 0 && at + 1 < length;
+}
+
+static NSString *lowercaseASCII(NSString *string)
+{
+	NSMutableString *lower = [NSMutableString stringWithString:string];
+	for (NSUInteger i = 0; i < lower.length; ++i) {
+		unichar c = [lower characterAtIndex:i];
+		if (c >= 'A' && c <= 'Z') [lower replaceCharactersInRange:NSMakeRange(i, 1) withString:[NSString stringWithFormat:@"%c", c - 'A' + 'a']];
+	}
+	return lower;
+}
+
+@implementation ECEmailAddress (Parsing)
+- (NSString *)simpleAddress { return objc_getAssociatedObject(self, @selector(simpleAddress)); }
+- (NSString *)displayName { return objc_getAssociatedObject(self, @selector(displayName)); }
+- (ECEmailAddress *)emailAddressValue { return self; }
+
+// "Name <address>", or the address alone; built from the checked parts, not from the text that was parsed.
+- (NSString *)stringValue
+{
+	NSString *address = self.simpleAddress, *name = self.displayName;
+	if (!name || !address) return address;
+	if ([name rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"()<>[]:;@\\,.\"\uFF1C\uFF1E"]].location != NSNotFound) {
+		name = [name stringByReplacingOccurrencesOfString:@"\\" withString:@"\\\\"];
+		name = [name stringByReplacingOccurrencesOfString:@"\"" withString:@"\\\""];
+		name = [NSString stringWithFormat:@"\"%@\"", name];
+	}
+	return [NSString stringWithFormat:@"%@ <%@>", name, address];
+}
+// Immutable, so it is its own copy.
+- (id)copyWithZone:(NSZone *)zone { (void)zone; return [self retain]; }
+
+// An object without an address is equal only to itself.
+- (BOOL)isEqual:(id)object
+{
+	if (self == object) return YES;
+	if (![object isKindOfClass:[ECEmailAddress class]]) return NO;
+	ECEmailAddress *other = object;
+	if (!self.simpleAddress || !other.simpleAddress) return NO;
+	return [lowercaseASCII(self.simpleAddress) isEqualToString:lowercaseASCII(other.simpleAddress)] &&
+		(self.displayName == other.displayName || [self.displayName isEqualToString:other.displayName]);
+}
+
+- (NSUInteger)hash
+{
+	NSString *address = self.simpleAddress;
+	return address ? [lowercaseASCII(address) hash] ^ [self.displayName hash] : (NSUInteger)self >> 4;
+}
+@end
+
+@implementation NSString (DarlingEmailAddress)
+- (NSString *)stringValue { return self; }
+
+- (ECEmailAddress *)emailAddressValue
+{
+	NSString *part = [EAEmailAddressParser singleAddressPartOfFullAddress:self];
+	NSString *address = part ? [EAEmailAddressParser rawAddressFromFullAddress:part] : nil;
+	if (!address || !isSingleAddress(address)) return nil;
+	ECEmailAddress *value = [[[ECEmailAddress alloc] init] autorelease];
+	objc_setAssociatedObject(value, @selector(simpleAddress), address, OBJC_ASSOCIATION_COPY);
+	objc_setAssociatedObject(value, @selector(displayName), displayNameOf(self), OBJC_ASSOCIATION_COPY);
+	return value;
+}
+@end

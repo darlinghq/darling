@@ -28,4 +28,61 @@ DARLING_STUB_CLASS(PKDefaults)
 DARLING_STUB_CLASS(PKJob)
 DARLING_STUB_CLASS(PKPrintSettings)
 DARLING_STUB_CLASS(PKPrinter)
-DARLING_STUB_CLASS(PKPrinterBrowser)
+
+// SPI. GUESS: Darling has no iCloud printer backend; returns an empty array.
+@implementation PKDefaults (ICloudPrinters)
+
++ (NSArray *)iCloudPrinters
+{
+	return [NSArray array];
+}
+
+@end
+
+// SPI. Stub: no printers are searched for. GUESS: the delegate is not retained.
+__attribute__((visibility("default")))
+@interface PKPrinterBrowser : NSObject
+{
+@private
+	id _delegate;
+}
++ (instancetype)browserWithDelegate:(id)delegate;
+@end
+
+@implementation PKPrinterBrowser
+
++ (instancetype)browserWithDelegate:(id)delegate
+{
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		NSLog(@"PKPrinterBrowser: Darling searches for no printers");
+	});
+
+	PKPrinterBrowser *browser = [[[self alloc] init] autorelease];
+	if (browser != nil) {
+		browser->_delegate = delegate;
+	}
+	return browser;
+}
+
++ (NSMethodSignature *)methodSignatureForSelector:(SEL)selector
+{
+	return [super methodSignatureForSelector:selector] ?: DarlingStubMethodSignature(selector);
+}
+
++ (void)forwardInvocation:(NSInvocation *)invocation
+{
+	DarlingStubForwardInvocation(self, invocation);
+}
+
+- (NSMethodSignature *)methodSignatureForSelector:(SEL)selector
+{
+	return [super methodSignatureForSelector:selector] ?: DarlingStubMethodSignature(selector);
+}
+
+- (void)forwardInvocation:(NSInvocation *)invocation
+{
+	DarlingStubForwardInvocation(self, invocation);
+}
+
+@end

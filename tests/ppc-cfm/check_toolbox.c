@@ -14,11 +14,11 @@ static const char *const known[] = { "EnableMenuItem", "DisableMenuItem", "Check
 	"GetWindowFromPort", "GetWindowPort", "InvalWindowRect", "ValidWindowRect", "PBGetFCBInfoSync", "TextWidth",
 	"GetCurrentScrap", "GetScrapFlavorSize", "GetScrapFlavorData", "PutScrapFlavor", "ClearCurrentScrap", "SetHandleSize",
 	"MemError", "TickCount", "CopyWindowTitleAsCFString", "CFStringGetPascalString", "CFRelease", "DrawDialog",
-	"SetControlFontStyle", "InitOpenTransportInContext", "CloseOpenTransportInContext", "OTOpenEndpointInContext", "OTCloseProvider",
+	"SetControlFontStyle", "InitOpenTransportInContext", "CloseOpenTransportInContext", "OTOpenEndpointInContext", "OTOpenInternetServicesInContext", "OTCloseProvider",
 	"OTAllocMemInContext", "SndSoundManagerVersion", "SPBVersion", "TextOrder", "CloseDialog",
 	"GetMCInfo", "SetMCInfo", "DisposeMCInfo", "FreeMem", "MaxBlock", "MaxMem", "PurgeSpace", "CompactMem" };
 enum { CODE_BASE = 0x7000u, I_ENABLE = 0, I_DISABLE, I_CHECK, I_COUNT, I_WINDOW_OF_PORT, I_WINDOW_PORT, I_INVAL, I_VALID, I_PB_FCB, I_TEXTWIDTH,
-	I_CUR_SCRAP, I_SCRAP_SIZE, I_SCRAP_DATA, I_PUT_FLAVOR, I_CLEAR_SCRAP, I_SET_HSIZE, I_MEM_ERROR, I_TICKCOUNT, I_COPY_TITLE, I_PASCAL_STRING, I_CF_RELEASE, I_DRAW_DIALOG, I_SET_CTL_STYLE, I_OT_INIT, I_OT_CLOSE, I_OT_OPEN, I_OT_CLOSE_PROV, I_OT_ALLOC, I_SND_VERSION, I_SPB_VERSION, I_TEXT_ORDER, I_CLOSE_DIALOG,
+	I_CUR_SCRAP, I_SCRAP_SIZE, I_SCRAP_DATA, I_PUT_FLAVOR, I_CLEAR_SCRAP, I_SET_HSIZE, I_MEM_ERROR, I_TICKCOUNT, I_COPY_TITLE, I_PASCAL_STRING, I_CF_RELEASE, I_DRAW_DIALOG, I_SET_CTL_STYLE, I_OT_INIT, I_OT_CLOSE, I_OT_OPEN, I_OT_OPEN_INET, I_OT_CLOSE_PROV, I_OT_ALLOC, I_SND_VERSION, I_SPB_VERSION, I_TEXT_ORDER, I_CLOSE_DIALOG,
 	I_GET_MCINFO, I_SET_MCINFO, I_DISPOSE_MCINFO,
 	I_FREE_MEM, I_MAX_BLOCK, I_MAX_MEM, I_PURGE_SPACE, I_COMPACT_MEM };
 enum { SCRAP_REF = 0x5C5C0001, SCRAP_TYPE = 0x54455854 /* 'TEXT' */ };
@@ -970,6 +970,7 @@ static void test_open_transport(void)
 		{ "OTClientUtilLib", "CloseOpenTransportPriv", I_OT_CLOSE, { 0 }, 5 }  /* a void routine leaves r3 alone */,
 		{ "OTClientUtilLib", "OTAllocMemPriv", I_OT_ALLOC, { 0xC1 }, 0xFFFFF01Cu },
 		{ "OTClientLib", "OTOpenEndpointPriv", I_OT_OPEN, { 0xC1, 0xC2, 0xC3, 0xC4 }, 0xFFFFF01Cu },
+		{ "OTInetClientLib", "OTOpenInternetServicesPriv", I_OT_OPEN_INET, { 0xC1, 0xC2, 0xC3 }, 0xFFFFF01Cu },
 		{ "OTClientLib", "OTCloseProviderPriv", I_OT_CLOSE_PROV, { 0xC1 }, 0xFFFFF01Cu },
 	};
 	struct rig g;
@@ -1155,9 +1156,19 @@ static void test_partition_reports(void)
 	CHECK("without a partition Carbon's figure stays", call(&g, "FreeMem", 0, 0, 0, 0, &result) == NULL && result == 20 * MIB);
 }
 
+/* the names of package 1, the first of the packages': its first name follows the last name of the base list in cfm_toolbox_carbon_names.
+   The checks below name the last name of the base list and of package 7 literally: whoever appends to either list edits them here. */
+static const char *const package_names[] = {
+#include "cfm_pkg1_carbon.inc"
+	0 };
+
 static void test_carbon_names(void)
 {
 	unsigned i, j;
+
+	CHECK("the last name before the packages' is where CFM_TOOLBOX_CARBON_BASE_COUNT says", strcmp(cfm_toolbox_carbon_names[CFM_TOOLBOX_CARBON_BASE_COUNT - 1], "FSpCreateResFile") == 0);
+	CHECK("and the packages' first follows it", package_names[0] != NULL && strcmp(cfm_toolbox_carbon_names[CFM_TOOLBOX_CARBON_BASE_COUNT], package_names[0]) == 0);
+	CHECK("the last name of the list is the last package's", strcmp(cfm_toolbox_carbon_names[CFM_TOOLBOX_CARBON_COUNT - 1], "_DMConfigureSuspension") == 0);
 
 	for (i = 0; i < sizeof known / sizeof known[0]; i++) {
 		for (j = 0; j < CFM_TOOLBOX_CARBON_COUNT && strcmp(known[i], cfm_toolbox_carbon_names[j]) != 0; j++)
@@ -1175,9 +1186,9 @@ static void test_carbon_names(void)
 			CHECK(file_flag_names[i], j < CFM_TOOLBOX_CARBON_COUNT);
 		}
 	}
-	/* LMSetDlgFont and LMSetACount (cfm_lm.c) run these two */
+	/* LMSetDlgFont, LMSetACount and the accessors of DAStrings (cfm_lm.c) run these */
 	{
-		static const char *const low_memory_names[] = { "SetDialogFont", "ResetAlertStage" };
+		static const char *const low_memory_names[] = { "SetDialogFont", "ResetAlertStage", "NewHandle", "ParamText", "GetParamText" };
 
 		for (i = 0; i < sizeof low_memory_names / sizeof low_memory_names[0]; i++) {
 			for (j = 0; j < CFM_TOOLBOX_CARBON_COUNT && strcmp(low_memory_names[i], cfm_toolbox_carbon_names[j]) != 0; j++)
@@ -1187,7 +1198,7 @@ static void test_carbon_names(void)
 	}
 	/* the names after these are the classic-only calls' (cfm_classic_calls.c, cfm_classic_files.c) and the default directory's (cfm_native.c); run_classic_tb.c checks
 	   that every Carbon name the first of these ask for is in the list */
-	CHECK("the list has no other name but the classic-only calls' and the default directory's and low-memory calls' (66)", CFM_TOOLBOX_CARBON_BASE_COUNT == sizeof known / sizeof known[0] + 66);
+	CHECK("the list has no other name but the classic-only calls' and the default directory's and low-memory calls' (70)", CFM_TOOLBOX_CARBON_BASE_COUNT == sizeof known / sizeof known[0] + 70);
 }
 
 int main(void)

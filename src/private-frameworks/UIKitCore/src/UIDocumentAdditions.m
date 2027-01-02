@@ -74,11 +74,7 @@ static const void *windowUndoKey = &windowUndoKey;
 
 @end
 
-/* The share item of the Touch Bar takes its items from a configuration.  The
- * class is AppKit's. */
-@interface NSSharingServicePickerTouchBarItem : NSTouchBarItem
-@end
-
+/* The share item of the Touch Bar takes its items from a configuration. */
 @implementation NSSharingServicePickerTouchBarItem (UIKitAdditions)
 
 - (id<UIActivityItemsConfigurationReading>)activityItemsConfiguration

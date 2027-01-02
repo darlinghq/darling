@@ -485,6 +485,9 @@ static uint8_t *row(const Pixels *pixels, int plane, int y)
 	return pixels->planes[plane] + (size_t)y * pixels->strides[plane];
 }
 
+// A plane must claim all the columns that the format has in it: a caller's plane ends after its claimed part of
+// the last row, and the stride alone does not say where the memory ends. direct_pixels relies on this when it sizes
+// a caller-owned plane from the width of the buffer.
 static bool view_pixels(Pixels *pixels, CVPixelBufferRef buffer, const Format *format, PixelArea area)
 {
 	Plane planes[3];
@@ -499,7 +502,8 @@ static bool view_pixels(Pixels *pixels, CVPixelBufferRef buffer, const Format *f
 		size_t bytes = elements(area.width, p.horizontal) * p.bytes;
 		size_t end = area.y / p.vertical + elements(area.height, p.vertical);
 		if (!base || stride == 0 || stride > INT_MAX || offset + bytes > stride || end > SIZE_MAX / stride ||
-			(count != 1 && end > CVPixelBufferGetHeightOfPlane(buffer, i)))
+			(count != 1 && (end > CVPixelBufferGetHeightOfPlane(buffer, i) ||
+			elements((int)CVPixelBufferGetWidth(buffer), p.horizontal) > CVPixelBufferGetWidthOfPlane(buffer, i))))
 			return false;
 		pixels->planes[i] = base + (size_t)(area.y / p.vertical) * stride + offset;
 		pixels->strides[i] = (int)stride;

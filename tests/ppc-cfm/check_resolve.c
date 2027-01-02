@@ -43,6 +43,12 @@ static const struct { const char *path, *name; uint32_t address; } symbols[] = {
 	{ NAVIGATIONSERVICES, "NavGetDefaultDialogOptions", 0x60000010u },
 };
 
+#define OPENSCRIPTING FRAMEWORKS "Carbon.framework/Versions/A/Frameworks/OpenScripting.framework/Versions/A/OpenScripting"
+
+static const char *const osa_names[] = {
+#include "cfm_osa_names.inc"
+};
+
 /* a host that has the images and symbols above and counts and records every call */
 struct fake {
 	const char *fail_path;  /* the one image that open_library refuses, or NULL */
@@ -94,6 +100,13 @@ static int fake_lookup(void *ctx, const char *path, const char *name, uint32_t *
 	f->lookup_calls++;
 	f->lookup_path = path;
 	f->lookup_name = name;
+	if (strcmp(path, OPENSCRIPTING) == 0) {
+		for (i = 0; i < sizeof osa_names / sizeof osa_names[0]; i++)
+			if (strcmp(name, osa_names[i]) == 0) {
+				*address = 0x50000070u;
+				return 1;
+			}
+	}
 	for (i = 0; i < sizeof symbols / sizeof symbols[0]; i++)
 		if (strcmp(path, symbols[i].path) == 0 && strcmp(name, symbols[i].name) == 0) {
 			*address = symbols[i].address;
@@ -294,6 +307,45 @@ static void test_find_library(void)
 	rig_init(&g); g.host.has_library = fake_has_library;
 	CHECK("a name with no group stays a library with no mapping: the host is not asked", find_lib(&g, "NoSuchRegistryLib", 0) == 0
 		&& g.r.miss.reason == CFM_MISS_LIBRARY && g.f.has_calls == 0);
+}
+
+static void test_scripting(void)
+{
+	static const char *const libraries[] = { "AppleScriptLib", "CarbonLib" };
+	struct rig g;
+	uint32_t address;
+	char message[200];
+
+	for (size_t i = 0; i < sizeof libraries / sizeof libraries[0]; i++) {
+		for (size_t j = 0; j < sizeof osa_names / sizeof osa_names[0]; j++) {
+			rig_init(&g);
+			CHECK(osa_names[j], find_sym(&g, libraries[i], osa_names[j], PEF_SYMBOL_TVECT, 0, &address)
+				&& g.f.lookup_calls == 1 && streq(g.f.lookup_path, OPENSCRIPTING));
+		}
+	}
+
+	for (int weak = 0; weak <= 1; weak++) {
+		rig_init(&g);
+		CHECK("AppleScriptLib opens only OpenScripting", find_lib(&g, "AppleScriptLib", weak)
+			&& g.f.open_calls == 1 && streq(g.f.open_path, OPENSCRIPTING));
+		rig_init(&g);
+		g.f.fail_path = OPENSCRIPTING;
+		CHECK("unavailable OpenScripting follows the library's weak flag", !find_lib(&g, "AppleScriptLib", weak)
+			&& g.r.miss.reason == (weak ? CFM_MISS_NONE : CFM_MISS_LOAD));
+	}
+	rig_init(&g);
+	CHECK("a non-OSA Carbon lookup does not touch OpenScripting",
+		find_sym(&g, "CarbonLib", "InitCursor", PEF_SYMBOL_TVECT, 0, &address)
+		&& g.f.lookup_calls == 1 && streq(g.f.lookup_path, HITOOLBOX));
+	CHECK("a missing strong OSA import reports its name", !find_sym(&g, "AppleScriptLib", "OSAMissingFunction",
+		PEF_SYMBOL_TVECT, 0, &address) && g.r.miss.reason == CFM_MISS_SYMBOL
+		&& (cfm_miss_message(&g.r.miss, message, sizeof message), strstr(message, "OSAMissingFunction") != NULL));
+	rig_init(&g);
+	CHECK("a missing weak OSA import records no error", !find_sym(&g, "AppleScriptLib", "OSAMissingFunction",
+		PEF_SYMBOL_TVECT, 1, &address) && g.r.miss.reason == CFM_MISS_NONE);
+	CHECK("a missing strong URL Access import reports its name", !find_sym(&g, "URLAccessLib", "URLGetPropertySize",
+		PEF_SYMBOL_TVECT, 0, &address) && g.r.miss.reason == CFM_MISS_SYMBOL
+		&& (cfm_miss_message(&g.r.miss, message, sizeof message), strstr(message, "URLGetPropertySize") != NULL));
 }
 
 /* find_symbol asks the images of the group in order and takes the first that has the name */
@@ -760,6 +812,7 @@ int main(void)
 {
 	test_table();
 	test_find_library();
+	test_scripting();
 	test_walk();
 	test_symbol_classes();
 	test_symbol_failures();

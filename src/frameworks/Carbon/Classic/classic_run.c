@@ -18,6 +18,7 @@
 #include "../LaunchCFMApp/cfm_run.h"
 #include "classic_cfm68k_load.h"
 #include "classic_events.h"
+#include "classic_files.h"
 #include "classic_driver.h"
 #include "classic_init.h"
 #include "classic_internal.h"

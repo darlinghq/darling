@@ -216,18 +216,6 @@ static const char limitsSuspiciousKey;
         block(((const NSRect *) [copy bytes])[index], &stop);
 }
 
-- (void) showCGGlyphs: (const CGGlyph *) glyphs positions: (const CGPoint *) positions count: (NSInteger) count
-                 font: (NSFont *) font textMatrix: (CGAffineTransform) textMatrix
-           attributes: (NSDictionary *) attributes inContext: (CGContextRef) context
-{
-    if (glyphs == NULL || positions == NULL || count <= 0 || font == nil || context == NULL)
-        return;
-    CGContextSaveGState(context);
-    CGContextSetTextMatrix(context, textMatrix);
-    CTFontDrawGlyphs((CTFontRef) font, glyphs, positions, count, context);
-    CGContextRestoreGState(context);
-}
-
 @end
 
 static const char observerKey;

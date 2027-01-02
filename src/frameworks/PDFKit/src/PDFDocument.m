@@ -145,6 +145,11 @@ static void loadInfoKeywords(CGPDFDictionaryRef info, NSMutableDictionary *dest)
 
 @end
 
+// cocotron: a second password for an open document, which unlockWithPassword: would lock if it were wrong
+@interface NSObject (O2PDFDocumentOwnerPassword)
+- (BOOL)addOwnerPassword:(const char *)password;
+@end
+
 @implementation PDFDocument
 
 - (PDFDocumentReader *)_reader
@@ -346,8 +351,13 @@ static void loadInfoKeywords(CGPDFDictionaryRef info, NSMutableDictionary *dest)
     const char *cPassword = (password != nil) ? [password UTF8String] : "";
     BOOL unlocked;
     @synchronized (_reader) {
-        if (CGPDFDocumentIsUnlocked(_documentRef))
+        if (CGPDFDocumentIsUnlocked(_documentRef)) {
+            // A later password can add the owner's rights (macOS 26.7.3, run 53087713482); a wrong one changes
+            // nothing, and none is kept.
+            if (CGPDFDocumentIsEncrypted(_documentRef))
+                [(id)_documentRef addOwnerPassword:cPassword];
             return YES;
+        }
         unlocked = CGPDFDocumentUnlockWithPassword(_documentRef, cPassword);
         if (unlocked) {
             // The page count of a locked document may not have been readable.
@@ -370,14 +380,16 @@ static void loadInfoKeywords(CGPDFDictionaryRef info, NSMutableDictionary *dest)
 - (BOOL)allowsPrinting
 {
     @synchronized (_reader) {
-        return (_documentRef != NULL) && CGPDFDocumentAllowsPrinting(_documentRef);
+        // A new document allows it (macOS 26.7.3, run 53087713482).
+        return (_documentRef == NULL) || CGPDFDocumentAllowsPrinting(_documentRef);
     }
 }
 
 - (BOOL)allowsCopying
 {
     @synchronized (_reader) {
-        return (_documentRef != NULL) && CGPDFDocumentAllowsCopying(_documentRef);
+        // A new document allows it (macOS 26.7.3, run 53087713482).
+        return (_documentRef == NULL) || CGPDFDocumentAllowsCopying(_documentRef);
     }
 }
 
