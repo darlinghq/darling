@@ -16,11 +16,15 @@
 #include <fcntl.h>
 #include <fts.h>
 #include <limits.h>
+#include <pthread.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/attr.h>
 #include <sys/clonefile.h>
+#include <sys/mman.h>
+#include <sys/wait.h>
 #include <copyfile.h>
 #include <sys/stat.h>
 #include <sys/vnode.h>
@@ -416,6 +420,174 @@ static void test_symbolic_link(void)
 	CHECK(unlink(P("sl")) == 0 && unlink(P("t")) == 0 && count(g_dir) == 0);
 }
 
+/*
+ * A small stack: the calls on the attributes of such a file work on a thread with 16 KB of it, and with the rest of
+ * the calls on the smallest signal stack
+ */
+static char g_small[PATH_MAX], g_small2[PATH_MAX];
+static volatile int g_small_failed;
+
+// `all`: also rename, link and the resource fork, which need more than 16 KB whatever attributes a file has
+static void on_small_stack(int all)
+{
+	struct stat st;
+
+	if (setxattr(g_small, "com.example.big", g_big, BIG, 0, 0) != 0)
+		g_small_failed = __LINE__;
+	else if (getxattr(g_small, "com.example.big", g_back, BIG, 0, 0) != BIG)
+		g_small_failed = __LINE__;
+	else if (listxattr(g_small, NULL, 0, 0) <= 0)
+		g_small_failed = __LINE__;
+	else if (stat(g_small, &st) != 0)
+		g_small_failed = __LINE__;
+	else if (all && (link(g_small, g_small2) != 0 || unlink(g_small) != 0 || rename(g_small2, g_small) != 0))
+		g_small_failed = __LINE__;
+	else if (removexattr(g_small, "com.example.big", 0) != 0)
+		g_small_failed = __LINE__;
+	else if (all && (setxattr(g_small, "com.apple.ResourceFork", g_big, BIG, 0, 0) != 0 ||
+			setxattr(g_small, "com.apple.ResourceFork", "x", 1, 5, 0) != 0))
+		g_small_failed = __LINE__;
+	else if (setxattr(g_small, "com.example.big", g_big, BIG, 0, 0) != 0 || unlink(g_small) != 0)
+		g_small_failed = __LINE__;
+}
+
+static void* small_thread(void* arg)
+{
+	on_small_stack(0);
+	return arg;
+}
+
+static void small_signal(int sig)
+{
+	(void) sig;
+	on_small_stack(1);
+}
+
+static void test_small_stacks(void)
+{
+	pthread_attr_t attr;
+	pthread_t thread;
+
+	strlcpy(g_small, P("small"), sizeof(g_small));
+	strlcpy(g_small2, P("small2"), sizeof(g_small2));
+
+	make_file("small", "s");
+	g_small_failed = 0;
+	CHECK(pthread_attr_init(&attr) == 0 && pthread_attr_setstacksize(&attr, 16384) == 0);
+	CHECK(pthread_create(&thread, &attr, small_thread, NULL) == 0);
+	CHECK(pthread_join(thread, NULL) == 0);
+	CHECK(g_small_failed == 0);
+	CHECK(count(g_dir) == 0);
+	printf("thread done %d\n", g_small_failed);
+
+	// the smallest signal stack there is, with a page that faults below it
+	size_t page = getpagesize(), size = (MINSIGSTKSZ + page - 1) & ~(page - 1);
+	char* mem = mmap(NULL, size + page, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+	CHECK(mem != MAP_FAILED && mprotect(mem, page, PROT_NONE) == 0);
+	stack_t ss = { .ss_sp = mem + page, .ss_size = size };
+	CHECK(sigaltstack(&ss, NULL) == 0);
+	struct sigaction sa = { .sa_handler = small_signal, .sa_flags = SA_ONSTACK };
+	CHECK(sigaction(SIGUSR1, &sa, NULL) == 0);
+	make_file("small", "s");
+	g_small_failed = 0;
+	CHECK(raise(SIGUSR1) == 0);
+	printf("signal done %d\n", g_small_failed);
+	CHECK(g_small_failed == 0);
+	CHECK(count(g_dir) == 0);
+	if (g_small_failed)
+		printf("small stack failed at line %d\n", g_small_failed);
+}
+
+/*
+ * Two processes write large attributes of one file while a third lists the directory and renames the file
+ */
+#define ROUNDS 150
+#define VALUE 20000
+
+static void writer(int fd, const char* name, unsigned seed)
+{
+	static unsigned char value[VALUE], back[VALUE];
+	int lost = 0, failed = 0;
+
+	for (int i = 0; i < ROUNDS; i++)
+	{
+		memset(value, (unsigned char) (seed + i), VALUE);
+		if (fsetxattr(fd, name, value, VALUE, 0, 0) != 0)
+			failed++;
+		else if (fgetxattr(fd, name, back, VALUE, 0, 0) != VALUE || memcmp(value, back, VALUE))
+			lost++;
+	}
+	if (lost || failed)
+		printf("writer %s: %d writes failed, %d values lost (errno %d)\n", name, failed, lost, errno);
+	fflush(stdout);
+	_exit(lost || failed);
+}
+
+static int sidecar_seen(const char* dir)
+{
+	static char list[4096];
+	names(dir, list, sizeof(list));
+	return strstr(list, "|.~") != NULL;
+}
+
+static void test_concurrency(int renaming)
+{
+	static unsigned char value[VALUE];
+	pid_t child[2];
+	int status, done = 0, seen = 0, renames = 0;
+	char at[PATH_MAX];
+
+	printf("concurrency %d\n", renaming);
+	CHECK(mkdir(P("cc"), 0755) == 0 && mkdir(P("cc2"), 0755) == 0);
+	make_file("cc/f", "f");
+	strlcpy(at, P("cc/f"), sizeof(at));
+	int fd = open(at, O_RDWR);
+	CHECK(fd >= 0);
+	fflush(stdout);
+	for (int i = 0; i < 2; i++)
+	{
+		child[i] = fork();
+		CHECK(child[i] >= 0);
+		if (child[i] == 0)
+			writer(fd, i ? "com.example.two" : "com.example.one", i * 100);
+	}
+	const char* places[] = { "cc/g", "cc2/f", "cc/f" };
+	while (done < 2)
+	{
+		seen += sidecar_seen(P("cc")) + sidecar_seen(P("cc2"));
+		if (renaming)
+		{
+			if (rename(at, P(places[renames % 3])) != 0)
+			{
+				CHECK(0);
+				break;
+			}
+			strlcpy(at, P(places[renames++ % 3]), sizeof(at));
+			usleep(200);
+		}
+		pid_t p = waitpid(-1, &status, WNOHANG);
+		if (p > 0)
+		{
+			done++;
+			CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+		}
+	}
+	CHECK(seen == 0);
+	if (seen)
+		printf("sidecars listed %d times (renaming %d)\n", seen, renaming);
+	// both attributes are there with their last values, and nothing else is left
+	for (int i = 0; i < 2; i++)
+	{
+		CHECK(getxattr(at, i ? "com.example.two" : "com.example.one", value, VALUE, 0, 0) == VALUE);
+		CHECK(value[0] == (unsigned char) (i * 100 + ROUNDS - 1) && value[VALUE - 1] == value[0]);
+	}
+	CHECK(count(P("cc")) + count(P("cc2")) == 1);
+	close(fd);
+	CHECK(unlink(at) == 0);
+	CHECK(rmdir(P("cc")) == 0 && rmdir(P("cc2")) == 0);
+	CHECK(count(g_dir) == 0);
+}
+
 int main(int argc, char** argv)
 {
 	char tmpl[PATH_MAX];
@@ -433,6 +605,10 @@ int main(int argc, char** argv)
 	test_operations();
 	test_old_sidecars();
 	test_symbolic_link();
+	setvbuf(stdout, NULL, _IONBF, 0);
+	test_small_stacks();
+	test_concurrency(0);
+	test_concurrency(1);
 	CHECK(rmdir(g_dir) == 0);
 	if (g_failures)
 	{
