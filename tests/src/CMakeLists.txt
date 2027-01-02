@@ -1369,6 +1369,7 @@ foreach (entry IN ITEMS
 		"cg_screen_capture_window|cocotron/tests/cg-screen-capture-window.m|Cocoa,CoreGraphics,IOSurface|X11"
 		"cgbitmapcontext_16bit|cocotron/tests/cgbitmapcontext-16bit.m|CoreGraphics|"
 		"coredata_accessor_race|cocotron/tests/coredata-accessor-race.m|CoreData|"
+		"coredata_change_memory|cocotron/tests/coredata-change-memory.m|CoreData|"
 		"coregraphics_glyph_origin_row|cocotron/tests/coregraphics-glyph-origin-row.c|CoreGraphics,CoreText|"
 		"coregraphics_pdf_broken_file|cocotron/tests/coregraphics-pdf-broken-file.m|CoreGraphics|"
 		"coregraphics_pdf_context_tags|cocotron/tests/coregraphics-pdf-context-tags.m|CoreGraphics|"
@@ -5857,6 +5858,7 @@ foreach (arch IN ITEMS x86_64 i386 arm64)
 endforeach()
 # libsystem_kernel: fsgetpath()
 darling_guest_test(fsgetpath_by_id LIBRARIES CoreFoundation)
+darling_guest_test(fsgetpath_rename_stat_race ARCHS x86_64 i386 arm64)
 darling_guest_test(iohid_service_ancestry DISPLAY LIBRARIES Carbon IOKit CoreFoundation)
 if ("i386" IN_LIST DARLING_ARCHS)
 	darling_guest_test(drawsprocket_context DISPLAY ARCHS i386 LIBRARIES DrawSprocket Carbon)
