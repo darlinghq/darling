@@ -67,16 +67,34 @@ extern void _HIClassicScreenSetSquareCorners(Boolean square);
 
 static uint32_t apple, file, style;
 
-/* The bar is an outlined rectangle of 13 lines (Toolbox Reference 1, chapter 13), and the titles are whole inside of the outline. */
+/* The bar is an outlined rectangle of 13 lines (Toolbox Reference 1, chapter 13), and the titles are whole inside of the outline: 7 lines
+ * above the base line, 1 for the descenders, and a free one above the bar's line.
+ */
 static void bar_text(void)
 {
 	const short across = (short)(desk_width / 320), width = (short)desk_width;
 	const Rect text = ink_bounds((Rect){1, across, 12, (short)(width - across)});
-	CHECK(text.top == 4 && text.bottom <= 12 && text.left >= 5 * across && text.right < width / 2);
+	CHECK(text.top == 3 && text.bottom <= 11 && text.left >= 5 * across && text.right < width / 2);
 	for (short h = 0; h < width; ++h)
 		CHECK(!pixel_of(h, 0) && !pixel_of(h, 12));
 	for (short v = 0; v < 13; ++v)
 		CHECK(!pixel_of(across - 1, v) && !pixel_of(width - across, v));
+}
+
+/* No spaces can be around the mark that stands for the sign @ (Technical Note 5), so it has the same room on both sides, and a title that
+ * begins without a space does not touch it.
+ */
+static void mark_title(void)
+{
+	const uint32_t title = get_long(get_long(file) + 16);
+	const int start = desk_width / 64, mark = (int)TOOL(0x1e0f, 1), next = start + mark;
+	const Rect ink = ink_bounds((Rect){1, (short)start, 12, (short)next});
+	CHECK(ink.left - start == next - ink.right && ink.left - start >= 4);
+	TOOL(0x210f, TEXT_AT(0x380, "\4File"), 2);
+	TOOL(0x2a0f);
+	CHECK(ink_bounds((Rect){1, (short)ink.right, 12, (short)(next + 10)}).left == next + 1);
+	TOOL(0x210f, title, 2);
+	TOOL(0x2a0f);
 }
 
 static void lists(void)
@@ -103,6 +121,7 @@ static void lists(void)
 	CHECK(TOOL(0x130f) == (uint32_t)GetMBarHeight() && get_word(get_long(system) + 12) == GetMBarHeight());
 	TOOL(0x2a0f);
 	bar_text();
+	mark_title();
 	const uint32_t record = get_long(file);
 	CHECK(get_word(record) == 2 && get_word(record + 2) > 20 && get_word(record + 4) > 40 && get_word(record + 12) == 5);
 	CHECK(is_string(TOOL(0x220f, 2), "  File  ") && is_string(TOOL(0x250f, 261), "Open...") && !TOOL(0x250f, 999));

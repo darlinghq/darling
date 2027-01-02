@@ -123,6 +123,26 @@ static bool mouse(void *context, uint16_t *x, uint16_t *y, bool *down)
 	return true;
 }
 
+/* A call that waits for the user runs Darling's run loop until it is over, and the blanks of the launcher, which show new colors, do not come
+ * then. So every pass of the run loop looks for them. */
+static void before_pass(CFRunLoopObserverRef observer, CFRunLoopActivity activity, void *session)
+{
+	(void)observer;
+	(void)activity;
+	iigs_screen_refresh(session);
+}
+
+static bool watch_colors(struct iigs_session *session)
+{
+	CFRunLoopObserverContext context = {.info = session};
+	CFRunLoopObserverRef observer = CFRunLoopObserverCreate(NULL, kCFRunLoopBeforeTimers, true, 0, before_pass, &context);
+	if (!observer)
+		return false;
+	CFRunLoopAddObserver(CFRunLoopGetMain(), observer, kCFRunLoopCommonModes);
+	CFRelease(observer);
+	return true;
+}
+
 bool iigs_screen_open(struct iigs_session *session)
 {
 	const struct { const char *name; void **entry; } entries[] = {
@@ -163,16 +183,10 @@ bool iigs_screen_open(struct iigs_session *session)
 	screen.menu_bar(13);
 	/* The text screen, which a program finds when it starts, needs the wide one for 80 columns. */
 	session->screen = set_mode(session, true);
-	return session->screen || say("the screen has no mode for the program", NULL);
+	return (session->screen && watch_colors(session)) || say("the screen has no mode for the program", NULL);
 }
 
 #pragma mark What the library asks its embedder
-
-static uint64_t ticks(void *context)
-{
-	(void)context;
-	return TickCount();
-}
 
 static bool read_time(void *context, struct iigs_clock_time *when)
 {
@@ -440,6 +454,7 @@ bool iigs_session_start(struct iigs_session *session, const struct iigs_launch_o
 	const char *leaf = strrchr(options->program, '/');
 	memset(session, 0, sizeof(*session));
 	session->scale = options->scale;
+	iigs_clock_start(&session->clock, TickCount());
 	snprintf(session->name, sizeof(session->name), "%s", leaf ? leaf + 1 : options->program);
 	session->name[strcspn(session->name, ",")] = 0;
 	session->bytes = read_file(options->program, &size);
@@ -452,7 +467,7 @@ bool iigs_session_start(struct iigs_session *session, const struct iigs_launch_o
 		return say("not a program for the Apple IIgs", error.message);
 
 	const struct iigs_tools_host host = {.context = session, .missing_toolset = iigs_requests_toolset, .mount_volume = mount_volume,
-		.read_time = read_time, .ticks = ticks, .beep = beep, .mouse = mouse,
+		.read_time = read_time, .ticks = iigs_run_ticks, .beep = beep, .mouse = mouse,
 		.battery_checksum = battery_checksum, .text_state = text_state,
 		.desk_window = desk_window, .desk_menu = desk_menu};
 	if (!iigs_memory_init(&session->memory) || !(session->dispatch.mm = iigs_mm_create(&session->memory)) ||

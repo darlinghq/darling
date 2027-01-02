@@ -146,6 +146,8 @@ void iigs_events_close(struct iigs_managers *managers);
  */
 void iigs_event_mouse(struct iigs_managers *managers, uint16_t *x, uint16_t *y, bool *down);
 bool iigs_event_key(struct iigs_managers *managers, uint8_t *key);
+/* The tick count of the machine, which can be behind Darling's */
+uint32_t iigs_event_ticks(const struct iigs_managers *managers);
 
 /* What templates refer to: by a pointer, a handle or the ID of a resource of the type. size is what can be read there. */
 enum { IIGS_BY_POINTER, IIGS_BY_HANDLE, IIGS_BY_RESOURCE };

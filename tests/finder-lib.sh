@@ -135,6 +135,7 @@ key() { # <key>: to the window window() found, once it has had time to become ke
 		sleep 0.5
 		case $1 in
 			cmd+shift+*) wtype -M logo -M shift -k "${1#cmd+shift+}" -m shift -m logo ;;
+			cmd+alt+*) wtype -M logo -M alt -k "${1#cmd+alt+}" -m alt -m logo ;;
 			cmd+*) wtype -M logo -k "${1#cmd+}" -m logo ;;
 			*) wtype -k "$1" ;;
 		esac
@@ -226,7 +227,8 @@ keycode() {
 		shift) echo 42 ;; alt) echo 56 ;; cmd) echo 125 ;;
 		Return) echo 28 ;; Escape) echo 1 ;; End) echo 107 ;; Down) echo 108 ;; BackSpace) echo 14 ;;
 		1) echo 2 ;; 2) echo 3 ;;
-		a) echo 30 ;; c) echo 46 ;; e) echo 18 ;; i) echo 23 ;; n) echo 49 ;; u) echo 22 ;; v) echo 47 ;; w) echo 17 ;;
+		a) echo 30 ;; b) echo 48 ;; c) echo 46 ;; d) echo 32 ;; e) echo 18 ;; g) echo 34 ;; h) echo 35 ;;
+		i) echo 23 ;; n) echo 49 ;; o) echo 24 ;; p) echo 25 ;; r) echo 19 ;; u) echo 22 ;; v) echo 47 ;; w) echo 17 ;;
 		*) echo "no key code for $1" >&2; return 1 ;;
 	esac
 }

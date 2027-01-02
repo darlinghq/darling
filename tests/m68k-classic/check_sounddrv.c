@@ -44,10 +44,26 @@ static void put_tone(uint8_t *rec, unsigned index, uint16_t count, uint16_t ampl
 
 /* the guest's memory of the four-tone test: a table of ranges (a guest address of the test is an offset into the arena) */
 static uint8_t *arena;
-static const uint8_t *test_ptr(void *ctx, uint32_t guest, uint32_t length)
+static uint8_t *test_ptr(void *ctx, uint32_t guest, uint32_t length)
 {
 	(void)ctx;
 	return guest >= 0x1000 && guest + length <= 0x1000 + 4096 ? arena + (guest - 0x1000) : NULL;
+}
+
+/* a whole sound: its samples in a buffer from malloc (NULL for none) */
+static int16_t render(const uint8_t *record, uint32_t length, const struct classic_sd_mem *mem, uint8_t **pcm, size_t *count)
+{
+	struct classic_sd_synth s;
+	int16_t err = classic_sd_synth_init(&s, record, length, mem);
+
+	*pcm = NULL;
+	*count = 0;
+	if (err != 0 || s.ended)
+		return err;
+	*pcm = malloc(1000 * CLASSIC_SD_TICK_SAMPLES);
+	while (!s.ended && *count < 999 * CLASSIC_SD_TICK_SAMPLES)
+		*count += classic_sd_synth_tick(&s, *pcm + *count);
+	return 0;
 }
 
 /* a captured sink: what the hardware sent */
@@ -79,7 +95,7 @@ int main(void)
 		memset(rec, 0, sizeof rec);
 		classic_put16(rec, (uint16_t)-1);
 		put_tone(rec, 0, sw[i].count, 255, 60);
-		err = classic_sd_render(rec, 2 + 6 * 2, &mem, &pcm, &n);
+		err = render(rec, 2 + 6 * 2, &mem, &pcm, &n);
 		CHECK("a square wave renders", err == 0 && pcm != NULL);
 		CHECK("a tone lasts its duration in ticks of 370 samples", n == 60 * 370);
 		CHECK("its frequency is 783360 over the count", pcm && fabs(frequency(pcm, n) - sw[i].hz) < sw[i].hz * 0.02);
@@ -92,7 +108,7 @@ int main(void)
 	put_tone(rec, 1, 1780, 0, 1);
 	put_tone(rec, 2, 1780, 255, 0);
 	put_tone(rec, 3, 1780, 255, 5);
-	err = classic_sd_render(rec, 2 + 6 * 4, &mem, &pcm, &n);
+	err = render(rec, 2 + 6 * 4, &mem, &pcm, &n);
 	CHECK("two tones then a zero duration", err == 0 && n == 3 * 370);
 	{
 		unsigned hi = 0, lo = 255, flat = 1;
@@ -110,7 +126,7 @@ int main(void)
 	/* a record of no triplet, and a count of 0, play nothing audible but succeed */
 	classic_put16(rec, (uint16_t)-1);
 	classic_put16(rec + 6, 0);
-	err = classic_sd_render(rec, 8, &mem, &pcm, &n);
+	err = render(rec, 8, &mem, &pcm, &n);
 	CHECK("a square wave of no tone plays nothing", err == 0 && n == 0 && pcm == NULL);
 
 	/* four tone: a sine wave table, one voice at 440 Hz (the rate steps through the 256 entries of the wave: Fixed 16.16 entries per sample) */
@@ -136,7 +152,7 @@ int main(void)
 			}
 			classic_put16(rec, 1);
 			classic_put32(rec + 2, 0x1000 + 1024);
-			err = classic_sd_render(rec, 6, &mem, &pcm, &n);
+			err = render(rec, 6, &mem, &pcm, &n);
 			CHECK("a four-tone record renders", err == 0 && pcm != NULL && n == 30 * 370);
 			CHECK("its voice has the frequency of the rate", pcm && fabs(frequency(pcm, n) - hz[k]) < hz[k] * 0.02);
 			free(pcm);
@@ -153,7 +169,7 @@ int main(void)
 			classic_put32(ft + 2 + 8 * v, 0x00050000);
 			classic_put32(ft + 34 + 4 * v, v < 2 ? 0x1000 : 0x1100);
 		}
-		err = classic_sd_render(rec, 6, &mem, &pcm, &n);
+		err = render(rec, 6, &mem, &pcm, &n);
 		{
 			unsigned hi = 0;
 
@@ -163,11 +179,66 @@ int main(void)
 		}
 		free(pcm);
 	}
+	/* the record is the program's while it plays: a rate, a wave and a phase that change are heard in the next tick, and the duration is counted
+	   down in the record (the quirk in classic_sounddrv.c) */
+	{
+		uint8_t *ft = arena + 1024, out[CLASSIC_SD_TICK_SAMPLES * 4];
+		struct classic_sd_synth s;
+		unsigned v, t;
+		uint32_t rate = (uint32_t)(440 * 256.0 * 65536.0 / CLASSIC_SD_RATE + 0.5);
+
+		memset(ft, 0, 50);
+		classic_put16(ft, 50);
+		for (v = 0; v < 4; v++)
+			classic_put32(ft + 34 + 4 * v, v ? 0x1100 : 0x1000);
+		classic_put32(ft + 2, rate);
+		CHECK("a record starts", classic_sd_synth_init(&s, rec, 6, &mem) == 0 && !s.ended);
+		for (t = 0; t < 4; t++)
+			classic_sd_synth_tick(&s, out + t * CLASSIC_SD_TICK_SAMPLES);
+		CHECK("the first note has its frequency", fabs(frequency(out, sizeof out) - 440) < 9);
+		CHECK("four ticks are taken from the duration in the record", classic_get16(ft) == 46);
+		classic_put32(ft + 2, rate * 3);
+		for (t = 0; t < 4; t++)
+			classic_sd_synth_tick(&s, out + t * CLASSIC_SD_TICK_SAMPLES);
+		CHECK("a changed rate is heard from the next tick", fabs(frequency(out, sizeof out) - 1320) < 27);
+		classic_put32(ft + 34, 0x1100);
+		classic_sd_synth_tick(&s, out);
+		for (i = 0; i < CLASSIC_SD_TICK_SAMPLES && out[i] == 0x80; i++)
+			;
+		CHECK("a changed wave is heard from the next tick", i == CLASSIC_SD_TICK_SAMPLES);
+		classic_put32(ft + 34, 0x1000);
+		classic_put32(ft + 2, 0);
+		classic_put32(ft + 6, 64);
+		classic_sd_synth_tick(&s, out);
+		CHECK("the phase is the number of a byte of the wave", out[0] == (arena[64] + 3 * 0x80) / 4);
+		classic_put32(ft + 6, 192);
+		classic_sd_synth_tick(&s, out);
+		CHECK("a changed phase is heard from the next tick", out[0] == (arena[192] + 3 * 0x80) / 4);
+		for (t = 0; t < 200; t++) {
+			classic_put16(ft, 10);
+			classic_sd_synth_tick(&s, out);
+		}
+		CHECK("a duration that is stored again and again keeps the sound going", !s.ended);
+		for (t = 0; !s.ended && t < 100; t++)
+			classic_sd_synth_tick(&s, out);
+		CHECK("it ends when the last one is over", t == 9 && classic_get16(ft) == 0);
+		err = render(rec, 6, &mem, &pcm, &n);
+		CHECK("the record plays again for its first duration", err == 0 && n == 50 * CLASSIC_SD_TICK_SAMPLES);
+		free(pcm);
+		classic_put16(ft, 50);
+		classic_sd_synth_init(&s, rec, 6, &mem);
+		classic_sd_synth_tick(&s, out);
+		classic_put16(ft, 0);
+		classic_sd_synth_tick(&s, out);
+		CHECK("a duration of 0 ends the sound", s.ended);
+		err = render(rec, 6, &mem, &pcm, &n);
+		CHECK("a record with a duration of 0 from the program plays nothing", err == 0 && n == 0);
+	}
 	classic_put16(rec, 1);
 	classic_put32(rec + 2, 0x9000);
-	err = classic_sd_render(rec, 6, &mem, &pcm, &n);
+	err = render(rec, 6, &mem, &pcm, &n);
 	CHECK("a four-tone record outside memory is paramErr", err == -50 && pcm == NULL);
-	err = classic_sd_render(rec, 4, &mem, &pcm, &n);
+	err = render(rec, 4, &mem, &pcm, &n);
 	CHECK("a four-tone record that is too short is paramErr", err == -50);
 
 	/* free form: the bytes are the samples; fcount (Fixed) is the speed, 1.0 the sampling rate of the hardware */
@@ -182,18 +253,31 @@ int main(void)
 			classic_put32(buf + 2, ff[i].fcount);
 			for (k = 0; k < 100; k++)
 				buf[6 + k] = (uint8_t)k;
-			err = classic_sd_render(buf, sizeof buf, NULL, &pcm, &n);
+			err = render(buf, sizeof buf, NULL, &pcm, &n);
 			CHECK("a free-form record renders", err == 0 && n == ff[i].want_n);
 			CHECK("its samples are the record's bytes at the speed of fcount", pcm && pcm[0] == 0 && (ff[i].fcount == 0x20000 ? pcm[1] == 2 : ff[i].fcount == 0x8000 ? pcm[2] == 1 : pcm[1] == 1));
 			free(pcm);
 		}
-		err = classic_sd_render(buf, 4, NULL, &pcm, &n);
+		{
+			uint8_t big[6 + 1000], out[CLASSIC_SD_TICK_SAMPLES];
+			struct classic_sd_synth s;
+
+			memset(big, 0x80, sizeof big);
+			classic_put16(big, 0);
+			classic_put32(big + 2, 0x10000);
+			classic_sd_synth_init(&s, big, sizeof big, NULL);
+			classic_sd_synth_tick(&s, out);
+			big[6 + 370] = 0x55;
+			classic_sd_synth_tick(&s, out);
+			CHECK("a free-form record can be filled ahead of the place that plays", out[0] == 0x55);
+		}
+		err = render(buf, 4, NULL, &pcm, &n);
 		CHECK("a free-form record shorter than its header is paramErr", err == -50);
 	}
 	/* bad mode */
 	classic_put16(rec, 2);
-	CHECK("a mode that is not one of the three is paramErr", classic_sd_render(rec, 8, &mem, &pcm, &n) == -50);
-	CHECK("a record shorter than its mode word is paramErr", classic_sd_render(rec, 1, &mem, &pcm, &n) == -50);
+	CHECK("a mode that is not one of the three is paramErr", render(rec, 8, &mem, &pcm, &n) == -50);
+	CHECK("a record shorter than its mode word is paramErr", render(rec, 1, &mem, &pcm, &n) == -50);
 
 	/* the unit */
 	{
@@ -359,7 +443,55 @@ int main(void)
 			tick_n(3);
 			CHECK("the driver's sound is in the main buffer, in the high bytes", buffer[0] != 0x80 || buffer[2] != 0x80 || buffer[4] != 0x80);
 			tick_n(1);
+			CHECK("SoundLevel holds its amplitude", low[0x27F] == 255);
 			CHECK("CurPitch is 0 again when the sound ends", classic_get16(low + 0x280) == 0 && classic_get16(pb + 16) == 0);
+		}
+		tick_n(8);
+		heard_n = 0;
+		tick_n(8);
+		for (i = 0; i < 370 && buffer[2 * i] == 0x80; i++)
+			;
+		CHECK("after the end of a sound the main buffer is silent, its last tick does not repeat", i == 370 && heard_n == 0);
+		/* control code 3: the amplitude of the square wave that plays */
+		{
+			uint8_t *pb = low + 4096, *pc = low + 4480, *rec = low + 4352;
+
+			classic_put16(rec + 6, 20);
+			classic_sd_write(pb, 1);
+			tick_n(1);
+			CHECK("the amplitude of the record", buffer[0] == 0x80 + 127);
+			memset(pc, 0, 64);
+			classic_put16(pc + 26, 3);
+			classic_put16(pc + 28, 100);
+			CHECK("the amplitude call succeeds", classic_sd_control(pc) == 0 && low[0x27F] == 100);
+			tick_n(1);
+			for (hi = 0, i = 0; i < 370; i++)
+				hi = buffer[2 * i] > hi ? buffer[2 * i] : hi;
+			CHECK("the new amplitude is heard from the next tick, and the sound goes on", hi == 0x80 + 50 && classic_get16(pb + 16) == 1);
+			tick_n(18);
+			CHECK("it lasts as long as the record says", classic_get16(pb + 16) == 0);
+		}
+		/* two writes: the second begins when the first has ended, with what its record holds then */
+		{
+			uint8_t *pb = low + 4096, *pb2 = low + 4608, *rec2 = low + 4736;
+
+			classic_put16(low + 4352 + 6, 3);
+			memset(pb2, 0, 128);
+			memset(rec2, 0, 64);
+			classic_put16(rec2, (uint16_t)-1);
+			put_tone(rec2, 0, 1780, 60, 4);
+			classic_put32(pb2 + 32, (uint32_t)(uintptr_t)rec2);
+			classic_put32(pb2 + 36, 14);
+			classic_sd_write(pb, 1);
+			classic_sd_write(pb2, 1);
+			tick_n(3);
+			CHECK("the first sound has ended, the second waits", classic_get16(pb + 16) == 0 && classic_get16(pb2 + 16) == 1);
+			classic_put16(rec2 + 4, 200);
+			tick_n(1);
+			CHECK("the second follows at once", buffer[0] == 0x80 + 100);
+			tick_n(3);
+			CHECK("and ends after its own duration", classic_get16(pb2 + 16) == 0);
+			tick_n(1);
 		}
 		/* SoundBase 0 (the global of a program whose image gave none): the hardware reads nothing and the low memory is not touched */
 		classic_put32(low + 0x266, 0);

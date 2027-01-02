@@ -1536,27 +1536,6 @@ static int read_variadic(struct emu_arm64_vm* vm, const struct emu_hl_library* l
 	return 0;
 }
 
-// The guest's FILE is its C library's, which the host's stdio cannot use; what the function writes goes to the file
-// descriptor the FILE writes to. Darwin's struct __sFILE (<_stdio.h>) has the descriptor as the short _file after the
-// buffer pointer, two ints and the short flags. The guest's buffered output is not flushed first.
-#define DARWIN_FILE_DESCRIPTOR_OFFSET 18
-
-FILE* emu_arm64_hostcall_file(struct emu_arm64_vm* vm, uintptr_t guest, uintptr_t* fault_address, int* error)
-{
-	int16_t descriptor;
-	*error = 0;
-	if (!emu_arm64_vm_read(vm, guest + DARWIN_FILE_DESCRIPTOR_OFFSET, &descriptor, sizeof(descriptor), false)) {
-		*fault_address = guest;
-		*error = -EFAULT;
-		return NULL;
-	}
-	const int copy = descriptor >= 0 ? dup(descriptor) : -1;
-	FILE* file = copy >= 0 ? fdopen(copy, "w") : NULL;
-	if (!file && copy >= 0)
-		close(copy);
-	return file;
-}
-
 int emu_arm64_hostcall_invoke(struct emu_arm64_vm* vm, struct darling_emu_arm64_state* state,
 	const struct emu_hl_library* lib, const struct emu_hl_func* func, uint16_t fn_type, const struct emu_hl_ann* anns,
 	size_t nanns, const void* target, uintptr_t* fault_address)
@@ -1581,8 +1560,6 @@ int emu_arm64_hostcall_invoke(struct emu_arm64_vm* vm, struct darling_emu_arm64_
 	// The named arguments as the guest passed them, then (with every count argument known) the host's view of them.
 	struct darwin_in d = { vm, state, 0, 0, state->sp, fault_address };
 	uint64_t named[MAX_ARGS] = {0};
-	FILE* file = NULL;
-	bool no_file = false;
 	for (uint32_t i = 0; i < fn->count && !error; ++i) {
 		struct vclass* pc = &classes[i];
 		if (!classify(lib, lib->params[fn->first + i], pc, &why) || pc->kind == VK_VOID) {
@@ -1601,12 +1578,7 @@ int emu_arm64_hostcall_invoke(struct emu_arm64_vm* vm, struct darling_emu_arm64_
 		const struct vclass* pc = &classes[i];
 		uint8_t* value = values + (size_t)i * MAX_VALUE;
 		const struct emu_hl_ann* size_of = find_ann(anns, nanns, i + 1, EMU_HL_A_SIZEOF);
-		if (find_ann(anns, nanns, i + 1, EMU_HL_A_FILE)) {
-			// one such argument a function
-			file = emu_arm64_hostcall_file(vm, named[i], fault_address, &error);
-			no_file = !file;
-			memcpy(value, &file, 8);
-		} else if (type_of(lib, type)->kind == EMU_HL_POINTER) {
+		if (type_of(lib, type)->kind == EMU_HL_POINTER) {
 			uint64_t v = named[i];
 			error = pointer_in(vm, lib, type, anns, nanns, i + 1, named, fn->count, &v, cs, fault_address);
 			memcpy(value, &v, 8);
@@ -1636,9 +1608,7 @@ int emu_arm64_hostcall_invoke(struct emu_arm64_vm* vm, struct darling_emu_arm64_
 
 	a->f.stack = a->stack;
 	a->f.nstack = a->nstack;
-	// A FILE without a descriptor (funopen(), open_memstream()): nothing is written, and the result is 0.
-	if (!no_file)
-		emu_arm64_sysv_call(target, &a->f);
+	emu_arm64_sysv_call(target, &a->f);
 
 	lent_functions_back(vm, cs);
 	for (unsigned i = 0; i < cs->nback; ++i) {
@@ -1660,8 +1630,6 @@ int emu_arm64_hostcall_invoke(struct emu_arm64_vm* vm, struct darling_emu_arm64_
 		darwin_set_result(vm, state, &rc, result, fault_address, &error);
 
 done:
-	if (file)
-		fclose(file);
 	if (cs) {
 		for (unsigned i = 0; i < cs->ntemporary; ++i)
 			free(cs->temporary[i]);

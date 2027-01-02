@@ -19,6 +19,7 @@
 
 #import "FinderContextMenu.h"
 #import "FinderDirectory.h"
+#import "FinderPathname.h"
 #import <CoreServices/CoreServices.h>
 
 static BOOL FinderMenuIsFolder(NSURL *url)
@@ -36,6 +37,31 @@ static NSMenuItem *FinderMenuAdd(NSMenu *menu, NSString *title, SEL action, id t
 }
 
 @implementation FinderContextMenu
+
++ (void)addCopyPathnameToMenu:(NSMenu *)menu forItems:(NSArray<NSURL *> *)items
+{
+    // Keep this visible: holding Option is hard to discover and some desktops intercept it.
+    NSMenuItem *entry = FinderMenuAdd(menu, FinderCopyPathnameTitle(items), @selector(copyRepresentedPathnames:), self);
+    entry.representedObject = items;
+}
+
++ (void)copyRepresentedPathnames:(NSMenuItem *)sender
+{
+    [self copyPathnamesForItems:sender.representedObject];
+}
+
++ (void)copyPathnamesForItems:(NSArray<NSURL *> *)items
+{
+    if (items.count == 0)
+        return;
+
+    NSPasteboardItem *entry = [[NSPasteboardItem alloc] init];
+    if (![entry setString:FinderPathnamesForURLs(items) forType:NSPasteboardTypeString])
+        return;
+    NSPasteboard *pasteboard = [NSPasteboard generalPasteboard];
+    [pasteboard clearContents];
+    [pasteboard writeObjects:@[ entry ]];
+}
 
 + (NSString *)nameForApplication:(NSURL *)application
 {
@@ -133,6 +159,7 @@ static NSMenuItem *FinderMenuAdd(NSMenu *menu, NSString *title, SEL action, id t
     FinderMenuAdd(menu, one ? [NSString stringWithFormat:@"Copy “%@”", [FinderDirectory displayNameForURL:first]]
                             : [NSString stringWithFormat:@"Copy %lu Items", (unsigned long) [items count]],
                   @selector(copy:), target);
+    [self addCopyPathnameToMenu:menu forItems:items];
 
     NSString *here = [[folder URLByStandardizingPath] path];
     BOOL elsewhere = NO;
@@ -153,6 +180,9 @@ static NSMenuItem *FinderMenuAdd(NSMenu *menu, NSString *title, SEL action, id t
     [menu addItem:[NSMenuItem separatorItem]];
     FinderMenuAdd(menu, @"Get Info", @selector(getInfoForFolder:), target);
     [menu addItem:[NSMenuItem separatorItem]];
+    NSMenuItem *copy = FinderMenuAdd(menu, @"Copy", @selector(copy:), target);
+    copy.representedObject = @[ folder ];
+    [self addCopyPathnameToMenu:menu forItems:@[ folder ]];
     FinderMenuAdd(menu, @"Paste Item", @selector(paste:), target);
     [menu addItem:[NSMenuItem separatorItem]];
     FinderMenuAdd(menu, @"as Icons", @selector(showAsIcons:), target);

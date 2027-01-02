@@ -20,6 +20,7 @@
 #define kLAErrorTouchIDNotEnrolled                         -7
 #define kLAErrorTouchIDLockout                             -8
 #define kLAErrorAppCancel                                  -9
+#define kLAErrorNotInteractive                              -1004
 #define kLAErrorInvalidContext                            -10
 
 #define kLAErrorDomain        "com.apple.LocalAuthentication"

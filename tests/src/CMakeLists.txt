@@ -112,7 +112,7 @@ if (DARLING_PPC)
 		jswap1 launch1 lmq1 lowram1 lseg3 lseg5 mbar0 mbarlist1 meastext1 mem24 memfam1 memrealloc1 memutil1 menu1 menulist1 mmppc1
 		mmppc2 mmppc3 mplock1 nm1 odoc1 onebit1 openapp1 openrf1 openwd1 osflags1 pal1 paramtext1 partition1 pbrec1 pixmap24 portrgn1 preload1 print1
 		procinfo1 pt1 qderr1 qtmovie1 rec1 regs1 report1 reswrite1 rgn1 romver1 sane1 scrap1 screenclut1 scriptutil1 seghigh1 setvinfo1
-		slotint1 slotvbl1 snd65 sndalign1 sndcmd1 sndrv1 sound1 strhandle1 strings1 strip1 swmmu1 sysfolder1 sysmap1 sysres1 tbutil1
+		slotint1 slotvbl1 snd65 sndalign1 sndcmd1 sndrv1 sndrv2 sound1 strhandle1 strings1 strip1 swmmu1 sysfolder1 sysmap1 sysres1 tbutil1
 		tedisp1 tejust1 tesel1 tm1 trace1 vbl1 vbltrap1 vblwait1 vinfo1 vols1 vpath1 vref1 vsize1)
 		add_test(NAME classic_${fixture}_run COMMAND sh ${CMAKE_SOURCE_DIR}/tests/m68k-classic/run-fixture.sh
 			${fixture} ${CMAKE_CURRENT_BINARY_DIR}/m68k/${fixture})
@@ -1172,6 +1172,7 @@ foreach (entry IN ITEMS
 		"appkit_layout_huge_sizes|cocotron/tests/appkit-layout-huge-sizes.m|AppKit|DISPLAY"
 		"appkit_layout_wakeup|cocotron/tests/appkit-layout-wakeup.m|AppKit|DISPLAY"
 		"appkit_layout_solver_rounding|cocotron/tests/appkit-layout-solver-rounding.m|AppKit|DISPLAY"
+		"appkit_window_dealloc_views|cocotron/tests/appkit-window-dealloc-views.m|AppKit|DISPLAY"
 		"quartzcore_change_inside_layout|cocotron/tests/quartzcore-change-inside-layout.m|QuartzCore|"
 		"coregraphics_one_bit_text_position|cocotron/tests/coregraphics-one-bit-text-position.c|ApplicationServices|"
 		"coretext_feature_font_shaping_reuse|cocotron/tests/coretext-feature-font-shaping-reuse.m|CoreText|"
@@ -1333,6 +1334,7 @@ foreach (entry IN ITEMS
 		"appkit_button_perform_click_disabled|cocotron/tests/appkit-button-perform-click-disabled.m|AppKit|DISPLAY"
 		"appkit_button_rounded_disclosure|cocotron/tests/appkit-button-rounded-disclosure.m|AppKit|DISPLAY"
 		"appkit_cache_display_scaled_bounds|cocotron/tests/appkit-cache-display-scaled-bounds.m|AppKit|DISPLAY"
+		"appkit_cache_display_focus_ring|cocotron/tests/appkit-cache-display-focus-ring.m|AppKit,CoreGraphics|DISPLAY"
 		"appkit_color_panel_layout|cocotron/tests/appkit-color-panel-layout.m|AppKit|DISPLAY"
 		"appkit_child_window_shown_with_parent|cocotron/tests/appkit-child-window-shown-with-parent.m|AppKit|DISPLAY"
 		"appkit_ciimage_drawing|cocotron/tests/appkit-ciimage-drawing.m|AppKit,CoreGraphics,QuartzCore|"
@@ -1444,6 +1446,7 @@ foreach (entry IN ITEMS
 		"quartzcore_layer_threads|cocotron/tests/quartzcore-layer-threads.m|Foundation,CoreGraphics,OpenGL,QuartzCore|DISPLAY"
 		"quartzcore_metal_layer_busy_main_thread|cocotron/tests/quartzcore-metal-layer-busy-main-thread.m|AppKit,CoreGraphics,Metal,QuartzCore|DISPLAY"
 		"quartzcore_metal_layer_no_window|cocotron/tests/quartzcore-metal-layer-no-window.m|AppKit,CoreGraphics,Metal,QuartzCore|DISPLAY"
+		"quartzcore_surface_scheduled_metal_write|cocotron/tests/quartzcore-surface-scheduled-metal-write.m|AppKit,CoreGraphics,IOSurface,Metal,QuartzCore|DISPLAY"
 		"quartzcore_metal_layer_plane_flipped|cocotron/tests/quartzcore-metal-layer-plane-flipped.m|AppKit,CoreGraphics,Metal,QuartzCore|DISPLAY"
 		"quartzcore_named_key_paths|cocotron/tests/quartzcore-named-key-paths.m|CoreGraphics,QuartzCore|"
 		"quartzcore_opengl_layer_flipped|cocotron/tests/quartzcore-opengl-layer-flipped.m|AppKit,CoreGraphics,OpenGL,QuartzCore|DISPLAY"
@@ -1537,6 +1540,7 @@ foreach (entry IN ITEMS
 		"xnu_tracer_exit_status|xnu/darling/tests/tracer-exit-status.c||"
 		"xnu_ptrace_attach_starting|xnu/darling/tests/ptrace-attach-starting.c||"
 		"libkqueue_signal_two_kqueues|libkqueue/tests/signal-two-kqueues.c||"
+		"libkqueue_signal_filter_observes|libkqueue/tests/signal-filter-observes.c||"
 		"appkit_bitmap_context_defaults|cocotron/tests/appkit-bitmap-context-defaults.m|AppKit|"
 		"appkit_font_descriptor_matching|cocotron/tests/appkit-font-descriptor-matching.m|AppKit,CoreText|DISPLAY"
 		"foundation_nsusernotification_properties|foundation/tests/nsusernotification-properties.m|AppKit|"
@@ -1564,6 +1568,7 @@ foreach (entry IN ITEMS
 		"cfurlresponse_expiration_time|cfnetwork/tests/cfurlresponse-expiration-time.m|CFNetwork,CoreFoundation|"
 		"xnu_memorystatus_pressure|xnu/darling/tests/memorystatus-pressure.c||"
 		"foundation_nsbundle_principal_class_main|foundation/tests/nsbundle-principal-class-main.m|Foundation|"
+		"foundation_nsbundle_url_arguments|foundation/tests/nsbundle-url-arguments.m|Foundation|"
 		"foundation_nsfilehandle_handler_when_closed|foundation/tests/nsfilehandle-handler-when-closed.m|Foundation|"
 		"foundation_nsfilehandle_read_to_end_in_background|foundation/tests/nsfilehandle-read-to-end-in-background.m|Foundation|"
 		"foundation_nsindexset_add_remove_range|foundation/tests/nsindexset-add-remove-range.m|Foundation|"
@@ -1733,6 +1738,7 @@ foreach (entry IN ITEMS
 		"appkit_process_command_at_start|cocotron/tests/appkit-process-command-at-start.m|AppKit|DISPLAY"
 		"appkit_accessibility_server|cocotron/tests/appkit-accessibility-server.m|AppKit,ApplicationServices|DISPLAY"
 		"appkit_wayland_queued_raise|cocotron/tests/appkit-wayland-queued-raise.m|AppKit,CoreGraphics|DISPLAY"
+		"appkit_wayland_attached_sheet|cocotron/tests/appkit-wayland-attached-sheet.m|AppKit|DISPLAY"
 		"appkit_workspace_front_from_threads|cocotron/tests/appkit-workspace-front-from-threads.m|AppKit,ApplicationServices|DISPLAY"
 		"cg_display_stream_420|cocotron/tests/cg-display-stream-420.m|Cocoa,CoreGraphics,IOSurface|DISPLAY X11"
 		"foundation_keyed_unarchiver_class_hints|foundation/tests/keyed-unarchiver-class-hints.m|Foundation|")
@@ -1961,6 +1967,22 @@ foreach (arch IN ITEMS x86_64 i386)
 		ENVIRONMENT "DARLING=${darling_launcher};PYTHONUNBUFFERED=1;QT_LOGGING_RULES=kwin_scripting.debug=true;QT_FORCE_STDERR_LOGGING=1;KWIN_FAKE_INPUT_XML=${KWIN_FAKE_INPUT_XML}")
 endforeach()
 
+# AppKit: a menu that an application draws itself is where the compositor put its window. The test runs its own sway.
+foreach (arch IN ITEMS x86_64 i386)
+	if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+		continue()
+	endif()
+	set(target appkit_wayland_popup_panel_${arch})
+	set(dir ${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/wayland-placed-windows)
+	add_darling_executable(${target} ARCHS ${arch} SOURCES ${dir}/appkit.m)
+	target_link_libraries(${target} system objc Foundation AppKit)
+	add_test(NAME ${target} COMMAND sh -c
+		"command -v sway && command -v swaymsg && command -v grim && command -v wayland-scanner || exit 77; exec python3 \"$@\""
+		sh ${dir}/popup-panel.py $<TARGET_FILE:${target}> sway)
+	set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE
+		ENVIRONMENT "DARLING=${darling_launcher};PYTHONUNBUFFERED=1")
+endforeach()
+
 # libdispatch: data objects are destroyed with their last reference, dispatch's or Objective-C's
 darling_guest_test(libdispatch_data_release LIBRARIES CoreFoundation)
 # libdispatch: global and created queues run their work with the class that was asked for
@@ -2167,6 +2189,41 @@ darling_guest_test(tiff_message_handlers ARCHS x86_64 arm64)
 
 # what follows the tag of TIFFSetField and TIFFGetField, and a directory printed to a FILE
 darling_guest_test(tiff_fields ARCHS x86_64 arm64)
+
+# a program's FILE passed to functions of the host's libraries, which are declared by the host's headers
+set(host_library_headers TRUE)
+foreach (header jpeglib.h png.h tiffio.h X11/Xcursor/Xcursor.h)
+	string(MAKE_C_IDENTIFIER "HOST_HEADER_${header}" variable)
+	find_path(${variable} ${header})
+	mark_as_advanced(${variable})
+	if (NOT ${variable})
+		set(host_library_headers FALSE)
+	endif()
+endforeach()
+if (COMPONENT_gui AND host_library_headers)
+	darling_guest_test(host_library_files ARCHS x86_64 i386 arm64)
+	set(host_header_options "SHELL:-idirafter /usr/include")
+	if (CMAKE_LIBRARY_ARCHITECTURE)
+		list(APPEND host_header_options "SHELL:-idirafter /usr/include/${CMAKE_LIBRARY_ARCHITECTURE}")
+	endif()
+	foreach (arch x86_64 i386 arm64)
+		if (TARGET host_library_files_${arch})
+			target_compile_options(host_library_files_${arch} PRIVATE ${host_header_options})
+		endif()
+	endforeach()
+	if (DARLING_PPC)
+		list(TRANSFORM host_header_options REPLACE "^SHELL:-idirafter " "-idirafter;")
+		darling_ppc_executable(host_library_files
+			SOURCES host_library_files.c
+			COMPILE_OPTIONS ${host_header_options}
+			START_FILE crt1.10.5
+			LIBRARIES system)
+		add_custom_target(host_library_files_ppc_build ALL)
+		add_dependencies(host_library_files_ppc_build host_library_files_ppc)
+		add_test(NAME host_library_files_ppc COMMAND ${DARLING_TEST_RUNNER} "$<TARGET_PROPERTY:host_library_files_ppc,PPC_FILE>")
+		set_tests_properties(host_library_files_ppc PROPERTIES TIMEOUT 240)
+	endif()
+endif()
 
 # proc_info: the listed threads can be asked about
 darling_guest_test(proc_list_threads ARCHS x86_64 i386 arm64)
@@ -3428,6 +3485,8 @@ if (TARGET Finder)
 			"${folder_view_sources}/FinderListViewController.m"
 			"${folder_view_sources}/FinderTypeSelect.m"
 			"${folder_view_sources}/FinderOperationQueue.m"
+			"${folder_view_sources}/FinderPathBar.m"
+			"${folder_view_sources}/FinderPathname.m"
 			"${folder_view_sources}/FinderSidebarController.m"
 			"${folder_view_sources}/FinderWindowController.m")
 	endif()
@@ -3496,6 +3555,32 @@ if (TARGET Lookup AND DARLING_ARCHS_64BIT)
 		target_link_libraries(${target} system objc Foundation AppKit Lookup)
 		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
+if (TARGET LocalAuthentication)
+	darling_guest_test(localauthentication_context LIBRARIES LocalAuthentication Security)
+endif()
+
+# LocalAuthentication with stand-ins for the host's fprintd and polkit, in prefixes of its own. The cases that wait
+# minutes for a limit run once.
+if (TARGET LocalAuthentication AND TARGET darling-authentication-agent)
+	set(quick "")
+	foreach (arch IN ITEMS x86_64 i386)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target localauthentication_host_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/localauthentication_host.m)
+		target_link_libraries(${target} system objc Foundation LocalAuthentication)
+		if (NOT TARGET localauthentication_window)
+			add_darling_executable(localauthentication_window ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/localauthentication_window.m)
+			target_link_libraries(localauthentication_window system objc Foundation ApplicationServices)
+		endif()
+		add_test(NAME ${target} COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/localauthentication-host.py ${quick}
+			$<TARGET_FILE:${target}> $<TARGET_FILE:localauthentication_window>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 900 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+		set(quick --quick)
 	endforeach()
 endif()
 
@@ -5737,6 +5822,7 @@ darling_guest_test(pdfkit_document LIBRARIES PDFKit CoreGraphics)
 darling_guest_test(pdfkit_encryption LIBRARIES PDFKit)
 darling_guest_test(pdfkit_permissions LIBRARIES PDFKit)
 darling_guest_test(pdfkit_view DISPLAY LIBRARIES PDFKit CoreGraphics AppKit)
+darling_guest_test(pdfkit_outline DISPLAY LIBRARIES PDFKit CoreGraphics AppKit)
 darling_guest_test(pdfkit_constants LIBRARIES PDFKit)
 darling_guest_test(pdfkit_destination LIBRARIES PDFKit)
 darling_guest_test(pdfkit_documented_constants LIBRARIES PDFKit)
@@ -5754,7 +5840,11 @@ darling_guest_test(pdfkit_text LIBRARIES PDFKit CoreGraphics)
 darling_guest_test(pdfkit_selection LIBRARIES PDFKit CoreGraphics)
 darling_guest_test(pdfkit_find LIBRARIES PDFKit CoreGraphics)
 darling_guest_test(pdfkit_view_selection LIBRARIES PDFKit CoreGraphics AppKit)
+darling_guest_test(pdfkit_links DISPLAY LIBRARIES PDFKit CoreGraphics AppKit)
+darling_guest_test(pdfkit_appearances LIBRARIES PDFKit CoreGraphics AppKit)
+darling_guest_test(pdfkit_annotation_editing DISPLAY LIBRARIES PDFKit CoreGraphics AppKit)
 darling_guest_test(pdfkit_page_thumbnail LIBRARIES PDFKit AppKit)
+darling_guest_test(pdfkit_save LIBRARIES PDFKit CoreGraphics AppKit)
 # Accounts: a request for accounts gets an answer
 darling_guest_test(accounts_store_completion ARCHS x86_64 i386 arm64 LIBRARIES Accounts)
 # Classes and constants that the tests look up with dlopen
@@ -6038,6 +6128,25 @@ foreach (arch IN ITEMS x86_64 i386)
 		sh -c "command -v wtype >/dev/null && [ -n \"$SWAYSOCK\" ] || exit 77; exec \"$@\"" sh
 		bash "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/appkit-keyboard-numeric-pad-wayland.sh" ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 	set_tests_properties(cocotron_appkit_keyboard_numeric_pad_x11_${arch} cocotron_appkit_keyboard_numeric_pad_wayland_${arch}
+		PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+endforeach()
+
+# The application stays active when its last window goes, with another application's window to take the focus
+foreach (arch IN ITEMS x86_64 i386)
+	set(source "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/appkit-application-close-keeps-active.m")
+	if (NOT "${arch}" IN_LIST DARLING_ARCHS OR NOT EXISTS "${source}")
+		continue()
+	endif()
+	set(target cocotron_appkit_application_close_keeps_active_${arch})
+	add_darling_executable(${target} ARCHS ${arch} SOURCES "${source}")
+	target_compile_options(${target} PRIVATE -fobjc-arc)
+	target_link_libraries(${target} system objc Foundation AppKit)
+	add_test(NAME cocotron_appkit_application_close_keeps_active_x11_${arch} COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-x11.sh
+		${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+	add_test(NAME cocotron_appkit_application_close_keeps_active_wayland_${arch} COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-wayland.sh
+		sh -c "command -v wtype >/dev/null && [ -n \"$SWAYSOCK\" ] || exit 77; exec \"$@\"" sh
+		sh "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/appkit-application-close-keeps-active-wayland.sh" ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+	set_tests_properties(cocotron_appkit_application_close_keeps_active_x11_${arch} cocotron_appkit_application_close_keeps_active_wayland_${arch}
 		PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
 endforeach()
 

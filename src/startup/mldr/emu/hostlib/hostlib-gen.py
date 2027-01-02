@@ -71,8 +71,7 @@ The .hostlib file has one directive per line ("#" starts a comment):
                                    integer is the size of what the argument points to), asis (pass the pointer as it
                                    is) and upto=<n> (it points to an array whose length only the library knows, and
                                    which it only reads: it gets a copy of as much as is readable, at most n elements,
-                                   which is not written back), file (a FILE the function writes to: Darwin ARM64 programs only, whose
-                                   FILE is not the host's; the function gets a host FILE on the same descriptor), countp=<arg> (the
+                                   which is not written back), countp=<arg> (the
                                    result, or the pointer an out argument receives, points to an array as long as the
                                    integer argument <arg> points to after the call)
     fn <function> va:<kind>        how the variadic arguments are read: nullterm (pointer-sized arguments up to a null
@@ -81,6 +80,9 @@ The .hostlib file has one directive per line ("#" starts a comment):
                                    such as a tag, calls for: up to n pointer-sized and n floating-point arguments, which
                                    Darwin ARM64 code passes in registers, as named ones; no other bridge takes these)
 
+A FILE is the host's own on both sides and passed as it is: the wrappers of the functions that take one give them a host
+FILE that stands for the guest's (../../elfcalls/guest_file.h).
+
 Needs python3 with the clang bindings (clang.cindex) and the library's development headers. The library is looked for in
 the directories of HOSTLIB_GEN_LIBDIR (separated as PATH is), then the system's. The generator is run by hand when a
 library is added or its API changes, and its output is checked in: building Darling does not need it.
@@ -88,7 +90,7 @@ library is added or its API changes, and its output is checked in: building Darl
 For a library with a darwin-arm64 directive, set HOSTLIB_GEN_DARWIN_ARM64_FLAGS to its ARM64 Mach-O header search flags.
 Point to Darwin's C library headers first, followed by any host library headers, for example
     -isysroot <darling>/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk -idirafter /usr/include
-A function whose Darwin declaration takes or returns a type the two C libraries define differently (FILE, va_list,
+A function whose Darwin declaration takes or returns a type the two C libraries define differently (va_list,
 struct stat, struct tm), or a scalar argument whose Darwin type is of another kind (GLhandleARB: a pointer on Darwin),
 is left out of the Darwin ARM64 description by itself. A pointer to such a type inside a struct is kept, as only its
 size matters there, and an asis type (a jmp_buf only the guest reads) may differ. A struct field whose scalar type
@@ -117,7 +119,7 @@ EMU_HL_VA_ARG = 255  # the argument number of a va: annotation (emu_hostlib.h)
 ANN_WORDS = {"in": "EMU_HL_A_IN", "out": "EMU_HL_A_OUT", "inout": "EMU_HL_A_INOUT", "string": "EMU_HL_A_STRING",
              "count": "EMU_HL_A_COUNT_ARG", "n": "EMU_HL_A_COUNT_CONST", "release": "EMU_HL_A_RELEASE",
              "keep": "EMU_HL_A_KEEP", "sizeof": "EMU_HL_A_SIZEOF", "asis": "EMU_HL_A_ASIS", "upto": "EMU_HL_A_COUNT_UPTO",
-             "countp": "EMU_HL_A_COUNT_DEREF", "file": "EMU_HL_A_FILE"}
+             "countp": "EMU_HL_A_COUNT_DEREF"}
 
 
 def die(msg):
@@ -474,7 +476,8 @@ class Arm64OtherPrototype(Arm64Unsupported):
     out, as the host prototype stays usable for the others."""
 
 
-LIBC_RECORDS = {"struct _IO_FILE", "FILE", "struct __sFILE", "struct __va_list_tag", "__va_list_tag", "struct tm"}
+HOST_FILE = "struct _IO_FILE"
+LIBC_RECORDS = {HOST_FILE, "FILE", "struct __sFILE", "struct __va_list_tag", "__va_list_tag", "struct tm"}
 
 
 class DarwinArm64Layouts:
@@ -488,7 +491,6 @@ class DarwinArm64Layouts:
         self.layouts = [(0, 0)] * len(types.types)
         self.offsets = [0] * len(types.fields)
         self.field_bytes = [0] * len(types.fields)
-        self.files = set()   # the arguments of the function being visited that are FILEs the bridge replaces
 
     def libc_type(self, idx, guest):
         row = self.types.types[idx]
@@ -513,21 +515,6 @@ class DarwinArm64Layouts:
             self.bad[key] = str(e)
             self.seen.pop(idx, None)
             raise
-
-    def visit_function(self, idx, guest, files):
-        row = self.types.types[idx]
-        arguments = list(guest.get_canonical().argument_types()) if files else []
-        for arg in files:
-            if not 1 <= arg <= min(row["count"], len(arguments)):
-                die("file annotation on argument %d of %d" % (arg, row["count"]))
-            pointer = arguments[arg - 1].get_canonical()
-            host = self.types.types[self.types.params[row["first"] + arg - 1]]
-            if pointer.kind != K.POINTER or host["kind"] != "POINTER" or \
-                    self.libc_type(host["ref"], pointer.get_pointee()) is None:
-                die("file annotation on argument %d, which is not a FILE" % arg)
-        self.files = files
-        self.visit(idx, guest)
-        self.files = set()
 
     def scalar_field(self, field_id, spec_type, guest):
         """A scalar field: True if handled here (the same type, or a scalar of another size or kind on Darwin)."""
@@ -560,6 +547,8 @@ class DarwinArm64Layouts:
     def visit_type(self, idx, guest):
         row = self.types.types[idx]
         name = row["name"]
+        if name == HOST_FILE:
+            return   # the guest only passes the host's on
         libc = self.libc_type(idx, guest)
         if libc is not None:
             raise Arm64Unsupported(libc)
@@ -628,11 +617,7 @@ class DarwinArm64Layouts:
                     "EMU_HL_F_VARIADIC" in row["flags"]):
                 mismatch()
             self.visit(row["ref"], guest.get_result())
-            files, self.files = self.files, set()
             for i, t in enumerate(arguments, row["first"]):
-                if i - row["first"] + 1 in files:
-                    self.layouts[self.types.params[i]] = t.get_canonical().get_size(), t.get_canonical().get_align()
-                    continue
                 self.visit(self.types.params[i], t)
             return
         elif kind == "ARRAY":
@@ -769,9 +754,9 @@ def main():
             ", ".join("%s.%s" % k for k in sorted(types.field_anns)))
     types.ppc32()
     types.same_flags()
-    for name in cfg["asis"]:
+    for name in [HOST_FILE] + cfg["asis"]:
         hits = [t for t in types.types if t["name"] == name]
-        if not hits:
+        if not hits and name != HOST_FILE:
             die("asis type %s is not used by any function" % name)
         for t in hits:
             for flag in ("EMU_HL_F_SAME", "EMU_HL_F_SAME_PPC32"):
@@ -815,8 +800,7 @@ def main():
             if name not in arm_functions:
                 die("Darwin ARM64 has no declaration for %s" % name)
             try:
-                files = {int(a.split(":")[0]) for a in cfg["fn"].get(name, []) if a.endswith(":file")}
-                arm64.visit_function(tid, arm_functions[name].type, files)
+                arm64.visit(tid, arm_functions[name].type)
             except Arm64Unsupported as e:
                 arm64_skips.add(name)
                 arm64_auto.append("%s (%s)" % (name, e))

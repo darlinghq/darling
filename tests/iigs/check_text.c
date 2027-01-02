@@ -199,6 +199,19 @@ static void widths(void)
 	}
 }
 
+/* A text that begins or ends at a line or at another text does not touch it, except for the sign that makes a line itself. */
+static void margins(void)
+{
+	for (int character = 0x21; character < 0x7f; ++character) {
+		const struct letter letter = letter_of((uint8_t)character);
+		const int end = letter.left + letter.wide;
+		if (character == '_')
+			CHECK(letter.left == 0 && end == letter.advance);
+		else
+			CHECK(letter.left >= 1 && end <= letter.advance);
+	}
+}
+
 /* Every character of ASCII has an image of its own in the system font. */
 static void characters(void)
 {
@@ -595,6 +608,7 @@ int main(void)
 		styles();
 		characters();
 		widths();
+		margins();
 		copied_pixels();
 		icons();
 		framed_rectangles();

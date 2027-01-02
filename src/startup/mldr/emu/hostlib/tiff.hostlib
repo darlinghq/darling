@@ -12,9 +12,6 @@ fn TIFFSetField va:registers=3
 fn TIFFGetField va:registers=3
 fn TIFFGetFieldDefaulted va:registers=3
 
-# writes the directory to a FILE
-fn TIFFPrintDirectory 2:file
-
 # images of width (2) by height (3) pixels, which the function writes
 fn TIFFReadRGBAImage 4:count=2*3 4:out
 fn TIFFReadRGBAImageOriented 4:count=2*3 4:out

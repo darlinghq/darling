@@ -28,7 +28,11 @@ NS_CLASS_AVAILABLE(10_10, 8_0) __WATCHOS_AVAILABLE(3.0) __TVOS_AVAILABLE(10.0)
     void *_private;
 }
 
-@property (nonatomic, readonly) LABiometryType biometryType;
+@property (nonatomic, readonly) LABiometryType biometryType API_AVAILABLE(macos(10.13.2), ios(11.0));
+
+@property (nonatomic, copy) NSString *localizedReason API_AVAILABLE(macos(10.13), ios(11.0));
+
+@property (nonatomic) BOOL interactionNotAllowed NS_AVAILABLE(10_11, 8_0);
 
 - (BOOL)canEvaluatePolicy:(LAPolicy)policy error:(NSError * __autoreleasing *)error __attribute__((swift_error(none)));
 

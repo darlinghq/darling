@@ -57,3 +57,11 @@ if (DARLING_COREDUMP_SANITIZE)
 		-fsanitize-recover=all
 	)
 endif()
+
+add_executable(localauthentication_request_test
+	${CMAKE_SOURCE_DIR}/tests/src/localauthentication_request.c
+	../localauthentication-agent/LARequest.c)
+target_include_directories(localauthentication_request_test PRIVATE
+	../localauthentication-agent
+	../frameworks/LocalAuthentication/include)
+add_test(NAME localauthentication_request COMMAND localauthentication_request_test)

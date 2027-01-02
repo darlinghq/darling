@@ -58,7 +58,7 @@ struct iigs_tools_host {
 	uint16_t (*mount_volume)(void *context, const struct iigs_mount_prompt *prompt);
 	bool (*read_time)(void *context, struct iigs_clock_time *time);
 	bool (*write_time)(void *context, const struct iigs_clock_time *time);
-	uint64_t (*ticks)(void *context); /* the vertical blanks since any moment; the number never gets smaller */
+	uint64_t (*ticks)(void *context); /* the vertical blanks since any moment, which a program sees one after the other */
 	void (*beep)(void *context);
 	/* The place of the mouse and its button; false when there is no mouse */
 	bool (*mouse)(void *context, uint16_t *x, uint16_t *y, bool *down);

@@ -120,8 +120,6 @@ enum emu_hl_ann_kind {
 	EMU_HL_A_VARARGS,       // how the variadic arguments are read (arg is EMU_HL_VA_ARG): an EMU_HL_VA_* kind in the low
 	                        // 8 bits of `value`, and above them for EMU_HL_VA_PRINTF the 1-based format argument, for
 	                        // EMU_HL_VA_REGISTERS the count
-	EMU_HL_A_FILE,          // the argument is a C library FILE the function writes to: an ARM64 guest's is replaced by a
-	                        // host FILE on the same descriptor
 };
 
 #define EMU_HL_VA_ARG 255

@@ -403,12 +403,14 @@ static CGFloat classicTitleColumn(void)
 	return _HIClassicScreenPixelsAcross() > 1 ? 22 : 14;
 }
 
-// The middle of a line of text in the menu bar. In a low one, text that is lower than the bar stands on the bar's line.
+// The middle of a line of text in the menu bar. In a low one the text is above the bar's line, with one free line between them if there is
+// room, so that the descenders do not touch it. GUESS: one line. In a picture of a menu bar of 13 lines on an Apple IIGS, which has no
+// descenders, 2 lines are free below the letters.
 static CGFloat classicBarMiddle(void)
 {
 	CGFloat room = barHeight() - 1, text = room < 16 ? _HIClassicTextHeight() : 0;
 
-	return text > 0 && text < room ? room - text / 2 : room / 2;
+	return text > 0 && text + 1 < room ? room - 1 - text / 2 : room / 2;
 }
 
 static CGFloat menuPadding(void)

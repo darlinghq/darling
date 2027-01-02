@@ -178,6 +178,15 @@ of the script):
 | new folder and rename | Shift-Command-N, typing `Neu` and Return make the folder `Neu` |
 | trash | Command-A and Command-Delete move an item to `~/.Trash` (the item is in a folder the guest makes on the home folder's volume) |
 
+| pathname clipboard | Option-Command-C copies the current folder with no selection. In list view each file is copied separately, then all five in display order. Fixtures cover a space, double quotes, a newline, and an umlaut stored decomposed and precomposed: each name is copied as the disk has it, since a host program finds the file under no other spelling. The reader requires one item of type `NSPasteboardTypeString` and compares its UTF-8 bytes, including the separators and the absence of a final newline |
+| copy while renaming | Command-C and Option-Command-C copy the selected filename text from the inline editor |
+| path bar shortcut and moved folder | Option-Command-P changes the window's content at the same outer size. After opening a child folder, the test moves it and verifies that the window title and its copied pathname follow |
+| Go to Folder | The field opens with the current path selected for both copy shortcuts. Typing a child name replaces the selection and Return navigates into that folder |
+| pathname menus and preferences | `tests/src/finder_path_ui.m` checks the Edit alternate, singular, plural and folder titles, and the always-visible context entries for one item, several items and the background. It checks View titles and the shortcut, the default hidden bar, application to two open windows and the preference inherited by a new window |
+| path bar components | The in-process check uses the volume root, folder and selected item's tooltips, and exercises Open, double-click and Copy as Pathname. It switches icon to list view, hides the chrome, renames the selected folder and shrinks a deep path to the window minimum to check that middle components give way and the last part survives |
+| selectable Get Info values | The in-process check copies Kind, Size, Where and the dates with Command-C, copies a comment with the alternate, checks the editable fields' Tab order and verifies that the name starts unselected. A path longer than four lines raises the panel height, elides the middle and keeps the full tooltip and Copy value. The icon menu copies the item's own path |
+| pathname strings | `tests/src/finder_pathnames.m` checks the root, a directory URL with a trailing slash, exact characters and line separators, and singular and plural titles. It links only Foundation and can also run on the host |
+
 The drag cases place the windows (`xdotool windowmove`, `swaymsg move position`) and find an 800-point window's icons
 by the order of their names: the first icon row is 452 points up from the window's bottom edge, item *i* 263 + 115·*i*
 points from its left edge (measured up from the bottom, as Wayland windows have the menu bar on top). On Wayland every
