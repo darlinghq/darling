@@ -18,10 +18,12 @@
 */
 
 #include "AVPlaybackEngine.h"
+#include "avpe_demux_mp4.h"
 
 #include <AudioToolbox/AudioToolbox.h>
 #include <CoreMedia/CoreMedia.h>
 #include <VideoToolbox/VideoToolbox.h>
+#ifdef DARLING_AVF_HAS_FFMPEG
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include <libavutil/avutil.h>
@@ -29,6 +31,7 @@
 #include <libavutil/opt.h>
 #include <libavutil/spherical.h>
 #include <libavutil/stereo3d.h>
+#endif
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -38,6 +41,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#ifdef DARLING_AVF_HAS_FFMPEG
 // The FFmpeg libraries are optional host libraries (see CoreAudio/FFmpegAvailability.h): check
 // before calling into them.
 extern int darling_avformat_available(void);
@@ -47,6 +51,7 @@ extern int darling_avutil_available(void);
 extern int darling_avformat_available_for(const char* const*, size_t) __attribute__((weak_import));
 extern int darling_avcodec_available_for(const char* const*, size_t) __attribute__((weak_import));
 extern int darling_avutil_available_for(const char* const*, size_t) __attribute__((weak_import));
+#endif
 
 #define IO_BUFFER_SIZE 65536
 #define US_PER_SEC 1000000LL
@@ -63,8 +68,11 @@ static int64_t avpe_rescale(int64_t v, int64_t num, int64_t den)
 }
 
 struct AVPEMedia {
+	avpe_mp4 *mp4;
+#ifdef DARLING_AVF_HAS_FFMPEG
 	AVFormatContext *format;
 	AVIOContext *io;
+#endif
 	int fd;
 	int64_t fileSize;
 	int videoIndex;
@@ -77,6 +85,7 @@ struct AVPEMedia {
 	AVPETrackInfo *tracks;
 };
 
+#ifdef DARLING_AVF_HAS_FFMPEG
 // Reads through the guest file descriptor, so any file the guest can open (inside the prefix or
 // under /Volumes/SystemRoot) is readable without translating its path for the host.
 static int media_read(void *opaque, uint8_t *buffer, int size)
@@ -179,6 +188,8 @@ static bool audio_source_format(const AVCodecParameters *par, AudioStreamBasicDe
 	return true;
 }
 
+#endif // DARLING_AVF_HAS_FFMPEG
+
 // What is played: 32-bit float, interleaved, at the stream's own sample rate, mono or stereo.
 static void audio_output_format(const AudioStreamBasicDescription *source, AudioStreamBasicDescription *out)
 {
@@ -196,18 +207,44 @@ void AVPEMediaClose(AVPEMedia *media)
 {
 	if (!media)
 		return;
+	if (media->mp4)
+		avpe_mp4_close(media->mp4);
+#ifdef DARLING_AVF_HAS_FFMPEG
 	if (media->format)
 		avformat_close_input(&media->format);
 	if (media->io) {
 		av_freep(&media->io->buffer);
 		avio_context_free(&media->io);
 	}
+#endif
 	if (media->fd >= 0)
 		close(media->fd);
 	free(media->tracks);
 	free(media);
 }
 
+static AVPEMedia *media_open_mp4(const char *path)
+{
+	avpe_mp4 *mp4 = avpe_mp4_open(path);
+	if (!mp4)
+		return NULL;
+	AVPEMedia *media = calloc(1, sizeof(*media));
+	if (!media) {
+		avpe_mp4_close(mp4);
+		return NULL;
+	}
+	media->mp4 = mp4;
+	media->fd = -1;
+	media->videoTrack = avpe_mp4_video_track(mp4);
+	media->audioTrack = avpe_mp4_audio_track(mp4);
+	media->videoIndex = media->videoTrack >= 0 ? avpe_mp4_track(mp4, media->videoTrack)->streamIndex : -1;
+	media->audioIndex = media->audioTrack >= 0 ? avpe_mp4_track(mp4, media->audioTrack)->streamIndex : -1;
+	media->durationUs = avpe_mp4_duration_us(mp4);
+	media->trackCount = avpe_mp4_track_count(mp4);
+	return media;
+}
+
+#ifdef DARLING_AVF_HAS_FFMPEG
 static pthread_once_t logOnce = PTHREAD_ONCE_INIT;
 
 // FFmpeg reports damaged or unrecognized media on stderr; an application using AVFoundation expects
@@ -355,7 +392,11 @@ static bool ffmpeg_available(void)
 
 AVPEMedia *AVPEMediaOpen(const char *path)
 {
-	return path && ffmpeg_available() ? media_open(path) : NULL;
+	if (!path)
+		return NULL;
+	if (ffmpeg_available())
+		return media_open(path);
+	return media_open_mp4(path);
 }
 
 AVPEMedia *AVPEMediaOpenForInspection(const char *path)
@@ -384,11 +425,23 @@ AVPEMedia *AVPEMediaOpenForInspection(const char *path)
 		darling_avutil_available_for(util, sizeof(util) / sizeof(*util)))
 		return media_open(path);
 #endif
-	return NULL;
+	return media_open_mp4(path);
 }
+#else
+AVPEMedia *AVPEMediaOpen(const char *path)
+{
+	return path ? media_open_mp4(path) : NULL;
+}
+
+AVPEMedia *AVPEMediaOpenForInspection(const char *path)
+{
+	return path ? media_open_mp4(path) : NULL;
+}
+#endif // DARLING_AVF_HAS_FFMPEG
 
 int64_t AVPEMediaDurationUs(const AVPEMedia *media) { return media->durationUs; }
 int AVPEMediaTrackCount(const AVPEMedia *media) { return media->trackCount; }
+#ifdef DARLING_AVF_HAS_FFMPEG
 #if LIBAVUTIL_VERSION_INT >= AV_VERSION_INT(59, 39, 100)
 static bool hevc_has_stereo_views(const AVCodecParameters *par)
 {
@@ -447,18 +500,25 @@ static unsigned video_playback_configuration(const AVCodecParameters *par)
     return options;
 }
 #endif
+#endif // DARLING_AVF_HAS_FFMPEG
 
 unsigned AVPEMediaPlaybackConfiguration(const AVPEMedia *media)
 {
     unsigned options = 0;
+#ifdef DARLING_AVF_HAS_FFMPEG
 #if LIBAVUTIL_VERSION_INT >= AV_VERSION_INT(59, 39, 100)
-    for (int index = 0; index < media->trackCount; index++) {
-        const AVPETrackInfo *track = &media->tracks[index];
-        if (track->type == AVPETrackVideo) {
-            const AVStream *stream = media->format->streams[track->streamIndex];
-            options |= video_playback_configuration(stream->codecpar);
+    if (!media->mp4) {
+        for (int index = 0; index < media->trackCount; index++) {
+            const AVPETrackInfo *track = &media->tracks[index];
+            if (track->type == AVPETrackVideo) {
+                const AVStream *stream = media->format->streams[track->streamIndex];
+                options |= video_playback_configuration(stream->codecpar);
+            }
         }
     }
+#else
+    (void)media;
+#endif
 #else
     (void)media;
 #endif
@@ -467,6 +527,8 @@ unsigned AVPEMediaPlaybackConfiguration(const AVPEMedia *media)
 
 const AVPETrackInfo *AVPEMediaTrack(const AVPEMedia *media, int index)
 {
+	if (media->mp4)
+		return avpe_mp4_track(media->mp4, index);
 	return (index >= 0 && index < media->trackCount) ? &media->tracks[index] : NULL;
 }
 
@@ -851,6 +913,7 @@ static bool create_session(AVPEEngine *engine)
 	return true;
 }
 
+#ifdef DARLING_AVF_HAS_FFMPEG
 // The extensions a client reads to judge the stream (range, bit depth, colour); only what the stream
 // states is set. The AVCOL_* values are H.273 code points, which CoreVideo maps to its names.
 static void add_video_color_extensions(CFMutableDictionaryRef extensions, const AVCodecParameters *par)
@@ -915,6 +978,7 @@ static CMVideoFormatDescriptionRef video_format_description(const AVCodecParamet
 	CFRelease(extensions);
 	return status == noErr ? description : NULL;
 }
+#endif // DARLING_AVF_HAS_FFMPEG
 
 static bool create_format_description(AVPEEngine *engine)
 {
@@ -1176,6 +1240,7 @@ static void audio_queue_buffer_done(void *context, AudioQueueRef queue, AudioQue
 	pthread_mutex_unlock(&engine->lock);
 }
 
+#ifdef DARLING_AVF_HAS_FFMPEG
 // The magic cookies AudioConverter takes: AAC wants the ES descriptor around the AudioSpecificConfig
 // that the container has, FLAC the "fLaC" marker and a STREAMINFO block header around the STREAMINFO.
 static CFDataRef audio_magic_cookie(const AVCodecParameters *par)
@@ -1207,6 +1272,7 @@ static CFDataRef audio_magic_cookie(const AVCodecParameters *par)
 	}
 	return cookie;
 }
+#endif // DARLING_AVF_HAS_FFMPEG
 
 static bool audio_set_algorithm(AudioState *audio, AVPEAudioAlgorithm algorithm)
 {
@@ -1219,26 +1285,39 @@ static bool audio_open(AVPEEngine *engine)
 {
 	AudioState *audio = &engine->audio;
 	AVPEMedia *media = engine->media;
-	const AVCodecParameters *par = media->format->streams[media->audioIndex]->codecpar;
-	if (!audio_source_format(par, &audio->source))
+	CFDataRef cookie = NULL;
+	if (media->mp4) {
+		if (!avpe_mp4_audio_asbd(media->mp4, media->audioTrack, &audio->source, &cookie))
+			return false;
+	} else {
+#ifdef DARLING_AVF_HAS_FFMPEG
+		const AVCodecParameters *par = media->format->streams[media->audioIndex]->codecpar;
+		if (!audio_source_format(par, &audio->source))
+			return false;
+		cookie = audio_magic_cookie(par);
+#else
 		return false;
+#endif
+	}
 	audio_output_format(&audio->source, &audio->output);
 	audio->outChannels = audio->output.mChannelsPerFrame;
 	audio->outBytesPerFrame = audio->output.mBytesPerFrame;
 	// About 50 ms per buffer: smaller ones were starved by the AudioQueue's callback thread on a loaded machine.
 	audio->bufferFrames = ((UInt32)(audio->output.mSampleRate / 20) + 255) & ~255u;
 
-	if (AudioConverterNew(&audio->source, &audio->output, &audio->converter) != noErr)
-		return false;
-	if (audio->source.mFormatID != kAudioFormatLinearPCM) {
-		CFDataRef cookie = audio_magic_cookie(par);
-		if (cookie) {
-			OSStatus status = AudioConverterSetProperty(audio->converter, kAudioConverterDecompressionMagicCookie,
-				(UInt32)CFDataGetLength(cookie), CFDataGetBytePtr(cookie));
+	if (AudioConverterNew(&audio->source, &audio->output, &audio->converter) != noErr) {
+		if (cookie)
 			CFRelease(cookie);
-			if (status != noErr)
-				return false;
-		}
+		return false;
+	}
+	if (audio->source.mFormatID != kAudioFormatLinearPCM && cookie) {
+		OSStatus status = AudioConverterSetProperty(audio->converter, kAudioConverterDecompressionMagicCookie,
+			(UInt32)CFDataGetLength(cookie), CFDataGetBytePtr(cookie));
+		CFRelease(cookie);
+		if (status != noErr)
+			return false;
+	} else if (cookie) {
+		CFRelease(cookie);
 	}
 	if (AudioQueueNewOutput(&audio->output, audio_queue_buffer_done, engine, NULL, NULL, 0, &audio->queue) != noErr)
 		return false;
@@ -1793,6 +1872,7 @@ static PNode *queue_take(AVPEEngine *engine, PQueue *queue)
 	return node;
 }
 
+#ifdef DARLING_AVF_HAS_FFMPEG
 // Positions the demuxer on a keyframe of the stream at or before the target.
 static void media_seek_to_keyframe(AVPEMedia *media, int index, int64_t targetUs)
 {
@@ -1807,6 +1887,7 @@ static void media_seek_to_keyframe(AVPEMedia *media, int index, int64_t targetUs
 		av_seek_frame(media->format, index, stream->start_time == AV_NOPTS_VALUE ? 0 : stream->start_time,
 			AVSEEK_FLAG_BACKWARD | AVSEEK_FLAG_ANY);
 }
+#endif
 
 static void demux_seek(AVPEEngine *engine, int64_t targetUs)
 {
@@ -2114,6 +2195,9 @@ bool AVPEEngineWaiting(AVPEEngine *engine)
 
 bool AVPEMediaReadPacket(AVPEMedia *media, AVPEPacket *out)
 {
+	if (media->mp4)
+		return avpe_mp4_read_packet(media->mp4, out);
+#ifdef DARLING_AVF_HAS_FFMPEG
 	AVPacket *packet = av_packet_alloc();
 	if (!packet)
 		return false;
@@ -2150,18 +2234,33 @@ bool AVPEMediaReadPacket(AVPEMedia *media, AVPEPacket *out)
 	}
 	av_packet_free(&packet);
 	return found;
+#else
+	(void)out;
+	return false;
+#endif
 }
 
 bool AVPEMediaSeek(AVPEMedia *media, int trackIndex, int64_t timeUs)
 {
+	if (media->mp4)
+		return avpe_mp4_seek(media->mp4, trackIndex, timeUs);
+#ifdef DARLING_AVF_HAS_FFMPEG
 	if (trackIndex < 0 || trackIndex >= media->trackCount)
 		return false;
 	media_seek_to_keyframe(media, media->tracks[trackIndex].streamIndex, timeUs);
 	return true;
+#else
+	(void)trackIndex;
+	(void)timeUs;
+	return false;
+#endif
 }
 
 CFTypeRef AVPEMediaCopyFormatDescription(const AVPEMedia *media, int trackIndex)
 {
+	if (media->mp4)
+		return avpe_mp4_copy_format_desc(media->mp4, trackIndex);
+#ifdef DARLING_AVF_HAS_FFMPEG
 	if (trackIndex < 0 || trackIndex >= media->trackCount)
 		return NULL;
 	const AVPETrackInfo *track = &media->tracks[trackIndex];
@@ -2178,4 +2277,8 @@ CFTypeRef AVPEMediaCopyFormatDescription(const AVPEMedia *media, int trackIndex)
 	if (cookie)
 		CFRelease(cookie);
 	return status == noErr ? description : NULL;
+#else
+	(void)trackIndex;
+	return NULL;
+#endif
 }

@@ -18,10 +18,25 @@ generate_sdk_framework(AVFoundation
 # The host FFmpeg demuxes the media files (see src/AVPlaybackEngine.h). Its libraries are optional
 # host libraries: avformat, avcodec, avutil and swscale are wrapped so that this framework loads without
 # them, and playback checks for them first.
-find_package(FFmpeg REQUIRED)
+option(DARLING_VDEC_DARLINGHOST "Use libdarlinghost video decode backend" OFF)
+
+set(AVF_EXTRA_DEPS "")
+if (DARLING_VDEC_DARLINGHOST)
+    find_package(FFmpeg)
+    if (FFMPEG_FOUND)
+        include_directories(${FFMPEG_INCLUDE_DIR})
+        add_compile_definitions(DARLING_AVF_HAS_FFMPEG)
+        set(AVF_EXTRA_DEPS avformat avcodec avutil swscale)
+    endif()
+else()
+    find_package(FFmpeg REQUIRED)
+    include_directories(${FFMPEG_INCLUDE_DIR})
+    add_compile_definitions(DARLING_AVF_HAS_FFMPEG)
+    set(AVF_EXTRA_DEPS avformat avcodec avutil swscale)
+endif()
 
 include_directories(
-    ${FFMPEG_INCLUDE_DIR}
+    ${CMAKE_SOURCE_DIR}/src/frameworks/QuickTime/src
 )
 
 add_framework(AVFoundation
@@ -36,6 +51,8 @@ add_framework(AVFoundation
         src/AVPlayerLayerInternal.m
         src/AVPlayerLayer.m
         src/AVPlaybackEngine.m
+        src/avpe_demux_mp4.c
+        ../QuickTime/src/qt_mov_probe.c
         src/CMTimeAsValue.m
         src/CMTimeRangeAsValue.m
         src/CMTimeMappingAsValue.m
@@ -555,10 +572,7 @@ add_framework(AVFoundation
         IOSurface
         AudioToolbox
         VideoToolbox
-        avformat
-        avcodec
-        avutil
-        swscale
+        ${AVF_EXTRA_DEPS}
 )
 
 # The camera and screen capture backends are internal to AVFoundation, so their C functions are not exported.
