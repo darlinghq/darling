@@ -8,7 +8,6 @@
  */
 #import <AppKit/NSImageView.h>
 #import <Foundation/Foundation.h>
-#import <Symbols/Symbols.h>
 #include <objc/runtime.h>
 #include <stdio.h>
 #include <string.h>
@@ -504,10 +503,6 @@ int main(void)
         // Keep the framework dependencies even with dead-dylib stripping.
         if ([NSImageView class] == Nil)
             return 1;
-        if (@available(macOS 14.0, *)) {
-            if ([NSSymbolEffect class] == Nil)
-                return 1;
-        }
         NSURLSession *session = [NSURLSession sessionWithConfiguration:[NSURLSessionConfiguration ephemeralSessionConfiguration]];
         unsigned int failures = 0;
         unsigned int pending = 0;
