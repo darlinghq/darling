@@ -224,7 +224,7 @@ class Ctx:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--arch", default="arm64", help="the guest's architecture, arm64 (default) or x86_64; @ARCH@ in macos.cfg values. One output directory per architecture")
+    ap.add_argument("--arch", default=GUEST["arch"], help="the guest's architecture, %s (default) or x86_64; @ARCH@ in macos.cfg values. One output directory per architecture" % GUEST["arch"])
     ap.add_argument("--out", required=True)
     ap.add_argument("--libsystem", required=True, help="dir with libSystem.tbd (and the dylib to link against), e.g. the private libSystem or Darling's upstream one")
     ap.add_argument("--darling-cmake", required=True, help="Darling's cmake/ directory: its modules parse the arguments of add_framework and the rest")
