@@ -1,4 +1,4 @@
-// CFLAGS: -framework Foundation -framework AppKit -framework ImageIO -framework CoreServices -fobjc-arc -Isrc/Finder src/Finder/FinderDirectory.m src/Finder/FinderDSStore.m src/Finder/FinderFolderStyle.m src/Finder/FinderFreeformLayout.m src/Finder/FinderDrop.m src/Finder/FinderIconViewController.m src/Finder/FinderListViewController.m src/Finder/FinderTypeSelect.m src/Finder/FinderSidebarController.m src/Finder/FinderWindowController.m src/Finder/FinderInfoPanelController.m src/Finder/FinderFileOperation.m src/Finder/FinderItemActions.m src/Finder/FinderOperationQueue.m src/Finder/FinderContextMenu.m src/Finder/FinderInfoResourceDecoder.c
+// CFLAGS: -framework Foundation -framework AppKit -framework ImageIO -framework CoreServices -fobjc-arc -Isrc/Finder src/Finder/FinderDirectory.m src/Finder/FinderDSStore.m src/Finder/FinderFolderStyle.m src/Finder/FinderFreeformLayout.m src/Finder/FinderDrop.m src/Finder/FinderIconViewController.m src/Finder/FinderListViewController.m src/Finder/FinderTypeSelect.m src/Finder/FinderSidebarController.m src/Finder/FinderWindowController.m src/Finder/FinderInfoPanelController.m src/Finder/FinderFileOperation.m src/Finder/FinderItemActions.m src/Finder/FinderOperationQueue.m src/Finder/FinderContextMenu.m src/Finder/FinderInfoResourceDecoder.c src/Finder/FinderPathBar.m src/Finder/FinderPathname.m
 // ARGS: "$(mktemp -d)/c"
 // Copyright (C) 2026 Lubos Dolezel
 //
@@ -117,7 +117,7 @@ int main(int argc, char **argv)
                [NSString stringWithFormat: @"icons: the click selects the item (%@)", names(controller.selectedItems)]);
         NSArray *expected = @[ @"Open", @"Open With", @"-", @"Move to Trash", @"-", @"Get Info", @"Rename", @"Compress “a.txt”",
                                @"Duplicate", @"Make Alias", @"-",
-                               @"Copy “a.txt”" ];
+                               @"Copy “a.txt”", @"Copy “a.txt” as Pathname" ];
         expect(menu != nil && [titles(menu) isEqual: expected], [NSString stringWithFormat: @"icons: the item menu (%@)", titles(menu)]);
 
         // Open With lists what Launch Services offers for the file, the default first, and Other…
@@ -181,7 +181,8 @@ int main(int argc, char **argv)
         // The background menu, with the selection cleared
         menu = [icons menuForEvent: rightClick(icons, empty)];
         expect([controller.selectedItems count] == 0, @"icons: a click on the background clears the selection");
-        expected = @[ @"New Folder", @"-", @"Get Info", @"-", @"Paste Item", @"-", @"as Icons", @"as List" ];
+        NSString *copyFolder = [NSString stringWithFormat: @"Copy “%@” as Pathname", [fm displayNameAtPath: folder]];
+        expected = @[ @"New Folder", @"-", @"Get Info", @"-", @"Copy", copyFolder, @"Paste Item", @"-", @"as Icons", @"as List" ];
         expect([titles(menu) isEqual: expected], [NSString stringWithFormat: @"icons: the background menu (%@)", titles(menu)]);
         [menu update];
         expect(itemTitled(menu, @"Paste Item").isEnabled, @"Paste is enabled with a file on the pasteboard");

@@ -3455,6 +3455,8 @@ if (TARGET Finder)
 			"${folder_view_sources}/FinderListViewController.m"
 			"${folder_view_sources}/FinderTypeSelect.m"
 			"${folder_view_sources}/FinderOperationQueue.m"
+			"${folder_view_sources}/FinderPathBar.m"
+			"${folder_view_sources}/FinderPathname.m"
 			"${folder_view_sources}/FinderSidebarController.m"
 			"${folder_view_sources}/FinderWindowController.m")
 	endif()
