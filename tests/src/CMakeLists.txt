@@ -61,6 +61,7 @@ if ("x86_64" IN_LIST DARLING_ARCHS)
 	set_tests_properties(dyld_catalyst_version_checks_forced_x86_64 PROPERTIES TIMEOUT 120)
 endif()
 
+darling_guest_test(library_standard_folders)
 darling_guest_test(contacts_change_history ARCHS x86_64 LIBRARIES Foundation Contacts)
 # LaunchServices: the types of disk images (DiskImageMounter.app must be installed, it declares them)
 if (COMPONENT_gui)
