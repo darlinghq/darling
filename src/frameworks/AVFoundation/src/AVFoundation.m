@@ -19,6 +19,7 @@
 
 
 #include <AVFoundation/AVFoundation.h>
+#include <math.h>
 #include <stdlib.h>
 #include <stdio.h>
 
@@ -29,9 +30,30 @@ static void initme(void) {
     verbose = getenv("STUB_VERBOSE") != NULL;
 }
 
-void* AVMakeRectWithAspectRatioInsideRect(void) {
-    if (verbose) puts("STUB: AVMakeRectWithAspectRatioInsideRect called");
-    return NULL;
+CGRect AVMakeRectWithAspectRatioInsideRect(CGSize aspectRatio, CGRect boundingRect) {
+    if (CGRectIsNull(boundingRect))
+        return CGRectNull;
+    CGRect rect = CGRectStandardize(boundingRect);
+    if (!isfinite(aspectRatio.width) || !isfinite(aspectRatio.height)
+        || aspectRatio.width <= 0.0 || aspectRatio.height <= 0.0
+        || !isfinite(rect.origin.x) || !isfinite(rect.origin.y)
+        || !isfinite(rect.size.width) || !isfinite(rect.size.height)
+        || rect.size.width <= 0.0 || rect.size.height <= 0.0)
+        return CGRectZero;
+
+    CGFloat widthRatio = rect.size.width / aspectRatio.width;
+    CGFloat heightRatio = rect.size.height / aspectRatio.height;
+    CGSize size;
+    if (widthRatio < heightRatio) {
+        size.width = rect.size.width;
+        size.height = aspectRatio.height * widthRatio;
+    } else {
+        size.width = aspectRatio.width * heightRatio;
+        size.height = rect.size.height;
+    }
+    CGFloat x = rect.origin.x + (rect.size.width - size.width) * (CGFloat)0.5;
+    CGFloat y = rect.origin.y + (rect.size.height - size.height) * (CGFloat)0.5;
+    return CGRectMake(x, y, size.width, size.height);
 }
 
 void* AVMediaSubtypesForAC3(void) {

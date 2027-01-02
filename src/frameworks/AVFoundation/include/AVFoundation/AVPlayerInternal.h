@@ -42,6 +42,8 @@ struct AVPEEngine;
     float volume;
     BOOL muted;
     int actionAtItemEnd;
+    float requestedRate;
+    uint32_t rateGeneration;
     BOOL invalidated;
     uint64_t preferredVideoDecoderGPURegistryID;
     BOOL automaticallyWaitsToMinimizeStalling;

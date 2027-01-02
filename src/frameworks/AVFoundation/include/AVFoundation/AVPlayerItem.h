@@ -71,6 +71,11 @@ extern NSString * const AVPlayerItemTimeJumpedOriginatingParticipantKey API_AVAI
 @property (nonatomic, readonly) CGSize presentationSize;
 @property (nonatomic, readonly) NSArray<AVPlayerItemTrack *> *tracks;
 @property (nonatomic, readonly) NSArray<AVPlayerItemOutput *> *outputs;
+@property (nonatomic, readonly, getter=isPlaybackLikelyToKeepUp) BOOL playbackLikelyToKeepUp;
+@property (nonatomic, readonly, getter=isPlaybackBufferFull) BOOL playbackBufferFull;
+@property (nonatomic, readonly, getter=isPlaybackBufferEmpty) BOOL playbackBufferEmpty;
+@property (nonatomic, readonly) NSArray<NSValue *> *loadedTimeRanges;
+@property (nonatomic, readonly) NSArray<NSValue *> *seekableTimeRanges;
 // How the audio is processed when the player plays at a rate other than 1. Spectral (the default) and
 // TimeDomain keep the pitch, Varispeed lets it follow the rate.
 @property (nonatomic, copy, null_resettable) AVAudioTimePitchAlgorithm audioTimePitchAlgorithm;
