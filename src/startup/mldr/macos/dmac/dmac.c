@@ -333,15 +333,13 @@ int main(int argc, char **argv)
 	}
 	int native = e->dyld != NULL;
 	if (native && (libsys || alarm || ndylib)) return die(E_USAGE, "%s is not accepted for a native (%s) program", libsys ? "--libsystem" : alarm ? "--alarm" : "--dylib", dmac_arch_name(c.arch));
-	if (!native && root) return die(E_USAGE, "--root is only accepted for a native (%s) program, this one is %s", dmac_arch_name(DMAC_NATIVE), dmac_arch_name(c.arch));
 	if (!native && prefix) return die(E_USAGE, "--prefix is only accepted for a native (%s) program, this one is %s", dmac_arch_name(DMAC_NATIVE), dmac_arch_name(c.arch));
-	if (!native && vchroot) return die(E_USAGE, "--vchroot is only accepted for a native (%s) program, this one is %s", dmac_arch_name(DMAC_NATIVE), dmac_arch_name(c.arch));
 	if (!native && bad_dylibs(libsys, dylibs, ndylib, why, sizeof why)) return die(E_USAGE, "%s%s", why, "");
-	if (vchroot && no_vchroot) return die(E_USAGE, "--vchroot and --no-vchroot%s%s", "", "");
+	if (vchroot && no_vchroot) return die(E_USAGE, "--vchroot and --no-vchroot cannot both be given%s%s", "", "");
 	if (vchroot && !root && !prefix) return die(E_USAGE, "--vchroot needs --root or --prefix%s%s", "", "");
-	// An application deletes and writes in the home folder it is given, and an emulated one sees the real one.
-	if (!native && !print && !no_vchroot && in_app(prog))
-		return die(E_USAGE, "%s: an emulated (%s) application would work on this Mac's own folders, and its engine has no --vchroot yet; --no-vchroot starts it all the same", prog, dmac_arch_name(c.arch));
+	// An application deletes and writes in the home folder it is given, and without --vchroot that is the real one.
+	if (!native && !print && !vchroot && !no_vchroot && in_app(prog))
+		return die(E_USAGE, "%s: an emulated (%s) application would work on this Mac's own folders; give --root DIR --vchroot with the application inside DIR, or --no-vchroot to start it all the same", prog, dmac_arch_name(c.arch));
 	char prefix_dir[PATH_MAX];
 	if (prefix && check_prefix(prefix, root, prefix_dir, why, sizeof why)) return die(E_USAGE, "%s%s", why, "");
 	if (prefix) root = prefix_dir;

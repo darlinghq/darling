@@ -47,7 +47,9 @@ PROBES = [
     ("--dylib accepted for a native guest", None, ("(libsys || alarm || ndylib)", "(libsys || alarm)"), "argv_test.sh"),
     ("--vchroot not forwarded", None, ('if (vchroot) av[n++]', 'if (0) av[n++]'), "argv_test.sh"),
     ("--vchroot accepted without --root", None, ("if (vchroot && !root && !prefix)", "if (0)"), "argv_test.sh"),
-    ("--vchroot accepted for an emulated guest", None, ("if (!native && vchroot)", "if (0)"), "argv_test.sh"),
+    ("an emulated application starts with --root alone", NAMED("emulated application with --root alone"), ("!print && !vchroot && !no_vchroot", "!print && !root && !no_vchroot"), "argv_test.sh"),
+    ("an emulated application refused with --vchroot", NAMED("--root and --vchroot start an emulated application"), ("!print && !vchroot && !no_vchroot", "!print && !no_vchroot"), "argv_test.sh"),
+    ("--vchroot kept from an emulated guest", NAMED("--root and --vchroot on a ppc guest"), ("if (vchroot) av[n++]", "if (vchroot && native) av[n++]"), "argv_test.sh"),
     ("real x86_64 run without its --dylib", MULTI_X86, ("k < ndylib;", "k < 0;"), "multidylib.sh"),
     ("real arm64 run without --vchroot", VCHROOT, ('if (vchroot) av[n++]', 'if (0) av[n++]'), "multidylib.sh"),
     ("any engine status mapped to 0", LIBSYS_EXIT,
@@ -101,11 +103,11 @@ PROBES = [
     ("C1 control byte of a name shown raw", None, ("d <= 0x9F", "d <= 0x8F"), "bundle.sh", "dmac_bundle.c"),
     ("C0 control byte of a name shown raw", None, ("c < 0x20 || c == 0x7F ? '?' : s[0]", "s[0]"), "bundle.sh", "dmac_bundle.c"),
     # dmac run --prefix (prefix_start.sh): each row named must fail
-    ("prefix: launchd names not scrubbed", NAMED("env scrub"),
+    ("prefix: launchd names not scrubbed", NAMED("env scrub plain:"),
      (["struct launch { const char *path; char **av; };", "struct pfx_ops ops = {", "execv(l->path, l->av);"],
       ["struct launch { const char *path; char **av; };\nstatic char **g_snap;\nstatic void snap(void) { extern char **environ; int n = 0; while (environ[n]) n++; g_snap = malloc((size_t)(n + 1) * sizeof *g_snap); memcpy(g_snap, environ, (size_t)(n + 1) * sizeof *g_snap); }",
        "snap(); struct pfx_ops ops = {", "execve(l->path, l->av, g_snap);"]), "prefix_start.sh"),
-    ("prefix: engine gets main's envp, not environ", NAMED("env moved"),
+    ("prefix: engine gets main's envp, not environ", NAMED("env moved by setenv in dmac:"),
      (["int main(int argc, char **argv)\n{", "execv(l->path, l->av);"],
       ["char **g_envp;\nint main(int argc, char **argv, char **envp)\n{\n\tg_envp = envp;", "{ extern char **g_envp; execve(l->path, l->av, g_envp); }"]), "prefix_start.sh"),
     ("prefix: prepared before the engine check", NAMED("a refused start leaves the prefix empty"),
@@ -171,7 +173,8 @@ def tail(out):
 
 def baseline_error(script, need, rc, out):
     """Why the row does not pass without a mutation, or "". run.sh has no row filter, so only its ok line counts."""
-    if (rc == 0 or script == "run.sh") and (not need or any(l.startswith("ok: " + need[1][:-1] + " ") for l in out.splitlines())):
+    row = need[1][:-1] if need else ""
+    if (rc == 0 or script == "run.sh") and (not row or any(l == "ok: " + row or l.startswith("ok: " + row + (" " if row.endswith(":") else " (")) for l in out.splitlines())):
         return ""
     return "%s %s fails without the mutation: status %d (%s)" % (script, need[1][:-1] if need else "", rc, tail(out))
 

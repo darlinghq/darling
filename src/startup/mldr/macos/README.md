@@ -138,7 +138,7 @@ all run by `ci.sh`.
 
   | Guest | arm64 host | x86_64 host |
   |---|---|---|
-  | arm64 | `dyld/out/test/launch` with `dyld` (`--root` and `--vchroot` go to `launch`) | none yet (67) |
+  | arm64 | `dyld/out/test/launch` with `dyld` | none yet (67) |
   | x86_64 | `fex/fex_host --mode x86_64` | `dyld/out/test/launch` with `dyld` (no x86_64 guest dyld is built yet) |
   | i386 | `fex/fex_host --mode i386` | none yet (67) |
   | ppc | `ppc/build/ppcg_host` | `ppc/build/ppcg_host` (its build needs an arm64 host until Jit64 is wired) |
@@ -162,12 +162,13 @@ all run by `ci.sh`.
   differs). An empty `--libsystem` value is refused the same way. Whether the host file exists is the engine's to say. `--libsystem L`
   is one of the 8 and is the same mapping as `--dylib /usr/lib/libSystem.B.dylib=L`; a guest or dylib that loads
   libSystem needs one of the two.
-- `--vchroot` (native guests only, needs `--root DIR`) makes the private libSystem in DIR resolve the guest's paths
-  inside DIR; the launcher does the work (`dyld-port/launch.c`). PROG is still a host path. When the caller's cwd is
-  outside DIR the launcher changes it to DIR, so a relative path among the guest's arguments then means one under
+- `--vchroot` (needs `--root DIR`) makes the guest's paths resolve inside DIR: in the private libSystem for a native guest (the
+  launcher, `dyld-port/launch.c`, sets it up), in the engine itself for an emulated one. PROG is still a host path; an engine with
+  `--root` refuses one outside DIR with 70, and takes libraries without a `--dylib` from DIR. When the caller's cwd is
+  outside DIR the launcher or the engine changes it to DIR, so a relative path among the guest's arguments then means one under
   DIR; an absolute one always does, except `/dev/null` and the few other devices `libsystem_vchroot.c` passes through.
-- An emulated application (a `.app` bundle, or a program whose real path lies in one) is refused with 64, because its engine has no
-  `--vchroot` yet and it would delete and write in the real home folder. `--no-vchroot` starts it all the same; the tests use it. A native guest ignores it.
+- An emulated application (a `.app` bundle, or a program whose real path lies in one) is refused with 64 without
+  `--root DIR --vchroot`, because it would delete and write in the real home folder. `--no-vchroot` starts it all the same; the tests use it. A native guest ignores standalone `--no-vchroot` (pairing it with `--vchroot` is still exit 64). `--print-engine` skips this refusal.
 - `--prefix DIR` (native guests only; the same folder as `--root DIR`, which it sets) is for a prefix dmac may write into. It
   refuses with 64, naming the resolved path: a folder that is missing or no folder, the home folder (from `HOME` and from
   the account database) and every folder that holds it, so `/Users` and `/` too (a folder inside it is fine); `/Users` and every folder that holds it are refused whatever is known about the account; the folders are compared by device and inode under both names macOS gives them (`/Users/x` and `/System/Volumes/Data/Users/x`, joined by a firmlink), so `/System/Volumes/Data`, `/System/Volumes` and `/System` are refused as well; a second `--prefix`, a
@@ -193,8 +194,8 @@ all run by `ci.sh`.
   `--print-engine` shows the exact argv and the default: a line `arch A`, then one `arg X` line per engine argument
   (engine, its options, the guest path, the guest's arguments), then a `note:` line for the default alarm.
 - Exit codes, each with a `dmac:` prefix on stderr (guests may exit 64-69 too; the prefix tells them apart):
-  64 usage (also a `--dylib` the engines would refuse, `--libsystem`, `--dylib` or `--alarm` on a native guest, `--root` or `--vchroot` on an emulated one,
-  `--vchroot` without `--root` or beside `--no-vchroot`, an emulated application without `--no-vchroot`, a PROG starting with `--`),
+  64 usage (also a `--dylib` the engines would refuse, `--libsystem`, `--dylib` or `--alarm` on a native guest, `--prefix` on an emulated one,
+  `--vchroot` without `--root` or beside `--no-vchroot`, an emulated application without `--vchroot` or `--no-vchroot`, a PROG starting with `--`),
   65 unrunnable (68k, PEF, ppc64, ELF, scripts, unknown cputype, no runnable slice), 66 malformed (truncated header,
   defective fat row, slice header that is not the row's arch or has the wrong byte order or width),
   67 engine not found, none for this guest on this host, an engine file without a slice of the arch it needs, a host tool that is neither Mach-O nor a `#!` script, or a dyld that cannot be read, 68 PROG unreadable, 69 `execv` failed, 71 bundle refused, 72 prefix not prepared (`--prefix` only: `pfx_prepare` failed, for instance the host account could not be read for a prefix that lacks its files; a file that only cannot be written is reported on stderr and the guest still starts) (70 is the engines' own fault status).

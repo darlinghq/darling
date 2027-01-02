@@ -160,13 +160,17 @@ neg "--alarm on a native guest" 64 "--alarm is not accepted for a native ($HOST_
 neg "--dylib on a native guest" 64 "--dylib is not accepted for a native ($HOST_ARCH)" --dylib /g=/h "$N"
 neg "--dylib without a value" 64 "--dylib needs a value" --dylib /g=/h --dylib
 neg "--vchroot without --root" 64 "--vchroot needs --root" --vchroot "$N"
-neg "--vchroot on an emulated guest" 64 "--vchroot is only accepted for a native ($HOST_ARCH)" --vchroot "$M"
-neg "--root on an emulated guest" 64 "--root is only accepted for a native ($HOST_ARCH)" --root /r "$M"
+neg "--vchroot without --root on an emulated guest" 64 "--vchroot needs --root" --vchroot "$M"
+run "--root on an emulated guest" 0 "$MV|--root|/r|$M" --root /r "$M"
+run "--root and --vchroot on an emulated guest" 0 "$MV|--root|/r|--vchroot|--libsystem|/l|--dylib|/g=/h|--alarm|3|$M|x" --vchroot --alarm 3 --dylib /g=/h --libsystem /l --root /r "$M" x
+run "--root and --vchroot on a ppc guest" 0 "ppcg_host|--root|/r|--vchroot|$G/ppc" --root /r --vchroot "$G/ppc"
 neg "--vchroot beside --no-vchroot" 64 "--vchroot and --no-vchroot" --vchroot --no-vchroot --root /r "$N"
 # An emulated application never starts on the real folders by mistake: by its bundle, by the program inside, through a link.
 A="$OUT/Emu.app"; rm -rf "$OUT/Emu.app" "$OUT/emulink"; mkdir -p "$A/Contents/MacOS"; cp "$M" "$A/Contents/MacOS/prog"; ln -s "$A/Contents/MacOS/prog" "$OUT/emulink"
 printf '<plist version="1.0"><dict><key>CFBundleExecutable</key><string>prog</string></dict></plist>' > "$A/Contents/Info.plist"
 for p in "$A" "$A/Contents/MacOS/prog" "$OUT/emulink"; do neg "emulated application ${p#"$OUT/"}" 64 "would work on this Mac's own folders" "$p"; done
+neg "emulated application with --root alone" 64 "would work on this Mac's own folders" --root "$OUT" "$A"
+run "--root and --vchroot start an emulated application" 0 "$MV|--root|$OUT|--vchroot|$A/Contents/MacOS/prog|x" --root "$OUT" --vchroot "$A" x
 run "--no-vchroot starts an emulated application" 0 "$MV|$A/Contents/MacOS/prog|x" --no-vchroot "$A" x
 neg "PROG starting with --" 64 "unknown option" --weird
 neg "no PROG" 64 "missing PROG"
