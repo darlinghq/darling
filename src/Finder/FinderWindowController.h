@@ -82,11 +82,16 @@ typedef NS_ENUM(NSInteger, FinderViewStyle) {
 // View > Show/Hide Sidebar (Control-Command-S); a window whose folder's style hides the sidebar opens without it
 - (IBAction)toggleSidebar:(id)sender;
 
+// View > Show/Hide Path Bar (Option-Command-P), shared by all Finder windows.
+- (IBAction)togglePathBar:(id)sender;
+
 // File > Eject (Command-E): ejects the volume the window's folder is on; enabled when it can be ejected
 - (IBAction)eject:(id)sender;
 
 // Edit > Copy (Command-C): the selected items' file URLs onto the general pasteboard
 - (IBAction)copy:(id)sender;
+// The selection in display order, or the window's folder when nothing is selected.
+- (NSArray<NSURL *> *)itemsForCopyAsPathname;
 // Edit > Paste (Command-V): copies the pasteboard's items (those that still exist) into the window's folder
 - (IBAction)paste:(id)sender;
 // Edit > Move Item Here (Option-Command-V): moves them there

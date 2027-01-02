@@ -26,8 +26,34 @@
 #import "FinderItemActions.h"
 #import "FinderListViewController.h"
 #import "FinderOperationQueue.h"
+#import "FinderPathBar.h"
+#import "FinderPathname.h"
 #import "FinderSidebarController.h"
 #import <CoreServices/CoreServices.h>
+#include <fcntl.h>
+#include <sys/param.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+static NSString *const FinderPathBarShown = @"ShowPathBar";
+static NSString *const FinderPathBarVisibilityDidChange = @"FinderPathBarVisibilityDidChange";
+static void *FinderIconSelectionObservation = &FinderIconSelectionObservation;
+
+static BOOL FinderDescriptorMatches(int fd, const struct stat *named)
+{
+    struct stat opened;
+    return fd < 0 || (fstat(fd, &opened) == 0 && opened.st_dev == named->st_dev && opened.st_ino == named->st_ino);
+}
+
+static NSURL *FinderURLForDescriptor(int fd, BOOL directory)
+{
+    char path[MAXPATHLEN];
+    struct stat named;
+    // F_GETPATH can still give the old name after an unlink, so check that the name still leads to this object.
+    if (fd < 0 || fcntl(fd, F_GETPATH, path) < 0 || lstat(path, &named) != 0 || !FinderDescriptorMatches(fd, &named))
+        return nil;
+    return [NSURL fileURLWithFileSystemRepresentation:path isDirectory:directory relativeToURL:nil];
+}
 
 static NSToolbarItemIdentifier const FinderViewStyleItem = @"FinderViewStyle";
 static NSToolbarItemIdentifier const FinderHistoryItem = @"FinderHistory";
@@ -37,11 +63,15 @@ static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t 
 
 @implementation FinderWindowController {
     FSEventStreamRef _watch;
+    int _folderFD;
+    int _selectionFD;
+    NSURL *_trackedSelection;
     FinderDirectory *_directory;
     FinderIconViewController *_icons;
     FinderListViewController *_list;
     FinderSidebarController *_sidebar;
     NSSplitView *_split;
+    FinderPathBar *_pathBar;
     FinderFolderStyle *_style;
     NSSegmentedControl *_viewControl;
     NSSegmentedControl *_historyControl;
@@ -61,6 +91,7 @@ static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t 
     window.releasedWhenClosed = NO;
     self = [super initWithWindow:window];
     if (self != nil) {
+        _folderFD = _selectionFD = -1;
         _back = [NSMutableArray array];
         _forward = [NSMutableArray array];
         window.delegate = self;
@@ -116,6 +147,19 @@ static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t 
         [window.contentView addSubview:split];
         _split = split;
 
+        _pathBar = [[FinderPathBar alloc] initWithFrame:NSMakeRect(0, 0, NSWidth(bounds), FinderPathBarHeight)];
+        _pathBar.autoresizingMask = NSViewWidthSizable;
+        _pathBar.openItem = open;
+        _pathBar.hidden = YES;
+        [window.contentView addSubview:_pathBar];
+
+        NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+        [center addObserver:self selector:@selector(pathBarVisibilityChanged:)
+                       name:FinderPathBarVisibilityDidChange object:nil];
+        [center addObserver:self selector:@selector(listSelectionChanged:)
+                       name:NSOutlineViewSelectionDidChangeNotification object:_list.outlineView];
+        [_icons.collectionView addObserver:self forKeyPath:@"selectionIndexPaths" options:0 context:FinderIconSelectionObservation];
+
         NSToolbar *toolbar = [[NSToolbar alloc] initWithIdentifier:@"FinderWindow"];
         toolbar.delegate = self;
         toolbar.displayMode = NSToolbarDisplayModeIconOnly;
@@ -126,6 +170,7 @@ static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t 
 
         [self displayFolder:folder];
         [self applyWindowStyle];
+        [self pathBarVisibilityChanged:nil];
         // The folder's items have the keyboard, so that Command-A, Command-V and the rest act on them
         window.initialFirstResponder = _viewStyle == FinderViewStyleList ? (NSView *) _list.outlineView
                                                                          : (NSView *) _icons.collectionView;
@@ -223,6 +268,62 @@ static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t 
     [self setSidebarShown:![self sidebarShown]];
 }
 
+- (IBAction)togglePathBar:(id)sender
+{
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    [defaults setBool:![defaults boolForKey:FinderPathBarShown] forKey:FinderPathBarShown];
+    [[NSNotificationCenter defaultCenter] postNotificationName:FinderPathBarVisibilityDidChange object:nil];
+}
+
+- (void)pathBarVisibilityChanged:(NSNotification *)notification
+{
+    BOOL shown = [[NSUserDefaults standardUserDefaults] boolForKey:FinderPathBarShown];
+    NSRect frame = [self.window.contentView bounds];
+    if (shown) {
+        frame.origin.y += FinderPathBarHeight;
+        frame.size.height -= FinderPathBarHeight;
+    }
+    _split.frame = frame;
+    _pathBar.hidden = !shown;
+    [self updatePathBar];
+}
+
+- (void)updatePathBar
+{
+    NSArray<NSURL *> *selection = self.selectedItems;
+    NSURL *item = selection.count == 1 ? selection[0] : nil;
+    if (item != _trackedSelection && ![item isEqual:_trackedSelection]) {
+        if (_selectionFD >= 0)
+            close(_selectionFD);
+        _selectionFD = -1;
+        _trackedSelection = item;
+        if (item != nil) {
+            const char *path = [item fileSystemRepresentation];
+            struct stat st;
+            if (lstat(path, &st) == 0 && (S_ISREG(st.st_mode) || S_ISDIR(st.st_mode) || S_ISLNK(st.st_mode)))
+                _selectionFD = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_SYMLINK);
+        }
+    }
+    if (!_pathBar.hidden && _folderURL != nil)
+        [_pathBar showFolder:_folderURL selectedItem:item];
+}
+
+- (void)listSelectionChanged:(NSNotification *)notification
+{
+    if (_viewStyle == FinderViewStyleList)
+        [self updatePathBar];
+}
+
+- (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)change context:(void *)context
+{
+    if (context == FinderIconSelectionObservation) {
+        if (_viewStyle == FinderViewStyleIcons)
+            [self updatePathBar];
+    } else {
+        [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
+    }
+}
+
 + (NSAlert *)alertForFolder:(NSURL *)folder error:(NSError *)error
 {
     NSAlert *alert = [[NSAlert alloc] init];
@@ -274,6 +375,7 @@ static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t 
         self.viewStyle = _style.viewStyle;
     _sidebar.currentFolder = _folderURL;
     [self watchFolder];
+    [self updatePathBar];
     return YES;
 }
 
@@ -286,6 +388,12 @@ static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t 
     }
     _reloadPending = NO;
     NSArray<NSURL *> *selected = self.selectedItems;
+    struct stat named;
+    if (_selectionFD >= 0 && selected.count == 1 &&
+        (lstat([_trackedSelection fileSystemRepresentation], &named) != 0 || !FinderDescriptorMatches(_selectionFD, &named))) {
+        NSURL *moved = FinderURLForDescriptor(_selectionFD, [_trackedSelection hasDirectoryPath]);
+        selected = moved != nil ? @[ moved ] : @[];
+    }
     if (![_directory reload:NULL])
         return;
     _icons.items = _directory.items;
@@ -295,11 +403,11 @@ static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t 
 
 #pragma mark Watching the folder
 
-// An FSEvents stream on the folder (WatchRoot: its own removal or move is reported too); on any event, a window whose
-// folder no longer exists closes
+// WatchRoot also reports a move of the folder itself. Keep a descriptor so the window can find its new name.
 - (void)watchFolder
 {
     [self stopWatching];
+    _folderFD = open([_folderURL fileSystemRepresentation], O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     FSEventStreamContext context = { 0, (__bridge void *)self, NULL, NULL, NULL };
     _watch = FSEventStreamCreate(NULL, FinderFolderEvents, &context, (__bridge CFArrayRef) @[ [_folderURL path] ],
                                  kFSEventStreamEventIdSinceNow, 0.3, kFSEventStreamCreateFlagWatchRoot);
@@ -311,6 +419,10 @@ static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t 
 
 - (void)stopWatching
 {
+    if (_folderFD >= 0) {
+        close(_folderFD);
+        _folderFD = -1;
+    }
     if (_watch == NULL)
         return;
     FSEventStreamStop(_watch);
@@ -321,11 +433,21 @@ static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t 
 
 - (void)folderChanged
 {
-    BOOL directory = NO;
-    if (![[NSFileManager defaultManager] fileExistsAtPath:[_folderURL path] isDirectory:&directory] || !directory)
-        [self close];
-    else
+    struct stat named;
+    if (stat([_folderURL fileSystemRepresentation], &named) == 0 && S_ISDIR(named.st_mode) &&
+        FinderDescriptorMatches(_folderFD, &named)) {
         [self reloadFolder];
+        return;
+    }
+
+    NSURL *moved = FinderURLForDescriptor(_folderFD, YES);
+    NSURL *selection = FinderURLForDescriptor(_selectionFD, [_trackedSelection hasDirectoryPath]);
+    if (moved != nil && ![FinderPathname(moved) isEqual:FinderPathname(_folderURL)] && [self displayFolder:moved]) {
+        if (selection != nil)
+            [self selectItems:@[ selection ]];
+    } else {
+        [self close];
+    }
 }
 
 - (void)windowWillClose:(NSNotification *)notification
@@ -335,6 +457,10 @@ static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t 
 
 - (void)dealloc
 {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+    [_icons.collectionView removeObserver:self forKeyPath:@"selectionIndexPaths" context:FinderIconSelectionObservation];
+    if (_selectionFD >= 0)
+        close(_selectionFD);
     [self stopWatching];
     // What the window still points at must not outlive this controller (the window can outlive it)
     NSWindow *window = self.window;
@@ -353,6 +479,7 @@ static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t 
         [_list selectItems:items];
     else
         [_icons selectItems:items];
+    [self updatePathBar];
 }
 
 - (FinderIconViewController *)iconViewController
@@ -427,6 +554,7 @@ static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t 
     NSAlert *alert = [[NSAlert alloc] init];
     alert.messageText = @"Go to the folder:";
     NSTextField *field = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 320, 22)];
+    field.stringValue = FinderPathname(_folderURL);
     alert.accessoryView = field;
     [alert addButtonWithTitle:@"Go"];
     [alert addButtonWithTitle:@"Cancel"];
@@ -448,6 +576,7 @@ static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t 
             [missing beginSheetModalForWindow:self.window completionHandler:nil];
         }
     }];
+    [field selectText:nil];
 }
 
 - (BOOL)goToPath:(NSString *)path
@@ -549,9 +678,16 @@ static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t 
     [[FinderOperationQueue sharedQueue] runAlert:alert];
 }
 
+- (NSArray<NSURL *> *)itemsForCopyAsPathname
+{
+    NSArray<NSURL *> *selected = self.selectedItems;
+    return selected.count > 0 ? selected : @[ _folderURL ];
+}
+
 - (IBAction)copy:(id)sender
 {
-    NSArray<NSURL *> *items = self.selectedItems;
+    NSArray<NSURL *> *items = [sender isKindOfClass:[NSMenuItem class]] ? [sender representedObject] : nil;
+    items = items ?: self.selectedItems;
     if ([items count] == 0)
         return;
     NSPasteboard *pasteboard = [NSPasteboard generalPasteboard];
@@ -826,7 +962,9 @@ static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t 
         return ![[_folderURL path] isEqual:@"/"];
     if (item.action == @selector(getInfoForFolder:))
         return YES;
-    if (item.action == @selector(openSelection:) || item.action == @selector(copy:) || item.action == @selector(getInfo:)
+    if (item.action == @selector(copy:))
+        return item.representedObject != nil || self.selectedItems.count > 0;
+    if (item.action == @selector(openSelection:) || item.action == @selector(getInfo:)
         || item.action == @selector(openWithApplication:) || item.action == @selector(showOpenWithMenu:) || item.action == @selector(openWithOtherApplication:)
         || item.action == @selector(showInEnclosingFolder:))
         return [self.selectedItems count] > 0;
@@ -848,6 +986,8 @@ static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t 
         item.title = self.window.toolbar.visible ? @"Hide Toolbar" : @"Show Toolbar";
     if (item.action == @selector(toggleSidebar:))
         item.title = [self sidebarShown] ? @"Hide Sidebar" : @"Show Sidebar";
+    if (item.action == @selector(togglePathBar:))
+        item.title = _pathBar.hidden ? @"Show Path Bar" : @"Hide Path Bar";
     if (item.action == @selector(showAsIcons:))
         item.state = _viewStyle == FinderViewStyleIcons ? NSControlStateValueOn : NSControlStateValueOff;
     else if (item.action == @selector(showAsList:))
