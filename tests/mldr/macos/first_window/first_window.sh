@@ -66,7 +66,7 @@ case "$WAIT$KEEP$MEM$LIMIT" in *[!0-9]*) usage "--wait, --keep, --memory and --l
 [ "${MEM:-0}" -gt 0 ] || usage "--memory must be above 0"
 if [ "$OFF" = 1 ]; then
 	[ "$NOWIN$CLICK$CLOSE$COLOUR" = 000 ] && [ ${#FRONT[@]} != 0 ] || usage "--offscreen has no window: not with --no-window, --emulated, --click, --close, --colour or --activate"
-	FRONT=(--offscreen)
+	FRONT=(--test --offscreen)
 fi
 [ "$NOWIN" = 1 ] || { [ -x "$BIN/dh-run" ] && [ -x "$BIN/dh-provider" ]; } || usage "--bin: no dh-run and dh-provider in '$BIN'"
 [ -n "$ROOT" ] || usage "--root is missing: a guest writes in its root, so make one for it with make_root.sh"
