@@ -425,6 +425,24 @@ if (DARLING_PPC AND TARGET Accelerate_ppc)
 	set_tests_properties(libm_pow_signs_ppc PROPERTIES TIMEOUT 240)
 endif()
 
+# Foundation: decoding an archive leaves nothing behind when the pool around it is drained
+darling_guest_test(foundation_unarchive_memory ARCHS x86_64 i386 arm64 LIBRARIES Foundation)
+if (DARLING_PPC AND TARGET Foundation_ppc)
+	# The headers from the copies that GCC reads (darling_ppc_mirror)
+	darling_ppc_executable(foundation_unarchive_memory_ppc
+		SOURCES foundation_unarchive_memory.m
+		INCLUDE_DIRECTORIES
+			"${CMAKE_BINARY_DIR}/src/external/foundation/ppc-mirror/foundation/include"
+			"${CMAKE_BINARY_DIR}/src/external/corefoundation/ppc-mirror/corefoundation/include"
+		START_FILE crt1.10.5
+		LIBRARIES Foundation CoreFoundation objc system)
+	add_dependencies(foundation_unarchive_memory_ppc_ppc foundation_ppc_mirror_target cf_ppc_mirror)
+	add_custom_target(foundation_unarchive_memory_ppc_build ALL)
+	add_dependencies(foundation_unarchive_memory_ppc_build foundation_unarchive_memory_ppc_ppc)
+	add_test(NAME foundation_unarchive_memory_ppc COMMAND ${DARLING_TEST_RUNNER} "$<TARGET_PROPERTY:foundation_unarchive_memory_ppc_ppc,PPC_FILE>")
+	set_tests_properties(foundation_unarchive_memory_ppc PROPERTIES TIMEOUT 240)
+endif()
+
 # QuickDraw: a row length the program stores in the pixel map of an offscreen world
 darling_guest_test(qd_gworld_row_bytes ARCHS i386 LIBRARIES Carbon)
 darling_guest_test(qd_text_synthetic_bold ARCHS i386 ppc LIBRARIES Carbon)
