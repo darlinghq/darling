@@ -1507,6 +1507,17 @@ static int read_variadic(struct emu_arm64_vm* vm, const struct emu_hl_library* l
 		}
 		return -ENOSYS;
 	}
+	if (kind == EMU_HL_VA_REGISTERS) {
+		// Which arguments there are is the function's business: it finds each one where a System V caller puts it,
+		// so all the registers they can be in are passed on.
+		for (unsigned i = 0; i < 2 * (va->value >> 8); ++i) {
+			const struct vclass* c = i < va->value >> 8 ? &word : &dbl;
+			if (darwin_get(d, c, false, (uint8_t*)&v) != 0)
+				return -EFAULT;
+			sysv_put(a, c, (const uint8_t*)&v);
+		}
+		return 0;
+	}
 	const unsigned format_arg = va->value >> 8;
 	if (kind != EMU_HL_VA_PRINTF || !format_arg || format_arg > nnamed)
 		return -ENOSYS;

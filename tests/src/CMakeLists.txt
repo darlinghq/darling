@@ -425,6 +425,24 @@ if (DARLING_PPC AND TARGET Accelerate_ppc)
 	set_tests_properties(libm_pow_signs_ppc PROPERTIES TIMEOUT 240)
 endif()
 
+# Foundation: decoding an archive leaves nothing behind when the pool around it is drained
+darling_guest_test(foundation_unarchive_memory ARCHS x86_64 i386 arm64 LIBRARIES Foundation)
+if (DARLING_PPC AND TARGET Foundation_ppc)
+	# The headers from the copies that GCC reads (darling_ppc_mirror)
+	darling_ppc_executable(foundation_unarchive_memory_ppc
+		SOURCES foundation_unarchive_memory.m
+		INCLUDE_DIRECTORIES
+			"${CMAKE_BINARY_DIR}/src/external/foundation/ppc-mirror/foundation/include"
+			"${CMAKE_BINARY_DIR}/src/external/corefoundation/ppc-mirror/corefoundation/include"
+		START_FILE crt1.10.5
+		LIBRARIES Foundation CoreFoundation objc system)
+	add_dependencies(foundation_unarchive_memory_ppc_ppc foundation_ppc_mirror_target cf_ppc_mirror)
+	add_custom_target(foundation_unarchive_memory_ppc_build ALL)
+	add_dependencies(foundation_unarchive_memory_ppc_build foundation_unarchive_memory_ppc_ppc)
+	add_test(NAME foundation_unarchive_memory_ppc COMMAND ${DARLING_TEST_RUNNER} "$<TARGET_PROPERTY:foundation_unarchive_memory_ppc_ppc,PPC_FILE>")
+	set_tests_properties(foundation_unarchive_memory_ppc PROPERTIES TIMEOUT 240)
+endif()
+
 # QuickDraw: a row length the program stores in the pixel map of an offscreen world
 darling_guest_test(qd_gworld_row_bytes ARCHS i386 LIBRARIES Carbon)
 darling_guest_test(qd_text_synthetic_bold ARCHS i386 ppc LIBRARIES Carbon)
@@ -743,12 +761,20 @@ darling_guest_test(carbon_window_focus DISPLAY LIBRARIES Carbon)
 darling_guest_test(carbon_menu_empty_bar_click DISPLAY LIBRARIES Carbon)
 # Windows that touch the screen or lie past it
 darling_guest_test(carbon_window_screen_edge DISPLAY LIBRARIES Carbon)
+# File dialogs leave no panels behind in a program that gets its events from the Carbon Event Manager
+darling_guest_test(carbon_file_dialog_memory DISPLAY ARCHS i386 LIBRARIES Carbon objc)
 # The menu bar hidden and shown again leaves the active window and the keys; Carbon windows are 32-bit only
 darling_guest_test(carbon_menu_bar_focus DISPLAY ARCHS i386 LIBRARIES Carbon)
 list(APPEND carbon_window_tests carbon_menu_bar_focus)
 # The Close command of the standard application handler
 darling_guest_test(carbon_command_close DISPLAY ARCHS i386 LIBRARIES Carbon)
 list(APPEND carbon_window_tests carbon_command_close)
+# Drawing, windows, menus and controls leave nothing on the heap of a program without an autorelease pool
+darling_guest_test(carbon_drawing_memory DISPLAY ARCHS i386 LIBRARIES Carbon)
+list(APPEND carbon_window_tests carbon_drawing_memory)
+# The run loop sources of a program that posts an event on each turn of its event loop
+darling_guest_test(carbon_event_post_run_loop_sources DISPLAY LIBRARIES Carbon)
+list(APPEND carbon_window_tests carbon_event_post_run_loop_sources)
 if (DARLING_PPC AND TARGET Carbon_ppc)
 	foreach (name IN LISTS carbon_window_tests carbon_api_tests)
 		darling_ppc_executable(${name}
@@ -768,7 +794,7 @@ endif()
 # The two with windows click and drag on the screen, which another test's window on the same display would get
 foreach (name IN ITEMS carbon_popup_quick_click carbon_window_placement carbon_menus_same_id
 		carbon_menu_keys_after carbon_key_events carbon_window_focus carbon_menu_bar_focus carbon_menu_empty_bar_click
-		carbon_command_close)
+		carbon_command_close carbon_drawing_memory)
 	foreach (arch IN ITEMS x86_64 i386 ppc)
 		if (TEST ${name}_${arch})
 			set_tests_properties(${name}_${arch} PROPERTIES RUN_SERIAL TRUE)
@@ -824,12 +850,33 @@ foreach (arch IN ITEMS x86_64 i386)
 	if (NOT "${arch}" IN_LIST DARLING_ARCHS)
 		continue()
 	endif()
-	set(target xattr_appledouble_${arch})
-	add_darling_executable(${target} ARCHS ${arch} SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/xattr_appledouble.c")
-	target_link_libraries(${target} CoreServices)
-	add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
-	set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	foreach (name IN ITEMS xattr_appledouble xattr_overflow_hidden)
+		set(target ${name}_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/${name}.c")
+		target_link_libraries(${target} CoreServices)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
 endforeach()
+
+if (DARLING_PPC AND TARGET CoreServices_ppc)
+	foreach (name IN ITEMS xattr_appledouble xattr_overflow_hidden)
+		darling_ppc_executable(${name}
+			SOURCES ${name}.c
+			START_FILE crt1.10.5
+			LIBRARIES CoreServices system)
+		add_custom_target(${name}_ppc_build ALL)
+		add_dependencies(${name}_ppc_build ${name}_ppc)
+		add_test(NAME ${name}_ppc COMMAND ${DARLING_TEST_RUNNER} "$<TARGET_PROPERTY:${name}_ppc,PPC_FILE>")
+		set_tests_properties(${name}_ppc PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
+	endforeach()
+endif()
+
+# libsystem_kernel: what holds overflowed attributes is no part of a signed bundle
+list(GET DARLING_TEST_RUNNER 0 xattr_test_launcher)
+add_test(NAME xattr_overflow_signature COMMAND ${xattr_test_launcher} shell /bin/sh
+	/Volumes/SystemRoot${CMAKE_SOURCE_DIR}/tests/xattr-overflow-signature.sh)
+set_tests_properties(xattr_overflow_signature PROPERTIES TIMEOUT 120)
 
 # The files of Apple IIgs programs: their types and resource forks as the File Manager and ditto have them
 if ("x86_64" IN_LIST DARLING_ARCHS)
@@ -1012,7 +1059,7 @@ endforeach()
 
 # installer and pkgutil with packages that the scripts make in the guest
 if (TARGET darling-installer AND TARGET bash)
-	foreach (name IN ITEMS nopayload-package scripted-package pkgutil-verbose)
+	foreach (name IN ITEMS nopayload-package scripted-package pkgutil-expand pkgutil-receipts pkgutil-signature pkgutil-verbose)
 		string(REPLACE "-" "_" target "installer_${name}")
 		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:bash>
 			"/Volumes/SystemRoot${CMAKE_SOURCE_DIR}/src/external/installer/tests/${name}.sh")
@@ -1112,6 +1159,7 @@ foreach (entry IN ITEMS
 		"appkit_layout_huge_sizes|cocotron/tests/appkit-layout-huge-sizes.m|AppKit|DISPLAY"
 		"appkit_layout_wakeup|cocotron/tests/appkit-layout-wakeup.m|AppKit|DISPLAY"
 		"appkit_layout_solver_rounding|cocotron/tests/appkit-layout-solver-rounding.m|AppKit|DISPLAY"
+		"appkit_window_dealloc_views|cocotron/tests/appkit-window-dealloc-views.m|AppKit|DISPLAY"
 		"quartzcore_change_inside_layout|cocotron/tests/quartzcore-change-inside-layout.m|QuartzCore|"
 		"coregraphics_one_bit_text_position|cocotron/tests/coregraphics-one-bit-text-position.c|ApplicationServices|"
 		"coretext_feature_font_shaping_reuse|cocotron/tests/coretext-feature-font-shaping-reuse.m|CoreText|"
@@ -1273,6 +1321,7 @@ foreach (entry IN ITEMS
 		"appkit_button_perform_click_disabled|cocotron/tests/appkit-button-perform-click-disabled.m|AppKit|DISPLAY"
 		"appkit_button_rounded_disclosure|cocotron/tests/appkit-button-rounded-disclosure.m|AppKit|DISPLAY"
 		"appkit_cache_display_scaled_bounds|cocotron/tests/appkit-cache-display-scaled-bounds.m|AppKit|DISPLAY"
+		"appkit_cache_display_focus_ring|cocotron/tests/appkit-cache-display-focus-ring.m|AppKit,CoreGraphics|DISPLAY"
 		"appkit_color_panel_layout|cocotron/tests/appkit-color-panel-layout.m|AppKit|DISPLAY"
 		"appkit_child_window_shown_with_parent|cocotron/tests/appkit-child-window-shown-with-parent.m|AppKit|DISPLAY"
 		"appkit_ciimage_drawing|cocotron/tests/appkit-ciimage-drawing.m|AppKit,CoreGraphics,QuartzCore|"
@@ -1348,6 +1397,7 @@ foreach (entry IN ITEMS
 		"cg_screen_capture_window|cocotron/tests/cg-screen-capture-window.m|Cocoa,CoreGraphics,IOSurface|X11"
 		"cgbitmapcontext_16bit|cocotron/tests/cgbitmapcontext-16bit.m|CoreGraphics|"
 		"coredata_accessor_race|cocotron/tests/coredata-accessor-race.m|CoreData|"
+		"coredata_change_memory|cocotron/tests/coredata-change-memory.m|CoreData|"
 		"coregraphics_glyph_origin_row|cocotron/tests/coregraphics-glyph-origin-row.c|CoreGraphics,CoreText|"
 		"coregraphics_pdf_broken_file|cocotron/tests/coregraphics-pdf-broken-file.m|CoreGraphics|"
 		"coregraphics_pdf_context_tags|cocotron/tests/coregraphics-pdf-context-tags.m|CoreGraphics|"
@@ -1476,6 +1526,7 @@ foreach (entry IN ITEMS
 		"xnu_tracer_exit_status|xnu/darling/tests/tracer-exit-status.c||"
 		"xnu_ptrace_attach_starting|xnu/darling/tests/ptrace-attach-starting.c||"
 		"libkqueue_signal_two_kqueues|libkqueue/tests/signal-two-kqueues.c||"
+		"libkqueue_signal_filter_observes|libkqueue/tests/signal-filter-observes.c||"
 		"appkit_bitmap_context_defaults|cocotron/tests/appkit-bitmap-context-defaults.m|AppKit|"
 		"appkit_font_descriptor_matching|cocotron/tests/appkit-font-descriptor-matching.m|AppKit,CoreText|DISPLAY"
 		"foundation_nsusernotification_properties|foundation/tests/nsusernotification-properties.m|AppKit|"
@@ -1503,6 +1554,7 @@ foreach (entry IN ITEMS
 		"cfurlresponse_expiration_time|cfnetwork/tests/cfurlresponse-expiration-time.m|CFNetwork,CoreFoundation|"
 		"xnu_memorystatus_pressure|xnu/darling/tests/memorystatus-pressure.c||"
 		"foundation_nsbundle_principal_class_main|foundation/tests/nsbundle-principal-class-main.m|Foundation|"
+		"foundation_nsbundle_url_arguments|foundation/tests/nsbundle-url-arguments.m|Foundation|"
 		"foundation_nsfilehandle_handler_when_closed|foundation/tests/nsfilehandle-handler-when-closed.m|Foundation|"
 		"foundation_nsfilehandle_read_to_end_in_background|foundation/tests/nsfilehandle-read-to-end-in-background.m|Foundation|"
 		"foundation_nsindexset_add_remove_range|foundation/tests/nsindexset-add-remove-range.m|Foundation|"
@@ -1672,6 +1724,7 @@ foreach (entry IN ITEMS
 		"appkit_process_command_at_start|cocotron/tests/appkit-process-command-at-start.m|AppKit|DISPLAY"
 		"appkit_accessibility_server|cocotron/tests/appkit-accessibility-server.m|AppKit,ApplicationServices|DISPLAY"
 		"appkit_wayland_queued_raise|cocotron/tests/appkit-wayland-queued-raise.m|AppKit,CoreGraphics|DISPLAY"
+		"appkit_wayland_attached_sheet|cocotron/tests/appkit-wayland-attached-sheet.m|AppKit|DISPLAY"
 		"appkit_workspace_front_from_threads|cocotron/tests/appkit-workspace-front-from-threads.m|AppKit,ApplicationServices|DISPLAY"
 		"cg_display_stream_420|cocotron/tests/cg-display-stream-420.m|Cocoa,CoreGraphics,IOSurface|DISPLAY X11"
 		"foundation_keyed_unarchiver_class_hints|foundation/tests/keyed-unarchiver-class-hints.m|Foundation|")
@@ -2103,6 +2156,44 @@ darling_guest_test(thread_exit_memory ARCHS x86_64 i386 arm64)
 
 # the message handlers of the host libtiff; i386 and ppc programs get no error handlers
 darling_guest_test(tiff_message_handlers ARCHS x86_64 arm64)
+
+# what follows the tag of TIFFSetField and TIFFGetField, and a directory printed to a FILE
+darling_guest_test(tiff_fields ARCHS x86_64 arm64)
+
+# a program's FILE passed to functions of the host's libraries, which are declared by the host's headers
+set(host_library_headers TRUE)
+foreach (header jpeglib.h png.h tiffio.h X11/Xcursor/Xcursor.h)
+	string(MAKE_C_IDENTIFIER "HOST_HEADER_${header}" variable)
+	find_path(${variable} ${header})
+	mark_as_advanced(${variable})
+	if (NOT ${variable})
+		set(host_library_headers FALSE)
+	endif()
+endforeach()
+if (COMPONENT_gui AND host_library_headers)
+	darling_guest_test(host_library_files ARCHS x86_64 i386 arm64)
+	set(host_header_options "SHELL:-idirafter /usr/include")
+	if (CMAKE_LIBRARY_ARCHITECTURE)
+		list(APPEND host_header_options "SHELL:-idirafter /usr/include/${CMAKE_LIBRARY_ARCHITECTURE}")
+	endif()
+	foreach (arch x86_64 i386 arm64)
+		if (TARGET host_library_files_${arch})
+			target_compile_options(host_library_files_${arch} PRIVATE ${host_header_options})
+		endif()
+	endforeach()
+	if (DARLING_PPC)
+		list(TRANSFORM host_header_options REPLACE "^SHELL:-idirafter " "-idirafter;")
+		darling_ppc_executable(host_library_files
+			SOURCES host_library_files.c
+			COMPILE_OPTIONS ${host_header_options}
+			START_FILE crt1.10.5
+			LIBRARIES system)
+		add_custom_target(host_library_files_ppc_build ALL)
+		add_dependencies(host_library_files_ppc_build host_library_files_ppc)
+		add_test(NAME host_library_files_ppc COMMAND ${DARLING_TEST_RUNNER} "$<TARGET_PROPERTY:host_library_files_ppc,PPC_FILE>")
+		set_tests_properties(host_library_files_ppc PROPERTIES TIMEOUT 240)
+	endif()
+endif()
 
 # proc_info: the listed threads can be asked about
 darling_guest_test(proc_list_threads ARCHS x86_64 i386 arm64)
@@ -3364,6 +3455,8 @@ if (TARGET Finder)
 			"${folder_view_sources}/FinderListViewController.m"
 			"${folder_view_sources}/FinderTypeSelect.m"
 			"${folder_view_sources}/FinderOperationQueue.m"
+			"${folder_view_sources}/FinderPathBar.m"
+			"${folder_view_sources}/FinderPathname.m"
 			"${folder_view_sources}/FinderSidebarController.m"
 			"${folder_view_sources}/FinderWindowController.m")
 	endif()
@@ -5673,6 +5766,7 @@ darling_guest_test(pdfkit_document LIBRARIES PDFKit CoreGraphics)
 darling_guest_test(pdfkit_encryption LIBRARIES PDFKit)
 darling_guest_test(pdfkit_permissions LIBRARIES PDFKit)
 darling_guest_test(pdfkit_view DISPLAY LIBRARIES PDFKit CoreGraphics AppKit)
+darling_guest_test(pdfkit_outline DISPLAY LIBRARIES PDFKit CoreGraphics AppKit)
 darling_guest_test(pdfkit_constants LIBRARIES PDFKit)
 darling_guest_test(pdfkit_destination LIBRARIES PDFKit)
 darling_guest_test(pdfkit_documented_constants LIBRARIES PDFKit)
@@ -5690,7 +5784,11 @@ darling_guest_test(pdfkit_text LIBRARIES PDFKit CoreGraphics)
 darling_guest_test(pdfkit_selection LIBRARIES PDFKit CoreGraphics)
 darling_guest_test(pdfkit_find LIBRARIES PDFKit CoreGraphics)
 darling_guest_test(pdfkit_view_selection LIBRARIES PDFKit CoreGraphics AppKit)
+darling_guest_test(pdfkit_links DISPLAY LIBRARIES PDFKit CoreGraphics AppKit)
+darling_guest_test(pdfkit_appearances LIBRARIES PDFKit CoreGraphics AppKit)
+darling_guest_test(pdfkit_annotation_editing DISPLAY LIBRARIES PDFKit CoreGraphics AppKit)
 darling_guest_test(pdfkit_page_thumbnail LIBRARIES PDFKit AppKit)
+darling_guest_test(pdfkit_save LIBRARIES PDFKit CoreGraphics AppKit)
 # Accounts: a request for accounts gets an answer
 darling_guest_test(accounts_store_completion ARCHS x86_64 i386 arm64 LIBRARIES Accounts)
 # Classes and constants that the tests look up with dlopen
@@ -5836,6 +5934,7 @@ foreach (arch IN ITEMS x86_64 i386 arm64)
 endforeach()
 # libsystem_kernel: fsgetpath()
 darling_guest_test(fsgetpath_by_id LIBRARIES CoreFoundation)
+darling_guest_test(fsgetpath_rename_stat_race ARCHS x86_64 i386 arm64)
 darling_guest_test(iohid_service_ancestry DISPLAY LIBRARIES Carbon IOKit CoreFoundation)
 if ("i386" IN_LIST DARLING_ARCHS)
 	darling_guest_test(drawsprocket_context DISPLAY ARCHS i386 LIBRARIES DrawSprocket Carbon)
@@ -10301,6 +10400,7 @@ darling_listed_test(cocotron_appkit_menu_will_highlight_item src/external/cocotr
 darling_listed_test(cocotron_appkit_modal_key_equivalent src/external/cocotron/tests/appkit-modal-key-equivalent.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit Cocoa CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_nib_application_subclass src/external/cocotron/tests/appkit-nib-application-subclass.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_open_panel_first_responder src/external/cocotron/tests/appkit-open-panel-first-responder.m DISPLAY ARC ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
+darling_listed_test(cocotron_appkit_file_panels_released src/external/cocotron/tests/appkit-file-panels-released.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_pan_gesture_recognizer src/external/cocotron/tests/appkit-pan-gesture-recognizer.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_private_fail_loud_batch3 src/external/cocotron/tests/appkit-private-fail-loud-batch3.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_private_fail_loud_batch4 src/external/cocotron/tests/appkit-private-fail-loud-batch4.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
@@ -10317,9 +10417,9 @@ darling_listed_test(cocotron_appkit_tablet_cgevents src/external/cocotron/tests/
 darling_listed_test(cocotron_appkit_text_finder_client src/external/cocotron/tests/appkit-text-finder-client.m DISPLAY ARC ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_text_finder_panel src/external/cocotron/tests/appkit-text-finder-panel.m DISPLAY ARC ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_text_finder src/external/cocotron/tests/appkit-text-finder.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
-darling_listed_test(cocotron_appkit_tracking_area_in_visible_rect src/external/cocotron/tests/appkit-tracking-area-in-visible-rect.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
-darling_listed_test(cocotron_appkit_tracking_area_mouse_moved_inside src/external/cocotron/tests/appkit-tracking-area-mouse-moved-inside.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
-darling_listed_test(cocotron_appkit_tracking_area_without_accepts_mouse_moved src/external/cocotron/tests/appkit-tracking-area-without-accepts-mouse-moved.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
+darling_listed_test(cocotron_appkit_tracking_area_in_visible_rect src/external/cocotron/tests/appkit-tracking-area-in-visible-rect.m WARPS ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
+darling_listed_test(cocotron_appkit_tracking_area_mouse_moved_inside src/external/cocotron/tests/appkit-tracking-area-mouse-moved-inside.m WARPS ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
+darling_listed_test(cocotron_appkit_tracking_area_without_accepts_mouse_moved src/external/cocotron/tests/appkit-tracking-area-without-accepts-mouse-moved.m WARPS ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_viewcontroller_update_view_constraints src/external/cocotron/tests/appkit-viewcontroller-update-view-constraints.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_windows_need_update src/external/cocotron/tests/appkit-windows-need-update.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit Cocoa CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_x11_cursor_hidden_until_moves src/external/cocotron/tests/appkit-x11-cursor-hidden-until-moves.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit ApplicationServices CoreGraphics CoreText QuartzCore)

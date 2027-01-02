@@ -118,3 +118,27 @@ int format_text(char* out, size_t size, const char* format, ...)
 // data
 const int64_t answer = 42;
 char scratch[64] = "host data";
+
+// which variadic arguments there are is said by another argument, as libtiff's tag does: 'i' an int, 'p' a
+// pointer-sized one, 'd' a double
+double sum_kinds(const char* kinds, ...)
+{
+	va_list ap;
+	double total = 0;
+	va_start(ap, kinds);
+	for (; *kinds; ++kinds) {
+		if (*kinds == 'd')
+			total += va_arg(ap, double);
+		else if (*kinds == 'i')
+			total += va_arg(ap, int);
+		else
+			total += va_arg(ap, int64_t);
+	}
+	va_end(ap);
+	return total;
+}
+
+void print_value(FILE* file, int64_t value)
+{
+	fprintf(file, "value %lld\n", (long long)value);
+}

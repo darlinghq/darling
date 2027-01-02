@@ -684,7 +684,7 @@ static const struct emu_hl_type types[] = {
 	/* 182 */ { EMU_HL_FUNCTION, 0, 4, 114, 1, { 0, 0, 0 }, { 0, 0, 0 }, 6353 /* struct jpeg_error_mgr *(struct jpeg_error_mgr *) */ },
 	/* 183 */ { EMU_HL_FUNCTION, 0, 1, 115, 2, { 0, 0, 0 }, { 0, 0, 0 }, 6402 /* void (struct jpeg_compress_struct *, struct _IO_FILE *) */ },
 	/* 184 */ { EMU_HL_POINTER, 0, 185, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 6458 /* struct _IO_FILE * */ },
-	/* 185 */ { EMU_HL_STRUCT, EMU_HL_F_BITFIELDS, 0, 259, 32, { 148, 216, 128 }, { 4, 8, 4 }, 6476 /* struct _IO_FILE */ },
+	/* 185 */ { EMU_HL_STRUCT, EMU_HL_F_BITFIELDS | EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, 0, 259, 32, { 148, 216, 128 }, { 4, 8, 4 }, 6476 /* struct _IO_FILE */ },
 	/* 186 */ { EMU_HL_POINTER, 0, 187, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 6492 /* struct _IO_marker * */ },
 	/* 187 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 6512 /* struct _IO_marker */ },
 	/* 188 */ { EMU_HL_ARRAY, EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, 49, 0, 1, { 1, 1, 1 }, { 1, 1, 1 }, 6530 /* char[1] */ },
@@ -1132,7 +1132,7 @@ static const struct emu_hl_type_layout arm64_types[] = {
 	{ 4, 4 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
 	{ 0, 0 }, { 8, 8 }, { 8, 8 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
 	{ 8, 8 }, { 0, 0 }, { 0, 0 }, { 8, 8 }, { 0, 0 }, { 0, 0 },
-	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 8, 8 }, { 0, 0 },
 	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
 	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
 	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
@@ -1166,8 +1166,7 @@ static const uint32_t arm64_field_offsets[] = {
 	0, 0, 0,
 };
 static const bool arm64_unsupported_functions[sizeof(funcs) / sizeof(funcs[0])] = {
-	[55] = true, // jpeg_stdio_dest
-	[56] = true, // jpeg_stdio_src
+	false,
 };
 static const struct emu_hl_layout darwin_arm64 = {
 	arm64_types, arm64_field_offsets, arm64_unsupported_functions, 0,

@@ -18,7 +18,10 @@
 //   setxattr(f, "com.apple.FinderInfo", "0123456789abcdef0123456789abcdef", 32), setxattr(f, "user.note", "hello", 5),
 //   setxattr(f, "com.example.longer", 100 x 'q', 100), setxattr(f, "com.apple.ResourceFork", bytes 0..255, 0.. 299, 300).
 //
-// Usage: xattr_appledouble   (the files go to a fresh directory in /tmp, removed at the end)
+// Where the file system of the test directory takes user attributes, what does not fit there is in Darling's own
+// storage, which is not seen (xattr_overflow_hidden): the "._" files and their format are checked elsewhere only.
+//
+// Usage: xattr_appledouble [directory]   (the files go to a fresh directory in /tmp, removed at the end)
 #include <CoreServices/CoreServices.h>
 #include <dirent.h>
 #include <errno.h>
@@ -43,14 +46,16 @@
 static int g_failures;
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL line %d: %s (errno %d)\n", __LINE__, #cond, errno); g_failures++; } } while (0)
 
-static char g_dir[64];
+static char g_dir[200];
+// whether the file system of the test directory takes attributes itself
+static int g_native;
 
 static const char* P(const char* name)
 {
-	static char paths[8][128];
+	static char paths[8][256];
 	static int next;
 	char* p = paths[next++ % 8];
-	snprintf(p, 128, "%s/%s", g_dir, name);
+	snprintf(p, 256, "%s/%s", g_dir, name);
 	return p;
 }
 
@@ -126,6 +131,9 @@ static int list_has_dot_underscore(const char* path)
 		if (buf[i] == '.' && buf[i + 1] == '_') return 1;
 	return 0;
 }
+
+// whether a "._" file is where Darling keeps what the file system does not
+#define SEEN_SIDECAR(name) (dir_has(name) == !g_native)
 
 // whether the file system of the test directory takes attributes itself (then a small one makes no "._" file)
 static int has_native_attributes(void)
@@ -208,7 +216,7 @@ static const unsigned char* ad_attr(const struct ad* ad, const char* name, size_
 // the sidecar of "name" in the directory, parsed; the memory is the caller's to free through *mem
 static int sidecar(const char* name, struct ad* ad, unsigned char** mem)
 {
-	char path[160];
+	char path[256];
 	size_t size = 0;
 	snprintf(path, sizeof(path), "%s/._%s", g_dir, name);
 	*mem = slurp(path, &size);
@@ -285,12 +293,15 @@ static void test_large_resource_fork(void)
 	// listed once, and the "._" file is not an attribute, but a file in the directory
 	CHECK(list_count(f, RF) == 1);
 	CHECK(!list_has_dot_underscore(f));
-	CHECK(dir_has("._a"));
+	CHECK(SEEN_SIDECAR("._a"));
 
 	// the file is AppleDouble, with the fork in it
-	CHECK(sidecar("a", &ad, &mem));
-	CHECK(ad.valid && ad.rsrc_len == MB3 && !memcmp(ad.rsrc, fork, MB3));
-	free(mem);
+	if (!g_native)
+	{
+		CHECK(sidecar("a", &ad, &mem));
+		CHECK(ad.valid && ad.rsrc_len == MB3 && !memcmp(ad.rsrc, fork, MB3));
+		free(mem);
+	}
 
 	// the sizes of the forks
 	CHECK(fork_sizes(f, -1, &sizes) == 0);
@@ -354,11 +365,10 @@ static void test_resource_fork_written_in_pieces(void)
 	CHECK(setxattr(f, RF, fork, 100000, 0, 0) == 0);
 	// held open, so that a file written in its place cannot get the same inode number
 	int side = open(P("._d"), O_RDONLY);
-	CHECK(side >= 0 && fstat(side, &before) == 0);
+	CHECK(g_native || (side >= 0 && fstat(side, &before) == 0));
 	for (size_t pos = 100000; pos < 200000; pos += 10000)
 		CHECK(setxattr(f, RF, fork + pos, 10000, pos, 0) == 0);
-	CHECK(stat(P("._d"), &after) == 0);
-	CHECK(before.st_ino == after.st_ino);
+	CHECK(g_native || (stat(P("._d"), &after) == 0 && before.st_ino == after.st_ino));
 	close(side);
 	CHECK(getxattr(f, RF, back, 200000, 0, 0) == 200000 && !memcmp(back, fork, 200000));
 	CHECK(removexattr(f, RF, 0) == 0);
@@ -596,9 +606,12 @@ static void test_large_named_attribute(void)
 	CHECK(getxattr(f, "com.example.big", back, 100000, 0, 0) == 100000 && !memcmp(back, v1, 100000));
 	CHECK(getxattr(f, "com.example.big", back, 99999, 0, 0) == -1 && errno == ERANGE);
 	CHECK(list_count(f, "com.example.big") == 1);
-	CHECK(sidecar("b", &ad, &mem) && ad_attr(&ad, "com.example.big", &len) && len == 100000 &&
-			!memcmp(ad_attr(&ad, "com.example.big", &len), v1, 100000));
-	free(mem);
+	if (!g_native)
+	{
+		CHECK(sidecar("b", &ad, &mem) && ad_attr(&ad, "com.example.big", &len) && len == 100000 &&
+				!memcmp(ad_attr(&ad, "com.example.big", &len), v1, 100000));
+		free(mem);
+	}
 
 	// a position is for the resource fork only
 	CHECK(getxattr(f, "com.example.big", back, 16, 5, 0) == -1 && errno == EINVAL);
@@ -625,7 +638,7 @@ static void test_large_named_attribute(void)
 
 	// removing them all removes the file
 	CHECK(removexattr(f, "com.example.big", 0) == 0);
-	CHECK(dir_has("._b"));
+	CHECK(SEEN_SIDECAR("._b"));
 	CHECK(removexattr(f, "com.example.big", 0) == -1 && errno == ENOATTR);
 	CHECK(removexattr(f, "com.example.other", 0) == 0);
 	CHECK(!dir_has("._b"));
@@ -642,16 +655,13 @@ static void test_native_attributes_stay_native(void)
 	const char* f = P("c");
 	unsigned char* big = pattern(100000, 5);
 	unsigned char back[100000];
-	struct ad ad;
-	unsigned char* mem;
-	size_t len;
 
 	make_file("c", "data");
 
 	// a small attribute is set on the host: no sidecar for it. If the file system takes none, there is no
 	// native store to test (everything is in the sidecar then)
 	CHECK(setxattr(f, "com.example.small", "v", 1, 0, 0) == 0);
-	if (dir_has("._c"))
+	if (!g_native)
 	{
 		printf("SKIP native attribute checks: the file system keeps no user attributes\n");
 		unlink(f);
@@ -661,9 +671,7 @@ static void test_native_attributes_stay_native(void)
 
 	// a big one next to it goes to the sidecar, the small one stays where it is
 	CHECK(setxattr(f, "com.example.big", big, 100000, 0, 0) == 0);
-	CHECK(sidecar("c", &ad, &mem) && ad_attr(&ad, "com.example.big", &len) != NULL);
-	CHECK(ad.valid && ad_attr(&ad, "com.example.small", &len) == NULL);
-	free(mem);
+	CHECK(!dir_has("._c"));
 	CHECK(list_count(f, "com.example.small") == 1 && list_count(f, "com.example.big") == 1);
 	CHECK(getxattr(f, "com.example.small", back, 100, 0, 0) == 1 && back[0] == 'v');
 
@@ -675,7 +683,6 @@ static void test_native_attributes_stay_native(void)
 
 	// and a big value for a name that is native moves it into the sidecar, and the native copy is gone
 	CHECK(setxattr(f, "com.example.big", big, 100000, 0, 0) == 0);
-	CHECK(sidecar_has_attr("c", "com.example.big"));
 	CHECK(list_count(f, "com.example.big") == 1);
 	CHECK(getxattr(f, "com.example.big", back, 100000, 0, 0) == 100000 && !memcmp(back, big, 100000));
 	// XATTR_CREATE sees the sidecar's attribute, XATTR_REPLACE by a small value replaces it
@@ -709,13 +716,13 @@ static void test_sidecar_follows_its_file(void)
 
 	// rename takes the sidecar along
 	CHECK(rename(P("r1"), P("moved")) == 0);
-	CHECK(!dir_has("._r1") && dir_has("._moved"));
+	CHECK(!dir_has("._r1") && SEEN_SIDECAR("._moved"));
 	CHECK(getxattr(P("moved"), "com.example.big", back, 100000, 0, 0) == 100000 && !memcmp(back, big, 100000));
 	CHECK(getxattr(P("r1"), "com.example.big", back, 100000, 0, 0) == -1 && errno == ENOENT);
 
 	// over a file that has a sidecar: it is replaced
 	CHECK(rename(P("moved"), P("r3")) == 0);
-	CHECK(!dir_has("._moved") && dir_has("._r3"));
+	CHECK(!dir_has("._moved") && SEEN_SIDECAR("._r3"));
 	CHECK(getxattr(P("r3"), "com.example.big", NULL, 0, 0, 0) == 100000);
 	CHECK(getxattr(P("r3"), "com.example.third", NULL, 0, 0, 0) == -1 && errno == ENOATTR);
 
@@ -726,16 +733,19 @@ static void test_sidecar_follows_its_file(void)
 
 	// unlink takes it too
 	CHECK(setxattr(P("r3"), "com.example.big", big, 100000, 0, 0) == 0);
-	CHECK(dir_has("._r3"));
+	CHECK(SEEN_SIDECAR("._r3"));
 	CHECK(unlink(P("r3")) == 0);
 	CHECK(!dir_has("._r3"));
 
 	// a file that is not AppleDouble is not a sidecar: it is not touched by the file's unlink and rename, and
-	// the file cannot use it for an attribute that does not fit
+	// where it is the only place for an attribute that does not fit, the file cannot use it
 	make_file("n1", "n");
 	make_file("._n1", "this is not an AppleDouble file");
 	CHECK(getxattr(P("n1"), "com.example.big", NULL, 0, 0, 0) == -1 && errno == ENOATTR);
-	CHECK(setxattr(P("n1"), "com.example.big", big, 100000, 0, 0) == -1 && errno == E2BIG);
+	if (g_native)
+		CHECK(setxattr(P("n1"), "com.example.big", big, 100000, 0, 0) == 0);
+	else
+		CHECK(setxattr(P("n1"), "com.example.big", big, 100000, 0, 0) == -1 && errno == E2BIG);
 	CHECK(rename(P("n1"), P("n2")) == 0);
 	CHECK(dir_has("._n1") && !dir_has("._n2"));
 	CHECK(unlink(P("n2")) == 0);
@@ -751,8 +761,8 @@ static void test_sidecar_follows_its_file(void)
 	CHECK(mkdir(P("d"), 0755) == 0);
 	CHECK(setxattr(P("d"), RF, "x", 1, 0, 0) == -1 && errno == EPERM);
 	CHECK(setxattr(P("d"), "com.example.big", big, 100000, 0, 0) == 0);
-	CHECK(dir_has("._d") && getxattr(P("d"), "com.example.big", NULL, 0, 0, 0) == 100000);
-	CHECK(rename(P("d"), P("d2")) == 0 && dir_has("._d2") && !dir_has("._d"));
+	CHECK(SEEN_SIDECAR("._d") && getxattr(P("d"), "com.example.big", NULL, 0, 0, 0) == 100000);
+	CHECK(rename(P("d"), P("d2")) == 0 && SEEN_SIDECAR("._d2") && !dir_has("._d"));
 	CHECK(rmdir(P("d2")) == 0);
 	CHECK(!dir_has("._d2"));
 
@@ -824,12 +834,22 @@ static void test_file_written_by_macos(void)
 	CHECK(getxattr(P("fx"), "user.note", back, 400, 0, 0) == 5);
 	CHECK(getxattr(P("fx"), RF, back, 400, 0, 0) == 300 && !memcmp(back, fork, 300));
 	CHECK(getxattr(P("fx"), "com.example.added", NULL, 0, 0, 0) == 100000);
-	CHECK(sidecar_has_attr("fx", "com.example.added") && sidecar_has_attr("fx", "user.note"));
+	CHECK(g_native || (sidecar_has_attr("fx", "com.example.added") && sidecar_has_attr("fx", "user.note")));
 	CHECK(removexattr(P("fx"), FI, 0) == 0);
 	CHECK(getxattr(P("fx"), FI, NULL, 0, 0, 0) == -1 && errno == ENOATTR);
 	CHECK(removexattr(P("fx"), RF, 0) == 0 && removexattr(P("fx"), "user.note", 0) == 0 &&
 			removexattr(P("fx"), "com.example.longer", 0) == 0 && removexattr(P("fx"), "com.example.added", 0) == 0);
-	CHECK(!dir_has("._fx"));
+	// beside native attributes the file of someone else stays as it was, and what was removed does not come back
+	CHECK(dir_has("._fx") == g_native);
+	CHECK(listxattr(P("fx"), NULL, 0, 0) == 0);
+	if (g_native)
+	{
+		size_t now_size = 0;
+		unsigned char* now = slurp(P("._fx"), &now_size);
+		CHECK(now != NULL && now_size == size && !memcmp(now, ad, size));
+		free(now);
+		CHECK(unlink(P("._fx")) == 0);
+	}
 	unlink(P("fx"));
 	free(big);
 	free(ad);
@@ -847,7 +867,7 @@ static void test_foreign_file_keeps_its_contents(void)
 	unsigned char* now;
 	size_t now_size = 0;
 
-	if (!has_native_attributes())
+	if (!g_native)
 	{
 		printf("SKIP foreign \"._\" file checks: the file system keeps no user attributes\n");
 		free(big);
@@ -958,7 +978,7 @@ static void test_resource_manager(void)
 	size_t size;
 	unsigned char* fork = make_fork(&size);
 	FSRef ref;
-	char path[160];
+	char path[256];
 
 	snprintf(path, sizeof(path), "%s", P("res"));
 	make_file("res", "");
@@ -1006,14 +1026,16 @@ static void test_resource_manager(void)
 	free(fork);
 }
 
-int main(void)
+int main(int argc, char** argv)
 {
-	snprintf(g_dir, sizeof(g_dir), "/tmp/xattr-appledouble.XXXXXX");
+	snprintf(g_dir, sizeof(g_dir), "%s/xattr-appledouble.XXXXXX", argc > 1 ? argv[1] : "/tmp");
 	if (!mkdtemp(g_dir))
 	{
 		printf("FAIL mkdtemp\n");
 		return 1;
 	}
+
+	g_native = has_native_attributes();
 
 	test_large_resource_fork();
 	test_resource_fork_written_in_pieces();

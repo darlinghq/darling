@@ -118,7 +118,8 @@ enum emu_hl_ann_kind {
 	EMU_HL_A_COUNT_DEREF,   // the result, or the pointer an out argument (a pointer to a pointer) receives, points to
 	                        // an array as long as the integer argument `value` points to after the call
 	EMU_HL_A_VARARGS,       // how the variadic arguments are read (arg is EMU_HL_VA_ARG): an EMU_HL_VA_* kind in the low
-	                        // 8 bits of `value`, and for EMU_HL_VA_PRINTF the 1-based format argument above them
+	                        // 8 bits of `value`, and above them for EMU_HL_VA_PRINTF the 1-based format argument, for
+	                        // EMU_HL_VA_REGISTERS the count
 };
 
 #define EMU_HL_VA_ARG 255
@@ -126,6 +127,8 @@ enum emu_hl_va_kind {
 	EMU_HL_VA_NULLTERM = 1, // pointer-sized arguments up to and including a null one
 	EMU_HL_VA_PAIRS,        // name and value pairs (pointer-sized) up to and including a null name
 	EMU_HL_VA_PRINTF,       // as the printf format string says
+	EMU_HL_VA_REGISTERS,    // what the function's other arguments call for, at most the count of each of pointer-sized
+	                        // and floating-point ones, which ARM64 guest code passes in registers (ARM64 bridge only)
 };
 
 struct emu_hl_ann {

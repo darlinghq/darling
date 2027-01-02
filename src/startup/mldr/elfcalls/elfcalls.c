@@ -91,6 +91,7 @@ static int __dserver_process_lifetime_pipe_refresh() {
 
 extern void __mldr_socket_bitmap_postfork_child(void);
 #include "write_watch.h"
+#include "host_file.h"
 
 #if DARLING_EMU_GUEST32
 #include "../emu/emu_lowheap32.h"
@@ -186,6 +187,9 @@ void elfcalls_make(struct elf_calls* calls)
 	calls->inherited_nofile_limit = __mldr_inherited_nofile_limit;
 	calls->postfork_child = __mldr_socket_bitmap_postfork_child;
 	calls->memory_written = __mldr_memory_written;
+	calls->host_file = __mldr_host_file;
+	calls->host_file_close = __mldr_host_file_close;
+	calls->guest_file = __mldr_guest_file;
 #if DARLING_EMU_GUEST32
 	calls->free_host_block = free_host_block;
 #endif
