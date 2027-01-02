@@ -35,6 +35,7 @@ jobs:
     - run: echo "Approved"
 
   recipe:
+    name: Stage 1 GCC and cctools-port
     needs: approval
     if: ${{ !cancelled() && (needs.approval.result == 'success' || needs.approval.result == 'skipped') }}
     runs-on: ubuntu-24.04
@@ -63,6 +64,7 @@ jobs:
       run: tools/ppc-toolchain/smoke.sh stage1
 
   toolchain:
+    name: Final toolchain and smoke test
     needs: approval
     if: ${{ !cancelled() && (needs.approval.result == 'success' || needs.approval.result == 'skipped') }}
     runs-on: ubuntu-24.04

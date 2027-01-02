@@ -133,6 +133,7 @@ jobs:
     - run: echo "Approved"
 
   emu-unit-tests:
+    name: Build and run the emulation tests
     needs: approval
     if: ${{ !cancelled() && (needs.approval.result == 'success' || needs.approval.result == 'skipped') }}
     runs-on: ubuntu-24.04-arm

@@ -31,7 +31,7 @@ jobs:
   # Layer 0 of this slice: a job per shard of each group that has a unit to build. It waits for the layers
   # before it of this slice only, and none of them failed.
   build0:
-    name: Layer 0 ${{ matrix.group }} ${{ matrix.shard }}
+    name: 'Layer 0: ${{ matrix.group }} shard ${{ matrix.shard }}'
     if: ${{ toJSON(fromJSON(inputs.layers)[0]) != '[]' }}
     strategy:
       fail-fast: false
@@ -53,7 +53,7 @@ jobs:
   # Layer 1 of this slice: a job per shard of each group that has a unit to build. It waits for the layers
   # before it of this slice only, and none of them failed.
   build1:
-    name: Layer 1 ${{ matrix.group }} ${{ matrix.shard }}
+    name: 'Layer 1: ${{ matrix.group }} shard ${{ matrix.shard }}'
     needs: [build0]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && toJSON(fromJSON(inputs.layers)[1]) != '[]' }}
     strategy:
@@ -76,7 +76,7 @@ jobs:
   # Layer 2 of this slice: a job per shard of each group that has a unit to build. It waits for the layers
   # before it of this slice only, and none of them failed.
   build2:
-    name: Layer 2 ${{ matrix.group }} ${{ matrix.shard }}
+    name: 'Layer 2: ${{ matrix.group }} shard ${{ matrix.shard }}'
     needs: [build0, build1]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && toJSON(fromJSON(inputs.layers)[2]) != '[]' }}
     strategy:
@@ -99,7 +99,7 @@ jobs:
   # Layer 3 of this slice: a job per shard of each group that has a unit to build. It waits for the layers
   # before it of this slice only, and none of them failed.
   build3:
-    name: Layer 3 ${{ matrix.group }} ${{ matrix.shard }}
+    name: 'Layer 3: ${{ matrix.group }} shard ${{ matrix.shard }}'
     needs: [build0, build1, build2]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && toJSON(fromJSON(inputs.layers)[3]) != '[]' }}
     strategy:
@@ -122,7 +122,7 @@ jobs:
   # Layer 4 of this slice: a job per shard of each group that has a unit to build. It waits for the layers
   # before it of this slice only, and none of them failed.
   build4:
-    name: Layer 4 ${{ matrix.group }} ${{ matrix.shard }}
+    name: 'Layer 4: ${{ matrix.group }} shard ${{ matrix.shard }}'
     needs: [build0, build1, build2, build3]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && toJSON(fromJSON(inputs.layers)[4]) != '[]' }}
     strategy:
@@ -145,7 +145,7 @@ jobs:
   # Layer 5 of this slice: a job per shard of each group that has a unit to build. It waits for the layers
   # before it of this slice only, and none of them failed.
   build5:
-    name: Layer 5 ${{ matrix.group }} ${{ matrix.shard }}
+    name: 'Layer 5: ${{ matrix.group }} shard ${{ matrix.shard }}'
     needs: [build0, build1, build2, build3, build4]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && toJSON(fromJSON(inputs.layers)[5]) != '[]' }}
     strategy:

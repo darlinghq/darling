@@ -8,6 +8,7 @@ concurrency: update-submodules
 
 jobs:
   update-submodules:
+    name: Update submodules to their default branches
     runs-on: ubuntu-latest
     steps:
     # Scoped to the darlinghq installation of the Darling bot app, and expires

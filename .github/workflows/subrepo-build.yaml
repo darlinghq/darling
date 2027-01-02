@@ -52,7 +52,7 @@ defaults:
 
 jobs:
   build:
-    name: Build ${{ inputs.arch }}
+    name: Build and pack the units (${{ inputs.arch }})
     runs-on: ${{ inputs.runs-on }}
     container: ${{ fromJSON(inputs.container) }}
     timeout-minutes: 340

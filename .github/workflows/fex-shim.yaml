@@ -117,6 +117,7 @@ jobs:
     - run: echo "Approved"
 
   fex-shim:
+    name: Build FEXCore and the shim, run their tests
     needs: approval
     if: ${{ !cancelled() && (needs.approval.result == 'success' || needs.approval.result == 'skipped') }}
     runs-on: ubuntu-24.04-arm
