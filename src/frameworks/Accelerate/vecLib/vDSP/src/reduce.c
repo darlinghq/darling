@@ -686,3 +686,17 @@ void NAME(const T* A, vDSP_Stride IA, const T* B, vDSP_Stride IB, T* C, vDSP_Len
 
 DEFINE_DISTANCE_SQUARED(vDSP_distancesq, float)
 DEFINE_DISTANCE_SQUARED(vDSP_distancesqD, double)
+
+#define DOTPR2(T, S) \
+void vDSP_dotpr2##S(const T *a, vDSP_Stride ia, const T *b, vDSP_Stride ib, \
+                     const T *weights, vDSP_Stride iw, T *outA, T *outB, vDSP_Length n) \
+{ \
+	T x, y; \
+	vDSP_dotpr##S(a, ia, weights, iw, &x, n); \
+	vDSP_dotpr##S(b, ib, weights, iw, &y, n); \
+	*outA = x; \
+	*outB = y; \
+}
+
+DOTPR2(float, )
+DOTPR2(double, D)

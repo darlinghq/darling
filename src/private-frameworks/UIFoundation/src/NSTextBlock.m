@@ -21,6 +21,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <Foundation/NSRaise.h>
 #import <Foundation/NSCoder.h>
 #import <AppKit/NSTextBlock.h>
+#import "NSTextBlockGeometry.h"
+#import <UIFoundation/UIFoundationGraphicsContext.h>
 #import <AppKit/NSColor.h>
 #import <Foundation/NSArray.h>
 #import <Foundation/NSNull.h>
@@ -333,30 +335,112 @@ static NSUInteger layerIndex(NSTextBlockLayer layer) {
     UIF_EXTRA_NSTextBlock(self)->_layerValueTypes[layerIndex(layer)][edge] = type;
 }
 
+static CGFloat layerWidth(NSTextBlock *block, NSTextBlockLayer layer, NSRectEdge edge, CGFloat available) {
+    return NSTextBlockResolveValue([block widthForLayer: layer edge: edge],
+            [block widthValueTypeForLayer: layer edge: edge] == NSTextBlockPercentageValueType, available);
+}
+
+static CGFloat allLayerWidths(NSTextBlock *block, NSRectEdge edge, CGFloat available) {
+    return layerWidth(block, NSTextBlockMargin, edge, available) +
+           layerWidth(block, NSTextBlockBorder, edge, available) +
+           layerWidth(block, NSTextBlockPadding, edge, available);
+}
+
+static CGFloat dimension(NSTextBlock *block, NSTextBlockDimension type, CGFloat available) {
+    return NSTextBlockResolveValue([block valueForDimension: type],
+            [block valueTypeForDimension: type] == NSTextBlockPercentageValueType, available);
+}
+
 - (NSRect) rectForLayoutAtPoint: (NSPoint) point
                          inRect: (NSRect) rect
                   textContainer: (NSTextContainer *) textContainer
-                 characterRange: (NSRange) range
-{
-    NSUnimplementedMethod();
-    return NSZeroRect;
+                 characterRange: (NSRange) range {
+    CGFloat width = NSWidth(rect);
+    CGFloat left = allLayerWidths(self, NSMinXEdge, width);
+    CGFloat right = allLayerWidths(self, NSMaxXEdge, width);
+    NSPoint origin = NSMakePoint(MAX(point.x, NSMinX(rect)) + left, point.y + allLayerWidths(self, NSMinYEdge, width));
+    CGFloat room = MAX(NSMaxX(rect) - origin.x - right, 0);
+
+    // A percentage is one of the whole width, and what the layers leave of it is the most there is. A block without a
+    // width takes all of it; macOS makes it as wide as nothing, one glyph to a line.
+    BOOL percentage = [self contentWidthValueType] == NSTextBlockPercentageValueType;
+    CGFloat contentWidth = NSTextBlockResolveValue([self contentWidth], percentage, width);
+    if (contentWidth <= 0) {
+        contentWidth = dimension(self, NSTextBlockWidth, width);
+        percentage = [self valueTypeForDimension: NSTextBlockWidth] == NSTextBlockPercentageValueType;
+    }
+    if (contentWidth <= 0)
+        contentWidth = room;
+    contentWidth = NSTextBlockConstrainDimension(contentWidth, dimension(self, NSTextBlockMinimumWidth, width),
+                                                 dimension(self, NSTextBlockMaximumWidth, width));
+    if (percentage)
+        contentWidth = MIN(contentWidth, room);
+    return NSMakeRect(origin.x, origin.y, contentWidth, MAX(NSMaxY(rect) - origin.y, 0));
 }
 
+// The block is as tall as its height asks for, when the content is not taller.
 - (NSRect) boundsRectForContentRect: (NSRect) contentRect
                              inRect: (NSRect) rect
                       textContainer: (NSTextContainer *) textContainer
-                     characterRange: (NSRange) range
-{
-    NSUnimplementedMethod();
-    return NSZeroRect;
+                     characterRange: (NSRange) range {
+    CGFloat width = NSWidth(rect), height = NSHeight(rect);
+    CGFloat left = allLayerWidths(self, NSMinXEdge, width);
+    CGFloat right = allLayerWidths(self, NSMaxXEdge, width);
+    CGFloat top = allLayerWidths(self, NSMinYEdge, width);
+    CGFloat bottom = allLayerWidths(self, NSMaxYEdge, width);
+    CGFloat contentHeight = MAX(NSHeight(contentRect), MAX(dimension(self, NSTextBlockHeight, height),
+                                                          dimension(self, NSTextBlockMinimumHeight, height)));
+    return NSMakeRect(NSMinX(contentRect) - left, NSMinY(contentRect) - top,
+                      NSWidth(contentRect) + left + right, contentHeight + top + bottom);
 }
 
+// QUIRK: the background fills the margin of the block too. Not documented. Evidence: black-box observation on macOS
+// 10.14.4 and 27.3 (tier 2). Test: cocotron's tests/appkit-text-system-apis.m
 - (void) drawBackgroundWithFrame: (NSRect) frame
                           inView: (NSView *) view
                   characterRange: (NSRange) range
-                   layoutManager: (NSLayoutManager *) layoutManager
-{
-    NSUnimplementedMethod();
+                   layoutManager: (NSLayoutManager *) layoutManager {
+    CGContextRef context = _UIFoundationCurrentCGContext();
+    if (context == NULL || NSIsEmptyRect(frame))
+        return;
+
+    CGFloat width = NSWidth(frame);
+    BOOL flipped = _UIFoundationCurrentContextIsFlipped();
+    NSRectEdge minY = flipped ? NSMinYEdge : NSMaxYEdge;
+    NSRectEdge maxY = flipped ? NSMaxYEdge : NSMinYEdge;
+    CGFloat left = layerWidth(self, NSTextBlockMargin, NSMinXEdge, width);
+    CGFloat right = layerWidth(self, NSTextBlockMargin, NSMaxXEdge, width);
+    CGFloat low = layerWidth(self, NSTextBlockMargin, minY, width);
+    CGFloat high = layerWidth(self, NSTextBlockMargin, maxY, width);
+    NSRect border = NSMakeRect(NSMinX(frame) + left, NSMinY(frame) + low,
+                              width - left - right, NSHeight(frame) - low - high);
+    CGContextSaveGState(context);
+    NSColor *background = [self backgroundColor];
+    if (background != nil) {
+        [background setFill];
+        CGContextFillRect(context, NSRectToCGRect(frame));
+    }
+    const NSRectEdge edges[] = {NSMinXEdge, minY, NSMaxXEdge, maxY};
+    for (NSUInteger i = 0; i < 4; i++) {
+        NSRectEdge edge = edges[i];
+        NSColor *color = [self borderColorForEdge: edge];
+        CGFloat thickness = layerWidth(self, NSTextBlockBorder, edge, width);
+        if (color == nil || thickness <= 0)
+            continue;
+        NSRect stripe = border;
+        if (i % 2 == 0) {
+            stripe.size.width = MIN(NSWidth(border), thickness);
+            if (i == 2)
+                stripe.origin.x = NSMaxX(border) - NSWidth(stripe);
+        } else {
+            stripe.size.height = MIN(NSHeight(border), thickness);
+            if (i == 3)
+                stripe.origin.y = NSMaxY(border) - NSHeight(stripe);
+        }
+        [color setFill];
+        CGContextFillRect(context, NSRectToCGRect(stripe));
+    }
+    CGContextRestoreGState(context);
 }
 
 - (void) dealloc {

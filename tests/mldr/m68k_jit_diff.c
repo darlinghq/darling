@@ -12,6 +12,8 @@
 //
 // An instruction family is one file, m68k_jit_diff_<family>.c, with one line in FAMILIES below and in CMakeLists.txt.
 #include "m68k_jit_diff.h"
+#include <sys/syscall.h>
+#include <time.h>
 #include <unistd.h>
 
 static const uint32_t bases[] = { 0x00C00000u, 0x00A00000u, 0x00800000u, 0x00D00000u };
@@ -74,6 +76,33 @@ uint32_t rnd(void)
 }
 void reseed(long c) { current_case = c; rng_state = (seed << 32) ^ (uint64_t) c; }
 
+// The engine's clock. A program reaches Ticks and Time in low memory now and then, mostly through an address that it stored
+// into its own code, and the two runs of a case, or two runs of this test, would not read the same time there. These
+// definitions come before the C library's for the engine too; the time changes only where a case sets it.
+#define CLOCK_SECONDS 1800000000u
+static time_t clock_now = CLOCK_SECONDS;
+int clock_gettime(clockid_t id, struct timespec* ts)
+{
+	(void) id;
+	ts->tv_sec = clock_now;
+	ts->tv_nsec = 0;
+	return 0;
+}
+time_t time(time_t* t)
+{
+	if (t)
+		*t = clock_now;
+	return clock_now;
+}
+
+long real_seconds(void)
+{
+	struct timespec ts;
+	if (syscall(SYS_clock_gettime, CLOCK_MONOTONIC, &ts))
+		exit(1);
+	return ts.tv_sec;
+}
+
 uint8_t* at(uint32_t a) { return (uint8_t*) (uintptr_t) a; }
 void wr16(uint32_t a, uint16_t v) { v = __builtin_bswap16(v); memcpy(at(a), &v, 2); }
 void wr32(uint32_t a, uint32_t v) { v = __builtin_bswap32(v); memcpy(at(a), &v, 4); }
@@ -124,14 +153,6 @@ uint64_t compiled_instructions(void)
 	uint64_t blocks = 0, instructions = 0;
 	m68k_jit_stats(jit, &blocks, &instructions);
 	return instructions;
-}
-
-// The clock's bytes of the block of low memory, which depend on the time of the run
-static void mask_clock(uint8_t* mem)
-{
-	memset(mem + M68K_LM_TICKS, 0, 4);
-	memset(mem + M68K_LM_TIME, 0, 4);
-	memset(mem + M68K_LM_PRIVATE, 0, M68K_LOWMEM_SIZE - M68K_LM_PRIVATE);
 }
 
 uint32_t event;
@@ -207,8 +228,6 @@ void compare(uint32_t budget)
 	const uint32_t msp = master_sp(jit);
 	static uint8_t got[GUEST_SIZE];
 	memcpy(got, at(base), GUEST_SIZE);
-	mask_clock(got);
-	mask_clock(expected);
 	const int extra_differs = extra && memcmp(at(extra), extra_expected, page);
 	if (event == want && fault == want_fault && msp == want_msp && !memcmp(got, expected, GUEST_SIZE) && !extra_differs)
 		return;
@@ -969,6 +988,34 @@ static void directed_filler(void)
 	check(compiled_instructions() == count, "the random programs' filler is not compiled");
 }
 
+// Ticks and Time are made from the clock at each read, by the interpreter and by compiled code, and not taken from the bytes
+// that an earlier read left; a write of either moves it. compare() holds the clock's state in low memory to be the same too.
+static void directed_clock(void)
+{
+	uint32_t time_before = 0;
+	for (uint32_t passed = 0; passed < 3; passed++)
+	{
+		clock_now = CLOCK_SECONDS + passed;
+		memcpy(at(base), pristine, GUEST_SIZE);
+		memset(at(LOWMEM + M68K_LM_PRIVATE), 0, M68K_LOWMEM_SIZE - M68K_LM_PRIVATE);
+		// MOVE.L (Ticks).W,D1; MOVE.L (Time).W,D2; MOVE.L D3,(Ticks).W; MOVE.L D4,(Time).W; MOVE.L (Ticks).W,D5; MOVE.L (Time).W,D6
+		PUT(CODE, 0x2238, M68K_LM_TICKS, 0x2438, M68K_LM_TIME, 0x21C3, M68K_LM_TICKS, 0x21C4, M68K_LM_TIME,
+			0x2A38, M68K_LM_TICKS, 0x2C38, M68K_LM_TIME);
+		END(CODE + 24);
+		start(CODE);
+		wr32(R_D(3), 0x01020304);
+		wr32(R_D(4), 0x05060708);
+		const uint64_t count = compiled_instructions();
+		compare(0);
+		check(passed || compiled_instructions() == count + 6, "the clock is read and written in compiled code");
+		check(rd32(R_D(1)) == (uint32_t) ((CLOCK_SECONDS + passed) * 60ull), "Ticks follow the clock");
+		check(!passed || rd32(R_D(2)) == time_before + 1, "Time follows the clock");
+		time_before = rd32(R_D(2));
+		check(rd32(R_D(5)) == 0x01020304 && rd32(R_D(6)) == 0x05060708, "what is written is read back");
+	}
+	clock_now = CLOCK_SECONDS;
+}
+
 static void directed(void)
 {
 	if (mmap(at(EDGE), page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) != at(EDGE))
@@ -986,6 +1033,7 @@ static void directed(void)
 	directed_switch();
 	directed_restart();
 	directed_filler();
+	directed_clock();
 	chain_directed();
 	for (size_t f = 0; f < NFAMILIES; f++)
 		if (families[f]->directed)

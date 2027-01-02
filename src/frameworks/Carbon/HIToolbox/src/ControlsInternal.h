@@ -73,6 +73,10 @@ void _HIWindowEndDrawing(WindowRef window, CGContextRef context, CGRect drawn);
 void _HIWindowInvalidateRect(WindowRef window, CGRect rect);
 // Draws now what is invalid (what the update event would do)
 void _HIWindowRenderNow(WindowRef window);
+#ifndef __LP64__
+// Limits what is drawn into the context of a window that is not a compositing one to the clip region of its port
+void _HIControlsClipToPort(CGContextRef context, WindowRef window);
+#endif
 // Return, Enter, Escape and Command-period click the default and cancel buttons of the window (32-bit)
 bool _HIControlsHandleButtonKey(WindowRef window, UInt32 modifiers, char character);
 // The color of the content's background, NULL for a window that has none (the caller releases it)

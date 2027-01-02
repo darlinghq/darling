@@ -7,7 +7,7 @@
 
 /* Bits of the shadow register that keep an area from being copied (Hardware Reference, table 2-1) */
 enum { NO_TEXT1 = 0x01, NO_HIRES1 = 0x02, NO_HIRES2 = 0x04, NO_SUPER = 0x08, NO_AUX_HIRES = 0x10, NO_TEXT2 = 0x20, NO_IO = 0x40 };
-enum { SCAN_BIT = 0x20 }; /* of $C023 and $C032 */
+enum { SCAN_BIT = 0x20, SCAN_ON = 0x02 }; /* of $C023 and $C032 */
 enum { LINES = 262, FIRST_LINE = 0xfa, BLANK_LINE = 192, BYTES_OF_LINE = 65 };
 
 static bool copied(const struct iigs_hardware *hardware, unsigned bank, unsigned page)
@@ -118,12 +118,36 @@ static void shadow_write(void *context, uint32_t address, uint8_t value)
 
 /* IIgs Technical Note 39: 262 lines of 65 counts, of which the first six before line 0 and the 64 after the last lie in the
    vertical blank. The time is that of the processor, so a program that waits for a line sees each of them pass. */
-static void beam(const struct iigs_hardware *hardware, unsigned *line, unsigned *column)
+static uint64_t beam_count(const struct iigs_hardware *hardware)
 {
 	uint64_t micro = hardware->cpu->cycles * 1000 / (iigs_hardware_speed(hardware) / 1000);
-	uint64_t count = micro * 100 / 98 % (LINES * BYTES_OF_LINE);
+	return micro * 100 / 98;
+}
+
+static void beam(const struct iigs_hardware *hardware, unsigned *line, unsigned *column)
+{
+	uint64_t count = beam_count(hardware) % (LINES * BYTES_OF_LINE);
 	*line = (unsigned)(count / BYTES_OF_LINE);
 	*column = (unsigned)(count % BYTES_OF_LINE);
+}
+
+/* Toolbox Reference 2, chapter 16: bit 6 of the control byte of a line. GUESS: the interrupt comes at the beginning of the line. */
+uint64_t iigs_hardware_scan(struct iigs_hardware *hardware)
+{
+	enum { ABOVE = 0x100 - FIRST_LINE, ROWS = 200, BYTES = 0xe19d00, ASKS = 0x40 };
+	const uint8_t *bytes = hardware->memory->ram + BYTES;
+	uint64_t line = beam_count(hardware) / BYTES_OF_LINE;
+	/* A call that took long, or another speed */
+	if (hardware->scan_seen > line || !hardware->scan_enabled)
+		hardware->scan_seen = line;
+	if (line - hardware->scan_seen > LINES)
+		hardware->scan_seen = line - LINES;
+	while (hardware->scan_seen < line) {
+		unsigned y = (unsigned)(++hardware->scan_seen % LINES) - ABOVE;
+		hardware->scan_line |= y < ROWS && hardware->new_video & 0x80 && bytes[y] & ASKS;
+	}
+	uint64_t speed = iigs_hardware_speed(hardware) / 1000, micro = ((line + 1) * BYTES_OF_LINE * 98 + 99) / 100;
+	return (micro * speed + 999) / 1000 - hardware->cpu->cycles;
 }
 
 static uint8_t flag(bool on)
@@ -242,21 +266,39 @@ static uint8_t mouse_data(struct iigs_hardware *hardware)
    GUESS: the start of timers that still run starts them again. */
 enum { MIDDLE = 128, MOST = 255, STICK_PADDLES = 2 };
 
+/* The paddles are on the side of the machine that runs at 1 MHz: at the fast speed an access waits to get in step with it and then takes
+   one of its cycles (Technical Note 68). A loop of a program that counts while a timer runs depends on it: without the wait it is about
+   a tenth faster, and the far end of the joystick no longer fits in a byte. GUESS: half a slow cycle for the wait, 3 fast cycles in all. */
+static void slow_access(const struct iigs_hardware *hardware)
+{
+	enum { MORE = 3 };
+	if (hardware->speed & 0x80)
+		((struct iigs_cpu *)hardware->cpu)->cycles += MORE;
+}
+
 static void start_paddles(struct iigs_hardware *hardware)
 {
+	slow_access(hardware);
 	hardware->paddles_started = hardware->cpu->cycles;
 	hardware->paddles_used = true;
 }
 
 static bool paddle_runs(const struct iigs_hardware *hardware, unsigned paddle)
 {
-	/* The other two have nothing connected, so that their timers never end. */
-	if (paddle >= STICK_PADDLES)
+	const struct iigs_pad *pad = &hardware->pad;
+	/* Without a second stick the other two have nothing connected, so that their timers never end. */
+	if (paddle >= STICK_PADDLES && !(pad->attached && pad->second))
 		return true;
 	if (!hardware->paddles_used)
 		return false;
-	int way = paddle ? hardware->stick_y : hardware->stick_x;
-	unsigned position = way < 0 ? 0 : way ? MOST : MIDDLE;
+	unsigned position;
+	/* A stick of a controller that is out of the middle wins over the keys. */
+	if (paddle >= STICK_PADDLES || (pad->attached && (pad->paddle[0] != MIDDLE || pad->paddle[1] != MIDDLE))) {
+		position = pad->paddle[paddle];
+	} else {
+		int way = paddle ? hardware->stick_y : hardware->stick_x;
+		position = way < 0 ? 0 : way ? MOST : MIDDLE;
+	}
 	uint64_t passed = hardware->cpu->cycles - hardware->paddles_started, speed = iigs_hardware_speed(hardware);
 	/* The longest takes much less than a second; that also keeps the product small. */
 	return passed < speed && passed * 1000000 < (uint64_t)position * IIGS_PADDLE_STEP * speed;
@@ -268,6 +310,11 @@ static bool stick_button(const struct iigs_hardware *hardware)
 {
 	return hardware->stick_button && hardware->paddles_used &&
 		hardware->cpu->cycles - hardware->paddles_started < iigs_hardware_speed(hardware);
+}
+
+static bool pad_button(const struct iigs_hardware *hardware, unsigned button)
+{
+	return hardware->pad.attached && hardware->pad.buttons >> button & 1;
 }
 
 static uint8_t io_read(void *context, uint32_t address)
@@ -323,7 +370,7 @@ static uint8_t io_read(void *context, uint32_t address)
 	/* Hardware Reference, table 4-1. The interrupts of other sources do not show here. */
 	case 0x23:
 		return (uint8_t)(flag(hardware->scan_line && hardware->scan_enabled) | (hardware->scan_line ? SCAN_BIT : 0) |
-			(hardware->scan_enabled ? 2 : 0));
+			(hardware->scan_enabled ? SCAN_ON : 0));
 	case 0x24: return mouse_data(hardware);
 	case 0x25: return hardware->modifiers;
 	/* KMSTATUS in the same appendix; the interrupts that it could enable are off. */
@@ -345,14 +392,17 @@ static uint8_t io_read(void *context, uint32_t address)
 	case 0x36: return hardware->speed;
 	case 0x37: return hardware->dma_bank;
 	case 0x3c: case 0x3d: case 0x3e: case 0x3f: return iigs_doc_read(&hardware->doc, number - 0x3c);
-	case 0x61: return flag(hardware->button || (hardware->modifiers & IIGS_KEY_COMMAND) || stick_button(hardware));
-	case 0x62: return flag(hardware->modifiers & IIGS_KEY_OPTION);
+	case 0x61: return flag(hardware->button || (hardware->modifiers & IIGS_KEY_COMMAND) || stick_button(hardware) || pad_button(hardware, 0));
+	case 0x62: return flag((hardware->modifiers & IIGS_KEY_OPTION) || pad_button(hardware, 1));
 	case 0x31: return hardware->disk_interface;
 	case 0x32: return 0;
 	case 0x68: return iigs_hardware_state(hardware);
-	/* The joystick has two buttons. */
-	case 0x60: case 0x63: return 0;
-	case 0x64: case 0x65: case 0x66: case 0x67: return flag(paddle_runs(hardware, number - 0x64));
+	/* Firmware Reference, appendix D: switches 2 and 3. The joystick has two buttons, and a second one brings the third. */
+	case 0x60: return 0;
+	case 0x63: return flag(hardware->pad.second && pad_button(hardware, 2));
+	case 0x64: case 0x65: case 0x66: case 0x67:
+		slow_access(hardware);
+		return flag(paddle_runs(hardware, number - 0x64));
 	case 0x70:
 		start_paddles(hardware);
 		return 0;
@@ -422,6 +472,10 @@ static void io_write(void *context, uint32_t address, uint8_t value)
 	case 0x0f: hardware->alternate_charset = true; break;
 	case 0x21: hardware->monochrome = value; break;
 	case 0x22: hardware->text_color = value; break;
+	case 0x23:
+		(void)iigs_hardware_scan(hardware); /* the lines up to here count with the old state */
+		hardware->scan_enabled = value & SCAN_ON;
+		break;
 	case 0x29: hardware->new_video = value; break;
 	case 0x2b: hardware->language = value; break;
 	case 0x30:
@@ -434,10 +488,13 @@ static void io_write(void *context, uint32_t address, uint8_t value)
 		map(hardware);
 		break;
 	case 0x36: hardware->speed = value; break;
-	/* SCANINT in the same appendix: a zero in bit 5 ends the interrupt of a line. */
 	/* Hardware Reference, table 7-2: the other bits read as zero. */
 	case 0x31: hardware->disk_interface = value & 0xc0; break;
-	case 0x32: hardware->scan_line = hardware->scan_line && value & SCAN_BIT; break;
+	/* SCANINT in the same appendix: a zero in bit 5 ends the interrupt of a line. */
+	case 0x32:
+		if (!(value & SCAN_BIT))
+			hardware->scan_line = hardware->scan_served = false;
+		break;
 	case 0x68: iigs_hardware_set_state(hardware, value); break;
 	case 0x70: start_paddles(hardware); break;
 	/* The bank of cards that access the memory themselves, of which there are none */
@@ -478,17 +535,24 @@ void iigs_hardware_stick(struct iigs_hardware *hardware, int x, int y, bool butt
 	hardware->stick_button = button;
 }
 
+void iigs_hardware_pad(struct iigs_hardware *hardware, const struct iigs_pad *pad)
+{
+	hardware->pad = *pad;
+}
+
 void iigs_hardware_install(struct iigs_hardware *hardware, struct iigs_memory *memory, const struct iigs_cpu *cpu)
 {
 	hardware->memory = memory;
 	hardware->cpu = cpu;
 	hardware->key = hardware->modifiers = 0;
 	hardware->key_down = hardware->button = false;
-	hardware->scan_enabled = hardware->scan_line = false;
+	hardware->scan_enabled = hardware->scan_line = hardware->scan_served = false;
+	hardware->scan_seen = 0;
 	hardware->mouse_x = hardware->mouse_y = 0;
 	hardware->mouse_full = hardware->mouse_second = hardware->mouse_button = false;
 	hardware->stick_x = hardware->stick_y = 0;
 	hardware->stick_button = hardware->paddles_used = false;
+	memset(&hardware->pad, 0, sizeof(hardware->pad));
 	hardware->text = true;
 	/* GUESS: white on black; the user of the machine chooses the colors in its Control Panel. */
 	hardware->text_color = 0xf0;

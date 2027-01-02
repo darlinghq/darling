@@ -43,7 +43,7 @@ static const double kSampleRate = 44100;
 - (void)drawRect:(NSRect)dirty
 {
     NSRect bounds = [self bounds];
-    [[NSColor whiteColor] setFill];
+    [[NSColor controlBackgroundColor] setFill];
     NSRectFill(bounds);
     // a decibel scale from -60 dB to 0 dB
     double db = _doubleValue > 0 ? 20 * log10(_doubleValue) : -120;

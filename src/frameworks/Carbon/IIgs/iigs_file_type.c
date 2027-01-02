@@ -115,3 +115,16 @@ enum iigs_type_source iigs_file_type(const char *name, const uint8_t *prodos, co
 	}
 	return IIGS_TYPE_UNKNOWN;
 }
+
+/* GS/OS Reference, appendix F, the header of a segment, and figure F-2. The length of version 1 is in blocks of 512 bytes, the last of
+ * which can be cut off; see iigs_omf.c, which checks everything when the program is loaded. */
+bool iigs_file_is_load(const uint8_t header[IIGS_LOAD_HEADER_SIZE], uint64_t size)
+{
+	enum { BLOCK = 512, NUMBER_LENGTH = 14, VERSION = 15, NUMBER_ORDER = 32, SEGMENT = 34, SHORTEST = 55 };
+	unsigned version = header[VERSION];
+	uint64_t length = header[0] | (uint32_t)header[1] << 8 | (uint32_t)header[2] << 16 | (uint32_t)header[3] << 24;
+	if (version == 1)
+		length = length && size ? (length - 1) * BLOCK + 1 : 0;
+	return (version == 1 || version == 2) && length && length <= size && size >= SHORTEST && (version == 1 || length >= SHORTEST) &&
+		header[NUMBER_LENGTH] == 4 && !header[NUMBER_ORDER] && header[SEGMENT] == 1 && !header[SEGMENT + 1];
+}

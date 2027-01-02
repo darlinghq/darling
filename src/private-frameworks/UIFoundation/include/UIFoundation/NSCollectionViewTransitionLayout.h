@@ -17,12 +17,4 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
 #import <AppKit/NSCollectionViewLayout.h>
-#import <AppKit/AppKitIvarLayout.h>
-
-@interface NSCollectionViewTransitionLayout : NSCollectionViewLayout {
-    NS_LEGACY_IVAR_PAD(_NSCollectionViewTransitionLayoutReserved, 80)
-}
-
-@end

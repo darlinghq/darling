@@ -22,8 +22,9 @@
 //  - rows keep their 64-byte alignment and, where the host's pages are larger
 //    than 4 KiB, planes after the first start on a host page (so that each can be
 //    exported on its own), which IOSurfaceGetBaseAddressOfPlane reports;
-//  - the surface exports a DMA-BUF whose size is the allocation, and a mapping
-//    of it shows what the CPU wrote under a lock (the export is the memory, not
+//  - the surface exports a DMA-BUF that holds the allocation and three rows of
+//    room past it, up to a host page (for GPUs that work in blocks of rows), and
+//    a mapping of it shows what the CPU wrote under a lock (the export is the memory, not
 //    a copy);
 //  - a sweep of sizes around page boundaries, every one of which exports.
 // Negative control: a surface over the kernel's udmabuf limit (when the host
@@ -136,6 +137,25 @@ static long udmabufLimitMiB(void)
 	return limit;
 }
 
+// What the DMA-BUF of a whole surface holds: the allocation and, past it, room
+// for three more rows, up to a host page. A software rasterizer reads and writes
+// a render target in blocks of four rows, so the memory a GPU is given reaches
+// past the last row; that room is not part of the allocation size (see
+// IOSurfacePriv.h).
+static size_t exportedSize(IOSurfaceRef surface)
+{
+	size_t page = (size_t) getpagesize();
+	size_t planes = IOSurfaceGetPlaneCount(surface);
+	size_t widest = planes ? 0 : IOSurfaceGetBytesPerRow(surface);
+	for (size_t i = 0; i < planes; i++)
+	{
+		size_t bytesPerRow = IOSurfaceGetBytesPerRowOfPlane(surface, i);
+		if (bytesPerRow > widest)
+			widest = bytesPerRow;
+	}
+	return (IOSurfaceGetAllocSize(surface) + 3 * widest + page - 1) / page * page;
+}
+
 // The checks every exportable surface has to pass.
 static void checkSurface(const char* name, IOSurfaceRef surface)
 {
@@ -183,9 +203,9 @@ static void checkSurface(const char* name, IOSurfaceRef surface)
 			return;
 		}
 		if (i == 0)
-			CHECK(buffer.size == allocSize);
+			CHECK(buffer.size == exportedSize(surface));
 		else
-			CHECK(buffer.size % page == 0 && buffer.size <= allocSize);
+			CHECK(buffer.size % page == 0 && buffer.size <= exportedSize(surface));
 	}
 	_IOSurfaceDMABuf buffer;
 	if (!getBuffer(surface, 0, &buffer))

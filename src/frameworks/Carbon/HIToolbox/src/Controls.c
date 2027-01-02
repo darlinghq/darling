@@ -689,6 +689,27 @@ void RectRgn(RgnHandle region, const Rect* rect);
 void SectRgn(RgnHandle a, RgnHandle b, RgnHandle dest);
 void GetClip(RgnHandle region);
 void SetClip(RgnHandle region);
+RgnHandle GetPortClipRegion(CGrafPtr port, RgnHandle region);
+OSStatus ClipCGContextToRegion(CGContextRef context, const Rect* portRect, RgnHandle region);
+
+// The controls of a window that is not a compositing one are drawn in its port, so that the port's clip region limits them (Inside
+// Macintosh volume I, QuickDraw, "GrafPorts": no drawing in the port is outside clipRgn). The context is that of
+// _HIWindowBeginDrawing(), whose y axis points down.
+// Test: tests/src/hitoolbox_control_port_clip.c
+void _HIControlsClipToPort(CGContextRef context, WindowRef window)
+{
+	const Rect origin = { 0, 0, 0, 0 };
+	RgnHandle clip;
+
+	if (_HIWindowIsCompositing(window))
+		return;
+	clip = NewRgn();
+	GetPortClipRegion(GetWindowPort(window), clip);
+	CGContextScaleCTM(context, 1, -1);
+	ClipCGContextToRegion(context, &origin, clip);
+	CGContextScaleCTM(context, 1, -1);
+	DisposeRgn(clip);
+}
 
 // The list of the window's controls starts with the newest, and nextControl is the one made before (Macintosh Toolbox Essentials, Control
 // Manager, "The Control Record"). A control that is embedded in another one is in the list as any other is: the list is the
@@ -915,6 +936,7 @@ SInt32 _HIStandardControlDefinition(SInt16 varCode, ControlRef c, SInt16 message
 			int own = c->cls;
 
 			CGContextSaveGState(ctx);
+			_HIControlsClipToPort(ctx, c->window);
 			CGContextClipToRect(ctx, frame);
 			CGContextTranslateCTM(ctx, frame.origin.x, frame.origin.y);
 			c->cls = classes[variant];
@@ -4692,6 +4714,9 @@ static void drawControlsNow(ControlRef root, CGRect rect, ControlRef only)
 	if (!ctx)
 		return;
 	takeRecords(root);
+#ifndef __LP64__
+	_HIControlsClipToPort(ctx, window);
+#endif
 	if (only)
 		drawView(only, ctx, CGRectIntersection(rect, drawnFrame(only)), windowFrame(root), false, false);
 	else

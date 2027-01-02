@@ -169,8 +169,27 @@ static MenuID g_hilitedMenuID;
 
 static CFTypeID g_menuTypeID;
 
+// An item owns the IconRef or the image it is given; the other kinds of icons stay the program's (observed on macOS 10.14.4:
+// SetMenuItemIconHandle raises the owners of an IconRef and the retain count of an image). Test: carbon_menu_item_color_icons
+static void retainItemIcon(UInt8 type, Handle icon)
+{
+	if (icon && type == kMenuIconRefType)
+		AcquireIconRef((IconRef) icon);
+	else if (icon && type == kMenuCGImageRefType)
+		CGImageRetain((CGImageRef) icon);
+}
+
+static void releaseItemIcon(UInt8 type, Handle icon)
+{
+	if (icon && type == kMenuIconRefType)
+		ReleaseIconRef((IconRef) icon);
+	else if (icon && type == kMenuCGImageRefType)
+		CGImageRelease((CGImageRef) icon);
+}
+
 static void freeItem(struct MenuItem* item)
 {
+	releaseItemIcon(item->iconType, item->icon);
 	if (item->title)
 		CFRelease(item->title);
 	if (item->submenu)
@@ -1242,7 +1261,7 @@ MenuRef GetApplicationDockTileMenu(void)
 	return g_dockTileMenu;
 }
 
-// The icon of an item (drawn for the types itemIcon() of MenuTracking.m knows). The handle stays the program's. An item that
+// The icon of an item (drawn for the types itemIcon() of MenuTracking.m knows). An item that
 // is not there is paramErr (observed on Mojave 10.14.4 i386).
 OSStatus SetMenuItemIconHandle(MenuRef inMenu, MenuItemIndex inItem, UInt8 inIconType, Handle inIconHandle)
 {
@@ -1250,6 +1269,8 @@ OSStatus SetMenuItemIconHandle(MenuRef inMenu, MenuItemIndex inItem, UInt8 inIco
 		return paramErr;
 	struct MenuItem* item = itemAt(inMenu, inItem);
 
+	retainItemIcon(inIconType, inIconHandle);
+	releaseItemIcon(item->iconType, item->icon);
 	item->iconType = inIconType;
 	item->icon = inIconHandle;
 	_HIMenuChanged(inMenu);
@@ -2854,6 +2875,7 @@ static OSStatus copyMenuItem(struct MenuItem* to, const struct MenuItem* from)
 	*to = *from;
 	to->properties = NULL;
 	to->propertyCount = 0;
+	retainItemIcon(to->iconType, to->icon);
 	if (to->title)
 		CFRetain(to->title);
 	if (to->submenu)

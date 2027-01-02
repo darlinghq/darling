@@ -255,8 +255,8 @@ static unsigned gray_index(RGBColor c, unsigned mask)
 	return ((0xFFFFu - luminance(c)) * mask + 0x7FFFu) / 0xFFFFu;
 }
 
-// The color of an index in a color table: an entry of a table that is indexed by position (the device flag), or the
-// entry with that value
+// The color of an index in a color table: an entry of a table that is indexed by position (the device flag, or a table that names
+// palette entries, whose value fields are those), or the entry with that value
 static Boolean ctab_color(CTabHandle t, unsigned index, RGBColor *c)
 {
 	if (!t || !*t)
@@ -265,7 +265,7 @@ static Boolean ctab_color(CTabHandle t, unsigned index, RGBColor *c)
 	unsigned n = (unsigned) ct->ctSize + 1;
 	if (n > 256)
 		return false;
-	if (ct->ctFlags & 0x8000) {
+	if (ct->ctFlags & (0x8000 | kQDColorTablePalette)) {
 		if (index >= n)
 			return false;
 		*c = ct->ctTable[index].rgb;
@@ -488,6 +488,12 @@ static Boolean pattern_bit(const QDPattern *pat, int x, int y)
 // that draw with the pen, background or fill pixel pattern of a port)
 static __thread QDPixPatHandle gPix;
 
+static short screen_depth(void)
+{
+	GDHandle gd = GetMainDevice();
+	return gd && *gd && (*gd)->gdPMap && *(*gd)->gdPMap ? (*(*gd)->gdPMap)->pixelSize : 0;
+}
+
 // Pattern transfer of a color of a pixel pattern. The transfer modes work on the inverted values, in which black is
 // the set bit, as for bit patterns: patOr keeps the darker of the destination and the pattern, and so on (observed on
 // Mac OS X 10.14.4, tier 2, probe pp1.c; test qd_pixel_patterns). The modes that are not pattern copies, ors, xors or
@@ -542,11 +548,19 @@ static void pattern_pixel(struct QDPort *p, int x, int y, const QDPattern *pat, 
 	Boolean bit;
 	if (gPix) {
 		RGBColor c;
-		int kind = QDPixPatColor(gPix, x - p->patternOrigin.h, y - p->patternOrigin.v, &c, &bit);
+		short own;
+		int kind = QDPixPatColor(gPix, (GrafPtr) p, x - p->patternOrigin.h, y - p->patternOrigin.v, &c, &own, &bit);
 		if (kind == 0)
 			return;
 		if (kind == 2) {
-			color_pattern_pixel(p, a, shift, c, mode);
+			// (the index of a palette entry is that of the screen's table)
+			if (own >= 0 && mode == kPatCopy && p->pixMap.pixelSize <= 8 && p->pixMap.pixelSize == screen_depth()) {
+				unsigned mask = (1u << p->pixMap.pixelSize) - 1;
+				p->changed = true;
+				a[0] = (uint8_t) ((a[0] & ~(mask << shift)) | (((unsigned) own & mask) << shift));
+			} else {
+				color_pattern_pixel(p, a, shift, c, mode);
+			}
 			return;
 		}
 	} else {
@@ -1606,13 +1620,14 @@ static Boolean sample_source(struct QDPort *rs, const Rect *srcRect, const struc
 	return true;
 }
 
-// Whether the pixel values of the two maps mean the same colors: both are 8-bit indexed and their color tables are the same table or
-// carry the same seed. QuickDraw copies the pixel values as they are then, without a trip through colors (Imaging With QuickDraw,
+// Whether the pixel values of the two maps mean the same colors: both are indexed, of the same depth of 2, 4 or 8 bits, and their color
+// tables are the same table or carry the same seed. QuickDraw copies the pixel values as they are then, without a trip through colors (Imaging With QuickDraw,
 // "Color Tables" and the table seed). A trip through colors would give an index that has the same color as the pixel's, which is a
 // different pixel when the program gives entries of equal colors different meanings later (palette changes).
 static Boolean same_indexes(const struct QDPort *s, const struct QDPort *d)
 {
-	if (s->pixMap.pixelSize != 8 || d->pixMap.pixelSize != 8 || !s->pixMap.pmTable || !d->pixMap.pmTable ||
+	const int depth = s->pixMap.pixelSize;
+	if ((depth != 2 && depth != 4 && depth != 8) || d->pixMap.pixelSize != depth || !s->pixMap.pmTable || !d->pixMap.pmTable ||
 			!*s->pixMap.pmTable || !*d->pixMap.pmTable)
 		return false;
 	return s->pixMap.pmTable == d->pixMap.pmTable || (*s->pixMap.pmTable)->ctSeed == (*d->pixMap.pmTable)->ctSeed;
@@ -1711,7 +1726,8 @@ static Boolean copy_rows(struct QDPort *s, struct QDPort *d, const Rect *dstRect
 		RgnHandle maskRgn, Boolean useClip)
 {
 	int size = d->pixMap.pixelSize;
-	if (s->pixMap.pixelSize != size
+	// (the rows of the maps of fewer than 8 bits per pixel do not start on byte boundaries everywhere)
+	if (s->pixMap.pixelSize != size || size < 8
 			|| !(indexes || ((size == 16 || size == 32) && s->pixMap.pixelFormat == d->pixMap.pixelFormat)))
 		return false;
 	RgnHandle regions[3] = { maskRgn, useClip ? d->visRgn : NULL, useClip ? d->clipRgn : NULL };
@@ -1976,24 +1992,17 @@ static void callCustomXFer(struct QDPort *d, const Rect *bounds, int x, int y, c
 // The pixel values of a map whose color table names palette entries, for a copy into a port with a palette
 struct PaletteLink { RGBColor color; short index; Boolean linked; };
 
-enum { kQDColorTablePalette = 0x4000 };	// ctFlags: the value fields of the table are palette entries
-
-static short screen_depth(void)
-{
-	GDHandle gd = GetMainDevice();
-	return gd && *gd && (*gd)->gdPMap && *(*gd)->gdPMap ? (*(*gd)->gdPMap)->pixelSize : 0;
-}
-
 // A color table with bit 14 of ctFlags set is a table of palette entries: the position in the table is the pixel value and the value
 // field names the entry of the palette of the port that is drawn into. A pixel of an animated or explicit entry gets the entry's own
 // index of the screen, so that AnimatePalette and AnimateEntry change what a program composed off the screen and copied; any other
 // entry gives its color (Apple's "develop", January 1990, "All About the Palette Manager", and Winter 1991, "Palette Manager Animation";
-// Inside Macintosh volume VI, chapter 20). Returns NULL when the copy is an ordinary one.
-// GUESS: a port without a palette, and an entry that its palette does not have, take the colors of the table itself.
+// Inside Macintosh volume VI, chapter 20). Returns NULL when the copy is an ordinary one. A port without any palette takes the colors of
+// the table itself (QDPaletteLinkedEntry).
 static struct PaletteLink *palette_link(const struct QDPort *s, struct QDPort *d)
 {
 	CTabHandle table = s->pixMap.pmTable;
-	if (s->pixMap.pixelSize > 8 || !table || !*table || !((*table)->ctFlags & kQDColorTablePalette) || !GetPalette((WindowRef) d))
+	if (s->pixMap.pixelSize > 8 || !table || !*table || !((*table)->ctFlags & kQDColorTablePalette)
+			|| !QDPortHasPalette((GrafPtr) d))
 		return NULL;
 	struct PaletteLink *link = calloc(256, sizeof(*link));
 	if (!link)
@@ -2171,11 +2180,17 @@ static void copy_pixels(const BitMap *srcBits, const BitMap *dstBits, const Rect
 			int dx = dstRect->left + x, sx = srcRect->left + cols[x].src.nearest;
 			RGBColor o;
 			if (raw || keep) {
-				int shift_;
-				uint8_t *da = pixel_at(d, dx, dy, &shift_);
+				int from_, to_;
+				uint8_t *da = pixel_at(d, dx, dy, &to_);
 				if (!da) continue;
-				uint8_t *sa = pixel_at(rs, sx, sy, &shift_);
+				uint8_t *sa = pixel_at(rs, sx, sy, &from_);
 				if (!sa) continue;
+				if (raw && d->pixMap.pixelSize < 8) {
+					uint8_t v = (uint8_t) ((*sa >> from_) & ((1u << d->pixMap.pixelSize) - 1));
+					copyRawPixel(da, to_, &v, 0, d->pixMap.pixelSize);
+					d->changed = true;
+					continue;
+				}
 				if (raw || same_color_at(rs, d, *sa)) {
 					*da = *sa;
 					d->changed = true;
@@ -2534,7 +2549,7 @@ GWorldFlags UpdateGWorld(GWorldPtr *world, short depth, const Rect *bounds, CTab
 		return result;
 	}
 	GWorldPtr fresh = NULL;
-	if (NewGWorld(&fresh, depth, bounds, ctab, gd, native ? kNativeEndianPixMap : 0) != noErr) return kGwFlagErr;
+	if (QDNewWorldAt(&fresh, depth, bounds, ctab, gd, native ? kNativeEndianPixMap : 0) != noErr) return kGwFlagErr;
 	if (flags & (kClipPix | kStretchPix)) {
 		Rect src = old->portRect, dst = PORT_FROM(fresh)->portRect;
 		if (flags & kClipPix) {

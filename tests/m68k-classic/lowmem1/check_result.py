@@ -14,12 +14,12 @@ try:
     data = open(path, "rb").read()
 except OSError:
     data = b""
-if len(data) != 68:
-    bad.append("the result record is %d bytes, not 68 (the application did not reach its end)" % len(data))
+if len(data) != 84:
+    bad.append("the result record is %d bytes, not 84 (the application did not reach its end)" % len(data))
 else:
     (magic, dbl, caret, row, rowbytes, monkey, paint, mask, offset, aph, msg, count, theport, black, white, gray, lo3, strip, soundglue) = \
         struct.unpack(">4sIIHHHHIIIHHIIIIIII", data[:64])
-    minusone = struct.unpack(">I", data[64:])[0]
+    minusone, dbra, scc, scsi, vres, hres, curres, noalert, cleared = struct.unpack(">I5H2hH", data[64:])
     if magic != b"LMG1":
         bad.append("bad magic %r" % magic)
     if dbl != 32 or caret != 32:
@@ -48,6 +48,16 @@ else:
         bad.append("SoundGlue is 0x%08x, not the unavailable sentinel 0xffffffff (QUIRK C158)" % soundglue)
     if minusone != 0xFFFFFFFF:
         bad.append("MinusOne is 0x%08x, not the Memory Manager's long constant 0xffffffff" % minusone)
+    if (dbra, scc, scsi) != (4166, 1000, 1000):
+        bad.append("TimeDBRA, TimeSCCDB and TimeSCSIDB are %d, %d and %d, not 4166, 1000 and 1000 (GUESS.tsv C176)" % (dbra, scc, scsi))
+    if (vres, hres) != (72, 72):
+        bad.append("ScrVRes and ScrHRes are %d and %d, not 72 dots per inch" % (vres, hres))
+    if curres <= 0:
+        bad.append("CurResFile is %d, not the application's resource file" % curres)
+    if noalert != -1:
+        bad.append("StopAlert without an ALRT resource returned %d, not -1 (Macintosh Toolbox Essentials, StopAlert)" % noalert)
+    if cleared != 1:
+        bad.append("NewHandleClear gave no block of zeros")
 if bad:
     print("FAIL: lowmem1")
     for b in bad:

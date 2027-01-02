@@ -303,6 +303,7 @@ EMAILFOUNDATION_EXPORT @interface _EFSamplingObservable : EFObservable @end
 @interface NSArray (EmailFoundationAdditions)
 - (BOOL)ef_all:(BOOL (^)(id object))test;
 - (BOOL)ef_any:(BOOL (^)(id object))test;
+- (id)ef_firstObjectPassingTest:(BOOL (^)(id object))test;
 - (NSArray *)ef_filter:(BOOL (^)(id object))test;
 - (NSArray *)ef_map:(id (^)(id object))map;
 - (NSArray *)ef_compactMap:(id (^)(id object))map;
@@ -325,6 +326,16 @@ EMAILFOUNDATION_EXPORT @interface _EFSamplingObservable : EFObservable @end
 
 @interface NSMutableSet (EmailFoundationAdditions)
 - (void)ef_removeObjectsInArray:(NSArray *)array;
+@end
+
+// GUESS: the types of both categories (see PROVENANCE.md).
+@interface EFDebouncer (Debounce)
+- (instancetype)initWithTimeInterval:(NSTimeInterval)interval scheduler:(id)scheduler startAfter:(BOOL)startAfter block:(void (^)(id result))block;
+- (void)debounceResult:(id)result;
+@end
+
+@interface _EFManualObservable (Replay)
+- (id)replay:(NSUInteger)count;
 @end
 
 #endif

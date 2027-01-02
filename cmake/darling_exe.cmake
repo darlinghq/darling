@@ -8,8 +8,9 @@ include(architecture)
 
 # darling_executable_archs(<out-var>): the slices executables are built for: the enabled 64-bit ones. Only a
 # build of some slices of Darling (DARLING_SKIP_EMPTY_SLICES, the per-slice CI) can have none, and builds
-# the enabled 32-bit one then; the staging of the CI drops those executables, except the fat ones listed
-# in fat-executables.txt. Objects an executable links (an object library, say) must be built for these slices.
+# the enabled 32-bit one then; the staging of the CI drops those executables, except the ones listed in
+# fat-executables.txt: the fat ones, and those whose ARCHS name the 32-bit slice. Objects an executable
+# links (an object library, say) must be built for these slices.
 function(darling_executable_archs out)
 	if (DARLING_ARCHS_64BIT OR NOT DARLING_SKIP_EMPTY_SLICES)
 		set(${out} ${DARLING_ARCHS_64BIT} PARENT_SCOPE)
@@ -33,6 +34,10 @@ FUNCTION(add_darling_executable exe)
 
 	if ("ARCHS" IN_LIST ARGN)
 		darling_archs(exe_archs ARCHS ${EXE_ARCHS})
+		# A 32-bit program that was asked for: the staging of the CI keeps it.
+		if (DARLING_ARCHS_32BIT AND DARLING_ARCHS_32BIT IN_LIST exe_archs)
+			darling_note_fat_targets(${exe})
+		endif ()
 	else ()
 		darling_executable_archs(exe_archs)
 	endif ()

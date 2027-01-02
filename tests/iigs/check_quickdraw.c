@@ -990,6 +990,37 @@ static uint32_t free_memory(void)
 	return summary(&m, 0x1b);
 }
 
+static uint8_t new_video = 0x01;
+
+static uint8_t video_read(void *context, uint32_t address)
+{
+	(void)context;
+	return address == 0xe0c029 ? new_video : 0;
+}
+
+static void video_write(void *context, uint32_t address, uint8_t value)
+{
+	(void)context;
+	if (address == 0xe0c029)
+		new_video = value;
+}
+
+/* GrafOn and GrafOff move the switch of the display, which needs no QDStartUp. */
+static void graphics_switch(void)
+{
+	uint8_t (*read)(void *, uint32_t) = m.memory->io_read;
+	void (*write)(void *, uint32_t, uint8_t) = m.memory->io_write;
+	m.memory->io_read = video_read;
+	m.memory->io_write = video_write;
+	CHECK(!TOOL(0x0604));
+	TOOL(0x0a04);
+	CHECK(!tool_error && (new_video & 0xc0) == 0xc0 && (new_video & 1));
+	TOOL(0x0b04);
+	CHECK(!tool_error && !(new_video & 0x80) && (new_video & 1));
+	m.memory->io_read = read;
+	m.memory->io_write = write;
+}
+
 /* A start that fails and a shutdown leave nothing behind. */
 static void starting(void)
 {
@@ -1096,6 +1127,7 @@ int main(void)
 	port_records();
 	TOOL(0x0304);
 	CHECK(tool_error == 0 && TOOL(0x0604) == 0);
+	graphics_switch();
 	starting();
 	screen_pictures();
 	iigs_qd_destroy(&qd);

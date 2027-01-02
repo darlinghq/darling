@@ -18,28 +18,32 @@
 */
 
 #import <UIFoundation/NSCollectionViewUpdateItem.h>
-#import <darling-stub-forwarding.h>
+#import "NSCollectionViewLayoutPrivate.h"
 
 @implementation NSCollectionViewUpdateItem
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
-{
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+@synthesize indexPathBeforeUpdate = _indexPathBeforeUpdate;
+@synthesize indexPathAfterUpdate = _indexPathAfterUpdate;
+@synthesize updateAction = _updateAction;
+
+- (instancetype) init {
+    return [self _initWithAction: NSCollectionUpdateActionInsert before: nil after: nil];
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation
-{
-    DarlingStubForwardInvocation(self, anInvocation);
+- (instancetype) _initWithAction: (NSCollectionUpdateAction) action
+                          before: (NSIndexPath *) before after: (NSIndexPath *) after {
+    if ((self = [super init])) {
+        _updateAction = action;
+        _indexPathBeforeUpdate = [before copy];
+        _indexPathAfterUpdate = [after copy];
+    }
+    return self;
 }
 
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
-{
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
-}
-
-+ (void)forwardInvocation:(NSInvocation *)anInvocation
-{
-    DarlingStubForwardInvocation(self, anInvocation);
+- (void) dealloc {
+    [_indexPathBeforeUpdate release];
+    [_indexPathAfterUpdate release];
+    [super dealloc];
 }
 
 @end

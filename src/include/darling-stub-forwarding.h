@@ -96,4 +96,11 @@ static inline id DarlingStubSharedObject(Class cls)
 	return DarlingStubSharedObjectForSelector(cls, @selector(new));
 }
 
+// The log line of a method that is only a stub, once for each method.
+#define DARLING_NOT_IMPLEMENTED() do { \
+	static dispatch_once_t darlingOnce; \
+	const char *darlingMethod = __func__; \
+	dispatch_once(&darlingOnce, ^{ NSLog(@"Darling: %s is not implemented (stub)", darlingMethod); }); \
+} while (0)
+
 #endif

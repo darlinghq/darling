@@ -31,7 +31,8 @@ set(metal_tests
 	texture_sampler_arrays
 	texture_creation_busy_queue
 	tile_functions
-)
+
+	events_fences heaps mtl_sim_implementation texture_buffer_source)
 
 set(metal_dir "${CMAKE_SOURCE_DIR}/src/external/metal")
 set(metal_data "${CMAKE_CURRENT_BINARY_DIR}/data")
@@ -65,7 +66,7 @@ foreach (name IN LISTS metal_tests)
 	target_compile_options(metal_${name}_test PRIVATE
 		-fno-objc-arc -Wno-deprecated-declarations -Wno-nullability-completeness)
 	target_link_libraries(metal_${name}_test system objc Foundation Metal)
-	if (name STREQUAL "texture_creation_busy_queue")
+	if (name MATCHES "^(texture_creation_busy_queue|mtl_sim_implementation)$")
 		target_link_libraries(metal_${name}_test IOSurface)
 	elseif (name MATCHES "^(imageblock_api|imageblock_slices|normalized_packing|tile_functions)$")
 		target_link_libraries(metal_${name}_test CoreVideo IOSurface IOKit)
@@ -116,5 +117,21 @@ if (TARGET MetalPerformanceShaders)
 			add_test(NAME ${target} COMMAND $<TARGET_FILE:darling> exec $<TARGET_FILE:${target}>)
 			set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
 		endforeach()
+	endforeach()
+endif()
+
+# MPSImageConversion with a colour conversion, from darling-metal's test/mps-image-conversion
+if (TARGET MetalPerformanceShaders AND EXISTS "${CMAKE_SOURCE_DIR}/src/external/metal/test/mps-image-conversion/main.m")
+	foreach (arch IN ITEMS x86_64 i386)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target mps_image_conversion_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES "${CMAKE_SOURCE_DIR}/src/external/metal/test/mps-image-conversion/main.m")
+		target_link_libraries(${target} system objc Foundation Metal MetalPerformanceShaders CoreGraphics)
+		target_compile_definitions(${target} PRIVATE __ASSERT_MACROS_DEFINE_VERSIONS_WITHOUT_UNDERSCORES=0)
+		target_compile_options(${target} PRIVATE -fno-objc-arc)
+		add_test(NAME ${target} COMMAND $<TARGET_FILE:darling> exec $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
 	endforeach()
 endif()

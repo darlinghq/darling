@@ -165,6 +165,20 @@ int cfm_bridge_call_named(const struct cfm_bridge_env *env, const char *name, co
 	return status;
 }
 
+/* The parameters of the routine that CallUniversalProc gets: six in registers and, in a call through the gate, two more from the caller's
+   stack. Returns how many there are. */
+static unsigned universal_params(const uint32_t args[CFM_BRIDGE_ARGS], uint32_t params[CFM_MM_CALL_PARAMS])
+{
+	const uint32_t *stack = cfm_bridge_stack_args(args);
+
+	memset(params, 0, CFM_MM_CALL_PARAMS * sizeof params[0]);
+	memcpy(params, args + 2, CFM_MM_REG_PARAMS * sizeof params[0]);
+	if (stack == NULL)
+		return CFM_MM_REG_PARAMS;
+	memcpy(params + CFM_MM_REG_PARAMS, stack, (CFM_MM_CALL_PARAMS - CFM_MM_REG_PARAMS) * sizeof params[0]);
+	return CFM_MM_CALL_PARAMS;
+}
+
 /* CallUniversalProc of the descriptor of a trap: the routine that serves the trap runs, with the parameters the procedure
    information describes. The bridge routine of the same name is the one an import of it would get, else the routine of the Toolbox
    images (Carbon's); a trap that neither has is reported by name. */
@@ -173,15 +187,16 @@ static const char *call_trap(const struct cfm_bridge_env *env, const struct clas
 {
 	static _Thread_local char message[200];
 	struct cfm_procinfo info;
-	uint32_t slots[CFM_BRIDGE_ARGS] = { 0 }, r3 = 0;
+	uint32_t params[CFM_MM_CALL_PARAMS], slots[CFM_BRIDGE_ARGS] = { 0 }, r3 = 0;
+	unsigned available = universal_params(args, params);
 	enum cfm_mm_status st = cfm_procinfo_decode(args[1], &info);
 	const char *m;
 
 	if (st != CFM_MM_OK)
 		return mm_refusal("CallUniversalProc", st);
-	if (info.count > CFM_MM_REG_PARAMS)
+	if (info.count > available)
 		return mm_refusal("CallUniversalProc", CFM_MM_ERR_STACK_PARAMS);
-	memcpy(slots, args + 2, info.count * sizeof slots[0]);
+	memcpy(slots, params, info.count * sizeof slots[0]);
 	r3 = slots[0];
 	switch (cfm_bridge_call_named(env, trap->name, slots, &r3, &m)) {
 	case -1:
@@ -250,6 +265,32 @@ static void prepared_add(uint32_t at, uint32_t length, const uint8_t *container,
 	pthread_mutex_unlock(&prepared_lock);
 }
 
+const char *cfm_bridge_prepare_fragment(const struct cfm_bridge_env *env, uint32_t address, uint32_t *vector)
+{
+	static _Thread_local char message[240];
+	struct cfm_connection *connection = NULL;
+	uint32_t length = cfm_pef_container_length(guest_read, (void *)env, address), at;
+	const uint8_t *container = length != 0 ? env->guest(env->ctx, address, length) : NULL;
+	int16_t err;
+
+	if (container == NULL)
+		return "CallUniversalProc: the routine descriptor needs its fragment prepared, and its procDescriptor is not a PEF container";
+	if ((*vector = prepared_main(address, length, container)) != 0)
+		return NULL;
+	if (env->fragments == NULL)
+		return "CallUniversalProc: the routine descriptor needs its fragment prepared, and this environment has no fragment table";
+	err = cfm_get_mem_fragment(env->fragments, container, length, "", CFM_LOAD_PRIVATE, &connection, &at);
+	if (err != CFM_FRAG_OK || at == 0) {
+		snprintf(message, sizeof message, err != CFM_FRAG_OK
+			? "CallUniversalProc: the fragment of the routine descriptor cannot be prepared (error %d)"
+			: "CallUniversalProc: the fragment of the routine descriptor has no main symbol", (int)err);
+		return message;
+	}
+	*vector = at;
+	prepared_add(address, length, container, at);
+	return NULL;
+}
+
 /* CallUniversalProc of a static RoutineDescriptor: a descriptor that is data in a code resource or a fragment's data section and not one
    that NewRoutineDescriptor made ("Inside Macintosh: PowerPC System Software", Mixed Mode Manager, "Routine Descriptors" and "Routine
    Flags"). The PowerPC record is the routine (the descriptor of a 68K routine alone was served earlier, by the 68K engine); its
@@ -258,10 +299,9 @@ static void prepared_add(uint32_t at, uint32_t length, const uint8_t *container,
    is called with the record's procedure information. *handled is zero when upp is no descriptor at all. */
 static const char *call_static_descriptor(const struct cfm_bridge_env *env, const uint32_t args[CFM_BRIDGE_ARGS], uint32_t *result, int *handled)
 {
-	static _Thread_local char message[240];
+	const char *message;
 	struct cfm_rd_record r;
-	uint32_t proc, vector, thunk, length, at;
-	const uint8_t *container;
+	uint32_t params[CFM_MM_CALL_PARAMS], proc, vector, thunk;
 	enum cfm_mm_status st;
 
 	*handled = 0;
@@ -272,31 +312,11 @@ static const char *call_static_descriptor(const struct cfm_bridge_env *env, cons
 		return "CallUniversalProc: the descriptor holds a 68K routine only, and there is no 68K emulator here";
 	proc = cfm_rd_proc_address(args[0], &r);
 	vector = proc;
-	if (r.flags & CFM_RD_FLAG_NEEDS_PREPARING) {
-		struct cfm_connection *connection = NULL;
-		int16_t err;
-
-		length = cfm_pef_container_length(guest_read, (void *)env, proc);
-		container = length != 0 ? env->guest(env->ctx, proc, length) : NULL;
-		if (container == NULL)
-			return "CallUniversalProc: the routine descriptor needs its fragment prepared, and its procDescriptor is not a PEF container";
-		if ((vector = prepared_main(proc, length, container)) == 0) {
-			if (env->fragments == NULL)
-				return "CallUniversalProc: the routine descriptor needs its fragment prepared, and this environment has no fragment table";
-			err = cfm_get_mem_fragment(env->fragments, container, length, "", CFM_LOAD_PRIVATE, &connection, &at);
-			if (err != CFM_FRAG_OK || at == 0) {
-				snprintf(message, sizeof message, err != CFM_FRAG_OK
-					? "CallUniversalProc: the fragment of the routine descriptor cannot be prepared (error %d)"
-					: "CallUniversalProc: the fragment of the routine descriptor has no main symbol", (int)err);
-				return message;
-			}
-			vector = at;
-			prepared_add(proc, length, container, vector);
-		}
-	}
+	if (r.flags & CFM_RD_FLAG_NEEDS_PREPARING && (message = cfm_bridge_prepare_fragment(env, proc, &vector)) != NULL)
+		return message;
 	if (!cfm_upp_thunk(env->upp, vector, &thunk))
 		return "CallUniversalProc: out of memory for a routine descriptor";
-	st = cfm_call_universal(env->upp, env->call, env->ctx, thunk, r.proc_info, args + 2, result);
+	st = cfm_call_universal(env->upp, env->call, env->ctx, thunk, r.proc_info, params, universal_params(args, params), result);
 	return st == CFM_MM_OK ? NULL : mm_refusal("CallUniversalProc", st);
 }
 
@@ -317,12 +337,27 @@ static int is_mapped(const struct cfm_bridge_env *env, uint32_t address)
 	return word != NULL && msync((void *)((uintptr_t)word & ~(page_size - 1)), 1, MS_ASYNC) == 0;
 }
 
-/* CallUniversalProc(proc, procInfo, ...): the parameters are r5 to r10 */
+/* CallUniversalProc of a 68K routine, a descriptor or (code) a bare address */
+static const char *call_68k(const struct cfm_bridge_env *env, const uint32_t args[CFM_BRIDGE_ARGS], int code, uint32_t *result)
+{
+	uint32_t params[CFM_MM_CALL_PARAMS];
+	unsigned available = universal_params(args, params);
+	struct cfm_procinfo info;
+
+	/* a procedure information that does not decode is the engine's to report */
+	if (cfm_procinfo_decode(args[1], &info) == CFM_MM_OK && info.count > available)
+		return mm_refusal("CallUniversalProc", CFM_MM_ERR_STACK_PARAMS);
+	return (code ? env->m68k->call_code : env->m68k->call)(env->m68k->ctx, args[0], args[1], params, result);
+}
+
+/* CallUniversalProc(proc, procInfo, ...): the parameters are r5 to r10 and then the caller's stack */
 static const char *call_universal_proc(const struct cfm_bridge_env *env, const uint32_t args[CFM_BRIDGE_ARGS],
 	uint32_t *result)
 {
 	enum cfm_mm_status st;
 	const struct classic_tb_trap *trap;
+	uint32_t params[CFM_MM_CALL_PARAMS];
+	unsigned available;
 
 	if (env->upp == NULL || env->call == NULL)
 		return "CallUniversalProc: this environment has no routine descriptor pool or no way to call code";
@@ -330,7 +365,8 @@ static const char *call_universal_proc(const struct cfm_bridge_env *env, const u
 		return call_trap(env, trap, args, result);
 	/* 68K code: a descriptor of a 68K routine */
 	if (env->m68k != NULL && env->m68k->is_68k(env->m68k->ctx, args[0]))
-		return env->m68k->call(env->m68k->ctx, args[0], args[1], args + 2, result);
+		return call_68k(env, args, 0, result);
+	available = universal_params(args, params);
 	if (!cfm_upp_is_thunk(env->upp, args[0])) {
 		static _Thread_local char message[80];
 		int handled;
@@ -344,6 +380,11 @@ static const char *call_universal_proc(const struct cfm_bridge_env *env, const u
 
 		if (handled)
 			return why;
+		/* a function of Darling: a Toolbox call gave its address to the program as a universal procedure pointer */
+		if (env->is_native != NULL && args[0] != 0 && env->is_native(env->ctx, args[0])) {
+			st = cfm_call_native(env->call, env->ctx, args[0], args[1], params, available, result);
+			return st == CFM_MM_OK ? NULL : mm_refusal("CallUniversalProc", st);
+		}
 		/* A universal procedure pointer is the address of a routine descriptor or an ordinary 68K procedure pointer, and a
 		   PowerPC program calls the latter through CallUniversalProc too ("Inside Macintosh: PowerPC System Software", chapter 2) */
 		if (env->m68k != NULL && args[0] != 0 && !starts_with_mixed_mode_trap(env, args[0])) {
@@ -352,10 +393,10 @@ static const char *call_universal_proc(const struct cfm_bridge_env *env, const u
 				snprintf(message, sizeof message, "CallUniversalProc: there is no routine at 0x%08x, an odd address", (unsigned)args[0]);
 				return message;
 			}
-			return env->m68k->call_code(env->m68k->ctx, args[0], args[1], args + 2, result);
+			return call_68k(env, args, 1, result);
 		}
 	}
-	st = cfm_call_universal(env->upp, env->call, env->ctx, args[0], args[1], args + 2, result);
+	st = cfm_call_universal(env->upp, env->call, env->ctx, args[0], args[1], params, available, result);
 	return st == CFM_MM_OK ? NULL : mm_refusal("CallUniversalProc", st);
 }
 
@@ -698,6 +739,9 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "LMGetVCBQHdr", cfm_tb_get_vcb_q_hdr },
 	{ "InterfaceLib", "GetVCBQHdr", cfm_tb_get_vcb_q_hdr },
 	{ "InterfaceLib", "GetDrvQHdr", cfm_tb_get_drv_q_hdr },
+	/* the same as the accessor of the low-memory global DrvQHdr */
+	{ "InterfaceLib", "LMGetDrvQHdr", cfm_tb_get_drv_q_hdr },
+	{ "InterfaceLib", "LMSetTheZone", cfm_tb_set_zone },
 	{ "InterfaceLib", "LMGetCurrentA5", cfm_tb_lm_get_current_a5 },
 	{ "InterfaceLib", "InitCM", cfm_tb_unimplemented },
 	{ "InterfaceLib", "InitCRM", cfm_tb_unimplemented },
@@ -878,6 +922,7 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "OTClientUtilLib", "OTExitPatchPriv", nothing_to_do },  /* the process ends with its endpoints (GUESS T22) */
 	{ "OTClientLib", "OTOpenEndpointPriv", cfm_tb_open_endpoint },
 	{ "OTClientLib", "OTCloseProviderPriv", cfm_tb_close_provider },
+	{ "OTInetClientLib", "OTOpenInternetServicesPriv", cfm_tb_open_internet_services },
 	/* package 1: Script Manager, Text Utilities (and their old names), Text Services Manager, Dictionary Manager */
 #include "cfm_pkg1_rows.inc"
 	/* package 2: AppleTalk and Ethernet, Slot Manager */
@@ -892,6 +937,7 @@ static const struct cfm_bridge_routine routines[] = {
 #include "cfm_pkg6_rows.inc"
 #include "cfm_pkg7_rows.inc"
 #include "cfm_lm_rows.inc"
+#include "cfm_c_forms_rows.inc"
 	{ "MixedMode", CFM_BRIDGE_CALL_68K, call_68k_direct },
 	{ NEW_UPP_LIBRARY, "New<X>UPP", new_upp },
 	{ DISPOSE_UPP_LIBRARY, "Dispose<X>UPP", nothing_to_do },
@@ -906,6 +952,20 @@ static int is_upp_name(const char *name, const char *prefix)
 	return len >= prefix_len + 4 && strncmp(name, prefix, prefix_len) == 0 && strcmp(name + len - 3, "UPP") == 0;
 }
 
+/* The library whose rows serve library: a manager that had a library of its own beside InterfaceLib, or a second name of a library */
+static const char *row_library(const char *library)
+{
+	static const char *const names[][2] = {
+		{ "ICAp;InternetConfigLib", "InternetConfigLib" }, { "InternetConfig", "InternetConfigLib" },
+		{ "PowerMgrLib", "InterfaceLib" }, { "Translation", "InterfaceLib" },
+	};
+
+	for (size_t i = 0; i < sizeof names / sizeof names[0]; i++)
+		if (strcmp(library, names[i][0]) == 0)
+			return names[i][1];
+	return library;
+}
+
 const struct cfm_bridge_routine *cfm_bridge_find(const char *library, const char *name)
 {
 	size_t i;
@@ -913,9 +973,7 @@ const struct cfm_bridge_routine *cfm_bridge_find(const char *library, const char
 	const struct cfm_library_group *quicktime = cfm_library_group("QuickTimeLib");
 	const struct cfm_library_group *group;
 
-	/* one library, two fragment names (cfm_libmap.c) */
-	if (strcmp(library, "ICAp;InternetConfigLib") == 0)
-		library = "InternetConfigLib";
+	library = row_library(library);
 	for (i = 0; i < sizeof routines / sizeof routines[0]; i++)
 		if (strcmp(library, routines[i].library) == 0 && strcmp(name, routines[i].name) == 0)
 			return &routines[i];

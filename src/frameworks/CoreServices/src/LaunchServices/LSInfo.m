@@ -21,6 +21,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <LaunchServices/LaunchServices.h>
 #include <CarbonCore/MacErrors.h>
 #include "LSClassic.h"
+#include "LSIIgs.h"
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -39,6 +40,9 @@ __attribute__((visibility("hidden"))) extern Boolean _LSDirectoryIsPackage(CFURL
 __attribute__((visibility("hidden"))) extern BOOL _LSPackageProviderInstalled;
 
 #define LS_DATABASE_PATH @"/private/var/db/launchservices.db"
+// How long a lookup waits for a registry that is locked, as while launchservicesd sets up a new one,
+// before it fails: a failed query reads as "no such application".
+#define LS_BUSY_TIMEOUT 10.0
 
 #if defined(__BLOCKS__)
 
@@ -50,7 +54,12 @@ LSDatabaseRef getDatabaseQueue(void)
 	// Not there before launchservicesd has first run in a new prefix, so a failure is tried again
 	pthread_mutex_lock(&lock);
 	if (db == nil)
+	{
 		db = [[FMDatabaseQueue databaseQueueWithPath: LS_DATABASE_PATH flags:SQLITE_OPEN_READONLY] retain];
+		[db inDatabase: ^(FMDatabase* database) {
+			[database setMaxBusyRetryTimeInterval: LS_BUSY_TIMEOUT];
+		}];
+	}
 	pthread_mutex_unlock(&lock);
 	return db;
 }
@@ -67,7 +76,10 @@ static void openDatabase(void)
 		return;
 	FMDatabase* db = [[FMDatabase alloc] initWithPath: LS_DATABASE_PATH];
 	if ([db openWithFlags: SQLITE_OPEN_READONLY])
+	{
+		[db setMaxBusyRetryTimeInterval: LS_BUSY_TIMEOUT];
 		g_database = db;
+	}
 	else
 		[db release];
 }
@@ -237,8 +249,14 @@ static OSStatus findRegisteredApplication(
 		// Bundle identifiers are compared without regard to case
 		if (inBundleID != NULL)
 			query = [query stringByAppendingFormat:@" and bundle_id = '%@' COLLATE NOCASE", escape((NSString*) inBundleID)];
+		// The name is the end of the path as it is: "%" and "_" in it are not LIKE wildcards
 		if (inName != NULL)
-			query = [query stringByAppendingFormat:@" and path like '%%%@'", escape((NSString*) inName)];
+		{
+			NSString* name = [(NSString*) inName stringByReplacingOccurrencesOfString:@"\\" withString:@"\\\\"];
+			name = [name stringByReplacingOccurrencesOfString:@"%" withString:@"\\%"];
+			name = [name stringByReplacingOccurrencesOfString:@"_" withString:@"\\_"];
+			query = [query stringByAppendingFormat:@" and path like '%%%@' escape '\\'", escape(name)];
+		}
 		
 		FMResultSet* rs = [db executeQuery:query];
 		retval = kLSApplicationNotFoundErr;
@@ -337,7 +355,10 @@ CFArrayRef LSCopyApplicationURLsForBundleIdentifier(CFStringRef inBundleIdentifi
 	{
 		_LSWaitForRegistrations();
 		if (outError && *outError)
+		{
 			CFRelease(*outError);
+			*outError = NULL;
+		}
 		applications = copyRegisteredApplications(inBundleIdentifier, outError);
 	}
 	return applications;
@@ -648,8 +669,8 @@ OSStatus LSGetApplicationForURL(CFURLRef inURL, LSRolesMask inRoleMask, FSRef *o
 	NSNumber* isDirectory = nil;
 	NSString* type = nil;
 	// A single-file application of the classic system is its own application too (macOS 10.14.4: a file of Finder type
-	// 'APPL' without an extension; tested by tests/launchservices-application-bundle-handler.m).
-	if ([url isFileURL] && _LSIsClassicApplicationURL(inURL))
+	// 'APPL' without an extension; tested by tests/launchservices-application-bundle-handler.m), and so is one of the Apple IIgs.
+	if ([url isFileURL] && _LSIsSingleFileApplicationURL(inURL))
 	{
 		if (outAppURL)
 			*outAppURL = (CFURLRef) CFRetain(inURL);
@@ -1575,6 +1596,8 @@ OSStatus LSCopyItemInfoForURL(CFURLRef inURL, LSRequestedInfo inWhichInfo, LSIte
 			// A single-file application of the classic system (Finder type 'APPL').
 			if (_LSIsClassicApplicationURL(inURL))
 				outItemInfo->flags |= kLSItemInfoIsApplication | kLSItemInfoIsClassicApp;
+			else if (_LSIsIIgsApplicationURL(inURL))
+				outItemInfo->flags |= kLSItemInfoIsApplication;
 		}
 		const char *slash = strrchr((const char *) path, '/');
 		if ((slash ? slash[1] : path[0]) == '.')

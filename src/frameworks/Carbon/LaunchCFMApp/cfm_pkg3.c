@@ -311,6 +311,21 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_ppc_not_init)
 	return run_proc(env, "PPC Toolbox", proc, args[0]);
 }
 
+/* The exported forms of these calls, PPCOpenSync(pb) and PPCOpenAsync(pb): PPCOpen(pb, async) is the older interface */
+CFM_TOOLBOX_ROUTINE(cfm_tb_ppc_not_init_sync)
+{
+	const uint32_t a[CFM_BRIDGE_ARGS] = { args[0], 0 };
+
+	return cfm_tb_ppc_not_init(env, a, result);
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_ppc_not_init_async)
+{
+	const uint32_t a[CFM_BRIDGE_ARGS] = { args[0], 1 };
+
+	return cfm_tb_ppc_not_init(env, a, result);
+}
+
 /* StartSecureSession(pb, VAR userName, ...): always synchronous */
 CFM_TOOLBOX_ROUTINE(cfm_tb_ppc_secure_session)
 {

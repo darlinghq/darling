@@ -6,6 +6,17 @@
 #include "cfm_toolbox.h"
 
 /* The InterfaceLib low-memory accessors that Carbon does not have (cfm_lm.c) */
+CFM_TOOLBOX_ROUTINE(cfm_lm_set_Ticks);
+CFM_TOOLBOX_ROUTINE(cfm_lm_set_Time);
+CFM_TOOLBOX_ROUTINE(cfm_lm_set_DoubleTime);
+CFM_TOOLBOX_ROUTINE(cfm_lm_set_CaretTime);
+CFM_TOOLBOX_ROUTINE(cfm_lm_set_TheMenu);
+CFM_TOOLBOX_ROUTINE(cfm_lm_set_CurrentA5);
+CFM_TOOLBOX_ROUTINE(cfm_lm_get_VBLQueue);
+CFM_TOOLBOX_ROUTINE(cfm_lm_get_DTQueue);
+CFM_TOOLBOX_ROUTINE(cfm_lm_get_FSQHdr);
+CFM_TOOLBOX_ROUTINE(cfm_lm_get_DAStrings);
+CFM_TOOLBOX_ROUTINE(cfm_lm_set_DAStrings);
 CFM_TOOLBOX_ROUTINE(cfm_lm_get_GNEFilter);
 CFM_TOOLBOX_ROUTINE(cfm_lm_set_GNEFilter);
 CFM_TOOLBOX_ROUTINE(cfm_lm_get_ACount);

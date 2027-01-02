@@ -24,7 +24,18 @@ enum { NO_HIT = 0, DESK = 0x10, MENU_BAR = 0x11, CLICK_CALLED = 0x12, CONTENT = 
 	HIT_FRAME = 0x20, IN_CONTROL = 0x21, IN_CONTROL_MENU = 0x22, SYSTEM_WINDOW = 0x8000 };
 
 enum { LIST_ERROR = 0x0e01, NO_MEMORY = 0x0e02, MASK_ERROR = 0x0e03 };
-enum { BAR = 15, BAR_ROOM = BAR + 1 /* with the line that marks it off */, SCROLL_BAR = 16 /* scrollBarProc */ };
+/* A bar is beside the content: its border is the line there, and on the other side it lies under the frame of the window. */
+enum { BAR = 15, SCROLL_BAR = 16 /* scrollBarProc */ };
+/* How many pixels across are as wide as a pixel is high, and the width of the room for a vertical bar (HIToolbox, ClassicScreen.c) */
+extern SInt16 _HIClassicScreenPixelsAcross(void);
+extern SInt16 _HIClassicScreenSizeBoxWidth(void);
+/* GUESS: the width of a vertical scroll bar and of a size box that are controls; the manual has no number. 24 pixels of the 640 mode are as
+ * wide as 12 lines are high.
+ */
+static inline short iigs_bar_width(void)
+{
+	return _HIClassicScreenPixelsAcross() > 1 ? 24 : 16;
+}
 /* wmTaskMask (Toolbox Reference 2, figure 25-7, and 3, chapter 52) */
 enum { TM_MENU_KEY = 1, TM_UPDATE = 2, TM_FIND = 4, TM_MENU = 8, TM_DESK_ITEM = 0x10, TM_SYSTEM = 0x20, TM_DRAG = 0x40, TM_CONTENT = 0x80,
 	TM_CLOSE = 0x100, TM_ZOOM = 0x200, TM_GROW = 0x400, TM_SCROLL = 0x800, TM_SPECIAL = 0x1000, TM_REDRAW = 0x2000, TM_INACTIVE = 0x4000, TM_INFO = 0x8000,
@@ -63,6 +74,9 @@ struct iigs_managers *iigs_windows_enter(struct iigs_invocation *call);
 /* The window whose port is at the address, or NULL */
 struct iigs_window *iigs_window_at(struct iigs_managers *managers, uint32_t address);
 struct iigs_window *iigs_window_of(struct iigs_managers *managers, WindowRef ref);
+
+/* NewWindow with a parameter list that is not in the guest's memory; the address is 0 when there is an error. */
+uint16_t iigs_window_new(struct iigs_invocation *call, struct iigs_managers *managers, uint8_t list[LIST_SIZE], uint32_t *address);
 
 /* On the screen: the content of Darling's window, and the part of it that the program has */
 Rect iigs_window_whole(const struct iigs_window *window);
@@ -109,5 +123,6 @@ enum { IIGS_ROOM_RECT = 0, IIGS_ROOM_LIMITS = 8, IIGS_ROOM_SIZE = 32 };
 uint16_t iigs_find_window(struct iigs_invocation *call);
 uint16_t iigs_track_window(struct iigs_invocation *call);
 uint16_t iigs_task_master(struct iigs_invocation *call);
+uint16_t iigs_alert_window(struct iigs_invocation *call); /* and CompileText and ErrorWindow */
 
 #endif

@@ -29,10 +29,14 @@ ENDS = {
 	"Tries the disk and works": (0, None),
 	"Reads the disk": (1, "disk"),
 	"Reads the disk and looks for events": (0, None),
+	"Waits for a line of the screen": (0, None),
+	"Looks for the boot file": (0, None),
 	"Breaks": (1, "software break"),
+	"Asks for a disk": (None, None),
 	"Starts another": (1, "software break", "Breaks"),
 }
 LONGEST = 90
+WAITS = 20 # a program whose status is None still shows its dialog after this time
 
 
 def alerts(program):
@@ -49,12 +53,12 @@ def alerts(program):
 	return found
 
 
-def run(command, folder, program, named):
-	"""The status, the output, and whether there was an alert"""
+def run(command, folder, program, named, longest):
+	"""The status (None if it did not end), the output, and whether there was an alert"""
 	path = "/Volumes/SystemRoot" + str(folder / f"{program},B30000")
 	with tempfile.TemporaryFile("w+") as output:
 		process = subprocess.Popen([*command, path], stdin=subprocess.DEVNULL, stdout=output, stderr=output)
-		alert, end = False, time.monotonic() + LONGEST
+		alert, end = False, time.monotonic() + longest
 		while process.poll() is None and time.monotonic() < end:
 			for pid in alerts(named):
 				if not alert:
@@ -70,7 +74,7 @@ def run(command, folder, program, named):
 			process.kill()
 		process.wait()
 		output.seek(0)
-		return "none, it did not end" if late else process.returncode, output.read(), alert
+		return None if late else process.returncode, output.read(), alert
 
 
 def main():
@@ -87,11 +91,11 @@ def main():
 		for program, (status, says, *other) in ENDS.items():
 			if only not in (None, program):
 				continue
-			got, output, alert = run(command, folder, program, *other or [program])
+			got, output, alert = run(command, folder, program, *other or [program], WAITS if status is None else LONGEST)
 			lines = [line for line in output.splitlines() if line.startswith("LaunchIIgsApp: ")]
-			right = got == status and alert == (status != 0) and (not lines if says is None else says in output)
+			right = got == status and alert == (status not in (0, None)) and (not lines if says is None else says in output)
 			failed += not right
-			print(f"{'ok     ' if right else 'FAILED '} {program}: status {got}, {'an alert' if alert else 'no alert'}")
+			print(f"{'ok     ' if right else 'FAILED '} {program}: {'still running' if got is None else f'status {got}'}, {'an alert' if alert else 'no alert'}")
 			if not right:
 				print(output)
 	print(f"{failed} failed" if failed else "all passed")

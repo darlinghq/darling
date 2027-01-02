@@ -4160,7 +4160,12 @@ void* QTVRGetMouseOverTracking(void);
 void* QTVRGetNodeInfo(void);
 void* QTVRGetNodeType(void);
 void* QTVRGetPanAngle(void);
+#if !__LP64__
+typedef struct OpaqueQTVRInstance* QTVRInstance;
+OSErr QTVRGetQTVRInstance(QTVRInstance* qtvr, Track qtvrTrack, MovieController mc);
+#else
 void* QTVRGetQTVRInstance(void);
+#endif
 void* QTVRGetQTVRTrack(void);
 void* QTVRGetTiltAngle(void);
 void* QTVRGetVRWorld(void);

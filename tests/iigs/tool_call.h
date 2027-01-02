@@ -87,7 +87,7 @@ static inline uint32_t rectangle_at(int top, int left, int bottom, int right)
 }
 
 /* Each function of a tool set has a row, and each of its rows a handler. */
-static void check_rows(uint8_t number, unsigned count)
+static inline void check_rows(uint8_t number, unsigned count)
 {
 	unsigned rows = 0;
 	for (unsigned function = 1; function < 256; ++function) {

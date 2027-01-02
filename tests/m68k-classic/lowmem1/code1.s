@@ -1,7 +1,7 @@
 | SPDX-License-Identifier: GPL-3.0-only
 | Copyright (C) 2026 Lubos Dolezel
 | 'CODE' 1 of the low-memory fixture: starts QuickDraw, reads the low-memory globals and compatibility initial values (the double
-| click and caret times, the screen's row size, the mouse scaling, PaintWhite, MonkeyLives and SoundGlue), the Finder information that AppParmHandle
+| click and caret times, the global timing variables, the screen's resolution and row size, the mouse scaling, PaintWhite, MonkeyLives and SoundGlue), the Finder information that AppParmHandle
 | names and the QuickDraw globals at the application's A5, and writes them to the file "LMG1.result".
 	.include "lowmem1.inc"
 	.text
@@ -24,6 +24,11 @@ main:
 	move.l LM_Lo3Bytes,G_RECORD + R_LO3(a5)
 	move.l LM_SoundGlue,G_RECORD + R_SOUNDGLUE(a5)
 	move.l LM_MinusOne,G_RECORD + R_MINUSONE(a5)
+	move.w LM_TimeDBRA,G_RECORD + R_TIMEDBRA(a5)
+	move.w LM_TimeSCCDB,G_RECORD + R_TIMESCCDB(a5)
+	move.w LM_TimeSCSIDB,G_RECORD + R_TIMESCSIDB(a5)
+	move.w LM_ScrVRes,G_RECORD + R_SCRVRES(a5)
+	move.w LM_ScrHRes,G_RECORD + R_SCRHRES(a5)
 	| the stripping idiom of 68k code of the era: with the ROM85 test passed, the address is ANDed with Lo3Bytes
 	move.l #0x80123456,d0
 	btst #6,LM_ROM85
@@ -49,6 +54,33 @@ main:
 	move.l G_QD_BLACK(a5),G_RECORD + R_BLACK(a5)
 	move.l G_QD_WHITE(a5),G_RECORD + R_WHITE(a5)
 	move.l G_QD_GRAY(a5),G_RECORD + R_GRAY(a5)
+
+	| what code asks for when it starts: its resource file, a cleared block, and an alert that it may lack
+	clr.w -(sp)
+	.word _CurResFile
+	move.w (sp)+,G_RECORD + R_CURRES(a5)
+	move.l #CLEAR_SIZE,d0
+	.word _NewHandleClear
+	tst.w d0
+	bne 5f
+	move.l (a0),a0
+	move.w #CLEAR_SIZE / 4 - 1,d1
+	moveq #0,d0
+4:	or.l (a0)+,d0
+	dbra d1,4b
+	tst.l d0
+	bne 5f
+	move.w #1,G_RECORD + R_CLEARED(a5)
+5:	.word _InitFonts
+	.word _InitWindows
+	.word _TEInit
+	clr.l -(sp)
+	.word _InitDialogs
+	clr.w -(sp)			| the result
+	move.w #NO_ALERT,-(sp)
+	clr.l -(sp)			| no filter procedure
+	.word _StopAlert
+	move.w (sp)+,G_RECORD + R_NOALERT(a5)
 
 	bsr write_result
 	.word _ExitToShell
