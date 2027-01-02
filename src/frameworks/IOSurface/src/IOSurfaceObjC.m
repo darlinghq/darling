@@ -1023,8 +1023,8 @@ static void registerForkHandlers(void)
 
 void _IOSurfaceSetGPUCallbacks(const _IOSurfaceGPUCallbacks* callbacks)
 {
-	if (callbacks == NULL || (callbacks->version != _IOSURFACE_GPU_CALLBACKS_VERSION
-		&& callbacks->version != _IOSURFACE_GPU_CALLBACKS_VERSION_REPORTS_WRITES))
+	if (callbacks == NULL || callbacks->version < _IOSURFACE_GPU_CALLBACKS_VERSION
+		|| callbacks->version > _IOSURFACE_GPU_CALLBACKS_VERSION_COMPLETES_WRITES)
 	{
 		os_log_error(OS_LOG_DEFAULT, "IOSurface: ignoring GPU callbacks with an unknown version");
 		return;
@@ -1053,7 +1053,8 @@ void _IOSurfaceSetGPUCallbacks(const _IOSurfaceGPUCallbacks* callbacks)
 		.version = callbacks->version,
 		.writeback = callbacks->writeback,
 		.forget = callbacks->forget,
-		.finish = callbacks->version == _IOSURFACE_GPU_CALLBACKS_VERSION_REPORTS_WRITES ? callbacks->finish : NULL,
+		.finish = callbacks->version >= _IOSURFACE_GPU_CALLBACKS_VERSION_REPORTS_WRITES ? callbacks->finish : NULL,
+		.complete = callbacks->version >= _IOSURFACE_GPU_CALLBACKS_VERSION_COMPLETES_WRITES ? callbacks->complete : NULL,
 	};
 	atomic_store_explicit(&g_gpuCallbacksCount, count + 1, memory_order_release);
 	pthread_mutex_unlock(&g_gpuCallbacksMutex);
@@ -1085,7 +1086,7 @@ static void writeBackGPUContents(IOSurface* surface, struct SharedHeader* shared
 	const _IOSurfaceGPUCallbacks* callbacks;
 	for (int i = 0; (callbacks = gpuCallbacks(i)) != NULL; i++)
 	{
-		bool reportsWrites = callbacks->version == _IOSURFACE_GPU_CALLBACKS_VERSION_REPORTS_WRITES;
+		bool reportsWrites = callbacks->version >= _IOSURFACE_GPU_CALLBACKS_VERSION_REPORTS_WRITES;
 		void (*function)(IOSurfaceRef) = avoidSync && reportsWrites ? callbacks->finish : callbacks->writeback;
 		if (function != NULL)
 			function((IOSurfaceRef) surface);
@@ -2309,10 +2310,23 @@ static void finishGPUContents(IOSurface* surface)
 	const _IOSurfaceGPUCallbacks* callbacks;
 	for (int i = 0; (callbacks = gpuCallbacks(i)) != NULL; i++)
 	{
-		if (callbacks->version == _IOSURFACE_GPU_CALLBACKS_VERSION_REPORTS_WRITES && callbacks->finish != NULL)
+		if (callbacks->finish != NULL)
 			callbacks->finish((IOSurfaceRef) surface);
 	}
 	t_inGPUWriteback = false;
+}
+
+void _IOSurfaceCompleteGPUWrites(IOSurfaceRef buffer)
+{
+	if (!buffer)
+		return;
+	const _IOSurfaceGPUCallbacks* callbacks;
+	for (int i = 0; (callbacks = gpuCallbacks(i)) != NULL; i++)
+	{
+		void (*function)(IOSurfaceRef) = callbacks->complete != NULL ? callbacks->complete : callbacks->finish;
+		if (function != NULL)
+			function(buffer);
+	}
 }
 
 // Says in words whether and why the surface has no DMA-BUF, and, in kind, what it
