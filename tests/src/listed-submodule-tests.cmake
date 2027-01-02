@@ -2302,3 +2302,16 @@ darling_listed_test(cocotron_appkit_nsimage_symbol_name_bundle ${cocotron_tests}
 darling_listed_test(cocotron_appkit_image_speech_apis src/external/cocotron/tests/appkit-image-speech-apis.m DISPLAY ARCHS x86_64 i386 arm64 LIBRARIES AppKit CoreImage CoreGraphics CoreText ColorSync SpeechSynthesis)
 darling_listed_test(cocotron_appkit_text_system_apis src/external/cocotron/tests/appkit-text-system-apis.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText)
 darling_listed_test(cocotron_appkit_text_system_selector_coverage src/external/cocotron/tests/appkit-text-system-selector-coverage.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
+
+darling_listed_test(corefoundation_BundleInfoPlistURL src/external/corefoundation/tests/BundleInfoPlistURL.c ARCHS x86_64 i386 LIBRARIES CoreFoundation)
+darling_listed_test(corefoundation_URLIsImmutable src/external/corefoundation/tests/URLIsImmutable.m ARCHS x86_64 i386 LIBRARIES CoreFoundation)
+darling_listed_test(security_generic_framework_signature src/external/security/tests/generic-framework-signature.c ARCHS x86_64 i386 LIBRARIES CoreFoundation ARGUMENTS /Volumes/SystemRoot${CMAKE_SOURCE_DIR}/src/external/security/tests/generic-framework)
+# Security is added after the guest tests; the name resolves when the build files are written
+foreach (arch x86_64 i386)
+	if (TARGET security_generic_framework_signature_${arch})
+		target_link_libraries(security_generic_framework_signature_${arch} Security)
+	endif()
+endforeach()
+list(GET DARLING_TEST_RUNNER 0 installer_test_launcher)
+add_test(NAME installer_appledouble COMMAND ${installer_test_launcher} shell /bin/sh /Volumes/SystemRoot${CMAKE_SOURCE_DIR}/src/external/installer/tests/appledouble.sh)
+set_tests_properties(installer_appledouble PROPERTIES TIMEOUT 240)
