@@ -966,6 +966,7 @@ endforeach()
 foreach (entry IN ITEMS
 		"cfnetwork_header_fields|cfnetwork/tests/nsurlrequest-http-header-fields.m|CFNetwork"
 		"configd_keylist_network_set|configd/darling/tests/sc-keylist-and-network-set.c|CoreFoundation,SystemConfiguration"
+		"configd_store_copy_multiple_api|configd/darling/tests/sc-store-copy-multiple-api.c|CoreFoundation,SystemConfiguration"
 		"foundation_nserror_properties|foundation/test/nserror-properties/NSErrorProperties.m|"
 		"posix_spawn_exception_ports|xnu/darling/tests/posix-spawn-exception-ports.c|"
 		"ifreq_path_properties|xnu/darling/tests/ifreq-path-properties.c|"
@@ -988,6 +989,36 @@ foreach (entry IN ITEMS
 		set_tests_properties(${target} PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77)
 	endforeach()
 endforeach()
+
+# The dynamic store service of configd, called with the MIG stubs that the framework generates
+foreach (name IN ITEMS copy-multiple notify)
+	string(REPLACE "-" "_" target_name "configd_store_${name}")
+	foreach (arch IN ITEMS x86_64 i386)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target ${target_name}_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES
+			"${CMAKE_SOURCE_DIR}/src/external/configd/darling/tests/sc-store-${name}.c")
+		target_include_directories(${target} PRIVATE
+			"${CMAKE_BINARY_DIR}/src/external/configd/SystemConfiguration.fproj"
+			"${CMAKE_SOURCE_DIR}/src/external/configd/SystemConfiguration.fproj")
+		target_link_libraries(${target} system CoreFoundation SystemConfiguration)
+		add_dependencies(${target} SystemConfiguration)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
+endforeach()
+
+# installer and pkgutil with packages that the scripts make in the guest
+if (TARGET darling-installer AND TARGET bash)
+	foreach (name IN ITEMS nopayload-package scripted-package pkgutil-verbose)
+		string(REPLACE "-" "_" target "installer_${name}")
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:bash>
+			"/Volumes/SystemRoot${CMAKE_SOURCE_DIR}/src/external/installer/tests/${name}.sh")
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
 
 # madvise() of libsystem_kernel, and of mldr for ARM64 programs
 darling_guest_test(madvise_contents ARCHS x86_64 i386 arm64)
