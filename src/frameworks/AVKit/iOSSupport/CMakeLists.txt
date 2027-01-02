@@ -10,6 +10,7 @@ darling_iossupport_twin(AVKit
         Foundation
         AppKit
         AVFoundation
+        AVFAudio # re-exported by AVFoundation
         QuartzCore
 )
 

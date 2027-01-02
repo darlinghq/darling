@@ -7108,7 +7108,7 @@ darling_guest_test(videotoolbox_encode_after_complete LIBRARIES VideoToolbox Cor
 # AVFoundation and AVKit playback of a movie (the sources are in tests/)
 foreach (entry IN ITEMS
 		"avplayer-buffering-boundary-queue|AVFoundation,CoreMedia,CoreGraphics"
-		"avplayer-http-playback|AVFoundation,CoreMedia"
+		"avplayer-http-playback|AVFoundation,CoreMedia,CoreGraphics"
 		"avkit-player-view|AppKit,AVKit,AVFoundation,QuartzCore,CoreGraphics")
 	string(REPLACE "|" ";" entry "${entry}")
 	list(GET entry 0 source)

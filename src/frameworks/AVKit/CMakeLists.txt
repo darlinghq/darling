@@ -196,6 +196,7 @@ add_framework(AVKit
         Foundation
         AppKit
         AVFoundation
+        AVFAudio # re-exported by AVFoundation
         QuartzCore
 )
 
