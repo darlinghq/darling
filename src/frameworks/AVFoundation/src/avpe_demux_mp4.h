@@ -10,6 +10,7 @@
 
 typedef struct avpe_mp4 avpe_mp4;
 
+__attribute__((visibility("hidden"))) int64_t avpe_rescale(int64_t v, int64_t num, int64_t den);
 __attribute__((visibility("hidden"))) avpe_mp4 *avpe_mp4_open(const char *path);
 __attribute__((visibility("hidden"))) void avpe_mp4_close(avpe_mp4 *m);
 __attribute__((visibility("hidden"))) int64_t avpe_mp4_duration_us(const avpe_mp4 *m);

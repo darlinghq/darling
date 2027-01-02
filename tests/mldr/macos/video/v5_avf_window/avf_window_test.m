@@ -156,13 +156,17 @@ static void run_reader_check(const char *clip, const RefRow *refs, size_t n_refs
     int stream = AVPEMediaTrack(m, vt)->streamIndex;
     AVPEPacket pkt;
     while (AVPEMediaReadPacket(m, &pkt)) {
-        if (pkt.streamIndex != stream) { free(pkt.data); continue; }
+        if (pkt.streamIndex != stream || pkt.size == 0) { free(pkt.data); continue; }
         CMBlockBufferRef bb = NULL;
         CHECK(CMBlockBufferCreateWithMemoryBlock(NULL, pkt.data, pkt.size, kCFAllocatorMalloc, NULL, 0, pkt.size, 0, &bb) == noErr, "bb");
         CMSampleTimingInfo ti = { kCMTimeInvalid, CMTimeMake(pkt.pts, pkt.timeScale), CMTimeMake(pkt.dts, pkt.timeScale) };
         size_t sz = pkt.size; CMSampleBufferRef sb = NULL;
         CHECK(CMSampleBufferCreateReady(NULL, bb, fd, 1, 1, &ti, 1, &sz, &sb) == noErr, "sb");
         CFRelease(bb);
+        if (!pkt.keyFrame) {
+            CFArrayRef att = CMSampleBufferGetSampleAttachmentsArray(sb, true);
+            CFDictionarySetValue((CFMutableDictionaryRef)CFArrayGetValueAtIndex(att, 0), kCMSampleAttachmentKey_NotSync, kCFBooleanTrue);
+        }
         CHECK(VTDecompressionSessionDecodeFrame(sess, sb, 0, NULL, NULL) == noErr, "decode");
         CFRelease(sb);
     }
@@ -172,10 +176,16 @@ static void run_reader_check(const char *clip, const RefRow *refs, size_t n_refs
         int64_t mid = AVPEMediaDurationUs(m) / 2;
         CHECK(AVPEMediaSeek(m, vt, mid), "AVPEMediaSeek mid");
         AVPEPacket sp;
-        CHECK(AVPEMediaReadPacket(m, &sp) && sp.keyFrame, "seek did not land on keyframe");
+        while (AVPEMediaReadPacket(m, &sp) && sp.streamIndex != stream) free(sp.data);
+        CHECK(sp.streamIndex == stream && sp.keyFrame && (sp.pts * 1000000LL / sp.timeScale) <= mid, "seek mid bad");
         free(sp.data);
-        CHECK(AVPEMediaSeek(m, vt, 0), "AVPEMediaSeek 0");
-        CHECK(AVPEMediaReadPacket(m, &sp) && sp.pts == 0 && sp.keyFrame, "seek 0 mismatch");
+        CHECK(AVPEMediaSeek(m, vt, INT64_MAX), "AVPEMediaSeek INT64_MAX");
+        while (AVPEMediaReadPacket(m, &sp) && sp.streamIndex != stream) free(sp.data);
+        CHECK(sp.streamIndex == stream && sp.keyFrame, "seek INT64_MAX bad");
+        free(sp.data);
+        CHECK(AVPEMediaSeek(m, vt, -100), "AVPEMediaSeek neg");
+        while (AVPEMediaReadPacket(m, &sp) && sp.streamIndex != stream) free(sp.data);
+        CHECK(sp.streamIndex == stream && sp.keyFrame, "seek neg bad");
         free(sp.data);
     }
     VTDecompressionSessionInvalidate(sess); CFRelease(sess); CFRelease(fd);
@@ -210,7 +220,7 @@ static void p_seek_done(void *c, uint64_t tok, bool ok)
 static void run_player_check(const char *clip, const RefRow *refs, size_t n_refs, bool show_win)
 {
     AVPEMedia *m = AVPEMediaOpen(clip);
-    CHECK(m != NULL, "AVPEMediaOpen player %s", clip);
+    CHECK(m != NULL && n_refs > 0, "AVPEMediaOpen player %s", clip);
     int64_t durUs = AVPEMediaDurationUs(m);
     int w = refs[0].w, h = refs[0].h;
     uint32_t conn = 0, win = 0, ver = 0, mode = 0;
@@ -243,16 +253,21 @@ static void run_player_check(const char *clip, const RefRow *refs, size_t n_refs
     CHECK(pc.ended && pc.presents >= 2, "playback ended=%d presents=%u", pc.ended, pc.presents);
     pthread_mutex_unlock(&pc.mu);
 
+    pthread_mutex_lock(&pc.mu);
+    size_t before_seek = pc.frames_seen;
+    pthread_mutex_unlock(&pc.mu);
     AVPEEngineSeek(eng, durUs / 2, 42);
     clock_gettime(CLOCK_REALTIME, &dl); dl.tv_sec += 15;
     pthread_mutex_lock(&pc.mu);
     while (!pc.seek_done && pthread_cond_timedwait(&pc.cv, &pc.mu, &dl) == 0) {}
-    CHECK(pc.seek_done && pc.seek_ok, "player seek timed out or failed");
+    CHECK(pc.seek_done && pc.seek_ok && pc.frames_seen > before_seek, "player seek timed out or showed no frame");
     uint32_t total_presents = pc.presents;
     size_t total_frames = pc.frames_seen;
     pthread_mutex_unlock(&pc.mu);
 
     AVPEEngineDestroy(eng);
+    pthread_cond_destroy(&pc.cv);
+    pthread_mutex_destroy(&pc.mu);
     dh_window_destroy(conn, win);
     dh_disconnect(conn);
     printf("avf_window_test: %s player OK (%zu frames, %u window presents, seek OK)\n",

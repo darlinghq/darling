@@ -59,14 +59,6 @@ extern int darling_avutil_available_for(const char* const*, size_t) __attribute_
 
 #pragma mark - Media
 
-static int64_t avpe_rescale(int64_t v, int64_t num, int64_t den)
-{
-	if (den <= 0)
-		return 0;
-	__int128 q = ((__int128)v * (__int128)num) / den;
-	return q > INT64_MAX ? INT64_MAX : (q < INT64_MIN ? INT64_MIN : (int64_t)q);
-}
-
 struct AVPEMedia {
 	avpe_mp4 *mp4;
 #ifdef DARLING_AVF_HAS_FFMPEG

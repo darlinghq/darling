@@ -40,11 +40,32 @@ static uint16_t be16(const uint8_t *p) { return (uint16_t)(((uint16_t)p[0] << 8)
 static uint32_t be32(const uint8_t *p) { return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3]; }
 static uint64_t be64(const uint8_t *p) { return ((uint64_t)be32(p) << 32) | be32(p + 4); }
 
-static int64_t rescale_i64(int64_t v, int64_t num, int64_t den)
+int64_t avpe_rescale(int64_t v, int64_t num, int64_t den)
 {
-    if (den <= 0) return 0;
+    if (den <= 0 || num == 0 || v == 0) return 0;
+#ifdef __SIZEOF_INT128__
     __int128 q = ((__int128)v * (__int128)num) / den;
     return q > INT64_MAX ? INT64_MAX : (q < INT64_MIN ? INT64_MIN : (int64_t)q);
+#else
+    int neg = (v < 0) ^ (num < 0);
+    uint64_t a = v < 0 ? (uint64_t)(-(v + 1)) + 1u : (uint64_t)v;
+    uint64_t b = num < 0 ? (uint64_t)(-(num + 1)) + 1u : (uint64_t)num;
+    uint64_t d = (uint64_t)den;
+    uint64_t a0 = a & 0xFFFFFFFFu, a1 = a >> 32, b0 = b & 0xFFFFFFFFu, b1 = b >> 32;
+    uint64_t p00 = a0 * b0, p01 = a0 * b1, p10 = a1 * b0, p11 = a1 * b1;
+    uint64_t t = (p00 >> 32) + (p01 & 0xFFFFFFFFu) + (p10 & 0xFFFFFFFFu);
+    uint64_t lo = (p00 & 0xFFFFFFFFu) | (t << 32);
+    uint64_t hi = p11 + (p01 >> 32) + (p10 >> 32) + (t >> 32);
+    if (hi >= d) return neg ? INT64_MIN : INT64_MAX;
+    uint64_t rem = hi, q = 0;
+    for (int i = 63; i >= 0; i--) {
+        int ov = (rem >> 63) != 0;
+        rem = (rem << 1) | ((lo >> i) & 1u);
+        if (ov || rem >= d) { rem -= d; q |= 1ULL << i; }
+    }
+    if (!neg) return q > (uint64_t)INT64_MAX ? INT64_MAX : (int64_t)q;
+    return q > (uint64_t)INT64_MAX + 1u ? INT64_MIN : (q == (uint64_t)INT64_MAX + 1u ? INT64_MIN : -(int64_t)q);
+#endif
 }
 
 static bool pread_full(int fd, uint8_t *buf, size_t len, uint64_t off)
@@ -87,13 +108,46 @@ static bool read_moov_atom(int fd, uint64_t file_size, uint8_t **out_buf, size_t
     return false;
 }
 
+static bool find_esds_in_wave(const uint8_t *d, size_t dlen, uint32_t desc_sz, int ver, size_t *out_off, size_t *out_len)
+{
+    if (qt_sound_description_find_extension(d, dlen, desc_sz, ver, 0x65736473u, out_off, out_len) == QT_SOUND_EXTENSION_OK)
+        return true;
+    size_t woff = 0, wlen = 0;
+    if (qt_sound_description_find_extension(d, dlen, desc_sz, ver, 0x77617665u, &woff, &wlen) != QT_SOUND_EXTENSION_OK)
+        return false;
+    for (size_t off = 0; wlen - off >= 8; ) {
+        uint32_t asz = be32(d + woff + off);
+        if (asz < 8 || asz > wlen - off) return false;
+        if (be32(d + woff + off + 4) == 0x65736473u) {
+            *out_off = woff + off + 8; *out_len = asz - 8; return true;
+        }
+        off += asz;
+    }
+    return false;
+}
+
 static void init_audio_track(struct mp4_track *tr)
 {
     const uint8_t *d = tr->raw.description;
     size_t dlen = tr->raw.description_length;
     if (!d || dlen < 36) return;
-    uint32_t fmt = be32(d + 4), sr = be32(d + 32) >> 16;
-    uint16_t ver = be16(d + 16), ch = be16(d + 24), bits = be16(d + 26);
+    uint32_t fmt = be32(d + 4), desc_sz = be32(d), sr = 0, ch = 0, bits = 0;
+    uint16_t ver = be16(d + 16);
+    if (ver > 2) return;
+    if (ver == 2) {
+        if (dlen < 72) return;
+        uint64_t sr_bits = be64(d + 40);
+        double sr_d = 0;
+        memcpy(&sr_d, &sr_bits, sizeof(sr_d));
+        if (!(sr_d >= 1.0 && sr_d <= (double)UINT32_MAX)) return;
+        sr = (uint32_t)sr_d;
+        ch = be32(d + 48);
+        bits = be32(d + 56);
+    } else {
+        sr = be32(d + 32) >> 16;
+        ch = be16(d + 24);
+        bits = be16(d + 26);
+    }
     if (!sr || !ch || ch > 8) return;
 
     AudioStreamBasicDescription *a = &tr->asbd;
@@ -102,20 +156,23 @@ static void init_audio_track(struct mp4_track *tr)
     tr->info.sampleRate = (int)sr; tr->info.channels = (int)ch;
     if (fmt == 0x6d703461u) { /* 'mp4a' */
         size_t eoff = 0, elen = 0;
-        if (qt_sound_description_find_extension(d, dlen, be32(d), ver <= 2 ? ver : 0,
-                                                0x65736473u, &eoff, &elen) == QT_SOUND_EXTENSION_OK && elen > 4) {
+        if (find_esds_in_wave(d, dlen, desc_sz, (int)ver, &eoff, &elen) && elen > 4) {
             tr->cookie = malloc(elen - 4);
-            if (tr->cookie) { memcpy(tr->cookie, d + eoff + 4, elen - 4); tr->cookie_len = elen - 4; }
+            if (!tr->cookie) return;
+            memcpy(tr->cookie, d + eoff + 4, elen - 4); tr->cookie_len = elen - 4;
         }
         a->mFormatID = kAudioFormatMPEG4AAC; a->mFramesPerPacket = 1024;
     } else if (fmt == 0x74776f73u || fmt == 0x736f7774u || fmt == 0x72617720u) {
-        if (bits != 8 && bits != 16 && bits != 24 && bits != 32) return;
+        if (fmt == 0x72617720u ? bits != 8 : (bits != 8 && bits != 16 && bits != 24 && bits != 32)) return;
+        uint32_t fbytes = (bits / 8u) * ch;
+        /* v0/v1 PCM tracks with 1-byte stsz entries are uncoalesced; do not emit partial frames. */
+        if (fbytes > 1 && tr->raw.count && tr->raw.items[0].size < fbytes) return;
         a->mFormatID = kAudioFormatLinearPCM;
         a->mFormatFlags = kAudioFormatFlagIsPacked |
             (fmt == 0x72617720u ? 0u : kAudioFormatFlagIsSignedInteger) |
             (fmt == 0x74776f73u ? kAudioFormatFlagIsBigEndian : 0u);
         a->mBitsPerChannel = bits; a->mFramesPerPacket = 1;
-        a->mBytesPerFrame = a->mBytesPerPacket = (UInt32)(bits / 8) * ch;
+        a->mBytesPerFrame = a->mBytesPerPacket = fbytes;
     } else { tr->info.codecType = fmt; return; }
     tr->info.codecType = a->mFormatID; tr->has_asbd = true;
     AudioStreamBasicDescription out = { .mSampleRate = a->mSampleRate, .mFormatID = kAudioFormatLinearPCM,
@@ -170,7 +227,8 @@ static bool build_track(avpe_mp4 *m, size_t idx, const struct qt_mov_track_info 
         if (tr->pts[i] < min_pts) min_pts = tr->pts[i];
     }
     tr->start_ticks = min_pts;
-    tr->info.durationUs = rescale_i64((int64_t)ti->media_duration, MP4_US_PER_SEC, (int64_t)tr->scale);
+    if (ti->media_duration != UINT32_MAX && ti->media_duration != UINT64_MAX && ti->media_duration <= (uint64_t)INT64_MAX)
+        tr->info.durationUs = avpe_rescale((int64_t)ti->media_duration, MP4_US_PER_SEC, (int64_t)tr->scale);
     if (tr->info.type == AVPETrackVideo) {
         init_video_track(tr);
         if (tr->info.durationUs > 0) tr->info.frameRate = (float)((double)tr->raw.count * 1e6 / (double)tr->info.durationUs);
@@ -211,12 +269,17 @@ avpe_mp4 *avpe_mp4_open(const char *path)
     for (size_t i = 0; i < nt; i++)
         if (!build_track(m, i, &infos[i], &m->tracks[i])) { free(infos); avpe_mp4_close(m); return NULL; }
     free(infos);
-    if (hdr.duration != UINT32_MAX && hdr.duration != UINT64_MAX && hdr.duration <= INT64_MAX)
-        m->duration_us = rescale_i64((int64_t)hdr.duration, MP4_US_PER_SEC, (int64_t)hdr.timescale);
+    if (hdr.duration != UINT32_MAX && hdr.duration != UINT64_MAX && hdr.duration <= (uint64_t)INT64_MAX)
+        m->duration_us = avpe_rescale((int64_t)hdr.duration, MP4_US_PER_SEC, (int64_t)hdr.timescale);
     for (int i = 0; i < m->track_count; i++)
         if (m->tracks[i].info.durationUs > m->duration_us) m->duration_us = m->tracks[i].info.durationUs;
-    for (int i = 0; i < m->track_count; i++)
-        if (m->tracks[i].info.durationUs <= 0) m->tracks[i].info.durationUs = m->duration_us;
+    for (int i = 0; i < m->track_count; i++) {
+        if (m->tracks[i].info.durationUs <= 0) {
+            m->tracks[i].info.durationUs = m->duration_us;
+            if (m->tracks[i].info.type == AVPETrackVideo && m->tracks[i].info.frameRate == 0.0f && m->duration_us > 0)
+                m->tracks[i].info.frameRate = (float)((double)m->tracks[i].raw.count * 1e6 / (double)m->duration_us);
+        }
+    }
     if (m->video_track < 0 && m->audio_track < 0) { avpe_mp4_close(m); return NULL; }
     return m;
 }
@@ -241,26 +304,30 @@ int avpe_mp4_audio_track(const avpe_mp4 *m) { return m ? m->audio_track : -1; }
 bool avpe_mp4_read_packet(avpe_mp4 *m, AVPEPacket *out)
 {
     if (!m || !out) return false;
-    int pick = -1; uint64_t best_off = UINT64_MAX;
-    for (int i = 0; i < m->track_count; i++) {
-        struct mp4_track *tr = &m->tracks[i];
-        if (tr->active && tr->cursor < tr->raw.count && (pick < 0 || tr->raw.items[tr->cursor].offset < best_off)) {
-            pick = i; best_off = tr->raw.items[tr->cursor].offset;
+    for (;;) {
+        int pick = -1; uint64_t best_off = UINT64_MAX;
+        for (int i = 0; i < m->track_count; i++) {
+            struct mp4_track *tr = &m->tracks[i];
+            if (tr->active && tr->cursor < tr->raw.count && (pick < 0 || tr->raw.items[tr->cursor].offset < best_off)) {
+                pick = i; best_off = tr->raw.items[tr->cursor].offset;
+            }
         }
+        if (pick < 0) return false;
+        struct mp4_track *tr = &m->tracks[pick];
+        size_t idx = tr->cursor;
+        const struct qt_mov_sample *s = &tr->raw.items[idx];
+        if (!s->size) { tr->cursor++; continue; }
+        uint8_t *buf = malloc(s->size);
+        if (!buf) return false;
+        if (!pread_full(m->fd, buf, s->size, s->offset)) { free(buf); return false; }
+        tr->cursor++;
+        out->streamIndex = tr->info.streamIndex; out->timeScale = (int32_t)tr->scale;
+        out->pts = tr->pts[idx] - tr->start_ticks; out->dts = (int64_t)s->time - tr->start_ticks;
+        out->duration = (idx + 1 < tr->raw.count && tr->raw.items[idx + 1].time > s->time)
+            ? (int64_t)(tr->raw.items[idx + 1].time - s->time) : 0;
+        out->keyFrame = s->is_sync != 0; out->data = buf; out->size = s->size;
+        return true;
     }
-    if (pick < 0) return false;
-    struct mp4_track *tr = &m->tracks[pick];
-    size_t idx = tr->cursor++;
-    const struct qt_mov_sample *s = &tr->raw.items[idx];
-    uint8_t *buf = malloc(s->size ? s->size : 1);
-    if (!buf) return false;
-    if (s->size && !pread_full(m->fd, buf, s->size, s->offset)) { free(buf); return false; }
-    out->streamIndex = tr->info.streamIndex; out->timeScale = (int32_t)tr->scale;
-    out->pts = tr->pts[idx] - tr->start_ticks; out->dts = (int64_t)s->time - tr->start_ticks;
-    out->duration = (idx + 1 < tr->raw.count && tr->raw.items[idx + 1].time > s->time)
-        ? (int64_t)(tr->raw.items[idx + 1].time - s->time) : 0;
-    out->keyFrame = s->is_sync != 0; out->data = buf; out->size = s->size;
-    return true;
 }
 
 bool avpe_mp4_seek(avpe_mp4 *m, int trackIndex, int64_t timeUs)
@@ -273,10 +340,10 @@ bool avpe_mp4_seek(avpe_mp4 *m, int trackIndex, int64_t timeUs)
         struct mp4_track *o = &m->tracks[i];
         if (i != trackIndex && !o->active) continue;
         if (!o->raw.count || !o->scale) continue;
-        int64_t ot = o->start_ticks + rescale_i64(timeUs, (int64_t)o->scale, MP4_US_PER_SEC);
+        int64_t rel = avpe_rescale(timeUs, (int64_t)o->scale, MP4_US_PER_SEC);
         size_t pos = 0;
         for (size_t k = 0; k < o->raw.count; k++)
-            if (o->raw.items[k].is_sync && o->pts[k] <= ot) pos = k;
+            if (o->raw.items[k].is_sync && (o->pts[k] - o->start_ticks) <= rel) pos = k;
         o->cursor = pos;
     }
     return true;
@@ -307,6 +374,7 @@ CFTypeRef avpe_mp4_copy_format_desc(const avpe_mp4 *m, int i)
     if (tr->info.type != AVPETrackVideo || !tr->raw.description || tr->raw.description_length < 86) return NULL;
     const uint8_t *d = tr->raw.description;
     size_t dlen = tr->raw.description_length, off = 0, len = 0;
+    if (tr->info.codecType != kCMVideoCodecType_H264 && tr->info.codecType != kCMVideoCodecType_HEVC) return NULL;
     uint32_t atom_tag = tr->info.codecType == kCMVideoCodecType_HEVC ? 0x68766343u : 0x61766343u;
     const char *key_c = tr->info.codecType == kCMVideoCodecType_HEVC ? "hvcC" : "avcC";
     if (qt_video_description_find_extension(d, dlen, atom_tag, &off, &len) != QT_VIDEO_EXTENSION_OK || !len) return NULL;

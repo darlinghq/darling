@@ -490,6 +490,10 @@ static int sample_tables(struct span trak, struct qt_mov_samples *out)
             items[done].offset = offset;
             items[done].time = time;
             items[done].is_sync = 1;
+            if (items[done].size > UINT64_MAX - offset) {
+                free(items);
+                return QT_MOV_LIST_BAD_MOVIE;
+            }
             offset += items[done].size;
             while (time_run < times && time_used == read_be32(stts.p + 8 + (size_t)time_run * 8)) {
                 ++time_run;
