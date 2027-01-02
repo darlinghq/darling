@@ -634,10 +634,3 @@ int32_t dh_audio_write(uint32_t conn, uint32_t ch, const void *frames, uint32_t 
 int32_t dh_audio_clock(uint32_t conn, uint32_t ch, dh_audio_clock_t *out) { return chan(conn, 0, 0); }
 int32_t dh_audio_read_offscreen(uint32_t conn, uint32_t ch, void *out, uint32_t buf_bytes, uint32_t *frames) { return chan(conn, out, buf_bytes); }
 int32_t dh_audio_close(uint32_t conn, uint32_t ch) { return chan(conn, 0, 0); }
-int32_t dh_vdec_create(uint32_t conn, const dh_vdec_desc *d, const void *extradata, uint32_t buf_bytes, uint32_t *s) { return chan(conn, extradata, buf_bytes); }
-int32_t dh_vdec_submit(uint32_t conn, uint32_t s, const dh_vdec_record *r, const void *payload, uint32_t buf_bytes, uint32_t timeout_us) { return chan(conn, payload, buf_bytes); }
-int32_t dh_vdec_next(uint32_t conn, uint32_t s, dh_vdec_frame *f, uint32_t timeout_us) { return chan(conn, 0, 0); }
-int32_t dh_vdec_copy_frame(uint32_t conn, uint32_t s, uint32_t slot, void *dst, uint32_t buf_bytes, const dh_plane_layout *layout) { return chan(conn, dst, buf_bytes); }
-int32_t dh_vdec_release(uint32_t conn, uint32_t s, uint32_t slot) { return chan(conn, 0, 0); }
-int32_t dh_vdec_flush(uint32_t conn, uint32_t s, uint32_t token_lo, uint32_t token_hi, uint32_t timeout_us) { return chan(conn, 0, 0); }
-int32_t dh_vdec_destroy(uint32_t conn, uint32_t s) { return chan(conn, 0, 0); }
