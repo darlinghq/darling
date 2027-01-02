@@ -1319,6 +1319,7 @@ darling_listed_test(cocotron_coregraphics_display_online src/external/cocotron/t
 darling_listed_test(cocotron_coregraphics_display_transfer src/external/cocotron/tests/coregraphics-display-transfer.c DISPLAY ARCHS x86_64 i386 LIBRARIES CoreGraphics)
 darling_listed_test(cocotron_coregraphics_displays_with_point_and_rect src/external/cocotron/tests/coregraphics-displays-with-point-and-rect.c DISPLAY ARCHS x86_64 i386 LIBRARIES ApplicationServices)
 darling_listed_test(cocotron_coregraphics_draw_image_scaling_exact src/external/cocotron/tests/coregraphics-draw-image-scaling-exact.c ARCHS x86_64 i386 LIBRARIES CoreFoundation CoreGraphics)
+darling_listed_test(cocotron_coregraphics_display_color_space src/external/cocotron/tests/coregraphics-display-color-space.c DISPLAY ARCHS x86_64 i386 LIBRARIES ApplicationServices CoreGraphics CoreFoundation)
 darling_listed_test(cocotron_coregraphics_edr_target_headroom src/external/cocotron/tests/coregraphics-edr-target-headroom.c ARCHS x86_64 i386 LIBRARIES CoreGraphics)
 darling_listed_test(cocotron_coregraphics_event_stream_scroll_merge src/external/cocotron/tests/coregraphics-event-stream-scroll-merge.c DISPLAY ARCHS x86_64 i386 LIBRARIES ApplicationServices CoreGraphics)
 darling_listed_test(cocotron_coregraphics_extended_color_spaces src/external/cocotron/tests/coregraphics-extended-color-spaces.c ARCHS x86_64 i386 LIBRARIES CoreGraphics CoreFoundation)
