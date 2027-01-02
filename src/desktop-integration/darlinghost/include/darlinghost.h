@@ -323,7 +323,7 @@ typedef struct dh_menu_item { uint32_t number, parent, kind, state, key, mods, t
 #define DH_MENU_MIXED 4u
 int32_t dh_menu_set(uint32_t conn, const dh_menu_item *items, uint32_t count, const void *text, uint32_t text_len, uint32_t *serial);
 /* After DH_EV_QUIT, from the connection that set the menu. asking 1: the program lives and asks the user, take your time. 0: it does not quit. Without an
-   answer or an end within 5 seconds the provider ends the program. DH_E_INVAL: nobody asked. */
+   answer or an end within 5 seconds the provider asks the user whether to end the program. DH_E_INVAL: nobody asked. */
 int32_t dh_quit_answer(uint32_t conn, uint32_t asking);
 /* The window's doorbell port goes with it: a run loop source made from the port must be invalidated BEFORE this call. Pending events are dropped. */
 int32_t dh_window_destroy(uint32_t conn, uint32_t win);
