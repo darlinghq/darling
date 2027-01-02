@@ -109,3 +109,6 @@
 	{ "InterfaceLib", "iuequalstring", cfm_tb_c_iuequalstring },
 	{ "InterfaceLib", "relstring", cfm_tb_c_relstring },
 	{ "InterfaceLib", "equalstring", cfm_tb_c_equalstring },
+	/* DiskInit.h */
+	{ "InterfaceLib", "dibadmount", cfm_tb_c_dibadmount },
+	{ "InterfaceLib", "dizero", cfm_tb_c_dizero },

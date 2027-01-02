@@ -269,3 +269,7 @@ FORM(iucompstring, "IUCompString", 2, BIT(0) | BIT(1), 0, NO_TEXT)
 FORM(iuequalstring, "IUEqualString", 2, BIT(0) | BIT(1), 0, NO_TEXT)
 FORM(relstring, "RelString", 4, BIT(0) | BIT(1), 0, NO_TEXT)
 FORM(equalstring, "EqualString", 4, BIT(0) | BIT(1), 0, NO_TEXT)
+
+/* DiskInit.h */
+FORM(dibadmount, "DIBadMount", 2, 0, BIT(0), NO_TEXT)
+FORM(dizero, "DIZero", 2, BIT(1), 0, NO_TEXT)

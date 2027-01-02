@@ -342,6 +342,8 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_c_relstring);
 CFM_TOOLBOX_ROUTINE(cfm_tb_c_equalstring);
 CFM_TOOLBOX_ROUTINE(cfm_tb_c_stdline);
 CFM_TOOLBOX_ROUTINE(cfm_tb_c_newstring);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_dibadmount);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_dizero);
 CFM_TOOLBOX_ROUTINE(cfm_tb_c_get_wtitle);
 CFM_TOOLBOX_ROUTINE(cfm_tb_c_new_window);
 CFM_TOOLBOX_ROUTINE(cfm_tb_c_new_c_window);
