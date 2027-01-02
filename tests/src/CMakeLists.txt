@@ -824,12 +824,33 @@ foreach (arch IN ITEMS x86_64 i386)
 	if (NOT "${arch}" IN_LIST DARLING_ARCHS)
 		continue()
 	endif()
-	set(target xattr_appledouble_${arch})
-	add_darling_executable(${target} ARCHS ${arch} SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/xattr_appledouble.c")
-	target_link_libraries(${target} CoreServices)
-	add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
-	set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	foreach (name IN ITEMS xattr_appledouble xattr_overflow_hidden)
+		set(target ${name}_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/${name}.c")
+		target_link_libraries(${target} CoreServices)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
 endforeach()
+
+if (DARLING_PPC AND TARGET CoreServices_ppc)
+	foreach (name IN ITEMS xattr_appledouble xattr_overflow_hidden)
+		darling_ppc_executable(${name}
+			SOURCES ${name}.c
+			START_FILE crt1.10.5
+			LIBRARIES CoreServices system)
+		add_custom_target(${name}_ppc_build ALL)
+		add_dependencies(${name}_ppc_build ${name}_ppc)
+		add_test(NAME ${name}_ppc COMMAND ${DARLING_TEST_RUNNER} "$<TARGET_PROPERTY:${name}_ppc,PPC_FILE>")
+		set_tests_properties(${name}_ppc PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
+	endforeach()
+endif()
+
+# libsystem_kernel: what holds overflowed attributes is no part of a signed bundle
+list(GET DARLING_TEST_RUNNER 0 xattr_test_launcher)
+add_test(NAME xattr_overflow_signature COMMAND ${xattr_test_launcher} shell /bin/sh
+	/Volumes/SystemRoot${CMAKE_SOURCE_DIR}/tests/xattr-overflow-signature.sh)
+set_tests_properties(xattr_overflow_signature PROPERTIES TIMEOUT 120)
 
 # The files of Apple IIgs programs: their types and resource forks as the File Manager and ditto have them
 if ("x86_64" IN_LIST DARLING_ARCHS)
