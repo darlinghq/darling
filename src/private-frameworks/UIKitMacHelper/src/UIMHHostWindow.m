@@ -71,18 +71,7 @@ static const CGFloat pointsPerScrollLine = 10;
 @interface UIMHContentWindow : NSWindow
 @end
 
-@interface NSWindow (DarlingWindowChrome)
-+ (BOOL)hasMainMenuForStyleMask:(NSWindowStyleMask)styleMask;
-@end
-
 @implementation UIMHContentWindow
-
-/* The menu strip in the window is a row of its own above the content, which leaves the room for it as in a window
- * without full-size content. */
-+ (BOOL)hasMainMenuForStyleMask:(NSWindowStyleMask)styleMask
-{
-	return [super hasMainMenuForStyleMask:styleMask & ~(NSWindowStyleMask)NSWindowStyleMaskFullSizeContentView];
-}
 
 /* Darling's AppKit asks this: the content gets the mouse where the toolbar has no item. */
 - (BOOL)_toolbarLeavesEmptyPartsToContent
