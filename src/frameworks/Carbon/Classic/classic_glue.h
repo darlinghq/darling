@@ -22,16 +22,18 @@ struct classic_regs {
 	uint32_t a[8];
 	uint32_t pc;
 	uint16_t sr;
-	uint16_t reserved;
+	uint16_t pending;
 	uint32_t usp, ssp, vbr;
 	uint8_t fp[8][12];
 	uint32_t fpcr, fpsr, fpiar;
+	uint32_t trace_address;
 };
 _Static_assert(offsetof(struct classic_regs, a) == 32 && offsetof(struct classic_regs, pc) == 64
-	&& offsetof(struct classic_regs, sr) == 68 && offsetof(struct classic_regs, usp) == 72
+	&& offsetof(struct classic_regs, sr) == 68 && offsetof(struct classic_regs, pending) == 70 && offsetof(struct classic_regs, usp) == 72
 	&& offsetof(struct classic_regs, ssp) == 76 && offsetof(struct classic_regs, vbr) == 80
 	&& offsetof(struct classic_regs, fp) == 84 && offsetof(struct classic_regs, fpcr) == 180
-	&& offsetof(struct classic_regs, fpiar) == 188 && sizeof(struct classic_regs) == 192,
+	&& offsetof(struct classic_regs, fpiar) == 188 && offsetof(struct classic_regs, trace_address) == 192
+	&& sizeof(struct classic_regs) == 196,
 	"struct classic_regs must match struct m68k_regs (emu_m68k.h)");
 
 /* The low-memory block the 68k sees below this address (CLASSIC_LOWMEM_SIZE in classic_image.h, M68K_LOWMEM_SIZE). */
