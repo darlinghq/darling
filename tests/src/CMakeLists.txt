@@ -1554,6 +1554,7 @@ foreach (entry IN ITEMS
 		"cfurlresponse_expiration_time|cfnetwork/tests/cfurlresponse-expiration-time.m|CFNetwork,CoreFoundation|"
 		"xnu_memorystatus_pressure|xnu/darling/tests/memorystatus-pressure.c||"
 		"foundation_nsbundle_principal_class_main|foundation/tests/nsbundle-principal-class-main.m|Foundation|"
+		"foundation_nsbundle_url_arguments|foundation/tests/nsbundle-url-arguments.m|Foundation|"
 		"foundation_nsfilehandle_handler_when_closed|foundation/tests/nsfilehandle-handler-when-closed.m|Foundation|"
 		"foundation_nsfilehandle_read_to_end_in_background|foundation/tests/nsfilehandle-read-to-end-in-background.m|Foundation|"
 		"foundation_nsindexset_add_remove_range|foundation/tests/nsindexset-add-remove-range.m|Foundation|"
