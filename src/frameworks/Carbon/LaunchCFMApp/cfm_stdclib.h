@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* The names of the CFM StdCLib that libSystem cannot supply: __setjmp, longjmp, __C_phase,
-   __target_for_exit, _IntEnv, _exit_status, __NubAt3 and __p_CType. I found no public document that describes them (GUESS S1 to S7, rung 6); what is here is the least
+   __target_for_exit, _IntEnv, _exit_status, MacOSErr, __NubAt3 and __p_CType. I found no public document that describes them (GUESS S1 to S7, rung 6); what is here is the least
    that lets a fragment which imports them run, and every choice is a row of GUESS.tsv.
 
    They are provided by code and data that the core writes into guest memory (no Mach-O library is involved),
@@ -36,7 +36,7 @@ enum {
    entry for character 0 of a table of 257 bytes, whose first byte is the entry for EOF. */
 struct cfm_stdclib {
 	int installed;
-	uint32_t setjmp_code, longjmp_code, c_phase, target_for_exit, int_env, exit_status, nub_at3, ctype;
+	uint32_t setjmp_code, longjmp_code, c_phase, target_for_exit, int_env, exit_status, mac_os_err, nub_at3, ctype;
 };
 
 /* The table entry of c (EOF, or 0 to 255) in the C locale. */

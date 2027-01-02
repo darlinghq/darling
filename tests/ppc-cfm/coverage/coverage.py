@@ -442,7 +442,7 @@ GROUPS = {
     "MathLib": ["libSystem.B.dylib", "CarbonCore"],
     "UnicodeConverter": ["CarbonCore"], "TextCommon": ["CarbonCore"], "UnicodeUtilitiesLib": ["CarbonCore"],
     "ThreadsLib": ["CarbonCore"],
-    "IconServicesLib": ["HIServices"],
+    "IconServicesLib": ["HIServices", "LaunchServices"],
     "ATSUnicodeLib": ["ATS"], "NavigationLib": ["NavigationServices"], "QuickTimeLib": ["QuickTime"],
     "OTClientLib": ["OSServices"], "OTClientUtilLib": ["OSServices"], "OTGlobalLib": ["OSServices"],
     "OTInetClientLib": ["OSServices"], "OTNativeClientLib": ["OSServices"], "OTStreamUnixLib": ["OSServices"],
@@ -455,8 +455,18 @@ GROUPS = {
     "InputSprocketLib": ["InputSprocket"],
     # Carbon CFM keeps the classic stub-library names for OpenGL, AGL's memory manager and GLU
     "OpenGLLibrary": ["AGL", "OpenGL"], "OpenGLMemory": ["AGL"], "OpenGLUtility": ["OpenGL"],
+    # libraries of their own in the availability comments of the public headers
+    "AppleScriptLib": ["OpenScripting"], "ColorPickerLib": ["CommonPanels"], "ColorSyncLib": ["ColorSyncLegacy", "QD"],
+    "CSScriptingLib": ["ColorSyncLegacy", "QD"], "FindByContent": ["FindByContent"], "FontManager": ["ATS", "QD"],
+    "FontSyncLib": ["ATS"], "HTMLRenderingLib": ["HTMLRendering"], "InternetConfig": ["HIServices"],
+    "KeychainLib": ["SecurityHI", "OSServices"], "NSLPPCLib": ["OSServices", "CommonPanels"], "URLAccessLib": ["SecurityHI"],
+    "QuickTimeVRLib": ["QuickTime"], "SpeechRecognitionLib": ["SpeechRecognition"],
 }
-for _name in ("CarbonLib", "InterfaceLib", "AppearanceLib", "ControlsLib", "WindowsLib", "DragLib", "ContextualMenu"):
+for _name in ("CFragManager", "CollectionsLib", "DebugLib", "FoldersLib", "LocalesLib", "MPDiagnostics", "MPLibrary",
+              "TextEncodingConverter", "UTCUtils", "UnicodeUtilitiesCoreLib"):
+    GROUPS[_name] = ["CarbonCore"]
+for _name in ("CarbonLib", "InterfaceLib", "AppearanceLib", "ControlsLib", "WindowsLib", "DragLib", "ContextualMenu",
+              "DialogsLib", "DisplayLib68k", "KeyboardsLib", "MenusLib", "NQD", "PowerMgrLib", "QuickDrawText", "Textension", "Translation"):
     GROUPS[_name] = TOOLBOX
 
 # Names the bridge inside LaunchCFMApp answers itself (plan tasks C2, E1 and E3; C4's adapters are cfm_adapters.inc).
