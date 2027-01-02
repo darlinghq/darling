@@ -223,6 +223,11 @@ void dhs_main(int activate) {
 		(void)[NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidResignActiveNotification object:nil queue:nil usingBlock:^(NSNotification *n) { (void)n; left = 1; popups_check(); }];
 		(void)[NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidBecomeActiveNotification object:nil queue:nil usingBlock:^(NSNotification *n) { (void)n; left = 0; }];
 		if (!activate) quiet_input();
+		else (void)[NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyUp handler:^NSEvent *(NSEvent *e) { // a key-up with Command held does not reach the view
+			NSWindow *kw = NSApp.keyWindow; NSView *v = kw.contentView; BOOL ours = [v isKindOfClass:DHSView.class] && (!e.window || e.window == kw);
+			if (dhi_forward_keyup(e.type == NSEventTypeKeyUp, e.modifierFlags, ours)) [(DHSView *)v keyUp:e];
+			return e;
+		}];
 		dhs_menu_start();
 		[NSApp run];
 	}

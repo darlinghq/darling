@@ -370,6 +370,13 @@ static inline int dhi_focus_gained(dhi_state *st, NSEventModifierFlags flags, ui
 
 static inline void dhi_close(uint64_t ns, dh_event *o) { dhi_put(o, DH_EV_CLOSE_REQUEST, 0, 0, 0, 0, 0, ns); }
 
+// AppKit does not give a key-up to the view while Command is held (the key equivalent took it), so a guest would see Command C go down and C never
+// come up. The local monitor for key-up events in dhs_main() asks this: hand the event to the key window's view (it is ours), and pass it on. A second
+// delivery does no harm: dhi_event sends a KEY_UP only for a key whose KEY_DOWN was sent, and only once. Nothing is logged about which key.
+static inline int dhi_forward_keyup(int is_key_up, uint64_t modifier_flags, int key_window_is_ours) {
+	return is_key_up && (modifier_flags & NSEventModifierFlagCommand) && key_window_is_ours;
+}
+
 // Backing pixel size and backingScaleFactor to a RESIZE, clamped to the window's maximum and to 50..400 per cent. 0: unusable.
 static inline int dhi_resize(CGSize backing_px, CGFloat backing_scale, uint32_t max_w, uint32_t max_h, uint64_t ns, dh_event *o) {
 	double dw = (double)backing_px.width, dh = (double)backing_px.height, ds = (double)backing_scale * 100.0;

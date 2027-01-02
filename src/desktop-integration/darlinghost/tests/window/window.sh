@@ -474,9 +474,14 @@ for s in "${SECTIONS[@]}"; do
 		mut win_hostile dh_draw.c "hostile: the provider was ended" 'dh_shared_out(row, src + (size_t)j * ss + (size_t)b->x0 * 4, (size_t)(b->x1 - b->x0) * 4);' 'memcpy(row, src + (size_t)j * ss + (size_t)b->x0 * 4, (size_t)(b->x1 - b->x0) * 4);'
 		;;
 	input)
-		section input input_test 265
+		section input input_test 274
 		M() { mut input_test dh_host_input.h "$@"; }
 		M2() { mut input_test input_test.m "$@"; }
+		M "f7: a key-up with Command in the key window of ours is forwarded" 'return is_key_up && (modifier_flags & NSEventModifierFlagCommand) && key_window_is_ours;' 'return 0 && is_key_up && (modifier_flags & NSEventModifierFlagCommand) && key_window_is_ours;'
+		M "f7: not a key-down" 'return is_key_up && (modifier_flags' 'return (modifier_flags'
+		M "f7: not without Command" 'return is_key_up && (modifier_flags & NSEventModifierFlagCommand) &&' 'return is_key_up && ((modifier_flags & NSEventModifierFlagCommand) || modifier_flags != 0) &&'
+		M "f7: not when the key window is not ours" '(modifier_flags & NSEventModifierFlagCommand) && key_window_is_ours;' '(modifier_flags & NSEventModifierFlagCommand) && (key_window_is_ours || 1);'
+		M "f7: a key whose down was not sent gets no up" '		if (!held) return 0;' ''
 		M "mouse: y is flipped" '(view.height - pt.y) * scale_pct' 'pt.y * scale_pct'
 		M "mouse: points times the told scale" '*x = dhi_sat(pt.x * scale_pct / 100.0);' '*x = dhi_sat(pt.x);'
 		M "mouse: INSIDE is decided before clamping" 'pt.x < view.width && pt.y > 0' 'pt.x < view.width * 2 && pt.y >= -1e9'

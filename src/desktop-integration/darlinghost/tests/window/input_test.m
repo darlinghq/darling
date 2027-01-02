@@ -723,6 +723,22 @@ static void measured_rows(void) {
 	MEAS("measured: the UP of Return after a dead key goes out", "o14 36 u36", "S 0 0 0 1 7:0:0:36");
 }
 
+static void f7_rows(void) {
+	CHECK("f7: a key-up with Command in the key window of ours is forwarded", dhi_forward_keyup(1, NSEventModifierFlagCommand, 1));
+	CHECK("f7: with other modifiers too", dhi_forward_keyup(1, NSEventModifierFlagCommand | NSEventModifierFlagShift | NSEventModifierFlagOption, 1));
+	CHECK("f7: not a key-down", !dhi_forward_keyup(0, NSEventModifierFlagCommand, 1));
+	CHECK("f7: not without Command", !dhi_forward_keyup(1, NSEventModifierFlagShift | NSEventModifierFlagControl, 1) && !dhi_forward_keyup(1, 0, 1));
+	CHECK("f7: not when the key window is not ours", !dhi_forward_keyup(1, NSEventModifierFlagCommand, 0));
+	dhi_state z; memset(&z, 0, sizeof z); dh_event o[DHI_OUT_MAX];
+	int n = dhi_event(&z, key(NSEventTypeKeyDown, @"c", 8, NO, NSEventModifierFlagCommand), NSZeroPoint, V, 100, 0, DHI_KEY_PLAIN, o);
+	CHECK("f7: Command C goes down", n == 1 && o[0].type == 6 && o[0].code == 8);
+	n = dhi_event(&z, key(NSEventTypeKeyUp, @"c", 8, NO, NSEventModifierFlagCommand), NSZeroPoint, V, 100, 0, DHI_KEY_PLAIN, o);
+	CHECK("f7: the forwarded key-up comes up once", n == 1 && o[0].type == 7 && o[0].code == 8);
+	n = dhi_event(&z, key(NSEventTypeKeyUp, @"c", 8, NO, NSEventModifierFlagCommand), NSZeroPoint, V, 100, 0, DHI_KEY_PLAIN, o);
+	CHECK("f7: delivered again by AppKit it is not sent twice", n == 0);
+	n = dhi_event(&z, key(NSEventTypeKeyUp, @"v", 9, NO, NSEventModifierFlagCommand), NSZeroPoint, V, 100, 0, DHI_KEY_PLAIN, o);
+	CHECK("f7: a key whose down was not sent gets no up", n == 0);
+}
 static void survivor_rows(void) {
 	memset(&st, 0, sizeof st);
 	CHECK("mouse: the right edge is outside", conv(mouse(NSEventTypeMouseMoved, 256, 100, 0), 256, 100) == 1 && out[0].flags == 0 && out[0].x == 256);
@@ -740,7 +756,7 @@ static void survivor_rows(void) {
 
 int main(int argc, char **argv) {
 	if (argc > 2 && !strcmp(argv[1], "--seq")) return seq_child(argc, argv);
-	@autoreleasepool { measured_rows(); if (g_skipped) printf("input_test: %d measured rows SKIPPED, see above\n", g_skipped); mouse_rows(); key_rows(); scroll_rows(); modifier_rows(); focus_rows(); misc_rows(); held_rows(); im_rows(); survivor_rows(); random_run(); }
+	@autoreleasepool { measured_rows(); if (g_skipped) printf("input_test: %d measured rows SKIPPED, see above\n", g_skipped); mouse_rows(); key_rows(); scroll_rows(); modifier_rows(); focus_rows(); misc_rows(); held_rows(); im_rows(); survivor_rows(); f7_rows(); random_run(); }
 	puts(fails ? "input_test: FAILED" : "input_test: ok");
 	return fails != 0;
 }
