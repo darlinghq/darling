@@ -638,6 +638,7 @@ if (COMPONENT_gui)
 		darling_add_unit(pfw-JournalShared JournalShared)
 		add_subdirectory(AppAnalytics)
 		darling_add_unit(pfw-WeatherAnalytics WeatherAnalytics)
+		darling_add_unit(pfw-WeatherUI WeatherUI)
 		add_subdirectory(AppSubscriptions)
 		add_subdirectory(CommunicationsUI)
 
